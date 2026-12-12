@@ -5,23 +5,14 @@ import (
 	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 
-	msstd_bigint_parse_dec, msstd_decimal_parse_slot, msstd_jr_drop_slot,
-	msstd_jr_list_op, msstd_jr_map_op, msstd_jr_parse_object, msstd_jr_run_default,
-	msstd_sh_add, msstd_sh_set_bytes, msstd_sh_set_str from "@std/internal/abi/data.ms",
+	* as data_abi from "@std/internal/abi/data.ms",
 	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/os.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, doc_child, doc_key from "@std/internal/json/doc.ms",
-	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT, KIND_STRING,
-	MAX_DECODE_DEPTH, NO_SHAPE, SH_FLAG_BOXED, SH_FLAG_HEAP_PAYLOAD, SH_FLAG_NULLABLE,
-	SH_MEMBER_DEFAULT, WHY_MISSING, WHY_TYPE, WHY_UNKNOWN, WHY_VARIANT, jr_alloc,
-	jr_desc_valid, jr_list_set_len, jr_ptr_field, jr_write_alt_tag, jr_write_int,
-	jr_write_ptr, jr_write_u64, jr_write_u8, jr_zero from "@std/internal/json/ffi.ms",
+	* as jffi from "@std/internal/json/ffi.ms",
 	expect_kind, mismatch from "@std/internal/json/mismatch.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/num.ms",
-	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_TREE,
-	SH_FLOAT, SH_INT, SH_LIST, SH_MAP, SH_OBJECT, SH_OPTIONAL, SH_RECORD, SH_SET,
-	SH_STRING, SH_UINT, SH_VOID, sh_member, sh_opt_cptr, sh_shape,
-	sh_str_at from "@std/internal/json/shape.ms",
+	* as jshape from "@std/internal/json/shape.ms",
 	build_tree from "@std/internal/json/tree.ms",
 	member_offset from "@std/internal/json/write.ms",
 )
@@ -71,7 +62,7 @@ TREE_FAIL := 2
 NO_NAME UInt := 4294967295
 
 fn load_shape(var dc &Dec, idx UInt) Shape {
-	sh_shape(dc.table, idx, dc.sh)
+	jshape.sh_shape(dc.table, idx, dc.sh)
 
 	w0 := dc.sh[0].to_int()
 	return Shape(
@@ -83,27 +74,27 @@ fn load_shape(var dc &Dec, idx UInt) Shape {
 }
 
 fn kind_type_name(kind Int) String {
-	if kind == SH_BOOL { return "Bool" }
-	if kind == SH_INT { return "Int" }
-	if kind == SH_UINT { return "UInt" }
-	if kind == SH_FLOAT { return "Float" }
-	if kind == SH_STRING { return "String" }
-	if kind == SH_BYTES { return "Bytes" }
-	if kind == SH_LIST { return "List" }
-	if kind == SH_MAP { return "Map" }
-	if kind == SH_SET { return "Set" }
+	if kind == jshape.SH_BOOL { return "Bool" }
+	if kind == jshape.SH_INT { return "Int" }
+	if kind == jshape.SH_UINT { return "UInt" }
+	if kind == jshape.SH_FLOAT { return "Float" }
+	if kind == jshape.SH_STRING { return "String" }
+	if kind == jshape.SH_BYTES { return "Bytes" }
+	if kind == jshape.SH_LIST { return "List" }
+	if kind == jshape.SH_MAP { return "Map" }
+	if kind == jshape.SH_SET { return "Set" }
 
 	return "value"
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
-	if name != NO_NAME { return sh_str_at(table, name) }
+	if name != NO_NAME { return jshape.sh_str_at(table, name) }
 	return kind_type_name(kind)
 }
 
 fn misfit(var dc &Dec, sp &Shape, id UInt) Bool {
-	return mismatch(dc.doc, id, WHY_TYPE, type_name(dc.table, sp.kind, sp.name))
+	return mismatch(dc.doc, id, jffi.WHY_TYPE, type_name(dc.table, sp.kind, sp.name))
 }
 
 fn find_member(
@@ -117,8 +108,8 @@ fn find_member(
 	var i UInt = 0
 
 	while i < cnt {
-		sh_member(table, first + i, mem_buf)
-		if sh_str_at(table, mem_buf[0].to_uint64()) == name { return i }
+		jshape.sh_member(table, first + i, mem_buf)
+		if jshape.sh_str_at(table, mem_buf[0].to_uint64()) == name { return i }
 
 		i += 1
 	}
@@ -142,9 +133,9 @@ fn find_key(d &JsonDoc, id UInt, name &String) UInt? {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bool(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_BOOL) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_BOOL) { return false }
 
-	jr_write_u8(slot, if dc.doc.nodes[id].first != 0 { 1 } else { 0 })
+	jffi.jr_write_u8(slot, if dc.doc.nodes[id].first != 0 { 1 } else { 0 })
 	return true
 }
 
@@ -156,7 +147,7 @@ fn decode_u64(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	ur := parse_u64_span(text)
 	if not ur.ok { return misfit(dc, sp, id) }
 
-	jr_write_u64(slot, ur.mag)
+	jffi.jr_write_u64(slot, ur.mag)
 	return true
 }
 
@@ -166,7 +157,7 @@ fn int_fits(kind Int, size UInt, v Int) Bool {
 	if size >= 8 { return true }
 
 	bits := (size * 8).to_int() or 64
-	if kind == SH_UINT { return v >= 0 and v < (1 << bits) }
+	if kind == jshape.SH_UINT { return v >= 0 and v < (1 << bits) }
 
 	half := 1 << (bits - 1)
 	return v >= -half and v < half
@@ -174,19 +165,21 @@ fn int_fits(kind Int, size UInt, v Int) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_int(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
-	if sp.kind == SH_UINT and sp.size == 8 { return decode_u64(dc, sp, id, slot) }
+	if not expect_kind(dc.doc, id, jffi.KIND_NUMBER) { return false }
+	if sp.kind == jshape.SH_UINT and sp.size == 8 {
+		return decode_u64(dc, sp, id, slot)
+	}
 
 	ir := parse_i64_span(dc.doc.nodes[id].text)
 	if not ir.ok or not int_fits(sp.kind, sp.size, ir.val) { return misfit(dc, sp, id) }
 
-	jr_write_int(slot, sp.size, ir.val)
+	jffi.jr_write_int(slot, sp.size, ir.val)
 	return true
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_NUMBER) { return false }
 
 	text := dc.doc.nodes[id].text
 	if not valid_float_text(text) { return misfit(dc, sp, id) }
@@ -210,20 +203,20 @@ fn decode_float(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_string(var dc &Dec, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_STRING) { return false }
 
-	msstd_sh_set_str(slot, dc.doc.nodes[id].text)
+	data_abi.msstd_sh_set_str(slot, dc.doc.nodes[id].text)
 	return true
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bytes(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_STRING) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_STRING) { return false }
 
 	dec := base64_decode(dc.doc.nodes[id].text)
 
 	if bs := dec {
-		msstd_sh_set_bytes(slot, bs)
+		data_abi.msstd_sh_set_bytes(slot, bs)
 		return true
 	} else {
 		return misfit(dc, sp, id)
@@ -232,35 +225,37 @@ fn decode_bytes(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_scalar(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if sp.kind == SH_BOOL { return decode_bool(dc, id, slot) }
-	if sp.kind == SH_INT or sp.kind == SH_UINT { return decode_int(dc, sp, id, slot) }
-	if sp.kind == SH_FLOAT { return decode_float(dc, sp, id, slot) }
-	if sp.kind == SH_STRING { return decode_string(dc, id, slot) }
-	if sp.kind == SH_BYTES { return decode_bytes(dc, sp, id, slot) }
+	if sp.kind == jshape.SH_BOOL { return decode_bool(dc, id, slot) }
+	if sp.kind == jshape.SH_INT or sp.kind == jshape.SH_UINT {
+		return decode_int(dc, sp, id, slot)
+	}
+	if sp.kind == jshape.SH_FLOAT { return decode_float(dc, sp, id, slot) }
+	if sp.kind == jshape.SH_STRING { return decode_string(dc, id, slot) }
+	if sp.kind == jshape.SH_BYTES { return decode_bytes(dc, sp, id, slot) }
 
 	return misfit(dc, sp, id)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_list(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_ARRAY) { return false }
 
 	cnt := dc.doc.nodes[id].count
 	var el_sz UInt = 0
-	msstd_jr_list_op(0, slot, dc.table, sp.elem, cnt, pointer_to(el_sz))
+	data_abi.msstd_jr_list_op(0, slot, dc.table, sp.elem, cnt, pointer_to(el_sz))
 
 	var i UInt = 0
 
 	while i < cnt {
-		item := jr_ptr_field(slot, el_sz, i)
-		jr_zero(item, el_sz)
+		item := jffi.jr_ptr_field(slot, el_sz, i)
+		jffi.jr_zero(item, el_sz)
 
 		if not decode_with(dc, sp.elem, doc_child(dc.doc, id, i), item, depth + 1) {
-			msstd_jr_list_op(1, slot, dc.table, sp.elem, 0, pointer_to(el_sz))
+			data_abi.msstd_jr_list_op(1, slot, dc.table, sp.elem, 0, pointer_to(el_sz))
 			return false
 		}
 
-		jr_list_set_len(slot, i + 1)
+		jffi.jr_list_set_len(slot, i + 1)
 		i += 1
 	}
 
@@ -269,25 +264,31 @@ fn decode_list(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool 
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_set(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if not expect_kind(dc.doc, id, KIND_ARRAY) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_ARRAY) { return false }
 
 	cnt := dc.doc.nodes[id].count
 	k_sz := load_shape(dc, sp.elem).size
-	void msstd_jr_map_op(0, slot, dc.table, sp.elem, NO_SHAPE, cnt, null, null)
+	void data_abi.msstd_jr_map_op(
+		0, slot, dc.table, sp.elem, jffi.NO_SHAPE, cnt, null, null
+	)
 
-	item := jr_alloc(k_sz)
+	item := jffi.jr_alloc(k_sz)
 	var i UInt = 0
 
 	while i < cnt {
-		jr_zero(item, k_sz)
+		jffi.jr_zero(item, k_sz)
 
 		if not decode_with(dc, sp.elem, doc_child(dc.doc, id, i), item, depth + 1) {
-			void msstd_jr_map_op(2, slot, dc.table, sp.elem, NO_SHAPE, 0, null, null)
+			void data_abi.msstd_jr_map_op(
+				2, slot, dc.table, sp.elem, jffi.NO_SHAPE, 0, null, null
+			)
 			ms_free(item)
 			return false
 		}
 
-		void msstd_jr_map_op(1, slot, dc.table, sp.elem, NO_SHAPE, 0, item, item)
+		void data_abi.msstd_jr_map_op(
+			1, slot, dc.table, sp.elem, jffi.NO_SHAPE, 0, item, item
+		)
 		i += 1
 	}
 
@@ -299,7 +300,7 @@ fn decode_set(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 	if kn != "true" and kn != "false" { return false }
 
-	jr_write_u8(k_sl, if kn == "true" { 1 } else { 0 })
+	jffi.jr_write_u8(k_sl, if kn == "true" { 1 } else { 0 })
 	return true
 }
 
@@ -308,7 +309,7 @@ fn fill_int_key(key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	ir := parse_i64_span(kn)
 	if not ir.ok { return false }
 
-	jr_write_int(k_sl, key.size, ir.val)
+	jffi.jr_write_int(k_sl, key.size, ir.val)
 	return true
 }
 
@@ -317,10 +318,10 @@ fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	idx := find_member(dc.table, key.first, key.count, kn, dc.mem)
 	if idx == null { return false }
 
-	sh_member(dc.table, key.first + idx, dc.mem)
+	jshape.sh_member(dc.table, key.first + idx, dc.mem)
 	if dc.mem[5].to_int() != 0 { return false }
 
-	jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), dc.mem[3])
+	jffi.jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), dc.mem[3])
 	return true
 }
 
@@ -328,37 +329,39 @@ fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
 fn fill_key(var dc &Dec, mc &MapCtx, kn &String) Bool {
 	kind := mc.key.kind
 
-	if kind == SH_STRING {
-		msstd_sh_set_str(mc.k_sl, kn)
+	if kind == jshape.SH_STRING {
+		data_abi.msstd_sh_set_str(mc.k_sl, kn)
 		return true
 	}
 
-	if kind == SH_INT { return fill_int_key(mc.key, mc.k_sl, kn) }
-	if kind == SH_BOOL { return fill_bool_key(mc.k_sl, kn) }
-	if kind == SH_ALTERNATIVE { return fill_alt_key(dc, mc.key, mc.k_sl, kn) }
+	if kind == jshape.SH_INT { return fill_int_key(mc.key, mc.k_sl, kn) }
+	if kind == jshape.SH_BOOL { return fill_bool_key(mc.k_sl, kn) }
+	if kind == jshape.SH_ALTERNATIVE { return fill_alt_key(dc, mc.key, mc.k_sl, kn) }
 
 	return false
 }
 
 fn map_misfit(var dc &Dec, mc &MapCtx) Bool {
-	return mismatch(dc.doc, mc.id, WHY_TYPE, type_name(dc.table, SH_MAP, mc.name))
+	return mismatch(
+		dc.doc, mc.id, jffi.WHY_TYPE, type_name(dc.table, jshape.SH_MAP, mc.name)
+	)
 }
 
 fn map_entry(var dc &Dec, mc &MapCtx, i UInt) Bool {
 	kn := doc_key(dc.doc, mc.id, i)
-	jr_zero(mc.k_sl, mc.key.size)
+	jffi.jr_zero(mc.k_sl, mc.key.size)
 	if not fill_key(dc, mc, kn) { return map_misfit(dc, mc) }
 
-	jr_zero(mc.v_sl, mc.vsz)
+	jffi.jr_zero(mc.v_sl, mc.vsz)
 
 	cid := doc_child(dc.doc, mc.id, i)
 
 	if not decode_with(dc, mc.v_idx, cid, mc.v_sl, mc.depth + 1) {
-		msstd_jr_drop_slot(dc.table, mc.key.idx, mc.k_sl)
+		data_abi.msstd_jr_drop_slot(dc.table, mc.key.idx, mc.k_sl)
 		return false
 	}
 
-	added := msstd_jr_map_op(
+	added := data_abi.msstd_jr_map_op(
 		1, mc.slot, dc.table, mc.key.idx, mc.v_idx, 0, mc.k_sl, mc.v_sl
 	)
 	if added == 0 { return map_misfit(dc, mc) }
@@ -368,15 +371,15 @@ fn map_entry(var dc &Dec, mc &MapCtx, i UInt) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_map(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_OBJECT) { return false }
 
 	key := load_shape(dc, sp.elem)
 	v_sz := load_shape(dc, sp.value).size
 	cnt := dc.doc.nodes[id].count
-	void msstd_jr_map_op(0, slot, dc.table, sp.elem, sp.value, cnt, null, null)
+	void data_abi.msstd_jr_map_op(0, slot, dc.table, sp.elem, sp.value, cnt, null, null)
 
-	k_sl := jr_alloc(key.size)
-	v_sl := jr_alloc(v_sz)
+	k_sl := jffi.jr_alloc(key.size)
+	v_sl := jffi.jr_alloc(v_sz)
 	mc := MapCtx(
 		key: key, name: sp.name, v_idx: sp.value, vsz: v_sz, id: id, depth: depth,
 		slot: slot, k_sl: k_sl, v_sl: v_sl
@@ -393,14 +396,14 @@ fn decode_map(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
 	ms_free(v_sl)
 	if ok { return true }
 
-	void msstd_jr_map_op(2, slot, dc.table, sp.elem, sp.value, 0, null, null)
+	void data_abi.msstd_jr_map_op(2, slot, dc.table, sp.elem, sp.value, 0, null, null)
 	return false
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_container(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if sp.kind == SH_LIST { return decode_list(dc, sp, id, slot, depth) }
-	if sp.kind == SH_SET { return decode_set(dc, sp, id, slot, depth) }
+	if sp.kind == jshape.SH_LIST { return decode_list(dc, sp, id, slot, depth) }
+	if sp.kind == jshape.SH_SET { return decode_set(dc, sp, id, slot, depth) }
 
 	return decode_map(dc, sp, id, slot, depth)
 }
@@ -413,30 +416,30 @@ fn decode_heap_optional(
 	slot Ptr[Void],
 	depth Int
 ) Bool {
-	blk := jr_alloc(load_shape(dc, sp.elem).size)
+	blk := jffi.jr_alloc(load_shape(dc, sp.elem).size)
 
 	if not decode_with(dc, sp.elem, id, blk, depth + 1) {
 		ms_free(blk)
 		return false
 	}
 
-	jr_write_ptr(slot, blk)
+	jffi.jr_write_ptr(slot, blk)
 	return true
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_optional(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if dc.doc.nodes[id].kind == KIND_NULL { return true }
-	if (sp.flags & SH_FLAG_HEAP_PAYLOAD) != 0 {
+	if dc.doc.nodes[id].kind == jffi.KIND_NULL { return true }
+	if (sp.flags & jffi.SH_FLAG_HEAP_PAYLOAD) != 0 {
 		return decode_heap_optional(dc, sp, id, slot, depth)
 	}
 
-	nullable := (sp.flags & SH_FLAG_NULLABLE) != 0
+	nullable := (sp.flags & jffi.SH_FLAG_NULLABLE) != 0
 	off := if nullable { 0 } else { member_offset(sp.extra) }
-	target := if off == 0 { slot } else { msstd_sh_add(slot.as_const(), off) }
+	target := if off == 0 { slot } else { data_abi.msstd_sh_add(slot.as_const(), off) }
 	if not decode_with(dc, sp.elem, id, target, depth + 1) { return false }
 
-	if not nullable { jr_write_u8(slot, 1) }
+	if not nullable { jffi.jr_write_u8(slot, 1) }
 	return true
 }
 
@@ -447,7 +450,7 @@ fn check_unknown_fields(var dc &Dec, fl &Fields) Bool {
 	while i < obj_cnt {
 		name := doc_key(dc.doc, fl.id, i)
 		if find_member(dc.table, fl.first, fl.cnt, name, dc.mem) == null {
-			return mismatch(dc.doc, fl.id, WHY_UNKNOWN, "")
+			return mismatch(dc.doc, fl.id, jffi.WHY_UNKNOWN, "")
 		}
 
 		i += 1
@@ -461,23 +464,25 @@ fn drop_fields(var dc &Dec, fl &Fields, upto UInt) Void {
 	var done UInt = 0
 
 	while done < upto {
-		sh_member(dc.table, fl.first + done, dc.mem)
+		jshape.sh_member(dc.table, fl.first + done, dc.mem)
 
 		e_shape := dc.mem[1].to_uint64()
 		e_off := member_offset(dc.mem[2])
-		msstd_jr_drop_slot(dc.table, e_shape, msstd_sh_add(fl.base.as_const(), e_off))
+		data_abi.msstd_jr_drop_slot(
+			dc.table, e_shape, data_abi.msstd_sh_add(fl.base.as_const(), e_off)
+		)
 		done += 1
 	}
 }
 
 fn decode_field(var dc &Dec, fl &Fields, i UInt, depth Int) Bool {
-	sh_member(dc.table, fl.first + i, dc.mem)
+	jshape.sh_member(dc.table, fl.first + i, dc.mem)
 
 	f_shape := dc.mem[1].to_uint64()
 	f_off := member_offset(dc.mem[2])
 	f_flags := dc.mem[6].to_int()
-	fname := sh_str_at(dc.table, dc.mem[0].to_uint64())
-	slot := msstd_sh_add(fl.base.as_const(), f_off)
+	fname := jshape.sh_str_at(dc.table, dc.mem[0].to_uint64())
+	slot := data_abi.msstd_sh_add(fl.base.as_const(), f_off)
 	found := find_key(dc.doc, fl.id, fname)
 
 	if found != null {
@@ -485,18 +490,20 @@ fn decode_field(var dc &Dec, fl &Fields, i UInt, depth Int) Bool {
 		return decode_with(dc, f_shape, child, slot, depth + 1)
 	}
 
-	has_default := (f_flags & SH_MEMBER_DEFAULT) != 0
+	has_default := (f_flags & jffi.SH_MEMBER_DEFAULT) != 0
 	if (
 		has_default
-		and msstd_jr_run_default(dc.table, fl.first + i, slot, fl.base.as_const()) != 0
+		and data_abi.msstd_jr_run_default(
+			dc.table, fl.first + i, slot, fl.base.as_const()
+		) != 0
 	) {
 		return true
 	}
 
 	fs_kind := load_shape(dc, f_shape).kind
-	if fs_kind == SH_OPTIONAL or fs_kind == SH_VOID { return true }
+	if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { return true }
 
-	return mismatch(dc.doc, fl.id, WHY_MISSING, fname)
+	return mismatch(dc.doc, fl.id, jffi.WHY_MISSING, fname)
 }
 
 fn decode_fields(var dc &Dec, fl &Fields, depth Int) Bool {
@@ -521,7 +528,7 @@ fn decode_fields_checked(var dc &Dec, fl &Fields, depth Int) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_record(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
-	if not expect_kind(dc.doc, id, KIND_OBJECT) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_OBJECT) { return false }
 
 	fl := Fields(first: sp.first, cnt: sp.count, id: id, base: base)
 	return decode_fields_checked(dc, fl, depth)
@@ -531,12 +538,12 @@ fn decode_record(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Boo
 fn pick_variant(var dc &Dec, sp &Shape, id UInt) AltPick {
 	nd := dc.doc.nodes[id]
 
-	if nd.kind == KIND_STRING {
+	if nd.kind == jffi.KIND_STRING {
 		idx := find_member(dc.table, sp.first, sp.count, nd.text, dc.mem)
 		return AltPick(idx: idx, pay: 0, has_pay: false)
 	}
 
-	if nd.kind != KIND_OBJECT or nd.count != 1 {
+	if nd.kind != jffi.KIND_OBJECT or nd.count != 1 {
 		return AltPick(idx: null, pay: 0, has_pay: false)
 	}
 
@@ -548,9 +555,9 @@ fn pick_variant(var dc &Dec, sp &Shape, id UInt) AltPick {
 fn decode_alt(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	pk := pick_variant(dc, sp, id)
 	pidx := pk.idx
-	if pidx == null { return mismatch(dc.doc, id, WHY_VARIANT, "") }
+	if pidx == null { return mismatch(dc.doc, id, jffi.WHY_VARIANT, "") }
 
-	sh_member(dc.table, sp.first + pidx, dc.mem)
+	jshape.sh_member(dc.table, sp.first + pidx, dc.mem)
 
 	wh_tag := dc.mem[3]
 	wh_first := dc.mem[4].to_uint64()
@@ -558,21 +565,21 @@ fn decode_alt(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	if (wh_count == 0) == pk.has_pay { return misfit(dc, sp, id) }
 
 	if pk.has_pay {
-		if not expect_kind(dc.doc, pk.pay, KIND_OBJECT) { return false }
+		if not expect_kind(dc.doc, pk.pay, jffi.KIND_OBJECT) { return false }
 
 		fl := Fields(first: wh_first, cnt: wh_count, id: pk.pay, base: base)
 		if not decode_fields_checked(dc, fl, depth) { return false }
 	}
 
-	jr_write_alt_tag(base, sp.flags, sp.extra.to_uint64(), wh_tag)
+	jffi.jr_write_alt_tag(base, sp.flags, sp.extra.to_uint64(), wh_tag)
 	return true
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_aggregate(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	boxed := (sp.flags & SH_FLAG_BOXED) != 0
-	base := if boxed { jr_alloc(sp.value) } else { slot }
-	ok := if sp.kind == SH_RECORD {
+	boxed := (sp.flags & jffi.SH_FLAG_BOXED) != 0
+	base := if boxed { jffi.jr_alloc(sp.value) } else { slot }
+	ok := if sp.kind == jshape.SH_RECORD {
 		decode_record(dc, sp, id, base, depth)
 	} else {
 		decode_alt(dc, sp, id, base, depth)
@@ -584,36 +591,38 @@ fn decode_aggregate(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) 
 		return false
 	}
 
-	jr_write_ptr(slot, base)
+	jffi.jr_write_ptr(slot, base)
 	return true
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_sum(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void], depth Int) Bool {
-	if sp.kind == SH_OPTIONAL { return decode_optional(dc, sp, id, slot, depth) }
+	if sp.kind == jshape.SH_OPTIONAL { return decode_optional(dc, sp, id, slot, depth) }
 	return decode_aggregate(dc, sp, id, slot, depth)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_decimal(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
-	if msstd_decimal_parse_slot(dc.doc.nodes[id].text, slot) == 0 { return true }
+	if not expect_kind(dc.doc, id, jffi.KIND_NUMBER) { return false }
+	if data_abi.msstd_decimal_parse_slot(dc.doc.nodes[id].text, slot) == 0 {
+		return true
+	}
 
 	return misfit(dc, sp, id)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_bigint(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if not expect_kind(dc.doc, id, KIND_NUMBER) { return false }
+	if not expect_kind(dc.doc, id, jffi.KIND_NUMBER) { return false }
 
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	var big Ptr[Void]? = null
 
-	if msstd_bigint_parse_dec(dc.doc.nodes[id].text, pointer_to(big)) == 0 {
+	if data_abi.msstd_bigint_parse_dec(dc.doc.nodes[id].text, pointer_to(big)) == 0 {
 		b := big
 
 		if b != null {
-			jr_write_ptr(slot, b)
+			jffi.jr_write_ptr(slot, b)
 			return true
 		}
 	}
@@ -624,20 +633,20 @@ fn decode_bigint(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_object(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	nd := dc.doc.nodes[id]
-	res := msstd_jr_parse_object(
-		dc.table, sp.idx, if nd.kind == KIND_STRING { 1 } else { 0 }, nd.text, slot
+	res := data_abi.msstd_jr_parse_object(
+		dc.table, sp.idx, if nd.kind == jffi.KIND_STRING { 1 } else { 0 }, nd.text, slot
 	)
 	if res == 1 { return true }
-	if res == -2 { return expect_kind(dc.doc, id, KIND_STRING) }
+	if res == -2 { return expect_kind(dc.doc, id, jffi.KIND_STRING) }
 
 	return misfit(dc, sp, id)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_ext(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	if sp.kind == SH_DECIMAL { return decode_decimal(dc, sp, id, slot) }
-	if sp.kind == SH_BIGINT { return decode_bigint(dc, sp, id, slot) }
-	if sp.kind == SH_OBJECT { return decode_object(dc, sp, id, slot) }
+	if sp.kind == jshape.SH_DECIMAL { return decode_decimal(dc, sp, id, slot) }
+	if sp.kind == jshape.SH_BIGINT { return decode_bigint(dc, sp, id, slot) }
+	if sp.kind == jshape.SH_OBJECT { return decode_object(dc, sp, id, slot) }
 
 	return misfit(dc, sp, id)
 }
@@ -646,16 +655,16 @@ fn decode_ext(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 // when it has none, else `TREE_OK` or `TREE_FAIL`.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_tree(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Int {
-	if (sp.flags & SH_FLAG_JSON_TREE) == 0 { return TREE_NONE }
+	if (sp.flags & jshape.SH_FLAG_JSON_TREE) == 0 { return TREE_NONE }
 
-	hooks := sh_opt_cptr(dc.table, 8)
+	hooks := jshape.sh_opt_cptr(dc.table, 8)
 	if hooks == null { return TREE_NONE }
 
-	hk := msstd_sh_add(hooks, (sp.idx * 40).to_int() or 0).as_const()
-	desc := sh_opt_cptr(hk, 0)
-	ctor := sh_opt_cptr(hk, 32)
+	hk := data_abi.msstd_sh_add(hooks, (sp.idx * 40).to_int() or 0).as_const()
+	desc := jshape.sh_opt_cptr(hk, 0)
+	ctor := jshape.sh_opt_cptr(hk, 32)
 	if desc == null or ctor == null { return TREE_NONE }
-	if not jr_desc_valid(desc) { return TREE_FAIL }
+	if not jffi.jr_desc_valid(desc) { return TREE_FAIL }
 	if not build_tree(dc.doc, id, desc, ctor, slot) { return TREE_FAIL }
 
 	return TREE_OK
@@ -665,14 +674,14 @@ fn decode_tree(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Int {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn decode_with(var dc &Dec, idx, id UInt, slot Ptr[Void], depth Int) Bool {
 	sp := load_shape(dc, idx)
-	if depth >= MAX_DECODE_DEPTH { return misfit(dc, sp, id) }
+	if depth >= jffi.MAX_DECODE_DEPTH { return misfit(dc, sp, id) }
 
 	tr := decode_tree(dc, sp, id, slot)
 	if tr == TREE_FAIL { return misfit(dc, sp, id) }
 	if tr == TREE_OK { return true }
-	if sp.kind <= SH_BYTES { return decode_scalar(dc, sp, id, slot) }
-	if sp.kind <= SH_SET { return decode_container(dc, sp, id, slot, depth) }
-	if sp.kind <= SH_ALTERNATIVE { return decode_sum(dc, sp, id, slot, depth) }
+	if sp.kind <= jshape.SH_BYTES { return decode_scalar(dc, sp, id, slot) }
+	if sp.kind <= jshape.SH_SET { return decode_container(dc, sp, id, slot, depth) }
+	if sp.kind <= jshape.SH_ALTERNATIVE { return decode_sum(dc, sp, id, slot, depth) }
 
 	return decode_ext(dc, sp, id, slot)
 }

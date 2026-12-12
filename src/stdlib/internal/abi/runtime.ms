@@ -9,9 +9,8 @@ import (
 	Map from "@std/collections/map.ms",
 	BigInt from "@std/math/math.ms",
 
-	MsBuf from "@std/internal/abi/types.ms",
+	Bignum, BnCtx, MsBuf from "@std/internal/abi/types.ms",
 	NativeRawTerminal, NativeTerminalSize from "@std/internal/runtime/io.ms",
-	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )
 
 // The entry slots a map has, live or removed: the range `msrt_map_key_at` and

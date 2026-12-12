@@ -1,6 +1,6 @@
 import (
-	is_table_context from "@std/internal/html/atomsets.ms",
-	K_MARKER, SCOPE_DEFAULT from "@std/internal/html/consts.ms",
+	* as ht_set from "@std/internal/html/atomsets.ms",
+	* as ht_const from "@std/internal/html/consts.ms",
 	NONE, Parser, afe_index, afe_remove, append_child, clone_node, detach,
 	is_special_element, oe_index, oe_insert, oe_pop, oe_remove, oe_set, oe_top,
 	oe_truncate, reparent_children, tag_name from "@std/internal/html/parser.ms",
@@ -43,7 +43,7 @@ fn adopt_find_formatting(p &Parser, tag_atom Int) UInt {
 		j -= 1
 
 		n := p.afe[j]
-		if p.nodes[n].kind == K_MARKER { return NONE }
+		if p.nodes[n].kind == ht_const.K_MARKER { return NONE }
 		if p.nodes[n].atom == tag_atom { return n }
 	}
 
@@ -123,7 +123,7 @@ fn adopt_inner_loop(var p &Parser, var s &Adopt) Void {
 fn adopt_place_last(var p &Parser, common_ancestor, last_node UInt) Void {
 	detach(p, last_node)
 
-	if is_table_context(p.nodes[common_ancestor].atom) {
+	if ht_set.is_table_context(p.nodes[common_ancestor].atom) {
 		foster_parent(p, last_node)
 	} else {
 		append_child(p, common_ancestor, last_node)
@@ -170,7 +170,9 @@ fn adopt_round(var p &Parser, tag_atom Int, tag_text &String) Bool {
 		return false
 	}
 
-	if not element_in_scope(p, SCOPE_DEFAULT, tag_atom, -1, -1) { return false }
+	if not element_in_scope(p, ht_const.SCOPE_DEFAULT, tag_atom, -1, -1) {
+		return false
+	}
 
 	furthest := adopt_find_furthest(p, fe_index)
 

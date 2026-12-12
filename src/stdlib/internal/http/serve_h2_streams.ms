@@ -6,13 +6,12 @@
 import (
 	Ptr from "@std/c.ms",
 
-	ms_serve_rt_conn_set, ms_task_cancel from "@std/internal/abi/net.ms",
+	* as net_abi from "@std/internal/abi/net.ms",
 	ms_free from "@std/internal/c/memory.ms",
-	CONN_SET_H2_ACTIVE_STREAMS, H2Conn, H2Stream, serve_token_free,
-	serve_token_post from "@std/internal/http/serve_types.ms",
+	* as srv from "@std/internal/http/serve_types.ms",
 )
 
-fn find_h2_stream(cptr Ptr[H2Conn], stream_id Int) Ptr[H2Stream]? {
+fn find_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Ptr[srv.H2Stream]? {
 	var cur = cptr.read().streams
 
 	while cur != null {
@@ -29,9 +28,9 @@ fn find_h2_stream(cptr Ptr[H2Conn], stream_id Int) Ptr[H2Stream]? {
 }
 
 // Unlinks the stream from its connection and tells the connection when it is the last.
-export fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
+export fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
 	var c = cptr.read()
-	var prev Ptr[H2Stream]? = null
+	var prev Ptr[srv.H2Stream]? = null
 	var cur = c.streams
 
 	while cur != null {
@@ -60,30 +59,30 @@ export fn remove_h2_stream(cptr Ptr[H2Conn], sp Ptr[H2Stream]) Void {
 
 	rc := c.rt_conn
 	if rc != null {
-		ms_serve_rt_conn_set(rc, CONN_SET_H2_ACTIVE_STREAMS, c.stream_count)
+		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_ACTIVE_STREAMS, c.stream_count)
 	}
 	if c.stream_count == 0 and c.settle_token != 0 {
-		serve_token_post(c.settle_token)
+		srv.serve_token_post(c.settle_token)
 	}
 }
 
-export fn free_h2_stream(sp Ptr[H2Stream]) Void {
+export fn free_h2_stream(sp Ptr[srv.H2Stream]) Void {
 	s := sp.read()
-	serve_token_free(s.token)
+	srv.serve_token_free(s.token)
 	ms_free(sp)
 }
 
 // Request data arrived for the stream: wakes its task, which reads it from the session.
-export fn deliver_h2_data(cptr Ptr[H2Conn], stream_id Int) Void {
+export fn deliver_h2_data(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
-	if found != null { serve_token_post(found.read().token) }
+	if found != null { srv.serve_token_post(found.read().token) }
 }
 
 // Wakes the stream's task when the window opens; stream 0 wakes every stream.
-export fn wake_h2_window(cptr Ptr[H2Conn], stream_id Int) Void {
+export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	if stream_id != 0 {
 		found := find_h2_stream(cptr, stream_id)
-		if found != null { serve_token_post(found.read().token) }
+		if found != null { srv.serve_token_post(found.read().token) }
 		return
 	}
 
@@ -94,28 +93,28 @@ export fn wake_h2_window(cptr Ptr[H2Conn], stream_id Int) Void {
 		if c == null { break }
 
 		s := c.read()
-		serve_token_post(s.token)
+		srv.serve_token_post(s.token)
 		cur = s.next
 	}
 }
 
 // The peer finished sending the stream's request.
-export fn end_h2_input(cptr Ptr[H2Conn], stream_id Int) Void {
+export fn end_h2_input(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
 	if found == null { return }
 
 	var s = found.read()
 	s.end_in = 1
-	serve_token_post(s.token)
+	srv.serve_token_post(s.token)
 }
 
 // The peer reset the stream: wake and cancel its task.
-export fn reset_h2_stream(cptr Ptr[H2Conn], stream_id Int) Void {
+export fn reset_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
 	if found == null { return }
 
 	var s = found.read()
 	s.reset = 1
-	serve_token_post(s.token)
-	if s.task != 0 { ms_task_cancel(s.task) }
+	srv.serve_token_post(s.token)
+	if s.task != 0 { net_abi.ms_task_cancel(s.task) }
 }

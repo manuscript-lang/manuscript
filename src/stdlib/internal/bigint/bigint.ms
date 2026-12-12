@@ -12,11 +12,11 @@ import (
 	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
 	msstd_big_wrap, msstd_bn_ctx, msstd_bn_is_no_inverse,
 	msstd_bn_must from "@std/internal/abi/runtime.ms",
+	Bignum from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
 	memset from "@std/internal/c/memory.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
-	Bignum from "@std/internal/runtime/math.ms",
 )
 
 MAX_BITS := 16777216

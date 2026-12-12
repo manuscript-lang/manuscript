@@ -1,14 +1,12 @@
 import (
-	A_A, A_ADDRESS, A_BODY, A_BUTTON, A_DD, A_DIV, A_DT, A_IMG, A_INPUT, A_LI, A_MATH,
-	A_NOBR, A_OPTION, A_P, A_RTC, A_RUBY, A_TEMPLATE from "@std/internal/html/atoms.ms",
-	is_heading from "@std/internal/html/atomsets.ms",
+	* as ht_atom from "@std/internal/html/atoms.ms",
+	* as ht_set from "@std/internal/html/atomsets.ms",
 	S_ANCHOR, S_APPLET, S_BLOCK, S_BODY, S_BUTTON, S_DD_DT, S_FOREIGN, S_FORM,
 	S_FORMATTING, S_FRAMESET, S_HEADING, S_HEAD_LIKE, S_HR, S_HTML, S_IFRAME, S_IMAGE,
 	S_LI, S_NOBR, S_NOSCRIPT, S_OPTION, S_PLAINTEXT, S_PRE, S_RUBY_BASE, S_RUBY_TEXT,
 	S_SELECT, S_TABLE, S_TABLE_PART, S_TEXTAREA, S_VOID_REOPEN, S_XMP,
 	body_start_class from "@std/internal/html/class.ms",
-	IM_IN_FRAMESET, IM_IN_SELECT, IM_IN_TABLE, IM_TEXT, K_ELEMENT, K_MARKER, NS_MATH,
-	NS_SVG, SCOPE_DEFAULT from "@std/internal/html/consts.ms",
+	* as ht_const from "@std/internal/html/consts.ms",
 	adjust_foreign_attributes, adjust_math_attributes,
 	adjust_svg_attributes from "@std/internal/html/foreign.ms",
 	in_body_end_tag_formatting from "@std/internal/html/im_adopt.ms",
@@ -41,7 +39,8 @@ fn close_list_item(var p &Parser, a1, a2 Int) Void {
 		if a == a1 or a == a2 {
 			oe_truncate(p, i)
 		} else if (
-			a == A_ADDRESS or a == A_DIV or a == A_P or not is_special_element(p, node)
+			a == ht_atom.A_ADDRESS or a == ht_atom.A_DIV or a == ht_atom.A_P
+			or not is_special_element(p, node)
 		) {
 			continue
 		}
@@ -52,12 +51,12 @@ fn close_list_item(var p &Parser, a1, a2 Int) Void {
 
 // Merge attributes into the body element.
 fn start_body(var p &Parser) Bool {
-	if oe_contains(p, A_TEMPLATE) { return true }
+	if oe_contains(p, ht_atom.A_TEMPLATE) { return true }
 	if p.oe.length() < 2 { return true }
 
 	body := p.oe[1]
 
-	if p.nodes[body].kind == K_ELEMENT and p.nodes[body].atom == A_BODY {
+	if p.nodes[body].kind == ht_const.K_ELEMENT and p.nodes[body].atom == ht_atom.A_BODY {
 		p.frameset_ok = false
 		copy_attributes(p, body)
 	}
@@ -67,7 +66,10 @@ fn start_body(var p &Parser) Bool {
 
 // Replace the body with a frameset.
 fn start_frameset(var p &Parser) Bool {
-	if (not p.frameset_ok or p.oe.length() < 2 or p.nodes[p.oe[1]].atom != A_BODY) {
+	if (
+		not p.frameset_ok or p.oe.length() < 2
+		or p.nodes[p.oe[1]].atom != ht_atom.A_BODY
+	) {
 		return true
 	}
 
@@ -75,14 +77,14 @@ fn start_frameset(var p &Parser) Bool {
 	detach(p, body)
 	oe_truncate(p, 1)
 	add_element(p)
-	p.im = IM_IN_FRAMESET
+	p.im = ht_const.IM_IN_FRAMESET
 	return true
 }
 
 // Start tags for html, head-like elements, body and frameset.
 fn start_document_part(var p &Parser, rule Int) Bool {
 	if rule == S_HTML {
-		if not oe_contains(p, A_TEMPLATE) { copy_attributes(p, p.oe[0]) }
+		if not oe_contains(p, ht_atom.A_TEMPLATE) { copy_attributes(p, p.oe[0]) }
 		return true
 	}
 
@@ -99,7 +101,7 @@ fn start_document_part(var p &Parser, rule Int) Bool {
 fn start_block_like(var p &Parser, rule Int) Bool {
 	if rule == S_HEADING {
 		pop_p(p)
-		if is_heading(top_atom(p)) { void oe_pop(p) }
+		if ht_set.is_heading(top_atom(p)) { void oe_pop(p) }
 		add_element(p)
 		return true
 	}
@@ -115,10 +117,10 @@ fn start_block_like(var p &Parser, rule Int) Bool {
 
 	if rule == S_LI {
 		p.frameset_ok = false
-		close_list_item(p, A_LI, -1)
+		close_list_item(p, ht_atom.A_LI, -1)
 	} else {
 		p.frameset_ok = false
-		close_list_item(p, A_DD, A_DT)
+		close_list_item(p, ht_atom.A_DD, ht_atom.A_DT)
 	}
 
 	pop_p(p)
@@ -128,17 +130,17 @@ fn start_block_like(var p &Parser, rule Int) Bool {
 
 // A form start tag.
 fn start_form(var p &Parser) Bool {
-	if p.form != NONE and not oe_contains(p, A_TEMPLATE) { return true }
+	if p.form != NONE and not oe_contains(p, ht_atom.A_TEMPLATE) { return true }
 
 	pop_p(p)
 	add_element(p)
-	if not oe_contains(p, A_TEMPLATE) { p.form = top(p) }
+	if not oe_contains(p, ht_atom.A_TEMPLATE) { p.form = top(p) }
 	return true
 }
 
 // A button start tag.
 fn start_button(var p &Parser) Bool {
-	void pop_until(p, SCOPE_DEFAULT, A_BUTTON, -1, -1)
+	void pop_until(p, ht_const.SCOPE_DEFAULT, ht_atom.A_BUTTON, -1, -1)
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
@@ -149,13 +151,13 @@ fn start_button(var p &Parser) Bool {
 fn start_anchor(var p &Parser) Bool {
 	var i = p.afe.length()
 
-	while i > 0 and p.nodes[p.afe[i - 1]].kind != K_MARKER {
+	while i > 0 and p.nodes[p.afe[i - 1]].kind != ht_const.K_MARKER {
 		i -= 1
 
 		n := p.afe[i]
 
-		if p.nodes[n].kind == K_ELEMENT and p.nodes[n].atom == A_A {
-			in_body_end_tag_formatting(p, A_A, "a")
+		if p.nodes[n].kind == ht_const.K_ELEMENT and p.nodes[n].atom == ht_atom.A_A {
+			in_body_end_tag_formatting(p, ht_atom.A_A, "a")
 			oe_remove(p, n)
 			afe_remove(p, n)
 			break
@@ -171,8 +173,8 @@ fn start_anchor(var p &Parser) Bool {
 fn start_nobr(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 
-	if element_in_scope(p, SCOPE_DEFAULT, A_NOBR, -1, -1) {
-		in_body_end_tag_formatting(p, A_NOBR, "nobr")
+	if element_in_scope(p, ht_const.SCOPE_DEFAULT, ht_atom.A_NOBR, -1, -1) {
+		in_body_end_tag_formatting(p, ht_atom.A_NOBR, "nobr")
 		reconstruct_active_formatting_elements(p)
 	}
 
@@ -204,7 +206,7 @@ fn start_table(var p &Parser) Bool {
 	if not p.quirks { pop_p(p) }
 	add_element(p)
 	p.frameset_ok = false
-	p.im = IM_IN_TABLE
+	p.im = ht_const.IM_IN_TABLE
 	return true
 }
 
@@ -213,7 +215,7 @@ fn start_void_reopen(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	pop_void(p)
-	if p.tok_atom == A_INPUT and tok_attr_is_hidden_input(p) { return true }
+	if p.tok_atom == ht_atom.A_INPUT and tok_attr_is_hidden_input(p) { return true }
 
 	p.frameset_ok = false
 	return true
@@ -225,7 +227,7 @@ fn start_void_like(var p &Parser, rule Int) Bool {
 	if rule == S_VOID_REOPEN { return start_void_reopen(p) }
 
 	if rule == S_IMAGE {
-		p.tok_atom = A_IMG
+		p.tok_atom = ht_atom.A_IMG
 		p.tok_data = ""
 		return false
 	}
@@ -243,7 +245,7 @@ fn start_raw_text(var p &Parser, rule Int) Bool {
 		add_element(p)
 		p.original_im = p.im
 		p.frameset_ok = false
-		p.im = IM_TEXT
+		p.im = ht_const.IM_TEXT
 		return true
 	}
 
@@ -262,20 +264,20 @@ fn start_select(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
-	p.im = IM_IN_SELECT
+	p.im = ht_const.IM_IN_SELECT
 	return true
 }
 
 // Start tags for option and ruby elements.
 fn start_option_ruby(var p &Parser, rule Int) Bool {
 	if rule == S_OPTION {
-		if top_atom(p) == A_OPTION { void oe_pop(p) }
+		if top_atom(p) == ht_atom.A_OPTION { void oe_pop(p) }
 		reconstruct_active_formatting_elements(p)
-	} else if element_in_scope(p, SCOPE_DEFAULT, A_RUBY, -1, -1) {
+	} else if element_in_scope(p, ht_const.SCOPE_DEFAULT, ht_atom.A_RUBY, -1, -1) {
 		if rule == S_RUBY_BASE {
 			generate_implied_end_tags(p, -1)
 		} else {
-			generate_implied_end_tags(p, A_RTC)
+			generate_implied_end_tags(p, ht_atom.A_RTC)
 		}
 	}
 
@@ -287,7 +289,7 @@ fn start_option_ruby(var p &Parser, rule Int) Bool {
 fn start_foreign(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 
-	is_math := p.tok_atom == A_MATH
+	is_math := p.tok_atom == ht_atom.A_MATH
 
 	if is_math {
 		adjust_math_attributes(p)
@@ -301,9 +303,9 @@ fn start_foreign(var p &Parser) Bool {
 	t := top(p)
 
 	if is_math {
-		p.nodes[t].ns = NS_MATH
+		p.nodes[t].ns = ht_const.NS_MATH
 	} else {
-		p.nodes[t].ns = NS_SVG
+		p.nodes[t].ns = ht_const.NS_SVG
 	}
 
 	if p.has_self_closing { pop_void(p) }
