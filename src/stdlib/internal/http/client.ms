@@ -9,7 +9,6 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_curl_client_detach,
-	msstd_curl_client_host_allowed,
 	msstd_curl_client_open,
 	msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/abi/net.ms",
@@ -41,9 +40,8 @@ import (
 	http_url_parse,
 	http_url_resolve,
 	http_url_text from "@std/internal/http/url.ms",
-	fold_host, ip_normalize, ip_parse, pad_ip16 from "@std/internal/net/ip.ms",
 	NativeNetwork from "@std/internal/net/net.ms",
-	invalid_input, permission_denied, timed_out from "@std/internal/runtime/errors.ms",
+	invalid_input, timed_out from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
@@ -85,9 +83,6 @@ export fn http_client_send(
 
 	first_url := http_url_parse(url)
 	if first_url == null { return error(invalid_input()) }
-	if not curl_host_allowed(client, http_url_host(first_url)) {
-		return error(permission_denied())
-	}
 
 	deadline := deadline_of(request.timeout)
 	var hop = HopState(
@@ -182,20 +177,6 @@ fn request_valid(request &CurlRequest, fields &HttpHeaders) Bool {
 	)
 }
 
-fn curl_host_allowed(client &NativeHttpClient, host &String) Bool {
-	folded := fold_host(host)
-	parsed := ip_parse(folded.view_bytes())
-
-	if parsed != null {
-		norm := ip_normalize(parsed)
-		return msstd_curl_client_host_allowed(
-			client, folded, true, norm.v6, pad_ip16(norm)
-		)
-	}
-
-	return msstd_curl_client_host_allowed(client, folded, false, false, Bytes())
-}
-
 // The monotonic time, in nanoseconds, by which a request with `timeout` must be
 // answered.
 fn deadline_of(timeout &Duration?) UInt? {
@@ -252,9 +233,7 @@ fn send_hop(
 
 // The URL a redirect to `loc` leads to from the current hop, or the error that stops
 // it.
-fn redirect_target(
-	client &NativeHttpClient, hop &HopState, loc &Bytes, max_redirects UInt?
-) HttpUrl! {
+fn redirect_target(hop &HopState, loc &Bytes, max_redirects UInt?) HttpUrl! {
 	target := http_url_resolve(hop.current, loc)
 
 	if target == null {
@@ -270,9 +249,6 @@ fn redirect_target(
 	}
 	if http_url_is_https(hop.current) and not http_url_is_https(target) {
 		return error(Error("TLS downgrade redirect rejected", kind: "EIO"))
-	}
-	if not curl_host_allowed(client, http_url_host(target)) {
-		return error(Error("network policy denied redirect", kind: "EIO"))
 	}
 
 	return ok(target)
@@ -306,7 +282,7 @@ fn follow_redirect(
 
 	hop.keep_body = hop.keep_body and redirect.keep_body
 
-	target := redirect_target(client, hop, redirect.location, max_redirects)?
+	target := redirect_target(hop, redirect.location, max_redirects)?
 	curl_transfer_discard(sent.transfer)
 
 	var next_headers = redirect_hop_headers(

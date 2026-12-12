@@ -69,7 +69,7 @@ http         ClientResponse +21
 ip           Cidr, DnsKind +5
 mail         Address, Message +4
 mime         HeaderField, Headers +11
-net          Connection +23
+net          Connection +22
 router       Route, RouteParams +5
 sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4

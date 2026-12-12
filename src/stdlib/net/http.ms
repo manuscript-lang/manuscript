@@ -309,7 +309,7 @@ export type RequestOptions {
 export type HttpClientOptions {
 	// Most redirects followed per request. 0 returns the redirect response itself, null
 	// sets no cap, and a negative count is rejected. Redirects that downgrade from
-	// HTTPS, leave the network's restrictions, or carry user info are refused.
+	// HTTPS or carry user info are refused.
 	max_redirects UInt?
 	// Number of idle connections kept for reuse. Must be nonnegative; null sets no
 	// explicit cap.

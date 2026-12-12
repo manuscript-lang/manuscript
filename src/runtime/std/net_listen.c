@@ -29,8 +29,7 @@ typedef struct Member {
 typedef struct Network {
   atomic_uint handles;
   uv_mutex_t lock;
-  bool closed, allow_listen;
-  MsNetFilter *filter;
+  bool closed;
   MsString resolver;
   Member *members;
   size_t count, capacity, swept;
@@ -44,7 +43,6 @@ static void drop_object(MsObj *o) { o->drop(o); }
 static void network_free(Network *n) {
   for (size_t i = 0; i < n->count; i++) drop_object(n->members[i].object);
   ms_free(n->members);
-  ms_net_filter_release(n->filter);
   ms_string_release(&n->resolver);
   uv_mutex_destroy(&n->lock);
   ms_free(n);
@@ -62,16 +60,14 @@ static MsObj *network_handle_new(Network *n) {
   h->network = n;
   return &h->header;
 }
-static Network *network_new(MsNetFilter *filter, bool allow_listen, MsString resolver) {
+static Network *network_new(MsString resolver) {
   Network *n = ms_alloc_zeroed(sizeof *n);
   (void)uv_mutex_init(&n->lock);
-  n->filter = filter;
-  n->allow_listen = allow_listen;
   n->resolver = resolver;
   return n;
 }
 MsObj *msstd_net_network_share(const MsObj *net) { return network_handle_new(network_of(net)); }
-MsObj *msstd_net_network(void) { return network_handle_new(network_new(NULL, true, ms_string_empty())); }
+MsObj *msstd_net_network(void) { return network_handle_new(network_new(ms_string_empty())); }
 static bool track(Network *n, MsObj *obj, bool is_network, bool is_client) {
   MsObj **gone = NULL;
   size_t gone_count = 0;
@@ -142,51 +138,20 @@ static uint8_t adopt_socket(Network *n, uint8_t status, MsObj *socket, MsObj **o
   *out = socket;
   return MS_STATUS_OK;
 }
-static MsObj *derive_network(Network *parent, MsNetFilter *filter, bool allow_listen, MsString resolver) {
-  MsObj *child = network_handle_new(network_new(filter, allow_listen, resolver));
+static MsObj *derive_network(Network *parent, MsString resolver) {
+  MsObj *child = network_handle_new(network_new(resolver));
   if (!track(parent, network_handle_new(network_of(child)), true, false)) close_network(network_of(child));
   return child;
 }
-static void ip_bytes16(const MsBytes *b, uint8_t out[16]) {
-  memset(out, 0, 16);
-  if (b != NULL && b->len > 0) memcpy(out, b->ptr, b->len < 16 ? b->len : 16);
-}
 uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
-uint8_t msstd_net_network_is_restricted(const MsObj *net) { return network_of(net)->filter != NULL ? 1 : 0; }
-uint8_t msstd_net_network_allow_listen(const MsObj *net) { return network_of(net)->allow_listen ? 1 : 0; }
-/* `which`: 0 open, 1 restricted, 2 allows listening (NETWORK_* in internal/net/net.ms). */
-uint8_t msstd_net_network_flag(const MsObj *net, int64_t which) {
-  if (which == 0) return msstd_net_network_is_open(net);
-  return which == 1 ? msstd_net_network_is_restricted(net) : msstd_net_network_allow_listen(net);
-}
 uint64_t ms_net_network_resolver_text(const MsObj *net, uint8_t *buf, uint64_t cap) {
   return ms_string_copy_out(&network_of(net)->resolver, buf, cap);
-}
-uint8_t msstd_net_network_allows_host(const MsObj *net, const MsString *fh, uint8_t is_ip, uint8_t v6,
-                                      const MsBytes *b) {
-  uint8_t raw[16];
-  ip_bytes16(b, raw);
-  return ms_net_filter_host_allowed(network_of(net)->filter, ms_string_span(fh), is_ip != 0, v6, raw) ? 1 : 0;
-}
-uint8_t msstd_net_network_allows_ip(const MsObj *net, uint8_t v6, const MsBytes *b) {
-  uint8_t raw[16];
-  ip_bytes16(b, raw);
-  return ms_net_filter_ip_allowed(network_of(net)->filter, v6, raw) ? 1 : 0;
-}
-uint8_t msstd_net_network_restrict(const MsObj *net, const MsList *fh, const MsBytes *cidrs, uint8_t allow_listen,
-                                   MsObj **out, MsErr *err) {
-  Network *n = network_of(net);
-  ms_err_set(err, ms_string_empty());
-  if (!is_open(n)) return MS_STATUS_CLOSED;
-  *out = derive_network(n, ms_net_filter_narrow(n->filter, fh, cidrs), n->allow_listen && allow_listen != 0,
-                        ms_string_clone(&n->resolver));
-  return MS_STATUS_OK;
 }
 uint8_t msstd_net_network_with_resolver(const MsObj *net, const MsString *addr, MsObj **out, MsErr *err) {
   Network *n = network_of(net);
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
-  *out = derive_network(n, ms_net_filter_retain(n->filter), n->allow_listen, ms_string_clone(addr));
+  *out = derive_network(n, ms_string_clone(addr));
   return MS_STATUS_OK;
 }
 uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
@@ -194,10 +159,9 @@ uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t
   Network *n = network_of(net);
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
-  if (port < 0 && n->filter != NULL) return MS_STATUS_PERMISSION_DENIED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
   MsObj *socket = NULL;
-  const uint8_t st = ms_net_dial(ms_string_span(target), port, n->filter, ms_net_timeout(has_to, to), &socket, err);
+  const uint8_t st = ms_net_dial(ms_string_span(target), port, ms_net_timeout(has_to, to), &socket, err);
   return adopt_socket(n, st, socket, out);
 }
 static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
@@ -205,8 +169,6 @@ static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, 
   Network *n = network_of(net);
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
-  if (port < 0 && n->filter != NULL) return MS_STATUS_PERMISSION_DENIED;
-  if (port >= 0 && n->filter != NULL && !n->allow_listen) return MS_STATUS_PERMISSION_DENIED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
   MsObj *socket = NULL;
   const uint8_t st = ms_net_bind(ms_string_span(target), port, flags, &socket, err);
@@ -289,7 +251,7 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {
     const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];
     char text_ip[INET6_ADDRSTRLEN + 1];
-    if (!ms_net_filter_address_allowed(n->filter, sa) || uv_ip_name(sa, text_ip, sizeof text_ip) != 0) continue;
+    if (uv_ip_name(sa, text_ip, sizeof text_ip) != 0) continue;
     MsString item = ms_string_from_span(ms_span_of_text(text_ip));
     ms_list_push(out, sizeof item, &item);
   }
@@ -297,7 +259,6 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   ms_list_free(&found);
   return ms_net_finish(code, "lookup", err);
 }
-MsNetFilter *ms_net_network_filter(const MsObj *net) { return ms_net_filter_retain(network_of(net)->filter); }
 bool ms_net_network_adopt_client(const MsObj *net, MsObj *client) {
   return track(network_of(net), client, false, true);
 }
