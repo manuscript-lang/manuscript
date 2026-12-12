@@ -437,11 +437,15 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(mvt_is_kind_id(c, mvt_t(c, 0), MK_IFACE, vt->iface) && mvt_res_is(c, MIR_BOOL), "bad iface.is");
   case MOP_Call:
     switch ((MirImmTag)im->tag) {
-    case MI_FUNC:
+    case MI_FUNC: {
       if (im->a >= c->m->funcs.len) { return "bad callee"; }
-      MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->funcs.ptr[im->a].name), 0, c->m->funcs.ptr[im->a].params,
-                             offsetof(MirParam, ty), sizeof(MirParam), c->m->funcs.ptr[im->a].nparams));
-      return mvt_want(mvt_res_is(c, c->m->funcs.ptr[im->a].ret), "bad call result");
+      const MirFunc *fn = &c->m->funcs.ptr[im->a];
+      const uint32_t start =
+          (fn->kind == MFK_CLOSURE && fn->nparams > 0 && c->n > 0 && mvt_kind(c, mvt_t(c, 0)) == MK_FN) ? 1 : 0;
+      MVT_TRY(mvt_args_match(c, mvt_name(c, fn->name), start, fn->params + start,
+                             offsetof(MirParam, ty), sizeof(MirParam), fn->nparams - start));
+      return mvt_want(mvt_res_is(c, fn->ret), "bad call result");
+    }
     case MI_EXT:
       if (im->a >= c->m->externs.len) { return "bad runtime function"; }
       MVT_TRY(mvt_args_match(c, mvt_name(c, c->m->externs.ptr[im->a].name), 0, c->m->externs.ptr[im->a].params,

@@ -508,7 +508,6 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   hash_u8(h->ctx, fn->linkage);
   hash_u8(h->ctx, fn->kind);
   hash_u8(h->ctx, fn->inline_hint);
-  hash_u8(h->ctx, fn->sort);
   hash_u32(h->ctx, fn->ncaptures);
   for (uint32_t i = 0; i < fn->ncaptures; i++) {
     hash_ty_canon(h, fn->captures[i]);
