@@ -7,7 +7,7 @@
 // of src/lsp/lsp_analysis.c.
 import (
 	canonicalize from "@std/os/fs.ms",
-	normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	check_project_hir from "@hir/check_project.ms",
 	check_ownership from "@own/check.ms",
@@ -40,7 +40,7 @@ export type AnalysisResult {
 
 // The path a document is keyed by: what the project loader makes of it.
 export fn canonical_path(path &String) String {
-	return canonicalize(path).get_or(normalize(path))
+	return canonicalize(path).get_or(lexical_path(path).normalize().text)
 }
 
 fn is_identifier(b UInt8) Bool {

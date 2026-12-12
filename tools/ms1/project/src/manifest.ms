@@ -4,7 +4,7 @@
 import (
 	TomlValue, parse from "@std/data/toml.ms",
 	canonicalize, exists, list, read_file from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 )
 
@@ -54,20 +54,34 @@ fn as_str_list(v &TomlValue?) List[String] {
 	return out
 }
 
-fn canon_path(path &String) String => canonicalize(path).get_or(normalize(path))
+fn canon_path(
+	path &String
+) String => canonicalize(path).get_or(lexical_path(path).normalize().text)
 
 // The member manifests one `members` entry names: a directory, or every subdirectory
 // with an `ms.toml` for `dir/*`.
 fn member_manifests(root, pattern &String) List[String] {
 	if not pattern.ends_with("/*") {
-		return [normalize(join([root.clone(), pattern.clone(), "ms.toml"]))]
+		return [
+			lexical_path(
+				lexical_path(root.clone()).join(
+					[pattern.clone(), "ms.toml"]
+				).text
+			).normalize().text
+		]
 	}
 
-	parent := normalize(join([root.clone(), pattern.slice(0, pattern.length() - 2)]))
+	parent := lexical_path(
+		lexical_path(root.clone()).join(
+			[pattern.slice(0, pattern.length() - 2)]
+		).text
+	).normalize().text
 	var found = List[String]()
 
 	for entry in (list(parent).get_or([])).sorted((a, b) => a.name.compare(b.name)) {
-		candidate := join([parent.clone(), entry.name.clone(), "ms.toml"])
+		candidate := lexical_path(parent.clone()).join(
+			[entry.name.clone(), "ms.toml"]
+		).text
 		if entry.directory and exists(candidate).get_or(false) {
 			found.append(candidate)
 		}
@@ -78,7 +92,7 @@ fn member_manifests(root, pattern &String) List[String] {
 
 export fn load_manifest(manifest_path &String) Manifest! {
 	canon := canon_path(manifest_path)
-	root := dirname(canon)
+	root := lexical_path(canon).dirname().text
 	raw := read_file(canon).wait()?
 	text := ok_or(raw.decode_utf8(), Error(f"invalid UTF-8 in {canon}"))?
 	top := ok_or(as_table(parse(text)?), Error("manifest root must be a TOML table"))?
@@ -88,14 +102,19 @@ export fn load_manifest(manifest_path &String) Manifest! {
 	for dep in (as_table(top.get("dependencies")) or Map[String, TomlValue]()).entries() {
 		rel := as_str((as_table(dep.value) or Map[String, TomlValue]()).get("path"))
 		if rel != null {
-			deps.add(dep.key.clone(), canon_path(join([root.clone(), rel])))
+			deps.add(
+				dep.key.clone(), canon_path(lexical_path(root.clone()).join([rel]).text)
+			)
 		}
 	}
 
 	for alias in (as_table(top.get("aliases")) or Map[String, TomlValue]()).entries() {
 		rel := as_str(alias.value)
 		if rel != null {
-			deps.add(alias.key.clone(), canon_path(join([root.clone(), rel])))
+			deps.add(
+				alias.key.clone(),
+				canon_path(lexical_path(root.clone()).join([rel]).text)
+			)
 		}
 	}
 
@@ -104,7 +123,9 @@ export fn load_manifest(manifest_path &String) Manifest! {
 	for emb in (as_table(top.get("embed")) or Map[String, TomlValue]()).entries() {
 		rel := as_str(emb.value)
 		if rel != null {
-			embeds.add(emb.key.clone(), canon_path(join([root.clone(), rel])))
+			embeds.add(
+				emb.key.clone(), canon_path(lexical_path(root.clone()).join([rel]).text)
+			)
 		}
 	}
 
@@ -119,10 +140,10 @@ export fn load_manifest(manifest_path &String) Manifest! {
 
 	host_link := as_table(link.get(host)) or Map[String, TomlValue]()
 	for rel in as_str_list(link.get("files")) {
-		link_files.append(canon_path(join([root.clone(), rel])))
+		link_files.append(canon_path(lexical_path(root.clone()).join([rel]).text))
 	}
 	for rel in as_str_list(host_link.get("files")) {
-		link_files.append(canon_path(join([root.clone(), rel])))
+		link_files.append(canon_path(lexical_path(root.clone()).join([rel]).text))
 	}
 
 	ws := as_table(top.get("workspace"))
@@ -146,10 +167,10 @@ export fn find_enclosing_manifest(start_dir &String) String? {
 	var cur = canon_path(start_dir)
 
 	for _step in 0..32 {
-		candidate := join([cur.clone(), "ms.toml"])
+		candidate := lexical_path(cur.clone()).join(["ms.toml"]).text
 		if exists(candidate).get_or(false) { return candidate }
 
-		parent := dirname(cur)
+		parent := lexical_path(cur).dirname().text
 		if parent == cur or parent.is_empty() { break }
 
 		cur = parent
@@ -165,7 +186,7 @@ export fn project_link_files(file &String) List[String] {
 	candidate := if absolute.ends_with("ms.toml") {
 		absolute
 	} else {
-		find_enclosing_manifest(dirname(absolute)) or ""
+		find_enclosing_manifest(lexical_path(absolute).dirname().text) or ""
 	}
 	if candidate.is_empty() { return [] }
 

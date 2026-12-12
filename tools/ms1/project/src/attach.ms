@@ -10,7 +10,7 @@ import (
 	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	canonicalize, exists, read_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	LockEntry,
 	cache_dir,
@@ -260,7 +260,7 @@ fn read_package(id, manifest_file &String) PackageManifest! {
 
 // Reads and checks one locked copy, and wires its own dependencies.
 fn load_copy(var wiring &Wiring, id &String, entry &LockEntry) Package! {
-	directory := join([wiring.cache.clone(), entry.sha256.clone()])
+	directory := lexical_path(wiring.cache.clone()).join([entry.sha256.clone()]).text
 	if not exists(directory.clone()).get_or(false) {
 		return error(Error(
 			f"package {id} ({entry.spec}) is not in the cache {directory}; run `ms install` to download it"
@@ -271,7 +271,7 @@ fn load_copy(var wiring &Wiring, id &String, entry &LockEntry) Package! {
 	root := canonicalize(directory.clone()).map_error(
 		cause => Error(f"lstat {directory}: {cause.message}")
 	)?
-	manifest_file := join([root.clone(), "ms.toml"])
+	manifest_file := lexical_path(root.clone()).join(["ms.toml"]).text
 	raw := read_file(manifest_file.clone()).wait().map_error(
 		cause => Error(f"open {manifest_file}: {cause.message}")
 	)?
@@ -383,7 +383,9 @@ fn check_alias_collisions(project &PackageManifest) Void! {
 	var names = project.dependencies.map(dependency => dependency.name.clone())
 	names.extend(project.path_dependencies.keys())
 	for name in names {
-		if exists(join([project.root.clone(), name.clone()])).get_or(false) {
+		if exists(lexical_path(project.root.clone()).join([name.clone()]).text).get_or(
+			false
+		) {
 			return error(Error(
 				f"the project has a file or directory named {name}, which is also a dependency name; rename it, names starting with @ are reserved for packages"
 			))

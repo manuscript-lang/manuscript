@@ -21,7 +21,7 @@ import (
 	set_times,
 	stat,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	process_info from "@std/os/process.ms",
 	Timestamp, now from "@std/time.ms",
 
@@ -113,7 +113,7 @@ fn prune_old_generations(root, keep_id &String) Void {
 		if e.symlink or not e.directory { continue }
 		if e.name == keep_id or not is_hex_name(e.name, CACHE_ID_LEN) { continue }
 
-		full := join([root.clone(), e.name.clone()])
+		full := lexical_path(root.clone()).join([e.name.clone()]).text
 		gens.append(
 			GenEntry(
 				name: e.name.clone(), path: full.clone(), mtime: mtime_of(full)
@@ -144,10 +144,10 @@ export fn open_cache(root, compiler_id &String, mode &CacheMode, max_bytes Int) 
 		)
 	}
 
-	gen_dir := join([root.clone(), compiler_id.clone()])
-	obj_dir := join([gen_dir.clone(), "obj"])
-	mod_dir := join([gen_dir.clone(), "mod"])
-	link_dir := join([gen_dir.clone(), "link"])
+	gen_dir := lexical_path(root.clone()).join([compiler_id.clone()]).text
+	obj_dir := lexical_path(gen_dir.clone()).join(["obj"]).text
+	mod_dir := lexical_path(gen_dir.clone()).join(["mod"]).text
+	link_dir := lexical_path(gen_dir.clone()).join(["link"]).text
 	var writable = create_directory(gen_dir, recursive: true).is_ok()
 
 	if writable {
@@ -174,7 +174,7 @@ fn bucket_path(dir, key, ext &String) String {
 	if dir.is_empty() or key.length() < 2 { return "" }
 
 	bucket := key.view(0, 2).clone()
-	return join([dir.clone(), bucket, f"{key}{ext}"])
+	return lexical_path(dir.clone()).join([bucket, f"{key}{ext}"]).text
 }
 
 // Computes `<obj_dir>/<key[0..2]>/<key>.o` for a 32-hex key.
@@ -279,7 +279,7 @@ fn bucket_store(var cache &Cache, dir, key, ext &String, data &Bytes) String? {
 	path := bucket_path(dir, key, ext)
 	if path.is_empty() { return null }
 
-	bucket_dir := join([dir.clone(), key.view(0, 2).clone()])
+	bucket_dir := lexical_path(dir.clone()).join([key.view(0, 2).clone()]).text
 
 	if create_directory(bucket_dir, recursive: true).is_error() {
 		cache.writable = false
@@ -299,7 +299,9 @@ fn bucket_store(var cache &Cache, dir, key, ext &String, data &Bytes) String? {
 
 	cache.seq += 1
 
-	tmp_path := join([bucket_dir, f".tmp.{cache.pid}.{cache.seq}.{key}"])
+	tmp_path := lexical_path(bucket_dir).join(
+		[f".tmp.{cache.pid}.{cache.seq}.{key}"]
+	).text
 
 	if write_file(tmp_path, data, replace: true).wait().is_error() {
 		void remove(tmp_path)
@@ -410,7 +412,7 @@ fn collect_bucket_entries(
 	for b in buckets_res.get() {
 		if b.symlink or not b.directory { continue }
 
-		bpath := join([dir.clone(), b.name.clone()])
+		bpath := lexical_path(dir.clone()).join([b.name.clone()]).text
 		files_res := list(bpath)
 		if files_res.is_error() { continue }
 
@@ -422,7 +424,7 @@ fn collect_bucket_entries(
 				continue
 			}
 
-			fpath := join([bpath.clone(), f.name.clone()])
+			fpath := lexical_path(bpath.clone()).join([f.name.clone()]).text
 			info := stat(fpath, follow_links: false)
 			if info.is_error() or not info.get().is_file() { continue }
 

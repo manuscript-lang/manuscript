@@ -55,4 +55,4 @@ fn filesystem_omitted(data &Bytes) Void! {
 fn filesystem_bind() fn(&String, &Writable, Bool) Promise[Void] {
 	return write_file
 }
-// expect-exit: 0
+// expect-error: MS3001 56:12 expected fn(&String, &Writable, Bool) Promise[Void], found fn(&PathLike, &Writable, Bool) Promise[Void] (in the return value)

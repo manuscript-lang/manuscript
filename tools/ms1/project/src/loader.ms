@@ -11,7 +11,7 @@ import (
 	HashAlgorithm from "@std/crypto/crypto.ms",
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
 	embed_module_path, generate_embed_module from "./embed.ms",
@@ -84,7 +84,7 @@ export fn ast_mod_cache_key(compiler_id, source &String) String {
 
 fn existing_canon(path &String) String? {
 	if not exists(path).get_or(false) { return null }
-	return canonicalize(path).get_or(normalize(path))
+	return canonicalize(path).get_or(lexical_path(path).normalize().text)
 }
 
 fn fail_parse(id UInt32, path, msg String) ParsedFile! => ok(
@@ -214,7 +214,9 @@ fn collect_intrinsic_specs(ast &Ast, intrinsic_mods &Map[String, String]) List[S
 fn try_read_cached_msmod(mod_dir, key &String) Bytes? {
 	if key.length() < 2 { return null }
 
-	mod_path := join([mod_dir.clone(), key.view(0, 2).clone(), f"{key}.msmod"])
+	mod_path := lexical_path(mod_dir.clone()).join(
+		[key.view(0, 2).clone(), f"{key}.msmod"]
+	).text
 	info_res := stat(mod_path, follow_links: false)
 	if info_res.is_error() { return null }
 
@@ -303,14 +305,14 @@ fn collect_ms_files(dir_path &String, include_tests Bool, var out &List[String])
 	names.sort()
 
 	for name in names {
-		full := join([dir_path.clone(), name.clone()])
+		full := lexical_path(dir_path.clone()).join([name.clone()]).text
 
 		if is_dir.get(name) or false {
 			collect_ms_files(full, include_tests, out)?
 		} else if (
 			name.ends_with(".ms") and (include_tests or not name.ends_with("_test.ms"))
 		) {
-			out.append(canonicalize(full).get_or(normalize(full)))
+			out.append(canonicalize(full).get_or(lexical_path(full).normalize().text))
 		}
 	}
 }
@@ -418,7 +420,7 @@ fn package_problem(packages &List[Package], path, source &String) String? {
 }
 
 fn manifest_for_file(file_path &String, var state &LoadState) Manifest? {
-	mpath := find_enclosing_manifest(dirname(file_path))
+	mpath := find_enclosing_manifest(lexical_path(file_path).dirname().text)
 	if mpath == null { return null }
 
 	cached := state.manifests.get(mpath)
@@ -446,9 +448,13 @@ fn resolve_import_spec(
 	}
 
 	if spec.starts_with("./") or spec.starts_with("../") {
-		return existing_canon(
-			target_file(normalize(join([dirname(from_path), spec.clone()])))
-		)
+		return existing_canon(target_file(
+			lexical_path(
+				lexical_path(
+					lexical_path(from_path).dirname().text
+				).join([spec.clone()]).text
+			).normalize().text
+		))
 	}
 	if not spec.starts_with("@") { return null }
 
@@ -488,14 +494,24 @@ fn resolve_import_spec(
 	if dep_root == null { return null }
 
 	rest := spec.slice(slash + 1, spec.length())
-	dm := manifest_for_file(join([dep_root.clone(), "ms.toml"]), state)
-	dep_src := dep_source_dir(dm)
-	in_src := existing_canon(
-		target_file(normalize(join([dep_root.clone(), dep_src, rest.clone()])))
+	dm := manifest_for_file(
+		lexical_path(dep_root.clone()).join(["ms.toml"]).text, state
 	)
+	dep_src := dep_source_dir(dm)
+	in_src := existing_canon(target_file(
+		lexical_path(
+			lexical_path(dep_root.clone()).join(
+				[dep_src, rest.clone()]
+			).text
+		).normalize().text
+	))
 	if in_src != null { return in_src }
 
-	return existing_canon(target_file(normalize(join([dep_root.clone(), rest]))))
+	return existing_canon(target_file(
+		lexical_path(
+			lexical_path(dep_root.clone()).join([rest]).text
+		).normalize().text
+	))
 }
 
 fn dep_source_dir(dm &Manifest?) String {
@@ -517,13 +533,11 @@ fn collect_manifest_seeds(
 
 	if not include_tests {
 		entry := existing_canon(
-			normalize(
-				join(
-					[
-						manifest.root_dir.clone(), manifest.entry.clone()
-					]
-				)
-			)
+			lexical_path(
+				lexical_path(manifest.root_dir.clone()).join(
+					[manifest.entry.clone()]
+				).text
+			).normalize().text
 		)
 
 		if entry != null {
@@ -532,14 +546,22 @@ fn collect_manifest_seeds(
 		}
 	}
 
-	src_dir := normalize(join([manifest.root_dir.clone(), manifest.source.clone()]))
+	src_dir := lexical_path(
+		lexical_path(manifest.root_dir.clone()).join(
+			[manifest.source.clone()]
+		).text
+	).normalize().text
 	if exists(src_dir).get_or(false) {
 		collect_ms_files(src_dir, include_tests, seeds)?
 	}
 
 	if include_tests {
 		root_test := existing_canon(
-			normalize(join([manifest.root_dir.clone(), "test.ms"]))
+			lexical_path(
+				lexical_path(manifest.root_dir.clone()).join(
+					["test.ms"]
+				).text
+			).normalize().text
 		)
 		if root_test != null and not seeds.contains(root_test) {
 			seeds.append(root_test)
@@ -565,11 +587,13 @@ fn topo_visit(
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn attached_packages(target_path &String) List[Package] {
-	canon := canonicalize(target_path).get_or(normalize(target_path))
+	canon := canonicalize(target_path).get_or(
+		lexical_path(target_path).normalize().text
+	)
 	manifest := if canon.ends_with("ms.toml") {
 		canon.clone()
 	} else {
-		find_enclosing_manifest(dirname(canon)) or ""
+		find_enclosing_manifest(lexical_path(canon).dirname().text) or ""
 	}
 	if manifest.is_empty() { return [] }
 
@@ -666,14 +690,17 @@ fn load_project_opts(
 	var std_cache &StdParseCache, use_std_cache Bool, mod_cfg &ModCacheConfig,
 	var mod_log &ModCacheLog, more_roots &List[String]
 ) ProjectGraph! {
-	canon := canonicalize(target_path).get_or(normalize(target_path))
+	canon := canonicalize(target_path).get_or(
+		lexical_path(target_path).normalize().text
+	)
 	var seeds = List[String]()
 
 	if canon.ends_with("ms.toml") {
 		collect_manifest_seeds(load_manifest(canon)?, include_tests, seeds)?
-	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
+	} else if exists(lexical_path(canon.clone()).join(["ms.toml"]).text).get_or(false) {
 		collect_manifest_seeds(
-			load_manifest(join([canon.clone(), "ms.toml"]))?, include_tests, seeds
+			load_manifest(lexical_path(canon.clone()).join(["ms.toml"]).text)?,
+			include_tests, seeds
 		)?
 	} else {
 		seeds.append(canon.clone())
@@ -682,10 +709,10 @@ fn load_project_opts(
 	// More files named beside the first (`ms test a_test.ms b_test.ms`) join the
 	// program.
 	for extra in more_roots {
-		seeds.append(canonicalize(extra).get_or(normalize(extra)))
+		seeds.append(canonicalize(extra).get_or(lexical_path(extra).normalize().text))
 	}
 
-	stdlib_root := find_stdlib_root(dirname(canon)) or ""
+	stdlib_root := find_stdlib_root(lexical_path(canon).dirname().text) or ""
 
 	// The test entry calls the runtime's test runner, so a test build loads it with the
 	// project, and a `bench` block is timed by the bench driver.
@@ -950,7 +977,11 @@ fn load_project_opts(
 
 	if not stdlib_root.is_empty() {
 		for rel in ["core/intrinsics.ms", "collections/ordering.ms"] {
-			if raw := read_file(join([stdlib_root.clone(), rel.clone()])).wait() {
+			if raw := read_file(
+				lexical_path(stdlib_root.clone()).join(
+					[rel.clone()]
+				).text
+			).wait() {
 				text := raw.decode_utf8() or ""
 				if not text.is_empty() { stdlib_sources[rel.clone()] = text }
 			}
@@ -971,23 +1002,25 @@ fn manifest_dir_above(start &String) String? {
 	found := find_enclosing_manifest(start)
 	if found == null { return null }
 
-	return dirname(found)
+	return lexical_path(found).dirname().text
 }
 
 fn source_root_of(canon &String, more_roots &List[String]) String {
 	var root = if canon.ends_with("ms.toml") {
-		dirname(canon)
-	} else if exists(join([canon.clone(), "ms.toml"])).get_or(false) {
+		lexical_path(canon).dirname().text
+	} else if exists(lexical_path(canon.clone()).join(["ms.toml"]).text).get_or(false) {
 		canon.clone()
 	} else {
-		manifest_dir_above(dirname(canon)) or dirname(canon)
+		manifest_dir_above(lexical_path(canon).dirname().text) or lexical_path(canon).dirname().text
 	}
 
 	for extra in more_roots {
-		here := dirname(canonicalize(extra).get_or(normalize(extra)))
+		here := lexical_path(
+			canonicalize(extra).get_or(lexical_path(extra).normalize().text)
+		).dirname().text
 
 		while not is_under_stdlib(here, root) {
-			parent := dirname(root)
+			parent := lexical_path(root).dirname().text
 			if parent == root or parent.is_empty() { break }
 
 			root = parent
@@ -1014,7 +1047,11 @@ fn spec_basename(spec &String) String {
 // not exist, as C words it: relative to the working directory when it lies inside,
 // otherwise absolute.
 fn looked_for(importer, spec &String) String {
-	full := normalize(join([dirname(importer), spec.clone()]))
+	full := lexical_path(
+		lexical_path(lexical_path(importer).dirname().text).join(
+			[spec.clone()]
+		).text
+	).normalize().text
 	var reached = if full.starts_with("/") { "/" } else { "" }
 	var missing = full.clone()
 

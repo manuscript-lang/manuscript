@@ -5,7 +5,7 @@ import (
 	stderr from "@std/io/io.ms",
 	environment, working_directory from "@std/os/env.ms",
 	exists, read_file from "@std/os/fs.ms",
-	dirname, is_absolute, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	metrics from "@std/os/system.ms",
 	Instant, monotonic from "@std/time.ms",
 
@@ -73,10 +73,10 @@ import (
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 export fn json_file_name(path &String) String {
-	manifest := find_enclosing_manifest(dirname(path))
+	manifest := find_enclosing_manifest(lexical_path(path).dirname().text)
 	if manifest == null { return base_name(path) }
 
-	root := f"{dirname(manifest)}/"
+	root := f"{lexical_path(manifest).dirname().text}/"
 	if not path.starts_with(root) { return base_name(path) }
 
 	return path.slice(root.length(), path.length())
@@ -458,8 +458,8 @@ fn load_failure(file &String, missing Bool, message &String) LoadFailure {
 	// The path is only shown: when the working directory cannot be read, the path stays
 	// as given.
 	cwd := working_directory()
-	shown := if missing and not is_absolute(file) and not cwd.is_error() {
-		join([cwd.get(), file.clone()])
+	shown := if missing and not lexical_path(file).is_absolute() and not cwd.is_error() {
+		lexical_path(cwd.get()).join([file.clone()]).text
 	} else {
 		file.clone()
 	}
@@ -675,9 +675,9 @@ fn fill_input_modules(var input &CheckedInput, graph &ProjectGraph) Void {
 	input.sources = [""].repeated(max_id + 1)
 	input.stdlib = [false].repeated(max_id + 1)
 	input.dir = if graph.modules.is_empty() {
-		dirname(input.file)
+		lexical_path(input.file).dirname().text
 	} else {
-		dirname(graph.modules[0].path)
+		lexical_path(graph.modules[0].path).dirname().text
 	}
 
 	for m in graph.modules {

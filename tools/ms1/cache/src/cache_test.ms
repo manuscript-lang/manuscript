@@ -12,7 +12,7 @@ import (
 	set_times,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 	timestamp from "@std/time.ms",
 
@@ -173,7 +173,8 @@ test "cache store lookup verify mismatch and empty entry rejection" {
 	zero_key := sha256_hex_prefix("unit-empty".to_bytes(), 32)
 	zero_path := cache_object_path(cache, zero_key)
 	void create_directory(
-		join([cache.obj_dir.clone(), zero_key.view(0, 2).clone()]), recursive: true
+		lexical_path(cache.obj_dir.clone()).join([zero_key.view(0, 2).clone()]).text,
+		recursive: true
 	)
 	write_file(zero_path, "", replace: true).wait()?
 	expect_true(cache_lookup(cache, zero_key) == null)?
@@ -218,8 +219,8 @@ test "cache prune keeps pinned keys and evicts oldest" {
 
 test "cache prune keeps latest two generations" {
 	tmp := temporary_directory("ms-cache-gen-")?
-	g1 := join([tmp.clone(), "1111111111111111"])
-	g2 := join([tmp.clone(), "2222222222222222"])
+	g1 := lexical_path(tmp.clone()).join(["1111111111111111"]).text
+	g2 := lexical_path(tmp.clone()).join(["2222222222222222"]).text
 	void create_directory(g1, recursive: true)
 	void create_directory(g2, recursive: true)
 
@@ -232,7 +233,11 @@ test "cache prune keeps latest two generations" {
 	cache_prune(c, [])
 	expect_true(not exists(g1).get_or(false))?
 	expect_true(exists(g2).get_or(false))?
-	expect_true(exists(join([tmp.clone(), "3333333333333333"])).get_or(false))?
+	expect_true(
+		exists(
+			lexical_path(tmp.clone()).join(["3333333333333333"]).text
+		).get_or(false)
+	)?
 	void remove(tmp, recursive: true)
 }
 
@@ -291,7 +296,7 @@ test "elf64 macho64 fat macho and pe32+ build id extraction" {
 	elf_expected := sha256_hex_prefix(nb, 16)
 	expect_equal(binary_id_from_bytes(elf_bytes), elf_expected)?
 
-	elf_path := join([tmp.clone(), "test.elf"])
+	elf_path := lexical_path(tmp.clone()).join(["test.elf"]).text
 	write_file(elf_path, elf_bytes, replace: true).wait()?
 	expect_equal(binary_id(elf_path) or "", elf_expected)?
 
@@ -339,7 +344,7 @@ test "elf64 macho64 fat macho and pe32+ build id extraction" {
 	fat_expected := sha256_hex_prefix(combined_uuids.build(), 16)
 	expect_equal(binary_id_from_bytes(fat_bytes), fat_expected)?
 
-	fat_path := join([tmp.clone(), "test.fat"])
+	fat_path := lexical_path(tmp.clone()).join(["test.fat"]).text
 	write_file(fat_path, fat_bytes, replace: true).wait()?
 	expect_equal(binary_id(fat_path) or "", fat_expected)?
 
@@ -383,7 +388,7 @@ test "elf64 macho64 fat macho and pe32+ build id extraction" {
 	pe_multi := build_pe32_plus_with_rsds(true, ga)
 	expect_equal(binary_id_from_bytes(pe_multi), pe_expected)?
 
-	pe_path := join([tmp.clone(), "test.exe"])
+	pe_path := lexical_path(tmp.clone()).join(["test.exe"]).text
 	write_file(pe_path, pe_multi, replace: true).wait()?
 	expect_equal(binary_id(pe_path) or "", pe_expected)?
 	void remove(tmp, recursive: true)

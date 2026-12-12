@@ -141,6 +141,15 @@ export interface Writable {
 }
 
 /*
+A filesystem path given as text or as a `Path` from `@std/os/path.ms`. `String` and `Path` both implement it, so
+`read_file("a.txt")` and `read_file(config_path)` call the same function.
+*/
+export interface PathLike {
+	// Borrows the path text without copying; a function that keeps it clones.
+	hold fn path_text() &String
+}
+
+/*
 A resource that can be closed. A binding that holds one is closed when its scope ends, on every exit.
 
 The implicit close behaves like `value.close()?`: a failed close becomes the function's error, after the

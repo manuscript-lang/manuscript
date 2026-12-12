@@ -6,7 +6,7 @@
 import (
 	base64_encode from "@std/data/encoding.ms",
 	list, read_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 )
 
 MAX_FILE_BYTES Int := 16 * 1024 * 1024
@@ -32,7 +32,7 @@ fn walk_embed_dir(root, relative &String, var found &List[FoundEntry]) Void! {
 	dir := if relative.is_empty() {
 		root.clone()
 	} else {
-		join([root.clone(), relative.clone()])
+		lexical_path(root.clone()).join([relative.clone()]).text
 	}
 	entries := list(dir)?.sorted((a, b) => a.name.compare(b.name))
 
@@ -48,7 +48,7 @@ fn walk_embed_dir(root, relative &String, var found &List[FoundEntry]) Void! {
 			))
 		}
 
-		source := join([root.clone(), path.clone()])
+		source := lexical_path(root.clone()).join([path.clone()]).text
 		found.append(
 			FoundEntry(
 				path: path.clone(), source: source, directory: entry.directory

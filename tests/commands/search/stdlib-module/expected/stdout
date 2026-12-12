@@ -17,32 +17,32 @@ alternative Seek // The position a `seek` offset counts from.
 opaque type TemporaryDirectory // A temporary directory whose contents are removed when it is closed.
 type WatchOptions // How `watch` observes a path: with native OS events by default, or by polling snapshots…
 alternative WatchOverflow // What a native watcher does when its queue overflows.
-fn access(path &String, mode UInt) Void! { ... }
-fn append_file(path &String, data &Writable) Promise[Void] { ... }
-fn canonicalize(path &String) String! { ... }
-fn chmod(path &String, mode UInt, follow_links Bool = true) Void! { ... }
-fn chown(path &String, uid UInt? = null, gid UInt? = null, follow_links Bool = true) Void! { ... }
-fn copy(source &String, destination &String, options &CopyOptions = CopyOptions()) Void! { ... }
-fn create_directory(path &String, recursive Bool = false) Void! { ... }
-fn create_hard_link(source &String, destination &String) Void! { ... }
-fn create_symlink(path &String, target &String) Void! { ... }
-fn exists(path &String, follow_links Bool = true) Bool! { ...
-[... 124 bytes omitted ...]
-&String, max_entries UInt? = null) List[DirectoryEntry]! { ... }
-fn move(source &String, destination &String) Void! { ... }
-fn open(path &String, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()) FileHandle! { ... }
-fn open_directory(path &String) Directory! { ... }
-fn read_file(path &String, max_bytes UInt? = null) Promise[Bytes] { ... }
-fn read_symlink(path &String) String! { ... }
-fn remove(path &String, recursive Bool = false) Void! { ... }
-fn rename(source &String, destination &String) Void! { ... }
-fn set_times(path &String, accessed &Timestamp, modified &Timestamp, follow_links Bool = true) Void! { ... }
-fn stat(path &String, follow_links Bool = true) FileInfo! { ... }
-fn stat_filesystem(path &String) FileSystemInfo! { ... }
+fn access(path &PathLike, mode UInt) Void! { ... }
+fn append_file(path &PathLike, data &Writable) Promise[Void] { ... }
+fn canonicalize(path &PathLike) String! { ... }
+fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! { ... }
+fn chown(path &PathLike, uid UInt? = null, gid UInt? = null, follow_links Bool = true) Void! { ... }
+fn copy(source &PathLike, destination &PathLike, options &CopyOptions = CopyOptions()) Void! { ... }
+fn create_directory(path &PathLike, recursive Bool = false) Void! { ... }
+fn create_hard_link(source &PathLike, destination &PathLike) Void! { ... }
+fn create_symlink(path &PathLike, target &String) Void! { ... }
+fn exists(path &PathLike, follow_links 
+[... 180 bytes omitted ...]
+ null) List[DirectoryEntry]! { ... }
+fn move(source &PathLike, destination &PathLike) Void! { ... }
+fn open(path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()) FileHandle! { ... }
+fn open_directory(path &PathLike) Directory! { ... }
+fn read_file(path &PathLike, max_bytes UInt? = null) Promise[Bytes] { ... }
+fn read_symlink(path &PathLike) String! { ... }
+fn remove(path &PathLike, recursive Bool = false) Void! { ... }
+fn rename(source &PathLike, destination &PathLike) Void! { ... }
+fn set_times(path &PathLike, accessed &Timestamp, modified &Timestamp, follow_links Bool = true) Void! { ... }
+fn stat(path &PathLike, follow_links Bool = true) FileInfo! { ... }
+fn stat_filesystem(path &PathLike) FileSystemInfo! { ... }
 fn temporary(prefix &String) TemporaryDirectory! { ... }
 fn temporary_directory(prefix &String) String! { ... }
 fn temporary_root() String { ... }
-fn truncate(path &String, size UInt) Void! { ... }
-fn watch(path &String, recursive Bool = false, options &WatchOptions = WatchOptions()) ReadStream[FileEvent]! { ... }
+fn truncate(path &PathLike, size UInt) Void! { ... }
+fn watch(path &PathLike, recursive Bool = false, options &WatchOptions = WatchOptions()) ReadStream[FileEvent]! { ... }
 ... 2 more; narrow with `ms search <words>`
 Details: ms search fs.<Name>

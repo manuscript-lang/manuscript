@@ -16,7 +16,7 @@ import (
 	remove,
 	rename,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	protect, unprotect from "./package_cache.ms",
 	git_run from "./package_git.ms",
@@ -68,7 +68,7 @@ fn cached_intact(cache, hash &String) Bool {
 	index := stored.get().decode_utf8() or ""
 	if hash_index(index) != hash { return false }
 
-	found := index_tree(join([cache.clone(), hash.clone()]))
+	found := index_tree(lexical_path(cache.clone()).join([hash.clone()]).text)
 	return found.is_ok() and found.get() == index
 }
 
@@ -79,7 +79,7 @@ fn store(cache, hash, index, temporary &String) Void! {
 
 	index_file := index_path(cache.clone(), hash.clone())
 	staged := f"{index_file}.staged"
-	destination := join([cache.clone(), hash.clone()])
+	destination := lexical_path(cache.clone()).join([hash.clone()]).text
 	written := write_file(staged.clone(), index.clone(), true).wait()
 	if written.is_error() or rename(staged, index_file.clone()).is_error() {
 		return error(Error(
@@ -164,7 +164,7 @@ fn Download.run() LockEntry! {
 	commit := self.resolve_commit()?
 	self.git_quiet(["checkout", "--quiet", "--force", commit.clone(), "--"])?
 	reject_unportable(self.url, self.temporary, self.protocols)?
-	void remove(join([self.temporary.clone(), ".git"]), true)
+	void remove(lexical_path(self.temporary.clone()).join([".git"]).text, true)
 
 	index := index_tree(self.temporary.clone()).map_error(
 		cause => Error(f"package {self.url}: {cause.message}")
@@ -190,7 +190,7 @@ fn download(url, reference &String, locked &LockEntry?, nested Bool) LockEntry! 
 		)
 	)?
 
-	temporary := join([cache.clone(), f".tmp-{uuid_v4()?}"])
+	temporary := lexical_path(cache.clone()).join([f".tmp-{uuid_v4()?}"]).text
 	create_directory(temporary.clone()).map_error(
 		cause => Error(f"create {cache}: cannot make a temporary directory")
 	)?
@@ -217,7 +217,9 @@ fn git_fetch(url, reference &String, locked &LockEntry?, nested Bool) Fetched! {
 
 	entry.spec = f"{url}#{reference}"
 
-	manifest_path := join([cache.clone(), entry.sha256.clone(), "ms.toml"])
+	manifest_path := lexical_path(cache.clone()).join(
+		[entry.sha256.clone(), "ms.toml"]
+	).text
 	manifest := read_manifest(manifest_path).map_error(
 		cause => Error(f"package {url}: {cause.message}")
 	)?

@@ -13,7 +13,7 @@ import (
 	stderr, stdout from "@std/io/io.ms",
 	working_directory from "@std/os/env.ms",
 	exists, read_file, remove, write_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	git_remote from "./package_fetch.ms",
 	DependencyEdit,
@@ -40,10 +40,10 @@ fn find_project() String! {
 	var directory = working_directory()?
 
 	for _step in 0..256 {
-		candidate := join([directory.clone(), "ms.toml"])
+		candidate := lexical_path(directory.clone()).join(["ms.toml"]).text
 		if exists(candidate.clone()).get_or(false) { return ok(candidate) }
 
-		parent := dirname(directory.clone())
+		parent := lexical_path(directory.clone()).dirname().text
 		if parent.is_empty() or parent == directory { break }
 
 		directory = parent
@@ -90,7 +90,7 @@ fn read_roots(manifest &String) Roots! {
 }
 
 fn write_lock(lock_root &String, resolved &Resolved) Void! {
-	path := join([lock_root.clone(), "ms.lock"])
+	path := lexical_path(lock_root.clone()).join(["ms.lock"]).text
 
 	if resolved.copies.is_empty() {
 		void remove(path.clone())

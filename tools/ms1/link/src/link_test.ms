@@ -5,7 +5,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	read_file, remove, temporary_directory, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 
 	build_glibc_stub_elf64,
@@ -360,7 +360,7 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 	syms.undefined.append("_SCNetworkReachabilityCreateWithName")
 	write_sdk_stubs(dir, "arm64", syms)?
 
-	sys_raw := read_file(join([dir.clone(), "usr/lib/libSystem.tbd"])).wait()?
+	sys_raw := read_file(lexical_path(dir.clone()).join(["usr/lib/libSystem.tbd"]).text).wait()?
 	sys_text := sys_raw.decode_utf8() or ""
 	expect_true(sys_text.contains("targets: [ arm64-macos ]"))?
 	expect_true(sys_text.contains("'_printf'"))?
@@ -368,30 +368,32 @@ test "write_sdk_stubs routes frameworks and filters defined symbols" {
 	expect_false(sys_text.contains("'_my_fn'"))?
 
 	sec_raw := read_file(
-		join(
-			[
-				dir.clone(), "System/Library/Frameworks/Security.framework/Security.tbd"
-			]
-		)
+		lexical_path(dir.clone()).join(
+			["System/Library/Frameworks/Security.framework/Security.tbd"]
+		).text
 	).wait()?
 	sec_text := sec_raw.decode_utf8() or ""
 	expect_true(sec_text.contains("'_SecTrustEvaluate'"))?
 
-	cf_raw := read_file(join(
-		[
-			dir.clone(),
-			"System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd"
-		]
-	)).wait()?
+	cf_raw := read_file(
+		lexical_path(dir.clone()).join(
+			[
+				"System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd"
+			]
+		).text
+	).wait()?
 	cf_text := cf_raw.decode_utf8() or ""
 	expect_true(cf_text.contains("'_CFRelease'"))?
 
-	sc_raw := read_file(join(
-		[
-			dir.clone(),
-			"System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration.tbd",
-		]
-	)).wait()?
+	sc_raw := read_file(
+		lexical_path(dir.clone())
+		.join(
+			[
+				"System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration.tbd"
+			]
+		)
+		.text
+	).wait()?
 	sc_text := sc_raw.decode_utf8() or ""
 	expect_true(sc_text.contains("'_SCNetworkReachabilityCreateWithName'"))?
 	void remove(dir, recursive: true)
@@ -419,7 +421,7 @@ test "format_link_advice distinguishes foreign vs runtime symbols and glibc hint
 
 test "runtime_link_args reads archives manifest including glibc compat" {
 	dir := temporary_directory("ms-rt-args-")?
-	manifest := join([dir.clone(), "archives"])
+	manifest := lexical_path(dir.clone()).join(["archives"]).text
 	write_file(
 		manifest, "libms_runtime.a\n\n  libms_glibc_compat.a  \nlibms_stdlib.a\n",
 		replace: true
@@ -427,11 +429,11 @@ test "runtime_link_args reads archives manifest including glibc compat" {
 
 	args := runtime_link_args(dir)?
 	expect_equal(args.length(), 3)?
-	expect_equal(args[0], join([dir.clone(), "libms_runtime.a"]))?
-	expect_equal(args[1], join([dir.clone(), "libms_glibc_compat.a"]))?
-	expect_equal(args[2], join([dir.clone(), "libms_stdlib.a"]))?
+	expect_equal(args[0], lexical_path(dir.clone()).join(["libms_runtime.a"]).text)?
+	expect_equal(args[1], lexical_path(dir.clone()).join(["libms_glibc_compat.a"]).text)?
+	expect_equal(args[2], lexical_path(dir.clone()).join(["libms_stdlib.a"]).text)?
 
-	missing := runtime_link_args(join([dir.clone(), "nonexistent"]))
+	missing := runtime_link_args(lexical_path(dir.clone()).join(["nonexistent"]).text)
 	expect_true(missing.is_error())?
 	void remove(dir, recursive: true)
 }

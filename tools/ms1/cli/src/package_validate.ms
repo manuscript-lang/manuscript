@@ -6,7 +6,7 @@
 // (src/cli/package_validate.c).
 import (
 	exists, list from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	git_run from "./package_git.ms",
 	read_manifest from "@project/package_manifest.ms",
@@ -109,7 +109,7 @@ fn check_top_level(key, directory &String) Void! {
 // and no
 // `[embed]`, and no top-level name starting with `@`.
 export fn validate_package(key, directory &String) Void! {
-	manifest_path := join([directory.clone(), "ms.toml"])
+	manifest_path := lexical_path(directory.clone()).join(["ms.toml"]).text
 	present := exists(manifest_path.clone()).get_or(false)
 	if not present {
 		return error(Error(f"package {key} has no ms.toml at its root"))

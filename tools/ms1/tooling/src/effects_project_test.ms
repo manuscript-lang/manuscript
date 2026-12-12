@@ -1,6 +1,6 @@
 import (
 	canonicalize from "@std/os/fs.ms",
-	dirname from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 
 	lint_project_effects, written_name from "./effects_project.ms",
@@ -79,7 +79,7 @@ test "blames the package manifest for an effect it does not declare" {
 	path := canonicalize("../../../tests/commands/check/lint-effects-fix/input/main.ms")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph)
-	root := dirname(path)
+	root := lexical_path(path).dirname().text
 	package := Package(
 		"example.com/acme/wire@v1", "example.com/acme/wire", "example.com/acme/wire#v1",
 		root.clone(), PackageManifest(root.clone(), f"{root}/ms.toml"),

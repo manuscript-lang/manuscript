@@ -6,7 +6,7 @@
 // import for an unknown name. Port of src/lsp/lsp_actions.c (the checker's own machine
 // fixes are not carried over yet).
 import (
-	relative from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	Finding, analyze from "./analysis.ms",
 	is_exported from "./navigation.ms",
@@ -417,10 +417,10 @@ fn unresolved(message &String) String? {
 // How a file at `file` is written in an import of a file in directory `base`, or `null`
 // when no path names it.
 export fn import_spec(base, file &String) String? {
-	rel := relative(base, file)
+	rel := lexical_path(base).relative(lexical_path(file))
 	if rel.is_error() { return null }
 
-	spec := rel.get()
+	spec := rel.get().text
 	if spec.contains("\"") or spec.contains("\\") or spec == "" { return null }
 
 	return if spec.starts_with("../") { spec.clone() } else { "./" + spec }

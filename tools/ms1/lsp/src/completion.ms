@@ -6,7 +6,7 @@
 // the document is checked: the scope walk shows the bindings visible at the marker and
 // the checker the type of what a member is taken from.
 import (
-	dirname from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	import_edit, import_spec from "./actions.ms",
 	Item,
@@ -125,7 +125,7 @@ fn var Completer.add_offers(
 ) Void {
 	for item in std.importable { self.offer(item, source) }
 
-	base := dirname(path)
+	base := lexical_path(path).dirname().text
 
 	for file in workspace_files(docs, roots) {
 		if file == path { continue }

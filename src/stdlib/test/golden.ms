@@ -4,7 +4,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Writable from "@std/core.ms",
+	PathLike, Writable from "@std/core.ms",
 	environment from "@std/os/env.ms",
 	create_directory, read_file, write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
@@ -49,10 +49,10 @@ fn first_difference(expected, actual &String) String {
 // `MS_UPDATE_GOLDEN=1` it rewrites the file instead. A mismatch names the file and the
 // first differing line, or the first differing byte when either side is not UTF-8.
 export fn expect_golden(
-	path &String, actual &Writable, site &String = caller_site()
+	path &PathLike, actual &Writable, site &String = caller_site()
 ) Void! {
 	if updating() {
-		create_directory(lexical_path(path).dirname().text, true)?
+		create_directory(lexical_path(path.path_text()).dirname().text, true)?
 		write_file(path, actual, replace: true).wait()?
 		return ok()
 	}
@@ -60,7 +60,7 @@ export fn expect_golden(
 	stored := read_file(path).wait()
 	if stored.is_error() {
 		return fail(
-			f"golden file {path} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it",
+			f"golden file {path.path_text()} is missing or unreadable; run with MS_UPDATE_GOLDEN=1 to create it",
 			site,
 		)
 	}
@@ -70,7 +70,7 @@ export fn expect_golden(
 	if expected == got { return ok() }
 
 	return fail(
-		f"{path} differs from the output at {difference(expected, got)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
+		f"{path.path_text()} differs from the output at {difference(expected, got)}\nrun with MS_UPDATE_GOLDEN=1 to accept the output",
 		site,
 	)
 }

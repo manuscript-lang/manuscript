@@ -6,7 +6,7 @@
 import (
 	working_directory from "@std/os/env.ms",
 	GlobOptions, glob, list, read_file from "@std/os/fs.ms",
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	Item,
 	completion_item,
@@ -240,9 +240,9 @@ fn bundled_paths(prefix &String) List[Item] {
 // with `prefix`.
 fn directory_items(dir, root, shown, prefix &String) List[Item] {
 	var out = List[Item]()
-	if not normalize(dir).starts_with(root) { return out }
+	if not lexical_path(dir).normalize().text.starts_with(root) { return out }
 
-	found := list(normalize(dir))
+	found := list(lexical_path(dir).normalize().text)
 	if found.is_error() { return out }
 
 	for entry in found.get() {
@@ -262,7 +262,7 @@ fn directory_items(dir, root, shown, prefix &String) List[Item] {
 // The module paths that start with `prefix`.
 fn path_items(path, prefix &String) List[Item] {
 	var out = bundled_paths(prefix)
-	dir := dirname(path)
+	dir := lexical_path(path).dirname().text
 	slash := prefix.last_index_of("/") or -1
 	shown := if slash < 0 {
 		""
@@ -285,7 +285,8 @@ fn path_items(path, prefix &String) List[Item] {
 
 	if slash >= 0 and relative {
 		out.extend(directory_items(
-			join([dir.clone(), shown.clone()]), project_root(dir), shown, prefix
+			lexical_path(dir.clone()).join([shown.clone()]).text, project_root(dir),
+			shown, prefix
 		))
 	}
 	out.sort(item_order)
@@ -392,9 +393,13 @@ fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 	var file String? = null
 
 	if spec.starts_with(".") {
-		file = normalize(join([dirname(path), spec.clone()]))
+		file = lexical_path(
+			lexical_path(lexical_path(path).dirname().text).join(
+				[spec.clone()]
+			).text
+		).normalize().text
 	} else if spec.starts_with("@") {
-		manifest := find_enclosing_manifest(dirname(path))
+		manifest := find_enclosing_manifest(lexical_path(path).dirname().text)
 		if manifest == null { return null }
 
 		loaded := load_manifest(manifest)
@@ -414,7 +419,7 @@ fn module_text(path, spec &String, overlay &Map[String, String]) String? {
 		} else {
 			spec.slice(slash + 1, spec.length()).clone()
 		}
-		file = normalize(join([root.clone(), rest]))
+		file = lexical_path(lexical_path(root.clone()).join([rest]).text).normalize().text
 	}
 
 	if file == null { return null }

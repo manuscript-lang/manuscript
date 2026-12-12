@@ -10,7 +10,7 @@ import (
 	Version from "@std/data/semver.ms",
 	environment from "@std/os/env.ms",
 	exists, list, read_file, temporary_root from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	version_of_tag from "./semver.ms",
@@ -204,7 +204,7 @@ fn parse_line(number Int, raw &String) LockEntry! {
 
 // Parses `<root>/ms.lock` into entries sorted by id. A missing file is an empty lock.
 export fn read_lock(root &String) List[LockEntry]! {
-	path := join([root.clone(), "ms.lock"])
+	path := lexical_path(root.clone()).join(["ms.lock"]).text
 	var entries = List[LockEntry]()
 	if not exists(path.clone()).get_or(false) { return ok(entries) }
 
@@ -269,19 +269,19 @@ export fn cache_dir() String {
 
 	if base.is_empty() {
 		home := env_text(variables, "HOME")
-		if home != null { base = join([home.clone(), ".cache"]) }
+		if home != null { base = lexical_path(home.clone()).join([".cache"]).text }
 	}
 
 	if base.is_empty() {
 		base = temporary_root().get_or("/tmp")
 	}
-	return join([base, "ms", "packages"])
+	return lexical_path(base).join(["ms", "packages"]).text
 }
 
 // `<cache>/<hash>.index`, where the index of a package is stored beside its directory.
 export fn index_path(
 	cache, hash &String
-) String => f"{join([cache.clone(), hash.clone()])}.index"
+) String => f"{lexical_path(cache.clone()).join([hash.clone()]).text}.index"
 
 fn collect(directory, prefix &String, var files &List[String]) Void! {
 	entries := list(directory.clone()).map_error(
@@ -300,7 +300,8 @@ fn collect(directory, prefix &String, var files &List[String]) Void! {
 
 		if entry.directory {
 			collect(
-				join([directory.clone(), entry.name.clone()]), f"{relative}/", files
+				lexical_path(directory.clone()).join([entry.name.clone()]).text,
+				f"{relative}/", files
 			)?
 			continue
 		}
@@ -322,7 +323,7 @@ export fn index_tree(directory &String) String! {
 	var total = 0
 
 	for file in sorted_files {
-		raw := read_file(join([directory.clone(), file.clone()])).wait().map_error(
+		raw := read_file(lexical_path(directory.clone()).join([file.clone()]).text).wait().map_error(
 			cause => Error(f"read {file}: cannot read it")
 		)?
 		total += raw.length()

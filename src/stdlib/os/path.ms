@@ -46,6 +46,12 @@ export type Path {
 	windows Bool
 }
 
+// Returns the path text, so a `Path` is accepted where a `PathLike` is, such as
+// `read_file(config)`.
+fn hold Path.path_text() &String {
+	return self.text
+}
+
 // Returns the last component after ignoring trailing separators.
 fn Path.basename() String {
 	return basename_in(self.windows, self.text)

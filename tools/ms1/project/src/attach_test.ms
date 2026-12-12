@@ -11,7 +11,7 @@ import (
 	remove,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal from "@std/test/test.ms",
 
 	load_project from "./loader.ms",
@@ -23,26 +23,28 @@ URL := "file:///acme/pg"
 // A cache holding one package `@pg` pinned at v1.0.0 and a project that imports it;
 // returns the project's manifest.
 fn project_with_package(root, library &String) String! {
-	staging := join([root.clone(), "staging"])
-	create_directory(join([staging.clone(), "src"]), true)?
+	staging := lexical_path(root.clone()).join(["staging"]).text
+	create_directory(lexical_path(staging.clone()).join(["src"]).text, true)?
 	write_file(
-		join([staging.clone(), "ms.toml"]),
+		lexical_path(staging.clone()).join(["ms.toml"]).text,
 		"[project]\nname = \"pg\"\nsource = \"src\"\nversion = \"1.0.0\"\n"
 	).wait()?
-	write_file(join([staging.clone(), "src", "lib.ms"]), library.clone()).wait()?
+	write_file(
+		lexical_path(staging.clone()).join(["src", "lib.ms"]).text, library.clone()
+	).wait()?
 
 	index := index_tree(staging.clone())?
 	hash := hash_index(index.clone())
-	cache := join([root.clone(), "cache"])
+	cache := lexical_path(root.clone()).join(["cache"]).text
 	create_directory(cache.clone(), true)?
-	move(staging, join([cache.clone(), hash.clone()]))?
-	write_file(f"{join([cache.clone(), hash.clone()])}.index", index).wait()?
+	move(staging, lexical_path(cache.clone()).join([hash.clone()]).text)?
+	write_file(f"{lexical_path(cache.clone()).join([hash.clone()]).text}.index", index).wait()?
 	set_environment("MS_PACKAGE_CACHE", cache)?
 
-	project := join([root.clone(), "app"])
-	create_directory(join([project.clone(), "src"]), true)?
+	project := lexical_path(root.clone()).join(["app"]).text
+	create_directory(lexical_path(project.clone()).join(["src"]).text, true)?
 	write_file(
-		join([project.clone(), "ms.toml"]),
+		lexical_path(project.clone()).join(["ms.toml"]).text,
 		f"[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n\n[dependencies]\n\"@pg\" = \{ url = \"{URL}\", tag = \"v1.0.0\" \}\n",
 	).wait()?
 
@@ -50,12 +52,12 @@ fn project_with_package(root, library &String) String! {
 		copy_id(URL, "v1.0.0"), f"{URL}#v1.0.0",
 		"0123456789012345678901234567890123456789", hash
 	)
-	write_file(join([project.clone(), "ms.lock"]), lock_text([entry])).wait()?
+	write_file(lexical_path(project.clone()).join(["ms.lock"]).text, lock_text([entry])).wait()?
 	write_file(
-		join([project.clone(), "src", "main.ms"]),
+		lexical_path(project.clone()).join(["src", "main.ms"]).text,
 		"import answer from \"@pg/lib.ms\"\n\nfn main() Int => answer()\n"
 	).wait()?
-	return ok(join([project, "ms.toml"]))
+	return ok(lexical_path(project).join(["ms.toml"]).text)
 }
 
 test "an import of a locked package finds the cached copy" {
@@ -72,12 +74,15 @@ test "an import of a locked package finds the cached copy" {
 test "a package file that differs from the lock is rejected" {
 	root := temporary_directory("ms-attach-")?
 	manifest := project_with_package(root, "export fn answer() Int => 42\n")?
-	cache := join([root.clone(), "cache"])
+	cache := lexical_path(root.clone()).join(["cache"]).text
 	for entry in list(cache.clone())? {
 		if entry.directory {
 			write_file(
-				join([cache.clone(), entry.name.clone(), "src", "lib.ms"]),
-				"export fn answer() Int => 7\n", replace: true
+				lexical_path(cache.clone()).join(
+					[entry.name.clone(), "src", "lib.ms"]
+				).text,
+				"export fn answer() Int => 7\n",
+				replace: true,
 			).wait()?
 		}
 	}
@@ -91,7 +96,9 @@ test "a package file that differs from the lock is rejected" {
 test "a project without a lock entry is told to install" {
 	root := temporary_directory("ms-attach-")?
 	manifest := project_with_package(root, "export fn answer() Int => 42\n")?
-	write_file(join([root.clone(), "app", "ms.lock"]), "", replace: true).wait()?
+	write_file(
+		lexical_path(root.clone()).join(["app", "ms.lock"]).text, "", replace: true
+	).wait()?
 
 	graph := load_project(manifest)?
 	expect_contains(graph.problems[0].message, "ms.lock has no copy of")?
@@ -100,9 +107,9 @@ test "a project without a lock entry is told to install" {
 
 test "a manifest error is placed at the entry it names" {
 	root := temporary_directory("ms-attach-")?
-	create_directory(join([root.clone(), "src"]))?
+	create_directory(lexical_path(root.clone()).join(["src"]).text)?
 
-	manifest := join([root.clone(), "ms.toml"])
+	manifest := lexical_path(root.clone()).join(["ms.toml"]).text
 	write_file(
 		manifest.clone(),
 		"[project]\nname = \"app\"\nsource = \"src\"\n  colour = \"red\"\n"

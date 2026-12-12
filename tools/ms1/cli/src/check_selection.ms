@@ -9,7 +9,7 @@
 import (
 	working_directory from "@std/os/env.ms",
 	canonicalize, exists, stat from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	display_of, manifests_of from "./fmt_command.ms",
 	discover_files from "@project/discover.ms",
@@ -79,7 +79,7 @@ export fn select_check_inputs(targets &List[String]) CheckSelection {
 		if info.get().is_directory() {
 			selection.collection = true
 
-			manifest := join([target.clone(), "ms.toml"])
+			manifest := lexical_path(target.clone()).join(["ms.toml"]).text
 
 			if exists(manifest).get_or(false) {
 				add_manifests(target, true, cwd, selection)

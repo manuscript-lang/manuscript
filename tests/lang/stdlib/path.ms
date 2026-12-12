@@ -2,6 +2,12 @@
 // conform: phase=test
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
+	create_directory,
+	exists,
+	read_file,
+	remove,
+	temporary,
+	write_file from "@std/os/fs.ms",
 	Path, path, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
 )
@@ -92,5 +98,16 @@ test "windows UNC roots collapse repeated separators and need exactly two leadin
 	expect_equal(windows("\\\\\\srv\\share").normalize().text, "\\srv\\share")?
 	expect_equal(windows("\\\\\\srv\\share\\a.txt").root(), "\\")?
 }
+
+test "filesystem functions accept a Path as well as text" {
+	dir := temporary("path-like")?
+	file := path(dir.path()).join(["sub", "note.txt"])
+	create_directory(file.dirname())?
+	write_file(file, "from a path").wait()?
+	expect_equal(read_file(file.text).wait()?.decode_utf8(), "from a path")?
+	expect_equal(read_file(file).wait()?.decode_utf8(), "from a path")?
+	expect_false(not exists(file)?)?
+	remove(file)?
+}
 // expect-exit: 0
-// expect-tests: passed=8 failed=0
+// expect-tests: passed=9 failed=0

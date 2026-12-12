@@ -24,6 +24,12 @@ import (
 // keeps them. Use `to_bytes` for a copy.
 fn hold String.view_bytes() &Bytes { ... }
 
+// Returns this text as a filesystem path, so a `String` is accepted where a `PathLike`
+// is. It is the text itself.
+fn hold String.path_text() &String {
+	return self
+}
+
 // Preallocates room for at least `bytes` total UTF-8 bytes so subsequent `+=` appends
 // avoid repeated reallocations. The text is unchanged; a non-positive or small count
 // does nothing, and large hints are capped like `List(reserve:)`.

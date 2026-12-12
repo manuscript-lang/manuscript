@@ -20,7 +20,7 @@ import (
 	rename,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	basename, dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	RunOptions, process_info, run from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 
@@ -71,7 +71,7 @@ fn directory_with_separator(path &String) String {
 }
 
 fn has_extension(path &String) Bool {
-	name := basename(path)
+	name := lexical_path(path).basename()
 	return name.index_of(".") != null
 }
 
@@ -142,8 +142,8 @@ export fn build_linux_args(
 	if options.musl {
 		args.append("-static")
 		args.append("--no-dependent-libraries")
-		args.append(join([options.files.clone(), "crt1.o"]))
-		args.append(join([options.files.clone(), "crti.o"]))
+		args.append(lexical_path(options.files.clone()).join(["crt1.o"]).text)
+		args.append(lexical_path(options.files.clone()).join(["crti.o"]).text)
 	} else {
 		loader := if is_arm64(arch) {
 			"/lib/ld-linux-aarch64.so.1"
@@ -161,23 +161,23 @@ export fn build_linux_args(
 	args.append(req.object.clone())
 	args.append("--start-group")
 	args.extend(req.inputs.clone())
-	args.append(join([options.files.clone(), "libunwind.a"]))
+	args.append(lexical_path(options.files.clone()).join(["libunwind.a"]).text)
 	if is_arm64(arch) {
-		args.append(join([options.files.clone(), "libgcc.a"]))
+		args.append(lexical_path(options.files.clone()).join(["libgcc.a"]).text)
 	}
 	if options.musl {
-		args.append(join([options.files.clone(), "libc.a"]))
+		args.append(lexical_path(options.files.clone()).join(["libc.a"]).text)
 	}
 	args.append("--end-group")
 
 	if options.musl {
-		args.append(join([options.files.clone(), "crtn.o"]))
+		args.append(lexical_path(options.files.clone()).join(["crtn.o"]).text)
 		return args
 	}
 
 	args.append("--as-needed")
 	for lib in glibc_libraries(arch) {
-		args.append(join([stubs_dir.clone(), lib.clone()]))
+		args.append(lexical_path(stubs_dir.clone()).join([lib.clone()]).text)
 	}
 	return args
 }
@@ -252,12 +252,12 @@ export fn build_windows_args(
 	if options.strip {
 		args.append("--strip-all")
 	}
-	args.append(join([options.files.clone(), "crt2.o"]))
+	args.append(lexical_path(options.files.clone()).join(["crt2.o"]).text)
 	args.append(req.object.clone())
 	args.append("--start-group")
 	args.extend(req.inputs.clone())
 	for lib in windows_libraries() {
-		args.append(join([options.files.clone(), lib.clone()]))
+		args.append(lexical_path(options.files.clone()).join([lib.clone()]).text)
 	}
 	args.append("--end-group")
 	return args
@@ -343,14 +343,16 @@ fn absolute_posix(path &String) String {
 	if path.starts_with("/") { return path.clone() }
 
 	cwd := canonicalize(".").get_or(".")
-	return join([cwd, path.clone()])
+	return lexical_path(cwd).join([path.clone()]).text
 }
 
 // Copies `path` into `dir` under the hash of its bytes, so the same object has the same
 // name wherever it was built.
 fn stage_object(dir, path &String) String! {
 	bytes := read_file(path).wait()?
-	staged := join([dir.clone(), f"{hex_encode(HashAlgorithm.Sha256.digest(bytes))}.o"])
+	staged := lexical_path(dir.clone()).join(
+		[f"{hex_encode(HashAlgorithm.Sha256.digest(bytes))}.o"]
+	).text
 	write_file(staged, bytes, replace: true).wait()?
 	return ok(staged)
 }
@@ -361,7 +363,7 @@ fn stage_object(dir, path &String) String! {
 // directory under content names lets `-oso_prefix` leave only those names in the
 // binary.
 fn stage_debug_objects(scratch &String, req &LinkRequest) LinkRequest! {
-	dir := join([scratch.clone(), "objects"])
+	dir := lexical_path(scratch.clone()).join(["objects"]).text
 	create_directory(dir, recursive: true)?
 
 	object := stage_object(dir, req.object)?
@@ -441,7 +443,11 @@ fn link_macos(options &LinkOptions, req &LinkRequest, arch &String) Void! {
 
 	if symbols.debug and not req.temporary {
 		companion := f"{abs_out}.dSYM"
-		dsym_cwd := if objects_single_dir(abs_req) { dirname(abs_obj) } else { "/" }
+		dsym_cwd := if objects_single_dir(abs_req) {
+			lexical_path(abs_obj).dirname().text
+		} else {
+			"/"
+		}
 		dsym := run(
 			"dsymutil", [abs_out.clone(), "-o", companion],
 			options: RunOptions(cwd: dsym_cwd)
@@ -496,7 +502,7 @@ export fn link_executable(options &LinkOptions, req &LinkRequest) Void! {
 
 // Reads `<runtime_dir>/archives` and returns runtime archive paths for `lld`.
 export fn runtime_link_args(runtime_dir &String) List[String]! {
-	manifest := join([runtime_dir.clone(), "archives"])
+	manifest := lexical_path(runtime_dir.clone()).join(["archives"]).text
 	if not exists(manifest).get_or(false) {
 		return error(Error(f"runtime archives manifest not found: {manifest}"))
 	}
@@ -508,7 +514,7 @@ export fn runtime_link_args(runtime_dir &String) List[String]! {
 	for line in text.lines() {
 		name := line.trim()
 		if not name.is_empty() {
-			args.append(join([runtime_dir.clone(), name.clone()]))
+			args.append(lexical_path(runtime_dir.clone()).join([name.clone()]).text)
 		}
 	}
 
@@ -524,12 +530,14 @@ fn upward_ms_root(start &String) String? {
 	var dir = canonicalize(start).get_or(start.clone())
 
 	for _step in 0..32 {
-		candidate := join([dir.clone(), ".artifacts", "bootstrap", "ms", "lib", "ms"])
-		if exists(join([candidate.clone(), "files"])).get_or(false) {
+		candidate := lexical_path(dir.clone()).join(
+			[".artifacts", "bootstrap", "ms", "lib", "ms"]
+		).text
+		if exists(lexical_path(candidate.clone()).join(["files"]).text).get_or(false) {
 			return candidate
 		}
 
-		parent := dirname(dir)
+		parent := lexical_path(dir).dirname().text
 		if parent == dir or parent.is_empty() { return null }
 
 		dir = parent
@@ -542,9 +550,11 @@ fn discover_ms_root() String? {
 	info := process_info()
 
 	if info.is_ok() {
-		bin := dirname(info.get().executable)
-		installed := join([dirname(bin), "lib", "ms"])
-		if exists(join([installed.clone(), "files"])).get_or(false) {
+		bin := lexical_path(info.get().executable).dirname().text
+		installed := lexical_path(lexical_path(bin).dirname().text).join(
+			["lib", "ms"]
+		).text
+		if exists(lexical_path(installed.clone()).join(["files"]).text).get_or(false) {
 			return installed
 		}
 
@@ -568,7 +578,7 @@ fn resolve_lld(lld_path &String) String {
 	root := discover_ms_root()
 
 	if root != null {
-		candidate := join([root.clone(), "bin", lld_filename()])
+		candidate := lexical_path(root.clone()).join(["bin", lld_filename()]).text
 		if exists(candidate).get_or(false) { return candidate }
 	}
 
@@ -577,19 +587,25 @@ fn resolve_lld(lld_path &String) String {
 
 fn resolve_files_dir(lld &String, inputs &List[String]) String {
 	if lld.contains("/") or lld.contains("\\") {
-		from_lld := join([dirname(dirname(lld)), "files"])
+		from_lld := lexical_path(
+			lexical_path(lexical_path(lld).dirname().text).dirname().text
+		).join(["files"]).text
 		if exists(from_lld).get_or(false) { return from_lld }
 	}
 
 	for item in inputs {
 		if item.contains("/") or item.contains("\\") {
-			from_input := join([dirname(dirname(item)), "files"])
+			from_input := lexical_path(
+				lexical_path(
+					lexical_path(item).dirname().text
+				).dirname().text
+			).join(["files"]).text
 			if exists(from_input).get_or(false) { return from_input }
 		}
 	}
 
 	root := discover_ms_root()
-	if root != null { return join([root.clone(), "files"]) }
+	if root != null { return lexical_path(root.clone()).join(["files"]).text }
 
 	return ""
 }
@@ -632,7 +648,9 @@ export fn link_object_files(
 		os() == Os.Linux and not musl and not has_glibc_compat(inputs)
 		and not files_dir.is_empty()
 	) {
-		compat := join([dirname(files_dir), "runtime", "libms_glibc_compat.a"])
+		compat := lexical_path(lexical_path(files_dir).dirname().text).join(
+			["runtime", "libms_glibc_compat.a"]
+		).text
 		if exists(compat).get_or(false) {
 			inputs.append(compat)
 		}

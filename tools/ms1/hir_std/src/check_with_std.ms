@@ -2,7 +2,7 @@
 // (`Bytes`, `Decimal`, ...), which a one-module `check_ast` cannot resolve.
 import (
 	working_directory from "@std/os/env.ms",
-	join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	check_project_hir from "@hir/check_project.ms",
 	HirModule, hir_module_new from "@hir/hir.ms",
@@ -19,7 +19,7 @@ import (
 // ms: allow_effect std.system.read
 export fn check_source_with_std(source &String) HirModule {
 	cwd := working_directory().get_or(".")
-	path := normalize(join([cwd.clone(), "__hir_test_source.ms"]))
+	path := lexical_path(lexical_path(cwd.clone()).join(["__hir_test_source.ms"]).text).normalize().text
 	graph := load_project_overlay(path, {path.clone(): source.clone()})
 
 	if graph.is_error() {

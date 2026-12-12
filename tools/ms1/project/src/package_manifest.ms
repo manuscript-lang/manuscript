@@ -17,7 +17,7 @@ import (
 	stat,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	check_spec, is_hex from "./lock.ms",
@@ -238,7 +238,7 @@ fn read_dependency(
 			return error(Error("a path dependency has only path = \"../member\""))
 		}
 
-		target := canonicalize(join([root.clone(), path.clone()])).map_error(
+		target := canonicalize(lexical_path(root.clone()).join([path.clone()]).text).map_error(
 			cause => Error(
 				f"path {quote(path)} cannot be resolved: {cause.message}"
 			)
@@ -260,8 +260,10 @@ fn invalid_package_name(entry &TomlEntry) Error {
 
 // Reads and validates the manifest at `file`.
 export fn read_manifest(file &String) PackageManifest! {
-	root := canonicalize(dirname(file.clone())).map_error(
-		cause => Error(f"lstat {dirname(file.clone())}: {cause.message}")
+	root := canonicalize(lexical_path(file.clone()).dirname().text).map_error(
+		cause => Error(
+			f"lstat {lexical_path(file.clone()).dirname().text}: {cause.message}"
+		)
 	)?
 	raw := read_file(file.clone()).wait().map_error(
 		cause => Error(f"open {file}: {cause.message}")
@@ -462,7 +464,7 @@ export fn read_manifest(file &String) PackageManifest! {
 		))
 	}
 
-	source := join([root.clone(), manifest.source.clone()])
+	source := lexical_path(root.clone()).join([manifest.source.clone()]).text
 	info := stat(source.clone())
 	if info.is_error() or not info.get().is_directory() {
 		return error(error_at(
@@ -472,7 +474,7 @@ export fn read_manifest(file &String) PackageManifest! {
 	}
 
 	if not manifest.entry.is_empty() {
-		entry := join([root.clone(), manifest.entry.clone()])
+		entry := lexical_path(root.clone()).join([manifest.entry.clone()]).text
 		if not entry.ends_with(".ms") {
 			return error(error_at(
 				entry_at,
@@ -492,8 +494,8 @@ export fn read_manifest(file &String) PackageManifest! {
 
 fn project_with(manifest &String) String! {
 	directory := temporary_directory("manifest-")?
-	create_directory(join([directory.clone(), "src"]))?
-	write_file(join([directory.clone(), "ms.toml"]), manifest).wait()?
+	create_directory(lexical_path(directory.clone()).join(["src"]).text)?
+	write_file(lexical_path(directory.clone()).join(["ms.toml"]).text, manifest).wait()?
 	return ok(directory)
 }
 
@@ -501,7 +503,7 @@ test "a manifest reads its git dependencies and effects" {
 	directory := project_with(
 		"[project]\nname = \"app\"\nsource = \"src\"\nversion = \"1.2.3\"\n\n[dependencies]\n\"@pg\" = { url = \"https://github.com/acme/pg.git\", version = \"1.0\" }\n\"@wire\" = { url = \"https://github.com/acme/wire.git\", tag = \"v2.0.0\" }\n\n[effects]\n\"@pg\" = [\"std.net.*\"]\n"
 	)?
-	manifest := read_manifest(join([directory.clone(), "ms.toml"]))?
+	manifest := read_manifest(lexical_path(directory.clone()).join(["ms.toml"]).text)?
 	expect_equal(manifest.name, "app")?
 	expect_equal(manifest.dependencies.length(), 2)?
 	expect_equal(manifest.dependencies[0].name, "@pg")?
@@ -516,7 +518,7 @@ test "a dependency that names two sources is rejected" {
 	directory := project_with(
 		"[project]\nname = \"app\"\nsource = \"src\"\n\n[dependencies]\n\"@pg\" = { url = \"https://github.com/acme/pg.git\", version = \"1.0\", tag = \"v1.0.0\" }\n"
 	)?
-	failure := read_manifest(join([directory.clone(), "ms.toml"]))
+	failure := read_manifest(lexical_path(directory.clone()).join(["ms.toml"]).text)
 	expect_true(failure.is_error())?
 	expect_true(
 		failure.err().message.starts_with(
@@ -531,7 +533,7 @@ test "a dependency that names two sources is rejected" {
 // The message of the error `manifest` fails with.
 fn failure_of(manifest &String) String! {
 	directory := project_with(manifest)?
-	failure := read_manifest(join([directory.clone(), "ms.toml"]))
+	failure := read_manifest(lexical_path(directory.clone()).join(["ms.toml"]).text)
 	remove(directory, true)?
 	expect_true(failure.is_error())?
 	return ok(failure.err().message.clone())

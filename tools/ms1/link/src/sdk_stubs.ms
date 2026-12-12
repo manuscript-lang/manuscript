@@ -3,7 +3,7 @@
 // macOS TBD v4 SDK stub generator (mirrors src/compiler/link/sdk_stubs.c).
 import (
 	create_directory, write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	MachoSymbols from "./macho.ms",
 )
@@ -51,7 +51,7 @@ export fn format_tbd_stub(arch, install_name &String, symbols &List[String]) Str
 fn write_one_stub(
 	sdk_dir, rel_file, arch, install_name &String, symbols &List[String]
 ) Void! {
-	path := join([sdk_dir.clone(), rel_file.clone()])
+	path := lexical_path(sdk_dir.clone()).join([rel_file.clone()]).text
 	text := format_tbd_stub(arch, install_name, symbols)
 	write_file(path, text, replace: true).wait()?
 }
@@ -94,7 +94,9 @@ export fn write_sdk_stubs(sdk_dir, arch &String, symbols &MachoSymbols) Void! {
 		"System/Library/Frameworks/SystemConfiguration.framework"
 	]
 	for rel in dirs {
-		create_directory(join([sdk_dir.clone(), rel.clone()]), recursive: true)?
+		create_directory(
+			lexical_path(sdk_dir.clone()).join([rel.clone()]).text, recursive: true
+		)?
 	}
 	write_one_stub(
 		sdk_dir, "usr/lib/libSystem.tbd", arch, "/usr/lib/libSystem.B.dylib", sys_syms

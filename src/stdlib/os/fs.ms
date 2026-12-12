@@ -30,7 +30,7 @@ import (
 	PromiseOptions,
 	promise,
 	promise_when_idle from "@std/concurrency/promise.ms",
-	Writable from "@std/core.ms",
+	PathLike, Writable from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	BigInt from "@std/math/math.ms",
 	path as lexical_path from "@std/os/path.ms",
@@ -642,11 +642,11 @@ print(sources.length())
 */
 // ms: effect std.fs.read
 export fn glob(
-	path &String,
+	path &PathLike,
 	options &GlobOptions,
 	exclude (fn(&PathEntry) Bool)? = null,
 ) List[PathEntry]! {
-	return fs_glob_entries(path, options, exclude)
+	return fs_glob_entries(path.path_text(), options, exclude)
 }
 
 /*
@@ -665,15 +665,13 @@ copy("a.txt", "b.txt", CopyOptions(replace: true))?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn copy(
-	source, destination &String, options &CopyOptions = CopyOptions()
+	source, destination &PathLike, options &CopyOptions = CopyOptions()
 ) Void! {
-	return fs_copy(source, destination, options)
+	return fs_copy(source.path_text(), destination.path_text(), options)
 }
 
-// Resolves symlinks and returns the canonical absolute path.
-// ms: effect std.fs.read
-export fn canonicalize(path &String) String! {
-	raw := fs_canonicalize(path.view_bytes())?
+// Reads a path returned by the OS as text; bytes that are not UTF-8 return ENOTSUP.
+fn utf8_path(raw &Bytes, path &String) String! {
 	text := raw.decode_utf8()
 	if text == null {
 		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
@@ -682,16 +680,23 @@ export fn canonicalize(path &String) String! {
 	return ok(text)
 }
 
+// Resolves symlinks and returns the canonical absolute path.
+// ms: effect std.fs.read
+export fn canonicalize(path &PathLike) String! {
+	raw := fs_canonicalize(path.path_text().view_bytes())?
+	return utf8_path(raw, path.path_text())
+}
+
 // Creates one directory; recursive defaults to False, requiring its parent to exist.
 // ms: effect std.fs.write
-export fn create_directory(path &String, recursive Bool = false) Void! {
-	return fs_create_directory(path.view_bytes(), recursive)
+export fn create_directory(path &PathLike, recursive Bool = false) Void! {
+	return fs_create_directory(path.path_text().view_bytes(), recursive)
 }
 
 // Creates a symbolic link at `path` pointing to `target`.
 // ms: effect std.fs.write
-export fn create_symlink(path, target &String) Void! {
-	return fs_create_link(path.view_bytes(), target.view_bytes())
+export fn create_symlink(path &PathLike, target &String) Void! {
+	return fs_create_link(path.path_text().view_bytes(), target.view_bytes())
 }
 
 // Lists a directory in native order. A directory with more than `max_entries` entries
@@ -700,8 +705,8 @@ export fn create_symlink(path, target &String) Void! {
 // place of each invalid byte, so it no longer addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
-export fn list(path &String, max_entries UInt? = null) List[DirectoryEntry]! {
-	return fs_list(path, max_entries)
+export fn list(path &PathLike, max_entries UInt? = null) List[DirectoryEntry]! {
+	return fs_list(path.path_text(), max_entries)
 }
 
 // A slot among the few in-flight copies of large write payloads. The blocking pool has
@@ -721,30 +726,25 @@ fn move WritePermit.close() Void! {
 // Starts reading a file fully into memory and returns its promise. Supply `max_bytes`
 // for untrusted or large files.
 // ms: effect std.fs.read
-export fn read_file(path &String, max_bytes UInt? = null) Promise[Bytes] {
-	owned := path.clone()
+export fn read_file(path &PathLike, max_bytes UInt? = null) Promise[Bytes] {
+	owned := path.path_text().clone()
 	return promise_when_idle(() => fs_read_whole(owned, max_bytes))
 }
 
 // Returns the target text stored in the symbolic link at `path`, without resolving it.
 // A path that is not a link returns EINVAL.
 // ms: effect std.fs.read
-export fn read_symlink(path &String) String! {
-	raw := fs_read_link(path.view_bytes())?
-	text := raw.decode_utf8()
-	if text == null {
-		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
-	}
-
-	return ok(text)
+export fn read_symlink(path &PathLike) String! {
+	raw := fs_read_link(path.path_text().view_bytes())?
+	return utf8_path(raw, path.path_text())
 }
 
 // Removes a file or an empty directory. With `recursive`, it removes a directory and
 // everything inside it; otherwise a nonempty directory returns ENOTEMPTY. A missing
 // path returns ENOENT, except that a recursive removal of a missing path succeeds.
 // ms: effect std.fs.delete
-export fn remove(path &String, recursive Bool = false) Void! {
-	return fs_remove(path.view_bytes(), recursive)
+export fn remove(path &PathLike, recursive Bool = false) Void! {
+	return fs_remove(path.path_text().view_bytes(), recursive)
 }
 
 // Moves `source` to `destination` using the operating system's rename, applying its
@@ -752,15 +752,15 @@ export fn remove(path &String, recursive Bool = false) Void! {
 // move across devices returns an error.
 // ms: effect std.fs.write
 // ms: effect std.fs.delete
-export fn rename(source, destination &String) Void! {
-	return fs_rename(source, destination)
+export fn rename(source, destination &PathLike) Void! {
+	return fs_rename(source.path_text(), destination.path_text())
 }
 
 // Returns metadata for `path`. `follow_links` True (the default) describes the link
 // target and False describes the link itself.
 // ms: effect std.fs.read
-export fn stat(path &String, follow_links Bool = true) FileInfo! {
-	return fs_stat(path.view_bytes(), follow_links)
+export fn stat(path &PathLike, follow_links Bool = true) FileInfo! {
+	return fs_stat(path.path_text().view_bytes(), follow_links)
 }
 
 // Reports whether `path` names anything. A missing path (ENOENT) or a missing directory
@@ -768,8 +768,8 @@ export fn stat(path &String, follow_links Bool = true) FileInfo! {
 // permission error, is returned so it is not mistaken for absence. A dangling link is
 // `false` unless `follow_links` is False.
 // ms: effect std.fs.read
-export fn exists(path &String, follow_links Bool = true) Bool! {
-	found := msstd_fs_exists(path, follow_links)?
+export fn exists(path &PathLike, follow_links Bool = true) Bool! {
+	found := msstd_fs_exists(path.path_text(), follow_links)?
 	return ok(found != 0)
 }
 
@@ -793,10 +793,12 @@ export fn temporary_directory(prefix &String) String! {
 // (written as UTF-8) or `Bytes`. By default an existing file returns EEXIST; set
 // `replace` to overwrite it.
 // ms: effect std.fs.write
-export fn write_file(path &String, data &Writable, replace Bool = false) Promise[Void] {
+export fn write_file(
+	path &PathLike, data &Writable, replace Bool = false
+) Promise[Void] {
 	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.clone()
+	owned := path.path_text().clone()
 	return promise(
 		() => write_held(owned, payload, replace, held),
 		options: PromiseOptions(placement: Placement.Here)
@@ -816,8 +818,8 @@ fn write_held(path &String, data &Bytes, replace, held Bool) Void! {
 // Native permissions and Windows access policy still apply. A missing path returns
 // ENOENT.
 // ms: effect std.fs.read
-export fn access(path &String, mode UInt) Void! {
-	return fs_access(path, mode)
+export fn access(path &PathLike, mode UInt) Void! {
+	return fs_access(path.path_text(), mode)
 }
 
 // Starts appending `data` (text or `Bytes`) to the end of the file and returns its
@@ -835,10 +837,10 @@ export fn access(path &String, mode UInt) Void! {
 // print(read_file(path).wait()?.decode_utf8() or "")
 // ```
 // ms: effect std.fs.write
-export fn append_file(path &String, data &Writable) Promise[Void] {
+export fn append_file(path &PathLike, data &Writable) Promise[Void] {
 	payload := data.view_bytes().clone()
 	held := fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.clone()
+	owned := path.path_text().clone()
 	return promise(
 		() => append_held(owned, payload, held),
 		options: PromiseOptions(placement: Placement.Here)
@@ -854,8 +856,8 @@ fn append_held(path &String, data &Bytes, held Bool) Void! {
 // True (the default) follows a final symbolic link; False changes the link itself,
 // which returns ENOTSUP on hosts lacking this operation.
 // ms: effect std.fs.write
-export fn chmod(path &String, mode UInt, follow_links Bool = true) Void! {
-	return fs_chmod(path.view_bytes(), mode, follow: follow_links)
+export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
+	return fs_chmod(path.path_text().view_bytes(), mode, follow: follow_links)
 }
 
 // Sets the owning user and group of `path` by numeric id; null leaves that id
@@ -864,15 +866,15 @@ export fn chmod(path &String, mode UInt, follow_links Bool = true) Void! {
 // itself, with ENOTSUP on hosts lacking this operation.
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
-export fn chown(path &String, uid, gid UInt?, follow_links Bool = true) Void! {
-	return fs_chown(path, id_arg(uid), id_arg(gid), follow: follow_links)
+export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
+	return fs_chown(path.path_text(), id_arg(uid), id_arg(gid), follow: follow_links)
 }
 
 // Sets the length of the file at `path` to `size` bytes, following a final symbolic
 // link.
 // ms: effect std.fs.write
-export fn truncate(path &String, size UInt) Void! {
-	return fs_truncate(path, size)
+export fn truncate(path &PathLike, size UInt) Void! {
+	return fs_truncate(path.path_text(), size)
 }
 
 // Sets the access and modification times of `path`. `follow_links` True (the default)
@@ -880,18 +882,18 @@ export fn truncate(path &String, size UInt) Void! {
 // host lacks it, such as Windows.
 // ms: effect std.fs.write
 export fn set_times(
-	path &String, accessed, modified &Timestamp, follow_links Bool = true
+	path &PathLike, accessed, modified &Timestamp, follow_links Bool = true
 ) Void! {
 	return msstd_fs_set_times(
-		path.view_bytes(), accessed, modified, follow: follow_links
+		path.path_text().view_bytes(), accessed, modified, follow: follow_links
 	)
 }
 
 // Creates `destination` as another name for the file at `source`. An existing
 // destination returns EEXIST; it must be on the same filesystem as `source`.
 // ms: effect std.fs.write
-export fn create_hard_link(source, destination &String) Void! {
-	return fs_hard_link(source, destination)
+export fn create_hard_link(source, destination &PathLike) Void! {
+	return fs_hard_link(source.path_text(), destination.path_text())
 }
 
 /*
@@ -909,10 +911,11 @@ file.close()?
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(
-	path &String, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()
+	path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()
 ) FileHandle! {
 	native := fs_open_raw(
-		path.view_bytes(), fs_open_flags(mode, options.exclusive), options.permissions
+		path.path_text().view_bytes(), fs_open_flags(mode, options.exclusive),
+		options.permissions
 	)?
 	return ok(FileHandle(native: native))
 }
@@ -922,13 +925,11 @@ export fn open(
 // `stream[DirectoryEntry](open_directory(path)?)`. A path that is not a directory
 // returns EINVAL.
 // ms: effect std.fs.read
-export fn open_directory(path &String) Directory! {
-	entries := fs_open_directory_entries(path)?
-	return ok(
-		Directory(
-			dir_path: path.clone(), entries: entries, index: 0, closed: false
-		)
-	)
+export fn open_directory(path &PathLike) Directory! {
+	entries := fs_open_directory_entries(path.path_text())?
+	return ok(Directory(
+		dir_path: path.path_text().clone(), entries: entries, index: 0, closed: false
+	))
 }
 
 /*
@@ -939,9 +940,9 @@ An existing file keeps its permission bits and a new one gets 0644. On failure t
 Example: `write_atomic("config.json", text).wait()`.
 */
 // ms: effect std.fs.write
-export fn write_atomic(path &String, data &Writable) Promise[Void] {
+export fn write_atomic(path &PathLike, data &Writable) Promise[Void] {
 	payload := data.view_bytes().clone()
-	owned := path.clone()
+	owned := path.path_text().clone()
 	return promise(
 		() => fs_replace_atomically(owned, payload),
 		options: PromiseOptions(placement: Placement.Here)
@@ -954,13 +955,13 @@ export fn write_atomic(path &String, data &Writable) Promise[Void] {
 // fails. The copy fallback does not replace an existing destination and returns EEXIST.
 // ms: effect std.fs.write
 // ms: effect std.fs.delete
-export fn move(source, destination &String) Void! {
-	renamed := rename(source, destination)
+export fn move(source, destination &PathLike) Void! {
+	renamed := rename(source.path_text(), destination.path_text())
 	if renamed.is_ok() { return renamed }
 
 	cause := renamed.err()
 	if cause.kind == "EIO" {
-		return fs_move_by_copy(source, destination, cause)
+		return fs_move_by_copy(source.path_text(), destination.path_text(), cause)
 	}
 
 	return error(cause.clone())
@@ -986,7 +987,7 @@ watcher.close()?
 */
 // ms: effect std.fs.read
 export fn watch(
-	path &String, recursive Bool = false, options &WatchOptions = WatchOptions()
+	path &PathLike, recursive Bool = false, options &WatchOptions = WatchOptions()
 ) ReadStream[FileEvent]! {
 	interval := options.interval
 
@@ -994,11 +995,11 @@ export fn watch(
 		if (options.max_events != null) or (options.overflow != null) {
 			return error(invalid_input())
 		}
-		return fs_watch_poll(path, recursive, interval, options.max_entries)
+		return fs_watch_poll(path.path_text(), recursive, interval, options.max_entries)
 	}
 
 	watcher := fs_watch_native_checked(
-		path, recursive, options.max_entries, options.max_events,
+		path.path_text(), recursive, options.max_entries, options.max_events,
 		options.overflow or WatchOverflow.Rescan
 	)?
 	return ok(ReadStream[FileEvent](WatchSource(watcher)))
@@ -1015,8 +1016,8 @@ export fn temporary(prefix &String) TemporaryDirectory! {
 // Returns capacity and free-space statistics for the filesystem containing `path`.
 // Hosts without the query return ENOTSUP.
 // ms: effect std.fs.read
-export fn stat_filesystem(path &String) FileSystemInfo! {
-	return msstd_fs_stat_filesystem(path)
+export fn stat_filesystem(path &PathLike) FileSystemInfo! {
+	return msstd_fs_stat_filesystem(path.path_text())
 }
 
 // `n` for a native that takes a signed count; a value too large for it reads as -1,

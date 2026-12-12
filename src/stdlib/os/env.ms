@@ -4,6 +4,7 @@
 // ms: allow_effect std.fs.read
 
 import (
+	PathLike from "@std/core.ms",
 	parse_dotenv from "@std/data/config.ms",
 	access, stat from "@std/os/fs.ms",
 	path from "@std/os/path.ms",
@@ -146,8 +147,8 @@ export fn set_environment(name &String, value &String?) Void! {
 // directory returns EINVAL, as for `read_file`.
 // ms: effect std.env.write
 // ms: effect std.fs.read
-export fn load_environment(path &String, max_bytes UInt? = null) Void! {
-	data := fs_read_whole(path, max_bytes)?
+export fn load_environment(path &PathLike, max_bytes UInt? = null) Void! {
+	data := fs_read_whole(path.path_text(), max_bytes)?
 	text := data.decode_utf8()
 	if text == null {
 		return error(Error("environment: invalid data", kind: "EBADMSG"))
@@ -173,8 +174,8 @@ export fn working_directory() String! {
 // everywhere. A missing path returns ENOENT, a path containing NUL returns EINVAL, and
 // a denied path returns EACCES.
 // ms: effect std.env.write
-export fn change_directory(path &String) Void! {
-	return msstd_process_change_directory(path)
+export fn change_directory(path &PathLike) Void! {
+	return msstd_process_change_directory(path.path_text())
 }
 
 // Returns the current user's home directory path, from the host's environment or

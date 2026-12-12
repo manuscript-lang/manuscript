@@ -5,7 +5,7 @@
 // Go to definition, references, document highlights and prepare-rename over the name
 // occurrences of one document (`@tooling/occurrences.ms`).
 import (
-	dirname, join, normalize from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 
 	member_site from "./member_nav.ms",
 	DocumentEdit,
@@ -211,7 +211,11 @@ export fn spec_path(from, spec &String) String? {
 
 	if not spec.starts_with(".") { return null }
 
-	return normalize(join([dirname(from), spec.clone()]))
+	return lexical_path(
+		lexical_path(lexical_path(from).dirname().text).join(
+			[spec.clone()]
+		).text
+	).normalize().text
 }
 
 // Whether the declaration written at `start` is exported.

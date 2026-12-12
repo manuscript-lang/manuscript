@@ -10,7 +10,7 @@ import (
 	remove,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
 	StdParseCache,
@@ -48,9 +48,9 @@ test "an overlay replaces the text of a file and the disk is not read for it" {
 
 test "missing project entry in ms.toml reports path does not exist at entry value" {
 	root := temporary_directory("ms-project-entry-")?
-	create_directory(join([root.clone(), "src"]))?
+	create_directory(lexical_path(root.clone()).join(["src"]).text)?
 
-	manifest := join([root.clone(), "ms.toml"])
+	manifest := lexical_path(root.clone()).join(["ms.toml"]).text
 	write_file(
 		manifest.clone(),
 		"[project]\nname = \"project_check\"\nsource = \"src\"\nentry = \"src/main.ms\"\n",
@@ -70,7 +70,7 @@ test "missing project entry in ms.toml reports path does not exist at entry valu
 
 test "a file that is not UTF-8 loads with one parse diagnostic at its first bad byte" {
 	root := temporary_directory("ms-not-utf8-")?
-	path := join([root.clone(), "main.ms"])
+	path := lexical_path(root.clone()).join(["main.ms"]).text
 	bytes := "fn main() Void {\n\tprint(\"?\")\n}\n".to_bytes()
 	var raw = BytesBuilder()
 	raw.append_bytes(bytes.slice(0, 25).get())
@@ -89,9 +89,9 @@ test "a file that is not UTF-8 loads with one parse diagnostic at its first bad 
 
 test "StdParseCache reuses parsed stdlib ASTs and retags file IDs" {
 	root := temporary_directory("ms-std-cache-")?
-	a := join([root.clone(), "a.ms"])
-	b := join([root.clone(), "b.ms"])
-	c := join([root.clone(), "c.ms"])
+	a := lexical_path(root.clone()).join(["a.ms"]).text
+	b := lexical_path(root.clone()).join(["b.ms"]).text
+	c := lexical_path(root.clone()).join(["c.ms"]).text
 	write_file(
 		a.clone(),
 		"import Bytes from \"@std/bytes.ms\"\nfn main() Int => Bytes.empty().length()\n",

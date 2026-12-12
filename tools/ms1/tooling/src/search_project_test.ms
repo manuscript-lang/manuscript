@@ -10,7 +10,7 @@ import (
 	remove,
 	temporary_directory,
 	write_file from "@std/os/fs.ms",
-	dirname, join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",
 
 	map_project from "./map_calls.ms",
@@ -25,8 +25,12 @@ fn fixture_matches(query &String) List[ProjectMatch]! {
 	path := canonicalize("tests/fixtures/ascii/ms.toml")?
 	graph := load_project_with_tests(path)?
 	hir := check_project_hir_tests(graph.clone())
-	model := map_project(graph.clone(), hir.clone(), dirname(path))
-	return ok(project_matches(graph, hir, model, dirname(path), query))
+	model := map_project(graph.clone(), hir.clone(), lexical_path(path).dirname().text)
+	return ok(
+		project_matches(
+			graph, hir, model, lexical_path(path).dirname().text, query
+		)
+	)
 }
 
 test "lists a function with its header, place and the calls that use it" {
@@ -59,16 +63,16 @@ test "lists nothing for a name no declaration fits" {
 test "lists a constant with the type the checker gave it" {
 	root := temporary_directory("ms-search-test-")?
 	write_file(
-		join([root.clone(), "ms.toml"]),
+		lexical_path(root.clone()).join(["ms.toml"]).text,
 		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n"
 	).wait()?
-	create_directory(join([root.clone(), "src"]))?
+	create_directory(lexical_path(root.clone()).join(["src"]).text)?
 	write_file(
-		join([root.clone(), "src", "main.ms"]),
+		lexical_path(root.clone()).join(["src", "main.ms"]).text,
 		"LIMIT := 7\n\nRATIO := 2.5\n\nfn main() Int {\n\treturn LIMIT\n}\n"
 	).wait()?
 
-	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?
+	graph := load_project_with_tests(lexical_path(root.clone()).join(["ms.toml"]).text)?
 	hir := check_project_hir_tests(graph.clone())
 	model := map_project(graph.clone(), hir.clone(), root.clone())
 	limit := project_matches(
@@ -84,16 +88,16 @@ test "lists a constant with the type the checker gave it" {
 test "lists an alias with the type it names" {
 	root := temporary_directory("ms-search-alias-test-")?
 	write_file(
-		join([root.clone(), "ms.toml"]),
+		lexical_path(root.clone()).join(["ms.toml"]).text,
 		"[project]\nname = \"sample\"\nsource = \"./src\"\nentry = \"./src/main.ms\"\n"
 	).wait()?
-	create_directory(join([root.clone(), "src"]))?
+	create_directory(lexical_path(root.clone()).join(["src"]).text)?
 	write_file(
-		join([root.clone(), "src", "main.ms"]),
+		lexical_path(root.clone()).join(["src", "main.ms"]).text,
 		"type Id = Int\n\ntype Rows = List[Id]\n\nfn main() Id {\n\treturn 1\n}\n"
 	).wait()?
 
-	graph := load_project_with_tests(join([root.clone(), "ms.toml"]))?
+	graph := load_project_with_tests(lexical_path(root.clone()).join(["ms.toml"]).text)?
 	hir := check_project_hir_tests(graph.clone())
 	model := map_project(graph.clone(), hir.clone(), root.clone())
 	id := project_matches(graph.clone(), hir.clone(), model.clone(), root.clone(), "Id")

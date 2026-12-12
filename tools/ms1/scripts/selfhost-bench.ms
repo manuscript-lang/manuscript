@@ -15,7 +15,7 @@ import (
 	stdout from "@std/io/io.ms",
 	arguments, working_directory from "@std/os/env.ms",
 	exists, temporary from "@std/os/fs.ms",
-	is_absolute, resolve from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 	RunOptions, run from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
@@ -64,12 +64,14 @@ fn path_exists(path &String) Bool {
 }
 
 fn absolutize(path &String) String {
-	if is_absolute(path) { return path.clone() }
+	if lexical_path(path).is_absolute() { return path.clone() }
 
 	cwd := working_directory()
 	if cwd.is_error() { return path.clone() }
 
-	return resolve(cwd.get(), [path.clone()]).get_or(path.clone())
+	return lexical_path(cwd.get()).resolve(
+		[path.clone()]
+	).get_or(lexical_path(path)).text
 }
 
 fn first_existing(candidates &List[String]) String? {

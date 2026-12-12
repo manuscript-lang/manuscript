@@ -6,7 +6,7 @@
 // is chosen from whether it is executable.
 import (
 	chmod, list, stat from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path as lexical_path from "@std/os/path.ms",
 )
 
 fn change_file(path &String, locked Bool) Void {
@@ -33,7 +33,7 @@ fn change_tree(directory &String, locked Bool) Void {
 
 	if entries.is_ok() {
 		for entry in entries.get() {
-			child := join([directory.clone(), entry.name.clone()])
+			child := lexical_path(directory.clone()).join([entry.name.clone()]).text
 
 			if entry.directory {
 				change_tree(child, locked)
