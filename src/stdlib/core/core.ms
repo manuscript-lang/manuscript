@@ -49,28 +49,36 @@ export type Error {
 }
 
 // The runtime reports a failed native as a status number; lowering builds the `Error`
-// from the rows of `STATUS_ROWS` (`<number> <kind> <words>`). The message is `<words>`,
-// or `<words>: <text>` when the native explained itself, and `-` words mean the
-// native's own text is the whole message.
+// from `STATUS_KINDS` and `STATUS_WORDS`. The message is the words, or
+// `<words>: <text>` when the native explained itself, and `-` words mean the native's
+// own text is the whole message. An unknown status is an authentication failure.
 
-STATUS_ROWS := "1 EINVAL invalid input\n2 ERANGE value out of range\n3 EOVERFLOW limit exceeded\n4 EBADMSG invalid data\n5 ENOENT file or directory not found\n6 EEXIST already exists\n7 ENOTEMPTY directory not empty\n8 EACCES permission denied\n9 ENOTSUP operation not supported\n10 EBADF resource is closed\n11 EIO -\n12 EAGAIN service unavailable\n13 ETIMEDOUT operation timed out\n14 EOVERFLOW output limit exceeded\n15 ENOTTY not a terminal\n17 EBUSY resource is busy\n18 EAUTH authentication failed\n19 ENAMETOOLONG file name too long\n20 ELOOP too many symbolic links\n21 ENOSPC no space left on device\n22 EROFS read-only file system\n23 EXDEV cross-device link\n24 EMFILE too many open files\n"
-
-// The `<kind> <words>` row of a status; an unknown status is an authentication failure.
-fn status_row(status Int) String {
-	return row_after_number(STATUS_ROWS, status) or "EAUTH authentication failed"
+STATUS_KINDS Map[Int, String] := {
+	1: "EINVAL", 2: "ERANGE", 3: "EOVERFLOW", 4: "EBADMSG", 5: "ENOENT", 6: "EEXIST",
+	7: "ENOTEMPTY", 8: "EACCES", 9: "ENOTSUP", 10: "EBADF", 11: "EIO", 12: "EAGAIN",
+	13: "ETIMEDOUT", 14: "EOVERFLOW", 15: "ENOTTY", 17: "EBUSY", 18: "EAUTH",
+	19: "ENAMETOOLONG", 20: "ELOOP", 21: "ENOSPC", 22: "EROFS", 23: "EXDEV",
+	24: "EMFILE"
+}
+STATUS_WORDS Map[Int, String] := {
+	1: "invalid input", 2: "value out of range", 3: "limit exceeded", 4: "invalid data",
+	5: "file or directory not found", 6: "already exists", 7: "directory not empty",
+	8: "permission denied", 9: "operation not supported", 10: "resource is closed",
+	11: "-", 12: "service unavailable", 13: "operation timed out",
+	14: "output limit exceeded", 15: "not a terminal", 17: "resource is busy",
+	18: "authentication failed", 19: "file name too long",
+	20: "too many symbolic links", 21: "no space left on device",
+	22: "read-only file system", 23: "cross-device link", 24: "too many open files"
 }
 
-// The kind of the `Error` a runtime status stands for (see the rows above).
+// The kind of the `Error` a runtime status stands for (see the tables above).
 fn status_kind(status Int) String {
-	row := status_row(status)
-	return row.split(" ")[0].clone()
+	return STATUS_KINDS.get(status).clone() or "EAUTH"
 }
 
 // The words of a status; `-` means the native's own text is the whole message.
 fn status_words(status Int) String {
-	row := status_row(status)
-	words := row.cut_prefix(f"{status_kind(status)} ") or row
-	return words.clone()
+	return STATUS_WORDS.get(status).clone() or "authentication failed"
 }
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
@@ -88,20 +96,6 @@ fn msstd_status_error(status UInt8, err Ptr[NativeErr]) Error {
 	kind := status_kind(number)
 	words := status_words(number)
 	return status_error_text(words, kind, said)
-}
-
-// The text after `<number> ` in the first row of `rows` that starts with it, if any.
-fn row_after_number(rows &String, number Int) String? {
-	if rows.is_empty() { return null }
-
-	prefix := f"{number} "
-
-	for line in rows.split("\n") {
-		words := line.cut_prefix(prefix)
-		if words != null { return words.clone() }
-	}
-
-	return null
 }
 
 fn status_error_text(words, kind, said String) Error {
