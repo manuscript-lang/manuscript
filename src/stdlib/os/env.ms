@@ -6,7 +6,7 @@
 import (
 	parse_dotenv from "@std/data/config.ms",
 	access, stat from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 
 	ms_host_home_dir, msstd_process_environment_map from "@std/internal/abi/process.ms",
@@ -59,7 +59,7 @@ export fn which(name &String) String? {
 		candidate := if directory == "" {
 			name.clone()
 		} else {
-			join([directory, name.clone()])
+			path(directory).join([name.clone()]).text.clone()
 		}
 		found := runnable_candidate(candidate, extensions, windows)
 		if found != null { return found }

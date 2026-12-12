@@ -20,7 +20,7 @@ import (
 	read_all from "@std/io/streams.ms",
 	environment, set_environment, working_directory from "@std/os/env.ms",
 	access, create_directory, read_file, remove, write_file from "@std/os/fs.ms",
-	is_absolute, join from "@std/os/path.ms",
+	path as to_path from "@std/os/path.ms",
 	RunOptions, SpawnOptions, Stdio, run, spawn from "@std/os/process.ms",
 	Os, os, system_info from "@std/os/system.ms",
 	monotonic from "@std/time.ms",
@@ -189,8 +189,8 @@ export fn repeats(text &String) Int! {
 
 // The absolute form of `path`, relative to the working directory.
 export fn absolute(path &String) String {
-	if is_absolute(path) { return path.clone() }
-	return join([working_directory().get_or("."), path.clone().clone().clone().clone()])
+	if to_path(path).is_absolute() { return path.clone() }
+	return to_path(working_directory().get_or(".")).join([path.clone()]).text
 }
 
 // Runs `program` in directory `dir`; the caller's working directory is untouched, so
@@ -215,10 +215,7 @@ export fn ms_binary() String {
 export fn build_ms(dir, out &String) Void! {
 	void remove(f"{dir}/ms.lock")
 
-	ran := run_in(
-		dir, ms_binary(),
-		["build", "ms.toml", "-o", out.clone().clone().clone().clone()]
-	)
+	ran := run_in(dir, ms_binary(), ["build", "ms.toml", "-o", out.clone()])
 	void must(f"ms build {dir}", ran)?
 }
 
@@ -232,7 +229,7 @@ export fn build_go(dir, out &String) Void! {
 		go,
 		[
 			"build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w -buildid=", "-o",
-			out.clone().clone().clone().clone(), "."
+			out.clone(), "."
 		],
 	)
 	void must(f"go build {dir}", ran)?

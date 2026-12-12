@@ -12,7 +12,7 @@ import (
 	temporary,
 	watch,
 	write_file from "@std/os/fs.ms",
-	join from "@std/os/path.ms",
+	path from "@std/os/path.ms",
 	IdentityKind,
 	groups,
 	process_info,
@@ -149,12 +149,20 @@ test "polling and native watchers report a created file and close" {
 		path: root, recursive: false, options: WatchOptions(interval: milliseconds(20))
 	)?
 	write_file(path: f"{root}/a.txt", data: "x", replace: false).wait()?
-	expect_true(saw(polling, join([root.clone(), "a.txt"]), FileEventKind.Rename, 8)?)?
+	expect_true(
+		saw(
+			polling, path(root.clone()).join(["a.txt"]).text, FileEventKind.Rename, 8
+		)?
+	)?
 	polling.close()?
 
 	var native = watch(path: root, recursive: false)?
 	write_file(path: f"{root}/b.txt", data: "y", replace: false).wait()?
-	expect_true(saw(native, join([root.clone(), "b.txt"]), FileEventKind.Rename, 8)?)?
+	expect_true(
+		saw(
+			native, path(root.clone()).join(["b.txt"]).text, FileEventKind.Rename, 8
+		)?
+	)?
 }
 
 test "native watcher max_entries counts the paths under the root" {
@@ -208,7 +216,7 @@ test "recursive native watch sees a file in a new subdirectory" {
 		if not seen {
 			e := within(w, 2.seconds())?
 			if e != null {
-				if e.path == join([r.clone(), "d", "f"]) { seen = true }
+				if e.path == path(r.clone()).join(["d", "f"]).text { seen = true }
 			}
 		}
 	}

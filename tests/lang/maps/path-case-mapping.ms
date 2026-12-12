@@ -6,29 +6,35 @@ import (
 )
 
 test "Windows relative paths retain scalar lowercase comparisons" {
-	paths := windows()
-	expect_equal(paths.relative("C:/ΟΣ", "C:/οσ")?, "")?
-	expect_equal(paths.relative("C:/ΟΣ/a", "C:/οσ/b")?, "..\\b")?
-	expect_equal(paths.relative("C:/AΣ.TXT/a", "C:/aσ.txt/b")?, "..\\b")?
-	expect_equal(paths.relative("C:/AΣ́/a", "C:/aσ́/b")?, "..\\b")?
-	expect_equal(paths.relative("C:/ΟΣ/a", "C:/ος/b")?, "..\\..\\ος\\b")?
-	expect_equal(paths.relative("C:/İ/a", "C:/i̇/b")?, "..\\b")?
-	expect_equal(paths.relative("C:/Alpha/a", "c:/alpha/b")?, "..\\b")?
+	expect_equal((windows("C:/ΟΣ").relative(windows("C:/οσ"))?).text, "")?
+	expect_equal((windows("C:/ΟΣ/a").relative(windows("C:/οσ/b"))?).text, "..\\b")?
+	expect_equal(
+		(windows("C:/AΣ.TXT/a").relative(windows("C:/aσ.txt/b"))?).text, "..\\b"
+	)?
+	expect_equal((windows("C:/AΣ́/a").relative(windows("C:/aσ́/b"))?).text, "..\\b")?
+	expect_equal(
+		(windows("C:/ΟΣ/a").relative(windows("C:/ος/b"))?).text, "..\\..\\ος\\b"
+	)?
+	expect_equal((windows("C:/İ/a").relative(windows("C:/i̇/b"))?).text, "..\\b")?
+	expect_equal((windows("C:/Alpha/a").relative(windows("c:/alpha/b"))?).text, "..\\b")?
 }
 
 test "Windows UNC roots retain scalar lowercase comparisons" {
-	paths := windows()
-	expect_equal(paths.relative("//ΟΣ/share/a", "//οσ/share/b")?, "..\\b")?
-	expect_equal(paths.relative("//host/ΟΣ/a", "//host/οσ/b")?, "..\\b")?
 	expect_equal(
-		paths.resolve("//ΟΣ/share/base", ["//οσ/share/child"])?,
-		"\\\\οσ\\share\\child",
+		(windows("//ΟΣ/share/a").relative(windows("//οσ/share/b"))?).text, "..\\b"
+	)?
+	expect_equal(
+		(windows("//host/ΟΣ/a").relative(windows("//host/οσ/b"))?).text, "..\\b"
+	)?
+	expect_equal(
+		windows("//ΟΣ/share/base").resolve(["//οσ/share/child"])?.text,
+		"\\\\οσ\\share\\child"
 	)?
 }
 
 test "POSIX path comparison remains case sensitive" {
-	expect_equal(posix().relative("/ΟΣ", "/οσ")?, "../οσ")?
-	expect_equal(posix().relative("/ΟΣ", "/ος")?, "../ος")?
+	expect_equal((posix("/ΟΣ").relative(posix("/οσ"))?).text, "../οσ")?
+	expect_equal((posix("/ΟΣ").relative(posix("/ος"))?).text, "../ος")?
 }
 // expect-exit: 0
 // expect-tests: passed=3 failed=0
