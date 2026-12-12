@@ -546,6 +546,23 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     ms_check_returns(program, i);
     program->stage = MS_STAGE_DECLARATIONS;
   }
+  // Every module's names resolve through the same scope walk, bundled ones included, so an unknown name never reaches lowering.
+  // A lazily loaded bundled module is walked body by body as the checker reaches it (ms_check_deferred_body).
+  for (uint32_t i = 0; i < program->modules.len; i++) {
+    if (ms_check_is_user_module(program, i)) continue;
+    const size_t before_names = program->diagnostics.len;
+    if (!program->lazy_std || i < program->user_modules) {
+      ms_check_names(program, i);
+    } else {
+      // Functions and methods are walked when reached; constants, tests and interface bodies are checked in place.
+      const MsModule *tree = program->modules.ptr[i].tree;
+      for (uint32_t at = 0; at < tree->ndecls; at++) {
+        const MsDeclKind kind = (MsDeclKind)tree->decls[at]->kind;
+        if (kind == MS_D_CONST || kind == MS_D_TEST || kind == MS_D_INTERFACE) ms_check_names_body(program, i, tree->decls[at], NULL);
+      }
+    }
+    ms_check_defer(program, before_names);
+  }
   program->stage = MS_STAGE_WALK;
   const MsModuleStore *store = opts->modules;
   if (store != NULL) store->begin(store->self, program);

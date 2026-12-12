@@ -78,9 +78,12 @@ typedef struct MsScopeVisitor {
 /* The binding of `name` in `scope`, or NULL. */
 const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name);
 
+void ms_scope_walk_body(MsCheckProgram *program, const MsDecl *decl, const MsMethod *method, const MsScopeVisitor *visitor);
 void ms_scope_walk_module(MsCheckProgram *program, uint32_t module, const MsScopeVisitor *visitor);
 
 void ms_check_names(MsCheckProgram *program, uint32_t module);
+/* The same for one reached declaration or method of a bundled module, whose bodies are parsed on demand. */
+void ms_check_names_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method);
 
 /* Whether any enum of any loaded module has a case called `name`. */
 bool ms_check_is_case_name(MsCheckProgram *program, MsName name);
