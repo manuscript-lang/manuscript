@@ -1,5 +1,5 @@
-/* Owns the idiom rules of lint.h: an integer literal converted at run time instead of written with its type (MSL149),
- * constant text parsed at run time (MSL150), and a private function that only forwards to another (MSL151). */
+/* Owns the idiom rules of lint.h: an integer literal converted at run time instead of written with its type (MSL156),
+ * constant text parsed at run time (MSL157), and a private function that only forwards to another (MSL158). */
 #include "base/message.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/lint.h"
@@ -27,7 +27,7 @@ static void literal_conversion(const Scan *scan, const MsExpr *call) {
     return;
   }
   const MsSpan digits = ms_names_span(scan->program->names, callee->u.member.left->u.sym);
-  ms_lint_add(scan->findings, "MSL149", scan->file, ms_expr_start(call),
+  ms_lint_add(scan->findings, "MSL156", scan->file, ms_expr_start(call),
               ms_message_format(scan->arena,
                                 "`%S.%S()` converts a literal at run time; give the binding or parameter the type "
                                 "(`x UInt8 := %S`) so the literal takes it and is range-checked at compile time",
@@ -73,7 +73,7 @@ static void parsed_constant(const Scan *scan, const MsExpr *call) {
       !is_constant_text(scan, callee->u.member.left)) {
     return;
   }
-  ms_lint_add(scan->findings, "MSL150", scan->file, ms_expr_start(call),
+  ms_lint_add(scan->findings, "MSL157", scan->file, ms_expr_start(call),
               ms_message_format(scan->arena,
                                 "`%S()` splits fixed text every time it runs; write the pieces as a List or Map `const` "
                                 "so nothing is parsed at run time",
@@ -151,7 +151,7 @@ static void forwarding_wrapper(const Scan *scan, const MsDecl *decl) {
   }
   const MsSpan target = ms_names_span(scan->program->names, call->u.call.callee->u.sym);
   const MsSpan name = ms_names_span(scan->program->names, func->name);
-  ms_lint_add(scan->findings, "MSL151", scan->file, decl->pos,
+  ms_lint_add(scan->findings, "MSL158", scan->file, decl->pos,
               ms_message_format(scan->arena,
                                 "`%S` only passes its parameters to `%S`; call `%S` where `%S` is called, or give the "
                                 "wrapper work of its own",

@@ -39,7 +39,7 @@ export type Slot {
 	base, column Int
 	depth UInt
 	indentless Bool = false
-	block_base Int? = null
+	block_base Int?
 }
 
 // A node's anchor and tag, read ahead of its content, with the text that follows them.

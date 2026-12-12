@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot read `b.items` while `xs` borrows it (mutable borrow, at 21:9); finish using `xs` before this, or reorder so the read comes after its last use",
+        "position": {
+          "file": "read-during-var-borrow.ms",
+          "line": 22,
+          "column": 10,
+          "offset": 737
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot read `b` while `xs` borrows it (mutable borrow, at 29:9); finish using `xs` before this, or reorder so the read comes after its last use",
+        "position": {
+          "file": "read-during-var-borrow.ms",
+          "line": 30,
+          "column": 10,
+          "offset": 858
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot read `b.items` while `xs` borrows it (mutable borrow, at 53:9); finish using `xs` before this, or reorder so the read comes after its last use",
+        "position": {
+          "file": "read-during-var-borrow.ms",
+          "line": 54,
+          "column": 15,
+          "offset": 1331
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot read `b.items` while `xs` borrows it (mutable borrow, at 60:9); finish using `xs` before this, or reorder so the read comes after its last use",
+        "position": {
+          "file": "read-during-var-borrow.ms",
+          "line": 61,
+          "column": 10,
+          "offset": 1470
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/read-during-var-borrow.ms:22:10: type: cannot read `b.items` while `xs` borrows it (mutable borrow, at 21:9); finish using `xs` before this, or reorder so the read comes after its last use\n    |\n 22 |     n := b.items.length()\n    |          ^\n<DIR>/read-during-var-borrow.ms:30:10: type: cannot read `b` while `xs` borrows it (mutable borrow, at 29:9); finish using `xs` before this, or reorder so the read comes after its last use\n    |\n 30 |     c := b.clone()\n    |          ^\n<DIR>/read-during-var-borrow.ms:54:15: type: cannot read `b.items` while `xs` borrows it (mutable borrow, at 53:9); finish using `xs` before this, or reorder so the read comes after its last use\n    |\n 54 |     xs.extend(b.items)\n    |               ^\n<DIR>/read-during-var-borrow.ms:61:10: type: cannot read `b.items` while `xs` borrows it (mutable borrow, at 60:9); finish using `xs` before this, or reorder so the read comes after its last use\n    |\n 61 |     n := count()\n    |          ^\n4 errors; fix them and re-run\n"
+    }
+  }
+}

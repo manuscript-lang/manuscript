@@ -834,7 +834,7 @@ type Table {
 	cols List[String] = List[String]()
 	types List[Int] = List[Int]()
 	nn List[Bool] = List[Bool]()
-	pk UInt? = null
+	pk UInt?
 	rows List[List[Val]] = List[List[Val]]()
 }
 

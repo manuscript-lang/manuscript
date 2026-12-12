@@ -128,7 +128,7 @@ export type RenderOptions {
 	// empty.
 	strict Bool = true
 	// Optional maximum text length in bytes; `null` imposes no limit.
-	max_output UInt? = null
+	max_output UInt?
 	// Optional maximum partial include depth; `null` imposes no limit.
 	max_depth UInt? = 64
 }

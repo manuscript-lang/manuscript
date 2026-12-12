@@ -136,12 +136,12 @@ fn Matches.string(name &String) String {
 
 // Returns an Int flag or argument value.
 fn Matches.int(name &String) Int {
-	return self.string(name).parse_int() or panic("called get() on null")
+	return self.string(name).parse_int() or panic(f"argument {name} is not an Int")
 }
 
 // Returns a Float flag or argument value.
 fn Matches.float(name &String) Float {
-	return self.string(name).parse_float() or panic("called get() on null")
+	return self.string(name).parse_float() or panic(f"argument {name} is not a Float")
 }
 
 // Returns a Bool flag value; absent is false.

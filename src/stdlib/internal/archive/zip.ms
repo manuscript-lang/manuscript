@@ -48,8 +48,11 @@ export type ZipFile {
 	offset UInt
 }
 
-export type ZipKind {
-	regular, directory Bool
+// What a zip member stands for; `Irregular` covers links and devices.
+export enum ZipKind {
+	Regular
+	Directory
+	Irregular
 }
 
 export type ZipMember {
@@ -373,7 +376,9 @@ export fn zip_kind(file &ZipFile) ZipKind {
 	}
 
 	directory := is_dir or is_dir_name(file)
-	return ZipKind(regular: not directory and not irregular, directory: directory)
+	if directory { return ZipKind.Directory }
+
+	return if irregular { ZipKind.Irregular } else { ZipKind.Regular }
 }
 
 fn is_dir_name(file &ZipFile) Bool {

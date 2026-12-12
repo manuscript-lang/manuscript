@@ -92,7 +92,7 @@ Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
 Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text &String, max_bytes UInt? = null) Bytes! {
+export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	var state = Ascii85State(
 		out: BytesBuilder(), room: (max_bytes or NO_POS), made: 0, word: 0, digits: 0
@@ -268,7 +268,7 @@ Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespa
 Output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text &String, options &Base32Options = Base32Options(), max_bytes UInt? = null
+	text &String, options &Base32Options = Base32Options(), max_bytes UInt?
 ) Bytes! {
 	data := text.view_bytes()
 	count := base32_symbol_count(data, options)?
@@ -407,7 +407,7 @@ Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphab
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
+	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt?
 ) Bytes! {
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, (max_bytes or NO_POS))?
@@ -540,7 +540,7 @@ export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) 
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
-export fn hex_decode(text &String, max_bytes UInt? = null) Bytes! {
+export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 	data := text.view_bytes()
 	half := data.length() / 2
 	if half > (max_bytes or NO_POS) { return error(limit_exceeded()) }

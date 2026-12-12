@@ -407,9 +407,7 @@ Lists everything below `root` depth first, a directory before its children and s
 Symbolic links on a host tree appear as non-directory entries and are not followed. `max_entries` bounds the
 number of entries found, returning `EOVERFLOW` rather than a partial list.
 */
-export fn walk(
-	tree &FileTree, root &String = "", max_entries UInt? = null
-) List[WalkEntry]! {
+export fn walk(tree &FileTree, root &String = "", max_entries UInt?) List[WalkEntry]! {
 	start := clean(root)?
 	var found = List[WalkEntry]()
 	var pending = List[WalkEntry]()

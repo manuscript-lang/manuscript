@@ -87,6 +87,7 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLint
         ms_lint_banned(arena, program, i, config, findings);
         ms_lint_terse(arena, program, i, findings);
         ms_lint_metrics(arena, program, i, config, findings);
+        ms_lint_defaults(arena, program, i, findings);
       }
     }
     ms_lint_effects(arena, program, findings);

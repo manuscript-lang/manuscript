@@ -5,7 +5,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ascii_digit, ascii_hex from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_hex, byte_at from "@std/internal/text/ascii.ms",
 )
 
 type ScreenRes {
@@ -19,11 +19,6 @@ fn clean(next UInt) ScreenRes {
 
 fn flaw(why String, at UInt) ScreenRes {
 	return ScreenRes(why: why, at: at, next: at)
-}
-
-fn byte_at(pat &Bytes, i UInt) Int {
-	if i < pat.length() { return pat.get(i).to_int() }
-	return -1
 }
 
 export fn column_of(pat &Bytes, offset UInt) UInt {

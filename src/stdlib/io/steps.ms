@@ -140,7 +140,7 @@ fn last_line(var lines &Lines) String?! {
 // Reads lines of text from a byte stream such as `stdin()`. It splits `input` at
 // `\n` and removes a trailing `\r`. A line longer than `max_bytes` returns
 // `EOVERFLOW`, and a line that is not valid UTF-8 returns `EBADMSG`.
-export fn lines(input ReadStream[Bytes], max_bytes UInt? = null) ReadStream[String] {
+export fn lines(input ReadStream[Bytes], max_bytes UInt?) ReadStream[String] {
 	return ReadStream[String](
 		Lines(
 			input, "".to_bytes(), 0, false, BytesBuilder(), 0, false, max_bytes

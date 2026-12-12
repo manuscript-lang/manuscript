@@ -46,17 +46,17 @@ export type JwtCheck {
 	// with kind `EBADMSG`.
 	algorithm JwtAlgorithm = JwtAlgorithm.Hs256
 	// When set, the `iss` claim must equal it.
-	issuer String? = null
+	issuer String?
 	// When set, the `aud` claim, a string or a list of strings, must include it.
-	audience String? = null
+	audience String?
 	// Seconds of clock skew tolerated when checking `exp` and `nbf`.
 	leeway Int = 0
 	// The Unix time in seconds to judge `exp` and `nbf` against; null uses the current
 	// time.
-	at Int? = null
+	at Int?
 	// Optional maximum token length in bytes accepted before any decoding; when set,
 	// larger tokens return an Error with kind `EBADMSG`. `null` imposes no limit.
-	max_bytes UInt? = null
+	max_bytes UInt?
 }
 
 type JwtHeader {

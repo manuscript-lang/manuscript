@@ -78,7 +78,7 @@ export type ReadStream[T] {
 // its error. With `timeout`, a read that waits that long in total (a stalled socket)
 // fails with `ETIMEDOUT`. The source may be left mid-item, so close the stream
 // afterwards.
-fn var ReadStream[T].next(timeout &Duration? = null) T?! {
+fn var ReadStream[T].next(timeout &Duration?) T?! {
 	if self.closed { return ok(null) }
 
 	bound := timeout

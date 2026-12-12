@@ -135,8 +135,7 @@ fn bmp_palette_size(info &BmpInfo) UInt! {
 
 // The entries a palette of `bits` bits can hold.
 fn bmp_palette_full(bits UInt) UInt {
-	shift := bits.to_int() or 0
-	return (1 << shift).to_uint64() or 0
+	return (1 << bits.to_int_wrapping()).to_uint64_wrapping()
 }
 
 // Places the palette and pixel rows, and checks they fit in the file.
@@ -280,7 +279,7 @@ fn bmp_pixel(info &BmpInfo, data &Bytes, x, y UInt) List[UInt]! {
 // RGB. Malformed data returns EBADMSG, an unsupported feature such as RLE compression
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_bmp(data &Bytes, max_pixels UInt? = null) Image! {
+export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 	var info = bmp_header(data)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bmp_layout(info, data)?

@@ -37,7 +37,7 @@ typedef struct MsLintSetting {
 } MsLintSetting;
 
 /* One `[[lint.banned]]` table: words no source or comment of the project may contain, and the advice for them
- * (MSL152). A word matches without regard to case, as a whole word or a plural of one. */
+ * (MSL159). A word matches without regard to case, as a whole word or a plural of one. */
 typedef struct MsLintBanned {
   const MsSpan *words;
   size_t word_count;

@@ -5,4 +5,4 @@ entry = "./src/main.ms"
 
 # These fixtures chain one-line functions on purpose: the effect path passes through each.
 [lint.rules]
-MSL151 = "off"
+MSL158 = "off"
