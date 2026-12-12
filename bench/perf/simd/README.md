@@ -52,3 +52,18 @@ Same method; Release, default target, best of 7, microseconds. Lane shuffles: `r
 | `List.repeated`, 2.2 MB | 1047 | 352 |
 
 No change, left alone: base64, `Image.flip_horizontal`, `Image.convert`, `List` sum/index_of/contains (memory bound).
+
+## 2026-12-12 (blake2, html escape, ChaCha20 reverted)
+
+Release, default target, best of 7, microseconds. ReleaseFast and `--cpu native` give the same ratios.
+
+| Case | before | after |
+| --- | ---: | ---: |
+| `blake2b`, 1 MB | 9871 | 3786 |
+| `blake2s`, 1 MB | 17655 | 7310 |
+| `html.escape`, 900 KB plain | 590 | 76 |
+| ChaCha20-Poly1305 seal, 1 MB | 8562 | 6995 |
+
+The BLAKE2 gain is not SIMD: the old code built the schedule and four index lists per mixing step and read each word byte by byte. It now uses a constant schedule and `Bytes.int64_le`. `html.escape` finds the next special byte with `first_html_special` (32 bytes per step). The Poly1305 gain is a block `view` in place of a copy.
+
+The four-block `Simd[UInt32, 4]` ChaCha20 measured slower (6.7 ms against 5.4 ms) and was removed: the rounds are cheap, but pulling bytes out of the lanes needs a scalar pass, and `Simd` has no lane-to-byte cast. Also tried and dropped: percent-decoding by runs (3034 us against 1396 us on text that is mostly escapes).

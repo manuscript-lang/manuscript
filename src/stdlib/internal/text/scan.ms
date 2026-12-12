@@ -112,3 +112,36 @@ export fn first_escape_candidate(data &Bytes, n, start UInt, wide Bool) UInt {
 
 	return n
 }
+
+// The offset of the first byte at or after `start` that HTML escapes in text or a
+// quoted
+// attribute: `"`, `&`, `'`, `<` or `>`.
+export fn first_html_special(data &Bytes, n, start UInt) UInt {
+	var at = start
+	quote := Simd[UInt8, 32](fill: 34)
+	amp := Simd[UInt8, 32](fill: 38)
+	apostrophe := Simd[UInt8, 32](fill: 39)
+	less := Simd[UInt8, 32](fill: 60)
+	greater := Simd[UInt8, 32](fill: 62)
+
+	while at + 32 <= n {
+		lanes Simd[UInt8, 32] := data.load(at)
+		hit := (
+			(lanes == quote) | (lanes == amp) | (lanes == apostrophe) | (lanes == less)
+			| (lanes == greater)
+		)
+		bits := hit.bitmask()
+		if bits != 0 { return at + trailing_zeros(bits).to_uint64_wrapping() }
+
+		at += 32
+	}
+
+	while at < n {
+		c := data[at]
+		if c == 34 or c == 38 or c == 39 or c == 60 or c == 62 { return at }
+
+		at += 1
+	}
+
+	return n
+}
