@@ -56,7 +56,7 @@ fn w_byte(var w &JsonWriter, b Int) Void {
 		return
 	}
 
-	w.out.append(b.to_uint8() or 0)
+	w.out.append(b.to_uint8_wrapping())
 }
 
 fn w_newline(var w &JsonWriter, level UInt) Void {

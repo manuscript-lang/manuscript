@@ -555,7 +555,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 		pad := raw.get(start).to_int() >= 128
 		if pad { size += 1 }
 		body.append(2)
-		body.append(size.to_uint8() or 0)
+		body.append(size.to_uint8_wrapping())
 		if pad { body.append(0) }
 		for place in start..((piece + 1) * half) {
 			body.append(raw.get(place))
@@ -566,7 +566,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 	var out = BytesBuilder()
 	out.append(48)
 	if inner.length() >= 128 { out.append(129) }
-	out.append(inner.length().to_uint8() or 0)
+	out.append(inner.length().to_uint8_wrapping())
 	out.append_bytes(inner)
 	return out.build()
 }

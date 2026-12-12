@@ -299,7 +299,7 @@ fn parse_range(fields &List[Bytes]) RangeSpec? {
 }
 
 fn format_range_element(spec &RangeSpec, n Int) Bytes {
-	if spec.alphabetic { return Bytes([n.to_uint8() or 0]) }
+	if spec.alphabetic { return Bytes([n.to_uint8_wrapping()]) }
 
 	var digits = List[UInt8]()
 	var mag = if n < 0 { -n } else { n }

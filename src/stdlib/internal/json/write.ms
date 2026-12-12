@@ -734,7 +734,7 @@ fn cb_json_write(req ConstPtr[Void]) UInt8 {
 		req, 88,
 		if status == MS_STATUS_OK { e.w.out.drain().decode_utf8() or "" } else { "" }
 	)
-	return status.to_uint8() or 0
+	return status.to_uint8_wrapping()
 }
 
 export fn json_write_register() Void {

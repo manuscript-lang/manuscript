@@ -21,7 +21,7 @@ fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	var n UInt = val
 
 	while n > 0 {
-		rev.append((48 + (n % 10)).to_uint8() or 0)
+		rev.append((48 + (n % 10)).to_uint8_wrapping())
 		n /= 10
 	}
 
@@ -45,7 +45,7 @@ fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
 	while n > 0 {
 		d := n % 16
 		ch := if d < 10 { 48 + d } else { 87 + d }
-		rev.append(ch.to_uint8() or 0)
+		rev.append(ch.to_uint8_wrapping())
 		n /= 16
 	}
 

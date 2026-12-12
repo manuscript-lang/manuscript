@@ -128,13 +128,13 @@ fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 		c := value.get(i).to_int()
 		edge := (c == 32 and (i == 0 or i + 1 == n)) or (c == 35 and i == 0)
 		if needs_escape(c) or edge { out.append(92) }
-		out.append(c.to_uint8() or 0)
+		out.append(c.to_uint8_wrapping())
 	}
 }
 
 fn is_printable(c Int) Bool {
 	if ascii_alnum(c) { return true }
-	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
+	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8_wrapping()) != null
 }
 
 fn append_hex_byte(var out &BytesBuilder, b Int) Void {
@@ -152,7 +152,7 @@ fn is_plain_text(val &Bytes) Bool {
 // Appends the DER length octets of `n`.
 fn append_der_length(var header &BytesBuilder, n UInt) Void {
 	if n < 128 {
-		header.append(n.to_uint8() or 0)
+		header.append(n.to_uint8_wrapping())
 		return
 	}
 
@@ -164,7 +164,7 @@ fn append_der_length(var header &BytesBuilder, n UInt) Void {
 		rem /= 256
 	}
 
-	header.append((0x80 + digits.length()).to_uint8() or 0)
+	header.append((0x80 + digits.length()).to_uint8_wrapping())
 
 	var k = digits.length()
 
@@ -178,7 +178,7 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	val := extra.value
 	n := val.length()
 	var header = BytesBuilder()
-	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8() or 0)
+	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8_wrapping())
 	append_der_length(header, n)
 
 	hbytes := header.build()

@@ -88,26 +88,30 @@ export fn msstd_system_os() Int {
 	return msstd_sys_platform_bits() & 3
 }
 
-export fn msstd_system_endianness() String {
-	if (msstd_sys_platform_bits() & 8) != 0 { return "BE" }
-	return "LE"
+export fn msstd_system_is_big_endian() Bool {
+	return (msstd_sys_platform_bits() & 8) != 0
+}
+
+export fn msstd_system_is_windows() Bool {
+	return msstd_system_os() == 2
 }
 
 export fn msstd_system_end_of_line() String {
-	if msstd_system_os() == 2 { return "\r\n" }
+	if msstd_system_is_windows() { return "\r\n" }
 	return "\n"
 }
 
 export fn msstd_system_dev_null() String {
-	if msstd_system_os() == 2 { return "\\\\.\\nul" }
+	if msstd_system_is_windows() { return "\\\\.\\nul" }
 	return "/dev/null"
 }
 
 fn os_name_of(code Int) String {
-	if code == 2 { return "windows" }
-	if code == 1 { return "darwin" }
-
-	return "linux"
+	return match code {
+		2 => "windows"
+		1 => "darwin"
+		_ => "linux"
+	}
 }
 
 export fn msstd_system_info() SystemInfo {

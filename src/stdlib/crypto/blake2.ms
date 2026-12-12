@@ -76,7 +76,7 @@ fn digest(h &List[Int], length, width UInt) Bytes {
 		out.append(
 			(
 				(w >>> ((8 * (index % width)).to_int() or 0)) & 255
-			).to_uint8() or 0
+			).to_uint8_wrapping()
 		)
 	}
 

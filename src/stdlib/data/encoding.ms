@@ -69,7 +69,7 @@ fn big_endian_word(data &Bytes, at, count UInt) Int {
 
 // The byte for base-85 digit `d`.
 fn digit_byte(d Int) UInt8 {
-	return (33 + d).to_uint8() or 0
+	return (33 + d).to_uint8_wrapping()
 }
 
 // Appends the first `count` of the five base-85 digits of the 32-bit `word`.
@@ -490,7 +490,7 @@ fn base64_tail(var out &BytesBuilder, table &List[Int], raw &Bytes, i, rem UInt)
 		return error(invalid_data())
 	}
 
-	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8() or 0)
+	out.append((((a & 63) << 2) | ((b & 63) >>> 4)).to_uint8_wrapping())
 	if rem == 3 {
 		out.append(((((b & 63) << 4) | ((c & 63) >>> 2)) & 255).to_uint8_wrapping())
 	}
@@ -592,7 +592,7 @@ export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 		low := HEX_VALUES[data.get(2 * i + 1).to_uint64()]
 		if (high | low) > 15 { return error(invalid_data()) }
 
-		out.set(i, (masked(high) * 16 + masked(low)).to_uint8() or 0)
+		out.set(i, (masked(high) * 16 + masked(low)).to_uint8_wrapping())
 		i += 1
 	}
 

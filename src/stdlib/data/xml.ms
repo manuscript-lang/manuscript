@@ -124,20 +124,7 @@ fn hold XmlNode.find(name &String) &XmlNode? {
 
 // Returns every direct child element named `name`, in order.
 fn XmlNode.find_all(name &String) List[XmlNode] {
-	var found = List[XmlNode]()
-
-	match self {
-		XmlElement(_, _, children) => {
-			for child in children {
-				if child.tag() == name {
-					found.append(child.clone())
-				}
-			}
-		}
-		_ => return found
-	}
-
-	return found
+	return self.children().filter(child => child.tag() == name)
 }
 
 fn collect_text(node &XmlNode, var out &String) Void {

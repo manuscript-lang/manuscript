@@ -97,7 +97,7 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 		out.append(
 			(
 				left.get(index).to_int() ^ right.get(index).to_int()
-			).to_uint8() or 0
+			).to_uint8_wrapping()
 		)
 	}
 	return ok(out.build())
