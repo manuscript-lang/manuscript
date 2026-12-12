@@ -113,7 +113,7 @@ Rounds exactly to a multiple of `10^-places`, without converting to Float.
 Invalid places return EINVAL; an unrepresentable result returns ERANGE.
 An omitted or `null` mode selects HalfEven. The result keeps no trailing zeros, so use `to_fixed` to format a fixed number of digits.
 */
-fn Decimal.round(places Int, mode RoundingMode?) Decimal! {
+fn Decimal.round(places Int, mode RoundingMode? = null) Decimal! {
 	return msstd_decimal_round(self, places, mode)
 }
 
@@ -122,7 +122,7 @@ Rounds exactly and formats in plain decimal notation with exactly `digits` fract
 `digits` ranges from 0 through 6176; any other value returns EINVAL.
 An omitted or `null` mode selects HalfEven. A result that rounds to zero has no minus sign.
 */
-fn Decimal.to_fixed(digits UInt, mode RoundingMode?) String! {
+fn Decimal.to_fixed(digits UInt, mode RoundingMode? = null) String! {
 	return msstd_decimal_to_fixed(self, digits, mode)
 }
 

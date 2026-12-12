@@ -280,7 +280,7 @@ fn bmp_pixel(info &BmpInfo, data &Bytes, x, y UInt) List[UInt]! {
 // RGB. Malformed data returns EBADMSG, an unsupported feature such as RLE compression
 // returns ENOTSUP, and dimensions past `max_pixels` or the hard ceiling return
 // EOVERFLOW.
-export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
+export fn decode_bmp(data &Bytes, max_pixels UInt? = null) Image! {
 	var info = bmp_header(data)?
 	count := pixel_count(info.width, info.height, max_pixels)?
 	bmp_layout(info, data)?

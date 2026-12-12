@@ -109,7 +109,7 @@ fn ppm_header(data &Bytes) PpmHeader! {
 // is accepted, and samples are scaled to 8 bits. Malformed data returns EBADMSG, and
 // dimensions past `max_pixels` or the hard ceiling return EOVERFLOW. Data that does not
 // start with `P5` or `P6` returns EBADMSG.
-export fn decode_ppm(data &Bytes, max_pixels UInt?) Image! {
+export fn decode_ppm(data &Bytes, max_pixels UInt? = null) Image! {
 	head := ppm_header(data)?
 	count := pixel_count(head.width, head.height, max_pixels)?
 	var sample UInt = 1

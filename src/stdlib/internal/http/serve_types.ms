@@ -98,10 +98,7 @@ export extern type ServeEx {
 }
 
 export fn serve_addr_to_int(a UInt64) Int {
-	if a >= 9223372036854775808 {
-		return ((a - 9223372036854775808).to_int() or 0) + (-9223372036854775807 - 1)
-	}
-	return a.to_int() or 0
+	return a.to_int_wrapping()
 }
 
 export fn serve_deadline_after(t Int) Int {

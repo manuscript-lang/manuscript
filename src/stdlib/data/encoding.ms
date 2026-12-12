@@ -92,7 +92,7 @@ Decodes unframed ASCII85. ASCII bytes 0 through 32 are ignored, and `z` is valid
 Rejects Adobe delimiters, one-digit tails, invalid characters and groups that overflow 32 bits.
 Decoded output above it returns `EOVERFLOW` before the output is allocated.
 */
-export fn ascii85_decode(text &String, max_bytes UInt?) Bytes! {
+export fn ascii85_decode(text &String, max_bytes UInt? = null) Bytes! {
 	data := text.view_bytes()
 	var state = Ascii85State(
 		out: BytesBuilder(), room: (max_bytes or NO_POS), made: 0, word: 0, digits: 0
@@ -540,7 +540,7 @@ export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) 
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
-export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
+export fn hex_decode(text &String, max_bytes UInt? = null) Bytes! {
 	data := text.view_bytes()
 	half := data.length() / 2
 	if half > (max_bytes or NO_POS) { return error(limit_exceeded()) }

@@ -373,7 +373,7 @@ Each read yields the next signal number; the stream never ends on its own. Dropp
 Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation may prevent code after a read from running.
 */
 // ms: effect std.process.signal
-export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
+export fn watch_signals(signals &List[Int], capacity Int? = null) ReadStream[Int]! {
 	native := msstd_process_watch_signals(signals, capacity)?
 	return ok(ReadStream[Int](SignalSource(native)))
 }

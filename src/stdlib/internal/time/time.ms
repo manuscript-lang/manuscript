@@ -169,14 +169,9 @@ type Civil {
 	year, month, day, hour, minute, second, nanosecond, weekday, day_of_year Int
 }
 
-// A proleptic Gregorian date.
-type YearMonthDay {
-	year, month, day Int
-}
-
 // The date of a day count since 1970-01-01, by the era-based civil calendar
 // algorithm (the inverse of `days_from_civil`).
-export fn date_from_days(days Int) YearMonthDay {
+export fn date_from_days(days Int) LocalFields {
 	z := days + DAYS_FROM_YEAR_0000_TO_1970
 	era := floor_div(z, DAYS_PER_ERA)
 	doe := z - era * DAYS_PER_ERA
@@ -185,7 +180,7 @@ export fn date_from_days(days Int) YearMonthDay {
 	mp := (5 * doy + 2) / 153
 	month := if mp < 10 { mp + 3 } else { mp - 9 }
 	year := yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
-	return YearMonthDay(year: year, month: month, day: doy - (153 * mp + 2) / 5 + 1)
+	return LocalFields(year: year, month: month, day: doy - (153 * mp + 2) / 5 + 1)
 }
 
 fn civil_of(local_seconds, nanosecond Int) Civil {
@@ -201,9 +196,10 @@ fn civil_of(local_seconds, nanosecond Int) Civil {
 	)
 }
 
-// The calendar fields of a local time.
+// The calendar fields of a local time; a date alone leaves the time at midnight.
 export type LocalFields {
-	year, month, day, hour, minute, second, nanosecond Int
+	year, month, day Int
+	hour, minute, second, nanosecond Int = 0
 }
 
 fn local_seconds(f &LocalFields) Int {

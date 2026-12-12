@@ -19,7 +19,7 @@ import (
 // below `max_exclusive`. When `max_exclusive` is `null`, the upper bound is the
 // largest Int. A `min` that is not below the bound returns `EINVAL`.
 // ms: effect std.random.read
-export fn secure_int(min Int, max_exclusive Int?) Int! {
+export fn secure_int(min Int, max_exclusive Int? = null) Int! {
 	max := max_exclusive or max_int
 	if min >= max { return error(invalid_input()) }
 
