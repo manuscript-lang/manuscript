@@ -36,18 +36,6 @@ bool ms_net_on_loop_thread(void);
 int64_t ms_net_timeout(uint8_t has_timeout, int64_t timeout);
 int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses);
 
-typedef struct MsCidr {
-  uint8_t v6, bits, b[16];
-} MsCidr;
-typedef struct MsNetFilter MsNetFilter;
-MsNetFilter *ms_net_filter_narrow(MsNetFilter *base, const MsList *folded_hosts, const MsBytes *packed_cidrs);
-MsNetFilter *ms_net_filter_retain(MsNetFilter *filter);
-void ms_net_filter_release(MsNetFilter *filter);
-bool ms_net_filter_host_allowed(const MsNetFilter *f, MsSpan folded_host, bool is_ip, uint8_t v6,
-                                const uint8_t ip_b[16]);
-bool ms_net_filter_ip_allowed(const MsNetFilter *f, uint8_t v6, const uint8_t b[16]);
-bool ms_net_filter_address_allowed(const MsNetFilter *f, const struct sockaddr *address);
-
 typedef struct MsNetTlsCtx MsNetTlsCtx;
 typedef struct MsNetTls MsNetTls;
 /* One TLS step: data moved, or the socket must become readable or writable first, or the session ended. */
@@ -126,13 +114,12 @@ uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to
 void msstd_net_listener_address(const MsObj *h, MsString *out);
 void msstd_net_listener_close(const MsObj *h);
 MsObj *msstd_net_listener_share(const MsObj *h);
-MsNetFilter *ms_net_network_filter(const MsObj *net);
 bool ms_net_network_adopt_client(const MsObj *net, MsObj *client);
 void ms_net_network_forget_client(const MsObj *net, MsObj *client);
 bool ms_http_client_handle_closed(const MsObj *handle);
 void msstd_http_client_close(const MsObj *c);
 
-uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsErr *err);
+uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, MsObj **out, MsErr *err);
 uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, MsObj **out, MsErr *err);
 
 #endif

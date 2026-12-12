@@ -27,14 +27,11 @@ import (
 	net_connection_read,
 	net_network_resolver,
 	network_is_open from "@std/internal/net/net.ms",
-	net_allows_host,
-	net_allows_ip_str,
 	net_bind_datagram,
 	net_connect,
 	net_datagram_send,
 	net_lookup_family from "@std/internal/net/rt.ms",
 	invalid_input,
-	permission_denied,
 	resource_closed,
 	timed_out,
 	unsupported from "@std/internal/runtime/errors.ms",
@@ -329,9 +326,6 @@ fn invalid_request(name &String) Bool {
 fn request_error(net &NativeNetwork, name &String, kind DnsKind) Error? {
 	if not network_is_open(net) { return resource_closed() }
 	if invalid_request(name) { return invalid_input() }
-	if kind != DnsKind.PTR and not net_allows_host(net, name) {
-		return permission_denied()
-	}
 
 	return null
 }
@@ -355,19 +349,13 @@ fn is_address_kind(kind DnsKind) Bool {
 	return kind == DnsKind.A or kind == DnsKind.AAAA
 }
 
-fn keep_record(net &NativeNetwork, rec &DnsRecord) Bool {
-	return not is_address_kind(rec.kind) or net_allows_ip_str(net, rec.value)
-}
-
-fn filter_records(
-	net &NativeNetwork, found List[DnsRecord], max_records UInt?
-) List[DnsRecord] {
+fn limit_records(found List[DnsRecord], max_records UInt?) List[DnsRecord] {
 	var kept List[DnsRecord] = []
 
 	for rec in found {
 		if max_records != null and kept.length() >= max_records { break }
 
-		if keep_record(net, rec) { kept.append(rec) }
+		kept.append(rec)
 	}
 
 	return kept
@@ -389,5 +377,5 @@ export fn net_resolve_dns(
 	}
 
 	found := dns_resolve(resolver, name, kind, timeout_to_ns(timeout))?
-	return ok(filter_records(net, found, max_records))
+	return ok(limit_records(found, max_records))
 }

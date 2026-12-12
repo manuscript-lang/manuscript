@@ -383,15 +383,7 @@ fn run_dns_queries_inner(server_addr &String) Void! {
 	expect_equal(srv_fail.kind, "EIO")?
 	expect_equal(srv_fail.message, "DNS server refused the query")?
 
-	// Network restriction: EACCES + CIDR filtering + EINVAL + EBADF
-	rnet := net.restrict(hosts: ["a.edge.test"], cidrs: ["192.0.2.0/24"])?
-	denied := expect_error(rnet.resolve_dns("other.edge.test", DnsKind.A))?
-	expect_equal(denied.kind, "EACCES")?
-
-	filtered := rnet.resolve_dns("a.edge.test", DnsKind.A)?
-	expect_equal(filtered.length(), 1)?
-	expect_equal(filtered[0].value, "192.0.2.1")?
-
+	// Invalid names: EINVAL, then closing the network: EBADF
 	e_empty := expect_error(net.resolve_dns("", DnsKind.A))?
 	expect_equal(e_empty.kind, "EINVAL")?
 
@@ -399,7 +391,7 @@ fn run_dns_queries_inner(server_addr &String) Void! {
 	expect_equal(e_nul.kind, "EINVAL")?
 	void net.close()
 
-	e_closed := expect_error(rnet.resolve_dns("a.edge.test", DnsKind.A))?
+	e_closed := expect_error(net.resolve_dns("a.edge.test", DnsKind.A))?
 	expect_equal(e_closed.kind, "EBADF")?
 }
 

@@ -16,7 +16,6 @@ import (
 	listen,
 	listen_unix,
 	resolve_dns,
-	restrict,
 	with_resolver from "@std/net/net.ms",
 	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
 	temporary from "@std/os/fs.ms",
@@ -147,31 +146,12 @@ test "UDP loopback preserves datagram data and sender" {
 	)?
 }
 
-test "network restriction denies admission and close rejects acquisitions" {
-	restricted := restrict([], [], allow_listen: false)?
-	var closing = restrict([], [], allow_listen: false)?
-	var scoped = restricted
-	expect_false(
-		(
-			(expect_error(scoped.listen("127.0.0.1:0"))?) != Error(
-				"permission denied",
-				kind: "EACCES",
-			)
-		)
-	)?
-	scoped.close()
+test "closing a network rejects acquisitions" {
+	var closing = with_resolver("127.0.0.1:53")?
 	closing.close()
-	expect_false(
-		(
-			(
-				expect_error(
-					closing.connect(
-						"127.0.0.1:1",
-						timeout: 1.seconds(),
-					)
-				)?
-			) != Error("resource is closed", kind: "EBADF")
-		)
+	expect_equal(
+		(expect_error(closing.connect("127.0.0.1:1", timeout: 1.seconds()))?),
+		Error("resource is closed", kind: "EBADF"),
 	)?
 }
 

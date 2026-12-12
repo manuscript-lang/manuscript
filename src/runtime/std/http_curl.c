@@ -34,13 +34,11 @@ typedef struct MsCurlClient {
 typedef struct ClientHandle {
   MsObj header;
   MsCurlClient *client;
-  MsNetFilter *filter;
   MsObj *adopted;
 } ClientHandle;
 typedef struct MsCurlTransfer {
   atomic_int refs;
   MsCurlClient *client;
-  MsNetFilter *filter;
   CURL *easy;
   struct curl_slist *request_fields;
   MsBytes request_body, head_raw, staged;
@@ -100,7 +98,6 @@ static void transfer_unref(MsCurlTransfer *t) {
   ms_string_release(&t->host);
   uv_cond_destroy(&t->cond);
   uv_mutex_destroy(&t->lock);
-  ms_net_filter_release(t->filter);
   ms_free(t);
   client_release(client);
 }
@@ -248,19 +245,6 @@ static size_t on_body(char *buf, size_t size, size_t count, void *user) {
   uv_mutex_unlock(&t->lock);
   return taken;
 }
-static int on_connected(void *data, char *remote, char *local, int rport, int lport) {
-  (void)local;
-  (void)lport;
-  const MsCurlTransfer *t = data;
-  union {
-    struct sockaddr_in v4;
-    struct sockaddr_in6 v6;
-  } addr;
-  const bool ok = uv_ip4_addr(remote, rport, &addr.v4) == 0 || uv_ip6_addr(remote, rport, &addr.v6) == 0;
-  return ok && ms_net_filter_address_allowed(t->filter, (const struct sockaddr *)(const void *)&addr)
-             ? CURL_PREREQFUNC_OK
-             : CURL_PREREQFUNC_ABORT;
-}
 static bool is_active(const MsCurlTransfer *t) {
   const MsCurlTransfer *const *items = (const MsCurlTransfer *const *)(const void *)t->client->active.ptr;
   for (size_t i = 0; i < t->client->active.len; i++)
@@ -378,14 +362,12 @@ static void client_drop(MsObj *obj) {
   ClientHandle *cell = (ClientHandle *)(void *)obj;
   atomic_fetch_sub(&cell->client->handles, 1);
   client_release(cell->client);
-  ms_net_filter_release(cell->filter);
   ms_free(cell);
 }
-static MsObj *client_handle_new(MsCurlClient *client, MsNetFilter *filter) {
+static MsObj *client_handle_new(MsCurlClient *client) {
   ClientHandle *cell = ms_alloc_zeroed(sizeof *cell);
   cell->header.drop = client_drop;
   cell->client = client_retain(client);
-  cell->filter = ms_net_filter_retain(filter);
   atomic_fetch_add(&client->handles, 1);
   return &cell->header;
 }
@@ -398,9 +380,7 @@ void msstd_http_client_close(const MsObj *c) {
   atomic_store(&cl->closed, true);
   submit(CMD_CLOSE_CLIENT, NULL, client_retain(cl), false);
 }
-MsObj *msstd_http_client_share(const MsObj *c) {
-  return client_handle_new(client_cell(c)->client, client_cell(c)->filter);
-}
+MsObj *msstd_http_client_share(const MsObj *c) { return client_handle_new(client_cell(c)->client); }
 
 uint8_t msstd_curl_client_open(const MsObj *net, uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle,
                                int64_t max_hdr, uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
@@ -430,9 +410,7 @@ uint8_t msstd_curl_client_open(const MsObj *net, uint8_t lim_red, int64_t max_re
   curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
   curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
   if (c->cookies) curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
-  MsNetFilter *f = ms_net_network_filter(net);
-  MsObj *handle = client_handle_new(c, f), *owned = client_handle_new(c, f);
-  ms_net_filter_release(f);
+  MsObj *handle = client_handle_new(c), *owned = client_handle_new(c);
   client_release(c);
   if (!ms_net_network_adopt_client(net, owned)) {
     msstd_http_client_close(handle);
@@ -453,12 +431,6 @@ void msstd_curl_client_detach(const MsObj *net, const MsObj *c) {
   }
 }
 uint8_t msstd_curl_client_is_closed(const MsObj *c) { return atomic_load(&client_cell(c)->client->closed) ? 1 : 0; }
-uint8_t msstd_curl_client_host_allowed(const MsObj *c, const MsString *fh, uint8_t is_ip, uint8_t v6,
-                                       const MsBytes *ip_b) {
-  uint8_t b[16] = {0};
-  if (ip_b != NULL && ip_b->len > 0) memcpy(b, ip_b->ptr, ip_b->len < 16 ? ip_b->len : 16);
-  return ms_net_filter_host_allowed(client_cell(c)->filter, ms_string_span(fh), is_ip != 0, v6, b) ? 1 : 0;
-}
 int64_t msstd_curl_client_max_redirects(const MsObj *c) {
   const MsCurlClient *cl = client_cell(c)->client;
   return cl->limit_redirects ? cl->max_redirects : -1;
@@ -573,10 +545,6 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t->error);
   curl_easy_setopt(e, CURLOPT_SHARE, cl->share);
   curl_easy_setopt(e, CURLOPT_PRIVATE, t);
-  if (t->filter != NULL) {
-    curl_easy_setopt(e, CURLOPT_PREREQFUNCTION, on_connected);
-    curl_easy_setopt(e, CURLOPT_PREREQDATA, t);
-  }
   if (cl->expire_idle) curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)((cl->idle_timeout_ns + 999999999) / 1000000000));
   if (cl->cookies) curl_easy_setopt(e, CURLOPT_COOKIEFILE, "");
   if (has_dl) {
@@ -634,7 +602,6 @@ uint8_t msstd_curl_transfer_start(const MsObj *c, const MsString *method, const 
   MsCurlTransfer *t = ms_alloc_zeroed(sizeof *t);
   atomic_init(&t->refs, 1);
   t->client = client_retain(cell->client);
-  t->filter = ms_net_filter_retain(cell->filter);
   t->easy = curl_easy_init();
   t->host = ms_string_clone(host);
   t->max_head_bytes = cell->client->max_header_bytes;
