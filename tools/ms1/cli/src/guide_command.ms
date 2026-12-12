@@ -9,9 +9,9 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
 	list, read_file from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	SearchDocument, SearchMatch from "./report_json.ms",
 	scan_project from "./search_scan.ms",

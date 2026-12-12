@@ -1,8 +1,8 @@
 // Test support: type-checks program text that imports the real standard library
 // (`Bytes`, `Decimal`, ...), which a one-module `check_ast` cannot resolve.
 import (
-	working_directory from "@std/os/env.ms",
 	join, normalize from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	check_project_hir from "@hir/check_project.ms",
 	HirModule, hir_module_new from "@hir/hir.ms",

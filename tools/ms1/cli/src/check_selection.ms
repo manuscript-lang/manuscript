@@ -7,9 +7,9 @@
 // More than one input, or any directory, makes a collection: each input is made
 // canonical, listed once, in byte order, and shown relative to the working directory.
 import (
-	working_directory from "@std/os/env.ms",
 	canonicalize, exists, stat from "@std/os/fs.ms",
 	join from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	display_of, manifests_of from "./fmt_command.ms",
 	discover_files from "@project/discover.ms",

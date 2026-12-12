@@ -9,9 +9,9 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
 	canonicalize, exists, read_file, stat, write_file from "@std/os/fs.ms",
 	join, normalize from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	check_project_hir from "@hir/check_project.ms",
 	discover_files, nested_projects_hint from "@project/discover.ms",

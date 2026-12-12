@@ -3,7 +3,7 @@
 // ms: allow_effect std.env.read
 
 import (
-	working_directory from "@std/os/env.ms",
+	working_directory from "@std/os/process.ms",
 	expect_true from "@std/test/test.ms",
 
 	canonical_path from "./analysis.ms",
