@@ -308,10 +308,10 @@ export type RequestOptions {
 // Connection, redirect, cookie, decompression, and TLS settings for an HTTP client.
 export type HttpClientOptions {
 	// Most redirects followed per request. 0 returns the redirect response itself, null
-	// sets no cap, and a negative count is rejected. Redirects that downgrade from
+	// sets no cap. Redirects that downgrade from
 	// HTTPS or carry user info are refused.
 	max_redirects UInt?
-	// Number of idle connections kept for reuse. Must be nonnegative; null sets no
+	// Number of idle connections kept for reuse. Null sets no
 	// explicit cap.
 	max_idle_connections UInt?
 	// Largest accepted size of a response header block, in bytes. Must be positive;
@@ -596,9 +596,9 @@ export type HttpServerOptions {
 	// Most requests handled at once; further requests are answered with 503. Must be
 	// positive; null sets no cap.
 	max_requests UInt?
-	// Largest accepted request body, in bytes. Must be nonnegative; null sets no cap.
+	// Largest accepted request body, in bytes. Null sets no cap.
 	max_body_bytes UInt?
-	// Most response body bytes a handler may write, in bytes. Must be nonnegative; null
+	// Most response body bytes a handler may write, in bytes. Null
 	// sets no cap.
 	max_response_bytes UInt?
 	// Largest accepted request header block and largest response header block, in

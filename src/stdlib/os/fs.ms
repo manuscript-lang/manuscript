@@ -299,13 +299,13 @@ fn FileHandle.read_file(max_bytes UInt? = null) Bytes! {
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
 // obtained for each. A null `offset` reads from the current position; other offsets
 // read without moving it. A buffer is shorter than requested at end of file.
-fn FileHandle.read_vectors(sizes &List[UInt], offset UInt?) List[Bytes]! {
+fn FileHandle.read_vectors(sizes &List[UInt], offset UInt? = null) List[Bytes]! {
 	return fs_file_read_vectors(self.native, sizes, offset)
 }
 
 // Writes every buffer; a null offset uses the current position. An offset on
 // a handle opened for append returns EINVAL.
-fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt?) Void! {
+fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt? = null) Void! {
 	return fs_file_write_vectors(self.native, buffers, offset)
 }
 
@@ -352,7 +352,7 @@ fn FileHandle.try_lock(exclusive Bool) Bool! {
 // Takes an advisory lock like `try_lock`, retrying every few milliseconds for up to
 // `timeout`; null waits until it is granted. Returns False when the timeout passes
 // first. The wait is a cancellable sleep, so task cancellation ends it.
-fn FileHandle.lock(exclusive Bool, timeout &Duration?) Bool! {
+fn FileHandle.lock(exclusive Bool, timeout &Duration? = null) Bool! {
 	started := monotonic()
 
 	while true {
@@ -379,7 +379,7 @@ fn FileHandle.chmod(mode UInt) Void! {
 
 // Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
-fn FileHandle.chown(uid, gid UInt?) Void! {
+fn FileHandle.chown(uid, gid UInt? = null) Void! {
 	return fs_file_chown(self.native, id_arg(uid), id_arg(gid))
 }
 
@@ -392,7 +392,7 @@ fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
 // Reads from the current position to the end and returns the lines with their `\n`
 // or `\r\n` terminators removed. Invalid UTF-8 returns EBADMSG, and more bytes than
 // `max_bytes` or lines than `max_lines` returns EOVERFLOW.
-fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
+fn FileHandle.read_lines(max_bytes, max_lines UInt? = null) List[String]! {
 	data := self.read_file(max_bytes)?
 	text := data.decode_utf8()
 	if text == null { return error(invalid_data()) }
@@ -630,7 +630,7 @@ export type GlobOptions {
 /*
 Returns entries matching the include patterns of `options`, sorted by path. `path` is the root; each result's
 `path` is relative to it and always `/`-separated. `exclude` skips an entry (and does not enter a skipped directory) when it
-returns True. A pattern ending in `/` matches directories only, as in a shell. A malformed pattern, one over 4096 bytes, or a negative limit returns EINVAL.
+returns True. A pattern ending in `/` matches directories only, as in a shell. A malformed pattern, one over 4096 bytes, returns EINVAL.
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
@@ -700,9 +700,9 @@ export fn create_symlink(path &PathLike, target &String) Void! {
 }
 
 // Lists a directory in native order. A directory with more than `max_entries` entries
-// returns EOVERFLOW rather than a shortened list, and a negative `max_entries` returns
-// EINVAL; null sets no limit. A name that is not valid UTF-8 is listed with U+FFFD in
-// place of each invalid byte, so it no longer addresses the entry. The same holds for
+// returns EOVERFLOW rather than a shortened list; null sets no limit. A name that is
+// not valid UTF-8 is listed with U+FFFD in place of each invalid byte, so it no longer
+// addresses the entry. The same holds for
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
 export fn list(path &PathLike, max_entries UInt? = null) List[DirectoryEntry]! {
@@ -866,7 +866,7 @@ export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
 // itself, with ENOTSUP on hosts lacking this operation.
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
-export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
+export fn chown(path &PathLike, uid, gid UInt? = null, follow_links Bool = true) Void! {
 	return fs_chown(path.path_text(), id_arg(uid), id_arg(gid), follow: follow_links)
 }
 

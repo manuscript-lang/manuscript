@@ -418,7 +418,7 @@ fn connect_unix_now(path &String, timeout &Duration?) Connection! {
 }
 
 // Creates a reusable HTTP client with connection pooling.
-// Invalid or negative options return EINVAL.
+// Invalid options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
 	net := msstd_net_network()

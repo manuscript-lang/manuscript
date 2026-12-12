@@ -365,13 +365,21 @@ fn member_path(hold value &JsonValue, keys &List[String], from UInt) &JsonValue?
 	return null
 }
 
-// Incremental scanner state for `json_reader`. `mode` is 0 between values, 1 inside a
-// container, 2 inside a top-level string, and 3 inside a top-level scalar token.
+// Where the `json_reader` scanner is: between values, inside a container, inside a
+// top-level string, or inside a top-level scalar token.
+enum ReadMode {
+	Between
+	Container
+	Text
+	Scalar
+}
+
+// Incremental scanner state for `json_reader`.
 type JsonReading[T Data] {
 	options JsonOptions
 	pending BytesBuilder
 	size, depth UInt
-	mode Int
+	mode ReadMode
 	in_string, escaped, finished Bool
 	failure Error?
 }
@@ -380,7 +388,7 @@ fn var JsonReading[T].reset() Void {
 	self.pending = BytesBuilder()
 	self.size = 0
 	self.depth = 0
-	self.mode = 0
+	self.mode = ReadMode.Between
 	self.in_string = false
 	self.escaped = false
 }
@@ -403,18 +411,18 @@ fn var JsonReading[T].complete() T! {
 	return error(invalid_data())
 }
 
-// Starts a value at its first byte: the mode says whether it is a container (1), a
-// string (2), or a bare scalar (3) that ends at the next space.
+// Starts a value at its first byte: the mode says whether it is a container, a
+// string, or a bare scalar that ends at the next space.
 fn var JsonReading[T].begin(byte UInt8) Void! {
 	if is_space(byte) { return ok(void) }
 	if not starts_value(byte) { return error(invalid_data()) }
 
 	if byte == 123 or byte == 91 {
-		self.mode = 1
+		self.mode = ReadMode.Container
 	} else if byte == 34 {
-		self.mode = 2
+		self.mode = ReadMode.Text
 	} else {
-		self.mode = 3
+		self.mode = ReadMode.Scalar
 	}
 }
 
@@ -437,7 +445,7 @@ fn var JsonReading[T].in_string_byte(byte UInt8) Bool {
 		self.in_string = false
 	}
 
-	return self.mode == 2 and not self.in_string
+	return self.mode == ReadMode.Text and not self.in_string
 }
 
 // Tracks container depth for `byte`; reports whether it closed the top-level container.
@@ -461,16 +469,16 @@ fn var JsonReading[T].depth_byte(byte UInt8) Bool! {
 
 // Consumes one byte and reports whether it finished a value.
 fn var JsonReading[T].scan(byte UInt8) Bool! {
-	if self.mode == 0 {
+	if self.mode == ReadMode.Between {
 		self.begin(byte)?
-		if self.mode == 0 { return ok(false) }
+		if self.mode == ReadMode.Between { return ok(false) }
 	}
 
-	if self.mode == 3 and is_space(byte) { return ok(true) }
+	if self.mode == ReadMode.Scalar and is_space(byte) { return ok(true) }
 
 	self.count(byte)?
 	self.pending.append(byte)
-	if self.mode == 3 { return ok(false) }
+	if self.mode == ReadMode.Scalar { return ok(false) }
 	if self.in_string { return ok(self.in_string_byte(byte)) }
 
 	return self.depth_byte(byte)
@@ -509,8 +517,8 @@ fn var JsonReading[T].finish(var out &List[T]) Void! {
 	if failure != null { return error(failure.clone()) }
 
 	self.finished = true
-	if self.mode == 0 { return ok() }
-	if self.mode != 3 {
+	if self.mode == ReadMode.Between { return ok() }
+	if self.mode != ReadMode.Scalar {
 		return self.fail(invalid_data())
 	}
 
@@ -552,7 +560,8 @@ export fn json_reader[T Data = JsonValue](
 		input,
 		JsonReading[T](
 			options: options.clone(), pending: BytesBuilder(), size: 0, depth: 0,
-			mode: 0, in_string: false, escaped: false, finished: false, failure: null
+			mode: ReadMode.Between, in_string: false, escaped: false, finished: false,
+			failure: null
 		),
 	)
 }

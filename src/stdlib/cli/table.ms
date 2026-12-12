@@ -46,7 +46,7 @@ added padding; a table without rows renders as "".
 export type Table {
 	// One alignment per column; also fixes the number of cells every row must have.
 	columns List[Align]
-	// Spaces between columns; negative counts as 0.
+	// Spaces between columns.
 	padding UInt = 2
 	// Spaces before each non-blank line.
 	indent UInt = 0

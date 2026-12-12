@@ -182,20 +182,9 @@ fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	)
 
 	var selected = List[Bytes]()
-
 	for s in all {
-		var inside = false
-
-		for prev in selected {
-			if bytes_within_path(prev, s) {
-				inside = true
-				break
-			}
-		}
-
-		if not inside { selected.append(s) }
+		if not selected.any(prev => bytes_within_path(prev, s)) { selected.append(s) }
 	}
-
 	return selected
 }
 
