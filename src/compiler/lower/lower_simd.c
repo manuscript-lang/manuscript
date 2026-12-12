@@ -75,6 +75,28 @@ static MirValue vec_shift(LowerFn *fn, MirValue v, MirValue count, bool left) {
   return mir_b_emit3(&fn->b, MOP_VecSelect, cleared, splat_const(fn, vec, 0), shifted, mir_imm_none(), vec);
 }
 
+static MirValue vec_shuffle(LowerFn *fn, MirVShuf kind, int64_t amount, MirValue a, MirValue b) {
+  MirImm imm = mir_imm_kind((uint32_t)kind);
+  imm.i = amount;
+  return mir_b_emit2(&fn->b, MOP_VecShuffle, a, b, imm, fn_val_ty(fn, a));
+}
+
+/* `v.rotate_lanes(count)`: lane `i` of the result is lane `i + count` of `v`, wrapping. A written count is one shuffle; any other
+ * count picks among the rotations by the count's low bits (a lane count is a power of two), which folds once the count is known. */
+static MirValue vec_rotate(LowerFn *fn, MirValue v, MirValue count) {
+  const MirTy vec = fn_val_ty(fn, v);
+  const int64_t lanes = (int64_t)fn_ty_data(fn, vec)->id;
+  const MirInst *def = mir_b_def_inst(&fn->b, count, NULL);
+  if (def != NULL && def->op == MOP_Const && def->imm.tag == MI_INT) return vec_shuffle(fn, MVS_ROT, def->imm.i & (lanes - 1), v, v);
+  const MirValue low = mir_b_binop(&fn->b, MOP_And, count, mir_b_iconst(&fn->b, lanes - 1));
+  MirValue result = v;
+  for (int64_t k = 1; k < lanes; k++) {
+    const MirValue here = mir_b_emit1(&fn->b, MOP_VecSplat, mir_b_icmp(&fn->b, MCC_EQ, low, mir_b_iconst(&fn->b, k)), mir_imm_none(), mask_type(fn, vec));
+    result = mir_b_emit3(&fn->b, MOP_VecSelect, here, vec_shuffle(fn, MVS_ROT, k, v, v), result, mir_imm_none(), vec);
+  }
+  return result;
+}
+
 bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   static const SimdOp OPS[] = {
       {"add", MVB_ADD, -1}, {"subtract", MVB_SUB, -1}, {"multiply", MVB_MUL, -1}, {"divide", MVB_DIV, -1},
@@ -120,6 +142,15 @@ bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc,
   if ((ms_span_is_text(op, "shift_left") || ms_span_is_text(op, "shift_right")) && argc == 2) {
     return (*out = vec_shift(fn, args[0], args[1], ms_span_is_text(op, "shift_left"))) != MIR_NONE;
   }
+  if (ms_span_is_text(op, "rotate_lanes") && argc == 2) return *out = vec_rotate(fn, args[0], args[1]), true;
+  if (ms_span_is_text(op, "reverse_lanes") && argc == 1) return *out = vec_shuffle(fn, MVS_REVERSE, 0, args[0], args[0]), true;
+  if (argc == 2) {
+    static const struct { const char *name; MirVShuf kind; } SHUFFLES[] = {{"interleave_low", MVS_ZIP_LO}, {"interleave_high", MVS_ZIP_HI},
+                                                                           {"even_lanes", MVS_EVEN}, {"odd_lanes", MVS_ODD}};
+    for (size_t i = 0; i < MS_COUNT_OF(SHUFFLES); i++) {
+      if (ms_span_is_text(op, SHUFFLES[i].name)) return *out = vec_shuffle(fn, SHUFFLES[i].kind, 0, args[0], args[1]), true;
+    }
+  }
   if (ms_span_is_text(op, "bitmask") && argc == 1) {
     return *out = vec_truth(fn, args[0], MVR_MASK), true;
   }
@@ -143,22 +174,25 @@ bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out) {
   return method != NULL && fn_simd_method(fn, ms_span_of_text(method), &operand, 1, MIR_NONE, out);
 }
 
-/* The address of lane 0 of the vector `list[index ..< index + N]`, after both ends are checked against the list. */
-static MirValue fn_simd_list_address(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
+/* The checked start of the vector `list[index ..< index + N]`: both ends are checked against the list. */
+MirValue fn_simd_check_range(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
   if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
   const MirValue length = mir_b_list_len(&fn->b, list);
   const MirValue first = fn_checked_emit2(fn, MOP_BoundsChk, index, length, mir_imm_none(), MIR_INT);
   const MirValue last = mir_b_binop(&fn->b, MOP_IAdd, first, mir_b_iconst(&fn->b, (int64_t)fn_ty_data(fn, vec)->id - 1));
   (void)fn_checked_emit2(fn, MOP_BoundsChk, last, length, mir_imm_none(), MIR_INT);
-  return mir_b_emit2(&fn->b, MOP_ListAddrU, list, first, mir_imm_none(), MIR_PTR);
+  return first;
 }
 
 MirValue fn_simd_load(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
-  return mir_b_emit1(&fn->b, MOP_VecLoad, fn_simd_list_address(fn, list, index, vec), mir_imm_none(), vec);
+  const MirValue first = fn_simd_check_range(fn, list, index, vec);
+  return mir_b_emit1(&fn->b, MOP_VecLoad, mir_b_emit2(&fn->b, MOP_ListAddrU, list, first, mir_imm_none(), MIR_PTR), mir_imm_none(), vec);
 }
 
-void fn_simd_store(LowerFn *fn, MirValue list, MirValue index, MirValue vec) {
-  const MirValue address = fn_simd_list_address(fn, list, index, fn_val_ty(fn, vec));
+/* Writes the vector over the elements of `list` from `first`, a start `fn_simd_check_range` already checked: a store takes the
+ * list out of its slot, so no fault may come between the take and the put back. */
+void fn_simd_store(LowerFn *fn, MirValue list, MirValue first, MirValue vec) {
+  const MirValue address = mir_b_emit2(&fn->b, MOP_ListAddrU, list, first, mir_imm_none(), MIR_PTR);
   (void)mir_b_emit(&fn->b, MOP_VecStore, (const MirValue[2]){address, vec}, 2, mir_imm_none(), MIR_NONE);
 }
 

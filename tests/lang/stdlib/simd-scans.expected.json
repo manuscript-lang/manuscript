@@ -38,19 +38,29 @@
           "index": 5,
           "name": "simd-scans.ms::bitset relations scan whole vectors and the tail",
           "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "simd-scans.ms::lane rotations and shuffles",
+          "status": "passed"
+        },
+        {
+          "index": 7,
+          "name": "simd-scans.ms::out of range loads and stores and negative shifts fault",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 6,
-        "selected": 6,
-        "passed": 6,
+        "available": 8,
+        "selected": 8,
+        "passed": 8,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "6 tests, 0 failed\n",
+      "stdout": "8 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

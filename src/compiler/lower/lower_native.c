@@ -406,8 +406,9 @@ static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName 
   }
   if (ms_span_is_text(op, "msrt_list_store") && argc == 3 && fn_val_ty(fn, args[2]) != MIR_NONE && fn_ty_data(fn, fn_val_ty(fn, args[2]))->kind == MK_VEC &&
       fn_ty_data(fn, fn_val_ty(fn, args[2]))->elem == list->elem) {
+    const MirValue first = fn_simd_check_range(fn, args[0], args[1], fn_val_ty(fn, args[2]));
     if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
-    fn_simd_store(fn, ed.owned, args[1], args[2]);
+    fn_simd_store(fn, ed.owned, first, args[2]);
     *out = mir_b_unit(&fn->b);
     return list_edit_put(fn, &ed, ed.owned);
   }

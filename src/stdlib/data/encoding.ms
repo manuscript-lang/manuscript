@@ -537,6 +537,31 @@ export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) 
 	return out.build().decode_utf8() or ""
 }
 
+// Which of 16 bytes are `0`-`9`, `a`-`f` or `A`-`F`.
+fn is_hex_digit(chars Simd[UInt8, 16]) Simd[Bool, 16] {
+	digit := (chars - Simd[UInt8, 16](fill: 48)) < Simd[UInt8, 16](fill: 10)
+	letter := (
+		(
+			(chars | Simd[UInt8, 16](fill: 32)) - Simd[UInt8, 16](fill: 97)
+		) < Simd[UInt8, 16](fill: 6)
+	)
+	return digit | letter
+}
+
+// The values 0 to 15 of 16 hex digits that `is_hex_digit` accepted.
+fn hex_value(chars Simd[UInt8, 16]) Simd[UInt8, 16] {
+	digit := chars - Simd[UInt8, 16](fill: 48)
+	letter := (chars | Simd[UInt8, 16](fill: 32)) - Simd[UInt8, 16](fill: 87)
+	return digit.select(digit < Simd[UInt8, 16](fill: 10), letter)
+}
+
+// The lowercase hex digit characters of 16 values from 0 to 15.
+fn hex_digits(values Simd[UInt8, 16]) Simd[UInt8, 16] {
+	digit := values + Simd[UInt8, 16](fill: 48)
+	letter := values + Simd[UInt8, 16](fill: 87)
+	return digit.select(values < Simd[UInt8, 16](fill: 10), letter)
+}
+
 // Decodes hexadecimal text, upper or lower case. Odd length or a non-hex character
 // returns
 // `EBADMSG`. `max_bytes` bounds decoded output as in `base32_decode`.
@@ -546,18 +571,32 @@ export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 	if half > (max_bytes or NO_POS) { return error(limit_exceeded()) }
 	if data.length() % 2 != 0 { return error(invalid_data()) }
 
-	var out = BytesBuilder()
+	var out List[UInt8] = [0].repeated(half)
+	var i UInt = 0
 
-	for i in 0..half {
+	while i + 16 <= half {
+		first Simd[UInt8, 16] := data.load(2 * i)
+		second Simd[UInt8, 16] := data.load(2 * i + 16)
+		high := first.even_lanes(second)
+		low := first.odd_lanes(second)
+		if not (is_hex_digit(high) & is_hex_digit(low)).all() {
+			return error(invalid_data())
+		}
+
+		out.store(i, hex_value(high).shift_left(4) | hex_value(low))
+		i += 16
+	}
+
+	while i < half {
 		high := HEX_VALUES[data.get(2 * i).to_uint64()]
 		low := HEX_VALUES[data.get(2 * i + 1).to_uint64()]
 		if (high | low) > 15 { return error(invalid_data()) }
 
-		if i == 0 { out = msrt_bytes_builder_with_capacity(half) }
-		out.append((masked(high) * 16 + masked(low)).to_uint8() or 0)
+		out.set(i, (masked(high) * 16 + masked(low)).to_uint8() or 0)
+		i += 1
 	}
 
-	return ok(out.build())
+	return ok(Bytes(out))
 }
 
 // Encodes each byte as two lowercase hexadecimal digits.
@@ -569,15 +608,27 @@ export fn hex_decode(text &String, max_bytes UInt?) Bytes! {
 // print(hex_encode("hi".to_bytes()))  // 6869
 // ```
 export fn hex_encode(data &Bytes) String {
-	var out = msrt_bytes_builder_with_capacity(data.length() * 2)
+	n := data.length()
+	var out List[UInt8] = [0].repeated(n * 2)
+	var i UInt = 0
 
-	for i in 0..data.length() {
-		byte := data.get(i).to_int()
-		out.append(HEX_SYMBOLS[byte / 16])
-		out.append(HEX_SYMBOLS[byte % 16])
+	while i + 16 <= n {
+		lanes Simd[UInt8, 16] := data.load(i)
+		high := hex_digits(lanes.shift_right(4))
+		low := hex_digits(lanes & Simd[UInt8, 16](fill: 15))
+		out.store(2 * i, high.interleave_low(low))
+		out.store(2 * i + 16, high.interleave_high(low))
+		i += 16
 	}
 
-	return out.build().decode_utf8() or ""
+	while i < n {
+		byte := data.get(i).to_int()
+		out.set(2 * i, HEX_SYMBOLS[byte / 16])
+		out.set(2 * i + 1, HEX_SYMBOLS[byte % 16])
+		i += 1
+	}
+
+	return Bytes(out).decode_utf8() or ""
 }
 
 // Encodes text as UTF-16 code units, little-endian unless `little_endian` is false.

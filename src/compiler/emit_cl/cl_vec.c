@@ -104,6 +104,14 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_VecLane: clx_set(cx, inst->res, 0, lane_at(cx, inst->args[0], clx_arg(cx, inst, 1))); return true;
+  case MOP_VecShuffle: {
+    const uint32_t lanes = (uint32_t)clx_value_leaves(cx, inst->res).len;
+    for (uint32_t i = 0; i < lanes; i++) {
+      const uint32_t from = mir_vec_shuffle_source((MirVShuf)inst->imm.a, inst->imm.i, lanes, i);
+      clx_set(cx, inst->res, i, clx_get(cx, inst->args[from < lanes ? 0 : 1], from % lanes));
+    }
+    return true;
+  }
   case MOP_VecReduce: {
     const uint32_t lanes = (uint32_t)clx_value_leaves(cx, inst->args[0]).len;
     const bool mask = inst->imm.a == MVR_MASK;

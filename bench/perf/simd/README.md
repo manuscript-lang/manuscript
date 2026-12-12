@@ -37,3 +37,18 @@ Same machine; Release and ReleaseFast, default and `--cpu native`; best of 7, mi
 | `BitSet.is_empty`, 2M words | 1705 | 539 |
 
 ReleaseFast and `--cpu native` are never slower. Tried and dropped: `BitSet` union and the other merges (no change, allocation bound).
+
+## 2026-12-12 (lane shuffles, chacha20, hex, image)
+
+Same method; Release, default target, best of 7, microseconds. Lane shuffles: `rotate_lanes`, `reverse_lanes`, `interleave_low/high`, `even_lanes`, `odd_lanes`.
+
+| Case | before | after |
+| --- | ---: | ---: |
+| ChaCha20, 1 MB (4 blocks per step) | 5608 | 2800 |
+| ChaCha20-Poly1305 seal, 1 MB | 8831 | 4555 |
+| `hex_encode`, 1.1 MB | 1270 | 656 |
+| `hex_decode`, 2.2 MB | 1295 | 453 |
+| `Image.flip_vertical`, 2000x2000 RGB | 4942 | 2787 |
+| `List.repeated`, 2.2 MB | 1047 | 352 |
+
+No change, left alone: base64, `Image.flip_horizontal`, `Image.convert`, `List` sum/index_of/contains (memory bound).

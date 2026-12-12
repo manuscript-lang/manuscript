@@ -221,6 +221,9 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") \
   X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr")
 /* A bool vector folded to one bool (some lane, or every lane, holds) or to one Int (bit `i` is lane `i`). */
+/* How a shuffle picks its lanes from the two vectors `a`, `b` read as one run of 2N lanes: rotate `a` left by `imm.i` lanes, the
+ * even and odd lanes of the run, the lanes of both halves interleaved (low halves, high halves), or `a` reversed. */
+#define MIR_VSHUF_LIST(X) X(ROT, "rot") X(ZIP_LO, "zip_lo") X(ZIP_HI, "zip_hi") X(EVEN, "even") X(ODD, "odd") X(REVERSE, "reverse")
 #define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all") X(MASK, "mask")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
@@ -277,6 +280,14 @@ typedef enum MirVBin {
 #undef X
   MVB_COUNT
 } MirVBin;
+typedef enum MirVShuf {
+#define X(id, name) MVS_##id,
+  MIR_VSHUF_LIST(X)
+#undef X
+  MVS_COUNT
+} MirVShuf;
+/* The lane of the run `a` then `b` that lane `i` of an `lanes`-lane shuffle of `kind` (rotation by `amount`) reads. */
+uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i);
 typedef enum MirVRed {
 #define X(id, name) MVR_##id,
   MIR_VRED_LIST(X)
@@ -284,7 +295,7 @@ typedef enum MirVRed {
   MVR_COUNT
 } MirVRed;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk, VecBin, VecReduce) heads. */
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk, VecBin, VecShuffle, VecReduce) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);

@@ -495,6 +495,29 @@ fn Simd[T SimdInteger, N].shift_left(count Int) Simd[T, N] { ... }
 // sign bit for a negative signed lane) and a negative `count` faults, as `>>` does.
 fn Simd[T SimdInteger, N].shift_right(count Int) Simd[T, N] { ... }
 
+// Rotates the lanes toward lane 0: lane `i` of the result is lane `i + count` of this
+// vector, wrapping around. `count` is taken modulo `N`, so a negative count rotates the
+// other way. A written count compiles to one shuffle.
+fn Simd[T, N].rotate_lanes(count Int) Simd[T, N] { ... }
+
+// The lanes in reverse order.
+fn Simd[T, N].reverse_lanes() Simd[T, N] { ... }
+
+// The low halves of the two vectors interleaved: lane 0 of this, lane 0 of `other`,
+// lane 1 of this, lane 1 of `other`, and so on for the first `N / 2` lanes of each.
+fn Simd[T, N].interleave_low(other Simd[T, N]) Simd[T, N] { ... }
+
+// The high halves of the two vectors interleaved, as `interleave_low` does for the low
+// halves.
+fn Simd[T, N].interleave_high(other Simd[T, N]) Simd[T, N] { ... }
+
+// The even lanes (0, 2, 4, ...) of this vector followed by those of `other`: the
+// inverse of `interleave_low` and `interleave_high` taken together.
+fn Simd[T, N].even_lanes(other Simd[T, N]) Simd[T, N] { ... }
+
+// The odd lanes (1, 3, 5, ...) of this vector followed by those of `other`.
+fn Simd[T, N].odd_lanes(other Simd[T, N]) Simd[T, N] { ... }
+
 // The lane at `index`; an index outside 0 to N - 1 faults.
 fn Simd[T, N].lane(index Int) T { ... }
 

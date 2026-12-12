@@ -25,6 +25,7 @@ MIR_OP(VecSelect, "vec.select", 1, 0) /* a bool vector, then two vectors of one 
 MIR_OP(VecLoad, "vec.load", 1, MIR_E_READS) /* `ptr`: the lanes at that address, unaligned, in the memory layout of the lane type */
 MIR_OP(VecStore, "vec.store", 0, MIR_E_WRITES) /* `ptr`, vector: writes the lanes, unaligned */
 MIR_OP(VecLane, "vec.lane", 1, 0) /* vector, lane `index` (already checked): the lane */
+MIR_OP(VecShuffle, "vec.shuffle", 1, 0) /* imm: a MirVShuf (`i` the rotation); two vectors of one type: lanes of both chosen by a fixed pattern */
 MIR_OP(VecReduce, "vec.reduce", 1, 0) /* imm: a MirVRed; one bool vector folded to a bool */
 MIR_OP(TypeNew, "type.new", 1, 0)
 MIR_OP(TypeGet, "type.get", 1, 0)

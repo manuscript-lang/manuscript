@@ -39,6 +39,10 @@ Every operation works lane by lane, and `+ - * / & | ^` and the six comparisons 
 | `any()`, `all()` | whether some or every mask lane is true |
 | `bitmask()` | an `Int` whose bit `i` is set where mask lane `i` is true (integer lanes: not zero); with 64 lanes lane 63 is the sign bit |
 | `shift_left(n)`, `shift_right(n)` | every lane shifted by `n` bits, for integer lanes: a right shift of unsigned lanes fills with zeros and of signed lanes with the sign; `n` at or past the lane width shifts every bit out and a negative `n` faults, as `<<` and `>>` do |
+| `rotate_lanes(n)` | lane `i` of the result is lane `(i + n) mod N` of the vector; a literal `n` is one shuffle |
+| `reverse_lanes()` | the lanes in reverse order |
+| `interleave_low(b)`, `interleave_high(b)` | lanes of `self` and `b` alternating, taken from the low or the high half of each |
+| `even_lanes(b)`, `odd_lanes(b)` | lanes 0, 2, 4, ... (or 1, 3, 5, ...) of `self` followed by those of `b`: the inverse of interleaving |
 | `lane(i)` | one lane; `i` outside 0 to `N - 1` faults |
 
 `a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Unary `-` (signed and float lanes), `~` and `not` (integer and `Bool` lanes) work too: `-a` is `a.negate()`, and `~a` and `not m` are `bit_not()`. Remainder is not defined on vectors, and shifts are the methods `shift_left` and `shift_right`, not operators. Each operator takes exactly the lane types of its method, so `Simd[UInt8, 4]` has `+` but no `-a`.

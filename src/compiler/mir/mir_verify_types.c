@@ -121,7 +121,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
   [MOP_Select] = R_C,
   [MOP_VecSplat] = R_C, [MOP_VecBin] = R_C, [MOP_VecCmp] = R_C, [MOP_VecSelect] = R_C, [MOP_VecLoad] = R_C,
-  [MOP_VecStore] = R_C, [MOP_VecLane] = R_C, [MOP_VecReduce] = R_C,
+  [MOP_VecStore] = R_C, [MOP_VecLane] = R_C, [MOP_VecReduce] = R_C, [MOP_VecShuffle] = R_C,
   [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_Release] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
@@ -302,6 +302,9 @@ static const char *mvt_vector(const MvtCx *c) {
     return mvt_want(mvt_t(c, 0) == MIR_PTR && mvt_is_vec(c, mvt_t(c, 1)) && !c->has_res, "vec.store takes an address and a vector");
   case MOP_VecLane: MVT_TRY(mvt_arity(c, 2));
     return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == MIR_INT && mvt_res_is(c, mir_ty_data(c->m, mvt_t(c, 0))->elem), "vec.lane takes a vector and a lane index");
+  case MOP_VecShuffle: MVT_TRY(mvt_arity(c, 2));
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecShuffle, im->a) || im->i < 0) { return "bad operation kind"; }
+    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && mvt_res_is(c, mvt_t(c, 0)), "vec.shuffle takes two vectors of one type");
   case MOP_VecReduce: MVT_TRY(mvt_arity(c, 1));
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecReduce, im->a)) { return "bad operation kind"; }
     if (!mvt_is_vec(c, mvt_t(c, 0))) { return "vec.reduce takes a vector"; }
@@ -472,7 +475,7 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(ok, store ? "bad ptr.storeu" : "bad ptr.loadu");
   }
   case MOP_VecSplat: case MOP_VecBin: case MOP_VecCmp: case MOP_VecSelect: case MOP_VecLoad: case MOP_VecStore: case MOP_VecLane:
-  case MOP_VecReduce: return mvt_vector(c);
+  case MOP_VecShuffle: case MOP_VecReduce: return mvt_vector(c);
   case MOP_StackNear: MVT_TRY(mvt_arity(c, 0));
     return mvt_want(im->tag == MI_INT && im->i >= 0 && mvt_res_is(c, MIR_BOOL), "bad stack.near");
   case MOP_Scope:

@@ -767,10 +767,17 @@ fn List[T Clonable].repeated(count UInt) List[T] {
 
 	if count > 9223372036854775807 / n { panic("list size overflow") }
 
-	var out = List[T](reserve: n * count)
-	for round in 0..count {
-		out.extend(self)
+	// Doubling: each step appends a copy of what exists.
+	total := n * count
+	var out = List[T](reserve: total)
+	out.append_all(self.clone())
+
+	while out.length() < total {
+		var piece = out.clone()
+		piece.truncate(total - out.length())
+		out.append_all(piece)
 	}
+
 	return out
 }
 
