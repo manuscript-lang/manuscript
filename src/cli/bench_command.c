@@ -25,8 +25,7 @@
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
 
 /* The counters a baseline compares: work done, not time, so a loaded machine does not flake. */
-static const char *const WORK_COUNTERS[] = {"mir_ops",   "allocations",  "allocated_bytes",   "list_copies",
-                                            "list_copy_bytes", "string_clones", "string_clone_bytes"};
+static const char *const WORK_COUNTERS[] = {"mir_ops", "allocations", "allocated_bytes"};
 
 static void print_line(MsArena *arena, const char *format, MsSpan a, MsSpan b) {
   test_print(stdout, ms_message_format(arena, format, a, b));
@@ -105,11 +104,7 @@ static MsSpan describe_stats(MsArena *arena, const MsJson *stats) {
     count_text(&out, number_of(stats, "allocations"));
     ms_strbuild_append_text(&out, " allocs, ");
     count_text(&out, number_of(stats, "allocated_bytes"));
-    ms_strbuild_append_text(&out, " bytes, ");
-    count_text(&out, number_of(stats, "list_copies"));
-    ms_strbuild_append_text(&out, " list copies, ");
-    count_text(&out, number_of(stats, "string_clones"));
-    ms_strbuild_append_text(&out, " string clones per op");
+    ms_strbuild_append_text(&out, " bytes per op");
   }
   ms_strbuild_append_byte(&out, ')');
   const MsSpan text = ms_message_take_builder(arena, &out);
