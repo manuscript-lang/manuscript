@@ -158,6 +158,11 @@ typedef struct MsOwnPlace {
 
 bool ms_own_place_of(const MsFacts *facts, const MsNames *names, const MsExpr *expr, bool track_indices, MsOwnPlace *out);
 bool ms_own_places_overlap(const MsOwnPlace *a, const MsOwnPlace *b);
+/* `p` when `value` is `p.read()` of a C struct through a named `Ptr` or `ConstPtr`: the binding borrows C memory. */
+const MsExpr *ms_own_c_read_pointer(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value);
+/* Whether `value` names a place (a name, field, element, or a call returning a part's address) rather than building a
+ * new value that may hold borrows (`text.split(",")`). */
+bool ms_own_names_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value);
 static inline MsSpan ms_own_place_text(MsSpan source, const MsExpr *expr) {
   const MsPos start = ms_expr_start(expr);
   return (MsSpan){source.ptr + start.offset, expr->end.offset - start.offset};
