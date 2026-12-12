@@ -101,6 +101,16 @@ execute_process(
 if(NOT expect_status EQUAL 0)
   message(FATAL_ERROR "conform: tools/conform/expect_test.ms failed\n${expect_output}")
 endif()
+# A fixture that hangs leaves its output and a dump of its processes (tools/conform/watch.ms).
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env "MS=${MS}" "${MS}" test tools/conform/watch_test.ms
+  WORKING_DIRECTORY "${SOURCE_DIR}"
+  OUTPUT_VARIABLE watch_output
+  ERROR_VARIABLE watch_output
+  RESULT_VARIABLE watch_status)
+if(NOT watch_status EQUAL 0)
+  message(FATAL_ERROR "conform: tools/conform/watch_test.ms failed\n${watch_output}")
+endif()
 endif()
 if(ENFORCE AND NOT all_match)
   message(FATAL_ERROR "conform: the corpus phases above do not match")
