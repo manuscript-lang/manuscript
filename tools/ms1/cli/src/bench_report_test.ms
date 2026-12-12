@@ -2,13 +2,8 @@ import (
 	parse from "@std/data/json.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	BenchOptions,
-	BenchRun,
-	bench_problem,
-	compare_baseline,
-	describe_limit,
-	describe_stats,
-	read_baseline from "./bench_report.ms",
+	BenchOptions, BenchRun, bench_problem, compare_baseline, describe_limit,
+	describe_stats, read_baseline from "./bench_report.ms",
 )
 
 fn options() BenchOptions {

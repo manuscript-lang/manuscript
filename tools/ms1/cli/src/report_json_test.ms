@@ -1,11 +1,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	BuildArtifact,
-	BuildDocument,
-	JsonDiag,
-	RunDocument,
-	render_build,
+	BuildArtifact, BuildDocument, JsonDiag, RunDocument, render_build,
 	render_run from "./report_json.ms",
 	JsonPos from "@tooling/json_document.ms",
 )

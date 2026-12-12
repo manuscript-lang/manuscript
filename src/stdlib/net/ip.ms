@@ -4,15 +4,8 @@ import (
 	JsonValue from "@std/data/json.ms",
 
 	msstd_net_cidr_new, msstd_net_ip_new from "@std/internal/abi/net.ms",
-	cidr_contains,
-	cidr_parse,
-	cidr_text,
-	ip_normalize,
-	ip_parse,
-	ip_text,
-	pack_addr_bytes,
-	unpack_cidr,
-	unpack_ip from "@std/internal/net/ip.ms",
+	cidr_contains, cidr_parse, cidr_text, ip_normalize, ip_parse, ip_text,
+	pack_addr_bytes, unpack_cidr, unpack_ip from "@std/internal/net/ip.ms",
 	net_cidr_bytes, net_ip_bytes from "@std/internal/net/net.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )

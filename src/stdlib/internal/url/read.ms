@@ -7,19 +7,8 @@ import (
 
 	ascii_digit, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
-	count_byte,
-	empty,
-	escape,
-	has_control,
-	is_canonical,
-	is_star,
-	last_index,
-	lower_ascii,
-	starts_with,
-	sub,
-	unescape,
-	valid_encoded,
-	valid_optional_port,
+	count_byte, empty, escape, has_control, is_canonical, is_star, last_index,
+	lower_ascii, starts_with, sub, unescape, valid_encoded, valid_optional_port,
 	valid_query from "@std/internal/url/escape.ms",
 )
 

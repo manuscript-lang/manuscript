@@ -4,11 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	max from "@std/math/math.ms",
-	HttpExchange,
-	HttpRequest,
-	HttpResponse,
-	HttpServerOptions,
-	buffered,
+	HttpExchange, HttpRequest, HttpResponse, HttpServerOptions, buffered,
 	headers from "@std/net/http.ms",
 	lookup, serve from "@std/net/net.ms",
 	read_file, write_file from "@std/os/fs.ms",

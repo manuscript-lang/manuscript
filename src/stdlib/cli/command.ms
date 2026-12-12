@@ -42,19 +42,10 @@ import (
 	parse, stringify from "@std/data/json.ms",
 	stderr, stdout from "@std/io/io.ms",
 
-	cli_invalid_schema,
-	cli_invalid_value,
-	cli_missing_required,
-	cli_missing_value,
-	cli_too_many_arguments,
-	cli_unknown_command,
+	cli_invalid_schema, cli_invalid_value, cli_missing_required, cli_missing_value,
+	cli_too_many_arguments, cli_unknown_command,
 	cli_unknown_flag from "@std/internal/process/command_errors.ms",
-	check_schema,
-	expected_text,
-	fits,
-	is_bool,
-	is_list,
-	persistent_flags,
+	check_schema, expected_text, fits, is_bool, is_list, persistent_flags,
 	value_hint from "@std/internal/process/command_schema.ms",
 )
 

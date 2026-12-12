@@ -14,9 +14,7 @@ import (
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
 	clamp_int, floor_div, floor_mod, process_nanos from "@std/internal/time/clock.ms",
-	sys_env_tz,
-	sys_localtime_file,
-	sys_localtime_link,
+	sys_env_tz, sys_localtime_file, sys_localtime_link,
 	sys_windows_zone from "@std/internal/time/sys.ms",
 )
 

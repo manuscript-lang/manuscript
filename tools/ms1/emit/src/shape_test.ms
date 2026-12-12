@@ -1,13 +1,8 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	MIR_TY_BOOL,
-	MIR_TY_INT,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_STRING,
-	MIR_TY_STRUCT_BASE,
-	MirModule,
-	MirStruct from "@mir/mir.ms",
+	MIR_TY_BOOL, MIR_TY_INT, MIR_TY_NULLABLE_BASE, MIR_TY_STRING, MIR_TY_STRUCT_BASE,
+	MirModule, MirStruct from "@mir/mir.ms",
 	layout_of from "@mir/shape_image.ms",
 )
 

@@ -11,11 +11,7 @@ import (
 	RunOptions, run from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
-	Fixture,
-	materialize,
-	parent_length,
-	read_text,
-	string_member,
+	Fixture, materialize, parent_length, read_text, string_member,
 	text_of from "./corpus.ms",
 	inline_lines, program_text from "./expect.ms",
 )

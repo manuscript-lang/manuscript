@@ -2,11 +2,7 @@
 // small body, then a few large responses. Prints requests per second.
 import (
 	FetchBody, FetchOptions, FetcherOptions, fetcher from "@std/net/fetch.ms",
-	HttpExchange,
-	HttpMethod,
-	HttpServerOptions,
-	read_body,
-	reply,
+	HttpExchange, HttpMethod, HttpServerOptions, read_body, reply,
 	text from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",

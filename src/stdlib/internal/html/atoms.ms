@@ -1,9 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	LONG_SLOT_IDS,
-	LONG_SLOT_KEYS,
-	SHORT_SLOT_IDS,
+	LONG_SLOT_IDS, LONG_SLOT_KEYS, SHORT_SLOT_IDS,
 	SHORT_SLOT_KEYS from "@std/internal/html/atoms_data.ms",
 	bytes_equal_fold from "@std/internal/html/text.ms",
 	ascii_lower from "@std/internal/text/ascii.ms",

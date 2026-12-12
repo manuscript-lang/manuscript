@@ -8,14 +8,9 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	slice_bytes from "@std/internal/http/client_util.ms",
-	header_eq_ci,
-	header_valid_name,
-	header_valid_text,
+	header_eq_ci, header_valid_name, header_valid_text,
 	trim_blanks from "@std/internal/http/headers.ms",
-	HttpUrl,
-	http_url_host,
-	http_url_is_https,
-	http_url_same_origin,
+	HttpUrl, http_url_host, http_url_is_https, http_url_same_origin,
 	http_url_text from "@std/internal/http/url.ms",
 	ip_parse from "@std/internal/net/ip.ms",
 )

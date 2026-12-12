@@ -4,12 +4,7 @@
 import (
 	Checker from "./check_state.ms",
 	suggest_closest, suggest_list from "./suggest.ms",
-	AST_NONE,
-	Ast,
-	NK_BINARY,
-	NK_CALL_EXPR,
-	NK_INDEX,
-	NK_MEMBER,
+	AST_NONE, Ast, NK_BINARY, NK_CALL_EXPR, NK_INDEX, NK_MEMBER,
 	NK_TRY from "@syntax/ast.ms",
 	Span from "@syntax/span.ms",
 )

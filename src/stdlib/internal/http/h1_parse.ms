@@ -5,9 +5,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	CANON_LOWER,
-	header_eq_ci_range,
-	skip_blanks,
+	CANON_LOWER, header_eq_ci_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
 	I64_MAX from "@std/internal/runtime/count.ms",
 )

@@ -1,11 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	bad,
-	byte,
-	byte_up,
-	color_mode,
-	pixel_count,
-	too_big,
+	bad, byte, byte_up, color_mode, pixel_count, too_big,
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
 

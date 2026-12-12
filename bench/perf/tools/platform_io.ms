@@ -12,12 +12,7 @@
 // line per measurement, nanoseconds per operation, min of three rounds.
 import (
 	min from "@std/math/math.ms",
-	create_directory,
-	list,
-	read_file,
-	remove,
-	rename,
-	temporary_directory,
+	create_directory, list, read_file, remove, rename, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	SpawnOptions, args, run, spawn from "@std/os/process.ms",
 

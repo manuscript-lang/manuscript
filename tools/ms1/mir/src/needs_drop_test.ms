@@ -1,13 +1,8 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	MIR_TY_INT,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_STRING,
-	MIR_TY_STRUCT_BASE,
-	MirEnum,
-	MirModule,
-	MirStruct from "./mir.ms",
+	MIR_TY_INT, MIR_TY_NULLABLE_BASE, MIR_TY_STRING, MIR_TY_STRUCT_BASE, MirEnum,
+	MirModule, MirStruct from "./mir.ms",
 	mark_owners, type_needs_drop from "./needs_drop.ms",
 )
 

@@ -3,13 +3,8 @@
 import (
 	c_memory from "@std/c.ms",
 
-	ms_arg_count,
-	ms_arg_text,
-	ms_host_chdir,
-	ms_host_cwd,
-	ms_host_env_is_set,
-	ms_host_env_text,
-	ms_host_set_env,
+	ms_arg_count, ms_arg_text, ms_host_chdir, ms_host_cwd, ms_host_env_is_set,
+	ms_host_env_text, ms_host_set_env,
 	ms_host_unset_env from "@std/internal/abi/process.ms",
 	text_from_c from "@std/internal/c/text.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",

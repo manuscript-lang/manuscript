@@ -5,17 +5,12 @@
 
 import (
 	BytesBuilder from "@std/bytes.ms",
-	canonicalize,
-	create_directory,
-	remove,
-	temporary_directory,
+	canonicalize, create_directory, remove, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
-	StdParseCache,
-	load_project,
-	load_project_overlay,
+	StdParseCache, load_project, load_project_overlay,
 	load_project_overlay_cached from "./loader.ms",
 	load_manifest from "./manifest.ms",
 )

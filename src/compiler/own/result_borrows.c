@@ -183,7 +183,7 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
                         ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty);
   if (kind != MS_REF_CASE && !ms_own_is_value_ref(kind) && !fn_value) return OWNED;
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
+  const bool receiver = callee->kind == MS_E_MEMBER && !ms_ref_is_namespace_target(&fact->callee) && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
   /* A value that holds borrows hands them on to a result that can hold borrows, whatever the signature says. */

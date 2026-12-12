@@ -2,15 +2,8 @@
 // a counter below a list's length, so a read of that list at the counter is in range.
 import (
 	Fact, Frame, Interval, ListFacts, iv_top from "./range_iv.ms",
-	MIR_NONE,
-	MOP_BRIF,
-	MOP_CMP_GT,
-	MOP_CMP_LT,
-	MOP_DROP,
-	MOP_LIST_LEN,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MirFunc from "@mir/mir.ms",
+	MIR_NONE, MOP_BRIF, MOP_CMP_GT, MOP_CMP_LT, MOP_DROP, MOP_LIST_LEN, MOP_LOCAL_LOAD,
+	MOP_LOCAL_STORE, MirFunc from "@mir/mir.ms",
 )
 
 // Whether an instruction of `insts` strictly between positions `from` and `to` stores

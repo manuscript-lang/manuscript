@@ -8,10 +8,7 @@ import (
 	path as lexical_path from "@std/os/path.ms",
 	working_directory from "@std/os/process.ms",
 
-	Item,
-	completion_item,
-	is_word,
-	item_order,
+	Item, completion_item, is_word, item_order,
 	name_matches from "./completion_item.ms",
 	is_exported from "./navigation.ms",
 	encode from "./protocol.ms",
@@ -20,13 +17,8 @@ import (
 	is_prelude_type_name from "@hir/resolve_prelude.ms",
 	find_enclosing_manifest, load_manifest from "@project/manifest.ms",
 	find_stdlib_root from "@project/stdlib.ms",
-	NK_CONST_DECL,
-	NK_ENUM_DECL,
-	NK_EXTERN_TYPE,
-	NK_FN_DECL,
-	NK_INTERFACE_DECL,
-	NK_TYPE_ALIAS,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_CONST_DECL, NK_ENUM_DECL, NK_EXTERN_TYPE, NK_FN_DECL, NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
 

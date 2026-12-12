@@ -636,14 +636,11 @@ MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what,
 
 typedef struct ImportName {
   MsToken name, local;
+  bool is_namespace;
 } ImportName;
 
 MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
   MsPos pos = parse_previous(p).pos;
-  if (parse_kind(p) == MS_T_Star)
-    return parse_fail(p, parse_peek(p),
-                      ms_span_of_text("namespace and wildcard imports are unsupported; import individual exports "
-                                      "with 'import Name, OtherName from \"./module.ms\"'"));
   if (parse_kind(p) == MS_T_LBrace || parse_kind(p) == MS_T_BlockOpen)
     return parse_fail(p, parse_peek(p),
                       ms_span_of_text("imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, "
@@ -651,19 +648,34 @@ MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
   bool wrapped = parse_take(p, MS_T_LParen);
   for (;;) {
     size_t m = parse_mark(p);
-    for (;;) {
-      ImportName n = {0};
-      if (!parse_need_token(p, MS_T_Name, &n.name))
+    if (parse_kind(p) == MS_T_Star) {
+      MsToken star = parse_peek(p);
+      p->at++;
+      if (!(parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")))
+        return parse_fail(
+            p, star,
+            ms_span_of_text("wildcard imports are unsupported; bind a namespace with 'import * as name from "
+                            "\"./module.ms\"' or import individual exports with 'import Name, OtherName from \"./module.ms\"'"));
+      p->at++;
+      ImportName n = {.name = star, .is_namespace = true};
+      if (!parse_need_token(p, MS_T_Name, &n.local))
         return false;
-      n.local = n.name;
-      if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")) {
-        p->at++;
-        if (!parse_need_token(p, MS_T_Name, &n.local))
-          return false;
-      }
       parse_push(p, &n, sizeof n);
-      if (!parse_take(p, MS_T_Comma) || (wrapped && parse_kind(p) == MS_T_RParen))
-        break;
+    } else {
+      for (;;) {
+        ImportName n = {0};
+        if (!parse_need_token(p, MS_T_Name, &n.name))
+          return false;
+        n.local = n.name;
+        if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")) {
+          p->at++;
+          if (!parse_need_token(p, MS_T_Name, &n.local))
+            return false;
+        }
+        parse_push(p, &n, sizeof n);
+        if (!parse_take(p, MS_T_Comma) || (wrapped && parse_kind(p) == MS_T_RParen))
+          break;
+      }
     }
     uint32_t n = 0;
     ImportName *names = parse_finish(p, m, &n, sizeof(ImportName), _Alignof(ImportName));
@@ -688,9 +700,10 @@ MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
                                             .clause = clause,
                                             .name_pos = names[i].name.pos,
                                             .local_pos = names[i].local.pos,
-                                            .name = parse_sym(p, names[i].name),
+                                            .name = names[i].is_namespace ? MS_NAME_EMPTY : parse_sym(p, names[i].name),
                                             .local = parse_sym(p, names[i].local),
-                                            .path = path}));
+                                            .path = path,
+                                            .is_namespace = names[i].is_namespace}));
     }
     if (!wrapped || close_after)
       break;

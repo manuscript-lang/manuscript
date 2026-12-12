@@ -1,10 +1,7 @@
 import (
 	expect_equal from "@std/test/test.ms",
 
-	callee_of_node,
-	decl_of_node,
-	tag_of_node,
-	type_id_of_node,
+	callee_of_node, decl_of_node, tag_of_node, type_id_of_node,
 	type_of_node from "./lint_types.ms",
 	HIR_NONE, HK_CALL, HK_INT_LIT, hir_module_new from "@hir/hir.ms",
 	TY_ERROR, TY_INT, TY_STRING from "@hir/types.ms",

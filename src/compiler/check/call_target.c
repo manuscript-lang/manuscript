@@ -80,6 +80,12 @@ static bool case_target(Body *body, const MsExpr *callee, MsName name, MsTy owne
 static const MsParams *member_fn_params(Body *body, const MsExpr *value, MsTy ty, bool names_only, uint32_t *module) {
   if (value->kind == MS_E_APPLY) return member_fn_params(body, value->u.apply.left, MS_TY_NONE, names_only, module);
   if (value->kind != MS_E_MEMBER) return NULL;
+  const MsSymbol *ns_sym = NULL;
+  if (body_find_namespace_member(body, value->u.member.left, value->u.member.name, value->pos, false, &ns_sym)) {
+    if (ns_sym == NULL || ns_sym->decl == NULL || ns_sym->decl->kind != MS_D_FN || (ty != MS_TY_NONE && ty != ns_sym->ty)) return NULL;
+    if (module != NULL) *module = ns_sym->module;
+    return &ns_sym->decl->u.fn.params;
+  }
   const bool quiet = body->quiet;
   body->quiet = true;
   const MsTy receiver = body_expr(body, value->u.member.left, MS_TY_NONE);
@@ -313,23 +319,36 @@ static MsTy receiver_type(Body *body, const MsExpr *callee, MsTy expected) {
 
 static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Target *target) {
   const MsExpr *left = callee->u.member.left;
-  const bool applied = left->kind == MS_E_APPLY && left->u.apply.left->kind == MS_E_NAME && left->u.apply.types.len != 0;
-  const MsExpr *named = applied ? left->u.apply.left : left;
-  if (named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL) {
-    const MsSymbol *sym = body_find_symbol(body, named->u.sym);
-    if (sym != NULL && sym->kind == MS_SYMBOL_TYPE) {
-      if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Result) && body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true)) return false;
-      if (applied) {
-        body_set_ref(body, named->id, body_symbol_ref(body, sym));
-        if (!body_resolve_head_args(body, left, sym, &target->explicit_args)) return false;
-      }
-      body_set_ref(body, left->id, body_symbol_ref(body, sym));
-      body_set_type(body, left->id, sym->ty);
-      return !body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true) &&
-             case_target(body, callee, callee->u.member.name, sym->ty, target);
-    }
-    if (!applied && sym == NULL && body_report_primitive_member(body, left, callee->pos, callee->u.member.name, true)) return false;
+  const MsSymbol *ns_sym = NULL;
+  if (body_find_namespace_member(body, left, callee->u.member.name, callee->pos, true, &ns_sym)) {
+    if (ns_sym == NULL) return false;
+    body_set_ref(body, callee->id, body_symbol_ref(body, ns_sym));
+    if (ns_sym->kind == MS_SYMBOL_TYPE) body_check_c_construct(body, callee->pos, ns_sym->ty);
+    return symbol_target(body, ns_sym, target);
   }
+  const bool applied = left->kind == MS_E_APPLY && (left->u.apply.left->kind == MS_E_NAME || left->u.apply.left->kind == MS_E_MEMBER) &&
+                       left->u.apply.types.len != 0;
+  const MsExpr *named = applied ? left->u.apply.left : left;
+  const MsSymbol *sym = NULL;
+  bool from_ns = false;
+  if (named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL) {
+    sym = body_find_symbol(body, named->u.sym);
+  } else if (named->kind == MS_E_MEMBER) {
+    from_ns = body_find_namespace_member(body, named->u.member.left, named->u.member.name, named->pos, false, &sym);
+  }
+  if (sym != NULL && sym->kind == MS_SYMBOL_TYPE) {
+    if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Result) && body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true)) return false;
+    if (applied) {
+      body_set_ref(body, named->id, body_symbol_ref(body, sym));
+      if (!body_resolve_head_args(body, left, sym, &target->explicit_args)) return false;
+    }
+    body_set_ref(body, left->id, body_symbol_ref(body, sym));
+    body_set_type(body, left->id, sym->ty);
+    return !body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true) &&
+           case_target(body, callee, callee->u.member.name, sym->ty, target);
+  }
+  if (!applied && !from_ns && named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL && sym == NULL &&
+      body_report_primitive_member(body, left, callee->pos, callee->u.member.name, true)) return false;
   const MsTy receiver = receiver_type(body, callee, expected);
   MsTy field = MS_TY_NONE;
   uint32_t index = 0;
@@ -346,6 +365,10 @@ static bool is_type_apply(Body *body, const MsExpr *callee) {
   if (callee->kind != MS_E_APPLY) return false;
   const MsExpr *left = callee->u.apply.left;
   if (callee->u.apply.value != NULL && left->kind == MS_E_MEMBER) {
+    const MsSymbol *ns_sym = NULL;
+    if (body_find_namespace_member(body, left->u.member.left, left->u.member.name, left->pos, false, &ns_sym)) {
+      return ns_sym != NULL;
+    }
     const bool quiet = body->quiet;
     body->quiet = true;
     const MsTy recv = body_expr(body, left->u.member.left, MS_TY_NONE);

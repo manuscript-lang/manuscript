@@ -3,24 +3,9 @@
 // symbol; only the operations with a MIR instruction here are replaced, the rest stay
 // calls.
 import (
-	MOP_BIT_AND,
-	MOP_BIT_CLZ,
-	MOP_BIT_CTZ,
-	MOP_BIT_OR,
-	MOP_BIT_POPCNT,
-	MOP_BIT_ROTL,
-	MOP_BIT_ROTR,
-	MOP_BIT_SHL,
-	MOP_BIT_SSHR,
-	MOP_BIT_USHR,
-	MOP_BIT_XOR,
-	MOP_FABS,
-	MOP_FCEIL,
-	MOP_FFLOOR,
-	MOP_FSQRT,
-	MOP_FTRUNC,
-	MOP_WRAP_ADD,
-	MOP_WRAP_MUL,
+	MOP_BIT_AND, MOP_BIT_CLZ, MOP_BIT_CTZ, MOP_BIT_OR, MOP_BIT_POPCNT, MOP_BIT_ROTL,
+	MOP_BIT_ROTR, MOP_BIT_SHL, MOP_BIT_SSHR, MOP_BIT_USHR, MOP_BIT_XOR, MOP_FABS,
+	MOP_FCEIL, MOP_FFLOOR, MOP_FSQRT, MOP_FTRUNC, MOP_WRAP_ADD, MOP_WRAP_MUL,
 	MOP_WRAP_SUB from "./mir.ms",
 	native_ops from "@natives/native_sigs.ms",
 )

@@ -12,15 +12,10 @@ import (
 	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
 
-	check_file_report,
-	check_input_entry,
-	check_loaded_graph,
-	load_graph_for_build,
+	check_file_report, check_input_entry, check_loaded_graph, load_graph_for_build,
 	render_input from "./check_file.ms",
 	CacheMode, cache_mod_path, cache_mod_store, open_cache from "@cache/cache.ms",
-	ModCacheConfig,
-	ModCacheLog,
-	hydrate_deferred_asts,
+	ModCacheConfig, ModCacheLog, hydrate_deferred_asts,
 	load_project_cached from "@project/loader.ms",
 	encode_ast from "@syntax/ast_codec.ms",
 )

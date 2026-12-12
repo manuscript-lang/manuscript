@@ -3,15 +3,8 @@
 // conform: origin=tests/e2e/testdata/stdlib/encoding.ms
 import (
 	Bytes from "@std/bytes.ms",
-	ascii_decode,
-	ascii_encode,
-	base64_decode,
-	base64_encode,
-	hex_decode,
-	hex_encode,
-	latin1_decode,
-	latin1_encode,
-	utf16_decode,
+	ascii_decode, ascii_encode, base64_decode, base64_encode, hex_decode, hex_encode,
+	latin1_decode, latin1_encode, utf16_decode,
 	utf16_encode from "@std/data/encoding.ms",
 	expect_equal from "@std/test/test.ms",
 )

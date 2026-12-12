@@ -5,17 +5,8 @@ import (
 	Url from "@std/net/url.ms",
 
 	ascii_alnum, ascii_letter from "@std/internal/text/ascii.ms",
-	dot_count_range,
-	empty,
-	escape,
-	is_star,
-	last_index,
-	lower_ascii,
-	starts_with,
-	sub,
-	unescape,
-	valid_encoded,
-	valid_query from "@std/internal/url/escape.ms",
+	dot_count_range, empty, escape, is_star, last_index, lower_ascii, starts_with, sub,
+	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
 	lower_host, read_path, read_url from "@std/internal/url/read.ms",
 )
 

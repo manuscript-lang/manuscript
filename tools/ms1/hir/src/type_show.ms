@@ -1,24 +1,9 @@
 // A type as source writes it, for tools that show types to people (hover, hints).
 import (
 	HirModule from "./hir.ms",
-	enum_idx,
-	fn_ty_idx,
-	is_enum_ty,
-	is_fn_ty,
-	is_list_ty,
-	is_map_ty,
-	is_nullable_ty,
-	is_promise_ty,
-	is_result_ty,
-	is_set_ty,
-	is_struct_ty,
-	list_idx,
-	map_idx,
-	nullable_inner,
-	promise_idx,
-	result_idx,
-	set_idx,
-	struct_idx,
+	enum_idx, fn_ty_idx, is_enum_ty, is_fn_ty, is_list_ty, is_map_ty, is_nullable_ty,
+	is_promise_ty, is_result_ty, is_set_ty, is_struct_ty, list_idx, map_idx,
+	nullable_inner, promise_idx, result_idx, set_idx, struct_idx,
 	type_display from "./types.ms",
 )
 

@@ -17,14 +17,7 @@ import (
 	list from "@std/os/fs.ms",
 	args from "@std/os/process.ms",
 
-	exists,
-	fail,
-	invalid,
-	ms_binary,
-	note,
-	read_text,
-	repeats,
-	run_inherit,
+	exists, fail, invalid, ms_binary, note, read_text, repeats, run_inherit,
 	usage from "./lib.ms",
 	Group, commands, layout_problems, parse_groups from "./perf_groups.ms",
 )

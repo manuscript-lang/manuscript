@@ -6,10 +6,7 @@ import (
 
 	ms_regex_compile from "@std/internal/abi/data.ms",
 	MsRegexFailure from "@std/internal/abi/types.ms",
-	column_of,
-	duplicate_name,
-	screen_pattern,
-	unclosed_class,
+	column_of, duplicate_name, screen_pattern, unclosed_class,
 	unclosed_group from "@std/internal/regex/screen.ms",
 )
 

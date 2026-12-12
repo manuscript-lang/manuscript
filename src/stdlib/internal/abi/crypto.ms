@@ -8,8 +8,7 @@ import (
 	CInt, ConstPtr, Ptr from "@std/c.ms",
 	Decimal from "@std/math/decimal.ms",
 
-	CryptoHasher as NativeHasher,
-	ZlibDecoder as NativeDecoder,
+	CryptoHasher as NativeHasher, ZlibDecoder as NativeDecoder,
 	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )

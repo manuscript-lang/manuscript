@@ -18,12 +18,7 @@ import (
 	args, working_directory from "@std/os/process.ms",
 
 	Args, has, one, parse_args from "./conform/args.ms",
-	Fixture,
-	candidate_ids,
-	parse_meta,
-	project_roots,
-	read_text,
-	render_meta,
+	Fixture, candidate_ids, parse_meta, project_roots, read_text, render_meta,
 	within from "./conform/corpus.ms",
 	run_diff from "./conform/diff.ms",
 	fuzz, fuzz_gen from "./conform/fuzz_commands.ms",

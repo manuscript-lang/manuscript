@@ -61,6 +61,7 @@ typedef struct MsModuleInfo {
   const MsModule *tree;
   MsScope scope;      /* owned: name -> symbol id */
   MsScope imports;    /* owned: imported name -> symbol id (0 when the import did not resolve) */
+  MsScope namespaces; /* owned: namespace import local name -> target module index + 1 (0 when unresolved) */
   const int32_t *targets; /* borrowed from the graph: module index of each local import; NULL for std */
   MsFacts facts;
   MsFacts constant_scratch; /* node-indexed storage for typing module constants before the bodies run; allocated on first use, one per module */
@@ -340,6 +341,8 @@ bool ms_check_release(MsCheckProgram *program, uint32_t module, uint32_t offset,
 void ms_check_release_rest(MsCheckProgram *program);
 
 void ms_check_bind_imports(MsCheckProgram *program, uint32_t module);
+bool ms_check_namespace_target(const MsCheckProgram *program, uint32_t module, MsName local, uint32_t *target);
+MsSymbolId ms_check_namespace_symbol(const MsCheckProgram *program, uint32_t target, MsName name);
 
 
 

@@ -5,12 +5,7 @@
 // hold a project. Members import one another through `{ path = "../util" }`
 // dependencies and share the root's `ms.lock`.
 import (
-	canonicalize,
-	create_directory,
-	exists,
-	list,
-	remove,
-	temporary_directory,
+	canonicalize, create_directory, exists, list, remove, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",

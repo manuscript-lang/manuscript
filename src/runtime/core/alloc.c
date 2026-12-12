@@ -163,7 +163,6 @@ MsObj *msrt_refbox_new(void *ptr, void (*on_drop)(void *ptr, void *cache)) {
   return &b->header;
 }
 
-void *msrt_refbox_raw(const void *object) { return (void *)(uintptr_t)object; }
 void *msrt_refbox_ptr(const void *object) { return ((const MsRefBox *)object)->ptr; }
 
 void *msrt_refbox_take_cache(const void *object) {

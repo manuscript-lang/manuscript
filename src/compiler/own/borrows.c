@@ -96,8 +96,8 @@ static bool origin_of_call(Borrows *pass, const MsExpr *call, Source *out) {
     return false;
   }
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && fact->callee.kind != MS_REF_FUNCTION &&
-                        fact->callee.kind != MS_REF_TYPE && !fn_value;
+  const bool receiver = callee->kind == MS_E_MEMBER && !ms_ref_is_namespace_target(&fact->callee) &&
+                        fact->callee.kind != MS_REF_CASE && !fn_value;
   if (receiver && ms_own_takes_payload(pass->program, pass->facts, call) && callee->u.member.left->kind != MS_E_CALL) {
     return false;
   }

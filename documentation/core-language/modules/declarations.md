@@ -11,7 +11,7 @@ Each `.ms` file is a module with its own boundary. `export` makes a declaration 
 
 Import several symbols with a nonempty comma-separated list on one line: `import Name, OtherName from "./module.ms"`. A single name (`import Name from "./module.ms"`) works the same way. To wrap across lines, parenthesize the list (`import (Name, OtherName) from "./module.ms"`); a trailing comma is allowed there. Braces are rejected, and duplicate names and collisions are errors.
 
-`ms fmt` sorts the names. It writes a list that fits on one line bare, and wraps a wider list into the parenthesized form, one name per line.
+`ms fmt` sorts the names. It writes a list that fits on one line bare, and wraps a wider list into the parenthesized form, packing names up to 88 columns per line.
 
 One statement can import from several modules: parenthesize comma-separated `names from "path"` clauses.
 
@@ -24,7 +24,9 @@ import (
 )
 ```
 
-A group means the same as the separate imports it replaces. Inside the parentheses, `from` after the names starts a clause; `)` after the names is the single-module form above. `ms fmt` merges consecutive imports into one group with one clause per module, names sorted. Clauses are ordered by path within three sections separated by a blank line: public `@std/` modules, `@std/internal/` modules, then everything else. A clause wider than 88 columns puts one name on each line, and a single clause that fits stays a bare import. An import with a comment is left as written.
+A group means the same as the separate imports it replaces. Inside the parentheses, `from` after the names starts a clause; `)` after the names is the single-module form above. `ms fmt` merges consecutive imports into one group with one clause per module, names sorted. Clauses are ordered by path within three sections separated by a blank line: public `@std/` modules, `@std/internal/` modules, then everything else. A clause wider than 88 columns wraps names across lines up to 88 columns, and a single clause that fits stays a bare import. An import with a comment is left as written.
+
+To bind a whole module under a namespace identifier, write `import * as name from "path.ms"` (or `* as name from "path.ms"` inside a grouped import) and access its exports as `name.export` (values, functions, constants, types, and `name.Enum.Case`). Bare wildcard imports (`import * from "path.ms"`) are rejected.
 
 Modules under `@std/internal/` belong to the standard library. Code outside it cannot import them; `import x from "@std/internal/..."` in a program is error MS2002. Import the public module that exports what you need; `ms search` finds it.
 
@@ -52,7 +54,7 @@ Other standard declarations (`Decimal`, `Bytes`, builders, `Closeable`, runtime 
 
 Unqualified case shorthand applies only when lexical lookup finds no binding of that name. Candidates are cases of visible enum types (prelude, declared, or imported by name); exactly one must match, and an expected type cannot choose. `Type.Case` selects explicitly. Match patterns use the scrutinee type ([pattern matching](../control-flow/pattern-matching.md)).
 
-Namespace imports, re-exports, and wildcards have no syntax. A dotted type path is not a namespace; import each type by name. Module-level statements and `var` are rejected. A module-level `:=` declares a [constant](#constants).
+Re-exports and wildcards have no syntax. A module namespace alias (`import * as ns from "./mod.ms"`) qualifies exports as `ns.Name`. Module-level statements and `var` are rejected. A module-level `:=` declares a [constant](#constants).
 
 ## Constants
 

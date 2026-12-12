@@ -9,11 +9,7 @@
 // src/compiler/link/glibc_table.c & glibc_stubs.c without invoking `clang` or LLVM.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	create_directory,
-	exists,
-	read_file,
-	remove,
-	rename,
+	create_directory, exists, read_file, remove, rename,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	process_info, run from "@std/os/process.ms",

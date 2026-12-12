@@ -21,10 +21,7 @@ import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	stdout from "@std/io/io.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
-	RunOptions,
-	args,
-	change_directory,
-	run,
+	RunOptions, args, change_directory, run,
 	working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 

@@ -1,19 +1,8 @@
 import (
-	ascii_alnum,
-	ascii_digit,
-	ascii_hex,
-	ascii_letter,
+	ascii_alnum, ascii_digit, ascii_hex, ascii_letter,
 	ascii_space from "@std/internal/text/ascii.ms",
-	PROP_ALPHABETIC,
-	PROP_LOWERCASE,
-	PROP_MARK,
-	PROP_NUMERIC,
-	PROP_PUNCTUATION,
-	PROP_SYMBOL,
-	PROP_UPPERCASE,
-	PROP_WHITESPACE,
-	has_prop,
-	unicode_is_alphanumeric,
+	PROP_ALPHABETIC, PROP_LOWERCASE, PROP_MARK, PROP_NUMERIC, PROP_PUNCTUATION,
+	PROP_SYMBOL, PROP_UPPERCASE, PROP_WHITESPACE, has_prop, unicode_is_alphanumeric,
 	unicode_props from "@std/internal/text/unicode.ms",
 )
 

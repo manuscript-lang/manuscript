@@ -5,11 +5,7 @@
 
 import (
 	set_env from "@std/os/env.ms",
-	create_directory,
-	list,
-	move,
-	remove,
-	temporary_directory,
+	create_directory, list, move, remove, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_contains, expect_equal from "@std/test/test.ms",

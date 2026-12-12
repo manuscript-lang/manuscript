@@ -21,10 +21,7 @@ import (
 	stdout from "@std/io/io.ms",
 	set_env from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
-	CommandOutput,
-	args,
-	change_directory,
-	run,
+	CommandOutput, args, change_directory, run,
 	working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 

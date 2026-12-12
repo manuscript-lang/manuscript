@@ -4,16 +4,11 @@
 import (
 	ConstPtr, Ptr from "@std/c.ms",
 
-	msstd_jr_ctor_prim,
-	msstd_jr_tree_arr_op,
+	msstd_jr_ctor_prim, msstd_jr_tree_arr_op,
 	msstd_jr_tree_map_op from "@std/internal/abi/data.ms",
 	ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, JsonNode, doc_child, doc_key from "@std/internal/json/doc.ms",
-	KIND_ARRAY,
-	KIND_STRING,
-	jr_alloc,
-	jr_desc_size,
-	jr_ptr_field,
+	KIND_ARRAY, KIND_STRING, jr_alloc, jr_desc_size, jr_ptr_field,
 	jr_zero from "@std/internal/json/ffi.ms",
 )
 

@@ -9,14 +9,8 @@ import (
 
 	zlib_ws_inflate from "@std/internal/archive/compress.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
-	WS_CLOSE_NO_STATUS,
-	WS_MAX_CONTROL,
-	WS_OP_BINARY,
-	WS_OP_CLOSE,
-	WS_OP_CONT,
-	WS_OP_PING,
-	WS_OP_TEXT,
-	is_control_opcode,
+	WS_CLOSE_NO_STATUS, WS_MAX_CONTROL, WS_OP_BINARY, WS_OP_CLOSE, WS_OP_CONT,
+	WS_OP_PING, WS_OP_TEXT, is_control_opcode,
 	valid_received_close_code from "@std/internal/ws/frame.ms",
 )
 

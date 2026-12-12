@@ -8,15 +8,12 @@ import (
 	HttpResponseMetadata from "@std/net/http.ms",
 
 	ZLIB_GZIP from "@std/internal/abi/types.ms",
-	ZlibDecoder,
-	zlib_decoder_inactive,
+	ZlibDecoder, zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
 	slice_bytes from "@std/internal/http/client_util.ms",
-	NativeCurlTransfer,
-	curl_transfer_close,
+	NativeCurlTransfer, curl_transfer_close,
 	curl_transfer_read from "@std/internal/http/http.ms",
-	invalid_data,
-	limit_exceeded,
+	invalid_data, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 

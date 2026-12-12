@@ -4,17 +4,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex from "@std/regex.ms",
 
-	ms_regex_copy_slots,
-	ms_regex_scratch,
+	ms_regex_copy_slots, ms_regex_scratch,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
-	budget_of,
-	engine_error,
-	limit_exceeded,
-	ms_re_has_match,
-	msstd_re_group_name,
-	new_scan,
-	zero_budget from "@std/internal/regex/engine.ms",
+	budget_of, engine_error, limit_exceeded, ms_re_has_match, msstd_re_group_name,
+	new_scan, zero_budget from "@std/internal/regex/engine.ms",
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 

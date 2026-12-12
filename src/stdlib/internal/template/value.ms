@@ -1,9 +1,7 @@
 import (
 	JsonValue, stringify from "@std/data/json.ms",
 
-	exact_integer,
-	exact_number,
-	number_compare,
+	exact_integer, exact_number, number_compare,
 	sign_of from "@std/internal/template/number.ms",
 )
 

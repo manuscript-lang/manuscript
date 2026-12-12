@@ -7,12 +7,8 @@ import (
 	WebSocket, WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
 
 	WsDecoder from "@std/internal/ws/codec.ms",
-	NativeWebSocket,
-	ws_decoder_new,
-	ws_session_ping,
-	ws_session_receive,
-	ws_session_send,
-	ws_session_share,
+	NativeWebSocket, ws_decoder_new, ws_session_ping, ws_session_receive,
+	ws_session_send, ws_session_share,
 	ws_session_subprotocol from "@std/internal/ws/ws.ms",
 )
 

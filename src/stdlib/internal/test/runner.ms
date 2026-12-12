@@ -6,12 +6,8 @@ import (
 	Instant, monotonic from "@std/time.ms",
 
 	msstd_process_environment_map from "@std/internal/abi/process.ms",
-	msrt_test_capture_current,
-	msrt_test_capture_free,
-	msrt_test_capture_new,
-	msrt_test_capture_read,
-	msrt_test_capture_set,
-	msrt_test_deadline,
+	msrt_test_capture_current, msrt_test_capture_free, msrt_test_capture_new,
+	msrt_test_capture_read, msrt_test_capture_set, msrt_test_deadline,
 	msrt_test_record from "@std/internal/abi/test.ms",
 )
 

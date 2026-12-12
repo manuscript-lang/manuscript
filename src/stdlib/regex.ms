@@ -2,15 +2,8 @@
 
 import (
 	re_compile from "@std/internal/regex/compile.ms",
-	re_capture_all_spans,
-	re_capture_spans,
-	re_captures,
-	re_captures_all,
-	re_find_all,
-	re_find_all_spans,
-	re_find_span,
-	re_matches,
-	re_named_capture_pairs,
+	re_capture_all_spans, re_capture_spans, re_captures, re_captures_all, re_find_all,
+	re_find_all_spans, re_find_span, re_matches, re_named_capture_pairs,
 	re_split from "@std/internal/regex/regex.ms",
 	re_replace from "@std/internal/regex/replace.ms",
 	NO_POS from "@std/internal/runtime/count.ms",

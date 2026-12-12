@@ -16,10 +16,7 @@ import (
 	working_directory from "@std/os/process.ms",
 
 	git_remote from "./package_fetch.ms",
-	DependencyEdit,
-	add_dependency,
-	allow_effects,
-	default_name,
+	DependencyEdit, add_dependency, allow_effects, default_name,
 	remove_dependency from "@project/edit.ms",
 	lock_text, read_lock from "@project/lock.ms",
 	SourceKind, read_manifest from "@project/package_manifest.ms",

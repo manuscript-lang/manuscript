@@ -417,7 +417,8 @@ bool ms_check_is_case_name(MsCheckProgram *program, MsName name) {
 static bool is_declared(const Names *pass, MsName name) {
   const MsModuleInfo *info = &pass->program->modules.ptr[pass->module];
   const MsSymbolId *imported = ms_scope_get(&info->imports, name);
-  return ms_scope_has(&info->scope, name) || (imported != NULL && *imported != 0);
+  const MsSymbolId *ns = ms_scope_get(&info->namespaces, name);
+  return ms_scope_has(&info->scope, name) || (imported != NULL && *imported != 0) || (ns != NULL && *ns != 0);
 }
 
 static void read_name(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {

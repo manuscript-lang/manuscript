@@ -7,8 +7,7 @@ import (
 	from_scalars from "@std/string.ms",
 	Timestamp from "@std/time.ms",
 
-	GetDynamicTimeZoneInformation,
-	GetEnvironmentVariableW,
+	GetDynamicTimeZoneInformation, GetEnvironmentVariableW,
 	SetLastError from "@std/internal/abi/time.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
