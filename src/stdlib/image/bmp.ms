@@ -247,7 +247,7 @@ fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
 // The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
 fn bmp_indexed(info &BmpInfo, data &Bytes, base, x UInt) List[UInt]! {
 	bit := x * info.bits
-	shift := (8 - info.bits - bit % 8).to_int() or 0
+	shift := (8 - info.bits - bit % 8).to_int_wrapping()
 	index := (
 		(data.get(base + bit / 8).to_uint64() >>> shift)
 		& (bmp_palette_full(info.bits) - 1)
