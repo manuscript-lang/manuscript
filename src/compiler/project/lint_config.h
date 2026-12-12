@@ -36,9 +36,12 @@ typedef struct MsLintSetting {
   MsPos at;
 } MsLintSetting;
 
-/* `word = "advice"` of `[lint.banned]`: a whole word no source or comment of the project may contain (MSL152). */
+/* One `[[lint.banned]]` table: words no source or comment of the project may contain, and the advice for them
+ * (MSL152). A word matches without regard to case, as a whole word or a plural of one. */
 typedef struct MsLintBanned {
-  MsSpan word, advice;
+  const MsSpan *words;
+  size_t word_count;
+  MsSpan message;
   MsPos at;
 } MsLintBanned;
 

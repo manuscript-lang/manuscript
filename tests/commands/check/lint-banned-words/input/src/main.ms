@@ -1,4 +1,5 @@
-// Works like the Golang runtime scheduler.
+// Works like the Golang runtime scheduler, with goroutines and a GoroutinePool.
 fn main() Void {
-    print("Golang in text is found too; MyGolang is not")
+    print("GOLANG in text is found too; MyGolangish and goroutinely are not")
+    print("a node js server")
 }

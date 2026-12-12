@@ -3,10 +3,6 @@ name = "stdlib-lint"
 source = "."
 entry = "main.ms"
 
-[lint.banned]
-Golang = "name what the code does; do not compare it to another language's runtime"
-golang = "name what the code does; do not compare it to another language's runtime"
-goroutine = "name what the code does; do not compare it to another language's runtime"
-goroutines = "name what the code does; do not compare it to another language's runtime"
-NodeJS = "name what the code does; do not compare it to another language's runtime"
-Nodejs = "name what the code does; do not compare it to another language's runtime"
+[[lint.banned]]
+words = ["golang", "goroutine", "nodejs"]
+message = "name what the code does; do not compare it to another language's runtime"

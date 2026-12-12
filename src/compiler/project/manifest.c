@@ -204,7 +204,23 @@ static bool add_field(Scanner *s, int64_t index, size_t at, size_t end) {
   return true;
 }
 
+/* `[[lint.banned]]`: each header starts a new table of that name; no other name repeats. */
+static bool read_repeated_header(Scanner *s, size_t at, size_t end) {
+  size_t rel = 0;
+  if (!ms_span_find_byte(ms_span_of(s->text.ptr + at + 2, end - at - 2), ']', &rel) ||
+      at + 2 + rel + 1 >= end || s->text.ptr[at + 2 + rel + 1] != ']') {
+    return fail_toml(s, at, "unsupported table header");
+  }
+  const MsSpan name = ms_span_of(s->text.ptr + at + 2, rel);
+  if (!ms_span_is_text(name, "lint.banned")) return fail_toml(s, at, "only [[lint.banned]] may be written twice");
+  if (!only_comment(s, at + 2 + rel + 2, end)) return fail_toml(s, at + 2 + rel + 2, "unexpected content after a table header");
+  s->open = -1;
+  toml_table_list_push(&s->document->tables, (TomlTable){.name = ms_arena_copy(s->arena, name), .at = position_at(s, at)});
+  return true;
+}
+
 static bool read_header(Scanner *s, size_t at, size_t end) {
+  if (at + 1 < end && s->text.ptr[at + 1] == '[') return read_repeated_header(s, at, end);
   size_t rel = 0;
   if (!ms_span_find_byte(ms_span_of(s->text.ptr + at + 1, end - at - 1), ']', &rel) || s->text.ptr[at + 1] == '[') {
     return fail_toml(s, at, "unsupported table header");
@@ -308,6 +324,7 @@ typedef struct ListKind { const char *noun, *plural, *example, *sample; bool spa
 
 static const ListKind EFFECT_LIST = {"effect", "effects", "[\"std.net.*\", \"std.fs.read\"]", "\"std.net.*\"", false};
 static const ListKind LINK_LIST = {"file", "files", "[\"native/libgreet.a\"]", "\"native/libgreet.a\"", true};
+static const ListKind BANNED_LIST = {"word", "words", "[\"golang\", \"goroutine\"]", "\"golang\"", true};
 static const ListKind MEMBER_LIST = {"member", "members", "[\"app\", \"libs/*\"]", "\"app\"", true};
 
 static bool fail_at(Reader *r, MsPos at, MsSpan message) {
@@ -533,14 +550,6 @@ static bool lint_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
     lint_setting_list_push(&r->out->lint_settings, (MsLintSetting){.code = key, .level = level, .at = entry->key_at});
     return true;
   }
-  if (sec == SEC_LINT_BANNED) {
-    bool word = key.len > 0;
-    for (size_t i = 0; word && i < key.len; i++) word = ms_ascii_is_ident(key.ptr[i]);
-    if (!word) return failf(r, entry->key_at, "invalid banned word %S; write letters, digits and underscores, such as Golang = \"say what it does instead\"", key);
-    if (entry->kind != TOML_STRING || value.len == 0) return failf(r, entry->value_at, "the advice for %S must be a non-empty string", key);
-    lint_banned_list_push(&r->out->lint_banned, (MsLintBanned){.word = key, .advice = value, .at = entry->key_at});
-    return true;
-  }
   size_t limit = 0;
   while (limit < MS_LIMIT_COUNT && !ms_span_is_text(key, MS_LINT_LIMITS[limit].name)) limit++;
   if (limit == MS_LIMIT_COUNT) {
@@ -557,11 +566,35 @@ static bool lint_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
   return true;
 }
 
+/* One `[[lint.banned]]` table: `words` (a list of strings) and `message` (the advice), both required. */
+static bool banned_table(Reader *r, int32_t table, MsPos at) {
+  MsLintBanned banned = {.at = at};
+  bool has_words = false;
+  for (size_t i = 0; i < r->document->entries.len; i++) {
+    const TomlEntry *entry = &r->document->entries.ptr[i];
+    if (entry->table != table) continue;
+    if (ms_span_is_text(entry->key, "words")) {
+      has_words = string_list(r, entry, entry->key, &BANNED_LIST, &banned.words, &banned.word_count);
+      if (!has_words) return false;
+    } else if (ms_span_is_text(entry->key, "message")) {
+      if (entry->kind != TOML_STRING || entry->text.len == 0) return failf(r, entry->value_at, "message must be a non-empty string");
+      banned.message = entry->text;
+    } else {
+      return failf(r, entry->key_at, "unknown banned key %S; [[lint.banned]] accepts words and message", entry->key);
+    }
+  }
+  if (!has_words || banned.word_count == 0 || banned.message.len == 0) {
+    return failf(r, at, "[[lint.banned]] needs words = [\"golang\"] and message = \"say what the code does\"");
+  }
+  lint_banned_list_push(&r->out->lint_banned, banned);
+  return true;
+}
+
 static bool section_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
   const MsSpan *items = NULL;
   size_t count = 0;
   if (sec == SEC_PROJECT) return project_entry(r, entry);
-  if (sec == SEC_LINT || sec == SEC_LINT_RULES || sec == SEC_LINT_LIMITS || sec == SEC_LINT_BANNED) return lint_entry(r, sec, entry);
+  if (sec == SEC_LINT || sec == SEC_LINT_RULES || sec == SEC_LINT_LIMITS) return lint_entry(r, sec, entry);
   if (sec == SEC_ALIASES || sec == SEC_EMBED) return name_entry(r, entry, sec == SEC_EMBED);
   if (sec == SEC_DEPENDENCIES) return check_package_name(r, entry) && read_dependency(r, entry);
   if (sec == SEC_EFFECTS) {
@@ -603,6 +636,10 @@ static bool read_tables(Reader *r) {
     }
     r->out->is_workspace = r->out->is_workspace || sec == SEC_WORKSPACE;
     if (sec == SEC_PROJECT) r->out->location = table->at;
+    if (sec == SEC_LINT_BANNED) {
+      if (!banned_table(r, (int32_t)t, table->at)) return false;
+      continue;
+    }
     for (size_t i = 0; i < entries->len; i++) {
       if (entries->ptr[i].table == (int32_t)t && !section_entry(r, sec, &entries->ptr[i])) return false;
     }

@@ -1,0 +1,5 @@
+<DIR>/ms.toml:6:1: resolution: [[lint.banned]] needs words = ["golang"] and message = "say what the code does"
+   |
+ 6 | [[lint.banned]]
+   | ^
+1 error; fix them and re-run
