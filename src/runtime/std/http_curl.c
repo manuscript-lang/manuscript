@@ -380,9 +380,7 @@ void msstd_http_client_close(const MsObj *c) {
   atomic_store(&cl->closed, true);
   submit(CMD_CLOSE_CLIENT, NULL, client_retain(cl), false);
 }
-MsObj *msstd_http_client_share(const MsObj *c) {
-  return client_handle_new(client_cell(c)->client);
-}
+MsObj *msstd_http_client_share(const MsObj *c) { return client_handle_new(client_cell(c)->client); }
 
 uint8_t msstd_curl_client_open(const MsObj *net, uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle,
                                int64_t max_hdr, uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
