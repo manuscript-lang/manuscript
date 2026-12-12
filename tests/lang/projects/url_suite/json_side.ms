@@ -1,6 +1,6 @@
 import JsonValue, parse from "@std/data/json.ms"
 
-// One test case of the Go table dump: its string and bool fields, and for query cases
+// One test case of the table dump: its string and bool fields, and for query cases
 // its expected map as `key=v1,v2` pairs.
 export type Case {
 	fields Map[String, String]
@@ -8,7 +8,7 @@ export type Case {
 	expected Map[String, List[String]]
 }
 
-export fn cases(source &String, table &String) List[Case]! {
+export fn cases(source, table &String) List[Case]! {
 	root := parse(source)?
 	var out List[Case] = []
 	items := (root.get(table).clone() or JsonValue.Null).as_list() or []

@@ -191,17 +191,6 @@ export fn has_control(data &Bytes) Bool {
 	return false
 }
 
-export fn userinfo_byte(c Int) Bool {
-	return ascii_alnum(c) or in_set("!$%&'()*+,-.:;=@_~", c)
-}
-
-export fn valid_userinfo(data &Bytes) Bool {
-	for i in 0..data.length() {
-		if not userinfo_byte(data.get(i).to_int()) { return false }
-	}
-	return true
-}
-
 // Whether `port` is empty or `:` and digits.
 export fn valid_optional_port(port &Bytes) Bool {
 	if port.is_empty() { return true }

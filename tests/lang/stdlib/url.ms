@@ -105,7 +105,7 @@ test "URL format and resolve reject invalid schemes and hostless relative paths"
 test "URLs without an authority format without one and an IPv6 zone keeps its case" {
 	for text in [
 		"mailto:?subject=hi", "magnet:?xt=urn:btih:c12f&dn",
-		"mailto:/webmaster@golang.org"
+		"mailto:/webmaster@example.org"
 	] {
 		expect_equal((parse_url(text)?).format(), ok(text))?
 	}

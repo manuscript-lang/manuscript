@@ -1,5 +1,9 @@
 import (
-	Url, decode_component, encode_component, parse_url, parse_query from "@std/net/url.ms",
+	Url,
+	decode_component,
+	encode_component,
+	parse_query,
+	parse_url from "@std/net/url.ms",
 	FileTree from "@std/os/tree.ms",
 	expect_equal from "@std/test/test.ms",
 
@@ -7,9 +11,9 @@ import (
 	files from "@suite",
 )
 
-// Go's `net/url` test tables (src/net/url/url_test.go, dumped to `data/cases.json` with
-// the expected values the Go tests assert). `@std/net/url` reads RFC 3986 URLs the way
-// Go does, so each table must agree. A case outside `expect-fail.txt` must pass; a
+// A reference URL implementation's test tables, dumped to `data/cases.json` with the
+// values its tests assert. `@std/net/url` reads RFC 3986 URLs the same way, so each
+// table must agree. A case outside `expect-fail.txt` must pass; a
 // listed case must still fail, so the list only ever shrinks. A reason starting
 // `by design:` is a permanent decision. Case ids are `<table>#<index>`.
 
@@ -117,7 +121,7 @@ fn check(table &String, index UInt, item &Case) Bool {
 	return escape_ok(item)
 }
 
-test "Go net/url tables agree with the parser except for the listed cases" {
+test "the reference URL tables agree with the parser except for the listed cases" {
 	tree := files()
 	data := text(tree, "cases.json")
 	var total = 0
