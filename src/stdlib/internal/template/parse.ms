@@ -9,21 +9,14 @@ import (
 // Template parsing: `parse_expr` reads one action's expression, and `Builder` assembles
 // the token stream into nodes.
 
-FILTERS := [
-	"upper", "lower", "trim", "title", "length", "join", "json", "default", "escape",
-	"raw", "first", "last", "reverse", "keys", "contains", "replace", "truncate"
-]
-MAX_DEPTH UInt := 64
-
-// How many arguments each filter takes besides its input, checked when compiling.
-fn filter_arity(name &String) UInt {
-	if name == "replace" { return 2 }
-	if name == "join" or name == "default" or name == "contains" or name == "truncate" {
-		return 1
-	}
-
-	return 0
+// The filters, each with how many arguments it takes besides its input (checked when
+// compiling).
+FILTER_ARITY Map[String, UInt] := {
+	"upper": 0, "lower": 0, "trim": 0, "title": 0, "length": 0, "json": 0, "escape": 0,
+	"raw": 0, "first": 0, "last": 0, "reverse": 0, "keys": 0, "join": 1, "default": 1,
+	"contains": 1, "truncate": 1, "replace": 2
 }
+MAX_DEPTH UInt := 64
 
 fn is_comparison(t &Tok) Bool {
 	if t.kind != "sym" { return false }
@@ -130,14 +123,14 @@ fn var ExprParser.call_args(input Expr) List[Expr]! {
 // Parses the filter after a `|` and applies it to `input`.
 fn var ExprParser.filter_call(input Expr) Expr! {
 	name := self.peek().clone()
-	if name.kind != "word" or not FILTERS.contains(name.text) {
+	wanted := FILTER_ARITY.get(name.text)
+	if name.kind != "word" or wanted == null {
 		return error(self.fail("unknown filter"))
 	}
 
 	self.at += 1
 
 	args := self.call_args(input)?
-	wanted := filter_arity(name.text)
 	if args.length() - 1 != wanted {
 		return error(self.fail(
 			f"filter {name.text} takes {wanted} argument(s), found {args.length() - 1}"

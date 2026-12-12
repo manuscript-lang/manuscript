@@ -48,29 +48,6 @@ type PaxRecord {
 	key, value Bytes
 }
 
-fn u64_of(n Int) UInt64 {
-	return n.to_uint64() or 0
-}
-
-fn int_of(x UInt64) Int {
-	return x.to_int() or 0
-}
-
-fn u64_max() UInt64 {
-	return (u64_of(9223372036854775807) * u64_of(2) + u64_of(1))
-}
-
-fn i64_max_u64() UInt64 {
-	return I64_MAX
-}
-
-fn u64_to_i64_wrapping(x UInt64) Int {
-	if x <= i64_max_u64() { return int_of(x) }
-
-	inv := u64_max() - x
-	return -int_of(inv) - 1
-}
-
 // The bytes of data after the header of `item`: none for links, devices and the like.
 fn body_size_of(item &TarItem) UInt {
 	return if is_header_only(item.typeflag) { 0 } else { item.size }
@@ -100,38 +77,10 @@ fn parse_c_string(data &Bytes, start, width UInt) Bytes {
 	return data.view(start, end).clone()
 }
 
-fn bytes_eq(a, b &Bytes) Bool {
-	if a.length() != b.length() { return false }
-
-	for i in 0..a.length() {
-		if a.get(i) != b.get(i) { return false }
-	}
-	return true
-}
-
-fn bytes_has_byte(s &Bytes, byte_val Int) Bool {
-	for i in 0..s.length() {
-		if s.get(i).to_int() == byte_val { return true }
-	}
-	return false
-}
-
-fn bytes_starts_with(s, prefix &Bytes) Bool {
-	if s.length() < prefix.length() { return false }
-
-	for i in 0..prefix.length() {
-		if s.get(i) != prefix.get(i) { return false }
-	}
-	return true
-}
-
+// Whether `data` holds `expected` at `start`.
 fn spans_ascii_eq(data &Bytes, start UInt, expected &Bytes) Bool {
-	if start + expected.length() > data.length() { return false }
-
-	for i in 0..expected.length() {
-		if data.get(start + i) != expected.get(i) { return false }
-	}
-	return true
+	end := start + expected.length()
+	return end <= data.length() and data.view(start, end) == expected
 }
 
 export fn is_ascii(s &Bytes) Bool {
@@ -159,38 +108,37 @@ fn trimmed_field(data &Bytes, start, width UInt) Bytes {
 
 fn parse_octal(data &Bytes, start, width UInt) Int! {
 	s := trimmed_field(data, start, width)
-	limit := (u64_max() - u64_of(7)) / u64_of(8)
-	eight := u64_of(8)
-	var x = u64_of(0)
+	limit := (NO_POS - 7) / 8
+	var x UInt = 0
 
 	for i in 0..s.length() {
-		ch := s.get(i).to_int()
+		ch := s.get(i).to_uint64()
 		if ch < 48 or ch > 55 or x > limit { return error(invalid_data()) }
 
-		x = x * eight + u64_of(ch - 48)
+		x = x * 8 + (ch - 48)
 	}
 
-	return ok(u64_to_i64_wrapping(x))
+	return ok(x.to_int_wrapping())
 }
 
 // Reads the binary number of a field whose first byte has its high bit set: big-endian
 // two's complement, with `lead` bit 6 marking a negative number.
 fn parse_base256(data &Bytes, start, width UInt, lead Int) Int! {
 	inverse := if (lead & 64) != 0 { 255 } else { 0 }
-	top_limit := u64_of(72057594037927935)
-	mult256 := u64_of(256)
-	var x = u64_of(0)
+	top_limit UInt := 72057594037927935
+	var x UInt = 0
 
 	for i in 0..width {
 		c := (data.get(start + i).to_int() ^ inverse) & (if i == 0 { 127 } else { 255 })
 		if x > top_limit { return error(invalid_data()) }
 
-		x = x * mult256 + u64_of(c)
+		x = x * 256 + c.to_uint64_wrapping()
 	}
 
-	if x > i64_max_u64() { return error(invalid_data()) }
+	if x > I64_MAX { return error(invalid_data()) }
 
-	return ok(if inverse == 255 { -int_of(x) - 1 } else { int_of(x) })
+	magnitude := x.to_int_wrapping()
+	return ok(if inverse == 255 { -magnitude - 1 } else { magnitude })
 }
 
 fn parse_numeric(data &Bytes, start, width UInt) Int! {
@@ -305,40 +253,39 @@ fn parse_dec(s &Bytes) Int! {
 	sign := decimal_sign(s)
 	if sign.digits_at >= s.length() { return error(invalid_data()) }
 
-	ten := u64_of(10)
-	limit := (u64_max() - u64_of(9)) / ten
-	var x = u64_of(0)
+	limit := (NO_POS - 9) / 10
+	var x UInt = 0
 
 	for i in sign.digits_at..s.length() {
-		ch := s.get(i).to_int()
+		ch := s.get(i).to_uint64()
 		if ch < 48 or ch > 57 or x > limit { return error(invalid_data()) }
 
-		x = x * ten + u64_of(ch - 48)
+		x = x * 10 + (ch - 48)
 	}
 
 	return signed_magnitude(x, sign.negative)
 }
 
 // The number with magnitude `x` and the given sign, when it fits an `Int`.
-fn signed_magnitude(x UInt64, negative Bool) Int! {
-	max_mag := if negative { i64_max_u64() + u64_of(1) } else { i64_max_u64() }
+fn signed_magnitude(x UInt, negative Bool) Int! {
+	max_mag := if negative { I64_MAX + 1 } else { I64_MAX }
 	if x > max_mag { return error(invalid_data()) }
-	if not negative { return ok(int_of(x)) }
+	if not negative { return ok(x.to_int_wrapping()) }
 	if x == max_mag { return ok(-9223372036854775807 - 1) }
 
-	return ok(-(int_of(x)))
+	return ok(0 - x.to_int_wrapping())
 }
 
 fn pax_valid_record(key, value &Bytes) Bool {
-	if key.is_empty() or bytes_has_byte(key, 61) { return false }
+	if key.is_empty() or key.index_of_byte(61) != null { return false }
 
 	value_key := (
-		bytes_eq(key, "path".to_bytes()) or bytes_eq(key, "linkpath".to_bytes())
-		or bytes_eq(key, "uname".to_bytes()) or bytes_eq(key, "gname".to_bytes())
+		key == "path".to_bytes() or key == "linkpath".to_bytes()
+		or key == "uname".to_bytes() or key == "gname".to_bytes()
 	)
-	if value_key { return not bytes_has_byte(value, 0) }
+	if value_key { return not value.index_of_byte(0) != null }
 
-	return not bytes_has_byte(key, 0)
+	return not key.index_of_byte(0) != null
 }
 
 // Where a PAX record's `key=value` body lies in the extended header text, and where the
@@ -381,11 +328,11 @@ fn pax_length(s &Bytes, at, space UInt) UInt! {
 // Whether the sparse-map record `key` is the one expected next: offsets and byte counts
 // alternate, and a value holds no comma.
 fn sparse_record_ok(key, value &Bytes, seen Int) Bool {
-	is_off := bytes_eq(key, "GNU.sparse.offset".to_bytes())
+	is_off := key == "GNU.sparse.offset".to_bytes()
 	want_offset := seen % 2 == 0
 	if want_offset != is_off { return false }
 
-	return not bytes_has_byte(value, 44)
+	return not value.index_of_byte(44) != null
 }
 
 fn parse_pax(s &Bytes) List[PaxRecord]! {
@@ -402,8 +349,8 @@ fn parse_pax(s &Bytes) List[PaxRecord]! {
 		at = span.next
 
 		is_sparse := (
-			bytes_eq(key, "GNU.sparse.offset".to_bytes())
-			or bytes_eq(key, "GNU.sparse.numbytes".to_bytes())
+			key == "GNU.sparse.offset".to_bytes()
+			or key == "GNU.sparse.numbytes".to_bytes()
 		)
 
 		if not is_sparse {
@@ -445,8 +392,8 @@ fn parse_pax_time(s &Bytes) Bool {
 // Whether the PAX field `key` is a time (`atime`, `mtime` or `ctime`).
 fn is_pax_time_key(key &Bytes) Bool {
 	return (
-		bytes_eq(key, "atime".to_bytes()) or bytes_eq(key, "mtime".to_bytes())
-		or bytes_eq(key, "ctime".to_bytes())
+		key == "atime".to_bytes() or key == "mtime".to_bytes()
+		or key == "ctime".to_bytes()
 	)
 }
 
@@ -455,16 +402,16 @@ fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 	val := record.value
 	if val.is_empty() { return true }
 
-	if bytes_eq(key, "path".to_bytes()) {
+	if key == "path".to_bytes() {
 		item.name = val.clone()
 		return true
 	}
 
-	if bytes_eq(key, "uid".to_bytes()) or bytes_eq(key, "gid".to_bytes()) {
+	if key == "uid".to_bytes() or key == "gid".to_bytes() {
 		return parse_dec(val).is_ok()
 	}
 	if is_pax_time_key(key) { return parse_pax_time(val) }
-	if not bytes_eq(key, "size".to_bytes()) { return true }
+	if not key == "size".to_bytes() { return true }
 
 	parsed := parse_dec(val)
 	if parsed.is_error() { return false }
@@ -483,7 +430,7 @@ fn merge_pax(var item &TarItem, records &List[PaxRecord]) Bool {
 	for rec in records {
 		if not merge_record(item, rec) { return false }
 
-		if bytes_starts_with(rec.key, sparse_prefix) { sparse = true }
+		if rec.key.starts_with(sparse_prefix) { sparse = true }
 	}
 
 	if sparse { item.typeflag = TYPE_GNU_SPARSE }

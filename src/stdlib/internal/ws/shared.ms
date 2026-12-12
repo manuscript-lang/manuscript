@@ -14,7 +14,6 @@ import (
 	msrt_shield_enter,
 	msrt_shield_exit from "@std/internal/abi/net.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_csize from "@std/internal/c/int.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	invalid_data,
 	invalid_input,
@@ -123,8 +122,8 @@ export fn lock_of(shared Ptr[WsShared]) Ptr[WsMutex]? {
 export fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
 	n := data.length()
 	sz := if n > 0 { n } else { 1 }
-	raw := ms_alloc(to_csize(sz))
-	if n > 0 { void memcpy(raw, bytes_ptr(data), to_csize(n)) }
+	raw := ms_alloc(sz)
+	if n > 0 { void memcpy(raw, bytes_ptr(data), n) }
 
 	u8 Ptr[UInt8] := raw
 	return u8
@@ -157,7 +156,7 @@ export fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
 }
 
 fn alloc_queue_node(data &Bytes) Ptr[WsQueueNode]? {
-	raw := ms_alloc(to_csize(c_size[WsQueueNode]()))
+	raw := ms_alloc(c_size[WsQueueNode]())
 	buf := alloc_c_bytes(data)
 
 	if buf == null {
@@ -221,7 +220,7 @@ export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	lock := ms_http_mutex_new()
 	if lock == null { return null }
 
-	raw := ms_alloc_zeroed(to_csize(c_size[WsShared]()))
+	raw := ms_alloc_zeroed(c_size[WsShared]())
 	sh Ptr[WsShared] := raw
 	sh.write(WsShared(
 		lock: lock, refs: 1, handles: 1, client: client, closed: 0, failed: 0,

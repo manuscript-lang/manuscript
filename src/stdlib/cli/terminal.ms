@@ -24,6 +24,7 @@ import (
 	NativeRawTerminal,
 	msstd_terminal_capabilities,
 	msstd_terminal_raw_terminal_read_bytes from "@std/internal/runtime/io.ms",
+	esc from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
 )
 
@@ -630,7 +631,6 @@ fn move TerminalEvents.close() Void! {
 	return ok()
 }
 
-esc := "\u{1b}"
 // Cursor positions beyond this are refused: older terminals cannot take larger numbers.
 max_position := 65534
 

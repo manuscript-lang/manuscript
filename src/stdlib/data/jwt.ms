@@ -129,7 +129,7 @@ export fn verify_token[T Data = JsonValue](
 		parts[2], url_safe: true, max_bytes: check.max_bytes, padded: false
 	)
 	if signature.is_error() {
-		return error(Error("jwt: malformed token", kind: "EBADMSG"))
+		return error(rejected("malformed token"))
 	}
 
 	signing_input := f"{parts[0]}.{parts[1]}"
@@ -137,7 +137,7 @@ export fn verify_token[T Data = JsonValue](
 		check.algorithm, key, signing_input.view_bytes(),
 		signature.get_or("".to_bytes())
 	)?
-	if not genuine { return error(Error("jwt: bad signature", kind: "EBADMSG")) }
+	if not genuine { return error(rejected("bad signature")) }
 
 	claims := decode_json[JsonValue](parts[1], check.max_bytes)?
 	check_claims(claims, check)?
@@ -147,10 +147,10 @@ export fn verify_token[T Data = JsonValue](
 // Rejects a token longer than `limit` or without exactly three dot-separated parts.
 fn check_shape(token &String, limit UInt?) Void! {
 	if limit != null and token.length() > limit {
-		return error(Error("jwt: malformed token", kind: "EBADMSG"))
+		return error(rejected("malformed token"))
 	}
 	if token.split(".").length() != 3 {
-		return error(Error("jwt: malformed token", kind: "EBADMSG"))
+		return error(rejected("malformed token"))
 	}
 }
 
@@ -160,18 +160,18 @@ fn check_header(header &JsonValue, check &JwtCheck) Void! {
 	if not header_algorithm_matches(
 		header.get("alg").clone() or JsonValue.Null, check.algorithm
 	) {
-		return error(Error("jwt: wrong algorithm", kind: "EBADMSG"))
+		return error(rejected("wrong algorithm"))
 	}
 
 	// No critical header extension is supported by this verifier.
 	if header.get("crit") != null {
-		return error(Error("jwt: unsupported critical header", kind: "EBADMSG"))
+		return error(rejected("unsupported critical header"))
 	}
 
 	encoded := header.get("b64")
 	if encoded != null {
 		if not (encoded.as_bool() or (false)) {
-			return error(Error("jwt: unsupported payload encoding", kind: "EBADMSG"))
+			return error(rejected("unsupported payload encoding"))
 		}
 	}
 }
@@ -196,15 +196,15 @@ fn algorithm_name(algorithm JwtAlgorithm) String {
 
 fn decode_json[T Data](part &String, limit UInt?) T! {
 	raw := base64_decode(part, url_safe: true, max_bytes: limit, padded: false)
-	if raw.is_error() { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
+	if raw.is_error() { return error(rejected("malformed token")) }
 
 	text := raw.get_or("".to_bytes()).decode_utf8()
-	if text == null { return error(Error("jwt: malformed token", kind: "EBADMSG")) }
+	if text == null { return error(rejected("malformed token")) }
 
 	value := parse[T](text)
 	if decoded := value { return ok(decoded) }
 
-	return error(Error("jwt: malformed token", kind: "EBADMSG"))
+	return error(rejected("malformed token"))
 }
 
 fn hmac_hash(algorithm JwtAlgorithm) HashAlgorithm? {
@@ -273,7 +273,7 @@ fn verify_bytes(algorithm JwtAlgorithm, key, data, signature &Bytes) Bool! {
 fn check_claims(claims &JsonValue, check &JwtCheck) Void! {
 	match claims {
 		ObjectValue(_) => void
-		_ => return error(Error("jwt: claims must be an object", kind: "EBADMSG"))
+		_ => return error(rejected("claims must be an object"))
 	}
 
 	given := check.at
@@ -291,7 +291,7 @@ fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 		limit := numeric_date(exp, "exp")?
 		boundary := (big_int_of_int(moment) - big_int_of_int(leeway)).to_string()
 		if date_compare(limit, boundary) <= 0 {
-			return error(Error("jwt: token expired", kind: "EBADMSG"))
+			return error(rejected("token expired"))
 		}
 	}
 
@@ -301,7 +301,7 @@ fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 		start := numeric_date(nbf, "nbf")?
 		boundary := (big_int_of_int(moment) + big_int_of_int(leeway)).to_string()
 		if date_compare(start, boundary) > 0 {
-			return error(Error("jwt: token not yet valid", kind: "EBADMSG"))
+			return error(rejected("token not yet valid"))
 		}
 	}
 }
@@ -310,7 +310,7 @@ fn check_issuer(claims &JsonValue, issuer &String?) Void! {
 	if issuer != null {
 		actual := (claims.get("iss").clone() or JsonValue.Null).as_string()
 		if (actual == null) or (actual) != issuer {
-			return error(Error("jwt: wrong issuer", kind: "EBADMSG"))
+			return error(rejected("wrong issuer"))
 		}
 	}
 }
@@ -320,14 +320,10 @@ fn check_audience_shape(aud &JsonValue) Void! {
 	if aud.as_string() == null {
 		many := aud.as_list()
 		if many == null {
-			return error(
-				Error(
-					"jwt: aud must be a string or a list of strings", kind: "EBADMSG"
-				)
-			)
+			return error(rejected("aud must be a string or a list of strings"))
 		}
 		if many.any(item => item.as_string() == null) {
-			return error(Error("jwt: aud must hold only strings", kind: "EBADMSG"))
+			return error(rejected("aud must hold only strings"))
 		}
 	}
 }
@@ -339,7 +335,7 @@ fn check_audience(claims &JsonValue, audience &String?) Void! {
 	if aud != null { check_audience_shape(aud)? }
 	if audience != null {
 		if not includes_audience(claims.get("aud").clone() or JsonValue.Null, audience) {
-			return error(Error("jwt: wrong audience", kind: "EBADMSG"))
+			return error(rejected("wrong audience"))
 		}
 	}
 }
@@ -352,7 +348,7 @@ fn numeric_date(hold claim &JsonValue, name &String) String! {
 		_ => void
 	}
 
-	return error(Error(f"jwt: {name} must be a number", kind: "EBADMSG"))
+	return error(rejected(f"{name} must be a number"))
 }
 
 // Both inputs come from validated JSON or an exact integer conversion. The
@@ -577,4 +573,9 @@ fn raw_to_der(raw &Bytes) Bytes {
 
 fn jwt_invalid_key() Error {
 	return Error("jwt: invalid key", kind: "EINVAL")
+}
+
+// A token that fails verification or validation, with `reason` after the `jwt:` prefix.
+fn rejected(reason &String) Error {
+	return Error(f"jwt: {reason}", kind: "EBADMSG")
 }

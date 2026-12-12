@@ -122,9 +122,7 @@ fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 }
 
 // A source with nothing left: the one a closed `ReadStream` holds.
-type EndedSource[T] {
-	done Bool = true
-}
+type EndedSource[T] { }
 
 fn var EndedSource[T].next() T?! {
 	return ok(null)
@@ -168,9 +166,7 @@ fn var WriteStream[T].end() Void! {
 }
 
 // A sink that refuses every write: the one a closed `WriteStream` holds.
-type ClosedSink[T] {
-	done Bool = true
-}
+type ClosedSink[T] { }
 
 fn var ClosedSink[T].write(value T) Void! {
 	return error(resource_closed())
@@ -409,9 +405,7 @@ export fn stdin() ReadStream[Bytes] {
 // call. `flush` returns the first failed write (a full disk, a closed descriptor), and
 // `write` returns it once it is known. If output was lost and the program would
 // otherwise have exited 0, the process exits 1. A broken pipe is not an error.
-type StdoutText {
-	unused Bool = false
-}
+type StdoutText { }
 
 fn var StdoutText.write(value String) Void! {
 	msrt_io_write_stdout(value)
@@ -426,9 +420,7 @@ fn move StdoutText.close() Void! {
 	return ok()
 }
 
-type StdoutBytes {
-	unused Bool = false
-}
+type StdoutBytes { }
 
 fn var StdoutBytes.write(value Bytes) Void! {
 	msrt_io_write_bytes_stdout(value)
@@ -444,9 +436,7 @@ fn move StdoutBytes.close() Void! {
 }
 
 // Standard error, as text or bytes.
-type StderrText {
-	unused Bool = false
-}
+type StderrText { }
 
 fn var StderrText.write(value String) Void! {
 	msrt_io_write_stderr(value)
@@ -460,9 +450,7 @@ fn move StderrText.close() Void! {
 	return ok()
 }
 
-type StderrBytes {
-	unused Bool = false
-}
+type StderrBytes { }
 
 fn var StderrBytes.write(value Bytes) Void! {
 	msrt_io_write_bytes_stderr(value)

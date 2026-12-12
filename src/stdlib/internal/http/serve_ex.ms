@@ -54,7 +54,9 @@ import (
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_input,
+	limit_exceeded,
+	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 export fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
@@ -327,7 +329,7 @@ export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 	box_ptr := box_from_addr(addr)
 	box := box_ptr.read()
 	if box.upgraded != 0 or box.response_closed != 0 {
-		return error(Error("closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if box.is_h2 != 0 {
 		return read_h2_body(box_ptr, max_bytes != null, max_bytes or 0)
@@ -363,7 +365,7 @@ export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Voi
 	var box = box_ptr.read()
 	slots := box.slots
 	if not exchange_writable(box) or slots == null {
-		return error(Error("closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 
 	validate_headers(fields, header_limit(box))?
@@ -378,7 +380,7 @@ export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Voi
 fn check_body_write(box_ptr Ptr[ServeEx], dlen UInt) Void! {
 	var box = box_ptr.read()
 	if box.response_closed != 0 or box.upgraded != 0 or box.slots == null {
-		return error(Error("closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if box.headers_sent == 0 or box.response_complete != 0 {
 		return error(invalid_input())
@@ -523,7 +525,7 @@ export fn serve_exchange_send(
 	box := box_ptr.read()
 	slots := box.slots
 	if not exchange_writable(box) or slots == null {
-		return error(Error("closed", kind: "EBADF"))
+		return error(resource_closed())
 	}
 	if box.is_h2 == 0 and fields.names().is_empty() and body.length() <= 1073741824 {
 		return send_fast_h1(box_ptr, slots, status, body)

@@ -21,6 +21,14 @@ export fn out_of_range() Error {
 	return Error("value out of range", kind: "ERANGE")
 }
 
+export fn not_found() Error {
+	return Error("file or directory not found", kind: "ENOENT")
+}
+
+export fn not_empty() Error {
+	return Error("directory not empty", kind: "ENOTEMPTY")
+}
+
 export fn already_exists() Error {
 	return Error("already exists", kind: "EEXIST")
 }

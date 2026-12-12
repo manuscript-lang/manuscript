@@ -10,7 +10,6 @@ import (
 	GetDynamicTimeZoneInformation,
 	GetEnvironmentVariableW,
 	SetLastError from "@std/internal/abi/time.ms",
-	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 )
@@ -61,7 +60,7 @@ export fn sys_wall_clock_now() Timestamp {
 // when unset.
 export fn sys_env_tz() Bytes? {
 	var name List[UInt16] = [84, 90, 0]
-	raw := ms_alloc_zeroed(to_csize(4099 * 2))
+	raw := ms_alloc_zeroed((4099 * 2))
 	u16 Ptr[UInt16] := raw
 	buf_len UInt32 := 4099
 	SetLastError(0)
@@ -102,7 +101,7 @@ export fn sys_localtime_link() Bytes? {
 // Windows TimeZoneKeyName from GetDynamicTimeZoneInformation, or empty string on
 // failure.
 export fn sys_windows_zone() String {
-	raw := ms_alloc_zeroed(to_csize(512))
+	raw := ms_alloc_zeroed(512)
 	res := GetDynamicTimeZoneInformation(raw).to_int()
 
 	if res == 4294967295 {

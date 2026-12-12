@@ -5,6 +5,7 @@ import (
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 
 	Reader, csv_reader from "@std/internal/encoding/csv_reader.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // Delimiter and line ending for parsing or writing CSV, and the row and cell bounds
@@ -34,8 +35,8 @@ fn open_reader(hold text &String, options &CsvOptions) Reader! {
 // A CRLF inside a quoted cell reads as LF, so a cell holds one newline spelling
 // whatever the file's line ending was.
 export fn parse(text &String, options &CsvOptions = CsvOptions()) List[List[String]]! {
-	rows_budget := budget(options.max_rows)
-	cells_budget := budget(options.max_cells)
+	rows_budget := (options.max_rows or NO_POS)
+	cells_budget := (options.max_cells or NO_POS)
 	var reader = open_reader(text, options)?
 	var rows = List[List[String]]()
 	var cells UInt = 0
@@ -69,8 +70,8 @@ export fn each_cell(
 	f fn(UInt, UInt, &String) Void,
 	options &CsvOptions = CsvOptions()
 ) Void! {
-	rows_budget := budget(options.max_rows)
-	cells_budget := budget(options.max_cells)
+	rows_budget := (options.max_rows or NO_POS)
+	cells_budget := (options.max_cells or NO_POS)
 	var reader = open_reader(text, options)?
 	var rows UInt = 0
 	var cells UInt = 0
@@ -87,14 +88,6 @@ export fn each_cell(
 		cells += count
 		rows += 1
 	}
-}
-
-// The budget as a count: no budget is the largest `UInt`.
-fn budget(limit UInt?) UInt {
-	value := limit
-	if value != null { return value }
-
-	return 18446744073709551615
 }
 
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
@@ -301,7 +294,7 @@ export fn csv_rows(
 export fn stringify(
 	rows &List[List[String]], options &CsvOptions = CsvOptions(), max_bytes UInt? = null
 ) String! {
-	limit := budget(max_bytes)
+	limit := (max_bytes or NO_POS)
 	check_options(options)?
 
 	var out = ""

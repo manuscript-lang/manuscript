@@ -41,6 +41,16 @@ export extern fn msstd_fs_file_stat_raw(file NativeFile) MsFsStatRaw!
 // Copies the file's name into `buf` and returns its length.
 export extern fn ms_fs_file_name_text(file NativeFile, buf Ptr[UInt8], cap UInt) UInt
 
+// The `op` of `msstd_fs_file_op`; the runtime's `FILE_OP_*` in runtime/std/fs_shared.h.
+export FILE_OP_TRUNCATE Int := 0
+export FILE_OP_SYNC Int := 1
+export FILE_OP_DATA_SYNC Int := 2
+export FILE_OP_TRY_LOCK Int := 3
+export FILE_OP_UNLOCK Int := 4
+export FILE_OP_CHMOD Int := 5
+export FILE_OP_CHOWN Int := 6
+export FILE_OP_SEEK Int := 7
+
 export extern fn msstd_fs_file_op(file NativeFile, op, a, b Int) Int!
 
 export extern fn msstd_fs_file_set_times(
@@ -76,6 +86,17 @@ export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
 export extern fn msstd_fs_exists(path String, follow Bool) Int!
 
 export extern fn msstd_fs_scandir_typed(path Bytes) List[MsFsDirEntry]!
+
+// The `op` of `msstd_fs_path_op`; the runtime's `J_*` in runtime/std/fs_shared.h.
+export PATH_OP_MKDIR Int := 0
+export PATH_OP_REMOVE Int := 1
+export PATH_OP_RENAME Int := 2
+export PATH_OP_LINK Int := 3
+export PATH_OP_SYMLINK Int := 4
+export PATH_OP_CHMOD Int := 5
+export PATH_OP_ACCESS Int := 6
+export PATH_OP_CHOWN Int := 7
+export PATH_OP_TRUNCATE Int := 8
 
 export extern fn msstd_fs_path_op(
 	op Int, path, other Bytes, a, b Int, follow Bool

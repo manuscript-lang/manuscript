@@ -6,7 +6,6 @@ import (
 
 	msstd_net_codecs_ready, msstd_net_set_ip_codecs from "@std/internal/abi/net.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_csize from "@std/internal/c/int.ms",
 	memcpy from "@std/internal/c/memory.ms",
 	hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
 )
@@ -441,7 +440,7 @@ fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
 
 	norm := ip_normalize(parsed)
 	packed := pack_addr_bytes(norm.v6, 0, norm.bytes)
-	void memcpy(out18, bytes_ptr(packed), to_csize(18))
+	void memcpy(out18, bytes_ptr(packed), 18)
 	return 1
 }
 
@@ -453,7 +452,7 @@ fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
 	if parsed == null { return 0 }
 
 	packed := pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
-	void memcpy(out18, bytes_ptr(packed), to_csize(18))
+	void memcpy(out18, bytes_ptr(packed), 18)
 	return 1
 }
 
@@ -462,7 +461,7 @@ fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	n := tb.length()
 	if n == 0 or n > 64 { return 0 }
 
-	void memcpy(out64, bytes_ptr(tb), to_csize(n))
+	void memcpy(out64, bytes_ptr(tb), n)
 	return (n.to_int() or 0).to_int32() or 0
 }
 
@@ -471,7 +470,7 @@ fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
 	n := tb.length()
 	if n == 0 or n > 64 { return 0 }
 
-	void memcpy(out64, bytes_ptr(tb), to_csize(n))
+	void memcpy(out64, bytes_ptr(tb), n)
 	return (n.to_int() or 0).to_int32() or 0
 }
 

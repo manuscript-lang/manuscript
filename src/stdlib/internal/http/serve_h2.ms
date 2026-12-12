@@ -21,7 +21,6 @@ import (
 	msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	H2Session, MsH2Event from "@std/internal/abi/types.ms",
-	to_csize from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	h2_events,
 	h2_recv,
@@ -72,7 +71,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	if rc == null or ng == null { return }
 
 	ev_sid := ev.stream_id
-	raw := ms_alloc_zeroed(to_csize(c_size[H2Stream]()))
+	raw := ms_alloc_zeroed(c_size[H2Stream]())
 	ended := if ev.end_stream != 0 { 1 } else { 0 }
 	sp Ptr[H2Stream] := raw
 	sp.write(H2Stream(
@@ -163,7 +162,7 @@ fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[H2Session]? {
 
 // Allocates the connection state and starts its writer task, or returns null.
 fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn]? {
-	raw := ms_alloc_zeroed(to_csize(c_size[H2Conn]()))
+	raw := ms_alloc_zeroed(c_size[H2Conn]())
 	cptr Ptr[H2Conn] := raw
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	out_tok := ms_token_new(0)

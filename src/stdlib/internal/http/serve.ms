@@ -18,12 +18,11 @@ import (
 	MS_STATUS_OK from "@std/internal/http/serve_types.ms",
 	net_listen_plain from "@std/internal/net/rt.ms",
 	TlsCtxGuard, tls_build_ctx from "@std/internal/net/tls.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 DEFAULT_HEADER_BYTES UInt := 1048576
-// No limit.
-NO_LIMIT UInt := 18446744073709551615
 
 export fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
@@ -99,8 +98,8 @@ export fn http_serving_new(
 	tls_guard := build_tls(config.tls)?
 	listener := net_listen_plain(address)?
 	return msstd_serve_rt_new(
-		listener, config.max_requests or NO_LIMIT, config.max_body_bytes or NO_LIMIT,
-		config.max_response_bytes or NO_LIMIT,
+		listener, config.max_requests or NO_POS, config.max_body_bytes or NO_POS,
+		config.max_response_bytes or NO_POS,
 		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
 		duration_ns(config.grace, 0), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
 	)

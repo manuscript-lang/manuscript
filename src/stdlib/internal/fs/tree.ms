@@ -7,7 +7,6 @@ import (
 	fs_canonicalize from "@std/internal/fs/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs/ops.ms",
 	FS_MAX_DEPTH,
-	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_clean,
 	bytes_dirname,
@@ -25,6 +24,7 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
@@ -366,8 +366,8 @@ fn run_glob_walk(
 	options &GlobOptions,
 	exclude &(fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
-	max_entries := options.max_entries or LIMIT_UNBOUNDED
-	max_results := options.max_results or LIMIT_UNBOUNDED
+	max_entries := options.max_entries or NO_POS
+	max_results := options.max_results or NO_POS
 	patterns := compile_pattern_list(options.patterns)?
 	excluded := compile_pattern_list(options.exclude)?
 	if path.is_empty() { return error(invalid_input()) }

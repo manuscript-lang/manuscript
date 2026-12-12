@@ -36,6 +36,7 @@ import (
 	swap_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
+	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 // Writes each header in insertion order, one line per value.
@@ -310,7 +311,7 @@ export fn try_write_h1_error(
 export fn write_h1_body(box_ptr Ptr[ServeEx], hold data &Bytes) Void! {
 	var box = box_ptr.read()
 	slots := box.slots
-	if slots == null { return error(Error("closed", kind: "EBADF")) }
+	if slots == null { return error(resource_closed()) }
 	if box.response_started == 0 { return flush_h1_first(box_ptr, data, null) }
 	if data.is_empty() { return ok() }
 
