@@ -78,6 +78,11 @@ MsTy body_simd_unary(Body *body, const MsExpr *expr, MsTy value) {
   const MsUnaryOp op = (MsUnaryOp)expr->op;
   const char *method = ms_simd_unary_method(op);
   if (method == NULL) return MS_TY_NONE;
+  const MsTyTable *types = &body->program->types;
+  if (op == MS_U_NOT && ms_ty_builtin(types, ms_ty_args(types, value)[0]) != MS_BUILTIN_Bool) {
+    if (!body->quiet) ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "not requires Bool lanes, found %T; flip the bits of integer lanes with `~`", value);
+    return value;
+  }
   if (!lanes_allow(body, value, method) && !body->quiet) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
                      "the unary operator is the vector method `%s`, which %T does not have: see `ms search Simd.%s` for the lane types it takes",

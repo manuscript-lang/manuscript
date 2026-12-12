@@ -12,6 +12,7 @@ fn main() Void {
 	print(a << 2)
 	print(1 + a)
 	print(a % a)
+	print(not x)
 	print(-Simd[UInt8, 4](fill: 1))
 	print(Simd[Bool, 4](fill: true) + Simd[Bool, 4](fill: true))
 }
