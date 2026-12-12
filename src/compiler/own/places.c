@@ -146,3 +146,26 @@ bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to) {
   ms_walk_block(&(MsVisitor){.ctx = &span, .stmt = span_loop}, body);
   return span.found;
 }
+
+/* `p` when `value` is `p.read()` of a C struct through a named `Ptr` or `ConstPtr`: the binding borrows C memory. */
+const MsExpr *ms_own_c_read_pointer(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value) {
+  const MsExpr *callee = value->kind == MS_E_CALL ? value->u.call.callee : NULL;
+  if (callee == NULL || callee->kind != MS_E_MEMBER || !ms_own_is_name(callee->u.member.left) ||
+      !ms_span_is_text(ms_names_span(program->names, callee->u.member.name), "read") ||
+      ms_ty_kind(&program->types, ms_facts_type(facts, value->id)) != MS_TY_TYPE) {
+    return NULL;
+  }
+  MsTy pointer = ms_facts_type(facts, callee->u.member.left->id);
+  if (ms_ty_is(&program->types, pointer, MS_BUILTIN_Nullable)) pointer = ms_ty_args(&program->types, pointer)[0];
+  return ms_ty_is(&program->types, pointer, MS_BUILTIN_Ptr) || ms_ty_is(&program->types, pointer, MS_BUILTIN_ConstPtr)
+             ? callee->u.member.left : NULL;
+}
+
+/* Whether `value` names a place rather than building a value that holds borrows (`text.split("\n")`). */
+bool ms_own_names_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *value) {
+  value = value != NULL ? ms_own_strip_try(value) : NULL;
+  if (value == NULL) return false;
+  MsExpr *left = NULL, *index = NULL;
+  if (value->kind == MS_E_NAME || value->kind == MS_E_MEMBER || ms_expr_index(value, &left, &index)) return true;
+  return value->kind == MS_E_CALL && ms_own_call_is_place(program, facts, value);
+}
