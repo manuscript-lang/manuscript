@@ -13,7 +13,7 @@
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
 
 static const char kMain[] =
-    "import arguments from \"@std/os/env.ms\"\n\nfn main() Void {\n\tprint(f\"Arguments: {arguments().length()}\")\n}\n";
+    "import args from \"@std/os/process.ms\"\n\nfn main() Void {\n\tprint(f\"Arguments: {args().length()}\")\n}\n";
 static const char kTest[] =
     "import expect_equal from \"@std/test/test.ms\"\n\ntest \"arithmetic\" {\n\texpect_equal(2 + 3, 5)?\n}\n";
 static const char kLib[] = "export fn greeting(name &String) String => f\"Hello, {name}\"\n";

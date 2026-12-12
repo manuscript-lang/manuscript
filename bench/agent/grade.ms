@@ -6,8 +6,8 @@
 // each other under /tests, keeping their relative layout.
 import (
 	parse, stringify from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
 	create_directory, write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	count_workspace from "./core/codetokens.ms",
 	Case from "./core/model.ms",
@@ -32,7 +32,7 @@ type Detail {
 }
 
 fn main() Void {
-	args := arguments()
+	args := args()
 	cases := parse[List[Case]](must_read(args[0])).get_or([])
 	build := args[1].clone()
 	run := args[2].clone()

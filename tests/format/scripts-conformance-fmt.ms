@@ -4,9 +4,8 @@
 import (
 	parse from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
 	GlobOptions, glob from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run from "@std/os/process.ms",
 	expect_equal,
 	expect_false,
 	expect_true,
@@ -183,7 +182,7 @@ fn check_output(status Int, text &String) Void! {
 }
 
 export fn main() Int {
-	match run_conformance(arguments()) {
+	match run_conformance(args()) {
 		ok(_) => return 0
 		error(cause) => {
 			void stdout().write(f"{cause.message}\n")

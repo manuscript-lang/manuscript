@@ -19,7 +19,6 @@ import (
 	fs_scandir_names,
 	fs_stat from "@std/internal/fs/ops.ms",
 	FS_MAX_DEPTH,
-	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_dirname,
 	bytes_is_absolute,
@@ -30,6 +29,7 @@ import (
 	same_file,
 	valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs/path.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	already_exists,
 	invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
@@ -367,8 +367,8 @@ fn run_copy(source, destination &String, options &CopyOptions) Void! {
 	resolved_dst := resolve_destination(dst_bytes)?
 	if bytes_within_path(canon_src, resolved_dst) { return error(invalid_input()) }
 
-	max_entries := options.max_entries or LIMIT_UNBOUNDED
-	max_bytes := options.max_bytes or LIMIT_UNBOUNDED
+	max_entries := options.max_entries or NO_POS
+	max_bytes := options.max_bytes or NO_POS
 	var copier = Copier(
 		entries: max_entries, bytes: max_bytes, destination: resolved_dst, ancestors: []
 	)

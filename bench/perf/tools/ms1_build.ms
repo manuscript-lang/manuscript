@@ -18,8 +18,8 @@
 // `ms run bench/perf/tools/ms1_build.ms -- [compiler] [samples]`, where the compiler
 // defaults to $MS and the samples to 1; the table is the median seconds.
 import (
-	arguments from "@std/os/env.ms",
 	remove from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	env,
@@ -81,7 +81,7 @@ fn sample(compiler, build_type, output &String) List[Float]! {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	compiler := if args.length() > 0 { absolute(args[0]) } else { ms_binary() }
 	samples := if args.length() > 1 { args[1].parse_int() or 1 } else { 1 }
 	output := absolute(f"{env("TMPDIR", "/tmp")}/ms1-build-bench")

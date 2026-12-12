@@ -4,7 +4,7 @@
 // ms: allow_effect std.fs.write
 
 import (
-	set_environment from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	create_directory,
 	list,
 	move,
@@ -39,7 +39,7 @@ fn project_with_package(root, library &String) String! {
 	create_directory(cache.clone(), true)?
 	move(staging, lexical_path(cache.clone()).join([hash.clone()]).text)?
 	write_file(f"{lexical_path(cache.clone()).join([hash.clone()]).text}.index", index).wait()?
-	set_environment("MS_PACKAGE_CACHE", cache)?
+	set_env("MS_PACKAGE_CACHE", cache)?
 
 	project := lexical_path(root.clone()).join(["app"]).text
 	create_directory(lexical_path(project.clone()).join(["src"]).text, true)?

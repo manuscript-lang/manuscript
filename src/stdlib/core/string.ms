@@ -55,25 +55,18 @@ fn hold String.cut_suffix(suffix &String) &String? {
 	return null
 }
 
+TRUE_WORDS List[String] := ["true", "t", "1", "yes", "on"]
+FALSE_WORDS List[String] := ["false", "f", "0", "no", "off"]
+
 // Parses a boolean after trimming whitespace and ignoring case. `true`, `t`, `1`,
 // `yes` and `on` give true; `false`, `f`, `0`, `no` and `off` give false. Anything
 // else is `null`.
 fn String.parse_bool() Bool? {
 	word := self.trim().lower()
-	if is_true_word(word) { return true }
-	if is_false_word(word) { return false }
+	if TRUE_WORDS.contains(word) { return true }
+	if FALSE_WORDS.contains(word) { return false }
 
 	return null
-}
-
-fn is_true_word(word &String) Bool {
-	return word == "true" or word == "t" or word == "1" or word == "yes" or word == "on"
-}
-
-fn is_false_word(word &String) Bool {
-	return (
-		word == "false" or word == "f" or word == "0" or word == "no" or word == "off"
-	)
 }
 
 // The text before and after the first (or last) separator, as returned by
@@ -94,11 +87,7 @@ fn String.split_once(separator &String) SplitParts? {
 	at := self.index_of(separator)
 	if at == null { return null }
 
-	cut := at
-	return SplitParts(
-		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone()
-	)
+	return split_at(self, at, separator.length())
 }
 
 // Splits at the last exact separator. Returns `null` when the separator is empty or
@@ -110,10 +99,13 @@ fn String.rsplit_once(separator &String) SplitParts? {
 	at := self.last_index_of(separator)
 	if at == null { return null }
 
-	cut := at
+	return split_at(self, at, separator.length())
+}
+
+fn split_at(text &String, at, width UInt) SplitParts {
 	return SplitParts(
-		before: self.view(0, cut).clone(),
-		after: self.view(cut + separator.length(), self.length()).clone()
+		before: text.view(0, at).clone(),
+		after: text.view(at + width, text.length()).clone()
 	)
 }
 

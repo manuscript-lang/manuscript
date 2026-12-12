@@ -5,7 +5,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	parse from "@std/data/json.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	TY_ERROR_VAL,
@@ -213,7 +213,7 @@ test "cl_abi C-ABI layouts match runtime structs" {
 }
 
 test "emit_cranelift_object emits valid object for aggregates and runtime" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -300,7 +300,7 @@ test "exact float literal parsing avoids ULP drift" {
 }
 
 test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -347,7 +347,7 @@ test "emit_cranelift_object_with_debug emits DWARF .debug_line section" {
 }
 
 test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promise" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -382,7 +382,7 @@ test "MsTypeDesc registers distinct descriptors for Nullable, Result, and Promis
 }
 
 test "MOP_CAST lowers all float conversions cleanly" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -410,7 +410,7 @@ test "MOP_CAST lowers all float conversions cleanly" {
 }
 
 test "interface thunk with narrow var scalar param lowers cleanly" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -482,7 +482,7 @@ test "interface thunk with narrow var scalar param lowers cleanly" {
 }
 
 test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
-	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	cl_lib := env_vars().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
 	if cl_lib.is_empty() { return }
 
 	var f = mir_func_new(
@@ -514,7 +514,7 @@ test "emits MOP_STR_JOIN and MOP_STR_JOIN_GROW in Cranelift" {
 }
 
 test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
-	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	cl_lib := env_vars().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
 	if cl_lib.is_empty() { return }
 
 	rec_ty := MIR_TY_STRUCT_BASE
@@ -550,7 +550,7 @@ test "emits drop and copy glue for structs, enums, and nullables in Cranelift" {
 }
 
 test "emits described externs with raw-record flattening and result_in_place" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -660,7 +660,7 @@ test "Float32 literals round once directly to binary32 in Cranelift" {
 	tiny := parse[Float32]("7.0064923216240854e-46")?
 	expect_equal(tiny.to_float64(), 1.401298464324817e-45)?
 
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -704,7 +704,7 @@ test "inline enum uses 8-byte discriminant layout matching LLVM and MsShape" {
 }
 
 test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits and reordering" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)
@@ -786,7 +786,7 @@ test "emit_cl_cgu keeps unaffected per-file object byte-identical across edits a
 }
 
 test "emits block parameters and edge arguments in Cranelift" {
-	cl_lib := environment().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
+	cl_lib := env_vars().get_or(Map[String, String]()).get("MS_CRANELIFT") or ""
 	if cl_lib.is_empty() { return }
 
 	obj_res := emit_cranelift_object(cl_lib, sum_loop_module())
@@ -795,7 +795,7 @@ test "emits block parameters and edge arguments in Cranelift" {
 }
 
 test "emit_cl_object reuses slots across many block-local and cross-block sret temporaries" {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	cl_lib := (
 		env.get("MS_CRANELIFT") or ".artifacts/bootstrap/ms/lib/ms/lib/libcranelift.so"
 	)

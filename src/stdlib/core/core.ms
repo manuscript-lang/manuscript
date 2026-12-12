@@ -418,32 +418,32 @@ fn String.to_string() String {
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
 fn String.pad_start(target_length UInt, padding &String = " ") String {
-	if target_length == 0 or padding.is_empty() { return self.clone() }
+	fill := padding_for(self, target_length, padding)
+	if fill.is_empty() { return self.clone() }
 
-	scalars := self.scalar_length()
-	if target_length <= scalars { return self.clone() }
-
-	missing := target_length - scalars
-	if padding.length() == 1 {
-		return padding.repeat(missing) + self
-	}
-
-	return padding_multi(padding, missing) + self
+	return fill + self
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
 fn String.pad_end(target_length UInt, padding &String = " ") String {
-	if target_length == 0 or padding.is_empty() { return self.clone() }
+	fill := padding_for(self, target_length, padding)
+	if fill.is_empty() { return self.clone() }
 
-	scalars := self.scalar_length()
-	if target_length <= scalars { return self.clone() }
+	return self + fill
+}
+
+// The text that brings `text` up to `target_length` scalars: empty when it is already
+// that long.
+fn padding_for(text &String, target_length UInt, padding &String) String {
+	if target_length == 0 or padding.is_empty() { return "" }
+
+	scalars := text.scalar_length()
+	if target_length <= scalars { return "" }
 
 	missing := target_length - scalars
-	if padding.length() == 1 {
-		return self + padding.repeat(missing)
-	}
+	if padding.length() == 1 { return padding.repeat(missing) }
 
-	return self + padding_multi(padding, missing)
+	return padding_multi(padding, missing)
 }
 
 fn padding_multi(padding &String, missing UInt) String {
@@ -492,17 +492,17 @@ fn Float32.clone() Float32 {
 	return self
 }
 
-// Returns the value itself: a Int8 copies by value.
+// Returns the value itself: an Int8 copies by value.
 fn Int8.clone() Int8 {
 	return self
 }
 
-// Returns the value itself: a Int16 copies by value.
+// Returns the value itself: an Int16 copies by value.
 fn Int16.clone() Int16 {
 	return self
 }
 
-// Returns the value itself: a Int32 copies by value.
+// Returns the value itself: an Int32 copies by value.
 fn Int32.clone() Int32 {
 	return self
 }

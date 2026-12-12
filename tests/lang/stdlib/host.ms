@@ -2,11 +2,12 @@
 // conform: phase=test
 import (
 	lines from "@std/io/steps.ms",
-	arguments, environment, set_environment from "@std/os/env.ms",
+	env, env_vars, set_env, unset_env from "@std/os/env.ms",
 	CommandOutput,
 	RunOptions,
 	SpawnOptions,
 	Stdio,
+	args,
 	process_info,
 	run,
 	spawn from "@std/os/process.ms",
@@ -21,13 +22,12 @@ import (
 )
 
 test "CLI test roots have empty arguments and host metadata agrees" {
-	expect_false(not arguments().is_empty())?
+	expect_false(not args().is_empty())?
 
 	info := system_info()
 	expect_false(
 		(
-			info.cpu_count <= 0
-			or info.os.length() == 0
+			info.cpu_count <= 0 or info.os.length() == 0
 			or info.architecture.length() == 0
 		)
 	)?
@@ -35,8 +35,7 @@ test "CLI test roots have empty arguments and host metadata agrees" {
 	process := process_info()?
 	expect_false(
 		(
-			process.pid <= 0
-			or process.os != info.os
+			process.pid <= 0 or process.os != info.os
 			or process.architecture != info.architecture
 		)
 	)?
@@ -48,10 +47,14 @@ test "CLI test roots have empty arguments and host metadata agrees" {
 
 test "process environment reflects live changes" {
 	name := "MANUSCRIPT_STDLIB_CONFORMANCE"
-	before := (environment()?).get(name)
-	set_environment(name, "stdlib")?
-	expect_equal((environment()?).get(name), "stdlib")?
-	set_environment(name, before)?
+	set_env(name, "stdlib")?
+	expect_equal(env(name), "stdlib")?
+	expect_equal((env_vars()?).get(name), "stdlib")?
+	unset_env(name)?
+	expect_equal(env(name), null)?
+	expect_false((env_vars()?).contains(name))?
+	expect_equal(set_env("", "x").err().kind.clone() or "", "EINVAL")?
+	expect_equal(unset_env("A=B").err().kind.clone() or "", "EINVAL")?
 }
 
 test "subprocess validation returns expected domain errors" {
@@ -59,22 +62,18 @@ test "subprocess validation returns expected domain errors" {
 	expect_equal(run("", [], RunOptions(input: "".to_bytes())).wait(), invalid)?
 
 	missing := run(
-		"manuscript-nonexistent-command-stdlib",
-		[],
-		RunOptions(input: "".to_bytes()),
+		"manuscript-nonexistent-command-stdlib", [], RunOptions(input: "".to_bytes())
 	).wait()
 	expect_equal(missing.err().kind, "ENOENT")?
 	expect_equal(
-		missing.err().message,
-		"not found: manuscript-nonexistent-command-stdlib",
+		missing.err().message, "not found: manuscript-nonexistent-command-stdlib"
 	)?
 }
 
 test "subprocess streams that are not piped are closed" {
 	child := spawn(
-		"sh",
-		["-c", "cat; echo done >&2"],
-		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null),
+		"sh", ["-c", "cat; echo done >&2"],
+		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null)
 	)?
 	expect_equal((child.wait()?), 0)?
 
@@ -108,16 +107,14 @@ test "run and spawn pass the environment to the child" {
 	env.add("MS_CHILD_VALUE", "from-parent")
 
 	output := run(
-		"sh",
-		["-c", "printf %s \"$MS_CHILD_VALUE\""],
-		RunOptions(input: "".to_bytes(), env: env.clone()),
+		"sh", ["-c", "printf %s \"$MS_CHILD_VALUE\""],
+		RunOptions(input: "".to_bytes(), env: env.clone())
 	).wait()?
 	expect_equal(output.stdout, "from-parent".to_bytes())?
 
 	child := spawn(
-		"sh",
-		["-c", "printf %s \"$MS_CHILD_VALUE\" >&2"],
-		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null, env: env),
+		"sh", ["-c", "printf %s \"$MS_CHILD_VALUE\" >&2"],
+		SpawnOptions(stdin: Stdio.Null, stdout: Stdio.Null, env: env)
 	)?
 	expect_equal((child.wait()?), 0)?
 

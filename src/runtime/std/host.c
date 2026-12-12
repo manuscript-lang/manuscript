@@ -130,6 +130,29 @@ uint8_t ms_host_env_is_set(const MsString *name) {
   return rc == 0 || rc == UV_ENOBUFS;
 }
 
+/* Copies variable `name` into `dst` and returns its length plus one (more than `cap` + 1 when it did not fit), or 0 when
+ * it is unset. Manuscript builds the `String`, so a value that is not UTF-8 is its to reject. */
+uint64_t ms_host_env_text(const MsString *name, uint8_t *dst, uint64_t cap) {
+  char *key = c_text(name);
+  size_t capacity = TEXT_START, size = TEXT_START;
+  char *buffer = ms_alloc(capacity);
+  int rc = uv_os_getenv(key, buffer, &size);
+  while (rc == UV_ENOBUFS && size > capacity) {
+    capacity = size;
+    ms_free(buffer);
+    buffer = ms_alloc(capacity);
+    rc = uv_os_getenv(key, buffer, &size);
+  }
+  ms_free(key);
+  uint64_t result = 0;
+  if (rc == 0) {
+    result = (uint64_t)size + 1;
+    if (size <= cap && size > 0) memcpy(dst, buffer, size);
+  }
+  ms_free(buffer);
+  return result;
+}
+
 uint8_t ms_host_set_env(const MsString *name, const MsString *value, MsErr *err) {
   char *key = c_text(name), *text = c_text(value);
   const int rc = uv_os_setenv(key, text);

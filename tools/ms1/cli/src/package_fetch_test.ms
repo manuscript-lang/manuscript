@@ -5,7 +5,7 @@
 // ms: allow_effect std.process.run
 
 import (
-	set_environment from "@std/os/env.ms",
+	set_env, unset_env from "@std/os/env.ms",
 	create_directory, remove, temporary_directory, write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
@@ -42,7 +42,7 @@ fn make_repository(root &String) String! {
 
 test "a tag is listed, fetched, hashed and stored in the cache" {
 	root := temporary_directory("ms-fetch-")?
-	set_environment("MS_PACKAGE_CACHE", lexical_path(root.clone()).join(["cache"]).text)?
+	set_env("MS_PACKAGE_CACHE", lexical_path(root.clone()).join(["cache"]).text)?
 
 	url := f"file://{make_repository(root.clone())?}"
 	remote := git_remote()
@@ -58,6 +58,6 @@ test "a tag is listed, fetched, hashed and stored in the cache" {
 	again := (remote.fetch)(url.clone(), "v1.0.0", fetched.entry.clone(), false)?
 	expect_equal(again.entry.sha256, fetched.entry.sha256)?
 	expect_true((remote.fetch)(url.clone(), "v9.9.9", null, false).is_error())?
-	set_environment("MS_PACKAGE_CACHE", null)?
+	unset_env("MS_PACKAGE_CACHE")?
 	remove(root, true)?
 }

@@ -18,9 +18,8 @@
 // Needs valgrind on the PATH. Usage: ms run tools/perf-counts.ms [-- --update]
 import (
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	read_file, temporary, write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	env, tool_ms from "./lib.ms",
@@ -198,7 +197,7 @@ fn check_target(
 fn main() Int {
 	root := working_directory().get()
 	ms := tool_ms(root.clone())
-	update := arguments().contains("--update")
+	update := args().contains("--update")
 	path := f"{root}/{COUNTS}"
 	known := committed(path.clone())
 	scratch := temporary("ms-perf-counts-").get()

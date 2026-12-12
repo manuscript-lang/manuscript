@@ -14,8 +14,8 @@
 // fixtures directory (default tests; only lang, diagnostics and format hold fixtures).
 import (
 	JsonValue, parse from "@std/data/json.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, write_file from "@std/os/fs.ms",
+	args, working_directory from "@std/os/process.ms",
 
 	Args, has, one, parse_args from "./conform/args.ms",
 	Fixture,
@@ -294,7 +294,7 @@ fn run_command(command, root, corpus &String, filter &Filter, args &Args) Int {
 }
 
 fn main() Int {
-	words := arguments().map(word => word.clone())
+	words := args().map(word => word.clone())
 	stop := parse_command(words.clone())
 	if stop != null { return stop }
 

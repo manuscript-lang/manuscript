@@ -9,8 +9,8 @@
 // Usage: ms run bench/perf/tools/programs.ms [-- repeats]; MS, GO, RUSTC pick tools;
 // BENCH_OUTPUT keeps binaries, input and raw samples.
 import (
-	arguments from "@std/os/env.ms",
 	CopyOptions, copy, create_directory, temporary, write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	build_go,
@@ -73,7 +73,7 @@ fn run(work &String, n Int) String! {
 
 fn main() Int {
 	var n = 7
-	args := arguments()
+	args := args()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {

@@ -3,6 +3,7 @@ import (
 	list_ptr from "@std/c.ms",
 	FileEvent, FileEventKind from "@std/os/fs.ms",
 
+	FILE_OP_SEEK,
 	ms_fs_file_name_text,
 	ms_fs_file_read_whole,
 	ms_fs_path_into,
@@ -67,8 +68,6 @@ export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
 	raw := ms_fs_file_read_whole(file, max_bytes)?
 	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
 }
-
-export FILE_OP_SEEK Int := 7
 
 export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)

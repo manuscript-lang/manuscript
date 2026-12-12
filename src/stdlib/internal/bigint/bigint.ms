@@ -36,24 +36,12 @@ import (
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
 	memset from "@std/internal/c/memory.ms",
-	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	Bignum from "@std/internal/runtime/math.ms",
 )
 
 MAX_BITS := 16777216
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
-
-export fn einval[T]() T! {
-	return error(invalid_input())
-}
-
-export fn eoverflow[T]() T! {
-	return error(limit_exceeded())
-}
-
-export fn ebadmsg[T]() T! {
-	return error(invalid_data())
-}
 
 fn bn_ok(ok Bool) Void {
 	c0 CInt := 0
@@ -313,10 +301,10 @@ export fn msstd_bigint_gcd(a, b &BigInt) BigInt {
 
 export fn msstd_bigint_pow_mod(a, exp, mod &BigInt) BigInt! {
 	ce := msstd_big_bn(exp)
-	if ce != null and BN_is_negative(ce).to_int() != 0 { return einval() }
+	if ce != null and BN_is_negative(ce).to_int() != 0 { return error(invalid_input()) }
 
 	cm := msstd_big_bn(mod)
-	if cm == null or BN_is_negative(cm).to_int() != 0 { return einval() }
+	if cm == null or BN_is_negative(cm).to_int() != 0 { return error(invalid_input()) }
 
 	ctx := msstd_bn_ctx()
 	base := bn_new()
@@ -361,12 +349,12 @@ export fn msstd_bigint_bit_not(hold a &BigInt) BigInt {
 }
 
 export fn msstd_bigint_divide(hold a, b &BigInt) BigInt! {
-	if msstd_big_sign(b) == 0 { return einval() }
+	if msstd_big_sign(b) == 0 { return error(invalid_input()) }
 	return ok(a / b)
 }
 
 export fn msstd_bigint_remainder(hold a, b &BigInt) BigInt! {
-	if msstd_big_sign(b) == 0 { return einval() }
+	if msstd_big_sign(b) == 0 { return error(invalid_input()) }
 	return ok(a % b)
 }
 
@@ -379,7 +367,7 @@ export fn msstd_bigint_lcm(hold a, b &BigInt) BigInt {
 
 export fn msstd_bigint_sqrt(hold a &BigInt) BigInt! {
 	s := msstd_big_sign(a)
-	if s < 0 { return einval() }
+	if s < 0 { return error(invalid_input()) }
 	if s == 0 { return ok(msstd_bigint_from_int(0)) }
 
 	var x = msstd_big_lshift(msstd_bigint_from_int(1), (msstd_big_bits(a) + 1) / 2)
@@ -489,16 +477,16 @@ fn exceeds_log2_limit(hold a &BigInt, bits, exponent Int) Bool {
 }
 
 export fn msstd_bigint_pow(hold a &BigInt, exponent Int) BigInt! {
-	if exponent < 0 { return einval() }
+	if exponent < 0 { return error(invalid_input()) }
 	if exponent == 0 { return ok(msstd_bigint_from_int(1)) }
 
 	bits := msstd_big_bits(a)
 	if exponent == 1 or bits <= 1 { return pow_degenerate(a, bits, exponent) }
 	if msstd_big_is_pow2(a) != 0 { return pow_of_two(a, bits, exponent) }
-	if exceeds_log2_limit(a, bits, exponent) { return eoverflow() }
+	if exceeds_log2_limit(a, bits, exponent) { return error(limit_exceeded()) }
 
 	res := pow_by_squaring(a, exponent)
-	if msstd_big_bits(res) > MAX_BITS { return eoverflow() }
+	if msstd_big_bits(res) > MAX_BITS { return error(limit_exceeded()) }
 
 	return ok(res)
 }
@@ -521,7 +509,7 @@ fn pow_by_squaring(a &BigInt, exponent Int) BigInt {
 // `a` to the `exponent` when `a` is 0, 1 or -1 or the exponent is 1.
 fn pow_degenerate(hold a &BigInt, bits, exponent Int) BigInt! {
 	if exponent == 1 {
-		if bits > MAX_BITS { return eoverflow() }
+		if bits > MAX_BITS { return error(limit_exceeded()) }
 		return ok(a.clone())
 	}
 
@@ -534,24 +522,24 @@ fn pow_degenerate(hold a &BigInt, bits, exponent Int) BigInt! {
 // `a` to the `exponent` when `a` is a power of two: a shift.
 fn pow_of_two(hold a &BigInt, bits, exponent Int) BigInt! {
 	k := bits - 1
-	if exponent > (MAX_BITS - 1) / k { return eoverflow() }
+	if exponent > (MAX_BITS - 1) / k { return error(limit_exceeded()) }
 
 	mag := msstd_big_lshift(msstd_bigint_from_int(1), k * exponent)
 	return ok(if msstd_big_sign(a) < 0 and (exponent & 1) != 0 { -mag } else { mag })
 }
 
 export fn msstd_bigint_shift_left(hold a &BigInt, count Int) BigInt! {
-	if count < 0 { return einval() }
+	if count < 0 { return error(invalid_input()) }
 	if msstd_big_sign(a) == 0 { return ok(msstd_bigint_from_int(0)) }
 
 	bits := msstd_big_bits(a)
-	if count > MAX_BITS or bits + count > MAX_BITS { return eoverflow() }
+	if count > MAX_BITS or bits + count > MAX_BITS { return error(limit_exceeded()) }
 
 	return ok(msstd_big_lshift(a, count))
 }
 
 export fn msstd_bigint_shift_right(hold a &BigInt, count Int) BigInt! {
-	if count < 0 { return einval() }
+	if count < 0 { return error(invalid_input()) }
 
 	s := msstd_big_sign(a)
 	if s == 0 { return ok(msstd_bigint_from_int(0)) }

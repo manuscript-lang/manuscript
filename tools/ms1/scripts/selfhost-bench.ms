@@ -13,10 +13,9 @@ import (
 	Align, Table from "@std/cli/table.ms",
 	StringifyOptions, parse, stringify from "@std/data/json.ms",
 	stdout from "@std/io/io.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	exists, temporary from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	monotonic, seconds from "@std/time.ms",
 
 	env, exe, host, note from "./lib.ms",
@@ -69,9 +68,7 @@ fn absolutize(path &String) String {
 	cwd := working_directory()
 	if cwd.is_error() { return path.clone() }
 
-	return lexical_path(cwd.get()).resolve(
-		[path.clone()]
-	).get_or(lexical_path(path)).text
+	return lexical_path(cwd.get()).resolve([path.clone()]).get_or(path.clone())
 }
 
 fn first_existing(candidates &List[String]) String? {
@@ -593,5 +590,5 @@ export fn main() Int {
 		],
 		run: options => run_bench(options),
 	)
-	return cmd.execute(arguments())
+	return cmd.execute(args())
 }

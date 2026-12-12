@@ -5,8 +5,8 @@
 // The source of a bundled module, for a `manuscript-stdlib:` document: the editor's
 // text is not trusted, the module is what this executable ships.
 import (
-	working_directory from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
+	working_directory from "@std/os/process.ms",
 
 	find_stdlib_root, resolve_stdlib_import from "@project/stdlib.ms",
 )

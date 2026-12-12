@@ -21,7 +21,7 @@ import (
 	stderr,
 	stdin,
 	stdout_bytes from "@std/io/io.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	SpawnOptions, Stdio, Subprocess, process_info, spawn from "@std/os/process.ms",
 	Duration, monotonic from "@std/time.ms",
 
@@ -373,7 +373,7 @@ export fn supervise() Int {
 		return 1
 	}
 
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	var state = SupervisorState(
 		exe: info.get().executable.clone(), log: env.contains("MS_LSP_LOG")
 	)

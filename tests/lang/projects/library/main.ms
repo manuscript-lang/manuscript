@@ -1,6 +1,5 @@
 import (
 	uuid_v4 from "@std/data/uuid.ms",
-	arguments from "@std/os/env.ms",
 	OpenMode,
 	OpenOptions,
 	WatchOptions,
@@ -13,7 +12,7 @@ import (
 	watch,
 	write_file from "@std/os/fs.ms",
 	posix, windows from "@std/os/path.ms",
-	process_info from "@std/os/process.ms",
+	args, process_info from "@std/os/process.ms",
 	memory_usage, system_info from "@std/os/system.ms",
 	random_bytes, secure_int from "@std/random.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
@@ -99,7 +98,7 @@ fn exercise(path &String) Void! {
 }
 
 export fn main() Int {
-	path := arguments().get_or(index: 0, "")
+	path := args().get_or(index: 0, "")
 	if path == "" { return 2 }
 
 	match exercise(path: path) {

@@ -468,21 +468,11 @@ export fn zip_read(file &ZipFile, data &Bytes) Bytes! {
 // ---- writing ----
 
 fn put16(var out &BytesBuilder, v UInt) Void {
-	out.append(v.to_uint8_wrapping())
-	out.append((v >> 8).to_uint8_wrapping())
+	out.append_uint16_le(v.to_uint16_wrapping())
 }
 
 fn put32(var out &BytesBuilder, v UInt) Void {
-	put16(out, v & 65535)
-	put16(out, (v >> 16) & 65535)
-}
-
-fn put32_u32(var out &BytesBuilder, v UInt32) Void {
-	out.append_uint32_le(v)
-}
-
-fn put64(var out &BytesBuilder, v UInt) Void {
-	out.append_uint64_le(v)
+	out.append_uint32_le(v.to_uint32_wrapping())
 }
 
 fn put_zeros(var out &BytesBuilder, count UInt) Void {
@@ -545,11 +535,11 @@ fn put_descriptor(
 	var out &BytesBuilder, crc UInt32, compressed_size, size UInt, zip64 Bool
 ) Void {
 	put32(out, DATA_DESC_SIG)
-	put32_u32(out, crc)
+	out.append_uint32_le(crc)
 
 	if zip64 {
-		put64(out, compressed_size)
-		put64(out, size)
+		out.append_uint64_le(compressed_size)
+		out.append_uint64_le(size)
 	} else {
 		put32(out, compressed_size)
 		put32(out, size)
@@ -606,7 +596,7 @@ fn write_dir_record(var out &BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void
 	put16(out, r.method)
 	put16(out, 0)
 	put16(out, DOS_DATE)
-	put32_u32(out, r.crc)
+	out.append_uint32_le(r.crc)
 	put32(out, if big { U32_MAX } else { r.compressed_size })
 	put32(out, if big { U32_MAX } else { r.size })
 	put16(out, m.name.length())
@@ -616,7 +606,7 @@ fn write_dir_record(var out &BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void
 	put16(out, extra_len)
 	put16(out, 0)
 	put_zeros(out, 4)
-	put32_u32(out, r.attrs)
+	out.append_uint32_le(r.attrs)
 	put32(out, if r.offset > U32_MAX { U32_MAX } else { r.offset })
 	out.append_bytes(m.name)
 	put_extra(out)
@@ -624,9 +614,9 @@ fn write_dir_record(var out &BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void
 	if big {
 		put16(out, 1)
 		put16(out, 24)
-		put64(out, r.size)
-		put64(out, r.compressed_size)
-		put64(out, r.offset)
+		out.append_uint64_le(r.size)
+		out.append_uint64_le(r.compressed_size)
+		out.append_uint64_le(r.offset)
 	}
 }
 
@@ -637,18 +627,18 @@ fn write_end(var out &BytesBuilder, count, start, end_pos UInt) Void {
 
 	if records >= U16_MAX or size >= U32_MAX or offset >= U32_MAX {
 		put32(out, DIR64_END_SIG)
-		put64(out, DIR64_END_LEN - 12)
+		out.append_uint64_le(DIR64_END_LEN - 12)
 		put16(out, 45)
 		put16(out, 45)
 		put32(out, 0)
 		put32(out, 0)
-		put64(out, records)
-		put64(out, records)
-		put64(out, size)
-		put64(out, offset)
+		out.append_uint64_le(records)
+		out.append_uint64_le(records)
+		out.append_uint64_le(size)
+		out.append_uint64_le(offset)
 		put32(out, DIR64_LOC_SIG)
 		put32(out, 0)
-		put64(out, end_pos)
+		out.append_uint64_le(end_pos)
 		put32(out, 1)
 		records = U16_MAX
 		size = U32_MAX

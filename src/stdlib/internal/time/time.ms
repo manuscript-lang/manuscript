@@ -10,7 +10,6 @@ import (
 
 	ms_tzdata_at, ms_tzdata_len from "@std/internal/abi/time.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_csize from "@std/internal/c/int.ms",
 	memcmp, memcpy from "@std/internal/c/memory.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
@@ -528,7 +527,7 @@ extern type Be32 {
 
 fn be_u32(at UInt) UInt {
 	var w = Be32(b0: 0, b1: 0, b2: 0, b3: 0)
-	void memcpy(pointer_to(w), ms_tzdata_at(to_csize(at)), 4)
+	void memcpy(pointer_to(w), ms_tzdata_at(at), 4)
 	return (
 		w.b0.to_uint64() * 16777216 + w.b1.to_uint64() * 65536 + w.b2.to_uint64() * 256
 		+ w.b3.to_uint64()
@@ -537,7 +536,7 @@ fn be_u32(at UInt) UInt {
 
 fn read_u8(at UInt) UInt {
 	var b UInt8 = 0
-	void memcpy(pointer_to(b), ms_tzdata_at(to_csize(at)), 1)
+	void memcpy(pointer_to(b), ms_tzdata_at(at), 1)
 	return b.to_uint64()
 }
 
@@ -548,7 +547,7 @@ fn zone_payload(data_at, total UInt) Bytes {
 	len := be_u32(data_at + 4)
 	if off + len > total { return Bytes([]) }
 
-	return msrt_bytes_from_ptr(ms_tzdata_at(to_csize(off)), len)
+	return msrt_bytes_from_ptr(ms_tzdata_at(off), len)
 }
 
 // Whether the zone entry at `at` of the embedded database is named `wanted`.
@@ -556,11 +555,7 @@ fn zone_entry_named(at, length UInt, wanted &Bytes) Bool {
 	if length != wanted.length() { return false }
 	if length == 0 { return true }
 
-	return (
-		memcmp(
-			ms_tzdata_at(to_csize(at + 1)), bytes_ptr(wanted), to_csize(length)
-		) == 0
-	)
+	return (memcmp(ms_tzdata_at((at + 1)), bytes_ptr(wanted), length) == 0)
 }
 
 export fn time_zone_data(name &String) Bytes {

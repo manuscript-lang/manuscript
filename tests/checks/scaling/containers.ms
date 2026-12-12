@@ -5,7 +5,7 @@
 import (
 	SortedMap from "@std/collections/sorted.ms",
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	Instant, monotonic from "@std/time.ms",
 )
 
@@ -168,7 +168,7 @@ fn string_replace(n Int) Int {
 }
 
 export fn main() Int {
-	args := arguments()
+	args := args()
 	var n = 10000
 	if args.length() > 0 {
 		n = args[0].parse_int() or 10000

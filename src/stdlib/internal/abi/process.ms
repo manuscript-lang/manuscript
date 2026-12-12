@@ -19,6 +19,8 @@ export extern fn ms_host_chdir(path String) Void!
 
 export extern fn ms_host_env_is_set(name String) Bool
 
+export extern fn ms_host_env_text(name String, dst Ptr[UInt8], cap UInt) UInt
+
 export extern fn ms_host_set_env(name, value String) Void!
 
 export extern fn ms_host_unset_env(name String) Void!

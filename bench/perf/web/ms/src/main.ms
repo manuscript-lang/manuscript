@@ -11,8 +11,8 @@ import (
 	buffered,
 	headers from "@std/net/http.ms",
 	lookup, serve from "@std/net/net.ms",
-	arguments from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 fn score(id Int) Int {
@@ -152,7 +152,7 @@ fn serve_here(port, dir &String) Int {
 }
 
 fn main() Int {
-	args := arguments()
+	args := args()
 	if args.length() < 2 or args.length() > 3 { return 2 }
 
 	return serve_here(args[0], args[1])

@@ -9,9 +9,9 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
 	HashAlgorithm from "@std/crypto/crypto.ms",
-	working_directory from "@std/os/env.ms",
 	canonicalize, exists, list, read_file, stat from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	Package, attach_packages, verify_file from "./attach.ms",
 	embed_module_path, generate_embed_module from "./embed.ms",

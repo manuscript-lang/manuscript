@@ -9,9 +9,6 @@ import (
 
 	msrt_bigint_to_string from "@std/internal/abi/runtime.ms",
 	DIGITS,
-	ebadmsg,
-	einval,
-	eoverflow,
 	msstd_big_abs,
 	msstd_big_bits,
 	msstd_big_from_le,
@@ -19,6 +16,7 @@ import (
 	msstd_big_to_le,
 	msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
+	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
 )
 
@@ -154,7 +152,7 @@ fn parse_chunked(raw &Bytes, start UInt, radix Int) BigInt {
 // out of range.
 fn digit_limit(radix Int, max_digits UInt?) UInt! {
 	lim := max_digits or 9223372036854775807
-	if radix < 2 or radix > 36 { return einval() }
+	if radix < 2 or radix > 36 { return error(invalid_input()) }
 
 	return ok(lim)
 }
@@ -176,9 +174,9 @@ export fn msstd_bigint_parse(text &String, radix Int, max_digits UInt?) BigInt! 
 	if first == 45 or first == 43 { start = 1 }
 
 	neg := first == 45
-	if total - start > lim { return eoverflow() }
-	if total == start { return ebadmsg() }
-	if not all_digits(raw, start, radix) { return ebadmsg() }
+	if total - start > lim { return error(limit_exceeded()) }
+	if total == start { return error(invalid_data()) }
+	if not all_digits(raw, start, radix) { return error(invalid_data()) }
 	if is_pow2_radix(radix) { return ok(parse_pow2(raw, start, radix, neg)) }
 
 	val := parse_chunked(raw, start, radix)

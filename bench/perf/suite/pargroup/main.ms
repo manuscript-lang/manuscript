@@ -2,8 +2,8 @@
 
 import (
 	map_concurrent from "@std/concurrency/resilience.ms",
-	arguments from "@std/os/env.ms",
 	list, read_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 )
 
 type Stats {
@@ -55,7 +55,7 @@ fn summarize(path &String) Stats {
 }
 
 fn main() Void {
-	files := files_under(arguments()[0])
+	files := files_under(args()[0])
 	parts := map_concurrent(files, 4, summarize).get()
 	var t = Stats(0, 0, 0, 0, 0, 0)
 

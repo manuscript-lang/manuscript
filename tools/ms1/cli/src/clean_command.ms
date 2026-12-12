@@ -7,9 +7,10 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr from "@std/io/io.ms",
-	environment, working_directory from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	canonicalize, exists, remove, stat, temporary_root from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 
 	find_enclosing_manifest, load_manifest from "@project/manifest.ms",
@@ -26,7 +27,7 @@ fn fallback_user_cache() String {
 
 // Standalone user cache directory (`MANUSCRIPT_CACHE_DIR`, else host cache dir).
 export fn user_cache_dir() String {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	override := env.get("MANUSCRIPT_CACHE_DIR") or ""
 	if not override.is_empty() { return override.clone() }
 
@@ -111,7 +112,7 @@ fn find_workspace_root(manifest_path &String) String {
 // Resolves `MANUSCRIPT_CACHE_DIR` when set, else `.ms-cache` for the enclosing
 // workspace/project, else standalone user cache.
 export fn resolve_cache_root(target_path &String) String {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	override := env.get("MANUSCRIPT_CACHE_DIR") or ""
 	if not override.is_empty() { return lexical_path(override).normalize().text }
 

@@ -11,8 +11,8 @@
 import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
-	arguments from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 	monotonic, seconds, sleep from "@std/time.ms",
 )
 
@@ -54,7 +54,7 @@ fn park_read(a Int) Int! {
 }
 
 fn main() Void {
-	args := arguments()
+	args := args()
 	n := args[0].parse_int() or panic("called Optional.get() on null")
 	mode := args[1].clone()
 	status("before")

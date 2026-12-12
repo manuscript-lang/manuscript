@@ -12,7 +12,7 @@
 // combined LRU byte pruning down to 80%.
 import (
 	Bytes from "@std/bytes.ms",
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	create_directory,
 	list,
 	read_file,
@@ -49,7 +49,7 @@ export type Cache {
 
 // Parses `MS_CACHE` (`off`/`0`/`false`/`no`, `verify`, or default `on`).
 export fn cache_mode_from_env() CacheMode {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	raw := (env.get("MS_CACHE") or "").trim().lower()
 	if raw == "off" or raw == "0" or raw == "false" or raw == "no" {
 		return CacheMode.Off
@@ -61,7 +61,7 @@ export fn cache_mode_from_env() CacheMode {
 
 // Parses `MS_CACHE_MAX_MB` in megabytes (default 512 MiB; clamped to 1,000,000 MiB).
 export fn cache_max_bytes_from_env() Int {
-	env := environment().get_or(Map[String, String]())
+	env := env_vars().get_or(Map[String, String]())
 	raw := (env.get("MS_CACHE_MAX_MB") or "").trim()
 	if raw.is_empty() { return CACHE_DEFAULT_MAX_MB * 1048576 }
 

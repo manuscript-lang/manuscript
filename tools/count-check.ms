@@ -19,12 +19,13 @@
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	stdout from "@std/io/io.ms",
-	arguments,
-	change_directory,
-	set_environment,
-	working_directory from "@std/os/env.ms",
+	set_env from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary from "@std/os/fs.ms",
-	CommandOutput, run from "@std/os/process.ms",
+	CommandOutput,
+	args,
+	change_directory,
+	run,
+	working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 
 	tool_ms, use_stats_runtime from "./lib.ms",
@@ -49,7 +50,7 @@ fn say(text String) Void {
 
 // The fixtures to check: the arguments, else every program of the counts directory.
 fn fixtures() List[String] {
-	var files = arguments().map(f => f.clone())
+	var files = args().map(f => f.clone())
 	if not files.is_empty() { return files }
 
 	for f in glob("tests/checks/ownership-counts", GlobOptions(patterns: ["*.ms"])).get_or(
@@ -216,7 +217,7 @@ fn main() Int {
 	// idle, so with more than one isolate the block count depends on thread timing (30
 	// or 32 for promise_wrapper_closure on 4 cores). One isolate runs every promise on
 	// the main one: the same counts on every machine and every run.
-	void set_environment("MS_THREADS", "1").get()
+	void set_env("MS_THREADS", "1").get()
 
 	root := working_directory().get()
 	files := fixtures()

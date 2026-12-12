@@ -11,8 +11,8 @@
 // checks, as text or format-1 JSON, and `--fix` rounds over the edits the checker and
 // the lint rules offer (src/cli/check_command.c).
 import (
-	working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
+	working_directory from "@std/os/process.ms",
 
 	CheckedInput, SourceFix, check_input, render_input from "./check_file.ms",
 	display_of from "./fmt_command.ms",

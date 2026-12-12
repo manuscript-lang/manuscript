@@ -20,8 +20,8 @@
 //   ms run tools/repo-check.ms [-- licenses [--check]]
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
-	arguments, working_directory from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
+	args, working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 
 	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
@@ -727,7 +727,7 @@ fn licenses(check Bool) Int {
 // ---- main ----
 
 fn main() Int {
-	words := arguments()
+	words := args()
 	if not words.is_empty() and words[0] == "licenses" {
 		return licenses(words.contains("--check"))
 	}

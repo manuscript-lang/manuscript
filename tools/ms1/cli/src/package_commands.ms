@@ -11,9 +11,9 @@
 import (
 	Arg, Command, Flag, FlagKind, command from "@std/cli/command.ms",
 	stderr, stdout from "@std/io/io.ms",
-	working_directory from "@std/os/env.ms",
 	exists, read_file, remove, write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
+	working_directory from "@std/os/process.ms",
 
 	git_remote from "./package_fetch.ms",
 	DependencyEdit,

@@ -7,7 +7,7 @@
 import (
 	Promise, promise from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 	monotonic from "@std/time.ms",
 )
 
@@ -16,7 +16,7 @@ fn work(a Int) Int! {
 }
 
 fn main() Void {
-	args := arguments()
+	args := args()
 	n := args[0].parse_int() or panic("called Optional.get() on null")
 	rounds := args[1].parse_int() or panic("called Optional.get() on null")
 	window := if args.length() > 2 {

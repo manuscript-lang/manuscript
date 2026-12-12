@@ -6,6 +6,9 @@ import (
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
 
+// The escape character that starts every terminal control sequence.
+export esc := "\u{1b}"
+
 // Whether `c` is `0`-`9`.
 export fn ascii_digit(c Int) Bool {
 	return c >= 48 and c <= 57

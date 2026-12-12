@@ -19,7 +19,6 @@
 // `commands: passed/total` for `check`.
 import (
 	Bytes from "@std/bytes.ms",
-	arguments, change_directory, working_directory from "@std/os/env.ms",
 	CopyOptions,
 	GlobOptions,
 	access,
@@ -30,7 +29,11 @@ import (
 	read_file,
 	temporary,
 	write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions,
+	args,
+	change_directory,
+	run,
+	working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	tool_ms from "./lib.ms",
@@ -290,7 +293,7 @@ fn handle_case(mode, ms, root, case_dir &String) Bool {
 
 fn main() Int {
 	root := working_directory().get()
-	words := arguments().map(word => word.clone())
+	words := args().map(word => word.clone())
 	if words.is_empty() { return 64 }
 
 	mode := words[0].clone()

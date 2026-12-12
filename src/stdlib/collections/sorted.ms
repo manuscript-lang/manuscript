@@ -60,7 +60,7 @@ fn SortedMap[K, V].contains(key &K) Bool {
 	c := chunk_for(self, key)
 	at := lower_bound(self, c, key)
 	return (
-		at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0
+		at < self.key_chunks[c].length() and self.key_chunks[c][at].compare(key) == 0
 	)
 }
 
@@ -71,7 +71,7 @@ fn hold SortedMap[K, V].get(key &K) &V? {
 
 	c := chunk_for(self, key)
 	at := lower_bound(self, c, key)
-	if (at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0) {
+	if (at < self.key_chunks[c].length() and self.key_chunks[c][at].compare(key) == 0) {
 		return self.value_chunks[c][at]
 	}
 
@@ -97,7 +97,7 @@ fn var SortedMap[K, V].add(key K, value V) Void {
 	c := chunk_for(self, key)
 	at := lower_bound(self, c, key)
 
-	if (at < self.key_chunks[c].length() and order(self.key_chunks[c][at], key) == 0) {
+	if (at < self.key_chunks[c].length() and self.key_chunks[c][at].compare(key) == 0) {
 		self.value_chunks[c].set(at, value)
 		return
 	}
@@ -116,7 +116,7 @@ fn var SortedMap[K, V].remove(key &K) Void {
 
 	c := chunk_for(self, key)
 	at := lower_bound(self, c, key)
-	if (at >= self.key_chunks[c].length() or order(self.key_chunks[c][at], key) != 0) {
+	if (at >= self.key_chunks[c].length() or self.key_chunks[c][at].compare(key) != 0) {
 		return
 	}
 
@@ -193,7 +193,7 @@ fn hold SortedMap[K, V].range(low, high &K) List[SortedRef[K, V]] {
 
 	while c < self.key_chunks.length() {
 		while at < self.key_chunks[c].length() {
-			if order(self.key_chunks[c][at], high) >= 0 { return out }
+			if self.key_chunks[c][at].compare(high) >= 0 { return out }
 
 			out.append(SortedRef(self.key_chunks[c][at], self.value_chunks[c][at]))
 			at += 1
@@ -287,7 +287,7 @@ fn floor_spot[K Comparable, V](map &SortedMap[K, V], key &K) Spot? {
 
 	var c = chunk_for(map, key)
 	var at = lower_bound(map, c, key)
-	if (at < map.key_chunks[c].length() and order(map.key_chunks[c][at], key) == 0) {
+	if (at < map.key_chunks[c].length() and map.key_chunks[c][at].compare(key) == 0) {
 		return Spot(c, at)
 	}
 
@@ -311,7 +311,7 @@ fn chunk_for[K Comparable, V](map &SortedMap[K, V], key &K) UInt {
 		middle := (low + high) / 2
 		chunk := map.key_chunks[middle]
 
-		if order(chunk[chunk.length() - 1], key) < 0 {
+		if chunk[chunk.length() - 1].compare(key) < 0 {
 			low = middle + 1
 		} else {
 			high = middle
@@ -331,7 +331,7 @@ fn lower_bound[K Comparable, V](map &SortedMap[K, V], c UInt, key &K) UInt {
 	while low < high {
 		middle := (low + high) / 2
 
-		if order(chunk[middle], key) < 0 {
+		if chunk[middle].compare(key) < 0 {
 			low = middle + 1
 		} else {
 			high = middle
@@ -498,11 +498,4 @@ fn hold SortedSet[T].range(low, high &T) List[SortedItem[T]] {
 // `item.value`.
 fn hold SortedSet[T].values() List[SortedItem[T]] {
 	return self.members.keys()
-}
-
-// Orders two keys: negative when `left` sorts first, zero when equal,
-// positive when
-// `right` sorts first.
-fn order[T Comparable](left, right &T) Int {
-	return left.compare(right)
 }

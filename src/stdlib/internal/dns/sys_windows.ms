@@ -6,7 +6,6 @@ import (
 
 	GetNetworkParams, WinFixedInfoHead, WinIpAddrString from "@std/internal/abi/net.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	to_csize from "@std/internal/c/int.ms",
 	ms_alloc, ms_free from "@std/internal/c/memory.ms",
 )
 
@@ -65,7 +64,7 @@ export fn dns_host_config_text() Bytes {
 	sz := size.to_uint64()
 	if rc0 != ERROR_BUFFER_OVERFLOW or sz < 296 { return Bytes([]) }
 
-	block := ms_alloc(to_csize(sz))
+	block := ms_alloc(sz)
 	info Ptr[WinFixedInfoHead] := block
 	mem := CMemGuard(raw: info)
 	buf := mem.raw

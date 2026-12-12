@@ -4,7 +4,7 @@
 
 // Textual standard-library discovery (`src/stdlib/*.ms`).
 import (
-	environment from "@std/os/env.ms",
+	env_vars from "@std/os/env.ms",
 	canonicalize, exists from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	Os, os, system_info from "@std/os/system.ms",
@@ -18,7 +18,7 @@ fn existing_canon(path &String) String? {
 // Finds the textual stdlib root containing `bytes.ms` (`MS_STDLIB_DIR` or upward
 // search).
 export fn find_stdlib_root(start_dir &String) String? {
-	override := environment().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
+	override := env_vars().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
 	if (
 		override != null
 		and exists(

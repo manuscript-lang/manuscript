@@ -6,6 +6,22 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
+	FILE_OP_CHMOD,
+	FILE_OP_CHOWN,
+	FILE_OP_DATA_SYNC,
+	FILE_OP_SYNC,
+	FILE_OP_TRUNCATE,
+	FILE_OP_TRY_LOCK,
+	FILE_OP_UNLOCK,
+	PATH_OP_ACCESS,
+	PATH_OP_CHMOD,
+	PATH_OP_CHOWN,
+	PATH_OP_LINK,
+	PATH_OP_MKDIR,
+	PATH_OP_REMOVE,
+	PATH_OP_RENAME,
+	PATH_OP_SYMLINK,
+	PATH_OP_TRUNCATE,
 	ms_host_tmp_dir,
 	msstd_fs_file_op,
 	msstd_fs_file_pwrite,
@@ -17,7 +33,6 @@ import (
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
-	LIMIT_UNBOUNDED,
 	bytes_basename,
 	bytes_clean,
 	bytes_dirname,
@@ -28,6 +43,7 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
+	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded, unsupported from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
@@ -199,6 +215,9 @@ export fn fs_open_directory_entries(path &String) List[DirectoryEntry]! {
 	return scan_directory_entries(path, null, false)
 }
 
+// Owner-only access (0700) for directories made on the caller's behalf.
+PRIVATE_DIR_MODE Int := 448
+
 fn empty_bytes() Bytes {
 	return Bytes([])
 }
@@ -211,7 +230,9 @@ fn is_dir_at(path &Bytes) Bool {
 }
 
 fn mkdir_one(path &Bytes) Void! {
-	return msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
+	return msstd_fs_path_op(
+		PATH_OP_MKDIR, path, empty_bytes(), PRIVATE_DIR_MODE, 0, false
+	)
 }
 
 // Retries creating `path` after its parent was created.
@@ -251,7 +272,7 @@ export fn fs_create_directory(path &Bytes, recursive Bool) Void! {
 	res := if recursive {
 		mkdir_recursive(path, 0)
 	} else {
-		msstd_fs_path_op(0, path, empty_bytes(), 448, 0, false)
+		mkdir_one(path)
 	}
 	if res.is_ok() { return res }
 
@@ -331,7 +352,7 @@ fn removal_target(given &Bytes) Bytes! {
 }
 
 fn remove_leaf(path &Bytes) Void! {
-	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
+	return msstd_fs_path_op(PATH_OP_REMOVE, path, empty_bytes(), 0, 0, false)
 }
 
 fn remove_child(child &Bytes, depth UInt) Void! {
@@ -370,7 +391,7 @@ fn remove_tree(path &Bytes) Void! {
 
 	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }
 
-	return msstd_fs_path_op(1, path, empty_bytes(), 0, 0, false)
+	return msstd_fs_path_op(PATH_OP_REMOVE, path, empty_bytes(), 0, 0, false)
 }
 
 export fn fs_remove(path &Bytes, recursive Bool) Void! {
@@ -384,7 +405,7 @@ fn fs_remove_inner(path &Bytes, recursive Bool) Void! {
 	target := removal_target(path)?
 	if recursive { return remove_tree(target) }
 
-	return msstd_fs_path_op(1, target, empty_bytes(), 0, 0, false)
+	return msstd_fs_path_op(PATH_OP_REMOVE, target, empty_bytes(), 0, 0, false)
 }
 
 export fn fs_temporary_remove(path &String) Void! {
@@ -393,7 +414,7 @@ export fn fs_temporary_remove(path &String) Void! {
 
 export fn fs_rename(source, destination &String) Void! {
 	res := msstd_fs_path_op(
-		2, source.view_bytes(), destination.view_bytes(), 0, 0, false
+		PATH_OP_RENAME, source.view_bytes(), destination.view_bytes(), 0, 0, false
 	)
 	if res.is_ok() { return res }
 
@@ -402,19 +423,21 @@ export fn fs_rename(source, destination &String) Void! {
 
 export fn fs_hard_link(source, destination &String) Void! {
 	return msstd_fs_path_op(
-		3, source.view_bytes(), destination.view_bytes(), 0, 0, false
+		PATH_OP_LINK, source.view_bytes(), destination.view_bytes(), 0, 0, false
 	)
 }
 
 export fn fs_create_link(path, target &Bytes) Void! {
-	res := msstd_fs_path_op(4, path, target, 0, 0, false)
+	res := msstd_fs_path_op(PATH_OP_SYMLINK, path, target, 0, 0, false)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
 }
 
 export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
-	res := msstd_fs_path_op(5, path, empty_bytes(), mode.to_int() or -1, 0, follow)
+	res := msstd_fs_path_op(
+		PATH_OP_CHMOD, path, empty_bytes(), mode.to_int() or -1, 0, follow
+	)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
@@ -422,7 +445,7 @@ export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
 
 export fn fs_access(path &String, mode UInt) Void! {
 	res := msstd_fs_path_op(
-		6, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
+		PATH_OP_ACCESS, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
 	)
 	if res.is_ok() { return res }
 
@@ -430,7 +453,9 @@ export fn fs_access(path &String, mode UInt) Void! {
 }
 
 export fn fs_chown(path &String, uid, gid Int, follow Bool) Void! {
-	res := msstd_fs_path_op(7, path.view_bytes(), empty_bytes(), uid, gid, follow)
+	res := msstd_fs_path_op(
+		PATH_OP_CHOWN, path.view_bytes(), empty_bytes(), uid, gid, follow
+	)
 	if res.is_ok() { return res }
 
 	return error(wrap_fs_error(res.err(), path))
@@ -438,8 +463,8 @@ export fn fs_chown(path &String, uid, gid Int, follow Bool) Void! {
 
 export fn fs_truncate(path &String, size UInt) Void! {
 	res := msstd_fs_path_op(
-		8, path.view_bytes(), empty_bytes(), size.to_int() or OUT_OF_RANGE_OFFSET, 0,
-		false
+		PATH_OP_TRUNCATE, path.view_bytes(), empty_bytes(),
+		size.to_int() or OUT_OF_RANGE_OFFSET, 0, false
 	)
 	if res.is_ok() { return res }
 
@@ -501,9 +526,7 @@ export fn fs_temporary_directory(pattern &String) String! {
 
 		digits := random_u32()
 		candidate := f"{root}{sep}{prefix}{digits}{suffix}"
-		made := msstd_fs_path_op(
-			0, candidate.view_bytes(), empty_bytes(), 448, 0, false
-		)
+		made := mkdir_one(candidate.view_bytes())
 		if made.is_ok() { return ok(candidate) }
 
 		kind := made.err().kind.clone() or ""
@@ -514,31 +537,33 @@ export fn fs_temporary_directory(pattern &String) String! {
 }
 
 export fn fs_file_chmod(file &NativeFile, mode UInt) Void! {
-	void msstd_fs_file_op(file, 5, mode.to_int() or -1, 0)?
+	void msstd_fs_file_op(file, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
 }
 
 export fn fs_file_chown(file &NativeFile, uid, gid Int) Void! {
-	void msstd_fs_file_op(file, 6, uid, gid)?
+	void msstd_fs_file_op(file, FILE_OP_CHOWN, uid, gid)?
 }
 
 export fn fs_file_truncate(file &NativeFile, size UInt) Void! {
-	void msstd_fs_file_op(file, 0, size.to_int() or OUT_OF_RANGE_OFFSET, 0)?
+	void msstd_fs_file_op(
+		file, FILE_OP_TRUNCATE, size.to_int() or OUT_OF_RANGE_OFFSET, 0
+	)?
 }
 
 export fn fs_file_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, 1, 0, 0)?
+	void msstd_fs_file_op(file, FILE_OP_SYNC, 0, 0)?
 }
 
 export fn fs_file_data_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, 2, 0, 0)?
+	void msstd_fs_file_op(file, FILE_OP_DATA_SYNC, 0, 0)?
 }
 
 export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Int! {
-	return msstd_fs_file_op(file, 3, if exclusive { 1 } else { 0 }, 0)
+	return msstd_fs_file_op(file, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0)
 }
 
 export fn fs_file_unlock(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, 4, 0, 0)?
+	void msstd_fs_file_op(file, FILE_OP_UNLOCK, 0, 0)?
 }
 
 export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes! {
@@ -563,7 +588,7 @@ fn vectors_invalid(sizes &List[UInt]) Bool {
 	var total UInt = 0
 
 	for sz in sizes {
-		if sz > LIMIT_UNBOUNDED - total { return true }
+		if sz > NO_POS - total { return true }
 
 		total += sz
 	}

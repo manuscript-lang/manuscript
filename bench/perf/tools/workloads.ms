@@ -15,8 +15,8 @@ import (
 	HashAlgorithm from "@std/crypto/crypto.ms",
 	hex_encode from "@std/data/encoding.ms",
 	JsonValue, parse from "@std/data/json.ms",
-	arguments from "@std/os/env.ms",
 	copy, create_directory, list, temporary from "@std/os/fs.ms",
+	args from "@std/os/process.ms",
 
 	absolute,
 	capture,
@@ -147,7 +147,7 @@ fn run(work &String, n Int) String! {
 
 fn main() Int {
 	var n = 3
-	args := arguments()
+	args := args()
 
 	if not args.is_empty() {
 		if parsed := repeats(args[0]) {

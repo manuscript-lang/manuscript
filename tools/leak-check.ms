@@ -19,9 +19,12 @@
 import (
 	Arg, Flag, FlagKind, command from "@std/cli/command.ms",
 	Promise, promise from "@std/concurrency/promise.ms",
-	arguments, change_directory, working_directory from "@std/os/env.ms",
 	GlobOptions, glob, read_file, temporary, write_file from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
+	RunOptions,
+	args,
+	change_directory,
+	run,
+	working_directory from "@std/os/process.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 	seconds from "@std/time.ms",
 
@@ -280,7 +283,7 @@ fn main() Int {
 		)],
 		run: options => run_leak_check(options),
 	)
-	return cmd.execute(arguments())
+	return cmd.execute(args())
 }
 
 test "resolve_build_types accepts Debug, Release, both, and rejects invalid" {

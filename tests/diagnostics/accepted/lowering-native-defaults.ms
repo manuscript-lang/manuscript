@@ -4,7 +4,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Promise from "@std/concurrency/promise.ms",
-	Writable from "@std/core.ms",
+	PathLike, Writable from "@std/core.ms",
 	CsvOptions from "@std/data/csv.ms",
 	base64_encode from "@std/data/encoding.ms",
 	write_file from "@std/os/fs.ms",
@@ -52,7 +52,7 @@ fn filesystem_omitted(data &Bytes) Void! {
 	return write_file("", data).wait()
 }
 
-fn filesystem_bind() fn(&String, &Writable, Bool) Promise[Void] {
+fn filesystem_bind() fn(&PathLike, &Writable, Bool) Promise[Void] {
 	return write_file
 }
-// expect-error: MS3001 56:12 expected fn(&String, &Writable, Bool) Promise[Void], found fn(&PathLike, &Writable, Bool) Promise[Void] (in the return value)
+// expect-exit: 0

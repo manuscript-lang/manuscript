@@ -3,11 +3,11 @@
 // conform: origin=documentation/learn/common-tasks.md:39
 import (
 	stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn run() Void! {
-	for name in arguments() {
+	for name in args() {
 		stdout().write(f"Hello, {name}!\n")?
 	}
 	return stdout().flush()

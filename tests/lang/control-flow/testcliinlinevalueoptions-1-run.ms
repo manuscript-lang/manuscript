@@ -3,7 +3,7 @@
 // conform: origin=tests/e2e/cli_options_test.go:14 TestCLIInlineValueOptions
 import (
 	stderr, stdout from "@std/io/io.ms",
-	arguments from "@std/os/env.ms",
+	args from "@std/os/process.ms",
 )
 
 fn write_line(text &String) Void! {
@@ -11,7 +11,7 @@ fn write_line(text &String) Void! {
 }
 
 fn exercise() Int! {
-	args := arguments()
+	args := args()
 	var index UInt = 0
 
 	while index < args.length() {

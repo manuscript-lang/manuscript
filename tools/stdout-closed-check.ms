@@ -7,8 +7,7 @@
 // MS names the ms to run (default .artifacts/build/ci/src/cli/ms). Usage: ms run
 // tools/stdout-closed-check.ms
 import (
-	working_directory from "@std/os/env.ms",
-	Subprocess, spawn from "@std/os/process.ms",
+	Subprocess, spawn, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
 	host, tool_ms from "./lib.ms",
