@@ -142,10 +142,16 @@ fn compare_scores(left, right Float) Int {
 	return 0
 }
 
-// One step of a line diff: a line kept (0), removed from the old text (1) or added in
-// the new text (2).
+// What a line diff does with one line.
+enum StepKind {
+	Kept
+	Removed
+	Added
+}
+
+// One step of a line diff.
 type Step {
-	kind Int
+	kind StepKind
 	text String
 	// Lines of the old text consumed before this step.
 	old_at UInt
@@ -189,24 +195,26 @@ fn middle_steps(old, new &List[String], shift UInt) List[Step] {
 
 	while a < old.length() or b < new.length() {
 		kind := step_kind(old, new, table, a, b)
-		text := if kind == 2 { new[b].clone() } else { old[a].clone() }
+		text := if kind == StepKind.Added { new[b].clone() } else { old[a].clone() }
 		steps.append(Step(kind: kind, text: text, old_at: a + shift, new_at: b + shift))
-		if kind != 2 { a += 1 }
-		if kind != 1 { b += 1 }
+		if kind != StepKind.Added { a += 1 }
+		if kind != StepKind.Removed { b += 1 }
 	}
 
 	return steps
 }
 
-// The step at `a`, `b`: keep (0) a matching line, else delete (1) or insert (2),
+// The step at `a`, `b`: keep a matching line, else remove or add,
 // whichever keeps the longer common subsequence, preferring deletion.
-fn step_kind(old, new &List[String], table &List[List[UInt]], a, b UInt) Int {
-	if a < old.length() and b < new.length() and old[a] == new[b] { return 0 }
+fn step_kind(old, new &List[String], table &List[List[UInt]], a, b UInt) StepKind {
+	if a < old.length() and b < new.length() and old[a] == new[b] {
+		return StepKind.Kept
+	}
 
 	deletes := (
 		a < old.length() and (b == new.length() or table[a + 1][b] >= table[a][b + 1])
 	)
-	return if deletes { 1 } else { 2 }
+	return if deletes { StepKind.Removed } else { StepKind.Added }
 }
 
 // Lists the steps that turn `old` into `new`. Matches common leading and trailing lines
@@ -226,7 +234,9 @@ fn line_steps(old, new &List[String]) List[Step] {
 	}
 
 	var steps = (0..head).map(
-		i => Step(kind: 0, text: old[i].clone(), old_at: i, new_at: i)
+		i => Step(
+			kind: StepKind.Kept, text: old[i].clone(), old_at: i, new_at: i
+		)
 	)
 	var old_middle List[String] = []
 	var new_middle List[String] = []
@@ -241,7 +251,11 @@ fn line_steps(old, new &List[String]) List[Step] {
 	for i in 0..tail {
 		at := old.length() - tail + i
 		other := new.length() - tail + i
-		steps.append(Step(kind: 0, text: old[at].clone(), old_at: at, new_at: other))
+		steps.append(
+			Step(
+				kind: StepKind.Kept, text: old[at].clone(), old_at: at, new_at: other
+			)
+		)
 	}
 
 	return steps
@@ -275,7 +289,7 @@ export fn unified_diff(
 	old, new &List[String], options &UnifiedDiffOptions = UnifiedDiffOptions()
 ) String {
 	steps := line_steps(old, new)
-	if not steps.any(step => step.kind != 0) { return "" }
+	if not steps.any(step => step.kind != StepKind.Kept) { return "" }
 
 	keep := kept_steps(steps, options.context)
 	var out = f"--- {options.old_name}\n+++ {options.new_name}\n"
@@ -301,7 +315,7 @@ fn kept_steps(steps &List[Step], context UInt) List[Bool] {
 	var keep = [false].repeated(steps.length())
 
 	for i in 0..steps.length() {
-		if steps[i].kind == 0 { continue }
+		if steps[i].kind == StepKind.Kept { continue }
 
 		var from UInt = 0
 		if i > context { from = i - context }
@@ -326,8 +340,8 @@ fn hunk_text(steps &List[Step], start, end UInt) String {
 	var new_length UInt = 0
 
 	for j in start..end {
-		if steps[j].kind != 2 { old_length += 1 }
-		if steps[j].kind != 1 { new_length += 1 }
+		if steps[j].kind != StepKind.Added { old_length += 1 }
+		if steps[j].kind != StepKind.Removed { new_length += 1 }
 	}
 
 	var out = f"@@ -{hunk_range(steps[start].old_at, old_length)} +{hunk_range(steps[start].new_at, new_length)} @@\n"
@@ -337,7 +351,7 @@ fn hunk_text(steps &List[Step], start, end UInt) String {
 	return out
 }
 
-fn step_mark(kind Int) String {
-	if kind == 1 { return "-" }
-	return if kind == 2 { "+" } else { " " }
+fn step_mark(kind StepKind) String {
+	if kind == StepKind.Removed { return "-" }
+	return if kind == StepKind.Added { "+" } else { " " }
 }
