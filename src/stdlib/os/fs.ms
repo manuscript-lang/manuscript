@@ -511,7 +511,7 @@ export enum WatchOverflow {
 	Rescan
 	// The stream fails with EOVERFLOW.
 	Error
-	// Drop events silently.
+	// Drop the events that do not fit the queue, with no error and no `Rescan` event.
 	Ignore
 }
 
