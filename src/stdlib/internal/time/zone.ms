@@ -27,17 +27,32 @@ type ZoneAt {
 	abbreviation String
 }
 
-// One yearly transition of a POSIX rule: `Mm.w.d` (kind 0), `Jn` (1) or `n` (2), at
-// `time` local seconds.
+// How a POSIX rule names its day: `Mm.w.d`, `Jn` (1 to 365, never counting a leap day)
+// or `n` (0 to 365).
+enum RuleForm {
+	MonthWeekDay
+	JulianNoLeap
+	JulianZero
+}
+
+// One yearly transition of a POSIX rule, at `time` local seconds.
 type Rule {
-	kind, month, week, day, time Int
+	form RuleForm
+	month, week, day, time Int
+}
+
+// What a zone is: UTC, a fixed offset, or a table of transitions.
+export enum ZoneKind {
+	Utc
+	Fixed
+	Table
 }
 
 // A resolved zone. A table zone keeps the TZif block and the byte positions of its
 // parts.
-// `kind` 0 is UTC, 1 a fixed offset and 2 a table zone; a table zone with no transitions follows its rule.
+// A table zone with no transitions follows its rule.
 export type Zone {
-	kind Int
+	kind ZoneKind
 	// The zone name: the IANA name, or `""` when the data came from a file.
 	name String
 	// The fixed offset in seconds east of UTC.
@@ -100,8 +115,8 @@ fn Zone.rule_at(unix Int) ZoneAt {
 
 // The offset (seconds east of UTC) and abbreviation of this zone at a Unix time.
 fn Zone.at(unix Int) ZoneAt {
-	if self.kind == 0 { return ZoneAt(offset: 0, abbreviation: "UTC") }
-	if self.kind == 1 {
+	if self.kind == ZoneKind.Utc { return ZoneAt(offset: 0, abbreviation: "UTC") }
+	if self.kind == ZoneKind.Fixed {
 		return ZoneAt(offset: self.fixed, abbreviation: self.name.clone())
 	}
 
@@ -135,7 +150,7 @@ fn Zone.at(unix Int) ZoneAt {
 // The offset that local seconds `local` (the fields read as UTC) belong to; a time
 // skipped or repeated by a transition takes the offset before it.
 fn Zone.offset_for_local(local Int) Int {
-	if self.kind != 2 { return self.at(local).offset }
+	if self.kind != ZoneKind.Table { return self.at(local).offset }
 
 	before := self.at(local - 86400).offset
 	after := self.at(local + 86400).offset
@@ -282,21 +297,23 @@ fn var Scan.month_rule() Rule {
 
 	day := self.number()
 	if month < 1 or month > 12 or week < 1 or week > 5 or day > 6 { self.bad = true }
-	return Rule(kind: 0, month: month, week: week, day: day, time: 0)
+	return Rule(
+		form: RuleForm.MonthWeekDay, month: month, week: week, day: day, time: 0
+	)
 }
 
 // `n` after `J`: day 1 through 365, never counting February 29.
 fn var Scan.julian_rule() Rule {
 	day := self.number()
 	if day < 1 or day > 365 { self.bad = true }
-	return Rule(kind: 1, month: 0, week: 0, day: day, time: 0)
+	return Rule(form: RuleForm.JulianNoLeap, month: 0, week: 0, day: day, time: 0)
 }
 
 // `n`: day 0 through 365, counting February 29.
 fn var Scan.day_rule() Rule {
 	day := self.number()
 	if day > 365 { self.bad = true }
-	return Rule(kind: 2, month: 0, week: 0, day: day, time: 0)
+	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: day, time: 0)
 }
 
 // `Mm.w.d`, `Jn` or `n`, then an optional `/time`.
@@ -324,7 +341,7 @@ type Footer {
 }
 
 fn no_rule() Rule {
-	return Rule(kind: 2, month: 0, week: 0, day: 0, time: 0)
+	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: 0, time: 0)
 }
 
 fn bad_footer() Footer {
@@ -364,7 +381,7 @@ fn parse_rule(text &Bytes) Footer {
 }
 
 // A zone with no transition table.
-fn plain_zone(kind Int, name String, fixed Int) Zone {
+fn plain_zone(kind ZoneKind, name String, fixed Int) Zone {
 	return Zone(
 		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
 		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
@@ -375,8 +392,9 @@ fn plain_zone(kind Int, name String, fixed Int) Zone {
 // A zone that is only a POSIX rule, such as `EST5EDT,M3.2.0,M11.1.0` from a TZ setting.
 fn rule_zone(footer Footer) Zone {
 	return Zone(
-		kind: 2, name: "", fixed: 0, data: "".to_bytes(), count: 0, times: 0,
-		time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0, rule: footer
+		kind: ZoneKind.Table, name: "", fixed: 0, data: "".to_bytes(), count: 0,
+		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
+		rule: footer
 	)
 }
 
@@ -457,8 +475,8 @@ fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 		footer = read_footer(data, finish + leaps * 12 + std_flags + utc_flags)?
 	}
 	return ok(Zone(
-		kind: 2, name: name.clone(), fixed: 0, data: data.clone(), count: count,
-		times: times, time_size: width, indexes: indexes, types: type_at,
+		kind: ZoneKind.Table, name: name.clone(), fixed: 0, data: data.clone(),
+		count: count, times: times, time_size: width, indexes: indexes, types: type_at,
 		abbrevs: abbrevs, abbrev_size: chars, rule: footer
 	))
 }
@@ -468,7 +486,7 @@ fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 fn rule_seconds(rule &Rule, year Int) Int {
 	var day = 0
 
-	if rule.kind == 0 {
+	if rule.form == RuleForm.MonthWeekDay {
 		first := days_from_civil(year, rule.month, 1)
 		weekday := floor_mod(first + 4, 7)
 		day = first + floor_mod(rule.day - weekday, 7) + (rule.week - 1) * 7
@@ -481,7 +499,7 @@ fn rule_seconds(rule &Rule, year Int) Int {
 		while day >= next {
 			day -= 7
 		}
-	} else if rule.kind == 1 {
+	} else if rule.form == RuleForm.JulianNoLeap {
 		day = days_from_civil(year, 1, 1) + rule.day - 1
 		if is_leap(year) and rule.day >= 60 { day += 1 }
 	} else {
@@ -528,7 +546,7 @@ fn windows_host_zone(spec &String) Zone {
 	iana := time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
 	if zone := named(iana) { return zone }
 
-	return plain_zone(0, "UTC", 0)
+	return plain_zone(ZoneKind.Utc, "UTC", 0)
 }
 
 // The zone of a `tz:` spec: an IANA name or a POSIX rule such as
@@ -541,16 +559,16 @@ fn tz_host_zone(spec &String) Zone {
 	footer := parse_rule(text.to_bytes())
 	if footer.ok { return rule_zone(footer) }
 
-	return plain_zone(0, "UTC", 0)
+	return plain_zone(ZoneKind.Utc, "UTC", 0)
 }
 
 // The zone in the system zone file, UTC when there is none.
 fn file_host_zone() Zone {
 	file := time_system_zone_file().get_or("".to_bytes())
-	if file.is_empty() { return plain_zone(0, "UTC", 0) }
+	if file.is_empty() { return plain_zone(ZoneKind.Utc, "UTC", 0) }
 	if zone := from_tzif("", file, true) { return zone }
 
-	return plain_zone(0, "UTC", 0)
+	return plain_zone(ZoneKind.Utc, "UTC", 0)
 }
 
 fn host_zone() Zone {
@@ -567,11 +585,13 @@ fn host_zone() Zone {
 // Resolves `UTC`, the empty string, `Local`, a fixed offset such as `+05:30` or an IANA
 // name; any other name returns `EINVAL`.
 export fn load(name &String) Zone! {
-	if name == "UTC" or name.is_empty() { return ok(plain_zone(0, "UTC", 0)) }
+	if name == "UTC" or name.is_empty() {
+		return ok(plain_zone(ZoneKind.Utc, "UTC", 0))
+	}
 	if name == "Local" { return ok(host_zone()) }
 
 	offset := fixed_offset(name)
-	if offset != null { return ok(plain_zone(1, name.clone(), offset)) }
+	if offset != null { return ok(plain_zone(ZoneKind.Fixed, name.clone(), offset)) }
 
 	return named(name)
 }
