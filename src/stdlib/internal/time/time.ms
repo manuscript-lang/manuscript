@@ -128,26 +128,6 @@ export fn time_duration_abs(value Int) Int {
 	return if value < 0 { -value } else { value }
 }
 
-export fn time_duration_to_microseconds(value Int) Int {
-	return value / 1000
-}
-
-export fn time_duration_to_milliseconds(value Int) Int {
-	return value / 1000000
-}
-
-export fn time_duration_to_seconds(value Int) Float {
-	return value.to_float() / 1e9
-}
-
-export fn time_duration_to_minutes(value Int) Float {
-	return value.to_float() / 6e10
-}
-
-export fn time_duration_to_hours(value Int) Float {
-	return value.to_float() / 3.6e12
-}
-
 export fn time_instant_shift(value &Instant, duration Int) Instant {
 	tick := checked_add("Instant.shift", "value", "duration", value.tick, duration)
 	return Instant(tick: tick)
@@ -157,13 +137,6 @@ export fn time_instant_difference(left, other &Instant) Int {
 	return checked_subtract(
 		"Instant.difference", "value", "other", left.tick, other.tick
 	)
-}
-
-export fn time_instant_compare(left, other &Instant) Int {
-	if left.tick > other.tick { return 1 }
-	if left.tick < other.tick { return -1 }
-
-	return 0
 }
 
 export fn time_clock_now() Instant {

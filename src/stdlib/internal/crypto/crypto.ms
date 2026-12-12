@@ -5,13 +5,9 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	ms_crypto_digest,
-	ms_crypto_equal,
 	ms_crypto_hasher_finish,
 	ms_crypto_hasher_new,
-	ms_crypto_hasher_update,
-	ms_crypto_hkdf,
-	ms_crypto_hmac,
-	ms_crypto_pbkdf2 from "@std/internal/abi/crypto.ms",
+	ms_crypto_hasher_update from "@std/internal/abi/crypto.ms",
 	CURVE_P256,
 	CURVE_P384,
 	CURVE_P521,
@@ -51,40 +47,12 @@ export fn curve_index(curve Curve) Int {
 	}
 }
 
-// The bytes of a count as the native's Int; a count past Int's range reads as -1, which
-// the native rejects.
-fn int_of(n UInt) Int {
-	return n.to_int() or -1
-}
-
 export fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
 	return ms_crypto_digest(alg_index(alg), data).get_or(Bytes([]))
 }
 
 export fn sha1_digest(data &Bytes) Bytes {
 	return crypto_digest(HashAlgorithm.Sha1, data)
-}
-
-export fn crypto_hmac(alg HashAlgorithm, key, data &Bytes) Bytes! {
-	return ms_crypto_hmac(alg_index(alg), key, data)
-}
-
-export fn crypto_derive_key(
-	alg HashAlgorithm, password, salt &Bytes, iterations, length UInt
-) Bytes! {
-	return ms_crypto_pbkdf2(
-		alg_index(alg), password, salt, int_of(iterations), int_of(length)
-	)
-}
-
-export fn crypto_hkdf(
-	alg HashAlgorithm, secret, salt, info &Bytes, length UInt
-) Bytes! {
-	return ms_crypto_hkdf(alg_index(alg), secret, salt, info, int_of(length))
-}
-
-export fn crypto_constant_time_equal(left, right &Bytes) Bool {
-	return ms_crypto_equal(left, right)
 }
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.

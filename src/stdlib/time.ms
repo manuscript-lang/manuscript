@@ -26,13 +26,7 @@ import (
 	time_duration_multiply,
 	time_duration_negate,
 	time_duration_subtract,
-	time_duration_to_hours,
-	time_duration_to_microseconds,
-	time_duration_to_milliseconds,
-	time_duration_to_minutes,
-	time_duration_to_seconds,
 	time_from_local,
-	time_instant_compare,
 	time_instant_difference,
 	time_instant_shift,
 	time_local_from_calendar,
@@ -125,12 +119,12 @@ fn hold Duration.clamp(hold low, high &Duration) &Duration {
 
 // Converts this duration to an integer number of microseconds.
 fn Duration.to_microseconds() Int {
-	return time_duration_to_microseconds(self.nanos)
+	return self.nanos / 1000
 }
 
 // Converts this duration to an integer number of milliseconds.
 fn Duration.to_milliseconds() Int {
-	return time_duration_to_milliseconds(self.nanos)
+	return self.nanos / 1000000
 }
 
 // Returns human text such as `1m30.5s`, `250ms`, `1.5µs`, `-2h0m0s`, or `0s`; string
@@ -158,17 +152,17 @@ fn Duration.to_string() String {
 
 // Converts this duration to floating-point seconds.
 fn Duration.to_seconds() Float {
-	return time_duration_to_seconds(self.nanos)
+	return self.nanos.to_float() / 1e9
 }
 
 // Converts this duration to floating-point minutes.
 fn Duration.to_minutes() Float {
-	return time_duration_to_minutes(self.nanos)
+	return self.nanos.to_float() / 6e10
 }
 
 // Converts this duration to floating-point hours.
 fn Duration.to_hours() Float {
-	return time_duration_to_hours(self.nanos)
+	return self.nanos.to_float() / 3.6e12
 }
 
 // An instant on a monotonic clock; it is not a calendar timestamp.
@@ -191,7 +185,10 @@ fn Instant.difference(other &Instant) Duration {
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
 // later.
 fn Instant.compare(other &Instant) Int {
-	return time_instant_compare(self, other)
+	if self.tick > other.tick { return 1 }
+	if self.tick < other.tick { return -1 }
+
+	return 0
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
