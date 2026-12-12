@@ -1,8 +1,8 @@
 +++
-title = "Manuscript: Simple like Go. Safe and fast like Rust."
+title = "Manuscript: Simple, Safe, Fast programming language for agents"
 weight = 1
 bookToC = false
-description = "A compiled language for code written by agents. One owner per value with no GC, no lifetimes, no async, and one tool."
+description = "A compiled language for code written by agents, with effects that show what code can reach. One owner per value with no GC, no lifetimes, no async, and one tool."
 +++
 
 {{< docs-home part="hero" >}}
@@ -45,24 +45,37 @@ fn main() Void {
 }
 ```
 
-An effect must be permitted by every caller that reaches it:
+</div>
+
+## Effects: what can this code reach?
+
+Agents edit code fast, and a small edit can add a file write or a network call. Manuscript makes that visible. A function is pure unless a comment permits what it reaches, and the checker follows every call path.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import write_file from "@std/os/fs.ms"
+import read_file, write_file from "@std/os/fs.ms"
 
-// ms: effect db.write
-// ms: allow_effect std.fs.write
-fn save(order &String) Void! {
-    return write_file("orders.log", order).wait()
+// ms: allow_effect std.fs.read
+fn summarize(path &String) UInt64! {
+    text := read_file(path).wait()?
+    return ok(text.length())
 }
-fn audit(total Int) Void! {
-    return save(f"{total}")
-    // warning MSL116: `audit` reaches db.write: audit -> save
+
+// ms: allow_effect std.fs.read
+fn summarize_and_log(path &String) UInt64! {
+    write_file("audit.log", path).wait()?
+    return summarize(path)
+    // warning MSL116: `summarize_and_log` reaches std.fs.write: summarize_and_log -> write_file
 }
 ```
 
-</div>
+- Standard-library calls declare effects: `std.fs.read`, `std.net.connect`, `std.process.run`, `std.env.read`, `std.clock.read` and more.
+- Your own wrappers declare names with `// ms: effect db.write`, so callers see intent, not internals.
+- A dependency cannot exceed the effects its `ms.toml` declares.
+- `ms check --only lint --deny-warnings` fails the build, and `--fix` inserts the minimal permission line.
+- Pass a capability (an interface value) and the function stays pure and easy to test.
+
+[Effects and permissions](core-language/functions/effects.md) covers every rule.
 
 Read on: [ownership](core-language/types/references.md), [errors as values](core-language/errors/_index.md), [effects](core-language/functions/effects.md), [diagnostics](developer-tooling/source/diagnostics.md), and [concurrency](core-language/concurrency/_index.md).
 
