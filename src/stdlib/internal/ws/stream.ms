@@ -4,7 +4,7 @@
 
 import (
 	ReadStream, WriteStream from "@std/io/io.ms",
-	WebSocket, WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
+	WebSocket, WebSocketMessage from "@std/net/websocket.ms",
 
 	WsDecoder from "@std/internal/ws/codec.ms",
 	NativeWebSocket,
@@ -25,14 +25,7 @@ type WebSocketSource {
 // over `max_message_bytes` is `EOVERFLOW` and a text message that is not valid UTF-8 is
 // `EBADMSG`; after any failure the connection is closed.
 fn var WebSocketSource.next() WebSocketMessage?! {
-	raw := ws_session_receive(self.native, self.decoder)?
-
-	if raw != null {
-		kind := if raw.text { WebSocketKind.Text } else { WebSocketKind.Binary }
-		return ok(WebSocketMessage(raw.data, kind))
-	}
-
-	return ok(null)
+	return ws_session_receive(self.native, self.decoder)
 }
 
 fn move WebSocketSource.close() Void! {
