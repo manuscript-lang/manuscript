@@ -10,9 +10,10 @@ fn number_at(doc &YamlValue, key &String) String {
 	match doc {
 		ObjectValue(m) => {
 			value := m.get_or(key, YamlValue.Null)
-			match value {
-				NumberValue(text) => return text.clone()
-				_ => return "not a number"
+
+			return match value {
+				NumberValue(text) => text.clone()
+				_ => "not a number"
 			}
 		}
 		_ => return "not a mapping"

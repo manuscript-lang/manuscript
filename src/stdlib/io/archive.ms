@@ -76,10 +76,10 @@ export enum CompressionFormat {
 }
 
 fn compression_format_code(format CompressionFormat) Int {
-	match format {
-		Gzip => return ZLIB_GZIP
-		Zlib => return ZLIB_ZLIB
-		Deflate => return ZLIB_DEFLATE
+	return match format {
+		Gzip => ZLIB_GZIP
+		Zlib => ZLIB_ZLIB
+		Deflate => ZLIB_DEFLATE
 	}
 }
 

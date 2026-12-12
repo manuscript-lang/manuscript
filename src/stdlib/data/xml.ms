@@ -63,9 +63,9 @@ export enum XmlNode {
 
 // The tag name of an element, or empty text for text and comments.
 fn XmlNode.tag() String {
-	match self {
-		XmlElement(name, _, _) => return name.clone()
-		_ => return ""
+	return match self {
+		XmlElement(name, _, _) => name.clone()
+		_ => ""
 	}
 }
 
@@ -91,9 +91,9 @@ fn hold XmlNode.attribute(name &String) &String? {
 // Returns the child nodes of an element, or an empty list. The result is an owned
 // copy.
 fn XmlNode.children() List[XmlNode] {
-	match self {
-		XmlElement(_, _, children) => return children.clone()
-		_ => return List[XmlNode]()
+	return match self {
+		XmlElement(_, _, children) => children.clone()
+		_ => List[XmlNode]()
 	}
 }
 
@@ -506,8 +506,8 @@ fn write(node &XmlNode, indent &String, level UInt, var out &String) Void {
 }
 
 fn is_nonempty_text(node &XmlNode) Bool {
-	match node {
-		XmlText(value) => return not value.is_empty()
-		_ => return false
+	return match node {
+		XmlText(value) => not value.is_empty()
+		_ => false
 	}
 }

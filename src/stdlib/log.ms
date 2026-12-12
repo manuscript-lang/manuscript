@@ -51,14 +51,14 @@ export interface Transport {
 // The number a level writes into the record's `level` field. Silent is a threshold that
 // no record reaches.
 fn level_value(level LogLevel) Int {
-	match level {
-		Trace => return 10
-		Debug => return 20
-		Info => return 30
-		Warn => return 40
-		Error => return 50
-		Fatal => return 60
-		Silent => return 70
+	return match level {
+		Trace => 10
+		Debug => 20
+		Info => 30
+		Warn => 40
+		Error => 50
+		Fatal => 60
+		Silent => 70
 	}
 }
 

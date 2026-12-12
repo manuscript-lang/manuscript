@@ -83,9 +83,9 @@ fn run(argv &List[String]) Matches! {
 	parsed := app().parse(argv)
 	if parsed.is_error() { return error(parsed.err().clone()) }
 
-	match parsed.get() {
-		Run(matches) => return ok(matches.clone())
-		Help(text) => return ok(Matches(path: [text.clone()]))
+	return match parsed.get() {
+		Run(matches) => ok(matches.clone())
+		Help(text) => ok(Matches(path: [text.clone()]))
 	}
 }
 
@@ -262,9 +262,9 @@ fn handled(argv &List[String]) Int! {
 	parsed := tool.parse(argv)
 	if parsed.is_error() { return error(parsed.err().clone()) }
 
-	match parsed.get() {
-		Run(matches) => return tool.run(matches)
-		Help(_) => return ok(-1)
+	return match parsed.get() {
+		Run(matches) => tool.run(matches)
+		Help(_) => ok(-1)
 	}
 }
 

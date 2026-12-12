@@ -405,10 +405,10 @@ fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 }
 
 fn seek_origin(origin Seek) Int {
-	match origin {
-		Start => return 0
-		Current => return 1
-		End => return 2
+	return match origin {
+		Start => 0
+		Current => 1
+		End => 2
 	}
 }
 

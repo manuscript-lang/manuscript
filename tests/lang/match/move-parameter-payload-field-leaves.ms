@@ -8,16 +8,16 @@ type Slot[V] {
 }
 
 fn take(taken Slot[String]?) String {
-	match taken {
-		null => return "none"
-		slot => return slot.value
+	return match taken {
+		null => "none"
+		slot => slot.value
 	}
 }
 
 fn take_ok[V](taken Slot[V]?) V! {
-	match taken {
-		null => return error(Error("gone"))
-		slot => return ok(slot.value)
+	return match taken {
+		null => error(Error("gone"))
+		slot => ok(slot.value)
 	}
 }
 

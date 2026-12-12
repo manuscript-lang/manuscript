@@ -18,9 +18,9 @@ type Slot[V] {
 }
 
 fn take[V](taken Slot[V]?) V! {
-	match taken {
-		null => return error(Error("gone"))
-		slot => return ok(slot.value)
+	return match taken {
+		null => error(Error("gone"))
+		slot => ok(slot.value)
 	}
 }
 

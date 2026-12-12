@@ -21,25 +21,25 @@ import (
 )
 
 export fn alg_index(alg HashAlgorithm) Int {
-	match alg {
-		Md5 => return HASH_MD5
-		Sha1 => return HASH_SHA1
-		Sha224 => return HASH_SHA224
-		Sha256 => return HASH_SHA256
-		Sha384 => return HASH_SHA384
-		Sha512 => return HASH_SHA512
-		Sha3_256 => return HASH_SHA3_256
-		Sha3_384 => return HASH_SHA3_384
-		Sha3_512 => return HASH_SHA3_512
+	return match alg {
+		Md5 => HASH_MD5
+		Sha1 => HASH_SHA1
+		Sha224 => HASH_SHA224
+		Sha256 => HASH_SHA256
+		Sha384 => HASH_SHA384
+		Sha512 => HASH_SHA512
+		Sha3_256 => HASH_SHA3_256
+		Sha3_384 => HASH_SHA3_384
+		Sha3_512 => HASH_SHA3_512
 	}
 }
 
 export fn curve_index(curve Curve) Int {
-	match curve {
-		P256 => return CURVE_P256
-		P384 => return CURVE_P384
-		P521 => return CURVE_P521
-		X25519 => return CURVE_X25519
+	return match curve {
+		P256 => CURVE_P256
+		P384 => CURVE_P384
+		P521 => CURVE_P521
+		X25519 => CURVE_X25519
 	}
 }
 

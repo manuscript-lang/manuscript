@@ -375,12 +375,12 @@ fn pow10(n Int) BigInt {
 }
 
 fn rounds_up(mode RoundingMode, rem_cmp_half Int, odd, neg Bool) Bool {
-	match mode {
-		RoundingMode.HalfEven => return rem_cmp_half > 0 or (rem_cmp_half == 0 and odd)
-		RoundingMode.HalfAwayFromZero => return rem_cmp_half >= 0
-		RoundingMode.TowardZero => return false
-		RoundingMode.Floor => return neg
-		RoundingMode.Ceil => return not neg
+	return match mode {
+		RoundingMode.HalfEven => rem_cmp_half > 0 or (rem_cmp_half == 0 and odd)
+		RoundingMode.HalfAwayFromZero => rem_cmp_half >= 0
+		RoundingMode.TowardZero => false
+		RoundingMode.Floor => neg
+		RoundingMode.Ceil => not neg
 	}
 }
 

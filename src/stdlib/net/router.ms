@@ -372,18 +372,18 @@ fn segment_of(part &String) Segment {
 }
 
 fn segment_name(segment &Segment) String? {
-	match segment {
-		Literal(_) => return null
-		Param(name) => return name.clone()
-		Rest(name) => return name.clone()
+	return match segment {
+		Literal(_) => null
+		Param(name) => name.clone()
+		Rest(name) => name.clone()
 	}
 }
 
 fn valid_segment(segment &Segment, names &List[String], last Bool) Bool {
-	match segment {
-		Literal(text) => return not text.is_empty() or last
-		Param(name) => return not name.is_empty() and not names.contains(name)
-		Rest(name) => return (last and not name.is_empty() and not names.contains(name))
+	return match segment {
+		Literal(text) => not text.is_empty() or last
+		Param(name) => not name.is_empty() and not names.contains(name)
+		Rest(name) => (last and not name.is_empty() and not names.contains(name))
 	}
 }
 
@@ -393,10 +393,10 @@ fn shape_of(segments &List[Segment]) String {
 }
 
 fn shape_text(segment &Segment) String {
-	match segment {
-		Literal(text) => return f"={text}"
-		Param(_) => return ":"
-		Rest(_) => return "*"
+	return match segment {
+		Literal(text) => f"={text}"
+		Param(_) => ":"
+		Rest(_) => "*"
 	}
 }
 
@@ -484,9 +484,9 @@ fn capture(segments &List[Segment], parts &List[String]) List[String]? {
 }
 
 fn take_rest(segment &Segment) Bool {
-	match segment {
-		Rest(_) => return true
-		_ => return false
+	return match segment {
+		Rest(_) => true
+		_ => false
 	}
 }
 

@@ -381,11 +381,11 @@ fn decode[T Data](matches &Matches) T! {
 
 // Renders one supplied value as the JSON literal for its kind.
 fn literal(kind FlagKind, text &String) String {
-	match kind {
-		Bool => return text.clone()
-		Int => return f"{(text.parse_int() or 0)}"
-		Float => return f"{(text.parse_float() or 0.0)}"
-		_ => return stringify(text).get_or("\"\"")
+	return match kind {
+		Bool => text.clone()
+		Int => f"{(text.parse_int() or 0)}"
+		Float => f"{(text.parse_float() or 0.0)}"
+		_ => stringify(text).get_or("\"\"")
 	}
 }
 

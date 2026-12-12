@@ -44,9 +44,9 @@ fn ask(c &Fetcher, base, path &String) Promise[ClientResponse] {
 }
 
 fn answered(promise &Promise[ClientResponse]) Bool {
-	match promise.wait() {
-		ok(response) => return finished(response)
-		error(_) => return false
+	return match promise.wait() {
+		ok(response) => finished(response)
+		error(_) => false
 	}
 }
 

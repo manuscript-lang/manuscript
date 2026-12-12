@@ -39,10 +39,10 @@ type WebSocketSink {
 // Sends one message. A text payload that is not valid UTF-8 returns EBADMSG, and a
 // payload over `max_message_bytes` returns EOVERFLOW.
 fn var WebSocketSink.write(value WebSocketMessage) Void! {
-	match value.kind {
-		Text => return ws_session_send(self.native, value.data, true)
-		Binary => return ws_session_send(self.native, value.data, false)
-		Ping => return ws_session_ping(self.native, value.data)
+	return match value.kind {
+		Text => ws_session_send(self.native, value.data, true)
+		Binary => ws_session_send(self.native, value.data, false)
+		Ping => ws_session_ping(self.native, value.data)
 	}
 }
 

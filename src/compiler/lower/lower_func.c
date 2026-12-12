@@ -184,10 +184,13 @@ static bool returns_a_place(const PlaceReturns *c, const MsExpr *value) {
   return value->kind == MS_E_MEMBER || value->kind == MS_E_INDEX || value->kind == MS_E_APPLY;
 }
 
-static void count_place_returns(void *ctx, const MsStmt *stmt) {
-  PlaceReturns *c = ctx;
-  if (stmt->kind != MS_S_RETURN || stmt->u.expr == NULL) return;
-  const MsExpr *v = stmt->u.expr;
+/* One returned value; a returned `match` counts each of its arm values, as `return value` in the arm would. */
+static void count_place_value(PlaceReturns *c, const MsExpr *v) {
+  if (v == NULL) return;
+  if (v->kind == MS_E_MATCH) {
+    for (uint32_t arm = 0; arm < v->u.match.arms.len; arm++) count_place_value(c, v->u.match.arms.ptr[arm]->value);
+    return;
+  }
   if (v->kind == MS_E_NAME && ms_span_is_text(ms_names_span(c->cx->program->names, v->u.sym), "null")) {
     const MsRef *ref = ms_facts_ref(c->facts, v->id);
     if (ref == NULL || (ref->kind != MS_REF_PARAM && ref->kind != MS_REF_LOCAL)) return;
@@ -205,6 +208,10 @@ static void count_place_returns(void *ctx, const MsStmt *stmt) {
     }
   }
   c->places += returns_a_place(c, v) ? 1u : 0u;
+}
+
+static void count_place_returns(void *ctx, const MsStmt *stmt) {
+  if (stmt->kind == MS_S_RETURN) count_place_value(ctx, stmt->u.expr);
 }
 
 static bool returns_places(Lower *cx, uint32_t module, const MsFunc *func, MsTy result, uint32_t depth, bool boxed) {

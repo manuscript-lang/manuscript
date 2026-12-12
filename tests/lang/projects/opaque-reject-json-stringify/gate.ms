@@ -45,9 +45,9 @@ export fn wild(level Int) Mode {
 }
 
 export fn level(m Mode) Int {
-	match m {
-		Safe => return 0
-		Wild(level) => return level
+	return match m {
+		Safe => 0
+		Wild(level) => level
 	}
 }
 

@@ -46,9 +46,9 @@ interface Priced {
 }
 
 fn Item.cents() Int {
-    match self {
-        Book(pages) => return 500 + pages * 2
-        Coffee(grams) => return grams * 3
+    return match self {
+        Book(pages) => 500 + pages * 2
+        Coffee(grams) => grams * 3
     }
 }
 

@@ -72,11 +72,11 @@ fn Run.lookup(parts &List[String]) JsonValue? {
 }
 
 fn Run.eval(expr &Expr, strict Bool) JsonValue! {
-	match expr {
-		Literal(value) => return ok(value.clone())
-		Path(parts) => return self.path_value(parts, strict)
-		Call(name, args) => return self.call(name, args, strict)
-		Op(op, args) => return self.operator(op, args)
+	return match expr {
+		Literal(value) => ok(value.clone())
+		Path(parts) => self.path_value(parts, strict)
+		Call(name, args) => self.call(name, args, strict)
+		Op(op, args) => self.operator(op, args)
 	}
 }
 
@@ -132,15 +132,15 @@ fn var Run.nodes(items &List[Node], depth UInt) Void! {
 }
 
 fn var Run.node(node &Node, depth UInt) Void! {
-	match node {
-		Text(text) => return self.write(text)
-		Emit(expr, escape_output) => return self.emit(expr, escape_output)
-		If(branches, otherwise) => return self.branch(branches, otherwise, depth)
-		Each(first, second, source, body, otherwise) => return self.each(
+	return match node {
+		Text(text) => self.write(text)
+		Emit(expr, escape_output) => self.emit(expr, escape_output)
+		If(branches, otherwise) => self.branch(branches, otherwise, depth)
+		Each(first, second, source, body, otherwise) => self.each(
 			LoopNames(first: first.clone(), second: second.clone()), source, body,
 			otherwise, depth
 		)
-		Include(name) => return self.include(name, depth)
+		Include(name) => self.include(name, depth)
 	}
 }
 

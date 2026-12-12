@@ -13,11 +13,11 @@ export fn persistent_flags(flags &List[Flag]) List[Flag] {
 export fn expected_text(kind FlagKind, choices &List[String]) String {
 	if not choices.is_empty() { return "one of " + choices.join(", ") }
 
-	match kind {
-		Bool => return "true or false"
-		Int => return "an integer"
-		Float => return "a number"
-		_ => return "text"
+	return match kind {
+		Bool => "true or false"
+		Int => "an integer"
+		Float => "a number"
+		_ => "text"
 	}
 }
 
@@ -25,10 +25,10 @@ export fn expected_text(kind FlagKind, choices &List[String]) String {
 export fn value_hint(flag &Flag) String {
 	if not flag.choices.is_empty() { return flag.choices.join("|") }
 
-	match flag.kind {
-		Int => return "int"
-		Float => return "float"
-		_ => return "text"
+	return match flag.kind {
+		Int => "int"
+		Float => "float"
+		_ => "text"
 	}
 }
 

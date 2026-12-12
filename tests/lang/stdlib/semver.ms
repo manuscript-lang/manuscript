@@ -6,9 +6,9 @@ import (
 )
 
 fn failure(result &Version!) Error! {
-	match result {
-		ok(_) => return error(Error("accepted"))
-		error(cause) => return ok(cause.clone())
+	return match result {
+		ok(_) => error(Error("accepted"))
+		error(cause) => ok(cause.clone())
 	}
 }
 

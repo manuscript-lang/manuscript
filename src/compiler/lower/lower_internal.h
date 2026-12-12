@@ -202,6 +202,7 @@ typedef struct LowerFn {
   bool decl_void, terminated, leaving, temps, temps_keep;
   bool place; /* lowering a function that returns an address (`LowerTarget.place`) */
   bool place_nullable; /* ...whose result is `&T?`: the address, or a null one for `null` */
+  const MsExpr *return_match; /* the `match` a `return` yields: each arm value is returned from its own arm */
   LowerTaken held[LOWER_MAX_ARGS]; /* operands of a native call taken out of their slots while its receiver is read: every exit gives them back */
   uint32_t nheld;
 } LowerFn;

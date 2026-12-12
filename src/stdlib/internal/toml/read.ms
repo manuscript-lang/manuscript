@@ -139,10 +139,10 @@ fn last_table(reader &Reader, slot UInt, dotted Bool) UInt! {
 }
 
 fn existing_child(var reader &Reader, node &Node, dotted Bool) UInt! {
-	match node {
-		TableNode(id) => return open_table(reader, id, dotted)
-		TableArray(slot) => return last_table(reader, slot, dotted)
-		_ => return error(reject(reader, "key is already a value"))
+	return match node {
+		TableNode(id) => open_table(reader, id, dotted)
+		TableArray(slot) => last_table(reader, slot, dotted)
+		_ => error(reject(reader, "key is already a value"))
 	}
 }
 
