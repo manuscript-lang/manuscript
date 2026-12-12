@@ -244,7 +244,6 @@ export extern fn msstd_net_network() NativeNetwork
 
 // Another handle to the same network; the network lives until its last handle is
 // released.
-export extern fn msstd_net_network_share(net NativeNetwork) NativeNetwork
 
 export extern fn msstd_net_handle_share(handle NativeHandle) NativeHandle
 
@@ -310,15 +309,6 @@ export extern fn msstd_net_connection_adopt(raw Int) NativeHandle!
 export extern fn msstd_net_network_close(net NativeNetwork) Void
 
 export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
-
-// Copies the network's resolver text into `buf` and returns its length.
-export extern fn ms_net_network_resolver_text(
-	net NativeNetwork, buf Ptr[UInt8], cap UInt
-) UInt
-
-export extern fn msstd_net_network_with_resolver(
-	net NativeNetwork, address String
-) NativeNetwork!
 
 export extern fn msstd_net_network_dial(
 	net NativeNetwork, target String, port Int, timeout Duration?
