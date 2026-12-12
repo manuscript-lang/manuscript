@@ -59,11 +59,15 @@ jobs:
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP
       - uses: actions/checkout@v7
       - uses: ./.github/actions/toolchain
-      - run: ccache --zero-stats
+      # ccache is optional: Intel macOS has none (no Homebrew bottles).
+      - run: command -v ccache >/dev/null && ccache --zero-stats || true
       - run: cmake --preset ci
+      # Intel macOS has no Homebrew lld either, so ms links with the pinned lld the configure step just downloaded.
+      - if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: echo "MS_LLD=$PWD/.artifacts/build/ci/lld/ld64.lld" >> "$GITHUB_ENV"
       - run: cmake --build --preset ci
       # What the compiler cache saved on this build: the log shows whether a platform really hit it.
-      - run: ccache --show-stats
+      - run: command -v ccache >/dev/null && ccache --show-stats || true
       # The pinned shared LLVM library: ms compiles programs through it in this process. The step exports MS_LLVM to the steps after it.
       - run: cmake --build --preset ci --target llvm-lib
       - run: ctest --preset ci
