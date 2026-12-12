@@ -8,12 +8,12 @@ import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	Data from "@std/core.ms",
-	JsonOptions, parse, stringify from "@std/data/json.ms",
+	stringify from "@std/data/json.ms",
+	ClientResponse,
 	HttpClient,
 	HttpClientOptions,
 	HttpHeaders,
 	HttpMethod,
-	HttpResponseMetadata,
 	RequestOptions,
 	StreamingResponse,
 	headers from "@std/net/http.ms",
@@ -93,46 +93,6 @@ export type FetcherOptions {
 	)
 }
 
-// A buffered response. Error statuses are ordinary responses; use `check_status` to
-// reject them.
-export type FetchResponse {
-	// Status, headers, and protocol.
-	head HttpResponseMetadata
-	// The complete body, within the request's `max_response_bytes`.
-	body Bytes
-}
-
-// Returns whether the status is 200 through 299.
-fn FetchResponse.ok() Bool {
-	return self.head.status >= 200 and self.head.status < 300
-}
-
-// Decodes the body as UTF-8.
-fn FetchResponse.text() String! {
-	text := self.body.decode_utf8()
-	if text != null { return ok(text) }
-
-	return error(Error("fetch: body is not valid UTF-8", kind: "EBADMSG"))
-}
-
-// Decodes the body as JSON into `T`, as in `response.json[User]()?`; use
-// `JsonValue` for untyped data.
-fn FetchResponse.json[T Data](ignore_unknown_fields Bool = true) T! {
-	text := self.text()?
-	return parse[T](text, JsonOptions(ignore_unknown_fields: ignore_unknown_fields))
-}
-
-// Succeeds when the status is 200 through 299. Otherwise returns an `Error` of kind
-// `EIO` whose `details` hold the status, so `response.check_status()?` rejects error
-// responses.
-fn FetchResponse.check_status() Void! {
-	if self.ok() { return ok() }
-	return error(Error(
-		f"fetch: unexpected status {self.head.status}", kind: "EIO",
-		details: {"status": self.head.status.to_string()}
-	))
-}
-
 // A reusable client with connection pooling. Bind it to a local and its scope closes
 // it, or call `close` yourself.
 export opaque type Fetcher {
@@ -145,7 +105,7 @@ export opaque type Fetcher {
 // together are in flight together.
 fn Fetcher.fetch(
 	url &String, options &FetchOptions = FetchOptions()
-) Promise[FetchResponse] {
+) Promise[ClientResponse] {
 	native := msstd_http_client_share(self.client.native)
 	owned_url := url.clone()
 	owned_options := options.clone()
@@ -179,7 +139,7 @@ fn move Fetcher.close() Void! {
 }
 
 // Reads the body to its end within the options' size limit, then closes it.
-fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! {
+fn drain(body CurlBody, options &FetchOptions, started &Instant) ClientResponse! {
 	open := body
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
@@ -187,7 +147,7 @@ fn drain(body CurlBody, options &FetchOptions, started &Instant) FetchResponse! 
 		return error(limit_exceeded())
 	}
 
-	return ok(FetchResponse(head: metadata, body: whole))
+	return ok(ClientResponse(head: metadata, body: whole))
 }
 
 // Maps a body read failure to a fetch error, reporting ETIMEDOUT once the deadline has
@@ -284,7 +244,7 @@ export fn fetcher(
 // ms: effect std.net.connect
 export fn fetch(
 	url &String, options &FetchOptions = FetchOptions()
-) Promise[FetchResponse] {
+) Promise[ClientResponse] {
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(
@@ -293,13 +253,13 @@ export fn fetch(
 	)
 }
 
-fn fetched(url &String, options &FetchOptions) FetchResponse! {
+fn fetched(url &String, options &FetchOptions) ClientResponse! {
 	client := fetcher()?
 	return sent(client.client.native, url, options)
 }
 
 // Sends the request on the pooled client behind `native` and buffers the response body.
-fn sent(native &NativeHttpClient, url &String, options &FetchOptions) FetchResponse! {
+fn sent(native &NativeHttpClient, url &String, options &FetchOptions) ClientResponse! {
 	started := monotonic()
 	outbound := outgoing(options)
 	request := CurlRequest(

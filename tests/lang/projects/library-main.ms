@@ -7,6 +7,7 @@ import (
 	OpenMode,
 	OpenOptions,
 	WatchOptions,
+	WatchOverflow,
 	append_file,
 	open,
 	read_file,
@@ -71,8 +72,11 @@ fn exercise(path &String) Void! {
 
 	var watcher = common_result(
 		result: watch(
-			path: path, recursive: false,
-			options: WatchOptions(max_entries: 4, max_events: 16, overflow: "error")
+			path: path,
+			recursive: false,
+			options: WatchOptions(
+				max_entries: 4, max_events: 16, overflow: WatchOverflow.Error
+			),
 		)
 	)?
 	void common_result(result: append_file(path: path, data: "!").wait())?

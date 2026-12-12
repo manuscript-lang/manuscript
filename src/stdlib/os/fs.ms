@@ -458,23 +458,19 @@ type WatchSource {
 
 // Waits for the next change. null once the watched path itself has been removed (its
 // removal event comes first). A stream closed by the caller ends (`null`); a native
-// watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `rescan`
-// it delivers one `rescan` event instead.
+// watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `Rescan`
+// it delivers one `Rescan` event instead.
 fn var WatchSource.next() FileEvent?! {
 	event := msstd_fs_watch_next(self.watcher.native)?
 	if event == null { return ok(null) }
 
 	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
-	return ok(FileEvent(host().normalize(event.path), event.kind.clone()))
+	return ok(FileEvent(host().normalize(event.path), event.kind))
 }
 
 // Stops the watcher and waits for its worker to stop.
 fn move WatchSource.close() Void! {
 	msstd_fs_watch_close(self.watcher.native)
-}
-
-fn watch_stream(watcher RawWatcher) ReadStream[FileEvent] {
-	return ReadStream[FileEvent](WatchSource(watcher))
 }
 
 // A temporary directory whose contents are removed when it is closed.
@@ -497,15 +493,35 @@ fn TemporaryDirectory.path() String {
 	return self.dir.clone()
 }
 
+// What happened to the path of a `FileEvent`.
+export enum FileEventKind {
+	// An entry appeared, disappeared, or was renamed.
+	Rename
+	// An entry's contents or metadata changed.
+	Change
+	// The queue overflowed and events were lost; `path` is the watched root, so look at
+	// the tree again.
+	Rescan
+}
+
+// What a native watcher does when its queue overflows.
+export enum WatchOverflow {
+	// Drop the queued events and queue one `Rescan` event for the watched root
+	// (default).
+	Rescan
+	// The stream fails with EOVERFLOW.
+	Error
+	// Drop events silently.
+	Ignore
+}
+
 // One filesystem change and the affected path.
 export type FileEvent {
 	// Path of the affected entry, formed from the watched path plus any child
 	// components.
 	path String
-	// Exactly `rename` (an entry appeared, disappeared, or was renamed), `change`
-	// (its contents or metadata changed), or `rescan` (the queue overflowed and
-	// events were lost; `path` is the watched root, so look at the tree again).
-	kind String
+	// What happened to `path`.
+	kind FileEventKind
 }
 
 // Capacity and free-space statistics for a filesystem. `block_size` is in bytes; the
@@ -586,10 +602,9 @@ export type WatchOptions {
 	max_entries UInt? = null
 	// Most queued native events. Native watchers only. null sets no limit.
 	max_events UInt? = null
-	// What a native watcher does when its queue overflows: exactly `rescan` (default),
-	// which drops the queued events and queues one `rescan` event for the watched root,
-	// `error` (the stream fails with EOVERFLOW), or `ignore`. Native watchers only.
-	overflow String? = null
+	// What a native watcher does when its queue overflows; null means `Rescan`.
+	// Native watchers only.
+	overflow WatchOverflow? = null
 }
 
 // A matched path together with its filesystem entry metadata.
@@ -766,8 +781,8 @@ export fn exists(path &String, follow_links Bool = true) Bool! {
 
 // Returns the host's temporary directory path, without creating or checking it.
 // ms: effect std.fs.read
-export fn temporary_root() String! {
-	return ok(fs_temporary_root())
+export fn temporary_root() String {
+	return fs_temporary_root()
 }
 
 // Creates a new directory under the host's temporary directory and returns its path;
@@ -988,12 +1003,11 @@ export fn watch(
 		return fs_watch_poll(path, recursive, interval, options.max_entries)
 	}
 
-	return ok(watch_stream(
-		fs_watch_native_checked(
-			path, recursive, options.max_entries, options.max_events,
-			options.overflow or "rescan"
-		)?
-	))
+	watcher := fs_watch_native_checked(
+		path, recursive, options.max_entries, options.max_events,
+		options.overflow or WatchOverflow.Rescan
+	)?
+	return ok(ReadStream[FileEvent](WatchSource(watcher)))
 }
 
 // Creates a new temporary directory that is removed, with its contents, when it is

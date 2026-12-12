@@ -1,7 +1,12 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	WatchOptions, create_directory, temporary, watch from "@std/os/fs.ms",
+	FileEventKind,
+	WatchOptions,
+	WatchOverflow,
+	create_directory,
+	temporary,
+	watch from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
 	expect_equal, expect_ok, expect_true from "@std/test/test.ms",
 )
@@ -33,10 +38,10 @@ test "a full queue becomes one rescan event for the root" {
 
 	while rescan_path.is_empty() and (seen < 8) and (reads < 64) {
 		found := events.next()?
-		if (found != null) and (found.kind == "rescan") {
+		if (found != null) and (found.kind == FileEventKind.Rescan) {
 			rescan_path = found.path.clone()
 		}
-		if (found != null) and (found.kind == "rename") {
+		if (found != null) and (found.kind == FileEventKind.Rename) {
 			seen += 1
 		}
 		reads += 1
@@ -52,7 +57,9 @@ test "a full queue becomes one rescan event for the root" {
 test "overflow: error ends the watcher with EOVERFLOW" {
 	temp := expect_ok(temporary("ms-watch-overflow-error-"))?
 	path := temp.path()
-	var events = watch(path, options: WatchOptions(max_events: 1, overflow: "error"))?
+	var events = watch(
+		path, options: WatchOptions(max_events: 1, overflow: WatchOverflow.Error)
+	)?
 	var i = 0
 
 	while i < 8 {

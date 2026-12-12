@@ -3,7 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
-	FileEvent, RawWatcher from "@std/os/fs.ms",
+	FileEvent, FileEventKind, RawWatcher, WatchOverflow from "@std/os/fs.ms",
 	host from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
@@ -95,7 +95,7 @@ fn same_snap(a, b &SnapEntry) Bool {
 	)
 }
 
-fn push_event(var out &List[FileEvent], path &Bytes, kind String) Void {
+fn push_event(var out &List[FileEvent], path &Bytes, kind FileEventKind) Void {
 	out.append(FileEvent(host().normalize(lossy_utf8(path)), kind))
 }
 
@@ -112,14 +112,14 @@ fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {
 		ord := compare_bytes(old.path, fresh.path)
 
 		if ord < 0 {
-			push_event(out, old.path, "rename")
+			push_event(out, old.path, FileEventKind.Rename)
 			i += 1
 		} else if ord > 0 {
-			push_event(out, fresh.path, "rename")
+			push_event(out, fresh.path, FileEventKind.Rename)
 			j += 1
 		} else {
 			if not same_snap(old, fresh) {
-				push_event(out, fresh.path, "change")
+				push_event(out, fresh.path, FileEventKind.Change)
 			}
 			i += 1
 			j += 1
@@ -127,12 +127,12 @@ fn snapshot_diff(before, now &List[SnapEntry]) List[FileEvent] {
 	}
 
 	while i < nb {
-		push_event(out, before[i].path, "rename")
+		push_event(out, before[i].path, FileEventKind.Rename)
 		i += 1
 	}
 
 	while j < nn {
-		push_event(out, now[j].path, "rename")
+		push_event(out, now[j].path, FileEventKind.Rename)
 		j += 1
 	}
 
@@ -220,18 +220,15 @@ fn watch_limits_valid(max_entries, max_events UInt?) Bool {
 	return max_events == null or (max_events > 0 and max_events <= WATCH_MAX_EVENTS)
 }
 
-fn watch_target_valid(path, overflow &String) Bool {
-	if overflow != "error" and overflow != "ignore" and overflow != "rescan" {
-		return false
-	}
+fn watch_target_valid(path &String) Bool {
 	return not path.is_empty() and path.view_bytes().index_of_byte(0) == null
 }
 
 export fn fs_watch_native_checked(
-	path &String, recursive Bool, max_entries, max_events UInt?, overflow &String
+	path &String, recursive Bool, max_entries, max_events UInt?, overflow WatchOverflow
 ) RawWatcher! {
 	if not watch_limits_valid(max_entries, max_events) { return error(invalid_input()) }
-	if not watch_target_valid(path, overflow) { return error(invalid_input()) }
+	if not watch_target_valid(path) { return error(invalid_input()) }
 
 	limit := max_entries or LIMIT_UNBOUNDED
 	snap_res := snapshot_take(path, recursive, limit)
@@ -239,5 +236,11 @@ export fn fs_watch_native_checked(
 		return error(wrap_fs_error(snap_res.err(), path))
 	}
 
-	return msstd_fs_watch_native(path, recursive, max_events, overflow)
+	overflow_name := match overflow {
+		WatchOverflow.Rescan => "rescan"
+		WatchOverflow.Error => "error"
+		WatchOverflow.Ignore => "ignore"
+	}
+
+	return msstd_fs_watch_native(path, recursive, max_events, overflow_name)
 }

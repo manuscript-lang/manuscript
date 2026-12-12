@@ -7,7 +7,7 @@ import (
 )
 
 test "same display names keep nested resource cleanup" {
-	path := f"{ temporary_root()?}/ms-nominal-cycle-identity.txt"
+	path := f"{ temporary_root()}/ms-nominal-cycle-identity.txt"
 	void remove(path, false)
 	exercise(path.clone())
 

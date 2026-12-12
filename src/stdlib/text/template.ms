@@ -3,7 +3,7 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	WriteStream from "@std/io/io.ms",
 
-	Branch, Expr, Node from "@std/internal/template/ast.ms",
+	Node from "@std/internal/template/ast.ms",
 	syntax_error from "@std/internal/template/error.ms",
 	tokenize from "@std/internal/template/lex.ms",
 	Builder from "@std/internal/template/parse.ms",
@@ -49,15 +49,6 @@ Actions sit between `{{` and `}}`:
 action with `| raw` to print trusted markup unchanged. Values come from data only: templates cannot
 call functions or run code. `max_output` bounds the size of the result.
 */
-
-// A parsed template expression: a literal, a path, a filter call or an operator.
-// Internal to the engine; hidden from callers.
-export opaque type TemplateExpr = Expr
-// One `if` or `else if` arm of a conditional node. Internal to the engine.
-export opaque type TemplateBranch = Branch
-// A parsed template node: text, a printed value, a conditional, a loop or an include.
-// Internal to the engine.
-export opaque type TemplateNode = Node
 
 // A compiled template; render it any number of times.
 export opaque type Template {

@@ -5,7 +5,7 @@ import (
 	Bytes, join from "@std/bytes.ms",
 	Promise, PromiseOptions, set_options from "@std/concurrency/promise.ms",
 	Data, Writable from "@std/core.ms",
-	stringify from "@std/data/json.ms",
+	JsonOptions, parse, stringify from "@std/data/json.ms",
 	ReadStream from "@std/io/io.ms",
 	read_all from "@std/io/streams.ms",
 	TlsOptions from "@std/net/tls.ms",
@@ -143,7 +143,8 @@ export type HttpResponseMetadata {
 	protocol String = ""
 }
 
-// Buffered response body with explicit common metadata access.
+// A buffered response. Error statuses are ordinary responses; use `check_status` to
+// reject them.
 export type ClientResponse {
 	// Response metadata; changing it requires a mutable response and no live borrow of
 	// head.
@@ -155,6 +156,37 @@ export type ClientResponse {
 // Returns an independent copy of the response metadata, including its headers.
 fn ClientResponse.metadata() HttpResponseMetadata {
 	return self.head.clone()
+}
+
+// Returns whether the status is 200 through 299.
+fn ClientResponse.ok() Bool {
+	return self.head.status >= 200 and self.head.status < 300
+}
+
+// Decodes the body as UTF-8.
+fn ClientResponse.text() String! {
+	text := self.body.decode_utf8()
+	if text != null { return ok(text) }
+
+	return error(Error("fetch: body is not valid UTF-8", kind: "EBADMSG"))
+}
+
+// Decodes the body as JSON into `T`, as in `response.json[User]()?`; use
+// `JsonValue` for untyped data.
+fn ClientResponse.json[T Data](ignore_unknown_fields Bool = true) T! {
+	text := self.text()?
+	return parse[T](text, JsonOptions(ignore_unknown_fields: ignore_unknown_fields))
+}
+
+// Succeeds when the status is 200 through 299. Otherwise returns an `Error` of kind
+// `EIO` whose `details` hold the status, so `response.check_status()?` rejects error
+// responses.
+fn ClientResponse.check_status() Void! {
+	if self.ok() { return ok() }
+	return error(Error(
+		f"fetch: unexpected status {self.head.status}", kind: "EIO",
+		details: {"status": self.head.status.to_string()}
+	))
 }
 
 // The token of the safe and common methods, or an empty string for the rest.
