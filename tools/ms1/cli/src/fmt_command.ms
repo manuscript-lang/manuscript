@@ -49,9 +49,11 @@ fn not_found(target &String) Error {
 // `[workspace]` and no `[project]` name), else the target's own manifest; null when the
 // target is not a manifest or a project directory.
 export fn manifests_of(target &String, directory Bool) List[Manifest]! {
-	manifest := if directory { lexical_path(target.clone()).join(
-		["ms.toml"]
-	).text } else { target.clone() }
+	manifest := if directory {
+		lexical_path(target.clone()).join(["ms.toml"]).text
+	} else {
+		target.clone()
+	}
 	var found = List[Manifest]()
 	if not manifest.ends_with("ms.toml") or not exists(manifest).get_or(false) {
 		return ok(found)
