@@ -36,6 +36,7 @@ typedef struct MsInvocation {
   MsSpanList arguments; /* for the program (`ms run`); `ms test` and `ms bench` keep theirs in `test.program` */
   MsTestOptions test;
   MsBuildType build_type;
+  MsSpan cpu;          /* --cpu: the target CPU name, or `native`; empty for the portable baseline */
   bool json, static_libc;
 } MsInvocation;
 

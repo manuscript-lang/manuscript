@@ -560,7 +560,7 @@ static int connect_to(const struct sockaddr *sa, socklen_t len, int64_t deadline
   *out = c;
   return 0;
 }
-uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t timeout_ns, MsObj **out, MsErr *err) {
+uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, MsObj **out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
   if (target.len == 0 || ms_span_has_byte(target, 0) || port > 65535) return MS_STATUS_INVALID_INPUT;
   const int64_t deadline = ms_sched_deadline_after(timeout_ns);
@@ -579,8 +579,7 @@ uint8_t ms_net_dial(MsSpan target, int64_t port, MsNetFilter *filter, int64_t ti
     const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
     for (size_t i = 0; last == 0 && c == NULL && i < found.len; i++) {
       const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];
-      const int code =
-          ms_net_filter_address_allowed(filter, sa) ? connect_to(sa, address_length(sa), deadline, &c) : UV_EACCES;
+      const int code = connect_to(sa, address_length(sa), deadline, &c);
       if (c == NULL && (code == MS_NET_TIMED_OUT || code == MS_NET_CANCELLED)) last = code;
       if (c == NULL && i + 1 == found.len) last = code;
     }

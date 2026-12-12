@@ -9,7 +9,7 @@ import (
 	ms_net_ip_raw,
 	ms_net_network_resolver_text,
 	ms_net_read_into,
-	msstd_net_network_flag from "@std/internal/abi/net.ms",
+	msstd_net_network_is_open from "@std/internal/abi/net.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",
 )
@@ -65,20 +65,9 @@ export fn net_connection_read(
 }
 
 READ_CHUNK UInt := 65536
-export NETWORK_OPEN Int := 0
-export NETWORK_RESTRICTED Int := 1
-export NETWORK_ALLOW_LISTEN Int := 2
 
 export fn network_is_open(net &NativeNetwork) Bool {
-	return msstd_net_network_flag(net, NETWORK_OPEN)
-}
-
-export fn network_is_restricted(net &NativeNetwork) Bool {
-	return msstd_net_network_flag(net, NETWORK_RESTRICTED)
-}
-
-export fn network_allows_listen(net &NativeNetwork) Bool {
-	return msstd_net_network_flag(net, NETWORK_ALLOW_LISTEN)
+	return msstd_net_network_is_open(net)
 }
 
 // ms: allow_effect ffi

@@ -8,7 +8,7 @@ import (
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	to_csize from "@std/internal/c/int.ms",
 	memcpy from "@std/internal/c/memory.ms",
-	ascii_lower, hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
+	hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
 )
 
 export type ParsedIp {
@@ -400,29 +400,6 @@ export fn cidr_contains(cidr &ParsedCidr, ip &ParsedIp) Bool {
 
 	masked := ip_mask(ip, cidr.bits)
 	return masked.bytes == cidr.addr.bytes
-}
-
-export fn fold_host(host &String) String {
-	raw := host.view_bytes()
-	var len = raw.length()
-	if len > 0 and raw.get(len - 1).to_int() == 46 { len -= 1 }
-
-	var out = BytesBuilder()
-
-	for i in 0..len {
-		b := raw.get(i).to_int()
-		lo := ascii_lower(b)
-		out.append(lo.to_uint8() or 0)
-	}
-
-	return out.drain().decode_utf8() or ""
-}
-
-export fn pad_ip16(ip &ParsedIp) Bytes {
-	var out = BytesBuilder()
-	out.append_bytes(ip.bytes)
-	while out.length() < 16 { out.append(0) }
-	return out.build()
 }
 
 export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes &Bytes) Bytes {

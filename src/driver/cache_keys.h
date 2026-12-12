@@ -29,7 +29,7 @@ void ms_cli_canon_scratch_free(MsCanonKeyScratch *scratch);
 MS_NONNULL void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
                                         const MirModule *module, const MirData *data, const MirCgu *cgu,
                                         bool multi, const EmitOptions *emit_opts, bool opt_vectorize,
-                                        const uint8_t *func_pure, MsSpan module_source_name,
+                                        MsSpan cpu, MsSpan features, const uint8_t *func_pure, MsSpan module_source_name,
                                         MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]);
 
 /* Computes the 32-hex cache key for one Cranelift Debug CGU object (`clx_emit_cgu`).

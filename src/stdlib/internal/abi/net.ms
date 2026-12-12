@@ -80,10 +80,6 @@ export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient)
 // or CLIENT_MAX_REDIRECTS (-1 for no limit).
 export extern fn msstd_curl_client_get(c NativeHttpClient, which Int) Int
 
-export extern fn msstd_curl_client_host_allowed(
-	c NativeHttpClient, folded_host String, is_ip, ip_v6 Bool, ip_bytes Bytes
-) Bool
-
 export extern fn msstd_curl_transfer_start(
 	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
 	send_body, has_deadline Bool, deadline_ns UInt
@@ -313,26 +309,12 @@ export extern fn msstd_net_connection_adopt(raw Int) NativeHandle!
 
 export extern fn msstd_net_network_close(net NativeNetwork) Void
 
-// A flag of the network: `which` is NETWORK_OPEN, NETWORK_RESTRICTED or
-// NETWORK_ALLOW_LISTEN.
-export extern fn msstd_net_network_flag(net NativeNetwork, which Int) Bool
+export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
 
 // Copies the network's resolver text into `buf` and returns its length.
 export extern fn ms_net_network_resolver_text(
 	net NativeNetwork, buf Ptr[UInt8], cap UInt
 ) UInt
-
-export extern fn msstd_net_network_allows_host(
-	net NativeNetwork, folded_host String, is_ip, ip_v6 Bool, ip_bytes Bytes
-) Bool
-
-export extern fn msstd_net_network_allows_ip(
-	net NativeNetwork, ip_v6 Bool, ip_bytes Bytes
-) Bool
-
-export extern fn msstd_net_network_restrict(
-	net NativeNetwork, folded_hosts List[String], packed_cidrs Bytes, allow_listen Bool
-) NativeNetwork!
 
 export extern fn msstd_net_network_with_resolver(
 	net NativeNetwork, address String

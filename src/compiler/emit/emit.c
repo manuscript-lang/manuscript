@@ -454,7 +454,7 @@ bool link_generate(const ObjectOptions *options, MsSpan ir, MsSpan object, Objec
     ms_strbuild_append_text(why, "native builds are not supported on this host");
     return false;
   }
-  LlvmSettings settings = {.library = options->llvm, .triple = triple,
+  LlvmSettings settings = {.library = options->llvm, .triple = triple, .cpu = options->cpu, .features = options->features,
                            .pipeline = !options->speed ? NULL : "default<O3>",
                            .vectorize = options->vectorize, .verify = options->verify,
                            .codegen_level = options->speed ? 3 : 0, .assembly = options->tables != NULL,
@@ -477,7 +477,8 @@ bool link_finish(const ObjectOptions *options, MsSpan object, ObjectCode *code, 
     LlvmBuffer second = {0};
     if (ok) {
       wrap_assembly(triple, ms_strbuild_span(&text), &wrapped);
-      LlvmSettings plain = {.library = options->llvm, .triple = triple, .codegen_level = options->speed ? 3 : 0};
+      LlvmSettings plain = {.library = options->llvm, .triple = triple, .cpu = options->cpu, .features = options->features,
+                            .codegen_level = options->speed ? 3 : 0};
       ok = llvm_compile(&plain, ms_strbuild_span(&wrapped), &second, why) && write_object(object, &second, why);
     }
     llvm_buffer_free(&second);
