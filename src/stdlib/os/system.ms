@@ -6,6 +6,7 @@ import (
 
 	ms_host_available_memory,
 	ms_host_constrained_memory,
+	ms_host_hostname,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_process_elapsed,
 	msstd_process_memory_usage,
@@ -14,7 +15,6 @@ import (
 	msstd_system_dev_null,
 	msstd_system_end_of_line,
 	msstd_system_endianness,
-	msstd_system_hostname,
 	msstd_system_info,
 	msstd_system_machine,
 	msstd_system_metrics,
@@ -241,7 +241,7 @@ export fn system_info() SystemInfo {
 // A name that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.system.read
 export fn hostname() String! {
-	return msstd_system_hostname()
+	return ms_host_hostname()
 }
 
 // Returns the current user's name, numeric ids, home directory, and login shell. The

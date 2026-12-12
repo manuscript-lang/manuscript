@@ -15,7 +15,6 @@ import (
 	ms_host_priority,
 	ms_host_set_priority,
 	ms_host_set_title,
-	ms_host_title,
 	ms_sys_process_user_groups,
 	msstd_process_command_run_raw,
 	msstd_process_command_spawn_raw,
@@ -270,10 +269,6 @@ export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 export fn msstd_process_set_title(title &String) Void! {
 	if has_nul(title) or title.contains("\n") { return einval() }
 	return ms_host_set_title(title)
-}
-
-export fn msstd_process_title() String! {
-	return ms_host_title()
 }
 
 export fn msstd_system_get_priority(pid Int) Int! {

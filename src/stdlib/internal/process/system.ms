@@ -13,8 +13,6 @@ import (
 	ms_alloc_counts,
 	ms_core_operations,
 	ms_host_cpu_count,
-	ms_host_home_dir,
-	ms_host_hostname,
 	ms_host_metrics,
 	ms_host_resident_memory,
 	ms_host_uname,
@@ -130,14 +128,6 @@ export fn msstd_system_info() SystemInfo {
 	return SystemInfo(
 		os: os_name_of(bits & 3), architecture: arch, cpu_count: ms_host_cpu_count()
 	)
-}
-
-export fn msstd_system_hostname() String! {
-	return ms_host_hostname()
-}
-
-export fn msstd_system_home_directory() String! {
-	return ms_host_home_dir()
 }
 
 export fn msstd_system_os_release() String! {
