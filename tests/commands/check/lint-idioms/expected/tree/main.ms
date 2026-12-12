@@ -35,6 +35,7 @@ fn main() Void {
     print(supplies(1))
     print(ping(1))
     shadow("a")
+    helper()
 }
 
 fn maybe(x Int?) Int? {
@@ -63,4 +64,9 @@ fn pong(x Int) Int {
 
 fn shadow(LINES String) Void {
     print(LINES.lines().length())
+}
+
+// Internal: only for the zip writer.
+fn helper() Void {
+    print("x")
 }

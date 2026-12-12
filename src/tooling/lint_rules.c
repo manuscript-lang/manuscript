@@ -87,6 +87,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "call the target where the wrapper is called, or give the wrapper work of its own; exported functions are exempt"},
     {"MSL147", "Banned word", MS_LINT_ERROR,
      "use the advice the message gives, or remove the word from `[lint.banned]` in ms.toml"},
+    {"MSL148", "Internal: comment", MS_LINT_WARNING,
+     "drop the `export` and the label so the helper is unexported, and describe what it does"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

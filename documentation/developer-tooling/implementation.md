@@ -182,6 +182,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL145 | warning | `LINES.lines()` or `"a,b".split(",")` on fixed text splits it every time it runs. Write a List or Map `const`. Files named `*_test.ms` and `test` blocks are skipped by MSL144 to MSL146 |
 | MSL146 | warning | An unexported function whose whole body is one call that passes its parameters on unchanged, in order. Call the target directly, or give the wrapper work of its own |
 | MSL147 | error | A whole word that `[lint.banned]` lists, in code, text or comments. Off without that table |
+| MSL148 | warning | A `// Internal:` comment line. Write the helper unexported and describe what it does |
 | MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
 | MSL155 | error | A `[lint.rules]` entry that names no rule, or a `// ms: allow <code>` comment with no reason |
 
