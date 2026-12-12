@@ -1,0 +1,12 @@
+[project]
+name = "banned"
+source = "./src"
+entry = "./src/main.ms"
+
+[[lint.banned]]
+words = ["golang", "goroutine"]
+message = "say what the code does"
+
+[[lint.banned]]
+words = ["node js"]
+message = "a second group has its own message"

@@ -281,7 +281,19 @@ placeholders := [
 	"todo", "tbd", "fixme", "placeholder", "undocumented", "description goes here",
 	"documentation goes here"
 ]
-ignored_words := "a an the this that these those it its s of for to from with without and or in on at by as is are be can may will field member method function operation case type declaration public exported native standard api value data object property describes describing represents returns holds provides gets sets has about information description documentation named called contains containing stores stored storing reports whether behavior behaviour contract fn record interface int int64 float float64 bool void never string bytes optional result list map set payload"
+ignored_words := [
+	"a", "an", "the", "this", "that", "these", "those", "it", "its", "s", "of", "for",
+	"to", "from", "with", "without", "and", "or", "in", "on", "at", "by", "as", "is",
+	"are", "be", "can", "may", "will", "field", "member", "method", "function",
+	"operation", "case", "type", "declaration", "public", "exported", "native",
+	"standard", "api", "value", "data", "object", "property", "describes", "describing",
+	"represents", "returns", "holds", "provides", "gets", "sets", "has", "about",
+	"information", "description", "documentation", "named", "called", "contains",
+	"containing", "stores", "stored", "storing", "reports", "whether", "behavior",
+	"behaviour", "contract", "fn", "record", "interface", "int", "int64", "float",
+	"float64", "bool", "void", "never", "string", "bytes", "optional", "result", "list",
+	"map", "set", "payload"
+]
 
 fn is_upper(c &String) Bool {
 	return c >= "A" and c <= "Z"
@@ -341,7 +353,7 @@ fn only_restates(entry &Entry, words &List[String]) Bool {
 	for word in description_words(f"{entry.name} {entry.declaration}") {
 		skipped.add(word.clone())
 	}
-	for word in ignored_words.split(" ") {
+	for word in ignored_words {
 		skipped.add(word.clone())
 	}
 	for word in words {

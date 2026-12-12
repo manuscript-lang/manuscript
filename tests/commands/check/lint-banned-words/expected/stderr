@@ -1,0 +1,20 @@
+<DIR>/src/main.ms:1:19: MSL159: `Golang` is banned in this project (lint.banned in ms.toml); say what the code does
+   |
+ 1 | // Works like the Golang runtime scheduler, with goroutines and a GoroutinePool.
+   |                   ^
+<DIR>/src/main.ms:1:50: MSL159: `goroutines` is banned in this project (lint.banned in ms.toml); say what the code does
+   |
+ 1 | // Works like the Golang runtime scheduler, with goroutines and a GoroutinePool.
+   |                                                  ^
+<DIR>/src/main.ms:1:67: MSL159: `Goroutine` is banned in this project (lint.banned in ms.toml); say what the code does
+   |
+ 1 | // Works like the Golang runtime scheduler, with goroutines and a GoroutinePool.
+   |                                                                   ^
+<DIR>/src/main.ms:3:12: MSL159: `GOLANG` is banned in this project (lint.banned in ms.toml); say what the code does
+   |
+ 3 |     print("GOLANG in text is found too; MyGolangish and goroutinely are not")
+   |            ^
+<DIR>/src/main.ms:4:14: MSL159: `node js` is banned in this project (lint.banned in ms.toml); a second group has its own message
+   |
+ 4 |     print("a node js server")
+   |              ^
