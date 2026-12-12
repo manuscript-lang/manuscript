@@ -1,8 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	expand_braces, has_nul_byte, slash_bytes,
-	slice_bytes from "@std/internal/path/glob_brace.ms",
+	expand_braces, slash_bytes, slice_bytes from "@std/internal/path/glob_brace.ms",
 	Frame, Positions, matches_whole,
 	positions_new from "@std/internal/path/glob_match.ms",
 	GlobSeq, decode_chars, parse_sequence from "@std/internal/path/glob_syntax.ms",

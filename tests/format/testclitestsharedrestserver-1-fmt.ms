@@ -2,7 +2,12 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/test_fixture_test.go:140 TestCLITestSharedRESTServer
 import (
-	HttpMethod, HttpRequest, HttpResponse, HttpServer, RequestOptions, buffered,
+	HttpMethod,
+	HttpRequest,
+	HttpResponse,
+	HttpServer,
+	RequestOptions,
+	buffered,
 	headers from "@std/net/http.ms",
 	request, serve from "@std/net/net.ms",
 	TestHooks, expect_equal, expect_ok from "@std/test/test.ms",

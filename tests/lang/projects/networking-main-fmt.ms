@@ -2,8 +2,13 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/testdata/projects/networking/main.ms
 import (
-	HttpClientOptions, HttpExchange, HttpMethod, HttpServerOptions, RequestOptions,
-	buffered, headers from "@std/net/http.ms",
+	HttpClientOptions,
+	HttpExchange,
+	HttpMethod,
+	HttpServerOptions,
+	RequestOptions,
+	buffered,
+	headers from "@std/net/http.ms",
 	http_client, serve, web_socket from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	WebSocketOptions from "@std/net/websocket.ms",

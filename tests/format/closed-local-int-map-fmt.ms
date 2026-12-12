@@ -3,7 +3,10 @@
 // conform: origin=tests/e2e/testdata/accept/closed-local-int-map.ms
 import (
 	panic from "@std/core.ms",
-	expect_contains, expect_equal, expect_false, expect_fault,
+	expect_contains,
+	expect_equal,
+	expect_false,
+	expect_fault,
 	expect_true from "@std/test/test.ms",
 )
 

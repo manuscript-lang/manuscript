@@ -4,14 +4,18 @@
 import (
 	JsonValue from "@std/data/json.ms",
 	stderr from "@std/io/io.ms",
-	LogLevel, Logger, create, file_transport, record,
+	LogLevel,
+	Logger,
+	create,
+	file_transport,
+	record,
 	stdout_transport from "@std/log.ms",
 	args from "@std/os/process.ms",
 
 	emit from "./records.ms",
 )
 
-fn exercise(mode, path &String) Void! {
+fn exercise(mode &String, path &String) Void! {
 	if (mode == "file" or mode == "missing") {
 		var root = create(file_transport(path)?, timestamp: false)
 		logger := root.child_json("{\"service\":\"api\"}")?
@@ -35,8 +39,10 @@ fn exercise(mode, path &String) Void! {
 
 		if mode == "invalid" {
 			record(
-				logger, level: LogLevel.Info, message: "invalid",
-				fields: JsonValue.NumberValue("NaN")
+				logger,
+				level: LogLevel.Info,
+				message: "invalid",
+				fields: JsonValue.NumberValue("NaN"),
 			)?
 		} else {
 			emit(logger)?

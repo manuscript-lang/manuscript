@@ -2,7 +2,12 @@
 // conform: phase=parse
 // conform: origin=tests/e2e/testdata/stdlib/url.ms
 import (
-	QueryEntry, Url, decode_component, encode_component, format_query, parse_query,
+	QueryEntry,
+	Url,
+	decode_component,
+	encode_component,
+	format_query,
+	parse_query,
 	parse_url from "@std/net/url.ms",
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 )

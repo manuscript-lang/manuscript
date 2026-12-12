@@ -6,7 +6,10 @@ import (
 	stdout from "@std/io/io.ms",
 	GlobOptions, glob from "@std/os/fs.ms",
 	RunOptions, args, run from "@std/os/process.ms",
-	expect_equal, expect_false, expect_true, expect_value,
+	expect_equal,
+	expect_false,
+	expect_true,
+	expect_value,
 	fail from "@std/test/test.ms",
 )
 
