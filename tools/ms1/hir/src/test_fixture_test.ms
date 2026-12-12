@@ -67,7 +67,7 @@ test "binds var fixture and synthesizes run_fixture_file call with hooks and no-
 	// The synthesized file runner calls `run_fixture_file__M*` with 10 arguments.
 	var found_fixture_call = false
 
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] != HK_CALL { continue }
 
 		callee := hir.funcs[hir.a[n].to_int()].name.clone()

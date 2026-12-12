@@ -28,12 +28,13 @@ export fn build_cfg(f &MirFunc) Cfg {
 		b := stack[stack.length() - 1]
 		succ := term_targets(f, f.blocks[b].term)
 
-		if next_succ[b] < succ.length() {
+		if next_succ[b] < succ.length().to_int_wrapping() {
 			t := succ[next_succ[b]].to_int()
-			next_succ[b] += 1
+			b_at := b.to_uint64_wrapping()
+			next_succ[b_at] += 1
 
-			if t < n and state[t] == 0 {
-				state[t] = 1
+			if t < n.to_int_wrapping() and state[t] == 0 {
+				state[t.to_uint64_wrapping()] = 1
 				stack.append(t)
 			}
 		} else {
@@ -44,16 +45,16 @@ export fn build_cfg(f &MirFunc) Cfg {
 
 	var order = List[Int]()
 
-	for k in 0..post.length() {
-		b := post[post.length() - 1 - k]
-		rank[b] = k
+	for k in 0..post.length().to_int_wrapping() {
+		b := post[(post.length() - 1).to_int_wrapping() - k]
+		rank[b.to_uint64_wrapping()] = k
 		order.append(b)
 	}
 
 	var preds = (0..n).map(_i => List[Int]())
 	for b in order {
 		for t in term_targets(f, f.blocks[b].term) {
-			if t.to_int() < n { preds[t.to_int()].append(b) }
+			if t.to_int() < n.to_int_wrapping() { preds[t.to_int()].append(b) }
 		}
 	}
 	idom[0] = 0
@@ -88,7 +89,7 @@ export fn build_cfg(f &MirFunc) Cfg {
 			}
 
 			if new_idom != idom[b] {
-				idom[b] = new_idom
+				idom[b.to_uint64_wrapping()] = new_idom
 				changed = true
 			}
 		}
@@ -102,8 +103,8 @@ export fn build_cfg(f &MirFunc) Cfg {
 export fn dominance_order(f &MirFunc) List[Int] {
 	var order = build_cfg(f).order
 	var seen = [false].repeated(f.blocks.length())
-	for b in order { seen[b] = true }
-	for b in 0..f.blocks.length() {
+	for b in order { seen[b.to_uint64_wrapping()] = true }
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		if not seen[b] { order.append(b) }
 	}
 	return order

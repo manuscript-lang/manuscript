@@ -52,15 +52,15 @@ export fn read_ends(f &MirFunc) List[Int] {
 	var block_of = [-1].repeated(n)
 	var pos_of = [0].repeated(n)
 
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		blk := f.blocks[b]
 
-		for k in 0..blk.insts.length() {
+		for k in 0..blk.insts.length().to_int_wrapping() {
 			id := blk.insts[k]
-			block_of[id.to_int()] = b
-			pos_of[id.to_int()] = k
+			block_of[id.to_int().to_uint64_wrapping()] = b
+			pos_of[id.to_int().to_uint64_wrapping()] = k
 			for v in operands_of(f, id) {
-				if v != MIR_NONE and v.to_int() < n {
+				if v != MIR_NONE and v.to_int() < n.to_int_wrapping() {
 					users[v.to_int()].append(id)
 				}
 			}
@@ -69,7 +69,7 @@ export fn read_ends(f &MirFunc) List[Int] {
 		if blk.term != MIR_NONE {
 			// A terminator's operands are read after the block's last instruction.
 			for v in operands_of(f, blk.term) {
-				if v != MIR_NONE and v.to_int() < n {
+				if v != MIR_NONE and v.to_int() < n.to_int_wrapping() {
 					users[v.to_int()].append(blk.term)
 				}
 			}
@@ -82,7 +82,7 @@ export fn read_ends(f &MirFunc) List[Int] {
 	for i in 0..n {
 		if block_of[i] < 0 or is_register_ty(f.tys[i]) { continue }
 
-		ends[i] = last_read(f, users, block_of, pos_of, memo, i)
+		ends[i] = last_read(f, users, block_of, pos_of, memo, i.to_int_wrapping())
 	}
 
 	return ends
@@ -98,10 +98,10 @@ fn last_read(
 
 	// A value is not a view of itself, so a cycle cannot be met; the guard keeps a
 	// malformed function from looping.
-	memo[v] = -1
+	memo[v.to_uint64_wrapping()] = -1
 
 	got := last_read_of(f, users, block_of, pos_of, memo, v)
-	memo[v] = got
+	memo[v.to_uint64_wrapping()] = got
 	return got
 }
 
@@ -124,7 +124,9 @@ fn last_read_of(
 			// A copy into a local, unless the local points at the memory it is given.
 			lid := f.a[ui].to_int()
 			if f.b[ui].to_int() != v { return -1 }
-			if lid < f.local_is_ptr.length() and f.local_is_ptr[lid] { return -1 }
+			if lid < f.local_is_ptr.length().to_int_wrapping() and f.local_is_ptr[lid] {
+				return -1
+			}
 
 			continue
 		}

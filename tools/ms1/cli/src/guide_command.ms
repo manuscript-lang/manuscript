@@ -84,8 +84,8 @@ fn doc_text() String! => ok(f"{guide_snapshot(load_guide()?)?}\n")
 
 // `text` cut to `limit` characters with an ellipsis.
 fn clip(text &String, limit Int) String {
-	if text.length() <= limit { return text.clone() }
-	return f"{text.slice(0, limit - 1)}\u{2026}"
+	if text.length().to_int_wrapping() <= limit { return text.clone() }
+	return f"{text.slice(0, (limit - 1).to_uint64_wrapping())}\u{2026}"
 }
 
 // One match as `ms search` prints it: a project symbol (which lists its uses) or a
@@ -114,8 +114,8 @@ fn described_project(m &ProjectMatch) Described {
 USES_SHOWN := 8
 
 fn uses_line(uses &List[String]) String {
-	shown := uses.take(USES_SHOWN).join(", ")
-	more := if uses.length() > USES_SHOWN { ", ..." } else { "" }
+	shown := uses.take(USES_SHOWN.to_uint64_wrapping()).join(", ")
+	more := if uses.length().to_int_wrapping() > USES_SHOWN { ", ..." } else { "" }
 	if uses.is_empty() { return "  used (0)\n" }
 
 	return f"  used ({uses.length()}): {shown}{more}\n"
@@ -144,8 +144,8 @@ fn print_text(matches &List[Described], project_total Int) String {
 	if project_total > projects {
 		out += f"+{project_total - projects} more project matches; use a longer name or --limit\n"
 	}
-	if out.length() > OUTPUT_BUDGET {
-		return f"{out.slice(0, OUTPUT_BUDGET)}\n[... output cut; use a longer name ...]\n"
+	if out.length().to_int_wrapping() > OUTPUT_BUDGET {
+		return f"{out.slice(0, OUTPUT_BUDGET.to_uint64_wrapping())}\n[... output cut; use a longer name ...]\n"
 	}
 
 	return out
@@ -206,8 +206,8 @@ fn search_command_run(options &SearchOptions) Int! {
 	}
 
 	found := scan_project(working_directory()?, options.words.join(""))
-	var matches = found.take(limit).map(m => described_project(m))
-	exact := found.take(limit).any(m => m.rank == 0)
+	var matches = found.take(limit.to_uint64_wrapping()).map(m => described_project(m))
+	exact := found.take(limit.to_uint64_wrapping()).any(m => m.rank == 0)
 
 	if options.words.length() == 1 and not options.json and not exact {
 		page := guide_page(modules.clone(), query)
@@ -219,19 +219,19 @@ fn search_command_run(options &SearchOptions) Int! {
 	}
 
 	library := library_matches(
-		modules, query, options.words.length(), limit - matches.length(),
-		matches.length()
+		modules, query, options.words.length().to_int_wrapping(),
+		limit - matches.length().to_int_wrapping(), matches.length().to_int_wrapping()
 	)
 	matches.extend(library.map(m => described_of(m)))
 
 	if options.json {
-		say(print_json(query, matches, found.length()))
+		say(print_json(query, matches, found.length().to_int_wrapping()))
 	} else if matches.is_empty() {
 		say(
 			f"No project or standard-library symbol like \"{query}\". Try a shorter name.\n"
 		)
 	} else {
-		say(print_text(matches, found.length()))
+		say(print_text(matches, found.length().to_int_wrapping()))
 	}
 
 	return ok(0)

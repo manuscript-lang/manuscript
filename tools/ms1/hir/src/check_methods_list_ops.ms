@@ -80,8 +80,13 @@ export fn emit_list_higher_order(
 
 		if mname == "for_each" {
 			cb_is_var := (
-				is_fn_ty(fty) and fn_ty_idx(fty) < cx.hir.fn_sig_param_vars.length()
-				and not cx.hir.fn_sig_param_vars[fn_ty_idx(fty)].is_empty()
+				is_fn_ty(fty)
+				and fn_ty_idx(
+					fty
+				) < cx.hir.fn_sig_param_vars.length().to_int_wrapping()
+				and not cx.hir.fn_sig_param_vars[
+					fn_ty_idx(fty)
+				].is_empty()
 				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)][0]
 			)
 			g_i0 := cx.hir.add_node(HK_LOCAL_GET, TY_INT, idx_id, 0, span.clone())

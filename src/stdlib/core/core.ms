@@ -43,7 +43,7 @@ export type Error {
 	// - `EAUTH`: authentication failed
 	//
 	// Your own code uses its own prefix, such as `"EQUOTA"`.
-	kind String? = null
+	kind String?
 	// Extra facts about the failure, such as the path or operation, keyed by name.
 	details Map[String, String] = Map[String, String]()
 }
@@ -390,15 +390,7 @@ export fn wrap_error(context &String, cause &Error) Error {
 export fn join_errors(errors &List[Error]) Error? {
 	if errors.is_empty() { return null }
 
-	var text = ""
-
-	for i in 0..errors.length() {
-		if i > 0 {
-			text += "\n"
-		}
-		text += errors[i].message
-	}
-
+	text := errors.map(e => e.message.clone()).join("\n")
 	return Error(text, null, {"count": errors.length().to_string()})
 }
 

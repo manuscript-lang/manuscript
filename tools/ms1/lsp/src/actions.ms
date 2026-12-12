@@ -118,8 +118,13 @@ fn lexical_fixes(request &Request, starts &List[Int], var out &List[CodeAction])
 			text = ""
 
 			var n = offset
-			while n < bytes.length() and bytes.get(n) != 10 { n += 1 }
-			if n > offset and bytes.get(n - 1) == 13 { n -= 1 }
+			while (
+				n < bytes.length().to_int_wrapping()
+				and bytes.get(n.to_uint64_wrapping()) != 10
+			) {
+				n += 1
+			}
+			if n > offset and bytes.get((n - 1).to_uint64_wrapping()) == 13 { n -= 1 }
 			end = position_at(request.source, starts, n)
 		}
 
@@ -161,14 +166,16 @@ fn unused_imports(request &Request, starts &List[Int], var out &List[CodeAction]
 fn rows_of(source &String) List[Int] {
 	var rows = line_starts(source)
 	size := source.view_bytes().length()
-	if rows[rows.length() - 1] != size { rows.append(size) }
+	if rows[rows.length() - 1] != size.to_int_wrapping() {
+		rows.append(size.to_int_wrapping())
+	}
 	return rows
 }
 
 // The line holding byte `offset`.
 fn line_of(rows &List[Int], offset Int) Int {
 	var low = 0
-	var high = rows.length() - 1
+	var high = rows.length().to_int_wrapping() - 1
 
 	while high - low > 1 {
 		mid := low + (high - low) / 2
@@ -182,11 +189,11 @@ fn line_of(rows &List[Int], offset Int) Int {
 // For each import statement, the line its path text ends on, by its first line; -1
 // elsewhere.
 fn import_ends(source &String, rows &List[Int]) List[Int] {
-	lines := rows.length() - 1
+	lines := rows.length().to_int_wrapping() - 1
 	var ends = rows.map(r => 0 - 1)
 	ast := parse(0, source)
 	var bounds = ast.decls.map(d => ast.span(d).start.to_int())
-	bounds.append(source.view_bytes().length())
+	bounds.append(source.view_bytes().length().to_int_wrapping())
 	bounds.sort((a, b) => a - b)
 
 	tokens := lex(0, source).tokens
@@ -202,16 +209,21 @@ fn import_ends(source &String, rows &List[Int]) List[Int] {
 
 		for b in bounds {
 			if b > start {
-				stop = b
+				stop = b.to_uint64_wrapping()
 				break
 			}
 		}
 
-		for i in 0..tokens.kinds.length() {
+		for i in 0..tokens.kinds.length().to_int_wrapping() {
 			at := tokens.starts[i].to_int()
-			if at < start or at >= stop or tokens.kinds[i] != TK_STRING { continue }
+			if (
+				at < start or at >= stop.to_int_wrapping()
+				or tokens.kinds[i] != TK_STRING
+			) {
+				continue
+			}
 
-			ends[line] = line_of(rows, tokens.ends[i].to_int())
+			ends[line.to_uint64_wrapping()] = line_of(rows, tokens.ends[i].to_int())
 			break
 		}
 	}
@@ -225,10 +237,10 @@ fn import_path(statement &String) String {
 	var rest = statement.clone()
 
 	while true {
-		at := rest.index_of(" from ") or -1
+		at := (rest.index_of(" from ") or 18446744073709551615).to_int_wrapping()
 		if at < 0 { break }
 
-		rest = rest.slice(at + 6, rest.view_bytes().length())
+		rest = rest.slice((at + 6).to_uint64_wrapping(), rest.view_bytes().length())
 		path = rest.clone()
 	}
 
@@ -246,7 +258,7 @@ fn organize_imports(
 	request &Request, rows, starts &List[Int], var out &List[CodeAction]
 ) Void {
 	source := request.source
-	lines := rows.length() - 1
+	lines := rows.length().to_int_wrapping() - 1
 	ends := import_ends(source, rows)
 	crlf := is_crlf(source)
 	var edits = List[TextEdit]()
@@ -263,17 +275,18 @@ fn organize_imports(
 
 		while at < lines and ends[at] != -1 and ends[at] < lines {
 			end := ends[at]
-			block.append(
-				Statement(
-					text: source.slice(rows[at], rows[end + 1]), path: ""
-				)
-			)
+			block.append(Statement(
+				text: source.slice(
+					rows[at].to_uint64_wrapping(), rows[end + 1].to_uint64_wrapping()
+				),
+				path: "",
+			))
 			at = end + 1
 		}
 
 		from := rows[start]
 		to := rows[at]
-		before := source.slice(from, to)
+		before := source.slice(from.to_uint64_wrapping(), to.to_uint64_wrapping())
 		missing := before != "" and not before.ends_with("\n")
 		var sorted = block.map(
 			s => Statement(text: s.text.clone(), path: import_path(s.text))
@@ -297,7 +310,12 @@ fn organize_imports(
 
 		if missing and result != "" {
 			trim := if result.ends_with("\r\n") { 2 } else { 1 }
-			result = result.slice(0, result.view_bytes().length() - trim)
+			result = result.slice(
+				0,
+				(
+					result.view_bytes().length().to_int_wrapping() - trim
+				).to_uint64_wrapping(),
+			)
 		}
 
 		if result != before {
@@ -328,14 +346,16 @@ type Site {
 }
 
 fn import_site(source &String, rows, starts &List[Int]) Site {
-	lines := rows.length() - 1
+	lines := rows.length().to_int_wrapping() - 1
 	ends := import_ends(source, rows)
 	newline := if is_crlf(source) { "\r\n" } else { "\n" }
 	var index = 0
 	var last = -1
 
 	while index < lines {
-		row := source.slice(rows[index], rows[index + 1]).trim()
+		row := source.slice(
+			rows[index].to_uint64_wrapping(), rows[index + 1].to_uint64_wrapping()
+		).trim()
 
 		if ends[index] != -1 and ends[index] < lines {
 			last = ends[index]
@@ -352,7 +372,7 @@ fn import_site(source &String, rows, starts &List[Int]) Site {
 		return Site(
 			at: position_at(source, starts, offset),
 			break_first: offset > rows[last] and source.slice(
-				offset - 1, offset
+				(offset - 1).to_uint64_wrapping(), offset.to_uint64_wrapping()
 			) != "\n",
 			newline: newline.clone(),
 		)
@@ -364,13 +384,15 @@ fn import_site(source &String, rows, starts &List[Int]) Site {
 	var header = 0
 
 	for i in 0..lines {
-		row := source.slice(rows[i], rows[i + 1])
+		row := source.slice(
+			rows[i].to_uint64_wrapping(), rows[i + 1].to_uint64_wrapping()
+		)
 
 		if row.trim_start().starts_with("//") {
-			offset += row.view_bytes().length()
+			offset += row.view_bytes().length().to_int_wrapping()
 			comments += 1
 		} else if comments > 0 and row.trim() == "" {
-			header = offset + row.view_bytes().length()
+			header = offset + row.view_bytes().length().to_int_wrapping()
 			break
 		} else {
 			break
@@ -398,15 +420,15 @@ fn unresolved(message &String) String? {
 		var rest = message.slice(
 			prefix.view_bytes().length(), message.view_bytes().length()
 		)
-		stop := rest.index_of(";") or -1
-		if stop >= 0 { rest = rest.slice(0, stop) }
+		stop := (rest.index_of(";") or 18446744073709551615).to_int_wrapping()
+		if stop >= 0 { rest = rest.slice(0, stop.to_uint64_wrapping()) }
 
 		name := rest.trim()
 		if name == "" { return null }
 
 		bytes := name.view_bytes()
-		for i in 0..bytes.length() {
-			if not is_word(bytes.get(i)) { return null }
+		for i in 0..bytes.length().to_int_wrapping() {
+			if not is_word(bytes.get(i.to_uint64_wrapping())) { return null }
 		}
 		return name.clone()
 	}
@@ -420,7 +442,7 @@ export fn import_spec(base, file &String) String? {
 	rel := lexical_path(base).relative(lexical_path(file))
 	if rel.is_error() { return null }
 
-	spec := rel.get().text
+	spec := rel.get().text.clone()
 	if spec.contains("\"") or spec.contains("\\") or spec == "" { return null }
 
 	return if spec.starts_with("../") { spec.clone() } else { "./" + spec }
@@ -480,10 +502,10 @@ fn project_imports(
 }
 
 fn dirname_of(path &String) String {
-	at := path.last_index_of("/") or -1
+	at := (path.last_index_of("/") or 18446744073709551615).to_int_wrapping()
 	if at <= 0 { return "/" }
 
-	return path.slice(0, at)
+	return path.slice(0, at.to_uint64_wrapping())
 }
 
 fn add_imports(
@@ -500,7 +522,8 @@ fn add_imports(
 
 		from := position_at(request.source, starts, finding.start)
 		to := position_at(
-			request.source, starts, finding.start + name.view_bytes().length()
+			request.source, starts,
+			finding.start + name.view_bytes().length().to_int_wrapping()
 		)
 		if not eligible(request, from.line) { continue }
 
@@ -508,16 +531,17 @@ fn add_imports(
 		var statements = project_imports(docs, roots, request.path, name, types_only)
 
 		// The checker's own fix names the standard module that exports it.
-		hint := finding.message.index_of("add: import ") or -1
+		hint := (finding.message.index_of("add: import ") or 18446744073709551615).to_int_wrapping()
 		if hint >= 0 {
 			statements.append(
 				finding.message.slice(
-					hint + 5, finding.message.view_bytes().length()
+					(hint + 5).to_uint64_wrapping(),
+					finding.message.view_bytes().length()
 				).trim().clone()
 			)
 		}
 
-		for k in 0..statements.length() {
+		for k in 0..statements.length().to_int_wrapping() {
 			text := (
 				(if site.break_first { site.newline } else { "" }) + statements[k]
 				+ site.newline
@@ -554,7 +578,8 @@ export fn code_actions(
 	push(
 		out,
 		format_action(
-			request, position_at(source, starts, source.view_bytes().length())
+			request,
+			position_at(source, starts, source.view_bytes().length().to_int_wrapping())
 		),
 	)
 

@@ -76,7 +76,10 @@ fn read_name_item(text &String, tokens &List[FmtTok], a, b Int) NameItem? {
 		}
 	}
 
-	while i <= b and tokens[i].kind == TK_IDENT and names.length() < GROUP_LIMIT {
+	while (
+		i <= b and tokens[i].kind == TK_IDENT
+		and names.length().to_int_wrapping() < GROUP_LIMIT
+	) {
 		names.append(i)
 		i += 1
 
@@ -107,7 +110,7 @@ fn name_gap_clean(text &String, from, to Int, is_list Bool) Bool {
 	var newlines = 0
 	var i = from
 
-	while i < to and i < bs.length() {
+	while i < to and i < bs.length().to_int_wrapping() {
 		ch := bs[i]
 
 		if ch == 44 {
@@ -129,7 +132,7 @@ fn name_gap_clean(text &String, from, to Int, is_list Bool) Bool {
 }
 
 fn name_mergeable(text &String, a, b &NameItem, is_list Bool) Bool {
-	if a.names.length() + b.names.length() > GROUP_LIMIT {
+	if (a.names.length() + b.names.length()).to_int_wrapping() > GROUP_LIMIT {
 		return false
 	}
 	if not name_gap_clean(text, a.hi, b.lo, is_list) {
@@ -166,7 +169,7 @@ fn emit_name_run(
 	while k <= last {
 		var n = 0
 
-		while n < items[k].names.length() {
+		while n < items[k].names.length().to_int_wrapping() {
 			t := tokens[items[k].names[n]]
 			if any {
 				parts.append(", ")
@@ -191,8 +194,11 @@ fn join_name_items(
 	var first = 0
 	var k = 1
 
-	while k <= items.length() {
-		if k < items.length() and name_mergeable(text, items[k - 1], items[k], is_list) {
+	while k <= items.length().to_int_wrapping() {
+		if (
+			k < items.length().to_int_wrapping()
+			and name_mergeable(text, items[k - 1], items[k], is_list)
+		) {
 			k += 1
 			continue
 		}
@@ -214,7 +220,7 @@ fn join_name_list(
 	var i = open + 1
 	ntok := tokens.length()
 
-	while i < ntok {
+	while i < ntok.to_int_wrapping() {
 		k := tokens[i].kind
 
 		if name_opens(k) {
@@ -227,7 +233,7 @@ fn join_name_list(
 				b := i - 1
 
 				if a == b and tokens[a].kind == TK_IDENT {
-					if pending_names.length() < GROUP_LIMIT {
+					if pending_names.length().to_int_wrapping() < GROUP_LIMIT {
 						if pending_names.is_empty() {
 							pending_lo = tokens[a].lo.to_int()
 						}
@@ -239,19 +245,21 @@ fn join_name_list(
 					if item != null and not pending_names.is_empty() {
 						if (
 							item.mod_hi == item.mod_lo
-							and pending_names.length() + item.names.length() <= GROUP_LIMIT
+							and (
+								pending_names.length() + item.names.length()
+							).to_int_wrapping() <= GROUP_LIMIT
 						) {
 							var combined = List[Int]()
 							var p = 0
 
-							while p < pending_names.length() {
+							while p < pending_names.length().to_int_wrapping() {
 								combined.append(pending_names[p])
 								p += 1
 							}
 
 							var q = 0
 
-							while q < item.names.length() {
+							while q < item.names.length().to_int_wrapping() {
 								combined.append(item.names[q])
 								q += 1
 							}
@@ -297,7 +305,7 @@ fn join_name_block(
 	var i = open + 1
 	ntok := tokens.length()
 
-	while i < ntok {
+	while i < ntok.to_int_wrapping() {
 		k := tokens[i].kind
 
 		if k == TK_NEWLINE and depth == 0 {
@@ -332,7 +340,7 @@ fn join_name_block(
 		}
 
 		at_line_end := (
-			i + 1 < ntok
+			i + 1 < ntok.to_int_wrapping()
 			and (
 				tokens[i + 1].kind == TK_NEWLINE
 				or tokens[i + 1].kind == FTK_BLOCK_CLOSE
@@ -370,7 +378,7 @@ fn fn_params_open(tokens &List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
-	while j < tokens.length() {
+	while j < tokens.length().to_int_wrapping() {
 		k := tokens[j].kind
 
 		if k == TK_LBRACKET {
@@ -393,7 +401,7 @@ fn type_body_open(tokens &List[FmtTok], i Int) Int? {
 	var depth = 0
 	var j = i + 1
 
-	while j < tokens.length() {
+	while j < tokens.length().to_int_wrapping() {
 		k := tokens[j].kind
 		if k == FTK_BLOCK_OPEN and depth == 0 {
 			return j
@@ -417,7 +425,7 @@ export fn fmt_group_names(text &String, tokens &List[FmtTok]) String? {
 	var edits = List[FmtEdit]()
 	var i = 0
 
-	while i < tokens.length() {
+	while i < tokens.length().to_int_wrapping() {
 		k := tokens[i].kind
 
 		if k == TK_FN {

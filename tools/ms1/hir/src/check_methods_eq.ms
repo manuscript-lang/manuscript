@@ -71,7 +71,7 @@ fn equal_fields(var cx &Checker, ty UInt32, p &List[UInt32], span &Span) UInt32 
 	st := cx.hir.structs[struct_idx(ty)].clone()
 	var acc = HIR_NONE
 
-	for fi in 0..st.field_names.length() {
+	for fi in 0..st.field_names.length().to_int_wrapping() {
 		fty := st.field_types[fi]
 		ga := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
 		gb := cx.hir.add_node(HK_LOCAL_GET, ty, p[1], 0, span.clone())
@@ -96,7 +96,7 @@ fn equal_enum_cases(var cx &Checker, ty UInt32, p &List[UInt32], span &Span) UIn
 	tb := cx.hir.add_node(HK_ENUM_TAG, TY_INT32, gb0, 0, span.clone())
 	same_tag := cx.hir.add_node(HK_CMP_EQ, TY_BOOL, ta, tb, span.clone())
 	var payload_eq = cx.hir.add_node(HK_BOOL_LIT, TY_BOOL, 1, 0, span.clone())
-	var cidx = en.case_field_types.length() - 1
+	var cidx = en.case_field_types.length().to_int_wrapping() - 1
 
 	while cidx >= 0 {
 		cfts := en.case_field_types[cidx]
@@ -104,7 +104,7 @@ fn equal_enum_cases(var cx &Checker, ty UInt32, p &List[UInt32], span &Span) UIn
 		if not cfts.is_empty() {
 			var ceq = HIR_NONE
 
-			for fi in 0..cfts.length() {
+			for fi in 0..cfts.length().to_int_wrapping() {
 				ga := cx.hir.add_node(HK_LOCAL_GET, ty, p[0], 0, span.clone())
 				gb := cx.hir.add_node(HK_LOCAL_GET, ty, p[1], 0, span.clone())
 				off := en.case_flat_offsets[cidx] + (fi.to_uint32() or 0)
@@ -439,7 +439,7 @@ fn enum_text(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	}
 
 	var acc = cx.emit_str_lit("", span.clone())
-	var cidx = en.case_names.length() - 1
+	var cidx = en.case_names.length().to_int_wrapping() - 1
 
 	while cidx >= 0 {
 		cname := en.case_names[cidx]
@@ -451,7 +451,7 @@ fn enum_text(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 		} else {
 			cs = cx.emit_str_lit(f"{disp_name}.{cname}(", span.clone())
 
-			for fi in 0..cfts.length() {
+			for fi in 0..cfts.length().to_int_wrapping() {
 				if fi > 0 {
 					p_lit := cx.emit_str_lit(", ", span.clone())
 					cs = cx.hir.add_node(
@@ -515,21 +515,21 @@ fn record_text(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 
 	disp_name := display_type_name(st.name)
 	if st.is_opaque { return cx.emit_str_lit(disp_name, span.clone()) }
 
-	var order = (0..st.field_names.length()).map(fi => fi)
+	var order = (0..st.field_names.length().to_int_wrapping()).map(fi => fi)
 
-	for a_i in 0..order.length() {
-		for b_i in (a_i + 1)..order.length() {
+	for a_i in 0..order.length().to_int_wrapping() {
+		for b_i in (a_i + 1)..order.length().to_int_wrapping() {
 			if st.field_names[order[b_i]] < st.field_names[order[a_i]] {
 				tmp := order[a_i]
-				order[a_i] = order[b_i]
-				order[b_i] = tmp
+				order[a_i.to_uint64_wrapping()] = order[b_i]
+				order[b_i.to_uint64_wrapping()] = tmp
 			}
 		}
 	}
 
 	var acc = cx.emit_str_lit(f"{disp_name}(", span.clone())
 
-	for pos in 0..order.length() {
+	for pos in 0..order.length().to_int_wrapping() {
 		fi := order[pos]
 		prefix := if pos == 0 {
 			f"{st.field_names[fi]}: "
@@ -1046,7 +1046,7 @@ export fn emit_hash(var cx &Checker, eh, ety UInt32, span Span) UInt32 {
 		d_rec := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, rec_id, eh, span.clone())
 		var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
 
-		for fi in 0..st.field_types.length() {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
 			g_r := cx.hir.add_node(HK_LOCAL_GET, ety, rec_id, 0, span.clone())
 			fval := cx.hir.add_node(
 				HK_FIELD_GET, st.field_types[fi], g_r, fi.to_uint32() or 0, span.clone()
@@ -1064,13 +1064,13 @@ export fn emit_hash(var cx &Checker, eh, ety UInt32, span Span) UInt32 {
 		ev_id := cx.declare_compiler(f"__he_{tag_n}", ety, false)
 		d_ev := cx.hir.add_node(HK_LOCAL_DEF, TY_VOID, ev_id, eh, span.clone())
 		var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
-		var cidx = en.case_field_types.length() - 1
+		var cidx = en.case_field_types.length().to_int_wrapping() - 1
 
 		while cidx >= 0 {
 			cfts := en.case_field_types[cidx]
-			var ch = cx.emit_int_lit(TY_INT, cidx + 1, span.clone())
+			var ch = cx.emit_int_lit(TY_INT, (cidx + 1), span.clone())
 
-			for fi in 0..cfts.length() {
+			for fi in 0..cfts.length().to_int_wrapping() {
 				g_e := cx.hir.add_node(HK_LOCAL_GET, ety, ev_id, 0, span.clone())
 				ef := cx.hir.add_node(
 					HK_ENUM_FIELD, cfts[fi], g_e,
@@ -1134,7 +1134,7 @@ fn hash_struct_fields(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) 
 	st := cx.hir.structs[struct_idx(ety)].clone()
 	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
 
-	for fi in 0..st.field_types.length() {
+	for fi in 0..st.field_types.length().to_int_wrapping() {
 		g_r := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 		fval := cx.hir.add_node(
 			HK_FIELD_GET, st.field_types[fi], g_r, fi.to_uint32() or 0, span.clone()
@@ -1149,13 +1149,13 @@ fn hash_struct_fields(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) 
 fn hash_enum_cases(var cx &Checker, ety UInt32, p &List[UInt32], span &Span) UInt32 {
 	en := cx.hir.enums[enum_idx(ety)].clone()
 	var acc = cx.emit_int_lit(TY_INT, 0, span.clone())
-	var cidx = en.case_field_types.length() - 1
+	var cidx = en.case_field_types.length().to_int_wrapping() - 1
 
 	while cidx >= 0 {
 		cfts := en.case_field_types[cidx]
-		var ch = cx.emit_int_lit(TY_INT, cidx + 1, span.clone())
+		var ch = cx.emit_int_lit(TY_INT, (cidx + 1), span.clone())
 
-		for fi in 0..cfts.length() {
+		for fi in 0..cfts.length().to_int_wrapping() {
 			g_e := cx.hir.add_node(HK_LOCAL_GET, ety, p[0], 0, span.clone())
 			ef := cx.hir.add_node(
 				HK_ENUM_FIELD, cfts[fi], g_e,

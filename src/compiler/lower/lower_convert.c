@@ -68,8 +68,10 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
       const MsRef *ref =
           expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
       /* A constant has no binding that keeps the value: a moving read already holds its own fresh copy of the static data. */
+      /* A field of a temporary (`f().text`) is taken out of it, so nothing keeps it either. */
+      const bool of_temporary = fn->read_moves && expr->kind == MS_E_MEMBER && (expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY);
       const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE &&
-                        ref->kind != MS_REF_CONSTANT && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE;
+                        ref->kind != MS_REF_CONSTANT && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE && !of_temporary;
       if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
       return mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value))
                  ? mir_b_emit1(&fn->b, MOP_Conv, value_cell(fn, value), mir_imm_none(), to)

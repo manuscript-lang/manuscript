@@ -93,7 +93,7 @@ export fn lay_tok_text(l &Layout, tok &FmtTok) String {
 
 export fn lay_line_indent(l &Layout, line UInt32) Int {
 	idx := line.to_int() - 1
-	if idx < 0 or idx >= l.lines.length() {
+	if idx < 0 or idx >= l.lines.length().to_int_wrapping() {
 		return 0
 	}
 

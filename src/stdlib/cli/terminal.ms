@@ -260,33 +260,10 @@ fn code_of(c &String) Int {
 	return c.scalar_at(0, -1)
 }
 
-// Concatenates `parts` in order. Pairwise merging keeps the cost of a long paste close
-// to linear without a string builder, which would make this module import a cycle.
-fn concat_all(parts &List[String]) String {
-	var level = parts.clone()
-
-	while level.length() > 1 {
-		var next = List[String](reserve: level.length() / 2 + 1)
-		var i UInt = 0
-
-		while i + 1 < level.length() {
-			next.append(level[i] + level[i + 1])
-			i += 2
-		}
-
-		if i < level.length() { next.append(level[i].clone()) }
-		level = next
-	}
-
-	if level.is_empty() { return "" }
-
-	return level[0].clone()
-}
-
 // A CSI sequence whose final byte `c` is at `j`: a bracketed-paste start, a key, or an
 // unknown sequence to skip.
 fn csi_final(buf &List[String], at, j UInt, c Int) Parsed {
-	params := concat_all(buf.slice(at + 2, j).clone().get_or(List[String]()))
+	params := buf.slice(at + 2, j).clone().get_or(List[String]()).join("")
 	if c == 126 and params == "200" { return parsed(Scan.PasteStart, j + 1 - at) }
 
 	event := csi_key(params, c)
@@ -357,14 +334,14 @@ fn normalise_paste(body &List[String]) String {
 		i += 1
 	}
 
-	return concat_all(out)
+	return out.join("")
 }
 
 // Ends the run of plain characters as one Text event.
 fn end_run(var run &List[String], var out &List[TerminalEvent]) Void {
 	if run.is_empty() { return }
 
-	out.append(TerminalEvent.Text(concat_all(run)))
+	out.append(TerminalEvent.Text(run.join("")))
 	run = List[String]()
 }
 

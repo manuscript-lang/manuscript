@@ -372,8 +372,8 @@ test "records parameter passing modes of functions and function types" {
 	expect_equal(ast.fn_param_mode(ast.decls[0], 3), 0)?
 	expect_equal(
 		src.slice(
-			ast.fn_param_start(ast.decls[0], 1).to_int(),
-			1 + ast.fn_param_start(ast.decls[0], 1).to_int()
+			ast.fn_param_start(ast.decls[0], 1).to_int().to_uint64_wrapping(),
+			(1 + ast.fn_param_start(ast.decls[0], 1).to_int()).to_uint64_wrapping()
 		),
 		"b",
 	)?
@@ -401,7 +401,9 @@ test "records source offsets of fields, cases and case fields" {
 	ast := parse(0, src)
 	expect_equal(ast.diags.length(), 0)?
 
-	word := fn(at UInt32) String => src.slice(at.to_int(), at.to_int() + 1)
+	word := fn(at UInt32) String => src.slice(
+		at.to_int().to_uint64_wrapping(), (at.to_int() + 1).to_uint64_wrapping()
+	)
 	expect_equal(word(ast.type_field_start(ast.decls[0], 0)), "x")?
 	expect_equal(word(ast.type_field_start(ast.decls[0], 1)), "y")?
 	expect_equal(word(ast.type_field_start(ast.decls[0], 2)), "z")?
@@ -430,7 +432,9 @@ test "interface methods keep their leading mode word" {
 	expect_equal(ast.interface_method_mode(ast.extra[ex + 5]), 0)?
 
 	at := ast.interface_method_start(ast.extra[ex + 4]).to_int()
-	expect_equal(src.slice(at, at + 4), "hold")?
+	expect_equal(
+		src.slice(at.to_uint64_wrapping(), (at + 4).to_uint64_wrapping()), "hold"
+	)?
 }
 
 test "parses arrow function and arrow lambda with bare return" {
@@ -654,7 +658,7 @@ test "habits from other languages get their own message" {
 		"Manuscript has no tuples", "there is no slice syntax", "imports take no braces"
 	]
 
-	for i in 0..cases.length() {
+	for i in 0..cases.length().to_int_wrapping() {
 		ast := parse(0, cases[i])
 		expect_equal(ast.diags.length(), 1)?
 		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
@@ -677,7 +681,7 @@ test "closure, interface and type body mistakes get their own message" {
 		"a type declares only fields; write its methods after it as 'fn List[T].name"
 	]
 
-	for i in 0..cases.length() {
+	for i in 0..cases.length().to_int_wrapping() {
 		ast := parse(0, cases[i])
 		expect_equal(ast.diags.length(), 1)?
 		expect_true(ast.diags[0].message.starts_with(prefixes[i]))?
@@ -775,7 +779,7 @@ test "unterminated delimiter reports at EOF after later declaration diagnostics"
 			"unterminated delimiter '(' opened at line 1:10"
 		)
 	)?
-	expect_equal(ast.diags[1].span.start.to_int(), src.length())?
+	expect_equal(ast.diags[1].span.start.to_int(), src.length().to_int_wrapping())?
 
 	solo_src := "fn unfinished(\nfn valid() Int {\n    return 1\n}\n"
 	solo := parse(0, solo_src)
@@ -785,7 +789,7 @@ test "unterminated delimiter reports at EOF after later declaration diagnostics"
 			"unterminated delimiter '(' opened at line 1:14"
 		)
 	)?
-	expect_equal(solo.diags[0].span.start.to_int(), solo_src.length())?
+	expect_equal(solo.diags[0].span.start.to_int(), solo_src.length().to_int_wrapping())?
 }
 
 test "statement let call recovers after mismatched brace in var group" {
@@ -889,12 +893,15 @@ test "type node spans end at the last token of the type" {
 
 	var spans = List[String]()
 
-	for i in 0..ast.tags.length() {
+	for i in 0..ast.tags.length().to_int_wrapping() {
 		tag := ast.tags[i]
 
 		if tag == NK_TYPE_REF or tag == NK_TYPE_FN {
 			sp := ast.spans[i]
-			spans.append(src.slice(sp.start.to_int(), sp.end.to_int()))
+			spans.append(src.slice(
+				sp.start.to_int().to_uint64_wrapping(),
+				sp.end.to_int().to_uint64_wrapping()
+			))
 		}
 	}
 

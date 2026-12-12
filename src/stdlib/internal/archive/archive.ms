@@ -262,8 +262,8 @@ fn tar_regular(typeflag Int) Bool {
 }
 
 // Whether `file` is a regular file or a directory with a UTF-8 name.
-fn zip_supported(file &ZipFile, kind &ZipKind) Bool {
-	return is_valid(file.name) and (kind.regular or kind.directory)
+fn zip_supported(file &ZipFile, kind ZipKind) Bool {
+	return is_valid(file.name) and kind != ZipKind.Irregular
 }
 
 // The entries read so far, the names they claimed and what is left of the caps.
@@ -334,13 +334,15 @@ fn var Unpacked.add_zip(data &Bytes, file &ZipFile) Void! {
 	}
 	if not zip_check_open(file, data) { return error(invalid_data()) }
 
-	cleaned := self.claim(file.name, kind.directory)?
+	cleaned := self.claim(file.name, kind == ZipKind.Directory)?
 	body := zip_read(file, data)?
 	if self.limits.exceeds(body.length()) { return error(limit_exceeded()) }
-	if kind.directory and not body.is_empty() { return error(invalid_data()) }
+	if kind == ZipKind.Directory and not body.is_empty() {
+		return error(invalid_data())
+	}
 
 	self.limits.spend(body.length())
-	self.push(cleaned, body, kind.directory)
+	self.push(cleaned, body, kind == ZipKind.Directory)
 }
 
 fn var Unpacked.read_tar(data &Bytes) Void! {

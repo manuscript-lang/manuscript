@@ -1,0 +1,7 @@
+[project]
+name = "p"
+source = "./src"
+entry = "./src/main.ms"
+
+[[lint.banned]]
+words = ["golang"]

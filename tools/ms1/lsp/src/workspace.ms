@@ -199,7 +199,7 @@ export fn workspace_symbols(
 			if at < 0 { continue }
 
 			place := position_at(text, starts, at)
-			end := position_at(text, starts, at + name.length())
+			end := position_at(text, starts, at + name.length().to_int_wrapping())
 			found.append(Symbol(
 				name: name,
 				uri: uri.clone(),

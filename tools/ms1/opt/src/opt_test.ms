@@ -70,7 +70,7 @@ fn has_op(f &MirFunc, target_op UInt8) Bool {
 }
 
 fn find_func(m &MirModule, name &String) Int {
-	for i in 0..m.funcs.length() {
+	for i in 0..m.funcs.length().to_int_wrapping() {
 		if m.funcs[i].name == name { return i }
 	}
 	return -1
@@ -100,7 +100,7 @@ test "folds constant arithmetic and prunes dead instructions with opcode zeroing
 
 	// Verify eliminated dead instructions have zeroed opcodes in f.ops.
 	var zeroed_count = 0
-	for i in 1..f.ops.length() {
+	for i in 1..f.ops.length().to_int_wrapping() {
 		if f.ops[i] == 0 { zeroed_count += 1 }
 	}
 	expect_true(zeroed_count > 0)?

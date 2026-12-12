@@ -87,7 +87,7 @@ fn is_word_struct(module &MirModule, ty UInt32) Bool {
 	}
 
 	at := (ty - MIR_TY_STRUCT_BASE).to_int()
-	return at < module.structs.length() and module.structs[at].is_word
+	return at < module.structs.length().to_int_wrapping() and module.structs[at].is_word
 }
 
 // The Cranelift type of a scalar C operand or leaf.
@@ -127,7 +127,7 @@ fn leaves_of(module &MirModule, ty UInt32, base Int, var out &List[Leaf]) Void {
 	st := module.structs[(ty - MIR_TY_STRUCT_BASE).to_int()]
 	lay := type_layout(module, ty)
 
-	for fi in 0..st.field_types.length() {
+	for fi in 0..st.field_types.length().to_int_wrapping() {
 		fty := st.field_types[fi]
 		at := base + lay.offsets[fi].to_int()
 
@@ -158,7 +158,7 @@ fn to_c(b UInt64, module &MirModule, ty, value, to UInt32) Void {
 	var leaves List[Leaf] = []
 	leaves_of(module, ty, 0, leaves)
 
-	for at in 0..leaves.length() {
+	for at in 0..leaves.length().to_int_wrapping() {
 		leaf := leaves[at]
 		v := if leaf.is_opt_ptr {
 			opt_ptr_to_i64(b, value, leaf.offset)
@@ -175,7 +175,7 @@ fn from_c(b UInt64, module &MirModule, ty, from, value UInt32) Void {
 	var leaves List[Leaf] = []
 	leaves_of(module, ty, 0, leaves)
 
-	for at in 0..leaves.length() {
+	for at in 0..leaves.length().to_int_wrapping() {
 		leaf := leaves[at]
 		var v = ms_cl_load_mem(b, leaf.ty, CL_NOTRAP, from, i32(layout.offsets[at]))
 
@@ -274,7 +274,7 @@ fn struct_args(
 	// The address of the copy.
 	if arg.pass != C_PASS_PARTS { return [copy] }
 
-	return (0..arg.parts.length()).map(
+	return (0..arg.parts.length().to_int_wrapping()).map(
 		k => ms_cl_load_mem(
 			b, part_ty(arg.parts[k]), CL_NOTRAP, copy, i32(arg.part_offsets[k])
 		)
@@ -325,12 +325,14 @@ export fn emit_c_call(
 		0
 	}
 	rets := if indirect_addr != 0 {
-		ms_cl_call_indirect(b, indirect_sig, indirect_addr, cargs, u32(nrets))
+		ms_cl_call_indirect(
+			b, indirect_sig, indirect_addr, cargs, u32(nrets.to_int_wrapping())
+		)
 	} else {
-		ms_cl_call(b, callee_id, cargs, u32(nrets))
+		ms_cl_call(b, callee_id, cargs, u32(nrets.to_int_wrapping()))
 	}
 	if sig.ret.pass == C_PASS_PARTS {
-		for k in 0..rets.length() {
+		for k in 0..rets.length().to_int_wrapping() {
 			ms_cl_store(
 				b, CL_NOTRAP, rets[k], result_area, i32(sig.ret.part_offsets[k])
 			)
@@ -380,7 +382,7 @@ export fn emit_variadic_call(
 	var ints = 0
 	var floats = 0
 
-	for p in 0..args.length() {
+	for p in 0..args.length().to_int_wrapping() {
 		pty := callee.local_types[p]
 		extra := p >= callee.nfixed
 

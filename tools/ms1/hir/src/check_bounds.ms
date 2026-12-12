@@ -37,7 +37,8 @@ fn is_bound_iface(cx &Checker, ty UInt32, name &String) Bool {
 
 	sid := struct_idx(ty)
 	return (
-		sid >= 0 and sid < cx.hir.structs.length() and cx.hir.structs[sid].is_iface
+		sid >= 0 and sid < cx.hir.structs.length().to_int_wrapping()
+		and cx.hir.structs[sid].is_iface
 		and declared_name(cx.hir.structs[sid].name) == name
 	)
 }
@@ -49,11 +50,12 @@ export fn is_bounded_type_var(cx &Checker, ty UInt32) Bool {
 	if not is_struct_ty(ty) or cx.is_free_type_variable(ty) { return false }
 
 	sid := struct_idx(ty)
-	if sid < 0 or sid >= cx.hir.structs.length() { return false }
+	if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return false }
 
 	st := cx.hir.structs[sid]
 	return (
-		st.is_iface and not st.unbounded and sid < cx.struct_decl_nodes.length()
+		st.is_iface and not st.unbounded
+		and sid < cx.struct_decl_nodes.length().to_int_wrapping()
 		and cx.struct_decl_nodes[sid] == AST_NONE and st.generic_base == null
 	)
 }
@@ -76,26 +78,29 @@ fn append_param_bounds(
 fn append_struct_bounds(
 	cx &Checker, rsid Int, ty UInt32, tname &String, var out &List[String]
 ) Void {
-	if rsid < 0 or rsid >= cx.hir.structs.length() { return }
+	if rsid < 0 or rsid >= cx.hir.structs.length().to_int_wrapping() { return }
 
 	base := cx.hir.structs[rsid].generic_base
 	if base == null { return }
 
 	bi := base.to_int()
-	if bi >= cx.struct_decl_nodes.length() or bi >= cx.struct_mod_ids.length() {
+	if (
+		bi >= cx.struct_decl_nodes.length().to_int_wrapping()
+		or bi >= cx.struct_mod_ids.length().to_int_wrapping()
+	) {
 		return
 	}
 
 	sdecl := cx.struct_decl_nodes[bi]
 	smi := cx.struct_mod_ids[bi]
-	if sdecl == AST_NONE or smi >= cx.mod_asts.length() { return }
+	if sdecl == AST_NONE or smi >= cx.mod_asts.length().to_int_wrapping() { return }
 
 	st_tparams := cx.mod_asts[smi].type_params(sdecl)
 	targs := cx.hir.structs[rsid].type_args
 	var matched = false
 
-	for k in 0..st_tparams.length() {
-		if k < targs.length() and targs[k] == ty {
+	for k in 0..st_tparams.length().to_int_wrapping() {
+		if k < targs.length().to_int_wrapping() and targs[k] == ty {
 			append_param_bounds(cx.mod_asts[smi], sdecl, st_tparams[k], out)
 			matched = true
 		}
@@ -109,16 +114,16 @@ fn append_struct_bounds(
 fn append_fn_bounds(
 	cx &Checker, fi Int, ty UInt32, tname &String, var out &List[String]
 ) Void {
-	if fi < 0 or fi >= cx.fn_decl_nodes.length() { return }
+	if fi < 0 or fi >= cx.fn_decl_nodes.length().to_int_wrapping() { return }
 
 	fdecl := cx.fn_decl_nodes[fi]
 	fmi := cx.body_mod_ids[fi]
-	if fdecl == AST_NONE or fmi >= cx.mod_asts.length() { return }
+	if fdecl == AST_NONE or fmi >= cx.mod_asts.length().to_int_wrapping() { return }
 
 	ast := cx.mod_asts[fmi]
 	append_param_bounds(ast, fdecl, tname, out)
 
-	if fi < cx.fn_substs.length() {
+	if fi < cx.fn_substs.length().to_int_wrapping() {
 		subst := cx.fn_substs[fi]
 		for k in subst.keys() {
 			if subst[k] == ty and k != tname {
@@ -141,10 +146,10 @@ export fn bounded_var_bounds(cx &Checker, ty UInt32) List[String] {
 	sid := struct_idx(ty)
 	tname := cx.hir.structs[sid].name.clone()
 
-	if cx.active_fn >= 0 and cx.active_fn < cx.fn_decl_nodes.length() {
+	if cx.active_fn >= 0 and cx.active_fn < cx.fn_decl_nodes.length().to_int_wrapping() {
 		append_fn_bounds(cx, cx.active_fn, ty, tname, out)
 
-		if cx.active_fn < cx.hir.funcs.length() {
+		if cx.active_fn < cx.hir.funcs.length().to_int_wrapping() {
 			f := cx.hir.funcs[cx.active_fn]
 			if (
 				not f.param_names.is_empty() and f.param_names[0] == "self"
@@ -159,7 +164,7 @@ export fn bounded_var_bounds(cx &Checker, ty UInt32) List[String] {
 
 	// Check monomorphized functions whose substitution binds `ty` (covers calls from a
 	// bounded function into a helper or stdlib method instantiated with `ty`).
-	for fi in 0..cx.fn_substs.length() {
+	for fi in 0..cx.fn_substs.length().to_int_wrapping() {
 		subst := cx.fn_substs[fi]
 		for k in subst.keys() {
 			if subst[k] == ty {
@@ -172,7 +177,7 @@ export fn bounded_var_bounds(cx &Checker, ty UInt32) List[String] {
 
 	// While instantiating a generic struct (resolving field types before any active
 	// function is entered), find the monomorphized struct whose `type_args` hold `ty`.
-	var si = cx.hir.structs.length() - 1
+	var si = cx.hir.structs.length().to_int_wrapping() - 1
 
 	while si >= 0 {
 		mst := cx.hir.structs[si]
@@ -188,17 +193,17 @@ export fn bounded_var_bounds(cx &Checker, ty UInt32) List[String] {
 	// While instantiating a generic function signature (before `mono_fid` is recorded
 	// in `cx.mono_funcs`), find the first un-instantiated template in `mi` matching
 	// `cx.type_subst`.
-	mi := if sid < cx.struct_mod_ids.length() {
+	mi := if sid < cx.struct_mod_ids.length().to_int_wrapping() {
 		cx.struct_mod_ids[sid]
 	} else {
 		cx.scope_mod
 	}
 
-	if mi >= 0 and mi < cx.mod_asts.length() {
+	if mi >= 0 and mi < cx.mod_asts.length().to_int_wrapping() {
 		ast := cx.mod_asts[mi]
 		mono_keys := cx.mono_funcs.keys()
 
-		for fi in 0..cx.fn_decl_nodes.length() {
+		for fi in 0..cx.fn_decl_nodes.length().to_int_wrapping() {
 			if cx.body_mod_ids[fi] != mi { continue }
 
 			fdecl := cx.fn_decl_nodes[fi]
@@ -252,12 +257,12 @@ fn hashable_in(var cx &Checker, ty UInt32, seen &List[UInt32]) Bool {
 
 	if is_struct_ty(ty) {
 		sid := struct_idx(ty)
-		if sid < 0 or sid >= cx.hir.structs.length() { return true }
+		if sid < 0 or sid >= cx.hir.structs.length().to_int_wrapping() { return true }
 
 		parts = cx.hir.structs[sid].field_types.clone()
 	} else if is_enum_ty(ty) {
 		eid := enum_idx(ty)
-		if eid < 0 or eid >= cx.hir.enums.length() { return true }
+		if eid < 0 or eid >= cx.hir.enums.length().to_int_wrapping() { return true }
 
 		parts = cx.hir.enums[eid].flat_field_types.clone()
 	}
@@ -466,7 +471,7 @@ export fn unmet_member_bound(
 	if is_struct_ty(recv) {
 		sid := struct_idx(recv)
 
-		if sid < cx.hir.structs.length() {
+		if sid < cx.hir.structs.length().to_int_wrapping() {
 			base_id := cx.hir.structs[sid].generic_base
 			targs := cx.hir.structs[sid].type_args.clone()
 
@@ -480,17 +485,23 @@ export fn unmet_member_bound(
 				if fid != null {
 					fi := fid.to_int()
 
-					if fi < cx.fn_decl_nodes.length() and fi < cx.body_mod_ids.length() {
+					if (
+						fi < cx.fn_decl_nodes.length().to_int_wrapping()
+						and fi < cx.body_mod_ids.length().to_int_wrapping()
+					) {
 						decl := cx.fn_decl_nodes[fi]
 						mi := cx.body_mod_ids[fi]
 
-						if decl != AST_NONE and mi < cx.mod_asts.length() {
+						if (
+							decl != AST_NONE
+							and mi < cx.mod_asts.length().to_int_wrapping()
+						) {
 							var b_idxs = List[Int]()
 							var b_names = List[String]()
 							infos := cx.mod_asts[mi].type_param_info(decl)
 
-							for ti in 0..infos.length() {
-								if ti >= targs.length() { break }
+							for ti in 0..infos.length().to_int_wrapping() {
+								if ti >= targs.length().to_int_wrapping() { break }
 
 								for bnode in infos[ti].bounds {
 									b_idxs.append(ti)
@@ -506,7 +517,7 @@ export fn unmet_member_bound(
 								}
 							}
 
-							for bi in 0..b_idxs.length() {
+							for bi in 0..b_idxs.length().to_int_wrapping() {
 								elem := targs[b_idxs[bi]]
 								bname := b_names[bi].clone()
 
@@ -575,23 +586,34 @@ fn substitute_word(text, word, with &String) String {
 	n := text.length()
 	w := word.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		before := if i == 0 {
 			""
 		} else {
-			text.slice(i - 1, i)
+			text.slice((i - 1).to_uint64_wrapping(), i.to_uint64_wrapping())
 		}
-		after := if i + w >= n { "" } else { text.slice(i + w, i + w + 1) }
+		after := if i + w.to_int_wrapping() >= n.to_int_wrapping() {
+			""
+		} else {
+			text.slice(
+				(i + w.to_int_wrapping()).to_uint64_wrapping(),
+				(i + w.to_int_wrapping() + 1).to_uint64_wrapping()
+			)
+		}
 		hit := (
-			i + w <= n and text.slice(i, i + w) == word and not is_word_char(before)
+			i + w.to_int_wrapping() <= n.to_int_wrapping()
+			and text.slice(
+				i.to_uint64_wrapping(), (i + w.to_int_wrapping()).to_uint64_wrapping()
+			) == word
+			and not is_word_char(before)
 			and not is_word_char(after)
 		)
 
 		if hit {
 			out += with
-			i += w
+			i += w.to_int_wrapping()
 		} else {
-			out += text.slice(i, i + 1)
+			out += text.slice(i.to_uint64_wrapping(), (i + 1).to_uint64_wrapping())
 			i += 1
 		}
 	}
@@ -654,8 +676,8 @@ export fn report_unmet_type_bounds(
 	var cx &Checker, callee_ast &Ast, infos &List[TypeParamInfo], targs &List[UInt32],
 	span Span
 ) Bool {
-	for k in 0..infos.length() {
-		if k >= targs.length() or targs[k] == TY_ERROR { continue }
+	for k in 0..infos.length().to_int_wrapping() {
+		if k >= targs.length().to_int_wrapping() or targs[k] == TY_ERROR { continue }
 
 		for node in infos[k].bounds {
 			bound := callee_ast.strings.get(callee_ast.lhs(node)).clone()
@@ -697,8 +719,8 @@ export fn type_param_span(
 	bytes := source.view_bytes()
 	n := bytes.length()
 	var i = after.to_int()
-	while i < n and bytes.get(i) != 91 { i += 1 }
-	if i >= n { return Span(file, after, after) }
+	while i < n.to_int_wrapping() and bytes.get(i.to_uint64_wrapping()) != 91 { i += 1 }
+	if i >= n.to_int_wrapping() { return Span(file, after, after) }
 
 	i += 1
 
@@ -706,8 +728,8 @@ export fn type_param_span(
 	var idx = 0
 	var at_param_start = true
 
-	while i < n {
-		c := bytes.get(i)
+	while i < n.to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping())
 		if c == 93 and depth == 0 { break }
 
 		if c == 91 {
@@ -732,7 +754,7 @@ export fn type_param_span(
 		if at_param_start and depth == 0 and c != 32 and c != 9 and c != 10 and c != 13 {
 			if idx == target_index {
 				start := i.to_uint32() or 0
-				end := (i + name.length()).to_uint32() or start
+				end := (i + name.length().to_int_wrapping()).to_uint32() or start
 				return Span(file, start, end)
 			}
 
@@ -748,7 +770,7 @@ export fn type_param_span(
 // Reports a user interface declared with zero operations (`interface Marker { ... }`).
 export fn check_empty_interface(var cx &Checker, ast &Ast, decl UInt32) Void {
 	ex := ast.rhs(decl).to_int()
-	if ex + 1 >= ast.extra.length() { return }
+	if ex + 1 >= ast.extra.length().to_int_wrapping() { return }
 	if ast.extra[ex + 1] != 0 { return }
 
 	cx.report(
@@ -788,8 +810,13 @@ export fn report_unmet_type_arg_bounds(
 	var cx &Checker, target_ast &Ast, infos &List[TypeParamInfo], targs &List[UInt32],
 	arg_spans &List[Span]
 ) Void {
-	for k in 0..infos.length() {
-		if k >= targs.length() or k >= arg_spans.length() { break }
+	for k in 0..infos.length().to_int_wrapping() {
+		if (
+			k >= targs.length().to_int_wrapping()
+			or k >= arg_spans.length().to_int_wrapping()
+		) {
+			break
+		}
 		if targs[k] == TY_ERROR or cx.has_error_ty(targs[k]) { continue }
 
 		for node in infos[k].bounds {

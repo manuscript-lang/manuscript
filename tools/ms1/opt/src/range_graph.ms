@@ -15,11 +15,15 @@ export type Cfg {
 
 export fn build_cfg(f &MirFunc) Cfg {
 	nb := f.blocks.length()
-	succ := (0..nb).map(b => successors(f, b).filter(s => s < nb))
+	succ := (0..nb).map(
+		b => successors(f, b.to_int_wrapping()).filter(
+			s => (s < nb.to_int_wrapping())
+		)
+	)
 	var pred = (0..nb).map(_i => List[Int]())
 	for b in 0..nb {
 		for s in succ[b] {
-			pred[s].append(b)
+			pred[s].append(b.to_int_wrapping())
 		}
 	}
 
@@ -32,34 +36,36 @@ export fn build_cfg(f &MirFunc) Cfg {
 	color[0] = 1
 
 	while not stack_block.is_empty() {
-		top := stack_block.length() - 1
+		top := stack_block.length().to_int_wrapping() - 1
 		b := stack_block[top]
 		i := stack_next[top]
 
-		if i < succ[b].length() {
-			stack_next[top] = i + 1
+		if i < succ[b].length().to_int_wrapping() {
+			stack_next[top.to_uint64_wrapping()] = i + 1
 
 			s := succ[b][i]
 
 			if color[s] == 0 {
-				color[s] = 1
+				color[s.to_uint64_wrapping()] = 1
 				stack_block.append(s)
 				stack_next.append(0)
 			} else if color[s] == 1 {
-				header[s] = true
+				header[s.to_uint64_wrapping()] = true
 			}
 		} else {
-			color[b] = 2
+			color[b.to_uint64_wrapping()] = 2
 			post.append(b)
 			void stack_block.pop()
 			void stack_next.pop()
 		}
 	}
 
-	rpo := (0..post.length()).map(i => post[post.length() - 1 - i])
+	rpo := (0..post.length().to_int_wrapping()).map(
+		i => post[(post.length() - 1).to_int_wrapping() - i]
+	)
 	var rpo_index = (0..nb).map(_i => -1)
-	for i in 0..rpo.length() {
-		rpo_index[rpo[i]] = i
+	for i in 0..rpo.length().to_int_wrapping() {
+		rpo_index[rpo[i].to_uint64_wrapping()] = i
 	}
 	return Cfg(succ, pred, rpo, rpo_index, header)
 }
@@ -70,14 +76,14 @@ export fn build_cfg(f &MirFunc) Cfg {
 export fn loop_body(cfg &Cfg, h Int) List[Bool] {
 	nb := cfg.succ.length()
 	var body = (0..nb).map(_i => false)
-	body[h] = true
+	body[h.to_uint64_wrapping()] = true
 
 	var work = List[Int]()
 
 	for p in cfg.pred[h] {
 		if cfg.rpo_index[p] >= cfg.rpo_index[h] and cfg.rpo_index[p] >= 0 {
 			if not body[p] {
-				body[p] = true
+				body[p.to_uint64_wrapping()] = true
 				work.append(p)
 			}
 		}
@@ -88,14 +94,14 @@ export fn loop_body(cfg &Cfg, h Int) List[Bool] {
 
 		for p in cfg.pred[b] {
 			if not body[p] and cfg.rpo_index[p] >= 0 {
-				body[p] = true
+				body[p.to_uint64_wrapping()] = true
 				work.append(p)
 			}
 		}
 	}
 
 	for b in 0..nb {
-		if not body[b] or b == h { continue }
+		if not body[b] or b.to_int_wrapping() == h { continue }
 
 		for p in cfg.pred[b] {
 			if not body[p] and cfg.rpo_index[p] >= 0 { return [] }

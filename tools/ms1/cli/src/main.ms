@@ -245,7 +245,7 @@ fn compile_to_object(
 	if opt {
 		m_res := metrics()
 		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
-		opt_res := optimize_mir_in_place(mir, opt_workers)
+		opt_res := optimize_mir_in_place(mir, opt_workers.to_int_wrapping())
 
 		if opt_res.is_error() {
 			note(opt_res.err().message)
@@ -627,7 +627,7 @@ fn prune_build_cache(
 fn check_ownership_parallel(hir &HirModule) OwnResult {
 	m_res := metrics()
 	workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
-	return check_ownership(hir, [], [], workers)
+	return check_ownership(hir, [], [], workers.to_int_wrapping())
 }
 
 fn build_unit(
@@ -677,7 +677,7 @@ fn build_unit(
 	if not debug {
 		m_res := metrics()
 		opt_workers := if m_res.is_ok() { m_res.get().available_parallelism } else { 1 }
-		opt_res := optimize_mir_in_place(mir, opt_workers)
+		opt_res := optimize_mir_in_place(mir, opt_workers.to_int_wrapping())
 		if opt_res.is_error() { return error(opt_res.err().clone()) }
 	} else {
 		prune_dead_funcs(mir)
@@ -872,7 +872,7 @@ fn build_unit(
 		var miss_slots = List[Int]()
 		var miss_keys = List[String]()
 
-		for ci in 1..plan.cgus.length() {
+		for ci in 1..plan.cgus.length().to_int_wrapping() {
 			cgu := plan.cgus[ci]
 			if mir.uses_runtime {
 				cl_table_syms.append(cgu.table_symbol.clone())
@@ -899,7 +899,7 @@ fn build_unit(
 			}
 
 			misses += 1
-			miss_slots.append(obj_paths.length())
+			miss_slots.append(obj_paths.length().to_int_wrapping())
 			obj_paths.append("")
 			miss_ci.append(ci)
 			miss_keys.append(k)
@@ -918,7 +918,7 @@ fn build_unit(
 
 			miss_objs := objs_res.get()
 
-			for mi in 0..miss_ci.length() {
+			for mi in 0..miss_ci.length().to_int_wrapping() {
 				o_bytes := miss_objs[mi]
 				k := miss_keys[mi]
 				slot := miss_slots[mi]
@@ -936,7 +936,7 @@ fn build_unit(
 				stored := if use_cache { cache_store(cache, k, o_bytes) } else { null }
 
 				if stored != null {
-					obj_paths[slot] = stored
+					obj_paths[slot.to_uint64_wrapping()] = stored
 				} else {
 					tp_res := write_temp_obj(tmp_dir, ci, o_bytes)
 
@@ -947,7 +947,7 @@ fn build_unit(
 
 					tp := tp_res.get().clone()
 					tmp_objs.append(tp.clone())
-					obj_paths[slot] = tp
+					obj_paths[slot.to_uint64_wrapping()] = tp
 				}
 			}
 		}
@@ -1000,7 +1000,9 @@ fn build_unit(
 				if stored != null {
 					obj_paths.append(stored)
 				} else {
-					tp_res := write_temp_obj(tmp_dir, plan.cgus.length(), t_bytes)
+					tp_res := write_temp_obj(
+						tmp_dir, plan.cgus.length().to_int_wrapping(), t_bytes
+					)
 
 					if tp_res.is_error() {
 						cleanup_temp_objs(tmp_objs, tmp_dir)
@@ -1102,14 +1104,14 @@ fn build_unit(
 	use_cache := cache.mode != CacheMode.Off
 	dbg_on := mir.uses_runtime and not mir.source_files.is_empty()
 	n_cgus := plan.cgus.length()
-	n_units := n_cgus + (if dbg_on { 1 } else { 0 })
+	n_units := n_cgus.to_int_wrapping() + (if dbg_on { 1 } else { 0 })
 	llvm_lib_id := if use_cache { resolve_lib_identity(llvm_lib) } else { "" }
 	var cgu_key_idx = if use_cache {
 		build_cgu_key_index(mir, plan, llvm_lib_id)
 	} else {
 		CguKeyIndex(cl_lib_id: "")
 	}
-	var keys = List[String](reserve: n_units)
+	var keys = List[String](reserve: n_units.to_uint64_wrapping())
 	var obj_paths = (0..n_units).map(_i => "")
 	var hits = 0
 	var common_miss = false
@@ -1168,7 +1170,7 @@ fn build_unit(
 			continue
 		}
 
-		worker_miss_ci.append(ci)
+		worker_miss_ci.append(ci.to_int_wrapping())
 	}
 
 	// Final unit: ABI 4 `MsTableSet` aggregator over ALL CGUs (including CGU 0).
@@ -1234,7 +1236,7 @@ fn build_unit(
 
 		batch_objs := batch_res.get()
 
-		for mi in 0..miss_indices.length() {
+		for mi in 0..miss_indices.length().to_int_wrapping() {
 			idx := miss_indices[mi]
 			obj_bytes := batch_objs[mi]
 
@@ -1250,7 +1252,7 @@ fn build_unit(
 			stored := if use_cache { cache_store(cache, keys[idx], obj_bytes) } else { null }
 
 			if stored != null {
-				obj_paths[idx] = stored
+				obj_paths[idx.to_uint64_wrapping()] = stored
 			} else {
 				tp_res := write_temp_obj(tmp_dir, idx, obj_bytes)
 
@@ -1261,7 +1263,7 @@ fn build_unit(
 
 				tp := tp_res.get().clone()
 				tmp_objs.append(tp.clone())
-				obj_paths[idx] = tp
+				obj_paths[idx.to_uint64_wrapping()] = tp
 			}
 		}
 	}
@@ -1291,7 +1293,7 @@ fn build_unit(
 		if stored != null {
 			obj_paths[t_idx] = stored
 		} else {
-			tp_res := write_temp_obj(tmp_dir, t_idx, t_bytes)
+			tp_res := write_temp_obj(tmp_dir, t_idx.to_int_wrapping(), t_bytes)
 
 			if tp_res.is_error() {
 				cleanup_temp_objs(tmp_objs, tmp_dir)
@@ -1304,7 +1306,9 @@ fn build_unit(
 		}
 	}
 
-	total_misses := miss_indices.length() + (if tables_miss { 1 } else { 0 })
+	total_misses := (
+		miss_indices.length().to_int_wrapping() + (if tables_miss { 1 } else { 0 })
+	)
 	if report and use_cache { note(f"cache: {hits} hit, {total_misses} miss") }
 	report_time_step(report, "object", mark)
 
@@ -1328,7 +1332,7 @@ fn emit_llvm_worker_batch(
 	shared &LlvmCguShared, mir &MirModule, positions &List[Int], cgus &List[MirCgu]
 ) List[LlvmMissItem] {
 	var out = List[LlvmMissItem](reserve: positions.length())
-	for k in 0..positions.length() {
+	for k in 0..positions.length().to_int_wrapping() {
 		out.append(LlvmMissItem(
 			pos: positions[k], ir: emit_llvm_worker_cgu_ir(shared, mir, cgus[k])
 		))
@@ -1366,7 +1370,7 @@ fn emit_llvm_worker_misses(
 		var i = w
 
 		while i < n {
-			w_pos.append(i)
+			w_pos.append(i.to_int_wrapping())
 			w_cgus.append(plan.cgus[miss_ci[i]].clone())
 			i += workers
 		}
@@ -1389,11 +1393,11 @@ fn emit_llvm_worker_misses(
 	var results = (0..n).map(_i => "")
 	var local_i = 0
 
-	while local_i < n {
-		results[local_i] = emit_llvm_worker_cgu_ir(
+	while local_i < n.to_int_wrapping() {
+		results[local_i.to_uint64_wrapping()] = emit_llvm_worker_cgu_ir(
 			shared, mir, plan.cgus[miss_ci[local_i]]
 		)
-		local_i += workers
+		local_i += workers.to_int_wrapping()
 	}
 
 	for task in tasks {
@@ -1401,7 +1405,7 @@ fn emit_llvm_worker_misses(
 
 		for item in done {
 			pos := item.pos
-			results[pos] = item.ir
+			results[pos.to_uint64_wrapping()] = item.ir
 		}
 	}
 
@@ -1419,7 +1423,7 @@ fn compile_cl_cgu_worker_batch(
 ) List[ClMissItem]! {
 	var out = List[ClMissItem]()
 
-	for k in 0..positions.length() {
+	for k in 0..positions.length().to_int_wrapping() {
 		obj := emit_cl_cgu(
 			cl_lib, mir, plan, cgu_indices[k], dwarf_dir, file_paths, file_sources
 		)?
@@ -1464,7 +1468,7 @@ fn compile_cl_cgu_misses(
 		var i = w
 
 		while i < n {
-			w_pos.append(i)
+			w_pos.append(i.to_int_wrapping())
 			w_ci.append(miss_ci[i])
 			i += workers
 		}
@@ -1491,7 +1495,7 @@ fn compile_cl_cgu_misses(
 
 		for item in done {
 			pos := item.pos
-			results[pos] = item.obj
+			results[pos.to_uint64_wrapping()] = item.obj
 		}
 	}
 
@@ -1605,10 +1609,10 @@ fn cmd_load(file &String) Int {
 
 	for m in graph.modules {
 		if m.is_stdlib { std_count += 1 }
-		node_count += m.ast.tags.length()
+		node_count += m.ast.tags.length().to_int_wrapping()
 	}
 
-	user_count := graph.modules.length() - std_count
+	user_count := graph.modules.length().to_int_wrapping() - std_count
 	for d in graph.diags {
 		note(d)
 	}
@@ -2394,7 +2398,7 @@ fn cmd_test(given &TestOptions) Int {
 	)
 
 	if selected.is_empty() and filtered {
-		report := no_match_report(names.length())
+		report := no_match_report(names.length().to_int_wrapping())
 
 		if options.json {
 			print(report.json(graph.source_root, 1, 1))
@@ -2434,7 +2438,7 @@ fn cmd_test(given &TestOptions) Int {
 	}
 
 	if selected.is_empty() {
-		report := empty_report(names.length())
+		report := empty_report(names.length().to_int_wrapping())
 
 		if options.json {
 			print(report.json(graph.source_root, repeat, 0))
@@ -2584,8 +2588,8 @@ fn cmd_bench(options &BenchOptions) Int {
 	hir := unit.hir.clone()
 	names := hir.test_names.clone()
 	var report = BenchReport(
-		rows: [], available: names.length(), repeat: 1, exit_code: 1, nanos: 0,
-		source_root: root.clone(), reason: "", output: "", listed: false,
+		rows: [], available: names.length().to_int_wrapping(), repeat: 1, exit_code: 1,
+		nanos: 0, source_root: root.clone(), reason: "", output: "", listed: false,
 		completed: false
 	)
 	picked := select_names(
@@ -2621,7 +2625,7 @@ fn cmd_bench(options &BenchOptions) Int {
 
 	if options.list {
 		out = selected.map(k => f"{names[k]}\n").join("")
-		report.rows = (0..selected.length()).map(
+		report.rows = (0..selected.length().to_int_wrapping()).map(
 			i => BenchRun(
 				i, 0, names[selected[i]].clone(), "not_run", null, null
 			)
@@ -2665,8 +2669,8 @@ fn cmd_bench(options &BenchOptions) Int {
 		for planned in selected {
 			if stopped {
 				report.rows.append(BenchRun(
-					report.rows.length(), 0, names[planned].clone(), "not_run", null,
-					null
+					report.rows.length().to_int_wrapping(), 0, names[planned].clone(),
+					"not_run", null, null
 				))
 				continue
 			}
@@ -2675,7 +2679,8 @@ fn cmd_bench(options &BenchOptions) Int {
 
 			began := monotonic()
 			outcome := run_one_bench(
-				options, bin, folder.path, planned, report.rows.length()
+				options, bin, folder.path, planned,
+				report.rows.length().to_int_wrapping()
 			)
 			nanos := monotonic().difference(began).nanos
 			index := report.rows.length()
@@ -2686,13 +2691,14 @@ fn cmd_bench(options &BenchOptions) Int {
 					options, out, f"BENCH {names[planned]}: {describe_stats(stats)}\n"
 				)
 				report.rows.append(BenchRun(
-					index, nanos, names[planned].clone(), "passed", null, stats.clone()
+					index.to_int_wrapping(), nanos, names[planned].clone(), "passed",
+					null, stats.clone()
 				))
 			} else {
 				failed += 1
 				say_line(options, out, f"FAIL {names[planned]}: {outcome.message}\n")
 				report.rows.append(BenchRun(
-					index, nanos, names[planned].clone(), "failed",
+					index.to_int_wrapping(), nanos, names[planned].clone(), "failed",
 					outcome.message.clone(), null
 				))
 
@@ -2709,7 +2715,7 @@ fn cmd_bench(options &BenchOptions) Int {
 	var not_run = 0
 	for row in report.rows { if row.status == "not_run" { not_run += 1 } }
 
-	var summary = f"{report.rows.length() - not_run} benches, {failed} failed"
+	var summary = f"{report.rows.length().to_int_wrapping() - not_run} benches, {failed} failed"
 	if not_run > 0 { summary = f"{summary}, {not_run} not run" }
 	say_line(options, out, f"{summary}\n")
 

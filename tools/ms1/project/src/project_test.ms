@@ -132,7 +132,7 @@ test "StdParseCache reuses parsed stdlib ASTs and retags file IDs" {
 
 		checked_std += 1
 		if m.path == bytes_path { bytes_id_2 = m.id }
-		for i in 1..m.ast.spans.length() {
+		for i in 1..m.ast.spans.length().to_int_wrapping() {
 			expect_equal(m.ast.spans[i].file, m.id)?
 		}
 		for entry in m.ast.name_spans.entries() {

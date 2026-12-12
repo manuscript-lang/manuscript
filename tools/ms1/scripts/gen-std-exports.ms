@@ -69,13 +69,15 @@ fn scan_ident_at(line &String, start Int) String {
 	bytes := line.view_bytes()
 	n := bytes.length()
 	var i = start
-	while i < n and bytes.get(i) == 32 { i += 1 }
+	while i < n.to_int_wrapping() and bytes.get(i.to_uint64_wrapping()) == 32 { i += 1 }
 
 	s := i
-	while i < n and is_ident_ch(bytes.get(i)) { i += 1 }
+	while i < n.to_int_wrapping() and is_ident_ch(bytes.get(i.to_uint64_wrapping())) {
+		i += 1
+	}
 	if i <= s { return "" }
 
-	return line.view(s, i).clone()
+	return line.view(s.to_uint64_wrapping(), i.to_uint64_wrapping()).clone()
 }
 
 // Fast line-level scan of top-level `export` declarations in a `@std/` file.
@@ -85,19 +87,21 @@ fn scan_row(spec, src &String) String {
 	n := bytes.length()
 	var pos = 0
 
-	while pos < n {
+	while pos < n.to_int_wrapping() {
 		var end = pos
-		while end < n and bytes.get(end) != 10 { end += 1 }
+		while end < n.to_int_wrapping() and bytes.get(end.to_uint64_wrapping()) != 10 {
+			end += 1
+		}
 
-		if end > pos and bytes.get(pos) == 101 {
-			line := src.view(pos, end).clone()
+		if end > pos and bytes.get(pos.to_uint64_wrapping()) == 101 {
+			line := src.view(pos.to_uint64_wrapping(), end.to_uint64_wrapping()).clone()
 
 			if line.starts_with("export ") {
 				var rest_off = 7
 				if line.starts_with("export opaque ") { rest_off = 14 }
 				if line.starts_with("export extern ") { rest_off = 14 }
 
-				rest := line.view(rest_off, line.length()).clone()
+				rest := line.view(rest_off.to_uint64_wrapping(), line.length()).clone()
 				var is_ty = false
 				var name = ""
 

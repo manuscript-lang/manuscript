@@ -1,0 +1,8 @@
+[project]
+name = "stdlib-lint"
+source = "."
+entry = "main.ms"
+
+[[lint.banned]]
+words = ["golang", "goroutine", "nodejs"]
+message = "name what the code does; do not compare it to another language's runtime"

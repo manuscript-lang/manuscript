@@ -215,15 +215,17 @@ test "borrowed list and map resource views do not emit close calls" {
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	close_id := mir.funcs.find_index(f => f.name == "Handle__close") or -1
+	close_id := (
+		mir.funcs.find_index(f => f.name == "Handle__close") or 18446744073709551615
+	).to_int_wrapping()
 	expect_true(close_id >= 0)?
 
 	for fname in ["from_list", "from_map"] {
-		fi := mir.funcs.find_index(f => f.name == fname) or -1
+		fi := (mir.funcs.find_index(f => f.name == fname) or 18446744073709551615).to_int_wrapping()
 		expect_true(fi >= 0)?
 
 		f := mir.funcs[fi]
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			if f.ops[i] == MOP_CALL {
 				expect_true(f.a[i].to_int() != close_id)?
 			}
@@ -267,20 +269,22 @@ test "composite resource temporaries close struct fields and list elements at st
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	close_id := mir.funcs.find_index(f => f.name == "Door__close") or -1
-	run_id := mir.funcs.find_index(f => f.name == "run") or -1
+	close_id := (
+		mir.funcs.find_index(f => f.name == "Door__close") or 18446744073709551615
+	).to_int_wrapping()
+	run_id := (mir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(close_id >= 0 and run_id >= 0)?
 
 	rf := mir.funcs[run_id]
 	var close_calls = 0
 	var list_free_raws = 0
 
-	for i in 0..rf.ops.length() {
+	for i in 0..rf.ops.length().to_int_wrapping() {
 		if rf.ops[i] == MOP_CALL and rf.a[i].to_int() == close_id {
 			close_calls += 1
 		}
 		if rf.ops[i] == MOP_ICONST {
-			expect_true(rf.a[i].to_int() < rf.ints.length())?
+			expect_true(rf.a[i].to_int() < rf.ints.length().to_int_wrapping())?
 		}
 
 		if rf.ops[i] == MOP_LIST_FREE_RAW {
@@ -318,13 +322,13 @@ test "map resource temporaries use valid iconst indices" {
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	run_id := mir.funcs.find_index(f => f.name == "run") or -1
+	run_id := (mir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(run_id >= 0)?
 
 	rf := mir.funcs[run_id]
-	for i in 0..rf.ops.length() {
+	for i in 0..rf.ops.length().to_int_wrapping() {
 		if rf.ops[i] == MOP_ICONST {
-			expect_true(rf.a[i].to_int() < rf.ints.length())?
+			expect_true(rf.a[i].to_int() < rf.ints.length().to_int_wrapping())?
 		}
 	}
 }
@@ -358,12 +362,12 @@ test "borrowed List of interface for-loop does not free list raw" {
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	fn_id := mir.funcs.find_index(f => f.name == "sum_tags") or -1
+	fn_id := (mir.funcs.find_index(f => f.name == "sum_tags") or 18446744073709551615).to_int_wrapping()
 	expect_true(fn_id >= 0)?
 
 	rf := mir.funcs[fn_id]
 	var free_raws = 0
-	for i in 0..rf.ops.length() {
+	for i in 0..rf.ops.length().to_int_wrapping() {
 		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
 	}
 	expect_equal(free_raws, 0)?
@@ -390,12 +394,12 @@ test "owned for-loop frees remaining elements on try error exit" {
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	fn_id := mir.funcs.find_index(f => f.name == "sum_all") or -1
+	fn_id := (mir.funcs.find_index(f => f.name == "sum_all") or 18446744073709551615).to_int_wrapping()
 	expect_true(fn_id >= 0)?
 
 	rf := mir.funcs[fn_id]
 	var free_raws = 0
-	for i in 0..rf.ops.length() {
+	for i in 0..rf.ops.length().to_int_wrapping() {
 		if rf.ops[i] == MOP_LIST_FREE_RAW { free_raws += 1 }
 	}
 	expect_true(free_raws >= 2)?
@@ -427,7 +431,7 @@ test "borrowed-ok Result temporary and local drop only the Err payload in MIR" {
 	mir := lower_hir_with_own(hir, own, true)
 	expect_equal(verify_mir(mir).length(), 0)?
 
-	fn_id := mir.funcs.find_index(f => f.name == "run") or -1
+	fn_id := (mir.funcs.find_index(f => f.name == "run") or 18446744073709551615).to_int_wrapping()
 	expect_true(fn_id >= 0)?
 
 	rf := mir.funcs[fn_id]
@@ -435,7 +439,7 @@ test "borrowed-ok Result temporary and local drop only the Err payload in MIR" {
 	var err_drops = 0
 	var res_or_str_drops = 0
 
-	for i in 0..rf.ops.length() {
+	for i in 0..rf.ops.length().to_int_wrapping() {
 		if rf.ops[i] == MOP_RES_UNWRAP_ERR { err_unwraps += 1 }
 
 		if rf.ops[i] == MOP_DROP {

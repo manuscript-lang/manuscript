@@ -77,7 +77,7 @@ import (
 fn where(hir &HirModule, tables &List[LineTable], node UInt32) String {
 	span := hir.span(node)
 	file := span.file.to_int()
-	if file >= tables.length() { return "" }
+	if file >= tables.length().to_int_wrapping() { return "" }
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
@@ -85,7 +85,7 @@ fn where(hir &HirModule, tables &List[LineTable], node UInt32) String {
 
 fn where_span(tables &List[LineTable], span &Span) String {
 	file := span.file.to_int()
-	if file >= tables.length() { return "" }
+	if file >= tables.length().to_int_wrapping() { return "" }
 
 	at := tables[file].line_col(span.start)
 	return f"{at.line}:{at.column}"
@@ -105,17 +105,17 @@ fn place_text_name(hir &HirModule, func &HirFunc, places &Places, place UInt32) 
 	root := cur.to_int()
 	var out = func.local_names[root].clone()
 	var ty = func.local_types[root]
-	var i = fields.length() - 1
+	var i = fields.length().to_int_wrapping() - 1
 
 	while i >= 0 {
 		fi := fields[i].to_int()
 
 		if is_struct_ty(ty) {
 			st := hir.structs[struct_idx(ty)]
-			if fi < st.field_names.length() {
+			if fi < st.field_names.length().to_int_wrapping() {
 				out = f"{out}.{st.field_names[fi]}"
 			}
-			if fi < st.field_types.length() {
+			if fi < st.field_types.length().to_int_wrapping() {
 				ty = st.field_types[fi]
 			}
 		}
@@ -128,16 +128,19 @@ fn place_text_name(hir &HirModule, func &HirFunc, places &Places, place UInt32) 
 
 fn member_name_span(sources &List[String], span &Span) Span {
 	file := span.file.to_int()
-	if file >= sources.length() { return span.clone() }
+	if file >= sources.length().to_int_wrapping() { return span.clone() }
 
 	src := sources[file]
 	s := span.start.to_int()
 	e := span.end.to_int()
-	if s < 0 or e > src.length() or s >= e { return span.clone() }
+	if s < 0 or e > src.length().to_int_wrapping() or s >= e { return span.clone() }
 
-	dot := src.view(s, e).last_index_of(".")
-	if dot != null and s + dot + 1 < e {
-		return Span(span.file, (s + dot + 1).to_uint32() or span.start, span.end)
+	dot := src.view(s.to_uint64_wrapping(), e.to_uint64_wrapping()).last_index_of(".")
+	if dot != null and s + dot.to_int_wrapping() + 1 < e {
+		return Span(
+			span.file, (s + dot.to_int_wrapping() + 1).to_uint32() or span.start,
+			span.end
+		)
 	}
 
 	return span.clone()
@@ -151,14 +154,23 @@ fn where_binding(
 ) String {
 	span := hir.span(node)
 	file := span.file.to_int()
-	if file >= tables.length() { return "" }
+	if file >= tables.length().to_int_wrapping() { return "" }
 
 	var start = span.start
 
-	if is_mut and hir.tag(node) == HK_LOCAL_DEF and file < sources.length() {
+	if (
+		is_mut and hir.tag(node) == HK_LOCAL_DEF
+		and file < sources.length().to_int_wrapping()
+	) {
 		src := sources[file]
 		s := start.to_int()
-		if s >= 0 and s + 4 <= src.length() and src.view(s, s + 4) == "var " {
+		if (
+			s >= 0
+			and s + 4 <= src.length().to_int_wrapping()
+			and src.view(
+				s.to_uint64_wrapping(), (s + 4).to_uint64_wrapping()
+			) == "var "
+		) {
 			start += 4
 		}
 	}
@@ -173,7 +185,7 @@ fn where_local_span(
 ) String {
 	vsp := func.local_spans.get(local.to_uint32() or 0)
 
-	if vsp != null and vsp.file.to_int() < tables.length() {
+	if vsp != null and vsp.file.to_int() < tables.length().to_int_wrapping() {
 		lc := tables[vsp.file.to_int()].line_col(vsp.start)
 		return f"{lc.line}:{lc.column}"
 	}
@@ -228,7 +240,7 @@ fn is_resource_ty(hir &HirModule, resources &List[Bool], ty UInt32) Bool {
 		cur = nullable_inner(cur)
 	}
 	return (
-		is_struct_ty(cur) and struct_idx(cur) < resources.length()
+		is_struct_ty(cur) and struct_idx(cur) < resources.length().to_int_wrapping()
 		and resources[struct_idx(cur)]
 	)
 }
@@ -237,7 +249,7 @@ fn is_slice_call(hir &HirModule, node UInt32) Bool {
 	if node == HIR_NONE or hir.tag(node) != HK_CALL { return false }
 
 	callee := hir.lhs(node).to_int()
-	if callee >= hir.funcs.length() { return false }
+	if callee >= hir.funcs.length().to_int_wrapping() { return false }
 
 	name := declared_name(hir.funcs[callee].name)
 	ex := hir.rhs(node).to_int()
@@ -260,7 +272,7 @@ fn is_unwrap_method_call(hir &HirModule, node UInt32) Bool {
 	if node == HIR_NONE or hir.tag(node) != HK_CALL { return false }
 
 	callee := hir.lhs(node).to_int()
-	if callee >= hir.funcs.length() { return false }
+	if callee >= hir.funcs.length().to_int_wrapping() { return false }
 
 	name := declared_name(hir.funcs[callee].name)
 	return name == "get_or" or name == "or_else" or name == "get"
@@ -268,7 +280,7 @@ fn is_unwrap_method_call(hir &HirModule, node UInt32) Bool {
 
 fn is_cloned_node(cloned &List[Bool], node UInt32) Bool {
 	idx := node.to_int()
-	return idx < cloned.length() and cloned[idx]
+	return idx < cloned.length().to_int_wrapping() and cloned[idx]
 }
 
 // Source local borrowed by a native view initializer (`text.view(...)`,
@@ -284,7 +296,7 @@ fn block_first_temp_init(
 
 	lid := hir.lhs(first).to_int()
 	if (
-		lid >= func.local_names.length()
+		lid >= func.local_names.length().to_int_wrapping()
 		or not func.local_names[lid].starts_with(prefix)
 	) {
 		return HIR_NONE
@@ -379,7 +391,7 @@ fn view_source_local(
 	if tag == HK_CALL {
 		callee := hir.lhs(cur).to_int()
 
-		if callee < hir.funcs.length() {
+		if callee < hir.funcs.length().to_int_wrapping() {
 			cname := declared_name(hir.funcs[callee].name)
 			ex := hir.rhs(cur).to_int()
 			if (
@@ -415,7 +427,10 @@ export fn is_bound_method(hir &HirModule, closure_node UInt32) Bool {
 	if closure_node == HIR_NONE or hir.tag(closure_node) != HK_CLOSURE { return false }
 
 	fid := hir.lhs(closure_node).to_int()
-	return fid < hir.funcs.length() and hir.funcs[fid].name.starts_with("__bm_")
+	return (
+		fid < hir.funcs.length().to_int_wrapping()
+		and hir.funcs[fid].name.starts_with("__bm_")
+	)
 }
 
 fn is_promise_type(hir &HirModule, ty UInt32) Bool {
@@ -764,7 +779,7 @@ export fn captures_called(hir &HirModule, flow &Flow) List[UInt32] {
 
 			callee := hir.lhs(event.node)
 			lo := unwrap_local(hir, callee)
-			if lo < 0 or lo >= flow.env_fields.length() { continue }
+			if lo < 0 or lo >= flow.env_fields.length().to_int_wrapping() { continue }
 			if flow.env_fields[lo] < 0 { continue }
 
 			field := flow.env_fields[lo].to_uint32() or 0
@@ -800,7 +815,7 @@ export fn closure_mutated_locals(
 
 			if field == ENV_SELF {
 				if not caps.is_empty() { cap = caps[0] }
-			} else if field.to_int() < caps.length() {
+			} else if field.to_int() < caps.length().to_int_wrapping() {
 				cap = caps[field.to_int()]
 			}
 
@@ -811,7 +826,7 @@ export fn closure_mutated_locals(
 
 	if calls_env.contains(fid) {
 		for field in calls_env[fid] {
-			if field.to_int() >= caps.length() { continue }
+			if field.to_int() >= caps.length().to_int_wrapping() { continue }
 
 			lo := unwrap_local(hir, caps[field.to_int()])
 			if lo < 0 or not closure_of.contains(lo) { continue }
@@ -1048,7 +1063,7 @@ export fn check_moves(
 					cfid := hir.lhs(rhs).to_int()
 
 					if (
-						cfid >= 0 and cfid < hir.funcs.length()
+						cfid >= 0 and cfid < hir.funcs.length().to_int_wrapping()
 						and hir.funcs[cfid].ret_borrow
 					) {
 						cex := hir.rhs(rhs).to_int()
@@ -1057,7 +1072,10 @@ export fn check_moves(
 						primary := facts.alias[lo].to_int()
 
 						for ai in 0..cargc {
-							if ai >= cf.param_modes.length() or cf.param_modes[ai] != 2 {
+							if (
+								ai >= cf.param_modes.length().to_int_wrapping()
+								or cf.param_modes[ai] != 2
+							) {
 								continue
 							}
 
@@ -1114,7 +1132,7 @@ export fn check_moves(
 
 			if (
 				rlo >= 0
-				and rlo < func.param_names.length()
+				and rlo < func.param_names.length().to_int_wrapping()
 				and (
 					is_fn_ty(func.param_types[rlo])
 					or (
@@ -1125,7 +1143,7 @@ export fn check_moves(
 						and not flow.copies[rlo]
 						and (
 							(
-								rlo < func.param_has_typevar.length()
+								rlo < func.param_has_typevar.length().to_int_wrapping()
 								and func.param_has_typevar[rlo]
 							)
 							or is_resource_ty(
@@ -1135,8 +1153,15 @@ export fn check_moves(
 					)
 				)
 			) {
-				is_var := rlo < func.param_is_var.length() and func.param_is_var[rlo]
-				mode := if rlo < func.param_modes.length() { func.param_modes[rlo] } else { 0 }
+				is_var := (
+					rlo < func.param_is_var.length().to_int_wrapping()
+					and func.param_is_var[rlo]
+				)
+				mode := if rlo < func.param_modes.length().to_int_wrapping() {
+					func.param_modes[rlo]
+				} else {
+					0
+				}
 				if not is_var and mode != 1 {
 					kept_params.add(rlo)
 				}
@@ -1151,13 +1176,14 @@ export fn check_moves(
 					clo := unwrap_local(hir, cap)
 
 					if (
-						clo >= 0 and clo < func.param_names.length()
+						clo >= 0 and clo < func.param_names.length().to_int_wrapping()
 						and is_fn_ty(func.param_types[clo])
 					) {
 						is_var := (
-							clo < func.param_is_var.length() and func.param_is_var[clo]
+							clo < func.param_is_var.length().to_int_wrapping()
+							and func.param_is_var[clo]
 						)
-						mode := if clo < func.param_modes.length() {
+						mode := if clo < func.param_modes.length().to_int_wrapping() {
 							func.param_modes[clo]
 						} else {
 							0
@@ -1184,7 +1210,7 @@ export fn check_moves(
 		reported_mut_bm.add(cl)
 
 		recv_lo := mut_locals[0]
-		recv_name := if recv_lo < func.local_names.length() {
+		recv_name := if recv_lo < func.local_names.length().to_int_wrapping() {
 			func.local_names[recv_lo].clone()
 		} else {
 			""
@@ -1272,7 +1298,7 @@ export fn check_moves(
 	has_esc_method := not escaped_locals.is_empty() and not is_method_val.is_empty()
 	has_esc_cap := not escaping_cap_closure.is_empty()
 
-	for b in 0..flow.blocks.length() {
+	for b in 0..flow.blocks.length().to_int_wrapping() {
 		if not facts.reachable[b] { continue }
 
 		events := flow.blocks[b].events
@@ -1519,7 +1545,8 @@ export fn check_moves(
 
 				if (
 					taking and event.place == whole and closure_at == HIR_NONE
-					and local < func.param_is_var.length() and func.param_is_var[local]
+					and local < func.param_is_var.length().to_int_wrapping()
+					and func.param_is_var[local]
 					and not is_fn_ty(func.local_types[local])
 					and not flow.self_assign_moves.contains(event.node)
 				) {
@@ -1542,12 +1569,13 @@ export fn check_moves(
 					taking
 					and event.place == whole
 					and closure_at == HIR_NONE
-					and local < func.param_names.length()
+					and local < func.param_names.length().to_int_wrapping()
 					and not (
-						local < func.param_is_var.length() and func.param_is_var[local]
+						local < func.param_is_var.length().to_int_wrapping()
+						and func.param_is_var[local]
 					)
 					and not (
-						local < func.param_modes.length()
+						local < func.param_modes.length().to_int_wrapping()
 						and func.param_modes[local] == 1
 					)
 					and is_resource_ty(
@@ -1631,7 +1659,7 @@ export fn check_moves(
 					)
 					and not (
 						owner == whole and flow.kept[local]
-						and local < func.param_has_typevar.length()
+						and local < func.param_has_typevar.length().to_int_wrapping()
 						and func.param_has_typevar[local]
 						and not is_resource_ty(hir, resources, func.local_types[local])
 					)
@@ -1643,14 +1671,18 @@ export fn check_moves(
 					)
 					and not (
 						flow.returned.contains(event.node)
-						and owner.to_int() < func.param_modes.length()
-						and func.param_modes[owner.to_int()] == 2
+						and owner.to_int() < func.param_modes.length().to_int_wrapping()
+						and func.param_modes[
+							owner.to_int()
+						] == 2
 						and is_iface_ty(hir, hir.ty(event.node))
 					)
 					and not (
 						flow.borrowed_errs.contains(event.node)
-						and owner.to_int() < func.param_modes.length()
-						and func.param_modes[owner.to_int()] == 2
+						and owner.to_int() < func.param_modes.length().to_int_wrapping()
+						and func.param_modes[
+							owner.to_int()
+						] == 2
 					)
 					and not (
 						hir.tag(event.node) != HK_CLOSURE
@@ -1744,7 +1776,7 @@ export fn check_moves(
 								) == HK_CLOSURE
 								and hir.lhs(
 									event.node
-								).to_int() < hir.funcs.length()
+								).to_int() < hir.funcs.length().to_int_wrapping()
 								and hir.funcs[
 									hir.lhs(
 										event.node
@@ -1794,11 +1826,12 @@ export fn check_moves(
 	if closure_at == HIR_NONE and not kept_params.is_empty() {
 		var sig_diags = List[Diagnostic]()
 
-		for i in 0..func.param_names.length() {
+		for i in 0..func.param_names.length().to_int_wrapping() {
 			if not kept_params.contains(i) { continue }
 			if (
 				is_fn_ty(func.param_types[i]) and func.name.contains("__M")
-				and i < func.param_modes.length() and func.param_modes[i] == 2
+				and i < func.param_modes.length().to_int_wrapping()
+				and func.param_modes[i] == 2
 			) {
 				continue
 			}

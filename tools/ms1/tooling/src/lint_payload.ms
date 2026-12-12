@@ -75,12 +75,13 @@ fn payload_has_case(index &TypeMeta, ty, arm, name &String, slot Int) Bool {
 	own := index.cases.get(ty) or []
 	if own.contains(name) { return true }
 
-	at := own.index_of(arm) or -1
+	at := (own.index_of(arm) or 18446744073709551615).to_int_wrapping()
 	if at < 0 { return false }
 
 	fields := (index.payloads.get(ty) or [])[at]
 	return (
-		slot < fields.length() and (index.cases.get(fields[slot]) or []).contains(name)
+		slot < fields.length().to_int_wrapping()
+		and (index.cases.get(fields[slot]) or []).contains(name)
 	)
 }
 

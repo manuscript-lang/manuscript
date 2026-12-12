@@ -139,7 +139,7 @@ fn shape_of(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shape {
 fn reference_shape(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shape {
 	name_id := ast.lhs(node)
 	ex := ast.rhs(node).to_int()
-	has_extra := ex + 1 < ast.extra.length()
+	has_extra := ex + 1 < ast.extra.length().to_int_wrapping()
 	if name_id == 0 and ast.is_union_type(node) {
 		return Shape(
 			"|",
@@ -155,7 +155,10 @@ fn reference_shape(ast &Ast, node UInt32, scope &ModuleScope, owner &Owner) Shap
 
 	if name_id == 0 and has_extra and ast.extra[ex] == 3 {
 		var parts = [shape_of(ast, ast.extra[ex + 1], scope, owner)]
-		if ex + 2 < ast.extra.length() and ast.extra[ex + 2] != AST_NONE {
+		if (
+			ex + 2 < ast.extra.length().to_int_wrapping()
+			and ast.extra[ex + 2] != AST_NONE
+		) {
 			parts.append(shape_of(ast, ast.extra[ex + 2], scope, owner))
 		}
 		return Shape("!", parts)
@@ -323,14 +326,14 @@ fn collect_operations(
 // Marks the nodes that can reach a cycle: removing nodes without outgoing mentions, and
 // the mentions of them, leaves exactly those.
 fn mark_recursive(var walk &Walk) Void {
-	for n in 0..walk.nodes.length() { walk.nodes[n].recursive = true }
+	for n in 0..walk.nodes.length().to_int_wrapping() { walk.nodes[n].recursive = true }
 
 	var changed = true
 
 	while changed {
 		changed = false
 
-		for n in 0..walk.nodes.length() {
+		for n in 0..walk.nodes.length().to_int_wrapping() {
 			if not walk.nodes[n].recursive { continue }
 
 			live := walk.nodes[n].mentions.filter(m => walk.nodes[m.target].recursive)
@@ -358,11 +361,11 @@ fn report_mention(var walk &Walk, owner Int, mention &Mention, target Int) Void 
 
 	// The cycle is the part of the walk from the declaration mentioned back to here.
 	var from = 0
-	for s in 0..walk.stack.length() {
+	for s in 0..walk.stack.length().to_int_wrapping() {
 		if walk.stack[s] == target { from = s }
 	}
 
-	for s in from..walk.stack.length() {
+	for s in from..walk.stack.length().to_int_wrapping() {
 		id := walk.nodes[walk.stack[s]].struct_id
 		if id >= 0 { walk.report.unbounded.append(id.to_uint32() or 0) }
 	}
@@ -420,7 +423,7 @@ export fn check_finite_types(
 	var walk = Walk(nodes: [])
 	var by_key = Map[String, Int]()
 
-	for m in 0..asts.length() {
+	for m in 0..asts.length().to_int_wrapping() {
 		if not user[m] { continue }
 
 		ast := asts[m].clone()
@@ -434,7 +437,7 @@ export fn check_finite_types(
 			key := key_of(ast, decl, scopes[m])
 			if by_key.get(key) != null { continue }
 
-			by_key[key.clone()] = walk.nodes.length()
+			by_key[key.clone()] = walk.nodes.length().to_int_wrapping()
 
 			sid := scopes[m].structs.get(ast.strings.get(ast.lhs(decl))) or 0
 			walk.nodes.append(Node(
@@ -445,7 +448,7 @@ export fn check_finite_types(
 		}
 	}
 
-	for m in 0..asts.length() {
+	for m in 0..asts.length().to_int_wrapping() {
 		if not user[m] { continue }
 
 		ast := asts[m].clone()
@@ -471,7 +474,7 @@ export fn check_finite_types(
 
 	mark_recursive(walk)
 
-	for id in 0..walk.nodes.length() {
+	for id in 0..walk.nodes.length().to_int_wrapping() {
 		if not walk.nodes[id].recursive { continue }
 
 		key := walk.nodes[id].key.clone()
@@ -597,11 +600,13 @@ fn infer_call_shapes(
 			found := sig.param_names.index_of(label)
 			if found == null { continue }
 
-			slot = found
+			slot = found.to_int_wrapping()
 			val = ast.rhs(raw)
 		}
 
-		if slot < 0 or slot >= sig.param_shapes.length() { continue }
+		if slot < 0 or slot >= sig.param_shapes.length().to_int_wrapping() {
+			continue
+		}
 
 		ashape := expr_shape(ast, val, env, sigs, by_name)
 		unify_shape(sig.param_shapes[slot], ashape, sig.owner, bound)
@@ -880,7 +885,7 @@ export fn check_finite_functions(
 	var mod_by_name = List[Map[String, Int]]()
 	var decl_to_sig = Map[String, Int]()
 
-	for m in 0..asts.length() {
+	for m in 0..asts.length().to_int_wrapping() {
 		var by_name = Map[String, Int]()
 
 		if not user[m] {
@@ -931,15 +936,15 @@ export fn check_finite_functions(
 			}
 
 			sig_idx := sigs.length()
-			sigs.append(GenericSig(node_id, owner, pnames, pshapes))
-			by_name[name] = sig_idx
-			decl_to_sig[key] = sig_idx
+			sigs.append(GenericSig(node_id.to_int_wrapping(), owner, pnames, pshapes))
+			by_name[name] = sig_idx.to_int_wrapping()
+			decl_to_sig[key] = sig_idx.to_int_wrapping()
 		}
 
 		mod_by_name.append(by_name)
 	}
 
-	for m in 0..asts.length() {
+	for m in 0..asts.length().to_int_wrapping() {
 		if not user[m] { continue }
 
 		ast := asts[m].clone()
@@ -954,7 +959,7 @@ export fn check_finite_functions(
 
 			sig := sigs[sig_idx]
 			var env = Map[String, Shape]()
-			for k in 0..sig.param_names.length() {
+			for k in 0..sig.param_names.length().to_int_wrapping() {
 				env[sig.param_names[k].clone()] = sig.param_shapes[k].clone()
 			}
 
@@ -996,7 +1001,7 @@ export fn check_finite_functions(
 
 	mark_recursive(walk)
 
-	for id in 0..walk.nodes.length() {
+	for id in 0..walk.nodes.length().to_int_wrapping() {
 		if not walk.nodes[id].recursive { continue }
 
 		key := walk.nodes[id].key.clone()

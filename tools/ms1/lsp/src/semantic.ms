@@ -59,15 +59,22 @@ fn is_keyword(kind UInt8) Bool {
 }
 
 fn word(source &String, tokens &TokenList, i Int) String {
-	if i < 0 or i >= tokens.kinds.length() { return "" }
-	return source.slice(tokens.starts[i].to_int(), tokens.ends[i].to_int())
+	if i < 0 or i >= tokens.kinds.length().to_int_wrapping() { return "" }
+	return source.slice(
+		tokens.starts[i].to_int().to_uint64_wrapping(),
+		tokens.ends[i].to_int().to_uint64_wrapping()
+	)
 }
 
 // The first token after `i` that is not a line break, or -1.
 fn next_token(tokens &TokenList, i Int) Int {
 	var at = i + 1
-	while at < tokens.kinds.length() and tokens.kinds[at] == TK_NEWLINE { at += 1 }
-	return if at < tokens.kinds.length() { at } else { -1 }
+	while (
+		at < tokens.kinds.length().to_int_wrapping() and tokens.kinds[at] == TK_NEWLINE
+	) {
+		at += 1
+	}
+	return if at < tokens.kinds.length().to_int_wrapping() { at } else { -1 }
 }
 
 // What a top-level declaration written at `at` is: a function, a constant or a type.
@@ -94,7 +101,7 @@ fn is_receiver(source &String, tokens &TokenList, i Int) Bool {
 	if at >= 0 and tokens.kinds[at] == TK_LBRACKET {
 		var depth = 0
 
-		while at >= 0 and at < tokens.kinds.length() {
+		while at >= 0 and at < tokens.kinds.length().to_int_wrapping() {
 			if tokens.kinds[at] == TK_LBRACKET { depth += 1 }
 			if tokens.kinds[at] == TK_RBRACKET { depth -= 1 }
 			at += 1
@@ -102,7 +109,10 @@ fn is_receiver(source &String, tokens &TokenList, i Int) Bool {
 		}
 	}
 
-	return at >= 0 and at < tokens.kinds.length() and tokens.kinds[at] == TK_DOT
+	return (
+		at >= 0 and at < tokens.kinds.length().to_int_wrapping()
+		and tokens.kinds[at] == TK_DOT
+	)
 }
 
 // Whether token `i` follows `fn`, with a mode word between at most.
@@ -212,7 +222,7 @@ export fn semantic_tokens(source &String) String {
 	var line = 0
 	var character = 0
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		kind := tokens.kinds[i]
 		var legend = -1
 
@@ -238,10 +248,24 @@ export fn semantic_tokens(source &String) String {
 
 		while from < stop {
 			var cut = from
-			while cut < stop and source.slice(cut, cut + 1) != "\n" { cut += 1 }
+			while (
+				cut < stop
+				and source.slice(
+					cut.to_uint64_wrapping(), (cut + 1).to_uint64_wrapping()
+				) != "\n"
+			) {
+				cut += 1
+			}
 
 			var body = cut
-			if body > from and source.slice(body - 1, body) == "\r" { body -= 1 }
+			if (
+				body > from
+				and source.slice(
+					(body - 1).to_uint64_wrapping(), body.to_uint64_wrapping()
+				) == "\r"
+			) {
+				body -= 1
+			}
 
 			begin := position_at(source, starts, from)
 			finish := position_at(source, starts, body)

@@ -53,10 +53,10 @@ export type WebSocketOptions {
 	// Subprotocols to offer, in preference order.
 	subprotocols List[String] = []
 	// Largest message accepted or sent, in bytes. Must be positive; null sets no limit.
-	max_message_bytes UInt? = null
+	max_message_bytes UInt?
 	// Time budget for connecting and completing the opening handshake. null waits
 	// indefinitely and a negative duration is rejected.
-	timeout Duration? = null
+	timeout Duration?
 	// TLS settings for `wss` URLs: trusted roots, client identity, and protocols.
 	tls TlsOptions = TlsOptions()
 	// When True, offers per-message compression during the handshake; it applies only

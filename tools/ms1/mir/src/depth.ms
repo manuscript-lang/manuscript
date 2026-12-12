@@ -62,10 +62,10 @@ fn has_body(f &MirFunc) Bool => not f.is_extern and not f.blocks.is_empty()
 
 // The next function `f` calls directly from `cur` on, or -1 when there is none.
 fn next_callee(f &MirFunc, var cur &Cursor) Int {
-	while cur.block < f.blocks.length() {
+	while cur.block < f.blocks.length().to_int_wrapping() {
 		insts := f.blocks[cur.block].insts
 
-		while cur.inst < insts.length() {
+		while cur.inst < insts.length().to_int_wrapping() {
 			id := insts[cur.inst].to_int()
 			cur.inst += 1
 			if f.ops[id] == MOP_CALL { return f.a[id].to_int() }
@@ -110,27 +110,29 @@ fn recursive_funcs(funcs &List[MirFunc]) List[Bool] {
 		counter += 1
 		index[root] = counter
 		low[root] = counter
-		stack.append(root)
+		stack.append(root.to_int_wrapping())
 		on_stack[root] = true
 
 		while not frames.is_empty() {
-			top := frames.length() - 1
+			top := frames.length().to_int_wrapping() - 1
 			f := frames[top]
 			var cur = cursors[top].clone()
 			callee := next_callee(funcs[f], cur)
-			cursors[top] = cur
+			cursors[top.to_uint64_wrapping()] = cur
 
 			if callee >= 0 {
-				if callee == f { recursive[f] = true }
-				if callee >= n or not has_body(funcs[callee]) { continue }
+				if callee == f.to_int_wrapping() { recursive[f] = true }
+				if callee >= n.to_int_wrapping() or not has_body(funcs[callee]) {
+					continue
+				}
 
 				if index[callee] == 0 {
 					counter += 1
-					index[callee] = counter
-					low[callee] = counter
+					index[callee.to_uint64_wrapping()] = counter
+					low[callee.to_uint64_wrapping()] = counter
 					stack.append(callee)
-					on_stack[callee] = true
-					frames.append(callee)
+					on_stack[callee.to_uint64_wrapping()] = true
+					frames.append(callee.to_uint64_wrapping())
 					cursors.append(Cursor(0, 0))
 				} else if on_stack[callee] and index[callee] < low[f] {
 					low[f] = index[callee]
@@ -153,14 +155,14 @@ fn recursive_funcs(funcs &List[MirFunc]) List[Bool] {
 			var members = List[Int]()
 
 			while true {
-				member := stack.pop() or f
-				on_stack[member] = false
+				member := stack.pop() or f.to_int_wrapping()
+				on_stack[member.to_uint64_wrapping()] = false
 				members.append(member)
-				if member == f { break }
+				if member == f.to_int_wrapping() { break }
 			}
 
 			if members.length() > 1 {
-				for member in members { recursive[member] = true }
+				for member in members { recursive[member.to_uint64_wrapping()] = true }
 			}
 		}
 	}
@@ -178,7 +180,7 @@ fn frame_struct(var mod &MirModule, f &MirFunc, var made &Map[String, UInt32]) U
 	var names = List[String]()
 
 	for p in 0..f.param_count.to_int() {
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 		types.append(f.local_types[p])
 		ptrs.append(is_var)
 		names.append(f"p{p}")
@@ -196,7 +198,7 @@ fn frame_struct(var mod &MirModule, f &MirFunc, var made &Map[String, UInt32]) U
 
 	idx := mod.structs.length()
 	field_count := types.length()
-	ty := MIR_TY_STRUCT_BASE + id32(idx)
+	ty := MIR_TY_STRUCT_BASE + id32(idx.to_int_wrapping())
 	mod.structs.append(MirStruct(
 		name: f"__frame{idx}", field_types: types, field_names: names,
 		field_default_funcs: [id32(0)].repeated(field_count), field_is_ptr: ptrs
@@ -257,12 +259,17 @@ fn shift_blocks(var f &MirFunc) Void {
 		if blk.term == MIR_NONE { continue }
 
 		t := blk.term.to_int()
-		if f.ops[t] == MOP_JMP { f.a[t] += 1 }
+
+		if f.ops[t] == MOP_JMP {
+			t_at := t.to_uint64_wrapping()
+			f.a[t_at] += 1
+		}
 
 		if f.ops[t] == MOP_BRIF {
 			ex := f.b[t].to_int()
-			f.extra[ex] += 1
-			f.extra[ex + 1] = f.extra[ex + 1] + 1
+			ex_at := ex.to_uint64_wrapping()
+			f.extra[ex_at] += 1
+			f.extra[(ex + 1).to_uint64_wrapping()] = f.extra[ex + 1] + 1
 		}
 	}
 
@@ -274,7 +281,7 @@ fn first_body_span(f &MirFunc) Span {
 		for id in blk.insts {
 			idx := id.to_int()
 
-			if idx < f.spans.length() {
+			if idx < f.spans.length().to_int_wrapping() {
 				sp := f.spans[idx]
 				if sp.start != 0 or sp.end != 0 {
 					return sp.clone()
@@ -304,7 +311,7 @@ fn add_check(var f &MirFunc, shim_id, frame, headroom UInt32, body_span Span) Vo
 	var vals = List[UInt32]()
 
 	for p in 0..argc {
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 		op := if is_var { MOP_LOCAL_ADDR } else { MOP_LOCAL_LOAD }
 		vals.append(f.emit(grow, op, f.local_types[p], id32(p), 0, span_none()))
 	}
@@ -343,7 +350,7 @@ fn split_body(var mod &MirModule, f &MirFunc) MirFunc {
 	body.name = f"{f.name}.body"
 	body.exported = false
 
-	body_id := id32(mod.funcs.length())
+	body_id := id32(mod.funcs.length().to_int_wrapping())
 	mod.funcs.append(body)
 
 	var stub = mir_func_new(
@@ -360,7 +367,7 @@ fn split_body(var mod &MirModule, f &MirFunc) MirFunc {
 	call_ex := stub.push_extra(id32(argc))
 
 	for p in 0..argc {
-		is_var := p < f.param_is_var.length() and f.param_is_var[p]
+		is_var := p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[p]
 		op := if is_var { MOP_LOCAL_ADDR } else { MOP_LOCAL_LOAD }
 		arg := stub.emit(b, op, f.local_types[p], id32(p), 0, span_none())
 		void stub.push_extra(arg)
@@ -397,12 +404,12 @@ export fn insert_stack_checks(var mod &MirModule) Bool {
 
 		if bound > STUB_FRAME {
 			stub := split_body(mod, f)
-			target_fi = stub.tail_callee
+			target_fi = stub.tail_callee.to_uint64_wrapping()
 			mod.funcs[fi] = stub
 		}
 
-		shim_id := id32(mod.funcs.length())
-		mod.funcs.append(make_shim(f, target_fi, frame))
+		shim_id := id32(mod.funcs.length().to_int_wrapping())
+		mod.funcs.append(make_shim(f, target_fi.to_int_wrapping(), frame))
 		add_check(mod.funcs[fi], shim_id, frame, id32(bound), body_sp)
 		changed = true
 	}
@@ -410,7 +417,7 @@ export fn insert_stack_checks(var mod &MirModule) Bool {
 	if not owners_marked(mod) { mark_owners(mod) }
 
 	if not mod.uses_runtime and not changed {
-		for si in 0..mod.structs.length() {
+		for si in 0..mod.structs.length().to_int_wrapping() {
 			if (
 				struct_needs_drop(mod, si)
 				and type_is_recursive(mod, MIR_TY_STRUCT_BASE + id32(si))
@@ -421,7 +428,7 @@ export fn insert_stack_checks(var mod &MirModule) Bool {
 		}
 
 		if not mod.uses_runtime {
-			for ei in 0..mod.enums.length() {
+			for ei in 0..mod.enums.length().to_int_wrapping() {
 				if (
 					enum_needs_drop(mod, ei)
 					and type_is_recursive(mod, MIR_TY_ENUM_BASE + id32(ei))

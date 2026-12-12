@@ -77,7 +77,7 @@ fn squeeze_spaces(s &String) String {
 	var i = 0
 	n := bs.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		b := bs[i]
 
 		if b == 32 or b == 9 or b == 10 or b == 13 {
@@ -90,8 +90,8 @@ fn squeeze_spaces(s &String) String {
 		i += 1
 	}
 
-	if seg < n {
-		parts.append(fmt_slice(s, seg, n))
+	if seg < n.to_int_wrapping() {
+		parts.append(fmt_slice(s, seg, n.to_int_wrapping()))
 	}
 	return parts.join("")
 }
@@ -99,10 +99,10 @@ fn squeeze_spaces(s &String) String {
 fn valid_utf8_boundary(src &String, offset Int) Bool {
 	bs := src.view_bytes()
 	n := bs.length()
-	if offset < 0 or offset > n {
+	if offset < 0 or offset > n.to_int_wrapping() {
 		return false
 	}
-	if offset == n {
+	if offset == n.to_int_wrapping() {
 		return true
 	}
 
@@ -115,7 +115,7 @@ export fn fmt_compact(ast &Ast, src &String) String? {
 	n := ast.tags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		id := i.to_uint32() or 0
 		tag := ast.tag(id)
 
@@ -155,7 +155,11 @@ export fn fmt_compact(ast &Ast, src &String) String? {
 							eq != null and not head.contains("//")
 							and not head.contains("/*")
 						) {
-							target := fmt_trim_end_ws(fmt_slice(head, 0, eq))
+							target := fmt_trim_end_ws(
+								fmt_slice(
+									head, 0, eq.to_int_wrapping()
+								)
+							)
 
 							if not target.is_empty() {
 								squeezed := squeeze_spaces(head)
@@ -187,13 +191,13 @@ export fn fmt_drop_default_error(ast &Ast, src &String) String? {
 	n := ast.tags.length()
 	var i = 1
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		id := i.to_uint32() or 0
 
 		if ast.tag(id) == NK_TYPE_REF and ast.lhs(id) == 0 {
 			ex := ast.rhs(id).to_int()
 
-			if ex + 2 < ast.extra.length() and ast.extra[ex] == 3 {
+			if ex + 2 < ast.extra.length().to_int_wrapping() and ast.extra[ex] == 3 {
 				var err_ty = ast.extra[ex + 2]
 
 				while (
@@ -202,7 +206,10 @@ export fn fmt_drop_default_error(ast &Ast, src &String) String? {
 				) {
 					eex := ast.rhs(err_ty).to_int()
 
-					if eex + 1 < ast.extra.length() and ast.extra[eex] == 2 {
+					if (
+						eex + 1 < ast.extra.length().to_int_wrapping()
+						and ast.extra[eex] == 2
+					) {
 						err_ty = ast.extra[eex + 1]
 					} else {
 						break
@@ -215,7 +222,8 @@ export fn fmt_drop_default_error(ast &Ast, src &String) String? {
 					if name_id != 0 and ast.strings.get(name_id) == "Error" {
 						eex := ast.rhs(err_ty).to_int()
 						has_args := (
-							eex + 1 < ast.extra.length() and ast.extra[eex + 1] != 0
+							eex + 1 < ast.extra.length().to_int_wrapping()
+							and ast.extra[eex + 1] != 0
 						)
 
 						if not has_args {
@@ -255,20 +263,20 @@ fn pair_blocks(tokens &List[FmtTok]) List[BlockEdge]? {
 	var i = 0
 	n := tokens.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		k := tokens[i].kind
 
 		if k == FTK_BLOCK_OPEN {
 			var chain = edges.length()
 
-			if pending >= 0 and pending_depth == stack.length() {
-				chain = edges[pending].chain
+			if pending >= 0 and pending_depth == stack.length().to_int_wrapping() {
+				chain = edges[pending].chain.to_uint64_wrapping()
 				pending = -1
 			}
 
-			stack.append(edges.length())
+			stack.append(edges.length().to_int_wrapping())
 			is_blk.append(true)
-			edges.append(BlockEdge(i, 0, chain))
+			edges.append(BlockEdge(i, 0, chain.to_int_wrapping()))
 		} else if fmt_is_open(k) {
 			stack.append(i)
 			is_blk.append(false)
@@ -280,11 +288,13 @@ fn pair_blocks(tokens &List[FmtTok]) List[BlockEdge]? {
 			edge := stack[stack.length() - 1]
 			stack.pop()
 			is_blk.pop()
-			edges[edge] = BlockEdge(edges[edge].open, i, edges[edge].chain)
+			edges[edge.to_uint64_wrapping()] = BlockEdge(
+				edges[edge].open, i, edges[edge].chain
+			)
 
-			if i + 1 < n and tokens[i + 1].kind == TK_ELSE {
+			if i + 1 < n.to_int_wrapping() and tokens[i + 1].kind == TK_ELSE {
 				pending = edge
-				pending_depth = stack.length()
+				pending_depth = stack.length().to_int_wrapping()
 			}
 		} else if fmt_is_close(k) {
 			if stack.is_empty() or is_blk[is_blk.length() - 1] {
@@ -310,17 +320,17 @@ fn split_blocks(text &String, tokens &List[FmtTok], edges &List[BlockEdge]) Stri
 	var chain_multi = List[Bool]()
 	var c = 0
 
-	while c <= n {
+	while c <= n.to_int_wrapping() {
 		chain_multi.append(false)
 		c += 1
 	}
 
 	var e = 0
 
-	while e < n {
+	while e < n.to_int_wrapping() {
 		edge := edges[e]
 		if tokens[edge.open].line != tokens[edge.close].line {
-			chain_multi[edge.chain] = true
+			chain_multi[edge.chain.to_uint64_wrapping()] = true
 		}
 		e += 1
 	}
@@ -331,7 +341,7 @@ fn split_blocks(text &String, tokens &List[FmtTok], edges &List[BlockEdge]) Stri
 	var changed = false
 	var idx = 0
 
-	while idx < n {
+	while idx < n.to_int_wrapping() {
 		edge := edges[idx]
 
 		if not chain_multi[edge.chain] {
@@ -388,7 +398,7 @@ fn split_blocks(text &String, tokens &List[FmtTok], edges &List[BlockEdge]) Stri
 		return null
 	}
 
-	parts.append(fmt_slice(text, copied, bs.length()))
+	parts.append(fmt_slice(text, copied, bs.length().to_int_wrapping()))
 	return parts.join("")
 }
 
@@ -400,7 +410,7 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 	var shift = List[Int]()
 	var z = 0
 
-	while z < nlines + 2 {
+	while z < (nlines + 2).to_int_wrapping() {
 		want.append(0)
 		known.append(false)
 		shift.append(0)
@@ -414,7 +424,7 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 	var last_line = 0
 	var i = 0
 
-	while i < tokens.length() {
+	while i < tokens.length().to_int_wrapping() {
 		t := tokens[i]
 		k := t.kind
 
@@ -429,7 +439,7 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 
 		at_block := stack.is_empty() or stack[stack.length() - 1] == 1
 
-		if first and line >= 1 and line <= nlines {
+		if first and line >= 1 and line <= nlines.to_int_wrapping() {
 			orig := fmt_indent_of(lines[line - 1])
 			continues := k == TK_DOT
 
@@ -448,8 +458,8 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 					}
 				}
 
-				want[line] = base
-				known[line] = true
+				want[line.to_uint64_wrapping()] = base
+				known[line.to_uint64_wrapping()] = true
 				stmt_line = line
 			} else {
 				s := if stmt_line == 0 { line } else { stmt_line }
@@ -459,8 +469,8 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 				if continues and at_block {
 					base = s_want + INDENT_STEP
 				}
-				want[line] = if base < 0 { 0 } else { base }
-				known[line] = true
+				want[line.to_uint64_wrapping()] = if base < 0 { 0 } else { base }
+				known[line.to_uint64_wrapping()] = true
 			}
 		}
 
@@ -506,7 +516,7 @@ fn reindent_blocks(text &String, tokens &List[FmtTok]) String? {
 	var out = List[String]()
 	var row = 1
 
-	while row <= nlines {
+	while row <= nlines.to_int_wrapping() {
 		content := lines[row - 1]
 
 		if fmt_is_blank(content) or shift[row] == 0 {
@@ -570,7 +580,7 @@ fn sort_and_dedup_strings(items &List[String]) List[String] {
 	var out = List[String]()
 	var m = 0
 
-	while m < arr.length() {
+	while m < arr.length().to_int_wrapping() {
 		if out.is_empty() or out[out.length() - 1] != arr[m] {
 			out.append(arr[m].clone())
 		}
@@ -600,7 +610,7 @@ fn render_merged_imports(merged &List[ImportClause]) String {
 
 		var i = 0
 
-		while i < names.length() {
+		while i < names.length().to_int_wrapping() {
 			out.append(f"    {names[i]},\n")
 			i += 1
 		}
@@ -614,7 +624,7 @@ fn render_merged_imports(merged &List[ImportClause]) String {
 
 	var k = 0
 
-	while k < count {
+	while k < count.to_int_wrapping() {
 		names := merged[k].names
 		path := merged[k].path
 		joined := names.join(", ")
@@ -626,8 +636,8 @@ fn render_merged_imports(merged &List[ImportClause]) String {
 		} else {
 			var i = 0
 
-			while i < names.length() {
-				if i + 1 == names.length() {
+			while i < names.length().to_int_wrapping() {
+				if i + 1 == names.length().to_int_wrapping() {
 					out.append(f"    {names[i]} from {path},\n")
 				} else {
 					out.append(f"    {names[i]},\n")
@@ -655,7 +665,8 @@ fn read_import_stmt(src &String, tokens &List[FmtTok], first, end Int) ImportStm
 		t := tokens[at]
 		txt := fmt_slice(src, t.lo.to_int(), t.hi.to_int())
 		clause_end := (
-			t.kind == TK_IDENT and txt == "from" and at + 1 < tokens.length()
+			t.kind == TK_IDENT and txt == "from"
+			and at + 1 < tokens.length().to_int_wrapping()
 			and fmt_is_string_kind(tokens[at + 1].kind)
 		)
 
@@ -708,7 +719,7 @@ fn render_import_run(stmts &List[ImportStmt], from, to Int) String {
 	while s < to {
 		var c = 0
 
-		while c < stmts[s].clauses.length() {
+		while c < stmts[s].clauses.length().to_int_wrapping() {
 			cl := stmts[s].clauses[c]
 			existing := by_path.get(cl.path)
 			var list = List[String]()
@@ -716,7 +727,7 @@ fn render_import_run(stmts &List[ImportStmt], from, to Int) String {
 			if existing != null {
 				var e = 0
 
-				while e < existing.length() {
+				while e < existing.length().to_int_wrapping() {
 					list.append(existing[e].clone())
 					e += 1
 				}
@@ -726,7 +737,7 @@ fn render_import_run(stmts &List[ImportStmt], from, to Int) String {
 
 			var n = 0
 
-			while n < cl.names.length() {
+			while n < cl.names.length().to_int_wrapping() {
 				list.append(cl.names[n].clone())
 				n += 1
 			}
@@ -741,7 +752,7 @@ fn render_import_run(stmts &List[ImportStmt], from, to Int) String {
 	var merged = List[ImportClause]()
 	var p = 0
 
-	while p < paths.length() {
+	while p < paths.length().to_int_wrapping() {
 		path := paths[p]
 		raw := by_path.get(path) or List[String]()
 		merged.append(ImportClause(sort_and_dedup_strings(raw), path.clone()))
@@ -757,7 +768,7 @@ fn import_gap_blank(src &String, lo, hi Int) Bool {
 	bs := src.view_bytes()
 	var i = lo
 
-	while i < hi and i < bs.length() {
+	while i < hi and i < bs.length().to_int_wrapping() {
 		b := bs[i]
 		if b != 32 and b != 9 and b != 10 and b != 13 {
 			return false
@@ -774,7 +785,7 @@ export fn fmt_group_imports(src &String, tokens &List[FmtTok]) String? {
 	var i = 0
 	ntok := tokens.length()
 
-	while i < ntok {
+	while i < ntok.to_int_wrapping() {
 		if tokens[i].kind != TK_IMPORT {
 			i += 1
 			continue
@@ -782,7 +793,8 @@ export fn fmt_group_imports(src &String, tokens &List[FmtTok]) String? {
 
 		var end = i + 1
 		while (
-			end < ntok and tokens[end].kind != TK_NEWLINE and tokens[end].kind != TK_EOF
+			end < ntok.to_int_wrapping() and tokens[end].kind != TK_NEWLINE
+			and tokens[end].kind != TK_EOF
 		) {
 			end += 1
 		}
@@ -799,11 +811,11 @@ export fn fmt_group_imports(src &String, tokens &List[FmtTok]) String? {
 	var changed = false
 	var k = 0
 
-	while k < stmts.length() {
+	while k < stmts.length().to_int_wrapping() {
 		first := k
 		var run = first + 1
 		while (
-			run < stmts.length()
+			run < stmts.length().to_int_wrapping()
 			and import_gap_blank(src, stmts[run - 1].hi, stmts[run].lo)
 		) {
 			run += 1
@@ -840,7 +852,7 @@ export fn fmt_group_imports(src &String, tokens &List[FmtTok]) String? {
 		return null
 	}
 
-	parts.append(fmt_slice(src, copied, src.length()))
+	parts.append(fmt_slice(src, copied, src.length().to_int_wrapping()))
 	return parts.join("")
 }
 
@@ -854,10 +866,10 @@ export fn fmt_wrap_import(parts &List[FmtTok], flat, src &String) String? {
 	}
 
 	var path = 0
-	while path < n and not fmt_is_string_kind(parts[path].kind) {
+	while path < n.to_int_wrapping() and not fmt_is_string_kind(parts[path].kind) {
 		path += 1
 	}
-	if path == n or path == 0 {
+	if path == n.to_int_wrapping() or path == 0 {
 		return null
 	}
 
@@ -865,7 +877,7 @@ export fn fmt_wrap_import(parts &List[FmtTok], flat, src &String) String? {
 	if (
 		from == 0
 		or fmt_slice(src, parts[from].lo.to_int(), parts[from].hi.to_int()) != "from"
-		or from + 1 >= n
+		or from + 1 >= n.to_int_wrapping()
 	) {
 		return null
 	}

@@ -40,7 +40,7 @@ fn put_u32(var blob &List[UInt8], at, v Int) Void {
 	var rest = v
 
 	for k in 0..4 {
-		blob[at + k] = (rest % 256).to_uint8() or 0
+		blob[(at + k).to_uint64_wrapping()] = (rest % 256).to_uint8() or 0
 		rest /= 256
 	}
 }
@@ -52,18 +52,18 @@ fn put_u64(var blob &List[UInt8], at, v Int) Void {
 
 fn line_of(module &MirModule, file, offset UInt32) Int {
 	fi := file.to_int()
-	if fi < 0 or fi >= module.source_line_starts.length() { return 1 }
+	if fi < 0 or fi >= module.source_line_starts.length().to_int_wrapping() { return 1 }
 
 	starts := module.source_line_starts[fi]
 	if starts.is_empty() { return 1 }
 
 	var lo = 0
-	var hi = starts.length() - 1
+	var hi = starts.length().to_int_wrapping() - 1
 
 	while lo < hi {
 		mid := (lo + hi + 1) / 2
 
-		if starts[mid] <= offset { lo = mid } else { hi = mid - 1 }
+		if starts[mid] <= offset { lo = mid } else { hi = (mid - 1) }
 	}
 
 	return lo + 1
@@ -72,11 +72,11 @@ fn line_of(module &MirModule, file, offset UInt32) Int {
 fn intern(var strings &List[UInt8], text &String) Int {
 	at := strings.length()
 	raw := text.view_bytes()
-	for k in 0..raw.length() {
-		strings.append(raw.get(k))
+	for k in 0..raw.length().to_int_wrapping() {
+		strings.append(raw.get(k.to_uint64_wrapping()))
 	}
 	strings.append(0)
-	return at
+	return at.to_int_wrapping()
 }
 
 type ScopeEntry {
@@ -109,7 +109,7 @@ export fn build_tables_blob_for(
 	var scope_entries = List[ScopeEntry]()
 	var scope_maps = List[List[Int]]()
 
-	for n in 0..defined.length() {
+	for n in 0..defined.length().to_int_wrapping() {
 		i := defined[n]
 		f := module.funcs[i]
 		names.append(intern(
@@ -120,16 +120,16 @@ export fn build_tables_blob_for(
 				f.display.clone()
 			}
 		))
-		nlines += ranges[n].length() / 5
+		nlines += (ranges[n].length() / 5).to_int_wrapping()
 
 		var smap = [0]
 
-		for s in 0..f.scopes.length() {
+		for s in 0..f.scopes.length().to_int_wrapping() {
 			sc := f.scopes[s]
 
 			if is_trace_hidden_adapter(sc.name) {
 				p := sc.parent.to_int()
-				mapped := if p >= 0 and p < smap.length() { smap[p] } else { 0 }
+				mapped := if p >= 0 and p < smap.length().to_int_wrapping() { smap[p] } else { 0 }
 				smap.append(mapped)
 				continue
 			}
@@ -139,7 +139,8 @@ export fn build_tables_blob_for(
 			var steps = 0
 
 			while (
-				parent > 0 and parent <= f.scopes.length() and steps < f.scopes.length()
+				parent > 0 and parent <= f.scopes.length().to_int_wrapping()
+				and steps < f.scopes.length().to_int_wrapping()
 				and is_trace_hidden_adapter(f.scopes[parent - 1].name)
 			) {
 				call_sp = f.scopes[parent - 1].call.clone()
@@ -153,12 +154,14 @@ export fn build_tables_blob_for(
 
 			if use_file_map {
 				lfi := file_map.get(fi)
-				if lfi != null and lfi < files.length() { file_off = files[lfi] }
-			} else if fi >= 0 and fi < files.length() {
+				if lfi != null and lfi < files.length().to_int_wrapping() {
+					file_off = files[lfi]
+				}
+			} else if fi >= 0 and fi < files.length().to_int_wrapping() {
 				file_off = files[fi]
 			}
 
-			mapped_parent := if parent >= 0 and parent < smap.length() {
+			mapped_parent := if parent >= 0 and parent < smap.length().to_int_wrapping() {
 				smap[parent]
 			} else {
 				0
@@ -173,7 +176,7 @@ export fn build_tables_blob_for(
 			scope_entries.append(
 				ScopeEntry(name_off, file_off, mapped_parent, call_line)
 			)
-			smap.append(scope_entries.length())
+			smap.append(scope_entries.length().to_int_wrapping())
 		}
 
 		scope_maps.append(smap)
@@ -181,13 +184,15 @@ export fn build_tables_blob_for(
 
 	nscopes := scope_entries.length()
 	funcs_at := TABLE_HEADER
-	lines_at := funcs_at + defined.length() * TABLE_FUNC
+	lines_at := funcs_at + defined.length().to_int_wrapping() * TABLE_FUNC
 	lscopes_at := lines_at + nlines * TABLE_LINE
 	scopes_at := lscopes_at + (if nscopes > 0 { nlines * 4 } else { 0 })
-	strings_at := scopes_at + nscopes * TABLE_SCOPE
-	var blob = [0.to_uint8() or 0].repeated(strings_at + strings.length())
-	for k in 0..strings.length() {
-		blob[strings_at + k] = strings[k]
+	strings_at := scopes_at + nscopes.to_int_wrapping() * TABLE_SCOPE
+	var blob = [0.to_uint8() or 0].repeated(
+		(strings_at + strings.length().to_int_wrapping()).to_uint64_wrapping()
+	)
+	for k in 0..strings.length().to_int_wrapping() {
+		blob[(strings_at + k).to_uint64_wrapping()] = strings[k]
 	}
 
 	var offs = List[UInt32]()
@@ -218,14 +223,14 @@ export fn build_tables_blob_for(
 	}
 
 	put_u32(blob, 0, if nscopes > 0 { TABLE_ABI_SCOPES } else { TABLE_ABI_VERSION })
-	put_u64(blob, 16, defined.length())
+	put_u64(blob, 16, defined.length().to_int_wrapping())
 	put_u64(blob, 32, nlines)
-	put_u64(blob, 48, strings.length())
-	put_u64(blob, 72, nscopes)
+	put_u64(blob, 48, strings.length().to_int_wrapping())
+	put_u64(blob, 72, nscopes.to_int_wrapping())
 
 	for s in 0..nscopes {
 		se := scope_entries[s]
-		sat := scopes_at + s * TABLE_SCOPE
+		sat := scopes_at + s.to_int_wrapping() * TABLE_SCOPE
 		put_u32(blob, sat, se.name_off)
 		put_u32(blob, sat + 4, se.file_off)
 		put_u32(blob, sat + 8, se.parent)
@@ -235,7 +240,7 @@ export fn build_tables_blob_for(
 	var line_at = lines_at
 	var lscope_at = lscopes_at
 
-	for n in 0..defined.length() {
+	for n in 0..defined.length().to_int_wrapping() {
 		f := module.funcs[defined[n]]
 		id := fn_ids[defined[n]]
 		at := funcs_at + n * TABLE_FUNC
@@ -251,8 +256,10 @@ export fn build_tables_blob_for(
 
 		if use_file_map {
 			lfi := file_map.get(gfi)
-			if lfi != null and lfi < files.length() { fn_file_off = files[lfi] }
-		} else if gfi < files.length() {
+			if lfi != null and lfi < files.length().to_int_wrapping() {
+				fn_file_off = files[lfi]
+			}
+		} else if gfi < files.length().to_int_wrapping() {
 			fn_file_off = files[gfi]
 		}
 
@@ -284,7 +291,9 @@ export fn build_tables_blob_for(
 			put_u32(
 				blob,
 				line_at + 12,
-				if known and r[k * 5 + 2].to_int() < files.length() {
+				if known and r[
+					k * 5 + 2
+				].to_int() < files.length().to_int_wrapping() {
 					files[r[k * 5 + 2].to_int()]
 				} else {
 					NO_FILE
@@ -294,7 +303,7 @@ export fn build_tables_blob_for(
 
 			if nscopes > 0 {
 				raw_sc := if known { r[k * 5 + 4].to_int() } else { 0 }
-				mapped_sc := if raw_sc >= 0 and raw_sc < smap.length() {
+				mapped_sc := if raw_sc >= 0 and raw_sc < smap.length().to_int_wrapping() {
 					smap[raw_sc]
 				} else {
 					0
@@ -330,7 +339,7 @@ export fn define_tables(
 ) Void {
 	void ms_cl_wait(c)
 
-	defined := (0..module.funcs.length()).filter(
+	defined := (0..module.funcs.length().to_int_wrapping()).filter(
 		i => include_in_fault_tables(module.funcs[i])
 	)
 	var sizes = List[Int]()
@@ -394,7 +403,7 @@ export fn emit_cl_tables_set(library &String, table_syms &List[String]) Bytes! {
 	blob_size := 8 + count * 8
 	var blob = [0.to_uint8() or 0].repeated(blob_size)
 	put_u32(blob, 0, 4)
-	put_u32(blob, 4, count)
+	put_u32(blob, 4, count.to_int_wrapping())
 
 	var offs = List[UInt32]()
 	var kinds = List[UInt32]()

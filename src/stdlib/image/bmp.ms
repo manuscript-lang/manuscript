@@ -135,8 +135,7 @@ fn bmp_palette_size(info &BmpInfo) UInt! {
 
 // The entries a palette of `bits` bits can hold.
 fn bmp_palette_full(bits UInt) UInt {
-	shift := bits.to_int() or 0
-	return (1 << shift).to_uint64() or 0
+	return (1 << bits.to_int_wrapping()).to_uint64_wrapping()
 }
 
 // Places the palette and pixel rows, and checks they fit in the file.

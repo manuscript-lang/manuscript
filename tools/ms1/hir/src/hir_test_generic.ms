@@ -247,8 +247,14 @@ test "a lambda parameter with no context is reported at its name" {
 	hir := check_ast(parse(0, src))
 	expect_equal(hir.diags.length(), 2)?
 	expect_equal(hir.diags[0].code, "MS3080")?
-	expect_equal(hir.diags[0].span.start.to_int(), src.index_of("x =>") or -1)?
-	expect_equal(hir.diags[1].span.start.to_int(), src.index_of("a) Int") or -1)?
+	expect_equal(
+		hir.diags[0].span.start.to_int(),
+		((src.index_of("x =>") or 18446744073709551615).to_int_wrapping())
+	)?
+	expect_equal(
+		hir.diags[1].span.start.to_int(),
+		((src.index_of("a) Int") or 18446744073709551615).to_int_wrapping())
+	)?
 }
 
 test "a generic call types its lambdas from the other arguments and the expected result" {
@@ -633,7 +639,7 @@ test "generic struct methods with own type parameters are not checked unbound" {
 
 	var saw_int_local = false
 
-	for id in 1..hir.tags.length() {
+	for id in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[id] != HK_LOCAL_DEF { continue }
 
 		ty := hir.tys[hir.b[id].to_int()]
@@ -660,7 +666,7 @@ test "generic struct methods with own type parameters are not checked unbound" {
 
 	var saw_proj_int = false
 
-	for id in 1..phir.tags.length() {
+	for id in 1..phir.tags.length().to_int_wrapping() {
 		if phir.tags[id] != HK_LOCAL_DEF { continue }
 
 		ty := phir.tys[phir.b[id].to_int()]

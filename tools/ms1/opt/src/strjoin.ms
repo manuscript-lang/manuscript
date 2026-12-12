@@ -27,7 +27,7 @@ fn parts_of(f &MirFunc, var uses &List[Int], v UInt32, var out &List[UInt32]) Vo
 	i := v.to_int()
 
 	if f.ops[i] == MOP_STR_CONCAT and uses[i] == 1 {
-		uses[i] = 0
+		uses[i.to_uint64_wrapping()] = 0
 		parts_of(f, uses, f.a[i], out)
 		parts_of(f, uses, f.b[i], out)
 		return
@@ -37,7 +37,7 @@ fn parts_of(f &MirFunc, var uses &List[Int], v UInt32, var out &List[UInt32]) Vo
 		f.ops[i] == MOP_INT_TO_STR and uses[i] == 1
 		and is_integer_ty(f.tys[f.a[i].to_int()])
 	) {
-		uses[i] = 0
+		uses[i.to_uint64_wrapping()] = 0
 		out.append(f.a[i])
 		return
 	}
@@ -71,7 +71,7 @@ export fn fuse_string_joins(var f &MirFunc) Bool {
 	var changed = false
 
 	// Outer concatenations first, so a chain is joined once, whole.
-	for b in 0..f.blocks.length() {
+	for b in 0..f.blocks.length().to_int_wrapping() {
 		n_insts := f.blocks[b].insts.length()
 
 		for k in 0..n_insts {
@@ -80,7 +80,7 @@ export fn fuse_string_joins(var f &MirFunc) Bool {
 			if f.ops[i] != MOP_STR_CONCAT or uses[i] == 0 { continue }
 
 			var parts = List[UInt32]()
-			uses[i] = 1
+			uses[i.to_uint64_wrapping()] = 1
 			parts_of(f, uses, id, parts)
 
 			// Two plain strings are the runtime's own concatenation.
@@ -94,9 +94,9 @@ export fn fuse_string_joins(var f &MirFunc) Bool {
 			for p in parts {
 				void f.push_extra(p)
 			}
-			f.ops[i] = MOP_STR_JOIN
-			f.a[i] = 0
-			f.b[i] = ex
+			f.ops[i.to_uint64_wrapping()] = MOP_STR_JOIN
+			f.a[i.to_uint64_wrapping()] = 0
+			f.b[i.to_uint64_wrapping()] = ex
 			changed = true
 		}
 	}

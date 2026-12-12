@@ -356,7 +356,7 @@ fn wire_url(
 // of
 // `wiring.scopes`.
 fn wire(var wiring &Wiring, scope &PackageManifest, asker &String) Void! {
-	if wiring.chain.length() >= MAX_DEPTH {
+	if wiring.chain.length().to_int_wrapping() >= MAX_DEPTH {
 		return error(Error(f"packages nest more than {MAX_DEPTH} deep at {asker}"))
 	}
 

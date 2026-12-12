@@ -25,7 +25,7 @@ export fn count_ops(var mod &MirModule) Void {
 
 	// A call that cannot park or fault: the list is by function, and one past its end
 	// is taken to.
-	if mod.parks.length() == add.to_int() {
+	if mod.parks.length().to_int_wrapping() == add.to_int() {
 		mod.parks.append(false)
 	}
 
@@ -34,11 +34,11 @@ export fn count_ops(var mod &MirModule) Void {
 
 		var f = mod.funcs[fi].clone()
 
-		for bi in 0..f.blocks.length() {
+		for bi in 0..f.blocks.length().to_int_wrapping() {
 			insts := f.blocks[bi].insts.clone()
 			at := if insts.is_empty() { f.blocks[bi].term } else { insts[0] }
 			where := if at == MIR_NONE { span_none() } else { f.spans[at.to_int()].clone() }
-			count := f.add_int(insts.length() + 1)
+			count := f.add_int((insts.length() + 1).to_int_wrapping())
 			made := f.ops.length().to_uint32() or 0
 			f.ops.append(MOP_ICONST)
 			f.tys.append(mir_ty_of(MIR_TY_INT))
@@ -59,6 +59,6 @@ export fn count_ops(var mod &MirModule) Void {
 			f.blocks[bi].insts = head
 		}
 
-		mod.funcs[fi] = f
+		mod.funcs[fi.to_uint64_wrapping()] = f
 	}
 }

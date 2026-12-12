@@ -46,11 +46,11 @@ export fn described_kinds(module &MirModule, name &String) List[Int] {
 // of a `T?` or `T!` result come after them.
 export fn described_count(kinds &List[Int], ret UInt32) Int {
 	var n = kinds.length()
-	if ret < MIR_TY_RESULT_BASE or n == 0 { return n }
+	if ret < MIR_TY_RESULT_BASE or n == 0 { return n.to_int_wrapping() }
 
 	if kinds[n - 1] == NS_ERR_SLOT { n -= 1 }
 	if n > 0 and kinds[n - 1] == NS_ADDR_MUT { n -= 1 }
-	return n
+	return n.to_int_wrapping()
 }
 
 // Whether a described `T!` native always expects an out-slot pointer before its error
@@ -150,7 +150,7 @@ export fn kind_span(
 	if is_raw_record(kinds, ki, limit, pty) {
 		return (
 			2 * module.structs[(pty - MIR_TY_STRUCT_BASE).to_int()].field_types.length()
-		)
+		).to_int_wrapping()
 	}
 
 	return 1

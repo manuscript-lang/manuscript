@@ -293,8 +293,7 @@ fn png_predict(filter, a, b, c UInt) UInt {
 
 // The largest sample value of `depth` bits.
 fn depth_top(depth UInt) UInt {
-	shift := depth.to_int() or 0
-	return ((1 << shift).to_uint64() or 0) - 1
+	return ((1 << depth.to_int_wrapping()).to_uint64_wrapping()) - 1
 }
 
 // The palette or gray sample at pixel `px` of a row of packed samples.

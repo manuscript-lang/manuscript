@@ -258,7 +258,9 @@ fn resolve_path(from, path &String) String {
 
 fn sorted_unique(paths &List[String]) List[String] {
 	sorted := paths.sorted()
-	firsts := (0..sorted.length()).filter(i => i == 0 or sorted[i] != sorted[i - 1])
+	firsts := (0..sorted.length().to_int_wrapping()).filter(
+		i => (i == 0 or sorted[i] != sorted[i - 1])
+	)
 	return firsts.map(i => sorted[i].clone())
 }
 
@@ -342,7 +344,7 @@ fn error_of(file &GuideFile, node UInt32) String {
 fn count_tries(ast &Ast, from, to Int) Int {
 	var count = 0
 
-	for n in 1..ast.tags.length() {
+	for n in 1..ast.tags.length().to_int_wrapping() {
 		if ast.tags[n] != NK_TRY { continue }
 
 		at := ast.spans[n].start.to_int()
@@ -403,12 +405,12 @@ fn declared_facts(parsed &Parsed) List[MapFact] {
 	file := parsed.file
 	ast := file.ast
 	var out = List[MapFact]()
-	total := line_of(file.source, file.source.length())
+	total := line_of(file.source, file.source.length().to_int_wrapping())
 
-	for at in 0..ast.decls.length() {
+	for at in 0..ast.decls.length().to_int_wrapping() {
 		decl := ast.decls[at]
 		tag := ast.tag(decl)
-		last := if at + 1 < ast.decls.length() {
+		last := if at + 1 < ast.decls.length().to_int_wrapping() {
 			line_of(file.source, ast.span(ast.decls[at + 1]).start.to_int()) - 1
 		} else {
 			total
@@ -438,14 +440,14 @@ fn declared_facts(parsed &Parsed) List[MapFact] {
 
 // The position of the fact `key` names, or none.
 export fn fact_at(model &MapModel, key &String) Int? {
-	for i in 0..model.facts.length() {
+	for i in 0..model.facts.length().to_int_wrapping() {
 		if model.facts[i].key == key { return i }
 	}
 	return null
 }
 
 fn fact_index(facts &List[MapFact], key &String) Int {
-	for i in 0..facts.length() {
+	for i in 0..facts.length().to_int_wrapping() {
 		if facts[i].key == key { return i }
 	}
 	return 0
@@ -488,7 +490,7 @@ fn attach_refs(files &List[Parsed], var facts &List[MapFact]) Void {
 		known.add(f.key.clone())
 	}
 
-	for at in 0..files.length() {
+	for at in 0..files.length().to_int_wrapping() {
 		file := files[at].file
 		ast := file.ast
 
@@ -499,7 +501,7 @@ fn attach_refs(files &List[Parsed], var facts &List[MapFact]) Void {
 			key := fact_key(files[at].path, kind_of(tag), decl_name(ast, decl))
 			types := slot_types(file, decl)
 			at_fact := fact_index(facts, key)
-			for s in 0..types.length() {
+			for s in 0..types.length().to_int_wrapping() {
 				facts[at_fact].slots[s].refs = refs_of(files, at, types[s], known)
 			}
 		}

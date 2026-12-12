@@ -35,15 +35,13 @@ fn chunked(data Bytes, size UInt) ReadStream[Bytes] {
 }
 
 fn read_rows(
-	text &String, size UInt, options &CsvOptions = CsvOptions(),
-	max_record_bytes UInt? = null
+	text &String, size UInt, options &CsvOptions = CsvOptions(), max_record_bytes UInt?
 ) List[List[String]]! {
 	return read_raw(text.to_bytes(), size, options, max_record_bytes)
 }
 
 fn read_raw(
-	data &Bytes, size UInt, options &CsvOptions = CsvOptions(),
-	max_record_bytes UInt? = null
+	data &Bytes, size UInt, options &CsvOptions = CsvOptions(), max_record_bytes UInt?
 ) List[List[String]]! {
 	var rows = csv_rows(chunked(data.clone(), size), options, max_record_bytes)
 	var out List[List[String]] = []

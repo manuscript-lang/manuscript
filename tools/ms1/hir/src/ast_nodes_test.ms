@@ -30,7 +30,7 @@ test "an f-text interpolation leaves the records of the module's own nodes alone
 	ast := parse(0, src)
 	var scrutinee UInt32 = 0
 
-	for i in 1..ast.tags.length() {
+	for i in 1..ast.tags.length().to_int_wrapping() {
 		node := i.to_uint32() or 0
 		if ast.tag(node) == NK_MATCH { scrutinee = ast.lhs(node) }
 	}

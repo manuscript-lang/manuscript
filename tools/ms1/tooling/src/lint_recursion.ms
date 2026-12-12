@@ -55,7 +55,7 @@ fn always(walk &Walk, id UInt32, var out &List[UInt32]) Void {
 	} else if tag == NK_BINARY and (ast.lhs(id) == BOP_AND or ast.lhs(id) == BOP_OR) {
 		1
 	} else {
-		kids.length()
+		kids.length().to_int_wrapping()
 	}
 	for i in 0..limit {
 		if kids[i] != 0 { always(walk, kids[i], out) }

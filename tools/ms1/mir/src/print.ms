@@ -161,7 +161,7 @@ export fn print_mir(module &MirModule) String {
 			f"fn @{f.name}({f.param_count} params) -> {type_display(f.ret_type)} \{"
 		)
 
-		for b_idx in 0..f.blocks.length() {
+		for b_idx in 0..f.blocks.length().to_int_wrapping() {
 			blk := f.blocks[b_idx]
 			lines.append(f"  bb{b_idx}:")
 			for id in blk.insts {

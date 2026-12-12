@@ -32,15 +32,16 @@ fn trim_both(text &String) String => text.trim().clone()
 // Whether the line before `line` (1-based) of `lines` carries the allowance with a
 // reason.
 fn allowed(lines &List[String], line Int) Bool {
-	if line < 2 or line - 2 >= lines.length() { return false }
+	if line < 2 or line - 2 >= lines.length().to_int_wrapping() { return false }
 
 	before := trim_both(lines[line - 2])
 	return (
 		before.starts_with("// manuscript:allow-nested-match")
 		and before.length() > ALLOWANCE.length()
-		and not trim_both(
-			fmt_slice(before, ALLOWANCE.length(), before.length())
-		).is_empty()
+		and not trim_both(fmt_slice(
+			before, ALLOWANCE.length().to_int_wrapping(),
+			before.length().to_int_wrapping()
+		)).is_empty()
 	)
 }
 
@@ -49,7 +50,7 @@ fn line_at(source &String, offset Int) Int {
 	bs := source.view_bytes()
 	var line = 1
 	for i in 0..offset {
-		if i < bs.length() and bs[i] == 10 { line += 1 }
+		if i < bs.length().to_int_wrapping() and bs[i] == 10 { line += 1 }
 	}
 	return line
 }
@@ -70,7 +71,7 @@ fn nested_offsets(source &String) List[UInt32] {
 fn indent_of(line &String) Int {
 	bs := line.view_bytes()
 	var n = 0
-	while n < bs.length() and (bs[n] == 32 or bs[n] == 9) {
+	while n < bs.length().to_int_wrapping() and (bs[n] == 32 or bs[n] == 9) {
 		n += 1
 	}
 	return n
@@ -98,11 +99,15 @@ fn unit_offsets(code &String) List[UInt32] {
 	var cursor = 0
 
 	for line in lines {
-		skip := if line.length() >= drop { drop } else { 0 }
-		wrapped.append("    " + fmt_slice(line, skip, line.length()) + "\n")
+		skip := if line.length().to_int_wrapping() >= drop { drop } else { 0 }
+		wrapped.append(
+			"    " + fmt_slice(
+				line, skip, line.length().to_int_wrapping()
+			) + "\n"
+		)
 		starts.append(cursor)
 		skips.append(skip)
-		cursor += line.length() + 1
+		cursor += (line.length() + 1).to_int_wrapping()
 	}
 
 	text := "fn fragment() Void {\n" + wrapped.join("") + "}\n"
@@ -127,7 +132,11 @@ fn unmap(text &String, offset Int, starts, skips &List[Int]) UInt32 {
 
 	if line == 0 or starts.is_empty() { return 0 }
 
-	k := if line - 1 < starts.length() { line - 1 } else { starts.length() - 1 }
+	k := if line - 1 < starts.length().to_int_wrapping() {
+		line - 1
+	} else {
+		(starts.length() - 1).to_int_wrapping()
+	}
 	column := offset - line_start
 	within := if column >= 4 { column - 4 + skips[k] } else { 0 }
 	return (starts[k] + within).to_uint32() or 0
@@ -160,18 +169,20 @@ fn fence_findings(source &String) List[LintFinding] {
 	var body_start = 0
 	var open = false
 
-	while offset <= bs.length() {
+	while offset <= bs.length().to_int_wrapping() {
 		var end = offset
-		while end < bs.length() and bs[end] != 10 {
+		while end < bs.length().to_int_wrapping() and bs[end] != 10 {
 			end += 1
 		}
 
 		var text = fmt_slice(source, offset, end)
-		if text.ends_with("\r") { text = fmt_slice(text, 0, text.length() - 1) }
+		if text.ends_with("\r") {
+			text = fmt_slice(text, 0, (text.length() - 1).to_int_wrapping())
+		}
 
 		if not open and is_code_fence(text) {
 			open = true
-			body_start = if end < bs.length() { end + 1 } else { end }
+			body_start = if end < bs.length().to_int_wrapping() { end + 1 } else { end }
 		} else if open and text == "```" {
 			open = false
 
@@ -179,7 +190,7 @@ fn fence_findings(source &String) List[LintFinding] {
 			findings.extend(unit_findings(code, body_start))
 		}
 
-		if end >= bs.length() { break }
+		if end >= bs.length().to_int_wrapping() { break }
 
 		offset = end + 1
 	}

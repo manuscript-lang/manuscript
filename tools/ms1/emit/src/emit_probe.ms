@@ -301,7 +301,7 @@ export fn probe_definitions_for(
 	for fi in func_indices {
 		f := module.funcs[fi]
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 			if (
 				op != MOP_MAP_GET and op != MOP_MAP_CONTAINS and op != MOP_MAP_UPDATE
@@ -326,6 +326,6 @@ export fn probe_definitions_for(
 }
 
 // The definitions of every probe the module's lookups call.
-export fn probe_definitions(module &MirModule) List[String] => (
-	probe_definitions_for(module, (0..module.funcs.length()).map(i => i))
-)
+export fn probe_definitions(module &MirModule) List[String] => (probe_definitions_for(
+	module, (0..module.funcs.length().to_int_wrapping()).map(i => i)
+))

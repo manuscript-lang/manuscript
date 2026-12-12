@@ -64,7 +64,7 @@ export fn type_show(hir &HirModule, ty UInt32) String {
 	if is_result_ty(ty) {
 		ri := result_idx(ty)
 
-		if ri < hir.result_oks.length() {
+		if ri < hir.result_oks.length().to_int_wrapping() {
 			ok_s := type_show(hir, hir.result_oks[ri])
 			err_ty := hir.result_errs[ri]
 			if (
@@ -104,17 +104,17 @@ export fn type_show(hir &HirModule, ty UInt32) String {
 	if is_fn_ty(ty) {
 		i := fn_ty_idx(ty)
 		vars := hir.fn_sig_param_vars[i]
-		has_modes := i < hir.fn_sig_param_modes.length()
+		has_modes := i < hir.fn_sig_param_modes.length().to_int_wrapping()
 		shown := hir.fn_sig_params[i]
 		var params List[String] = []
 
-		for k in 0..shown.length() {
-			mode := if has_modes and k < hir.fn_sig_param_modes[i].length() {
+		for k in 0..shown.length().to_int_wrapping() {
+			mode := if has_modes and k < hir.fn_sig_param_modes[i].length().to_int_wrapping() {
 				hir.fn_sig_param_modes[i][k]
 			} else {
 				0
 			}
-			mark := if k < vars.length() and vars[k] {
+			mark := if k < vars.length().to_int_wrapping() and vars[k] {
 				"var "
 			} else if mode == 1 {
 				"move "
@@ -127,7 +127,8 @@ export fn type_show(hir &HirModule, ty UInt32) String {
 		}
 
 		ret_prefix := if (
-			i < hir.fn_sig_ret_borrows.length() and hir.fn_sig_ret_borrows[i]
+			i < hir.fn_sig_ret_borrows.length().to_int_wrapping()
+			and hir.fn_sig_ret_borrows[i]
 		) {
 			"&"
 		} else {

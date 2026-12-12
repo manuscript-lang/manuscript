@@ -49,7 +49,12 @@ fn declaration_pos(source &String, ast &Ast, decl UInt32) UInt32 {
 	start := ast.span(decl).start
 	if not is_method(ast, decl) { return start }
 
-	dot := source.slice(start.to_int(), source.length()).index_of(".") or -1
+	dot := (
+		source.slice(
+			start.to_int().to_uint64_wrapping(), source.length()
+		).index_of(".")
+		or 18446744073709551615
+	).to_int_wrapping()
 	return if dot < 0 { start } else { start + ((dot + 1).to_uint32() or 0) }
 }
 

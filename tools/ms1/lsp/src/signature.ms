@@ -115,7 +115,7 @@ fn callee_of(tokens &TokenList, at Int) Call? {
 fn open_call(tokens &TokenList, offset Int) Call? {
 	var stack = List[Call?]()
 
-	for i in 0..tokens.kinds.length() {
+	for i in 0..tokens.kinds.length().to_int_wrapping() {
 		if tokens.starts[i].to_int() >= offset { break }
 
 		kind := tokens.kinds[i]
@@ -144,7 +144,7 @@ fn active_parameter(
 	var segment = call.open + 1
 	var label = ""
 
-	for i in call.open + 1..tokens.kinds.length() {
+	for i in call.open + 1..tokens.kinds.length().to_int_wrapping() {
 		if tokens.starts[i].to_int() >= offset { break }
 
 		kind := tokens.kinds[i]
@@ -158,14 +158,15 @@ fn active_parameter(
 	}
 
 	if (
-		segment + 1 < tokens.kinds.length() and tokens.kinds[segment] == TK_IDENT
-		and tokens.kinds[segment + 1] == TK_COLON
+		segment + 1 < tokens.kinds.length().to_int_wrapping()
+		and tokens.kinds[segment] == TK_IDENT and tokens.kinds[segment + 1] == TK_COLON
 	) {
 		label = source.slice(
-			tokens.starts[segment].to_int(), tokens.ends[segment].to_int()
+			tokens.starts[segment].to_int().to_uint64_wrapping(),
+			tokens.ends[segment].to_int().to_uint64_wrapping()
 		).clone()
 	}
-	for i in 0..names.length() {
+	for i in 0..names.length().to_int_wrapping() {
 		if names[i] == label { return i }
 	}
 	return index
@@ -182,24 +183,26 @@ fn parameter_labels(list &String, count Int) List[String] {
 	var depth = 0
 	bytes := list.view_bytes()
 
-	for i in 1..bytes.length() {
-		if labels.length() >= count { break }
+	for i in 1..bytes.length().to_int_wrapping() {
+		if labels.length().to_int_wrapping() >= count { break }
 
-		c := bytes.get(i)
+		c := bytes.get(i.to_uint64_wrapping())
 		if c == 40 or c == 91 { depth += 1 }
 		if c == 41 or c == 93 { depth -= 1 }
 		if not (depth < 0 or (c == 44 and depth == 0)) { continue }
 
 		var bare = true
 		for k in start..i {
-			if bytes.get(k) == 32 { bare = false }
+			if bytes.get(k.to_uint64_wrapping()) == 32 { bare = false }
 		}
 		group_size += 1
 
 		if not bare or depth < 0 {
-			text := list.slice(group_start, i).clone()
+			text := list.slice(
+				group_start.to_uint64_wrapping(), i.to_uint64_wrapping()
+			).clone()
 			for _n in 0..group_size {
-				if labels.length() < count {
+				if labels.length().to_int_wrapping() < count {
 					labels.append(text.clone())
 				}
 			}
@@ -261,8 +264,12 @@ export fn signature_help(
 	call := open_call(tokens, offset)
 	if call == null { return "null" }
 
-	name := source.slice(call.start, call.name_end).clone()
-	written := source.slice(call.start, call.end).clone()
+	name := source.slice(
+		call.start.to_uint64_wrapping(), call.name_end.to_uint64_wrapping()
+	).clone()
+	written := source.slice(
+		call.start.to_uint64_wrapping(), call.end.to_uint64_wrapping()
+	).clone()
 	var last = name.clone()
 
 	while last.contains(".") {
@@ -298,7 +305,14 @@ export fn signature_help(
 	var names = List[String]()
 	var label = ""
 	var start = target_ast.span(decl).start.to_int()
-	if start >= 7 and target_source.slice(start - 7, start) == "export " { start -= 7 }
+	if (
+		start >= 7
+		and target_source.slice(
+			(start - 7).to_uint64_wrapping(), start.to_uint64_wrapping()
+		) == "export "
+	) {
+		start -= 7
+	}
 
 	ex := target_ast.rhs(decl).to_int()
 

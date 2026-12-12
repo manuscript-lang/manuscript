@@ -63,13 +63,13 @@ fn in_any_span(pos UInt32, spans &List[Span]) Bool {
 // Reports MS2002 once per user module that uses a Decimal literal (`12.50d`, `100d`)
 // without importing `Decimal` from `@std/math/decimal.ms`.
 export fn check_decimal_imports(var cx &Checker, graph &ProjectGraph) Void {
-	for mi in 0..graph.modules.length() {
+	for mi in 0..graph.modules.length().to_int_wrapping() {
 		mod := graph.modules[mi]
 		if mod.is_stdlib { continue }
 
 		sid := cx.scopes[mi].structs.get("Decimal")
 		has_canonical := (
-			sid != null and sid.to_int() < cx.struct_mod_ids.length()
+			sid != null and sid.to_int() < cx.struct_mod_ids.length().to_int_wrapping()
 			and graph.modules[cx.struct_mod_ids[sid.to_int()]].is_stdlib
 		)
 		if has_canonical { continue }
@@ -108,7 +108,7 @@ export fn check_decimal_imports(var cx &Checker, graph &ProjectGraph) Void {
 			}
 		}
 
-		for ni in 1..ast.tags.length() {
+		for ni in 1..ast.tags.length().to_int_wrapping() {
 			node := ni.to_uint32() or 0
 			if ast.tag(node) != NK_FLOAT_LIT { continue }
 
@@ -188,10 +188,16 @@ fn walk_const_type_unknowns(var cx &Checker, ast &Ast, node UInt32, in_call Bool
 		ex := ast.lhs(node).to_int()
 		pcount := ast.extra[ex].to_int()
 
-		if ex + 1 + pcount < ast.extra.length() and ast.extra[ex + 1 + pcount] == 1 {
+		if (
+			ex + 1 + pcount < ast.extra.length().to_int_wrapping()
+			and ast.extra[ex + 1 + pcount] == 1
+		) {
 			for k in 0..pcount + 1 {
 				at := ex + 2 + pcount + k
-				if at < ast.extra.length() and ast.extra[at] != AST_NONE {
+				if (
+					at < ast.extra.length().to_int_wrapping()
+					and ast.extra[at] != AST_NONE
+				) {
 					check_type_node_unknowns(cx, ast, ast.extra[at])
 				}
 			}

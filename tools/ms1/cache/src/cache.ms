@@ -75,12 +75,12 @@ export fn cache_max_bytes_from_env() Int {
 }
 
 export fn is_hex_name(name &String, expected_len Int) Bool {
-	if name.length() != expected_len { return false }
+	if name.length().to_int_wrapping() != expected_len { return false }
 
 	raw := name.view_bytes()
 
-	for i in 0..raw.length() {
-		b := raw.get(i).to_int()
+	for i in 0..raw.length().to_int_wrapping() {
+		b := raw.get(i.to_uint64_wrapping()).to_int()
 		is_num := b >= 48 and b <= 57
 		is_lo := b >= 97 and b <= 102
 		if not is_num and not is_lo { return false }
@@ -122,12 +122,12 @@ fn prune_old_generations(root, keep_id &String) Void {
 	}
 
 	max_old := CACHE_KEEP_GENERATIONS - 1
-	if gens.length() <= max_old { return }
+	if gens.length().to_int_wrapping() <= max_old { return }
 
 	// Sort oldest-first so we remove `gens.length() - max_old` oldest generations.
 	gens.sort((a, b) => a.mtime.compare(b.mtime))
 
-	drop_count := gens.length() - max_old
+	drop_count := gens.length().to_int_wrapping() - max_old
 	for i in 0..drop_count {
 		void remove(gens[i].path, recursive: true)
 	}
@@ -135,7 +135,7 @@ fn prune_old_generations(root, keep_id &String) Void {
 
 // Opens `<root>/<compiler_id>` (creating `obj/` and `mod/` lazily on store) and
 // refreshes the generation mtime.
-export fn open_cache(root, compiler_id &String, mode &CacheMode, max_bytes Int) Cache {
+export fn open_cache(root, compiler_id &String, mode CacheMode, max_bytes Int) Cache {
 	if mode == CacheMode.Off or root.is_empty() or compiler_id.is_empty() {
 		return Cache(
 			root: root.clone(), compiler_id: compiler_id.clone(), gen_dir: "",
@@ -429,13 +429,14 @@ fn collect_bucket_entries(
 			if info.is_error() or not info.get().is_file() { continue }
 
 			sz := info.get().size
-			if sz > 0 { total += sz }
+			if sz > 0 { total += sz.to_int_wrapping() }
 
 			key := f.name.view(0, f.name.length() - ext_len).clone()
 			if pinned.get(key) == true { continue }
 
 			evictable.append(PruneEntry(
-				key: key, path: fpath, size: sz, mtime: info.get().modified.clone()
+				key: key, path: fpath, size: sz.to_int_wrapping(),
+				mtime: info.get().modified.clone()
 			))
 		}
 	}

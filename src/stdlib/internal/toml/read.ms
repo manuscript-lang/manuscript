@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	within from "@std/internal/runtime/count.ms",
+	byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 	COMMA,
 	DOUBLE_QUOTE,
@@ -20,7 +21,6 @@ import (
 	TAB,
 	advance,
 	bare_key_byte,
-	byte_at,
 	cursor,
 	invalid,
 	key_path,

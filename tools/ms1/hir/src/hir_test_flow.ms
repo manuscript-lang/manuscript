@@ -175,7 +175,7 @@ test "a call of a Never function has type Never and fits any expected type" {
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 
 	var never_calls = 0
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] == HK_CALL and hir.tys[n] == TY_NEVER { never_calls += 1 }
 	}
 	expect_equal(never_calls, 1)?
@@ -223,7 +223,7 @@ test "== on a type with its own equals calls it" {
 
 	for f in hir.funcs {
 		var calls = 0
-		for n in 1..hir.tags.length() {
+		for n in 1..hir.tags.length().to_int_wrapping() {
 			if (
 				hir.tags[n] == HK_CALL and not hir.funcs[hir.a[n].to_int()].synthetic
 				and hir.spans[n].start >= f.span.start
@@ -299,7 +299,7 @@ test "an empty list handed to a var parameter takes the parameter's type" {
 	expect_equal(hir.diags.map(d => d.message.clone()), [])?
 
 	run := hir.funcs[1]
-	at := run.local_names.index_of("__tmp_var") or -1
+	at := (run.local_names.index_of("__tmp_var") or 18446744073709551615).to_int_wrapping()
 	expect_true(at >= 0)?
 	expect_true(run.local_types[at] != TY_ANY)?
 }
@@ -418,7 +418,7 @@ test "recursively closes resource fields in structs and discarded temporaries" {
 	expect_true(close_fid != null)?
 
 	var close_calls = 0
-	for n in 1..hir.tags.length() {
+	for n in 1..hir.tags.length().to_int_wrapping() {
 		if hir.tags[n] == HK_CALL and hir.lhs(n.to_uint32() or 0) == close_fid {
 			close_calls += 1
 		}

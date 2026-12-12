@@ -27,9 +27,9 @@ export fn name_matches(name, query &String) Bool {
 	q := query.view_bytes()
 	var at = 0
 	for b in name.to_bytes().values() {
-		if at < q.length() and lower(b) == lower(q[at]) { at += 1 }
+		if at < q.length().to_int_wrapping() and lower(b) == lower(q[at]) { at += 1 }
 	}
-	return at == q.length()
+	return at == q.length().to_int_wrapping()
 }
 
 export fn call_text(
@@ -40,7 +40,7 @@ export fn call_text(
 	if not variables.is_empty() {
 		out += "["
 
-		for i in 0..variables.length() {
+		for i in 0..variables.length().to_int_wrapping() {
 			if i > 0 { out += ", " }
 			out += "${" + f"{i + 1}:" + variables[i] + "}"
 		}
@@ -53,7 +53,7 @@ export fn call_text(
 	var at = variables.length() + 1
 	var written = 0
 
-	for i in 0..labels.length() {
+	for i in 0..labels.length().to_int_wrapping() {
 		if skip[i] { continue }
 
 		if written > 0 { out += ", " }

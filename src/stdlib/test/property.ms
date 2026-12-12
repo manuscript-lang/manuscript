@@ -544,7 +544,7 @@ export type PropertyOptions {
 	// Number of generated cases (default 100).
 	runs Int = 100
 	// Fixes the random seed to replay a failure; `null` picks a fresh seed.
-	seed Int? = null
+	seed Int?
 }
 
 /*

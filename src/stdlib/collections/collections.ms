@@ -827,8 +827,7 @@ export type SearchResult {
 }
 
 // Creates a list of `count` independent copies of `value`; the value must be
-// Clonable. A negative `count` or `max_items` returns `EINVAL`, and a `count` above
-// `max_items` or the allocation limit returns `EOVERFLOW`.
+// Clonable. A `count` above `max_items` or the allocation limit returns `EOVERFLOW`.
 export fn filled[T Clonable](value &T, count UInt, max_items UInt?) List[T]! {
 	limit := max_items or 9223372036854775807
 	if count > limit or count > MAX_LIST_ITEMS {

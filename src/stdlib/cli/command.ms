@@ -8,7 +8,7 @@ A `Command` holds a schema (`flags`, `args`), `children`, and a handler. `comman
 receives your own options record `T`: every flag and argument is stored under its name (dashes become underscores),
 and the record is decoded from those values like `json.parse[T]`, so each field needs a flag or argument with its name
 and a matching type. Flags and arguments without a field, such as inherited persistent flags, are ignored.
-Parsing reads only the `List[String]` you give it; pass `args()` from `@std/os/env.ms` in `main`.
+Parsing reads only the `List[String]` you give it; pass `args()` from `@std/os/process.ms` in `main`.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
@@ -136,12 +136,12 @@ fn Matches.string(name &String) String {
 
 // Returns an Int flag or argument value.
 fn Matches.int(name &String) Int {
-	return self.string(name).parse_int() or panic("called get() on null")
+	return self.string(name).parse_int() or panic(f"argument {name} is not an Int")
 }
 
 // Returns a Float flag or argument value.
 fn Matches.float(name &String) Float {
-	return self.string(name).parse_float() or panic("called get() on null")
+	return self.string(name).parse_float() or panic(f"argument {name} is not a Float")
 }
 
 // Returns a Bool flag value; absent is false.

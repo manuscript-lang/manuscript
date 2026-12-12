@@ -175,7 +175,7 @@ closed; ETIMEDOUT when `timeout` elapses; and EIO when the handshake or verifica
 connection.
 */
 export fn start_tls(
-	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
+	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration?
 ) Connection! {
 	if options.server_name.is_empty() {
 		return error(invalid_input())
@@ -190,7 +190,7 @@ export fn start_tls(
 // connection, consuming `plain` as `start_tls` does. `options` must hold a certificate
 // and key, otherwise EINVAL is returned; the other errors match `start_tls`.
 export fn accept_tls(
-	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration? = null
+	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration?
 ) Connection! {
 	upgraded := tls_accept(plain.native, options, timeout)?
 	return ok(connection(upgraded))
@@ -282,7 +282,7 @@ fn move Listener.close() Void! {
 // timeout gives ETIMEDOUT and a closed listener gives EBADF from `wait`. On a TLS
 // listener the handshake completes before the connection is returned; a failed
 // handshake drops that connection and gives EIO.
-fn Listener.accept(timeout &Duration? = null) Promise[Connection] {
+fn Listener.accept(timeout &Duration?) Promise[Connection] {
 	native := msstd_net_handle_alias(self.native)
 	owned_timeout := timeout.clone()
 	return promise(
@@ -295,7 +295,7 @@ fn Listener.accept(timeout &Duration? = null) Promise[Connection] {
 // returns its promise. A timeout gives ETIMEDOUT and a closed listener gives EBADF from
 // `wait`, as for `accept`. A TLS listener gives EINVAL: its handshake belongs to the
 // accepting thread.
-fn Listener.accept_pending(timeout &Duration? = null) Promise[PendingConnection] {
+fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
 	native := msstd_net_handle_alias(self.native)
 	owned_timeout := timeout.clone()
 	return promise(
@@ -351,12 +351,12 @@ fn var PendingConnection.adopt() Connection! {
 // optional DNS server.
 export type DnsOptions {
 	// More records than this returns EOVERFLOW; null sets no limit.
-	max_records UInt? = null
+	max_records UInt?
 	// Time budget for the query; ETIMEDOUT when it elapses. null waits indefinitely.
-	timeout Duration? = null
+	timeout Duration?
 	// The DNS server to ask, an IP literal with port such as `"192.0.2.53:53"`; null
 	// uses the system resolver. Anything else returns EINVAL.
-	resolver String? = null
+	resolver String?
 }
 
 // Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
@@ -375,7 +375,7 @@ export fn bind_datagram(address &String) DatagramSocket! {
 // invalid options return EINVAL. `timeout` bounds the whole attempt.
 // ms: effect std.net.connect
 export fn connect(
-	address &String, tls &TlsOptions? = null, timeout &Duration? = null
+	address &String, tls &TlsOptions?, timeout &Duration?
 ) Promise[Connection] {
 	owned_address := address.clone()
 	owned_tls := tls.clone()
@@ -403,7 +403,7 @@ fn connect_now(address &String, tls &TlsOptions?, timeout &Duration?) Connection
 // Connects to the Unix domain socket at `path`. An empty path returns EINVAL. `timeout`
 // bounds the attempt.
 // ms: effect std.net.connect
-export fn connect_unix(path &String, timeout &Duration? = null) Promise[Connection] {
+export fn connect_unix(path &String, timeout &Duration?) Promise[Connection] {
 	owned_path := path.clone()
 	owned_timeout := timeout.clone()
 	return promise(
@@ -418,7 +418,7 @@ fn connect_unix_now(path &String, timeout &Duration?) Connection! {
 }
 
 // Creates a reusable HTTP client with connection pooling.
-// Invalid or negative options return EINVAL.
+// Invalid options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
 	net := msstd_net_network()
@@ -539,14 +539,9 @@ export fn serve(
 
 	// The accept loop owns the listener; each worker owns a share of the options and
 	// handler and a pipe of accepted connections.
-	workers := workers_for(options)
+	workers := msrt_runtime_limit()
 	accepting := promise(() => accept_loop(listening, workers))
 	return ok(HttpServer(accepting: accepting, bound: bound, stopped: false))
-}
-
-// The number of worker promises: one per scheduler thread.
-fn workers_for(options &HttpServerOptions) Int {
-	return msrt_runtime_limit()
 }
 
 // The serving, which the accept loop owns and releases (and so closes the listener)

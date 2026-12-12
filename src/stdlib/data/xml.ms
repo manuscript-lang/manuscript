@@ -409,7 +409,7 @@ Its message reads `XML <line>:<column>: <reason>`, and `details` holds `line`, `
 An XML declaration is allowed only at the start, after an optional BOM. Its encoding
 name is checked for valid syntax; the String input has already been decoded.
 */
-export fn parse(text &String, max_depth UInt? = null) XmlNode! {
+export fn parse(text &String, max_depth UInt?) XmlNode! {
 	limit := max_depth
 	if limit != null and limit == 0 {
 		return error(Error("XML: invalid input", kind: "EINVAL"))

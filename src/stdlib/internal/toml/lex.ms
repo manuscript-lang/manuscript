@@ -5,7 +5,7 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
-	ascii_alnum, ascii_hex from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_hex, byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 )
 
@@ -33,10 +33,6 @@ export type Lexer {
 }
 
 // The byte at `pos` as an Int, or -1 past either end of the document.
-export fn byte_at(data &Bytes, pos UInt) Int {
-	if pos >= data.length() { return -1 }
-	return data.get(pos).to_int()
-}
 
 // The cursor as its own value, which stays valid while the lexer moves.
 export fn cursor(lex &Lexer) UInt {

@@ -165,7 +165,7 @@ fn Ast.fn_param_mode(decl UInt32, i Int) UInt32 {
 	ex := self.b[decl.to_int()].to_int()
 	pcount := self.extra[ex + 2].to_int()
 	idx := ex + 6 + pcount * 5 + i
-	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+	return if idx < self.extra.length().to_int_wrapping() { self.extra[idx] } else { 0 }
 }
 
 // Source offset of the name of parameter `i` of function `decl`.
@@ -173,7 +173,7 @@ fn Ast.fn_param_start(decl UInt32, i Int) UInt32 {
 	ex := self.b[decl.to_int()].to_int()
 	pcount := self.extra[ex + 2].to_int()
 	idx := ex + 6 + pcount * 6 + i
-	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+	return if idx < self.extra.length().to_int_wrapping() { self.extra[idx] } else { 0 }
 }
 
 // Passing mode of parameter `i` of function type `node`: 1 `move`, 2 `hold`, 4 `var`.
@@ -181,7 +181,7 @@ fn Ast.fn_type_param_mode(node UInt32, i Int) UInt32 {
 	ex := self.a[node.to_int()].to_int()
 	count := self.extra[ex].to_int()
 	idx := ex + 1 + count + i
-	return if idx < self.extra.length() { self.extra[idx] } else { 0 }
+	return if idx < self.extra.length().to_int_wrapping() { self.extra[idx] } else { 0 }
 }
 
 // Source offset of field `i` of type declaration `decl`.
@@ -227,7 +227,7 @@ fn Ast.is_exported_alias(decl UInt32) Bool {
 // How an interface method is written before its `fn`: 4 for `var`, 8 for `move`
 // (the receiver bits of a function's flags), 0 otherwise.
 fn Ast.interface_method_mode(decl UInt32) UInt32 {
-	for i in 0..self.iface_method_decls.length() {
+	for i in 0..self.iface_method_decls.length().to_int_wrapping() {
 		if self.iface_method_decls[i] == decl { return self.iface_method_modes[i] }
 	}
 	return 0
@@ -235,7 +235,7 @@ fn Ast.interface_method_mode(decl UInt32) UInt32 {
 
 // Where an interface method starts, including a mode word before its `fn`.
 fn Ast.interface_method_start(decl UInt32) UInt32 {
-	for i in 0..self.iface_method_decls.length() {
+	for i in 0..self.iface_method_decls.length().to_int_wrapping() {
 		if self.iface_method_decls[i] == decl { return self.iface_method_starts[i] }
 	}
 	return self.spans[decl.to_int()].start
@@ -300,7 +300,7 @@ fn Ast.is_opaque(decl UInt32) Bool {
 // How many of a method's type parameters are the receiver's own
 // (`fn Map[K, V].get[D]` has 2); 0 for a plain function.
 fn Ast.receiver_type_param_count(decl UInt32) Int {
-	for i in 0..self.receiver_decls.length() {
+	for i in 0..self.receiver_decls.length().to_int_wrapping() {
 		if self.receiver_decls[i] == decl {
 			return self.receiver_param_counts[i].to_int()
 		}
@@ -310,7 +310,7 @@ fn Ast.receiver_type_param_count(decl UInt32) Int {
 
 // The receiver's type nodes of a method written with a pattern; empty otherwise.
 fn Ast.receiver_args(decl UInt32) List[UInt32] {
-	for i in 0..self.receiver_arg_decls.length() {
+	for i in 0..self.receiver_arg_decls.length().to_int_wrapping() {
 		if self.receiver_arg_decls[i] == decl {
 			return self.receiver_arg_nodes[i].clone()
 		}
@@ -327,7 +327,7 @@ fn Ast.type_param_info(decl UInt32) List[TypeParamInfo] => self.type_param_info_
 fn Ast.type_param_info_after(decl UInt32, skip Int) List[TypeParamInfo] {
 	var out = List[TypeParamInfo]()
 
-	for i in 0..self.tparam_decls.length() {
+	for i in 0..self.tparam_decls.length().to_int_wrapping() {
 		if self.tparam_decls[i] != decl { continue }
 
 		start := self.tparam_starts[i].to_int()
@@ -362,7 +362,7 @@ fn Ast.type_param_info_after(decl UInt32, skip Int) List[TypeParamInfo] {
 fn Ast.type_params(decl UInt32) List[String] {
 	var out = List[String]()
 
-	for i in 0..self.tparam_decls.length() {
+	for i in 0..self.tparam_decls.length().to_int_wrapping() {
 		if self.tparam_decls[i] != decl { continue }
 
 		start := self.tparam_starts[i].to_int()
@@ -425,13 +425,13 @@ fn Ast.imports() List[ImportBinding] {
 		if self.tag(decl) != NK_IMPORT_DECL { continue }
 
 		ex := self.lhs(decl).to_int()
-		if ex >= self.extra.length() { continue }
+		if ex >= self.extra.length().to_int_wrapping() { continue }
 
 		groups := self.extra[ex].to_int()
 		var cursor = ex + 1
 
 		for _g in 0..groups {
-			if cursor + 1 >= self.extra.length() { break }
+			if cursor + 1 >= self.extra.length().to_int_wrapping() { break }
 
 			path_id := self.extra[cursor]
 			name_count := self.extra[cursor + 1].to_int()
@@ -443,7 +443,7 @@ fn Ast.imports() List[ImportBinding] {
 			cursor += 2
 
 			for _k in 0..name_count {
-				if cursor + 1 >= self.extra.length() { break }
+				if cursor + 1 >= self.extra.length().to_int_wrapping() { break }
 
 				orig := self.strings.get(self.extra[cursor]).clone()
 				alias := self.strings.get(self.extra[cursor + 1]).clone()
@@ -463,13 +463,13 @@ fn Ast.import_paths() List[String] {
 		if self.tag(decl) != NK_IMPORT_DECL { continue }
 
 		ex := self.lhs(decl).to_int()
-		if ex >= self.extra.length() { continue }
+		if ex >= self.extra.length().to_int_wrapping() { continue }
 
 		groups := self.extra[ex].to_int()
 		var cursor = ex + 1
 
 		for _g in 0..groups {
-			if cursor + 1 >= self.extra.length() { break }
+			if cursor + 1 >= self.extra.length().to_int_wrapping() { break }
 
 			path_id := self.extra[cursor]
 			name_count := self.extra[cursor + 1].to_int()
@@ -490,7 +490,7 @@ fn Ast.lambda_has_default(node UInt32) Bool {
 	if self.extra[ex + 2] != 1 { return false }
 
 	at := ex + 4 * pc + 3
-	if at + pc > self.extra.length() { return false }
+	if at + pc > self.extra.length().to_int_wrapping() { return false }
 
 	for k in 0..pc {
 		if self.extra[at + k] != AST_NONE { return true }
@@ -509,14 +509,14 @@ export fn dedent_multiline(body &String) String {
 
 	while i > 0 {
 		if bytes.get(i - 1).to_int() == 10 {
-			last = i - 1
+			last = (i - 1).to_int_wrapping()
 			break
 		}
 
 		i -= 1
 	}
 
-	indent := n - last - 1
+	indent := n.to_int_wrapping() - last - 1
 	first := if last < 1 { last } else { 1 }
 	var parts = List[String]()
 	var cur = first
@@ -526,14 +526,22 @@ export fn dedent_multiline(body &String) String {
 	while cur < last {
 		if line_begin {
 			if cur > seg_start {
-				parts.append(body.slice(seg_start, cur))
+				parts.append(
+					body.slice(
+						seg_start.to_uint64_wrapping(), cur.to_uint64_wrapping()
+					)
+				)
 			}
 
 			var blanks = 0
 
 			while (
-				blanks < indent and cur < last
-				and (bytes.get(cur).to_int() == 32 or bytes.get(cur).to_int() == 9)
+				blanks < indent
+				and cur < last
+				and (
+					bytes.get(cur.to_uint64_wrapping()).to_int() == 32
+					or bytes.get(cur.to_uint64_wrapping()).to_int() == 9
+				)
 			) {
 				blanks += 1
 				cur += 1
@@ -544,7 +552,7 @@ export fn dedent_multiline(body &String) String {
 			continue
 		}
 
-		c := bytes.get(cur).to_int()
+		c := bytes.get(cur.to_uint64_wrapping()).to_int()
 		cur += 1
 		if c == 10 {
 			line_begin = true
@@ -552,7 +560,11 @@ export fn dedent_multiline(body &String) String {
 	}
 
 	if cur > seg_start {
-		parts.append(body.slice(seg_start, cur))
+		parts.append(
+			body.slice(
+				seg_start.to_uint64_wrapping(), cur.to_uint64_wrapping()
+			)
+		)
 	}
 	return parts.join("")
 }

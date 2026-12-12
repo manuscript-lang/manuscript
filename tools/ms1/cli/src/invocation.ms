@@ -25,7 +25,7 @@ fn with_default_target(command &Command, args &List[String]) List[String] {
 	var first = -1
 	var at = 0
 
-	while at < args.length() and first < 0 {
+	while at < args.length().to_int_wrapping() and first < 0 {
 		arg := args[at]
 		if arg == "--" { break }
 
@@ -45,7 +45,7 @@ fn with_default_target(command &Command, args &List[String]) List[String] {
 		out.append("ms.toml")
 	}
 
-	for index in 0..args.length() {
+	for index in 0..args.length().to_int_wrapping() {
 		if index != first { out.append(args[index].clone()) }
 	}
 	return out
@@ -65,7 +65,7 @@ fn is_directory(path &String) Bool {
 fn resolve_check_target(command &Command, all &List[String]) List[String]! {
 	var at = 1
 
-	while at < all.length() {
+	while at < all.length().to_int_wrapping() {
 		arg := all[at]
 		if arg == "--" { break }
 		if not arg.starts_with("-") {
@@ -96,7 +96,7 @@ fn resolve_check_target_at(all &List[String], at Int) List[String]! {
 	}
 
 	var out = all.clone()
-	out[at] = manifest
+	out[at.to_uint64_wrapping()] = manifest
 	return ok(out)
 }
 

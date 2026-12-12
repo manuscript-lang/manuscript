@@ -109,7 +109,7 @@ Returns every ordering of `size` items chosen from the list, in lexicographic or
 Omit `size` for full-length orderings. A `size` above the list length has no orderings and gives an empty list.
 Example: `permutations([1, 2, 3], 2)` is `[[1, 2], [1, 3], [2, 1], [2, 3], [3, 1], [3, 2]]`.
 */
-export fn permutations[T Clonable](values &List[T], size UInt? = null) List[List[T]] {
+export fn permutations[T Clonable](values &List[T], size UInt?) List[List[T]] {
 	n := values.length()
 	k := size or n
 	if k == 0 { return [[]] }

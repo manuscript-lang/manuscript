@@ -75,11 +75,11 @@ fn unpermitted(node &ReachNode, effect &String) Int {
 fn path_to(
 	nodes &List[ReachNode], shown &List[Set[String]], start Int, effect &String
 ) List[String] {
-	var parent = (0..nodes.length()).map(i => -2 + i * 0)
+	var parent = (0..nodes.length().to_int_wrapping()).map(i => -2 + i * 0)
 	var queue = [start]
 	var head = 0
 
-	while head < queue.length() {
+	while head < queue.length().to_int_wrapping() {
 		at := queue[head]
 		head += 1
 
@@ -98,7 +98,7 @@ fn path_to(
 		for callee in next.sorted_by_key(c => nodes[c].label.clone()) {
 			if parent[callee] != -2 { continue }
 
-			parent[callee] = at
+			parent[callee.to_uint64_wrapping()] = at
 
 			if nodes[callee].declared.contains(effect) {
 				var chain = [nodes[callee].label.clone()]
@@ -132,9 +132,9 @@ export fn reach_violations(nodes &List[ReachNode]) List[ReachViolation] {
 	all := names.values().map(e => e.clone()).sorted_by_key(e => e.clone())
 	var shown = List[Set[String]]()
 	var inner = List[Set[String]]()
-	var callers = (0..nodes.length()).map(i => List[Int]())
+	var callers = (0..nodes.length().to_int_wrapping()).map(i => List[Int]())
 
-	for i in 0..nodes.length() {
+	for i in 0..nodes.length().to_int_wrapping() {
 		var own = Set[String]()
 		for effect in nodes[i].declared {
 			own.add(effect.clone())
@@ -148,7 +148,9 @@ export fn reach_violations(nodes &List[ReachNode]) List[ReachViolation] {
 		}
 	}
 
-	var work = (0..nodes.length()).filter(i => not nodes[i].declared.is_empty())
+	var work = (0..nodes.length().to_int_wrapping()).filter(
+		i => (not nodes[i].declared.is_empty())
+	)
 
 	while not work.is_empty() {
 		callee := work.pop() or 0
@@ -173,7 +175,7 @@ export fn reach_violations(nodes &List[ReachNode]) List[ReachViolation] {
 
 	var found = List[ReachViolation]()
 
-	for i in 0..nodes.length() {
+	for i in 0..nodes.length().to_int_wrapping() {
 		node := nodes[i]
 		if not node.project { continue }
 

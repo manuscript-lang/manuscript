@@ -247,7 +247,7 @@ export fn flow_position(flow &Flow, cursor UInt) SourcePosition {
 	return cursor_position(flow.text, cursor, flow.line, flow.column)
 }
 
-export fn flow_invalid(flow &Flow, reason &String, cursor UInt? = null) Error {
+export fn flow_invalid(flow &Flow, reason &String, cursor UInt?) Error {
 	position := flow_position(flow, cursor or flow.pos)
 	return yaml_invalid(line: position.line, column: position.column, reason: reason)
 }
@@ -268,7 +268,7 @@ export fn flow_indicator(code Int) Bool {
 // it is true when no quote or flow collection is left open.
 export type StructureScan {
 	closed Bool
-	marker UInt? = null
+	marker UInt?
 }
 
 // State shared by consecutive physical lines of a flow value.

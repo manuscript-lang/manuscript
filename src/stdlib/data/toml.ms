@@ -52,7 +52,7 @@ export enum TomlValue {
 // deeply nested or very large documents.
 export type TomlOptions {
 	// Maximum UTF-8 input bytes before CRLF normalization; null adds no budget.
-	max_bytes UInt? = null
+	max_bytes UInt?
 	// Maximum value depth, including scalar leaves and implicit tables, with the root
 	// at one.
 	max_depth UInt? = 10000
@@ -333,7 +333,7 @@ fn datetimes_valid(value &TomlValue) Bool {
 // other values are written inline. A `value` that is not a `TableValue`, or that holds
 // a malformed date or time, returns `EINVAL`. Output longer than `max_bytes` returns
 // `EOVERFLOW`.
-export fn stringify(value &TomlValue, max_bytes UInt? = null) String! {
+export fn stringify(value &TomlValue, max_bytes UInt?) String! {
 	if not datetimes_valid(value) {
 		return error(Error("invalid TOML input", kind: "EINVAL"))
 	}

@@ -98,10 +98,10 @@ fn sha256_prefix(data &Bytes, hex_len Int) String {
 	var out = BytesBuilder()
 	var written = 0
 
-	for i in 0..digest.length() {
+	for i in 0..digest.length().to_int_wrapping() {
 		if written >= hex_len { break }
 
-		b := digest.get(i).to_int()
+		b := digest.get(i.to_uint64_wrapping()).to_int()
 		out.append(hex_nibble(b >> 4))
 		written += 1
 		if written >= hex_len { break }
@@ -219,10 +219,10 @@ fn strip_fn_counters(name &String) String {
 		suffix = ".body"
 	}
 
-	spec := s.last_index_of(".spec") or -1
+	spec := (s.last_index_of(".spec") or 18446744073709551615).to_int_wrapping()
 
-	if spec >= 0 and is_number(s.slice(spec + 5, s.length())) {
-		s = s.slice(0, spec)
+	if spec >= 0 and is_number(s.slice((spec + 5).to_uint64_wrapping(), s.length())) {
+		s = s.slice(0, spec.to_uint64_wrapping())
 		suffix = f".spec{suffix}"
 	}
 
@@ -264,7 +264,7 @@ fn safe_symbol_stem(raw &String) String {
 fn resolved_type_label(module &MirModule, name &String) String {
 	mi := leading_module_index(name)
 	stripped := strip_generic_marks(strip_module_prefix(name))
-	if mi >= 0 and mi < module.source_files.length() {
+	if mi >= 0 and mi < module.source_files.length().to_int_wrapping() {
 		return f"{canonical_source_path(module.source_files[mi])}::{stripped}"
 	}
 
@@ -301,12 +301,14 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 
 	if ty >= MIR_TY_FN_BASE {
 		idx := (ty - MIR_TY_FN_BASE).to_int()
-		pc := if idx < module.fn_param_counts.length() {
+		pc := if idx < module.fn_param_counts.length().to_int_wrapping() {
 			module.fn_param_counts[idx]
 		} else {
 			0
 		}
-		aw := if idx < module.fn_arg_is_word.length() and module.fn_arg_is_word[idx] {
+		aw := if idx < module.fn_arg_is_word.length().to_int_wrapping() and module.fn_arg_is_word[
+			idx
+		] {
 			"1"
 		} else {
 			"0"
@@ -316,7 +318,7 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		inner := if idx < module.promise_inners.length() {
+		inner := if idx < module.promise_inners.length().to_int_wrapping() {
 			module.promise_inners[idx]
 		} else {
 			MIR_TY_VOID
@@ -326,20 +328,32 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 
 	if ty >= MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		k := if idx < module.map_keys.length() { module.map_keys[idx] } else { MIR_TY_INT }
+		k := if idx < module.map_keys.length().to_int_wrapping() {
+			module.map_keys[idx]
+		} else {
+			MIR_TY_INT
+		}
 		return f"Set({canon_ty_rec(module, k, visit_s, visit_e)})"
 	}
 
 	if ty >= MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		k := if idx < module.map_keys.length() { module.map_keys[idx] } else { MIR_TY_INT }
-		v := if idx < module.map_vals.length() { module.map_vals[idx] } else { MIR_TY_INT }
+		k := if idx < module.map_keys.length().to_int_wrapping() {
+			module.map_keys[idx]
+		} else {
+			MIR_TY_INT
+		}
+		v := if idx < module.map_vals.length().to_int_wrapping() {
+			module.map_vals[idx]
+		} else {
+			MIR_TY_INT
+		}
 		return f"M({canon_ty_rec(module, k, visit_s, visit_e)},{canon_ty_rec(module, v, visit_s, visit_e)})"
 	}
 
 	if ty >= MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		e := if idx < module.list_elems.length() {
+		e := if idx < module.list_elems.length().to_int_wrapping() {
 			module.list_elems[idx]
 		} else {
 			MIR_TY_VOID
@@ -349,7 +363,9 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei < 0 or ei >= module.enums.length() { return f"E?({ei})" }
+		if ei < 0 or ei >= module.enums.length().to_int_wrapping() {
+			return f"E?({ei})"
+		}
 
 		en := module.enums[ei]
 		label := resolved_type_label(module, en.name)
@@ -374,7 +390,9 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si < 0 or si >= module.structs.length() { return f"S?({si})" }
+		if si < 0 or si >= module.structs.length().to_int_wrapping() {
+			return f"S?({si})"
+		}
 
 		st := module.structs[si]
 		label := resolved_type_label(module, st.name)
@@ -389,14 +407,24 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 			if st.close_moves_self { "1" } else { "0" }, st.field_names.join(",")
 		]
 
-		for fi in 0..st.field_types.length() {
-			p := if fi < st.field_is_ptr.length() and st.field_is_ptr[fi] {
+		for fi in 0..st.field_types.length().to_int_wrapping() {
+			p := if fi < st.field_is_ptr.length().to_int_wrapping() and st.field_is_ptr[
+				fi
+			] {
 				"*"
 			} else {
 				""
 			}
-			l := if fi < st.field_looks.length() and st.field_looks[fi] { "&" } else { "" }
-			c := if fi < st.field_closed.length() and st.field_closed[fi] {
+			l := if fi < st.field_looks.length().to_int_wrapping() and st.field_looks[
+				fi
+			] {
+				"&"
+			} else {
+				""
+			}
+			c := if fi < st.field_closed.length().to_int_wrapping() and st.field_closed[
+				fi
+			] {
 				"~"
 			} else {
 				""
@@ -410,9 +438,9 @@ fn canon_ty_rec(module &MirModule, ty UInt32, var visit_s, visit_e &Set[Int]) St
 		// fields and share a label, so only their methods tell them apart.
 		for mid in st.iface_methods {
 			mf := module.funcs[mid.to_int()]
-			sep := mf.name.last_index_of("__") or -1
+			sep := (mf.name.last_index_of("__") or 18446744073709551615).to_int_wrapping()
 			stem := if sep >= 0 {
-				mf.name.slice(sep + 2, mf.name.length())
+				mf.name.slice((sep + 2).to_uint64_wrapping(), mf.name.length())
 			} else {
 				mf.name.clone()
 			}
@@ -467,12 +495,14 @@ export fn cgu_type_key(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 
 	if ty >= MIR_TY_FN_BASE {
 		idx := (ty - MIR_TY_FN_BASE).to_int()
-		pc := if idx < module.fn_param_counts.length() {
+		pc := if idx < module.fn_param_counts.length().to_int_wrapping() {
 			module.fn_param_counts[idx]
 		} else {
 			0
 		}
-		aw := if idx < module.fn_arg_is_word.length() and module.fn_arg_is_word[idx] {
+		aw := if idx < module.fn_arg_is_word.length().to_int_wrapping() and module.fn_arg_is_word[
+			idx
+		] {
 			"1"
 		} else {
 			"0"
@@ -482,7 +512,7 @@ export fn cgu_type_key(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		inner := if idx < module.promise_inners.length() {
+		inner := if idx < module.promise_inners.length().to_int_wrapping() {
 			module.promise_inners[idx]
 		} else {
 			MIR_TY_VOID
@@ -492,20 +522,32 @@ export fn cgu_type_key(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 
 	if ty >= MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		k := if idx < module.map_keys.length() { module.map_keys[idx] } else { MIR_TY_INT }
+		k := if idx < module.map_keys.length().to_int_wrapping() {
+			module.map_keys[idx]
+		} else {
+			MIR_TY_INT
+		}
 		return f"Set({cgu_type_key(module, plan, k)})"
 	}
 
 	if ty >= MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		k := if idx < module.map_keys.length() { module.map_keys[idx] } else { MIR_TY_INT }
-		v := if idx < module.map_vals.length() { module.map_vals[idx] } else { MIR_TY_INT }
+		k := if idx < module.map_keys.length().to_int_wrapping() {
+			module.map_keys[idx]
+		} else {
+			MIR_TY_INT
+		}
+		v := if idx < module.map_vals.length().to_int_wrapping() {
+			module.map_vals[idx]
+		} else {
+			MIR_TY_INT
+		}
 		return f"M({cgu_type_key(module, plan, k)},{cgu_type_key(module, plan, v)})"
 	}
 
 	if ty >= MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		e := if idx < module.list_elems.length() {
+		e := if idx < module.list_elems.length().to_int_wrapping() {
 			module.list_elems[idx]
 		} else {
 			MIR_TY_VOID
@@ -515,14 +557,14 @@ export fn cgu_type_key(module &MirModule, plan &MirCguPlan, ty UInt32) String {
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei >= 0 and ei < plan.enum_keys.length() {
+		if ei >= 0 and ei < plan.enum_keys.length().to_int_wrapping() {
 			return plan.enum_keys[ei].clone()
 		}
 	}
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= 0 and si < plan.struct_keys.length() {
+		if si >= 0 and si < plan.struct_keys.length().to_int_wrapping() {
 			return plan.struct_keys[si].clone()
 		}
 	}
@@ -568,12 +610,12 @@ fn vtable_target_syms(module &MirModule, plan &MirCguPlan, cty, isid UInt32) Str
 	iface := module.structs[isid.to_int()]
 	var syms = List[String]()
 
-	for mi in 0..iface.iface_methods.length() {
+	for mi in 0..iface.iface_methods.length().to_int_wrapping() {
 		built := module.vtable_thunks.get(f"{cty}.{isid}.{mi}")
 		mf := module.funcs[iface.iface_methods[mi].to_int()]
-		sep := mf.name.last_index_of("__") or -1
+		sep := (mf.name.last_index_of("__") or 18446744073709551615).to_int_wrapping()
 		stem := if sep >= 0 {
-			mf.name.slice(sep + 2, mf.name.length())
+			mf.name.slice((sep + 2).to_uint64_wrapping(), mf.name.length())
 		} else {
 			mf.name.clone()
 		}
@@ -587,7 +629,7 @@ fn vtable_target_syms(module &MirModule, plan &MirCguPlan, cty, isid UInt32) Str
 			target = bi or ci or -1
 		}
 
-		if target >= 0 and target < plan.fn_symbols.length() {
+		if target >= 0 and target < plan.fn_symbols.length().to_int_wrapping() {
 			syms.append(plan.fn_symbols[target].clone())
 		}
 	}
@@ -611,7 +653,7 @@ export fn cgu_tree_ctor_sym(module &MirModule, plan &MirCguPlan, ty UInt32) Stri
 }
 
 export fn cgu_enum_unit_sym(plan &MirCguPlan, ei, ci Int) String {
-	key := if ei >= 0 and ei < plan.enum_ir_names.length() {
+	key := if ei >= 0 and ei < plan.enum_ir_names.length().to_int_wrapping() {
 		plan.enum_ir_names[ei].clone()
 	} else {
 		f"e{ei}"
@@ -664,7 +706,7 @@ fn compute_owner_files(module &MirModule) List[Int] {
 
 		mi := leading_module_index(f.name)
 
-		if mi >= 0 and mi < module.source_files.length() {
+		if mi >= 0 and mi < module.source_files.length().to_int_wrapping() {
 			owners[i] = mi
 			continue
 		}
@@ -674,8 +716,9 @@ fn compute_owner_files(module &MirModule) List[Int] {
 		has_span := not (f.span.file == 0 and f.span.start == 0 and f.span.end == 0)
 		if (
 			(has_span or f.name == "main") and fi >= 0
-			and fi < module.source_files.length() and not f.name.starts_with("__lam_")
-			and not f.name.starts_with("__fnref_") and not f.name.starts_with("__bm_")
+			and fi < module.source_files.length().to_int_wrapping()
+			and not f.name.starts_with("__lam_") and not f.name.starts_with("__fnref_")
+			and not f.name.starts_with("__bm_")
 		) {
 			owners[i] = fi
 		}
@@ -701,10 +744,10 @@ fn compute_owner_files(module &MirModule) List[Int] {
 					lam := f.a[idx].to_int()
 
 					if (
-						lam >= 0 and lam < n and owners[lam] < 0
+						lam >= 0 and lam < n.to_int_wrapping() and owners[lam] < 0
 						and not is_glue_func_name(module.funcs[lam].name)
 					) {
-						owners[lam] = owners[i]
+						owners[lam.to_uint64_wrapping()] = owners[i]
 						changed = true
 					}
 				}
@@ -721,7 +764,7 @@ fn compute_owner_files(module &MirModule) List[Int] {
 
 		fi := f.span.file.to_int()
 		has_span := not (f.span.file == 0 and f.span.start == 0 and f.span.end == 0)
-		if has_span and fi >= 0 and fi < module.source_files.length() {
+		if has_span and fi >= 0 and fi < module.source_files.length().to_int_wrapping() {
 			owners[i] = fi
 		}
 	}
@@ -759,7 +802,7 @@ fn normalized_body_hash(
 
 			if op == MOP_CALL or op == MOP_CLOSURE {
 				cid := f.a[i].to_int()
-				cname := if cid >= 0 and cid < module.funcs.length() {
+				cname := if cid >= 0 and cid < module.funcs.length().to_int_wrapping() {
 					if module.funcs[cid].is_extern {
 						module.funcs[cid].name.clone()
 					} else {
@@ -790,7 +833,7 @@ fn normalized_body_hash(
 		}
 
 		ti := blk.term.to_int()
-		if ti > 0 and ti < f.ops.length() { b.append(f.ops[ti]) }
+		if ti > 0 and ti < f.ops.length().to_int_wrapping() { b.append(f.ops[ti]) }
 	}
 
 	b.append_uint32_le(f.ints.length().to_uint32() or 0)
@@ -829,7 +872,7 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_PROMISE_BASE {
 		idx := (ty - MIR_TY_PROMISE_BASE).to_int()
-		if idx < module.promise_inners.length() {
+		if idx < module.promise_inners.length().to_int_wrapping() {
 			collect_type_deps(module, module.promise_inners[idx], structs, enums)
 		}
 		if module.error_struct_ty != 0 {
@@ -840,10 +883,10 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_SET_BASE {
 		idx := (ty - MIR_TY_SET_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			collect_type_deps(module, module.map_keys[idx], structs, enums)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			collect_type_deps(module, module.map_vals[idx], structs, enums)
 		}
 		return
@@ -851,10 +894,10 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_MAP_BASE {
 		idx := (ty - MIR_TY_MAP_BASE).to_int()
-		if idx < module.map_keys.length() {
+		if idx < module.map_keys.length().to_int_wrapping() {
 			collect_type_deps(module, module.map_keys[idx], structs, enums)
 		}
-		if idx < module.map_vals.length() {
+		if idx < module.map_vals.length().to_int_wrapping() {
 			collect_type_deps(module, module.map_vals[idx], structs, enums)
 		}
 		return
@@ -862,7 +905,7 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_LIST_BASE {
 		idx := (ty - MIR_TY_LIST_BASE).to_int()
-		if idx < module.list_elems.length() {
+		if idx < module.list_elems.length().to_int_wrapping() {
 			collect_type_deps(module, module.list_elems[idx], structs, enums)
 		}
 		return
@@ -870,7 +913,11 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_ENUM_BASE {
 		ei := (ty - MIR_TY_ENUM_BASE).to_int()
-		if ei < 0 or ei >= module.enums.length() or enums.contains(ei) { return }
+		if ei < 0 or ei >= module.enums.length().to_int_wrapping() or enums.contains(
+			ei
+		) {
+			return
+		}
 
 		enums.add(ei)
 		for ft in module.enums[ei].flat_field_types {
@@ -881,7 +928,12 @@ fn collect_type_deps(module &MirModule, ty UInt32, var structs, enums &Set[Int])
 
 	if ty >= MIR_TY_STRUCT_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si < 0 or si >= module.structs.length() or structs.contains(si) { return }
+		if (
+			si < 0 or si >= module.structs.length().to_int_wrapping()
+			or structs.contains(si)
+		) {
+			return
+		}
 
 		structs.add(si)
 		for ft in module.structs[si].field_types {
@@ -897,7 +949,7 @@ fn collect_func_types(
 	for lt in f.local_types { collect_type_deps(module, lt, structs, enums) }
 	for ty in f.tys { collect_type_deps(module, ty, structs, enums) }
 
-	for i in 0..f.ops.length() {
+	for i in 0..f.ops.length().to_int_wrapping() {
 		op := f.ops[i]
 
 		if op == MOP_STRUCT_INIT {
@@ -958,7 +1010,10 @@ fn collect_direct_drop_refs(
 
 	if ty >= MIR_TY_STRUCT_BASE and ty < MIR_TY_ENUM_BASE {
 		si := (ty - MIR_TY_STRUCT_BASE).to_int()
-		if si >= 0 and si < module.structs.length() and module.structs[si].is_iface {
+		if (
+			si >= 0 and si < module.structs.length().to_int_wrapping()
+			and module.structs[si].is_iface
+		) {
 			add_named_ref(name_to_idx, owned, refs, f"__iface_drop_{si}")
 		}
 	}
@@ -991,52 +1046,56 @@ fn build_single_cgu(
 		collect_func_types(module, f, used_s, used_e)
 		if (
 			not (f.span.file == 0 and f.span.start == 0 and f.span.end == 0)
-			and f.span.file.to_int() < module.source_files.length()
+			and f.span.file.to_int() < module.source_files.length().to_int_wrapping()
 		) {
 			file_set.add(f.span.file.to_int())
 		}
 		for sp in f.spans {
 			if (
 				not (sp.file == 0 and sp.start == 0 and sp.end == 0)
-				and sp.file.to_int() < module.source_files.length()
+				and sp.file.to_int() < module.source_files.length().to_int_wrapping()
 			) {
 				file_set.add(sp.file.to_int())
 			}
 		}
 
 		for sc in f.scopes {
-			if sc.file.to_int() < module.source_files.length() {
+			if sc.file.to_int() < module.source_files.length().to_int_wrapping() {
 				file_set.add(sc.file.to_int())
 			}
 			if (
-				not (sc.call.file == 0 and sc.call.start == 0 and sc.call.end == 0)
-				and sc.call.file.to_int() < module.source_files.length()
+				not (
+					sc.call.file == 0 and sc.call.start == 0 and sc.call.end == 0
+				)
+				and sc.call.file.to_int() < module.source_files.length().to_int_wrapping()
 			) {
 				file_set.add(sc.call.file.to_int())
 			}
 		}
 
-		for i in 0..f.ops.length() {
+		for i in 0..f.ops.length().to_int_wrapping() {
 			op := f.ops[i]
 
 			if op == MOP_CALL {
 				cid := f.a[i].to_int()
-				if cid >= 0 and cid < module.funcs.length() and not owned.contains(
-					cid
+				if (
+					cid >= 0 and cid < module.funcs.length().to_int_wrapping()
+					and not owned.contains(cid)
 				) {
 					refs.add(cid)
 				}
 			} else if op == MOP_CLOSURE {
 				cid := f.a[i].to_int()
-				if cid >= 0 and cid < module.funcs.length() and not owned.contains(
-					cid
+				if (
+					cid >= 0 and cid < module.funcs.length().to_int_wrapping()
+					and not owned.contains(cid)
 				) {
 					refs.add(cid)
 				}
 
 				env_v := f.b[i]
 
-				if env_v != 0 and env_v.to_int() < f.tys.length() {
+				if env_v != 0 and env_v.to_int() < f.tys.length().to_int_wrapping() {
 					env_tid := f.tys[env_v.to_int()]
 					add_named_ref(name_to_idx, owned, refs, f"__env_clone_{env_tid}")
 					add_named_ref(name_to_idx, owned, refs, f"__env_drop_{env_tid}")
@@ -1046,9 +1105,9 @@ fn build_single_cgu(
 			} else if op == MOP_IFACE_CALL {
 				ex := f.b[i].to_int()
 
-				if ex + 1 < f.extra.length() {
+				if ex + 1 < f.extra.length().to_int_wrapping() {
 					mid := f.extra[ex + 1].to_int()
-					if mid >= 0 and mid < module.funcs.length() {
+					if mid >= 0 and mid < module.funcs.length().to_int_wrapping() {
 						collect_func_types(module, module.funcs[mid], used_s, used_e)
 					}
 				}
@@ -1057,10 +1116,10 @@ fn build_single_cgu(
 			} else if op == MOP_LIST_SORT_CMP {
 				cv := f.b[i].to_int()
 
-				if cv < f.ops.length() and f.ops[cv] == MOP_CLOSURE {
+				if cv < f.ops.length().to_int_wrapping() and f.ops[cv] == MOP_CLOSURE {
 					cid := f.a[cv].to_int()
 					if (
-						cid >= 0 and cid < module.funcs.length()
+						cid >= 0 and cid < module.funcs.length().to_int_wrapping()
 						and not owned.contains(cid)
 					) {
 						refs.add(cid)
@@ -1076,7 +1135,7 @@ fn build_single_cgu(
 		cf := module.funcs[cid]
 		collect_type_deps(module, cf.ret_type, used_s, used_e)
 		for p in 0..cf.param_count.to_int() {
-			if p < cf.local_types.length() {
+			if p < cf.local_types.length().to_int_wrapping() {
 				collect_type_deps(module, cf.local_types[p], used_s, used_e)
 			}
 		}
@@ -1109,7 +1168,7 @@ fn build_single_cgu(
 	)
 
 	var file_map = Map[Int, Int]()
-	for li in 0..local_files.length() {
+	for li in 0..local_files.length().to_int_wrapping() {
 		file_map[local_files[li]] = li
 	}
 
@@ -1151,13 +1210,13 @@ export fn should_split_module(module &MirModule, is_release, force_split Bool) B
 		if f.is_extern or f.blocks.is_empty() { continue }
 
 		defined_funcs += 1
-		total_insts += f.ops.length()
+		total_insts += f.ops.length().to_int_wrapping()
 
 		mi := leading_module_index(f.name)
 
-		if mi >= 0 and mi < module.source_files.length() {
+		if mi >= 0 and mi < module.source_files.length().to_int_wrapping() {
 			defined_files.add(canonical_source_path(module.source_files[mi]))
-		} else if f.span.file.to_int() < module.source_files.length() {
+		} else if f.span.file.to_int() < module.source_files.length().to_int_wrapping() {
 			defined_files.add(
 				canonical_source_path(
 					module.source_files[f.span.file.to_int()]
@@ -1178,7 +1237,7 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 	var struct_keys = List[String]()
 	var struct_ir_names = List[String]()
 
-	for si in 0..module.structs.length() {
+	for si in 0..module.structs.length().to_int_wrapping() {
 		var vs = Set[Int]()
 		var ve = Set[Int]()
 		k := canon_ty_rec(module, MIR_TY_STRUCT_BASE + (si.to_uint32() or 0), vs, ve)
@@ -1189,7 +1248,7 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 	var enum_keys = List[String]()
 	var enum_ir_names = List[String]()
 
-	for ei in 0..module.enums.length() {
+	for ei in 0..module.enums.length().to_int_wrapping() {
 		var vs = Set[Int]()
 		var ve = Set[Int]()
 		k := canon_ty_rec(module, MIR_TY_ENUM_BASE + (ei.to_uint32() or 0), vs, ve)
@@ -1220,17 +1279,17 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 			continue
 		}
 
-		fn_name_to_idx[f.name.clone()] = i
+		fn_name_to_idx[f.name.clone()] = i.to_int_wrapping()
 
 		if f.name == "main" {
-			main_idx = i
+			main_idx = i.to_int_wrapping()
 			pass1.append("ms_fn_main")
 			stems.append("main")
 			counts["ms_fn_main"] = (counts.get("ms_fn_main") or 0) + 1
 			continue
 		}
 
-		owner_label := if owners[i] >= 0 and owners[i] < module.source_files.length() {
+		owner_label := if owners[i] >= 0 and owners[i] < module.source_files.length().to_int_wrapping() {
 			canonical_source_path(module.source_files[owners[i]])
 		} else {
 			"__glue"
@@ -1240,8 +1299,10 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 		var sig_parts = [owner_label, stripped, f.display.clone()]
 
 		for p in 0..f.param_count.to_int() {
-			if p < f.local_types.length() {
-				pv := if p < f.param_is_var.length() and f.param_is_var[p] {
+			if p < f.local_types.length().to_int_wrapping() {
+				pv := if p < f.param_is_var.length().to_int_wrapping() and f.param_is_var[
+					p
+				] {
 					"var:"
 				} else {
 					""
@@ -1274,7 +1335,7 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 		if s.is_empty() or (counts.get(s) or 0) <= 1 { continue }
 
 		var grp = (groups.get(s) or []).clone()
-		grp.append(i)
+		grp.append(i.to_int_wrapping())
 		groups[s.clone()] = grp
 	}
 
@@ -1294,7 +1355,7 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 			var sub = body_syms[sym2].clone()
 
 			if sub.length() == 1 {
-				fn_symbols[sub[0]] = sym2.clone()
+				fn_symbols[sub[0].to_uint64_wrapping()] = sym2.clone()
 				continue
 			}
 
@@ -1308,8 +1369,8 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 						fb := sb.file.to_int()
 
 						if (
-							fa < module.source_files.length()
-							and fb < module.source_files.length()
+							fa < module.source_files.length().to_int_wrapping()
+							and fb < module.source_files.length().to_int_wrapping()
 						) {
 							fc := canonical_source_path(
 								module.source_files[fa]
@@ -1324,8 +1385,8 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 				}
 			)
 
-			for rank in 0..sub.length() {
-				fn_symbols[sub[rank]] = f"{sym2}_{rank}"
+			for rank in 0..sub.length().to_int_wrapping() {
+				fn_symbols[sub[rank].to_uint64_wrapping()] = f"{sym2}_{rank}"
 			}
 		}
 	}
@@ -1338,7 +1399,7 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 		for i in 0..n {
 			f := module.funcs[i]
 			if not f.is_extern and not f.blocks.is_empty() {
-				all_funcs.append(i)
+				all_funcs.append(i.to_int_wrapping())
 			}
 		}
 
@@ -1365,21 +1426,21 @@ export fn build_cgu_plan(module &MirModule, multi Bool) MirCguPlan {
 
 			o := owners[i]
 
-			if o >= 0 and o < module.source_files.length() {
+			if o >= 0 and o < module.source_files.length().to_int_wrapping() {
 				canon := canonical_source_path(module.source_files[o])
 				var fl = (file_buckets.get(canon) or []).clone()
-				fl.append(i)
+				fl.append(i.to_int_wrapping())
 				file_buckets[canon] = fl
 			} else {
 				// Deterministic shard from canonical symbol hex prefix.
 				h := fn_symbols[i].to_bytes()
 				var acc = 0
-				for k in 0..h.length() {
-					acc = (acc * 31 + h.get(k).to_int()) % 1000003
+				for k in 0..h.length().to_int_wrapping() {
+					acc = (acc * 31 + h.get(k.to_uint64_wrapping()).to_int()) % 1000003
 				}
 
 				shard := acc % GLUE_SHARDS
-				glue_buckets[shard].append(i)
+				glue_buckets[shard].append(i.to_int_wrapping())
 			}
 		}
 

@@ -88,7 +88,7 @@ test "bounded type variable resolves enclosing function bounds and missing Clona
 	cx.struct_method_decls.append([])
 
 	fid0 := add_method(cx, "largest", t_ty, t_ty)
-	cx.fn_decl_nodes[fid0.to_int()] = decl0
+	cx.fn_decl_nodes[fid0.to_int().to_uint64_wrapping()] = decl0
 	cx.active_fn = fid0.to_int()
 	expect_equal(bounded_var_bounds(cx, t_ty), ["Comparable"])?
 	expect_true(satisfies(cx, t_ty, "Comparable"))?
@@ -116,7 +116,7 @@ test "bounded type variable resolves enclosing function bounds and missing Clona
 	cx.struct_method_decls.append([])
 
 	fid1 := add_method(cx, "unique", k_ty, k_ty)
-	cx.fn_decl_nodes[fid1.to_int()] = decl1
+	cx.fn_decl_nodes[fid1.to_int().to_uint64_wrapping()] = decl1
 	cx.active_fn = fid1.to_int()
 	expect_true(satisfies(cx, k_ty, "Hashable"))?
 	expect_true(satisfies(cx, k_ty, "Equal"))?

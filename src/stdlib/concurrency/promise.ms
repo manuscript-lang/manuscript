@@ -135,11 +135,11 @@ export enum Placement {
 // `wait` reports `ETIMEDOUT`. A negative timeout means no time at all.
 export type PromiseOptions {
 	// How long the work may run, counted from construction; `null` means no limit.
-	timeout Duration? = null
+	timeout Duration?
 	// When this signal's `Cancel` fires, the work is cancelled and `wait` reports
 	// `ECANCELED`. Applying a signal to an existing promise replaces its previous
 	// signal; null leaves it unchanged.
-	cancel Signal? = null
+	cancel Signal?
 	// Which thread runs the work.
 	placement Placement = Placement.Any
 }

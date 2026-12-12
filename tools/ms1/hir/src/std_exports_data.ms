@@ -7,6 +7,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/bytes.ms	T:Bytes	V:join	T:BytesBuilder	T:VarintRead
 @std/c.ms	T:CInt	T:CUInt	T:CShort	T:CUShort	T:CLongLong	T:CULongLong	T:CSize	T:CSSize	T:CIntPtr	T:CLong	T:CULong	T:CChar	T:Ptr	T:ConstPtr	T:CFn	V:c_fn	V:c_size	V:c_align	V:pointer_to	V:const_pointer_to	V:bytes_ptr	V:list_ptr	T:CStr	V:c_str	T:CWStr	V:c_wstr	T:CMemory	V:c_memory	T:CErrno	T:CLastError
 @std/c/dl.ms	T:Library	V:open_library	V:open_program
+@std/c/dl_types.ms	T:DlHandle	T:DlSymbol
 @std/c/win32.ms	T:FileTime	V:GetSystemTimePreciseAsFileTime	V:GetCurrentProcessId
 @std/cli/command.ms	T:FlagKind	T:Flag	T:Arg	T:Matches	T:UsageStyle	T:Command	T:Parsed	V:command
 @std/cli/screen.ms	T:Screen	V:screen
@@ -14,15 +15,17 @@ export STD_EXPORT_ROWS String := r"""
 @std/cli/table.ms	T:Align	T:Table
 @std/cli/terminal.ms	T:TerminalSize	T:TerminalCapabilities	T:TerminalEvent	T:EraseRegion	T:TerminalDecoder	V:terminal_decoder	T:RawTerminal	T:RawHandle	V:terminal_capabilities	V:terminal_size	V:raw_mode
 @std/collections/bitset.ms	T:BitSet
-@std/collections/collections.ms	T:List	T:Map	T:MapEntry	T:Set	T:Pair	T:Partition	T:ListEntry	T:SearchResult	V:filled	V:map_from_entries	V:flatten	T:Numeric
+@std/collections/collections.ms	T:List	T:Pair	T:Partition	T:ListEntry	T:SearchResult	V:filled	V:map_from_entries	V:flatten	T:Numeric
 @std/collections/deque.ms	T:Deque
 @std/collections/itertools.ms	T:Run	V:pairwise	V:accumulate	V:zip_longest	V:group_runs	V:permutations	V:combinations	V:product
+@std/collections/map.ms	T:Map	T:MapEntry
 @std/collections/ordering.ms
 @std/collections/queue.ms	T:Queue	T:HeapEntry	T:PriorityQueue
+@std/collections/set.ms	T:Set
 @std/collections/sorted.ms	T:SortedEntry	T:SortedRef	T:SortedItem	T:SortedMap	T:SortedSet
 @std/concurrency/promise.ms	T:Promise	T:Placement	T:PromiseOptions	T:Cancel	V:cancel_switch	T:Signal	V:set_options	V:complete	V:promise_when_idle	V:caller_frame	V:promise	V:wait_all	V:wait_first	V:deferred	V:adopt
 @std/concurrency/resilience.ms	T:RetryPolicy	V:retry	T:RateLimiter	V:rate_limiter	V:CIRCUIT_OPEN	T:CircuitBreaker	V:map_concurrent	T:Throttle
-@std/core.ms	T:Error	V:panic	V:print	T:Writable	T:Closeable	T:Iterator	T:Nullable	V:ok_or	T:Result	T:Equal	T:Comparable	T:Clonable	T:Data	T:Stringable	T:Hashable	V:wrap_error	V:join_errors
+@std/core.ms	T:Error	V:panic	V:print	T:Writable	T:PathLike	T:Closeable	T:Iterator	T:Nullable	V:ok_or	T:Result	T:Equal	T:Comparable	T:Clonable	T:Callable	T:Data	T:Stringable	T:Hashable	V:wrap_error	V:join_errors
 @std/intrinsics.ms
 @std/string.ms	T:SplitParts	T:NormalizationForm	V:from_scalars
 @std/crypto/blake2.ms	V:blake2b	V:blake2s
@@ -47,11 +50,11 @@ export STD_EXPORT_ROWS String := r"""
 @std/data/xml.ms	T:XmlAttribute	T:XmlNode	V:parse	V:escape_text	V:escape_attribute	V:stringify
 @std/data/yaml.ms	T:YamlValue	T:YamlOptions	V:parse	V:parse_all	V:stringify
 @std/image/bmp.ms	V:decode_bmp	V:encode_bmp
-@std/image/codec.ms	T:Raster	V:bad	V:unsupported	V:too_big	V:byte	V:pixel_count	V:zeroed	V:max_of	V:min_of
+@std/image/codec.ms	V:bad	V:unsupported	V:too_big	V:byte	V:pixel_count	V:byte_up	V:color_mode
 @std/image/image.ms	T:ColorMode	T:ImageFormat	T:Image	T:Rgba	T:Chroma	T:JpegOptions	T:Rect	T:Resampling	V:new_image	V:detect_image_format	V:decode_image
 @std/image/jpeg.ms	V:decode_jpeg
-@std/image/jpeg_encode.ms	V:jpeg_encode
-@std/image/jpeg_tables.ms	V:jpeg_zigzag	V:jpeg_dct_matrix	V:jpeg_clamp	V:jpeg_zeros
+@std/image/jpeg_encode.ms	T:JpegSettings	V:jpeg_encode
+@std/image/jpeg_tables.ms	V:jpeg_zigzag	V:jpeg_dct_matrix
 @std/image/png.ms	V:decode_png	V:encode_png
 @std/image/ppm.ms	V:decode_ppm	V:encode_ppm
 @std/io/archive.ms	T:ArchiveEntry	T:ArchiveOptions	T:ArchiveFormat	V:pack	V:unpack	T:CompressionFormat	T:CompressOptions	V:compress	V:decompress	V:compressed	V:decompressed	V:tar_entries
@@ -61,38 +64,39 @@ export STD_EXPORT_ROWS String := r"""
 @std/io/streams.ms	V:from_list	V:from_bytes	V:fold	V:collect	V:read_all	V:copy	V:buffered_writer	V:buffered_reader
 @std/log.ms	T:LogLevel	T:Transport	T:Logger	T:LoggerOptions	V:create	V:stdout_transport	V:handle_transport	V:file_transport	V:rotating_file_transport
 @std/math/big.ms	T:BigRat	V:rat	V:rat_of_int	V:rat_of_big_int	V:rat_of_float	V:rat_of_binary	V:parse_rat	V:max_big_float_precision	T:BigFloat	V:big_float_of_big_int	V:big_float_of_int	V:big_float_of_float	V:big_float_of_rat	V:parse_big_float
+@std/math/bits.ms	V:rotate_left	V:rotate_right	V:count_ones	V:leading_zeros	V:trailing_zeros	V:reverse_bits	V:reverse_bytes	T:WordSum	T:WordDifference	T:WideProduct	T:WordDivision	V:add_with_carry	V:subtract_with_borrow	V:multiply_wide	V:divide_wide	V:remainder_wide	V:wrapping_add	V:wrapping_subtract	V:wrapping_multiply
 @std/math/complex.ms	T:Complex	V:complex_polar	V:imaginary_unit	T:PolarParts
 @std/math/decimal.ms	T:RoundingMode	T:Decimal	V:parse_decimal
-@std/math/math.ms	V:acos	V:asin	V:atan	V:atan2	V:ceil	V:cos	V:cosh	V:e	V:exp	V:exp2	V:round_to_even	V:copy_sign	V:sign_bit	V:next_after	V:fma	T:BinaryFloatParts	T:FloatParts	V:frexp	V:ldexp	V:modf	V:ieee_remainder	V:floor	V:hypot	V:log	V:log10	V:log2	V:max	V:min	V:pi	V:pow	V:pow_int	T:DivMod	V:divmod	V:gcd	V:lcm	V:isqrt	V:remainder	V:round	V:sin	V:sinh	V:sqrt	V:tan	V:tanh	V:truncate	V:acosh	V:asinh	V:atanh	V:cbrt	V:expm1	V:log1p	V:is_integer	V:is_safe_integer	V:infinity	V:nan	V:epsilon	V:max_float	V:min_float	V:max_int	V:min_int	V:max_safe_integer	V:min_safe_integer	V:ln2	V:ln10	V:log2e	V:log10e	V:sqrt2	V:sqrt_half	V:parse_float	V:parse_int	V:bit_and	V:bit_or	V:bit_xor	V:bit_not	V:shift_left	V:shift_right	V:shift_right_unsigned	V:rotate_left	V:rotate_right	V:count_ones	V:leading_zeros	V:trailing_zeros	V:reverse_bits	V:reverse_bytes	T:WordSum	T:WordDifference	T:WideProduct	T:WordDivision	V:add_with_carry	V:subtract_with_borrow	V:multiply_wide	V:divide_wide	V:remainder_wide	V:wrapping_add	V:wrapping_subtract	V:wrapping_multiply	T:BigInt	V:big_int_of_int	V:parse_big_int	V:factorial	V:binomial
+@std/math/math.ms	V:acos	V:asin	V:atan	V:atan2	V:ceil	V:cos	V:cosh	V:e	V:exp	V:exp2	V:round_to_even	V:copy_sign	V:sign_bit	V:next_after	V:fma	T:BinaryFloatParts	T:FloatParts	V:frexp	V:ldexp	V:modf	V:ieee_remainder	V:floor	V:hypot	V:log	V:log10	V:log2	V:max	V:min	V:pi	V:pow	V:pow_int	T:DivMod	V:divmod	V:gcd	V:lcm	V:isqrt	V:remainder	V:round	V:sin	V:sinh	V:sqrt	V:tan	V:tanh	V:truncate	V:acosh	V:asinh	V:atanh	V:cbrt	V:expm1	V:log1p	V:is_integer	V:is_safe_integer	V:infinity	V:nan	V:epsilon	V:max_float	V:min_float	V:max_int	V:min_int	V:max_safe_integer	V:min_safe_integer	V:ln2	V:ln10	V:log2e	V:log10e	V:sqrt2	V:sqrt_half	V:parse_int	T:BigInt	V:big_int_of_int	V:parse_big_int	V:factorial	V:binomial
 @std/math/statistics.ms	T:BinCounts	T:Regression	V:mean	V:median	V:mode	V:population_variance	V:variance	V:population_stdev	V:stdev	V:percentile	V:quantiles	V:bin_counts	V:correlation	V:linear_regression
-@std/net/fetch.ms	T:FetchBody	V:json_body	T:FetchOptions	T:FetcherOptions	T:FetchResponse	T:Fetcher	V:fetcher	V:fetch
-@std/net/http.ms	T:HttpHeaders	V:headers	T:HttpResponseMetadata	T:ClientResponse	T:HttpMethod	T:HttpClient	T:HttpClientOptions	T:HttpExchange	V:native_handler	T:HttpRequest	T:HttpResponse	T:HttpServer	T:HttpServerOptions	T:RawResponse	T:StreamingResponse	V:read_body	V:reply	V:text	V:json	V:redirect	V:buffered
+@std/net/fetch.ms	T:FetchBody	V:json_body	T:FetchOptions	T:FetcherOptions	T:Fetcher	V:fetcher	V:fetch
+@std/net/http.ms	T:HttpHeaders	V:headers	T:HttpResponseMetadata	T:ClientResponse	T:HttpMethod	T:HttpClient	T:RequestOptions	T:HttpClientOptions	T:HttpExchange	V:native_handler	T:HttpRequest	T:HttpResponse	T:HttpServer	T:HttpServerOptions	T:RawResponse	T:StreamingResponse	V:read_body	V:reply	V:text	V:json	V:redirect	V:buffered
 @std/net/ip.ms	T:DnsKind	T:IpFamily	T:IpAddress	T:Cidr	T:DnsRecord	V:parse_cidr	V:parse_ip
 @std/net/mail.ms	T:Address	T:Message	V:parse_address	V:parse_address_list	V:parse_message	V:decode_words
 @std/net/mime.ms	T:MediaType	T:HeaderField	T:Headers	T:Part	V:media_type_for_extension	V:extension_for_media_type	V:parse_media_type	V:parse_headers	V:multipart_boundary	V:parse_multipart	V:multipart_parts	V:encode_multipart	V:form_part
-@std/net/net.ms	T:ConnectionInfo	T:Connection	V:start_tls	V:accept_tls	T:Datagram	T:DatagramSocket	T:Listener	T:PendingConnection	T:Network	T:RequestOptions	T:DnsOptions	V:bind_datagram	V:connect	V:connect_unix	V:http_client	V:listen	V:listen_tls	V:listen_unix	V:lookup	V:request	V:resolve_dns	V:restrict	V:serve	V:web_socket	V:with_resolver
+@std/net/net.ms	T:ConnectionInfo	T:Connection	V:start_tls	V:accept_tls	T:Datagram	T:DatagramSocket	T:Listener	T:PendingConnection	T:DnsOptions	V:bind_datagram	V:connect	V:connect_unix	V:http_client	V:listen	V:listen_tls	V:listen_unix	V:lookup	V:request	V:resolve_dns	V:serve	V:web_socket
 @std/net/router.ms	T:RouteParams	T:Segment	T:Route	T:Router	V:with_request_headers	V:request_id	V:access_log
 @std/net/sse.ms	T:SseEvent	T:SseLimits	V:sse_events
 @std/net/tls.ms	T:CertificateInfo	T:TlsInfo	T:TlsOptions	V:parse_certificates	V:verify_certificates
-@std/net/url.ms	T:QueryEntry	T:Url	V:decode_component	V:encode_component	V:format_query	V:parse	V:parse_query
-@std/net/websocket.ms	T:WebSocketKind	T:WebSocketMessage	T:RawWebSocketMessage	T:WebSocket	V:web_socket_from	T:WebSocketOptions	T:WebSocketWire
+@std/net/url.ms	T:QueryEntry	T:Url	V:decode_component	V:encode_component	V:format_query	V:parse_url	V:parse_query
+@std/net/websocket.ms	T:WebSocketKind	T:WebSocketMessage	T:WebSocket	T:WebSocketOptions
 @std/os/dotenv.ms	V:load_dotenv
 @std/os/env.ms	V:env	V:set_env	V:unset_env	V:env_vars
-@std/os/fs.ms	T:DirectoryEntry	T:FileKind	T:OpenMode	T:OpenOptions	T:Seek	T:FileInfo	T:FileHandle	T:Directory	T:RawWatcher	T:TemporaryDirectory	T:FileEvent	T:FileSystemInfo	T:CloneMode	T:CopyOptions	T:WatchOptions	T:PathEntry	T:GlobOptions	V:glob	V:copy	V:canonicalize	V:create_directory	V:create_symlink	V:list	V:read_file	V:read_symlink	V:remove	V:rename	V:stat	V:exists	V:temporary_root	V:temporary_directory	V:write_file	V:access	V:append_file	V:chmod	V:chown	V:truncate	V:set_times	V:create_hard_link	V:open	V:open_directory	V:write_atomic	V:watch	V:temporary	V:stat_filesystem
-@std/os/path.ms	T:Path	T:Glob	V:path	V:posix	V:windows
-@std/os/process.ms	T:CommandOutput	T:Stdio	T:RunOptions	T:SpawnOptions	T:Commands	T:Subprocess	T:Signal	T:ProcessInfo	T:IdentityKind	T:CpuUsage	T:ResourceUsage	V:run	V:spawn	V:watch_signals	V:title	V:set_title	V:initialize_groups	V:replace	V:process_info	V:cpu_usage	V:send_signal	V:kill	V:groups	V:resource_usage	V:set_identity	V:set_groups	V:get_priority	V:set_priority	V:args	V:working_directory	V:change_directory	V:which
+@std/os/fs.ms	T:DirectoryEntry	T:FileKind	T:OpenMode	T:OpenOptions	T:Seek	T:FileInfo	T:FileHandle	T:Directory	T:TemporaryDirectory	T:FileEventKind	T:WatchOverflow	T:FileEvent	T:FileSystemInfo	T:CloneMode	T:CopyOptions	T:WatchOptions	T:PathEntry	T:GlobOptions	V:glob	V:copy	V:canonicalize	V:create_directory	V:create_symlink	V:list	V:read_file	V:read_symlink	V:remove	V:rename	V:stat	V:exists	V:temporary_root	V:temporary_directory	V:write_file	V:access	V:append_file	V:chmod	V:chown	V:truncate	V:set_times	V:create_hard_link	V:open	V:open_directory	V:write_atomic	V:watch	V:temporary	V:stat_filesystem
+@std/os/path.ms	T:Path	V:path	V:posix	V:windows	T:Glob
+@std/os/process.ms	T:CommandOutput	T:Stdio	T:RunOptions	T:SpawnOptions	T:Commands	T:Subprocess	T:Signal	T:ProcessInfo	T:IdentityKind	T:ResourceUsage	V:run	V:spawn	V:watch_signals	V:title	V:set_title	V:initialize_groups	V:replace	V:process_info	V:send_signal	V:kill	V:groups	V:resource_usage	V:set_identity	V:set_groups	V:get_priority	V:set_priority	V:args	V:working_directory	V:change_directory	V:which
 @std/os/system.ms	T:Os	T:MemoryUsage	T:RuntimeCounts	T:SystemInfo	T:UserInfo	T:NetworkInterface	T:CpuInfo	T:SystemMetrics	T:Endianness	V:endianness	V:end_of_line	V:dev_null	V:os	V:constants	V:constrained_memory	V:available_memory	V:memory_usage	V:runtime_counts	V:uptime	V:system_info	V:hostname	V:user_info	V:network_interfaces	V:cpus	V:metrics	V:os_release	V:os_version	V:machine	V:home_directory
-@std/os/tree.ms	T:FileTree	T:HostTree	V:host_tree	T:MemoryTree	V:memory_tree	V:msstd_embed_bytes	T:EmbeddedTree	V:embedded_tree	T:WalkEntry	V:walk
+@std/os/tree.ms	T:FileTree	T:HostTree	V:host_tree	T:MemoryTree	V:memory_tree	T:EmbeddedTree	V:embedded_tree	T:WalkEntry	V:walk
 @std/random.ms	V:secure_int	V:ulid	V:token	V:float	V:shuffle	V:choice	V:sample	V:weighted_choice	V:random_bytes	T:SeededRandom	V:seeded
 @std/regex.ms	T:Regex	T:RegexSpan	V:compile
 @std/test/bench.ms	V:keep	V:run_bench_block	V:run_bench_fixture
 @std/test/boundary.ms	V:int_boundaries	V:float_boundaries	V:finite_float_boundaries
-@std/test/golden.ms	V:expect_golden	V:expect_golden_bytes
+@std/test/golden.ms	V:expect_golden
 @std/test/iotest.ms	V:one_byte	V:fail_after	V:fail_writer_after	V:check_reader
 @std/test/property.ms	T:Source	V:source	T:Drawn	V:draw	T:Gen	V:ints	V:bools	V:floats	V:constant	V:element_of	V:one_of	V:optionals	V:lists	V:strings	V:pairs	T:Settings	V:settings	T:PropertyOptions	V:check
 @std/test/test.ms	T:TestHooks	V:caller_site	V:repr	V:catch_fault	V:expect_true	V:expect_false	V:expect_equal	V:expect_not_equal	V:expect_close	V:expect_contains	V:expect_value	V:expect_null	V:expect_ok	V:expect_error	V:expect_fault	V:fail	V:skip
 @std/text.ms	V:quote	V:unquote
-@std/text/template.ms	T:TemplateExpr	T:TemplateBranch	T:TemplateNode	T:Template	V:compile	V:render	V:to_data	T:RenderOptions
-@std/time.ms	T:Duration	T:Instant	T:Timestamp	T:Date	T:CalendarDate	V:calendar_date	V:parse_date	V:nanoseconds	V:microseconds	V:milliseconds	V:seconds	V:minutes	V:hours	V:parse_duration	V:parse_timestamp	V:from_calendar	V:local_zone	V:sleep	V:timestamp	V:monotonic	V:now	T:Deadline	V:deadline_after	V:ticker
-@std/unicode.ms	V:is_alphabetic	V:is_alphanumeric	V:is_numeric	V:is_lowercase	V:is_uppercase	V:is_whitespace	V:is_control	V:is_ascii	V:is_digit	V:is_punctuation	V:is_symbol	V:is_mark
+@std/text/template.ms	T:Template	V:compile	V:render	V:to_data	T:RenderOptions
+@std/time.ms	T:Duration	T:Instant	T:Timestamp	T:Date	T:CalendarDate	V:calendar_date	V:parse_date	V:nanoseconds	V:microseconds	V:milliseconds	V:seconds	V:minutes	V:hours	V:parse_duration	V:parse_timestamp	T:CalendarFields	V:from_calendar	V:local_zone	V:sleep	V:timestamp	V:monotonic	V:now	T:Deadline	V:deadline_after	V:ticker
+@std/unicode.ms	V:is_alphabetic	V:is_alphanumeric	V:is_numeric	V:is_lowercase	V:is_uppercase	V:is_whitespace	V:is_control	V:is_ascii	V:is_digit	V:is_ascii_letter	V:is_ascii_alnum	V:is_hex_digit	V:is_punctuation	V:is_symbol	V:is_mark
 """

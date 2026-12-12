@@ -204,70 +204,70 @@ fn Bytes.decode_utf8() String? { ... }
 // `ERANGE`. Offsets are absolute, so a negative `at` is out of range.
 fn Bytes.int8(at UInt) Int8! {
 	raw := msrt_bytes_read_word(self, at, 1, true)?
-	return ok(signed(raw, 128).to_int8() or 0)
+	return ok(raw.to_int8_wrapping())
 }
 
 // Reads one unsigned byte at `at`; a missing byte returns an `Error` of kind
 // `ERANGE`.
 fn Bytes.uint8(at UInt) UInt8! {
 	raw := msrt_bytes_read_word(self, at, 1, true)?
-	return ok(raw.to_uint8() or 0)
+	return ok(raw.to_uint8_wrapping())
 }
 
 // Reads a signed 16-bit little-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
 fn Bytes.int16_le(at UInt) Int16! {
 	raw := msrt_bytes_read_word(self, at, 2, true)?
-	return ok(signed(raw, 32768).to_int16() or 0)
+	return ok(raw.to_int16_wrapping())
 }
 
 // Reads an unsigned 16-bit little-endian integer from two bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
 fn Bytes.uint16_le(at UInt) UInt16! {
 	raw := msrt_bytes_read_word(self, at, 2, true)?
-	return ok(raw.to_uint16() or 0)
+	return ok(raw.to_uint16_wrapping())
 }
 
 // Reads a signed 16-bit big-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
 fn Bytes.int16_be(at UInt) Int16! {
 	raw := msrt_bytes_read_word(self, at, 2, false)?
-	return ok(signed(raw, 32768).to_int16() or 0)
+	return ok(raw.to_int16_wrapping())
 }
 
 // Reads an unsigned 16-bit big-endian integer from two bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
 fn Bytes.uint16_be(at UInt) UInt16! {
 	raw := msrt_bytes_read_word(self, at, 2, false)?
-	return ok(raw.to_uint16() or 0)
+	return ok(raw.to_uint16_wrapping())
 }
 
 // Reads a signed 32-bit little-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
 fn Bytes.int32_le(at UInt) Int32! {
 	raw := msrt_bytes_read_word(self, at, 4, true)?
-	return ok(signed(raw, 2147483648).to_int32() or 0)
+	return ok(raw.to_int32_wrapping())
 }
 
 // Reads an unsigned 32-bit little-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
 fn Bytes.uint32_le(at UInt) UInt32! {
 	raw := msrt_bytes_read_word(self, at, 4, true)?
-	return ok(raw.to_uint32() or 0)
+	return ok(raw.to_uint32_wrapping())
 }
 
 // Reads a signed 32-bit big-endian integer from four bytes at `at`; missing bytes
 // return an `Error` of kind `ERANGE`.
 fn Bytes.int32_be(at UInt) Int32! {
 	raw := msrt_bytes_read_word(self, at, 4, false)?
-	return ok(signed(raw, 2147483648).to_int32() or 0)
+	return ok(raw.to_int32_wrapping())
 }
 
 // Reads an unsigned 32-bit big-endian integer from four bytes at `at`; missing
 // bytes return an `Error` of kind `ERANGE`.
 fn Bytes.uint32_be(at UInt) UInt32! {
 	raw := msrt_bytes_read_word(self, at, 4, false)?
-	return ok(raw.to_uint32() or 0)
+	return ok(raw.to_uint32_wrapping())
 }
 
 // Reads a signed 64-bit little-endian integer from eight bytes at `at`; missing
@@ -312,18 +312,22 @@ fn Bytes.uvarint(at UInt) VarintRead[UInt64]! {
 	var word = 0
 
 	for i in 0..10 {
-		if (i.to_uint64() or 0) >= remaining {
+		if i.to_uint64_wrapping() >= remaining {
 			return error(Error("incomplete varint", kind: "EBADMSG"))
 		}
 
-		byte := self.get(at + (i.to_uint64() or 0)).to_int()
+		byte := self.get(at + i.to_uint64_wrapping()).to_int()
 		if i == 9 and byte > 1 {
 			return error(Error("varint overflows 64 bits", kind: "ERANGE"))
 		}
 
 		word = word | ((byte & 127) << (i * 7))
 		if byte < 128 {
-			return ok(VarintRead(unsigned_word(word), at + (i.to_uint64() or 0) + 1))
+			return ok(
+				VarintRead(
+					word.to_uint64_wrapping(), at + i.to_uint64_wrapping() + 1
+				)
+			)
 		}
 	}
 
@@ -335,7 +339,7 @@ fn Bytes.uvarint(at UInt) VarintRead[UInt64]! {
 // same as for `uvarint`.
 fn Bytes.varint(at UInt) VarintRead[Int]! {
 	raw := self.uvarint(at)?
-	half := (raw.value / 2).to_int() or 0
+	half := (raw.value / 2).to_int_wrapping()
 	if raw.value % 2 == 1 { return ok(VarintRead(-half - 1, raw.next_offset)) }
 
 	return ok(VarintRead(half, raw.next_offset))
@@ -510,22 +514,22 @@ fn var BytesBuilder.append_uvarint(value UInt64) Void {
 	var remaining = value
 
 	while remaining >= 128 {
-		self.append(((remaining % 128).to_uint8() or 0) + 128)
+		self.append((remaining % 128).to_uint8_wrapping() + 128)
 		remaining /= 128
 	}
 
-	self.append(remaining.to_uint8() or 0)
+	self.append(remaining.to_uint8_wrapping())
 }
 
 // Appends the shortest signed 64-bit zigzag encoding; even the most negative Int
 // fits in ten bytes.
 fn var BytesBuilder.append_varint(value Int) Void {
 	if value < 0 {
-		self.append_uvarint(((-(value + 1)).to_uint64() or 0) * 2 + 1)
+		self.append_uvarint((-(value + 1)).to_uint64_wrapping() * 2 + 1)
 		return
 	}
 
-	self.append_uvarint((value.to_uint64() or 0) * 2)
+	self.append_uvarint(value.to_uint64_wrapping() * 2)
 }
 
 // Appends an IEEE 754 binary32 little-endian float.
@@ -562,21 +566,8 @@ export type VarintRead[T] {
 fn put_word(var out &BytesBuilder, value Int, width UInt, little Bool) Void {
 	for i in 0..width {
 		place := if little { i } else { width - 1 - i }
-		out.append(((value >> ((8 * place).to_int() or 0)) & 255).to_uint8_wrapping())
+		out.append(((value >> (8 * place).to_int_wrapping()) & 255).to_uint8_wrapping())
 	}
-}
-
-// Reads a signed value from its unsigned bit pattern: `half` is 2 to the power
-// `bits - 1`.
-fn signed(raw, half Int) Int {
-	if raw >= half { return raw - half * 2 }
-	return raw
-}
-
-// Converts a 64-bit word without narrowing its unsigned upper half.
-fn unsigned_word(raw Int) UInt64 {
-	if raw >= 0 { return raw.to_uint64() or 0 }
-	return ((raw + 9223372036854775807 + 1).to_uint64() or 0) + 9223372036854775808
 }
 
 // Reads the full word and preserves its unsigned upper half.
@@ -584,19 +575,9 @@ fn read_uint64(data &Bytes, at UInt, little Bool) UInt64! {
 	if data.length() < 8 or at > data.length() - 8 {
 		return error(Error("out of range", kind: "ERANGE"))
 	}
-	return ok(unsigned_word(msrt_bytes_read_word(data, at, 8, little)?))
+	return ok(msrt_bytes_read_word(data, at, 8, little)?.to_uint64_wrapping())
 }
 
 fn put_uint64(var out &BytesBuilder, value UInt64, little Bool) Void {
-	high := (value / 4294967296).to_int() or 0
-	low := (value % 4294967296).to_int() or 0
-
-	if little {
-		put_word(out, low, 4, true)
-		put_word(out, high, 4, true)
-		return
-	}
-
-	put_word(out, high, 4, false)
-	put_word(out, low, 4, false)
+	put_word(out, value.to_int_wrapping(), 8, little)
 }

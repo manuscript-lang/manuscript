@@ -54,11 +54,11 @@ fn var FrameReader.next() String? {
 	}
 
 	start := at + HEADER_END.length()
-	end := start + length
-	if self.pending.length() < end { return null }
+	end := start.to_int_wrapping() + length
+	if self.pending.length().to_int_wrapping() < end { return null }
 
-	body := self.pending.view(start, end).decode_utf8()
-	rest := self.pending.slice(end, self.pending.length())
+	body := self.pending.view(start, end.to_uint64_wrapping()).decode_utf8()
+	rest := self.pending.slice(end.to_uint64_wrapping(), self.pending.length())
 
 	if rest.is_error() {
 		self.failed = "invalid Content-Length"

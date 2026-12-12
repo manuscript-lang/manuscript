@@ -68,9 +68,12 @@ export fn display_fn_name(name &String) String {
 	}
 
 	// A copy made for one closure argument is the function it copies.
-	spec := clean.last_index_of(".spec") or -1
-	if spec >= 0 and is_number(clean.slice(spec + 5, clean.length())) {
-		clean = clean.slice(0, spec)
+	spec := (clean.last_index_of(".spec") or 18446744073709551615).to_int_wrapping()
+	if (
+		spec >= 0
+		and is_number(clean.slice((spec + 5).to_uint64_wrapping(), clean.length()))
+	) {
+		clean = clean.slice(0, spec.to_uint64_wrapping())
 	}
 	clean = clean.replace("__", ".")
 
@@ -80,7 +83,7 @@ export fn display_fn_name(name &String) String {
 
 	if parts.length() > 1 {
 		var kept = [parts[0].clone()]
-		for i in 1..parts.length() {
+		for i in 1..parts.length().to_int_wrapping() {
 			if not is_instance_mark(parts[i]) {
 				kept.append(parts[i].clone())
 			}
@@ -101,7 +104,7 @@ export fn name_closures(var funcs &List[MirFunc]) Void {
 	while renamed {
 		renamed = false
 
-		for c in 0..funcs.length() {
+		for c in 0..funcs.length().to_int_wrapping() {
 			var made = List[Int]()
 
 			for blk in funcs[c].blocks {
@@ -110,7 +113,10 @@ export fn name_closures(var funcs &List[MirFunc]) Void {
 					if funcs[c].ops[i] != MOP_CLOSURE { continue }
 
 					lam := funcs[c].a[i].to_int()
-					if lam < funcs.length() and funcs[lam].name.starts_with("__lam_") {
+					if (
+						lam < funcs.length().to_int_wrapping()
+						and funcs[lam].name.starts_with("__lam_")
+					) {
 						made.append(lam)
 					}
 				}

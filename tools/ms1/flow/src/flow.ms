@@ -323,7 +323,7 @@ type Builder {
 
 fn var Builder.new_block() Int {
 	self.flow.blocks.append(FlowBlock(List[Event](), List[Int]()))
-	return self.flow.blocks.length() - 1
+	return (self.flow.blocks.length() - 1).to_int_wrapping()
 }
 
 fn var Builder.emit(kind UInt8, place, node UInt32) Void {
@@ -374,13 +374,16 @@ fn var Builder.declare(local UInt32) Void {
 
 // Ends unviewed value-block temporaries declared during a simple statement.
 fn var Builder.release_stmt_temps(mark Int, node UInt32) Void {
-	if self.value_block_depth > 0 or self.stmt_value_temps.length() <= mark {
+	if (
+		self.value_block_depth > 0
+		or self.stmt_value_temps.length().to_int_wrapping() <= mark
+	) {
 		return
 	}
 
 	var i = self.stmt_value_temps.length()
 
-	while i > mark {
+	while i.to_int_wrapping() > mark {
 		i -= 1
 
 		lid := self.stmt_value_temps[i]
@@ -395,7 +398,7 @@ fn var Builder.release_stmt_temps(mark Int, node UInt32) Void {
 		self.emit(FE_END, lid, node)
 	}
 
-	while self.stmt_value_temps.length() > mark {
+	while self.stmt_value_temps.length().to_int_wrapping() > mark {
 		void self.stmt_value_temps.pop()
 	}
 }
@@ -405,7 +408,7 @@ fn var Builder.release_stmt_temps(mark Int, node UInt32) Void {
 fn var Builder.end_scopes(keep Int, node UInt32) Void {
 	var s = self.scopes.length()
 
-	while s > keep {
+	while s.to_int_wrapping() > keep {
 		s -= 1
 
 		var i = self.scopes[s].length()
@@ -422,7 +425,7 @@ fn var Builder.end_scopes(keep Int, node UInt32) Void {
 }
 
 fn var Builder.close_scope(node UInt32) Void {
-	top := self.scopes.length() - 1
+	top := self.scopes.length().to_int_wrapping() - 1
 	self.end_scopes(top, node)
 	for lid in self.scopes[top] {
 		self.ended_temps.add(lid)
@@ -484,7 +487,7 @@ fn var Builder.fresh(id UInt32) Bool {
 
 	if tag == HK_CALL {
 		callee := self.hir.lhs(id).to_int()
-		if callee >= self.hir.funcs.length() { return false }
+		if callee >= self.hir.funcs.length().to_int_wrapping() { return false }
 
 		// Every call returning an interface (or `&Iface` / `&Iface?`) hands back a
 		// freshly boxed interface value that the caller drops.
@@ -523,7 +526,7 @@ fn var Builder.fresh(id UInt32) Bool {
 		if is_iface_or_opt_iface(self.hir, self.hir.ty(id)) { return true }
 
 		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
-		if fid >= self.hir.funcs.length() { return true }
+		if fid >= self.hir.funcs.length().to_int_wrapping() { return true }
 
 		return (
 			not self.hir.funcs[fid].ret_borrow
@@ -537,10 +540,10 @@ fn var Builder.fresh(id UInt32) Bool {
 
 		fi := fn_ty_idx(cty)
 		ret_b := (
-			fi < self.hir.fn_sig_ret_borrows.length()
+			fi < self.hir.fn_sig_ret_borrows.length().to_int_wrapping()
 			and self.hir.fn_sig_ret_borrows[fi]
 		)
-		ret_t := if fi < self.hir.fn_sig_rets.length() {
+		ret_t := if fi < self.hir.fn_sig_rets.length().to_int_wrapping() {
 			self.hir.fn_sig_rets[fi]
 		} else {
 			self.hir.ty(id)
@@ -615,7 +618,9 @@ fn var Builder.borrows_fresh_lender(callee, ex Int) Bool {
 	for i in 0..self.hir.extra[ex].to_int() {
 		arg := self.hir.extra[ex + 1 + i]
 		if self.copies(self.hir.ty(arg)) { continue }
-		if has_hold and not (i < modes.length() and modes[i] == 2) { continue }
+		if has_hold and not (i < modes.length().to_int_wrapping() and modes[i] == 2) {
+			continue
+		}
 
 		return self.borrows_fresh(arg)
 	}
@@ -630,7 +635,7 @@ fn var Builder.fresh_struct(id UInt32) Bool {
 	if not is_struct_ty(ty) { return false }
 
 	si := struct_idx(ty)
-	if si >= self.hir.structs.length() { return false }
+	if si >= self.hir.structs.length().to_int_wrapping() { return false }
 	if self.ctx.close_st.contains(self.hir.structs[si].id) { return false }
 	if self.fresh(id) { return true }
 	if self.hir.tag(id) == HK_TRY {
@@ -649,7 +654,10 @@ fn Builder.lent_arg(id UInt32) Int {
 	if is_iface_or_opt_iface(self.hir, self.hir.ty(id)) { return -1 }
 
 	callee := self.hir.lhs(id).to_int()
-	if callee >= self.hir.funcs.length() or not self.hir.funcs[callee].ret_borrow {
+	if (
+		callee >= self.hir.funcs.length().to_int_wrapping()
+		or not self.hir.funcs[callee].ret_borrow
+	) {
 		return -1
 	}
 
@@ -724,7 +732,10 @@ fn var Builder.fresh_borrow_result(id UInt32) Bool {
 	if not is_result_ty(ty) { return false }
 
 	ri := result_idx(ty)
-	if ri >= self.hir.result_errs.length() or self.copies(self.hir.result_errs[ri]) {
+	if (
+		ri >= self.hir.result_errs.length().to_int_wrapping()
+		or self.copies(self.hir.result_errs[ri])
+	) {
 		return false
 	}
 
@@ -735,12 +746,18 @@ fn var Builder.fresh_borrow_result(id UInt32) Bool {
 
 	if tag == HK_CALL {
 		callee := self.hir.lhs(id).to_int()
-		return callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
+		return (
+			callee < self.hir.funcs.length().to_int_wrapping()
+			and self.hir.funcs[callee].ret_borrow
+		)
 	}
 
 	if tag == HK_IFACE_CALL {
 		fid := self.hir.extra[self.hir.rhs(id).to_int() + 1].to_int()
-		return fid < self.hir.funcs.length() and self.hir.funcs[fid].ret_borrow
+		return (
+			fid < self.hir.funcs.length().to_int_wrapping()
+			and self.hir.funcs[fid].ret_borrow
+		)
 	}
 
 	if tag == HK_INDIRECT_CALL {
@@ -749,7 +766,7 @@ fn var Builder.fresh_borrow_result(id UInt32) Bool {
 
 		fi := fn_ty_idx(cty)
 		return (
-			fi < self.hir.fn_sig_ret_borrows.length()
+			fi < self.hir.fn_sig_ret_borrows.length().to_int_wrapping()
 			and self.hir.fn_sig_ret_borrows[fi]
 		)
 	}
@@ -789,7 +806,7 @@ fn var Builder.loop_over(
 	// The items of a list are views of it, or its owner's own when the loop is the
 	// list's last use (facts decide, reading what follows `after`).
 	if item >= 0 {
-		self.flow.item_after[item] = after
+		self.flow.item_after[item.to_uint64_wrapping()] = after
 	}
 
 	if item >= 0 and not self.flow.copies[item] {
@@ -816,7 +833,7 @@ fn var Builder.loop_over(
 	self.edge(head, run)
 	self.edge(head, after)
 	self.cur = run
-	self.loops.append(Loop(after, head, self.scopes.length()))
+	self.loops.append(Loop(after, head, self.scopes.length().to_int_wrapping()))
 	self.open_scope()
 
 	if item >= 0 {
@@ -877,18 +894,21 @@ fn var Builder.capture(id UInt32, use UInt8) Void {
 
 		pidx := place.to_int()
 		is_taken_fn_param := (
-			place != NO_PLACE and self.func.id.to_int() < self.ctx.fn_takes.length()
-			and pidx < self.ctx.fn_takes[self.func.id.to_int()].length()
+			place != NO_PLACE
+			and self.func.id.to_int() < self.ctx.fn_takes.length().to_int_wrapping()
+			and pidx < self.ctx.fn_takes[
+				self.func.id.to_int()
+			].length().to_int_wrapping()
 			and self.ctx.fn_takes[self.func.id.to_int()][pidx]
 		)
 		is_borrowed_param := (
 			place != NO_PLACE
 			and self.hir.tag(cap) == HK_LOCAL_GET
-			and pidx < self.func.param_names.length()
+			and pidx < self.func.param_names.length().to_int_wrapping()
 			and not is_taken_fn_param
 			and (
 				self.func.param_modes.is_empty()
-				or pidx >= self.func.param_modes.length()
+				or pidx >= self.func.param_modes.length().to_int_wrapping()
 				or self.func.param_modes[pidx] != 1
 			)
 		)
@@ -1048,7 +1068,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		if cur != HIR_NONE { self.operand(cur, USE_READ) }
 
-		var si = spine.length() - 1
+		var si = spine.length().to_int_wrapping() - 1
 
 		while si >= 0 {
 			self.operand(self.hir.rhs(spine[si]), USE_READ)
@@ -1253,7 +1273,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		for i in 0..count {
 			// A field written `&` looks at its argument; any other takes it.
-			looked := tag == HK_STRUCT_INIT and i < looks.length() and looks[i]
+			looked := (
+				tag == HK_STRUCT_INIT and i < looks.length().to_int_wrapping()
+				and looks[i]
+			)
 			how := if looked { USE_READ } else { USE_TAKE }
 			self.operand(self.hir.extra[first + 1 + i], how)
 		}
@@ -1271,7 +1294,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		ex := rhs.to_int()
 		count := self.hir.extra[ex].to_int()
 		callee := lhs.to_int()
-		modes := if callee < self.hir.funcs.length() {
+		modes := if callee < self.hir.funcs.length().to_int_wrapping() {
 			self.hir.funcs[callee].param_modes.clone()
 		} else {
 			List[UInt32]()
@@ -1282,11 +1305,11 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			// An argument is borrowed unless its parameter is declared `move`,
 			// or is a `fn`-typed parameter whose callee transfers closure ownership
 			// (e.g. `promise` / `promise_when_idle`).
-			takes := i < modes.length() and modes[i] == 1
+			takes := i < modes.length().to_int_wrapping() and modes[i] == 1
 			arg := self.hir.extra[ex + 1 + i]
 			is_fn_taken := (
-				callee < self.ctx.fn_takes.length()
-				and i < self.ctx.fn_takes[callee].length()
+				callee < self.ctx.fn_takes.length().to_int_wrapping()
+				and i < self.ctx.fn_takes[callee].length().to_int_wrapping()
 				and self.ctx.fn_takes[callee][i]
 			)
 
@@ -1305,8 +1328,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				}
 			} else {
 				is_var := (
-					callee < self.hir.funcs.length()
-					and i < self.hir.funcs[callee].param_is_var.length()
+					callee < self.hir.funcs.length().to_int_wrapping()
+					and i < self.hir.funcs[
+						callee
+					].param_is_var.length().to_int_wrapping()
 					and self.hir.funcs[callee].param_is_var[i]
 				)
 				fn_taken := not self.local_promises.contains(id) and is_fn_taken
@@ -1338,8 +1363,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		// `first_tag(Person(...))`): the temporary drops at statement end, so the
 		// caller keeps a copy of the lent part.
 		if (
-			callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
-			and not self.copies(self.hir.ty(id)) and self.lent_arg(id) < 0
+			callee < self.hir.funcs.length().to_int_wrapping()
+			and self.hir.funcs[callee].ret_borrow and not self.copies(self.hir.ty(id))
+			and self.lent_arg(id) < 0
 		) {
 			if self.borrows_fresh_lender(callee, ex) {
 				self.emit(FE_COPY, NO_PLACE, id)
@@ -1347,7 +1373,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		}
 
 		// A call that never returns leaves the function.
-		if callee < self.hir.funcs.length() and self.hir.funcs[callee].diverges {
+		if (
+			callee < self.hir.funcs.length().to_int_wrapping()
+			and self.hir.funcs[callee].diverges
+		) {
 			self.edge(self.cur, EXIT_BLOCK)
 			self.dead()
 		}
@@ -1367,7 +1396,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 			for i in 0..argc {
 				takes := (
-					i < self.hir.fn_sig_param_modes[fi].length()
+					i < self.hir.fn_sig_param_modes[fi].length().to_int_wrapping()
 					and self.hir.fn_sig_param_modes[fi][i] == 1
 				)
 				how := if takes { USE_TAKE } else { USE_READ }
@@ -1388,13 +1417,13 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 	if tag == HK_IFACE_CALL {
 		ex := rhs.to_int()
 		fid := self.hir.extra[ex + 1].to_int()
-		modes := if fid < self.hir.funcs.length() {
+		modes := if fid < self.hir.funcs.length().to_int_wrapping() {
 			self.hir.funcs[fid].param_modes.clone()
 		} else {
 			List[UInt32]()
 		}
 		recv_takes := (
-			fid < self.hir.funcs.length()
+			fid < self.hir.funcs.length().to_int_wrapping()
 			and (
 				self.hir.funcs[fid].recv_move
 				or (not modes.is_empty() and modes[0] == 1)
@@ -1406,7 +1435,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 
 		for i in 0..argc {
 			// Arguments follow the receiver, which is parameter 0.
-			takes := i + 1 < modes.length() and modes[i + 1] == 1
+			takes := i + 1 < modes.length().to_int_wrapping() and modes[i + 1] == 1
 			how := if takes { USE_TAKE } else { USE_READ }
 			self.operand(self.hir.extra[ex + 3 + i], how)
 			self.run(self.hir.extra[ex + 3 + i])
@@ -1460,7 +1489,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		cond_mark := self.stmt_value_temps.length()
 		self.operand(lhs, USE_READ)
 		if self.hir.ty(id) == TY_VOID {
-			self.release_close_temps(cond_mark, lhs)
+			self.release_close_temps(cond_mark.to_int_wrapping(), lhs)
 		}
 
 		ex := rhs.to_int()
@@ -1492,7 +1521,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if scrut == NO_PLACE and self.hir.tag(lhs) == HK_CALL {
 			cfid := self.hir.lhs(lhs).to_int()
 
-			if cfid < self.hir.funcs.length() and self.hir.funcs[cfid].ret_borrow {
+			if (
+				cfid < self.hir.funcs.length().to_int_wrapping()
+				and self.hir.funcs[cfid].ret_borrow
+			) {
 				cex := self.hir.rhs(lhs).to_int()
 				ccount := self.hir.extra[cex].to_int()
 				cmodes := self.hir.funcs[cfid].param_modes.clone()
@@ -1502,7 +1534,10 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				}
 
 				for ci in 0..ccount {
-					if not has_hold or (ci < cmodes.length() and cmodes[ci] == 2) {
+					if (
+						not has_hold
+						or (ci < cmodes.length().to_int_wrapping() and cmodes[ci] == 2)
+					) {
 						p := self.view_place_of(self.hir.extra[cex + 1 + ci])
 
 						if p != NO_PLACE {
@@ -1540,7 +1575,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			for b in 0..bc {
 				bound := self.hir.extra[scan + 3 + b * 2]
 				if (
-					bound.to_int() < self.func.local_names.length()
+					bound.to_int() < self.func.local_names.length().to_int_wrapping()
 					and self.func.local_names[bound.to_int()] != "_"
 				) {
 					has_real_bind = true
@@ -1554,7 +1589,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 			has_real_bind and not scrut_from_call and scrut != NO_PLACE
 			and scrut == scrut_root and self.flow.temps[scrut_root.to_int()]
 		) {
-			self.flow.match_binds[scrut_root.to_int()] = true
+			self.flow.match_binds[scrut_root.to_int().to_uint64_wrapping()] = true
 		}
 
 		var at = ex + 1
@@ -1590,7 +1625,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 				self.declare(bound)
 
 				is_wild := (
-					bound.to_int() < self.func.local_names.length()
+					bound.to_int() < self.func.local_names.length().to_int_wrapping()
 					and self.func.local_names[bound.to_int()] == "_"
 				)
 
@@ -1598,7 +1633,9 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					not is_wild and scrut != NO_PLACE
 					and not self.flow.copies[bound.to_int()]
 				) {
-					if can_bind { self.flow.match_binds[bound.to_int()] = true }
+					if can_bind {
+						self.flow.match_binds[bound.to_int().to_uint64_wrapping()] = true
+					}
 
 					src := if can_bind and bc > 1 {
 						self.flow.places.field_of(scrut, fidx)
@@ -1608,7 +1645,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 					kind := if can_bind { FE_BIND } else { FE_LOOK }
 					self.emit_view(kind, src, id, bound)
 				} else {
-					self.flow.copies[bound.to_int()] = true
+					self.flow.copies[bound.to_int().to_uint64_wrapping()] = true
 					self.emit(FE_DEF, bound, id)
 				}
 			}
@@ -1642,7 +1679,7 @@ fn var Builder.expr(id UInt32, use UInt8) Void {
 		if src != NO_PLACE and not self.flow.copies[item.to_int()] {
 			self.emit_view(FE_LOOK, src, id, item)
 		} else {
-			self.flow.copies[item.to_int()] = true
+			self.flow.copies[item.to_int().to_uint64_wrapping()] = true
 			self.emit(FE_DEF, item, id)
 		}
 
@@ -1816,7 +1853,7 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 		for i in 0..count {
 			looked := (
 				tag == HK_STRUCT_INIT
-				and i < self.hir.structs[sid].field_borrows.length()
+				and i < self.hir.structs[sid].field_borrows.length().to_int_wrapping()
 				and self.hir.structs[sid].field_borrows[i]
 			)
 			if not looked {
@@ -1838,13 +1875,13 @@ fn var Builder.mark_taken_temps(value UInt32, use UInt8) Void {
 
 	if tag == HK_CALL {
 		fid := lhs.to_int()
-		if fid >= self.hir.funcs.length() { return }
+		if fid >= self.hir.funcs.length().to_int_wrapping() { return }
 
 		ex := rhs.to_int()
 		count := self.hir.extra[ex].to_int()
 		for i in 0..count {
 			if (
-				i < self.hir.funcs[fid].param_modes.length()
+				i < self.hir.funcs[fid].param_modes.length().to_int_wrapping()
 				and self.hir.funcs[fid].param_modes[i] == 1
 			) {
 				self.mark_taken_temp_arg(self.hir.extra[ex + 1 + i])
@@ -1943,7 +1980,9 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 
 		if (
 			self.hir.tag(last) == HK_CALL
-			and self.hir.lhs(last).to_int() < self.hir.funcs.length()
+			and self.hir.lhs(
+				last
+			).to_int() < self.hir.funcs.length().to_int_wrapping()
 			and (
 				self.hir.funcs[self.hir.lhs(last).to_int()].ret_borrow
 				or type_looks(
@@ -1962,8 +2001,12 @@ fn var Builder.bind(into, value, node UInt32) Bool {
 				held := (
 					borrows
 					or (
-						i < self.hir.funcs[callee].param_modes.length()
-						and self.hir.funcs[callee].param_modes[i] == 2
+						i < self.hir.funcs[
+							callee
+						].param_modes.length().to_int_wrapping()
+						and self.hir.funcs[callee].param_modes[
+							i
+						] == 2
 					)
 				)
 
@@ -2413,7 +2456,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
 
-			if at < 0 and i < looks.length() and looks[i] {
+			if at < 0 and i < looks.length().to_int_wrapping() and looks[i] {
 				p := self.view_place_of(arg)
 
 				if p != NO_PLACE {
@@ -2428,10 +2471,10 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 
 		fi := fn_ty_idx(cty)
 		borrows := (
-			fi < self.hir.fn_sig_ret_borrows.length()
+			fi < self.hir.fn_sig_ret_borrows.length().to_int_wrapping()
 			and self.hir.fn_sig_ret_borrows[fi]
 		)
-		ret_t := if fi < self.hir.fn_sig_rets.length() {
+		ret_t := if fi < self.hir.fn_sig_rets.length().to_int_wrapping() {
 			self.hir.fn_sig_rets[fi]
 		} else {
 			self.hir.ty(value)
@@ -2439,13 +2482,13 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		if not borrows and not type_looks(self.hir, ret_t) { return false }
 
 		owns_storage = not borrows
-		if fi < self.hir.fn_sig_param_modes.length() {
+		if fi < self.hir.fn_sig_param_modes.length().to_int_wrapping() {
 			modes = self.hir.fn_sig_param_modes[fi].clone()
 		}
 
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
-			held := borrows or (i < modes.length() and modes[i] == 2)
+			held := borrows or (i < modes.length().to_int_wrapping() and modes[i] == 2)
 
 			if at < 0 and held and not self.copies(self.hir.ty(arg)) {
 				p := self.view_place_of(arg)
@@ -2458,7 +2501,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		}
 	} else {
 		callee := self.hir.lhs(value).to_int()
-		if callee >= self.hir.funcs.length() { return false }
+		if callee >= self.hir.funcs.length().to_int_wrapping() { return false }
 
 		borrows := self.hir.funcs[callee].ret_borrow
 		if not borrows and not type_looks(self.hir, self.hir.funcs[callee].ret_type) {
@@ -2474,7 +2517,7 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		for i in 0..count {
 			arg := self.hir.extra[ex + 1 + i]
 			held := if has_hold {
-				i < modes.length() and modes[i] == 2
+				i < modes.length().to_int_wrapping() and modes[i] == 2
 			} else {
 				borrows
 			}
@@ -2515,9 +2558,9 @@ fn var Builder.bind_looking(into, value, node UInt32) Bool {
 		}
 
 		takes := if self.hir.tag(value) == HK_STRUCT_INIT {
-			i >= looks.length() or not looks[i]
+			i >= looks.length().to_int_wrapping() or not looks[i]
 		} else {
-			i < modes.length() and modes[i] == 1
+			i < modes.length().to_int_wrapping() and modes[i] == 1
 		}
 		self.operand(arg, if takes { USE_TAKE } else { USE_READ })
 	}
@@ -2572,7 +2615,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 	if self.hir.tag(shown) != HK_CALL or self.ctx.cloned[shown.to_int()] { return }
 
 	callee := self.hir.lhs(shown).to_int()
-	if callee >= self.hir.funcs.length() { return }
+	if callee >= self.hir.funcs.length().to_int_wrapping() { return }
 	if not self.hir.funcs[callee].ret_borrow { return }
 	if self.copies(self.hir.ty(shown)) { return }
 
@@ -2588,7 +2631,7 @@ fn var Builder.note_held_borrow(value, at UInt32) Void {
 	for ai in 0..ccnt {
 		arg := self.hir.extra[cex + 1 + ai]
 		is_held := if has_hold_param {
-			ai < modes.length() and modes[ai] == 2
+			ai < modes.length().to_int_wrapping() and modes[ai] == 2
 		} else {
 			not self.copies(self.hir.ty(arg))
 		}
@@ -2627,7 +2670,7 @@ fn var Builder.note_closure(local, value UInt32) Void {
 		// A closure that captures nothing that needs an owner is a plain function
 		// value: handing it on leaves the name usable.
 		if not self.flow.mutable[local.to_int()] and self.captures_copy(value) {
-			self.flow.copies[local.to_int()] = true
+			self.flow.copies[local.to_int().to_uint64_wrapping()] = true
 		}
 	}
 
@@ -2636,7 +2679,12 @@ fn var Builder.note_closure(local, value UInt32) Void {
 	env := self.hir.lhs(value)
 	if self.hir.tag(env) != HK_LOCAL_GET or self.hir.lhs(env) != 0 { return }
 
-	self.flow.env_fields[local.to_int()] = self.hir.rhs(value).to_int()
+	self.flow.env_fields[local.to_int().to_uint64_wrapping()] = (
+		self
+		.hir
+		.rhs(value)
+		.to_int()
+	)
 }
 
 // Running a closure value (calling it, or handing it to a callee) changes whatever its
@@ -2711,7 +2759,10 @@ fn Builder.is_part(id UInt32) Bool {
 	if tag != HK_CALL { return false }
 
 	callee := self.hir.lhs(id).to_int()
-	return callee < self.hir.funcs.length() and self.hir.funcs[callee].ret_borrow
+	return (
+		callee < self.hir.funcs.length().to_int_wrapping()
+		and self.hir.funcs[callee].ret_borrow
+	)
 }
 
 fn var Builder.stmt(id UInt32) Void {
@@ -2738,9 +2789,9 @@ fn var Builder.stmt(id UInt32) Void {
 		)
 
 		if releases_all {
-			self.release_stmt_temps(temp_mark, id)
+			self.release_stmt_temps(temp_mark.to_int_wrapping(), id)
 		} else {
-			self.release_close_temps(temp_mark, id)
+			self.release_close_temps(temp_mark.to_int_wrapping(), id)
 		}
 	} else if self.value_block_depth == 0 {
 		while self.stmt_value_temps.length() > temp_mark {
@@ -2752,7 +2803,7 @@ fn var Builder.stmt(id UInt32) Void {
 fn var Builder.release_close_temps(mark Int, at UInt32) Void {
 	var i = self.stmt_value_temps.length()
 
-	while i > mark {
+	while i.to_int_wrapping() > mark {
 		i -= 1
 
 		lid := self.stmt_value_temps[i]
@@ -2767,7 +2818,7 @@ fn var Builder.release_close_temps(mark Int, at UInt32) Void {
 		}
 	}
 
-	while self.stmt_value_temps.length() > mark {
+	while self.stmt_value_temps.length().to_int_wrapping() > mark {
 		void self.stmt_value_temps.pop()
 	}
 }
@@ -2933,7 +2984,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		// A temporary that reads a place or element in place does not own what it
 		// holds.
 		if temp_view {
-			self.flow.copies[lhs.to_int()] = true
+			self.flow.copies[lhs.to_int().to_uint64_wrapping()] = true
 		}
 		self.emit(FE_DEF, lhs, id)
 		return
@@ -3026,7 +3077,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 	}
 
 	if tag == HK_BREAK or tag == HK_CONTINUE {
-		last := self.loops.length() - 1
+		last := self.loops.length().to_int_wrapping() - 1
 		target := if tag == HK_BREAK { self.loops[last].brk } else { self.loops[last].cont }
 		self.end_scopes(self.loops[last].scopes, id)
 		self.edge(self.cur, target)
@@ -3043,7 +3094,7 @@ fn var Builder.stmt_body(id UInt32) Void {
 		self.edge(self.cur, run)
 		self.edge(self.cur, after)
 		self.cur = run
-		self.loops.append(Loop(after, head, self.scopes.length()))
+		self.loops.append(Loop(after, head, self.scopes.length().to_int_wrapping()))
 		self.stmt(rhs)
 		void self.loops.pop()
 		self.edge(self.cur, head)
@@ -3089,7 +3140,7 @@ fn move Builder.finish() Flow {
 
 fn close_map(hir &HirModule) Map[UInt32, UInt32] {
 	var found = Map[UInt32, UInt32]()
-	for i in 0..hir.scope_closes.length() {
+	for i in 0..hir.scope_closes.length().to_int_wrapping() {
 		found[hir.scope_closes[i]] = hir.scope_close_locals[i]
 	}
 	return found
@@ -3099,24 +3150,28 @@ fn close_map(hir &HirModule) Map[UInt32, UInt32] {
 fn closes_of(hir &HirModule) List[Bool] {
 	var closes = hir.tags.map(t => false)
 	for node in hir.scope_closes {
-		closes[node.to_int()] = true
+		closes[node.to_int().to_uint64_wrapping()] = true
 	}
 	return closes
 }
 
 // A parameter the caller keeps: borrowed, not `var`, not a function value.
 fn is_kept_param(func &HirFunc, i Int) Bool {
-	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
+	if i >= func.param_names.length().to_int_wrapping() or func.param_modes.is_empty() {
+		return false
+	}
 
-	is_var := i < func.param_is_var.length() and func.param_is_var[i]
-	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+	is_var := i < func.param_is_var.length().to_int_wrapping() and func.param_is_var[i]
+	mode := if i < func.param_modes.length().to_int_wrapping() { func.param_modes[i] } else { 0 }
 	return not is_var and mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
 fn keeps_parts(func &HirFunc, i Int) Bool {
-	if i >= func.param_names.length() or func.param_modes.is_empty() { return false }
+	if i >= func.param_names.length().to_int_wrapping() or func.param_modes.is_empty() {
+		return false
+	}
 
-	mode := if i < func.param_modes.length() { func.param_modes[i] } else { 0 }
+	mode := if i < func.param_modes.length().to_int_wrapping() { func.param_modes[i] } else { 0 }
 	return mode != 1 and not is_fn_ty(func.param_types[i])
 }
 
@@ -3335,7 +3390,8 @@ fn promise_captures_any(
 
 		lid := hir.lhs(cap)
 		if (
-			loop_locals.contains(lid) and lid.to_int() < copies.length()
+			loop_locals.contains(lid)
+			and lid.to_int() < copies.length().to_int_wrapping()
 			and not copies[lid.to_int()]
 		) {
 			return true
@@ -3731,13 +3787,13 @@ fn local_promise_calls(
 			ex := rhs.to_int()
 			cnt := hir.extra[ex].to_int()
 			callee := lhs.to_int()
-			cname := if callee < hir.funcs.length() {
+			cname := if callee < hir.funcs.length().to_int_wrapping() {
 				hir.funcs[callee].name.clone()
 			} else {
 				""
 			}
 			is_wait := (
-				callee < hir.funcs.length()
+				callee < hir.funcs.length().to_int_wrapping()
 				and (
 					cname.ends_with("__wait") or cname.contains("__wait__M")
 					or cname.ends_with("__close") or cname.contains("__close__M")
@@ -3749,8 +3805,8 @@ fn local_promise_calls(
 			for i in 0..cnt {
 				a := hir.extra[ex + 1 + i]
 				takes := (
-					callee < hir.funcs.length()
-					and i < hir.funcs[callee].param_modes.length()
+					callee < hir.funcs.length().to_int_wrapping()
+					and i < hir.funcs[callee].param_modes.length().to_int_wrapping()
 					and hir.funcs[callee].param_modes[i] == 1
 				)
 
@@ -3887,10 +3943,10 @@ export fn build_with_context(
 	hir &HirModule, func &HirFunc, ctx &FlowContext, mutates &Map[UInt32, List[UInt32]],
 	closure_at UInt32
 ) Flow {
-	var kept = (0..func.local_types.length()).map(
+	var kept = (0..func.local_types.length().to_int_wrapping()).map(
 		i => closure_at == HIR_NONE and is_kept_param(func, i)
 	)
-	var parts_kept = (0..func.local_types.length()).map(
+	var parts_kept = (0..func.local_types.length().to_int_wrapping()).map(
 		i => closure_at == HIR_NONE and keeps_parts(func, i)
 	)
 
@@ -3910,7 +3966,7 @@ export fn build_with_context(
 		ctx: ctx,
 		mutates: mutates,
 		flow: Flow(
-			places_new(func.local_types.length()),
+			places_new(func.local_types.length().to_int_wrapping()),
 			List[FlowBlock](),
 			List[UInt32](),
 			func.local_types.map(
@@ -3921,9 +3977,10 @@ export fn build_with_context(
 			func.local_mut.clone(),
 			kept,
 			parts_kept,
-			(0..func.local_types.length()).map(
+			(0..func.local_types.length().to_int_wrapping()).map(
 				i => (
-					i < func.local_temp.length() and func.local_temp[i]
+					i < func.local_temp.length().to_int_wrapping()
+					and func.local_temp[i]
 				)
 			),
 			func.local_types.map(t => false),
@@ -3949,7 +4006,7 @@ export fn build_with_context(
 	b.open_scope()
 
 	// Parameters are defined on entry.
-	for i in 0..func.param_names.length() {
+	for i in 0..func.param_names.length().to_int_wrapping() {
 		b.declare(i.to_uint32() or 0)
 		b.emit(FE_DEF, i.to_uint32() or 0, HIR_NONE)
 	}
@@ -3974,7 +4031,7 @@ export fn build(
 export fn cloned_of(hir &HirModule) List[Bool] {
 	var cloned = hir.tags.map(t => false)
 	for node in hir.cloned_nodes {
-		cloned[node.to_int()] = true
+		cloned[node.to_int().to_uint64_wrapping()] = true
 	}
 	return cloned
 }

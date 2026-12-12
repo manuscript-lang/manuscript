@@ -211,12 +211,12 @@ fn is_ascii_space(b UInt8) Bool {
 fn is_directive_key(body &String) Bool {
 	bs := body.view_bytes()
 	var start = 0
-	while start < bs.length() and is_ascii_space(bs[start]) {
+	while start < bs.length().to_int_wrapping() and is_ascii_space(bs[start]) {
 		start += 1
 	}
 
 	var end = start
-	while end < bs.length() and not is_ascii_space(bs[end]) {
+	while end < bs.length().to_int_wrapping() and not is_ascii_space(bs[end]) {
 		end += 1
 	}
 
@@ -229,7 +229,7 @@ fn is_directive_key(body &String) Bool {
 	wbs := word.view_bytes()
 	var i = 0
 
-	while i < colon {
+	while i < colon.to_int_wrapping() {
 		c := wbs[i]
 		ok := (c >= 97 and c <= 122) or c == 45 or c == 95 or c == 46
 		if not ok {
@@ -267,7 +267,7 @@ fn prose_comment_body(line &String) String? {
 		return null
 	}
 
-	body := fmt_slice(trimmed, 3, trimmed.length())
+	body := fmt_slice(trimmed, 3, trimmed.length().to_int_wrapping())
 	if body.is_empty() {
 		return null
 	}
@@ -292,7 +292,7 @@ fn prose_comment_body(line &String) String? {
 		var numbered = true
 		var i = 0
 
-		while i < dot {
+		while i < dot.to_int_wrapping() {
 			if bbs[i] < 48 or bbs[i] > 57 {
 				numbered = false
 				break
@@ -319,13 +319,13 @@ fn append_comment_words(text &String, var words &List[String]) Void {
 	var open = false
 	var at = 0
 
-	while at < n {
-		while at < n and is_ascii_space(bs[at]) {
+	while at < n.to_int_wrapping() {
+		while at < n.to_int_wrapping() and is_ascii_space(bs[at]) {
 			at += 1
 		}
 
 		var end = at
-		while end < n and not is_ascii_space(bs[end]) {
+		while end < n.to_int_wrapping() and not is_ascii_space(bs[end]) {
 			end += 1
 		}
 		if end == at {
@@ -380,7 +380,7 @@ fn refill_paragraph(
 	var row = ""
 	var w = 0
 
-	while w < words.length() {
+	while w < words.length().to_int_wrapping() {
 		sep := if row.is_empty() { 0 } else { 1 }
 		width := fmt_chars(row) + sep + fmt_chars(words[w])
 
@@ -405,7 +405,7 @@ export fn fmt_wrap_comments(lines &List[String]) List[String] {
 	var i = 0
 	n := lines.length()
 
-	while i < n {
+	while i < n.to_int_wrapping() {
 		trimmed := fmt_trim_start_spaces(lines[i])
 		if trimmed.starts_with("// ```") {
 			fenced = not fenced
@@ -422,7 +422,7 @@ export fn fmt_wrap_comments(lines &List[String]) List[String] {
 		indent := fmt_indent_of(lines[i])
 		var end = i + 1
 		while (
-			end < n and fmt_indent_of(lines[end]) == indent
+			end < n.to_int_wrapping() and fmt_indent_of(lines[end]) == indent
 			and prose_comment_body(lines[end]) != null
 		) {
 			end += 1
@@ -468,7 +468,7 @@ export fn fmt_align_suite_headers(
 	var shift = List[Int]()
 	var s = 0
 
-	while s < nlines + 2 {
+	while s < (nlines + 2).to_int_wrapping() {
 		shift.append(0)
 		s += 1
 	}
@@ -478,7 +478,7 @@ export fn fmt_align_suite_headers(
 	var i = 0
 	ntokens := tokens.length()
 
-	while i < ntokens {
+	while i < ntokens.to_int_wrapping() {
 		k := tokens[i].kind
 
 		if fmt_is_open(k) {
@@ -487,7 +487,10 @@ export fn fmt_align_suite_headers(
 			depth -= 1
 		}
 
-		if k != FTK_BLOCK_OPEN or depth != 0 or i < 2 or i + 1 >= ntokens {
+		if (
+			k != FTK_BLOCK_OPEN or depth != 0 or i < 2
+			or i + 1 >= ntokens.to_int_wrapping()
+		) {
 			i += 1
 			continue
 		}
@@ -519,7 +522,7 @@ export fn fmt_align_suite_headers(
 		first := tokens[start].line.to_int()
 
 		if (
-			header == first or header > nlines
+			header == first or header > nlines.to_int_wrapping()
 			or fmt_indent_of(lines[header - 1]) == fmt_indent_of(lines[first - 1])
 		) {
 			i += 1
@@ -530,7 +533,7 @@ export fn fmt_align_suite_headers(
 		var nesting = 0
 		var later = i
 
-		while later < ntokens {
+		while later < ntokens.to_int_wrapping() {
 			lk := tokens[later].kind
 
 			if lk == FTK_BLOCK_OPEN {
@@ -540,8 +543,8 @@ export fn fmt_align_suite_headers(
 
 				if nesting == 0 {
 					line := tokens[later].line.to_int()
-					if line < end {
-						end = line
+					if line < end.to_int_wrapping() {
+						end = line.to_uint64_wrapping()
 					}
 					break
 				}
@@ -553,8 +556,9 @@ export fn fmt_align_suite_headers(
 		delta := fmt_indent_of(lines[first - 1]) - fmt_indent_of(lines[header - 1])
 		var slot = header
 
-		while slot <= end and slot < nlines + 2 {
-			shift[slot] += delta
+		while slot <= end.to_int_wrapping() and slot < (nlines + 2).to_int_wrapping() {
+			slot_at := slot.to_uint64_wrapping()
+			shift[slot_at] += delta
 			slot += 1
 		}
 
@@ -569,7 +573,7 @@ export fn fmt_align_suite_headers(
 	var out = List[String]()
 	var idx = 0
 
-	while idx < nlines {
+	while idx < nlines.to_int_wrapping() {
 		delta := shift[idx + 1]
 
 		if delta > 0 and not fmt_is_blank(lines[idx]) {
@@ -577,7 +581,9 @@ export fn fmt_align_suite_headers(
 		} else if delta < 0 {
 			ind := fmt_indent_of(lines[idx])
 			cut := if -delta < ind { -delta } else { ind }
-			out.append(fmt_slice(lines[idx], cut, lines[idx].to_bytes().length()))
+			out.append(fmt_slice(
+				lines[idx], cut, lines[idx].to_bytes().length().to_int_wrapping()
+			))
 		} else {
 			out.append(lines[idx].clone())
 		}

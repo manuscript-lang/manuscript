@@ -48,8 +48,11 @@ export type ZipFile {
 	offset UInt
 }
 
-export type ZipKind {
-	regular, directory Bool
+// What a zip member stands for; `Irregular` covers links and devices.
+export enum ZipKind {
+	Regular
+	Directory
+	Irregular
 }
 
 export type ZipMember {
@@ -373,7 +376,9 @@ export fn zip_kind(file &ZipFile) ZipKind {
 	}
 
 	directory := is_dir or is_dir_name(file)
-	return ZipKind(regular: not directory and not irregular, directory: directory)
+	if directory { return ZipKind.Directory }
+
+	return if irregular { ZipKind.Irregular } else { ZipKind.Regular }
 }
 
 fn is_dir_name(file &ZipFile) Bool {
@@ -578,8 +583,8 @@ fn write_member(var out &BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	out.append_bytes(body.build())
 	if not m.directory { put_descriptor(out, crc, compressed_size, size, zip64) }
 
-	dir_attr := 1103101968.to_uint32() or 0
-	file_attr := 2172649472.to_uint32() or 0
+	dir_attr UInt32 := 1103101968
+	file_attr UInt32 := 2172649472
 	attrs := if m.directory { dir_attr } else { file_attr }
 	return ok(ZipWriteRecord(
 		flags: flags, method: method, crc: crc, compressed_size: compressed_size,

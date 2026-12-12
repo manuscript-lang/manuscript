@@ -268,7 +268,7 @@ Padding must be exact and only at the end; `padded: false` forbids `=`. Whitespa
 Output exceeding it returns `EOVERFLOW`.
 */
 export fn base32_decode(
-	text &String, options &Base32Options = Base32Options(), max_bytes UInt? = null
+	text &String, options &Base32Options = Base32Options(), max_bytes UInt?
 ) Bytes! {
 	data := text.view_bytes()
 	count := base32_symbol_count(data, options)?
@@ -407,7 +407,7 @@ Decodes standard Base64 by default; set `url_safe: true` for the URL-safe alphab
 Malformed text returns `EBADMSG`; `max_bytes` behaves as in `base32_decode`.
 */
 export fn base64_decode(
-	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt? = null
+	text &String, url_safe Bool = false, padded Bool = true, max_bytes UInt?
 ) Bytes! {
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, (max_bytes or NO_POS))?

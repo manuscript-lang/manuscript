@@ -81,8 +81,8 @@ fn valid_alias(key &String) Bool {
 
 	bytes := key.view_bytes()
 
-	for i in 1..bytes.length() {
-		c := bytes.get(i).to_int()
+	for i in 1..bytes.length().to_int_wrapping() {
+		c := bytes.get(i.to_uint64_wrapping()).to_int()
 		letter := (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
 		digit := c >= 48 and c <= 57
 		if not letter and not (i > 1 and digit) { return false }
@@ -94,8 +94,8 @@ fn valid_alias(key &String) Bool {
 fn has_control(text &String) Bool {
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
+	for i in 0..bytes.length().to_int_wrapping() {
+		b := bytes.get(i.to_uint64_wrapping()).to_int()
 		if b < 32 or b == 127 { return true }
 	}
 
@@ -118,8 +118,8 @@ fn string_list(
 		var bad = text.is_empty()
 		bytes := text.view_bytes()
 
-		for i in 0..bytes.length() {
-			b := bytes.get(i).to_int()
+		for i in 0..bytes.length().to_int_wrapping() {
+			b := bytes.get(i.to_uint64_wrapping()).to_int()
 			if b < 32 or b == 127 or (not spaces and b == 32) { bad = true }
 		}
 

@@ -449,16 +449,16 @@ fn var HirModule.record_ast_node(file, ast_node, hir_node UInt32) Void {
 	fi := file.to_int()
 	ni := ast_node.to_int()
 	if (
-		fi >= 0 and fi < self.ast_nodes.length() and ni >= 0
-		and ni < self.ast_nodes[fi].length()
+		fi >= 0 and fi < self.ast_nodes.length().to_int_wrapping() and ni >= 0
+		and ni < self.ast_nodes[fi].length().to_int_wrapping()
 	) {
-		self.ast_nodes[fi][ni] = hir_node
+		self.ast_nodes[fi][ni.to_uint64_wrapping()] = hir_node
 	}
 }
 
 fn var HirModule.record_ast_decl(file, ast_decl, fn_id UInt32) Void {
 	fi := file.to_int()
-	if fi >= 0 and fi < self.ast_decls.length() {
+	if fi >= 0 and fi < self.ast_decls.length().to_int_wrapping() {
 		self.ast_decls[fi][ast_decl] = fn_id
 	}
 }
@@ -467,8 +467,8 @@ fn HirModule.node_for_ast(file, ast_node UInt32) UInt32 {
 	fi := file.to_int()
 	ni := ast_node.to_int()
 	if (
-		fi < 0 or fi >= self.ast_nodes.length() or ni < 0
-		or ni >= self.ast_nodes[fi].length()
+		fi < 0 or fi >= self.ast_nodes.length().to_int_wrapping() or ni < 0
+		or ni >= self.ast_nodes[fi].length().to_int_wrapping()
 	) {
 		return HIR_NONE
 	}
@@ -499,7 +499,7 @@ fn HirModule.callee_of_ast(file, ast_node UInt32) UInt32? {
 
 fn HirModule.decl_of_ast(file, ast_decl UInt32) UInt32? {
 	fi := file.to_int()
-	if fi < 0 or fi >= self.ast_decls.length() { return null }
+	if fi < 0 or fi >= self.ast_decls.length().to_int_wrapping() { return null }
 
 	return self.ast_decls[fi].get(ast_decl)
 }

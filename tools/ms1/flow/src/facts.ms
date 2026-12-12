@@ -66,7 +66,7 @@ export type Facts {
 }
 
 fn set_below(flow &Flow, var state &List[UInt8], place UInt32, to UInt8) Void {
-	state[place.to_int()] = to
+	state[place.to_int().to_uint64_wrapping()] = to
 	for child in flow.places.children[place.to_int()] {
 		set_below(flow, state, child, to)
 	}
@@ -122,7 +122,7 @@ fn first_of(a, b UInt32) UInt32 => if a < b { a } else { b }
 
 // Forgets the uses of `place` and of every field path below it.
 fn kill_below(flow &Flow, var row &List[UInt32], place UInt32) Void {
-	row[place.to_int()] = NO_USE
+	row[place.to_int().to_uint64_wrapping()] = NO_USE
 	for child in flow.places.children[place.to_int()] {
 		kill_below(flow, row, child)
 	}
@@ -159,15 +159,15 @@ export fn back_step(
 	if event.kind == FE_DEF or event.kind == FE_SET {
 		kill_below(flow, row, event.place)
 		if event.place == flow.places.root(event.place) {
-			row[places + event.place.to_int()] = NO_USE
+			row[(places + event.place.to_int()).to_uint64_wrapping()] = NO_USE
 		}
 	} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 		into := event.into.to_int()
 		kill_below(flow, row, event.into)
-		row[places + into] = NO_USE
-		row[use_slot(flow, alias, event.place)] = event.node
+		row[(places + into).to_uint64_wrapping()] = NO_USE
+		row[use_slot(flow, alias, event.place).to_uint64_wrapping()] = event.node
 	} else if event.kind == FE_READ or event.kind == FE_MOVE or event.kind == FE_MUTATE {
-		row[use_slot(flow, alias, event.place)] = event.node
+		row[use_slot(flow, alias, event.place).to_uint64_wrapping()] = event.node
 	}
 }
 
@@ -182,7 +182,7 @@ export fn live_out(flow &Flow, live &List[List[UInt32]], block Int) List[UInt32]
 	for next in succs {
 		src := live[next]
 		for l in 0..size {
-			if row[l] == NO_USE { row[l] = src[l] }
+			if row[l] == NO_USE { row[l.to_uint64_wrapping()] = src[l] }
 		}
 	}
 
@@ -198,7 +198,7 @@ fn next_use_slot(
 	events := flow.blocks[block].events
 	n := events.length()
 
-	for e in (index + 1)..n {
+	for e in (index + 1)..n.to_int_wrapping() {
 		ev := events[e]
 
 		if ev.kind == FE_READ or ev.kind == FE_MOVE or ev.kind == FE_MUTATE {
@@ -252,7 +252,7 @@ fn build_preds(flow &Flow) List[List[Int]] {
 	var preds = (0..n).map(_b => List[Int]())
 	for b in 0..n {
 		for next in flow.blocks[b].succs {
-			preds[next].append(b)
+			preds[next].append(b.to_int_wrapping())
 		}
 	}
 	return preds
@@ -263,11 +263,11 @@ fn record_slot(
 	slot Int, node UInt32
 ) Void {
 	if stamp[slot] != gen_id {
-		stamp[slot] = gen_id
+		stamp[slot.to_uint64_wrapping()] = gen_id
 		touched.append(slot)
 	}
 
-	val[slot] = node
+	val[slot.to_uint64_wrapping()] = node
 }
 
 fn record_kill_below(
@@ -309,26 +309,36 @@ fn liveness(
 			event := events[e]
 
 			if event.kind == FE_DEF or event.kind == FE_SET {
-				record_kill_below(flow, stamp, val, touched, gen_id, event.place)
+				record_kill_below(
+					flow, stamp, val, touched, gen_id.to_int_wrapping(), event.place
+				)
 				if event.place == flow.places.root(event.place) {
 					record_slot(
-						stamp, val, touched, gen_id, places + event.place.to_int(),
-						NO_USE
+						stamp, val, touched, gen_id.to_int_wrapping(),
+						places + event.place.to_int(), NO_USE
 					)
 				}
 			} else if event.kind == FE_BIND or event.kind == FE_LOOK {
 				into := event.into.to_int()
-				record_kill_below(flow, stamp, val, touched, gen_id, event.into)
-				record_slot(stamp, val, touched, gen_id, places + into, NO_USE)
+				record_kill_below(
+					flow, stamp, val, touched, gen_id.to_int_wrapping(), event.into
+				)
+				record_slot(
+					stamp, val, touched, gen_id.to_int_wrapping(), places + into, NO_USE
+				)
 
 				u := use_slot(flow, alias, event.place)
-				record_slot(stamp, val, touched, gen_id, u, event.node)
+				record_slot(
+					stamp, val, touched, gen_id.to_int_wrapping(), u, event.node
+				)
 			} else if (
 				event.kind == FE_READ or event.kind == FE_MOVE
 				or event.kind == FE_MUTATE
 			) {
 				u := use_slot(flow, alias, event.place)
-				record_slot(stamp, val, touched, gen_id, u, event.node)
+				record_slot(
+					stamp, val, touched, gen_id.to_int_wrapping(), u, event.node
+				)
 			}
 		}
 
@@ -370,13 +380,13 @@ fn liveness(
 		if succs.is_empty() {
 			if gs.is_empty() { continue }
 
-			for k in 0..gs.length() {
-				live[b0][gs[k]] = gn[k]
+			for k in 0..gs.length().to_int_wrapping() {
+				live[b0][gs[k].to_uint64_wrapping()] = gn[k]
 			}
 
 			for p in preds[b0] {
-				if p >= b0 and not queued[p] {
-					queued[p] = true
+				if p >= b0.to_int_wrapping() and not queued[p] {
+					queued[p.to_uint64_wrapping()] = true
 					work.append(p)
 				}
 			}
@@ -387,26 +397,26 @@ fn liveness(
 		if succs.length() == 1 {
 			src := live[succs[0]]
 			for l in 0..size {
-				row[l] = src[l]
+				row[l.to_uint64_wrapping()] = src[l]
 			}
 		} else {
 			for l in 0..size {
-				row[l] = NO_USE
+				row[l.to_uint64_wrapping()] = NO_USE
 			}
 
 			for next in succs {
 				src := live[next]
 				for l in 0..size {
-					if row[l] == NO_USE { row[l] = src[l] }
+					if row[l] == NO_USE { row[l.to_uint64_wrapping()] = src[l] }
 				}
 			}
 		}
 
 		for s in blk_kills[b0] {
-			row[s] = NO_USE
+			row[s.to_uint64_wrapping()] = NO_USE
 		}
-		for k in 0..gs.length() {
-			row[gs[k]] = gn[k]
+		for k in 0..gs.length().to_int_wrapping() {
+			row[gs[k].to_uint64_wrapping()] = gn[k]
 		}
 
 		var any_live = false
@@ -420,12 +430,12 @@ fn liveness(
 
 		if any_live {
 			for l in 0..size {
-				live[b0][l] = row[l]
+				live[b0][l.to_uint64_wrapping()] = row[l]
 			}
 
 			for p in preds[b0] {
-				if p >= b0 and not queued[p] {
-					queued[p] = true
+				if p >= b0.to_int_wrapping() and not queued[p] {
+					queued[p.to_uint64_wrapping()] = true
 					work.append(p)
 				}
 			}
@@ -434,7 +444,7 @@ fn liveness(
 
 	while not work.is_empty() {
 		b := work.pop() or 0
-		queued[b] = false
+		queued[b.to_uint64_wrapping()] = false
 
 		succs := flow.blocks[b].succs
 		if succs.is_empty() { continue }
@@ -442,29 +452,29 @@ fn liveness(
 		if succs.length() == 1 {
 			src := live[succs[0]]
 			for l in 0..size {
-				row[l] = src[l]
+				row[l.to_uint64_wrapping()] = src[l]
 			}
 		} else {
 			for l in 0..size {
-				row[l] = NO_USE
+				row[l.to_uint64_wrapping()] = NO_USE
 			}
 
 			for next in succs {
 				src := live[next]
 				for l in 0..size {
-					if row[l] == NO_USE { row[l] = src[l] }
+					if row[l] == NO_USE { row[l.to_uint64_wrapping()] = src[l] }
 				}
 			}
 		}
 
 		for s in blk_kills[b] {
-			row[s] = NO_USE
+			row[s.to_uint64_wrapping()] = NO_USE
 		}
 
 		gs := blk_gen_slots[b]
 		gn := blk_gen_nodes[b]
-		for k in 0..gs.length() {
-			row[gs[k]] = gn[k]
+		for k in 0..gs.length().to_int_wrapping() {
+			row[gs[k].to_uint64_wrapping()] = gn[k]
 		}
 
 		var diff = false
@@ -479,12 +489,12 @@ fn liveness(
 
 		if diff {
 			for l in 0..size {
-				live[b][l] = row[l]
+				live[b][l.to_uint64_wrapping()] = row[l]
 			}
 
 			for p in preds[b] {
 				if not queued[p] {
-					queued[p] = true
+					queued[p.to_uint64_wrapping()] = true
 					work.append(p)
 				}
 			}
@@ -509,16 +519,16 @@ fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 		for event in flow.blocks[b].events {
 			if event.kind == FE_BIND or event.kind == FE_LOOK {
 				p := event.into.to_int()
-				gen[b][p / 64] = gen[b][p / 64] | (1 << (p % 64))
+				gen[b][(p / 64).to_uint64_wrapping()] = gen[b][p / 64] | (1 << (p % 64))
 			} else if event.kind == FE_SET or event.kind == FE_DEF {
 				p := event.place.to_int()
-				gen[b][p / 64] = gen[b][p / 64] | (1 << (p % 64))
+				gen[b][(p / 64).to_uint64_wrapping()] = gen[b][p / 64] | (1 << (p % 64))
 			}
 		}
 	}
 
 	var filled = (0..n).map(
-		b => if b == EXIT_BLOCK {
+		b => if b.to_int_wrapping() == EXIT_BLOCK {
 			(0..words).map(_w => 0)
 		} else {
 			(0..words).map(_w => -1)
@@ -527,10 +537,10 @@ fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 	var queued = (0..n).map(_b => false)
 	var work = List[Int]()
 
-	if EXIT_BLOCK < n {
+	if EXIT_BLOCK < n.to_int_wrapping() {
 		for p in preds[EXIT_BLOCK] {
 			if p != EXIT_BLOCK and not queued[p] {
-				queued[p] = true
+				queued[p.to_uint64_wrapping()] = true
 				work.append(p)
 			}
 		}
@@ -540,17 +550,17 @@ fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 
 	while not work.is_empty() {
 		b := work.pop() or 0
-		queued[b] = false
+		queued[b.to_uint64_wrapping()] = false
 		if b == EXIT_BLOCK { continue }
 
 		for w in 0..words {
-			row[w] = -1
+			row[w.to_uint64_wrapping()] = -1
 		}
 
 		for next in flow.blocks[b].succs {
 			src := filled[next]
 			for w in 0..words {
-				row[w] = row[w] & src[w]
+				row[w.to_uint64_wrapping()] = row[w] & src[w]
 			}
 		}
 
@@ -560,7 +570,7 @@ fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 			nv := row[w] | gen[b][w]
 
 			if nv != filled[b][w] {
-				filled[b][w] = nv
+				filled[b][w.to_uint64_wrapping()] = nv
 				diff = true
 			}
 		}
@@ -568,7 +578,7 @@ fn refills(flow &Flow, preds &List[List[Int]]) List[List[Int]] {
 		if diff {
 			for p in preds[b] {
 				if p != EXIT_BLOCK and not queued[p] {
-					queued[p] = true
+					queued[p.to_uint64_wrapping()] = true
 					work.append(p)
 				}
 			}
@@ -586,7 +596,7 @@ fn refilled_after(
 	events := flow.blocks[block].events
 	n := events.length()
 
-	for e in (index + 1)..n {
+	for e in (index + 1)..n.to_int_wrapping() {
 		ev := events[e]
 
 		if ev.kind == FE_BIND or ev.kind == FE_LOOK {
@@ -644,7 +654,7 @@ fn used_before_set(flow &Flow, block, index Int, place UInt32) Bool {
 		var closed = false
 		events := flow.blocks[at].events
 
-		while e < events.length() and not closed {
+		while e < events.length().to_int_wrapping() and not closed {
 			event := events[e]
 			e += 1
 
@@ -672,7 +682,7 @@ fn used_before_set(flow &Flow, block, index Int, place UInt32) Bool {
 
 		for next in flow.blocks[at].succs {
 			if not seen[next] {
-				seen[next] = true
+				seen[next.to_uint64_wrapping()] = true
 				work.append(next)
 				from.append(0)
 			}
@@ -696,10 +706,10 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 	var moved_local = (0..locals).map(_l => false)
 	var has_bind = false
 
-	for b in 0..flow.blocks.length() {
+	for b in 0..flow.blocks.length().to_int_wrapping() {
 		for ev in flow.blocks[b].events {
 			if ev.kind == FE_MOVE and ev.place.to_int() < locals {
-				moved_local[ev.place.to_int()] = true
+				moved_local[ev.place.to_int().to_uint64_wrapping()] = true
 			} else if ev.kind == FE_BIND {
 				has_bind = true
 			}
@@ -727,7 +737,7 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 							)
 							or (
 								event.place != src_root
-								and into_i < flow.has_close.length()
+								and into_i < flow.has_close.length().to_int_wrapping()
 								and flow.has_close[into_i]
 							)
 						)
@@ -747,16 +757,16 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 				or flow.item_after[into] >= 0 or event.place != from.to_uint32()
 				or (alias[from] != from.to_uint32() and not soft[from])
 			) {
-				soft[into] = false
+				soft[into.to_uint64_wrapping()] = false
 			}
 
 			if conflict[into] or (alias[into] != event.into and alias[into] != owner) {
-				alias[into] = event.into
-				conflict[into] = true
+				alias[into.to_uint64_wrapping()] = event.into
+				conflict[into.to_uint64_wrapping()] = true
 			} else if owner != event.into {
-				alias[into] = owner
-				bound[into] = event.node
-				source[into] = event.place
+				alias[into.to_uint64_wrapping()] = owner
+				bound[into.to_uint64_wrapping()] = event.node
+				source[into.to_uint64_wrapping()] = event.place
 			}
 		}
 	}
@@ -772,8 +782,8 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 		first := liveness(flow, alias, preds)
 		filled := refills(flow, preds)
 
-		for b in 0..flow.blocks.length() {
-			for i in 0..flow.blocks[b].events.length() {
+		for b in 0..flow.blocks.length().to_int_wrapping() {
+			for i in 0..flow.blocks[b].events.length().to_int_wrapping() {
 				event := flow.blocks[b].events[i]
 				if event.kind != FE_BIND { continue }
 
@@ -814,7 +824,7 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 									and (whole or not flow.parts_kept[owner.to_int()])
 								)
 								or (
-									into < flow.has_close.length()
+									into < flow.has_close.length().to_int_wrapping()
 									and flow.has_close[into]
 									and (whole or not flow.parts_kept[owner.to_int()])
 								)
@@ -837,7 +847,7 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 
 				if can_take and free {
 					taken[event.node] = true
-					alias[into] = event.into
+					alias[into.to_uint64_wrapping()] = event.into
 				} else if (
 					(
 						(
@@ -855,16 +865,16 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 					)
 					and owner != event.into
 				) {
-					alias[into] = owner
-					bound[into] = event.node
-					source[into] = event.place
+					alias[into.to_uint64_wrapping()] = owner
+					bound[into.to_uint64_wrapping()] = event.node
+					source[into.to_uint64_wrapping()] = event.place
 				}
 			}
 		}
 
 		// Alias chains settle on the final owner.
 		for l in 0..locals {
-			alias[l] = owner_of(alias, l.to_uint32() or 0)
+			alias[l.to_uint64_wrapping()] = owner_of(alias, l.to_uint32() or 0)
 		}
 
 		// `use_slot` only distinguishes `alias[l] == l` vs `alias[l] != l`, so `first`
@@ -882,7 +892,7 @@ fn resolve_views(flow &Flow, preds &List[List[Int]]) Facts {
 	} else {
 		// Alias chains settle on the final owner.
 		for l in 0..locals {
-			alias[l] = owner_of(alias, l.to_uint32() or 0)
+			alias[l.to_uint64_wrapping()] = owner_of(alias, l.to_uint32() or 0)
 		}
 	}
 
@@ -908,7 +918,7 @@ export fn analyze(flow &Flow) Facts {
 
 	while not work.is_empty() {
 		block := work.pop() or 0
-		queued[block] = false
+		queued[block.to_uint64_wrapping()] = false
 
 		var state = entry[block].clone()
 		for event in flow.blocks[block].events {
@@ -919,11 +929,11 @@ export fn analyze(flow &Flow) Facts {
 
 		if succs.length() == 1 and not reachable[succs[0]] {
 			next := succs[0]
-			reachable[next] = true
-			entry[next] = state
+			reachable[next.to_uint64_wrapping()] = true
+			entry[next.to_uint64_wrapping()] = state
 
 			if not queued[next] {
-				queued[next] = true
+				queued[next.to_uint64_wrapping()] = true
 				work.append(next)
 			}
 
@@ -932,11 +942,11 @@ export fn analyze(flow &Flow) Facts {
 
 		for next in succs {
 			if not reachable[next] {
-				reachable[next] = true
-				entry[next] = state.clone()
+				reachable[next.to_uint64_wrapping()] = true
+				entry[next.to_uint64_wrapping()] = state.clone()
 
 				if not queued[next] {
-					queued[next] = true
+					queued[next.to_uint64_wrapping()] = true
 					work.append(next)
 				}
 
@@ -949,13 +959,13 @@ export fn analyze(flow &Flow) Facts {
 				joined := join_state(entry[next][p], state[p])
 
 				if joined != entry[next][p] {
-					entry[next][p] = joined
+					entry[next][p.to_uint64_wrapping()] = joined
 					changed = true
 				}
 			}
 
 			if changed and not queued[next] {
-				queued[next] = true
+				queued[next.to_uint64_wrapping()] = true
 				work.append(next)
 			}
 		}

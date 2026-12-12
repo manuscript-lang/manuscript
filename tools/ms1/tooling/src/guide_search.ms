@@ -38,7 +38,7 @@ export fn split_words(text &String) List[String] {
 	var previous UInt8 = 0
 	bytes := text.view_bytes()
 
-	for i in 0..bytes.length() {
+	for i in 0..bytes.length().to_int_wrapping() {
 		c := bytes[i]
 
 		if is_word_byte(c) {
@@ -88,7 +88,7 @@ fn trim_text(text &String) String {
 	var from = 0
 	var to = bytes.length()
 	while (
-		from < to
+		from < to.to_int_wrapping()
 		and (
 			bytes[from] == 32 or bytes[from] == 9 or bytes[from] == 10
 			or bytes[from] == 13
@@ -97,7 +97,7 @@ fn trim_text(text &String) String {
 		from += 1
 	}
 	while (
-		to > from
+		to.to_int_wrapping() > from
 		and (
 			bytes[to - 1] == 32 or bytes[to - 1] == 9 or bytes[to - 1] == 10
 			or bytes[to - 1] == 13
@@ -105,7 +105,7 @@ fn trim_text(text &String) String {
 	) {
 		to -= 1
 	}
-	return text.slice(from, to)
+	return text.slice(from.to_uint64_wrapping(), to)
 }
 
 fn new_entry(
@@ -232,7 +232,7 @@ fn name_coverage(tokens &List[String], e &Entry) Int {
 	for w in e.words {
 		if tokens.contains(w) { covered += 1 }
 	}
-	return 15 * covered - 10 * (e.words.length() - covered)
+	return 15 * covered - 10 * (e.words.length().to_int_wrapping() - covered)
 }
 
 fn compare_matches(a, b &GuideMatch) Int {
@@ -280,7 +280,10 @@ export fn guide_search(
 		}
 
 		// A partial match must hinge on a name or module word, never on prose alone.
-		if matched == 0 or matched < best or (matched < tokens.length() and strong == 0) {
+		if (
+			matched == 0 or matched < best
+			or (matched < tokens.length().to_int_wrapping() and strong == 0)
+		) {
 			continue
 		}
 
@@ -290,7 +293,7 @@ export fn guide_search(
 		}
 
 		cap := if e.name.length() < 9 { e.name.length() } else { 9 }
-		total = total * 10 + name_coverage(tokens, e) - cap
+		total = total * 10 + name_coverage(tokens, e) - cap.to_int_wrapping()
 		matches.append(GuideMatch(
 			e.module.clone(), e.name.clone(), e.kind.clone(), e.signature.clone(),
 			first_line(e.doc, 120), f"{short_name(e.module)}.{bare(e.name)}",
@@ -304,7 +307,7 @@ export fn guide_search(
 	var kept = List[GuideMatch]()
 
 	for m in matches {
-		if kept.length() >= limit { break }
+		if kept.length().to_int_wrapping() >= limit { break }
 
 		var seen = false
 		for k in kept {
@@ -366,5 +369,9 @@ export fn library_matches(
 	}
 
 	library.sort((a, b) => a.rank - b.rank)
-	return if library.length() > limit { library.take(limit) } else { library }
+	return if library.length().to_int_wrapping() > limit {
+		library.take(limit.to_uint64_wrapping())
+	} else {
+		library
+	}
 }

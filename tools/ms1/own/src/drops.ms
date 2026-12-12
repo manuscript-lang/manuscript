@@ -39,7 +39,9 @@ import (
 // another owner, and not a loop name), and a parameter only when taken with `move`.
 // Interface locals always own their heap box even when they view another owner's data.
 fn owns(hir &HirModule, func &HirFunc, flow &Flow, facts &Facts, local Int) Bool {
-	if local < func.local_is_ptr.length() and func.local_is_ptr[local] { return false }
+	if local < func.local_is_ptr.length().to_int_wrapping() and func.local_is_ptr[local] {
+		return false
+	}
 
 	lty := func.local_types[local]
 	iface := is_struct_ty(lty) and hir.structs[struct_idx(lty)].is_iface
@@ -47,7 +49,7 @@ fn owns(hir &HirModule, func &HirFunc, flow &Flow, facts &Facts, local Int) Bool
 	owns_view_storage := (
 		iface or flow.owns_self.contains(lid) or flow.err_only_locals.contains(lid)
 	)
-	fn_local := is_fn_ty(lty) and local >= func.param_names.length()
+	fn_local := is_fn_ty(lty) and local >= func.param_names.length().to_int_wrapping()
 	if (
 		(flow.copies[local] and not fn_local)
 		or (not owns_view_storage and facts.alias[local].to_int() != local)
@@ -64,11 +66,17 @@ fn owns(hir &HirModule, func &HirFunc, flow &Flow, facts &Facts, local Int) Bool
 		return false
 	}
 
-	if local < func.param_names.length() {
-		if local < func.param_is_var.length() and func.param_is_var[local] {
+	if local < func.param_names.length().to_int_wrapping() {
+		if (
+			local < func.param_is_var.length().to_int_wrapping()
+			and func.param_is_var[local]
+		) {
 			return false
 		}
-		return local < func.param_modes.length() and func.param_modes[local] == 1
+		return (
+			local < func.param_modes.length().to_int_wrapping()
+			and func.param_modes[local] == 1
+		)
 	}
 
 	return true
@@ -121,9 +129,9 @@ fn intern_place(
 
 fn any_flagged_below(flow &Flow, flagged &List[Bool], place UInt32) Bool {
 	idx := place.to_int()
-	if idx < flagged.length() and flagged[idx] { return true }
+	if idx < flagged.length().to_int_wrapping() and flagged[idx] { return true }
 
-	if idx < flow.places.children.length() {
+	if idx < flow.places.children.length().to_int_wrapping() {
 		for child in flow.places.children[idx] {
 			if any_flagged_below(flow, flagged, child) { return true }
 		}
@@ -138,8 +146,8 @@ fn is_flagged_place(
 
 	while at != NO_PLACE {
 		idx := at.to_int()
-		if idx < flagged.length() and flagged[idx] { return true }
-		if idx >= place_parent.length() { break }
+		if idx < flagged.length().to_int_wrapping() and flagged[idx] { return true }
+		if idx >= place_parent.length().to_int_wrapping() { break }
 
 		at = place_parent[idx]
 	}
@@ -173,7 +181,7 @@ fn plan_close_field(
 		if pst == ST_MOVED or pst == ST_UNINIT {
 			skips.append(field_stmt)
 		} else if pst == ST_MAYBE {
-			flagged[parent_place.to_int()] = true
+			flagged[parent_place.to_int().to_uint64_wrapping()] = true
 			conds[field_stmt] = parent_place
 		}
 
@@ -190,7 +198,7 @@ fn plan_close_field(
 	if cst == ST_LIVE and not partly_moved(flow, state, child) { return true }
 
 	if cst == ST_MAYBE and all_below(flow, state, child, ST_MAYBE) {
-		flagged[child.to_int()] = true
+		flagged[child.to_int().to_uint64_wrapping()] = true
 		conds[field_stmt] = child
 		return true
 	}
@@ -265,7 +273,7 @@ fn plan_close_place(
 	if st == ST_LIVE and not partly_moved(flow, state, place) { return }
 
 	if st == ST_MAYBE and all_below(flow, state, place, ST_MAYBE) {
-		flagged[place.to_int()] = true
+		flagged[place.to_int().to_uint64_wrapping()] = true
 		conds[stmt] = place
 		return
 	}
@@ -288,7 +296,7 @@ fn is_move_close_stmt(hir &HirModule, stmt UInt32) Bool {
 	if expr == HIR_NONE or hir.tag(expr) != HK_CALL { return false }
 
 	callee := hir.lhs(expr).to_int()
-	if callee >= hir.funcs.length() { return false }
+	if callee >= hir.funcs.length().to_int_wrapping() { return false }
 
 	cf := hir.funcs[callee]
 	if cf.name.starts_with("__struct_close_") { return false }
@@ -318,7 +326,7 @@ fn plan_drop_place(
 	}
 
 	if st == ST_MAYBE and all_below(flow, state, place, ST_MAYBE) {
-		flagged[place.to_int()] = true
+		flagged[place.to_int().to_uint64_wrapping()] = true
 		record_drop(DropSite(node, place, true), is_end, ends, sets)
 		return
 	}
@@ -330,15 +338,21 @@ fn plan_drop_place(
 	st_info := hir.structs[struct_idx(inner)]
 	if st_info.is_iface or st_info.is_word { return }
 
-	var fi = st_info.field_types.length() - 1
+	var fi = st_info.field_types.length().to_int_wrapping() - 1
 
 	while fi >= 0 {
-		if fi < st_info.field_is_ptr.length() and st_info.field_is_ptr[fi] {
+		if (
+			fi < st_info.field_is_ptr.length().to_int_wrapping()
+			and st_info.field_is_ptr[fi]
+		) {
 			fi -= 1
 			continue
 		}
 
-		if fi < st_info.field_borrows.length() and st_info.field_borrows[fi] {
+		if (
+			fi < st_info.field_borrows.length().to_int_wrapping()
+			and st_info.field_borrows[fi]
+		) {
 			fi -= 1
 			continue
 		}
@@ -355,7 +369,7 @@ fn plan_drop_place(
 
 		if child == NO_PLACE {
 			fp := intern_place(place_parent, place_field, place_index, place, fiu)
-			if st == ST_MAYBE { flagged[place.to_int()] = true }
+			if st == ST_MAYBE { flagged[place.to_int().to_uint64_wrapping()] = true }
 			record_drop(DropSite(node, fp, st == ST_MAYBE), is_end, ends, sets)
 		} else {
 			plan_drop_place(
@@ -372,7 +386,7 @@ fn field_place_type(hir &HirModule, flow &Flow, func &HirFunc, place UInt32) UIn
 	var chain = List[UInt32]()
 	var at = place
 
-	while at.to_int() < flow.places.parent.length() {
+	while at.to_int() < flow.places.parent.length().to_int_wrapping() {
 		p := flow.places.parent[at.to_int()]
 		if p == NO_PLACE { break }
 
@@ -381,10 +395,10 @@ fn field_place_type(hir &HirModule, flow &Flow, func &HirFunc, place UInt32) UIn
 	}
 
 	root := at.to_int()
-	if root >= func.local_types.length() { return TY_VOID }
+	if root >= func.local_types.length().to_int_wrapping() { return TY_VOID }
 
 	var cur_ty = func.local_types[root]
-	var ci = chain.length() - 1
+	var ci = chain.length().to_int_wrapping() - 1
 
 	while ci >= 0 {
 		if is_nullable_ty(cur_ty) { cur_ty = nullable_inner(cur_ty) }
@@ -392,7 +406,9 @@ fn field_place_type(hir &HirModule, flow &Flow, func &HirFunc, place UInt32) UIn
 
 		sid := struct_idx(cur_ty)
 		fi := chain[ci].to_int()
-		if fi >= hir.structs[sid].field_types.length() { return TY_VOID }
+		if fi >= hir.structs[sid].field_types.length().to_int_wrapping() {
+			return TY_VOID
+		}
 
 		cur_ty = hir.structs[sid].field_types[fi]
 		ci -= 1
@@ -407,7 +423,7 @@ fn may_park(hir &HirModule, parks &List[Bool], node UInt32) Bool {
 	if hir.tag(node) != HK_CALL { return true }
 
 	callee := hir.lhs(node).to_int()
-	return callee >= 0 and callee < parks.length() and parks[callee]
+	return callee >= 0 and callee < parks.length().to_int_wrapping() and parks[callee]
 }
 
 export fn plan_drops(
@@ -431,7 +447,7 @@ export fn plan_drops(
 	var moved = List[UInt32]()
 	var moved_at = List[UInt32]()
 
-	for b in 0..flow.blocks.length() {
+	for b in 0..flow.blocks.length().to_int_wrapping() {
 		if not facts.reachable[b] { continue }
 		if flow.blocks[b].events.is_empty() { continue }
 
@@ -463,7 +479,7 @@ export fn plan_drops(
 						)
 
 						if fresh or st == ST_MAYBE {
-							if st == ST_MAYBE { flagged[l] = true }
+							if st == ST_MAYBE { flagged[l.to_uint64_wrapping()] = true }
 							unwinds.append(
 								DropSite(
 									event.node, l.to_uint32() or 0, false
@@ -478,7 +494,8 @@ export fn plan_drops(
 
 			local := flow.places.root(event.place).to_int()
 			is_var_param := (
-				local < func.param_is_var.length() and func.param_is_var[local]
+				local < func.param_is_var.length().to_int_wrapping()
+				and func.param_is_var[local]
 			)
 			held := (
 				event.place.to_int() == local
@@ -518,7 +535,7 @@ export fn plan_drops(
 					hir, flow, state, event.node, event.place, flagged, skips, conds
 				)
 				if is_move_close_stmt(hir, event.node) {
-					state[local] = ST_MOVED
+					state[local.to_uint64_wrapping()] = ST_MOVED
 				}
 			}
 
@@ -553,7 +570,7 @@ export fn plan_drops(
 	var move_nodes = List[UInt32]()
 	var move_targets = Map[UInt32, UInt32]()
 
-	for i in 0..moved.length() {
+	for i in 0..moved.length().to_int_wrapping() {
 		if any_flagged_below(flow, flagged, moved[i]) {
 			move_nodes.append(moved_at[i])
 			move_targets[moved_at[i]] = moved[i]

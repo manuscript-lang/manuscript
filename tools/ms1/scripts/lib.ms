@@ -155,9 +155,11 @@ export fn use_stats_runtime() Int {
 		list := line.slice(prefix.length(), line.last_index_of("\"") or line.length())
 
 		for archive in list.split(separator) {
-			name := archive.slice(
-				(archive.last_index_of("/") or -1) + 1, archive.length()
-			)
+			var start UInt64 = 0
+			slash := archive.last_index_of("/")
+			if slash != null { start = slash + 1 }
+
+			name := archive.slice(start, archive.length())
 
 			if name.starts_with("libms_") {
 				archives.append(archive.clone())

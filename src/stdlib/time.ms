@@ -545,9 +545,7 @@ fn CalendarDate.to_json() JsonValue {
 // Converts this date to midnight (`00:00:00`) in `zone` (default `"UTC"`), using the
 // same zone rules as `from_calendar`.
 fn CalendarDate.to_timestamp(zone &String = "UTC") Timestamp! {
-	return from_calendar(
-		CalendarFields(year: self.year, month: self.month, day: self.day), zone
-	)
+	return from_calendar(self, zone)
 }
 
 fn date_out_of_range() Error {
@@ -694,14 +692,8 @@ export fn parse_timestamp(text &String) Timestamp! {
 	return time_parse_timestamp(text)
 }
 
-// The calendar fields `from_calendar` reads; the time of day defaults to midnight.
-export type CalendarFields {
-	// The year, 1 through 9999.
-	year Int
-	// The month, 1 (January) through 12.
-	month Int
-	// The day of the month, starting at 1.
-	day Int
+// A time of day; the fields default to midnight.
+export type TimeOfDay {
 	// The hour, 0 through 23.
 	hour Int = 0
 	// The minute, 0 through 59.
@@ -713,17 +705,20 @@ export type CalendarFields {
 }
 
 /*
-Builds a timestamp from calendar fields interpreted in a time zone (see `Timestamp.calendar` for zone names).
-Fields outside their calendar range, such as month 13 or February 30, return `ERANGE`; an unknown zone returns `EINVAL`.
+Builds a timestamp from a calendar date and a time of day (midnight by default) interpreted in a time zone (see `Timestamp.calendar` for zone names).
+Fields outside their calendar range, such as month 13, February 30, or hour 24, return `ERANGE`; an unknown zone returns `EINVAL`.
 A local time skipped or repeated by a daylight-saving change resolves to the earlier valid offset.
+`from_calendar(CalendarDate(year: 2024, month: 3, day: 10), "UTC", TimeOfDay(hour: 8, minute: 30))`
 */
-export fn from_calendar(fields &CalendarFields, zone &String) Timestamp! {
+export fn from_calendar(
+	date &CalendarDate, zone &String, time &TimeOfDay = TimeOfDay()
+) Timestamp! {
 	resolved := load(zone)?
 	local := time_local_from_calendar(LocalFields(
-		year: fields.year, month: fields.month, day: fields.day, hour: fields.hour,
-		minute: fields.minute, second: fields.second, nanosecond: fields.nanosecond
+		year: date.year, month: date.month, day: date.day, hour: time.hour,
+		minute: time.minute, second: time.second, nanosecond: time.nanosecond
 	))?
-	return time_from_local(local, fields.nanosecond, resolved.offset_for_local(local))
+	return time_from_local(local, time.nanosecond, resolved.offset_for_local(local))
 }
 
 // Returns the host's local time zone name, or `UTC` when it cannot be determined.

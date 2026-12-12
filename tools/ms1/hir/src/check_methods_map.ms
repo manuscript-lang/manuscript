@@ -74,14 +74,18 @@ export fn map_entry_struct_id(var cx &Checker, rty UInt32) UInt32 {
 		))
 		cx.struct_decl_nodes.append(AST_NONE)
 
-		mi := if bi < cx.struct_mod_ids.length() { cx.struct_mod_ids[bi] } else { -1 }
+		mi := if bi < cx.struct_mod_ids.length().to_int_wrapping() {
+			cx.struct_mod_ids[bi]
+		} else {
+			-1
+		}
 		cx.struct_mod_ids.append(mi)
 		cx.struct_method_decls.append([])
 		return esid
 	}
 
 	ename := f"MapEntry_{map_idx(rty)}"
-	for si in 0..cx.hir.structs.length() {
+	for si in 0..cx.hir.structs.length().to_int_wrapping() {
 		if cx.hir.structs[si].name == ename {
 			return si.to_uint32() or 0
 		}
@@ -212,8 +216,13 @@ export fn emit_map_method(
 
 		if mname == "for_each" {
 			val_is_var := (
-				is_fn_ty(fty) and fn_ty_idx(fty) < cx.hir.fn_sig_param_vars.length()
-				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)].length() >= 2
+				is_fn_ty(fty)
+				and fn_ty_idx(
+					fty
+				) < cx.hir.fn_sig_param_vars.length().to_int_wrapping()
+				and cx.hir.fn_sig_param_vars[
+					fn_ty_idx(fty)
+				].length() >= 2
 				and cx.hir.fn_sig_param_vars[fn_ty_idx(fty)][1]
 			)
 			var pre_stmts = [d_m, d_ks, d_fn, d_idx, d_len]

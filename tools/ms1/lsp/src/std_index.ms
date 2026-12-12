@@ -131,9 +131,12 @@ export fn prelude_path(path &String) Bool {
 	)
 }
 
-fn is_exported_at(
-	text &String, start Int
-) Bool => (start >= 7 and text.slice(start - 7, start) == "export ")
+fn is_exported_at(text &String, start Int) Bool => (
+	start >= 7
+	and text.slice(
+		(start - 7).to_uint64_wrapping(), start.to_uint64_wrapping()
+	) == "export "
+)
 
 // The types each alias of a union (`type Ordered = Int | String`) of the module stands
 // for.
@@ -144,7 +147,10 @@ fn union_members(ast &Ast, text &String) Map[String, List[String]] {
 		if ast.tag(decl) != NK_TYPE_ALIAS { continue }
 
 		span := ast.span(ast.rhs(decl))
-		shown := text.slice(span.start.to_int(), span.end.to_int())
+		shown := text.slice(
+			span.start.to_int().to_uint64_wrapping(),
+			span.end.to_int().to_uint64_wrapping()
+		)
 		if not shown.contains("|") { continue }
 
 		found[ast.strings.get(ast.lhs(decl)).clone()] = shown

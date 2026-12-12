@@ -18,7 +18,7 @@ export fn json_pretty[T Data](value &T) String! {
 // `value` as indented JSON for a place `depth` levels deep: every line after the first
 // is indented by two spaces for each level, so it can sit inside a larger document.
 export fn json_nested[T Data](value &T, depth Int) String! {
-	pad := "  ".repeat(depth)
+	pad := "  ".repeat(depth.to_uint64_wrapping())
 	return ok(json_pretty(value)?.replace("\n", "\n" + pad))
 }
 

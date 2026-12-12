@@ -171,7 +171,7 @@ fn Subprocess.stderr() ReadStream[Bytes] {
 // Waits for the child to exit and returns its exit status, or -1 for a child ended by a
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
-fn Subprocess.wait(timeout &Duration? = null) Int! {
+fn Subprocess.wait(timeout &Duration?) Int! {
 	return msstd_process_subprocess_wait(self.native, timeout)
 }
 

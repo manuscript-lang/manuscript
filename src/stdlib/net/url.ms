@@ -56,7 +56,7 @@ export type Url {
 
 // Decodes the query into entries in input order; a URL with no query has none. Fails
 // with EBADMSG on bad percent escapes and EOVERFLOW past `max_entries`.
-fn Url.query_entries(max_entries UInt? = null) List[QueryEntry]! {
+fn Url.query_entries(max_entries UInt?) List[QueryEntry]! {
 	query := self.query
 	if query == null { return ok(List[QueryEntry]()) }
 
@@ -234,7 +234,7 @@ export fn parse_url(text &String) Url! {
 }
 
 // Parses a query string, preserving duplicate keys and their input order.
-export fn parse_query(text &String, max_entries UInt? = null) List[QueryEntry]! {
+export fn parse_query(text &String, max_entries UInt?) List[QueryEntry]! {
 	limit := max_entries
 	data := text.view_bytes()
 	var entries = List[QueryEntry]()

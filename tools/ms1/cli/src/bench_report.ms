@@ -142,13 +142,13 @@ export fn measurement(raw &Bytes) JsonValue? {
 	n := raw.length()
 	var pos = 0
 
-	while pos < n {
+	while pos < n.to_int_wrapping() {
 		var end = pos
-		while end < n and raw[end] != 10 { end += 1 }
+		while end < n.to_int_wrapping() and raw[end] != 10 { end += 1 }
 
-		chunk := raw.slice(pos, end)
+		chunk := raw.slice(pos.to_uint64_wrapping(), end.to_uint64_wrapping())
 		line := if chunk.is_ok() { chunk.get().decode_utf8() or "" } else { "" }
-		pos = if end < n { end + 1 } else { n }
+		pos = if end < n.to_int_wrapping() { end + 1 } else { n.to_int_wrapping() }
 		if line.starts_with("MSBENCH ") {
 			found = line.slice(8, line.length())
 		}
@@ -216,7 +216,11 @@ fn BenchReport.json() String {
 		if row.status == "failed" { failed += 1 }
 	}
 
-	not_run := if self.completed { self.rows.length() - passed - failed } else { 0 }
+	not_run := if self.completed {
+		self.rows.length().to_int_wrapping() - passed - failed
+	} else {
+		0
+	}
 	entries := self.rows.map(
 		row => BenchEntry(
 			row.index, row.nanos, row.name.clone(), row.status.clone(),
@@ -229,8 +233,8 @@ fn BenchReport.json() String {
 			self.source_root.clone(),
 			entries,
 			TestSummary(
-				self.available, self.rows.length(), passed, failed, 0, not_run,
-				self.nanos
+				self.available, self.rows.length().to_int_wrapping(), passed, failed, 0,
+				not_run, self.nanos
 			),
 			self.completed,
 			self.exit_code,

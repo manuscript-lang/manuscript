@@ -33,7 +33,7 @@ GLOB_CHARACTERS := "*?[]{}()!"
 type GlobPatternSpec {
 	glob CompiledGlob
 	directories_only, absolute Bool
-	beyond CompiledGlob? = null
+	beyond CompiledGlob?
 }
 
 fn without_dot_segments(pattern &String) String {
