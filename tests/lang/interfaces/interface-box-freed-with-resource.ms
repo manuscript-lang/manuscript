@@ -2,8 +2,7 @@
 // conform: phase=run
 // A resource viewed as an interface leaves no box behind: the callee that consumes an
 // interface value frees its box, and a view of a resource a binding keeps frees only
-// the view's box (run with MS_FREE_AT_EXIT=1 and mimalloc stats to see the live block
-// count).
+// the view's box (run with MS_FREE_AT_EXIT=1 and count the blocks live at exit).
 import Closeable from "@std/core.ms"
 
 type Door {

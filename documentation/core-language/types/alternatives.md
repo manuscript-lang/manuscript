@@ -23,9 +23,7 @@ Enums are tagged and exhaustively matched.
 - Payload types are explicit, and payload fields have no defaults.
 - An `enum` body holds only case names with optional payload parameters. Fields belong in a `type`, and methods are receiver methods, `fn Enum.name(...)`.
 
-Migration from the old syntax: replace `type Choice { ... }` with `enum Choice { ... }` when its body declares cases, then remove `case` before each case name. The compiler rejects both old spellings with a diagnostic that names the new one. Constructors and exhaustive matching behave as before, and `type` still declares types.
-
-`enum` is a reserved word, so rename any existing identifier spelled `enum`. `case` is no longer reserved: `case`, `case(value Int)`, and a field `case Int` are ordinary names in their contexts.
+`enum` is a reserved word, so rename any existing identifier spelled `enum`. `case` is not reserved: `case`, `case(value Int)`, and a field `case Int` are ordinary names in their contexts.
 
 ## Construction and identity
 
