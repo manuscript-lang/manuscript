@@ -646,7 +646,7 @@ static const OptStep early_steps[] = {
     STEP(opt_unwind_sites),
     STEP_FN("opt_simplify", opt_simplify_func),
     STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_sortgen),
+    STEP(opt_closure_spec),
     STEP(opt_leafinline),
     STEP(opt_strip_depth),
     STEP(opt_remove_dead),

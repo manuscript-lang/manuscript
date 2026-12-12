@@ -443,7 +443,6 @@ MS_LIST_DEFINE(MirBlockList, mir_block_list, MirBlockData)
 typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT, ML_IMPORT } MirLinkage;
 typedef enum MirInline { MINL_AUTO, MINL_ALWAYS, MINL_NEVER } MirInline;
 typedef enum MirFuncKind { MFK_NORMAL, MFK_CLOSURE, MFK_METHOD } MirFuncKind;
-typedef enum MirSort { MSORT_NONE, MSORT_GENERIC, MSORT_SPECIALIZED } MirSort;
 
 typedef struct MirCaptureCloser {
   uint32_t capture, func;
@@ -515,7 +514,7 @@ typedef struct MirFunc {
   uint32_t nentry;
   MirFact *facts; /* set by the range pass, ascending by value; in the module arena */
   uint32_t nfacts;
-  uint8_t linkage, kind, inline_hint, sort; /* MirLinkage, MirFuncKind, MirInline, MirSort */
+  uint8_t linkage, kind, inline_hint; /* MirLinkage, MirFuncKind, MirInline */
   MirTy *captures; /* MFK_CLOSURE: in the module arena */
   uint32_t ncaptures;
   MirLoc loc;
@@ -608,14 +607,14 @@ MS_LIST_DEFINE(MirIfaceDefList, mir_iface_def_list, MirIfaceDef)
 
 typedef enum MirRole {
   MR_NONE, MR_BORROWS_ARGUMENT, MR_STRING_CONCAT,
-  MR_STRING_JOIN, MR_STRING_JOIN_GROW, MR_STRING_APPEND, MR_INT_TO_STRING, MR_LIST_SORTED, MR_RAW_SLOTS, MR_RAW_FREE,
-  MR_LIST_SORT_INTS, MR_LIST_SORTED_BY_DIFFERENCE, MR_STRING_EQ,
+  MR_STRING_JOIN, MR_STRING_JOIN_GROW, MR_STRING_APPEND, MR_INT_TO_STRING, MR_RAW_SLOTS, MR_RAW_FREE,
+  MR_STRING_EQ,
   MR_BYTES_APPEND, MR_BYTES_CONCAT, MR_BYTES_CONCAT_GROW, MR_VIEW_RESULT, MR_TAKES_DYING, MR_SHIELD_ENTER,
   MR_SHIELD_EXIT, MR_UNWINDING, MR_MAP_PROBE_INT, MR_MAP_PROBE_STR, MR_SET_PROBE_INT, MR_STRING_SLICE,
   MR_BYTES_READ_WORD, MR_BYTES_INDEX_OF_BYTE, MR_STRING_PARSE_INT, MR_STRING_CONTAINS,
   MR_STRING_STARTS_WITH, MR_STRING_ENDS_WITH, MR_STRING_COMPARE,
   MR_STRING_SCALAR_AT, MR_SET_PROBE_STR, MR_STRING_SCALAR_TEXT, MR_STRING_TO_BYTES,
-  MR_LIST_SORT_IN_PLACE, MR_BYTES_RESERVE,
+  MR_BYTES_RESERVE,
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 
