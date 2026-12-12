@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Bool, found Simd[Bool, 8] (in an if condition)",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 7,
+          "column": 10,
+          "offset": 170
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a vector operator takes two vectors of one type, found Simd[Int16, 8] and Simd[Int16, 4]; fill a vector with `Simd[T, N](fill: x)` for a single value",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 10,
+          "column": 13,
+          "offset": 200
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`/` is not defined on the lanes of Simd[Int, 4]",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 11,
+          "column": 13,
+          "offset": 214
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "bitwise << requires integer operands, found Simd[Int16, 8]; Float, Decimal and BigInt have no bitwise operators",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 12,
+          "column": 13,
+          "offset": 228
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/simd-operator-checks.ms:7:10: type: expected Bool, found Simd[Bool, 8] (in an if condition)\n   |\n 7 |     if a == a {\n   |          ^\n<DIR>/simd-operator-checks.ms:10:13: type: a vector operator takes two vectors of one type, found Simd[Int16, 8] and Simd[Int16, 4]; fill a vector with `Simd[T, N](fill: x)` for a single value\n    |\n 10 |     print(a + b)\n    |             ^\n<DIR>/simd-operator-checks.ms:11:13: type: `/` is not defined on the lanes of Simd[Int, 4]\n    |\n 11 |     print(x / x)\n    |             ^\n<DIR>/simd-operator-checks.ms:12:13: type: bitwise << requires integer operands, found Simd[Int16, 8]; Float, Decimal and BigInt have no bitwise operators\n    |\n 12 |     print(a << 2)\n    |             ^\n4 errors; fix them and re-run\n"
+    }
+  }
+}

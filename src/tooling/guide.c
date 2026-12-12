@@ -139,7 +139,7 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     return;
   }
   if (t->kind == MS_TYPE_ARRAY) {
-    ms_strbuild_append_text(out, "Array[");
+    ms_strbuild_append_text(out, t->simd ? "Simd[" : "Array[");
     type_text(g, out, t->result);
     ms_strbuild_printf(out, ", %u]", t->array_len);
     return;

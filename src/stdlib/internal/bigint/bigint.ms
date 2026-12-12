@@ -356,14 +356,6 @@ export fn msstd_bigint_inverse_mod(a, mod &BigInt) BigInt? {
 	return msstd_big_wrap(res)
 }
 
-export fn msstd_bigint_sign(hold a &BigInt) Int {
-	return msstd_big_sign(a)
-}
-
-export fn msstd_bigint_abs(hold a &BigInt) BigInt {
-	return msstd_big_abs(a)
-}
-
 export fn msstd_bigint_bit_not(hold a &BigInt) BigInt {
 	return -a - msstd_bigint_from_int(1)
 }

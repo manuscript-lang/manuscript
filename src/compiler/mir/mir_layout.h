@@ -47,8 +47,26 @@ enum {
   MIR_LEAF_U32,
   MIR_LEAF_F32, /* Float32: an f64 register, four bytes in memory */
   MIR_LEAF_PTR, /* MIR `ptr`: an address, one word in memory */
-  MIR_LEAF_COUNT
+  /* A SIMD register (`Simd[T, N]`): MIR_LEAF_VEC + lane kind * 8 + log2(lanes). Held in a vector register and in memory
+   * as its lanes one after another; a lane's register type is its memory type (a bool lane is an i1 register, a byte in memory). */
+  MIR_LEAF_VEC = 16,
+  MIR_LEAF_COUNT = MIR_LEAF_VEC + 7 * 8
 };
+
+/* The lane kinds of a vector leaf, in the order of their memory width. */
+typedef enum MirLaneKind { MIR_LANE_BOOL, MIR_LANE_I8, MIR_LANE_I16, MIR_LANE_I32, MIR_LANE_I64, MIR_LANE_F32, MIR_LANE_F64 } MirLaneKind;
+
+static inline bool mir_leaf_is_vec(MirLeaf leaf) { return leaf >= MIR_LEAF_VEC && leaf < MIR_LEAF_COUNT; }
+static inline MirLeaf mir_leaf_vec(MirLaneKind kind, uint32_t lanes) {
+  return (MirLeaf)(MIR_LEAF_VEC + (uint32_t)kind * 8 + (uint32_t)__builtin_ctz(lanes));
+}
+static inline MirLaneKind mir_leaf_lane_kind(MirLeaf leaf) { return (MirLaneKind)((leaf - MIR_LEAF_VEC) / 8); }
+static inline uint32_t mir_leaf_lanes(MirLeaf leaf) { return UINT32_C(1) << ((leaf - MIR_LEAF_VEC) % 8); }
+/* The bytes of one lane in memory. */
+static inline uint32_t mir_lane_bytes(MirLaneKind kind) {
+  static const uint8_t BYTES[] = {1, 1, 2, 4, 8, 4, 8};
+  return BYTES[kind];
+}
 
 /* Size and alignment of a leaf in memory. */
 uint32_t mir_leaf_size(MirLeaf leaf);

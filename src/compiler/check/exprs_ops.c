@@ -503,6 +503,37 @@ static MsTy none_comparison(Body *body, const MsExpr *expr) {
   return body_primitive(body, MS_BUILTIN_Bool);
 }
 
+/* `a + b`, `a == b` and the other operators on two vectors of one type work lane by lane, like the methods of the same
+ * meaning; a comparison gives the mask. NONE when the operator is not one of them. */
+static MsTy simd_operator(Body *body, const MsExpr *expr, MsTy left, MsTy right) {
+  const MsBinaryOp op = (MsBinaryOp)expr->op;
+  const MsTyTable *types = &body->program->types;
+  const bool compare = op >= MS_B_EQ && op <= MS_B_GE;
+  const bool arithmetic = op == MS_B_ADD || op == MS_B_SUB || op == MS_B_MUL || op == MS_B_DIV;
+  const bool bits = op == MS_B_BITAND || op == MS_B_BITOR || op == MS_B_BITXOR;
+  if (!compare && !arithmetic && !bits) return MS_TY_NONE;
+  const MsTy mask_args[2] = {body_primitive(body, MS_BUILTIN_Bool), ms_ty_args(types, left)[1]};
+  const MsName name = ms_ty_row(types, left)->name;
+  const MsTy mask = ms_ty_intern(&body->program->types, &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Simd, .args = mask_args, .arg_count = 2});
+  const MsTy result = compare ? mask : left;
+  if (left != right) {
+    if (!ms_ty_has_invalid(types, right) && !body->quiet) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "a vector operator takes two vectors of one type, found %T and %T; fill a vector with `Simd[T, N](fill: x)` for a single value", left, right);
+    }
+    return result;
+  }
+  const MsBuiltin lane = ms_ty_builtin(types, ms_ty_args(types, left)[0]);
+  const bool number = ms_builtin_is_int(lane) || ms_builtin_is_float(lane);
+  if (!(number || (bits && lane == MS_BUILTIN_Bool)) || (bits && ms_builtin_is_float(lane)) || (op == MS_B_DIV && !ms_builtin_is_float(lane))) {
+    if (!body->quiet) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "`%s` is not defined on the lanes of %T", ms_binary_str(op), left);
+    }
+    return result;
+  }
+  return result;
+}
+
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
   const MsBinaryOp op = (MsBinaryOp)expr->op;
   const MsTyTable *types = &body->program->types;
@@ -538,6 +569,8 @@ MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected) {
     ty = body_primitive(body, MS_BUILTIN_Bool);
   } else if (ms_ty_is_invalid(types, left) || ms_ty_is_invalid(types, right)) {
     ty = cmp ? body_primitive(body, MS_BUILTIN_Bool) : MS_TY_NONE;
+  } else if (ms_ty_is(types, left, MS_BUILTIN_Simd) && (ty = simd_operator(body, expr, left, right)) != MS_TY_NONE) {
+    /* typed above */
   } else if (op == MS_B_SHL || op == MS_B_SHR || op == MS_B_USHR) {
     const char *sym = ms_binary_str(op);
     if (bitwise_operand(body, expr, left, sym)) {

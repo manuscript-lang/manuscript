@@ -2,16 +2,9 @@ import (
 	ascii_alnum,
 	ascii_digit,
 	ascii_hex,
-	ascii_letter from "@std/internal/text/ascii.ms",
-	unicode_in_category,
-	unicode_is_alphabetic,
-	unicode_is_alphanumeric,
-	unicode_is_ascii,
-	unicode_is_control,
-	unicode_is_lowercase,
-	unicode_is_numeric,
-	unicode_is_uppercase,
-	unicode_is_whitespace from "@std/internal/text/unicode.ms",
+	ascii_letter,
+	ascii_space from "@std/internal/text/ascii.ms",
+	unicode_is_alphanumeric, unicode_props from "@std/internal/text/unicode.ms",
 )
 
 /*
@@ -24,7 +17,10 @@ Example: `is_alphabetic("é".scalar_at(0))` is true; no case mapping or normaliz
 // Tests the Unicode Alphabetic property, including alphabetic combining marks, not only
 // letter categories.
 export fn is_alphabetic(scalar Int) Bool {
-	return unicode_is_alphabetic(scalar)
+	if scalar >= 0 and scalar < 128 {
+		return ascii_letter(scalar)
+	}
+	return (unicode_props(scalar) / 8) % 2 != 0
 }
 
 // Tests Alphabetic or the Unicode numeric categories Nd, Nl and No.
@@ -35,35 +31,41 @@ export fn is_alphanumeric(scalar Int) Bool {
 // Tests numeric categories Nd, Nl and No, including fractions; this is broader than
 // decimal digits.
 export fn is_numeric(scalar Int) Bool {
-	return unicode_is_numeric(scalar)
+	if scalar >= 0 and scalar < 128 { return ascii_digit(scalar) }
+	return (unicode_props(scalar) / 16) % 2 != 0
 }
 
 // Tests the Unicode Lowercase property, including Other_Lowercase characters.
 export fn is_lowercase(scalar Int) Bool {
-	return unicode_is_lowercase(scalar)
+	if scalar >= 0 and scalar < 128 { return scalar >= 97 and scalar <= 122 }
+	return (unicode_props(scalar) / 32) % 2 != 0
 }
 
 // Tests the Unicode Uppercase property, including Other_Uppercase characters.
 export fn is_uppercase(scalar Int) Bool {
-	return unicode_is_uppercase(scalar)
+	if scalar >= 0 and scalar < 128 { return scalar >= 65 and scalar <= 90 }
+	return (unicode_props(scalar) / 64) % 2 != 0
 }
 
 // Tests the Unicode White_Space property; excludes the byte-order mark and zero-width
 // space.
 export fn is_whitespace(scalar Int) Bool {
-	return unicode_is_whitespace(scalar)
+	if scalar >= 0 and scalar < 128 {
+		return ascii_space(scalar)
+	}
+	return (unicode_props(scalar) / 128) % 2 != 0
 }
 
 // Tests Unicode control characters (general category Cc), excluding format characters
 // such as a zero-width joiner.
 export fn is_control(scalar Int) Bool {
-	return unicode_is_control(scalar)
+	return (scalar >= 0 and scalar < 32) or (scalar >= 127 and scalar < 160)
 }
 
 // Tests whether the scalar is in the ASCII range U+0000 through U+007F, including
 // controls.
 export fn is_ascii(scalar Int) Bool {
-	return unicode_is_ascii(scalar)
+	return scalar >= 0 and scalar < 128
 }
 
 // Reports whether the scalar is a decimal digit `0` to `9`.
@@ -88,15 +90,15 @@ export fn is_hex_digit(scalar Int) Bool {
 
 // Reports whether the scalar is punctuation (general category P).
 export fn is_punctuation(scalar Int) Bool {
-	return unicode_in_category(scalar, "P")
+	return unicode_props(scalar) % 2 != 0
 }
 
 // Reports whether the scalar is a symbol (general category S).
 export fn is_symbol(scalar Int) Bool {
-	return unicode_in_category(scalar, "S")
+	return (unicode_props(scalar) / 2) % 2 != 0
 }
 
 // Reports whether the scalar is a combining mark (general category M).
 export fn is_mark(scalar Int) Bool {
-	return unicode_in_category(scalar, "M")
+	return (unicode_props(scalar) / 4) % 2 != 0
 }

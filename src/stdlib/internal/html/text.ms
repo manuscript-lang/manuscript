@@ -162,10 +162,6 @@ export fn lower_scalars(text &String) String {
 	return out
 }
 
-export fn is_html_whitespace(b Int) Bool {
-	return is_space(b)
-}
-
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
 export fn valid_boundary(b &Bytes, pos UInt) Bool {
 	if pos >= b.length() { return true }

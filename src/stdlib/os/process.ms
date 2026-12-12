@@ -13,6 +13,7 @@ import (
 	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
+	ms_host_title,
 	msstd_process_kill,
 	msstd_process_resource_usage,
 	msstd_process_send_signal,
@@ -22,7 +23,7 @@ import (
 	msstd_process_subprocess_signal,
 	msstd_process_subprocess_wait,
 	msstd_process_watch_signals from "@std/internal/abi/process.ms",
-	msrt_args,
+	arguments_from,
 	msstd_process_change_directory,
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	CommandSpec,
@@ -30,7 +31,6 @@ import (
 	NativeSubprocess,
 	msstd_process_command_run,
 	msstd_process_command_spawn,
-	msstd_process_groups,
 	msstd_process_info,
 	msstd_process_initialize_groups,
 	msstd_process_replace,
@@ -40,9 +40,9 @@ import (
 	msstd_process_subprocess_max_resident,
 	msstd_process_subprocess_pid,
 	msstd_process_subprocess_stream_id,
-	msstd_process_title,
 	msstd_system_get_priority,
 	msstd_system_set_priority from "@std/internal/process/process.ms",
+	sys_groups from "@std/internal/process/sys.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -381,7 +381,7 @@ export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
 // Platforms that cannot read it return ENOTSUP.
 // ms: effect std.process.read
 export fn title() String! {
-	return msstd_process_title()
+	return ms_host_title()
 }
 
 // Sets the process title shown by tools such as `ps`. A title with NUL or newline
@@ -446,7 +446,7 @@ export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
 // Windows returns ENOTSUP.
 // ms: effect std.process.read
 export fn groups() List[UInt]! {
-	return msstd_process_groups()
+	return sys_groups()
 }
 
 // Returns kernel resource counters for this process: CPU times, peak resident size,
@@ -512,7 +512,7 @@ fn signal_code(signal Signal) Int {
 // native argv.
 // ms: effect std.env.read
 export fn args() List[String] {
-	return msrt_args()
+	return arguments_from(1)
 }
 
 // Returns the process's current working directory. An OS failure is returned as an

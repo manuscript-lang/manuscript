@@ -28,10 +28,6 @@ export type NativeTerminalSize {
 	columns, rows UInt
 }
 
-fn msstd_terminal_tty_bits() Int {
-	return ms_host_tty_bits()
-}
-
 export fn msstd_io_redirect_null(which Int) Void! {
 	if which < 0 or which >= 3 {
 		return error(invalid_input())
@@ -76,7 +72,7 @@ fn color_depth(win Bool, term, colorterm &String, has_colorterm Bool) Int {
 }
 
 export fn msstd_terminal_capabilities() NativeTerminalCapabilities {
-	bits := msstd_terminal_tty_bits()
+	bits := ms_host_tty_bits()
 	in_tty := (bits & 1) != 0
 	out_tty := (bits & 2) != 0
 	err_tty := (bits & 4) != 0

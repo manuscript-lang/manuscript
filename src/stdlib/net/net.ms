@@ -59,7 +59,7 @@ import (
 	net_datagram_send,
 	net_listen,
 	net_listen_unix,
-	net_lookup from "@std/internal/net/rt.ms",
+	net_lookup_family from "@std/internal/net/rt.ms",
 	tls_accept,
 	tls_connect,
 	tls_info_of,
@@ -458,7 +458,7 @@ System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SI
 // ms: effect std.net.connect
 export fn lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
 	net := msstd_net_network()
-	return net_lookup(net, name, options.max_records, options.timeout)
+	return net_lookup_family(net, name, 0, options.max_records, options.timeout)
 }
 
 // Performs one buffered HTTP request and returns the status, headers, and complete

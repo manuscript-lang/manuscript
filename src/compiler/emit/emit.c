@@ -22,7 +22,21 @@ static const EmitLeafKind LEAF_KINDS[MIR_LEAF_COUNT] = {
     [MIR_LEAF_PTR] = {"ptr", "ptr", EMIT_SAME},
 };
 
-const EmitLeafKind *emit_leaf_kind(MirLeaf leaf) { return &LEAF_KINDS[leaf < MIR_LEAF_COUNT ? leaf : MIR_LEAF_I64]; }
+/* A vector leaf is its LLVM vector type in a register and in memory; a bool lane is an i1 in a register and a byte in memory. */
+#define VEC_LANES(K, REG, MEM, W) \
+  [(K) * 8 + 1] = {"<2 x " REG ">", "<2 x " MEM ">", W},   [(K) * 8 + 2] = {"<4 x " REG ">", "<4 x " MEM ">", W}, \
+  [(K) * 8 + 3] = {"<8 x " REG ">", "<8 x " MEM ">", W},   [(K) * 8 + 4] = {"<16 x " REG ">", "<16 x " MEM ">", W}, \
+  [(K) * 8 + 5] = {"<32 x " REG ">", "<32 x " MEM ">", W}, [(K) * 8 + 6] = {"<64 x " REG ">", "<64 x " MEM ">", W}
+static const EmitLeafKind VEC_KINDS[MIR_LEAF_COUNT - MIR_LEAF_VEC] = {
+    VEC_LANES(MIR_LANE_BOOL, "i1", "i8", EMIT_VBOOL), VEC_LANES(MIR_LANE_I8, "i8", "i8", EMIT_SAME),
+    VEC_LANES(MIR_LANE_I16, "i16", "i16", EMIT_SAME), VEC_LANES(MIR_LANE_I32, "i32", "i32", EMIT_SAME),
+    VEC_LANES(MIR_LANE_I64, "i64", "i64", EMIT_SAME), VEC_LANES(MIR_LANE_F32, "float", "float", EMIT_SAME),
+    VEC_LANES(MIR_LANE_F64, "double", "double", EMIT_SAME)};
+
+const EmitLeafKind *emit_leaf_kind(MirLeaf leaf) {
+  if (mir_leaf_is_vec(leaf)) return &VEC_KINDS[leaf - MIR_LEAF_VEC];
+  return &LEAF_KINDS[leaf < MIR_LEAF_COUNT ? leaf : MIR_LEAF_I64];
+}
 const char *emit_leaf_type(MirLeaf leaf) { return emit_leaf_kind(leaf)->reg; }
 
 const char *emit_value_register_type(EmitCx *cx, MirValue value) {

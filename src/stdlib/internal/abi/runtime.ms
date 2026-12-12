@@ -49,6 +49,16 @@ export extern fn msrt_list_insert[T](var list &List[T], index UInt, move value T
 // Replaces the element at `index` of `list` with `value`, which `list` takes.
 export extern fn msrt_list_set[T](var list &List[T], index UInt, move value T) Void
 
+// Reads the lanes of a vector from the elements of `list` at `index`; the compiler
+// checks the range first.
+export extern fn msrt_list_load[T, N](list List[T], index UInt) Simd[T, N]
+
+// Writes the lanes of a vector over the elements of `list` at `index`; the compiler
+// checks the range first.
+export extern fn msrt_list_store[T, N](
+	var list &List[T], index UInt, lanes Simd[T, N]
+) Void
+
 // Replaces the element at `index` of `list` with `value` and returns the old element.
 export extern fn msrt_list_replace[T](var list &List[T], index UInt, move value T) T
 

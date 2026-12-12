@@ -13,10 +13,6 @@ export type Tok {
 	kind, text String
 }
 
-fn count_lines(text &String) UInt {
-	return text.count("\n")
-}
-
 // Whether the scalar that starts at byte `at` is a space, tab or line break.
 fn is_blank_at(text &String, at UInt) Bool {
 	code := text.scalar_at(at, -1)
@@ -98,11 +94,11 @@ export fn tokenize(source &String) List[Token]! {
 		act := read_action(pieces, index)
 		if not act.closed {
 			return error(syntax_error(
-				line: line + count_lines(text), reason: "unterminated action"
+				line: line + text.count("\n"), reason: "unterminated action"
 			))
 		}
 
-		action_line := line + count_lines(literal)
+		action_line := line + literal.count("\n")
 		marks := trim_markers(act.raw)
 		if marks.before { text = text.trim_end().clone() }
 		trim_next = marks.after
@@ -116,7 +112,7 @@ export fn tokenize(source &String) List[Token]! {
 				)
 			)
 		}
-		line = action_line + count_lines(act.raw)
+		line = action_line + act.raw.count("\n")
 		literal = act.tail
 	}
 

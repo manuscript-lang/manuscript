@@ -90,7 +90,18 @@ static bool lower_array_owned(const MirModule *module, MirTy elem) {
   return !mir_is_scalar(module, elem) && !mir_is_c_struct(module, elem);
 }
 
+/* `Simd[T, N]` is one register: `N` lanes of the MIR type of `T`. */
+static MirTy lower_simd(Lower *cx, MsTy ty) {
+  const MsTyTable *types = &cx->program->types;
+  const MsTy *args = ms_ty_args(types, ty);
+  const MirTy elem = lower_type(cx, NULL, args[0]);
+  const MirTy vec = mir_ty_vec(cx->module, elem, ms_ty_row(types, args[1])->def);
+  lower_ty_map_put(&cx->types, ty, vec);
+  return vec;
+}
+
 static MirTy lower_record(Lower *cx, MsTy ty) {
+  if (ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Simd)) return lower_simd(cx, ty);
   uint32_t len = 0;
   MsTy elem = MS_TY_NONE;
   const bool array = ms_ty_array(&cx->program->types, ty, &len, &elem);

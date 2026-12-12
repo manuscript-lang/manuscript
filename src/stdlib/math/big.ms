@@ -82,7 +82,7 @@ fn BigRat.sign() Int {
 
 // Reports whether the denominator is 1, so the value is a whole number.
 fn BigRat.is_integer() Bool {
-	return self.den.compare(big(1)) == 0
+	return self.den.compare(big_int_of_int(1)) == 0
 }
 
 // Returns -1, 0 or 1 as this value is less than, equal to or greater than `other`.
@@ -137,8 +137,8 @@ fn BigRat.truncate() BigInt {
 
 // Rounds to the nearest integer; an exact tie rounds away from zero.
 fn BigRat.round() BigInt {
-	twice := self.num.abs() * big(2) + self.den
-	magnitude := twice / (self.den * big(2))
+	twice := self.num.abs() * big_int_of_int(2) + self.den
+	magnitude := twice / (self.den * big_int_of_int(2))
 	if self.num.sign() < 0 { return -magnitude }
 
 	return magnitude
@@ -156,11 +156,11 @@ fn BigRat.to_float() Float? {
 fn BigRat.to_fixed(digits UInt) String! {
 	scaled := self.num.abs() * pow10(signed(digits))
 	var quotient = scaled / self.den
-	twice := (scaled % self.den) * big(2)
+	twice := (scaled % self.den) * big_int_of_int(2)
 	order := twice.compare(self.den)
-	odd := quotient.bit_and(big(1)).sign() != 0
+	odd := quotient.bit_and(big_int_of_int(1)).sign() != 0
 	if order > 0 or order == 0 and odd {
-		quotient += big(1)
+		quotient += big_int_of_int(1)
 	}
 
 	var text = quotient.to_string()
@@ -188,19 +188,21 @@ export fn rat(numerator, denominator &BigInt) BigRat! {
 	if denominator.sign() == 0 {
 		return error(Error("bigrat: invalid input", kind: "EINVAL"))
 	}
-	if numerator.sign() == 0 { return ok(BigRat(num: big(0), den: big(1))) }
+	if numerator.sign() == 0 {
+		return ok(BigRat(num: big_int_of_int(0), den: big_int_of_int(1)))
+	}
 
 	return ok(reduced(numerator, denominator))
 }
 
 // Returns the integer `value` as a fraction.
 export fn rat_of_int(value Int) BigRat {
-	return BigRat(num: big(value), den: big(1))
+	return BigRat(num: big_int_of_int(value), den: big_int_of_int(1))
 }
 
 // Returns an integer as a fraction.
 export fn rat_of_big_int(value &BigInt) BigRat {
-	return BigRat(num: value.clone(), den: big(1))
+	return BigRat(num: value.clone(), den: big_int_of_int(1))
 }
 
 // Returns the exact value of a Float as a fraction: 1/2 for 0.5, and
@@ -212,14 +214,16 @@ export fn rat_of_float(value Float) BigRat? {
 
 	parts := frexp(value)
 	mantissa := ldexp(parts.fraction, 53).truncate_to_int() or 0
-	return rat_of_binary(big(mantissa), parts.exponent - 53)
+	return rat_of_binary(big_int_of_int(mantissa), parts.exponent - 53)
 }
 
 // Returns the exact value `mantissa * 2^exponent`. A result needing more than 16777216
 // bits faults.
 export fn rat_of_binary(mantissa &BigInt, exponent Int) BigRat {
-	if exponent >= 0 { return BigRat(num: shl(mantissa, exponent), den: big(1)) }
-	return reduced(mantissa.clone(), shl(big(1), -exponent))
+	if exponent >= 0 {
+		return BigRat(num: shl(mantissa, exponent), den: big_int_of_int(1))
+	}
+	return reduced(mantissa.clone(), shl(big_int_of_int(1), -exponent))
 }
 
 fn parse_digits(text &String) BigInt! {
@@ -282,7 +286,9 @@ fn parse_decimal(text &String) BigRat! {
 	digits := fraction_digits(point)?
 	numerator := parse_digits(point.join(""))?
 	scale := digits - exponent
-	if scale <= 0 { return ok(BigRat(num: numerator * pow10(-scale), den: big(1))) }
+	if scale <= 0 {
+		return ok(BigRat(num: numerator * pow10(-scale), den: big_int_of_int(1)))
+	}
 
 	return rat(numerator, pow10(scale))
 }
@@ -423,7 +429,7 @@ fn BigFloat.sqrt() BigFloat! {
 	}
 
 	scaled := shl(self.mant, padding)
-	root := scaled.sqrt().get_or(big(0))
+	root := scaled.sqrt().get_or(big_int_of_int(0))
 	sticky := (root * root).compare(scaled) != 0
 	return ok(
 		make(
@@ -515,7 +521,7 @@ export fn big_float_of_big_int(value &BigInt, precision Int) BigFloat {
 // Returns `value` rounded to `precision` bits; a precision outside 1 through 1000000 is
 // a fault.
 export fn big_float_of_int(value, precision Int) BigFloat {
-	return big_float_of_big_int(big(value), precision)
+	return big_float_of_big_int(big_int_of_int(value), precision)
 }
 
 // Returns a Float rounded to `precision` bits (exact when precision is at least 53), or
@@ -527,7 +533,9 @@ export fn big_float_of_float(value Float, precision Int) BigFloat? {
 
 	parts := frexp(value)
 	mantissa := ldexp(parts.fraction, 53).truncate_to_int() or 0
-	return make(round_to(big(mantissa), parts.exponent - 53, false, bits), bits)
+	return make(
+		round_to(big_int_of_int(mantissa), parts.exponent - 53, false, bits), bits
+	)
 }
 
 // Returns the rational rounded once to `precision` bits.
@@ -576,7 +584,7 @@ fn absorb(leading &BigInt, exp, nudge, prec Int) Binary {
 		low = exp - padding
 	}
 
-	tilted := shl(widened, 2) + big(nudge)
+	tilted := shl(widened, 2) + big_int_of_int(nudge)
 	return round_to(tilted, low - 2, false, prec)
 }
 
@@ -584,10 +592,6 @@ fn absorb(leading &BigInt, exp, nudge, prec Int) Binary {
 type Binary {
 	mant BigInt
 	exp Int
-}
-
-fn big(value Int) BigInt {
-	return big_int_of_int(value)
 }
 
 fn parse_big(text &String) BigInt? {

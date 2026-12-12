@@ -14,31 +14,35 @@ import (
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	ms_aes_open, ms_aes_seal, ms_aes_stream from "@std/internal/abi/crypto.ms",
-	AES_CBC, AES_CTR from "@std/internal/abi/types.ms",
-	crypto_ecdh_shared_secret,
-	crypto_ecdsa_generate,
-	crypto_ecdsa_sign,
-	crypto_ecdsa_verify,
-	crypto_public_key,
-	crypto_public_key_der,
-	crypto_rsa_decrypt,
-	crypto_rsa_encrypt,
-	crypto_rsa_generate,
-	crypto_rsa_sign,
-	crypto_rsa_sign_pss,
-	crypto_rsa_verify,
-	crypto_rsa_verify_pss,
-	crypto_sign,
-	crypto_verify from "@std/internal/crypto/asym.ms",
+	ms_aes_open,
+	ms_aes_seal,
+	ms_aes_stream,
+	ms_crypto_equal,
+	ms_crypto_hkdf,
+	ms_crypto_hmac,
+	ms_crypto_pbkdf2,
+	ms_ec_generate,
+	ms_ecdh,
+	ms_ed25519_public,
+	ms_ed25519_sign,
+	ms_ed25519_verify,
+	ms_pk_public_der,
+	ms_pk_sign,
+	ms_pk_verify,
+	ms_rsa_decrypt,
+	ms_rsa_encrypt,
+	ms_rsa_generate from "@std/internal/abi/crypto.ms",
+	AES_CBC,
+	AES_CTR,
+	PK_ECDSA,
+	PK_RSA_PKCS1,
+	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	CryptoHasher,
-	crypto_constant_time_equal,
-	crypto_derive_key,
+	alg_index,
 	crypto_digest,
 	crypto_hasher_new,
-	crypto_hkdf,
-	crypto_hmac,
-	crypto_hmac_hasher_new from "@std/internal/crypto/crypto.ms",
+	crypto_hmac_hasher_new,
+	curve_index from "@std/internal/crypto/crypto.ms",
 )
 
 type DigestHasher {
@@ -61,7 +65,7 @@ fn var DigestHasher.finish() Bytes {
 // on their contents. Different lengths are unequal, and the length itself is not
 // hidden. Use it to compare secrets such as MACs and tokens instead of `==`.
 export fn constant_time_equal(left, right &Bytes) Bool {
-	return crypto_constant_time_equal(left, right)
+	return ms_crypto_equal(left, right)
 }
 
 // Returns `left` if `choice` is 1 and `right` if it is 0, without branching on
@@ -110,7 +114,7 @@ export fn open(key, nonce, ciphertext, associated_data &Bytes) Bytes! {
 // Derives the Ed25519 public key (32 bytes) for a 32-byte private seed. A seed of any
 // other length returns EINVAL.
 export fn public_key(seed &Bytes) Bytes! {
-	return crypto_public_key(seed)
+	return ms_ed25519_public(seed)
 }
 
 // Encrypts and authenticates plaintext with AES-GCM using a 16, 24 or 32-byte key and
@@ -124,13 +128,13 @@ export fn seal(key, nonce, plaintext, associated_data &Bytes) Bytes! {
 // Signs data with a 32-byte Ed25519 private seed and returns the 64-byte signature. A
 // seed of any other length returns EINVAL.
 export fn sign(seed, data &Bytes) Bytes! {
-	return crypto_sign(seed, data)
+	return ms_ed25519_sign(seed, data)
 }
 
 // Reports whether `signature` is a valid Ed25519 signature of `data` under the 32-byte
 // public key. A malformed key or signature gives `false`.
 export fn verify(key, data, signature &Bytes) Bool {
-	return crypto_verify(key, data, signature)
+	return ms_ed25519_verify(key, data, signature)
 }
 
 // Selects an elliptic curve for ECDSA and ECDH keys.
@@ -189,20 +193,20 @@ export fn aes_cbc_decrypt(key, iv, ciphertext &Bytes) Bytes! {
 // Generates an elliptic-curve private key on `curve` (usable for ECDSA and ECDH) and
 // returns it as PKCS#8 DER bytes.
 export fn ec_generate(curve Curve) Bytes! {
-	return crypto_ecdsa_generate(curve)
+	return ms_ec_generate(curve_index(curve))
 }
 
 // Returns the PKIX (SubjectPublicKeyInfo) DER public key for a PKCS#8 DER private key.
 // Works for ECDSA, X25519, Ed25519 and RSA private keys; other input returns EINVAL.
 export fn public_key_der(private_key &Bytes) Bytes! {
-	return crypto_public_key_der(private_key)
+	return ms_pk_public_der(private_key)
 }
 
 // Signs the digest of data with an ECDSA private key (PKCS#8 DER) and returns an ASN.1
 // DER signature. A key that is not an ECDSA key, such as an X25519 or RSA key, returns
 // EINVAL.
 export fn ecdsa_sign(private_key &Bytes, hash HashAlgorithm, data &Bytes) Bytes! {
-	return crypto_ecdsa_sign(private_key, hash, data)
+	return ms_pk_sign(PK_ECDSA, private_key, alg_index(hash), data)
 }
 
 // Reports whether an ASN.1 DER ECDSA signature is valid for `data` under a PKIX DER
@@ -211,26 +215,26 @@ export fn ecdsa_sign(private_key &Bytes, hash HashAlgorithm, data &Bytes) Bytes!
 export fn ecdsa_verify(
 	public_key &Bytes, hash HashAlgorithm, data, signature &Bytes
 ) Bool {
-	return crypto_ecdsa_verify(public_key, hash, data, signature)
+	return ms_pk_verify(PK_ECDSA, public_key, alg_index(hash), data, signature)
 }
 
 // Computes the shared secret between a PKCS#8 DER private key and a PKIX DER public
 // key. Both keys must use the same curve (P-256, P-384, P-521 or X25519), or the call
 // returns EINVAL.
 export fn ecdh_shared_secret(private_key, peer_public_key &Bytes) Bytes! {
-	return crypto_ecdh_shared_secret(private_key, peer_public_key)
+	return ms_ecdh(private_key, peer_public_key)
 }
 
 // Generates an RSA private key of `bits` (2048 through 8192) as PKCS#8 DER bytes. Other
 // sizes return EINVAL.
 export fn rsa_generate(bits Int) Bytes! {
-	return crypto_rsa_generate(bits)
+	return ms_rsa_generate(bits)
 }
 
 // Signs the digest of data with RSASSA-PKCS1-v1_5 using a PKCS#8 DER RSA private key.
 // A key that is not an RSA key returns EINVAL.
 export fn rsa_sign(private_key &Bytes, hash HashAlgorithm, data &Bytes) Bytes! {
-	return crypto_rsa_sign(private_key, hash, data)
+	return ms_pk_sign(PK_RSA_PKCS1, private_key, alg_index(hash), data)
 }
 
 // Reports whether an RSASSA-PKCS1-v1_5 signature is valid for `data` under a PKIX DER
@@ -238,12 +242,12 @@ export fn rsa_sign(private_key &Bytes, hash HashAlgorithm, data &Bytes) Bytes! {
 export fn rsa_verify(
 	public_key &Bytes, hash HashAlgorithm, data, signature &Bytes
 ) Bool {
-	return crypto_rsa_verify(public_key, hash, data, signature)
+	return ms_pk_verify(PK_RSA_PKCS1, public_key, alg_index(hash), data, signature)
 }
 
 // Signs the digest of data with RSASSA-PSS (salt length equal to the digest size).
 export fn rsa_sign_pss(private_key &Bytes, hash HashAlgorithm, data &Bytes) Bytes! {
-	return crypto_rsa_sign_pss(private_key, hash, data)
+	return ms_pk_sign(PK_RSA_PSS, private_key, alg_index(hash), data)
 }
 
 // Reports whether an RSASSA-PSS signature produced with a digest-sized salt is valid
@@ -251,14 +255,14 @@ export fn rsa_sign_pss(private_key &Bytes, hash HashAlgorithm, data &Bytes) Byte
 export fn rsa_verify_pss(
 	public_key &Bytes, hash HashAlgorithm, data, signature &Bytes
 ) Bool {
-	return crypto_rsa_verify_pss(public_key, hash, data, signature)
+	return ms_pk_verify(PK_RSA_PSS, public_key, alg_index(hash), data, signature)
 }
 
 // Encrypts a short message with RSA-OAEP using the given hash and a PKIX DER public
 // key. A message too long for the key size, or a key that is not an RSA key, returns
 // EINVAL.
 export fn rsa_encrypt(public_key &Bytes, hash HashAlgorithm, message &Bytes) Bytes! {
-	return crypto_rsa_encrypt(public_key, hash, message)
+	return ms_rsa_encrypt(public_key, alg_index(hash), message)
 }
 
 // Decrypts an RSA-OAEP message with a PKCS#8 DER private key and the `hash` used to
@@ -267,7 +271,7 @@ export fn rsa_encrypt(public_key &Bytes, hash HashAlgorithm, message &Bytes) Byt
 export fn rsa_decrypt(
 	private_key &Bytes, hash HashAlgorithm, ciphertext &Bytes
 ) Bytes! {
-	return crypto_rsa_decrypt(private_key, hash, ciphertext)
+	return ms_rsa_decrypt(private_key, alg_index(hash), ciphertext)
 }
 
 // Selects a supported hash algorithm for digests, HMAC, PBKDF2 and HKDF. Md5 and Sha1
@@ -311,14 +315,17 @@ fn HashAlgorithm.digest(data &Bytes) Bytes {
 // print(mac.length())
 // ```
 fn HashAlgorithm.hmac(key, data &Bytes) Bytes! {
-	return crypto_hmac(self, key, data)
+	return ms_crypto_hmac(alg_index(self), key, data)
 }
 
 // Derives a key of `length` bytes with PBKDF2-HMAC using this algorithm and the given
 // iteration count. Returns EINVAL for zero iterations or a length outside
 // 1 through 1048576.
 fn HashAlgorithm.derive_key(password, salt &Bytes, iterations, length UInt) Bytes! {
-	return crypto_derive_key(self, password, salt, iterations, length)
+	return ms_crypto_pbkdf2(
+		alg_index(self), password, salt, iterations.to_int() or -1,
+		length.to_int() or -1
+	)
 }
 
 /*
@@ -327,7 +334,7 @@ An empty `salt` uses the algorithm's zero-filled default. Returns EINVAL when
 `length` is zero or exceeds 255 times the digest size.
 */
 fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
-	return crypto_hkdf(self, secret, salt, info, length)
+	return ms_crypto_hkdf(alg_index(self), secret, salt, info, length.to_int() or -1)
 }
 
 // Creates an incremental hasher for this algorithm.

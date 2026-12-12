@@ -5,7 +5,7 @@ import (
 	Attr, Parser, alloc, append_child from "@std/internal/html/parser.ms",
 	QUIRKY_IDS,
 	ascii_equal_fold,
-	is_html_whitespace,
+	is_space,
 	lower_scalars,
 	valid_boundary from "@std/internal/html/text.ms",
 )
@@ -34,7 +34,7 @@ type DoctypeIds {
 // The first position at or after `pos` that is not whitespace.
 fn skip_whitespace(b &Bytes, size, pos UInt) UInt {
 	var at = pos
-	while at < size and is_html_whitespace(b.get(at).to_int()) {
+	while at < size and is_space(b.get(at).to_int()) {
 		at += 1
 	}
 	return at
@@ -119,7 +119,7 @@ export fn add_doctype(var p &Parser, text &String) Bool {
 	b := text.view_bytes()
 	size := b.length()
 	var space UInt = 0
-	while space < size and not is_html_whitespace(b.get(space).to_int()) {
+	while space < size and not is_space(b.get(space).to_int()) {
 		space += 1
 	}
 

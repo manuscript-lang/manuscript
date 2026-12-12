@@ -197,6 +197,7 @@ static bool *flag_tested_blocks(MsArena *arena, const EmitCx *cx, const MirFunc 
 static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   bool handled = false;
   bool ok = emit_scalar_op(cx, inst, &handled);
+  if (!handled) ok = emit_vector_op(cx, inst, &handled);
   if (!handled) ok = emit_checked_op(cx, inst, &handled);
   if (!handled) ok = emit_memory_inst(cx, inst, &handled);
   if (!handled) ok = emit_closure_op(cx, inst, &handled);

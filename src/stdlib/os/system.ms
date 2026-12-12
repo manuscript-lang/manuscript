@@ -5,9 +5,11 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
+	ms_host_available_memory,
+	ms_host_constrained_memory,
+	ms_host_home_dir,
+	ms_host_hostname,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
-	msstd_process_available_memory,
-	msstd_process_constrained_memory,
 	msstd_process_elapsed,
 	msstd_process_memory_usage,
 	msstd_process_runtime_counts,
@@ -15,8 +17,6 @@ import (
 	msstd_system_dev_null,
 	msstd_system_end_of_line,
 	msstd_system_endianness,
-	msstd_system_home_directory,
-	msstd_system_hostname,
 	msstd_system_info,
 	msstd_system_machine,
 	msstd_system_metrics,
@@ -203,14 +203,14 @@ export fn constants() Map[String, Int] {
 // when no limit applies or the platform has no such limit.
 // ms: effect std.system.read
 export fn constrained_memory() UInt! {
-	return msstd_process_constrained_memory()
+	return ok(ms_host_constrained_memory())
 }
 
 // Returns bytes available to new allocations: the host's available memory, reduced to
 // the remaining headroom when a Linux cgroup memory limit applies.
 // ms: effect std.system.read
 export fn available_memory() UInt! {
-	return msstd_process_available_memory()
+	return ok(ms_host_available_memory())
 }
 
 // Returns heap and resident memory statistics for this process, in bytes.
@@ -243,7 +243,7 @@ export fn system_info() SystemInfo {
 // A name that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.system.read
 export fn hostname() String! {
-	return msstd_system_hostname()
+	return ms_host_hostname()
 }
 
 // Returns the current user's name, numeric ids, home directory, and login shell. The
@@ -311,5 +311,5 @@ export fn machine() String! {
 // account database. A path that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.env.read
 export fn home_directory() String! {
-	return msstd_system_home_directory()
+	return ms_host_home_dir()
 }
