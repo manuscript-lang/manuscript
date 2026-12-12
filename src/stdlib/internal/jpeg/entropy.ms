@@ -11,7 +11,7 @@ export NO_CODE UInt := 18446744073709551615
 
 // 2^n for a bit count.
 fn pow2(n UInt) UInt {
-	return (1 << (n.to_int() or 0)).to_uint64() or 0
+	return (1 << n.to_int_wrapping()).to_uint64_wrapping()
 }
 
 // A Huffman decoding table, indexed by code length 1 through 16.
