@@ -138,6 +138,18 @@ typedef struct FsJob {
   bool found, not_regular;
   uv_file fd;
 } FsJob;
+/* The `op` of msstd_fs_file_op; keep in step with FILE_OP_* in stdlib/internal/abi/fs.ms. */
+enum {
+  FILE_OP_TRUNCATE = 0,
+  FILE_OP_SYNC,
+  FILE_OP_DATA_SYNC,
+  FILE_OP_TRY_LOCK,
+  FILE_OP_UNLOCK,
+  FILE_OP_CHMOD,
+  FILE_OP_CHOWN,
+  FILE_OP_SEEK
+};
+/* The `op` of msstd_fs_path_op; keep in step with PATH_OP_* in stdlib/internal/abi/fs.ms. */
 enum {
   J_MKDIR = 0,
   J_RM = 1,

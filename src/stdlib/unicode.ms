@@ -4,7 +4,17 @@ import (
 	ascii_hex,
 	ascii_letter,
 	ascii_space from "@std/internal/text/ascii.ms",
-	unicode_is_alphanumeric, unicode_props from "@std/internal/text/unicode.ms",
+	PROP_ALPHABETIC,
+	PROP_LOWERCASE,
+	PROP_MARK,
+	PROP_NUMERIC,
+	PROP_PUNCTUATION,
+	PROP_SYMBOL,
+	PROP_UPPERCASE,
+	PROP_WHITESPACE,
+	has_prop,
+	unicode_is_alphanumeric,
+	unicode_props from "@std/internal/text/unicode.ms",
 )
 
 /*
@@ -20,7 +30,7 @@ export fn is_alphabetic(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return ascii_letter(scalar)
 	}
-	return (unicode_props(scalar) / 8) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_ALPHABETIC)
 }
 
 // Tests Alphabetic or the Unicode numeric categories Nd, Nl and No.
@@ -32,19 +42,19 @@ export fn is_alphanumeric(scalar Int) Bool {
 // decimal digits.
 export fn is_numeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 { return ascii_digit(scalar) }
-	return (unicode_props(scalar) / 16) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_NUMERIC)
 }
 
 // Tests the Unicode Lowercase property, including Other_Lowercase characters.
 export fn is_lowercase(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 { return scalar >= 97 and scalar <= 122 }
-	return (unicode_props(scalar) / 32) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_LOWERCASE)
 }
 
 // Tests the Unicode Uppercase property, including Other_Uppercase characters.
 export fn is_uppercase(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 { return scalar >= 65 and scalar <= 90 }
-	return (unicode_props(scalar) / 64) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_UPPERCASE)
 }
 
 // Tests the Unicode White_Space property; excludes the byte-order mark and zero-width
@@ -53,7 +63,7 @@ export fn is_whitespace(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return ascii_space(scalar)
 	}
-	return (unicode_props(scalar) / 128) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_WHITESPACE)
 }
 
 // Tests Unicode control characters (general category Cc), excluding format characters
@@ -90,15 +100,15 @@ export fn is_hex_digit(scalar Int) Bool {
 
 // Reports whether the scalar is punctuation (general category P).
 export fn is_punctuation(scalar Int) Bool {
-	return unicode_props(scalar) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_PUNCTUATION)
 }
 
 // Reports whether the scalar is a symbol (general category S).
 export fn is_symbol(scalar Int) Bool {
-	return (unicode_props(scalar) / 2) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_SYMBOL)
 }
 
 // Reports whether the scalar is a combining mark (general category M).
 export fn is_mark(scalar Int) Bool {
-	return (unicode_props(scalar) / 4) % 2 != 0
+	return has_prop(unicode_props(scalar), PROP_MARK)
 }

@@ -385,44 +385,44 @@ uint64_t ms_fs_file_name_text(const MsObj *h, uint8_t *buf, uint64_t cap) {
   return ms_string_copy_out(&((const MsStream *)(const void *)h)->name, buf, cap);
 }
 uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
-  if (op == 7) return msstd_fs_file_seek(h, a, b, out, err); /* FILE_OP_SEEK in internal/fs/fs.ms */
+  if (op == FILE_OP_SEEK) return msstd_fs_file_seek(h, a, b, out, err);
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   *out = 0;
-  if (stream_admit(s, op == 0 ? MS_ACCESS_WRITE : MS_ACCESS_ANY, &fail)) {
+  if (stream_admit(s, op == FILE_OP_TRUNCATE ? MS_ACCESS_WRITE : MS_ACCESS_ANY, &fail)) {
     uv_fs_t r;
     int code = 0;
     const char *name = "file";
     bool bad = false, taken = false;
     switch (op) {
-      case 0:
+      case FILE_OP_TRUNCATE:
         name = "truncate";
         bad = a < 0;
         if (!bad) code = uv_done(&r, uv_fs_ftruncate(NULL, &r, s->fd, a, NULL));
         break;
-      case 1:
+      case FILE_OP_SYNC:
         name = "sync";
         code = uv_done(&r, uv_fs_fsync(NULL, &r, s->fd, NULL));
         break;
-      case 2:
+      case FILE_OP_DATA_SYNC:
         name = "sync";
         code = uv_done(&r, uv_fs_fdatasync(NULL, &r, s->fd, NULL));
         break;
-      case 3:
+      case FILE_OP_TRY_LOCK:
         name = "lock";
         code = ms_sys_fs_try_lock(s->fd, a != 0, &taken);
         if (code == 0) *out = taken ? 1 : 0;
         break;
-      case 4:
+      case FILE_OP_UNLOCK:
         name = "unlock";
         code = ms_sys_fs_unlock(s->fd);
         break;
-      case 5:
+      case FILE_OP_CHMOD:
         name = "chmod";
         bad = a < 0 || a > MAX_PERM;
         if (!bad) code = uv_done(&r, uv_fs_fchmod(NULL, &r, s->fd, (int)a, NULL));
         break;
-      case 6:
+      case FILE_OP_CHOWN:
         name = "chown";
         bad = a < -1 || b < -1 || a > MAX_OWNER || b > MAX_OWNER;
         if (!bad) code = uv_done(&r, uv_fs_fchown(NULL, &r, s->fd, (uv_uid_t)a, (uv_gid_t)b, NULL));

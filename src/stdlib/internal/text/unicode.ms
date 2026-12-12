@@ -403,6 +403,30 @@ fn table_digit(table &Bytes, at UInt) UInt {
 	return table.get(at).to_uint64() - 48
 }
 
+// The flags of `unicode_props`; the columns a scalar takes sit above them, in units of
+// `PROP_COLUMNS`.
+export PROP_PUNCTUATION UInt := 1
+export PROP_SYMBOL UInt := 2
+export PROP_MARK UInt := 4
+export PROP_ALPHABETIC UInt := 8
+export PROP_NUMERIC UInt := 16
+export PROP_LOWERCASE UInt := 32
+export PROP_UPPERCASE UInt := 64
+export PROP_WHITESPACE UInt := 128
+// A base with emoji presentation: it widens the cluster, and a variation selector 16
+// after it completes the cluster.
+export PROP_EMOJI_BASE UInt := 256
+// A pictograph that a zero-width joiner may join onto.
+export PROP_ZWJ_TARGET UInt := 512
+// A base that a skin tone modifier may follow.
+export PROP_MODIFIER_BASE UInt := 1024
+PROP_COLUMNS UInt := 2048
+
+// Whether the flag `flag` is set in `props`.
+export fn has_prop(props, flag UInt) Bool {
+	return (props & flag) != 0
+}
+
 export fn unicode_props(scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
@@ -434,7 +458,7 @@ export fn unicode_is_alphanumeric(scalar Int) Bool {
 	}
 
 	props := unicode_props(scalar)
-	return (props / 8) % 2 != 0 or (props / 16) % 2 != 0
+	return has_prop(props, PROP_ALPHABETIC | PROP_NUMERIC)
 }
 
 // Whether `rune` is an emoji skin tone modifier.
@@ -484,9 +508,9 @@ fn var WidthScan.widen() Void {
 // after a base with emoji presentation, or a skin tone modifier after a modifier base.
 fn WidthScan.completes(rune, prev Int) Bool {
 	if not self.in_emoji { return false }
-	if rune == 0xFE0F { return (unicode_props(prev) / 256) % 2 != 0 }
+	if rune == 0xFE0F { return has_prop(unicode_props(prev), PROP_EMOJI_BASE) }
 
-	return is_skin_tone(rune) and (unicode_props(prev) / 1024) % 2 != 0
+	return is_skin_tone(rune) and has_prop(unicode_props(prev), PROP_MODIFIER_BASE)
 }
 
 // Counts the columns of the next scalar.
@@ -503,7 +527,10 @@ fn var WidthScan.add(rune Int) Void {
 	}
 
 	props := unicode_props(rune)
-	if joined and self.head == 2 and (is_skin_tone(rune) or (props / 512) % 2 != 0) {
+	if (
+		joined and self.head == 2
+		and (is_skin_tone(rune) or has_prop(props, PROP_ZWJ_TARGET))
+	) {
 		return
 	}
 
@@ -512,11 +539,11 @@ fn var WidthScan.add(rune Int) Void {
 		return
 	}
 
-	columns := props / 2048
+	columns := props / PROP_COLUMNS
 	self.total += columns
 
 	if columns > 0 {
-		self.in_emoji = (props / 256) % 2 != 0
+		self.in_emoji = has_prop(props, PROP_EMOJI_BASE)
 		self.head = if self.in_emoji { columns } else { 0 }
 	}
 }
