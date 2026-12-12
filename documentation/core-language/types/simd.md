@@ -32,13 +32,14 @@ Every operation works lane by lane, and `+ - * / & | ^` and the six comparisons 
 | `Simd[T, N](fill: x)` | every lane is `x` |
 | `add`, `subtract`, `multiply`, `min`, `max` | lane arithmetic; `min` and `max` follow the lane type's signedness |
 | `divide` | lane division, for `Float32` and `Float` lanes |
+| `negate` | lane negation, for signed integer and float lanes |
 | `bit_and`, `bit_or`, `bit_xor`, `bit_not` | lane bit operations, for integer and `Bool` lanes |
 | `equal_lanes`, `not_equal_lanes`, `less_lanes`, `less_equal_lanes`, `greater_lanes`, `greater_equal_lanes` | a `Simd[Bool, N]` mask |
 | `v.select(mask, other)` | lane `i` of `v` where the mask is true, else lane `i` of `other` |
 | `any()`, `all()` | whether some or every mask lane is true |
 | `lane(i)` | one lane; `i` outside 0 to `N - 1` faults |
 
-`a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Shifts are not defined on vectors.
+`a == b` and `a < b` give a `Simd[Bool, N]` mask, not a `Bool`, so `if a == b` is a type error; write `if (a == b).all()`. `/` is for float lanes, and the bit operators for integer and `Bool` lanes. A single value must be filled first: `a + Simd[Int16, 8](fill: 1)`. Unary `-` (signed and float lanes), `~` and `not` (integer and `Bool` lanes) work too: `-a` is `a.negate()`, and `~a` and `not m` are `bit_not()`. Remainder and shifts are not defined on vectors. Each operator takes exactly the lane types of its method, so `Simd[UInt8, 4]` has `+` but no `-a`.
 
 ## Lists
 

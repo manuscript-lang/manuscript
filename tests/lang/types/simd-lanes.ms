@@ -87,3 +87,11 @@ test "operators work lane by lane" {
 	)?
 	expect_equal((Simd[Float, 4](fill: 1.5) / Simd[Float, 4](fill: 0.5)).lane(0), 3.0)?
 }
+
+test "unary operators negate and flip every lane" {
+	a := Simd[Int16, 4](fill: 5)
+	expect_equal((-a).lane(0), -5)?
+	expect_equal((-Simd[Float32, 4](fill: 1.5)).lane(2), -1.5)?
+	expect_equal((~Simd[UInt8, 4](fill: 15)).lane(0), 240)?
+	expect_equal((not Simd[Bool, 4](fill: false)).all(), true)?
+}

@@ -31,7 +31,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "`/` is not defined on the lanes of Simd[Int, 4]",
+        "message": "`/` is the vector method `divide`, which Simd[Int, 4] does not have: see `ms search Simd.divide` for the lane types it takes",
         "position": {
           "file": "simd-operator-checks.ms",
           "line": 11,
@@ -42,19 +42,63 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "bitwise << requires integer operands, found Simd[Int16, 8]; Float, Decimal and BigInt have no bitwise operators",
+        "message": "a vector has no `<<` operator; use its lane methods, `ms search Simd`",
         "position": {
           "file": "simd-operator-checks.ms",
           "line": 12,
           "column": 13,
           "offset": 228
         }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a vector operator takes two vectors of one type, found Int and Simd[Int16, 8]; fill a vector with `Simd[T, N](fill: x)` for a single value",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 13,
+          "column": 13,
+          "offset": 243
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a vector has no `%` operator; use its lane methods, `ms search Simd`",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 14,
+          "column": 13,
+          "offset": 257
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "the unary operator is the vector method `negate`, which Simd[UInt8, 4] does not have: see `ms search Simd.negate` for the lane types it takes",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 15,
+          "column": 11,
+          "offset": 269
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`+` is the vector method `add`, which Simd[Bool, 4] does not have: see `ms search Simd.add` for the lane types it takes",
+        "position": {
+          "file": "simd-operator-checks.ms",
+          "line": 16,
+          "column": 37,
+          "offset": 328
+        }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/simd-operator-checks.ms:7:10: type: expected Bool, found Simd[Bool, 8] (in an if condition)\n   |\n 7 |     if a == a {\n   |          ^\n<DIR>/simd-operator-checks.ms:10:13: type: a vector operator takes two vectors of one type, found Simd[Int16, 8] and Simd[Int16, 4]; fill a vector with `Simd[T, N](fill: x)` for a single value\n    |\n 10 |     print(a + b)\n    |             ^\n<DIR>/simd-operator-checks.ms:11:13: type: `/` is not defined on the lanes of Simd[Int, 4]\n    |\n 11 |     print(x / x)\n    |             ^\n<DIR>/simd-operator-checks.ms:12:13: type: bitwise << requires integer operands, found Simd[Int16, 8]; Float, Decimal and BigInt have no bitwise operators\n    |\n 12 |     print(a << 2)\n    |             ^\n4 errors; fix them and re-run\n"
+      "stderr": "<DIR>/simd-operator-checks.ms:7:10: type: expected Bool, found Simd[Bool, 8] (in an if condition)\n   |\n 7 |     if a == a {\n   |          ^\n<DIR>/simd-operator-checks.ms:10:13: type: a vector operator takes two vectors of one type, found Simd[Int16, 8] and Simd[Int16, 4]; fill a vector with `Simd[T, N](fill: x)` for a single value\n    |\n 10 |     print(a + b)\n    |             ^\n<DIR>/simd-operator-checks.ms:11:13: type: `/` is the vector method `divide`, which Simd[Int, 4] does not have: see `ms search Simd.divide` for the lane types it takes\n    |\n 11 |     print(x / x)\n    |             ^\n<DIR>/simd-operator-checks.ms:12:13: type: a vector has no `<<` operator; use its lane methods, `ms search Simd`\n    |\n 12 |     print(a << 2)\n    |             ^\n<DIR>/simd-operator-checks.ms:13:13: type: a vector operator takes two vectors of one type, found Int and Simd[Int16, 8]; fill a vector with `Simd[T, N](fill: x)` for a single value\n    |\n 13 |     print(1 + a)\n    |             ^\n<DIR>/simd-operator-checks.ms:14:13: type: a vector has no `%` operator; use its lane methods, `ms search Simd`\n    |\n 14 |     print(a % a)\n    |             ^\n<DIR>/simd-operator-checks.ms:15:11: type: the unary operator is the vector method `negate`, which Simd[UInt8, 4] does not have: see `ms search Simd.negate` for the lane types it takes\n    |\n 15 |     print(-Simd[UInt8, 4](fill: 1))\n    |           ^\n<DIR>/simd-operator-checks.ms:16:37: type: `+` is the vector method `add`, which Simd[Bool, 4] does not have: see `ms search Simd.add` for the lane types it takes\n    |\n 16 |     print(Simd[Bool, 4](fill: true) + Simd[Bool, 4](fill: true))\n    |                                     ^\n8 errors; fix them and re-run\n"
     }
   }
 }

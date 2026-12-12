@@ -172,6 +172,10 @@ MsTy body_literal(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_c_literal_type(Body *body, const MsExpr *expr);
 MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected);
 MsTy body_binary(Body *body, const MsExpr *expr, MsTy expected);
+/* exprs_simd.c: the operators of Simd, as the methods they stand for (NULL when an operator has none). */
+MsTy body_simd_binary(Body *body, const MsExpr *expr, MsTy left, MsTy right);
+MsTy body_simd_unary(Body *body, const MsExpr *expr, MsTy value);
+
 void body_check_constant_index(Body *body, const MsExpr *expr, const MsExpr *list, const MsExpr *index);
 MsTy body_subscript(Body *body, const MsExpr *index);
 

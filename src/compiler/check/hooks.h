@@ -9,7 +9,13 @@
 #ifndef MS_COMPILER_CHECK_HOOKS_H
 #define MS_COMPILER_CHECK_HOOKS_H
 
+#include "compiler/syntax/ast.h"
+
 #include <stdbool.h>
+
+/* The method a `Simd` operator stands for (exprs_simd.c), or NULL: `+` is `add`, `<` is `less_lanes`, `-` is `negate`. */
+const char *ms_simd_binary_method(MsBinaryOp op);
+const char *ms_simd_unary_method(MsUnaryOp op);
 
 /* One entry per method lowering may call on a value: the enumerator and the method's name. */
 #define MS_HOOK_METHODS(X)                                                                                         \

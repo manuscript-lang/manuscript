@@ -10,4 +10,8 @@ fn main() Void {
 	print(a + b)
 	print(x / x)
 	print(a << 2)
+	print(1 + a)
+	print(a % a)
+	print(-Simd[UInt8, 4](fill: 1))
+	print(Simd[Bool, 4](fill: true) + Simd[Bool, 4](fill: true))
 }

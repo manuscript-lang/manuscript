@@ -564,6 +564,8 @@ static MirValue lower_unary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (op == MIR_NONE || expr->op == MS_U_PLUS) return op;
   const MirTy ty = fn_val_ty(fn, op);
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  MirValue vector = MIR_NONE;
+  if (fn_ty_data(fn, ty)->kind == MK_VEC && fn_simd_unary(fn, (MsUnaryOp)expr->op, op, &vector)) return vector;
   if (expr->op == MS_U_BITNOT) return fn_bitwise_not(fn, op);
   if (expr->op == MS_U_NOT) return mir_b_not(&fn->b, op);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) return mir_b_emit1(&fn->b, MOP_FUn, op, mir_imm_kind(MFU_NEG), ty);

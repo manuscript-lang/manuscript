@@ -43,19 +43,24 @@
           "index": 6,
           "name": "simd-lanes.ms::operators work lane by lane",
           "status": "passed"
+        },
+        {
+          "index": 7,
+          "name": "simd-lanes.ms::unary operators negate and flip every lane",
+          "status": "passed"
         }
       ],
       "summary": {
-        "available": 7,
-        "selected": 7,
-        "passed": 7,
+        "available": 8,
+        "selected": 8,
+        "passed": 8,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "7 tests, 0 failed\n",
+      "stdout": "8 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [
