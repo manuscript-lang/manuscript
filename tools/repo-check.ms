@@ -174,6 +174,28 @@ fn sources(files, extensions &List[String]) List[String] {
 // ---- merge conflict markers ----
 
 // The lines of our text files that a failed merge left behind.
+// The only files that belong at the repository root. A stray file there is
+// usually a test or script that wrote into its working directory.
+root_files := [
+	".gitattributes", ".gitignore", ".msversion", ".node-version", "AGENTS.md",
+	"CHANGELOG.md", "CLAUDE.md", "CMakeLists.txt", "CMakePresets.json", "LICENSE",
+	"Makefile", "README.md", "VISION.md"
+]
+
+fn root_file_issues(files &List[String]) List[String] {
+	var issues = List[String]()
+
+	for path in files {
+		if path.contains("/") or root_files.contains(path.clone()) { continue }
+
+		issues.append(
+			f"{path}: unexpected file at the repository root; delete it, or find the test or script that wrote it"
+		)
+	}
+
+	return issues
+}
+
 fn conflict_marker_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 	extensions := [
@@ -759,6 +781,7 @@ fn main() Int {
 	issues = issues.concat(workflow_triggers())
 	issues = issues.concat(wiki_issues(files.clone()))
 	issues = issues.concat(conflict_marker_issues(files.clone()))
+	issues = issues.concat(root_file_issues(files.clone()))
 	for issue in issues {
 		note(issue.clone())
 	}
