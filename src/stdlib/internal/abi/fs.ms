@@ -6,11 +6,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
-	FileHandle, FileSystemInfo, RawWatcher from "@std/os/fs.ms",
+	FileHandle, FileSystemInfo from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
 	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
-	NativeFile, NativeWatcher from "@std/internal/fs/fs.ms",
+	NativeFile, NativeWatcher, RawWatcher from "@std/internal/fs/fs.ms",
 )
 
 export extern fn msstd_io_close(file NativeFile) Void!

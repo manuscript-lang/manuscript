@@ -13,7 +13,6 @@ type GlobOptions // Include and exclude patterns and limits used by filesystem g
 alternative OpenMode // How `open` treats the file.
 type OpenOptions // Settings of `open` beyond the mode.
 type PathEntry // A matched path together with its filesystem entry metadata.
-opaque type RawWatcher // The native watcher a watch operation returns; `watch` wraps it into a stream.
 alternative Seek // The position a `seek` offset counts from.
 opaque type TemporaryDirectory // A temporary directory whose contents are removed when it is closed.
 type WatchOptions // How `watch` observes a path: with native OS events by default, or by polling snapshots…
@@ -26,10 +25,10 @@ fn chown(path &String, uid UInt? = null, gid UInt? = null, follow_links Bool = t
 fn copy(source &String, destination &String, options &CopyOptions = CopyOptions()) Void! { ... }
 fn create_directory(path &String, recursive Bool = false) Void! { ... }
 fn create_hard_link(source &String, destination &String) Void! { ... }
-fn create_symlink(p
-[... 110 bytes omitted ...]
-glob(path &String, options &GlobOptions, exclude (fn(&PathEntry) Bool)? = null) List[PathEntry]! { ... }
-fn list(path &String, max_entries UInt? = null) List[DirectoryEntry]! { ... }
+fn create_symlink(path &String, target &String) Void! { ... }
+fn exists(path &String, follow_links Bool = true) Bool! { ...
+[... 124 bytes omitted ...]
+&String, max_entries UInt? = null) List[DirectoryEntry]! { ... }
 fn move(source &String, destination &String) Void! { ... }
 fn open(path &String, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()) FileHandle! { ... }
 fn open_directory(path &String) Directory! { ... }
@@ -44,5 +43,6 @@ fn temporary(prefix &String) TemporaryDirectory! { ... }
 fn temporary_directory(prefix &String) String! { ... }
 fn temporary_root() String { ... }
 fn truncate(path &String, size UInt) Void! { ... }
-... 3 more; narrow with `ms search <words>`
+fn watch(path &String, recursive Bool = false, options &WatchOptions = WatchOptions()) ReadStream[FileEvent]! { ... }
+... 2 more; narrow with `ms search <words>`
 Details: ms search fs.<Name>

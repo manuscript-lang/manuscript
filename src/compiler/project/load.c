@@ -590,6 +590,7 @@ static bool read_source(Loader *loader, MsSpan canonical, MsSourceFile **out, Ms
   const bool embed = !unsaved && ms_project_embed_of(loader->manifest, canonical, &name, &directory);
   if (unsaved || (embed && ms_project_embed_generate(loader->arena, name, directory, &text, &error))) {
     *out = new_source(loader->arena, text, NULL);
+    (*out)->generated = embed;
     return true;
   }
   if (!embed && (*out = disk_source(loader, canonical, &error)) != NULL) {

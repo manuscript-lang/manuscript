@@ -6,13 +6,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	c_memory from "@std/c.ms",
 	expect_equal from "@std/test/test.ms",
-
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 )
 
-test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently" {
+test "CMemory.to_bytes copies zero, small, and multi-KB buffers independently" {
 	var mem = c_memory[UInt8](4096)?
-	empty := msrt_bytes_from_ptr(mem.pointer().as_const(), 0)
+	empty := c_memory[UInt8](0)?.to_bytes()
 	expect_equal(empty.length(), 0)?
 
 	i_end UInt := 4096
@@ -20,7 +18,7 @@ test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently
 		mem.set(i, ((i * 7 + 3) % 251).to_uint8() or 0)
 	}
 
-	copied := msrt_bytes_from_ptr(mem.pointer().as_const(), 4096)
+	copied := mem.to_bytes()
 	expect_equal(copied.length(), 4096)?
 	expect_equal(copied.get(0).to_int(), 3)?
 	expect_equal(copied.get(4095).to_int(), (4095 * 7 + 3) % 251)?
@@ -31,7 +29,9 @@ test "msrt_bytes_from_ptr copies zero, small, and multi-KB buffers independently
 	expect_equal(copied.get(0).to_int(), 3)?
 	expect_equal(copied.get(4095).to_int(), (4095 * 7 + 3) % 251)?
 
-	small := msrt_bytes_from_ptr(mem.pointer().as_const(), 1)
+	var one = c_memory[UInt8](1)?
+	one.set(0, 255)
+	small := one.to_bytes()
 	expect_equal(small.length(), 1)?
 	expect_equal(small.get(0).to_int(), 255)?
 }
