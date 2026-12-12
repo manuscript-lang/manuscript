@@ -6,7 +6,7 @@ import (
 	Node from "@std/internal/template/ast.ms",
 	syntax_error from "@std/internal/template/error.ms",
 	tokenize from "@std/internal/template/lex.ms",
-	Builder from "@std/internal/template/parse.ms",
+	Builder, Closing from "@std/internal/template/parse.ms",
 	Run from "@std/internal/template/run.ms",
 )
 
@@ -90,8 +90,12 @@ export fn compile(source &String, html Bool = false) Template! {
 	tokens := tokenize(source)?
 	var builder = Builder(tokens: tokens, at: 0, html: html)
 	done := builder.block(0)?
-	if done.end != "" {
-		return error(syntax_error(line: done.line, reason: f"unexpected {done.end}"))
+	if done.end != Closing.Input {
+		return error(
+			syntax_error(
+				line: done.line, reason: f"unexpected {done.end.text()}"
+			)
+		)
 	}
 
 	return ok(Template(nodes: done.nodes, html: html))

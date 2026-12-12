@@ -11,6 +11,7 @@ import (
 
 	msstd_net_connection_write_bytes,
 	msstd_net_handle_close from "@std/internal/abi/net.ms",
+	HeadParse from "@std/internal/http/h1_parse.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
 	serve_exchange_hijack,
 	serve_exchange_method,
@@ -115,7 +116,7 @@ fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead!
 			buf.view(0, buf.length()).clone(), WS_HEAD_LIMIT
 		)
 
-		if parsed.kind == 1 {
+		if parsed.kind == HeadParse.Complete {
 			cur := buf.view(0, buf.length()).clone()
 			return ok(ResponseHead(
 				status: parsed.status, fields: parsed.fields.clone(),
@@ -123,7 +124,7 @@ fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead!
 			))
 		}
 
-		if parsed.kind == 2 {
+		if parsed.kind == HeadParse.Bad {
 			return error(Error("malformed HTTP response", kind: "EIO"))
 		}
 

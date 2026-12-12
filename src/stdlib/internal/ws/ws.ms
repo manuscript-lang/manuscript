@@ -27,20 +27,7 @@ import (
 	invalid_input,
 	limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
-	DEC_ERR_INVALID_PAYLOAD,
-	DEC_ERR_LIMIT,
-	DEC_ERR_OVERFLOW,
-	DEC_ERR_PROTOCOL,
-	EV_MESSAGE,
-	EV_PING,
-	EV_PONG,
-	POLL_ERROR,
-	POLL_WAIT,
-	WsDecError,
-	WsDecoder,
-	WsEvent,
-	WsPollResult,
-	new_ws_decoder from "@std/internal/ws/codec.ms",
+	WsDecError, WsDecoder, WsEvent, new_ws_decoder from "@std/internal/ws/codec.ms",
 	WS_CLOSE_ABNORMAL,
 	WS_CLOSE_GOING_AWAY,
 	WS_CLOSE_INVALID_PAYLOAD,
@@ -334,35 +321,35 @@ fn answer_ping(native &NativeWebSocket, body Bool, payload &Bytes) Void! {
 
 // Replies to a protocol or limit failure the decoder found, and builds the error.
 fn handle_decode_error(native &NativeWebSocket, derr &WsDecError) Error {
-	if derr.kind == DEC_ERR_PROTOCOL {
-		payload := ws_protocol_error_payload(derr.text)
-		void ws_session_control(native, WS_OP_CLOSE, payload, WS_CONTROL_WRITE_NS, "")
-		if derr.body { return finish_receive(native, truncated()) }
-
-		return finish_receive(native, Error(f"websocket: {derr.text}", kind: "EIO"))
-	}
-
-	if derr.kind == DEC_ERR_LIMIT {
-		if derr.reply_close {
-			ws_send_close(
-				native, WS_CLOSE_MESSAGE_TOO_BIG, Bytes([]), WS_CONTROL_WRITE_NS
+	match derr.kind {
+		Protocol => {
+			payload := ws_protocol_error_payload(derr.text)
+			void ws_session_control(
+				native, WS_OP_CLOSE, payload, WS_CONTROL_WRITE_NS, ""
 			)
+			if derr.body { return finish_receive(native, truncated()) }
+
+			return finish_receive(native, Error(f"websocket: {derr.text}", kind: "EIO"))
 		}
-		if derr.body { return finish_receive(native, truncated()) }
+		Limit => {
+			if derr.reply_close {
+				ws_send_close(
+					native, WS_CLOSE_MESSAGE_TOO_BIG, Bytes([]), WS_CONTROL_WRITE_NS
+				)
+			}
+			if derr.body { return finish_receive(native, truncated()) }
 
-		return finish_receive(native, limit_exceeded())
+			return finish_receive(native, limit_exceeded())
+		}
+		InvalidPayload => {
+			ws_send_close(
+				native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CONTROL_WRITE_NS
+			)
+			return finish_receive(native, invalid_data())
+		}
+		Overflow => return finish_receive(native, limit_exceeded())
+		Corrupt => return finish_receive(native, truncated())
 	}
-
-	if derr.kind == DEC_ERR_INVALID_PAYLOAD {
-		ws_send_close(native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CONTROL_WRITE_NS)
-		return finish_receive(native, invalid_data())
-	}
-
-	if derr.kind == DEC_ERR_OVERFLOW {
-		return finish_receive(native, limit_exceeded())
-	}
-
-	return finish_receive(native, truncated())
 }
 
 fn truncated() Error {
@@ -417,10 +404,10 @@ fn read_on() ReceiveStep {
 	return ReceiveStep(done: false, message: null)
 }
 
-fn on_close(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep! {
-	ws_send_close(native, ev.code, Bytes([]), WS_CONTROL_WRITE_NS)
+fn on_close(native &NativeWebSocket, code Int, data &Bytes, in_body Bool) ReceiveStep! {
+	ws_send_close(native, code, Bytes([]), WS_CONTROL_WRITE_NS)
 
-	clean := ev.code == WS_CLOSE_NORMAL or ev.code == WS_CLOSE_GOING_AWAY
+	clean := code == WS_CLOSE_NORMAL or code == WS_CLOSE_GOING_AWAY
 	sh := native.shared
 
 	if sh != null and clean and not in_body {
@@ -428,64 +415,45 @@ fn on_close(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep! {
 		return ok(ReceiveStep(done: true, message: null))
 	}
 
-	msg := if in_body {
-		ws_truncated_text()
-	} else {
-		ws_close_error_text(ev.code, ev.data)
-	}
+	msg := if in_body { ws_truncated_text() } else { ws_close_error_text(code, data) }
 	return error(finish_receive(native, Error(msg, kind: "EIO")))
 }
 
 fn handle_event(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep! {
-	if ev.kind == EV_MESSAGE {
-		if ev.text and not is_valid(ev.data) {
-			return error(reject_invalid_text(native))
+	match ev {
+		Message(text, data) => {
+			if text and not is_valid(data) {
+				return error(reject_invalid_text(native))
+			}
+
+			message := WebSocketMessage(
+				data.clone(),
+				if text { WebSocketKind.Text } else { WebSocketKind.Binary }
+			)
+			return ok(ReceiveStep(done: true, message: message))
 		}
-
-		message := WebSocketMessage(
-			ev.data.clone(),
-			if ev.text { WebSocketKind.Text } else { WebSocketKind.Binary }
-		)
-		return ok(ReceiveStep(done: true, message: message))
+		Ping(data) => {
+			answer_ping(native, in_body, data)?
+			return ok(read_on())
+		}
+		Pong => return ok(read_on())
+		Close(code, data) => return on_close(native, code, data, in_body)
 	}
-
-	if ev.kind == EV_PING {
-		answer_ping(native, in_body, ev.data)?
-		return ok(read_on())
-	}
-
-	if ev.kind == EV_PONG { return ok(read_on()) }
-
-	return on_close(native, ev, in_body)
-}
-
-fn handle_polled(
-	native &NativeWebSocket, polled &WsPollResult, in_body Bool
-) ReceiveStep! {
-	if polled.status == POLL_ERROR {
-		derr := polled.err
-		if derr == null { return error(finish_receive(native, truncated())) }
-
-		return error(handle_decode_error(native, derr))
-	}
-
-	ev := polled.event
-	if ev == null { return ok(read_on()) }
-
-	return handle_event(native, ev, in_body)
 }
 
 fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) WebSocketMessage?! {
 	while true {
 		polled := decoder.poll()
+		in_body := decoder.in_message()
 
-		if polled.status == POLL_WAIT {
-			read_more(native, decoder)?
-			continue
+		match polled {
+			Wait => read_more(native, decoder)?
+			Fault(fault) => return error(handle_decode_error(native, fault))
+			Event(event) => {
+				step := handle_event(native, event, in_body)?
+				if step.done { return ok(step.message) }
+			}
 		}
-
-		step := handle_polled(native, polled, decoder.in_message())?
-		if step.done { return ok(step.message) }
 	}
 }
 
