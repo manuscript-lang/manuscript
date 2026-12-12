@@ -1,7 +1,7 @@
 import (
 	sin, sqrt from "@std/math/math.ms",
 	encode_component, parse_url from "@std/net/url.ms",
-	host from "@std/os/path.ms",
+	basename, join, normalize from "@std/os/path.ms",
 
 	bench from "./harness.ms",
 )
@@ -13,7 +13,7 @@ export fn bench_path_url_math() Void {
 		fn() Int {
 			var n = 0
 			for i in 0..50000 {
-				n += host().normalize(host().join(["/a", "b/../c", "d.txt"])).length()
+				n += normalize(join(["/a", "b/../c", "d.txt"])).length()
 			} return n
 		}
 	)
@@ -24,7 +24,7 @@ export fn bench_path_url_math() Void {
 		fn() Int {
 			var n = 0
 			for i in 0..100000 {
-				n += host().basename("/a/b/c/file.txt").length()
+				n += basename("/a/b/c/file.txt").length()
 			} return n
 		}
 	)
