@@ -15,7 +15,7 @@ import (
 // The startup arguments from `first` on (0 includes the executable path), each a new
 // `String`.
 // ms: allow_effect ffi
-fn arguments_from(first UInt) List[String] {
+export fn arguments_from(first UInt) List[String] {
 	var out = List[String]()
 	var i = first
 	count := ms_arg_count()
@@ -31,14 +31,6 @@ fn arguments_from(first UInt) List[String] {
 	}
 
 	return out
-}
-
-export fn msrt_args() List[String] {
-	return arguments_from(1)
-}
-
-export fn msrt_argv() List[String] {
-	return arguments_from(0)
 }
 
 export fn msstd_process_change_directory(path &String) Void! {

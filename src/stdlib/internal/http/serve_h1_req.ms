@@ -302,11 +302,6 @@ fn run_h1_handler(
 	return finish_h1_request(ex_ptr, failure)
 }
 
-// Parses the request head in `unread` within the header limit of `lim`.
-fn parse_h1_unread(hold unread &Bytes, lim &H1Limits, var head &BytesBuilder) H1ParseRawResult {
-	return h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
-}
-
 // Reads the request head at the front of the connection's input and, when it is
 // complete, runs the handler and finishes the request. The state of the result is 0
 // when more input is needed, 1 when the request was served, 2 when it was refused.
@@ -319,7 +314,7 @@ export fn try_h1_unread(
 	if rt_conn == null or slots == null { return try_result(2, false) }
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
-	pres := parse_h1_unread(unread, lim, head)
+	pres := h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
 	if pres.state == H1_PARSE_PARTIAL { return try_result(0, true) }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)

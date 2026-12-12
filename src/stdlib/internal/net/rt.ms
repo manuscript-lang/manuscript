@@ -133,12 +133,6 @@ export fn net_lookup_family(
 	return msstd_net_network_lookup_sys(net, name, family, max_records, timeout)
 }
 
-export fn net_lookup(
-	net &NativeNetwork, name &String, max_records UInt?, timeout &Duration?
-) List[String]! {
-	return net_lookup_family(net, name, 0, max_records, timeout)
-}
-
 // Whether `address` is an IP literal with a port, the form of a DNS server address.
 export fn dns_server_valid(address &String) Bool {
 	hp := split_host_port(address)

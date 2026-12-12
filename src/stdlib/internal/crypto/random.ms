@@ -2,124 +2,12 @@
 // ms: allow_effect std.random.read
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
-	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
-	max_int, min_int from "@std/math/math.ms",
+	Bytes from "@std/bytes.ms",
 
-	ms_random_bytes, ms_random_u64 from "@std/internal/abi/crypto.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
-	hex_lower_char from "@std/internal/text/ascii.ms",
+	ms_random_bytes from "@std/internal/abi/crypto.ms",
 )
 
 // The operating system's entropy: exactly `count` bytes, `count` from 0 through 16 MiB.
 export fn entropy_bytes(count UInt) Bytes! {
 	return ms_random_bytes(count.to_int() or -1)
-}
-
-// ms: effect std.random.read
-export fn os_bytes(count UInt) Bytes! {
-	return entropy_bytes(count)
-}
-
-// 64 bits of operating system entropy without heap allocation.
-fn os_u64() Int! {
-	return ms_random_u64()
-}
-
-// Returns an unbiased integer from `min` up to `min + width`, where `width` is the
-// 64-bit pattern of a positive count. Draws 64-bit words shifted to the width's bit
-// length and redraws those at or past the width.
-fn draw_below(min, width Int) Int! {
-	var bits = 0
-	var rest = width
-
-	while rest != 0 {
-		rest = rest >>> 1
-		bits += 1
-	}
-
-	shift := 64 - bits
-
-	while true {
-		raw := os_u64()?
-		n := raw >>> shift
-
-		// Unsigned comparison: flipping the sign bit orders the 64-bit patterns as
-		// signed Ints.
-		if (n ^ min_int) < (width ^ min_int) {
-			return ok(wrapping_add(min, n))
-		}
-	}
-}
-
-// An integer at least `min` and below `max_exclusive` (below the largest Int when
-// null).
-// ms: effect std.random.read
-export fn draw_int(min Int, max_exclusive Int?) Int! {
-	max := max_exclusive or max_int
-	if min >= max { return error(invalid_input()) }
-
-	return draw_below(min, wrapping_subtract(max, min))
-}
-
-UUID_BYTES UInt := 16
-
-// A version-4 UUID.
-// ms: effect std.random.read
-export fn draw_uuid() String! {
-	data := os_bytes(UUID_BYTES)?
-	var out = BytesBuilder()
-
-	for i in 0..UUID_BYTES {
-		var byte = data.get(i).to_int()
-		if i == 6 {
-			byte = (byte & 15) | 64
-		}
-		if i == 8 {
-			byte = (byte & 63) | 128
-		}
-		if i == 4 or i == 6 or i == 8 or i == 10 {
-			out.append(45)
-		}
-		out.append(hex_lower_char(byte / 16))
-		out.append(hex_lower_char(byte % 16))
-	}
-
-	return ok(out.build().decode_utf8() or "")
-}
-
-// A Float at least 0.0 and below 1.0 with 53 random bits.
-// ms: effect std.random.read
-export fn draw_float() Float! {
-	bits := draw_below(0, 1 << 53)?
-	return ok(bits.to_float() / 9007199254740992.0)
-}
-
-// `values` shuffled in place by a Fisher-Yates pass.
-// ms: effect std.random.read
-export fn draw_shuffle[T](values List[T]) List[T]! {
-	var out = values
-	var remaining = out.length()
-
-	while remaining > 1 {
-		out.swap(remaining - 1, draw_index(remaining)?)
-		remaining -= 1
-	}
-
-	return ok(out)
-}
-
-// A uniformly chosen position below `count`.
-fn draw_index(count UInt) UInt! {
-	drawn := draw_below(0, count.to_int() or 0)?
-	return ok(drawn.to_uint64() or 0)
-}
-
-// A uniformly chosen item, or null for an empty list.
-// ms: effect std.random.read
-export fn draw_choice[T](hold values &List[T]) &T?! {
-	if values.is_empty() { return ok(null) }
-
-	at := draw_index(values.length())?
-	return ok(values[at])
 }
