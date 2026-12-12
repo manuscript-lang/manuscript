@@ -452,14 +452,14 @@ static bool text_value(Reader *r, const TomlEntry *entry, MsSpan *value) {
 
 typedef enum SectionKind {
   SEC_PROJECT, SEC_ALIASES, SEC_EMBED, SEC_DEPENDENCIES, SEC_EFFECTS, SEC_WORKSPACE, SEC_LINK, SEC_LINK_OTHER,
-  SEC_LINT, SEC_LINT_RULES, SEC_LINT_LIMITS, SEC_UNKNOWN
+  SEC_LINT, SEC_LINT_RULES, SEC_LINT_LIMITS, SEC_LINT_BANNED, SEC_UNKNOWN
 } SectionKind;
 
 static SectionKind classify_table(MsSpan name) {
   static const struct { const char *name; SectionKind kind; } KNOWN[] = {
       {"project", SEC_PROJECT}, {"aliases", SEC_ALIASES}, {"embed", SEC_EMBED}, {"dependencies", SEC_DEPENDENCIES},
       {"effects", SEC_EFFECTS}, {"workspace", SEC_WORKSPACE}, {"link", SEC_LINK}, {"link." MS_PROJECT_HOST_OS, SEC_LINK},
-      {"lint", SEC_LINT}, {"lint.rules", SEC_LINT_RULES}, {"lint.limits", SEC_LINT_LIMITS},
+      {"lint", SEC_LINT}, {"lint.rules", SEC_LINT_RULES}, {"lint.limits", SEC_LINT_LIMITS}, {"lint.banned", SEC_LINT_BANNED},
       {"link.linux", SEC_LINK_OTHER}, {"link.macos", SEC_LINK_OTHER}, {"link.windows", SEC_LINK_OTHER},
   };
   for (size_t i = 0; i < MS_COUNT_OF(KNOWN); i++) if (ms_span_is_text(name, KNOWN[i].name)) return KNOWN[i].kind;
@@ -533,6 +533,14 @@ static bool lint_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
     lint_setting_list_push(&r->out->lint_settings, (MsLintSetting){.code = key, .level = level, .at = entry->key_at});
     return true;
   }
+  if (sec == SEC_LINT_BANNED) {
+    bool word = key.len > 0;
+    for (size_t i = 0; word && i < key.len; i++) word = ms_ascii_is_ident(key.ptr[i]);
+    if (!word) return failf(r, entry->key_at, "invalid banned word %S; write letters, digits and underscores, such as Golang = \"say what it does instead\"", key);
+    if (entry->kind != TOML_STRING || value.len == 0) return failf(r, entry->value_at, "the advice for %S must be a non-empty string", key);
+    lint_banned_list_push(&r->out->lint_banned, (MsLintBanned){.word = key, .advice = value, .at = entry->key_at});
+    return true;
+  }
   size_t limit = 0;
   while (limit < MS_LIMIT_COUNT && !ms_span_is_text(key, MS_LINT_LIMITS[limit].name)) limit++;
   if (limit == MS_LIMIT_COUNT) {
@@ -553,7 +561,7 @@ static bool section_entry(Reader *r, SectionKind sec, const TomlEntry *entry) {
   const MsSpan *items = NULL;
   size_t count = 0;
   if (sec == SEC_PROJECT) return project_entry(r, entry);
-  if (sec == SEC_LINT || sec == SEC_LINT_RULES || sec == SEC_LINT_LIMITS) return lint_entry(r, sec, entry);
+  if (sec == SEC_LINT || sec == SEC_LINT_RULES || sec == SEC_LINT_LIMITS || sec == SEC_LINT_BANNED) return lint_entry(r, sec, entry);
   if (sec == SEC_ALIASES || sec == SEC_EMBED) return name_entry(r, entry, sec == SEC_EMBED);
   if (sec == SEC_DEPENDENCIES) return check_package_name(r, entry) && read_dependency(r, entry);
   if (sec == SEC_EFFECTS) {
@@ -744,6 +752,8 @@ bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjec
   ms_project_sort_spans(out->allowed_effects.ptr, out->allowed_effects.len, sizeof(MsAllowedEffects));
   out->lint.rules = out->lint_settings.ptr;
   out->lint.rule_count = out->lint_settings.len;
+  out->lint.banned = out->lint_banned.ptr;
+  out->lint.banned_count = out->lint_banned.len;
   ok = ok && check_project(&reader);
   ms_toml_free(&doc);
   return ok;

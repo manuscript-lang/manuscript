@@ -880,6 +880,11 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
       memcpy(rules, manifest.lint.rules, manifest.lint.rule_count * sizeof *rules);
       out->lint.rules = rules;
     }
+    if (manifest.lint.banned_count > 0) {
+      MsLintBanned *banned = MS_ARENA_NEW_ARRAY(arena, MsLintBanned, manifest.lint.banned_count);
+      memcpy(banned, manifest.lint.banned, manifest.lint.banned_count * sizeof *banned);
+      out->lint.banned = banned;
+    }
     if (manifest.link_files.len > 0) {
       MsSpan *files = MS_ARENA_NEW_ARRAY(arena, MsSpan, manifest.link_files.len);
       for (size_t i = 0; i < manifest.link_files.len; i++) files[i] = manifest.link_files.ptr[i].path;

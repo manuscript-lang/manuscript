@@ -36,11 +36,19 @@ typedef struct MsLintSetting {
   MsPos at;
 } MsLintSetting;
 
+/* `word = "advice"` of `[lint.banned]`: a whole word no source or comment of the project may contain (MSL147). */
+typedef struct MsLintBanned {
+  MsSpan word, advice;
+  MsPos at;
+} MsLintBanned;
+
 typedef struct MsLintConfig {
   bool deny_warnings;
   uint32_t limits[MS_LIMIT_COUNT];
   const MsLintSetting *rules;
   size_t rule_count;
+  const MsLintBanned *banned;
+  size_t banned_count;
 } MsLintConfig;
 
 /* The configuration of a project with no `[lint]` tables. */

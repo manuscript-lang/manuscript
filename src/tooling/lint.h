@@ -57,6 +57,9 @@ void ms_lint_matches(MsArena *arena, const MsCheckProgram *program, uint32_t mod
 void ms_lint_calls(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_promises(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_recursion(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
+void ms_lint_banned(MsArena *arena, const MsCheckProgram *program, uint32_t module, const MsLintConfig *config,
+                    MsLintFindingList *findings);
+void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_terse(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_metrics(MsArena *arena, const MsCheckProgram *program, uint32_t module, const MsLintConfig *config,
                      MsLintFindingList *findings);
