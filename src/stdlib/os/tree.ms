@@ -6,7 +6,9 @@ import (
 
 	already_exists,
 	invalid_input,
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	limit_exceeded,
+	not_empty,
+	not_found from "@std/internal/runtime/errors.ms",
 )
 
 /*
@@ -78,6 +80,18 @@ fn name_of(path &String) String {
 
 fn by_name(a, b &DirectoryEntry) Int {
 	return a.name.compare(b.name)
+}
+
+// The sorted entries for the clean paths `names`, which are directories when
+// `directories` holds them.
+fn listing(
+	names List[String], directories &Set[String], max_entries UInt?
+) List[DirectoryEntry]! {
+	var entries = List[DirectoryEntry]()
+	for key in names {
+		entries.append(DirectoryEntry(name_of(key), directories.contains(key), false))
+	}
+	return limited(entries.sorted(by_name), max_entries)
 }
 
 fn limited(entries List[DirectoryEntry], max_entries UInt?) List[DirectoryEntry]! {
@@ -238,14 +252,14 @@ fn var MemoryTree.remove(path &String, recursive Bool = false) Void! {
 	}
 
 	if not self.directories.contains(inside) {
-		return error(Error("file or directory not found", kind: "ENOENT"))
+		return error(not_found())
 	}
 
 	prefix := f"{inside}/"
 	below_files := self.files.keys().filter(k => k.starts_with(prefix))
 	below_dirs := self.directories.values().filter(k => k.starts_with(prefix))
 	if not recursive and (below_files.length() + below_dirs.length()) > 0 {
-		return error(Error("directory not empty", kind: "ENOTEMPTY"))
+		return error(not_empty())
 	}
 
 	for key in below_files {
@@ -269,7 +283,7 @@ fn MemoryTree.read(path &String, max_bytes UInt?) Bytes! {
 
 	found := self.files.get(inside)
 	if found == null {
-		return error(Error("file or directory not found", kind: "ENOENT"))
+		return error(not_found())
 	}
 	if (max_bytes != null) and found.length() > max_bytes {
 		return error(limit_exceeded())
@@ -283,21 +297,13 @@ fn MemoryTree.children(path &String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	if self.files.contains(inside) { return error(invalid_input()) }
 	if not self.directories.contains(inside) {
-		return error(Error("file or directory not found", kind: "ENOENT"))
+		return error(not_found())
 	}
 
-	var entries = List[DirectoryEntry]()
-	names := self.kids.get(inside)
-	if names != null {
-		for key in names.values() {
-			entries.append(
-				DirectoryEntry(
-					name_of(key), self.directories.contains(key), false
-				)
-			)
-		}
-	}
-	return limited(entries.sorted(by_name), max_entries)
+	var names = List[String]()
+	found := self.kids.get(inside)
+	if found != null { names = found.values() }
+	return listing(names, self.directories, max_entries)
 }
 
 // Returns an empty in-memory tree holding only its root directory.
@@ -337,7 +343,7 @@ fn EmbeddedTree.read(path &String, max_bytes UInt?) Bytes! {
 
 	found := self.indexes.get(inside)
 	if found == null {
-		return error(Error("file or directory not found", kind: "ENOENT"))
+		return error(not_found())
 	}
 
 	load := self.load
@@ -354,21 +360,10 @@ fn EmbeddedTree.children(path &String, max_entries UInt?) List[DirectoryEntry]! 
 	inside := clean(path)?
 	if self.indexes.contains(inside) { return error(invalid_input()) }
 	if not self.directories.contains(inside) {
-		return error(Error("file or directory not found", kind: "ENOENT"))
+		return error(not_found())
 	}
 
-	var entries = List[DirectoryEntry]()
-	names := self.kids.get(inside)
-	if names != null {
-		for key in names {
-			entries.append(
-				DirectoryEntry(
-					name_of(key), self.directories.contains(key), false
-				)
-			)
-		}
-	}
-	return limited(entries.sorted(by_name), max_entries)
+	return listing(self.kids.get(inside).clone() or [], self.directories, max_entries)
 }
 
 // Returns a read-only tree over file numbers by clean path, the clean paths of every
