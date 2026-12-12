@@ -5,7 +5,7 @@ Usage: ms bench <file.ms|ms.toml> [--json] [--filter text] [--time duration] [--
 Build and run bench blocks in the module and its imported modules. A project also loads bench.ms and *_bench.ms files.
 A bench body is one iteration: the @std/test/bench.ms driver repeats it until a sample takes --time (this calibration is the warmup),
 then times --samples samples and reports per-iteration min, median, mean, max, and standard deviation. One more counted run
-reports the runtime's work per operation: allocations, bytes allocated, list copies and string clones. These counts do not depend
+reports the runtime's work per operation: allocations and bytes allocated. These counts do not depend
 on machine load, so they can gate a build where times cannot.
 Each bench runs in its own process with the project directory (or the file's directory) as the working directory. A bench that
 fails (an error, a fault, or the timeout) fails by name. Standard output written by a bench is discarded.

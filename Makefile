@@ -54,7 +54,7 @@ $(TOOLS): build
 poison-check: build
 	MS_POISON_SLOTS=1 cmake --build --preset ci --target conform
 
-# The allocation and copy counts of the guard programs against bench/perf/guards/baseline.json; fails when one rose more than
+# The allocation counts of the guard programs against bench/perf/guards/baseline.json; fails when one rose more than
 # 3%. Nightly on main.
 bench-gate: build
 	cd bench/perf/guards && "$(MS)" bench ms.toml --baseline baseline.json --fail-over 3

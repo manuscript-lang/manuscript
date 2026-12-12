@@ -32,7 +32,7 @@ operation.
 The result is one line on standard output: `MSBENCH ` followed by a JSON object. It holds the time in nanoseconds per operation
 (one operation per iteration by default) and the process CPU time per operation (`cpu_ns`, user plus kernel,
 which ignores time spent waiting for a CPU). It also holds the runtime's work counters per operation (allocations,
-bytes allocated, list copies and string clones, with their bytes), taken from one extra counted run.
+bytes allocated), taken from one extra counted run.
 */
 type Settings {
 	// Target duration of one sample in nanoseconds; calibration grows the iteration
@@ -84,14 +84,8 @@ fn counter_fields(before, after &RuntimeCounts, operations Int) String {
 	ops := operations.to_float()
 	allocations := (after.allocations - before.allocations).to_float() / ops
 	allocated := (after.allocated_bytes - before.allocated_bytes).to_float() / ops
-	list_copies := (after.list_copies - before.list_copies).to_float() / ops
-	list_copied := (after.list_copy_bytes - before.list_copy_bytes).to_float() / ops
-	string_clones := (after.string_clones - before.string_clones).to_float() / ops
-	string_cloned := (
-		(after.string_clone_bytes - before.string_clone_bytes).to_float() / ops
-	)
 	mir_ops := (after.operations - before.operations).to_float() / ops
-	return f"\"allocations\":{allocations},\"allocated_bytes\":{allocated},\"list_copies\":{list_copies},\"list_copy_bytes\":{list_copied},\"string_clones\":{string_clones},\"string_clone_bytes\":{string_cloned},\"mir_ops\":{mir_ops}"
+	return f"\"allocations\":{allocations},\"allocated_bytes\":{allocated},\"mir_ops\":{mir_ops}"
 }
 
 // The JSON fields for the spread of the per-operation times.

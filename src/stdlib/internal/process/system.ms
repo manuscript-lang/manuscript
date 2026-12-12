@@ -185,7 +185,6 @@ export fn msstd_process_runtime_counts() RuntimeCounts! {
 	var bytes UInt = 0
 	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
 	return ok(RuntimeCounts(
-		allocations: allocs, allocated_bytes: bytes, list_copies: 0, list_copy_bytes: 0,
-		string_clones: 0, string_clone_bytes: 0, operations: ms_core_operations()
+		allocations: allocs, allocated_bytes: bytes, operations: ms_core_operations()
 	))
 }

@@ -20,10 +20,6 @@
         "cpu_ns": 6998000,
         "allocations": 24,
         "allocated_bytes": 1675,
-        "list_copies": 0,
-        "list_copy_bytes": 0,
-        "string_clones": 0,
-        "string_clone_bytes": 0,
         "mir_ops": 10452
       }
     },
@@ -44,10 +40,6 @@
         "cpu_ns": 921000,
         "allocations": 35,
         "allocated_bytes": 413391,
-        "list_copies": 0,
-        "list_copy_bytes": 0,
-        "string_clones": 0,
-        "string_clone_bytes": 0,
         "mir_ops": 16097
       }
     },
@@ -68,10 +60,6 @@
         "cpu_ns": 69290000,
         "allocations": 2702,
         "allocated_bytes": 2571497,
-        "list_copies": 0,
-        "list_copy_bytes": 0,
-        "string_clones": 0,
-        "string_clone_bytes": 0,
         "mir_ops": 25698350
       }
     },
@@ -92,10 +80,6 @@
         "cpu_ns": 1051000,
         "allocations": 42,
         "allocated_bytes": 562088,
-        "list_copies": 0,
-        "list_copy_bytes": 0,
-        "string_clones": 0,
-        "string_clone_bytes": 0,
         "mir_ops": 194889
       }
     },
@@ -116,10 +100,6 @@
         "cpu_ns": 4268000,
         "allocations": 30,
         "allocated_bytes": 610192,
-        "list_copies": 0,
-        "list_copy_bytes": 0,
-        "string_clones": 0,
-        "string_clone_bytes": 0,
         "mir_ops": 1565124
       }
     }

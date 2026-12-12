@@ -197,7 +197,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "Build and run bench blocks in the module and its imported modules. A project also loads bench.ms and *_bench.ms files.\n"
     "A bench body is one iteration: the @std/test/bench.ms driver repeats it until a sample takes --time (this calibration is the warmup),\n"
     "then times --samples samples and reports per-iteration min, median, mean, max, and standard deviation. One more counted run\n"
-    "reports the runtime's work per operation: allocations, bytes allocated, list copies and string clones. These counts do not depend\n"
+    "reports the runtime's work per operation: allocations and bytes allocated. These counts do not depend\n"
     "on machine load, so they can gate a build where times cannot.\n"
     "Each bench runs in its own process with the project directory (or the file's directory) as the working directory. A bench that\n"
     "fails (an error, a fault, or the timeout) fails by name. Standard output written by a bench is discarded.\n"

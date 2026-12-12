@@ -59,14 +59,6 @@ export type RuntimeCounts {
 	allocations UInt
 	// Bytes those allocations asked for.
 	allocated_bytes UInt
-	// Lists copied element by element, from the calling isolate.
-	list_copies UInt
-	// Bytes those list copies moved.
-	list_copy_bytes UInt
-	// Strings cloned, from the calling isolate.
-	string_clones UInt
-	// Bytes those string clones moved.
-	string_clone_bytes UInt
 	// MIR operations the program executed: its own code, not the runtime beneath it.
 	// Counted only in a build made for it (`ms bench --ops`); zero otherwise.
 	operations UInt
