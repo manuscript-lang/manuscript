@@ -24,10 +24,7 @@ import (
 	msstd_process_subprocess_get from "@std/internal/abi/process.ms",
 	ms_free from "@std/internal/c/memory.ms",
 	msrt_argv from "@std/internal/process/env.ms",
-	sys_groups,
-	sys_identity,
-	sys_set_groups,
-	sys_set_identity from "@std/internal/process/sys.ms",
+	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
 	msstd_system_info, msstd_system_os from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
@@ -215,10 +212,6 @@ fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {
 	}
 
 	return ok(List[UInt]())
-}
-
-export fn msstd_process_groups() List[UInt]! {
-	return sys_groups()
 }
 
 fn msstd_process_user_groups(username &String) List[UInt]! {

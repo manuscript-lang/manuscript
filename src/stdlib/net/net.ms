@@ -62,7 +62,7 @@ import (
 	net_datagram_send,
 	net_listen,
 	net_listen_unix,
-	net_lookup,
+	net_lookup_family,
 	net_restrict,
 	net_with_resolver from "@std/internal/net/rt.ms",
 	tls_accept,
@@ -445,7 +445,7 @@ More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` b
 System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
 */
 fn Network.lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
-	return net_lookup(self.native, name, options.max_records, options.timeout)
+	return net_lookup_family(self.native, name, 0, options.max_records, options.timeout)
 }
 
 // Performs one buffered HTTP request and returns the status, headers, and complete

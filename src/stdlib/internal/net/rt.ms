@@ -196,12 +196,6 @@ export fn net_lookup_family(
 	return msstd_net_network_lookup_sys(net, name, family, max_records, timeout)
 }
 
-export fn net_lookup(
-	net &NativeNetwork, name &String, max_records UInt?, timeout &Duration?
-) List[String]! {
-	return net_lookup_family(net, name, 0, max_records, timeout)
-}
-
 export fn net_restrict(
 	net &NativeNetwork, hosts, cidrs &List[String], allow_listen Bool
 ) NativeNetwork! {

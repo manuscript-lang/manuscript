@@ -4,9 +4,9 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
+	ms_host_available_memory,
+	ms_host_constrained_memory,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
-	msstd_process_available_memory,
-	msstd_process_constrained_memory,
 	msstd_process_elapsed,
 	msstd_process_memory_usage,
 	msstd_process_runtime_counts,
@@ -201,14 +201,14 @@ export fn constants() Map[String, Int] {
 // when no limit applies or the platform has no such limit.
 // ms: effect std.system.read
 export fn constrained_memory() UInt! {
-	return msstd_process_constrained_memory()
+	return ok(ms_host_constrained_memory())
 }
 
 // Returns bytes available to new allocations: the host's available memory, reduced to
 // the remaining headroom when a Linux cgroup memory limit applies.
 // ms: effect std.system.read
 export fn available_memory() UInt! {
-	return msstd_process_available_memory()
+	return ok(ms_host_available_memory())
 }
 
 // Returns heap and resident memory statistics for this process, in bytes.

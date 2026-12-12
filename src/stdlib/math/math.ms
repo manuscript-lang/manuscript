@@ -13,8 +13,9 @@ import (
 	msstd_math_floor,
 	msstd_math_sqrt,
 	msstd_math_truncate from "@std/internal/abi/runtime.ms",
+	msstd_big_abs,
 	msstd_big_bits,
-	msstd_bigint_abs,
+	msstd_big_sign,
 	msstd_bigint_add,
 	msstd_bigint_bit_and,
 	msstd_bigint_bit_not,
@@ -35,7 +36,6 @@ import (
 	msstd_bigint_remainder,
 	msstd_bigint_shift_left,
 	msstd_bigint_shift_right,
-	msstd_bigint_sign,
 	msstd_bigint_sqrt,
 	msstd_bigint_subtract,
 	msstd_bigint_to_float,
@@ -781,12 +781,12 @@ fn BigInt.negate() BigInt {
 
 // Returns the absolute value, which is never negative.
 fn BigInt.abs() BigInt {
-	return msstd_bigint_abs(self)
+	return msstd_big_abs(self)
 }
 
 // Returns -1, 0 or 1 as the value is negative, zero or positive.
 fn BigInt.sign() Int {
-	return msstd_bigint_sign(self)
+	return msstd_big_sign(self)
 }
 
 // Returns the number of bits in the magnitude, 0 for zero.

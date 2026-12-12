@@ -12,8 +12,6 @@ import (
 
 	ms_alloc_counts,
 	ms_core_operations,
-	ms_host_available_memory,
-	ms_host_constrained_memory,
 	ms_host_cpu_count,
 	ms_host_home_dir,
 	ms_host_hostname,
@@ -152,14 +150,6 @@ export fn msstd_system_os_version() String! {
 
 export fn msstd_system_machine() String! {
 	return ms_host_uname(4)
-}
-
-export fn msstd_process_available_memory() UInt! {
-	return ok(ms_host_available_memory())
-}
-
-export fn msstd_process_constrained_memory() UInt! {
-	return ok(ms_host_constrained_memory())
 }
 
 export fn msstd_process_elapsed() Duration! {

@@ -20,7 +20,6 @@ import (
 	NativeSubprocess,
 	msstd_process_command_run,
 	msstd_process_command_spawn,
-	msstd_process_groups,
 	msstd_process_info,
 	msstd_process_initialize_groups,
 	msstd_process_replace,
@@ -33,6 +32,7 @@ import (
 	msstd_process_title,
 	msstd_system_get_priority,
 	msstd_system_set_priority from "@std/internal/process/process.ms",
+	sys_groups from "@std/internal/process/sys.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -456,7 +456,7 @@ export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
 // Windows returns ENOTSUP.
 // ms: effect std.process.read
 export fn groups() List[UInt]! {
-	return msstd_process_groups()
+	return sys_groups()
 }
 
 // Returns kernel resource counters for this process: CPU times, peak resident size,
