@@ -33,7 +33,7 @@ import (
 	Writable from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	BigInt from "@std/math/math.ms",
-	host from "@std/os/path.ms",
+	normalize from "@std/os/path.ms",
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
 	msstd_fs_append_file,
@@ -459,7 +459,7 @@ fn var WatchSource.next() FileEvent?! {
 	if event == null { return ok(null) }
 
 	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
-	return ok(FileEvent(host().normalize(event.path), event.kind))
+	return ok(FileEvent(normalize(event.path), event.kind))
 }
 
 // Stops the watcher and waits for its worker to stop.

@@ -21,6 +21,7 @@
 #include "driver/install_layout.h"
 #include "driver/link_manifest.h"
 #include "compiler/emit/emit.h"
+#include "compiler/llvm/llvm_inproc.h"
 #include "ms_runtime_paths.h"
 
 #ifndef MS_VERSION
@@ -135,6 +136,28 @@ static MsSpan cranelift_library(void) {
   return ms_strbuild_span(&chosen);
 }
 
+/* The CPU an LLVM build targets. `native` is the machine running ms: its name and feature list, so a cache entry made on
+ * another CPU is never reused. Any other name goes to LLVM as it is, with its own feature list. A Debug build writes
+ * Cranelift code and ignores it. */
+static bool resolve_cpu(MsSpan requested, MsSpan llvm, MsSpan *cpu, MsSpan *features) {
+  static MsStrBuild name, list;
+  static bool have;
+  *cpu = requested;
+  *features = (MsSpan){0};
+  if (!ms_span_is_text(requested, "native")) return true;
+  if (!have) {
+    name = ms_strbuild_new();
+    list = ms_strbuild_new();
+    MsStrBuild why = ms_strbuild_new();
+    have = llvm_host_cpu(llvm, &name, &list, &why);
+    ms_strbuild_free(&why);
+    if (!have) return false;
+  }
+  *cpu = ms_strbuild_span(&name);
+  *features = ms_strbuild_span(&list);
+  return true;
+}
+
 BackendOptions ms_pipeline_backend_options(const MsLinkRequest *request) {
   /* A Release build trusts the passes; a Debug build checks the finished module once. */
   return (BackendOptions){.optimize = true, .unchecked = request->build_type == MS_BUILD_RELEASEFAST,
@@ -201,6 +224,7 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   const bool debug = job->build_type == MS_BUILD_DEBUG;
   BackendOptions limits = {0};
   unit_limits(&limits);
+  if (!debug) (void)resolve_cpu(job->cpu, tools->llvm, &limits.cpu, &limits.features);
   const MsLinkKeyOptions opts = {
       .graph = job->graph,
       .compiler_id = ms_string_span(&cache->compiler_id),
@@ -215,6 +239,8 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
       .poison_slots = poison_from_environment(),
       .units = limits.units,
       .unit_bytes = limits.unit_bytes,
+      .cpu = limits.cpu,
+      .features = limits.features,
   };
   ms_cli_link_manifest_key(&opts, out_key);
 }
@@ -401,9 +427,11 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   backend.llvm = tools.llvm;
   backend.output = request->output;
   backend.llvm_vectorize = request->build_type != MS_BUILD_DEBUG;
+  const bool cpu_ok = request->build_type == MS_BUILD_DEBUG || resolve_cpu(request->cpu, tools.llvm, &backend.cpu, &backend.features) ||
+                      (ms_strbuild_append_text(&why, "cannot read the CPU of this machine for --cpu native"), false);
   unit_limits(&backend);
   BackendProgram program;
-  bool ok = ms_backend_compile(request->program, request->entry, &backend, &program, &why) ||
+  bool ok = (cpu_ok && ms_backend_compile(request->program, request->entry, &backend, &program, &why)) ||
             fail(error, "", ms_strbuild_span(&why));
   ms_build_time_step(report, "codegen", &mark);
 
@@ -433,7 +461,7 @@ bool ms_pipeline_link(const MsLinkRequest *request, MsSpan *error) {
   /* What the link, its manifest and the output stamp read from the request. */
   const MsLinkCacheRequest job = {.graph = request->graph, .build_type = request->build_type, .output = request->output,
                                   .link = request->link, .link_count = request->link_count,
-                                  .static_libc = request->static_libc, .tests = request->tests, .bench = request->bench,
+                                  .static_libc = request->static_libc, .cpu = request->cpu, .tests = request->tests, .bench = request->bench,
                                   .temporary = request->temporary, .count_ops = request->count_ops};
   if (ok && nobjects > 0) {
     MsSpanList inputs = {0};

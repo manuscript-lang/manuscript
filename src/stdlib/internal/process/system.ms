@@ -12,11 +12,7 @@ import (
 
 	ms_alloc_counts,
 	ms_core_operations,
-	ms_host_available_memory,
-	ms_host_constrained_memory,
 	ms_host_cpu_count,
-	ms_host_home_dir,
-	ms_host_hostname,
 	ms_host_metrics,
 	ms_host_resident_memory,
 	ms_host_uname,
@@ -134,14 +130,6 @@ export fn msstd_system_info() SystemInfo {
 	)
 }
 
-export fn msstd_system_hostname() String! {
-	return ms_host_hostname()
-}
-
-export fn msstd_system_home_directory() String! {
-	return ms_host_home_dir()
-}
-
 export fn msstd_system_os_release() String! {
 	return ms_host_uname(2)
 }
@@ -152,14 +140,6 @@ export fn msstd_system_os_version() String! {
 
 export fn msstd_system_machine() String! {
 	return ms_host_uname(4)
-}
-
-export fn msstd_process_available_memory() UInt! {
-	return ok(ms_host_available_memory())
-}
-
-export fn msstd_process_constrained_memory() UInt! {
-	return ok(ms_host_constrained_memory())
 }
 
 export fn msstd_process_elapsed() Duration! {

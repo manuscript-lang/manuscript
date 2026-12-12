@@ -6,8 +6,7 @@ import (
 	msstd_net_listen_ip,
 	msstd_net_network_bind,
 	msstd_net_network_dial,
-	msstd_net_network_lookup_sys,
-	msstd_net_network_with_resolver from "@std/internal/abi/net.ms",
+	msstd_net_network_lookup_sys from "@std/internal/abi/net.ms",
 	HostPort,
 	ip_parse,
 	ip_text,
@@ -134,21 +133,10 @@ export fn net_lookup_family(
 	return msstd_net_network_lookup_sys(net, name, family, max_records, timeout)
 }
 
-export fn net_lookup(
-	net &NativeNetwork, name &String, max_records UInt?, timeout &Duration?
-) List[String]! {
-	return net_lookup_family(net, name, 0, max_records, timeout)
-}
-
-export fn net_with_resolver(net &NativeNetwork, address &String) NativeNetwork! {
-	if not network_is_open(net) { return error(resource_closed()) }
-
+// Whether `address` is an IP literal with a port, the form of a DNS server address.
+export fn dns_server_valid(address &String) Bool {
 	hp := split_host_port(address)
-	if hp == null { return error(invalid_input()) }
+	if hp == null { return false }
 
-	ip := ip_parse(hp.host.view_bytes())
-	port := parse_port(hp.port)
-	if ip == null or port == null { return error(invalid_input()) }
-
-	return msstd_net_network_with_resolver(net, address)
+	return ip_parse(hp.host.view_bytes()) != null and parse_port(hp.port) != null
 }

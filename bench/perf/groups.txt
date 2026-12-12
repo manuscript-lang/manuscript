@@ -20,6 +20,8 @@ json | io | time | ms run bench/perf/tools/json_bench.ms | results.md#json
 csv | io | time | ms run bench/perf/tools/cargo_vs_ms.ms -- csv | csv/README.md
 strappend | operations | time | ms run bench/perf/tools/strappend.ms -- {n} | strappend/README.md
 listloops | operations | time | ms run bench/perf/tools/listloops.ms -- {n} | listloops/README.md
+h2 | io | probe | - | h2/README.md
+simd | kernels | time | ms run bench/perf/simd/main.ms --build-type release | simd/README.md
 web | io | time | ms run bench/perf/tools/web_bench.ms -- run {n} | results.md#web
 tasks | concurrency | time | ms run bench/perf/tasks/main.ms -- 1000000 sleep | tasks/README.md
 mailbox | concurrency | time | ms run bench/perf/mailbox/main.ms -- 100000 {n} | mailbox/README.md

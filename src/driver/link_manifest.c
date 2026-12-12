@@ -27,6 +27,8 @@ void ms_cli_link_manifest_key(const MsLinkKeyOptions *opts, uint8_t out_key[MS_C
   hash_bool(&ctx, opts->poison_slots);
   hash_u32(&ctx, opts->units);
   hash_u64(&ctx, opts->unit_bytes);
+  hash_span(&ctx, opts->cpu);
+  hash_span(&ctx, opts->features);
 
   MsStrBuild opt_cfg = ms_strbuild_new();
   mir_optimize_config(&opt_cfg);

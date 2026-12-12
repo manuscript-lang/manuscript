@@ -415,7 +415,8 @@ static MsExpr *type_value(Parser *p, const MsTypeRef *t) {
 
 /* `Array[T, 3]` in an expression: the number is part of the type, so read the whole bracket as one array type. */
 static MS_NODISCARD bool parse_array_apply(Parser *p, MsExpr *left, size_t start, MsExpr **out) {
-  if (left->kind != MS_E_NAME || !ms_span_is_text(ms_names_span(p->names, left->u.sym), "Array") || !parse_starts_type(parse_kind(p)))
+  const MsSpan spelled = left->kind == MS_E_NAME ? ms_names_span(p->names, left->u.sym) : (MsSpan){0};
+  if (left->kind != MS_E_NAME || !(ms_span_is_text(spelled, "Array") || ms_span_is_text(spelled, "Simd")) || !parse_starts_type(parse_kind(p)))
     return false;
   Checkpoint checkpoint = parse_checkpoint_take(p);
   p->speculative++;

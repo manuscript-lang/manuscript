@@ -1,3 +1,4 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
@@ -9,7 +10,8 @@ import (
 	now from "@std/time.ms",
 
 	msstd_random_v7_next from "@std/internal/abi/crypto.ms",
-	draw_uuid from "@std/internal/crypto/random.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
+	hex_lower_char from "@std/internal/text/ascii.ms",
 )
 
 // The namespace for fully qualified domain names, for `uuid_v5`.
@@ -20,12 +22,31 @@ export namespace_url := "6ba7b811-9dad-11d1-80b4-00c04fd430c8"
 export namespace_oid := "6ba7b812-9dad-11d1-80b4-00c04fd430c8"
 // The namespace for X.500 distinguished names, for `uuid_v5`.
 export namespace_x500 := "6ba7b814-9dad-11d1-80b4-00c04fd430c8"
+UUID_BYTES UInt := 16
 
 // Creates a random version-4 UUID in lowercase text from the operating system's
 // entropy. Entropy failures return an `Error`.
 // ms: effect std.random.read
 export fn uuid_v4() String! {
-	return draw_uuid()
+	data := entropy_bytes(UUID_BYTES)?
+	var out = BytesBuilder()
+
+	for i in 0..UUID_BYTES {
+		var byte = data.get(i).to_int()
+		if i == 6 {
+			byte = (byte & 15) | 64
+		}
+		if i == 8 {
+			byte = (byte & 63) | 128
+		}
+		if i == 4 or i == 6 or i == 8 or i == 10 {
+			out.append(45)
+		}
+		out.append(hex_lower_char(byte / 16))
+		out.append(hex_lower_char(byte % 16))
+	}
+
+	return ok(out.build().decode_utf8() or "")
 }
 
 /*

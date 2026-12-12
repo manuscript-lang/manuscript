@@ -121,7 +121,7 @@ uint32_t mir_leaf_size(MirLeaf leaf) {
   case MIR_LEAF_I8: case MIR_LEAF_N8: case MIR_LEAF_U8: return 1;
   case MIR_LEAF_N16: case MIR_LEAF_U16: return 2;
   case MIR_LEAF_N32: case MIR_LEAF_U32: case MIR_LEAF_F32: return 4;
-  default: return 8;
+  default: return mir_leaf_is_vec(leaf) ? mir_leaf_lanes(leaf) * mir_lane_bytes(mir_leaf_lane_kind(leaf)) : 8;
   }
 }
 
@@ -344,6 +344,26 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   return shape;
 }
 
+/* A vector is one vector leaf, or, for a back end without vectors (`module->scalar_vectors`), one scalar leaf per lane:
+ * the lanes of one vector are then laid out as the fields of a record of that many numbers. */
+static MirShape vec_shape(MirLayouts *layouts, const MirTyData *data) {
+  const MirModule *module = layouts->module;
+  const MirTyKind lane = (MirTyKind)mir_ty_data(module, data->elem)->kind;
+  if (module->scalar_vectors) {
+    static const MirLeaf LANE_LEAF[MK_PTR + 1] = {
+        [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
+        [MK_INT8] = MIR_LEAF_N8,     [MK_INT16] = MIR_LEAF_N16,  [MK_INT32] = MIR_LEAF_N32,
+        [MK_FLOAT32] = MIR_LEAF_F32, [MK_UINT8] = MIR_LEAF_U8,   [MK_UINT16] = MIR_LEAF_U16,
+        [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64};
+    MirLeaf *leaves = MS_ARENA_NEW_ARRAY(&layouts->arena, MirLeaf, data->id);
+    for (uint32_t i = 0; i < data->id; i++) leaves[i] = LANE_LEAF[lane];
+    return plain_shape(ms_span_of(leaves, data->id));
+  }
+  MirLeaf *leaf = MS_ARENA_NEW(&layouts->arena, MirLeaf);
+  *leaf = mir_leaf_vec(mir_vec_lane_kind(lane), data->id);
+  return plain_shape(ms_span_of(leaf, 1));
+}
+
 static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   static const MirLeaf scalar[MK_PTR + 1] = {
       [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
@@ -359,6 +379,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_STR: case MK_IFACE: return plain_shape(ms_span_of(words, 2));
   case MK_BYTES: case MK_LIST: return plain_shape(ms_span_of(words, 3));
   case MK_FN: case MK_ARRAY: case MK_REF: return plain_shape(one_word_span());
+  case MK_VEC: return vec_shape(layouts, data);
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR:

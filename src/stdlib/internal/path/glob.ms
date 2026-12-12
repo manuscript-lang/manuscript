@@ -80,13 +80,13 @@ export fn compile_glob_raw(windows Bool, pattern &String) CompiledGlob! {
 	return ok(CompiledGlob(windows: windows, alternatives: alternatives))
 }
 
-type PathParts {
+type PathSegments {
 	chars List[Int]
 	starts List[UInt]
 	ends List[UInt]
 }
 
-fn split_parts(text &Bytes) PathParts {
+fn split_segments(text &Bytes) PathSegments {
 	chars := decode_chars(text)
 	var starts = List[UInt]()
 	var ends = List[UInt]()
@@ -102,15 +102,17 @@ fn split_parts(text &Bytes) PathParts {
 
 	starts.append(start)
 	ends.append(chars.length())
-	return PathParts(chars: chars, starts: starts, ends: ends)
+	return PathSegments(chars: chars, starts: starts, ends: ends)
 }
 
-fn part_is_dotted(parts &PathParts, j UInt) Bool {
+fn part_is_dotted(parts &PathSegments, j UInt) Bool {
 	start := parts.starts[j - 1]
 	return start < parts.ends[j - 1] and parts.chars[start] == 46
 }
 
-fn step_double_star(parts &PathParts, previous &Positions, var next &Positions) Void {
+fn step_double_star(
+	parts &PathSegments, previous &Positions, var next &Positions
+) Void {
 	n := parts.starts.length()
 	if previous.has(0) { next.insert(0) }
 	for j in 1..(n + 1) {
@@ -121,7 +123,7 @@ fn step_double_star(parts &PathParts, previous &Positions, var next &Positions) 
 }
 
 fn segment_matches(
-	parts &PathParts, segment &GlobSegment, previous &Positions, j UInt
+	parts &PathSegments, segment &GlobSegment, previous &Positions, j UInt
 ) Bool {
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }
@@ -132,7 +134,7 @@ fn segment_matches(
 }
 
 fn step_segment(
-	parts &PathParts, segment &GlobSegment, previous &Positions, var next &Positions
+	parts &PathSegments, segment &GlobSegment, previous &Positions, var next &Positions
 ) Void {
 	if segment.double_star {
 		step_double_star(parts, previous, next)
@@ -146,7 +148,7 @@ fn step_segment(
 	}
 }
 
-fn match_alternative(parts &PathParts, alternative &GlobAlternative) Bool {
+fn match_alternative(parts &PathSegments, alternative &GlobAlternative) Bool {
 	n := parts.starts.length()
 	var first = positions_new(n)
 	var second = positions_new(n)
@@ -176,7 +178,7 @@ export fn match_glob_raw(compiled &CompiledGlob, path &String) Bool! {
 	if has_nul_byte(path.view_bytes()) { return error(invalid_input()) }
 
 	normalized := slash_bytes(path, compiled.windows)
-	parts := split_parts(normalized)
+	parts := split_segments(normalized)
 	for alternative in compiled.alternatives {
 		if match_alternative(parts, alternative) { return ok(true) }
 	}

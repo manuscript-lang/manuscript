@@ -55,6 +55,11 @@ static void print_unscoped(const MirModule *module, MirTy type, MsStrBuild *out)
     mir_print_ty(module, data->elem, out);
     ms_strbuild_append_byte(out, '>');
     break;
+  case MK_VEC:
+    put(out, "simd<");
+    mir_print_ty(module, data->elem, out);
+    ms_strbuild_printf(out, ", %u>", data->id);
+    break;
   case MK_ARRAY:
     put(out, "array<");
     mir_print_ty(module, data->elem, out);

@@ -346,10 +346,58 @@ static bool add_set_block(Context *ctx, const MsDecl *decl) {
   return true;
 }
 
+/* `fn Simd[T, N].name()` in intrinsics.ms: the built-in vector type has no declaration of its own to take type
+ * parameters from, so its receiver names two fresh variables, the lane type and the lane count. */
+static bool add_simd_block(Context *ctx, const MsDecl *decl) {
+  MsCheckProgram *program = ctx->program;
+  const MsTypeRef *receiver = decl->u.impl.receiver;
+  if (ms_check_is_user_module(program, ctx->module) || receiver->args.len != 2 ||
+      !ms_span_is_text(ms_names_span(program->names, receiver->name), "Simd")) {
+    return false;
+  }
+  ms_name_list_truncate(&ctx->resolver.names, 0);
+  ms_ty_list_truncate(&ctx->resolver.types, 0);
+  ms_ty_list_truncate(&ctx->fresh, 0);
+  ms_ty_list_truncate(&ctx->open, 0);
+  MsTy variables[2];
+  for (uint32_t i = 0; i < 2; i++) {
+    const MsTypeParam param = {.pos = receiver->args.ptr[i]->pos, .name = receiver->args.ptr[i]->name};
+    variables[i] = ms_check_param_variable(program, ctx->module, &param);
+    ms_ty_list_push(&ctx->fresh, variables[i]);
+    ms_ty_list_push(&ctx->open, variables[i]);
+    ms_name_list_push(&ctx->resolver.names, param.name);
+    ms_ty_list_push(&ctx->resolver.types, variables[i]);
+  }
+  for (uint32_t w = 0; w < decl->u.impl.bounds.len; w++) {
+    const MsTypeParam *param = decl->u.impl.bounds.ptr[w];
+    for (uint32_t i = 0; i < 2; i++) {
+      for (uint32_t b = 0; param->name == receiver->args.ptr[i]->name && b < param->bounds.len; b++) {
+        ctx->resolver.allow_type_set = true;
+        ms_ty_list_push(&ms_ty_variable(&program->types, variables[i])->bounds, resolver_type(&ctx->resolver, param->bounds.ptr[b]));
+        ctx->resolver.allow_type_set = false;
+      }
+    }
+  }
+  const MsName name = ms_names_intern(program->names, ms_span_of_text("Simd"));
+  const MsTy self = ms_ty_intern(&program->types, &(MsTyDesc){.name = name, .id = name, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Simd,
+                                                              .args = variables, .arg_count = 2});
+  if (ctx->module < program->user_modules) { /* the written receiver is an occurrence of Simd and of each parameter */
+    const MsTypeRefRecord site = {.module = ctx->module, .node = receiver->id, .ty = self, .offset = receiver->pos.offset, .name = name};
+    ms_type_ref_record_list_push(&program->type_refs, site);
+    for (uint32_t i = 0; i < 2; i++) {
+      const MsTypeRef *arg = receiver->args.ptr[i];
+      ms_type_ref_record_list_push(&program->type_refs, (MsTypeRefRecord){.module = ctx->module, .node = arg->id, .ty = variables[i],
+                                                                         .offset = arg->pos.offset, .name = arg->name});
+    }
+  }
+  add_methods(ctx, decl, self);
+  return true;
+}
+
 static void add_block(Context *ctx, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   Resolver *resolver = &ctx->resolver;
-  if (add_set_block(ctx, decl)) return;
+  if (add_set_block(ctx, decl) || add_simd_block(ctx, decl)) return;
   bool primitive = false;
   const MsSymbolId id = receiver_symbol(ctx, decl, &primitive);
   if (id == 0) return;

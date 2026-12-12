@@ -6,17 +6,16 @@
 import (
 	parse_dotenv from "@std/data/config.ms",
 	access, stat from "@std/os/fs.ms",
-	host from "@std/os/path.ms",
+	join from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
 
-	msstd_process_environment_map from "@std/internal/abi/process.ms",
+	ms_host_home_dir, msstd_process_environment_map from "@std/internal/abi/process.ms",
 	fs_read_whole from "@std/internal/fs/fs.ms",
-	msrt_args,
+	arguments_from,
 	msstd_process_change_directory,
 	msstd_process_environment_is_set,
 	msstd_process_set_environment,
 	msstd_process_working_directory from "@std/internal/process/env.ms",
-	msstd_system_home_directory from "@std/internal/process/system.ms",
 )
 
 // Returns the startup arguments the host supplied, excluding the executable path.
@@ -24,7 +23,7 @@ import (
 // native argv.
 // ms: effect std.env.read
 export fn arguments() List[String] {
-	return msrt_args()
+	return arguments_from(1)
 }
 
 /*
@@ -60,7 +59,7 @@ export fn which(name &String) String? {
 		candidate := if directory == "" {
 			name.clone()
 		} else {
-			host().join([directory, name.clone()])
+			join([directory, name.clone()])
 		}
 		found := runnable_candidate(candidate, extensions, windows)
 		if found != null { return found }
@@ -182,5 +181,5 @@ export fn change_directory(path &String) Void! {
 // account database. A path that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.env.read
 export fn home_directory() String! {
-	return msstd_system_home_directory()
+	return ms_host_home_dir()
 }

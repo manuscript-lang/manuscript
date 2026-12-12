@@ -32,8 +32,6 @@ import (
 	msstd_net_listener_accept,
 	msstd_net_listener_accept_raw,
 	msstd_net_network,
-	msstd_net_network_close,
-	msstd_net_network_share,
 	msstd_net_pending_release,
 	msstd_serve_rt_accept,
 	msstd_serve_rt_release,
@@ -52,7 +50,6 @@ import (
 	ServeConfig, http_serving_new from "@std/internal/http/serve.ms",
 	net_resolve_dns from "@std/internal/net/dns.ms",
 	NativeHandle,
-	NativeNetwork,
 	net_connection_peer_address,
 	net_connection_read,
 	net_handle_address from "@std/internal/net/net.ms",
@@ -62,8 +59,7 @@ import (
 	net_datagram_send,
 	net_listen,
 	net_listen_unix,
-	net_lookup,
-	net_with_resolver from "@std/internal/net/rt.ms",
+	net_lookup_family from "@std/internal/net/rt.ms",
 	tls_accept,
 	tls_connect,
 	tls_info_of,
@@ -351,173 +347,32 @@ fn var PendingConnection.adopt() Connection! {
 	return ok(connection(msstd_net_connection_adopt(raw)?))
 }
 
-// A resolver for the connections, listeners, sockets,
-// and HTTP clients opened through it. The host network that the module-level functions
-// use has the system resolver; `with_resolver` derives one with its own.
-export opaque type Network {
-	// The runtime handle; it is released when the last reference to this network ends.
-	native NativeNetwork
-}
-
-// Another reference to the same network: closing either closes both.
-fn Network.clone() Network {
-	return Network(native: msstd_net_network_share(self.native))
-}
-
-// Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
-fn Network.bind_datagram(address &String) DatagramSocket! {
-	return ok(datagram_socket(net_bind_datagram(self.native, address)?))
-}
-
-// Cancels in-flight calls and closes every connection, listener, socket, HTTP
-// client, and server this network opened, including those of derived networks. Safe
-// to call repeatedly. A request handler of a server on this network cannot close it
-// and faults.
-fn Network.close() Void {
-	msstd_net_network_close(self.native)
-}
-
-// Resolves `address` (`host:port`) and opens a TCP connection to the first reachable
-// address, completing a TLS handshake with `tls` when given. The wait happens in the
-// calling task; the module-level `connect` starts the same work as a promise. Returns
-// ETIMEDOUT when `timeout` elapses, and EIO when every address refuses or the handshake
-// or verification fails.
-// `tls` verifies the server certificate against `tls.roots_pem` (the system roots when
-// empty) for `tls.server_name`, with at least TLS 1.2; an empty `server_name` or
-// invalid options return EINVAL. `timeout` bounds the whole attempt.
-fn Network.connect(
-	address &String, tls &TlsOptions? = null, timeout &Duration? = null
-) Connection! {
-	options := tls
-
-	if options != null {
-		if options.server_name.is_empty() {
-			return error(invalid_input())
-		}
-		return ok(connection(tls_connect(self.native, address, options, timeout)?))
-	}
-
-	return ok(connection(net_connect(self.native, address, timeout)?))
-}
-
-// Connects to the Unix domain socket at `path`. An empty path returns EINVAL. `timeout`
-// bounds the attempt.
-fn Network.connect_unix(path &String, timeout &Duration? = null) Connection! {
-	return ok(connection(net_connect_unix(self.native, path, timeout)?))
-}
-
-// Creates a reusable HTTP client with connection pooling that dials through this
-// network, so its resolver applies to every request and redirect.
-// Invalid or negative options return EINVAL. Closing the network closes the client.
-fn Network.http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
-	return ok(HttpClient(native: http_client_open(self.native, options)?))
-}
-
-// Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
-// An address that is not `host:port` returns EINVAL.
-fn Network.listen(address &String) Listener! {
-	return ok(Listener(native: net_listen(self.native, address)?))
-}
-
-// Listens for TCP connections on `address` and completes a TLS handshake for each
-// accepted connection.
-// `options` must hold a certificate and key, otherwise EINVAL is returned.
-fn Network.listen_tls(address &String, options &TlsOptions) Listener! {
-	return ok(Listener(native: tls_listen(self.native, address, options)?))
-}
-
-// Listens on a Unix domain socket at `path`.
-// An empty path returns EINVAL.
-fn Network.listen_unix(path &String) Listener! {
-	return ok(Listener(native: net_listen_unix(self.native, path)?))
-}
-
-/*
-Resolves a host name to its IPv4 and IPv6 address strings through the network's resolver.
-More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` bounds the lookup, and a failed lookup returns EIO.
-System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
-*/
-fn Network.lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
-	return net_lookup(self.native, name, options.max_records, options.timeout)
-}
-
-// Performs one buffered HTTP request and returns the status, headers, and complete
-// body. Only `http` and `https` URLs without user info are accepted. Redirects are
-// returned, not followed, and no cookies or proxy settings apply. A body over
-// `options.max_bytes` returns EOVERFLOW; error statuses are ordinary responses.
-fn Network.request(
-	method &HttpMethod, url &String, body &Writable = "",
-	options &RequestOptions = RequestOptions()
-) ClientResponse! {
-	request := CurlRequest(
-		method: method.to_string(), max_response_bytes: options.max_bytes,
-		timeout: options.timeout.clone()
-	)
-	return http_one_shot_request(
-		self.native, url, request, options.headers, body.view_bytes()
-	)
-}
-
-// Looks up DNS records of one `kind` (default `A`) for `name`; each record carries that
-// kind.
-// `options.max_records` and `options.timeout` apply as for `lookup`.
-fn Network.resolve_dns(
-	name &String, kind DnsKind = DnsKind.A, options &DnsOptions = DnsOptions()
-) List[DnsRecord]! {
-	return net_resolve_dns(
-		self.native, name, kind, options.max_records, options.timeout
-	)
-}
-
-// Opens a WebSocket client connection to a `ws` or `wss` URL with the headers and
-// subprotocols in `options`. Handshake headers such as `Upgrade`, `Connection`,
-// `Host`, and `Sec-WebSocket-*` cannot be set. A server that selects a subprotocol
-// that was not offered fails the handshake. Failures are `Error` values.
-fn Network.web_socket(
-	url &String, options &WebSocketOptions = WebSocketOptions()
-) WebSocket! {
-	to := options.timeout
-	var timeout_ns Int? = null
-	if to != null {
-		timeout_ns = to.nanos
-	}
-
-	dial := WsDialOptions(
-		headers: options.headers.clone(), subprotocols: options.subprotocols.clone(),
-		tls: options.tls.clone(), compression: options.compression,
-		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
-	)
-	native := ws_dial(self.native, url, dial)?
-	return ok(web_socket_from(native))
-}
-
-// Returns a derived network that resolves names through the DNS server at
-// `address`, an IP literal with port, instead of the system resolver. An
-// address that is not an IP literal with a port returns EINVAL.
-fn Network.with_resolver(address &String) Network! {
-	return ok(Network(native: net_with_resolver(self.native, address)?))
-}
-
-// Per-call settings of a DNS query: how many records to accept and a time budget.
+// Per-call settings of a DNS query: how many records to accept, a time budget and an
+// optional DNS server.
 export type DnsOptions {
 	// More records than this returns EOVERFLOW; null sets no limit.
 	max_records UInt? = null
 	// Time budget for the query; ETIMEDOUT when it elapses. null waits indefinitely.
 	timeout Duration? = null
+	// The DNS server to ask, an IP literal with port such as `"192.0.2.53:53"`; null
+	// uses the system resolver. Anything else returns EINVAL.
+	resolver String? = null
 }
 
-// The network of the current host.
-fn host_network() Network {
-	return Network(native: msstd_net_network())
-}
-
-// `Network.bind_datagram` on the host network.
+// Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
 // ms: effect std.net.listen
 export fn bind_datagram(address &String) DatagramSocket! {
-	return host_network().bind_datagram(address)
+	net := msstd_net_network()
+	return ok(datagram_socket(net_bind_datagram(net, address)?))
 }
 
-// `Network.connect` on the host network.
+// Resolves `address` (`host:port`) and opens a TCP connection to the first reachable
+// address, completing a TLS handshake with `tls` when given. The work runs as a
+// promise. Returns ETIMEDOUT when `timeout` elapses, and EIO when every address refuses
+// or the handshake or verification fails.
+// `tls` verifies the server certificate against `tls.roots_pem` (the system roots when
+// empty) for `tls.server_name`, with at least TLS 1.2; an empty `server_name` or
+// invalid options return EINVAL. `timeout` bounds the whole attempt.
 // ms: effect std.net.connect
 export fn connect(
 	address &String, tls &TlsOptions? = null, timeout &Duration? = null
@@ -526,67 +381,112 @@ export fn connect(
 	owned_tls := tls.clone()
 	owned_timeout := timeout.clone()
 	return promise(
-		() => host_network().connect(owned_address, owned_tls, owned_timeout),
+		() => connect_now(owned_address, owned_tls, owned_timeout),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
-// `Network.connect_unix` on the host network.
+fn connect_now(address &String, tls &TlsOptions?, timeout &Duration?) Connection! {
+	net := msstd_net_network()
+	options := tls
+
+	if options != null {
+		if options.server_name.is_empty() {
+			return error(invalid_input())
+		}
+		return ok(connection(tls_connect(net, address, options, timeout)?))
+	}
+
+	return ok(connection(net_connect(net, address, timeout)?))
+}
+
+// Connects to the Unix domain socket at `path`. An empty path returns EINVAL. `timeout`
+// bounds the attempt.
 // ms: effect std.net.connect
 export fn connect_unix(path &String, timeout &Duration? = null) Promise[Connection] {
 	owned_path := path.clone()
 	owned_timeout := timeout.clone()
 	return promise(
-		() => host_network().connect_unix(owned_path, owned_timeout),
+		() => connect_unix_now(owned_path, owned_timeout),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
-// `Network.http_client` on the host network.
+fn connect_unix_now(path &String, timeout &Duration?) Connection! {
+	net := msstd_net_network()
+	return ok(connection(net_connect_unix(net, path, timeout)?))
+}
+
+// Creates a reusable HTTP client with connection pooling.
+// Invalid or negative options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
-	return host_network().http_client(options)
+	net := msstd_net_network()
+	return ok(HttpClient(native: http_client_open(net, options)?))
 }
 
-// `Network.listen` on the host network.
+// Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
+// An address that is not `host:port` returns EINVAL.
 // ms: effect std.net.listen
 export fn listen(address &String) Listener! {
-	return host_network().listen(address)
+	net := msstd_net_network()
+	return ok(Listener(native: net_listen(net, address)?))
 }
 
-// `Network.listen_tls` on the host network.
+// Listens for TCP connections on `address` and completes a TLS handshake for each
+// accepted connection.
+// `options` must hold a certificate and key, otherwise EINVAL is returned.
 // ms: effect std.net.listen
 export fn listen_tls(address &String, options &TlsOptions) Listener! {
-	return host_network().listen_tls(address, options)
+	net := msstd_net_network()
+	return ok(Listener(native: tls_listen(net, address, options)?))
 }
 
-// `Network.listen_unix` on the host network.
+// Listens on a Unix domain socket at `path`.
+// An empty path returns EINVAL.
 // ms: effect std.net.listen
 export fn listen_unix(path &String) Listener! {
-	return host_network().listen_unix(path)
+	net := msstd_net_network()
+	return ok(Listener(native: net_listen_unix(net, path)?))
 }
 
-// `Network.lookup` on the host network.
+/*
+Resolves a host name to its IPv4 and IPv6 address strings through the system resolver.
+More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` bounds the lookup, and a failed lookup returns EIO.
+System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
+*/
 // ms: effect std.net.connect
 export fn lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
-	return host_network().lookup(name, options)
+	net := msstd_net_network()
+	return net_lookup_family(net, name, 0, options.max_records, options.timeout)
 }
 
-// `Network.request` on the host network.
+// Performs one buffered HTTP request and returns the status, headers, and complete
+// body. Only `http` and `https` URLs without user info are accepted. Redirects are
+// returned, not followed, and no cookies or proxy settings apply. A body over
+// `options.max_bytes` returns EOVERFLOW; error statuses are ordinary responses.
 // ms: effect std.net.connect
 export fn request(
 	method &HttpMethod, url &String, body &Writable = "",
 	options &RequestOptions = RequestOptions()
 ) ClientResponse! {
-	return host_network().request(method, url, body, options)
+	net := msstd_net_network()
+	request := CurlRequest(
+		method: method.to_string(), max_response_bytes: options.max_bytes,
+		timeout: options.timeout.clone()
+	)
+	return http_one_shot_request(net, url, request, options.headers, body.view_bytes())
 }
 
-// `Network.resolve_dns` on the host network.
+// Looks up DNS records of one `kind` (default `A`) for `name`; each record carries that
+// kind. `options.max_records`, `options.timeout` and `options.resolver` apply.
 // ms: effect std.net.connect
 export fn resolve_dns(
 	name &String, kind DnsKind = DnsKind.A, options &DnsOptions = DnsOptions()
 ) List[DnsRecord]! {
-	return host_network().resolve_dns(name, kind, options)
+	return net_resolve_dns(
+		name, kind, options.max_records, options.timeout, options.resolver
+	)
 }
 
 // Starts an HTTP server on `address` whose handler receives each request as an
@@ -765,16 +665,26 @@ fn serve_worker(spec &NativeWorkerSpec, input &Pipe[NativeAccepted]) Void! {
 	}
 }
 
-// `Network.web_socket` on the host network.
+// Opens a WebSocket client connection to a `ws` or `wss` URL with the headers and
+// subprotocols in `options`. Handshake headers such as `Upgrade`, `Connection`,
+// `Host`, and `Sec-WebSocket-*` cannot be set. A server that selects a subprotocol
+// that was not offered fails the handshake. Failures are `Error` values.
 // ms: effect std.net.connect
 export fn web_socket(
 	url &String, options &WebSocketOptions = WebSocketOptions()
 ) WebSocket! {
-	return host_network().web_socket(url, options)
-}
+	net := msstd_net_network()
+	to := options.timeout
+	var timeout_ns Int? = null
+	if to != null {
+		timeout_ns = to.nanos
+	}
 
-// `Network.with_resolver` on the host network.
-// ms: effect std.net.connect
-export fn with_resolver(address &String) Network! {
-	return host_network().with_resolver(address)
+	dial := WsDialOptions(
+		headers: options.headers.clone(), subprotocols: options.subprotocols.clone(),
+		tls: options.tls.clone(), compression: options.compression,
+		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
+	)
+	native := ws_dial(net, url, dial)?
+	return ok(web_socket_from(native))
 }

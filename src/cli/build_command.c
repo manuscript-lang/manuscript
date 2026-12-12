@@ -156,7 +156,7 @@ static int link_program(const BuildReport *report, MsCheckedInput *checked) {
                                  .graph = &checked->graph,
                                  .build_type = invocation->build_type, .output = report->output,
                                  .link = invocation->link.ptr, .link_count = invocation->link.len,
-                                 .static_libc = invocation->static_libc,
+                                 .static_libc = invocation->static_libc, .cpu = invocation->cpu,
                                  .mod_keep_keys = ms_strbuild_span(&checked->mod_keep_keys),
                                  .mod_any_stored = checked->mod_any_stored};
   if (!ms_dir_make_all(ms_path_parent(report->output))) {
@@ -195,7 +195,7 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
           .source_path = ms_pipeline_source_path(&checked.graph, ms_pipeline_graph_entry_index(&checked.graph)),
           .build_type = invocation->build_type, .output = report.output,
           .link = invocation->link.ptr, .link_count = invocation->link.len,
-          .static_libc = invocation->static_libc};
+          .static_libc = invocation->static_libc, .cpu = invocation->cpu};
       if (ms_pipeline_try_link_cached(&cache_req, &cache_error)) {
         linked_from_cache = true;
         status = write_build_metadata(&report);

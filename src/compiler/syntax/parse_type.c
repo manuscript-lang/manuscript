@@ -36,8 +36,10 @@ static MsTypeRef *copy_type(Parser *p, const MsTypeRef *t) {
 
 MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out);
 
-/* `Array[T, N]`: a fixed-size inline C array of N elements of type T. */
+/* `Array[T, N]`: a fixed-size inline C array of N elements of type T; `Simd[T, N]` has the same shape and is a vector of
+ * N lanes of T held in a register. */
 MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
+  const bool simd = ms_span_is_text(parse_text(p, name), "Simd");
   MsTypeRef *elem = NULL;
   MsToken len_tok = {0};
   if (!parse_need(p, MS_T_LBracket) || !parse_typ(p, &elem))
@@ -58,7 +60,7 @@ MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
     size = (MsTypeRefs){MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1};
     size.ptr[0] = param;
     MsTypeRef *t = MS_ARENA_NEW(p->arena, MsTypeRef);
-    *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .args = size, .result = elem};
+    *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .args = size, .result = elem, .simd = simd};
     *out = t;
     return true;
   }
@@ -78,7 +80,7 @@ MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out) {
   if (!parse_need(p, MS_T_RBracket))
     return false;
   MsTypeRef *t = MS_ARENA_NEW(p->arena, MsTypeRef);
-  *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .array_len = (uint32_t)len, .result = elem};
+  *t = (MsTypeRef){.id = parse_new_id(p), .pos = name.pos, .kind = MS_TYPE_ARRAY, .array_len = (uint32_t)len, .result = elem, .simd = simd};
   *out = t;
   return true;
 }
@@ -117,7 +119,7 @@ MS_NODISCARD static bool named_type(Parser *p, MsTypeRef **out) {
     return parse_fail(
         p, parse_peek(p),
         ms_span_of_text("there is no Nullable[T] spelling; write T? instead, e.g. Int? or (fn(Int) Int)?"));
-  if (parse_kind(p) == MS_T_LBracket && ms_span_is_text(full_s, "Array"))
+  if (parse_kind(p) == MS_T_LBracket && (ms_span_is_text(full_s, "Array") || ms_span_is_text(full_s, "Simd")))
     return parse_array_type(p, name, out);
   if (parse_take(p, MS_T_LBracket) &&
       ((p->speculative > 0 && !parse_type_bracket(p, p->at - 1)) || !parse_type_args(p, &args)))

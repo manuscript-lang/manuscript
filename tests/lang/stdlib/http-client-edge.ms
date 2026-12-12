@@ -13,7 +13,7 @@ import (
 	StreamingResponse,
 	headers,
 	read_body from "@std/net/http.ms",
-	Listener, http_client, listen, serve, with_resolver from "@std/net/net.ms",
+	Listener, http_client, listen, serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
 	expect_equal, expect_error, expect_ok, expect_true from "@std/test/test.ms",
 
@@ -300,19 +300,6 @@ test "client rejects closed client/network, invalid options, forbidden headers, 
 	hdr_err := expect_error(send_raw_and_request(client, bad_hdr))?
 	expect_equal(hdr_err.kind, "EBADMSG")?
 	client.close()?
-
-	net := expect_ok(with_resolver("127.0.0.1:53"))?
-	net_client := expect_ok(net.http_client(HttpClientOptions()))?
-	net.close()
-
-	closed_err := expect_error(net_client.request(
-		HttpMethod.Get, "http://127.0.0.1:1/",
-		options: RequestOptions(timeout: 1.seconds())
-	))?
-	expect_equal(closed_err.kind, "EBADF")?
-
-	net_err := expect_error(net.http_client(HttpClientOptions()))?
-	expect_equal(net_err.kind, "EBADF")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0

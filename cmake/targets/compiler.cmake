@@ -52,12 +52,12 @@ ms_library(ms_llvm_shim compiler/llvm
 
 ms_library(ms_emit compiler/emit
   SOURCES
-    emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
+    emit.c emit_func.c emit_ops.c emit_vec.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
   LINK ms_mirdata ms_mir ms_llvm ms_base)
 
 ms_library(ms_emit_cl compiler/emit_cl
   SOURCES
-    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c
+    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_vec.c cl_call.c
   LINK ms_mirdata ms_mir ms_base)
 
 ms_library(ms_cranelift_shim compiler/emit_cl
@@ -105,7 +105,7 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_convert.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_place.c lower_call.c lower_native.c lower_c.c lower_array.c
+    lower_types.c lower_convert.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_place.c lower_call.c lower_native.c lower_c.c lower_array.c lower_simd.c
     lower_intrinsics.c lower_extern.c lower_for.c lower_close.c
     lower_list.c lower_const.c lower_closure.c
     lower_file.c

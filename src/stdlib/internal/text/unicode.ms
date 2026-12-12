@@ -5,10 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	invalid_data from "@std/internal/runtime/errors.ms",
-	ascii_alnum,
-	ascii_digit,
-	ascii_letter,
-	ascii_space from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_digit from "@std/internal/text/ascii.ms",
 	decode_rune from "@std/internal/text/utf8.ms",
 )
 
@@ -406,7 +403,7 @@ fn table_digit(table &Bytes, at UInt) UInt {
 	return table.get(at).to_uint64() - 48
 }
 
-fn unicode_props(scalar Int) UInt {
+export fn unicode_props(scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
 	code := scalar.to_uint64() or 0
@@ -431,13 +428,6 @@ fn unicode_props(scalar Int) UInt {
 	)
 }
 
-export fn unicode_is_alphabetic(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 {
-		return ascii_letter(scalar)
-	}
-	return (unicode_props(scalar) / 8) % 2 != 0
-}
-
 export fn unicode_is_alphanumeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return ascii_alnum(scalar)
@@ -445,44 +435,6 @@ export fn unicode_is_alphanumeric(scalar Int) Bool {
 
 	props := unicode_props(scalar)
 	return (props / 8) % 2 != 0 or (props / 16) % 2 != 0
-}
-
-export fn unicode_is_numeric(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 { return ascii_digit(scalar) }
-	return (unicode_props(scalar) / 16) % 2 != 0
-}
-
-export fn unicode_is_lowercase(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 { return scalar >= 97 and scalar <= 122 }
-	return (unicode_props(scalar) / 32) % 2 != 0
-}
-
-export fn unicode_is_uppercase(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 { return scalar >= 65 and scalar <= 90 }
-	return (unicode_props(scalar) / 64) % 2 != 0
-}
-
-export fn unicode_is_whitespace(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 {
-		return ascii_space(scalar)
-	}
-	return (unicode_props(scalar) / 128) % 2 != 0
-}
-
-export fn unicode_is_control(scalar Int) Bool {
-	return (scalar >= 0 and scalar < 32) or (scalar >= 127 and scalar < 160)
-}
-
-export fn unicode_is_ascii(scalar Int) Bool {
-	return scalar >= 0 and scalar < 128
-}
-
-export fn unicode_in_category(scalar Int, category &String) Bool {
-	if category == "P" { return unicode_props(scalar) % 2 != 0 }
-	if category == "S" { return (unicode_props(scalar) / 2) % 2 != 0 }
-	if category == "M" { return (unicode_props(scalar) / 4) % 2 != 0 }
-
-	return false
 }
 
 // Whether `rune` is an emoji skin tone modifier.

@@ -16,12 +16,12 @@ test "path suffix scans preserve Unicode component boundaries" {
 	expect_equal(paths.dirname(slashes), "/")?
 }
 
-test "UNC scans keep root spelling in parse and collapse repeated separators in normalize" {
+test "UNC scans keep root spelling in root and collapse repeated separators in normalize" {
 	paths := windows()
 	slashes := "/".repeat(8192)
 	root := f"//服务器/{slashes}共享/"
 	spelling := f"{root}a/../文件.txt"
-	expect_equal(paths.parse(spelling).root, root)?
+	expect_equal(paths.root(spelling), root)?
 	expect_equal(paths.normalize(spelling), "\\\\服务器\\共享\\文件.txt")?
 
 	// More than two leading separators make a rooted path, not a UNC server.

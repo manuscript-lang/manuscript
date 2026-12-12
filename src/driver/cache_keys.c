@@ -259,7 +259,7 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
   case MK_LIST: case MK_REF:
     hash_ty_canon(h, td->elem);
     break;
-  case MK_ARRAY:
+  case MK_ARRAY: case MK_VEC:
     hash_ty_canon(h, td->elem);
     hash_u32(h->ctx, td->id);
     break;
@@ -667,8 +667,8 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple,
 
 void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
                              const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi,
-                             const EmitOptions *emit_opts, bool opt_vectorize, const uint8_t *func_pure,
-                             MsSpan module_source_name, MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
+                             const EmitOptions *emit_opts, bool opt_vectorize, MsSpan cpu, MsSpan features,
+                             const uint8_t *func_pure, MsSpan module_source_name, MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-llvm-mir-cgu-v1");
@@ -681,6 +681,8 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple,
   hash_u32(&ctx, emit_opts->wide_leaves);
   hash_bool(&ctx, emit_opts->poison_slots);
   hash_bool(&ctx, opt_vectorize);
+  hash_span(&ctx, cpu);
+  hash_span(&ctx, features);
   hash_span(&ctx, cgu->table_symbol);
   hash_span(&ctx, cgu->tag);
   if (!multi) {

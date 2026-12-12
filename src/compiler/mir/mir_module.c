@@ -55,7 +55,20 @@ static const char *const ichk_names[] = {
 #undef X
 };
 
+static const char *const vbin_names[] = {
+#define X(id, name) name,
+    MIR_VBIN_LIST(X)
+#undef X
+};
+static const char *const vred_names[] = {
+#define X(id, name) name,
+    MIR_VRED_LIST(X)
+#undef X
+};
+
 static uint32_t kind_count(MirOp op) {
+  if (op == MOP_VecBin) return MVB_COUNT;
+  if (op == MOP_VecReduce) return MVR_COUNT;
   return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : op == MOP_Leaf ? MWD_COUNT : op == MOP_IBin ? MIB_COUNT : op == MOP_IBinChk ? MIC_COUNT : 0;
 }
 
@@ -65,6 +78,8 @@ bool mir_kind_valid(MirOp op, uint32_t kind) {
 
 const char *mir_kind_name(MirOp op, uint32_t kind) {
   if (!mir_kind_valid(op, kind)) return "?";
+  if (op == MOP_VecBin) return vbin_names[kind];
+  if (op == MOP_VecReduce) return vred_names[kind];
   return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : op == MOP_Leaf ? leaf_names[kind] : op == MOP_IBin ? ibin_names[kind] : op == MOP_IBinChk ? ichk_names[kind] : bitcount_names[kind];
 }
 
@@ -322,7 +337,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   switch ((MirTyKind)kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32:
-  case MK_PTR: case MK_REF: return 1;
+  case MK_PTR: case MK_REF: case MK_VEC: return 1;
   case MK_STR: case MK_BYTES: case MK_LIST: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
   case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
   }
@@ -405,6 +420,9 @@ bool mir_ty_holds_ref(const MirModule *module, MirTy ty) {
 }
 
 MirTy mir_ty_ref(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_REF, .elem = elem}); }
+MirTy mir_ty_vec(MirModule *module, MirTy elem, uint32_t lanes) {
+  return mir_ty_intern(module, &(MirTyData){.kind = MK_VEC, .elem = elem, .id = lanes});
+}
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len) {
   return mir_ty_intern(module, &(MirTyData){.kind = MK_ARRAY, .elem = elem, .id = len});
 }
@@ -562,6 +580,7 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_PTR: case MK_REF: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
   case MK_ARRAY: return false; /* frame or heap storage the value only points to */
+  case MK_VEC: return true;
   case MK_LIST: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
   case MK_TYPE:
     return module->type_defs.ptr[data->id].drop_fn1 == 0 &&

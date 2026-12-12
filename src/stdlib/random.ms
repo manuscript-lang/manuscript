@@ -6,15 +6,12 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
-	wrapping_add, wrapping_multiply from "@std/math/bits.ms",
-	cos, log, max_int, sqrt from "@std/math/math.ms",
+	wrapping_add, wrapping_multiply, wrapping_subtract from "@std/math/bits.ms",
+	cos, log, max_int, min_int, sqrt from "@std/math/math.ms",
 	now from "@std/time.ms",
 
-	draw_choice,
-	draw_float,
-	draw_int,
-	draw_shuffle,
-	os_bytes from "@std/internal/crypto/random.ms",
+	ms_random_u64 from "@std/internal/abi/crypto.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -23,7 +20,10 @@ import (
 // largest Int. A `min` that is not below the bound returns `EINVAL`.
 // ms: effect std.random.read
 export fn secure_int(min Int, max_exclusive Int?) Int! {
-	return draw_int(min, max_exclusive)
+	max := max_exclusive or max_int
+	if min >= max { return error(invalid_input()) }
+
+	return draw_below(min, wrapping_subtract(max, min))
 }
 
 /*
@@ -80,20 +80,32 @@ export fn token(size UInt = 32) String! {
 // operating system's entropy.
 // ms: effect std.random.read
 export fn float() Float! {
-	return draw_float()
+	bits := draw_below(0, 1 << 53)?
+	return ok(bits.to_float() / 9007199254740992.0)
 }
 
 // Shuffles the list in place with an unbiased Fisher-Yates shuffle and returns it.
 // ms: effect std.random.read
 export fn shuffle[T](values List[T]) List[T]! {
-	return draw_shuffle(values)
+	var out = values
+	var remaining = out.length()
+
+	while remaining > 1 {
+		out.swap(remaining - 1, draw_index(remaining)?)
+		remaining -= 1
+	}
+
+	return ok(out)
 }
 
 // Returns a uniformly chosen item as a view of `values`, or null for an empty list. Use
 // `.clone()` to keep it.
 // ms: effect std.random.read
 export fn choice[T](hold values &List[T]) &T?! {
-	return draw_choice(values)
+	if values.is_empty() { return ok(null) }
+
+	at := draw_index(values.length())?
+	return ok(values[at])
 }
 
 // Returns `count` items chosen uniformly without replacement, in random order, as
@@ -196,7 +208,7 @@ fn weighted_position(weights &List[Float], unit_draw, total Float) UInt {
 // chunks.
 // ms: effect std.random.read
 export fn random_bytes(count UInt) Bytes! {
-	return os_bytes(count)
+	return entropy_bytes(count)
 }
 
 /*
@@ -340,4 +352,36 @@ fn var SeededRandom.permutation(count UInt) List[UInt] {
 // ```
 export fn seeded(seed Int) SeededRandom {
 	return SeededRandom(state: seed)
+}
+
+// Returns an unbiased integer from `min` up to `min + width`, where `width` is the
+// 64-bit pattern of a positive count. Draws 64-bit words shifted to the width's bit
+// length and redraws those at or past the width.
+fn draw_below(min, width Int) Int! {
+	var bits = 0
+	var rest = width
+
+	while rest != 0 {
+		rest = rest >>> 1
+		bits += 1
+	}
+
+	shift := 64 - bits
+
+	while true {
+		raw := ms_random_u64()?
+		n := raw >>> shift
+
+		// Unsigned comparison: flipping the sign bit orders the 64-bit patterns as
+		// signed Ints.
+		if (n ^ min_int) < (width ^ min_int) {
+			return ok(wrapping_add(min, n))
+		}
+	}
+}
+
+// A uniformly chosen position below `count`.
+fn draw_index(count UInt) UInt! {
+	drawn := draw_below(0, count.to_int() or 0)?
+	return ok(drawn.to_uint64() or 0)
 }

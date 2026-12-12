@@ -417,16 +417,30 @@ MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *res
   return function;
 }
 
+/* Whether `Simd[elem, lanes]` can be one register: a number or Bool lane, a power-of-two lane count of 2 to 64, and at most
+ * 512 bits. A lane count or element that is still a type variable passes; the instance is checked again when it is known. */
+static bool simd_shape_ok(const MsCheckProgram *program, MsTy elem, MsTy lanes) {
+  const MsTyTable *types = &program->types;
+  const MsBuiltin b = ms_ty_builtin(types, elem);
+  const bool variable = ms_ty_kind(types, elem) == MS_TY_VARIABLE;
+  if (!variable && !(ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool)) return false;
+  if (ms_ty_kind(types, lanes) != MS_TY_PRIMITIVE) return ms_ty_kind(types, lanes) == MS_TY_VARIABLE;
+  const uint32_t n = ms_ty_row(types, lanes)->def;
+  if (n < 2 || n > 64 || (n & (n - 1)) != 0) return false;
+  const uint32_t bits = b == MS_BUILTIN_Bool || variable ? 8 : (b == MS_BUILTIN_Int8 || b == MS_BUILTIN_UInt8) ? 8 : (b == MS_BUILTIN_Int16 || b == MS_BUILTIN_UInt16) ? 16 : (b == MS_BUILTIN_Int32 || b == MS_BUILTIN_UInt32 || b == MS_BUILTIN_Float32) ? 32 : 64;
+  return n * bits <= 512;
+}
+
 static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
   if (type->args.len == 0 && type->array_len == 0) {
-    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "fixed-size array length must be positive");
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "%s length must be positive", type->simd ? "Simd" : "fixed-size array");
     return MS_TY_NONE;
   }
   const MsTy elem = resolver_type(resolver, type->result);
   if (elem == MS_TY_NONE || ms_ty_is_invalid(&program->types, elem)) return MS_TY_NONE;
   MsTy inner = MS_TY_NONE;
-  if (!resolver->allow_c_array && ms_ty_array(&program->types, elem, NULL, &inner) && !plain_element(program, inner)) {
+  if (!type->simd && !resolver->allow_c_array && ms_ty_array(&program->types, elem, NULL, &inner) && !plain_element(program, inner)) {
     if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "an array of arrays holds numbers or Bool only; put the inner %T in a record", inner);
     return MS_TY_NONE;
   }
@@ -439,9 +453,13 @@ static MsTy resolver_array(Resolver *resolver, const MsTypeRef *type) {
     size = ms_ty_intern(&program->types, &(MsTyDesc){.name = number, .id = number, .kind = MS_TY_PRIMITIVE, .def = type->array_len});
   }
   if (size == MS_TY_NONE) return MS_TY_NONE;
-  const MsName array = ms_names_intern(program->names, ms_span_of_text("Array"));
+  if (type->simd && !simd_shape_ok(program, elem, size)) {
+    if (resolver->report) ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE, "Simd[T, N] holds N lanes of a number or Bool type, with N a power of two from 2 to 64 and at most 512 bits in all");
+    return MS_TY_NONE;
+  }
+  const MsName array = ms_names_intern(program->names, ms_span_of_text(type->simd ? "Simd" : "Array"));
   const MsTy args[2] = {elem, size};
-  return ms_ty_intern(&program->types, &(MsTyDesc){.name = array, .id = array, .kind = MS_TY_TYPE, .builtin = MS_BUILTIN_Array, .args = args, .arg_count = 2});
+  return ms_ty_intern(&program->types, &(MsTyDesc){.name = array, .id = array, .kind = MS_TY_TYPE, .builtin = type->simd ? MS_BUILTIN_Simd : MS_BUILTIN_Array, .args = args, .arg_count = 2});
 }
 
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
@@ -455,7 +473,7 @@ MsTy resolver_type(Resolver *resolver, const MsTypeRef *type) {
   if (resolver->module < resolver->program->user_modules) {
     ms_type_ref_record_list_push(&resolver->program->type_refs, (MsTypeRefRecord){
         .module = resolver->module, .node = type->id, .ty = resolved, .offset = type->pos.offset,
-        .name = type->kind == MS_TYPE_NAMED ? type->name : type->kind == MS_TYPE_ARRAY ? ms_names_intern(resolver->program->names, ms_span_of_text("Array")) : MS_NAME_EMPTY,
+        .name = type->kind == MS_TYPE_NAMED ? type->name : type->kind == MS_TYPE_ARRAY ? ms_names_intern(resolver->program->names, ms_span_of_text(type->simd ? "Simd" : "Array")) : MS_NAME_EMPTY,
         .alias = alias});
   }
   return resolved;

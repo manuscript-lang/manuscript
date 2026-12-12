@@ -6,6 +6,7 @@ import (
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
 	Duration from "@std/time.ms",
 
+	ms_host_title,
 	msstd_process_kill,
 	msstd_process_resource_usage,
 	msstd_process_send_signal,
@@ -20,7 +21,6 @@ import (
 	NativeSubprocess,
 	msstd_process_command_run,
 	msstd_process_command_spawn,
-	msstd_process_groups,
 	msstd_process_info,
 	msstd_process_initialize_groups,
 	msstd_process_replace,
@@ -30,9 +30,9 @@ import (
 	msstd_process_subprocess_max_resident,
 	msstd_process_subprocess_pid,
 	msstd_process_subprocess_stream_id,
-	msstd_process_title,
 	msstd_system_get_priority,
 	msstd_system_set_priority from "@std/internal/process/process.ms",
+	sys_groups from "@std/internal/process/sys.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -383,7 +383,7 @@ export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
 // Platforms that cannot read it return ENOTSUP.
 // ms: effect std.process.read
 export fn title() String! {
-	return msstd_process_title()
+	return ms_host_title()
 }
 
 // Sets the process title shown by tools such as `ps`. A title with NUL or newline
@@ -456,7 +456,7 @@ export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
 // Windows returns ENOTSUP.
 // ms: effect std.process.read
 export fn groups() List[UInt]! {
-	return msstd_process_groups()
+	return sys_groups()
 }
 
 // Returns kernel resource counters for this process: CPU times, peak resident size,

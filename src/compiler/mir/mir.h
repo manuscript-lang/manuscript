@@ -59,7 +59,8 @@ typedef enum MirTyKind {
   MK_FN,    /* args are the parameters, elem the result, `owned` bit i set: parameter i moves in */
   MK_IFACE, /* id: an interface declaration */
   MK_ARRAY, /* elem, id: the length. One pointer word to inline storage the front end allocates (a frame Slot) */
-  MK_REF    /* elem: a stored borrow `&T`. One pointer word, the address of an `elem` some other place owns */
+  MK_REF,   /* elem: a stored borrow `&T`. One pointer word, the address of an `elem` some other place owns */
+  MK_VEC    /* elem (a number or bool type), id: the lane count. One SIMD register of plain data (`Simd[T, N]`) */
 } MirTyKind;
 
 /* What a runtime object is, derived from its name when its type is made: a handle is one shared word; a
@@ -214,6 +215,12 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") \
   X(UDIV, "udiv") X(UREM, "urem")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
+/* Lane-wise arithmetic on two vectors of one type. Wrapping, never faulting; min and max name their signedness. */
+#define MIR_VBIN_LIST(X) \
+  X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") \
+  X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax")
+/* A bool vector folded to one bool: some lane, or every lane, holds. */
+#define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
   MIR_FBIN_LIST(X)
@@ -263,7 +270,20 @@ typedef enum MirBitCount {
   MBC_COUNT
 } MirBitCount;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk) heads. */
+typedef enum MirVBin {
+#define X(id, name) MVB_##id,
+  MIR_VBIN_LIST(X)
+#undef X
+  MVB_COUNT
+} MirVBin;
+typedef enum MirVRed {
+#define X(id, name) MVR_##id,
+  MIR_VRED_LIST(X)
+#undef X
+  MVR_COUNT
+} MirVRed;
+
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk, VecBin, VecReduce) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);
@@ -657,6 +677,7 @@ typedef struct MirModule {
   MirFuncList funcs;
   uint32_t entry; /* function id or MIR_NONE */
   bool drops_cached; /* true once type_defs and alts are populated, so mir_needs_drop may memoize declaration types */
+  bool scalar_vectors; /* the back end has no vector registers (Cranelift): a vector is one scalar leaf per lane */
   bool inline_leaves; /* the back end inlines nothing (Cranelift), so the optimiser copies small leaf bodies itself */
   bool single_thread; /* true when mir_optimize runs inside an outer parallel worker (no nested thread pool) */
   /* Declaration index by name id, MIR_NONE where the name declares nothing; the first declaration wins. */
@@ -693,6 +714,20 @@ MirTy mir_ty_opt(MirModule *module, MirTy elem);
 /* The type `elem?` when the module has one (nothing is added). */
 MS_NODISCARD MS_NONNULL bool mir_ty_opt_find(const MirModule *module, MirTy elem, MirTy *out);
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);
+/* `Simd[elem, lanes]`: `elem` is a number or bool builtin type; `lanes` a power of two from 2 to 64. */
+MirTy mir_ty_vec(MirModule *module, MirTy elem, uint32_t lanes);
+/* How a lane of this builtin kind is held in a vector register and in memory: Bool, 1, 2, 4 and 8-byte integers, Float32, Float. */
+static inline uint32_t mir_vec_lane_kind(MirTyKind lane) {
+  switch (lane) {
+  case MK_BOOL: return 0;
+  case MK_INT8: case MK_UINT8: return 1;
+  case MK_INT16: case MK_UINT16: return 2;
+  case MK_INT32: case MK_UINT32: return 3;
+  case MK_FLOAT32: return 5;
+  case MK_FLOAT: return 6;
+  default: return 4;
+  }
+}
 MirTy mir_ty_type(MirModule *module, uint32_t id);
 MirTy mir_ty_alt(MirModule *module, uint32_t id);
 /* The interning key of alternative `id`'s type. */

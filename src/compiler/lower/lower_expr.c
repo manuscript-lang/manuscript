@@ -593,6 +593,14 @@ static MirValue lower_binary(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     mir_b_enter(&fn->b, join_b);
     return result;
   }
+  if (ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->u.bin.left->id), MS_BUILTIN_Simd)) {
+    const MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
+    const MirValue right = left == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.bin.right, LW_BORROW);
+    MirValue result = MIR_NONE;
+    if (right == MIR_NONE) return MIR_NONE;
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    return fn_simd_operator(fn, (MsBinaryOp)expr->op, left, right, &result) ? result : fn_fail_val(fn, "this operator is not defined on a Simd");
+  }
   if (fn_is_bitwise_op((MsBinaryOp)expr->op)) {
     const MirValue left = fn_expr(fn, expr->u.bin.left, LW_BORROW);
     const MirValue right = left == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.bin.right, LW_BORROW);

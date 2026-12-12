@@ -253,7 +253,16 @@ int ms_invocation_validate(MsArena *arena, MsInvocation *invocation, const MsRaw
     return ms_usage_error(arena, ms_message_format(arena, "--build-type requires build, run, test, or bench, not "
                                                           "%S; remove the flag", ms_command_shown(command), (MsSpan){0}));
   }
+  if (invocation->cpu.len > 0 && !builds) {
+    return ms_usage_error(arena, ms_message_format(arena, "--cpu requires build, run, test, or bench, not %S; remove "
+                                                          "the flag", ms_command_shown(command), (MsSpan){0}));
+  }
   const int type = build_type_rule(arena, invocation, raw);
+  if (type == 0 && invocation->cpu.len > 0 && invocation->build_type == MS_BUILD_DEBUG) {
+    return ms_usage_error(arena, ms_message_format(arena, "--cpu only affects optimized LLVM builds, and Debug writes "
+                                                          "Cranelift code; add --build-type Release or remove the flag",
+                                                   (MsSpan){0}, (MsSpan){0}));
+  }
 #ifndef __linux__
   if (type == 0 && invocation->static_libc) {
     return ms_usage_error(arena, ms_message_format(arena, "--static links static musl, which only Linux has; remove the "

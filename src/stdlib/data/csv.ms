@@ -348,13 +348,9 @@ fn needs_quotes(field, specials &String) Bool {
 	return field == "\\."
 }
 
-fn replaced(text, old, new &String) String {
-	return text.replace(old, new)
-}
-
 fn quote_field(field &String, crlf Bool) String {
-	var quoted = replaced(field, "\"", "\"\"")
-	if crlf { quoted = replaced(replaced(quoted, "\r\n", "\n"), "\n", "\r\n") }
+	var quoted = field.replace("\"", "\"\"")
+	if crlf { quoted = quoted.replace("\r\n", "\n").replace("\n", "\r\n") }
 	return f"\"{quoted}\""
 }
 

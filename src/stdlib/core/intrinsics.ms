@@ -400,6 +400,83 @@ extern type Never
 // expected `Array` type turns a list literal with exactly `N` elements into an array.
 extern type Array
 
+// `Simd[T, N]` is a vector of exactly `N` lanes of `T` held in one register. `T` is a number type or `Bool`, and `N` is a
+// power of two from 2 to 64 with at most 512 bits in all. Every operation works on all
+// lanes at once.
+extern type Simd
+
+// The lane types of a `Simd` that do arithmetic and ordering: every number type.
+type SimdNumber = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Float32 | Float
+// The lane types of a `Simd` with bit operations: the integer types and `Bool`.
+type SimdBits = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UInt64 | Bool
+// The lane types of a `Simd` that divides: the float types.
+type SimdFloat = Float32 | Float
+
+// Adds lane by lane. Integer lanes wrap around instead of faulting, so a vector add
+// never stops the program.
+fn Simd[T SimdNumber, N].add(other Simd[T, N]) Simd[T, N] { ... }
+
+// Subtracts lane by lane. Integer lanes wrap around instead of faulting.
+fn Simd[T SimdNumber, N].subtract(other Simd[T, N]) Simd[T, N] { ... }
+
+// Multiplies lane by lane. Integer lanes wrap around instead of faulting.
+fn Simd[T SimdNumber, N].multiply(other Simd[T, N]) Simd[T, N] { ... }
+
+// Divides lane by lane. Only float lanes divide: a vector of integers has no lane-wise
+// division.
+fn Simd[T SimdFloat, N].divide(other Simd[T, N]) Simd[T, N] { ... }
+
+// The smaller of each pair of lanes.
+fn Simd[T SimdNumber, N].min(other Simd[T, N]) Simd[T, N] { ... }
+
+// The larger of each pair of lanes.
+fn Simd[T SimdNumber, N].max(other Simd[T, N]) Simd[T, N] { ... }
+
+// Keeps the bits both lanes have set. On `Bool` lanes: both are true.
+fn Simd[T SimdBits, N].bit_and(other Simd[T, N]) Simd[T, N] { ... }
+
+// Keeps the bits either lane has set. On `Bool` lanes: either is true.
+fn Simd[T SimdBits, N].bit_or(other Simd[T, N]) Simd[T, N] { ... }
+
+// Keeps the bits exactly one lane has set. On `Bool` lanes: exactly one is true.
+fn Simd[T SimdBits, N].bit_xor(other Simd[T, N]) Simd[T, N] { ... }
+
+// Flips every bit. On `Bool` lanes: true becomes false and false becomes true.
+fn Simd[T SimdBits, N].bit_not() Simd[T, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where the two lanes are equal.
+fn Simd[T SimdNumber, N].equal_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where the two lanes differ.
+fn Simd[T SimdNumber, N].not_equal_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where this lane is smaller.
+fn Simd[T SimdNumber, N].less_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where this lane is smaller or
+// equal.
+fn Simd[T SimdNumber, N].less_equal_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where this lane is larger.
+fn Simd[T SimdNumber, N].greater_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Compares lane by lane: each lane of the result is true where this lane is larger or
+// equal.
+fn Simd[T SimdNumber, N].greater_equal_lanes(other Simd[T, N]) Simd[Bool, N] { ... }
+
+// Picks each lane from this vector where `mask` is true and from `other` where it is
+// false.
+fn Simd[T, N].select(mask Simd[Bool, N], other Simd[T, N]) Simd[T, N] { ... }
+
+// Whether some lane is true, or for integer lanes some lane is not zero.
+fn Simd[T SimdBits, N].any() Bool { ... }
+
+// Whether every lane is true, or for integer lanes every lane is not zero.
+fn Simd[T SimdBits, N].all() Bool { ... }
+
+// The lane at `index`; an index outside 0 to N - 1 faults.
+fn Simd[T, N].lane(index Int) T { ... }
+
 // Every value has this operation, including unconstrained type parameters.
 interface ValueOperations {
 	fn to_string() String
