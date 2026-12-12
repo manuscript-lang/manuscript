@@ -249,7 +249,18 @@ static void walk_decl(Walk *pass, const MsDecl *decl) {
   case MS_D_TEST: walk_scoped(pass, decl->u.test.body); return;
   case MS_D_IMPL: pass->site.impl = decl; walk_methods(pass, decl->u.impl.methods.ptr, decl->u.impl.methods.len); pass->site.impl = NULL; return;
   case MS_D_INTERFACE: walk_methods(pass, decl->u.iface.methods.ptr, decl->u.iface.methods.len); return;
-  case MS_D_TYPE: case MS_D_ENUM: case MS_D_ALIAS: return;
+  case MS_D_TYPE:
+    { // a field default reads the fields declared before it
+      const size_t mark = pass->scope.len;
+      for (uint32_t i = 0; i < decl->u.type.fields.len; i++) {
+        const MsParam *field = decl->u.type.fields.ptr[i];
+        if (field->def != NULL) walk_expr(pass, field->def);
+        declare(pass, field->name, field->pos, true, MS_BIND_OTHER, 0);
+      }
+      ms_binding_list_truncate(&pass->scope, mark);
+    }
+    return;
+  case MS_D_ENUM: case MS_D_ALIAS: return;
   }
 }
 
