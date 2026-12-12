@@ -1,3 +1,5 @@
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -7,9 +9,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
+	stderr from "@std/io/io.ms",
 	canonicalize, create_directory, temporary from "@std/os/fs.ms",
-	RunOptions, run from "@std/os/process.ms",
-	seconds from "@std/time.ms",
 
 	Fixture,
 	materialize,
@@ -18,6 +19,7 @@ import (
 	string_member,
 	text_of from "./corpus.ms",
 	inline_lines, program_text from "./expect.ms",
+	Job, Watched, watch from "./watch.ms",
 )
 
 // What one run of ms left: its exit status and streams, as text.
@@ -43,27 +45,36 @@ export fn invoke(
 	ms &String, fx &Fixture, args &List[String], work &String, input &Bytes
 ) Process {
 	limit := if fx.timeout > 0 { fx.timeout } else { default_timeout(fx.phase) }
-	result := run(
-		ms.clone(),
-		args,
-		RunOptions(
-			cwd: work.clone(), timeout: seconds(limit), input: input.clone(),
-			env: {"MS_UNDER_TEST": ms.clone()}
-		),
-	).wait()
+	job := Job(
+		program: ms.clone(), arguments: args.clone(), cwd: work.clone(),
+		env: {"MS_UNDER_TEST": ms.clone()}, input: input.clone()
+	)
+	result := watch(job, limit)
+
 	if out := result {
+		if out.timed_out {
+			report_timeout(fx, limit, out)
+		}
 		return Process(
-			code: out.exit_code, stdout: text_of(out.stdout),
-			stderr: text_of(out.stderr), timed_out: false, spawn_error: ""
+			code: out.code, stdout: text_of(out.stdout), stderr: text_of(out.stderr),
+			timed_out: out.timed_out, spawn_error: ""
 		)
 	}
 
-	cause := result.err()
-	timed := (cause.kind or "") == "ETIMEDOUT"
 	return Process(
-		code: if timed { 137 } else { 127 }, stdout: "", stderr: "", timed_out: timed,
-		spawn_error: if timed { "" } else { cause.message.clone() }
+		code: 127, stdout: "", stderr: "", timed_out: false,
+		spawn_error: result.err().message.clone()
 	)
+}
+
+// A fixture that hit its limit: what it had written and what its processes were doing,
+// on this tool's standard error, so a hang on a runner leaves its cause in the log
+// instead of only an exit status.
+fn report_timeout(fx &Fixture, limit Int, out &Watched) Void {
+	var text = f"TIMEOUT {fx.id} after {limit} s\n"
+	text += f"--- stdout so far\n{text_of(out.stdout)}\n--- stderr so far\n{text_of(out.stderr)}\n"
+	text += f"--- processes\n{out.dump}\n"
+	void stderr().write(text)
 }
 
 // `text` with the work directory (as given and with forward slashes) as <DIR> and its
