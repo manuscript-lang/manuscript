@@ -4,10 +4,7 @@ import (
 	Cidr, IpAddress from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
-	ms_net_cidr_raw,
-	ms_net_handle_text,
-	ms_net_ip_raw,
-	ms_net_read_into,
+	ms_net_cidr_raw, ms_net_handle_text, ms_net_ip_raw, ms_net_read_into,
 	msstd_net_network_is_open from "@std/internal/abi/net.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	text_from_c from "@std/internal/c/text.ms",

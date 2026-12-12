@@ -18,6 +18,7 @@
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
+#include "base/cstr.h"
 #include "base/list.h"
 #include "base/string.h"
 #include "runtime/std/fail.h"
@@ -38,14 +39,7 @@ void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
   *nsec = ts.tv_nsec;
 }
 
-/* A NUL-terminated copy of `text`; free it with ms_free. */
-static char *c_text(const MsString *text) {
-  const MsSpan s = ms_string_span(text);
-  char *copy = ms_alloc(s.len + 1);
-  if (s.len > 0) memcpy(copy, s.ptr, s.len);
-  copy[s.len] = '\0';
-  return copy;
-}
+static char *c_text(const MsString *text) { return ms_cstr_from_span(ms_string_span(text)); }
 
 /* The value of environment variable `name` as raw bytes; a missing variable is a failure. */
 uint8_t ms_os_env_bytes(const MsString *name, MsBytes *out, MsErr *err) {

@@ -2,19 +2,9 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	is_raw_record, kind_span, result_in_place from "./described.ms",
-	MIR_TY_INT,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_STRING,
-	MIR_TY_STRUCT_BASE,
-	MirModule,
+	MIR_TY_INT, MIR_TY_NULLABLE_BASE, MIR_TY_STRING, MIR_TY_STRUCT_BASE, MirModule,
 	MirStruct from "./mir.ms",
-	NS_ADDR_IN,
-	NS_ADDR_MUT,
-	NS_ERR_SLOT,
-	NS_HAS_RAW,
-	NS_SHAPE,
-	NS_STR_IN,
-	NS_STR_MUT,
+	NS_ADDR_IN, NS_ADDR_MUT, NS_ERR_SLOT, NS_HAS_RAW, NS_SHAPE, NS_STR_IN, NS_STR_MUT,
 	NS_VALUE from "@natives/native_sig_types.ms",
 )
 

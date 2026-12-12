@@ -9,14 +9,7 @@ import (
 	type_show from "@hir/type_show.ms",
 	Ast, NK_BINARY from "@syntax/ast.ms",
 	lex from "@syntax/lexer.ms",
-	TK_FALSE,
-	TK_FLOAT,
-	TK_FSTRING,
-	TK_INT,
-	TK_NOT,
-	TK_NULL,
-	TK_SELF,
-	TK_STRING,
+	TK_FALSE, TK_FLOAT, TK_FSTRING, TK_INT, TK_NOT, TK_NULL, TK_SELF, TK_STRING,
 	TK_TRUE from "@syntax/token.ms",
 )
 

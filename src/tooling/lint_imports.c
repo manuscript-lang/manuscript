@@ -181,6 +181,11 @@ static void mark_referenced(const MsFacts *facts, DeclUses *uses) {
   }
   for (uint32_t node = 0; node < facts->node_count; node++) {
     const MsRef *ref = &facts->refs[node];
+    if (ref->kind == MS_REF_MODULE) {
+      uint8_t *used = decl_uses_get(uses, decl_key(ref->decl.module, 0));
+      if (used != NULL) *used = 1;
+      continue;
+    }
     const bool symbol_kind = ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_TYPE ||
                              ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_NATIVE;
     uint8_t *used = symbol_kind ? decl_uses_get(uses, decl_key(ref->decl.module, ref->decl.node)) : NULL;
@@ -201,8 +206,21 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
   scan_module(&scan, tree);
   bool *unused = MS_ARENA_NEW_ARRAY(arena, bool, tree->nimports);
   const MsSymbol **symbols = MS_ARENA_NEW_ARRAY(arena, const MsSymbol *, tree->nimports);
+  uint32_t *ns_targets = MS_ARENA_NEW_ARRAY(arena, uint32_t, tree->nimports);
   DeclUses uses = {0};
   for (uint32_t i = 0; i < tree->nimports; i++) {
+    if (tree->imports[i].is_namespace) {
+      symbols[i] = NULL;
+      uint32_t target = 0;
+      if (ms_check_namespace_target(program, module_index, tree->imports[i].local, &target)) {
+        ns_targets[i] = target + 1u;
+        decl_uses_put(&uses, decl_key(target, 0), 0);
+      } else {
+        ns_targets[i] = 0;
+      }
+      continue;
+    }
+    ns_targets[i] = 0;
     const MsSymbolId *id = ms_scope_get(&module->imports, tree->imports[i].local);
     symbols[i] = id != NULL && *id != 0 ? &program->symbols.ptr[*id] : NULL;
     if (symbols[i] != NULL && symbols[i]->decl != NULL) {
@@ -213,6 +231,16 @@ void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t mod
   bool any_unused = false;
   for (uint32_t i = 0; i < tree->nimports; i++) {
     const MsImport *import = &tree->imports[i];
+    if (import->is_namespace) {
+      bool used = ns_targets[i] == 0;
+      if (!used) {
+        const uint8_t *hit = decl_uses_get(&uses, decl_key(ns_targets[i] - 1u, 0));
+        used = (hit != NULL && *hit != 0) || name_has(&scan.types, import->local);
+      }
+      unused[i] = !used;
+      any_unused = any_unused || unused[i];
+      continue;
+    }
     const MsSymbol *symbol = symbols[i];
     const MsSpan name = ms_names_span(program->names, import->name);
     /* a symbol with no declaration has nothing to compare with: do not claim it unused */

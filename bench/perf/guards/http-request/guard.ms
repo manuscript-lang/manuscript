@@ -7,10 +7,7 @@
 // `main <own path>`. Each guard's main.ms passes the request it sends.
 import (
 	Bytes from "@std/bytes.ms",
-	HttpRequest,
-	HttpResponse,
-	HttpServerOptions,
-	buffered,
+	HttpRequest, HttpResponse, HttpServerOptions, buffered,
 	headers from "@std/net/http.ms",
 	connect, serve from "@std/net/net.ms",
 	RunOptions, args, run from "@std/os/process.ms",

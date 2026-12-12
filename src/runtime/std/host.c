@@ -10,6 +10,7 @@
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
+#include "base/cstr.h"
 #include "base/path.h"
 #include "base/string.h"
 #include "base/utf8.h"
@@ -19,14 +20,7 @@ enum { TEXT_START = 1024, TITLE_MAX = 4096 };
 
 static MsSpan no_name(void) { return ms_span_of(NULL, 0); }
 
-/* A NUL-terminated copy of `text`; free it with ms_free. */
-static char *c_text(const MsString *text) {
-  const MsSpan s = ms_string_span(text);
-  char *copy = ms_alloc(s.len + 1);
-  if (s.len > 0) memcpy(copy, s.ptr, s.len);
-  copy[s.len] = '\0';
-  return copy;
-}
+static char *c_text(const MsString *text) { return ms_cstr_from_span(ms_string_span(text)); }
 
 /* Hands `size` bytes of host text over as a String; false when it is not UTF-8. */
 static bool take_text(const char *text, size_t size, bool path, MsString *out) {

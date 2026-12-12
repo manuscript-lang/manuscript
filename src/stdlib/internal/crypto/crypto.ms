@@ -5,18 +5,8 @@ import (
 	Curve, HashAlgorithm from "@std/crypto/crypto.ms",
 
 	ms_crypto_digest from "@std/internal/abi/crypto.ms",
-	CURVE_P256,
-	CURVE_P384,
-	CURVE_P521,
-	CURVE_X25519,
-	HASH_MD5,
-	HASH_SHA1,
-	HASH_SHA224,
-	HASH_SHA256,
-	HASH_SHA384,
-	HASH_SHA3_256,
-	HASH_SHA3_384,
-	HASH_SHA3_512,
+	CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519, HASH_MD5, HASH_SHA1, HASH_SHA224,
+	HASH_SHA256, HASH_SHA384, HASH_SHA3_256, HASH_SHA3_384, HASH_SHA3_512,
 	HASH_SHA512 from "@std/internal/abi/types.ms",
 )
 

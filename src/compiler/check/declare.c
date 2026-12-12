@@ -87,6 +87,7 @@ void ms_check_program_free(MsCheckProgram *program) {
   for (size_t i = 0; i < program->modules.len; i++) {
     ms_scope_free(&program->modules.ptr[i].scope);
     ms_scope_free(&program->modules.ptr[i].imports);
+    ms_scope_free(&program->modules.ptr[i].namespaces);
     free_facts(&program->modules.ptr[i].facts);
     free_facts(&program->modules.ptr[i].constant_scratch);
   }

@@ -2,13 +2,8 @@
 // types, methods, constants, and validated imports.
 import (
 	TypePool, type_pool_new from "./types.ms",
-	NK_CONST_DECL,
-	NK_ENUM_DECL,
-	NK_EXTERN_TYPE,
-	NK_FN_DECL,
-	NK_INTERFACE_DECL,
-	NK_TYPE_ALIAS,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_CONST_DECL, NK_ENUM_DECL, NK_EXTERN_TYPE, NK_FN_DECL, NK_INTERFACE_DECL,
+	NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 	Module, ProjectGraph from "@syntax/graph.ms",
 )
 

@@ -2,20 +2,9 @@ import (
 	expect_equal from "@std/test/test.ms",
 
 	promote_module_locals from "./ssa.ms",
-	MIR_TY_INT,
-	MIR_TY_STRUCT_BASE,
-	MOP_FIELD_ADDR,
-	MOP_ICONST,
-	MOP_LOCAL_ADDR,
-	MOP_LOCAL_LOAD,
-	MOP_LOCAL_STORE,
-	MOP_PTR_LOAD,
-	MOP_RET,
-	MOP_STRUCT_INIT,
-	MirFunc,
-	MirModule,
-	MirStruct,
-	mir_func_new from "@mir/mir.ms",
+	MIR_TY_INT, MIR_TY_STRUCT_BASE, MOP_FIELD_ADDR, MOP_ICONST, MOP_LOCAL_ADDR,
+	MOP_LOCAL_LOAD, MOP_LOCAL_STORE, MOP_PTR_LOAD, MOP_RET, MOP_STRUCT_INIT, MirFunc,
+	MirModule, MirStruct, mir_func_new from "@mir/mir.ms",
 	verify_mir from "@mir/verify.ms",
 )
 

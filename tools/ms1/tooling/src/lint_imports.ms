@@ -8,16 +8,8 @@ import (
 	LintFinding, lint_finding from "./lint_finding.ms",
 	interpolation_words from "./lint_walk.ms",
 	lex from "@syntax/lexer.ms",
-	TK_COMMA,
-	TK_EOF,
-	TK_FSTRING,
-	TK_IMPORT,
-	TK_LPAREN,
-	TK_NEWLINE,
-	TK_RPAREN,
-	TK_STRING,
-	TokenList,
-	is_contextual_name from "@syntax/token.ms",
+	TK_COMMA, TK_EOF, TK_FSTRING, TK_IMPORT, TK_LPAREN, TK_NEWLINE, TK_RPAREN,
+	TK_STRING, TokenList, is_contextual_name from "@syntax/token.ms",
 )
 
 // One imported name: where `orig` and its local name (`as alias`) are written.

@@ -1,11 +1,7 @@
 // Malformed, reserved or widening `// ms:` directives (MSL136)
 // (src/tooling/lint_effects.c, src/compiler/check/effects_scan.c).
 import (
-	Directives,
-	SourceLines,
-	directives_above,
-	directives_header,
-	line_of_offset,
+	Directives, SourceLines, directives_above, directives_header, line_of_offset,
 	source_lines from "./effect_directives.ms",
 	is_method from "./guide.ms",
 	LintFinding, lint_finding from "./lint_finding.ms",

@@ -4,20 +4,9 @@
 // then share one slot. `read_ends` finds the last read of each value inside its own
 // block.
 import (
-	MIR_NONE,
-	MOP_CALL,
-	MOP_ENUM_FIELD,
-	MOP_ENUM_TAG,
-	MOP_FIELD_GET,
-	MOP_IFACE_CALL,
-	MOP_INDIRECT_CALL,
-	MOP_IS_NOT_NULL,
-	MOP_LOCAL_STORE,
-	MOP_NULLABLE_UNWRAP,
-	MOP_RES_IS_OK,
-	MOP_RES_UNWRAP_ERR,
-	MOP_RES_UNWRAP_OK,
-	MirFunc,
+	MIR_NONE, MOP_CALL, MOP_ENUM_FIELD, MOP_ENUM_TAG, MOP_FIELD_GET, MOP_IFACE_CALL,
+	MOP_INDIRECT_CALL, MOP_IS_NOT_NULL, MOP_LOCAL_STORE, MOP_NULLABLE_UNWRAP,
+	MOP_RES_IS_OK, MOP_RES_UNWRAP_ERR, MOP_RES_UNWRAP_OK, MirFunc,
 	is_register_ty from "./mir.ms",
 	operands_of from "./operands.ms",
 )

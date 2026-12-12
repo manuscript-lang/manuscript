@@ -6,32 +6,17 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	create_directory,
-	exists,
-	remove,
-	set_times,
-	temporary_directory,
+	create_directory, exists, remove, set_times, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 	timestamp from "@std/time.ms",
 
 	binary_id, binary_id_from_bytes, sha256_hex_prefix from "./binary_id.ms",
-	CacheMode,
-	cache_link_lookup,
-	cache_link_path,
-	cache_link_store,
-	cache_link_verify_bytes,
-	cache_lookup,
-	cache_mod_lookup,
-	cache_mod_path,
-	cache_mod_store,
-	cache_mod_verify_bytes,
-	cache_object_path,
-	cache_prune,
-	cache_store,
-	cache_verify_bytes,
-	open_cache from "./cache.ms",
+	CacheMode, cache_link_lookup, cache_link_path, cache_link_store,
+	cache_link_verify_bytes, cache_lookup, cache_mod_lookup, cache_mod_path,
+	cache_mod_store, cache_mod_verify_bytes, cache_object_path, cache_prune,
+	cache_store, cache_verify_bytes, open_cache from "./cache.ms",
 )
 
 fn push_u16_le(var b &BytesBuilder, v Int) Void {

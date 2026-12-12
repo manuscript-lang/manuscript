@@ -32,23 +32,14 @@ enum {
   MAX_MAIN_EXIT = 125,
   TASK_OUTCOME_CANCELLED = 2,
   MAX_EXIT_HOOKS = 8,
-  STOP_HOOKS_MAX = 32,
   RECORD_MODE = 0644,
   EDGE_PAGE = 64 * 1024
 };
 MS_LIST_DEFINE(StringList, string_list, MsString)
 
-typedef void (*StopFn)(void *argument);
-typedef struct {
-  _Atomic(StopFn) function;
-  _Atomic(void *) argument;
-} StopHook;
-static void filling_marker(void *argument) { (void)argument; }
-
 static int argument_count;
 static const char *const *argument_values;
 static MsExitHook exit_hooks[MAX_EXIT_HOOKS];
-static StopHook stop_hooks[STOP_HOOKS_MAX];
 static MsMainFn main_function;
 static int64_t main_result, start_nanos;
 static _Atomic uint8_t pending_signal, bench_sink;
@@ -80,19 +71,6 @@ static void run_exit_hooks(void) {
     exit_hooks[i] = NULL;
     if (h != NULL) h();
   }
-}
-
-void *ms_on_stop_v1(StopFn function, void *argument) {
-  for (size_t i = 0; i < STOP_HOOKS_MAX; i++) {
-    StopFn expected = NULL;
-    if (atomic_compare_exchange_strong_explicit(&stop_hooks[i].function, &expected, filling_marker,
-                                                memory_order_acquire, memory_order_relaxed)) {
-      atomic_store_explicit(&stop_hooks[i].argument, argument, memory_order_relaxed);
-      atomic_store_explicit(&stop_hooks[i].function, function, memory_order_release);
-      return &stop_hooks[i];
-    }
-  }
-  return NULL;
 }
 
 static uint64_t env_u64(const char *name, bool strict) {
@@ -165,10 +143,6 @@ static void on_stop(int signal_number) {
   if (!atomic_compare_exchange_strong(&pending_signal, &first, (uint8_t)signal_number))
     end_incomplete("incomplete cleanup: a second stop request arrived before cleanup finished");
   ms_sched_stop_remote((uint8_t)signal_number);
-  for (size_t i = 0; i < STOP_HOOKS_MAX; i++) {
-    const StopFn fn = atomic_load_explicit(&stop_hooks[i].function, memory_order_acquire);
-    if (fn != NULL && fn != filling_marker) fn(atomic_load_explicit(&stop_hooks[i].argument, memory_order_relaxed));
-  }
   ms_io_stop_arm(CLEANUP_GRACE_SECONDS);
 }
 static void on_grace_expired(void) {

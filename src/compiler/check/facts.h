@@ -47,6 +47,12 @@ typedef struct MsRef {
   MsTy owner;     /* method, field, case and operation: the receiver or declaring type */
 } MsRef;
 
+/* True when a member expression `ns.x` resolved to a module-level declaration rather than a receiver field/method. */
+static inline bool ms_ref_is_namespace_target(const MsRef *ref) {
+  return ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_CONSTANT ||
+                         ref->kind == MS_REF_TYPE || (ref->kind == MS_REF_NATIVE && ref->owner == MS_TY_NONE));
+}
+
 /* ---- 3. calls ---- */
 
 typedef enum MsArgSource {

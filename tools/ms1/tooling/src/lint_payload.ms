@@ -4,14 +4,8 @@ import (
 	LintFinding, lint_finding from "./lint_finding.ms",
 	Scan, name_of, start_of from "./lint_scan.ms",
 	TypeMeta from "./lint_types.ms",
-	NK_CALL_EXPR,
-	NK_ENUM_DECL,
-	NK_IDENT,
-	NK_IMPORT_DECL,
-	NK_INTERFACE_DECL,
-	NK_MEMBER,
-	NK_TYPE_ALIAS,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	NK_CALL_EXPR, NK_ENUM_DECL, NK_IDENT, NK_IMPORT_DECL, NK_INTERFACE_DECL, NK_MEMBER,
+	NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 )
 
 // The type names written or imported by the module, then the case names of its enums.

@@ -15,14 +15,7 @@ import (
 	args from "@std/os/process.ms",
 
 	ablations, base_versions, c_versions, summarize from "./kernels_table.ms",
-	build_go,
-	build_ms,
-	build_rust,
-	capture,
-	env,
-	fail,
-	finish,
-	must,
+	build_go, build_ms, build_rust, capture, env, fail, finish, must,
 	repeats from "./lib.ms",
 	run_trials from "./trials.ms",
 )

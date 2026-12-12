@@ -4,10 +4,7 @@
 import (
 	ascii_alnum from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
-	invalid_at,
-	is_encoding_name,
-	is_name_char,
-	is_space_code,
+	invalid_at, is_encoding_name, is_name_char, is_space_code,
 	is_version from "@std/internal/xml/text.ms",
 )
 

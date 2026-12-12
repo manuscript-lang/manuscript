@@ -7,16 +7,8 @@ import (
 
 	ascii_digit from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
-	Flow,
-	advance,
-	blank_trim_view,
-	cur,
-	flow_indicator,
-	flow_invalid,
-	flow_position,
-	peek,
-	separates_colon,
-	yaml_unsupported from "@std/internal/yaml/base.ms",
+	Flow, advance, blank_trim_view, cur, flow_indicator, flow_invalid, flow_position,
+	peek, separates_colon, yaml_unsupported from "@std/internal/yaml/base.ms",
 )
 
 // How a plain scalar resolves under the core schema.

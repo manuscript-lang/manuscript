@@ -5,11 +5,7 @@ import (
 
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
-	date_from_days,
-	days_from_civil,
-	is_leap,
-	time_system_zone,
-	time_system_zone_file,
+	date_from_days, days_from_civil, is_leap, time_system_zone, time_system_zone_file,
 	time_zone_data from "@std/internal/time/time.ms",
 )
 

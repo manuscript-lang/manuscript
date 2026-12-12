@@ -1,8 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	msrt_map_key_at,
-	msrt_map_slots,
+	msrt_map_key_at, msrt_map_slots,
 	msrt_map_value_at from "@std/internal/abi/runtime.ms",
 	raw_view from "@std/internal/runtime/raw.ms",
 )

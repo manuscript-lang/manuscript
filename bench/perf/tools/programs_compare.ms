@@ -9,14 +9,7 @@
 import (
 	args from "@std/os/process.ms",
 
-	absolute,
-	ensure_directory,
-	fail,
-	finish,
-	options,
-	permutations,
-	read_text,
-	sample,
+	absolute, ensure_directory, fail, finish, options, permutations, read_text, sample,
 	write_text from "./lib.ms",
 	summarize from "./programs_table.ms",
 )

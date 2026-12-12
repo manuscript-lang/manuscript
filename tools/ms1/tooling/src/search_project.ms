@@ -16,11 +16,7 @@ import (
 	one_spaced, symbol_name_rank from "./search_text.ms",
 	HK_CALL, HirDeclType, HirModule from "@hir/hir.ms",
 	type_show from "@hir/type_show.ms",
-	NK_CONST_DECL,
-	NK_ENUM_DECL,
-	NK_FN_DECL,
-	NK_INTERFACE_DECL,
-	NK_TYPE_ALIAS,
+	NK_CONST_DECL, NK_ENUM_DECL, NK_FN_DECL, NK_INTERFACE_DECL, NK_TYPE_ALIAS,
 	NK_TYPE_DECL from "@syntax/ast.ms",
 	ProjectGraph from "@syntax/graph.ms",
 )

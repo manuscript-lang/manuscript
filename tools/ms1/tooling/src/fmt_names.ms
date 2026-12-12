@@ -1,27 +1,9 @@
 // Grouped-name rewriting for the formatter.
 import (
-	FTK_BLOCK_CLOSE,
-	FTK_BLOCK_OPEN,
-	FmtEdit,
-	FmtTok,
-	fmt_apply_edits,
-	fmt_is_close,
-	fmt_is_open,
-	fmt_slice from "./fmt_text.ms",
-	TK_COMMA,
-	TK_DOT,
-	TK_ENUM,
-	TK_EOF,
-	TK_EQ,
-	TK_EXPORT,
-	TK_FN,
-	TK_IDENT,
-	TK_LBRACKET,
-	TK_LPAREN,
-	TK_NEWLINE,
-	TK_RBRACKET,
-	TK_TYPE,
-	TK_VAR from "@syntax/token.ms",
+	FTK_BLOCK_CLOSE, FTK_BLOCK_OPEN, FmtEdit, FmtTok, fmt_apply_edits, fmt_is_close,
+	fmt_is_open, fmt_slice from "./fmt_text.ms",
+	TK_COMMA, TK_DOT, TK_ENUM, TK_EOF, TK_EQ, TK_EXPORT, TK_FN, TK_IDENT, TK_LBRACKET,
+	TK_LPAREN, TK_NEWLINE, TK_RBRACKET, TK_TYPE, TK_VAR from "@syntax/token.ms",
 )
 
 // --- Grouped names (src/compiler/syntax/format_names.c) ---

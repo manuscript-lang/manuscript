@@ -20,20 +20,8 @@ import (
 	SpawnOptions, Stdio, Subprocess, args, spawn from "@std/os/process.ms",
 	milliseconds, sleep from "@std/time.ms",
 
-	Ran,
-	absolute,
-	build_go,
-	build_ms,
-	capture,
-	env,
-	fail,
-	fixed,
-	invalid,
-	must,
-	platform,
-	read_text,
-	usage,
-	write_text from "./lib.ms",
+	Ran, absolute, build_go, build_ms, capture, env, fail, fixed, invalid, must,
+	platform, read_text, usage, write_text from "./lib.ms",
 )
 
 fn say(text &String) Void {

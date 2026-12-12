@@ -19,20 +19,9 @@
 // `commands: passed/total` for `check`.
 import (
 	Bytes from "@std/bytes.ms",
-	CopyOptions,
-	GlobOptions,
-	access,
-	canonicalize,
-	copy,
-	create_directory,
-	glob,
-	read_file,
-	temporary,
-	write_file from "@std/os/fs.ms",
-	RunOptions,
-	args,
-	change_directory,
-	run,
+	CopyOptions, GlobOptions, access, canonicalize, copy, create_directory, glob,
+	read_file, temporary, write_file from "@std/os/fs.ms",
+	RunOptions, args, change_directory, run,
 	working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 

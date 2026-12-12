@@ -1,12 +1,6 @@
 import (
 	panic from "@std/core.ms",
-	BigInt,
-	big_int_of_int,
-	frexp,
-	ldexp,
-	max,
-	min,
-	parse_big_int,
+	BigInt, big_int_of_int, frexp, ldexp, max, min, parse_big_int,
 	parse_int from "@std/math/math.ms",
 
 	signed from "@std/internal/runtime/count.ms",

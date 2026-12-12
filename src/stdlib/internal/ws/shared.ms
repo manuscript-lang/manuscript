@@ -7,18 +7,11 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 
-	ms_http_mutex_free,
-	ms_http_mutex_new,
-	ms_ws_lock,
-	ms_ws_unlock,
-	msrt_shield_enter,
+	ms_http_mutex_free, ms_http_mutex_new, ms_ws_lock, ms_ws_unlock, msrt_shield_enter,
 	msrt_shield_exit from "@std/internal/abi/net.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
 	memcpy, ms_alloc, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	invalid_data,
-	invalid_input,
-	limit_exceeded,
-	resource_closed,
+	invalid_data, invalid_input, limit_exceeded, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
 )
 

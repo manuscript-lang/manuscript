@@ -72,6 +72,20 @@ MsSymbolId resolver_prelude_symbol(const MsCheckProgram *program, MsName name) {
 static MsSymbolId find_symbol(const Resolver *resolver, MsName name, bool *known) {
   const MsCheckProgram *program = resolver->program;
   const MsModuleInfo *mod = &program->modules.ptr[resolver->module];
+  const MsSpan text = ms_names_span(program->names, name);
+  size_t dot = 0;
+  if (ms_span_find_byte(text, '.', &dot) && dot > 0 && dot + 1 < text.len) {
+    const MsName ns = ms_names_intern(program->names, ms_span_of(text.ptr, dot));
+    const MsName member = ms_names_intern(program->names, ms_span_of(text.ptr + dot + 1, text.len - dot - 1));
+    uint32_t target = 0;
+    if (ms_check_namespace_target(program, resolver->module, ns, &target)) {
+      const MsSymbolId sym = ms_check_namespace_symbol(program, target, member);
+      if (sym != 0 && program->symbols.ptr[sym].kind != MS_SYMBOL_FN) return sym;
+      return 0;
+    }
+    *known = true;
+    return 0;
+  }
   const MsSymbolId *own = ms_scope_get(&mod->scope, name);
   if (own != NULL && program->symbols.ptr[*own].kind != MS_SYMBOL_FN) return *own;
   const MsSymbolId *imp = ms_scope_get(&mod->imports, name);
@@ -305,8 +319,6 @@ static void resolve_alias(Resolver *resolver, MsSymbol *symbol) {
 static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *alias_out) {
   MsCheckProgram *program = resolver->program;
   const MsSpan text = ms_names_span(program->names, type->name);
-  size_t dot = 0;
-  if (ms_span_find(text, ms_span_of_text("."), &dot)) return MS_TY_NONE;
   if (ms_span_is_text(text, "Self")) return resolver->self;
   for (size_t i = resolver->names.len; i > 0; i--) if (resolver->names.ptr[i - 1] == type->name) return resolver->types.ptr[i - 1];
   const MsBuiltin prim = ms_builtin_primitive(text);

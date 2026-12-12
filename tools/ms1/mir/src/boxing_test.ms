@@ -2,10 +2,7 @@ import (
 	expect_equal from "@std/test/test.ms",
 
 	boxed_opts from "./boxing.ms",
-	MIR_TY_INT,
-	MIR_TY_NULLABLE_BASE,
-	MIR_TY_STRUCT_BASE,
-	MirModule,
+	MIR_TY_INT, MIR_TY_NULLABLE_BASE, MIR_TY_STRUCT_BASE, MirModule,
 	MirStruct from "./mir.ms",
 )
 

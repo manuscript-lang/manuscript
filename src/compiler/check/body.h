@@ -68,6 +68,8 @@ MsTy body_constant_type(const Body *body, const MsSymbol *symbol);
 /* ---- exprs.c ---- */
 MsTy body_expr(Body *body, const MsExpr *expr, MsTy expected);
 const MsSymbol *body_find_symbol(const Body *body, MsName name);
+bool body_find_namespace_member(Body *body, const MsExpr *ns_expr, MsName member, MsPos pos, bool report,
+                                const MsSymbol **out);
 const MsDef *body_def(const Body *body, MsTy ty);
 bool body_field(Body *body, MsTy receiver, MsName name, MsTy *ty, uint32_t *index);
 const MsTyCase *body_case_of(Body *body, MsTy owner, MsName name, uint32_t *index);

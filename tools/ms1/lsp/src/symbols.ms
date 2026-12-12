@@ -6,16 +6,8 @@ import (
 
 	DocumentSymbol, Member, Method, encode, raw from "./protocol.ms",
 	Range, line_starts, range_between from "./text.ms",
-	Ast,
-	NK_CONST_DECL,
-	NK_ENUM_DECL,
-	NK_FN_DECL,
-	NK_INTERFACE_DECL,
-	NK_INT_LIT,
-	NK_STR_LIT,
-	NK_TEST_DECL,
-	NK_TYPE_ALIAS,
-	NK_TYPE_DECL from "@syntax/ast.ms",
+	Ast, NK_CONST_DECL, NK_ENUM_DECL, NK_FN_DECL, NK_INTERFACE_DECL, NK_INT_LIT,
+	NK_STR_LIT, NK_TEST_DECL, NK_TYPE_ALIAS, NK_TYPE_DECL from "@syntax/ast.ms",
 	parse from "@syntax/parser.ms",
 )
 

@@ -7,9 +7,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ascii_alnum,
-	ascii_lower,
-	hex_upper_char,
+	ascii_alnum, ascii_lower, hex_upper_char,
 	hex_value from "@std/internal/text/ascii.ms",
 )
 

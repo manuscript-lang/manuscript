@@ -135,6 +135,4 @@ export type MsCertInfo {
 
 export extern type H2Session
 
-export extern type NativeUrl
-
 export extern type RegexScratch

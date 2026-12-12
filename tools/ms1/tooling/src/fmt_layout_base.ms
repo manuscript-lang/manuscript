@@ -2,19 +2,8 @@
 import (
 	FTK_COMMENT, FmtTok, fmt_indent_of, fmt_slice from "./fmt_text.ms",
 	AST_NONE, Ast, NK_BLOCK, NK_IF, NK_LAMBDA, NK_MATCH, NK_UNARY from "@syntax/ast.ms",
-	TK_BANG_EQ,
-	TK_EOF,
-	TK_EQ_EQ,
-	TK_GT,
-	TK_GT_EQ,
-	TK_LT,
-	TK_LT_EQ,
-	TK_MINUS,
-	TK_NEWLINE,
-	TK_PERCENT,
-	TK_PLUS,
-	TK_SLASH,
-	TK_STAR from "@syntax/token.ms",
+	TK_BANG_EQ, TK_EOF, TK_EQ_EQ, TK_GT, TK_GT_EQ, TK_LT, TK_LT_EQ, TK_MINUS,
+	TK_NEWLINE, TK_PERCENT, TK_PLUS, TK_SLASH, TK_STAR from "@syntax/token.ms",
 )
 
 export fn is_layout_token(k UInt8) Bool {

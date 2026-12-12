@@ -3,15 +3,10 @@ import (
 	JsonValue from "@std/data/json.ms",
 
 	Branch, Expr, Node from "@std/internal/template/ast.ms",
-	invalid_filter_error,
-	missing_value_error,
-	partial_depth_error,
+	invalid_filter_error, missing_value_error, partial_depth_error,
 	unknown_partial_error from "@std/internal/template/error.ms",
 	apply_filter from "@std/internal/template/filter.ms",
-	compare_values,
-	descend,
-	equal,
-	to_text,
+	compare_values, descend, equal, to_text,
 	truthy from "@std/internal/template/value.ms",
 )
 

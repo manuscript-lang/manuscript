@@ -5,10 +5,7 @@
 // ms: allow_effect std.fs.write
 
 import (
-	canonicalize,
-	create_directory,
-	remove,
-	temporary_directory,
+	canonicalize, create_directory, remove, temporary_directory,
 	write_file from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	expect_equal from "@std/test/test.ms",

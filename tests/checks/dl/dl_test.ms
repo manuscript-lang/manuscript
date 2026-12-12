@@ -1,15 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	CChar,
-	CFn,
-	CInt,
-	CSize,
-	ConstPtr,
-	Ptr,
-	c_fn,
-	c_memory,
-	c_str,
+	CChar, CFn, CInt, CSize, ConstPtr, Ptr, c_fn, c_memory, c_str,
 	pointer_to from "@std/c.ms",
 	Library, open_library, open_program from "@std/c/dl.ms",
 	Os, os from "@std/os/system.ms",

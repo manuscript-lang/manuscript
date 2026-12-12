@@ -3,9 +3,7 @@ import (
 	panic from "@std/core.ms",
 
 	first_non_ascii from "@std/internal/text/scan.ms",
-	UTF8_INCOMPLETE,
-	UTF8_INVALID,
-	utf8_decode,
+	UTF8_INCOMPLETE, UTF8_INVALID, utf8_decode,
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
