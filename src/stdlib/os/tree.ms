@@ -87,10 +87,9 @@ fn by_name(a, b &DirectoryEntry) Int {
 fn listing(
 	names List[String], directories &Set[String], max_entries UInt?
 ) List[DirectoryEntry]! {
-	var entries = List[DirectoryEntry]()
-	for key in names {
-		entries.append(DirectoryEntry(name_of(key), directories.contains(key), false))
-	}
+	entries := names.map(
+		key => DirectoryEntry(name_of(key), directories.contains(key), false)
+	)
 	return limited(entries.sorted(by_name), max_entries)
 }
 

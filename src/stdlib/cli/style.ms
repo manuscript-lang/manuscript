@@ -20,9 +20,10 @@ fn main() Void! {
 ```
 */
 import (
-	esc, terminal_capabilities from "@std/cli/terminal.ms",
+	terminal_capabilities from "@std/cli/terminal.ms",
 
 	NO_POS from "@std/internal/runtime/count.ms",
+	esc from "@std/internal/text/ascii.ms",
 )
 
 // A terminal color: the terminal default, a 16-color index, a 256-color palette index,
