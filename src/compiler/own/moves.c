@@ -288,13 +288,8 @@ static void check_new_owner(Moves *pass, const MsExpr *value) {
 }
 
 /* A returned value, or each arm value of a returned `match`: what `return value` hands to the caller. */
-static void check_returned(Moves *pass, const MsExpr *value) {
-  if (value->kind == MS_E_MATCH) {
-    for (uint32_t arm = 0; arm < value->u.match.arms.len; arm++) {
-      if (value->u.match.arms.ptr[arm]->value != NULL) check_returned(pass, value->u.match.arms.ptr[arm]->value);
-    }
-    return;
-  }
+static void check_returned(void *ctx, const MsExpr *value) {
+  Moves *pass = ctx;
   uint32_t returned = 0;
   const bool whole_param = pass->instance && ms_own_is_name(value) && ms_bind_of(pass->facts, value->id, &returned) &&
                            (pass->ref_result || flag_has(pass, returned, BF_PLAINPARAM));
@@ -323,7 +318,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   pass->assigning = stmt->kind == MS_S_ASSIGN && stmt->u.assign.target == NULL && !stmt->u.assign.has_compound &&
                             ms_bind_of(pass->facts, stmt->id, &assigned)
                         ? assigned : UINT32_MAX;
-  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) check_returned(pass, stmt->u.expr);
+  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) ms_each_returned(stmt->u.expr, check_returned, pass);
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL &&
       ms_own_is_optional_or(pass->program, pass->facts, stmt->u.bind.value)) {
     check_new_owner(pass, stmt->u.bind.value->u.bin.left);
