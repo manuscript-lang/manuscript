@@ -1,8 +1,8 @@
-<DIR>/src/main.ms:1:19: MSL147: `Golang` is banned in this project (lint.banned in ms.toml); say what the code does
+<DIR>/src/main.ms:1:19: MSL152: `Golang` is banned in this project (lint.banned in ms.toml); say what the code does
    |
  1 | // Works like the Golang runtime scheduler.
    |                   ^
-<DIR>/src/main.ms:3:12: MSL147: `Golang` is banned in this project (lint.banned in ms.toml); say what the code does
+<DIR>/src/main.ms:3:12: MSL152: `Golang` is banned in this project (lint.banned in ms.toml); say what the code does
    |
  3 |     print("Golang in text is found too; MyGolang is not")
    |            ^

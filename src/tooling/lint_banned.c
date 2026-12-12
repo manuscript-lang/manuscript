@@ -1,4 +1,4 @@
-/* Owns the banned-word rule of lint.h (MSL147): a whole word that `[lint.banned]` in ms.toml lists, found in any
+/* Owns the banned-word rule of lint.h (MSL152): a whole word that `[lint.banned]` in ms.toml lists, found in any
  * source text or comment of the project. Without the table the rule reports nothing. */
 #include "base/chars.h"
 #include "base/message.h"
@@ -27,7 +27,7 @@ static void internal_comments(MsArena *arena, MsSpan source, MsSpan file, MsLint
       indent++;
     }
     if (ms_span_starts_with_text(ms_span_of(line.ptr + indent, line.len - indent), MARK)) {
-      ms_lint_add(findings, "MSL148", file, ms_lint_pos_at(source, at + indent),
+      ms_lint_add(findings, "MSL153", file, ms_lint_pos_at(source, at + indent),
                   ms_message_format(arena, "an `Internal:` comment marks a helper that callers should not use; "
                                            "write it as an unexported function and describe what it does"));
     }
@@ -47,7 +47,7 @@ void ms_lint_banned(MsArena *arena, const MsCheckProgram *program, uint32_t modu
     for (size_t i = 0; i < config->banned_count; i++) {
       const MsLintBanned *banned = &config->banned[i];
       if (word_at(module->source, at, banned->word)) {
-        ms_lint_add(findings, "MSL147", file, ms_lint_pos_at(module->source, at),
+        ms_lint_add(findings, "MSL152", file, ms_lint_pos_at(module->source, at),
                     ms_message_format(arena, "`%S` is banned in this project (lint.banned in ms.toml); %S", banned->word,
                                       banned->advice));
       }

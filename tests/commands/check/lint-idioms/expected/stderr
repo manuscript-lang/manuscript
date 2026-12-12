@@ -1,12 +1,12 @@
-<DIR>/main.ms:4:12: warning MSL145: `lines()` splits fixed text every time it runs; write the pieces as a List or Map `const` so nothing is parsed at run time
+<DIR>/main.ms:4:12: warning MSL150: `lines()` splits fixed text every time it runs; write the pieces as a List or Map `const` so nothing is parsed at run time
    |
  4 |     return LINES.lines().first() or ""
    |            ^
-<DIR>/main.ms:8:12: warning MSL144: `2172649472.to_uint32()` converts a literal at run time; give the binding or parameter the type (`x UInt8 := 2172649472`) so the literal takes it and is range-checked at compile time
+<DIR>/main.ms:8:12: warning MSL149: `2172649472.to_uint32()` converts a literal at run time; give the binding or parameter the type (`x UInt8 := 2172649472`) so the literal takes it and is range-checked at compile time
    |
  8 |     return 2172649472.to_uint32() or 0
    |            ^
-<DIR>/main.ms:20:1: warning MSL146: `twice` only passes its parameters to `double`; call `double` where `twice` is called, or give the wrapper work of its own
+<DIR>/main.ms:20:1: warning MSL151: `twice` only passes its parameters to `double`; call `double` where `twice` is called, or give the wrapper work of its own
     |
  20 | fn twice(x Int) Int {
     | ^
@@ -14,7 +14,7 @@
     |
  66 |     print(LINES.lines().length())
     |     ^
-<DIR>/main.ms:69:1: warning MSL148: an `Internal:` comment marks a helper that callers should not use; write it as an unexported function and describe what it does
+<DIR>/main.ms:69:1: warning MSL153: an `Internal:` comment marks a helper that callers should not use; write it as an unexported function and describe what it does
     |
  69 | // Internal: only for the zip writer.
     | ^

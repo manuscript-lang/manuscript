@@ -36,7 +36,7 @@ typedef struct MsLintSetting {
   MsPos at;
 } MsLintSetting;
 
-/* `word = "advice"` of `[lint.banned]`: a whole word no source or comment of the project may contain (MSL147). */
+/* `word = "advice"` of `[lint.banned]`: a whole word no source or comment of the project may contain (MSL152). */
 typedef struct MsLintBanned {
   MsSpan word, advice;
   MsPos at;
