@@ -27,8 +27,10 @@ KEY_WORDS UInt := 8
 NONCE_WORDS UInt := 3
 STATE_WORDS UInt := 16
 
+// The little-endian 32-bit word at `at`, shifted right by `shift`; callers pass
+// offsets inside the key or block.
 fn limbs_load(data &Bytes, at UInt, shift Int) Int {
-	return le32(data, at) >>> shift
+	return data.uint32_le(at).get_or(0).to_int() >>> shift
 }
 
 // Computes the Poly1305 one-time authenticator (RFC 8439) of `data` with a 32-byte
@@ -41,7 +43,7 @@ export fn poly1305(key, data &Bytes) Bytes! {
 	}
 
 	var state = Poly(
-		r0: le32(key, 0) & 67108863, r1: limbs_load(key, 3, 2) & 67108611,
+		r0: limbs_load(key, 0, 0) & 67108863, r1: limbs_load(key, 3, 2) & 67108611,
 		r2: limbs_load(key, 6, 4) & 67092735, r3: limbs_load(key, 9, 6) & 66076671,
 		r4: limbs_load(key, 12, 8) & 1048575, h0: 0, h1: 0, h2: 0, h3: 0, h4: 0
 	)
@@ -94,7 +96,7 @@ fn var Poly.absorb(m &Bytes, hibit Int) Void {
 	s2 := self.r2 * 5
 	s3 := self.r3 * 5
 	s4 := self.r4 * 5
-	self.h0 += le32(m, 0) & mask
+	self.h0 += limbs_load(m, 0, 0) & mask
 	self.h1 += limbs_load(m, 3, 2) & mask
 	self.h2 += limbs_load(m, 6, 4) & mask
 	self.h3 += limbs_load(m, 9, 6) & mask
@@ -183,10 +185,16 @@ fn var Poly.tag(key &Bytes) Bytes {
 	self.reduce()
 
 	word_mask := 4294967295
-	var f0 = ((self.h0 | (self.h1 << 26)) & word_mask) + le32(key, 16)
-	var f1 = ((((self.h1 >>> 6) | (self.h2 << 20)) & word_mask) + le32(key, 20))
-	var f2 = ((((self.h2 >>> 12) | (self.h3 << 14)) & word_mask) + le32(key, 24))
-	var f3 = ((((self.h3 >>> 18) | (self.h4 << 8)) & word_mask) + le32(key, 28))
+	var f0 = ((self.h0 | (self.h1 << 26)) & word_mask) + limbs_load(key, 16, 0)
+	var f1 = (
+		(((self.h1 >>> 6) | (self.h2 << 20)) & word_mask) + limbs_load(key, 20, 0)
+	)
+	var f2 = (
+		(((self.h2 >>> 12) | (self.h3 << 14)) & word_mask) + limbs_load(key, 24, 0)
+	)
+	var f3 = (
+		(((self.h3 >>> 18) | (self.h4 << 8)) & word_mask) + limbs_load(key, 28, 0)
+	)
 	f1 += f0 >>> 32
 	f2 += f1 >>> 32
 	f3 += f2 >>> 32
@@ -261,13 +269,6 @@ fn rotl32(value, count Int) Int {
 	return ((value << count) | (value >>> (32 - count))) & 4294967295
 }
 
-// Reads byte by byte rather than with `Bytes.uint32_le`, which is not yet inlined
-// into this hot loop (#8847).
-fn le32(data &Bytes, at UInt) Int {
-	low := data.get(at).to_int() | (data.get(at + 1).to_int() << 8)
-	return low | (data.get(at + 2).to_int() << 16) | (data.get(at + 3).to_int() << 24)
-}
-
 fn quarter(var state &List[Int], a, b, c, d UInt) Void {
 	var va = state[a]
 	var vb = state[b]
@@ -292,11 +293,11 @@ fn quarter(var state &List[Int], a, b, c, d UInt) Void {
 fn initial_state(key &Bytes, counter UInt, nonce &Bytes) List[Int] {
 	var initial = [1634760805, 857760878, 2036477234, 1797285236]
 	for index in 0..KEY_WORDS {
-		initial.append(le32(key, index * 4))
+		initial.append(limbs_load(key, index * 4, 0))
 	}
 	initial.append(counter.to_int() or 0)
 	for index in 0..NONCE_WORDS {
-		initial.append(le32(nonce, index * 4))
+		initial.append(limbs_load(nonce, index * 4, 0))
 	}
 	return initial
 }
