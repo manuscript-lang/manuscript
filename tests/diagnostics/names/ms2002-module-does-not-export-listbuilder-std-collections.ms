@@ -21,7 +21,7 @@ fn text_error(message &String) TextError => TextError(message)
 // expect-error: MS2002 10:5-10:18 unknown standard module @std/errors.ms
 // expect-error: MS2002 10:20-10:29 unknown standard module @std/errors.ms
 // expect-error: MS2002 10:31-10:39 unknown standard module @std/errors.ms
-// expect-error: MS2001 17:32 unknown type TextError; declare it with 'type TextError:' / 'enum TextError:' / 'interface TextError:', declare it as a type parameter, or import it
+// expect-error: MS2001 17:32 unknown type TextError; declare it with 'type TextError { ... }' / 'enum TextError { ... }' / 'interface TextError { ... }', declare it as a type parameter, or import it
 // expect-error: MS2001 15:25 unknown binding ListBuilder; declare it with 'ListBuilder := ...' before use, define 'fn ListBuilder(...) T { ... }', or import it from a module
 // expect-error: MS2001 17:45 unknown binding TextError; did you mean 'text_error'?
 // expect-fix: 17:45-17:54 "text_error"

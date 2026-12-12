@@ -1,7 +1,6 @@
 /* Owns expressions, assignment/compound targets, brackets, calls, lambdas, if, and match. */
 #include "compiler/syntax/parse_internal.h"
 
-const char PARSE_TRY_REMOVED[] = "'try' was replaced by a postfix '?': write f(x)? instead of try f(x)";
 
 MS_LIST_DEFINE(StmtList, stmt_list, MsStmt *)
 
@@ -208,11 +207,6 @@ MS_NODISCARD static bool if_expression(Parser *p, MsToken t, MsExpr **out) {
 
 MS_NODISCARD static bool value_arm_inner(Parser *p, MsArm *a) {
   p->inline_return = false;
-  if (parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline)
-    return parse_fail_fix(p, parse_peek(p),
-                          ms_span_of_text("a one-line match arm is written 'pattern => value'; a longer arm body goes "
-                                          "in braces, 'pattern => { ... }'"),
-                          ms_span_of_text(" =>"));
   if (!parse_need(p, MS_T_FatArrow))
     return false;
   if (parse_kind(p) == MS_T_Newline)
@@ -369,12 +363,6 @@ MS_NODISCARD static bool match_arms(Parser *p, MsToken header, MsArm ***arms_out
                           ms_span_of_text("match requires at least one arm; add a case pattern or '_' arm under the header"));
       break;
     }
-    MsToken prefix;
-    if (parse_legacy_case_prefix(p, &prefix))
-      return parse_fail_fix(p, prefix,
-                            ms_span_of_text("match arms use bare variant names, e.g. Paid(receipt) => value or Missing => value; "
-                                            "remove the legacy 'case' prefix"),
-                            ms_span_of_text(""));
     MsArm *arm = NULL;
     if (!match_arm(p, &arm))
       return false;
@@ -657,12 +645,9 @@ MS_NODISCARD static bool lambda_expression(Parser *p, MsToken t, LambdaForm form
                       ms_span_of_text("a closure without parameter types is written without 'fn': "
                                       "x => x + 1, (a, b) => a + b or () => 1"));
     } else if ((untyped && params.len != 0) || form == LAMBDA_FN_BARE) {
-      const bool one_line = parse_kind(p) == MS_T_Colon && parse_ahead(p, 1).kind != MS_T_Newline;
       ok = parse_fail(p, parse_peek(p),
-                      ms_span_of_text(one_line ? "a one-line closure is written without 'fn': x => x + 1, (a, b) => "
-                                                 "a + b or () => 1"
-                                               : "a closure without parameter types is written without 'fn': "
-                                                 "x => { ... }, (a, b) => { ... } or () => { ... }"));
+                      ms_span_of_text("a closure without parameter types is written without 'fn': "
+                                      "x => { ... }, (a, b) => { ... } or () => { ... }"));
     }
   }
   ok = ok && parse_statement_suite(p, true, false, &body);
@@ -827,42 +812,12 @@ MS_NODISCARD static bool parse_primary_inner(Parser *p, MsExpr **out) {
 
 /* ---- binary/unary operator climbing ---- */
 
-static bool fail_try(Parser *p, MsToken t) {
-  p->at++;
-  MsToken start = parse_peek(p);
-  Checkpoint checkpoint = parse_checkpoint_take(p);
-  MsExpr *operand = NULL;
-  if (!parse_expression(p, PREFIX_OPERAND, &operand)) {
-    parse_checkpoint_restore(p, &checkpoint);
-    operand = NULL;
-  }
-  MsDiag *d = parse_diag(p, t.pos, ms_span_of_text(PARSE_TRY_REMOVED));
-  d->has_end = true;
-  d->end = t.end;
-  MsToken last = parse_previous(p);
-  bool chain = operand != NULL &&
-               (operand->kind == MS_E_NAME || operand->kind == MS_E_MEMBER || operand->kind == MS_E_CALL ||
-                operand->kind == MS_E_INDEX || operand->kind == MS_E_APPLY);
-  if (chain && last.end.line > 0 && start.lo < last.hi) {
-    d->has_end = d->has_fix = true;
-    d->end = d->fix_end = last.end;
-    d->fix_pos = t.pos;
-    d->replacement = parse_fmt(p, "%S?", ms_span_of(p->source.ptr + start.lo, last.hi - start.lo));
-  }
-  return false;
-}
-
 MS_NODISCARD static bool leading_operand(Parser *p, int min, MsExpr **out) {
   MsToken t = parse_peek(p);
   if (t.kind == MS_T_Not && min > PREFIX_OPERAND)
     return parse_fail(
         p, t,
         ms_span_of_text("not requires grouping at this operator position; wrap it in parentheses, e.g. a == (not b)"));
-  if (t.kind == MS_T_Name && parse_text_is(p, t, "try")) {
-    MsTok nk = (MsTok)parse_ahead(p, 1).kind;
-    if (nk == MS_T_Name || nk == MS_T_Number || nk == MS_T_String || nk == MS_T_Match || nk == MS_T_Newline)
-      return fail_try(p, t);
-  }
   if (t.kind != MS_T_Not && t.kind != MS_T_Plus && t.kind != MS_T_Minus && t.kind != MS_T_Tilde)
     return parse_primary_inner(p, out);
   p->at++;

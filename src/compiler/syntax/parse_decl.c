@@ -1,11 +1,6 @@
 /* Owns top-level declarations and declaration pieces (test blocks, constants, variants, fields, methods). */
 #include "compiler/syntax/parse_internal.h"
 
-static const char IMPL_REMOVED[] =
-    "'impl' was removed: declare each method beside its type as 'fn Type.name(...)' ('fn var Type.name(...)' "
-    "when it changes self); a type satisfies an interface by having methods that match it, so nothing "
-    "declares it";
-
 static bool parse_positive_i64(MsSpan s, int64_t *out) {
   if (s.len == 0)
     return false;
@@ -121,17 +116,12 @@ static bool at_move_fn(const Parser *p) {
 }
 
 static bool report_misplaced_member(Parser *p, MsToken token) {
-  MsToken prefix, next = parse_ahead(p, 1);
+  MsToken next = parse_ahead(p, 1);
   if (token.kind == MS_T_Type && parse_kind(p) == MS_T_Name &&
       ((next.kind == MS_T_LParen && next.lo == parse_peek(p).hi) ||
        next.kind == MS_T_Newline || next.kind == MS_T_BlockClose || next.kind == MS_T_Eof))
     return !parse_fail(p, token,
-                       ms_span_of_text("a type declared with 'type' cannot contain enum variants; replace 'type' "
-                                       "with 'enum' and remove any legacy 'case' prefixes"));
-  if (token.kind == MS_T_Enum && parse_legacy_case_prefix(p, &prefix))
-    return !parse_fail(
-        p, prefix,
-        ms_span_of_text("enum variants do not use 'case'; remove the prefix and write 'Name' or 'Name(field Type)'"));
+                       ms_span_of_text("a type declared with 'type' cannot contain enum variants; declare them with 'enum'"));
   if (token.kind == MS_T_Enum && parse_kind(p) != MS_T_Name)
     return !parse_fail(p, parse_peek(p),
                        ms_span_of_text("an enum contains only variants; write 'Name' or 'Name(field Type)', use "
@@ -546,8 +536,6 @@ static bool foreign_declaration(Parser *p, MsToken t, MsSpan *message, const cha
 
 static bool report_bad_declaration(Parser *p, MsToken token) {
   MsTok k = (MsTok)token.kind;
-  if (k == MS_T_Name && parse_text_is(p, token, "impl"))
-    return parse_fail(p, token, ms_span_of_text(IMPL_REMOVED));
   if (k == MS_T_Var && parse_ahead(p, 1).kind == MS_T_Fn)
     return parse_fail_fix_range(
         p, token, parse_ahead(p, 1),

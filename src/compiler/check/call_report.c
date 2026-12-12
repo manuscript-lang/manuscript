@@ -74,21 +74,6 @@ static void unknown_hint(Body *body, const Target *target, MsSpan name, MsStrBui
   ms_span_list_free(&names);
 }
 
-static void report_extra(Body *body, const Target *target, const MsExpr *call, const MsArg *arg, bool *hinted) {
-  (void)target;
-  if (*hinted) return;
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind == MS_E_MEMBER && ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "get")) {
-    *hinted = true;
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?");
-    ms_check_attach_end(body->program, advance(call->pos, 3));
-  } else {
-    ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE,
-                     "too many positional arguments; every parameter is already supplied, so remove this argument");
-  }
-}
-
 static void report_labelled(Body *body, const Target *target, const MsArg *arg, ArgState state) {
   const MsSpan name = ms_names_span(body->program->names, arg->name);
   if (state == ARG_DUPLICATE) {
@@ -158,7 +143,6 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     const MsTy octet = body_primitive(body, MS_BUILTIN_UInt8);
     bytes_list = body_std_type(body, "List", &octet, 1);
   }
-  bool hinted = false;
   for (uint32_t at = 0; at < call->u.call.args.len; at++) {
     const MsArg *arg = &call->u.call.args.ptr[at];
     const ArgState state = (ArgState)matched->state[at];
@@ -166,7 +150,9 @@ void body_report_arguments(Body *body, const Target *target, const MsExpr *call,
     const bool bytes_arg = bytes_list != MS_TY_NONE && at == 0 &&
                            (!arg->has_name || ms_span_is_text(ms_names_span(body->program->names, arg->name), "values"));
     if (report && !bytes_arg) {
-      if (state == ARG_EXTRA) report_extra(body, target, call, arg, &hinted);
+      if (state == ARG_EXTRA)
+        ms_check_reportf(body->program, body->module, arg->pos, MS_CHECK_TYPE,
+                         "too many positional arguments; every parameter is already supplied, so remove this argument");
       else report_labelled(body, target, arg, state);
     }
     const bool empty = (arg->value->kind == MS_E_LIST && arg->value->u.list.len == 0) ||
@@ -415,194 +401,17 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
   return false;
 }
 
-/* ---- removed nullable methods and flow rewrites ---- */
-
-typedef enum Removed { REMOVED_NONE, REMOVED_IS_NULL, REMOVED_IS_PRESENT, REMOVED_OR, REMOVED_OR_CALL, REMOVED_UNWRAP, REMOVED_OK_OR, REMOVED_GET } Removed;
-
-static Removed removed_kind(MsSpan name, size_t nargs) {
-  static const struct { const char *name; uint8_t nargs; Removed kind; } k_removed[] = {
-      {"is_none", 0, REMOVED_IS_NULL}, {"is_some", 0, REMOVED_IS_PRESENT}, {"get_or", 1, REMOVED_OR}, {"get", 1, REMOVED_OR},
-      {"get_or_else", 1, REMOVED_OR_CALL}, {"or_else", 1, REMOVED_OR_CALL}, {"map", 1, REMOVED_UNWRAP}, {"and_then", 1, REMOVED_UNWRAP},
-      {"ok_or_else", 1, REMOVED_UNWRAP}, {"get", 0, REMOVED_GET}, {"ok_or", 1, REMOVED_OK_OR},
-  };
-  for (size_t i = 0; i < sizeof k_removed / sizeof k_removed[0]; i++) {
-    if (k_removed[i].nargs == nargs && ms_span_is_text(name, k_removed[i].name)) return k_removed[i].kind;
-  }
-  return REMOVED_NONE;
-}
+/* ---- nullable flow rewrites ---- */
 
 static bool slice(const Body *body, const MsExpr *expr, MsSpan *out) {
   const MsPos start = ms_expr_start(expr);
   return expr->end.offset > start.offset && ms_span_slice(body->source, start.offset, expr->end.offset, out);
 }
 
-static bool ends_with(MsSpan source, size_t end, const char *word) {
-  const MsSpan exp = ms_span_of_text(word);
-  return end >= exp.len && end <= source.len && ms_span_equal((MsSpan){source.ptr + end - exp.len, exp.len}, exp);
-}
-
-static bool stands_alone(const Body *body, const MsExpr *call, MsPos start) {
-  const MsSpan source = body->source;
-  size_t before = start.offset, after = call->end.offset;
-  while (before > 0 && ms_ascii_is_blank(source.ptr[before - 1])) before--;
-  while (after < source.len && ms_ascii_is_blank(source.ptr[after])) after++;
-  const bool open = before == 0 || source.ptr[before - 1] == '\n' || source.ptr[before - 1] == '(' ||
-                    source.ptr[before - 1] == ',' || source.ptr[before - 1] == ':' ||
-                    (source.ptr[before - 1] == '=' && before >= 2 && (source.ptr[before - 2] == ':' || ms_ascii_is_blank(source.ptr[before - 2]))) ||
-                    ends_with(source, before, "if") || ends_with(source, before, "while") || ends_with(source, before, "return");
-  const bool close = after >= source.len || source.ptr[after] == '\n' || source.ptr[after] == ':' ||
-                     source.ptr[after] == ')' || source.ptr[after] == ',';
-  return open && close;
-}
-
-static bool written_receiver(const Body *body, const MsExpr *receiver, MsSpan name, MsSpan *text, MsPos *start, bool *atomic) {
-  const MsSpan source = body->source;
-  *start = ms_expr_start(receiver);
-  size_t begin = start->offset, end = receiver->end.offset;
-  *atomic = body_expr_is_atomic(receiver);
-  if (end > source.len) return false;
-  for (;;) {
-    size_t before = begin, after = end;
-    while (before > 0 && ms_ascii_is_blank(source.ptr[before - 1])) before--;
-    while (after < source.len && ms_ascii_is_blank(source.ptr[after])) after++;
-    if (before == 0 || after >= source.len || source.ptr[before - 1] != '(' || source.ptr[after] != ')') break;
-    start->column -= (uint32_t)(begin - (before - 1));
-    begin = before - 1; end = after + 1;
-    start->offset = (uint32_t)begin;
-    *atomic = true;
-  }
-  size_t dot = end;
-  while (dot < source.len && ms_ascii_is_blank(source.ptr[dot])) dot++;
-  return dot + 1 + name.len <= source.len && source.ptr[dot] == '.' &&
-         ms_span_equal(ms_span_of(source.ptr + dot + 1, name.len), name) && end > begin && ms_span_slice(source, begin, end, text);
-}
-
-static MsSpan lambda_body(const MsExpr *lambda, MsSpan text) {
-  if (lambda->kind != MS_E_LAMBDA || lambda->u.lambda.params.len != 0 || text.len < 4) return (MsSpan){0};
-  size_t colon = 0;
-  while (colon < text.len && text.ptr[colon] != ':') { if (text.ptr[colon] == '\n') return (MsSpan){0}; colon++; }
-  size_t start = colon + 1;
-  while (start < text.len && ms_ascii_is_blank(text.ptr[start])) start++;
-  return start < text.len ? (MsSpan){text.ptr + start, text.len - start} : (MsSpan){0};
-}
-
-static const char *write_text(Removed kind) {
-  static const char *const k_text[] = {
-      [REMOVED_IS_NULL] = "x == null", [REMOVED_IS_PRESENT] = "x != null", [REMOVED_OR] = "x or d",
-      [REMOVED_OR_CALL] = "x or compute()", [REMOVED_UNWRAP] = "if x != null { ... }` and use `x", [REMOVED_OK_OR] = "ok_or(x, cause)",
-      [REMOVED_GET] = "if x != null { ... }` and use `x`, `x or d` for a fallback, or `x or panic(\"...\")",
-  };
-  return k_text[kind];
-}
-
-const char *body_removed_nullable_method(MsSpan name) {
-  for (size_t nargs = 0; nargs < 3; nargs++) {
-    const Removed k = removed_kind(name, nargs);
-    if (k != REMOVED_NONE) return write_text(k);
-  }
-  return NULL;
-}
-
-static void attach_removed_fix(Body *body, const MsExpr *call, Removed kind, const MsExpr *receiver, MsSpan name) {
-  MsSpan rtext = {0};
-  MsPos start = {0};
-  bool atomic = false;
-  MsStrBuild fix = ms_strbuild_new();
-  bool ok = kind != REMOVED_UNWRAP && written_receiver(body, receiver, name, &rtext, &start, &atomic);
-  if (ok) {
-    const bool bare = stands_alone(body, call, start) || kind == REMOVED_OK_OR;
-    ms_strbuild_append_text(&fix, bare ? "" : "(");
-    if (kind == REMOVED_OK_OR) {
-      MsSpan atext = {0};
-      ok = slice(body, call->u.call.args.ptr[0].value, &atext);
-      if (ok) ms_strbuild_printf(&fix, "ok_or(%.*s, %.*s)", (int)rtext.len, (const char *)rtext.ptr, (int)atext.len, (const char *)atext.ptr);
-    } else {
-      ms_strbuild_append_text(&fix, !atomic ? "(" : "");
-      ms_strbuild_append(&fix, rtext);
-      ms_strbuild_append_text(&fix, !atomic ? ")" : "");
-      if (kind == REMOVED_GET) ms_strbuild_append_text(&fix, " or panic(\"called get() on null\")");
-      else if (kind == REMOVED_IS_NULL || kind == REMOVED_IS_PRESENT) ms_strbuild_append_text(&fix, kind == REMOVED_IS_NULL ? " == null" : " != null");
-      else {
-        const MsExpr *arg = call->u.call.args.ptr[0].value;
-        MsSpan atext = {0};
-        ok = slice(body, arg, &atext);
-        if (ok) {
-          ms_strbuild_append_text(&fix, " or ");
-          if (kind == REMOVED_OR_CALL) {
-            const MsSpan inner = lambda_body(arg, atext);
-            const bool plain = body_expr_is_atomic(arg);
-            if (inner.len != 0) ms_strbuild_append(&fix, inner);
-            else {
-              ms_strbuild_append_text(&fix, plain ? "" : "(");
-              ms_strbuild_append(&fix, atext);
-              ms_strbuild_append_text(&fix, plain ? "()" : ")()");
-            }
-          } else {
-            const bool wrap = !body_expr_is_atomic(arg) && (arg->kind != MS_E_BINARY || arg->op == MS_B_OR) &&
-                              arg->kind != MS_E_NUMBER && arg->kind != MS_E_TEXT;
-            ms_strbuild_append_text(&fix, wrap ? "(" : "");
-            ms_strbuild_append(&fix, atext);
-            ms_strbuild_append_text(&fix, wrap ? ")" : "");
-          }
-        }
-      }
-      if (ok && !bare) ms_strbuild_append_text(&fix, ")");
-    }
-  }
-  if (ok) ms_check_attach_fix(body->program, start, call->end, ms_strbuild_finish(&fix));
-  else ms_strbuild_free(&fix);
-}
-
-void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *target) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_MEMBER || target->receiver == NULL || body->quiet) return;
-  const MsTy recv = ms_facts_type(body->facts, target->receiver->id);
-  if (ms_ty_unwrap_nullable(&body->program->types, recv) == MS_TY_NONE || body_use_is_narrowed(body, target->receiver)) return;
-  const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
-  const Removed kind = removed_kind(name, call->u.call.args.len);
-  if (kind == REMOVED_NONE) return;
-  ms_check_reportf(body->program, body->module, callee->pos, MS_CHECK_TYPE,
-                   "a nullable has no method `%S`; write `%s`", name, write_text(kind));
-  attach_removed_fix(body, call, kind, target->receiver, name);
-}
-
-void body_fix_removed_nullable_call(Body *body, const MsExpr *call) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_MEMBER || body->quiet) return;
-  const MsSpan name = ms_names_span(body->program->names, callee->u.member.name);
-  const Removed kind = removed_kind(name, call->u.call.args.len);
-  if (kind == REMOVED_NONE) return;
-  body->quiet = true;
-  const MsTy recv = body_expr(body, callee->u.member.left, MS_TY_NONE);
-  body->quiet = false;
-  if (ms_ty_unwrap_nullable(&body->program->types, recv) != MS_TY_NONE) {
-    attach_removed_fix(body, call, kind, callee->u.member.left, name);
-  }
-}
-
 static bool narrowed_name(const Body *body, const MsExpr *expr) {
   if (expr->kind != MS_E_NAME) return false;
   const MsLocal *local = body_find_local(body, expr->u.sym);
   return local != NULL && local->narrowed != MS_TY_NONE;
-}
-
-bool body_present_get(Body *body, const MsExpr *call, MsTy *result) {
-  const MsExpr *callee = call->u.call.callee;
-  if (callee->kind != MS_E_MEMBER || call->u.call.args.len != 0 || !narrowed_name(body, callee->u.member.left) ||
-      !ms_span_is_text(ms_names_span(body->program->names, callee->u.member.name), "get")) return false;
-  const MsExpr *name = callee->u.member.left;
-  *result = body_expr(body, name, MS_TY_NONE);
-  if (!body->quiet) {
-    ms_check_reportf(body->program, body->module, call->pos, MS_CHECK_TYPE,
-                     "%N is present here, so get() has nothing to unwrap; write %N", name->u.sym, name->u.sym);
-    MsSpan written = {0};
-    if (slice(body, name, &written)) {
-      MsStrBuild fix = ms_strbuild_new();
-      ms_strbuild_append(&fix, written);
-      ms_check_attach_fix(body->program, ms_expr_start(call), call->end, ms_strbuild_finish(&fix));
-    }
-  }
-  return true;
 }
 
 bool body_redundant_or(Body *body, const MsExpr *expr) {

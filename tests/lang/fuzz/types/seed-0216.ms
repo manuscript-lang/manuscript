@@ -24,5 +24,5 @@ export fn main() Int {
 	say(f"i3 = {i3}")
 	return 0
 }
-// expect-error: MS3000 22:28-22:31 too many positional arguments; `get` takes no fallback, write `get_or` to supply one; did you mean 'get_or'?
-// expect-fix: 22:28-22:31 "get_or"
+// expect-error: MS3000 22:35 too many positional arguments; every parameter is already supplied, so remove this argument
+// expect-error: MS3000 22:38 too many positional arguments; every parameter is already supplied, so remove this argument

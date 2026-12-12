@@ -163,10 +163,6 @@ bool body_report_inference_failure(Body *body, const MsExpr *call, const Target 
                                    size_t diagnostics_before, MsTy *partial);
 bool body_report_optional_some(Body *body, const MsExpr *call, const Target *target);
 bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *target);
-void body_reject_nullable_method(Body *body, const MsExpr *call, const Target *target);
-const char *body_removed_nullable_method(MsSpan name);
-void body_fix_removed_nullable_call(Body *body, const MsExpr *call);
-bool body_present_get(Body *body, const MsExpr *call, MsTy *result);
 bool body_redundant_or(Body *body, const MsExpr *expr);
 void body_report_if_unwrap(Body *body, const MsStmt *stmt);
 

@@ -7,7 +7,7 @@ export fn main() Int {
 	good := area(shapes.get(0))
 	return unknown(Shape.Square(9223372036854775807))
 }
-// expect-error: MS2001 3:15 unknown type Shape; declare it with 'type Shape:' / 'enum Shape:' / 'interface Shape:', declare it as a type parameter, or import it
+// expect-error: MS2001 3:15 unknown type Shape; declare it with 'type Shape { ... }' / 'enum Shape { ... }' / 'interface Shape { ... }', declare it as a type parameter, or import it
 // expect-error: MS2001 3:36 unknown binding area; declare it with 'area := ...' before use, define 'fn area(...) T { ... }', or import it from a module
 // expect-error: MS2001 6:16 unknown binding Shape; declare it with 'Shape := ...' before use, define 'fn Shape(...) T { ... }', or import it from a module
 // expect-error: MS2001 7:13 unknown binding area; declare it with 'area := ...' before use, define 'fn area(...) T { ... }', or import it from a module

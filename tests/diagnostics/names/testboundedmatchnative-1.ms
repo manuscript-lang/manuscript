@@ -44,7 +44,7 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2001 24:15 unknown type Shape; declare it with 'type Shape:' / 'enum Shape:' / 'interface Shape:', declare it as a type parameter, or import it
+// expect-error: MS2001 24:15 unknown type Shape; declare it with 'type Shape { ... }' / 'enum Shape { ... }' / 'interface Shape { ... }', declare it as a type parameter, or import it
 // expect-error: MS2001 24:36 unknown binding area; declare it with 'area := ...' before use, define 'fn area(...) T { ... }', or import it from a module
 // expect-error: MS2001 27:16 unknown binding Shape; declare it with 'Shape := ...' before use, define 'fn Shape(...) T { ... }', or import it from a module
 // expect-error: MS2001 27:33 unknown binding Shape; declare it with 'Shape := ...' before use, define 'fn Shape(...) T { ... }', or import it from a module

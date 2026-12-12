@@ -98,8 +98,6 @@ static MsSpan need_hint(Parser *p, MsTok k, MsToken found) {
     int found;
     const char *msg;
   } hints[] = {
-      {MS_T_BlockOpen, MS_T_Colon,
-       "; a ':' no longer opens a block: write the body in braces on the same line as its header, as in if c { ... } or fn f() Int { ... }"},
       {MS_T_BlockOpen, -1,
        "; block headers (fn, if, else, for, while, match, type, enum, interface, test) end with '{' on the same line, and the block closes with '}'"},
       {MS_T_RParen, -1, "; close the parenthesis, separating items with commas"},
@@ -195,17 +193,6 @@ MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out) {
 MS_NODISCARD bool parse_need(Parser *p, MsTok k) {
   MsToken ignored = {0};
   return parse_need_token(p, k, &ignored);
-}
-
-bool parse_legacy_case_prefix(const Parser *p, MsToken *out) {
-  MsToken prefix = parse_peek(p), nx = parse_ahead(p, 1);
-  if (prefix.kind != MS_T_Name || !parse_text_is(p, prefix, "case") || nx.kind != MS_T_Name ||
-      prefix.pos.line != nx.pos.line)
-    return false;
-  prefix.end = nx.pos;
-  prefix.hi = nx.lo;
-  *out = prefix;
-  return true;
 }
 
 void parse_newlines(Parser *p) {
@@ -371,11 +358,6 @@ static uint64_t *compute_type_brackets(MsArena *arena, const MsToken *tokens, si
 }
 
 MS_NODISCARD bool parse_need_immutable_bind(Parser *p) {
-  if (parse_kind(p) == MS_T_Assign)
-    return parse_fail_fix(p, parse_peek(p),
-                          ms_span_of_text("an immutable binding uses ':=' after its type: write 'x Type := value'; "
-                                          "'=' binds only after 'var'"),
-                          ms_span_of_text(":="));
   return parse_need(p, MS_T_ColonAssign);
 }
 

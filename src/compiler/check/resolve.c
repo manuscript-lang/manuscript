@@ -145,7 +145,7 @@ static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
   } else if (habit.len != 0) {
     ms_check_appendf(program, &text, "; did you mean '%S'?", habit);
   } else if (!did_you_mean(resolver, name, &text)) {
-    ms_check_appendf(program, &text, "; declare it with 'type %S:' / 'enum %S:' / 'interface %S:', declare it as a type parameter, or import it", name, name, name);
+    ms_check_appendf(program, &text, "; declare it with 'type %S { ... }' / 'enum %S { ... }' / 'interface %S { ... }', declare it as a type parameter, or import it", name, name, name);
   }
   ms_strbuild_free(&mp);
   ms_check_report(program, resolver->module, type->pos, MS_CODE(2001, 2), ms_strbuild_finish(&text));
