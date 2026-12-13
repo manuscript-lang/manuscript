@@ -4,9 +4,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	Timestamp from "@std/time.ms",
 
-	ms_cert_verify from "@std/internal/abi/net.ms",
-	cert_describe, dn_text, pem_certificates from "@std/internal/net/pem.ms",
-	auth_failed, invalid_data, invalid_input from "@std/internal/runtime/errors.ms",
+	cert_describe, pem_certificates, verify_chain from "@std/internal/net/pem.ms",
+	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
 // Parsed certificate identity, validity range, and original DER bytes.
@@ -77,14 +76,11 @@ fn describe_der(der Bytes) CertificateInfo? {
 	info := cert_describe(der)
 	if info == null { return null }
 
-	from := info.not_before
-	to := info.not_after
-	subject := dn_text(info.subject)
-	issuer := dn_text(info.issuer)
 	return CertificateInfo(
-		subject: subject, issuer: issuer, dns_names: info.dns_names.clone(),
-		not_before: Timestamp(seconds: from, nanos: 0),
-		not_after: Timestamp(seconds: to, nanos: 0), der: der
+		subject: info.subject.clone(), issuer: info.issuer.clone(),
+		dns_names: info.dns_names.clone(),
+		not_before: Timestamp(seconds: info.not_before, nanos: 0),
+		not_after: Timestamp(seconds: info.not_after, nanos: 0), der: der
 	)
 }
 
@@ -115,13 +111,5 @@ export fn parse_certificates(
 export fn verify_certificates(
 	chain_pem, roots_pem, server_name &String, now &Timestamp
 ) Void! {
-	if server_name.is_empty() { return error(invalid_input()) }
-
-	chain := pem_certificates(chain_pem, null)?
-	if chain.is_empty() { return error(invalid_data()) }
-
-	roots := pem_certificates(roots_pem, null)?
-	if not ms_cert_verify(chain, roots, server_name, now.seconds) {
-		return error(auth_failed())
-	}
+	return verify_chain(chain_pem, roots_pem, server_name, now.seconds)
 }

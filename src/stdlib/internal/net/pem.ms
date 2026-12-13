@@ -4,9 +4,10 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_decode from "@std/data/encoding.ms",
 
-	ms_cert_describe from "@std/internal/abi/net.ms",
+	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
-	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
+	auth_failed, invalid_data, invalid_input,
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_space from "@std/internal/text/ascii.ms",
 	ByteCursor from "@std/internal/text/cursor.ms",
 )
@@ -236,7 +237,7 @@ fn append_rdn(var out &BytesBuilder, rdn &DnRdn) Void {
 	}
 }
 
-export fn dn_text(entries &List[MsDnEntry]) String {
+fn dn_text(entries &List[MsDnEntry]) String {
 	var parts = DnParts()
 	for entry in entries {
 		parts.add(entry.oid.clone(), entry.value.clone())
@@ -255,12 +256,39 @@ export fn dn_text(entries &List[MsDnEntry]) String {
 	return out.drain().decode_utf8() or ""
 }
 
+// The identity and validity (seconds since the epoch) of a DER certificate.
+export type CertParts {
+	subject, issuer String
+	dns_names List[String]
+	not_before, not_after Int
+}
+
 // The parsed fields of the DER certificate `der`; null when it is not one.
-export fn cert_describe(der &Bytes) MsCertInfo? {
+export fn cert_describe(der &Bytes) CertParts? {
 	var info = MsCertInfo(
 		subject: [], issuer: [], dns_names: [], not_before: 0, not_after: 0
 	)
 	if not ms_cert_describe(der, info) { return null }
 
-	return info
+	return CertParts(
+		subject: dn_text(info.subject), issuer: dn_text(info.issuer),
+		dns_names: info.dns_names.clone(), not_before: info.not_before,
+		not_after: info.not_after
+	)
+}
+
+// Verifies the PEM `chain_pem` for `server_name` against `roots_pem` (empty: the system
+// roots) as of `now_seconds`.
+export fn verify_chain(
+	chain_pem, roots_pem, server_name &String, now_seconds Int
+) Void! {
+	if server_name.is_empty() { return error(invalid_input()) }
+
+	chain := pem_certificates(chain_pem, null)?
+	if chain.is_empty() { return error(invalid_data()) }
+
+	roots := pem_certificates(roots_pem, null)?
+	if not ms_cert_verify(chain, roots, server_name, now_seconds) {
+		return error(auth_failed())
+	}
 }

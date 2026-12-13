@@ -82,7 +82,7 @@ fn build_tls(tls &TlsOptions?) TlsCtxGuard! {
 	return ok(TlsCtxGuard(ctx: ctx))
 }
 
-export fn http_serving_new(
+fn http_serving_new(
 	address &String,
 	config &HttpServerOptions,
 	move handler fn(Int) Int
