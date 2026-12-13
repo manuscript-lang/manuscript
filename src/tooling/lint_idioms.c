@@ -160,8 +160,31 @@ static void add_suffix_fix(const Scan *scan, const char *code, MsPos pos, MsSpan
   }
 }
 
+/* Source slice of an expression, or empty span if out of bounds. */
+static MsSpan expr_source(const Scan *scan, const MsExpr *expr) {
+  const MsSpan src = scan->module->source;
+  const size_t from = ms_expr_start(expr).offset;
+  const size_t to = expr->end.offset;
+  return from < to && to <= src.len ? ms_span_of(src.ptr + from, to - from) : (MsSpan){0};
+}
+
+static bool is_scalar_expr(const Scan *scan, const MsExpr *expr) {
+  const MsTy ty = ms_facts_type(&scan->module->facts, expr->id);
+  return ty != MS_TY_NONE && ms_ty_is_plain_scalar(&scan->program->types, ty);
+}
+
+/* `n.clone()` on a plain scalar (`Int`, `Float`, `Bool`, payload-free enum) is always redundant. */
+static void scalar_clone(const Scan *scan, const MsExpr *call) {
+  const MsExpr *recv = zero_arg_method(scan, call, "clone");
+  if (recv != NULL && is_scalar_expr(scan, recv)) {
+    add_suffix_fix(scan, "MSL164", ms_expr_start(call),
+                   ms_span_of_text("`.clone()` on a scalar is redundant: scalars copy directly; drop `.clone()`"),
+                   recv, call, (MsSpan){0});
+  }
+}
+
 /* `f(x.clone())` or `f(s.to_bytes())` where the parameter borrows read-only (`&T`, not `var`/`move`/`hold`),
- * or `s.to_bytes().read_only_method(...)`. */
+ * or `x.clone().read_only_method(...)` / `s.to_bytes().read_only_method(...)`. */
 static void borrow_copy(const Scan *scan, const MsExpr *call) {
   const MsCall *info = ms_facts_call(&scan->module->facts, call->id);
   if (info == NULL || info->constructor) {
@@ -182,7 +205,7 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
       continue;
     }
     const MsExpr *cloned = zero_arg_method(scan, arg, "clone");
-    if (cloned != NULL && !call_may_mutate(call, info, cloned)) {
+    if (cloned != NULL && !is_scalar_expr(scan, cloned) && !call_may_mutate(call, info, cloned)) {
       add_suffix_fix(scan, "MSL164", ms_expr_start(arg),
                      ms_span_of_text("`.clone()` copies a value passed to a read-only `&` parameter; pass it directly"),
                      cloned, arg, (MsSpan){0});
@@ -198,6 +221,12 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
     const MsExpr *recv = call->u.call.callee->u.member.left;
     const MsCallArg *rarg = find_call_arg(info, recv);
     if (rarg != NULL && (rarg->flags & keep_or_mut) == 0) {
+      const MsExpr *cloned = zero_arg_method(scan, recv, "clone");
+      if (cloned != NULL && !is_scalar_expr(scan, cloned)) {
+        add_suffix_fix(scan, "MSL164", ms_expr_start(recv),
+                       ms_span_of_text("`.clone()` copies a value only to call a read-only method; drop `.clone()`"),
+                       cloned, recv, (MsSpan){0});
+      }
       const MsExpr *str = zero_arg_method(scan, recv, "to_bytes");
       if (str != NULL &&
           ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String)) {
@@ -207,12 +236,121 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
   }
 }
 
+/* `xs.filter(p).length()` -> `xs.count(p)`, `xs.filter(p).is_empty()` -> `not xs.any(p)`,
+ * `xs.filter(p).first()` -> `xs.find(p)` (MSL166); `xs.sorted().first()`/`.last()` -> `min()`/`max()` (MSL167). */
+static void list_chain_waste(const Scan *scan, const MsExpr *call) {
+  if (call->u.call.args.len != 0 || call->u.call.callee->kind != MS_E_MEMBER) {
+    return;
+  }
+  const MsSpan outer = ms_names_span(scan->program->names, call->u.call.callee->u.member.name);
+  const MsExpr *recv = call->u.call.callee->u.member.left;
+  const MsExpr *sorted_recv = zero_arg_method(scan, recv, "sorted");
+  if (sorted_recv != NULL &&
+      ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, sorted_recv->id), MS_BUILTIN_List)) {
+    if (ms_span_is_text(outer, "first")) {
+      add_suffix_fix(scan, "MSL167", ms_expr_start(call),
+                     ms_span_of_text("`sorted().first()` copies and sorts the whole list in O(n log n); use `min()` "
+                                     "for O(n) with no allocation"),
+                     sorted_recv, call, ms_span_of_text(".min()"));
+      return;
+    }
+    if (ms_span_is_text(outer, "last")) {
+      add_suffix_fix(scan, "MSL167", ms_expr_start(call),
+                     ms_span_of_text("`sorted().last()` copies and sorts the whole list in O(n log n); use `max()` "
+                                     "for O(n) with no allocation"),
+                     sorted_recv, call, ms_span_of_text(".max()"));
+      return;
+    }
+  }
+  if (recv->kind != MS_E_CALL || recv->u.call.args.len != 1 || recv->u.call.args.ptr[0].has_name ||
+      recv->u.call.callee->kind != MS_E_MEMBER) {
+    return;
+  }
+  if (!ms_span_is_text(ms_names_span(scan->program->names, recv->u.call.callee->u.member.name), "filter")) {
+    return;
+  }
+  const MsExpr *list = recv->u.call.callee->u.member.left;
+  if (!ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, list->id), MS_BUILTIN_List)) {
+    return;
+  }
+  const MsSpan pred = expr_source(scan, recv->u.call.args.ptr[0].value);
+  if (ms_span_is_text(outer, "length")) {
+    const MsSpan fix = pred.len > 0 ? ms_message_format(scan->arena, ".count(%S)", pred) : (MsSpan){0};
+    if (fix.len > 0) {
+      add_suffix_fix(scan, "MSL166", ms_expr_start(call),
+                     ms_span_of_text("`filter(...).length()` allocates a filtered list just to count it; use `count(...)`"),
+                     list, call, fix);
+    } else {
+      ms_lint_add(scan->findings, "MSL166", scan->file, ms_expr_start(call),
+                  ms_span_of_text("`filter(...).length()` allocates a filtered list just to count it; use `count(...)`"));
+    }
+  } else if (ms_span_is_text(outer, "first")) {
+    const MsSpan fix = pred.len > 0 ? ms_message_format(scan->arena, ".find(%S)", pred) : (MsSpan){0};
+    if (fix.len > 0) {
+      add_suffix_fix(scan, "MSL166", ms_expr_start(call),
+                     ms_span_of_text("`filter(...).first()` allocates a filtered list just to get the first match; "
+                                     "use `find(...)`"),
+                     list, call, fix);
+    } else {
+      ms_lint_add(scan->findings, "MSL166", scan->file, ms_expr_start(call),
+                  ms_span_of_text("`filter(...).first()` allocates a filtered list just to get the first match; "
+                                  "use `find(...)`"));
+    }
+  } else if (ms_span_is_text(outer, "is_empty")) {
+    ms_lint_add(scan->findings, "MSL166", scan->file, ms_expr_start(call),
+                ms_span_of_text("`filter(...).is_empty()` allocates a filtered list just to test it; use `not xs.any(...)`"));
+  }
+}
+
+/* `m[k.clone()] = m.get_or(k, init) op v` or `m.add(k.clone(), m.get_or(k, init) op v)` hashes twice and clones `k`
+ * on every hit (MSL168). */
+static void map_get_or_update(const Scan *scan, const MsExpr *call) {
+  if (call->u.call.args.len != 2 || call->u.call.callee->kind != MS_E_MEMBER ||
+      call->u.call.args.ptr[0].has_name || call->u.call.args.ptr[1].has_name) {
+    return;
+  }
+  const MsSpan method = ms_names_span(scan->program->names, call->u.call.callee->u.member.name);
+  if (!ms_span_is_text(method, MS_INDEX_SET) && !ms_span_is_text(method, "add")) {
+    return;
+  }
+  const MsExpr *map = call->u.call.callee->u.member.left;
+  if (!ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, map->id), MS_BUILTIN_Map)) {
+    return;
+  }
+  const MsExpr *cloned_key = zero_arg_method(scan, call->u.call.args.ptr[0].value, "clone");
+  if (cloned_key == NULL) {
+    return;
+  }
+  const MsExpr *val = call->u.call.args.ptr[1].value;
+  if (val->kind != MS_E_BINARY || val->op < MS_B_ADD || val->op > MS_B_REM) {
+    return;
+  }
+  const MsExpr *lhs = val->u.bin.left;
+  if (lhs->kind != MS_E_CALL || lhs->u.call.args.len != 2 || lhs->u.call.callee->kind != MS_E_MEMBER ||
+      !ms_span_is_text(ms_names_span(scan->program->names, lhs->u.call.callee->u.member.name), "get_or")) {
+    return;
+  }
+  const MsSpan map_src = expr_source(scan, map);
+  const MsSpan lhs_map_src = expr_source(scan, lhs->u.call.callee->u.member.left);
+  const MsSpan key_src = expr_source(scan, cloned_key);
+  const MsSpan lhs_key_src = expr_source(scan, lhs->u.call.args.ptr[0].value);
+  if (map_src.len > 0 && key_src.len > 0 && ms_span_equal(map_src, lhs_map_src) &&
+      ms_span_equal(key_src, lhs_key_src)) {
+    ms_lint_add(scan->findings, "MSL168", scan->file, ms_expr_start(call),
+                ms_span_of_text("updating a map via `get_or` with `.clone()` hashes twice and clones the key on "
+                                "every hit; update in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`"));
+  }
+}
+
 static void visit(void *context, const MsExpr *expr) {
   const Scan *scan = context;
   if (expr->kind == MS_E_CALL) {
     literal_conversion(scan, expr);
     parsed_constant(scan, expr);
+    scalar_clone(scan, expr);
     borrow_copy(scan, expr);
+    list_chain_waste(scan, expr);
+    map_get_or_update(scan, expr);
   }
 }
 

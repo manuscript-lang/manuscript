@@ -199,7 +199,12 @@ fn count(lines &List[String], prefix &String) Map[String, Int] {
 		if not line.starts_with(prefix) { continue }
 
 		key := line.trim()
-		counts.add(key.clone(), counts.get_or(key, 0) + 1)
+
+		if var n = counts[key]? {
+			n += 1
+		} else {
+			counts[key.clone()] = 1
+		}
 	}
 
 	return counts

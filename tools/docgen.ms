@@ -462,8 +462,8 @@ type Coverage {
 
 fn counts_of(entries &List[Entry]) Counts {
 	return Counts(
-		total: entries.length(), described: entries.filter(e => e.described).length(),
-		qualified: entries.filter(e => e.qualified).length()
+		total: entries.length(), described: entries.count(e => e.described),
+		qualified: entries.count(e => e.qualified)
 	)
 }
 

@@ -196,13 +196,13 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy recv, Target *t
     body_check_ptr_access(body, callee, owner);
     if (match->entry != NULL) {
       t->ast = &match->entry->source->func.params; t->ast_module = match->entry->module;
-      t->receiver_flags = (uint8_t)((match->entry->source->mutating ? MS_PARAM_VAR : 0) | (match->entry->source->consuming ? MS_PARAM_MOVE : 0));
+      t->receiver_flags = (uint8_t)((match->entry->source->mutating ? MS_PARAM_VAR : 0) | (match->entry->source->consuming ? MS_PARAM_MOVE : 0) | (match->entry->source->holding ? MS_PARAM_HOLD : 0));
       const size_t shared = match->entry->shared, rest = match->entry->variables.len - shared;
       if (rest != 0) copy_vars(t, match->entry->variables.ptr + shared, rest);
       for (size_t at = 0; at < shared && at < ms_ty_arg_count(&body->program->types, owner); at++) { ms_ty_list_push(&t->outer_vars, match->entry->variables.ptr[at]); ms_ty_list_push(&t->outer_args, ms_ty_args(&body->program->types, owner)[at]); }
     } else if (match->operation != NULL) {
       const MsMethod *decl = ms_check_operation_declaration(body->program, match->contract, match->operation);
-      t->receiver_flags = decl == NULL ? 0 : (uint8_t)((decl->mutating ? MS_PARAM_VAR : 0) | (decl->consuming ? MS_PARAM_MOVE : 0));
+      t->receiver_flags = decl == NULL ? 0 : (uint8_t)((decl->mutating ? MS_PARAM_VAR : 0) | (decl->consuming ? MS_PARAM_MOVE : 0) | (decl->holding ? MS_PARAM_HOLD : 0));
       copy_vars(t, match->operation->variables.ptr, match->operation->variables.len);
       const MsDef *home = match->contract != MS_TY_NONE ? body_def(body, match->contract) : NULL;
       for (size_t at = 0; home != NULL && at < home->variables.len && at < ms_ty_arg_count(&body->program->types, match->contract); at++) { ms_ty_list_push(&t->outer_vars, home->variables.ptr[at]); ms_ty_list_push(&t->outer_args, ms_ty_args(&body->program->types, match->contract)[at]); }
