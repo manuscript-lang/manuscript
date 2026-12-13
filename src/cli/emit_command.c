@@ -7,7 +7,6 @@
 
 #include "base/cstr.h"
 #include "base/file.h"
-#include "driver/backend.h"
 #include "tooling/checked_input.h"
 #include "cli/invocation.h"
 #include "driver/pipeline.h"
