@@ -220,32 +220,31 @@ fn chosen_fixtures(root &String) List[List[String]] {
 
 // The messages that open and close every chosen document.
 fn lsp_input(root &String, chosen &List[List[String]]) String {
-	var parts = List[String]()
-	parts.append(lsp_frame(
+	var out = lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\""
 		+ file_uri(root)
 		+ "\",\"capabilities\":{}}}"
-	))
+	)
 
 	for entry in chosen {
 		encoded := stringify(entry[1])
 		quoted := if encoded.is_ok() { encoded.get().clone() } else { "\"\"" }
 		uri := file_uri(entry[0])
-		parts.append(lsp_frame(
+		out += lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
 			+ uri
 			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":"
 			+ quoted
 			+ "}}}"
-		))
-		parts.append(lsp_frame(
+		)
+		out += lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\""
 			+ uri
 			+ "\"}}}"
-		))
+		)
 	}
 
-	return parts.join("")
+	return out
 }
 
 // The differences between what `ms check` reports and what the server published for one

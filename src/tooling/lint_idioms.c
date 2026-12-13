@@ -160,8 +160,11 @@ static void add_suffix_fix(const Scan *scan, const char *code, MsPos pos, MsSpan
   }
 }
 
-/* Source slice of an expression, or empty span if out of bounds. */
+/* Source slice of an expression (for MS_E_NAME, return the interned identifier directly). */
 static MsSpan expr_source(const Scan *scan, const MsExpr *expr) {
+  if (expr->kind == MS_E_NAME) {
+    return ms_names_span(scan->program->names, expr->u.sym);
+  }
   const MsSpan src = scan->module->source;
   const size_t from = ms_expr_start(expr).offset;
   const size_t to = expr->end.offset;
@@ -236,14 +239,26 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
   }
 }
 
-/* `xs.filter(p).length()` -> `xs.count(p)`, `xs.filter(p).is_empty()` -> `not xs.any(p)`,
- * `xs.filter(p).first()` -> `xs.find(p)` (MSL166); `xs.sorted().first()`/`.last()` -> `min()`/`max()` (MSL167). */
+/* `s.chars().length()` -> `s.scalar_length()` (MSL170); `xs.filter(p).length()` -> `xs.count(p)`,
+ * `xs.filter(p).is_empty()` -> `not xs.any(p)`, `xs.filter(p).first()` -> `xs.find(p)` (MSL166);
+ * `xs.sorted().first()`/`.last()` -> `min()`/`max()` (MSL167). */
 static void list_chain_waste(const Scan *scan, const MsExpr *call) {
   if (call->u.call.args.len != 0 || call->u.call.callee->kind != MS_E_MEMBER) {
     return;
   }
   const MsSpan outer = ms_names_span(scan->program->names, call->u.call.callee->u.member.name);
   const MsExpr *recv = call->u.call.callee->u.member.left;
+  if (ms_span_is_text(outer, "length")) {
+    const MsExpr *chars_recv = zero_arg_method(scan, recv, "chars");
+    if (chars_recv != NULL &&
+        ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, chars_recv->id), MS_BUILTIN_String)) {
+      add_suffix_fix(scan, "MSL170", ms_expr_start(call),
+                     ms_span_of_text("`chars().length()` allocates a list of every character just to count them; "
+                                     "use `scalar_length()`"),
+                     chars_recv, call, ms_span_of_text(".scalar_length()"));
+      return;
+    }
+  }
   const MsExpr *sorted_recv = zero_arg_method(scan, recv, "sorted");
   if (sorted_recv != NULL &&
       ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, sorted_recv->id), MS_BUILTIN_List)) {
@@ -687,10 +702,179 @@ static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
   }
 }
 
+/* ---- MSL171: `if m.contains(k) { ... m[k] / m.get(k) ... }` hashes twice ---- */
+
+typedef struct MapLookupScan {
+  const Scan *scan;
+  MsSpan map_src;
+  MsSpan key_src;
+  bool found;
+} MapLookupScan;
+
+static void check_map_lookup_expr(void *context, const MsExpr *expr) {
+  MapLookupScan *s = context;
+  if (s->found) {
+    return;
+  }
+  MsExpr *idx_left = NULL;
+  MsExpr *idx_key = NULL;
+  if (ms_expr_index(expr, &idx_left, &idx_key)) {
+    const MsSpan recv = expr_source(s->scan, idx_left);
+    const MsSpan key = expr_source(s->scan, idx_key);
+    if (ms_span_equal(recv, s->map_src) && ms_span_equal(key, s->key_src)) {
+      s->found = true;
+    }
+    return;
+  }
+  if (expr->kind != MS_E_CALL || expr->u.call.args.len != 1 || expr->u.call.args.ptr[0].has_name ||
+      expr->u.call.callee->kind != MS_E_MEMBER) {
+    return;
+  }
+  const MsSpan method = ms_names_span(s->scan->program->names, expr->u.call.callee->u.member.name);
+  if (!ms_span_is_text(method, "get")) {
+    return;
+  }
+  const MsSpan recv = expr_source(s->scan, expr->u.call.callee->u.member.left);
+  const MsSpan key = expr_source(s->scan, expr->u.call.args.ptr[0].value);
+  if (ms_span_equal(recv, s->map_src) && ms_span_equal(key, s->key_src)) {
+    s->found = true;
+  }
+}
+
+static void map_contains_then_lookup(const Scan *scan, const MsStmt *stmt) {
+  if (stmt->kind != MS_S_IF || stmt->u.branch.binding != NULL || stmt->u.branch.cond == NULL) {
+    return;
+  }
+  const MsExpr *cond = stmt->u.branch.cond;
+  if (cond->kind != MS_E_CALL || cond->u.call.args.len != 1 || cond->u.call.args.ptr[0].has_name ||
+      cond->u.call.callee->kind != MS_E_MEMBER) {
+    return;
+  }
+  if (!ms_span_is_text(ms_names_span(scan->program->names, cond->u.call.callee->u.member.name), "contains")) {
+    return;
+  }
+  const MsExpr *map = cond->u.call.callee->u.member.left;
+  if (!ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, map->id), MS_BUILTIN_Map)) {
+    return;
+  }
+  const MsSpan map_src = expr_source(scan, map);
+  const MsSpan key_src = expr_source(scan, cond->u.call.args.ptr[0].value);
+  if (map_src.len == 0 || key_src.len == 0) {
+    return;
+  }
+  MapLookupScan lookup = {.scan = scan, .map_src = map_src, .key_src = key_src};
+  const MsVisitor v = {.ctx = &lookup, .expr = check_map_lookup_expr};
+  for (uint32_t i = 0; i < stmt->u.branch.body.len && !lookup.found; i++) {
+    ms_walk_stmt(&v, stmt->u.branch.body.ptr[i]);
+  }
+  if (lookup.found) {
+    ms_lint_add(scan->findings, "MSL171", scan->file, ms_expr_start(cond),
+                ms_message_format(scan->arena,
+                                  "`%S.contains(%S)` followed by a lookup hashes twice; bind `v := %S.get(%S)` and "
+                                  "test `if v != null`, or use `if var v = %S[%S]?` to mutate in place",
+                                  map_src, key_src, map_src, key_src, map_src, key_src));
+  }
+}
+
+/* ---- MSL172: fresh `List[String]` built only to call `join("")` ---- */
+
+static bool is_empty_text(const MsExpr *expr) {
+  if (!is_plain_text(expr)) {
+    return false;
+  }
+  for (uint32_t i = 0; i < expr->u.text.len; i++) {
+    if (expr->u.text.ptr[i].lit.len != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+typedef struct JoinScan {
+  const Scan *scan;
+  MsName name;
+  size_t total_refs;
+  size_t appends;
+  size_t empty_joins;
+  bool reassigned;
+} JoinScan;
+
+static void join_scan_stmt(void *context, const MsStmt *stmt) {
+  JoinScan *j = context;
+  if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.member_target && stmt->u.assign.name == j->name) {
+    j->reassigned = true;
+  }
+}
+
+static void join_scan_expr(void *context, const MsExpr *expr) {
+  JoinScan *j = context;
+  if (expr->kind == MS_E_NAME && expr->u.sym == j->name) {
+    j->total_refs++;
+    return;
+  }
+  if (expr->kind != MS_E_CALL || expr->u.call.callee->kind != MS_E_MEMBER || expr->u.call.args.len != 1 ||
+      expr->u.call.args.ptr[0].has_name) {
+    return;
+  }
+  const MsExpr *recv = expr->u.call.callee->u.member.left;
+  if (recv->kind != MS_E_NAME || recv->u.sym != j->name) {
+    return;
+  }
+  const MsSpan method = ms_names_span(j->scan->program->names, expr->u.call.callee->u.member.name);
+  if (ms_span_is_text(method, "append")) {
+    j->appends++;
+  } else if (ms_span_is_text(method, "join") && is_empty_text(expr->u.call.args.ptr[0].value)) {
+    j->empty_joins++;
+  }
+}
+
+static void list_join_empty(const Scan *scan, MsStmts body, size_t at) {
+  const MsStmt *first = body.ptr[at];
+  if (first->kind != MS_S_BIND || !first->u.bind.is_mutable || first->u.bind.pattern->kind != MS_P_NAME ||
+      first->u.bind.has_group || first->u.bind.value == NULL) {
+    return;
+  }
+  const MsExpr *val = first->u.bind.value;
+  const MsTy ty = ms_facts_type(&scan->module->facts, val->id);
+  if (ty == MS_TY_NONE || !ms_ty_is(&scan->program->types, ty, MS_BUILTIN_List) ||
+      ms_ty_arg_count(&scan->program->types, ty) != 1 ||
+      !ms_ty_is(&scan->program->types, ms_ty_args(&scan->program->types, ty)[0], MS_BUILTIN_String)) {
+    return;
+  }
+  const bool empty_lit = val->kind == MS_E_LIST && val->u.list.len == 0;
+  const bool list_ctor = val->kind == MS_E_CALL &&
+                         (val->u.call.args.len == 0 ||
+                          (val->u.call.args.len == 1 && val->u.call.args.ptr[0].has_name &&
+                           ms_span_is_text(ms_names_span(scan->program->names, val->u.call.args.ptr[0].name),
+                                           "reserve")));
+  if (!empty_lit && !list_ctor) {
+    return;
+  }
+  JoinScan js = {.scan = scan, .name = first->u.bind.pattern->u.name};
+  const MsVisitor v = {.ctx = &js, .stmt = join_scan_stmt, .expr = join_scan_expr};
+  for (size_t i = at + 1; i < body.len; i++) {
+    ms_walk_stmt(&v, body.ptr[i]);
+  }
+  if (!js.reassigned && js.appends > 0 && js.empty_joins > 0 && js.total_refs == js.appends + js.empty_joins) {
+    const MsSpan var_name = ms_names_span(scan->program->names, js.name);
+    ms_lint_add(scan->findings, "MSL172", scan->file, first->pos,
+                ms_message_format(scan->arena,
+                                  "building `%S` only to call `%S.join(\"\")` allocates a list and copies each piece; "
+                                  "grow a `var text = \"\"` in place with `+=` instead",
+                                  var_name, var_name));
+  }
+}
+
+static void visit_stmt(void *context, const MsStmt *stmt) {
+  const Scan *scan = context;
+  map_contains_then_lookup(scan, stmt);
+}
+
 static void visit_block(void *context, MsStmts body) {
   const Scan *scan = context;
   for (size_t at = 0; at < body.len; at++) {
     reserve_before_append(scan, body, at);
+    list_join_empty(scan, body, at);
   }
 }
 
@@ -705,7 +889,7 @@ void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t modu
     return;
   }
   Scan scan = {arena, program, module, file, findings};
-  const MsVisitor visitor = {.ctx = &scan, .block = visit_block, .expr = visit};
+  const MsVisitor visitor = {.ctx = &scan, .block = visit_block, .stmt = visit_stmt, .expr = visit};
   for (uint32_t i = 0; i < module->tree->ndecls; i++) {
     const MsDecl *decl = module->tree->decls[i];
     if (decl->kind == MS_D_FN) {

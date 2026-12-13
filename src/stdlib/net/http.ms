@@ -52,8 +52,8 @@ fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 	key := ascii_lower_text(name)
 	bytes := value.view_bytes().clone()
 
-	if self.fields.contains(key) {
-		self.fields[key].values.append(bytes)
+	if var field = self.fields[key]? {
+		field.values.append(bytes)
 	} else {
 		self.fields.add(key, HeaderField(name: name.clone(), values: [bytes]))
 	}

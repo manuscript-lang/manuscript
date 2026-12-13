@@ -223,8 +223,8 @@ export fn group_by_list[T Clonable, K Hashable](
 	for x in items {
 		k := key(x)
 
-		if out.contains(k) {
-			out[k].append(x.clone())
+		if var bucket = out[k]? {
+			bucket.append(x.clone())
 		} else {
 			out.add(k, [x.clone()])
 		}
