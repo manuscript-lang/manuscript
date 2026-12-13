@@ -88,6 +88,7 @@ static inline bool ms_own_fn_returns_ref(const MsTyTable *t, MsTy ty) {
 static inline bool ms_own_result_is_direct_ref(const MsCheckProgram *p, const MsTypeRef *r) {
   return r != NULL && (r->is_ref || (ms_own_is_wrap_ref(p, r) && ms_own_written_ok_is_ref(p, r)));
 }
+bool ms_own_look_record(const MsCheckProgram *program, MsTy ty);
 bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint32_t index);
 bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member);
 static inline bool ms_own_look_arg(const MsCheckProgram *p, const MsCall *c, uint32_t i) {
@@ -189,13 +190,6 @@ typedef struct MsLiveQuery { MsNode at; uint32_t binding; bool live_after; } MsL
 MsLiveness ms_live_compute(const MsFacts *facts, const MsNames *names, MsStmts body);
 void ms_live_compute_queries(const MsFacts *facts, const MsNames *names, MsStmts body, MsLiveQuery *queries, size_t query_count);
 void ms_liveness_free(MsLiveness *liveness);
-
-/* ---- one run of the ownership check, module by module ---- */
-
-typedef struct MsOwnRun MsOwnRun;
-MsOwnRun *ms_own_begin(MsCheckProgram *program);
-void ms_own_module(MsOwnRun *run, uint32_t module);
-void ms_own_end(MsOwnRun *run);
 
 /* ---- ownership subpasses ---- */
 

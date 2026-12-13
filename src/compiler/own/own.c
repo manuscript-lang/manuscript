@@ -14,14 +14,14 @@ enum { TIER_MIXED, TIER_TAKEN, TIER_USES, TIER_CHANGES, TIER_BORROWS, TIER_STORE
 static const bool tier_gated[TIER_COUNT] = {[TIER_CHANGES] = true, [TIER_BORROWS] = true, [TIER_STORES] = true,
                                             [TIER_OVERLAPS] = true, [TIER_RELAYS] = true, [TIER_UNUSED] = true};
 
-struct MsOwnRun {
+typedef struct MsOwnRun {
   MsCheckProgram *program;
   struct MsOwnMemo memo;
   MsClassifier classes;
   MsTy **written;
   MsCheckDiagList tiers[TIER_COUNT];
   bool checked_clean;
-};
+} MsOwnRun;
 
 static void hold_back(MsOwnRun *run, unsigned tier, size_t from) {
   MsCheckDiagList *found = &run->program->diagnostics;
@@ -29,66 +29,50 @@ static void hold_back(MsOwnRun *run, unsigned tier, size_t from) {
   found->len = from;
 }
 
-MsOwnRun *ms_own_begin(MsCheckProgram *program) {
-  MsOwnRun *run = ms_alloc_zeroed(sizeof *run);
-  run->program = program;
-  run->checked_clean = program->diagnostics.len == 0;
-  if (run->checked_clean) {
+void ms_own_check(MsCheckProgram *program) {
+  struct MsOwnRun run = {.program = program, .checked_clean = program->diagnostics.len == 0};
+  if (run.checked_clean) {
     for (size_t i = 0; i < program->ownership.len; i++) ms_check_diag_list_push(&program->diagnostics, program->ownership.ptr[i]);
     program->ownership.len = 0;
   }
-  program->own_memo = &run->memo;
-  run->classes = ms_class_new(program);
-  run->written = ms_own_declared_borrows(program);
-  return run;
-}
-
-void ms_own_module(MsOwnRun *run, uint32_t m) {
-  MsCheckProgram *p = run->program;
-  MsClassifier *cl = &run->classes;
-#define PASS(tier, call) do { const size_t from = p->diagnostics.len; call; hold_back(run, tier, from); } while (0)
-  PASS(TIER_USES, ms_own_uses(p, cl, m, true));
-  if (ms_own_escapes(p, m)) ms_own_uses(p, cl, m, false);
-  if (run->checked_clean) {
-    PASS(TIER_MIXED, ms_own_result_mixed(p, cl, run->written, m));
-    PASS(TIER_TAKEN, ms_own_uses_taken(p, m));
-  }
-  PASS(TIER_BORROWS, ms_own_borrows(p, cl, m));
-  PASS(TIER_STORES, ms_own_look_stores(p, m));
-  if (run->checked_clean) {
-    PASS(TIER_MOVES, ms_own_moves(p, cl, run->written[m], m));
-    PASS(TIER_CHANGES, ms_own_changes(p, m));
-    if (p->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(p, cl, m));
-    if (p->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(p, cl, m));
-  }
-  PASS(TIER_CLOSERS, ms_own_closers(p, cl, m));
-  PASS(TIER_UNUSED, ms_own_unused(p, m));
+  program->own_memo = &run.memo;
+  run.classes = ms_class_new(program);
+  run.written = ms_own_declared_borrows(program);
+  MsClassifier *cl = &run.classes;
+  for (uint32_t m = 0; m < program->modules.len; m++) {
+#define PASS(tier, call) do { const size_t from = program->diagnostics.len; call; hold_back(&run, tier, from); } while (0)
+    PASS(TIER_USES, ms_own_uses(program, cl, m, true));
+    if (ms_own_escapes(program, m)) ms_own_uses(program, cl, m, false);
+    if (run.checked_clean) {
+      PASS(TIER_MIXED, ms_own_result_mixed(program, cl, run.written, m));
+      PASS(TIER_TAKEN, ms_own_uses_taken(program, m));
+    }
+    PASS(TIER_BORROWS, ms_own_borrows(program, cl, m));
+    PASS(TIER_STORES, ms_own_look_stores(program, m));
+    if (run.checked_clean) {
+      PASS(TIER_MOVES, ms_own_moves(program, cl, run.written[m], m));
+      PASS(TIER_CHANGES, ms_own_changes(program, m));
+      if (program->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(program, cl, m));
+      if (program->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(program, cl, m));
+    }
+    PASS(TIER_CLOSERS, ms_own_closers(program, cl, m));
+    PASS(TIER_UNUSED, ms_own_unused(program, m));
 #undef PASS
-}
-
-void ms_own_end(MsOwnRun *run) {
-  MsCheckProgram *p = run->program;
+  }
   for (unsigned t = 0; t < TIER_COUNT; t++) {
-    MsCheckDiagList *tier = &run->tiers[t];
-    const bool keep = !tier_gated[t] || p->diagnostics.len == 0;
+    MsCheckDiagList *tier = &run.tiers[t];
+    const bool keep = !tier_gated[t] || program->diagnostics.len == 0;
     for (size_t i = 0; i < tier->len; i++) {
-      if (keep) ms_check_diag_list_push(&p->diagnostics, tier->ptr[i]);
+      if (keep) ms_check_diag_list_push(&program->diagnostics, tier->ptr[i]);
       else { ms_string_release(&tier->ptr[i].message); ms_string_release(&tier->ptr[i].fix_text); }
     }
     ms_check_diag_list_free(tier);
   }
-  ms_own_declared_free(p, run->written);
-  ms_class_free(&run->classes);
-  p->own_memo = NULL;
-  ms_held_list_free(&run->memo.look_records);
-  declared_borrows_free(&run->memo.borrows);
-  ms_free(run);
-}
-
-void ms_own_check(MsCheckProgram *program) {
-  MsOwnRun *run = ms_own_begin(program);
-  for (uint32_t m = 0; m < program->modules.len; m++) ms_own_module(run, m);
-  ms_own_end(run);
+  ms_own_declared_free(program, run.written);
+  ms_class_free(&run.classes);
+  program->own_memo = NULL;
+  ms_held_list_free(&run.memo.look_records);
+  declared_borrows_free(&run.memo.borrows);
 }
 
 /* ---- value classes & plain-borrow marks ---- */
