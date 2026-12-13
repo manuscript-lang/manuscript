@@ -49,7 +49,7 @@ uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, u
 const char *mir_kind_name(MirOp op, uint32_t kind) { return op < MOP_COUNT && kind < kind_table[op].count ? kind_table[op].names[kind] : "?"; }
 
 static const MirTyKind builtin_kinds[MIR_BUILTIN_TYPES] = {
-    MK_VOID, MK_BOOL, MK_INT, MK_FLOAT, MK_STR, MK_BYTES, MK_PTR, MK_INT8,
+    MK_VOID, MK_BOOL, MK_INT, MK_FLOAT, MK_STR, MK_PTR, MK_INT8,
     MK_INT16, MK_INT32, MK_FLOAT32, MK_UINT8, MK_UINT16, MK_UINT32, MK_UINT64};
 
 int64_t mir_cmp_id_span(uint8_t *env, const uint8_t *a, const uint8_t *b) {
@@ -177,6 +177,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   switch ((MirTyKind)kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32: case MK_UINT8:
   case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32: case MK_PTR: case MK_REF: case MK_VEC: return 1;
+  case MK_STR: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
   case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
   default: return 2;
   }
@@ -213,8 +214,6 @@ bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out) {
   return found;
 }
 
-MirTy mir_ty_list(MirModule *module, MirTy elem) { return mir_ty_intern(module, &(MirTyData){.kind = MK_LIST, .elem = elem}); }
-
 static bool holds_ref_in(const MirModule *module, MirTy ty, MirTyList *path) {
   ty = mir_ty_unscoped(ty);
   for (size_t i = 0; i < path->len; i++) if (path->ptr[i] == ty) return false;
@@ -222,9 +221,16 @@ static bool holds_ref_in(const MirModule *module, MirTy ty, MirTyList *path) {
   mir_tylist_push(path, ty);
   switch ((MirTyKind)data->kind) {
   case MK_REF: found = true; break;
-  case MK_LIST: case MK_ARRAY: found = holds_ref_in(module, data->elem, path); break;
+  case MK_ARRAY: found = holds_ref_in(module, data->elem, path); break;
   case MK_OBJ: for (uint32_t i = 0; i < data->nargs && !found; i++) found = holds_ref_in(module, data->args[i], path); break;
-  case MK_TYPE: for (uint32_t i = 0; i < module->type_defs.ptr[data->id].nfields && !found; i++) found = holds_ref_in(module, module->type_defs.ptr[data->id].fields[i].ty, path); break;
+  case MK_TYPE: {
+    const MirTypeDef *def = &module->type_defs.ptr[data->id];
+    if (def->seq_elem1 != 0) found = holds_ref_in(module, def->seq_elem1 - 1, path);
+    if (!found && def->map_key1 != 0) found = holds_ref_in(module, def->map_key1 - 1, path);
+    if (!found && def->map_val1 != 0) found = holds_ref_in(module, def->map_val1 - 1, path);
+    for (uint32_t i = 0; i < def->nfields && !found; i++) found = holds_ref_in(module, def->fields[i].ty, path);
+    break;
+  }
   case MK_ALT:
     for (uint32_t c = 0; c < module->alts.ptr[data->id].ncases && !found; c++)
       for (uint32_t f = 0; f < module->alts.ptr[data->id].cases[c].nfields && !found; f++) found = holds_ref_in(module, module->alts.ptr[data->id].cases[c].fields[f].ty, path);
@@ -355,8 +361,19 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   case MK_PTR: case MK_REF: return allow_ptr;
   case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_items(module, ty, data->args, 0, sizeof(MirTy), data->nargs, path, allow_ptr);
   case MK_VEC: return true;
-  case MK_LIST: return plain_items(module, ty, &data->elem, 0, sizeof(MirTy), 1, path, allow_ptr);
-  case MK_TYPE: return module->type_defs.ptr[data->id].drop_fn1 == 0 && plain_items(module, ty, module->type_defs.ptr[data->id].fields, offsetof(MirField, ty), sizeof(MirField), module->type_defs.ptr[data->id].nfields, path, allow_ptr);
+  case MK_TYPE: {
+    const MirTypeDef *def = &module->type_defs.ptr[data->id];
+    if (def->bytes) return true;
+    if (def->seq_elem1 != 0) {
+      const MirTy elem = def->seq_elem1 - 1;
+      return plain_items(module, ty, &elem, 0, sizeof(MirTy), 1, path, allow_ptr);
+    }
+    if (def->map_key1 != 0) {
+      const MirTy args[2] = {def->map_key1 - 1, def->map_val1 != 0 ? def->map_val1 - 1 : MIR_NONE};
+      return plain_items(module, ty, args, 0, sizeof(MirTy), def->map_val1 != 0 ? 2 : 1, path, allow_ptr);
+    }
+    return def->drop_fn1 == 0 && plain_items(module, ty, def->fields, offsetof(MirField, ty), sizeof(MirField), def->nfields, path, allow_ptr);
+  }
   case MK_ALT:
     for (uint32_t i = 0; i < module->alts.ptr[data->id].ncases; i++)
       if (!plain_items(module, ty, module->alts.ptr[data->id].cases[i].fields, offsetof(MirField, ty), sizeof(MirField), module->alts.ptr[data->id].cases[i].nfields, path, allow_ptr)) return false;
@@ -497,7 +514,6 @@ uint32_t mir_func_body_line(const MirFunc *func) {
   return func->loc.line;
 }
 
-MirTy mir_list_elem(const MirModule *module, MirTy list_ty) { const MirTyData *d = mir_ty_data(module, list_ty); return d->kind == MK_BYTES ? MIR_UINT8 : d->elem; }
 void mir_glue_free(MirGlue *glue) { mir_glue_entry_list_free(&glue->entries); }
 uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) {
   for (size_t i = 0; i < glue->entries.len; i++) if (glue->entries.ptr[i].kind == kind && glue->entries.ptr[i].ty == ty && glue->entries.ptr[i].a == a) return glue->entries.ptr[i].func;
@@ -570,7 +586,6 @@ MirValue mir_b_icmp(MirBuilder *b, MirCc cc, MirValue l, MirValue r) {
   const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_ICmp, args, 2, mir_imm_cc(mir_b_ty(b, l) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc), MIR_BOOL);
 }
 MirValue mir_b_select(MirBuilder *b, MirValue c, MirValue y, MirValue n) { const MirValue args[3] = {c, y, n}; return mir_b_emit(b, MOP_Select, args, 3, (MirImm){0}, mir_b_ty(b, y)); }
-MirValue mir_b_list_new(MirBuilder *b, MirTy elem, MirValue cap) { return mir_b_emit(b, MOP_ListNew, &cap, 1, (MirImm){0}, mir_ty_list(b->module, elem)); }
 MirValue mir_b_call_rt(MirBuilder *b, uint32_t ext, const MirValue *args, uint32_t nargs) { return mir_b_emit(b, MOP_Call, args, nargs, (MirImm){.tag = MI_EXT, .a = ext}, b->module->externs.ptr[ext].ret); }
 
 static bool is_variant_of(const MirModule *module, MirTy have, MirTy want) {

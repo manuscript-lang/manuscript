@@ -29,8 +29,10 @@ static CpeBorrows cpe_borrows_of(MsArena *arena, const MirModule *m, const MirFu
       for (uint32_t i = 0; i < blk->insts.len; i++) {
         const MirInst *inst = &blk->insts.ptr[i];
         MirMode mode = MM_BORROW;
-        if (inst->res == MIR_NONE || inst->nargs == 0 || !mir_result_mode(m, f, inst, &mode) ||
-            (mode == MM_MOVE && !mir_result_views(m, f, inst))) continue;
+        const MirTy rty = inst->res != MIR_NONE ? mir_value_ty(f, inst->res) : MIR_VOID;
+        const bool ptr_borrow = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
+        const bool drop_borrow = mir_result_mode(m, f, inst, &mode) && (mode == MM_BORROW || mir_result_views(m, f, inst));
+        if (inst->res == MIR_NONE || inst->nargs == 0 || (!ptr_borrow && !drop_borrow)) continue;
         for (uint32_t k = 0; k < inst->nargs; k++) {
           if (pass == 0) br.start[inst->args[k] + 1]++;
           else br.list[fill[inst->args[k]]++] = inst->res;
@@ -100,14 +102,17 @@ static void cpe_clear_alias_cb(void *ctx, MirValue v) { ((MirValue *)ctx)[v] = M
 
 static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
   bool *stable = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->values.len + 1);
-  for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) stable[f->blocks.ptr[0].params.ptr[p].value] = f->blocks.ptr[0].params.ptr[p].mode == MM_BORROW;
+  for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
+    const MirBlockParam bp = f->blocks.ptr[0].params.ptr[p];
+    stable[bp.value] = bp.mode == MM_BORROW && mir_value_ty(f, bp.value) != MIR_PTR;
+  }
   MirBlock *order = NULL;
   const uint32_t n = mir_rpo(arena, f, &order);
   for (uint32_t k = 0; k < n; k++) {
     const MirBlockData *b = &f->blocks.ptr[order[k]];
     for (uint32_t i = 0; i < b->insts.len; i++) {
       const MirInst *inst = &b->insts.ptr[i];
-      if ((inst->op == MOP_TypeGet || inst->op == MOP_AltGet || inst->op == MOP_ListGetU) && inst->res != MIR_NONE && stable[inst->args[0]]) stable[inst->res] = true;
+      if ((inst->op == MOP_TypeGet || inst->op == MOP_AltGet || inst->op == MOP_PtrAdd || inst->op == MOP_Load) && inst->res != MIR_NONE && stable[inst->args[0]]) stable[inst->res] = true;
     }
   }
   OptSubst alias = opt_subst_new(arena, (uint32_t)f->values.len + 1);
@@ -467,9 +472,11 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
         MirMode mode = MM_MOVE;
         const bool borrowed = (mir_result_mode(m, f, i, &mode) && mode == MM_BORROW && (mir_call_fn(i) || mir_call_method(i))) || mir_result_views(m, f, i);
         if (((mir_call_ext(i) && !fresh) || borrowed) && i->res != MIR_NONE && !lu_is_scalar(m, f->values.ptr[i->res])) lu_add(x, fam, i->res);
-        if (mir_call_fn(i) && i->res != MIR_NONE && m->funcs.ptr[i->imm.a].ret == MIR_PTR) lu_add(x, fam, i->res);
+        const MirTy rty = i->res != MIR_NONE ? f->values.ptr[i->res] : MIR_VOID;
+        const bool is_ptr_res = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
+        if (mir_call_fn(i) && is_ptr_res) lu_add(x, fam, i->res);
       } else if (lu_store_view(x, i, w)) lu_add(x, fam, i->args[0]);
-      else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAlt || i->op == MOP_PtrAdd)) lu_add(x, fam, i->res);
+      else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || f->values.ptr[i->res] == MIR_PTR || (mir_ty_data(m, f->values.ptr[i->res])->is_opt && mir_opt_elem(m, f->values.ptr[i->res]) == MIR_PTR) || i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAlt || i->op == MOP_PtrAdd)) lu_add(x, fam, i->res);
     }
     for (uint32_t k = 0; k < vw->term_uses.n; k++) {
       const MirTerm *t = &f->blocks.ptr[vw->term_uses.v[k]].term;

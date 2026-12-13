@@ -1,5 +1,5 @@
-// expect-debug: allocs=11 alloc_bytes=203
-// expect-release: allocs=12 alloc_bytes=227
+// expect-debug: allocs=12 alloc_bytes=203
+// expect-release: allocs=12 alloc_bytes=203
 // expect-stdout: 6
 // expect-stdout: 3
 // expect-stdout: 2

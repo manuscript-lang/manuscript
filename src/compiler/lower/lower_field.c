@@ -7,9 +7,7 @@ static bool closing_local(const LowerFn *fn, const MsExpr *place, MirValue *slot
   const MsRef *ref = fn_name_fact(fn, place);
   const uint32_t at = fn_closing_at(fn, ref, place->kind == MS_E_NAME ? place->u.sym : 0);
   if (at == UINT32_MAX) return false;
-  *slot = fn->slots[at].closing;
-  *ty = fn->slots[at].closing_ty;
-  return true;
+  *slot = fn->slots[at].closing; *ty = fn->slots[at].closing_ty; return true;
 }
 
 bool fn_closing_param(const LowerFn *fn, const MsExpr *place, MirValue *slot, MirVar *var) {
@@ -17,23 +15,17 @@ bool fn_closing_param(const LowerFn *fn, const MsExpr *place, MirValue *slot, Mi
   if (ref == NULL || ref->kind != MS_REF_PARAM || fn->slots == NULL || fn->lambda != NULL ||
       fn->default_call != NULL || fn->param_vars == NULL || ref->local >= LOWER_MAX_CLOSING_PARAMS ||
       fn->slots[fn->nvars + ref->local].closing == MIR_NONE) return false;
-  *slot = fn->slots[fn->nvars + ref->local].closing;
-  *var = fn->param_vars[ref->local];
-  return true;
+  *slot = fn->slots[fn->nvars + ref->local].closing; *var = fn->param_vars[ref->local]; return true;
 }
 
 static bool closing_cell(const LowerFn *fn, const MsExpr *place, MirValue *slot, MirTy *ty, MirVar *var_out, bool *is_param) {
   if (closing_local(fn, place, slot, ty)) {
-    if (var_out != NULL) *var_out = 0;
-    if (is_param != NULL) *is_param = false;
-    return true;
+    if (var_out != NULL) *var_out = 0; if (is_param != NULL) *is_param = false; return true;
   }
   MirVar var = 0;
   if (!fn_closing_param(fn, place, slot, &var)) return false;
   *ty = fn->b.vars.ptr[var].ty;
-  if (var_out != NULL) *var_out = var;
-  if (is_param != NULL) *is_param = true;
-  return true;
+  if (var_out != NULL) *var_out = var; if (is_param != NULL) *is_param = true; return true;
 }
 
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out) {
@@ -55,10 +47,7 @@ bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out) {
   return false;
 }
 
-bool fn_is_list(LowerFn *fn, const MsExpr *expr) {
-  return ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, expr->id), MS_BUILTIN_List);
-}
-
+bool fn_is_list(LowerFn *fn, const MsExpr *expr) { return ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, expr->id), MS_BUILTIN_List); }
 bool fn_place_changeable(LowerFn *fn, const MsExpr *place) {
   if (place == NULL) return false;
   MsExpr *container = NULL, *key = NULL;
@@ -323,9 +312,19 @@ static void drop_and_store(LowerFn *fn, MirValue address, MirTy ty, MirValue val
   mir_b_store_or_put(&fn->b, address, value, owns);
 }
 
+static MirValue list_slot_ptr(LowerFn *fn, MirValue list, MirValue at, MirTy elem) {
+  const MirTyData *ld = fn_ty_data(fn, fn_val_ty(fn, list));
+  const MirTypeDef *ldef = &fn->cx->module->type_defs.ptr[ld->id];
+  const MirValue buf = mir_b_type_get(&fn->b, list, ld->id, 0, ldef->fields[0].ty);
+  const MirTyData *bd = fn_ty_data(fn, fn_val_ty(fn, buf));
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  return fn_buf_checked_slot(fn, mir_b_type_get(&fn->b, buf, bd->id, 0, bdef->fields[0].ty),
+                             mir_b_type_get(&fn->b, buf, bd->id, 1, bdef->fields[1].ty), at, elem);
+}
+
 static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key, MirValue value) {
   MsTyTable *types = &fn->cx->program->types;
-  const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, container->id));
+  const MsTy owner = fn_subst(fn, fn_read_type(fn, container));
   const MirValue receiver = fn_expr(fn, container, LW_BORROW);
   const MirValue at = receiver == MIR_NONE ? MIR_NONE : fn_expr(fn, key, LW_BORROW);
   if (at == MIR_NONE) return false;
@@ -336,6 +335,12 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
   if (fn_c_array_info(fn, owner, &c_len, &c_elem)) {
     const MirValue up = fn_c_array_set(fn, receiver, at, value, fn_val_ty(fn, receiver), c_len, fn_type(fn, c_elem));
     return up != MIR_NONE && fn_put_place(fn, container, up);
+  }
+  MirTy list_elem = MIR_NONE;
+  if (mir_ty_is_list(fn->cx->module, fn_val_ty(fn, receiver), &list_elem) &&
+      !ms_check_holds_resource(fn->cx->program, ms_ty_args(types, owner)[0])) {
+    drop_and_store(fn, list_slot_ptr(fn, receiver, at, list_elem), list_elem, value);
+    return !fn->failed;
   }
   const bool map = ms_ty_is(types, owner, MS_BUILTIN_Map), owns_key = map && fn_val_drops(fn, at);
   MirBlock join = MIR_NONE;
@@ -371,15 +376,19 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
       if (call != MIR_NONE) fn_unwind_site(fn, call);
       return !fn->failed;
     }
-    const uint32_t set_fn = lower_named_method(fn->cx, owner, MS_HOOK_SET);
+    const uint32_t set_fn = lower_named_method(fn->cx, owner, map ? MS_HOOK_ADD : MS_HOOK_SET);
     if (set_fn == MIR_NONE) return fn_fail(fn, "an element of this container cannot be assigned yet");
+    const MirTy key_ty = fn->cx->module->funcs.ptr[set_fn].params[1].ty;
+    const MirValue key_arg = (fn_val_ty(fn, skey) == MIR_INT && key_ty == MIR_UINT64) ? mir_b_emit1(&fn->b, MOP_Conv, skey, mir_imm_none(), MIR_UINT64) : skey;
     VarSlot held = {0};
     const MirValue slot = fn_var_slot(fn, container, &held, NULL, 0);
     if (slot == MIR_NONE || !fn_lend_writeback(fn, &held)) return false;
-    const MirValue call = mir_b_call(&fn->b, set_fn, (const MirValue[]){slot, skey, value}, 3);
+    if (map && fn_val_drops(fn, key_arg) && fn_fresh_owner(fn, key_arg)) mir_b_disown(&fn->b, key_arg);
+    if (fn_val_drops(fn, value) && fn_fresh_owner(fn, value)) mir_b_disown(&fn->b, value);
+    const MirValue call = mir_b_call(&fn->b, set_fn, (const MirValue[]){slot, key_arg, value}, 3);
     if (call != MIR_NONE) fn_unwind_site(fn, call);
     fn_probe_end(fn, false);
-    return fn_var_slots_back(fn, &held, 1) && !fn->failed;
+    if (!fn_var_slots_back(fn, &held, 1)) return false;
   }
   if (join != MIR_NONE) mir_b_jmp_enter(&fn->b, join);
   return !fn->failed;
@@ -431,8 +440,7 @@ bool fn_assign_member(LowerFn *fn, const MsStmt *stmt) {
   if (stmt->u.assign.has_compound && ms_expr_index(target, &ctr, &key)) {
     const MirValue map = fn_expr(fn, ctr, LW_BORROW);
     if (map == MIR_NONE) return false;
-    const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, map));
-    if (mir_ty_is_map_or_set(fn->cx->module, fn_val_ty(fn, map)) && d->nargs >= 2) {
+    if (mir_ty_is_map(fn->cx->module, fn_val_ty(fn, map), NULL, NULL)) {
       MirTy ety = MIR_VOID;
       const MirValue addr = fn_entry_address(fn, map, key, &ety);
       if (addr == MIR_NONE) return false;
@@ -489,20 +497,11 @@ bool lists_in_place(LowerFn *fn, const MsExpr *expr) {
   return ms_expr_index(expr, &ctr, &key) && ms_ty_is(&fn->cx->program->types, fn_node_checked(fn, ctr->id), MS_BUILTIN_List) && lists_in_place(fn, ctr);
 }
 
-static bool list_addr_on(LowerFn *fn, MirValue list, const MsExpr *key, MirValue *addr) {
-  const MirValue at = fn_expr(fn, key, LW_BORROW);
-  if (at == MIR_NONE) return false;
-  *addr = fn_list_at(fn, true, list, at, MIR_PTR);
-  return true;
-}
-
 static bool list_element_addr(LowerFn *fn, const MsExpr *place, MirValue *addr) {
-  MsExpr *ctr = NULL, *key = NULL;
-  *addr = MIR_NONE;
+  MsExpr *ctr = NULL, *key = NULL; *addr = MIR_NONE;
   if (!ms_expr_index(place, &ctr, &key) || !fn_is_list(fn, ctr)) return false;
-  if (!lists_in_place(fn, ctr)) { MirTy ety = MIR_VOID; return fn_place_changeable(fn, ctr) && fn_place_address(fn, place, addr, &ety); }
-  const MirValue list = fn_expr(fn, ctr, LW_BORROW);
-  return list != MIR_NONE && (list_addr_on(fn, list, key, addr) || true);
+  MirTy ety = MIR_VOID;
+  return (fn_place_changeable(fn, ctr) || lists_in_place(fn, ctr)) && fn_place_address(fn, place, addr, &ety);
 }
 
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty) {
@@ -515,30 +514,39 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
     holder = mir_b_load(&fn->b, held, hty);
   } else holder = fn_expr(fn, ctr, LW_BORROW);
   if (holder == MIR_NONE) return false;
-  const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, holder));
-  if (d->kind == MK_LIST) { *ty = d->elem; return list_addr_on(fn, holder, key, addr); }
+  MirTy list_elem = MIR_NONE;
+  if (mir_ty_is_list(fn->cx->module, fn_val_ty(fn, holder), &list_elem)) {
+    const MirValue at = fn_expr(fn, key, LW_BORROW);
+    if (at == MIR_NONE) return false;
+    *ty = list_elem;
+    *addr = list_slot_ptr(fn, holder, at, list_elem);
+    return true;
+  }
   if (!mir_ty_is_map_or_set(fn->cx->module, fn_val_ty(fn, holder))) {
-    const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, ctr->id));
+    const MsTy owner = fn_subst(fn, fn_read_type(fn, ctr));
     const uint32_t slot_fn = lower_named_method(fn->cx, owner, MS_HOOK_SLOT);
     if (slot_fn == MIR_NONE) return false;
     const MirValue at = fn_expr(fn, key, LW_BORROW);
     if (at == MIR_NONE) return false;
+    const MirTy key_ty = fn->cx->module->funcs.ptr[slot_fn].params[1].ty;
+    const MirValue key_arg = (fn_val_ty(fn, at) == MIR_INT && key_ty == MIR_UINT64)
+                                 ? mir_b_emit1(&fn->b, MOP_Conv, at, mir_imm_none(), MIR_UINT64)
+                                 : at;
     VarSlot vslot = {0};
     const MirValue cslot = fn_var_slot(fn, ctr, &vslot, NULL, 0);
     if (cslot == MIR_NONE || !fn_lend_writeback(fn, &vslot)) return false;
-    const MirValue ptr = mir_b_call(&fn->b, slot_fn, (const MirValue[]){cslot, at}, 2);
+    const MirValue ptr = mir_b_call(&fn->b, slot_fn, (const MirValue[]){cslot, key_arg}, 2);
     if (ptr == MIR_NONE) return false;
-    fn_unwind_site(fn, ptr);
-    fn_probe_end(fn, false);
+    fn_unwind_site(fn, ptr); fn_probe_end(fn, false);
     if (!fn_var_slots_back(fn, &vslot, 1)) return false;
-    *ty = fn_node_ty(fn, place->id);
-    *addr = ptr;
-    return true;
+    *ty = fn_node_ty(fn, place->id); *addr = ptr; return true;
   }
+  MirTy map_k = MIR_NONE;
+  (void)mir_ty_is_map(fn->cx->module, fn_val_ty(fn, holder), &map_k, NULL);
   const MirValue address = fn_entry_address(fn, holder, key, ty);
   if (address == MIR_NONE) return false;
   const MirBlock hit = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
-  fn_fault_missing_key(fn, fn_operand_slot(fn, key, true), d->args[0]);
+  fn_fault_missing_key(fn, fn_operand_slot(fn, key, true), map_k);
   mir_b_switch_to(&fn->b, hit);
   *addr = address;
   return true;
@@ -556,19 +564,21 @@ bool fn_mutable_place_address(LowerFn *fn, const MsExpr *place, bool include_clo
   return ms_expr_index(place, &ctr, &key) && !fn_is_list(fn, ctr) && fn_place_address(fn, place, addr, &ety);
 }
 
-void fn_presolve_keys(LowerFn *fn, const MsExpr *place) {
+static bool presolve_keys_impl(LowerFn *fn, const MsExpr *place, bool nested) {
   place = fn_place_root(place, false, true);
   MsExpr *ctr = NULL, *key = NULL;
-  if (!ms_expr_index(place, &ctr, &key)) return;
-  fn_presolve_keys(fn, ctr);
-  if (fn_node_checked(fn, key->id) == MS_TY_NONE || fn->npresolved == MS_COUNT_OF(fn->presolved)) return;
+  if (!ms_expr_index(place, &ctr, &key)) return false;
+  (void)presolve_keys_impl(fn, ctr, true);
+  if (fn_node_checked(fn, key->id) == MS_TY_NONE || fn->npresolved == MS_COUNT_OF(fn->presolved)) return false;
   const MirValue val = fn_expr(fn, key, LW_BORROW);
-  if (val == MIR_NONE) return;
-  fn->presolved[fn->npresolved].expr = key;
-  fn->presolved[fn->npresolved++].value = val;
-  MirValue elem = MIR_NONE;
-  (void)list_element_addr(fn, place, &elem);
+  if (val == MIR_NONE) return false;
+  fn->presolved[fn->npresolved].expr = key; fn->presolved[fn->npresolved++].value = val;
+  MirValue elem = MIR_NONE; MirTy ety = MIR_VOID;
+  if (!list_element_addr(fn, place, &elem) && nested && ms_ty_is(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, ctr)), MS_BUILTIN_Map)) (void)fn_place_address(fn, place, &elem, &ety);
+  return true;
 }
+void fn_presolve_keys(LowerFn *fn, const MsExpr *place) { (void)presolve_keys_impl(fn, place, false); }
+void fn_presolve_receiver_keys(LowerFn *fn, const MsExpr *place) { (void)presolve_keys_impl(fn, place, true); }
 
 static bool try_boxed_payload(LowerFn *fn, const MsExpr *expr, const MsExpr *place, MirValue home, VarSlot *out) {
   const MirTy opt_ty = fn_node_ty(fn, place->id);
@@ -625,6 +635,7 @@ MirValue fn_try_var_slot(LowerFn *fn, const MsExpr *expr, VarSlot *out) {
   return slot;
 }
 
+static bool is_place_call(LowerFn *fn, const MsExpr *expr);
 MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSlot *earlier, uint32_t nearlier) {
   if (place->kind == MS_E_UNARY && place->op == MS_U_TRY && fn_try_place_changeable(fn, place->u.bin.left)) return fn_try_var_slot(fn, place, out);
   const MsRef *named = fn_name_fact(fn, place);
@@ -644,7 +655,7 @@ MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSl
     }
   }
   if (fn_is_c_place(fn, place)) return fn_c_place_var_slot(fn, place, out);
-  if (fn_mutable_place_address(fn, place, true, true, &elem)) {
+  if (fn_mutable_place_address(fn, place, true, true, &elem) || (is_place_call(fn, place) && fn_borrow_address(fn, place, &elem))) {
     *out = (VarSlot){.place = place, .slot = elem, .ty = MIR_NONE, .record = MIR_NONE, .home = MIR_NONE, .optional = MIR_NONE, .in_place = true};
     return elem;
   }
@@ -735,7 +746,10 @@ bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr
 static bool is_raw_view(LowerFn *fn, const MsExpr *expr) {
   const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
   const MsSymbolId id = call != NULL && call->callee.kind == MS_REF_FUNCTION ? fn_symbol_at(fn->cx, call->callee.decl) : 0;
-  return id != 0 && fn_is_raw_function(fn, id) && expr->u.call.args.len == 1 && lower_name_is(fn->cx, fn->cx->program->symbols.ptr[id].name, "raw_view");
+  if (id == 0 || !fn_is_raw_function(fn, id)) return false;
+  const MsName name = fn->cx->program->symbols.ptr[id].name;
+  return (expr->u.call.args.len == 1 && lower_name_is(fn->cx, name, "buf_view_ptr")) ||
+         (expr->u.call.args.len == 3 && lower_name_is(fn->cx, name, "buf_view_at"));
 }
 
 static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
@@ -837,8 +851,23 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   if (is_place_call(fn, expr)) return call_place_address(fn, expr, addr);
   if (expr->kind == MS_E_CALL) {
     if (!is_raw_view(fn, expr)) return false;
-    *addr = fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+    if (expr->u.call.args.len == 1) {
+      *addr = fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+      return *addr != MIR_NONE;
+    }
+    const MsCall *call = ms_facts_call(fn->facts, expr->id);
+    const MirValue base = fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+    const MirValue bound = base == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[1].value, LW_BORROW);
+    const MirValue idx = bound == MIR_NONE ? MIR_NONE : fn_expr(fn, expr->u.call.args.ptr[2].value, LW_BORROW);
+    if (idx == MIR_NONE || call == NULL || call->type_arg_count != 1) return false;
+    *addr = fn_buf_checked_slot(fn, base, bound, idx, fn_type(fn, call->type_args[0]));
     return *addr != MIR_NONE;
+  }
+  if (expr->kind == MS_E_MEMBER) {
+    const MsRef *fref = ms_facts_ref(fn->facts, expr->id);
+    const MirTyData *bd = fref != NULL && fref->kind == MS_REF_FIELD ? fn_ty_data(fn, fn_type(fn, fn_read_type(fn, expr->u.member.left))) : NULL;
+    MirValue base = MIR_NONE;
+    if (bd != NULL && bd->kind == MK_TYPE && fn_borrow_address(fn, expr->u.member.left, &base)) { *addr = mir_b_ptr_field(&fn->b, base, bd->id, fref->index); return true; }
   }
   MirVar var = 0;
   const MsExpr *root = fn_place_root(expr, true, false);
@@ -908,7 +937,7 @@ bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr) {
 
 bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   *addr = MIR_NONE;
-  if (fn->place_nullable && ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), MS_BUILTIN_Nullable)) {
+  if (fn->place_nullable && ms_ty_is(&fn->cx->program->types, fn_subst(fn, ms_facts_type(fn->facts, expr->id)), MS_BUILTIN_Nullable)) {
     const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
     if (ref != NULL && ref->kind == MS_REF_CASE) { *addr = mir_b_ptr_null(&fn->b); return true; }
     return nullable_address(fn, expr, addr);
@@ -933,22 +962,18 @@ bool fn_if_part_bound(LowerFn *fn, uint32_t local, MirTy ty, MirValue cell) {
 
 bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
   if (addr == MIR_NONE || fn->slots == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
-  fn_slot_set_cell(fn, local, addr, ty, true);
-  fn->slots[local].shared = LOWER_SHARED_BORROWED;
-  return true;
+  fn_slot_set_cell(fn, local, addr, ty, true); fn->slots[local].shared = LOWER_SHARED_BORROWED; return true;
 }
 
 bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!fn->place || fn->default_call != NULL) return false;
-  MirValue addr = MIR_NONE;
-  const MirTy ty = fn_node_ty(fn, value->id);
+  MirValue addr = MIR_NONE; const MirTy ty = fn_node_ty(fn, value->id);
   if (!fn_ty_data(fn, ty)->is_opt) return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, ty, addr);
   if (!nullable_address(fn, value, &addr)) return false;
   const MirValue view = lower_opt_view_at(&fn->b, addr, ty);
   if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
-  fn->slots[local].part_addr = addr;
-  return true;
+  fn->slots[local].part_addr = addr; return true;
 }
 
 void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx, const MsExpr *root), void *ctx) {

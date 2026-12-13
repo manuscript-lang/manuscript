@@ -13,7 +13,7 @@ import (
 
 	msrt_shared_free_shell, msrt_shared_new, msrt_shared_release, msrt_shared_retain,
 	msrt_shared_unique from "@std/internal/abi/runtime.ms",
-	raw_at, raw_take, raw_view from "@std/internal/runtime/raw.ms",
+	buf_slot_at, buf_take_slot, buf_view_at from "@std/internal/runtime/buf.ms",
 )
 
 // A value with many owners. Fields, read-only methods, and `&T` parameters borrow
@@ -43,7 +43,7 @@ export fn shared[T Clonable](value T) Shared[T] {
 // `Shared[T]` instead of `T`.
 export fn borrow[T Clonable](hold value &Shared[T]) &T {
 	slot Ptr[T]? := value.cell
-	return raw_view[T](raw_at[T](slot, 0))
+	return buf_view_at[T](slot, 1, 0)
 }
 
 // Reports whether `value` is the only owner of its shared block.
@@ -61,7 +61,7 @@ export fn edit[T Clonable](var hold value &Shared[T]) &T {
 	}
 
 	slot Ptr[T]? := value.cell
-	return raw_view[T](raw_at[T](slot, 0))
+	return buf_view_at[T](slot, 1, 0)
 }
 
 // Consumes `value` and returns an owned `T`. Moves `T` out in O(1) when this is
@@ -74,7 +74,7 @@ export fn take[T Clonable](value Shared[T]) T {
 		s.cell = null
 
 		slot Ptr[T]? := cell
-		inner := raw_take[T](raw_at[T](slot, 0))
+		inner := buf_take_slot[T](buf_slot_at[T](slot, 1, 0))
 		msrt_shared_free_shell(cell)
 		return inner
 	}

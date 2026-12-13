@@ -55,7 +55,6 @@ MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue righ
 MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right);
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
 MirValue mir_b_select(MirBuilder *builder, MirValue cond, MirValue then, MirValue otherwise);
-MirValue mir_b_list_new(MirBuilder *builder, MirTy elem, MirValue capacity);
 MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, uint32_t nargs);
 MirValue mir_b_call_rt(MirBuilder *builder, uint32_t external, const MirValue *args, uint32_t nargs);
 
@@ -117,7 +116,6 @@ static inline MirValue mir_b_opt_view(MirBuilder *b, MirValue v, MirTy opt) { re
 static inline MirValue mir_b_opt_none(MirBuilder *b, MirTy opt) { return mir_b_emit0(b, MOP_AltNew, mir_imm_case(mir_b_opt_alt(b, opt), MIR_OPT_NONE), opt); }
 static inline MirValue mir_b_opt_unbox(MirBuilder *b, MirValue opt, MirTy elem) { return mir_b_emit1(b, MOP_AltUnbox, opt, mir_imm_altfield(mir_b_opt_alt(b, mir_b_ty(b, opt)), MIR_OPT_SOME, 0), elem); }
 static inline void mir_b_alt_release(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t mask) { (void)mir_b_emit1(b, MOP_Release, v, mir_imm_altmask(alt, k, mask), MIR_NONE); }
-static inline MirValue mir_b_list_len(MirBuilder *b, MirValue list) { return mir_b_emit1(b, MOP_Leaf, list, mir_imm_kind(MWD_LEN), MIR_INT); }
 static inline MirValue mir_b_str_lit(MirBuilder *b, MsSpan text) { return mir_b_emit0(b, MOP_Lit, mir_imm_str(mir_add_string(b->module, text)), MIR_STR); }
 static inline MirValue mir_b_str_cstr(MirBuilder *b, const char *text) { return mir_b_str_lit(b, ms_span_of_text(text)); }
 static inline MirValue mir_b_not(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_Not, v, mir_imm_none(), MIR_BOOL); }

@@ -7,4 +7,4 @@ export fn main() UInt {
 	a.append(9)
 	return a.length()
 }
-// expect-error: MS3000 6:28 `slice` borrows `xs`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 6:28 `get_or` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead

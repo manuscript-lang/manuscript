@@ -5,6 +5,6 @@
   "expected": {
     "exit_code": 134,
     "stdout": "before\n",
-    "stderr": "List.insert: index must be between 0 and 3, found 9\n  at desugared-panic-ends-main.ms:8 in main\n"
+    "stderr": "List.insert: index must be between 0 and 3, found 9\n  at @std/collections/collections.ms:<LINE> in list_index_fault\n  at @std/collections/collections.ms:<LINE> in List.insert\n  at desugared-panic-ends-main.ms:8 in main\n"
   }
 }

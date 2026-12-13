@@ -9,7 +9,7 @@ export type MsList {
 }
 
 export type MsMap {
-	slots, index, len, used, cap, mask, desc UInt
+	slots, index, len, used, cap, mask UInt
 }
 
 export type MsBuf {

@@ -122,7 +122,10 @@ static MsSpan one_word_span(void) { return ms_span_of(one_word, 1); }
 static MirShape plain_shape(MsSpan leaves) { return (MirShape){.leaves = leaves}; }
 static bool layout_is_map_or_set(const MirTyData *data) { return data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION; }
 
-bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty) { return layout_is_map_or_set(mir_ty_data(module, ty)); }
+bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty) {
+  const MirTyData *data = mir_ty_data(module, ty);
+  return (data->kind == MK_TYPE && module->type_defs.ptr[data->id].map_key1 != 0) || layout_is_map_or_set(data);
+}
 bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty) { return mir_ty_is_map_or_set(layouts->module, field_ty); }
 
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {
@@ -264,12 +267,11 @@ static MirShape vec_shape(MirLayouts *layouts, const MirTyData *data) {
 }
 
 static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
-  static const MirLeaf words[MIR_MAP_WORDS] = {MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64};
+  static const MirLeaf words[MIR_MAP_WORDS] = {MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64};
   const MirModule *module = layouts->module; const MirTyData *data = mir_ty_data(module, ty);
   switch ((MirTyKind)data->kind) {
   case MK_VOID: return plain_shape(ms_span_of(one_word, 0));
   case MK_STR: case MK_IFACE: return plain_shape(ms_span_of(words, 2));
-  case MK_BYTES: case MK_LIST: return plain_shape(ms_span_of(words, 3));
   case MK_FN: case MK_ARRAY: case MK_REF: return plain_shape(one_word_span());
   case MK_VEC: return vec_shape(layouts, data);
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
@@ -376,7 +378,6 @@ static uint32_t field_offset_at(MirLayouts *layouts, uint32_t type_id, uint32_t 
 
 uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field) { return field_offset_at(layouts, type_id, field, false, 0); }
 uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner) { return field_offset_at(layouts, type_id, field, true, inner); }
-uint32_t mir_list_elem_size(MirLayouts *layouts, MirTy list) { return mir_type_mem(layouts, mir_ty_data(layouts->module, list)->elem).size; }
 
 MirClosureLayout mir_closure_layout(MirLayouts *layouts, const MirFunc *func) {
   const uint32_t count = func->kind == MFK_CLOSURE ? func->ncaptures : 0;

@@ -501,8 +501,11 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t id = (uint32_t)inst->imm.i;
     bool is_bytes = mir_lit_bytes(inst);
     uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
+    const bool is_map = !is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res));
     if (count == 0) {
-      ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 0, 0\n  %%v%u.2 = add i64 0, 0\n", inst->res, inst->res, inst->res);
+      ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n", inst->res);
+      for (uint32_t word = 1; word < (is_map ? MIR_MAP_WORDS : 3u); word++)
+        ms_strbuild_printf(cx->out, "  %%v%u.%u = add i64 0, 0\n", inst->res, word);
       return true;
     }
     uint32_t sym = cx->data == NULL ? MIR_NONE : (is_bytes ? cx->data->blobs.ptr[id] : cx->data->list_consts.ptr[id]);

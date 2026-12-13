@@ -25,7 +25,6 @@ bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const M
 bool mir_extern_is_c(const MirModule *module, const MirExtern *def);
 bool mir_fault_exit(const MirFunc *func, uint32_t block, uint32_t index, uint32_t *exit);
 uint32_t mir_func_body_line(const MirFunc *func);
-MirTy mir_list_elem(const MirModule *module, MirTy list_ty);
 
 typedef enum MirGlueKind {
   MG_DROP, MG_CLONE, MG_CLOSURE_DROP, MG_CLOSURE_DROP_FRAMED, MG_CLOSURE_CLONE,

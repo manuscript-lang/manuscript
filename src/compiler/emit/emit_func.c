@@ -106,7 +106,17 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
   }
 }
 
+static bool func_is_drop(const EmitCx *cx) {
+  if (cx->func->glue) return true;
+  const uint32_t fid = (uint32_t)(cx->func - cx->module->funcs.ptr);
+  for (size_t t = 0; t < cx->module->type_defs.len; t++) {
+    if (cx->module->type_defs.ptr[t].drop_fn1 == fid + 1) return true;
+  }
+  return false;
+}
+
 static void flag_is_clear(EmitCx *cx, MsStrBuild *out) {
+  if (func_is_drop(cx)) return;
   const uint32_t n = cx->next++;
   ms_strbuild_printf(out, "  %%uc%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uz%u = icmp eq i8 %%uc%u, 0\n  call void @llvm.assume(i1 %%uz%u)\n",
                      n, EMIT_TBAA_FLAG_TAG, n, n, n);

@@ -204,8 +204,8 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
 
 static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
   if (inst->imm.b == 2) return ", !tbaa !900004";
-  const MirTyKind kind = (MirTyKind)mir_ty_data(cx->module, emit_value_type(cx, value))->kind;
-  return kind == MK_LIST || kind == MK_BYTES ? ", !tbaa !900004" : MEMORY_TBAA;
+  const MirTyData *d = mir_ty_data(cx->module, emit_value_type(cx, value));
+  return d->kind == MK_TYPE && (cx->module->type_defs.ptr[d->id].bytes || cx->module->type_defs.ptr[d->id].seq_elem1 != 0) ? ", !tbaa !900004" : MEMORY_TBAA;
 }
 
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {

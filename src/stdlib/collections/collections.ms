@@ -1,7 +1,16 @@
-import (
-	panic from "@std/core.ms",
+// ms: allow_effect ffi
 
+import (
+	Ptr from "@std/c.ms",
+
+	msrt_post_fault from "@std/internal/abi/runtime.ms",
+	list_binary_search, list_chunks, list_compact, list_copy_within, list_counts,
+	list_drop, list_fill, list_index_of, list_join_fallback, list_last_index_of,
+	list_max_by_index, list_max_index, list_min_by_index, list_min_index, list_repeated,
+	list_retain, list_rotate, list_take,
+	list_windows from "@std/internal/collections/list_ops.ms",
 	group_by_list, sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
+	Buf, buf_empty from "@std/internal/runtime/buf.ms",
 )
 
 // An ordered mutable collection with indexing, iteration and transformations. Start
@@ -20,10 +29,59 @@ import (
 //     print(name)
 // }
 // ```
-export type List[T] {
-	// Constructor-only capacity hint in items: room for this many elements is allocated
-	// up front. The list starts empty. `null` reserves nothing.
-	reserve UInt?
+export opaque type List[T] {
+	// Opaque 24-byte backing buffer; use indexing and `List` methods rather than
+	// accessing directly.
+	buf Buf[T] = buf_empty[T]()
+}
+
+// Returns the element at `key`. Faults when `key` is out of range.
+fn hold List[T].at(key UInt) &T {
+	return self.buf.at(key)
+}
+
+// Returns the address of the element at `index`, for in-place mutation (`xs[i].f = v`).
+fn var List[T].slot(index UInt) Ptr[T] {
+	return self.buf.slot(index)
+}
+
+// A cursor over a `List[T]`, used by `for x in xs`.
+opaque type ListIter[T] {
+	// Non-owning view over the list's buffer.
+	view Buf[T]
+	// Current index.
+	at UInt = 0
+}
+
+// Advances the cursor and returns a borrowed view of the next element, or `null`.
+fn var ListIter[T].next() &T? {
+	if self.at >= self.view.length() { return null }
+
+	idx := self.at
+	self.at += 1
+	return self.view.at(idx)
+}
+
+// Returns a zero-allocation borrowed iterator over this list's elements.
+fn hold List[T].iterate() ListIter[T] {
+	return ListIter[T](view: self.buf.view_range(0, self.buf.length()))
+}
+
+// Reports whether both lists hold equal values in the same order.
+fn List[T Equal].equals(other &List[T]) Bool {
+	if self.length() != other.length() { return false }
+
+	var at UInt = 0
+
+	while at < self.length() {
+		if self[at] != other[at] {
+			return false
+		}
+
+		at += 1
+	}
+
+	return true
 }
 
 // Returns an element, or `default` when the index is out of range.
@@ -45,7 +103,9 @@ fn hold List[T].last() &T? {
 }
 
 // Reports whether the list has no elements.
-fn List[T].is_empty() Bool { ... }
+fn List[T].is_empty() Bool {
+	return self.buf.is_empty()
+}
 
 // Inserts `value` at index 0 in place, shifting existing elements one position
 // later.
@@ -55,28 +115,70 @@ fn var List[T].prepend(value T) Void {
 
 // Inserts `value` before `index` in place. Requires 0 <= index <= length(). An index
 // of length() appends; any other index faults.
-fn var List[T].insert(index UInt, value T) Void { ... }
+fn var List[T].insert(index UInt, value T) Void {
+	if index > self.buf.length() {
+		list_index_fault("List.insert", self.buf.length(), index, true)
+		return
+	}
+
+	self.buf.insert_at(index, value)
+}
 
 // Removes and returns the last element in place, or `null` for an empty list.
-fn var List[T].pop() T? { ... }
+fn var List[T].pop() T? {
+	return self.buf.pop()
+}
 
 // Replaces an element in place. An index outside 0 <= index < length() faults.
-fn var List[T].set(index UInt, value T) Void { ... }
+fn var List[T].set(index UInt, value T) Void {
+	if index >= self.buf.length() {
+		list_index_fault("List.set", self.buf.length(), index, false)
+		return
+	}
+
+	self.buf.set_at(index, value)
+}
 
 // Stores `value` at `index` in place and returns the element that was there. Both
 // move without copying. An index outside 0 <= index < length() faults.
-fn var List[T].replace(index UInt, value T) T { ... }
+fn var List[T].replace(index UInt, value T) T {
+	if index >= self.buf.length() {
+		list_index_fault("List.replace", self.buf.length(), index, false)
+	}
+	return self.buf.replace_at(index, value)
+}
 
 // Exchanges the elements at `i` and `j` in place without copying them; equal indexes
 // change nothing. An index outside 0 <= index < length() faults.
-fn var List[T].swap(i, j UInt) Void { ... }
+fn var List[T].swap(i, j UInt) Void {
+	n := self.buf.length()
+
+	if i >= n {
+		list_index_fault("List.swap", n, i, false)
+		return
+	}
+
+	if j >= n {
+		list_index_fault("List.swap", n, j, false)
+		return
+	}
+
+	self.buf.swap_at(i, j)
+}
 
 /*
 Removes the element at `index` in place. An index outside 0 <= index < length()
 faults.
 Later elements shift down. Values left in spare backing capacity are not cleared.
 */
-fn var List[T].remove(index UInt) Void { ... }
+fn var List[T].remove(index UInt) Void {
+	if index >= self.buf.length() {
+		list_index_fault("List.remove", self.buf.length(), index, false)
+		return
+	}
+
+	self.buf.remove_at(index)
+}
 
 // Reverses this list in place.
 fn var List[T].reverse() Void {
@@ -200,7 +302,26 @@ Replaces `delete_count` elements starting at `start` in place with the elements 
 Requires 0 <= start <= length and 0 <= delete_count <= length - start; invalid bounds fault and are not clamped.
 Removed elements are dropped, and replacement elements move into the receiver. The receiver and the replacement cannot be the same list.
 */
-fn var List[T].splice(start, delete_count UInt, replacement List[T]) Void { ... }
+fn var List[T].splice(start, delete_count UInt, replacement List[T]) Void {
+	n := self.buf.length()
+
+	if start > n {
+		msrt_post_fault(
+			6, f"List.splice: start must be between 0 and {n}, found {start}"
+		)
+		return
+	}
+
+	if delete_count > n - start {
+		msrt_post_fault(
+			6,
+			f"List.splice: delete_count must be between 0 and {n - start}, found {delete_count}",
+		)
+		return
+	}
+
+	self.buf.splice_range(start, delete_count, replacement.buf)
+}
 
 // Moves every element of `other` to the end of this list, in order, and consumes
 // `other`. Nothing is cloned, so it works for any element type. Example: after
@@ -212,7 +333,21 @@ fn var List[T].append_all(other List[T]) Void {
 // Moves the elements in [start, end) out into a new list, in order, and closes the gap.
 // Nothing is cloned, so it works for any element type. Bounds must satisfy
 // 0 <= start <= end <= length(); otherwise the call faults.
-fn var List[T].drain(start, end UInt) List[T] { ... }
+fn var List[T].drain(start, end UInt) List[T] {
+	n := self.buf.length()
+
+	if start > end or end > n {
+		msrt_post_fault(
+			6,
+			f"List.drain: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}",
+		)
+		return List[T]()
+	}
+
+	var out = List[T]()
+	out.buf = self.buf.drain_range(start, end)
+	return out
+}
 
 // Removes every element in place and keeps the allocated capacity, so a scratch list
 // can be refilled without reallocating.
@@ -222,7 +357,9 @@ fn var List[T].clear() Void {
 
 // Keeps the first `length` elements and drops the rest in place; the capacity stays.
 // A `length` at or above the current length changes nothing.
-fn var List[T].truncate(length UInt) Void { ... }
+fn var List[T].truncate(length UInt) Void {
+	self.buf.truncate(length)
+}
 
 // Returns a new list of the zero-based indexes 0 through length() - 1.
 fn List[T].keys() List[UInt] {
@@ -230,10 +367,14 @@ fn List[T].keys() List[UInt] {
 }
 
 // Adds `value` at the end in place.
-fn var List[T].append(value T) Void { ... }
+fn var List[T].append(value T) Void {
+	self.buf.push(value)
+}
 
 // Returns the number of elements.
-fn List[T].length() UInt { ... }
+fn List[T].length() UInt {
+	return self.buf.length()
+}
 
 // Adds the elements from left to right with `+` in the element type's own
 // arithmetic: integer overflow faults and floats follow their width. An empty list
@@ -248,45 +389,47 @@ fn List[T Numeric].sum() T {
 }
 
 // Returns a deep copy with independent list and nested value storage.
-fn List[T Clonable].clone() List[T] { ... }
+fn List[T Clonable].clone() List[T] {
+	n := self.length()
+	var out = List[T](reserve: n)
+	var at UInt = 0
+
+	while at < n {
+		out.append(self[at].clone())
+		at += 1
+	}
+
+	return out
+}
 
 // Returns the elements in [start, end) as a view of this list: it keeps the list
 // unchangeable until its last use, and nothing is copied. Use `.clone()` to keep it.
 // Bounds outside 0 <= start <= end <= length() return an `Error` of kind `ERANGE`.
-fn hold List[T].slice(start, end UInt) &List[T]! { ... }
+fn hold List[T].slice(start, end UInt) &List[T]! {
+	n := self.buf.length()
+	if start > end or end > n {
+		return error(Error(
+			f"value out of range: slice({start}, {end}) of a list with {n} items: bounds must satisfy 0 <= start <= end <= length",
+			kind: "ERANGE",
+		))
+	}
+
+	var out = List[T]()
+	out.buf = self.buf.view_range(start, end)
+	return ok(out)
+}
 
 // Returns a new list with copies of the first `count` elements, or of all of them
 // when `count` exceeds the length. The receiver is unchanged; a count of zero or
 // below gives an empty list.
 fn List[T Clonable].take(count UInt) List[T] {
-	n := self.length()
-	if count == 0 or n == 0 {
-		return List[T]()
-	}
-
-	end := if count < n { count } else { n }
-	if view := self.slice(0, end) {
-		return view.clone()
-	}
-
-	return List[T]()
+	return list_take(self, count)
 }
 
 // Returns a new list with copies of the elements after the first `count`. The
 // receiver is unchanged; a count of zero or below drops nothing.
 fn List[T Clonable].drop(count UInt) List[T] {
-	n := self.length()
-	if count == 0 {
-		return self.clone()
-	}
-	if count >= n {
-		return List[T]()
-	}
-	if view := self.slice(count, n) {
-		return view.clone()
-	}
-
-	return List[T]()
+	return list_drop(self, count)
 }
 
 // Copies the leading elements for which `predicate` holds, stopping at the first one
@@ -306,42 +449,14 @@ fn List[T Clonable].drop_while(predicate fn(&T) Bool) List[T] {
 // chunk may be shorter. An empty list, or a `size` of zero or less, gives an empty
 // list.
 fn List[T Clonable].chunks(size UInt) List[List[T]] {
-	n := self.length()
-	if size == 0 or n == 0 {
-		return List[List[T]]()
-	}
-
-	width := if size > n { n } else { size }
-	var out = List[List[T]](reserve: (n - 1) / width + 1)
-	var start UInt = 0
-
-	while start < n {
-		end := if start + width < n { start + width } else { n }
-		if view := self.slice(start, end) {
-			out.append(view.clone())
-		}
-		start += width
-	}
-
-	return out
+	return list_chunks(self, size)
 }
 
 // Returns each run of `size` consecutive elements as an overlapping copy, in order.
 // A list shorter than `size`, or a `size` of zero or less, gives an empty list.
 // Windows are copies; `slice` and `take` do not borrow.
 fn List[T Clonable].windows(size UInt) List[List[T]] {
-	n := self.length()
-	if size == 0 or size > n {
-		return List[List[T]]()
-	}
-
-	var out = List[List[T]](reserve: n - size + 1)
-	for start in 0..(n - size + 1) {
-		if view := self.slice(start, start + size) {
-			out.append(view.clone())
-		}
-	}
-	return out
+	return list_windows(self, size)
 }
 
 // Calls `predicate` once per element in order and splits the elements into those
@@ -411,18 +526,7 @@ fn hold List[T].find_last(predicate fn(&T) Bool) &T? {
 // satisfy 0 <= start <= end <= length(); a negative or larger bound faults.
 // An empty range changes nothing.
 fn var List[T Clonable].fill(value T, start, end UInt) Void {
-	n := self.length()
-	if end < start or end > n {
-		panic(
-			f"List.fill: start/end must satisfy 0 <= start <= end <= {n}; found start {start} and end {end}"
-		)
-	}
-	if start == end { return }
-
-	for i in start..(end - 1) {
-		self.set(i, value.clone())
-	}
-	self.set(end - 1, value)
+	list_fill(self, value, start, end)
 }
 
 // Copies the elements in [start, end) to begin at index `target`, in place. The
@@ -430,23 +534,7 @@ fn var List[T Clonable].fill(value T, start, end UInt) Void {
 // satisfy 0 <= start <= end <= length() and a target must be within 0 through
 // length(); otherwise the call faults.
 fn var List[T Clonable].copy_within(target, start, end UInt) Void {
-	n := self.length()
-	check_copy_bounds(n, target, start, end)
-	if start == end or target == n { return }
-
-	wanted := end - start
-	rem := n - target
-	count := if wanted < rem { wanted } else { rem }
-	var snap = List[T](reserve: count)
-	for k in 0..count {
-		snap.append(self[start + k].clone())
-	}
-	snap.reverse()
-
-	for k in 0..count {
-		item := snap.pop()
-		if item != null { self.set(target + k, item) }
-	}
+	list_copy_within(self, target, start, end)
 }
 
 // Returns a new list of `ListEntry` records pairing each zero-based index with its
@@ -489,11 +577,7 @@ fn List[T Clonable].group_by[K Hashable](key fn(&T) K) Map[K, List[T]] {
 // Counts how many times each distinct element occurs. Keys appear in first-seen order.
 // Example: `["a", "b", "a"].counts()` maps `"a"` to 2 and `"b"` to 1.
 fn List[T Hashable & Clonable].counts() Map[T, UInt] {
-	var out = Map[T, UInt]()
-	for x in self {
-		out.update(x, 0, n => n + 1)
-	}
-	return out
+	return list_counts(self)
 }
 
 // Reports whether any element equals `value`, using the element type's `Equal`
@@ -505,23 +589,13 @@ fn List[T Equal].contains(value &T) Bool {
 // Returns the zero-based index of the first element equal to `value`, or `null`.
 // Elements must implement `Equal`.
 fn List[T Equal].index_of(value &T) UInt? {
-	for i in 0..self.length() {
-		if self[i].equals(value) { return i }
-	}
-	return null
+	return list_index_of(self, value)
 }
 
 // Returns the zero-based index of the last element equal to `value`, or `null`.
 // Elements must implement `Equal`.
 fn List[T Equal].last_index_of(value &T) UInt? {
-	var i = self.length()
-
-	while i > 0 {
-		i -= 1
-		if self[i].equals(value) { return i }
-	}
-
-	return null
+	return list_last_index_of(self, value)
 }
 
 // Returns a new list with a copy of the first of each group of equal elements, in
@@ -549,14 +623,7 @@ fn List[T].join(separator &String) String {
 	fast := msrt_list_join_fast(self, separator)
 	if fast != null { return fast }
 
-	n := self.length()
-	if n == 0 { return "" }
-
-	var out = f"{self[0]}"
-	for i in 1..n {
-		out += f"{separator}{self[i]}"
-	}
-	return out
+	return list_join_fallback(self, separator)
 }
 
 /*
@@ -578,22 +645,8 @@ Returns the index of the first element that compares equal, or the insertion pos
 Example: `[1, 3, 3, 5].binary_search(3).index` is `1`; searching for 4 gives index 3 with `found: false`.
 */
 fn List[T Comparable].binary_search(value &T) SearchResult {
-	// The insertion position is one of `length + 1` candidates in [base, base + size).
-	// Each step halves the window by a count that depends only on `size`, and only
-	// `base` depends on the comparison, as a select: the unpredictable result costs no
-	// misprediction.
-	count := self.length()
-	var base UInt = 0
-	var size = count + 1
-
-	while size > 1 {
-		half := size / 2
-		middle := base + half
-		base = if self[middle - 1].compare(value) < 0 { middle } else { base }
-		size -= half
-	}
-
-	return SearchResult(base, base < count and self[base].compare(value) == 0)
+	base := list_binary_search(self, value)
+	return SearchResult(base, base < self.length() and self[base].compare(value) == 0)
 }
 
 // Returns the least element as a view of this list, or `null` for an empty list. The
@@ -602,28 +655,14 @@ fn List[T Comparable].binary_search(value &T) SearchResult {
 // `null`.
 fn hold List[T Comparable].min() &T? {
 	if self.is_empty() { return null }
-
-	var at UInt = 0
-	for i in 1..self.length() {
-		if self[i].compare(self[at]) < 0 {
-			at = i
-		}
-	}
-	return self[at]
+	return self[list_min_index(self)]
 }
 
 // Returns the greatest element as a view of this list, or `null` for an empty list. The
 // first of equal elements wins. Example: `[3, 1, 2].max()` is `3`.
 fn hold List[T Comparable].max() &T? {
 	if self.is_empty() { return null }
-
-	var at UInt = 0
-	for i in 1..self.length() {
-		if self[i].compare(self[at]) > 0 {
-			at = i
-		}
-	}
-	return self[at]
+	return self[list_max_index(self)]
 }
 
 /*
@@ -633,20 +672,7 @@ Example: `["bb", "a", "ccc"].max_by(w => w.length())` is `"ccc"`.
 */
 fn hold List[T].max_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-
-	var at UInt = 0
-	var best = key(self[0])
-
-	for i in 1..self.length() {
-		k := key(self[i])
-
-		if k.compare(best) > 0 {
-			at = i
-			best = k
-		}
-	}
-
-	return self[at]
+	return self[list_max_by_index(self, key)]
 }
 
 /*
@@ -656,20 +682,7 @@ Example: `["bb", "a", "ccc"].min_by(w => w.length())` is `"a"`.
 */
 fn hold List[T].min_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-
-	var at UInt = 0
-	var best = key(self[0])
-
-	for i in 1..self.length() {
-		k := key(self[i])
-
-		if k.compare(best) < 0 {
-			at = i
-			best = k
-		}
-	}
-
-	return self[at]
+	return self[list_min_by_index(self, key)]
 }
 
 /*
@@ -678,16 +691,7 @@ Dropped elements are closed when they are resources; kept ones are moved, not co
 Example: `var xs = [1, 2, 3, 4]` then `xs.retain(x => x % 2 == 0)` leaves `[2, 4]`.
 */
 fn var List[T].retain(keep fn(&T) Bool) Void {
-	var kept UInt = 0
-
-	for i in 0..self.length() {
-		if keep(self[i]) {
-			self.swap(kept, i)
-			kept += 1
-		}
-	}
-
-	self.splice(kept, self.length() - kept, List[T]())
+	list_retain(self, keep)
 }
 
 /*
@@ -696,18 +700,7 @@ Collapses each run of consecutive elements that `same` calls equal into its firs
 Example: `var xs = [1, 1, 2, 1]` then `xs.compact((a, b) => a == b)` leaves `[1, 2, 1]`.
 */
 fn var List[T].compact(same fn(&T, &T) Bool) Void {
-	if self.length() < 2 { return }
-
-	var kept UInt = 1
-
-	for i in 1..self.length() {
-		if not same(self[kept - 1], self[i]) {
-			self.swap(kept, i)
-			kept += 1
-		}
-	}
-
-	self.splice(kept, self.length() - kept, List[T]())
+	list_compact(self, same)
 }
 
 /*
@@ -716,16 +709,7 @@ A negative `by` rotates toward the back, and any magnitude is reduced modulo the
 Example: `var xs = [1, 2, 3, 4]` then `xs.rotate(1)` leaves `[2, 3, 4, 1]`.
 */
 fn var List[T].rotate(by Int) Void {
-	size := self.length()
-	if size < 2 { return }
-
-	n := size.to_int() or 0
-	shift := ((by % n + n) % n).to_uint64() or 0
-	if shift == 0 { return }
-
-	reverse_span(self, 0, shift)
-	reverse_span(self, shift, size)
-	reverse_span(self, 0, size)
+	list_rotate(self, by)
 }
 
 // Reports whether the list is already in the order `compare` defines, meaning no
@@ -764,23 +748,7 @@ fn List[T Clonable].sorted_by_key[K Comparable](key fn(&T) K) List[T] {
 // zero gives an empty list. Example: `[1, 2].repeated(2)` is
 // `[1, 2, 1, 2]`.
 fn List[T Clonable].repeated(count UInt) List[T] {
-	n := self.length()
-	if count == 0 or n == 0 { return [] }
-
-	if count > 9223372036854775807 / n { panic("list size overflow") }
-
-	// Doubling: each step appends a copy of what exists.
-	total := n * count
-	var out = List[T](reserve: total)
-	out.append_all(self.clone())
-
-	while out.length() < total {
-		var piece = out.clone()
-		piece.truncate(total - out.length())
-		out.append_all(piece)
-	}
-
-	return out
+	return list_repeated(self, count)
 }
 
 // Appends a copy of every element of `other`, in order, to this list in place;
@@ -883,8 +851,7 @@ export fn flatten[T Clonable](lists &List[List[T]]) List[T] {
 
 import (
 	msrt_list_distinct, msrt_list_join_fast from "@std/internal/abi/runtime.ms",
-	check_copy_bounds, limit_exceeded,
-	reverse_span from "@std/internal/runtime/errors.ms",
+	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
 // The integer types a range counts over.
@@ -954,3 +921,16 @@ fn List[T Numeric].load[N](index UInt) Simd[T, N] { ... }
 // Writes the `N` lanes of `lanes` over the elements from `index` in place. Elements
 // `index` to `index + N - 1` must all lie in the list; otherwise it faults.
 fn var List[T Numeric].store[N](index UInt, lanes Simd[T, N]) Void { ... }
+
+fn list_index_fault(name String, length, index UInt, allow_end Bool) Void {
+	if not allow_end and length == 0 {
+		msrt_post_fault(
+			6,
+			f"{name}: index has no valid value for an empty collection, found {index}"
+		)
+		return
+	}
+
+	limit := if allow_end { length } else { length - 1 }
+	msrt_post_fault(6, f"{name}: index must be between 0 and {limit}, found {index}")
+}

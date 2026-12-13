@@ -1,0 +1,369 @@
+// ms: allow_effect ffi
+
+// Bounds-checked backing buffer for `List[T]`, `Bytes`, and `BytesBuilder`.
+// `Buf[T]` is opaque outside this module and has the 24-byte `{ ptr, len, cap }` layout
+// shared with the C runtime (`MsList` / `MsBytes`). Every element access checks its
+// index against `len` or `cap` before computing an offset, so no code can index outside
+// the buffer. `cap == 0` with `len > 0` marks a borrowed view or static data (never
+// freed).
+import (
+	ConstPtr, Ptr from "@std/c.ms",
+
+	msrt_free, msrt_realloc from "@std/internal/abi/runtime.ms",
+	memcpy, memmove from "@std/internal/c/memory.ms",
+)
+
+// The byte size of one `T` slot in memory.
+export fn buf_elem_size[T]() UInt { ... }
+
+// Bounds-checked slot address: faults unless `index < bound`.
+// ms: effect ffi
+export fn buf_slot_at[T](base &Ptr[T]?, bound, index UInt) Ptr[T] { ... }
+
+// Bounds-checked borrowed element view: faults unless `index < bound`.
+// ms: effect ffi
+export fn buf_view_at[T](hold base &Ptr[T]?, bound, index UInt) &T { ... }
+
+// Moves a value out of a bounds-checked slot obtained from `buf_slot_at`.
+// ms: effect ffi
+export fn buf_take_slot[T](slot &Ptr[T]) T { ... }
+
+// Moves `value` into a bounds-checked slot obtained from `buf_slot_at`.
+// ms: effect ffi
+export fn buf_put_slot[T](slot &Ptr[T], value T) Void { ... }
+
+// Reads the leading `UInt64` hash word of a bounds-checked table slot.
+// ms: effect ffi
+export fn buf_slot_hash[T](slot &Ptr[T]) UInt64 { ... }
+
+// Clones a value via compiler `MOP_Clone` glue (for stdlib containers whose public
+// signature predates an explicit `Clonable` bound).
+// ms: effect ffi
+export fn buf_clone_val[T](value &T) T { ... }
+
+// Opaque 24-byte `{ ptr, len, cap }` buffer. `cap == 0` means no heap ownership (empty,
+// borrowed slice view, or static rodata).
+export opaque type Buf[T] {
+	ptr Ptr[T]?
+	len UInt = 0
+	cap UInt = 0
+}
+
+// Returns an empty buffer.
+export fn buf_empty[T]() Buf[T] {
+	return Buf[T](ptr: null, len: 0, cap: 0)
+}
+
+// Releases every live element (last first) and frees the backing allocation when owned.
+fn move Buf[T].drop() Void {
+	if self.cap == 0 { return }
+
+	while self.len > 0 {
+		self.len -= 1
+
+		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
+	}
+
+	block Ptr[UInt8]? := self.ptr
+	msrt_free(block)
+}
+
+// Returns the number of live elements.
+fn Buf[T].length() UInt {
+	return self.len
+}
+
+// Reports whether the buffer holds no elements.
+fn Buf[T].is_empty() Bool {
+	return self.len == 0
+}
+
+// Returns a borrowed view of the element at `index`; faults if out of bounds.
+fn hold Buf[T].at(index UInt) &T {
+	return buf_view_at[T](self.ptr, self.len, index)
+}
+
+// Returns the mutable address of element `index`, copying a view to owned storage
+// first.
+fn var Buf[T].slot(index UInt) Ptr[T] {
+	ensure_owned(self)
+	return buf_slot_at[T](self.ptr, self.len, index)
+}
+
+// Appends `value`, growing the buffer (initial capacity `min_cap`, then doubling).
+fn var Buf[T].push(value T, min_cap UInt = 4) Void {
+	if self.len >= self.cap { grow(self, 1, min_cap) }
+
+	slot := buf_slot_at[T](self.ptr, self.cap, self.len)
+	buf_put_slot[T](slot, value)
+	self.len += 1
+}
+
+// Ensures capacity for at least `extra` additional elements without changing `len`.
+fn var Buf[T].reserve(extra UInt, min_cap UInt = 4) Void {
+	if extra == 0 { return }
+
+	need := self.len + extra
+	if self.cap != 0 and need <= self.cap { return }
+
+	grow(self, extra, min_cap)
+}
+
+// Overwrites the element at `index` in place, dropping the previous value.
+fn var Buf[T].set_at(index UInt, value T) Void {
+	ensure_owned(self)
+
+	slot := buf_slot_at[T](self.ptr, self.len, index)
+	old := buf_take_slot[T](slot)
+	buf_put_slot[T](slot, value)
+}
+
+// Replaces the element at `index` in place and returns the previous value.
+fn var Buf[T].replace_at(index UInt, value T) T {
+	ensure_owned(self)
+
+	slot := buf_slot_at[T](self.ptr, self.len, index)
+	old := buf_take_slot[T](slot)
+	buf_put_slot[T](slot, value)
+	return old
+}
+
+// Swaps the elements at `i` and `j` in place.
+fn var Buf[T].swap_at(i, j UInt) Void {
+	if i == j { return }
+
+	ensure_owned(self)
+
+	slot_a := buf_slot_at[T](self.ptr, self.len, i)
+	slot_b := buf_slot_at[T](self.ptr, self.len, j)
+	a := buf_take_slot[T](slot_a)
+	b := buf_take_slot[T](slot_b)
+	buf_put_slot[T](slot_a, b)
+	buf_put_slot[T](slot_b, a)
+}
+
+// Removes and returns the last element, or `null` when empty.
+fn var Buf[T].pop() T? {
+	if self.len == 0 { return null }
+
+	ensure_owned(self)
+	self.len -= 1
+	return buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
+}
+
+// Inserts `value` before `index` (caller checks `index <= self.len`).
+fn var Buf[T].insert_at(index UInt, value T) Void {
+	ensure_owned(self)
+	if self.len >= self.cap { grow(self, 1, 4) }
+
+	tail := self.len - index
+	sz := buf_elem_size[T]()
+	if tail > 0 and sz > 0 {
+		void memmove(
+			buf_slot_at[T](self.ptr, self.cap, index + 1),
+			buf_slot_at[T](self.ptr, self.cap, index), tail * sz
+		)
+	}
+
+	slot := buf_slot_at[T](self.ptr, self.cap, index)
+	buf_put_slot[T](slot, value)
+	self.len += 1
+}
+
+// Removes the element at `index` (caller checks `index < self.len`).
+fn var Buf[T].remove_at(index UInt) Void {
+	ensure_owned(self)
+
+	gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.len, index))
+	tail := self.len - index - 1
+	sz := buf_elem_size[T]()
+	if tail > 0 and sz > 0 {
+		void memmove(
+			buf_slot_at[T](self.ptr, self.cap, index),
+			buf_slot_at[T](self.ptr, self.cap, index + 1), tail * sz
+		)
+	}
+	self.len -= 1
+}
+
+// Drops elements past `length`, keeping allocated capacity.
+fn var Buf[T].truncate(length UInt) Void {
+	if length >= self.len { return }
+
+	ensure_owned(self)
+
+	while self.len > length {
+		self.len -= 1
+
+		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
+	}
+}
+
+// Empties a POD/byte buffer without freeing its capacity.
+fn var Buf[T].clear_plain() Void {
+	self.len = 0
+}
+
+// Moves `[start, end)` out into a fresh buffer and closes the gap (caller checks
+// bounds).
+fn var Buf[T].drain_range(start, end UInt) Buf[T] {
+	ensure_owned(self)
+
+	removed := end - start
+	var out = buf_empty[T]()
+	sz := buf_elem_size[T]()
+
+	if removed > 0 {
+		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { removed * sz })
+		if sz > 0 {
+			void memcpy(
+				buf_slot_at[T](fresh, removed, 0),
+				buf_slot_at[T](self.ptr, self.len, start), removed * sz
+			)
+		}
+		out.ptr = fresh
+		out.len = removed
+		out.cap = removed
+	}
+
+	tail := self.len - end
+	if tail > 0 and sz > 0 {
+		void memmove(
+			buf_slot_at[T](self.ptr, self.cap, start),
+			buf_slot_at[T](self.ptr, self.cap, end), tail * sz
+		)
+	}
+	self.len -= removed
+	return out
+}
+
+// Replaces `delete_count` elements starting at `start` with `replacement` (caller
+// checks bounds).
+fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
+	ensure_owned(self)
+
+	var rep = replacement
+	var i = start + delete_count
+
+	while i > start {
+		i -= 1
+
+		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.len, i))
+	}
+
+	rep_len := rep.len
+	new_len := self.len - delete_count + rep_len
+	if new_len > self.cap { grow(self, new_len - self.len, 4) }
+
+	tail := self.len - start - delete_count
+	sz := buf_elem_size[T]()
+	if tail > 0 and sz > 0 {
+		void memmove(
+			buf_slot_at[T](self.ptr, self.cap, start + rep_len),
+			buf_slot_at[T](self.ptr, self.cap, start + delete_count), tail * sz
+		)
+	}
+	if rep_len > 0 and sz > 0 {
+		void memcpy(
+			buf_slot_at[T](self.ptr, self.cap, start),
+			buf_slot_at[T](rep.ptr, rep.len, 0), rep_len * sz
+		)
+	}
+	self.len = new_len
+	rep.len = 0
+}
+
+// Returns a non-owning view of `[start, end)` (caller checks
+// `start <= end <= self.len`).
+fn hold Buf[T].view_range(start, end UInt) Buf[T] {
+	n := end - start
+	if n == 0 { return buf_empty[T]() }
+
+	return Buf[T](ptr: buf_slot_at[T](self.ptr, self.len, start), len: n, cap: 0)
+}
+
+// Moves this buffer out and leaves `self` empty.
+fn var Buf[T].take_buf() Buf[T] {
+	out := Buf[T](ptr: self.ptr, len: self.len, cap: self.cap)
+	self.ptr = null
+	self.len = 0
+	self.cap = 0
+	return out
+}
+
+// Copies all bytes of `src` onto the end of `self` (for byte buffers).
+fn var Buf[UInt8].append_bytes_buf(src &Buf[UInt8]) Void {
+	n := src.len
+	if n == 0 { return }
+
+	self.reserve(n, 32)
+	void memcpy(
+		buf_slot_at[UInt8](self.ptr, self.cap, self.len),
+		buf_slot_at[UInt8](src.ptr, src.len, 0), n
+	)
+	self.len += n
+}
+
+// Returns an independent byte copy of `self`.
+fn Buf[UInt8].clone_bytes() Buf[UInt8] {
+	if self.len == 0 { return buf_empty[UInt8]() }
+
+	fresh Ptr[UInt8]? := msrt_realloc(null, self.len)
+	void memcpy(
+		buf_slot_at[UInt8](fresh, self.len, 0),
+		buf_slot_at[UInt8](self.ptr, self.len, 0), self.len
+	)
+	return Buf[UInt8](ptr: fresh, len: self.len, cap: self.len)
+}
+
+// Returns a non-null read-only pointer to the first byte (or a non-null sentinel if
+// empty).
+fn Buf[UInt8].data_ptr() ConstPtr[UInt8] {
+	if self.len == 0 { return buf_slot_at[UInt8](null, 1, 0).as_const() }
+	return buf_slot_at[UInt8](self.ptr, self.len, 0).as_const()
+}
+
+fn ensure_owned[T](var buf &Buf[T]) Void {
+	if buf.cap != 0 or buf.len == 0 { return }
+
+	sz := buf_elem_size[T]()
+	fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { buf.len * sz })
+	if sz > 0 {
+		void memcpy(
+			buf_slot_at[T](fresh, buf.len, 0), buf_slot_at[T](buf.ptr, buf.len, 0),
+			buf.len * sz
+		)
+	}
+	buf.ptr = fresh
+	buf.cap = buf.len
+}
+
+fn grow[T](var buf &Buf[T], extra, min_cap UInt) Void {
+	need := buf.len + extra
+
+	if buf.cap == 0 {
+		var next UInt = if buf.len == 0 { min_cap } else { buf.len * 2 }
+		while next < need { next *= 2 }
+
+		sz := buf_elem_size[T]()
+		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { next * sz })
+		if buf.len > 0 and sz > 0 {
+			void memcpy(
+				buf_slot_at[T](fresh, next, 0), buf_slot_at[T](buf.ptr, buf.len, 0),
+				buf.len * sz
+			)
+		}
+		buf.ptr = fresh
+		buf.cap = next
+		return
+	}
+
+	var next = if buf.cap < min_cap { min_cap } else { buf.cap }
+	while next < need { next *= 2 }
+
+	sz := buf_elem_size[T]()
+	old Ptr[UInt8]? := buf.ptr
+	fresh Ptr[T]? := msrt_realloc(old, if sz == 0 { 1 } else { next * sz })
+	buf.ptr = fresh
+	buf.cap = next
+}

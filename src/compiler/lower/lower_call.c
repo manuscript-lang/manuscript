@@ -320,7 +320,7 @@ static bool lower_args(LowerFn *fn, const MsExpr *expr, const MsCall *call, MirV
     const MsExpr *written = (is_wr && (step < call->arg_count || phase == step / call->arg_count)) ? fn_written_arg(expr, arg->node.node) : NULL;
     if (step < call->arg_count && written != NULL &&
         (by_slot || (index == 0 && (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_NATIVE)) || (arg->flags & MS_PARAM_VAR) != 0)) {
-      fn_presolve_keys(fn, written);
+      fn_presolve_receiver_keys(fn, written);
     }
     if (phase != step / call->arg_count) continue;
     if (by_slot) {
@@ -502,7 +502,11 @@ uint32_t fn_operation_index(LowerFn *fn, const MsExpr *callee, uint32_t index) {
 static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, args[0]));
   if (data->kind != MK_IFACE) return call_bound_operation(fn, expr, call, args, ret);
-  const uint32_t index = fn_operation_index(fn, fn_call_callee(expr), call->callee.index);
+  const MsExpr *callee = fn_call_callee(expr);
+  if (callee->kind == MS_E_MEMBER && lower_name_is(fn->cx, callee->u.member.name, "clone") && call->arg_count == 1 && ret == fn_val_ty(fn, args[0])) {
+    return fn_clone(fn, args[0], ret);
+  }
+  const uint32_t index = fn_operation_index(fn, callee, call->callee.index);
   const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[data->id];
   const MirTy declared = index < iface->nmethods ? iface->methods[index].ret : ret;
   const MsPlaceResult place = index < iface->nmethods && declared == MIR_PTR && ret != MIR_PTR ? ms_own_call_place(fn->cx->program, fn->facts, expr) : MS_PLACE_NONE;
@@ -520,30 +524,40 @@ static MirValue call_operation(LowerFn *fn, const MsExpr *expr, const MsCall *ca
 
 static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ty) {
   const MirTyData *data = fn_ty_data(fn, ty);
-  if (data->kind == MK_LIST) {
-    MirValue cap = mir_b_iconst(&fn->b, 0);
+  MirTy list_elem = MIR_NONE;
+  if (mir_ty_is_list(fn->cx->module, ty, &list_elem)) {
+    MirValue cap = MIR_NONE;
     if (call->arg_count == 1 && fn_ty_data(fn, fn_val_ty(fn, args[0]))->is_opt) {
       const MirValue asked = mir_b_opt_get(&fn->b, args[0], MIR_UINT64);
       const MirValue limit = mir_b_emit0(&fn->b, MOP_Const, (MirImm){.tag = MI_INT, .i = (int64_t)1 << 27}, MIR_UINT64);
       const MirValue capped = mir_b_select(&fn->b, mir_b_icmp(&fn->b, MCC_UGT, asked, limit), limit, asked);
-      cap = mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, args[0]), mir_b_emit1(&fn->b, MOP_Conv, capped, mir_imm_none(), MIR_INT), cap);
+      cap = mir_b_select(&fn->b, mir_b_opt_is_some(&fn->b, args[0]), mir_b_emit1(&fn->b, MOP_Conv, capped, mir_imm_none(), MIR_INT), mir_b_iconst(&fn->b, 0));
     }
-    const MirValue fresh = mir_b_list_new(&fn->b, data->elem, cap);
-    return fn_own_result(fn, fresh), fresh;
+    return fn_build_list_new(fn, ty, list_elem, cap);
   }
   const MsExpr *written = expr->u.call.args.len == 1 ? expr->u.call.args.ptr[0].value : NULL;
   const bool empty_list = written != NULL && written->kind == MS_E_LIST && written->u.list.len == 0;
-  if (data->kind == MK_BYTES && written != NULL && !empty_list) {
+  const bool is_bytes = data->kind == MK_TYPE && fn->cx->module->type_defs.ptr[data->id].bytes;
+  if (is_bytes && call->arg_count == 0 && written != NULL && !empty_list) {
     const MirValue values = fn_expr(fn, written, LW_BORROW);
     if (values == MIR_NONE) return MIR_NONE;
     const MirValue slot = mir_b_slot(&fn->b, ty);
-    const MirTyData *list = fn_ty_data(fn, fn_val_ty(fn, values));
-    (void)fn_rt_cstr2(fn, list->kind == MK_LIST && list->elem == MIR_UINT8 ? "msrt_bytes_copy" : "msrt_bytes_from_ints", values, slot, MIR_VOID);
+    MirTy v_elem = MIR_NONE;
+    (void)fn_rt_cstr2(fn, mir_ty_is_list(fn->cx->module, fn_val_ty(fn, values), &v_elem) && v_elem == MIR_UINT8 ? "msrt_bytes_copy" : "msrt_bytes_from_ints", values, slot, MIR_VOID);
     return fn_take(fn, slot, ty);
   }
-  if (data->kind == MK_BYTES) return fn_clone(fn, lower_bytes_blob(fn, ms_span_of_text("")), MIR_BYTES);
-  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs == 1 && written != NULL && !empty_list) {
-    const MirValue values = fn_expr(fn, written, LW_BORROW);
+  if (is_bytes && call->arg_count == 0) {
+    const MirTy buf_ty = fn->cx->module->type_defs.ptr[data->id].fields[0].ty;
+    const MirTyData *bd = fn_ty_data(fn, buf_ty);
+    const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+    const MirValue z[3] = {mir_b_opt_none(&fn->b, bdef->fields[0].ty),
+                           mir_b_emit0(&fn->b, MOP_Const, mir_imm_int(0), bdef->fields[1].ty),
+                           mir_b_emit0(&fn->b, MOP_Const, mir_imm_int(0), bdef->fields[2].ty)};
+    const MirValue buf = fn_emit(fn, MOP_TypeNew, z, 3, mir_imm_type(bd->id), buf_ty);
+    return fn_emit1(fn, MOP_TypeNew, buf, mir_imm_type(data->id), ty);
+  }
+  if (mir_ty_is_set(fn->cx->module, ty, NULL) && written != NULL && !empty_list) {
+    const MirValue values = call->arg_count == 1 ? args[0] : fn_expr(fn, written, LW_BORROW);
     return values == MIR_NONE ? MIR_NONE : fn_set_from_list(fn, values, ty);
   }
   if (mir_ty_is_map_or_set(fn->cx->module, ty)) return fn_empty_map(fn, ty);
@@ -657,6 +671,13 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   }
   const uint32_t func = fn_target_instance(fn, expr, call, &target);
   if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, bufs->args)) return MIR_NONE;
+  const MirTyData *rd = call->callee.kind == MS_REF_METHOD && call->arg_count == 1 && ret == fn_val_ty(fn, bufs->args[0]) ? fn_ty_data(fn, ret) : NULL;
+  if (rd != NULL && rd->kind == MK_TYPE && fn->cx->module->type_defs.ptr[rd->id].clone_fn1 == func + 1 &&
+      fn->b.func.name != fn->cx->module->funcs.ptr[func].name) {
+    const MirValue cloned = fn_clone(fn, bufs->args[0], ret);
+    fn_own_result(fn, cloned);
+    return fn_var_slots_back(fn, bufs->slots, nslots) ? cloned : MIR_NONE;
+  }
   MirValue result = mir_b_call(&fn->b, func, bufs->args, call->arg_count);
   fn_own_result(fn, result);
   result = fn_view_as_plain(fn, result, ret);

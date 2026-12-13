@@ -4744,7 +4744,7 @@ fn emit_llvm_prelude_decls(uses_runtime Bool, var lines &List[String]) Void {
 	lines.append("%MsString = type { ptr, i64 }")
 	lines.append("%MsJoinFrame = type { %MsString, ptr }")
 	lines.append("%MsList = type { ptr, i64, i64 }")
-	lines.append("%MsMap = type { ptr, ptr, i64, i64, i64, i64, ptr }")
+	lines.append("%MsMap = type { ptr, ptr, i64, i64, i64, i64 }")
 	lines.append(
 		"%MsTypeDesc = type { i32, i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr }"
 	)

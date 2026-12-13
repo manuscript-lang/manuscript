@@ -283,8 +283,16 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
     return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
   }
   const bool eq = op == MS_B_EQ || op == MS_B_NE;
+  if (eq && operand == fn_val_ty(fn, right)) {
+    const MsTy checked = lower_source_type(fn->cx, operand);
+    const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(fn->cx, checked, MS_PROPERTY_EQUAL);
+    if (method != MIR_NONE && (fn->ncomparing > 0 || fn->b.func.name != fn->cx->module->funcs.ptr[method].name)) {
+      const MirValue same = mir_b_call2(&fn->b, method, left, right);
+      return op == MS_B_NE ? mir_b_not(&fn->b, same) : same;
+    }
+  }
   const bool struct_eq = eq && (operand == MIR_VOID || kind == MK_TYPE || kind == MK_ALT ||
-                                kind == MK_LIST || kind == MK_BYTES || (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
+                                (kind == MK_OBJ && fn_ty_data(fn, operand)->obj_class == MIR_OBJ_COLLECTION));
   if (struct_eq) {
     const MirValue same = equal_values(fn, left, right, operand, kind);
     return op == MS_B_NE && same != MIR_NONE ? mir_b_not(&fn->b, same) : same;
@@ -493,9 +501,11 @@ static MirValue lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool nullable_view = want == LW_BORROW && rhs->kind == MS_E_NAME && ms_facts_type(fn->facts, expr->id) == ms_facts_type(fn->facts, named->id);
   const bool never_rhs = ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, rhs->id), MS_BUILTIN_Never);
   const bool probe_view = fn->or_view == expr && never_rhs;
+  const MsRef *nref = named->kind == MS_E_NAME ? ms_facts_ref(fn->facts, named->id) : NULL;
+  const bool view_named = nref != NULL && nref->kind == MS_REF_LOCAL && fn->slots != NULL && nref->local < fn->nvars && fn->slots[nref->local].owns == 2;
   const bool moving = !nullable_view && !probe_view && (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
                       (named->kind == MS_E_NAME && (fn->narrow_take == expr || ms_facts_use(fn->facts, named->id) == MS_USE_MOVE ||
-                       ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || fn_is_last(fn, named->id))));
+                       ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || (!view_named && fn_is_last(fn, named->id)))));
   const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL && ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP &&
                           ms_ty_arg_count(&fn->cx->program->types, ms_facts_type(fn->facts, named->id)) == 1;
   const MirValue entry = entry_read ? fn_map_entry_view(fn, named) : MIR_NONE;
@@ -677,7 +687,9 @@ static MirValue expr_value(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   case MS_E_INDEX:
   case MS_E_APPLY: {
     const MsRef *named = expr->kind == MS_E_APPLY && expr->u.apply.types.len != 0 ? ms_facts_ref(fn->facts, expr->id) : NULL;
-    if (named != NULL && expr->u.apply.left->kind == MS_E_MEMBER &&
+    const MsTy left_ty = expr->kind == MS_E_APPLY ? ms_facts_type(fn->facts, expr->u.apply.left->id) : MS_TY_NONE;
+    if (named != NULL && expr->u.apply.left->kind == MS_E_MEMBER && left_ty != MS_TY_NONE &&
+        ms_ty_kind(&fn->cx->program->types, left_ty) == MS_TY_FUNCTION &&
         (named->kind == MS_REF_METHOD || (named->kind == MS_REF_NATIVE && named->owner != MS_TY_NONE) || named->kind == MS_REF_OPERATION)) return fn_bound_method(fn, expr->u.apply.left, named, expr);
     return named != NULL && named->kind == MS_REF_FUNCTION ? fn_function_value(fn, expr, named) : fn_index(fn, expr, want);
   }
@@ -855,7 +867,8 @@ MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     const uint8_t kind = value != MIR_NONE ? fn_val_kind(fn, value) : MK_VOID;
     if (value == MIR_NONE || fn_fresh_owner(fn, value)) return value;
     /* A text or bytes value has a form that owns nothing; an interface value has none, so it is copied. */
-    if (kind == MK_STR || kind == MK_BYTES) return fn_runtime_call(fn, fn_rt_name(fn, kind == MK_STR ? "msrt_string_borrow" : "msrt_bytes_borrow"), &value, 1, fn_val_ty(fn, value));
+    const bool is_bytes = kind == MK_TYPE && fn->cx->module->type_defs.ptr[fn_ty_data(fn, fn_val_ty(fn, value))->id].bytes;
+    if (kind == MK_STR || is_bytes) return fn_runtime_call(fn, fn_rt_name(fn, kind == MK_STR ? "msrt_string_borrow" : "msrt_bytes_borrow"), &value, 1, fn_val_ty(fn, value));
     return fn_drops(fn, fn_val_ty(fn, value)) ? fn_clone(fn, value, fn_val_ty(fn, value)) : value;
   }
   return stored != NULL ? stored_borrow(fn, expr, stored) : expr_until(fn, expr, want, NULL);

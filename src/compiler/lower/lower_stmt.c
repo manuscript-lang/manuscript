@@ -68,14 +68,15 @@ static bool bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bo
   }
   const MirTyData *data = fn_ty_data(fn, fn_val_ty(fn, value));
   if (pattern->kind == MS_P_LIST) {
-    if (data->kind != MK_LIST) return fn_fail(fn, "a list pattern binds a list");
-    const MirValue len = mir_b_list_len(&fn->b, value), names = mir_b_iconst(&fn->b, (int64_t)pattern->u.list.len);
+    MirTy elem_ty = MIR_NONE;
+    if (!mir_ty_is_list(m, fn_val_ty(fn, value), &elem_ty)) return fn_fail(fn, "a list pattern binds a list");
+    const MirValue len = fn_seq_len(fn, value), names = mir_b_iconst(&fn->b, (int64_t)pattern->u.list.len);
     const MirBlock good = lower_branch_fail(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, len, names), false, true);
     (void)fn_rt_cstr2(fn, "msrt_post_destructure", names, len, MIR_VOID);
     fn_unwind_exit(fn);
     mir_b_switch_to(&fn->b, good);
     for (uint32_t at = 0; at < pattern->u.list.len; at++) {
-      const MirValue elem = fn_list_at(fn, false, value, mir_b_iconst(&fn->b, (int64_t)at), data->elem);
+      const MirValue elem = mir_b_load(&fn->b, fn_seq_addr(fn, value, mir_b_iconst(&fn->b, (int64_t)at), elem_ty), elem_ty);
       if (!bind_parts(fn, pattern->u.list.ptr[at], elem, false, NULL, reassignable, false, MS_TY_NONE)) return false;
     }
     return true;
@@ -240,8 +241,11 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
   /* An owner that something stores a borrow of lives in a cell, which is the address the borrow holds. */
   const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && fn_borrow_stored(fn, local);
+  const bool is_record_cell = fn_ty_data(fn, ty)->kind == MK_TYPE && !mir_ty_is_list(fn->cx->module, ty, NULL) &&
+                              !mir_ty_is_map_or_set(fn->cx->module, ty) &&
+                              !fn->cx->module->type_defs.ptr[fn_ty_data(fn, ty)->id].bytes;
   const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->slots != NULL && local < fn->nvars &&
-                       (fn->slots[local].shared != 0 || fn_ty_data(fn, ty)->kind == MK_TYPE);
+                       (fn->slots[local].shared != 0 || is_record_cell);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
     return fn_bind_closing_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), local, bound_ty, value, stmt->u.bind.is_mutable);
   }

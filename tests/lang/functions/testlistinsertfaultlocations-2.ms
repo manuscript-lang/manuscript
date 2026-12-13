@@ -8,4 +8,6 @@ export fn main() Void {
 }
 // expect-exit: 134
 // expect-stderr: List.insert: index must be between 0 and 2, found 3
+// expect-stderr:   at @std/collections/collections.ms:<LINE> in list_index_fault
+// expect-stderr:   at @std/collections/collections.ms:<LINE> in List.insert
 // expect-stderr:   at testlistinsertfaultlocations-2.ms:6 in main

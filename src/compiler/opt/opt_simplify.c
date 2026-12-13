@@ -32,8 +32,6 @@ static void sf_note_def(SfEnv *e, const MirInst *i) {
   if (mir_const_int(i)) { sv->has_const = true; sv->bits = i->imm.i; }
   else if (mir_const_bool(i)) { sv->has_const = true; sv->bits = i->imm.a != 0; }
   else if (i->op == MOP_PtrField) sv->bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
-  else if (i->op == MOP_ListLit) sv->bits = (int64_t)i->nargs;
-  else if (i->op == MOP_ListNew) sv->bits = 0;
   else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)e->m->list_consts.ptr[i->imm.i].count : -1;
   else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
   else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
@@ -142,7 +140,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
       for (int hop = 0; hop < 8; hop++) {
         const SfVal *d = sf_def(e, v);
         if (d == NULL) break;
-        if (d->op == MOP_ListLit || d->op == MOP_ListNew || (d->op == MOP_ConstView && d->bits >= 0)) return sf_set_const(fold, inst, false, d->bits);
+        if (d->op == MOP_ConstView && d->bits >= 0) return sf_set_const(fold, inst, false, d->bits);
         if (d->op == MOP_MoveOut || d->op == MOP_Clone) { v = d->a0; continue; }
         if (d->op == MOP_TypeGet && d->bits >= 0) {
           const SfVal *t = sf_def(e, d->a0);
@@ -552,7 +550,8 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       MirMode mode;
       if (i->res == MIR_NONE || !mir_result_mode(m, f, i, &mode) || mode != MM_MOVE || i->nargs > SD_MAX_ARGS) continue;
       const MirExtern *e = opt_extern_of(m, i);
-      if ((i->op == MOP_AltNew || i->op == MOP_TypeNew || i->op == MOP_Clone || i->op == MOP_ListNew || i->op == MOP_ListLit || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
+      const bool dead_type = i->op == MOP_TypeNew && m->type_defs.ptr[i->imm.a].drop_fn1 == 0;
+      if ((i->op == MOP_AltNew || dead_type || i->op == MOP_Clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
         s.cand[i->res] = true; s.rem++;
       }
     }
@@ -648,7 +647,7 @@ static uint32_t sm_present(const MirModule *m, const MirFunc *f) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
       if (i->op == MOP_Put) mask |= SM_PUT_TAKES;
-      else if (i->op == MOP_AltNew || i->op == MOP_TypeNew || i->op == MOP_Clone || i->op == MOP_ListNew || i->op == MOP_ListLit) mask |= SM_DEAD_OWNED;
+      else if (i->op == MOP_AltNew || i->op == MOP_TypeNew || i->op == MOP_Clone) mask |= SM_DEAD_OWNED;
       else {
         const MirExtern *e = opt_extern_of(m, i);
         if (e != NULL) {

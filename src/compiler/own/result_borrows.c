@@ -304,7 +304,7 @@ static const MsExpr *carrier_of(Pass *p, const MsExpr *e, bool inside) {
     const MsCall *fact = ms_facts_call(p->facts, root->id);
     if (fact == NULL || fact->callee.kind == MS_REF_CASE || ms_own_call_place(p->program, p->facts, root) != MS_PLACE_NONE || ms_own_native_get(p->program, p->facts, root) == MS_NATIVE_GET_MAP) return NULL;
     if (ms_own_is_fn_or_method(fact->callee.kind) && fact->callee.decl.module < p->program->modules.len &&
-        ms_span_is_text(ms_names_span(p->program->names, p->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/runtime/raw.ms")) return NULL;
+        ms_span_is_text(ms_names_span(p->program->names, p->program->modules.ptr[fact->callee.decl.module].id), "@std/internal/runtime/buf.ms")) return NULL;
     return ms_own_fn_returns_ref(&p->program->types, fact->callee_ty) || ((inside || root != e) && classify_call(p, root).mask != 0) ? root : NULL;
   }
   uint32_t local = 0;

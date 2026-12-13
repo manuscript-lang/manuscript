@@ -711,6 +711,8 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   const bool owns = !changes && (fn_drops(fn, rty) || fn_capture_closer(fn, fn_read_type(fn, left), rty, &silent));
   uint32_t slot = MIR_NONE; MirFunc reserved; MirValue *args = NULL;
   LowerFn body = bound_begin(fn, expr, fn_ty, &recv, rty, rty, !changes, false, &slot, &reserved, &args);
+  body.b.func.loc.file = lower_file(cx, target.module);
+  body.b.func.display = cx->module->funcs.ptr[callee].display;
   if (owns && (target.receiver_flags & MS_PARAM_MOVE) != 0) args[0] = mir_b_clone(&body.b, args[0], rty);
   const MirValue result = mir_b_call(&body.b, callee, args, reserved.nparams);
   return finish_bound(fn, slot, &body, &reserved, result, cx->module->funcs.ptr[callee].ret_borrowed, recv, fn_ty, "a bound method could not be built");

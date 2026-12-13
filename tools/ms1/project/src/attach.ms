@@ -407,9 +407,7 @@ export fn attach_packages(project &PackageManifest) Attached! {
 		workspace
 	)
 	wire(wiring, project, "")?
-	return ok(
-		Attached(
-			wiring.scopes, wiring.loaded.sorted((a, b) => a.id.compare(b.id))
-		)
-	)
+	return ok(Attached(
+		wiring.scopes.clone(), wiring.loaded.sorted((a, b) => a.id.compare(b.id))
+	))
 }

@@ -312,7 +312,10 @@ export fn multipart_boundary(content_type &String) String? {
 	media := parsed.get()
 	if not media.essence.starts_with("multipart/") { return null }
 
-	return media.params.get("boundary")
+	found := media.params.get("boundary")
+	if found == null { return null }
+
+	return found.clone()
 }
 
 /*

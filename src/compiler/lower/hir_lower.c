@@ -176,8 +176,7 @@ static bool hir_func_eligible(Lower *cx, const LowerInstance *inst, const MirFun
         break;
       case HRV_MAKE_LIST: {
         const MirTy ty = hir_place_mty(cx, subst, hfn, s.dst);
-        const MirTyData *d = mir_ty_data(cx->module, ty);
-        if (d == NULL || d->kind != MK_LIST) return false;
+        if (!mir_ty_is_list(cx->module, ty, NULL)) return false;
         for (uint32_t i = 0; i < rv.nargs; i++) {
           if (rv.args[i].ast != 0 && ms_facts_conversion(facts, rv.args[i].ast) != NULL) return false;
         }
@@ -366,12 +365,32 @@ static MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_t
   case HRV_CONST_TEXT:
     return hl_emit_text(hl, rv->expr);
   case HRV_MAKE_LIST: {
-    MirValue stack_args[16];
-    MirValue *args = rv->nargs <= 16 ? stack_args : ms_alloc(rv->nargs * sizeof *args);
-    for (uint32_t i = 0; i < rv->nargs; i++) args[i] = hl_load_operand(hl, rv->args[i], true, NULL);
-    const MirValue list = mir_b_emit(hl->b, MOP_ListLit, args, rv->nargs, mir_imm_ty(dst_ty), dst_ty);
-    if (args != stack_args) ms_free(args);
-    return list;
+    MirTy elem = MIR_NONE;
+    (void)mir_ty_is_list(hl->cx->module, dst_ty, &elem);
+    const uint32_t lid = mir_ty_data(hl->cx->module, dst_ty)->id;
+    const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
+    const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
+    const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
+    MirValue opt_ptr = mir_b_opt_none(hl->b, bdef->fields[0].ty);
+    if (rv->nargs > 0) {
+      MirLayouts l; mir_layouts_init(&l, hl->cx->module);
+      const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
+      mir_layouts_free(&l);
+      const MirParam ap = {MIR_INT, (uint8_t)MM_BORROW};
+      const uint32_t alloc_fn = lower_rt_extern(hl->cx, "msrt_alloc", &ap, 1, MIR_PTR, false);
+      const MirValue mem = mir_b_call_rt1(hl->b, alloc_fn, mir_b_iconst(hl->b, stride > 0 ? stride * (int64_t)rv->nargs : 1));
+      const bool drops = mir_needs_drop(hl->cx->module, elem);
+      for (uint32_t i = 0; i < rv->nargs; i++) {
+        const MirValue item = hl_load_operand(hl, rv->args[i], true, NULL);
+        const MirValue slot = i == 0 ? mem : mir_b_emit2(hl->b, MOP_PtrAdd, mem, mir_b_iconst(hl->b, stride * (int64_t)i), mir_imm_none(), MIR_PTR);
+        mir_b_store_or_put(hl->b, slot, item, drops);
+      }
+      opt_ptr = mir_b_opt_some(hl->b, mem, bdef->fields[0].ty);
+    }
+    const MirValue n = mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)rv->nargs), MIR_UINT64);
+    const MirValue bf[3] = {opt_ptr, n, n};
+    const MirValue buf = mir_b_emit(hl->b, MOP_TypeNew, bf, 3, mir_imm_type(bid), buf_ty);
+    return mir_b_emit(hl->b, MOP_TypeNew, &buf, 1, mir_imm_type(lid), dst_ty);
   }
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(hl->facts, rv->ref_id);

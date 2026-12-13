@@ -474,15 +474,17 @@ static void use_call(Builder *b, const MsExpr *expr, const MsCall *call, MsTy ty
         continue;
       }
       const MsIdentity field = member_id(b, MS_ID_FIELD, parent, arg->name, 0);
+      bool matched = false;
       for (size_t slot = 0; slot < def->fields.len; slot++) {
         if (def->fields.ptr[slot].name == arg->name) {
+          matched = true;
           const size_t count = ms_ty_arg_count(types, ty) < def->variables.len ? ms_ty_arg_count(types, ty) : def->variables.len;
           add(b, field, arg->name, b->module, arg->pos.offset, false, false,
               ms_ty_subst(&b->program->types, def->fields.ptr[slot].ty, def->variables.ptr, ms_ty_args(types, ty), count), 0);
         }
       }
-      if (def->fields.len == 0) {
-        /* A native type declares no fields: the label of `Bytes(values: [1])` has the type of what it labels. */
+      if (!matched) {
+        /* A native or synthetic constructor parameter (`List(reserve: n)`, `Bytes(values: [1])`) has the type of what it labels. */
         add(b, field, arg->name, b->module, arg->pos.offset, false, false,
             ms_facts_type(&b->program->modules.ptr[b->module].facts, arg->value->id), 0);
       }

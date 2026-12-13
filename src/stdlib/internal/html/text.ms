@@ -346,7 +346,7 @@ SVG_TAGS := {
 }
 
 export fn svg_tag(name &String) String {
-	return (SVG_TAGS.get(name) or "")
+	return (SVG_TAGS.get(name) or "").clone()
 }
 
 // SVG attribute names that keep mixed case, keyed by their lower-case form.
@@ -381,5 +381,5 @@ SVG_ATTRIBUTES := {
 }
 
 export fn svg_attribute(name &String) String {
-	return (SVG_ATTRIBUTES.get(name) or "")
+	return (SVG_ATTRIBUTES.get(name) or "").clone()
 }

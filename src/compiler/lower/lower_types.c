@@ -34,7 +34,7 @@ static MirTy primitive(MsBuiltin builtin) {
       [MS_BUILTIN_Int16] = MIR_INT16,   [MS_BUILTIN_Int32] = MIR_INT32,   [MS_BUILTIN_UInt8] = MIR_UINT8,
       [MS_BUILTIN_UInt16] = MIR_UINT16, [MS_BUILTIN_UInt32] = MIR_UINT32, [MS_BUILTIN_UInt64] = MIR_UINT64,
       [MS_BUILTIN_Float] = MIR_FLOAT,   [MS_BUILTIN_Float64] = MIR_FLOAT, [MS_BUILTIN_Float32] = MIR_FLOAT32,
-      [MS_BUILTIN_Bool] = MIR_BOOL,     [MS_BUILTIN_String] = MIR_STR,    [MS_BUILTIN_Bytes] = MIR_BYTES,
+      [MS_BUILTIN_Bool] = MIR_BOOL,     [MS_BUILTIN_String] = MIR_STR,
   };
   return (size_t)builtin < MS_BUILTIN_COUNT ? PRIM_TY[builtin] : MIR_VOID;
 }
@@ -158,8 +158,28 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
       }
     }
   }
+  MirTy seq_elem = MIR_NONE, map_key = MIR_NONE, map_val = MIR_NONE, map_slot = MIR_NONE;
+  const bool is_list = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_List) && ms_ty_arg_count(&cx->program->types, ty) == 1;
+  const bool is_map = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Map) && ms_ty_arg_count(&cx->program->types, ty) == 2;
+  const bool is_set = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Set) && ms_ty_arg_count(&cx->program->types, ty) == 1;
+  if (is_list) seq_elem = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
+  if (is_map || is_set) {
+    map_key = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
+    if (is_map) map_val = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[1]);
+    if (def->fields.len > 0) {
+      const LowerSubst subst = def_subst(cx, def, ty);
+      const MsTy table_ty = ms_ty_subst(&cx->program->types, def->fields.ptr[0].ty, subst.vars, subst.args, subst.count);
+      if (ms_ty_arg_count(&cx->program->types, table_ty) >= 1)
+        map_slot = lower_type(cx, NULL, ms_ty_args(&cx->program->types, table_ty)[0]);
+    }
+  }
   MirTypeDef *td = &cx->module->type_defs.ptr[id];
   td->opaque = ms_check_def_opaque(cx->program, def);
+  td->bytes = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Bytes);
+  td->seq_elem1 = is_list ? 1 + seq_elem : 0;
+  td->map_key1 = (is_map || is_set) ? 1 + map_key : 0;
+  td->map_val1 = is_map ? 1 + map_val : 0;
+  td->map_slot1 = (is_map || is_set) && map_slot != MIR_NONE ? 1 + map_slot : 0;
   td->c_struct = ms_check_decl_is_c_struct(decl);
   td->c_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   td->fields = fields;
@@ -178,6 +198,9 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
     td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
+  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0) && ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
+    const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
+    cx->module->type_defs.ptr[id].clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
   }
   return result;
 }
@@ -283,7 +306,6 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   if (c_pointer_type(cx, ty)) return MIR_PTR;
   const char *declared = fn_native_repr(ms_names_span(cx->program->names, ms_ty_row(table, ty)->name));
   const MsSpan repr = declared != NULL ? ms_span_of_text(declared) : (MsSpan){0};
-  if (ms_span_is_text(repr, "bytes_buffer")) return MIR_BYTES;
   const uint32_t size = inline_repr_size(repr);
   if (size != 0) {
     const uint32_t id =
@@ -314,9 +336,6 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   const MsTyKind kind = ms_ty_kind(table, ty);
   if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE)
     return mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
-  if (builtin == MS_BUILTIN_List && kind == MS_TY_TYPE)
-    return mir_ty_list(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
-  if (builtin == MS_BUILTIN_Bytes && kind == MS_TY_NATIVE) return MIR_BYTES;
   if (builtin == MS_BUILTIN_Ref) return mir_ty_ref(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   switch (kind) {
     case MS_TY_PRIMITIVE: return primitive(builtin);
@@ -387,7 +406,8 @@ static bool has_glue(const Lower *cx, MirTy ty) {
 static bool ensure(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
   bool added = false;
-  if (data->kind == MK_LIST) return ensure(cx, data->elem);
+  MirTy seq_elem = MIR_NONE;
+  if (mir_ty_is_list(cx->module, ty, &seq_elem)) added = ensure(cx, seq_elem);
   if (data->is_opt) {
     added = ensure(cx, data->elem);
     data = mir_ty_data(cx->module, ty);
@@ -646,7 +666,12 @@ static void walk_hook_fields(Lower *cx, const MirField *fields, uint32_t count) 
 
 static void walk_hooks(Lower *cx, MirTy ty) {
   const MirTyData *data = mir_ty_data(cx->module, ty);
-  if (data->kind == MK_LIST || data->is_opt) {
+  MirTy seq_elem = MIR_NONE;
+  if (mir_ty_is_list(cx->module, ty, &seq_elem)) {
+    walk_hooks(cx, seq_elem);
+    return;
+  }
+  if (data->is_opt) {
     walk_hooks(cx, data->elem);
     return;
   }

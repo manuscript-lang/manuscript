@@ -1,55 +1,28 @@
-/* runtime/core/list.c: consolidated List, sort, index fault, Bytes, and BytesBuilder natives. */
+/* runtime/core/list.c: shared index faults, distinct/join_fast, and Bytes natives. */
 #include "runtime/core/list.h"
 
 #include "abi/abi.h"
-#include "abi/err_text.h"
 #include "base/alloc.h"
 #include "base/hash.h"
-#include "base/index.h"
 #include "base/search.h"
 #include "base/strbuild.h"
 #include "base/utf8.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/string.h"
-#include "runtime/core/unwind.h"
 
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "msrt_bytes_read_word assumes a little-endian host");
 
-#define INLINE_COPY_BYTES 64
 #define DISTINCT_HASH_THRESHOLD 16
 
 static const MsList empty_list = {0};
 
-/* ---- shared index and list faults ---- */
+/* ---- shared index faults ---- */
 
 void msrt_post_index(int64_t index, int64_t length) {
   ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE,
                  "index %lld out of range for length %lld; use get_or(index, default) to avoid the fault",
                  (long long)index, (long long)length);
-}
-
-void msrt_post_collection_index(const char *op, int64_t length, int64_t index) {
-  if (length == 0)
-    ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index has no valid value for an empty collection, found %lld",
-                   op, (long long)index);
-  else
-    ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index must be between 0 and %lld, found %lld", op,
-                   (long long)(length - 1), (long long)index);
-}
-
-void msrt_post_list_index(int64_t op, int64_t index, int64_t length) {
-  const char *name = op == 0   ? "List.insert"
-                     : op == 1 ? "List.remove"
-                     : op == 3 ? "List.swap"
-                     : op == 4 ? "List.replace"
-                               : "List.set";
-  if (op != 0 && length == 0) {
-    msrt_post_collection_index(name, 0, index);
-    return;
-  }
-  ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE, "%s: index must be between 0 and %lld, found %lld", name,
-                 (long long)(op == 0 ? length : length - 1), (long long)index);
 }
 
 void msrt_post_destructure(int64_t names, int64_t elements) {
@@ -58,200 +31,9 @@ void msrt_post_destructure(int64_t names, int64_t elements) {
                  (long long)names, (long long)elements);
 }
 
-static bool resolve_op(int64_t op, size_t length, int64_t index, bool allow_end, size_t *pos) {
-  size_t dummy = 0, *out = pos != NULL ? pos : &dummy;
-  const bool inside = allow_end ? ms_resolve_insert_index(length, index, out) : ms_resolve_index(length, index, out);
-  if (!inside) msrt_post_list_index(op, index, (int64_t)length);
-  return inside;
-}
-
 static void post_overflow(const char *msg) { ms_fault_post_text(MS_FAULT_KIND_OVERFLOW, msg); }
 
-/* ---- list basics & mutators ---- */
-
-void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
-  if (v->len != 0) ms_stats_copy(0, v->len * d->size);
-  ms_list_clone_desc(v, d, out);
-}
-
-int64_t msrt_list_length(const MsList *v) { return (int64_t)v->len; }
-uint8_t msrt_list_is_empty(const MsList *v) { return v->len == 0; }
-void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e) { ms_list_push(v, d->size, e); }
-void msrt_list_set_check(int64_t length, int64_t index) { (void)resolve_op(2, (size_t)length, index, false, NULL); }
-void msrt_list_replace_check(int64_t length, int64_t index) { (void)resolve_op(4, (size_t)length, index, false, NULL); }
-void msrt_list_insert_check(int64_t length, int64_t index) { (void)resolve_op(0, (size_t)length, index, true, NULL); }
-
-void msrt_list_insert(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e) {
-  size_t pos = 0;
-  if (!resolve_op(0, v->len, index, true, &pos)) return;
-  ms_list_reserve(v, d->size, 1);
-  uint8_t *slot = ms_list_slot(v, d, pos);
-  __builtin_memmove(slot + d->size, slot, (v->len - pos) * d->size);
-  ms_copy_slot(slot, e, d->size);
-  v->len++;
-}
-
-uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out) {
-  if (v->len == 0) return 0;
-  ms_copy_slot(out, ms_list_slot(v, d, --v->len), d->size);
-  return 1;
-}
-
-void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e) {
-  size_t pos = 0;
-  if (!resolve_op(2, v->len, index, false, &pos)) return;
-  uint8_t *slot = ms_list_slot(v, d, pos);
-  if (ms_desc_is_plain(d)) {
-    ms_copy_slot(slot, e, d->size);
-    return;
-  }
-  MsrtScratch old;
-  msrt_scratch_open(&old, d->size);
-  ms_copy_slot(old.ptr, slot, d->size);
-  ms_copy_slot(slot, e, d->size);
-  ms_slot_drop(d, old.ptr);
-  msrt_scratch_close(&old);
-}
-
-void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out) {
-  size_t pos = 0;
-  if (!resolve_op(4, v->len, index, false, &pos)) {
-    __builtin_memset(out, 0, d->size);
-    return;
-  }
-  uint8_t *slot = ms_list_slot(v, d, pos);
-  ms_copy_slot(out, slot, d->size);
-  ms_copy_slot(slot, e, d->size);
-}
-
-void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j) {
-  size_t first = 0, second = 0;
-  if (!resolve_op(3, v->len, i, false, &first) || !resolve_op(3, v->len, j, false, &second) || first == second) return;
-  uint8_t *a = ms_list_slot(v, d, first), *b = ms_list_slot(v, d, second), tmp[INLINE_COPY_BYTES];
-  for (size_t sz = d->size; sz != 0;) {
-    const size_t step = sz < sizeof tmp ? sz : sizeof tmp;
-    __builtin_memcpy(tmp, a, step);
-    __builtin_memcpy(a, b, step);
-    __builtin_memcpy(b, tmp, step);
-    a += step;
-    b += step;
-    sz -= step;
-  }
-}
-
-static bool splice_inside(int64_t length, int64_t start, int64_t count) {
-  if (start >= 0 && start <= length && count >= 0 && count <= length - start) return true;
-  const bool bad_start = start < 0 || start > length;
-  ms_fault_postf(MS_FAULT_KIND_FAULT, "List.splice: %s must be between 0 and %lld, found %lld",
-                 bad_start ? "start" : "delete_count", (long long)(bad_start ? length : length - start),
-                 (long long)(bad_start ? start : count));
-  return false;
-}
-
-static void splice_raw(MsList *v, const MsTypeDesc *d, size_t from, size_t removed, MsList *rep, MsList *taken) {
-  if (taken != NULL) {
-    *taken = empty_list;
-    if (removed != 0) {
-      ms_list_reserve(taken, d->size, removed);
-      __builtin_memcpy(taken->ptr, ms_list_slot(v, d, from), removed * d->size);
-      taken->len = removed;
-    }
-  } else {
-    for (size_t i = from; i < from + removed; i++) ms_slot_drop(d, ms_list_slot(v, d, i));
-  }
-  const size_t rep_len = rep != NULL ? rep->len : 0;
-  size_t new_len = 0;
-  if (!ms_size_add(v->len - removed, rep_len, &new_len)) {
-    post_overflow("list size overflow");
-    return;
-  }
-  if (new_len > v->cap) ms_list_reserve(v, d->size, new_len - v->len);
-  const size_t tail = v->len - from - removed;
-  if (tail != 0)
-    __builtin_memmove(ms_list_slot(v, d, from + rep_len), ms_list_slot(v, d, from + removed), tail * d->size);
-  if (rep_len != 0) __builtin_memcpy(ms_list_slot(v, d, from), rep->ptr, rep_len * d->size);
-  v->len = new_len;
-  if (rep != NULL) ms_list_free(rep);
-}
-
-void msrt_list_remove_take(MsList *v, const MsTypeDesc *d, int64_t index, MsList *taken) {
-  size_t pos = 0;
-  if (!resolve_op(1, v->len, index, false, &pos)) {
-    *taken = empty_list;
-    return;
-  }
-  splice_raw(v, d, pos, 1, NULL, taken);
-}
-
-void msrt_list_remove(MsList *v, const MsTypeDesc *d, int64_t index) {
-  size_t pos = 0;
-  if (resolve_op(1, v->len, index, false, &pos)) splice_raw(v, d, pos, 1, NULL, NULL);
-}
-
-void msrt_list_splice_check(int64_t length, int64_t start, int64_t count) { (void)splice_inside(length, start, count); }
-
-void msrt_list_splice(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *rep) {
-  if (splice_inside((int64_t)v->len, start, count)) splice_raw(v, d, (size_t)start, (size_t)count, rep, NULL);
-}
-
-void msrt_list_splice_take(MsList *v, const MsTypeDesc *d, int64_t start, int64_t count, MsList *rep, MsList *taken) {
-  if (!splice_inside((int64_t)v->len, start, count)) {
-    *taken = empty_list;
-    return;
-  }
-  splice_raw(v, d, (size_t)start, (size_t)count, rep, taken);
-}
-
-void msrt_list_truncate(MsList *v, const MsTypeDesc *d, int64_t length) {
-  if ((uint64_t)length >= v->len) return;
-  if (!ms_desc_drop_is_noop(d))
-    for (size_t i = (size_t)length; i < v->len; i++) ms_slot_drop(d, ms_list_slot(v, d, i));
-  v->len = (size_t)length;
-}
-
-void msrt_list_drain(MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out) {
-  if (start >= 0 && end >= start && (uint64_t)end <= v->len) {
-    splice_raw(v, d, (size_t)start, (size_t)(end - start), NULL, out);
-    return;
-  }
-  ms_fault_postf(MS_FAULT_KIND_FAULT,
-                 "List.drain: start/end must satisfy 0 <= start <= end <= %zu; found start %llu and end %llu", v->len,
-                 (unsigned long long)start, (unsigned long long)end);
-  *out = empty_list;
-}
-
-/* ---- derived lists & string join fast path ---- */
-
-static bool slice_bounds(const MsList *v, int64_t start, int64_t end, MsErr *err, size_t *from, size_t *to) {
-  if (err != NULL) ms_err_set(err, ms_string_empty());
-  if (ms_resolve_bounds(v->len, start, end, from, to)) return true;
-  if (err != NULL) {
-    MsStrBuild msg = ms_strbuild_new();
-    ms_strbuild_printf(&msg,
-                       "slice(%lld, %lld) of a list with %zu items: bounds must satisfy 0 <= start <= end <= length",
-                       (long long)start, (long long)end, v->len);
-    ms_err_set(err, ms_strbuild_finish(&msg));
-  }
-  return false;
-}
-
-uint8_t msrt_list_slice(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out, MsErr *err) {
-  size_t from = 0, to = 0;
-  if (!slice_bounds(v, start, end, err, &from, &to)) return MS_STATUS_OUT_OF_RANGE;
-  const size_t n = to - from;
-  const MsList range = {.ptr = n == 0 ? NULL : ms_list_slot(v, d, from), .len = n, .cap = n};
-  ms_list_clone_desc(&range, d, out);
-  return MS_STATUS_OK;
-}
-
-uint8_t msrt_list_slice_view(const MsList *v, const MsTypeDesc *d, int64_t start, int64_t end, MsList *out,
-                             MsErr *err) {
-  size_t from = 0, to = 0;
-  if (!slice_bounds(v, start, end, err, &from, &to)) return MS_STATUS_OUT_OF_RANGE;
-  const size_t n = to - from;
-  *out = n == 0 ? empty_list : (MsList){.ptr = ms_list_slot(v, d, from), .len = n, .cap = 0};
-  return MS_STATUS_OK;
-}
+/* ---- distinct & string join fast path ---- */
 
 static bool seen_before(MsMap *seen, const MsList *result, const MsTypeDesc *d, const uint8_t *elem) {
   if (seen != NULL) {
@@ -345,28 +127,11 @@ static inline int64_t load_i64(const uint8_t *p, size_t i) {
   return v;
 }
 
-/* ---- Bytes and BytesBuilder natives ---- */
+/* ---- Bytes natives ---- */
 
 void msrt_bytes_copy(const MsBytes *b, MsBytes *out) { *out = ms_bytes_from_span(ms_bytes_span(b)); }
 void msrt_bytes_borrow(const MsBytes *b, MsBytes *out) { *out = ms_bytes_view(ms_bytes_span(b)); }
-const uint8_t *msrt_bytes_data(const MsBytes *b) { return b->ptr; }
-void msrt_bytesbuilder_clear(MsBytes *b) { b->len = 0; }
-void msrt_bytesbuilder_reserve(MsBytes *b, int64_t extra) {
-  if (extra > 0) ms_list_reserve(b, 1, (size_t)extra);
-}
-void msrt_bytesbuilder_append(MsBytes *b, uint8_t value) { ms_list_push(b, 1, &value); }
-void msrt_bytesbuilder_append_bytes(MsBytes *b, const MsBytes *vals) {
-  if (vals->len != 0) __builtin_memcpy(ms_list_extend(b, 1, vals->len), vals->ptr, vals->len);
-}
-void msrt_bytes_builder_with_capacity(int64_t cap, MsBytes *out) {
-  *out = empty_list;
-  if (cap > 0) ms_list_reserve(out, 1, (size_t)cap);
-}
-void msrt_bytesbuilder_build(MsBytes *b, MsBytes *out) {
-  *out = *b;
-  *b = empty_list;
-}
-void msrt_bytesbuilder_drain(MsBytes *b, MsBytes *out) { msrt_bytesbuilder_build(b, out); }
+int64_t msrt_bytes_hash(const MsBytes *b) { return (int64_t)ms_hash_span(ms_bytes_span(b)); }
 
 uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t val, int64_t start, int64_t *out) {
   const size_t from = start > 0 ? (size_t)start : 0;
@@ -392,35 +157,6 @@ int64_t msrt_bytes_find_from(const MsBytes *b, const MsBytes *v, int64_t start, 
 int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
   const size_t at = ms_rfind(b->ptr, b->len, v->ptr, v->len);
   return at == SIZE_MAX ? -1 : (int64_t)at;
-}
-
-static void bytes_view_of(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
-  size_t from = 0, to = 0;
-  if (ms_resolve_bounds(b->len, start, end, &from, &to)) {
-    *out = from == to ? empty_list : ms_bytes_view(ms_span_of(b->ptr + from, to - from));
-    return;
-  }
-  ms_fault_postf(MS_FAULT_KIND_FAULT, "Bytes.view: bounds %lld..%lld are outside a length of %zu", (long long)start,
-                 (long long)end, b->len);
-}
-
-void msrt_bytes_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) { bytes_view_of(b, start, end, out); }
-void msrt_bytesbuilder_view(const MsBytes *b, int64_t start, int64_t end, MsBytes *out) {
-  bytes_view_of(b, start, end, out);
-}
-
-void msrt_bytesbuilder_set(MsBytes *b, int64_t index, int64_t value) {
-  size_t pos = 0;
-  if (!ms_resolve_index(b->len, index, &pos)) {
-    msrt_post_collection_index("BytesBuilder.set", (int64_t)b->len, index);
-    return;
-  }
-  if (value < 0 || value > UINT8_MAX) {
-    ms_fault_postf(MS_FAULT_KIND_FAULT, "BytesBuilder.set: value must be between 0 and 255, found %lld",
-                   (long long)value);
-    return;
-  }
-  b->ptr[pos] = (uint8_t)value;
 }
 
 void msrt_bytes_concat(const MsBytes *a, const MsBytes *b, MsBytes *out) {

@@ -472,7 +472,10 @@ STANDARD_METHODS Map[String, HttpMethod] := {
 // The `HttpMethod` a request line names; a token that is not one of the nine standard
 // methods is `Custom`.
 fn method_of(text String) HttpMethod {
-	return STANDARD_METHODS.get(text) or HttpMethod.Custom(value: text)
+	found := STANDARD_METHODS.get(text)
+	if found != null { return found.clone() }
+
+	return HttpMethod.Custom(value: text)
 }
 
 // The closure the runtime calls for each request: it presents the exchange as an
