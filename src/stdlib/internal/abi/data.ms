@@ -8,7 +8,7 @@ import (
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
 	Regex from "@std/regex.ms",
 
-	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
+	MsRegexFailure, RegexOwner, RegexScratch from "@std/internal/abi/types.ms",
 )
 
 // Native parse bounds; `parse` and `json_reader` build them from `JsonOptions`.
@@ -187,12 +187,20 @@ export extern fn ms_regex_slots(re Regex) UInt
 
 export extern fn ms_regex_group_name(re Regex, group UInt) String
 
-export extern fn ms_regex_scratch(re Regex) RegexScratch
+export extern fn ms_regex_scratch_take(
+	re Regex, var owner &Ptr[RegexOwner]?
+) Ptr[RegexScratch]?
+
+export extern fn ms_regex_scratch_put(
+	owner Ptr[RegexOwner]?, scratch Ptr[RegexScratch]?
+) Void
 
 export extern fn ms_regex_exec(
-	re Regex, scratch RegexScratch, subject Bytes, start UInt
+	re Regex, scratch Ptr[RegexScratch]?, subject Bytes, start UInt
 ) Int
 
-export extern fn ms_regex_offset(scratch RegexScratch, slot UInt) UInt
+export extern fn ms_regex_offset(scratch Ptr[RegexScratch]?, slot UInt) UInt
 
-export extern fn ms_regex_copy_slots(scratch RegexScratch, var slots &List[UInt]) Void
+export extern fn ms_regex_copy_slots(
+	scratch Ptr[RegexScratch]?, var slots &List[UInt]
+) Void

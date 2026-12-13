@@ -92,12 +92,8 @@ _Static_assert(offsetof(MsRegexFailure, offset) == 8 && offsetof(MsRegexFailure,
                    sizeof(MsRegexFailure) == 32,
                "MsRegexFailure layout");
 
-/* The zlib shim (runtime/std/zlib.c). An encoder and a decoder are opaque handles: `extern type ZlibEncoder` and
- * `ZlibDecoder` in stdlib/internal/abi/types.ms, each an MsObj the shim allocates and drops. Formats and flush modes cross
- * as plain integers with these values, which abi/types.ms repeats as ZLIB_*. */
-typedef MsObj MsZlibEncoder;
-typedef MsObj MsZlibDecoder;
-
+/* The zlib shim (runtime/std/zlib.c). Formats and flush modes cross as plain integers with these values, which
+ * abi/types.ms repeats as ZLIB_*. */
 typedef enum MsZlibFormat { MS_ZLIB_GZIP = 0, MS_ZLIB_ZLIB = 1, MS_ZLIB_DEFLATE = 2 } MsZlibFormat;
 
 /* PUSH keeps the stream open, SYNC flushes to a byte boundary, FINISH ends the stream. */
@@ -116,9 +112,8 @@ typedef struct MsH2Field {
 } MsH2Field;
 _Static_assert(offsetof(MsH2Field, value) == 24 && sizeof(MsH2Field) == 48, "MsH2Field layout");
 
-/* The crypto shim (runtime/std/crypto.c). A streaming hasher is an opaque handle (`CryptoHasher` in abi/types.ms). Hash
- * algorithms and AES modes cross as plain integers with these values, which abi/types.ms repeats as HASH_* and AES_*. */
-typedef MsObj MsCryptoHasher;
+/* The crypto shim (runtime/std/crypto.c). Hash algorithms and AES modes cross as plain integers with these values,
+ * which abi/types.ms repeats as HASH_* and AES_*. */
 
 typedef enum MsHashAlg {
   MS_HASH_MD5 = 0,
@@ -169,6 +164,5 @@ _Static_assert(offsetof(MsCertInfo, dns_names) == 48 && offsetof(MsCertInfo, not
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
 
 typedef struct H2Session H2Session;
-typedef MsObj RegexScratch;
 
 #endif

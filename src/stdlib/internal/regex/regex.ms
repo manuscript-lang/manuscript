@@ -2,11 +2,13 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Regex, RegexSpan from "@std/regex.ms",
 
 	ms_regex_compile, ms_regex_copy_slots, ms_regex_exec, ms_regex_group_name,
-	ms_regex_offset, ms_regex_scratch, ms_regex_slots from "@std/internal/abi/data.ms",
-	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
+	ms_regex_offset, ms_regex_scratch_put, ms_regex_scratch_take,
+	ms_regex_slots from "@std/internal/abi/data.ms",
+	MsRegexFailure, RegexOwner, RegexScratch from "@std/internal/abi/types.ms",
 	column_of, duplicate_name, screen_pattern, unclosed_class,
 	unclosed_group from "@std/internal/regex/screen.ms",
 	I64_MAX, NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
@@ -63,8 +65,24 @@ export fn re_compile(pattern &String) Regex! {
 // the cached match-data guard, the empty-match-aware scan step, and the error and
 // budget helpers every public operation uses.
 
+export type MatchScratch {
+	owner Ptr[RegexOwner]?
+	data Ptr[RegexScratch]?
+}
+
+fn move MatchScratch.drop() Void {
+	ms_regex_scratch_put(self.owner, self.data)
+}
+
+export fn ms_regex_scratch(re &Regex) MatchScratch {
+	var owner Ptr[RegexOwner]? = null
+	data := ms_regex_scratch_take(re, owner)
+	return MatchScratch(owner: owner, data: data)
+}
+
 export fn ms_re_has_match(re &Regex, raw &Bytes) Int {
-	return ms_regex_exec(re, ms_regex_scratch(re), raw, 0)
+	scratch := ms_regex_scratch(re)
+	return ms_regex_exec(re, scratch.data, raw, 0)
 }
 
 export fn new_scan() Scan {
@@ -88,15 +106,15 @@ export type Scan {
 
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
 // negative engine status. An empty match directly after the previous match is skipped.
-fn var Scan.step(re &Regex, data &RegexScratch, raw &Bytes) Int {
+fn var Scan.step(re &Regex, data &MatchScratch, raw &Bytes) Int {
 	len := raw.length()
 
 	while self.pos <= len {
-		rc := ms_regex_exec(re, data, raw, self.pos)
+		rc := ms_regex_exec(re, data.data, raw, self.pos)
 		if rc != 1 { return rc }
 
-		s := ms_regex_offset(data, 0)
-		e := ms_regex_offset(data, 1)
+		s := ms_regex_offset(data.data, 0)
+		e := ms_regex_offset(data.data, 1)
 		accept := e != self.pos or s != self.prev_end
 		self.pos = if e == self.pos { char_end(raw, self.pos) } else { e }
 		self.prev_end = e
@@ -250,7 +268,7 @@ export fn re_captures(re &Regex, text &String) List[String] {
 
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
-	ms_regex_copy_slots(data, slots)
+	ms_regex_copy_slots(data.data, slots)
 	return group_texts(text, slots, 0, pair_count)
 }
 
@@ -277,7 +295,7 @@ export fn re_captures_all(
 		if rc < 0 { return engine_error(rc) }
 		if out.length() == limit { return error(limit_exceeded()) }
 
-		ms_regex_copy_slots(data, slots)
+		ms_regex_copy_slots(data.data, slots)
 		out.append(group_texts(text, slots, 0, pair_count))
 	}
 
@@ -292,7 +310,7 @@ export fn re_named_capture_pairs(re &Regex, text &String) List[String] {
 
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
-	ms_regex_copy_slots(data, slots)
+	ms_regex_copy_slots(data.data, slots)
 
 	var out List[String] = []
 
@@ -345,7 +363,7 @@ export fn re_capture_spans(
 	if rc < 0 { return engine_error(rc) }
 
 	var slots = zeros(pair_count * 2)
-	ms_regex_copy_slots(data, slots)
+	ms_regex_copy_slots(data.data, slots)
 	return ok(span_slots(slots, pair_count))
 }
 
@@ -385,7 +403,7 @@ export fn re_capture_all_spans(
 
 // The capture spans of every match, within `budget`.
 fn collect_spans(
-	re &Regex, data &RegexScratch, raw &Bytes, pair_count UInt, var budget &SpanBudget
+	re &Regex, data &MatchScratch, raw &Bytes, pair_count UInt, var budget &SpanBudget
 ) List[List[RegexSpan?]]! {
 	var slots = zeros(pair_count * 2)
 	var out List[List[RegexSpan?]] = []
@@ -397,7 +415,7 @@ fn collect_spans(
 		if rc < 0 { return engine_error(rc) }
 		if not budget.charge(pair_count) { return error(limit_exceeded()) }
 
-		ms_regex_copy_slots(data, slots)
+		ms_regex_copy_slots(data.data, slots)
 		out.append(span_slots(slots, pair_count))
 	}
 
