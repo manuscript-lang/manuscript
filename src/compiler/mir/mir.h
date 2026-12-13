@@ -91,10 +91,6 @@ static inline MirCc mir_cc_negated(MirCc cc) {
   static const MirCc t[] = {MCC_NE, MCC_EQ, MCC_GE, MCC_GT, MCC_LE, MCC_LT, MCC_UGE, MCC_UGT, MCC_ULE, MCC_ULT};
   return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;
 }
-static inline MirCc mir_cc_swapped(MirCc cc) {
-  static const MirCc t[] = {MCC_EQ, MCC_NE, MCC_GT, MCC_GE, MCC_LT, MCC_LE, MCC_UGT, MCC_UGE, MCC_ULT, MCC_ULE};
-  return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;
-}
 static inline MirCc mir_cc_unsigned(MirCc cc) {
   static const MirCc t[] = {MCC_EQ, MCC_NE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE};
   return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;
@@ -133,10 +129,7 @@ MIR_KIND_ENUM(MirVRed, MVR, MIR_VRED_LIST)
 #undef MIR_KIND_ENUM
 
 uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i);
-bool mir_kind_valid(MirOp op, uint32_t kind);
 const char *mir_kind_name(MirOp op, uint32_t kind);
-double mir_fbin_eval(MirFBin kind, double a, double b);
-double mir_fun_eval(MirFUn kind, double a);
 
 enum { MIR_IFACE_TAG_OWNED = 0, MIR_IFACE_TAG_BOX = 1, MIR_IFACE_TAG_VIEW = 2, MIR_IFACE_TAG_MASK = 3 };
 typedef enum MirScopeMark { MSM_CLOSE = 1, MSM_REFILL, MSM_LEND, MSM_DISOWN, MSM_UNPIN } MirScopeMark;
@@ -162,7 +155,6 @@ MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
 static inline MirOp mir_key(const MirInst *inst) {
   return inst->op == MOP_IBin ? (MirOp)(MOP_IAdd + inst->imm.a) : inst->op == MOP_IBinChk ? (MirOp)(MOP_IAddChk + inst->imm.a) : (MirOp)inst->op;
 }
-static inline uint32_t mir_key_effects(MirOp key) { return key >= MOP_IAddChk ? MIR_E_FAULTS : key >= MOP_IAdd ? 0u : (uint32_t)mir_op_info[key].effects; }
 static inline void mir_set_op(MirInst *inst, MirOp op, MirImm imm) {
   if (op >= MOP_IAddChk) { inst->op = MOP_IBinChk; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAddChk)}; }
   else if (op >= MOP_IAdd) { inst->op = MOP_IBin; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAdd)}; }
@@ -174,7 +166,6 @@ static inline bool mir_call_ext(const MirInst *i) { return i->op == MOP_Call && 
 static inline bool mir_call_method(const MirInst *i) { return i->op == MOP_Call && i->imm.tag == MI_METHOD; }
 static inline bool mir_call_ind(const MirInst *i) { return i->op == MOP_Call && i->imm.tag == MI_NONE; }
 static inline bool mir_const_int(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_INT; }
-static inline bool mir_const_float(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_FLOAT; }
 static inline bool mir_const_bool(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_BOOL; }
 static inline bool mir_release_alt(const MirInst *i) { return i->op == MOP_Release && i->imm.tag == MI_ALTMASK; }
 static inline bool mir_word_is(const MirInst *i, MirWord k) { return i->op == MOP_Leaf && i->imm.tag == MI_KIND && i->imm.a == k; }

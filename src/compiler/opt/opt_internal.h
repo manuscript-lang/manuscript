@@ -42,7 +42,6 @@ void opt_sweep_dead(MirFunc *f, bool *const *dead);
 bool opt_imm_eq(const MirImm *a, const MirImm *b);
 bool opt_op_commutative(const MirInst *inst);
 MirTarget opt_target_clone(MirModule *m, const MirTarget *t);
-bool opt_target_eq(const MirTarget *a, const MirTarget *b);
 void opt_term_set_br(MirTerm *t, MirTarget target);
 MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res, MirLoc loc);
 void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out);
