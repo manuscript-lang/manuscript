@@ -77,6 +77,7 @@ bool fn_try_place_changeable(LowerFn *fn, const MsExpr *place) {
 /* Whether `expr` reads through a stored borrow here: what it names lives at the borrow's address, not in the
  * record or list the expression is written on (`fn_stored_place_address`). */
 static bool through_borrow(LowerFn *fn, const MsExpr *expr) {
+  if (fn_conversion(fn, expr, MS_CONV_SHARED_BORROW) != NULL) return true;
   const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
   return read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF;
 }

@@ -231,6 +231,13 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
   case MS_CONV_FUNCTION_VALUE: return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
   case MS_CONV_UINT_INDEX: return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
   case MS_CONV_DEREF: return fn_val_kind(fn, value) == MK_REF ? mir_b_load(&fn->b, value, fn_type(fn, conv->to)) : value;
+  case MS_CONV_SHARED_BORROW: {
+    const MirTyData *sd = fn_ty_data(fn, fn_val_ty(fn, value));
+    const MirTy cell_ty = fn->cx->module->type_defs.ptr[sd->id].fields[0].ty;
+    MirValue cell = fn_emit1(fn, MOP_TypeGet, value, mir_imm_field(sd->id, 0), cell_ty);
+    if (fn_ty_data(fn, cell_ty)->is_opt) cell = mir_b_opt_get(&fn->b, cell, MIR_PTR);
+    return mir_b_load(&fn->b, cell, fn_type(fn, conv->to));
+  }
   default: return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
   }
 }
@@ -243,11 +250,13 @@ const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConve
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop) {
   const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
   if (c == NULL || value == MIR_NONE) return value;
-  const bool chain = c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF;
+  const bool chain = c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF || c->kind == MS_CONV_SHARED_BORROW;
   for (const MsConversion *at = c; at < end && at->node == expr->id && at != stop && value != MIR_NONE && (at == c || chain); at++) value = apply_conversion(fn, expr, at, value);
   return value;
 }
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr) {
+  const MsConversion *s = fn_conversion(fn, expr, MS_CONV_SHARED_BORROW);
+  if (s != NULL) return s->to;
   const MsConversion *c = find_conversion(fn->facts, expr->id);
   if (c == NULL || c->kind != MS_CONV_NARROW) return ms_facts_type(fn->facts, expr->id);
   const MsConversion *r = fn_conversion(fn, expr, MS_CONV_DEREF);

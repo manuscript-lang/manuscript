@@ -787,8 +787,8 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
   const MsConversion *read = fn_conversion(fn, expr, MS_CONV_DEREF);
   if (read != NULL && fn_type(fn, read->from) == to) return expr_until(fn, expr, LW_BORROW, read);
   MirValue addr = MIR_NONE;
-  /* A place that holds a nullable the checker knows is present: the borrow is of what it holds. */
-  const MsConversion *narrow = fn_conversion(fn, expr, MS_CONV_NARROW);
+  /* A narrowed Shared[T]? stored into &T already unboxes through fn_stored_place_address, not mir_b_ptr_alt. */
+  const MsConversion *narrow = fn_conversion(fn, expr, MS_CONV_SHARED_BORROW) != NULL ? NULL : fn_conversion(fn, expr, MS_CONV_NARROW);
   const MirTyData *held = narrow != NULL && expr->kind != MS_E_CALL && expr->kind != MS_E_BINARY ? fn_ty_data(fn, fn_type(fn, narrow->from)) : NULL;
   if (held != NULL && held->is_opt && !fn_ty_data(fn, fn_ty_data(fn, to)->elem)->is_opt && fn_mutable_place_address(fn, expr, true, true, &addr)) {
     addr = mir_b_ptr_alt(&fn->b, addr, held->id, MIR_OPT_SOME, 0);
@@ -813,6 +813,17 @@ static MirValue stored_borrow(LowerFn *fn, const MsExpr *expr, const MsConversio
 }
 
 bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+  const MsConversion *shared = fn_conversion(fn, place, MS_CONV_SHARED_BORROW);
+  if (shared != NULL) {
+    const MirValue held = expr_until(fn, place, LW_BORROW, shared);
+    if (held == MIR_NONE) return false;
+    const MirTyData *sd = fn_ty_data(fn, fn_val_ty(fn, held));
+    const MirTy cell_ty = fn->cx->module->type_defs.ptr[sd->id].fields[0].ty;
+    MirValue cell = fn_emit1(fn, MOP_TypeGet, held, mir_imm_field(sd->id, 0), cell_ty);
+    if (fn_ty_data(fn, cell_ty)->is_opt) cell = mir_b_opt_get(&fn->b, cell, MIR_PTR);
+    *addr = cell;
+    return true;
+  }
   const MsConversion *read = fn_conversion(fn, place, MS_CONV_DEREF);
   if (read != NULL && fn_ty_data(fn, fn_type(fn, read->from))->kind == MK_REF) {
     const MirValue held = expr_until(fn, place, LW_BORROW, read);

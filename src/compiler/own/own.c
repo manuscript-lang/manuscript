@@ -798,7 +798,10 @@ bool ms_own_call_takes_receiver(const MsCheckProgram *p, const MsFacts *facts, c
 
 const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole) {
   for (const MsExpr *at = place; at != NULL;) {
-    if ((whole || at != place) && ms_facts_conversion_of(facts, at->id, MS_CONV_DEREF) != NULL) return at;
+    if ((whole || at != place) &&
+        (ms_facts_conversion_of(facts, at->id, MS_CONV_DEREF) != NULL ||
+         ms_facts_conversion_of(facts, at->id, MS_CONV_SHARED_BORROW) != NULL))
+      return at;
     MsExpr *left = NULL, *idx = NULL;
     if (at->kind == MS_E_MEMBER) at = at->u.member.left;
     else if (ms_expr_index(at, &left, &idx)) at = left;

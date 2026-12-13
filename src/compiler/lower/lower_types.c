@@ -600,13 +600,32 @@ static uint32_t own_hook_method(Lower *cx, MirTy ty, MsHook hook, MirTy *json_tr
   return method;
 }
 
+static uint32_t shared_json_hook(Lower *cx, MirTy inner_ty) {
+  const uint32_t slot = lower_ptr_reserve(cx, "shape.json", 2, MIR_UINT8);
+  MirValue args[2];
+  LowerFn fn = synth_begin(cx, slot, args, 2);
+  /* Shared[T]'s single field `cell` points directly to the inner `T` in the shared block. */
+  const MirValue cell = mir_b_load(&fn.b, args[0], MIR_PTR);
+  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1],
+                                      mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(inner_ty), MIR_PTR), cell, MIR_UINT8);
+  return synth_finish(&fn, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
+}
+
 static bool build_shape_hooks(Lower *cx, MirTy ty, uint32_t *text_slot, uint32_t *json_slot) {
   MirTy tree = MIR_NONE;
   const uint32_t text = own_hook_method(cx, ty, MS_HOOK_TO_STRING, NULL);
   const uint32_t json = own_hook_method(cx, ty, MS_HOOK_TO_JSON, &tree);
-  if (text == MIR_NONE && json == MIR_NONE) return false;
+  const MsTy checked = lower_source_type(cx, ty);
+  uint32_t json_fn = json != MIR_NONE ? json_hook(cx, ty, tree, json) : MIR_NONE;
+  if (json_fn == MIR_NONE && checked != MS_TY_NONE && ms_ty_is(&cx->program->types, checked, MS_BUILTIN_Shared) &&
+      ms_ty_arg_count(&cx->program->types, checked) == 1 &&
+      ms_check_property(cx->program, ms_ty_args(&cx->program->types, checked)[0], MS_PROPERTY_DATA)) {
+    const LowerSubst none = {0};
+    const MirTy inner = lower_type(cx, &none, ms_ty_args(&cx->program->types, checked)[0]);
+    json_fn = shared_json_hook(cx, inner);
+  }
+  if (text == MIR_NONE && json_fn == MIR_NONE) return false;
   const uint32_t text_fn = text != MIR_NONE ? text_hook(cx, ty, text) : MIR_NONE;
-  const uint32_t json_fn = json != MIR_NONE ? json_hook(cx, ty, tree, json) : MIR_NONE;
   *text_slot = text_fn != MIR_NONE ? text_fn + 1 : 0;
   *json_slot = json_fn != MIR_NONE ? json_fn + 1 : 0;
   return true;

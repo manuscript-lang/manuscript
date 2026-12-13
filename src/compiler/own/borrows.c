@@ -228,6 +228,34 @@ static bool changes_c_memory(const Borrows *p, const MsExpr *call, const MsExpr 
          (!is_recv || ms_span_is_text(ms_names_span(p->program->names, call->u.call.callee->u.member.name), "write"));
 }
 
+static const MsExpr *shared_borrow_in(const Borrows *p, const MsExpr *expr) {
+  if (expr == NULL) return NULL;
+  if (ms_facts_conversion_of(p->facts, expr->id, MS_CONV_SHARED_BORROW) != NULL) return expr;
+  MsExpr *left = NULL, *idx = NULL;
+  if (expr->kind == MS_E_MEMBER) return shared_borrow_in(p, expr->u.member.left);
+  if (ms_expr_index(expr, &left, &idx)) return shared_borrow_in(p, left);
+  if (expr->kind == MS_E_PROBE) return shared_borrow_in(p, expr->u.bin.left);
+  if (expr->kind == MS_E_CALL) {
+    const MsCall *fact = ms_facts_call(p->facts, expr->id);
+    if (fact == NULL) return NULL;
+    const MsExpr *recv = ms_own_call_receiver(expr);
+    if (recv != NULL && ms_own_call_borrows(p->program, fact, 0)) {
+      const MsExpr *hit = shared_borrow_in(p, recv);
+      if (hit != NULL) return hit;
+    }
+    for (uint32_t at = 0; at < fact->arg_count; at++) {
+      if (!ms_own_call_borrows(p->program, fact, at) || fact->args[at].source != MS_ARG_WRITTEN) continue;
+      for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
+        const MsExpr *arg = expr->u.call.args.ptr[i].value;
+        if (arg->id != fact->args[at].node.node) continue;
+        const MsExpr *hit = shared_borrow_in(p, arg);
+        if (hit != NULL) return hit;
+      }
+    }
+  }
+  return NULL;
+}
+
 static void note_bind(Borrows *p, const MsStmt *stmt) {
   const MsPattern *pat = stmt->u.bind.pattern; const MsExpr *v = stmt->u.bind.value;
   Source src = {0}; uint32_t b = 0;
@@ -243,6 +271,14 @@ static void note_bind(Borrows *p, const MsStmt *stmt) {
   if (pat != NULL && v != NULL && pat->kind == MS_P_NAME && (v->kind == MS_E_LIST || v->kind == MS_E_MAP) &&
       ms_own_holds_borrows(p->program, p->facts, v) && ms_bind_of(p->facts, pat->id, &b)) { tie_stored(p, b, pat->u.name, pat->pos, v); return; }
   if (pat != NULL && v != NULL && pat->kind == MS_P_NAME && v->kind == MS_E_MEMBER && ms_own_is_copy_expr(p->classes, p->facts, v)) return;
+  const MsExpr *shared_through = stmt->u.bind.is_mutable && pat != NULL && v != NULL ? shared_borrow_in(p, v) : NULL;
+  if (shared_through != NULL) {
+    const MsSpan shared_place = ms_own_place_text(p->source, shared_through);
+    ms_own_reportf(p->program, p->module, pat->pos, MS_CODE(3000, 24),
+                   "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                   ms_own_place_text(p->source, v), shared_place, shared_place);
+    return;
+  }
   if (pat == NULL || v == NULL || !origin_of_arg(p, v, &src)) return;
   if (pat->kind == MS_P_NAME && ms_bind_of(p->facts, pat->id, &b)) {
     if (stmt->u.bind.is_mutable && declared_view_call(p, v, true) && !declares_view(p, v)) note_keep(p, v);
@@ -457,6 +493,13 @@ static void visit_stmt(void *ctx, const MsStmt *s) {
   } else if (s->kind == MS_S_IF && s->u.branch.binding != NULL) {
     const MsExpr *cond = s->u.branch.cond;
     if (s->u.branch.is_mutable && cond != NULL) {
+      const MsExpr *shared_through = shared_borrow_in(p, cond);
+      if (shared_through != NULL) {
+        const MsSpan shared_place = ms_own_place_text(p->source, shared_through);
+        ms_own_reportf(p->program, p->module, s->u.branch.binding->pos, MS_CODE(3000, 24),
+                       "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                       ms_own_place_text(p->source, cond), shared_place, shared_place);
+      }
       const MsExpr *root = ms_own_place_root(cond, NULL);
       const MsRef *ref = ms_own_is_name(root) ? ms_facts_ref(p->facts, root->id) : NULL;
       if (cond->kind != MS_E_PROBE && cond->kind != MS_E_NAME && ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM)) {
@@ -623,7 +666,12 @@ static void reach_owners(Borrows *p, size_t at) {
   }
   if (th.end <= th.pos.offset || th.end > p->source.len) return;
   const MsSpan written = {p->source.ptr + th.pos.offset, th.end - th.pos.offset};
-  if (!known) ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24), "cannot change `%S`: `%S` is a stored borrow of a value that is owned outside this function, so it only reads; change the value through its owner", written, ms_own_place_text(p->source, th.through));
+  if (ms_facts_conversion_of(p->facts, th.through->id, MS_CONV_SHARED_BORROW) != NULL) {
+    const MsSpan shared_place = ms_own_place_text(p->source, th.through);
+    ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24),
+                   "cannot change `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                   written, shared_place, shared_place);
+  } else if (!known) ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24), "cannot change `%S`: `%S` is a stored borrow of a value that is owned outside this function, so it only reads; change the value through its owner", written, ms_own_place_text(p->source, th.through));
   else if (fixed != NULL) ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24), "cannot change `%S`: `%S` is a stored borrow of `%S`, which is not declared `var`", written, ms_own_place_text(p->source, th.through), ms_own_place_text(p->source, ms_own_place_root(fixed, NULL)));
 }
 

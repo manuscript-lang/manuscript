@@ -300,6 +300,20 @@ static void append_same_print_detail(const Body *body, MsStrBuild *out, MsTy act
   ms_check_appendf(p, out, "; these are two different types both named %N: the expected one is declared in %N, the found one is declared in %N", ms_ty_row(&p->types, first)->name, mod_a, mod_b);
 }
 
+bool body_is_assignable(Body *body, MsTy actual, MsTy expected) { return assignable(body, actual, expected); }
+
+MsTy body_shared_inner(const MsTyTable *types, MsTy ty) {
+  return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Shared) && ms_ty_arg_count(types, ty) == 1
+             ? ms_ty_args(types, ty)[0]
+             : MS_TY_NONE;
+}
+
+void body_add_shared_borrow(Body *body, const MsExpr *expr, MsTy from, MsTy to) {
+  if (ms_facts_conversion_of(body->facts, expr->id, MS_CONV_SHARED_BORROW) == NULL) {
+    ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_SHARED_BORROW, from, to});
+  }
+}
+
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context) {
   if (body->quiet || expected == MS_TY_NONE || actual == MS_TY_NONE || assignable(body, actual, expected)) return;
   const bool is_null = body_is_none_type(body, actual);
@@ -308,8 +322,11 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   if (is_null) ms_check_appendf(body->program, &text, "expected %T, found null", expected);
   else ms_check_appendf(body->program, &text, "expected %T, found %T", expected, actual);
   body_context_append(body, context, &text);
+  const MsTy shared_inner = is_null ? MS_TY_NONE : body_shared_inner(&body->program->types, actual);
   if (is_null) ms_check_appendf(body->program, &text, "; null is absent, so it fits only a nullable position: declare the target %T? or give a value", expected);
-  else { append_same_print_detail(body, &text, actual, expected); append_hints(body, &text, actual, expected); }
+  else if (shared_inner != MS_TY_NONE && assignable(body, shared_inner, expected)) {
+    ms_check_appendf(body->program, &text, "; %T is shared: call `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned %T", actual, expected);
+  } else { append_same_print_detail(body, &text, actual, expected); append_hints(body, &text, actual, expected); }
   ms_check_report(body->program, body->module, expr->pos, ms_ty_is(&body->program->types, expected, MS_BUILTIN_Hashable) ? MS_CODE(3021, 0) : MS_CODE(3001, 1), ms_strbuild_finish(&text));
   if (!is_null) attach_fix(body, expr, actual, expected);
 }

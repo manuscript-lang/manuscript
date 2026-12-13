@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot take a consuming method value directly from a Shared value; call `.take()` first",
+        "position": {
+          "file": "shared-move-method-value.ms",
+          "line": 15,
+          "column": 14,
+          "offset": 373
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/shared-move-method-value.ms:15:14: type: cannot take a consuming method value directly from a Shared value; call `.take()` first\n    |\n 15 |     f := cfg.consume_self\n    |              ^\n1 error; fix them and re-run\n"
+    }
+  }
+}
