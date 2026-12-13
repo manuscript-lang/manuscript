@@ -176,7 +176,7 @@ fn check_target(
 		build_args.extend(["--build-type", "ReleaseFast"])
 	}
 
-	built := run(ms.clone(), build_args, RunOptions(timeout: seconds(600))).wait()
+	built := run(ms, build_args, RunOptions(timeout: seconds(600))).wait()
 
 	if built.is_error() or built.get().exit_code != 0 {
 		say(f"fail: {name} did not build\n")
@@ -184,10 +184,7 @@ fn check_target(
 		return
 	}
 
-	now := count(
-		binary.clone(), f"{scratch}/{name}.out", SELF_PATH.contains(name),
-		target[2].clone()
-	)
+	now := count(binary, f"{scratch}/{name}.out", SELF_PATH.contains(name), target[2])
 
 	if now < 0 {
 		say(f"fail: {name} did not run under valgrind\n")
@@ -201,10 +198,10 @@ fn check_target(
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	update := args().contains("--update")
 	path := f"{root}/{COUNTS}"
-	known := committed(path.clone())
+	known := committed(path)
 	scratch := temporary("ms-perf-counts-").get()
 	var gate = Gate(
 		failures: 0,
@@ -212,19 +209,19 @@ fn main() Int {
 		update: update,
 		bound: env("PERF_COUNTS_BOUND", "3").parse_int() or 3,
 	)
-	for target in targets(root.clone()) {
-		check_target(gate, ms.clone(), scratch.path(), target, known)
+	for target in targets(root) {
+		check_target(gate, ms, scratch.path(), target, known)
 	}
 
 	// The CI nightly keeps what it measured, whether or not the gate passed, as the
 	// canonical numbers to refresh the committed file from.
 	measured := env("PERF_COUNTS_OUT", "")
 	if measured != "" {
-		void write_file(measured, gate.report.clone(), true).wait().get()
+		void write_file(measured, gate.report, true).wait().get()
 	}
 
 	if update {
-		void write_file(path, gate.report.clone(), true).wait().get()
+		void write_file(path, gate.report, true).wait().get()
 		say(f"wrote {COUNTS}\n")
 		return 0
 	}

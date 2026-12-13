@@ -276,7 +276,7 @@ fn parse_phase(ms &String, fx &Fixture, work &String) JsonValue {
 	// `fmt --check` parses without loading the standard library, which `check` does for
 	// every file that parses; the parse diagnostics are the same.
 	checked := invoke(
-		ms, fx, ["fmt", fx.entry.clone(), "--check", "--json"], work, "".to_bytes()
+		ms, fx, ["fmt", fx.entry.clone(), "--check", "--json"], work, "".view_bytes()
 	)
 	report := read_report(checked, work)
 	var diagnostics = List[JsonValue]()
@@ -296,7 +296,7 @@ fn parse_phase(ms &String, fx &Fixture, work &String) JsonValue {
 	}
 
 	before := without_header(stripped(read_text(f"{work}/{fx.entry}")))
-	formatted := invoke(ms, fx, ["fmt", fx.entry.clone()], work, "".to_bytes())
+	formatted := invoke(ms, fx, ["fmt", fx.entry.clone()], work, "".view_bytes())
 
 	if formatted.code == 0 {
 		after := without_header(stripped(read_text(f"{work}/{fx.entry}")))
@@ -318,7 +318,7 @@ fn check_phase(ms &String, fx &Fixture, work &String) JsonValue {
 	// output.
 	json_run := invoke(
 		ms, fx, ["check", "--only", "types", fx.entry.clone(), "--json", "--with-text"],
-		work, "".to_bytes()
+		work, "".view_bytes()
 	)
 	report := read_report(json_run, work)
 	var text_code = json_run.code
@@ -331,7 +331,8 @@ fn check_phase(ms &String, fx &Fixture, work &String) JsonValue {
 		stderr = string_member(text, "stderr")
 	} else {
 		plain := invoke(
-			ms, fx, ["check", "--only", "types", fx.entry.clone()], work, "".to_bytes()
+			ms, fx, ["check", "--only", "types", fx.entry.clone()], work,
+			"".view_bytes()
 		)
 		text_code = plain.code
 		stdout = normalize_text(plain.stdout, work)
@@ -374,7 +375,7 @@ fn run_phase(ms &String, fx &Fixture, work, build_type &String) JsonValue {
 		args.extend(fx.args)
 	}
 
-	out := invoke(ms, fx, args, work, fx.stdin.clone())
+	out := invoke(ms, fx, args, work, fx.stdin)
 	var fields = Map[String, JsonValue]()
 	process_fields(fields, out)
 	fields.add("stdout", text_value(normalize_text(out.stdout, work)))
@@ -429,7 +430,7 @@ fn test_phase(ms &String, fx &Fixture, work, build_type &String) JsonValue {
 		args.extend(fx.args)
 	}
 
-	out := invoke(ms, fx, args, work, fx.stdin.clone())
+	out := invoke(ms, fx, args, work, fx.stdin)
 
 	// The structured `fault` beside a failure text, and the durations, are not
 	// recorded.
@@ -455,12 +456,12 @@ export fn observe(ms &String, fx &Fixture, build_type &String) JsonValue {
 	// ms prints the resolved path (macOS temporary directories sit behind /var ->
 	// /private/var), so <DIR> must name that.
 	work := canonicalize(f"{scratch.path()}/w").get()
-	materialize(fx, work.clone())
-	if fx.phase == "parse" { return parse_phase(ms, fx, work.clone()) }
-	if fx.phase == "check" { return check_phase(ms, fx, work.clone()) }
-	if fx.phase == "run" { return run_phase(ms, fx, work.clone(), build_type) }
+	materialize(fx, work)
+	if fx.phase == "parse" { return parse_phase(ms, fx, work) }
+	if fx.phase == "check" { return check_phase(ms, fx, work) }
+	if fx.phase == "run" { return run_phase(ms, fx, work, build_type) }
 
-	return test_phase(ms, fx, work.clone(), build_type)
+	return test_phase(ms, fx, work, build_type)
 }
 
 export fn same(left, right &JsonValue) Bool {

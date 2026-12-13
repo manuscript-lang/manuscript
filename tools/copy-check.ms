@@ -63,7 +63,7 @@ type Tally {
 fn sweep(
 	var tally &Tally, ms, f &String, command &List[String], env &Map[String, String]
 ) Void {
-	out := run(ms.clone(), command, RunOptions(timeout: seconds(120), env: env.clone())).wait()
+	out := run(ms, command, RunOptions(timeout: seconds(120), env: env.clone())).wait()
 
 	if out.is_error() {
 		tally.failing += 1
@@ -94,7 +94,7 @@ fn sweep(
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	scratch := temporary("ms-copy-").get()
 	binary := f"{scratch.path()}/program"
 	var env = Map[String, String]()
@@ -104,7 +104,7 @@ fn main() Int {
 
 	for f in files_to_sweep() {
 		absolute := f"{root}/{f}"
-		source := read_file(absolute.clone()).wait().get().decode_utf8() or ""
+		source := read_file(absolute).wait().get().decode_utf8() or ""
 		command := command_for(source, absolute, binary)
 		if command.is_empty() { continue }
 

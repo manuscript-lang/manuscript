@@ -56,7 +56,7 @@ fn BigRat.divide(other &BigRat) BigRat! {
 
 // Returns `1 / self`; zero returns EINVAL.
 fn BigRat.invert() BigRat! {
-	return rat(self.den.clone(), self.num.clone())
+	return rat(self.den, self.num)
 }
 
 // Returns the same magnitude with the opposite sign; zero stays zero.
@@ -217,7 +217,7 @@ export fn rat_of_binary(mantissa &BigInt, exponent Int) BigRat {
 	if exponent >= 0 {
 		return BigRat(num: shl(mantissa, exponent), den: big_int_of_int(1))
 	}
-	return reduced(mantissa.clone(), shl(big_int_of_int(1), -exponent))
+	return reduced(mantissa, shl(big_int_of_int(1), -exponent))
 }
 
 fn parse_digits(text &String) BigInt! {

@@ -232,7 +232,7 @@ fn comma_list_has(line, want &Bytes) Bool {
 
 	while j <= n {
 		if j == n or line.get(j) == b',' {
-			if trim_blanks(line.view(start, j).clone()) == want { return true }
+			if trim_blanks(line.view(start, j)) == want { return true }
 
 			start = j + 1
 		}
@@ -601,7 +601,7 @@ fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	name_bytes := line.view(0, colon)
 	if not header_valid_name(name_bytes) { return false }
 
-	val_bytes := trim_blanks(line.view(colon + 1, line.length()).clone())
+	val_bytes := trim_blanks(line.view(colon + 1, line.length()))
 	if not header_valid_text(val_bytes) { return false }
 
 	name_str := name_bytes.decode_utf8() or ""

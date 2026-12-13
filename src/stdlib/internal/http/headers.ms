@@ -282,7 +282,7 @@ fn parse_raw_http(text &String) HttpUrl? {
 
 	raw := text.view_bytes()
 	path_start := authority_end(raw, sep + 3, raw.length())
-	head := parse_url(text.view(0, path_start).clone())
+	head := parse_url(text.view(0, path_start))
 	if not head.is_ok() { return null }
 
 	u := head.get()

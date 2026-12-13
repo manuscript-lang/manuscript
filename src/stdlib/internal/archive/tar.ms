@@ -370,7 +370,7 @@ fn pax_span(s &Bytes, at UInt) PaxSpan! {
 // The decimal length of the record at `s[at]`, whose length field ends at `space`: at
 // least the length field and a minimal body, and within the rest of `s`.
 fn pax_length(s &Bytes, at, space UInt) UInt! {
-	n := parse_dec(s.view(at, space).clone())?.to_uint64() or 0
+	n := parse_dec(s.view(at, space))?.to_uint64() or 0
 	if n < 5 or n > s.length() - at or n < space - at + 1 {
 		return error(invalid_data())
 	}
@@ -432,7 +432,7 @@ fn parse_pax_time(s &Bytes) Bool {
 		}
 	}
 
-	if parse_dec(s.view(0, dot).clone()).is_error() { return false }
+	if parse_dec(s.view(0, dot)).is_error() { return false }
 
 	for i in (dot + 1)..s.length() {
 		ch := s.get(i).to_int()
@@ -584,7 +584,7 @@ fn read_pax(
 	var pending &Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
-	records := parse_pax(data.view(bstart, bstart + declared).clone())?
+	records := parse_pax(data.view(bstart, bstart + declared))?
 	pending.pax = if item.kind == TarType.PaxHeader { records.clone() } else { null }
 	if item.kind != TarType.PaxGlobal { return ok(false) }
 	if not merge_pax(item, records) { return error(invalid_data()) }

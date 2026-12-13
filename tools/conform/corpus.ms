@@ -293,16 +293,14 @@ export fn under_project(id &String, projects &List[String]) Bool {
 // files, or a single file with the support/ directory beside it.
 export fn materialize(fx &Fixture, work &String) Void {
 	if fx.is_dir {
-		void copy(
-			fx.path.clone(), work.clone(), CopyOptions(recursive: true, replace: true)
-		).get()
+		void copy(fx.path, work, CopyOptions(recursive: true, replace: true)).get()
 		for name in ["conform.meta", "expected.json", "conform.stdin"] {
 			void remove(f"{work}/{name}")
 		}
 		return
 	}
 
-	void copy(fx.path.clone(), f"{work}/{fx.entry}").get()
+	void copy(fx.path, f"{work}/{fx.entry}").get()
 
 	support := f"{fx.path.slice(0, parent_length(fx.path))}/support"
 	if access(support, 0).is_ok() {

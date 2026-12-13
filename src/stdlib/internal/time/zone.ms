@@ -519,7 +519,7 @@ fn tz_host_zone(spec &String) Zone {
 	if text.starts_with(":") { text = text.view(1, text.length()).clone() }
 	if zone := named(text) { return zone }
 
-	footer := parse_rule(text.to_bytes())
+	footer := parse_rule(text.view_bytes())
 	if footer != null { return rule_zone(footer) }
 
 	return plain_zone(ZoneKind.Utc, "UTC", 0)

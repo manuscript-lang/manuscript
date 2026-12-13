@@ -164,8 +164,8 @@ fn examples_of(path, text &String, var problems &List[String]) List[Example] {
 			continue
 		}
 
-		var example = example_at(path, lines.clone(), at, commented, problems)
-		close := fence_end(lines.clone(), at + 1, commented)
+		var example = example_at(path, lines, at, commented, problems)
+		close := fence_end(lines, at + 1, commented)
 		body := lines.drop(at + 1).take(close - at - 1).map(
 			row => raw_line(row, commented)
 		)
@@ -277,7 +277,7 @@ fn ms_run(ms, command, path &String) Outcome {
 		[command.clone(), path.clone()]
 	}
 	opts := RunOptions(timeout: seconds(120), env: Map[String, String]())
-	if out := run(ms.clone(), args, opts).wait() {
+	if out := run(ms, args, opts).wait() {
 		return Outcome(
 			code: out.exit_code,
 			text: (out.stdout.decode_utf8() or "") + (out.stderr.decode_utf8() or "")
@@ -293,14 +293,14 @@ fn ms_run(ms, command, path &String) Outcome {
 fn check_snippet(ms, scratch &String, e &Example, n Int) Outcome {
 	if not e.typed {
 		path := f"{scratch}/e{n}.ms"
-		void write_file(path.clone(), fragment_source(e, false)).wait().get()
+		void write_file(path, fragment_source(e, false)).wait().get()
 
 		whole := ms_run(ms, "check", path)
 		if not whole.text.contains("parse:") { return whole }
 	}
 
 	wrapped_path := f"{scratch}/e{n}w.ms"
-	void write_file(wrapped_path.clone(), fragment_source(e, true)).wait().get()
+	void write_file(wrapped_path, fragment_source(e, true)).wait().get()
 
 	wrapped := ms_run(ms, "check", wrapped_path)
 	if wrapped.code != 0 and real_errors(wrapped.text).is_empty() {
@@ -322,7 +322,7 @@ fn fragment_verdict(ms, scratch &String, e &Example, n Int) String {
 // The reason an example marked `error` is stale, or empty.
 fn error_verdict(ms, scratch &String, e &Example, n Int) String {
 	path := f"{scratch}/e{n}.ms"
-	void write_file(path.clone(), e.code).wait().get()
+	void write_file(path, e.code).wait().get()
 
 	result := if e.snippet {
 		check_snippet(ms, scratch, e, n)
@@ -350,7 +350,7 @@ fn verdict(ms, scratch &String, e &Example, n Int) String {
 	}
 
 	path := f"{scratch}/e{n}.ms"
-	void write_file(path.clone(), e.code).wait().get()
+	void write_file(path, e.code).wait().get()
 
 	result := ms_run(ms, command, path)
 	if result.code == 0 { return "" }
@@ -378,7 +378,7 @@ fn files_to_scan() List[String] {
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	files := files_to_scan()
 
 	if files.is_empty() {
@@ -391,7 +391,7 @@ fn main() Int {
 	var count = 0
 
 	for f in files {
-		bytes := read_file(f.clone()).wait()
+		bytes := read_file(f).wait()
 		if bytes.is_error() { continue }
 
 		text := (bytes.get().decode_utf8() or "").replace("\r\n", "\n")
@@ -399,7 +399,7 @@ fn main() Int {
 		for e in examples_of(f, text, problems) {
 			count += 1
 
-			why := verdict(ms.clone(), scratch.path(), e.clone(), count)
+			why := verdict(ms, scratch.path(), e, count)
 			if why != "" {
 				problems.append(f"{e.file}:{e.line}: [{e.mode}] {why}")
 			}

@@ -190,13 +190,13 @@ fn orphan_problems(corpus &String, sidecars &List[String]) List[String] {
 // Problems with fixture metadata and expectation files, one per line.
 fn lint_command(corpus &String) Int {
 	everything := select(corpus, filter_of(parse_args([])))
-	var problems = duplicate_problems(everything.clone())
+	var problems = duplicate_problems(everything)
 	for fx in everything {
-		problems.extend(fixture_problems(fx.clone()))
+		problems.extend(fixture_problems(fx))
 	}
 
 	known_ids := everything.map(fx => fx.id.clone())
-	for id in candidate_ids(corpus.clone()).filter(id => not known_ids.contains(id)) {
+	for id in candidate_ids(corpus).filter(id => not known_ids.contains(id)) {
 		problems.append(f"{id}: no usable `// conform: phase=` header")
 	}
 
@@ -255,7 +255,7 @@ fn retag_one(fx &Fixture) Bool {
 
 fn retag_command(corpus &String) Int {
 	changed := select(corpus, filter_of(parse_args([]))).filter(
-		fx => retag_one(fx.clone())
+		fx => retag_one(fx)
 	).length()
 	print(f"{changed} fixtures retagged")
 	return 0
@@ -295,7 +295,7 @@ fn run_command(command, root, corpus &String, filter &Filter, args &Args) Int {
 
 fn main() Int {
 	words := args().map(word => word.clone())
-	stop := parse_command(words.clone())
+	stop := parse_command(words)
 	if stop != null { return stop }
 
 	args := parse_args(words.drop(1))

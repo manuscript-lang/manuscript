@@ -209,7 +209,7 @@ fn chosen_fixtures(root &String) List[List[String]] {
 
 	while index < paths.length() {
 		text := (read_file(paths[index]).wait().get().decode_utf8() or "").clone()
-		if is_plain(text.clone()) {
+		if is_plain(text) {
 			chosen.append([paths[index].clone(), text])
 		}
 		index += every()
@@ -228,9 +228,9 @@ fn lsp_input(root &String, chosen &List[List[String]]) String {
 	))
 
 	for entry in chosen {
-		encoded := stringify(entry[1].clone())
+		encoded := stringify(entry[1])
 		quoted := if encoded.is_ok() { encoded.get().clone() } else { "\"\"" }
-		uri := file_uri(entry[0].clone())
+		uri := file_uri(entry[0])
 		parts.append(lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
 			+ uri
@@ -268,15 +268,11 @@ fn differences(name &String, expected &Reference, got &List[String]?) List[Strin
 
 fn main() Int {
 	root := working_directory().get().clone()
-	ms := tool_ms(root.clone())
-	chosen := chosen_fixtures(root.clone())
+	ms := tool_ms(root)
+	chosen := chosen_fixtures(root)
 	finished := run(
-		ms.clone(),
-		["lsp"],
-		RunOptions(
-			input: lsp_input(root.clone(), chosen.clone()).to_bytes(),
-			timeout: seconds(600)
-		),
+		ms, ["lsp"],
+		RunOptions(input: lsp_input(root, chosen).to_bytes(), timeout: seconds(600))
 	).wait()
 
 	if not finished.is_ok() {
@@ -288,10 +284,8 @@ fn main() Int {
 	var failed UInt = 0
 
 	for entry in chosen {
-		expected := reference_of(ms.clone(), entry[0].clone(), entry[1].clone())
-		found := differences(
-			entry[0].clone(), expected, published.get(file_uri(entry[0].clone()))
-		)
+		expected := reference_of(ms, entry[0], entry[1])
+		found := differences(entry[0], expected, published.get(file_uri(entry[0])))
 		for line in found { print(line) }
 		failed += found.length()
 	}

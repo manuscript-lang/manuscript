@@ -69,7 +69,7 @@ fn introduction(path &String) String {
 		return "Names available in every module; no import required.\n\n"
 	}
 
-	import_line := f"Import other names with `import Name from {quote(path.clone())}`.\n\n"
+	import_line := f"Import other names with `import Name from {quote(path)}`.\n\n"
 	if path == "@std/core.ms" {
 		return f"`Error`, `nullable`, `Result`, `Equal`, `Comparable`, and `Hashable` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}"
 	}
@@ -77,7 +77,7 @@ fn introduction(path &String) String {
 		return f"`List`, `Map`, `Set`, `ListEntry`, and `MapEntry` are prelude declarations; explicit imports of them are rejected.\n\n{import_line}"
 	}
 	if path.starts_with("@std/") {
-		return f"Import each required symbol with `import Name from {quote(path.clone())}`.\n\n"
+		return f"Import each required symbol with `import Name from {quote(path)}`.\n\n"
 	}
 
 	return ""
@@ -90,10 +90,10 @@ fn member_title(d &Declaration, m &Member) String {
 
 // One module as Markdown; `site` tags each heading with its kind for the book.
 fn render(module &Module, site Bool) String {
-	var b = f"# {module.path}\n\n{introduction(module.path.clone())}"
+	var b = f"# {module.path}\n\n{introduction(module.path)}"
 
 	for d in module.declarations {
-		kind := kind_label(d.clone())
+		kind := kind_label(d)
 
 		if site {
 			b += f"## {d.name} \{data-api-kind={quote(kind)}\}\n\n"
@@ -112,7 +112,7 @@ fn render(module &Module, site Bool) String {
 		for m in d.members {
 			if m.doc.trim() == "" { continue }
 
-			b += f"### {member_title(d.clone(), m.clone())}\n\n{m.doc}\n\n```manuscript\n{m.signature}\n```\n\n"
+			b += f"### {member_title(d, m)}\n\n{m.doc}\n\n```manuscript\n{m.signature}\n```\n\n"
 		}
 	}
 
@@ -122,7 +122,7 @@ fn render(module &Module, site Bool) String {
 fn full_markdown(modules &List[Module]) String {
 	var b = "# Manuscript implemented standard library\n\nGenerated from the bundled standard-library declarations.\n\n"
 	for module in modules {
-		b += render(module.clone(), false)
+		b += render(module, false)
 	}
 	return b
 }
@@ -208,8 +208,8 @@ fn add_directories(var tree &Tree, parts &List[String]) String {
 		directory := if parent == "" { part.clone() } else { f"{parent}/{part}" }
 
 		if not tree.directories.contains(directory) {
-			tree.link(parent.clone(), f"- [{part}/]({part}/_index.md)\n")
-			tree.directories[directory.clone()] = f"+++\ntitle = {quote(part.clone())}\nurl = \"/standard-library/reference/tree/{directory}/\"\n+++\n\n# {directory}/\n\n"
+			tree.link(parent, f"- [{part}/]({part}/_index.md)\n")
+			tree.directories[directory.clone()] = f"+++\ntitle = {quote(part)}\nurl = \"/standard-library/reference/tree/{directory}/\"\n+++\n\n# {directory}/\n\n"
 			tree.directory_order.append(directory.clone())
 		}
 
@@ -240,9 +240,9 @@ fn site_tree(modules &List[Module]) Tree {
 			path = path.slice(0, path.length() - 3).clone()
 		}
 
-		title := last_part(source_path.clone())
-		source := source_of(module.path.clone(), source_path.clone())
-		old := old_stem(module.path.clone())
+		title := last_part(source_path)
+		source := source_of(module.path, source_path)
+		old := old_stem(module.path)
 		aliases := if old != path {
 			f"aliases = [\"/standard-library/reference/{old}/\"]\n"
 		} else {
@@ -252,11 +252,11 @@ fn site_tree(modules &List[Module]) Tree {
 			tree.files,
 			tree.order,
 			f"{base}/{source_path}.md",
-			f"+++\ntitle = {quote(title.clone())}\nslug = {quote(last_part(path.clone()))}\nedit_source = {quote(source)}\n{aliases}+++\n\n{render(module.clone(), true)}",
+			f"+++\ntitle = {quote(title)}\nslug = {quote(last_part(path))}\nedit_source = {quote(source)}\n{aliases}+++\n\n{render(module, true)}",
 		)
 
 		parent := add_directories(tree, path.split("/"))
-		tree.link(parent.clone(), f"- [{title}]({title}.md)\n")
+		tree.link(parent, f"- [{title}]({title}.md)\n")
 	}
 
 	for directory in tree.directory_order {
@@ -304,9 +304,7 @@ fn is_lower(c &String) Bool {
 }
 
 fn is_word(c &String) Bool {
-	return (
-		is_upper(c.clone()) or is_lower(c.clone()) or (c >= "0" and c <= "9") or c > "~"
-	)
+	return (is_upper(c) or is_lower(c) or (c >= "0" and c <= "9") or c > "~")
 }
 
 // Lowercase words of prose, camel-case names and snake_case names.
@@ -316,12 +314,12 @@ fn description_words(text &String) List[String] {
 	var previous = ""
 
 	for c in text.chars() {
-		if is_upper(c.clone()) and is_lower(previous.clone()) and current != "" {
+		if is_upper(c) and is_lower(previous) and current != "" {
 			words.append(current.clone())
 			current = ""
 		}
 
-		if is_word(c.clone()) {
+		if is_word(c) {
 			current += c.lower()
 		} else if current != "" {
 			words.append(current.clone())
@@ -372,7 +370,7 @@ fn description_problem(entry &Entry, doc &String) String {
 		if trimmed.starts_with(placeholder) { return "placeholder description" }
 	}
 
-	words := description_words(raw.clone())
+	words := description_words(raw)
 	if words.length() < 4 { return "description is too terse to state a contract" }
 	if only_restates(entry, words) {
 		return "description only restates the API name or kind"
@@ -383,7 +381,7 @@ fn description_problem(entry &Entry, doc &String) String {
 
 // `draft` with its description judged against `doc`.
 fn judged(draft &Entry, doc &String) Entry {
-	problem := description_problem(draft.clone(), doc)
+	problem := description_problem(draft, doc)
 	return Entry(
 		module: draft.module.clone(), declaration: draft.declaration.clone(),
 		kind: draft.kind.clone(), name: draft.name.clone(),
@@ -405,20 +403,14 @@ fn inventory(modules &List[Module]) List[Entry] {
 
 	for module in modules {
 		for d in module.declarations {
-			entries.append(judged(
-				draft_of(
-					module.path.clone(), d.name.clone(), "declaration", d.name.clone(),
-					""
-				),
-				d.doc.clone(),
-			))
+			entries.append(
+				judged(
+					draft_of(module.path, d.name, "declaration", d.name, ""), d.doc
+				)
+			)
 			for m in d.members {
 				entries.append(judged(
-					draft_of(
-						module.path.clone(), d.name.clone(), m.kind.clone(),
-						m.name.clone(), m.contract.clone()
-					),
-					m.doc.clone(),
+					draft_of(module.path, d.name, m.kind, m.name, m.contract), m.doc
 				))
 			}
 		}
@@ -442,7 +434,7 @@ fn check_descriptions(entries &List[Entry]) List[String] {
 	for e in entries {
 		if e.qualified { continue }
 
-		key := description_key(e.clone())
+		key := description_key(e)
 		problems.append(
 			f"{key}: {e.problem}; describe observable behavior, units, defaults, errors or ownership"
 		)
@@ -483,15 +475,15 @@ fn coverage_of(entries &List[Entry]) Coverage {
 }
 
 fn coverage_row(e &Entry) String {
-	var row = f"    \{\n      \"module\": {quote(e.module.clone())},\n      \"declaration\": {quote(e.declaration.clone())},\n      \"kind\": {quote(e.kind.clone())},\n      \"name\": {quote(e.name.clone())}"
-	if e.contract != "" { row += f",\n      \"contract\": {quote(e.contract.clone())}" }
+	var row = f"    \{\n      \"module\": {quote(e.module)},\n      \"declaration\": {quote(e.declaration)},\n      \"kind\": {quote(e.kind)},\n      \"name\": {quote(e.name)}"
+	if e.contract != "" { row += f",\n      \"contract\": {quote(e.contract)}" }
 	row += f",\n      \"described\": {flag(e.described)},\n      \"qualified\": {flag(e.qualified)}"
-	if e.problem != "" { row += f",\n      \"problem\": {quote(e.problem.clone())}" }
+	if e.problem != "" { row += f",\n      \"problem\": {quote(e.problem)}" }
 	return f"{row}\n    \}"
 }
 
 fn coverage_json(entries &List[Entry]) String {
-	c := coverage_of(entries.clone())
+	c := coverage_of(entries)
 	prelude := entries.any(e => e.module == "prelude")
 	listing := entries.map(e => coverage_row(e)).join(",\n")
 	return f"\{\n  \"format\": 1,\n  \"includes_prelude_aliases\": {flag(prelude)},\n  \"declarations\": {c.declarations.total},\n  \"described_declarations\": {c.declarations.described},\n  \"members\": {c.members.total},\n  \"described_members\": {c.members.described},\n  \"qualified_declarations\": {c.declarations.qualified},\n  \"qualified_members\": {c.members.qualified},\n  \"entries\": [\n{listing}\n  ]\n\}\n"
@@ -507,7 +499,7 @@ fn parent_of(path &String) String {
 }
 
 fn write_text(path, text &String) Void! {
-	folder := parent_of(path.clone())
+	folder := parent_of(path)
 	if folder != "" { create_directory(folder, recursive: true)? }
 	write_file(path, text, replace: true).wait()?
 }
@@ -555,7 +547,7 @@ fn options_of(words &List[String]) Options! {
 
 // Prints the coverage summary and fails when an entry lacks a qualified description.
 fn report_descriptions(entries &List[Entry]) Void! {
-	c := coverage_of(entries.clone())
+	c := coverage_of(entries)
 	note(
 		f"API descriptions: {c.declarations.described}/{c.declarations.total} declarations, {c.members.described}/{c.members.total} members (including prelude aliases)"
 	)
@@ -563,7 +555,7 @@ fn report_descriptions(entries &List[Entry]) Void! {
 		f"Description quality: {c.declarations.qualified}/{c.declarations.total} declarations, {c.members.qualified}/{c.members.total} members pass structural checks; semantic review remains required"
 	)
 
-	problems := check_descriptions(entries.clone())
+	problems := check_descriptions(entries)
 	if problems.is_empty() { return ok(void) }
 
 	for problem in problems {
@@ -576,36 +568,36 @@ fn report_descriptions(entries &List[Entry]) Void! {
 fn write_coverage(o &Options, entries &List[Entry]) Void! {
 	if o.coverage == "" { return ok(void) }
 
-	write_text(o.coverage.clone(), coverage_json(entries))?
+	write_text(o.coverage, coverage_json(entries))?
 }
 
 // Rebuilds the book Markdown, a tree disposable so that removed routes are retired.
 fn write_site(o &Options, modules &List[Module], entries &List[Entry]) Void! {
-	if not o.downloads and exists(o.artifacts.clone()).get_or(false) {
-		remove(o.artifacts.clone(), recursive: true)?
+	if not o.downloads and exists(o.artifacts).get_or(false) {
+		remove(o.artifacts, recursive: true)?
 	}
 
 	// A report inside the retired tree is written again.
-	if o.coverage != "" and not exists(o.coverage.clone()).get_or(false) {
-		write_coverage(o, entries.clone())?
+	if o.coverage != "" and not exists(o.coverage).get_or(false) {
+		write_coverage(o, entries)?
 	}
 	if o.downloads { return ok(void) }
 
-	tree := site_tree(modules.clone())
+	tree := site_tree(modules)
 	for path in tree.order {
-		write_text(f"{o.artifacts}/{path}", tree.files.get_or(path, "").clone())?
+		write_text(f"{o.artifacts}/{path}", tree.files.get_or(path, ""))?
 	}
 }
 
 // The whole standard library as one Markdown file and as the JSON snapshot.
 fn write_downloads(o &Options, modules &List[Module], snapshot_text &String) Void! {
-	write_text(f"{o.static_dir}/stdlib.md", full_markdown(modules.clone()))?
+	write_text(f"{o.static_dir}/stdlib.md", full_markdown(modules))?
 	write_text(f"{o.static_dir}/stdlib.json", snapshot_text)?
 }
 
 // The JSON that `ms dev doc` prints.
 fn doc_snapshot(ms &String) String! {
-	ran := run(ms.clone(), ["dev", "doc"]).wait()?
+	ran := run(ms, ["dev", "doc"]).wait()?
 	if ran.exit_code != 0 { return error(Error(f"{ms} doc failed")) }
 
 	return ok((ran.stdout.decode_utf8() or "").clone())
@@ -613,14 +605,14 @@ fn doc_snapshot(ms &String) String! {
 
 fn generate(ms &String, o &Options) Void! {
 	snapshot_text := doc_snapshot(ms)?
-	snapshot := parse[Snapshot](snapshot_text.clone())?
+	snapshot := parse[Snapshot](snapshot_text)?
 	modules := snapshot.modules.clone()
-	entries := inventory(modules.clone())
-	write_coverage(o, entries.clone())?
-	report_descriptions(entries.clone())?
+	entries := inventory(modules)
+	write_coverage(o, entries)?
+	report_descriptions(entries)?
 	if o.check { return ok(void) }
 
-	write_site(o, modules.clone(), entries)?
+	write_site(o, modules, entries)?
 	write_downloads(o, modules, snapshot_text)?
 }
 

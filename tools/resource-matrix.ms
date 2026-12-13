@@ -212,13 +212,13 @@ fn declared_operations(ms, name &String) List[String]! {
 	ran := run(ms, ["search", f"prelude.{name}", "--json", "--limit", "300"]).wait()?
 	page := parse(ran.stdout.decode_utf8() or "")?
 	var found = List[String]()
-	names := type_parameters(name.clone())
+	names := type_parameters(name)
 	all := page.get("matches")
 
 	if all != null {
 		for entry in (all.as_list() or []) {
 			if field(entry, "kind") != "operation" { continue }
-			if not mentions_parameter(field(entry, "type"), names.clone()) {
+			if not mentions_parameter(field(entry, "type"), names) {
 				continue
 			}
 
@@ -248,7 +248,7 @@ fn uncovered(ms &String, ops &List[Operation]) Int {
 	var missing = 0
 
 	for title in titles {
-		listed := declared_operations(ms.clone(), title.clone())
+		listed := declared_operations(ms, title)
 
 		if listed.is_error() {
 			missing += 1
@@ -320,7 +320,7 @@ fn count(lines &List[String], prefix &String) Map[String, Int] {
 		if not line.starts_with(prefix) { continue }
 
 		key := line.trim()
-		counts.add(key.clone(), counts.get_or(key.clone(), 0) + 1)
+		counts.add(key.clone(), counts.get_or(key, 0) + 1)
 	}
 
 	return counts
@@ -345,7 +345,7 @@ FORMS := [
 // Whether the checker accepts the program; a rejection is counted, and reported when it
 // is a parse error (this tool's bug) or when `filter` asks to see them.
 fn accepted(var tally &Tally, case &Case, filter &String) Bool {
-	verdict := run(case.ms.clone(), ["check", "--only", "types", case.file.clone()]).wait()
+	verdict := run(case.ms, ["check", "--only", "types", case.file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
 	tally.rejected += 1
@@ -389,9 +389,7 @@ fn unbalanced(made, closed, lines &List[String]) Bool {
 fn run_build(var tally &Tally, case &Case, build &String) Void {
 	tally.checked += 1
 
-	ran := run(
-		case.ms.clone(), ["run", case.file.clone(), "--build-type", build.clone()]
-	).wait()
+	ran := run(case.ms, ["run", case.file.clone(), "--build-type", build.clone()]).wait()
 
 	if ran.is_error() {
 		tally.failures += 1
@@ -410,10 +408,10 @@ fn run_build(var tally &Tally, case &Case, build &String) Void {
 	}
 
 	lines := (child.stdout.decode_utf8() or "").split("\n").map(line => line.clone())
-	made := ids_after(lines.clone(), "made-")
-	closed := ids_after(lines.clone(), "closed-")
+	made := ids_after(lines, "made-")
+	closed := ids_after(lines, "closed-")
 
-	if unbalanced(made.clone(), closed.clone(), lines) {
+	if unbalanced(made, closed, lines) {
 		tally.failures += 1
 		print(
 			f"ownership: {case.name} ({build}) made {made.join(",")} and closed {closed.join(",")}; each resource must close once ({case.file})"
@@ -430,7 +428,7 @@ fn check_operation(
 		if filter != "" and not name.contains(filter) { continue }
 
 		file := f"{scratch}/{name}.ms"
-		void write_file(file, program(o, form[0].clone(), form[1].clone())).wait().get()
+		void write_file(file, program(o, form[0], form[1])).wait().get()
 
 		case := Case(ms: ms.clone(), name: name, file: file)
 		if not accepted(tally, case, filter) { continue }
@@ -446,11 +444,9 @@ fn main() Int {
 	var filter = ""
 	for a in args() { filter = a.clone() }
 
-	var tally = Tally(
-		checked: 0, rejected: 0, failures: uncovered(ms.clone(), operations())
-	)
+	var tally = Tally(checked: 0, rejected: 0, failures: uncovered(ms, operations()))
 	for o in operations() {
-		check_operation(tally, ms.clone(), scratch.path(), o, filter)
+		check_operation(tally, ms, scratch.path(), o, filter)
 	}
 	print(
 		f"matrix: {tally.checked} runs, {tally.rejected} combinations rejected by the checker, {tally.failures} failing"

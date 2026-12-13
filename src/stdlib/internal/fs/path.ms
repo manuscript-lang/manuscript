@@ -62,7 +62,7 @@ export fn fs_absolute_bytes(path Bytes) Bytes {
 	cwd := msstd_process_working_directory()
 	if cwd_path := cwd {
 		return bytes_join(
-			windows, bytes_to_slashes(windows, cwd_path.view_bytes().clone()), path
+			windows, bytes_to_slashes(windows, cwd_path.view_bytes()), path
 		)
 	}
 

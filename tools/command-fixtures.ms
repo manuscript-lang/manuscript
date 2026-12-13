@@ -104,9 +104,8 @@ fn execute(ms, case_dir &String) Outcome {
 	// /private/var), so <DIR> must name that.
 	work := canonicalize(f"{scratch.path()}/work").get()
 	if access(f"{case_dir}/input", 0).is_ok() {
-		copy(
-			f"{case_dir}/input", work.clone(),
-			CopyOptions(recursive: true, replace: true)
+		void copy(
+			f"{case_dir}/input", work, CopyOptions(recursive: true, replace: true)
 		).get()
 	}
 
@@ -126,8 +125,7 @@ fn execute(ms, case_dir &String) Outcome {
 		line => (line != "")
 	).map(line => line.clone())
 	out := run(
-		ms.clone(), args,
-		RunOptions(cwd: work.clone(), timeout: seconds(120), input: input)
+		ms, args, RunOptions(cwd: work.clone(), timeout: seconds(120), input: input)
 	).wait().get()
 	return Outcome(
 		stdout: normalize(text_of(out.stdout), work),
@@ -153,7 +151,7 @@ fn record(case_dir &String, outcome &Outcome) Void {
 				recursive: true,
 			).get()
 		}
-		write_text(f"{expected}/tree/{path}", content.clone())
+		write_text(f"{expected}/tree/{path}", content)
 	}
 }
 
@@ -273,7 +271,7 @@ fn handle_case(mode, ms, root, case_dir &String) Bool {
 
 	record(here, outcome)
 
-	again := execute(ms.clone(), here)
+	again := execute(ms, here)
 	if difference(here, again) == "" { return true }
 
 	print(f"NONDETERMINISTIC {case_dir}")
@@ -287,7 +285,7 @@ fn main() Int {
 
 	mode := words[0].clone()
 	picked := selection_of(words.slice(1, words.length()).get())
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	base := "tests/commands"
 	var total = 0
 	var passed = 0

@@ -583,7 +583,7 @@ fn var TerminalEvents.fill() Void! {
 	all := if self.carry.is_empty() { raw } else { self.carry.concat(raw) }
 	tail := incomplete_tail(all)
 	complete := all.length() - tail
-	text := lossy_utf8(all.view(0, complete).clone())
+	text := lossy_utf8(all.view(0, complete))
 	self.carry = all.view(complete, all.length()).clone()
 
 	if not text.is_empty() {

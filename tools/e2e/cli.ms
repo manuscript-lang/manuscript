@@ -491,7 +491,7 @@ export fn check_std_full(ms, work &String) Void! {
 export fn check_std_checkout(ms, root &String) Void! {
 	stdlib := f"{root}/src/stdlib"
 	var argv = ["check", "--only", "types"]
-	for entry in glob(stdlib.clone(), GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
+	for entry in glob(stdlib, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
 		argv.append(f"{stdlib}/{entry.path}")
 	}
 	void must_cmd("std_checkout", ms, argv, root, Map[String, String]())?
@@ -500,9 +500,7 @@ export fn check_std_checkout(ms, root &String) Void! {
 export fn check_std_selftest(ms, root &String) Void! {
 	stdlib := f"{root}/src/stdlib"
 	var argv = ["test"]
-	for entry in glob(stdlib.clone(), GlobOptions(patterns: ["**/*_test.ms"])).get_or(
-		[]
-	) {
+	for entry in glob(stdlib, GlobOptions(patterns: ["**/*_test.ms"])).get_or([]) {
 		argv.append(f"{stdlib}/{entry.path}")
 	}
 	void must_cmd("std_selftest", ms, argv, root, Map[String, String]())?

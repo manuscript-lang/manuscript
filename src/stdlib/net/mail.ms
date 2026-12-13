@@ -351,7 +351,7 @@ fn q_decode(payload &String) Bytes {
 				out.append(b'=')
 			}
 		} else {
-			out.extend(c.to_bytes().values())
+			out.extend(c.view_bytes().values())
 		}
 
 		i += 1

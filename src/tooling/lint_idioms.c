@@ -80,11 +80,139 @@ static void parsed_constant(const Scan *scan, const MsExpr *call) {
                                 method));
 }
 
+/* The root identifier of a dotted path (`x`, `x.a.b`), or 0 for any other expression. */
+static MsName path_root(const MsExpr *expr) {
+  while (expr != NULL && expr->kind == MS_E_MEMBER) {
+    expr = expr->u.member.left;
+  }
+  return expr != NULL && expr->kind == MS_E_NAME ? expr->u.sym : 0;
+}
+
+/* Receiver of a written zero-argument `expr.method()` call, or NULL (skips parser-synthesized calls). */
+static const MsExpr *zero_arg_method(const Scan *scan, const MsExpr *expr, const char *method) {
+  if (expr == NULL || expr->kind != MS_E_CALL || expr->u.call.args.len != 0 ||
+      expr->u.call.callee->kind != MS_E_MEMBER) {
+    return NULL;
+  }
+  const MsSpan name = ms_names_span(scan->program->names, expr->u.call.callee->u.member.name);
+  if (!ms_span_is_text(name, method)) {
+    return NULL;
+  }
+  const MsExpr *recv = expr->u.call.callee->u.member.left;
+  const MsSpan src = scan->module->source;
+  size_t at = recv->end.offset;
+  while (at < expr->end.offset && expr->end.offset <= src.len && src.ptr[at] == ')') {
+    at++;
+  }
+  return at < expr->end.offset && expr->end.offset <= src.len && src.ptr[at] == '.' ? recv : NULL;
+}
+
+/* Matching MsCallArg for a written receiver or argument expression, or NULL. */
+static const MsCallArg *find_call_arg(const MsCall *info, const MsExpr *expr) {
+  for (uint32_t k = 0; k < info->arg_count; k++) {
+    if (info->args[k].source == MS_ARG_WRITTEN && info->args[k].node.node == expr->id) {
+      return &info->args[k];
+    }
+  }
+  return NULL;
+}
+
+/* Whether `call` mutably borrows (`var`) any argument (or receiver) that could alias `target`. */
+static bool call_may_mutate(const MsExpr *call, const MsCall *info, const MsExpr *target) {
+  const MsName root = path_root(target);
+  if (call->u.call.callee->kind == MS_E_MEMBER) {
+    const MsExpr *recv = call->u.call.callee->u.member.left;
+    const MsCallArg *rarg = find_call_arg(info, recv);
+    if (rarg != NULL && (rarg->flags & MS_PARAM_VAR) != 0) {
+      const MsName recv_root = path_root(recv);
+      if (root == 0 || recv_root == 0 || recv_root == root) {
+        return true;
+      }
+    }
+  }
+  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+    const MsExpr *arg = call->u.call.args.ptr[i].value;
+    const MsCallArg *matched = find_call_arg(info, arg);
+    if (matched != NULL && (matched->flags & MS_PARAM_VAR) != 0) {
+      const MsName arg_root = path_root(arg);
+      if (root == 0 || arg_root == 0 || arg_root == root) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static void add_suffix_fix(const Scan *scan, const char *code, MsPos pos, MsSpan message, const MsExpr *recv,
+                           const MsExpr *call, MsSpan replacement) {
+  MsLintFinding *found = ms_lint_add(scan->findings, code, scan->file, pos, message);
+  const MsSpan src = scan->module->source;
+  size_t from = recv->end.offset;
+  const size_t to = call->end.offset;
+  while (from < to && to <= src.len && src.ptr[from] == ')') {
+    from++;
+  }
+  if (from < to && to <= src.len && src.ptr[from] == '.') {
+    found->has_fix = true;
+    found->fix_pos = ms_lint_pos_at(src, from);
+    found->fix_end = ms_lint_pos_at(src, to);
+    found->replacement = replacement;
+  }
+}
+
+/* `f(x.clone())` or `f(s.to_bytes())` where the parameter borrows read-only (`&T`, not `var`/`move`/`hold`),
+ * or `s.to_bytes().read_only_method(...)`. */
+static void borrow_copy(const Scan *scan, const MsExpr *call) {
+  const MsCall *info = ms_facts_call(&scan->module->facts, call->id);
+  if (info == NULL || info->constructor) {
+    return;
+  }
+  const MsRefKind kind = info->callee.kind;
+  if (kind != MS_REF_FUNCTION && kind != MS_REF_METHOD && kind != MS_REF_OPERATION && kind != MS_REF_NATIVE) {
+    return;
+  }
+  const uint8_t keep_or_mut = MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD;
+  const MsSpan bytes_msg = ms_span_of_text("`to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to "
+                                           "borrow the UTF-8 bytes without copying");
+  const MsSpan view_fix = ms_span_of_text(".view_bytes()");
+  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+    const MsExpr *arg = call->u.call.args.ptr[i].value;
+    const MsCallArg *matched = find_call_arg(info, arg);
+    if (matched == NULL || (matched->flags & keep_or_mut) != 0) {
+      continue;
+    }
+    const MsExpr *cloned = zero_arg_method(scan, arg, "clone");
+    if (cloned != NULL && !call_may_mutate(call, info, cloned)) {
+      add_suffix_fix(scan, "MSL164", ms_expr_start(arg),
+                     ms_span_of_text("`.clone()` copies a value passed to a read-only `&` parameter; pass it directly"),
+                     cloned, arg, (MsSpan){0});
+      continue;
+    }
+    const MsExpr *str = zero_arg_method(scan, arg, "to_bytes");
+    if (str != NULL && ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String) &&
+        !call_may_mutate(call, info, str)) {
+      add_suffix_fix(scan, "MSL165", ms_expr_start(arg), bytes_msg, str, arg, view_fix);
+    }
+  }
+  if (call->u.call.callee->kind == MS_E_MEMBER) {
+    const MsExpr *recv = call->u.call.callee->u.member.left;
+    const MsCallArg *rarg = find_call_arg(info, recv);
+    if (rarg != NULL && (rarg->flags & keep_or_mut) == 0) {
+      const MsExpr *str = zero_arg_method(scan, recv, "to_bytes");
+      if (str != NULL &&
+          ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String)) {
+        add_suffix_fix(scan, "MSL165", ms_expr_start(recv), bytes_msg, str, recv, view_fix);
+      }
+    }
+  }
+}
+
 static void visit(void *context, const MsExpr *expr) {
   const Scan *scan = context;
   if (expr->kind == MS_E_CALL) {
     literal_conversion(scan, expr);
     parsed_constant(scan, expr);
+    borrow_copy(scan, expr);
   }
 }
 

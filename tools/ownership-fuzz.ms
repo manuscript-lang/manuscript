@@ -603,7 +603,7 @@ fn problem_of(child &CommandOutput) String {
 fn run_build(var tally &Tally, ms, name, file, build &String) String {
 	tally.ran += 1
 
-	child := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait().get()
+	child := run(ms, ["run", file.clone(), "--build-type", build.clone()]).wait().get()
 	problem := problem_of(child)
 
 	if problem != "" {
@@ -617,7 +617,7 @@ fn run_build(var tally &Tally, ms, name, file, build &String) String {
 // Whether the checker accepts the program; a rejection is counted, and a program that
 // does not parse is this tool's bug.
 fn accepted(var tally &Tally, ms, name, file &String) Bool {
-	verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
+	verdict := run(ms, ["check", "--only", "types", file.clone()]).wait()
 	if verdict.is_ok() and verdict.get().exit_code == 0 { return true }
 
 	tally.rejected += 1
@@ -660,7 +660,7 @@ fn main() Int {
 	seed := if args.is_empty() { 1 } else { args[0].parse_int() or 1 }
 	count := if args.length() > 1 { args[1].parse_int() or 200 } else { 200 }
 	var tally = Tally(ran: 0, rejected: 0, failures: 0)
-	for i in 0..count { fuzz_one(tally, ms.clone(), scratch.path(), seed, i) }
+	for i in 0..count { fuzz_one(tally, ms, scratch.path(), seed, i) }
 	print(
 		f"ownership-fuzz: {tally.ran} runs, {tally.rejected} programs rejected by the checker, {tally.failures} failing"
 	)

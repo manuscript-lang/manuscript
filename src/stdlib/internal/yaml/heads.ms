@@ -574,7 +574,7 @@ export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 
 	// split's synthetic terminal empty line is not scalar content.
 	if normalized.ends_with("\n") { context.lines.remove(context.lines.length() - 1) }
-	classify(context, normalized.to_bytes())
+	classify(context, normalized.view_bytes())
 	skip(context)
 	return ok(context)
 }

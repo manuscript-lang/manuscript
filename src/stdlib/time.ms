@@ -822,7 +822,7 @@ export fn ticker(period &Duration) ReadStream[Instant] {
 		panic("ticker: period must be positive")
 	}
 
-	due := monotonic().shift(period.clone())
+	due := monotonic().shift(period)
 	return ReadStream[Instant](TickSource(period: period.clone(), due: due))
 }
 

@@ -351,7 +351,7 @@ fn read_more(native &NativeWebSocket, var decoder &WsDecoder) Void! {
 		msg := if body {
 			ws_truncated_text()
 		} else {
-			ws_close_error_text(WS_CLOSE_ABNORMAL, "unexpected EOF".to_bytes())
+			ws_close_error_text(WS_CLOSE_ABNORMAL, "unexpected EOF".view_bytes())
 		}
 		return error(finish_receive(native, Error(msg, kind: "EIO")))
 	}

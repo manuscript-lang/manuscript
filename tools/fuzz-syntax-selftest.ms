@@ -18,7 +18,7 @@ fn output_text(stdout, stderr &Bytes) String {
 
 fn check_file(ms, dir, name, source &String) String! {
 	path := f"{dir}/{name}"
-	void write_file(path.clone(), source).wait()?
+	void write_file(path, source).wait()?
 
 	out := run(ms, ["check", "--only", "types", path]).wait()?
 	text := output_text(out.stdout, out.stderr)
@@ -29,15 +29,13 @@ fn check_file(ms, dir, name, source &String) String! {
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	scratch := temporary("fuzz-syntax-").get()
 	dir := scratch.path()
 	var failed = 0
 
 	for seed in 0..12 {
-		checked := check_file(
-			ms, dir.clone(), f"program-{seed}.ms", program(seed).source
-		)
+		checked := check_file(ms, dir, f"program-{seed}.ms", program(seed).source)
 
 		if checked.is_error() {
 			print(checked.err().message)
@@ -51,7 +49,7 @@ fn main() Int {
 			failed += 1
 		}
 
-		typed := check_file(ms, dir.clone(), f"type-{seed}.ms", type_error(seed).source)
+		typed := check_file(ms, dir, f"type-{seed}.ms", type_error(seed).source)
 
 		if typed.is_error() {
 			print(typed.err().message)

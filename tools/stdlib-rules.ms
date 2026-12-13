@@ -185,9 +185,7 @@ fn method_of(lines &List[String], at UInt, owner &String, exported Bool) Declare
 	if not rest.starts_with("fn ") { return null }
 
 	site := Site(line: at + 1, exported: exported, owner: owner.clone())
-	return declared_of(
-		site, rest.slice(3, rest.length()), header_from(lines.clone(), at)
-	)
+	return declared_of(site, rest.slice(3, rest.length()), header_from(lines, at))
 }
 
 // The function a column-0 line declares, `rest` being the line without its modifiers.
@@ -198,7 +196,7 @@ fn function_of(lines &List[String], at UInt, exported Bool, rest &String) Declar
 		rest.slice((rest.index_of("fn ") or 0) + 3, rest.length()), ["var", "move"]
 	)
 	site := Site(line: at + 1, exported: exported, owner: "")
-	return declared_of(site, after, header_from(lines.clone(), at))
+	return declared_of(site, after, header_from(lines, at))
 }
 
 // Every function a file declares: free and `fn Type.method` at column 0, and the
@@ -213,9 +211,7 @@ fn declarations(text &String) List[Declared] {
 		line := lines[at].clone()
 
 		if line.starts_with("\t") and interface_name != "" {
-			method := method_of(
-				lines.clone(), at, interface_name.clone(), interface_exported
-			)
+			method := method_of(lines, at, interface_name, interface_exported)
 			if method != null { found.append(method) }
 			continue
 		}
@@ -225,7 +221,7 @@ fn declarations(text &String) List[Declared] {
 		interface_name = ""
 
 		exported := line.starts_with("export ")
-		rest := without_words(line.clone(), ["export", "opaque", "extern"])
+		rest := without_words(line, ["export", "opaque", "extern"])
 
 		if rest.starts_with("interface ") {
 			interface_name = leading_name(rest.slice(10, rest.length()))
@@ -233,7 +229,7 @@ fn declarations(text &String) List[Declared] {
 			continue
 		}
 
-		function := function_of(lines.clone(), at, exported, rest)
+		function := function_of(lines, at, exported, rest)
 		if function != null { found.append(function) }
 	}
 
@@ -251,7 +247,7 @@ fn type_names(text &String, only_exported Bool) List[String] {
 		exported := line.starts_with("export ")
 		if only_exported and not exported { continue }
 
-		rest := without_words(line.clone(), ["export", "opaque", "extern"])
+		rest := without_words(line, ["export", "opaque", "extern"])
 		for word in type_words {
 			if rest.starts_with(f"{word} ") {
 				found.append(leading_name(rest.slice(word.length() + 1, rest.length())))
@@ -315,8 +311,8 @@ fn optional_defaults(
 	for d in declared.filter(d => is_visible(d, exported_types)) {
 		function := if d.owner == "" { d.name.clone() } else { f"{d.owner}.{d.name}" }
 
-		for param in d.params.filter(param => not has_default(param.clone())) {
-			name := param_name(param.clone())
+		for param in d.params.filter(param => not has_default(param)) {
+			name := param_name(param)
 			if name == "options" or name == "limits" {
 				found.append(f"{path} {function} {name}")
 			}
@@ -368,7 +364,7 @@ fn method_owner(rest &String) String {
 	if not rest.starts_with("fn ") { return "" }
 
 	method := without_words(rest, ["fn", "var", "move", "hold"])
-	owner := leading_name(method.clone())
+	owner := leading_name(method)
 	dot := method.index_of(".") or 0
 	return if dot > 0 and dot == owner.length() { owner } else { "" }
 }
@@ -386,8 +382,8 @@ fn adjacency(path, text &String) List[String] {
 		in_comment = was_comment and not line.contains("*/")
 		if was_comment or is_inner_line(line) { continue }
 
-		rest := without_words(line.clone(), ["export", "opaque", "extern"])
-		named := named_type(rest.clone())
+		rest := without_words(line, ["export", "opaque", "extern"])
+		named := named_type(rest)
 
 		if named != "" {
 			previous = named
@@ -452,20 +448,17 @@ fn extern_names(text &String) List[String] {
 // test.
 fn extern_used(name, path &String, sources, tests &Map[String, String]) Bool {
 	for other in sources.keys() {
-		if other != path and contains_word(sources[other].clone(), name) { return true }
+		if other != path and contains_word(sources[other], name) { return true }
 	}
 
 	for body_line in sources[path].split("\n") {
 		trimmed := without_words(body_line.trim(), ["export"])
-		if (
-			not trimmed.starts_with("extern fn ")
-			and contains_word(body_line.clone(), name)
-		) {
+		if (not trimmed.starts_with("extern fn ") and contains_word(body_line, name)) {
 			return true
 		}
 	}
 
-	return tests.keys().any(file => contains_word(tests[file].clone(), name))
+	return tests.keys().any(file => contains_word(tests[file], name))
 }
 
 // An internal native is live when another standard-library file names it, or a test
@@ -477,9 +470,9 @@ fn internal_externs(sources, tests &Map[String, String]) List[String] {
 	for path in sources.keys().filter(
 		path => path.starts_with("src/stdlib/internal/")
 	) {
-		for name in extern_names(sources[path].clone()) {
-			if compiler_bound(name.clone(), path.clone()) { continue }
-			if extern_used(name.clone(), path.clone(), sources, tests) { continue }
+		for name in extern_names(sources[path]) {
+			if compiler_bound(name, path) { continue }
+			if extern_used(name, path, sources, tests) { continue }
 
 			issues.append(
 				f"{path}: `extern fn {name}` is not used by any other standard-library file or test; delete it and its native side"
@@ -507,7 +500,7 @@ fn exported_names(text &String) List[String] {
 		} else if rest.starts_with("enum ") {
 			names.append(leading_name(rest.slice(5, rest.length())))
 		} else if rest.contains(" := ") and not rest.contains("(") {
-			names.append(leading_name(rest.clone()))
+			names.append(leading_name(rest))
 		}
 	}
 
@@ -518,9 +511,9 @@ fn exported_names(text &String) List[String] {
 // names `name`.
 fn named_elsewhere(name, path &String, sources, tests &Map[String, String]) Bool {
 	for other in sources.keys() {
-		if other != path and contains_word(sources[other].clone(), name) { return true }
+		if other != path and contains_word(sources[other], name) { return true }
 	}
-	return tests.keys().any(file => contains_word(tests[file].clone(), name))
+	return tests.keys().any(file => contains_word(tests[file], name))
 }
 
 // Whether the compiler, not a source file, lowers or runs the file's exports by name
@@ -543,8 +536,8 @@ fn internal_exports(sources, tests &Map[String, String]) List[String] {
 			and not names_bound_by_compiler(path)
 		)
 	) {
-		for name in exported_names(sources[path].clone()) {
-			if name == "" or named_elsewhere(name.clone(), path.clone(), sources, tests) {
+		for name in exported_names(sources[path]) {
+			if name == "" or named_elsewhere(name, path, sources, tests) {
 				continue
 			}
 
@@ -583,7 +576,7 @@ fn declares_natives(path &String) Bool {
 fn boundary_externs(sources &Map[String, String]) List[String] {
 	var issues = List[String]()
 	for path in sources.keys().filter(path => not declares_natives(path)) {
-		for name in extern_names(sources[path].clone()) {
+		for name in extern_names(sources[path]) {
 			issues.append(
 				f"{path}: `extern fn {name}` is declared outside the abi files; move it to src/stdlib/internal/abi/ and import it"
 			)
@@ -596,11 +589,11 @@ fn boundary_externs(sources &Map[String, String]) List[String] {
 fn read_files(files &List[String], var sources, tests &Map[String, String]) Void {
 	for path in files {
 		if path.starts_with("src/stdlib/") and path.ends_with(".ms") {
-			sources[path.clone()] = text_of(path.clone())
+			sources[path.clone()] = text_of(path)
 		}
 
 		if path.starts_with("tests/") and path.ends_with(".ms") {
-			text := text_of(path.clone())
+			text := text_of(path)
 			if text.contains("@std/internal/") { tests[path.clone()] = text }
 		}
 	}
@@ -610,7 +603,7 @@ fn read_files(files &List[String], var sources, tests &Map[String, String]) Void
 export fn stdlib_issues(files &List[String]) List[String] {
 	var sources = Map[String, String]()
 	var tests = Map[String, String]()
-	read_files(files.clone(), sources, tests)
+	read_files(files, sources, tests)
 
 	var optional_found = List[String]()
 	var stream_found = List[String]()
@@ -623,17 +616,15 @@ export fn stdlib_issues(files &List[String]) List[String] {
 
 	for path in sources.keys() {
 		text := sources[path].clone()
-		declared := declarations(text.clone())
-		exported_types := type_names(text.clone(), true)
+		declared := declarations(text)
+		exported_types := type_names(text, true)
 		if not path.starts_with("src/stdlib/internal/") {
-			optional_found.extend(optional_defaults(
-				path.clone(), declared.clone(), exported_types.clone()
-			))
+			optional_found.extend(optional_defaults(path, declared, exported_types))
 		}
 		if not stream_modules.contains(path) {
-			stream_found.extend(stream_names(path.clone(), declared, exported_types))
+			stream_found.extend(stream_names(path, declared, exported_types))
 		}
-		issues.extend(adjacency(path.clone(), text))
+		issues.extend(adjacency(path, text))
 	}
 
 	issues.extend(shrinking(
