@@ -4,8 +4,8 @@ import (
 	A_BUTTON, A_P, atom_name, is_math_stop, is_special_atom, is_svg_stop,
 	stop_atom from "@std/internal/html/atoms.ms",
 	InsertionMode, K_DOCTYPE, K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH, QUIRKY_IDS,
-	ascii_equal_fold, is_space, lower_scalars,
-	valid_boundary from "@std/internal/html/text.ms",
+	is_space, lower_scalars, valid_boundary from "@std/internal/html/text.ms",
+	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 // A position or id that is absent.

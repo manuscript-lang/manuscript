@@ -65,9 +65,12 @@ SNIFF_PREFIX List[UInt8] := [
 	0, 0, 1, 1
 ]
 
-type HttpTargetResult {
-	ok, has_host Bool
-	path, query, host, reason String
+// A parsed request target: the decoded path and query, and the authority of an
+// absolute-form target, which replaces the `Host` header.
+export type HttpTarget {
+	path String
+	query String = ""
+	host String?
 }
 
 fn u8(hold data &Bytes, i UInt) Int {
@@ -470,16 +473,8 @@ fn clean_posix_path(raw &Bytes) String {
 	return segs.render(raw, u8(raw, len - 1) == 47)
 }
 
-fn bad_target(reason String) HttpTargetResult {
-	return HttpTargetResult(
-		ok: false, has_host: false, path: "", query: "", host: "", reason: reason
-	)
-}
-
-fn good_target(path, query, host String, has_host Bool) HttpTargetResult {
-	return HttpTargetResult(
-		ok: true, has_host: has_host, path: path, query: query, host: host, reason: ""
-	)
+fn bad_target(reason String) Error {
+	return Error(reason, kind: "EINVAL")
 }
 
 // Decodes percent escapes of the path into `out`. Returns null for a malformed escape,
@@ -514,64 +509,61 @@ fn percent_decode_path(hold data &Bytes, off, len UInt, var out &BytesBuilder) U
 }
 
 // The cleaned, decoded path of the target; `ok` is false with a reason otherwise.
-fn decode_target_path(hold data &Bytes, off, len UInt) HttpTargetResult {
-	if len == 1 and u8(data, off) == 42 { return good_target("*", "", "", false) }
+fn decode_target_path(hold data &Bytes, off, len UInt) HttpTarget! {
+	if len == 1 and u8(data, off) == 42 { return ok(HttpTarget(path: "*")) }
 
 	if is_plain_clean_path(data, off, len) {
 		ptext := data.view(off, off + len).decode_utf8()
-		if ptext == null { return bad_target("invalid UTF-8 URL") }
+		if ptext == null { return error(bad_target("invalid UTF-8 URL")) }
 
-		return good_target(ptext, "", "", false)
+		return ok(HttpTarget(path: ptext))
 	}
 
 	return decode_escaped_path(data, off, len)
 }
 
 // Decodes and cleans a path that has escapes or dot segments.
-fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTargetResult {
+fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTarget! {
 	var decoded = BytesBuilder()
 	decoded.reserve(len)
 
 	reserved0 := percent_decode_path(data, off, len, decoded)
-	if reserved0 == null { return bad_target("invalid percent-encoding") }
+	if reserved0 == null { return error(bad_target("invalid percent-encoding")) }
 
 	reserved UInt := reserved0
 	raw_dec := decoded.build()
-	if not is_valid(raw_dec) { return bad_target("invalid UTF-8 URL") }
-	if reserved > 0 { return bad_target("invalid request path") }
-	if raw_dec.is_empty() { return good_target("", "", "", false) }
+	if not is_valid(raw_dec) { return error(bad_target("invalid UTF-8 URL")) }
+	if reserved > 0 { return error(bad_target("invalid request path")) }
+	if raw_dec.is_empty() { return ok(HttpTarget(path: "")) }
 	if u8(raw_dec, 0) == 47 {
-		return good_target(clean_posix_path(raw_dec), "", "", false)
+		return ok(HttpTarget(path: clean_posix_path(raw_dec)))
 	}
 
-	return good_target(raw_dec.decode_utf8() or "", "", "", false)
+	return ok(HttpTarget(path: raw_dec.decode_utf8() or ""))
 }
 
 // Parses the path and query of the target part `data[from..end]` (a fragment is
 // dropped).
-fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String) HttpTargetResult {
-	frag := data.view(0, end).index_of_byte(35, from)
+fn parse_path_query(hold data &Bytes, from, end UInt, host String?) HttpTarget! {
+	frag := data.view(0, end).index_of_byte(b'#', from)
 	rest_end UInt := frag or end
-	q := data.view(0, rest_end).index_of_byte(63, from)
+	q := data.view(0, rest_end).index_of_byte(b'?', from)
 	path_end UInt := q or rest_end
 	var query = ""
 
 	if q != null and rest_end - q > 1 {
 		qtext := data.view(q + 1, rest_end).decode_utf8()
-		if qtext == null { return bad_target("invalid UTF-8 URL") }
+		if qtext == null { return error(bad_target("invalid UTF-8 URL")) }
 
 		query = qtext
 	}
 
-	if path_end == from and has_host { return good_target("/", query, host, true) }
+	if path_end == from and host != null {
+		return ok(HttpTarget(path: "/", query: query, host: host))
+	}
 
-	var pr = decode_target_path(data, from, path_end - from)
-	if not pr.ok { return pr }
-
-	pr.query = query
-	pr.host = host
-	pr.has_host = has_host
-	return pr
+	decoded := decode_target_path(data, from, path_end - from)?
+	return ok(HttpTarget(path: decoded.path, query: query, host: host))
 }
 
 type HttpTargetScan {
@@ -674,31 +666,31 @@ fn authority_end(hold data &Bytes, from, end UInt) UInt {
 }
 
 // Parses an absolute-form target (`http://host/path?query`).
-fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTargetResult {
+fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTarget! {
 	slen0 := scheme_len(data, off, end)
-	if slen0 == null { return bad_target("invalid request target") }
+	if slen0 == null { return error(bad_target("invalid request target")) }
 
 	slen UInt := slen0
 	auth_end := authority_end(data, off + slen, end)
 	if not http_valid_authority(data, off + slen, auth_end - off - slen) {
-		return bad_target("invalid Host")
+		return error(bad_target("invalid Host"))
 	}
 
 	host := data.view(off + slen, auth_end).decode_utf8() or ""
-	return parse_path_query(data, auth_end, end, true, host)
+	return parse_path_query(data, auth_end, end, host)
 }
 
-export fn http_target_parse(hold data &Bytes, off, len UInt) HttpTargetResult {
+export fn http_target_parse(hold data &Bytes, off, len UInt) HttpTarget! {
 	if len == 0 or off + len > data.length() {
-		return bad_target("invalid request target")
+		return error(bad_target("invalid request target"))
 	}
 
 	end UInt := off + len
-	if has_control_byte(data, off, end) { return bad_target("Bad Request") }
+	if has_control_byte(data, off, end) { return error(bad_target("Bad Request")) }
 
 	b0 := u8(data, off)
 	if b0 == 47 or (len == 1 and b0 == 42) {
-		return parse_path_query(data, off, end, false, "")
+		return parse_path_query(data, off, end, null)
 	}
 
 	return parse_absolute_target(data, off, end)

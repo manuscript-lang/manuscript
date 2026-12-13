@@ -226,20 +226,6 @@ export fn convert_newlines(text String) String {
 	return text.replace("\r\n", "\n").replace("\r", "\n")
 }
 
-// Equality ignoring ASCII case.
-export fn ascii_equal_fold(a, b &String) Bool {
-	ab := a.view_bytes()
-	bb := b.view_bytes()
-	if ab.length() != bb.length() { return false }
-
-	for i in 0..ab.length() {
-		if ascii_lower(ab.get(i).to_int()) != ascii_lower(bb.get(i).to_int()) {
-			return false
-		}
-	}
-	return true
-}
-
 // The first byte that is not HTML whitespace, or the length of the text.
 export fn trim_left_len(text &String) UInt {
 	b := text.view_bytes()
