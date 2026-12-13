@@ -1,4 +1,9 @@
-import escape_text, escape_width, next_escape from "@std/internal/text/escape.ms"
+import (
+	Bytes from "@std/bytes.ms",
+
+	first_escape_candidate, hex4 from "@std/internal/text/ascii.ms",
+	is_line_separator, short_escape from "@std/internal/text/escape.ms",
+)
 
 // Wraps text in double quotes and escapes it the way JSON does. A control character
 // below U+0020 gets its short JSON escape where one exists, otherwise \uXXXX. U+007F is
@@ -13,16 +18,76 @@ export fn quote_text(text &String, escape_c1, html_safe Bool = false) String {
 	result += "\""
 
 	var run UInt = 0
-	var at = next_escape(bytes, 0, true, escape_c1, html_safe)
+	var at UInt = 0
 
 	while at < n {
+		at = first_escape_candidate(bytes, n, at, html_safe or escape_c1)
+		if at >= n { break }
+
+		found := escape_code_at(bytes, at, escape_c1, html_safe)
+
+		if found == null {
+			at += 1
+			continue
+		}
+
+		code := found
 		result += text.view(run, at)
-		result += escape_text(bytes, at)
-		run = at + escape_width(bytes, at)
-		at = next_escape(bytes, run, true, escape_c1, html_safe)
+		result += escaped(code)
+		at += width_of(code)
+		run = at
 	}
 
 	result += text.view(run, n)
 	result += "\""
 	return result
+}
+
+// The code point of the character that starts at byte `at` when it needs an escape, or
+// null when it does not: a control character, a quote, a backslash or DEL; for
+// `html_safe` also `<`, `>`, `&`, U+2028 and U+2029; for `escape_c1` U+0080 to U+009F.
+fn escape_code_at(bytes &Bytes, at UInt, escape_c1, html_safe Bool) Int? {
+	b := bytes.get(at).to_int()
+	if is_single_escape(b, html_safe) { return b }
+	if b == 0xC2 and escape_c1 { return c1_control_at(bytes, at) }
+
+	return if b == 0xE2 and html_safe { separator_at(bytes, at) } else { null }
+}
+
+// Whether the byte is a one-byte character that needs an escape: a control character, a
+// quote, a backslash or DEL, and for `html_safe` also `<`, `>` and `&`.
+fn is_single_escape(b Int, html_safe Bool) Bool {
+	if b < 32 or b == 34 or b == 92 or b == 127 { return true }
+	return html_safe and (b == 60 or b == 62 or b == 38)
+}
+
+// The code point of the C1 control (U+0080 to U+009F) whose lead byte is at `at`, or
+// null.
+fn c1_control_at(bytes &Bytes, at UInt) Int? {
+	if at + 1 >= bytes.length() { return null }
+
+	next := bytes.get(at + 1).to_int()
+	return if next >= 0x80 and next <= 0x9F { next } else { null }
+}
+
+// The code point of the line or paragraph separator whose lead byte is at `at`, or
+// null.
+fn separator_at(bytes &Bytes, at UInt) Int? {
+	if not is_line_separator(bytes, bytes.length(), at) { return null }
+	return 0x2000 + bytes.get(at + 2).to_int() - 0x80
+}
+
+// The bytes of the character `escape_code_at` found: U+2028 and U+2029 take three and a
+// C1 control two.
+fn width_of(code Int) UInt {
+	if code >= 0x2028 { return 3 }
+	return if code >= 0x80 { 2 } else { 1 }
+}
+
+// The character with code point `code` as it is written inside the quotes.
+fn escaped(code Int) String {
+	short := short_escape(code)
+	if not short.is_empty() { return short }
+
+	return "\\u" + hex4(code, false)
 }

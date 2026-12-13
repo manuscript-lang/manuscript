@@ -11,8 +11,9 @@ import (
 	unicode_valid from "@std/internal/json/lex.ms",
 	JSON_DEPTH_CEILING, KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
 	KIND_STRING from "@std/internal/json/shape.ms",
-	ascii_digit, hex4 from "@std/internal/text/ascii.ms",
-	escape_text, escape_width, next_escape from "@std/internal/text/escape.ms",
+	ascii_digit, first_escape_candidate, hex4,
+	hex_lower_char from "@std/internal/text/ascii.ms",
+	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -548,6 +549,55 @@ export fn w_undo(var w &JsonWriter) Void {
 	)
 }
 
+fn is_html_special(raw &Bytes, n, i UInt, c Int) Bool {
+	if c == 60 or c == 62 or c == 38 { return true }
+	return is_line_separator(raw, n, i)
+}
+
+fn is_special_byte(raw &Bytes, n, i UInt, html_safe Bool) Bool {
+	c := raw.get(i).to_int()
+	if c < 32 or c == 34 or c == 92 { return true }
+	if not html_safe { return false }
+
+	return is_html_special(raw, n, i, c)
+}
+
+fn find_special(raw &Bytes, n, start UInt, html_safe Bool) UInt {
+	var i = start
+
+	while i < n {
+		i = first_escape_candidate(raw, n, i, html_safe)
+		if i >= n or is_special_byte(raw, n, i, html_safe) { return i }
+
+		i += 1
+	}
+
+	return n
+}
+
+// Writes the escape for the special byte at `at` and returns where the next plain run
+// starts.
+fn w_escape(var w &JsonWriter, raw &Bytes, at UInt) UInt {
+	c := raw.get(at).to_int()
+	short := short_escape(c)
+
+	if not short.is_empty() {
+		w_put(w, short)
+		return at + 1
+	}
+
+	if c == 0xE2 {
+		w_put(w, "\\u202")
+		w_byte(w, hex_lower_char(raw.get(at + 2).to_int() & 15).to_int())
+		return at + 3
+	}
+
+	w_put(w, "\\u00")
+	w_byte(w, hex_lower_char((c >>> 4) & 15).to_int())
+	w_byte(w, hex_lower_char(c & 15).to_int())
+	return at + 1
+}
+
 // A string with nothing to escape is copied whole.
 fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
 	if w.status != MS_STATUS_OK { return }
@@ -576,9 +626,8 @@ fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) V
 
 	while at < n and w.status == MS_STATUS_OK {
 		if at > run { w_put_bytes(w, raw.view(run, at)) }
-		w_put(w, escape_text(raw, at))
-		run = at + escape_width(raw, at)
-		at = next_escape(raw, run, false, false, w.html_safe)
+		run = w_escape(w, raw, at)
+		at = find_special(raw, n, run, w.html_safe)
 	}
 
 	if run < n { w_put_bytes(w, raw.view(run, n)) }
@@ -588,7 +637,7 @@ fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) V
 
 export fn w_quoted(var w &JsonWriter, text &String, with_colon Bool) Void {
 	raw := text.view_bytes()
-	first := next_escape(raw, 0, false, false, w.html_safe)
+	first := find_special(raw, raw.length(), 0, w.html_safe)
 
 	if first == raw.length() {
 		w_quote_plain(w, raw, with_colon)
