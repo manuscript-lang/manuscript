@@ -444,33 +444,8 @@ static bool is_try_place(LowerFn *fn, const MsExpr *place) {
   return place != NULL && place->kind == MS_E_UNARY && place->op == MS_U_TRY && fn_try_place_changeable(fn, place->u.bin.left);
 }
 
-static bool update_in_line(LowerFn *fn, MsName name, const MirValue *wanted, uint32_t count) {
-  const uint32_t thunk = fn->update_thunk;
-  const MirTy map_ty = fn->update_map;
-  fn->update_thunk = MIR_NONE;
-  if (thunk == MIR_NONE || count != 7 || !ms_span_is_text(ms_names_span(&fn->cx->module->names, name), "msrt_map_update") ||
-      fn_val_ty(fn, wanted[0]) != MIR_PTR) return false;
-  const MsSpan probe_text = ms_span_of_text("msrt_map_get_ptr");
-  const MirRole role = fn_native_role(fn->cx->module, probe_text, map_ty);
-  if (role == MR_NONE || fn_drops(fn, fn_ty_data(fn, map_ty)->args[1])) return false;
-  MirParam *params = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirParam, 4);
-  for (uint32_t at = 0; at < 4; at++) params[at] = (MirParam){fn_val_ty(fn, wanted[at]), MM_BORROW};
-  const MirExtern def = {.name = mir_name(fn->cx->module, probe_text), .params = params, .nparams = 4, .ret = MIR_PTR, .role = (uint8_t)role};
-  const MirValue entry = mir_b_call_rt(&fn->b, mir_extern_intern(fn->cx->module, &def), wanted, 4);
-  const MirBlock miss = mir_b_new_block(&fn->b), hit = mir_b_new_block(&fn->b), join = mir_b_new_block(&fn->b);
-  mir_b_cond(&fn->b, mir_b_ptr_is_null(&fn->b, entry), miss, hit);
-  mir_b_enter(&fn->b, hit);
-  (void)mir_b_call2(&fn->b, thunk, wanted[6], entry);
-  mir_b_jmp(&fn->b, join);
-  mir_b_enter(&fn->b, miss);
-  (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
-  mir_b_jmp_enter(&fn->b, join);
-  return true;
-}
-
 static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot) {
   fn->nheld = 0; /* the native owns what it takes from here */
-  if (slot == MIR_NONE && ret == MIR_VOID && update_in_line(fn, name, wanted, count)) return mir_b_unit(&fn->b);
   if (slot == MIR_NONE) return fn_runtime_call(fn, name, wanted, count, ret);
   wanted[count++] = slot;
   if (fn_ty_data(fn, ret)->is_opt) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
@@ -672,10 +647,6 @@ static bool declared_arguments(LowerFn *fn, const MsSymbol *sym, MsSpan name_spa
       const bool replaces = ms_ty_param_count(types, declared) == 1 && ms_ty_params(types, declared)[0].ty == ms_ty_row(types, declared)->result;
       const uint32_t thunk = fn_closure_thunk(fn, op_ty, replaces);
       if (thunk == MIR_NONE) return false;
-      if (replaces && i > 0 && mir_ty_is_map_or_set(fn->cx->module, fn_val_ty(fn, operands[0]))) {
-        fn->update_thunk = thunk;
-        fn->update_map = fn_val_ty(fn, operands[0]);
-      }
       out->wanted[out->count++] = fn_emit0(fn, MOP_FuncAddr, mir_imm_func(thunk), MIR_PTR);
       out->wanted[out->count++] = operands[i];
       continue;
@@ -764,7 +735,6 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
     }
     return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
   }
-  if (argc == 2 && ms_span_is_text(operation, "group_by") && fn_list_group_by(fn, args, ret, out)) return true;
   if (list_inline(fn, place, slot, name, argc, args, ret, out)) return true;
   if (argc == 0) return false;
   if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && mir_tydata_is_alt(fn_ty_data(fn, ret)) &&

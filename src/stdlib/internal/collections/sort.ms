@@ -213,3 +213,22 @@ export fn sort_copy[T Clonable](items &List[T], compare fn(&T, &T) Int) List[T] 
 	}
 	return out
 }
+
+export fn group_by_list[T Clonable, K Hashable](
+	items &List[T],
+	key fn(&T) K
+) Map[K, List[T]] {
+	var out = Map[K, List[T]]()
+
+	for x in items {
+		k := key(x)
+
+		if out.contains(k) {
+			out[k].append(x.clone())
+		} else {
+			out.add(k, [x.clone()])
+		}
+	}
+
+	return out
+}

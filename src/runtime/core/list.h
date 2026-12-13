@@ -9,14 +9,7 @@
 #include "base/safe.h"
 #include "base/string.h"
 
-/* Compares two elements: negative when `a` sorts first. `env` is the comparator closure. It is program code,
- * so it can fault or park; the sorts below are not leaf functions. */
-typedef int64_t (*MsCompareFn)(uint8_t *env, const uint8_t *a, const uint8_t *b);
-
 void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out);
-void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out);
-void msrt_list_free_raw(MsList *v);
-void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d);
 int64_t msrt_list_length(const MsList *v);
 uint8_t msrt_list_is_empty(const MsList *v);
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e);
@@ -25,13 +18,6 @@ uint8_t msrt_list_pop(MsList *v, const MsTypeDesc *d, uint8_t *out);
 void msrt_list_set(MsList *v, const MsTypeDesc *d, int64_t index, const uint8_t *e);
 void msrt_list_replace(MsList *v, const MsTypeDesc *d, int64_t index, uint8_t *e, uint8_t *out);
 void msrt_list_swap(MsList *v, const MsTypeDesc *d, int64_t i, int64_t j);
-
-void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env);
-void msrt_list_sort_settle(MsList *out, const MsTypeDesc *d);
-void msrt_list_sort_ints(MsList *v, int64_t desc);
-void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out);
-void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
-                                    MsList *out);
 
 void msrt_post_destructure(int64_t names, int64_t elements);
 void msrt_post_index(int64_t index, int64_t length);

@@ -94,14 +94,6 @@ export extern fn msrt_list_truncate[T](var list &List[T], length UInt) Void
 // Removes the elements of `list` from `start` up to `end` and returns them.
 export extern fn msrt_list_drain[T](var list &List[T], start, end UInt) List[T]
 
-// Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
-// `list`, and the closure as a comparison callback with its environment.
-export extern fn msrt_list_sort[T](var list &List[T], compare fn(&T, &T) Int) Void
-
-// A new list of the elements of `list` ordered stably by `compare`; passed like
-// `msrt_list_sort`.
-export extern fn msrt_list_sorted[T](hold list List[T], compare fn(&T, &T) Int) List[T]
-
 // Whether `a` and `b` hold the same text.
 export extern fn msrt_string_eq(hold a, b String) Bool
 

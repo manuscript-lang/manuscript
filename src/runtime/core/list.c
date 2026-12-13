@@ -7,7 +7,6 @@
 #include "base/hash.h"
 #include "base/index.h"
 #include "base/search.h"
-#include "base/sort.h"
 #include "base/strbuild.h"
 #include "base/utf8.h"
 #include "runtime/core/alloc.h"
@@ -19,11 +18,6 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "msrt_bytes_read_word 
 
 #define INLINE_COPY_BYTES 64
 #define DISTINCT_HASH_THRESHOLD 16
-#define RADIX_THRESHOLD 64
-#define RADIX_BITS 8U
-#define RADIX_BUCKETS ((size_t)1 << RADIX_BITS)
-#define STACK_SPARE_ITEMS ((size_t)2048)
-#define PARTITION_MIN ((size_t)1 << 13)
 
 static const MsList empty_list = {0};
 
@@ -80,44 +74,9 @@ void msrt_list_clone(const MsList *v, const MsTypeDesc *d, MsList *out) {
   ms_list_clone_desc(v, d, out);
 }
 
-void msrt_list_shadow(const MsList *v, const MsTypeDesc *d, MsList *out) {
-  if (v->len == 0) {
-    *out = empty_list;
-    return;
-  }
-  size_t bytes = 0;
-  if (!ms_size_mul(v->len, d->size == 0 ? 1 : d->size, &bytes)) {
-    post_overflow("list size overflow");
-    *out = empty_list;
-    return;
-  }
-  *out = (MsList){.ptr = ms_alloc(bytes), .len = v->len, .cap = v->len};
-  __builtin_memcpy(out->ptr, v->ptr, v->len * d->size);
-}
-
-void msrt_list_free_raw(MsList *v) {
-  ms_free(v->ptr);
-  *v = empty_list;
-}
-
-void msrt_list_sort_commit(MsList *v, MsList *items, const MsTypeDesc *d) {
-  if (!ms_unwinding() && items->len == v->len && v->len != 0) {
-    if (v->cap != 0 && items->cap != 0) {
-      ms_free(v->ptr);
-      v->ptr = items->ptr;
-      v->cap = items->cap;
-      *items = empty_list;
-      return;
-    }
-    __builtin_memcpy(v->ptr, items->ptr, v->len * d->size);
-  }
-  msrt_list_free_raw(items);
-}
-
 int64_t msrt_list_length(const MsList *v) { return (int64_t)v->len; }
 uint8_t msrt_list_is_empty(const MsList *v) { return v->len == 0; }
 void msrt_list_append(MsList *v, const MsTypeDesc *d, const uint8_t *e) { ms_list_push(v, d->size, e); }
-void msrt_list_prepend(MsList *v, const MsTypeDesc *d, const uint8_t *e) { msrt_list_insert(v, d, 0, e); }
 void msrt_list_set_check(int64_t length, int64_t index) { (void)resolve_op(2, (size_t)length, index, false, NULL); }
 void msrt_list_replace_check(int64_t length, int64_t index) { (void)resolve_op(4, (size_t)length, index, false, NULL); }
 void msrt_list_insert_check(int64_t length, int64_t index) { (void)resolve_op(0, (size_t)length, index, true, NULL); }
@@ -380,142 +339,10 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
   return 1;
 }
 
-/* ---- sorting ---- */
-
-void msrt_list_sort(MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env) {
-  if (v->len >= 2) ms_sort_checked(v->ptr, v->len, d->size, cmp, env, ms_unwinding);
-}
-
-/* Releases the fresh sorted clone `out` when the comparator faulted. The fault unwinds past the caller,
- * which never receives `out`; the stopped sort left it whole, so every element is still owned. */
-void msrt_list_sort_settle(MsList *out, const MsTypeDesc *d) {
-  if (!ms_unwinding()) return;
-  ms_list_drop_desc(out, d);
-  *out = (MsList){0};
-}
-
-void msrt_list_sorted(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, MsList *out) {
-  ms_list_clone_desc(v, d, out);
-  msrt_list_sort(out, d, cmp, env);
-  msrt_list_sort_settle(out, d);
-}
-
-void msrt_list_sorted_by_difference(const MsList *v, const MsTypeDesc *d, MsCompareFn cmp, uint8_t *env, int64_t desc,
-                                    MsList *out) {
-  ms_list_clone_desc(v, d, out);
-  if (out->len < 2) return;
-  int64_t lo = INT64_MAX, hi = INT64_MIN, spread = 0;
-  for (size_t i = 0; i < out->len; i++) {
-    int64_t val;
-    __builtin_memcpy(&val, out->ptr + i * sizeof val, sizeof val);
-    if (val < lo) lo = val;
-    if (val > hi) hi = val;
-  }
-  if (__builtin_sub_overflow(hi, lo, &spread)) {
-    msrt_list_sort(out, d, cmp, env);
-    msrt_list_sort_settle(out, d);
-  } else {
-    msrt_list_sort_ints(out, desc);
-  }
-}
-
 static inline int64_t load_i64(const uint8_t *p, size_t i) {
   int64_t v;
   __builtin_memcpy(&v, p + i * 8, 8);
   return v;
-}
-static inline void store_i64(uint8_t *p, size_t i, int64_t v) { __builtin_memcpy(p + i * 8, &v, 8); }
-static inline uint64_t order_key(int64_t v) { return (uint64_t)v ^ ((uint64_t)1 << 63); }
-
-static int64_t *lsd_sort(int64_t *items, int64_t *spare, size_t count, unsigned low, unsigned high) {
-  int64_t *from = items, *to = spare;
-  for (unsigned shift = low; shift <= high; shift += RADIX_BITS) {
-    const unsigned width = high - shift + 1 < RADIX_BITS ? high - shift + 1 : RADIX_BITS;
-    const uint64_t mask = ((uint64_t)1 << width) - 1;
-    size_t offsets[RADIX_BUCKETS] = {0};
-    for (size_t i = 0; i < count; i++) offsets[(order_key(from[i]) >> shift) & mask]++;
-    size_t run = 0;
-    bool varies = true;
-    for (size_t b = 0; b <= mask; b++) {
-      varies = varies && offsets[b] != count;
-      const size_t sz = offsets[b];
-      offsets[b] = run;
-      run += sz;
-    }
-    if (!varies) continue;
-    for (size_t i = 0; i < count; i++) {
-      const int64_t val = from[i];
-      to[offsets[(order_key(val) >> shift) & mask]++] = val;
-    }
-    int64_t *swap = from;
-    from = to;
-    to = swap;
-  }
-  return from;
-}
-
-static void partition_sort_ints(int64_t *items, int64_t *spare, size_t count, unsigned low, unsigned high) {
-  const unsigned shift = high - (RADIX_BITS - 1);
-  size_t starts[RADIX_BUCKETS + 1] = {0}, next[RADIX_BUCKETS];
-  for (size_t i = 0; i < count; i++) starts[((order_key(items[i]) >> shift) & (RADIX_BUCKETS - 1)) + 1]++;
-  for (size_t b = 0; b < RADIX_BUCKETS; b++) starts[b + 1] += starts[b];
-  __builtin_memcpy(next, starts, sizeof next);
-  for (size_t i = 0; i < count; i++) {
-    const int64_t v = items[i];
-    spare[next[(order_key(v) >> shift) & (RADIX_BUCKETS - 1)]++] = v;
-  }
-  for (size_t b = 0; b < RADIX_BUCKETS; b++) {
-    const size_t start = starts[b], sz = starts[b + 1] - start;
-    int64_t *sorted = spare + start;
-    if (sz > 1 && shift > low) sorted = lsd_sort(spare + start, items + start, sz, low, shift - 1);
-    if (sorted != items + start) __builtin_memcpy(items + start, sorted, sz * sizeof(int64_t));
-  }
-}
-
-void msrt_list_sort_ints(MsList *v, int64_t desc) {
-  if (v->len < 2) return;
-  if (v->len <= RADIX_THRESHOLD) {
-    for (size_t i = 1; i < v->len; i++) {
-      const int64_t held = load_i64(v->ptr, i);
-      size_t j = i;
-      while (j > 0 && load_i64(v->ptr, j - 1) > held) {
-        store_i64(v->ptr, j, load_i64(v->ptr, j - 1));
-        j--;
-      }
-      store_i64(v->ptr, j, held);
-    }
-  } else {
-    int64_t *items = (int64_t *)__builtin_assume_aligned(v->ptr, _Alignof(int64_t));
-    uint64_t any = 0, all = ~(uint64_t)0;
-    for (size_t i = 0; i < v->len; i++) {
-      const uint64_t k = order_key(items[i]);
-      any |= k;
-      all &= k;
-    }
-    const uint64_t differ = any ^ all;
-    if (differ != 0) {
-      const unsigned low = (unsigned)__builtin_ctzll(differ), high = 63U - (unsigned)__builtin_clzll(differ);
-      int64_t stack_spare[STACK_SPARE_ITEMS];
-      const bool on_stack = v->len <= STACK_SPARE_ITEMS;
-      int64_t *spare =
-          on_stack ? stack_spare : (int64_t *)__builtin_assume_aligned(ms_alloc(v->len * 8), _Alignof(int64_t));
-      if (v->len >= PARTITION_MIN && high - low >= RADIX_BITS * 2)
-        partition_sort_ints(items, spare, v->len, low, high);
-      else {
-        int64_t *sorted = lsd_sort(items, spare, v->len, low, high);
-        if (sorted != items) __builtin_memcpy(items, sorted, v->len * 8);
-      }
-      if (!on_stack) ms_free(spare);
-    }
-  }
-  if (desc != 0) {
-    for (size_t f = 0, b = v->len; f + 1 < b; f++) {
-      b--;
-      const int64_t held = load_i64(v->ptr, f);
-      store_i64(v->ptr, f, load_i64(v->ptr, b));
-      store_i64(v->ptr, b, held);
-    }
-  }
 }
 
 /* ---- Bytes and BytesBuilder natives ---- */

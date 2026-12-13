@@ -789,23 +789,8 @@ const char *fn_native_repr(MsSpan type) {
 bool fn_shape_native(MsSpan name) { return ms_span_is_text(name, "msstd_value_text") || ms_span_is_text(name, "msstd_value_to_string"); }
 
 MirRole fn_native_role(const MirModule *m, MsSpan name, MirTy first) {
-  const bool set = ms_span_is_text(name, "msrt_set_contains");
-  const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") || ms_span_is_text(name, "msrt_map_get_ptr");
-  const MirTyData *d = mir_ty_data(m, first);
-  if ((set || map) && mir_ty_is_map_or_set(m, first)) {
-    if (set && d->nargs == 1) return d->args[0] == MIR_INT ? MR_SET_PROBE_INT : d->args[0] == MIR_STR ? MR_SET_PROBE_STR : MR_NONE;
-    if (map && d->nargs == 2 && (!ms_span_is_text(name, "msrt_map_get") || d->args[1] == MIR_INT || d->args[1] == MIR_FLOAT)) {
-      return d->args[0] == MIR_INT ? MR_MAP_PROBE_INT : d->args[0] == MIR_STR ? MR_MAP_PROBE_STR : MR_NONE;
-    }
-    return MR_NONE;
-  }
-  static const struct { const char *name; MirRole role; } T[] = {
-      {"msrt_panic", MR_POSTS_FAULT}, {"msrt_bytesbuilder_append", MR_BYTES_APPEND}, {"msrt_bytes_concat", MR_BYTES_CONCAT},
-      {"msrt_bytes_read_word", MR_BYTES_READ_WORD}, {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE}, {"msrt_string_parse_int", MR_STRING_PARSE_INT},
-      {"msrt_string_contains", MR_STRING_CONTAINS}, {"msrt_string_eq", MR_STRING_EQ}, {"msrt_string_compare", MR_STRING_COMPARE},
-      {"msrt_string_starts_with", MR_STRING_STARTS_WITH}, {"msrt_string_ends_with", MR_STRING_ENDS_WITH}, {"msrt_string_slice", MR_STRING_SLICE},
-      {"msrt_string_scalar_at", MR_STRING_SCALAR_AT}, {"msrt_string_to_bytes", MR_STRING_TO_BYTES}, {"msrt_bytesbuilder_reserve", MR_BYTES_RESERVE},
-  };
-  for (size_t i = 0; i < MS_COUNT_OF(T); i++) if (ms_span_is_text(name, T[i].name)) return T[i].role;
+  (void)m; (void)first;
+  if (ms_span_is_text(name, "msrt_panic")) return MR_POSTS_FAULT;
+  if (ms_span_is_text(name, "msrt_bytes_concat")) return MR_BYTES_CONCAT;
   return MR_NONE;
 }
