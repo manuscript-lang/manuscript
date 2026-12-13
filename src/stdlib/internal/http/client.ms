@@ -21,7 +21,7 @@ import (
 	curl_transfer_head, curl_transfer_read from "@std/internal/http/serve_types.ms",
 	ip_parse from "@std/internal/net/ip.ms",
 	NativeNetwork from "@std/internal/net/net.ms",
-	invalid_data, invalid_input, limit_exceeded, resource_closed,
+	invalid_input, limit_exceeded, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
@@ -62,15 +62,10 @@ fn CurlBody.read_all_decoded() Bytes! {
 		return error(made.into_err())
 	}
 
-	if dec := made {
-		var d = dec
-		res := self.read_all_gzip(d)
-		if res.is_error() { curl_transfer_close(self.transfer) }
-		return res
-	}
-
-	curl_transfer_close(self.transfer)
-	return error(invalid_data())
+	var dec = made.get()
+	res := self.read_all_gzip(dec)
+	if res.is_error() { curl_transfer_close(self.transfer) }
+	return res
 }
 
 fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
@@ -109,18 +104,16 @@ fn CurlBody.read_all_plain() Bytes! {
 
 export type CurlBodyReader {
 	body CurlBody
-	decoder ZlibDecoder
-	decoder_init Bool
-	pending Bytes
-	pending_pos, total UInt
-	overflow, eof, closed Bool
+	decoder ZlibDecoder = zlib_decoder_inactive()
+	decoder_init Bool = false
+	pending Bytes = Bytes([])
+	pending_pos, total UInt = 0
+	overflow, eof, closed Bool = false
 }
 
 fn var CurlBodyReader.emit_pending_slice() Bytes {
 	n := self.pending.length()
-	rem := n - self.pending_pos
-	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
-	end := self.pending_pos + take
+	end := (self.pending_pos + BODY_CHUNK).min(n)
 	slice := self.pending.view(self.pending_pos, end).clone()
 	self.pending_pos = end
 
@@ -142,12 +135,10 @@ fn var CurlBodyReader.ensure_decoder() Void! {
 		return error(made.into_err())
 	}
 
-	if dec := made {
-		old := self.decoder
-		self.decoder = dec
-		self.decoder_init = true
-		void old.close()
-	}
+	old := self.decoder
+	self.decoder = made.get()
+	self.decoder_init = true
+	void old.close()
 }
 
 fn var CurlBodyReader.next_chunk() Bytes?! {
@@ -188,12 +179,10 @@ fn var CurlBodyReader.finish_stream() Bytes?! {
 		return error(tail_res.into_err())
 	}
 
-	if tail := tail_res {
-		if tail.is_empty() { return ok(null) }
-		return ok(stage_output_chunk(self, tail))
-	}
+	tail := tail_res.get()
+	if tail.is_empty() { return ok(null) }
 
-	return ok(null)
+	return ok(stage_output_chunk(self, tail))
 }
 
 // Decodes one gzip chunk: the first piece of its output, or null when it produced none
@@ -206,9 +195,9 @@ fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
 		return error(push_res.into_err())
 	}
 
-	if decoded := push_res {
-		if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
-	}
+	decoded := push_res.get()
+	if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
+
 	return ok(null)
 }
 
@@ -237,11 +226,7 @@ fn move CurlBodyReader.close() Void! {
 }
 
 export fn curl_body_reader(body CurlBody) CurlBodyReader {
-	return CurlBodyReader(
-		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
-		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
-		closed: false
-	)
+	return CurlBodyReader(body: body)
 }
 
 fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
@@ -332,18 +317,16 @@ fn add_referer(
 	}
 }
 
+fn header_in(name &Bytes, targets &List[String]) Bool {
+	return targets.any(t => header_eq_ci(name, t))
+}
+
 fn is_reserved_header(name &Bytes) Bool {
-	return (
-		header_eq_ci(name, "Host") or header_eq_ci(name, "Content-Length")
-		or header_eq_ci(name, "Transfer-Encoding")
-	)
+	return header_in(name, ["Host", "Content-Length", "Transfer-Encoding"])
 }
 
 fn has_header(fields &HttpHeaders, target &String) Bool {
-	for name in fields.names() {
-		if header_eq_ci(name.view_bytes(), target) { return true }
-	}
-	return false
+	return fields.names().any(name => header_eq_ci(name.view_bytes(), target))
 }
 
 fn field_lines(fields &HttpHeaders) List[String] {
@@ -392,37 +375,30 @@ fn domain_or_subdomain(sub, parent &String) Bool {
 	return header_eq_ci(tail, parent)
 }
 
-fn describes_body(name &String) Bool {
-	return (
-		header_eq_ci(name.view_bytes(), "Content-Type")
-		or header_eq_ci(name.view_bytes(), "Content-Encoding")
-		or header_eq_ci(name.view_bytes(), "Content-Language")
-		or header_eq_ci(name.view_bytes(), "Content-Location")
-	)
-}
-
-fn is_credential(name &String) Bool {
-	return (
-		header_eq_ci(name.view_bytes(), "Authorization")
-		or header_eq_ci(name.view_bytes(), "Www-Authenticate")
-		or header_eq_ci(name.view_bytes(), "Cookie")
-		or header_eq_ci(name.view_bytes(), "Cookie2")
-	)
-}
-
-fn is_origin_credential(name &String) Bool {
-	return (
-		header_eq_ci(name.view_bytes(), "Authorization")
-		or header_eq_ci(name.view_bytes(), "Cookie")
-		or header_eq_ci(name.view_bytes(), "Proxy-Authorization")
-	)
-}
-
 fn redirect_drops(name &String, keep_body, sub, same Bool) Bool {
-	if header_eq_ci(name.view_bytes(), "Referer") { return true }
+	raw := name.view_bytes()
+	if header_eq_ci(raw, "Referer") { return true }
+	if (
+		not keep_body
+		and header_in(
+			raw,
+			[
+				"Content-Type", "Content-Encoding", "Content-Language",
+				"Content-Location"
+			],
+		)
+	) {
+		return true
+	}
+	if (
+		not sub
+		and header_in(raw, ["Authorization", "Www-Authenticate", "Cookie", "Cookie2"])
+	) {
+		return true
+	}
+
 	return (
-		(not keep_body and describes_body(name)) or (not sub and is_credential(name))
-		or (not same and is_origin_credential(name))
+		not same and header_in(raw, ["Authorization", "Cookie", "Proxy-Authorization"])
 	)
 }
 
@@ -448,12 +424,13 @@ export fn http_client_open(
 	mr := options.max_redirects
 	mi := options.max_idle_connections
 	it := options.idle_timeout
+	idle_ns := (it or Duration(nanos: 0)).nanos
 	return ok(NativeHttpClient(
 		raw: msstd_curl_client_open(
 			net.raw, mr != null, mr or 0, mi != null, mi or 0,
-			options.max_header_bytes or 0, it != null, duration_ns_or_zero(it),
-			options.decompress, options.cookies, options.tls.roots_pem,
-			options.tls.certificate_pem, options.tls.private_key_pem
+			options.max_header_bytes or 0, it != null, idle_ns, options.decompress,
+			options.cookies, options.tls.roots_pem, options.tls.certificate_pem,
+			options.tls.private_key_pem
 		)?
 	))
 }
@@ -527,11 +504,6 @@ type SentHop {
 	plan CurlHeaderPlan
 }
 
-type RedirectAction {
-	method String
-	keep_body Bool
-}
-
 // A redirect to follow: the method and body rule of its next hop, and the Location it
 // leads to.
 type Redirect {
@@ -546,11 +518,6 @@ fn client_limits_valid(options &HttpClientOptions) Bool {
 	if mh != null and mh == 0 { return false }
 
 	return it == null or it.nanos >= 0
-}
-
-fn duration_ns_or_zero(d &Duration?) Int {
-	if d != null { return d.nanos }
-	return 0
 }
 
 fn request_valid(request &CurlRequest, fields &HttpHeaders) Bool {
@@ -572,19 +539,6 @@ fn deadline_of(timeout &Duration?) UInt? {
 
 fn deadline_passed(deadline UInt?) Bool {
 	return deadline != null and monotonic_ns() >= deadline
-}
-
-fn redirect_action(status Int, method &String) RedirectAction? {
-	if status >= 301 and status <= 303 {
-		next := if method == "HEAD" { "HEAD" } else { "GET" }
-		return RedirectAction(method: next.clone(), keep_body: false)
-	}
-
-	if status == 307 or status == 308 {
-		return RedirectAction(method: method.clone(), keep_body: true)
-	}
-
-	return null
 }
 
 fn hop_sends_body(hop &HopState, body &Bytes) Bool {
@@ -646,15 +600,15 @@ fn redirect_target(hop &HopState, loc &Bytes, max_redirects UInt?) HttpUrl! {
 // The redirect an answered hop asks for: the method and body rule of its next hop, and
 // where it leads.
 fn redirect_of(sent &SentHop, method &String) Redirect? {
-	action := redirect_action(sent.head.status, method)
-	if action == null { return null }
+	status := sent.head.status
+	keep_body := status == 307 or status == 308
+	if not keep_body and (status < 301 or status > 303) { return null }
 
 	loc := find_first_field(sent.head.fields, "Location")
 	if loc == null { return null }
 
-	return Redirect(
-		method: action.method.clone(), keep_body: action.keep_body, location: loc
-	)
+	next := if keep_body or method == "HEAD" { method.clone() } else { "GET" }
+	return Redirect(method: next, keep_body: keep_body, location: loc)
 }
 
 // Moves `hop` to the redirect the answered hop asked for. False, with `hop` unchanged,

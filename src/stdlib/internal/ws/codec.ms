@@ -29,30 +29,24 @@ export WS_CLOSE_MESSAGE_TOO_BIG := 1009
 RECEIVABLE_CLOSE_CODES List[Int] := [
 	1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013
 ]
-CLOSE_NAME_CODES List[Int] := [
-	1000, 1001, 1002, 1003, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1015
-]
-CLOSE_NAMES List[String] := [
-	" (normal)", " (going away)", " (protocol error)", " (unsupported data)",
-	" (no status)", " (abnormal closure)", " (invalid payload data)",
-	" (policy violation)", " (message too big)", " (mandatory extension missing)",
-	" (internal server error)", " (TLS handshake error)"
-]
+CLOSE_NAMES Map[Int, String] := {
+	1000: " (normal)", 1001: " (going away)", 1002: " (protocol error)",
+	1003: " (unsupported data)", 1005: " (no status)", 1006: " (abnormal closure)",
+	1007: " (invalid payload data)", 1008: " (policy violation)",
+	1009: " (message too big)", 1010: " (mandatory extension missing)",
+	1011: " (internal server error)", 1015: " (TLS handshake error)"
+}
 
 fn is_control_opcode(opcode Int) Bool {
 	return opcode == WS_OP_CLOSE or opcode == WS_OP_PING or opcode == WS_OP_PONG
 }
 
 fn valid_received_close_code(code Int) Bool {
-	if code >= 3000 and code <= 4999 { return true }
-	return RECEIVABLE_CLOSE_CODES.contains(code)
+	return (code >= 3000 and code <= 4999) or RECEIVABLE_CLOSE_CODES.contains(code)
 }
 
 fn close_name(code Int) String {
-	i := CLOSE_NAME_CODES.index_of(code)
-	if i == null { return "" }
-
-	return CLOSE_NAMES[i].clone()
+	return CLOSE_NAMES.get(code).clone() or ""
 }
 
 export fn ws_close_error_text(code Int, reason &Bytes) String {
@@ -122,13 +116,12 @@ fn append_frame(
 	}
 
 	out.append_bytes(key.raw)
-
-	var i UInt = 0
-
-	while i < payload.length() {
-		kb := key.raw.get(i % 4).to_int()
-		out.append((payload.get(i).to_int() ^ kb).to_uint8_wrapping())
-		i += 1
+	for i in 0..payload.length() {
+		out.append(
+			(
+				payload.get(i).to_int() ^ key.raw.get(i % 4).to_int()
+			).to_uint8_wrapping()
+		)
 	}
 }
 
@@ -206,18 +199,18 @@ enum WsPoll {
 
 export type WsDecoder {
 	server, deflate Bool
-	input BytesBuilder
-	start UInt
-	stage Stage
-	opcode Int
-	fin, masked Bool
-	key0, key1, key2, key3 Int
-	remaining, mask_pos UInt
-	control BytesBuilder
-	message_phase Phase
-	message_text, compressed Bool
-	wire_len UInt
-	message BytesBuilder
+	input BytesBuilder = BytesBuilder()
+	start UInt = 0
+	stage Stage = Stage.Header
+	opcode Int = 0
+	fin, masked Bool = false
+	key Array[Int, 4] = [0, 0, 0, 0]
+	remaining, mask_pos UInt = 0
+	control BytesBuilder = BytesBuilder()
+	message_phase Phase = Phase.Idle
+	message_text, compressed Bool = false
+	wire_len UInt = 0
+	message BytesBuilder = BytesBuilder()
 	// Largest message in bytes; null for no limit.
 	limit UInt?
 }
@@ -341,14 +334,12 @@ fn var WsDecoder.begin_payload(b0, b1 Int, length, total UInt) Void {
 	self.opcode = opcode
 	self.fin = fin
 	self.masked = b1 >= 128
-
 	if self.masked {
-		self.key0 = self.byte_at(2 + ext)
-		self.key1 = self.byte_at(3 + ext)
-		self.key2 = self.byte_at(4 + ext)
-		self.key3 = self.byte_at(5 + ext)
+		self.key = [
+			self.byte_at(2 + ext), self.byte_at(3 + ext), self.byte_at(4 + ext),
+			self.byte_at(5 + ext)
+		]
 	}
-
 	self.remaining = length
 	self.mask_pos = 0
 	self.control.clear()
@@ -389,28 +380,14 @@ fn var WsDecoder.step_header() WsPoll? {
 	return null
 }
 
-fn WsDecoder.key_at(phase UInt) Int {
-	if phase == 0 { return self.key0 }
-	if phase == 1 { return self.key1 }
-	if phase == 2 { return self.key2 }
-
-	return self.key3
-}
-
-fn var WsDecoder.append_to(to_control Bool, x UInt8) Void {
-	if to_control {
-		self.control.append(x)
-	} else {
-		self.message.append(x)
-	}
-}
-
 fn var WsDecoder.append_masked(take UInt, to_control Bool) Void {
 	var phase = self.mask_pos % 4
 
 	for i in 0..take {
-		x := (self.byte_at(i) ^ self.key_at(phase)).to_uint8_wrapping()
-		self.append_to(to_control, x)
+		x := (self.byte_at(i) ^ self.key[phase]).to_uint8_wrapping()
+
+		if to_control { self.control.append(x) } else { self.message.append(x) }
+
 		phase = (phase + 1) % 4
 	}
 
@@ -423,7 +400,7 @@ fn var WsDecoder.append_payload(take UInt, to_control Bool) Void {
 		return
 	}
 
-	slice := self.input.view(self.start, self.start + take).clone()
+	slice := self.input.view(self.start, self.start + take)
 
 	if to_control {
 		self.control.append_bytes(slice)
@@ -518,13 +495,7 @@ fn var WsDecoder.poll() WsPoll {
 }
 
 export fn new_ws_decoder(server, deflate Bool, limit UInt?) WsDecoder {
-	return WsDecoder(
-		server: server, deflate: deflate, limit: limit, input: BytesBuilder(), start: 0,
-		stage: Stage.Header, opcode: 0, fin: false, masked: false, key0: 0, key1: 0,
-		key2: 0, key3: 0, remaining: 0, mask_pos: 0, control: BytesBuilder(),
-		message_phase: Phase.Idle, message_text: false, compressed: false, wire_len: 0,
-		message: BytesBuilder()
-	)
+	return WsDecoder(server: server, deflate: deflate, limit: limit)
 }
 
 fn append_reason(existing, addition String) String {
