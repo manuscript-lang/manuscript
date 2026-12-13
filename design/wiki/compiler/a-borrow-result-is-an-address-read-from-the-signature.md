@@ -2,7 +2,7 @@
 
 # A `&T` result is an address, read from the signature alone
 
-Decision (owner, 2026-12-10: "`&T` is supposed to be a reference", "don't derive anything from body"): a function with a body and a written `&T` or `&T?` result is lowered once, takes every parameter it does not consume by address and returns a `ptr` (`ms_own_place_result`, `src/compiler/own/places.c`). Text, bytes and interface results, bodiless declarations and `&T!` stay values. The rule never looks at the body: a body that cannot give an address is a checker error (`report_carried`, `own/result_borrows.c`), not a second convention.
+Decision (owner, 2026-12-10: "`&T` is supposed to be a reference", "don't derive anything from body"): a function with a body and a written `&T` or `&T?` result is lowered once, takes every parameter it does not consume by address and returns a `ptr` (`ms_own_place_result`, `src/compiler/own/own.c`). Text, bytes and interface results, bodiless declarations and `&T!` stay values. The rule never looks at the body: a body that cannot give an address is a checker error (`report_carried`, `own/result_borrows.c`), not a second convention.
 
 - **Readers:** a call that only reads goes through `@f.read`, a generated adapter with the by-value signature (`lower_reader`). It keeps interface tables, function values and the take-from-a-temporary paths as they were. A second, address-returning copy of each function was built first and rejected ("looked like a second copy"); loading at each call site broke `fn_take_from_temporary`.
 - **No copy in the reader:** it passes `ptr.of %param`, the pointer a wide parameter already arrives behind. A `slot` plus `store` there made a loop of `&T` reads 1.5 times slower (535 ms against 343 ms).
