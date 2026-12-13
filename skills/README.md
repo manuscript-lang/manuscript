@@ -1,6 +1,6 @@
 # Manuscript skills
 
-[AGENTS.md](../AGENTS.md#workflow-skills) routes sessions to repository workflows. `skills/` is the shared source; `.agents/skills/` and `.claude/skills/` hold discovery symlinks.
+[AGENTS.md](../AGENTS.md#targeted-references-read-on-demand) routes sessions to repository workflows. `skills/` is the shared source; `.agents/skills/` and `.claude/skills/` hold discovery symlinks.
 
 Each skill encodes the instructions Chinmay repeats most for that kind of task, in his words. Keep it that way: add a skill only for something he asks for over and over, and cut guidance he never asks for.
 

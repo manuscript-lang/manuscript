@@ -1,7 +1,7 @@
 # Feature name
 
 <!-- Copy to design/proposals/<kebab-name>.md. Delete every comment and every
-     section that does not apply. Target 80 to 150 lines, most of it Detailed design; see README.md. -->
+     section that does not apply. Keep it concise, mostly Detailed design; see README.md. -->
 
 * Status: **Proposed** | **Approved** | **Implemented** | **Rejected** | **Withdrawn** (date, commit checked)
 * Authors: [name](https://github.com/login)
