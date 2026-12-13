@@ -150,5 +150,74 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 3: methods, mutating methods, var parameters, enum match with payload bindings & wildcards. */
+  run_hir_lower_case(
+      "enum Shape {\n"
+      "  Empty\n"
+      "  Rect(w Int, h Int)\n"
+      "}\n"
+      "type Counter {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Counter.get() Int {\n"
+      "  return self.n\n"
+      "}\n"
+      "fn var Counter.add(delta Int) Void {\n"
+      "  self.n += delta\n"
+      "}\n"
+      "fn bump(var x &Int, by Int) Void {\n"
+      "  x += by\n"
+      "}\n"
+      "fn area(s Shape) Int {\n"
+      "  return match s {\n"
+      "    Empty => 0\n"
+      "    Rect(w, h) => w * h\n"
+      "  }\n"
+      "}\n"
+      "fn is_empty_shape(s Shape) Bool {\n"
+      "  return match s {\n"
+      "    Empty => true\n"
+      "    Rect(_, _) => false\n"
+      "  }\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var c = Counter(n: 5)\n"
+      "  c.add(7)\n"
+      "  var k = c.get()\n"
+      "  bump(k, 3)\n"
+      "  s := Shape.Rect(w: k, h: 2)\n"
+      "  if is_empty_shape(s) {\n"
+      "    return 0\n"
+      "  }\n"
+      "  return area(s)\n"
+      "}\n",
+      true);
+
+  /* Case 4: Optional wrap/narrow/match, list indexing, length/is_empty, constants, and interpolated text. */
+  run_hir_lower_case(
+      "LIMIT Int := 10\n"
+      "TAG String := \"ok\"\n"
+      "fn maybe_val(flag Bool) Int? {\n"
+      "  if flag {\n"
+      "    return LIMIT\n"
+      "  }\n"
+      "  return null\n"
+      "}\n"
+      "fn unwrap_or(x Int?, fallback Int) Int {\n"
+      "  return match x {\n"
+      "    v => v\n"
+      "    null => fallback\n"
+      "  }\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  xs := [10, 20, 30]\n"
+      "  msg := f\"{TAG}:{xs[1]}:{xs.is_empty()}\"\n"
+      "  if msg.is_empty() {\n"
+      "    return 0\n"
+      "  }\n"
+      "  return unwrap_or(maybe_val(true), 0) + xs[1]\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

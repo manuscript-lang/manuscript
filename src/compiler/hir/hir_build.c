@@ -220,7 +220,14 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
     const HirPlaceId base = hb_place_of_expr(b, idx_left);
     const HirPlaceId at = hb_expr(b, idx_at);
     if (base != HIR_NO_PLACE && at != HIR_NO_PLACE) {
-      return hb_place_extend(b, base, (HirProj){.kind = HP_INDEX, .idx = b->fn->places.ptr[at].root}, ty);
+      HirLocal idx_loc = b->fn->places.ptr[at].root;
+      if (b->fn->places.ptr[at].proj_len > 0) {
+        const MsTy ity = ms_facts_type(b->facts, idx_at->id);
+        const HirPlaceId tmp = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = ity, .a = hb_op(at, idx_at->id)},
+                                              ity, idx_at->pos, idx_at->id);
+        idx_loc = b->fn->places.ptr[tmp].root;
+      }
+      return hb_place_extend(b, base, (HirProj){.kind = HP_INDEX, .idx = idx_loc}, ty);
     }
   }
   return hb_expr(b, expr);
@@ -306,7 +313,7 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   HirSwitchArm *arms = narms > 0 ? MS_ARENA_NEW_ARRAY(&b->hir->arena, HirSwitchArm, narms) : NULL;
   for (uint32_t i = 0; i < narms; i++) arms[i] = (HirSwitchArm){.arm_index = i, .target = hb_new_block(b)};
   const HirBlock def_bb = narms > 0 ? arms[narms - 1].target : join_bb;
-  hb_term(b, (HirTerm){.kind = HT_SWITCH, .ast = expr->id, .pos = expr->pos,
+  hb_term(b, (HirTerm){.kind = HT_SWITCH, .ast = expr->id, .pos = expr->pos, .expr = expr,
                        .target = def_bb, .value = hb_op(scrut, expr->u.match.scrutinee->id),
                        .arms = arms, .narms = narms});
   for (uint32_t i = 0; i < narms; i++) {
@@ -314,14 +321,26 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     hb_switch(b, arms[i].target);
     hb_scope_push(b);
     const MsRef *arm_ref = ms_facts_ref(b->facts, arm->id);
+    const bool opt_some =
+        arm->bare || (arm->path != NULL &&
+                      ((arm->path->kind == MS_E_NAME && ms_span_is_text(ms_names_span(b->prog->names, arm->path->u.sym), "some")) ||
+                       (arm->path->kind == MS_E_MEMBER &&
+                        ms_span_is_text(ms_names_span(b->prog->names, arm->path->u.member.name), "some"))));
+    const HirPlaceId base =
+        scrut != HIR_NO_PLACE && arm_ref != NULL && arm_ref->kind == MS_REF_CASE
+            ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = arm_ref->index}, MS_TY_NONE)
+            : (scrut != HIR_NO_PLACE && opt_some
+                   ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = 1}, MS_TY_NONE)
+                   : scrut);
     for (uint32_t k = 0; k < arm->bindings.len; k++) {
       const MsArmBinding ab = arm->bindings.ptr[k];
+      if (ab.name == 0 || ms_span_is_text(ms_names_span(b->prog->names, ab.name), "_")) continue;
       const MsTy bty = ms_facts_type(b->facts, ab.id);
       const uint32_t cloc = arm_ref != NULL ? arm_ref->local + k : UINT32_MAX;
       if (cloc != UINT32_MAX) {
         const HirLocal loc = hb_ensure_local(b, cloc, ab.name, bty, ab.pos, ab.id, 0);
-        const HirPlaceId field = scrut != HIR_NO_PLACE
-                                     ? hb_place_extend(b, scrut, (HirProj){.kind = HP_FIELD, .idx = k}, bty)
+        const HirPlaceId field = base != HIR_NO_PLACE
+                                     ? hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = k}, bty)
                                      : HIR_NO_PLACE;
         if (field != HIR_NO_PLACE) {
           hb_assign(b, hb_place_local(b, loc, bty),
@@ -472,7 +491,15 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   }
   case MS_E_BINARY: {
     if (expr->op == MS_B_AND || expr->op == MS_B_OR) return hb_short_circuit(b, expr, ty);
-    const HirPlaceId lhs = hb_expr(b, expr->u.bin.left);
+    HirPlaceId lhs = hb_expr(b, expr->u.bin.left);
+    if (lhs != HIR_NO_PLACE) {
+      const HirPlace lp = b->fn->places.ptr[lhs];
+      if (lp.proj_len > 0 || (b->fn->locals.ptr[lp.root].flags & HIR_LF_VAR) != 0) {
+        const MsTy lty = ms_facts_type(b->facts, expr->u.bin.left->id);
+        lhs = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = lty, .a = hb_op(lhs, expr->u.bin.left->id)},
+                             lty, expr->u.bin.left->pos, expr->u.bin.left->id);
+      }
+    }
     const HirPlaceId rhs = hb_expr(b, expr->u.bin.right);
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_BINARY, .op = expr->op, .ty = ty,
                                          .a = hb_op(lhs, expr->u.bin.left->id), .b = hb_op(rhs, expr->u.bin.right->id)},
@@ -534,10 +561,15 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     (void)hb_expr(b, stmt->u.expr);
     return;
   case MS_S_RETURN: {
-    const HirPlaceId val = stmt->u.expr != NULL ? hb_place_of_expr(b, stmt->u.expr) : HIR_NO_PLACE;
+    HirPlaceId val = stmt->u.expr != NULL ? hb_place_of_expr(b, stmt->u.expr) : HIR_NO_PLACE;
+    const MsNode vnode = stmt->u.expr != NULL ? stmt->u.expr->id : stmt->id;
+    if (val != HIR_NO_PLACE && (b->fn->locals.ptr[b->fn->places.ptr[val].root].flags & HIR_LF_TEMP) == 0) {
+      const MsTy vty = ms_facts_type(b->facts, vnode);
+      val = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = vty, .a = hb_op(val, 0)}, vty, stmt->pos, 0);
+    }
     hb_emit_dead_down_to(b, 0, stmt->pos, stmt->id);
     hb_term(b, (HirTerm){.kind = HT_RETURN, .ast = stmt->id, .pos = stmt->pos,
-                         .value = hb_op(val, stmt->u.expr != NULL ? stmt->u.expr->id : stmt->id)});
+                         .value = hb_op(val, vnode)});
     return;
   }
   case MS_S_BREAK:
@@ -654,7 +686,7 @@ static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint3
     const MsParam *p = params.ptr[i];
     uint8_t flags = HIR_LF_PARAM;
     if (p->is_mutable) flags |= HIR_LF_VAR;
-    if (p->moving) flags |= HIR_LF_MOVE;
+    if (p->moving || (!p->borrowing && !p->is_mutable)) flags |= HIR_LF_MOVE;
     if (p->holding) flags |= HIR_LF_HOLD;
     const MsTy pty = ms_facts_type(b.facts, p->id);
     (void)hb_add_local(&b, p->name, pty, p->pos, p->id, (uint32_t)fn.locals.len, flags);
