@@ -27,12 +27,42 @@ fn png_passes(interlaced Bool) List[List[UInt]] {
 	]
 }
 
-fn png_channels(color Int) UInt {
-	if color == 0 or color == 3 { return 1 }
-	if color == 2 { return 3 }
-	if color == 4 { return 2 }
+// The color type of an image header.
+enum PngColor {
+	Gray
+	Rgb
+	Indexed
+	GrayAlpha
+	Rgba
+}
 
-	return 4
+fn png_color(code Int) PngColor? {
+	return match code {
+		0 => PngColor.Gray
+		2 => PngColor.Rgb
+		3 => PngColor.Indexed
+		4 => PngColor.GrayAlpha
+		6 => PngColor.Rgba
+		_ => null
+	}
+}
+
+fn png_color_at(data &Bytes, body UInt) PngColor! {
+	code := data.get(body + 9).to_int()
+	color := png_color(code)
+	if color == null { return error(bad(f"PNG color type {code} is not valid")) }
+
+	return ok(color)
+}
+
+fn png_channels(color PngColor) UInt {
+	return match color {
+		Gray => 1
+		Indexed => 1
+		Rgb => 3
+		GrayAlpha => 2
+		Rgba => 4
+	}
 }
 
 // The total filtered byte count of the image, summed over its passes: each row adds
@@ -69,7 +99,7 @@ fn abs_diff(a, b UInt) UInt {
 // bytes, the joined pixel data, and where the chunk walk stands.
 type PngInfo {
 	width, height, depth UInt
-	color Int
+	color PngColor
 	interlaced Bool
 	palette, transparency List[UInt]
 	idat BytesBuilder
@@ -84,9 +114,9 @@ type Chunk {
 
 fn png_info() PngInfo {
 	return PngInfo(
-		width: 0, height: 0, depth: 0, color: 0, interlaced: false, palette: [],
-		transparency: [], idat: BytesBuilder(), have_header: false, have_end: false,
-		idat_seen: false, idat_closed: false
+		width: 0, height: 0, depth: 0, color: PngColor.Gray, interlaced: false,
+		palette: [], transparency: [], idat: BytesBuilder(), have_header: false,
+		have_end: false, idat_seen: false, idat_closed: false
 	)
 }
 
@@ -107,6 +137,24 @@ fn png_dimensions_ok(width, height UInt) Bool {
 	return width != 0 and height != 0 and width <= 2147483647 and height <= 2147483647
 }
 
+fn png_interlaced(data &Bytes, body UInt) Bool! {
+	method := data.get(body + 12).to_int()
+	if method > 1 { return error(bad(f"PNG interlace method {method}")) }
+
+	return ok(method == 1)
+}
+
+// Reads the color type, the compression and filter methods and the interlace method
+// of the header at `body`.
+fn png_header_modes(var info &PngInfo, data &Bytes, body UInt) Void! {
+	info.color = png_color_at(data, body)?
+	if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
+		return error(unsupported("PNG compression or filter method"))
+	}
+
+	info.interlaced = png_interlaced(data, body)?
+}
+
 // Reads the `IHDR` chunk into `info`.
 fn png_header_chunk(
 	var info &PngInfo, data &Bytes, chunk &Chunk, max_pixels UInt?
@@ -119,15 +167,7 @@ fn png_header_chunk(
 	info.width = data.uint32_be(body)?.to_uint64()
 	info.height = data.uint32_be(body + 4)?.to_uint64()
 	info.depth = data.get(body + 8).to_uint64()
-	info.color = data.get(body + 9).to_int()
-	if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
-		return error(unsupported("PNG compression or filter method"))
-	}
-
-	method := data.get(body + 12).to_int()
-	if method > 1 { return error(bad(f"PNG interlace method {method}")) }
-
-	info.interlaced = method == 1
+	png_header_modes(info, data, body)?
 	if not png_dimensions_ok(info.width, info.height) {
 		return error(bad("PNG dimensions out of range"))
 	}
@@ -209,12 +249,12 @@ fn png_chunk_step(var info &PngInfo, data &Bytes, at UInt, max_pixels UInt?) UIn
 }
 
 // The bit depths allowed for `color`.
-fn png_depths(color Int) List[UInt] {
-	if color == 0 { return [1, 2, 4, 8, 16] }
-	if color == 3 { return [1, 2, 4, 8] }
-	if color == 2 or color == 4 or color == 6 { return [8, 16] }
-
-	return []
+fn png_depths(color PngColor) List[UInt] {
+	return match color {
+		Gray => [1, 2, 4, 8, 16]
+		Indexed => [1, 2, 4, 8]
+		_ => [8, 16]
+	}
 }
 
 // Checks that the chunks of `info` form a complete, consistent image.
@@ -223,16 +263,12 @@ fn png_check(info &PngInfo) Void! {
 		return error(bad("truncated PNG: missing IDAT or IEND"))
 	}
 	if not png_depths(info.color).contains(info.depth) {
-		return error(
-			bad(
-				f"PNG color type {info.color} cannot have bit depth {info.depth}"
-			)
-		)
+		return error(bad(f"PNG color type cannot have bit depth {info.depth}"))
 	}
 	if not png_dimensions_ok(info.width, info.height) {
 		return error(bad("PNG dimensions out of range"))
 	}
-	if info.color == 3 and info.palette.is_empty() {
+	if info.color == PngColor.Indexed and info.palette.is_empty() {
 		return error(bad("indexed PNG without a palette"))
 	}
 }
@@ -252,11 +288,14 @@ fn png_read(data &Bytes, max_pixels UInt?) PngInfo! {
 
 // The channels of an output pixel: a `tRNS` chunk adds alpha to gray, RGB and indexed
 // images.
-fn png_out_channels(color Int, keyed Bool) UInt {
-	if color == 0 { return if keyed { 2 } else { 1 } }
-	if color == 2 or color == 3 { return if keyed { 4 } else { 3 } }
-
-	return if color == 4 { 2 } else { 4 }
+fn png_out_channels(color PngColor, keyed Bool) UInt {
+	return match color {
+		Gray => if keyed { 2 } else { 1 }
+		Rgb => if keyed { 4 } else { 3 }
+		Indexed => if keyed { 4 } else { 3 }
+		GrayAlpha => 2
+		Rgba => 4
+	}
 }
 
 // Undoes the row filter: `raw` holds the filtered row after its filter byte at `pos`.
@@ -342,7 +381,7 @@ fn png_color_pixel(
 	for ch in 0..samples {
 		pixels[out + ch] = byte_up(cur[(px * samples + ch) * width_bytes])
 	}
-	if info.color == 2 and not info.transparency.is_empty() {
+	if info.color == PngColor.Rgb and not info.transparency.is_empty() {
 		pixels[out + 3] = byte(if png_keyed_out(info, cur, px) { 0 } else { 255 })
 	}
 }
@@ -370,11 +409,11 @@ fn png_keyed_out(info &PngInfo, cur &List[UInt], px UInt) Bool {
 fn png_pixel(
 	info &PngInfo, cur &List[UInt], px, out UInt, var pixels &List[UInt8]
 ) Void! {
-	if info.color == 3 {
+	if info.color == PngColor.Indexed {
 		return png_indexed_pixel(info, png_sample(cur, px, info.depth), out, pixels)
 	}
 
-	if info.color == 0 {
+	if info.color == PngColor.Gray {
 		png_gray_pixel(info, png_sample(cur, px, info.depth), out, pixels)
 		return ok(void)
 	}

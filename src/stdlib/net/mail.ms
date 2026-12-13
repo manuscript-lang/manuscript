@@ -24,23 +24,22 @@ print(mail.headers.get("Subject") or "")
 export type Address {
 	// The `local@domain` address without angle brackets.
 	address String
-	// Display name with quotes removed; empty when none was given.
-	name String = ""
+	// Display name with quotes removed; null when none was given.
+	name String?
 }
 
 // Formats as `Name <addr>`, quoting the name when it contains special characters, or as
 // the bare address when there is no name.
 fn Address.to_string() String {
-	if self.name.is_empty() { return self.address.clone() }
+	name := self.name
+	if name == null or name.is_empty() { return self.address.clone() }
 
-	specials := self.name.contains_any("()<>[]:;@\\,.\"")
-
-	if specials {
-		escaped := self.name.replace("\\", "\\\\").replace("\"", "\\\"")
+	if name.contains_any("()<>[]:;@\\,.\"") {
+		escaped := name.replace("\\", "\\\\").replace("\"", "\\\"")
 		return f"\"{escaped}\" <{self.address}>"
 	}
 
-	return f"{self.name} <{self.address}>"
+	return f"{name} <{self.address}>"
 }
 
 // A parsed message: header fields and the body after the first blank line.
@@ -89,7 +88,9 @@ export fn parse_address(text &String) Address! {
 		return error(Error("mail: invalid address", kind: "EBADMSG"))
 	}
 
-	return ok(Address(name: decode_words(name), address: address))
+	return ok(Address(
+		name: if name.is_empty() { null } else { decode_words(name) }, address: address
+	))
 }
 
 fn valid_address(address &String) Bool {

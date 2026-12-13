@@ -235,12 +235,12 @@ fn may_continue(context &Context, base Int) Bool {
 	var probe UInt = context.index
 
 	while probe < context.lines.length() {
-		if context.blank[probe] {
+		if context.facts[probe].blank {
 			probe += 1
 			continue
 		}
 
-		return not (context.simple[probe] and context.ind[probe] <= base)
+		return not (context.facts[probe].simple and context.facts[probe].ind <= base)
 	}
 
 	return false
@@ -291,7 +291,7 @@ fn plain_continuation(var context &Context, remainder &String, base Int) String!
 		blanks = 0
 		probe += 1
 		context.index = probe
-		if not context.simple[probe - 1] and boundary(line, colon: false) != null {
+		if not context.facts[probe - 1].simple and boundary(line, colon: false) != null {
 			break
 		}
 	}
@@ -306,7 +306,7 @@ fn plain_continuation(var context &Context, remainder &String, base Int) String!
 export fn plain_remainder(var context &Context, text &String, base Int) String! {
 	remainder := blank_trim_end(text)
 	ended := (
-		not context.simple[context.index - 1]
+		not context.facts[context.index - 1].simple
 		and boundary(context.lines[context.index - 1], colon: false) != null
 	)
 	if ended or not may_continue(context, base) { return ok(remainder) }

@@ -63,12 +63,14 @@ fn seq_head(line &String, item String, fast, compact Bool, base Int) SeqHead {
 }
 
 fn fast_seq_head(context &Context, base Int) SeqHead? {
-	line_indent := context.ind[context.index]
-	if line_indent != base or not context.dash[context.index] { return null }
+	line_indent := context.facts[context.index].ind
+	if line_indent != base or not context.facts[context.index].dash { return null }
 
 	line := context.lines[context.index]
 	item := blank_trim_start_view(line.view(count_of(line_indent + 1), line.length())).clone()
-	compact := (context.col[context.index] >= 0 or sequence(item) or explicit_key(item))
+	compact := (
+		context.facts[context.index].col != null or sequence(item) or explicit_key(item)
+	)
 	return seq_head(line, item, true, compact, base)
 }
 
@@ -99,7 +101,7 @@ fn slow_seq_head(context &Context, base Int) SeqHead?! {
 export fn sequence_head(var context &Context, base Int) SeqHead?! {
 	skip(context)
 	if context.index >= context.lines.length() { return ok(null) }
-	if context.simple[context.index] { return ok(fast_seq_head(context, base)) }
+	if context.facts[context.index].simple { return ok(fast_seq_head(context, base)) }
 
 	return slow_seq_head(context, base)
 }
@@ -117,7 +119,7 @@ export fn chain_open(var context &Context, chain &List[UInt], depth UInt) Void! 
 
 	innermost := chain[chain.length() - 1]
 	raw := context.lines[context.index]
-	context.simple.set(context.index, false)
+	context.facts[context.index].simple = false
 	context.lines.set(
 		context.index, pad(col_of(innermost)).concat(raw.slice(innermost, raw.length()))
 	)
@@ -137,12 +139,13 @@ fn note_shift(var context &Context, shift Int) Void {
 
 // Updates the per-line facts of a simple line whose entry moves to `column`.
 fn move_facts(var context &Context, item &String, column, shift Int) Void {
-	if context.col[context.index] >= 0 {
-		context.col.set(context.index, context.col[context.index] + shift)
+	col := context.facts[context.index].col
+	if col != null { context.facts[context.index].col = col + shift }
+	context.facts[context.index].ind = column
+	context.facts[context.index].dash = sequence(item)
+	if item.scalar_at(0, default: 0) == 63 {
+		context.facts[context.index].simple = false
 	}
-	context.ind.set(context.index, column)
-	context.dash.set(context.index, sequence(item))
-	if item.scalar_at(0, default: 0) == 63 { context.simple.set(context.index, false) }
 }
 
 // Treats a compact mapping or sequence as a virtual indented first line. Its column
@@ -177,9 +180,9 @@ type BlockLead {
 export fn block_lead(context &Context) BlockLead! {
 	var lead = BlockLead()
 
-	if context.simple[context.index] {
-		lead.sequence = context.dash[context.index]
-		lead.colon = not lead.sequence and context.col[context.index] >= 0
+	if context.facts[context.index].simple {
+		lead.sequence = context.facts[context.index].dash
+		lead.colon = not lead.sequence and context.facts[context.index].col != null
 	} else {
 		lead.first = blank_trim_start(uncomment(context.lines[context.index]))
 		lead.sequence = sequence(lead.first)
@@ -211,11 +214,10 @@ export type MappingHead {
 }
 
 fn fast_mapping_head(context &Context, base Int) MappingHead? {
-	line_indent := context.ind[context.index]
-	colon_col := context.col[context.index]
-	if line_indent != base or context.dash[context.index] or colon_col < 0 {
-		return null
-	}
+	facts := context.facts[context.index]
+	line_indent := facts.ind
+	colon_col := facts.col
+	if line_indent != base or facts.dash or colon_col == null { return null }
 
 	colon := count_of(colon_col)
 	raw := context.lines[context.index]
@@ -246,7 +248,9 @@ fn slow_mapping_head(context &Context, base Int) MappingHead?! {
 
 // The `key: value` line at `context.index` when it is at column `base`.
 export fn mapping_head(context &Context, base Int) MappingHead?! {
-	if context.simple[context.index] { return ok(fast_mapping_head(context, base)) }
+	if context.facts[context.index].simple {
+		return ok(fast_mapping_head(context, base))
+	}
 	return slow_mapping_head(context, base)
 }
 
@@ -415,7 +419,7 @@ export fn explicit_value_part(context &Context, base Int) ExplicitPart? {
 // Rewrites an explicit value line whose collection starts after the indicator as a
 // virtual line at that column, and returns the column.
 export fn explicit_rewrite(var context &Context, part &ExplicitPart) Int {
-	context.simple.set(context.index, false)
+	context.facts[context.index].simple = false
 
 	content := part.column - 1
 	context.lines.set(context.index, pad(content).concat(part.text))
@@ -565,7 +569,7 @@ export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 	var context = Context(
 		lines: normalized.split("\n").clone(), final_break: normalized.ends_with("\n"),
 		index: 0, max_depth: max_depth, max_values: max_values, values: 0,
-		sizes: Map[String, UInt](), simple: [], blank: [], dash: [], ind: [], col: []
+		sizes: Map[String, UInt](), facts: []
 	)
 
 	// split's synthetic terminal empty line is not scalar content.
