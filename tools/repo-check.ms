@@ -761,6 +761,7 @@ fn main() Int {
 	// lints them all; naming the whole directory repeats that once per file (97 s).
 	// `tools/stdlib-lint/ms.toml` carries this repository's own lint settings for them.
 	commands = commands.concat([lint.concat(["--std", "tools/stdlib-lint/ms.toml"])])
+	commands = commands.concat([["run", "tools/abi-gen.ms", "--", "--check"]])
 	commands = commands.concat(
 		batches(
 			["check", "--only", "lint", "--syntax"], sources(files, [".ms", ".md"])
