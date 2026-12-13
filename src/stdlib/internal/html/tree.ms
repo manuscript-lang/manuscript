@@ -10,8 +10,9 @@ import (
 	InsertionMode, K_COMMENT, K_ELEMENT, K_MARKER, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
 	RAW_NONE, SCOPE_BUTTON, SCOPE_LIST_ITEM, SCOPE_SELECT, SCOPE_TABLE,
 	SCOPE_TABLE_BODY, SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT,
-	ascii_equal_fold, is_blank, is_foreign_attribute, svg_attribute, svg_tag,
+	is_blank, is_foreign_attribute, svg_attribute, svg_tag,
 	trim_left_len from "@std/internal/html/text.ms",
+	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.

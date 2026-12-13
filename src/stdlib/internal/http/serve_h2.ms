@@ -258,8 +258,12 @@ fn build_h2_request(var head &H2Head) H2Request {
 		void hdrs.append("Host", head.auth)
 	}
 
-	tres := http_target_parse(head.target, 0, head.target.length())
-	if not tres.ok { return refused_h2_request(400, tres.reason.clone()) }
+	parsed := http_target_parse(head.target, 0, head.target.length())
+	if parsed.is_error() {
+		return refused_h2_request(400, parsed.err().message.clone())
+	}
+
+	tres := parsed.get()
 	if tres.path == "*" and head.method != "OPTIONS" {
 		return refused_h2_request(400, "asterisk-form target needs OPTIONS")
 	}

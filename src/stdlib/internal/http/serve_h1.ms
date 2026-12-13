@@ -139,9 +139,11 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 		)
 	}
 
-	var tres = http_target_parse(unread, pres.target_off, pres.target_len)
+	var parsed = http_target_parse(unread, pres.target_off, pres.target_len)
 	ms_serve_rt_conn_consume(rt_conn, pres.used)
-	if not tres.ok { return target_refused(400, tres.reason.clone()) }
+	if parsed.is_error() { return target_refused(400, parsed.err().message.clone()) }
+
+	var tres = parsed.get()
 	if tres.path == "*" and pres.method_code != 7 {
 		return target_refused(400, "asterisk-form target needs OPTIONS")
 	}
@@ -150,7 +152,8 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 	msrt_serve_slot_swap(slots, SLOT_QUERY, tres.query)
 
 	var accepted = target_refused(0, "")
-	if tres.has_host { accepted.host = tres.host }
+	authority := tres.host
+	if authority != null { accepted.host = authority.clone() }
 	return accepted
 }
 
