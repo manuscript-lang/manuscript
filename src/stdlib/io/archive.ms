@@ -10,6 +10,8 @@ import (
 	ZlibDecoder, ZlibEncoder, zlib_compress, zlib_decoder_inactive, zlib_decoder_new,
 	zlib_decompress, zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
+	TarType, is_extension_header, is_header_only, is_zero_block, tar_header_size,
+	tar_pax_size, tar_type from "@std/internal/archive/tar.ms",
 	limit_exceeded, within from "@std/internal/runtime/errors.ms",
 )
 
@@ -252,116 +254,13 @@ export fn decompressed(
 	))
 }
 
-SIZE_FIELD_START UInt := 124
-SIZE_FIELD_END UInt := 136
-
-// The size a header block declares, or null past 2^52, where it is not a real member.
-fn tar_size(block &Bytes) UInt? {
-	first := block.get_or(124, 0).to_uint64()
-	var size UInt = 0
-
-	if first >= 128 {
-		size = first - 128
-
-		for i in SIZE_FIELD_START + 1..SIZE_FIELD_END {
-			if size >= 4503599627370496 { return null }
-
-			size = size * 256 + block.get_or(i, 0).to_uint64()
-		}
-
-		if size >= 4503599627370496 { return null }
-
-		return size
-	}
-
-	for i in SIZE_FIELD_START..SIZE_FIELD_END {
-		digit := block.get_or(i, 0).to_uint64()
-		if digit < 48 or digit > 55 { continue }
-
-		size = size * 8 + (digit - 48)
-	}
-
-	return size
-}
-
-// The decimal number in `from` up to `to` of `data`, or null when a byte is not a
-// digit or there are more than `limit` + 1 digits.
-fn pax_digits(data &Bytes, from, to, limit UInt) UInt? {
-	var value UInt = 0
-
-	for i in from..to {
-		digit := data.get_or(i, 0).to_uint64()
-		if digit < 48 or digit > 57 or i - from > limit { return null }
-
-		value = value * 10 + digit - 48
-	}
-
-	return value
-}
-
-// The size a `key=value` record carries from just after its `space` to `end`, or
-// null when it is not a valid `size` record.
-fn pax_record_size(data &Bytes, space, end UInt) UInt? {
-	eq := data.index_of_byte(61, space + 1)
-	if eq == null or eq >= end { return null }
-	if data.view(space + 1, eq) != "size".view_bytes() { return null }
-	if eq + 1 >= end { return null }
-
-	return pax_digits(data, eq + 1, end, 14)
-}
-
-// The last `size` a PAX header carries, or null when it has none.
-fn pax_size(data &Bytes) UInt? {
-	var found UInt? = null
-	var pos UInt = 0
-
-	while pos < data.length() {
-		space := data.index_of_byte(32, pos)
-		if space == null { break }
-
-		length := pax_digits(data, pos, space, 9)
-		if length == null { return found }
-		if length < 5 or pos + length > data.length() { break }
-
-		value := pax_record_size(data, space, pos + length - 1)
-		if value != null { found = value }
-		pos += length
-	}
-
-	return found
-}
-
-fn tar_is_zero(block &Bytes) Bool {
-	return block.values().all(byte => byte == 0)
-}
-
-// What a tar header's type flag makes of it: `x` (PAX) and `g`, `L`, `K` carry data for
-// the header that follows them, links, directories and devices (`1` to `7`) carry no
-// data blocks, and anything else is a member with data.
-enum TarKind {
-	Pax
-	Extension
-	NoData
-	Member
-}
-
-fn tar_kind(flag UInt8) TarKind {
-	if flag == b'x' { return TarKind.Pax }
-	if flag == b'g' or flag == b'L' or flag == b'K' { return TarKind.Extension }
-	if flag >= b'1' and flag <= b'7' { return TarKind.NoData }
-
-	return TarKind.Member
-}
-
-// Whether a header of this kind carries data for the header that follows it.
-fn is_extension(kind TarKind) Bool {
-	return kind == TarKind.Pax or kind == TarKind.Extension
-}
+// The size from which a header's member is not a real one.
+MAX_MEMBER_BYTES UInt := 4503599627370496
 
 // A tar header as framing needs it: its kind and data size, and the padded bytes of
 // data that follow.
 type TarHeader {
-	kind TarKind
+	kind TarType
 	size, padded UInt
 }
 
@@ -420,12 +319,14 @@ fn check_tar_totals(tar &TarEntries) Void! {
 // member.
 fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	block := tar.buffer.slice(at, at + 512)?
-	kind := tar_kind(block.get_or(156, 0))
-	declared := tar_size(block)
-	if declared == null { return error(Error("invalid archive", kind: "EBADMSG")) }
+	kind := tar_type(block.get_or(156, 0).to_int())
+	declared := tar_header_size(block)?
+	if declared >= MAX_MEMBER_BYTES {
+		return error(Error("invalid archive", kind: "EBADMSG"))
+	}
 
 	var size = declared
-	extension := is_extension(kind)
+	extension := is_extension_header(kind)
 	if not extension and override != null { size = override }
 
 	var padded = (size + 511) / 512 * 512
@@ -433,7 +334,7 @@ fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	// Refuse a member that is over a limit from its header, before any of its data is
 	// buffered.
 	if not extension and padded > 0 { check_member_size(tar, size)? }
-	if kind == TarKind.NoData { padded = 0 }
+	if is_header_only(kind) { padded = 0 }
 	return ok(TarHeader(kind, size, padded))
 }
 
@@ -442,7 +343,10 @@ fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 fn short_tar_member(tar &TarEntries, head &TarHeader, at UInt, ended Bool) UInt {
 	var slack UInt = 0
 	if head.padded > 0 { slack = head.padded - head.size }
-	if ended and not is_extension(head.kind) and tar.buffer.length() >= at - slack {
+	if (
+		ended and not is_extension_header(head.kind)
+		and tar.buffer.length() >= at - slack
+	) {
 		return tar.buffer.length()
 	}
 
@@ -466,11 +370,11 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 		if tar.buffer.length() < at {
 			return ok(short_tar_member(tar, head, at, ended))
 		}
-		if not is_extension(head.kind) { return ok(at) }
+		if not is_extension_header(head.kind) { return ok(at) }
 
-		if head.kind == TarKind.Pax {
+		if head.kind == TarType.PaxHeader {
 			start := at - head.padded
-			found := pax_size(tar.buffer.slice(start, start + head.size)?)
+			found := tar_pax_size(tar.buffer.slice(start, start + head.size)?)?
 			if found != null { override = found }
 		}
 	}
@@ -522,7 +426,7 @@ fn take_tar_member(
 
 fn drain_tar(var tar &TarEntries, var out &List[ArchiveEntry], ended Bool) Void! {
 	while true {
-		if tar.buffer.length() >= 512 and tar_is_zero(tar.buffer.view(0, 512)) {
+		if tar.buffer.length() >= 512 and is_zero_block(tar.buffer, 0) {
 			tar.done = true
 			tar.buffer = join([])
 			return ok(void)

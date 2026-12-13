@@ -2,16 +2,8 @@
 // conform: phase=test
 import (
 	Bytes, BytesBuilder, join from "@std/bytes.ms",
-	ArchiveEntry,
-	ArchiveFormat,
-	ArchiveOptions,
-	CompressionFormat,
-	compress,
-	compressed,
-	decompress,
-	decompressed,
-	pack,
-	tar_entries,
+	ArchiveEntry, ArchiveFormat, ArchiveOptions, CompressionFormat, compress,
+	compressed, decompress, decompressed, pack, tar_entries,
 	unpack from "@std/io/archive.ms",
 	ReadStream, Source from "@std/io/io.ms",
 	lines from "@std/io/steps.ms",
@@ -235,6 +227,33 @@ test "tar entries reject a base-256 size that overflows as invalid" {
 
 	got := read_entries(chunked(bad.build(), 4096))
 	expect_equal(got.err().kind, "EBADMSG")?
+}
+
+test "tar entries reject a non-octal size byte as unpack does" {
+	archive := pack(
+		[ArchiveEntry("f", "hi".to_bytes(), directory: false)], ArchiveFormat.Tar
+	)?
+	bad := with_byte(archive, 125, 120)
+	expect_equal(unpack(bad.clone(), ArchiveFormat.Tar).err().kind, "EBADMSG")?
+	expect_equal(read_entries(chunked(bad, 4096)).err().kind, "EBADMSG")?
+}
+
+test "tar entries reject a malformed PAX size record as unpack does" {
+	var archive = BytesBuilder()
+	records := "9 size=x\n".to_bytes()
+	archive.append_bytes(header("pax", records.length(), 120))
+	archive.append_bytes(padded(records))
+	archive.append_bytes(header("f", 0, 48))
+	archive.append_bytes(padded("x".to_bytes()))
+
+	index_end UInt := 1024
+	for index in 0..index_end {
+		archive.append(0)
+	}
+
+	bytes := archive.build()
+	expect_equal(unpack(bytes.clone(), ArchiveFormat.Tar).err().kind, "EBADMSG")?
+	expect_equal(read_entries(chunked(bytes, 4096)).err().kind, "EBADMSG")?
 }
 
 test "decompressed streams reject bytes after the payload as decompress does" {
@@ -503,4 +522,4 @@ test "tar entries and unpack agree on corrupted and truncated archives" {
 	}
 }
 // expect-exit: 0
-// expect-tests: passed=13 failed=0
+// expect-tests: passed=15 failed=0
