@@ -92,16 +92,12 @@ export fn each_cell(
 
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
 fn check_options(options &CsvOptions) Void! {
-	scalars := options.delimiter.scalar_values()
+	d := options.delimiter.view_bytes()
 	bad_delimiter := (
-		scalars.length() != 1
-		or (
-			scalars[0] == 0 or scalars[0] >= 128 or scalars[0] == 34 or scalars[0] == 13
-			or scalars[0] == 10
-		)
+		d.length() != 1 or d[0] == 0 or d[0] >= 128 or d[0] == b'"' or d[0] == b'\r'
+		or d[0] == b'\n'
 	)
-	bad_ending := options.line_ending != "\n" and options.line_ending != "\r\n"
-	if bad_delimiter or bad_ending {
+	if bad_delimiter or (options.line_ending != "\n" and options.line_ending != "\r\n") {
 		return error(Error("CSV: invalid input", kind: "EINVAL"))
 	}
 }
@@ -146,8 +142,8 @@ fn var CsvRows.boundary(data &Bytes) UInt {
 	var previous UInt = self.pending_size
 	self.longest = 0
 
-	var quotes = ByteScan(byte: 34, at: 0)
-	var lines = ByteScan(byte: 10, at: 0)
+	var quotes = ByteScan(byte: b'"', at: 0)
+	var lines = ByteScan(byte: b'\n', at: 0)
 
 	while pos < total {
 		quote := quotes.next(data, pos)

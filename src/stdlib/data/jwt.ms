@@ -113,39 +113,34 @@ A failure returns an `Error` that says which check failed. Show callers one gene
 export fn verify_token[T Data = JsonValue](
 	token &String, key &Bytes, check &JwtCheck = JwtCheck()
 ) T! {
-	check_shape(token, check.max_bytes)?
-
-	parts := token.split(".")
-	header := decode_json[JsonValue](parts[0], check.max_bytes)?
-	check_header(header, check)?
-
-	signature := base64_decode(
-		parts[2], url_safe: true, max_bytes: check.max_bytes, padded: false
-	)
-	if signature.is_error() {
-		return error(rejected("malformed token"))
-	}
-
-	signing_input := f"{parts[0]}.{parts[1]}"
-	genuine := verify_bytes(
-		check.algorithm, key, signing_input.view_bytes(),
-		signature.get_or("".to_bytes())
-	)?
-	if not genuine { return error(rejected("bad signature")) }
-
-	claims := decode_json[JsonValue](parts[1], check.max_bytes)?
-	check_claims(claims, check)?
-	return decode_json[T](parts[1], check.max_bytes)
-}
-
-// Rejects a token longer than `limit` or without exactly three dot-separated parts.
-fn check_shape(token &String, limit UInt?) Void! {
+	limit := check.max_bytes
 	if limit != null and token.length() > limit {
 		return error(rejected("malformed token"))
 	}
-	if token.split(".").length() != 3 {
-		return error(rejected("malformed token"))
-	}
+
+	parts := token.split(".")
+	if parts.length() != 3 { return error(rejected("malformed token")) }
+
+	header := decode_json[JsonValue](parts[0], limit)?
+	check_header(header, check)?
+	verify_signature(parts, key, check)?
+
+	claims := decode_json[JsonValue](parts[1], limit)?
+	check_claims(claims, check)?
+	return decode_json[T](parts[1], limit)
+}
+
+fn verify_signature(parts &List[&String], key &Bytes, check &JwtCheck) Void! {
+	signature := base64_decode(
+		parts[2], url_safe: true, max_bytes: check.max_bytes, padded: false
+	)
+	if signature.is_error() { return error(rejected("malformed token")) }
+
+	signing_input := f"{parts[0]}.{parts[1]}"
+	genuine := verify_bytes(
+		check.algorithm, key, signing_input.view_bytes(), signature.get()
+	)?
+	if not genuine { return error(rejected("bad signature")) }
 }
 
 // Rejects a header that names another algorithm, a critical extension or an unencoded
@@ -214,27 +209,22 @@ fn sign_bytes(algorithm JwtAlgorithm, key, data &Bytes) Bytes! {
 	hash := hmac_hash(algorithm)
 
 	if hash != null {
-		mac := hash.hmac(key, data)
-		if bytes := mac { return ok(bytes) }
-
-		return error(jwt_invalid_key())
-	}
-
-	if algorithm == JwtAlgorithm.Rs256 {
-		signed := rsa_sign(key, HashAlgorithm.Sha256, data)
-		if bytes := signed { return ok(bytes) }
-
+		if bytes := hash.hmac(key, data) { return ok(bytes) }
 		return error(jwt_invalid_key())
 	}
 
 	if algorithm == JwtAlgorithm.Es256 {
-		signed := ecdsa_sign(key, HashAlgorithm.Sha256, data)
-		if der := signed { return der_to_raw(der, 32) }
-
+		if der := ecdsa_sign(key, HashAlgorithm.Sha256, data) {
+			return der_to_raw(der, 32)
+		}
 		return error(jwt_invalid_key())
 	}
 
-	signed := sign(key, data)
+	signed := if algorithm == JwtAlgorithm.Rs256 {
+		rsa_sign(key, HashAlgorithm.Sha256, data)
+	} else {
+		sign(key, data)
+	}
 	if bytes := signed { return ok(bytes) }
 
 	return error(jwt_invalid_key())
@@ -244,24 +234,21 @@ fn verify_bytes(algorithm JwtAlgorithm, key, data, signature &Bytes) Bool! {
 	hash := hmac_hash(algorithm)
 
 	if hash != null {
-		mac := hash.hmac(key, data)
-		if bytes := mac { return ok(constant_time_equal(bytes, signature)) }
-
+		if bytes := hash.hmac(key, data) {
+			return ok(constant_time_equal(bytes, signature))
+		}
 		return error(jwt_invalid_key())
 	}
 
-	if algorithm == JwtAlgorithm.Rs256 {
-		return ok(rsa_verify(key, HashAlgorithm.Sha256, data, signature))
+	return match algorithm {
+		Rs256 => ok(rsa_verify(key, HashAlgorithm.Sha256, data, signature))
+		Es256 => ok(
+			signature.length() == 64 and ecdsa_verify(
+				key, HashAlgorithm.Sha256, data, raw_to_der(signature)
+			)
+		)
+		_ => ok(verify(key, data, signature))
 	}
-
-	if algorithm == JwtAlgorithm.Es256 {
-		if signature.length() != 64 { return ok(false) }
-
-		der := raw_to_der(signature)
-		return ok(ecdsa_verify(key, HashAlgorithm.Sha256, data, der))
-	}
-
-	return ok(verify(key, data, signature))
 }
 
 fn check_claims(claims &JsonValue, check &JwtCheck) Void! {
@@ -390,23 +377,19 @@ fn compare_signs(zero, negative, target_zero, target_negative Bool) Int? {
 // The offset where the mantissa of the number at `start` ends: at its exponent mark or
 // the end of the text.
 fn mantissa_end(bytes &Bytes, start UInt) UInt {
-	var end = start
-
-	while end < bytes.length() {
+	for end in start..bytes.length() {
 		byte := bytes.get(end)
-		if byte == b'e' or byte == b'E' { break }
-
-		end += 1
+		if byte == b'e' or byte == b'E' { return end }
 	}
 
-	return end
+	return bytes.length()
 }
 
 // The count of mantissa bytes before the decimal point.
 fn digits_before_point(bytes &Bytes, start, end UInt) UInt {
-	for at in start..end {
-		if bytes.get(at) == b'.' { return at - start }
-	}
+	dot := bytes.index_of_byte(b'.', start)
+	if dot != null and dot < end { return dot - start }
+
 	return end - start
 }
 
@@ -508,12 +491,8 @@ fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 		size -= 1
 	}
 
-	for fill in 0..(width - size) {
-		out.append(0)
-	}
-	for place in 0..size {
-		out.append(der.get(start + place))
-	}
+	for fill in 0..(width - size) { out.append(0) }
+	out.append_bytes(der.view(start, start + size))
 	return ok(at + 2 + der.get(at + 1).to_uint64())
 }
 
@@ -521,40 +500,30 @@ fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 fn der_to_raw(der &Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0) != b'0' { return error(jwt_invalid_key()) }
 
-	var at UInt = 2
-	if der.get(1).to_int() >= 128 { at = 3 }
-
+	var at UInt = if der.get(1).to_int() >= 128 { 3 } else { 2 }
 	var out = BytesBuilder()
-	for side in 0..2 {
-		at = append_der_integer(der, at, width, out)?
-	}
+	for side in 0..2 { at = append_der_integer(der, at, width, out)? }
 	return ok(out.build())
 }
 
 // Converts a fixed-width `r || s` signature to ASN.1 DER.
-// The `r` and `s` halves of an ECDSA signature.
-SIGNATURE_PIECES UInt := 2
-
 fn raw_to_der(raw &Bytes) Bytes {
 	half := raw.length() / 2
 	var body = BytesBuilder()
-	body.reserve(SIGNATURE_PIECES)
+	var pieces UInt = 2
 
-	for piece in 0..SIGNATURE_PIECES {
+	for piece in 0..pieces {
+		end := (piece + 1) * half
 		var start = piece * half
-		while start + 1 < (piece + 1) * half and raw.get(start).to_int() == 0 {
-			start += 1
-		}
+		while start + 1 < end and raw.get(start) == 0 { start += 1 }
 
-		var size = (piece + 1) * half - start
 		pad := raw.get(start).to_int() >= 128
+		var size UInt = end - start
 		if pad { size += 1 }
 		body.append(2)
 		body.append(size.to_uint8_wrapping())
 		if pad { body.append(0) }
-		for place in start..((piece + 1) * half) {
-			body.append(raw.get(place))
-		}
+		body.append_bytes(raw.view(start, end))
 	}
 
 	inner := body.build()

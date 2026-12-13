@@ -31,9 +31,7 @@ fn distance_scalars(a, b &List[Int]) UInt {
 		var left_cell = i
 
 		for j in 1..cols + 1 {
-			var cost UInt = 1
-			if ai == b[j - 1] { cost = 0 }
-
+			cost UInt := if ai == b[j - 1] { 0 } else { 1 }
 			best := (previous[j] + 1).min((left_cell + 1).min(previous[j - 1] + cost))
 			current.set(j, best)
 			left_cell = best
@@ -231,15 +229,9 @@ fn line_steps(old, new &List[String]) List[Step] {
 			kind: StepKind.Kept, text: old[i].clone(), old_at: i, new_at: i
 		)
 	)
-	var old_middle List[String] = []
-	var new_middle List[String] = []
-	for i in head..old.length() - tail {
-		old_middle.append(old[i].clone())
-	}
-	for i in head..new.length() - tail {
-		new_middle.append(new[i].clone())
-	}
-	steps.extend(middle_steps(old_middle, new_middle, head))
+	old_mid := (head..old.length() - tail).map(i => old[i].clone())
+	new_mid := (head..new.length() - tail).map(i => new[i].clone())
+	steps.extend(middle_steps(old_mid, new_mid, head))
 
 	for i in 0..tail {
 		at := old.length() - tail + i
