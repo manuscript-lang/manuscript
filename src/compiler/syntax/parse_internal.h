@@ -1,4 +1,4 @@
-/* syntax/parse_internal.h: the parser state and functions shared across syntax/ parser files. */
+/* syntax/parse_internal.h: parser state and functions shared across syntax/ parser files. */
 #ifndef MS_SYNTAX_PARSE_INTERNAL_H
 #define MS_SYNTAX_PARSE_INTERNAL_H
 
@@ -17,91 +17,56 @@ MS_LIST_DEFINE(ScratchList, scratch_list, uint8_t)
 MS_LIST_DEFINE(OffsetList, offset_list, MsOffsetRange)
 MS_LIST_DEFINE(BodyList, body_list, MsBodyRange)
 
-typedef struct MsChunk {
-  uint32_t base_offset, base_line, first_id;
-} MsChunk;
-
-typedef struct Checkpoint {
-  size_t scratch, bytes, depth;
-  bool inline_statement, inline_return;
-} Checkpoint;
+typedef struct MsChunk { uint32_t base_offset, base_line, first_id; } MsChunk;
+typedef struct Checkpoint { size_t scratch, bytes, depth; bool inline_statement, inline_return; } Checkpoint;
+typedef struct TextParts { MsTextPart *ptr; uint32_t len; } TextParts;
 
 typedef struct Parser {
   MsArena *arena;
   MsNames *names;
   MsSpan source;
   const MsToken *tokens;
-  size_t ntokens, at;
+  size_t ntokens, at, source_origin, depth, nlazy, lazy_at;
   const MsBounds *bounds;
-  size_t source_origin;
-  bool extern_params; /* parsing an extern fn: C never takes ownership of an argument */
-  bool inline_statement, inline_return, bench_suite, ellipsis_body, enter_failed, has_skipped;
-  size_t depth;
+  bool extern_params, inline_statement, inline_return, bench_suite, ellipsis_body, enter_failed, has_skipped, receiver_params;
   MsStmt **queued;
   uint32_t nqueued, next_id, speculative;
-  bool receiver_params; /* reading the bounded parameters of a method receiver, where `&T Bound` is a borrow argument */
   uint64_t *type_brackets;
   ScratchList *scratch, *bytes;
   OffsetList *redundant_error;
   const MsBodyRange *lazy;
-  size_t nlazy, lazy_at;
   MsBodyRange skipped;
   BodyList *log;
   MsDiag *diag;
 } Parser;
 
-
-typedef struct TextParts {
-  MsTextPart *ptr;
-  uint32_t len;
-} TextParts;
-
 static inline MsToken parse_peek(const Parser *p) { return p->tokens[p->at]; }
 static inline MsTok parse_kind(const Parser *p) { return (MsTok)p->tokens[p->at].kind; }
 static inline MsToken parse_ahead(const Parser *p, size_t n) {
-  size_t index = p->at + n;
-  return p->tokens[index < p->ntokens ? index : p->ntokens - 1];
+  size_t i = p->at + n;
+  return p->tokens[i < p->ntokens ? i : p->ntokens - 1];
 }
 static inline MsToken parse_previous(const Parser *p) { return p->tokens[p->at - 1]; }
 static inline MsSpan parse_text(const Parser *p, MsToken t) { return ms_span_of(p->source.ptr + t.lo, t.hi - t.lo); }
-static inline bool parse_text_is(const Parser *p, MsToken t, const char *w) {
-  return ms_span_is_text(parse_text(p, t), w);
-}
+static inline bool parse_text_is(const Parser *p, MsToken t, const char *w) { return ms_span_is_text(parse_text(p, t), w); }
 static inline MsName parse_sym(Parser *p, MsToken t) { return ms_names_intern(p->names, parse_text(p, t)); }
 static inline MsName parse_intern(Parser *p, const char *s) { return ms_names_intern(p->names, ms_span_of_text(s)); }
-static inline bool parse_take(Parser *p, MsTok k) {
-  if (parse_kind(p) != k)
-    return false;
-  p->at++;
-  return true;
-}
+static inline bool parse_take(Parser *p, MsTok k) { if (parse_kind(p) != k) return false; p->at++; return true; }
 static inline MsToken parse_next(Parser *p) { return p->tokens[p->at++]; }
 static inline uint32_t parse_new_id(Parser *p) { return p->next_id++; }
 static inline size_t parse_mark(const Parser *p) { return p->scratch->len; }
-static inline void parse_push(Parser *p, const void *item, size_t size) {
-  __builtin_memcpy(scratch_list_extend(p->scratch, size), item, size);
-}
+static inline void parse_push(Parser *p, const void *item, size_t size) { __builtin_memcpy(scratch_list_extend(p->scratch, size), item, size); }
 static inline void parse_push_ptr(Parser *p, const void *ptr) { parse_push(p, &ptr, sizeof ptr); }
 static inline void parse_bytes_byte(Parser *p, uint8_t byte) { scratch_list_push(p->bytes, byte); }
-static inline MsSpan parse_bytes_since(const Parser *p, size_t mark) {
-  return ms_span_of(p->bytes->ptr + mark, p->bytes->len - mark);
-}
-static inline bool parse_type_bracket(const Parser *p, size_t at) {
-  return (p->type_brackets[at / 64] >> (at % 64)) & 1;
-}
+static inline MsSpan parse_bytes_since(const Parser *p, size_t mark) { return ms_span_of(p->bytes->ptr + mark, p->bytes->len - mark); }
+static inline bool parse_type_bracket(const Parser *p, size_t at) { return (p->type_brackets[at / 64] >> (at % 64)) & 1; }
 static inline bool parse_starts_type(MsTok k) { return k == MS_T_Name || k == MS_T_Fn || k == MS_T_LParen; }
-static inline bool parse_list_stop(Parser *p, MsTok close) {
-  return !parse_take(p, MS_T_Comma) || parse_kind(p) == close;
-}
-static inline MsDiag *parse_diag(Parser *p, MsPos pos, MsSpan message) {
-  *p->diag = (MsDiag){.pos = pos, .message = message};
-  return p->diag;
-}
+static inline bool parse_list_stop(Parser *p, MsTok close) { return !parse_take(p, MS_T_Comma) || parse_kind(p) == close; }
+static inline MsDiag *parse_diag(Parser *p, MsPos pos, MsSpan message) { *p->diag = (MsDiag){.pos = pos, .message = message}; return p->diag; }
 
 #define parse_fmt(p, ...) ms_message_format((p)->arena, __VA_ARGS__)
 
 /* ---- parse.c ---- */
-
 bool ms_parse_chunk(MsArena *arena, MsNames *names, MsSpan source, MsChunk chunk, MsModule *module, MsDiag *diag);
 Checkpoint parse_checkpoint_take(const Parser *p);
 void parse_checkpoint_restore(Parser *p, const Checkpoint *c);
@@ -111,7 +76,7 @@ MsSpan parse_bytes_take(Parser *p, size_t mark);
 MsName parse_numbered_name(Parser *p, const char *prefix, uint32_t number);
 MsSpan parse_describe(Parser *p, MsToken t);
 bool parse_fail(Parser *p, MsToken t, MsSpan message);
-bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message); /* an error with a code other than MS1000 */
+bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message);
 bool parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message, MsSpan replacement);
 bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement);
 bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word);
@@ -127,37 +92,26 @@ MsExpr *parse_mk_name(Parser *p, MsPos pos, MsName name);
 MsExpr *parse_mk_member(Parser *p, MsPos pos, MsExpr *left, MsName name);
 MsExpr *parse_mk_call(Parser *p, MsPos pos, MsExpr *callee, MsArg *args, uint32_t nargs);
 MsTypeRef *parse_mk_named_type(Parser *p, MsPos pos, MsName name, MsTypeRefs args);
-MsParam *parse_mk_param(Parser *p, MsPos pos, MsName name, MsTypeRef *ty, MsExpr *def, bool is_mutable,
-                        bool moving);
+MsParam *parse_mk_param(Parser *p, MsPos pos, MsName name, MsTypeRef *ty, MsExpr *def, bool is_mutable, bool moving);
 bool parse_balanced_followed_by(const Parser *p, size_t open_at, MsTok next_kind);
 bool parse_binary_op(MsTok k, MsBinaryOp *op);
 bool parse_arith_op(MsTok k, MsBinaryOp *op);
 MS_NODISCARD bool parse_text_parts_of(Parser *p, MsToken token, TextParts *out);
-MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what, const char *interp_err,
-                                     MsSpan *out);
+MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what, const char *interp_err, MsSpan *out);
 MS_NODISCARD bool parse_need_immutable_bind(Parser *p);
 
-/* ---- parse_type.c ---- */
-
+/* ---- parse_decl.c (types, parameters, declarations) ---- */
 bool parse_take_word(Parser *p, const char *word, const MsTok *nexts, size_t count);
-MS_NODISCARD bool parse_param_modes(Parser *p, bool allow_fn, bool method_msg, bool *moving, bool *is_mutable,
-                                    bool *holding);
 MS_NODISCARD bool parse_array_type(Parser *p, MsToken name, MsTypeRef **out);
 MS_NODISCARD bool parse_type_args(Parser *p, MsTypeRefs *out);
 MS_NODISCARD bool parse_result_type(Parser *p, MsTypeRef **out);
 MS_NODISCARD bool parse_typ(Parser *p, MsTypeRef **out);
-MsExpr *parse_implicit_none(Parser *p, const MsTypeRef *t);
-MS_NODISCARD bool parse_type_params(Parser *p, MsTypeParams *out);
-MS_NODISCARD bool parse_member_name(Parser *p, MsToken *out);
-MS_NODISCARD bool parse_group_names(Parser *p, MsToken *names, size_t *n);
 MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out);
 MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsParams *out);
-MS_NODISCARD bool parse_parameters_variadic(Parser *p, bool defaults, bool inferred, MsParams *out, bool *variadic);
 MsTypeRefs parse_copy_types(Parser *p, MsTypeRefs types);
-
-/* ---- parse_decl.c / parse_stmt.c / parse_expr.c ---- */
-
 MS_NODISCARD bool parse_declaration(Parser *p, MsDecl **out);
+
+/* ---- parse_stmt.c / parse_expr.c ---- */
 MS_NODISCARD bool parse_pattern(Parser *p, MsPattern **out);
 MsStmt *parse_finish_stmt(Parser *p, const MsStmt *st);
 MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden);
@@ -167,7 +121,6 @@ MS_NODISCARD bool parse_statements(Parser *p, bool allow_value);
 MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out);
 MS_NODISCARD bool parse_statement_suite(Parser *p, bool is_expression, bool fn_body, MsStmts *out);
 static inline bool parse_suite(Parser *p, MsStmts *out) { return parse_statement_suite(p, false, false, out); }
-
 bool ms_plain_index_target(const MsExpr *left, const MsExpr *index);
 MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread);
 MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st);
