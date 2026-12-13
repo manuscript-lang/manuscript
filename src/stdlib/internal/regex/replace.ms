@@ -41,8 +41,7 @@ fn is_name_byte(b Int) Bool {
 
 fn parse_group_number(name &Bytes) UInt? {
 	at UInt := if not name.is_empty() and name[0] == b'+' { 1 } else { 0 }
-	value := decimal_value(name, at, name.length() - at)
-	return if value == NO_POS { null } else { value }
+	return decimal_value(name, at, name.length() - at)
 }
 
 // The capture state a template expands against; `group_count` is 0 when the
@@ -71,15 +70,15 @@ fn expansion_for(re &Regex) Expansion {
 	)
 }
 
-fn find_group_index(ex &Expansion, key &Bytes) UInt {
+fn find_group_index(ex &Expansion, key &Bytes) UInt? {
 	num := parse_group_number(key)
-	if num != null { return if num < ex.group_count { num } else { NO_POS } }
-	if key.is_empty() { return NO_POS }
+	if num != null { return if num < ex.group_count { num } else { null } }
+	if key.is_empty() { return null }
 
 	for g in 1..ex.group_count {
 		if ex.names[g].view_bytes() == key { return g }
 	}
-	return NO_POS
+	return null
 }
 
 // What follows a `$` in a template (at `at`, just past the `$`): a reference naming a
@@ -112,7 +111,7 @@ fn append_group(
 	var out &BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion
 ) Bool {
 	idx := find_group_index(ex, key)
-	if idx == NO_POS { return true }
+	if idx == null { return true }
 
 	gs := ex.slots[idx * 2]
 	ge := ex.slots[idx * 2 + 1]

@@ -39,31 +39,30 @@ void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
   *nsec = ts.tv_nsec;
 }
 
-static char *c_text(const MsString *text) { return ms_cstr_from_span(ms_string_span(text)); }
-
 /* The value of environment variable `name` as raw bytes; a missing variable is a failure. */
 uint8_t ms_os_env_bytes(const MsString *name, MsBytes *out, MsErr *err) {
-  char *key = c_text(name);
-  size_t size = ENV_START;
-  char *buffer = ms_alloc(size);
-  int rc = uv_os_getenv(key, buffer, &size);
+  MsStackCStr key;
+  const char *key_c = ms_stack_cstr_init(&key, ms_string_span(name));
+  char stack_buf[ENV_START];
+  size_t size = sizeof stack_buf;
+  char *buffer = stack_buf;
+  int rc = uv_os_getenv(key_c, buffer, &size);
   if (rc == UV_ENOBUFS) {
-    ms_free(buffer);
     buffer = ms_alloc(size);
-    rc = uv_os_getenv(key, buffer, &size);
+    rc = uv_os_getenv(key_c, buffer, &size);
   }
-  ms_free(key);
+  ms_stack_cstr_free(&key);
   if (rc == 0) *out = ms_bytes_from_span(ms_span_of((const uint8_t *)buffer, size));
-  ms_free(buffer);
+  if (buffer != stack_buf) ms_free(buffer);
   return ms_fail_uv_finish(rc, "getenv", ms_string_span(name), err);
 }
 
 /* The target of the symlink at `path`, as raw bytes. */
 uint8_t ms_os_readlink(const MsString *path, MsBytes *out, MsErr *err) {
-  char *text = c_text(path);
+  MsStackCStr text;
   uv_fs_t req;
-  const int rc = uv_fs_readlink(NULL, &req, text, NULL);
-  ms_free(text);
+  const int rc = uv_fs_readlink(NULL, &req, ms_stack_cstr_init(&text, ms_string_span(path)), NULL);
+  ms_stack_cstr_free(&text);
   if (rc == 0) {
     const char *target = (const char *)req.ptr;
     *out = ms_bytes_from_span(ms_span_of((const uint8_t *)target, strlen(target)));
@@ -74,10 +73,10 @@ uint8_t ms_os_readlink(const MsString *path, MsBytes *out, MsErr *err) {
 
 /* The whole file at `path`, read straight into the result's own buffer. */
 uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
-  char *text = c_text(path);
+  MsStackCStr text;
   uv_fs_t req;
-  const int fd = uv_fs_open(NULL, &req, text, UV_FS_O_RDONLY, 0, NULL);
-  ms_free(text);
+  const int fd = uv_fs_open(NULL, &req, ms_stack_cstr_init(&text, ms_string_span(path)), UV_FS_O_RDONLY, 0, NULL);
+  ms_stack_cstr_free(&text);
   uv_fs_req_cleanup(&req);
   if (fd < 0) return ms_fail_uv_finish(fd, "open", ms_string_span(path), err);
   MsBytes bytes = {0};
@@ -102,15 +101,15 @@ uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
 
 /* `text` (already checked to be a JSON number) as a double or float. */
 double ms_os_parse_f64(const MsString *text) {
-  char *copy = c_text(text);
-  const double v = strtod(copy, NULL);
-  ms_free(copy);
+  MsStackCStr copy;
+  const double v = strtod(ms_stack_cstr_init(&copy, ms_string_span(text)), NULL);
+  ms_stack_cstr_free(&copy);
   return v;
 }
 float ms_os_parse_f32(const MsString *text) {
-  char *copy = c_text(text);
-  const float v = strtof(copy, NULL);
-  ms_free(copy);
+  MsStackCStr copy;
+  const float v = strtof(ms_stack_cstr_init(&copy, ms_string_span(text)), NULL);
+  ms_stack_cstr_free(&copy);
   return v;
 }
 

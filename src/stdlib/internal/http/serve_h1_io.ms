@@ -21,7 +21,7 @@ import (
 	serve_drain_peer, status_to_error, swap_dec, swap_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
-	NO_POS, resource_closed from "@std/internal/runtime/errors.ms",
+	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 // Writes each header in insertion order, one line per value.
@@ -351,10 +351,10 @@ fn body_complete(box &ServeEx) Bool {
 }
 
 // Feeds what the connection has buffered to the decoder, then waits for more. Returns
-// the body bytes dropped, or `NO_POS` when the body is malformed or the wait failed.
+// the body bytes dropped, or null when the body is malformed or the wait failed.
 fn drain_round(
 	conn Ptr[ServeConn], deadline Int, var dec &H1BodyDecoder, var decoded &BytesBuilder
-) UInt {
+) UInt? {
 	var dropped UInt = 0
 
 	if ms_serve_rt_conn_get(conn, CONN_UNREAD_LEN) > 0 {
@@ -362,12 +362,12 @@ fn drain_round(
 		ms_serve_rt_conn_consume(conn, fres.used)
 		dropped = decoded.length()
 		decoded.clear()
-		if not fres.ok { return NO_POS }
+		if not fres.ok { return null }
 		if h1_body_is_done(dec) { return dropped }
 	}
 
 	if ms_serve_rt_conn_fill(conn, deadline).to_int() != MS_STATUS_OK {
-		return NO_POS
+		return null
 	}
 
 	return dropped
@@ -390,8 +390,13 @@ fn drain_h1_stream(
 
 	while not done and not failed and drained < DRAIN_LIMIT {
 		n := drain_round(conn, box.deadline_ns, dec, decoded)
-		failed = n == NO_POS
-		if not failed { drained += n }
+
+		if n == null {
+			failed = true
+		} else {
+			drained += n
+		}
+
 		done = h1_body_is_done(dec)
 	}
 

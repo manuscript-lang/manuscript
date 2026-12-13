@@ -338,17 +338,34 @@ fn tar_is_zero(block &Bytes) Bool {
 	return true
 }
 
-// 'x', 'g', 'L' and 'K' carry data for the header that follows them.
-fn tar_extension(flag Int) Bool {
-	return flag == 120 or flag == 103 or flag == 76 or flag == 75
+// What a tar header's type flag makes of it: `x` (PAX) and `g`, `L`, `K` carry data for
+// the header that follows them, links, directories and devices (`1` to `7`) carry no
+// data blocks, and anything else is a member with data.
+enum TarKind {
+	Pax
+	Extension
+	NoData
+	Member
 }
 
-// A tar header as framing needs it: its type flag and data size, and the padded bytes
-// of data that follow.
+fn tar_kind(flag UInt8) TarKind {
+	if flag == b'x' { return TarKind.Pax }
+	if flag == b'g' or flag == b'L' or flag == b'K' { return TarKind.Extension }
+	if flag >= b'1' and flag <= b'7' { return TarKind.NoData }
+
+	return TarKind.Member
+}
+
+// Whether a header of this kind carries data for the header that follows it.
+fn is_extension(kind TarKind) Bool {
+	return kind == TarKind.Pax or kind == TarKind.Extension
+}
+
+// A tar header as framing needs it: its kind and data size, and the padded bytes of
+// data that follow.
 type TarHeader {
-	flag Int
+	kind TarKind
 	size, padded UInt
-	extension Bool
 }
 
 // Frames a tar byte stream into members (extension headers, the header and
@@ -406,12 +423,12 @@ fn check_tar_totals(tar &TarEntries) Void! {
 // member.
 fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	block := tar.buffer.slice(at, at + 512)?
-	flag := block.get_or(156, 0).to_int()
+	kind := tar_kind(block.get_or(156, 0))
 	declared := tar_size(block)
 	if declared == null { return error(Error("invalid archive", kind: "EBADMSG")) }
 
 	var size = declared
-	extension := tar_extension(flag)
+	extension := is_extension(kind)
 	if not extension and override != null { size = override }
 
 	var padded = (size + 511) / 512 * 512
@@ -419,10 +436,8 @@ fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	// Refuse a member that is over a limit from its header, before any of its data is
 	// buffered.
 	if not extension and padded > 0 { check_member_size(tar, size)? }
-
-	// Links, directories and devices carry no data blocks.
-	if flag >= 49 and flag <= 55 { padded = 0 }
-	return ok(TarHeader(flag, size, padded, extension))
+	if kind == TarKind.NoData { padded = 0 }
+	return ok(TarHeader(kind, size, padded))
 }
 
 // The length of a final member the input ended inside: whole when its data is complete
@@ -430,7 +445,7 @@ fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 fn short_tar_member(tar &TarEntries, head &TarHeader, at UInt, ended Bool) UInt {
 	var slack UInt = 0
 	if head.padded > 0 { slack = head.padded - head.size }
-	if ended and not head.extension and tar.buffer.length() >= at - slack {
+	if ended and not is_extension(head.kind) and tar.buffer.length() >= at - slack {
 		return tar.buffer.length()
 	}
 
@@ -454,9 +469,9 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 		if tar.buffer.length() < at {
 			return ok(short_tar_member(tar, head, at, ended))
 		}
-		if not head.extension { return ok(at) }
+		if not is_extension(head.kind) { return ok(at) }
 
-		if head.flag == 120 {
+		if head.kind == TarKind.Pax {
 			start := at - head.padded
 			found := pax_size(tar.buffer.slice(start, start + head.size)?)
 			if found != null { override = found }

@@ -212,11 +212,11 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
-  char *host = ms_cstr_from_span(text);
+  MsStackCStr host;
   MsList found = {0};
-  int code = ms_net_resolve(host, fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
+  int code = ms_net_resolve(ms_stack_cstr_init(&host, text), fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
                             ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);
-  ms_free(host);
+  ms_stack_cstr_free(&host);
   *out = (MsList){0};
   const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
   for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {

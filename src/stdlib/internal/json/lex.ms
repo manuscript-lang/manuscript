@@ -1,7 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	NO_POS from "@std/internal/runtime/errors.ms",
 	ascii_json_space, first_string_special,
 	hex_value from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
@@ -67,14 +66,14 @@ fn decode_u_pair(raw &Bytes, n, u_pos UInt) UPair? {
 }
 
 // The index of the escaped byte after the backslash at `i` (past a whole `\u` escape's
-// last byte), or `NO_POS` when the escape is malformed.
-fn skip_escape(raw &Bytes, n, i UInt) UInt {
+// last byte), or null when the escape is malformed.
+fn skip_escape(raw &Bytes, n, i UInt) UInt? {
 	j := i + 1
-	if j >= n { return NO_POS }
+	if j >= n { return null }
 	if raw.get(j) != b'u' { return j }
 
 	pair := decode_u_pair(raw, n, j)
-	if pair == null { return NO_POS }
+	if pair == null { return null }
 
 	return pair.pos
 }
@@ -89,8 +88,10 @@ export fn unicode_valid(raw &Bytes, n UInt) Bool {
 		if c == b'"' {
 			in_s = not in_s
 		} else if in_s and c == b'\\' {
-			i = skip_escape(raw, n, i)
-			if i == NO_POS { return false }
+			next := skip_escape(raw, n, i)
+			if next == null { return false }
+
+			i = next
 		}
 
 		i += 1
@@ -111,9 +112,9 @@ export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 	}
 }
 
-fn find_special_str(raw &Bytes, n, start UInt) UInt {
+fn find_special_str(raw &Bytes, n, start UInt) UInt? {
 	found := first_string_special(raw, n, start)
-	return if found < n { found } else { NO_POS }
+	return if found < n { found } else { null }
 }
 
 // The byte a `\` escape of `e` stands for when it is a single-character escape, else
@@ -175,7 +176,7 @@ fn read_escaped(raw &Bytes, var sc &Scanner, start, end UInt) String? {
 		if sc.pos >= sc.n or not apply_escape(raw, sc, out) { return null }
 
 		nxt := find_special_str(raw, sc.n, sc.pos)
-		if nxt == NO_POS { return null }
+		if nxt == null { return null }
 
 		if nxt > sc.pos { out.append_bytes(raw.view(sc.pos, nxt)) }
 		at = nxt
@@ -186,7 +187,7 @@ fn read_escaped(raw &Bytes, var sc &Scanner, start, end UInt) String? {
 export fn read_string(text &String, raw &Bytes, var sc &Scanner) String? {
 	start := sc.pos + 1
 	end := find_special_str(raw, sc.n, start)
-	if end == NO_POS { return null }
+	if end == null { return null }
 	if raw.get(end) != b'"' { return read_escaped(raw, sc, start, end) }
 
 	sc.pos = end + 1
@@ -332,14 +333,14 @@ export fn parse_i64_span(s &String) Int? {
 	return r.mag.to_int() or 0
 }
 
-// The index after a valid exponent starting at `i`, `i` when there is none, or `NO_POS`
+// The index after a valid exponent starting at `i`, `i` when there is none, or null
 // when an exponent marker has no digits.
-fn exponent_end(raw &Bytes, n, i UInt) UInt {
+fn exponent_end(raw &Bytes, n, i UInt) UInt? {
 	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) { return i }
 
 	s := sign_end(raw, n, i + 1)
 	e := digits_end(raw, n, s)
-	return if e > s { e } else { NO_POS }
+	return if e > s { e } else { null }
 }
 
 // Whether `s` is `[+-]digits[.digits][e[+-]digits]` with at least one mantissa digit.
@@ -358,5 +359,6 @@ export fn valid_float_text(s &String) Bool {
 
 	if int_end - start + frac == 0 { return false }
 
-	return exponent_end(raw, n, j) == n
+	end := exponent_end(raw, n, j)
+	return end != null and end == n
 }

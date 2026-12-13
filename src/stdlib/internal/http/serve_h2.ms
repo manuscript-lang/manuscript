@@ -29,7 +29,6 @@ import (
 	new_serve_ex, serve_addr_to_int, serve_deadline_after, serve_token_free,
 	serve_token_post, swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	I64_MAX, NO_POS from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -127,7 +126,7 @@ fn var H2Head.pseudo(kind Pseudo, hold vb &Bytes) Void {
 fn var H2Head.content_length(hold vb &Bytes, max_body Int) Void {
 	n := decimal_value(vb, 0, vb.length())
 
-	if n == NO_POS or n > I64_MAX {
+	if n == null {
 		self.fail(400, "invalid Content-Length")
 		return
 	}

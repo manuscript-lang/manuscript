@@ -13,19 +13,22 @@ import (
 	ascii_alnum, ascii_space from "@std/internal/text/ascii.ms",
 )
 
-fn ascii_trim_view(s &Bytes) Bytes {
-	n := s.length()
-	var start UInt = 0
-	while start < n and ascii_space(s.get(start).to_int()) { start += 1 }
-
-	var stop = n
-	while stop > start and ascii_space(s.get(stop - 1).to_int()) { stop -= 1 }
-	return s.view(start, stop).clone()
+type PemRange {
+	start, stop UInt
 }
 
-// A read position in trimmed PEM text.
+fn ascii_trim_range(s &Bytes, from, to UInt) PemRange {
+	var start = from
+	while start < to and ascii_space(s.get(start).to_int()) { start += 1 }
+
+	var stop = to
+	while stop > start and ascii_space(s.get(stop - 1).to_int()) { stop -= 1 }
+	return PemRange(start: start, stop: stop)
+}
+
+// A read position in PEM text.
 type PemCursor {
-	raw Bytes
+	raw &Bytes
 	at UInt = 0
 }
 
@@ -41,10 +44,10 @@ fn PemCursor.done() Bool {
 }
 
 // The next line, trimmed; the cursor moves past its newline.
-fn var PemCursor.next_line() Bytes {
+fn var PemCursor.next_line() PemRange {
 	n := self.raw.length()
 	nl := self.raw.index_of_byte(b'\n', self.at) or n
-	line := ascii_trim_view(self.raw.view(self.at, nl))
+	line := ascii_trim_range(self.raw, self.at, nl)
 	self.at = if nl < n { nl + 1 } else { nl }
 	return line
 }
@@ -55,7 +58,8 @@ fn var PemCursor.read_body(end_marker &Bytes) String {
 	var body = BytesBuilder()
 
 	while not self.done() {
-		line := self.next_line()
+		r := self.next_line()
+		line := self.raw.view(r.start, r.stop)
 		if line == end_marker { return body.drain().decode_utf8() or "" }
 		if line.index_of_byte(b':') != null { return "" }
 
@@ -83,14 +87,17 @@ fn decode_certificate(encoded &String) Bytes! {
 
 fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
-	var cursor = PemCursor(raw: ascii_trim_view(pem.view_bytes()))
+	raw := pem.view_bytes()
+	var cursor = PemCursor(raw: raw)
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
 	end_marker := "-----END CERTIFICATE-----".view_bytes()
 
 	while true {
 		cursor.skip_space()
 		if cursor.done() { break }
-		if cursor.next_line() != begin_marker { return error(invalid_data()) }
+
+		r := cursor.next_line()
+		if raw.view(r.start, r.stop) != begin_marker { return error(invalid_data()) }
 
 		der := decode_certificate(cursor.read_body(end_marker))?
 		if max != null and ders.length() >= max { return error(limit_exceeded()) }

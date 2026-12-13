@@ -1,6 +1,6 @@
 /* cli/clean_command.c: see clean_command.h. */
 #include "cli/clean_command.h"
-#include "driver/cache_root.h"
+#include "driver/pipeline.h"
 
 #include <stdio.h>
 
