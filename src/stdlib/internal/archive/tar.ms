@@ -95,7 +95,7 @@ fn body_size_of(item &TarItem) UInt {
 	return if is_header_only(item.kind) { 0 } else { item.size }
 }
 
-fn is_header_only(kind TarType) Bool {
+export fn is_header_only(kind TarType) Bool {
 	return match kind {
 		Link => true
 		Symlink => true
@@ -114,7 +114,7 @@ export fn padding(size UInt) UInt {
 	return BLOCK - rem
 }
 
-fn is_zero_block(data &Bytes, start UInt) Bool {
+export fn is_zero_block(data &Bytes, start UInt) Bool {
 	for i in 0..BLOCK {
 		if data.get(start + i).to_int() != 0 { return false }
 	}
@@ -614,6 +614,36 @@ fn is_pax_header(kind TarType) Bool {
 	return kind == TarType.PaxHeader or kind == TarType.PaxGlobal
 }
 
+// Whether `kind` marks a header whose data informs the header that follows it.
+export fn is_extension_header(kind TarType) Bool {
+	return is_pax_header(kind) or is_long_header(kind)
+}
+
+// The size a header block declares, as `tar_next` reads it.
+export fn tar_header_size(block &Bytes) UInt! {
+	size := parse_numeric(block, 124, 12)?.to_uint64()
+	if size == null { return error(invalid_data()) }
+
+	return ok(size)
+}
+
+// The last `size` record of the PAX header text `data`, or null when it has none.
+export fn tar_pax_size(data &Bytes) UInt?! {
+	var found UInt? = null
+	size_key := "size".to_bytes()
+
+	for record in parse_pax(data)? {
+		if record.key != size_key { continue }
+
+		parsed := parse_dec(record.value)?.to_uint64()
+		if parsed == null { return error(invalid_data()) }
+
+		found = parsed
+	}
+
+	return ok(found)
+}
+
 // The type of an old-style entry: a directory when its name ends in a slash, else a
 // regular file.
 fn old_style_type(name &Bytes) TarType {
@@ -658,7 +688,7 @@ fn read_entry(
 	declared := body_size_of(item)
 	r.pad = padding(declared)
 
-	if is_pax_header(item.kind) or is_long_header(item.kind) {
+	if is_extension_header(item.kind) {
 		if read_extended(data, r, item, declared, pending)? { return ok(item) }
 		return ok(null)
 	}
