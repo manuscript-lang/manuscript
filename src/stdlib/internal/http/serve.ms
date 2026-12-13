@@ -1,17 +1,23 @@
 // ms: allow_effect ffi
+// ms: allow_effect std.clock.sleep
 
 import (
 	Ptr, c_fn from "@std/c.ms",
+	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	Pipe, WriteStream, pipe from "@std/io/io.ms",
+	HttpExchange, HttpServer, HttpServerOptions, native_handler from "@std/net/http.ms",
 	TlsOptions from "@std/net/tls.ms",
-	Duration from "@std/time.ms",
+	Duration, nanoseconds, sleep from "@std/time.ms",
 
+	* as net_abi from "@std/internal/abi/net.ms",
 	ms_serve_rt_conn_get, ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
-	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED, CONN_TIMEOUT_NS, NativeServing,
-	ServeConn from "@std/internal/http/serve_types.ms",
+	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED, CONN_TIMEOUT_NS, NativeAccepted,
+	NativeServing, NativeWorker, NativeWorkerSpec, ServeConn,
+	serve_rt_address from "@std/internal/http/serve_types.ms",
 	TlsCtxGuard, tls_build_ctx from "@std/internal/net/net.ms",
 	net_listen_plain from "@std/internal/net/rt.ms",
 	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
@@ -38,14 +44,6 @@ export fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
 	serve_h1_conn(rt_conn)
 }
 
-// The options `http.serve` hands to the server. Absent limits are unlimited, except the
-// header limit, which has a default.
-export type ServeConfig {
-	max_requests, max_body_bytes, max_response_bytes, max_header_bytes UInt?
-	timeout, grace Duration?
-	tls TlsOptions?
-}
-
 fn is_zero(v UInt?) Bool {
 	return v != null and v == 0
 }
@@ -61,7 +59,7 @@ fn duration_ns(d &Duration?) Int {
 	return d.nanos
 }
 
-fn check_config(config &ServeConfig) Void! {
+fn check_config(config &HttpServerOptions) Void! {
 	if is_zero(config.max_requests) or is_zero(config.max_header_bytes) {
 		return error(invalid_input())
 	}
@@ -86,7 +84,7 @@ fn build_tls(tls &TlsOptions?) TlsCtxGuard! {
 
 export fn http_serving_new(
 	address &String,
-	config &ServeConfig,
+	config &HttpServerOptions,
 	move handler fn(Int) Int
 ) NativeServing! {
 	check_config(config)?
@@ -102,4 +100,143 @@ export fn http_serving_new(
 			handler, c_fn(serve_conn_entry_cb)
 		)?
 	))
+}
+
+// The serving, which the accept loop owns and releases (and so closes the listener)
+// when it ends. Workers get a share of what they use, so the listener never leaves its
+// thread.
+type ServingHandle {
+	serving NativeServing
+}
+
+fn move ServingHandle.close() Void! {
+	net_abi.msstd_serve_rt_release(self.serving.raw)
+}
+
+// One worker's HTTP engine, which owns its connections as poller registrations rather
+// than as tasks. Closing it drains them.
+type WorkerHandle {
+	worker NativeWorker
+}
+
+fn move WorkerHandle.close() Void! {
+	net_abi.msstd_serve_rt_worker_close(self.worker.raw)
+}
+
+// The accept loop's pipes and workers. Its close, which runs when the loop returns, is
+// cancelled or faults, ends the pipes so the workers drain side by side, then joins
+// them.
+type Accepting {
+	deals List[WriteStream[NativeAccepted]]
+	workers List[Promise[Void]]
+}
+
+fn move Accepting.close() Void! {
+	while not self.deals.is_empty() {
+		deal := self.deals.pop()
+
+		if deal != null {
+			var closing = deal
+			void closing.close()
+		}
+	}
+
+	for worker in self.workers {
+		worker.cancel()
+	}
+	self.workers = []
+}
+
+// Accepts until the listener fails, dealing each connection to the next worker. An
+// accept that fails for lack of descriptors or memory pauses briefly instead of ending
+// the server.
+fn accept_loop(listening &ServingHandle, count Int) Void! {
+	var accepting = Accepting(deals: [], workers: [])
+	var i = 0
+
+	while i < count {
+		queue := pipe[NativeAccepted](1024)
+		accepting.deals.append(queue.writer())
+
+		spec := NativeWorkerSpec(
+			raw: net_abi.msstd_serve_rt_spec(listening.serving.raw)
+		)
+		accepting.workers.append(start_worker(spec, queue))
+		i += 1
+	}
+
+	var next = 0
+
+	// The back-off, in nanoseconds, between accept attempts that failed for a reason no
+	// retry fixes (EMFILE, ENFILE, ENOBUFS, ENOMEM): 5 ms, doubling up to 1 s.
+	var pause = 5000000
+
+	while true {
+		accepted := net_abi.msstd_serve_rt_accept(listening.serving.raw)
+
+		if accepted.is_error() {
+			if accepted.err().kind == "EBADF" { return ok() }
+
+			// The runtime already retried the errors of a single connection. What is
+			// left (out of descriptors or memory) waits for something to close, longer
+			// each time.
+			void sleep(nanoseconds(pause)).wait()
+			pause = if pause < 500000000 { pause * 2 } else { 1000000000 }
+			continue
+		}
+
+		pause = 5000000
+		void accepting.deals[next].write(NativeAccepted(raw: accepted.get()))
+		next = (next + 1) % count
+	}
+}
+
+// Starts one worker on the least loaded thread. A returned promise owns what it
+// captures, so the share of the serving and the pipe belong to the worker for as long
+// as it runs.
+fn start_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Promise[Void] {
+	return promise(
+		() => serve_worker(spec, input),
+		options: PromiseOptions(placement: Placement.Spread)
+	)
+}
+
+// Runs one worker on the thread the runtime placed this promise on: it adopts each
+// connection it is dealt, and the poller drives them from there.
+fn serve_worker(spec &NativeWorkerSpec, input &Pipe[NativeAccepted]) Void! {
+	engine := WorkerHandle(
+		worker: NativeWorker(raw: net_abi.msstd_serve_rt_worker_new(spec.raw)?)
+	)
+
+	while true {
+		item := input.receive()
+		if item.is_error() { break }
+
+		raw := item.get()
+
+		if raw != null {
+			var taken = raw
+			fd := taken.raw
+			taken.raw = 0
+			net_abi.msstd_serve_rt_worker_adopt(engine.worker.raw, fd)
+		} else {
+			break
+		}
+	}
+}
+
+// Starts an HTTP server on `address`: binds the listener, then runs the accept loop as
+// a promise. Each worker owns a share of the options and handler and a pipe of accepted
+// connections.
+export fn http_serve(
+	address &String,
+	move handler fn(var &HttpExchange) Void!,
+	options &HttpServerOptions
+) HttpServer! {
+	serving := http_serving_new(address, options, native_handler(handler))?
+	bound := serve_rt_address(serving)
+	listening := ServingHandle(serving: serving)
+	workers := net_abi.msrt_runtime_limit()
+	accepting := promise(() => accept_loop(listening, workers))
+	return ok(HttpServer(accepting: accepting, bound: bound, stopped: false))
 }
