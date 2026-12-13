@@ -9,7 +9,7 @@ Decision (Chinmay, 2026-11-14): each PR job finishes in under 10 minutes on curr
 - Runner noise is large (438 s and 624 s for the same code, every step about 45% slower). Compare an unrelated test's time across runs before cutting coverage: a uniform slowdown is the runner.
 - Caches: a PR cache is visible to that PR only, so `warm-c-caches.yml` rebuilds caches after each push to `main`.
 - `${{ cond && '' || x }}` always yields `x` (empty string is falsy); write `${{ !cond && x || '' }}`.
-- A new test is cheap or replaces another: none over 2 s without reason, no per-position loops over a whole file (sample), no spawning `ms` where an in-process call works, nothing the conformance corpus covers. For a slow CLI test, callgrind one spawn first (a slow `ms map --view review` test was a quadratic effect scan).
+- A new test is cheap or replaces another: none over 2 s without reason, no per-position loops over a whole file (sample), no spawning `ms` where an in-process call works, nothing the conformance corpus covers. For a slow CLI test, callgrind one spawn first.
 - Read IR size per function before LLVM flags (`ms test` binaries built the whole `Error` per table row until it was built once).
 - Look for work done once per file that one session does once per project: `repo-check` lints each project by `ms.toml` in one session and runs fmt, lint and syntax across up to 8 processors (83 s to 15 s).
 - No ms1 step runs in CI (2026-12-07); run `ms run tools/ms1/scripts/selfhost-check.ms` by hand before changing ms1 code generation.
