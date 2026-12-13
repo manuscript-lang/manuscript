@@ -1,5 +1,0 @@
-build
---emit
-mir
---opt
-src/main.ms

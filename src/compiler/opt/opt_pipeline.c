@@ -162,45 +162,9 @@ void opt_defs(MsArena *arena, const MirFunc *f, const MirInst ***insts_out, MirB
   if (blocks_out != NULL) *blocks_out = blocks;
 }
 
-void opt_block_replace_val(MirBlockData *b, MirValue from, MirValue to) {
-  for (uint32_t i = 0; i < b->insts.len; i++) {
-    MirInst *in = &b->insts.ptr[i];
-    for (uint32_t a = 0; a < in->nargs; a++) if (in->args[a] == from) in->args[a] = to;
-  }
-  MirTerm *t = &b->term;
-  if (opt_term_has_val(t) && t->value == from) t->value = to;
-  const uint32_t nt = mir_term_ntargets(t);
-  for (uint32_t k = 0; k < nt; k++) {
-    MirTarget *tg = mir_term_target(t, k);
-    for (uint32_t a = 0; a < tg->nargs; a++) if (tg->args[a] == from) tg->args[a] = to;
-  }
-}
-
 int64_t opt_cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   (void)env; uint32_t x = 0, y = 0; __builtin_memcpy(&x, a, sizeof x); __builtin_memcpy(&y, b, sizeof y);
   return (x > y) - (x < y);
-}
-
-int64_t opt_cmp_u64(uint8_t *env, const uint8_t *a, const uint8_t *b) {
-  (void)env; uint64_t x = 0, y = 0; __builtin_memcpy(&x, a, sizeof x); __builtin_memcpy(&y, b, sizeof y);
-  return (x > y) - (x < y);
-}
-
-bool *opt_loop_body(MsArena *a, const MirFunc *f, const MirPreds *preds, MirBlock header, const MirBlock *seeds, uint32_t nseeds) {
-  const uint32_t nb = (uint32_t)f->blocks.len;
-  bool *body = MS_ARENA_NEW_ARRAY(a, bool, nb + 1);
-  MirBlock *work = MS_ARENA_NEW_ARRAY_UNINIT(a, MirBlock, nb + 1);
-  uint32_t n = 0;
-  body[header] = true;
-  for (uint32_t i = 0; i < nseeds; i++) if (!body[seeds[i]]) { body[seeds[i]] = true; work[n++] = seeds[i]; }
-  while (n > 0) {
-    const MirBlock b = work[--n];
-    for (uint32_t i = 0; i < mir_preds_count(preds, b); i++) {
-      const MirBlock p = mir_pred(preds, b, i);
-      if (!body[p]) { body[p] = true; work[n++] = p; }
-    }
-  }
-  return body;
 }
 
 static void mark_reach(const MirFunc *f, const MirPreds *preds, MirBlock start, MirBlock stop, MirBlock *work, bool *seen) {
@@ -314,22 +278,6 @@ void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint
   OPT_PUSH(a, c->v, c->n, c->cap, OptCacheEntry, e);
 }
 
-bool opt_rewrite_ext_calls(MirModule *m, OptRewriteFn fn) {
-  MsArena arena = ms_arena_new();
-  OptCache cache = {0};
-  const uint32_t original = (uint32_t)m->funcs.len;
-  bool changed = false;
-  for (uint32_t fi = 0; fi < original; fi++) {
-    for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
-      for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
-        if (mir_call_ext(&m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii])) changed |= fn(m, &arena, &cache, fi, bi, ii);
-      }
-    }
-  }
-  ms_arena_free(&arena);
-  return changed;
-}
-
 static void mark_term_flag_cb(void *ctx, MirValue v) { ((bool *)ctx)[v] = true; }
 void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t, mark_term_flag_cb, flags); }
 
@@ -427,7 +375,6 @@ static bool function_step(MirModule *view, MirFunc *f) {
     need_simp = false;
     if (need_copy && !opt_pass_off("copyelim") && opt_copyelim_func(view, f)) { r = true; need_simp = true; }
     need_copy = false;
-    if (round == 0 && !opt_pass_off("range") && opt_range_func(view, f)) { r = true; need_simp = true; }
     if (!r) break;
     changed = true;
   }
@@ -438,34 +385,15 @@ typedef struct OptStep { const char *name; bool (*run)(MirModule *m); bool (*fn)
 #define STEP(fn) {#fn, fn, NULL}
 #define STEP_FN(name, fn) {name, NULL, fn}
 
-static bool strfuse_step(MirModule *m) {
-  bool c = !opt_pass_off("strfuse") && opt_strfuse(m);
-  return c | (!opt_pass_off("appendfast") && opt_appendfast(m));
-}
-
-static bool fastpaths_step(MirModule *m) {
-  bool c = !opt_pass_off("viewfast") && opt_viewfast(m);
-  c |= !opt_pass_off("pushreserve") && opt_pushreserve(m);
-  c |= !opt_pass_off("bytesfast") && opt_bytesfast(m);
-  return c | (!opt_pass_off("strfast") && opt_strfast(m));
-}
-
-static bool opt_fuse_step(MirModule *m) {
-  (void)opt_unwind_sites(m);
-  (void)opt_for_each_func(m, opt_simplify_func);
-  return opt_fuse(m);
-}
-
 static const OptStep early_steps[] = {
     STEP(opt_unwind_sites), STEP_FN("opt_simplify", opt_simplify_func), STEP_FN("opt_copyelim", opt_copyelim_func),
     STEP(opt_closure_spec), STEP(opt_leafinline), STEP(opt_strip_depth), STEP(opt_remove_dead),
-    STEP(opt_probe), STEP(opt_splitview), STEP(opt_unwind_sites), STEP(strfuse_step),
+    STEP(opt_unwind_sites), STEP(opt_strfuse),
 };
 
 static const OptStep late_steps[] = {
-    STEP(strfuse_step), STEP(opt_fuse_step), STEP_FN("opt_lastuse", opt_lastuse_func),
-    STEP_FN("opt_copyelim", opt_copyelim_func), STEP(opt_exit_drops), STEP(opt_bytetake),
-    STEP(opt_copyelim_takes), STEP_FN("opt_simplify", opt_simplify_func), STEP(fastpaths_step),
+    STEP(opt_strfuse), STEP_FN("opt_lastuse", opt_lastuse_func), STEP_FN("opt_copyelim", opt_copyelim_func),
+    STEP(opt_bytetake), STEP(opt_copyelim_takes), STEP_FN("opt_simplify", opt_simplify_func),
 };
 
 static bool verify_each_step;
@@ -511,7 +439,6 @@ bool mir_optimize(MirModule *m, bool verify, MsStrBuild *error) {
   if (!m->single_thread) mir_optimize_prepare_env();
   m->drops_cached = true;
   run_steps(m, early_steps, MS_COUNT_OF(early_steps));
-  (void)opt_entry_ranges(m);
   (void)opt_for_each_func(m, function_step);
   run_steps(m, late_steps, MS_COUNT_OF(late_steps));
   if (!verify) return true;

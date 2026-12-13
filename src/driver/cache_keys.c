@@ -267,10 +267,6 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   for (uint32_t i = 0; i < fn->ncapture_closers; i++) { hash_u32(h->ctx, fn->capture_closers[i].capture); hash_func_id_canon(h, fn->capture_closers[i].func); }
   hash_bool(h->ctx, fn->has_slot_close); if (fn->has_slot_close) hash_ty_canon(h, fn->slot_close);
   hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->runs_once); hash_bool(h->ctx, fn->glue);
-  hash_u32(h->ctx, fn->nentry);
-  for (uint32_t i = 0; fn->entry != NULL && i < fn->nentry * 2u; i++) hash_u64(h->ctx, (uint64_t)fn->entry[i]);
-  hash_u32(h->ctx, fn->nfacts);
-  for (uint32_t i = 0; fn->facts != NULL && i < fn->nfacts; i++) { hash_u32(h->ctx, fn->facts[i].value); hash_u64(h->ctx, (uint64_t)fn->facts[i].lo); hash_u64(h->ctx, (uint64_t)fn->facts[i].hi); }
   hash_u8(h->ctx, fn->linkage); hash_u8(h->ctx, fn->kind); hash_u8(h->ctx, fn->inline_hint);
   hash_u32(h->ctx, fn->ncaptures);
   for (uint32_t i = 0; i < fn->ncaptures; i++) hash_ty_canon(h, fn->captures[i]);

@@ -89,12 +89,9 @@ ms_library(ms_own compiler/own
 
 ms_library(ms_opt compiler/opt
   SOURCES
-    opt_fuse.c opt_module.c opt_own.c opt_pipeline.c opt_probe.c
-    opt_range.c opt_range_prove.c opt_simplify.c opt_strfast.c opt_strfuse.c
+    opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfuse.c
   LINK ms_mir ms_base m)
 
-ms_executable(opt_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_fuse_unit.c LINK ms_opt ms_mir ms_base)
-add_test(NAME opt_fuse COMMAND opt_unit)
 ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_leafinline COMMAND opt_leafinline_unit)
 
