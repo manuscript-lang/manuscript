@@ -5,7 +5,7 @@ import (
 	CANON_LOWER, header_append_canonical, header_eq_ci_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
 	http_content_type_append from "@std/internal/http/wire.ms",
-	I64_MAX from "@std/internal/runtime/count.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 )
 
 // Parsing of an HTTP/1.x request head: checks every line and records what the server

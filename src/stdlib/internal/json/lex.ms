@@ -1,9 +1,9 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
-	ascii_json_space, hex_value from "@std/internal/text/ascii.ms",
-	first_string_special from "@std/internal/text/scan.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
+	ascii_json_space, first_string_special,
+	hex_value from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 

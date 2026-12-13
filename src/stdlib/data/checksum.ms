@@ -6,6 +6,7 @@
 // hash for hash tables. They detect accidental damage and spread keys over buckets;
 // they authenticate nothing. For SHA-2, HMAC and other secure digests, see
 // `@std/crypto/crypto.ms`.
+
 import (
 	Bytes from "@std/bytes.ms",
 	Writable from "@std/core.ms",
@@ -14,7 +15,7 @@ import (
 
 	ms_zlib_adler32 as zlib_adler32,
 	ms_zlib_crc32 as zlib_crc32 from "@std/internal/abi/crypto.ms",
-	signed from "@std/internal/runtime/count.ms",
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 /*

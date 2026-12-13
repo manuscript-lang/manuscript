@@ -1,8 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
-	invalid_data from "@std/internal/runtime/errors.ms",
+	I64_MAX, NO_POS, invalid_data from "@std/internal/runtime/errors.ms",
 )
 
 export BLOCK UInt := 512

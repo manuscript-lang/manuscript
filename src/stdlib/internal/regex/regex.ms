@@ -4,14 +4,129 @@ import (
 	Bytes from "@std/bytes.ms",
 	Regex, RegexSpan from "@std/regex.ms",
 
-	ms_regex_copy_slots, ms_regex_group_name, ms_regex_scratch,
-	ms_regex_slots from "@std/internal/abi/data.ms",
-	RegexScratch from "@std/internal/abi/types.ms",
-	budget_of, engine_error, ms_re_has_match, new_scan,
-	zero_budget from "@std/internal/regex/engine.ms",
-	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	ms_regex_compile, ms_regex_copy_slots, ms_regex_exec, ms_regex_group_name,
+	ms_regex_offset, ms_regex_scratch, ms_regex_slots from "@std/internal/abi/data.ms",
+	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
+	column_of, duplicate_name, screen_pattern, unclosed_class,
+	unclosed_group from "@std/internal/regex/screen.ms",
+	I64_MAX, NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
+
+RE_PATTERN_MAX UInt := 1048576
+BUILD_BACKREFERENCE := -2
+
+fn data_error(why &String, col UInt) Error {
+	return Error(f"invalid data: {why} at column {col}", kind: "EBADMSG")
+}
+
+// Maps a compile failure to the dialect's error, with the column of the cause.
+fn compile_failure(pat &Bytes, built &MsRegexFailure) Error {
+	if built.code == BUILD_BACKREFERENCE {
+		return data_error("back-references and subroutine calls are not supported", 1)
+	}
+	if built.code == 114 {
+		return data_error("unclosed group", column_of(pat, unclosed_group(pat)))
+	}
+	if built.code == 143 {
+		return data_error(
+			"duplicate capture group name", column_of(pat, duplicate_name(pat))
+		)
+	}
+	if built.code == 106 {
+		return data_error(
+			"unclosed character class", column_of(pat, unclosed_class(pat))
+		)
+	}
+
+	return data_error(built.message, column_of(pat, built.offset.to_uint64() or 0))
+}
+
+export fn re_compile(pattern &String) Regex! {
+	pat := pattern.view_bytes()
+	if pat.length() > RE_PATTERN_MAX {
+		return error(data_error("pattern is too long", 1))
+	}
+
+	screen := screen_pattern(pat)
+	if screen.why != "" {
+		return error(data_error(screen.why, column_of(pat, screen.at)))
+	}
+
+	var failure = MsRegexFailure(code: 0, offset: 0, message: "")
+	made := ms_regex_compile(pat, failure)
+	if made.is_ok() { return made }
+
+	return error(compile_failure(pat, failure))
+}
+
+// The matching half of the PCRE2 binding: the shared state behind a compiled `Regex`,
+// the cached match-data guard, the empty-match-aware scan step, and the error and
+// budget helpers every public operation uses.
+
+export fn ms_re_has_match(re &Regex, raw &Bytes) Int {
+	return ms_regex_exec(re, ms_regex_scratch(re), raw, 0)
+}
+
+export fn new_scan() Scan {
+	return Scan(pos: 0, prev_end: NO_POS, s: 0, e: 0)
+}
+
+fn char_end(raw &Bytes, pos UInt) UInt {
+	len := raw.length()
+	var step UInt = 1
+	while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
+		step += 1
+	}
+	return pos + step
+}
+
+// The iteration state of one scan over a subject: where the next search starts, where
+// the previous match ended, and the span of the match `step` last returned.
+export type Scan {
+	pos, prev_end, s, e UInt
+}
+
+// Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
+// negative engine status. An empty match directly after the previous match is skipped.
+fn var Scan.step(re &Regex, data &RegexScratch, raw &Bytes) Int {
+	len := raw.length()
+
+	while self.pos <= len {
+		rc := ms_regex_exec(re, data, raw, self.pos)
+		if rc != 1 { return rc }
+
+		s := ms_regex_offset(data, 0)
+		e := ms_regex_offset(data, 1)
+		accept := e != self.pos or s != self.prev_end
+		self.pos = if e == self.pos { char_end(raw, self.pos) } else { e }
+		self.prev_end = e
+
+		if accept {
+			self.s = s
+			self.e = e
+			return 1
+		}
+	}
+
+	return 0
+}
+
+export fn engine_error[T](rc Int) T! {
+	if rc == -1 { return error(limit_exceeded()) }
+	return error(Error("regex match failed", kind: "EIO"))
+}
+
+export fn budget_of(max UInt?) UInt {
+	v := max
+	if v != null { return v }
+
+	return I64_MAX
+}
+
+// A zero budget accepts only a subject with no match at all.
+export fn zero_budget(re &Regex, raw &Bytes) Void! {
+	if ms_re_has_match(re, raw) != 0 { return error(limit_exceeded()) }
+}
 
 // Matching, captures, spans, and split over a compiled `Regex`. Compilation lives in
 // `regex/compile.ms` and replacement in `regex/replace.ms`.

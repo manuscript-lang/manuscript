@@ -5,8 +5,7 @@ import (
 	CInt, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
 	msstd_net_codecs_ready, msstd_net_set_ip_codecs from "@std/internal/abi/net.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	memcpy from "@std/internal/c/memory.ms",
+	memcpy, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 )
 

@@ -5,8 +5,7 @@ import (
 	Url, parse_url from "@std/net/url.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_data from "@std/internal/runtime/errors.ms",
+	NO_POS, invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_lower, ascii_lower_text, ascii_upper,
 	decimal_value from "@std/internal/text/ascii.ms",
 )

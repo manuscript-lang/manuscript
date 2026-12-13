@@ -18,9 +18,9 @@ import (
 	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
 	lossy_utf8, valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	msstd_process_working_directory from "@std/internal/process/env.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded, unsupported from "@std/internal/runtime/errors.ms",
+	msstd_process_working_directory from "@std/internal/process/process.ms",
+	NO_POS, invalid_input, limit_exceeded,
+	unsupported from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
 

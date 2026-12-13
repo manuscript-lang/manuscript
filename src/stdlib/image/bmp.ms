@@ -5,7 +5,7 @@ import (
 	Image from "@std/image/image.ms",
 
 	put16, put32 from "@std/internal/bytes/le.ms",
-	signed from "@std/internal/runtime/count.ms",
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 // ---- BMP ----

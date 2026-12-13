@@ -12,10 +12,9 @@ import (
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
 	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED, CONN_TIMEOUT_NS, NativeServing,
 	ServeConn from "@std/internal/http/serve_types.ms",
+	TlsCtxGuard, tls_build_ctx from "@std/internal/net/net.ms",
 	net_listen_plain from "@std/internal/net/rt.ms",
-	TlsCtxGuard, tls_build_ctx from "@std/internal/net/tls.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 DEFAULT_HEADER_BYTES UInt := 1048576

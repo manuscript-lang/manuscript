@@ -7,7 +7,7 @@ import (
 	* as data_abi from "@std/internal/abi/data.ms",
 	msstd_json_read_ready, msstd_json_read_register, msstd_sh_read_str,
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
-	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/os.ms",
+	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/process.ms",
 	MS_STATUS_FAILED, MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_LIMIT_EXCEEDED, MS_STATUS_OK from "@std/internal/abi/status.ms",
 	to_u8 from "@std/internal/c/int.ms",
@@ -23,7 +23,7 @@ import (
 	build_tree, expect_kind, format_mismatch,
 	mismatch from "@std/internal/json/tree.ms",
 	member_offset from "@std/internal/json/write.ms",
-	I64_MAX from "@std/internal/runtime/count.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 )
 
 // Decodes a parsed `JsonDoc` into a typed value laid out by a shape table.

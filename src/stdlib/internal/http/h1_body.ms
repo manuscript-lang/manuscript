@@ -5,7 +5,7 @@ import (
 	head_first_line, head_line, header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
 	decimal_value, hex_value from "@std/internal/text/ascii.ms",
 )
 

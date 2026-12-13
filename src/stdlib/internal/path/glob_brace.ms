@@ -1,8 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
 	ascii_letter from "@std/internal/text/ascii.ms",
 )
 
