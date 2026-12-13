@@ -159,7 +159,7 @@ static void acquire_options(const LlvmSettings *settings) {
       return;
     }
     if (options_active == 0) {
-      const char *options[4] = {"ms"};
+      const char *options[5] = {"ms"};
       int count = 1;
       /* Level 0 takes only the fast register allocator. */
       options[count++] = settings->codegen_level == 0 ? "-regalloc=fast"
@@ -167,6 +167,10 @@ static void acquire_options(const LlvmSettings *settings) {
                                                       : "-regalloc=greedy";
       options[count++] = settings->fast_codegen ? "-enable-misched=0" : "-enable-misched=1";
       options[count++] = "-dse-memoryssa-walklimit=10"; /* DSE's default memory-walk limit makes one huge generated function (60k lines in the YAML parser) cost 4 s of a 15 s optimizer run; 10 takes 15% off the module's optimizer time and leaves the suite's binaries unchanged */
+      /* SimplifyCFG folds two loop exits that reach one block into a single `or` exit (`for x in xs { if x == t { return } }`
+       * inlined into a caller that adds the result), and that exit has no exact trip count, so the loop is never unrolled
+       * (2.5x slower than the same loop called directly). A branch-fold cost limit of 0 stops SimplifyCFG from merging conditions into one branch; it applies at every codegen level. */
+      options[count++] = "-simplifycfg-branch-fold-threshold=0";
       api.LLVMParseCommandLineOptions(count, options, NULL);
       options_applied = wanted;
       options_active = 1;

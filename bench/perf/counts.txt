@@ -21,3 +21,4 @@ guard-strcmp 37584719
 guard-iterchain 49586536
 guard-append-lines 64358087
 guard-http-request-small 157838873
+guard-wrapped-loop 113289191
