@@ -7,9 +7,7 @@
 import (
 	Ptr from "@std/c.ms",
 
-	msrt_shared_new,
-	msrt_shared_release,
-	msrt_shared_retain,
+	msrt_shared_new, msrt_shared_release, msrt_shared_retain,
 	msrt_shared_unique from "@std/internal/abi/runtime.ms",
 	raw_at, raw_view from "@std/internal/runtime/raw.ms",
 )
