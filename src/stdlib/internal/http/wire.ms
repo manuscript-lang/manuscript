@@ -67,7 +67,7 @@ SNIFF_PREFIX List[UInt8] := [
 
 // A parsed request target: the decoded path and query, and the authority of an
 // absolute-form target, which replaces the `Host` header.
-export type HttpTarget {
+type HttpTarget {
 	path String
 	query String = ""
 	host String?

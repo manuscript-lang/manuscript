@@ -173,7 +173,7 @@ fn invalid_body() Error {
 // Once a multi-chunk part's blank line is seen, its header block stays in `head_bytes`
 // and `pending` holds only body bytes so finishing the part moves the body directly.
 // `in_part` is false until the first delimiter has passed; `done` after the closing delimiter.
-export type MultipartParts {
+type MultipartParts {
 	delimiter, buffer, head_bytes Bytes
 	pending BytesBuilder
 	pending_size UInt

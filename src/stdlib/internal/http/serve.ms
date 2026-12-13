@@ -25,7 +25,7 @@ import (
 
 DEFAULT_HEADER_BYTES UInt := 1048576
 
-export fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
+fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
 	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 
 	if (

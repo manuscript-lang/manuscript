@@ -15,7 +15,7 @@ import (
 export H1_BODY_NONE := 0
 export H1_BODY_LENGTH := 1
 export H1_BODY_CHUNKED := 2
-export H1_BODY_UNTIL_CLOSE := 3
+H1_BODY_UNTIL_CLOSE := 3
 H1_DEC_SIZE := 0
 H1_DEC_DATA := 1
 H1_DEC_DATA_END := 2

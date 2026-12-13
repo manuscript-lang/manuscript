@@ -669,7 +669,7 @@ fn decode_tree(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Int {
 
 // Decodes node `id` into `slot` as shape `idx`; on failure `dc.doc` records where.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn decode_with(var dc &Dec, idx, id UInt, slot Ptr[Void], depth Int) Bool {
+fn decode_with(var dc &Dec, idx, id UInt, slot Ptr[Void], depth Int) Bool {
 	sp := load_shape(dc, idx)
 	if depth >= jshape.MAX_DECODE_DEPTH { return misfit(dc, sp, id) }
 

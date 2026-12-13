@@ -254,14 +254,14 @@ fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
 }
 
 // The header lines handed to curl, and whether the client asked for gzip itself.
-export type CurlHeaderPlan {
+type CurlHeaderPlan {
 	lines List[String]
 	add_gzip Bool
 }
 
 // Whether every header of `fields` has a valid name and valid values, and none is one
 // curl sets itself.
-export fn outgoing_headers_valid(fields &HttpHeaders) Bool {
+fn outgoing_headers_valid(fields &HttpHeaders) Bool {
 	return header_fields_valid(
 		fields, name => (header_valid_name(name) and not is_reserved_header(name))
 	)
@@ -280,7 +280,7 @@ export fn header_fields_valid(fields &HttpHeaders, name_ok fn(&Bytes) Bool) Bool
 	return true
 }
 
-export fn build_curl_header_lines(
+fn build_curl_header_lines(
 	fields &HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines = field_lines(fields)
@@ -300,7 +300,7 @@ export fn build_curl_header_lines(
 // The headers of the redirected request: `hop` without the ones that must not leave
 // their scope. `first` is the URL of the original request and `current` the one that
 // redirected to `next`.
-export fn redirect_hop_headers(
+fn redirect_hop_headers(
 	hop &HttpHeaders, first, current, next &HttpUrl, keep_body Bool
 ) HttpHeaders {
 	sub := domain_or_subdomain(http_url_host(next), http_url_host(first))
@@ -318,7 +318,7 @@ export fn redirect_hop_headers(
 
 // Adds the Referer of a redirect to `out`: the one `initial` set, or else the
 // redirecting URL when both URLs share an origin. An HTTPS to HTTP hop carries none.
-export fn add_referer(
+fn add_referer(
 	var out &HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
 ) Void {
 	if http_url_is_https(current) and not http_url_is_https(next) { return }

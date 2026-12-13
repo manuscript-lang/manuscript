@@ -7,7 +7,7 @@ import (
 
 // Open-addressing slots (key modulo 521, linear probing, 0 for empty) of the packed
 // short names (length, then up to six lower-case bytes).
-export SHORT_SLOT_KEYS := [
+SHORT_SLOT_KEYS := [
 	0, 1803651725419886, 5963048445292, 0, 0, 0, 0, 0, 6010427438184, 0, 0, 0, 0, 0,
 	5997543582821, 0, 0, 1815793833175909, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	1811378640351086, 0, 0, 0, 56911470, 18998719348, 0, 0, 57044850, 0, 0, 0, 0,
@@ -54,7 +54,7 @@ export SHORT_SLOT_KEYS := [
 	5967662381172
 ]
 // The atom stored at each slot of SHORT_SLOT_KEYS.
-export SHORT_SLOT_IDS := [
+SHORT_SLOT_IDS := [
 	0, 110, 139, 0, 0, 0, 0, 0, 366, 0, 0, 0, 0, 0, 351, 0, 0, 332, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 0, 274, 0, 0, 0, 68, 144, 0, 0, 88, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0,
 	365, 49, 0, 141, 0, 0, 0, 0, 0, 0, 0, 0, 318, 307, 317, 0, 0, 316, 0, 0, 0, 0, 0, 0,
@@ -81,7 +81,7 @@ export SHORT_SLOT_IDS := [
 ]
 // Open-addressing slots (key modulo 521, linear probing, 0 for empty) of the hashes of
 // long names.
-export LONG_SLOT_KEYS := [
+LONG_SLOT_KEYS := [
 	0, 0, 0, 122400320694196, 0, 0, 229460576966743, 0, 0, 39185283551852,
 	117420063389388, 40682423108254, 229478716994177, 254412674388852, 0,
 	254371384141143, 0, 0, 229477620909176, 2319281517582, 0, 0, 0, 83444749516922,
@@ -136,7 +136,7 @@ export LONG_SLOT_KEYS := [
 	254310496149660, 0
 ]
 // The atom stored at each slot of LONG_SLOT_KEYS.
-export LONG_SLOT_IDS := [
+LONG_SLOT_IDS := [
 	0, 0, 0, 264, 0, 0, 31, 0, 0, 182, 217, 34, 279, 252, 0, 181, 0, 0, 198, 212, 0, 0,
 	0, 207, 267, 256, 0, 0, 241, 0, 149, 0, 0, 0, 0, 0, 0, 177, 239, 0, 0, 0, 0, 61, 0,
 	186, 48, 0, 0, 58, 221, 42, 0, 0, 0, 188, 255, 0, 67, 0, 126, 0, 0, 0, 227, 0, 346,
@@ -215,12 +215,12 @@ export A_DD := 62
 export A_DIV := 73
 export A_DT := 78
 export A_FONT := 86
-export A_FOREIGNOBJECT := 89
+A_FOREIGNOBJECT := 89
 export A_FORM := 91
 export A_FRAME := 97
 export A_FRAMESET := 98
-export A_H1 := 99
-export A_H6 := 104
+A_H1 := 99
+A_H6 := 104
 export A_HEAD := 105
 export A_HTML := 115
 export A_IFRAME := 120
@@ -263,7 +263,7 @@ export A_TR := 352
 export A_UL := 359
 export A_XMP := 369
 // Atom names, indexed by atom; 0 is no atom.
-export ATOM_NAMES := [
+ATOM_NAMES := [
 	"", "a", "abbr", "accept", "accept-charset", "accesskey", "acronym", "action",
 	"address", "align", "allowfullscreen", "allowpaymentrequest", "allowusermedia",
 	"alt", "annotation", "annotation-xml", "applet", "area", "article", "as", "aside",
