@@ -392,7 +392,8 @@ static const OptStep early_steps[] = {
 };
 
 static const OptStep late_steps[] = {
-    STEP(opt_strfuse), STEP_FN("opt_lastuse", opt_lastuse_func), STEP_FN("opt_copyelim", opt_copyelim_func),
+    STEP(opt_strfuse), STEP(opt_unwind_sites), STEP_FN("opt_simplify", opt_simplify_func),
+    STEP_FN("opt_lastuse", opt_lastuse_func), STEP_FN("opt_copyelim", opt_copyelim_func),
     STEP(opt_bytetake), STEP(opt_copyelim_takes), STEP_FN("opt_simplify", opt_simplify_func),
 };
 
