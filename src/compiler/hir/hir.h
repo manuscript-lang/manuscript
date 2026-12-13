@@ -1,0 +1,213 @@
+/* compiler/hir/hir.h: polymorphic typed Place-CFG intermediate representation (HIR). */
+#ifndef MS_COMPILER_HIR_HIR_H
+#define MS_COMPILER_HIR_HIR_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "base/arena.h"
+#include "base/intern.h"
+#include "base/list.h"
+#include "base/strbuild.h"
+#include "compiler/check/facts.h"
+#include "compiler/check/program.h"
+#include "compiler/syntax/ast.h"
+
+typedef uint32_t HirLocal;
+typedef uint32_t HirBlock;
+typedef uint32_t HirPlaceId;
+
+#define HIR_NO_LOCAL ((HirLocal)UINT32_MAX)
+#define HIR_NO_BLOCK ((HirBlock)UINT32_MAX)
+#define HIR_NO_PLACE ((HirPlaceId)UINT32_MAX)
+#define HIR_NO_FUNC  ((uint32_t)UINT32_MAX)
+
+enum {
+  HIR_LF_PARAM = 1u << 0,
+  HIR_LF_VAR   = 1u << 1,
+  HIR_LF_MOVE  = 1u << 2,
+  HIR_LF_HOLD  = 1u << 3,
+  HIR_LF_TEMP  = 1u << 4,
+  HIR_LF_FLAG  = 1u << 5,
+  HIR_LF_SELF  = 1u << 6
+};
+
+typedef struct HirLocalInfo {
+  MsName name;
+  MsTy ty;
+  MsPos pos;
+  MsNode ast;
+  uint32_t check_local; /* MsRef.local for user locals/params, UINT32_MAX for temps/flags */
+  uint8_t flags;
+} HirLocalInfo;
+MS_LIST_DEFINE(HirLocalList, hir_local_list, HirLocalInfo)
+
+typedef enum HirProjKind {
+  HP_FIELD,       /* .field_index (or MsName when unresolved/generic) */
+  HP_CASE,        /* downcast to alt case_index */
+  HP_INDEX,       /* [index_local] dynamic element access */
+  HP_CONST_INDEX, /* [const_index] static element access */
+  HP_DEREF        /* *ptr / &T read-through */
+} HirProjKind;
+
+typedef struct HirProj {
+  uint8_t kind;
+  uint32_t idx;
+} HirProj;
+MS_LIST_DEFINE(HirProjList, hir_proj_list, HirProj)
+
+typedef struct HirPlace {
+  HirLocal root;
+  uint32_t proj_at, proj_len;
+  MsTy ty;
+} HirPlace;
+MS_LIST_DEFINE(HirPlaceList, hir_place_list, HirPlace)
+
+typedef enum HirOpMode { HIR_COPY, HIR_BORROW, HIR_MOVE, HIR_CLONE } HirOpMode;
+
+typedef struct HirOperand {
+  HirPlaceId place;
+  uint8_t mode;
+  MsNode ast;
+} HirOperand;
+
+typedef enum HirRvalueKind {
+  HRV_USE,         /* single operand copy/borrow/move/clone */
+  HRV_CONST_INT,   /* integer / numeric literal (ast points to MS_E_NUMBER) */
+  HRV_CONST_BOOL,  /* boolean literal */
+  HRV_CONST_VOID,  /* void / unit value */
+  HRV_CONST_TEXT,  /* plain string literal (no interpolation) */
+  HRV_REF,         /* non-local symbol reference (const, fn, type, native, case) */
+  HRV_UNARY,       /* unary op (op = MsUnaryOp) */
+  HRV_BINARY,      /* binary op (op = MsBinaryOp) */
+  HRV_CONVERT,     /* explicit/implicit conversion (conv = MsConversionKind) */
+  HRV_ADDR_OF,     /* borrow/address of place (is_var = mutable borrow) */
+  HRV_MAKE_LIST,   /* list literal [args...] */
+  HRV_MAKE_MAP,    /* map literal {k0: v0, ...} (2*n entries in args) */
+  HRV_MAKE_TEXT,   /* interpolated text (args = interpolated expressions) */
+  HRV_MAKE_CLOSURE,/* lambda closure (func = child HirFunc index) */
+  HRV_PROBE,       /* map/optional probe expression */
+  HRV_TAG          /* discriminant / presence check of operand */
+} HirRvalueKind;
+
+typedef struct HirRvalue {
+  uint8_t kind;
+  uint8_t op;       /* MsUnaryOp / MsBinaryOp / MsConversionKind */
+  bool flag;        /* bool value, or is_var for HRV_ADDR_OF */
+  MsTy ty;
+  uint32_t ref_id;  /* child HirFunc index for HRV_MAKE_CLOSURE, or MsNode for HRV_REF */
+  HirOperand a, b;
+  HirOperand *args;
+  uint32_t nargs;
+} HirRvalue;
+
+typedef enum HirStmtKind {
+  HS_ASSIGN,       /* dst = rvalue */
+  HS_STORAGE_LIVE, /* local enters scope */
+  HS_STORAGE_DEAD, /* local leaves scope */
+  HS_DROP,         /* drop place (optional flag_local != HIR_NO_LOCAL) */
+  HS_CLOSE,        /* close place via closer (optional flag_local != HIR_NO_LOCAL) */
+  HS_SET_FLAG,     /* flag_local = flag_val */
+  HS_NOP
+} HirStmtKind;
+
+typedef struct HirStmt {
+  uint8_t kind;
+  bool flag_val;
+  MsNode ast;
+  MsPos pos;
+  HirPlaceId dst;
+  HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop/close flag_local */
+  uint32_t closer_id;  /* index into MsFacts.closers for HS_CLOSE */
+  HirRvalue rvalue;
+} HirStmt;
+MS_LIST_DEFINE(HirStmtList, hir_stmt_list, HirStmt)
+
+typedef enum HirTermKind {
+  HT_UNSET,
+  HT_GOTO,
+  HT_BRANCH,      /* cond ? target : alt */
+  HT_SWITCH,      /* match / multi-way switch on discr */
+  HT_CALL,        /* dst = callee(args...) -> target (normal), unwind (cleanup) */
+  HT_RETURN,      /* return operand (place == HIR_NO_PLACE for void) */
+  HT_FAULT,       /* explicit panic / fault */
+  HT_UNREACHABLE
+} HirTermKind;
+
+typedef struct HirSwitchArm {
+  uint32_t arm_index;
+  HirBlock target;
+} HirSwitchArm;
+
+typedef struct HirTerm {
+  uint8_t kind;
+  MsNode ast;
+  MsPos pos;
+  HirBlock target, alt; /* target = next/then/default; alt = else/unwind */
+  HirPlaceId dst;       /* HT_CALL destination (or HIR_NO_PLACE) */
+  HirOperand value;     /* HT_BRANCH cond, HT_SWITCH discr, HT_CALL callee, HT_RETURN val */
+  HirOperand *args;     /* HT_CALL arguments */
+  uint32_t nargs;
+  HirSwitchArm *arms;   /* HT_SWITCH arms */
+  uint32_t narms;
+} HirTerm;
+
+typedef struct HirBlockData {
+  HirStmtList stmts;
+  HirTerm term;
+  bool cold;
+} HirBlockData;
+MS_LIST_DEFINE(HirBlockList, hir_block_list, HirBlockData)
+
+typedef struct HirFunc {
+  uint32_t id;
+  uint32_t module;
+  MsNode node;
+  MsName name;
+  MsTy ret;
+  uint32_t nparams;
+  uint32_t parent_func; /* HIR_NO_FUNC for top-level/method/test */
+  bool is_method, is_test, is_lambda;
+  HirLocalList locals;
+  HirProjList projs;
+  HirPlaceList places;
+  HirBlockList blocks;
+} HirFunc;
+MS_LIST_DEFINE(HirFuncList, hir_func_list, HirFunc)
+
+typedef struct HirProgram {
+  MsArena arena;
+  HirFuncList funcs;
+} HirProgram;
+
+/* Builds polymorphic Place-CFG HIR for all checked functions/methods/tests/lambdas in `program`. */
+HirProgram *ms_hir_build_program(const MsCheckProgram *program);
+
+/* Builds, analyzes, and retains HIR on `program` (freed automatically by ms_check_program_free). */
+HirProgram *ms_hir_attach(MsCheckProgram *program);
+
+/* Releases a built HirProgram and all its arenas/lists. */
+void ms_hir_program_free(HirProgram *hir);
+
+/* Verifies structural CFG, place, local, and terminator invariants. */
+bool ms_hir_verify_func(const HirFunc *fn, MsStrBuild *err);
+bool ms_hir_verify_program(const HirProgram *hir, MsStrBuild *err);
+
+/* Formats a human-readable HIR dump for debugging and tests. */
+void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out);
+
+/* Place overlap query (true if places share a root and agree on their common projection prefix). */
+bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
+
+typedef struct HirOwnStats {
+  uint32_t funcs;
+  uint32_t moves_marked;
+  uint32_t drops_inserted;
+  uint32_t flags_allocated;
+  uint32_t move_errors;
+} HirOwnStats;
+
+/* Runs backward liveness, forward move-state dataflow, and direct drop elaboration on HIR. */
+bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats);
+bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats);
+
+#endif

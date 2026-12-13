@@ -123,6 +123,8 @@ typedef struct MsCheckProgram {
   MsScope prelude_types, prelude_values;
   MsNameIndex spare_names;
   struct MsOwnMemo *own_memo;
+  void *hir;
+  void (*hir_free)(void *);
 } MsCheckProgram;
 
 MsNameIndex ms_name_index_take(MsCheckProgram *program);
