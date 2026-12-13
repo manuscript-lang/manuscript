@@ -275,7 +275,7 @@ static void note_bind(Borrows *p, const MsStmt *stmt) {
   if (shared_through != NULL) {
     const MsSpan shared_place = ms_own_place_text(p->source, shared_through);
     ms_own_reportf(p->program, p->module, pat->pos, MS_CODE(3000, 24),
-                   "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                   "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `edit(%S)` first to modify a copy-on-write borrow",
                    ms_own_place_text(p->source, v), shared_place, shared_place);
     return;
   }
@@ -497,7 +497,7 @@ static void visit_stmt(void *ctx, const MsStmt *s) {
       if (shared_through != NULL) {
         const MsSpan shared_place = ms_own_place_text(p->source, shared_through);
         ms_own_reportf(p->program, p->module, s->u.branch.binding->pos, MS_CODE(3000, 24),
-                       "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                       "cannot take a `var` borrow from `%S`: `%S` is shared, so direct access only reads; call `edit(%S)` first to modify a copy-on-write borrow",
                        ms_own_place_text(p->source, cond), shared_place, shared_place);
       }
       const MsExpr *root = ms_own_place_root(cond, NULL);
@@ -669,7 +669,7 @@ static void reach_owners(Borrows *p, size_t at) {
   if (ms_facts_conversion_of(p->facts, th.through->id, MS_CONV_SHARED_BORROW) != NULL) {
     const MsSpan shared_place = ms_own_place_text(p->source, th.through);
     ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24),
-                   "cannot change `%S`: `%S` is shared, so direct access only reads; call `%S.edit()` first to modify a copy-on-write borrow",
+                   "cannot change `%S`: `%S` is shared, so direct access only reads; call `edit(%S)` first to modify a copy-on-write borrow",
                    written, shared_place, shared_place);
   } else if (!known) ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24), "cannot change `%S`: `%S` is a stored borrow of a value that is owned outside this function, so it only reads; change the value through its owner", written, ms_own_place_text(p->source, th.through));
   else if (fixed != NULL) ms_own_reportf(p->program, p->module, th.at, MS_CODE(3000, 24), "cannot change `%S`: `%S` is a stored borrow of `%S`, which is not declared `var`", written, ms_own_place_text(p->source, th.through), ms_own_place_text(p->source, ms_own_place_root(fixed, NULL)));

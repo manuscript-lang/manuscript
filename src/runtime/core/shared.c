@@ -1,9 +1,11 @@
-/* shared.c: atomic reference count behind `Shared[T]` (src/stdlib/shared.ms).
+/* shared.c: reference count behind `Shared[T]` (src/stdlib/shared.ms).
  *
- * A shared value lives in one block: a 16-byte head (type descriptor + atomic count), then the value.
- * Using a single atomic count keeps `is_unique()`, copy-on-write `edit()`, and O(1) `take()` exact on every thread,
- * drops the value immediately when the last owner ends (never deferred to another isolate's mail queue), and halves
- * the per-block header overhead from 32 bytes to 16 bytes. Deep chains drop iteratively through `msrt_drop_enter`. */
+ * A shared value lives in one block: a 16-byte head (type descriptor + count), then the value.
+ * While the process is single-threaded (`!ms_sys_is_multithreaded()`), retain/release/unique use plain relaxed
+ * loads and stores with zero atomic RMW instructions. Once any second thread is spawned, all threads switch
+ * monotonically to atomic counting (with an acquire-load == 1 fast path on unique drops), keeping `is_unique()`,
+ * copy-on-write `edit()`, and O(1) `take()` exact on every thread with immediate drops and zero isolate mail.
+ * Deep chains drop iteratively through `msrt_drop_enter`. */
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -11,6 +13,7 @@
 #include "base/alloc.h"
 #include "base/desc.h"
 #include "runtime/core/alloc.h"
+#include "runtime/sys/sys.h"
 
 typedef struct ShHead {
   const MsTypeDesc *desc;
@@ -49,18 +52,36 @@ uint8_t *msrt_shared_new(uint8_t *value, const MsTypeDesc *desc) {
 
 void msrt_shared_retain(uint8_t *value) {
   ShHead *const head = head_of(value);
+  if (!ms_sys_is_multithreaded()) {
+    const int64_t n = atomic_load_explicit(&head->count, memory_order_relaxed);
+    atomic_store_explicit(&head->count, n + 1, memory_order_relaxed);
+    return;
+  }
   atomic_fetch_add_explicit(&head->count, 1, memory_order_relaxed);
 }
 
 void msrt_shared_release(uint8_t *value) {
   if (value == NULL) return;
   ShHead *const head = head_of(value);
+  if (!ms_sys_is_multithreaded()) {
+    const int64_t n = atomic_load_explicit(&head->count, memory_order_relaxed);
+    if (n == 1)
+      destroy(head);
+    else
+      atomic_store_explicit(&head->count, n - 1, memory_order_relaxed);
+    return;
+  }
+  if (atomic_load_explicit(&head->count, memory_order_acquire) == 1) {
+    destroy(head);
+    return;
+  }
   if (atomic_fetch_sub_explicit(&head->count, 1, memory_order_acq_rel) == 1) destroy(head);
 }
 
 /* 1 when this is the only reference on any thread, so `edit()` mutates in place and `take()` moves out in O(1). */
 uint8_t msrt_shared_unique(uint8_t *value) {
   ShHead *const head = head_of(value);
+  if (!ms_sys_is_multithreaded()) return atomic_load_explicit(&head->count, memory_order_relaxed) == 1;
   return atomic_load_explicit(&head->count, memory_order_acquire) == 1;
 }
 

@@ -272,7 +272,7 @@ int msrt_start(MsMainFn main_fn, const MsTables *tables, int argc, const char *c
     ms_fault_fatal(MS_FAULT_KIND_FAULT, ms_span_of_text("cannot watch for stop requests"));
   ms_sys_ignore_broken_pipe();
   ms_sys_stdout_prepare();
-  MsSysThread *const thread = ms_sys_thread_spawn(0, runtime_thread, NULL);
+  MsSysThread *const thread = ms_sys_thread_spawn_main(0, runtime_thread, NULL);
   if (thread == NULL) ms_fault_fatal(MS_FAULT_KIND_FAULT, ms_span_of_text("cannot start the main thread"));
   ms_sys_thread_join(thread);
 #ifdef MS_STATS

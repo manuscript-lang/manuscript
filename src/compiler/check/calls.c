@@ -203,11 +203,11 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy recv, Target *t
     }
     if (via_shared) {
       if ((t->receiver_flags & MS_PARAM_VAR) != 0) {
-        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `.edit()` first to modify a copy-on-write borrow", callee->u.member.name, recv);
+        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `edit(...)` first to modify a copy-on-write borrow", callee->u.member.name, recv);
         ms_method_match_list_free(&found); body_set_ref(body, callee->id, t->ref); return false;
       }
       if ((t->receiver_flags & MS_PARAM_MOVE) != 0) {
-        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call consuming method %N directly on %T; call `.take()` first to unwrap it", callee->u.member.name, recv);
+        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call consuming method %N directly on %T; call `take(...)` first to unwrap it", callee->u.member.name, recv);
         ms_method_match_list_free(&found); body_set_ref(body, callee->id, t->ref); return false;
       }
       body_add_shared_borrow(body, callee->u.member.left, recv, owner);
@@ -565,7 +565,7 @@ static MsCallArg *build_args(Body *body, const Target *tgt, const MsExpr *call, 
   if (recv_shared != NULL && (args[0].flags & MS_PARAM_VAR) != 0 && !body->quiet) {
     const MsExpr *callee = call->u.call.callee;
     const MsName mname = callee->kind == MS_E_MEMBER ? callee->u.member.name : 0;
-    body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `.edit()` first to modify a copy-on-write borrow", mname, recv_shared->from);
+    body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `edit(...)` first to modify a copy-on-write borrow", mname, recv_shared->from);
   }
   for (size_t i = 0; i < matched->count; i++) {
     const MsTyParam *p = &ms_ty_params(t, tgt->sig)[i]; MsCallArg *out = &args[i + offset];

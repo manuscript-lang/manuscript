@@ -3,7 +3,7 @@
 import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	stringify from "@std/data/json.ms",
-	Shared, shared from "@std/shared.ms",
+	Shared, borrow, edit, is_unique, shared, take from "@std/shared.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
 
@@ -18,35 +18,35 @@ type Node {
 }
 
 fn add_host(var cfg &Shared[Config], host String) Void {
-	var c = cfg.edit()
+	var c = edit(cfg)
 	c.hosts.append(host)
 }
 
 test "a clone is another owner of the same value" {
 	cfg := shared(Config(port: 8080, hosts: ["a"]))
-	expect_true(cfg.is_unique())?
+	expect_true(is_unique(cfg))?
 
 	other := cfg.clone()
-	expect_false(cfg.is_unique())?
-	expect_equal(other.get().port, 8080)?
-	expect_equal(other.get().hosts[0], "a")?
+	expect_false(is_unique(cfg))?
+	expect_equal(other.port, 8080)?
+	expect_equal(other.hosts[0], "a")?
 }
 
 test "edit copies a value other owners see, and changes a unique one in place" {
 	cfg := shared(Config(port: 8080, hosts: ["a"]))
 	var mine = cfg.clone()
 	add_host(mine, "b")
-	expect_equal(cfg.get().hosts.length(), 1)?
-	expect_equal(mine.get().hosts.length(), 2)?
-	expect_true(mine.is_unique())?
+	expect_equal(cfg.hosts.length(), 1)?
+	expect_equal(mine.hosts.length(), 2)?
+	expect_true(is_unique(mine))?
 	add_host(mine, "c")
-	expect_equal(mine.get().hosts.length(), 3)?
+	expect_equal(mine.hosts.length(), 3)?
 }
 
 test "any value can be shared, including a function" {
 	add := shared(fn(x Int) Int => x + 1)
 	again := add.clone()
-	expect_equal(again.get()(41), 42)?
+	expect_equal(borrow(again)(41), 42)?
 }
 
 fn chain(length Int) Int {
@@ -59,7 +59,7 @@ fn chain(length Int) Int {
 	}
 
 	h := head
-	if h != null { return h.get().value }
+	if h != null { return h.value }
 
 	return -1
 }
@@ -74,11 +74,11 @@ fn read_many(cfg &Shared[Config], rounds Int) Shared[Config]! {
 
 	while i < rounds {
 		c := cfg.clone()
-		total += c.get().port
+		total += c.port
 		i += 1
 	}
 
-	return ok(shared(Config(port: total, hosts: cfg.get().hosts.clone())))
+	return ok(shared(Config(port: total, hosts: cfg.hosts.clone())))
 }
 
 fn start(cfg Shared[Config]) Promise[Shared[Config]] {
@@ -102,26 +102,26 @@ test "owners on other threads clone and drop the same value" {
 
 	for p in started {
 		result := p.wait()?
-		sum += result.get().port
-		expect_equal(result.get().hosts.length(), 2)?
+		sum += result.port
+		expect_equal(result.hosts.length(), 2)?
 	}
 
 	expect_equal(sum, 40000)?
-	expect_true(cfg.is_unique())?
+	expect_true(is_unique(cfg))?
 }
 
 test "take moves out in place when unique and clones when shared" {
 	only := shared(Config(port: 9000, hosts: ["x", "y"]))
-	unwrapped := only.take()
+	unwrapped := take(only)
 	expect_equal(unwrapped.port, 9000)?
 	expect_equal(unwrapped.hosts.length(), 2)?
 
 	first := shared(Config(port: 7000, hosts: ["a"]))
 	second := first.clone()
-	copied := second.take()
+	copied := take(second)
 	expect_equal(copied.port, 7000)?
-	expect_true(first.is_unique())?
-	expect_equal(first.get().hosts[0], "a")?
+	expect_true(is_unique(first))?
+	expect_equal(first.hosts[0], "a")?
 }
 
 test "equals and hash work on Shared values" {
@@ -160,12 +160,12 @@ test "non-Closeable interface values can be shared" {
 	s Scorer := Adder(bias: 10)
 	held := shared(s)
 	again := held.clone()
-	expect_equal(again.get().score(5), 15)?
+	expect_equal(again.score(5), 15)?
 }
 
 fn start_unique_check(cfg Shared[Config]) Promise[Bool] {
 	return promise(
-		() => ok(cfg.is_unique()),
+		() => ok(is_unique(cfg)),
 		options: PromiseOptions(placement: Placement.Spread)
 	)
 }
@@ -211,6 +211,11 @@ test "Shared transparently borrows for fields, read-only methods, and &T argumen
 	expect_equal(cfg.first_host(), "alpha")?
 	expect_equal(describe_config(cfg), "8080:2")?
 	expect_equal(borrow_first(cfg), "alpha")?
+
+	// Temporaries drop cleanly after transparent borrows.
+	expect_equal(shared(Config(port: 9090, hosts: ["tmp"])).port, 9090)?
+	expect_equal(shared(Config(port: 9090, hosts: ["tmp"])).first_host(), "tmp")?
+	expect_equal(describe_config(shared(Config(port: 9090, hosts: ["tmp"]))), "9090:1")?
 
 	adder := shared(Adder(bias: 5))
 	expect_equal(run_scorer(adder), 12)?
@@ -263,5 +268,32 @@ test "transparent Shared works with for loops, callable fields, look records, an
 	nested := shared(shared(Config(port: 90, hosts: ["z"])))
 	expect_equal(stringify(nested)?, "{\"port\":90,\"hosts\":[\"z\"]}")?
 }
+
+type CustomOps {
+	label String
+}
+
+fn hold CustomOps.get() &String => self.label
+
+fn CustomOps.edit() String => f"edit:{self.label}"
+
+fn CustomOps.take() String => f"take:{self.label}"
+
+fn CustomOps.is_unique() Bool => false
+
+test "free-standing Shared ops never shadow inner methods like Map.get or custom get/edit/take" {
+	var m = shared({"a": 1, "b": 2})
+	expect_equal(m.get("a"), 1)?
+	expect_equal(m.get("missing"), null)?
+	edit(m)["c"] = 3
+	expect_equal(m.get("c"), 3)?
+
+	c := shared(CustomOps(label: "ok"))
+	expect_equal(c.get(), "ok")?
+	expect_equal(c.edit(), "edit:ok")?
+	expect_equal(c.take(), "take:ok")?
+	expect_false(c.is_unique())?
+	expect_true(is_unique(c))?
+}
 // expect-exit: 0
-// expect-tests: passed=12 failed=0
+// expect-tests: passed=13 failed=0

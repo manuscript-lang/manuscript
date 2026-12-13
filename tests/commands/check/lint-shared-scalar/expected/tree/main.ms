@@ -1,8 +1,8 @@
-import shared from "@std/shared.ms"
+import borrow, shared from "@std/shared.ms"
 
 fn main() Void {
 	n := shared(42)
 	s := shared("hello")
-	print(n.get())
-	print(s.get())
+	print(borrow(n))
+	print(s)
 }

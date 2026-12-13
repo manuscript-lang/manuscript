@@ -295,8 +295,8 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
       report_ownership(body, expr->pos,
                        owner != receiver
                            ? (found.ptr[0].entry->source->consuming
-                                  ? "cannot take a consuming method value directly from a Shared value; call `.take()` first"
-                                  : "cannot take a mutating method value directly from a Shared value; call `.edit()` first")
+                                  ? "cannot take a consuming method value directly from a Shared value; call `take(...)` first"
+                                  : "cannot take a mutating method value directly from a Shared value; call `edit(...)` first")
                            : "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
     }
     if (home != NULL && takes_element_mutator(t, ty, owner)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");

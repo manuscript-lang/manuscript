@@ -17,6 +17,8 @@ int64_t ms_sys_monotonic_ns(void);
 typedef void (*MsSysThreadFn)(void *);
 typedef struct MsSysThread MsSysThread;
 MS_NODISCARD MsSysThread *ms_sys_thread_spawn(size_t stack, MsSysThreadFn start, void *arg);
+MS_NODISCARD MsSysThread *ms_sys_thread_spawn_main(size_t stack, MsSysThreadFn start, void *arg);
+bool ms_sys_is_multithreaded(void);
 void ms_sys_thread_join(MsSysThread *thread);
 uint32_t ms_sys_available_cores(void);
 
