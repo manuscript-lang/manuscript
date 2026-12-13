@@ -226,15 +226,10 @@ export fn append_doc_comment(var p &Parser) Void {
 	append_child(p, 1, n)
 }
 
-// Copies the current token's attributes onto node `id`, which has none yet.
-fn set_token_attributes(var p &Parser, id UInt) Void {
-	p.nodes[id].attrs = p.tok_attrs.take(p.tok_n)
-}
-
 export fn add_element(var p &Parser) Void {
 	data := if p.tok_atom == 0 { p.tok_data } else { "" }
 	id := alloc(p, K_ELEMENT, p.tok_atom, data)
-	if p.tok_n > 0 { set_token_attributes(p, id) }
+	if p.tok_n > 0 { p.nodes[id].attrs = p.tok_attrs.take(p.tok_n) }
 	add_child(p, id)
 }
 
