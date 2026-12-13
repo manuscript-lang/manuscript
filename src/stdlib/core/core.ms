@@ -491,9 +491,22 @@ fn UInt32.clone() UInt32 {
 fn UInt64.clone() UInt64 {
 	return self
 }
+
 // The map natives. The compiler passes the descriptors of `K` and `V` after `map`, a
 // key by address, and a `move` operand to the map; a result that is not a scalar is
 // written through a trailing out pointer.
 
 // The set natives. The compiler passes the descriptor of `T` after `set` and a value by
 // address; a result that is not a scalar is written through a trailing out pointer.
+
+// A container whose elements can be read by key with `x[k]`.
+export interface Indexed[K, V] {
+	// Returns a borrowed view of the element at `key`, faulting when absent.
+	hold fn at(key K) &V
+}
+
+// A container whose elements can be replaced by key with `x[k] = v`.
+export interface IndexedSet[K, V] {
+	// Replaces the element at `key` with `value`, faulting when out of range.
+	var fn set(key K, value V) Void
+}

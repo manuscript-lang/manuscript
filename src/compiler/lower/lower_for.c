@@ -282,23 +282,60 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
 
 static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) {
   const MsExpr *iter = stmt->u.each.iter;
-  const MsTy type = fn_subst(fn, fn_read_type(fn, iter));
+  MsTy type = fn_subst(fn, fn_read_type(fn, iter));
   const MirTyData *id = fn_ty_data(fn, fn_type(fn, type));
-  const bool disp = id->kind == MK_IFACE;
+  bool disp = id->kind == MK_IFACE;
   const MirIfaceDef *iface = disp ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
   uint32_t next_idx = UINT32_MAX;
   for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
     if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) next_idx = at;
   }
-  const uint32_t next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
-  if (next == MIR_NONE && next_idx == UINT32_MAX) return fn_fail(fn, "`for` needs a list, a range, or a value whose `next` has a body");
-  const bool on_var = fn_place_changeable(fn, iter);
+  uint32_t next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
+  uint32_t iter_fn = MIR_NONE;
+  if (next == MIR_NONE && next_idx == UINT32_MAX) {
+    iter_fn = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_ITERATE);
+    if (iter_fn != MIR_NONE) {
+      MsMethodMatchList found = {0};
+      MsName iname = MS_NAME_EMPTY;
+      if (ms_names_find(fn->cx->program->names, ms_span_of_text("iterate"), &iname)) {
+        ms_check_find_method(fn->cx->program, type, iname, &found);
+      }
+      if (found.len != 0) {
+        type = ms_ty_unref(&fn->cx->program->types, ms_ty_result(&fn->cx->program->types, found.ptr[0].ty));
+        id = fn_ty_data(fn, fn_type(fn, type));
+        disp = id->kind == MK_IFACE;
+        iface = disp ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
+        for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
+          if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) next_idx = at;
+        }
+        next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
+      }
+      ms_method_match_list_free(&found);
+    }
+  }
+  if (next == MIR_NONE && next_idx == UINT32_MAX) return fn_fail(fn, "`for` needs a list, a range, or a value whose `next` or `iterate` has a body");
+  const bool on_var = iter_fn == MIR_NONE && fn_place_changeable(fn, iter);
   VarSlot held = {0};
   bool lent = false;
   MirValue slot = MIR_NONE;
   const MsRef *iref = fn_name_fact(fn, iter);
   const uint32_t cat = fn_closing_at(fn, iref, iter->kind == MS_E_NAME ? iter->u.sym : 0);
-  if (on_var && cat != UINT32_MAX) { slot = fn->closing[cat]; held = (VarSlot){.slot = slot, .record = MIR_NONE, .home = MIR_NONE, .ty = MIR_VOID, .optional = MIR_NONE, .in_place = true}; }
+  if (iter_fn != MIR_NONE) {
+    const MirValue container = fn_expr(fn, iter, LW_BORROW);
+    if (container == MIR_NONE) return false;
+    const MirValue val = mir_b_call1(&fn->b, iter_fn, container);
+    if (val == MIR_NONE) return false;
+    fn_unwind_site(fn, val);
+    const MirTy ity = fn_val_ty(fn, val);
+    const bool owns = fn_drops(fn, ity);
+    if (owns) mir_b_disown(&fn->b, val);
+    slot = mir_b_slot_with(&fn->b, ity, val, owns);
+    if (owns) {
+      const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
+      if (close == MIR_NONE) return fn_fail(fn, "the iterator close function was not built");
+      (void)mir_b_emit1(&fn->b, MOP_Scope, slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
+    }
+  } else if (on_var && cat != UINT32_MAX) { slot = fn->closing[cat]; held = (VarSlot){.slot = slot, .record = MIR_NONE, .home = MIR_NONE, .ty = MIR_VOID, .optional = MIR_NONE, .in_place = true}; }
   else if (on_var) { lent = true; if ((slot = fn_var_slot(fn, iter, &held, NULL, 0)) == MIR_NONE || !fn_lend_writeback(fn, &held)) return false; }
   else {
     MirValue val = fn_expr(fn, iter, LW_MOVE);

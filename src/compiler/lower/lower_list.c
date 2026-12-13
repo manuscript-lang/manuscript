@@ -148,9 +148,32 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   }
   if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
   if (d->kind == MK_BYTES) return fn_list_at(fn, false, list, at, MIR_UINT8);
-  if (d->kind != MK_LIST) return fn_fail_val(fn, "only a list or bytes can be indexed for now");
-  const MirValue elem = fn_list_at(fn, false, list, at, d->elem);
-  return want == LW_MOVE && fn_drops(fn, d->elem) ? fn_implicit_clone(fn, elem, true) : elem;
+  if (d->kind == MK_LIST) {
+    const MirValue elem = fn_list_at(fn, false, list, at, d->elem);
+    return want == LW_MOVE && fn_drops(fn, d->elem) ? fn_implicit_clone(fn, elem, true) : elem;
+  }
+  const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, left->id));
+  MirValue elem = MIR_NONE;
+  if (d->kind == MK_IFACE) {
+    const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[d->id];
+    uint32_t at_idx = UINT32_MAX;
+    for (uint32_t i = 0; i < iface->nmethods; i++) {
+      if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[i].name), "at")) at_idx = i;
+    }
+    if (at_idx == UINT32_MAX) return fn_fail_val(fn, "interface does not have an `at` method");
+    elem = fn_emit2(fn, MOP_Call, list, at, (MirImm){.tag = MI_METHOD, .a = d->id, .b = at_idx}, iface->methods[at_idx].ret);
+  } else {
+    const uint32_t at_fn = lower_named_method(fn->cx, owner, MS_HOOK_AT);
+    if (at_fn == MIR_NONE) return fn_fail_val(fn, "only a list, bytes, map, or Indexed[K, V] type can be indexed");
+    elem = mir_b_call(&fn->b, at_fn, (const MirValue[]){list, at}, 2);
+  }
+  if (elem == MIR_NONE) return MIR_NONE;
+  fn_unwind_site(fn, elem);
+  if (fn_is_borrowed_view(fn, elem)) {
+    return want == LW_MOVE && fn_val_drops(fn, elem) ? fn_implicit_clone(fn, elem, true) : elem;
+  }
+  if (fn_val_drops(fn, elem)) fn_own_result(fn, elem);
+  return elem;
 }
 
 static MirValue collection_slot(LowerFn *fn, MirTy ty) {

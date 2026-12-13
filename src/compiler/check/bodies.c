@@ -126,6 +126,25 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
     if (element != MS_TY_NONE) *stream_result = raw;
   }
   ms_method_match_list_free(&found);
+  if (element == MS_TY_NONE) {
+    MsMethodMatchList iters = {0};
+    ms_check_find_method(body->program, iterable, intern_s(body, "iterate"), &iters);
+    if (iters.len != 0 && ms_ty_kind(types, iters.ptr[0].ty) == MS_TY_FUNCTION &&
+        ms_ty_param_count(types, iters.ptr[0].ty) == 0) {
+      const MsTy iter_ty = ms_ty_unref(types, ms_ty_result(types, iters.ptr[0].ty));
+      MsMethodMatchList nexts = {0};
+      ms_check_find_method(body->program, iter_ty, intern_s(body, "next"), &nexts);
+      if (nexts.len != 0) {
+        MsTy res = ms_ty_result(types, nexts.ptr[0].ty), raw = MS_TY_NONE;
+        const MsTy ok = ms_ty_unwrap_result(types, res);
+        if (ok != MS_TY_NONE) { raw = res; res = ok; }
+        element = ms_ty_unwrap_nullable(types, res);
+        if (element != MS_TY_NONE) *stream_result = raw;
+      }
+      ms_method_match_list_free(&nexts);
+    }
+    ms_method_match_list_free(&iters);
+  }
   return element;
 }
 
@@ -290,6 +309,35 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
     if (stmt->u.assign.target->kind == MS_E_MEMBER && (ref == NULL || ref->kind != MS_REF_FIELD) && !body->quiet) {
       ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE(3000, 12),
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
+    }
+    MsExpr *ctr = NULL, *key = NULL;
+    if (ms_expr_index(stmt->u.assign.target, &ctr, &key)) {
+      const MsTyTable *types = &body->program->types;
+      const MsTy ctr_ty = ms_facts_type(body->facts, ctr->id);
+      const bool builtin_idx = ms_ty_is(types, ctr_ty, MS_BUILTIN_List) || ms_ty_is(types, ctr_ty, MS_BUILTIN_Map) ||
+                               ms_ty_is(types, ctr_ty, MS_BUILTIN_Bytes) || body_c_array_info(body, ctr_ty, NULL, NULL) ||
+                               body_is_c_memory(body, ctr_ty);
+      if (ctr_ty != MS_TY_NONE && !ms_ty_is_invalid(types, ctr_ty) && !builtin_idx) {
+        MsMethodMatchList found = {0};
+        ms_check_find_method(body->program, ctr_ty, intern_s(body, "set"), &found);
+        bool ok = false;
+        if (found.len == 1 && ms_ty_kind(types, found.ptr[0].ty) == MS_TY_FUNCTION &&
+            ms_ty_param_count(types, found.ptr[0].ty) == 2) {
+          const MsMethod *src = found.ptr[0].entry != NULL
+                                    ? found.ptr[0].entry->source
+                                    : (found.ptr[0].operation != NULL
+                                           ? ms_check_operation_declaration(body->program, ctr_ty, found.ptr[0].operation)
+                                           : NULL);
+          ok = src != NULL && src->mutating;
+          if (ok && target == MS_TY_NONE) target = ms_ty_params(types, found.ptr[0].ty)[1].ty;
+        }
+        ms_method_match_list_free(&found);
+        if (!ok && !body->quiet) {
+          ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CHECK_TYPE,
+                           "cannot assign by index on %T; implement IndexedSet with 'var fn set(key K, value V) Void'",
+                           ctr_ty);
+        }
+      }
     }
   } else {
     const MsName name = stmt->u.assign.name;

@@ -740,7 +740,7 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
   const MsSpan name = ms_names_span(body->program->names, member->u.member.name);
   if (ms_span_is_text(name, MS_INDEX_SET)) {
     ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
-                     "index assignment requires a List[T] or Map[K, V]; Bytes and String are immutable, build a new value instead");
+                     "index assignment requires a List[T], Map[K, V], or IndexedSet[K, V]; Bytes and String are immutable, build a new value instead");
     return;
   }
   MsStrBuild unmet_msg = ms_strbuild_new();

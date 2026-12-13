@@ -461,6 +461,14 @@ uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call,
   return lower_instance(fn->cx, target, targs, ntargs, &fn->subst);
 }
 
+static MsName operation_member_name(const LowerFn *fn, MsTy receiver, MsName member_name) {
+  if (ms_span_is_text(ms_names_span(fn->cx->program->names, member_name), "[]=")) {
+    const char *mapped = ms_ty_is(&fn->cx->program->types, receiver, MS_BUILTIN_Map) ? "add" : "set";
+    (void)ms_names_find(fn->cx->program->names, ms_span_of_text(mapped), &member_name);
+  }
+  return member_name;
+}
+
 static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
   const MsExpr *callee = fn_call_callee(expr);
   if (callee->kind != MS_E_MEMBER || call->arg_count == 0) return fn_fail_val(fn, "an interface operation needs an interface receiver");
@@ -478,13 +486,14 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
     }
     args = read;
   }
-  const uint32_t method = lower_operation_method(fn->cx, receiver, callee->u.member.name, written, nwritten, fn_subst(fn, call->callee_ty), false);
+  const MsName op_name = operation_member_name(fn, receiver, callee->u.member.name);
+  const uint32_t method = lower_operation_method(fn->cx, receiver, op_name, written, nwritten, fn_subst(fn, call->callee_ty), false);
   if (method != MIR_NONE && fn->cx->module->funcs.ptr[method].nparams == call->arg_count) {
     const MirValue result = mir_b_call(&fn->b, method, args, call->arg_count);
     fn_own_result(fn, result);
     return fn->cx->module->funcs.ptr[method].ret_borrowed && fn_drops(fn, ret) ? fn_clone(fn, result, ret) : result;
   }
-  const MsSpan op = ms_names_span(fn->cx->program->names, callee->u.member.name);
+  const MsSpan op = ms_names_span(fn->cx->program->names, op_name);
   if (call->arg_count == 1 && ret == fn_val_ty(fn, args[0]) && ms_span_is_text(op, "clone")) {
     return fn_drops(fn, ret) ? fn_clone(fn, args[0], ret) : args[0];
   }
@@ -503,9 +512,11 @@ static MirValue call_bound_operation(LowerFn *fn, const MsExpr *expr, const MsCa
 
 uint32_t fn_operation_index(LowerFn *fn, const MsExpr *callee, uint32_t index) {
   if (callee->kind != MS_E_MEMBER) return index;
-  const MsTyRow *row = ms_ty_row(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee->u.member.left)));
+  const MsTy recv = fn_subst(fn, fn_read_type(fn, callee->u.member.left));
+  const MsTyRow *row = ms_ty_row(&fn->cx->program->types, recv);
   const MsDef *def = row->def != 0 ? ms_defs_get(&fn->cx->program->defs, row->def) : NULL;
-  for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) if (def->operations.ptr[at].name == callee->u.member.name) index = at;
+  const MsName want = operation_member_name(fn, recv, callee->u.member.name);
+  for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) if (def->operations.ptr[at].name == want) index = at;
   return index;
 }
 
@@ -637,7 +648,7 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   bool recv_var = source && call->callee.kind == MS_REF_METHOD && (target.receiver_flags & MS_PARAM_VAR) != 0;
   if (!recv_var && !disp && call->callee.kind == MS_REF_OPERATION && callee_expr->kind == MS_E_MEMBER) {
     const MsTy recv = ms_ty_unref(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left)));
-    const MsMethodEntry *op_entry = lower_resolve_operation(fn->cx, recv, callee_expr->u.member.name);
+    const MsMethodEntry *op_entry = lower_resolve_operation(fn->cx, recv, operation_member_name(fn, recv, callee_expr->u.member.name));
     recv_var = op_entry != NULL && op_entry->source->mutating;
   }
   const bool c_fn = is_c && is_bodiless_function(fn, call);

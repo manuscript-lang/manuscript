@@ -6,4 +6,4 @@ import nope from "@std/core.ms"
 fn f() Void {
 	return
 }
-// expect-error: MS2002 4:8-4:12 module does not export nope; @std/core.ms exports: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, Nullable, PathLike, Result, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/core.ms"'
+// expect-error: MS2002 4:8-4:12 module does not export nope; @std/core.ms exports: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Indexed, IndexedSet, Iterator, Nullable, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/core.ms"'

@@ -598,19 +598,35 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool list = ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_ty_arg_count(types, receiver) == 1;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem), memory = body_is_c_memory(body, receiver);
+  const bool bytes = ms_ty_is(types, receiver, MS_BUILTIN_Bytes);
+  if (!map && !list && !c_arr && !memory && !bytes && !ms_ty_is_invalid(types, receiver) &&
+      !ms_ty_is(types, receiver, MS_BUILTIN_String)) {
+    MsMethodMatchList found = {0};
+    ms_check_find_method(body->program, receiver, intern(body, "at"), &found);
+    if (found.len == 1 && ms_ty_kind(types, found.ptr[0].ty) == MS_TY_FUNCTION &&
+        ms_ty_param_count(types, found.ptr[0].ty) == 1) {
+      const MsTy key_ty = ms_ty_params(types, found.ptr[0].ty)[0].ty;
+      const MsTy elem_ty = ms_ty_unref(types, ms_ty_result(types, found.ptr[0].ty));
+      (void)body_expect(body, index, key_ty, (Context){0});
+      body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], receiver));
+      ms_method_match_list_free(&found);
+      return elem_ty;
+    }
+    ms_method_match_list_free(&found);
+  }
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
-  if (!map && (list || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes))) body_subscript(body, index);
+  if (!map && (list || c_arr || memory || bytes)) body_subscript(body, index);
   else (void)(map ? body_expect(body, index, key, (Context){0}) : body_expr(body, index, key));
   if (c_arr) return c_arr_elem;
   if (memory) return ms_ty_args(types, receiver)[0];
   if (list) { body_check_constant_index(body, expr, left, index); return ms_ty_args(types, receiver)[0]; }
   if (map) return ms_ty_args(types, receiver)[1];
-  if (ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) return body_primitive(body, MS_BUILTIN_UInt8);
+  if (bytes) return body_primitive(body, MS_BUILTIN_UInt8);
   if (!ms_ty_is_invalid(types, receiver) && !body->quiet) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
                      ms_ty_is(types, receiver, MS_BUILTIN_String)
                          ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, default) at a byte offset, or s.slice(start, end)"
-                         : "indexing requires List[T], Map[K, V], Bytes or CMemory[T]; use the receiver's lookup method for other types");
+                         : "indexing requires List[T], Map[K, V], Bytes, CMemory[T], or an Indexed[K, V] type; implement 'hold fn at(key K) &V' or use the receiver's lookup method");
   }
   return MS_TY_NONE;
 }
