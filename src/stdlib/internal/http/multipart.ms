@@ -124,8 +124,8 @@ fn named_part(headers Headers, data Bytes) Part {
 
 	if disposition != null {
 		params := disposition_params(disposition)
-		part.name = params.get_or("name", "").clone()
-		part.filename = params.get_or("filename", "").clone()
+		part.name = params.get("name").clone()
+		part.filename = params.get("filename").clone()
 	}
 
 	return part

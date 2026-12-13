@@ -90,10 +90,11 @@ export type Part {
 	data Bytes
 	// Part header fields; `Content-Disposition` and `Content-Type` live here.
 	headers Headers = Headers()
-	// Form field name from `Content-Disposition`, or empty text.
-	name String = ""
-	// Uploaded file name from `Content-Disposition`, or empty text.
-	filename String = ""
+	// Form field name from `Content-Disposition`, or null without one.
+	name String?
+	// Uploaded file name from `Content-Disposition`, or null for a part that is not a
+	// file.
+	filename String?
 }
 
 // The media type of each file extension; text types carry `charset=utf-8`.
@@ -401,12 +402,13 @@ export fn form_part(
 		disposition = f"{disposition}; filename={form_value(filename)}"
 	}
 
+	stored_filename String? := if filename.is_empty() { null } else { filename.clone() }
 	var fields = [HeaderField(name: "Content-Disposition", value: disposition)]
 	if not content_type.is_empty() {
 		fields.append(HeaderField(name: "Content-Type", value: content_type.clone()))
 	}
 	return Part(
-		headers: Headers(fields: fields), name: name.clone(),
-		filename: filename.clone(), data: data
+		headers: Headers(fields: fields), name: name.clone(), filename: stored_filename,
+		data: data
 	)
 }
