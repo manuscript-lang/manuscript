@@ -771,3 +771,20 @@ fn strip_filter(expr Expr) Expr {
 		_ => expr
 	}
 }
+
+// The nodes of template `source`; a block left open or closed too early is a syntax
+// error.
+export fn template_compile(source &String, html Bool) List[Node]! {
+	tokens := tokenize(source)?
+	var builder = Builder(tokens: tokens, at: 0, html: html)
+	done := builder.block(0)?
+	if done.end != Closing.Input {
+		return error(
+			syntax_error(
+				line: done.line, reason: f"unexpected {done.end.text()}"
+			)
+		)
+	}
+
+	return ok(done.nodes)
+}
