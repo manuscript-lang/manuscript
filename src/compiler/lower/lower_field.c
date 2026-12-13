@@ -126,40 +126,34 @@ bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue 
   return true;
 }
 
-static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+static bool resolve_field_address(LowerFn *fn, const MsExpr *place, bool from_cell, MirValue *addr) {
   const MsExpr *fields[FIELD_PATH_MAX], *root = NULL;
   uint32_t count = 0;
-  MirValue at; MirTy rty;
-  if (!field_path(fn, place, fields, &count, &root, true) || !closing_cell(fn, root, &at, &rty, NULL, NULL)) return false;
+  MirValue at = MIR_NONE;
+  MirTy rty = MIR_VOID;
+  if (!field_path(fn, place, fields, &count, &root, from_cell)) return false;
+  if (from_cell) {
+    if (!closing_cell(fn, root, &at, &rty, NULL, NULL)) return false;
+  } else {
+    MirTy check = fn_node_ty(fn, root->id);
+    for (uint32_t i = 0; i < count; i++) {
+      if (fn_ty_data(fn, check)->kind != MK_TYPE) return false;
+      check = fn_node_ty(fn, fields[i]->id);
+    }
+    if (!fn_place_address(fn, root, &at, &rty)) return false;
+  }
   for (uint32_t i = 0; i < count; i++) {
     const MirTyData *d = fn_ty_data(fn, rty);
-    const MsRef *ref = ms_facts_ref(fn->facts, fields[i]->id);
-    if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union) return false;
-    at = mir_b_ptr_field(&fn->b, at, d->id, ref->index);
+    if (d->kind != MK_TYPE || (from_cell && fn->cx->module->type_defs.ptr[d->id].c_union)) return false;
+    at = mir_b_ptr_field(&fn->b, at, d->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
     rty = fn_node_ty(fn, fields[i]->id);
   }
   *addr = at;
   return true;
 }
 
-static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
-  const MsExpr *fields[FIELD_PATH_MAX], *base = NULL;
-  uint32_t len = 0;
-  if (!field_path(fn, place, fields, &len, &base, false)) return false;
-  MirTy rty = fn_node_ty(fn, base->id);
-  for (uint32_t i = 0; i < len; i++) {
-    if (fn_ty_data(fn, rty)->kind != MK_TYPE) return false;
-    rty = fn_node_ty(fn, fields[i]->id);
-  }
-  MirTy ety = MIR_VOID; MirValue at = MIR_NONE;
-  if (!fn_place_address(fn, base, &at, &ety)) return false;
-  for (uint32_t i = 0; i < len; i++) {
-    at = mir_b_ptr_field(&fn->b, at, fn_ty_data(fn, ety)->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
-    ety = fn_node_ty(fn, fields[i]->id);
-  }
-  *addr = at;
-  return true;
-}
+static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) { return resolve_field_address(fn, place, true, addr); }
+static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) { return resolve_field_address(fn, place, false, addr); }
 
 static bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field, MirValue *updated_record, bool store) {
   const MsExpr *fields[FIELD_PATH_MAX], *root = NULL;

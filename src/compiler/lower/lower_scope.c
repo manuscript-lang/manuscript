@@ -430,16 +430,20 @@ bool fn_made_by_call(const LowerFn *fn, MirValue value) {
   return mir_call_fn(call) || mir_call_ind(call) || mir_call_ext(call) || mir_call_method(call);
 }
 
+void fn_restore_taken(LowerFn *fn, const LowerTaken *items, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++) {
+    mir_b_store(&fn->b, items[i].slot, items[i].value);
+    mir_b_disown(&fn->b, items[i].value);
+    mir_b_forget(&fn->b, items[i].value);
+  }
+}
+
 void fn_unwind_exit(LowerFn *fn) {
   if (fn->leaving) { mir_b_fault(&fn->b, MF_POSTED); return; }
   const uint32_t pause = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_pause"), NULL, 0, MIR_VOID, false, MR_NONE);
   const uint32_t resume = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding_resume"), NULL, 0, MIR_VOID, false, MR_NONE);
   (void)mir_b_call_rt(&fn->b, pause, NULL, 0);
-  for (uint32_t each = 0; each < fn->nheld; each++) {
-    mir_b_store(&fn->b, fn->held[each].slot, fn->held[each].value);
-    mir_b_disown(&fn->b, fn->held[each].value);
-    mir_b_forget(&fn->b, fn->held[each].value);
-  }
+  fn_restore_taken(fn, fn->held, fn->nheld);
   fn->leaving = true;
   fn_scope_unwind(fn, 0);
   fn->leaving = false;
@@ -467,11 +471,7 @@ void fn_unwind_site_forgetting(LowerFn *fn, MirValue result, const LowerTaken *f
   if (fn->terminated || fn->failed || fn->b.func.closer) return;
   if (fn->cx->unwinding == MIR_NONE) fn->cx->unwinding = mir_extern_get(fn->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
   const MirBlock next = lower_branch_fail(&fn->b, mir_b_call_rt(&fn->b, fn->cx->unwinding, NULL, 0), true, true);
-  for (uint32_t i = 0; i < nforget; i++) {
-    mir_b_store(&fn->b, forget[i].slot, forget[i].value);
-    mir_b_disown(&fn->b, forget[i].value);
-    mir_b_forget(&fn->b, forget[i].value);
-  }
+  fn_restore_taken(fn, forget, nforget);
   if (dead) { mir_b_disown(&fn->b, result); mir_b_forget(&fn->b, result); }
   fn_unwind_exit(fn);
   mir_b_switch_to(&fn->b, next);

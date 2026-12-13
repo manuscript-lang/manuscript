@@ -144,22 +144,20 @@ static bool acquire_closure_owner(LowerFn *fn, const MsExpr *use, const MsRef *r
   const MsTy checked = use != NULL ? ms_facts_type(fn->facts, use->id) : MS_TY_NONE;
   const bool has_closer = checked != MS_TY_NONE && fn_capture_closer(fn, checked, ty, &silent);
   if (!fn_drops(fn, ty) && !has_closer) return true;
-  if (!escapes && (!is_cap || use == NULL || (use->kind == MS_E_NAME || true))) {
-    if (is_cap || (use != NULL && (use->kind == MS_E_NAME || use->kind == MS_E_MEMBER))) { *borrows = true; return true; }
-  }
+  if (!escapes && (is_cap || (use != NULL && (use->kind == MS_E_NAME || use->kind == MS_E_MEMBER)))) { *borrows = true; return true; }
   const bool place = use != NULL && (use->kind == MS_E_NAME || use->kind == MS_E_MEMBER);
   if (place || is_cap) {
     MirValue taken = MIR_NONE; MirVar ovar = 0;
     const MsRef *lref = ref != NULL ? ref : (use != NULL && use->kind == MS_E_NAME ? ms_facts_ref(fn->facts, use->id) : NULL);
-    if (is_cap && cap_moves) {
-      if (fn_ty_data(fn, ty)->kind == MK_FN && use != NULL && ms_facts_use(fn->facts, use->id) == MS_USE_CLONE) *val = fn_implicit_clone(fn, *val, true);
-      else if (lref != NULL && fn_closing_take(fn, lref, *val, &taken)) *val = taken;
-    } else if (lref != NULL && fn_closing_take(fn, lref, *val, &taken)) *val = taken;
-    else if (lref != NULL && lref->kind == MS_REF_LOCAL && use != NULL && fn_owned_local(fn, use, &ovar) && fn->b.vars.ptr[ovar].mode == MM_MOVE) {
+    if (is_cap && cap_moves && fn_ty_data(fn, ty)->kind == MK_FN && use != NULL && ms_facts_use(fn->facts, use->id) == MS_USE_CLONE) {
+      *val = fn_implicit_clone(fn, *val, true);
+    } else if (lref != NULL && fn_closing_take(fn, lref, *val, &taken)) {
+      *val = taken;
+    } else if (!(is_cap && cap_moves) && lref != NULL && lref->kind == MS_REF_LOCAL && use != NULL && fn_owned_local(fn, use, &ovar) && fn->b.vars.ptr[ovar].mode == MM_MOVE) {
       fn_scope_var_released(fn, ovar, true);
     } else if (!is_cap && lref != NULL && lref->kind == MS_REF_LOCAL && lref->local < fn->nvars && fn->local_owns != NULL && fn->local_owns[lref->local] == 1) {
       mir_b_disown(&fn->b, *val);
-    } else {
+    } else if (!(is_cap && cap_moves)) {
       *val = fn_implicit_clone(fn, *val, !is_cap);
       if (!is_cap && *val == MIR_NONE) return false;
     }
@@ -170,8 +168,10 @@ static bool acquire_closure_owner(LowerFn *fn, const MsExpr *use, const MsRef *r
     if (!plain_call) mir_b_disown(&fn->b, *val);
   }
   if (has_closer) {
-    uint32_t s2 = MIR_NONE;
-    if (fn_capture_closer(fn, checked, fn_val_ty(fn, *val), &s2)) closers[(*nclosers)++] = (MirCaptureCloser){slot_idx, s2};
+    uint32_t s2 = silent;
+    if (fn_val_ty(fn, *val) == ty || fn_capture_closer(fn, checked, fn_val_ty(fn, *val), &s2)) {
+      closers[(*nclosers)++] = (MirCaptureCloser){slot_idx, s2};
+    }
   }
   return true;
 }
@@ -189,15 +189,14 @@ MirValue fn_lambda(LowerFn *fn, const MsExpr *expr) {
   for (uint32_t i = 0; i < count; i++) {
     caps[i].c_view = caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars ? fn->c_view[caps[i].index] : MIR_VOID;
     if (caps[i].c_view != MIR_VOID) { caps[i].ty = MIR_PTR; values[i] = mir_b_use_var(&fn->b, fn->vars[caps[i].index] - 1); continue; }
+    const MsRef ref = {.kind = caps[i].kind, .local = caps[i].index};
     if (changed[i] && !escapes) {
-      const uint32_t at = caps[i].kind == MS_REF_LOCAL ? caps[i].index : fn->nvars + caps[i].index;
-      const bool in_range = caps[i].kind == MS_REF_LOCAL ? caps[i].index < fn->nvars : caps[i].index < LOWER_MAX_CLOSING_PARAMS;
-      if (!in_range || fn->closing == NULL || !fn->closing_var[at]) return fn_fail_val(fn, "a lambda changes a captured variable that does not live in a slot (%s %u)", caps[i].kind == MS_REF_LOCAL ? "local" : "parameter", caps[i].index);
+      const uint32_t at = fn_closing_index(fn, &ref, MS_NAME_EMPTY);
+      if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail_val(fn, "a lambda changes a captured variable that does not live in a slot (%s %u)", caps[i].kind == MS_REF_LOCAL ? "local" : "parameter", caps[i].index);
       caps[i].shared = true; caps[i].elem = fn->closing_types[at]; caps[i].ty = MIR_PTR;
       values[i] = fn->closing[at];
       continue;
     }
-    const MsRef ref = {.kind = caps[i].kind, .local = caps[i].index};
     MirValue val = fn_name_ref(fn, caps[i].use, &ref);
     if (val == MIR_NONE) return MIR_NONE;
     caps[i].ty = fn_val_ty(fn, val);
@@ -596,6 +595,27 @@ static MirValue finish_bound(LowerFn *fn, uint32_t slot, LowerFn *body, const Mi
   return fn_emit1(fn, MOP_ClosureNew, recv, mir_imm_func(slot), fn_ty);
 }
 
+static bool bound_var_receiver(LowerFn *fn, const MsExpr *left, MirValue *recv, MirTy *sty, const char *err) {
+  const uint32_t at = fn_closing_index(fn, fn_name_fact(fn, left), MS_NAME_EMPTY);
+  if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail(fn, "%s", err);
+  *recv = fn->closing[at];
+  if (sty != NULL) *sty = fn->closing_types[at];
+  return true;
+}
+
+static LowerFn bound_begin(LowerFn *fn, const MsExpr *expr, MirTy fn_ty, MirValue *recv, MirTy rty, MirTy cty,
+                           bool check_owned, bool scopes, uint32_t *slot_out, MirFunc *reserved, MirValue **args_out) {
+  Lower *cx = fn->cx;
+  *slot_out = reserve_bound_closure(fn, expr, fn_ty, recv, rty, cty, check_owned);
+  MirValue *vals = NULL;
+  LowerFn body = lower_closure_begin(cx, fn->module_index, *slot_out, scopes, reserved, &vals);
+  MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved->nparams + 1);
+  args[0] = mir_b_closure_cap(&body.b, vals[0], 0, cty);
+  for (uint32_t at = 1; at < reserved->nparams; at++) args[at] = vals[at];
+  *args_out = args;
+  return body;
+}
+
 MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, const MsExpr *typed) {
   Lower *cx = fn->cx;
   const MirTy fn_ty = fn_node_ty(fn, typed->id);
@@ -609,24 +629,18 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     const bool changes = fn_native_changes_receiver(fn, owner, op);
     MirValue recv = MIR_NONE; MirTy sty = MIR_VOID;
     if (changes) {
-      const MsRef *p = fn_name_fact(fn, left);
-      const uint32_t at = p != NULL && fn->closing != NULL ? (p->kind == MS_REF_LOCAL && p->local < fn->nvars ? p->local : p->kind == MS_REF_PARAM && p->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + p->local : UINT32_MAX) : UINT32_MAX;
-      if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail_val(fn, "an operation that changes its receiver as a value needs a local `var` receiver");
-      recv = fn->closing[at]; sty = fn->closing_types[at];
+      if (!bound_var_receiver(fn, left, &recv, &sty, "an operation that changes its receiver as a value needs a local `var` receiver")) return MIR_NONE;
     } else recv = fn_expr(fn, left, LW_BORROW);
     if (recv == MIR_NONE) return MIR_NONE;
     const MirTy rty = changes ? sty : fn_val_ty(fn, recv), cty = changes ? MIR_PTR : rty;
-    const uint32_t slot = reserve_bound_closure(fn, expr, fn_ty, &recv, rty, cty, !changes);
-    MirFunc reserved; MirValue *vals = NULL;
-    LowerFn body = lower_closure_begin(cx, fn->module_index, slot, true, &reserved, &vals);
+    uint32_t slot = MIR_NONE; MirFunc reserved; MirValue *args = NULL;
+    LowerFn body = bound_begin(fn, expr, fn_ty, &recv, rty, cty, !changes, true, &slot, &reserved, &args);
     body.subst = fn->subst;
-    MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-    const MirValue addr = mir_b_closure_cap(&body.b, vals[0], 0, cty);
-    args[0] = changes ? mir_b_load(&body.b, addr, rty) : addr;
+    const MirValue addr = args[0];
+    if (changes) args[0] = mir_b_load(&body.b, addr, rty);
     body.native_arg_moves = 0;
     for (uint32_t at = 1; at < reserved.nparams; at++) {
-      args[at] = vals[at];
-      if (at < 32 && reserved.params[at].mode == MM_MOVE) { body.native_arg_moves |= 1u << at; if (fn_drops(fn, reserved.params[at].ty)) fn_own(&body, fn_scope(&body), vals[at]); }
+      if (at < 32 && reserved.params[at].mode == MM_MOVE) { body.native_arg_moves |= 1u << at; if (fn_drops(fn, reserved.params[at].ty)) fn_own(&body, fn_scope(&body), args[at]); }
     }
     MirValue result = MIR_NONE;
     fn_native_returns_view(&body, owner, op, reserved.ret_borrowed);
@@ -646,15 +660,10 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
     const MirTy rty = fn_val_ty(fn, recv);
     const MirTyData *view = fn_ty_data(fn, rty);
     if (data->kind != MK_FN || view->kind != MK_IFACE) return fn_fail_val(fn, "an operation of a bound type cannot be used as a value yet (at %u:%u)", expr->pos.line, expr->pos.column);
-    const uint32_t slot = reserve_bound_closure(fn, expr, fn_ty, &recv, rty, rty, true);
-    MirFunc reserved; MirValue *vals = NULL;
-    LowerFn body = lower_closure_begin(cx, fn->module_index, slot, false, &reserved, &vals);
-    MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-    args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
-    for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
+    uint32_t slot = MIR_NONE; MirFunc reserved; MirValue *args = NULL;
+    LowerFn body = bound_begin(fn, expr, fn_ty, &recv, rty, rty, true, false, &slot, &reserved, &args);
     const MirImm method = {.tag = MI_METHOD, .a = view->id, .b = fn_operation_index(fn, expr, ref->index)};
     if (cx->module->ifaces.ptr[view->id].methods[method.b].ret == MIR_PTR && reserved.ret != MIR_PTR) {
-      /* The operation returns the address of a part, and a function value reads the part: it calls the reader. */
       MirTy given[LOWER_MAX_ARGS];
       if (reserved.nparams > LOWER_MAX_ARGS) return fn_fail_val(fn, "an interface operation takes too many arguments");
       given[0] = rty;
@@ -669,12 +678,7 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   if (data->kind != MK_FN || ref->kind != MS_REF_METHOD) return fn_fail_val(fn, "this method cannot be used as a value yet (reference kind %d at %u:%u)", (int)ref->kind, expr->pos.line, expr->pos.column);
   const bool changes = (target.receiver_flags & MS_PARAM_VAR) != 0;
   MirValue shared = MIR_NONE;
-  if (changes) {
-    const MsRef *p = fn_name_fact(fn, left);
-    const uint32_t at = p != NULL && fn->closing != NULL ? (p->kind == MS_REF_LOCAL && p->local < fn->nvars ? p->local : p->kind == MS_REF_PARAM && p->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + p->local : UINT32_MAX) : UINT32_MAX;
-    if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail_val(fn, "a method that changes its receiver as a value needs a local `var` receiver");
-    shared = fn->closing[at];
-  }
+  if (changes && !bound_var_receiver(fn, left, &shared, NULL, "a method that changes its receiver as a value needs a local `var` receiver")) return MIR_NONE;
   MsTy bound[16] = {0}; uint32_t nta = 0;
   if (target.variables != NULL) {
     MsTy pattern = target.ty;
@@ -705,12 +709,8 @@ MirValue fn_bound_method(LowerFn *fn, const MsExpr *expr, const MsRef *ref, cons
   fn->last_receiver = changes ? MIR_NONE : recv; fn->has_last_receiver = !changes;
   uint32_t silent = MIR_NONE;
   const bool owns = !changes && (fn_drops(fn, rty) || fn_capture_closer(fn, fn_read_type(fn, left), rty, &silent));
-  const uint32_t slot = reserve_bound_closure(fn, expr, fn_ty, &recv, rty, rty, !changes);
-  MirFunc reserved; MirValue *vals = NULL;
-  LowerFn body = lower_closure_begin(cx, fn->module_index, slot, false, &reserved, &vals);
-  MirValue *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  args[0] = mir_b_closure_cap(&body.b, vals[0], 0, rty);
-  for (uint32_t at = 1; at < reserved.nparams; at++) args[at] = vals[at];
+  uint32_t slot = MIR_NONE; MirFunc reserved; MirValue *args = NULL;
+  LowerFn body = bound_begin(fn, expr, fn_ty, &recv, rty, rty, !changes, false, &slot, &reserved, &args);
   if (owns && (target.receiver_flags & MS_PARAM_MOVE) != 0) args[0] = mir_b_clone(&body.b, args[0], rty);
   const MirValue result = mir_b_call(&body.b, callee, args, reserved.nparams);
   return finish_bound(fn, slot, &body, &reserved, result, cx->module->funcs.ptr[callee].ret_borrowed, recv, fn_ty, "a bound method could not be built");

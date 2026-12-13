@@ -431,8 +431,7 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
     return fn_emit2(fn, MOP_TypeNew, raw, mir_b_call_rt(&fn->b, err_ext, NULL, 0), mir_imm_type(fn_ty_data(fn, ret)->id), ret);
   }
   const uint32_t external = runtime_function(fn, sym, ret, call->callee_ty);
-  const char *op = fn_native_op(sym_span);
-  if (op != NULL && fn_inline_scalar_op(fn, op, args, call->arg_count, ret, &checked)) return checked;
+  if (fn_inline_scalar_name(fn, sym_span, args, call->arg_count, ret, &checked) == 1) return checked;
   MirValue scalars[MAX_NATIVE_PARAMS];
   const bool bundled = !ms_check_is_user_module(fn->cx->program, sym->module);
   const bool by_sig = bundled && call->arg_count <= MAX_NATIVE_PARAMS;
@@ -446,6 +445,19 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
   const MirValue result = mir_b_call_rt(&fn->b, callee, by_sig ? scalars : args, call->arg_count);
   fn_own_result(fn, result);
   return result;
+}
+
+const char *fn_native_repr(MsSpan type) {
+  static const struct { const char *name, *value; } REPRS[] = {
+      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"BytesBuilder", "bytes_buffer"},
+      {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(REPRS); i++) if (ms_span_is_text(type, REPRS[i].name)) return REPRS[i].value;
+  return NULL;
+}
+
+bool fn_shape_native(MsSpan name) {
+  return ms_span_is_text(name, "msstd_value_text") || ms_span_is_text(name, "msstd_value_to_string");
 }
 
 /* ---- optimizer roles and twin tags ---- */
