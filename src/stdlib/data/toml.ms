@@ -302,21 +302,11 @@ fn emit_table(
 }
 
 fn datetimes_valid(value &TomlValue) Bool {
-	match value {
-		DateTimeValue(text) => return datetime_valid(text)
-		ArrayValue(values) => {
-			for item in values {
-				if not datetimes_valid(item) { return false }
-			}
-			return true
-		}
-		TableValue(values) => {
-			for entry in values {
-				if not datetimes_valid(entry.value) { return false }
-			}
-			return true
-		}
-		_ => return true
+	return match value {
+		DateTimeValue(text) => datetime_valid(text)
+		ArrayValue(values) => values.all(item => datetimes_valid(item))
+		TableValue(values) => values.values().all(item => datetimes_valid(item))
+		_ => true
 	}
 }
 

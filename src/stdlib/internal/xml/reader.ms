@@ -19,10 +19,7 @@ fn public_id_char(c &String) Bool {
 }
 
 fn public_id_valid(text &String) Bool {
-	for c in text.chars() {
-		if not public_id_char(c) { return false }
-	}
-	return true
+	return text.chars().all(c => public_id_char(c))
 }
 
 // A byte-offset cursor over the normalized document.

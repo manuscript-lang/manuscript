@@ -400,13 +400,8 @@ export fn time_timestamp_calendar(value &Timestamp, offset Int, zone String) Dat
 }
 
 fn starts_with_ascii(bytes &Bytes, at UInt, token &Bytes) Bool {
-	tlen := token.length()
-	if bytes.length() - at < tlen { return false }
-
-	for i in 0..tlen {
-		if bytes.get(at + i) != token.get(i) { return false }
-	}
-	return true
+	end := at + token.length()
+	return end <= bytes.length() and bytes.view(at, end) == token
 }
 
 fn append_offset(var out &BytesBuilder, offset_seconds Int) Void {

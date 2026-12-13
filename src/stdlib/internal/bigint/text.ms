@@ -342,17 +342,11 @@ fn small_primes() List[Int] {
 }
 
 fn is_small_prime(n &BigInt) Bool {
-	for p in small_primes() {
-		if n.compare(msstd_bigint_from_int(p)) == 0 { return true }
-	}
-	return false
+	return small_primes().any(p => n.compare(msstd_bigint_from_int(p)) == 0)
 }
 
 fn has_small_factor(n &BigInt) Bool {
-	for p in small_primes() {
-		if (n % msstd_bigint_from_int(p)).sign() == 0 { return true }
-	}
-	return false
+	return small_primes().any(p => (n % msstd_bigint_from_int(p)).sign() == 0)
 }
 
 // The first 13 prime bases decide every value below this bound exactly. Above it,

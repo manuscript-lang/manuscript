@@ -141,13 +141,7 @@ fn split_brace_parts(inside &Bytes) List[Bytes] {
 }
 
 fn contains_dots(inside &Bytes) Bool {
-	len := inside.length()
-	if len < 2 { return false }
-
-	for i in 0..(len - 1) {
-		if inside[i] == b'.' and inside[i + 1] == b'.' { return true }
-	}
-	return false
+	return inside.contains("..".view_bytes())
 }
 
 fn split_dots(inside &Bytes) List[Bytes] {

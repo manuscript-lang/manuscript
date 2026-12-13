@@ -376,9 +376,6 @@ fn in_body_eof(var p &Parser) Bool {
 		return false
 	}
 
-	for e in p.oe {
-		if not ht_set.is_end_ok_in_body(p.nodes[e].atom) { return true }
-	}
 	return true
 }
 

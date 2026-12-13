@@ -149,12 +149,7 @@ fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 
 // Whether `seg` is `count` dots: `.` or `..`.
 fn is_dots(seg &Bytes, count UInt) Bool {
-	if seg.length() != count { return false }
-
-	for i in 0..count {
-		if seg.get(i) != b'.' { return false }
-	}
-	return true
+	return seg == ".".repeat(count).view_bytes()
 }
 
 // Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the

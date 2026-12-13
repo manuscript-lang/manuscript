@@ -137,12 +137,7 @@ fn split_first(text, separator &String) List[String] {
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar
 // values.
 fn all_digits(scalars &List[Int]) Bool {
-	if scalars.is_empty() { return false }
-
-	for scalar in scalars {
-		if not ascii_digit(scalar) { return false }
-	}
-	return true
+	return not scalars.is_empty() and scalars.all(scalar => ascii_digit(scalar))
 }
 
 fn has_leading_zero(scalars &List[Int]) Bool {
@@ -151,12 +146,10 @@ fn has_leading_zero(scalars &List[Int]) Bool {
 
 // ASCII letters, digits and hyphen, at least one.
 fn valid_identifier(scalars &List[Int]) Bool {
-	if scalars.is_empty() { return false }
-
-	for scalar in scalars {
-		if not (ascii_alnum(scalar) or scalar == 45) { return false }
-	}
-	return true
+	return (
+		not scalars.is_empty()
+		and scalars.all(scalar => ascii_alnum(scalar) or scalar == 45)
+	)
 }
 
 // Numeric identifiers sort numerically and before alphanumeric ones; others sort

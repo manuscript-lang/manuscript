@@ -114,10 +114,7 @@ fn ArchiveNames.under_file(key &String) Bool {
 }
 
 fn ArchiveNames.has_conflict() Bool {
-	for key in self.kinds.keys() {
-		if self.under_file(key) { return true }
-	}
-	return false
+	return self.kinds.keys().any(key => self.under_file(key))
 }
 
 // The name of `entry` as stored: the cleaned path, with a trailing slash on
