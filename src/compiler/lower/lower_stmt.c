@@ -506,7 +506,7 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (alt_or_opt && subj->kind == MS_E_NAME && (fn_closing_move(fn, subj, m.scrutinee, &taken) || (m.consumed && fn_closing_take(fn, ms_facts_ref(fn->facts, subj->id), m.scrutinee, &taken)))) {
     m.scrutinee = taken; m.consumed = true;
   }
-  const bool literal = m.ty == MIR_INT || m.ty == MIR_BOOL || m.ty == MIR_STR;
+  const bool literal = m.ty == MIR_INT || m.ty == MIR_UINT8 || m.ty == MIR_BOOL || m.ty == MIR_STR;
   if (!alt_or_opt && m.kind != MK_IFACE && !literal) return fn_fail_val(fn, "`match` over this type is not lowered yet");
   const uint32_t narms = expr->u.match.arms.len;
   MirBlock *blocks = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirBlock, narms + 1);

@@ -63,6 +63,7 @@ static MsSpan describe_tok(Parser *p, MsToken t, bool specific) {
   case MS_T_Eof: return ms_span_of_text("end of file");
   case MS_T_Name: return specific ? parse_fmt(p, "name '%S'", parse_text(p, t)) : ms_span_of_text("a name");
   case MS_T_Number: return specific ? parse_fmt(p, "number %S", parse_text(p, t)) : ms_span_of_text("a number");
+  case MS_T_Byte: return specific ? parse_fmt(p, "byte %S", parse_text(p, t)) : ms_span_of_text("a byte literal");
   case MS_T_String:
     return specific ? parse_fmt(p, "text %S", parse_text(p, t)) : ms_span_of_text("text in double quotes");
   default: return parse_fmt(p, "'%s'", ms_tok_str((MsTok)t.kind));

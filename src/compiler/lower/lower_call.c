@@ -448,7 +448,12 @@ uint32_t fn_target_instance(LowerFn *fn, const MsExpr *expr, const MsCall *call,
       return fn_fail_val(fn, "a method's type arguments could not be found from its call");
     }
     if (call->callee.kind == MS_REF_METHOD && target->receiver != MS_TY_NONE && callee_expr->kind == MS_E_MEMBER) {
-      (void)ms_check_unify(&fn->cx->program->types, target->receiver, fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left)), target->variables, target->nvariables, bound);
+      const MsTy recv = fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left));
+      (void)ms_check_unify(&fn->cx->program->types, target->receiver, recv, target->variables, target->nvariables, bound);
+      const MsMethodEntry *entry = fn_method_entry(fn->cx, call->callee.decl.module, call->callee.decl.node);
+      if (entry != NULL && entry->default_iface != 0 && entry->shared > 1) {
+        (void)ms_check_infer_default_args(fn->cx->program, entry, ms_ty_unref(&fn->cx->program->types, recv), bound);
+      }
     }
     targs = bound;
     ntargs = target->nvariables;
@@ -628,13 +633,18 @@ static MirValue call_body(LowerFn *fn, const MsExpr *expr, CallBufs *bufs) {
   }
   LowerTarget target;
   const bool source = (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD) && fn_callee_target(fn, call, &target);
-  const bool recv_var = source && call->callee.kind == MS_REF_METHOD && (target.receiver_flags & MS_PARAM_VAR) != 0;
   const bool disp = call->callee.kind == MS_REF_OPERATION && callee_expr->kind == MS_E_MEMBER && fn_ty_data(fn, fn_type(fn, fn_read_type(fn, callee_expr->u.member.left)))->kind == MK_IFACE;
+  bool recv_var = source && call->callee.kind == MS_REF_METHOD && (target.receiver_flags & MS_PARAM_VAR) != 0;
+  if (!recv_var && !disp && call->callee.kind == MS_REF_OPERATION && callee_expr->kind == MS_E_MEMBER) {
+    const MsTy recv = ms_ty_unref(&fn->cx->program->types, fn_subst(fn, fn_read_type(fn, callee_expr->u.member.left)));
+    const MsMethodEntry *op_entry = lower_resolve_operation(fn->cx, recv, callee_expr->u.member.name);
+    recv_var = op_entry != NULL && op_entry->source->mutating;
+  }
   const bool c_fn = is_c && is_bodiless_function(fn, call);
   const bool rt = !source && !c_fn && (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE) && !callee_is_operation(fn, expr, call);
   uint32_t nslots = 0;
   const uint32_t cwb_mark = fn->nc_writebacks;
-  if (!lower_args(fn, expr, call, bufs->args, (source && !c_fn) || disp || rt ? bufs->slots : NULL, &nslots, recv_var, !source, bufs->held)) {
+  if (!lower_args(fn, expr, call, bufs->args, (source && !c_fn) || disp || rt || recv_var ? bufs->slots : NULL, &nslots, recv_var, !source, bufs->held)) {
     return fn->nc_writebacks = cwb_mark, MIR_NONE;
   }
   const MirTy ret = fn_node_ty(fn, expr->id);

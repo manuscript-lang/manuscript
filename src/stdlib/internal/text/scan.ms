@@ -32,9 +32,9 @@ export fn first_non_ascii(data &Bytes, n, start UInt) UInt {
 // text: a control byte below 0x20, a double quote or a backslash.
 export fn first_string_special(data &Bytes, n, start UInt) UInt {
 	var at = start
-	space := Simd[UInt8, 32](fill: 32)
-	quote := Simd[UInt8, 32](fill: 34)
-	slash := Simd[UInt8, 32](fill: 92)
+	space := Simd[UInt8, 32](fill: b' ')
+	quote := Simd[UInt8, 32](fill: b'"')
+	slash := Simd[UInt8, 32](fill: b'\\')
 
 	while at + 32 <= n {
 		lanes Simd[UInt8, 32] := data.load(at)
@@ -46,7 +46,7 @@ export fn first_string_special(data &Bytes, n, start UInt) UInt {
 
 	while at < n {
 		c := data[at]
-		if c < 32 or c == 34 or c == 92 { return at }
+		if c < b' ' or c == b'"' or c == b'\\' { return at }
 
 		at += 1
 	}
@@ -56,19 +56,19 @@ export fn first_string_special(data &Bytes, n, start UInt) UInt {
 
 // Which of 32 bytes are a control byte, a double quote, a backslash or DEL.
 fn escape_lanes(lanes Simd[UInt8, 32]) Simd[Bool, 32] {
-	space := Simd[UInt8, 32](fill: 32)
-	quote := Simd[UInt8, 32](fill: 34)
-	slash := Simd[UInt8, 32](fill: 92)
-	delete := Simd[UInt8, 32](fill: 127)
+	space := Simd[UInt8, 32](fill: b' ')
+	quote := Simd[UInt8, 32](fill: b'"')
+	slash := Simd[UInt8, 32](fill: b'\\')
+	delete := Simd[UInt8, 32](fill: b'\x7f')
 	return (lanes < space) | (lanes == quote) | (lanes == slash) | (lanes == delete)
 }
 
 // Which of 32 bytes are `<`, `>`, `&`, or the lead byte of U+2028, U+2029 or a C1
 // control.
 fn markup_lanes(lanes Simd[UInt8, 32]) Simd[Bool, 32] {
-	less := Simd[UInt8, 32](fill: 60)
-	greater := Simd[UInt8, 32](fill: 62)
-	amp := Simd[UInt8, 32](fill: 38)
+	less := Simd[UInt8, 32](fill: b'<')
+	greater := Simd[UInt8, 32](fill: b'>')
+	amp := Simd[UInt8, 32](fill: b'&')
 	lead := Simd[UInt8, 32](fill: 0xE2)
 	c1 := Simd[UInt8, 32](fill: 0xC2)
 	return (
@@ -80,8 +80,8 @@ fn markup_lanes(lanes Simd[UInt8, 32]) Simd[Bool, 32] {
 // Whether the byte is one `escape_lanes` marks, or with `wide` one `markup_lanes`
 // marks.
 fn is_candidate(c UInt8, wide Bool) Bool {
-	if c < 32 or c == 34 or c == 92 or c == 127 { return true }
-	return wide and (c == 60 or c == 62 or c == 38 or c == 0xE2 or c == 0xC2)
+	if c < b' ' or c == b'"' or c == b'\\' or c == b'\x7f' { return true }
+	return wide and (c == b'<' or c == b'>' or c == b'&' or c == 0xE2 or c == 0xC2)
 }
 
 // The offset of the first byte at or after `start` that may need a JSON escape when
@@ -118,11 +118,11 @@ export fn first_escape_candidate(data &Bytes, n, start UInt, wide Bool) UInt {
 // attribute: `"`, `&`, `'`, `<` or `>`.
 export fn first_html_special(data &Bytes, n, start UInt) UInt {
 	var at = start
-	quote := Simd[UInt8, 32](fill: 34)
-	amp := Simd[UInt8, 32](fill: 38)
-	apostrophe := Simd[UInt8, 32](fill: 39)
-	less := Simd[UInt8, 32](fill: 60)
-	greater := Simd[UInt8, 32](fill: 62)
+	quote := Simd[UInt8, 32](fill: b'"')
+	amp := Simd[UInt8, 32](fill: b'&')
+	apostrophe := Simd[UInt8, 32](fill: b'\'')
+	less := Simd[UInt8, 32](fill: b'<')
+	greater := Simd[UInt8, 32](fill: b'>')
 
 	while at + 32 <= n {
 		lanes Simd[UInt8, 32] := data.load(at)
@@ -138,7 +138,7 @@ export fn first_html_special(data &Bytes, n, start UInt) UInt {
 
 	while at < n {
 		c := data[at]
-		if c == 34 or c == 38 or c == 39 or c == 60 or c == 62 { return at }
+		if c == b'"' or c == b'&' or c == b'\'' or c == b'<' or c == b'>' { return at }
 
 		at += 1
 	}

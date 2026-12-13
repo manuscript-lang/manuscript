@@ -6,8 +6,8 @@ import (
 	Data from "@std/core.ms",
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 
-	msstd_json_decode, msstd_json_stringify from "@std/internal/abi/data.ms",
-	JsonLimits from "@std/internal/json/json.ms",
+	JsonLimits, msstd_json_decode,
+	msstd_json_stringify from "@std/internal/abi/data.ms",
 	json_read_register from "@std/internal/json/read.ms",
 	json_write_register from "@std/internal/json/write.ms",
 	net_ip_register_codecs from "@std/internal/net/ip.ms",

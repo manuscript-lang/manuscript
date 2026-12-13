@@ -45,10 +45,7 @@ fn parse_hex4(raw &Bytes, n, at UInt) Int {
 // The low half of a surrogate pair that must follow the high half ending at `pos`, or
 // -1.
 fn low_surrogate(raw &Bytes, n, pos UInt) Int {
-	if (
-		pos + 2 >= n or raw.get(pos + 1).to_int() != 92
-		or raw.get(pos + 2).to_int() != 117
-	) {
+	if pos + 2 >= n or raw.get(pos + 1) != b'\\' or raw.get(pos + 2) != b'u' {
 		return -1
 	}
 
@@ -79,7 +76,7 @@ fn decode_u_pair(raw &Bytes, n, u_pos UInt) UPair {
 fn skip_escape(raw &Bytes, n, i UInt) UInt {
 	j := i + 1
 	if j >= n { return NO_POS }
-	if raw.get(j).to_int() != 117 { return j }
+	if raw.get(j) != b'u' { return j }
 
 	return decode_u_pair(raw, n, j).pos
 }
@@ -89,11 +86,11 @@ export fn unicode_valid(raw &Bytes, n UInt) Bool {
 	var i UInt = 0
 
 	while i < n {
-		c := raw.get(i).to_int()
+		c := raw.get(i)
 
-		if c == 34 {
+		if c == b'"' {
 			in_s = not in_s
-		} else if in_s and c == 92 {
+		} else if in_s and c == b'\\' {
 			i = skip_escape(raw, n, i)
 			if i == NO_POS { return false }
 		}
@@ -106,9 +103,9 @@ export fn unicode_valid(raw &Bytes, n UInt) Bool {
 
 export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 	while sc.pos < sc.n {
-		c := raw.get(sc.pos).to_int()
+		c := raw.get(sc.pos)
 
-		if c == 32 or c == 10 or c == 13 or c == 9 {
+		if c == b' ' or c == b'\n' or c == b'\r' or c == b'\t' {
 			sc.pos += 1
 		} else {
 			return
@@ -122,23 +119,26 @@ fn find_special_str(raw &Bytes, n, start UInt) UInt {
 }
 
 // The byte a `\` escape of `e` stands for when it is a single-character escape, else
-// -1.
-fn simple_escape(e Int) Int {
-	if e == 34 or e == 92 or e == 47 { return e }
-	if e == 98 { return 8 }
-	if e == 102 { return 12 }
-	if e == 110 { return 10 }
-	if e == 114 { return 13 }
-	if e == 116 { return 9 }
-
-	return -1
+// null.
+fn simple_escape(e UInt8) UInt8? {
+	return match e {
+		b'"' => b'"'
+		b'\\' => b'\\'
+		b'/' => b'/'
+		b'b' => b'\x08'
+		b'f' => b'\x0c'
+		b'n' => b'\n'
+		b'r' => b'\r'
+		b't' => b'\t'
+		_ => null
+	}
 }
 
 // Applies the escape whose first byte is at `sc.pos`, appending its text to `out`.
 fn apply_escape(raw &Bytes, var sc &Scanner, var out &BytesBuilder) Bool {
-	e := raw.get(sc.pos).to_int()
+	e := raw.get(sc.pos)
 
-	if e == 117 {
+	if e == b'u' {
 		pr := decode_u_pair(raw, sc.n, sc.pos)
 		if pr.pos == NO_POS { return false }
 
@@ -148,10 +148,10 @@ fn apply_escape(raw &Bytes, var sc &Scanner, var out &BytesBuilder) Bool {
 	}
 
 	b := simple_escape(e)
-	if b < 0 { return false }
+	if b == null { return false }
 
 	sc.pos += 1
-	out.append(b.to_uint8_wrapping())
+	out.append(b)
 	return true
 }
 
@@ -165,14 +165,14 @@ fn read_escaped(raw &Bytes, var sc &Scanner, start, end UInt) StrRead {
 	var at = end
 
 	while true {
-		ch := raw.get(at).to_int()
+		ch := raw.get(at)
 
-		if ch == 34 {
+		if ch == b'"' {
 			sc.pos = at + 1
 			return StrRead(ok: true, value: out.drain().decode_utf8() or "")
 		}
 
-		if ch != 92 { return bad }
+		if ch != b'\\' { return bad }
 
 		sc.pos = at + 1
 		if sc.pos >= sc.n or not apply_escape(raw, sc, out) { return bad }
@@ -190,7 +190,7 @@ export fn read_string(text &String, raw &Bytes, var sc &Scanner) StrRead {
 	start := sc.pos + 1
 	end := find_special_str(raw, sc.n, start)
 	if end == NO_POS { return StrRead(ok: false, value: "") }
-	if raw.get(end).to_int() != 34 { return read_escaped(raw, sc, start, end) }
+	if raw.get(end) != b'"' { return read_escaped(raw, sc, start, end) }
 
 	sc.pos = end + 1
 	return StrRead(ok: true, value: text.slice(start, end))
@@ -201,8 +201,8 @@ export fn digits_end(raw &Bytes, n, start UInt) UInt {
 	var i = start
 
 	while i < n {
-		c := raw.get(i).to_int()
-		if c < 48 or c > 57 { break }
+		c := raw.get(i)
+		if c < b'0' or c > b'9' { break }
 
 		i += 1
 	}
@@ -215,7 +215,7 @@ export fn byte_is(raw &Bytes, n, i UInt, c Int) Bool {
 }
 
 export fn sign_end(raw &Bytes, n, i UInt) UInt {
-	if byte_is(raw, n, i, 43) or byte_is(raw, n, i, 45) { return i + 1 }
+	if i < n and (raw.get(i) == b'+' or raw.get(i) == b'-') { return i + 1 }
 	return i
 }
 

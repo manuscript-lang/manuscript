@@ -197,13 +197,14 @@ MS_NODISCARD static bool member_signature(Parser *p, MsToken token, MsName name,
     return false;
   me->consuming = consuming;
   me->holding = holding;
-  if (parse_kind(p) == MS_T_BlockOpen || parse_kind(p) == MS_T_LBrace)
-    return parse_fail(p, parse_peek(p),
-                      parse_fmt(p, "an interface operation has no body; write it in each type's method, or as a function "
-                                   "that takes the interface, e.g. fn %S(value %S) ... { ... }",
-                                parse_text(p, mname), ms_names_span(p->names, name)));
-  if (!parse_end(p))
+  if (parse_kind(p) == MS_T_BlockOpen || parse_kind(p) == MS_T_LBrace) {
+    if (!parse_statement_suite(p, false, true, &me->func.body))
+      return false;
+    me->func.lazy = p->has_skipped ? p->skipped : (MsBodyRange){0};
+    me->func.deferred = p->has_skipped;
+  } else if (!parse_end(p)) {
     return false;
+  }
   parse_push_ptr(p, me);
   return true;
 }

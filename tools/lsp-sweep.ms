@@ -72,12 +72,12 @@ fn pair(bytes &Bytes, at UInt, first, second UInt8) Bool {
 	)
 }
 
-// The index after the text literal that opens at `at`.
-fn string_end(bytes &Bytes, at UInt) UInt {
+// The index after the quoted literal (`"` or `'`) that opens at `at`.
+fn quoted_end(bytes &Bytes, at UInt, quote UInt8) UInt {
 	var end = at + 1
 
-	while end < bytes.length() and bytes.get(end) != 34 {
-		if bytes.get(end) == 92 { end += 2 } else { end += 1 }
+	while end < bytes.length() and bytes.get(end) != quote {
+		if bytes.get(end) == b'\\' { end += 2 } else { end += 1 }
 	}
 
 	return end + 1
@@ -90,7 +90,8 @@ fn word_end(bytes &Bytes, at UInt) UInt {
 }
 
 // The token at `at`: a word (a name unless it starts with a digit), a comment, a text
-// literal, or one other byte. `in_block` says whether a block comment is open after it.
+// or byte literal, or one other byte. `in_block` says whether a block comment is open
+// after it.
 fn next_token(bytes &Bytes, at UInt, in_block Bool) Token {
 	if in_block {
 		closes := pair(bytes, at, 42, 47)
@@ -105,10 +106,15 @@ fn next_token(bytes &Bytes, at UInt, in_block Bool) Token {
 	if pair(bytes, at, 47, 42) {
 		return Token(end: at + 2, word: false, in_block: true)
 	}
+	if pair(bytes, at, b'b', b'\'') {
+		return Token(
+			end: quoted_end(bytes, at + 1, b'\''), word: false, in_block: false
+		)
+	}
 
 	b := bytes.get(at)
-	if b == 34 {
-		return Token(end: string_end(bytes, at), word: false, in_block: false)
+	if b == b'"' {
+		return Token(end: quoted_end(bytes, at, b'"'), word: false, in_block: false)
 	}
 	if not is_word_byte(b) { return Token(end: at + 1, word: false, in_block: false) }
 

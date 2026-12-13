@@ -269,7 +269,7 @@ MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
   bool bare = false;
   MsExpr *path = NULL;
   MsTok lk = parse_kind(p);
-  if (lk == MS_T_Number || lk == MS_T_True || lk == MS_T_False || lk == MS_T_String ||
+  if (lk == MS_T_Number || lk == MS_T_Byte || lk == MS_T_True || lk == MS_T_False || lk == MS_T_String ||
       (lk == MS_T_Minus && parse_ahead(p, 1).kind == MS_T_Number)) {
     if (!parse_expression(p, ms_binary_precedence(MS_B_BITOR) + 1, &path))
       return false;
@@ -702,6 +702,7 @@ MS_NODISCARD static bool parse_primary_inner(Parser *p, MsExpr **out) {
   case MS_T_SelfKw:
   case MS_T_Fixture: e = parse_mk_name(p, t.pos, parse_sym(p, t)); break;
   case MS_T_Number:
+  case MS_T_Byte:
     e = parse_mk(p, t.pos, MS_E_NUMBER);
     e->u.sym = parse_sym(p, t);
     break;

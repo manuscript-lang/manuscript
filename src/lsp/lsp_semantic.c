@@ -112,7 +112,8 @@ static void scan(MsSpan source, SemanticList *tokens) {
       Lex kind;
       switch ((MsTok)t->kind) {
       case MS_T_Name: kind = LEX_NAME; break;
-      case MS_T_Number: kind = LEX_NUMBER; break;
+      case MS_T_Number:
+      case MS_T_Byte: kind = LEX_NUMBER; break;
       case MS_T_String: kind = LEX_STRING; break;
       case MS_T_Comment: kind = LEX_COMMENT; break;
       case MS_T_Newline:

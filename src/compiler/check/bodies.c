@@ -578,11 +578,17 @@ static void declaration(Body *body, const MsDecl *decl) {
                        "library declares a property without operations, like `Data`");
     }
     for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
-      const MsParams params = decl->u.iface.methods.ptr[i]->func.params;
-      for (uint32_t at = 0; at < params.len; at++) {
-        if (params.ptr[at]->def != NULL) {
-          (void)body_default(body, params.ptr[at]->def,
-                             params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, params.ptr[at]->ty) : MS_TY_NONE);
+      const MsMethod *m = decl->u.iface.methods.ptr[i];
+      if (ms_func_has_body(&m->func)) {
+        body->next_local = 0;
+        method_decl(body, m);
+      } else {
+        const MsParams params = m->func.params;
+        for (uint32_t at = 0; at < params.len; at++) {
+          if (params.ptr[at]->def != NULL) {
+            (void)body_default(body, params.ptr[at]->def,
+                               params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, params.ptr[at]->ty) : MS_TY_NONE);
+          }
         }
       }
     }

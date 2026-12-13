@@ -71,18 +71,18 @@ export fn lossy_utf8(raw &Bytes) String {
 }
 
 export fn valid_fs_bytes(raw &Bytes) Bool {
-	return not raw.is_empty() and raw.index_of_byte(0) == null
+	return not raw.is_empty() and raw.index_of_byte(b'\0') == null
 }
 
 fn fs_is_sep_byte(b UInt8, windows, verbatim Bool) Bool {
-	if verbatim { return b == 92 }
-	return b == 47 or (windows and b == 92)
+	if verbatim { return b == b'\\' }
+	return b == b'/' or (windows and b == b'\\')
 }
 
 fn element_end(path &Bytes, start UInt, verbatim Bool) UInt {
 	var at = start
 	n := path.length()
-	while at < n and not (path[at] == 92 or (not verbatim and path[at] == 47)) {
+	while at < n and not (path[at] == b'\\' or (not verbatim and path[at] == b'/')) {
 		at += 1
 	}
 	return at
@@ -96,7 +96,7 @@ type ParsedPrefix {
 }
 
 fn is_any_sep(b UInt8) Bool {
-	return b == 47 or b == 92
+	return b == b'/' or b == b'\\'
 }
 
 fn after_element(end, n UInt) UInt {
@@ -114,17 +114,17 @@ fn prefix_span(
 
 fn starts_verbatim(path &Bytes) Bool {
 	return (
-		path.length() >= 4 and path[0] == 92 and path[1] == 92 and path[2] == 63
-		and path[3] == 92
+		path.length() >= 4 and path[0] == b'\\' and path[1] == b'\\' and path[2] == b'?'
+		and path[3] == b'\\'
 	)
 }
 
 fn starts_device(path &Bytes) Bool {
-	return path.length() >= 4 and is_any_sep(path[3]) and path[2] == 46
+	return path.length() >= 4 and is_any_sep(path[3]) and path[2] == b'.'
 }
 
 fn starts_disk(path &Bytes) Bool {
-	return path.length() >= 2 and ascii_letter(path[0].to_int()) and path[1] == 58
+	return path.length() >= 2 and ascii_letter(path[0].to_int()) and path[1] == b':'
 }
 
 // Skips the server and share elements of a UNC path that starts at `start`.
@@ -136,14 +136,14 @@ fn unc_end(path &Bytes, start UInt, verbatim Bool) UInt {
 
 fn is_verbatim_unc(path &Bytes, at, first_end UInt) Bool {
 	return (
-		first_end - at == 3 and path[at] == 85 and path[at + 1] == 78
-		and path[at + 2] == 67
+		first_end - at == 3 and path[at] == b'U' and path[at + 1] == b'N'
+		and path[at + 2] == b'C'
 	)
 }
 
 fn is_verbatim_disk(path &Bytes, at, first_end UInt) Bool {
 	return (
-		first_end - at == 2 and ascii_letter(path[at].to_int()) and path[at + 1] == 58
+		first_end - at == 2 and ascii_letter(path[at].to_int()) and path[at + 1] == b':'
 	)
 }
 

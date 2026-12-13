@@ -53,7 +53,7 @@ fn blank_or_end(code Int) Bool {
 
 // Moves past the rest of a tag started by `!<` and reports whether its `>` was found.
 fn finish_tag(data &Bytes, var scan &Scanner) Bool {
-	while scan.index < data.length() and data[scan.index] != 62 { scan.index += 1 }
+	while scan.index < data.length() and data[scan.index] != b'>' { scan.index += 1 }
 	if scan.index == data.length() { return false }
 
 	scan.tag = false
@@ -85,7 +85,7 @@ fn scan_property(data &Bytes, var scan &Scanner, c, next Int) Void {
 	scan.index += 1
 
 	if c == 33 and next == 60 {
-		while scan.index < data.length() and data[scan.index] != 62 {
+		while scan.index < data.length() and data[scan.index] != b'>' {
 			scan.index += 1
 		}
 
@@ -179,7 +179,7 @@ fn scan_colon(var scan &Scanner, next Int, target &String) UInt {
 fn scan_comment(data &Bytes, var scan &Scanner, target &String) UInt {
 	if target == "#" { return scan.index }
 
-	while scan.index < data.length() and data[scan.index] != 10 { scan.index += 1 }
+	while scan.index < data.length() and data[scan.index] != b'\n' { scan.index += 1 }
 	scan.node_start = true
 	scan.json_node = false
 	return KEEP_GOING
@@ -190,7 +190,7 @@ fn comment_start(data &Bytes, scan &Scanner) Bool {
 	if scan.index == 0 { return true }
 
 	before := data[scan.index - 1]
-	return before == 32 or before == 9 or before == 10
+	return before == b' ' or before == b'\t' or before == b'\n'
 }
 
 // One step outside a quote: returns the byte offset of the requested marker, or
@@ -438,28 +438,31 @@ export fn structured_lead(code Int, blank Bool = false) Bool {
 // Whether a byte cannot appear in a simple line: a control, non-ASCII, quote, bracket
 // or comment byte.
 fn complex_byte(b UInt8) Bool {
-	if b < 32 or b >= 127 { return true }
-	return b == 35 or b == 34 or b == 39 or b == 91 or b == 93 or b == 123 or b == 125
+	if b < b' ' or b >= b'\x7f' { return true }
+	return (
+		b == b'#' or b == b'"' or b == b'\'' or b == b'[' or b == b']' or b == b'{'
+		or b == b'}'
+	)
 }
 
 // Whether the byte at `at` starts a sequence entry: a dash followed by a space or the
 // end.
 fn dash_start(data &Bytes, at, end UInt) Bool {
-	return data.get(at) == 45 and (at + 1 == end or data.get(at + 1) == 32)
+	return data.get(at) == b'-' and (at + 1 == end or data.get(at + 1) == b' ')
 }
 
 // The offset of the first byte of line `pos` to `end` that is not a space.
 fn first_nonspace(data &Bytes, pos, end UInt) UInt {
 	var at UInt = pos
-	while at < end and data.get(at) == 32 { at += 1 }
+	while at < end and data.get(at) == b' ' { at += 1 }
 	return at
 }
 
 // Whether an anchor or alias name is open after byte `b`: one starts at a `&` or `*`
 // that begins a word, and a blank ends it.
 fn next_named(b UInt8, token, named Bool) Bool {
-	if b == 32 { return false }
-	if token { return b == 38 or b == 42 }
+	if b == b' ' { return false }
+	if token { return b == b'&' or b == b'*' }
 
 	return named
 }
@@ -479,13 +482,13 @@ fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 		if complex_byte(b) { return -2 }
 
 		if (
-			b == 58 and colon < 0 and not named
-			and (at + 1 == end or data.get(at + 1) == 32)
+			b == b':' and colon < 0 and not named
+			and (at + 1 == end or data.get(at + 1) == b' ')
 		) {
 			colon = col_of(at - pos)
 		}
 		named = next_named(b, token, named)
-		token = b == 32
+		token = b == b' '
 		at += 1
 	}
 
@@ -495,7 +498,7 @@ fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 // Appends the facts of the line at bytes `pos` to `end` of the document.
 fn classify_line(var context &Context, data &Bytes, pos, end UInt) Void {
 	at := first_nonspace(data, pos, end)
-	var simple = at < end and data.get(at) != 63
+	var simple = at < end and data.get(at) != b'?'
 	var colon = -1
 	if simple { colon = simple_colon(data, pos, at, end) }
 
@@ -504,7 +507,7 @@ fn classify_line(var context &Context, data &Bytes, pos, end UInt) Void {
 		colon = -1
 	}
 
-	if simple and data.get(end - 1) == 32 { simple = false }
+	if simple and data.get(end - 1) == b' ' { simple = false }
 	context.simple.append(simple)
 	context.blank.append(at == end)
 	context.dash.append(simple and dash_start(data, at, end))
@@ -525,7 +528,7 @@ export fn classify(var context &Context, data &Bytes) Void {
 	var pos UInt = 0
 
 	while context.simple.length() < context.lines.length() {
-		end := data.index_of_byte(10, pos) or total
+		end := data.index_of_byte(b'\n', pos) or total
 		classify_line(context, data, pos, end)
 		pos = end + 1
 	}

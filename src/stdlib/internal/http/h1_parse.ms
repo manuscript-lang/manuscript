@@ -88,7 +88,7 @@ fn header_matches(hold raw &Bytes, off UInt, hold lit &Bytes) Bool {
 fn method_end(hold raw &Bytes, line_end UInt) UInt? {
 	var i UInt = 0
 
-	while i < line_end and raw[i] != 32 {
+	while i < line_end and raw[i] != b' ' {
 		if CANON_LOWER[raw[i].to_int()] == 0 { return null }
 
 		i += 1
@@ -103,8 +103,8 @@ fn method_end(hold raw &Bytes, line_end UInt) UInt? {
 fn target_end(hold raw &Bytes, from, line_end UInt) UInt? {
 	var i = from
 
-	while i < line_end and raw[i] != 32 {
-		if raw[i] < 32 or raw[i] == 127 { return null }
+	while i < line_end and raw[i] != b' ' {
+		if raw[i] < b' ' or raw[i] == b'\x7f' { return null }
 
 		i += 1
 	}
@@ -121,17 +121,17 @@ fn parse_version(hold raw &Bytes, from, line_end UInt) Int? {
 	}
 	if not header_matches(raw, from, "HTTP/".view_bytes()) { return null }
 
-	major := raw[from + 5].to_int() - 48
-	minor := raw[from + 7].to_int() - 48
-	if raw[from + 6] != 46 or major < 0 or major > 9 or minor < 0 or minor > 9 {
+	mb := raw[from + 5]
+	nb := raw[from + 7]
+	if raw[from + 6] != b'.' or mb < b'0' or mb > b'9' or nb < b'0' or nb > b'9' {
 		return null
 	}
 
-	return (major * 10) + minor
+	return ((mb - b'0').to_int() * 10) + (nb - b'0').to_int()
 }
 
 fn is_printable(b UInt8) Bool {
-	return b >= 32 and b < 127
+	return b >= b' ' and b < b'\x7f'
 }
 
 // Skips four printable bytes at a time.
@@ -187,7 +187,7 @@ fn has_token_ci(hold bv &Bytes, off, len UInt, target &String) Bool {
 }
 
 fn is_separator(b UInt8) Bool {
-	return b == 32 or b == 9 or b == 44
+	return b == b' ' or b == b'\t' or b == b','
 }
 
 fn note_host(vpos, vlen UInt, var res &H1ParseRawResult) Void {
@@ -257,7 +257,7 @@ fn var RawScan.stalled() Bool {
 
 // Ends the parse at the invalid byte at `from`: the line may still be incomplete.
 fn var RawScan.bad_byte(hold raw &Bytes, from UInt) Bool {
-	nl := raw.index_of_byte(10, from)
+	nl := raw.index_of_byte(b'\n', from)
 	if nl == null { return self.stalled() }
 	if nl >= self.limit { return self.bad(431, TOO_LARGE) }
 
@@ -289,11 +289,11 @@ fn var RawScan.request_line(hold raw &Bytes, line_end UInt) Bool {
 
 // Finds the end of the request line and parses it; leaves `pos` after the line.
 fn var RawScan.first_line(hold raw &Bytes) Bool {
-	nl := raw.index_of_byte(10, 0)
+	nl := raw.index_of_byte(b'\n', 0)
 	if nl == null { return self.stalled() }
 	if nl >= self.limit { return self.bad(431, TOO_LARGE) }
 
-	line_end := if nl > 0 and raw[nl - 1] == 13 { nl - 1 } else { nl }
+	line_end := if nl > 0 and raw[nl - 1] == b'\r' { nl - 1 } else { nl }
 	if not self.request_line(raw, line_end) { return false }
 
 	self.pos = nl + 1
@@ -312,10 +312,10 @@ fn var RawScan.finish(hold raw &Bytes, used UInt, var head &BytesBuilder) Bool {
 // The length of the empty line ending the head at `pos`: 1 for a bare line feed,
 // 2 for CRLF, 0 when the line is a header, null when a final CR has no byte after it.
 fn var RawScan.blank_len(hold raw &Bytes) UInt? {
-	if raw[self.pos] == 10 { return 1 }
-	if raw[self.pos] != 13 { return 0 }
+	if raw[self.pos] == b'\n' { return 1 }
+	if raw[self.pos] != b'\r' { return 0 }
 	if self.pos + 1 >= self.len { return null }
-	if raw[self.pos + 1] == 10 { return 2 }
+	if raw[self.pos + 1] == b'\n' { return 2 }
 
 	return 0
 }
@@ -353,7 +353,7 @@ fn var RawScan.next_line(hold raw &Bytes, var head &BytesBuilder) Void {
 fn var RawScan.scan_name(hold raw &Bytes) UInt? {
 	var k = self.pos
 
-	while k < self.len and raw[k] != 58 {
+	while k < self.len and raw[k] != b':' {
 		if CANON_LOWER[raw[k].to_int()] == 0 {
 			self.bad_byte(raw, self.pos)
 			return null
@@ -381,12 +381,12 @@ fn var RawScan.scan_value(hold raw &Bytes, from UInt) UInt? {
 
 	while k < self.len {
 		b := raw[k]
-		if b == 10 { return k }
-		if b == 13 and k + 1 < self.len and raw[k + 1] == 10 { return k + 1 }
+		if b == b'\n' { return k }
+		if b == b'\r' and k + 1 < self.len and raw[k + 1] == b'\n' { return k + 1 }
 
 		if b >= 128 { self.high = true }
 
-		if is_printable(b) or b == 9 or b >= 128 {
+		if is_printable(b) or b == b'\t' or b >= 128 {
 			k += 1
 			continue
 		}
@@ -418,7 +418,9 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 		return
 	}
 
-	vend := trim_blanks_end(raw, vpos, if raw[lnl - 1] == 13 { lnl - 1 } else { lnl })
+	vend := trim_blanks_end(
+		raw, vpos, if raw[lnl - 1] == b'\r' { lnl - 1 } else { lnl }
+	)
 	nlen := colon - self.pos
 	if self.high and raw.view(vpos, vend).decode_utf8() == null {
 		self.valid_text = false

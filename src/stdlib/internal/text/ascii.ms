@@ -87,10 +87,10 @@ export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
 	var k UInt = 0
 
 	while k < vl {
-		d := bv[vo + k].to_uint64()
-		if d < 48 or d > 57 { return NO_POS }
+		b := bv[vo + k]
+		if b < b'0' or b > b'9' { return NO_POS }
 
-		digit := d - 48
+		digit := (b - b'0').to_uint64()
 		if val > (I64_MAX - digit) / 10 { return NO_POS }
 
 		val = (val * 10) + digit

@@ -44,7 +44,7 @@ A type's methods are declared beside it, never inside the `type`. A receiver met
 
 `self` is an implicit binding of the receiver type in each method. It is not a parameter and cannot be redeclared.
 
-A method is declared in the module that declares its type, and it travels with the type wherever the type is used. To add operations to another module's type, write a free function or a wrapper type. There is no inheritance and no default implementation. A free function `fn reset(counter Counter)` is called as `reset(counter)`, never `counter.reset()`.
+A method is declared in the module that declares its type, and it travels with the type wherever the type is used. To add operations to another module's type, write a free function or a wrapper type. There is no inheritance. A free function `fn reset(counter Counter)` is called as `reset(counter)`, never `counter.reset()`.
 
 A type has one method per name. A second method of the same name on one receiver is an error, so one `close` or one `read` serves every interface that asks for it.
 
@@ -54,7 +54,28 @@ A method may add [defaults](../functions/declarations-and-calls.md#default-argum
 
 ## Satisfying an interface
 
-A type satisfies an interface when it has one own method for each operation, with the same name, parameter labels, `var` marking, parameter types, and result type. The type declares nothing extra: its methods are the declaration. For a generic interface, the methods must match exactly after the generic arguments are substituted.
+A type satisfies an interface when it has one own method for each required operation, with the same name, parameter labels, `var` marking, parameter types, and result type. An interface operation may also provide a default body written in terms of `self`; a type that satisfies the required operations inherits the default automatically or may declare its own method with the exact signature to override it. The type declares nothing extra: its methods are the declaration. For a generic interface, the methods must match exactly after the generic arguments are substituted.
+
+<!-- manuscript-example: {"mode":"run","stdout":"hello, world!\n"} -->
+```manuscript
+interface Greeter {
+	fn label() String
+
+	fn greeting() String {
+		return f"hello, {self.label()}!"
+	}
+}
+
+type World {}
+
+fn World.label() String {
+	return "world"
+}
+
+fn main() Void {
+	print(World().greeting())
+}
+```
 
 - **Changing the receiver.** An operation that changes its receiver is `var fn` in the interface and `fn var Type.name` on the type. A method that does not change `self` also meets it.
 - **`var` parameters.** An operation that changes a caller's value declares the parameter `var` in both places; the call writes the argument plainly, as for any [function](../functions/function-values-and-closures.md).
@@ -83,7 +104,7 @@ A method is available wherever its type is used, and satisfying an interface fol
 A `Map` or `Set` always uses its key type's own `equals` and `hash`, or structural equality when the type has none.
 
 - Receivers must be source-defined types or enums declared in the same module. The standard library gives its own types and the built-in scalars their methods the same way.
-- Interfaces may be generic but have at least one operation and no fields, cases, default bodies, associated types, or static operations.
+- Interfaces may be generic and may provide default method bodies, but have at least one operation and no fields, cases, associated types, or static operations.
 - Exported interfaces expose every operation, under the [public surface rules](named-types.md#public-data-surfaces).
 - A type exports its methods by being exported; a method is never exported by itself.
 
