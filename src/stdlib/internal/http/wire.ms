@@ -6,6 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
+	normalize_in from "@std/internal/path/lex.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -396,86 +397,6 @@ fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
 	return not is_dot_segment(data, seg, end)
 }
 
-// The segments of a path being cleaned: `.` is dropped and `..` pops the segment
-// before it.
-type PathSegs {
-	starts, ends List[UInt]
-	rooted Bool
-}
-
-fn var PathSegs.ends_in_dotdot(hold raw &Bytes) Bool {
-	last := self.starts.length() - 1
-	return (
-		is_dot_segment(raw, self.starts[last], self.ends[last])
-		and self.ends[last] - self.starts[last] == 2
-	)
-}
-
-fn var PathSegs.add(hold raw &Bytes, s, e UInt) Void {
-	if e - s == 1 and u8(raw, s) == 46 { return }
-
-	if is_dot_segment(raw, s, e) {
-		if not self.starts.is_empty() and not self.ends_in_dotdot(raw) {
-			void self.starts.pop()
-			void self.ends.pop()
-		} else if not self.rooted {
-			self.starts.append(s)
-			self.ends.append(e)
-		}
-
-		return
-	}
-
-	self.starts.append(s)
-	self.ends.append(e)
-}
-
-fn var PathSegs.join(hold raw &Bytes) BytesBuilder {
-	var out = BytesBuilder()
-	if self.rooted { out.append(b'/') }
-
-	var k UInt = 0
-
-	while k < self.starts.length() {
-		if k > 0 { out.append(b'/') }
-		out.append_bytes(raw.view(self.starts[k], self.ends[k]))
-		k += 1
-	}
-
-	if not self.rooted and self.starts.is_empty() { out.append(b'.') }
-	return out
-}
-
-fn var PathSegs.render(hold raw &Bytes, trailing Bool) String {
-	var out = self.join(raw)
-	if trailing and not (out.length() == 1 and out.get(0) == b'/') { out.append(b'/') }
-	if out.length() == 0 { return "/" }
-
-	return out.drain().decode_utf8() or "/"
-}
-
-fn clean_posix_path(raw &Bytes) String {
-	len UInt := raw.length()
-	if len == 0 { return "/" }
-
-	var segs = PathSegs(starts: [], ends: [], rooted: u8(raw, 0) == 47)
-	var i UInt = 0
-
-	while i < len {
-		while i < len and u8(raw, i) == 47 {
-			i += 1
-		}
-
-		start := i
-		while i < len and u8(raw, i) != 47 {
-			i += 1
-		}
-		if i > start { segs.add(raw, start, i) }
-	}
-
-	return segs.render(raw, u8(raw, len - 1) == 47)
-}
-
 fn bad_target(reason String) Error {
 	return Error(reason, kind: "EINVAL")
 }
@@ -539,7 +460,7 @@ fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTarget! {
 	if reserved > 0 { return error(bad_target("invalid request path")) }
 	if raw_dec.is_empty() { return ok(HttpTarget(path: "")) }
 	if u8(raw_dec, 0) == 47 {
-		return ok(HttpTarget(path: clean_posix_path(raw_dec)))
+		return ok(HttpTarget(path: normalize_in(false, raw_dec.decode_utf8() or "/")))
 	}
 
 	return ok(HttpTarget(path: raw_dec.decode_utf8() or ""))
