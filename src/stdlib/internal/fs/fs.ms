@@ -12,9 +12,9 @@ import (
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
 	now from "@std/time.ms",
 
-	FILE_OP_SEEK, ms_fs_file_name_text, ms_fs_file_read_whole, ms_fs_path_into,
-	ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next, ms_io_read_into,
-	msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
+	FILE_OP_SEEK, ms_fs_file_free, ms_fs_file_name_text, ms_fs_file_read_whole,
+	ms_fs_path_into, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
+	ms_io_read_into, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
 	bytes_from_c, msrt_bytes_adopt, msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/memory.ms",
@@ -151,7 +151,16 @@ export fn fs_move_by_copy(source, destination &String, cause &Error) Void! {
 }
 
 // The runtime handle behind a `FileHandle`.
-export extern type NativeFile
+export extern type NativeFileRaw
+
+export type NativeFile {
+	raw Ptr[NativeFileRaw]?
+}
+
+// ms: allow_effect ffi
+fn move NativeFile.drop() Void {
+	ms_fs_file_free(self.raw)
+}
 
 // The runtime handle behind a `RawWatcher`.
 export extern type NativeWatcherRaw
@@ -174,7 +183,7 @@ export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
 	limit := max_bytes or IO_CHUNK
 	cap := if limit < IO_CHUNK { limit } else { IO_CHUNK }
 	var buf = msrt_bytes_buffer(cap)
-	got := ms_io_read_into(file, 0, false, true, true, list_ptr(buf), cap)?
+	got := ms_io_read_into(file.raw, 0, false, true, true, list_ptr(buf), cap)?
 	if got == null { return ok(null) }
 
 	buf.truncate(got)
@@ -188,7 +197,7 @@ export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes
 
 	var buf = msrt_bytes_buffer(size)
 	got := ms_io_read_into(
-		file, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
+		file.raw, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
 	)?
 	buf.truncate(got or 0)
 	return ok(msrt_list_into_bytes(buf))
@@ -200,18 +209,18 @@ IO_CHUNK UInt := 65536
 // hands over.
 // ms: allow_effect ffi
 export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
-	raw := ms_fs_file_read_whole(file, max_bytes)?
+	raw := ms_fs_file_read_whole(file.raw, max_bytes)?
 	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
 }
 
 export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
-	return msstd_fs_file_op(file, FILE_OP_SEEK, offset, origin)
+	return msstd_fs_file_op(file.raw, FILE_OP_SEEK, offset, origin)
 }
 
 // ms: allow_effect ffi
 export fn fs_file_name(file &NativeFile) Bytes {
 	return bytes_from_c(
-		(buf) => ms_fs_file_name_text(file, buf.pointer(), buf.length())
+		(buf) => ms_fs_file_name_text(file.raw, buf.pointer(), buf.length())
 	)
 }
 
@@ -285,7 +294,7 @@ fn var FileSource.next() Bytes?! {
 }
 
 fn move FileSource.close() Void! {
-	return msstd_io_close(self.native)
+	return msstd_io_close(self.native.raw)
 }
 
 type FileSink {
@@ -293,7 +302,7 @@ type FileSink {
 }
 
 fn var FileSink.write(value Bytes) Void! {
-	return msstd_io_write_bytes(self.native, value)
+	return msstd_io_write_bytes(self.native.raw, value)
 }
 
 fn var FileSink.flush() Void! {
@@ -301,7 +310,7 @@ fn var FileSink.flush() Void! {
 }
 
 fn move FileSink.close() Void! {
-	return msstd_io_close(self.native)
+	return msstd_io_close(self.native.raw)
 }
 
 // A stream of chunks read from the open file `native`; closing it closes the file.

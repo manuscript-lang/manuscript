@@ -6,15 +6,14 @@ import (
 	Duration, nanoseconds from "@std/time.ms",
 
 	msstd_net_connection_write_bytes, msstd_net_datagram_receive,
-	msstd_net_handle_close, msstd_net_network,
-	msstd_net_network_close from "@std/internal/abi/net.ms",
+	msstd_net_handle_close, msstd_net_network_close from "@std/internal/abi/net.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	dns_host_config_text from "@std/internal/dns/sys.ms",
 	DNS_RCODE_NAME_ERROR, DNS_UDP_MAX, DnsAnswer, DnsConfig, append_u16, build_query,
 	dns_type_of_kind, parse_resolv_conf, parse_response,
 	reverse_name from "@std/internal/net/dns_wire.ms",
 	ip_parse, parse_port, split_host_port from "@std/internal/net/ip.ms",
-	NativeHandle, NativeNetwork, net_connection_read,
+	NativeHandle, NativeNetwork, net_connection_read, net_network,
 	network_is_open from "@std/internal/net/net.ms",
 	dns_server_valid, net_bind_datagram, net_connect, net_datagram_send,
 	net_lookup_family from "@std/internal/net/rt.ms",
@@ -31,7 +30,7 @@ type DnsNetGuard {
 }
 
 fn move DnsNetGuard.close() Void! {
-	msstd_net_network_close(self.net)
+	msstd_net_network_close(self.net.raw)
 }
 
 type DnsUdpGuard {
@@ -39,7 +38,7 @@ type DnsUdpGuard {
 }
 
 fn move DnsUdpGuard.close() Void! {
-	msstd_net_handle_close(self.sock)
+	msstd_net_handle_close(self.sock.raw)
 }
 
 type DnsTcpGuard {
@@ -47,7 +46,7 @@ type DnsTcpGuard {
 }
 
 fn move DnsTcpGuard.close() Void! {
-	msstd_net_handle_close(self.conn)
+	msstd_net_handle_close(self.conn.raw)
 }
 
 fn io_error(msg String) Error {
@@ -110,7 +109,7 @@ fn exchange_udp(
 
 	while true {
 		wire := msstd_net_datagram_receive(
-			udp.sock, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
+			udp.sock.raw, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
 		)?
 		if is_reply(wire.data, wire.address, server, id) { return ok(wire.data) }
 	}
@@ -140,7 +139,7 @@ fn exchange_tcp(
 	append_u16(framed, query.length())
 	framed.append_bytes(query)
 	msstd_net_connection_write_bytes(
-		tcp.conn, framed.build(), nanoseconds(remaining_ns(deadline))
+		tcp.conn.raw, framed.build(), nanoseconds(remaining_ns(deadline))
 	)?
 
 	head := read_exact(tcp.conn, 2, deadline)?
@@ -297,7 +296,7 @@ fn dns_resolve(
 
 	names := query_names(name, kind, config)
 	question := DnsQuestion(qtype: dns_type_of_kind(kind), kind: kind)
-	dns_net := DnsNetGuard(net: msstd_net_network())
+	dns_net := DnsNetGuard(net: net_network())
 	return query_all(dns_net.net, config.servers, names, question, deadline)
 }
 
@@ -339,7 +338,7 @@ fn limit_records(found List[DnsRecord], max_records UInt?) List[DnsRecord] {
 export fn net_resolve_dns(
 	name &String, kind DnsKind, max_records UInt?, timeout &Duration?, server &String?
 ) List[DnsRecord]! {
-	net := msstd_net_network()
+	net := net_network()
 	failure := request_error(net, name, kind)
 	if failure != null { return error(failure) }
 

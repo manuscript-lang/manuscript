@@ -55,7 +55,13 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 export fn fs_open_raw(
 	path &Bytes, mode OpenMode, exclusive Bool, permissions UInt
 ) NativeFile! {
-	return msstd_fs_open(path, open_code(mode, exclusive), permissions)
+	return ok(
+		NativeFile(
+			raw: msstd_fs_open(
+				path, open_code(mode, exclusive), permissions
+			)?
+		)
+	)
 }
 
 fn split_time(sec, ns Int) Timestamp {
@@ -119,7 +125,7 @@ export fn fs_stat(path &Bytes, follow Bool) FileInfo! {
 }
 
 export fn fs_file_stat(file &NativeFile) FileInfo! {
-	raw := msstd_fs_file_stat_raw(file)?
+	raw := msstd_fs_file_stat_raw(file.raw)?
 	base := bytes_basename(fs_file_name(file))
 	text := base.decode_utf8()
 	if text == null { return error(unsupported()) }
@@ -507,33 +513,35 @@ export fn fs_temporary_directory(pattern &String) String! {
 }
 
 export fn fs_file_chmod(file &NativeFile, mode UInt) Void! {
-	void msstd_fs_file_op(file, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
+	void msstd_fs_file_op(file.raw, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
 }
 
 export fn fs_file_chown(file &NativeFile, uid, gid Int) Void! {
-	void msstd_fs_file_op(file, FILE_OP_CHOWN, uid, gid)?
+	void msstd_fs_file_op(file.raw, FILE_OP_CHOWN, uid, gid)?
 }
 
 export fn fs_file_truncate(file &NativeFile, size UInt) Void! {
 	void msstd_fs_file_op(
-		file, FILE_OP_TRUNCATE, size.to_int() or OUT_OF_RANGE_OFFSET, 0
+		file.raw, FILE_OP_TRUNCATE, size.to_int() or OUT_OF_RANGE_OFFSET, 0
 	)?
 }
 
 export fn fs_file_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, FILE_OP_SYNC, 0, 0)?
+	void msstd_fs_file_op(file.raw, FILE_OP_SYNC, 0, 0)?
 }
 
 export fn fs_file_data_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, FILE_OP_DATA_SYNC, 0, 0)?
+	void msstd_fs_file_op(file.raw, FILE_OP_DATA_SYNC, 0, 0)?
 }
 
 export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Int! {
-	return msstd_fs_file_op(file, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0)
+	return msstd_fs_file_op(
+		file.raw, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0
+	)
 }
 
 export fn fs_file_unlock(file &NativeFile) Void! {
-	void msstd_fs_file_op(file, FILE_OP_UNLOCK, 0, 0)?
+	void msstd_fs_file_op(file.raw, FILE_OP_UNLOCK, 0, 0)?
 }
 
 export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes! {
@@ -550,7 +558,7 @@ export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes!
 }
 
 export fn fs_file_write_at(file &NativeFile, offset UInt, data &Bytes) Void! {
-	return msstd_fs_file_pwrite(file, offset, data, true)
+	return msstd_fs_file_pwrite(file.raw, offset, data, true)
 }
 
 // Whether the sizes cannot describe a vectored read.
@@ -602,14 +610,14 @@ export fn fs_file_write_vectors(
 ) Void! {
 	if buffers.is_empty() {
 		at := offset or 0
-		return msstd_fs_file_pwrite(file, at, empty_bytes(), offset != null)
+		return msstd_fs_file_pwrite(file.raw, at, empty_bytes(), offset != null)
 	}
 
 	var cur = offset
 
 	for buf in buffers {
 		at := cur or 0
-		msstd_fs_file_pwrite(file, at, buf, cur != null)?
+		msstd_fs_file_pwrite(file.raw, at, buf, cur != null)?
 		if cur != null { cur = at + buf.length() }
 	}
 }

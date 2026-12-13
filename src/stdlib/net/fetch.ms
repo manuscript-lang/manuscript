@@ -99,7 +99,7 @@ export opaque type Fetcher {
 fn Fetcher.fetch(
 	url &String, options &FetchOptions = FetchOptions()
 ) Promise[ClientResponse] {
-	native := msstd_http_client_share(self.client.native)
+	native := NativeHttpClient(raw: msstd_http_client_share(self.client.native.raw))
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(

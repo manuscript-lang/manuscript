@@ -21,7 +21,9 @@ export fn net_datagram_send(
 	port := parse_port(hp.port)
 	if ip == null or port == null { return error(invalid_input()) }
 
-	return msstd_net_datagram_send_ip(handle, data, ip_text(ip), port, ip.v6, timeout)
+	return msstd_net_datagram_send_ip(
+		handle.raw, data, ip_text(ip), port, ip.v6, timeout
+	)
 }
 
 export fn net_connect(
@@ -39,13 +41,17 @@ export fn net_connect(
 	port := parse_port(hp.port)
 	if port == null { return error(invalid_input()) }
 
-	return msstd_net_network_dial(net, hp.host, port, timeout)
+	return ok(
+		NativeHandle(
+			raw: msstd_net_network_dial(net.raw, hp.host, port, timeout)?
+		)
+	)
 }
 
 export fn net_connect_unix(
 	net &NativeNetwork, path &String, timeout &Duration?
 ) NativeHandle! {
-	return msstd_net_network_dial(net, path, -1, timeout)
+	return ok(NativeHandle(raw: msstd_net_network_dial(net.raw, path, -1, timeout)?))
 }
 
 type BindSpec {
@@ -87,20 +93,24 @@ fn bind_flags(v6, any_host, datagram Bool) UInt8 {
 
 export fn net_listen(net &NativeNetwork, address &String) NativeHandle! {
 	spec := parse_bind_target(net, address)?
-	return msstd_net_network_bind(
-		net, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false)
-	)
+	return ok(NativeHandle(
+		raw: msstd_net_network_bind(
+			net.raw, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false)
+		)?
+	))
 }
 
 export fn net_bind_datagram(net &NativeNetwork, address &String) NativeHandle! {
 	spec := parse_bind_target(net, address)?
-	return msstd_net_network_bind(
-		net, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true)
-	)
+	return ok(NativeHandle(
+		raw: msstd_net_network_bind(
+			net.raw, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true)
+		)?
+	))
 }
 
 export fn net_listen_unix(net &NativeNetwork, path &String) NativeHandle! {
-	return msstd_net_network_bind(net, path, -1, 0)
+	return ok(NativeHandle(raw: msstd_net_network_bind(net.raw, path, -1, 0)?))
 }
 
 export fn net_listen_plain(address &String) NativeHandle! {
@@ -109,12 +119,14 @@ export fn net_listen_plain(address &String) NativeHandle! {
 
 	port := parse_port(hp.port)
 	if port == null { return error(invalid_input()) }
-	if hp.host.is_empty() { return msstd_net_listen_ip("::", port, true, true) }
+	if hp.host.is_empty() {
+		return ok(NativeHandle(raw: msstd_net_listen_ip("::", port, true, true)?))
+	}
 
 	ip := ip_parse(hp.host.view_bytes())
 	if ip == null { return error(invalid_input()) }
 
-	return msstd_net_listen_ip(ip_text(ip), port, ip.v6, false)
+	return ok(NativeHandle(raw: msstd_net_listen_ip(ip_text(ip), port, ip.v6, false)?))
 }
 
 export fn net_lookup_family(
@@ -125,7 +137,7 @@ export fn net_lookup_family(
 		return error(invalid_input())
 	}
 
-	return msstd_net_network_lookup_sys(net, name, family, max_records, timeout)
+	return msstd_net_network_lookup_sys(net.raw, name, family, max_records, timeout)
 }
 
 // Whether `address` is an IP literal with a port, the form of a DNS server address.

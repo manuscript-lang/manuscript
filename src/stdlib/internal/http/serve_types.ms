@@ -6,12 +6,13 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_curl_transfer_free, ms_curl_transfer_head, ms_curl_transfer_read,
-	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_address_text,
-	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get, ms_serve_rt_conn_idle, ms_serve_rt_conn_slot,
-	ms_serve_rt_conn_write_ptr, ms_serve_slots_free, ms_serve_slots_new, ms_token_free,
-	ms_token_post, msrt_serve_slot_swap, msstd_curl_client_get,
-	msstd_curl_transfer_end from "@std/internal/abi/net.ms",
+	ms_http_client_free, ms_serve_int_to_ptr, ms_serve_realtime_seconds,
+	ms_serve_rt_address_text, ms_serve_rt_conn_consume, ms_serve_rt_conn_end,
+	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
+	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
+	ms_serve_rt_worker_free, ms_serve_slots_free, ms_serve_slots_new, ms_token_free,
+	ms_token_post, msrt_serve_slot_swap, msstd_curl_client_get, msstd_curl_transfer_end,
+	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
@@ -24,7 +25,15 @@ import (
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
 )
 
-export extern type NativeHttpClient
+export extern type NativeHttpClientRaw
+
+export type NativeHttpClient {
+	raw Ptr[NativeHttpClientRaw]?
+}
+
+fn move NativeHttpClient.drop() Void {
+	ms_http_client_free(self.raw)
+}
 
 export extern type NativeCurlTransferRaw
 
@@ -36,28 +45,50 @@ fn move NativeCurlTransfer.drop() Void {
 	ms_curl_transfer_free(self.raw)
 }
 
-export extern type NativeServing
+export extern type NativeServingRaw
+
+export type NativeServing {
+	raw Ptr[NativeServingRaw]?
+}
+
+fn move NativeServing.drop() Void {
+	ms_serve_rt_serving_free(self.raw)
+}
 
 export extern type NativeWorkerSpec
 
-export extern type NativeWorker
+export extern type NativeWorkerRaw
 
-export extern type NativeAccepted
+export type NativeWorker {
+	raw Ptr[NativeWorkerRaw]?
+}
+
+fn move NativeWorker.drop() Void {
+	ms_serve_rt_worker_free(self.raw)
+}
+
+export type NativeAccepted {
+	raw Int
+}
+
+fn move NativeAccepted.drop() Void {
+	if self.raw != 0 { msstd_net_pending_release(self.raw) }
+}
 
 export CLIENT_CLOSED Int := 0
 export CLIENT_DECOMPRESS Int := 1
 export CLIENT_MAX_REDIRECTS Int := 2
 
 export fn client_is_closed(c &NativeHttpClient) Bool {
-	return msstd_curl_client_get(c, CLIENT_CLOSED) != 0
+	return msstd_curl_client_get(c.raw, CLIENT_CLOSED) != 0
 }
 
 export fn client_decompress(c &NativeHttpClient) Bool {
-	return msstd_curl_client_get(c, CLIENT_DECOMPRESS) != 0
+	return msstd_curl_client_get(c.raw, CLIENT_DECOMPRESS) != 0
 }
 
 export fn client_max_redirects(c &NativeHttpClient) Int {
-	return msstd_curl_client_get(c, CLIENT_MAX_REDIRECTS)
+	return msstd_curl_client_get(c.raw, CLIENT_MAX_REDIRECTS)
 }
 
 // The raw response head, copied out of the transfer.
@@ -87,7 +118,9 @@ export fn curl_transfer_close(t &NativeCurlTransfer) Void {
 // ms: allow_effect ffi
 export fn serve_rt_address(serving &NativeServing) String {
 	return text_from_c(
-		(buf) => ms_serve_rt_address_text(serving, buf.pointer(), buf.length())
+		(
+			buf
+		) => ms_serve_rt_address_text(serving.raw, buf.pointer(), buf.length())
 	)
 }
 

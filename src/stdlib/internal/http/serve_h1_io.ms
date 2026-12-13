@@ -21,6 +21,7 @@ import (
 	serve_drain_peer, status_to_error, swap_dec, swap_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
+	NativeHandle from "@std/internal/net/net.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
@@ -333,7 +334,11 @@ fn close_hijacked(conn Ptr[ServeConn]) Void {
 	if not hij.is_ok() { return }
 
 	hc := hij.get()
-	if hc != null { msstd_net_handle_close(hc) }
+
+	if hc != null {
+		h := NativeHandle(raw: hc)
+		msstd_net_handle_close(h.raw)
+	}
 }
 
 // Drops the decoded body bytes nobody read.
