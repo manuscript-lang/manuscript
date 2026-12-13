@@ -1,17 +1,8 @@
-/* compiler/check/program.h: the checked program: symbols, module scopes and diagnostics.
- *
- * A MsCheckProgram holds every module the check reaches (the user's files and the bundled standard
- * modules). Modules are indexed in load order. A symbol is a module-level name: a type, a function or
- * constant, or a type alias. Each module has a scope mapping names to symbol ids, built by the declare pass
- * and extended by the import pass; a symbol id is an index into `symbols` and never changes.
- *
- * Ownership: the program owns its tables, its arena and its diagnostics. The syntax trees and the name table
- * are borrowed from the loader and must outlive the program. */
+/* compiler/check/program.h: checked program, symbols, module scopes, and diagnostics. */
 #ifndef MS_COMPILER_CHECK_PROGRAM_H
 #define MS_COMPILER_CHECK_PROGRAM_H
 
 #include <stdarg.h>
-
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/map.h"
@@ -25,106 +16,53 @@
 #include "compiler/syntax/ast.h"
 #include "compiler/syntax/lex.h"
 
-typedef uint32_t MsSymbolId; /* 0 is "no symbol" */
-
+typedef uint32_t MsSymbolId;
 typedef enum MsSymbolKind { MS_SYMBOL_TYPE, MS_SYMBOL_FN, MS_SYMBOL_ALIAS } MsSymbolKind;
-
-/* What a declaration binds to. */
-typedef enum MsNativeKind {
-  MS_NATIVE_SOURCE,  /* a source body */
-  MS_NATIVE_EXTERN,  /* an `extern fn`: a runtime symbol */
-  MS_NATIVE_BUILTIN  /* a bodiless standard declaration the compiler lowers */
-} MsNativeKind;
+typedef enum MsNativeKind { MS_NATIVE_SOURCE, MS_NATIVE_EXTERN, MS_NATIVE_BUILTIN } MsNativeKind;
 
 typedef struct MsSymbol {
-  MsName name;
-  MsName id; /* unique across the program */
+  MsName name, id;
   MsSymbolKind kind;
   MsNativeKind native;
   uint32_t module;
   bool exported;
-  MsTy ty;       /* MS_TY_NONE until its signature resolves */
-  uint32_t def;  /* MsDefs index of a nominal type, else 0 */
-  uint32_t var_at;    /* the declared type variables: a range of the program's symbol_vars */
-  uint32_t var_count;
-  uint8_t alias_state; /* an alias target: 0 not yet resolved, 1 resolving, 2 resolved */
+  MsTy ty;
+  uint32_t def, var_at, var_count;
+  uint8_t alias_state;
   const MsDecl *decl;
 } MsSymbol;
-
 MS_LIST_DEFINE(MsSymbolList, ms_symbol_list, MsSymbol)
 MS_MAP_DEFINE(MsScope, ms_scope, uint32_t, MsSymbolId, ms_hash_u32_key, ms_equal_u32_key)
 
-/* One loaded module: its tree, its file name and its scope of module-level names. */
 typedef struct MsModuleInfo {
-  MsName file; /* the name the file is reported under */
-  MsName id;   /* the name the bundled library knows the module by: `file`, or `@std/<name>` for a checkout copy of a bundled file */
+  MsName file, id;
   const MsModule *tree;
-  MsScope scope;      /* owned: name -> symbol id */
-  MsScope imports;    /* owned: imported name -> symbol id (0 when the import did not resolve) */
-  MsScope namespaces; /* owned: namespace import local name -> target module index + 1 (0 when unresolved) */
-  const int32_t *targets; /* borrowed from the graph: module index of each local import; NULL for std */
-  MsFacts facts;
-  MsFacts constant_scratch; /* node-indexed storage for typing module constants before the bodies run; allocated on first use, one per module */
-  MsSpan source; /* the text the tree was parsed from; borrowed */
-  struct MsSourceFile *source_file; /* borrowed from the graph, for the text's digest; NULL for a bundled module */
-  bool generated; /* the compiler wrote the module (an [embed] tree), so it may import `@std/internal/` */
-  bool missing;  /* a stand-in for a file that does not exist: its import is already reported */
-  const MsSpan *package_effects; /* program-arena copy of a fetched package's manifest effects */
+  MsScope scope, imports, namespaces;
+  const int32_t *targets;
+  MsFacts facts, constant_scratch;
+  MsSpan source;
+  struct MsSourceFile *source_file;
+  bool generated, missing, from_package;
+  const MsSpan *package_effects;
   size_t package_effect_count;
-  bool from_package; /* true for a fetched external package module (not a workspace member) */
-  uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
+  uint32_t symbols_from, symbols_to;
 } MsModuleInfo;
-
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)
 
-/* Whether `name` is bound by an import of a file that does not exist (an editor keeps checking past it): the import
- * is reported once, and the uses of the name are not more mistakes. */
 bool ms_check_imported_from_missing(const struct MsCheckProgram *program, uint32_t module, MsName name);
 
-/* A local the checker declared, in declaration order: what `ms map --view inspect` lists. */
-typedef struct MsLocalRecord {
-  uint32_t module;
-  MsName name;
-  MsTy ty;
-  MsPos pos;
-} MsLocalRecord;
-
+typedef struct MsLocalRecord { uint32_t module; MsName name; MsTy ty; MsPos pos; } MsLocalRecord;
 MS_LIST_DEFINE(MsLocalRecordList, ms_local_record_list, MsLocalRecord)
 
-/* A written type of a user module, as the resolver read it: the node id of the reference and its checked type. The
- * written name's site (`offset`, `name`, `alias`) is kept for the tools that index names; a record restored from the
- * module cache has none, so they check without that cache. */
-typedef struct MsTypeRefRecord {
-  uint32_t module;
-  MsNode node;
-  MsTy ty;
-  uint32_t offset;  /* where the type is written */
-  MsName name;      /* the name written there; MS_NAME_EMPTY for a function or array type */
-  MsSymbolId alias; /* the alias the name resolved through, else 0 */
-} MsTypeRefRecord;
-
+typedef struct MsTypeRefRecord { uint32_t module; MsNode node; MsTy ty; uint32_t offset; MsName name; MsSymbolId alias; } MsTypeRefRecord;
 MS_LIST_DEFINE(MsTypeRefRecordList, ms_type_ref_record_list, MsTypeRefRecord)
 
-/* A written generic type whose arguments await the bound check, which needs every method declared first. */
-typedef struct MsPendingBound {
-  uint32_t module;
-  MsPos pos;
-  MsTy ty;
-} MsPendingBound;
-
+typedef struct MsPendingBound { uint32_t module; MsPos pos; MsTy ty; } MsPendingBound;
 MS_LIST_DEFINE(MsPendingBoundList, ms_pending_bound_list, MsPendingBound)
 
-/* A type parameter's default awaiting the check that it meets the parameter's bounds. */
-typedef struct MsPendingDefault {
-  uint32_t module;
-  MsPos pos;
-  MsTy variable; /* the resolved default */
-  MsTy owner;    /* the type parameter */
-} MsPendingDefault;
-
+typedef struct MsPendingDefault { uint32_t module; MsPos pos; MsTy variable, owner; } MsPendingDefault;
 MS_LIST_DEFINE(MsPendingDefaultList, ms_pending_default_list, MsPendingDefault)
 
-/* What a report site passes: its diagnostic code. A site with no code of its own passes its phase's default. */
 typedef MsCode MsCheckPhase;
 #define MS_CHECK_RESOLUTION MS_CODE(2001, 0)
 #define MS_CHECK_TYPE MS_CODE(3000, 0)
@@ -136,241 +74,126 @@ typedef struct MsCheckDiag {
   uint32_t module;
   MsPos pos;
   MsCheckPhase phase;
-  MsString message; /* owned */
-  bool has_end;     /* the diagnostic spans [pos, end) */
+  MsString message;
+  bool has_end;
   MsPos end;
-  uint8_t stage;    /* an MsCheckStage */
-  bool has_fix;     /* an edit that repairs the diagnostic: replace [fix_pos, fix_end) with `fix_text` */
+  uint8_t stage;
+  bool has_fix;
   MsPos fix_pos, fix_end;
-  MsString fix_text; /* owned; empty without a fix */
+  MsString fix_text;
 } MsCheckDiag;
-
 MS_LIST_DEFINE(MsCheckDiagList, ms_check_diag_list, MsCheckDiag)
 
-/* A standard function or method whose body check.c set aside, until something reaches it. A declaration that has
- * no body but default values (a native function, a record type) is listed too, so reaching it reaches what they call. */
 typedef struct MsDeferredBody {
-  uint32_t module;
-  uint32_t node;      /* the function's or method's id */
-  MsDecl *decl;       /* the function, or the impl that holds the method */
-  MsMethod *method;   /* NULL for a function */
+  uint32_t module, node;
+  MsDecl *decl;
+  MsMethod *method;
   MsStmts body;
-  bool restored;
-  bool defaults_only; /* a native function, or a type, whose parameter or field defaults call functions: nothing to restore */
+  bool restored, defaults_only;
 } MsDeferredBody;
-
 MS_LIST_DEFINE(MsDeferredBodyList, ms_deferred_body_list, MsDeferredBody)
 
-/* Per name: the position + 1 of its innermost binding in a scope stack, 0 for none. A stack popped empty leaves every
- * entry 0 again, so the program keeps one such table for the next walk instead of clearing one the size of all names
- * per walk. */
 typedef struct MsNameIndex { uint32_t *at; size_t len; } MsNameIndex;
 
 typedef struct MsCheckProgram {
   MsArena arena;
-  MsNames *names; /* borrowed */
+  MsNames *names;
   MsTyTable types;
   MsDefs defs;
-  MsPropertyMemo properties; /* property queries in flight and answered */
-  MsMethodList methods; /* every module's methods, in declaration order */
-  MsMethodIndex method_index; /* methods by name and by declaring node, rebuilt as modules register theirs */
-  MsSymbolList symbols; /* index 0 is unused */
-  MsTyList symbol_vars; /* the type variables of every symbol, by range */
+  MsPropertyMemo properties;
+  MsMethodList methods;
+  MsMethodIndex method_index;
+  MsSymbolList symbols;
+  MsTyList symbol_vars;
   MsModuleList modules;
-  MsCheckDiagList diagnostics;
-  MsLocalRecordList bindings; /* every local, parameter and loop or match variable the bodies declared */
-  MsTypeRefRecordList type_refs; /* every written type of the user's modules, as resolved */
+  MsCheckDiagList diagnostics, ownership;
+  MsLocalRecordList bindings;
+  MsTypeRefRecordList type_refs;
   MsPendingBoundList pending_bounds;
-  MsCheckDiagList ownership; /* findings only the ownership pass reports, and only for a program that checked clean */
   MsPendingDefaultList pending_defaults;
-  uint8_t stage;       /* the MsCheckStage the driver is in; stamps what is reported next */
-  uint32_t serial; /* counter behind unique symbol ids */
-  const struct MsStdCache *std_cache; /* parsed bundled modules to reuse, or NULL: names then layer over its names */
-  bool all_std;   /* load every bundled standard module, not only the imported ones (`ms check --std`) */
-  bool lazy_std;  /* standard bodies are checked only once reached (check.c) */
+  uint8_t stage;
+  uint32_t serial, user_modules;
+  const struct MsStdCache *std_cache;
+  bool all_std, lazy_std;
   MsDeferredBodyList deferred_bodies;
-  MsMethodKeyList deferred_index; /* the deferred bodies by (module, node), sorted */
-  uint32_t user_modules; /* the first modules are the graph's; the rest are bundled standard modules */
-  /* ms_check_decl_symbol's table: per declaration node of each module (from `decl_base[module]`), its first symbol */
-  MsSymbolId *decl_symbols; /* owned */
-  uint32_t *decl_base;      /* owned: modules.len + 1 offsets into `decl_symbols` */
-  size_t decl_symbols_len, decl_modules_len; /* the symbol and module counts the table was built at */
-  MsScope prelude_types;  /* owned: prelude type name -> symbol id */
-  MsScope prelude_values; /* owned: prelude value/operator name (`print`, `ok_or`, `..`) -> symbol id */
-  MsNameIndex spare_names; /* owned: an all-zero name index for the next scope stack (ms_name_index_take) */
-  /* owned by ms_own_check while it runs, else NULL: answers the ownership check asks again and again (own.c). The
-   * declarations are final by then and type rows never change, so an answer holds for the whole check. */
+  MsMethodKeyList deferred_index;
+  MsSymbolId *decl_symbols;
+  uint32_t *decl_base;
+  size_t decl_symbols_len, decl_modules_len;
+  MsScope prelude_types, prelude_values;
+  MsNameIndex spare_names;
   struct MsOwnMemo *own_memo;
 } MsCheckProgram;
 
-/* The program's spare all-zero index, or an empty one while it is in use (nested walks). */
 MsNameIndex ms_name_index_take(MsCheckProgram *program);
-/* Gives an index back once every name it holds is popped (all entries 0); frees it when the program holds one. */
 void ms_name_index_give(MsCheckProgram *program, MsNameIndex *index);
-/* The entry of `name`, growing the index with zeros to reach it. */
 uint32_t *ms_name_index_slot(MsNameIndex *index, MsName name);
 
-/* Whether `module` is the program's own source, held to the rules for user code. A bundled module, and the checkout
- * copy of one an editor opens, follow the standard library's rules instead. */
-static inline bool ms_check_is_user_module(const MsCheckProgram *program, uint32_t module) {
-  return module < program->user_modules && program->modules.ptr[module].id == program->modules.ptr[module].file;
+static inline bool ms_check_is_user_module(const MsCheckProgram *p, uint32_t m) {
+  return m < p->user_modules && p->modules.ptr[m].id == p->modules.ptr[m].file;
 }
-
-/* Whether `decl` declares a C struct: an `extern type` with fields. It is a record whose fields C lays out in
- * declaration order, and it crosses an `extern fn` by value; an `extern type` without fields is an opaque C type. */
-static inline bool ms_check_decl_is_c_struct(const MsDecl *decl) {
-  return decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.external &&
-         (decl->u.type.fields.len != 0 || decl->u.type.is_union);
+static inline bool ms_check_decl_is_c_struct(const MsDecl *d) {
+  return d != NULL && d->kind == MS_D_TYPE && d->u.type.external && (d->u.type.fields.len != 0 || d->u.type.is_union);
 }
 
 void ms_check_program_init(MsCheckProgram *program, MsNames *names);
 void ms_check_program_free(MsCheckProgram *program);
-
-/* The first symbol declared by node `node` of `module`, or 0. One flat table by (module, node) answers it: symbols
- * added since the last call are indexed then, and a new module lays the table out again. One pass over the symbols,
- * not one per lookup. */
 MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32_t node);
-
-/* Adds a module and returns its index. */
 uint32_t ms_check_add_module(MsCheckProgram *program, MsName file, const MsModule *tree);
-
-/* Records a diagnostic at `pos` of `module`. */
-void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
-                     MsString message);
+void ms_check_report(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, MsString message);
 typedef bool (*MsCheckFmtExt)(MsStrBuild *out, const MsCheckProgram *program, char verb, va_list *ap);
-/* Appends formatted diagnostic text (%s, %S, %N, %T, %u, %d, %zu, %llu, %%). A %S argument is read by address:
- * ms_check_appendf and ms_check_reportf are macros over MS_FMT_ARGS (base/message.h), because clang on Windows arm64
- * miscompiles a 16-byte MsSpan passed through `...` (#6274). */
-void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt,
-                         va_list *ap);
+void ms_check_appendf_va(const MsCheckProgram *program, MsStrBuild *out, MsCheckFmtExt ext, const char *fmt, va_list *ap);
 void ms_check_appendf_(const MsCheckProgram *program, MsStrBuild *out, const char *fmt, ...);
 #define ms_check_appendf(program, out, ...) ms_check_appendf_((program), (out), MS_FMT_ARGS(__VA_ARGS__))
-void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase,
-                      const char *fmt, ...);
-#define ms_check_reportf(program, module, pos, phase, ...) \
-  ms_check_reportf_((program), (module), (pos), (phase), MS_FMT_ARGS(__VA_ARGS__))
-
-/* Gives the last diagnostic the end of its range. */
+void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCheckPhase phase, const char *fmt, ...);
+#define ms_check_reportf(program, module, pos, phase, ...) ms_check_reportf_((program), (module), (pos), (phase), MS_FMT_ARGS(__VA_ARGS__))
 void ms_check_attach_end(MsCheckProgram *program, MsPos end);
-
-/* Attaches a repairing edit to the last diagnostic: replace [pos, end) with `replacement` (taken). */
 void ms_check_attach_fix(MsCheckProgram *program, MsPos pos, MsPos end, MsString replacement);
 
-typedef struct MsVarFix {
-  MsPos pos, end;
-  MsString replacement; /* owned */
-} MsVarFix;
-
-/* Rewrites `name := v` / `name: T := v` at `decl` into `var` form (`x: T` gains `var`), or returns false. */
+typedef struct MsVarFix { MsPos pos, end; MsString replacement; } MsVarFix;
 bool ms_var_fix(MsSpan source, MsPos decl, MsVarFix *fix);
 
-/* Declares a module's own types, functions, constants and aliases in its scope (a duplicate name is a
- * resolution diagnostic). Impl and test declarations declare nothing. */
 void ms_check_declare(MsCheckProgram *program, uint32_t module);
-
-/* Indexes prelude types and core/collections functions once every module is declared. */
 void ms_check_index_prelude(MsCheckProgram *program);
-
-/* The type parameters a declaration writes (none for a constant, an impl or a test). */
 MsTypeParams ms_check_decl_type_params(const MsDecl *decl);
-
-/* A fresh name for a symbol or variable, unique across the program (`<prefix><serial>`). */
 MsName ms_check_unique_id(MsCheckProgram *program, const char *prefix);
-
-/* A fresh type variable for `param`, a type parameter written in `module`. */
 MsTy ms_check_param_variable(MsCheckProgram *program, uint32_t module, const MsTypeParam *param);
-
-/* Gives each type-like and generic declaration of `module` its type variables, and a nominal type that
- * carries them as arguments. */
 void ms_check_type_variables(MsCheckProgram *program, uint32_t module);
-
-/* Whether a type parameter may not take `name`: it is a primitive or one of the reserved prelude interfaces. */
 bool ms_check_intrinsic_type_param(const MsCheckProgram *program, MsName name);
-
-/* Reports a type parameter that repeats a name or takes an intrinsic one. */
 void ms_check_report_type_param(MsCheckProgram *program, uint32_t module, const MsTypeParam *param);
-
-/* Resolves the bounds and defaults of the module's type variables, then the signatures of its types and
- * functions into checked types. Unknown type names are reported for the program's own modules. */
-/* Resolves the aliases `module` declares. Run it for every module before any module's signatures: a signature may name an
- * alias another module declares, whose target must be known by then. */
 void ms_check_aliases(MsCheckProgram *program, uint32_t module);
 void ms_check_signatures(MsCheckProgram *program, uint32_t module);
-
-/* Loads every bundled standard module the program's modules import, transitively, as further modules. */
 void ms_check_load_std(MsCheckProgram *program);
-
-/* Whether `path` names a bundled module (`@std/<name>`); *name is what follows the prefix. */
 bool ms_check_std_path(MsSpan path, MsSpan *name);
-
-/* Rejects declarations whose recursive generic applications change their type arguments. */
 void ms_check_finite_types(MsCheckProgram *program);
-/* The same for generic functions and types followed through the calls in their bodies; runs after the bodies. */
 void ms_check_finite_functions(MsCheckProgram *program);
-
-/* Explains the imports of `module` that name nothing usable, and the redundant prelude imports. */
 void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan source);
 
-/* The edit that deletes import `index` of `tree`: replace [pos, end) with `text` (comments the edit keeps; the caller
- * releases it). `removed`, when not NULL, marks the other imports the same fix deletes, so a clause or statement left
- * with no import is deleted whole. `tokens` are the lexed `source`. */
 typedef struct MsImportFix { MsPos pos, end; MsString text; } MsImportFix;
-bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, const MsToken *tokens, size_t count,
-                         const bool *removed, MsImportFix *fix);
-
-/* Binds each import of `module` to the exported symbol it names (declare must have run on every module). */
-
-/* Whether `module` is one of the bundled modules whose prelude names every module sees without an import. */
+bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, const MsToken *tokens, size_t count, const bool *removed, MsImportFix *fix);
 bool ms_check_is_prelude_module(const MsCheckProgram *program, uint32_t module);
-
-/* Whether `name` declared in the bundled module `file` (`@std/core.ms`) is a prelude name. */
 bool ms_check_is_prelude_declaration(MsSpan file, MsSpan name);
-/* Whether `symbol` is a prelude declaration, which every module sees under its own name. */
 bool ms_check_is_prelude_symbol(const MsCheckProgram *program, const MsSymbol *symbol);
-
 void ms_check_bind_imports(MsCheckProgram *program, uint32_t module);
 bool ms_check_namespace_target(const MsCheckProgram *program, uint32_t module, MsName local, uint32_t *target);
 MsSymbolId ms_check_namespace_symbol(const MsCheckProgram *program, uint32_t target, MsName name);
 
-
-
-/* Options controlling how bundled standard modules are loaded and checked during ms_check_graph_with. */
-typedef struct MsCheckOptions {
-  bool lazy_std;                  /* defer checking bundled standard bodies not reached by user code */
-  bool all_std;                   /* eagerly check every bundled standard module */
-  const struct MsStdCache *cache; /* reuse parsed standard modules; names must be layered over cache's names */
-} MsCheckOptions;
-
-/* The entry point of the checker: checks every module of `graph` in order and leaves the diagnostics in
- * `program` (resolution and type phases, in the order the oracle reports them). `graph` and `names` must
- * outlive `program`. A program is accepted only when `program->diagnostics` is empty. */
-void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph,
-                         const MsCheckOptions *options);
-
-/* The built-in primitive type for `builtin`. */
+typedef struct MsCheckOptions { bool lazy_std, all_std; const struct MsStdCache *cache; } MsCheckOptions;
+void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph *graph, const MsCheckOptions *options);
 MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin);
 
-/* How a statement leaves: control falls through to the next one, a `break` of the enclosing loop is reachable in it,
- * or (`unsure`, with `falls`) it holds a call that did not check, so it may not return. The fallthrough check and the
- * unreachable-statement lint both read this. */
 typedef struct MsFlow { bool falls, breaks, unsure; } MsFlow;
 MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt);
 
-/* ---- bundled std parse cache ---- */
 typedef struct MsStdCache MsStdCache;
 MS_NODISCARD MsStdCache *ms_std_cache_new(void);
 void ms_std_cache_free(MsStdCache *cache);
 const MsNames *ms_std_cache_names(const MsStdCache *cache);
 const MsModule *ms_std_cache_tree(const MsStdCache *cache, MsName file);
 
-/* ---- comment effect directives (`// ms: effect NAME`, `// ms: allow_effect PATTERN`) ---- */
 typedef struct MsDirectiveBad { MsPos pos; MsSpan text; } MsDirectiveBad;
 MS_LIST_DEFINE(MsDirectiveBadList, ms_directive_bad_list, MsDirectiveBad)
-typedef struct MsDirectives {
-  MsSpanList declared, allow;
-  MsDirectiveBadList bad;
-  bool has_allow;
-} MsDirectives;
+typedef struct MsDirectives { MsSpanList declared, allow; MsDirectiveBadList bad; bool has_allow; } MsDirectives;
 void ms_directives_free(MsDirectives *directives);
 MsDirectives ms_directives_header(MsSpan source);
 uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count);

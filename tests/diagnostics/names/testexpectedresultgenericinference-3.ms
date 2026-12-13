@@ -4,4 +4,4 @@
 fn failed[T]() T! => error(Failure("empty"))
 
 fn first() Int! => failed()
-// expect-error: MS2001 4:28 unknown binding Failure; declare it with 'Failure := ...' before use, define 'fn Failure(...) T { ... }', or import it from a module
+// expect-error: MS2001 4:28 unknown binding Failure

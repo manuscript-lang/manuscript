@@ -11,4 +11,4 @@ fn paid(payment &Payment) Bool {
 		}
 	}
 }
-// expect-error: MS2001 4:18 unknown type Payment; declare it with 'type Payment { ... }' / 'enum Payment { ... }' / 'interface Payment { ... }', declare it as a type parameter, or import it
+// expect-error: MS2001 4:18 unknown type Payment

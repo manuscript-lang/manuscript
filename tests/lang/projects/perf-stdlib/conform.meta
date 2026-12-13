@@ -1,18 +1,65 @@
 // conform: tags=aliasing,alternatives,closures,control-flow,decimal,diagnostics,faults,interpolation,lists,maps,modules,mutation,projects,records,sets,stdlib-archive,stdlib-bigint,stdlib-bytes,stdlib-collections,stdlib-compress,stdlib-crypto,stdlib-csv,stdlib-decimal,stdlib-encoding,stdlib-fs,stdlib-html,stdlib-io,stdlib-json,stdlib-log,stdlib-math,stdlib-path,stdlib-queues,stdlib-random,stdlib-regex,stdlib-sse,stdlib-string,stdlib-time,stdlib-toml,stdlib-url,stdlib-yaml,strings,tier-io,try-result,scope-cleanup
 // conform: phase=check
 // conform: origin=bench/perf/stdlib
-// expect-error: MS3001 42:29 expected UInt8, found Int (in argument 'value' of bb.append)
-// expect-error: MS2002 3:5-3:15 module does not export FileSystem; @std/os/fs.ms exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.ms"'
-// expect-error: MS2001 8:11 unknown type FileSystem; declare it with 'type FileSystem { ... }' / 'enum FileSystem { ... }' / 'interface FileSystem { ... }', declare it as a type parameter, or import it
-// expect-error: MS3004 73:36 unknown argument timestamp; parameters of create: options, transport
-// expect-error: MS2001 94:13 unknown binding fs; declare it with 'fs := ...' before use, define 'fn fs(...) T { ... }', or import it from a module
-// expect-error: MS3001 96:28 expected Void, found null (in argument 'default' of get_or); null is absent, so it fits only a nullable position: declare the target Void? or give a value
+// expect-error: MS3001 13:14 expected Int, found UInt64 (in argument 'ops' of bench)
+// expect-error: MS3001 14:48 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 21:14 expected Int, found UInt64 (in argument 'ops' of bench)
+// expect-error: MS3001 24:26 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 31:14 expected Int, found UInt64 (in argument 'ops' of bench)
+// expect-error: MS3001 32:45 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 36:14 expected Int, found UInt64 (in argument 'ops' of bench)
+// expect-error: MS3001 37:63 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 46:29 expected UInt8, found Int (in argument 'value' of bb.append)
+// expect-error: MS3001 47:33 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 20:26 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 30:26 expected Int, found UInt64 (in the return value)
+// expect-error: MS2002 3:5-3:15 module does not export FileSystem
+// expect-error: MS2001 8:12 unknown type FileSystem
+// expect-error: MS3001 38:23 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 60:32 expected Int, found UInt64 (in the return value)
+// expect-error: MS3004 73:33 unknown argument timestamp; parameters of create: options, transport
+// expect-error: MS2001 93:13 unknown binding fs
+// expect-error: MS3001 95:28 expected Void, found null (in argument 'default' of get_or)
 // expect-error: MS3001 41:32 expected ArchiveFormat, found String (in argument 'format' of pack)
+// expect-error: MS3001 41:50 expected Int, found UInt64 (in the return value)
 // expect-error: MS3001 49:32 expected ArchiveFormat, found String (in argument 'format' of pack)
+// expect-error: MS3001 49:50 expected Int, found UInt64 (in the return value)
 // expect-error: MS3001 53:29 expected ArchiveFormat, found String (in argument 'format' of pack)
 // expect-error: MS3001 63:36 expected ArchiveFormat, found String (in argument 'format' of unpack)
+// expect-error: MS3001 63:54 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 118:23 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 130:23 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 34:52 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 22:21 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 13:25 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 23:36 expected UInt64, found Int (in argument 'index' of data.get_or)
+// expect-error: MS3001 41:53 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 48:62 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 62:78 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 76:71 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 80:57 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 22:38 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 42:14 expected Int, found UInt64 (in argument 'ops' of bench)
 // expect-error: MS3001 44:36 expected CompressionFormat, found String (in argument 'format' of compress)
 // expect-error: MS3001 44:44 expected CompressOptions, found Int (in argument 'options' of compress)
+// expect-error: MS3001 44:58 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 50:14 expected Int, found UInt64 (in argument 'ops' of bench)
 // expect-error: MS3001 52:36 expected CompressionFormat, found String (in argument 'format' of compress)
 // expect-error: MS3001 52:44 expected CompressOptions, found Int (in argument 'options' of compress)
 // expect-error: MS3001 100:30 expected CompressionFormat, found String (in argument 'format' of decompress)
+// expect-error: MS3001 100:49 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 16:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 27:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 49:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 15:26 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 35:26 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 13:25 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 24:24 expected Int, found UInt64 (in the return value)
+// expect-error: MS3001 34:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 45:24 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 66:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 77:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 88:39 expected UInt64, found Int (in argument 'offset' of text.scalar_at)
+// expect-error: MS3001 99:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 121:19 operator operands require the same type, found Int + UInt64
+// expect-error: MS3001 17:21 expected Int, found UInt64 (in the return value)

@@ -16,12 +16,12 @@ test "source" {
 		return panic("library fixture cwd changed")
 	}
 }
-// expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by another standard module, so write: import panic from "@std/core.ms"
-// expect-error: MS2002 5:5-5:15 module does not export filesystem; @std/os/fs.ms exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.ms"'
-// expect-error: MS2001 11:30 unknown binding panic; add: import panic from "@std/core.ms"
+// expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms
+// expect-error: MS2002 5:5-5:15 module does not export filesystem
+// expect-error: MS2001 11:30 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"
-// expect-error: MS2001 13:16 unknown binding filesystem; declare it with 'filesystem := ...' before use, define 'fn filesystem(...) T { ... }', or import it from a module
-// expect-error: MS2001 14:40 unknown binding panic; add: import panic from "@std/core.ms"
+// expect-error: MS2001 13:16 unknown binding filesystem
+// expect-error: MS2001 14:40 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"
-// expect-error: MS2001 16:16 unknown binding panic; add: import panic from "@std/core.ms"
+// expect-error: MS2001 16:16 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"

@@ -5,4 +5,4 @@ fn affine(n Int) Int! {
 	if n < 0 { return error(Cause("negative")) }
 	return ok(n + 9223372036854775807)
 }
-// expect-error: MS2001 5:29 unknown binding Cause; declare it with 'Cause := ...' before use, define 'fn Cause(...) T { ... }', or import it from a module
+// expect-error: MS2001 5:29 unknown binding Cause

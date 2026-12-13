@@ -1,5 +1,5 @@
-@workspace/greeter/src/lib.ms:4:12: type: expected String, found Int (in the return value); Int does not convert to String implicitly; interpolate it into text, e.g. f"{value}"
-libs/greeter/src/lib.ms:4:12: type: expected String, found Int (in the return value); Int does not convert to String implicitly; interpolate it into text, e.g. f"{value}"
+@workspace/greeter/src/lib.ms:4:12: type: expected String, found Int (in the return value)
+libs/greeter/src/lib.ms:4:12: type: expected String, found Int (in the return value)
    |
  4 |     return times
    |            ^

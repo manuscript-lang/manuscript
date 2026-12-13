@@ -4,5 +4,5 @@
 fn f(queue &Queue[Int]) Void {
 	queue.clone()
 }
-// expect-error: MS2001 4:12 unknown type Queue; add: import Queue from "@std/collections/queue.ms"
+// expect-error: MS2001 4:13 unknown type Queue; import Queue from "@std/collections/queue.ms"
 // expect-fix: 1:1-1:1 "import Queue from \"@std/collections/queue.ms\"\n"

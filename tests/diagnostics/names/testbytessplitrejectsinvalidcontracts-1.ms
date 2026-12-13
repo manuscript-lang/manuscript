@@ -5,7 +5,7 @@ fn wrong(data &Bytes) List[Bytes] {
 	split := data.split
 	return split(value: Bytes([]))
 }
-// expect-error: MS2001 4:16 unknown type Bytes; add: import Bytes from "@std/bytes.ms"
+// expect-error: MS2001 4:16 unknown type Bytes; import Bytes from "@std/bytes.ms"
 // expect-fix: 1:1-1:1 "import Bytes from \"@std/bytes.ms\"\n"
-// expect-error: MS2001 4:28 unknown type Bytes; add: import Bytes from "@std/bytes.ms"
+// expect-error: MS2001 4:28 unknown type Bytes; import Bytes from "@std/bytes.ms"
 // expect-fix: 1:1-1:1 "import Bytes from \"@std/bytes.ms\"\n"

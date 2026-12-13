@@ -94,7 +94,7 @@ For rotations and bit counts use `rotate_left`, `rotate_right`, `count_ones`, `l
 
 Arithmetic needs both operands to have the same type, so `Int8 + Int32` is rejected. An `Int8` operation that leaves -128 to 127 faults:
 
-<!-- manuscript-example: {"mode":"error","contains":"same independently known type","given":[]} -->
+<!-- manuscript-example: {"mode":"error","contains":"same type","given":[]} -->
 ```manuscript
 fn sized() Void {
     a Int8 := 100

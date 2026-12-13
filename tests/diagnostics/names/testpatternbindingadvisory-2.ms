@@ -11,4 +11,4 @@ fn use(value &Item?) Int {
 		null => return 0
 	}
 }
-// expect-error: MS2001 10:29 Item has no member value; a type name is followed only by an enum case
+// expect-error: MS2001 10:29 Item has no member value

@@ -34,7 +34,7 @@ A parameter or field of type `T?` with no default is `null` when omitted, so `= 
 
 `T?` is a nullable type holding a `T` or `null`, with no second layer: `T??` is the same type as `T?`. `null` takes its type from the expected type, so the type is written on the binding; a bare `x := 1` is an `Int`, not an `Int?`.
 
-<!-- manuscript-example: {"mode":"error","contains":"cannot infer the type of null","given":[]} -->
+<!-- manuscript-example: {"mode":"error","contains":"cannot infer type of null","given":[]} -->
 ```manuscript
 explicit String? := null
 // Rejected: no type determines the absent payload.

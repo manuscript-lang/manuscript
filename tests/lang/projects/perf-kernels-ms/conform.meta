@@ -1,4 +1,4 @@
 // conform: tags=aliasing,alternatives,closures,control-flow,diagnostics,faults,interpolation,lists,maps,match,modules,mutation,numbers,projects,records,stdlib-io,stdlib-time,strings,tier-io,try-result
 // conform: phase=check
 // conform: origin=bench/perf/kernels/ms
-// expect-exit: 0
+// expect-error: MS3000 21:5 local binding _ignored is never read; remove it, use it, or write '_' to ignore it

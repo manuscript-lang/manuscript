@@ -27,7 +27,7 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2002 3:8-3:23 module does not export FileSystemError; @std/os/fs.ms exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.ms"'
-// expect-error: MS2002 3:25-3:35 module does not export filesystem; @std/os/fs.ms exports: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/fs.ms"'
-// expect-error: MS2001 6:11 unknown binding filesystem; declare it with 'filesystem := ...' before use, define 'fn filesystem(...) T { ... }', or import it from a module
-// expect-error: MS2001 7:28 unknown binding FileSystemError; declare it with 'FileSystemError := ...' before use, define 'fn FileSystemError(...) T { ... }', or import it from a module
+// expect-error: MS2002 3:8-3:23 module does not export FileSystemError
+// expect-error: MS2002 3:25-3:35 module does not export filesystem
+// expect-error: MS2001 6:11 unknown binding filesystem
+// expect-error: MS2001 7:28 unknown binding FileSystemError

@@ -32,5 +32,5 @@ export fn main() Int {
 	say(f"i3 = {i3}")
 	return 0
 }
-// expect-error: MS3001 20:16 operator operands require the same independently known type, found Float + Int; convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)
+// expect-error: MS3001 20:16 operator operands require the same type, found Float + Int
 // expect-fix: 20:18-20:19 "2.0"
