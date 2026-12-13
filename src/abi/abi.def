@@ -1,0 +1,177 @@
+# Single source of truth for shared C <-> Manuscript ABI structs, enums, and opaque handles.
+# Regenerate `src/abi/abi.h` and `src/stdlib/internal/abi/types.ms` with:
+#   ms run tools/abi-gen.ms
+# Verify they match with:
+#   ms run tools/abi-gen.ms -- --check
+
+struct MsBuf
+  ptr ptr_u8
+  len u64
+  cap u64
+end
+
+struct MsFsEvent
+  path ptr_u8 path_ptr
+  path_len u64
+  path_cap u64
+  kind i64
+end
+
+struct MsHostMetrics
+  total_memory u64
+  free_memory u64
+  available_memory u64
+  uptime_nanos i64
+  load_1 f64
+  load_5 f64
+  load_15 f64
+  available_parallelism u64
+end
+
+struct MsCpuRow
+  model string
+  speed_mhz i64
+  user i64
+  nice i64
+  system i64
+  idle i64
+  irq i64
+end
+
+struct MsIfRow
+  name string
+  address string
+  netmask string
+  family i64
+  mac string
+  internal bool
+  scope_id i64
+end
+
+struct MsFsDirEntry
+  name bytes
+  kind i64
+end
+
+struct MsUserRow
+  username string
+  uid i64
+  gid i64
+  home string
+  shell string
+end
+
+struct MsFsStatRaw
+  size i64_uint
+  mode i64_uint
+  block_size i64_uint
+  blocks i64_uint
+  rdev i64_uint
+  device i64_uint
+  inode i64_uint
+  links i64_uint
+  uid i64_uint
+  gid i64_uint
+  m_sec i64
+  m_ns i64
+  a_sec i64
+  a_ns i64
+  c_sec i64
+  c_ns i64
+  b_sec i64
+  b_ns i64
+  created_present i64
+end
+
+struct MsRegexFailure
+  code i64
+  offset i64
+  message string
+end
+
+struct MsH2Event
+  kind i64
+  stream_id i64
+  end_stream i64
+  oversized i64
+  error_code i64
+end
+
+struct MsH2Field
+  name bytes
+  value bytes
+end
+
+struct MsTlsInfo
+  version i64
+  cipher_suite i64
+  alpn string
+  certs list_bytes
+  verified i64
+end
+
+struct MsDnEntry
+  oid string
+  value bytes
+end
+
+struct MsCertInfo
+  subject list_dn
+  issuer list_dn
+  dns_names list_string
+  not_before i64
+  not_after i64
+end
+
+enum MsZlibFormat MS_ZLIB_ ZLIB_
+  GZIP 0
+  ZLIB 1
+  DEFLATE 2
+end
+
+enum MsZlibFlush MS_ZLIB_ ZLIB_
+  PUSH 0
+  SYNC 1
+  FINISH 2
+end
+
+enum MsHashAlg MS_HASH_ HASH_ count MS_HASH_COUNT
+  MD5 0
+  SHA1 1
+  SHA224 2
+  SHA256 3
+  SHA384 4
+  SHA512 5
+  SHA3_256 6
+  SHA3_384 7
+  SHA3_512 8
+end
+
+enum MsPkScheme MS_PK_ PK_
+  ECDSA 0
+  RSA_PKCS1 1
+  RSA_PSS 2
+end
+
+enum MsCurve MS_CURVE_ CURVE_
+  P256 0
+  P384 1
+  P521 2
+  X25519 3
+end
+
+enum MsAesMode MS_AES_ AES_
+  GCM 0
+  CTR 1
+  CBC 2
+end
+
+opaque ZlibEncoder
+opaque ZlibDecoder
+opaque Bignum
+opaque BnCtx
+opaque CryptoHasher
+opaque TlsCtx
+opaque H2Session c_fwd
+opaque RegexOwner
+opaque RegexScratch

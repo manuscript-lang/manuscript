@@ -6,8 +6,18 @@
 #include "base/alloc.h"
 
 void ms_err_set(MsErr *err, MsString text) {
-  const MsSpan span = ms_string_span(&text);
   *err = (MsErr){0};
+  if ((text.tagged >> MS_STRING_TAG_SHIFT) == 0) {
+    const size_t len = ms_string_length(&text);
+    if (len > 0) {
+      err->text = text.owned;
+      err->len = len;
+      return;
+    }
+    ms_string_release(&text);
+    return;
+  }
+  const MsSpan span = ms_string_span(&text);
   if (span.len > 0) {
     err->text = ms_alloc(span.len);
     memcpy(err->text, span.ptr, span.len);

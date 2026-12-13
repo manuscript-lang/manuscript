@@ -1,16 +1,6 @@
+// Generated from src/abi/abi.def by `ms run tools/abi-gen.ms`. Do not edit by hand.
+
 import Bytes from "@std/bytes.ms"
-
-export type MsString {
-	low, tagged UInt
-}
-
-export type MsList {
-	ptr, len, cap UInt
-}
-
-export type MsMap {
-	slots, index, len, used, cap, mask UInt
-}
 
 export type MsBuf {
 	ptr, len, cap UInt
@@ -19,16 +9,6 @@ export type MsBuf {
 export type MsFsEvent {
 	path_ptr, path_len, path_cap UInt
 	kind Int
-}
-
-export type MsFsDirEntry {
-	name Bytes
-	kind Int
-}
-
-export type MsFsStatRaw {
-	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid UInt
-	m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
 }
 
 export type MsHostMetrics {
@@ -51,35 +31,26 @@ export type MsIfRow {
 	scope_id Int
 }
 
+export type MsFsDirEntry {
+	name Bytes
+	kind Int
+}
+
 export type MsUserRow {
 	username String
 	uid, gid Int
 	home, shell String
 }
 
+export type MsFsStatRaw {
+	size, mode, block_size, blocks, rdev, device, inode, links, uid, gid UInt
+	m_sec, m_ns, a_sec, a_ns, c_sec, c_ns, b_sec, b_ns, created_present Int
+}
+
 export type MsRegexFailure {
 	code, offset Int
 	message String
 }
-
-// The zlib shim (runtime/std/zlib.c): an encoder and a decoder are opaque handles, and
-// a format and a flush mode are plain integers (`MsZlibFormat`, `MsZlibFlush` in
-// abi/abi.h).
-export extern type ZlibEncoder
-
-export extern type ZlibDecoder
-
-export ZLIB_GZIP := 0
-export ZLIB_ZLIB := 1
-export ZLIB_DEFLATE := 2
-export ZLIB_PUSH := 0
-export ZLIB_SYNC := 1
-export ZLIB_FINISH := 2
-
-// OpenSSL's BIGNUM and BN_CTX.
-export extern type Bignum
-
-export extern type BnCtx
 
 export type MsH2Event {
 	kind, stream_id, end_stream, oversized, error_code Int
@@ -88,37 +59,6 @@ export type MsH2Event {
 export type MsH2Field {
 	name, value Bytes
 }
-
-// The crypto shim (runtime/std/crypto.c): a streaming hasher is an opaque handle, and a
-// hash algorithm and an AES mode are plain integers (`MsHashAlg`, `MsAesMode` in
-// abi/abi.h).
-export extern type CryptoHasher
-
-export HASH_MD5 := 0
-export HASH_SHA1 := 1
-export HASH_SHA224 := 2
-export HASH_SHA256 := 3
-export HASH_SHA384 := 4
-export HASH_SHA512 := 5
-export HASH_SHA3_256 := 6
-export HASH_SHA3_384 := 7
-export HASH_SHA3_512 := 8
-export AES_GCM := 0
-export AES_CTR := 1
-export AES_CBC := 2
-// The public-key shim (runtime/std/crypto_pk.c): keys are DER `Bytes`, and a signature
-// scheme and a curve are plain integers (`MsPkScheme`, `MsCurve` in abi/abi.h).
-export PK_ECDSA := 0
-export PK_RSA_PKCS1 := 1
-export PK_RSA_PSS := 2
-export CURVE_P256 := 0
-export CURVE_P384 := 1
-export CURVE_P521 := 2
-export CURVE_X25519 := 3
-
-// The TLS shim (runtime/std/tls.c): a context is a `Ptr[TlsCtx]`, and the connection
-// and certificate facts come back in these rows.
-export extern type TlsCtx
 
 export type MsTlsInfo {
 	version, cipher_suite Int
@@ -137,6 +77,44 @@ export type MsCertInfo {
 	dns_names List[String]
 	not_before, not_after Int
 }
+
+export ZLIB_GZIP := 0
+export ZLIB_ZLIB := 1
+export ZLIB_DEFLATE := 2
+export ZLIB_PUSH := 0
+export ZLIB_SYNC := 1
+export ZLIB_FINISH := 2
+export HASH_MD5 := 0
+export HASH_SHA1 := 1
+export HASH_SHA224 := 2
+export HASH_SHA256 := 3
+export HASH_SHA384 := 4
+export HASH_SHA512 := 5
+export HASH_SHA3_256 := 6
+export HASH_SHA3_384 := 7
+export HASH_SHA3_512 := 8
+export PK_ECDSA := 0
+export PK_RSA_PKCS1 := 1
+export PK_RSA_PSS := 2
+export CURVE_P256 := 0
+export CURVE_P384 := 1
+export CURVE_P521 := 2
+export CURVE_X25519 := 3
+export AES_GCM := 0
+export AES_CTR := 1
+export AES_CBC := 2
+
+export extern type ZlibEncoder
+
+export extern type ZlibDecoder
+
+export extern type Bignum
+
+export extern type BnCtx
+
+export extern type CryptoHasher
+
+export extern type TlsCtx
 
 export extern type H2Session
 
