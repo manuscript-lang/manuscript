@@ -93,18 +93,15 @@ export fn each_cell(
 // Delimiter: one ASCII scalar other than quote, CR, LF or NUL. Line ending: LF or CRLF.
 fn check_options(options &CsvOptions) Void! {
 	scalars := options.delimiter.scalar_values()
-	if scalars.length() != 1 {
-		return error(Error("CSV: invalid input", kind: "EINVAL"))
-	}
-
-	delimiter := scalars[0]
-	if (
-		delimiter == 0 or delimiter >= 128 or delimiter == 34 or delimiter == 13
-		or delimiter == 10
-	) {
-		return error(Error("CSV: invalid input", kind: "EINVAL"))
-	}
-	if options.line_ending != "\n" and options.line_ending != "\r\n" {
+	bad_delimiter := (
+		scalars.length() != 1
+		or (
+			scalars[0] == 0 or scalars[0] >= 128 or scalars[0] == 34 or scalars[0] == 13
+			or scalars[0] == 10
+		)
+	)
+	bad_ending := options.line_ending != "\n" and options.line_ending != "\r\n"
+	if bad_delimiter or bad_ending {
 		return error(Error("CSV: invalid input", kind: "EINVAL"))
 	}
 }

@@ -707,12 +707,10 @@ export fn text(status Int, body &String) HttpResponse {
 // `Content-Type: application/json`. A value `stringify` cannot encode returns EIO with
 // its diagnostic.
 export fn json[T Data](status Int, value &T) HttpResponse! {
-	body := stringify(value)
-	if body.is_error() { return error(Error(body.err().message.clone(), kind: "EIO")) }
-
+	body := stringify(value).map_error(e => Error(e.message.clone(), kind: "EIO"))?
 	var sent = headers()
 	sent.append("Content-Type", "application/json")?
-	return ok(HttpResponse(status: status, headers: sent, body: body.get().to_bytes()))
+	return ok(HttpResponse(status: status, headers: sent, body: body.to_bytes()))
 }
 
 // Builds a redirect to `location` with an empty body. The status should be 301, 302,

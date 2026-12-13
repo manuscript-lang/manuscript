@@ -5,6 +5,7 @@ import (
 	head_first_line, head_line, header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
+	u8 from "@std/internal/http/wire.ms",
 	decimal_value, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -36,10 +37,6 @@ fn fed(progress Bool, used UInt) H1BodyFeedResult {
 // The result of a fault found after reading `used` bytes.
 fn faulted(used UInt) H1BodyFeedResult {
 	return H1BodyFeedResult(ok: false, progress: true, used: used)
-}
-
-fn u8(hold b &Bytes, i UInt) Int {
-	return b[i].to_int()
 }
 
 // The size in a chunk-size line, ignoring extensions and blanks around the digits, or
