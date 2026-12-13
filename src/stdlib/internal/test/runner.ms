@@ -30,9 +30,12 @@ its fault record (`ms_rt_abi::record`) as `\u{1}MSOUT r<file> <bytes>`.
 export fn run_test_files(files &List[fn(&List[Int], &String) Void]) Int {
 	environment := msstd_process_environment_map().get_or(Map[String, String]())
 	results := environment.get_or("MS_TEST_RESULTS", "")
-	selected := environment.get_or("MS_TEST_SELECT", "").split(",").filter(
-		text => not text.is_empty()
-	).map(text => (text.parse_int() or (-1)))
+	var selected List[Int] = []
+
+	for text in environment.get_or("MS_TEST_SELECT", "").split(",") {
+		position := text.parse_int()
+		if position != null { selected.append(position) }
+	}
 
 	if environment.get_or("MS_TEST_PARALLEL", "") == "1" {
 		for position in 0..files.length() {

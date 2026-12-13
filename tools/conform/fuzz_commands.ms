@@ -42,14 +42,16 @@ fn generate(kind &Kind, seed Int) Generated {
 	return program(seed)
 }
 
-// `A..B` as the half-open seed range; (0, 0) with a problem when it does not parse.
-fn seed_range(args &Args) List[Int] {
+// `A..B` as the half-open seed range, or null when it does not parse or is not ordered.
+fn seed_range(args &Args) List[Int]? {
 	text := one(args, "seeds", "0..100")
 	at := text.index_of("..")
-	if at == null { return [-1, -1] }
+	if at == null { return null }
 
-	low := text.slice(0, at).parse_int() or (-1)
-	high := text.slice(at + 2, text.length()).parse_int() or (-1)
+	low := text.slice(0, at).parse_int()
+	high := text.slice(at + 2, text.length()).parse_int()
+	if low == null or high == null or low < 0 or high < low { return null }
+
 	return [low, high]
 }
 
@@ -93,7 +95,7 @@ export fn fuzz_gen(root, corpus &String, args &Args) Int {
 	kind := kind_of(args)
 	range := seed_range(args)
 
-	if range[0] < 0 or range[1] < range[0] {
+	if range == null {
 		print("conform fuzz-gen: --seeds wants A..B")
 		return 64
 	}
@@ -110,7 +112,7 @@ export fn fuzz(root &String, args &Args) Int {
 	kind := kind_of(args)
 	range := seed_range(args)
 
-	if range[0] < 0 or range[1] < range[0] {
+	if range == null {
 		print("conform fuzz: --seeds wants A..B")
 		return 64
 	}

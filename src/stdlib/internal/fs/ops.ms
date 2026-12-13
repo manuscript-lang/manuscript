@@ -404,9 +404,17 @@ export fn fs_create_link(path, target &Bytes) Void! {
 	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
 }
 
+// `mode` for a native that takes it signed; a mode too large for that is invalid input.
+fn mode_arg(mode UInt) Int! {
+	value := mode.to_int()
+	if value == null { return error(invalid_input()) }
+
+	return ok(value)
+}
+
 export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
 	res := msstd_fs_path_op(
-		PATH_OP_CHMOD, path, empty_bytes(), mode.to_int() or -1, 0, follow
+		PATH_OP_CHMOD, path, empty_bytes(), mode_arg(mode)?, 0, follow
 	)
 	if res.is_ok() { return res }
 
@@ -415,7 +423,7 @@ export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
 
 export fn fs_access(path &String, mode UInt) Void! {
 	res := msstd_fs_path_op(
-		PATH_OP_ACCESS, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
+		PATH_OP_ACCESS, path.view_bytes(), empty_bytes(), mode_arg(mode)?, 0, false
 	)
 	if res.is_ok() { return res }
 
@@ -507,7 +515,7 @@ export fn fs_temporary_directory(pattern &String) String! {
 }
 
 export fn fs_file_chmod(file &NativeFile, mode UInt) Void! {
-	void msstd_fs_file_op(file, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
+	void msstd_fs_file_op(file, FILE_OP_CHMOD, mode_arg(mode)?, 0)?
 }
 
 export fn fs_file_chown(file &NativeFile, uid, gid Int) Void! {

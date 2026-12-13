@@ -178,12 +178,11 @@ export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
 // Reads `size` bytes at `offset` (or at the stream position when not `positioned`).
 // ms: allow_effect ffi
 export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes! {
-	if size.to_int() == null { return error(invalid_input()) }
+	at := offset.to_int()
+	if size.to_int() == null or at == null { return error(invalid_input()) }
 
 	var buf = msrt_bytes_buffer(size)
-	got := ms_io_read_into(
-		file, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
-	)?
+	got := ms_io_read_into(file, at, positioned, false, false, list_ptr(buf), size)?
 	buf.truncate(got or 0)
 	return ok(msrt_list_into_bytes(buf))
 }

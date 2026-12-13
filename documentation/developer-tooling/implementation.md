@@ -185,6 +185,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL160 | warning | A `// Internal:` comment line. Write the helper unexported and describe what it does |
 | MSL149 | warning | `= null` on a `T?` parameter or field is redundant: it is null when no value is given. `ms fmt`-style fix removes it |
 | MSL162 | warning | A `UInt8` compared or appended as a number where a character is meant: `c == 34`, `c.to_int() == 34`, `out.append(34)`; the fix writes `b'"'` |
+| MSL163 | warning | A checked conversion whose failure becomes a negative number: `n.to_int() or -1`; return the failure or reject the value |
 | MSL161 | warning | A `match` statement whose every arm is `return value` is `return match x { A => value }`; the fix rewrites it |
 | MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
 | MSL155 | error | A `[lint.rules]` entry that names no rule, or a `// ms: allow <code>` comment with no reason |

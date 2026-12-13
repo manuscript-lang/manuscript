@@ -1,0 +1,9 @@
+<DIR>/main.ms:2:27: warning MSL163: a conversion that fails becomes a negative number; return the failure or reject the value instead
+   |
+ 2 |     return count.to_int() or -1
+   |                           ^
+<DIR>/main.ms:6:29: warning MSL163: a conversion that fails becomes a negative number; return the failure or reject the value instead
+   |
+ 6 |     return text.parse_int() or -1
+   |                             ^
+2 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

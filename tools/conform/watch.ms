@@ -62,10 +62,13 @@ fn group_rows(listing &String, group Int) List[String] {
 			continue
 		}
 
-		pid := fields[0].parse_int() or -1
-		parent := fields[1].parse_int() or -1
-		mine := (fields[2].parse_int() or -1) == group or members.contains(parent)
-		if mine {
+		pid := fields[0].parse_int()
+		parent := fields[1].parse_int()
+		mine := (
+			pid != null and parent != null
+			and (fields[2].parse_int() == group or members.contains(parent))
+		)
+		if pid != null and mine {
 			members.append(pid)
 		}
 		if rows.length() < 2 or mine {

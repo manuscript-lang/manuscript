@@ -95,6 +95,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "write `return match x { A => value }` so the match yields the returned value"},
     {"MSL162", "Byte written as a number", MS_LINT_WARNING,
      "write the character as a byte literal such as `b'a'` or `b'\n'`"},
+    {"MSL163", "Failed conversion becomes a negative number", MS_LINT_WARNING,
+     "return the failure or reject the value; `-1` is a real value to the caller"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

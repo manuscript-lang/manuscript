@@ -28,8 +28,12 @@ fn parse_shard(shard &String) Shard? {
 	slash := shard.index_of("/")
 	if slash == null { return null }
 
-	index := (shard.slice(0, slash).parse_int() or (-1)).to_uint64()
-	count := (shard.slice(slash + 1, shard.length()).parse_int() or 0).to_uint64()
+	first := shard.slice(0, slash).parse_int()
+	last := shard.slice(slash + 1, shard.length()).parse_int()
+	if first == null or last == null { return null }
+
+	index := first.to_uint64()
+	count := last.to_uint64()
 	if index == null or count == null { return null }
 
 	return Shard(index: index, count: count)

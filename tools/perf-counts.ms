@@ -53,11 +53,11 @@ fn say(text &String) Void {
 	void stdout().write(text.clone()).get()
 }
 
-// The count callgrind printed for the process it started, or -1. Valgrind prefixes each
-// line with `==pid==`. A program that forks a child (the http-request guards) also
+// The count callgrind printed for the process it started, or null. Valgrind prefixes
+// each line with `==pid==`. A program that forks a child (the http-request guards) also
 // reports the child's count, and the child exits first: the count wanted is the one of
 // the process valgrind started, the first to print.
-fn collected(report &String) Int {
+fn collected(report &String) Int? {
 	lines := report.split("\n")
 	var prefix = ""
 
@@ -73,15 +73,15 @@ fn collected(report &String) Int {
 
 		if at != null and line.starts_with(prefix) {
 			digits := line.slice(at + 12, line.length()).trim()
-			return digits.parse_int() or (-1)
+			return digits.parse_int()
 		}
 	}
 
-	return -1
+	return null
 }
 
-// Instructions `program` executed under callgrind, or -1 when it did not run.
-fn count(program, out_file &String, own_path Bool, shape &String) Int {
+// Instructions `program` executed under callgrind, or null when it did not run.
+fn count(program, out_file &String, own_path Bool, shape &String) Int? {
 	var command = [
 		"--tool=callgrind", f"--callgrind-out-file={out_file}", program.clone()
 	]
@@ -93,7 +93,7 @@ fn count(program, out_file &String, own_path Bool, shape &String) Int {
 	if own_path { options.env = {"MS_THREADS": "1"} }
 
 	out := run("valgrind", command, options).wait()
-	if out.is_error() or out.get().exit_code != 0 { return -1 }
+	if out.is_error() or out.get().exit_code != 0 { return null }
 
 	return collected(out.get().stderr.decode_utf8() or "")
 }
@@ -184,7 +184,7 @@ fn check_target(
 		target[2].clone()
 	)
 
-	if now < 0 {
+	if now == null {
 		say(f"fail: {name} did not run under valgrind\n")
 		gate.failures += 1
 		return
