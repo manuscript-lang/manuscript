@@ -35,7 +35,7 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 		out.append(b)
 	}
 
-	out.append(10)
+	out.append(b'\n')
 }
 
 fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
@@ -54,7 +54,7 @@ fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
 			i += 1
 		}
 
-		out.append(10)
+		out.append(b'\n')
 	}
 }
 

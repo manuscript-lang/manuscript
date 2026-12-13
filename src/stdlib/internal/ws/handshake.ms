@@ -329,7 +329,7 @@ fn bad_head() ParsedHead {
 fn parse_status_line(line &Bytes) Int? {
 	if (
 		line.length() < 12 or line.view(0, 7) != "HTTP/1.".view_bytes()
-		or line.get(8).to_int() != 32
+		or line.get(8) != b' '
 	) {
 		return null
 	}

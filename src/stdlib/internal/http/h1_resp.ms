@@ -13,7 +13,7 @@ DIGITS List[UInt8] := [48, 49, 50, 51, 52, 53, 54, 55, 56, 57]
 
 fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
-		out.append(48)
+		out.append(b'0')
 		return
 	}
 
@@ -35,7 +35,7 @@ fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 
 fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
 	if val == 0 {
-		out.append(48)
+		out.append(b'0')
 		return
 	}
 
@@ -168,16 +168,16 @@ export fn h1_format_date(unix_sec Int) Bytes {
 	out.append_bytes(WEEKDAYS[dow.to_uint64() or 0].view_bytes())
 	out.append_bytes(", ".view_bytes())
 	append_two_digits(out, day)
-	out.append(32)
+	out.append(b' ')
 	out.append_bytes(MONTHS[(mon - 1).to_uint64() or 0].view_bytes())
-	out.append(32)
+	out.append(b' ')
 	append_two_digits(out, y / 100)
 	append_two_digits(out, y % 100)
-	out.append(32)
+	out.append(b' ')
 	append_two_digits(out, hh)
-	out.append(58)
+	out.append(b':')
 	append_two_digits(out, mm)
-	out.append(58)
+	out.append(b':')
 	append_two_digits(out, ss)
 	out.append_bytes(" GMT\r\n".view_bytes())
 	return out.build()
@@ -190,7 +190,7 @@ export fn h1_write_status_line(var out &BytesBuilder, status Int) Void {
 	text := h1_status_text(status)
 
 	if not text.is_empty() {
-		out.append(32)
+		out.append(b' ')
 		out.append_bytes(text.view_bytes())
 	}
 

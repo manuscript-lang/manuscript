@@ -42,7 +42,7 @@ export fn append_u16(var out &BytesBuilder, v UInt) Void {
 
 fn query_name_length(raw &Bytes) UInt {
 	n := raw.length()
-	if n > 0 and raw.get(n - 1).to_int() == 46 { return n - 1 }
+	if n > 0 and raw.get(n - 1) == b'.' { return n - 1 }
 
 	return n
 }
@@ -93,10 +93,10 @@ fn append_label_bytes(var out &BytesBuilder, msg &Bytes, at, label UInt) Void {
 	for i in 0..label {
 		b := msg.get(at + 1 + i)
 
-		if b > 0x20 and b < 0x7F { out.append(b) } else { out.append(63) }
+		if b > 0x20 and b < 0x7F { out.append(b) } else { out.append(b'?') }
 	}
 
-	out.append(46)
+	out.append(b'.')
 }
 
 fn label_fits(n, at, label, used UInt) Bool {
@@ -108,7 +108,7 @@ fn pointer_ok(n, at, hops UInt) Bool {
 }
 
 fn name_result(var out &BytesBuilder, used, end, at UInt) ReadNameResult {
-	if used == 0 { out.append(46) }
+	if used == 0 { out.append(b'.') }
 	return ReadNameResult(
 		text: out.drain().decode_utf8() or "", next: if end != 0 { end } else { at }
 	)
@@ -338,9 +338,9 @@ fn reverse_v6(ip &ParsedIp) String {
 	for k in 0..IPV6_LAST + 1 {
 		v := ip.bytes.get(IPV6_LAST - k).to_int()
 		out.append(hex_lower_char(v % 16))
-		out.append(46)
+		out.append(b'.')
 		out.append(hex_lower_char(v / 16))
-		out.append(46)
+		out.append(b'.')
 	}
 
 	out.append_bytes("ip6.arpa".view_bytes())

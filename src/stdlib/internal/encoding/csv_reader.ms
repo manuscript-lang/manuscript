@@ -78,9 +78,9 @@ fn Reader.line_end_after(at UInt) UInt {
 	if at >= self.total { return at }
 
 	byte := self.bytes[at]
-	if byte == 10 { return at + 1 }
-	if byte == 13 and at + 1 >= self.total { return at + 1 }
-	if byte == 13 and self.bytes[at + 1] == 10 { return at + 2 }
+	if byte == b'\n' { return at + 1 }
+	if byte == b'\r' and at + 1 >= self.total { return at + 1 }
+	if byte == b'\r' and self.bytes[at + 1] == b'\n' { return at + 2 }
 
 	return at
 }
@@ -90,7 +90,7 @@ fn Reader.line_end_after(at UInt) UInt {
 fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) UInt {
 	var col UInt = 0
 	var last = line
-	if last > self.at and self.bytes[last - 1] == 13 { last -= 1 }
+	if last > self.at and self.bytes[last - 1] == b'\r' { last -= 1 }
 
 	var start UInt = self.at
 
@@ -121,7 +121,7 @@ fn var Reader.scan_quoted(start UInt) QuoteScan! {
 		}
 
 		at = close + 1
-		if not (at < self.total and self.bytes[at] == 34) { break }
+		if not (at < self.total and self.bytes[at] == b'"') { break }
 
 		if first == NO_POS {
 			first = close
@@ -192,7 +192,7 @@ fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt
 	if end < stop or stop >= self.total {
 		// The cell closes the record; drop the CR of a CRLF ending.
 		var last = end
-		if last > at and self.bytes[last - 1] == 13 { last -= 1 }
+		if last > at and self.bytes[last - 1] == b'\r' { last -= 1 }
 		f(row, col, self.text.view(at, last))
 		self.at = end
 		if end < self.total { self.at = end + 1 }
@@ -230,7 +230,7 @@ fn var Reader.read_record(row UInt, f fn(UInt, UInt, &String) Void) UInt?! {
 	var col UInt = 0
 
 	while true {
-		opens := self.at < self.total and self.bytes[self.at] == 34
+		opens := self.at < self.total and self.bytes[self.at] == b'"'
 		count := if opens {
 			self.read_quoted_cell(row, col, f)?
 		} else {

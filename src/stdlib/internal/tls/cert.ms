@@ -125,7 +125,7 @@ fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 	for i in 0..n {
 		c := value.get(i).to_int()
 		edge := (c == 32 and (i == 0 or i + 1 == n)) or (c == 35 and i == 0)
-		if needs_escape(c) or edge { out.append(92) }
+		if needs_escape(c) or edge { out.append(b'\\') }
 		out.append(c.to_uint8_wrapping())
 	}
 }
@@ -181,8 +181,8 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 
 	hbytes := header.build()
 	out.append_bytes(extra.oid.view_bytes())
-	out.append(61)
-	out.append(35)
+	out.append(b'=')
+	out.append(b'#')
 	for i in 0..hbytes.length() {
 		append_hex_byte(out, hbytes.get(i).to_int())
 	}
@@ -276,9 +276,9 @@ fn append_rdn(var out &BytesBuilder, rdn &DnRdn) Void {
 	}
 
 	for j in 0..rdn.values.length() {
-		if j > 0 { out.append(43) }
+		if j > 0 { out.append(b'+') }
 		out.append_bytes(rdn.label.view_bytes())
-		out.append(61)
+		out.append(b'=')
 		escape_value(out, rdn.values[j])
 	}
 }
@@ -295,7 +295,7 @@ fn dn_text(entries &List[MsDnEntry]) String {
 
 	while idx > 0 {
 		idx -= 1
-		if idx + 1 < rdns.length() { out.append(44) }
+		if idx + 1 < rdns.length() { out.append(b',') }
 		append_rdn(out, rdns[idx])
 	}
 

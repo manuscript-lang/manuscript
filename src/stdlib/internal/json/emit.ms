@@ -220,10 +220,10 @@ fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
 		return
 	}
 
-	w.out.append(34)
+	w.out.append(b'"')
 	if n > 0 { w.out.append_bytes(raw) }
-	w.out.append(34)
-	if with_colon { w.out.append(58) }
+	w.out.append(b'"')
+	if with_colon { w.out.append(b':') }
 }
 
 fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {

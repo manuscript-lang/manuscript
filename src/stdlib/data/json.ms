@@ -418,9 +418,9 @@ fn var JsonReading[T].begin(byte UInt8) Void! {
 	if ascii_json_space(byte.to_int()) { return ok(void) }
 	if not starts_value(byte) { return error(invalid_data()) }
 
-	if byte == 123 or byte == 91 {
+	if byte == b'{' or byte == b'[' {
 		self.mode = ReadMode.Container
-	} else if byte == 34 {
+	} else if byte == b'"' {
 		self.mode = ReadMode.Text
 	} else {
 		self.mode = ReadMode.Scalar
@@ -440,9 +440,9 @@ fn var JsonReading[T].count(byte UInt8) Void! {
 fn var JsonReading[T].in_string_byte(byte UInt8) Bool {
 	if self.escaped {
 		self.escaped = false
-	} else if byte == 92 {
+	} else if byte == b'\\' {
 		self.escaped = true
-	} else if byte == 34 {
+	} else if byte == b'"' {
 		self.in_string = false
 	}
 
@@ -451,14 +451,14 @@ fn var JsonReading[T].in_string_byte(byte UInt8) Bool {
 
 // Tracks container depth for `byte`; reports whether it closed the top-level container.
 fn var JsonReading[T].depth_byte(byte UInt8) Bool! {
-	if byte == 34 { self.in_string = true }
+	if byte == b'"' { self.in_string = true }
 
-	if byte == 125 or byte == 93 {
+	if byte == b'}' or byte == b']' {
 		self.depth -= 1
 		return ok(self.depth == 0)
 	}
 
-	if byte != 123 and byte != 91 { return ok(false) }
+	if byte != b'{' and byte != b'[' { return ok(false) }
 
 	self.depth += 1
 	if self.depth > (self.options.max_depth or self.depth) {
@@ -534,8 +534,8 @@ fn var JsonReading[T].finish(var out &List[T]) Void! {
 fn starts_value(byte UInt8) Bool {
 	// Object, array, string, minus sign, digits, and the first letters of the literals.
 	return (
-		byte == 123 or byte == 91 or byte == 34 or byte == 45
-		or byte >= 48 and byte <= 57 or byte == 116 or byte == 102 or byte == 110
+		byte == b'{' or byte == b'[' or byte == b'"' or byte == b'-'
+		or byte >= b'0' and byte <= b'9' or byte == b't' or byte == b'f' or byte == b'n'
 	)
 }
 

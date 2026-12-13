@@ -25,7 +25,7 @@ fn is_http_scheme(scheme &String) Bool {
 fn valid_http_raw_part(raw &Bytes) Bool {
 	for i in 0..raw.length() {
 		b := raw[i]
-		if b <= 32 or b == 127 { return false }
+		if b <= b' ' or b == 127 { return false }
 	}
 
 	return true
@@ -36,7 +36,7 @@ fn authority_end(raw &Bytes, from UInt) UInt {
 
 	while i < raw.length() {
 		b := raw[i]
-		if b == 47 or b == 63 or b == 35 { return i }
+		if b == b'/' or b == b'?' or b == b'#' { return i }
 
 		i += 1
 	}

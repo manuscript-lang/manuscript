@@ -134,7 +134,7 @@ fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
 }
 
 fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
-	if nb.is_empty() or nb[0] != 58 {
+	if nb.is_empty() or nb[0] != b':' {
 		self.regular(nb, vb, max_body)
 		return
 	}
@@ -160,7 +160,7 @@ fn new_h2_head() H2Head {
 
 fn has_uppercase(hold nb &Bytes) Bool {
 	for b in nb.values() {
-		if b >= 65 and b <= 90 { return true }
+		if b >= b'A' and b <= b'Z' { return true }
 	}
 	return false
 }

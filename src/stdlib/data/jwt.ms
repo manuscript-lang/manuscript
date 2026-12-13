@@ -350,8 +350,8 @@ fn numeric_date(hold claim &JsonValue, name &String) String! {
 fn date_compare(text, boundary &String) Int {
 	bytes := text.view_bytes()
 	target := boundary.view_bytes()
-	negative := bytes.get(0) == 45
-	target_negative := target.get(0) == 45
+	negative := bytes.get(0) == b'-'
+	target_negative := target.get(0) == b'-'
 	var target_first UInt = 0
 	if target_negative { target_first = 1 }
 
@@ -394,7 +394,7 @@ fn mantissa_end(bytes &Bytes, start UInt) UInt {
 
 	while end < bytes.length() {
 		byte := bytes.get(end)
-		if byte == 101 or byte == 69 { break }
+		if byte == b'e' or byte == b'E' { break }
 
 		end += 1
 	}
@@ -405,7 +405,7 @@ fn mantissa_end(bytes &Bytes, start UInt) UInt {
 // The count of mantissa bytes before the decimal point.
 fn digits_before_point(bytes &Bytes, start, end UInt) UInt {
 	for at in start..end {
-		if bytes.get(at) == 46 { return at - start }
+		if bytes.get(at) == b'.' { return at - start }
 	}
 	return end - start
 }
@@ -422,9 +422,9 @@ fn skip_zero_run(bytes &Bytes, start, end UInt) ZeroRun {
 
 	while first < end {
 		byte := bytes.get(first)
-		if byte != 48 and byte != 46 { break }
+		if byte != b'0' and byte != b'.' { break }
 
-		if byte == 48 { zeros += 1 }
+		if byte == b'0' { zeros += 1 }
 		first += 1
 	}
 
@@ -439,8 +439,8 @@ fn exponent_of(bytes &Bytes, end UInt) Int {
 	cap := bytes.length() + 21
 	var exponent UInt = 0
 	var at = end + 1
-	sign := at < bytes.length() and (bytes.get(at) == 43 or bytes.get(at) == 45)
-	negative := sign and bytes.get(at) == 45
+	sign := at < bytes.length() and (bytes.get(at) == b'+' or bytes.get(at) == b'-')
+	negative := sign and bytes.get(at) == b'-'
 	if sign { at += 1 }
 
 	while at < bytes.length() {
@@ -466,7 +466,7 @@ fn compare_digits(bytes &Bytes, first, end UInt, target &Bytes, target_first UIn
 
 	for at in first..end {
 		byte := bytes.get(at)
-		if byte == 46 { continue }
+		if byte == b'.' { continue }
 
 		other := if digit_at < target.length() { target.get(digit_at) } else { 48 }
 		if byte != other { return if byte < other { -1 } else { 1 } }
@@ -475,7 +475,7 @@ fn compare_digits(bytes &Bytes, first, end UInt, target &Bytes, target_first UIn
 	}
 
 	for rest in digit_at..target.length() {
-		if target.get(rest) != 48 { return -1 }
+		if target.get(rest) != b'0' { return -1 }
 	}
 	return 0
 }
@@ -519,7 +519,7 @@ fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
 fn der_to_raw(der &Bytes, width UInt) Bytes! {
-	if der.length() < 8 or der.get(0).to_int() != 48 { return error(jwt_invalid_key()) }
+	if der.length() < 8 or der.get(0) != b'0' { return error(jwt_invalid_key()) }
 
 	var at UInt = 2
 	if der.get(1).to_int() >= 128 { at = 3 }
@@ -558,7 +558,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 
 	inner := body.build()
 	var out = BytesBuilder()
-	out.append(48)
+	out.append(b'0')
 	if inner.length() >= 128 { out.append(129) }
 	out.append(inner.length().to_uint8_wrapping())
 	out.append_bytes(inner)

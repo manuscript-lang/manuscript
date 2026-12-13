@@ -254,7 +254,7 @@ export fn http_detect_content_type_code(hold data &Bytes) Int {
 
 	code := if SNIFF_PREFIX[u8(data, 0)] != 0 { sniff_signature(data, len) } else { -1 }
 	if code >= 0 { return code }
-	if len >= 36 and data[34] == 76 and data[35] == 80 { return 25 }
+	if len >= 36 and data[34] == b'L' and data[35] == b'P' { return 25 }
 	if has_binary_byte(data, len) { return 1 }
 
 	return 0
@@ -316,7 +316,7 @@ fn valid_bracket_authority(hold data &Bytes, off, end UInt) Bool {
 	if close == NO_POS or close <= off + 1 { return false }
 	if close + 1 == end { return true }
 
-	return data[close + 1] == 58 and valid_port_digits_bytes(data, close + 2, end)
+	return data[close + 1] == b':' and valid_port_digits_bytes(data, close + 2, end)
 }
 
 // A `host` or `host:port` authority.
@@ -346,7 +346,7 @@ fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
 
 export fn http_valid_authority(hold data &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > data.length() { return false }
-	if data[off] == 91 { return valid_bracket_authority(data, off, off + len) }
+	if data[off] == b'[' { return valid_bracket_authority(data, off, off + len) }
 
 	return valid_plain_authority(data, off, off + len)
 }
@@ -354,9 +354,9 @@ export fn http_valid_authority(hold data &Bytes, off, len UInt) Bool {
 // Whether `data[start..stop]` is the path segment `.` or `..`.
 fn is_dot_segment(hold data &Bytes, start, stop UInt) Bool {
 	n := stop - start
-	if n == 1 { return data[start] == 46 }
+	if n == 1 { return data[start] == b'.' }
 
-	return n == 2 and data[start] == 46 and data[start + 1] == 46
+	return n == 2 and data[start] == b'.' and data[start + 1] == b'.'
 }
 
 // Whether byte `b` at `i`, in the segment starting at `seg`, keeps a path plain: no
@@ -371,7 +371,7 @@ fn path_byte_ok(hold data &Bytes, b Int, seg, i UInt) Bool {
 // Whether a path needs no decoding or cleaning: it starts with `/`, has no percent
 // escapes, and no empty or dot segments (a trailing slash is fine).
 fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
-	if len == 0 or off + len > data.length() or data[off] != 47 {
+	if len == 0 or off + len > data.length() or data[off] != b'/' {
 		return false
 	}
 
@@ -426,23 +426,23 @@ fn var PathSegs.add(hold raw &Bytes, s, e UInt) Void {
 
 fn var PathSegs.join(hold raw &Bytes) BytesBuilder {
 	var out = BytesBuilder()
-	if self.rooted { out.append(47) }
+	if self.rooted { out.append(b'/') }
 
 	var k UInt = 0
 
 	while k < self.starts.length() {
-		if k > 0 { out.append(47) }
+		if k > 0 { out.append(b'/') }
 		out.append_bytes(raw.view(self.starts[k], self.ends[k]))
 		k += 1
 	}
 
-	if not self.rooted and self.starts.is_empty() { out.append(46) }
+	if not self.rooted and self.starts.is_empty() { out.append(b'.') }
 	return out
 }
 
 fn var PathSegs.render(hold raw &Bytes, trailing Bool) String {
 	var out = self.join(raw)
-	if trailing and not (out.length() == 1 and out.get(0) == 47) { out.append(47) }
+	if trailing and not (out.length() == 1 and out.get(0) == b'/') { out.append(b'/') }
 	if out.length() == 0 { return "/" }
 
 	return out.drain().decode_utf8() or "/"
@@ -622,7 +622,7 @@ fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 // Scans an origin-form target: clean when it is printable ASCII with a plain path (see
 // `is_plain_clean_path`) and no fragment.
 export fn http_target_scan_fast(hold data &Bytes, off, len UInt) HttpTargetScan {
-	if len == 0 or off + len > data.length() or data[off] != 47 {
+	if len == 0 or off + len > data.length() or data[off] != b'/' {
 		return unclean_scan()
 	}
 
@@ -667,7 +667,7 @@ fn has_control_byte(hold data &Bytes, off, end UInt) Bool {
 // The index of the byte ending the authority: `/`, `?`, `#`, or `end`.
 fn authority_end(hold data &Bytes, from, end UInt) UInt {
 	var i = from
-	while i < end and data[i] != 47 and data[i] != 63 and data[i] != 35 {
+	while i < end and data[i] != b'/' and data[i] != b'?' and data[i] != b'#' {
 		i += 1
 	}
 	return i

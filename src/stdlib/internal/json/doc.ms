@@ -163,7 +163,7 @@ fn byte_at(raw &Bytes, sc &Scanner) Int {
 
 fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
 	skip_space(raw, sc)
-	if sc.pos >= sc.n or raw.get(sc.pos).to_int() != 34 {
+	if sc.pos >= sc.n or raw.get(sc.pos) != b'"' {
 		return MS_STATUS_INVALID_DATA
 	}
 
@@ -171,7 +171,7 @@ fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) In
 	if r == null { return MS_STATUS_INVALID_DATA }
 
 	skip_space(raw, sc)
-	if sc.pos >= sc.n or raw.get(sc.pos).to_int() != 58 {
+	if sc.pos >= sc.n or raw.get(sc.pos) != b':' {
 		return MS_STATUS_INVALID_DATA
 	}
 
@@ -326,7 +326,7 @@ fn line_column(raw &Bytes, at UInt) String {
 	var i UInt = 0
 
 	while i < at {
-		if raw.get(i).to_int() == 10 {
+		if raw.get(i) == b'\n' {
 			nl += 1
 			ls = i + 1
 		}

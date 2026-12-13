@@ -145,7 +145,7 @@ export fn decode_component(text &String) String! {
 	while i < data.length() {
 		byte := data.get(i)
 
-		if byte != 37 {
+		if byte != b'%' {
 			out.append(byte)
 			i += 1
 			continue
@@ -196,7 +196,7 @@ export fn encode_component(text &String) String {
 			continue
 		}
 
-		out.append(37)
+		out.append(b'%')
 		out.append(hex_upper_char(c / 16))
 		out.append(hex_upper_char(c % 16))
 	}
@@ -210,10 +210,10 @@ export fn format_query(entries &List[QueryEntry]) String {
 
 	for index in 0..entries.length() {
 		if index > 0 {
-			out.append(38)
+			out.append(b'&')
 		}
 		out.append_bytes(escape(entries[index].key.view_bytes(), EscapeMode.Query))
-		out.append(61)
+		out.append(b'=')
 		out.append_bytes(escape(entries[index].value.view_bytes(), EscapeMode.Query))
 	}
 

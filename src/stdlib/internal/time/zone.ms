@@ -398,7 +398,7 @@ fn rule_zone(footer Footer) Zone {
 // at `at`.
 fn read_footer(data &Bytes, at UInt) Footer! {
 	size := data.length()
-	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
+	if at >= size or data.get(at) != b'\n' { return ok(bad_footer()) }
 
 	stop := data.index_of_byte(10, at + 1) or size
 	if stop >= size or stop == at + 1 { return ok(bad_footer()) }
@@ -418,7 +418,7 @@ fn bytes_below(data &Bytes, first, stride, n, limit UInt) Bool {
 
 // Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
 fn tzif_width(data &Bytes, whole Bool) UInt {
-	if whole and data.get(4).to_int() < 50 { return 4 }
+	if whole and data.get(4) < b'2' { return 4 }
 	return 8
 }
 
@@ -430,7 +430,7 @@ fn tzif_counts_ok(types, finish, size UInt) Bool {
 // Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
 // later file when `whole` says to read the whole file.
 fn tzif_base(data &Bytes, whole Bool) UInt! {
-	if not whole or data.get(4).to_int() < 50 { return ok(0) }
+	if not whole or data.get(4) < b'2' { return ok(0) }
 
 	base := (
 		44 + be(data, 32, 4) * 5 + be(data, 36, 4) * 6 + be(data, 40, 4)
@@ -508,7 +508,7 @@ fn rule_seconds(rule &Rule, year Int) Int {
 // `[+-]hh:mm` as seconds east of UTC, or null.
 fn fixed_offset(text &String) Int? {
 	data := text.view_bytes()
-	if data.length() != 6 or data.get(3).to_int() != 58 { return null }
+	if data.length() != 6 or data.get(3) != b':' { return null }
 
 	sign := data.get(0).to_int()
 	if sign != 43 and sign != 45 { return null }

@@ -82,7 +82,7 @@ export fn sys_env_tz() Bytes? {
 		// overlong.
 		var over = BytesBuilder()
 		for i in 0..4097 {
-			over.append(97)
+			over.append(b'a')
 		}
 		return over.build()
 	}

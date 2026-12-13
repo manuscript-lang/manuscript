@@ -255,7 +255,7 @@ fn trim_trailing_seps(path &Bytes) Bytes {
 
 	while n > 1 {
 		b := path[n - 1]
-		if b != 47 and not (windows and b == 92) { break }
+		if b != b'/' and not (windows and b == b'\\') { break }
 
 		n -= 1
 	}

@@ -76,7 +76,7 @@ fn read_options_ndots(line &Bytes, start, cur_ndots UInt) UInt {
 
 fn search_domain_length(word &Bytes) UInt {
 	n := word.length()
-	if n > 0 and word.get(n - 1).to_int() == 46 { return n - 1 }
+	if n > 0 and word.get(n - 1) == b'.' { return n - 1 }
 
 	return n
 }

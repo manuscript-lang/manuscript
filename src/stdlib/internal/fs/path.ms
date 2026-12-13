@@ -205,7 +205,7 @@ fn collect_raw_elements(path &Bytes, start UInt, windows, verbatim Bool) List[By
 		}
 
 		seg_len := i - seg_start
-		if seg_len == 0 or (seg_len == 1 and path[seg_start] == 46) { continue }
+		if seg_len == 0 or (seg_len == 1 and path[seg_start] == b'.') { continue }
 
 		elems.append(path.view(seg_start, i).clone())
 	}
@@ -219,7 +219,7 @@ fn kept_count(total, drop UInt) UInt {
 }
 
 fn is_parent_element(elem &Bytes) Bool {
-	return elem.length() == 2 and elem[0] == 46 and elem[1] == 46
+	return elem.length() == 2 and elem[0] == b'.' and elem[1] == b'.'
 }
 
 // Resolves `..` against the preceding elements, keeping leading ones unless the
@@ -255,7 +255,7 @@ fn append_prefix_bytes(var out &BytesBuilder, path &Bytes, p &ParsedPrefix) Void
 
 	while pi < p.length {
 		b := path[pi]
-		out.append(if b == 92 and not p.verbatim { 47 } else { b })
+		out.append(if b == b'\\' and not p.verbatim { 47 } else { b })
 		pi += 1
 	}
 }
@@ -284,7 +284,7 @@ export fn clean_elements(path &Bytes, drop UInt) Bytes {
 	append_prefix_bytes(out, path, p)
 	if p.physical_root { out.append(sep) }
 	append_kept(out, kept, p, sep)
-	if out.length() == 0 { out.append(46) }
+	if out.length() == 0 { out.append(b'.') }
 	return out.build()
 }
 
@@ -322,7 +322,7 @@ export fn bytes_to_slashes(path &Bytes) Bytes {
 
 	while i < n {
 		b := path[i]
-		out.append(if b == 92 { 47 } else { b })
+		out.append(if b == b'\\' { 47 } else { b })
 		i += 1
 	}
 
@@ -420,7 +420,7 @@ fn scan_run(raw &Bytes, from UInt, windows, separators Bool) UInt {
 }
 
 fn is_dot_element(part &Bytes) Bool {
-	return part.length() == 1 and part[0] == 46
+	return part.length() == 1 and part[0] == b'.'
 }
 
 fn split_fs_byte_elements(raw &Bytes) List[Bytes] {
@@ -463,9 +463,9 @@ export fn fs_relative_bytes(root, path &Bytes) Bytes {
 	var i = common
 
 	while i < from.length() {
-		if not first { out.append(47) }
-		out.append(46)
-		out.append(46)
+		if not first { out.append(b'/') }
+		out.append(b'.')
+		out.append(b'.')
 		first = false
 		i += 1
 	}
@@ -473,7 +473,7 @@ export fn fs_relative_bytes(root, path &Bytes) Bytes {
 	var j = common
 
 	while j < to.length() {
-		if not first { out.append(47) }
+		if not first { out.append(b'/') }
 		out.append_bytes(to[j])
 		first = false
 		j += 1

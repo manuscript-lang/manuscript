@@ -61,7 +61,7 @@ fn framed(kind Int, length UInt, has_te Bool) H1Framing {
 // The index of the next comma in `bv[from..to]`, or `to`.
 fn coding_stop(hold bv &Bytes, from, to UInt) UInt {
 	var i = from
-	while i < to and bv[i] != 44 {
+	while i < to and bv[i] != b',' {
 		i += 1
 	}
 	return i

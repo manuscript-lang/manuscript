@@ -67,9 +67,9 @@ export fn escape(text &Bytes, mode EscapeMode) Bytes {
 		c := text.get(i).to_int()
 
 		if c == 32 and mode == EscapeMode.Query {
-			out.append(43)
+			out.append(b'+')
 		} else if should_escape(c, mode) {
-			out.append(37)
+			out.append(b'%')
 			out.append(hex_upper_char(c / 16))
 			out.append(hex_upper_char(c % 16))
 		} else {

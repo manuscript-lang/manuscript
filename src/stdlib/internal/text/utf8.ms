@@ -143,7 +143,7 @@ export fn place_of(data &Bytes, at UInt) TextPlace {
 	for index in 0..end {
 		b := data[index]
 
-		if b == 10 {
+		if b == b'\n' {
 			line += 1
 			column = 1
 		} else if b < 128 or b >= 192 {

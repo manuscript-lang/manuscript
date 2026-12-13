@@ -102,7 +102,7 @@ fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out &Decimal) UInt8 {
 	var n = rb.length()
 	var tz = 0
 
-	while n > 1 and rb[n - 1] == 48 {
+	while n > 1 and rb[n - 1] == b'0' {
 		n -= 1
 		tz += 1
 	}
@@ -141,7 +141,7 @@ export fn msstd_decimal_to_string(value Decimal) String {
 	adj_exp := exp + signed(raw.length()) - 1
 	raw_bytes := raw.to_bytes()
 	var n = raw.length()
-	while n > 1 and raw_bytes[n - 1] == 48 {
+	while n > 1 and raw_bytes[n - 1] == b'0' {
 		n -= 1
 	}
 

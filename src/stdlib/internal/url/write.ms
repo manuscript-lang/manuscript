@@ -271,14 +271,14 @@ fn resolve_path(base, reference &Bytes) Bytes {
 	ends := segments.ends
 	first_seg UInt := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
 	var out = BytesBuilder()
-	out.append(47)
+	out.append(b'/')
 
 	for i in first_seg..starts.length() {
-		if i > first_seg { out.append(47) }
+		if i > first_seg { out.append(b'/') }
 		out.append_bytes(full.view(starts[i], ends[i]))
 	}
 
-	if segments.last_dots > 0 and starts.length() > first_seg { out.append(47) }
+	if segments.last_dots > 0 and starts.length() > first_seg { out.append(b'/') }
 	return out.build()
 }
 

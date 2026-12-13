@@ -236,14 +236,14 @@ fn ask_servers(
 fn count_dots(raw &Bytes) UInt {
 	var dots UInt = 0
 	for i in 0..raw.length() {
-		if raw.get(i).to_int() == 46 { dots += 1 }
+		if raw.get(i) == b'.' { dots += 1 }
 	}
 	return dots
 }
 
 fn candidate_names(name &String, config &DnsConfig) List[String] {
 	raw := name.view_bytes()
-	rooted := raw.length() > 0 and raw.get(raw.length() - 1).to_int() == 46
+	rooted := raw.length() > 0 and raw.get(raw.length() - 1) == b'.'
 	first := rooted or count_dots(raw) >= config.ndots
 	var out List[String] = []
 	if first { out.append(name.clone()) }

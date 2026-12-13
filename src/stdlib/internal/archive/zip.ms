@@ -86,7 +86,7 @@ fn find_end_in(data &Bytes, window UInt) UInt? {
 		pos := base + at
 
 		if (
-			data.get(pos).to_int() == 80 and data.get(pos + 1).to_int() == 75
+			data.get(pos) == b'P' and data.get(pos + 1) == b'K'
 			and data.get(pos + 2).to_int() == 5 and data.get(pos + 3).to_int() == 6
 		) {
 			comment := u16le(data, pos + DIR_END_LEN - 2)
@@ -381,10 +381,7 @@ export fn zip_kind(file &ZipFile) ZipKind {
 }
 
 fn is_dir_name(file &ZipFile) Bool {
-	return (
-		not file.name.is_empty()
-		and file.name.get(file.name.length() - 1).to_int() == 47
-	)
+	return (not file.name.is_empty() and file.name.get(file.name.length() - 1) == b'/')
 }
 
 fn body_offset(file &ZipFile, data &Bytes) UInt? {

@@ -293,7 +293,7 @@ export fn try_write_h1_error(
 	if close { h1_write_header_str(out_buf, "Connection", "close") }
 	out_buf.append_bytes("\r\n".view_bytes())
 	out_buf.append_bytes(rb)
-	out_buf.append(10)
+	out_buf.append(b'\n')
 
 	st := write_out(bx.rt_conn, out_buf, -1)
 	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)

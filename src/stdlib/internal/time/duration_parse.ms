@@ -179,8 +179,8 @@ export fn parse_duration_nanos(text &String) Int! {
 	data := text.to_bytes()
 	size := data.length()
 	pos := digits_start(data)?
-	negative := data.get(0).to_int() == 45
-	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(0) }
+	negative := data.get(0) == b'-'
+	if size - pos == 1 and data.get(pos) == b'0' { return ok(0) }
 
 	limit := if negative { -9223372036854775807 - 1 } else { -9223372036854775807 }
 	var scan = DurationScan(
