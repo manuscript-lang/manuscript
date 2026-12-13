@@ -4,7 +4,6 @@
 #include "base/chars.h"
 #include "base/fatal.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/effects_directives.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
 #include "compiler/project/project.h"

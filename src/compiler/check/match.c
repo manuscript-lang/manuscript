@@ -1,5 +1,4 @@
 /* compiler/check/match.c: `match` expressions, opaque checks, `?`/Result checks, and flow narrowing. */
-#include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"

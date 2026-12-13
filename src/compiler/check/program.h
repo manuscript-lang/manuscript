@@ -379,4 +379,24 @@ MsTy resolver_primitive(MsCheckProgram *program, MsBuiltin builtin);
 typedef struct MsFlow { bool falls, breaks, unsure; } MsFlow;
 MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt);
 
+/* ---- bundled std parse cache ---- */
+typedef struct MsStdCache MsStdCache;
+MS_NODISCARD MsStdCache *ms_std_cache_new(void);
+void ms_std_cache_free(MsStdCache *cache);
+const MsNames *ms_std_cache_names(const MsStdCache *cache);
+const MsModule *ms_std_cache_tree(const MsStdCache *cache, MsName file);
+
+/* ---- comment effect directives (`// ms: effect NAME`, `// ms: allow_effect PATTERN`) ---- */
+typedef struct MsDirectiveBad { MsPos pos; MsSpan text; } MsDirectiveBad;
+MS_LIST_DEFINE(MsDirectiveBadList, ms_directive_bad_list, MsDirectiveBad)
+typedef struct MsDirectives {
+  MsSpanList declared, allow;
+  MsDirectiveBadList bad;
+  bool has_allow;
+} MsDirectives;
+void ms_directives_free(MsDirectives *directives);
+MsDirectives ms_directives_header(MsSpan source);
+uint32_t *ms_line_starts(MsArena *arena, MsSpan source, uint32_t *count);
+MsDirectives ms_directives_above(MsSpan source, const uint32_t *line_starts, uint32_t line_count, uint32_t line);
+
 #endif

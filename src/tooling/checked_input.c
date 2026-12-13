@@ -1,6 +1,6 @@
 /* Owns checked_input.h. */
 #include "tooling/checked_input.h"
-#include "compiler/check/std_cache.h"
+#include "compiler/check/program.h"
 #include "compiler/modcache/modcache.h"
 
 #include <stdio.h>

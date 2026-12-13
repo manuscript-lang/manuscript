@@ -1,7 +1,7 @@
-/* compiler/check/diagnose.c: near-miss suggestions, mismatch checks/fixes, conversions, and unknown members. */
+/* compiler/check/diagnose.c: near-miss suggestions, mismatch checks/fixes, conversions, unknown members and bindings. */
+#include "abi/prelude.h"
 #include "base/chars.h"
 #include "base/sort.h"
-#include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
 #include "compiler/syntax/parse.h"
@@ -851,4 +851,113 @@ void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner) {
   ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3080, 1),
                    "cannot infer the type arguments of %N for this case; annotate the binding or write them, e.g. %N[Int].%N",
                    type_name, type_name, expr->u.member.name);
+}
+
+/* ---- unknown-binding habit hints & suggestions (formerly body_flow.c) ---- */
+
+typedef struct BindingHabit { const char *names[10]; const char *text, *edit; } BindingHabit;
+static const BindingHabit BINDING_HABITS[] = {
+    {{"range"}, "there is no range function: write start..end for the integers from start up to but excluding end, or range_by from \"@std/collections/collections.ms\" for a stepped list", NULL},
+    {{"nil", "none", "None", "undefined"}, "Manuscript writes absence as null: a nullable `T?` is a `T` or null, and a present value is just the value, which converts where a nullable is expected", "null"},
+    {{"Some"}, "there is no Some: a plain value converts where a nullable is expected, so pass it directly", NULL},
+    {{"Ok"}, "write the lowercase ok(value) for a successful Result", "ok"},
+    {{"Err", "err", "Error"}, "write error(Error(\"...\")) for a failed Result", "error"},
+    {{"True"}, "booleans are lowercase: write true and false", "true"},
+    {{"False"}, "booleans are lowercase: write true and false", "false"},
+    {{"len"}, "there is no {}() function: call the length member, e.g. xs.length() (String length is bytes; scalar_length counts scalars)", NULL},
+    {{"str", "toString", "repr", "sprintf"}, "to make text, interpolate: f\"{value}\", or call value.to_string()", NULL},
+    {{"int", "parseInt", "atoi", "Number", "parse_int"}, "parse text with text.parse_int(), which returns Int?; Float has truncate_to_int()", NULL},
+    {{"float", "parseFloat", "parse_float"}, "parse text with text.parse_float(), which returns Float?; an Int converts with value.to_float()", NULL},
+    {{"Object", "Array", "dict", "list"}, "use the prelude List[T] and Map[K, V] types without imports; read a Map with m.keys(), m.values() or m.entries()", NULL},
+    {{"Math", "math"}, "the math functions (floor, sqrt, pow, ...) are in \"@std/math/math.ms\": import floor from \"@std/math/math.ms\"", NULL},
+    {{"console", "System", "fmt", "os", "println", "printf", "puts", "echo"}, "there is no {}: use print(value), which writes any value and a newline; for write errors or bytes import stdout from \"@std/io/io.ms\" and call stdout().write(\"text\\n\")", NULL},
+    {{"spawn", "Promise", "Future", "Thread", "thread", "setTimeout", "setInterval"}, "there is no free {}: start concurrent work with promise(() => ...) from \"@std/concurrency/promise.ms\" and call wait() on the returned Promise", NULL},
+};
+
+static bool binding_name_habit(MsSpan name, MsStrBuild *hint, const char **edit) {
+  for (size_t i = 0; i < MS_COUNT_OF(BINDING_HABITS); i++) {
+    for (size_t j = 0; j < MS_COUNT_OF(BINDING_HABITS[i].names) && BINDING_HABITS[i].names[j] != NULL; j++) {
+      if (!ms_span_is_text(name, BINDING_HABITS[i].names[j])) continue;
+      for (const char *at = BINDING_HABITS[i].text; *at != '\0'; at++) {
+        if (at[0] == '{' && at[1] == '}') { ms_strbuild_append(hint, name); at++; } else ms_strbuild_append_byte(hint, (uint8_t)*at);
+      }
+      *edit = BINDING_HABITS[i].edit;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool binding_always_known(MsSpan text) {
+  static const char *const SPECIAL[] = {"..", "_", "self", "fixture", "print", "ok_or", "__LINE__", "__FILE__"};
+  for (size_t i = 0; i < MS_COUNT_OF(SPECIAL); i++) if (ms_span_is_text(text, SPECIAL[i])) return true;
+  return ms_is_prelude_type(text) || ms_builtin_primitive(text) != MS_BUILTIN_NONE;
+}
+
+static void collect_value_names(const Body *body, MsSpanList *names) {
+  const MsCheckProgram *program = body->program;
+  for (size_t i = 0; i < body->locals.len; i++) {
+    if (!body->locals.ptr[i].rejected) ms_span_list_push(names, ms_names_span(program->names, body->locals.ptr[i].name));
+  }
+  const MsModuleInfo *info = &program->modules.ptr[body->module];
+  const MsScope *scopes[2] = {&info->scope, &info->imports};
+  for (size_t s = 0; s < 2; s++) {
+    size_t cur = 0;
+    MsName key = 0;
+    MsSymbolId *id = NULL;
+    while (ms_scope_next(scopes[s], &cur, &key, &id)) {
+      if (*id != 0 && program->symbols.ptr[*id].kind == MS_SYMBOL_FN) ms_span_list_push(names, ms_names_span(program->names, key));
+    }
+  }
+  ms_span_list_push(names, ms_span_of_text("print"));
+  ms_span_list_push(names, ms_span_of_text("ok_or"));
+}
+
+void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_special) {
+  MsCheckProgram *program = body->program;
+  const MsSpan text = ms_names_span(program->names, name);
+  if (body->quiet || (allow_special && (binding_always_known(text) || (body->self_ty != MS_TY_NONE && ms_span_is_text(text, "Self")))) ||
+      ms_check_imported_from_missing(program, body->module, name)) return;
+  for (size_t i = 0; i < program->diagnostics.len; i++) {
+    const MsCheckDiag *d = &program->diagnostics.ptr[i];
+    if (d->module == body->module && d->pos.offset == pos.offset && ms_check_is_resolution(d->phase)) return;
+  }
+  MsStrBuild htext = ms_strbuild_new(), near_edit = ms_strbuild_new(), stmt = ms_strbuild_new(), habit = ms_strbuild_new(), mod_path = ms_strbuild_new();
+  const char *edit = NULL;
+  bool near = false, imp = false;
+  const bool has_self = body->self_ty != MS_TY_NONE;
+  MsTy fty = MS_TY_NONE;
+  uint32_t fi = 0;
+  if (ms_span_is_text(text, "this")) {
+    ms_strbuild_append_text(&htext, has_self ? "; the receiver in a method is 'self'; write self instead of this" : "; there is no 'this'; inside a method the receiver is 'self'");
+    edit = has_self ? "self" : NULL;
+  } else if (ms_span_is_text(text, "pass")) {
+    ms_strbuild_append_text(&htext, "; 'pass' is not a keyword, so write 'void' for an empty block or match arm");
+  } else if (binding_name_habit(text, &habit, &edit)) {
+    ms_check_appendf(program, &htext, "; %S", ms_strbuild_span(&habit));
+  } else if (has_self && body_field(body, body->self_ty, name, &fty, &fi)) {
+    ms_strbuild_printf(&htext, "; %.*s is a field of this method's receiver, so write self.%.*s", (int)text.len, (const char *)text.ptr, (int)text.len, (const char *)text.ptr);
+    ms_strbuild_append_text(&near_edit, "self."); ms_strbuild_append(&near_edit, text); near = true;
+  } else if (ms_std_exporter(program, text, false, &mod_path)) {
+    ms_check_appendf(program, &htext, "; add: import %S from \"%S\"", text, ms_strbuild_span(&mod_path));
+    ms_check_appendf(program, &stmt, "import %S from \"%S\"\n", text, ms_strbuild_span(&mod_path));
+    imp = true;
+  } else {
+    MsSpanList candidates = {0};
+    MsSpan near_name = {0};
+    collect_value_names(body, &candidates);
+    if (ms_suggest_closest(text, &candidates, &near_name)) {
+      ms_check_appendf(program, &htext, "; did you mean '%S'?", near_name);
+      ms_strbuild_append(&near_edit, near_name); near = true;
+    } else {
+      ms_check_appendf(program, &htext, "; declare it with '%S := ...' before use, define 'fn %S(...) T { ... }', or import it from a module", text, text);
+    }
+    ms_span_list_free(&candidates);
+  }
+  ms_check_reportf(program, body->module, pos, MS_CODE(2001, 1), "unknown binding %S%S", text, ms_strbuild_span(&htext));
+  const MsPos end = {.offset = pos.offset + (uint32_t)text.len, .line = pos.line, .column = pos.column + (uint32_t)text.len};
+  if (edit != NULL) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_span_of_text(edit)));
+  else if (near) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_strbuild_span(&near_edit)));
+  else if (imp) ms_check_attach_fix(program, (MsPos){0, 1, 1}, (MsPos){0, 1, 1}, ms_string_from_span(ms_strbuild_span(&stmt)));
+  ms_strbuild_free(&htext); ms_strbuild_free(&near_edit); ms_strbuild_free(&stmt); ms_strbuild_free(&habit); ms_strbuild_free(&mod_path);
 }

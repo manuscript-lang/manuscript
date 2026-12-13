@@ -1,5 +1,4 @@
 /* compiler/check/exprs.c: names, members, applications, lists, maps, indexing and lambdas. */
-#include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
 

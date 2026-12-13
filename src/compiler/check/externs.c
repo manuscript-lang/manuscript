@@ -1,6 +1,6 @@
 /* compiler/check/externs.c: checking user `extern fn`s, C structs/unions/arrays, pointers, and `@std/c.ms` calls. */
 #include "abi/c_layout.h"
-#include "compiler/check/body.h"
+#include "compiler/check/check_internal.h"
 #include "compiler/syntax/parse.h"
 
 static const char *const CROSSES = "sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, and Lists of them";

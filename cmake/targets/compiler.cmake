@@ -72,9 +72,9 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    body_flow.c targets.c check.c declare.c
+    check.c declare.c
     imports.c resolve.c methods.c implements.c types.c
-    bodies.c exprs.c exprs_ops.c exprs_simd.c calls.c call_target.c call_report.c match.c
+    bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c
     diagnose.c externs.c
   LINK ms_base ms_syntax ms_project)
 

@@ -1,7 +1,7 @@
 /* compiler/lower/lower_c.c: @std/c.ms FFI/layout/array/CFn lowering, extern status/optional calls, and runtime roles. */
 #include "abi/status.h"
 #include "base/alloc.h"
-#include "compiler/check/effects_directives.h"
+#include "compiler/check/program.h"
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
