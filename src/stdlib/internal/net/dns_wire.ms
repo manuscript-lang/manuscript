@@ -121,17 +121,13 @@ fn apply_line(var config &DnsConfig, line &Bytes) Void {
 	}
 }
 
-fn line_end(text &Bytes, start UInt) UInt {
-	return text.index_of_byte(10, start) or text.length()
-}
-
 export fn parse_resolv_conf(text &Bytes) DnsConfig {
 	var config = DnsConfig(servers: [], search: [], ndots: 1)
 	n := text.length()
 	var line_start UInt = 0
 
 	while line_start < n {
-		end := line_end(text, line_start)
+		end := text.index_of_byte(10, line_start) or text.length()
 		apply_line(config, text.view(line_start, end))
 		line_start = end + 1
 	}

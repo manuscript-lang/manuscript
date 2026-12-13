@@ -258,11 +258,13 @@ export fn h1_body_feed(
 	return fed(take > 0, take)
 }
 
-type H1Framing {
-	ok, has_te Bool
-	kind, bad_status Int
+// How a request body is framed, or why the head is refused: `status` is 0 when it is
+// not refused, else the response status with its `reason`.
+export type H1Framing {
+	has_te Bool
+	kind, status Int
 	length UInt
-	bad_reason String
+	reason String
 }
 
 // A header value in the request head: its offset and length.
@@ -292,18 +294,14 @@ type TeScan {
 	bad_status Int
 }
 
-fn bad_framing(has_te Bool, status Int, reason String) H1Framing {
+export fn bad_framing(has_te Bool, status Int, reason String) H1Framing {
 	return H1Framing(
-		ok: false, has_te: has_te, kind: H1_BODY_NONE, length: 0, bad_status: status,
-		bad_reason: reason
+		has_te: has_te, kind: H1_BODY_NONE, length: 0, status: status, reason: reason
 	)
 }
 
-fn framed(kind Int, length UInt, has_te Bool) H1Framing {
-	return H1Framing(
-		ok: true, has_te: has_te, kind: kind, length: length, bad_status: 0,
-		bad_reason: ""
-	)
+export fn framed(kind Int, length UInt, has_te Bool) H1Framing {
+	return H1Framing(has_te: has_te, kind: kind, length: length, status: 0, reason: "")
 }
 
 // The index of the next comma in `bv[from..to]`, or `to`.

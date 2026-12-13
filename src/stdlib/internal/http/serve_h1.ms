@@ -8,7 +8,8 @@ import (
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
 	msrt_serve_slot_swap, msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK, MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
-	H1_BODY_LENGTH, H1_BODY_NONE, H1_DEC_DONE, h1_body_is_done, h1_body_new,
+	H1Framing, H1_BODY_LENGTH, H1_BODY_NONE, H1_DEC_DONE, bad_framing, framed,
+	h1_body_is_done, h1_body_new,
 	h1_request_framing_raw from "@std/internal/http/h1_body.ms",
 	H1ParseRawResult, HeadParse,
 	h1_parse_request_raw from "@std/internal/http/h1_parse.ms",
@@ -54,21 +55,6 @@ fn reject_h1_unread(
 	return H1Try.Refused
 }
 
-// Why a request head is refused, with the framing of its body when it is not.
-type H1Head {
-	status Int
-	reason String
-	has_te Bool
-	kind Int
-	length UInt
-}
-
-fn refuse_head(status Int, reason String) H1Head {
-	return H1Head(
-		status: status, reason: reason, has_te: false, kind: H1_BODY_NONE, length: 0
-	)
-}
-
 // The message for a bad `Host` header, or empty when it is fine.
 fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 	if pres.minor == 1 and pres.hosts == 0 { return "missing required Host header" }
@@ -84,17 +70,12 @@ fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 }
 
 // Checks the Host header and the body framing of a parsed request head.
-fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Head {
+fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Framing {
 	problem := host_problem(unread, pres)
-	if not problem.is_empty() { return refuse_head(400, problem.clone()) }
-	if not pres.has_te and not pres.has_cl { return refuse_head(0, "") }
+	if not problem.is_empty() { return bad_framing(false, 400, problem.clone()) }
+	if not pres.has_te and not pres.has_cl { return framed(H1_BODY_NONE, 0, false) }
 
-	fr := h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
-	if not fr.ok { return refuse_head(fr.bad_status, fr.bad_reason) }
-
-	return H1Head(
-		status: 0, reason: "", has_te: fr.has_te, kind: fr.kind, length: fr.length
-	)
+	return h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
 }
 
 // How the request body is framed.
@@ -254,18 +235,18 @@ fn start_exchange(
 // Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
 	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
-) H1Head {
-	if not pres.text { return refuse_head(400, "invalid UTF-8 request") }
+) H1Framing {
+	if not pres.text { return bad_framing(false, 400, "invalid UTF-8 request") }
 
 	body_limit := lim.max_body.to_uint64()
 	if head.kind == H1_BODY_LENGTH and body_limit != null and head.length > body_limit {
-		return refuse_head(413, "invalid or oversized request body")
+		return bad_framing(false, 413, "invalid or oversized request body")
 	}
 
 	busy := admission_problem(rt_conn)
-	if not busy.is_empty() { return refuse_head(503, busy) }
+	if not busy.is_empty() { return bad_framing(false, 503, busy) }
 
-	return refuse_head(0, "")
+	return framed(H1_BODY_NONE, 0, false)
 }
 
 // Stores the method text when it is not one of the known methods.
