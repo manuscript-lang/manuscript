@@ -10,7 +10,6 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/check/std_cache.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"

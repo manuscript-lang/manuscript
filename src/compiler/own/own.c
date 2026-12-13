@@ -55,12 +55,12 @@ void ms_own_module(MsOwnRun *run, uint32_t m) {
   MsCheckProgram *program = run->program;
   MsClassifier *classes = &run->classes;
 #define PASS(tier, call) do { const size_t from = program->diagnostics.len; call; hold_back(run, tier, from); } while (0)
-  MsUsesSkips *skips = ms_own_uses_infer(program, classes, m);
+  PASS(TIER_USES, ms_own_uses(program, classes, m, true));
+  if (ms_own_escapes(program, m)) ms_own_uses(program, classes, m, false);
   if (run->checked_clean) {
     PASS(TIER_MIXED, ms_own_result_mixed(program, classes, run->written, m));
     PASS(TIER_TAKEN, ms_own_uses_taken(program, m));
   }
-  PASS(TIER_USES, ms_own_uses_report(program, classes, m, skips));
   PASS(TIER_CHANGES, ms_own_changes(program, m));
   PASS(TIER_BORROWS, ms_own_borrows(program, classes, m));
   PASS(TIER_STORES, ms_own_look_stores(program, m));

@@ -4,12 +4,14 @@
 
 #include "lsp/lsp_actions.h"
 #include "lsp/lsp_analysis.h"
-#include "compiler/check/scope_walk.h"
 #include "lsp/lsp_internal.h"
 #include "compiler/check/program.h"
 #include "compiler/syntax/ast.h"
 
 #define MARKER "__manuscript_completion"
+
+typedef struct LspLocal { MsName name; MsPos decl; } LspLocal;
+MS_LIST_DEFINE(LspLocalList, lsp_local_list, LspLocal)
 
 typedef struct Item {
   MsString label, detail, documentation, sort, insert, additional; /* additional: the JSON of an extra text edit, or empty */
@@ -26,7 +28,7 @@ typedef struct Completer {
   LspAnalysis *analysis;
   MsCheckProgram *program;
   uint32_t module; /* the document's module, or UINT32_MAX */
-  MsBindingList scope;
+  LspLocalList scope;
   const MsModule *tree; /* the document's parsed module, for placing imports */
   MsNode left; /* the receiver of the member being completed */
   bool has_left;

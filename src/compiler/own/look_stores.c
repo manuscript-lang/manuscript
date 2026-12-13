@@ -2,7 +2,6 @@
 #include "base/alloc.h"
 #include "base/sort.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/own/own_internal.h"
 
 /* ---- look stores ---- */
@@ -818,11 +817,18 @@ typedef struct Candidate { MsName name; MsPos pos; int64_t reads; bool fed; uint
 typedef struct Feed { uint32_t end, below; } Feed;
 typedef struct Plain { MsSpan lit; MsPos pos; } Plain;
 MS_LIST_DEFINE(CandidateList, candidate_list, Candidate)
-MS_MAP_DEFINE(OffsetMap, offset_map, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
 MS_LIST_DEFINE(FeedList, feed_list, Feed)
 MS_LIST_DEFINE(PlainList, plain_list, Plain)
 
-typedef struct Unused { MsCheckProgram *program; uint32_t module; CandidateList candidates; OffsetMap by_offset; FeedList feeds; PlainList plains; } Unused;
+typedef struct Unused {
+  MsCheckProgram *program;
+  uint32_t module;
+  const MsFacts *facts;
+  uint32_t *by_node;
+  CandidateList candidates;
+  FeedList feeds;
+  PlainList plains;
+} Unused;
 
 static bool is_case_name(const MsCheckProgram *program, MsName name) {
   for (size_t m = 0; m < program->modules.len; m++) {
@@ -837,53 +843,75 @@ static bool is_case_name(const MsCheckProgram *program, MsName name) {
   return false;
 }
 
-static void un_declared(void *ctx, const MsBinding *b, const MsBindingList *scope) {
-  (void)scope;
-  Unused *pass = ctx;
-  const MsSpan text = ms_names_span(pass->program->names, b->name);
-  const MsFacts *facts = &pass->program->modules.ptr[pass->module].facts;
-  /* A resource's scope-end close() is an observable use, so a guard such as `permit := Permit()` needs no read. */
-  const bool exempt = ms_span_is_text(text, "_") ||
-                      (b->origin == MS_BIND_LOCAL && b->node != 0 && ms_check_holds_resource(pass->program, ms_facts_type(facts, b->node))) || (b->origin == MS_BIND_NARROWED && b->mutable_) ||
-                      (b->origin == MS_BIND_PAYLOAD &&
-                       (ms_scope_has(&pass->program->modules.ptr[pass->module].scope, b->name) ||
-                        ms_facts_type(facts, b->node) == MS_TY_NONE || is_case_name(pass->program, b->name)));
-  if (b->origin == MS_BIND_OTHER || exempt) return;
-  offset_map_put(&pass->by_offset, b->decl.offset, (uint32_t)pass->candidates.len);
-  candidate_list_push(&pass->candidates, (Candidate){.name = b->name, .pos = b->decl});
+static void un_add(Unused *pass, MsNode node, MsName name, MsPos pos) {
+  if (node >= pass->facts->node_count || ms_span_is_text(ms_names_span(pass->program->names, name), "_")) return;
+  candidate_list_push(&pass->candidates, (Candidate){.name = name, .pos = pos});
+  pass->by_node[node] = (uint32_t)pass->candidates.len;
 }
 
-static Candidate *candidate_of(Unused *pass, const MsBinding *b) {
-  const uint32_t *found = b != NULL ? offset_map_get(&pass->by_offset, b->decl.offset) : NULL;
-  return found != NULL ? &pass->candidates.ptr[*found] : NULL;
-}
-
-static void un_read_name(void *ctx, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {
-  (void)site;
-  Unused *pass = ctx;
-  Candidate *c = candidate_of(pass, ms_scope_lookup(scope, expr->u.sym));
-  if (c == NULL) return;
-  while (c->open_feed != 0 && pass->feeds.ptr[c->open_feed - 1].end <= expr->pos.offset) c->open_feed = pass->feeds.ptr[c->open_feed - 1].below;
-  if (c->open_feed != 0) c->fed = true;
-  else c->reads++;
-}
-
-static void un_assign_name(void *ctx, const MsStmt *stmt, const MsBindingList *scope, const MsScopeSite *site) {
-  (void)site;
-  Unused *pass = ctx;
-  Candidate *c = candidate_of(pass, ms_scope_lookup(scope, stmt->u.assign.name));
-  if (c != NULL) {
-    feed_list_push(&pass->feeds, (Feed){.end = stmt->u.assign.value->end.offset, .below = c->open_feed});
-    c->open_feed = (uint32_t)pass->feeds.len;
+static void un_pattern(Unused *pass, const MsPattern *p, bool check_resource) {
+  if (p == NULL) return;
+  if (p->kind == MS_P_NAME) {
+    if (!check_resource || !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, p->id))) {
+      un_add(pass, p->id, p->u.name, p->pos);
+    }
+  } else if (p->kind == MS_P_LIST) {
+    for (uint32_t i = 0; i < p->u.list.len; i++) un_pattern(pass, p->u.list.ptr[i], check_resource);
+  } else if (p->kind == MS_P_TYPE) {
+    for (uint32_t i = 0; i < p->u.fields.len; i++) un_pattern(pass, p->u.fields.ptr[i].pattern, check_resource);
   }
 }
 
-static void un_text(void *ctx, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {
-  (void)scope; (void)site;
+static Candidate *candidate_of_ref(Unused *pass, const MsRef *ref) {
+  if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->decl.module != pass->module || ref->decl.node >= pass->facts->node_count) {
+    return NULL;
+  }
+  const uint32_t idx = pass->by_node[ref->decl.node];
+  return idx != 0 ? &pass->candidates.ptr[idx - 1] : NULL;
+}
+
+static void un_stmt(void *ctx, const MsStmt *stmt) {
   Unused *pass = ctx;
-  const MsSpan source = pass->program->modules.ptr[pass->module].source;
-  if (expr->kind != MS_E_TEXT || expr->pos.offset >= source.len || source.ptr[expr->pos.offset] != '"') return;
-  for (uint32_t at = 0; at < expr->u.text.len; at++) plain_list_push(&pass->plains, (Plain){.lit = expr->u.text.ptr[at].lit, .pos = expr->pos});
+  if (stmt->kind == MS_S_BIND) {
+    un_pattern(pass, stmt->u.bind.pattern, true);
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && !stmt->u.branch.is_mutable) {
+    un_pattern(pass, stmt->u.branch.binding, false);
+  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.target == NULL) {
+    Candidate *c = candidate_of_ref(pass, ms_facts_ref(pass->facts, stmt->id));
+    if (c != NULL) {
+      feed_list_push(&pass->feeds, (Feed){.end = stmt->u.assign.value->end.offset, .below = c->open_feed});
+      c->open_feed = (uint32_t)pass->feeds.len;
+    }
+  }
+}
+
+static void un_expr(void *ctx, const MsExpr *expr) {
+  Unused *pass = ctx;
+  if (expr->kind == MS_E_NAME) {
+    Candidate *c = candidate_of_ref(pass, ms_facts_ref(pass->facts, expr->id));
+    if (c == NULL) return;
+    while (c->open_feed != 0 && pass->feeds.ptr[c->open_feed - 1].end <= expr->pos.offset) {
+      c->open_feed = pass->feeds.ptr[c->open_feed - 1].below;
+    }
+    if (c->open_feed != 0) c->fed = true;
+    else c->reads++;
+  } else if (expr->kind == MS_E_MATCH) {
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      const MsArm *arm = expr->u.match.arms.ptr[i];
+      for (uint32_t at = 0; at < arm->bindings.len; at++) {
+        const MsArmBinding b = arm->bindings.ptr[at];
+        if (!ms_scope_has(&pass->program->modules.ptr[pass->module].scope, b.name) &&
+            ms_facts_type(pass->facts, b.id) != MS_TY_NONE && !is_case_name(pass->program, b.name)) {
+          un_add(pass, b.id, b.name, b.pos);
+        }
+      }
+    }
+  } else if (expr->kind == MS_E_TEXT) {
+    const MsSpan source = pass->program->modules.ptr[pass->module].source;
+    if (expr->pos.offset < source.len && source.ptr[expr->pos.offset] == '"') {
+      for (uint32_t at = 0; at < expr->u.text.len; at++) plain_list_push(&pass->plains, (Plain){.lit = expr->u.text.ptr[at].lit, .pos = expr->pos});
+    }
+  }
 }
 
 static const Plain *plain_mention(const Unused *pass, const Candidate *c) {
@@ -900,9 +928,11 @@ static const Plain *plain_mention(const Unused *pass, const Candidate *c) {
 
 void ms_own_unused(MsCheckProgram *program, uint32_t m) {
   if (program->diagnostics.len != 0 || m >= program->user_modules || !ms_check_is_user_module(program, m)) return;
-  Unused pass = {.program = program, .module = m};
-  ms_scope_walk_module(program, m,
-                       &(MsScopeVisitor){.context = &pass, .declared = un_declared, .expr = un_text, .name = un_read_name, .assign = un_assign_name});
+  const MsFacts *facts = &program->modules.ptr[m].facts;
+  Unused pass = {.program = program, .module = m, .facts = facts,
+                 .by_node = ms_alloc_zeroed(((size_t)facts->node_count + 1) * sizeof *pass.by_node)};
+  const MsModule *tree = program->modules.ptr[m].tree;
+  for (uint32_t i = 0; i < tree->ndecls; i++) ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = un_stmt, .expr = un_expr}, tree->decls[i]);
   for (size_t i = 0; i < pass.candidates.len; i++) {
     const Candidate *c = &pass.candidates.ptr[i];
     if (c->reads != 0) continue;
@@ -920,6 +950,8 @@ void ms_own_unused(MsCheckProgram *program, uint32_t m) {
                      "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
     }
   }
-  candidate_list_free(&pass.candidates); offset_map_free(&pass.by_offset);
-  feed_list_free(&pass.feeds); plain_list_free(&pass.plains);
+  ms_free(pass.by_node);
+  candidate_list_free(&pass.candidates);
+  feed_list_free(&pass.feeds);
+  plain_list_free(&pass.plains);
 }

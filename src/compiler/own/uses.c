@@ -1,9 +1,6 @@
 /* compiler/own/uses.c: marks each use as a borrow, move or clone from callee signatures, and checks that a body
  * keeps only the parameters its own signature marks `move` (see own_internal.h). */
 #include "compiler/own/own_internal.h"
-
-#include "base/alloc.h"
-#include "base/fatal.h"
 #include "compiler/check/properties.h"
 
 /* ---- uses marking ---- */
@@ -12,20 +9,10 @@ enum { SWAP_LOCAL = 1, SWAP_PLACE = 2, SWAP_PENDING = 3 };
 typedef struct SwapCand { const MsExpr *expr; uint32_t key; uint8_t state; } SwapCand;
 MS_LIST_DEFINE(SwapCandList, swap_cand_list, SwapCand)
 
-/* The calls and members of each callable of a module, in the order the pass meets its callables; `ends[i]` is where
- * callable i's run stops. The first run fills it. The two skip tests of later runs read only these nodes, so they scan
- * the run and do not walk the tree. */
-typedef struct SkipNodes { MsExprPtrList nodes; MsWordList ends; } SkipNodes;
-struct MsUsesSkips { SkipNodes module; };
-
 typedef struct Uses {
-  SkipNodes *skips;  /* this module's skip-test nodes */
-  bool first;        /* the first run, which fills `skips` and marks every callable */
-  uint32_t callable; /* how many callables of the module the run has met */
-  bool dirty;        /* the callable being scanned reads what the skip test looks for */
   MsCheckProgram *program;
   uint32_t module;
-  bool report; /* reporting pass: reports moves out of a borrowed call result, discards markings */
+  bool report; /* true on the first pass (marks uses and reports diagnostics), false on the post-escapes pass */
   MsClassifier *classes;
   MsFacts *facts;
   const MsNames *names;
@@ -65,22 +52,11 @@ static bool is_view(const Uses *pass, const MsExpr *expr) {
   return ms_own_is_local(pass->facts, root->id, &local) && ms_bind_id_list_contains(&pass->arms, local);
 }
 
-static bool fresh_call(const Uses *pass, const MsExpr *call) {
-  const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  if (!pass->report || fact == NULL || !ms_own_is_fn_or_method(fact->callee.kind)) return false;
-  const MsFunc *func = ms_own_find_func(pass->program, &fact->callee);
-  if (func == NULL || func->bodiless || func->external) return false;
-  for (uint32_t i = 0; i < fact->arg_count; i++) if (ms_own_call_borrows(pass->program, fact, i)) return false;
-  return true;
-}
-
 static bool part_of_fresh_call(const Uses *pass, const MsExpr *expr) {
   const MsExpr *at = ms_own_member_root(expr);
-  if (at != expr && at->kind == MS_E_BINARY && at->op == MS_B_OR) {
-    return ms_own_is_name(at->u.bin.left) && place_root(pass, at->u.bin.left) &&
-           ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, at->u.bin.left->id), MS_BUILTIN_Nullable);
-  }
-  return at != expr && at->kind == MS_E_CALL && fresh_call(pass, at);
+  return at != expr && at->kind == MS_E_BINARY && at->op == MS_B_OR &&
+         ms_own_is_name(at->u.bin.left) && place_root(pass, at->u.bin.left) &&
+         ms_ty_is(&pass->program->types, ms_facts_type(pass->facts, at->u.bin.left->id), MS_BUILTIN_Nullable);
 }
 
 static bool stored_param(const Uses *pass, const MsExpr *expr) {
@@ -129,7 +105,7 @@ static bool field_of_assigned_owner(const Uses *pass, const MsExpr *expr) {
 }
 
 static void set_use(Uses *pass, MsNode id, uint8_t use) {
-  if (!pass->report && id < pass->facts->node_count) pass->facts->uses[id] = use;
+  if (id < pass->facts->node_count) pass->facts->uses[id] = use;
 }
 
 static bool payload_of_owner(Uses *pass, const MsExpr *expr) {
@@ -166,7 +142,7 @@ static void mark_move(Uses *pass, const MsExpr *expr) {
     }
     return;
   }
-  if (pass->report && moves_out_of_borrowed_result(pass, expr)) return; /* the marking run reports nothing */
+  if (pass->report) (void)moves_out_of_borrowed_result(pass, expr);
   if (field_of_assigned_owner(pass, expr)) { set_use(pass, expr->id, MS_USE_MOVE); return; }
   const bool temporary = expr->kind == MS_E_MEMBER && part_of_fresh_call(pass, expr);
   if (!temporary && ((expr->kind != MS_E_NAME && expr->kind != MS_E_MEMBER) || !place_root(pass, expr) || is_view(pass, expr))) {
@@ -195,12 +171,6 @@ static const MsExpr *var_interface_arg(const Uses *pass, const MsCall *fact, con
   const MsExpr *value = ms_own_call_arg_expr(call, &fact->args[at], &(bool){false});
   if (value == NULL || (value->kind != MS_E_NAME && value->kind != MS_E_MEMBER)) return NULL;
   return ms_facts_conversion_of(pass->facts, value->id, MS_CONV_INTERFACE_VIEW) != NULL ? value : NULL;
-}
-
-static bool var_interface_place(const Uses *pass, const MsExpr *call) {
-  const MsCall *fact = ms_facts_call(pass->facts, call->id);
-  for (uint32_t at = 0; fact != NULL && at < fact->arg_count; at++) if (var_interface_arg(pass, fact, call, at) != NULL) return true;
-  return false;
 }
 
 static void visit_call(Uses *pass, const MsExpr *call) {
@@ -265,6 +235,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     const MsTy rty = ms_facts_type(pass->facts, expr->u.member.left->id);
     if (ms_own_is_method_value(pass->facts, expr) && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
         (ms_check_holds_resource(pass->program, rty) || ms_class_holds_memory(pass->classes, rty))) {
+      if (!pass->report) (void)moves_out_of_borrowed_result(pass, expr->u.member.left);
       mark_move(pass, expr->u.member.left);
     }
     return;
@@ -571,22 +542,6 @@ static bool borrows_var_field(const Uses *pass, const MsStmt *stmt) {
          !ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id));
 }
 static void prep_expr(void *ctx, const MsExpr *expr) { borrow_expr(ctx, expr); note_swap_expr(ctx, expr); }
-/* The first run's `prep_expr` for a callable, which also records the nodes its skip tests read. */
-static void prep_first_expr(void *ctx, const MsExpr *expr) {
-  Uses *pass = ctx;
-  if (expr->kind == MS_E_CALL || expr->kind == MS_E_MEMBER) {
-    ms_expr_ptr_list_push(&pass->skips->nodes, expr);
-  }
-  prep_expr(ctx, expr);
-}
-
-/* Whether `expr` reads what the escape pass decided after the first run: a method value that escapes, which takes
- * its receiver with it. A callable with none is marked the same as before. */
-static void note_escape_input(void *ctx, const MsExpr *expr) {
-  Uses *pass = ctx;
-  pass->dirty = pass->dirty || (expr->kind == MS_E_MEMBER && ms_facts_use(pass->facts, expr->id) == MS_USE_MOVE &&
-                                ms_own_is_method_value(pass->facts, expr));
-}
 
 static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind != MS_S_FOR) return false;
@@ -597,41 +552,8 @@ static bool consume_enter_stmt(void *ctx, const MsStmt *stmt) {
   return true;
 }
 
-/* Whether `expr` meets what the reporting pass needs before it can report it: a field of a call whose result is
- * borrowed, or `.clone()` of a value that looks at another. Most callables have neither, so the reporting pass skips
- * them after this one light walk. */
-static void note_reportable(void *ctx, const MsExpr *expr) {
-  Uses *pass = ctx;
-  const MsCall *fact = NULL;
-  const MsExpr *owner = NULL;
-  if (expr->kind == MS_E_MEMBER && call_field_owner(pass, expr, &fact, &owner) &&
-      ms_own_result_is_borrowed(pass->program, fact->callee.decl.module, fact->callee.decl.node)) {
-    pass->dirty = true;
-  }
-  const MsExpr *callee = expr->kind == MS_E_CALL ? expr->u.call.callee : NULL;
-  if (callee != NULL && var_interface_place(pass, expr)) pass->dirty = true;
-  if (callee != NULL && expr->u.call.args.len == 0 && callee->kind == MS_E_MEMBER &&
-      ms_span_is_text(ms_names_span(pass->names, callee->u.member.name), "clone") &&
-      ms_own_look_record(pass->program, ms_facts_type(pass->facts, callee->u.member.left->id)) &&
-      ms_own_look_record(pass->program, ms_facts_type(pass->facts, expr->id))) {
-    pass->dirty = true;
-  }
-}
-
 static void mark_callable(void *ctx, const MsOwnCallable *c) {
   Uses *pass = ctx;
-  const uint32_t at = pass->callable++;
-  if (!pass->first) {
-    const SkipNodes *skips = pass->skips;
-    /* every run enumerates the callables the first run recorded, in the same order */
-    if (at >= skips->ends.len) ms_fatal(MS_FATAL_INVARIANT, "a uses run met a callable the first run did not record");
-    pass->dirty = false;
-    for (uint32_t i = at == 0 ? 0 : skips->ends.ptr[at - 1]; i < skips->ends.ptr[at]; i++) {
-      if (pass->report) note_reportable(pass, skips->nodes.ptr[i]);
-      else note_escape_input(pass, skips->nodes.ptr[i]);
-    }
-    if (!pass->dirty) return;
-  }
   pass->params = c->params;
   pass->body = c->body;
   pass->ref_result = c->func != NULL && c->func->result != NULL && c->func->result->is_ref;
@@ -642,20 +564,14 @@ static void mark_callable(void *ctx, const MsOwnCallable *c) {
   for (uint32_t i = 0; i < c->params.len; i++) if (c->params.ptr[i]->is_mutable) ms_bind_id_list_push(&pass->vars, c->params.ptr[i]->id);
   pass->arms.len = 0; pass->moved.len = 0; pass->swapped.len = 0; pass->swaps.len = 0;
   pass->moving = ms_own_moving_mask(pass->facts, c->params, c->consuming);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = pass->first ? prep_first_expr : prep_expr},
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = prep_stmt, .expr = prep_expr}, c->params, c->body);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr, .leave_expr = note_moved_names},
                    c->params, c->body);
-  ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = visit_stmt, .expr = visit_expr,
-                                .leave_expr = pass->report ? NULL : note_moved_names},
-                   c->params, c->body);
-  if (!pass->report) {
-    ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees, .enter_stmt = consume_enter_stmt}, c->params, c->body);
-  }
-  if (pass->first) ms_word_list_push(&pass->skips->ends, (uint32_t)pass->skips->nodes.len);
+  ms_walk_callable(&(MsVisitor){.ctx = pass, .expr = consume_scrutinees, .enter_stmt = consume_enter_stmt}, c->params, c->body);
 }
 
-static void run_uses(MsCheckProgram *program, MsClassifier *classes, uint32_t module, bool report, bool first, MsUsesSkips *skips) {
+void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, uint32_t module, bool report) {
   Uses pass = {.program = program, .module = module, .report = report, .classes = classes,
-               .skips = &skips->module, .first = first,
                .facts = &program->modules.ptr[module].facts, .names = program->names, .assigned = UINT32_MAX};
   if (pass.facts->uses == NULL) return;
   const MsModule *tree = program->modules.ptr[module].tree;
@@ -764,24 +680,7 @@ static void report_taken_callable(void *ctx, const MsOwnCallable *c) {
   }
 }
 
-/* ---- public entry points ---- */
-
-MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes, uint32_t module) {
-  MsUsesSkips *skips = ms_alloc_zeroed(sizeof *skips);
-  run_uses(program, classes, module, false, true, skips);
-  ms_own_escapes(program, module);
-  run_uses(program, classes, module, false, false, skips);
-  return skips;
-}
-
 void ms_own_uses_taken(MsCheckProgram *program, uint32_t module) {
   TakenCtx tc = {.program = program, .module = module};
   ms_own_module_callables(program->modules.ptr[module].tree, MS_OWN_CALL_DEFERRED, report_taken_callable, &tc);
-}
-
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, uint32_t module, MsUsesSkips *skips) {
-  run_uses(program, classes, module, true, false, skips);
-  ms_expr_ptr_list_free(&skips->module.nodes);
-  ms_word_list_free(&skips->module.ends);
-  ms_free(skips);
 }
