@@ -168,7 +168,7 @@ fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) In
 	}
 
 	r := read_string(text, raw, sc)
-	if not r.ok { return MS_STATUS_INVALID_DATA }
+	if r == null { return MS_STATUS_INVALID_DATA }
 
 	skip_space(raw, sc)
 	if sc.pos >= sc.n or raw.get(sc.pos).to_int() != 58 {
@@ -176,7 +176,7 @@ fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) In
 	}
 
 	sc.pos += 1
-	d.open_m.append(JsonMember(key: r.value, val: 0))
+	d.open_m.append(JsonMember(key: r, val: 0))
 	return MS_STATUS_OK
 }
 
@@ -239,11 +239,9 @@ fn scan_value(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
 
 	if c == 34 {
 		rs := read_string(text, raw, sc)
-		if not rs.ok { return MS_STATUS_INVALID_DATA }
+		if rs == null { return MS_STATUS_INVALID_DATA }
 
-		return doc_add(
-			d, JsonNode(kind: KIND_STRING, first: 0, count: 0, text: rs.value)
-		)
+		return doc_add(d, JsonNode(kind: KIND_STRING, first: 0, count: 0, text: rs))
 	}
 
 	if not is_number_start(c) { return MS_STATUS_INVALID_DATA }

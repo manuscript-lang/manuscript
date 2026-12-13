@@ -12,11 +12,6 @@ type U64Res {
 	mag UInt64
 }
 
-type I64Res {
-	ok Bool
-	val Int
-}
-
 export fn parse_u64_span(s &String) U64Res {
 	raw := s.view_bytes()
 	n := raw.length()
@@ -52,21 +47,21 @@ export fn parse_u64_span(s &String) U64Res {
 	return U64Res(ok: true, neg: neg, mag: v)
 }
 
-export fn parse_i64_span(s &String) I64Res {
+export fn parse_i64_span(s &String) Int? {
 	r := parse_u64_span(s)
-	if not r.ok { return I64Res(ok: false, val: 0) }
+	if not r.ok { return null }
 
 	max_pos UInt64 := 9223372036854775807
 	min_mag UInt64 := 9223372036854775808
 	lim := if r.neg { min_mag } else { max_pos }
-	if r.mag > lim { return I64Res(ok: false, val: 0) }
+	if r.mag > lim { return null }
 
 	if r.neg {
-		if r.mag == min_mag { return I64Res(ok: true, val: -9223372036854775807 - 1) }
-		return I64Res(ok: true, val: -(r.mag.to_int() or 0))
+		if r.mag == min_mag { return -9223372036854775807 - 1 }
+		return -(r.mag.to_int() or 0)
 	}
 
-	return I64Res(ok: true, val: r.mag.to_int() or 0)
+	return r.mag.to_int() or 0
 }
 
 // The index after a valid exponent starting at `i`, `i` when there is none, or `NO_POS`

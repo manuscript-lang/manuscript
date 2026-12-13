@@ -26,9 +26,14 @@ import (
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
 
-type H1TryResult {
-	state Int
-	stay Bool
+// What reading one request from the connection's input came to.
+export enum H1Try {
+	// The head is not complete yet; wait for more input.
+	NeedMore
+	// The request was served; `stay` says whether the connection can take another.
+	Served(stay Bool)
+	// The request was refused and the connection closes.
+	Refused
 }
 
 // The limits a connection reads requests under.
@@ -36,21 +41,17 @@ export type H1Limits {
 	max_hdr, max_body, timeout_ns Int
 }
 
-fn try_result(state Int, stay Bool) H1TryResult {
-	return H1TryResult(state: state, stay: stay)
-}
-
 // Answers a request that cannot be served and closes the connection after the reply.
 // `consume_n` bytes of the request are dropped first.
 fn reject_h1_unread(
 	ex_ptr Ptr[ServeEx], consume_n UInt, status Int, reason &String
-) H1TryResult {
+) H1Try {
 	rt_conn := ex_ptr.read().rt_conn
 	if rt_conn != null and consume_n > 0 {
 		ms_serve_rt_conn_consume(rt_conn, consume_n)
 	}
 	void try_write_h1_error(ex_ptr, status, reason, true)
-	return try_result(2, false)
+	return H1Try.Refused
 }
 
 // Why a request head is refused, with the framing of its body when it is not.
@@ -287,19 +288,18 @@ fn run_h1_handler(
 }
 
 // Reads the request head at the front of the connection's input and, when it is
-// complete, runs the handler and finishes the request. The state of the result is 0
-// when more input is needed, 1 when the request was served, 2 when it was refused.
+// complete, runs the handler and finishes the request.
 export fn try_h1_unread(
 	ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder
-) H1TryResult {
+) H1Try {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
 	slots := box.slots
-	if rt_conn == null or slots == null { return try_result(2, false) }
+	if rt_conn == null or slots == null { return H1Try.Refused }
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	pres := h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
-	if pres.state == HeadParse.Partial { return try_result(0, true) }
+	if pres.state == HeadParse.Partial { return H1Try.NeedMore }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
 	if pres.state == HeadParse.Bad {
@@ -330,10 +330,7 @@ export fn try_h1_unread(
 	body_done := start_exchange(ex_ptr, slots, pres, body, target)
 	var bx = ex_ptr.read()
 	bx.deadline_ns = req_deadline
-	return try_result(
-		1,
-		run_h1_handler(
-			ex_ptr, rt_conn, req_deadline, body_done and not pres.has_upgrade
-		),
-	)
+	return H1Try.Served(run_h1_handler(
+		ex_ptr, rt_conn, req_deadline, body_done and not pres.has_upgrade
+	))
 }
