@@ -5,8 +5,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	ArchiveEntry, ArchiveFormat from "@std/io/archive.ms",
 
-	TAR_TYPE_DIR, TAR_TYPE_REG, TAR_TYPE_REG_A, TarItem, tar_next,
-	tar_reader_new from "@std/internal/archive/tar.ms",
+	TarItem, TarType, tar_next, tar_reader_new from "@std/internal/archive/tar.ms",
 	tar_finish, tar_write_entry from "@std/internal/archive/tar_write.ms",
 	ZipFile, ZipKind, ZipMember, zip_check_open, zip_kind, zip_open, zip_pack,
 	zip_read from "@std/internal/archive/zip.ms",
@@ -231,8 +230,8 @@ fn var ArchiveLimits.spend(size UInt) Void {
 	if left != null { self.remaining = left - size }
 }
 
-fn tar_regular(typeflag Int) Bool {
-	return typeflag == TAR_TYPE_REG or typeflag == TAR_TYPE_REG_A
+fn tar_regular(kind TarType) Bool {
+	return kind == TarType.Regular or kind == TarType.OldRegular
 }
 
 // Whether `file` is a regular file or a directory with a UTF-8 name.
@@ -275,8 +274,8 @@ fn Unpacked.check_tar_sizes(item &TarItem, directory Bool) Void! {
 
 // Adds the tar member `item`; `.` directories are skipped.
 fn var Unpacked.add_tar(data &Bytes, item &TarItem) Void! {
-	directory := item.typeflag == TAR_TYPE_DIR
-	if not (directory or tar_regular(item.typeflag)) { return error(unsupported()) }
+	directory := item.kind == TarType.Dir
+	if not (directory or tar_regular(item.kind)) { return error(unsupported()) }
 
 	name := strip_dot_slash(item.name)
 	if directory and (name.is_empty() or is_dot_bytes(name)) { return ok(void) }

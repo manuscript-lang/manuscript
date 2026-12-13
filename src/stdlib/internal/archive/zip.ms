@@ -396,13 +396,22 @@ fn body_offset(file &ZipFile, data &Bytes) UInt? {
 	)
 }
 
+// Compression methods and general-purpose flag bits of the ZIP format.
+METHOD_STORED UInt := 0
+METHOD_DEFLATE UInt := 8
+FLAG_DATA_DESCRIPTOR UInt := 8
+FLAG_UTF8_NAME UInt := 2048
+
 export fn zip_check_open(file &ZipFile, data &Bytes) Bool {
 	if body_offset(file, data) == null { return false }
-	return is_dir_name(file) or file.method == 0 or file.method == 8
+	return (
+		is_dir_name(file) or file.method == METHOD_STORED
+		or file.method == METHOD_DEFLATE
+	)
 }
 
 fn member_bytes(file &ZipFile, stored Bytes) Bytes! {
-	if file.method == 0 {
+	if file.method == METHOD_STORED {
 		if (stored.length() != file.compressed_size or file.compressed_size > file.size) {
 			return error(invalid_data())
 		}
@@ -432,7 +441,7 @@ fn descriptor_crc_ok(file &ZipFile, data &Bytes, body UInt, sum UInt32) Bool {
 }
 
 fn crc_ok(file &ZipFile, data &Bytes, body UInt, sum UInt32) Bool {
-	if (file.flags & 8) == 0 { return sum == file.crc32 }
+	if (file.flags & FLAG_DATA_DESCRIPTOR) == 0 { return sum == file.crc32 }
 	return descriptor_crc_ok(file, data, body, sum)
 }
 
@@ -511,16 +520,16 @@ type ZipWriteRecord {
 }
 
 fn member_body(m &ZipMember, var body &BytesBuilder) UInt! {
-	if m.directory { return ok(0) }
+	if m.directory { return ok(METHOD_STORED) }
 
 	if m.data.length() < STORE_LIMIT {
 		body.append_bytes(m.data)
-		return ok(0)
+		return ok(METHOD_STORED)
 	}
 
 	packed := zlib_compress(m.data, COMPRESS_DEFLATE, DEFLATE_LEVEL, null)?
 	body.append_bytes(packed)
-	return ok(8)
+	return ok(METHOD_DEFLATE)
 }
 
 // Appends the data descriptor that follows a member's body.
@@ -542,7 +551,7 @@ fn put_descriptor(
 fn write_member(var out &BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	var body = BytesBuilder()
 	var flags UInt = 0
-	if needs_utf8_flag(m.name) { flags = 2048 }
+	if needs_utf8_flag(m.name) { flags = FLAG_UTF8_NAME }
 
 	offset := out.length()
 	method := member_body(m, body)?
@@ -550,7 +559,7 @@ fn write_member(var out &BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	var size UInt = 0
 
 	if not m.directory {
-		flags += 8
+		flags += FLAG_DATA_DESCRIPTOR
 		crc = crc32(m.data)
 		size = m.data.length()
 	}
