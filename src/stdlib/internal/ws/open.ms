@@ -178,8 +178,7 @@ export fn ws_dial(
 	done := shaken.get()
 	return ok(NativeWebSocket(
 		shared: sh, conn: conn, client: true, compress: done.compress,
-		has_limit: options.max_message_bytes != null,
-		max_message_bytes: options.max_message_bytes or 0,
+		max_message_bytes: options.max_message_bytes,
 		subprotocol: done.subprotocol.clone(), leftover: done.leftover.clone()
 	))
 }
@@ -227,8 +226,7 @@ export fn ws_server_upgrade(
 	ws_guard_attach(ws_ref, sh)
 	return ok(NativeWebSocket(
 		shared: sh, conn: conn, client: false, compress: outcome.compress,
-		has_limit: options.max_message_bytes != null,
-		max_message_bytes: options.max_message_bytes or 0,
-		subprotocol: outcome.subprotocol, leftover: leftover
+		max_message_bytes: options.max_message_bytes, subprotocol: outcome.subprotocol,
+		leftover: leftover
 	))
 }

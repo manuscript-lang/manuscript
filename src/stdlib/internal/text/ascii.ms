@@ -35,6 +35,12 @@ export fn ascii_space(c Int) Bool {
 	return c == 32 or (c >= 9 and c <= 13)
 }
 
+// Whether `c` is a space, tab, line feed or carriage return: the whitespace JSON and
+// XML allow between tokens.
+export fn ascii_json_space(c Int) Bool {
+	return c == 32 or c == 9 or c == 10 or c == 13
+}
+
 // Whether `c` is a hex digit of either case.
 export fn ascii_hex(c Int) Bool {
 	return hex_value(c) >= 0

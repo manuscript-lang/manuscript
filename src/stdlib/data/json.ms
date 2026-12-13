@@ -12,6 +12,7 @@ import (
 	json_write_register from "@std/internal/json/write.ms",
 	net_ip_register_codecs from "@std/internal/net/ip.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	ascii_json_space from "@std/internal/text/ascii.ms",
 )
 
 // Settings for `parse` and `json_reader`: optional bounds on input bytes, nesting depth
@@ -414,7 +415,7 @@ fn var JsonReading[T].complete() T! {
 // Starts a value at its first byte: the mode says whether it is a container, a
 // string, or a bare scalar that ends at the next space.
 fn var JsonReading[T].begin(byte UInt8) Void! {
-	if is_space(byte) { return ok(void) }
+	if ascii_json_space(byte.to_int()) { return ok(void) }
 	if not starts_value(byte) { return error(invalid_data()) }
 
 	if byte == 123 or byte == 91 {
@@ -474,7 +475,9 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 		if self.mode == ReadMode.Between { return ok(false) }
 	}
 
-	if self.mode == ReadMode.Scalar and is_space(byte) { return ok(true) }
+	if self.mode == ReadMode.Scalar and ascii_json_space(byte.to_int()) {
+		return ok(true)
+	}
 
 	self.count(byte)?
 	self.pending.append(byte)
@@ -526,10 +529,6 @@ fn var JsonReading[T].finish(var out &List[T]) Void! {
 	if completed.is_error() { return self.fail(completed.err()) }
 
 	out.append(completed?)
-}
-
-fn is_space(byte UInt8) Bool {
-	return (byte == 32 or byte == 9 or byte == 10 or byte == 13)
 }
 
 fn starts_value(byte UInt8) Bool {

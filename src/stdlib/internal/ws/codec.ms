@@ -8,7 +8,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	zlib_ws_inflate from "@std/internal/archive/compress.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 	WS_CLOSE_NO_STATUS, WS_MAX_CONTROL, WS_OP_BINARY, WS_OP_CLOSE, WS_OP_CONT,
 	WS_OP_PING, WS_OP_TEXT, is_control_opcode,
 	valid_received_close_code from "@std/internal/ws/frame.ms",
@@ -55,8 +55,7 @@ export enum WsPoll {
 }
 
 export type WsDecoder {
-	server, deflate, has_limit Bool
-	limit UInt
+	server, deflate Bool
 	input BytesBuilder
 	start UInt
 	stage Stage
@@ -70,6 +69,8 @@ export type WsDecoder {
 	compressed Bool
 	wire_len UInt
 	message BytesBuilder
+	// Largest message in bytes; null for no limit.
+	limit UInt?
 }
 
 fn var WsDecoder.push(data &Bytes) Void {
@@ -149,7 +150,9 @@ fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) Ws
 	starts := opcode != WS_OP_CONT
 	var base UInt = 0
 	if not starts { base = self.wire_len }
-	if length > self.limit or base > self.limit - length { return self.fail_limit() }
+
+	limit := self.limit or I64_MAX
+	if length > limit or base > limit - length { return self.fail_limit() }
 
 	self.wire_len = base + length
 
@@ -317,8 +320,7 @@ fn var WsDecoder.finish_message() WsPoll {
 	var data = self.message.drain()
 
 	if self.compressed {
-		max_opt UInt? := if self.has_limit { self.limit } else { null }
-		inf := zlib_ws_inflate(data, max_opt)
+		inf := zlib_ws_inflate(data, self.limit)
 
 		if inf.is_error() {
 			ek := inf.err().kind.clone() or ""
@@ -366,13 +368,13 @@ fn var WsDecoder.poll() WsPoll {
 	}
 }
 
-export fn new_ws_decoder(server, deflate, has_limit Bool, limit UInt) WsDecoder {
+export fn new_ws_decoder(server, deflate Bool, limit UInt?) WsDecoder {
 	return WsDecoder(
-		server: server, deflate: deflate, has_limit: has_limit, limit: limit,
-		input: BytesBuilder(), start: 0, stage: Stage.Header, opcode: 0, fin: false,
-		masked: false, key0: 0, key1: 0, key2: 0, key3: 0, remaining: 0, mask_pos: 0,
-		control: BytesBuilder(), message_phase: Phase.Idle, msg_kind: WS_OP_BINARY,
-		compressed: false, wire_len: 0, message: BytesBuilder()
+		server: server, deflate: deflate, limit: limit, input: BytesBuilder(), start: 0,
+		stage: Stage.Header, opcode: 0, fin: false, masked: false, key0: 0, key1: 0,
+		key2: 0, key3: 0, remaining: 0, mask_pos: 0, control: BytesBuilder(),
+		message_phase: Phase.Idle, msg_kind: WS_OP_BINARY, compressed: false,
+		wire_len: 0, message: BytesBuilder()
 	)
 }
 

@@ -8,6 +8,7 @@ import (
 	HEX_SYMBOLS, HEX_VALUES from "@std/internal/encoding/tables.ms",
 	NO_POS, signed from "@std/internal/runtime/count.ms",
 	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
+	ascii_json_space from "@std/internal/text/ascii.ms",
 	first_non_ascii from "@std/internal/text/scan.ms",
 	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
@@ -370,7 +371,7 @@ fn base32_tail(
 fn b64_has_ws(data &Bytes) Bool {
 	for i in 0..data.length() {
 		b := data.get(i).to_int()
-		if b == 13 or b == 10 or b == 9 or b == 32 { return true }
+		if ascii_json_space(b) { return true }
 	}
 
 	return false

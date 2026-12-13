@@ -20,7 +20,6 @@ import (
 	serve_exchange_ws_shared from "@std/internal/http/serve_ex.ms",
 	serve_addr_to_int from "@std/internal/http/serve_types.ms",
 	NativeHandle, net_connection_read from "@std/internal/net/net.ms",
-	I64_MAX from "@std/internal/runtime/count.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 	WsDecError, WsDecoder, WsEvent, new_ws_decoder from "@std/internal/ws/codec.ms",
@@ -67,11 +66,12 @@ fn move WsExchangeGuard.close() Void! {
 
 export type NativeWebSocket {
 	conn NativeHandle
-	client, compress, has_limit Bool
-	max_message_bytes UInt
+	client, compress Bool
 	subprotocol String
 	leftover Bytes
 	shared Ptr[WsShared]?
+	// Largest message in bytes; null for no limit.
+	max_message_bytes UInt?
 }
 
 fn move NativeWebSocket.close() Void! {
@@ -201,9 +201,8 @@ fn ws_send_close(
 }
 
 export fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
-	limit := if native.has_limit { native.max_message_bytes } else { I64_MAX }
 	var dec = new_ws_decoder(
-		not native.client, native.compress, native.has_limit, limit
+		not native.client, native.compress, native.max_message_bytes
 	)
 	if not native.leftover.is_empty() { dec.push(native.leftover) }
 	return dec
@@ -218,8 +217,7 @@ export fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
 		shared: sh, conn: msstd_net_handle_alias(native.conn), client: native.client,
-		compress: native.compress, has_limit: native.has_limit,
-		max_message_bytes: native.max_message_bytes,
+		compress: native.compress, max_message_bytes: native.max_message_bytes,
 		subprotocol: native.subprotocol.clone(), leftover: Bytes([])
 	)
 }
@@ -229,9 +227,9 @@ export fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void!
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
 	}
-	if native.has_limit and data.length() > native.max_message_bytes {
-		return error(limit_exceeded())
-	}
+
+	limit := native.max_message_bytes
+	if limit != null and data.length() > limit { return error(limit_exceeded()) }
 	if text and not is_valid(data) { return error(invalid_data()) }
 
 	wire := ws_encode_message(
