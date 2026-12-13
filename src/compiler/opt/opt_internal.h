@@ -280,12 +280,13 @@ static inline MirValue ob_flag(MirBuilder *b, MirTy ty, int64_t v) {
 static inline MirVar ob_var(MirBuilder *b, MirTy ty, MirValue init) { const MirVar v = mir_b_declare_var(b, ty, MM_BORROW); mir_b_def_var(b, v, init); return v; }
 static inline MirVar ob_ivar(MirBuilder *b, MirValue init) { return ob_var(b, MIR_INT, init); }
 static inline MirBlock ob_if(MirBuilder *b, MirValue cond) { const MirBlock t = mir_b_new_block(b), join = mir_b_new_block(b); mir_b_cond(b, cond, t, join); mir_b_enter(b, t); return join; }
-static inline void ob_ret_if(MirBuilder *b, MirValue cond, MirValue val) {
-  const MirBlock hit = mir_b_new_block(b), rest = mir_b_new_block(b);
-  mir_b_cond_enter(b, cond, hit, rest);
-  mir_b_ret(b, val);
-  mir_b_enter(b, rest);
-}
+#define OB_RET_IF(b, cond, val)                                                                               \
+  do {                                                                                                        \
+    const MirBlock _hit = mir_b_new_block(b), _rest = mir_b_new_block(b);                                     \
+    mir_b_cond_enter((b), (cond), _hit, _rest);                                                               \
+    mir_b_ret((b), (val));                                                                                    \
+    mir_b_enter((b), _rest);                                                                                  \
+  } while (0)
 
 typedef struct ObPick { MirBlock other, join; MirValue out; } ObPick;
 static inline ObPick ob_pick(MirBuilder *b, MirTy ty, MirValue cond) {

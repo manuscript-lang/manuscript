@@ -46,7 +46,7 @@ static void sf_contains(MirBuilder *b, uint32_t slow_ext) {
   const ObLoop loop = ob_loop(b);
   const MirValue i = mir_b_use_var(b, at);
   ob_brk_if(b, mir_b_icmp(b, MCC_GE, i, h.len), loop.exit);
-  ob_ret_if(b, mir_b_icmp(b, MCC_EQ, ob_byte_at(b, h.data, i), c), ob_flag(b, b->func.ret, 1));
+  OB_RET_IF(b, mir_b_icmp(b, MCC_EQ, ob_byte_at(b, h.data, i), c), ob_flag(b, b->func.ret, 1));
   mir_b_def_var(b, at, ob_int(b, MOP_IAdd, i, 1));
   ob_loop_end(b, &loop);
   mir_b_ret(b, ob_flag(b, b->func.ret, 0));
@@ -63,10 +63,10 @@ static void sf_scalar_at(MirBuilder *b, uint32_t slow_ext) {
   const MirBlock slow = mir_b_new_block(b), read = mir_b_new_block(b), lead = mir_b_new_block(b);
   mir_b_cond_enter(b, ob_and(b, ob_icmp_k(b, MCC_GE, off, 0), mir_b_icmp(b, MCC_LT, off, len)), read, slow);
   const MirValue b0 = mir_b_str_byte(b, text, off);
-  ob_ret_if(b, ob_icmp_k(b, MCC_LT, b0, 128), b0);
+  OB_RET_IF(b, ob_icmp_k(b, MCC_LT, b0, 128), b0);
   mir_b_cond_enter(b, ob_icmp_k(b, MCC_GE, b0, 0xC0), lead, slow);
-  ob_ret_if(b, ob_icmp_k(b, MCC_LT, b0, 0xE0), ob_or(b, ob_shift(b, MSH_SHL, ob_int(b, MOP_And, b0, 0x1F), 6), sf_cont(b, text, off, 1)));
-  ob_ret_if(b, ob_icmp_k(b, MCC_LT, b0, 0xF0),
+  OB_RET_IF(b, ob_icmp_k(b, MCC_LT, b0, 0xE0), ob_or(b, ob_shift(b, MSH_SHL, ob_int(b, MOP_And, b0, 0x1F), 6), sf_cont(b, text, off, 1)));
+  OB_RET_IF(b, ob_icmp_k(b, MCC_LT, b0, 0xF0),
             ob_or(b, ob_or(b, ob_shift(b, MSH_SHL, ob_int(b, MOP_And, b0, 0x0F), 12), ob_shift(b, MSH_SHL, sf_cont(b, text, off, 1), 6)), sf_cont(b, text, off, 2)));
   mir_b_ret(b, ob_or(b, ob_or(b, ob_or(b, ob_shift(b, MSH_SHL, ob_int(b, MOP_And, b0, 0x07), 18), ob_shift(b, MSH_SHL, sf_cont(b, text, off, 1), 12)),
                               ob_shift(b, MSH_SHL, sf_cont(b, text, off, 2), 6)), sf_cont(b, text, off, 3)));
@@ -118,14 +118,14 @@ static void sf_affix(MirBuilder *b, uint32_t slow_ext, bool end, bool equal) {
     mir_b_switch_to(b, other);
   }
   const ObStrBytes t = ob_str_bytes(b, ob_mem_slot(b, ps[0], MIR_STR)), p = ob_str_bytes(b, ob_mem_slot(b, ps[1], MIR_STR));
-  ob_ret_if(b, mir_b_icmp(b, equal ? MCC_NE : MCC_GT, p.len, t.len), mir_b_bconst(b, false));
+  OB_RET_IF(b, mir_b_icmp(b, equal ? MCC_NE : MCC_GT, p.len, t.len), mir_b_bconst(b, false));
   const MirBlock slow = mir_b_new_block(b), fits = mir_b_new_block(b);
   mir_b_cond_seal(b, ob_icmp_k(b, MCC_GT, p.len, 16), slow, fits);
   mir_b_switch_to(b, fits);
   const MirValue zero = mir_b_iconst(b, 0), win = ob_past(b, t.data, end ? mir_b_binop(b, MOP_ISub, t.len, p.len) : zero);
-  ob_ret_if(b, mir_b_icmp(b, MCC_EQ, p.len, zero), mir_b_bconst(b, true));
-  ob_ret_if(b, ob_icmp_k(b, MCC_GE, p.len, 8), ob_icmp_k(b, MCC_EQ, sf_diff_overlapping(b, win, p.data, p.len, 8), 0));
-  ob_ret_if(b, ob_icmp_k(b, MCC_GE, p.len, 4), ob_icmp_k(b, MCC_EQ, sf_diff_overlapping(b, win, p.data, p.len, 4), 0));
+  OB_RET_IF(b, mir_b_icmp(b, MCC_EQ, p.len, zero), mir_b_bconst(b, true));
+  OB_RET_IF(b, ob_icmp_k(b, MCC_GE, p.len, 8), ob_icmp_k(b, MCC_EQ, sf_diff_overlapping(b, win, p.data, p.len, 8), 0));
+  OB_RET_IF(b, ob_icmp_k(b, MCC_GE, p.len, 4), ob_icmp_k(b, MCC_EQ, sf_diff_overlapping(b, win, p.data, p.len, 4), 0));
   const MirValue ks[3] = {zero, ob_shift(b, MSH_USHR, p.len, 1), ob_int(b, MOP_ISub, p.len, 1)};
   MirValue diff = zero;
   for (uint32_t k = 0; k < 3; k++) diff = ob_or(b, diff, mir_b_binop(b, MOP_Xor, ob_byte_at(b, win, ks[k]), ob_byte_at(b, p.data, ks[k])));
@@ -178,7 +178,7 @@ static void sf_compare(MirBuilder *b, uint32_t slow_ext) {
   const MirValue i = mir_b_use_var(b, at);
   ob_brk_if(b, mir_b_icmp(b, MCC_GE, i, n), bl.exit);
   const MirValue xb = ob_byte_at(b, xs.data, i), yb = ob_byte_at(b, ys.data, i);
-  ob_ret_if(b, mir_b_icmp(b, MCC_NE, xb, yb), mir_b_select(b, mir_b_icmp(b, MCC_LT, xb, yb), minus, plus));
+  OB_RET_IF(b, mir_b_icmp(b, MCC_NE, xb, yb), mir_b_select(b, mir_b_icmp(b, MCC_LT, xb, yb), minus, plus));
   mir_b_def_var(b, at, ob_int(b, MOP_IAdd, i, 1));
   ob_loop_end(b, &bl);
   mir_b_ret(b, mir_b_select(b, shorter, minus, mir_b_select(b, mir_b_icmp(b, MCC_GT, xs.len, ys.len), plus, zero)));
