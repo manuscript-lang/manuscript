@@ -254,9 +254,7 @@ fn retag_one(fx &Fixture) Bool {
 }
 
 fn retag_command(corpus &String) Int {
-	changed := select(corpus, filter_of(parse_args([]))).filter(
-		fx => retag_one(fx)
-	).length()
+	changed := select(corpus, filter_of(parse_args([]))).count(fx => retag_one(fx))
 	print(f"{changed} fixtures retagged")
 	return 0
 }

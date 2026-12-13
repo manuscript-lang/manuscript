@@ -320,7 +320,12 @@ fn count(lines &List[String], prefix &String) Map[String, Int] {
 		if not line.starts_with(prefix) { continue }
 
 		key := line.trim()
-		counts.add(key.clone(), counts.get_or(key, 0) + 1)
+
+		if var n = counts[key]? {
+			n += 1
+		} else {
+			counts[key.clone()] = 1
+		}
 	}
 
 	return counts
@@ -379,7 +384,7 @@ fn unbalanced(made, closed, lines &List[String]) Bool {
 	return made.any(
 		id => (
 			made_counts.get_or(f"made-{id}", 0) != (
-				closed.filter(c => c == id).length().to_int() or 0
+				closed.count(c => c == id).to_int() or 0
 			)
 		)
 	)

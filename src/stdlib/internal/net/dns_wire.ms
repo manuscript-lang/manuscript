@@ -98,7 +98,7 @@ fn read_search(line &Bytes, start UInt) List[String] {
 		word := w.word
 		len := search_domain_length(word)
 		if len > 0 {
-			search.append(word.view(0, len).clone().decode_utf8() or "")
+			search.append(word.view(0, len).decode_utf8() or "")
 		}
 	}
 
