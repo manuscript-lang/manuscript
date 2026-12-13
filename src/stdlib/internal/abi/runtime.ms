@@ -333,6 +333,8 @@ export extern fn ms_token_new(flags UInt32) UInt64
 
 export extern fn ms_token_park(id UInt64, timeout_ns Int) UInt32
 
+export extern fn ms_token_post(id UInt64) Void
+
 export extern fn ms_token_post_remote(id UInt64) Void
 
 export extern fn ms_token_free(id UInt64) Void

@@ -200,13 +200,7 @@ export extern fn ms_task_cancel(handle UInt64) Void
 
 export extern fn ms_serve_rt_task_join(handle UInt64) Void
 
-export extern fn ms_token_new(flags UInt32) UInt64
-
 export extern fn ms_serve_rt_token_park_at(token UInt64, deadline_ns Int) Int32
-
-export extern fn ms_token_post(id, value UInt64) Void
-
-export extern fn ms_token_free(id UInt64) CInt
 
 export extern fn msrt_shield_enter() Void
 
