@@ -1,5 +1,5 @@
-/* opt_probe.c: inline map/set probes (`opt_probe`), split-view rewriting (`opt_splitview`), single-field record
- * loads (`opt_fieldload`), and gated exit drops (`opt_exit_drops`). */
+/* opt_probe.c: inline map/set probes (`opt_probe`), split-view rewriting (`opt_splitview`), and gated exit
+ * drops (`opt_exit_drops`). */
 #include "base/safe.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/opt/opt_internal.h"
@@ -530,88 +530,6 @@ bool opt_splitview(MirModule *m) {
     while (sv_rewrite_one(m, &m->funcs.ptr[fi])) {
       changed = true;
     }
-  }
-  return changed;
-}
-
-/* ---- opt_fieldload ---- */
-
-/* A field of a record in memory is laid out as its own type is (mir_layout.h), so any field that holds
- * bytes can be read at its address. */
-static bool field_lies_alone(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
-  return mir_leaves(layouts, layouts->module->type_defs.ptr[type_id].fields[field].ty).len != 0;
-}
-
-static bool reads_only_fields(const MirBlockData *block, uint32_t at, uint32_t uses) {
-  const MirValue loaded = block->insts.ptr[at].res;
-  uint32_t found = 0;
-  bool mem_changed = false;
-  for (uint32_t i = at + 1; i < block->insts.len && found < uses; i++) {
-    const MirInst *inst = &block->insts.ptr[i];
-    if (opt_inst_uses(inst, loaded)) {
-      if (mem_changed || inst->op != MOP_TypeGet || inst->nargs != 1 || inst->imm.tag != MI_FIELD) {
-        return false;
-      }
-      found++;
-    } else {
-      mem_changed |= mir_op_is_call((MirOp)inst->op) || (mir_op_info[inst->op].effects & (MIR_E_WRITES | MIR_E_IO)) != 0;
-    }
-  }
-  return found == uses;
-}
-
-bool opt_fieldload(MirModule *m) {
-  bool changed = false, ready = false;
-  MirLayouts layouts;
-  for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    MirFunc *f = &m->funcs.ptr[fi];
-    if (!opt_func_has_op(f, MOP_Load)) {
-      continue;
-    }
-    if (!ready) {
-      mir_layouts_init(&layouts, m);
-      ready = true;
-    }
-    MsArena arena = ms_arena_new();
-    const uint32_t *use_counts = mir_use_counts(&arena, f);
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      MirBlockData *block = &f->blocks.ptr[bi];
-      for (uint32_t at = 0; at < block->insts.len; at++) {
-        const MirInst load = block->insts.ptr[at];
-        if (load.op != MOP_Load || load.nargs != 1 || load.res == MIR_NONE || load.imm.tag != MI_TY ||
-            use_counts[load.res] == 0) {
-          continue;
-        }
-        const MirTyData *data = mir_ty_data(m, f->values.ptr[load.res]);
-        if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect ||
-            !reads_only_fields(block, at, use_counts[load.res])) {
-          continue;
-        }
-        bool lies = true;
-        for (uint32_t i = at + 1; i < block->insts.len && lies; i++) {
-          const MirInst *get = &block->insts.ptr[i];
-          lies = get->op != MOP_TypeGet || get->args[0] != load.res || field_lies_alone(&layouts, get->imm.a, get->imm.b);
-        }
-        if (!lies) {
-          continue;
-        }
-        for (uint32_t i = at + 1; i < block->insts.len; i++) {
-          MirInst *get = &block->insts.ptr[i];
-          if (get->op != MOP_TypeGet || get->args[0] != load.res) {
-            continue;
-          }
-          const MirValue address = mir_new_value(f, MIR_PTR);
-          const MirInst field = opt_inst_make(m, MOP_PtrField, &load.args[0], 1, get->imm, address, get->loc);
-          *get = opt_inst_make(m, MOP_Load, &address, 1, mir_imm_ty(f->values.ptr[get->res]), get->res, get->loc);
-          mir_block_insert(block, i++, &field);
-        }
-        changed = true;
-      }
-    }
-    ms_arena_free(&arena);
-  }
-  if (ready) {
-    mir_layouts_free(&layouts);
   }
   return changed;
 }

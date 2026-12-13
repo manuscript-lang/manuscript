@@ -68,7 +68,7 @@ ms_library(ms_cranelift_shim compiler/emit_cl
 ms_library(ms_link compiler/link
   SOURCES
     link.c link_hosts.c
-  LINK ms_llvm ms_base)
+  LINK ms_base)
 
 ms_library(ms_check compiler/check
   SOURCES

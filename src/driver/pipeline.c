@@ -275,7 +275,7 @@ static bool link_objects(const MsLinkCacheRequest *job, const LinkTools *tools, 
   for (size_t index = 0; index < job->link_count; index++) {
     ms_span_list_push(inputs, job->link[index]);
   }
-  const LinkOptions link = {.lld = tools->lld, .llvm = tools->llvm, .files = tools->files,
+  const LinkOptions link = {.lld = tools->lld, .files = tools->files,
                             .strip = job->build_type == MS_BUILD_MINSIZEREL,
                             .quick = job->build_type == MS_BUILD_DEBUG, .musl = job->static_libc};
   const LinkRequest request = {.object = inputs->ptr[0], .inputs = inputs->ptr + 1, .input_count = inputs->len - 1,
