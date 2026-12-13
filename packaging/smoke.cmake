@@ -1,7 +1,7 @@
 # Unpacks the distribution archive into an empty directory and builds, runs and tests the packaged hello example with
 # nothing else: PATH holds no compiler or LLVM tool and no MS_* variable is set, so ms must find the runtime, the
 # startup files, libLLVM and lld inside the package.
-#   cmake -DDIST=<directory holding manuscript-*.tar.gz or .zip> -DWORK=<scratch dir> -DSOURCE=<repository> -P cmake/PackageSmoke.cmake
+#   cmake -DDIST=<directory holding manuscript-*.tar.gz or .zip> -DWORK=<scratch dir> -DSOURCE=<repository> -P packaging/smoke.cmake
 cmake_minimum_required(VERSION 3.25)
 file(GLOB archives "${DIST}/manuscript-*.tar.gz" "${DIST}/manuscript-*.zip")
 list(LENGTH archives archive_count)

@@ -1,0 +1,77 @@
+# Assembles the distribution archive for this host (`ms`, runtime archives, startup files, stdlib, lld, libLLVM,
+# libcranelift) and writes <OUT>/manuscript-<version>-<os>-<arch>.tar.gz (.zip on Windows) + .sha256.
+#   -DMS_EXE=<ms> -DFILES=<startup-files dir> -DLIST=<generated/ms_runtime_list.cmake> -DSOURCE_DIR=<repo>
+#   -DBINARY_DIR=<build dir> -DOS=<Linux|Darwin|Windows> -DARCH=<processor> -DOUT=<output dir>
+cmake_minimum_required(VERSION 3.25)
+include("${LIST}") # MS_RUNTIME_ARCHIVES, MS_RUNTIME_STATIC_ARCHIVES
+include("${SOURCE_DIR}/cmake/MsBundle.cmake")
+
+ms_normalize_host("${OS}" "${ARCH}" os arch)
+file(STRINGS "${SOURCE_DIR}/.msversion" version LIMIT_COUNT 1)
+set(name "manuscript-${version}-${os}-${arch}")
+set(stage "${BINARY_DIR}/package/${name}")
+set(lib "${stage}/lib/ms")
+file(REMOVE_RECURSE "${stage}")
+file(MAKE_DIRECTORY "${stage}/bin" "${lib}/bin" "${lib}/lib" "${lib}/runtime" "${lib}/runtime-static")
+
+file(COPY "${MS_EXE}" DESTINATION "${stage}/bin")
+file(COPY "${FILES}/" DESTINATION "${lib}/files")
+file(COPY "${SOURCE_DIR}/src/stdlib/" DESTINATION "${lib}/stdlib")
+
+# Runtime archives keep their link order in `archives`, one name per line.
+foreach(variant runtime runtime-static)
+  if(variant STREQUAL runtime)
+    set(archives ${MS_RUNTIME_ARCHIVES})
+  else()
+    set(archives ${MS_RUNTIME_STATIC_ARCHIVES})
+  endif()
+  set(order "")
+  foreach(archive IN LISTS archives)
+    get_filename_component(file "${archive}" NAME)
+    file(COPY "${archive}" DESTINATION "${lib}/${variant}")
+    string(APPEND order "${file}\n")
+  endforeach()
+  file(WRITE "${lib}/${variant}/archives" "${order}")
+endforeach()
+
+# Reuse already-fetched lld, libLLVM and libcranelift when present; otherwise fetch from their locks.
+set(cache "${BINARY_DIR}/llvm-bundle")
+set(suffix "")
+if(os STREQUAL "windows")
+  set(suffix ".exe")
+endif()
+set(lld_bin "${BINARY_DIR}/lld/lld-${os}-${arch}/bin/lld${suffix}")
+if(NOT EXISTS "${lld_bin}")
+  ms_lock_fetch("${SOURCE_DIR}/toolchain/lld.lock" lld ${os} ${arch} llvm-bundle "${cache}" version)
+  set(lld_bin "${cache}/lld-${os}-${arch}/bin/lld${suffix}")
+endif()
+file(COPY "${lld_bin}" DESTINATION "${lib}/bin")
+
+foreach(kind llvm cranelift)
+  ms_bundle_info(${kind} "${SOURCE_DIR}" ${os} ${arch} lib_path lib_rel lib_dest)
+  if(NOT EXISTS "${lib_path}")
+    ms_lock_fetch("${SOURCE_DIR}/toolchain/${kind}-lib.lock" ${kind}-lib ${os} ${arch} ${kind}-bundle "${cache}" version)
+    set(lib_path "${cache}/${kind}-lib-${os}-${arch}/${lib_rel}")
+  endif()
+  file(COPY "${lib_path}" DESTINATION "${lib}/${lib_dest}")
+endforeach()
+
+file(COPY "${SOURCE_DIR}/LICENSE" DESTINATION "${stage}")
+file(COPY "${SOURCE_DIR}/examples/hello" DESTINATION "${stage}/examples")
+
+file(MAKE_DIRECTORY "${OUT}")
+if(os STREQUAL "windows")
+  set(archive "${name}.zip")
+  set(tar_args cf "${OUT}/${archive}" --format=zip "${name}")
+else()
+  set(archive "${name}.tar.gz")
+  set(tar_args czf "${OUT}/${archive}" "${name}")
+endif()
+file(REMOVE "${OUT}/${archive}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar ${tar_args} WORKING_DIRECTORY "${BINARY_DIR}/package" RESULT_VARIABLE status)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "cannot write ${OUT}/${archive}")
+endif()
+file(SHA256 "${OUT}/${archive}" sum)
+file(WRITE "${OUT}/${archive}.sha256" "${sum}  ${archive}\n")
+message(STATUS "${OUT}/${archive}")

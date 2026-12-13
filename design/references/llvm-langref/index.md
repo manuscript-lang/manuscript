@@ -5,9 +5,9 @@
 Organized copy of the LLVM Language Reference for work on direct LLVM emission (`src/compiler/emit/`; see [Direct LLVM records](../../wiki/compiler/direct-llvm-records-are-memory-not-leaf-bags-above-eight-leaves.md)). Read the page for the construct you emit instead of guessing semantics.
 
 - Source: <https://releases.llvm.org/23.1.0/docs/LangRef.html> (converted from the published HTML; text and links only, formatting simplified).
-- Version: the repo pins LLVM tools `23.1.1` ([`cmake/toolchain/lld.lock`](../../../cmake/toolchain/lld.lock)). The 23.1.1 manual is not published separately, so this is the 23.1.0 manual; patch releases do not change the IR language. The live <https://llvm.org/docs/LangRef.html> tracks the 24.0 development branch and can describe newer IR.
+- Version: the repo pins LLVM tools `23.1.1` ([`toolchain/lld.lock`](../../../toolchain/lld.lock)). The 23.1.1 manual is not published separately, so this is the 23.1.0 manual; patch releases do not change the IR language. The live <https://llvm.org/docs/LangRef.html> tracks the 24.0 development branch and can describe newer IR.
 - License: LLVM documentation is Apache License 2.0 with LLVM Exceptions (<https://llvm.org/LICENSE.txt>). Copyright the LLVM Project contributors. This copy is unmodified except for format conversion.
-- To refresh, bump the version above when `cmake/toolchain/lld.lock` moves, re-fetch, and regenerate. Do not hand-edit the pages.
+- To refresh, bump the version above when `toolchain/lld.lock` moves, re-fetch, and regenerate. Do not hand-edit the pages.
 
 | Page | Covers |
 | --- | --- |

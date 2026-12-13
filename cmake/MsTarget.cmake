@@ -61,3 +61,17 @@ function(ms_executable name dir)
     set_target_properties(${name} PROPERTIES EXCLUDE_FROM_ALL ON)
   endif()
 endfunction()
+
+# ms_embed_blob(<out var> <input relative to src/> <symbol>): generates a C file embedding a binary table.
+function(ms_embed_blob out rel_input symbol)
+  get_filename_component(stem "${rel_input}" NAME_WE)
+  set(gen "${MS_GEN}/${stem}.c")
+  set(src "${CMAKE_SOURCE_DIR}/src/${rel_input}")
+  add_custom_command(
+    OUTPUT "${gen}"
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${src} -DOUTPUT=${gen} -DSYMBOL=${symbol} -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake
+    DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake"
+    COMMENT "Embedding ${rel_input}")
+  set(${out} "${gen}" PARENT_SCOPE)
+endfunction()
+

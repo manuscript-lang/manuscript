@@ -1,8 +1,8 @@
 name: Distributions
 
 # Builds `ms` with CMake natively on a runner of each of the six release targets, assembles the archive
-# (cmake/MsPackage.cmake: `ms`, the runtime archives, the startup files and the pinned LLVM tools), unpacks it
-# alone and builds the hello example with it (cmake/PackageSmoke.cmake), and checks the Linux binary's glibc floor.
+# (packaging/dist.cmake: `ms`, the runtime archives, the startup files and the pinned LLVM tools), unpacks it
+# alone and builds the hello example with it (packaging/smoke.cmake), and checks the Linux binary's glibc floor.
 # release.yml calls this workflow on a version tag and publishes its archives; there every target gates. Scheduled
 # runs on main cover the same six platforms in ci.yml; pull requests cover Linux.
 
@@ -63,7 +63,7 @@ jobs:
       # The shipped ms must run on glibc 2.28 (the floor of programs it builds, design/proposals/glibc-2-28-floor.md).
       - name: Check the glibc floor of ms
         if: matrix.os == 'linux'
-        run: sh cmake/toolchain/check-glibc-floor.sh .artifacts/build/release/src/cli/ms
+        run: sh toolchain/check-glibc-floor.sh .artifacts/build/release/src/cli/ms
       - uses: actions/upload-artifact@v7
         with:
           name: manuscript-${{ matrix.os }}-${{ matrix.arch }}

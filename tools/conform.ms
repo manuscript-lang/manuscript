@@ -25,6 +25,7 @@ import (
 	fuzz, fuzz_gen from "./conform/fuzz_commands.ms",
 	harvest from "./conform/harvest.ms",
 	Filter, filter_of, select from "./conform/select.ms",
+	run_suite from "./conform/suite.ms",
 	imports_of, tag_allowed, tier_of from "./conform/tags.ms",
 )
 
@@ -46,6 +47,8 @@ commands:
             --oracle PATH --kind K --seeds A..B [--save DIR]
   harvest   turn repository sources and documentation fences into fixtures:
             [--no-docs] [--no-tree] [--no-twins] (then record with `ms run tools/conform-run.ms -- --record --prune`)
+  suite     replay the corpus, command fixtures, lint and runner self-tests:
+            [--only commands] [--enforce]
 
 selection (list, stats, diff):
   --tag T[,T]   only fixtures with any of these tags (repeatable)
@@ -284,6 +287,7 @@ fn run_command(command, root, corpus &String, filter &Filter, args &Args) Int {
 	if command == "fuzz-gen" { return fuzz_gen(root, corpus, args) }
 	if command == "fuzz" { return fuzz(root, args) }
 	if command == "harvest" { return harvest(root, corpus, args) }
+	if command == "suite" { return run_suite(root, args) }
 
 	print(f"conform: unknown command {command}; try --help")
 	return 64

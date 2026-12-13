@@ -8,4 +8,4 @@ Apply when: cutting C code toward a line goal, or writing new C under `src/`.
 Single-statement bodies drop their braces (2026-12-09, Chinmay: "this keeps code concise, add a lint rule"): `RemoveBracesLLVM` in `src/.clang-format` writes `if (x) return y;` on one line or `if (long condition)` with the statement on the next, and `format-check` fails on a braced single statement. A macro used as such a body must be one statement (`do { ... } while (0)`).
 
 Evidence: [src/.clang-format](../../../src/.clang-format), [FormatCheck.cmake](../../../cmake/FormatCheck.cmake); case labels such as `case X: f(); break;` stay on one line.
-Verify: `cmake --build --preset ci --target format-check` passes (the PR Linux legs run it with clang-format 18 over `MS_FORMAT_DIRS` in `cmake/targets/lint.cmake`); `--target format` rewrites.
+Verify: `cmake --build --preset ci --target format-check` passes (the PR Linux legs run it with clang-format 18 over `MS_FORMAT_DIRS` in `cmake/targets/compiler.cmake`); `--target format` rewrites.
