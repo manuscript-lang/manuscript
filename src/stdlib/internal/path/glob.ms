@@ -75,38 +75,35 @@ export fn compile_glob_raw(windows Bool, pattern &String) CompiledGlob! {
 
 type PathSegments {
 	chars List[Int]
-	starts List[UInt]
-	ends List[UInt]
+	// Where each `/`-separated segment sits in `chars`.
+	frames List[Frame]
 }
 
 fn split_segments(text &Bytes) PathSegments {
 	chars := decode_chars(text)
-	var starts = List[UInt]()
-	var ends = List[UInt]()
+	var frames = List[Frame]()
 	var start UInt = 0
 
 	for i in 0..chars.length() {
 		if chars[i] == 47 {
-			starts.append(start)
-			ends.append(i)
+			frames.append(Frame(start: start, len: i - start))
 			start = i + 1
 		}
 	}
 
-	starts.append(start)
-	ends.append(chars.length())
-	return PathSegments(chars: chars, starts: starts, ends: ends)
+	frames.append(Frame(start: start, len: chars.length() - start))
+	return PathSegments(chars: chars, frames: frames)
 }
 
 fn part_is_dotted(parts &PathSegments, j UInt) Bool {
-	start := parts.starts[j - 1]
-	return start < parts.ends[j - 1] and parts.chars[start] == 46
+	frame := parts.frames[j - 1]
+	return frame.len > 0 and parts.chars[frame.start] == 46
 }
 
 fn step_double_star(
 	parts &PathSegments, previous &Positions, var next &Positions
 ) Void {
-	n := parts.starts.length()
+	n := parts.frames.length()
 	if previous.has(0) { next.insert(0) }
 	for j in 1..(n + 1) {
 		if previous.has(j) or (next.has(j - 1) and not part_is_dotted(parts, j)) {
@@ -121,9 +118,7 @@ fn segment_matches(
 	if not previous.has(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }
 
-	from := parts.starts[j - 1]
-	frame := Frame(start: from, len: parts.ends[j - 1] - from)
-	return matches_whole(parts.chars, frame, segment.seq)
+	return matches_whole(parts.chars, parts.frames[j - 1], segment.seq)
 }
 
 fn step_segment(
@@ -134,7 +129,7 @@ fn step_segment(
 		return
 	}
 
-	for j in 1..(parts.starts.length() + 1) {
+	for j in 1..(parts.frames.length() + 1) {
 		if segment_matches(parts, segment, previous, j) {
 			next.insert(j)
 		}
@@ -142,7 +137,7 @@ fn step_segment(
 }
 
 fn match_alternative(parts &PathSegments, alternative &GlobAlternative) Bool {
-	n := parts.starts.length()
+	n := parts.frames.length()
 	var first = positions_new(n)
 	var second = positions_new(n)
 	first.insert(0)

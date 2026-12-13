@@ -479,30 +479,6 @@ fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
 	}
 }
 
-fn h1_write_hex(var out &BytesBuilder, val UInt) Void {
-	if val == 0 {
-		out.append(b'0')
-		return
-	}
-
-	var rev List[UInt8] = []
-	var n UInt = val
-
-	while n > 0 {
-		d := n % 16
-		ch := if d < 10 { 48 + d } else { 87 + d }
-		rev.append(ch.to_uint8_wrapping())
-		n /= 16
-	}
-
-	var k = rev.length()
-
-	while k > 0 {
-		k -= 1
-		out.append(rev[k])
-	}
-}
-
 // The status codes with a reason phrase, the common ones first.
 STATUS_CODES List[Int] := [
 	200, 204, 400, 404, 500, 100, 101, 102, 103, 201, 202, 203, 205, 206, 300, 301, 302,
@@ -669,7 +645,7 @@ export fn h1_write_header_line(var out &BytesBuilder, hold name, value &Bytes) V
 export fn h1_write_chunk(var out &BytesBuilder, hold data &Bytes) Void {
 	if data.is_empty() { return }
 
-	h1_write_hex(out, data.length())
+	out.append_bytes(data.length().to_hex().view_bytes())
 	out.append_bytes("\r\n".view_bytes())
 	out.append_bytes(data)
 	out.append_bytes("\r\n".view_bytes())
