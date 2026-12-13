@@ -17,11 +17,11 @@ import (
 // Top bit set on live entries' leading `UInt64` hash word.
 TABLE_LIVE_BIT UInt64 := 0x8000000000000000
 // Low-half tombstone sentinel in the open-addressing index.
-export TABLE_INDEX_REMOVED UInt64 := 0xffffffff
+TABLE_INDEX_REMOVED UInt64 := 0xffffffff
 // High-half tag mask in an index word.
-export TABLE_TAG_MASK UInt64 := 0xffffffff00000000
+TABLE_TAG_MASK UInt64 := 0xffffffff00000000
 // Low-half slot-number mask in an index word.
-export TABLE_SLOT_MASK UInt64 := 0xffffffff
+TABLE_SLOT_MASK UInt64 := 0xffffffff
 MIN_CAP UInt := 8
 COMPACT_MIN_USED UInt := 32
 MAX_CAP UInt := 0x7fffffff
@@ -60,8 +60,49 @@ export fn table_live_hash(raw Int) UInt64 {
 }
 
 // Computes the starting index bucket for `hash` and `mask`.
-export fn table_home(hash UInt64, mask UInt) UInt {
+fn table_home(hash UInt64, mask UInt) UInt {
 	return (hash ^ (hash >> 32)) & mask
+}
+
+// Result of probing a hash table for a key.
+export type ProbeResult {
+	found, insert_at UInt?
+}
+
+// Probes `t` for `key` with live-tagged `hash`, comparing matching-hash slots via `eq`.
+export fn table_probe[E, K](
+	t &Table[E],
+	key &K,
+	hash UInt64,
+	eq fn(&E, &K) Bool
+) ProbeResult {
+	if not t.has_index() { return ProbeResult(found: null, insert_at: null) }
+
+	mask := t.index_mask()
+	tag := hash & TABLE_TAG_MASK
+	var pos = table_home(hash, mask)
+	var first_removed UInt? = null
+
+	while true {
+		word := t.bucket_at(pos)
+		if word == 0 {
+			return ProbeResult(found: null, insert_at: first_removed or pos)
+		}
+
+		if word == TABLE_INDEX_REMOVED {
+			if first_removed == null { first_removed = pos }
+		} else if (word & TABLE_TAG_MASK) == tag {
+			slot_num := (word & TABLE_SLOT_MASK) - 1
+			if (
+				buf_slot_hash[E](t.slot_ptr(slot_num)) == hash
+				and eq(t.slot_view(slot_num), key)
+			) {
+				return ProbeResult(found: slot_num, insert_at: null)
+			}
+		}
+
+		pos = (pos + 1) & mask
+	}
 }
 
 // Packs the hash tag and 1-based slot index into an index word.

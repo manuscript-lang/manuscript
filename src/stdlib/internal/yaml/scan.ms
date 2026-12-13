@@ -5,7 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	count_of from "@std/internal/c/int.ms",
-	Context, LineFacts, StructureScan, StructureState, blank_trim_end_view,
+	Context, LineFacts, StructureScan, StructureState, blank, blank_trim_end_view,
 	blank_trim_start, col_of, invalid,
 	separates_colon from "@std/internal/yaml/base.ms",
 )
@@ -367,32 +367,31 @@ export fn indent(text &String) Int {
 	return result
 }
 
+fn word_prefix(text, prefix &String) Bool {
+	if not text.starts_with(prefix) { return false }
+
+	next := text.scalar_at(prefix.length(), default: 0)
+	return next == 0 or next == 32 or next == 9
+}
+
 // A document start or end marker at column zero cannot be node content.
 export fn document_marker(text &String) Bool {
-	first := text.scalar_at(0, default: 0)
-	if first != 45 and first != 46 { return false }
-
-	return (
-		text == "---" or text.starts_with("--- ") or text.starts_with("---\t")
-		or text == "..." or text.starts_with("... ") or text.starts_with("...\t")
-	)
+	return word_prefix(text, "---") or word_prefix(text, "...")
 }
 
 // A document-start marker followed by a space or tab, so content may follow on its
 // line.
 export fn inline_start(text &String) Bool {
-	return text.starts_with("--- ") or text.starts_with("---\t")
+	return text.starts_with("---") and blank(text.scalar_at(3, default: 0))
 }
 
 export fn sequence(text &String) Bool {
-	if text.scalar_at(0, default: 0) != 45 { return false }
-	return (text == "-" or text.starts_with("- ") or text.starts_with("-\t"))
+	return indicator(text, 45)
 }
 
 // Whether `text` opens an explicit mapping key: `?` alone or followed by a blank.
 export fn explicit_key(text &String) Bool {
-	if text.scalar_at(0, default: 0) != 63 { return false }
-	return (text == "?" or text.starts_with("? ") or text.starts_with("?\t"))
+	return indicator(text, 63)
 }
 
 // Whether `text` starts with the indicator `code` followed by a blank or the end.

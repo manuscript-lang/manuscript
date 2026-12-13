@@ -236,26 +236,17 @@ fn coded_bits(value Int, size UInt) UInt {
 	return (value + (1 << (size.to_int_wrapping())) - 1).to_uint64() or 0
 }
 
-fn put16_be(var out &BytesBuilder, value UInt) Void {
-	out.append_uint16_be(value.to_uint16_wrapping())
-}
-
 fn jpeg_marker(var out &BytesBuilder, marker UInt, body &Bytes) Void {
-	out.append(byte(255))
-	out.append(byte_up(marker))
-	put16_be(out, body.length() + 2)
+	out.extend([255, byte_up(marker)])
+	out.append_uint16_be((body.length() + 2).to_uint16_wrapping())
 	out.append_bytes(body)
 }
 
 fn jpeg_dht(var out &BytesBuilder, class_id UInt, counts, values &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(class_id))
-	for c in counts {
-		body.append(byte_up(c))
-	}
-	for v in values {
-		body.append(byte_up(v))
-	}
+	body.extend(counts.map(c => byte_up(c)))
+	body.extend(values.map(v => byte_up(v)))
 	jpeg_marker(out, 196, body.build())
 }
 
@@ -387,51 +378,31 @@ fn jpeg_planes(
 fn jpeg_table_marker(var out &BytesBuilder, id UInt, table &List[UInt]) Void {
 	var body = BytesBuilder()
 	body.append(byte_up(id))
-	for q in table {
-		body.append(byte_up(q))
-	}
+	body.extend(table.map(q => byte_up(q)))
 	jpeg_marker(out, 219, body.build())
 }
 
 // The start-of-frame marker: 8-bit samples, the size, and each component's sampling.
 fn jpeg_frame_marker(var out &BytesBuilder, planes &JpegPlanes) Void {
 	var frame = BytesBuilder()
-	frame.append(byte(8))
-	put16_be(frame, planes.height)
-	put16_be(frame, planes.width)
-	frame.append(byte(if planes.color { 3 } else { 1 }))
-	frame.append(byte(1))
-	frame.append(byte(if planes.sub { 34 } else { 17 }))
-	frame.append(byte(0))
-
-	if planes.color {
-		for id in [2, 3] {
-			frame.append(byte(id))
-			frame.append(byte(17))
-			frame.append(byte(1))
-		}
-	}
-
+	frame.append(8)
+	frame.append_uint16_be(planes.height.to_uint16_wrapping())
+	frame.append_uint16_be(planes.width.to_uint16_wrapping())
+	frame.extend(
+		[
+			if planes.color { 3 } else { 1 }, 1, if planes.sub { 34 } else { 17 }, 0
+		]
+	)
+	if planes.color { frame.extend([2, 17, 1, 3, 17, 1]) }
 	jpeg_marker(out, 192, frame.build())
 }
 
 // The start-of-scan marker: the components and their Huffman tables.
 fn jpeg_scan_marker(var out &BytesBuilder, color Bool) Void {
 	var scan = BytesBuilder()
-	scan.append(byte(if color { 3 } else { 1 }))
-	scan.append(byte(1))
-	scan.append(byte(0))
-
-	if color {
-		for id in [2, 3] {
-			scan.append(byte(id))
-			scan.append(byte(17))
-		}
-	}
-
-	scan.append(byte(0))
-	scan.append(byte(63))
-	scan.append(byte(0))
+	scan.extend([if color { 3 } else { 1 }, 1, 0])
+	if color { scan.extend([2, 17, 3, 17]) }
+	scan.extend([0, 63, 0])
 	jpeg_marker(out, 218, scan.build())
 }
 
@@ -439,8 +410,7 @@ fn jpeg_scan_marker(var out &BytesBuilder, color Bool) Void {
 fn jpeg_headers(
 	var out &BytesBuilder, planes &JpegPlanes, settings &JpegSettings
 ) Void {
-	out.append(byte(255))
-	out.append(byte(216))
+	out.extend([255, 216])
 	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
 	jpeg_table_marker(out, 0, jpeg_scaled(jpeg_base_luma, settings.quality))
 	if planes.color {
@@ -457,7 +427,7 @@ fn jpeg_headers(
 
 	if settings.restart_interval > 0 {
 		var dri = BytesBuilder()
-		put16_be(dri, settings.restart_interval)
+		dri.append_uint16_be(settings.restart_interval.to_uint16_wrapping())
 		jpeg_marker(out, 221, dri.build())
 	}
 
@@ -477,17 +447,21 @@ type JpegScan {
 // DC predictions.
 fn var JpegScan.restart(n UInt) Void {
 	self.w.align()
-	self.w.out.append(byte(255))
-	self.w.out.append(byte_up(208 + n % 8))
+	self.w.out.extend([255, byte_up(208 + n % 8)])
 	self.p_y = 0
 	self.p_cb = 0
 	self.p_cr = 0
 }
 
+fn var JpegScan.emit_chroma(plane &List[Int], stride, mx, my UInt, prev Int) Int {
+	levels := jpeg_forward(plane, stride, mx * 8, my * 8, self.q_chroma)
+	jpeg_emit(self.w, levels, prev, self.dc_chroma, self.ac_chroma)
+	return levels[0]
+}
+
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.
 fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
-	var blocks UInt = 1
-	if planes.sub { blocks = 2 }
+	blocks UInt := if planes.sub { 2 } else { 1 }
 
 	for by in 0..blocks {
 		for bx in 0..blocks {
@@ -502,13 +476,8 @@ fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
 
 	if not planes.color { return }
 
-	lb := jpeg_forward(planes.cb, planes.cw, mx * 8, my * 8, self.q_chroma)
-	jpeg_emit(self.w, lb, self.p_cb, self.dc_chroma, self.ac_chroma)
-	self.p_cb = lb[0]
-
-	lr := jpeg_forward(planes.cr, planes.cw, mx * 8, my * 8, self.q_chroma)
-	jpeg_emit(self.w, lr, self.p_cr, self.dc_chroma, self.ac_chroma)
-	self.p_cr = lr[0]
+	self.p_cb = self.emit_chroma(planes.cb, planes.cw, mx, my, self.p_cb)
+	self.p_cr = self.emit_chroma(planes.cr, planes.cw, mx, my, self.p_cr)
 }
 
 fn jpeg_scan(out BytesBuilder, quality UInt) JpegScan {

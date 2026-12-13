@@ -132,14 +132,8 @@ fn sort_merge_pass[T](
 
 fn sort_indices[T](items &List[T], compare fn(&T, &T) Int) List[UInt] {
 	n := items.length()
-	var src = List[UInt](reserve: n)
-	var dst = List[UInt](reserve: n)
-
-	for i in 0..n {
-		src.append(i)
-		dst.append(i)
-	}
-
+	var src = 0..n
+	var dst = 0..n
 	sort_runs(items, src, compare)
 
 	var width UInt = 24
@@ -157,15 +151,9 @@ fn sort_indices[T](items &List[T], compare fn(&T, &T) Int) List[UInt] {
 }
 
 fn sort_is_sorted[T](items &List[T], compare fn(&T, &T) Int) Bool {
-	n := items.length()
-	var i UInt = 1
-
-	while i < n {
+	for i in 1..items.length() {
 		if compare(items[i], items[i - 1]) < 0 { return false }
-
-		i += 1
 	}
-
 	return true
 }
 

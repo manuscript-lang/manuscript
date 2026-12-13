@@ -271,25 +271,11 @@ export fn oe_remove(var p &Parser, n UInt) Void {
 
 // The position of the last occurrence of `n` in the open elements, or `NONE`.
 export fn oe_index(p &Parser, n UInt) UInt {
-	var i UInt = p.oe.length()
-
-	while i > 0 {
-		i -= 1
-		if p.oe[i] == n { return i }
-	}
-
-	return NONE
+	return p.oe.last_index_of(n) or NONE
 }
 
 export fn afe_index(p &Parser, n UInt) UInt {
-	var i UInt = p.afe.length()
-
-	while i > 0 {
-		i -= 1
-		if p.afe[i] == n { return i }
-	}
-
-	return NONE
+	return p.afe.last_index_of(n) or NONE
 }
 
 export fn afe_remove(var p &Parser, n UInt) Void {

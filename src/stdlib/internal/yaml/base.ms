@@ -87,17 +87,7 @@ export fn blank_trim_end_view(hold text &String) &String {
 
 // `text` without leading and trailing spaces and tabs, borrowed from `text`.
 export fn blank_trim_view(hold text &String) &String {
-	count := text.length()
-	var from UInt = 0
-	while from < count and blank(text.scalar_at(from, default: 0)) {
-		from += 1
-	}
-
-	var end = count
-	while end > from and blank(text.scalar_at(end - 1, default: 0)) {
-		end -= 1
-	}
-	return text.view(from, end)
+	return blank_trim_end_view(blank_trim_start_view(text))
 }
 
 // `text` without leading spaces and tabs.

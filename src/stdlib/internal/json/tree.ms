@@ -109,9 +109,10 @@ type TreeFrame {
 	is_arr Bool
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	container Ptr[Void]
-	count, idx UInt
+	count UInt
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	target Ptr[Void]
+	idx UInt = 0
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	item_slot Ptr[Void]?
 }
@@ -146,30 +147,15 @@ fn abort_tree(var frames &List[TreeFrame], desc ConstPtr[Void]) Void {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_tree_frame(d &JsonDoc, node_id UInt, env &TreeEnv, target Ptr[Void]) TreeFrame {
 	nd := d.nodes[node_id]
-	if nd.kind == KIND_ARRAY {
-		return TreeFrame(
-			node_id: node_id,
-			is_arr: true,
-			container: msstd_jr_tree_arr_op(
-				0, null, null, env.elem_size, nd.count, null
-			) or target,
-			count: nd.count,
-			idx: 0,
-			target: target,
-			item_slot: null,
-		)
+	is_arr := nd.kind == KIND_ARRAY
+	container := if is_arr {
+		msstd_jr_tree_arr_op(0, null, null, env.elem_size, nd.count, null) or target
+	} else {
+		msstd_jr_tree_map_op(0, null, env.desc, "", nd.count, null) or target
 	}
-
 	return TreeFrame(
-		node_id: node_id,
-		is_arr: false,
-		container: msstd_jr_tree_map_op(
-			0, null, env.desc, "", nd.count, null
-		) or target,
-		count: nd.count,
-		idx: 0,
-		target: target,
-		item_slot: jr_alloc(env.elem_size),
+		node_id: node_id, is_arr: is_arr, container: container, count: nd.count,
+		target: target, item_slot: if is_arr { null } else { jr_alloc(env.elem_size) }
 	)
 }
 
@@ -208,17 +194,11 @@ fn tree_child(
 		return true
 	}
 
-	msstd_jr_ctor_prim(
-		env.ctor, cnd.kind, if cnd.first != 0 { 1 } else { 0 }, cnd.text, dst
-	)
+	put_prim(env, cnd, dst)
 
-	if not fr.is_arr {
-		k := doc_key(d, fr.node_id, fr.idx)
-
-		if msstd_jr_tree_map_op(1, fr.container, env.desc, k, 0, dst) == null {
-			abort_tree(frames, env.desc)
-			return false
-		}
+	if not fr.is_arr and not insert_member(d, env.desc, fr, dst) {
+		abort_tree(frames, env.desc)
+		return false
 	}
 
 	frames[top_idx].idx += 1

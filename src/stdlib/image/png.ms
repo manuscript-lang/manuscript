@@ -120,13 +120,11 @@ fn png_info() PngInfo {
 	)
 }
 
+PNG_MAGIC Bytes := Bytes([137, 80, 78, 71, 13, 10, 26, 10])
+
 fn png_signature(data &Bytes) Void! {
 	if data.length() < 33 { return error(bad("truncated PNG")) }
-
-	magic List[UInt8] := [137, 80, 78, 71, 13, 10, 26, 10]
-	for i in 0..magic.length() {
-		if data.get(i) != magic[i] { return error(bad("not a PNG signature")) }
-	}
+	if not data.starts_with(PNG_MAGIC) { return error(bad("not a PNG signature")) }
 }
 
 fn png_bytes(data &Bytes, chunk &Chunk) List[UInt] {
@@ -265,9 +263,6 @@ fn png_check(info &PngInfo) Void! {
 	if not png_depths(info.color).contains(info.depth) {
 		return error(bad(f"PNG color type cannot have bit depth {info.depth}"))
 	}
-	if not png_dimensions_ok(info.width, info.height) {
-		return error(bad("PNG dimensions out of range"))
-	}
 	if info.color == PngColor.Indexed and info.palette.is_empty() {
 		return error(bad("indexed PNG without a palette"))
 	}
@@ -317,12 +312,13 @@ fn png_unfilter(raw &Bytes, pos UInt, prev &List[UInt], step UInt) List[UInt]! {
 
 // What filter type `filter` predicts from the left, above and upper-left bytes.
 fn png_predict(filter, a, b, c UInt) UInt {
-	if filter == 1 { return a }
-	if filter == 2 { return b }
-	if filter == 3 { return (a + b) / 2 }
-	if filter == 4 { return paeth(a, b, c) }
-
-	return 0
+	return match filter.to_int_wrapping() {
+		1 => a
+		2 => b
+		3 => (a + b) / 2
+		4 => paeth(a, b, c)
+		_ => 0
+	}
 }
 
 // The largest sample value of `depth` bits.
@@ -492,17 +488,13 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 	return ok(Image(info.width, info.height, color_mode(m), out.take_pixels()))
 }
 
-fn put_be32(var out &BytesBuilder, value UInt) Void {
-	out.append_uint32_be(value.to_uint32_wrapping())
-}
-
 fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
-	put_be32(out, body.length())
+	out.append_uint32_be(body.length().to_uint32_wrapping())
 
 	tag := kind.to_bytes()
 	out.append_bytes(tag)
 	out.append_bytes(body)
-	put_be32(out, crc32(tag.concat(body)).to_uint64())
+	out.append_uint32_be(crc32(tag.concat(body)))
 }
 
 // The cost of a residual in the filter choice: its distance from zero modulo 256.
@@ -562,37 +554,31 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	}
 
 	n := channels
-	var color = 6
-	if n == 1 { color = 0 }
-	if n == 2 { color = 4 }
-	if n == 3 { color = 2 }
+
+	color := match n.to_int_wrapping() {
+		1 => 0
+		2 => 4
+		3 => 2
+		_ => 6
+	}
 
 	var raw = BytesBuilder()
 	row_bytes := width * n
 	var prev List[UInt] = [0].repeated(row_bytes)
 
 	for y in 0..height {
-		var row = List[UInt](reserve: row_bytes)
-		for i in 0..row_bytes {
-			row.append(pixels[y * row_bytes + i].to_uint64())
-		}
-		for v in filter_row(row, prev, n) {
-			raw.append(byte_up(v))
-		}
+		row := (0..row_bytes).map(i => pixels[y * row_bytes + i].to_uint64())
+		raw.extend(filter_row(row, prev, n).map(v => byte_up(v)))
 		prev = row
 	}
 
 	var header = BytesBuilder()
-	put_be32(header, width)
-	put_be32(header, height)
-	header.append(byte(8))
-	header.append(byte(color))
-	header.append(byte(0))
-	header.append(byte(0))
-	header.append(byte(0))
+	header.append_uint32_be(width.to_uint32_wrapping())
+	header.append_uint32_be(height.to_uint32_wrapping())
+	header.extend([8, byte(color), 0, 0, 0])
 
 	var out = BytesBuilder()
-	out.append_bytes(Bytes([137, 80, 78, 71, 13, 10, 26, 10]))
+	out.append_bytes(PNG_MAGIC)
 	png_chunk(out, "IHDR", header.build())
 
 	packed := compress(raw.build(), CompressionFormat.Zlib)?

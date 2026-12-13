@@ -132,6 +132,14 @@ fn Ascii85State.check_room(count UInt) Void! {
 // Reads the five digits at `data[i]` as a whole group when all are digits; returns
 // whether it did. A digit is under 85 and any other byte is 255, so no byte is a digit
 // exactly when the or of the five has bit 7 set.
+fn var Ascii85State.emit_word(word Int, count UInt) Void! {
+	if word > 4294967295 { return error(invalid_data()) }
+
+	self.check_room(count)?
+	put_group(self.out, word, count)
+	self.made += count
+}
+
 fn var Ascii85State.fast_group(data &Bytes, i UInt) Bool! {
 	if i + 5 > data.length() { return ok(false) }
 
@@ -146,21 +154,13 @@ fn var Ascii85State.fast_group(data &Bytes, i UInt) Bool! {
 		(((masked(d0) * 85 + masked(d1)) * 85 + masked(d2)) * 85 + masked(d3)) * 85
 		+ masked(d4)
 	)
-	if group > 4294967295 { return error(invalid_data()) }
-
-	self.check_room(4)?
-	put_group(self.out, group, 4)
-	self.made += 4
+	self.emit_word(group, 4)?
 	return ok(true)
 }
 
 // Appends the `count` bytes of the group read so far.
 fn var Ascii85State.emit(count UInt) Void! {
-	if self.word > 4294967295 { return error(invalid_data()) }
-
-	self.check_room(count)?
-	put_group(self.out, self.word, count)
-	self.made += count
+	self.emit_word(self.word, count)?
 	self.word = 0
 	self.digits = 0
 }
@@ -172,11 +172,7 @@ fn var Ascii85State.step(c Int) Void! {
 
 	if c == 122 {
 		if self.digits != 0 { return error(invalid_data()) }
-
-		self.check_room(4)?
-		put_group(self.out, 0, 4)
-		self.made += 4
-		return ok()
+		return self.emit_word(0, 4)
 	}
 
 	if c < 33 or c > 117 { return error(invalid_data()) }
@@ -226,7 +222,6 @@ export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) S
 		}
 	}
 
-	var written = at / 5 * 8
 	var accumulator = 0
 	var held = 0
 
@@ -237,24 +232,15 @@ export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) S
 		while held >= 5 {
 			held -= 5
 			out.append(symbols[(accumulator >>> held) & 31])
-			written += 1
 		}
 
 		accumulator = accumulator & ((1 << held) - 1)
 	}
 
-	if held > 0 {
-		out.append(symbols[(accumulator << (5 - held)) & 31])
-		written += 1
-	}
-
+	if held > 0 { out.append(symbols[(accumulator << (5 - held)) & 31]) }
 	if options.padded {
-		while written % 8 != 0 {
-			out.append(b'=')
-			written += 1
-		}
+		while out.length() % 8 != 0 { out.append(b'=') }
 	}
-
 	return out.build().decode_utf8() or ""
 }
 
@@ -646,13 +632,9 @@ export fn utf16_encode(text &String, little_endian Bool = true) Bytes {
 }
 
 fn append_unit(var out &BytesBuilder, code Int, little_endian Bool) Void {
-	if little_endian {
-		out.append(to_u8(code % 256))
-		out.append(to_u8(code / 256))
-	} else {
-		out.append(to_u8(code / 256))
-		out.append(to_u8(code % 256))
-	}
+	u := code.to_uint16_wrapping()
+
+	if little_endian { out.append_uint16_le(u) } else { out.append_uint16_be(u) }
 }
 
 // Decodes UTF-16 bytes, little-endian unless `little_endian` is false. An odd length or
@@ -719,14 +701,11 @@ fn is_ascii_bytes(data &Bytes) Bool {
 // `EBADMSG`.
 export fn latin1_encode(text &String) Bytes! {
 	if is_ascii_bytes(text.view_bytes()) { return ok(text.to_bytes()) }
-	return narrow(text, 255)
-}
 
-fn narrow(text &String, maximum Int) Bytes! {
 	var out = builder_with_capacity(text.length())
 
 	for scalar in text.scalar_values() {
-		if scalar > maximum { return error(invalid_data()) }
+		if scalar > 255 { return error(invalid_data()) }
 
 		out.append(to_u8(scalar))
 	}
@@ -739,18 +718,7 @@ export fn latin1_decode(data &Bytes) String {
 	if is_ascii_bytes(data) { return data.decode_utf8() or "" }
 
 	var out = builder_with_capacity(data.length())
-
-	for i in 0..data.length() {
-		b := data.get(i).to_int()
-
-		if b < 128 {
-			out.append(to_u8(b))
-		} else {
-			out.append(to_u8(192 + b / 64))
-			out.append(to_u8(128 + b % 64))
-		}
-	}
-
+	for i in 0..data.length() { append_utf8(out, data.get(i).to_int()) }
 	return out.build().decode_utf8() or ""
 }
 

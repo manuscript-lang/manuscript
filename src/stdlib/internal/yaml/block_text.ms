@@ -189,19 +189,11 @@ fn has_content(parts &List[String]) Bool {
 fn chomp(text &String, mode Chomp, content Bool) String {
 	if mode == Chomp.Keep { return text.clone() }
 
-	// Count the final run of line feeds once: trimming one scalar at a time is
-	// quadratic.
-	pieces := text.split("\n")
-	var trailing UInt = 0
-	while (
-		trailing < pieces.length()
-		and pieces.get_or(pieces.length() - 1 - trailing, "x") == ""
-	) {
-		trailing += 1
-	}
-	if trailing == pieces.length() { trailing -= 1 }
+	raw := text.view_bytes()
+	var end = raw.length()
+	while end > 0 and raw[end - 1] == b'\n' { end -= 1 }
 
-	result := text.slice(0, text.length() - trailing)
+	result := text.slice(0, end)
 	if mode != Chomp.Strip and content and text.ends_with("\n") {
 		return result.concat("\n")
 	}

@@ -199,16 +199,24 @@ export fn rat_of_big_int(value &BigInt) BigRat {
 	return BigRat(num: value.clone(), den: big_int_of_int(1))
 }
 
+fn float_binary(value Float) Binary? {
+	if not value.is_finite() { return null }
+	if value == 0.0 { return Binary(mant: big_int_of_int(0), exp: 0) }
+
+	parts := frexp(value)
+	mantissa := ldexp(parts.fraction, 53).truncate_to_int() or 0
+	return Binary(mant: big_int_of_int(mantissa), exp: parts.exponent - 53)
+}
+
 // Returns the exact value of a Float as a fraction: 1/2 for 0.5, and
 // 3602879701896397/36028797018963968 for 0.1, which a Float stores inexactly. Returns
 // null for NaN and infinities.
 export fn rat_of_float(value Float) BigRat? {
-	if not value.is_finite() { return null }
-	if value == 0.0 { return rat_of_int(0) }
+	bin := float_binary(value)
+	if bin == null { return null }
+	if bin.mant.sign() == 0 { return rat_of_int(0) }
 
-	parts := frexp(value)
-	mantissa := ldexp(parts.fraction, 53).truncate_to_int() or 0
-	return rat_of_binary(big_int_of_int(mantissa), parts.exponent - 53)
+	return rat_of_binary(bin.mant, bin.exp)
 }
 
 // Returns the exact value `mantissa * 2^exponent`. A result needing more than 16777216
@@ -516,14 +524,11 @@ export fn big_float_of_int(value, precision Int) BigFloat {
 // null for NaN and infinities.
 export fn big_float_of_float(value Float, precision Int) BigFloat? {
 	bits := checked(precision)
-	if not value.is_finite() { return null }
-	if value == 0.0 { return big_float_of_int(0, bits) }
+	bin := float_binary(value)
+	if bin == null { return null }
+	if bin.mant.sign() == 0 { return big_float_of_int(0, bits) }
 
-	parts := frexp(value)
-	mantissa := ldexp(parts.fraction, 53).truncate_to_int() or 0
-	return make(
-		round_to(big_int_of_int(mantissa), parts.exponent - 53, false, bits), bits
-	)
+	return make(round_to(bin.mant, bin.exp, false, bits), bits)
 }
 
 // Returns the rational rounded once to `precision` bits.
@@ -607,18 +612,11 @@ fn round_to(mant &BigInt, exp Int, sticky Bool, prec Int) Binary {
 	if bits <= prec { return Binary(mant: mant.clone(), exp: exp) }
 
 	var shift = bits - prec
-	var kept = shr(magnitude, shift)
-	rest := magnitude - shl(kept, shift)
-	order := rest.compare(shl(big_int_of_int(1), shift - 1))
-	odd := kept.bit_and(big_int_of_int(1)).sign() != 0
+	var kept = shifted_mantissa(magnitude, shift, sticky)
 
-	if order > 0 or order == 0 and (sticky or odd) {
-		kept += big_int_of_int(1)
-
-		if kept.bit_length() > prec {
-			kept = shr(kept, 1)
-			shift += 1
-		}
+	if kept.bit_length() > prec {
+		kept = shr(kept, 1)
+		shift += 1
 	}
 
 	if mant.sign() < 0 {

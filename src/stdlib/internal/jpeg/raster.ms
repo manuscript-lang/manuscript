@@ -220,18 +220,20 @@ type JpegColor {
 // Stores the pixel with component samples `s` at `at`: one channel for gray, three for
 // the rest.
 fn JpegColor.store(var pixels &List[UInt8], at UInt, s &List[Int]) Void {
-	if self.count == 1 {
-		pixels[at] = byte(s[0])
-	} else if self.count == 3 and self.ycc {
-		pixels[at] = byte(ycc_red(s[0], s[2]))
-		pixels[at + 1] = byte(ycc_green(s[0], s[1], s[2]))
-		pixels[at + 2] = byte(ycc_blue(s[0], s[1]))
-	} else if self.count == 3 {
-		pixels[at] = byte(s[0])
-		pixels[at + 1] = byte(s[1])
-		pixels[at + 2] = byte(s[2])
-	} else {
-		self.store_cmyk(pixels, at, s)
+	match self.count.to_int_wrapping() {
+		1 => { pixels[at] = byte(s[0]) }
+		3 => {
+			pixels[at] = byte(if self.ycc { ycc_red(s[0], s[2]) } else { s[0] })
+			pixels[at + 1] = byte(
+				if self.ycc {
+					ycc_green(s[0], s[1], s[2])
+				} else {
+					s[1]
+				}
+			)
+			pixels[at + 2] = byte(if self.ycc { ycc_blue(s[0], s[1]) } else { s[2] })
+		}
+		_ => self.store_cmyk(pixels, at, s)
 	}
 }
 

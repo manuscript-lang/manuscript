@@ -4,8 +4,8 @@ import (
 	Ptr from "@std/c.ms",
 
 	buf_clone_val from "@std/internal/runtime/buf.ms",
-	MapSlot, TABLE_INDEX_REMOVED, TABLE_SLOT_MASK, TABLE_TAG_MASK, Table, table_empty,
-	table_home, table_live_hash from "@std/internal/runtime/table.ms",
+	MapSlot, ProbeResult, Table, table_empty, table_live_hash,
+	table_probe from "@std/internal/runtime/table.ms",
 )
 
 // A mutable key-value collection that remembers insertion order. Keys use their
@@ -24,36 +24,8 @@ export opaque type Map[T Hashable, U] {
 	table Table[MapSlot[T, U]] = table_empty[MapSlot[T, U]]()
 }
 
-type ProbeResult {
-	found, insert_at UInt?
-}
-
 fn map_probe[T Hashable, U](t &Table[MapSlot[T, U]], key &T, hash UInt64) ProbeResult {
-	if not t.has_index() { return ProbeResult(found: null, insert_at: null) }
-
-	mask := t.index_mask()
-	tag := hash & TABLE_TAG_MASK
-	var pos = table_home(hash, mask)
-	var first_removed UInt? = null
-
-	while true {
-		word := t.bucket_at(pos)
-		if word == 0 {
-			return ProbeResult(found: null, insert_at: first_removed or pos)
-		}
-
-		if word == TABLE_INDEX_REMOVED {
-			if first_removed == null { first_removed = pos }
-		} else if (word & TABLE_TAG_MASK) == tag {
-			slot_num := (word & TABLE_SLOT_MASK) - 1
-			slot := t.slot_view(slot_num)
-			if slot.hash == hash and slot.key == key {
-				return ProbeResult(found: slot_num, insert_at: null)
-			}
-		}
-
-		pos = (pos + 1) & mask
-	}
+	return table_probe(t, key, hash, (s, k) => s.key == k)
 }
 
 fn map_entry_ptr[T Hashable, U](m &Map[T, U], key &T) Ptr[MapSlot[T, U]]? {

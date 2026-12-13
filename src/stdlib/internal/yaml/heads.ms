@@ -9,7 +9,7 @@ import (
 	col_of, collection_key, count, cursor_position, invalid, source_column, source_line,
 	yaml_invalid, yaml_unsupported from "@std/internal/yaml/base.ms",
 	NodeProps, Slot from "@std/internal/yaml/block_text.ms",
-	byte_at_scalar, plain_key_may_start, quoted from "@std/internal/yaml/scalar.ms",
+	plain_key_may_start, quoted from "@std/internal/yaml/scalar.ms",
 	boundary, classify, document_marker, explicit_key, indent, indentation, indicator,
 	inline_start, sequence, skip, uncomment from "@std/internal/yaml/scan.ms",
 )
@@ -268,20 +268,6 @@ type KeyProps {
 	had Bool
 }
 
-// The offset of the first scalar of `name` that is a space or tab, or its length.
-fn word_end(name &String) UInt {
-	var at UInt = 0
-
-	while at < name.scalar_length() {
-		ch := name.scalar_at(at, default: 0)
-		if ch == 32 or ch == 9 { break }
-
-		at += 1
-	}
-
-	return at
-}
-
 // Removes the node properties before a key: a tag is dropped, an anchor names the key.
 fn key_props(text &String) KeyProps {
 	var props = KeyProps(
@@ -289,7 +275,7 @@ fn key_props(text &String) KeyProps {
 	)
 
 	while props.start == 33 or props.start == 38 {
-		cut := byte_at_scalar(props.name, word_end(props.name))
+		cut := props.name.index_any(" \t") or props.name.length()
 		if props.start == 38 { props.anchor = props.name.slice(1, cut) }
 		props.name = blank_trim_start(props.name.slice(cut, props.name.length()))
 		props.start = props.name.scalar_at(0, default: 0)

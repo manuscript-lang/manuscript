@@ -2,15 +2,12 @@ import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_set from "@std/internal/html/atoms.ms",
 	NONE, Parser, afe_index, afe_remove, append_child, clone_node, delegate, detach,
-	imply, is_special_element, oe_contains, oe_index, oe_insert, oe_pop, oe_remove,
-	oe_set, oe_top, oe_truncate, reparent_children,
-	tag_name from "@std/internal/html/parser.ms",
+	imply, is_special_element, oe_index, oe_insert, oe_pop, oe_remove, oe_set, oe_top,
+	oe_truncate, reparent_children, tag_name from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
 	InsertionMode from "@std/internal/html/text.ms",
-	add_comment, add_element, add_leading_whitespace, clear_active_formatting_elements,
-	element_in_scope, foster_parent, generate_implied_end_tags,
-	parse_generic_raw_text_element,
-	reset_insertion_mode from "@std/internal/html/tree.ms",
+	add_comment, add_element, add_leading_whitespace, close_template, element_in_scope,
+	foster_parent, parse_generic_raw_text_element from "@std/internal/html/tree.ms",
 )
 
 // Whether a tag is an empty element allowed in the head.
@@ -75,27 +72,7 @@ export fn pop_void(var p &Parser) Void {
 
 // A template end tag in the head.
 fn head_template_end(var p &Parser) Bool {
-	if not oe_contains(p, ht_atom.A_TEMPLATE) { return true }
-
-	generate_implied_end_tags(p, -1)
-
-	var i = p.oe.length()
-
-	while i > 0 {
-		i -= 1
-
-		n := p.oe[i]
-
-		if p.nodes[n].ns == ht_const.NS_HTML and p.nodes[n].atom == ht_atom.A_TEMPLATE {
-			oe_truncate(p, i)
-			break
-		}
-	}
-
-	clear_active_formatting_elements(p)
-	void p.template_stack.pop()
-	reset_insertion_mode(p)
-	return true
+	return close_template(p, true)
 }
 
 // End tags in the head.

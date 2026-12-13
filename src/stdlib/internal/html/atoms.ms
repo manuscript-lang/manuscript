@@ -319,12 +319,7 @@ ATOM_NAMES := [
 
 // The name of an atom.
 export fn atom_name(atom Int) String {
-	if atom <= 0 { return "" }
-
-	at := atom.to_uint64()
-	if at == null or at >= ATOM_NAMES.length() { return "" }
-
-	return ATOM_NAMES[at].clone()
+	return ATOM_NAMES.get_or(atom.to_uint64() or 0, "").clone()
 }
 
 // The atom stored for `key` in an open-addressing table: linear probing from
@@ -355,12 +350,7 @@ fn atom_long(hash Int) Int {
 
 // Whether the atom is flagged in a membership table indexed by atom.
 fn in_set(flags &List[Int], atom Int) Bool {
-	if atom <= 0 { return false }
-
-	at := atom.to_uint64() or 0
-	if at >= flags.length() { return false }
-
-	return flags[at] == 1
+	return flags.get_or(atom.to_uint64() or 0, 0) == 1
 }
 
 // Membership flags indexed by atom for `is_special_atom`.
@@ -465,37 +455,17 @@ fn is_scope_stop(atom Int) Bool {
 
 // MathML default-scope boundaries.
 export fn is_math_stop(atom Int) Bool {
-	return match atom {
-		15 => true
-		165 => true
-		168 => true
-		169 => true
-		170 => true
-		171 => true
-		_ => false
-	}
+	return atom == A_ANNOTATION_XML or is_math_text_atom(atom)
 }
 
 // SVG default-scope boundaries.
 export fn is_svg_stop(atom Int) Bool {
-	return match atom {
-		66 => true
-		89 => true
-		351 => true
-		_ => false
-	}
+	return atom == 66 or atom == 89 or atom == 351
 }
 
 // Table, section and row elements.
 export fn is_table_context(atom Int) Bool {
-	return match atom {
-		341 => true
-		343 => true
-		347 => true
-		349 => true
-		352 => true
-		_ => false
-	}
+	return (atom == 341 or atom == 343 or atom == 347 or atom == 349 or atom == 352)
 }
 
 // Tags that leave foreign content.
@@ -505,12 +475,5 @@ export fn is_breakout_atom(atom Int) Bool {
 
 // MathML text integration points.
 export fn is_math_text_atom(atom Int) Bool {
-	return match atom {
-		165 => true
-		169 => true
-		168 => true
-		170 => true
-		171 => true
-		_ => false
-	}
+	return atom == 165 or (atom >= 168 and atom <= 171)
 }

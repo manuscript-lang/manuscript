@@ -381,32 +381,28 @@ fn literal(kind FlagKind, text &String) String {
 	}
 }
 
+fn put_field(
+	var fields &Map[String, String], values &Map[String, List[String]], name &String,
+	kind FlagKind, as_list Bool
+) Void {
+	items := values.get_or(name, [])
+
+	if as_list {
+		fields[field_name(name)] = stringify(items).get()
+	} else if not items.is_empty() {
+		fields[field_name(name)] = literal(kind, items[0])
+	}
+}
+
 // Collects the JSON literal of every supplied flag and argument for `command`.
 fn collect_fields(
 	values &Map[String, List[String]], flags &List[Flag], args &List[Arg]
 ) Map[String, String] {
 	var fields = Map[String, String]()
-
 	for flag in flags {
-		items := values.get_or(flag.name, [])
-
-		if flag.kind == FlagKind.List {
-			fields[field_name(flag.name)] = stringify(items).get()
-		} else if not items.is_empty() {
-			fields[field_name(flag.name)] = literal(flag.kind, items[0])
-		}
+		put_field(fields, values, flag.name, flag.kind, flag.kind == FlagKind.List)
 	}
-
-	for arg in args {
-		items := values.get_or(arg.name, [])
-
-		if arg.rest {
-			fields[field_name(arg.name)] = stringify(items).get()
-		} else if not items.is_empty() {
-			fields[field_name(arg.name)] = literal(arg.kind, items[0])
-		}
-	}
-
+	for arg in args { put_field(fields, values, arg.name, arg.kind, arg.rest) }
 	return fields
 }
 
@@ -417,14 +413,13 @@ fn field_name(name &String) String {
 
 // Finds a flag by long name or one-letter alias.
 fn find_flag(flags &List[Flag], key &String, long Bool) Flag? {
-	for flag in flags {
-		if long and flag.name == key { return flag.clone() }
-		if not long and not flag.short.is_empty() and flag.short == key {
-			return flag.clone()
-		}
-	}
-
-	return null
+	found := flags.find(
+		f => (
+			(long and f.name == key)
+			or (not long and not f.short.is_empty() and f.short == key)
+		)
+	)
+	return if found != null { found.clone() } else { null }
 }
 
 // Stores one flag occurrence after checking it against the kind.
@@ -447,10 +442,7 @@ fn store(var values &Map[String, List[String]], flag &Flag, value &String) Void!
 
 // The index of the child of `node` called `word`, or null.
 fn child_index(node &Command, word &String) UInt? {
-	for index in 0..node.children.length() {
-		if node.children[index].name == word { return index }
-	}
-	return null
+	return node.children.find_index(child => child.name == word)
 }
 
 // What one token did to the parse.

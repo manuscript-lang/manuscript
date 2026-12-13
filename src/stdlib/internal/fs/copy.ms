@@ -201,21 +201,18 @@ export fn fs_watch_poll(
 	path &String, recursive Bool, interval &Duration, max_entries UInt?
 ) ReadStream[FileEvent]! {
 	ns := interval.nanos
-	if ns <= 0 or path.is_empty() or path.view_bytes().index_of_byte(0) != null {
+	if ns <= 0 or not valid_fs_bytes(path.view_bytes()) {
 		return error(invalid_input())
 	}
 
 	limit := max_entries or NO_POS
-	snap_res := snapshot_take(path, recursive, limit)
-	if snap_res.is_error() {
-		return error(wrap_fs_error(snap_res.err(), path))
-	}
-
+	snap := snapshot_take(path, recursive, limit).map_error(
+		e => wrap_fs_error(e, path)
+	)?
 	return ok(
 		ReadStream[FileEvent](PollWatchSource(
 			root: path.clone(), recursive: recursive, interval_ns: ns,
-			max_entries: limit, before: snap_res.get(), pending: [], gone: false,
-			closed: false
+			max_entries: limit, before: snap, pending: [], gone: false, closed: false
 		))
 	)
 }
@@ -225,21 +222,18 @@ fn watch_limits_valid(max_entries, max_events UInt?) Bool {
 	return max_events == null or (max_events > 0 and max_events <= WATCH_MAX_EVENTS)
 }
 
-fn watch_target_valid(path &String) Bool {
-	return not path.is_empty() and path.view_bytes().index_of_byte(0) == null
-}
-
 export fn fs_watch_native_checked(
 	path &String, recursive Bool, max_entries, max_events UInt?, overflow WatchOverflow
 ) RawWatcher! {
-	if not watch_limits_valid(max_entries, max_events) { return error(invalid_input()) }
-	if not watch_target_valid(path) { return error(invalid_input()) }
+	if (
+		not watch_limits_valid(max_entries, max_events)
+		or not valid_fs_bytes(path.view_bytes())
+	) {
+		return error(invalid_input())
+	}
 
 	limit := max_entries or NO_POS
-	snap_res := snapshot_take(path, recursive, limit)
-	if snap_res.is_error() {
-		return error(wrap_fs_error(snap_res.err(), path))
-	}
+	void snapshot_take(path, recursive, limit).map_error(e => wrap_fs_error(e, path))?
 
 	overflow_name := match overflow {
 		WatchOverflow.Rescan => "rescan"
@@ -455,20 +449,21 @@ fn var Copier.fill_output(
 	output NativeFile, input &NativeFile, destination &Bytes, info &FileInfo,
 	clone CloneMode
 ) NativeFile! {
-	if clone == CloneMode.Off {
-		self.copy_stream(output, input)?
-		fs_file_chmod(output, info.permissions)?
-		return ok(output)
+	var target = output
+
+	if clone != CloneMode.Off {
+		if self.try_clone(
+			target, input, destination, info, clone == CloneMode.Require
+		)? {
+			return ok(target)
+		}
+
+		target = fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	}
 
-	if self.try_clone(output, input, destination, info, clone == CloneMode.Require)? {
-		return ok(output)
-	}
-
-	reopened := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
-	self.copy_stream(reopened, input)?
-	fs_file_chmod(reopened, info.permissions)?
-	return ok(reopened)
+	self.copy_stream(target, input)?
+	fs_file_chmod(target, info.permissions)?
+	return ok(target)
 }
 
 fn var Copier.copy_file_bytes(

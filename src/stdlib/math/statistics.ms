@@ -208,20 +208,8 @@ fn scaled_deviation(values &List[Float], exponent Int, correction UInt) Float {
 // 2^-exponent and shifted by the first value, so a large common offset keeps its
 // variation.
 fn scaled_squares(values &List[Float], exponent Int) Float {
-	origin := ldexp(values[0], -exponent)
-	var total = DeviationSum()
-	for value in values {
-		total.add(ldexp(value, -exponent) - origin)
-	}
-
-	center := total.value() / values.length().to_float()
 	var squares = DeviationSum()
-
-	for value in values {
-		delta := (ldexp(value, -exponent) - origin) - center
-		squares.add(delta * delta)
-	}
-
+	for delta in centered(values, exponent).deviations { squares.add(delta * delta) }
 	return squares.value()
 }
 
@@ -274,21 +262,13 @@ fn sample_deviation_overflows(values &List[Float]) Bool {
 	numerator := squares.multiply(count).subtract(total.multiply(total))
 
 	// Round-to-nearest overflows at MAX + half its upward ulp, including the tie.
-	maximum := rat_of_float(1.7976931348623157e308)
-
-	if maximum != null {
-		half_ulp := rat_of_float(ldexp(1.0, 970))
-
-		if half_ulp != null {
-			midpoint := maximum.add(half_ulp)
-			bound := midpoint.multiply(
-				midpoint
-			).multiply(count).multiply(rat_of_int(signed(values.length()) - 1))
-			return numerator.compare(bound) >= 0
-		}
-	}
-
-	return false
+	maximum := rat_of_float(1.7976931348623157e308) or rat_of_int(0)
+	half_ulp := rat_of_float(ldexp(1.0, 970)) or rat_of_int(0)
+	midpoint := maximum.add(half_ulp)
+	bound := midpoint.multiply(
+		midpoint
+	).multiply(count).multiply(rat_of_int(signed(values.length()) - 1))
+	return numerator.compare(bound) >= 0
 }
 
 // Compensated summation on the bounded fallback coordinates.
