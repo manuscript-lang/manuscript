@@ -255,6 +255,19 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
                         rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
+static bool target_keeps_ref(Lower *cx, const LowerTarget *target, const LowerSubst *subst, const MsTyParam *params, uint32_t count) {
+  if (target->func == NULL || target->func->external || target->func->bodiless) return false;
+  if (mir_ty_holds_ref(cx->module, lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty)))) return true;
+  for (uint32_t i = 0; i < count; i++) {
+    if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;
+  }
+  return false;
+}
+
+static bool param_by_address(bool place, bool keeps, uint8_t flags) {
+  return (flags & MS_PARAM_VAR) != 0 || (place && (flags & MS_PARAM_MOVE) == 0) || lower_held_by_address(keeps, flags);
+}
+
 static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
   if (target->func != NULL && target->func->deferred) {
     const MsSpan name = ms_names_span(cx->program->names, target->name);
@@ -274,17 +287,12 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     return MIR_NONE;
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
-  const bool bodied = target->func != NULL && !target->func->external && !target->func->bodiless;
-  bool keeps = bodied && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, ms_ty_result(types, target->ty)));
-  for (uint32_t i = 0; bodied && !keeps && i < count; i++) {
-    keeps = (params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, &subst, params[i].ty));
-  }
+  const bool keeps = target_keeps_ref(cx, target, &subst, params, count);
   for (uint32_t i = 0; i < count; i++) {
     /* A function that returns the address of a part takes every parameter it does not consume by address. The part
      * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
      * returns another parameter, issue 8761), and those must keep an address to return. */
-    const bool by_address = (params[i].flags & MS_PARAM_VAR) != 0 || (target->place && (params[i].flags & MS_PARAM_MOVE) == 0) ||
-                            lower_held_by_address(keeps, params[i].flags);
+    const bool by_address = param_by_address(target->place, keeps, params[i].flags);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
                        (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
   }
@@ -531,10 +539,11 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
   MirValue *values = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
   mir_b_params(&fn->b, values, count);
   fn->param_vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)count + 1);
+  const bool keeps = target_keeps_ref(fn->cx, target, &fn->subst, params, count);
   for (uint32_t i = 0; i < count; i++) {
     const MirTy ty = fn_val_ty(fn, values[i]);
     /* Held by address: for an address result, or for a result that keeps borrows of it (`lower_held_by_address`). */
-    const bool held_place = (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 && (fn->place || (ty == MIR_PTR && fn_type(fn, params[i].ty) != MIR_PTR));
+    const bool held_place = (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 && param_by_address(fn->place, keeps, params[i].flags);
     if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
       const MirTy slot_ty = fn_type(fn, params[i].ty);
       const bool is_record_cell = fn_ty_data(fn, slot_ty)->kind == MK_TYPE && !mir_ty_is_list(fn->cx->module, slot_ty, NULL) &&
@@ -589,8 +598,17 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   MirValue args[LOWER_MAX_ARGS];
   mir_b_params(&fn.b, args, stub->nparams);
   fn.b.func.loc.file = MIR_NONE; /* an adapter with no source of its own: no frame in a fault trace */
+  MsTy vars[16];
+  if (instance->nargs > 16 || (instance->nargs > 0 && !decl_variables(cx, &instance->target, vars, instance->nargs))) {
+    return lower_fail(cx, "a reader could not be built");
+  }
+  const LowerSubst subst = {vars, instance->args, instance->nargs};
+  MsTyParam params[LOWER_MAX_PARAMS];
+  const uint32_t pcount = target_params(cx, &instance->target, &subst, params);
+  const bool keeps = target_keeps_ref(cx, &instance->target, &subst, params, pcount);
   for (uint32_t i = 0; i < stub->nparams; i++) {
-    if (real->params[i].ty == MIR_PTR && stub->params[i].ty != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
+    const uint8_t flags = i < pcount ? params[i].flags : 0;
+    if (real->params[i].ty == MIR_PTR && !param_by_address(false, keeps, flags)) args[i] = mir_b_ptr_of(&fn.b, args[i]);
   }
   const MirValue addr = mir_b_call(&fn.b, callee, args, stub->nparams);
   mir_b_ret(&fn.b, lower_place_read(&fn, addr, stub->ret, lower_target_place(cx, &instance->target) == MS_PLACE_NULLABLE, stub->ret_borrowed));

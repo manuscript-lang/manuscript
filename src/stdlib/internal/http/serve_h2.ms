@@ -23,11 +23,10 @@ import (
 	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
-	SLOT_METHOD, SLOT_PATH, SLOT_QUERY, ServeConn, ServeEx, admission_problem,
-	conn_idle_list, conn_idle_unlist, conn_unadmit, error_plan, free_serve_ex,
-	new_serve_ex, put_request_hdrs, put_str_slot, serve_addr_to_int,
-	serve_deadline_after, serve_token_free,
-	serve_token_post from "@std/internal/http/serve_types.ms",
+	ServeConn, ServeEx, admission_problem, conn_idle_list, conn_idle_unlist,
+	conn_unadmit, error_plan, free_serve_ex, new_serve_ex, put_slots, serve_addr_to_int,
+	serve_deadline_after, serve_token_free, serve_token_post,
+	take_slots from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
@@ -306,10 +305,13 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], req &H2Request) Int {
 	if slots == null or rt_conn == null { return 0 }
 
 	ex.is_head = if req.method == "HEAD" { 1 } else { 0 }
-	put_str_slot(slots, SLOT_METHOD, req.method.clone())
-	put_str_slot(slots, SLOT_PATH, req.path.clone())
-	put_str_slot(slots, SLOT_QUERY, req.query.clone())
-	put_request_hdrs(slots, req.hdrs.clone())
+
+	var s = take_slots(slots)
+	s.method = req.method.clone()
+	s.path = req.path.clone()
+	s.query = req.query.clone()
+	s.req_hdrs = req.hdrs.clone()
+	put_slots(slots, s)
 
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), sp.read().deadline_ns, 0

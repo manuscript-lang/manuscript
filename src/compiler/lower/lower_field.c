@@ -969,13 +969,15 @@ bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
   if (!fn->place || fn->default_call != NULL) return false;
   MirValue addr = MIR_NONE; const MirTy ty = fn_node_ty(fn, value->id);
+  const MsExpr *root = fn_place_root(value, true, false);
+  const MsRef *rref = root != NULL && root->kind == MS_E_NAME ? fn_name_fact(fn, root) : NULL;
+  if (mir_is_scalar(fn->cx->module, ty) && rref != NULL && rref->kind == MS_REF_PARAM && rref->local < 64 && (fn->param_writes >> rref->local & 1u) != 0) return false;
   if (!fn_ty_data(fn, ty)->is_opt) return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, ty, addr);
   if (!nullable_address(fn, value, &addr)) return false;
   const MirValue view = lower_opt_view_at(&fn->b, addr, ty);
   if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
   fn->slots[local].part_addr = addr; return true;
 }
-
 void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx, const MsExpr *root), void *ctx) {
   if (!is_place_call(fn, expr)) return;
   const MsCall *call = ms_facts_call(fn->facts, expr->id);
@@ -989,12 +991,10 @@ void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx,
     else if (root != NULL && root->kind == MS_E_NAME) on(ctx, root);
   }
 }
-
 void fn_share_owner(LowerFn *fn, const MsExpr *root) {
   const MsRef *ref = fn_name_fact(fn, root);
   if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->slots[ref->local].shared = LOWER_SHARED;
   else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 32) fn->shared_params |= 1u << ref->local;
 }
-
 static void share_owner(void *ctx, const MsExpr *root) { fn_share_owner(ctx, root); }
 void fn_share_place_owners(LowerFn *fn, const MsExpr *expr) { fn_place_call_owners(fn, expr, share_owner, fn); }

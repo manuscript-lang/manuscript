@@ -1,26 +1,28 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 
 // The in-process exchanges and shared state behind `Router.call` and the middleware in
 // router.ms: slots, the test exchange, and the tap that counts what an exchange sends.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Writable, panic from "@std/core.ms",
+	Ptr from "@std/c.ms",
+	Writable from "@std/core.ms",
 	HttpExchange, HttpHeaders, HttpMethod, HttpRequest, HttpResponse, headers,
 	read_body from "@std/net/http.ms",
 	WebSocket from "@std/net/websocket.ms",
 
-	msrt_pipe_new, msrt_pipe_read, msrt_pipe_write, msrt_promise_drop,
-	msrt_promise_take, msrt_promise_wait from "@std/internal/abi/runtime.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	body_allowed from "@std/internal/http/serve_types.ms",
+	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
+	buf_view_at from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
-	pipe_close_reader, pipe_close_writer from "@std/internal/runtime/promises.ms",
 )
 
 // The value of a slot while one holder works on it; it returns to the slot when the
 // scope ends, however it ends.
 type Held[T] {
 	// The slot the item came from and returns to.
-	slot Int
+	slot Ptr[T]
 	// One item while held; moving it out through `pop` returns it to the slot.
 	items List[T]
 	// Whether the item is still out of the slot.
@@ -34,7 +36,7 @@ fn move Held[T].close() Void! {
 
 		value := self.items.pop()
 		if value != null {
-			put_slot(self.slot, value)
+			buf_put_slot[T](self.slot, value)
 		}
 	}
 }
@@ -59,7 +61,7 @@ export type TestState {
 
 type TestExchange {
 	request HttpRequest
-	state Int
+	state Ptr[TestState]
 	held Bytes
 	has_held Bool
 }
@@ -200,7 +202,7 @@ fn var TestExchange.write(data &Writable) Void! {
 
 // The response a test exchange collected: 204 with no body when the handler sent
 // nothing.
-export fn finished(state Int) HttpResponse! {
+export fn finished(state Ptr[TestState]) HttpResponse! {
 	var guard = hold[TestState](state)
 	if not guard.items[0].sent {
 		return ok(HttpResponse(status: 204, headers: headers(), body: "".to_bytes()))
@@ -225,7 +227,7 @@ export type TapState {
 type Tap {
 	inner HttpExchange
 	extra, request HttpHeaders
-	state Int?
+	state Ptr[TapState]?
 }
 
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
@@ -307,17 +309,17 @@ fn var Tap.write(data &Writable) Void! {
 
 // `state` is a slot counting what is sent, which the caller made and reads afterwards.
 export fn new_tap(
-	inner HttpExchange, extra, request HttpHeaders, state Int?
+	inner HttpExchange, extra, request HttpHeaders, state Ptr[TapState]?
 ) HttpExchange {
 	return Tap(inner: inner, extra: extra, request: request, state: state)
 }
 
 // An in-process exchange for `request` whose responses collect in the slot `state`.
-export fn test_exchange(request HttpRequest, state Int) HttpExchange {
+export fn test_exchange(request HttpRequest, state Ptr[TestState]) HttpExchange {
 	return TestExchange(request: request, state: state, held: Bytes(), has_held: false)
 }
 
-fn counted(status Int, bytes UInt, slot Int?) Void {
+fn counted(status Int, bytes UInt, slot Ptr[TapState]?) Void {
 	state := slot
 
 	if state != null {
@@ -328,9 +330,10 @@ fn counted(status Int, bytes UInt, slot Int?) Void {
 }
 
 // A copy of the counts held in the slot `state`.
-export fn snapshot(state Int) TapState {
-	var guard = hold[TapState](state)
-	return TapState(status: guard.items[0].status, bytes: guard.items[0].bytes)
+export fn snapshot(state Ptr[TapState]) TapState {
+	p Ptr[TapState]? := state
+	seen := buf_view_at[TapState](p, 1, 0)
+	return TapState(status: seen.status, bytes: seen.bytes)
 }
 
 // `sent` plus the `extra` headers it does not already have.
@@ -346,38 +349,22 @@ fn with_extra(sent, extra &HttpHeaders) HttpHeaders {
 	return all
 }
 
-// A value with one holder at a time, kept in a one-message in-memory pipe whose id is
-// the slot: `take_slot` moves it out (waiting while another holder has it) and
-// `put_slot` moves it back. The exchange state below lives in one because middleware
-// replaces the exchange with a wrapper of its own type, so the value that comes back
-// from a handler is not the one that was handed in; the slot is what both sides can
-// reach.
-export fn new_slot[T](value T) Int {
-	pipe := msrt_pipe_new(1)
-	void msrt_pipe_write(pipe, value)
-	return pipe
+// A single-holder heap cell shared between a router caller and its wrapped exchange.
+export fn new_slot[T](value T) Ptr[T] {
+	raw Ptr[T]? := ms_alloc_zeroed(buf_elem_size[T]())
+	slot := buf_slot_at[T](raw, 1, 0)
+	buf_put_slot[T](slot, value)
+	return slot
 }
 
-fn take_slot[T](slot Int) T {
-	read := msrt_pipe_read(slot)
-	void msrt_promise_wait(read, -1)
-
-	value := msrt_promise_take[T](read) or panic("called get() on null")
-	msrt_promise_drop(read)
-	return value
-}
-
-fn put_slot[T](slot Int, value T) Void {
-	void msrt_pipe_write(slot, value)
-}
-
-// Ends the pipe of `slot`; call it once, when the last holder is done.
-export fn release_slot(slot Int) Void {
-	pipe_close_writer(slot)
-	pipe_close_reader(slot)
+// Drops the value in `slot` and frees its cell; call once when the last holder is done.
+export fn release_slot[T](slot Ptr[T]) Void {
+	gone := buf_take_slot[T](slot)
+	void gone
+	ms_free(slot)
 }
 
 // Takes the value out of `slot`; it goes back when the returned `Held` closes.
-export fn hold[T](slot Int) Held[T] {
-	return Held[T](slot: slot, items: [take_slot[T](slot)], held: true)
+export fn hold[T](slot Ptr[T]) Held[T] {
+	return Held[T](slot: slot, items: [buf_take_slot[T](slot)], held: true)
 }

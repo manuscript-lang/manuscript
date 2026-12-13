@@ -130,6 +130,36 @@ fn hold Table[E].slot_view(at UInt) &E {
 	return buf_view_at[E](self.slots, self.used, at)
 }
 
+// A cursor over live entries of a `Table[E]`, used by `for slot in table`.
+opaque type TableIter[E] {
+	used UInt
+	at UInt = 0
+	slots Ptr[E]?
+}
+
+// Advances the cursor to the next live entry and returns a borrowed view of it, or
+// `null`.
+fn var TableIter[E].next() &E? {
+	while (
+		self.at < self.used
+		and (
+			buf_slot_hash[E](buf_slot_at[E](self.slots, self.used, self.at))
+			& TABLE_LIVE_BIT
+		) == 0
+	) {
+		self.at += 1
+	}
+	if self.at >= self.used { return null }
+
+	self.at += 1
+	return buf_view_at[E](self.slots, self.used, self.at - 1)
+}
+
+// Returns a zero-allocation borrowed iterator over live entries in insertion order.
+fn hold Table[E].iterate() TableIter[E] {
+	return TableIter[E](slots: self.slots, used: self.used)
+}
+
 // Returns a pointer to entry slot `at` (bounds-checked against `used`).
 fn Table[E].slot_ptr(at UInt) Ptr[E] {
 	return buf_slot_at[E](self.slots, self.used, at)

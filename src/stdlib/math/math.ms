@@ -579,7 +579,7 @@ export extern type BigInt
 
 // Returns an independent copy, so `var acc = base.clone()` starts an accumulator.
 fn BigInt.clone() BigInt {
-	return bigint_rt.msstd_bigint_add(self, bigint_rt.msstd_bigint_from_int(0))
+	return bigint_rt.big_clone(self)
 }
 
 // Returns the exact sum; arbitrary precision means it cannot overflow.

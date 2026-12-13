@@ -19,7 +19,7 @@ import (
 	count_of from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free, msrt_bytes_adopt,
 	text_from_c from "@std/internal/c/memory.ms",
-	H1BodyDecoder from "@std/internal/http/h1_body.ms",
+	H1BodyDecoder, H1_BODY_NONE, h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
 	buf_view_at from "@std/internal/runtime/buf.ms",
@@ -145,7 +145,8 @@ export extern type ServeConn
 export extern type ServeSlots
 
 type ServeSlotData {
-	out_buf, decoded, dec_line, dcache_buf, leftover BytesBuilder
+	out_buf, decoded, dcache_buf, leftover BytesBuilder
+	dec H1BodyDecoder
 	method, path, query String
 	req_hdrs, staged_hdrs HttpHeaders
 }
@@ -201,16 +202,6 @@ export CONN_UNREAD_LEN := 14
 export CONN_SET_IDLE := 0
 export CONN_SET_H2_WRITER_PARKED := 1
 export CONN_SET_H2_ACTIVE_STREAMS := 2
-export SLOT_OUT_BUF := 0
-export SLOT_DECODED := 1
-export SLOT_DEC_LINE := 2
-export SLOT_DCACHE_BUF := 3
-export SLOT_LEFTOVER := 4
-export SLOT_METHOD := 5
-export SLOT_PATH := 6
-export SLOT_QUERY := 7
-export SLOT_REQ_HDRS := 8
-SLOT_STAGED_HDRS := 9
 
 export extern type H2Stream {
 	conn Ptr[H2Conn]?
@@ -232,7 +223,7 @@ export extern type H2Conn {
 export extern type ServeEx {
 	slots Ptr[ServeSlots]?
 	rt_conn Ptr[ServeConn]?
-	method_code, minor, dec_mode Int64
+	method_code, minor Int64
 	decoded_pos UInt64
 	dcache_sec, deadline_ns, max_response Int64
 	resp_written UInt64
@@ -243,8 +234,7 @@ export extern type ServeEx {
 	raw_path_off, raw_path_len, raw_query_off, raw_query_len UInt64
 	req_blob_len UInt64
 	h2_stream Ptr[H2Stream]?
-	ws_shared, dec_state Int64
-	dec_remaining, dec_size_len, dec_trailer_len UInt64
+	ws_shared Int64
 	has_tls, continue_sent, max_body, max_header Int64
 	body_read UInt64
 }
@@ -294,125 +284,24 @@ export fn box_from_addr(addr Int) Ptr[ServeEx] {
 	return ms_serve_int_to_ptr(addr)
 }
 
-// A copy of the string or headers held in `slots`; the slot keeps its value.
-export fn slot_clone_str(slots Ptr[ServeSlots], idx Int) String {
-	s := buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	if idx == SLOT_METHOD { return s.method.clone() }
-	if idx == SLOT_PATH { return s.path.clone() }
-
-	return s.query.clone()
+export fn slot_view(slots Ptr[ServeSlots]) &ServeSlotData {
+	return buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
 }
 
-export fn slot_clone_headers(slots Ptr[ServeSlots], idx Int) HttpHeaders {
-	s := buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	if idx == SLOT_REQ_HDRS { return s.req_hdrs.clone() }
-
-	return s.staged_hdrs.clone()
-}
-
-export fn take_bytes_slot(slots Ptr[ServeSlots], idx Int) BytesBuilder {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-	var out = BytesBuilder()
-
-	if idx == SLOT_OUT_BUF {
-		out = held.out_buf
-		held.out_buf = BytesBuilder()
-	} else if idx == SLOT_DECODED {
-		out = held.decoded
-		held.decoded = BytesBuilder()
-	} else if idx == SLOT_DEC_LINE {
-		out = held.dec_line
-		held.dec_line = BytesBuilder()
-	} else if idx == SLOT_DCACHE_BUF {
-		out = held.dcache_buf
-		held.dcache_buf = BytesBuilder()
-	} else {
-		out = held.leftover
-		held.leftover = BytesBuilder()
-	}
-
-	buf_put_slot[ServeSlotData](cell, held)
-	return out
-}
-
-export fn put_bytes_slot(slots Ptr[ServeSlots], idx Int, val BytesBuilder) Void {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-
-	if idx == SLOT_OUT_BUF {
-		held.out_buf = val
-	} else if idx == SLOT_DECODED {
-		held.decoded = val
-	} else if idx == SLOT_DEC_LINE {
-		held.dec_line = val
-	} else if idx == SLOT_DCACHE_BUF {
-		held.dcache_buf = val
-	} else {
-		held.leftover = val
-	}
-
-	buf_put_slot[ServeSlotData](cell, held)
-}
-
-export fn put_str_slot(slots Ptr[ServeSlots], idx Int, val String) Void {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-
-	if idx == SLOT_METHOD {
-		held.method = val
-	} else if idx == SLOT_PATH {
-		held.path = val
-	} else {
-		held.query = val
-	}
-
-	buf_put_slot[ServeSlotData](cell, held)
-}
-
-export fn take_staged(slots Ptr[ServeSlots]) HttpHeaders {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-	out := held.staged_hdrs
-	held.staged_hdrs = headers()
-	buf_put_slot[ServeSlotData](cell, held)
-	return out
-}
-
-export fn put_staged(slots Ptr[ServeSlots], h HttpHeaders) Void {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-	held.staged_hdrs = h
-	buf_put_slot[ServeSlotData](cell, held)
-}
-
-export fn put_request_hdrs(slots Ptr[ServeSlots], h HttpHeaders) Void {
-	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	var held = buf_take_slot[ServeSlotData](cell)
-	held.req_hdrs = h
-	buf_put_slot[ServeSlotData](cell, held)
-}
-
-export fn swap_dec(var box &ServeEx, slots Ptr[ServeSlots], dec H1BodyDecoder) Void {
-	box.dec_mode = dec.mode
-	box.dec_state = dec.state
-	box.dec_remaining = dec.remaining
-	box.dec_size_len = dec.size_len
-	box.dec_trailer_len = dec.trailer_len
-	put_bytes_slot(slots, SLOT_DEC_LINE, dec.line)
-}
-
-export fn load_dec(box &ServeEx, slots Ptr[ServeSlots]) H1BodyDecoder {
-	return H1BodyDecoder(
-		mode: box.dec_mode, state: box.dec_state, remaining: box.dec_remaining,
-		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
-		line: take_bytes_slot(slots, SLOT_DEC_LINE)
+export fn take_slots(slots Ptr[ServeSlots]) ServeSlotData {
+	return buf_take_slot[ServeSlotData](
+		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
 	)
 }
 
-export fn refresh_dcache(slots Ptr[ServeSlots], var dcache_sec &Int64) BytesBuilder {
+export fn put_slots(slots Ptr[ServeSlots], data ServeSlotData) Void {
+	buf_put_slot[ServeSlotData](
+		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0), data
+	)
+}
+
+export fn refresh_dcache_buf(var dcache &BytesBuilder, var dcache_sec &Int64) Void {
 	now := ms_serve_realtime_seconds()
-	var dcache = take_bytes_slot(slots, SLOT_DCACHE_BUF)
 
 	if dcache_sec != now or dcache.length() != 70 {
 		dcache.clear()
@@ -421,27 +310,20 @@ export fn refresh_dcache(slots Ptr[ServeSlots], var dcache_sec &Int64) BytesBuil
 		dcache.append_bytes("Content-Length: ".view_bytes())
 		dcache_sec = now
 	}
-
-	return dcache
 }
 
 export fn append_cached_date(
-	slots Ptr[ServeSlots], var dcache_sec &Int64, var out &BytesBuilder
+	var dcache &BytesBuilder, var dcache_sec &Int64, var out &BytesBuilder
 ) Void {
-	db := refresh_dcache(slots, dcache_sec)
-	if db.length() == 70 { out.append_bytes(db.view(17, 54)) }
-	put_bytes_slot(slots, SLOT_DCACHE_BUF, db)
+	refresh_dcache_buf(dcache, dcache_sec)
+	if dcache.length() == 70 { out.append_bytes(dcache.view(17, 54)) }
 }
 
-export fn date_value_str(slots Ptr[ServeSlots], var dcache_sec &Int64) String {
-	db := refresh_dcache(slots, dcache_sec)
-	res := if db.length() == 70 {
-		db.view(23, 52).decode_utf8() or ""
-	} else {
-		""
-	}
-	put_bytes_slot(slots, SLOT_DCACHE_BUF, db)
-	return res
+export fn date_value_str(var dcache &BytesBuilder, var dcache_sec &Int64) String {
+	refresh_dcache_buf(dcache, dcache_sec)
+	if dcache.length() == 70 { return dcache.view(23, 52).decode_utf8() or "" }
+
+	return ""
 }
 
 // The HTTP/2 `date` header value of the current second, formatted once.
@@ -514,19 +396,19 @@ export fn new_serve_ex(
 	buf_put_slot[ServeSlotData](
 		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0),
 		ServeSlotData(
-			out_buf: BytesBuilder(), decoded: BytesBuilder(), dec_line: BytesBuilder(),
-			dcache_buf: BytesBuilder(), leftover: BytesBuilder(), method: "", path: "",
-			query: "", req_hdrs: headers(), staged_hdrs: headers()
+			out_buf: BytesBuilder(), decoded: BytesBuilder(),
+			dcache_buf: BytesBuilder(), leftover: BytesBuilder(),
+			dec: h1_body_new(H1_BODY_NONE, 0), method: "", path: "", query: "",
+			req_hdrs: headers(), staged_hdrs: headers()
 		),
 	)
 
 	is_h2 := sp != null
 	ex_ptr.write(ServeEx(
 		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
-		dec_mode: 0, dec_state: 0, dec_remaining: 0, dec_size_len: 0,
-		dec_trailer_len: 0, decoded_pos: 0, dcache_sec: -1,
-		minor: if is_h2 { 0 } else { 1 }, status: 0, is_h2: if is_h2 { 1 } else { 0 },
-		is_head: 0, has_tls: ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS), keep_alive: 0,
+		decoded_pos: 0, dcache_sec: -1, minor: if is_h2 { 0 } else { 1 }, status: 0,
+		is_h2: if is_h2 { 1 } else { 0 }, is_head: 0,
+		has_tls: ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS), keep_alive: 0,
 		expect_continue: 0, continue_sent: 0, headers_sent: 0, response_started: 0,
 		response_closed: 0, response_complete: 0, chunked_out: 0, upgraded: 0,
 		upgrade_rejected: 0, body_bad: 0, body_oversized: 0, response_oversized: 0,
