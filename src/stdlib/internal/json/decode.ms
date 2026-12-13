@@ -171,9 +171,9 @@ fn decode_int(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	}
 
 	ir := parse_i64_span(dc.doc.nodes[id].text)
-	if not ir.ok or not int_fits(sp.kind, sp.size, ir.val) { return misfit(dc, sp, id) }
+	if ir == null or not int_fits(sp.kind, sp.size, ir) { return misfit(dc, sp, id) }
 
-	jffi.jr_write_int(slot, sp.size, ir.val)
+	jffi.jr_write_int(slot, sp.size, ir)
 	return true
 }
 
@@ -307,9 +307,9 @@ fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_int_key(key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	ir := parse_i64_span(kn)
-	if not ir.ok { return false }
+	if ir == null { return false }
 
-	jffi.jr_write_int(k_sl, key.size, ir.val)
+	jffi.jr_write_int(k_sl, key.size, ir)
 	return true
 }
 

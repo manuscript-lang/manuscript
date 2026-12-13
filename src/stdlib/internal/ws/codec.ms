@@ -65,8 +65,7 @@ export type WsDecoder {
 	remaining, mask_pos UInt
 	control BytesBuilder
 	message_phase Phase
-	msg_kind Int
-	compressed Bool
+	message_text, compressed Bool
 	wire_len UInt
 	message BytesBuilder
 	// Largest message in bytes; null for no limit.
@@ -157,7 +156,7 @@ fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) Ws
 	self.wire_len = base + length
 
 	if starts {
-		self.msg_kind = opcode
+		self.message_text = opcode == WS_OP_TEXT
 		self.compressed = compressed
 		self.message.clear()
 	}
@@ -335,7 +334,7 @@ fn var WsDecoder.finish_message() WsPoll {
 		data = inf.get()
 	}
 
-	return WsPoll.Event(WsEvent.Message(self.msg_kind == WS_OP_TEXT, data))
+	return WsPoll.Event(WsEvent.Message(self.message_text, data))
 }
 
 fn var WsDecoder.step_payload() WsPoll? {
@@ -373,8 +372,8 @@ export fn new_ws_decoder(server, deflate Bool, limit UInt?) WsDecoder {
 		server: server, deflate: deflate, limit: limit, input: BytesBuilder(), start: 0,
 		stage: Stage.Header, opcode: 0, fin: false, masked: false, key0: 0, key1: 0,
 		key2: 0, key3: 0, remaining: 0, mask_pos: 0, control: BytesBuilder(),
-		message_phase: Phase.Idle, msg_kind: WS_OP_BINARY, compressed: false,
-		wire_len: 0, message: BytesBuilder()
+		message_phase: Phase.Idle, message_text: false, compressed: false, wire_len: 0,
+		message: BytesBuilder()
 	)
 }
 
