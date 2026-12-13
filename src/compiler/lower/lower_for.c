@@ -267,7 +267,7 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
   if (src->chars || src->split) {
     const char *sym = src->chars ? "msrt_string_scalar_text" : "msrt_string_split_at";
     const MirTy wt[3] = {MIR_STR, src->chars ? MIR_INT : MIR_STR, MIR_INT};
-    const uint32_t ext = mir_extern_get(fn->cx->module, ms_span_of_text(sym), wt, src->chars ? 2 : 3, MIR_STR, true, src->chars ? MR_STRING_SCALAR_TEXT : MR_VIEW_RESULT);
+    const uint32_t ext = mir_extern_get(fn->cx->module, ms_span_of_text(sym), wt, src->chars ? 2 : 3, MIR_STR, true, src->chars ? MR_NONE : MR_VIEW_RESULT);
     const MirValue piece = mir_b_call_rt(&fn->b, ext, src->chars ? (const MirValue[]){src->text, index} : (const MirValue[]){src->text, src->sep, index}, src->chars ? 2 : 3);
     fn_own_result(fn, piece);
     MirValue used = mir_b_emit1(&fn->b, MOP_StrBytes, piece, mir_imm_none(), MIR_INT);

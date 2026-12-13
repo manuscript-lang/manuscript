@@ -206,30 +206,6 @@ MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty) {
   return fn_take(fn, slot, ty);
 }
 
-bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out) {
-  const MirTyData *list = fn_ty_data(fn, fn_val_ty(fn, args[0])), *map = fn_ty_data(fn, ret);
-  if (list->kind != MK_LIST || map->kind != MK_OBJ || map->nargs < 2 || fn_ty_data(fn, map->args[1])->kind != MK_LIST) return false;
-  const MirTy kty = map->args[0], gty = map->args[1], ety = list->elem;
-  const MirValue mslot = collection_slot(fn, ret);
-  const ListLoop loop = list_loop_begin(fn, args[0]);
-  const MirValue el = fn_list_at(fn, false, args[0], loop.index, ety);
-  const MirValue key = mir_b_emit2(&fn->b, MOP_Call, args[1], el, mir_imm_none(), kty);
-  const MirValue found = map_rt_call(fn, "msrt_map_get_ptr", mir_b_load(&fn->b, mslot, ret), kty, gty, mir_b_slot_with(&fn->b, kty, key, false), MIR_NONE, MIR_PTR);
-  const MirBlock add = mir_b_new_block(&fn->b), grow = mir_b_new_block(&fn->b), next = mir_b_new_block(&fn->b);
-  mir_b_cond(&fn->b, mir_b_ptr_is_null(&fn->b, found), add, grow);
-  const bool owns = fn_drops(fn, ety);
-  mir_b_enter(&fn->b, add);
-  const MirValue started = mir_b_emit2(&fn->b, MOP_ListPush, mir_b_emit0(&fn->b, MOP_ListLit, mir_imm_none(), gty), owns ? mir_b_clone(&fn->b, el, ety) : el, mir_imm_none(), gty);
-  (void)map_rt_call(fn, "msrt_map_add", mslot, kty, gty, mir_b_slot_with(&fn->b, kty, key, true), mir_b_slot_with(&fn->b, gty, started, true), MIR_VOID);
-  mir_b_jmp(&fn->b, next);
-  mir_b_enter(&fn->b, grow);
-  mir_b_put(&fn->b, found, mir_b_emit2(&fn->b, MOP_ListPush, mir_b_take(&fn->b, found, gty), owns ? mir_b_clone(&fn->b, el, ety) : el, mir_imm_none(), gty));
-  mir_b_drop_if_owned(&fn->b, key);
-  mir_b_jmp_enter(&fn->b, next);
-  list_loop_end(fn, loop);
-  return (*out = fn_take(fn, mslot, ret)), true;
-}
-
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out) {
   const MirTyData *list = fn_ty_data(fn, fn_val_ty(fn, args[0])), *map = fn_ty_data(fn, ret);
   const MirTyData *ed = list->kind == MK_LIST ? fn_ty_data(fn, list->elem) : NULL;
@@ -330,7 +306,7 @@ static MirValue lower_text_pieces(LowerFn *fn, const MsExpr *expr, MirValue pref
   for (uint32_t i = 0; i < count; i++) if (!piece_of(fn, &expr->u.text.ptr[i], &pieces[i + has_pre])) return MIR_NONE;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
   const uint32_t total = count + has_pre;
-  if (total == 1 && pieces[0].is_int) return call_join(fn, pieces[0].ty == MIR_UINT64 ? "msrt_uint_to_string" : "msrt_int_to_string", &pieces[0].ty, 1, &pieces[0].value, MR_INT_TO_STRING);
+  if (total == 1 && pieces[0].is_int) return call_join(fn, pieces[0].ty == MIR_UINT64 ? "msrt_uint_to_string" : "msrt_int_to_string", &pieces[0].ty, 1, &pieces[0].value, MR_NONE);
   if (total == 1) return pieces[0].borrowed ? fn_clone(fn, pieces[0].value, MIR_STR) : pieces[0].value;
   MirTy pbuf[TEXT_MAX_PIECES], *wide = total <= TEXT_MAX_PIECES ? pbuf : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, total);
   MirValue abuf[TEXT_MAX_PIECES], *vals = total <= TEXT_MAX_PIECES ? abuf : MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, total);

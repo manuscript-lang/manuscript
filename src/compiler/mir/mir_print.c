@@ -91,19 +91,9 @@ static const char *const cc_names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult"
 static const char *const role_names[] = {
     [MR_BORROWS_ARGUMENT] = "borrows_argument", [MR_STRING_CONCAT] = "string_concat",
     [MR_STRING_JOIN] = "string_join", [MR_STRING_JOIN_GROW] = "string_join_grow", [MR_STRING_APPEND] = "string_append",
-    [MR_INT_TO_STRING] = "int_to_string", [MR_RAW_SLOTS] = "raw_slots",
-    [MR_RAW_FREE] = "raw_free", [MR_STRING_EQ] = "string_eq",
-    [MR_BYTES_APPEND] = "bytes_append", [MR_BYTES_CONCAT] = "bytes_concat", [MR_BYTES_CONCAT_GROW] = "bytes_concat_grow",
+    [MR_BYTES_CONCAT] = "bytes_concat", [MR_BYTES_CONCAT_GROW] = "bytes_concat_grow",
     [MR_VIEW_RESULT] = "view_result", [MR_TAKES_DYING] = "takes_dying",
-    [MR_SHIELD_ENTER] = "shield_enter", [MR_SHIELD_EXIT] = "shield_exit", [MR_UNWINDING] = "unwinding",
-    [MR_MAP_PROBE_INT] = "map_probe_int", [MR_MAP_PROBE_STR] = "map_probe_str",
-    [MR_SET_PROBE_INT] = "set_probe_int", [MR_SET_PROBE_STR] = "set_probe_str", [MR_STRING_SLICE] = "string_slice",
-    [MR_BYTES_READ_WORD] = "bytes_read_word", [MR_BYTES_INDEX_OF_BYTE] = "bytes_index_of_byte",
-    [MR_STRING_PARSE_INT] = "string_parse_int", [MR_STRING_CONTAINS] = "string_contains",
-    [MR_STRING_STARTS_WITH] = "string_starts_with", [MR_STRING_ENDS_WITH] = "string_ends_with",
-    [MR_STRING_COMPARE] = "string_compare", [MR_STRING_SCALAR_AT] = "string_scalar_at",
-    [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
-    [MR_BYTES_RESERVE] = "bytes_reserve"};
+    [MR_SHIELD_ENTER] = "shield_enter", [MR_SHIELD_EXIT] = "shield_exit", [MR_UNWINDING] = "unwinding"};
 
 static void mir_print_float(MsStrBuild *out, double value) {
   uint8_t text[64];

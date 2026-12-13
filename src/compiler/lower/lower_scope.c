@@ -381,8 +381,7 @@ uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty) {
 
 LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved, MirFuncKind kind, uint32_t nvars, bool init_closing) {
   LowerFn fn = {.cx = cx, .facts = &cx->program->modules.ptr[module_index].facts, .module_index = module_index,
-                .file = lower_file(cx, module_index), .ret = reserved->ret, .nvars = nvars, .returns_borrow = reserved->ret_borrowed,
-                .update_thunk = MIR_NONE};
+                .file = lower_file(cx, module_index), .ret = reserved->ret, .nvars = nvars, .returns_borrow = reserved->ret_borrowed};
   mir_b_init(&fn.b, cx->module, reserved->name, reserved->params, reserved->nparams, reserved->ret);
   fn.b.func.kind = (uint8_t)kind;
   fn.b.func.display = reserved->display; /* what its closures are named after: a unit function's own name ends in a hash */

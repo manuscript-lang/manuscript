@@ -265,10 +265,10 @@ MirValue fn_compare_values(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue r
   const MirTy operand = fn_val_ty(fn, left);
   if (info->compare && operand == MIR_STR) {
     if (info->cc == MCC_EQ || info->cc == MCC_NE) {
-      const MirValue same = string_order(fn, "msrt_string_eq", left, right, MIR_BOOL, MR_STRING_EQ);
+      const MirValue same = string_order(fn, "msrt_string_eq", left, right, MIR_BOOL, MR_NONE);
       return info->cc == MCC_EQ ? same : mir_b_not(&fn->b, same);
     }
-    const MirValue ord = string_order(fn, "msrt_string_compare", left, right, MIR_INT, MR_STRING_COMPARE);
+    const MirValue ord = string_order(fn, "msrt_string_compare", left, right, MIR_INT, MR_NONE);
     return ord == MIR_NONE ? ord : mir_b_icmp(&fn->b, info->cc, ord, mir_b_iconst(&fn->b, 0));
   }
   MirValue obj;
