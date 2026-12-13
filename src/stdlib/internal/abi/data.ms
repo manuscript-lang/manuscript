@@ -40,16 +40,6 @@ export extern fn msstd_json_read_register(
 	decode_cb CFn[fn(ConstPtr[Void]) UInt8],
 ) Void
 
-export extern fn msstd_jr_parse_object(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	idx UInt,
-	is_str CInt,
-	s String,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	slot Ptr[Void]
-) CInt
-
 export extern fn msstd_jr_run_default(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void],
@@ -147,15 +137,6 @@ export extern fn msstd_sh_text_at(
 	idx UInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	value ConstPtr[Void]
-) String
-
-export extern fn msstd_sh_object_text(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	idx UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	value ConstPtr[Void],
-	found Ptr[CInt]
 ) String
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset

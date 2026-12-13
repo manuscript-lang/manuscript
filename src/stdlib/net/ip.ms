@@ -1,12 +1,8 @@
-// ms: allow_effect ffi
-
 import (
 	JsonValue from "@std/data/json.ms",
 
-	msstd_net_cidr_bytes, msstd_net_cidr_new, msstd_net_ip_bytes,
-	msstd_net_ip_new from "@std/internal/abi/net.ms",
-	cidr_contains, cidr_parse, cidr_text, ip_normalize, ip_parse, ip_text,
-	pack_addr_bytes, unpack_cidr, unpack_ip from "@std/internal/net/ip.ms",
+	cidr_contains_u64, cidr_parse, cidr_text_u64, ip_normalize, ip_pack_u64, ip_parse,
+	ip_text_u64 from "@std/internal/net/ip.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -51,11 +47,14 @@ fn IpFamily.to_string() String {
 }
 
 // A validated numeric IPv4/IPv6 address without a port or zone.
-export extern type IpAddress
+export opaque type IpAddress {
+	v6 Bool
+	hi, lo UInt64
+}
 
 // Returns canonical text; mapped IPv6 input is normalized to IPv4.
 fn IpAddress.to_string() String {
-	return ip_text(unpack_ip(msstd_net_ip_bytes(self)))
+	return ip_text_u64(self.v6, self.hi, self.lo)
 }
 
 // Writes the canonical text as a JSON string.
@@ -65,16 +64,20 @@ fn IpAddress.to_json() JsonValue {
 
 // Returns the normalized address family.
 fn IpAddress.family() IpFamily {
-	if unpack_ip(msstd_net_ip_bytes(self)).v6 { return IPv6 }
+	if self.v6 { return IPv6 }
 	return IPv4
 }
 
 // A validated, masked numeric CIDR range.
-export extern type Cidr
+export opaque type Cidr {
+	v6 Bool
+	prefix UInt8
+	hi, lo UInt64
+}
 
 // Returns the canonical text of the masked range, such as `10.0.0.0/8`.
 fn Cidr.to_string() String {
-	return cidr_text(unpack_cidr(msstd_net_cidr_bytes(self)))
+	return cidr_text_u64(self.v6, self.prefix, self.hi, self.lo)
 }
 
 // Writes the canonical text as a JSON string.
@@ -87,9 +90,9 @@ fn Cidr.to_json() JsonValue {
 // and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
 // IPv4 address.
 fn Cidr.contains(address &IpAddress) Bool {
-	cidr := unpack_cidr(msstd_net_cidr_bytes(self))
-	ip := unpack_ip(msstd_net_ip_bytes(address))
-	return cidr_contains(cidr, ip)
+	return cidr_contains_u64(
+		self.v6, self.prefix, self.hi, self.lo, address.v6, address.hi, address.lo
+	)
 }
 
 // DNS record data returned by a typed lookup.
@@ -115,8 +118,10 @@ export fn parse_cidr(text &String) Cidr! {
 	parsed := cidr_parse(text.view_bytes())
 	if parsed == null { return error(invalid_data()) }
 
-	return ok(msstd_net_cidr_new(
-		pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
+	words := ip_pack_u64(parsed.addr.bytes)
+	return ok(Cidr(
+		v6: parsed.addr.v6, prefix: parsed.bits.to_uint8_wrapping(), hi: words.hi,
+		lo: words.lo
 	))
 }
 
@@ -126,5 +131,6 @@ export fn parse_ip(text &String) IpAddress! {
 	if parsed == null { return error(invalid_data()) }
 
 	norm := ip_normalize(parsed)
-	return ok(msstd_net_ip_new(pack_addr_bytes(norm.v6, 0, norm.bytes)))
+	words := ip_pack_u64(norm.bytes)
+	return ok(IpAddress(v6: norm.v6, hi: words.hi, lo: words.lo))
 }

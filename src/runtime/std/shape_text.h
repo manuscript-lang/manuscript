@@ -49,14 +49,6 @@ static inline void ms_own_done(MsOwnSlot *own) {
   own->heap = own->buf = NULL;
 }
 
-typedef struct MsObjectCodec {
-  const char *name;
-  void (*text)(const MsObj *object, MsString *out);
-  uint8_t (*parse)(const MsString *text, MsObj **out);
-} MsObjectCodec;
-typedef const MsObjectCodec *(*MsObjectCodecFn)(const char *name);
-void ms_shape_set_object_codec(MsObjectCodecFn fn);
-
 uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *slot);
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes, int64_t max_bytes,
                              uint8_t has_indent, int64_t indent, uint8_t strict, uint8_t html_safe, MsString *out,

@@ -642,22 +642,9 @@ fn decode_bigint(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_object(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
-	nd := dc.doc.nodes[id]
-	res := data_abi.msstd_jr_parse_object(
-		dc.table, sp.idx, if nd.kind == jffi.KIND_STRING { 1 } else { 0 }, nd.text, slot
-	)
-	if res == 1 { return true }
-	if res == -2 { return expect_kind(dc.doc, id, jffi.KIND_STRING) }
-
-	return misfit(dc, sp, id)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_ext(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if sp.kind == jshape.SH_DECIMAL { return decode_decimal(dc, sp, id, slot) }
 	if sp.kind == jshape.SH_BIGINT { return decode_bigint(dc, sp, id, slot) }
-	if sp.kind == jshape.SH_OBJECT { return decode_object(dc, sp, id, slot) }
 
 	return misfit(dc, sp, id)
 }

@@ -10,7 +10,7 @@ import (
 	base64_encode from "@std/data/encoding.ms",
 
 	msstd_json_write_ready, msstd_json_write_register, msstd_sh_add, msstd_sh_json_hook,
-	msstd_sh_object_text, msstd_sh_read_bytes, msstd_sh_read_str,
+	msstd_sh_read_bytes, msstd_sh_read_str,
 	msstd_sh_text_at from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -403,14 +403,8 @@ fn open_alternative(var e &Encoder, value ConstPtr[Void]) Step {
 	return push_frame(e, f)
 }
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn write_object(var e &Encoder, value ConstPtr[Void]) Step {
-	var found CInt = 0
-	txt := msstd_sh_object_text(e.table, e.cur_shape, value, pointer_to(found))
-	if found == 0 { return no_form(e.w) }
-
-	w_quoted(e.w, txt, false)
-	return Step.Written
+	return no_form(e.w)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset

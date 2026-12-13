@@ -6,7 +6,6 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
-	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
@@ -215,24 +214,6 @@ export extern fn msrt_shield_exit() Void
 
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int
-
-export extern fn msstd_net_codecs_ready() CInt
-
-export extern fn msstd_net_set_ip_codecs(
-	pi,
-	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[UInt8]) CInt],
-	ti,
-	tc CFn[fn(ConstPtr[UInt8], Ptr[UInt8]) CInt],
-) Void
-
-export extern fn msstd_net_ip_new(raw Bytes) IpAddress
-
-export extern fn msstd_net_cidr_new(raw Bytes) Cidr
-
-// Zero-copy view of the 18 raw bytes of an address or a CIDR.
-export extern fn msstd_net_ip_bytes(hold obj IpAddress) Bytes
-
-export extern fn msstd_net_cidr_bytes(hold obj Cidr) Bytes
 
 export extern fn msstd_net_network() Ptr[NativeNetworkRaw]?
 
