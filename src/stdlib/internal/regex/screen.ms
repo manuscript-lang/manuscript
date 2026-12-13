@@ -26,11 +26,11 @@ export fn column_of(pat &Bytes, offset UInt) UInt {
 	limit := if offset < pat.length() { offset } else { pat.length() }
 
 	for i in 0..limit {
-		b := pat.get(i).to_int()
+		b := pat.get(i)
 
-		if b == 10 {
+		if b == b'\n' {
 			col = 1
-		} else if (b & 0xC0) != 0x80 {
+		} else if (b.to_int() & 0xC0) != 0x80 {
 			col += 1
 		}
 	}
@@ -58,7 +58,7 @@ fn skip_posix_class(pat &Bytes, start UInt) UInt {
 	n := pat.length()
 	q := pat.get(start + 1)
 	var j UInt = start + 2
-	while j + 1 < n and not (pat.get(j) == q and pat.get(j + 1) == 93) { j += 1 }
+	while j + 1 < n and not (pat.get(j) == q and pat.get(j + 1) == b']') { j += 1 }
 	return j + 2
 }
 
@@ -82,14 +82,14 @@ fn screen_class(pat &Bytes, start UInt) ScreenRes {
 	n := pat.length()
 	var j UInt = start + 1 + class_lead(pat, start)
 
-	while j < n and pat.get(j) != 93 {
-		b := pat.get(j).to_int()
+	while j < n and pat.get(j) != b']' {
+		b := pat.get(j)
 
-		if b == 92 {
+		if b == b'\\' {
 			if bad_hex_escape(pat, j) { return flaw("invalid hexadecimal escape", j) }
 
 			j += 2
-		} else if b == 91 {
+		} else if b == b'[' {
 			j = skip_bracket(pat, j)
 		} else {
 			j += 1
@@ -134,9 +134,10 @@ fn refused_group(e, f Int) String {
 	return ""
 }
 
-fn is_flag_byte(c Int) Bool {
+fn is_flag_byte(c UInt8) Bool {
 	return (
-		c == 105 or c == 109 or c == 115 or c == 120 or c == 85 or c == 117 or c == 82
+		c == b'i' or c == b'm' or c == b's' or c == b'x' or c == b'U' or c == b'u'
+		or c == b'R'
 	)
 }
 
@@ -147,11 +148,11 @@ fn flag_flaw(pat &Bytes, open UInt) ScreenRes {
 	var j UInt = open + 2
 
 	while j < n {
-		c := pat.get(j).to_int()
-		cu := pat.get(j).to_uint64()
-		if c == 41 or c == 58 { return clean(open + 1) }
+		c := pat.get(j)
+		cu := c.to_uint64()
+		if c == b')' or c == b':' { return clean(open + 1) }
 
-		if c == 45 {
+		if c == b'-' {
 			if negated { return flaw("flag negation operator repeated", j) }
 
 			negated = true
@@ -181,7 +182,7 @@ fn screen_extended(pat &Bytes, start UInt) ScreenRes {
 	if e != 35 { return clean(start + 1) }
 
 	var k UInt = start + 3
-	while k < pat.length() and pat.get(k) != 41 { k += 1 }
+	while k < pat.length() and pat.get(k) != b')' { k += 1 }
 	return clean(k)
 }
 
@@ -212,9 +213,9 @@ fn screen_escape(pat &Bytes, i UInt) ScreenRes {
 	return clean(i + 2)
 }
 
-fn screen_item(pat &Bytes, i UInt, b Int) ScreenRes {
-	if b == 92 { return screen_escape(pat, i) }
-	if b == 91 { return screen_class(pat, i) }
+fn screen_item(pat &Bytes, i UInt, b UInt8) ScreenRes {
+	if b == b'\\' { return screen_escape(pat, i) }
+	if b == b'[' { return screen_class(pat, i) }
 
 	return screen_group(pat, i)
 }
@@ -224,9 +225,9 @@ export fn screen_pattern(pat &Bytes) ScreenRes {
 	var i UInt = 0
 
 	while i < n {
-		b := pat.get(i).to_int()
+		b := pat.get(i)
 
-		if b != 92 and b != 91 and b != 40 {
+		if b != b'\\' and b != b'[' and b != b'(' {
 			i += 1
 			continue
 		}
@@ -247,19 +248,19 @@ export fn unclosed_group(pat &Bytes) UInt {
 	var at UInt = 0
 
 	while at < n {
-		b := pat.get(at).to_int()
+		b := pat.get(at)
 
-		if b == 92 {
+		if b == b'\\' {
 			at += 2
 			continue
 		} else if in_class {
-			in_class = b != 93
-		} else if b == 91 {
+			in_class = b != b']'
+		} else if b == b'[' {
 			in_class = true
 			at += class_lead(pat, at)
-		} else if b == 40 {
+		} else if b == b'(' {
 			stack.append(at)
-		} else if b == 41 and not stack.is_empty() {
+		} else if b == b')' and not stack.is_empty() {
 			void stack.pop()
 		}
 

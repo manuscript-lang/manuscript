@@ -72,7 +72,7 @@ fn read_v4(text &Bytes, start UInt) V4Result? {
 
 	for i in 0..OCTETS {
 		if i > 0 {
-			if at >= n or text.get(at).to_int() != 46 { return null }
+			if at >= n or text.get(at) != b'.' { return null }
 
 			at += 1
 		}
@@ -96,7 +96,7 @@ fn read_groups(text &Bytes, start, limit UInt) GroupsResult {
 		saved := at
 
 		if i > 0 {
-			if at >= n or text.get(at).to_int() != 58 {
+			if at >= n or text.get(at) != b':' {
 				return GroupsResult(groups: groups, next: at, ended_v4: false)
 			}
 
@@ -127,10 +127,7 @@ fn read_groups(text &Bytes, start, limit UInt) GroupsResult {
 
 // Whether the bytes at `at` are `::`.
 fn is_double_colon(text &Bytes, at UInt) Bool {
-	return (
-		at + 1 < text.length() and text.get(at).to_int() == 58
-		and text.get(at + 1).to_int() == 58
-	)
+	return at + 1 < text.length() and text.get(at) == b':' and text.get(at + 1) == b':'
 }
 
 fn parse_v6(text &Bytes) ParsedIp? {
@@ -184,9 +181,9 @@ export fn ip_parse(text &Bytes) ParsedIp? {
 
 fn is_mapped(b &Bytes) Bool {
 	for i in 0..MAPPED_PREFIX {
-		if b.get(i).to_int() != 0 { return false }
+		if b.get(i) != 0 { return false }
 	}
-	return b.get(10).to_int() == 255 and b.get(11).to_int() == 255
+	return b.get(10) == 255 and b.get(11) == 255
 }
 
 export fn ip_normalize(ip &ParsedIp) ParsedIp {
@@ -202,7 +199,7 @@ MAPPED_PREFIX UInt := 10
 
 fn append_u16_hex(var out &BytesBuilder, value Int) Void {
 	if value == 0 {
-		out.append(48)
+		out.append(b'0')
 		return
 	}
 
@@ -224,7 +221,7 @@ fn append_u16_hex(var out &BytesBuilder, value Int) Void {
 
 fn append_groups_text(var out &BytesBuilder, groups &List[Int], from, to UInt) Void {
 	for i in from..to {
-		if i > from { out.append(58) }
+		if i > from { out.append(b':') }
 		append_u16_hex(out, groups[i])
 	}
 }
