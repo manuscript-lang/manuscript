@@ -23,7 +23,7 @@ Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, 
 - [large-programs-compile-as-parallel-llvm-modules.md](large-programs-compile-as-parallel-llvm-modules.md): module splitting across cores.
 - [cranelift-debug-backend.md](cranelift-debug-backend.md): Debug back end decisions and pitfalls.
 - [c-abi.md](c-abi.md): C structs, pointers, variadics, extern types.
-- [error-is-an-indirect-record-one-pointer-wide.md](error-is-an-indirect-record-one-pointer-wide.md): `Error` representation.
+- [error-is-an-indirect-record-one-pointer-wide.md](error-is-an-indirect-record-one-pointer-wide.md): `Error` is inline (11 words; indirect rejected), slot pooling, park frames.
 - [emitted-copies-are-moves-between-cells-each-one-audited.md](emitted-copies-are-moves-between-cells-each-one-audited.md): emitted copies as audited moves.
 - [strings-and-collections-codegen.md](strings-and-collections-codegen.md): string layout, appends, joins, list pop.
 - [concat-chains-become-one-join.md](concat-chains-become-one-join.md): concat chains fuse into one join.
