@@ -5,7 +5,7 @@ import (
 	Url, parse_url from "@std/net/url.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	NO_POS, invalid_data from "@std/internal/runtime/errors.ms",
+	invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_lower, ascii_lower_text, ascii_upper,
 	decimal_value from "@std/internal/text/ascii.ms",
 )
@@ -413,7 +413,7 @@ export fn content_lengths_valid(fields &List[RawField]) Bool {
 
 	for f in fields {
 		if not header_eq_ci(f.name, "Content-Length") { continue }
-		if decimal_value(f.value, 0, f.value.length()) == NO_POS { return false }
+		if decimal_value(f.value, 0, f.value.length()) == null { return false }
 
 		if has_first {
 			if first != f.value { return false }

@@ -6,7 +6,6 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	NO_POS from "@std/internal/runtime/errors.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -297,26 +296,26 @@ fn valid_port_digits_bytes(hold data &Bytes, start, end UInt) Bool {
 	return true
 }
 
-// The index of the `]` closing the bracketed authority at `data[off]`, or `NO_POS` when
+// The index of the `]` closing the bracketed authority at `data[off]`, or null when
 // none closes it before a byte that cannot appear inside.
-fn bracket_close(hold data &Bytes, off, end UInt) UInt {
+fn bracket_close(hold data &Bytes, off, end UInt) UInt? {
 	var i UInt = off + 1
 
 	while i < end {
 		b := u8(data, i)
 		if b == 93 { return i }
-		if b <= 32 or b >= 127 or b == 91 { return NO_POS }
+		if b <= 32 or b >= 127 or b == 91 { return null }
 
 		i += 1
 	}
 
-	return NO_POS
+	return null
 }
 
 // An authority in brackets (`[::1]` or `[::1]:80`).
 fn valid_bracket_authority(hold data &Bytes, off, end UInt) Bool {
 	close := bracket_close(data, off, end)
-	if close == NO_POS or close <= off + 1 { return false }
+	if close == null or close <= off + 1 { return false }
 	if close + 1 == end { return true }
 
 	return data[close + 1] == b':' and valid_port_digits_bytes(data, close + 2, end)
@@ -324,14 +323,14 @@ fn valid_bracket_authority(hold data &Bytes, off, end UInt) Bool {
 
 // A `host` or `host:port` authority.
 fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
-	var colon UInt = NO_POS
+	var colon UInt? = null
 	var i UInt = off
 
 	while i < end {
 		b := u8(data, i)
 
 		if b == 58 {
-			if colon != NO_POS { return false }
+			if colon != null { return false }
 
 			colon = i
 		} else if AUTHORITY_OK[b] == 0 {
@@ -341,8 +340,12 @@ fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
 		i += 1
 	}
 
-	if colon == off { return false }
-	if colon != NO_POS { return valid_port_digits_bytes(data, colon + 1, end) }
+	c := colon
+
+	if c != null {
+		if c == off { return false }
+		return valid_port_digits_bytes(data, c + 1, end)
+	}
 
 	return true
 }

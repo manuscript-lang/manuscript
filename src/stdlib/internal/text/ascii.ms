@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	trailing_zeros from "@std/math/bits.ms",
 
-	I64_MAX, NO_POS from "@std/internal/runtime/errors.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 )
 
 // ASCII byte classes, conversions over byte codes, and decimal digit runs, shared by
@@ -101,20 +101,20 @@ export fn radix_digit(c Int) Int {
 	return 36
 }
 
-// The value of the ASCII decimal digits `bv[vo, vo + vl)`, or `NO_POS` when the range
+// The value of the ASCII decimal digits `bv[vo, vo + vl)`, or null when the range
 // is empty, holds a non-digit, or exceeds the `Int` range.
-export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
-	if vl == 0 { return NO_POS }
+export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt? {
+	if vl == 0 { return null }
 
 	var val UInt = 0
 	var k UInt = 0
 
 	while k < vl {
 		b := bv[vo + k]
-		if b < b'0' or b > b'9' { return NO_POS }
+		if b < b'0' or b > b'9' { return null }
 
 		digit := (b - b'0').to_uint64()
-		if val > (I64_MAX - digit) / 10 { return NO_POS }
+		if val > (I64_MAX - digit) / 10 { return null }
 
 		val = (val * 10) + digit
 		k += 1

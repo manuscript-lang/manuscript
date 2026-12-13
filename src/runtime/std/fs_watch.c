@@ -1,5 +1,6 @@
 /* @std/fs file watching: uv_fs_event handles on a dedicated loop thread. */
 #define _POSIX_C_SOURCE 200809L
+#include "base/cstr.h"
 #include "runtime/std/fs_shared.h"
 
 /* ---- File watching (uv_fs_event on dedicated loop thread) ---- */
@@ -80,9 +81,9 @@ static void row_close(WatchRow *r) {
   uv_close((uv_handle_t *)&r->handle, row_closed);
 }
 static int lstat_bytes(MsSpan path, uv_stat_t *out) {
-  MsOsText t = ms_os_text_new(path);
-  const int c = ms_fs_stat_path(t.ptr, false, out);
-  ms_os_text_free(&t);
+  MsStackCStr t;
+  const int c = ms_fs_stat_path(ms_stack_cstr_init(&t, path), false, out);
+  ms_stack_cstr_free(&t);
   return c;
 }
 static void watch_event(uv_fs_event_t *handle, const char *filename, int events, int status);
@@ -103,18 +104,19 @@ static void tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsFail *fail) {
     r->path = ms_string_from_span(path);
     r->owner = w;
     r->is_directory = is_dir;
-    MsOsText text = ms_os_text_new(path);
+    MsStackCStr text;
+    const char *text_c = ms_stack_cstr_init(&text, path);
     int rc = uv_fs_event_init(&w->loop, &r->handle);
     if (rc != 0) {
-      ms_os_text_free(&text);
+      ms_stack_cstr_free(&text);
       ms_string_release(&r->path);
       ms_free(r);
       ms_fail_uv(fail, rc, "watch", path);
       return;
     }
-    rc = uv_fs_event_start(&r->handle, watch_event, text.ptr,
+    rc = uv_fs_event_start(&r->handle, watch_event, text_c,
                            (ms_sys_fs_watch_recursive() && w->recursive && is_dir) ? UV_FS_EVENT_RECURSIVE : 0);
-    ms_os_text_free(&text);
+    ms_stack_cstr_free(&text);
     if (rc != 0) {
       uv_close((uv_handle_t *)&r->handle, row_closed);
       ms_fail_uv(fail, rc, "watch", path);
@@ -124,10 +126,10 @@ static void tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsFail *fail) {
     w->rows = r;
   }
   if (!is_dir || !w->recursive || ms_sys_fs_watch_recursive() || depth > MAX_DEPTH) return;
-  MsOsText dir_text = ms_os_text_new(path);
+  MsStackCStr dir_text;
   uv_fs_t req;
-  const int sc = uv_fs_scandir(NULL, &req, dir_text.ptr, 0, NULL);
-  ms_os_text_free(&dir_text);
+  const int sc = uv_fs_scandir(NULL, &req, ms_stack_cstr_init(&dir_text, path), 0, NULL);
+  ms_stack_cstr_free(&dir_text);
   if (sc < 0) {
     ms_fail_uv(fail, sc, "open", path);
     uv_fs_req_cleanup(&req);
@@ -144,10 +146,10 @@ static void tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsFail *fail) {
 }
 static void report_existing(MsFsWatcher *w, MsSpan directory, size_t depth) {
   if (depth > MAX_DEPTH) return;
-  MsOsText dir_text = ms_os_text_new(directory);
+  MsStackCStr dir_text;
   uv_fs_t req;
-  const int sc = uv_fs_scandir(NULL, &req, dir_text.ptr, 0, NULL);
-  ms_os_text_free(&dir_text);
+  const int sc = uv_fs_scandir(NULL, &req, ms_stack_cstr_init(&dir_text, directory), 0, NULL);
+  ms_stack_cstr_free(&dir_text);
   if (sc < 0) {
     uv_fs_req_cleanup(&req);
     return;
@@ -314,10 +316,11 @@ static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
   ms_strbuild_append_text(&name, ms_sys_fs_watch_ready_prefix());
   ms_strbuild_append_u64(&name, (uint64_t)uv_os_getpid());
   ms_path_join(root, ms_strbuild_span(&name), &path);
-  MsOsText text = ms_os_text_new(ms_strbuild_span(&path));
+  MsStackCStr text;
+  const char *text_c = ms_stack_cstr_init(&text, ms_strbuild_span(&path));
   for (int i = 0; i < READY_TRIES; i++) {
     uv_fs_t req;
-    const int fd = uv_fs_open(NULL, &req, text.ptr, UV_FS_O_CREAT | UV_FS_O_WRONLY, 0600, NULL);
+    const int fd = uv_fs_open(NULL, &req, text_c, UV_FS_O_CREAT | UV_FS_O_WRONLY, 0600, NULL);
     uv_fs_req_cleanup(&req);
     if (fd < 0) break;
     (void)uv_fs_close(NULL, &req, (uv_file)fd, NULL);
@@ -328,9 +331,9 @@ static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
     if (tok == 0 || !watcher_wait(w, tok, READY_SLICE_NS)) break;
   }
   uv_fs_t req;
-  (void)uv_fs_unlink(NULL, &req, text.ptr, NULL);
+  (void)uv_fs_unlink(NULL, &req, text_c, NULL);
   uv_fs_req_cleanup(&req);
-  ms_os_text_free(&text);
+  ms_stack_cstr_free(&text);
   ms_strbuild_free(&path);
   ms_strbuild_free(&name);
 }
