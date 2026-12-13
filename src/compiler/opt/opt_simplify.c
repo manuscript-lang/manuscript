@@ -36,11 +36,16 @@ static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, MirValue a0, MirValue a
 
 static void sf_note_def(SfEnv *e, const MirInst *i) {
   sf_set_def(e, i->res, (uint8_t)mir_key(i), i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
-  if (i->op == MOP_PtrField) e->vals[i->res].bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+  SfVal *sv = &e->vals[i->res];
+  if (i->op == MOP_PtrField) sv->bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+  else if (i->op == MOP_ListLit) sv->bits = (int64_t)i->nargs;
+  else if (i->op == MOP_ListNew) sv->bits = 0;
+  else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)e->m->list_consts.ptr[i->imm.i].count : -1;
+  else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
+  else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
   else if ((i->op == MOP_AltNew || i->op == MOP_AltView) && i->imm.tag == MI_CASE) {
     bool plain = true;
     for (uint32_t k = 0; k < i->nargs && plain && i->op == MOP_AltNew; k++) plain = !mir_needs_drop(e->m, e->f->values.ptr[i->args[k]]);
-    SfVal *sv = &e->vals[i->res];
     sv->is_alt = true; sv->alt_plain = plain; sv->alt_case = i->imm.b; sv->alt_nargs = i->nargs; sv->alt_args = i->args;
   }
 }
@@ -253,6 +258,22 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return d != NULL && d->is_alt && d->alt_plain && inst->imm.tag == MI_ALTFIELD && inst->imm.b == d->alt_case &&
            inst->res != MIR_NONE && inst->imm.c < d->alt_nargs ? sf_alias_to(fold, inst, d->alt_args[inst->imm.c]) : true;
   }
+  case MOP_Leaf:
+    if (mir_word_is(inst, MWD_LEN) && inst->nargs > 0) {
+      MirValue v = inst->args[0];
+      for (int hop = 0; hop < 8; hop++) {
+        const SfVal *d = sf_def(e, v);
+        if (d == NULL) break;
+        if (d->op == MOP_ListLit || d->op == MOP_ListNew || (d->op == MOP_ConstView && d->bits >= 0)) return sf_set_int(fold, inst, d->bits);
+        if (d->op == MOP_MoveOut || d->op == MOP_Clone) { v = d->a0; continue; }
+        if (d->op == MOP_TypeGet && d->bits >= 0) {
+          const SfVal *t = sf_def(e, d->a0);
+          if (t != NULL && t->op == MOP_TypeNew && (uint64_t)d->bits < t->alt_nargs) { v = t->alt_args[d->bits]; continue; }
+        }
+        break;
+      }
+    }
+    return true;
   default: return true;
   }
 }
