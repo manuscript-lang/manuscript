@@ -156,7 +156,7 @@ fn decode_u64(var dc &Dec, sp &Shape, id UInt, slot Ptr[Void]) Bool {
 	if text.starts_with("-") { return misfit(dc, sp, id) }
 
 	ur := parse_u64_span(text)
-	if not ur.ok { return misfit(dc, sp, id) }
+	if ur == null { return misfit(dc, sp, id) }
 
 	jffi.jr_write_u64(slot, ur.mag)
 	return true

@@ -72,9 +72,9 @@ export fn h2_read(st Ptr[H2Session], stream_id Int, max UInt) Bytes {
 export type H2Head {
 	status Int
 	content_type, date String
-	has_content_len Bool
-	content_len UInt
 	nosniff, has_body Bool
+	// The `content-length` to add, or null for none.
+	content_len UInt?
 }
 
 fn add_field(var fields &List[MsH2Field], name &String, value Bytes) Void {
@@ -96,8 +96,9 @@ fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 		}
 	}
 
-	if head.has_content_len {
-		add_field(fields, "content-length", f"{head.content_len}".to_bytes())
+	length := head.content_len
+	if length != null {
+		add_field(fields, "content-length", f"{length}".to_bytes())
 	}
 	if not head.date.is_empty() { add_field(fields, "date", head.date.to_bytes()) }
 	if head.nosniff {
@@ -448,7 +449,7 @@ export fn write_h2_body(
 
 type H2HeadValues {
 	date_val, ct_val String
-	has_cl Bool
+	content_len UInt?
 }
 
 // The values the response head adds on top of the staged headers.
@@ -462,15 +463,17 @@ fn h2_head_values(
 	} else {
 		srv.date_value_str(slots, box.dcache_sec)
 	}
-	has_cl := (
-		allowed and length != null and box.is_head == 0
-		and not staged.contains("Content-Length")
+	add_length := (
+		allowed and box.is_head == 0 and not staged.contains("Content-Length")
 	)
 	wants_ct := (
 		allowed and not first.is_empty() and not staged.contains("Content-Type")
 	)
 	ct_val := if wants_ct { http_detect_content_type(first) } else { "" }
-	return H2HeadValues(date_val: date_val, ct_val: ct_val, has_cl: has_cl)
+	return H2HeadValues(
+		date_val: date_val, ct_val: ct_val,
+		content_len: if add_length { length } else { null }
+	)
 }
 
 export fn flush_h2_first(
@@ -491,8 +494,8 @@ export fn flush_h2_first(
 	)
 	head := H2Head(
 		status: box.status, content_type: vals.ct_val.clone(),
-		date: vals.date_val.clone(), has_content_len: vals.has_cl,
-		content_len: length or 0, nosniff: false, has_body: not head_only
+		date: vals.date_val.clone(), nosniff: false, has_body: not head_only,
+		content_len: vals.content_len
 	)
 	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
 	srv.swap_staged(out.slots, staged)
@@ -514,8 +517,8 @@ export fn send_h2_error(
 	empty := headers()
 	head := H2Head(
 		status: status, content_type: "text/plain; charset=utf-8",
-		date: srv.h2_date_value_str(cache), has_content_len: true,
-		content_len: bb.length(), nosniff: true, has_body: true
+		date: srv.h2_date_value_str(cache), nosniff: true, has_body: true,
+		content_len: bb.length()
 	)
 	ok_sub := h2_submit_head(ng, stream_id, empty, head)
 	if not ok_sub { return }

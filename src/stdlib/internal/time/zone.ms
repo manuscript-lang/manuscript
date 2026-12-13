@@ -44,6 +44,28 @@ export enum ZoneKind {
 	Table
 }
 
+// The footer rule's offset and abbreviation at `unix`.
+fn rule_at(rule &Footer, unix Int) ZoneAt {
+	standard := ZoneAt(offset: rule.std_offset, abbreviation: rule.std_name.clone())
+	saving := rule.dst
+	if saving == null { return standard }
+
+	year := year_of_days(floor_div(unix + rule.std_offset, 86400))
+	begin := rule_seconds(saving.start, year) - rule.std_offset
+	finish := rule_seconds(saving.end, year) - saving.offset
+	var summer = false
+
+	if begin < finish {
+		summer = unix >= begin and unix < finish
+	} else {
+		summer = not (unix >= finish and unix < begin)
+	}
+
+	if not summer { return standard }
+
+	return ZoneAt(offset: saving.offset, abbreviation: saving.name.clone())
+}
+
 // A resolved zone. A table zone keeps the TZif block and the byte positions of its
 // parts.
 // A table zone with no transitions follows its rule.
@@ -55,8 +77,8 @@ export type Zone {
 	fixed Int
 	data Bytes
 	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
-	// The POSIX footer rule; `rule.ok` is false when there is none.
-	rule Footer
+	// The POSIX footer rule, or null when there is none.
+	rule Footer?
 }
 
 // The transition time of entry `i`.
@@ -79,36 +101,6 @@ fn Zone.type_at(t UInt) ZoneAt {
 	)
 }
 
-// The footer rule's offset and abbreviation at `unix`.
-fn Zone.rule_at(unix Int) ZoneAt {
-	if not self.rule.has_dst {
-		return ZoneAt(
-			offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
-		)
-	}
-
-	year := year_of_days(floor_div(unix + self.rule.std_offset, 86400))
-	begin := rule_seconds(self.rule.start, year) - self.rule.std_offset
-	finish := rule_seconds(self.rule.end, year) - self.rule.dst_offset
-	var summer = false
-
-	if begin < finish {
-		summer = unix >= begin and unix < finish
-	} else {
-		summer = not (unix >= finish and unix < begin)
-	}
-
-	if summer {
-		return ZoneAt(
-			offset: self.rule.dst_offset, abbreviation: self.rule.dst_name.clone()
-		)
-	}
-
-	return ZoneAt(
-		offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
-	)
-}
-
 // The offset (seconds east of UTC) and abbreviation of this zone at a Unix time.
 fn Zone.at(unix Int) ZoneAt {
 	if self.kind == ZoneKind.Utc { return ZoneAt(offset: 0, abbreviation: "UTC") }
@@ -116,14 +108,16 @@ fn Zone.at(unix Int) ZoneAt {
 		return ZoneAt(offset: self.fixed, abbreviation: self.name.clone())
 	}
 
+	footer := self.rule
+
 	if self.count == 0 {
-		if self.rule.ok { return self.rule_at(unix) }
+		if footer != null { return rule_at(footer, unix) }
 		return self.type_at(0)
 	}
 
 	if unix < self.time(0) { return self.type_at(0) }
-	if unix >= self.time(self.count - 1) and self.rule.ok {
-		return self.rule_at(unix)
+	if footer != null and unix >= self.time(self.count - 1) {
+		return rule_at(footer, unix)
 	}
 
 	// The last transition at or before `unix`.
@@ -325,39 +319,31 @@ fn var Scan.rule() Rule {
 	return rule
 }
 
+// The daylight saving half of a POSIX rule.
+type Dst {
+	name String
+	offset Int
+	start, end Rule
+}
+
 // The POSIX rule of a footer: `std offset [dst [offset] , start , end]`.
 type Footer {
-	ok Bool
 	std_name String
 	std_offset Int
-	dst_name String
-	dst_offset Int
-	has_dst Bool
-	start, end Rule
+	dst Dst?
 }
 
 fn no_rule() Rule {
 	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: 0, time: 0)
 }
 
-fn bad_footer() Footer {
-	return standard_only(false, "", 0)
-}
-
-// A rule with one offset and no daylight saving time.
-fn standard_only(ok Bool, name String, offset Int) Footer {
-	return Footer(
-		ok: ok, std_name: name, std_offset: offset, dst_name: "", dst_offset: 0,
-		has_dst: false, start: no_rule(), end: no_rule()
-	)
-}
-
-fn parse_rule(text &Bytes) Footer {
+// The rule `text` spells, or null when it is malformed.
+fn parse_rule(text &Bytes) Footer? {
 	var scan = Scan(text: text.clone(), pos: 0, bad: false)
 	std_name := scan.name()
 	std_offset := -scan.clock()
-	if scan.bad { return bad_footer() }
-	if scan.peek() < 0 { return standard_only(true, std_name, std_offset) }
+	if scan.bad { return null }
+	if scan.peek() < 0 { return Footer(std_name: std_name, std_offset: std_offset) }
 
 	dst_name := scan.name()
 	var dst_offset = std_offset + 3600
@@ -369,10 +355,11 @@ fn parse_rule(text &Bytes) Footer {
 
 	end := scan.rule()
 	if scan.peek() >= 0 { scan.bad = true }
+	if scan.bad { return null }
+
 	return Footer(
-		ok: not scan.bad, std_name: std_name, std_offset: std_offset,
-		dst_name: dst_name, dst_offset: dst_offset, has_dst: true, start: start,
-		end: end
+		std_name: std_name, std_offset: std_offset,
+		dst: Dst(name: dst_name, offset: dst_offset, start: start, end: end)
 	)
 }
 
@@ -380,8 +367,7 @@ fn parse_rule(text &Bytes) Footer {
 fn plain_zone(kind ZoneKind, name String, fixed Int) Zone {
 	return Zone(
 		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
-		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
-		rule: standard_only(false, name, fixed)
+		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0
 	)
 }
 
@@ -396,12 +382,12 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data &Bytes, at UInt) Footer! {
+fn read_footer(data &Bytes, at UInt) Footer?! {
 	size := data.length()
-	if at >= size or data.get(at) != b'\n' { return ok(bad_footer()) }
+	if at >= size or data.get(at) != b'\n' { return ok(null) }
 
 	stop := data.index_of_byte(10, at + 1) or size
-	if stop >= size or stop == at + 1 { return ok(bad_footer()) }
+	if stop >= size or stop == at + 1 { return ok(null) }
 
 	return ok(parse_rule(data.slice(at + 1, stop)?))
 }
@@ -466,7 +452,7 @@ fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 		return error(bad_zone())
 	}
 
-	var footer = bad_footer()
+	var footer Footer? = null
 	if width == 8 {
 		footer = read_footer(data, finish + leaps * 12 + std_flags + utc_flags)?
 	}
@@ -553,7 +539,7 @@ fn tz_host_zone(spec &String) Zone {
 	if zone := named(text) { return zone }
 
 	footer := parse_rule(text.to_bytes())
-	if footer.ok { return rule_zone(footer) }
+	if footer != null { return rule_zone(footer) }
 
 	return plain_zone(ZoneKind.Utc, "UTC", 0)
 }
