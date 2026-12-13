@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "another name long enough to live on the heap\nnone\na name long enough to live on the heap\nonly name, long enough to live on the heap\nnone\n",
+    "stderr": ""
+  }
+}
