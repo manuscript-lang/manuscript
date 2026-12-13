@@ -6,11 +6,12 @@ import (
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
 
-	msstd_decimal_from_int, msstd_decimal_make,
+	msstd_decimal_from_int, msstd_decimal_make, msstd_decimal_parse,
 	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
 	msstd_big_wrap, msstd_bn_must from "@std/internal/abi/runtime.ms",
-	invalid_input, out_of_range, signed from "@std/internal/runtime/errors.ms",
+	invalid_data, invalid_input, out_of_range,
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 type Pair128 {
@@ -474,4 +475,12 @@ export fn msstd_decimal_to_fixed(
 	if neg { return ok("-" + body) }
 
 	return ok(body)
+}
+
+// The decimal that `text` spells exactly; malformed or out-of-range text is `EBADMSG`.
+export fn decimal_parse(text &String) Decimal! {
+	var value = msstd_decimal_from_int(0)
+	if msstd_decimal_parse(text, value) != 0 { return error(invalid_data()) }
+
+	return ok(value)
 }

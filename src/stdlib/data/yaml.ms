@@ -185,9 +185,23 @@ fn validate(var context &Context, value &YamlValue, depth UInt) Void! {
 	}
 }
 
+// Checks a parsed document against the depth and value limits.
+fn check_limits(
+	var p &Parser[YamlValue, Maker], options &YamlOptions, result &YamlValue
+) Void! {
+	if options.max_depth == null and options.max_values == null { return ok() }
+
+	// Without aliases, parsing already counted every container and leaf at its depth.
+	if p.ctx.values > 0 and p.anchors.is_empty() { return ok() }
+
+	p.ctx.values = 0
+	return validate(p.ctx, result, 1)
+}
+
 // Reads one document, from its directives and `---` marker to its body and optional
-// `...` marker. Anchors, tag handles and the value budget belong to a single document.
-fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue! {
+// `...` marker; null when the stream held no document there. Anchors, tag handles and
+// the value budget belong to a single document.
+fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue?! {
 	p.anchors = Map[String, YamlValue]()
 
 	marked := open_document(p.ctx)?
@@ -199,14 +213,10 @@ fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue! {
 		result = block(p, first, 1, scalar_base: -1)?
 	}
 
-	close_document(p.ctx, marked, body)
-	if options.max_depth == null and options.max_values == null { return ok(result) }
+	present := close_document(p.ctx, marked, body)
+	check_limits(p, options, result)?
+	if not present { return ok(null) }
 
-	// Without aliases, parsing already counted every container and leaf at its depth.
-	if p.ctx.values > 0 and p.anchors.is_empty() { return ok(result) }
-
-	p.ctx.values = 0
-	validate(p.ctx, result, 1)?
 	return ok(result)
 }
 
@@ -222,7 +232,7 @@ fn open_stream(text &String, options &YamlOptions) Context! {
 // `ENOTSUP`; both errors include the source location.
 export fn parse(text &String, options &YamlOptions = YamlOptions()) YamlValue! {
 	var p = Parser[YamlValue, Maker](ctx: open_stream(text, options)?, build: Maker())
-	result := document(p, options)?
+	result := document(p, options)? or YamlValue.Null
 	if p.ctx.index != p.ctx.lines.length() {
 		return error(invalid(p.ctx, "unexpected indentation or additional document"))
 	}
@@ -242,7 +252,7 @@ export fn parse_all(
 
 	while p.ctx.index < p.ctx.lines.length() {
 		value := document(p, options)?
-		if not p.ctx.absent_document { documents.append(value) }
+		if value != null { documents.append(value) }
 		if p.ctx.index >= p.ctx.lines.length() { break }
 		if not next_starts(p.ctx) {
 			return error(

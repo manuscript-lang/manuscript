@@ -3,14 +3,14 @@ import (
 	Duration from "@std/time.ms",
 
 	msrt_cancel_fire, msrt_cancel_fired, msrt_cancel_free, msrt_cancel_new,
-	msrt_group_free, msrt_group_join, msrt_group_new, msrt_group_next, msrt_group_poll,
+	msrt_group_free, msrt_group_new, msrt_group_next, msrt_group_poll,
 	msrt_promise_cancel, msrt_promise_close, msrt_promise_defer, msrt_promise_done,
 	msrt_promise_drop, msrt_promise_fault_report, msrt_promise_limit,
-	msrt_promise_on_cancel, msrt_promise_put, msrt_promise_result,
-	msrt_promise_run_watched, msrt_promise_spawn, msrt_promise_take, msrt_promise_wait,
-	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
-	SPAWN_ANY, SPAWN_HERE, SPAWN_IDLE, SPAWN_SPREAD,
-	Slot from "@std/internal/runtime/promises.ms",
+	msrt_promise_on_cancel, msrt_promise_put, msrt_promise_result, msrt_promise_spawn,
+	msrt_promise_take, msrt_promise_wait from "@std/internal/abi/runtime.ms",
+	SPAWN_ANY, SPAWN_HERE, SPAWN_IDLE, SPAWN_SPREAD, Slot, WatchedRun, group_join_all,
+	promise_run_watched,
+	promise_wait_any_untimed from "@std/internal/runtime/promises.ms",
 )
 
 // Promises: operations whose results are taken once with `wait()`.
@@ -328,12 +328,6 @@ fn first_failure[T](
 	return Error("cancelled")
 }
 
-fn ran_nothing(result Int) Bool => result == 0
-
-fn run_interrupted(result Int) Bool => result == 2
-
-fn joined_partly(result Int) Bool => result == 2
-
 // The progress of `wait_all`: the promises, each one's result once taken (null until
 // then), and where the in-order walk has reached.
 type WaitAll[T] {
@@ -342,8 +336,8 @@ type WaitAll[T] {
 	members List[Int]
 	// The first promise not yet taken.
 	head UInt
-	// 0 before the set is joined, then the result of `msrt_group_join`.
-	mode Int
+	// Whether some promises could not join the set and are polled instead.
+	partial Bool
 	// The head a run was last tried for.
 	tried UInt?
 }
@@ -354,11 +348,11 @@ fn var WaitAll[T].take(at UInt) Void! {
 	self.slots[at] = Slot[T](value: value)
 }
 
-// Joins the remaining promises to the set (`mode` 1, or 2 when one cannot join and is
-// polled instead), then takes whichever finishes first.
+// Joins the remaining promises to the set (`partial` when one cannot join and is polled
+// instead), then takes whichever finishes first.
 fn var WaitAll[T].join_next(set Int) Void! {
-	self.mode = msrt_group_join(set, self.members, self.head)
-	if joined_partly(self.mode) { return ok(void) }
+	self.partial = not group_join_all(set, self.members, self.head)
+	if self.partial { return ok(void) }
 
 	at := msrt_group_next(set).to_uint64()
 	if at != null and self.slots[at] == null { self.take(at)? }
@@ -370,7 +364,7 @@ fn var WaitAll[T].poll_rest() Void! {
 	ids := (self.head..count).filter(at => self.slots[at] == null).map(
 		at => (self.pending[at].id)
 	)
-	msrt_promise_wait_any(ids, -1)
+	promise_wait_any_untimed(ids)
 	for at in self.head..count {
 		if self.slots[at] == null and self.pending[at].done() { self.take(at)? }
 	}
@@ -392,21 +386,21 @@ fn var WaitAll[T].step(set Int) Void! {
 	self.tried = head
 
 	ran := if fresh {
-		msrt_promise_run_watched(self.pending[head].id, set, self.members, head)
+		promise_run_watched(self.pending[head].id, set, self.members, head)
 	} else {
-		0
+		WatchedRun.Pending
 	}
-	if run_interrupted(ran) {
+	if ran == WatchedRun.Failed {
 		return error(first_failure(set, self.pending, self.slots, head))
 	}
 
-	if not ran_nothing(ran) or (not fresh and self.pending[head].done()) {
+	if ran != WatchedRun.Pending or (not fresh and self.pending[head].done()) {
 		self.take(head)?
 		self.head += 1
 		return ok(void)
 	}
 
-	if not joined_partly(self.mode) { return self.join_next(set) }
+	if not self.partial { return self.join_next(set) }
 
 	return self.poll_rest()
 }
@@ -417,7 +411,7 @@ fn var WaitAll[T].step(set Int) Void! {
 export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 	count := promises.length()
 	var state = WaitAll[T](
-		pending: promises, slots: [], members: [], head: 0, tried: null, mode: 0
+		pending: promises, slots: [], members: [], head: 0, tried: null, partial: false
 	)
 	set := WaitSet(id: msrt_group_new())
 
@@ -455,7 +449,7 @@ export fn wait_first[T](promises List[Promise[T]]) T! {
 	if pending.is_empty() { return error(Error("nothing to wait for")) }
 
 	var ids = pending.map(p => p.id)
-	which := msrt_promise_wait_any(ids, -1)
+	which := promise_wait_any_untimed(ids)
 	return pending[which].wait()
 }
 

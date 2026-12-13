@@ -2,7 +2,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	bytes_ptr, list_ptr from "@std/c.ms",
 
-	ms_fd_read_into, ms_fd_write_from, msrt_io_write_stdout_end, msrt_pipe_close,
+	ms_fd_read_into, ms_fd_write_from, msrt_group_join, msrt_io_write_stdout_end,
+	msrt_pipe_close, msrt_promise_run_watched, msrt_promise_wait_any,
 	msrt_task_read_ctl from "@std/internal/abi/runtime.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 )
@@ -89,21 +90,62 @@ export fn msrt_io_write_stdout(text &String) Void {
 	msrt_io_write_stdout_end(text, "")
 }
 
-// Bounds every wait of the running task until it is restored: none lasts past
-// `timeout_ns` in all, and one that reaches it reports a timeout to its caller. A bound
-// already in force stays when it ends sooner. Returns the previous limit.
-export fn msrt_task_read_limit(timeout_ns Int) Int {
-	return msrt_task_read_ctl(TASK_READ_LIMIT, timeout_ns)
+// While held, bounds every wait of the running task: none lasts past `timeout_ns` in
+// all, and one that reaches it reports a timeout to its caller. A bound already in
+// force stays when it ends sooner. Dropping it puts the earlier bound back.
+export type TaskReadLimit {
+	previous Int
 }
 
-// Tells the runtime whether the running task reads a stream to its end (1), so a
-// regular file may be read in one piece; otherwise a file comes in chunks. Returns the
-// previous setting.
-export fn msrt_task_read_whole(on Int) Int {
-	return msrt_task_read_ctl(TASK_READ_WHOLE, on)
+fn move TaskReadLimit.drop() Void {
+	void msrt_task_read_ctl(TASK_READ_LIMIT_RESTORE, self.previous)
 }
 
-// Puts back the limit `msrt_task_read_limit` returned.
-export fn msrt_task_read_limit_restore(previous Int) Void {
-	void msrt_task_read_ctl(TASK_READ_LIMIT_RESTORE, previous)
+export fn task_read_limit(timeout_ns Int) TaskReadLimit {
+	return TaskReadLimit(previous: msrt_task_read_ctl(TASK_READ_LIMIT, timeout_ns))
+}
+
+// While held, the running task reads a stream to its end, so a regular file may be read
+// in one piece; otherwise a file comes in chunks. Dropping it puts the earlier setting
+// back.
+export type TaskReadsWhole {
+	previous Int
+}
+
+fn move TaskReadsWhole.drop() Void {
+	void msrt_task_read_ctl(TASK_READ_WHOLE, self.previous)
+}
+
+export fn task_reads_whole() TaskReadsWhole {
+	return TaskReadsWhole(previous: msrt_task_read_ctl(TASK_READ_WHOLE, 1))
+}
+
+// How `promise_run_watched` ended.
+export enum WatchedRun {
+	Pending  // Nothing ran and the promise is still pending.
+	Ran  // The promise ran.
+	Failed  // A watched promise failed and ended the run.
+	Finished  // The promise had already finished.
+}
+
+// Runs promise `id` on the waiter's own stack if no thread has taken it, watching the
+// promises `ids` from index `from` on through `group`.
+export fn promise_run_watched(id, group Int, ids &List[Int], from UInt) WatchedRun {
+	return match msrt_promise_run_watched(id, group, ids, from) {
+		0 => WatchedRun.Pending
+		1 => WatchedRun.Ran
+		2 => WatchedRun.Failed
+		_ => WatchedRun.Finished
+	}
+}
+
+// Adds the promises of `ids` from index `from` on to `group`. False when some belong to
+// another thread and must be polled instead.
+export fn group_join_all(group Int, ids &List[Int], from UInt) Bool {
+	return msrt_group_join(group, ids, from) == 1
+}
+
+// The index of the first of `ids` to finish, waiting as long as it takes.
+export fn promise_wait_any_untimed(ids &List[Int]) Int {
+	return msrt_promise_wait_any(ids, -1)
 }
