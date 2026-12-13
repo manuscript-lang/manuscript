@@ -39,39 +39,66 @@ bool fn_panic_with_repr(LowerFn *fn, const char *prefix, MirValue val, MirTy ty)
 }
 void fn_fault_missing_key(LowerFn *fn, MirValue key, MirTy key_ty) { (void)fn_panic_with_repr(fn, "map key not found: ", mir_b_load(&fn->b, key, key_ty), key_ty); }
 
-/* ---- map runtime calls, literals, indexing, and builders ---- */
+/* ---- map/set method calls, literals, indexing, and builders ---- */
 
-static MirValue map_rt_call(LowerFn *fn, const char *rt_name, MirValue first, MirTy key_ty, MirTy val_ty, MirValue key_slot, MirValue extra_slot, MirTy ret) {
-  MirValue args[5] = {first, mir_b_type_desc(&fn->b, key_ty), mir_b_type_desc(&fn->b, val_ty), key_slot, extra_slot};
-  return fn_runtime_call(fn, fn_rt_name(fn, rt_name), args, extra_slot != MIR_NONE ? 5 : 4, ret);
+static uint32_t map_entry_ptr_fn(LowerFn *fn, MirTy map_ty) {
+  Lower *cx = fn->cx;
+  const MsTy src = lower_source_type(cx, map_ty);
+  if (src == MS_TY_NONE || ms_ty_arg_count(&cx->program->types, src) != 2) return MIR_NONE;
+  const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def);
+  const uint32_t mod = cx->program->symbols.ptr[def->symbol].module;
+  MsName name = MS_NAME_EMPTY;
+  if (!ms_names_find(cx->program->names, ms_span_of_text("map_entry_ptr"), &name)) return MIR_NONE;
+  for (MsSymbolId i = 1; i < cx->program->symbols.len; i++) {
+    const MsSymbol *sym = &cx->program->symbols.ptr[i];
+    if (sym->module == mod && sym->kind == MS_SYMBOL_FN && sym->name == name && sym->decl != NULL) {
+      const LowerTarget target = lower_symbol_target(cx, i);
+      return lower_instance(cx, &target, ms_ty_args(&cx->program->types, src), 2, NULL);
+    }
+  }
+  return MIR_NONE;
+}
+
+static uint32_t map_or_set_add_fn(LowerFn *fn, MirTy ty) {
+  const MsTy src = lower_source_type(fn->cx, ty);
+  MsName add = MS_NAME_EMPTY;
+  if (src == MS_TY_NONE || !ms_names_find(fn->cx->program->names, ms_span_of_text("add"), &add)) return MIR_NONE;
+  return lower_operation_method(fn->cx, src, add, NULL, 0, MS_TY_NONE, false);
+}
+
+static MirValue map_value_ptr(LowerFn *fn, MirValue map, MirValue key, MirTy map_ty) {
+  const uint32_t probe = map_entry_ptr_fn(fn, map_ty);
+  if (probe == MIR_NONE) return fn_fail_val(fn, "map_entry_ptr helper was not found");
+  const MirTypeDef *mdef = &fn->cx->module->type_defs.ptr[fn_ty_data(fn, map_ty)->id];
+  const uint32_t slot_id = fn_ty_data(fn, mdef->map_slot1 - 1)->id;
+  const MirValue opt_slot = mir_b_call2(&fn->b, probe, map, key);
+  LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, opt_slot), MIR_PTR, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_ptr_field(&fn->b, mir_b_opt_get(&fn->b, opt_slot, MIR_PTR), slot_id, 2));
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
 static MirValue map_index(LowerFn *fn, MirValue map, const MsExpr *key_expr, MirTy ty, LowerWant want) {
-  const MirTyData *d = fn_ty_data(fn, ty);
-  const MirValue key = fn_operand_slot(fn, key_expr, true);
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  (void)mir_ty_is_map(fn->cx->module, ty, &kty, &vty);
+  const MirValue key = fn_expr(fn, key_expr, LW_BORROW);
   if (key == MIR_NONE) return MIR_NONE;
-  if (want == LW_BORROW) {
-    const MirValue addr = map_rt_call(fn, "msrt_map_get_ptr", map, d->args[0], d->args[1], key, MIR_NONE, MIR_PTR);
-    if (addr == MIR_NONE) return MIR_NONE;
-    const MirBlock found = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, addr), true, false);
-    fn_fault_missing_key(fn, key, d->args[0]);
-    mir_b_switch_to(&fn->b, found);
-    return mir_b_load(&fn->b, addr, d->args[1]);
-  }
-  const MirValue out = mir_b_slot(&fn->b, d->args[1]);
-  const MirBlock hit = lower_branch_fail(&fn->b, map_rt_call(fn, "msrt_map_get", map, d->args[0], d->args[1], key, out, MIR_BOOL), false, false);
-  fn_fault_missing_key(fn, key, d->args[0]);
-  mir_b_switch_to(&fn->b, hit);
-  return fn_load_or_take(fn, out, d->args[1], fn_drops(fn, d->args[1]));
+  const MirValue addr = map_value_ptr(fn, map, key, ty);
+  if (addr == MIR_NONE) return MIR_NONE;
+  const MirBlock found = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, addr), true, false);
+  (void)fn_panic_with_repr(fn, "map key not found: ", key, kty);
+  mir_b_switch_to(&fn->b, found);
+  const MirValue val = mir_b_load(&fn->b, addr, vty);
+  return want == LW_MOVE && fn_drops(fn, vty) ? fn_implicit_clone(fn, val, true) : val;
 }
 
 MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_expr, MirTy *entry_ty) {
-  const MirTy ty = fn_val_ty(fn, container); const MirTyData *d = fn_ty_data(fn, ty);
-  if (mir_ty_is_map_or_set(fn->cx->module, ty) && d->nargs >= 2) {
-    const MirValue key = fn_operand_slot(fn, key_expr, true);
+  const MirTy ty = fn_val_ty(fn, container);
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  if (mir_ty_is_map(fn->cx->module, ty, &kty, &vty)) {
+    const MirValue key = fn_expr(fn, key_expr, LW_BORROW);
     if (key == MIR_NONE) return MIR_NONE;
-    const MirValue addr = map_rt_call(fn, "msrt_map_get_ptr", container, d->args[0], d->args[1], key, MIR_NONE, MIR_PTR);
-    if (addr != MIR_NONE) *entry_ty = d->args[1];
+    const MirValue addr = map_value_ptr(fn, container, key, ty);
+    if (addr != MIR_NONE) *entry_ty = vty;
     return addr;
   }
   MirTy seq_elem = MIR_NONE;
@@ -85,9 +112,11 @@ MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_exp
 }
 
 bool fn_native_address(LowerFn *fn, MsSpan op, MirValue container, MirValue key, MirValue *addr) {
-  const MirTy ty = fn_val_ty(fn, container); const MirTyData *d = fn_ty_data(fn, ty);
-  if (!ms_span_is_text(op, "get") || !mir_ty_is_map_or_set(fn->cx->module, ty) || d->nargs < 2) return false;
-  return (*addr = map_rt_call(fn, "msrt_map_get_ptr", container, d->args[0], d->args[1], key, MIR_NONE, MIR_PTR)) != MIR_NONE;
+  const MirTy ty = fn_val_ty(fn, container);
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  if (!ms_span_is_text(op, "get") || !mir_ty_is_map(fn->cx->module, ty, &kty, &vty)) return false;
+  const MirValue kv = fn_val_ty(fn, key) == MIR_PTR && kty != MIR_PTR ? mir_b_load(&fn->b, key, kty) : key;
+  return (*addr = map_value_ptr(fn, container, kv, ty)) != MIR_NONE;
 }
 
 MirValue fn_map_get_view(LowerFn *fn, const MsExpr *call) {
@@ -189,7 +218,7 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const MirValue list = fn_closing_indexed(fn, expr, read);
   const MirTy cont = fn_val_ty(fn, list); const MirTyData *d = fn_ty_data(fn, cont);
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  if (mir_ty_is_map_or_set(fn->cx->module, cont) && d->nargs >= 2) return map_index(fn, list, index, cont, want);
+  if (mir_ty_is_map(fn->cx->module, cont, NULL, NULL)) return map_index(fn, list, index, cont, want);
   const MirValue at = fn_expr(fn, index, LW_BORROW);
   if (at == MIR_NONE) return MIR_NONE;
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
@@ -262,45 +291,60 @@ static void list_loop_end(LowerFn *fn, ListLoop loop) {
 }
 
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty) {
-  MirTy elem = MIR_NONE;
-  const MirTyData *set = fn_ty_data(fn, ty);
-  if (!mir_ty_is_list(fn->cx->module, fn_val_ty(fn, values), &elem) || set->kind != MK_OBJ || set->nargs < 1 || set->args[0] != elem) return fn_fail_val(fn, "a set is built from a list of its elements");
-  const MirValue slot = collection_slot(fn, ty), desc = mir_b_type_desc(&fn->b, elem);
+  MirTy elem = MIR_NONE, set_key = MIR_NONE;
+  if (!mir_ty_is_list(fn->cx->module, fn_val_ty(fn, values), &elem) || !mir_ty_is_set(fn->cx->module, ty, &set_key) || set_key != elem)
+    return fn_fail_val(fn, "a set is built from a list of its elements");
+  const uint32_t add_fn = map_or_set_add_fn(fn, ty);
+  if (add_fn == MIR_NONE) return fn_fail_val(fn, "Set.add was not found");
+  const MirValue slot = collection_slot(fn, ty);
   const ListLoop loop = list_loop_begin(fn, values);
-  const MirValue item = mir_b_load(&fn->b, fn_seq_addr(fn, values, loop.index, elem), elem);
-  (void)fn_rt_cstr3(fn, "msrt_set_add_copy", slot, desc, mir_b_slot_with(&fn->b, elem, item, false), MIR_VOID);
+  MirValue item = mir_b_load(&fn->b, fn_seq_addr(fn, values, loop.index, elem), elem);
+  if (fn_drops(fn, elem)) item = mir_b_clone(&fn->b, item, elem);
+  (void)mir_b_call2(&fn->b, add_fn, slot, item);
   list_loop_end(fn, loop);
   return fn_take(fn, slot, ty);
 }
 
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out) {
-  MirTy elem = MIR_NONE;
-  const MirTyData *map = fn_ty_data(fn, ret);
+  MirTy elem = MIR_NONE, kty = MIR_NONE, vty = MIR_NONE;
   const MirTyData *ed = mir_ty_is_list(fn->cx->module, fn_val_ty(fn, args[0]), &elem) ? fn_ty_data(fn, elem) : NULL;
-  if (ed == NULL || ed->kind != MK_TYPE || map->kind != MK_OBJ || map->nargs < 2) return false;
-  const MirTy kty = map->args[0], vty = map->args[1];
+  if (ed == NULL || ed->kind != MK_TYPE || !mir_ty_is_map(fn->cx->module, ret, &kty, &vty)) return false;
+  const uint32_t add_fn = map_or_set_add_fn(fn, ret);
+  if (add_fn == MIR_NONE) return false;
   const MirValue mslot = collection_slot(fn, ret);
   const ListLoop loop = list_loop_begin(fn, args[0]);
   const MirValue entry = mir_b_load(&fn->b, fn_seq_addr(fn, args[0], loop.index, elem), elem);
   MirValue key = mir_b_type_get(&fn->b, entry, ed->id, 0, kty), val = mir_b_type_get(&fn->b, entry, ed->id, 1, vty);
-  const bool ok = fn_drops(fn, kty), ov = fn_drops(fn, vty);
-  if (ok) key = mir_b_clone(&fn->b, key, kty);
-  if (ov) val = mir_b_clone(&fn->b, val, vty);
-  (void)map_rt_call(fn, "msrt_map_add", mslot, kty, vty, mir_b_slot_with(&fn->b, kty, key, ok), mir_b_slot_with(&fn->b, vty, val, ov), MIR_VOID);
+  if (fn_drops(fn, kty)) key = mir_b_clone(&fn->b, key, kty);
+  if (fn_drops(fn, vty)) val = mir_b_clone(&fn->b, val, vty);
+  (void)mir_b_call(&fn->b, add_fn, (const MirValue[]){mslot, key, val}, 3);
   list_loop_end(fn, loop);
   return (*out = fn_take(fn, mslot, ret)), true;
 }
 
+static MirValue map_lit_arg(LowerFn *fn, const MsExpr *expr, MirTy ty) {
+  MirValue v = fn_expr(fn, expr, LW_MOVE);
+  if (v == MIR_NONE) return MIR_NONE;
+  if (fn_drops(fn, ty)) {
+    if (fn_fresh_owner(fn, v)) mir_b_disown(&fn->b, v);
+    else v = fn_implicit_clone(fn, v, false);
+  }
+  return v;
+}
+
 MirValue fn_map_literal(LowerFn *fn, const MsExpr *expr) {
-  MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id)); const MirTyData *d = fn_ty_data(fn, ty);
-  if (fn->hint != MIR_VOID && (!mir_ty_is_map_or_set(fn->cx->module, ty) || d->nargs < 2)) { ty = fn->hint; d = fn_ty_data(fn, ty); }
-  if (!mir_ty_is_map_or_set(fn->cx->module, ty) || d->nargs < 2) return fn_fail_val(fn, "a map literal is not typed as a map");
+  MirTy ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  if (fn->hint != MIR_VOID && !mir_ty_is_map(fn->cx->module, ty, &kty, &vty)) ty = fn->hint;
+  if (!mir_ty_is_map(fn->cx->module, ty, &kty, &vty)) return fn_fail_val(fn, "a map literal is not typed as a map");
+  const uint32_t add_fn = map_or_set_add_fn(fn, ty);
+  if (add_fn == MIR_NONE) return fn_fail_val(fn, "Map.add was not found");
   const MirValue map = collection_slot(fn, ty);
   for (uint32_t i = 0; i < expr->u.map.len; i++) {
-    const MirValue key = fn_operand_slot(fn, expr->u.map.ptr[i].key, false);
-    const MirValue val = key == MIR_NONE ? MIR_NONE : fn_operand_slot(fn, expr->u.map.ptr[i].value, false);
+    const MirValue key = map_lit_arg(fn, expr->u.map.ptr[i].key, kty);
+    const MirValue val = key == MIR_NONE ? MIR_NONE : map_lit_arg(fn, expr->u.map.ptr[i].value, vty);
     if (val == MIR_NONE) return MIR_NONE;
-    (void)map_rt_call(fn, "msrt_map_add", map, d->args[0], d->args[1], key, val, MIR_VOID);
+    (void)mir_b_call(&fn->b, add_fn, (const MirValue[]){map, key, val}, 3);
   }
   return fn_take(fn, map, ty);
 }

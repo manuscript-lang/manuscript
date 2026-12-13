@@ -270,7 +270,10 @@ bool ms_own_probe_parts(const MsCheckProgram *p, const MsFacts *facts, const MsS
   if (cond->kind == MS_E_PROBE) return ms_expr_index(cond->u.bin.left, container, key);
   const MsExpr *callee = ms_own_call_receiver(cond) != NULL ? cond->u.call.callee : NULL;
   const MsCall *call = callee != NULL ? ms_facts_call(facts, cond->id) : NULL;
-  if (!stmt->u.branch.is_mutable || call == NULL || call->callee.kind != MS_REF_NATIVE || cond->u.call.args.len != 1) return false;
+  if (!stmt->u.branch.is_mutable || call == NULL ||
+      (call->callee.kind != MS_REF_NATIVE && call->callee.kind != MS_REF_METHOD) ||
+      !ms_span_is_text(ms_names_span(p->names, callee->u.member.name), "get") ||
+      cond->u.call.args.len != 1) return false;
   const MsTyTable *t = &p->types;
   const MsTy held = own_read_type(facts, callee->u.member.left), res = ms_facts_type(facts, cond->id), kty = ms_facts_type(facts, cond->u.call.args.ptr[0].value->id);
   if (held == MS_TY_NONE || res == MS_TY_NONE || kty == MS_TY_NONE || !ms_ty_is(t, res, MS_BUILTIN_Nullable) || ms_ty_arg_count(t, res) != 1) return false;

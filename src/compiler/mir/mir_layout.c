@@ -122,7 +122,10 @@ static MsSpan one_word_span(void) { return ms_span_of(one_word, 1); }
 static MirShape plain_shape(MsSpan leaves) { return (MirShape){.leaves = leaves}; }
 static bool layout_is_map_or_set(const MirTyData *data) { return data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION; }
 
-bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty) { return layout_is_map_or_set(mir_ty_data(module, ty)); }
+bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty) {
+  const MirTyData *data = mir_ty_data(module, ty);
+  return (data->kind == MK_TYPE && module->type_defs.ptr[data->id].map_key1 != 0) || layout_is_map_or_set(data);
+}
 bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty) { return mir_ty_is_map_or_set(layouts->module, field_ty); }
 
 bool mir_is_str_like(const MirLayouts *layouts, MirTy ty) {

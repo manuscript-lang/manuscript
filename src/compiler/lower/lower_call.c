@@ -556,7 +556,7 @@ static MirValue construct(LowerFn *fn, const MsExpr *expr, const MsCall *call, c
     const MirValue buf = fn_emit(fn, MOP_TypeNew, z, 3, mir_imm_type(bd->id), buf_ty);
     return fn_emit1(fn, MOP_TypeNew, buf, mir_imm_type(data->id), ty);
   }
-  if (mir_ty_is_map_or_set(fn->cx->module, ty) && data->nargs == 1 && written != NULL && !empty_list) {
+  if (mir_ty_is_set(fn->cx->module, ty, NULL) && written != NULL && !empty_list) {
     const MirValue values = call->arg_count == 1 ? args[0] : fn_expr(fn, written, LW_BORROW);
     return values == MIR_NONE ? MIR_NONE : fn_set_from_list(fn, values, ty);
   }

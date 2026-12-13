@@ -158,13 +158,28 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
       }
     }
   }
-  MirTy seq_elem = MIR_NONE;
+  MirTy seq_elem = MIR_NONE, map_key = MIR_NONE, map_val = MIR_NONE, map_slot = MIR_NONE;
   const bool is_list = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_List) && ms_ty_arg_count(&cx->program->types, ty) == 1;
+  const bool is_map = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Map) && ms_ty_arg_count(&cx->program->types, ty) == 2;
+  const bool is_set = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Set) && ms_ty_arg_count(&cx->program->types, ty) == 1;
   if (is_list) seq_elem = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
+  if (is_map || is_set) {
+    map_key = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
+    if (is_map) map_val = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[1]);
+    if (def->fields.len > 0) {
+      const LowerSubst subst = def_subst(cx, def, ty);
+      const MsTy table_ty = ms_ty_subst(&cx->program->types, def->fields.ptr[0].ty, subst.vars, subst.args, subst.count);
+      if (ms_ty_arg_count(&cx->program->types, table_ty) >= 1)
+        map_slot = lower_type(cx, NULL, ms_ty_args(&cx->program->types, table_ty)[0]);
+    }
+  }
   MirTypeDef *td = &cx->module->type_defs.ptr[id];
   td->opaque = ms_check_def_opaque(cx->program, def);
   td->bytes = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Bytes);
   td->seq_elem1 = is_list ? 1 + seq_elem : 0;
+  td->map_key1 = (is_map || is_set) ? 1 + map_key : 0;
+  td->map_val1 = is_map ? 1 + map_val : 0;
+  td->map_slot1 = (is_map || is_set) && map_slot != MIR_NONE ? 1 + map_slot : 0;
   td->c_struct = ms_check_decl_is_c_struct(decl);
   td->c_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   td->fields = fields;
@@ -183,7 +198,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
     td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
-  } else if ((td->bytes || td->seq_elem1 != 0) && ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
+  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0) && ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
     const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
     cx->module->type_defs.ptr[id].clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
   }

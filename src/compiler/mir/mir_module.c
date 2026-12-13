@@ -226,6 +226,8 @@ static bool holds_ref_in(const MirModule *module, MirTy ty, MirTyList *path) {
   case MK_TYPE: {
     const MirTypeDef *def = &module->type_defs.ptr[data->id];
     if (def->seq_elem1 != 0) found = holds_ref_in(module, def->seq_elem1 - 1, path);
+    if (!found && def->map_key1 != 0) found = holds_ref_in(module, def->map_key1 - 1, path);
+    if (!found && def->map_val1 != 0) found = holds_ref_in(module, def->map_val1 - 1, path);
     for (uint32_t i = 0; i < def->nfields && !found; i++) found = holds_ref_in(module, def->fields[i].ty, path);
     break;
   }
@@ -365,6 +367,10 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
     if (def->seq_elem1 != 0) {
       const MirTy elem = def->seq_elem1 - 1;
       return plain_items(module, ty, &elem, 0, sizeof(MirTy), 1, path, allow_ptr);
+    }
+    if (def->map_key1 != 0) {
+      const MirTy args[2] = {def->map_key1 - 1, def->map_val1 != 0 ? def->map_val1 - 1 : MIR_NONE};
+      return plain_items(module, ty, args, 0, sizeof(MirTy), def->map_val1 != 0 ? 2 : 1, path, allow_ptr);
     }
     return def->drop_fn1 == 0 && plain_items(module, ty, def->fields, offsetof(MirField, ty), sizeof(MirField), def->nfields, path, allow_ptr);
   }

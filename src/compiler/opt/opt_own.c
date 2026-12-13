@@ -472,9 +472,11 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
         MirMode mode = MM_MOVE;
         const bool borrowed = (mir_result_mode(m, f, i, &mode) && mode == MM_BORROW && (mir_call_fn(i) || mir_call_method(i))) || mir_result_views(m, f, i);
         if (((mir_call_ext(i) && !fresh) || borrowed) && i->res != MIR_NONE && !lu_is_scalar(m, f->values.ptr[i->res])) lu_add(x, fam, i->res);
-        if (mir_call_fn(i) && i->res != MIR_NONE && m->funcs.ptr[i->imm.a].ret == MIR_PTR) lu_add(x, fam, i->res);
+        const MirTy rty = i->res != MIR_NONE ? f->values.ptr[i->res] : MIR_VOID;
+        const bool is_ptr_res = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
+        if (mir_call_fn(i) && is_ptr_res) lu_add(x, fam, i->res);
       } else if (lu_store_view(x, i, w)) lu_add(x, fam, i->args[0]);
-      else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || f->values.ptr[i->res] == MIR_PTR || i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAlt || i->op == MOP_PtrAdd)) lu_add(x, fam, i->res);
+      else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || f->values.ptr[i->res] == MIR_PTR || (mir_ty_data(m, f->values.ptr[i->res])->is_opt && mir_opt_elem(m, f->values.ptr[i->res]) == MIR_PTR) || i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAlt || i->op == MOP_PtrAdd)) lu_add(x, fam, i->res);
     }
     for (uint32_t k = 0; k < vw->term_uses.n; k++) {
       const MirTerm *t = &f->blocks.ptr[vw->term_uses.v[k]].term;

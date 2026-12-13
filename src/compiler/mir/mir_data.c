@@ -223,8 +223,11 @@ static uint32_t embed_record(ShapeBuild *b, uint32_t si, const uint32_t *abs, si
 
 static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape *s) {
   MirLayouts *layouts = b->layouts; const MirTypeDef *def = &b->module->type_defs.ptr[data->id];
-  s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->seq_elem1 != 0 ? MS_SHAPE_LIST : MS_SHAPE_RECORD;
-  s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0) ? MS_SHAPE_NAME_ONLY : 0) | (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
+  const bool is_map = def->map_key1 != 0 && def->map_val1 != 0, is_set = def->map_key1 != 0 && def->map_val1 == 0;
+  s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->seq_elem1 != 0 ? MS_SHAPE_LIST
+          : is_map ? MS_SHAPE_MAP : is_set ? MS_SHAPE_SET : MS_SHAPE_RECORD;
+  s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0 && def->map_key1 == 0) ? MS_SHAPE_NAME_ONLY : 0) |
+              (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
   s->name = add_type_name(b, def->name);
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *kids = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *counts = NULL;
   MsSpan leaves = {0};
@@ -234,8 +237,20 @@ static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape
     counts = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1);
     for (uint32_t i = 0; i < def->nfields; i++) counts[i] = block.boxed[i] ? 1 : (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
   } else { fill_slot(b, s, ty); leaves = mir_leaves(layouts, ty); counts = inline_counts(b, def); }
-  if (def->decimal || def->bytes || def->seq_elem1 != 0) {
+  if (def->decimal || def->bytes || def->seq_elem1 != 0 || def->map_key1 != 0) {
     if (def->seq_elem1 != 0) s->elem = shape_of(b, def->seq_elem1 - 1);
+    if (def->map_key1 != 0) {
+      s->elem = shape_of(b, def->map_key1 - 1);
+      s->value = is_map ? shape_of(b, def->map_val1 - 1) : MS_SHAPE_NONE;
+      if (def->map_slot1 != 0) {
+        const MirTy slot_ty = def->map_slot1 - 1;
+        const uint32_t slot_id = mir_ty_data(b->module, slot_ty)->id;
+        s->first = mir_field_offset(layouts, slot_id, 1);
+        s->count = is_map ? mir_field_offset(layouts, slot_id, 2) : 0;
+        s->extra = mir_type_mem(layouts, slot_ty).size;
+      }
+      return;
+    }
     s->first = (uint32_t)b->members.len;
     return;
   }
@@ -451,8 +466,10 @@ static MirTy arg_or_none(const MirTyData *d, uint32_t i) { return i < d->nargs ?
 
 static void plan_shape(const MirModule *module, MirLayouts *layouts, MirTy ty, MirDescPlan *plan) {
   const MirTyData *data = mir_ty_data(module, ty); const bool coll = data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION;
-  MirTy elem = MIR_NONE;
+  MirTy elem = MIR_NONE, k = MIR_NONE, v = MIR_NONE;
   if (mir_ty_is_list(module, ty, &elem)) { plan->kind = MIR_DESC_LIST; plan->inner[0] = elem; }
+  else if (mir_ty_is_map(module, ty, &k, &v)) { plan->kind = MIR_DESC_MAP; plan->inner[0] = k; plan->inner[1] = v; }
+  else if (mir_ty_is_set(module, ty, &k)) { plan->kind = MIR_DESC_SET; plan->inner[0] = k; }
   else if (coll && data->nargs > 1) { plan->kind = MIR_DESC_MAP; plan->inner[0] = arg_or_none(data, 0); plan->inner[1] = arg_or_none(data, 1); }
   else if (coll) { plan->kind = MIR_DESC_SET; plan->inner[0] = arg_or_none(data, 0); }
   else if (data->kind == MK_OBJ || data->kind == MK_FN || (data->is_opt && mir_opt_is_nullable(layouts, mir_opt_elem(module, ty)))) plan->kind = MIR_DESC_SHARED;
@@ -511,9 +528,16 @@ static uint32_t const_elements(DataCx *cx, MirTy elem, uint32_t count, const int
 }
 
 static uint32_t const_map(DataCx *cx, MirTy ty, uint32_t count, const int64_t **w) {
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  (void)mir_ty_is_map(cx->module, ty, &kty, &vty);
+  const MirMemLayout key = mir_type_mem(cx->layouts, kty), value = mir_type_mem(cx->layouts, vty);
+  MsMapLayout layout = ms_map_layout_of(key.size, key.align, value.size, value.align);
   const MirTyData *d = mir_ty_data(cx->module, ty);
-  const MirMemLayout key = mir_type_mem(cx->layouts, d->args[0]), value = mir_type_mem(cx->layouts, d->args[1]);
-  const MsMapLayout layout = ms_map_layout_of(key.size, key.align, value.size, value.align);
+  if (d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].map_slot1 != 0) {
+    const MirTy slot_ty = cx->module->type_defs.ptr[d->id].map_slot1 - 1;
+    const uint32_t slot_id = mir_ty_data(cx->module, slot_ty)->id;
+    layout = (MsMapLayout){mir_field_offset(cx->layouts, slot_id, 1), mir_field_offset(cx->layouts, slot_id, 2), mir_type_mem(cx->layouts, slot_ty).size, key.size, value.size};
+  }
   uint8_t *image = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, sizeof(MsMap));
   ConstRelocList image_relocs = {0}, slot_relocs = {0}; MsMap table = {0};
   if (count != 0) {
@@ -521,12 +545,12 @@ static uint32_t const_map(DataCx *cx, MirTy ty, uint32_t count, const int64_t **
     for (uint32_t i = 0; i < count; i++) {
       uint8_t *entry = ms_table_next_entry(&table, &layout); const uint32_t at = (uint32_t)(entry - table.slots);
       __builtin_memset(entry, 0, layout.stride); uint64_t hash = 0;
-      if (d->args[0] == MIR_STR) { MsString text = ms_string_from_span(ms_names_span(&cx->module->strings, (MsName)(*w)[0])); hash = ms_string_hash(&text); ms_string_release(&text); }
+      if (kty == MIR_STR) { MsString text = ms_string_from_span(ms_names_span(&cx->module->strings, (MsName)(*w)[0])); hash = ms_string_hash(&text); ms_string_release(&text); }
       else hash = ms_hash_int((uint64_t)(*w)[0]);
       hash |= MS_MAP_LIVE; mir_put_le64(entry, hash);
-      ConstLeafList keys = {0}, values = {0}; const_leaves(cx, d->args[0], w, &keys); const_leaves(cx, d->args[1], w, &values);
-      write_leaves(cx, d->args[0], &keys, entry + layout.key_offset, at + (uint32_t)layout.key_offset, &slot_relocs);
-      write_leaves(cx, d->args[1], &values, entry + layout.value_offset, at + (uint32_t)layout.value_offset, &slot_relocs);
+      ConstLeafList keys = {0}, values = {0}; const_leaves(cx, kty, w, &keys); const_leaves(cx, vty, w, &values);
+      write_leaves(cx, kty, &keys, entry + layout.key_offset, at + (uint32_t)layout.key_offset, &slot_relocs);
+      write_leaves(cx, vty, &values, entry + layout.value_offset, at + (uint32_t)layout.value_offset, &slot_relocs);
       const_leaf_list_free(&keys); const_leaf_list_free(&values); ms_table_publish(&table, hash);
     }
     const uint32_t slots_size = (uint32_t)(table.used * layout.stride), index_size = (uint32_t)((table.mask + 1) * 8);

@@ -5,9 +5,10 @@
 typedef enum { MAP_ITER_NONE, MAP_ITER_ENTRIES, MAP_ITER_KEYS, MAP_ITER_VALUES } MapIterKind;
 
 typedef struct ForSource {
-  MirValue start, len, list, slot, text, sep, map, kd, vd, kp, vp, entry_slot;
+  MirValue start, len, list, slot, text, sep, map_slots, entry_slot;
   MirTy elem, list_ty, map_key_ty, map_val_ty, array_ty;
-  uint32_t cursor_type, entry_fn, array_len;
+  uint32_t cursor_type, map_slot_id, array_len;
+  int64_t map_slot_stride;
   MirVar width, var;
   MapIterKind map_kind;
   bool has_var, cursor, range, chars, split, array;
@@ -250,9 +251,9 @@ static bool try_map_source(LowerFn *fn, const MsStmt *stmt, const MsRef *binding
   const MsRef *map_ref = fn_name_fact(fn, root);
   if (map_ref == NULL || map_ref->kind != MS_REF_LOCAL) return true;
   const MirTy map_ty = fn_type(fn, fn_subst(fn, fn_read_type(fn, map_expr)));
-  const MirTyData *md = fn_ty_data(fn, map_ty);
+  MirTy map_k = MIR_NONE, map_v = MIR_NONE;
   const MirTy elem_ty = fn_node_ty(fn, stmt->id);
-  if (!mir_ty_is_map_or_set(fn->cx->module, map_ty) || md->nargs != 2 || md->args[0] == MIR_VOID || md->args[1] == MIR_VOID ||
+  if (!mir_ty_is_map(fn->cx->module, map_ty, &map_k, &map_v) || map_k == MIR_VOID || map_v == MIR_VOID ||
       elem_ty == MIR_VOID || (kind == MAP_ITER_ENTRIES && fn_ty_data(fn, elem_ty)->kind != MK_TYPE)) return true;
   MirVar unused = 0;
   MapBorrowScan scan = {fn, map_ref->local, binding->local, fn_owned_local(fn, root, &unused), false};
@@ -261,33 +262,40 @@ static bool try_map_source(LowerFn *fn, const MsStmt *stmt, const MsRef *binding
   *matched = true;
   const MirValue map = fn_expr(fn, map_expr, LW_BORROW);
   if (map == MIR_NONE) return false;
-  const MirParam on_map = {map_ty, (uint8_t)MM_BORROW}, ptr = {MIR_PTR, (uint8_t)MM_BORROW}, num = {MIR_INT, (uint8_t)MM_BORROW};
-  const MirParam ep[] = {on_map, ptr, ptr, num, ptr, ptr};
+  const uint32_t mdef_id = fn_ty_data(fn, map_ty)->id;
+  const MirTypeDef *mdef = &fn->cx->module->type_defs.ptr[mdef_id];
+  const MirTy slot_ty = mdef->map_slot1 - 1;
+  const MirValue tbl = mir_b_type_get(&fn->b, map, mdef_id, 0, mdef->fields[0].ty);
+  const uint32_t tdef_id = fn_ty_data(fn, mdef->fields[0].ty)->id;
+  const MirTypeDef *tdef = &fn->cx->module->type_defs.ptr[tdef_id];
+  const MirValue slots = mir_b_opt_get(&fn->b, mir_b_type_get(&fn->b, tbl, tdef_id, 0, tdef->fields[0].ty), MIR_PTR);
+  const MirValue used = mir_b_emit1(&fn->b, MOP_Conv, mir_b_type_get(&fn->b, tbl, tdef_id, 3, tdef->fields[3].ty), mir_imm_none(), MIR_INT);
+  MirLayouts layouts; mir_layouts_init(&layouts, fn->cx->module);
+  const int64_t stride = (int64_t)mir_type_mem(&layouts, slot_ty).size;
+  mir_layouts_free(&layouts);
   *src = (ForSource){
-    .start = mir_b_iconst(&fn->b, 0),
-    .len = mir_b_call_rt1(&fn->b, lower_rt_extern(fn->cx, "msrt_map_slot_count", &on_map, 1, MIR_INT, true), map),
-    .map = map, .kd = mir_b_type_desc(&fn->b, md->args[0]), .vd = mir_b_type_desc(&fn->b, md->args[1]),
-    .kp = mir_b_slot(&fn->b, MIR_PTR), .vp = mir_b_slot(&fn->b, MIR_PTR),
+    .start = mir_b_iconst(&fn->b, 0), .len = used, .map_slots = slots,
     .entry_slot = kind == MAP_ITER_ENTRIES ? mir_b_slot(&fn->b, elem_ty) : MIR_NONE,
-    .elem = elem_ty, .map_key_ty = md->args[0], .map_val_ty = md->args[1],
-    .entry_fn = lower_rt_extern(fn->cx, "msrt_map_entry_ptrs", ep, 6, MIR_BOOL, true), .map_kind = kind};
+    .elem = elem_ty, .map_key_ty = map_k, .map_val_ty = map_v,
+    .map_slot_id = fn_ty_data(fn, slot_ty)->id, .map_slot_stride = stride, .map_kind = kind};
   return true;
 }
 
 /* ---- counted, map, and iterator loop bodies ---- */
 
 static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirValue one) {
-  if (src->map_kind == MAP_ITER_KEYS || src->map_kind == MAP_ITER_VALUES) {
-    const bool keys = src->map_kind == MAP_ITER_KEYS;
-    const MirValue at = mir_b_load(&fn->b, keys ? src->kp : src->vp, MIR_PTR);
-    /* Where the list would hold borrows, the element is the entry's own address. */
-    if (fn_ty_data(fn, src->elem)->kind == MK_REF) return mir_b_emit1(&fn->b, MOP_Conv, at, mir_imm_none(), src->elem);
-    return mir_b_load(&fn->b, at, keys ? src->map_key_ty : src->map_val_ty);
-  }
-  if (src->map_kind == MAP_ITER_ENTRIES) {
+  if (src->map_kind != MAP_ITER_NONE) {
+    const MirValue entry = mir_b_emit2(&fn->b, MOP_PtrAdd, src->map_slots, mir_b_binop(&fn->b, MOP_IMul, index, mir_b_iconst(&fn->b, src->map_slot_stride)), mir_imm_none(), MIR_PTR);
+    if (src->map_kind == MAP_ITER_KEYS || src->map_kind == MAP_ITER_VALUES) {
+      const bool keys = src->map_kind == MAP_ITER_KEYS;
+      const MirValue at = mir_b_ptr_field(&fn->b, entry, src->map_slot_id, keys ? 1 : 2);
+      /* Where the list would hold borrows, the element is the entry's own address. */
+      if (fn_ty_data(fn, src->elem)->kind == MK_REF) return mir_b_emit1(&fn->b, MOP_Conv, at, mir_imm_none(), src->elem);
+      return mir_b_load(&fn->b, at, keys ? src->map_key_ty : src->map_val_ty);
+    }
     const uint32_t eid = fn_ty_data(fn, src->elem)->id;
-    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 0), mir_b_load(&fn->b, mir_b_load(&fn->b, src->kp, MIR_PTR), src->map_key_ty));
-    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 1), mir_b_load(&fn->b, mir_b_load(&fn->b, src->vp, MIR_PTR), src->map_val_ty));
+    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 0), mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, entry, src->map_slot_id, 1), src->map_key_ty));
+    mir_b_store(&fn->b, mir_b_ptr_field(&fn->b, src->entry_slot, eid, 1), mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, entry, src->map_slot_id, 2), src->map_val_ty));
     return mir_b_load(&fn->b, src->entry_slot, src->elem);
   }
   if (src->range) return index;
@@ -505,7 +513,10 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
   mir_b_cond(&fn->b, mir_b_icmp(&fn->b, index_ty == MIR_UINT64 ? MCC_ULT : MCC_LT, mir_b_use_var(&fn->b, index), src.len), map_ok ? probe : body, exit);
   if (map_ok) {
     fn_enter(fn, probe);
-    mir_b_cond(&fn->b, mir_b_call_rt(&fn->b, src.entry_fn, (const MirValue[]){src.map, src.kd, src.vd, mir_b_use_var(&fn->b, index), src.kp, src.vp}, 6), body, step);
+    const MirValue entry = mir_b_emit2(&fn->b, MOP_PtrAdd, src.map_slots, mir_b_binop(&fn->b, MOP_IMul, mir_b_use_var(&fn->b, index), mir_b_iconst(&fn->b, src.map_slot_stride)), mir_imm_none(), MIR_PTR);
+    const MirValue hash = mir_b_load(&fn->b, entry, MIR_INT);
+    const MirValue live = mir_b_icmp(&fn->b, MCC_LT, hash, mir_b_iconst(&fn->b, 0));
+    mir_b_cond(&fn->b, live, body, step);
   }
   fn_enter(fn, body);
   fn_loop_push(fn, exit, step);

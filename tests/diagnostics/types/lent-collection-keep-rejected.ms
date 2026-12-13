@@ -24,7 +24,7 @@ fn mutate_while_used(m &Map[String, Int]) UInt {
 	table["x"] = 1
 	return names.length()
 }
-// expect-error: MS3000 10:32 `get_or` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 10:32 `xs.slice(..).get(..)` reads an element that `xs.slice(..)` keeps, and this position would own it too; use it in place, or `move` the owner instead
 // expect-error: MS3000 14:14 `keys` returns a reference into `m`, which this position would keep; use it in place, or `move` the owner instead
 // expect-error: MS3000 18:14 `values` returns a reference into `m`, which this position would keep; use it in place, or `move` the owner instead
 // expect-error: MS3000 24:5 cannot change `table` while `names` borrows it (binding of a part of it, at 23:5); finish using `names` before this, or reorder so the change comes after its last use

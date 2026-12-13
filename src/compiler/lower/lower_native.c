@@ -311,7 +311,16 @@ uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint3
 }
 
 MirValue fn_empty_map(LowerFn *fn, MirTy ty) {
-  const MirValue res = mir_b_call_rt(&fn->b, runtime_extern(fn, fn_rt_name(fn, "msrt_map_new"), NULL, 0, ty, true), NULL, 0);
+  const uint32_t mid = fn_ty_data(fn, ty)->id;
+  const MirTy table_ty = fn->cx->module->type_defs.ptr[mid].fields[0].ty;
+  const uint32_t tid = fn_ty_data(fn, table_ty)->id;
+  const MirTypeDef *tdef = &fn->cx->module->type_defs.ptr[tid];
+  const MirValue z = mir_b_emit0(&fn->b, MOP_Const, mir_imm_int(0), MIR_UINT64);
+  const MirValue p0 = mir_b_opt_none(&fn->b, tdef->fields[0].ty);
+  const MirValue p1 = mir_b_opt_none(&fn->b, tdef->fields[1].ty);
+  const MirValue tf[6] = {p0, p1, z, z, z, z};
+  const MirValue table = mir_b_emit(&fn->b, MOP_TypeNew, tf, 6, mir_imm_type(tid), table_ty);
+  const MirValue res = mir_b_emit(&fn->b, MOP_TypeNew, &table, 1, mir_imm_type(mid), ty);
   return fn_own_result(fn, res), res;
 }
 
@@ -553,11 +562,13 @@ static bool declared_arguments(LowerFn *fn, const MsSymbol *sym, MsSpan name_spa
     out->wanted[out->count++] = by_addr && op_ty == MIR_VOID ? mir_b_slot(&fn->b, MIR_INT) /* a `Void` value is no bytes, but the native still takes an address */
                               : by_addr ? fn_spill_operand(fn, operands[i], moved)
                                         : moved ? fn_move_out_of_scope(fn, operands[i]) : operands[i];
-    MirTy seq_elem = MIR_NONE;
+    MirTy seq_elem = MIR_NONE, map_k = MIR_NONE, map_v = MIR_NONE;
     const bool is_seq = mir_ty_is_list(fn->cx->module, op_ty, &seq_elem);
-    if (!described && !by_addr && mir_ty_is_map_or_set(fn->cx->module, op_ty) && k->nargs > 0) {
-      out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[0]);
-      if (k->nargs > 1) out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[1]);
+    const bool is_map = mir_ty_is_map(fn->cx->module, op_ty, &map_k, &map_v);
+    const bool is_set = !is_map && mir_ty_is_set(fn->cx->module, op_ty, &map_k);
+    if (!described && !by_addr && (is_map || is_set)) {
+      out->wanted[out->count++] = mir_b_type_desc(&fn->b, map_k);
+      if (is_map) out->wanted[out->count++] = mir_b_type_desc(&fn->b, map_v);
       described = true;
     } else if (!described && (is_seq || by_addr) && (is_seq || sym->decl->u.fn.type_params.len > 0)) {
       const bool collection = is_seq && !by_addr; /* a bare `T` that happens to be a list is described as a whole */

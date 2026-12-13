@@ -14,7 +14,7 @@ import (
 )
 
 // The byte size of one `T` slot in memory.
-fn buf_elem_size[T]() UInt { ... }
+export fn buf_elem_size[T]() UInt { ... }
 
 // Bounds-checked slot address: faults unless `index < bound`.
 // ms: effect ffi
@@ -30,12 +30,16 @@ export fn buf_take_slot[T](slot &Ptr[T]) T { ... }
 
 // Moves `value` into a bounds-checked slot obtained from `buf_slot_at`.
 // ms: effect ffi
-fn buf_put_slot[T](slot &Ptr[T], value T) Void { ... }
+export fn buf_put_slot[T](slot &Ptr[T], value T) Void { ... }
 
-// Looks at the value behind a single non-null slot pointer (for Map/Set slot
-// iteration).
+// Reads the leading `UInt64` hash word of a bounds-checked table slot.
 // ms: effect ffi
-export fn buf_view_ptr[T](hold slot &Ptr[T]) &T { ... }
+export fn buf_slot_hash[T](slot &Ptr[T]) UInt64 { ... }
+
+// Clones a value via compiler `MOP_Clone` glue (for stdlib containers whose public
+// signature predates an explicit `Clonable` bound).
+// ms: effect ffi
+export fn buf_clone_val[T](value &T) T { ... }
 
 // Opaque 24-byte `{ ptr, len, cap }` buffer. `cap == 0` means no heap ownership (empty,
 // borrowed slice view, or static rodata).

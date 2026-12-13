@@ -92,6 +92,6 @@ static inline const char *ms_hook_name(MsHook hook) {
 
 #define MS_ROOT_FUNCTIONS(X) \
   X("msstd_status_error") X("status_error_text") X("run_fixture_file") X("run_plain_file") X("run_test_files") \
-  X("run_bench_block") X("run_bench_fixture")
+  X("run_bench_block") X("run_bench_fixture") X("map_entry_ptr")
 
 #endif

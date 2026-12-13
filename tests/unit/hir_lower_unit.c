@@ -65,6 +65,8 @@ static void run_hir_lower_case(const char *source, bool expect_no_scope_ops) {
     uint32_t scope_ops = 0;
     for (size_t fi = 0; fi < mod.funcs.len; fi++) {
       const MirFunc *f = &mod.funcs.ptr[fi];
+      /* Only check user functions; stdlib drop helpers (e.g. Buf[T].drop) may use legacy lowering. */
+      if (f->loc.file >= mod.files.len || !ms_span_equal(mod.files.ptr[f->loc.file], file)) continue;
       for (size_t bi = 0; bi < f->blocks.len; bi++) {
         const MirBlockData *bb = &f->blocks.ptr[bi];
         for (size_t si = 0; si < bb->insts.len; si++) {

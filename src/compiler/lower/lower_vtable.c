@@ -390,14 +390,15 @@ static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *ou
     for (uint32_t i = 0; i < e->u.list.len; i++) if (!encode_const(fn, e->u.list.ptr[i], seq_elem, out)) return false;
     return true;
   }
-  if (mir_ty_is_map_or_set(fn->cx->module, ty)) {
-    if (e->kind != MS_E_MAP || d->nargs < 2 || (d->args[0] != MIR_INT && d->args[0] != MIR_STR)) return false;
+  MirTy map_k = MIR_NONE, map_v = MIR_NONE;
+  if (mir_ty_is_map(fn->cx->module, ty, &map_k, &map_v)) {
+    if (e->kind != MS_E_MAP || (map_k != MIR_INT && map_k != MIR_STR)) return false;
     const uint32_t n = e->u.map.len;
     ConstRecipe *ks = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)n + 1), *vs = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)n + 1);
     uint32_t dist = 0; bool ok = true;
     for (uint32_t i = 0; ok && i < n; i++) {
       ConstRecipe k = {0}, v = {0};
-      ok = e->u.map.ptr[i].value != NULL && encode_const(fn, e->u.map.ptr[i].key, d->args[0], &k) && encode_const(fn, e->u.map.ptr[i].value, d->args[1], &v);
+      ok = e->u.map.ptr[i].value != NULL && encode_const(fn, e->u.map.ptr[i].key, map_k, &k) && encode_const(fn, e->u.map.ptr[i].value, map_v, &v);
       uint32_t at = 0; while (ok && at < dist && ks[at].words.ptr[0] != k.words.ptr[0]) at++;
       if (!ok) { mir_int64list_free(&k.words); mir_int64list_free(&v.words); continue; }
       if (at == dist) { ks[dist] = k; vs[dist++] = v; } else { mir_int64list_free(&k.words); mir_int64list_free(&vs[at].words); vs[at] = v; }

@@ -41,6 +41,8 @@ static void emit_element(Text *t, uint32_t shape_idx, const uint8_t *slot, int d
 static MsMapLayout map_layout(const MsShapeTable *table, const MsShape *shape) {
   const MsShape *k = ms_shape_at(table, shape->elem),
                 *v = shape->kind == MS_SHAPE_MAP ? ms_shape_at(table, shape->value) : NULL;
+  if (shape->extra != 0)
+    return (MsMapLayout){shape->first, shape->count, shape->extra, k->size, v != NULL ? v->size : 0};
   return ms_map_layout_of(k->size, k->align, v != NULL ? v->size : 0, v != NULL ? v->align : 1);
 }
 static bool field_before(const MsShapeTable *table, uint32_t first, uint32_t a, uint32_t b) {

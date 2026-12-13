@@ -246,7 +246,8 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
-    if (count == 0) { for (uint32_t l = 0; l < 3; l++) clx_set(cx, inst->res, l, clx_const(cx, 0)); return true; }
+    const bool is_map = !is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res));
+    if (count == 0) { for (uint32_t l = 0; l < (is_map ? MIR_MAP_WORDS : 3u); l++) clx_set(cx, inst->res, l, clx_const(cx, 0)); return true; }
     const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
     const cl_val image = cl_data_addr(f, cx->mod->syms[sym]);

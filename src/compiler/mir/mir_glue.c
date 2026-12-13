@@ -35,6 +35,8 @@ static void children_of(const MirModule *module, MirTy ty, MirTyList *out) {
   case MK_TYPE: {
     const MirTypeDef *d = &module->type_defs.ptr[data->id];
     if (d->seq_elem1 != 0) mir_tylist_push(out, d->seq_elem1 - 1);
+    if (d->map_key1 != 0) mir_tylist_push(out, d->map_key1 - 1);
+    if (d->map_val1 != 0) mir_tylist_push(out, d->map_val1 - 1);
     for (uint32_t i = 0; i < d->nfields; i++) mir_tylist_push(out, d->fields[i].ty);
     return;
   }

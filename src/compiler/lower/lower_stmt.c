@@ -242,6 +242,7 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   /* An owner that something stores a borrow of lives in a cell, which is the address the borrow holds. */
   const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && fn_borrow_stored(fn, local);
   const bool is_record_cell = fn_ty_data(fn, ty)->kind == MK_TYPE && !mir_ty_is_list(fn->cx->module, ty, NULL) &&
+                              !mir_ty_is_map_or_set(fn->cx->module, ty) &&
                               !fn->cx->module->type_defs.ptr[fn_ty_data(fn, ty)->id].bytes;
   const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->slots != NULL && local < fn->nvars &&
                        (fn->slots[local].shared != 0 || is_record_cell);

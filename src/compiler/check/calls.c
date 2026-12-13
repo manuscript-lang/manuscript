@@ -23,13 +23,16 @@ static bool symbol_target(Body *body, const MsSymbol *sym, Target *t) {
     if (def != NULL && kind == MS_TY_CONTRACT) t->nominal = sym->ty;
     if (def == NULL || (kind != MS_TY_TYPE && kind != MS_TY_NATIVE)) return false;
     MsTyParamList values = {0};
-    if (kind == MS_TY_NATIVE && ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Set) && def->variables.len == 1) {
+    if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Set) && def->variables.len == 1) {
       ms_ty_param_list_push(&values, (MsTyParam){.name = ms_check_intern(body->program, "values"), .ty = body_std_type(body, "List", def->variables.ptr, 1), .flags = MS_PARAM_LIFTED});
     } else if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_List) && def->variables.len == 1) {
       const MsTy u64 = body_primitive(body, MS_BUILTIN_UInt64);
       ms_ty_param_list_push(&values, (MsTyParam){.name = ms_check_intern(body->program, "reserve"), .ty = body_std_type(body, "Nullable", &u64, 1), .flags = MS_PARAM_LIFTED});
     }
-    const bool synthetic = values.len != 0 || (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Bytes) && sym->module != body->module);
+    const bool synthetic = values.len != 0 ||
+                           ((ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Bytes) ||
+                             ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Map)) &&
+                            sym->module != body->module);
     constructor_target(body, t, sym->ty, synthetic ? &values : &def->fields);
     ms_ty_param_list_free(&values); t->builtin = kind == MS_TY_NATIVE || synthetic;
     if (!synthetic && sym->decl != NULL && sym->decl->kind == MS_D_TYPE) { t->ast = &sym->decl->u.type.fields; t->ast_module = sym->module; }

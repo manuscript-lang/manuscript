@@ -501,9 +501,11 @@ static MirValue lower_or_null(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   const bool nullable_view = want == LW_BORROW && rhs->kind == MS_E_NAME && ms_facts_type(fn->facts, expr->id) == ms_facts_type(fn->facts, named->id);
   const bool never_rhs = ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, rhs->id), MS_BUILTIN_Never);
   const bool probe_view = fn->or_view == expr && never_rhs;
+  const MsRef *nref = named->kind == MS_E_NAME ? ms_facts_ref(fn->facts, named->id) : NULL;
+  const bool view_named = nref != NULL && nref->kind == MS_REF_LOCAL && fn->slots != NULL && nref->local < fn->nvars && fn->slots[nref->local].owns == 2;
   const bool moving = !nullable_view && !probe_view && (unwrapped || (named->kind == MS_E_CALL && ms_facts_use(fn->facts, named->id) == MS_USE_MOVE) ||
                       (named->kind == MS_E_NAME && (fn->narrow_take == expr || ms_facts_use(fn->facts, named->id) == MS_USE_MOVE ||
-                       ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || fn_is_last(fn, named->id))));
+                       ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || (!view_named && fn_is_last(fn, named->id)))));
   const bool entry_read = want == LW_BORROW && !moving && named->kind == MS_E_CALL && ms_own_native_get(fn->cx->program, fn->facts, named) == MS_NATIVE_GET_MAP &&
                           ms_ty_arg_count(&fn->cx->program->types, ms_facts_type(fn->facts, named->id)) == 1;
   const MirValue entry = entry_read ? fn_map_entry_view(fn, named) : MIR_NONE;

@@ -219,7 +219,7 @@ typedef struct MirField { MsName name; MirTy ty; uint32_t default_fn1; bool borr
 typedef struct MirTypeDef {
   MsName name; MirField *fields; uint32_t nfields;
   bool indirect, opaque, native, decimal, bytes, c_struct, c_packed, c_union;
-  uint32_t seq_elem1, text_fn1, json_fn1, drop_fn1, clone_fn1;
+  uint32_t seq_elem1, map_key1, map_val1, map_slot1, text_fn1, json_fn1, drop_fn1, clone_fn1;
 } MirTypeDef;
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 
@@ -324,6 +324,23 @@ static inline bool mir_ty_is_list(const MirModule *m, MirTy type, MirTy *elem_ou
   const uint32_t e1 = m->type_defs.ptr[d->id].seq_elem1;
   if (e1 == 0) return false;
   if (elem_out != NULL) *elem_out = e1 - 1;
+  return true;
+}
+static inline bool mir_ty_is_map(const MirModule *m, MirTy type, MirTy *key_out, MirTy *val_out) {
+  const MirTyData *d = mir_ty_data(m, type);
+  if (d->kind != MK_TYPE) return false;
+  const MirTypeDef *td = &m->type_defs.ptr[d->id];
+  if (td->map_key1 == 0 || td->map_val1 == 0) return false;
+  if (key_out != NULL) *key_out = td->map_key1 - 1;
+  if (val_out != NULL) *val_out = td->map_val1 - 1;
+  return true;
+}
+static inline bool mir_ty_is_set(const MirModule *m, MirTy type, MirTy *key_out) {
+  const MirTyData *d = mir_ty_data(m, type);
+  if (d->kind != MK_TYPE) return false;
+  const MirTypeDef *td = &m->type_defs.ptr[d->id];
+  if (td->map_key1 == 0 || td->map_val1 != 0) return false;
+  if (key_out != NULL) *key_out = td->map_key1 - 1;
   return true;
 }
 static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALT && !d->is_opt; }

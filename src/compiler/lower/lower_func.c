@@ -538,6 +538,7 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
     if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
       const MirTy slot_ty = fn_type(fn, params[i].ty);
       const bool is_record_cell = fn_ty_data(fn, slot_ty)->kind == MK_TYPE && !mir_ty_is_list(fn->cx->module, slot_ty, NULL) &&
+                                  !mir_ty_is_map_or_set(fn->cx->module, slot_ty) &&
                                   !fn->cx->module->type_defs.ptr[fn_ty_data(fn, slot_ty)->id].bytes;
       if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || is_record_cell)) {
         fn->param_vars[i] = mir_b_declare_var(&fn->b, slot_ty, MM_BORROW);

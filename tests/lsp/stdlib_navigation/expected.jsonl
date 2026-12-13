@@ -5,7 +5,7 @@
 {"jsonrpc":"2.0","id":4,"result":[]}
 {"jsonrpc":"2.0","id":5,"result":null}
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"manuscript-stdlib:///bytes.ms","version":1,"diagnostics":[]}}
-{"jsonrpc":"2.0","id":6,"result":[{"uri":"manuscript-stdlib:///internal/runtime/buf.ms","range":{"start":{"line":41,"character":19},"end":{"line":41,"character":22}}}]}
+{"jsonrpc":"2.0","id":6,"result":[{"uri":"manuscript-stdlib:///internal/runtime/buf.ms","range":{"start":{"line":45,"character":19},"end":{"line":45,"character":22}}}]}
 {"jsonrpc":"2.0","id":7,"result":null}
-{"jsonrpc":"2.0","id":8,"result":[{"uri":"manuscript-stdlib:///internal/runtime/buf.ms","range":{"start":{"line":41,"character":19},"end":{"line":41,"character":22}}}]}
+{"jsonrpc":"2.0","id":8,"result":[{"uri":"manuscript-stdlib:///internal/runtime/buf.ms","range":{"start":{"line":45,"character":19},"end":{"line":45,"character":22}}}]}
 {"jsonrpc":"2.0","id":9,"result":null}

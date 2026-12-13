@@ -143,11 +143,12 @@ MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const M
     MirLayouts l; mir_layouts_init(&l, fn->cx->module); const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size; mir_layouts_free(&l);
     return fn_emit0(fn, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
   }
-  if (ms_span_is_text(name, "buf_view_ptr") && argc == 1) return mir_b_load(&fn->b, args[0], elem);
   if (ms_span_is_text(name, "buf_slot_at") && argc == 3) return fn_buf_checked_slot(fn, args[0], args[1], args[2], elem);
   if (ms_span_is_text(name, "buf_view_at") && argc == 3) return mir_b_load(&fn->b, fn_buf_checked_slot(fn, args[0], args[1], args[2], elem), elem);
   if (ms_span_is_text(name, "buf_take_slot") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
   if (ms_span_is_text(name, "buf_put_slot") && argc == 2) return mir_b_store_or_put(&fn->b, args[0], args[1], mir_needs_drop(fn->cx->module, elem)), mir_b_unit(&fn->b);
+  if (ms_span_is_text(name, "buf_slot_hash") && argc == 1) return mir_b_load(&fn->b, args[0], MIR_UINT64);
+  if (ms_span_is_text(name, "buf_clone_val") && argc == 1) return fn_drops(fn, elem) ? mir_b_clone(&fn->b, args[0], elem) : args[0];
   return fn_fail_val(fn, "@std/internal/runtime/buf.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
 }
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id) {
