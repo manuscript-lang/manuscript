@@ -11,6 +11,7 @@ Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@
 */
 import (
 	Bytes from "@std/bytes.ms",
+	Queue from "@std/collections/queue.ms",
 	ReadStream from "@std/io/io.ms",
 
 	msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
@@ -502,7 +503,7 @@ export fn terminal_decoder() TerminalDecoder {
 }
 
 fn read_size(handle &NativeRawTerminal) TerminalSize? {
-	if raw := msstd_terminal_raw_terminal_size(handle) {
+	if raw := msstd_terminal_raw_terminal_size(handle.raw) {
 		return TerminalSize(columns: raw.columns, rows: raw.rows)
 	}
 	return null
@@ -538,25 +539,21 @@ fn incomplete_tail(raw &Bytes) UInt {
 type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
-	queue List[TerminalEvent]
-	head UInt = 0
+	queue Queue[TerminalEvent]
 	size TerminalSize?
 	carry Bytes = "".to_bytes()
 }
 
 // The next event already decoded, if any.
 fn var TerminalEvents.pop() TerminalEvent? {
-	if self.head >= self.queue.length() { return null }
+	return self.queue.dequeue()
+}
 
-	event := self.queue[self.head].clone()
-	self.head += 1
-
-	if self.head == self.queue.length() {
-		self.queue = List[TerminalEvent]()
-		self.head = 0
+// Queues decoded events behind those already waiting.
+fn var TerminalEvents.push(events List[TerminalEvent]) Void {
+	for event in events {
+		void self.queue.enqueue(event)
 	}
-
-	return event
 }
 
 // A resize wakes the read without input (SIGWINCH on Unix, a console record on
@@ -579,7 +576,7 @@ fn var TerminalEvents.fill() Void! {
 	raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
 
 	if raw == null {
-		if waiting { self.queue.extend(self.decoder.flush()) }
+		if waiting { self.push(self.decoder.flush()) }
 		return ok(void)
 	}
 
@@ -590,9 +587,9 @@ fn var TerminalEvents.fill() Void! {
 	self.carry = all.view(complete, all.length()).clone()
 
 	if not text.is_empty() {
-		self.queue.extend(self.decoder.decode(text))
+		self.push(self.decoder.decode(text))
 	} else if waiting {
-		self.queue.extend(self.decoder.flush())
+		self.push(self.decoder.flush())
 	}
 }
 
@@ -628,7 +625,7 @@ export opaque type RawTerminal {
 
 // Restores the terminal; closing again does nothing.
 fn move RawTerminal.close() Void! {
-	msstd_terminal_raw_terminal_close(self.handle.native)
+	msstd_terminal_raw_terminal_close(self.handle.native.raw)
 }
 
 // Input events as a stream: keys, text and resizes, one per read. Waits honor
@@ -636,22 +633,26 @@ fn move RawTerminal.close() Void! {
 // terminal is closed; closing the stream leaves the terminal open.
 fn RawTerminal.events() ReadStream[TerminalEvent] {
 	return ReadStream[TerminalEvent](TerminalEvents(
-		RawHandle(msstd_terminal_raw_terminal_share(self.handle.native)),
-		terminal_decoder(), List[TerminalEvent](), 0, read_size(self.handle.native),
-		"".to_bytes()
+		RawHandle(NativeRawTerminal(
+			raw: msstd_terminal_raw_terminal_share(self.handle.native.raw)
+		)),
+		terminal_decoder(),
+		Queue[TerminalEvent](),
+		read_size(self.handle.native),
+		"".to_bytes(),
 	))
 }
 
 // Returns the current terminal size, or `EBADF` after close.
 fn RawTerminal.size() TerminalSize! {
-	raw := msstd_terminal_raw_terminal_size(self.handle.native)?
+	raw := msstd_terminal_raw_terminal_size(self.handle.native.raw)?
 	return ok(TerminalSize(columns: raw.columns, rows: raw.rows))
 }
 
 // Writes text or escape sequences to the terminal, after any buffered program
 // output. Fails with `EBADF` after close.
 fn RawTerminal.write(text &String) Void! {
-	return msstd_terminal_raw_terminal_write(self.handle.native, text)
+	return msstd_terminal_raw_terminal_write(self.handle.native.raw, text)
 }
 
 // Moves the cursor to a zero-based row and column; negative or very large values
@@ -755,17 +756,17 @@ export fn terminal_size() TerminalSize! {
 // ms: effect std.console.read
 // ms: effect std.console.write
 export fn raw_mode(alternate_screen Bool = false) RawTerminal! {
-	native := msstd_terminal_raw_mode()?
+	native := NativeRawTerminal(raw: msstd_terminal_raw_mode()?)
 	leave := if alternate_screen { f"{esc}[?1049l" } else { "" }
 	enter := if alternate_screen { f"{esc}[?1049h" } else { "" }
 
 	// The restore text runs on close, at scope exit and at process exit: cursor, key
 	// protocols, paste, screen.
 	msstd_terminal_raw_terminal_set_restore(
-		native, f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
+		native.raw, f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
 	)
 	msstd_terminal_raw_terminal_write(
-		native, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
+		native.raw, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
 	)?
 	return ok(RawTerminal(handle: RawHandle(native)))
 }

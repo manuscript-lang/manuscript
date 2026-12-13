@@ -14,7 +14,7 @@
 #include "base/strbuild.h"
 #include "compiler/project/project.h"
 #include "tooling/checked_input.h"
-#include "compiler/check/std_cache.h"
+#include "compiler/check/program.h"
 #include "tooling/decl_header.h"
 #include "tooling/doc_comment.h"
 #include "tooling/inspect.h"

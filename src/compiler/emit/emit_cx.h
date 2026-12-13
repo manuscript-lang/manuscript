@@ -200,7 +200,6 @@ bool emit_narrow_inst(EmitCx *cx, const MirInst *inst);
 const char *emit_ibin_mnemonic(const MirInst *inst);
 
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
-void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot);
 bool emit_function(EmitCx *cx, uint32_t index);
 void emit_function_decl(EmitCx *cx, uint32_t index);
 

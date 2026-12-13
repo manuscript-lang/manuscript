@@ -5,7 +5,7 @@ Layer L2: source text to syntax tree. The formatter, the recovering parser and d
 | Files | Owns |
 | --- | --- |
 | `pos.h`, `token.h`, `ast.h`, `syntax.c` | positions, diagnostic record, tokens, AST node shapes and IDs, walker |
-| `lex.c`, `lex_scan.c`, `lex.h` | the lexer: scanning, layout tokens, text and interpolation |
+| `lex.c`, `lex.h` | the lexer: scanning, layout tokens, text and interpolation |
 | `parse*.c`, `parse.h` | the parser (`ms_parse`, declarations, statements, expressions, types) |
 | `walk.h` | tree visitor and `ms_expr_start` |
 

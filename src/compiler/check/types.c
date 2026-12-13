@@ -4,7 +4,6 @@
 #include "base/chars.h"
 #include "base/fatal.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/effects_directives.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
 #include "compiler/project/project.h"
@@ -97,7 +96,7 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
     return desc->args[0];
   }
   if (desc->builtin == MS_BUILTIN_Ref && desc->arg_count == 1) {
-    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/places.c):
+    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/own.c):
      * a borrow of one is the view itself. So is the type an invalid one stands for. */
     if (ms_ty_ref_is_itself(table, desc->args[0])) return desc->args[0];
   }
@@ -557,9 +556,10 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
   const MsDef *def = ms_check_def_of(program, ty);
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return native_is_data(program, ty) ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
+  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue)) return false;
+  if (!ms_check_closeable(program, ty) && has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
-  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   for (size_t i = 0; i < visiting->len; i++) if (visiting->ptr[i] == ty) return false;
   ms_ty_list_push(visiting, ty);
   bool found = false;

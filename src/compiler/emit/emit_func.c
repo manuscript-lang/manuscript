@@ -4,25 +4,6 @@
 #include "base/fatal.h"
 #include "compiler/mir/mir_analysis.h"
 
-static void emit_assume_range(EmitCx *cx, MirValue value, int64_t lo, int64_t hi) {
-  uint32_t n = cx->next++;
-  if (lo != INT64_MIN && hi != INT64_MAX) {
-    ms_strbuild_printf(cx->out, "  %%as%ua = icmp sge i64 %%v%u, %lld\n  %%as%ub = icmp sle i64 %%v%u, %lld\n"
-                                "  %%as%uc = and i1 %%as%ua, %%as%ub\n  call void @llvm.assume(i1 %%as%uc)\n",
-                       n, value, (long long)lo, n, value, (long long)hi, n, n, n, n);
-  } else {
-    ms_strbuild_printf(cx->out, "  %%as%ua = icmp %s i64 %%v%u, %lld\n  call void @llvm.assume(i1 %%as%ua)\n", n,
-                       lo != INT64_MIN ? "sge" : "sle", value, (long long)(lo != INT64_MIN ? lo : hi), n);
-  }
-}
-
-void emit_entry_assume(EmitCx *cx, MirValue value, uint32_t slot) {
-  const MirFunc *func = cx->func;
-  if (func->entry == NULL || slot >= func->nentry || func->values.ptr[value] != MIR_INT) return;
-  const int64_t lo = func->entry[2 * slot], hi = func->entry[2 * slot + 1];
-  if (lo != INT64_MIN || hi != INT64_MAX) emit_assume_range(cx, value, lo, hi);
-}
-
 static bool writes_nothing(const MirFunc *f, const uint32_t *uses, uint32_t block) {
   const MirBlockData *b = &f->blocks.ptr[block];
   if (block == 0 || b->params.len != 0 || b->term.kind != MT_BR || b->term.a.nargs != 0 || b->term.a.block == block ||
@@ -155,22 +136,6 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
   }
 }
 
-static void emit_block_facts(EmitCx *cx, uint32_t block) {
-  const MirFunc *func = cx->func;
-  if (func->nfacts == 0) return;
-  const MirBlockData *data = &func->blocks.ptr[block];
-  for (uint32_t index = 0; index < data->params.len; index++) {
-    const MirValue param = data->params.ptr[index].value;
-    uint32_t lo = 0, hi = func->nfacts;
-    while (lo < hi) {
-      const uint32_t mid = (lo + hi) / 2;
-      if (func->facts[mid].value < param) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo < func->nfacts && func->facts[lo].value == param) emit_assume_range(cx, param, func->facts[lo].lo, func->facts[lo].hi);
-  }
-}
-
 static void flag_is_clear(EmitCx *cx, MsStrBuild *out) {
   const uint32_t n = cx->next++;
   ms_strbuild_printf(out, "  %%uc%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uz%u = icmp eq i8 %%uc%u, 0\n  call void @llvm.assume(i1 %%uz%u)\n", n, EMIT_TBAA_FLAG_TAG, n, n, n);
@@ -236,14 +201,10 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
       emit_register_name(from, sizeof from, "in", val);
       emit_leaves_at(cx, val, from, true);
     }
-    for (uint32_t p = 0; p < cx->func->nparams; p++) {
-      if (!emit_is_indirect(cx, cx->func->params[p].ty)) emit_entry_assume(cx, cx->func->blocks.ptr[0].params.ptr[p].value, p);
-    }
     if (cx->unwind_byte) emit_unwinding_address(cx);
     emit_debug_params(cx);
   } else {
     phi_pos[block] = data->params.len > 0 ? ms_strbuild_length(cx->out) : SIZE_MAX;
-    emit_block_facts(cx, block);
   }
   MsStrBuild text = ms_strbuild_new(), piece = ms_strbuild_new();
   bool ok = true;

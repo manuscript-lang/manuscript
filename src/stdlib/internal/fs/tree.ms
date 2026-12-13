@@ -12,8 +12,7 @@ import (
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	NO_POS, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 )
 
@@ -379,8 +378,5 @@ export fn fs_glob_entries(
 	options &GlobOptions,
 	exclude (fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
-	res := run_glob_walk(path, options, exclude)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), path))
+	return run_glob_walk(path, options, exclude).map_error(e => wrap_fs_error(e, path))
 }

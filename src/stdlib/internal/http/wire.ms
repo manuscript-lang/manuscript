@@ -6,7 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
+	normalize_in from "@std/internal/path/lex.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -65,9 +65,12 @@ SNIFF_PREFIX List[UInt8] := [
 	0, 0, 1, 1
 ]
 
-type HttpTargetResult {
-	ok, has_host Bool
-	path, query, host, reason String
+// A parsed request target: the decoded path and query, and the authority of an
+// absolute-form target, which replaces the `Host` header.
+export type HttpTarget {
+	path String
+	query String = ""
+	host String?
 }
 
 fn u8(hold data &Bytes, i UInt) Int {
@@ -254,7 +257,7 @@ export fn http_detect_content_type_code(hold data &Bytes) Int {
 
 	code := if SNIFF_PREFIX[u8(data, 0)] != 0 { sniff_signature(data, len) } else { -1 }
 	if code >= 0 { return code }
-	if len >= 36 and data[34] == 76 and data[35] == 80 { return 25 }
+	if len >= 36 and data[34] == b'L' and data[35] == b'P' { return 25 }
 	if has_binary_byte(data, len) { return 1 }
 
 	return 0
@@ -294,41 +297,41 @@ fn valid_port_digits_bytes(hold data &Bytes, start, end UInt) Bool {
 	return true
 }
 
-// The index of the `]` closing the bracketed authority at `data[off]`, or `NO_POS` when
+// The index of the `]` closing the bracketed authority at `data[off]`, or null when
 // none closes it before a byte that cannot appear inside.
-fn bracket_close(hold data &Bytes, off, end UInt) UInt {
+fn bracket_close(hold data &Bytes, off, end UInt) UInt? {
 	var i UInt = off + 1
 
 	while i < end {
 		b := u8(data, i)
 		if b == 93 { return i }
-		if b <= 32 or b >= 127 or b == 91 { return NO_POS }
+		if b <= 32 or b >= 127 or b == 91 { return null }
 
 		i += 1
 	}
 
-	return NO_POS
+	return null
 }
 
 // An authority in brackets (`[::1]` or `[::1]:80`).
 fn valid_bracket_authority(hold data &Bytes, off, end UInt) Bool {
 	close := bracket_close(data, off, end)
-	if close == NO_POS or close <= off + 1 { return false }
+	if close == null or close <= off + 1 { return false }
 	if close + 1 == end { return true }
 
-	return data[close + 1] == 58 and valid_port_digits_bytes(data, close + 2, end)
+	return data[close + 1] == b':' and valid_port_digits_bytes(data, close + 2, end)
 }
 
 // A `host` or `host:port` authority.
 fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
-	var colon UInt = NO_POS
+	var colon UInt? = null
 	var i UInt = off
 
 	while i < end {
 		b := u8(data, i)
 
 		if b == 58 {
-			if colon != NO_POS { return false }
+			if colon != null { return false }
 
 			colon = i
 		} else if AUTHORITY_OK[b] == 0 {
@@ -338,15 +341,19 @@ fn valid_plain_authority(hold data &Bytes, off, end UInt) Bool {
 		i += 1
 	}
 
-	if colon == off { return false }
-	if colon != NO_POS { return valid_port_digits_bytes(data, colon + 1, end) }
+	c := colon
+
+	if c != null {
+		if c == off { return false }
+		return valid_port_digits_bytes(data, c + 1, end)
+	}
 
 	return true
 }
 
 export fn http_valid_authority(hold data &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > data.length() { return false }
-	if data[off] == 91 { return valid_bracket_authority(data, off, off + len) }
+	if data[off] == b'[' { return valid_bracket_authority(data, off, off + len) }
 
 	return valid_plain_authority(data, off, off + len)
 }
@@ -354,9 +361,9 @@ export fn http_valid_authority(hold data &Bytes, off, len UInt) Bool {
 // Whether `data[start..stop]` is the path segment `.` or `..`.
 fn is_dot_segment(hold data &Bytes, start, stop UInt) Bool {
 	n := stop - start
-	if n == 1 { return data[start] == 46 }
+	if n == 1 { return data[start] == b'.' }
 
-	return n == 2 and data[start] == 46 and data[start + 1] == 46
+	return n == 2 and data[start] == b'.' and data[start + 1] == b'.'
 }
 
 // Whether byte `b` at `i`, in the segment starting at `seg`, keeps a path plain: no
@@ -371,7 +378,7 @@ fn path_byte_ok(hold data &Bytes, b Int, seg, i UInt) Bool {
 // Whether a path needs no decoding or cleaning: it starts with `/`, has no percent
 // escapes, and no empty or dot segments (a trailing slash is fine).
 fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
-	if len == 0 or off + len > data.length() or data[off] != 47 {
+	if len == 0 or off + len > data.length() or data[off] != b'/' {
 		return false
 	}
 
@@ -390,96 +397,8 @@ fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
 	return not is_dot_segment(data, seg, end)
 }
 
-// The segments of a path being cleaned: `.` is dropped and `..` pops the segment
-// before it.
-type PathSegs {
-	starts, ends List[UInt]
-	rooted Bool
-}
-
-fn var PathSegs.ends_in_dotdot(hold raw &Bytes) Bool {
-	last := self.starts.length() - 1
-	return (
-		is_dot_segment(raw, self.starts[last], self.ends[last])
-		and self.ends[last] - self.starts[last] == 2
-	)
-}
-
-fn var PathSegs.add(hold raw &Bytes, s, e UInt) Void {
-	if e - s == 1 and u8(raw, s) == 46 { return }
-
-	if is_dot_segment(raw, s, e) {
-		if not self.starts.is_empty() and not self.ends_in_dotdot(raw) {
-			void self.starts.pop()
-			void self.ends.pop()
-		} else if not self.rooted {
-			self.starts.append(s)
-			self.ends.append(e)
-		}
-
-		return
-	}
-
-	self.starts.append(s)
-	self.ends.append(e)
-}
-
-fn var PathSegs.join(hold raw &Bytes) BytesBuilder {
-	var out = BytesBuilder()
-	if self.rooted { out.append(47) }
-
-	var k UInt = 0
-
-	while k < self.starts.length() {
-		if k > 0 { out.append(47) }
-		out.append_bytes(raw.view(self.starts[k], self.ends[k]))
-		k += 1
-	}
-
-	if not self.rooted and self.starts.is_empty() { out.append(46) }
-	return out
-}
-
-fn var PathSegs.render(hold raw &Bytes, trailing Bool) String {
-	var out = self.join(raw)
-	if trailing and not (out.length() == 1 and out.get(0) == 47) { out.append(47) }
-	if out.length() == 0 { return "/" }
-
-	return out.drain().decode_utf8() or "/"
-}
-
-fn clean_posix_path(raw &Bytes) String {
-	len UInt := raw.length()
-	if len == 0 { return "/" }
-
-	var segs = PathSegs(starts: [], ends: [], rooted: u8(raw, 0) == 47)
-	var i UInt = 0
-
-	while i < len {
-		while i < len and u8(raw, i) == 47 {
-			i += 1
-		}
-
-		start := i
-		while i < len and u8(raw, i) != 47 {
-			i += 1
-		}
-		if i > start { segs.add(raw, start, i) }
-	}
-
-	return segs.render(raw, u8(raw, len - 1) == 47)
-}
-
-fn bad_target(reason String) HttpTargetResult {
-	return HttpTargetResult(
-		ok: false, has_host: false, path: "", query: "", host: "", reason: reason
-	)
-}
-
-fn good_target(path, query, host String, has_host Bool) HttpTargetResult {
-	return HttpTargetResult(
-		ok: true, has_host: has_host, path: path, query: query, host: host, reason: ""
-	)
+fn bad_target(reason String) Error {
+	return Error(reason, kind: "EINVAL")
 }
 
 // Decodes percent escapes of the path into `out`. Returns null for a malformed escape,
@@ -514,64 +433,61 @@ fn percent_decode_path(hold data &Bytes, off, len UInt, var out &BytesBuilder) U
 }
 
 // The cleaned, decoded path of the target; `ok` is false with a reason otherwise.
-fn decode_target_path(hold data &Bytes, off, len UInt) HttpTargetResult {
-	if len == 1 and u8(data, off) == 42 { return good_target("*", "", "", false) }
+fn decode_target_path(hold data &Bytes, off, len UInt) HttpTarget! {
+	if len == 1 and u8(data, off) == 42 { return ok(HttpTarget(path: "*")) }
 
 	if is_plain_clean_path(data, off, len) {
 		ptext := data.view(off, off + len).decode_utf8()
-		if ptext == null { return bad_target("invalid UTF-8 URL") }
+		if ptext == null { return error(bad_target("invalid UTF-8 URL")) }
 
-		return good_target(ptext, "", "", false)
+		return ok(HttpTarget(path: ptext))
 	}
 
 	return decode_escaped_path(data, off, len)
 }
 
 // Decodes and cleans a path that has escapes or dot segments.
-fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTargetResult {
+fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTarget! {
 	var decoded = BytesBuilder()
 	decoded.reserve(len)
 
 	reserved0 := percent_decode_path(data, off, len, decoded)
-	if reserved0 == null { return bad_target("invalid percent-encoding") }
+	if reserved0 == null { return error(bad_target("invalid percent-encoding")) }
 
 	reserved UInt := reserved0
 	raw_dec := decoded.build()
-	if not is_valid(raw_dec) { return bad_target("invalid UTF-8 URL") }
-	if reserved > 0 { return bad_target("invalid request path") }
-	if raw_dec.is_empty() { return good_target("", "", "", false) }
+	if not is_valid(raw_dec) { return error(bad_target("invalid UTF-8 URL")) }
+	if reserved > 0 { return error(bad_target("invalid request path")) }
+	if raw_dec.is_empty() { return ok(HttpTarget(path: "")) }
 	if u8(raw_dec, 0) == 47 {
-		return good_target(clean_posix_path(raw_dec), "", "", false)
+		return ok(HttpTarget(path: normalize_in(false, raw_dec.decode_utf8() or "/")))
 	}
 
-	return good_target(raw_dec.decode_utf8() or "", "", "", false)
+	return ok(HttpTarget(path: raw_dec.decode_utf8() or ""))
 }
 
 // Parses the path and query of the target part `data[from..end]` (a fragment is
 // dropped).
-fn parse_path_query(hold data &Bytes, from, end UInt, has_host Bool, host String) HttpTargetResult {
-	frag := data.view(0, end).index_of_byte(35, from)
+fn parse_path_query(hold data &Bytes, from, end UInt, host String?) HttpTarget! {
+	frag := data.view(0, end).index_of_byte(b'#', from)
 	rest_end UInt := frag or end
-	q := data.view(0, rest_end).index_of_byte(63, from)
+	q := data.view(0, rest_end).index_of_byte(b'?', from)
 	path_end UInt := q or rest_end
 	var query = ""
 
 	if q != null and rest_end - q > 1 {
 		qtext := data.view(q + 1, rest_end).decode_utf8()
-		if qtext == null { return bad_target("invalid UTF-8 URL") }
+		if qtext == null { return error(bad_target("invalid UTF-8 URL")) }
 
 		query = qtext
 	}
 
-	if path_end == from and has_host { return good_target("/", query, host, true) }
+	if path_end == from and host != null {
+		return ok(HttpTarget(path: "/", query: query, host: host))
+	}
 
-	var pr = decode_target_path(data, from, path_end - from)
-	if not pr.ok { return pr }
-
-	pr.query = query
-	pr.host = host
-	pr.has_host = has_host
-	return pr
+	decoded := decode_target_path(data, from, path_end - from)?
+	return ok(HttpTarget(path: decoded.path, query: query, host: host))
 }
 
 type HttpTargetScan {
@@ -622,7 +538,7 @@ fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 // Scans an origin-form target: clean when it is printable ASCII with a plain path (see
 // `is_plain_clean_path`) and no fragment.
 export fn http_target_scan_fast(hold data &Bytes, off, len UInt) HttpTargetScan {
-	if len == 0 or off + len > data.length() or data[off] != 47 {
+	if len == 0 or off + len > data.length() or data[off] != b'/' {
 		return unclean_scan()
 	}
 
@@ -665,40 +581,40 @@ fn has_control_byte(hold data &Bytes, off, end UInt) Bool {
 }
 
 // The index of the byte ending the authority: `/`, `?`, `#`, or `end`.
-fn authority_end(hold data &Bytes, from, end UInt) UInt {
+export fn authority_end(hold data &Bytes, from, end UInt) UInt {
 	var i = from
-	while i < end and data[i] != 47 and data[i] != 63 and data[i] != 35 {
+	while i < end and data[i] != b'/' and data[i] != b'?' and data[i] != b'#' {
 		i += 1
 	}
 	return i
 }
 
 // Parses an absolute-form target (`http://host/path?query`).
-fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTargetResult {
+fn parse_absolute_target(hold data &Bytes, off, end UInt) HttpTarget! {
 	slen0 := scheme_len(data, off, end)
-	if slen0 == null { return bad_target("invalid request target") }
+	if slen0 == null { return error(bad_target("invalid request target")) }
 
 	slen UInt := slen0
 	auth_end := authority_end(data, off + slen, end)
 	if not http_valid_authority(data, off + slen, auth_end - off - slen) {
-		return bad_target("invalid Host")
+		return error(bad_target("invalid Host"))
 	}
 
 	host := data.view(off + slen, auth_end).decode_utf8() or ""
-	return parse_path_query(data, auth_end, end, true, host)
+	return parse_path_query(data, auth_end, end, host)
 }
 
-export fn http_target_parse(hold data &Bytes, off, len UInt) HttpTargetResult {
+export fn http_target_parse(hold data &Bytes, off, len UInt) HttpTarget! {
 	if len == 0 or off + len > data.length() {
-		return bad_target("invalid request target")
+		return error(bad_target("invalid request target"))
 	}
 
 	end UInt := off + len
-	if has_control_byte(data, off, end) { return bad_target("Bad Request") }
+	if has_control_byte(data, off, end) { return error(bad_target("Bad Request")) }
 
 	b0 := u8(data, off)
 	if b0 == 47 or (len == 1 and b0 == 42) {
-		return parse_path_query(data, off, end, false, "")
+		return parse_path_query(data, off, end, null)
 	}
 
 	return parse_absolute_target(data, off, end)

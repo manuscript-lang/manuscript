@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
+	ByteCursor from "@std/internal/text/cursor.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	date_from_days, days_from_civil, is_leap, time_system_zone, time_system_zone_file,
 	time_zone_data from "@std/internal/time/time.ms",
@@ -44,6 +45,28 @@ export enum ZoneKind {
 	Table
 }
 
+// The footer rule's offset and abbreviation at `unix`.
+fn rule_at(rule &Footer, unix Int) ZoneAt {
+	standard := ZoneAt(offset: rule.std_offset, abbreviation: rule.std_name.clone())
+	saving := rule.dst
+	if saving == null { return standard }
+
+	year := date_from_days(floor_div(unix + rule.std_offset, 86400)).year
+	begin := rule_seconds(saving.start, year) - rule.std_offset
+	finish := rule_seconds(saving.end, year) - saving.offset
+	var summer = false
+
+	if begin < finish {
+		summer = unix >= begin and unix < finish
+	} else {
+		summer = not (unix >= finish and unix < begin)
+	}
+
+	if not summer { return standard }
+
+	return ZoneAt(offset: saving.offset, abbreviation: saving.name.clone())
+}
+
 // A resolved zone. A table zone keeps the TZif block and the byte positions of its
 // parts.
 // A table zone with no transitions follows its rule.
@@ -55,8 +78,8 @@ export type Zone {
 	fixed Int
 	data Bytes
 	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
-	// The POSIX footer rule; `rule.ok` is false when there is none.
-	rule Footer
+	// The POSIX footer rule, or null when there is none.
+	rule Footer?
 }
 
 // The transition time of entry `i`.
@@ -79,36 +102,6 @@ fn Zone.type_at(t UInt) ZoneAt {
 	)
 }
 
-// The footer rule's offset and abbreviation at `unix`.
-fn Zone.rule_at(unix Int) ZoneAt {
-	if not self.rule.has_dst {
-		return ZoneAt(
-			offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
-		)
-	}
-
-	year := year_of_days(floor_div(unix + self.rule.std_offset, 86400))
-	begin := rule_seconds(self.rule.start, year) - self.rule.std_offset
-	finish := rule_seconds(self.rule.end, year) - self.rule.dst_offset
-	var summer = false
-
-	if begin < finish {
-		summer = unix >= begin and unix < finish
-	} else {
-		summer = not (unix >= finish and unix < begin)
-	}
-
-	if summer {
-		return ZoneAt(
-			offset: self.rule.dst_offset, abbreviation: self.rule.dst_name.clone()
-		)
-	}
-
-	return ZoneAt(
-		offset: self.rule.std_offset, abbreviation: self.rule.std_name.clone()
-	)
-}
-
 // The offset (seconds east of UTC) and abbreviation of this zone at a Unix time.
 fn Zone.at(unix Int) ZoneAt {
 	if self.kind == ZoneKind.Utc { return ZoneAt(offset: 0, abbreviation: "UTC") }
@@ -116,14 +109,16 @@ fn Zone.at(unix Int) ZoneAt {
 		return ZoneAt(offset: self.fixed, abbreviation: self.name.clone())
 	}
 
+	footer := self.rule
+
 	if self.count == 0 {
-		if self.rule.ok { return self.rule_at(unix) }
+		if footer != null { return rule_at(footer, unix) }
 		return self.type_at(0)
 	}
 
 	if unix < self.time(0) { return self.type_at(0) }
-	if unix >= self.time(self.count - 1) and self.rule.ok {
-		return self.rule_at(unix)
+	if footer != null and unix >= self.time(self.count - 1) {
+		return rule_at(footer, unix)
 	}
 
 	// The last transition at or before `unix`.
@@ -165,11 +160,6 @@ fn unknown_zone() Error {
 	return Error("unknown zone", kind: "EINVAL")
 }
 
-// The year of a day count since 1970-01-01.
-fn year_of_days(days Int) Int {
-	return date_from_days(days).year
-}
-
 // An unsigned big-endian integer of `width` bytes.
 fn be(data &Bytes, at, width UInt) UInt {
 	var n UInt = 0
@@ -194,15 +184,8 @@ fn be_signed(data &Bytes, at, width UInt) Int {
 
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
-	text Bytes
-	pos UInt
+	cur ByteCursor
 	bad Bool
-}
-
-// The byte at the cursor, or -1 at the end.
-fn Scan.peek() Int {
-	if self.pos >= self.text.length() { return -1 }
-	return self.text.get(self.pos).to_int()
 }
 
 fn var Scan.fail() Int {
@@ -210,22 +193,17 @@ fn var Scan.fail() Int {
 	return 0
 }
 
-// Consumes `c` when it is next.
-fn var Scan.eat(c Int) Bool {
-	if self.peek() != c { return false }
-
-	self.pos += 1
-	return true
-}
-
 // One to three decimal digits.
 fn var Scan.number() Int {
 	var n = 0
 	var digits = 0
 
-	while ascii_digit(self.peek()) and digits < 3 {
-		n = n * 10 + self.peek() - 48
-		self.pos += 1
+	while digits < 3 {
+		b := self.cur.peek()
+		if b == null or not ascii_digit(b.to_int()) { break }
+
+		n = n * 10 + (b - b'0').to_int()
+		self.cur.at += 1
 		digits += 1
 	}
 
@@ -236,41 +214,42 @@ fn var Scan.number() Int {
 
 // A zone abbreviation: three or more letters, or text between `<` and `>`.
 fn var Scan.name() String {
-	var start = self.pos
+	var start = self.cur.at
 
-	if self.eat(60) {
-		start = self.pos
-		while self.peek() != 62 and self.peek() >= 0 {
-			self.pos += 1
-		}
+	if self.cur.eat(b'<') {
+		start = self.cur.skip_until_byte(b'>')
 
-		finish := self.pos
-		if not self.eat(62) { self.bad = true }
-		return self.text.view(start, finish).decode_utf8() or ""
+		finish := self.cur.at
+		if not self.cur.eat(b'>') { self.bad = true }
+		return self.cur.raw.view(start, finish).decode_utf8() or ""
 	}
 
-	while ascii_letter(self.peek()) {
-		self.pos += 1
+	while true {
+		b := self.cur.peek()
+		if b == null or not ascii_letter(b.to_int()) { break }
+
+		self.cur.at += 1
 	}
-	if self.pos - start < 3 { self.bad = true }
-	return self.text.view(start, self.pos).decode_utf8() or ""
+
+	if self.cur.at - start < 3 { self.bad = true }
+	return self.cur.raw.view(start, self.cur.at).decode_utf8() or ""
 }
 
 // `[+-]hh[:mm[:ss]]` in seconds, the sign as written.
 fn var Scan.clock() Int {
 	var sign = 1
 
-	if self.eat(45) {
+	if self.cur.eat(b'-') {
 		sign = -1
 	} else {
-		self.eat(43)
+		self.cur.eat(b'+')
 	}
 
 	var seconds = self.number() * 3600
 
-	if self.eat(58) {
+	if self.cur.eat(b':') {
 		seconds += self.number() * 60
-		if self.eat(58) {
+		if self.cur.eat(b':') {
 			seconds += self.number()
 		}
 	}
@@ -280,7 +259,7 @@ fn var Scan.clock() Int {
 
 // A `.` between the fields of `Mm.w.d`.
 fn var Scan.dot() Void {
-	if not self.eat(46) { self.bad = true }
+	if not self.cur.eat(b'.') { self.bad = true }
 }
 
 // `m.w.d`: day `d` (0 is Sunday) of week `w` (5 is the last) of month `m`.
@@ -314,65 +293,54 @@ fn var Scan.day_rule() Rule {
 
 // `Mm.w.d`, `Jn` or `n`, then an optional `/time`.
 fn var Scan.rule() Rule {
-	var rule = if self.eat(77) {
+	var rule = if self.cur.eat(b'M') {
 		self.month_rule()
-	} else if self.eat(74) {
+	} else if self.cur.eat(b'J') {
 		self.julian_rule()
 	} else {
 		self.day_rule()
 	}
-	rule.time = if self.eat(47) { self.clock() } else { 7200 }
+	rule.time = if self.cur.eat(b'/') { self.clock() } else { 7200 }
 	return rule
+}
+
+// The daylight saving half of a POSIX rule.
+type Dst {
+	name String
+	offset Int
+	start, end Rule
 }
 
 // The POSIX rule of a footer: `std offset [dst [offset] , start , end]`.
 type Footer {
-	ok Bool
 	std_name String
 	std_offset Int
-	dst_name String
-	dst_offset Int
-	has_dst Bool
-	start, end Rule
+	dst Dst?
 }
 
-fn no_rule() Rule {
-	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: 0, time: 0)
-}
-
-fn bad_footer() Footer {
-	return standard_only(false, "", 0)
-}
-
-// A rule with one offset and no daylight saving time.
-fn standard_only(ok Bool, name String, offset Int) Footer {
-	return Footer(
-		ok: ok, std_name: name, std_offset: offset, dst_name: "", dst_offset: 0,
-		has_dst: false, start: no_rule(), end: no_rule()
-	)
-}
-
-fn parse_rule(text &Bytes) Footer {
-	var scan = Scan(text: text.clone(), pos: 0, bad: false)
+// The rule `text` spells, or null when it is malformed.
+fn parse_rule(text &Bytes) Footer? {
+	var scan = Scan(cur: ByteCursor(raw: text), bad: false)
 	std_name := scan.name()
 	std_offset := -scan.clock()
-	if scan.bad { return bad_footer() }
-	if scan.peek() < 0 { return standard_only(true, std_name, std_offset) }
+	if scan.bad { return null }
+	if scan.cur.done() { return Footer(std_name: std_name, std_offset: std_offset) }
 
 	dst_name := scan.name()
 	var dst_offset = std_offset + 3600
-	if scan.peek() != 44 { dst_offset = -scan.clock() }
-	if not scan.eat(44) { scan.bad = true }
+	if scan.cur.peek() != b',' { dst_offset = -scan.clock() }
+	if not scan.cur.eat(b',') { scan.bad = true }
 
 	start := scan.rule()
-	if not scan.eat(44) { scan.bad = true }
+	if not scan.cur.eat(b',') { scan.bad = true }
 
 	end := scan.rule()
-	if scan.peek() >= 0 { scan.bad = true }
+	if not scan.cur.done() { scan.bad = true }
+	if scan.bad { return null }
+
 	return Footer(
-		ok: not scan.bad, std_name: std_name, std_offset: std_offset,
-		dst_name: dst_name, dst_offset: dst_offset, has_dst: true, start: start,
-		end: end
+		std_name: std_name, std_offset: std_offset,
+		dst: Dst(name: dst_name, offset: dst_offset, start: start, end: end)
 	)
 }
 
@@ -380,8 +348,7 @@ fn parse_rule(text &Bytes) Footer {
 fn plain_zone(kind ZoneKind, name String, fixed Int) Zone {
 	return Zone(
 		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
-		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
-		rule: standard_only(false, name, fixed)
+		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0
 	)
 }
 
@@ -396,12 +363,12 @@ fn rule_zone(footer Footer) Zone {
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
 // at `at`.
-fn read_footer(data &Bytes, at UInt) Footer! {
+fn read_footer(data &Bytes, at UInt) Footer?! {
 	size := data.length()
-	if at >= size or data.get(at).to_int() != 10 { return ok(bad_footer()) }
+	if at >= size or data.get(at) != b'\n' { return ok(null) }
 
 	stop := data.index_of_byte(10, at + 1) or size
-	if stop >= size or stop == at + 1 { return ok(bad_footer()) }
+	if stop >= size or stop == at + 1 { return ok(null) }
 
 	return ok(parse_rule(data.slice(at + 1, stop)?))
 }
@@ -418,7 +385,7 @@ fn bytes_below(data &Bytes, first, stride, n, limit UInt) Bool {
 
 // Bytes per transition time: 4 in the 32-bit block of an old file read whole, else 8.
 fn tzif_width(data &Bytes, whole Bool) UInt {
-	if whole and data.get(4).to_int() < 50 { return 4 }
+	if whole and data.get(4) < b'2' { return 4 }
 	return 8
 }
 
@@ -430,7 +397,7 @@ fn tzif_counts_ok(types, finish, size UInt) Bool {
 // Where the data block to read starts: 0, or the second, 64-bit block of a version 2 or
 // later file when `whole` says to read the whole file.
 fn tzif_base(data &Bytes, whole Bool) UInt! {
-	if not whole or data.get(4).to_int() < 50 { return ok(0) }
+	if not whole or data.get(4) < b'2' { return ok(0) }
 
 	base := (
 		44 + be(data, 32, 4) * 5 + be(data, 36, 4) * 6 + be(data, 40, 4)
@@ -466,7 +433,7 @@ fn from_tzif(name &String, data &Bytes, whole Bool) Zone! {
 		return error(bad_zone())
 	}
 
-	var footer = bad_footer()
+	var footer Footer? = null
 	if width == 8 {
 		footer = read_footer(data, finish + leaps * 12 + std_flags + utc_flags)?
 	}
@@ -508,7 +475,7 @@ fn rule_seconds(rule &Rule, year Int) Int {
 // `[+-]hh:mm` as seconds east of UTC, or null.
 fn fixed_offset(text &String) Int? {
 	data := text.view_bytes()
-	if data.length() != 6 or data.get(3).to_int() != 58 { return null }
+	if data.length() != 6 or data.get(3) != b':' { return null }
 
 	sign := data.get(0).to_int()
 	if sign != 43 and sign != 45 { return null }
@@ -553,7 +520,7 @@ fn tz_host_zone(spec &String) Zone {
 	if zone := named(text) { return zone }
 
 	footer := parse_rule(text.to_bytes())
-	if footer.ok { return rule_zone(footer) }
+	if footer != null { return rule_zone(footer) }
 
 	return plain_zone(ZoneKind.Utc, "UTC", 0)
 }

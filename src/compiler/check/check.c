@@ -5,13 +5,9 @@
 #include "base/chars.h"
 #include "base/fatal.h"
 #include "base/sort.h"
-#include "compiler/check/body.h"
-#include "compiler/check/hooks.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/scope_walk.h"
-#include "compiler/check/std_cache.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"
@@ -384,48 +380,17 @@ void ms_check_lazy_std_free(MsCheckProgram *program) {
 
 /* ---- diagnostic ordering & message fixes ---- */
 
-static uint32_t declaration_of(const MsCheckProgram *program, const MsCheckDiag *diag) {
-  const MsModule *tree = program->modules.ptr[diag->module].tree;
-  uint32_t found = 0;
-  for (uint32_t i = 0; i < tree->ndecls; i++) if (tree->decls[i]->pos.offset <= diag->pos.offset) found = i + 1;
-  const bool annotated_constant = found != 0 && tree->decls[found - 1]->kind == MS_D_CONST && tree->decls[found - 1]->u.konst.ty != NULL;
-  return annotated_constant ? found + tree->ndecls : found;
+static int64_t stage_rank(const MsCheckDiag *d) {
+  return d->stage == MS_STAGE_IMPORTS ? 0 : d->stage == MS_STAGE_DECLARATIONS ? 1 : d->stage == MS_STAGE_WALK ? 2 : 3;
 }
 
-static bool in_body(const MsCheckDiag *d) { return d->stage == MS_STAGE_SIDE || d->stage == MS_STAGE_WALK; }
-static int64_t stage_rank(const MsCheckDiag *d) { return d->stage == MS_STAGE_IMPORTS ? -1 : d->stage == MS_STAGE_FINAL ? 2 : (in_body(d) ? 1 : 0); }
-
 static int64_t compare_diags(uint8_t *env, const uint8_t *left, const uint8_t *right) {
-  const MsCheckProgram *program = (const MsCheckProgram *)__builtin_assume_aligned(env, _Alignof(MsCheckProgram));
+  (void)env;
   const MsCheckDiag *a = (const MsCheckDiag *)__builtin_assume_aligned(left, _Alignof(MsCheckDiag));
   const MsCheckDiag *b = (const MsCheckDiag *)__builtin_assume_aligned(right, _Alignof(MsCheckDiag));
   if (a->module != b->module) return (int64_t)a->module - (int64_t)b->module;
   if (stage_rank(a) != stage_rank(b)) return stage_rank(a) - stage_rank(b);
-  if (!in_body(a)) return 0;
-  const int64_t decl = (int64_t)declaration_of(program, a) - (int64_t)declaration_of(program, b);
-  return decl != 0 ? decl : (a->ends_decl == b->ends_decl ? 0 : (a->ends_decl ? 1 : -1));
-}
-
-static uint32_t diag_slot(const MsCheckDiag *d) { return d->anchor != 0 ? d->anchor : d->pos.offset; }
-static int64_t by_position(uint8_t *env, const uint8_t *left, const uint8_t *right) {
-  (void)env;
-  const MsCheckDiag *a = (const MsCheckDiag *)__builtin_assume_aligned(left, _Alignof(MsCheckDiag));
-  const MsCheckDiag *b = (const MsCheckDiag *)__builtin_assume_aligned(right, _Alignof(MsCheckDiag));
-  return (int64_t)diag_slot(a) - (int64_t)diag_slot(b);
-}
-
-static void merge_group(MsCheckDiag *group, size_t count) {
-  MsCheckDiagList side = {0}, walk = {0};
-  for (size_t i = 0; i < count; i++) ms_check_diag_list_push(group[i].stage == MS_STAGE_SIDE ? &side : &walk, group[i]);
-  ms_sort((uint8_t *)side.ptr, side.len, sizeof(MsCheckDiag), by_position, NULL);
-  size_t next = 0, at = 0;
-  for (size_t i = 0; i < walk.len; i++) {
-    while (next < side.len && diag_slot(&side.ptr[next]) < walk.ptr[i].pos.offset) group[at++] = side.ptr[next++];
-    group[at++] = walk.ptr[i];
-  }
-  while (next < side.len) group[at++] = side.ptr[next++];
-  ms_check_diag_list_free(&side);
-  ms_check_diag_list_free(&walk);
+  return a->stage == MS_STAGE_WALK ? (int64_t)a->pos.offset - (int64_t)b->pos.offset : 0;
 }
 
 static MsSpan single_suggestion(MsSpan message) {
@@ -445,13 +410,7 @@ static MsSpan single_suggestion(MsSpan message) {
 static void finish_diagnostics(MsCheckProgram *program) {
   MsCheckDiag *all = program->diagnostics.ptr;
   const size_t total = program->diagnostics.len;
-  ms_sort((uint8_t *)all, total, sizeof(MsCheckDiag), compare_diags, (uint8_t *)program);
-  for (size_t start = 0; start < total;) {
-    size_t end = start + 1;
-    while (end < total && compare_diags((uint8_t *)program, (const uint8_t *)&all[start], (const uint8_t *)&all[end]) == 0) end++;
-    if (in_body(&all[start]) && !all[start].ends_decl) merge_group(all + start, end - start);
-    start = end;
-  }
+  ms_sort((uint8_t *)all, total, sizeof(MsCheckDiag), compare_diags, NULL);
   size_t kept = 0;
   for (size_t i = 0; i < total; i++) {
     bool again = false;
@@ -537,32 +496,6 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     ms_check_methods(program, i);
     ms_check_constants(program, i);
     ms_check_exports(program, i);
-    program->stage = MS_STAGE_SIDE;
-    ms_check_mutation(program, i, graph->modules[i].source);
-    ms_check_shadowing(program, i);
-    const size_t before_names = program->diagnostics.len;
-    ms_check_names(program, i);
-    ms_check_defer(program, before_names);
-    ms_check_returns(program, i);
-    program->stage = MS_STAGE_DECLARATIONS;
-  }
-  // Every module's names resolve through the same scope walk, bundled ones included, so an unknown name never reaches lowering.
-  // A lazily loaded bundled module is walked body by body as the checker reaches it (ms_check_deferred_body).
-  for (uint32_t i = 0; i < program->modules.len; i++) {
-    if (ms_check_is_user_module(program, i)) continue;
-    const size_t before_names = program->diagnostics.len;
-    if (!program->lazy_std || i < program->user_modules) {
-      ms_check_names(program, i);
-    } else {
-      // Functions and methods are walked when reached; constants, tests, interface bodies, field defaults and external signatures are checked in place.
-      const MsModule *tree = program->modules.ptr[i].tree;
-      for (uint32_t at = 0; at < tree->ndecls; at++) {
-        const MsDeclKind kind = (MsDeclKind)tree->decls[at]->kind;
-        const bool bodiless = kind == MS_D_FN && tree->decls[at]->u.fn.external; // only parameter defaults to walk
-        if (kind == MS_D_CONST || kind == MS_D_TEST || kind == MS_D_INTERFACE || kind == MS_D_TYPE || bodiless) ms_check_names_body(program, i, tree->decls[at], NULL);
-      }
-    }
-    ms_check_defer(program, before_names);
   }
   program->stage = MS_STAGE_WALK;
   const MsModuleStore *store = opts->modules;
@@ -578,16 +511,75 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
   }
   if (store != NULL) store->end(store->self, opts->mod_keep_keys, opts->mod_any_stored);
   if (opts->lazy_std) restore_reached(program);
-  ms_check_release_rest(program);
   ms_check_flush_pending_bounds(program);
   program->stage = MS_STAGE_FINAL;
   ms_check_finite_types(program);
   ms_check_finite_functions(program);
-  program->stage = MS_STAGE_WALK;
-  for (uint32_t i = 0; i < program->user_modules; i++) {
-    if (!ms_check_is_user_module(program, i)) continue;
-    const MsModule *tree = program->modules.ptr[i].tree;
-    for (uint32_t at = 0; at < tree->ndecls; at++) ms_check_fallthrough(program, i, tree->decls[at]);
-  }
   finish_diagnostics(program);
+}
+
+/* ---- reachable method targets (formerly targets.c) ---- */
+
+static const MsDef *target_contract_def(const MsCheckProgram *program, MsTy ty) {
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
+}
+
+typedef struct TargetVisit { MsTargetFn visit; void *ctx; } TargetVisit;
+static void visit_target(void *ctx, const MsMethodEntry *entry) {
+  const TargetVisit *target = ctx;
+  target->visit(target->ctx, entry->module, entry->source->id);
+}
+
+void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
+  if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
+  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit_target, &(TargetVisit){visit, ctx});
+}
+
+static void target_implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {
+  for (size_t i = 0; contract != NULL && i < contract->operations.len; i++) {
+    ms_check_method_targets(program, concrete, contract->operations.ptr[i].name, visit, ctx);
+  }
+}
+
+void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx) {
+  target_implementors(program, target_contract_def(program, conversion->to), conversion->from, visit, ctx);
+}
+
+static void target_closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTargetFn visit, void *ctx) {
+  MsName close = MS_NAME_EMPTY;
+  if (ms_names_find(program->names, ms_span_of_text("close"), &close)) ms_check_method_targets(program, ty, close, visit, ctx);
+  const size_t count = ms_ty_arg_count(&program->types, ty);
+  for (size_t i = 0; depth < 4 && i < count; i++) target_closes(program, ms_ty_args(&program->types, ty)[i], depth + 1, visit, ctx);
+}
+
+static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars,
+                                     size_t var_count, MsTargetFn visit, void *ctx) {
+  for (uint32_t i = 0; i < call->type_arg_count && i < var_count; i++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[i]);
+    const MsTy concrete = call->type_args[i];
+    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) continue;
+    const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
+    for (size_t b = 0; b < bounds->len; b++) target_implementors(program, target_contract_def(program, bounds->ptr[b]), concrete, visit, ctx);
+  }
+}
+
+void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) return;
+  for (uint32_t i = 0; i < call->type_arg_count; i++) target_closes(program, call->type_args[i], 0, visit, ctx);
+  if (call->callee.kind == MS_REF_FUNCTION) {
+    if (call->callee.decl.module < program->modules.len) {
+      const MsModuleInfo *info = &program->modules.ptr[call->callee.decl.module];
+      for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+        const MsSymbol *sym = &program->symbols.ptr[id];
+        if (sym->decl != NULL && sym->decl->id == call->callee.decl.node) {
+          visit_bound_implementors(program, call, program->symbol_vars.ptr + sym->var_at, sym->var_count, visit, ctx);
+          break;
+        }
+      }
+    }
+    return;
+  }
+  const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
+  if (method != NULL) visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
 }

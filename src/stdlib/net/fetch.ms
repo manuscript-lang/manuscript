@@ -4,6 +4,7 @@
 
 // Fetch-style HTTP client implemented in Manuscript over `@std/net/http.ms` and
 // `@std/data/json.ms`.
+
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
@@ -16,11 +17,9 @@ import (
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
 	msstd_http_client_share from "@std/internal/abi/net.ms",
-	CurlRequest, http_client_send from "@std/internal/http/client.ms",
-	CurlBody from "@std/internal/http/client_body.ms",
-	NativeHttpClient from "@std/internal/http/http.ms",
-	within from "@std/internal/runtime/count.ms",
-	limit_exceeded, timed_out from "@std/internal/runtime/errors.ms",
+	CurlBody, CurlRequest, http_client_send from "@std/internal/http/client.ms",
+	NativeHttpClient from "@std/internal/http/serve_types.ms",
+	limit_exceeded, timed_out, within from "@std/internal/runtime/errors.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -100,7 +99,7 @@ export opaque type Fetcher {
 fn Fetcher.fetch(
 	url &String, options &FetchOptions = FetchOptions()
 ) Promise[ClientResponse] {
-	native := msstd_http_client_share(self.client.native)
+	native := NativeHttpClient(raw: msstd_http_client_share(self.client.native.raw))
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(

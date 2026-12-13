@@ -2,15 +2,15 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Regex from "@std/regex.ms",
+	Ptr from "@std/c.ms",
 
-	ms_regex_copy_slots, ms_regex_group_name, ms_regex_scratch,
+	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
-	RegexScratch from "@std/internal/abi/types.ms",
-	budget_of, engine_error, new_scan from "@std/internal/regex/engine.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	RegexOwner from "@std/internal/abi/types.ms",
+	MatchScratch, budget_of, engine_error, ms_regex_scratch,
+	new_scan from "@std/internal/regex/regex.ms",
+	NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -32,7 +32,7 @@ fn append_dollar(var out &BytesBuilder, limit UInt) Bool {
 	cur := out.length()
 	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
 
-	out.append(36)
+	out.append(b'$')
 	return true
 }
 
@@ -41,9 +41,8 @@ fn is_name_byte(b Int) Bool {
 }
 
 fn parse_group_number(name &Bytes) UInt? {
-	at UInt := if not name.is_empty() and name[0] == 43 { 1 } else { 0 }
-	value := decimal_value(name, at, name.length() - at)
-	return if value == NO_POS { null } else { value }
+	at UInt := if not name.is_empty() and name[0] == b'+' { 1 } else { 0 }
+	return decimal_value(name, at, name.length() - at)
 }
 
 // The capture state a template expands against; `group_count` is 0 when the
@@ -58,7 +57,7 @@ fn no_expansion() Expansion {
 	return Expansion(group_count: 0, slots: [], names: [])
 }
 
-fn expansion_for(re &Regex) Expansion {
+fn expansion_for(re Ptr[RegexOwner]?) Expansion {
 	group_count := ms_regex_slots(re)
 	var names = List[String](reserve: group_count)
 	names.append("")
@@ -72,51 +71,48 @@ fn expansion_for(re &Regex) Expansion {
 	)
 }
 
-fn find_group_index(ex &Expansion, key &Bytes) UInt {
+fn find_group_index(ex &Expansion, key &Bytes) UInt? {
 	num := parse_group_number(key)
-	if num != null { return if num < ex.group_count { num } else { NO_POS } }
-	if key.is_empty() { return NO_POS }
+	if num != null { return if num < ex.group_count { num } else { null } }
+	if key.is_empty() { return null }
 
 	for g in 1..ex.group_count {
 		if ex.names[g].view_bytes() == key { return g }
 	}
-	return NO_POS
+	return null
 }
 
-// Where a `$` reference found at `at` (just past the `$`) names its group.
-type KeySpan {
-	found Bool
-	start, end, next UInt
+// What follows a `$` in a template (at `at`, just past the `$`): a reference naming a
+// group by the bytes `start..end`, or a plain `$`. Both say where scanning resumes.
+enum DollarRef {
+	Group(start, end, next UInt)
+	Plain(next UInt)
 }
 
-fn no_key(next UInt) KeySpan {
-	return KeySpan(found: false, start: 0, end: 0, next: next)
-}
-
-fn dollar_key(tmpl &Bytes, at UInt) KeySpan {
+fn dollar_key(tmpl &Bytes, at UInt) DollarRef {
 	tlen := tmpl.length()
-	if at < tlen and tmpl.get(at) == 36 { return no_key(at + 1) }
+	if at < tlen and tmpl.get(at) == b'$' { return DollarRef.Plain(at + 1) }
 
-	if at < tlen and tmpl.get(at) == 123 {
-		close := tmpl.view(at + 1, tlen).index_of_byte(125)
-		if close == null { return no_key(at) }
+	if at < tlen and tmpl.get(at) == b'{' {
+		close := tmpl.view(at + 1, tlen).index_of_byte(b'}')
+		if close == null { return DollarRef.Plain(at) }
 
 		close_at := at + 1 + close
-		return KeySpan(found: true, start: at + 1, end: close_at, next: close_at + 1)
+		return DollarRef.Group(at + 1, close_at, close_at + 1)
 	}
 
 	var end = at
 	while end < tlen and is_name_byte(tmpl.get(end).to_int()) { end += 1 }
-	if end == at { return no_key(at) }
+	if end == at { return DollarRef.Plain(at) }
 
-	return KeySpan(found: true, start: at, end: end, next: end)
+	return DollarRef.Group(at, end, end)
 }
 
 fn append_group(
 	var out &BytesBuilder, limit UInt, raw, key &Bytes, ex &Expansion
 ) Bool {
 	idx := find_group_index(ex, key)
-	if idx == NO_POS { return true }
+	if idx == null { return true }
 
 	gs := ex.slots[idx * 2]
 	ge := ex.slots[idx * 2 + 1]
@@ -140,20 +136,20 @@ fn expand_template(
 			return false
 		}
 
-		key := dollar_key(tmpl, stop + 1)
+		match dollar_key(tmpl, stop + 1) {
+			Plain(next) => {
+				if not append_dollar(out, limit) { return false }
 
-		if not key.found {
-			if not append_dollar(out, limit) { return false }
+				at = next
+			}
+			Group(start, end, next) => {
+				if not append_group(out, limit, raw, tmpl.view(start, end), ex) {
+					return false
+				}
 
-			at = key.next
-			continue
+				at = next
+			}
 		}
-
-		if not append_group(out, limit, raw, tmpl.view(key.start, key.end), ex) {
-			return false
-		}
-
-		at = key.next
 	}
 
 	return true
@@ -179,9 +175,11 @@ fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
 }
 
 // Appends the replacement for the match whose slots `data` holds.
-fn var Replacement.emit(re &Regex, data &RegexScratch, raw, repl &Bytes) Bool {
+fn var Replacement.emit(
+	re Ptr[RegexOwner]?, data &MatchScratch, raw, repl &Bytes
+) Bool {
 	if self.ex.group_count > 0 {
-		ms_regex_copy_slots(data, self.ex.slots)
+		ms_regex_copy_slots(data.data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
 	}
 
@@ -192,7 +190,7 @@ fn var Replacement.emit(re &Regex, data &RegexScratch, raw, repl &Bytes) Bool {
 
 // Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
 fn var Replacement.run(
-	re &Regex, data &RegexScratch, raw, repl &Bytes, use_template Bool
+	re Ptr[RegexOwner]?, data &MatchScratch, raw, repl &Bytes, use_template Bool
 ) Void! {
 	var sc = new_scan()
 
@@ -213,7 +211,7 @@ fn var Replacement.run(
 }
 
 export fn re_replace(
-	re &Regex, text, with &String, expand Bool, max_bytes UInt?
+	re Ptr[RegexOwner]?, text, with &String, expand Bool, max_bytes UInt?
 ) String! {
 	limit := budget_of(max_bytes)
 	raw := text.view_bytes()

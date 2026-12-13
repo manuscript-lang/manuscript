@@ -10,12 +10,11 @@ import (
 	msrt_float_to_bits, msstd_bigint_equal, msstd_math_ceil, msstd_math_floor,
 	msstd_math_sqrt, msstd_math_truncate from "@std/internal/abi/runtime.ms",
 	* as bigint_rt from "@std/internal/bigint/bigint.ms",
-	bigint_mod_sqrt, bigint_probable_prime from "@std/internal/bigint/prime.ms",
-	msstd_bigint_parse,
+	bigint_mod_sqrt, bigint_probable_prime, msstd_bigint_parse,
 	msstd_bigint_to_string_radix from "@std/internal/bigint/text.ms",
 	* as libm from "@std/internal/c/libm.ms",
-	invalid_data, invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
-	clamped, greater, lesser from "@std/internal/runtime/order.ms",
+	clamped, greater, invalid_data, invalid_input, lesser,
+	out_of_range from "@std/internal/runtime/errors.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
 )
 
@@ -483,7 +482,7 @@ export sqrt2 Float := 1.4142135623730951
 export sqrt_half Float := 0.7071067811865476
 
 fn radix_prefix(raw &Bytes, at, n UInt) Int {
-	if at + 1 >= n or raw[at].to_int() != 48 { return 0 }
+	if at + 1 >= n or raw[at] != b'0' { return 0 }
 
 	p := raw[at + 1].to_int()
 	if p == 120 or p == 88 { return 16 }
@@ -557,7 +556,7 @@ export fn parse_int(text &String, radix Int = 10) Int! {
 
 	raw := text.view_bytes()
 	sign := sign_width(raw)
-	neg := sign == 1 and raw[0].to_int() == 45
+	neg := sign == 1 and raw[0] == b'-'
 	prefixed := if radix == 0 { radix_prefix(raw, sign, raw.length()) } else { 0 }
 	base := radix_for(radix, prefixed)
 	start := if prefixed != 0 { sign + 2 } else { sign }

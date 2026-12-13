@@ -89,7 +89,7 @@ fn var hold Shared[T Clonable].edit() &T // in place if unique, else copy first
 | --- | --- | --- |
 | `src/runtime/core/shared.c`, `isolate.c`, `isolate.h` | biased count, `MS_MAIL_SHARED` merge mail, isolate token, closed mail list | `shared_unit` (no-isolate thread, mail merge, merge on stop, merge by poster); `shared.ms` threads case; leak check |
 | `src/stdlib/shared.ms`, `internal/abi/runtime.ms` | `Shared[T]`, externs | `shared.ms` fixture (5 tests) |
-| `cmake/targets/cli.cmake` | fixture in the leak check | `ctest -R leak_check` |
+| `tools/leak-check.ms` sweep | covers the new fixture with no list to edit | `make leak-check` |
 | `tests/lsp/aliases`, `tests/commands/search/no-args` | new module listed | recorded |
 
 ## Alternatives considered

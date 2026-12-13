@@ -68,8 +68,6 @@ jobs:
       - run: cmake --build --preset ci
       # What the compiler cache saved on this build: the log shows whether a platform really hit it.
       - run: command -v ccache >/dev/null && ccache --show-stats || true
-      # The pinned shared LLVM library: ms compiles programs through it in this process. The step exports MS_LLVM to the steps after it.
-      - run: cmake --build --preset ci --target llvm-lib
       - run: ctest --preset ci
       # Each check below reports on its own: a failing test run does not hide the lint, package and repository results.
       - if: ${{ !cancelled() }}
@@ -87,20 +85,33 @@ jobs:
           name: manuscript-${{ matrix.os }}-${{ matrix.arch }}
           path: .artifacts/build/ci/dist/manuscript-*
           retention-days: 7
-      - if: ${{ !cancelled() }}
-        run: cmake --build --preset ci --target repo-check
-      - if: ${{ !cancelled() }}
-        run: cmake --build --preset ci --target docs-check
-      - if: ${{ !cancelled() }}
-        run: cmake --build --preset ci --target conform
+      - name: E2E verification
+        if: ${{ !cancelled() }}
+        run: .artifacts/build/ci/src/cli/ms run tools/e2e-check.ms
+      - name: Repository checks
+        if: ${{ !cancelled() }}
+        run: |
+          .artifacts/build/ci/src/cli/ms run tools/repo-check.ms
+          .artifacts/build/ci/src/cli/ms run tools/repo-check.ms -- licenses --check
+      - name: Documentation checks
+        if: ${{ !cancelled() }}
+        run: |
+          .artifacts/build/ci/src/cli/ms run tools/docgen.ms -- --check
+          .artifacts/build/ci/src/cli/ms run tools/example-check.ms
+      - name: Conformance suite
+        if: ${{ !cancelled() }}
+        run: .artifacts/build/ci/src/cli/ms run tools/conform.ms -- suite --enforce
       # Held (wide) values are decided per leaf count, so the corpus replays at thresholds that make small values wide
       # and catch a backend reading a held value as a register. Main and manual runs only: each replay costs minutes.
       - if: ${{ !cancelled() && env.PR != 'true' && runner.os == 'Linux' && runner.arch == 'X64' }}
         run: |
-          for n in 2 3; do MS_WIDE_LEAVES=$n cmake --build --preset ci --target conform; done
+          for n in 2 3; do MS_WIDE_LEAVES=$n .artifacts/build/ci/src/cli/ms run tools/conform.ms -- suite --enforce; done
       # Live blocks and cleanup order of tests/checks/ownership-counts, on every platform the build job runs.
-      - if: ${{ !cancelled() }}
-        run: cmake --build --preset ci --target count-check
+      - name: Ownership count check
+        if: ${{ !cancelled() }}
+        run: |
+          .artifacts/build/ci/src/cli/ms run tools/count-check.ms
+          .artifacts/build/ci/src/cli/ms run tools/count-check-selftest.ms
       - if: always()
         uses: ./.github/actions/save-caches
 

@@ -22,7 +22,7 @@ fn main() Void! {
 import (
 	terminal_capabilities from "@std/cli/terminal.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
 	esc from "@std/internal/text/ascii.ms",
 )
 
@@ -251,10 +251,6 @@ export fn visible_width(text &String) UInt! {
 	return strip_ansi(text).display_width()
 }
 
-fn char_width(c &String) UInt {
-	return c.display_width().get_or(1)
-}
-
 // The end of a CSI sequence that starts at `at`, or `at` when it is incomplete.
 fn csi_end(cs &List[String], at UInt) UInt {
 	count := cs.length()
@@ -349,7 +345,7 @@ fn wrap_line(line &String, room, limit UInt, var out &List[String]) Void {
 			continue
 		}
 
-		w := char_width(c)
+		w := c.display_width().get_or(1)
 
 		if used + w > room and used > 0 {
 			if not active.is_empty() { row += f"{esc}[0m" }

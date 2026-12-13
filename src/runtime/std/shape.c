@@ -281,17 +281,10 @@ typedef struct JsonHookCtx {
   uint8_t html_safe, status, lost;
   MsString out;
 } JsonHookCtx;
-static atomic_uintptr_t g_w_cb, g_tree_cb, g_dec_cb, g_obj_codec;
+static atomic_uintptr_t g_w_cb, g_tree_cb, g_dec_cb;
 static const MsTypeDesc pod_1 = {.size = 1, .align = 1, .kind = MS_KIND_POD},
                         pod_2 = {.size = 2, .align = 2, .kind = MS_KIND_POD},
                         pod_4 = {.size = 4, .align = 4, .kind = MS_KIND_POD};
-void ms_shape_set_object_codec(MsObjectCodecFn fn) {
-  atomic_store_explicit(&g_obj_codec, (uintptr_t)fn, memory_order_release);
-}
-static const MsObjectCodec *find_codec(const void *t, int64_t idx) {
-  const MsObjectCodecFn fn = (MsObjectCodecFn)atomic_load_explicit(&g_obj_codec, memory_order_acquire);
-  return fn != NULL ? fn(ms_shape_text(t, ms_shape_at(t, (uint32_t)idx)->name)) : NULL;
-}
 
 static const MsTypeDesc *desc_of(const MsShapeTable *t, uint32_t idx) {
   const MsShapeHook *hk = ms_shape_hook(t, idx);
@@ -334,12 +327,6 @@ void msstd_sh_text_at(const void *t, int64_t idx, const void *val, MsString *out
   *out = ms_string_empty();
   ms_shape_text_at(t, (uint32_t)idx, val, false, out);
 }
-void msstd_sh_object_text(const void *t, int64_t idx, const void *val, int32_t *found, MsString *out) {
-  const MsObjectCodec *codec = find_codec(t, idx);
-  *out = ms_string_empty();
-  *found = codec != NULL ? 1 : 0;
-  if (codec != NULL) codec->text(*(const MsObj *const *)val, out);
-}
 void msstd_sh_json_hook(const void *t, int64_t idx, const void *slot, int64_t limit, int64_t width, int64_t base_depth,
                         uint8_t html_safe, int32_t *rc_out, uint8_t *st_out, uint8_t *lost_out, MsString *out) {
   const MsShapeHook *hk = ms_shape_hook(t, (uint32_t)idx);
@@ -358,15 +345,6 @@ void msstd_sh_json_hook(const void *t, int64_t idx, const void *slot, int64_t li
   *st_out = ctx.status;
   *lost_out = ctx.lost;
   *out = ctx.out;
-}
-int32_t msstd_jr_parse_object(const void *t, int64_t idx, int32_t is_str, const MsString *s, void *slot) {
-  const MsObjectCodec *codec = find_codec(t, idx);
-  if (codec == NULL) return -1;
-  if (is_str == 0) return -2;
-  MsObj *obj = NULL;
-  if (codec->parse(s, &obj) != MS_STATUS_OK) return -1;
-  memcpy(slot, &obj, sizeof obj);
-  return 1;
 }
 int32_t msstd_jr_run_default(const void *t, int64_t mem_idx, void *slot, const void *base) {
   const MsShapeTable *tb = t;

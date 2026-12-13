@@ -6,8 +6,8 @@
 #include <errno.h>
 #include <uv.h>
 
+#include "base/cstr.h"
 #include "base/file.h"
-#include "base/ostext.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -35,11 +35,12 @@ static bool lock_descriptor(int fd, bool exclusive) {
 }
 
 bool ms_file_try_lock(MsSpan path, bool exclusive, int *fd) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const int opened = uv_fs_open(NULL, &request, name.ptr, UV_FS_O_RDWR | UV_FS_O_CREAT, LOCK_FILE_MODE, NULL);
+  const int opened =
+      uv_fs_open(NULL, &request, ms_stack_cstr_init(&name, path), UV_FS_O_RDWR | UV_FS_O_CREAT, LOCK_FILE_MODE, NULL);
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   if (opened < 0) return false;
   if (!lock_descriptor(opened, exclusive)) {
     (void)ms_file_close_fd(opened);

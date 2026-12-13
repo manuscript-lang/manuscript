@@ -15,9 +15,9 @@ import (
 	Duration from "@std/time.ms",
 
 	* as proc_abi from "@std/internal/abi/process.ms",
-	arguments_from, msstd_process_change_directory,
-	msstd_process_working_directory from "@std/internal/process/env.ms",
 	* as proc_rt from "@std/internal/process/process.ms",
+	arguments_from, msstd_process_change_directory,
+	msstd_process_working_directory from "@std/internal/process/process.ms",
 	sys_groups from "@std/internal/process/sys.ms",
 )
 
@@ -116,7 +116,7 @@ export opaque type Subprocess {
 // Kills the process group, joins the child, kills leftover group members, and
 // closes all three streams. Idempotent; scope exit calls it.
 fn move Subprocess.close() Void! {
-	proc_abi.msstd_process_subprocess_close(self.native)
+	proc_abi.msstd_process_subprocess_close(self.native.raw)
 }
 
 // The child's standard input as a WriteStream; writes block when the pipe is full.
@@ -153,7 +153,7 @@ fn Subprocess.stderr() ReadStream[Bytes] {
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
 fn Subprocess.wait(timeout &Duration?) Int! {
-	return proc_abi.msstd_process_subprocess_wait(self.native, timeout)
+	return proc_abi.msstd_process_subprocess_wait(self.native.raw, timeout)
 }
 
 // The child's peak resident set size in bytes, known once `wait` has returned its
@@ -172,7 +172,9 @@ fn Subprocess.pid() Int {
 // exited it does nothing. A signal the host has no equivalent for returns ENOTSUP;
 // see `Signal` for what each one does on each platform.
 fn Subprocess.kill(signal Signal = Signal.Kill) Void! {
-	return proc_abi.msstd_process_subprocess_signal(self.native, signal_code(signal))
+	return proc_abi.msstd_process_subprocess_signal(
+		self.native.raw, signal_code(signal)
+	)
 }
 
 /*
@@ -275,12 +277,12 @@ type SignalSource {
 }
 
 fn var SignalSource.next() Int?! {
-	return ok(proc_abi.msstd_process_signal_next(self.signals)?)
+	return ok(proc_abi.msstd_process_signal_next(self.signals.raw)?)
 }
 
 // Stops observing signals and wakes a pending read with EBADF.
 fn move SignalSource.close() Void! {
-	proc_abi.msstd_process_signal_close(self.signals)
+	proc_abi.msstd_process_signal_close(self.signals.raw)
 }
 
 // The work of `run`.
@@ -340,9 +342,11 @@ export fn spawn(
 		program: program.clone(), arguments: arguments.clone(),
 		cwd: options.cwd.clone(), env: options.env.clone()
 	)
-	return proc_rt.msstd_process_command_spawn(
-		spec, options.stdin, options.stdout, options.stderr
-	)
+	return ok(Subprocess(
+		native: proc_rt.msstd_process_command_spawn(
+			spec, options.stdin, options.stdout, options.stderr
+		)?
+	))
 }
 
 /*
@@ -355,7 +359,9 @@ Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation m
 */
 // ms: effect std.process.signal
 export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
-	native := proc_abi.msstd_process_watch_signals(signals, capacity)?
+	native := proc_rt.NativeSignals(
+		raw: proc_abi.msstd_process_watch_signals(signals, capacity)?
+	)
 	return ok(ReadStream[Int](SignalSource(native)))
 }
 

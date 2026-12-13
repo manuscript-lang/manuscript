@@ -34,12 +34,11 @@ import (
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
 	* as fs_abi from "@std/internal/abi/fs.ms",
-	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/atomic.ms",
-	fs_copy from "@std/internal/fs/copy.ms",
+	fs_copy, fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/copy.ms",
 	* as fs_rt from "@std/internal/fs/fs.ms",
+	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/fs.ms",
 	* as fs_ops from "@std/internal/fs/ops.ms",
 	fs_glob_entries from "@std/internal/fs/tree.ms",
-	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/watch.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
@@ -184,7 +183,7 @@ export opaque type FileHandle {
 // Closes the file, interrupts calls in progress, and waits for them to stop.
 // Safe to call repeatedly; later operations return EBADF.
 fn move FileHandle.close() Void! {
-	return fs_abi.msstd_io_close(self.native)
+	return fs_abi.msstd_io_close(self.native.raw)
 }
 
 /*
@@ -193,7 +192,11 @@ Both share the file position, so a read or write through one moves the other; by
 A closed handle returns EBADF.
 */
 fn FileHandle.duplicate() FileHandle! {
-	return fs_abi.msstd_fs_file_clone(self.native)
+	return ok(FileHandle(
+		native: fs_rt.NativeFile(
+			raw: fs_abi.msstd_fs_file_clone(self.native.raw)?
+		)
+	))
 }
 
 // Duplicates this handle for chunk reads; the stream closes its own descriptor
@@ -220,7 +223,7 @@ fn FileHandle.read(max_bytes UInt?) Bytes?! {
 // prefix. Does not truncate or reposition this handle. Writes at the end only when
 // the handle was opened in an append mode.
 fn FileHandle.write(data &Writable) Void! {
-	return fs_abi.msstd_io_write_bytes(self.native, data.view_bytes())
+	return fs_abi.msstd_io_write_bytes(self.native.raw, data.view_bytes())
 }
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
@@ -326,13 +329,13 @@ fn FileHandle.chmod(mode UInt) Void! {
 // Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
 fn FileHandle.chown(uid, gid UInt?) Void! {
-	return fs_ops.fs_file_chown(self.native, id_arg(uid), id_arg(gid))
+	return fs_ops.fs_file_chown(self.native, id_arg(uid)?, id_arg(gid)?)
 }
 
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
 // without descriptor timestamps.
 fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
-	return fs_abi.msstd_fs_file_set_times(self.native, accessed, modified)
+	return fs_abi.msstd_fs_file_set_times(self.native.raw, accessed, modified)
 }
 
 // Reads from the current position to the end and returns the lines with their `\n`
@@ -401,7 +404,7 @@ type WatchSource {
 // watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `Rescan`
 // it delivers one `Rescan` event instead.
 fn var WatchSource.next() FileEvent?! {
-	event := fs_rt.msstd_fs_watch_next(self.watcher.native)?
+	event := fs_rt.msstd_fs_watch_next(self.watcher)?
 	if event == null { return ok(null) }
 
 	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
@@ -410,7 +413,7 @@ fn var WatchSource.next() FileEvent?! {
 
 // Stops the watcher and waits for its worker to stop.
 fn move WatchSource.close() Void! {
-	fs_abi.msstd_fs_watch_close(self.watcher.native)
+	fs_abi.msstd_fs_watch_close(self.watcher.raw)
 }
 
 // A temporary directory whose contents are removed when it is closed.
@@ -735,6 +738,36 @@ export fn temporary_directory(prefix &String) String! {
 	return fs_ops.fs_temporary_directory(prefix)
 }
 
+// How a write treats the file at the path.
+enum WriteMode {
+	Create
+	Replace
+	Append
+}
+
+// Copies `data` and the path, takes a slot in the write pool, and starts the write. The
+// task runs at once, so the slot frees the moment the write ends, not when the promise
+// is dropped: `permit` is a local that closes at the end of the call.
+fn start_write(path &PathLike, data &Writable, mode WriteMode) Promise[Void] {
+	payload := data.view_bytes().clone()
+	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
+	owned := path.path_text().clone()
+	return promise(
+		() => write_held(owned, payload, mode, held),
+		options: PromiseOptions(placement: Placement.Here)
+	)
+}
+
+fn write_held(path &String, data &Bytes, mode WriteMode, held Bool) Void! {
+	permit := WritePermit(held: held)
+
+	return match mode {
+		Append => fs_abi.msstd_fs_append_file(path, data)
+		Replace => fs_abi.msstd_fs_write_file(path, data, true)
+		Create => fs_abi.msstd_fs_write_file(path, data, false)
+	}
+}
+
 // Starts writing `data` to a new file at `path` and returns its promise. `data` is text
 // (written as UTF-8) or `Bytes`. By default an existing file returns EEXIST; set
 // `replace` to overwrite it.
@@ -742,21 +775,9 @@ export fn temporary_directory(prefix &String) String! {
 export fn write_file(
 	path &PathLike, data &Writable, replace Bool = false
 ) Promise[Void] {
-	payload := data.view_bytes().clone()
-	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.path_text().clone()
-	return promise(
-		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here)
+	return start_write(
+		path, data, if replace { WriteMode.Replace } else { WriteMode.Create }
 	)
-}
-
-// The work of `write_file`. The task runs at once, so the slot frees the moment the
-// write ends, not when the promise is dropped: `permit` is a local that closes at the
-// end of the call.
-fn write_held(path &String, data &Bytes, replace, held Bool) Void! {
-	permit := WritePermit(held: held)
-	return fs_abi.msstd_fs_write_file(path, data, replace)
 }
 
 // Checks that the process may access `path` in `mode`, from 0 through 7: 0 checks
@@ -784,18 +805,7 @@ export fn access(path &PathLike, mode UInt) Void! {
 // ```
 // ms: effect std.fs.write
 export fn append_file(path &PathLike, data &Writable) Promise[Void] {
-	payload := data.view_bytes().clone()
-	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.path_text().clone()
-	return promise(
-		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here)
-	)
-}
-
-fn append_held(path &String, data &Bytes, held Bool) Void! {
-	permit := WritePermit(held: held)
-	return fs_abi.msstd_fs_append_file(path, data)
+	return start_write(path, data, WriteMode.Append)
 }
 
 // Sets the permission bits of `path` to `mode`, from 0 through 4095. `follow_links`
@@ -814,7 +824,7 @@ export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
 // ms: effect std.fs.write
 export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
 	return fs_ops.fs_chown(
-		path.path_text(), id_arg(uid), id_arg(gid), follow: follow_links
+		path.path_text(), id_arg(uid)?, id_arg(gid)?, follow: follow_links
 	)
 }
 
@@ -967,14 +977,13 @@ export fn stat_filesystem(path &PathLike) FileSystemInfo! {
 	return fs_abi.msstd_fs_stat_filesystem(path.path_text())
 }
 
-// `n` for a native that takes a signed count; a value too large for it reads as -1,
-// which the native rejects as invalid.
-fn signed(n UInt) Int {
-	return n.to_int() or -1
-}
+// The native id argument for `id`: -1 leaves the id unchanged. An id too large for the
+// native's signed argument is invalid input.
+fn id_arg(id UInt?) Int! {
+	if id == null { return ok(-1) }
 
-// The native id argument for `id`: -1 leaves the id unchanged.
-fn id_arg(id UInt?) Int {
-	if id == null { return -1 }
-	return signed(id)
+	value := id.to_int()
+	if value == null { return error(invalid_input()) }
+
+	return ok(value)
 }

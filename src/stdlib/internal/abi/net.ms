@@ -6,15 +6,14 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
-	Cidr, IpAddress from "@std/net/ip.ms",
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
 	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
-	NativeAccepted, NativeCurlTransfer, NativeHttpClient, NativeServing, NativeWorker,
-	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/http.ms",
-	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
+	NativeCurlTransferRaw, NativeHttpClientRaw, NativeServingRaw, NativeWorkerRaw,
+	NativeWorkerSpecRaw, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
+	NativeHandleRaw, NativeNetworkRaw from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )
 
@@ -52,36 +51,46 @@ export extern fn ms_h2_submit_goaway(
 	session Ptr[H2Session], last_stream, error Int
 ) Void
 
-export extern fn msstd_http_client_close(handle NativeHttpClient) Void
+export extern fn ms_http_client_free(handle Ptr[NativeHttpClientRaw]?) Void
 
-export extern fn msstd_http_client_share(handle NativeHttpClient) NativeHttpClient
+export extern fn msstd_http_client_close(handle Ptr[NativeHttpClientRaw]?) Void
+
+export extern fn msstd_http_client_share(
+	handle Ptr[NativeHttpClientRaw]?
+) Ptr[NativeHttpClientRaw]?
 
 export extern fn msstd_curl_client_open(
-	net NativeNetwork, limit_redirects Bool, max_redirects UInt, limit_idle Bool,
-	max_idle, max_header_bytes UInt, expire_idle Bool, idle_timeout_ns Int, decompress,
-	cookies Bool, roots_pem, cert_pem, key_pem String
-) NativeHttpClient!
+	net Ptr[NativeNetworkRaw]?, limit_redirects Bool, max_redirects UInt,
+	limit_idle Bool, max_idle, max_header_bytes UInt, expire_idle Bool,
+	idle_timeout_ns Int, decompress, cookies Bool, roots_pem, cert_pem, key_pem String
+) Ptr[NativeHttpClientRaw]?!
 
-export extern fn msstd_curl_client_detach(net NativeNetwork, c NativeHttpClient) Void
+export extern fn msstd_curl_client_detach(
+	net Ptr[NativeNetworkRaw]?, c Ptr[NativeHttpClientRaw]?
+) Void
 
 // A property of the client: `which` is CLIENT_CLOSED, CLIENT_DECOMPRESS (both 0 or 1)
 // or CLIENT_MAX_REDIRECTS (-1 for no limit).
-export extern fn msstd_curl_client_get(c NativeHttpClient, which Int) Int
+export extern fn msstd_curl_client_get(c Ptr[NativeHttpClientRaw]?, which Int) Int
 
 export extern fn msstd_curl_transfer_start(
-	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
-	send_body, has_deadline Bool, deadline_ns UInt
-) NativeCurlTransfer!
+	c Ptr[NativeHttpClientRaw]?, method, url, host String, header_lines List[String],
+	body Bytes, send_body, has_deadline Bool, deadline_ns UInt
+) Ptr[NativeCurlTransferRaw]?!
 
-export extern fn ms_curl_transfer_head(t NativeCurlTransfer) MsBuf
+export extern fn ms_curl_transfer_free(t Ptr[NativeCurlTransferRaw]?) Void
 
-export extern fn ms_curl_transfer_read(t NativeCurlTransfer, max UInt) MsBuf?!
+export extern fn ms_curl_transfer_head(t Ptr[NativeCurlTransferRaw]?) MsBuf
+
+export extern fn ms_curl_transfer_read(t Ptr[NativeCurlTransferRaw]?, max UInt) MsBuf?!
 
 // Ends the transfer: `discard` 0 closes it and waits, 1 drops it without waiting.
-export extern fn msstd_curl_transfer_end(t NativeCurlTransfer, discard Bool) Void
+export extern fn msstd_curl_transfer_end(
+	t Ptr[NativeCurlTransferRaw]?, discard Bool
+) Void
 
 export extern fn msstd_serve_rt_new(
-	listener NativeHandle,
+	listener Ptr[NativeHandleRaw]?,
 	max_requests,
 	max_body,
 	max_response,
@@ -91,30 +100,44 @@ export extern fn msstd_serve_rt_new(
 	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
 	conn_entry CFn[fn(Ptr[ServeConn]) Void]
-) NativeServing!
+) Ptr[NativeServingRaw]?!
 
-export extern fn msstd_serve_rt_spec(serving NativeServing) NativeWorkerSpec
+export extern fn ms_serve_rt_serving_free(serving Ptr[NativeServingRaw]?) Void
+
+export extern fn msstd_serve_rt_spec(
+	serving Ptr[NativeServingRaw]?
+) Ptr[NativeWorkerSpecRaw]?
+
+export extern fn ms_serve_rt_spec_free(spec Ptr[NativeWorkerSpecRaw]?) Void
+
+export extern fn ms_serve_rt_spec_retain(
+	spec Ptr[NativeWorkerSpecRaw]?
+) Ptr[NativeWorkerSpecRaw]?
 
 // Copies the address the server listens on into `buf` and returns its length.
 export extern fn ms_serve_rt_address_text(
-	serving NativeServing, buf Ptr[UInt8], cap UInt
+	serving Ptr[NativeServingRaw]?, buf Ptr[UInt8], cap UInt
 ) UInt
 
-export extern fn msstd_serve_rt_accept(serving NativeServing) NativeAccepted!
+export extern fn msstd_serve_rt_accept(serving Ptr[NativeServingRaw]?) Int!
 
-export extern fn msstd_serve_rt_worker_new(spec NativeWorkerSpec) NativeWorker!
+export extern fn msstd_serve_rt_worker_new(
+	spec Ptr[NativeWorkerSpecRaw]?
+) Ptr[NativeWorkerRaw]?!
+
+export extern fn ms_serve_rt_worker_free(worker Ptr[NativeWorkerRaw]?) Void
 
 export extern fn msstd_serve_rt_worker_adopt(
-	worker NativeWorker, accepted NativeAccepted
+	worker Ptr[NativeWorkerRaw]?, accepted Int
 ) Void
 
-export extern fn msstd_serve_rt_worker_close(worker NativeWorker) Void
+export extern fn msstd_serve_rt_worker_close(worker Ptr[NativeWorkerRaw]?) Void
 
-export extern fn msstd_serve_rt_release(serving NativeServing) Void
+export extern fn msstd_serve_rt_release(serving Ptr[NativeServingRaw]?) Void
 
-export extern fn msstd_serve_rt_conn_hijack(conn Int) NativeHandle
+export extern fn msstd_serve_rt_conn_hijack(conn Int) Ptr[NativeHandleRaw]?
 
-export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) NativeHandle?!
+export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) Ptr[NativeHandleRaw]?!
 
 export extern fn ms_serve_realtime_seconds() Int
 
@@ -202,81 +225,72 @@ export extern fn msrt_shield_exit() Void
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int
 
-export extern fn msstd_net_codecs_ready() CInt
+export extern fn msstd_net_network() Ptr[NativeNetworkRaw]?
 
-export extern fn msstd_net_set_ip_codecs(
-	pi,
-	pc CFn[fn(ConstPtr[UInt8]?, Int64, Ptr[UInt8]) CInt],
-	ti,
-	tc CFn[fn(ConstPtr[UInt8], Ptr[UInt8]) CInt],
-) Void
-
-export extern fn msstd_net_ip_new(raw Bytes) IpAddress
-
-export extern fn msstd_net_cidr_new(raw Bytes) Cidr
-
-// Zero-copy view of the 18 raw bytes of an address or a CIDR.
-export extern fn msstd_net_ip_bytes(hold obj IpAddress) Bytes
-
-export extern fn msstd_net_cidr_bytes(hold obj Cidr) Bytes
-
-export extern fn msstd_net_network() NativeNetwork
+export extern fn ms_net_network_free(net Ptr[NativeNetworkRaw]?) Void
 
 // Another handle to the same network; the network lives until its last handle is
 // released.
 
-export extern fn msstd_net_handle_share(handle NativeHandle) NativeHandle
+export extern fn ms_net_handle_free(handle Ptr[NativeHandleRaw]?) Void
+
+export extern fn msstd_net_handle_share(
+	handle Ptr[NativeHandleRaw]?
+) Ptr[NativeHandleRaw]?
 
 // Another handle on the same socket that does not count as an end: dropping it leaves
 // the socket open.
-export extern fn msstd_net_handle_alias(handle NativeHandle) NativeHandle
+export extern fn msstd_net_handle_alias(
+	handle Ptr[NativeHandleRaw]?
+) Ptr[NativeHandleRaw]?
 
-export extern fn msstd_net_handle_close(handle NativeHandle) Void
+export extern fn msstd_net_handle_close(handle Ptr[NativeHandleRaw]?) Void
 
-export extern fn msstd_net_handle_close_if_last(handle NativeHandle) Void
+export extern fn msstd_net_handle_close_if_last(handle Ptr[NativeHandleRaw]?) Void
 
 // Copies the handle's local (`which` 0) or peer (1) address text into `buf` and returns
 // its length. Plain C ABI: C fills the buffer, Manuscript builds the `String`.
 export extern fn ms_net_handle_text(
-	handle NativeHandle, which CInt, buf Ptr[UInt8], cap UInt
+	handle Ptr[NativeHandleRaw]?, which CInt, buf Ptr[UInt8], cap UInt
 ) UInt
 
-export extern fn msstd_net_connection_is_closed(handle NativeHandle) Bool
+export extern fn msstd_net_connection_is_closed(handle Ptr[NativeHandleRaw]?) Bool
 
 // Reads at most `cap` bytes into `dst`; `null` is the end of the stream. A plain C ABI
 // call: Manuscript allocates the buffer and builds the `Bytes`.
 export extern fn ms_net_read_into(
-	handle NativeHandle, timeout Duration?, dst Ptr[UInt8], cap UInt
+	handle Ptr[NativeHandleRaw]?, timeout Duration?, dst Ptr[UInt8], cap UInt
 ) UInt?!
 
-export extern fn msstd_net_connection_shutdown_write(handle NativeHandle) Void!
+export extern fn msstd_net_connection_shutdown_write(handle Ptr[NativeHandleRaw]?) Void!
 
 export extern fn msstd_net_connection_write_bytes(
-	handle NativeHandle, data Bytes, timeout Duration?
+	handle Ptr[NativeHandleRaw]?, data Bytes, timeout Duration?
 ) Void!
 
 export extern fn msstd_net_datagram_receive(
-	handle NativeHandle, max_bytes UInt?, timeout Duration?
+	handle Ptr[NativeHandleRaw]?, max_bytes UInt?, timeout Duration?
 ) Datagram!
 
 export extern fn msstd_net_datagram_send_ip(
-	handle NativeHandle, data Bytes, ip String, port Int, is_v6 Bool, timeout Duration?
+	handle Ptr[NativeHandleRaw]?, data Bytes, ip String, port Int, is_v6 Bool,
+	timeout Duration?
 ) Void!
 
 export extern fn msstd_net_listen_ip(
 	ip String, port Int, is_v6, any_host Bool
-) NativeHandle!
+) Ptr[NativeHandleRaw]?!
 
 export extern fn msstd_net_listener_accept(
-	handle NativeHandle, timeout Duration?
-) NativeHandle!
+	handle Ptr[NativeHandleRaw]?, timeout Duration?
+) Ptr[NativeHandleRaw]?!
 
 // Another handle on the same listener, for a promise that accepts on it; dropping it
 // leaves the listener open.
 // Waits for the next connection and returns its socket handle without wrapping it, for
 // `msstd_net_connection_adopt` on any thread. A TLS listener fails.
 export extern fn msstd_net_listener_accept_raw(
-	handle NativeHandle, timeout Duration?
+	handle Ptr[NativeHandleRaw]?, timeout Duration?
 ) Int!
 
 // Closes a socket handle `accept_raw` returned that was never adopted.
@@ -284,40 +298,43 @@ export extern fn msstd_net_pending_release(raw Int) Void
 
 // Wraps a socket handle `accept_raw` returned as a connection owned by the calling
 // thread.
-export extern fn msstd_net_connection_adopt(raw Int) NativeHandle!
+export extern fn msstd_net_connection_adopt(raw Int) Ptr[NativeHandleRaw]?!
 
-export extern fn msstd_net_network_close(net NativeNetwork) Void
+export extern fn msstd_net_network_close(net Ptr[NativeNetworkRaw]?) Void
 
-export extern fn msstd_net_network_is_open(net NativeNetwork) Bool
+export extern fn msstd_net_network_is_open(net Ptr[NativeNetworkRaw]?) Bool
 
 export extern fn msstd_net_network_dial(
-	net NativeNetwork, target String, port Int, timeout Duration?
-) NativeHandle!
+	net Ptr[NativeNetworkRaw]?, target String, port Int, timeout Duration?
+) Ptr[NativeHandleRaw]?!
 
 // Binds a listener or, with the datagram bit of `flags`, a datagram socket.
 export extern fn msstd_net_network_bind(
-	net NativeNetwork, target String, port Int, flags UInt8
-) NativeHandle!
+	net Ptr[NativeNetworkRaw]?, target String, port Int, flags UInt8
+) Ptr[NativeHandleRaw]?!
 
 export extern fn msstd_net_network_lookup_sys(
-	net NativeNetwork, name String, family Int, max_records UInt?, timeout Duration?
+	net Ptr[NativeNetworkRaw]?, name String, family Int, max_records UInt?,
+	timeout Duration?
 ) List[String]!
 
 export extern fn msstd_net_tls_upgrade(
-	handle NativeHandle, ctx Ptr[TlsCtx], server_name String, consume_old Bool,
+	handle Ptr[NativeHandleRaw]?, ctx Ptr[TlsCtx], server_name String, consume_old Bool,
 	timeout Duration?
-) NativeHandle!
+) Ptr[NativeHandleRaw]?!
 
 export extern fn ms_tls_ctx_build(
 	server Bool, certificate_pem, private_key_pem, roots_pem String,
 	require_client_certificate Bool, alpn Bytes
 ) Ptr[TlsCtx]?
 
-export extern fn ms_tls_info(conn NativeHandle, var info &MsTlsInfo) Bool
+export extern fn ms_tls_info(conn Ptr[NativeHandleRaw]?, var info &MsTlsInfo) Bool
 
 export extern fn ms_net_tls_ctx_release(ctx Ptr[TlsCtx]?) Void
 
-export extern fn ms_net_listener_set_tls(listener NativeHandle, ctx Ptr[TlsCtx]?) Void
+export extern fn ms_net_listener_set_tls(
+	listener Ptr[NativeHandleRaw]?, ctx Ptr[TlsCtx]?
+) Void
 
 export extern fn ms_cert_describe(der Bytes, var info &MsCertInfo) Bool
 

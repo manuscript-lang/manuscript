@@ -2,7 +2,7 @@ import (
 	BigRat, rat_of_float, rat_of_int from "@std/math/big.ms",
 	frexp, ldexp, sqrt from "@std/math/math.ms",
 
-	signed from "@std/internal/runtime/count.ms",
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 /*
@@ -172,23 +172,13 @@ export fn variance(values &List[Float]) Float? {
 
 // Returns the population standard deviation, or null for an empty list.
 export fn population_stdev(values &List[Float]) Float? {
-	spread_squared := population_variance(values)
-	if spread_squared != null {
-		return deviation_from_variance(values, spread_squared, 0)
-	}
-
-	return null
+	return deviation_from_variance(values, population_variance(values)?, 0)
 }
 
 // Returns the sample standard deviation, or null when the list has fewer than two
 // values. Example: `stdev([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0])` is about `2.138`.
 export fn stdev(values &List[Float]) Float? {
-	spread_squared := variance(values)
-	if spread_squared != null {
-		return deviation_from_variance(values, spread_squared, 1)
-	}
-
-	return null
+	return deviation_from_variance(values, variance(values)?, 1)
 }
 
 // The greatest absolute value, or null when any value is not finite.
@@ -533,40 +523,25 @@ Example: `correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0])` is `1.0`.
 export fn correlation(xs, ys &List[Float]) Float? {
 	// Correlation is unchanged by scaling each list, so power-of-two scaling keeps
 	// every square and product in range.
-	s := spread(unit_scaled(xs), unit_scaled(ys))
+	s := spread(unit_scaled(xs), unit_scaled(ys))?
+	if s.xx == 0.0 or s.yy == 0.0 { return null }
 
-	if s != null {
-		if s.xx == 0.0 or s.yy == 0.0 { return null }
-
-		// One square root of the product is correctly rounded, so perfectly linear data
-		// gives exactly 1.0; the product of two roots is not. The roots are the
-		// fallback when the product would lose its precision to underflow.
-		product := s.xx * s.yy
-		root := if product >= 2.2250738585072014e-308 {
-			sqrt(product)
-		} else {
-			sqrt(s.xx) * sqrt(s.yy)
-		}
-		return (s.xy / root).max(-1.0).min(1.0)
+	// One square root of the product is correctly rounded, so perfectly linear data
+	// gives exactly 1.0; the product of two roots is not. The roots are the
+	// fallback when the product would lose its precision to underflow.
+	product := s.xx * s.yy
+	root := if product >= 2.2250738585072014e-308 {
+		sqrt(product)
+	} else {
+		sqrt(s.xx) * sqrt(s.yy)
 	}
-
-	return null
+	return (s.xy / root).max(-1.0).min(1.0)
 }
 
 // Returns the values multiplied by the power of two that brings the greatest magnitude
 // into [0.5, 1); lists with a nonfinite value or only zeros are unchanged.
 fn unit_scaled(values &List[Float]) List[Float] {
-	var scale = 0.0
-
-	for value in values {
-		if not value.is_finite() { return values.clone() }
-
-		scale = scale.max(value.abs())
-	}
-
-	if scale == 0.0 { return values.clone() }
-
-	exponent := frexp(scale).exponent
+	exponent := unit_exponent(values) or 0
 	return values.map(value => ldexp(value, -exponent))
 }
 
@@ -576,34 +551,30 @@ Lists of different lengths return null.
 Example: `linear_regression([1.0, 2.0, 3.0], [3.0, 5.0, 7.0])` has slope `2.0` and intercept `1.0`.
 */
 export fn linear_regression(xs, ys &List[Float]) Regression? {
-	s := spread(xs, ys)
+	s := spread(xs, ys)?
 
-	if s != null {
-		if (
-			well_conditioned(s.mean_x, s.xx, xs.length(), false)
-			and well_conditioned(s.mean_y, s.yy, ys.length(), true)
-		) {
-			slope := s.xy / s.xx
-			return Regression(slope: slope, intercept: s.mean_y - slope * s.mean_x)
-		}
-
-		x_exponent := unit_exponent(xs)
-
-		if x_exponent != null {
-			y_exponent := unit_exponent(ys)
-			if y_exponent != null {
-				return finite_regression(xs, ys, x_exponent, y_exponent)
-			}
-		}
-
-		// Nonfinite input follows Float rules around the plain means.
-		if s.xx == 0.0 { return null }
-
+	if (
+		well_conditioned(s.mean_x, s.xx, xs.length(), false)
+		and well_conditioned(s.mean_y, s.yy, ys.length(), true)
+	) {
 		slope := s.xy / s.xx
 		return Regression(slope: slope, intercept: s.mean_y - slope * s.mean_x)
 	}
 
-	return null
+	x_exponent := unit_exponent(xs)
+
+	if x_exponent != null {
+		y_exponent := unit_exponent(ys)
+		if y_exponent != null {
+			return finite_regression(xs, ys, x_exponent, y_exponent)
+		}
+	}
+
+	// Nonfinite input follows Float rules around the plain means.
+	if s.xx == 0.0 { return null }
+
+	slope := s.xy / s.xx
+	return Regression(slope: slope, intercept: s.mean_y - slope * s.mean_x)
 }
 
 /*
@@ -621,14 +592,7 @@ fn well_conditioned(mean, squares Float, count UInt, allow_flat Bool) Bool {
 // The exponent that brings the greatest magnitude into [0.5, 1), or null when a value
 // is not finite; zeros give 0.
 fn unit_exponent(values &List[Float]) Int? {
-	var scale = 0.0
-
-	for value in values {
-		if not value.is_finite() { return null }
-
-		scale = scale.max(value.abs())
-	}
-
+	scale := greatest_finite_magnitude(values)?
 	if scale == 0.0 { return 0 }
 
 	return frexp(scale).exponent

@@ -4,8 +4,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TAR_TYPE_DIR, TAR_TYPE_REG,
-	TYPE_X_HEADER, is_ascii, padding from "@std/internal/archive/tar.ms",
+	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TarType, is_ascii,
+	padding from "@std/internal/archive/tar.ms",
 )
 
 CHECKSUM_START UInt := 148
@@ -30,9 +30,9 @@ fn put_string(var blk &BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 		blk.set(offset + slen, 0)
 	}
 
-	if slen > field_length and blk.get(offset + field_length - 1).to_int() == 47 {
+	if slen > field_length and blk.get(offset + field_length - 1) == b'/' {
 		var end = field_length - 1
-		while end > 0 and s.get(end - 1).to_int() == 47 {
+		while end > 0 and s.get(end - 1) == b'/' {
 			end -= 1
 		}
 		blk.set(offset + end, 0)
@@ -53,7 +53,7 @@ fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
 	var text = BytesBuilder()
 	text.reserve(field_length)
 	for ignored in digits.length()..width {
-		text.append(48)
+		text.append(b'0')
 	}
 
 	var k = digits.length()
@@ -90,12 +90,12 @@ fn ustar_slash(name &Bytes) UInt? {
 
 	if length > 156 {
 		length = 156
-	} else if name.get(length - 1).to_int() == 47 {
+	} else if name.get(length - 1) == b'/' {
 		length -= 1
 	}
 
 	var i UInt = length
-	while i > 0 and name.get(i - 1).to_int() != 47 { i -= 1 }
+	while i > 0 and name.get(i - 1) != b'/' { i -= 1 }
 
 	// No slash, or one at index 0, leaves no prefix.
 	if i < 2 { return null }
@@ -134,11 +134,11 @@ fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	for ignored in 0..2 {
 		rec.clear()
 		append_uint_decimal(rec, size)
-		rec.append(32)
+		rec.append(b' ')
 		rec.append_bytes(key)
-		rec.append(61)
+		rec.append(b'=')
 		rec.append_bytes(value)
-		rec.append(10)
+		rec.append(b'\n')
 		if rec.length() == size { break }
 
 		size = rec.length()
@@ -149,12 +149,7 @@ fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 
 // Whether `seg` is `count` dots: `.` or `..`.
 fn is_dots(seg &Bytes, count UInt) Bool {
-	if seg.length() != count { return false }
-
-	for i in 0..count {
-		if seg.get(i).to_int() != 46 { return false }
-	}
-	return true
+	return seg == ".".repeat(count).view_bytes()
 }
 
 // Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
@@ -178,7 +173,7 @@ fn push_segments(var stack &List[Bytes], part &Bytes) Void {
 	var start UInt = 0
 
 	for i in 0..(part.length() + 1) {
-		if i < part.length() and part.get(i).to_int() != 47 { continue }
+		if i < part.length() and part.get(i) != b'/' { continue }
 
 		push_segment(stack, part.view(start, i).clone())
 		start = i + 1
@@ -190,7 +185,7 @@ fn pax_header_name(name &Bytes) Bytes {
 	var k = name.length()
 
 	while k > 0 {
-		if name.get(k - 1).to_int() == 47 {
+		if name.get(k - 1) == b'/' {
 			slash = k - 1
 			break
 		}
@@ -214,7 +209,7 @@ fn pax_header_name(name &Bytes) Bytes {
 	var out = BytesBuilder()
 
 	for i in 0..stack.length() {
-		if i > 0 { out.append(47) }
+		if i > 0 { out.append(b'/') }
 		out.append_bytes(stack[i])
 	}
 
@@ -245,13 +240,15 @@ fn pad_block(var out &BytesBuilder) Void {
 	}
 }
 
-fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
+fn common_fields(
+	var blk &BytesBuilder, mode, size UInt, kind TarType, devices Bool
+) Void {
 	put_octal(blk, 100, 8, mode)
 	put_octal(blk, 108, 8, 0)
 	put_octal(blk, 116, 8, 0)
 	put_octal(blk, 124, 12, size)
 	put_octal(blk, 136, 12, 0)
-	blk.set(156, flag.to_uint8_wrapping())
+	blk.set(156, kind.flag().to_uint8_wrapping())
 
 	if devices {
 		put_octal(blk, 329, 8, 0)
@@ -272,7 +269,7 @@ fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool)
 fn raw_pax(var out &BytesBuilder, name, data &Bytes) Void {
 	var blk = make_zero_block()
 	put_string(blk, 0, NAME_FIELD, name)
-	common_fields(blk, 0, data.length(), TYPE_X_HEADER, false)
+	common_fields(blk, 0, data.length(), TarType.PaxHeader, false)
 	out.append_bytes(blk.build())
 	out.append_bytes(data)
 	pad_block(out)
@@ -303,9 +300,7 @@ fn put_name(var out, blk &BytesBuilder, name &Bytes) Void {
 // The name of the PAX header member for `name`, without trailing slashes.
 fn pax_member_name(name &Bytes) Bytes {
 	var pax_name = append_ascii(pax_header_name(name), NAME_FIELD)
-	while not pax_name.is_empty() and pax_name.get(
-		pax_name.length() - 1
-	).to_int() == 47 {
+	while not pax_name.is_empty() and pax_name.get(pax_name.length() - 1) == b'/' {
 		pax_name = pax_name.view(0, pax_name.length() - 1).clone()
 	}
 	return pax_name
@@ -324,8 +319,8 @@ export fn tar_write_entry(
 	var mode UInt = 384
 	if directory { mode = 448 }
 
-	flag := if directory { TAR_TYPE_DIR } else { TAR_TYPE_REG }
-	common_fields(blk, mode, size, flag, true)
+	kind := if directory { TarType.Dir } else { TarType.Regular }
+	common_fields(blk, mode, size, kind, true)
 	out.append_bytes(blk.build())
 	if not directory { out.append_bytes(data) }
 	pad_block(out)

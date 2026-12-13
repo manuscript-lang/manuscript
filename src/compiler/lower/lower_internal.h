@@ -3,7 +3,6 @@
 #define MS_COMPILER_LOWER_LOWER_INTERNAL_H
 
 #include "compiler/lower/lower.h"
-#include "compiler/check/hooks.h"
 #include "compiler/check/properties.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"
@@ -342,7 +341,7 @@ void fn_bench_sink(LowerFn *fn, MirValue value);
 bool fn_number_bits(MsSpan text, uint64_t *out);
 MirValue fn_expr(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_array_fill(LowerFn *fn, const MsExpr *expr);
-/* `Simd[T, N]` (lower_simd.c): the lane-wise methods, list loads and stores, and `Simd[T, N](fill: x)`. */
+/* `Simd[T, N]` (lower_list.c): the lane-wise methods, list loads and stores, and `Simd[T, N](fill: x)`. */
 bool fn_simd_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out);
 bool fn_simd_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirValue *out);
@@ -385,7 +384,6 @@ bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right,
 void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
-const char *fn_native_op(MsSpan name);
 bool fn_shape_native(MsSpan name);
 const char *fn_native_repr(MsSpan type);
 /* `type_arg` is the first type argument: a result of that type is `T?` of a nullable `T`, which the native writes whole. */
@@ -393,7 +391,7 @@ bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, ui
                               MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
+int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot);
 /* What a generic bundled extern adds to a status call: the type argument whose shape table is its first C parameter,
  * and the operands (bit per declared parameter) whose declared type is that type parameter, passed by address. */
@@ -410,6 +408,8 @@ MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t a
 MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 const MsSymbol *lower_find_std_fn(const Lower *cx, MsSpan name, bool require_external);
 bool fn_panic_with_repr(LowerFn *fn, const char *prefix, MirValue val, MirTy ty);
+uint32_t fn_closing_index(const LowerFn *fn, const MsRef *ref, MsName name);
+void fn_restore_taken(LowerFn *fn, const LowerTaken *items, uint32_t count);
 
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
 bool fn_is_raw_function(LowerFn *fn, MsSymbolId id);
@@ -495,7 +495,7 @@ bool fn_lambda_name(LowerFn *fn, const MsExpr *expr, const MsRef *ref, MirValue 
 bool lower_lambda_bodies(Lower *cx, bool *progressed);
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirValue fn_list(LowerFn *fn, const MsExpr *expr);
-/* A module constant collection read as static data (lower_const.c), or MIR_NONE when it is not a constant list or map of literals. */
+/* A module constant collection read as static data (lower_vtable.c), or MIR_NONE when it is not a constant list or map of literals. */
 MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr);
 MirValue fn_iflet_test(LowerFn *fn, MirValue value);
 MirValue fn_take_payload(LowerFn *fn, MirValue value, MirTy *ty);
@@ -507,7 +507,7 @@ void fn_probe_end(LowerFn *fn, bool falls_out);
 MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want);
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty);
 bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *ty);
-/* lower_place.c: place calls. A borrowing call that names a real part of its held arguments (`ms_own_call_is_place`)
+/* lower_field.c: place calls. A borrowing call that names a real part of its held arguments (`ms_own_call_is_place`)
  * gives that part's address when called in its place form. */
 bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr);
 bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local);
@@ -600,7 +600,7 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
   if (id_out != NULL) *id_out = d->id;
   return true;
 }
-/* Text, bytes and interface values are views by nature (own/places.c), whatever spelled the type: a `&` result of
+/* Text, bytes and interface values are views by nature (own/own.c), whatever spelled the type: a `&` result of
  * one of them, or of a nullable one, is the view by value, never an address. A generic function or operation
  * is decided by the type its result has in each use. */
 static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {

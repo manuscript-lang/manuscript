@@ -4,8 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
 
-	ascii_alnum, ascii_letter from "@std/internal/text/ascii.ms",
-	dot_count_range, empty, escape, is_star, last_index, lower_ascii, starts_with, sub,
+	ascii_alnum, ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
+	EscapeMode, dot_count_range, empty, escape, is_star, last_index, starts_with, sub,
 	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
 	lower_host, read_path, read_url from "@std/internal/url/read.ms",
 )
@@ -14,7 +14,7 @@ import (
 // the port.
 fn join_host_port(url &Url) Bytes {
 	host := url.host.to_bytes()
-	var joined = if host.index_of_byte(58, 0) != null {
+	var joined = if host.index_of_byte(b':', 0) != null {
 		"[".to_bytes().concat(host).concat("]".to_bytes())
 	} else {
 		host
@@ -28,13 +28,13 @@ fn join_host_port(url &Url) Bytes {
 // Whether a path can follow `host`: without a host it has to be empty or start with
 // `/`.
 fn rooted_or_hosted(host, path &Bytes) Bool {
-	return not host.is_empty() or path.is_empty() or path.get(0).to_int() == 47
+	return not host.is_empty() or path.is_empty() or path.get(0) == b'/'
 }
 
 // Whether the host and port of a joined address, before any zone, hold none of the
 // bytes that would end or change a URL authority.
 fn valid_address(joined &Bytes) Bool {
-	address := joined.view(0, joined.index_of_byte(37, 0) or joined.length())
+	address := joined.view(0, joined.index_of_byte(b'%', 0) or joined.length())
 	for byte in " <>\"".view_bytes().values() {
 		if address.index_of_byte(byte, 0) != null { return false }
 	}
@@ -42,7 +42,7 @@ fn valid_address(joined &Bytes) Bool {
 }
 
 // Whether `raw` is a non-empty valid encoding of exactly `plain` in `mode`.
-fn raw_matches(raw, plain &Bytes, mode Int) Bool {
+fn raw_matches(raw, plain &Bytes, mode EscapeMode) Bool {
 	if raw.is_empty() or not valid_encoded(raw, mode) { return false }
 
 	decoded := unescape(raw, mode)
@@ -52,10 +52,10 @@ fn raw_matches(raw, plain &Bytes, mode Int) Bool {
 // The path as written: itself when it is a valid encoding of `decoded`, else the escape
 // of `decoded`.
 fn written_path(path, decoded &Bytes) Bytes {
-	if raw_matches(path, decoded, 0) { return path.clone() }
+	if raw_matches(path, decoded, EscapeMode.Path) { return path.clone() }
 	if is_star(decoded) { return decoded.clone() }
 
-	return escape(decoded, 0)
+	return escape(decoded, EscapeMode.Path)
 }
 
 // Whether a hierarchical URL is written with `//` and an authority.
@@ -72,22 +72,24 @@ fn render_hierarchy(url &Url, joined, decoded &Bytes, var out &BytesBuilder) Voi
 	has_head := has_authority_head(url, joined, decoded)
 
 	if has_head {
-		out.append(47)
-		out.append(47)
-		out.append_bytes(escape(joined, 2))
+		out.append(b'/')
+		out.append(b'/')
+		out.append_bytes(escape(joined, EscapeMode.Host))
 	}
 
 	path := written_path(url.path.view_bytes(), decoded)
-	if not path.is_empty() and path.get(0).to_int() != 47 and not joined.is_empty() {
-		out.append(47)
+	if not path.is_empty() and path.get(0) != b'/' and not joined.is_empty() {
+		out.append(b'/')
 	}
 
 	// A first segment with a colon would read as a scheme, so mark it relative.
-	segment := path.view(0, path.index_of_byte(47, 0) or path.length())
+	segment := path.view(0, path.index_of_byte(b'/', 0) or path.length())
 
-	if url.scheme.is_empty() and not has_head and segment.index_of_byte(58, 0) != null {
-		out.append(46)
-		out.append(47)
+	if url.scheme.is_empty() and not has_head and segment.index_of_byte(
+		b':', 0
+	) != null {
+		out.append(b'.')
+		out.append(b'/')
 	}
 
 	out.append_bytes(path)
@@ -98,7 +100,7 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 
 	if not url.scheme.is_empty() {
 		out.append_bytes(url.scheme.view_bytes())
-		out.append(58)
+		out.append(b':')
 	}
 
 	render_hierarchy(url, joined, decoded, out)
@@ -106,13 +108,13 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 	query := url.query
 
 	if query != null {
-		out.append(63)
+		out.append(b'?')
 		out.append_bytes(query.view_bytes())
 	}
 
 	if not url.fragment.is_empty() {
-		out.append(35)
-		out.append_bytes(escape(url.fragment.view_bytes(), 6))
+		out.append(b'#')
+		out.append_bytes(escape(url.fragment.view_bytes(), EscapeMode.Fragment))
 	}
 
 	return out.build()
@@ -122,7 +124,7 @@ fn scheme_byte(c Int) Bool {
 	return ascii_alnum(c) or c == 43 or c == 45 or c == 46
 }
 
-fn name_byte(c Int) Bool {
+export fn name_byte(c Int) Bool {
 	return ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
@@ -159,7 +161,7 @@ fn reads_back_plain(url &Url, joined, decoded &Bytes) Bool {
 fn reparses(url &Url, joined, rendered &Bytes) Bool {
 	parsed := read_url(rendered)
 	if parsed == null or parsed.scheme.is_empty() { return false }
-	if parsed.scheme.view_bytes() != lower_ascii(url.scheme.view_bytes()) {
+	if parsed.scheme.view_bytes() != ascii_lower_bytes(url.scheme.view_bytes()) {
 		return false
 	}
 
@@ -174,7 +176,7 @@ fn decoded_path(url &Url, joined &Bytes) Bytes? {
 	raw := url.path.view_bytes()
 	if not rooted_or_hosted(joined, raw) { return null }
 
-	decoded := unescape(raw, 1)
+	decoded := unescape(raw, EscapeMode.Segment)
 	if decoded == null or decoded.decode_utf8() == null { return null }
 
 	return decoded
@@ -222,7 +224,7 @@ type Segments {
 // The reference path made absolute against the base path.
 fn joined_path(base, reference &Bytes) Bytes {
 	if reference.is_empty() { return base.clone() }
-	if reference.get(0).to_int() == 47 { return reference.clone() }
+	if reference.get(0) == b'/' { return reference.clone() }
 
 	slash := last_index(base, 47)
 	var keep UInt = 0
@@ -237,7 +239,7 @@ fn dot_segments(full &Bytes) Segments {
 	var more = true
 
 	while more {
-		slash := full.index_of_byte(47, pos)
+		slash := full.index_of_byte(b'/', pos)
 		more = slash != null
 
 		seg_end := slash or full.length()
@@ -268,14 +270,14 @@ fn resolve_path(base, reference &Bytes) Bytes {
 	ends := segments.ends
 	first_seg UInt := if not starts.is_empty() and ends[0] == starts[0] { 1 } else { 0 }
 	var out = BytesBuilder()
-	out.append(47)
+	out.append(b'/')
 
 	for i in first_seg..starts.length() {
-		if i > first_seg { out.append(47) }
+		if i > first_seg { out.append(b'/') }
 		out.append_bytes(full.view(starts[i], ends[i]))
 	}
 
-	if segments.last_dots > 0 and starts.length() > first_seg { out.append(47) }
+	if segments.last_dots > 0 and starts.length() > first_seg { out.append(b'/') }
 	return out.build()
 }
 
@@ -295,7 +297,7 @@ fn resolve_relative(base, r &Url, var url &Url) Bytes? {
 	url.host = base.host.clone()
 	url.port = base.port
 
-	base_decoded := unescape(base.path.view_bytes(), 1)
+	base_decoded := unescape(base.path.view_bytes(), EscapeMode.Segment)
 	if base_decoded == null { return null }
 
 	base_path := written_path(base.path.view_bytes(), base_decoded)
@@ -326,6 +328,6 @@ export fn resolve_url(base, r &Url) Url? {
 
 	url.path = resolved
 	url.host = lower_host(url.host)
-	url.scheme = lower_ascii(url.scheme.view_bytes()).decode_utf8() or ""
+	url.scheme = ascii_lower_bytes(url.scheme.view_bytes()).decode_utf8() or ""
 	return url
 }

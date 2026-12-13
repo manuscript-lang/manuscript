@@ -22,4 +22,6 @@ src/third_party/       L1 Runtime
 CMakeLists.txt         L0 Gate
 CMakePresets.json      L0 Gate
 cmake/                 L0 Gate
+toolchain/             L0 Gate
+packaging/             L0 Gate
 src/OWNERS             L0 Gate

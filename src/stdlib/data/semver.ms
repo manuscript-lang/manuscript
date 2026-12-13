@@ -1,4 +1,4 @@
-import ascii_alnum from "@std/internal/text/ascii.ms"
+import ascii_alnum, ascii_digit from "@std/internal/text/ascii.ms"
 
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
@@ -58,17 +58,12 @@ fn malformed() Error {
 	return Error("semver: invalid data", kind: "EBADMSG")
 }
 
-// The numbers of a version core and whether one was too large for `Int` (then it is 0).
-type Core {
-	values List[Int]
-	out_of_range Bool
-}
-
-fn parse_core(core &String) Core! {
+// The three numbers of a version core; one too large for `Int` is null.
+fn parse_core(core &String) List[Int?]! {
 	numbers := core.split(".")
 	if numbers.length() != 3 { return error(malformed()) }
 
-	var parsed = Core(values: [], out_of_range: false)
+	var parsed List[Int?] = []
 
 	for part in numbers {
 		scalars := part.scalar_values()
@@ -76,9 +71,7 @@ fn parse_core(core &String) Core! {
 			return error(malformed())
 		}
 
-		value := part.parse_int()
-		if value == null { parsed.out_of_range = true }
-		parsed.values.append(value or 0)
+		parsed.append(part.parse_int())
 	}
 
 	return ok(parsed)
@@ -119,13 +112,15 @@ export fn parse(text &String) Version! {
 	} else {
 		List[String]()
 	}
-	if core.out_of_range {
+	major := core[0]
+	minor := core[1]
+	patch := core[2]
+	if major == null or minor == null or patch == null {
 		return error(Error("semver: value out of range", kind: "ERANGE"))
 	}
 
 	return ok(Version(
-		major: core.values[0], minor: core.values[1], patch: core.values[2],
-		prerelease: prerelease, build: build
+		major: major, minor: minor, patch: patch, prerelease: prerelease, build: build
 	))
 }
 
@@ -142,12 +137,7 @@ fn split_first(text, separator &String) List[String] {
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar
 // values.
 fn all_digits(scalars &List[Int]) Bool {
-	if scalars.is_empty() { return false }
-
-	for scalar in scalars {
-		if scalar < 48 or scalar > 57 { return false }
-	}
-	return true
+	return not scalars.is_empty() and scalars.all(scalar => ascii_digit(scalar))
 }
 
 fn has_leading_zero(scalars &List[Int]) Bool {
@@ -156,12 +146,10 @@ fn has_leading_zero(scalars &List[Int]) Bool {
 
 // ASCII letters, digits and hyphen, at least one.
 fn valid_identifier(scalars &List[Int]) Bool {
-	if scalars.is_empty() { return false }
-
-	for scalar in scalars {
-		if not (ascii_alnum(scalar) or scalar == 45) { return false }
-	}
-	return true
+	return (
+		not scalars.is_empty()
+		and scalars.all(scalar => ascii_alnum(scalar) or scalar == 45)
+	)
 }
 
 // Numeric identifiers sort numerically and before alphanumeric ones; others sort

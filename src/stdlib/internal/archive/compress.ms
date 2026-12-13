@@ -2,10 +2,11 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 
-	ms_zlib_decode, ms_zlib_decoder_close, ms_zlib_decoder_inactive,
-	ms_zlib_decoder_new, ms_zlib_encode, ms_zlib_encoder_close,
-	ms_zlib_encoder_inactive, ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
+	ms_zlib_decode, ms_zlib_decoder_close, ms_zlib_decoder_free, ms_zlib_decoder_new,
+	ms_zlib_encode, ms_zlib_encoder_close, ms_zlib_encoder_free,
+	ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
 	ZLIB_DEFLATE, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC, ZlibDecoder as NativeDecoder,
 	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 )
@@ -22,7 +23,11 @@ fn limit_of(max_bytes UInt?) Int {
 }
 
 export type ZlibEncoder {
-	raw NativeEncoder
+	raw Ptr[NativeEncoder]?
+}
+
+fn move ZlibEncoder.drop() Void {
+	ms_zlib_encoder_free(self.raw)
 }
 
 fn move ZlibEncoder.close() Void! {
@@ -45,7 +50,7 @@ fn var ZlibEncoder.end() Bytes {
 }
 
 export fn zlib_encoder_inactive() ZlibEncoder {
-	return ZlibEncoder(raw: ms_zlib_encoder_inactive())
+	return ZlibEncoder(raw: null)
 }
 
 export fn zlib_encoder_new(format, level Int) ZlibEncoder! {
@@ -58,7 +63,11 @@ export fn zlib_compress(data &Bytes, format, level Int, max_bytes UInt?) Bytes! 
 }
 
 export type ZlibDecoder {
-	raw NativeDecoder
+	raw Ptr[NativeDecoder]?
+}
+
+fn move ZlibDecoder.drop() Void {
+	ms_zlib_decoder_free(self.raw)
 }
 
 fn move ZlibDecoder.close() Void! {
@@ -80,7 +89,7 @@ fn var ZlibDecoder.end() Bytes! {
 }
 
 export fn zlib_decoder_inactive() ZlibDecoder {
-	return ZlibDecoder(raw: ms_zlib_decoder_inactive())
+	return ZlibDecoder(raw: null)
 }
 
 export fn zlib_decoder_new(format Int, max_bytes UInt?) ZlibDecoder! {

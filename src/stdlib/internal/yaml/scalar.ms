@@ -1,15 +1,16 @@
-// Scalar syntax for the YAML parser: quoted strings, plain scalar classification, tags
-// and anchor names. Everything here works on text and returns text or a classification.
-
 import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
 	ascii_digit from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
-	Flow, advance, blank_trim_view, cur, flow_indicator, flow_invalid, flow_position,
-	peek, separates_colon, yaml_unsupported from "@std/internal/yaml/base.ms",
+	Context, Flow, advance, blank_trim_view, cur, flow_indicator, flow_invalid,
+	flow_position, peek, separates_colon,
+	yaml_unsupported from "@std/internal/yaml/base.ms",
 )
+
+// Scalar syntax for the YAML parser: quoted strings, plain scalar classification, tags
+// and anchor names. Everything here works on text and returns text or a classification.
 
 // How a plain scalar resolves under the core schema.
 export enum ScalarKind {
@@ -179,12 +180,7 @@ export fn byte_at_scalar(text &String, index UInt) UInt {
 }
 
 fn digit_text(text &String) Bool {
-	if text == "" { return false }
-
-	for code in text.scalar_values() {
-		if code < 48 or code > 57 { return false }
-	}
-	return true
+	return text != "" and text.scalar_values().all(code => code >= 48 and code <= 57)
 }
 
 fn spelled(text, lower, title, upper &String) Bool {
@@ -197,11 +193,6 @@ fn signed_rest(hold text &String) &String {
 		return text.view(1, text.length())
 	}
 	return text.view(0, text.length())
-}
-
-// An optionally signed run of digits.
-fn signed_digits(text &String) Bool {
-	return digit_text(signed_rest(text))
 }
 
 // Whether a first scalar can begin a number.
@@ -251,7 +242,9 @@ fn mantissa_number(text &String) Bool {
 fn decimal_number(clean &String) Bool {
 	exponent := clean.lower().split("e")
 	if exponent.length() > 2 { return false }
-	if exponent.length() == 2 and not signed_digits(exponent[1]) { return false }
+	if exponent.length() == 2 and not digit_text(signed_rest(exponent[1])) {
+		return false
+	}
 
 	return mantissa_number(exponent[0])
 }
@@ -498,4 +491,50 @@ export fn plain_leaf(var flow &Flow, key, pair Bool) String! {
 	if flow.delimited { return ok(fold_plain(text)) }
 
 	return ok(text)
+}
+
+export interface Build[V] {
+	fn null_value() V
+	// The value a plain scalar of this kind and spelling resolves to.
+	fn scalar(kind ScalarKind, text String) V
+	fn text(text String) V
+	fn array(items List[V]) V
+	fn object(entries Map[String, V]) V
+	// The mapping key a scalar node stands for; null for a collection.
+	fn key_text(value &V) String?
+	// The entries a `<<` merge of `value` brings in: those of the mapping, or of each
+	// mapping in the sequence, the first of a repeated key winning.
+	fn merge_source(line UInt, column Int, value &V) Map[String, V]!
+	// Number of containers and leaves in a value, excluding keys.
+	fn size(value &V) UInt
+	fn is_null(value &V) Bool
+}
+
+// The document being parsed: the line context, the value builder and the anchors
+// defined so far.
+export type Parser[V Clonable, B Build[V]] {
+	ctx Context
+	build B
+	anchors Map[String, V] = Map[String, V]()
+}
+
+// Records an anchor and the size of its value so aliases can be charged before they are
+// copied.
+export fn define_anchor[V Clonable, B Build[V]](
+	var p &Parser[V, B], name &String, value &V
+) Void {
+	p.anchors.add(name.clone(), value.clone())
+	p.ctx.sizes.add(name.clone(), p.build.size(value))
+}
+
+// Adds the entries a `<<` merge of `value` brings in to `target`, unless it has them.
+export fn merge_into[V Clonable, B Build[V]](
+	p &Parser[V, B], line UInt, column Int, var target &Map[String, V], value &V
+) Void! {
+	source := p.build.merge_source(line, column, value)?
+	for entry in source {
+		if not target.contains(entry.key) {
+			target.add(entry.key.clone(), entry.value.clone())
+		}
+	}
 }

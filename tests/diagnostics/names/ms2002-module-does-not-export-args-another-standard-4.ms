@@ -39,8 +39,8 @@ test "unselected" {
 	write_line("unselected")
 }
 // expect-error: MS2002 5:5-5:9 module does not export args; another standard module exports it, so replace this import with: import args from "@std/os/process.ms"
-// expect-error: MS3004 9:20 unknown argument data; parameters of write: value
 // expect-error: MS3003 9:14 missing argument value: String in call to write; add 'value: <String>'
+// expect-error: MS3004 9:20 unknown argument data; parameters of write: value
 // expect-error: MS2001 13:13 unknown binding args; add: import args from "@std/os/process.ms"
 // expect-fix: 1:1-1:1 "import args from \"@std/os/process.ms\"\n"
 // expect-error: MS3000 28:48 cause.message is not a function (it has type String); only functions and methods can be called, so remove the (...) or call a function instead

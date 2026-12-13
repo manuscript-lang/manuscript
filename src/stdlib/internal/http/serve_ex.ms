@@ -10,26 +10,24 @@ import (
 	msstd_serve_copy_str, msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
+	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
-	FastSpec, h1_format_fast_response from "@std/internal/http/h1_resp.ms",
+	FastSpec, h1_format_fast_response from "@std/internal/http/h1_parse.ms",
 	head_first_line, head_line, header_canonical_name, header_eq_ci_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
-	ServeSlots from "@std/internal/http/http.ms",
 	flush_h1_first, read_h1_body,
 	write_h1_body from "@std/internal/http/serve_h1_io.ms",
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
 	CONN_UNREAD_LEN, SLOT_DCACHE_BUF, SLOT_LEFTOVER, SLOT_METHOD, SLOT_OUT_BUF,
-	SLOT_PATH, SLOT_QUERY, SLOT_REQ_HDRS, ServeEx, body_allowed, box_from_addr,
-	method_name_from_code, refresh_dcache, serve_addr_to_int, slot_clone_headers,
-	slot_clone_str, status_to_error, swap_staged,
+	SLOT_PATH, SLOT_QUERY, SLOT_REQ_HDRS, ServeEx, ServeSlots, body_allowed,
+	box_from_addr, method_name_from_code, refresh_dcache, serve_addr_to_int,
+	slot_clone_headers, slot_clone_str, status_to_error, swap_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded,
+	NO_POS, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
@@ -179,7 +177,11 @@ export fn serve_exchange_close(addr Int) Void {
 
 		if hij.is_ok() {
 			hc := hij.get()
-			if hc != null { msstd_net_handle_close(hc) }
+
+			if hc != null {
+				h := NativeHandle(raw: hc)
+				msstd_net_handle_close(h.raw)
+			}
 		}
 	}
 }
@@ -262,7 +264,11 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	box.headers_sent = 1
 	box.response_complete = 1
 	box.deadline_ns = -1
-	return ok(msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address())))
+	return ok(
+		NativeHandle(
+			raw: msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address()))
+		)
+	)
 }
 
 export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
@@ -270,7 +276,10 @@ export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
 	rc := box.rt_conn
 	if rc == null { return ok(null) }
 
-	return msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
+	hc := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))?
+	if hc == null { return ok(null) }
+
+	return ok(NativeHandle(raw: hc))
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {
@@ -306,11 +315,11 @@ export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 		return error(resource_closed())
 	}
 	if box.is_h2 != 0 {
-		return read_h2_body(box_ptr, max_bytes != null, max_bytes or 0)
+		return read_h2_body(box_ptr, max_bytes)
 	}
 	if has_no_body(box) { return ok(null) }
 
-	return read_h1_body(box_ptr, max_bytes != null, max_bytes or 0)
+	return read_h1_body(box_ptr, max_bytes)
 }
 
 // The header limit of the exchange; a negative value means no limit.

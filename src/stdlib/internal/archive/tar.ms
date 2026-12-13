@@ -1,8 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
-	invalid_data from "@std/internal/runtime/errors.ms",
+	I64_MAX, NO_POS, invalid_data from "@std/internal/runtime/errors.ms",
 )
 
 export BLOCK UInt := 512
@@ -10,28 +9,71 @@ export NAME_FIELD UInt := 100
 export PREFIX_FIELD UInt := 155
 MAX_SPECIAL UInt := 1048576
 export MAX_USTAR_SIZE UInt := 8589934592
-export TAR_TYPE_REG_A := 0
-export TAR_TYPE_REG := 48
-TAR_TYPE_LINK := 49
-TAR_TYPE_SYMLINK := 50
-TAR_TYPE_CHAR := 51
-TAR_TYPE_BLK := 52
-export TAR_TYPE_DIR := 53
-TAR_TYPE_FIFO := 54
-TYPE_GNU_LONG_LINK := 75
-TYPE_GNU_LONG_NAME := 76
-TYPE_GNU_SPARSE := 83
-export TAR_TYPE_X_GLOBAL := 103
-export TYPE_X_HEADER := 120
-FORMAT_UNKNOWN := 0
-FORMAT_V7 := 1
-FORMAT_USTAR_PAX := 2
-FORMAT_STAR := 3
-FORMAT_GNU := 4
+
+// The kind of entry a header's type byte names.
+export enum TarType {
+	OldRegular
+	Regular
+	Link
+	Symlink
+	Char
+	Block
+	Dir
+	Fifo
+	GnuLongLink
+	GnuLongName
+	GnuSparse
+	PaxGlobal
+	PaxHeader
+	Other(flag Int)
+}
+
+// The type byte of a header.
+fn TarType.flag() Int {
+	return match self {
+		Other(flag) => flag
+		_ => tar_code_flag(self)
+	}
+}
+
+type TarCode {
+	flag Int
+	kind TarType
+}
+
+fn tar_code_flag(kind TarType) Int {
+	code := TAR_CODES.find(code => code.kind == kind)
+	if code == null { return 0 }
+
+	return code.flag
+}
+
+TAR_CODES := [
+	TarCode(0, TarType.OldRegular), TarCode(48, TarType.Regular),
+	TarCode(49, TarType.Link), TarCode(50, TarType.Symlink), TarCode(51, TarType.Char),
+	TarCode(52, TarType.Block), TarCode(53, TarType.Dir), TarCode(54, TarType.Fifo),
+	TarCode(75, TarType.GnuLongLink), TarCode(76, TarType.GnuLongName),
+	TarCode(83, TarType.GnuSparse), TarCode(103, TarType.PaxGlobal),
+	TarCode(120, TarType.PaxHeader)
+]
+
+export fn tar_type(flag Int) TarType {
+	code := TAR_CODES.find(code => code.flag == flag)
+	if code == null { return TarType.Other(flag) }
+
+	return code.kind
+}
+
+enum TarFormat {
+	V7
+	UstarPax
+	Star
+	Gnu
+}
 
 export type TarItem {
 	name Bytes
-	typeflag Int
+	kind TarType
 	start, length, size UInt
 	truncated Bool
 }
@@ -50,11 +92,19 @@ type PaxRecord {
 
 // The bytes of data after the header of `item`: none for links, devices and the like.
 fn body_size_of(item &TarItem) UInt {
-	return if is_header_only(item.typeflag) { 0 } else { item.size }
+	return if is_header_only(item.kind) { 0 } else { item.size }
 }
 
-fn is_header_only(typeflag Int) Bool {
-	return typeflag >= 49 and typeflag <= 54
+fn is_header_only(kind TarType) Bool {
+	return match kind {
+		Link => true
+		Symlink => true
+		Char => true
+		Block => true
+		Dir => true
+		Fifo => true
+		_ => false
+	}
 }
 
 export fn padding(size UInt) UInt {
@@ -167,28 +217,29 @@ fn checksums_match(data &Bytes, start UInt, expected Int) Bool {
 	return expected == unsigned_sum or expected == signed_sum
 }
 
-fn block_format(data &Bytes, start UInt) Int {
+// The format of the header block at `start`, or null when it is not a valid header.
+fn block_format(data &Bytes, start UInt) TarFormat? {
 	chk_res := parse_octal(data, start + 148, 8)
-	if chk_res.is_error() { return FORMAT_UNKNOWN }
+	if chk_res.is_error() { return null }
 
 	chk := chk_res.get_or(0)
-	if not checksums_match(data, start, chk) { return FORMAT_UNKNOWN }
+	if not checksums_match(data, start, chk) { return null }
 
 	ustar_pax := Bytes([117, 115, 116, 97, 114, 0])
 	star_trail := Bytes([116, 97, 114, 0])
 	ustar_gnu := Bytes([117, 115, 116, 97, 114, 32])
 	ver_gnu := Bytes([32, 0])
 	ustar := spans_ascii_eq(data, start + 257, ustar_pax)
-	if ustar and spans_ascii_eq(data, start + 508, star_trail) { return FORMAT_STAR }
-	if ustar { return FORMAT_USTAR_PAX }
+	if ustar and spans_ascii_eq(data, start + 508, star_trail) { return TarFormat.Star }
+	if ustar { return TarFormat.UstarPax }
 	if (
 		spans_ascii_eq(data, start + 257, ustar_gnu)
 		and spans_ascii_eq(data, start + 263, ver_gnu)
 	) {
-		return FORMAT_GNU
+		return TarFormat.Gnu
 	}
 
-	return FORMAT_V7
+	return TarFormat.V7
 }
 
 // Checks that each (offset, width) pair of `fields` holds a number.
@@ -201,15 +252,17 @@ fn check_numbers(data &Bytes, start UInt, fields &List[UInt]) Void! {
 	}
 }
 
-fn validate_fields(data &Bytes, start UInt, format Int) UInt! {
+fn validate_fields(data &Bytes, start UInt, format TarFormat) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	check_numbers(data, start, [100, 8, 108, 8, 116, 8, 136, 12])?
-	if size.to_uint64() == null { return error(invalid_data()) }
-	if format == FORMAT_V7 { return ok(size.to_uint64() or 0) }
+
+	bytes := size.to_uint64()
+	if bytes == null { return error(invalid_data()) }
+	if format == TarFormat.V7 { return ok(bytes) }
 
 	check_numbers(data, start, [329, 8, 337, 8])?
-	if format == FORMAT_STAR { check_numbers(data, start, [476, 12, 488, 12])? }
-	return ok(size.to_uint64() or 0)
+	if format == TarFormat.Star { check_numbers(data, start, [476, 12, 488, 12])? }
+	return ok(bytes)
 }
 
 fn times_ok(data &Bytes, start, width UInt) Bool {
@@ -217,14 +270,14 @@ fn times_ok(data &Bytes, start, width UInt) Bool {
 	return parse_numeric(data, start, width).is_ok()
 }
 
-fn header_prefix(data &Bytes, start UInt, format Int) Bytes {
-	if format == FORMAT_USTAR_PAX {
+fn header_prefix(data &Bytes, start UInt, format TarFormat) Bytes {
+	if format == TarFormat.UstarPax {
 		return parse_c_string(data, start + 345, PREFIX_FIELD)
 	}
-	if format == FORMAT_STAR { return parse_c_string(data, start + 345, 131) }
+	if format == TarFormat.Star { return parse_c_string(data, start + 345, 131) }
 
 	if (
-		format == FORMAT_GNU
+		format == TarFormat.Gnu
 		and not (times_ok(data, start + 345, 12) and times_ok(data, start + 357, 12))
 	) {
 		p := parse_c_string(data, start + 345, PREFIX_FIELD)
@@ -277,15 +330,15 @@ fn signed_magnitude(x UInt, negative Bool) Int! {
 }
 
 fn pax_valid_record(key, value &Bytes) Bool {
-	if key.is_empty() or key.index_of_byte(61) != null { return false }
+	if key.is_empty() or key.index_of_byte(b'=') != null { return false }
 
 	value_key := (
-		key == "path".to_bytes() or key == "linkpath".to_bytes()
-		or key == "uname".to_bytes() or key == "gname".to_bytes()
+		key == "path".view_bytes() or key == "linkpath".view_bytes()
+		or key == "uname".view_bytes() or key == "gname".view_bytes()
 	)
-	if value_key { return not value.index_of_byte(0) != null }
+	if value_key { return value.index_of_byte(0) == null }
 
-	return not key.index_of_byte(0) != null
+	return key.index_of_byte(0) == null
 }
 
 // Where a PAX record's `key=value` body lies in the extended header text, and where the
@@ -297,7 +350,7 @@ type PaxSpan {
 // Finds the record that starts at `s[at]`: a decimal length, a space, `key=value`, and
 // a newline, the length counting the whole record.
 fn pax_span(s &Bytes, at UInt) PaxSpan! {
-	space := s.index_of_byte(32, at) or s.length()
+	space := s.index_of_byte(b' ', at) or s.length()
 	if space >= s.length() { return error(invalid_data()) }
 
 	n := pax_length(s, at, space)?
@@ -305,10 +358,10 @@ fn pax_span(s &Bytes, at UInt) PaxSpan! {
 	rem := s.length() - at
 	body_len := n - (space_rel + 1)
 	if body_len == 0 or space_rel + 1 + body_len > rem { return error(invalid_data()) }
-	if s.get(space + body_len).to_int() != 10 { return error(invalid_data()) }
+	if s.get(space + body_len) != b'\n' { return error(invalid_data()) }
 
 	rec_end := space + body_len
-	eq := s.view(0, rec_end).index_of_byte(61, space + 1) or rec_end
+	eq := s.view(0, rec_end).index_of_byte(b'=', space + 1) or rec_end
 	if eq >= rec_end { return error(invalid_data()) }
 
 	return ok(PaxSpan(key_start: space + 1, eq: eq, value_end: rec_end, next: at + n))
@@ -328,11 +381,11 @@ fn pax_length(s &Bytes, at, space UInt) UInt! {
 // Whether the sparse-map record `key` is the one expected next: offsets and byte counts
 // alternate, and a value holds no comma.
 fn sparse_record_ok(key, value &Bytes, seen Int) Bool {
-	is_off := key == "GNU.sparse.offset".to_bytes()
+	is_off := key == "GNU.sparse.offset".view_bytes()
 	want_offset := seen % 2 == 0
 	if want_offset != is_off { return false }
 
-	return not value.index_of_byte(44) != null
+	return value.index_of_byte(b',') == null
 }
 
 fn parse_pax(s &Bytes) List[PaxRecord]! {
@@ -373,7 +426,7 @@ fn parse_pax_time(s &Bytes) Bool {
 	var dot = s.length()
 
 	for i in 0..s.length() {
-		if s.get(i).to_int() == 46 {
+		if s.get(i) == b'.' {
 			dot = i
 			break
 		}
@@ -433,7 +486,7 @@ fn merge_pax(var item &TarItem, records &List[PaxRecord]) Bool {
 		if rec.key.starts_with(sparse_prefix) { sparse = true }
 	}
 
-	if sparse { item.typeflag = TYPE_GNU_SPARSE }
+	if sparse { item.kind = TarType.GnuSparse }
 	return true
 }
 
@@ -455,15 +508,15 @@ fn place_data(data &Bytes, var r &TarReader, var item &TarItem, body_size UInt) 
 
 fn empty_tar_item() TarItem {
 	return TarItem(
-		name: Bytes([]), typeflag: 0, start: 0, length: 0, size: 0, truncated: false
+		name: Bytes([]), kind: TarType.OldRegular, start: 0, length: 0, size: 0,
+		truncated: false
 	)
 }
 
 // What the extended headers before an entry say about it.
 type Pending {
-	pax List[PaxRecord]
-	have_pax, has_long_name Bool
-	long_name Bytes
+	pax List[PaxRecord]?
+	long_name Bytes?
 }
 
 // The start of the next header block, or nothing at the end of the archive; the end is
@@ -493,11 +546,11 @@ fn check_end_marker(data &Bytes, var r &TarReader) Void! {
 }
 
 // The entry a header block describes, before extended headers adjust it.
-fn header_item(data &Bytes, hdr_start UInt, format Int, size UInt) TarItem {
+fn header_item(data &Bytes, hdr_start UInt, format TarFormat, size UInt) TarItem {
 	prefix := header_prefix(data, hdr_start, format)
 	short_name := parse_c_string(data, hdr_start, NAME_FIELD)
 	var item = empty_tar_item()
-	item.typeflag = data.get(hdr_start + 156).to_int()
+	item.kind = tar_type(data.get(hdr_start + 156).to_int())
 	item.size = size
 
 	if prefix.is_empty() {
@@ -508,7 +561,7 @@ fn header_item(data &Bytes, hdr_start UInt, format Int, size UInt) TarItem {
 	var b = BytesBuilder()
 	b.reserve(prefix.length() + 1 + short_name.length())
 	b.append_bytes(prefix)
-	b.append(47)
+	b.append(b'/')
 	b.append_bytes(short_name)
 	item.name = b.build()
 	return item
@@ -531,10 +584,10 @@ fn read_pax(
 	var pending &Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
-	pending.pax = parse_pax(data.view(bstart, bstart + declared).clone())?
-	pending.have_pax = item.typeflag == TYPE_X_HEADER
-	if item.typeflag != TAR_TYPE_X_GLOBAL { return ok(false) }
-	if not merge_pax(item, pending.pax) { return error(invalid_data()) }
+	records := parse_pax(data.view(bstart, bstart + declared).clone())?
+	pending.pax = if item.kind == TarType.PaxHeader { records.clone() } else { null }
+	if item.kind != TarType.PaxGlobal { return ok(false) }
+	if not merge_pax(item, records) { return error(invalid_data()) }
 
 	item.size = 0
 	item.start = r.pos
@@ -548,44 +601,43 @@ fn read_long(
 	data &Bytes, var r &TarReader, item &TarItem, declared UInt, var pending &Pending
 ) Void! {
 	bstart := special_body(data, r, declared)?
-	if item.typeflag != TYPE_GNU_LONG_NAME { return ok() }
+	if item.kind != TarType.GnuLongName { return ok() }
 
 	parsed_long := parse_c_string(data, bstart, declared)
 	if parsed_long.is_empty() { return ok() }
 
 	pending.long_name = parsed_long
-	pending.has_long_name = true
 }
 
-// Whether `typeflag` marks a PAX extended header.
-fn is_pax_header(typeflag Int) Bool {
-	return typeflag == TYPE_X_HEADER or typeflag == TAR_TYPE_X_GLOBAL
+// Whether `kind` marks a PAX extended header.
+fn is_pax_header(kind TarType) Bool {
+	return kind == TarType.PaxHeader or kind == TarType.PaxGlobal
 }
 
 // The type of an old-style entry: a directory when its name ends in a slash, else a
 // regular file.
-fn old_style_type(name &Bytes) Int {
-	if name.is_empty() or name.get(name.length() - 1).to_int() != 47 {
-		return TAR_TYPE_REG
+fn old_style_type(name &Bytes) TarType {
+	if name.is_empty() or name.get(name.length() - 1) != b'/' {
+		return TarType.Regular
 	}
-	return TAR_TYPE_DIR
+	return TarType.Dir
 }
 
 // Applies what the extended headers said to the entry that follows them, and places its
 // data.
 fn finish_item(
-	data &Bytes, var r &TarReader, var item &TarItem, format Int, pending &Pending
+	data &Bytes, var r &TarReader, var item &TarItem, format TarFormat, pending &Pending
 ) Void! {
-	old_sparse := item.typeflag == TYPE_GNU_SPARSE
-	if pending.have_pax and not merge_pax(item, pending.pax) {
-		return error(invalid_data())
-	}
+	old_sparse := item.kind == TarType.GnuSparse
+	records := pending.pax
+	if records != null and not merge_pax(item, records) { return error(invalid_data()) }
 
-	if pending.has_long_name { item.name = pending.long_name.clone() }
-	if item.typeflag == TAR_TYPE_REG_A { item.typeflag = old_style_type(item.name) }
+	long_name := pending.long_name
+	if long_name != null { item.name = long_name.clone() }
+	if item.kind == TarType.OldRegular { item.kind = old_style_type(item.name) }
 
 	body_size := body_size_of(item)
-	if old_sparse and format != FORMAT_GNU {
+	if old_sparse and format != TarFormat.Gnu {
 		return error(invalid_data())
 	}
 
@@ -599,14 +651,14 @@ fn read_entry(
 	data &Bytes, var r &TarReader, hdr_start UInt, var pending &Pending
 ) TarItem?! {
 	format := block_format(data, hdr_start)
-	if format == FORMAT_UNKNOWN { return error(invalid_data()) }
+	if format == null { return error(invalid_data()) }
 
 	size := validate_fields(data, hdr_start, format)?
 	var item = header_item(data, hdr_start, format, size)
 	declared := body_size_of(item)
 	r.pad = padding(declared)
 
-	if is_pax_header(item.typeflag) or is_long_header(item.typeflag) {
+	if is_pax_header(item.kind) or is_long_header(item.kind) {
 		if read_extended(data, r, item, declared, pending)? { return ok(item) }
 		return ok(null)
 	}
@@ -615,9 +667,9 @@ fn read_entry(
 	return ok(item)
 }
 
-// Whether `typeflag` marks a GNU long name or long link entry.
-fn is_long_header(typeflag Int) Bool {
-	return typeflag == TYPE_GNU_LONG_NAME or typeflag == TYPE_GNU_LONG_LINK
+// Whether `kind` marks a GNU long name or long link entry.
+fn is_long_header(kind TarType) Bool {
+	return kind == TarType.GnuLongName or kind == TarType.GnuLongLink
 }
 
 // Reads a PAX or GNU long entry; returns whether it is a global header, which is an
@@ -626,7 +678,7 @@ fn read_extended(
 	data &Bytes, var r &TarReader, var item &TarItem, declared UInt,
 	var pending &Pending
 ) Bool! {
-	if is_long_header(item.typeflag) {
+	if is_long_header(item.kind) {
 		read_long(data, r, item, declared, pending)?
 		return ok(false)
 	}
@@ -635,9 +687,7 @@ fn read_extended(
 }
 
 export fn tar_next(data &Bytes, var r &TarReader) TarItem?! {
-	var pending = Pending(
-		pax: [], have_pax: false, has_long_name: false, long_name: Bytes([])
-	)
+	var pending = Pending()
 
 	while true {
 		hdr_start := next_header(data, r)?

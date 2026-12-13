@@ -1,6 +1,7 @@
 /* @std/fs natives on libuv: path operations and whole-file reads and writes, run on the blocking pool. */
 #define _POSIX_C_SOURCE 200809L
 #include "abi/abi.h"
+#include "base/cstr.h"
 #include "runtime/std/fs_shared.h"
 
 void ms_fs_job_free(FsJob *j) {
@@ -8,13 +9,13 @@ void ms_fs_job_free(FsJob *j) {
   ms_strbuild_free(&j->text);
   ms_bytes_free(&j->data);
 }
-static bool fs_open_path(FsJob *j, MsSpan p, MsOsText *out) {
+static bool fs_open_path(FsJob *j, MsSpan p, MsStackCStr *out) {
   size_t at = 0;
   if (p.len == 0 || ms_span_find(p, ms_span_of((const uint8_t *)"\0", 1), &at)) {
     ms_fail_status(&j->fail, MS_STATUS_INVALID_INPUT);
     return false;
   }
-  *out = ms_os_text_new(p);
+  (void)ms_stack_cstr_init(out, p);
   return true;
 }
 static void fs_job_fail(FsJob *j, int code, const char *op, MsSpan p) {
@@ -78,7 +79,7 @@ uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsErr *err) {
 
 void ms_fs_path_job(void *data) {
   FsJob *j = data;
-  MsOsText p1;
+  MsStackCStr p1;
   if (!fs_open_path(j, j->path, &p1)) return;
   uv_fs_t r;
   int code = 0;
@@ -101,9 +102,9 @@ void ms_fs_path_job(void *data) {
     case J_RENAME:
     case J_LINK:
     case J_SYMLINK: {
-      MsOsText p2;
+      MsStackCStr p2;
       if (!fs_open_path(j, j->other, &p2)) {
-        ms_os_text_free(&p1);
+        ms_stack_cstr_free(&p1);
         return;
       }
       pair = true;
@@ -118,7 +119,7 @@ void ms_fs_path_job(void *data) {
         swapped = true;
         code = ms_sys_fs_symlink(p2.ptr, p1.ptr);
       }
-      ms_os_text_free(&p2);
+      ms_stack_cstr_free(&p2);
       break;
     }
     case J_CHMOD:
@@ -215,7 +216,7 @@ void ms_fs_path_job(void *data) {
     }
     default: bad = true; break;
   }
-  ms_os_text_free(&p1);
+  ms_stack_cstr_free(&p1);
   if (bad) {
     ms_fail_status(&j->fail, MS_STATUS_INVALID_INPUT);
     return;
@@ -367,10 +368,10 @@ void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *s
   ms_free(buf);
 }
 static bool open_fd_checked(FsJob *j, int flags, uv_file *fd, uv_stat_t *st, bool *have_st, bool only_regular) {
-  MsOsText p;
+  MsStackCStr p;
   if (!fs_open_path(j, j->path, &p)) return false;
   const int opened = uv_open_fd(p.ptr, flags | UV_FS_O_NONBLOCK, 0600);
-  ms_os_text_free(&p);
+  ms_stack_cstr_free(&p);
   if (only_regular && opened == UV_ENXIO) {
     j->not_regular = true;
     return false;

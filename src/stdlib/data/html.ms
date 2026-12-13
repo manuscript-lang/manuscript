@@ -1,23 +1,18 @@
 import (
-	IM_AFTER_AFTER_BODY, IM_AFTER_AFTER_FRAMESET, IM_AFTER_BODY, IM_AFTER_FRAMESET,
-	IM_AFTER_HEAD, IM_BEFORE_HEAD, IM_BEFORE_HTML, IM_INITIAL, IM_IN_BODY,
-	IM_IN_CAPTION, IM_IN_CELL, IM_IN_COLUMN_GROUP, IM_IN_FRAMESET, IM_IN_HEAD,
-	IM_IN_ROW, IM_IN_SELECT, IM_IN_SELECT_IN_TABLE, IM_IN_TABLE, IM_IN_TABLE_BODY,
-	IM_IN_TEMPLATE, IM_TEXT, K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_HTML, NS_MATH,
-	NS_SVG, T_ERROR, T_SELF_CLOSING, T_START from "@std/internal/html/consts.ms",
 	decode_references, escape_text from "@std/internal/html/entities.ms",
-	in_foreign_content, parse_foreign_content from "@std/internal/html/foreign.ms",
 	in_body_im, text_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	after_after_body_im, after_after_frameset_im, after_body_im, after_frameset_im,
-	in_frameset_im, in_select_im, in_select_in_table_im,
-	in_template_im from "@std/internal/html/im_misc.ms",
-	after_head_im, before_head_im, before_html_im,
-	initial_im from "@std/internal/html/im_start.ms",
+	after_head_im, before_head_im, before_html_im, in_frameset_im, in_select_im,
+	in_select_in_table_im, in_template_im,
+	initial_im from "@std/internal/html/im_misc.ms",
 	in_caption_im, in_cell_im, in_column_group_im, in_row_im, in_table_body_im,
 	in_table_im from "@std/internal/html/im_table.ms",
 	NONE, Parser, oe_top, tag_name from "@std/internal/html/parser.ms",
+	InsertionMode, K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
+	T_ERROR, T_SELF_CLOSING, T_START from "@std/internal/html/text.ms",
 	load_token, next_token from "@std/internal/html/token.ms",
+	in_foreign_content, parse_foreign_content from "@std/internal/html/tree.ms",
 )
 
 /*
@@ -105,55 +100,33 @@ export fn unescape(text &String) String {
 	return decode_references(text, false, true)
 }
 
-// Runs the start-of-document and in-body modes.
-fn run_early_im(var p &Parser, im Int) Bool {
-	if im == IM_IN_BODY { return in_body_im(p) }
-	if im == IM_INITIAL { return initial_im(p) }
-	if im == IM_BEFORE_HTML { return before_html_im(p) }
-	if im == IM_BEFORE_HEAD { return before_head_im(p) }
-	if im == IM_IN_HEAD { return in_head_im(p) }
-	if im == IM_AFTER_HEAD { return after_head_im(p) }
-
-	return text_im(p)
-}
-
-// Runs the table modes.
-fn run_table_im(var p &Parser, im Int) Bool {
-	if im == IM_IN_TABLE { return in_table_im(p) }
-	if im == IM_IN_CAPTION { return in_caption_im(p) }
-	if im == IM_IN_COLUMN_GROUP { return in_column_group_im(p) }
-	if im == IM_IN_TABLE_BODY { return in_table_body_im(p) }
-	if im == IM_IN_ROW { return in_row_im(p) }
-
-	return in_cell_im(p)
-}
-
-// Runs the select, template and after-body modes.
-fn run_select_im(var p &Parser, im Int) Bool {
-	if im == IM_IN_SELECT { return in_select_im(p) }
-	if im == IM_IN_SELECT_IN_TABLE { return in_select_in_table_im(p) }
-	if im == IM_IN_TEMPLATE { return in_template_im(p) }
-
-	return after_body_im(p)
-}
-
-// Runs the frameset modes; an ignored mode consumes the token.
-fn run_frameset_im(var p &Parser, im Int) Bool {
-	if im == IM_IN_FRAMESET { return in_frameset_im(p) }
-	if im == IM_AFTER_FRAMESET { return after_frameset_im(p) }
-	if im == IM_AFTER_AFTER_BODY { return after_after_body_im(p) }
-	if im == IM_AFTER_AFTER_FRAMESET { return after_after_frameset_im(p) }
-
-	return true
-}
-
-// Runs insertion mode `im` on the current token, in groups of modes by number.
-fn run_im(var p &Parser, im Int) Bool {
-	if im <= IM_TEXT { return run_early_im(p, im) }
-	if im <= IM_IN_CELL { return run_table_im(p, im) }
-	if im <= IM_AFTER_BODY { return run_select_im(p, im) }
-
-	return run_frameset_im(p, im)
+// Runs insertion mode `im` on the current token; an ignored mode consumes the token.
+// ms: allow MSL141 one flat arm per insertion mode, a dispatch table
+fn run_im(var p &Parser, im InsertionMode) Bool {
+	return match im {
+		Initial => initial_im(p)
+		BeforeHtml => before_html_im(p)
+		BeforeHead => before_head_im(p)
+		InHead => in_head_im(p)
+		AfterHead => after_head_im(p)
+		InBody => in_body_im(p)
+		Text => text_im(p)
+		InTable => in_table_im(p)
+		InCaption => in_caption_im(p)
+		InColumnGroup => in_column_group_im(p)
+		InTableBody => in_table_body_im(p)
+		InRow => in_row_im(p)
+		InCell => in_cell_im(p)
+		InSelect => in_select_im(p)
+		InSelectInTable => in_select_in_table_im(p)
+		InTemplate => in_template_im(p)
+		AfterBody => after_body_im(p)
+		InFrameset => in_frameset_im(p)
+		AfterFrameset => after_frameset_im(p)
+		AfterAfterBody => after_after_body_im(p)
+		AfterAfterFrameset => after_after_frameset_im(p)
+		IgnoreRemaining => true
+	}
 }
 
 // Parses a token the document implies, such as the `html` start tag, then restores the
@@ -332,16 +305,17 @@ fn service(var p &Parser, consumed Bool) Bool {
 	var done = consumed
 
 	while true {
+		delegated := p.delegate_im
+
 		if p.implied_ty != T_ERROR {
 			ty := p.implied_ty
 			atom := p.implied_atom
 			p.implied_ty = T_ERROR
 			parse_implied_token(p, ty, atom)
 			done = false
-		} else if p.delegate_im >= 0 {
-			im := p.delegate_im
-			p.delegate_im = -1
-			done = run_im(p, im)
+		} else if delegated != null {
+			p.delegate_im = null
+			done = run_im(p, delegated)
 		} else {
 			return done
 		}

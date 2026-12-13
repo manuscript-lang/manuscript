@@ -1,8 +1,6 @@
 /* compiler/check/bodies.c: walking declarations and statements, and the locals in scope. */
-#include "compiler/check/body.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/walk.h"
 
 static MsName intern_s(const Body *body, const char *text) {
@@ -60,10 +58,24 @@ MsLocal *body_declare(Body *body, MsName name, MsTy ty, MsRefKind kind, bool is_
   ty = ms_ty_unref(&body->program->types, ty); /* a name bound to a stored borrow reads the value behind it */
   ms_local_record_list_push(&body->program->bindings,
                             (MsLocalRecord){.module = body->module, .name = name, .ty = ty, .pos = pos});
-  MsLocal local = {.name = name, .ty = ty, .kind = kind, .is_var = is_var, .site = site};
+  MsLocal local = {.name = name, .ty = ty, .kind = kind, .is_var = is_var, .site = site, .decl = pos, .depth = body->depth};
   local.id = kind == MS_REF_LOCAL ? body->next_local++ : 0;
   body_push_local(body, local);
-  return ms_local_list_last(&body->locals);
+  MsLocal *placed = ms_local_list_last(&body->locals);
+  if (!body->quiet && body->const_depth == 0 && ms_check_is_user_module(body->program, body->module)) {
+    const MsSpan text = ms_names_span(body->program->names, name);
+    if (!ms_span_is_text(text, "_") && !ms_span_is_text(text, "self")) {
+      for (uint32_t at = placed->shadowed; at != 0; at = body->locals.ptr[at - 1].shadowed) {
+        if (!body->locals.ptr[at - 1].rejected && body->locals.ptr[at - 1].depth < body->depth) {
+          ms_check_reportf(body->program, body->module, pos, MS_CODE(3000, 4),
+                           "binding %S shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'",
+                           text);
+          break;
+        }
+      }
+    }
+  }
+  return placed;
 }
 
 const MsLocal *body_find_any_local(const Body *body, MsName name) {
@@ -114,6 +126,25 @@ static MsTy element_type(Body *body, MsTy iterable, MsTy *stream_result) {
     if (element != MS_TY_NONE) *stream_result = raw;
   }
   ms_method_match_list_free(&found);
+  if (element == MS_TY_NONE) {
+    MsMethodMatchList iters = {0};
+    ms_check_find_method(body->program, iterable, intern_s(body, "iterate"), &iters);
+    if (iters.len != 0 && ms_ty_kind(types, iters.ptr[0].ty) == MS_TY_FUNCTION &&
+        ms_ty_param_count(types, iters.ptr[0].ty) == 0) {
+      const MsTy iter_ty = ms_ty_unref(types, ms_ty_result(types, iters.ptr[0].ty));
+      MsMethodMatchList nexts = {0};
+      ms_check_find_method(body->program, iter_ty, intern_s(body, "next"), &nexts);
+      if (nexts.len != 0) {
+        MsTy res = ms_ty_result(types, nexts.ptr[0].ty), raw = MS_TY_NONE;
+        const MsTy ok = ms_ty_unwrap_result(types, res);
+        if (ok != MS_TY_NONE) { raw = res; res = ok; }
+        element = ms_ty_unwrap_nullable(types, res);
+        if (element != MS_TY_NONE) *stream_result = raw;
+      }
+      ms_method_match_list_free(&nexts);
+    }
+    ms_method_match_list_free(&iters);
+  }
   return element;
 }
 
@@ -279,11 +310,61 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
       ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CODE(3000, 12),
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
     }
+    MsExpr *ctr = NULL, *key = NULL;
+    if (ms_expr_index(stmt->u.assign.target, &ctr, &key)) {
+      const MsTyTable *types = &body->program->types;
+      const MsTy ctr_ty = ms_facts_type(body->facts, ctr->id);
+      const bool builtin_idx = ms_ty_is(types, ctr_ty, MS_BUILTIN_List) || ms_ty_is(types, ctr_ty, MS_BUILTIN_Map) ||
+                               ms_ty_is(types, ctr_ty, MS_BUILTIN_Bytes) || body_c_array_info(body, ctr_ty, NULL, NULL) ||
+                               body_is_c_memory(body, ctr_ty);
+      if (ctr_ty != MS_TY_NONE && !ms_ty_is_invalid(types, ctr_ty) && !builtin_idx) {
+        MsMethodMatchList found = {0};
+        ms_check_find_method(body->program, ctr_ty, intern_s(body, "set"), &found);
+        bool ok = false;
+        if (found.len == 1 && ms_ty_kind(types, found.ptr[0].ty) == MS_TY_FUNCTION &&
+            ms_ty_param_count(types, found.ptr[0].ty) == 2) {
+          const MsMethod *src = found.ptr[0].entry != NULL
+                                    ? found.ptr[0].entry->source
+                                    : (found.ptr[0].operation != NULL
+                                           ? ms_check_operation_declaration(body->program, ctr_ty, found.ptr[0].operation)
+                                           : NULL);
+          ok = src != NULL && src->mutating;
+          if (ok && target == MS_TY_NONE) target = ms_ty_params(types, found.ptr[0].ty)[1].ty;
+        }
+        ms_method_match_list_free(&found);
+        if (!ok && !body->quiet) {
+          ms_check_reportf(body->program, body->module, stmt->u.assign.target->pos, MS_CHECK_TYPE,
+                           "cannot assign by index on %T; implement IndexedSet with 'var fn set(key K, value V) Void'",
+                           ctr_ty);
+        }
+      }
+    }
   } else {
-    const MsLocal *local = body_find_local(body, stmt->u.assign.name);
+    const MsName name = stmt->u.assign.name;
+    const MsLocal *local = body_find_any_local(body, name);
     if (local != NULL) {
-      target = local->ty;
-      body_set_ref(body, stmt->id, body_local_ref(body, local));
+      if (!local->is_var && !body->quiet) {
+        MsVarFix fix = {0};
+        const bool has_fix = ms_var_fix(body->source, local->decl, &fix);
+        ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE(3060, 0),
+                         "cannot assign immutable binding %N; declare it with 'var %N = ...' instead of '%N := ...'",
+                         name, name, name);
+        if (has_fix) ms_check_attach_fix(body->program, fix.pos, fix.end, fix.replacement);
+      }
+      if (!local->rejected) {
+        target = local->ty;
+        body_set_ref(body, stmt->id, body_local_ref(body, local));
+      }
+    } else if (!body->quiet) {
+      const MsSymbolId *id = ms_scope_get(&body->program->modules.ptr[body->module].scope, name);
+      if (id == NULL) id = ms_scope_get(&body->program->modules.ptr[body->module].imports, name);
+      if (id != NULL && *id != 0) {
+        ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                         "cannot assign to %s %N; assignment targets are 'var' bindings and type fields",
+                         ms_symbol_description(body->module, &body->program->symbols.ptr[*id]), name);
+      } else {
+        body_report_unknown_binding(body, stmt->pos, name, false);
+      }
     }
   }
   body_set_type(body, stmt->id, target);
@@ -307,7 +388,9 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
                        cond);
     }
     if (opt != MS_TY_NONE) body_report_if_unwrap(body, stmt);
+    body->depth++;
     bind_pattern_from(body, stmt->u.branch.binding, payload, stmt->u.branch.is_mutable, NULL);
+    body->depth--;
   }
   const size_t narrow = body_narrow_mark(body);
   const bool plain = stmt->u.branch.binding == NULL;
@@ -340,7 +423,9 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
     body_check_for_stream(body, stmt->pos, stream_result);
   }
   const size_t mark = body_scope_mark(body);
+  body->depth++;
   const MsLocal *local = body_declare(body, stmt->u.each.name, element, MS_REF_LOCAL, false, stmt->id, stmt->pos);
+  body->depth--;
   body_set_ref(body, stmt->id, body_local_ref(body, local));
   body_set_type(body, stmt->id, element);
   body_block(body, stmt->u.each.body);
@@ -356,6 +441,12 @@ static bool uninferred_call(const Body *body, const MsExpr *expr) {
     if (ms_ty_has_invalid(&body->program->types, call->type_args[i])) return true;
   }
   return false;
+}
+
+static bool result_is_unit(const MsTyTable *types, MsTy ty) {
+  if (ms_ty_is(types, ty, MS_BUILTIN_Void)) return true;
+  const MsTy ok = ms_ty_unwrap_result(types, ty);
+  return ok != MS_TY_NONE && ms_ty_is(types, ok, MS_BUILTIN_Void);
 }
 
 static void statement(Body *body, const MsStmt *stmt) {
@@ -380,6 +471,12 @@ static void statement(Body *body, const MsStmt *stmt) {
       if (settles && uninferred_call(body, body->returned_expr)) (void)body_expr(body, body->returned_expr, returned);
       body->returned_expr = body->returned == MS_TY_NONE || settles ? stmt->u.expr : body->returned_expr;
       body->returned = body->returned == MS_TY_NONE || settles ? returned : body->returned;
+    } else if (!body->quiet && body->result != MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, body->result) &&
+               !result_is_unit(&body->program->types, body->result)) {
+      const bool is_res = ms_ty_unwrap_result(&body->program->types, body->result) != MS_TY_NONE;
+      ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                       "bare return requires Void or Void!; this function returns %T, so write %s", body->result,
+                       is_res ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
     }
     break;
   case MS_S_IF: stmt_if(body, stmt); break;
@@ -402,7 +499,9 @@ void body_statements(Body *body, MsStmts stmts) {
 
 void body_block(Body *body, MsStmts stmts) {
   const size_t mark = body_scope_mark(body), narrow = body_narrow_mark(body);
+  body->depth++;
   body_statements(body, stmts);
+  body->depth--;
   body_scope_reset(body, mark);
   body_narrow_reset(body, narrow);
 }
@@ -454,19 +553,22 @@ static const MsSymbol *symbol_of(Body *body, const MsDecl *decl) {
 
 static void function_decl(Body *body, const MsSymbol *symbol) {
   const MsFunc *func = &symbol->decl->u.fn;
-  const size_t mark = body->resolver.names.len;
+  const size_t mark = body->resolver.names.len, scope = body_scope_mark(body), narrow = body_narrow_mark(body);
   resolver_enter_symbol(&body->resolver, symbol);
   body->result = ms_ty_result(&body->program->types, symbol->ty);
   declare_params(body, func->params, symbol->ty, 0);
-  body_block(body, func->body);
+  body_statements(body, func->body);
+  body_scope_reset(body, scope);
+  body_narrow_reset(body, narrow);
   body->facts->local_counts[symbol->decl->id] = body->next_local;
+  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, func, symbol->decl->pos, body->result);
   resolver_leave(body, mark);
 }
 
 static void method_decl(Body *body, const MsMethod *method) {
   const MsMethodEntry *entry = ms_check_method_at(body->program, body->module, method->id);
   if (entry == NULL) return;
-  const size_t mark = body->resolver.names.len;
+  const size_t mark = body->resolver.names.len, scope = body_scope_mark(body), narrow = body_narrow_mark(body);
   for (size_t i = 0; i < entry->variables.len; i++) {
     ms_name_list_push(&body->resolver.names, ms_ty_row(&body->program->types, entry->variables.ptr[i])->name);
     ms_ty_list_push(&body->resolver.types, entry->variables.ptr[i]);
@@ -476,8 +578,11 @@ static void method_decl(Body *body, const MsMethod *method) {
   body->result = ms_ty_result(&body->program->types, entry->ty);
   (void)body_declare(body, intern_s(body, "self"), entry->receiver, MS_REF_PARAM, method->mutating, method->id, method->pos);
   declare_params(body, method->func.params, entry->ty, 1);
-  body_block(body, method->func.body);
+  body_statements(body, method->func.body);
+  body_scope_reset(body, scope);
+  body_narrow_reset(body, narrow);
   body->facts->local_counts[method->id] = body->next_local;
+  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, &method->func, method->pos, body->result);
   body->resolver.self = MS_TY_NONE;
   body->self_ty = MS_TY_NONE;
   resolver_leave(body, mark);
@@ -670,12 +775,133 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;
-  const size_t before_names = program->diagnostics.len;
-  ms_check_names_body(program, module, decl, method);
-  ms_check_defer(program, before_names);
   if (method != NULL) method_decl(&body, method);
   else declaration(&body, decl);
   body_scope_reset(&body, 0);
   ms_facts_finish(&info->facts);
   body_free(&body);
+}
+
+/* ---- statement fallthrough flow (formerly body_flow.c) ---- */
+
+typedef struct ExprFlow { bool no_return, breaks, unsure; } ExprFlow;
+typedef struct FallCtx { const MsCheckProgram *program; const MsFacts *facts; } FallCtx;
+
+static ExprFlow expr_flow(const FallCtx *ctx, const MsExpr *expr);
+static MsFlow stmt_flow(const FallCtx *ctx, const MsStmt *stmt);
+
+static ExprFlow either_flow(ExprFlow a, ExprFlow b) {
+  return (ExprFlow){.no_return = a.no_return || b.no_return, .breaks = a.breaks || b.breaks, .unsure = a.unsure};
+}
+
+static MsFlow block_flow(const FallCtx *ctx, MsStmts body) {
+  MsFlow flow = {.falls = true};
+  for (uint32_t i = 0; i < body.len && flow.falls; i++) {
+    const MsFlow next = stmt_flow(ctx, body.ptr[i]);
+    flow = (MsFlow){.falls = next.falls, .breaks = flow.breaks || next.breaks, .unsure = next.falls && (flow.unsure || next.unsure)};
+  }
+  return flow;
+}
+
+static MsFlow join_flow(MsFlow a, MsFlow b) {
+  const bool sure = (a.falls && !a.unsure) || (b.falls && !b.unsure);
+  return (MsFlow){.falls = a.falls || b.falls, .breaks = a.breaks || b.breaks, .unsure = !sure && (a.falls || b.falls)};
+}
+
+static ExprFlow expr_flow(const FallCtx *ctx, const MsExpr *expr) {
+  const MsTy ty = ms_facts_type(ctx->facts, expr->id);
+  ExprFlow flow = {.no_return = ty != MS_TY_NONE && ms_ty_is(&ctx->program->types, ty, MS_BUILTIN_Never)};
+  switch ((MsExprKind)expr->kind) {
+  case MS_E_TEXT:
+    for (uint32_t i = 0; i < expr->u.text.len; i++) if (expr->u.text.ptr[i].expr != NULL) flow = either_flow(flow, expr_flow(ctx, expr->u.text.ptr[i].expr));
+    break;
+  case MS_E_MEMBER: flow = either_flow(flow, expr_flow(ctx, expr->u.member.left)); break;
+  case MS_E_APPLY: flow = either_flow(flow, expr_flow(ctx, expr->u.apply.left)); break;
+  case MS_E_INDEX: flow = either_flow(flow, either_flow(expr_flow(ctx, expr->u.bin.left), expr_flow(ctx, expr->u.bin.right))); break;
+  case MS_E_PROBE: case MS_E_UNARY: flow = either_flow(flow, expr_flow(ctx, expr->u.bin.left)); break;
+  case MS_E_LIST:
+    for (uint32_t i = 0; i < expr->u.list.len; i++) flow = either_flow(flow, expr_flow(ctx, expr->u.list.ptr[i]));
+    break;
+  case MS_E_MAP:
+    for (uint32_t i = 0; i < expr->u.map.len; i++) flow = either_flow(flow, either_flow(expr_flow(ctx, expr->u.map.ptr[i].key), expr_flow(ctx, expr->u.map.ptr[i].value)));
+    break;
+  case MS_E_BINARY: {
+    const bool logical = expr->op == MS_B_AND || expr->op == MS_B_OR;
+    const ExprFlow left = expr_flow(ctx, expr->u.bin.left), right = expr_flow(ctx, expr->u.bin.right);
+    flow.no_return = flow.no_return || left.no_return || (!logical && right.no_return);
+    flow.breaks = flow.breaks || left.breaks || right.breaks;
+    break;
+  }
+  case MS_E_CALL: {
+    const MsRef *callee = ty == MS_TY_NONE ? ms_facts_ref(ctx->facts, expr->u.call.callee->id) : NULL;
+    flow = either_flow(flow, expr_flow(ctx, expr->u.call.callee));
+    for (uint32_t i = 0; i < expr->u.call.args.len; i++) flow = either_flow(flow, expr_flow(ctx, expr->u.call.args.ptr[i].value));
+    flow.unsure = !flow.no_return && callee != NULL && callee->kind != MS_REF_NONE;
+    break;
+  }
+  case MS_E_MATCH: {
+    const ExprFlow scrut = expr_flow(ctx, expr->u.match.scrutinee);
+    MsFlow arms = {0};
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      const MsArm *arm = expr->u.match.arms.ptr[i];
+      MsFlow path = block_flow(ctx, arm->body);
+      if (arm->value != NULL && path.falls) {
+        const ExprFlow val = expr_flow(ctx, arm->value);
+        path = (MsFlow){.falls = !val.no_return, .breaks = path.breaks || val.breaks, .unsure = !val.no_return && (path.unsure || val.unsure)};
+      }
+      arms = join_flow(arms, path);
+    }
+    flow = (ExprFlow){.no_return = scrut.no_return || !arms.falls, .breaks = scrut.breaks || (!scrut.no_return && arms.breaks), .unsure = !scrut.no_return && arms.unsure};
+    break;
+  }
+  case MS_E_NUMBER: case MS_E_BOOL: case MS_E_VOID: case MS_E_NAME: case MS_E_LAMBDA: break;
+  }
+  return flow;
+}
+
+static MsFlow value_flow(ExprFlow flow) { return (MsFlow){.falls = !flow.no_return, .breaks = flow.breaks}; }
+
+static MsFlow stmt_flow(const FallCtx *ctx, const MsStmt *stmt) {
+  switch ((MsStmtKind)stmt->kind) {
+  case MS_S_BIND: return value_flow(expr_flow(ctx, stmt->u.bind.value));
+  case MS_S_ASSIGN: {
+    ExprFlow flow = expr_flow(ctx, stmt->u.assign.value);
+    if (stmt->u.assign.member_target) flow = either_flow(flow, expr_flow(ctx, stmt->u.assign.target));
+    return value_flow(flow);
+  }
+  case MS_S_CALL: { const ExprFlow flow = expr_flow(ctx, stmt->u.expr); return (MsFlow){.falls = !flow.no_return, .breaks = flow.breaks, .unsure = flow.unsure}; }
+  case MS_S_RETURN: return (MsFlow){.breaks = stmt->u.expr != NULL && expr_flow(ctx, stmt->u.expr).breaks};
+  case MS_S_BREAK: return (MsFlow){.breaks = true};
+  case MS_S_CONTINUE: return (MsFlow){0};
+  case MS_S_IF: {
+    const ExprFlow cond = expr_flow(ctx, stmt->u.branch.cond);
+    const MsFlow paths = join_flow(block_flow(ctx, stmt->u.branch.body),
+                                   stmt->u.branch.else_body.len != 0 ? block_flow(ctx, stmt->u.branch.else_body) : (MsFlow){.falls = true});
+    return (MsFlow){.falls = !cond.no_return && paths.falls, .breaks = cond.breaks || (!cond.no_return && paths.breaks), .unsure = !cond.no_return && paths.unsure};
+  }
+  case MS_S_WHILE: {
+    const ExprFlow cond = expr_flow(ctx, stmt->u.loop.cond);
+    const MsFlow body = block_flow(ctx, stmt->u.loop.body);
+    const bool forever = stmt->u.loop.cond->kind == MS_E_BOOL && stmt->u.loop.cond->u.flag;
+    return (MsFlow){.falls = !cond.no_return && (!forever || body.breaks), .breaks = cond.breaks};
+  }
+  case MS_S_FOR: return value_flow(expr_flow(ctx, stmt->u.each.iter));
+  }
+  return (MsFlow){.falls = true};
+}
+
+MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt) {
+  return stmt_flow(&(FallCtx){.program = program, .facts = facts}, stmt);
+}
+
+void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result) {
+  if (!ms_check_is_user_module(program, module) || func->external || result == MS_TY_NONE || ms_ty_has_invalid(&program->types, result)) return;
+  const MsTyTable *types = &program->types;
+  const MsTy ok = ms_ty_unwrap_result(types, result);
+  if (ms_ty_is(types, result, MS_BUILTIN_Void) || (ok != MS_TY_NONE && ms_ty_is(types, ok, MS_BUILTIN_Void))) return;
+  const MsFlow end = block_flow(&(FallCtx){.program = program, .facts = &program->modules.ptr[module].facts}, func->body);
+  if (!end.falls || end.unsure) return;
+  ms_check_reportf(program, module, pos, MS_CODE(3000, 6),
+                   "reachable fallthrough in function returning %T; end every path with 'return <%T>' (or make the last branch return)",
+                   result, result);
 }

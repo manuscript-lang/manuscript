@@ -10,12 +10,11 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/ast.h"
 
 /* ---- mod_cache.c / mod_codec.c ---- */
 enum {
-  MS_MOD_VERSION = 3,
+  MS_MOD_VERSION = 4,
   MS_MOD_TY_NONE = 0,
   MS_MOD_TY_INVALID = 1,
   MS_MOD_TY_PRIMITIVE = 2,

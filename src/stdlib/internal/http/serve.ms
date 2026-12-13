@@ -8,15 +8,13 @@ import (
 	ms_serve_rt_conn_get, ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	NativeServing, ServeConn from "@std/internal/http/http.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
-	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED,
-	CONN_TIMEOUT_NS from "@std/internal/http/serve_types.ms",
+	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED, CONN_TIMEOUT_NS, NativeServing,
+	ServeConn from "@std/internal/http/serve_types.ms",
+	TlsCtxGuard, tls_build_ctx from "@std/internal/net/net.ms",
 	net_listen_plain from "@std/internal/net/rt.ms",
-	TlsCtxGuard, tls_build_ctx from "@std/internal/net/tls.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input from "@std/internal/runtime/errors.ms",
+	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 DEFAULT_HEADER_BYTES UInt := 1048576
@@ -52,21 +50,22 @@ fn is_zero(v UInt?) Bool {
 	return v != null and v == 0
 }
 
-// The nanoseconds of an optional duration: -1 when absent, -2 when below `floor`.
-fn duration_ns(d &Duration?, floor Int) Int {
+// Whether a duration is set and shorter than `floor` nanoseconds.
+fn below(d &Duration?, floor Int) Bool {
+	return d != null and d.nanos < floor
+}
+
+// The nanoseconds the runtime takes for an optional duration: -1 when absent.
+fn duration_ns(d &Duration?) Int {
 	if d == null { return -1 }
-
-	ns := d.nanos
-	if ns < floor { return -2 }
-
-	return ns
+	return d.nanos
 }
 
 fn check_config(config &ServeConfig) Void! {
 	if is_zero(config.max_requests) or is_zero(config.max_header_bytes) {
 		return error(invalid_input())
 	}
-	if duration_ns(config.timeout, 1) == -2 or duration_ns(config.grace, 0) == -2 {
+	if below(config.timeout, 1) or below(config.grace, 0) {
 		return error(invalid_input())
 	}
 }
@@ -94,10 +93,13 @@ export fn http_serving_new(
 
 	tls_guard := build_tls(config.tls)?
 	listener := net_listen_plain(address)?
-	return msstd_serve_rt_new(
-		listener, config.max_requests or NO_POS, config.max_body_bytes or NO_POS,
-		config.max_response_bytes or NO_POS,
-		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
-		duration_ns(config.grace, 0), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
-	)
+	return ok(NativeServing(
+		raw: msstd_serve_rt_new(
+			listener.raw, config.max_requests or NO_POS,
+			config.max_body_bytes or NO_POS, config.max_response_bytes or NO_POS,
+			config.max_header_bytes or DEFAULT_HEADER_BYTES,
+			duration_ns(config.timeout), duration_ns(config.grace), tls_guard.ctx,
+			handler, c_fn(serve_conn_entry_cb)
+		)?
+	))
 }

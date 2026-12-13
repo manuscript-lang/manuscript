@@ -6,9 +6,8 @@ import (
 	ASCII85_VALUES, BASE32_HEX_SYMBOLS, BASE32_HEX_VALUES, BASE32_SYMBOLS,
 	BASE32_VALUES, BASE64_SYMBOLS, BASE64_URL_SYMBOLS, BASE64_URL_VALUES, BASE64_VALUES,
 	HEX_SYMBOLS, HEX_VALUES from "@std/internal/encoding/tables.ms",
-	NO_POS, signed from "@std/internal/runtime/count.ms",
-	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
-	first_non_ascii from "@std/internal/text/scan.ms",
+	NO_POS, invalid_data, limit_exceeded, signed from "@std/internal/runtime/errors.ms",
+	ascii_json_space, first_non_ascii from "@std/internal/text/ascii.ms",
 	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -33,7 +32,7 @@ export fn ascii85_encode(data &Bytes) String {
 		at += 4
 
 		if word == 0 {
-			out.append(122)
+			out.append(b'z')
 		} else {
 			put_digits(out, word, 5)
 		}
@@ -246,7 +245,7 @@ export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) S
 
 	if options.padded {
 		while written % 8 != 0 {
-			out.append(61)
+			out.append(b'=')
 			written += 1
 		}
 	}
@@ -287,7 +286,7 @@ export fn base32_decode(
 // bad data whatever the budget.
 fn over_budget(data &Bytes, count UInt) Bytes! {
 	for i in 0..count {
-		if data.get(i) == 61 { return error(invalid_data()) }
+		if data.get(i) == b'=' { return error(invalid_data()) }
 	}
 	return error(limit_exceeded())
 }
@@ -303,7 +302,7 @@ fn is_block_tail(tail UInt) Bool {
 fn base32_symbol_count(data &Bytes, options &Base32Options) UInt! {
 	size := data.length()
 	var padding UInt = 0
-	while padding < size and data.get(size - 1 - padding) == 61 { padding += 1 }
+	while padding < size and data.get(size - 1 - padding) == b'=' { padding += 1 }
 
 	count := size - padding
 	tail := count % 8
@@ -370,7 +369,7 @@ fn base32_tail(
 fn b64_has_ws(data &Bytes) Bool {
 	for i in 0..data.length() {
 		b := data.get(i).to_int()
-		if b == 13 or b == 10 or b == 9 or b == 32 { return true }
+		if ascii_json_space(b) { return true }
 	}
 
 	return false
@@ -389,7 +388,7 @@ fn base64_encode_tail(
 	out.append(symbols[(((b0 & 3) << 4) | ((b1 >>> 4) & 15)) & 63])
 	if rem == 2 { out.append(symbols[((b1 & 15) << 2) & 63]) }
 	if padded {
-		for pad in rem..3 { out.append(61) }
+		for pad in rem..3 { out.append(b'=') }
 	}
 }
 
@@ -453,7 +452,7 @@ fn base64_layout(raw &Bytes, padded Bool, room UInt) Base64Layout! {
 	}
 
 	var padding UInt = 0
-	while padding < n and raw.get(n - 1 - padding) == 61 { padding += 1 }
+	while padding < n and raw.get(n - 1 - padding) == b'=' { padding += 1 }
 	if padding > 2 or n % 4 != 0 { return error(invalid_data()) }
 
 	decoded := (n / 4) * 3 - padding

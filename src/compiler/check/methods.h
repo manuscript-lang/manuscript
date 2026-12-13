@@ -124,4 +124,44 @@ const MsOperation *ms_check_find_operation(const MsCheckProgram *program, MsTy c
 const MsMethod *ms_check_operation_declaration(const MsCheckProgram *program, MsTy contract, const MsOperation *operation);
 MsTy ms_check_operation_type(MsCheckProgram *program, MsTy contract, const MsOperation *operation, MsTy implementor);
 
+/* Methods reachable from a dynamic call, interface view, or bounded instantiation. */
+typedef struct MsConversion MsConversion;
+typedef struct MsCall MsCall;
+typedef void (*MsTargetFn)(void *ctx, uint32_t module, uint32_t node);
+void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx);
+void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx);
+void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx);
+
+/* ---- compiler hook methods & Simd operator mapping (formerly hooks.h) ---- */
+const char *ms_simd_binary_method(MsBinaryOp op);
+const char *ms_simd_unary_method(MsUnaryOp op);
+
+#define MS_HOOK_METHODS(X)                                                                                         \
+  X(CLOSE, "close") X(DROP, "drop") X(CLONE, "clone") X(EQUALS, "equals") X(HASH, "hash") X(COMPARE, "compare") \
+  X(TO_STRING, "to_string") X(TO_JSON, "to_json") X(ENTRIES, "entries") X(VALUES, "values") X(NEXT, "next")      \
+  X(AT, "at") X(SET, "set") X(SLOT, "slot") X(ITERATE, "iterate")                                                \
+  X(ADD, "add") X(SUBTRACT, "subtract") X(MULTIPLY, "multiply") X(DIVIDE, "divide") X(REMAINDER, "remainder")    \
+  X(QUOTIENT, "quotient") X(MODULO, "modulo") X(EQUAL, "equal") X(NEGATE, "negate")                              \
+  X(BEFORE_ALL, "before_all") X(BEFORE_EACH, "before_each") X(AFTER_EACH, "after_each") X(AFTER_ALL, "after_all")
+
+typedef enum MsHook {
+#define MS_HOOK_ENUM(id, text) MS_HOOK_##id,
+  MS_HOOK_METHODS(MS_HOOK_ENUM)
+#undef MS_HOOK_ENUM
+  MS_HOOK_COUNT
+} MsHook;
+
+static inline const char *ms_hook_name(MsHook hook) {
+  static const char *const names[MS_HOOK_COUNT] = {
+#define MS_HOOK_TEXT(id, text) text,
+      MS_HOOK_METHODS(MS_HOOK_TEXT)
+#undef MS_HOOK_TEXT
+  };
+  return names[hook];
+}
+
+#define MS_ROOT_FUNCTIONS(X)                                                                                       \
+  X("msstd_status_error") X("status_error_text") X("run_fixture_file") X("run_plain_file") X("run_test_files")  \
+  X("run_bench_block") X("run_bench_fixture")
+
 #endif

@@ -4,6 +4,7 @@ import (
 
 	msrt_ucd_bytes from "@std/internal/abi/runtime.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	first_non_ascii from "@std/internal/text/ascii.ms",
 	Utf8Rune, append_utf8, decode_rune from "@std/internal/text/utf8.ms",
 )
 
@@ -559,13 +560,6 @@ fn is_normalized(ucd, tb &Bytes, start UInt, compose, compat Bool) Bool {
 	return true
 }
 
-// The length of the ASCII prefix of `tb`.
-fn ascii_prefix(tb &Bytes) UInt {
-	var at UInt = 0
-	while at < tb.length() and tb[at] < 128 { at += 1 }
-	return at
-}
-
 // The text itself when it fits `max_bytes`, else a limit error.
 fn within_limit(text &String, max_bytes UInt?) String! {
 	if max_bytes != null and text.length() > max_bytes {
@@ -588,7 +582,7 @@ fn new_normalizer(ucd Bytes, compose, compat Bool, max_bytes UInt?) Normalizer {
 // compatibility characters.
 export fn normalize_text(text &String, compose, compat Bool, max_bytes UInt?) String! {
 	tb := text.view_bytes()
-	ascii_end := ascii_prefix(tb)
+	ascii_end := first_non_ascii(tb, tb.length(), 0)
 	ucd := msrt_ucd_bytes()
 	if ascii_end == tb.length() or is_normalized(ucd, tb, ascii_end, compose, compat) {
 		return within_limit(text, max_bytes)

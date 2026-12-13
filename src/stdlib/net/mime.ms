@@ -5,6 +5,7 @@ import (
 	ReadStream, through from "@std/io/io.ms",
 
 	MultipartParts, make_part from "@std/internal/http/multipart.ms",
+	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 /*
@@ -58,17 +59,15 @@ export type Headers {
 
 // Returns the first value for `name` as a view, ignoring case, or null.
 fn hold Headers.get(name &String) &String? {
-	wanted := name.lower()
 	for field in self.fields {
-		if field.name.lower() == wanted { return field.value }
+		if ascii_equal_fold(field.name, name) { return field.value }
 	}
 	return null
 }
 
 // Returns every value for `name`, ignoring case, in order.
 fn Headers.get_all(name &String) List[String] {
-	wanted := name.lower()
-	return self.fields.filter(field => field.name.lower() == wanted).map(
+	return self.fields.filter(field => ascii_equal_fold(field.name, name)).map(
 		field => (field.value.clone())
 	)
 }
@@ -90,10 +89,11 @@ export type Part {
 	data Bytes
 	// Part header fields; `Content-Disposition` and `Content-Type` live here.
 	headers Headers = Headers()
-	// Form field name from `Content-Disposition`, or empty text.
-	name String = ""
-	// Uploaded file name from `Content-Disposition`, or empty text.
-	filename String = ""
+	// Form field name from `Content-Disposition`, or null without one.
+	name String?
+	// Uploaded file name from `Content-Disposition`, or null for a part that is not a
+	// file.
+	filename String?
 }
 
 // The media type of each file extension; text types carry `charset=utf-8`.
@@ -401,12 +401,13 @@ export fn form_part(
 		disposition = f"{disposition}; filename={form_value(filename)}"
 	}
 
+	stored_filename String? := if filename.is_empty() { null } else { filename.clone() }
 	var fields = [HeaderField(name: "Content-Disposition", value: disposition)]
 	if not content_type.is_empty() {
 		fields.append(HeaderField(name: "Content-Type", value: content_type.clone()))
 	}
 	return Part(
-		headers: Headers(fields: fields), name: name.clone(),
-		filename: filename.clone(), data: data
+		headers: Headers(fields: fields), name: name.clone(), filename: stored_filename,
+		data: data
 	)
 }

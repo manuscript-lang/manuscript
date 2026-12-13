@@ -17,7 +17,7 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 		b := data.get(at).to_int()
 
 		if b == 35 {
-			at = comment_end(data, at)
+			at = data.index_of_byte(10, at) or data.length()
 		} else if ascii_space(b) {
 			at += 1
 		} else {
@@ -26,10 +26,6 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 	}
 
 	return at
-}
-
-fn comment_end(data &Bytes, start UInt) UInt {
-	return data.index_of_byte(10, start) or data.length()
 }
 
 // Reads one header integer at `start`, skipping whitespace and `#` comments; returns
@@ -70,7 +66,7 @@ fn ppm_channels(data &Bytes) UInt! {
 	if data.length() < 2 { return error(bad("truncated PNM header")) }
 
 	kind := data.get(1).to_int()
-	if data.get(0).to_int() != 80 or (kind != 53 and kind != 54) {
+	if data.get(0) != b'P' or (kind != 53 and kind != 54) {
 		return error(bad("not a binary PGM or PPM"))
 	}
 

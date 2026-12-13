@@ -10,19 +10,19 @@ import (
 	base64_encode from "@std/data/encoding.ms",
 
 	msstd_json_write_ready, msstd_json_write_register, msstd_sh_add, msstd_sh_json_hook,
-	msstd_sh_object_text, msstd_sh_read_bytes, msstd_sh_read_str,
+	msstd_sh_read_bytes, msstd_sh_read_str,
 	msstd_sh_text_at from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	JsonWriter, w_close, w_fail, w_key, w_number_text, w_open, w_put, w_quoted,
-	w_separate, w_undo from "@std/internal/json/emit.ms",
-	STRING_MAX_LENGTH from "@std/internal/json/ffi.ms",
+	w_separate, w_undo from "@std/internal/json/doc.ms",
 	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
-	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP, SH_OBJECT,
-	SH_OPTIONAL, SH_RECORD, SH_SET, SH_STRING, SH_UINT, sh_active_case, sh_at, sh_cptr,
-	sh_flag, sh_i64, sh_map_live, sh_map_view, sh_member, sh_opt_cptr, sh_read_f32,
-	sh_read_f64, sh_read_i64, sh_read_u64, sh_read_u8, sh_resolve, sh_root, sh_shape,
-	sh_some, sh_store_str, sh_store_u8, sh_str_at from "@std/internal/json/shape.ms",
+	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP,
+	SH_OPTIONAL, SH_RECORD, SH_SET, SH_STRING, SH_UINT, STRING_MAX_LENGTH,
+	sh_active_case, sh_at, sh_cptr, sh_flag, sh_i64, sh_map_live, sh_map_view,
+	sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64, sh_read_u64,
+	sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str, sh_store_u8,
+	sh_str_at from "@std/internal/json/shape.ms",
 )
 
 JSON_INDENT_CEILING UInt := 10
@@ -404,16 +404,6 @@ fn open_alternative(var e &Encoder, value ConstPtr[Void]) Step {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn write_object(var e &Encoder, value ConstPtr[Void]) Step {
-	var found CInt = 0
-	txt := msstd_sh_object_text(e.table, e.cur_shape, value, pointer_to(found))
-	if found == 0 { return no_form(e.w) }
-
-	w_quoted(e.w, txt, false)
-	return Step.Written
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 	if kind == SH_OPTIONAL { return step_optional(e, value) }
 	if kind == SH_RECORD { return open_record(e, value) }
@@ -423,8 +413,6 @@ fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 		w_number_text(e.w, msstd_sh_text_at(e.table, e.cur_shape, value))
 		return Step.Written
 	}
-
-	if kind == SH_OBJECT { return write_object(e, value) }
 
 	return no_form(e.w)
 }

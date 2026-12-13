@@ -165,13 +165,15 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
-// Waits until the descriptor can be read: false when the wait ended without it (the
-// stream is over), `ETIMEDOUT` when a deadline ran out.
-fn wait_readable(id Int) Bool! {
-	waited := msrt_fd_wait(id, 1)
-	if waited < 0 { return error(Error("stream: read timed out", kind: "ETIMEDOUT")) }
+// Waits for the descriptor to be ready for `events` (1 read, 2 write) and returns the
+// ready bits, 0 when the wait ended without any. `ETIMEDOUT` when a deadline ran out,
+// `ECANCELED` when the task was cancelled.
+fn wait_fd(id, events Int) Int! {
+	waited := msrt_fd_wait(id, events)
+	if waited == -1 { return error(Error("timed out", kind: "ETIMEDOUT")) }
+	if waited == -2 { return error(Error("cancelled", kind: "ECANCELED")) }
 
-	return ok(waited != 0)
+	return ok(waited)
 }
 
 fn prepare_source(var s &DescriptorSource) Void {
@@ -244,7 +246,7 @@ fn var DescriptorSource.next() Bytes?! {
 			}
 			End => return ok(null)
 			NotReady => {
-				if not wait_readable(self.id)? { return ok(null) }
+				if wait_fd(self.id, 1)? == 0 { return ok(null) }
 			}
 		}
 	}
@@ -300,11 +302,7 @@ fn flush_sink_pending(var s &DescriptorSink) Void! {
 
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
-
-		bits := msrt_fd_wait(s.id, 2)
-		if bits == -1 { return error(Error("timed out", kind: "ETIMEDOUT")) }
-		if bits == -2 { return error(Error("cancelled", kind: "ECANCELED")) }
-		if bits == 0 { break }
+		if wait_fd(s.id, 2)? == 0 { break }
 	}
 
 	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }

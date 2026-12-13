@@ -1,37 +1,52 @@
 // Percent-escaping and byte-level URL rules, by the RFC 3986 rules.
 //
-// The escaping modes are ints: 0 path, 1 path segment, 2 host, 3 IPv6 zone, 4 user
-// information, 5 query component, 6 fragment. Text is held as bytes because it may be
-// invalid UTF-8 after unescaping.
+// Text is held as bytes because it may be invalid UTF-8 after unescaping.
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ascii_alnum, ascii_lower, hex_upper_char,
-	hex_value from "@std/internal/text/ascii.ms",
+	ascii_alnum, hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
 )
 
-// The punctuation each escaping mode leaves as it is, by mode. Letters, digits and
-// `-._~` are never escaped; the query mode escapes everything else.
-SAFE_PUNCTUATION := [
-	"$&+=,/:;@", "$&+=:@", "!\"$&'()*+,:;<=>[]", "!\"$&'()*+,:;<=>[]", "$&+=,;", "",
-	"!$&()*+,/:;=?@"
-]
+// The URL part an escape applies to; each part leaves different punctuation as it is.
+export enum EscapeMode {
+	Path
+	Segment
+	Host
+	Zone
+	UserInfo
+	Query
+	Fragment
+}
+
+// The punctuation `mode` leaves as it is. Letters, digits and `-._~` are never
+// escaped; the query mode escapes everything else.
+fn safe_punctuation(mode EscapeMode) String {
+	return match mode {
+		Path => "$&+=,/:;@"
+		Segment => "$&+=:@"
+		Host => "!\"$&'()*+,:;<=>[]"
+		Zone => "!\"$&'()*+,:;<=>[]"
+		UserInfo => "$&+=,;"
+		Query => ""
+		Fragment => "!$&()*+,/:;=?@"
+	}
+}
 
 // Whether `byte` is one of the bytes of `set`.
 fn in_set(set &String, byte Int) Bool {
 	return set.view_bytes().index_of_byte(byte.to_uint8_wrapping(), 0) != null
 }
 
-// Whether byte c is percent-escaped in mode m (0..6).
-export fn should_escape(c, mode Int) Bool {
+// Whether byte c is percent-escaped in `mode`.
+export fn should_escape(c Int, mode EscapeMode) Bool {
 	if c >= 128 { return true }
 	if ascii_alnum(c) or in_set("-._~", c) { return false }
 
-	return not in_set(SAFE_PUNCTUATION[mode], c)
+	return not in_set(safe_punctuation(mode), c)
 }
 
-export fn escape(text &Bytes, mode Int) Bytes {
+export fn escape(text &Bytes, mode EscapeMode) Bytes {
 	var plain = true
 
 	for i in 0..text.length() {
@@ -50,10 +65,10 @@ export fn escape(text &Bytes, mode Int) Bytes {
 	for i in 0..text.length() {
 		c := text.get(i).to_int()
 
-		if c == 32 and mode == 5 {
-			out.append(43)
+		if c == 32 and mode == EscapeMode.Query {
+			out.append(b'+')
 		} else if should_escape(c, mode) {
-			out.append(37)
+			out.append(b'%')
 			out.append(hex_upper_char(c / 16))
 			out.append(hex_upper_char(c % 16))
 		} else {
@@ -65,21 +80,23 @@ export fn escape(text &Bytes, mode Int) Bytes {
 }
 
 // Whether the escape at `text[i..i + 3]`, already well formed, is allowed in `mode`.
-fn escape_allowed(text &Bytes, i UInt, mode Int) Bool {
+fn escape_allowed(text &Bytes, i UInt, mode EscapeMode) Bool {
 	high := hex_value(text.get(i + 1).to_int())
-	percent25 := text.get(i + 1).to_int() == 50 and text.get(i + 2).to_int() == 53
-	if mode == 2 and high < 8 and not percent25 { return false }
+	percent25 := text.get(i + 1) == b'2' and text.get(i + 2) == b'5'
+	if mode == EscapeMode.Host and high < 8 and not percent25 { return false }
 
-	if mode == 3 {
+	if mode == EscapeMode.Zone {
 		value := high * 16 + hex_value(text.get(i + 2).to_int())
-		if not percent25 and value != 32 and should_escape(value, 2) { return false }
+		if not percent25 and value != 32 and should_escape(value, EscapeMode.Host) {
+			return false
+		}
 	}
 
 	return true
 }
 
 // Whether the `%` at `text[i]` starts a complete escape that `mode` allows.
-fn escape_valid(text &Bytes, i UInt, mode Int) Bool {
+fn escape_valid(text &Bytes, i UInt, mode EscapeMode) Bool {
 	if i + 2 >= text.length() { return false }
 	if hex_value(text.get(i + 1).to_int()) < 0 { return false }
 	if hex_value(text.get(i + 2).to_int()) < 0 { return false }
@@ -89,16 +106,16 @@ fn escape_valid(text &Bytes, i UInt, mode Int) Bool {
 
 // How many bytes the text at `text[i]` takes when it is valid in `mode`: 3 for an
 // escape, 1 for a byte, 0 when it is malformed or a host byte the mode forbids.
-fn unit_width(text &Bytes, i UInt, mode Int) UInt {
+fn unit_width(text &Bytes, i UInt, mode EscapeMode) UInt {
 	c := text.get(i).to_int()
 	if c == 37 { return if escape_valid(text, i, mode) { 3 } else { 0 } }
 
-	host := mode == 2 or mode == 3
+	host := mode == EscapeMode.Host or mode == EscapeMode.Zone
 	return if host and c < 128 and should_escape(c, mode) { 0 } else { 1 }
 }
 
 // Whether `text` holds only valid escapes and bytes in `mode`.
-fn units_valid(text &Bytes, mode Int) Bool {
+fn units_valid(text &Bytes, mode EscapeMode) Bool {
 	var i UInt = 0
 
 	while i < text.length() {
@@ -113,7 +130,7 @@ fn units_valid(text &Bytes, mode Int) Bool {
 
 // Rewrites the escapes in text already checked by `units_valid`; a query `+` is a
 // space.
-fn decode_units(text &Bytes, mode Int) Bytes {
+fn decode_units(text &Bytes, mode EscapeMode) Bytes {
 	var out = BytesBuilder()
 	var i UInt = 0
 
@@ -128,7 +145,7 @@ fn decode_units(text &Bytes, mode Int) Bytes {
 				+ hex_value(text.get(i + 2).to_int())
 			)
 			width = 3
-		} else if c == 43 and mode == 5 {
+		} else if c == 43 and mode == EscapeMode.Query {
 			byte = 32
 		}
 
@@ -140,14 +157,16 @@ fn decode_units(text &Bytes, mode Int) Bytes {
 }
 
 // Unescapes `text`: null for a malformed escape or a byte the mode forbids.
-export fn unescape(text &Bytes, mode Int) Bytes? {
+export fn unescape(text &Bytes, mode EscapeMode) Bytes? {
 	rewrite := (
-		text.index_of_byte(37, 0) != null
-		or (mode == 5 and text.index_of_byte(43, 0) != null)
+		text.index_of_byte(b'%', 0) != null
+		or (mode == EscapeMode.Query and text.index_of_byte(b'+', 0) != null)
 	)
 
 	// Nothing to validate or rewrite without `%`, a query `+` or a host byte to check.
-	if not rewrite and mode != 2 and mode != 3 { return text.clone() }
+	if not rewrite and mode != EscapeMode.Host and mode != EscapeMode.Zone {
+		return text.clone()
+	}
 	if not units_valid(text, mode) { return null }
 	if not rewrite { return text.clone() }
 
@@ -192,17 +211,17 @@ export fn has_control(data &Bytes) Bool {
 // Whether `port` is empty or `:` and digits.
 export fn valid_optional_port(port &Bytes) Bool {
 	if port.is_empty() { return true }
-	if port.get(0).to_int() != 58 { return false }
+	if port.get(0) != b':' { return false }
 
 	for i in 1..port.length() {
-		c := port.get(i).to_int()
-		if c < 48 or c > 57 { return false }
+		c := port.get(i)
+		if c < b'0' or c > b'9' { return false }
 	}
 
 	return true
 }
 
-export fn is_canonical(text &Bytes, mode Int) Bool {
+export fn is_canonical(text &Bytes, mode EscapeMode) Bool {
 	for i in 0..text.length() {
 		c := text.get(i).to_int()
 		if c == 37 or should_escape(c, mode) { return false }
@@ -211,7 +230,7 @@ export fn is_canonical(text &Bytes, mode Int) Bool {
 	return true
 }
 
-export fn valid_encoded(text &Bytes, mode Int) Bool {
+export fn valid_encoded(text &Bytes, mode EscapeMode) Bool {
 	for i in 0..text.length() {
 		c := text.get(i).to_int()
 		if not in_set("!%:@[]$&'()*+,", c) and should_escape(c, mode) { return false }
@@ -229,7 +248,7 @@ export fn count_byte(data &Bytes, byte Int) UInt {
 }
 
 export fn is_star(data &Bytes) Bool {
-	return data.length() == 1 and data.get(0).to_int() == 42
+	return data.length() == 1 and data.get(0) == b'*'
 }
 
 // 1 for ".", 2 for "..", else 0.
@@ -238,20 +257,9 @@ export fn dot_count_range(data &Bytes, start, end UInt) UInt {
 	if n == 0 or n > 2 { return 0 }
 
 	for i in start..end {
-		if data.get(i).to_int() != 46 { return 0 }
+		if data.get(i) != b'.' { return 0 }
 	}
 	return n
-}
-
-export fn lower_ascii(data &Bytes) Bytes {
-	var out = BytesBuilder()
-
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
-		out.append(ascii_lower(c).to_uint8_wrapping())
-	}
-
-	return out.build()
 }
 
 export fn valid_query(query &Bytes) Bool {

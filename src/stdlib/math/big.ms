@@ -3,8 +3,7 @@ import (
 	BigInt, big_int_of_int, frexp, ldexp, max, min, parse_big_int,
 	parse_int from "@std/math/math.ms",
 
-	signed from "@std/internal/runtime/count.ms",
-	greater, lesser from "@std/internal/runtime/order.ms",
+	greater, lesser, signed from "@std/internal/runtime/errors.ms",
 )
 
 /*
@@ -479,7 +478,7 @@ fn BigFloat.truncate() BigInt {
 // Converts to the nearest Float, or null when the magnitude is beyond the Float
 // range.
 fn BigFloat.to_float() Float? {
-	return binary_to_float(binary_of(self), false)
+	return binary_to_float(Binary(mant: self.mant.clone(), exp: self.exp), false)
 }
 
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
@@ -498,10 +497,6 @@ fn checked(precision Int) Int {
 
 fn make(value Binary, precision Int) BigFloat {
 	return BigFloat(mant: value.mant, exp: value.exp, prec: precision)
-}
-
-fn binary_of(value &BigFloat) Binary {
-	return Binary(mant: value.mant.clone(), exp: value.exp)
 }
 
 // Returns `value` rounded to `precision` bits; a precision outside 1 through 1000000 is

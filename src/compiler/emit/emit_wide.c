@@ -436,7 +436,6 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       emit_pointer(cx, inst->args[0], env, sizeof env);
       offset_pointer(cx, env, offset, at, sizeof at);
       emit_load_value(cx, inst->res, at);
-      emit_entry_assume(cx, inst->res, cx->func->nparams + index);
     }
     return true;
   }

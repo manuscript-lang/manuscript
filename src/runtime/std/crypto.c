@@ -169,12 +169,12 @@ uint8_t ms_crypto_equal(const MsBytes *left, const MsBytes *right) {
 /* A digest or HMAC that restarts after each finish: `init` holds the keyed start state and `cur` the running one. A
  * hasher that failed to start has neither and finishes with nothing. */
 typedef struct Hasher {
-  MsObj header;
   EVP_MD_CTX *md_init, *md_cur;
   EVP_MAC_CTX *mac_init, *mac_cur;
 } Hasher;
 
-static void hasher_drop(MsObj *o) {
+void ms_crypto_hasher_free(void *o) {
+  if (o == NULL) return;
   Hasher *h = (Hasher *)o;
   EVP_MD_CTX_free(h->md_cur);
   EVP_MD_CTX_free(h->md_init);
@@ -213,17 +213,17 @@ static void hasher_start_hmac(Hasher *h, int64_t alg, MsSpan key) {
     hasher_fail(h);
 }
 
-MsObj *ms_crypto_hasher_new(int64_t alg, const MsBytes *key, uint8_t hmac) {
+void *ms_crypto_hasher_new(int64_t alg, const MsBytes *key, uint8_t hmac) {
   Hasher *h = ms_alloc_zeroed(sizeof *h);
-  h->header.drop = hasher_drop;
   if (hmac)
     hasher_start_hmac(h, alg, ms_bytes_span(key));
   else
     hasher_start_md(h, md_of(alg));
-  return &h->header;
+  return h;
 }
 
-void ms_crypto_hasher_update(MsObj *o, const MsBytes *data) {
+void ms_crypto_hasher_update(void *o, const MsBytes *data) {
+  if (o == NULL) return;
   Hasher *h = (Hasher *)o;
   const MsSpan in = ms_bytes_span(data);
   if (in.len == 0) return;
@@ -234,7 +234,11 @@ void ms_crypto_hasher_update(MsObj *o, const MsBytes *data) {
 }
 
 /* The digest or MAC so far, and the hasher restarts. */
-void ms_crypto_hasher_finish(MsObj *o, MsBytes *out) {
+void ms_crypto_hasher_finish(void *o, MsBytes *out) {
+  if (o == NULL) {
+    *out = (MsBytes){0};
+    return;
+  }
   Hasher *h = (Hasher *)o;
   uint8_t buf[EVP_MAX_MD_SIZE];
   size_t n = 0;

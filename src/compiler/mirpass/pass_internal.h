@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_MIRPASS_PASS_INTERNAL_H
 #define MS_COMPILER_MIRPASS_PASS_INTERNAL_H
 
-#include "compiler/mir/mir_glue.h"
+#include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_internal.h"
 #include "compiler/mirdata/mir_data.h"
 
@@ -40,7 +40,6 @@ typedef struct ElNode {
 
 typedef struct ElState {
   PosMap seq, at;
-  OwnerSet odd;
   uint32_t next;
   ElNode *tip;
   bool tainted;
@@ -97,6 +96,7 @@ bool el_tagged(const ElCx *cx, MirValue value);
 bool el_apply(ElCx *cx, ElState *state, const MirInst *inst);
 MirValue *el_own_params(const ElCx *cx, uint32_t block, uint32_t *count);
 bool el_emit_blocks(ElCx *cx, MirModule *m, MirFunc *f, const MirBlock *order, uint32_t norder, const ElState *entry,
-                    const bool *has, MirHash flagged, MirHash ckeys, const ElFparams *fparams);
+                    const bool *has, const bool *flagged, const MirValue *ckeys, const MirValue *ckey_owners,
+                    uint32_t nckeys, const ElFparams *fparams);
 
 #endif

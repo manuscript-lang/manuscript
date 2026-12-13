@@ -2,8 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_html_entities_bytes from "@std/internal/abi/runtime.ms",
-	ascii_alnum, hex_value from "@std/internal/text/ascii.ms",
-	first_html_special from "@std/internal/text/scan.ms",
+	ascii_alnum, first_html_special, radix_digit from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
@@ -36,32 +35,11 @@ CP1252 List[Int] := [
 // All entity names that do not end with `;` are at most this long.
 LONGEST_WITHOUT_SEMICOLON UInt := 6
 NO_ROW UInt := 18446744073709551615
-NO_DIGIT UInt := 18446744073709551615
 SATURATED := 0x110000
-
-fn blob_i64(blob &Bytes, off UInt) Int {
-	return blob.int64_le(off).get_or(0)
-}
-
-fn blob_u32(blob &Bytes, off UInt) Int {
-	return blob.uint32_le(off).get_or(0).to_int()
-}
-
-fn blob_u16(blob &Bytes, off UInt) UInt {
-	return blob[off].to_uint64() | (blob[off + 1].to_uint64() << 8)
-}
 
 fn append_scalar(var out &BytesBuilder, rune Int) Void {
 	valid := rune <= 0x10FFFF and not (rune >= 0xD800 and rune <= 0xDFFF)
 	append_utf8(out, if valid { rune } else { 0xFFFD })
-}
-
-// The value of `c` as a digit in `radix`, or `NO_DIGIT`.
-fn digit_value(c Int, radix UInt) UInt {
-	value := hex_value(c).to_uint64() or 99
-	if value < radix { return value }
-
-	return NO_DIGIT
 }
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
@@ -81,7 +59,7 @@ fn name_key(data &Bytes, at, stop UInt) Int {
 // whose first 8 bytes equal the name's key.
 fn compare_tail(blob &Bytes, row UInt, data &Bytes, at, size UInt) Int {
 	meta := ENTITY_META_OFF + row * 12
-	tail_off := ENTITY_TAIL_OFF + blob_u16(blob, meta + 8)
+	tail_off := ENTITY_TAIL_OFF + blob.uint16_le(meta + 8).get_or(0).to_uint64()
 	tail_len := blob[meta + 10].to_uint64()
 	want_len := if size > NAME_KEY_BYTES { size - NAME_KEY_BYTES } else { 0 }
 	n := want_len.min(tail_len)
@@ -98,7 +76,7 @@ fn compare_tail(blob &Bytes, row UInt, data &Bytes, at, size UInt) Int {
 // How the 8-byte `key` of a name orders against that of table row `row`: -1, 1, or 0
 // when they are equal and the rest of the name decides.
 fn key_order(blob &Bytes, row UInt, key Int) Int {
-	row_key := blob_i64(blob, row * 8)
+	row_key := blob.int64_le(row * 8).get_or(0)
 	if key < row_key { return -1 }
 
 	return if key > row_key { 1 } else { 0 }
@@ -148,7 +126,7 @@ fn entity_code(row UInt, second Bool) Int {
 	blob := msrt_html_entities_bytes()
 	var off = ENTITY_META_OFF + row * 12
 	if second { off += 4 }
-	return blob_u32(blob, off)
+	return blob.uint32_le(off).get_or(0).to_int()
 }
 
 fn append_entity(var out &BytesBuilder, row UInt) Void {
@@ -171,10 +149,11 @@ fn scan_number(data &Bytes, start, radix UInt) NumberRun {
 	var x = 0
 
 	while i < data.length() {
-		digit := digit_value(data.get(i).to_int(), radix)
-		if digit == NO_DIGIT { break }
+		digit := radix_digit(data.get(i).to_int())
+		base := radix.to_int() or 0
+		if digit >= base { break }
 
-		x = x * (radix.to_int() or 0) + (digit.to_int() or 0)
+		x = x * base + digit
 		if x > SATURATED { x = SATURATED }
 		i += 1
 	}
@@ -197,7 +176,7 @@ fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	hex_at := at + 2
 	hex := (
 		hex_at < data.length()
-		and (data.get(hex_at).to_int() == 120 or data.get(hex_at).to_int() == 88)
+		and (data.get(hex_at) == b'x' or data.get(hex_at) == b'X')
 	)
 	var digits_start = hex_at
 	var radix UInt = 10
@@ -208,7 +187,7 @@ fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	}
 
 	run := scan_number(data, digits_start, radix)
-	terminated := run.end < data.length() and data.get(run.end).to_int() == 59
+	terminated := run.end < data.length() and data.get(run.end) == b';'
 
 	// The tokenizer decodes a digitless `&#x;` as U+FFFD; the string form keeps it
 	// literal.
@@ -248,11 +227,11 @@ fn name_end(data &Bytes, from UInt) UInt {
 	var i = from
 
 	while i < data.length() {
-		c := data.get(i).to_int()
+		c := data.get(i)
 		i += 1
-		if ascii_alnum(c) { continue }
+		if ascii_alnum(c.to_int()) { continue }
 
-		if c != 59 { i -= 1 }
+		if c != b';' { i -= 1 }
 		break
 	}
 
@@ -265,7 +244,7 @@ fn numeric_or_literal(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	used := numeric_reference(data, at, out)
 	if used != 0 { return used }
 
-	out.append(38)
+	out.append(b'&')
 	return 1
 }
 
@@ -278,8 +257,8 @@ fn named_reference(
 	length := end - at - 1
 	if length == 0 { return 0 }
 
-	semicolon := data.get(end - 1).to_int() == 59
-	followed_by_equals := end < data.length() and data.get(end).to_int() == 61
+	semicolon := data.get(end - 1) == b';'
+	followed_by_equals := end < data.length() and data.get(end) == b'='
 	if attribute and not semicolon and followed_by_equals { return 0 }
 
 	row := find_entity(data, at + 1, end)
@@ -296,11 +275,11 @@ fn named_reference(
 // returns the bytes consumed.
 fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 	if at + 1 >= data.length() {
-		out.append(38)
+		out.append(b'&')
 		return 1
 	}
 
-	if data.get(at + 1).to_int() == 35 { return numeric_or_literal(data, at, out) }
+	if data.get(at + 1) == b'#' { return numeric_or_literal(data, at, out) }
 
 	end := name_end(data, at + 1)
 	used := named_reference(data, at, end, out, attribute)
@@ -312,24 +291,24 @@ fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 
 // True when `data[i..]` is `&#x;` or `&#X;`.
 fn is_empty_hex(data &Bytes, i UInt) Bool {
-	if data.length() - i < 4 or data.get(i + 1).to_int() != 35 { return false }
-	if data.get(i + 3).to_int() != 59 { return false }
+	if data.length() - i < 4 or data.get(i + 1) != b'#' { return false }
+	if data.get(i + 3) != b';' { return false }
 
-	return data.get(i + 2).to_int() == 120 or data.get(i + 2).to_int() == 88
+	return data.get(i + 2) == b'x' or data.get(i + 2) == b'X'
 }
 
 // `text` with its character references decoded. `literal_empty_hex` keeps `&#x;` literal (the string form).
 export fn decode_references(text &String, attribute, literal_empty_hex Bool) String {
 	data := text.view_bytes()
 	size := data.length()
-	first := data.index_of_byte(38, 0)
+	first := data.index_of_byte(b'&', 0)
 	if first == null { return text.clone() }
 
 	var out = BytesBuilder()
 	var i UInt = 0
 
 	while i < size {
-		amp := data.index_of_byte(38, i) or size
+		amp := data.index_of_byte(b'&', i) or size
 		out.append_bytes(data.view(i, amp))
 		i = amp
 		if i == size { break }

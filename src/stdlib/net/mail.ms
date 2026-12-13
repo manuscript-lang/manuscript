@@ -24,23 +24,22 @@ print(mail.headers.get("Subject") or "")
 export type Address {
 	// The `local@domain` address without angle brackets.
 	address String
-	// Display name with quotes removed; empty when none was given.
-	name String = ""
+	// Display name with quotes removed; null when none was given.
+	name String?
 }
 
 // Formats as `Name <addr>`, quoting the name when it contains special characters, or as
 // the bare address when there is no name.
 fn Address.to_string() String {
-	if self.name.is_empty() { return self.address.clone() }
+	name := self.name
+	if name == null or name.is_empty() { return self.address.clone() }
 
-	specials := self.name.contains_any("()<>[]:;@\\,.\"")
-
-	if specials {
-		escaped := self.name.replace("\\", "\\\\").replace("\"", "\\\"")
+	if name.contains_any("()<>[]:;@\\,.\"") {
+		escaped := name.replace("\\", "\\\\").replace("\"", "\\\"")
 		return f"\"{escaped}\" <{self.address}>"
 	}
 
-	return f"{self.name} <{self.address}>"
+	return f"{name} <{self.address}>"
 }
 
 // A parsed message: header fields and the body after the first blank line.
@@ -89,7 +88,9 @@ export fn parse_address(text &String) Address! {
 		return error(Error("mail: invalid address", kind: "EBADMSG"))
 	}
 
-	return ok(Address(name: decode_words(name), address: address))
+	return ok(Address(
+		name: if name.is_empty() { null } else { decode_words(name) }, address: address
+	))
 }
 
 fn valid_address(address &String) Bool {
@@ -182,7 +183,7 @@ fn header_end(data &Bytes) HeaderEnd {
 	while line < size {
 		stop := data.index_of_byte(10, line) or size
 		var text_end = stop
-		if text_end > line and data.get(text_end - 1).to_int() == 13 { text_end -= 1 }
+		if text_end > line and data.get(text_end - 1) == b'\r' { text_end -= 1 }
 
 		if text_end == line {
 			var next = size
@@ -339,7 +340,7 @@ fn q_decode(payload &String) Bytes {
 		c := chars[i]
 
 		if c == "_" {
-			out.append(32)
+			out.append(b' ')
 		} else if c == "=" and i + 2 < chars.length() {
 			value := parse_int(f"{chars[i + 1]}{chars[i + 2]}", 16)
 
@@ -347,7 +348,7 @@ fn q_decode(payload &String) Bytes {
 				out.append(value.get_or(0).to_uint8_wrapping())
 				i += 2
 			} else {
-				out.append(61)
+				out.append(b'=')
 			}
 		} else {
 			out.extend(c.to_bytes().values())

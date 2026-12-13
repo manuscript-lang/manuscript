@@ -4,16 +4,11 @@
 
 MS_LIST_DEFINE(ImportList, import_list, MsImport)
 MS_LIST_DEFINE(DeclList, decl_list, MsDecl *)
-typedef struct OpenBracket {
-  size_t at;
-  bool ok;
-} OpenBracket;
+typedef struct OpenBracket { size_t at; bool ok; } OpenBracket;
 MS_LIST_DEFINE(OpenList, open_list, OpenBracket)
 
-static const char IS_HINT[] = "; there is no 'is' operator: write '==' to compare values, or 'match value { ... }' "
-                              "to test which alternative a value is";
-static const char TERNARY_HINT[] =
-    "; there is no 'c ? a : b': a postfix '?' passes an error or null on; choose with if c { a } else { b }";
+static const char IS_HINT[] = "; there is no 'is' operator: write '==' to compare values, or 'match value { ... }' to test which alternative a value is";
+static const char TERNARY_HINT[] = "; there is no 'c ? a : b': a postfix '?' passes an error or null on; choose with if c { a } else { b }";
 
 /* ---- checkpoint, scratch, and token description ---- */
 
@@ -34,15 +29,13 @@ void *parse_finish(Parser *p, size_t m, uint32_t *len, size_t size, size_t align
   size_t bytes = p->scratch->len - m;
   *len = (uint32_t)(bytes / size);
   void *out = ms_arena_alloc(p->arena, bytes ? bytes : 1, align);
-  if (bytes != 0)
-    __builtin_memcpy(out, p->scratch->ptr + m, bytes);
+  if (bytes != 0) __builtin_memcpy(out, p->scratch->ptr + m, bytes);
   p->scratch->len = m;
   return out;
 }
 
 void parse_bytes_append(Parser *p, MsSpan text) {
-  if (text.len != 0)
-    __builtin_memcpy(scratch_list_extend(p->bytes, text.len), text.ptr, text.len);
+  if (text.len != 0) __builtin_memcpy(scratch_list_extend(p->bytes, text.len), text.ptr, text.len);
 }
 
 MsSpan parse_bytes_take(Parser *p, size_t mark) {
@@ -64,8 +57,7 @@ static MsSpan describe_tok(Parser *p, MsToken t, bool specific) {
   case MS_T_Name: return specific ? parse_fmt(p, "name '%S'", parse_text(p, t)) : ms_span_of_text("a name");
   case MS_T_Number: return specific ? parse_fmt(p, "number %S", parse_text(p, t)) : ms_span_of_text("a number");
   case MS_T_Byte: return specific ? parse_fmt(p, "byte %S", parse_text(p, t)) : ms_span_of_text("a byte literal");
-  case MS_T_String:
-    return specific ? parse_fmt(p, "text %S", parse_text(p, t)) : ms_span_of_text("text in double quotes");
+  case MS_T_String: return specific ? parse_fmt(p, "text %S", parse_text(p, t)) : ms_span_of_text("text in double quotes");
   default: return parse_fmt(p, "'%s'", ms_tok_str((MsTok)t.kind));
   }
 }
@@ -74,52 +66,34 @@ MsSpan parse_describe(Parser *p, MsToken t) { return describe_tok(p, t, true); }
 
 static MsSpan need_hint(Parser *p, MsTok k, MsToken found) {
   MsTok fk = (MsTok)found.kind;
-  if (k == MS_T_LBrace || k == MS_T_RBrace)
-    k = k == MS_T_LBrace ? MS_T_BlockOpen : MS_T_BlockClose;
-  if (parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof)
-    return ms_span_of_text(TERNARY_HINT);
-  if (k == MS_T_BlockOpen && fk == MS_T_Name && parse_text_is(p, found, "is"))
-    return ms_span_of_text(IS_HINT);
+  if (k == MS_T_LBrace || k == MS_T_RBrace) k = k == MS_T_LBrace ? MS_T_BlockOpen : MS_T_BlockClose;
+  if (parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof) return ms_span_of_text(TERNARY_HINT);
+  if (k == MS_T_BlockOpen && fk == MS_T_Name && parse_text_is(p, found, "is")) return ms_span_of_text(IS_HINT);
   if (k == MS_T_Name) {
     MsSpan ft = parse_text(p, found);
-    if (fk == MS_T_SelfKw)
-      return ms_span_of_text("; 'self' is reserved: a method's receiver is implicit, so leave it out of the "
-                             "parameter list and write self.field in the body; a method that changes it is declared fn var Type.name(...)");
-    if (fk == MS_T_LParen)
-      return ms_span_of_text("; give it a name, e.g. fn add(a Int, b Int) Int { ... }");
-    if (ms_span_is_text(ft, "_"))
-      return ms_span_of_text("; '_' is a reserved word and cannot be used as a name: loops, parameters and "
-                             "bindings need a real name such as item, unused or ignored");
-    if (ms_span_is_text(ft, ms_tok_str(fk)) && ft.len > 0 && ms_ascii_is_alpha(ft.ptr[0]))
-      return parse_fmt(p, "; '%S' is a reserved word and cannot be used as a name", ft);
+    if (fk == MS_T_SelfKw) return ms_span_of_text("; 'self' is reserved: a method's receiver is implicit, so leave it out of the parameter list and write self.field in the body; a method that changes it is declared fn var Type.name(...)");
+    if (fk == MS_T_LParen) return ms_span_of_text("; give it a name, e.g. fn add(a Int, b Int) Int { ... }");
+    if (ms_span_is_text(ft, "_")) return ms_span_of_text("; '_' is a reserved word and cannot be used as a name: loops, parameters and bindings need a real name such as item, unused or ignored");
+    if (ms_span_is_text(ft, ms_tok_str(fk)) && ft.len > 0 && ms_ascii_is_alpha(ft.ptr[0])) return parse_fmt(p, "; '%S' is a reserved word and cannot be used as a name", ft);
     return ms_span_of_text("");
   }
-  static const struct {
-    uint8_t k;
-    int found;
-    const char *msg;
-  } hints[] = {
-      {MS_T_BlockOpen, -1,
-       "; block headers (fn, if, else, for, while, match, type, enum, interface, test) end with '{' on the same line, and the block closes with '}'"},
+  static const struct { uint8_t k; int found; const char *msg; } hints[] = {
+      {MS_T_BlockOpen, -1, "; block headers (fn, if, else, for, while, match, type, enum, interface, test) end with '{' on the same line, and the block closes with '}'"},
       {MS_T_RParen, -1, "; close the parenthesis, separating items with commas"},
-      {MS_T_RBracket, MS_T_For,
-       "; there are no comprehensions: build the list with map and filter, e.g. items.filter(x => x > 0).map(x => x * 2)"},
+      {MS_T_RBracket, MS_T_For, "; there are no comprehensions: build the list with map and filter, e.g. items.filter(x => x > 0).map(x => x * 2)"},
       {MS_T_RBracket, -1, "; close the bracket, separating items with commas"},
       {MS_T_BlockClose, -1, "; close the block or map with '}'; map entries are separated with commas"},
       {MS_T_LParen, MS_T_Lt, "; type parameters use square brackets, e.g. fn identity[T](value T) T { ... }"},
       {MS_T_LParen, -1, "; a call or parameter list starts with '('"},
-      {MS_T_COUNT, MS_T_Comma,
-       "; to import several names, write import a, b from \"path.ms\", or import (a from \"a.ms\", b from \"b.ms\") for several modules"},
+      {MS_T_COUNT, MS_T_Comma, "; to import several names, write import a, b from \"path.ms\", or import (a from \"a.ms\", b from \"b.ms\") for several modules"},
       {MS_T_COUNT, -1, "; imports read: import name from \"path.ms\""},
       {MS_T_In, -1, "; loops read: for item in items { ... }"},
       {MS_T_Assign, MS_T_Newline, "; every binding needs an initial value, e.g. var count Int = 0"},
-      {MS_T_ColonAssign, MS_T_Newline,
-       "; a binding needs a value: write name := value, or name Type := value; closure parameters with a type go in parentheses, as in fn(n Int) Int => n + 1"},
+      {MS_T_ColonAssign, MS_T_Newline, "; a binding needs a value: write name := value, or name Type := value; closure parameters with a type go in parentheses, as in fn(n Int) Int => n + 1"},
       {MS_T_Newline, -1, "; end the statement with a line break"},
   };
   for (size_t i = 0; i < MS_COUNT_OF(hints); i++) {
-    if (k == hints[i].k && (hints[i].found < 0 || hints[i].found == (int)fk))
-      return ms_span_of_text(hints[i].msg);
+    if (k == hints[i].k && (hints[i].found < 0 || hints[i].found == (int)fk)) return ms_span_of_text(hints[i].msg);
   }
   return ms_span_of_text("");
 }
@@ -131,10 +105,7 @@ bool parse_fail(Parser *p, MsToken t, MsSpan message) { return parse_fail_code(p
 bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message) {
   MsDiag *d = parse_diag(p, t.pos, message);
   d->code = code;
-  if (t.end.line > 0) {
-    d->has_end = true;
-    d->end = t.end;
-  }
+  if (t.end.line > 0) { d->has_end = true; d->end = t.end; }
   return false;
 }
 
@@ -149,129 +120,78 @@ bool parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message
   return false;
 }
 
-bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement) {
-  return parse_fail_fix_range(p, t, t, message, replacement);
-}
+bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement) { return parse_fail_fix_range(p, t, t, message, replacement); }
 
 bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word) {
-  MsStrBuild builder = ms_strbuild_new();
-  if (first.lo > 0 && ms_ascii_is_ident(p->source.ptr[first.lo - 1]))
-    ms_strbuild_append_byte(&builder, ' ');
-  ms_strbuild_append_text(&builder, word);
-  if (last.hi < p->source.len && ms_ascii_is_ident(p->source.ptr[last.hi]))
-    ms_strbuild_append_byte(&builder, ' ');
-  return parse_fail_fix_range(p, first, last, message, ms_message_take_builder(p->arena, &builder));
+  MsStrBuild b = ms_strbuild_new();
+  if (first.lo > 0 && ms_ascii_is_ident(p->source.ptr[first.lo - 1])) ms_strbuild_append_byte(&b, ' ');
+  ms_strbuild_append_text(&b, word);
+  if (last.hi < p->source.len && ms_ascii_is_ident(p->source.ptr[last.hi])) ms_strbuild_append_byte(&b, ' ');
+  return parse_fail_fix_range(p, first, last, message, ms_message_take_builder(p->arena, &b));
 }
 
 bool parse_doubled_operator(Parser *p, MsToken first) {
-  if (first.kind != MS_T_Amp && first.kind != MS_T_Pipe)
-    return false;
+  if (first.kind != MS_T_Amp && first.kind != MS_T_Pipe) return false;
   MsToken last = parse_ahead(p, 1);
-  if (last.kind != first.kind || last.pos.offset != first.end.offset)
-    return false;
+  if (last.kind != first.kind || last.pos.offset != first.end.offset) return false;
   bool logical_and = first.kind == MS_T_Amp;
   (void)parse_fail_word_operator(p, first, last,
-                                 ms_span_of_text(logical_and ? "'&&' is not an operator; write 'and' for logical and"
-                                                             : "'||' is not an operator; write 'or' for logical or"),
-                                 logical_and ? "and" : "or");
+      ms_span_of_text(logical_and ? "'&&' is not an operator; write 'and' for logical and" : "'||' is not an operator; write 'or' for logical or"),
+      logical_and ? "and" : "or");
   return true;
 }
 
 MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out) {
   MsToken t = parse_peek(p);
-  if (t.kind == k) {
-    p->at++;
-    *out = t;
-    return true;
-  }
-  if (p->speculative > 0)
-    return false;
-  return parse_fail(p, t,
-                    parse_fmt(p, "expected %S, found %S%S", describe_tok(p, (MsToken){.kind = (uint8_t)k}, false),
-                              parse_describe(p, t), need_hint(p, k, t)));
+  if (t.kind == k) { p->at++; *out = t; return true; }
+  if (p->speculative > 0) return false;
+  return parse_fail(p, t, parse_fmt(p, "expected %S, found %S%S", describe_tok(p, (MsToken){.kind = (uint8_t)k}, false), parse_describe(p, t), need_hint(p, k, t)));
 }
 
-MS_NODISCARD bool parse_need(Parser *p, MsTok k) {
-  MsToken ignored = {0};
-  return parse_need_token(p, k, &ignored);
-}
-
-void parse_newlines(Parser *p) {
-  while (parse_take(p, MS_T_Newline))
-    ;
-}
+MS_NODISCARD bool parse_need(Parser *p, MsTok k) { MsToken ignored = {0}; return parse_need_token(p, k, &ignored); }
+void parse_newlines(Parser *p) { while (parse_take(p, MS_T_Newline)) {} }
 
 MS_NODISCARD bool parse_link(Parser *p, size_t *links) {
   if (++(*links) > MS_MAX_CHAIN)
-    return parse_fail(p, parse_peek(p),
-                      parse_fmt(p, "expression chain exceeds %u operators or accesses; split it into named parts",
-                                MS_MAX_CHAIN));
+    return parse_fail(p, parse_peek(p), parse_fmt(p, "expression chain exceeds %u operators or accesses; split it into named parts", MS_MAX_CHAIN));
   return true;
 }
 
 MS_NODISCARD bool parse_enter(Parser *p) {
-  if (++p->depth <= MS_MAX_NESTING)
-    return true;
+  if (++p->depth <= MS_MAX_NESTING) return true;
   p->enter_failed = true;
-  return p->speculative > 0
-             ? false
-             : parse_fail(p, parse_peek(p),
-                          parse_fmt(p, "nesting exceeds %u levels; split the expression, type, or block into named parts",
-                                    MS_MAX_NESTING));
+  return p->speculative > 0 ? false : parse_fail(p, parse_peek(p), parse_fmt(p, "nesting exceeds %u levels; split the expression, type, or block into named parts", MS_MAX_NESTING));
 }
 
 static const char *end_hint(Parser *p, MsToken t) {
-  MsSpan prev_word = p->at > 0 ? parse_text(p, parse_previous(p)) : ms_span_of_text("");
-  if (ms_span_is_text(prev_word, "def") && t.kind == MS_T_Name)
-    return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'";
-  if (ms_span_is_text(prev_word, "lambda"))
-    return "; there is no 'lambda': write an anonymous function as 'x => x + 1'";
-  if (ms_span_is_text(prev_word, "elif"))
-    return "; there is no 'elif': write 'else if <condition> { ... }' for a further branch";
-  if (t.kind == MS_T_Name && parse_text_is(p, t, "is"))
-    return IS_HINT;
-  if (t.kind == MS_T_Name && p->at > 0 && parse_text_is(p, parse_previous(p), "new"))
-    return "; there is no 'new': construct a value by calling the type, Name(field: value)";
-  if (t.kind == MS_T_If)
-    return "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an if statement";
-  if (p->at > 0 && parse_previous(p).kind == MS_T_Question)
-    return TERNARY_HINT;
-  if (t.kind == MS_T_Question)
-    return "; '?' after a Result call propagates its error, and is not '?\?' or 'c ? a : b': test an nullable with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'";
-  if (t.kind == MS_T_Comma)
-    return "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own line";
-  if (t.kind == MS_T_LBrace)
-    return "; a '{' here would be a map literal; a block opens after a header, as in if c { ... }";
+  MsSpan pw = p->at > 0 ? parse_text(p, parse_previous(p)) : ms_span_of_text("");
+  if (ms_span_is_text(pw, "def") && t.kind == MS_T_Name) return "; there is no 'def': declare a function with 'fn name(a Int) Int { ... }'";
+  if (ms_span_is_text(pw, "lambda")) return "; there is no 'lambda': write an anonymous function as 'x => x + 1'";
+  if (ms_span_is_text(pw, "elif")) return "; there is no 'elif': write 'else if <condition> { ... }' for a further branch";
+  if (t.kind == MS_T_Name && parse_text_is(p, t, "is")) return IS_HINT;
+  if (t.kind == MS_T_Name && p->at > 0 && parse_text_is(p, parse_previous(p), "new")) return "; there is no 'new': construct a value by calling the type, Name(field: value)";
+  if (t.kind == MS_T_If) return "; there is no inline conditional expression 'a if c else b': write 'if c { a } else { b }', or use an if statement";
+  if (p->at > 0 && parse_previous(p).kind == MS_T_Question) return TERNARY_HINT;
+  if (t.kind == MS_T_Question) return "; '?' after a Result call propagates its error, and is not '?\?' or 'c ? a : b': test an nullable with 'if v != null { ... }' or give it a default with 'v or default', chain with 'a?.b', and write a conditional as 'if c { a } else { b }'";
+  if (t.kind == MS_T_Comma) return "; commas separate items only inside (), [] or {}: put each field, case, or statement on its own line";
+  if (t.kind == MS_T_LBrace) return "; a '{' here would be a map literal; a block opens after a header, as in if c { ... }";
   return "; put one statement per line, and join operands with an operator or a comma inside brackets";
 }
 
 MS_NODISCARD bool parse_end(Parser *p) {
   if (p->inline_statement) {
-    if (p->at > 0 && parse_previous(p).kind == MS_T_BlockClose)
-      return true;
+    if (p->at > 0 && parse_previous(p).kind == MS_T_BlockClose) return true;
     MsTok k = parse_kind(p);
-    if (k == MS_T_Newline || k == MS_T_Comma || k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace ||
-        k == MS_T_BlockClose)
-      return true;
+    if (k == MS_T_Newline || k == MS_T_Comma || k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace || k == MS_T_BlockClose) return true;
     MsToken t = parse_peek(p);
-    return parse_fail(p, t,
-                      parse_fmt(p,
-                                "expected end of expression, found %S; '=>' takes one expression; for more "
-                                "statements, write the body in braces%s",
-                                parse_describe(p, t),
-                                (t.kind == MS_T_Name && parse_text_is(p, t, "is")) ? IS_HINT : ""));
+    return parse_fail(p, t, parse_fmt(p, "expected end of expression, found %S; '=>' takes one expression; for more statements, write the body in braces%s",
+                                      parse_describe(p, t), (t.kind == MS_T_Name && parse_text_is(p, t, "is")) ? IS_HINT : ""));
   }
-  if (parse_take(p, MS_T_Newline)) {
-    parse_newlines(p);
-    return true;
-  }
-  if (parse_kind(p) == MS_T_BlockClose || (p->at > 0 && parse_previous(p).kind == MS_T_BlockClose))
-    return true;
+  if (parse_take(p, MS_T_Newline)) { parse_newlines(p); return true; }
+  if (parse_kind(p) == MS_T_BlockClose || (p->at > 0 && parse_previous(p).kind == MS_T_BlockClose)) return true;
   MsToken t = parse_peek(p);
-  if (parse_doubled_operator(p, t))
-    return false;
-  if (t.kind == MS_T_Arrow)
-    return parse_fail(p, t, ms_span_of_text("there is no '->'; a closure is written x => x + 1"));
+  if (parse_doubled_operator(p, t)) return false;
+  if (t.kind == MS_T_Arrow) return parse_fail(p, t, ms_span_of_text("there is no '->'; a closure is written x => x + 1"));
   return parse_fail(p, t, parse_fmt(p, "expected end of statement, found %S%s", parse_describe(p, t), end_hint(p, t)));
 }
 
@@ -282,54 +202,32 @@ MsExpr *parse_mk(Parser *p, MsPos pos, MsExprKind k) {
   *e = (MsExpr){.id = parse_new_id(p), .pos = pos, .end = p->at > 0 ? parse_previous(p).end : pos, .kind = (uint8_t)k};
   return e;
 }
-
-MsExpr *parse_mk_name(Parser *p, MsPos pos, MsName name) {
-  MsExpr *e = parse_mk(p, pos, MS_E_NAME);
-  e->u.sym = name;
-  return e;
-}
-
-MsExpr *parse_mk_member(Parser *p, MsPos pos, MsExpr *left, MsName name) {
-  MsExpr *e = parse_mk(p, pos, MS_E_MEMBER);
-  e->u.member.left = left;
-  e->u.member.name = name;
-  return e;
-}
-
+MsExpr *parse_mk_name(Parser *p, MsPos pos, MsName name) { MsExpr *e = parse_mk(p, pos, MS_E_NAME); e->u.sym = name; return e; }
+MsExpr *parse_mk_member(Parser *p, MsPos pos, MsExpr *left, MsName name) { MsExpr *e = parse_mk(p, pos, MS_E_MEMBER); e->u.member.left = left; e->u.member.name = name; return e; }
 MsExpr *parse_mk_call(Parser *p, MsPos pos, MsExpr *callee, MsArg *args, uint32_t nargs) {
-  MsExpr *e = parse_mk(p, pos, MS_E_CALL);
-  e->u.call.callee = callee;
-  e->u.call.args.ptr = args;
-  e->u.call.args.len = nargs;
-  return e;
+  MsExpr *e = parse_mk(p, pos, MS_E_CALL); e->u.call.callee = callee; e->u.call.args.ptr = args; e->u.call.args.len = nargs; return e;
 }
-
 MsTypeRef *parse_mk_named_type(Parser *p, MsPos pos, MsName name, MsTypeRefs args) {
   MsTypeRef *t = MS_ARENA_NEW(p->arena, MsTypeRef);
   *t = (MsTypeRef){.id = parse_new_id(p), .pos = pos, .kind = MS_TYPE_NAMED, .name = name, .args = args};
   return t;
 }
-
-MsParam *parse_mk_param(Parser *p, MsPos pos, MsName name, MsTypeRef *ty, MsExpr *def, bool is_mutable,
-                        bool moving) {
+MsParam *parse_mk_param(Parser *p, MsPos pos, MsName name, MsTypeRef *ty, MsExpr *def, bool is_mutable, bool moving) {
   MsParam *m = MS_ARENA_NEW(p->arena, MsParam);
   *m = (MsParam){.id = parse_new_id(p), .pos = pos, .name = name, .ty = ty, .def = def, .is_mutable = is_mutable, .moving = moving};
   return m;
 }
+MS_NODISCARD bool parse_need_immutable_bind(Parser *p) { return parse_need(p, MS_T_ColonAssign); }
 
 bool parse_balanced_followed_by(const Parser *p, size_t open_at, MsTok next_kind) {
   size_t depth = 0;
   for (size_t i = open_at; i < p->ntokens; i++) {
     MsTok k = (MsTok)p->tokens[i].kind;
-    if (k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace)
-      depth++;
+    if (k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace) depth++;
     else if (k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace) {
-      if (depth == 0)
-        return false;
-      if (--depth == 0)
-        return i + 1 < p->ntokens && p->tokens[i + 1].kind == next_kind;
-    } else if (k == MS_T_Newline || k == MS_T_Eof)
-      return false;
+      if (depth == 0) return false;
+      if (--depth == 0) return i + 1 < p->ntokens && p->tokens[i + 1].kind == next_kind;
+    } else if (k == MS_T_Newline || k == MS_T_Eof) return false;
   }
   return false;
 }
@@ -340,15 +238,12 @@ static uint64_t *compute_type_brackets(MsArena *arena, const MsToken *tokens, si
   OpenList open = {0};
   for (size_t at = 0; at < count; at++) {
     MsTok kind = (MsTok)tokens[at].kind;
-    if (kind == MS_T_LBracket) {
-      open_list_push(&open, (OpenBracket){at, true});
-    } else if (kind == MS_T_RBracket) {
+    if (kind == MS_T_LBracket) open_list_push(&open, (OpenBracket){at, true});
+    else if (kind == MS_T_RBracket) {
       OpenBracket closed;
       if (open_list_pop(&open, &closed)) {
-        if (closed.ok)
-          bits[closed.at / 64] |= (uint64_t)1 << (closed.at % 64);
-        if (open.len != 0)
-          open_list_last(&open)->ok &= closed.ok;
+        if (closed.ok) bits[closed.at / 64] |= (uint64_t)1 << (closed.at % 64);
+        if (open.len != 0) open_list_last(&open)->ok &= closed.ok;
       }
     } else if ((ms_tok_meta[kind].flags & MS_TF_TYPE) == 0 && open.len != 0) {
       open_list_last(&open)->ok = false;
@@ -358,39 +253,23 @@ static uint64_t *compute_type_brackets(MsArena *arena, const MsToken *tokens, si
   return bits;
 }
 
-MS_NODISCARD bool parse_need_immutable_bind(Parser *p) {
-  return parse_need(p, MS_T_ColonAssign);
-}
-
 /* ---- text literals and nested interpolation ---- */
 
 static MsPos text_pos(MsPos pos, MsSpan full, size_t index, const MsBounds *bounds) {
   size_t last = (size_t)-1;
   uint32_t nl = 0;
-  for (size_t i = 0; i < index; i++) {
-    if (full.ptr[i] == '\n') {
-      last = i;
-      nl++;
-    }
-  }
-  uint32_t offset = (uint32_t)(pos.offset + index);
-  MsPos position = last == (size_t)-1 ? (MsPos){offset, pos.line, (uint32_t)(pos.column + index)}
-                                      : (MsPos){offset, pos.line + nl, (uint32_t)(index - last)};
-  return ms_bounds_restore_offset(bounds, pos, position);
+  for (size_t i = 0; i < index; i++) if (full.ptr[i] == '\n') { last = i; nl++; }
+  uint32_t off = (uint32_t)(pos.offset + index);
+  MsPos p = last == (size_t)-1 ? (MsPos){off, pos.line, (uint32_t)(pos.column + index)} : (MsPos){off, pos.line + nl, (uint32_t)(index - last)};
+  return ms_bounds_restore_offset(bounds, pos, p);
 }
 
 static MsSpan multiline_slice(MsSpan body, size_t *indent, size_t *first) {
   size_t last = 0;
-  for (size_t i = body.len; i > 0; i--) {
-    if (body.ptr[i - 1] == '\n') {
-      last = i - 1;
-      break;
-    }
-  }
+  for (size_t i = body.len; i > 0; i--) if (body.ptr[i - 1] == '\n') { last = i - 1; break; }
   *indent = body.len - last - 1;
   size_t f = last < 1 ? last : 1;
-  if (first != NULL)
-    *first = f;
+  if (first != NULL) *first = f;
   return ms_span_of(body.ptr + f, last - f);
 }
 
@@ -399,8 +278,7 @@ static MsSpan parse_dedent(Parser *p, MsSpan content, size_t indent) {
   bool line_begin = true;
   for (size_t i = 0; i < content.len;) {
     if (line_begin) {
-      for (size_t blanks = 0; blanks < indent && i < content.len && ms_ascii_is_blank(content.ptr[i]); blanks++)
-        i++;
+      for (size_t blanks = 0; blanks < indent && i < content.len && ms_ascii_is_blank(content.ptr[i]); blanks++) i++;
       line_begin = false;
       continue;
     }
@@ -412,32 +290,19 @@ static MsSpan parse_dedent(Parser *p, MsSpan content, size_t indent) {
 }
 
 static void append_escape(Parser *p, const uint8_t *raw, size_t *at) {
-  uint8_t escape = raw[(*at)++];
-  if (escape == 'n' || escape == 'r' || escape == 't') {
-    parse_bytes_byte(p, escape == 'n' ? '\n' : escape == 'r' ? '\r' : '\t');
-    return;
-  }
-  if (escape != 'u') {
-    parse_bytes_byte(p, escape);
-    return;
-  }
+  uint8_t esc = raw[(*at)++];
+  if (esc == 'n' || esc == 'r' || esc == 't') { parse_bytes_byte(p, esc == 'n' ? '\n' : esc == 'r' ? '\r' : '\t'); return; }
+  if (esc != 'u') { parse_bytes_byte(p, esc); return; }
   size_t digits = ++(*at);
-  while (raw[*at] != '}')
-    (*at)++;
+  while (raw[*at] != '}') (*at)++;
   uint32_t scalar = 0;
-  for (size_t k = digits; k < *at; k++) {
-    uint32_t d = 0;
-    if (ms_hex_digit_value(raw[k], &d))
-      scalar = scalar * 16 + d;
-  }
+  for (size_t k = digits; k < *at; k++) { uint32_t d = 0; if (ms_hex_digit_value(raw[k], &d)) scalar = scalar * 16 + d; }
   uint8_t encoded[4];
   parse_bytes_append(p, ms_span_of(encoded, ms_utf8_encode(scalar, encoded)));
   (*at)++;
 }
 
-static MsSpan append_suffix(Parser *p, MsSpan message, MsSpan suffix) {
-  return ms_message_join(p->arena, (MsSpan[]){message, suffix}, 2);
-}
+static MsSpan append_suffix(Parser *p, MsSpan msg, MsSpan suf) { return ms_message_join(p->arena, (MsSpan[]){msg, suf}, 2); }
 
 static MsPos shift_pos(const Parser *p, MsToken token, size_t at, size_t srclen, MsPos pt) {
   uint32_t limit = (uint32_t)srclen + 1;
@@ -446,70 +311,43 @@ static MsPos shift_pos(const Parser *p, MsToken token, size_t at, size_t srclen,
 
 MS_NODISCARD static bool nested_expression(Parser *p, MsSpan src, const MsToken *tokens, size_t ntokens,
                                            size_t origin, MsSpan suffix, bool eof_by_need, MsExpr **out) {
-  Parser n = {.arena = p->arena,
-              .names = p->names,
-              .source = src,
-              .tokens = tokens,
-              .ntokens = ntokens,
-              .bounds = p->bounds,
-              .source_origin = origin,
-              .depth = p->depth,
-              .next_id = p->next_id,
-              .scratch = p->scratch,
-              .bytes = p->bytes,
-              .diag = p->diag,
+  Parser n = {.arena = p->arena, .names = p->names, .source = src, .tokens = tokens, .ntokens = ntokens,
+              .bounds = p->bounds, .source_origin = origin, .depth = p->depth, .next_id = p->next_id,
+              .scratch = p->scratch, .bytes = p->bytes, .diag = p->diag,
               .type_brackets = compute_type_brackets(p->arena, tokens, ntokens)};
   size_t scratch = n.scratch->len, bytes = n.bytes->len;
   MsExpr *value = NULL;
   bool ok = parse_expression(&n, 0, &value);
   if (ok) {
     parse_newlines(&n);
-    if (eof_by_need)
-      ok = parse_need(&n, MS_T_Eof);
+    if (eof_by_need) ok = parse_need(&n, MS_T_Eof);
     else if (parse_kind(&n) != MS_T_Eof)
-      ok = parse_fail(&n, parse_peek(&n),
-                      parse_fmt(&n,
-                                "an interpolation holds one expression, found %S after it; close the brace after "
-                                "the expression, or bind the rest to a name first",
-                                parse_describe(&n, parse_peek(&n))));
+      ok = parse_fail(&n, parse_peek(&n), parse_fmt(&n, "an interpolation holds one expression, found %S after it; close the brace after the expression, or bind the rest to a name first", parse_describe(&n, parse_peek(&n))));
   }
   p->next_id = n.next_id;
-  if (ok) {
-    *out = value;
-    return true;
-  }
+  if (ok) { *out = value; return true; }
   p->diag->message = append_suffix(p, p->diag->message, suffix);
-  p->scratch->len = scratch;
-  p->bytes->len = bytes;
+  p->scratch->len = scratch; p->bytes->len = bytes;
   return false;
 }
 
-static MsSpan interp_suffix(Parser *p, uint32_t column) {
-  return parse_fmt(p,
-                   " ('{' at column %u starts an interpolation in f\"...\" text; write \\{ and \\} "
-                   "for literal braces, or drop the f)",
-                   column);
+static MsSpan interp_suffix(Parser *p, uint32_t col) {
+  return parse_fmt(p, " ('{' at column %u starts an interpolation in f\"...\" text; write \\{ and \\} for literal braces, or drop the f)", col);
 }
 
-MS_NODISCARD static bool parse_interpolation(Parser *p, MsToken token, size_t at, MsSpan source, MsPos position,
-                                             MsExpr **out) {
+MS_NODISCARD static bool parse_interpolation(Parser *p, MsToken token, size_t at, MsSpan source, MsPos position, MsExpr **out) {
   MsSpan suffix = interp_suffix(p, position.column - 1);
   size_t origin = p->source_origin + token.lo + at;
   MsToken *tokens;
   size_t nt;
   MsDiag ld;
   if (!ms_lex_interpolation(p->arena, source, origin, p->bounds, &tokens, &nt, &ld)) {
-    MsPos open_pos = text_pos(token.pos, parse_text(p, token), at - 1, p->bounds);
-    MsSpan suf2 = interp_suffix(p, open_pos.column);
+    MsSpan suf2 = interp_suffix(p, text_pos(token.pos, parse_text(p, token), at - 1, p->bounds).column);
     MsLexed lexed;
     if (!ms_lex(p->arena, parse_fmt(p, "(%S)", source), &lexed, &ld)) {
       ld.pos = shift_pos(p, token, at, source.len, ld.pos);
-      if (ld.has_end)
-        ld.end = shift_pos(p, token, at, source.len, ld.end);
-      if (ld.has_fix) {
-        ld.fix_pos = shift_pos(p, token, at, source.len, ld.fix_pos);
-        ld.fix_end = shift_pos(p, token, at, source.len, ld.fix_end);
-      }
+      if (ld.has_end) ld.end = shift_pos(p, token, at, source.len, ld.end);
+      if (ld.has_fix) { ld.fix_pos = shift_pos(p, token, at, source.len, ld.fix_pos); ld.fix_end = shift_pos(p, token, at, source.len, ld.fix_end); }
       ld.message = append_suffix(p, ld.message, suf2);
       *p->diag = ld;
       return false;
@@ -535,54 +373,39 @@ MS_NODISCARD static bool parse_interpolation(Parser *p, MsToken token, size_t at
   return nested_expression(p, source, tokens, nt, origin, suffix, false, out);
 }
 
-MS_NODISCARD static bool text_parts(Parser *p, MsToken token, MsSpan raw, size_t quotes, bool interpolating,
-                                    TextParts *out) {
+MS_NODISCARD static bool text_parts(Parser *p, MsToken token, MsSpan raw, size_t quotes, bool interpolating, TextParts *out) {
   size_t at = 0, stop = raw.len, indent = 0, bytes = p->bytes->len, parts_start = parse_mark(p), positioned = 0;
-  if (quotes >= 3) {
-    MsSpan body = multiline_slice(raw, &indent, &at);
-    stop = at + body.len;
-  }
+  if (quotes >= 3) { MsSpan body = multiline_slice(raw, &indent, &at); stop = at + body.len; }
   bool line_start = indent > 0;
   MsPos position = token.pos;
   while (at < stop) {
     if (line_start) {
       line_start = false;
-      for (size_t skipped = 0; skipped < indent && at < stop && ms_ascii_is_blank(raw.ptr[at]); skipped++)
-        at++;
+      for (size_t skipped = 0; skipped < indent && at < stop && ms_ascii_is_blank(raw.ptr[at]); skipped++) at++;
       continue;
     }
     uint8_t b = raw.ptr[at++];
-    if (b == '\\') {
-      append_escape(p, raw.ptr, &at);
-    } else if (interpolating && b == '{') {
-      if (p->bytes->len != bytes)
-        parse_push(p, &((MsTextPart){parse_bytes_take(p, bytes), NULL}), sizeof(MsTextPart));
+    if (b == '\\') { append_escape(p, raw.ptr, &at); }
+    else if (interpolating && b == '{') {
+      if (p->bytes->len != bytes) parse_push(p, &((MsTextPart){parse_bytes_take(p, bytes), NULL}), sizeof(MsTextPart));
       size_t start = at, brace = p->source_origin + token.lo + quotes + start - 1;
       at = ms_bounds_interp_end(p->bounds, brace) - (p->source_origin + token.lo + quotes);
       size_t full_at = quotes + start;
       MsSpan full = parse_text(p, token);
-      position = text_pos(position, ms_span_of(full.ptr + positioned, full.len - positioned), full_at - positioned,
-                          p->bounds);
+      position = text_pos(position, ms_span_of(full.ptr + positioned, full.len - positioned), full_at - positioned, p->bounds);
       positioned = full_at;
       MsExpr *value = NULL;
-      if (!parse_interpolation(p, token, full_at, (MsSpan){raw.ptr + start, (uint32_t)(at - 1 - start)}, position,
-                               &value))
-        return false;
+      if (!parse_interpolation(p, token, full_at, (MsSpan){raw.ptr + start, (uint32_t)(at - 1 - start)}, position, &value)) return false;
       parse_push(p, &((MsTextPart){{NULL, 0}, value}), sizeof(MsTextPart));
     } else {
       parse_bytes_byte(p, b);
       line_start = b == '\n' && indent > 0;
     }
   }
-  if (p->bytes->len != bytes)
-    parse_push(p, &((MsTextPart){parse_bytes_take(p, bytes), NULL}), sizeof(MsTextPart));
+  if (p->bytes->len != bytes) parse_push(p, &((MsTextPart){parse_bytes_take(p, bytes), NULL}), sizeof(MsTextPart));
   TextParts result;
   result.ptr = parse_finish(p, parts_start, &result.len, sizeof(MsTextPart), _Alignof(MsTextPart));
-  if (result.len == 0) {
-    result.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsTextPart, 1);
-    result.ptr[0].lit = ms_span_of_text("");
-    result.len = 1;
-  }
+  if (result.len == 0) { result.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsTextPart, 1); result.ptr[0].lit = ms_span_of_text(""); result.len = 1; }
   *out = result;
   return true;
 }
@@ -600,119 +423,77 @@ MS_NODISCARD bool parse_text_parts_of(Parser *p, MsToken token, TextParts *out) 
     *out = one_literal(p, parse_dedent(p, multiline_slice(ms_span_of(full.ptr + 4, full.len - 7), &indent, NULL), indent));
     return true;
   }
-  if (ms_span_starts_with_text(full, "f\"\"\""))
-    return text_parts(p, token, ms_span_of(full.ptr + 4, full.len - 7), 4, true, out);
-  if (ms_span_starts_with_text(full, "\"\"\""))
-    return text_parts(p, token, ms_span_of(full.ptr + 3, full.len - 6), 3, false, out);
-  if (ms_span_starts_with_text(full, "r\"")) {
-    *out = one_literal(p, ms_span_of(full.ptr + 2, full.len - 3));
-    return true;
-  }
-  if (ms_span_starts_with_text(full, "f\""))
-    return text_parts(p, token, ms_span_of(full.ptr + 2, full.len - 3), 2, true, out);
+  if (ms_span_starts_with_text(full, "f\"\"\"")) return text_parts(p, token, ms_span_of(full.ptr + 4, full.len - 7), 4, true, out);
+  if (ms_span_starts_with_text(full, "\"\"\"")) return text_parts(p, token, ms_span_of(full.ptr + 3, full.len - 6), 3, false, out);
+  if (ms_span_starts_with_text(full, "r\"")) { *out = one_literal(p, ms_span_of(full.ptr + 2, full.len - 3)); return true; }
+  if (ms_span_starts_with_text(full, "f\"")) return text_parts(p, token, ms_span_of(full.ptr + 2, full.len - 3), 2, true, out);
   MsSpan raw = ms_span_of(full.ptr + 1, full.len - 2);
-  if (!ms_span_has_byte(raw, '\\')) {
-    *out = one_literal(p, raw);
-    return true;
-  }
+  if (!ms_span_has_byte(raw, '\\')) { *out = one_literal(p, raw); return true; }
   return text_parts(p, token, raw, 1, false, out);
 }
 
-MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what, const char *interp_err,
-                                     MsSpan *out) {
+MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what, const char *interp_err, MsSpan *out) {
   MsSpan full = parse_text(p, token);
   if (ms_span_starts_with_text(full, "\"\"\"") || ms_span_starts_with_text(full, "r\"\"\""))
     return parse_fail(p, token, parse_fmt(p, "%s are one-line text; write them with a single pair of quotes", what));
   TextParts parts = {0};
-  if (!parse_text_parts_of(p, token, &parts))
-    return false;
-  if (parts.len == 1 && parts.ptr[0].expr == NULL) {
-    *out = parts.ptr[0].lit;
-    return true;
-  }
+  if (!parse_text_parts_of(p, token, &parts)) return false;
+  if (parts.len == 1 && parts.ptr[0].expr == NULL) { *out = parts.ptr[0].lit; return true; }
   return parse_fail(p, token, ms_span_of_text(interp_err));
 }
 
 /* ---- imports, module loop, and entry points ---- */
 
-typedef struct ImportName {
-  MsToken name, local;
-  bool is_namespace;
-} ImportName;
+typedef struct ImportName { MsToken name, local; bool is_namespace; } ImportName;
 
 MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
   MsPos pos = parse_previous(p).pos;
   if (parse_kind(p) == MS_T_LBrace || parse_kind(p) == MS_T_BlockOpen)
-    return parse_fail(p, parse_peek(p),
-                      ms_span_of_text("imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, "
-                                      "b) from \"path.ms\"' to wrap across lines"));
+    return parse_fail(p, parse_peek(p), ms_span_of_text("imports take no braces; write 'import a, b from \"path.ms\"', or 'import (a, b) from \"path.ms\"' to wrap across lines"));
   bool wrapped = parse_take(p, MS_T_LParen);
   for (;;) {
     size_t m = parse_mark(p);
     if (parse_kind(p) == MS_T_Star) {
-      MsToken star = parse_peek(p);
-      p->at++;
+      MsToken star = parse_next(p);
       if (!(parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")))
-        return parse_fail(
-            p, star,
-            ms_span_of_text("wildcard imports are unsupported; bind a namespace with 'import * as name from "
-                            "\"./module.ms\"' or import individual exports with 'import Name, OtherName from \"./module.ms\"'"));
+        return parse_fail(p, star, ms_span_of_text("wildcard imports are unsupported; bind a namespace with 'import * as name from \"./module.ms\"' or import individual exports with 'import Name, OtherName from \"./module.ms\"'"));
       p->at++;
       ImportName n = {.name = star, .is_namespace = true};
-      if (!parse_need_token(p, MS_T_Name, &n.local))
-        return false;
+      if (!parse_need_token(p, MS_T_Name, &n.local)) return false;
       parse_push(p, &n, sizeof n);
     } else {
       for (;;) {
         ImportName n = {0};
-        if (!parse_need_token(p, MS_T_Name, &n.name))
-          return false;
+        if (!parse_need_token(p, MS_T_Name, &n.name)) return false;
         n.local = n.name;
         if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "as")) {
           p->at++;
-          if (!parse_need_token(p, MS_T_Name, &n.local))
-            return false;
+          if (!parse_need_token(p, MS_T_Name, &n.local)) return false;
         }
         parse_push(p, &n, sizeof n);
-        if (!parse_take(p, MS_T_Comma) || (wrapped && parse_kind(p) == MS_T_RParen))
-          break;
+        if (!parse_take(p, MS_T_Comma) || (wrapped && parse_kind(p) == MS_T_RParen)) break;
       }
     }
     uint32_t n = 0;
     ImportName *names = parse_finish(p, m, &n, sizeof(ImportName), _Alignof(ImportName));
     bool close_after = wrapped && parse_kind(p) == MS_T_RParen;
-    if (close_after && !parse_need(p, MS_T_RParen))
-      return false;
+    if (close_after && !parse_need(p, MS_T_RParen)) return false;
     MsToken from_tok = parse_peek(p), path_tok = {0};
     if (!(from_tok.kind == MS_T_Name && parse_text_is(p, from_tok, "from")))
-      return parse_fail(p, from_tok,
-                        parse_fmt(p, "expected 'from', found %S%S", parse_describe(p, from_tok),
-                                  need_hint(p, MS_T_COUNT, from_tok)));
+      return parse_fail(p, from_tok, parse_fmt(p, "expected 'from', found %S%S", parse_describe(p, from_tok), need_hint(p, MS_T_COUNT, from_tok)));
     p->at++;
     MsSpan path = {0};
     if (!parse_need_token(p, MS_T_String, &path_tok) ||
-        !parse_plain_string(p, path_tok, "import paths",
-                            "import paths cannot interpolate; write the path as plain text without {…}", &path))
-      return false;
+        !parse_plain_string(p, path_tok, "import paths", "import paths cannot interpolate; write the path as plain text without {…}", &path)) return false;
     MsPos clause = names[0].name.pos;
     for (uint32_t i = 0; i < n; i++) {
-      import_list_push(imports, ((MsImport){.id = parse_new_id(p),
-                                            .pos = pos,
-                                            .clause = clause,
-                                            .name_pos = names[i].name.pos,
-                                            .local_pos = names[i].local.pos,
+      import_list_push(imports, ((MsImport){.id = parse_new_id(p), .pos = pos, .clause = clause,
+                                            .name_pos = names[i].name.pos, .local_pos = names[i].local.pos,
                                             .name = names[i].is_namespace ? MS_NAME_EMPTY : parse_sym(p, names[i].name),
-                                            .local = parse_sym(p, names[i].local),
-                                            .path = path,
-                                            .is_namespace = names[i].is_namespace}));
+                                            .local = parse_sym(p, names[i].local), .path = path, .is_namespace = names[i].is_namespace}));
     }
-    if (!wrapped || close_after)
-      break;
-    if (parse_list_stop(p, MS_T_RParen)) {
-      if (!parse_need(p, MS_T_RParen))
-        return false;
-      break;
-    }
+    if (!wrapped || close_after) break;
+    if (parse_list_stop(p, MS_T_RParen)) { if (!parse_need(p, MS_T_RParen)) return false; break; }
   }
   return parse_end(p);
 }
@@ -720,26 +501,16 @@ MS_NODISCARD static bool import_statement(Parser *p, ImportList *imports) {
 MS_NODISCARD static bool parse_module(Parser *p, ImportList *imports, DeclList *decls) {
   while (parse_kind(p) != MS_T_Eof) {
     parse_newlines(p);
-    if (parse_kind(p) == MS_T_Eof)
-      break;
-    if (parse_take(p, MS_T_Import)) {
-      if (!import_statement(p, imports))
-        return false;
-      continue;
-    }
-    if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "from") &&
-        parse_ahead(p, 1).kind == MS_T_String)
+    if (parse_kind(p) == MS_T_Eof) break;
+    if (parse_take(p, MS_T_Import)) { if (!import_statement(p, imports)) return false; continue; }
+    if (parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "from") && parse_ahead(p, 1).kind == MS_T_String)
       return parse_fail(p, parse_peek(p), ms_span_of_text("imports read: import name, other from \"path.ms\""));
     MsToken export_tok = parse_peek(p);
     bool exported = parse_take(p, MS_T_Export);
     MsDecl *d = NULL;
-    if (!parse_declaration(p, &d))
-      return false;
+    if (!parse_declaration(p, &d)) return false;
     if (exported && (d->kind == MS_D_IMPL || d->kind == MS_D_TEST))
-      return parse_fail(
-          p, export_tok,
-          ms_span_of_text("only types, enums, interfaces, and named functions can be exported; remove "
-                          "'export' before this method, test, or bench (a method is exported with its type)"));
+      return parse_fail(p, export_tok, ms_span_of_text("only types, enums, interfaces, and named functions can be exported; remove 'export' before this method, test, or bench (a method is exported with its type)"));
     d->is_exported = exported;
     decl_list_push(decls, d);
   }
@@ -747,13 +518,11 @@ MS_NODISCARD static bool parse_module(Parser *p, ImportList *imports, DeclList *
 }
 
 static bool is_import_keyword_at(MsSpan source, size_t at) {
-  if (at + 6 > source.len || (at > 0 && ms_ascii_is_ident(source.ptr[at - 1])) ||
-      __builtin_memcmp(source.ptr + at, "import", 6) != 0)
+  if (at + 6 > source.len || (at > 0 && ms_ascii_is_ident(source.ptr[at - 1])) || __builtin_memcmp(source.ptr + at, "import", 6) != 0)
     return false;
-  if (at + 6 == source.len)
-    return true;
-  uint8_t next = source.ptr[at + 6];
-  return next == ' ' || next == '\t' || next == '(' || next == '"' || next == '\r' || next == '\n';
+  if (at + 6 == source.len) return true;
+  uint8_t nx = source.ptr[at + 6];
+  return nx == ' ' || nx == '\t' || nx == '(' || nx == '"' || nx == '\r' || nx == '\n';
 }
 
 bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModule *out) {
@@ -761,53 +530,34 @@ bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModu
   int paren = 0;
   bool in_import = false;
   while (pos < source.len) {
-    size_t line_start = pos, line_end = pos;
-    while (line_end < source.len && source.ptr[line_end] != '\n')
-      line_end++;
-    size_t next_line = line_end < source.len ? line_end + 1 : line_end, p = line_start;
-    while (p < line_end && (source.ptr[p] == ' ' || source.ptr[p] == '\t' || source.ptr[p] == '\r'))
-      p++;
+    size_t line_end = pos;
+    while (line_end < source.len && source.ptr[line_end] != '\n') line_end++;
+    size_t next_line = line_end < source.len ? line_end + 1 : line_end, p = pos;
+    while (p < line_end && (source.ptr[p] == ' ' || source.ptr[p] == '\t' || source.ptr[p] == '\r')) p++;
     if (!in_import) {
-      if (p == line_end || (p + 1 < line_end && source.ptr[p] == '/' && source.ptr[p + 1] == '/')) {
-        pos = next_line;
-        continue;
-      }
-      if (!is_import_keyword_at(source, p))
-        break;
+      if (p == line_end || (p + 1 < line_end && source.ptr[p] == '/' && source.ptr[p + 1] == '/')) { pos = next_line; continue; }
+      if (!is_import_keyword_at(source, p)) break;
       in_import = true;
     }
     bool in_str = false;
     for (size_t i = p; i < line_end; i++) {
       uint8_t c = source.ptr[i];
-      if (in_str) {
-        if (c == '\\' && i + 1 < line_end)
-          i++;
-        else if (c == '"')
-          in_str = false;
-      } else if (c == '/' && i + 1 < line_end && source.ptr[i + 1] == '/') {
-        break;
-      } else if (c == '"')
-        in_str = true;
-      else if (c == '(')
-        paren++;
-      else if (c == ')' && paren > 0)
-        paren--;
+      if (in_str) { if (c == '\\' && i + 1 < line_end) i++; else if (c == '"') in_str = false; }
+      else if (c == '/' && i + 1 < line_end && source.ptr[i + 1] == '/') break;
+      else if (c == '"') in_str = true;
+      else if (c == '(') paren++;
+      else if (c == ')' && paren > 0) paren--;
     }
-    if (in_str)
-      return false;
+    if (in_str) return false;
     pos = next_line;
-    if (paren == 0)
-      in_import = false;
+    if (paren == 0) in_import = false;
   }
-  if (in_import || paren != 0)
-    return false;
+  if (in_import || paren != 0) return false;
   for (size_t scan = pos; scan + 6 <= source.len;) {
     const uint8_t *hit = __builtin_memchr(source.ptr + scan, 'i', source.len - scan - 5);
-    if (hit == NULL)
-      break;
+    if (hit == NULL) break;
     size_t at = (size_t)(hit - source.ptr);
-    if (is_import_keyword_at(source, at))
-      return false;
+    if (is_import_keyword_at(source, at)) return false;
     scan = at + 1;
   }
   MsDiag diag = {0};
@@ -816,17 +566,13 @@ bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModu
 
 static int64_t compare_ranges(uint8_t *env, const uint8_t *left, const uint8_t *right) {
   (void)env;
-  const MsBodyRange *a = (const MsBodyRange *)(const void *)left, *b = (const MsBodyRange *)(const void *)right;
+  const MsBodyRange *a = (const void *)left, *b = (const void *)right;
   return a->start != b->start ? (a->start < b->start ? -1 : 1) : (a->first_id < b->first_id ? -1 : a->first_id > b->first_id);
 }
 
-typedef struct ParseStacks {
-  ScratchList scratch, bytes;
-  OffsetList redundant;
-} ParseStacks;
+typedef struct ParseStacks { ScratchList scratch, bytes; OffsetList redundant; } ParseStacks;
 
-static void init_parser(Parser *p, ParseStacks *st, MsArena *arena, MsNames *names, const MsLexed *lexed,
-                        uint32_t next_id, MsDiag *diag) {
+static void init_parser(Parser *p, ParseStacks *st, MsArena *arena, MsNames *names, const MsLexed *lexed, uint32_t next_id, MsDiag *diag) {
   *st = (ParseStacks){0};
   *p = (Parser){.arena = arena, .names = names, .source = lexed->source, .tokens = lexed->tokens,
                 .ntokens = lexed->ntokens, .bounds = &lexed->bounds,
@@ -836,21 +582,16 @@ static void init_parser(Parser *p, ParseStacks *st, MsArena *arena, MsNames *nam
 }
 
 static void free_stacks(ParseStacks *st) {
-  scratch_list_free(&st->scratch);
-  scratch_list_free(&st->bytes);
-  offset_list_free(&st->redundant);
+  scratch_list_free(&st->scratch); scratch_list_free(&st->bytes); offset_list_free(&st->redundant);
 }
 
-/* Parses a token stream the lexer already produced; `lexed` is only read. */
 static bool parse_tokens(MsArena *arena, MsNames *names, const MsLexed *lexed, uint32_t first_id, const MsBodyRange *lazy,
                          size_t nlazy, BodyList *log, MsModule *out, MsDiag *diag) {
   *out = (MsModule){0};
   ParseStacks st;
   Parser p;
   init_parser(&p, &st, arena, names, lexed, first_id, diag);
-  p.lazy = lazy;
-  p.nlazy = nlazy;
-  p.log = log;
+  p.lazy = lazy; p.nlazy = nlazy; p.log = log;
   ImportList imports = {0};
   DeclList decls = {0};
   bool ok = parse_module(&p, &imports, &decls);
@@ -860,9 +601,7 @@ static bool parse_tokens(MsArena *arena, MsNames *names, const MsLexed *lexed, u
                       .node_count = p.next_id,
                       .redundant_error = LEX_COPY(arena, st.redundant.ptr, st.redundant.len, MsOffsetRange),
                       .nredundant_error = (uint32_t)st.redundant.len};
-  free_stacks(&st);
-  import_list_free(&imports);
-  decl_list_free(&decls);
+  free_stacks(&st); import_list_free(&imports); decl_list_free(&decls);
   return ok;
 }
 
@@ -874,30 +613,20 @@ static bool parse_file(MsArena *arena, MsNames *names, MsSpan source, MsChunk ch
     uint8_t *blank = ms_arena_alloc(arena, source.len, 1);
     __builtin_memcpy(blank, source.ptr, source.len);
     for (size_t at = 0; at < nlazy; at++) {
-      const MsBodyRange *range = &lazy[at];
-      for (uint32_t byte = range->start; byte < range->end; byte++)
-        if (blank[byte] != '\n' && blank[byte] != '\r')
-          blank[byte] = ' ';
-      blank[range->start] = '{';
-      blank[range->end - 1] = '}';
+      const MsBodyRange *r = &lazy[at];
+      for (uint32_t byte = r->start; byte < r->end; byte++) if (blank[byte] != '\n' && blank[byte] != '\r') blank[byte] = ' ';
+      blank[r->start] = '{'; blank[r->end - 1] = '}';
     }
     text = ms_span_of(blank, source.len);
   }
   MsLexed lexed;
-  if (!ms_lex_at(arena, text, chunk.base_offset, chunk.base_line, &lexed, diag))
-    return false;
+  if (!ms_lex_at(arena, text, chunk.base_offset, chunk.base_line, &lexed, diag)) return false;
   return parse_tokens(arena, names, &lexed, chunk.first_id, lazy, nlazy, log, out, diag);
 }
 
-bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *out, MsDiag *diag) {
-  return parse_file(arena, names, source, (MsChunk){0}, NULL, 0, NULL, out, diag);
-}
-bool ms_parse_lexed(MsArena *arena, MsNames *names, const MsLexed *lexed, MsModule *out, MsDiag *diag) {
-  return parse_tokens(arena, names, lexed, 0, NULL, 0, NULL, out, diag);
-}
-bool ms_parse_chunk(MsArena *arena, MsNames *names, MsSpan source, MsChunk chunk, MsModule *out, MsDiag *diag) {
-  return parse_file(arena, names, source, chunk, NULL, 0, NULL, out, diag);
-}
+bool ms_parse(MsArena *arena, MsNames *names, MsSpan source, MsModule *out, MsDiag *diag) { return parse_file(arena, names, source, (MsChunk){0}, NULL, 0, NULL, out, diag); }
+bool ms_parse_lexed(MsArena *arena, MsNames *names, const MsLexed *lexed, MsModule *out, MsDiag *diag) { return parse_tokens(arena, names, lexed, 0, NULL, 0, NULL, out, diag); }
+bool ms_parse_chunk(MsArena *arena, MsNames *names, MsSpan source, MsChunk chunk, MsModule *out, MsDiag *diag) { return parse_file(arena, names, source, chunk, NULL, 0, NULL, out, diag); }
 
 bool ms_parse_bodies(MsArena *arena, MsNames *names, MsSpan source, const MsBodyRange *lazy, size_t nlazy,
                      MsBodyRange **log, size_t *nlog, MsModule *module, MsDiag *diag) {
@@ -907,8 +636,7 @@ bool ms_parse_bodies(MsArena *arena, MsNames *names, MsSpan source, const MsBody
     size_t kept = 0;
     ms_sort((uint8_t *)seen.ptr, seen.len, sizeof(MsBodyRange), compare_ranges, NULL);
     for (size_t at = 0; at < seen.len; at++) {
-      if (at + 1 < seen.len && seen.ptr[at + 1].start == seen.ptr[at].start)
-        continue;
+      if (at + 1 < seen.len && seen.ptr[at + 1].start == seen.ptr[at].start) continue;
       seen.ptr[kept++] = seen.ptr[at];
     }
     *log = LEX_COPY(arena, seen.ptr, kept, MsBodyRange);
@@ -920,23 +648,19 @@ bool ms_parse_bodies(MsArena *arena, MsNames *names, MsSpan source, const MsBody
 
 bool ms_parse_body(MsArena *arena, MsNames *names, MsSpan source, MsBodyRange range, MsStmts *out, MsDiag *diag) {
   uint32_t from = range.start;
-  while (from > 0 && source.ptr[from - 1] != '\n')
-    from--;
+  while (from > 0 && source.ptr[from - 1] != '\n') from--;
   size_t pad = range.start - from;
-  uint8_t *buffer = ms_arena_alloc(arena, pad + (range.end - range.start), 1);
-  __builtin_memset(buffer, ' ', pad);
-  __builtin_memcpy(buffer + pad, source.ptr + range.start, range.end - range.start);
+  uint8_t *buf = ms_arena_alloc(arena, pad + (range.end - range.start), 1);
+  __builtin_memset(buf, ' ', pad);
+  __builtin_memcpy(buf + pad, source.ptr + range.start, range.end - range.start);
   MsLexed lexed;
-  if (!ms_lex_at(arena, ms_span_of(buffer, pad + (range.end - range.start)), from, range.line, &lexed, diag))
-    return false;
+  if (!ms_lex_at(arena, ms_span_of(buf, pad + (range.end - range.start)), from, range.line, &lexed, diag)) return false;
   ParseStacks st;
   Parser p;
   init_parser(&p, &st, arena, names, &lexed, range.first_id, diag);
-  while (p.at < p.ntokens && p.tokens[p.at].pos.offset < range.start)
-    p.at++;
+  while (p.at < p.ntokens && p.tokens[p.at].pos.offset < range.start) p.at++;
   bool ok = parse_statement_suite(&p, false, true, out);
-  if (ok && p.next_id != range.end_id)
-    ok = parse_fail(&p, parse_peek(&p), ms_span_of_text("the bundled standard library's body index is stale"));
+  if (ok && p.next_id != range.end_id) ok = parse_fail(&p, parse_peek(&p), ms_span_of_text("the bundled standard library's body index is stale"));
   free_stacks(&st);
   return ok;
 }

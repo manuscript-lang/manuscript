@@ -40,36 +40,10 @@ typedef enum {
   SK_WIDEN, SK_NARROW, SK_TO_FLOAT, SK_F32_WIDEN, SK_U64_TO_FLOAT,
 } ScalarKind;
 
-bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
-  static const struct { const char *name; ScalarKind sk; MirOp op; int64_t param; } TABLE[] = {
-      {"rotl", SK_SHIFT, MOP_Shift, MSH_ROTL}, {"rotr", SK_SHIFT, MOP_Shift, MSH_ROTR},
-      {"popcnt", SK_BITCOUNT, MOP_BitCount, MBC_POPCNT}, {"clz", SK_BITCOUNT, MOP_BitCount, MBC_CLZ},
-      {"ctz", SK_BITCOUNT, MOP_BitCount, MBC_CTZ},    {"iadd", SK_BIT, MOP_IAdd, 2},
-      {"isub", SK_BIT, MOP_ISub, 2},          {"imul", SK_BIT, MOP_IMul, 2},
-      {"fabs", SK_FUNARY, MOP_FUn, MFU_ABS},  {"fsqrt", SK_FUNARY, MOP_FUn, MFU_SQRT},
-      {"ffloor", SK_FUNARY, MOP_FUn, MFU_FLOOR}, {"fceil", SK_FUNARY, MOP_FUn, MFU_CEIL},
-      {"ftrunc", SK_FUNARY, MOP_FUn, MFU_TRUNC},
-      {"float_bits", SK_FBITS, MOP_Cast, 64},       {"float32_bits", SK_FBITS, MOP_Cast, 32},
-      {"bits_float", SK_BITSF, MOP_Cast, 64},       {"float32_bits_float", SK_BITSF, MOP_Cast, 32},
-      {"list_len", SK_LEN, MOP_Leaf, 0},            {"list_is_empty", SK_LEN, MOP_Leaf, 1},
-      {"str_bytes", SK_LEN, MOP_StrBytes, 0},       {"str_is_empty", SK_LEN, MOP_StrBytes, 1},
-      {"fsign", SK_FSIGN, 0, 0},              {"fcompare", SK_FCOMPARE, 0, 0},
-      {"fis_nan", SK_FNAN, 0, 0},             {"fis_finite", SK_FFINITE, 0, 0},
-      {"ftruncate_int", SK_FTRUNC_INT, 0, 0}, {"icompare", SK_ICOMPARE, 0, 0},
-      {"isign", SK_ISIGN, 0, 0},              {"iabs", SK_IABS, 0, 0},
-      {"sized_abs", SK_SIZED_ABS, 0, 0},      {"widen", SK_WIDEN, 0, 0},
-      {"narrow", SK_NARROW, 0, 0},            {"to_float", SK_TO_FLOAT, 0, 0},
-      {"float_widen", SK_F32_WIDEN, 0, 0},    {"uint_to_float", SK_U64_TO_FLOAT, 0, 0},
-  };
-  const MsSpan op = ms_span_of_text(name);
-  size_t hit = MS_COUNT_OF(TABLE);
-  for (size_t i = 0; i < MS_COUNT_OF(TABLE); i++) if (ms_span_is_text(op, TABLE[i].name)) { hit = i; break; }
-  if (hit == MS_COUNT_OF(TABLE)) return false;
+static bool emit_scalar_op(LowerFn *fn, ScalarKind sk, MirOp mop, int64_t p, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
   const MirTy t0 = argc >= 1 ? fn_val_ty(fn, args[0]) : MIR_NONE;
   const MirTy t1 = argc >= 2 ? fn_val_ty(fn, args[1]) : MIR_NONE;
-  const MirOp mop = TABLE[hit].op;
-  const int64_t p = TABLE[hit].param;
-  switch (TABLE[hit].sk) {
+  switch (sk) {
   case SK_BIT:
     if (argc != (uint32_t)p || ret != MIR_INT || t0 != MIR_INT) return false;
     *out = fn_checked_emit(fn, mop, args, argc, (MirImm){0}, t0);
@@ -97,8 +71,7 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
   case SK_LEN:
     if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
     *out = mop == MOP_Leaf ? mir_b_list_len(&fn->b, args[0]) : emit1(fn, mop, args[0], MIR_INT);
-    if (p) *out = mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0));
-    else *out = mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
+    *out = p ? mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0)) : mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;
   case SK_FSIGN:
     if (argc != 1 || !is_float(t0) || ret != t0) return false;
@@ -143,7 +116,6 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
     return true;
   case SK_WIDEN:
     if (argc != 1 || !is_int(t0) || !is_int(ret) || t0 == MIR_UINT64) return false;
-    /* A signed source would reinterpret its negatives as huge `UInt` values. */
     if (ret == MIR_UINT64 && (t0 == MIR_INT || t0 == MIR_INT8 || t0 == MIR_INT16 || t0 == MIR_INT32)) return false;
     *out = t0 == ret ? args[0] : emit1(fn, MOP_Conv, args[0], ret);
     return true;
@@ -167,26 +139,61 @@ bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, ui
   return false;
 }
 
+int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
+  static const struct { const char *name; ScalarKind sk; MirOp op; int64_t param; } TABLE[] = {
+      {"msrt_bits_count_ones", SK_BITCOUNT, MOP_BitCount, MBC_POPCNT},
+      {"msrt_bits_leading_zeros", SK_BITCOUNT, MOP_BitCount, MBC_CLZ},
+      {"msrt_bits_trailing_zeros", SK_BITCOUNT, MOP_BitCount, MBC_CTZ},
+      {"msrt_bits_rotate_left", SK_SHIFT, MOP_Shift, MSH_ROTL},
+      {"msrt_bits_rotate_right", SK_SHIFT, MOP_Shift, MSH_ROTR},
+      {"msrt_bits_wrapping_add", SK_BIT, MOP_IAdd, 2},
+      {"msrt_bits_wrapping_subtract", SK_BIT, MOP_ISub, 2},
+      {"msrt_bits_wrapping_multiply", SK_BIT, MOP_IMul, 2},
+      {"msrt_bytes_is_empty", SK_LEN, MOP_Leaf, 1},
+      {"msrt_bytes_length", SK_LEN, MOP_Leaf, 0},
+      {"msrt_bytesbuilder_length", SK_LEN, MOP_Leaf, 0},
+      {"msrt_list_is_empty", SK_LEN, MOP_Leaf, 1},
+      {"msrt_list_length", SK_LEN, MOP_Leaf, 0},
+      {"msrt_string_is_empty", SK_LEN, MOP_StrBytes, 1},
+      {"msrt_string_length", SK_LEN, MOP_StrBytes, 0},
+      {"msrt_float32_from_bits", SK_BITSF, MOP_Cast, 32},
+      {"msrt_float32_to_bits", SK_FBITS, MOP_Cast, 32},
+      {"msrt_float_from_bits", SK_BITSF, MOP_Cast, 64},
+      {"msrt_float_to_bits", SK_FBITS, MOP_Cast, 64},
+      {"msrt_float_truncate_to_int", SK_FTRUNC_INT, 0, 0},
+      {"msstd_math_ceil", SK_FUNARY, MOP_FUn, MFU_CEIL},
+      {"msstd_math_floor", SK_FUNARY, MOP_FUn, MFU_FLOOR},
+      {"msstd_math_sqrt", SK_FUNARY, MOP_FUn, MFU_SQRT},
+      {"msstd_math_truncate", SK_FUNARY, MOP_FUn, MFU_TRUNC},
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(TABLE); i++) {
+    if (ms_span_is_text(name, TABLE[i].name)) {
+      return emit_scalar_op(fn, TABLE[i].sk, TABLE[i].op, TABLE[i].param, args, argc, ret, out) ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
 static MirValue wrap_bits(LowerFn *fn, MirValue v, IntShape shape, MirTy ty);
 
 static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out) {
-  static const struct { const char *method, *op; } FLOAT_OPS[] = {
-      {"is_nan", "fis_nan"}, {"is_finite", "fis_finite"}, {"compare", "fcompare"}, {"abs", "fabs"},
-      {"sign", "fsign"},     {"to_float", "float_widen"}, {"to_float64", "float_widen"}, {"truncate_to_int", "ftruncate_int"},
+  static const struct { const char *method; ScalarKind sk; MirOp mop; int64_t param; } FLOAT_OPS[] = {
+      {"is_nan", SK_FNAN, 0, 0},       {"is_finite", SK_FFINITE, 0, 0}, {"compare", SK_FCOMPARE, 0, 0},
+      {"abs", SK_FUNARY, MOP_FUn, MFU_ABS}, {"sign", SK_FSIGN, 0, 0},   {"to_float", SK_F32_WIDEN, 0, 0},
+      {"to_float64", SK_F32_WIDEN, 0, 0}, {"truncate_to_int", SK_FTRUNC_INT, 0, 0},
   };
   static const char *const INT_CONVS[] = {"to_int", "to_int8", "to_int16", "to_int32", "to_int64", "to_uint8", "to_uint16", "to_uint32", "to_uint64"};
   if (argc == 0) return false;
   const MirTy ty = fn_val_ty(fn, args[0]);
   if (fn_ty_data(fn, ty)->kind == MK_VEC) return fn_simd_method(fn, op, args, argc, ret, out);
   if (is_int(ty)) {
-    if (ms_span_is_text(op, "compare")) return fn_inline_scalar_op(fn, "icompare", args, argc, ret, out);
-    if (ms_span_is_text(op, "sign")) return fn_inline_scalar_op(fn, "isign", args, argc, ret, out);
-    if (ms_span_is_text(op, "abs")) return fn_inline_scalar_op(fn, ty == MIR_INT ? "iabs" : "sized_abs", args, argc, ret, out);
+    if (ms_span_is_text(op, "compare")) return emit_scalar_op(fn, SK_ICOMPARE, 0, 0, args, argc, ret, out);
+    if (ms_span_is_text(op, "sign")) return emit_scalar_op(fn, SK_ISIGN, 0, 0, args, argc, ret, out);
+    if (ms_span_is_text(op, "abs")) return emit_scalar_op(fn, ty == MIR_INT ? SK_IABS : SK_SIZED_ABS, 0, 0, args, argc, ret, out);
     if (ms_span_is_text(op, "to_float") || ms_span_is_text(op, "to_float32")) {
-      return fn_inline_scalar_op(fn, ty == MIR_UINT64 ? "uint_to_float" : "to_float", args, argc, ret, out);
+      return emit_scalar_op(fn, ty == MIR_UINT64 ? SK_U64_TO_FLOAT : SK_TO_FLOAT, 0, 0, args, argc, ret, out);
     }
     if (argc == 1 && is_int(ret) && ms_span_ends_with_text(op, "_wrapping")) {
-      /* `to_uint8_wrapping()` and friends keep the low bits; the conversion op truncates. */
       IntShape shape;
       if (!int_shape(ret, &shape)) return false;
       const MirValue wide = ty == ret ? args[0] : emit1(fn, MOP_Conv, args[0], ret);
@@ -195,7 +202,7 @@ static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, u
     for (size_t i = 0; i < MS_COUNT_OF(INT_CONVS); i++) {
       if (ms_span_is_text(op, INT_CONVS[i])) {
         if (argc == 1 && is_int(ret) && ty == ret) return *out = args[0], true;
-        return fn_inline_scalar_op(fn, fn_ty_data(fn, ret)->is_opt ? "narrow" : "widen", args, argc, ret, out);
+        return emit_scalar_op(fn, fn_ty_data(fn, ret)->is_opt ? SK_NARROW : SK_WIDEN, 0, 0, args, argc, ret, out);
       }
     }
     const int64_t radix = ms_span_is_text(op, "to_hex") ? 16 : ms_span_is_text(op, "to_binary") ? 2 : 0;
@@ -209,7 +216,9 @@ static bool inline_scalar_method(LowerFn *fn, MsSpan op, const MirValue *args, u
     return false;
   }
   if (is_float(ty)) {
-    for (size_t i = 0; i < MS_COUNT_OF(FLOAT_OPS); i++) if (ms_span_is_text(op, FLOAT_OPS[i].method)) return fn_inline_scalar_op(fn, FLOAT_OPS[i].op, args, argc, ret, out);
+    for (size_t i = 0; i < MS_COUNT_OF(FLOAT_OPS); i++) {
+      if (ms_span_is_text(op, FLOAT_OPS[i].method)) return emit_scalar_op(fn, FLOAT_OPS[i].sk, FLOAT_OPS[i].mop, FLOAT_OPS[i].param, args, argc, ret, out);
+    }
   }
   return false;
 }
@@ -358,11 +367,7 @@ static MirValue checked_index_forgetting(LowerFn *fn, MirValue index, MirValue l
   /* kind 0 is `insert`, which may also name the place after the last element */
   const MirBlock hit = lower_branch_fail(&fn->b, mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(kind == 0 ? MCC_ULE : MCC_ULT), MIR_BOOL), false, false);
   (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
-  for (uint32_t i = 0; i < nforget; i++) {
-    mir_b_store(&fn->b, forget[i].slot, forget[i].value);
-    mir_b_disown(&fn->b, forget[i].value);
-    mir_b_forget(&fn->b, forget[i].value);
-  }
+  fn_restore_taken(fn, forget, nforget);
   fn_unwind_exit(fn);
   mir_b_switch_to(&fn->b, hit);
   return index;
@@ -625,10 +630,9 @@ bool fn_native_changes_receiver(LowerFn *fn, MsTy owner, MsSpan operation) {
 
 typedef struct { MirValue wanted[2 * LOWER_MAX_ARGS + 4], result_slot; uint32_t count; bool mutating; } DeclaredCall;
 
-static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
-                               DeclaredCall *out) {
+static bool declared_arguments(LowerFn *fn, const MsSymbol *sym, MsSpan name_span, const MirValue *args, uint32_t argc,
+                               MirTy ret, MirTy type_arg, DeclaredCall *out) {
   MsCheckProgram *program = fn->cx->program;
-  const MsSymbol *sym = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
   if (sym == NULL || ms_ty_param_count(&program->types, sym->ty) != argc || argc == 0 || argc > 6) return false;
   const MsTyParam *params = ms_ty_params(&program->types, sym->ty);
   bool described = false;
@@ -638,7 +642,7 @@ static bool declared_arguments(LowerFn *fn, MsName name, const MirValue *args, u
   out->count = 0;
   /* The standard library's own natives (`msstd_`) read a value by its shape table, which leads the C parameters; the
    * runtime's (`msrt_`) take the descriptor of T after the first operand that holds it. */
-  if (ms_span_starts_with_text(ms_names_span(&fn->cx->module->names, name), "msstd_") && sym->decl->u.fn.type_params.len > 0) {
+  if (ms_span_starts_with_text(name_span, "msstd_") && sym->decl->u.fn.type_params.len > 0) {
     for (uint32_t i = 0; i < argc && !described; i++) {
       if (ms_ty_variable(&program->types, params[i].ty) == NULL) continue;
       out->wanted[out->count++] = fn_shape(fn, fn_val_ty(fn, operands[i]));
@@ -709,7 +713,7 @@ bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, ui
   const MsSpan span = ms_names_span(&fn->cx->module->names, name);
   const MsSymbol *sym = lower_find_std_fn(fn->cx, span, true);
   DeclaredCall d;
-  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || !declared_arguments(fn, name, args, argc, ret, type_arg, &d)) {
+  if (sym == NULL || sym->decl->u.fn.type_params.len == 0 || !declared_arguments(fn, sym, span, args, argc, ret, type_arg, &d)) {
     return false;
   }
   *out = call_native(fn, name, d.wanted, d.count, ret, d.result_slot);
@@ -746,27 +750,29 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
   fn_note_value_type(fn, args, argc);
   const MsName name = native_name_of(fn, owner, operation);
   native_precheck(fn, name, owner, argc, args);
-  const char *op = fn_native_op(ms_names_span(&fn->cx->module->names, name));
-  if (op != NULL && fn_inline_scalar_op(fn, op, args, argc, ret, out)) return true;
-  if (op != NULL && ms_span_is_text(ms_span_of_text(op), "scalar_at") && argc >= 2 && ret == MIR_INT &&
-      fn_val_ty(fn, args[0]) == MIR_STR) {
+  const MsSpan name_span = ms_names_span(&fn->cx->module->names, name);
+  const int scalar = fn_inline_scalar_name(fn, name_span, args, argc, ret, out);
+  if (scalar == 1) return true;
+  if (scalar == -1) return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
+  const MsSymbol *declared_symbol = lower_find_std_fn(fn->cx, name_span, true);
+  if (ms_span_is_text(name_span, "msrt_string_scalar_at")) {
     DeclaredCall declared;
-    if (declared_arguments(fn, name, args, argc, ret, MIR_NONE, &declared)) {
+    if (argc >= 2 && ret == MIR_INT && fn_val_ty(fn, args[0]) == MIR_STR &&
+        declared_arguments(fn, declared_symbol, name_span, args, argc, ret, MIR_NONE, &declared)) {
       *out = scalar_at_inline(fn, name, args, declared.wanted, declared.count, ret, declared.result_slot);
       return true;
     }
+    return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
   }
-  if (op != NULL) return (*out = fn_runtime_call(fn, name, args, argc, ret)) != MIR_NONE;
   if (argc == 2 && ms_span_is_text(operation, "group_by") && fn_list_group_by(fn, args, ret, out)) return true;
   if (list_inline(fn, place, slot, name, argc, args, ret, out)) return true;
   if (argc == 0) return false;
-  const MsSymbol *declared_symbol = lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, name), true);
   if (declared_symbol != NULL && declared_symbol->decl->u.fn.type_params.len > 0 && slot == MIR_NONE && mir_tydata_is_alt(fn_ty_data(fn, ret)) &&
       fn_status_call(fn, name, declared_symbol->module, args, argc, ret, &(StatusGeneric){.type_arg = MIR_NONE, .lists = true}, out)) {
     return true; /* `T!`: the status the native returns, its payload and the error it explains itself in */
   }
   DeclaredCall declared;
-  if (declared_arguments(fn, name, args, argc, ret, MIR_NONE, &declared)) {
+  if (declared_arguments(fn, declared_symbol, name_span, args, argc, ret, MIR_NONE, &declared)) {
     *out = dispatch_call(fn, place, slot, owner, name, args, argc, declared.wanted, declared.count, ret, declared.result_slot, declared.mutating);
     return *out != MIR_NONE;
   }

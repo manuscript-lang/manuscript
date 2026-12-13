@@ -11,17 +11,22 @@ BOOK_CHECK_DIR ?= /tmp/manuscript-book-validation
 # Formatting, nested matches (.ms and Markdown fences), release pins, workflow triggers and the license inventory
 # (tools/repo-check.ms; `make licenses` rewrites the inventory).
 repo-check: build
-	cmake --build --preset ci --target repo-check
+	MS="$(MS)" $(MS) run tools/repo-check.ms
+	MS="$(MS)" $(MS) run tools/repo-check.ms -- licenses --check
 
 licenses: build
 	$(MS) run tools/repo-check.ms -- licenses
 
 licenses-check: repo-check
 
+# End-to-end CLI, C interop, cache, leak, stdlib, and LSP verification suite.
+e2e-check: build
+	MS="$(MS)" $(MS) run tools/e2e-check.ms
+
 # Each of these runs tools/<name>.ms with the built ms; the tool's header comment says what it checks.
 TOOLS := doctor view-matrix scaling-check leak-check cancel-sweep perf-counts resource-matrix close-matrix copy-check memcpy-check stress-sched
 
-.PHONY: build conform conform-release verify verify-full repo-check licenses licenses-check docs docs-check docs-coverage book book-check dist dist-check bench-check perf perf-list perf-check stdlib-bench poison-check ownership-fuzz bench-gate malloc-stress count-check vscode-package vscode-install $(TOOLS)
+.PHONY: build llvm-lib cranelift-lib e2e-check conform conform-release verify verify-full repo-check licenses licenses-check docs docs-check docs-coverage book book-check dist dist-check bench-check perf perf-list perf-check stdlib-bench poison-check ownership-fuzz bench-gate malloc-stress count-check vscode-package vscode-install $(TOOLS)
 
 # Configures and builds the `ci` preset (src/README.md); `ms` lands in $(MS).
 build:
@@ -30,9 +35,13 @@ build:
 	@cmake --build --preset ci --target llvm-lib >/dev/null || echo "warning: the shared LLVM library was not fetched; ms cannot compile until it is (make llvm-lib retries)"
 	@cmake --build --preset ci --target cranelift-lib >/dev/null || echo "warning: the shared Cranelift library was not fetched; Debug builds fail until it is (make cranelift-lib retries)"
 
-# The conformance corpus replayed with the ms just built (tools/conform-run.ms).
+llvm-lib cranelift-lib:
+	cmake --preset ci
+	cmake --build --preset ci --target $@
+
+# The conformance corpus replayed with the ms just built (tools/conform.ms -- suite).
 conform: build
-	cmake --build --preset ci --target conform
+	MS="$(MS)" $(MS) run tools/conform.ms -- suite --enforce
 
 # The run and test phases replayed with the Release (optimizing) build; CI replays Debug, so a difference between the two
 # builds of one program fails here. Nightly on main.
@@ -43,16 +52,15 @@ conform-release: build
 # Routine feedback; the merge gate adds the conformance corpus, the book and the package.
 verify: repo-check bench-check docs-check licenses-check
 
-verify-full: verify conform book-check dist-check
+verify-full: verify e2e-check conform book-check dist-check
 
 $(TOOLS): build
 	HUGO="$(HUGO)" $(MS) run tools/$@.ms
 
-# The corpus with every dead statement slot poisoned (MS_POISON_SLOTS=1), under the default build type.
 # The corpus with dead stack cells filled with 0xDD (the compiler reads MS_POISON_SLOTS): a view that outlives its slot
 # prints garbage in every build.
 poison-check: build
-	MS_POISON_SLOTS=1 cmake --build --preset ci --target conform
+	MS_POISON_SLOTS=1 MS="$(MS)" $(MS) run tools/conform.ms -- suite --enforce
 
 # The allocation counts of the guard programs against bench/perf/guards/baseline.json; fails when one rose more than
 # 3%. Nightly on main.
@@ -94,7 +102,8 @@ docs: build
 	MS="$(MS)" $(MS) run tools/docgen.ms
 
 docs-check: build
-	cmake --build --preset ci --target docs-check
+	MS="$(MS)" $(MS) run tools/docgen.ms -- --check
+	MS="$(MS)" $(MS) run tools/example-check.ms
 
 docs-coverage: build
 	MS="$(MS)" $(MS) run tools/docgen.ms -- --check --coverage .artifacts/stdlib-doc-coverage.json

@@ -8,28 +8,28 @@
 #include <uv.h>
 
 #include "base/alloc.h"
+#include "base/cstr.h"
 #include "base/dir.h"
-#include "base/ostext.h"
 #include "base/path.h"
 
 enum { READ_CHUNK = 16384, FILE_MODE = 0666, DIRECTORY_MODE = 0777, MS_PATH_BUFFER = 4096 };
 
 /* Runs one synchronous call and cleans its request up; the result is the libuv status (negative on failure). */
-#define FS_CALL(call, name, ...)                             \
-  do {                                                       \
-    MsOsText text_ = ms_os_text_new(name);                   \
-    uv_fs_t request_;                                        \
-    result_ = call(NULL, &request_, text_.ptr, __VA_ARGS__); \
-    uv_fs_req_cleanup(&request_);                            \
-    ms_os_text_free(&text_);                                 \
+#define FS_CALL(call, name, ...)                                                    \
+  do {                                                                              \
+    MsStackCStr text_;                                                              \
+    uv_fs_t request_;                                                               \
+    result_ = call(NULL, &request_, ms_stack_cstr_init(&text_, name), __VA_ARGS__); \
+    uv_fs_req_cleanup(&request_);                                                   \
+    ms_stack_cstr_free(&text_);                                                     \
   } while (0)
 
 static int open_file(MsSpan path, int flags, int mode) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const int fd = uv_fs_open(NULL, &request, name.ptr, flags, mode, NULL);
+  const int fd = uv_fs_open(NULL, &request, ms_stack_cstr_init(&name, path), flags, mode, NULL);
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   return fd;
 }
 
@@ -84,12 +84,12 @@ bool ms_file_write(MsSpan path, MsSpan data) {
 
 /* The mode of `path`, following links; false when it does not exist. */
 static bool stat_mode(MsSpan path, uint64_t *mode) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const bool ok = uv_fs_stat(NULL, &request, name.ptr, NULL) == 0;
+  const bool ok = uv_fs_stat(NULL, &request, ms_stack_cstr_init(&name, path), NULL) == 0;
   *mode = ok ? request.statbuf.st_mode : 0;
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   return ok;
 }
 
@@ -124,39 +124,38 @@ bool ms_dir_make_temp(MsSpan parent, MsSpan prefix, MsString *path) {
   ms_strbuild_append_byte(&pattern, '/');
   ms_strbuild_append(&pattern, prefix);
   ms_strbuild_append_text(&pattern, "XXXXXX");
-  MsString text = ms_strbuild_finish(&pattern);
-  MsOsText name = ms_os_text_new(ms_string_span(&text));
+  MsStackCStr name;
   uv_fs_t request;
-  const bool ok = uv_fs_mkdtemp(NULL, &request, name.ptr, NULL) == 0;
+  const bool ok = uv_fs_mkdtemp(NULL, &request, ms_stack_cstr_init(&name, ms_strbuild_span(&pattern)), NULL) == 0;
   if (ok) {
     ms_string_release(path);
     *path = ms_string_from_span(ms_span_of_text(request.path));
   }
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
-  ms_string_release(&text);
+  ms_stack_cstr_free(&name);
+  ms_strbuild_free(&pattern);
   return ok;
 }
 
 bool ms_file_rename(MsSpan from, MsSpan to) {
-  MsOsText source = ms_os_text_new(from);
-  MsOsText target = ms_os_text_new(to);
+  MsStackCStr source, target;
   uv_fs_t request;
-  const bool ok = uv_fs_rename(NULL, &request, source.ptr, target.ptr, NULL) == 0;
+  const bool ok =
+      uv_fs_rename(NULL, &request, ms_stack_cstr_init(&source, from), ms_stack_cstr_init(&target, to), NULL) == 0;
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&source);
-  ms_os_text_free(&target);
+  ms_stack_cstr_free(&source);
+  ms_stack_cstr_free(&target);
   return ok;
 }
 
 bool ms_file_hard_link(MsSpan from, MsSpan to) {
-  MsOsText source = ms_os_text_new(from);
-  MsOsText target = ms_os_text_new(to);
+  MsStackCStr source, target;
   uv_fs_t request;
-  const bool ok = uv_fs_link(NULL, &request, source.ptr, target.ptr, NULL) == 0;
+  const bool ok =
+      uv_fs_link(NULL, &request, ms_stack_cstr_init(&source, from), ms_stack_cstr_init(&target, to), NULL) == 0;
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&source);
-  ms_os_text_free(&target);
+  ms_stack_cstr_free(&source);
+  ms_stack_cstr_free(&target);
   return ok;
 }
 
@@ -200,9 +199,9 @@ static int errno_of_status(int status) {
 }
 
 bool ms_file_real_path(MsSpan path, MsString *out) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const int status = uv_fs_realpath(NULL, &request, name.ptr, NULL);
+  const int status = uv_fs_realpath(NULL, &request, ms_stack_cstr_init(&name, path), NULL);
   const bool ok = status == 0;
   if (ok) {
     const MsSpan real = ms_span_of_text(request.ptr);
@@ -211,7 +210,7 @@ bool ms_file_real_path(MsSpan path, MsString *out) {
     *out = ms_string_from_span(real);
   }
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   if (!ok) errno = errno_of_status(status);
   return ok;
 }

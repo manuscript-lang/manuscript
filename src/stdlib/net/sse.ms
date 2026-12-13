@@ -86,13 +86,13 @@ fn var Decoder.terminate(
 ) Void! {
 	byte := chunk.get(end)
 
-	if byte == 10 and self.carriage and end == start {
+	if byte == b'\n' and self.carriage and end == start {
 		self.carriage = false
 		return ok(void)
 	}
 
 	step := complete(self, chunk, start, end, events)
-	self.carriage = byte == 13
+	self.carriage = byte == b'\r'
 	return self.remember(step)
 }
 

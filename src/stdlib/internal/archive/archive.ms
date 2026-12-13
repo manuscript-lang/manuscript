@@ -5,14 +5,12 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	ArchiveEntry, ArchiveFormat from "@std/io/archive.ms",
 
-	TAR_TYPE_DIR, TAR_TYPE_REG, TAR_TYPE_REG_A, TarItem, tar_next,
-	tar_reader_new from "@std/internal/archive/tar.ms",
+	TarItem, TarType, tar_next, tar_reader_new from "@std/internal/archive/tar.ms",
 	tar_finish, tar_write_entry from "@std/internal/archive/tar_write.ms",
 	ZipFile, ZipKind, ZipMember, zip_check_open, zip_kind, zip_open, zip_pack,
 	zip_read from "@std/internal/archive/zip.ms",
-	within from "@std/internal/runtime/count.ms",
-	invalid_data, invalid_input, limit_exceeded,
-	unsupported from "@std/internal/runtime/errors.ms",
+	invalid_data, invalid_input, limit_exceeded, unsupported,
+	within from "@std/internal/runtime/errors.ms",
 )
 
 fn has_bad_path_bytes(raw &Bytes) Bool {
@@ -28,15 +26,12 @@ fn components_valid(raw &Bytes, len UInt) Bool {
 	var start UInt = 0
 
 	for i in 0..(len + 1) {
-		if i < len and raw.get(i).to_int() != 47 { continue }
+		if i < len and raw.get(i) != b'/' { continue }
 
 		part_len := i - start
 		if part_len == 0 { return false }
-		if part_len == 1 and raw.get(start).to_int() == 46 { return false }
-		if (
-			part_len == 2 and raw.get(start).to_int() == 46
-			and raw.get(start + 1).to_int() == 46
-		) {
+		if part_len == 1 and raw.get(start) == b'.' { return false }
+		if (part_len == 2 and raw.get(start) == b'.' and raw.get(start + 1) == b'.') {
 			return false
 		}
 
@@ -48,14 +43,11 @@ fn components_valid(raw &Bytes, len UInt) Bool {
 
 fn path_valid(raw &Bytes, directory Bool) Bool {
 	n := raw.length()
-	if (
-		n == 0 or not is_valid(raw) or has_bad_path_bytes(raw)
-		or raw.get(0).to_int() == 47
-	) {
+	if (n == 0 or not is_valid(raw) or has_bad_path_bytes(raw) or raw.get(0) == b'/') {
 		return false
 	}
 
-	slash := raw.get(n - 1).to_int() == 47
+	slash := raw.get(n - 1) == b'/'
 	var check_len UInt = n
 
 	if directory {
@@ -69,7 +61,7 @@ fn path_valid(raw &Bytes, directory Bool) Bool {
 
 fn clean_path_bytes(raw &Bytes, directory Bool) Bytes {
 	n := raw.length()
-	if directory and n > 0 and raw.get(n - 1).to_int() == 47 {
+	if directory and n > 0 and raw.get(n - 1) == b'/' {
 		return raw.view(0, n - 1).clone()
 	}
 
@@ -84,7 +76,7 @@ fn clean_path_string(raw &Bytes, directory Bool) String? {
 fn strip_dot_slash(raw &Bytes) Bytes {
 	var at UInt = 0
 	n := raw.length()
-	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
+	while at + 1 < n and raw.get(at) == b'.' and raw.get(at + 1) == b'/' {
 		at += 2
 	}
 	if at == 0 { return raw.clone() }
@@ -93,7 +85,7 @@ fn strip_dot_slash(raw &Bytes) Bytes {
 }
 
 fn is_dot_bytes(raw &Bytes) Bool {
-	return raw.length() == 1 and raw.get(0).to_int() == 46
+	return raw.length() == 1 and raw.get(0) == b'.'
 }
 
 type ArchiveNames {
@@ -109,10 +101,10 @@ fn var ArchiveNames.add(key &String, directory Bool) Bool {
 
 // Whether a proper prefix of `key` before a slash names a file, not a directory.
 fn ArchiveNames.under_file(key &String) Bool {
-	kbytes := key.to_bytes()
+	kbytes := key.view_bytes()
 
 	for i in 0..kbytes.length() {
-		if kbytes.get(i).to_int() != 47 { continue }
+		if kbytes.get(i) != b'/' { continue }
 
 		dir_val := self.kinds.get(key.view(0, i))
 		if dir_val != null and not dir_val { return true }
@@ -122,20 +114,17 @@ fn ArchiveNames.under_file(key &String) Bool {
 }
 
 fn ArchiveNames.has_conflict() Bool {
-	for key in self.kinds.keys() {
-		if self.under_file(key) { return true }
-	}
-	return false
+	return self.kinds.keys().any(key => self.under_file(key))
 }
 
 // The name of `entry` as stored: the cleaned path, with a trailing slash on
 // directories.
 fn member_name(entry &ArchiveEntry) Bytes {
-	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
+	cbytes := clean_path_bytes(entry.path.view_bytes(), entry.directory)
 	var arch = BytesBuilder()
 	arch.reserve(cbytes.length() + 1)
 	arch.append_bytes(cbytes)
-	if entry.directory { arch.append(47) }
+	if entry.directory { arch.append(b'/') }
 	return arch.build()
 }
 
@@ -144,7 +133,7 @@ fn pack_check(entries &List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 
 	for entry in entries {
-		raw := entry.path.to_bytes()
+		raw := entry.path.view_bytes()
 		dir := entry.directory
 		if not path_valid(raw, dir) or (dir and not entry.data.is_empty()) {
 			return error(invalid_input())
@@ -219,13 +208,13 @@ type ArchiveLimits {
 }
 
 fn ArchiveLimits.exceeds_entry(size UInt) Bool {
-	if self.max_entry == null { return false }
-	return size > (self.max_entry or 0)
+	cap := self.max_entry
+	return cap != null and size > cap
 }
 
 fn ArchiveLimits.exceeds_total(size UInt) Bool {
-	if self.remaining == null { return false }
-	return size > (self.remaining or 0)
+	left := self.remaining
+	return left != null and size > left
 }
 
 // Whether `size` is over the per-entry or the remaining total cap.
@@ -234,11 +223,12 @@ fn ArchiveLimits.exceeds(size UInt) Bool {
 }
 
 fn var ArchiveLimits.spend(size UInt) Void {
-	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
+	left := self.remaining
+	if left != null { self.remaining = left - size }
 }
 
-fn tar_regular(typeflag Int) Bool {
-	return typeflag == TAR_TYPE_REG or typeflag == TAR_TYPE_REG_A
+fn tar_regular(kind TarType) Bool {
+	return kind == TarType.Regular or kind == TarType.OldRegular
 }
 
 // Whether `file` is a regular file or a directory with a UTF-8 name.
@@ -260,12 +250,9 @@ fn var Unpacked.claim(raw &Bytes, directory Bool) String! {
 	cleaned := clean_path_string(raw, directory)
 	if cleaned == null { return error(invalid_data()) }
 	if not self.names.add(cleaned, directory) { return error(invalid_data()) }
-	if (
-		self.limits.max_entries != null
-		and self.entries.length() >= (self.limits.max_entries or 0)
-	) {
-		return error(limit_exceeded())
-	}
+
+	cap := self.limits.max_entries
+	if cap != null and self.entries.length() >= cap { return error(limit_exceeded()) }
 
 	return ok(cleaned)
 }
@@ -284,8 +271,8 @@ fn Unpacked.check_tar_sizes(item &TarItem, directory Bool) Void! {
 
 // Adds the tar member `item`; `.` directories are skipped.
 fn var Unpacked.add_tar(data &Bytes, item &TarItem) Void! {
-	directory := item.typeflag == TAR_TYPE_DIR
-	if not (directory or tar_regular(item.typeflag)) { return error(unsupported()) }
+	directory := item.kind == TarType.Dir
+	if not (directory or tar_regular(item.kind)) { return error(unsupported()) }
 
 	name := strip_dot_slash(item.name)
 	if directory and (name.is_empty() or is_dot_bytes(name)) { return ok(void) }
@@ -338,12 +325,8 @@ fn var Unpacked.read_tar(data &Bytes) Void! {
 
 fn var Unpacked.read_zip(data &Bytes) Void! {
 	files := zip_open(data)?
-	if (
-		self.limits.max_entries != null
-		and files.length() > (self.limits.max_entries or 0)
-	) {
-		return error(limit_exceeded())
-	}
+	cap := self.limits.max_entries
+	if cap != null and files.length() > cap { return error(limit_exceeded()) }
 
 	for file in files {
 		self.add_zip(data, file)?

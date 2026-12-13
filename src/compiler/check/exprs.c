@@ -1,5 +1,4 @@
 /* compiler/check/exprs.c: names, members, applications, lists, maps, indexing and lambdas. */
-#include "compiler/check/body.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
 
@@ -194,24 +193,6 @@ static MsTy case_context(const Body *body, MsTy owner, MsTy expected) {
   return payload != MS_TY_NONE && !ms_ty_is(types, owner, MS_BUILTIN_Nullable) ? payload : expected;
 }
 
-static void report_unknown(Body *body, MsPos pos, MsName name) {
-  ms_check_reportf(body->program, body->module, pos, MS_CODE(2001, 1),
-                   "unknown binding %N; declare it with '%N := ...' before use, define 'fn %N(...) T { ... }', or import it from a module",
-                   name, name, name);
-}
-
-void body_report_unknown_binding(Body *body, MsPos pos, MsName name) {
-  if (body->quiet || !ms_check_is_case_name(body->program, name)) return;
-  const MsCheckDiagList *lists[2] = {&body->program->diagnostics, &body->program->deferred};
-  for (size_t at = 0; at < 2; at++) {
-    for (size_t i = 0; i < lists[at]->len; i++) {
-      const MsCheckDiag *d = &lists[at]->ptr[i];
-      if (d->module == body->module && d->pos.offset == pos.offset && ms_check_is_resolution(d->phase)) return;
-    }
-  }
-  report_unknown(body, pos, name);
-}
-
 static MsTy symbol_expr(Body *body, const MsExpr *expr, MsName name, const MsSymbol *symbol, MsTy expected) {
   if (symbol->kind == MS_SYMBOL_TYPE) {
     if (!body->quiet) {
@@ -255,9 +236,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsName name = expr->u.sym;
   const MsLocal *local = body_find_any_local(body, name);
   if (local != NULL && local->rejected) {
-    if (!body->quiet && !ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "))) {
-      report_unknown(body, expr->pos, name);
-    }
+    body_report_unknown_binding(body, expr->pos, name, true);
     return MS_TY_NONE;
   }
   if (local != NULL) {
@@ -299,10 +278,7 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_CASE, .index = index, .owner = owner});
     return owner;
   }
-  if (!body->quiet) (void)ms_check_release(body->program, body->module, expr->pos.offset, ms_span_of_text("unknown binding "));
-  // The scope walk lets a case name of any loaded enum through, so the case can come from
-  // the expected type; when it does not, this is where the name is unknown.
-  body_report_unknown_binding(body, expr->pos, name);
+  body_report_unknown_binding(body, expr->pos, name, true);
   return MS_TY_NONE;
 }
 
@@ -622,19 +598,35 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const bool list = ms_ty_is(types, receiver, MS_BUILTIN_List) && ms_ty_arg_count(types, receiver) == 1;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, receiver, NULL, &c_arr_elem), memory = body_is_c_memory(body, receiver);
+  const bool bytes = ms_ty_is(types, receiver, MS_BUILTIN_Bytes);
+  if (!map && !list && !c_arr && !memory && !bytes && !ms_ty_is_invalid(types, receiver) &&
+      !ms_ty_is(types, receiver, MS_BUILTIN_String)) {
+    MsMethodMatchList found = {0};
+    ms_check_find_method(body->program, receiver, intern(body, "at"), &found);
+    if (found.len == 1 && ms_ty_kind(types, found.ptr[0].ty) == MS_TY_FUNCTION &&
+        ms_ty_param_count(types, found.ptr[0].ty) == 1) {
+      const MsTy key_ty = ms_ty_params(types, found.ptr[0].ty)[0].ty;
+      const MsTy elem_ty = ms_ty_unref(types, ms_ty_result(types, found.ptr[0].ty));
+      (void)body_expect(body, index, key_ty, (Context){0});
+      body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], receiver));
+      ms_method_match_list_free(&found);
+      return elem_ty;
+    }
+    ms_method_match_list_free(&found);
+  }
   const MsTy key = map ? ms_ty_args(types, receiver)[0] : body_primitive(body, MS_BUILTIN_Int);
-  if (!map && (list || c_arr || memory || ms_ty_is(types, receiver, MS_BUILTIN_Bytes))) body_subscript(body, index);
+  if (!map && (list || c_arr || memory || bytes)) body_subscript(body, index);
   else (void)(map ? body_expect(body, index, key, (Context){0}) : body_expr(body, index, key));
   if (c_arr) return c_arr_elem;
   if (memory) return ms_ty_args(types, receiver)[0];
   if (list) { body_check_constant_index(body, expr, left, index); return ms_ty_args(types, receiver)[0]; }
   if (map) return ms_ty_args(types, receiver)[1];
-  if (ms_ty_is(types, receiver, MS_BUILTIN_Bytes)) return body_primitive(body, MS_BUILTIN_UInt8);
+  if (bytes) return body_primitive(body, MS_BUILTIN_UInt8);
   if (!ms_ty_is_invalid(types, receiver) && !body->quiet) {
     ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE, "%s",
                      ms_ty_is(types, receiver, MS_BUILTIN_String)
                          ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, default) at a byte offset, or s.slice(start, end)"
-                         : "indexing requires List[T], Map[K, V], Bytes or CMemory[T]; use the receiver's lookup method for other types");
+                         : "indexing requires List[T], Map[K, V], Bytes, CMemory[T], or an Indexed[K, V] type; implement 'hold fn at(key K) &V' or use the receiver's lookup method");
   }
   return MS_TY_NONE;
 }
@@ -668,7 +660,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     miscounted = true;
   }
   MsTyParamList params = {0};
-  const size_t mark = body_scope_mark(body);
+  const size_t mark = body_scope_mark(body), narrow = body_narrow_mark(body);
+  body->depth++;
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
     for (uint32_t before = 0; !body->quiet && before < i; before++) {
@@ -712,7 +705,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body->returned_expr = NULL;
   body->saw_return = false;
   body->settling = result == MS_TY_NONE;
-  body_block(body, expr->u.lambda.body);
+  body_statements(body, expr->u.lambda.body);
   if (body->settling && body->returned_expr != NULL && ms_ty_has_invalid(types, body->returned)) {
     body->settling = false; /* no return settled it: check the first one again so it reports what it could not infer */
     body->returned = body_expr(body, body->returned_expr, body->hint);
@@ -730,7 +723,9 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body->hint = saved_hint;
   body->returned = saved_ret;
   body->returned_expr = saved_ret_expr;
+  body->depth--;
   body_scope_reset(body, mark);
+  body_narrow_reset(body, narrow);
   const MsTy ty = ms_ty_function(&body->program->types, body->program->names, params.ptr, (uint32_t)params.len,
                                  final_result, result_ref);
   ms_ty_param_list_free(&params);

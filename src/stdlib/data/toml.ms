@@ -1,11 +1,12 @@
 // TOML 1.0 parser and writer implemented in Manuscript. `parse` reads a document into a
 // `TomlValue` table, and `stringify` writes one back.
+
 import (
 	quote_text from "@std/data/quote.ms",
 
-	within from "@std/internal/runtime/count.ms",
+	within from "@std/internal/runtime/errors.ms",
+	datetime_valid from "@std/internal/toml/lex.ms",
 	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
-	datetime_valid from "@std/internal/toml/scalar.ms",
 )
 
 // A TOML value. Date and time values retain their original TOML text.
@@ -301,21 +302,11 @@ fn emit_table(
 }
 
 fn datetimes_valid(value &TomlValue) Bool {
-	match value {
-		DateTimeValue(text) => return datetime_valid(text)
-		ArrayValue(values) => {
-			for item in values {
-				if not datetimes_valid(item) { return false }
-			}
-			return true
-		}
-		TableValue(values) => {
-			for entry in values {
-				if not datetimes_valid(entry.value) { return false }
-			}
-			return true
-		}
-		_ => return true
+	return match value {
+		DateTimeValue(text) => datetime_valid(text)
+		ArrayValue(values) => values.all(item => datetimes_valid(item))
+		TableValue(values) => values.values().all(item => datetimes_valid(item))
+		_ => true
 	}
 }
 

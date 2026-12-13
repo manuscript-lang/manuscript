@@ -20,12 +20,12 @@ export fn pad(width Int) String {
 
 // The facts about one `- ` entry of a block sequence line.
 type SeqHead {
-	found, fast, compact Bool = false
-	line, item String = ""
-	column Int = 0
+	fast, compact Bool
+	line, item String
+	column Int
 	// Columns of the nested sequence levels opened by consecutive compact `- `
 	// indicators.
-	chain List[UInt] = []
+	chain List[UInt]
 }
 
 // Columns of the nested sequence levels opened by consecutive compact `- ` indicators.
@@ -57,28 +57,30 @@ fn seq_head(line &String, item String, fast, compact Bool, base Int) SeqHead {
 
 	column := col_of(line.scalar_length() - item.scalar_length()) + 1
 	return SeqHead(
-		found: true, fast: fast, compact: compact, column: column,
+		fast: fast, compact: compact, column: column,
 		line: if compact { line.clone() } else { "" }, item: item, chain: chain
 	)
 }
 
-fn fast_seq_head(context &Context, base Int) SeqHead {
-	line_indent := context.ind[context.index]
-	if line_indent != base or not context.dash[context.index] { return SeqHead() }
+fn fast_seq_head(context &Context, base Int) SeqHead? {
+	line_indent := context.facts[context.index].ind
+	if line_indent != base or not context.facts[context.index].dash { return null }
 
 	line := context.lines[context.index]
 	item := blank_trim_start_view(line.view(count_of(line_indent + 1), line.length())).clone()
-	compact := (context.col[context.index] >= 0 or sequence(item) or explicit_key(item))
+	compact := (
+		context.facts[context.index].col != null or sequence(item) or explicit_key(item)
+	)
 	return seq_head(line, item, true, compact, base)
 }
 
-fn slow_seq_head(context &Context, base Int) SeqHead! {
+fn slow_seq_head(context &Context, base Int) SeqHead?! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
-	if line_indent < base { return ok(SeqHead()) }
+	if line_indent < base { return ok(null) }
 
 	trimmed := blank_trim_start_view(line)
-	if line_indent != base or not sequence(trimmed) { return ok(SeqHead()) }
+	if line_indent != base or not sequence(trimmed) { return ok(null) }
 
 	after := trimmed.view(1, trimmed.length())
 	item := blank_trim_start_view(after).clone()
@@ -95,11 +97,11 @@ fn slow_seq_head(context &Context, base Int) SeqHead! {
 	return ok(seq_head(line, item, false, compact, base))
 }
 
-// The next `- ` entry at column `base`, or a head that is not found.
-export fn sequence_head(var context &Context, base Int) SeqHead! {
+// The next `- ` entry at column `base`, or null.
+export fn sequence_head(var context &Context, base Int) SeqHead?! {
 	skip(context)
-	if context.index >= context.lines.length() { return ok(SeqHead()) }
-	if context.simple[context.index] { return ok(fast_seq_head(context, base)) }
+	if context.index >= context.lines.length() { return ok(null) }
+	if context.facts[context.index].simple { return ok(fast_seq_head(context, base)) }
 
 	return slow_seq_head(context, base)
 }
@@ -117,7 +119,7 @@ export fn chain_open(var context &Context, chain &List[UInt], depth UInt) Void! 
 
 	innermost := chain[chain.length() - 1]
 	raw := context.lines[context.index]
-	context.simple.set(context.index, false)
+	context.facts[context.index].simple = false
 	context.lines.set(
 		context.index, pad(col_of(innermost)).concat(raw.slice(innermost, raw.length()))
 	)
@@ -137,12 +139,13 @@ fn note_shift(var context &Context, shift Int) Void {
 
 // Updates the per-line facts of a simple line whose entry moves to `column`.
 fn move_facts(var context &Context, item &String, column, shift Int) Void {
-	if context.col[context.index] >= 0 {
-		context.col.set(context.index, context.col[context.index] + shift)
+	col := context.facts[context.index].col
+	if col != null { context.facts[context.index].col = col + shift }
+	context.facts[context.index].ind = column
+	context.facts[context.index].dash = sequence(item)
+	if item.scalar_at(0, default: 0) == 63 {
+		context.facts[context.index].simple = false
 	}
-	context.ind.set(context.index, column)
-	context.dash.set(context.index, sequence(item))
-	if item.scalar_at(0, default: 0) == 63 { context.simple.set(context.index, false) }
 }
 
 // Treats a compact mapping or sequence as a virtual indented first line. Its column
@@ -177,9 +180,9 @@ type BlockLead {
 export fn block_lead(context &Context) BlockLead! {
 	var lead = BlockLead()
 
-	if context.simple[context.index] {
-		lead.sequence = context.dash[context.index]
-		lead.colon = not lead.sequence and context.col[context.index] >= 0
+	if context.facts[context.index].simple {
+		lead.sequence = context.facts[context.index].dash
+		lead.colon = not lead.sequence and context.facts[context.index].col != null
 	} else {
 		lead.first = blank_trim_start(uncomment(context.lines[context.index]))
 		lead.sequence = sequence(lead.first)
@@ -205,49 +208,49 @@ export fn block_lead(context &Context) BlockLead! {
 
 // One `key: value` line of a block mapping split into its key text and value text.
 export type MappingHead {
-	found Bool = false
 	indent Int = 0
 	name, text String = ""
 	column Int = 1
 }
 
-fn fast_mapping_head(context &Context, base Int) MappingHead {
-	line_indent := context.ind[context.index]
-	colon_col := context.col[context.index]
-	if line_indent != base or context.dash[context.index] or colon_col < 0 {
-		return MappingHead()
-	}
+fn fast_mapping_head(context &Context, base Int) MappingHead? {
+	facts := context.facts[context.index]
+	line_indent := facts.ind
+	colon_col := facts.col
+	if line_indent != base or facts.dash or colon_col == null { return null }
 
 	colon := count_of(colon_col)
 	raw := context.lines[context.index]
 	text := blank_trim_start_view(raw.view(colon + 1, raw.length())).clone()
 	column := col_of(raw.length() - text.length()) + 1
 	return MappingHead(
-		found: true, indent: line_indent, text: text, column: column,
+		indent: line_indent, text: text, column: column,
 		name: blank_trim_view(raw.view(count_of(line_indent), colon)).clone()
 	)
 }
 
-fn slow_mapping_head(context &Context, base Int) MappingHead! {
+fn slow_mapping_head(context &Context, base Int) MappingHead?! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
 	content := blank_trim_start_view(line)
-	if line_indent != base or sequence(content) { return ok(MappingHead()) }
+	if line_indent != base or sequence(content) { return ok(null) }
 
 	colon := boundary(content, colon: true)
-	if colon == null { return ok(MappingHead()) }
+	if colon == null { return ok(null) }
 
 	text := blank_trim_start_view(content.view(colon + 1, content.length())).clone()
 	column := col_of(line.scalar_length() - text.scalar_length()) + 1
 	return ok(MappingHead(
-		found: true, indent: line_indent, text: text, column: column,
+		indent: line_indent, text: text, column: column,
 		name: blank_trim_view(content.view(0, colon)).clone()
 	))
 }
 
 // The `key: value` line at `context.index` when it is at column `base`.
-export fn mapping_head(context &Context, base Int) MappingHead! {
-	if context.simple[context.index] { return ok(fast_mapping_head(context, base)) }
+export fn mapping_head(context &Context, base Int) MappingHead?! {
+	if context.facts[context.index].simple {
+		return ok(fast_mapping_head(context, base))
+	}
 	return slow_mapping_head(context, base)
 }
 
@@ -371,17 +374,17 @@ export fn key_head(context &Context, head &MappingHead) KeyHead! {
 
 // The text of a `? key` or `: value` line after its indicator, and where it starts.
 export type ExplicitPart {
-	found, collection Bool = false
-	text String = ""
-	column Int = 0
+	text String
+	column Int
+	collection Bool = false
 }
 
 // The key text of an explicit `? key` line at `context.index`, not found for a line
 // that starts with `:`.
-export fn explicit_key_part(context &Context) ExplicitPart! {
+export fn explicit_key_part(context &Context) ExplicitPart?! {
 	start := context.lines[context.index]
 	lead := blank_trim_start_view(start)
-	if lead.scalar_at(0, default: 0) != 63 { return ok(ExplicitPart()) }
+	if lead.scalar_at(0, default: 0) != 63 { return ok(null) }
 
 	rest := blank_trim_start(lead.slice(1, lead.length()))
 	column := col_of(start.scalar_length() - rest.scalar_length()) + 1
@@ -390,22 +393,21 @@ export fn explicit_key_part(context &Context) ExplicitPart! {
 		return error(collection_key(source_line(context, context.index)))
 	}
 
-	return ok(ExplicitPart(found: true, text: text, column: column))
+	return ok(ExplicitPart(text: text, column: column))
 }
 
 // The value text of an explicit `: value` line at column `base`, with whether a
 // collection starts on the indicator's line, as in `: - one`.
-export fn explicit_value_part(context &Context, base Int) ExplicitPart {
-	if context.index >= context.lines.length() { return ExplicitPart() }
+export fn explicit_value_part(context &Context, base Int) ExplicitPart? {
+	if context.index >= context.lines.length() { return null }
 
 	row := context.lines[context.index]
 	lead := blank_trim_start_view(row)
-	if indent(row) != base or not indicator(lead, 58) { return ExplicitPart() }
+	if indent(row) != base or not indicator(lead, 58) { return null }
 
 	rest := blank_trim_start(lead.slice(1, lead.length()))
 	text := uncomment(rest)
 	return ExplicitPart(
-		found: true,
 		column: col_of(row.scalar_length() - rest.scalar_length()) + 1,
 		collection: sequence(text) or (
 			text != "" and boundary(text, colon: true) != null
@@ -417,7 +419,7 @@ export fn explicit_value_part(context &Context, base Int) ExplicitPart {
 // Rewrites an explicit value line whose collection starts after the indicator as a
 // virtual line at that column, and returns the column.
 export fn explicit_rewrite(var context &Context, part &ExplicitPart) Int {
-	context.simple.set(context.index, false)
+	context.facts[context.index].simple = false
 
 	content := part.column - 1
 	context.lines.set(context.index, pad(content).concat(part.text))
@@ -567,7 +569,7 @@ export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 	var context = Context(
 		lines: normalized.split("\n").clone(), final_break: normalized.ends_with("\n"),
 		index: 0, max_depth: max_depth, max_values: max_values, values: 0,
-		sizes: Map[String, UInt](), simple: [], blank: [], dash: [], ind: [], col: []
+		sizes: Map[String, UInt](), facts: []
 	)
 
 	// split's synthetic terminal empty line is not scalar content.

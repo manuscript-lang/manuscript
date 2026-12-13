@@ -5,7 +5,7 @@ import (
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 
 	Reader, csv_reader from "@std/internal/encoding/csv_reader.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
 )
 
 // Delimiter and line ending for parsing or writing CSV, and the row and cell bounds

@@ -12,11 +12,11 @@
 
 #include "abi/fault.h"
 #include "base/alloc.h"
+#include "base/cstr.h"
 #include "base/env.h"
 #include "base/file.h"
 #include "base/fatal.h"
 #include "base/map.h"
-#include "base/ostext.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
@@ -309,12 +309,12 @@ void msrt_test_deadline(bool on) {
 }
 
 void msrt_test_record(const MsString *path, const MsString *text) {
-  MsOsText name = ms_os_text_new(ms_string_span(path));
+  MsStackCStr name;
   uv_fs_t req;
-  const uv_file file =
-      uv_fs_open(NULL, &req, name.ptr, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND, RECORD_MODE, NULL);
+  const uv_file file = uv_fs_open(NULL, &req, ms_stack_cstr_init(&name, ms_string_span(path)),
+                                  UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND, RECORD_MODE, NULL);
   uv_fs_req_cleanup(&req);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   if (file < 0) return;
   const MsSpan data = ms_string_span(text);
   const uv_buf_t buf = uv_buf_init((char *)(uintptr_t)data.ptr, (unsigned int)data.len);

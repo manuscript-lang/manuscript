@@ -10,8 +10,7 @@ import (
 	ReadStream from "@std/io/io.ms",
 
 	msrt_promise_sleep from "@std/internal/abi/runtime.ms",
-	out_of_range from "@std/internal/runtime/errors.ms",
-	clamped, greater, lesser from "@std/internal/runtime/order.ms",
+	clamped, greater, lesser, out_of_range from "@std/internal/runtime/errors.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	sys_wall_clock_now from "@std/internal/time/sys.ms",
 	LocalFields, date_from_days, days_from_civil, days_in_month, is_leap,
@@ -554,20 +553,28 @@ export fn calendar_date(year, month, day Int) CalendarDate! {
 // Parses a strict ISO 8601 `YYYY-MM-DD` date string. Malformed text or an invalid
 // calendar date returns `EBADMSG`.
 export fn parse_date(text &String) CalendarDate! {
-	raw := text.view_bytes()
-	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 {
-		return error(Error("invalid date", kind: "EBADMSG"))
-	}
+	date := date_fields(text.view_bytes())
+	if date == null { return error(Error("invalid date", kind: "EBADMSG")) }
 
-	// A field that is not all digits is -1, which no valid field is.
+	return ok(date)
+}
+
+// The date written as `YYYY-MM-DD` in `raw`, or null when it is not a calendar date.
+fn date_fields(raw &Bytes) CalendarDate? {
+	if raw.length() != 10 or raw.get(4) != b'-' or raw.get(7) != b'-' { return null }
+
 	y := parse_ascii_digits(raw, 0, 4)
 	m := parse_ascii_digits(raw, 5, 2)
 	d := parse_ascii_digits(raw, 8, 2)
-	if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in_month(y, m) {
-		return error(Error("invalid date", kind: "EBADMSG"))
-	}
+	if y == null or m == null or d == null { return null }
+	if not in_calendar(y, m, d) { return null }
 
-	return ok(CalendarDate(year: y, month: m, day: d))
+	return CalendarDate(year: y, month: m, day: d)
+}
+
+// Whether year, month and day name a day of the proleptic Gregorian calendar.
+fn in_calendar(y, m, d Int) Bool {
+	return y >= 1 and m >= 1 and m <= 12 and d >= 1 and d <= days_in_month(y, m)
 }
 
 // Inverse of `days_from_civil` for days in `-719162..2932896`
@@ -577,13 +584,14 @@ fn civil_from_days(days Int) CalendarDate {
 	return CalendarDate(year: date.year, month: date.month, day: date.day)
 }
 
-// The number written by `count` ASCII digits at `start`, or -1 when one is not a digit.
-fn parse_ascii_digits(data &Bytes, start, count UInt) Int {
+// The number written by `count` ASCII digits at `start`, or null when one is not a
+// digit.
+fn parse_ascii_digits(data &Bytes, start, count UInt) Int? {
 	var total = 0
 
 	for i in 0..count {
 		ch := data.get(start + i).to_int()
-		if ch < 48 or ch > 57 { return -1 }
+		if ch < 48 or ch > 57 { return null }
 
 		total = total * 10 + (ch - 48)
 	}

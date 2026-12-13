@@ -529,6 +529,7 @@ void msrt_float32_to_string(double v, MsString *out) {
 
 void msrt_bool_to_string(uint8_t v, MsString *out) {
   *out = msrt_string_make(ms_span_of_text(v != 0 ? "true" : "false"));
+  msrt_string_mark_ascii(out);
 }
 
 static void precision_out(double v, uint8_t format, int64_t digits, int64_t minimum, const char *name, MsString *out) {
@@ -544,6 +545,7 @@ static void precision_out(double v, uint8_t format, int64_t digits, int64_t mini
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));
+  msrt_string_mark_ascii(out);
 }
 
 void msrt_float_to_precision(double v, int64_t digits, MsString *out) {

@@ -3,6 +3,8 @@ import (
 	log1p, sign_bit, sin, sinh, sqrt
 ) from "@std/math/math.ms"
 
+HALF_PI := 1.5707963267948966
+
 // The square root of the cases that need no scaling: an infinite or NaN part, or a zero
 // imaginary part; null otherwise.
 fn sqrt_special(z &Complex) Complex? {
@@ -20,15 +22,14 @@ fn sqrt_special(z &Complex) Complex? {
 
 // asin where a part is infinite.
 fn asin_infinite(z &Complex) Complex? {
-	half_pi := 1.5707963267948966
 	if z.re.is_finite() and is_infinite_part(z.im) {
 		return Complex(re: copy_sign(0.0, z.re), im: z.im)
 	}
 	if is_infinite_part(z.re) and z.im.is_finite() {
-		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(infinity, z.im))
+		return Complex(re: copy_sign(HALF_PI, z.re), im: copy_sign(infinity, z.im))
 	}
 	if is_infinite_part(z.re) and is_infinite_part(z.im) {
-		return Complex(re: copy_sign(half_pi / 2.0, z.re), im: z.im)
+		return Complex(re: copy_sign(HALF_PI / 2.0, z.re), im: z.im)
 	}
 
 	return null
@@ -47,18 +48,17 @@ fn asin_nan(z &Complex) Complex? {
 
 // acos where a part is infinite.
 fn acos_infinite(z &Complex) Complex? {
-	half_pi := 1.5707963267948966
 	if z.re.is_finite() and is_infinite_part(z.im) {
-		return Complex(re: half_pi, im: -z.im)
+		return Complex(re: HALF_PI, im: -z.im)
 	}
 
 	if is_infinite_part(z.re) and z.im.is_finite() {
-		real := if z.re > 0.0 { 0.0 } else { 2.0 * half_pi }
+		real := if z.re > 0.0 { 0.0 } else { 2.0 * HALF_PI }
 		return Complex(re: real, im: -copy_sign(infinity, z.im))
 	}
 
 	if is_infinite_part(z.re) and is_infinite_part(z.im) {
-		real := if z.re > 0.0 { half_pi / 2.0 } else { 3.0 * half_pi / 2.0 }
+		real := if z.re > 0.0 { HALF_PI / 2.0 } else { 3.0 * HALF_PI / 2.0 }
 		return Complex(re: real, im: -z.im)
 	}
 
@@ -67,8 +67,7 @@ fn acos_infinite(z &Complex) Complex? {
 
 // acos where a part is NaN.
 fn acos_nan(z &Complex) Complex? {
-	half_pi := 1.5707963267948966
-	if z.re == 0.0 and z.im.is_nan() { return Complex(re: half_pi, im: z.im) }
+	if z.re == 0.0 and z.im.is_nan() { return Complex(re: HALF_PI, im: z.im) }
 	if is_infinite_part(z.re) and z.im.is_nan() {
 		return Complex(re: z.im, im: infinity)
 	}
@@ -81,13 +80,12 @@ fn acos_nan(z &Complex) Complex? {
 
 // atan where the real or imaginary part is infinite and the other is not NaN.
 fn atan_infinite(z &Complex) Complex? {
-	half_pi := 1.5707963267948966
 	if is_infinite_part(z.re) and not z.im.is_nan() {
-		return Complex(re: copy_sign(half_pi, z.re), im: copy_sign(0.0, z.im))
+		return Complex(re: copy_sign(HALF_PI, z.re), im: copy_sign(0.0, z.im))
 	}
 	if (z.re.is_finite() or z.re.is_nan()) and is_infinite_part(z.im) {
 		return Complex(
-			re: if z.re.is_nan() { z.re } else { copy_sign(half_pi, z.re) },
+			re: if z.re.is_nan() { z.re } else { copy_sign(HALF_PI, z.re) },
 			im: copy_sign(0.0, z.im)
 		)
 	}
@@ -98,9 +96,8 @@ fn atan_infinite(z &Complex) Complex? {
 // atan where an infinite real part meets a NaN imaginary part, or a NaN real part a
 // zero one.
 fn atan_nan(z &Complex) Complex? {
-	half_pi := 1.5707963267948966
 	if is_infinite_part(z.re) and z.im.is_nan() {
-		return Complex(re: copy_sign(half_pi, z.re), im: 0.0)
+		return Complex(re: copy_sign(HALF_PI, z.re), im: 0.0)
 	}
 	if z.re.is_nan() and z.im == 0.0 { return Complex(re: z.re, im: z.im) }
 
@@ -324,23 +321,23 @@ fn Complex.pow(exponent &Complex) Complex {
 
 // Returns the complex sine, `sin(a)cosh(b) + cos(a)sinh(b)i` for `a+bi`.
 fn Complex.sin() Complex {
-	special := sin_special(self)
-	if special != null { return special }
-
-	return Complex(
-		re: hyperbolic_product(sin(self.re), self.im, cosh(self.im)),
-		im: hyperbolic_product(cos(self.re), self.im, sinh(self.im))
+	return (
+		sin_special(self)
+		or Complex(
+			re: hyperbolic_product(sin(self.re), self.im, cosh(self.im)),
+			im: hyperbolic_product(cos(self.re), self.im, sinh(self.im))
+		)
 	)
 }
 
 // Returns the complex cosine, `cos(a)cosh(b) - sin(a)sinh(b)i` for `a+bi`.
 fn Complex.cos() Complex {
-	special := cos_special(self)
-	if special != null { return special }
-
-	return Complex(
-		re: hyperbolic_product(cos(self.re), self.im, cosh(self.im)),
-		im: -hyperbolic_product(sin(self.re), self.im, sinh(self.im))
+	return (
+		cos_special(self)
+		or Complex(
+			re: hyperbolic_product(cos(self.re), self.im, cosh(self.im)),
+			im: -hyperbolic_product(sin(self.re), self.im, sinh(self.im))
+		)
 	)
 }
 
@@ -364,23 +361,23 @@ fn Complex.tan() Complex {
 
 // Returns the hyperbolic sine.
 fn Complex.sinh() Complex {
-	special := sinh_special(self)
-	if special != null { return special }
-
-	return Complex(
-		re: hyperbolic_product(cos(self.im), self.re, sinh(self.re)),
-		im: hyperbolic_product(sin(self.im), self.re, cosh(self.re))
+	return (
+		sinh_special(self)
+		or Complex(
+			re: hyperbolic_product(cos(self.im), self.re, sinh(self.re)),
+			im: hyperbolic_product(sin(self.im), self.re, cosh(self.re))
+		)
 	)
 }
 
 // Returns the hyperbolic cosine.
 fn Complex.cosh() Complex {
-	special := cosh_special(self)
-	if special != null { return special }
-
-	return Complex(
-		re: hyperbolic_product(cos(self.im), self.re, cosh(self.re)),
-		im: hyperbolic_product(sin(self.im), self.re, sinh(self.re))
+	return (
+		cosh_special(self)
+		or Complex(
+			re: hyperbolic_product(cos(self.im), self.re, cosh(self.re)),
+			im: hyperbolic_product(sin(self.im), self.re, sinh(self.re))
+		)
 	)
 }
 
@@ -402,7 +399,7 @@ fn Complex.tanh() Complex {
 
 // Returns the principal inverse sine, `-i * log(i*z + sqrt(1 - z^2))`.
 fn Complex.asin() Complex {
-	special := asin_special(self)
+	special := asin_infinite(self) or asin_nan(self)
 	if special != null { return special }
 
 	// Near the origin `log(iz + root)` is the log of a number close to 1 and loses the
@@ -449,7 +446,7 @@ fn Complex.asin() Complex {
 
 // Returns the principal inverse cosine, pi/2 minus the inverse sine.
 fn Complex.acos() Complex {
-	special := acos_special(self)
+	special := acos_infinite(self) or acos_nan(self)
 	if special != null { return special }
 
 	// Kahan's form keeps a real part that is tiny next to pi/2, which the subtraction
@@ -466,12 +463,12 @@ fn Complex.acos() Complex {
 	}
 
 	s := self.asin()
-	return Complex(re: 1.5707963267948966 - s.re, im: -s.im)
+	return Complex(re: HALF_PI - s.re, im: -s.im)
 }
 
 // Returns the principal inverse tangent, `i/2 * (log(1 - iz) - log(1 + iz))`.
 fn Complex.atan() Complex {
-	special := atan_special(self)
+	special := atan_infinite(self) or atan_nan(self)
 	if special != null { return special }
 
 	// `1 -/+ iz` is built part by part too: adding to `1+0i` would turn a -0 part into
@@ -628,27 +625,6 @@ fn tanh_special(z &Complex) Complex? {
 	}
 
 	return null
-}
-
-fn asin_special(z &Complex) Complex? {
-	infinite := asin_infinite(z)
-	if infinite != null { return infinite }
-
-	return asin_nan(z)
-}
-
-fn acos_special(z &Complex) Complex? {
-	infinite := acos_infinite(z)
-	if infinite != null { return infinite }
-
-	return acos_nan(z)
-}
-
-fn atan_special(z &Complex) Complex? {
-	infinite := atan_infinite(z)
-	if infinite != null { return infinite }
-
-	return atan_nan(z)
 }
 
 // Multiplies two factors where one may be an overflowed (infinite) trig or hyperbolic

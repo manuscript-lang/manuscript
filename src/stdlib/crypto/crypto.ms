@@ -11,22 +11,29 @@ For non-cryptographic hashes and CRCs see `@std/data/checksum.ms`, and for BLAKE
 */
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
 	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_equal, ms_crypto_hasher_finish,
-	ms_crypto_hasher_new, ms_crypto_hasher_update, ms_crypto_hkdf, ms_crypto_hmac,
-	ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign,
-	ms_ed25519_verify, ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt,
-	ms_rsa_encrypt, ms_rsa_generate from "@std/internal/abi/crypto.ms",
+	ms_crypto_hasher_free, ms_crypto_hasher_new, ms_crypto_hasher_update,
+	ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh,
+	ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify, ms_pk_public_der, ms_pk_sign,
+	ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
+	ms_rsa_generate from "@std/internal/abi/crypto.ms",
 	AES_CBC, AES_CTR, CryptoHasher as NativeHasher, PK_ECDSA, PK_RSA_PKCS1,
 	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	alg_index, crypto_digest, curve_index from "@std/internal/crypto/crypto.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {
-	native NativeHasher
+	native Ptr[NativeHasher]?
+}
+
+fn move DigestHasher.drop() Void {
+	ms_crypto_hasher_free(self.native)
 }
 
 fn move DigestHasher.close() Void! {
@@ -302,10 +309,11 @@ fn HashAlgorithm.hmac(key, data &Bytes) Bytes! {
 // iteration count. Returns EINVAL for zero iterations or a length outside
 // 1 through 1048576.
 fn HashAlgorithm.derive_key(password, salt &Bytes, iterations, length UInt) Bytes! {
-	return ms_crypto_pbkdf2(
-		alg_index(self), password, salt, iterations.to_int() or -1,
-		length.to_int() or -1
-	)
+	rounds := iterations.to_int()
+	size := length.to_int()
+	if rounds == null or size == null { return error(invalid_input()) }
+
+	return ms_crypto_pbkdf2(alg_index(self), password, salt, rounds, size)
 }
 
 /*
@@ -314,7 +322,10 @@ An empty `salt` uses the algorithm's zero-filled default. Returns EINVAL when
 `length` is zero or exceeds 255 times the digest size.
 */
 fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
-	return ms_crypto_hkdf(alg_index(self), secret, salt, info, length.to_int() or -1)
+	size := length.to_int()
+	if size == null { return error(invalid_input()) }
+
+	return ms_crypto_hkdf(alg_index(self), secret, salt, info, size)
 }
 
 // Creates an incremental hasher for this algorithm.

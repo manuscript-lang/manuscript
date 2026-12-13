@@ -4,7 +4,7 @@
 // Flags that take no value.
 SWITCHES List[String] := [
 	"quiet", "no-stable-check", "prune", "only-missing", "help", "strict", "no-docs",
-	"no-tree", "no-twins"
+	"no-tree", "no-twins", "enforce"
 ]
 
 export type Args {

@@ -26,76 +26,7 @@
 #include "runtime/std/fail.h"
 #include "runtime/sys/sys.h"
 
-typedef int32_t (*MsIpParseCb)(const uint8_t *ptr, int64_t len, void *out18);
-typedef int32_t (*MsIpTextCb)(const uint8_t *raw18, void *out64);
 typedef struct MsHttpMutex MsHttpMutex;
-
-typedef struct NetAddrCell {
-  MsObj header;
-  uint8_t raw[18];
-} NetAddrCell;
-static void addr_drop(MsObj *o) { ms_free(o); }
-static MsObj *addr_clone(MsObj *o) {
-  NetAddrCell *c = ms_alloc(sizeof *c);
-  *c = *(const NetAddrCell *)o;
-  return &c->header;
-}
-static MsObj *addr_new(const uint8_t raw[18]) {
-  NetAddrCell *c = ms_alloc(sizeof *c);
-  c->header = (MsObj){.clone = addr_clone, .drop = addr_drop};
-  memcpy(c->raw, raw, 18);
-  return &c->header;
-}
-MsObj *msstd_net_ip_new(const MsBytes *raw) {
-  uint8_t b[18] = {0};
-  if (raw != NULL && raw->len > 0) memcpy(b, raw->ptr, raw->len < 18 ? raw->len : 18);
-  return addr_new(b);
-}
-MsObj *msstd_net_cidr_new(const MsBytes *raw) { return msstd_net_ip_new(raw); }
-void msstd_net_ip_bytes(const MsObj *o, MsList *out) {
-  *out = ms_bytes_view(ms_span_of(((const NetAddrCell *)o)->raw, 18));
-}
-void msstd_net_cidr_bytes(const MsObj *o, MsList *out) { msstd_net_ip_bytes(o, out); }
-
-static atomic_uintptr_t g_ip_cbs[4];
-static const MsObjectCodec *object_codec(const char *name);
-int32_t msstd_net_codecs_ready(void) { return atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) != 0 ? 1 : 0; }
-void msstd_net_set_ip_codecs(MsIpParseCb pi, MsIpParseCb pc, MsIpTextCb ti, MsIpTextCb tc) {
-  atomic_store_explicit(&g_ip_cbs[1], (uintptr_t)pc, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[2], (uintptr_t)ti, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[3], (uintptr_t)tc, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[0], (uintptr_t)pi, memory_order_release);
-  ms_shape_set_object_codec(object_codec);
-}
-static uint8_t codec_dec(size_t slot, const MsString *t, MsObj **out) {
-  if (atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) == 0) return MS_STATUS_INVALID_INPUT;
-  const MsIpParseCb cb = (MsIpParseCb)atomic_load_explicit(&g_ip_cbs[slot], memory_order_relaxed);
-  const MsSpan s = ms_string_span(t);
-  uint8_t raw[18] = {0};
-  if (cb == NULL || cb(s.ptr, (int64_t)s.len, raw) == 0) return MS_STATUS_INVALID_INPUT;
-  *out = addr_new(raw);
-  return MS_STATUS_OK;
-}
-static void codec_enc(size_t slot, const MsObj *obj, MsString *out) {
-  if (atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) == 0) {
-    *out = ms_string_empty();
-    return;
-  }
-  const MsIpTextCb cb = (MsIpTextCb)atomic_load_explicit(&g_ip_cbs[slot], memory_order_relaxed);
-  uint8_t buf[64];
-  const int32_t len = cb == NULL ? 0 : cb(((const NetAddrCell *)obj)->raw, buf);
-  *out = len > 0 ? ms_string_from_span(ms_span_of(buf, (size_t)len)) : ms_string_empty();
-}
-static uint8_t dec_ip(const MsString *t, MsObj **o) { return codec_dec(0, t, o); }
-static uint8_t dec_cidr(const MsString *t, MsObj **o) { return codec_dec(1, t, o); }
-static void enc_ip(const MsObj *o, MsString *out) { codec_enc(2, o, out); }
-static void enc_cidr(const MsObj *o, MsString *out) { codec_enc(3, o, out); }
-static const MsObjectCodec *object_codec(const char *name) {
-  static const MsObjectCodec codecs[] = {{"IpAddress", enc_ip, dec_ip}, {"Cidr", enc_cidr, dec_cidr}};
-  for (size_t i = 0; i < 2; i++)
-    if (ms_cstr_equal(codecs[i].name, name)) return &codecs[i];
-  return NULL;
-}
 
 static struct {
   uv_once_t once;
@@ -228,25 +159,24 @@ void ms_net_run_sync(MsNetOp *op) {
 int64_t ms_net_timeout(uint8_t has_to, int64_t to) { return has_to != 0 && to >= 0 ? to : -1; }
 
 typedef struct MsNetHandle {
-  MsObj header;
   MsNetCore *core;
   unsigned generation;
 } MsNetHandle;
-static void handle_drop(MsObj *o) {
+void ms_net_handle_free(void *o) {
+  if (o == NULL) return;
   MsNetHandle *h = (MsNetHandle *)o;
   MsNetCore *core = h->core;
   ms_free(h);
   if (atomic_fetch_sub(&core->handles, 1) == 1) ms_net_core_close(core, false);
   ms_net_core_unref(core);
 }
-MsObj *ms_net_handle_new(MsNetCore *core) {
+void *ms_net_handle_new(MsNetCore *core) {
   MsNetHandle *h = ms_alloc_zeroed(sizeof *h);
   atomic_fetch_add(&core->references, 1);
   atomic_fetch_add(&core->handles, 1);
-  h->header.drop = handle_drop;
   h->core = core;
   h->generation = atomic_load(&core->generation);
-  return &h->header;
+  return h;
 }
 static MsNetCore *consumed_core(void) {
   static MsNetCore dead;
@@ -266,29 +196,30 @@ static MsNetCore *consumed_core(void) {
   }
   return &dead;
 }
-MsNetCore *ms_net_handle_core(const MsObj *h) {
+MsNetCore *ms_net_handle_core(const void *h) {
+  if (h == NULL) return consumed_core();
   const MsNetHandle *s = (const MsNetHandle *)h;
   return s->generation == atomic_load(&s->core->generation) ? s->core : consumed_core();
 }
-MsObj *ms_net_handle_upgraded(const MsObj *h) {
+void *ms_net_handle_upgraded(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->generation, 1);
   return ms_net_handle_new(c);
 }
-static MsObj *handle_share(const MsObj *h) {
+static void *handle_share(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->ends, 1);
   return ms_net_handle_new(c);
 }
-static void handle_close_if_last(const MsObj *h) {
+static void handle_close_if_last(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   if (atomic_fetch_sub(&c->ends, 1) == 1) ms_net_core_close(c, true);
 }
 /* One native per operation for every socket handle (connection, datagram socket, listener). */
-void msstd_net_handle_close(const MsObj *h) { ms_net_core_close(ms_net_handle_core(h), true); }
-void msstd_net_handle_close_if_last(const MsObj *h) { handle_close_if_last(h); }
-MsObj *msstd_net_handle_share(const MsObj *h) { return handle_share(h); }
-MsObj *msstd_net_handle_alias(const MsObj *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
+void msstd_net_handle_close(const void *h) { ms_net_core_close(ms_net_handle_core(h), true); }
+void msstd_net_handle_close_if_last(const void *h) { handle_close_if_last(h); }
+void *msstd_net_handle_share(const void *h) { return handle_share(h); }
+void *msstd_net_handle_alias(const void *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
 
 void ms_net_address_text(const struct sockaddr *address, MsString *out) {
   if (address->sa_family == AF_UNIX) {
@@ -433,11 +364,11 @@ uint8_t ms_net_ssl_verified(const void *ssl) {
   X509_free(leaf);
   return ok ? 1 : 0;
 }
-void *ms_net_conn_ssl(const MsObj *h) {
+void *ms_net_conn_ssl(const void *h) {
   const MsNetTls *t = ms_net_handle_core(h)->tls;
   return t != NULL ? t->ssl : NULL;
 }
-void ms_net_listener_set_tls(const MsObj *listener, void *ctx) { ms_net_handle_core(listener)->tls_ctx = ctx; }
+void ms_net_listener_set_tls(const void *listener, void *ctx) { ms_net_handle_core(listener)->tls_ctx = ctx; }
 void ms_net_tls_free(MsNetTls *tls) {
   if (tls != NULL) {
     SSL_free(tls->ssl);
@@ -554,8 +485,9 @@ static uint8_t upgrade(MsNetCore *core, MsNetTlsCtx *ctx, MsSpan host, int64_t t
 uint8_t ms_net_tls_serve(MsNetCore *core, int64_t to, MsErr *err) {
   return upgrade(core, core->tls_ctx, ms_span_of(NULL, 0), to, err);
 }
-uint8_t msstd_net_tls_upgrade(const MsObj *h, void *ctx_ptr, const MsString *server_name, uint8_t consume_old,
-                              uint8_t has_to, int64_t to, MsObj **out, MsErr *err) {
+uint8_t msstd_net_tls_upgrade(const void *h, void *ctx_ptr, const MsString *server_name, uint8_t consume_old,
+                              uint8_t has_to, int64_t to, void **out, MsErr *err) {
+  *out = NULL;
   ms_err_set(err, ms_string_empty());
   if (ctx_ptr == NULL) return MS_STATUS_INVALID_INPUT;
   const uint8_t st =

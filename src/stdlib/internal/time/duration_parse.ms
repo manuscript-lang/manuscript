@@ -2,31 +2,16 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
+	ByteCursor from "@std/internal/text/cursor.ms",
 )
 
 // A cursor over duration text. `total` is accumulated negatively because the minimum
 // duration has no positive counterpart, and stays within `limit`; `overflow` is set
 // once a component does not fit, after which only the syntax is checked.
 type DurationScan {
-	data Bytes
-	pos UInt
+	cur ByteCursor
 	limit, total Int
 	overflow Bool
-}
-
-// The byte at `at`, or -1 past the end.
-fn DurationScan.byte_at(at UInt) Int {
-	if at < self.data.length() { return self.data.get(at).to_int() }
-	return -1
-}
-
-fn var DurationScan.skip_digits() Void {
-	while true {
-		digit := self.byte_at(self.pos) - 48
-		if digit < 0 or digit > 9 { break }
-
-		self.pos += 1
-	}
 }
 
 // Reads a run of digits as a negative number, flagging an overflow.
@@ -34,8 +19,10 @@ fn var DurationScan.whole_digits() Int {
 	var whole = 0
 
 	while true {
-		digit := self.byte_at(self.pos) - 48
-		if digit < 0 or digit > 9 { break }
+		b := self.cur.peek()
+		if b == null or b < b'0' or b > b'9' { break }
+
+		digit := (b - b'0').to_int()
 
 		if not self.overflow {
 			if (
@@ -48,7 +35,7 @@ fn var DurationScan.whole_digits() Int {
 			}
 		}
 
-		self.pos += 1
+		self.cur.at += 1
 	}
 
 	return whole
@@ -56,43 +43,35 @@ fn var DurationScan.whole_digits() Int {
 
 // The scale of the unit after `m`: `ms` is milliseconds, a lone `m` minutes.
 fn var DurationScan.minute_scale() Int {
-	if self.byte_at(self.pos) == 115 {
-		self.pos += 1
-		return 1000000
-	}
-
+	if self.cur.eat(b's') { return 1000000 }
 	return 60000000000
 }
 
 // The scale of the `ns` and `us` units, whose first byte was read as `suffix`.
-fn var DurationScan.ascii_scale(suffix Int) Int! {
-	if self.byte_at(self.pos) != 115 { return error(invalid_data()) }
-
-	self.pos += 1
-	return ok(if suffix == 110 { 1 } else { 1000 })
+fn var DurationScan.ascii_scale(suffix UInt8) Int! {
+	if not self.cur.eat(b's') { return error(invalid_data()) }
+	return ok(if suffix == b'n' { 1 } else { 1000 })
 }
 
 // The scale of the `µs` and `μs` units, whose first byte was read as `suffix`.
-fn var DurationScan.micro_scale(suffix Int) Int! {
-	second := if suffix == 194 { 181 } else { 188 }
-	if self.byte_at(self.pos) != second or self.byte_at(self.pos + 1) != 115 {
+fn var DurationScan.micro_scale(suffix UInt8) Int! {
+	second UInt8 := if suffix == 194 { 181 } else { 188 }
+	if self.cur.peek() != second or self.cur.peek_at(1) != b's' {
 		return error(invalid_data())
 	}
 
-	self.pos += 2
+	self.cur.at += 2
 	return ok(1000)
 }
 
 // Reads a unit and returns how many nanoseconds one of it holds.
 fn var DurationScan.read_unit() Int! {
-	suffix := self.byte_at(self.pos)
-	if suffix < 0 { return error(invalid_data()) }
-
-	self.pos += 1
-	if suffix == 104 { return ok(3600000000000) }
-	if suffix == 115 { return ok(1000000000) }
-	if suffix == 109 { return ok(self.minute_scale()) }
-	if suffix == 110 or suffix == 117 { return self.ascii_scale(suffix) }
+	suffix := self.cur.take()
+	if suffix == null { return error(invalid_data()) }
+	if suffix == b'h' { return ok(3600000000000) }
+	if suffix == b's' { return ok(1000000000) }
+	if suffix == b'm' { return ok(self.minute_scale()) }
+	if suffix == b'n' or suffix == b'u' { return self.ascii_scale(suffix) }
 	if suffix == 194 or suffix == 206 { return self.micro_scale(suffix) }
 
 	return error(invalid_data())
@@ -106,7 +85,7 @@ fn DurationScan.fraction_of(start, end UInt, scale Int) Int {
 
 	while cursor > start {
 		cursor -= 1
-		fraction = ((self.data.get(cursor).to_int() - 48) * scale + fraction) / 10
+		fraction = ((self.cur.raw.get(cursor) - b'0').to_int() * scale + fraction) / 10
 	}
 
 	return fraction
@@ -143,18 +122,17 @@ fn var DurationScan.add_component(
 
 // Reads one `digits[.digits]unit` component.
 fn var DurationScan.component() Void! {
-	start := self.pos
+	start := self.cur.at
 	whole := self.whole_digits()
-	has_whole := self.pos > start
-	var fraction_start = self.pos
+	has_whole := self.cur.at > start
+	var fraction_start = self.cur.at
 
-	if self.byte_at(self.pos) == 46 {
-		self.pos += 1
-		fraction_start = self.pos
-		self.skip_digits()
+	if self.cur.eat(b'.') {
+		fraction_start = self.cur.at
+		self.cur.skip_digits()
 	}
 
-	fraction_end := self.pos
+	fraction_end := self.cur.at
 	if not has_whole and fraction_start == fraction_end { return error(invalid_data()) }
 
 	scale := self.read_unit()?
@@ -168,25 +146,25 @@ fn var DurationScan.component() Void! {
 fn digits_start(data &Bytes) UInt! {
 	if data.is_empty() { return error(invalid_data()) }
 
-	first := data.get(0).to_int()
-	pos UInt := if first == 45 or first == 43 { 1 } else { 0 }
+	first := data.get(0)
+	pos UInt := if first == b'-' or first == b'+' { 1 } else { 0 }
 	if pos == data.length() { return error(invalid_data()) }
 
 	return ok(pos)
 }
 
 export fn parse_duration_nanos(text &String) Int! {
-	data := text.to_bytes()
+	data := text.view_bytes()
 	size := data.length()
 	pos := digits_start(data)?
-	negative := data.get(0).to_int() == 45
-	if size - pos == 1 and data.get(pos).to_int() == 48 { return ok(0) }
+	negative := data.get(0) == b'-'
+	if size - pos == 1 and data.get(pos) == b'0' { return ok(0) }
 
 	limit := if negative { -9223372036854775807 - 1 } else { -9223372036854775807 }
 	var scan = DurationScan(
-		data: data, pos: pos, limit: limit, total: 0, overflow: false
+		cur: ByteCursor(raw: data, at: pos), limit: limit, total: 0, overflow: false
 	)
-	while scan.pos < size {
+	while not scan.cur.done() {
 		scan.component()?
 	}
 	if scan.overflow { return error(out_of_range()) }

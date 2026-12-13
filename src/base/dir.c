@@ -5,7 +5,8 @@
 
 #include <uv.h>
 
-#include "base/ostext.h"
+#include "base/cstr.h"
+#include "base/strbuild.h"
 
 static MsPathKind kind_of_mode(uint64_t mode) {
   switch (mode & S_IFMT) {
@@ -17,12 +18,12 @@ static MsPathKind kind_of_mode(uint64_t mode) {
 }
 
 MsPathKind ms_path_kind(MsSpan path) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const bool ok = uv_fs_lstat(NULL, &request, name.ptr, NULL) == 0;
+  const bool ok = uv_fs_lstat(NULL, &request, ms_stack_cstr_init(&name, path), NULL) == 0;
   const MsPathKind kind = ok ? kind_of_mode(request.statbuf.st_mode) : MS_PATH_MISSING;
   uv_fs_req_cleanup(&request);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   return kind;
 }
 
@@ -46,10 +47,10 @@ static MsPathKind kind_of_entry(MsSpan directory, const uv_dirent_t *entry) {
 }
 
 bool ms_dir_list(MsSpan path, MsDirEntryList *out) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t request;
-  const int count = uv_fs_scandir(NULL, &request, name.ptr, 0, NULL);
-  ms_os_text_free(&name);
+  const int count = uv_fs_scandir(NULL, &request, ms_stack_cstr_init(&name, path), 0, NULL);
+  ms_stack_cstr_free(&name);
   if (count < 0) {
     uv_fs_req_cleanup(&request);
     return false;

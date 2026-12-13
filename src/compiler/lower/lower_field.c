@@ -126,40 +126,34 @@ bool fn_take_field(LowerFn *fn, const MsExpr *place, MirValue *record, MirValue 
   return true;
 }
 
-static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
+static bool resolve_field_address(LowerFn *fn, const MsExpr *place, bool from_cell, MirValue *addr) {
   const MsExpr *fields[FIELD_PATH_MAX], *root = NULL;
   uint32_t count = 0;
-  MirValue at; MirTy rty;
-  if (!field_path(fn, place, fields, &count, &root, true) || !closing_cell(fn, root, &at, &rty, NULL, NULL)) return false;
+  MirValue at = MIR_NONE;
+  MirTy rty = MIR_VOID;
+  if (!field_path(fn, place, fields, &count, &root, from_cell)) return false;
+  if (from_cell) {
+    if (!closing_cell(fn, root, &at, &rty, NULL, NULL)) return false;
+  } else {
+    MirTy check = fn_node_ty(fn, root->id);
+    for (uint32_t i = 0; i < count; i++) {
+      if (fn_ty_data(fn, check)->kind != MK_TYPE) return false;
+      check = fn_node_ty(fn, fields[i]->id);
+    }
+    if (!fn_place_address(fn, root, &at, &rty)) return false;
+  }
   for (uint32_t i = 0; i < count; i++) {
     const MirTyData *d = fn_ty_data(fn, rty);
-    const MsRef *ref = ms_facts_ref(fn->facts, fields[i]->id);
-    if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union) return false;
-    at = mir_b_ptr_field(&fn->b, at, d->id, ref->index);
+    if (d->kind != MK_TYPE || (from_cell && fn->cx->module->type_defs.ptr[d->id].c_union)) return false;
+    at = mir_b_ptr_field(&fn->b, at, d->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
     rty = fn_node_ty(fn, fields[i]->id);
   }
   *addr = at;
   return true;
 }
 
-static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
-  const MsExpr *fields[FIELD_PATH_MAX], *base = NULL;
-  uint32_t len = 0;
-  if (!field_path(fn, place, fields, &len, &base, false)) return false;
-  MirTy rty = fn_node_ty(fn, base->id);
-  for (uint32_t i = 0; i < len; i++) {
-    if (fn_ty_data(fn, rty)->kind != MK_TYPE) return false;
-    rty = fn_node_ty(fn, fields[i]->id);
-  }
-  MirTy ety = MIR_VOID; MirValue at = MIR_NONE;
-  if (!fn_place_address(fn, base, &at, &ety)) return false;
-  for (uint32_t i = 0; i < len; i++) {
-    at = mir_b_ptr_field(&fn->b, at, fn_ty_data(fn, ety)->id, ms_facts_ref(fn->facts, fields[i]->id)->index);
-    ety = fn_node_ty(fn, fields[i]->id);
-  }
-  *addr = at;
-  return true;
-}
+static bool field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) { return resolve_field_address(fn, place, true, addr); }
+static bool element_field_address(LowerFn *fn, const MsExpr *place, MirValue *addr) { return resolve_field_address(fn, place, false, addr); }
 
 static bool fn_put_field_chain(LowerFn *fn, const MsExpr *place, MirValue record, MirValue field, MirValue *updated_record, bool store) {
   const MsExpr *fields[FIELD_PATH_MAX], *root = NULL;
@@ -362,7 +356,30 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
   MirValue out = MIR_NONE;
   const bool done = fn_native_on(fn, container, owner, ms_span_of_text(map ? "add" : "set"), 3, (const MirValue[]){receiver, skey, value}, MIR_VOID, &out);
   fn->native_arg_moves = 0;
-  if (!done) return fn_fail(fn, "an element of this container cannot be assigned yet");
+  if (!done) {
+    const MirTyData *od = fn_ty_data(fn, fn_val_ty(fn, receiver));
+    if (od->kind == MK_IFACE) {
+      const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[od->id];
+      uint32_t set_idx = UINT32_MAX;
+      for (uint32_t i = 0; i < iface->nmethods; i++) {
+        if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[i].name), "set")) set_idx = i;
+      }
+      if (set_idx == UINT32_MAX) return fn_fail(fn, "an element of this container cannot be assigned yet");
+      const MirValue call = fn_emit(fn, MOP_Call, (const MirValue[]){receiver, skey, value}, 3,
+                                    (MirImm){.tag = MI_METHOD, .a = od->id, .b = set_idx}, iface->methods[set_idx].ret);
+      if (call != MIR_NONE) fn_unwind_site(fn, call);
+      return !fn->failed;
+    }
+    const uint32_t set_fn = lower_named_method(fn->cx, owner, MS_HOOK_SET);
+    if (set_fn == MIR_NONE) return fn_fail(fn, "an element of this container cannot be assigned yet");
+    VarSlot held = {0};
+    const MirValue slot = fn_var_slot(fn, container, &held, NULL, 0);
+    if (slot == MIR_NONE || !fn_lend_writeback(fn, &held)) return false;
+    const MirValue call = mir_b_call(&fn->b, set_fn, (const MirValue[]){slot, skey, value}, 3);
+    if (call != MIR_NONE) fn_unwind_site(fn, call);
+    fn_probe_end(fn, false);
+    return fn_var_slots_back(fn, &held, 1) && !fn->failed;
+  }
   if (join != MIR_NONE) mir_b_jmp_enter(&fn->b, join);
   return !fn->failed;
 }
@@ -499,6 +516,24 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
   if (holder == MIR_NONE) return false;
   const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, holder));
   if (d->kind == MK_LIST) { *ty = d->elem; return list_addr_on(fn, holder, key, addr); }
+  if (!mir_ty_is_map_or_set(fn->cx->module, fn_val_ty(fn, holder))) {
+    const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, ctr->id));
+    const uint32_t slot_fn = lower_named_method(fn->cx, owner, MS_HOOK_SLOT);
+    if (slot_fn == MIR_NONE) return false;
+    const MirValue at = fn_expr(fn, key, LW_BORROW);
+    if (at == MIR_NONE) return false;
+    VarSlot vslot = {0};
+    const MirValue cslot = fn_var_slot(fn, ctr, &vslot, NULL, 0);
+    if (cslot == MIR_NONE || !fn_lend_writeback(fn, &vslot)) return false;
+    const MirValue ptr = mir_b_call(&fn->b, slot_fn, (const MirValue[]){cslot, at}, 2);
+    if (ptr == MIR_NONE) return false;
+    fn_unwind_site(fn, ptr);
+    fn_probe_end(fn, false);
+    if (!fn_var_slots_back(fn, &vslot, 1)) return false;
+    *ty = fn_node_ty(fn, place->id);
+    *addr = ptr;
+    return true;
+  }
   const MirValue address = fn_entry_address(fn, holder, key, ty);
   if (address == MIR_NONE) return false;
   const MirBlock hit = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
@@ -671,3 +706,269 @@ bool fn_var_slots_back(LowerFn *fn, VarSlot *slots, uint32_t count) {
   }
   return true;
 }
+
+/* ---- place calls & address results (merged from lower_place.c) ---- */
+
+enum { PLACE_OK_CASE = 0 };
+
+static bool is_place_call(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = expr != NULL && expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
+  return call != NULL && ms_ty_result_ref(&fn->cx->program->types, call->callee_ty) &&
+         ms_own_call_is_place(fn->cx->program, fn->facts, expr) && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id));
+}
+
+static bool names_place(LowerFn *fn, const MsExpr *expr) {
+  if (expr->kind == MS_E_CALL) return is_place_call(fn, expr);
+  const MsExpr *root = fn_place_root(expr, true, false);
+  return root != NULL && (root->kind == MS_E_NAME || (root->kind == MS_E_CALL && is_place_call(fn, root)));
+}
+
+bool fn_held_argument(LowerFn *fn, const MsCall *call, uint32_t at, const MsExpr *written, MirValue *out) {
+  if (call != NULL && ms_own_call_borrows(fn->cx->program, call, at) && names_place(fn, written) && fn_borrow_address(fn, written, out)) return true;
+  const MirValue value = fn->failed ? MIR_NONE : fn_expr(fn, written, LW_BORROW);
+  if (value == MIR_NONE) return false;
+  *out = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+  return true;
+}
+
+static bool is_raw_view(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = expr->kind == MS_E_CALL ? ms_facts_call(fn->facts, expr->id) : NULL;
+  const MsSymbolId id = call != NULL && call->callee.kind == MS_REF_FUNCTION ? fn_symbol_at(fn->cx, call->callee.decl) : 0;
+  return id != 0 && fn_is_raw_function(fn, id) && expr->u.call.args.len == 1 && lower_name_is(fn->cx, fn->cx->program->symbols.ptr[id].name, "raw_view");
+}
+
+static bool call_place_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  LowerTarget target = {0};
+  const bool operation = call->callee.kind == MS_REF_OPERATION && callee->kind == MS_E_MEMBER;
+  if (call->arg_count > LOWER_MAX_ARGS || (!operation && !fn_callee_target(fn, call, &target))) return false;
+  target.place = true;
+  MirValue args[LOWER_MAX_ARGS];
+  const bool recv = (call->callee.kind == MS_REF_METHOD || operation) && callee->kind == MS_E_MEMBER;
+  const bool dynamic = operation && fn_ty_data(fn, fn_type(fn, fn_read_type(fn, callee->u.member.left)))->kind == MK_IFACE;
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && recv && at == 0) written = callee->u.member.left;
+    if (written == NULL) return false;
+    if (dynamic && (at == 0 || fn_ty_data(fn, fn_type(fn, fn_read_type(fn, written)))->kind == MK_IFACE)) {
+      if ((args[at] = fn_expr(fn, written, LW_BORROW)) == MIR_NONE) return false;
+      continue;
+    }
+    const uint8_t flags = call->args[at].flags;
+    if ((flags & MS_PARAM_VAR) != 0) { if (!fn_borrow_address(fn, written, &args[at])) return false; continue; }
+    if ((flags & MS_PARAM_MOVE) != 0) { if ((args[at] = fn_expr(fn, written, LW_MOVE)) == MIR_NONE) return false; continue; }
+    if (!fn_held_argument(fn, call, at, written, &args[at])) return false;
+  }
+  if (dynamic) {
+    const MirTyData *iface = fn_ty_data(fn, fn_val_ty(fn, args[0]));
+    const uint32_t index = fn_operation_index(fn, callee, call->callee.index);
+    mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+    *addr = fn_emit(fn, MOP_Call, args, call->arg_count, (MirImm){.tag = MI_METHOD, .a = iface->id, .b = index}, MIR_PTR);
+    fn_unwind_site(fn, *addr);
+    return !fn->failed;
+  }
+  uint32_t func = operation ? lower_operation_method(fn->cx, fn_subst(fn, fn_read_type(fn, callee->u.member.left)), callee->u.member.name, NULL, 0, fn_subst(fn, call->callee_ty), true)
+                            : fn_target_instance(fn, expr, call, &target);
+  if (operation && func != MIR_NONE && fn->cx->module->funcs.ptr[func].ret != MIR_PTR) func = MIR_NONE;
+  if (func == MIR_NONE || !fn_adapt_function_args(fn, func, call, args)) return false;
+  mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
+  *addr = mir_b_call(&fn->b, func, args, call->arg_count);
+  fn_unwind_site(fn, *addr);
+  return !fn->failed;
+}
+
+static MirValue present_part(LowerFn *fn, MirValue addr, MirTy opt) {
+  const MirValue held = mir_b_load(&fn->b, addr, opt);
+  const LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, held), MIR_PTR, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, mir_b_ptr_alt(&fn->b, addr, mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME, 0));
+  return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
+}
+
+static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty) {
+  if (expr->kind == MS_E_NAME) {
+    const uint32_t at = fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY);
+    if (at == UINT32_MAX || fn->closing[at] == MIR_NONE) return false;
+    const bool part = fn->part_addr[at] != MIR_NONE;
+    *addr = part ? fn->part_addr[at] : fn->closing[at];
+    *ty = part ? fn_ty_data(fn, fn->closing_types[at])->elem : fn->closing_types[at];
+    return true;
+  }
+  const MsRef *ref = expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FIELD || !part_path(fn, expr->u.member.left, addr, ty)) return false;
+  const MirTyData *d = fn_ty_data(fn, *ty);
+  if (d->is_opt) { *addr = mir_b_ptr_alt(&fn->b, *addr, d->id, MIR_OPT_SOME, 0); *ty = d->elem; d = fn_ty_data(fn, *ty); }
+  if (d->kind != MK_TYPE || fn->cx->module->type_defs.ptr[d->id].c_union) return false;
+  *addr = mir_b_ptr_field(&fn->b, *addr, d->id, ref->index);
+  *ty = fn->cx->module->type_defs.ptr[d->id].fields[ref->index].ty;
+  return true;
+}
+
+static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id))) return call_place_address(fn, expr, addr);
+  if (expr->kind != MS_E_CALL) {
+    const uint32_t at = expr->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY) : UINT32_MAX;
+    if (at != UINT32_MAX && fn->part_addr[at] != MIR_NONE) { *addr = fn->part_addr[at]; return true; }
+    const MirTy opt = fn_node_ty(fn, expr->id);
+    MirValue held = MIR_NONE;
+    if (!fn_ty_data(fn, opt)->is_opt || !fn_names_outer_part(fn, expr) || !fn_borrow_address(fn, expr, &held)) return false;
+    *addr = present_part(fn, held, opt);
+    return true;
+  }
+  if (ms_own_native_get(fn->cx->program, fn->facts, expr) != MS_NATIVE_GET_MAP) return false;
+  const MirValue map = fn_expr(fn, expr->u.call.callee->u.member.left, LW_BORROW);
+  MirTy entry = MIR_VOID;
+  *addr = map == MIR_NONE ? MIR_NONE : fn_entry_address(fn, map, expr->u.call.args.ptr[0].value, &entry);
+  return *addr != MIR_NONE;
+}
+
+bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) {
+    MirValue found = MIR_NONE, other = MIR_NONE;
+    if (!nullable_address(fn, expr->u.bin.left, &found)) return false;
+    const LowerPick pick = lower_pick_begin(&fn->b, mir_b_ptr_is_null(&fn->b, found), MIR_PTR, MM_BORROW);
+    if (!fn_borrow_address(fn, expr->u.bin.right, &other)) return false;
+    lower_pick_else(&fn->b, &pick, other);
+    *addr = lower_pick_end(&fn->b, &pick, found);
+    return true;
+  }
+  if (is_place_call(fn, expr)) return call_place_address(fn, expr, addr);
+  if (expr->kind == MS_E_CALL) {
+    if (!is_raw_view(fn, expr)) return false;
+    *addr = fn_expr(fn, expr->u.call.args.ptr[0].value, LW_BORROW);
+    return *addr != MIR_NONE;
+  }
+  MirVar var = 0;
+  const MsExpr *root = fn_place_root(expr, true, false);
+  const uint32_t cell = root != NULL && root->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, root), MS_NAME_EMPTY) : UINT32_MAX;
+  const bool part = cell != UINT32_MAX && fn->part_addr[cell] != MIR_NONE;
+  if (!part && expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
+  if (!part && fn_mutable_place_address(fn, expr, true, true, addr)) return true;
+  MirTy ty = MIR_VOID;
+  if (!fn->place || fn->failed || !part_path(fn, expr, addr, &ty)) return false;
+  const MirTyData *d = fn_ty_data(fn, ty);
+  if (d->is_opt && !fn_ty_data(fn, fn_type(fn, fn_read_type(fn, expr)))->is_opt) *addr = mir_b_ptr_alt(&fn->b, *addr, d->id, MIR_OPT_SOME, 0);
+  return true;
+}
+
+static bool held_from_places(LowerFn *fn, const MsExpr *expr) {
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  if (ms_own_call_takes_receiver(fn->cx->program, fn->facts, expr)) return false;
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && at == 0 && callee->kind == MS_E_MEMBER) written = callee->u.member.left;
+    if (written == NULL || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
+    if (!names_place(fn, written) || (written->kind == MS_E_CALL && !held_from_places(fn, written))) return false;
+    const MsExpr *root = fn_place_root(written, true, false);
+    if (root != NULL && root != written && root->kind == MS_E_CALL && !held_from_places(fn, root)) return false;
+  }
+  return true;
+}
+
+bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!stmt->u.bind.is_mutable || fn->closing == NULL || fn->holds_value == NULL || fn->default_call != NULL || local >= fn->nvars ||
+      (fn->holds_value[local] & LF_CHANGED) == 0) return false;
+  if (!is_place_call(fn, value)) {
+    if (value->kind != MS_E_CALL || !ms_own_call_is_place(fn->cx->program, fn->facts, value)) return false;
+    const MsSpan file = fn->cx->module->files.ptr[fn->b.func.loc.file != MIR_NONE ? fn->b.func.loc.file : 0];
+    return fn_user_fail(fn, "%.*s:%u:%u: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, "
+                            "which is a view and not a part of its owner; change the owner itself, or build a value of your own to change",
+                        (int)file.len, (const char *)file.ptr, value->pos.line, value->pos.column);
+  }
+  if (!held_from_places(fn, value)) return false;
+  const MirTy ty = fn_node_ty(fn, value->id);
+  MirValue addr = MIR_NONE;
+  if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !call_place_address(fn, value, &addr)) return false;
+  return fn_bind_address(fn, local, ty, addr);
+}
+
+bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!fn_borrows_var_field(fn, stmt) || fn->closing == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
+  MirValue addr = MIR_NONE;
+  if (!fn_mutable_place_address(fn, value, true, true, &addr)) return fn_fail(fn, "a `var` borrow of a field has no address at %u:%u", value->pos.line, value->pos.column);
+  return fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
+}
+
+bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr) {
+  if (expr->kind == MS_E_BINARY && expr->op == MS_B_OR) return fn_names_outer_part(fn, expr->u.bin.right);
+  if (expr->kind == MS_E_CALL) return is_place_call(fn, expr) || is_raw_view(fn, expr);
+  const MsExpr *root = fn_place_root(expr, true, false);
+  if (root != NULL && root->kind == MS_E_CALL) return is_place_call(fn, root);
+  const MsRef *ref = root != NULL && root->kind == MS_E_NAME ? fn_name_fact(fn, root) : NULL;
+  if (ref == NULL) return false;
+  if (ref->kind == MS_REF_PARAM) return true;
+  return ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->shared != NULL && fn->shared[ref->local] == LOWER_SHARED_BORROWED &&
+         fn->closing != NULL && fn->closing[ref->local] != MIR_NONE;
+}
+
+bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
+  *addr = MIR_NONE;
+  if (fn->place_nullable && ms_ty_is(&fn->cx->program->types, ms_facts_type(fn->facts, expr->id), MS_BUILTIN_Nullable)) {
+    const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
+    if (ref != NULL && ref->kind == MS_REF_CASE) { *addr = mir_b_ptr_null(&fn->b); return true; }
+    return nullable_address(fn, expr, addr);
+  }
+  return fn_names_outer_part(fn, expr) && fn_borrow_address(fn, expr, addr);
+}
+
+bool fn_if_part(LowerFn *fn, const MsExpr *cnd, MirValue *tested, MirValue *cell) {
+  *cell = MIR_NONE;
+  const MirTy ty = fn_node_ty(fn, cnd->id);
+  if (!fn->place || fn->default_call != NULL || cnd->kind == MS_E_CALL || !lower_result_def(fn->cx->module, ty, NULL) ||
+      !fn_names_outer_part(fn, cnd) || !fn_borrow_address(fn, cnd, cell)) return false;
+  *tested = mir_b_load(&fn->b, *cell, ty);
+  return true;
+}
+
+bool fn_if_part_bound(LowerFn *fn, uint32_t local, MirTy ty, MirValue cell) {
+  const MirTyData *d = fn_ty_data(fn, ty);
+  const MirAltDef *alt = &fn->cx->module->alts.ptr[d->id];
+  return alt->cases[PLACE_OK_CASE].nfields > 0 && fn_bind_address(fn, local, alt->cases[PLACE_OK_CASE].fields[0].ty, mir_b_ptr_alt(&fn->b, cell, d->id, PLACE_OK_CASE, 0));
+}
+
+bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
+  if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
+  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
+  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
+  return true;
+}
+
+bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
+  const MsExpr *value = stmt->u.bind.value;
+  if (!fn->place || fn->default_call != NULL) return false;
+  MirValue addr = MIR_NONE;
+  const MirTy ty = fn_node_ty(fn, value->id);
+  if (!fn_ty_data(fn, ty)->is_opt) return fn_result_address(fn, value, &addr) && fn_bind_address(fn, local, ty, addr);
+  if (!nullable_address(fn, value, &addr)) return false;
+  const MirValue view = lower_opt_view_at(&fn->b, addr, ty);
+  if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
+  fn->part_addr[local] = addr;
+  return true;
+}
+
+void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx, const MsExpr *root), void *ctx) {
+  if (!is_place_call(fn, expr)) return;
+  const MsCall *call = ms_facts_call(fn->facts, expr->id);
+  const MsExpr *callee = fn_call_callee(expr);
+  for (uint32_t at = 0; at < call->arg_count; at++) {
+    const MsExpr *written = call->args[at].source == MS_ARG_WRITTEN ? fn_written_arg(expr, call->args[at].node.node) : NULL;
+    if (written == NULL && at == 0 && callee->kind == MS_E_MEMBER) written = callee->u.member.left;
+    if (written == NULL || !ms_own_call_borrows(fn->cx->program, call, at)) continue;
+    const MsExpr *root = fn_place_root(written, true, false);
+    if (written->kind == MS_E_CALL) fn_place_call_owners(fn, written, on, ctx);
+    else if (root != NULL && root->kind == MS_E_NAME) on(ctx, root);
+  }
+}
+
+void fn_share_owner(LowerFn *fn, const MsExpr *root) {
+  const MsRef *ref = fn_name_fact(fn, root);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->shared[ref->local] = LOWER_SHARED;
+  else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 32) fn->shared_params |= 1u << ref->local;
+}
+
+static void share_owner(void *ctx, const MsExpr *root) { fn_share_owner(ctx, root); }
+void fn_share_place_owners(LowerFn *fn, const MsExpr *expr) { fn_place_call_owners(fn, expr, share_owner, fn); }

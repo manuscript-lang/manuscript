@@ -62,9 +62,9 @@ An include crosses layers only downward (`src/layers.txt`, enforced by `ms_lint`
 | `website/static/stdlib.md`, `stdlib.json` | Generated API downloads; not committed |
 | `.artifacts/book/` | Ignored generated HTML, search data, and downloads |
 | `src/` | The C implementation; `src/abi/README.md` records layouts and symbols |
-| `extensions/agent-skill/` | The agent skill (`SKILL.md` and references) packed into `manuscript-skill.tar.gz` by `cmake/toolchain/package-skill.sh` |
+| `extensions/agent-skill/` | The agent skill (`SKILL.md` and references) packed into `manuscript-skill.tar.gz` by `toolchain/package-skill.sh` |
 | `tools/` | Repository tools written in Manuscript (`ms run tools/<name>.ms`): conform, leak and count checks, repo-check, doctor |
-| `cmake/toolchain/` | Pinned lld, LLVM and Cranelift lockfiles (`lld.lock`, `llvm-lib.lock`, `cranelift-lib.lock`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
+| `toolchain/` | Pinned lld, LLVM and Cranelift lockfiles (`lld.lock`, `llvm-lib.lock`, `cranelift-lib.lock`) and the glibc 2.28 symbol tables, read by the build before `ms` exists |
 | `tests/` | `conformance/` (the corpus), `docs/` (book checks), and fixtures for the language server, ownership counts and scaling |
 | `bench/` | `perf/` (kernels, workloads, JSON, web, workers, stdlib, each with a run script and dated results) and `agent/` (the agent benchmark; transcripts/results stay out of git) |
 | `examples/` | Hello project and tooling demo |
@@ -85,7 +85,7 @@ Fix generated output through its generator, never by editing HTML or copying sta
 | Manifest, alias, or import | `compiler/project`, module graph, overlays; test equivalent paths, escapes, malformed input |
 | CLI command | `src/cli`, the layer it drives, status/output contract; failed checking preserves outputs |
 | Documentation | Markdown or generator, `make docs-check`, `make book-check`, `make book` |
-| Build packaging | `cmake/MsPackage.cmake`; `make dist-check` runs the packaged binary |
+| Build packaging | `packaging/dist.cmake`; `make dist-check` runs the packaged binary |
 
 ## Read the evidence correctly
 

@@ -5,10 +5,11 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
 
-	ascii_digit, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_letter, ascii_lower,
+	ascii_lower_bytes from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
-	count_byte, empty, escape, has_control, is_canonical, is_star, last_index,
-	lower_ascii, starts_with, sub, unescape, valid_encoded, valid_optional_port,
+	EscapeMode, count_byte, empty, escape, has_control, is_canonical, is_star,
+	last_index, starts_with, sub, unescape, valid_encoded, valid_optional_port,
 	valid_query from "@std/internal/url/escape.ms",
 )
 
@@ -40,13 +41,10 @@ fn read_bracketed_host(host &Bytes, close UInt) Bytes? {
 	var i UInt = 0
 
 	while i + 3 <= close {
-		if (
-			host.get(i).to_int() == 37 and host.get(i + 1).to_int() == 50
-			and host.get(i + 2).to_int() == 53
-		) {
-			before := unescape(host.view(0, i), 2)
-			zone := unescape(host.view(i, close), 3)
-			after := unescape(host.view(close, host.length()), 2)
+		if (host.get(i) == b'%' and host.get(i + 1) == b'2' and host.get(i + 2) == b'5') {
+			before := unescape(host.view(0, i), EscapeMode.Host)
+			zone := unescape(host.view(i, close), EscapeMode.Zone)
+			after := unescape(host.view(close, host.length()), EscapeMode.Host)
 			if before == null or zone == null or after == null { return null }
 
 			return before.concat(zone).concat(after)
@@ -55,7 +53,7 @@ fn read_bracketed_host(host &Bytes, close UInt) Bytes? {
 		i += 1
 	}
 
-	return unescape(host, 2)
+	return unescape(host, EscapeMode.Host)
 }
 
 // The unescaped host and port of an authority, or null when they are malformed.
@@ -74,7 +72,7 @@ fn read_joined_host(host &Bytes) Bytes? {
 		return null
 	}
 
-	return unescape(host, 2)
+	return unescape(host, EscapeMode.Host)
 }
 
 // Lowercases text that may hold invalid UTF-8: each bad byte becomes
@@ -97,7 +95,7 @@ fn lower_bytes(data &Bytes) Bytes {
 		} else if scalar != null {
 			out.append_bytes(scalar.lower().chars()[0].to_bytes())
 		} else {
-			out.append_bytes("\u{FFFD}".to_bytes())
+			out.append_bytes("\u{FFFD}".view_bytes())
 			width = 1
 		}
 
@@ -111,7 +109,7 @@ fn lower_bytes(data &Bytes) Bytes {
 // is case-sensitive.
 export fn lower_host(host &String) String {
 	data := host.view_bytes()
-	percent UInt := data.index_of_byte(37, 0) or data.length()
+	percent UInt := data.index_of_byte(b'%', 0) or data.length()
 	lowered := lower_bytes(sub(data, 0, percent)).concat(
 		sub(data, percent, data.length())
 	)
@@ -129,10 +127,10 @@ fn port_number(host &Bytes, from UInt) UInt16? {
 	var port UInt = 0
 
 	for i in from..host.length() {
-		digit := host.get(i).to_uint64()
-		if digit < 48 or digit > 57 { return null }
+		digit := host.get(i)
+		if digit < b'0' or digit > b'9' { return null }
 
-		port = port * 10 + (digit - 48)
+		port = port * 10 + (digit - b'0').to_uint64()
 		if port > 65535 { return null }
 	}
 
@@ -158,10 +156,7 @@ fn split_host_port(joined &Bytes) HostPort {
 
 	var at UInt = 0
 
-	if (
-		stop >= 2 and joined.get(0).to_int() == 91
-		and joined.get(stop - 1).to_int() == 93
-	) {
+	if (stop >= 2 and joined.get(0) == b'[' and joined.get(stop - 1) == b']') {
 		at = 1
 		stop -= 1
 	}
@@ -172,7 +167,7 @@ fn split_host_port(joined &Bytes) HostPort {
 // The host and port of `authority`, or null for user information, a port past 65535,
 // bad escapes, or a colon in the host outside brackets.
 fn read_endpoint(authority &Bytes) Endpoint? {
-	if authority.index_of_byte(64, 0) != null { return null }
+	if authority.index_of_byte(b'@', 0) != null { return null }
 
 	joined := read_joined_host(authority)
 	if joined == null { return null }
@@ -182,7 +177,7 @@ fn read_endpoint(authority &Bytes) Endpoint? {
 	if port == null { return null }
 
 	name := joined.view(split.name_at, split.name_stop)
-	if name.index_of_byte(58, 0) != null and not starts_with(joined, "[") {
+	if name.index_of_byte(b':', 0) != null and not starts_with(joined, "[") {
 		return null
 	}
 
@@ -193,21 +188,23 @@ fn read_endpoint(authority &Bytes) Endpoint? {
 // The escaped form of the path text `raw`: itself when it is a valid encoding, else the
 // escape of what it decodes to. Null for a bad escape or a path that is not UTF-8.
 export fn read_path(raw &Bytes) String? {
-	if is_canonical(raw, 0) { return raw.decode_utf8() }
+	if is_canonical(raw, EscapeMode.Path) { return raw.decode_utf8() }
 
-	decoded := unescape(raw, 0)
+	decoded := unescape(raw, EscapeMode.Path)
 	if decoded == null or decoded.decode_utf8() == null { return null }
-	if not raw.is_empty() and valid_encoded(raw, 0) { return raw.decode_utf8() }
+	if not raw.is_empty() and valid_encoded(raw, EscapeMode.Path) {
+		return raw.decode_utf8()
+	}
 	if is_star(decoded) { return decoded.decode_utf8() }
 
-	return escape(decoded, 0).decode_utf8()
+	return escape(decoded, EscapeMode.Path).decode_utf8()
 }
 
 // The decoded fragment text, or null for a bad escape or text that is not UTF-8.
 fn read_fragment(raw &Bytes) String? {
-	if is_canonical(raw, 6) { return raw.decode_utf8() }
+	if is_canonical(raw, EscapeMode.Fragment) { return raw.decode_utf8() }
 
-	decoded := unescape(raw, 6)
+	decoded := unescape(raw, EscapeMode.Fragment)
 	if decoded == null { return null }
 
 	return decoded.decode_utf8()
@@ -223,12 +220,12 @@ type QuerySplit {
 fn split_query(raw &Bytes, start UInt) QuerySplit {
 	stop := raw.length()
 	lone_mark := (
-		stop > start and raw.get(stop - 1).to_int() == 63
+		stop > start and raw.get(stop - 1) == b'?'
 		and count_byte(raw.view(start, stop), 63) == 1
 	)
 	if lone_mark { return QuerySplit(stop - 1, empty()) }
 
-	mark := raw.view(start, stop).index_of_byte(63, 0)
+	mark := raw.view(start, stop).index_of_byte(b'?', 0)
 	if mark == null { return QuerySplit(stop, null) }
 
 	return QuerySplit(start + mark, sub(raw, start + mark + 1, stop))
@@ -242,7 +239,7 @@ fn read_hierarchy(rest &Bytes, var url &Url) Bool {
 		starts_with(rest, "//")
 		and not (starts_with(rest, "///") and url.scheme.is_empty())
 	) {
-		slash := rest.view(2, rest.length()).index_of_byte(47, 0) or rest.length() - 2
+		slash := rest.view(2, rest.length()).index_of_byte(b'/', 0) or rest.length() - 2
 		path_start = slash + 2
 
 		endpoint := read_endpoint(rest.view(2, path_start))
@@ -273,8 +270,8 @@ fn read_rest(rest &Bytes, var url &Url) Bool {
 	}
 
 	// A first segment with a colon would read as a scheme.
-	slash := rest.index_of_byte(47, 0) or rest.length()
-	if rest.view(0, slash).index_of_byte(58, 0) != null { return false }
+	slash := rest.index_of_byte(b'/', 0) or rest.length()
+	if rest.view(0, slash).index_of_byte(b':', 0) != null { return false }
 
 	return read_hierarchy(rest, url)
 }
@@ -292,7 +289,7 @@ fn read_head(raw &Bytes, fragment &String) Url? {
 	if size == null { return null }
 
 	start := if size > 0 { size + 1 } else { 0 }
-	url.scheme = lower_ascii(raw.view(0, size)).decode_utf8() or ""
+	url.scheme = ascii_lower_bytes(raw.view(0, size)).decode_utf8() or ""
 
 	split := split_query(raw, start)
 	query := split.query
@@ -311,7 +308,7 @@ fn read_head(raw &Bytes, fragment &String) Url? {
 // Reads URL text, or null when it is malformed, has user information, or is opaque.
 // The scheme and host come back lowercased; a missing scheme or host is empty.
 export fn read_url(raw &Bytes) Url? {
-	hash := raw.index_of_byte(35, 0) or raw.length()
+	hash := raw.index_of_byte(b'#', 0) or raw.length()
 	var fragment = ""
 
 	if hash + 1 < raw.length() {

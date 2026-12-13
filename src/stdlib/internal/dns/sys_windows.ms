@@ -5,8 +5,7 @@ import (
 	Ptr, pointer_to from "@std/c.ms",
 
 	GetNetworkParams, WinFixedInfoHead, WinIpAddrString from "@std/internal/abi/net.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	ms_alloc, ms_free from "@std/internal/c/memory.ms",
+	ms_alloc, ms_free, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111
@@ -35,7 +34,7 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 		out.append(b)
 	}
 
-	out.append(10)
+	out.append(b'\n')
 }
 
 fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
@@ -54,7 +53,7 @@ fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
 			i += 1
 		}
 
-		out.append(10)
+		out.append(b'\n')
 	}
 }
 

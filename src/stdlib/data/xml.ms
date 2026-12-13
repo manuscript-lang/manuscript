@@ -452,10 +452,7 @@ fn write_open(var out &String, pad, name &String, attributes &List[XmlAttribute]
 }
 
 fn has_text_child(children &List[XmlNode]) Bool {
-	for child in children {
-		if is_nonempty_text(child) { return true }
-	}
-	return false
+	return children.any(child => is_nonempty_text(child))
 }
 
 // Children written without indentation, on one line with their element.

@@ -1,18 +1,168 @@
 // ms: allow_effect ffi
 
-// The WebSocket frame decoder: turns received bytes into messages, control events and
-// protocol errors.
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 
-	zlib_ws_inflate from "@std/internal/archive/compress.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	WS_CLOSE_NO_STATUS, WS_MAX_CONTROL, WS_OP_BINARY, WS_OP_CLOSE, WS_OP_CONT,
-	WS_OP_PING, WS_OP_TEXT, is_control_opcode,
-	valid_received_close_code from "@std/internal/ws/frame.ms",
+	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/archive/compress.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 )
+
+// WebSocket frame constants, close codes, and the encoder for outgoing frames.
+
+export WS_OP_CONT := 0
+export WS_OP_TEXT := 1
+export WS_OP_BINARY := 2
+export WS_OP_CLOSE := 8
+export WS_OP_PING := 9
+export WS_OP_PONG := 10
+export WS_MAX_CONTROL UInt := 125
+export WS_CLOSE_NORMAL := 1000
+export WS_CLOSE_GOING_AWAY := 1001
+export WS_CLOSE_PROTOCOL_ERROR := 1002
+export WS_CLOSE_NO_STATUS := 1005
+export WS_CLOSE_ABNORMAL := 1006
+export WS_CLOSE_INVALID_PAYLOAD := 1007
+export WS_CLOSE_MESSAGE_TOO_BIG := 1009
+// Close codes a peer may send, besides the 3000 to 4999 range.
+RECEIVABLE_CLOSE_CODES List[Int] := [
+	1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013
+]
+CLOSE_NAME_CODES List[Int] := [
+	1000, 1001, 1002, 1003, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1015
+]
+CLOSE_NAMES List[String] := [
+	" (normal)", " (going away)", " (protocol error)", " (unsupported data)",
+	" (no status)", " (abnormal closure)", " (invalid payload data)",
+	" (policy violation)", " (message too big)", " (mandatory extension missing)",
+	" (internal server error)", " (TLS handshake error)"
+]
+
+export fn is_control_opcode(opcode Int) Bool {
+	return opcode == WS_OP_CLOSE or opcode == WS_OP_PING or opcode == WS_OP_PONG
+}
+
+export fn valid_received_close_code(code Int) Bool {
+	if code >= 3000 and code <= 4999 { return true }
+	return RECEIVABLE_CLOSE_CODES.contains(code)
+}
+
+fn close_name(code Int) String {
+	i := CLOSE_NAME_CODES.index_of(code)
+	if i == null { return "" }
+
+	return CLOSE_NAMES[i].clone()
+}
+
+export fn ws_close_error_text(code Int, reason &Bytes) String {
+	cname := close_name(code)
+	base := f"websocket: close {code}{cname}"
+	if reason.is_empty() { return base }
+
+	rtext := reason.decode_utf8() or ""
+	return f"{base}: {rtext}"
+}
+
+export fn ws_format_close(code Int, reason &Bytes) Bytes {
+	if code == WS_CLOSE_NO_STATUS { return Bytes([]) }
+
+	var out = BytesBuilder()
+	out.append_uint16_be(code.to_uint16_wrapping())
+	out.append_bytes(reason)
+	return out.build()
+}
+
+export fn ws_protocol_error_payload(message &String) Bytes {
+	raw := ws_format_close(WS_CLOSE_PROTOCOL_ERROR, message.view_bytes())
+	if raw.length() > WS_MAX_CONTROL {
+		return raw.view(0, WS_MAX_CONTROL).clone()
+	}
+
+	return raw
+}
+
+// A masking key: four random bytes.
+type MaskKey {
+	raw Bytes
+}
+
+fn new_mask_key() MaskKey? {
+	raw := entropy_bytes(4).get_or(Bytes([]))
+	if raw.length() != 4 { return null }
+
+	return MaskKey(raw: raw)
+}
+
+// Writes the length byte and any extended length of a frame.
+fn append_length(var out &BytesBuilder, mask_bit Int, plen UInt) Void {
+	plen_int := plen.to_int() or 0
+
+	if plen < 126 {
+		out.append((mask_bit + plen_int).to_uint8_wrapping())
+	} else if plen <= 65535 {
+		out.append((mask_bit + 126).to_uint8_wrapping())
+		out.append_uint16_be(plen_int.to_uint16_wrapping())
+	} else {
+		out.append((mask_bit + 127).to_uint8_wrapping())
+		out.append_int64_be(plen_int)
+	}
+}
+
+// Writes a final frame; `key` masks the payload when it is set.
+fn append_frame(
+	var out &BytesBuilder, opcode Int, rsv1 Bool, hold payload &Bytes, key &MaskKey?
+) Void {
+	out.append((opcode % 16 + 128 + (if rsv1 { 64 } else { 0 })).to_uint8_wrapping())
+	append_length(out, if key == null { 0 } else { 128 }, payload.length())
+
+	if key == null {
+		out.append_bytes(payload)
+		return
+	}
+
+	out.append_bytes(key.raw)
+
+	var i UInt = 0
+
+	while i < payload.length() {
+		kb := key.raw.get(i % 4).to_int()
+		out.append((payload.get(i).to_int() ^ kb).to_uint8_wrapping())
+		i += 1
+	}
+}
+
+fn frame_key(masked Bool) MaskKey?! {
+	if not masked { return ok(null) }
+
+	key := new_mask_key()
+	if key == null {
+		return error(Error("no random bytes for the masking key", kind: "EIO"))
+	}
+
+	return ok(key)
+}
+
+export fn ws_encode_control(opcode Int, payload &Bytes, masked Bool) Bytes? {
+	if payload.length() > WS_MAX_CONTROL { return null }
+
+	keyed := frame_key(masked)
+	if keyed.is_error() { return null }
+
+	var out = BytesBuilder()
+	append_frame(out, opcode, false, payload, keyed.get())
+	return out.build()
+}
+
+export fn ws_encode_message(opcode Int, payload &Bytes, masked, compress Bool) Bytes? {
+	body := if compress { zlib_ws_deflate(payload) } else { payload.clone() }
+	keyed := frame_key(masked)
+	if keyed.is_error() { return null }
+
+	var out = BytesBuilder()
+	append_frame(out, opcode, compress, body, keyed.get())
+	return out.build()
+}
 
 enum Stage {
 	Header
@@ -55,8 +205,7 @@ export enum WsPoll {
 }
 
 export type WsDecoder {
-	server, deflate, has_limit Bool
-	limit UInt
+	server, deflate Bool
 	input BytesBuilder
 	start UInt
 	stage Stage
@@ -66,10 +215,11 @@ export type WsDecoder {
 	remaining, mask_pos UInt
 	control BytesBuilder
 	message_phase Phase
-	msg_kind Int
-	compressed Bool
+	message_text, compressed Bool
 	wire_len UInt
 	message BytesBuilder
+	// Largest message in bytes; null for no limit.
+	limit UInt?
 }
 
 fn var WsDecoder.push(data &Bytes) Void {
@@ -149,12 +299,14 @@ fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) Ws
 	starts := opcode != WS_OP_CONT
 	var base UInt = 0
 	if not starts { base = self.wire_len }
-	if length > self.limit or base > self.limit - length { return self.fail_limit() }
+
+	limit := self.limit or I64_MAX
+	if length > limit or base > limit - length { return self.fail_limit() }
 
 	self.wire_len = base + length
 
 	if starts {
-		self.msg_kind = opcode
+		self.message_text = opcode == WS_OP_TEXT
 		self.compressed = compressed
 		self.message.clear()
 	}
@@ -162,9 +314,9 @@ fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) Ws
 	return null
 }
 
-// Reads the payload length of the frame at the front of the input, or `NO_POS` when it
+// Reads the payload length of the frame at the front of the input, or null when it
 // does not fit.
-fn WsDecoder.read_length(short_len Int) UInt {
+fn WsDecoder.read_length(short_len Int) UInt? {
 	if short_len == 126 {
 		return self.input.view(
 			self.start + 2, self.start + 4
@@ -173,7 +325,7 @@ fn WsDecoder.read_length(short_len Int) UInt {
 
 	if short_len == 127 {
 		wide := self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
-		return wide.to_uint64() or NO_POS
+		return wide.to_uint64()
 	}
 
 	return short_len.to_uint64() or 0
@@ -220,7 +372,7 @@ fn var WsDecoder.step_header() WsPoll? {
 	if avail < total { return WsPoll.Wait }
 
 	length := self.read_length(short_len)
-	if length == NO_POS { return self.fail_limit() }
+	if length == null { return self.fail_limit() }
 	if not minimal_length(short_len, length) {
 		return self.fail_text("nonminimal payload length")
 	}
@@ -317,8 +469,7 @@ fn var WsDecoder.finish_message() WsPoll {
 	var data = self.message.drain()
 
 	if self.compressed {
-		max_opt UInt? := if self.has_limit { self.limit } else { null }
-		inf := zlib_ws_inflate(data, max_opt)
+		inf := zlib_ws_inflate(data, self.limit)
 
 		if inf.is_error() {
 			ek := inf.err().kind.clone() or ""
@@ -333,7 +484,7 @@ fn var WsDecoder.finish_message() WsPoll {
 		data = inf.get()
 	}
 
-	return WsPoll.Event(WsEvent.Message(self.msg_kind == WS_OP_TEXT, data))
+	return WsPoll.Event(WsEvent.Message(self.message_text, data))
 }
 
 fn var WsDecoder.step_payload() WsPoll? {
@@ -366,13 +517,13 @@ fn var WsDecoder.poll() WsPoll {
 	}
 }
 
-export fn new_ws_decoder(server, deflate, has_limit Bool, limit UInt) WsDecoder {
+export fn new_ws_decoder(server, deflate Bool, limit UInt?) WsDecoder {
 	return WsDecoder(
-		server: server, deflate: deflate, has_limit: has_limit, limit: limit,
-		input: BytesBuilder(), start: 0, stage: Stage.Header, opcode: 0, fin: false,
-		masked: false, key0: 0, key1: 0, key2: 0, key3: 0, remaining: 0, mask_pos: 0,
-		control: BytesBuilder(), message_phase: Phase.Idle, msg_kind: WS_OP_BINARY,
-		compressed: false, wire_len: 0, message: BytesBuilder()
+		server: server, deflate: deflate, limit: limit, input: BytesBuilder(), start: 0,
+		stage: Stage.Header, opcode: 0, fin: false, masked: false, key0: 0, key1: 0,
+		key2: 0, key3: 0, remaining: 0, mask_pos: 0, control: BytesBuilder(),
+		message_phase: Phase.Idle, message_text: false, compressed: false, wire_len: 0,
+		message: BytesBuilder()
 	)
 }
 

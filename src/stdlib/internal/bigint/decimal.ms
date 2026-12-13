@@ -10,8 +10,7 @@ import (
 	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
 	msstd_big_wrap, msstd_bn_must from "@std/internal/abi/runtime.ms",
-	signed from "@std/internal/runtime/count.ms",
-	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
+	invalid_input, out_of_range, signed from "@std/internal/runtime/errors.ms",
 )
 
 type Pair128 {
@@ -102,7 +101,7 @@ fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out &Decimal) UInt8 {
 	var n = rb.length()
 	var tz = 0
 
-	while n > 1 and rb[n - 1] == 48 {
+	while n > 1 and rb[n - 1] == b'0' {
 		n -= 1
 		tz += 1
 	}
@@ -141,7 +140,7 @@ export fn msstd_decimal_to_string(value Decimal) String {
 	adj_exp := exp + signed(raw.length()) - 1
 	raw_bytes := raw.to_bytes()
 	var n = raw.length()
-	while n > 1 and raw_bytes[n - 1] == 48 {
+	while n > 1 and raw_bytes[n - 1] == b'0' {
 		n -= 1
 	}
 

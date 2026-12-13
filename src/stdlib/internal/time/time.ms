@@ -7,7 +7,7 @@ import (
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
-	msrt_tzdata_bytes from "@std/internal/abi/time.ms",
+	msrt_tzdata_bytes from "@std/internal/abi/process.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
 	clamp_int, floor_div, floor_mod, process_nanos from "@std/internal/time/clock.ms",
@@ -400,13 +400,8 @@ export fn time_timestamp_calendar(value &Timestamp, offset Int, zone String) Dat
 }
 
 fn starts_with_ascii(bytes &Bytes, at UInt, token &Bytes) Bool {
-	tlen := token.length()
-	if bytes.length() - at < tlen { return false }
-
-	for i in 0..tlen {
-		if bytes.get(at + i) != token.get(i) { return false }
-	}
-	return true
+	end := at + token.length()
+	return end <= bytes.length() and bytes.view(at, end) == token
 }
 
 fn append_offset(var out &BytesBuilder, offset_seconds Int) Void {

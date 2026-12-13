@@ -63,7 +63,9 @@ fn decode_line(lines &Lines, start, stop UInt) String! {
 
 fn take_held_line(var lines &Lines, stop, resume UInt, trim Bool) String! {
 	var end = stop
-	if trim and end > lines.start and lines.data.get_or(end - 1, 0) == 13 { end -= 1 }
+	if trim and end > lines.start and lines.data.get_or(end - 1, 0) == b'\r' {
+		end -= 1
+	}
 	check_line_size(lines, end - lines.start)?
 
 	from := lines.start
@@ -79,7 +81,7 @@ fn take_line(var lines &Lines, stop UInt, terminated Bool) String! {
 
 	size := lines.pending_size + stop - lines.start
 	cr := if stop > lines.start {
-		lines.data.get_or(stop - 1, 0) == 13
+		lines.data.get_or(stop - 1, 0) == b'\r'
 	} else {
 		lines.pending_cr
 	}
@@ -105,7 +107,7 @@ fn refill_lines(var lines &Lines) Void! {
 	// next chunk or EOF.
 	rest := lines.data.length() - lines.start
 	cr := if rest > 0 {
-		lines.data.get_or(lines.data.length() - 1, 0) == 13
+		lines.data.get_or(lines.data.length() - 1, 0) == b'\r'
 	} else {
 		lines.pending_cr
 	}

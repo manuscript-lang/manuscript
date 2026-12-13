@@ -13,19 +13,18 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_http_client_close from "@std/internal/abi/net.ms",
-	CurlRequest, http_client_send from "@std/internal/http/client.ms",
-	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http/client_body.ms",
-	header_ascii_lower_text, header_valid_name from "@std/internal/http/headers.ms",
-	NativeHttpClient from "@std/internal/http/http.ms",
+	CurlBody, CurlBodyReader, CurlRequest, curl_body_reader,
+	http_client_send from "@std/internal/http/client.ms",
+	header_valid_name from "@std/internal/http/headers.ms",
 	serve_exchange_close, serve_exchange_headers, serve_exchange_method,
 	serve_exchange_path, serve_exchange_protocol, serve_exchange_query,
 	serve_exchange_read, serve_exchange_send, serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
-	within from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
-	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
-	WsExchangeRef, web_socket_from, ws_guard_close_now, ws_guard_new,
-	ws_guard_ptr from "@std/internal/ws/ws.ms",
+	NativeHttpClient from "@std/internal/http/serve_types.ms",
+	invalid_input, limit_exceeded, within from "@std/internal/runtime/errors.ms",
+	ascii_lower_text from "@std/internal/text/ascii.ms",
+	WsExchangeRef, WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
+	ws_guard_ptr, ws_server_upgrade from "@std/internal/ws/ws.ms",
 )
 
 // A header name as first spelled, with its values in append order. A map keyed by the
@@ -50,7 +49,7 @@ export opaque type HttpHeaders {
 fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 	if not header_valid_name(name.view_bytes()) { return error(invalid_input()) }
 
-	key := header_ascii_lower_text(name)
+	key := ascii_lower_text(name)
 	bytes := value.view_bytes().clone()
 
 	if self.fields.contains(key) {
@@ -63,7 +62,7 @@ fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 // Returns the first value as text, or null for an absent name. A value that is not
 // valid UTF-8 is skipped; read it with get_all_bytes.
 fn HttpHeaders.get(name &String) String? {
-	found := self.fields.get(header_ascii_lower_text(name))
+	found := self.fields.get(ascii_lower_text(name))
 	if found == null { return null }
 
 	for value in found.values {
@@ -78,7 +77,7 @@ fn HttpHeaders.get(name &String) String? {
 // A received value that is not valid UTF-8 is left out; read it with get_all_bytes.
 fn HttpHeaders.get_all(name &String) List[String] {
 	var out List[String] = []
-	found := self.fields.get(header_ascii_lower_text(name))
+	found := self.fields.get(ascii_lower_text(name))
 	if found == null { return out }
 
 	for value in found.values {
@@ -92,7 +91,7 @@ fn HttpHeaders.get_all(name &String) List[String] {
 // Returns the raw bytes of every value as an owned list, or null for an absent
 // name.
 fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
-	found := self.fields.get(header_ascii_lower_text(name))
+	found := self.fields.get(ascii_lower_text(name))
 	if found == null { return null }
 
 	return found.values.clone()
@@ -100,7 +99,7 @@ fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
 
 // Reports whether the name has any value, whatever its encoding.
 fn HttpHeaders.contains(name &String) Bool {
-	return self.fields.contains(header_ascii_lower_text(name))
+	return self.fields.contains(ascii_lower_text(name))
 }
 
 // Returns the names in insertion order, each as spelled when first inserted.
@@ -111,7 +110,7 @@ fn HttpHeaders.names() List[String] {
 // Removes a name and its values; an absent name changes nothing. Previously returned
 // value lists remain unchanged.
 fn var HttpHeaders.remove(name &String) Void {
-	self.fields.remove(header_ascii_lower_text(name))
+	self.fields.remove(ascii_lower_text(name))
 }
 
 // Copies every name and value into independent headers.
@@ -243,7 +242,7 @@ export type HttpClient {
 // Cancels in-flight requests, closes open response bodies, and drops idle pooled
 // connections. Safe to call repeatedly; later requests return EBADF.
 fn move HttpClient.close() Void! {
-	msstd_http_client_close(self.native)
+	msstd_http_client_close(self.native.raw)
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
@@ -672,59 +671,26 @@ fn response(raw RawResponse) StreamingResponse {
 }
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of
-// the server's options returns EOVERFLOW; `limit` also bounds it when given.
+// the server's options returns EOVERFLOW; `limit` also bounds it when given. A body
+// that fits one chunk is returned without copying.
 export fn read_body(var exchange &HttpExchange, limit UInt?) Bytes! {
-	first := exchange.read()?
-	head := first
-	if head != null { return read_rest(exchange, head, limit) }
-
-	return ok("".to_bytes())
-}
-
-// Joins `head` with the chunks after it. A body that fits one chunk is returned without
-// copying.
-fn read_rest(var exchange &HttpExchange, head Bytes, limit UInt?) Bytes! {
-	var total = head.length()
-	if not within(total, limit) {
-		return error(limit_exceeded())
-	}
-
-	second := exchange.read()?
-	next := second
-
-	if next != null {
-		total += next.length()
-		if not within(total, limit) {
-			return error(limit_exceeded())
-		}
-
-		return read_more(exchange, [head, next], total, limit)
-	}
-
-	return ok(head)
-}
-
-fn read_more(
-	var exchange &HttpExchange, chunks List[Bytes], total UInt, limit UInt?
-) Bytes! {
-	var parts = chunks
-	var size = total
+	var parts List[Bytes] = []
+	var total UInt = 0
 
 	while true {
 		chunk := exchange.read()?
 		bytes := chunk
+		if bytes == null { break }
 
-		if bytes != null {
-			size += bytes.length()
-			if not within(size, limit) {
-				return error(limit_exceeded())
-			}
+		total += bytes.length()
+		if not within(total, limit) { return error(limit_exceeded()) }
 
-			parts.append(bytes)
-		} else {
-			return ok(join(parts))
-		}
+		parts.append(bytes)
 	}
+
+	if parts.length() == 1 { return ok(parts.pop() or "".to_bytes()) }
+
+	return ok(join(parts))
 }
 
 // Sends `response` whole: its status and headers, then its body.

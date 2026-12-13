@@ -23,49 +23,38 @@
 
 /* ---- Network handle, membership, and system DNS lookup ---- */
 typedef struct Member {
-  MsObj *object;
+  void *object;
   bool client;
 } Member;
 typedef struct Network {
-  atomic_uint handles;
   uv_mutex_t lock;
   bool closed;
   Member *members;
   size_t count, capacity, swept;
 } Network;
-typedef struct NetworkHandle {
-  MsObj header;
-  Network *network;
-} NetworkHandle;
-static Network *network_of(const MsObj *h) { return ((const NetworkHandle *)h)->network; }
-static void drop_object(MsObj *o) { o->drop(o); }
+static void drop_member(Member m) {
+  if (m.client)
+    ms_http_client_free(m.object);
+  else
+    ms_net_handle_free(m.object);
+}
 static void network_free(Network *n) {
-  for (size_t i = 0; i < n->count; i++) drop_object(n->members[i].object);
+  for (size_t i = 0; i < n->count; i++) drop_member(n->members[i]);
   ms_free(n->members);
   uv_mutex_destroy(&n->lock);
   ms_free(n);
 }
-static void network_handle_drop(MsObj *o) {
-  NetworkHandle *h = (NetworkHandle *)o;
-  Network *n = h->network;
-  ms_free(h);
-  if (atomic_fetch_sub(&n->handles, 1) == 1) network_free(n);
-}
-static MsObj *network_handle_new(Network *n) {
-  NetworkHandle *h = ms_alloc_zeroed(sizeof *h);
-  atomic_fetch_add(&n->handles, 1);
-  h->header.drop = network_handle_drop;
-  h->network = n;
-  return &h->header;
+void ms_net_network_free(void *net) {
+  if (net != NULL) network_free((Network *)net);
 }
 static Network *network_new(void) {
   Network *n = ms_alloc_zeroed(sizeof *n);
   (void)uv_mutex_init(&n->lock);
   return n;
 }
-MsObj *msstd_net_network(void) { return network_handle_new(network_new()); }
-static bool track(Network *n, MsObj *obj, bool is_client) {
-  MsObj **gone = NULL;
+void *msstd_net_network(void) { return network_new(); }
+static bool track(Network *n, void *obj, bool is_client) {
+  Member *gone = NULL;
   size_t gone_count = 0;
   uv_mutex_lock(&n->lock);
   const bool open = !n->closed;
@@ -78,7 +67,7 @@ static bool track(Network *n, MsObj *obj, bool is_client) {
             m.client ? ms_http_client_handle_closed(m.object) : atomic_load(&ms_net_handle_core(m.object)->closed);
         if (closed) {
           if (gone == NULL) gone = ms_alloc((n->count - i) * sizeof *gone);
-          gone[gone_count++] = m.object;
+          gone[gone_count++] = m;
         } else
           n->members[kept++] = m;
       }
@@ -91,11 +80,12 @@ static bool track(Network *n, MsObj *obj, bool is_client) {
     n->members[n->count++] = (Member){.object = obj, .client = is_client};
   }
   uv_mutex_unlock(&n->lock);
-  for (size_t i = 0; i < gone_count; i++) drop_object(gone[i]);
+  for (size_t i = 0; i < gone_count; i++) drop_member(gone[i]);
   ms_free(gone);
   return open;
 }
 static void close_network(Network *n) {
+  if (n == NULL) return;
   uv_mutex_lock(&n->lock);
   const bool first = !n->closed;
   n->closed = true;
@@ -111,50 +101,51 @@ static void close_network(Network *n) {
       msstd_http_client_close(m.object);
     else
       msstd_net_handle_close(m.object);
-    drop_object(m.object);
+    drop_member(m);
   }
   ms_free(members);
 }
-void msstd_net_network_close(const MsObj *net) { close_network(network_of(net)); }
+void msstd_net_network_close(void *net) { close_network((Network *)net); }
 static bool is_open(Network *n) {
+  if (n == NULL) return false;
   uv_mutex_lock(&n->lock);
   const bool o = !n->closed;
   uv_mutex_unlock(&n->lock);
   return o;
 }
-static uint8_t adopt_socket(Network *n, uint8_t status, MsObj *socket, MsObj **out) {
+static uint8_t adopt_socket(Network *n, uint8_t status, void *socket, void **out) {
   if (status != MS_STATUS_OK) return status;
   if (!track(n, msstd_net_handle_alias(socket), false)) {
     msstd_net_handle_close(socket);
-    drop_object(socket);
+    ms_net_handle_free(socket);
     return MS_STATUS_CLOSED;
   }
   *out = socket;
   return MS_STATUS_OK;
 }
-uint8_t msstd_net_network_is_open(const MsObj *net) { return is_open(network_of(net)) ? 1 : 0; }
-uint8_t msstd_net_network_dial(const MsObj *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to,
-                               MsObj **out, MsErr *err) {
-  Network *n = network_of(net);
+uint8_t msstd_net_network_is_open(void *net) { return is_open((Network *)net) ? 1 : 0; }
+uint8_t msstd_net_network_dial(void *net, const MsString *target, int64_t port, uint8_t has_to, int64_t to, void **out,
+                               MsErr *err) {
+  *out = NULL;
+  Network *n = (Network *)net;
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
-  MsObj *socket = NULL;
+  void *socket = NULL;
   const uint8_t st = ms_net_dial(ms_string_span(target), port, ms_net_timeout(has_to, to), &socket, err);
   return adopt_socket(n, st, socket, out);
 }
-static uint8_t net_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                        MsErr *err) {
-  Network *n = network_of(net);
+static uint8_t net_bind(void *net, const MsString *target, int64_t port, uint8_t flags, void **out, MsErr *err) {
+  *out = NULL;
+  Network *n = (Network *)net;
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (port > 65535) return MS_STATUS_INVALID_INPUT;
-  MsObj *socket = NULL;
+  void *socket = NULL;
   const uint8_t st = ms_net_bind(ms_string_span(target), port, flags, &socket, err);
   return adopt_socket(n, st, socket, out);
 }
-uint8_t msstd_net_network_bind(const MsObj *net, const MsString *target, int64_t port, uint8_t flags, MsObj **out,
-                               MsErr *err) {
+uint8_t msstd_net_network_bind(void *net, const MsString *target, int64_t port, uint8_t flags, void **out, MsErr *err) {
   return net_bind(net, target, port, flags, out, err);
 }
 
@@ -205,18 +196,18 @@ int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline
   lookup_free(l);
   return code;
 }
-uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
+uint8_t msstd_net_network_lookup_sys(void *net, const MsString *name, int64_t fam, uint8_t has_max, int64_t max,
                                      uint8_t has_to, int64_t to, MsList *out, MsErr *err) {
-  Network *n = network_of(net);
+  Network *n = (Network *)net;
   const MsSpan text = ms_string_span(name);
   ms_err_set(err, ms_string_empty());
   if (!is_open(n)) return MS_STATUS_CLOSED;
   if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
-  char *host = ms_cstr_from_span(text);
+  MsStackCStr host;
   MsList found = {0};
-  int code = ms_net_resolve(host, fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
+  int code = ms_net_resolve(ms_stack_cstr_init(&host, text), fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
                             ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);
-  ms_free(host);
+  ms_stack_cstr_free(&host);
   *out = (MsList){0};
   const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
   for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {
@@ -230,9 +221,10 @@ uint8_t msstd_net_network_lookup_sys(const MsObj *net, const MsString *name, int
   ms_list_free(&found);
   return ms_net_finish(code, "lookup", err);
 }
-bool ms_net_network_adopt_client(const MsObj *net, MsObj *client) { return track(network_of(net), client, true); }
-void ms_net_network_forget_client(const MsObj *net, MsObj *client) {
-  Network *n = network_of(net);
+bool ms_net_network_adopt_client(void *net, void *client) { return net != NULL && track((Network *)net, client, true); }
+void ms_net_network_forget_client(void *net, void *client) {
+  if (net == NULL) return;
+  Network *n = (Network *)net;
   uv_mutex_lock(&n->lock);
   bool found = false;
   for (size_t i = 0; i < n->count && !found; i++) {
@@ -240,5 +232,5 @@ void ms_net_network_forget_client(const MsObj *net, MsObj *client) {
     if (found) n->members[i] = n->members[--n->count];
   }
   uv_mutex_unlock(&n->lock);
-  if (found) drop_object(client);
+  if (found) ms_http_client_free(client);
 }

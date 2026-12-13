@@ -9,10 +9,6 @@ import (
 	place_of from "@std/internal/text/utf8.ms",
 )
 
-export fn is_space_code(code Int) Bool {
-	return code == 0x20 or code == 0x09 or code == 0x0a or code == 0x0d
-}
-
 // A malformed-input error at byte offset `at`, with its line, column and reason.
 export fn invalid_at(doc &String, at UInt, reason &String) Error {
 	place := place_of(doc.view_bytes(), at)

@@ -7,15 +7,262 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	* as net_abi from "@std/internal/abi/net.ms",
-	H2Session from "@std/internal/abi/types.ms",
+	ms_h2_consume, ms_h2_events, ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_recv,
+	ms_h2_session_free, ms_h2_session_new, ms_h2_submit_goaway, ms_h2_submit_head,
+	ms_h2_submit_rst, ms_h2_take_fields, ms_h2_want_write, ms_h2_window_available,
+	ms_h2_write_data from "@std/internal/abi/net.ms",
+	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
-	H2Head, h2_consume, h2_finish_out, h2_inbox_len, h2_read, h2_submit_head,
-	h2_want_write, h2_window_available, h2_write_data from "@std/internal/http/h2.ms",
-	ServeConn, ServeSlots, conn_close from "@std/internal/http/http.ms",
+	ms_free from "@std/internal/c/memory.ms",
 	* as srv from "@std/internal/http/serve_types.ms",
+	ServeConn, ServeSlots, conn_close from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
+	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
+
+// HTTP/2 server session: the calls the connection loop and the stream tasks make. The
+// session is a C object (src/runtime/std/h2_session.c); this module builds the plain
+// values it takes (response fields) and names its calls.
+
+export fn h2_session_new(max_header_bytes Int) Ptr[H2Session]? {
+	return ms_h2_session_new(max_header_bytes)
+}
+
+export fn h2_session_free(st Ptr[H2Session]?) Void {
+	if st != null { ms_h2_session_free(st) }
+}
+
+export fn h2_recv(st Ptr[H2Session], hold data &Bytes) Int {
+	return ms_h2_recv(st, data)
+}
+
+export fn h2_want_write(st Ptr[H2Session]) Bool {
+	return ms_h2_want_write(st)
+}
+
+export fn h2_consume(st Ptr[H2Session], stream_id Int, n UInt) Void {
+	ms_h2_consume(st, stream_id, n)
+}
+
+export fn h2_window_available(st Ptr[H2Session], stream_id Int) Int {
+	return ms_h2_window_available(st, stream_id)
+}
+
+// The events since the last call, in order.
+export fn h2_events(st Ptr[H2Session]) List[MsH2Event] {
+	return ms_h2_events(st).get_or([])
+}
+
+// The request fields of the stream; empty when the stream is gone.
+export fn h2_take_fields(st Ptr[H2Session], stream_id Int) List[MsH2Field] {
+	return ms_h2_take_fields(st, stream_id).get_or([])
+}
+
+export fn h2_inbox_len(st Ptr[H2Session], stream_id Int) UInt {
+	return ms_h2_inbox_len(st, stream_id)
+}
+
+// Up to `max` bytes of the stream's request body.
+export fn h2_read(st Ptr[H2Session], stream_id Int, max UInt) Bytes {
+	return ms_h2_read(st, stream_id, max)
+}
+
+// What the response head carries beyond the headers.
+export type H2Head {
+	status Int
+	content_type, date String
+	nosniff, has_body Bool
+	// The `content-length` to add, or null for none.
+	content_len UInt?
+}
+
+fn add_field(var fields &List[MsH2Field], name &String, value Bytes) Void {
+	fields.append(MsH2Field(name: name.to_bytes(), value: value))
+}
+
+// Response fields in wire order.
+fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
+	var fields List[MsH2Field] = []
+	add_field(fields, ":status", f"{head.status}".to_bytes())
+	if not head.content_type.is_empty() {
+		add_field(fields, "content-type", head.content_type.to_bytes())
+	}
+
+	for name in hdrs.names() {
+		lname := ascii_lower_text(name)
+		for value in hdrs.get_all_bytes(name) or [] {
+			add_field(fields, lname, value)
+		}
+	}
+
+	length := head.content_len
+	if length != null {
+		add_field(fields, "content-length", f"{length}".to_bytes())
+	}
+	if not head.date.is_empty() { add_field(fields, "date", head.date.to_bytes()) }
+	if head.nosniff {
+		add_field(fields, "x-content-type-options", "nosniff".to_bytes())
+	}
+	return fields
+}
+
+export fn h2_submit_head(
+	st Ptr[H2Session], stream_id Int, hdrs &HttpHeaders, head &H2Head
+) Bool {
+	return ms_h2_submit_head(st, stream_id, head_fields(hdrs, head), head.has_body)
+}
+
+export fn h2_write_data(st Ptr[H2Session], stream_id Int, hold data &Bytes) Bool {
+	return ms_h2_write_data(st, stream_id, data)
+}
+
+export fn h2_finish_out(st Ptr[H2Session], stream_id Int) Void {
+	ms_h2_finish(st, stream_id)
+}
+
+export fn h2_submit_rst(st Ptr[H2Session], stream_id, err_code Int) Void {
+	ms_h2_submit_rst(st, stream_id, err_code)
+}
+
+export fn h2_submit_goaway(st Ptr[H2Session], last_stream_id, err_code Int) Void {
+	ms_h2_submit_goaway(st, last_stream_id, err_code)
+}
+
+// What the session reports about a stream, as the C session numbers it (1 to 6).
+export enum H2EventKind {
+	Head
+	Data
+	EndStream
+	RstStream
+	Goaway
+	Window
+}
+
+// The event kind for the session's number, or null for one this side ignores.
+export fn h2_event_kind(code Int) H2EventKind? {
+	return match code {
+		1 => H2EventKind.Head
+		2 => H2EventKind.Data
+		3 => H2EventKind.EndStream
+		4 => H2EventKind.RstStream
+		5 => H2EventKind.Goaway
+		6 => H2EventKind.Window
+		_ => null
+	}
+}
+
+export H2_NO_ERROR := 0
+export H2_INTERNAL_ERROR := 2
+export H2_CANCEL := 8
+
+fn find_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Ptr[srv.H2Stream]? {
+	var cur = cptr.read().streams
+
+	while cur != null {
+		c := cur
+		if c == null { break }
+
+		s := c.read()
+		if s.stream_id == stream_id { return c }
+
+		cur = s.next
+	}
+
+	return null
+}
+
+// Unlinks the stream from its connection and tells the connection when it is the last.
+export fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
+	var c = cptr.read()
+	var prev Ptr[srv.H2Stream]? = null
+	var cur = c.streams
+
+	while cur != null {
+		node := cur
+		if node == null { break }
+
+		s := node.read()
+
+		if node.equals(sp) {
+			p := prev
+
+			if p != null {
+				var ps = p.read()
+				ps.next = s.next
+			} else {
+				c.streams = s.next
+			}
+
+			if c.stream_count > 0 { c.stream_count -= 1 }
+			break
+		}
+
+		prev = node
+		cur = s.next
+	}
+
+	rc := c.rt_conn
+	if rc != null {
+		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_ACTIVE_STREAMS, c.stream_count)
+	}
+	if c.stream_count == 0 and c.settle_token != 0 {
+		srv.serve_token_post(c.settle_token)
+	}
+}
+
+export fn free_h2_stream(sp Ptr[srv.H2Stream]) Void {
+	s := sp.read()
+	srv.serve_token_free(s.token)
+	ms_free(sp)
+}
+
+// Request data arrived for the stream: wakes its task, which reads it from the session.
+export fn deliver_h2_data(cptr Ptr[srv.H2Conn], stream_id Int) Void {
+	found := find_h2_stream(cptr, stream_id)
+	if found != null { srv.serve_token_post(found.read().token) }
+}
+
+// Wakes the stream's task when the window opens; stream 0 wakes every stream.
+export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
+	if stream_id != 0 {
+		found := find_h2_stream(cptr, stream_id)
+		if found != null { srv.serve_token_post(found.read().token) }
+		return
+	}
+
+	var cur = cptr.read().streams
+
+	while cur != null {
+		c := cur
+		if c == null { break }
+
+		s := c.read()
+		srv.serve_token_post(s.token)
+		cur = s.next
+	}
+}
+
+// The peer finished sending the stream's request.
+export fn end_h2_input(cptr Ptr[srv.H2Conn], stream_id Int) Void {
+	found := find_h2_stream(cptr, stream_id)
+	if found == null { return }
+
+	var s = found.read()
+	s.end_in = 1
+	srv.serve_token_post(s.token)
+}
+
+// The peer reset the stream: wake and cancel its task.
+export fn reset_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Void {
+	found := find_h2_stream(cptr, stream_id)
+	if found == null { return }
+
+	var s = found.read()
+	s.reset = 1
+	srv.serve_token_post(s.token)
+	if s.task != 0 { net_abi.ms_task_cancel(s.task) }
+}
 
 export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
 	c := cptr.read()
@@ -92,13 +339,12 @@ fn park_h2(token UInt64, deadline Int) Void! {
 // Reads the next request bytes of the stream, at most `max`, and gives the window back
 // to the peer.
 fn pop_h2_chunk(
-	box_ptr Ptr[srv.ServeEx], sp Ptr[srv.H2Stream], ng Ptr[H2Session], has_max Bool,
-	max UInt
+	box_ptr Ptr[srv.ServeEx], sp Ptr[srv.H2Stream], ng Ptr[H2Session], max UInt?
 ) Bytes! {
 	var box = box_ptr.read()
 	s := sp.read()
 	avail := h2_inbox_len(ng, s.stream_id)
-	take := if has_max and max < avail { max } else { avail }
+	take := avail.min(max or avail)
 	max_body := box.max_body.to_uint64()
 
 	if max_body != null {
@@ -128,7 +374,7 @@ fn stream_session(s &srv.H2Stream) Ptr[H2Session]? {
 	return cptr.read().ng
 }
 
-export fn read_h2_body(box_ptr Ptr[srv.ServeEx], has_max Bool, max UInt) Bytes?! {
+export fn read_h2_body(box_ptr Ptr[srv.ServeEx], max UInt?) Bytes?! {
 	box := box_ptr.read()
 	sp := box.h2_stream
 	if sp == null { return error(resource_closed()) }
@@ -138,7 +384,7 @@ export fn read_h2_body(box_ptr Ptr[srv.ServeEx], has_max Bool, max UInt) Bytes?!
 		ng := stream_session(s)
 
 		if ng != null and h2_inbox_len(ng, s.stream_id) > 0 {
-			chunk := pop_h2_chunk(box_ptr, sp, ng, has_max, max)?
+			chunk := pop_h2_chunk(box_ptr, sp, ng, max)?
 			return ok(chunk)
 		}
 
@@ -202,7 +448,7 @@ export fn write_h2_body(
 
 type H2HeadValues {
 	date_val, ct_val String
-	has_cl Bool
+	content_len UInt?
 }
 
 // The values the response head adds on top of the staged headers.
@@ -216,15 +462,17 @@ fn h2_head_values(
 	} else {
 		srv.date_value_str(slots, box.dcache_sec)
 	}
-	has_cl := (
-		allowed and length != null and box.is_head == 0
-		and not staged.contains("Content-Length")
+	add_length := (
+		allowed and box.is_head == 0 and not staged.contains("Content-Length")
 	)
 	wants_ct := (
 		allowed and not first.is_empty() and not staged.contains("Content-Type")
 	)
 	ct_val := if wants_ct { http_detect_content_type(first) } else { "" }
-	return H2HeadValues(date_val: date_val, ct_val: ct_val, has_cl: has_cl)
+	return H2HeadValues(
+		date_val: date_val, ct_val: ct_val,
+		content_len: if add_length { length } else { null }
+	)
 }
 
 export fn flush_h2_first(
@@ -245,8 +493,8 @@ export fn flush_h2_first(
 	)
 	head := H2Head(
 		status: box.status, content_type: vals.ct_val.clone(),
-		date: vals.date_val.clone(), has_content_len: vals.has_cl,
-		content_len: length or 0, nosniff: false, has_body: not head_only
+		date: vals.date_val.clone(), nosniff: false, has_body: not head_only,
+		content_len: vals.content_len
 	)
 	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
 	srv.swap_staged(out.slots, staged)
@@ -268,8 +516,8 @@ export fn send_h2_error(
 	empty := headers()
 	head := H2Head(
 		status: status, content_type: "text/plain; charset=utf-8",
-		date: srv.h2_date_value_str(cache), has_content_len: true,
-		content_len: bb.length(), nosniff: true, has_body: true
+		date: srv.h2_date_value_str(cache), nosniff: true, has_body: true,
+		content_len: bb.length()
 	)
 	ok_sub := h2_submit_head(ng, stream_id, empty, head)
 	if not ok_sub { return }

@@ -1,17 +1,16 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
-	* as ht_set from "@std/internal/html/atomsets.ms",
-	* as ht_const from "@std/internal/html/consts.ms",
+	* as ht_set from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	NONE, Parser, imply, oe_contains, oe_pop, oe_top_atom,
 	top_atom from "@std/internal/html/parser.ms",
-	clear_stack_to_context, element_in_scope,
-	pop_until from "@std/internal/html/stack.ms",
-	is_blank from "@std/internal/html/text.ms",
+	* as ht_const from "@std/internal/html/text.ms",
+	InsertionMode, is_blank from "@std/internal/html/text.ms",
 	add_comment, add_element, add_leading_whitespace, add_text,
-	clear_active_formatting_elements, reconstruct_active_formatting_elements,
-	reset_insertion_mode, tok_attr_is_hidden_input from "@std/internal/html/tree.ms",
+	clear_active_formatting_elements, clear_stack_to_context, element_in_scope,
+	pop_until, reconstruct_active_formatting_elements, reset_insertion_mode,
+	tok_attr_is_hidden_input from "@std/internal/html/tree.ms",
 )
 
 // Table sections.
@@ -69,13 +68,13 @@ CELL_CLOSE_END := [
 ]
 
 // Pops the current element and switches to a mode.
-fn pop_to(var p &Parser, im Int) Void {
+fn pop_to(var p &Parser, im InsertionMode) Void {
 	void oe_pop(p)
 	p.im = im
 }
 
 // Closes the nearest table element named by the atoms, then reprocesses in `im`.
-fn leave_to(var p &Parser, im, m1, m2, m3 Int) Bool {
+fn leave_to(var p &Parser, im InsertionMode, m1, m2, m3 Int) Bool {
 	if pop_until(p, ht_const.SCOPE_TABLE, m1, m2, m3) {
 		p.im = im
 		return false
@@ -85,7 +84,7 @@ fn leave_to(var p &Parser, im, m1, m2, m3 Int) Bool {
 }
 
 // Inserts the current start tag and enters the mode that handles its children.
-fn open_element(var p &Parser, im Int) Bool {
+fn open_element(var p &Parser, im InsertionMode) Bool {
 	add_element(p)
 	p.im = im
 	return true
@@ -96,7 +95,7 @@ fn enter_select_in_table(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
-	p.im = ht_const.IM_IN_SELECT_IN_TABLE
+	p.im = InsertionMode.InSelectInTable
 	return true
 }
 
@@ -124,20 +123,20 @@ fn table_text(var p &Parser) Bool? {
 }
 
 // Opens a caption, column group or table section under the table.
-fn open_table_child(var p &Parser, im Int) Bool {
+fn open_table_child(var p &Parser, im InsertionMode) Bool {
 	clear_stack_to_context(p, ht_const.SCOPE_TABLE)
-	if im == ht_const.IM_IN_CAPTION { p.afe.append(0) }
+	if im == InsertionMode.InCaption { p.afe.append(0) }
 	return open_element(p, im)
 }
 
 // The start tags that create caption, column group, section and row structure.
 fn table_start_structure(var p &Parser, a Int) Bool? {
-	if a == ht_atom.A_CAPTION { return open_table_child(p, ht_const.IM_IN_CAPTION) }
+	if a == ht_atom.A_CAPTION { return open_table_child(p, InsertionMode.InCaption) }
 	if a == ht_atom.A_COLGROUP {
-		return open_table_child(p, ht_const.IM_IN_COLUMN_GROUP)
+		return open_table_child(p, InsertionMode.InColumnGroup)
 	}
 	if a == ht_atom.A_COL { return imply(p, ht_const.T_START, ht_atom.A_COLGROUP) }
-	if SECTIONS.contains(a) { return open_table_child(p, ht_const.IM_IN_TABLE_BODY) }
+	if SECTIONS.contains(a) { return open_table_child(p, InsertionMode.InTableBody) }
 	if a == ht_atom.A_TD or a == ht_atom.A_TH or a == ht_atom.A_TR {
 		return imply(p, ht_const.T_START, ht_atom.A_TBODY)
 	}
@@ -170,7 +169,7 @@ fn table_select(var p &Parser) Bool {
 	add_element(p)
 	p.foster_parenting = false
 	p.frameset_ok = false
-	p.im = ht_const.IM_IN_SELECT_IN_TABLE
+	p.im = InsertionMode.InSelectInTable
 	return true
 }
 
@@ -241,7 +240,7 @@ fn close_caption(var p &Parser, again Bool) Bool {
 	if not pop_until(p, ht_const.SCOPE_TABLE, ht_atom.A_CAPTION, -1, -1) { return true }
 
 	clear_active_formatting_elements(p)
-	p.im = ht_const.IM_IN_TABLE
+	p.im = InsertionMode.InTable
 	return again
 }
 
@@ -300,7 +299,7 @@ fn column_group_end(var p &Parser) Bool? {
 	if a == ht_atom.A_COL { return true }
 	if a != ht_atom.A_COLGROUP { return null }
 
-	if oe_top_atom(p) == ht_atom.A_COLGROUP { pop_to(p, ht_const.IM_IN_TABLE) }
+	if oe_top_atom(p) == ht_atom.A_COLGROUP { pop_to(p, InsertionMode.InTable) }
 	return true
 }
 
@@ -331,7 +330,7 @@ export fn in_column_group_im(var p &Parser) Bool {
 	if r != null { return r }
 	if oe_top_atom(p) != ht_atom.A_COLGROUP { return true }
 
-	pop_to(p, ht_const.IM_IN_TABLE)
+	pop_to(p, InsertionMode.InTable)
 	return false
 }
 
@@ -341,7 +340,7 @@ fn table_body_start(var p &Parser) Bool? {
 
 	if a == ht_atom.A_TR {
 		clear_stack_to_context(p, ht_const.SCOPE_TABLE_BODY)
-		return open_element(p, ht_const.IM_IN_ROW)
+		return open_element(p, InsertionMode.InRow)
 	}
 
 	if a == ht_atom.A_TD or a == ht_atom.A_TH {
@@ -349,7 +348,7 @@ fn table_body_start(var p &Parser) Bool? {
 	}
 	if BODY_RESTART.contains(a) {
 		return leave_to(
-			p, ht_const.IM_IN_TABLE, ht_atom.A_TBODY, ht_atom.A_THEAD, ht_atom.A_TFOOT
+			p, InsertionMode.InTable, ht_atom.A_TBODY, ht_atom.A_THEAD, ht_atom.A_TFOOT
 		)
 	}
 
@@ -360,7 +359,7 @@ fn table_body_start(var p &Parser) Bool? {
 fn close_table_body(var p &Parser, a Int) Bool {
 	if element_in_scope(p, ht_const.SCOPE_TABLE, a, -1, -1) {
 		clear_stack_to_context(p, ht_const.SCOPE_TABLE_BODY)
-		pop_to(p, ht_const.IM_IN_TABLE)
+		pop_to(p, InsertionMode.InTable)
 	}
 
 	return true
@@ -372,7 +371,7 @@ fn table_body_end(var p &Parser) Bool? {
 	if SECTIONS.contains(a) { return close_table_body(p, a) }
 	if a == ht_atom.A_TABLE {
 		return leave_to(
-			p, ht_const.IM_IN_TABLE, ht_atom.A_TBODY, ht_atom.A_THEAD, ht_atom.A_TFOOT
+			p, InsertionMode.InTable, ht_atom.A_TBODY, ht_atom.A_THEAD, ht_atom.A_TFOOT
 		)
 	}
 	if BODY_IGNORE_END.contains(a) { return true }
@@ -409,12 +408,12 @@ fn row_start(var p &Parser) Bool? {
 		clear_stack_to_context(p, ht_const.SCOPE_TABLE_ROW)
 		add_element(p)
 		p.afe.append(0)
-		p.im = ht_const.IM_IN_CELL
+		p.im = InsertionMode.InCell
 		return true
 	}
 
 	if ROW_RESTART.contains(a) {
-		return leave_to(p, ht_const.IM_IN_TABLE_BODY, ht_atom.A_TR, -1, -1)
+		return leave_to(p, InsertionMode.InTableBody, ht_atom.A_TR, -1, -1)
 	}
 
 	return null
@@ -425,12 +424,12 @@ fn row_end(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == ht_atom.A_TR {
-		void leave_to(p, ht_const.IM_IN_TABLE_BODY, ht_atom.A_TR, -1, -1)
+		void leave_to(p, InsertionMode.InTableBody, ht_atom.A_TR, -1, -1)
 		return true
 	}
 
 	if a == ht_atom.A_TABLE {
-		return leave_to(p, ht_const.IM_IN_TABLE_BODY, ht_atom.A_TR, -1, -1)
+		return leave_to(p, InsertionMode.InTableBody, ht_atom.A_TR, -1, -1)
 	}
 
 	if SECTIONS.contains(a) {
@@ -466,7 +465,7 @@ fn close_cell(var p &Parser) Void {
 	if pop_until(p, ht_const.SCOPE_TABLE, ht_atom.A_TD, ht_atom.A_TH, -1) {
 		clear_active_formatting_elements(p)
 	}
-	p.im = ht_const.IM_IN_ROW
+	p.im = InsertionMode.InRow
 }
 
 // A start tag in a cell.
@@ -477,7 +476,7 @@ fn cell_start(var p &Parser) Bool? {
 
 	if pop_until(p, ht_const.SCOPE_TABLE, ht_atom.A_TD, ht_atom.A_TH, -1) {
 		clear_active_formatting_elements(p)
-		p.im = ht_const.IM_IN_ROW
+		p.im = InsertionMode.InRow
 		return false
 	}
 
@@ -491,7 +490,7 @@ fn cell_end(var p &Parser) Bool? {
 	if a == ht_atom.A_TD or a == ht_atom.A_TH {
 		if pop_until(p, ht_const.SCOPE_TABLE, a, -1, -1) {
 			clear_active_formatting_elements(p)
-			p.im = ht_const.IM_IN_ROW
+			p.im = InsertionMode.InRow
 		}
 
 		return true

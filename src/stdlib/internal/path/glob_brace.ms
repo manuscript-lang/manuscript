@@ -1,7 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	ascii_letter from "@std/internal/text/ascii.ms",
 )
@@ -86,7 +85,7 @@ fn var BraceScan.step(byte UInt8) Bool {
 	return true
 }
 
-fn find_open_brace(pattern &Bytes, from UInt) UInt {
+fn find_open_brace(pattern &Bytes, from UInt) UInt? {
 	var scan = BraceScan()
 
 	for i in from..pattern.length() {
@@ -94,7 +93,7 @@ fn find_open_brace(pattern &Bytes, from UInt) UInt {
 		if scan.step(b) and b == b'{' { return i }
 	}
 
-	return NO_POS
+	return null
 }
 
 fn find_close_brace(pattern &Bytes, open UInt) UInt? {
@@ -142,13 +141,7 @@ fn split_brace_parts(inside &Bytes) List[Bytes] {
 }
 
 fn contains_dots(inside &Bytes) Bool {
-	len := inside.length()
-	if len < 2 { return false }
-
-	for i in 0..(len - 1) {
-		if inside[i] == b'.' and inside[i + 1] == b'.' { return true }
-	}
-	return false
+	return inside.contains("..".view_bytes())
 }
 
 fn split_dots(inside &Bytes) List[Bytes] {
@@ -158,7 +151,7 @@ fn split_dots(inside &Bytes) List[Bytes] {
 	len := inside.length()
 
 	while i <= len {
-		at_dots := i + 1 < len and inside[i] == 46 and inside[i + 1] == 46
+		at_dots := i + 1 < len and inside[i] == b'.' and inside[i + 1] == b'.'
 
 		if i != len and not at_dots {
 			i += 1
@@ -185,7 +178,7 @@ fn parse_magnitude(text &Bytes, from UInt, max_mag UInt64) UInt64? {
 
 	for i in from..text.length() {
 		b := text[i]
-		if b < 48 or b > 57 { return null }
+		if b < b'0' or b > b'9' { return null }
 
 		digit UInt64 := (b - 48).to_int().to_uint64() or 0
 		if magnitude > (u64_max - digit) / 10 { return null }
@@ -202,8 +195,8 @@ fn parse_uint64_int(text &Bytes) ParsedInt64? {
 	len := text.length()
 	if len == 0 { return null }
 
-	negative := text[0] == 45
-	signed := negative or text[0] == 43
+	negative := text[0] == b'-'
+	signed := negative or text[0] == b'+'
 	from UInt := if signed { 1 } else { 0 }
 	if from == len { return null }
 
@@ -233,9 +226,9 @@ type RangeSpec {
 
 fn pad_width(endpoint &Bytes, current UInt) UInt {
 	len := endpoint.length()
-	skip UInt := if len != 0 and endpoint[0] == 45 { 1 } else { 0 }
+	skip UInt := if len != 0 and endpoint[0] == b'-' { 1 } else { 0 }
 	tail := len - skip
-	if tail > 1 and endpoint[skip] == 48 and tail > current { return tail }
+	if tail > 1 and endpoint[skip] == b'0' and tail > current { return tail }
 
 	return current
 }
@@ -307,9 +300,9 @@ fn format_range_element(spec &RangeSpec, n Int) Bytes {
 	}
 
 	var out = BytesBuilder()
-	if n < 0 { out.append(45) }
+	if n < 0 { out.append(b'-') }
 	for _pad in digits.length()..spec.width {
-		out.append(48)
+		out.append(b'0')
 	}
 
 	var idx UInt = digits.length()
@@ -396,7 +389,7 @@ export fn expand_braces(pattern &Bytes, depth Int) List[Bytes]! {
 
 	while true {
 		open := find_open_brace(pattern, from)
-		if open == NO_POS { return ok([pattern.clone()]) }
+		if open == null { return ok([pattern.clone()]) }
 
 		close := find_close_brace(pattern, open)
 		if close == null { return error(invalid_input()) }

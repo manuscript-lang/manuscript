@@ -209,10 +209,6 @@ static void dp_split(MirModule *m, MirLayouts *lay, uint32_t fi, int64_t bound, 
   f->values = fresh.values;
   f->names = fresh.names;
   f->scopes = fresh.scopes;
-  f->exact = NULL;
-  f->nexact = 0;
-  f->facts = NULL;
-  f->nfacts = 0;
   f->has_slot_result = f->has_close_exit = f->has_slot_close = false;
   f->raw_scratch = false;
   const MirBlock grow = mir_new_block(f);

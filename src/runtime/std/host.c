@@ -20,17 +20,11 @@ enum { TEXT_START = 1024, TITLE_MAX = 4096 };
 
 static MsSpan no_name(void) { return ms_span_of(NULL, 0); }
 
-static char *c_text(const MsString *text) { return ms_cstr_from_span(ms_string_span(text)); }
-
-/* Hands `size` bytes of host text over as a String; false when it is not UTF-8. */
-static bool take_text(const char *text, size_t size, bool path, MsString *out) {
-  char *copy = ms_alloc(size + 1);
-  if (size > 0) memcpy(copy, text, size);
-  copy[size] = '\0';
-  if (path) ms_path_from_os(copy, size);
-  const bool valid = ms_utf8_is_valid((const uint8_t *)copy, size);
-  if (valid) *out = ms_string_from_span(ms_span_of((const uint8_t *)copy, size));
-  ms_free(copy);
+/* Hands `size` bytes of mutable host text over as a String; false when it is not UTF-8. */
+static bool take_text(char *text, size_t size, bool path, MsString *out) {
+  if (path) ms_path_from_os(text, size);
+  const bool valid = ms_utf8_is_valid((const uint8_t *)text, size);
+  if (valid) *out = ms_string_from_span(ms_span_of((const uint8_t *)text, size));
   return valid;
 }
 
@@ -38,18 +32,19 @@ typedef int (*FillText)(char *buffer, size_t *size);
 
 /* Calls `fill` with a buffer that grows to the size libuv asks for, then writes the text it produced. */
 static uint8_t text_out(FillText fill, const char *operation, bool path, MsString *out, MsErr *err) {
-  size_t capacity = TEXT_START, size = TEXT_START;
-  char *buffer = ms_alloc(capacity);
+  char stack_buf[TEXT_START];
+  size_t capacity = sizeof stack_buf, size = sizeof stack_buf;
+  char *buffer = stack_buf;
   int rc = fill(buffer, &size);
   while (rc == UV_ENOBUFS && size > capacity) {
     capacity = size;
-    ms_free(buffer);
+    if (buffer != stack_buf) ms_free(buffer);
     buffer = ms_alloc(capacity);
     rc = fill(buffer, &size);
   }
   uint8_t status = ms_fail_uv_finish(rc, operation, no_name(), err);
   if (rc == 0 && !take_text(buffer, size, path, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
-  ms_free(buffer);
+  if (buffer != stack_buf) ms_free(buffer);
   return status;
 }
 
@@ -79,29 +74,30 @@ uint8_t ms_host_title(MsString *out, MsErr *err) {
 }
 
 uint8_t ms_host_set_title(const MsString *title, MsErr *err) {
-  char *text = c_text(title);
-  const int rc = uv_set_process_title(text);
-  ms_free(text);
+  MsStackCStr text;
+  const int rc = uv_set_process_title(ms_stack_cstr_init(&text, ms_string_span(title)));
+  ms_stack_cstr_free(&text);
   return ms_fail_uv_finish(rc, "set title", no_name(), err);
 }
 
 /* The executable path: uv_exepath truncates silently when the buffer is short, so a result that fills it is read again with
  * a larger one. */
 uint8_t ms_host_executable(MsString *out, MsErr *err) {
-  size_t capacity = TEXT_START, size = 0;
-  char *buffer = ms_alloc(capacity);
+  char stack_buf[TEXT_START];
+  size_t capacity = sizeof stack_buf, size = 0;
+  char *buffer = stack_buf;
   int rc;
   for (;;) {
     size = capacity;
     rc = uv_exepath(buffer, &size);
     if (rc != UV_ENOBUFS && !(rc == 0 && size >= capacity - 1)) break;
     capacity *= 2;
-    ms_free(buffer);
+    if (buffer != stack_buf) ms_free(buffer);
     buffer = ms_alloc(capacity);
   }
   uint8_t status = ms_fail_uv_finish(rc, "executable", no_name(), err);
   if (rc == 0 && !take_text(buffer, size, false, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
-  ms_free(buffer);
+  if (buffer != stack_buf) ms_free(buffer);
   return status;
 }
 
@@ -110,55 +106,59 @@ uint8_t ms_host_executable(MsString *out, MsErr *err) {
 uint8_t ms_host_cwd(MsString *out, MsErr *err) { return text_out(uv_cwd, "getwd", true, out, err); }
 
 uint8_t ms_host_chdir(const MsString *path, MsErr *err) {
-  char *text = c_text(path);
-  const int rc = uv_chdir(text);
-  ms_free(text);
+  MsStackCStr text;
+  const int rc = uv_chdir(ms_stack_cstr_init(&text, ms_string_span(path)));
+  ms_stack_cstr_free(&text);
   return ms_fail_uv_finish(rc, "chdir", ms_string_span(path), err);
 }
 
 uint8_t ms_host_env_is_set(const MsString *name) {
-  char *key = c_text(name), probe[TEXT_START];
+  MsStackCStr key;
+  char probe[TEXT_START];
   size_t size = sizeof probe;
-  const int rc = uv_os_getenv(key, probe, &size);
-  ms_free(key);
+  const int rc = uv_os_getenv(ms_stack_cstr_init(&key, ms_string_span(name)), probe, &size);
+  ms_stack_cstr_free(&key);
   return rc == 0 || rc == UV_ENOBUFS;
 }
 
 /* Copies variable `name` into `dst` and returns its length plus one (more than `cap` + 1 when it did not fit), or 0 when
  * it is unset. Manuscript builds the `String`, so a value that is not UTF-8 is its to reject. */
 uint64_t ms_host_env_text(const MsString *name, uint8_t *dst, uint64_t cap) {
-  char *key = c_text(name);
-  size_t capacity = TEXT_START, size = TEXT_START;
-  char *buffer = ms_alloc(capacity);
-  int rc = uv_os_getenv(key, buffer, &size);
+  MsStackCStr key;
+  const char *key_c = ms_stack_cstr_init(&key, ms_string_span(name));
+  char stack_buf[TEXT_START];
+  size_t capacity = sizeof stack_buf, size = sizeof stack_buf;
+  char *buffer = stack_buf;
+  int rc = uv_os_getenv(key_c, buffer, &size);
   while (rc == UV_ENOBUFS && size > capacity) {
     capacity = size;
-    ms_free(buffer);
+    if (buffer != stack_buf) ms_free(buffer);
     buffer = ms_alloc(capacity);
-    rc = uv_os_getenv(key, buffer, &size);
+    rc = uv_os_getenv(key_c, buffer, &size);
   }
-  ms_free(key);
+  ms_stack_cstr_free(&key);
   uint64_t result = 0;
   if (rc == 0) {
     result = (uint64_t)size + 1;
     if (size <= cap && size > 0) memcpy(dst, buffer, size);
   }
-  ms_free(buffer);
+  if (buffer != stack_buf) ms_free(buffer);
   return result;
 }
 
 uint8_t ms_host_set_env(const MsString *name, const MsString *value, MsErr *err) {
-  char *key = c_text(name), *text = c_text(value);
-  const int rc = uv_os_setenv(key, text);
-  ms_free(key);
-  ms_free(text);
+  MsStackCStr key, text;
+  const int rc =
+      uv_os_setenv(ms_stack_cstr_init(&key, ms_string_span(name)), ms_stack_cstr_init(&text, ms_string_span(value)));
+  ms_stack_cstr_free(&key);
+  ms_stack_cstr_free(&text);
   return ms_fail_uv_finish(rc, "setenv", ms_string_span(name), err);
 }
 
 uint8_t ms_host_unset_env(const MsString *name, MsErr *err) {
-  char *key = c_text(name);
-  const int rc = uv_os_unsetenv(key);
-  ms_free(key);
+  MsStackCStr key;
+  const int rc = uv_os_unsetenv(ms_stack_cstr_init(&key, ms_string_span(name)));
+  ms_stack_cstr_free(&key);
   return ms_fail_uv_finish(rc, "setenv", ms_string_span(name), err);
 }
 
@@ -195,7 +195,7 @@ uint8_t ms_host_uname(int64_t kind, MsString *out, MsErr *err) {
   const int rc = uv_os_uname(&name);
   uint8_t status = ms_fail_uv_finish(rc, "uname", no_name(), err);
   if (rc != 0) return status;
-  const char *field = kind == 1 ? name.sysname : kind == 2 ? name.release : kind == 3 ? name.version : name.machine;
+  char *field = kind == 1 ? name.sysname : kind == 2 ? name.release : kind == 3 ? name.version : name.machine;
   size_t size = strnlen(field, sizeof name.sysname);
   while (size > 0 && (field[size - 1] == ' ' || (field[size - 1] >= '\t' && field[size - 1] <= '\r'))) size--;
   if (!take_text(field, size, false, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);

@@ -1,9 +1,10 @@
 // Guard-page tests: string operations read nothing past the end of a string. They need
 // `msrt_test_edge_string`, so they live in the library's own tree (run by the `std_selftest` ctest).
+
 import (
 	expect_equal from "@std/test/test.ms",
 
-	msrt_test_edge_string from "@std/internal/abi/test.ms",
+	msrt_test_edge_string from "@std/internal/abi/process.ms",
 )
 
 // Whether `[a, b)` lies inside the text on scalar boundaries, so `view` accepts it and

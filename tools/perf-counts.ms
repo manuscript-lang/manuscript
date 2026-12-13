@@ -30,13 +30,16 @@ import (
 PROGRAMS := ["interp", "strings", "lz", "graph"]
 // Small programs of bench/perf/guards, one per recent speed fix (signature tables,
 // regex prefilter, image codecs, fused chains, map probes, scope-end close, string
-// append, a string appended in a loop after a split). Each is counted as
-// `guard-<name>`.
+// append, a string appended in a loop after a split, a search loop behind a wrapper).
+// Each is counted as `guard-<name>`.
 GUARDS := [
 	"crypto", "regex", "image", "chains", "maps", "cleanup", "resultvar", "csvcells",
 	"mapinsert", "http-request", "splitfirst", "splitbuf", "findshort", "append",
-	"strcmp", "iterchain", "append-lines"
+	"strcmp", "iterchain", "append-lines", "wrapped-loop"
 ]
+// Guards built with ReleaseFast: the loop shape they hold only exists without the
+// checks.
+RELEASE_FAST := ["guard-wrapped-loop"]
 // Guards that take their own path as the argument (they start themselves as a child,
 // which valgrind does not follow, so only the part under test is counted).
 SELF_PATH := ["guard-http-request", "guard-http-request-small"]
@@ -168,10 +171,12 @@ fn check_target(
 ) Void {
 	name := target[0].clone()
 	binary := f"{scratch}/{name}"
-	built := run(
-		ms.clone(), ["build", target[1].clone(), "-o", binary.clone()],
-		RunOptions(timeout: seconds(600))
-	).wait()
+	var build_args = ["build", target[1].clone(), "-o", binary.clone()]
+	if RELEASE_FAST.contains(name) {
+		build_args.extend(["--build-type", "ReleaseFast"])
+	}
+
+	built := run(ms.clone(), build_args, RunOptions(timeout: seconds(600))).wait()
 
 	if built.is_error() or built.get().exit_code != 0 {
 		say(f"fail: {name} did not build\n")
