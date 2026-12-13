@@ -24,6 +24,7 @@ typedef struct MsMethodEntry {
   uint32_t shared;
   uint32_t module;
   const MsMethod *source;
+  uint32_t default_iface; /* non-zero for an interface default method: the interface's symbol */
 } MsMethodEntry;
 
 MS_LIST_DEFINE(MsMethodList, ms_method_list, MsMethodEntry)
@@ -74,6 +75,7 @@ const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t 
  * matches, the operation of an interface-typed receiver, and the operations of a type variable's bounds. */
 void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
 void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out);
+MS_NODISCARD bool ms_check_infer_default_args(MsCheckProgram *program, const MsMethodEntry *entry, MsTy receiver, MsTy *bound);
 MS_NODISCARD bool ms_check_bounds_satisfied(MsCheckProgram *program, const MsTy *variables, size_t count, const MsTy *bound);
 
 /* Appends the operations `receiver` has without declaring them (implements.c). */

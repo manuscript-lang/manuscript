@@ -446,7 +446,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
 
 static void enter_callable(Pass *pass, const MsOwnCallable *c) {
   pass->method = c->method != NULL;
-  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+  pass->look_receiver = c->method != NULL && c->decl->kind == MS_D_IMPL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
 }
 

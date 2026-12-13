@@ -530,11 +530,46 @@ const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t 
   return at != 0 ? &program->methods.ptr[at - 1] : NULL;
 }
 
+static void add_interface_defaults(Context *ctx, const MsDecl *decl) {
+  MsCheckProgram *program = ctx->program;
+  const MsSymbolId sym_id = ms_check_decl_symbol(program, ctx->module, decl->id);
+  if (sym_id == 0) return;
+  const MsSymbol *sym = &program->symbols.ptr[sym_id];
+  if (sym->def == 0) return;
+  const MsDef *def = ms_defs_get(&program->defs, sym->def);
+  for (uint32_t i = 0; i < decl->u.iface.methods.len && i < def->operations.len; i++) {
+    const MsMethod *m = decl->u.iface.methods.ptr[i];
+    if (!ms_func_has_body(&m->func)) continue;
+    const MsOperation *op = &def->operations.ptr[i];
+    const MsTypeParam self_param = {.pos = m->pos, .name = ms_names_intern(program->names, ms_span_of_text("Self"))};
+    const MsTy self_var = ms_check_param_variable(program, ctx->module, &self_param);
+    ms_ty_list_push(&ms_ty_variable(&program->types, self_var)->bounds, sym->ty);
+    MsTyList vars = {0};
+    ms_ty_list_push(&vars, self_var);
+    for (size_t v = 0; v < def->variables.len; v++) ms_ty_list_push(&vars, def->variables.ptr[v]);
+    for (size_t v = 0; v < op->variables.len; v++) ms_ty_list_push(&vars, op->variables.ptr[v]);
+    const MsTy fn_ty = ms_ty_replace(&program->types, op->ty, sym->ty, self_var);
+    ms_method_list_push(&program->methods, (MsMethodEntry){
+        .name = m->func.name,
+        .receiver = self_var,
+        .ty = fn_ty,
+        .variables = vars,
+        .shared = (uint32_t)(1 + def->variables.len),
+        .module = ctx->module,
+        .source = m,
+        .default_iface = sym_id,
+    });
+  }
+}
+
 void ms_check_methods(MsCheckProgram *program, uint32_t module) {
   Context ctx = {.program = program, .module = module, .pending = {.first = program->methods.len}};
   resolver_init(&ctx.resolver, program, module);
   const MsModule *tree = program->modules.ptr[module].tree;
-  for (uint32_t i = 0; i < tree->ndecls; i++) if (tree->decls[i]->kind == MS_D_IMPL) add_block(&ctx, tree->decls[i]);
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (tree->decls[i]->kind == MS_D_IMPL) add_block(&ctx, tree->decls[i]);
+    else if (tree->decls[i]->kind == MS_D_INTERFACE) add_interface_defaults(&ctx, tree->decls[i]);
+  }
   ms_ty_list_free(&ctx.fresh);
   ms_ty_list_free(&ctx.open);
   resolver_free(&ctx.resolver);
@@ -613,16 +648,55 @@ static void find_in_contract(MsCheckProgram *program, MsTy contract, MsName name
   ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_check_operation_type(program, contract, op, implementor), .contract = contract, .operation = op});
 }
 
+bool ms_check_infer_default_args(MsCheckProgram *program, const MsMethodEntry *entry, MsTy receiver, MsTy *bound) {
+  if (entry->default_iface == 0 || entry->shared <= 1) return true;
+  const MsSymbol *sym = &program->symbols.ptr[entry->default_iface];
+  const MsDef *def = sym->def != 0 ? ms_defs_get(&program->defs, sym->def) : NULL;
+  if (def == NULL) return false;
+  const size_t niface = entry->shared - 1;
+  for (size_t i = 0; i < def->operations.len; i++) {
+    const MsOperation *op = &def->operations.ptr[i];
+    MsMethodMatchList own = {0};
+    ms_check_find_source_method(program, receiver, op->name, &own);
+    if (own.len == 1) {
+      const MsTy pat = ms_ty_replace(&program->types, op->ty, sym->ty, receiver);
+      (void)ms_check_unify_ext(&program->types, pat, own.ptr[0].ty, entry->variables.ptr + 1, niface, bound + 1, true);
+    }
+    ms_method_match_list_free(&own);
+  }
+  for (size_t i = 1; i < entry->shared; i++) {
+    if (bound[i] == MS_TY_NONE) return false;
+  }
+  return true;
+}
+
 void ms_check_find_source_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
   const MsMethodKeyList *named = &program->method_index.by_name;
   const MsName recv_id = ms_ty_row(&program->types, receiver)->id;
   for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
     const MsMethodEntry *e = &program->methods.ptr[named->ptr[slot].entry];
+    if (e->default_iface != 0) continue;
     const MsTyRow *erow = ms_ty_row(&program->types, e->receiver);
     if (erow->kind != MS_TY_VARIABLE && erow->id != recv_id) continue;
     MsTy stack_bound[MAX_METHOD_VARIABLES], *bound = e->shared > MAX_METHOD_VARIABLES ? ms_alloc_zeroed(e->shared * sizeof *bound) : stack_bound;
     for (uint32_t at = 0; bound == stack_bound && at < e->shared; at++) bound[at] = MS_TY_NONE;
     if (ms_check_unify_receiver(&program->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
+        ms_check_bounds_satisfied(program, e->variables.ptr, e->shared, bound)) {
+      ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_ty_subst(&program->types, e->ty, e->variables.ptr, bound, e->shared), .entry = e});
+    }
+    if (bound != stack_bound) ms_free(bound);
+  }
+}
+
+static void find_default_method(MsCheckProgram *program, MsTy receiver, MsName name, MsMethodMatchList *out) {
+  const MsMethodKeyList *named = &program->method_index.by_name;
+  for (size_t slot = ms_method_key_lower_bound(named, name); slot < named->len && named->ptr[slot].key == name; slot++) {
+    const MsMethodEntry *e = &program->methods.ptr[named->ptr[slot].entry];
+    if (e->default_iface == 0) continue;
+    MsTy stack_bound[MAX_METHOD_VARIABLES], *bound = e->shared > MAX_METHOD_VARIABLES ? ms_alloc_zeroed(e->shared * sizeof *bound) : stack_bound;
+    for (uint32_t at = 0; bound == stack_bound && at < e->shared; at++) bound[at] = MS_TY_NONE;
+    if (ms_check_unify_receiver(&program->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
+        ms_check_infer_default_args(program, e, receiver, bound) &&
         ms_check_bounds_satisfied(program, e->variables.ptr, e->shared, bound)) {
       ms_method_match_list_push(out, (MsMethodMatch){.ty = ms_ty_subst(&program->types, e->ty, e->variables.ptr, bound, e->shared), .entry = e});
     }
@@ -638,6 +712,11 @@ void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, M
     for (size_t i = 0; i < rec->bounds.len; i++) {
       if (ms_ty_kind(&program->types, rec->bounds.ptr[i]) == MS_TY_CONTRACT) find_in_contract(program, rec->bounds.ptr[i], name, receiver, out);
     }
-  } else ms_check_find_source_method(program, receiver, name, out);
+  } else {
+    ms_check_find_source_method(program, receiver, name, out);
+  }
   ms_check_find_native(program, receiver, name, out);
+  if (out->len == 0 && kind != MS_TY_CONTRACT && kind != MS_TY_VARIABLE) {
+    find_default_method(program, receiver, name, out);
+  }
 }
