@@ -14,7 +14,7 @@ type NormRec {
 }
 
 type ScalarSet {
-	m0, m1, m2 Int
+	lo, hi UInt64
 	wide List[Int]
 }
 
@@ -128,9 +128,8 @@ export fn msrt_string_from_scalars(values &List[Int]) String! {
 }
 
 fn build_scalar_set(members &Bytes) ScalarSet {
-	var m0 = 0
-	var m1 = 0
-	var m2 = 0
+	var lo UInt64 = 0
+	var hi UInt64 = 0
 	var wide = List[Int]()
 	var at UInt = 0
 	n := members.length()
@@ -138,14 +137,11 @@ fn build_scalar_set(members &Bytes) ScalarSet {
 	while at < n {
 		b := members[at].to_int()
 
-		if b < 48 {
-			m0 = m0 | (1 << b)
-			at += 1
-		} else if b < 96 {
-			m1 = m1 | (1 << (b - 48))
+		if b < 64 {
+			lo = lo | (1u64 << b.to_uint64_wrapping())
 			at += 1
 		} else if b < 128 {
-			m2 = m2 | (1 << (b - 96))
+			hi = hi | (1u64 << (b - 64).to_uint64_wrapping())
 			at += 1
 		} else {
 			r := decode_rune(members, at, n)
@@ -154,14 +150,12 @@ fn build_scalar_set(members &Bytes) ScalarSet {
 		}
 	}
 
-	return ScalarSet(m0, m1, m2, wide)
+	return ScalarSet(lo, hi, wide)
 }
 
 fn set_has_ascii(s &ScalarSet, b Int) Bool {
-	if b < 48 { return (s.m0 & (1 << b)) != 0 }
-	if b < 96 { return (s.m1 & (1 << (b - 48))) != 0 }
-
-	return (s.m2 & (1 << (b - 96))) != 0
+	if b < 64 { return (s.lo & (1u64 << b.to_uint64_wrapping())) != 0 }
+	return (s.hi & (1u64 << (b - 64).to_uint64_wrapping())) != 0
 }
 
 fn set_has(s &ScalarSet, scalar Int) Bool {

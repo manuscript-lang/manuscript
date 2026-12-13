@@ -106,14 +106,20 @@ export type Gen[T] {
 // Returns a generator that applies `transform` to every generated value.
 fn Gen[T].map[B](move transform fn(&T) B) Gen[B] {
 	source := self.clone()
-	return Gen[B](s => map_draw(source, transform, s))
+	return Gen[B](s => {
+		drawn := source.make(s)
+		return Drawn(transform(drawn.value), drawn.source)
+	})
 }
 
 // Generates a value, then generates again with the generator that `next` returns for
 // it (dependent generation).
 fn Gen[T].flat_map[B](move next fn(&T) Gen[B]) Gen[B] {
 	source := self.clone()
-	return Gen[B](s => flat_map_draw(source, next, s))
+	return Gen[B](s => {
+		drawn := source.make(s)
+		return next(drawn.value).make(drawn.source)
+	})
 }
 
 // Keeps only the values for which `keep` is true. After 50 consecutive rejections the
@@ -167,13 +173,10 @@ fn ints_draw(s Source, low, high Int) Drawn[Int] {
 
 // Generates `true` and `false`, shrinking toward `false`.
 export fn bools() Gen[Bool] {
-	return Gen[Bool](s => bool_draw(s))
-}
-
-fn bool_draw(s Source) Drawn[Bool] {
-	drawn := draw(s, 1)
-	value := drawn.value
-	return Drawn(value == 1, drawn.source)
+	return Gen[Bool](s => {
+		drawn := draw(s, 1)
+		return Drawn(drawn.value == 1, drawn.source)
+	})
 }
 
 // Generates floats from `low` through `high` at 2^-53 resolution, shrinking toward
@@ -205,36 +208,20 @@ export fn constant[T Clonable](value &T) Gen[T] {
 // Generates one of `values`, shrinking toward the first. `values` must not be empty.
 export fn element_of[T Clonable](values &List[T]) Gen[T] {
 	own := values.clone()
-	return Gen[T](s => element_draw(own, s))
-}
-
-fn element_draw[T Clonable](values &List[T], s Source) Drawn[T] {
-	drawn := draw(s, signed(values.length()) - 1)
-	value := drawn.value
-	return Drawn(values[value.to_uint64() or 0].clone(), drawn.source)
+	return Gen[T](s => {
+		drawn := draw(s, signed(own.length()) - 1)
+		return Drawn(own[drawn.value.to_uint64() or 0].clone(), drawn.source)
+	})
 }
 
 // Generates by picking one of `gens`, shrinking toward the first. `gens` must not be
 // empty.
 export fn one_of[T](gens &List[Gen[T]]) Gen[T] {
 	own := gens.clone()
-	return Gen[T](s => one_draw(own, s))
-}
-
-fn one_draw[T](gens &List[Gen[T]], s Source) Drawn[T] {
-	drawn := draw(s, signed(gens.length()) - 1)
-	value := drawn.value
-	return gens[value.to_uint64() or 0].make(drawn.source)
-}
-
-fn map_draw[A, B](gen &Gen[A], transform fn(&A) B, s Source) Drawn[B] {
-	drawn := gen.make(s)
-	return Drawn(transform(drawn.value), drawn.source)
-}
-
-fn flat_map_draw[A, B](gen &Gen[A], next fn(&A) Gen[B], s Source) Drawn[B] {
-	drawn := gen.make(s)
-	return next(drawn.value).make(drawn.source)
+	return Gen[T](s => {
+		drawn := draw(s, signed(own.length()) - 1)
+		return own[drawn.value.to_uint64() or 0].make(drawn.source)
+	})
 }
 
 fn filter_draw[T](gen &Gen[T], keep fn(&T) Bool, s Source) Drawn[T] {

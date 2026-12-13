@@ -141,23 +141,25 @@ fn var Reader.instruction() Void! {
 	void self.take_until("?>", "processing instruction", start)?
 }
 
+// Reads a single- or double-quoted literal, returning its unquoted text.
+fn var Reader.take_quoted(what &String) String! {
+	quote_code := self.code()
+	if quote_code != 0x22 and quote_code != 0x27 {
+		return error(self.invalid(f"expected a quoted {what}"))
+	}
+
+	quote := if quote_code == 0x22 { "\"" } else { "'" }
+	self.at += 1
+	return self.take_until(quote, what, self.at - 1)
+}
+
 // Declaration values are literals, not entity-decoded XML attribute values.
 fn var Reader.declaration_attribute() Declared! {
 	name := self.name()?
 	self.skip_space()
 	self.expect("=")?
 	self.skip_space()
-
-	quote_code := self.code()
-	if quote_code != 0x22 and quote_code != 0x27 {
-		return error(self.invalid("expected a quoted value"))
-	}
-
-	quote := if quote_code == 0x22 { "\"" } else { "'" }
-	self.at += 1
-
-	value := self.take_until(quote, "quoted value", self.at - 1)?
-	return ok(Declared(name, value))
+	return ok(Declared(name, self.take_quoted("value")?))
 }
 
 // The `encoding` or `standalone` pseudo-attribute that follows `stage`: 0 after the
@@ -228,16 +230,8 @@ fn var Reader.declaration() Void! {
 
 // Skips a quoted literal; its contents never delimit markup.
 fn var Reader.quoted(public_id Bool = false) Void! {
-	quote_code := self.code()
-	if quote_code != 0x22 and quote_code != 0x27 {
-		return error(self.invalid("expected a quoted literal"))
-	}
-
-	quote := if quote_code == 0x22 { "\"" } else { "'" }
-	self.at += 1
-
-	start := self.at
-	text := self.take_until(quote, "quoted literal", start - 1)?
+	start := self.at + 1
+	text := self.take_quoted("literal")?
 	if public_id and not public_id_valid(text) {
 		return error(
 			invalid_at(

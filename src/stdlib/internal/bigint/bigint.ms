@@ -374,14 +374,6 @@ export fn msstd_bigint_sqrt(hold a &BigInt) BigInt! {
 	return ok(x)
 }
 
-fn u64_word_from_le(buf &List[UInt8], nbytes UInt) UInt64 {
-	var word UInt64 = 0
-	for k in 0..nbytes {
-		word = (word << 8) | buf[nbytes - 1 - k].to_uint64()
-	}
-	return word
-}
-
 export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	s := msstd_big_sign(a)
 	if s == 0 { return 0 }
@@ -389,8 +381,7 @@ export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	bits := msstd_big_bits(a)
 	if bits > 64 { return null }
 
-	buf := big_le_bytes(a, 8)
-	mag := u64_word_from_le(buf, 8)
+	mag := Bytes(big_le_bytes(a, 8)).uint64_le(0).get_or(0)
 	w1 UInt64 := 1
 	hi_bit := w1 << 63
 
@@ -419,7 +410,7 @@ fn low_bits_set(raw &List[UInt8], count Int) Bool {
 
 // The 64 bits of `a` from bit `shift` up, as an unsigned word.
 fn word_at(hold a &BigInt, shift Int) UInt64 {
-	return u64_word_from_le(big_le_bytes(big_rshift_mag(a, shift), 8), 8)
+	return Bytes(big_le_bytes(big_rshift_mag(a, shift), 8)).uint64_le(0).get_or(0)
 }
 
 export fn msstd_bigint_to_float(hold a &BigInt) Float {

@@ -44,16 +44,8 @@ fn check_duplicate(
 // The quoted source of an attribute value, with literal tabs and line ends turned into
 // spaces (XML 1.0 section 3.3.3); references are decoded afterwards.
 fn attribute_source(var reader &Reader) String! {
-	quote_code := reader.code()
-	if quote_code != 0x22 and quote_code != 0x27 {
-		return error(reader.invalid("expected a quoted attribute value"))
-	}
-
-	quote := if quote_code == 0x22 { "\"" } else { "'" }
-	reader.at += 1
-
-	value_at := reader.at
-	source := reader.take_until(quote, "attribute value", value_at - 1)?
+	value_at := reader.at + 1
+	source := reader.take_quoted("attribute value")?
 	if source.contains("<") {
 		return error(invalid_at(
 			reader.text, value_at, "`<` is not allowed in an attribute value"
