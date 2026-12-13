@@ -3,13 +3,12 @@ import (
 	A_TEXTAREA, A_TITLE, A_XMP, atom_of_range from "@std/internal/html/atoms.ms",
 	decode_references from "@std/internal/html/entities.ms",
 	Attr, AttrSpan, Parser from "@std/internal/html/parser.ms",
-	byte_at, read_byte, read_markup_declaration, read_raw_or_rcdata,
-	read_until_close_angle, set_raw_tag,
-	skip_white_space from "@std/internal/html/scan.ms",
+	read_byte, read_markup_declaration, read_raw_or_rcdata, read_until_close_angle,
+	set_raw_tag, skip_white_space from "@std/internal/html/scan.ms",
 	RAW_NONE, RAW_PLAINTEXT, T_COMMENT, T_DOCTYPE, T_END, T_ERROR, T_SELF_CLOSING,
 	T_START, T_TEXT, convert_newlines, is_space,
 	lowered_text from "@std/internal/html/text.ms",
-	ascii_letter from "@std/internal/text/ascii.ms",
+	ascii_letter, byte_at from "@std/internal/text/ascii.ms",
 )
 
 // The atom of each raw-text element, indexed by `RAW_*` id.
@@ -38,7 +37,7 @@ fn read_start_tag(var p &Parser) Int {
 	if raw != RAW_NONE { set_raw_tag(p, raw) }
 
 	n := p.attr_n
-	if byte_at(p, p.raw_end - 2) == 47 {
+	if byte_at(p.src, p.raw_end - 2) == 47 {
 		if n == 0 or p.raw_end - 2 != p.attr_spans[n - 1].value_end - 1 {
 			return T_SELF_CLOSING
 		}
