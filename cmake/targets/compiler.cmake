@@ -1,8 +1,8 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mir compiler/mir SOURCES mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
+ms_library(ms_mir compiler/mir SOURCES mir_analysis.c mir_layout.c mir_module.c LINK ms_base)
 ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
-ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c LINK ms_mirdata ms_mir ms_base)
 ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c LINK ms_base)
 
 # Embedded standard library and lazy body index (generated from src/stdlib/*.ms).
@@ -23,8 +23,8 @@ add_custom_command(
 ms_library(ms_project compiler/project SOURCES load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
-ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c emit_debug.c LINK ms_mirdata ms_mir ms_llvm ms_base)
-ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c LINK ms_mirdata ms_mir ms_llvm ms_base)
+ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_ops.c LINK ms_mirdata ms_mir ms_base)
 ms_library(ms_link compiler/link SOURCES link.c link_hosts.c LINK ms_base)
 
 # Shims linked by the experimental self-hosted compiler (tools/ms1).
@@ -41,7 +41,7 @@ ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt
 ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c
-    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c lower_file.c
+    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c
   LINK ms_base ms_syntax ms_check ms_own ms_mir)
 
 # Compiler unit tests.
@@ -73,7 +73,7 @@ ms_library(ms_lsp lsp
 target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 # Driver and `ms` CLI.
-ms_library(ms_driver driver SOURCES cache_keys.c backend.c pipeline.c
+ms_library(ms_driver driver SOURCES backend.c pipeline.c
   LINK ms_base ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
 ms_executable(ms cli
   SOURCES
