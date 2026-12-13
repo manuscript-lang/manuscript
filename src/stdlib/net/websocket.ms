@@ -33,9 +33,9 @@ export type WebSocket {
 	input ReadStream[WebSocketMessage]
 	// Messages to the peer.
 	output WriteStream[WebSocketMessage]
-	// The subprotocol the server selected during the handshake, or an empty string when
-	// none was negotiated.
-	subprotocol String
+	// The subprotocol the server selected during the handshake; null when none was
+	// negotiated.
+	subprotocol String?
 }
 
 // Closes both streams, and with them the connection.

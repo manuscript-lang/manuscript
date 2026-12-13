@@ -80,8 +80,8 @@ fn move WsExchangeGuard.close() Void! {
 export type NativeWebSocket {
 	conn NativeHandle
 	client, compress Bool
-	subprotocol String
 	leftover Bytes
+	subprotocol String?
 	shared Ptr[WsShared]?
 	// Largest message in bytes; null for no limit.
 	max_message_bytes UInt?
@@ -221,7 +221,7 @@ export fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
 	return dec
 }
 
-export fn ws_session_subprotocol(native &NativeWebSocket) String {
+export fn ws_session_subprotocol(native &NativeWebSocket) String? {
 	return native.subprotocol.clone()
 }
 
@@ -600,8 +600,8 @@ fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead!
 // What a successful client handshake settled.
 type Handshaken {
 	compress Bool
-	subprotocol String
 	leftover Bytes
+	subprotocol String?
 }
 
 // Sends the upgrade request over `conn` and checks the server's answer.
@@ -690,7 +690,7 @@ export fn ws_server_upgrade(
 
 fn ws_server_attach(
 	exchange_addr Int, ws_ref &WsExchangeRef, options &WsUpgradeOptions,
-	subprotocol String, response &Bytes
+	subprotocol String?, response &Bytes
 ) NativeWebSocket! {
 	conn := serve_exchange_hijack(exchange_addr, response)?
 	leftover := serve_exchange_take_leftover(exchange_addr)

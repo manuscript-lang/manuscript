@@ -5,8 +5,9 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	count_of from "@std/internal/c/int.ms",
-	Context, StructureScan, StructureState, blank_trim_end_view, blank_trim_start,
-	col_of, invalid, separates_colon from "@std/internal/yaml/base.ms",
+	Context, LineFacts, StructureScan, StructureState, blank_trim_end_view,
+	blank_trim_start, col_of, invalid,
+	separates_colon from "@std/internal/yaml/base.ms",
 )
 
 // Marks a scan step that found nothing to report; no offset equals it.
@@ -467,10 +468,18 @@ fn next_named(b UInt8, token, named Bool) Bool {
 	return named
 }
 
+// The mapping colon of a simple line.
+enum Colon {
+	// A byte makes the line not simple.
+	Complex
+	None
+	At(col Int)
+}
+
 // The mapping-colon offset of the simple line bytes `start` to `end` (relative to the
-// line start `pos`), -1 for none, or -2 when a byte makes the line not simple.
-fn simple_colon(data &Bytes, pos, start, end UInt) Int {
-	var colon = -1
+// line start `pos`).
+fn simple_colon(data &Bytes, pos, start, end UInt) Colon {
+	var colon Int? = null
 	var at UInt = start
 
 	// An anchor or alias name runs to a blank, so a colon inside one is no key colon.
@@ -479,10 +488,10 @@ fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 
 	while at < end {
 		b := data.get(at)
-		if complex_byte(b) { return -2 }
+		if complex_byte(b) { return Colon.Complex }
 
 		if (
-			b == b':' and colon < 0 and not named
+			b == b':' and colon == null and not named
 			and (at + 1 == end or data.get(at + 1) == b' ')
 		) {
 			colon = col_of(at - pos)
@@ -492,42 +501,44 @@ fn simple_colon(data &Bytes, pos, start, end UInt) Int {
 		at += 1
 	}
 
-	return colon
+	last := colon
+	if last == null { return Colon.None }
+
+	return Colon.At(last)
 }
 
 // Appends the facts of the line at bytes `pos` to `end` of the document.
 fn classify_line(var context &Context, data &Bytes, pos, end UInt) Void {
 	at := first_nonspace(data, pos, end)
 	var simple = at < end and data.get(at) != b'?'
-	var colon = -1
-	if simple { colon = simple_colon(data, pos, at, end) }
+	var colon Int? = null
 
-	if colon == -2 {
-		simple = false
-		colon = -1
+	if simple {
+		found := simple_colon(data, pos, at, end)
+		simple = found != Colon.Complex
+
+		colon = match found {
+			At(col) => col
+			_ => null
+		}
 	}
 
 	if simple and data.get(end - 1) == b' ' { simple = false }
-	context.simple.append(simple)
-	context.blank.append(at == end)
-	context.dash.append(simple and dash_start(data, at, end))
-	context.ind.append(col_of(at - pos))
-	context.col.append(colon)
+	context.facts.append(LineFacts(
+		simple: simple, blank: at == end, dash: simple and dash_start(data, at, end),
+		ind: col_of(at - pos), col: colon
+	))
 }
 
 // Fills the per-line facts for `context.lines` from the bytes of the document they were
 // split from.
 export fn classify(var context &Context, data &Bytes) Void {
-	context.simple = []
-	context.blank = []
-	context.dash = []
-	context.ind = []
-	context.col = []
+	context.facts = []
 
 	total := data.length()
 	var pos UInt = 0
 
-	while context.simple.length() < context.lines.length() {
+	while context.facts.length() < context.lines.length() {
 		end := data.index_of_byte(b'\n', pos) or total
 		classify_line(context, data, pos, end)
 		pos = end + 1
@@ -537,12 +548,12 @@ export fn classify(var context &Context, data &Bytes) Void {
 // Advances past blank lines and comment-only lines.
 export fn skip(var context &Context) Void {
 	while context.index < context.lines.length() {
-		if context.blank[context.index] {
+		if context.facts[context.index].blank {
 			context.index += 1
 			continue
 		}
 
-		if context.simple[context.index] { break }
+		if context.facts[context.index].simple { break }
 
 		line := blank_trim_start(context.lines[context.index])
 		if line != "" and not line.starts_with("#") { break }

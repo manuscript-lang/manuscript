@@ -12,7 +12,7 @@ import (
 test "addresses parse in each form" {
 	bare := parse_address("ada@example.com").get()
 	expect_equal(bare.address, "ada@example.com")?
-	expect_equal(bare.name, "")?
+	expect_true(bare.name == null)?
 
 	named := parse_address("Ada Lovelace <ada@example.com>").get()
 	expect_equal(named.name, "Ada Lovelace")?

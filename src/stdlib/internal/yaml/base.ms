@@ -10,24 +10,26 @@ import (
 // No source row: a Context row field that is not set.
 export NO_ROW UInt := 18446744073709551615
 
+// What one source line looks like, computed once. A simple line is ASCII with no
+// control character (so no tab), quote, bracket, brace or `#`, no trailing space and no
+// leading
+// `?`, so its comment-free text, indentation and mapping colon need no
+// character-by-character scan. `blank` marks lines of spaces only, `dash` marks simple
+// lines that start a sequence entry, `ind` is the indentation, and `col` is the offset
+// of the mapping colon (null for none).
+export type LineFacts {
+	simple, blank, dash Bool
+	ind Int
+	col Int?
+}
+
 export type Context {
 	lines List[String]
 	final_break Bool
 	index, values UInt
 	sizes Map[String, UInt]
-	/*
-    Per-line facts computed once from the document bytes. A simple line is ASCII with no
-    control character (so no tab), quote, bracket, brace or `#`, no trailing space and no
-    leading `?`, so its comment-free text, indentation and mapping colon need no
-    character-by-character scan. `blank` marks lines of spaces only, `dash` marks simple
-    lines that start a sequence entry, `ind` is the indentation, and `col` is the offset of
-    the mapping colon (-1 for none).
-    */
-	simple List[Bool]
-	blank List[Bool]
-	dash List[Bool]
-	ind List[Int]
-	col List[Int]
+	// Per-line facts, one entry per line, from `classify`.
+	facts List[LineFacts]
 	max_depth, max_values UInt?
 	// Prefixes declared by %TAG directives, keyed by handle (`!`, `!!`, `!name!`).
 	tag_handles Map[String, String] = Map[String, String]()
