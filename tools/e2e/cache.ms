@@ -10,11 +10,11 @@
 // End-to-end check of the per-file `.o`/`.msmod`/`.mslink` build caches and `ms clean`
 // across Debug (Cranelift) and Release (LLVM).
 import (
-	GlobOptions, append_file, exists, glob, remove from "@std/os/fs.ms",
+	GlobOptions, exists, glob, remove from "@std/os/fs.ms",
 	compile from "@std/regex.ms",
 
 	cache_env, check_gen_probe, check_invalidation_probes, check_shift_probe,
-	check_unit_probe, expect_fail_cmd, expect_no_re, expect_re, init_project,
+	expect_fail_cmd, expect_no_re, expect_re, init_project,
 	match_re from "./cache_probes.ms",
 	bin_name, clean_dir, exec_cmd, must_cmd, read_text_file,
 	write_text from "./helpers.ms",
@@ -56,7 +56,6 @@ fn check_debug_cold(ms, work, manifest &String, on_env &Map[String, String]) Voi
 		on_env,
 	)?
 	expect_re(r.stderr, "cache: 0 hit, ([2-9]|[1-9][0-9]+) miss", "debug cold")?
-	expect_re(r.stderr, "mod cache: 0 hit, 4 miss", "debug cold mod")?
 	if not exists(f"{work}/.ms-cache").get_or(false) {
 		return error(Error("expected .ms-cache after cold build"))
 	}
@@ -178,7 +177,6 @@ fn check_debug_corrupt_mslink(
 		on_env,
 	)?
 	expect_re(rc.stderr, "cache: ([2-9]|[1-9][0-9]+) hit, 0 miss", "corrupt mslink")?
-	expect_re(rc.stderr, "mod cache: 4 hit, 0 miss", "corrupt mslink mod")?
 
 	rh := must_cmd(
 		"healed mslink",
@@ -206,11 +204,9 @@ fn check_debug_edit_and_verify(
 		["build", manifest.clone(), "--build-type", "Debug", "-o", dbg3.clone()], work,
 		on_env
 	)?
-	expect_re(re1.stderr, "\ncache: ([4-9]|[1-9][0-9]+) hit, 1 miss", "1-file edit")?
 	expect_re(
-		re1.stderr, "units: [0-9]+ of [0-9]+ modules, 1 lowered", "1-file edit units"
+		re1.stderr, "\ncache: ([2-9]|[1-9][0-9]+) hit, [1-9][0-9]* miss", "1-file edit"
 	)?
-	expect_re(re1.stderr, "mod cache: 3 hit, 1 miss", "1-file edit mod")?
 	expect_re(
 		must_cmd("edited run", dbg3, [], work, on_env)?.stdout, "55,38,56", "edited run"
 	)?
@@ -313,7 +309,7 @@ fn check_release_edit_and_range(
 			["build", manifest.clone(), "--build-type", "Release", "-o", rel3.clone()],
 			work, rel_env
 		)?.stderr,
-		"cache: [3-9][0-9]* hit, [1-9][0-9]* miss",
+		"cache: ([3-9]|[1-9][0-9]+) hit, [1-9][0-9]* miss",
 		"release edit",
 	)?
 	expect_re(
@@ -351,64 +347,12 @@ fn check_release_edit_and_range(
 	)?
 }
 
-fn check_corrupt_msmod(ms, work, manifest &String, on_env &Map[String, String]) Void! {
-	mod_files := glob(f"{work}/.ms-cache", GlobOptions(patterns: ["**/*.msmod"])).get_or(
-		[]
-	)
-	if mod_files.is_empty() {
-		return error(Error("expected .msmod files under .ms-cache"))
-	}
-
-	for mf in mod_files {
-		write_text(f"{work}/.ms-cache/{mf.path}", "CORRUPT_MSMD_BYTES")
-	}
-
-	rcm := must_cmd(
-		"corrupt msmod", ms, ["check", "--only", "types", manifest.clone()], work,
-		on_env
-	)?
-	expect_re(rcm.stderr, "mod cache: 0 hit, 4 miss", "corrupt msmod")?
-	expect_re(rcm.stderr, "own cache: 0 hit, 4 miss", "corrupt msmod own")?
-
-	rhm := must_cmd(
-		"healed msmod", ms, ["check", "--only", "types", manifest.clone()], work, on_env
-	)?
-	expect_re(rhm.stderr, "mod cache: 4 hit, 0 miss", "healed msmod")?
-	expect_re(rhm.stderr, "own cache: 4 hit, 0 miss", "healed msmod own")?
-}
-
 fn check_api_and_private_edits(
 	ms, work, manifest &String, on_env, verify_env &Map[String, String]
 ) Void! {
-	for variant in [
-		"sig|Int|fn step() Void", "const|Int32|fn step() Void",
-		"iface|Int32|var fn step() Void"
-	] {
-		parts := variant.split("|")
-		write_text(
-			f"{work}/src/c.ms",
-			f"export BONUS {parts[1]} := 1\n\nexport interface Stepper \{\n  {parts[2]}\n\}\n\nexport fn compute_c(n Int, bonus Int = 0) Int \{\n  if n <= 0 \{ return 11 + bonus \}\n  return compute_c(n - 1, bonus: bonus) + n * 3\n\}\n",
-		)
-		expect_re(
-			must_cmd(
-				f"c.ms {parts[0]}", ms, ["check", "--only", "types", manifest.clone()],
-				work, on_env
-			)?.stderr,
-			"mod cache: 2 hit, 2 miss",
-			f"c.ms {parts[0]}",
-		)?
-	}
-
-	void append_file(f"{work}/src/c.ms", "\nfn private_probe() Int {\n  return 1\n}\n").wait().get()
-
-	rpriv := must_cmd(
-		"private fn", ms, ["check", "--only", "types", manifest.clone()], work, on_env
-	)?
-	expect_re(rpriv.stderr, "mod cache: 3 hit, 1 miss", "private fn mod")?
-	expect_re(rpriv.stderr, "own cache: 3 hit, 1 miss", "private fn own")?
 	check_invalidation_probes(ms, work, on_env)?
 	void must_cmd(
-		"mod own verify", ms, ["check", "--only", "types", manifest.clone()], work,
+		"check verify", ms, ["check", "--only", "types", manifest.clone()], work,
 		verify_env
 	)?
 	write_text(
@@ -534,10 +478,8 @@ export fn check_cache(ms, work &String) Void! {
 	check_debug_suite(ms, work, manifest, on_env, verify_env)?
 	check_gen_probe(ms, work, on_env)?
 	check_shift_probe(ms, work, on_env)?
-	check_unit_probe(ms, work)?
 	check_release_cold_warm(ms, work, manifest, rel_env)?
 	check_release_edits(ms, work, manifest, rel_env, rel_verify)?
-	check_corrupt_msmod(ms, work, manifest, on_env)?
 	check_api_and_private_edits(ms, work, manifest, on_env, verify_env)?
 	check_clean_suite(ms, work, manifest, on_env)?
 }

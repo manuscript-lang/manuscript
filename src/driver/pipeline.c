@@ -592,7 +592,7 @@ bool ms_pipeline_link(const MsLinkRequest *req, MsSpan *error) {
   uint32_t nobjects = ok ? program.nunits : 0u, hits = 0, misses = 0;
   MsSpanList keep = {0};
   uint8_t link_key[MS_CACHE_KEY_LEN], stamp_key[MS_CACHE_KEY_LEN];
-  bool all_have_keys = cache.mode != MS_CACHE_OFF && nobjects > 0, any_stored = req->mod_any_stored;
+  bool all_have_keys = cache.mode != MS_CACHE_OFF && nobjects > 0, any_stored = false;
   for (uint32_t u = 0; u < nobjects; u++) {
     const BackendUnit *unit = &program.units[u];
     all_have_keys = all_have_keys && unit->has_key;
@@ -630,8 +630,6 @@ bool ms_pipeline_link(const MsLinkRequest *req, MsSpan *error) {
     }
     ms_strbuild_free(&manifest);
   }
-  for (size_t at = 0; at + MS_CACHE_KEY_LEN <= req->mod_keep_keys.len; at += MS_CACHE_KEY_LEN)
-    ms_span_list_push(&keep, ms_span_of(req->mod_keep_keys.ptr + at, MS_CACHE_KEY_LEN));
   if (ok && any_stored && keep.len > 0) ms_cache_prune(&cache, keep.ptr, keep.len);
   ms_span_list_free(&keep); free_link_tools(&tools); if (cpu_ok) ms_backend_program_free(&program); ms_strbuild_free(&why); ms_cache_close(&cache);
   return ok;

@@ -108,7 +108,7 @@ static void clx_define_data(ClModule *mod) {
     }
     ms_strbuild_free(&text); return;
   }
-  const cl_linkage linkage = mod->per_file ? CL_LOCAL : (mod->multi ? CL_EXPORT : CL_LOCAL);
+  const cl_linkage linkage = mod->multi ? CL_EXPORT : CL_LOCAL;
   for (uint32_t idx = 0; idx < data->syms.len; idx++) mod->syms[idx] = cl_declare_data(mod->cl, clx_c_name(&text, data->syms.ptr[idx].name), linkage, data->syms.ptr[idx].writable ? 1 : 0, 0);
   for (uint32_t idx = 0; idx < data->syms.len; idx++) {
     const MirDataSym *sym = &data->syms.ptr[idx]; cl_reloc *relocs = ms_alloc((sym->nrelocs + 1) * sizeof(cl_reloc));
@@ -192,7 +192,7 @@ static void define_main(ClModule *mod, cl_fn *fb, const cl_data *tables) {
 
 bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi, const ClOptions *options, MsStrBuild *object, MsStrBuild *why) {
   MirLayouts layouts; mir_layouts_init(&layouts, module);
-  ClModule mod = {.module = module, .data = data, .cgu = cgu, .multi = multi, .per_file = options->per_file, .layouts = &layouts};
+  ClModule mod = {.module = module, .data = data, .cgu = cgu, .multi = multi, .layouts = &layouts};
   char threads[16] = "1"; if (!multi && options->threads != 0) (void)snprintf(threads, sizeof threads, "%u", options->threads);
   const char *const keys[] = {"opt_level", "threads"}, *vals[] = {"speed", threads};
   mod.cl = cl_new(NULL, multi || options->threads != 0 ? 2 : 1, keys, vals);
@@ -206,7 +206,7 @@ bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cg
   for (uint32_t li = 0; li < nfuncs; li++) {
     const uint32_t gfi = cgu->funcs[li]; const MirFunc *func = &module->funcs.ptr[gfi];
     scope_base[li] = total_scopes; total_scopes += (uint32_t)func->scopes.len;
-    const bool exported = options->per_file ? (func->linkage == ML_EXPORT || module->entry == gfi) : (multi || options->export_all || func->linkage == ML_EXPORT || module->entry == gfi);
+    const bool exported = multi || options->export_all || func->linkage == ML_EXPORT || module->entry == gfi;
     cx.func = func; mod.funcs[gfi] = cl_declare_func(mod.cl, clx_c_name(&text, ms_names_span(&module->names, func->name)), function_sig(&cx, func), exported ? CL_EXPORT : CL_LOCAL);
     if (options->places) cl_func_name(mod.cl, mod.funcs[gfi], clx_c_name(&text, ms_names_span(&module->names, func->display != MS_NAME_EMPTY ? func->display : func->name)));
   }

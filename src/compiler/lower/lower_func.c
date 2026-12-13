@@ -255,12 +255,6 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
                         rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
-/* Whether a unit build gives `target` to its module's unit: source code that takes no type argument. */
-static bool is_unit_function(const Lower *cx, const LowerTarget *target, uint32_t nargs) {
-  return cx->per_file && nargs == 0 && target->nvariables == 0 && target->outer.len == 0 && !target->entry && !(lower_target_place(cx, target) && !target->place) &&
-         (target->func == NULL || (target->func->type_params.len == 0 && !target->func->external && !target->func->bodiless));
-}
-
 static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs) {
   if (target->func != NULL && target->func->deferred) {
     const MsSpan name = ms_names_span(cx->program->names, target->name);
@@ -300,9 +294,8 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
                          ms_own_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
   const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
-  const bool ext_user = is_unit_function(cx, target, nargs);
   MirFunc func;
-  mir_func_init(cx->module, &func, ext_user ? lower_ext_func_name(cx, target) : instance_name(cx, target, args, nargs), mp, count, ret);
+  mir_func_init(cx->module, &func, instance_name(cx, target, args, nargs), mp, count, ret);
   func.display = lower_trace_name(cx, target->receiver, target->name);
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
   func.ret_borrowed = !target->place && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
@@ -310,16 +303,6 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   else if (!target->place && !func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
     /* A returned record/collection holding `&` views of `hold` arguments keeps those arguments alive in callers. */
     func.ret_view = true;
-  }
-  if (ext_user) {
-    func.loc = (MirLoc){lower_file(cx, target->module), 0, 0, 0};
-    if (target->module == cx->only_module) func.linkage = ML_EXPORT;
-    else {
-      func.linkage = ML_IMPORT;
-      ms_lower_need_list_push(cx->needs, (MsLowerNeed){target->module, target->node, (uint32_t)cx->module->funcs.len});
-      mir_block_list_free(&func.blocks);
-      if (ret != MIR_VOID && mir_needs_drop(cx->module, ret)) func.ret_view = true;
-    }
   }
   /* A resource result holds the callbacks moved into the call, so they may be closures into the caller's frame. */
   const bool holds = ms_check_holds_resource(cx->program, ms_ty_subst(&cx->program->types, ms_ty_result(types, target->ty), subst.vars, subst.args, subst.count));
@@ -344,8 +327,7 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
    * (for example, to lower a record's `drop` or `clone` hook) and push higher-indexed entries first. */
   lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, MIR_NONE, true});
   const uint32_t func = reserve(cx, target, concrete, nargs);
-  const bool imported = is_unit_function(cx, target, nargs) && target->module != cx->only_module;
-  cx->instances.ptr[id] = (LowerInstance){*target, concrete, nargs, func, imported};
+  cx->instances.ptr[id] = (LowerInstance){*target, concrete, nargs, func, false};
   return func;
 }
 

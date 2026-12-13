@@ -438,8 +438,6 @@ bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const Backend
 bool ms_backend_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, BackendProgram *out, MsStrBuild *why) {
   *out = (BackendProgram){.arena = ms_arena_new(), .scratch = {.output = options->output, .dir = ms_string_empty()}};
   mir_module_init(&out->module);
-  if (options->cranelift.len != 0 && options->units != 1 && !options->tests && !options->bench)
-    return ms_units_compile(program, entry_module, options, out, why);
   return compile(program, entry_module, options, &out->module, out, NULL, why);
 }
 

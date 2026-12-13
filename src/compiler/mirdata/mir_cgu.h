@@ -100,10 +100,6 @@ typedef struct MirCguPlan {
 void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit,
                         bool with_avail, MirCguPlan *out);
 
-/* Builds a 1-CGU plan for a single independently lowered file module (excluding 0-block ML_IMPORT stubs from funcs). */
-void mir_cgu_plan_build_file(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MsSpan tag,
-                             bool defines_main, MirCguPlan *out);
-
 /* The table symbol of the CGU tagged `tag` in a program of several: `ms_tables_<16hex>`. */
 MsSpan mir_cgu_table_symbol(MsArena *arena, MsSpan tag);
 
