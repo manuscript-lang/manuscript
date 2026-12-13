@@ -7,12 +7,12 @@
 /* ---- waiting ---- */
 
 static int64_t pwait_outcome(size_t row) {
-  const Hot *const hot = &promise_table.hot.ptr[row];
-  switch (hot->state) {
+  const Hot *const hot = promise_hot(row);
+  switch (hot_state(hot)) {
     case STATE_OK: return MS_PROMISE_OK;
     case STATE_ERROR: return MS_PROMISE_ERROR;
     case STATE_FAILED: return MS_PROMISE_FAILED;
-    case STATE_CANCELLED: return (hot->flags & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
+    case STATE_CANCELLED: return (hot_flags(hot) & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
     case STATE_TAKEN: return MS_PROMISE_CLOSED;
     default: return -1;
   }
@@ -22,12 +22,13 @@ static int64_t pwait_earliest(int64_t a, int64_t b) { return a < b ? a : b; }
 
 void ms_promise_watch(MsPromise id, uint64_t token) {
   const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) {
+  if (row < 0 || hot_state(promise_hot((size_t)row)) != STATE_PENDING) {
     ms_token_post_remote(token);
     return;
   }
-  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
-  promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+  Hot *const hot = promise_hot((size_t)row);
+  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, hot_gen(hot), token});
+  hot_or_flags(hot, FLAG_WATCHED);
 }
 
 int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token) {
@@ -35,8 +36,9 @@ int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token) {
   if (row < 0) return MS_PROMISE_CLOSED;
   const int64_t code = pwait_outcome((size_t)row);
   if (code >= 0) return code;
-  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, promise_table.hot.ptr[row].generation, token});
-  promise_table.hot.ptr[row].flags |= FLAG_WATCHED;
+  Hot *const hot = promise_hot((size_t)row);
+  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, hot_gen(hot), token});
+  hot_or_flags(hot, FLAG_WATCHED);
   return -1;
 }
 
@@ -96,21 +98,25 @@ MS_ALWAYS_INLINE int64_t ms_promise_result(MsPromise id, const MsTypeDesc *desc,
 }
 
 bool ms_promise_done(MsPromise id) {
-  if (promise_is_foreign(id)) return ms_remote_done(id);
+  if (promise_is_foreign(id)) {
+    if (promise_foreign_probe(id) != MS_PROMISE_PENDING) return true;
+    ms_task_yield();
+    return promise_foreign_probe(id) != MS_PROMISE_PENDING;
+  }
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0) return true;
-  const bool elsewhere = (promise_table.hot.ptr[row].flags & (FLAG_QUEUED | FLAG_REMOTE)) != 0;
-  if (promise_table.hot.ptr[row].state == STATE_PENDING && (promise_table.cold.ptr[row].closure != NULL || elsewhere))
-    ms_task_yield();
+  const Hot *const hot = promise_hot((size_t)row);
+  const bool elsewhere = (hot_flags(hot) & (FLAG_QUEUED | FLAG_REMOTE)) != 0;
+  if (hot_state(hot) == STATE_PENDING && (promise_table.cold.ptr[row].closure != NULL || elsewhere)) ms_task_yield();
   const ptrdiff_t after = promise_row_of(id);
-  return after < 0 || promise_table.hot.ptr[after].state != STATE_PENDING;
+  return after < 0 || hot_state(promise_hot((size_t)after)) != STATE_PENDING;
 }
 
 MsPromiseProbe ms_promise_probe(MsPromise id) {
-  if (promise_is_foreign(id)) return ms_remote_probe(id);
+  if (promise_is_foreign(id)) return promise_foreign_probe(id);
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0) return MS_PROMISE_GONE;
-  const uint8_t state = promise_table.hot.ptr[row].state;
+  const uint8_t state = hot_state(promise_hot((size_t)row));
   if (state == STATE_PENDING) return MS_PROMISE_PENDING;
   return promise_ended_without_value(state) ? MS_PROMISE_FAILED_PROBE : MS_PROMISE_DONE_PROBE;
 }
@@ -118,17 +124,17 @@ MsPromiseProbe ms_promise_probe(MsPromise id) {
 bool ms_promise_completes_elsewhere(MsPromise id) {
   if (promise_is_foreign(id)) return true;
   const ptrdiff_t row = promise_row_of(id);
-  return row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING &&
-         (promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0;
+  if (row < 0) return false;
+  const Hot *const hot = promise_hot((size_t)row);
+  return hot_state(hot) == STATE_PENDING && (hot_flags(hot) & FLAG_REMOTE_WAKE) != 0;
 }
 
 bool ms_promise_run_inline(MsPromise id) {
   if (promise_is_foreign(id)) return ms_remote_run_inline(id);
   const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING ||
-      (promise_table.hot.ptr[row].flags & FLAG_DEFERRED) == 0) {
-    return false;
-  }
+  if (row < 0) return false;
+  const Hot *const hot = promise_hot((size_t)row);
+  if (hot_state(hot) != STATE_PENDING || (hot_flags(hot) & FLAG_DEFERRED) == 0) return false;
   return promise_run_deferred(id, NO_TIME, true);
 }
 
@@ -137,11 +143,11 @@ bool ms_promise_run_inline(MsPromise id) {
 static ptrdiff_t pwait_first_done(const MsPromise *ids, size_t count) {
   for (size_t at = 0; at < count; at++) {
     if (promise_is_foreign(ids[at])) {
-      if (ms_remote_probe(ids[at]) != MS_PROMISE_PENDING) return (ptrdiff_t)at;
+      if (promise_foreign_probe(ids[at]) != MS_PROMISE_PENDING) return (ptrdiff_t)at;
       continue;
     }
     const ptrdiff_t row = promise_row_of(ids[at]);
-    if (row < 0 || promise_table.hot.ptr[row].state != STATE_PENDING) return (ptrdiff_t)at;
+    if (row < 0 || hot_state(promise_hot((size_t)row)) != STATE_PENDING) return (ptrdiff_t)at;
   }
   return -1;
 }
@@ -151,19 +157,20 @@ static bool pwait_set_tokens(const MsPromise *ids, size_t count, uint64_t from, 
     if (promise_is_foreign(ids[at])) continue;
     const ptrdiff_t row = promise_row_of(ids[at]);
     if (row < 0) continue;
-    if (to != 0 && promise_table.hot.ptr[row].token != 0) {
+    Hot *const hot = promise_hot((size_t)row);
+    if (to != 0 && hot->token != 0) {
       (void)pwait_set_tokens(ids, at, to, 0);
       promise_fail("another task is already waiting on this promise");
       return false;
     }
-    if (to != 0 || promise_table.hot.ptr[row].token == from) promise_table.hot.ptr[row].token = to;
+    if (to != 0 || hot->token == from) hot->token = to;
   }
   return true;
 }
 
 static bool pwait_is_queued(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
-  return row >= 0 && (promise_table.hot.ptr[row].flags & FLAG_QUEUED) != 0;
+  return row >= 0 && (hot_flags(promise_hot((size_t)row)) & FLAG_QUEUED) != 0;
 }
 
 static bool pwait_any_foreign(const MsPromise *ids, size_t count) {
@@ -223,7 +230,7 @@ MsPromise ms_promise_sleep(int64_t ns) {
 
 bool promise_timer_live(uint64_t id, int64_t deadline) {
   const ptrdiff_t row = promise_row_of((MsPromise)id);
-  return row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING &&
+  return row >= 0 && hot_state(promise_hot((size_t)row)) == STATE_PENDING &&
          (promise_table.cold.ptr[row].deadline == deadline || promise_table.cold.ptr[row].limit == deadline);
 }
 
@@ -231,12 +238,12 @@ void promise_timer_fire(uint64_t id, int64_t deadline) {
   const MsPromise promise = (MsPromise)id;
   ptrdiff_t row = promise_row_of(promise);
   if (row >= 0 && promise_table.cold.ptr[row].limit == deadline) {
-    promise_table.hot.ptr[row].flags |= FLAG_TIMED_OUT;
+    hot_or_flags(promise_hot((size_t)row), FLAG_TIMED_OUT);
     promise_table.cold.ptr[row].limit = NO_TIME;
     promise_stop(promise);
     row = promise_row_of(promise);
   }
-  if (row >= 0 && promise_table.hot.ptr[row].state == STATE_PENDING &&
+  if (row >= 0 && hot_state(promise_hot((size_t)row)) == STATE_PENDING &&
       promise_table.cold.ptr[row].deadline == deadline) {
     Cold *const cold = &promise_table.cold.ptr[row];
     cold->deadline = NO_TIME;

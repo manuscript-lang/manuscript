@@ -85,7 +85,6 @@ int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token);
 #define MS_MAIL_WATCH 0x41u
 #define MS_MAIL_START 0x44u
 
-bool ms_remote_done(MsPromise id);
 int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns);
 bool ms_remote_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out);
 void ms_remote_cancel(MsPromise id);
@@ -93,7 +92,6 @@ void ms_remote_limit(MsPromise id, int64_t timeout_ns);
 bool ms_remote_end(MsPromise id);
 void ms_remote_drop(MsPromise id);
 MsFaultText ms_remote_fault_report(MsPromise id);
-MsPromiseProbe ms_remote_probe(MsPromise id);
 void ms_remote_on_cancel(MsPromise id, int64_t cancel);
 bool ms_remote_run_inline(MsPromise id);
 bool ms_remote_watch_post(MsPromise id, uint64_t token);
