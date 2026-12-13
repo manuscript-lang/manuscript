@@ -37,7 +37,16 @@ static bool ty_needs_drop(const MsCheckProgram *prog, MsTy ty) {
     return b == MS_BUILTIN_String || b == MS_BUILTIN_Bytes;
   }
   if (k == MS_TY_INVALID || k == MS_TY_NATIVE) return false;
-  if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr)) return false;
+  if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_Simd)) return false;
+  if (k == MS_TY_ALTERNATIVE) {
+    const MsDef *def = ms_check_def_of(prog, ty);
+    if (def != NULL) {
+      for (size_t i = 0; i < def->cases.len; i++) {
+        if (def->cases.ptr[i].fields.len != 0) return true;
+      }
+      return false;
+    }
+  }
   return true;
 }
 

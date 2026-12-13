@@ -225,16 +225,14 @@ fn block_format(data &Bytes, start UInt) TarFormat? {
 	chk := chk_res.get_or(0)
 	if not checksums_match(data, start, chk) { return null }
 
-	ustar_pax := Bytes([117, 115, 116, 97, 114, 0])
-	star_trail := Bytes([116, 97, 114, 0])
-	ustar_gnu := Bytes([117, 115, 116, 97, 114, 32])
-	ver_gnu := Bytes([32, 0])
-	ustar := spans_ascii_eq(data, start + 257, ustar_pax)
-	if ustar and spans_ascii_eq(data, start + 508, star_trail) { return TarFormat.Star }
+	ustar := spans_ascii_eq(data, start + 257, "ustar\u{0}".view_bytes())
+	if ustar and spans_ascii_eq(data, start + 508, "tar\u{0}".view_bytes()) {
+		return TarFormat.Star
+	}
 	if ustar { return TarFormat.UstarPax }
 	if (
-		spans_ascii_eq(data, start + 257, ustar_gnu)
-		and spans_ascii_eq(data, start + 263, ver_gnu)
+		spans_ascii_eq(data, start + 257, "ustar ".view_bytes())
+		and spans_ascii_eq(data, start + 263, " \u{0}".view_bytes())
 	) {
 		return TarFormat.Gnu
 	}
@@ -402,8 +400,8 @@ fn parse_pax(s &Bytes) List[PaxRecord]! {
 		at = span.next
 
 		is_sparse := (
-			key == "GNU.sparse.offset".to_bytes()
-			or key == "GNU.sparse.numbytes".to_bytes()
+			key == "GNU.sparse.offset".view_bytes()
+			or key == "GNU.sparse.numbytes".view_bytes()
 		)
 
 		if not is_sparse {
@@ -416,27 +414,23 @@ fn parse_pax(s &Bytes) List[PaxRecord]! {
 		}
 
 		sparse_seen += 1
-		out.append(PaxRecord(key: "GNU.sparse.map".to_bytes(), value: Bytes([])))
+		out.append(
+			PaxRecord(
+				key: "GNU.sparse.map".view_bytes().clone(), value: Bytes([])
+			)
+		)
 	}
 
 	return ok(out)
 }
 
 fn parse_pax_time(s &Bytes) Bool {
-	var dot = s.length()
-
-	for i in 0..s.length() {
-		if s.get(i) == b'.' {
-			dot = i
-			break
-		}
-	}
-
+	dot := s.index_of_byte(b'.') or s.length()
 	if parse_dec(s.view(0, dot)).is_error() { return false }
 
 	for i in (dot + 1)..s.length() {
-		ch := s.get(i).to_int()
-		if ch < 48 or ch > 57 { return false }
+		ch := s.get(i)
+		if ch < b'0' or ch > b'9' { return false }
 	}
 
 	return true
@@ -445,8 +439,8 @@ fn parse_pax_time(s &Bytes) Bool {
 // Whether the PAX field `key` is a time (`atime`, `mtime` or `ctime`).
 fn is_pax_time_key(key &Bytes) Bool {
 	return (
-		key == "atime".to_bytes() or key == "mtime".to_bytes()
-		or key == "ctime".to_bytes()
+		key == "atime".view_bytes() or key == "mtime".view_bytes()
+		or key == "ctime".view_bytes()
 	)
 }
 
@@ -455,16 +449,16 @@ fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 	val := record.value
 	if val.is_empty() { return true }
 
-	if key == "path".to_bytes() {
+	if key == "path".view_bytes() {
 		item.name = val.clone()
 		return true
 	}
 
-	if key == "uid".to_bytes() or key == "gid".to_bytes() {
+	if key == "uid".view_bytes() or key == "gid".view_bytes() {
 		return parse_dec(val).is_ok()
 	}
 	if is_pax_time_key(key) { return parse_pax_time(val) }
-	if not key == "size".to_bytes() { return true }
+	if not (key == "size".view_bytes()) { return true }
 
 	parsed := parse_dec(val)
 	if parsed.is_error() { return false }
@@ -478,7 +472,7 @@ fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 
 fn merge_pax(var item &TarItem, records &List[PaxRecord]) Bool {
 	var sparse = false
-	sparse_prefix := "GNU.sparse.".to_bytes()
+	sparse_prefix := "GNU.sparse.".view_bytes()
 
 	for rec in records {
 		if not merge_record(item, rec) { return false }
@@ -630,7 +624,7 @@ export fn tar_header_size(block &Bytes) UInt! {
 // The last `size` record of the PAX header text `data`, or null when it has none.
 export fn tar_pax_size(data &Bytes) UInt?! {
 	var found UInt? = null
-	size_key := "size".to_bytes()
+	size_key := "size".view_bytes()
 
 	for record in parse_pax(data)? {
 		if record.key != size_key { continue }
