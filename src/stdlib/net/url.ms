@@ -3,10 +3,10 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 
-	ascii_alnum, hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
+	hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
 	EscapeMode, empty, escape, unescape from "@std/internal/url/escape.ms",
 	read_url from "@std/internal/url/read.ms",
-	resolve_url, write_url from "@std/internal/url/write.ms",
+	name_byte, resolve_url, write_url from "@std/internal/url/write.ms",
 )
 
 // `parse_url(text)?` turns text into a `Url`; `url.format()?` turns it back. The fields
@@ -162,10 +162,6 @@ export fn decode_component(text &String) String! {
 	}
 
 	return text_of(out.build())
-}
-
-fn name_byte(c Int) Bool {
-	return ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
 // Percent-encodes one URL component using UTF-8 bytes.

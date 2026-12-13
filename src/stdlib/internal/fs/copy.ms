@@ -242,7 +242,9 @@ export fn fs_watch_native_checked(
 		WatchOverflow.Ignore => "ignore"
 	}
 
-	return msstd_fs_watch_native(path, recursive, max_events, overflow_name)
+	return ok(RawWatcher(
+		raw: msstd_fs_watch_native(path, recursive, max_events, overflow_name)?
+	))
 }
 
 COPY_CHUNK_BYTES UInt := 65536

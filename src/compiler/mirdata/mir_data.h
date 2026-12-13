@@ -10,7 +10,7 @@
 
 #include "base/map.h"
 #include "compiler/mir/mir.h"
-#include "compiler/mir/mir_glue.h"
+#include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_layout.h"
 
 /* What an address points at. */

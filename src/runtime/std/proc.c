@@ -41,7 +41,6 @@ typedef struct MsRun {
   int64_t remaining, timeout_ns;
 } MsRun;
 typedef struct {
-  MsObj header;
   uv_mutex_t lock;
   uv_loop_t loop;
   uv_process_t process;
@@ -55,7 +54,6 @@ typedef struct {
   bool exited, finished, stopped, loop_ready, started;
 } MsChild;
 typedef struct {
-  MsObj header;
   MsSysSignals *observer;
   uint8_t *queue;
   size_t capacity, head, count;
@@ -117,7 +115,8 @@ static void free_run(MsRun *r) {
     ms_free(r);
   }
 }
-static void child_free(MsObj *obj) {
+void ms_process_subprocess_free(void *obj) {
+  if (obj == NULL) return;
   MsChild *c = (MsChild *)obj;
   child_kill_group(c);
   child_sig(c, true);
@@ -229,7 +228,6 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
                             uint8_t has_env, const MsList *env_pairs, const int64_t modes[3], int pipe_flags,
                             int parent[3], MsRun *run, MsFail *fail) {
   MsChild *c = ms_alloc_zeroed(sizeof *c);
-  c->header.drop = child_free;
   c->run = run;
   for (int i = 0; i < 3; i++) {
     c->descriptors[i] = -1;
@@ -294,7 +292,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   free_cvec(av);
   free_cvec(ev);
   if (err != 0) {
-    child_free(&c->header);
+    ms_process_subprocess_free(c);
     return NULL;
   }
   return c;
@@ -390,12 +388,13 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
         break;
       }
     }
-  child_free(&c->header);
+  ms_process_subprocess_free(c);
   return ms_fail_finish(&fail, err);
 }
 uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args, int64_t in_m, int64_t out_m,
                                         int64_t err_m, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
-                                        const MsList *env_pairs, MsObj **out, MsErr *err) {
+                                        const MsList *env_pairs, void **out, MsErr *err) {
+  *out = NULL;
   MsFail fail = ms_fail_new();
   int parent[3];
   const int64_t modes[3] = {in_m, out_m, err_m};
@@ -403,41 +402,44 @@ uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args
   if (c == NULL) return ms_fail_finish(&fail, err);
   if (start_loop(c)) {
     __builtin_memcpy(c->descriptors, parent, sizeof parent);
-    *out = &c->header;
+    *out = c;
   } else {
     c->started = false;
     for (int i = 0; i < 3; i++) close_fd(parent[i]);
     ms_fail_text(&fail, "cannot start the process thread");
-    child_free(&c->header);
+    ms_process_subprocess_free(c);
   }
   return ms_fail_finish(&fail, err);
 }
-int64_t msstd_process_subprocess_stream_id(MsObj *h, int64_t which) {
+int64_t msstd_process_subprocess_stream_id(void *h, int64_t which) {
+  if (h == NULL) return -1;
   MsChild *c = (MsChild *)h;
   const int s = which < 0 ? 0 : (which >= 3 ? 2 : (int)which);
   const int fd = c->descriptors[s];
   c->descriptors[s] = -1;
   return fd;
 }
-int64_t msstd_process_subprocess_max_resident(MsObj *h) {
+int64_t msstd_process_subprocess_max_resident(void *h) {
+  if (h == NULL) return 0;
   MsChild *c = (MsChild *)h;
   uv_mutex_lock(&c->lock);
   const int64_t pk = c->exited ? c->max_resident : 0;
   uv_mutex_unlock(&c->lock);
   return pk;
 }
-int64_t msstd_process_subprocess_pid(MsObj *h) { return ((MsChild *)h)->pid; }
+int64_t msstd_process_subprocess_pid(void *h) { return h == NULL ? 0 : ((MsChild *)h)->pid; }
 /* `which`: 0..2 stream id, 3 pid, 4 peak resident bytes (SUBPROCESS_* in internal/process/process.ms). */
-int64_t msstd_process_subprocess_get(MsObj *h, int64_t which) {
+int64_t msstd_process_subprocess_get(void *h, int64_t which) {
   if (which == 3) return msstd_process_subprocess_pid(h);
   return which == 4 ? msstd_process_subprocess_max_resident(h) : msstd_process_subprocess_stream_id(h, which);
 }
-uint8_t msstd_process_subprocess_signal(MsObj *h, int64_t sig, MsErr *err) {
+uint8_t msstd_process_subprocess_signal(void *h, int64_t sig, MsErr *err) {
   if (sig < 0 || sig >= MS_SYS_KILL_COUNT) {
     MsFail f = ms_fail_new();
     ms_fail_status(&f, MS_STATUS_INVALID_INPUT);
     return ms_fail_finish(&f, err);
   }
+  if (h == NULL) return MS_STATUS_OK;
   MsChild *c = (MsChild *)h;
   int rc = 0;
   uv_mutex_lock(&c->lock);
@@ -445,7 +447,8 @@ uint8_t msstd_process_subprocess_signal(MsObj *h, int64_t sig, MsErr *err) {
   uv_mutex_unlock(&c->lock);
   return ms_fail_kill(rc, err);
 }
-void msstd_process_subprocess_close(MsObj *h) {
+void msstd_process_subprocess_close(void *h) {
+  if (h == NULL) return;
   MsChild *c = (MsChild *)h;
   if (c->stopped) return;
   c->stopped = true;
@@ -457,9 +460,13 @@ void msstd_process_subprocess_close(MsObj *h) {
     c->descriptors[i] = -1;
   }
 }
-uint8_t msstd_process_subprocess_wait(MsObj *h, uint8_t has_timeout, int64_t timeout_ns, int64_t *out, MsErr *err) {
-  MsChild *c = (MsChild *)h;
+uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t timeout_ns, int64_t *out, MsErr *err) {
   MsFail fail = ms_fail_new();
+  if (h == NULL) {
+    ms_fail_status(&fail, MS_STATUS_CLOSED);
+    return ms_fail_finish(&fail, err);
+  }
+  MsChild *c = (MsChild *)h;
   if (has_timeout != 0 && timeout_ns < 0) {
     ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
     return ms_fail_finish(&fail, err);
@@ -511,14 +518,16 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
   }
   return ms_fail_finish(&fail, err);
 }
-static void sig_drop(MsObj *o) {
+void ms_process_signal_free(void *o) {
+  if (o == NULL) return;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
   if (w->observer != NULL) ms_sys_signals_destroy(w->observer);
   ms_free(w->queue);
   ms_free(w);
 }
 static void sig_notify(void *p) { ms_wake_slot_wake(&((MsSignalWatcher *)p)->parked); }
-uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, MsObj **out, MsErr *err) {
+uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, void **out, MsErr *err) {
+  *out = NULL;
   const int64_t sz = has_cap != 0 ? cap : DEF_CAP;
   MsFail fail = ms_fail_new();
   if (signals->len == 0 || sz < 1 || sz > MAX_CAP) {
@@ -535,7 +544,6 @@ uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int6
     mask |= UINT64_C(1) << (p[i] - 1);
   }
   MsSignalWatcher *w = ms_alloc_zeroed(sizeof *w);
-  w->header.drop = sig_drop;
   w->capacity = (size_t)sz;
   w->queue = ms_alloc(w->capacity);
   const int rc = ms_sys_signals_open(mask, w->capacity, sig_notify, w, &w->observer);
@@ -545,12 +553,13 @@ uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int6
     ms_fail_uv(&fail, rc, "signal", ms_span_of(NULL, 0));
   if (ms_fail_failed(&fail)) {
     w->observer = NULL;
-    sig_drop(&w->header);
+    ms_process_signal_free(w);
   } else
-    *out = &w->header;
+    *out = w;
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsErr *err) {
+uint8_t msstd_process_signal_next(void *o, int64_t *out, MsErr *err) {
+  if (o == NULL) return MS_STATUS_CLOSED;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
   for (;;) {
     if (w->closed) return MS_STATUS_CLOSED;
@@ -585,7 +594,8 @@ uint8_t msstd_process_signal_next(MsObj *o, int64_t *out, MsErr *err) {
     }
   }
 }
-void msstd_process_signal_close(MsObj *o) {
+void msstd_process_signal_close(void *o) {
+  if (o == NULL) return;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
   if (!w->closed) {
     w->closed = true;

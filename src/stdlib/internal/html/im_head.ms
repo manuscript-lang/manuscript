@@ -45,7 +45,7 @@ fn head_start(var p &Parser) Bool {
 
 	if is_head_void(a) {
 		add_element(p)
-		pop_void_head(p)
+		pop_void(p)
 		return true
 	}
 
@@ -67,8 +67,8 @@ fn head_start(var p &Parser) Bool {
 	return imply(p, ht_const.T_END, ht_atom.A_HEAD)
 }
 
-// Pop the current element and clear the self-closing flag.
-fn pop_void_head(var p &Parser) Void {
+// Pop the current element and clear the self-closing flag, for void elements.
+export fn pop_void(var p &Parser) Void {
 	void oe_pop(p)
 	p.has_self_closing = false
 }

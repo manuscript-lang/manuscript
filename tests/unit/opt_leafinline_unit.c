@@ -2,7 +2,7 @@
 #include <stdio.h>
 
 #include "compiler/mir/mir_builder.h"
-#include "compiler/mir/mir_verify.h"
+#include "compiler/mir/mir_pass.h"
 #include "compiler/opt/opt_internal.h"
 
 static int failures = 0;
