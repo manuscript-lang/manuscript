@@ -8,17 +8,17 @@
 //
 // Tags other than `!` and `!!str` are read and ignored. Those two make a scalar a
 // string, whatever its spelling.
+
 import (
 	quote_text from "@std/data/quote.ms",
 
 	within from "@std/internal/runtime/count.ms",
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	Context, count, invalid, yaml_invalid from "@std/internal/yaml/base.ms",
-	block from "@std/internal/yaml/blocks.ms",
-	Parser from "@std/internal/yaml/build.ms",
+	block from "@std/internal/yaml/flow.ms",
 	close_document, has_body, next_starts, open_document,
 	open_text from "@std/internal/yaml/heads.ms",
-	ScalarKind from "@std/internal/yaml/scalar.ms",
+	Parser, ScalarKind from "@std/internal/yaml/scalar.ms",
 	indentation from "@std/internal/yaml/scan.ms",
 )
 

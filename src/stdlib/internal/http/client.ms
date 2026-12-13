@@ -1,28 +1,430 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes from "@std/bytes.ms",
-	ClientResponse, HttpClientOptions, HttpHeaders,
-	HttpResponseMetadata from "@std/net/http.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	ClientResponse, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
+	headers from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
 	msstd_curl_client_detach, msstd_curl_client_open, msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/abi/net.ms",
-	CurlBody from "@std/internal/http/client_body.ms",
-	ParsedHead, content_lengths_valid, decode_head, find_first_field, finish_headers,
-	is_decodes_gzip from "@std/internal/http/client_head.ms",
-	CurlHeaderPlan, add_referer, build_curl_header_lines, outgoing_headers_valid,
-	redirect_hop_headers from "@std/internal/http/client_headers.ms",
-	header_valid_name from "@std/internal/http/headers.ms",
+	ZLIB_GZIP from "@std/internal/abi/types.ms",
+	ZlibDecoder, zlib_decoder_inactive,
+	zlib_decoder_new from "@std/internal/archive/compress.ms",
+	HttpUrl, ParsedHead, content_lengths_valid, decode_head, find_first_field,
+	finish_headers, header_eq_ci, header_valid_name, header_valid_text, http_url_clone,
+	http_url_host, http_url_is_https, http_url_parse, http_url_resolve,
+	http_url_same_origin, http_url_text, is_decodes_gzip,
+	trim_blanks from "@std/internal/http/headers.ms",
 	NativeCurlTransfer, NativeHttpClient, client_decompress, client_is_closed,
-	client_max_redirects, curl_transfer_discard,
-	curl_transfer_head from "@std/internal/http/http.ms",
-	HttpUrl, http_url_clone, http_url_host, http_url_is_https, http_url_parse,
-	http_url_resolve, http_url_text from "@std/internal/http/url.ms",
+	client_max_redirects, curl_transfer_close, curl_transfer_discard,
+	curl_transfer_head, curl_transfer_read from "@std/internal/http/serve_types.ms",
+	ip_parse from "@std/internal/net/ip.ms",
 	NativeNetwork from "@std/internal/net/net.ms",
-	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
+	invalid_data, invalid_input, limit_exceeded, resource_closed,
+	timed_out from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
+
+// Response bodies of the curl-backed HTTP client: the buffered read and the chunked
+// reader, both undoing gzip when the client asked for it.
+
+BODY_CHUNK UInt := 65536
+
+export type CurlBody {
+	transfer NativeCurlTransfer
+	head HttpResponseMetadata
+	gzip, closed Bool
+	max_response_bytes UInt?
+}
+
+fn move CurlBody.close() Void! {
+	self.closed = true
+	curl_transfer_close(self.transfer)
+}
+
+fn CurlBody.metadata() HttpResponseMetadata {
+	return self.head.clone()
+}
+
+fn CurlBody.read_all() Bytes! {
+	if self.closed { return error(resource_closed()) }
+	if self.gzip { return self.read_all_decoded() }
+
+	return self.read_all_plain()
+}
+
+fn CurlBody.read_all_decoded() Bytes! {
+	made := zlib_decoder_new(ZLIB_GZIP, self.max_response_bytes)
+
+	if made.is_error() {
+		curl_transfer_close(self.transfer)
+		return error(made.into_err())
+	}
+
+	if dec := made {
+		var d = dec
+		res := self.read_all_gzip(d)
+		if res.is_error() { curl_transfer_close(self.transfer) }
+		return res
+	}
+
+	curl_transfer_close(self.transfer)
+	return error(invalid_data())
+}
+
+fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
+	var out = BytesBuilder()
+
+	while true {
+		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
+
+		if chunk == null {
+			out.append_bytes(dec.end()?)
+			return ok(out.build())
+		}
+
+		out.append_bytes(dec.push(chunk)?)
+	}
+}
+
+fn CurlBody.read_all_plain() Bytes! {
+	max := self.max_response_bytes
+	var out = BytesBuilder()
+	var total UInt = 0
+
+	while true {
+		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
+		if chunk == null { return ok(out.build()) }
+
+		if max != null and chunk.length() > max - total {
+			curl_transfer_close(self.transfer)
+			return error(limit_exceeded())
+		}
+
+		total += chunk.length()
+		out.append_bytes(chunk)
+	}
+}
+
+export type CurlBodyReader {
+	body CurlBody
+	decoder ZlibDecoder
+	decoder_init Bool
+	pending Bytes
+	pending_pos, total UInt
+	overflow, eof, closed Bool
+}
+
+fn var CurlBodyReader.emit_pending_slice() Bytes {
+	n := self.pending.length()
+	rem := n - self.pending_pos
+	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
+	end := self.pending_pos + take
+	slice := self.pending.view(self.pending_pos, end).clone()
+	self.pending_pos = end
+
+	if self.pending_pos >= n {
+		self.pending = Bytes([])
+		self.pending_pos = 0
+	}
+
+	return slice
+}
+
+fn var CurlBodyReader.ensure_decoder() Void! {
+	if not self.body.gzip or self.decoder_init { return ok() }
+
+	made := zlib_decoder_new(ZLIB_GZIP, self.body.max_response_bytes)
+
+	if made.is_error() {
+		curl_transfer_close(self.body.transfer)
+		return error(made.into_err())
+	}
+
+	if dec := made {
+		old := self.decoder
+		self.decoder = dec
+		self.decoder_init = true
+		void old.close()
+	}
+}
+
+fn var CurlBodyReader.next_chunk() Bytes?! {
+	if self.closed { return error(resource_closed()) }
+	if self.pending_pos < self.pending.length() {
+		return ok(self.emit_pending_slice())
+	}
+	if self.overflow { return error(limit_exceeded()) }
+	if self.eof { return ok(null) }
+
+	self.ensure_decoder()?
+	return self.read_chunk()
+}
+
+// Reads from the transfer until there is a chunk to hand out or the stream ends.
+fn var CurlBodyReader.read_chunk() Bytes?! {
+	while true {
+		chunk := curl_transfer_read(self.body.transfer, BODY_CHUNK)?
+		if chunk == null { return self.finish_stream() }
+		if not self.body.gzip {
+			return self.plain_chunk(chunk)
+		}
+
+		decoded := self.decode_chunk(chunk)?
+		if decoded != null { return ok(decoded) }
+	}
+}
+
+// The end of the stream: the decoder's tail when it has one, else nothing.
+fn var CurlBodyReader.finish_stream() Bytes?! {
+	self.eof = true
+	if not self.body.gzip { return ok(null) }
+
+	tail_res := self.decoder.end()
+
+	if tail_res.is_error() {
+		curl_transfer_close(self.body.transfer)
+		return error(tail_res.into_err())
+	}
+
+	if tail := tail_res {
+		if tail.is_empty() { return ok(null) }
+		return ok(stage_output_chunk(self, tail))
+	}
+
+	return ok(null)
+}
+
+// Decodes one gzip chunk: the first piece of its output, or null when it produced none
+// yet.
+fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
+	push_res := self.decoder.push(chunk)
+
+	if push_res.is_error() {
+		curl_transfer_close(self.body.transfer)
+		return error(push_res.into_err())
+	}
+
+	if decoded := push_res {
+		if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
+	}
+	return ok(null)
+}
+
+// Passes one plain chunk through, cut at the response limit.
+fn var CurlBodyReader.plain_chunk(chunk Bytes) Bytes?! {
+	max := self.body.max_response_bytes
+
+	if max != null and chunk.length() > max - self.total {
+		keep := max - self.total
+		self.total = max
+		self.overflow = true
+		curl_transfer_close(self.body.transfer)
+		if keep > 0 { return ok(chunk.slice(0, keep)?) }
+
+		return error(limit_exceeded())
+	}
+
+	self.total += chunk.length()
+	return ok(chunk)
+}
+
+fn move CurlBodyReader.close() Void! {
+	self.closed = true
+	void self.decoder.close()
+	return self.body.close()
+}
+
+export fn curl_body_reader(body CurlBody) CurlBodyReader {
+	return CurlBodyReader(
+		body: body, decoder: zlib_decoder_inactive(), decoder_init: false,
+		pending: Bytes([]), pending_pos: 0, total: 0, overflow: false, eof: false,
+		closed: false
+	)
+}
+
+fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
+	if data.length() <= BODY_CHUNK { return data }
+
+	head := data.view(0, BODY_CHUNK).clone()
+	r.pending = data
+	r.pending_pos = BODY_CHUNK
+	return head
+}
+
+// The header lines handed to curl, and whether the client asked for gzip itself.
+export type CurlHeaderPlan {
+	lines List[String]
+	add_gzip Bool
+}
+
+// Whether every header of `fields` has a valid name and valid values, and none is one
+// curl sets itself.
+export fn outgoing_headers_valid(fields &HttpHeaders) Bool {
+	return header_fields_valid(
+		fields, name => (header_valid_name(name) and not is_reserved_header(name))
+	)
+}
+
+// Whether every header of `fields` has a name `name_ok` accepts and only values free of
+// control bytes and valid as UTF-8.
+export fn header_fields_valid(fields &HttpHeaders, name_ok fn(&Bytes) Bool) Bool {
+	for name in fields.names() {
+		if not name_ok(name.view_bytes()) { return false }
+
+		values := fields.get_all_bytes(name) or []
+		if not values.all(value => header_valid_text(value)) { return false }
+	}
+
+	return true
+}
+
+export fn build_curl_header_lines(
+	fields &HttpHeaders, decompress, wants_body Bool
+) CurlHeaderPlan {
+	var lines = field_lines(fields)
+	add_gzip := decompress and not has_header(fields, "Accept-Encoding")
+	if add_gzip { lines.append("Accept-Encoding: gzip") }
+	if not has_header(fields, "User-Agent") {
+		lines.append("User-Agent: ms-http")
+	}
+	lines.append("Accept:")
+	lines.append("Expect:")
+	if wants_body and not has_header(fields, "Content-Type") {
+		lines.append("Content-Type:")
+	}
+	return CurlHeaderPlan(lines: lines, add_gzip: add_gzip)
+}
+
+// The headers of the redirected request: `hop` without the ones that must not leave
+// their scope. `first` is the URL of the original request and `current` the one that
+// redirected to `next`.
+export fn redirect_hop_headers(
+	hop &HttpHeaders, first, current, next &HttpUrl, keep_body Bool
+) HttpHeaders {
+	sub := domain_or_subdomain(http_url_host(next), http_url_host(first))
+	same := http_url_same_origin(next, current)
+	var out = headers()
+
+	for name in hop.names() {
+		if redirect_drops(name, keep_body, sub, same) { continue }
+
+		copy_values(out, hop, name)
+	}
+
+	return out
+}
+
+// Adds the Referer of a redirect to `out`: the one `initial` set, or else the
+// redirecting URL when both URLs share an origin. An HTTPS to HTTP hop carries none.
+export fn add_referer(
+	var out &HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
+) Void {
+	if http_url_is_https(current) and not http_url_is_https(next) { return }
+
+	exp := initial.get_all_bytes("Referer")
+
+	if exp != null and not exp.is_empty() and not exp[0].is_empty() {
+		void out.append("Referer", exp[0])
+	} else if http_url_same_origin(current, next) {
+		void out.append("Referer", http_url_text(current))
+	}
+}
+
+fn is_reserved_header(name &Bytes) Bool {
+	return (
+		header_eq_ci(name, "Host") or header_eq_ci(name, "Content-Length")
+		or header_eq_ci(name, "Transfer-Encoding")
+	)
+}
+
+fn has_header(fields &HttpHeaders, target &String) Bool {
+	for name in fields.names() {
+		if header_eq_ci(name.view_bytes(), target) { return true }
+	}
+	return false
+}
+
+fn field_lines(fields &HttpHeaders) List[String] {
+	var lines List[String] = []
+	for name in fields.names() {
+		append_field_lines(lines, fields, name)
+	}
+	return lines
+}
+
+fn append_field_lines(var lines &List[String], fields &HttpHeaders, name &String) Void {
+	vals := fields.get_all_bytes(name)
+	if vals == null { return }
+
+	for v in vals {
+		trimmed := trim_blanks(v)
+
+		if trimmed.is_empty() {
+			lines.append(f"{name};")
+		} else {
+			lines.append(f"{name}: {trimmed.decode_utf8() or ""}")
+		}
+	}
+}
+
+fn copy_values(var out &HttpHeaders, hop &HttpHeaders, name &String) Void {
+	vals := hop.get_all_bytes(name)
+	if vals == null { return }
+
+	for v in vals {
+		void out.append(name, v)
+	}
+}
+
+fn domain_or_subdomain(sub, parent &String) Bool {
+	if header_eq_ci(sub.view_bytes(), parent) { return true }
+	if ip_parse(sub.view_bytes()) != null or ip_parse(parent.view_bytes()) != null {
+		return false
+	}
+
+	sn := sub.view_bytes().length()
+	pn := parent.view_bytes().length()
+	if sn <= pn or sub.view_bytes().get(sn - pn - 1) != b'.' { return false }
+
+	tail := sub.view_bytes().view(sn - pn, sn)
+	return header_eq_ci(tail, parent)
+}
+
+fn describes_body(name &String) Bool {
+	return (
+		header_eq_ci(name.view_bytes(), "Content-Type")
+		or header_eq_ci(name.view_bytes(), "Content-Encoding")
+		or header_eq_ci(name.view_bytes(), "Content-Language")
+		or header_eq_ci(name.view_bytes(), "Content-Location")
+	)
+}
+
+fn is_credential(name &String) Bool {
+	return (
+		header_eq_ci(name.view_bytes(), "Authorization")
+		or header_eq_ci(name.view_bytes(), "Www-Authenticate")
+		or header_eq_ci(name.view_bytes(), "Cookie")
+		or header_eq_ci(name.view_bytes(), "Cookie2")
+	)
+}
+
+fn is_origin_credential(name &String) Bool {
+	return (
+		header_eq_ci(name.view_bytes(), "Authorization")
+		or header_eq_ci(name.view_bytes(), "Cookie")
+		or header_eq_ci(name.view_bytes(), "Proxy-Authorization")
+	)
+}
+
+fn redirect_drops(name &String, keep_body, sub, same Bool) Bool {
+	if header_eq_ci(name.view_bytes(), "Referer") { return true }
+	return (
+		(not keep_body and describes_body(name)) or (not sub and is_credential(name))
+		or (not same and is_origin_credential(name))
+	)
+}
 
 // The method and limits of one request: the method, the cap on the response body and
 // the deadline.
