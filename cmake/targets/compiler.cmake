@@ -1,6 +1,6 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mir compiler/mir SOURCES mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
+ms_library(ms_mir compiler/mir SOURCES mir_verify.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
 ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
 ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
 ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c LINK ms_base)

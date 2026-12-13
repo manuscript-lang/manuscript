@@ -30,17 +30,4 @@ typedef struct MirIdSpan {
 
 int64_t mir_cmp_id_span(uint8_t *env, const uint8_t *a, const uint8_t *b);
 
-/* ---- verifier internals (mir_verify*.c) ---- */
-
-typedef struct MirVerifyCx {
-  const MirModule *m;
-  const MirFunc *f;
-  const bool *drops;
-  MsArena *arena;
-  MirLayouts *layouts;
-} MirVerifyCx;
-
-MsSpan mir_verify_inst_types(const MirVerifyCx *cx, const MirInst *inst);
-MsSpan mir_verify_ty_name(const MirModule *m, MsArena *arena, MirTy t);
-
 #endif

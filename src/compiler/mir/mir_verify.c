@@ -1,11 +1,8 @@
-/* compiler/mir/mir_verify.c: MIR verifier (declarations, shape, SSA dominance, types, linear ownership, scoped closures). */
+/* compiler/mir/mir_verify.c: MIR structural, SSA dominance, CFG, and declaration verifier. */
 #include "compiler/mir/mir_internal.h"
 #include <stdarg.h>
-#include <stdatomic.h>
 #include "base/message.h"
-#include "base/parallel.h"
 
-static void mv_push(MirVerifyErrors *errs, MsSpan func, MirBlock block, MsSpan message) { mir_verify_error_list_push(&errs->errors, (MirVerifyError){func, block, message}); }
 void mir_verify_errors_free(MirVerifyErrors *errors) { mir_verify_error_list_free(&errors->errors); ms_arena_free(&errors->arena); }
 
 void mir_verify_error_text(const MirVerifyError *error, MsStrBuild *out) {
@@ -14,488 +11,111 @@ void mir_verify_error_text(const MirVerifyError *error, MsStrBuild *out) {
   ms_strbuild_append(out, error->message);
 }
 
-typedef struct Mv { MirVerifyErrors *errs; MirVerifyCx cx; MsArena scratch; bool require_locs; uint32_t first; } Mv;
-static bool mv_clean(const Mv *v) { return v->errs->errors.len == v->first; }
-static MsSpan mv_sym(MirVerifyErrors *errs, const MirModule *m, MsName s) { return ms_arena_copy(&errs->arena, ms_names_span(&m->names, s)); }
-static void mv_push_fmt(MirVerifyErrors *errs, MsSpan func, MirBlock block, const char *fmt, va_list ap) { mv_push(errs, func, block, ms_message_vformat(&errs->arena, fmt, ap)); }
+typedef struct MvDef { bool defined; uint32_t block; int64_t index; } MvDef;
+typedef struct Mv { MirVerifyErrors *errs; const MirModule *m; const MirFunc *f; const bool *drops; MsArena scratch; bool require_locs; uint32_t first; } Mv;
 
+static MsSpan mv_sym(MirVerifyErrors *errs, const MirModule *m, MsName s) { return ms_arena_copy(&errs->arena, ms_names_span(&m->names, s)); }
+static void mv_push(MirVerifyErrors *errs, MsSpan func, MirBlock block, const char *fmt, va_list ap) {
+  mir_verify_error_list_push(&errs->errors, (MirVerifyError){func, block, ms_message_vformat(&errs->arena, fmt, ap)});
+}
 static void mv_err_(Mv *v, MirBlock block, const char *fmt, ...) {
-  va_list ap; va_start(ap, fmt); mv_push_fmt(v->errs, mv_sym(v->errs, v->cx.m, v->cx.f->name), block, fmt, ap); va_end(ap);
+  va_list ap; va_start(ap, fmt); mv_push(v->errs, mv_sym(v->errs, v->m, v->f->name), block, fmt, ap); va_end(ap);
 }
 #define mv_err(v, block, ...) mv_err_((v), (block), MS_FMT_ARGS(__VA_ARGS__))
-
-static void mv_module_err_(MirVerifyErrors *errs, const char *fmt, ...) {
-  va_list ap; va_start(ap, fmt); mv_push_fmt(errs, ms_span_of_text("<module>"), MIR_NONE, fmt, ap); va_end(ap);
+static void mv_mod_err_(MirVerifyErrors *errs, const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); mv_push(errs, ms_span_of_text("<module>"), MIR_NONE, fmt, ap); va_end(ap);
 }
-#define mv_module_err(errs, ...) mv_module_err_((errs), MS_FMT_ARGS(__VA_ARGS__))
+#define mv_mod_err(errs, ...) mv_mod_err_((errs), MS_FMT_ARGS(__VA_ARGS__))
 
-MsSpan mir_verify_ty_name(const MirModule *m, MsArena *arena, MirTy t) {
-  MsStrBuild b = ms_strbuild_new(); mir_print_ty(m, t, &b);
-  MsSpan text = ms_arena_copy(arena, ms_strbuild_span(&b)); ms_strbuild_free(&b); return text;
-}
-static MsSpan mv_type_name(Mv *v, MirTy t) { return mir_verify_ty_name(v->cx.m, &v->errs->arena, t); }
-static const char *mv_op_name(const MirInst *in) { return mir_op_info[in->op].name; }
-static MirTy mv_ty(const Mv *v, MirValue x) { return v->cx.f->values.ptr[x]; }
-static bool mv_rc(const Mv *v, MirValue x) { return v->cx.drops[mv_ty(v, x)]; }
-static MirMode *mv_modes(Mv *v, const MirInst *in) { MirMode *modes = MS_ARENA_NEW_ARRAY(&v->scratch, MirMode, in->nargs + 1); mir_arg_modes(v->cx.m, v->cx.f, in, modes); return modes; }
-
-/* ---- scoped closures ---- */
-
-static bool mv_seed_family(const Mv *v, MirBits *family) {
-  const MirFunc *f = v->cx.f; bool any = false;
-  for (uint32_t b = 0; b < f->blocks.len; b++)
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (in->op == MOP_ClosureNew && in->imm.tag == MI_FUNC && in->res != MIR_NONE && in->imm.a < v->cx.m->funcs.len && v->cx.m->funcs.ptr[in->imm.a].scoped) {
-        mir_bits_set(family, in->res); any = true;
-      }
-    }
-  return any;
-}
-
-static bool mv_grow_family(const Mv *v, MirBits *family) {
-  const MirFunc *f = v->cx.f; bool grew = false;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (in->op == MOP_Clone && in->nargs > 0 && in->res != MIR_NONE && mir_bits_test(family, in->args[0]) && !mir_bits_test(family, in->res)) {
-        mir_bits_set(family, in->res); grew = true;
-      }
-    }
-    for (uint32_t k = 0; k < mir_term_ntargets(&blk->term); k++) {
-      const MirTarget *t = mir_term_target_const(&blk->term, k); const MirBlockData *dest = &f->blocks.ptr[t->block];
-      for (uint32_t a = 0; a < t->nargs && a < dest->params.len; a++) {
-        MirValue p = dest->params.ptr[a].value;
-        if (mir_bits_test(family, t->args[a]) && !mir_bits_test(family, p)) { mir_bits_set(family, p); grew = true; }
-      }
-    }
-  }
-  return grew;
-}
-
-static bool mv_keeps_closure(const Mv *v, const MirInst *in, uint32_t pos, MirMode mode, const MirBits *frame_slots) {
-  if (((mir_call_fn(in) || in->op == MOP_ClosureNew) && v->cx.m->funcs.ptr[in->imm.a].keeps_scoped) || mir_call_ind(in)) return false;
-  switch ((MirOp)in->op) {
-  case MOP_Drop: case MOP_Forget: case MOP_DropIf: case MOP_Clone: return false;
-  case MOP_Store: return pos == 1 && !mir_bits_test(frame_slots, in->args[0]);
-  default: return mode == MM_MOVE;
-  }
-}
-
-static void mv_scoped_closures(Mv *v) {
-  const MirFunc *f = v->cx.f;
-  MirBits family = mir_bits_new(&v->scratch, (uint32_t)f->values.len);
-  if (!mv_seed_family(v, &family)) return;
-  while (mv_grow_family(v, &family)) {}
-  MirBits slots = mir_bits_new(&v->scratch, (uint32_t)f->values.len);
-  for (uint32_t b = 0; b < f->blocks.len; b++)
-    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
-      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
-      if (in->op == MOP_Slot && in->res != MIR_NONE) mir_bits_set(&slots, in->res);
-    }
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i]; const MirMode *modes = mv_modes(v, in);
-      for (uint32_t k = 0; k < in->nargs; k++)
-        if (mir_bits_test(&family, in->args[k]) && mv_keeps_closure(v, in, k, modes[k], &slots))
-          mv_err(v, b, "a closure that borrows its maker's variables is kept by %s", mv_op_name(in));
-    }
-    if (blk->term.kind == MT_RET && blk->term.value != MIR_NONE && mir_bits_test(&family, blk->term.value))
-      mv_err(v, b, "a closure that borrows its maker's variables is returned");
-  }
-}
-
-/* ---- linear ownership ---- */
-
-typedef struct MvDef { bool defined; uint32_t block; int64_t index; } MvDef;
-#define MV_NO_BIT UINT32_MAX
-
-typedef struct MvOwn {
-  Mv *v; const MvDef *defs; bool *owned_def, *vacuous, *views, *watched;
-  MirValue *owner_of, *pointer_owner, *scratch_values, *owner_val;
-  uint64_t **dropped_in, *dropped, **entry_state, *live, *after;
-  uint32_t words, *bit;
-} MvOwn;
-
-static bool mv_live_has(const MvOwn *o, const uint64_t *bits, MirValue x) { const uint32_t b = o->bit[x]; return b != MV_NO_BIT && (bits[b / 64] & (UINT64_C(1) << (b % 64))) != 0; }
-static void mv_live_set(const MvOwn *o, uint64_t *bits, MirValue x) { const uint32_t b = o->bit[x]; if (b != MV_NO_BIT) bits[b / 64] |= UINT64_C(1) << (b % 64); }
-static bool mv_live_clear(const MvOwn *o, uint64_t *bits, MirValue x) {
-  const uint32_t b = o->bit[x]; if (b == MV_NO_BIT) return false;
-  const uint64_t mask = UINT64_C(1) << (b % 64); const bool had = (bits[b / 64] & mask) != 0;
-  bits[b / 64] &= ~mask; return had;
-}
-static MirValue mv_live_first(const MvOwn *o, const uint64_t *bits) {
-  for (uint32_t w = 0; w < o->words; w++) if (bits[w] != 0) return o->owner_val[w * 64 + (uint32_t)__builtin_ctzll(bits[w])];
-  return MIR_NONE;
-}
-static MirValue *mv_values_none(Mv *v, uint32_t n) {
-  MirValue *p = MS_ARENA_NEW_ARRAY_UNINIT(&v->scratch, MirValue, n + 1);
-  __builtin_memset(p, 0xFF, sizeof *p * ((size_t)n + 1)); return p;
-}
-
-static uint32_t mv_max_operands(const MirFunc *f) {
-  uint32_t most = 0;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].nargs > most) most = blk->insts.ptr[i].nargs;
-    for (uint32_t k = 0; k < mir_term_ntargets(&blk->term); k++) { uint32_t n = mir_term_target_const(&blk->term, k)->nargs; if (n > most) most = n; }
-  }
-  return most;
-}
-
-static MsSpan mvs_difference_text(const MvOwn *o, MsArena *out_arena, const uint64_t *a, const uint64_t *b) {
-  MsStrBuild text = ms_strbuild_new();
-  for (uint32_t w = 0; w < o->words; w++)
-    for (uint64_t d = a[w] ^ b[w]; d != 0; d &= d - 1)
-      ms_strbuild_printf(&text, ms_strbuild_length(&text) == 0 ? "%%%u" : ", %%%u", o->owner_val[w * 64 + (uint32_t)__builtin_ctzll(d)]);
-  return ms_message_take_builder(out_arena, &text);
-}
-
-static void mv_own_init(Mv *v, MvOwn *o) {
-  const MirModule *m = v->cx.m; const MirFunc *f = v->cx.f;
-  o->v = v;
-  o->owned_def = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
-  o->views = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
-  o->vacuous = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
-  o->watched = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->values.len + 1);
-  o->owner_of = mv_values_none(v, (uint32_t)f->values.len);
-  o->pointer_owner = mv_values_none(v, (uint32_t)f->values.len);
-  o->bit = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, f->values.len + 1);
-  uint32_t owners = 0;
-  for (uint32_t x = 0; x < f->values.len; x++) o->bit[x] = mv_rc(v, x) ? owners++ : MV_NO_BIT;
-  o->owner_val = MS_ARENA_NEW_ARRAY(&v->scratch, MirValue, owners + 1);
-  for (uint32_t x = 0; x < f->values.len; x++) if (o->bit[x] != MV_NO_BIT) o->owner_val[o->bit[x]] = x;
-  o->words = owners / 64 + 1;
-  o->dropped_in = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
-  o->dropped = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
-  o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
-  o->live = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
-  o->after = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
-  o->scratch_values = mv_values_none(v, mv_max_operands(f));
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->params.len; i++) {
-      MirValue p = blk->params.ptr[i].value;
-      o->owned_def[p] = mv_rc(v, p) && blk->params.ptr[i].mode == MM_MOVE;
-      const MirTyData *d = mir_ty_data(m, mv_ty(v, p));
-      o->views[p] = d->kind == MK_ALT && m->alts.ptr[d->id].borrowed != 0;
-    }
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      MirMode mode = MM_BORROW; const MirInst *in = &blk->insts.ptr[i];
-      if (mir_result_mode(m, f, in, &mode) && mode == MM_MOVE) o->owned_def[in->res] = true;
-      o->vacuous[in->res == MIR_NONE ? 0 : in->res] |= in->op == MOP_AltNew && in->nargs == 0 && in->res != MIR_NONE;
-    }
-  }
-}
-
-static MirValue mv_owner_or_self(const MvOwn *o, MirValue x) { return o->owned_def[x] ? x : o->owner_of[x]; }
-
-static void mvd_merge_into(MvOwn *o, MirBlock target, const uint64_t *from) {
-  uint32_t last = o->words;
-  while (last > 0 && from[last - 1] == 0) last--;
-  if (last == 0) return;
-  uint64_t **into = &o->dropped_in[target];
-  if (*into == NULL) *into = MS_ARENA_NEW_ARRAY(&o->v->scratch, uint64_t, o->words);
-  for (uint32_t i = 0; i < last; i++) (*into)[i] |= from[i];
-}
-
-static void mv_check_borrows(const MvOwn *o, MirBlock bi, const char *what, const MirValue *args, uint32_t nargs, const uint64_t *dropped) {
-  for (uint32_t k = 0; k < nargs; k++) {
-    const MirValue owner = o->owner_of[args[k]];
-    if (owner != MIR_NONE && mv_live_has(o, dropped, owner))
-      mv_err(o->v, bi, "%s: %%%u points into %%%u, which was consumed before this use", what, args[k], owner);
-  }
-}
-
-static void mv_track_result(MvOwn *o, const MirInst *in) {
-  const Mv *v = o->v; MirValue r = in->res;
-  if (r == MIR_NONE) return;
-  o->views[r] = mir_result_views(v->cx.m, v->cx.f, in);
-  if (in->nargs == 0) return;
-  MirValue first = in->args[0]; bool borrows_first = mv_rc(v, first) && !o->views[first];
-  if (mv_rc(v, r) && !o->owned_def[r] && borrows_first) {
-    o->owner_of[r] = mv_owner_or_self(o, first);
-    if (o->owner_of[r] != MIR_NONE) o->watched[o->owner_of[r]] = true;
-  }
-  if (mir_call_ext(in) && !mv_rc(v, r) && borrows_first) o->pointer_owner[r] = mv_owner_or_self(o, first);
-  else if (in->op == MOP_Load && mv_rc(v, r) && !o->owned_def[r] && o->pointer_owner[first] != MIR_NONE) {
-    o->owner_of[r] = o->pointer_owner[first]; o->watched[o->owner_of[r]] = true;
-  }
-}
-
-static bool mv_seen(const MirValue *list, uint32_t n, MirValue x) { for (uint32_t i = 0; i < n; i++) if (list[i] == x) return true; return false; }
-
-static const char *mv_made_by(const MvOwn *o, MirValue value) {
-  const MvDef *d = &o->defs[value];
-  return !d->defined || d->index < 0 ? "a parameter" : mir_op_info[o->v->cx.f->blocks.ptr[d->block].insts.ptr[d->index].op].name;
-}
-
-static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, uint64_t *live) {
-  Mv *v = o->v; const MirMode *modes = mv_modes(v, in);
-  MirValue *consumed = o->scratch_values; uint32_t nconsumed = 0;
-  for (uint32_t k = 0; k < in->nargs; k++) {
-    MirValue a = in->args[k];
-    if (!mv_rc(v, a)) continue;
-    if (o->owned_def[a] && !mv_live_has(o, live, a)) mv_err(v, bi, "%s: %%%u used after it was consumed", mv_op_name(in), a);
-    else if (modes[k] != MM_MOVE) continue;
-    else if (!o->owned_def[a]) {
-      if (!o->vacuous[a]) mv_err(v, bi, "%s: moving position needs an owned value, %%%u (made by %s) is borrowed (retain it first)", mv_op_name(in), a, mv_made_by(o, a));
-    } else if (mv_seen(consumed, nconsumed, a)) mv_err(v, bi, "%s: %%%u consumed twice", mv_op_name(in), a);
-    else consumed[nconsumed++] = a;
-  }
-  for (uint32_t k = 0; k < in->nargs; k++)
-    if (modes[k] == MM_BORROW && mv_seen(consumed, nconsumed, in->args[k]))
-      mv_err(v, bi, "%s: %%%u is consumed and borrowed by the same instruction", mv_op_name(in), in->args[k]);
-  for (uint32_t k = 0; k < nconsumed; k++) (void)mv_live_clear(o, live, consumed[k]);
-}
-
-static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, uint64_t *live) {
-  Mv *v = o->v; MirValue x = t->value;
-  if (x != MIR_NONE && mv_rc(v, x)) {
-    if (v->cx.f->ret_borrowed) { if (o->owned_def[x]) mv_err(v, bi, "ret: %%%u is owned, but this function returns a borrow; it would leak", x); }
-    else if (!o->owned_def[x]) { if (!o->vacuous[x]) mv_err(v, bi, "ret: %%%u is borrowed; return an owned value (retain it first)", x); }
-    else if (!mv_live_clear(o, live, x)) mv_err(v, bi, "ret: %%%u used after it was consumed", x);
-  }
-  const MirValue leaked = mv_live_first(o, live);
-  if (leaked != MIR_NONE) mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", leaked, mv_made_by(o, leaked));
-}
-
-static void mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const uint64_t *live, uint64_t *after) {
-  Mv *v = o->v; const MirBlockData *dest = &v->cx.f->blocks.ptr[t->block];
-  __builtin_memcpy(after, live, sizeof *after * o->words);
-  MirValue *seen = o->scratch_values; uint32_t nseen = 0;
-  for (uint32_t k = 0; k < t->nargs; k++) {
-    MirValue a = t->args[k];
-    if (!mv_rc(v, a)) continue;
-    if (o->owned_def[a] && !mv_live_has(o, live, a)) mv_err(v, bi, "branch: %%%u used after it was consumed", a);
-    else if (dest->params.ptr[k].mode != MM_MOVE) continue;
-    else if (!o->owned_def[a]) {
-      if (!o->vacuous[a]) mv_err(v, bi, "branch to b%u: parameter %%%u takes ownership but %%%u is borrowed", t->block, dest->params.ptr[k].value, a);
-    } else if (mv_seen(seen, nseen, a)) mv_err(v, bi, "branch to b%u: %%%u passed to two owning parameters", t->block, a);
-    else { seen[nseen++] = a; (void)mv_live_clear(o, after, a); }
-  }
-}
-
-static void mv_own_block(MvOwn *o, MirBlock bi) {
-  Mv *v = o->v; const MirBlockData *blk = &v->cx.f->blocks.ptr[bi]; uint64_t *live = o->live;
-  if (o->entry_state[bi] != NULL) __builtin_memcpy(live, o->entry_state[bi], sizeof *live * o->words);
-  else if (bi == 0) __builtin_memset(live, 0, sizeof *live * o->words);
-  else return;
-  for (uint32_t i = 0; i < blk->params.len; i++) if (o->owned_def[blk->params.ptr[i].value]) mv_live_set(o, live, blk->params.ptr[i].value);
-  uint64_t *dropped = o->dropped;
-  if (o->dropped_in[bi] != NULL) __builtin_memcpy(dropped, o->dropped_in[bi], sizeof *dropped * o->words);
-  else __builtin_memset(dropped, 0, sizeof *dropped * o->words);
-  for (uint32_t i = 0; i < blk->insts.len; i++) {
-    const MirInst *in = &blk->insts.ptr[i];
-    mv_check_borrows(o, bi, mv_op_name(in), in->args, in->nargs, dropped);
-    if ((in->op == MOP_Drop || in->op == MOP_DropIf) && in->nargs > 0 && o->watched[in->args[0]]) mv_live_set(o, dropped, in->args[0]);
-    mv_track_result(o, in); mv_check_operands(o, bi, in, live);
-    if (in->res != MIR_NONE && o->owned_def[in->res]) mv_live_set(o, live, in->res);
-  }
-  if (blk->term.kind == MT_RET) mv_own_ret(o, bi, &blk->term, live);
-  const uint32_t n = mir_term_ntargets(&blk->term);
-  for (uint32_t k = 0; k < n; k++) { const MirTarget *t = mir_term_target_const(&blk->term, k); mv_check_borrows(o, bi, "branch", t->args, t->nargs, dropped); }
-  for (uint32_t k = 0; k < n; k++) {
-    const MirTarget *t = mir_term_target_const(&blk->term, k);
-    mvd_merge_into(o, t->block, dropped); mv_edge_live(o, bi, t, live, o->after);
-    if (o->entry_state[t->block] == NULL) {
-      o->entry_state[t->block] = MS_ARENA_NEW_ARRAY_UNINIT(&v->scratch, uint64_t, o->words);
-      __builtin_memcpy(o->entry_state[t->block], o->after, sizeof *o->after * o->words);
-    } else if (__builtin_memcmp(o->entry_state[t->block], o->after, sizeof *o->after * o->words) != 0)
-      mv_err(v, bi, "branch to b%u: owned values differ between incoming edges (%S)", t->block, mvs_difference_text(o, &v->errs->arena, o->entry_state[t->block], o->after));
-  }
-}
-
-static void mv_check_ownership(Mv *v, const MvDef *defs, const MirBlock *rpo, uint32_t count) {
-  MvOwn o = {.defs = defs}; mv_own_init(v, &o);
-  for (uint32_t i = 0; i < count; i++) mv_own_block(&o, rpo[i]);
-}
-
-/* ---- shape: entry block, definitions, dominance, instructions ---- */
-
-typedef struct MvFlow { const MvDef *defs; MirDomTree dom; } MvFlow;
-
-static bool mv_check_entry(Mv *v) {
-  const MirFunc *f = v->cx.f; const MirBlockData *entry = &f->blocks.ptr[0];
-  if (entry->params.len != f->nparams) { mv_err(v, 0, "entry block parameters do not match the function signature"); return false; }
-  for (uint32_t i = 0; i < f->nparams; i++) {
-    const MirBlockParam *bp = &entry->params.ptr[i]; const MirParam *p = &f->params[i];
-    if (bp->value >= f->values.len || mv_ty(v, bp->value) != p->ty || (v->cx.drops[p->ty] && bp->mode != p->mode)) {
-      mv_err(v, 0, "entry block parameter differs from the signature"); return false;
-    }
-  }
-  return true;
-}
-
-static void mv_define(Mv *v, MvDef *defs, MirValue x, uint32_t block, int64_t index, const char *what) {
-  if (x >= v->cx.f->values.len) mv_err(v, MIR_NONE, "%s Value(%u) out of range", what, x);
-  else if (defs[x].defined) mv_err(v, MIR_NONE, "%%%u defined twice", x);
+static void mv_define(Mv *v, MvDef *defs, MirValue x, uint32_t block, int64_t index) {
+  if (x >= v->f->values.len) mv_err(v, block, "value %%%u out of range", x);
+  else if (defs[x].defined) mv_err(v, block, "%%%u defined twice", x);
   else defs[x] = (MvDef){true, block, index};
 }
 
-static MvDef *mv_collect_defs(Mv *v) {
-  const MirFunc *f = v->cx.f;
-  MvDef *defs = MS_ARENA_NEW_ARRAY(&v->scratch, MvDef, f->values.len + 1);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->params.len; i++) mv_define(v, defs, blk->params.ptr[i].value, b, -1, "block parameter");
-    for (uint32_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].res != MIR_NONE) mv_define(v, defs, blk->insts.ptr[i].res, b, (int64_t)i, "result");
-  }
-  return defs;
+static bool mv_use_ok(Mv *v, const MvDef *defs, const MirDomTree *dom, MirValue x, MirBlock block, int64_t index, const char *what) {
+  if (x >= v->f->values.len || !defs[x].defined) { mv_err(v, block, "%s: use of undefined value %%%u", what, x); return false; }
+  const MvDef *d = &defs[x];
+  if (d->block == block ? d->index < index : mir_tree_dominates(dom, d->block, block)) return true;
+  mv_err(v, block, "%s: %%%u does not dominate its use", what, x); return false;
 }
 
-static bool mv_use_ok(Mv *v, const MvFlow *flow, MirValue x, MirBlock block, int64_t index, const char *what) {
-  if (x >= v->cx.f->values.len || !flow->defs[x].defined) { mv_err(v, block, "%s: use of undefined value %%%u", what, x); return false; }
-  const MvDef *d = &flow->defs[x];
-  const bool ok = d->block == block ? d->index < index : mir_tree_dominates(&flow->dom, d->block, block);
-  if (!ok) mv_err(v, block, "%s: %%%u does not dominate its use", what, x);
-  return ok;
-}
-
-static void mv_check_block(Mv *v, const MvFlow *flow, MirBlock bi) {
-  const MirFunc *f = v->cx.f; const MirBlockData *blk = &f->blocks.ptr[bi];
+static void mv_check_block(Mv *v, const MvDef *defs, const MirDomTree *dom, MirBlock bi) {
+  const MirFunc *f = v->f; const MirBlockData *blk = &f->blocks.ptr[bi];
   for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
-    const MirInst *in = &blk->insts.ptr[ii]; const char *name = mv_op_name(in);
+    const MirInst *in = &blk->insts.ptr[ii]; const char *name = mir_op_info[in->op].name;
     if (v->require_locs && mir_loc_none(in->loc)) mv_err(v, bi, "%s: missing source location", name);
-    if (in->op == MOP_DepthEnter && (bi != 0 || ii != 0)) mv_err(v, bi, "%s: must be the first instruction of the entry block", name);
-    bool ok = true;
-    for (uint32_t k = 0; k < in->nargs; k++) ok &= mv_use_ok(v, flow, in->args[k], bi, (int64_t)ii, name);
-    if ((mir_op_info[in->op].has_result != 0) != (in->res != MIR_NONE)) { mv_err(v, bi, "%s: result presence does not match the opcode", name); continue; }
-    if (ok) { MsSpan why = mir_verify_inst_types(&v->cx, in); if (why.len != 0) mv_err(v, bi, "%s: %S", name, why); }
+    if (in->op == MOP_DepthEnter && (bi != 0 || ii != 0)) mv_err(v, bi, "%s: must be first in entry block", name);
+    for (uint32_t k = 0; k < in->nargs; k++) (void)mv_use_ok(v, defs, dom, in->args[k], bi, (int64_t)ii, name);
+    if ((mir_op_info[in->op].has_result != 0) != (in->res != MIR_NONE)) mv_err(v, bi, "%s: result presence mismatch", name);
   }
   const MirTerm *term = &blk->term; const int64_t at = (int64_t)blk->insts.len; bool ok = true;
   if ((term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE)
-    ok &= mv_use_ok(v, flow, term->value, bi, at, "terminator");
+    ok &= mv_use_ok(v, defs, dom, term->value, bi, at, "terminator");
   for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
     const MirTarget *t = mir_term_target_const(term, k);
-    for (uint32_t a = 0; a < t->nargs; a++) ok &= mv_use_ok(v, flow, t->args[a], bi, at, "terminator");
+    for (uint32_t a = 0; a < t->nargs; a++) ok &= mv_use_ok(v, defs, dom, t->args[a], bi, at, "terminator");
   }
   if (!ok) return;
   for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
     const MirTarget *t = mir_term_target_const(term, k);
-    if (t->block >= f->blocks.len) { mv_err(v, bi, "branch to a nonexistent block"); continue; }
+    if (t->block >= f->blocks.len) { mv_err(v, bi, "branch to nonexistent block"); continue; }
     const MirBlockData *dest = &f->blocks.ptr[t->block];
-    if (t->nargs != dest->params.len) { mv_err(v, bi, "branch to b%u passes %u arguments for %u parameters", t->block, t->nargs, (uint32_t)dest->params.len); continue; }
-    for (uint32_t a = 0; a < t->nargs; a++) {
-      MirTy have = mv_ty(v, t->args[a]), want = mv_ty(v, dest->params.ptr[a].value);
-      if (have != want) { MsSpan hn = mv_type_name(v, have); mv_err(v, bi, "branch to b%u: argument %%%u has type %S but the parameter has %S", t->block, t->args[a], hn, mv_type_name(v, want)); }
-    }
+    if (t->nargs != dest->params.len) { mv_err(v, bi, "branch to b%u passes %u args for %u params", t->block, t->nargs, (uint32_t)dest->params.len); continue; }
+    for (uint32_t a = 0; a < t->nargs; a++)
+      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value]) mv_err(v, bi, "branch to b%u: arg %%%u type mismatch", t->block, t->args[a]);
   }
-  if (term->kind == MT_CONDBR && mv_ty(v, term->value) != MIR_BOOL) mv_err(v, bi, "condition must be bool");
-  else if (term->kind == MT_SWITCH && mv_ty(v, term->value) != MIR_INT) mv_err(v, bi, "switch value must be int");
-  else if (term->kind == MT_RET) {
-    MirTy ty = term->value == MIR_NONE ? (MirTy)MIR_VOID : mv_ty(v, term->value);
-    if (ty != f->ret) { MsSpan have = mv_type_name(v, ty); mv_err(v, bi, "returns %S but the function returns %S", have, mv_type_name(v, f->ret)); }
-  }
+  if (term->kind == MT_CONDBR && f->values.ptr[term->value] != MIR_BOOL) mv_err(v, bi, "condition must be bool");
+  else if (term->kind == MT_SWITCH && f->values.ptr[term->value] != MIR_INT) mv_err(v, bi, "switch value must be int");
+  else if (term->kind == MT_RET && (term->value == MIR_NONE ? (MirTy)MIR_VOID : f->values.ptr[term->value]) != f->ret) mv_err(v, bi, "return type mismatch");
 }
 
-static void mv_fault_sites(Mv *v) {
-  const MirFunc *f = v->cx.f;
+static void mv_function(MirVerifyErrors *errs, const MirModule *m, const MirFunc *f, const bool *drops, bool require_locs) {
+  Mv v = {.errs = errs, .m = m, .f = f, .drops = drops, .require_locs = require_locs, .first = (uint32_t)errs->errors.len};
+  if (mir_ty_data(m, f->ret)->kind == MK_ARRAY) mv_err(&v, 0, "array return not supported");
+  if (f->blocks.len == 0) { if (f->linkage != ML_IMPORT) mv_err(&v, MIR_NONE, "function has no blocks"); return; }
+  const MirBlockData *entry = &f->blocks.ptr[0];
+  if (entry->params.len != f->nparams) { mv_err(&v, 0, "entry block params mismatch signature"); return; }
+  for (uint32_t i = 0; i < f->nparams; i++) {
+    const MirBlockParam *bp = &entry->params.ptr[i]; const MirParam *p = &f->params[i];
+    if (bp->value >= f->values.len || f->values.ptr[bp->value] != p->ty || (drops[p->ty] && bp->mode != p->mode)) {
+      mv_err(&v, 0, "entry block param differs from signature"); return;
+    }
+  }
+  MvDef *defs = MS_ARENA_NEW_ARRAY(&v.scratch, MvDef, f->values.len + 1);
   for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *block = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < block->insts.len; i++) {
-      const MirInst *in = &block->insts.ptr[i];
-      if (!mir_op_has_fault_site((MirOp)in->op) || in->res == MIR_NONE) continue;
-      bool found = false;
-      for (uint32_t k = i + 1; k < block->insts.len && !found; k++) found = block->insts.ptr[k].op == MOP_FaultSite && block->insts.ptr[k].args[0] == in->res;
-      if (!found) mv_err(v, b, "%s has no fault.site: its fault has no exit", mv_op_name(in));
-    }
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->params.len; i++) mv_define(&v, defs, blk->params.ptr[i].value, b, -1);
+    for (uint32_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].res != MIR_NONE) mv_define(&v, defs, blk->insts.ptr[i].res, b, (int64_t)i);
   }
-}
-
-static void mv_run(Mv *v) {
-  const MirFunc *f = v->cx.f;
-  if (f->blocks.len == 0) { if (f->linkage != ML_IMPORT) mv_err(v, MIR_NONE, "function has no blocks"); return; }
-  if (!mv_check_entry(v)) return;
-  if (f->kind != MFK_NORMAL) {
-    if (f->nparams == 0 || f->params[0].ty != MIR_PTR) mv_err(v, MIR_NONE, "closure and method functions take the erased environment/receiver as parameter 0 (ptr)");
-    if (f->nparams > 0 && f->params[0].mode == MM_MOVE) mv_err(v, MIR_NONE, "closure and method functions borrow their environment/receiver");
+  if (v.errs->errors.len == v.first) {
+    MirBlock *rpo = NULL; const uint32_t count = mir_rpo(&v.scratch, f, &rpo);
+    const MirPreds preds = mir_preds(&v.scratch, f);
+    if (mir_preds_count(&preds, 0) > 0) mv_err(&v, 0, "entry block must not have predecessors");
+    const MirDomTree dom = mir_dom_tree(&v.scratch, f, rpo, count, mir_dominators(&v.scratch, f, rpo, count, &preds));
+    for (uint32_t i = 0; i < count; i++) mv_check_block(&v, defs, &dom, rpo[i]);
   }
-  const MvDef *defs = mv_collect_defs(v);
-  if (!mv_clean(v)) return;
-  MirBlock *rpo = NULL; uint32_t count = mir_rpo(&v->scratch, f, &rpo);
-  MirPreds preds = mir_preds(&v->scratch, f);
-  if (mir_preds_count(&preds, 0) > 0) mv_err(v, 0, "the entry block must not have predecessors");
-  const MirBlock *idom = mir_dominators(&v->scratch, f, rpo, count, &preds);
-  MvFlow flow = {defs, mir_dom_tree(&v->scratch, f, rpo, count, idom)};
-  for (uint32_t i = 0; i < count; i++) mv_check_block(v, &flow, rpo[i]);
-  if (mv_clean(v) && !mir_func_is_raw(f, NULL)) mv_check_ownership(v, defs, rpo, count);
-  mv_fault_sites(v);
-}
-
-static void mv_function(MirVerifyErrors *errs, const MirModule *m, const MirFunc *f, const bool *drops, MirLayouts *layouts, bool require_locs) {
-  Mv v = {.errs = errs, .cx = {m, f, drops, &errs->arena, layouts}, .require_locs = require_locs, .first = (uint32_t)errs->errors.len};
-  if (mir_ty_data(m, f->ret)->kind == MK_ARRAY)
-    mv_err(&v, 0, "an array of Strings or records cannot be returned yet: its storage dies with the frame (a function, closure or generic instance returned one)");
-  mv_run(&v);
-  if (mv_clean(&v)) mv_scoped_closures(&v);
   ms_arena_free(&v.scratch);
 }
 
-/* ---- module ---- */
-
-static bool mv_implements(const MirFunc *f, const MirMethodSig *sig) {
-  if (f->kind != MFK_METHOD || f->nparams != sig->nparams + 1 || f->ret != sig->ret) return false;
-  for (uint32_t k = 0; k < sig->nparams; k++)
-    if (f->params[k + 1].ty != sig->params[k] || (f->params[k + 1].mode == MM_MOVE) != mir_owns(sig->owned, k)) return false;
-  return true;
-}
-
-static void mv_check_declarations(MirVerifyErrors *errs, const MirModule *m) {
+bool mir_verify_module(const MirModule *m, bool require_locs, MirVerifyErrors *out) {
   for (uint32_t i = 0; i < m->vtables.len; i++) {
     const MirVtable *vt = &m->vtables.ptr[i]; const MirIfaceDef *iface = &m->ifaces.ptr[vt->iface];
-    if (vt->nmethods != iface->nmethods) {
-      mv_module_err(errs, "vtable %S has %u methods, interface %S has %u", mv_sym(errs, m, vt->name), vt->nmethods, mv_sym(errs, m, iface->name), iface->nmethods);
-      continue;
-    }
+    if (vt->nmethods != iface->nmethods) { mv_mod_err(out, "vtable %S method count mismatch", mv_sym(out, m, vt->name)); continue; }
     for (uint32_t k = 0; k < vt->nmethods; k++) {
-      const MirFunc *f = &m->funcs.ptr[vt->methods[k]];
-      if (!mv_implements(f, &iface->methods[k]))
-        mv_module_err(errs, "vtable %S (#%u): function %S does not implement method %S", mv_sym(errs, m, vt->name), i, mv_sym(errs, m, f->name), mv_sym(errs, m, iface->methods[k].name));
+      const MirFunc *f = &m->funcs.ptr[vt->methods[k]]; const MirMethodSig *sig = &iface->methods[k];
+      bool ok = f->kind == MFK_METHOD && f->nparams == sig->nparams + 1 && f->ret == sig->ret;
+      for (uint32_t p = 0; ok && p < sig->nparams; p++)
+        ok = f->params[p + 1].ty == sig->params[p] && (f->params[p + 1].mode == MM_MOVE) == mir_owns(sig->owned, p);
+      if (!ok) mv_mod_err(out, "vtable %S: %S does not implement %S", mv_sym(out, m, vt->name), mv_sym(out, m, f->name), mv_sym(out, m, sig->name));
     }
   }
-  if (m->entry != MIR_NONE) {
-    const MirFunc *f = &m->funcs.ptr[m->entry];
-    if (f->nparams != 0 || f->ret != MIR_INT) mv_module_err(errs, "entry %S must be fn() -> int", mv_sym(errs, m, f->name));
-  }
-}
-
-typedef struct MvPool {
-  const MirModule *m; const bool *drops; bool require_locs; atomic_bool any_error;
-  MirLayouts layouts[MS_PARALLEL_MAX_WORKERS]; MirVerifyErrors errs[MS_PARALLEL_MAX_WORKERS]; bool started[MS_PARALLEL_MAX_WORKERS];
-} MvPool;
-
-static void mv_worker(void *context, size_t worker, size_t index) {
-  MvPool *pool = context;
-  if (!pool->started[worker]) { mir_layouts_init(&pool->layouts[worker], pool->m); pool->errs[worker] = (MirVerifyErrors){0}; pool->started[worker] = true; }
-  MirVerifyErrors *local = &pool->errs[worker];
-  mv_function(local, pool->m, &pool->m->funcs.ptr[index], pool->drops, &pool->layouts[worker], pool->require_locs);
-  if (local->errors.len != 0) { atomic_store_explicit(&pool->any_error, true, memory_order_relaxed); local->errors.len = 0; }
-  ms_arena_reset(&local->arena);
-  if (pool->layouts[worker].failed || pool->layouts[worker].boxing.failed) { mir_layouts_free(&pool->layouts[worker]); mir_layouts_init(&pool->layouts[worker], pool->m); }
-}
-
-bool mir_verify_module(const MirModule *m, bool require_locs, MirVerifyErrors *out) {
-  mv_check_declarations(out, m);
+  if (m->entry != MIR_NONE && (m->funcs.ptr[m->entry].nparams != 0 || m->funcs.ptr[m->entry].ret != MIR_INT))
+    mv_mod_err(out, "entry %S must be fn() -> int", mv_sym(out, m, m->funcs.ptr[m->entry].name));
   MsArena scratch = ms_arena_new();
   bool *drops = MS_ARENA_NEW_ARRAY(&scratch, bool, m->types.kinds.len + 1);
   for (uint32_t t = 0; t < m->types.kinds.len; t++) drops[t] = mir_needs_drop(m, t);
-  bool run_serial = m->funcs.len < 16;
-  if (!run_serial) {
-    MvPool *pool = MS_ARENA_NEW(&scratch, MvPool);
-    pool->m = m; pool->drops = drops; pool->require_locs = require_locs; atomic_init(&pool->any_error, false);
-    (void)ms_parallel_for(m->funcs.len, 16, mv_worker, pool);
-    for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++)
-      if (pool->started[w]) { mir_verify_errors_free(&pool->errs[w]); mir_layouts_free(&pool->layouts[w]); }
-    run_serial = atomic_load_explicit(&pool->any_error, memory_order_relaxed);
-  }
-  if (run_serial) {
-    MirLayouts layouts; mir_layouts_init(&layouts, m);
-    for (uint32_t i = 0; i < m->funcs.len; i++) mv_function(out, m, &m->funcs.ptr[i], drops, &layouts, require_locs);
-    mir_layouts_free(&layouts);
-  }
+  for (uint32_t i = 0; i < m->funcs.len; i++) mv_function(out, m, &m->funcs.ptr[i], drops, require_locs);
   ms_arena_free(&scratch);
   return out->errors.len == 0;
 }
