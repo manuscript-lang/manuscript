@@ -53,12 +53,11 @@ void ms_own_module(MsOwnRun *run, uint32_t m) {
     PASS(TIER_MIXED, ms_own_result_mixed(p, cl, run->written, m));
     PASS(TIER_TAKEN, ms_own_uses_taken(p, m));
   }
-  PASS(TIER_CHANGES, ms_own_changes(p, m));
   PASS(TIER_BORROWS, ms_own_borrows(p, cl, m));
   PASS(TIER_STORES, ms_own_look_stores(p, m));
   if (run->checked_clean) {
     PASS(TIER_MOVES, ms_own_moves(p, cl, run->written[m], m));
-    PASS(TIER_CHANGES, ms_own_held_changes(p, m));
+    PASS(TIER_CHANGES, ms_own_changes(p, m));
     if (p->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(p, cl, m));
     if (p->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(p, cl, m));
   }
@@ -106,12 +105,10 @@ static MsClass compute_class(MsClassifier *c, MsTy ty) {
   case MS_TY_PRIMITIVE: case MS_TY_NATIVE: return ms_ty_is_plain_scalar(t, ty) ? MS_CLASS_COPY : MS_CLASS_MOVE;
   case MS_TY_INVALID: return MS_CLASS_COPY;
   case MS_TY_ALTERNATIVE: {
-    const MsDef *def = ms_defs_get(&c->program->defs, t->rows.ptr[ty].def);
-    const size_t n = ms_ty_arg_count(t, ty), cnt = def->variables.len < n ? def->variables.len : n;
-    for (size_t i = 0; i < def->cases.len; i++) {
+    const MsDef *def = ms_check_def_of(c->program, ty);
+    for (size_t i = 0; def != NULL && i < def->cases.len; i++) {
       for (size_t at = 0; at < def->cases.ptr[i].fields.len; at++) {
-        const MsTy s = ms_ty_subst(t, def->cases.ptr[i].fields.ptr[at].ty, def->variables.ptr, ms_ty_args(t, ty), cnt);
-        if (class_in(c, s) != MS_CLASS_COPY) return MS_CLASS_MOVE;
+        if (class_in(c, ms_check_part_type(c->program, ty, def, def->cases.ptr[i].fields.ptr[at].ty)) != MS_CLASS_COPY) return MS_CLASS_MOVE;
       }
     }
     return MS_CLASS_COPY;
@@ -197,8 +194,12 @@ void ms_own_report_plain_borrows(MsCheckProgram *program, MsClassifier *classes,
     case MS_D_TYPE: mark_params(&m, d->u.type.fields); break;
     case MS_D_ENUM: for (uint32_t k = 0; k < d->u.enumeration.cases.len; k++) mark_params(&m, d->u.enumeration.cases.ptr[k]->fields); break;
     case MS_D_ALIAS: for (uint32_t k = 0; k < d->u.alias.targets.len; k++) mark_type(&m, d->u.alias.targets.ptr[k]); break;
-    case MS_D_INTERFACE: for (uint32_t k = 0; k < d->u.iface.methods.len; k++) { mark_params(&m, d->u.iface.methods.ptr[k]->func.params); mark_type(&m, d->u.iface.methods.ptr[k]->func.result); } break;
-    case MS_D_IMPL: for (uint32_t k = 0; k < d->u.impl.methods.len; k++) { mark_params(&m, d->u.impl.methods.ptr[k]->func.params); mark_type(&m, d->u.impl.methods.ptr[k]->func.result); } break;
+    case MS_D_INTERFACE: case MS_D_IMPL: {
+      MsMethod *const *ptr = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
+      const uint32_t len = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
+      for (uint32_t k = 0; k < len; k++) { mark_params(&m, ptr[k]->func.params); mark_type(&m, ptr[k]->func.result); }
+      break;
+    }
     case MS_D_TEST: break;
     }
   }
@@ -206,11 +207,15 @@ void ms_own_report_plain_borrows(MsCheckProgram *program, MsClassifier *classes,
 
 /* ---- look fields, entry reads & masks ---- */
 
+static const MsDef *type_def_of(const MsCheckProgram *p, MsTy ty) {
+  return ty != MS_TY_NONE && ms_ty_kind(&p->types, ty) == MS_TY_TYPE ? ms_check_def_of(p, ty) : NULL;
+}
+
 static const MsDecl *constructed_decl(const MsCheckProgram *p, const MsCall *call) {
-  if (call->callee.kind != MS_REF_TYPE || call->callee.decl.module >= p->modules.len) return NULL;
-  const MsTyRow *row = ms_ty_row(&p->types, ms_ty_result(&p->types, call->callee_ty));
-  if (row->kind != MS_TY_TYPE || row->def == 0) return NULL;
-  const MsSymbol *sym = &p->symbols.ptr[ms_defs_get(&p->defs, row->def)->symbol];
+  const MsDef *def = call->callee.kind == MS_REF_TYPE && call->callee.decl.module < p->modules.len
+                         ? type_def_of(p, ms_ty_result(&p->types, call->callee_ty)) : NULL;
+  if (def == NULL) return NULL;
+  const MsSymbol *sym = &p->symbols.ptr[def->symbol];
   return sym->decl != NULL && sym->decl->kind == MS_D_TYPE && sym->module == call->callee.decl.module &&
                  sym->decl->id == call->callee.decl.node ? sym->decl : NULL;
 }
@@ -229,26 +234,20 @@ bool ms_own_look_record(const MsCheckProgram *p, MsTy ty) {
 }
 
 bool ms_own_look_carrier(const MsCheckProgram *p, const MsCall *call, uint32_t index) {
-  if (call->callee.kind != MS_REF_TYPE) return false;
-  const MsTyRow *row = ms_ty_row(&p->types, ms_ty_result(&p->types, call->callee_ty));
-  if (row->kind != MS_TY_TYPE || row->def == 0) return false;
-  const MsDef *def = ms_defs_get(&p->defs, row->def);
-  return index < def->fields.len && ms_own_look_record(p, def->fields.ptr[index].ty);
+  const MsDef *def = call->callee.kind == MS_REF_TYPE ? type_def_of(p, ms_ty_result(&p->types, call->callee_ty)) : NULL;
+  return def != NULL && index < def->fields.len && ms_own_look_record(p, def->fields.ptr[index].ty);
 }
 
 bool ms_own_look_member(const MsCheckProgram *p, const MsFacts *facts, const MsExpr *member) {
-  const MsTy rec = ms_facts_type(facts, member->u.member.left->id);
-  const MsTyRow *row = rec == MS_TY_NONE ? NULL : ms_ty_row(&p->types, rec);
-  if (row == NULL || row->kind != MS_TY_TYPE || row->def == 0) return false;
-  const MsDef *def = ms_defs_get(&p->defs, row->def);
-  const MsDecl *d = p->symbols.ptr[def->symbol].decl;
+  const MsDef *def = type_def_of(p, ms_facts_type(facts, member->u.member.left->id));
+  const MsDecl *d = def != NULL ? p->symbols.ptr[def->symbol].decl : NULL;
   for (uint32_t i = 0; d != NULL && d->kind == MS_D_TYPE && i < d->u.type.fields.len && i < def->fields.len; i++) {
     if (def->fields.ptr[i].name == member->u.member.name) return d->u.type.fields.ptr[i]->ty != NULL && d->u.type.fields.ptr[i]->ty->is_ref;
   }
   return false;
 }
 
-MsTy ms_own_read_type(const MsFacts *facts, const MsExpr *expr) {
+static MsTy own_read_type(const MsFacts *facts, const MsExpr *expr) {
   const MsConversion *conv = ms_facts_conversion(facts, expr->id);
   return conv != NULL && conv->kind == MS_CONV_NARROW ? conv->to : ms_facts_type(facts, expr->id);
 }
@@ -289,7 +288,7 @@ bool ms_own_probe_parts(const MsCheckProgram *p, const MsFacts *facts, const MsS
   const MsCall *call = callee != NULL ? ms_facts_call(facts, cond->id) : NULL;
   if (!stmt->u.branch.is_mutable || call == NULL || call->callee.kind != MS_REF_NATIVE || cond->u.call.args.len != 1) return false;
   const MsTyTable *t = &p->types;
-  const MsTy held = ms_own_read_type(facts, callee->u.member.left), res = ms_facts_type(facts, cond->id), kty = ms_facts_type(facts, cond->u.call.args.ptr[0].value->id);
+  const MsTy held = own_read_type(facts, callee->u.member.left), res = ms_facts_type(facts, cond->id), kty = ms_facts_type(facts, cond->u.call.args.ptr[0].value->id);
   if (held == MS_TY_NONE || res == MS_TY_NONE || kty == MS_TY_NONE || !ms_ty_is(t, res, MS_BUILTIN_Nullable) || ms_ty_arg_count(t, res) != 1) return false;
   const MsTy entry = ms_ty_args(t, res)[0];
   const bool ok = (ms_ty_is(t, held, MS_BUILTIN_Map) && ms_ty_arg_count(t, held) == 2 && ms_ty_args(t, held)[0] == kty && ms_ty_args(t, held)[1] == entry) ||
@@ -329,10 +328,6 @@ static const MsMethod *find_method(const MsCheckProgram *p, const MsRef *ref) {
   const MsMethodEntry *e = ms_check_method_at(p, ref->decl.module, ref->decl.node);
   return e != NULL ? e->source : find_iface_method(p, ref);
 }
-const MsFunc *ms_own_operation_func(const MsCheckProgram *p, const MsRef *ref) {
-  const MsMethod *op = find_method(p, ref);
-  return op != NULL ? &op->func : NULL;
-}
 
 static bool has_ref(const MsTypeRef *t) {
   if (t == NULL) return false;
@@ -342,30 +337,32 @@ static bool has_ref(const MsTypeRef *t) {
 }
 static bool ref_written(const MsTypeRef *t) { return t != NULL && (t->is_ref || (t->args.len >= 1 && ref_written(t->args.ptr[0]))); }
 
-static bool declared_borrow_of(const MsCheckProgram *p, const MsCall *call, const MsFunc *decl, uint32_t pos, bool *ans) {
+static DeclaredBorrow declared_borrow_all(const MsCheckProgram *p, const MsCall *call, const MsFunc *decl, uint32_t pos, bool *ans_out) {
   const MsMethod *m = find_method(p, &call->callee);
   const MsMethodEntry *e = m != NULL ? ms_check_method_at(p, call->callee.decl.module, call->callee.decl.node) : NULL;
   const bool rh = m != NULL && (m->holding || (e != NULL && ref_written(decl->result) && ms_own_look_record(p, e->receiver)));
-  bool any = rh || has_ref(decl->result), holds = rh && pos == 0;
+  DeclaredBorrow out = {.holds = rh ? UINT64_C(1) : 0, .any = rh || has_ref(decl->result)};
+  bool ans = rh && pos == 0;
   for (uint32_t i = 0; i < decl->params.len; i++) {
-    if (decl->params.ptr[i]->holding) { any = true; holds = holds || pos == i + (m != NULL ? 1u : 0u); }
+    if (!decl->params.ptr[i]->holding) continue;
+    const uint32_t at = i + (m != NULL ? 1u : 0u);
+    out.any = true;
+    if (at < 64) out.holds |= UINT64_C(1) << at;
+    if (at == pos) ans = true;
   }
-  *ans = holds;
-  return any;
+  if (ans_out != NULL) *ans_out = ans;
+  return out;
 }
 
 static bool declared_borrow(const MsCheckProgram *p, const MsCall *call, const MsFunc *decl, uint32_t pos, bool *ans) {
   struct MsOwnMemo *memo = p->own_memo;
-  if (memo == NULL || call->callee.kind == MS_REF_OPERATION || decl->params.len >= 63) return declared_borrow_of(p, call, decl, pos, ans);
+  if (memo == NULL || call->callee.kind == MS_REF_OPERATION || decl->params.len >= 63) {
+    return declared_borrow_all(p, call, decl, pos, ans).any;
+  }
   const uint64_t key = (uint64_t)call->callee.decl.module << 32 | call->callee.decl.node;
   const DeclaredBorrow *known = declared_borrows_get(&memo->borrows, key);
   if (known == NULL) {
-    DeclaredBorrow found = {0};
-    for (uint32_t at = 0; at <= decl->params.len; at++) {
-      bool h = false;
-      found.any = declared_borrow_of(p, call, decl, at, &h);
-      found.holds |= h ? UINT64_C(1) << at : 0;
-    }
+    const DeclaredBorrow found = declared_borrow_all(p, call, decl, pos, NULL);
     declared_borrows_put(&memo->borrows, key, found);
     known = declared_borrows_get(&memo->borrows, key);
   }
@@ -402,20 +399,20 @@ bool ms_own_result_is_borrowed(const MsCheckProgram *p, uint32_t mod, MsNode nod
   return (ms_own_result_borrow_mask(p, mod, node) & MS_RESULT_BORROWED) != 0;
 }
 
+static const MsSymbol *decl_symbol(const MsCheckProgram *p, uint32_t mod, MsNode node) {
+  if (p->decl_symbols == NULL || mod >= p->decl_modules_len) return NULL;
+  const uint32_t base = p->decl_base[mod];
+  if (node >= p->decl_base[mod + 1] - base) return NULL;
+  const MsSymbolId sid = p->decl_symbols[base + node];
+  return sid != 0 && sid < p->symbols.len ? &p->symbols.ptr[sid] : NULL;
+}
+
 const MsFunc *ms_own_find_func(const MsCheckProgram *p, const MsRef *ref) {
   const MsMethodEntry *e = ms_check_method_at(p, ref->decl.module, ref->decl.node);
   if (e != NULL) return &e->source->func;
-  if (p->decl_symbols != NULL && ref->decl.module < p->decl_modules_len) {
-    const uint32_t base = p->decl_base[ref->decl.module];
-    if (ref->decl.node < p->decl_base[ref->decl.module + 1] - base) {
-      const MsSymbolId sid = p->decl_symbols[base + ref->decl.node];
-      if (sid != 0 && sid < p->symbols.len) {
-        const MsSymbol *sym = &p->symbols.ptr[sid];
-        if (sym->module == ref->decl.module && sym->decl != NULL && sym->decl->kind == MS_D_FN && sym->decl->id == ref->decl.node) {
-          return &sym->decl->u.fn;
-        }
-      }
-    }
+  const MsSymbol *sym = decl_symbol(p, ref->decl.module, ref->decl.node);
+  if (sym != NULL && sym->module == ref->decl.module && sym->decl != NULL && sym->decl->kind == MS_D_FN && sym->decl->id == ref->decl.node) {
+    return &sym->decl->u.fn;
   }
   if (ref->decl.module >= p->modules.len) return NULL;
   const MsMethod *iface = find_iface_method(p, ref);
@@ -429,7 +426,7 @@ MsNativeGet ms_own_native_get(const MsCheckProgram *p, const MsFacts *facts, con
   const MsExpr *callee = call->kind == MS_E_CALL ? call->u.call.callee : NULL;
   if (callee == NULL || ms_facts_call(facts, call->id) == NULL || callee->kind != MS_E_MEMBER ||
       !ms_span_is_text(ms_names_span(p->names, callee->u.member.name), "get")) return MS_NATIVE_GET_NONE;
-  const MsTy held = ms_own_read_type(facts, callee->u.member.left);
+  const MsTy held = own_read_type(facts, callee->u.member.left);
   if (held == MS_TY_NONE) return MS_NATIVE_GET_NONE;
   if (call->u.call.args.len == 1) {
     return ms_ty_is(&p->types, held, MS_BUILTIN_Map) ? MS_NATIVE_GET_MAP : ms_ty_is(&p->types, held, MS_BUILTIN_List) ? MS_NATIVE_GET_LIST : MS_NATIVE_GET_NONE;
@@ -627,6 +624,12 @@ void ms_own_module_callables(const MsModule *tree, unsigned flags, MsOwnCallable
   for (uint32_t i = 0; i < tree->ndecls; i++) (void)ms_own_decl_callables(tree->decls[i], flags, fn, ctx);
 }
 
+void ms_own_walk_module(const MsModule *tree, unsigned flags, MsOwnCallableFn on_call, const MsVisitor *on_decl, void *ctx) {
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (!ms_own_decl_callables(tree->decls[i], flags, on_call, ctx) && on_decl != NULL) ms_walk_decl(on_decl, tree->decls[i]);
+  }
+}
+
 static bool own_literal_index(const MsNames *names, const MsExpr *idx, uint64_t *val) {
   if (idx->kind != MS_E_NUMBER) return false;
   const MsSpan text = ms_names_span(names, idx->u.sym);
@@ -736,11 +739,8 @@ MsPlaceResult ms_own_written_place(const MsCheckProgram *p, MsTy declared, const
 MsPlaceResult ms_own_place_result(const MsCheckProgram *p, uint32_t mod, uint32_t node, const MsFunc *fn) {
   if (fn == NULL || !ms_func_has_body(fn)) return MS_PLACE_NONE;
   const MsMethodEntry *m = ms_check_method_at(p, mod, node);
-  MsTy declared = m != NULL ? m->ty : MS_TY_NONE;
-  if (m == NULL && p->decl_symbols != NULL && mod < p->decl_modules_len && node < p->decl_base[mod + 1] - p->decl_base[mod]) {
-    const MsSymbolId sym = p->decl_symbols[p->decl_base[mod] + node];
-    if (sym != 0 && sym < p->symbols.len) declared = p->symbols.ptr[sym].ty;
-  }
+  const MsSymbol *sym = m == NULL ? decl_symbol(p, mod, node) : NULL;
+  const MsTy declared = m != NULL ? m->ty : sym != NULL ? sym->ty : MS_TY_NONE;
   return ms_own_written_place(p, declared, fn->result);
 }
 
@@ -748,15 +748,11 @@ MsPlaceResult ms_own_call_place(const MsCheckProgram *p, const MsFacts *facts, c
   const MsCall *fact = call != NULL && call->kind == MS_E_CALL ? ms_facts_call(facts, call->id) : NULL;
   if (fact == NULL) return MS_PLACE_NONE;
   if (fact->callee.kind == MS_REF_OPERATION) {
-    const MsFunc *op = ms_own_operation_func(p, &fact->callee);
-    return op != NULL ? ms_own_written_place(p, fact->callee_ty, op->result) : MS_PLACE_NONE;
+    const MsMethod *op = find_method(p, &fact->callee);
+    return op != NULL ? ms_own_written_place(p, fact->callee_ty, op->func.result) : MS_PLACE_NONE;
   }
   if (!ms_own_is_fn_or_method(fact->callee.kind) || fact->callee.decl.module >= p->modules.len) return MS_PLACE_NONE;
   return ms_own_place_result(p, fact->callee.decl.module, fact->callee.decl.node, ms_own_find_func(p, &fact->callee));
-}
-
-bool ms_own_call_is_place(const MsCheckProgram *p, const MsFacts *facts, const MsExpr *call) {
-  return ms_own_call_place(p, facts, call) == MS_PLACE_PART;
 }
 
 typedef struct WholeReturn { const MsFacts *facts; uint32_t ret, params, local, npay, pay_ret; bool same; MsName pay[8]; const MsExpr *recv; } WholeReturn;
@@ -811,18 +807,32 @@ const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *p
   return NULL;
 }
 
-typedef struct LoopSpan { uint32_t from, to; bool found; } LoopSpan;
-static void span_reach(void *ctx, const MsExpr *e) { LoopSpan *s = ctx; if (e->pos.offset > s->to) s->to = e->pos.offset; }
-static void span_reach_stmt(void *ctx, const MsStmt *st) { LoopSpan *s = ctx; if (st->pos.offset > s->to) s->to = st->pos.offset; }
+typedef struct LoopSpan { uint32_t from, to; bool strict, found; } LoopSpan;
+static void span_reach(void *ctx, const MsExpr *e) {
+  LoopSpan *s = ctx;
+  const uint32_t off = s->strict ? e->end.offset : e->pos.offset;
+  if (off > s->to) s->to = off;
+}
+static void span_reach_stmt(void *ctx, const MsStmt *st) {
+  LoopSpan *s = ctx;
+  if (!s->strict && st->pos.offset > s->to) s->to = st->pos.offset;
+}
 static void span_loop(void *ctx, const MsStmt *st) {
   LoopSpan *s = ctx;
-  if (s->found || (st->kind != MS_S_FOR && st->kind != MS_S_WHILE) || st->pos.offset > s->from) return;
-  LoopSpan reach = {0};
-  ms_walk_stmt(&(MsVisitor){.ctx = &reach, .stmt = span_reach_stmt, .expr = span_reach}, st);
-  s->found = reach.to >= s->to;
+  if (s->found || (st->kind != MS_S_FOR && st->kind != MS_S_WHILE)) return;
+  if (s->strict ? st->pos.offset >= s->from : st->pos.offset > s->from) return;
+  LoopSpan reach = {.strict = s->strict};
+  if (s->strict) {
+    const MsStmts b = st->kind == MS_S_WHILE ? st->u.loop.body : st->u.each.body;
+    if (b.len == 0) return;
+    ms_walk_block(&(MsVisitor){.ctx = &reach, .expr = span_reach}, b);
+  } else {
+    ms_walk_stmt(&(MsVisitor){.ctx = &reach, .stmt = span_reach_stmt, .expr = span_reach}, st);
+  }
+  s->found = s->strict ? reach.to > s->to : reach.to >= s->to;
 }
-bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to) {
-  LoopSpan s = {.from = from, .to = to};
+bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to, bool strict) {
+  LoopSpan s = {.from = from, .to = to, .strict = strict};
   ms_walk_block(&(MsVisitor){.ctx = &s, .stmt = span_loop}, body);
   return s.found;
 }

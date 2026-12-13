@@ -363,8 +363,17 @@ static bool reads_list_end(const Closers *p, const MsExpr *call) {
 
 static void cl_visit_stmt(void *ctx, const MsStmt *s) {
   Closers *p = ctx; uint32_t local = 0;
-  if (s->kind == MS_S_BIND && s->u.bind.pattern->kind != MS_P_NAME) {
-    ms_walk_pattern(s->u.bind.pattern, on_pattern_closer, &(PatCloser){p, s->u.bind.is_mutable});
+  if (s->kind == MS_S_BIND) {
+    if (s->u.bind.pattern->kind != MS_P_NAME) { ms_walk_pattern(s->u.bind.pattern, on_pattern_closer, &(PatCloser){p, s->u.bind.is_mutable}); return; }
+    if (!ms_own_is_local(p->facts, s->u.bind.pattern->id, &local)) return;
+    const MsNode node = s->u.bind.pattern->id;
+    const MsNativeGet read = !s->u.bind.is_mutable && s->u.bind.value->kind == MS_E_CALL ? ms_own_native_get(p->program, p->facts, s->u.bind.value) : MS_NATIVE_GET_NONE;
+    if (read == MS_NATIVE_GET_LIST || read == MS_NATIVE_GET_MAP || (!s->u.bind.is_mutable && s->u.bind.value->kind == MS_E_CALL && reads_list_end(p, s->u.bind.value))) return;
+    const size_t before = p->facts->closers.len;
+    add_binding_closer(p, node, local, ms_facts_type(p->facts, node), s->u.bind.is_mutable);
+    if (s->u.bind.is_mutable && p->facts->closers.len == before) {
+      ms_closer_list_push(&p->facts->closers, (MsCloser){.node = node, .ref_kind = MS_REF_LOCAL, .local = local, .flags = MS_CLOSER_DROP | MS_CLOSER_CONSUMES});
+    }
   } else if (s->kind == MS_S_IF && s->u.branch.binding != NULL && s->u.branch.binding->kind == MS_P_NAME && (!s->u.branch.is_mutable || s->u.branch.cond->kind == MS_E_CALL)) {
     const bool lent = !s->u.branch.is_mutable && s->u.branch.cond->kind == MS_E_CALL &&
                       (ms_own_native_get(p->program, p->facts, s->u.branch.cond) != MS_NATIVE_GET_NONE || reads_list_end(p, s->u.branch.cond));
@@ -377,15 +386,6 @@ static void cl_visit_stmt(void *ctx, const MsStmt *s) {
     }
     if (src != MS_TY_NONE && !ms_ty_is(t, src, MS_BUILTIN_List) && !ms_ty_is(t, src, MS_BUILTIN_Set) && !ms_ty_is(t, src, MS_BUILTIN_Map) && ms_ty_kind(t, src) == MS_TY_TYPE) {
       add_closer(p, s->id, MS_REF_LOCAL, local, ms_facts_type(p->facts, s->id));
-    }
-  } else if (s->kind == MS_S_BIND && s->u.bind.pattern->kind == MS_P_NAME && ms_own_is_local(p->facts, s->u.bind.pattern->id, &local)) {
-    const MsNode node = s->u.bind.pattern->id;
-    const MsNativeGet read = !s->u.bind.is_mutable && s->u.bind.value->kind == MS_E_CALL ? ms_own_native_get(p->program, p->facts, s->u.bind.value) : MS_NATIVE_GET_NONE;
-    if (read == MS_NATIVE_GET_LIST || read == MS_NATIVE_GET_MAP || (!s->u.bind.is_mutable && s->u.bind.value->kind == MS_E_CALL && reads_list_end(p, s->u.bind.value))) return;
-    const size_t before = p->facts->closers.len;
-    add_binding_closer(p, node, local, ms_facts_type(p->facts, node), s->u.bind.is_mutable);
-    if (s->u.bind.is_mutable && p->facts->closers.len == before) {
-      ms_closer_list_push(&p->facts->closers, (MsCloser){.node = node, .ref_kind = MS_REF_LOCAL, .local = local, .flags = MS_CLOSER_DROP | MS_CLOSER_CONSUMES});
     }
   }
 }
@@ -436,6 +436,9 @@ static bool keeps_holder(const Closers *p, const MsExpr *call, const MsExpr *v) 
   const MsMethodEntry *e = fact->callee.kind == MS_REF_METHOD ? ms_check_method_at(p->program, fact->callee.decl.module, fact->callee.decl.node) : NULL;
   return e != NULL && e->source->mutating && !e->source->consuming;
 }
+static void flag_if_taken(Closers *p, const MsExpr *call, const MsExpr *v) {
+  if (v != NULL && (!keeps_holder(p, call, v) || (ms_own_is_name(v) && ms_own_is_param(p->facts, v->id, NULL)))) flag_root(p, v, MS_CLOSER_TAKEN);
+}
 
 static void cl_visit_stmt_changes(void *ctx, const MsStmt *s) {
   Closers *p = ctx;
@@ -474,21 +477,21 @@ static void cl_visit_expr(void *ctx, const MsExpr *e) {
         if (w != NULL && ((fact->args[i].flags & MS_PARAM_VAR) != 0 || (i == 0 && me != NULL && me->source->mutating))) flag_root(p, w, MS_CLOSER_MUTATED);
       }
     }
+    const MsExpr *recv = ms_own_call_receiver(e);
+    const MsNativeGet ng = ms_own_native_get(p->program, p->facts, e);
     const MsTy res = ms_facts_type(p->facts, e->id);
-    if (!(ms_facts_use(p->facts, e->id) == MS_USE_MOVE && ms_own_native_get(p->program, p->facts, e) == MS_NATIVE_GET_PAYLOAD) &&
+    if (!(ms_facts_use(p->facts, e->id) == MS_USE_MOVE && ng == MS_NATIVE_GET_PAYLOAD) &&
         res != MS_TY_NONE && (ms_ty_has_variable(&p->program->types, res) || ms_check_holds_resource(p->program, res))) {
       const MsRef *callee = ms_facts_ref(p->facts, e->u.call.callee->id);
       const bool ctor = callee != NULL && (callee->kind == MS_REF_TYPE || callee->kind == MS_REF_CASE);
       for (uint32_t i = 0; i < e->u.call.args.len; i++) {
         const MsExpr *arg = e->u.call.args.ptr[i].value; const MsTy aty = ms_facts_type(p->facts, arg->id);
         if ((ctor && ms_own_is_name(arg)) || (aty != MS_TY_NONE && !ms_ty_has_variable(&p->program->types, aty) && !ms_check_holds_resource(p->program, aty))) continue;
-        if (!keeps_holder(p, e, arg) || (ms_own_is_name(arg) && ms_own_is_param(p->facts, arg->id, NULL))) flag_root(p, arg, MS_CLOSER_TAKEN);
+        flag_if_taken(p, e, arg);
       }
-      const MsExpr *recv = ms_own_call_receiver(e);
-      if (recv != NULL && (!keeps_holder(p, e, recv) || (ms_own_is_name(recv) && ms_own_is_param(p->facts, recv->id, NULL)))) flag_root(p, recv, MS_CLOSER_TAKEN);
+      flag_if_taken(p, e, recv);
     }
-    const MsExpr *recv = e->u.call.args.len == 0 ? ms_own_call_receiver(e) : NULL;
-    if (ms_own_is_last(p->facts, recv) && ms_own_native_get(p->program, p->facts, e) == MS_NATIVE_GET_PAYLOAD) flag_closer(p, ms_facts_ref(p->facts, recv->id), MS_CLOSER_MOVED);
+    if (e->u.call.args.len == 0 && ms_own_is_last(p->facts, recv) && ng == MS_NATIVE_GET_PAYLOAD) flag_closer(p, ms_facts_ref(p->facts, recv->id), MS_CLOSER_MOVED);
   }
   if (e->kind == MS_E_MATCH && ms_own_is_last(p->facts, e->u.match.scrutinee)) {
     const MsTy scrut = ms_facts_type(p->facts, e->u.match.scrutinee->id);
@@ -550,7 +553,7 @@ typedef struct Plain { MsSpan lit; MsPos pos; } Plain;
 MS_LIST_DEFINE(UnCandList, un_cand_list, UnCand)
 MS_LIST_DEFINE(FeedList, feed_list, Feed)
 MS_LIST_DEFINE(PlainList, plain_list, Plain)
-typedef struct Unused { MsCheckProgram *program; uint32_t module; const MsFacts *facts; uint32_t *by_node; UnCandList cands; FeedList feeds; PlainList plains; } Unused;
+typedef struct Unused { MsCheckProgram *program; uint32_t module; const MsFacts *facts; uint32_t *by_node; UnCandList cands; FeedList feeds; PlainList plains; bool check_res; } Unused;
 
 static bool is_case_name(const MsCheckProgram *p, MsName name) {
   for (size_t m = 0; m < p->modules.len; m++) {
@@ -566,11 +569,9 @@ static void un_add(Unused *p, MsNode node, MsName name, MsPos pos) {
   un_cand_list_push(&p->cands, (UnCand){.name = name, .pos = pos});
   p->by_node[node] = (uint32_t)p->cands.len;
 }
-static void un_pattern(Unused *p, const MsPattern *pat, bool check_res) {
-  if (pat == NULL) return;
-  if (pat->kind == MS_P_NAME) { if (!check_res || !ms_check_holds_resource(p->program, ms_facts_type(p->facts, pat->id))) un_add(p, pat->id, pat->u.name, pat->pos); }
-  else if (pat->kind == MS_P_LIST) { for (uint32_t i = 0; i < pat->u.list.len; i++) un_pattern(p, pat->u.list.ptr[i], check_res); }
-  else if (pat->kind == MS_P_TYPE) { for (uint32_t i = 0; i < pat->u.fields.len; i++) un_pattern(p, pat->u.fields.ptr[i].pattern, check_res); }
+static void un_pat_name(void *ctx, const MsPattern *pat) {
+  Unused *p = ctx;
+  if (!p->check_res || !ms_check_holds_resource(p->program, ms_facts_type(p->facts, pat->id))) un_add(p, pat->id, pat->u.name, pat->pos);
 }
 static UnCand *cand_of_ref(Unused *p, const MsRef *ref) {
   if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->decl.module != p->module || ref->decl.node >= p->facts->node_count) return NULL;
@@ -578,8 +579,8 @@ static UnCand *cand_of_ref(Unused *p, const MsRef *ref) {
 }
 static void un_stmt(void *ctx, const MsStmt *s) {
   Unused *p = ctx;
-  if (s->kind == MS_S_BIND) un_pattern(p, s->u.bind.pattern, true);
-  else if (s->kind == MS_S_IF && s->u.branch.binding != NULL && !s->u.branch.is_mutable) un_pattern(p, s->u.branch.binding, false);
+  if (s->kind == MS_S_BIND) { p->check_res = true; ms_walk_pattern(s->u.bind.pattern, un_pat_name, p); }
+  else if (s->kind == MS_S_IF && s->u.branch.binding != NULL && !s->u.branch.is_mutable) { p->check_res = false; ms_walk_pattern(s->u.branch.binding, un_pat_name, p); }
   else if (s->kind == MS_S_ASSIGN && s->u.assign.target == NULL) {
     UnCand *c = cand_of_ref(p, ms_facts_ref(p->facts, s->id));
     if (c != NULL) { feed_list_push(&p->feeds, (Feed){s->u.assign.value->end.offset, c->open_feed}); c->open_feed = (uint32_t)p->feeds.len; }

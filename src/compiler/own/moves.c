@@ -9,14 +9,15 @@
 enum { BK_OTHER = 0, BK_PARAM, BK_OWNED_PARAM, BK_LOOP, BK_SELF };
 typedef struct BindInfo {
   MsName name; MsPos decl; const MsMethod *method;
-  uint32_t lambda_depth; uint8_t kind; bool present, mutable_, is_local;
+  const MsExpr *held, *frozen;
+  uint32_t lambda_depth; uint8_t kind, frozen_kind; bool present, mutable_, is_local;
 } BindInfo;
 
 typedef struct Changes {
-  MsCheckProgram *program; uint32_t module, lambda_depth, nheld;
+  MsCheckProgram *program; uint32_t module, lambda_depth;
   const MsFacts *facts; MsSpan source; BindInfo *binds;
-  const MsExpr *lambda, *closure, **held, **frozen;
-  const BindInfo *captured, *owner; uint8_t *frozen_kind;
+  const MsExpr *lambda, *closure;
+  const BindInfo *captured, *owner; bool pat_mutable;
 } Changes;
 
 static bool refuses_change(const BindInfo *b, bool by_arg) {
@@ -39,21 +40,10 @@ static void record_params(Changes *pass, MsParams params) {
     record_bind(pass, p->id, (BindInfo){.name = p->name, .decl = p->pos, .mutable_ = p->is_mutable, .kind = p->moving ? BK_OWNED_PARAM : BK_PARAM});
   }
 }
-static void note_held_place(void *ctx, const MsStmt *s) {
-  Changes *pass = ctx;
-  if (s->kind != MS_S_BIND || !s->u.bind.is_mutable || s->u.bind.pattern == NULL || s->u.bind.pattern->kind != MS_P_NAME ||
-      s->u.bind.pattern->id > pass->facts->node_count) return;
-  const MsCall *called = s->u.bind.value != NULL && s->u.bind.value->kind == MS_E_CALL ? ms_facts_call(pass->facts, s->u.bind.value->id) : NULL;
-  if (called != NULL && ms_own_fn_returns_ref(&pass->program->types, called->callee_ty) &&
-      ms_own_call_is_place(pass->program, pass->facts, s->u.bind.value) && !ms_own_call_takes_receiver(pass->program, pass->facts, s->u.bind.value)) {
-    pass->held[s->u.bind.pattern->id] = s->u.bind.value; pass->nheld++;
-  }
-}
 static const MsExpr *frozen_owner(Changes *pass, const MsExpr *call) {
   const MsCall *fact = ms_facts_call(pass->facts, call->id);
   for (uint32_t i = 0; fact != NULL && i < fact->arg_count; i++) {
-    bool is_recv = false;
-    const MsExpr *v = ms_own_call_borrows(pass->program, fact, i) ? ms_own_call_arg_expr(call, &fact->args[i], &is_recv) : NULL;
+    const MsExpr *v = ms_own_call_borrows(pass->program, fact, i) ? ms_own_call_arg_expr(call, &fact->args[i], NULL) : NULL;
     if (v == NULL) continue;
     if (v->kind == MS_E_CALL) { const MsExpr *in = frozen_owner(pass, v); if (in != NULL) return in; continue; }
     const MsExpr *root = ms_own_place_root(v, NULL);
@@ -62,14 +52,9 @@ static const MsExpr *frozen_owner(Changes *pass, const MsExpr *call) {
   }
   return NULL;
 }
-static void record_pattern(Changes *pass, const MsPattern *p, bool mutable_) {
-  if (p == NULL) return;
-  if (p->kind == MS_P_NAME) {
-    record_bind(pass, p->id, (BindInfo){.name = p->u.name, .decl = p->pos, .mutable_ = mutable_, .kind = BK_OTHER, .is_local = true});
-    const MsExpr *call = pass->held != NULL && mutable_ && p->id <= pass->facts->node_count ? pass->held[p->id] : NULL;
-    if (call != NULL && (pass->frozen[p->id] = frozen_owner(pass, call)) != NULL) pass->frozen_kind[p->id] = pass->owner->kind;
-  } else if (p->kind == MS_P_LIST) { for (uint32_t i = 0; i < p->u.list.len; i++) record_pattern(pass, p->u.list.ptr[i], mutable_); }
-  else if (p->kind == MS_P_TYPE) { for (uint32_t i = 0; i < p->u.fields.len; i++) record_pattern(pass, p->u.fields.ptr[i].pattern, mutable_); }
+static void record_pat_name(void *ctx, const MsPattern *p) {
+  Changes *pass = ctx;
+  record_bind(pass, p->id, (BindInfo){.name = p->u.name, .decl = p->pos, .mutable_ = pass->pat_mutable, .kind = BK_OTHER, .is_local = true});
 }
 static void report_change(Changes *pass, const MsExpr *place, const MsExpr *root, const BindInfo *b, MsPos at) {
   const size_t start = root->pos.offset < place->pos.offset ? root->pos.offset : place->pos.offset;
@@ -88,16 +73,12 @@ static void changes_check_place(Changes *pass, const MsExpr *place, bool by_arg)
   const MsExpr *root = ms_own_place_root(place, NULL);
   const BindInfo *b = bind_of_expr(pass, root);
   if (b == NULL) return;
-  const MsNode node = ms_facts_ref(pass->facts, root->id)->decl.node;
-  if (pass->held != NULL && (!b->mutable_ || pass->frozen[node] == NULL)) return;
-  const MsExpr *frozen = pass->held != NULL ? pass->frozen[node] : NULL;
-  if (frozen != NULL) {
-    const uint8_t kind = pass->frozen_kind[node];
+  if (b->mutable_ && b->frozen != NULL) {
     MsStrBuild text = ms_strbuild_new();
-    ms_own_appendf(pass->program, &text, "cannot change `%N` in place: it borrows a part of `%N` through `%S`, and ", b->name, frozen->u.sym, ms_own_place_text(pass->source, pass->held[node]));
-    if (kind == BK_SELF) ms_own_appendf(pass->program, &text, "this method does not change its receiver; write `fn var` in its declaration");
-    else if (kind == BK_PARAM) ms_own_appendf(pass->program, &text, "parameter `%N` is not declared var; write `var %N <Type>` in the signature", frozen->u.sym, frozen->u.sym);
-    else ms_own_appendf(pass->program, &text, "`%N` is an immutable binding; declare it `var %N`", frozen->u.sym, frozen->u.sym);
+    ms_own_appendf(pass->program, &text, "cannot change `%N` in place: it borrows a part of `%N` through `%S`, and ", b->name, b->frozen->u.sym, ms_own_place_text(pass->source, b->held));
+    if (b->frozen_kind == BK_SELF) ms_own_appendf(pass->program, &text, "this method does not change its receiver; write `fn var` in its declaration");
+    else if (b->frozen_kind == BK_PARAM) ms_own_appendf(pass->program, &text, "parameter `%N` is not declared var; write `var %N <Type>` in the signature", b->frozen->u.sym, b->frozen->u.sym);
+    else ms_own_appendf(pass->program, &text, "`%N` is an immutable binding; declare it `var %N`", b->frozen->u.sym, b->frozen->u.sym);
     ms_check_report(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 21), ms_strbuild_finish(&text));
     return;
   }
@@ -132,8 +113,20 @@ static void changes_expr(void *ctx, const MsExpr *e) {
 }
 static void changes_stmt(void *ctx, const MsStmt *s) {
   Changes *pass = ctx;
-  if (s->kind == MS_S_BIND) record_pattern(pass, s->u.bind.pattern, s->u.bind.is_mutable);
-  else if (s->kind == MS_S_FOR) record_bind(pass, s->id, (BindInfo){.name = s->u.each.name, .decl = s->pos, .kind = BK_LOOP});
+  if (s->kind == MS_S_BIND) {
+    pass->pat_mutable = s->u.bind.is_mutable;
+    ms_walk_pattern(s->u.bind.pattern, record_pat_name, pass);
+    if (s->u.bind.is_mutable && s->u.bind.pattern != NULL && s->u.bind.pattern->kind == MS_P_NAME &&
+        s->u.bind.pattern->id < pass->facts->node_count && s->u.bind.value != NULL && s->u.bind.value->kind == MS_E_CALL) {
+      const MsCall *called = ms_facts_call(pass->facts, s->u.bind.value->id);
+      if (called != NULL && ms_own_fn_returns_ref(&pass->program->types, called->callee_ty) &&
+          ms_own_call_is_place(pass->program, pass->facts, s->u.bind.value) && !ms_own_call_takes_receiver(pass->program, pass->facts, s->u.bind.value)) {
+        BindInfo *b = &pass->binds[s->u.bind.pattern->id];
+        b->held = s->u.bind.value;
+        if ((b->frozen = frozen_owner(pass, s->u.bind.value)) != NULL) b->frozen_kind = pass->owner->kind;
+      }
+    }
+  } else if (s->kind == MS_S_FOR) record_bind(pass, s->id, (BindInfo){.name = s->u.each.name, .decl = s->pos, .kind = BK_LOOP});
   else if (s->kind == MS_S_ASSIGN && s->u.assign.target != NULL) changes_check_place(pass, s->u.assign.target, false);
 }
 static void changes_callable(void *ctx, const MsOwnCallable *c) {
@@ -146,33 +139,13 @@ static void changes_callable(void *ctx, const MsOwnCallable *c) {
   record_params(pass, c->params);
   ms_walk_callable(&(MsVisitor){.ctx = pass, .stmt = changes_stmt, .expr = changes_expr, .enter_expr = changes_enter_lambda}, c->params, c->body);
 }
-static void run_changes(Changes *pass) {
-  const MsModule *tree = pass->program->modules.ptr[pass->module].tree;
-  pass->binds = ms_alloc_zeroed(((size_t)pass->facts->node_count + 1) * sizeof *pass->binds);
-  for (uint32_t i = 0; i < tree->ndecls; i++) {
-    if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, changes_callable, pass)) {
-      ms_walk_decl(&(MsVisitor){.ctx = pass, .stmt = changes_stmt, .expr = changes_expr, .enter_expr = changes_enter_lambda}, tree->decls[i]);
-    }
-  }
-  ms_free(pass->binds);
-}
 void ms_own_changes(MsCheckProgram *program, uint32_t m) {
   if (program->diagnostics.len != 0) return;
   Changes pass = {.program = program, .module = m, .facts = &program->modules.ptr[m].facts, .source = program->modules.ptr[m].source};
-  run_changes(&pass);
-}
-void ms_own_held_changes(MsCheckProgram *program, uint32_t m) {
-  if (program->diagnostics.len != 0) return;
-  const MsFacts *facts = &program->modules.ptr[m].facts;
-  Changes pass = {.program = program, .module = m, .facts = facts, .source = program->modules.ptr[m].source};
-  const size_t nodes = (size_t)facts->node_count + 1;
-  pass.held = ms_alloc_zeroed(2 * nodes * sizeof *pass.held);
-  pass.frozen = pass.held + nodes;
-  pass.frozen_kind = ms_alloc_zeroed(nodes);
-  const MsModule *tree = program->modules.ptr[m].tree;
-  for (uint32_t i = 0; i < tree->ndecls; i++) ms_walk_decl(&(MsVisitor){.ctx = &pass, .stmt = note_held_place}, tree->decls[i]);
-  if (pass.nheld != 0) run_changes(&pass);
-  ms_free(pass.held); ms_free(pass.frozen_kind);
+  pass.binds = ms_alloc_zeroed(((size_t)pass.facts->node_count + 1) * sizeof *pass.binds);
+  ms_own_walk_module(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, changes_callable,
+                     &(MsVisitor){.ctx = &pass, .stmt = changes_stmt, .expr = changes_expr, .enter_expr = changes_enter_lambda}, &pass);
+  ms_free(pass.binds);
 }
 
 /* ---- moved-value & borrowed-view checks ---- */
@@ -258,6 +231,14 @@ static int64_t cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return x < y ? -1 : x > y;
 }
 
+static void report_later(const Moves *p, MsPos at, MsName sym, MsPos later, const char *head, const char *tail) {
+  MsStrBuild t = ms_strbuild_new();
+  ms_own_appendf(p->program, &t, head, sym, sym);
+  if (later.line != 0) ms_own_appendf(p->program, &t, " at %u:%u", later.line, later.column);
+  ms_own_appendf(p->program, &t, tail, sym);
+  ms_check_report(p->program, p->module, at, MS_CHECK_TYPE, ms_strbuild_finish(&t));
+}
+
 static void check_lambda(const Moves *p, const MsExpr *lam) {
   MsBindIdList caps = ms_bind_captures(p->facts, lam);
   ms_sort((uint8_t *)(void *)caps.ptr, caps.len, sizeof *caps.ptr, cmp_u32, NULL);
@@ -282,33 +263,21 @@ static void check_lambda(const Moves *p, const MsExpr *lam) {
     } else if (!copy && (ms_bind_id_list_contains(&p->outer, scan.binding) || (flag_has(p, scan.binding, BF_BORROWED | BF_PLAINPARAM) && ms_ty_kind(&p->program->types, ty) != MS_TY_FUNCTION))) {
       ms_own_reportf(p->program, p->module, lam->pos, MS_CHECK_TYPE, "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`", sym);
     } else if (again && copy && flag_has(p, scan.binding, BF_VAR)) {
-      const MsPos later = spot_of(p, use->next).pos;
-      MsStrBuild t = ms_strbuild_new();
-      ms_own_appendf(p->program, &t, "this closure outlives the statement but captures the `var` `%N`, which is used again", sym);
-      if (later.line != 0) ms_own_appendf(p->program, &t, " at %u:%u", later.line, later.column);
-      ms_own_appendf(p->program, &t, "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := %N` before the closure and capture `snapshot`", sym);
-      ms_check_report(p->program, p->module, lam->pos, MS_CHECK_TYPE, ms_strbuild_finish(&t));
+      report_later(p, lam->pos, sym, spot_of(p, use->next).pos, "this closure outlives the statement but captures the `var` `%N`, which is used again",
+                   "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := %N` before the closure and capture `snapshot`");
     } else if (again && !copy && ms_ty_kind(&p->program->types, ty) == MS_TY_FUNCTION) {
       p->facts->uses[scan.use->id] = MS_USE_CLONE;
     } else if (again && !copy) {
-      const MsPos later = spot_of(p, use->next).pos;
-      MsStrBuild t = ms_strbuild_new();
-      ms_own_appendf(p->program, &t, "this closure outlives the statement, so it takes `%N` with it, but `%N` is used again", sym, sym);
-      if (later.line != 0) ms_own_appendf(p->program, &t, " at %u:%u", later.line, later.column);
-      ms_own_appendf(p->program, &t, "; move it at its last use, or keep the closure local so it borrows");
-      ms_check_report(p->program, p->module, lam->pos, MS_CHECK_TYPE, ms_strbuild_finish(&t));
+      report_later(p, lam->pos, sym, spot_of(p, use->next).pos, "this closure outlives the statement, so it takes `%N` with it, but `%N` is used again",
+                   "; move it at its last use, or keep the closure local so it borrows");
     }
   }
   ms_bind_id_list_free(&caps);
 }
 
-static bool copy_is_written(Moves *p, MsTy ty) {
+static bool owns_copy(Moves *p, MsTy ty, bool skip_native) {
   const MsTyKind k = ms_ty_kind(&p->program->types, ty);
-  return k != MS_TY_FUNCTION && k != MS_TY_CONTRACT && k != MS_TY_NATIVE && ms_class_of(p->classes, ty) != MS_CLASS_COPY;
-}
-static bool name_would_copy(Moves *p, MsTy ty) {
-  const MsTyKind k = ms_ty_kind(&p->program->types, ty);
-  return k != MS_TY_FUNCTION && k != MS_TY_CONTRACT && ms_class_of(p->classes, ty) != MS_CLASS_COPY;
+  return k != MS_TY_FUNCTION && k != MS_TY_CONTRACT && (!skip_native || k != MS_TY_NATIVE) && ms_class_of(p->classes, ty) != MS_CLASS_COPY;
 }
 static bool variable_may_own(Moves *p, MsTy ty) {
   const MsTyList bounds = ms_ty_variable(&p->program->types, ty)->bounds;
@@ -316,7 +285,7 @@ static bool variable_may_own(Moves *p, MsTy ty) {
     const MsTy set = bounds.ptr[i];
     if (!ms_ty_is(&p->program->types, set, MS_BUILTIN_TypeSet)) continue;
     bool owns = false;
-    for (size_t m = 0; m < ms_ty_arg_count(&p->program->types, set); m++) owns = owns || copy_is_written(p, ms_ty_args(&p->program->types, set)[m]);
+    for (size_t m = 0; m < ms_ty_arg_count(&p->program->types, set); m++) owns = owns || owns_copy(p, ms_ty_args(&p->program->types, set)[m], true);
     if (!owns) return false;
   }
   return true;
@@ -333,7 +302,7 @@ static void check_handed_on(Moves *p, const MsExpr *value, bool any_data) {
       (view || (any_data && !p->instance && flag_has(p, b, BF_PLAINPARAM))) && concrete != MS_TY_NONE &&
       (ms_check_holds_resource(p->program, concrete) ||
        ((any_data || (view && !p->ref_result)) && !p->instance && !ms_ty_has_variable(&p->program->types, concrete) &&
-        (name_would_copy(p, concrete) || (ms_ty_kind(&p->program->types, concrete) == MS_TY_CONTRACT && (any_data || !p->hold_result)))) ||
+        (owns_copy(p, concrete, false) || (ms_ty_kind(&p->program->types, concrete) == MS_TY_CONTRACT && (any_data || !p->hold_result)))) ||
        (any_data && !p->instance && ms_ty_kind(&p->program->types, concrete) == MS_TY_VARIABLE && view && variable_may_own(p, concrete)))) {
     report_borrowed(p, value);
   }
@@ -350,7 +319,7 @@ static void check_place_handed_on(Moves *p, const MsExpr *v) {
   const MsExpr *root = ms_own_place_root(v, &el);
   if (!ms_own_is_name(root) || !ms_bind_of(p->facts, root->id, &b)) return;
   const MsTy ty = ms_facts_type(p->facts, v->id);
-  if (ty == MS_TY_NONE || !(ms_ty_kind(&p->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(p, ty) : copy_is_written(p, ty)) ||
+  if (ty == MS_TY_NONE || !(ms_ty_kind(&p->program->types, ty) == MS_TY_VARIABLE ? variable_may_own(p, ty) : owns_copy(p, ty, true)) ||
       (ms_ty_has_variable(&p->program->types, ty) && !flag_has(p, b, BF_PLAINPARAM | BF_BORROWED))) return;
   const bool looks = v->kind == MS_E_MEMBER && ms_own_look_member(p->program, p->facts, v);
   const bool arr = ms_check_owned_array(p->program, ty);
@@ -406,7 +375,7 @@ static void note_var_borrow(Moves *p, const MsStmt *s) {
   if (!part && !flag_has(p, b, BF_VARPARAM | BF_PLAINPARAM)) return;
   MsStrBuild t = ms_strbuild_new();
   ms_own_appendf(p->program, &t, "`var %N` cannot take `%S`%s, and a `var` is a value of its own; ", s->u.bind.pattern->u.name, place, part ? ": it is borrowed" : ": the caller keeps it");
-  if (!copy_is_written(p, ty)) ms_own_appendf(p->program, &t, "it has no `.clone()`, so use `%S` in place%s", place, part ? "" : ", or take it with a `move` parameter");
+  if (!owns_copy(p, ty, true)) ms_own_appendf(p->program, &t, "it has no `.clone()`, so use `%S` in place%s", place, part ? "" : ", or take it with a `move` parameter");
   else ms_own_appendf(p->program, &t, "use `%S` in place%s%S%s", place, part ? "" : ", change it in place through `", part ? ms_span_of_text("") : ms_names_span(p->program->names, root->u.sym), part ? "" : "`");
   ms_check_report(p->program, p->module, v->pos, MS_CHECK_TYPE, ms_strbuild_finish(&t));
 }

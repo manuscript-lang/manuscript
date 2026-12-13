@@ -123,12 +123,8 @@ static void relay_callable(void *ctx, const MsOwnCallable *c) {
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t m) {
   if (m >= program->user_modules || !ms_check_is_user_module(program, m)) return;
   Relays p = {.program = program, .classes = classes, .module = m, .facts = &program->modules.ptr[m].facts};
-  const MsModule *tree = program->modules.ptr[m].tree;
-  for (uint32_t i = 0; i < tree->ndecls; i++) {
-    if (!ms_own_decl_callables(tree->decls[i], MS_OWN_CALL_TESTS, relay_callable, &p)) {
-      ms_walk_decl(&(MsVisitor){.ctx = &p, .expr = relay_visit_expr, .stmt = relay_visit_stmt}, tree->decls[i]);
-    }
-  }
+  ms_own_walk_module(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, relay_callable,
+                     &(MsVisitor){.ctx = &p, .expr = relay_visit_expr, .stmt = relay_visit_stmt}, &p);
   ms_bind_id_list_free(&p.views);
 }
 
@@ -378,12 +374,7 @@ static void ov_visit_expr(void *ctx, const MsExpr *call) {
   Overlaps *p = ctx; const MsCall *fact = ms_facts_call(p->facts, call->id);
   if (fact == NULL || fact->constructor) return;
   const MsExpr *callee = call->u.call.callee; OperandList ops = {0};
-  if (callee->kind == MS_E_MEMBER) {
-    for (uint32_t i = 0; i < fact->arg_count; i++) {
-      bool is_recv = false; const MsExpr *recv = ms_own_call_arg_expr(call, &fact->args[i], &is_recv);
-      if (is_recv && recv != NULL) held_of(p, recv, receiver_mode(p, call, &fact->args[i]), &add_operand(&ops, OP_RECEIVER, recv)->held);
-    }
-  } else if (ms_own_is_name(callee)) {
+  if (ms_own_is_name(callee)) {
     uint32_t b = 0; MsOwnPlace pl;
     if (ms_bind_of(p->facts, callee->id, &b) && ms_own_place_of(p->facts, p->program->names, callee, true, &pl)) {
       Operand *op = add_operand(&ops, OP_CALLEE, callee); held_list_push(&op->held, (Held){pl, false}); (void)callable_held(p, callee, &op->held, 0);
@@ -393,7 +384,11 @@ static void ov_visit_expr(void *ctx, const MsExpr *call) {
   bool first_arg = true;
   for (uint32_t i = 0; i < fact->arg_count; i++) {
     bool is_recv = false; const MsExpr *v = ms_own_call_arg_expr(call, &fact->args[i], &is_recv);
-    if (v == NULL || is_recv) continue;
+    if (v == NULL) continue;
+    if (is_recv) {
+      if (callee->kind == MS_E_MEMBER) held_of(p, v, receiver_mode(p, call, &fact->args[i]), &add_operand(&ops, OP_RECEIVER, v)->held);
+      continue;
+    }
     Operand *op = add_operand(&ops, OP_ARGUMENT, v);
     if (!callable_held(p, v, &op->held, 0)) { held_of(p, v, mode_of_flags(fact->args[i].flags), &op->held); if (store && first_arg) held_of(p, v, MODE_BORROW, &op->held); }
     first_arg = false;

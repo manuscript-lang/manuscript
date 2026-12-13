@@ -175,23 +175,11 @@ static void note_last_read(void *ctx, const MsExpr *e) {
   LastRead *s = ctx; uint32_t local = 0;
   if (ms_own_is_name(e) && ms_own_is_local(s->p->facts, e->id, &local) && local == s->local && ms_expr_start(e).offset >= s->last) s->last = ms_expr_start(e).offset;
 }
-static void note_extent(void *ctx, const MsExpr *e) { uint32_t *end = ctx; if (e->end.offset > *end) *end = e->end.offset; }
-typedef struct Enclosing { uint32_t at; bool inside; } Enclosing;
-static void note_enclosing(void *ctx, const MsStmt *st) {
-  Enclosing *s = ctx;
-  const MsStmts body = st->kind == MS_S_WHILE ? st->u.loop.body : st->kind == MS_S_FOR ? st->u.each.body : (MsStmts){0};
-  if (s->inside || body.len == 0 || st->pos.offset >= s->at) return;
-  uint32_t end = 0; ms_walk_block(&(MsVisitor){.ctx = &end, .expr = note_extent}, body);
-  s->inside = end > s->at;
-}
 static bool last_use_outside_loops(const Uses *p, MsParams params, MsStmts body, const MsStmt *loop, const MsExpr *iter) {
   uint32_t local = 0; (void)ms_own_is_local(p->facts, iter->id, &local);
   LastRead reads = {.p = p, .local = local};
   ms_walk_callable(&(MsVisitor){.ctx = &reads, .expr = note_last_read}, params, body);
-  if (reads.last != ms_expr_start(iter).offset) return false;
-  Enclosing enc = {.at = loop->pos.offset};
-  ms_walk_callable(&(MsVisitor){.ctx = &enc, .stmt = note_enclosing}, params, body);
-  return !enc.inside;
+  return reads.last == ms_expr_start(iter).offset && !ms_own_loop_holds(body, loop->pos.offset, loop->pos.offset, true);
 }
 
 static bool hands_payload_on(const Uses *p, const MsStmt *s) {
@@ -217,8 +205,7 @@ static bool borrows_var_field(const Uses *p, const MsStmt *s) {
   }
   uint32_t b = 0;
   return ms_own_is_name(at) && ms_bind_of(p->facts, at->id, &b) && ms_bind_id_list_contains(&p->vars, b) &&
-         ms_class_owns_memory(p->facts, p->classes, v) && !ms_own_is_copy_expr(p->classes, p->facts, v) &&
-         !ms_check_holds_resource(p->program, ms_facts_type(p->facts, v->id));
+         !ms_own_is_copy_expr(p->classes, p->facts, v) && !ms_check_holds_resource(p->program, ms_facts_type(p->facts, v->id));
 }
 
 static void visit_stmt(void *ctx, const MsStmt *s) {
@@ -252,8 +239,7 @@ static bool same_place(const Uses *p, const MsExpr *a, const MsExpr *b) {
     const MsRef *l = ms_facts_ref(p->facts, a->id), *r = ms_facts_ref(p->facts, b->id);
     return l != NULL && r != NULL && l->kind == r->kind && l->local == r->local;
   }
-  return a->kind == MS_E_MEMBER && ms_span_equal(ms_names_span(p->names, a->u.member.name), ms_names_span(p->names, b->u.member.name)) &&
-         same_place(p, a->u.member.left, b->u.member.left);
+  return a->kind == MS_E_MEMBER && a->u.member.name == b->u.member.name && same_place(p, a->u.member.left, b->u.member.left);
 }
 static uint32_t swap_key(const MsRef *ref) {
   if (ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) return UINT32_MAX;
@@ -322,14 +308,13 @@ static void consume_scrutinees(void *ctx, const MsExpr *e) {
   for (uint32_t arm = 0; arm < e->u.match.arms.len; arm++) {
     const MsArm *one = e->u.match.arms.ptr[arm]; const MsRef *bound = ms_facts_ref(p->facts, one->id);
     for (uint32_t at = 0; bound != NULL && bound->kind == MS_REF_CASE && at < one->bindings.len; at++) {
-      if (ms_bind_id_list_contains(&p->moved, bound->local + at)) set_use(p, e->u.match.scrutinee->id, MS_USE_MOVE);
+      if (ms_bind_id_list_contains(&p->moved, bound->local + at)) {
+        set_use(p, e->u.match.scrutinee->id, MS_USE_MOVE);
+        uint32_t sl = 0;
+        if (ms_own_is_local(p->facts, e->u.match.scrutinee->id, &sl)) ms_bind_id_list_push(&p->moved, sl);
+      }
     }
   }
-}
-typedef struct Moved { const Uses *p; uint32_t local; bool found; } Moved;
-static void find_moved_loop_name(void *ctx, const MsExpr *e) {
-  Moved *m = ctx; uint32_t local = 0;
-  m->found = m->found || (ms_own_is_name(e) && ms_own_is_local(m->p->facts, e->id, &local) && local == m->local && m->p->facts->uses[e->id] == MS_USE_MOVE);
 }
 static bool consume_enter_stmt(void *ctx, const MsStmt *s) {
   if (s->kind != MS_S_FOR) return false;
@@ -341,11 +326,12 @@ static bool consume_enter_stmt(void *ctx, const MsStmt *s) {
   const MsTy list = ms_facts_type(p->facts, iter->id);
   if (list == MS_TY_NONE || !ms_ty_is(&p->program->types, list, MS_BUILTIN_List) || ms_ty_arg_count(&p->program->types, list) != 1 ||
       ms_class_of(p->classes, ms_ty_args(&p->program->types, list)[0]) == MS_CLASS_COPY) return true;
-  Moved moved = {.p = p, .local = local};
-  ms_walk_block(&(MsVisitor){.ctx = &moved, .expr = find_moved_loop_name}, s->u.each.body);
   const bool res = ms_check_holds_resource(p->program, ms_ty_args(&p->program->types, list)[0]);
-  if ((moved.found && (res || ms_own_is_local(p->facts, iter->id, NULL))) || (res && last_use_outside_loops(p, p->params, p->body, s, iter))) {
+  if ((ms_bind_id_list_contains(&p->moved, local) && (res || ms_own_is_local(p->facts, iter->id, NULL))) ||
+      (res && last_use_outside_loops(p, p->params, p->body, s, iter))) {
     set_use(p, iter->id, MS_USE_MOVE);
+    uint32_t il = 0;
+    if (ms_own_is_local(p->facts, iter->id, &il)) ms_bind_id_list_push(&p->moved, il);
   }
   return true;
 }
