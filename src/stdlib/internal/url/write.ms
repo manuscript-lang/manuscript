@@ -15,14 +15,14 @@ import (
 fn join_host_port(url &Url) Bytes {
 	host := url.host.to_bytes()
 	var joined = if host.index_of_byte(b':', 0) != null {
-		"[".to_bytes().concat(host).concat("]".to_bytes())
+		"[".view_bytes().concat(host).concat("]".view_bytes())
 	} else {
 		host
 	}
 	port := url.port
 	if port == null { return joined }
 
-	return joined.concat(":".to_bytes()).concat(port.to_string().to_bytes())
+	return joined.concat(":".view_bytes()).concat(port.to_string().view_bytes())
 }
 
 // Whether a path can follow `host`: without a host it has to be empty or start with
@@ -207,7 +207,7 @@ export fn write_url(url &Url) Bytes? {
 	if joined.is_empty() and decoded.is_empty() and not url.omit_host {
 		at UInt := url.scheme.length() + 1
 		return sub(text, 0, at).concat(
-			"//".to_bytes()
+			"//".view_bytes()
 		).concat(sub(text, at, text.length()))
 	}
 

@@ -35,7 +35,7 @@ fn copies(ir &String) Int {
 // when it is over budget or does not build.
 fn over_budget(ms, root, program &String, allowed Int) Bool {
 	out := run(
-		ms.clone(), ["build", "--emit", "ir", f"{root}/{program}", "--opt"],
+		ms, ["build", "--emit", "ir", f"{root}/{program}", "--opt"],
 		RunOptions(timeout: seconds(120))
 	).wait().get()
 
@@ -60,7 +60,7 @@ fn over_budget(ms, root, program &String, allowed Int) Bool {
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	budget := (
 		read_file(f"{root}/tools/memcpy-budget.txt").wait().get().decode_utf8() or ""
 	)

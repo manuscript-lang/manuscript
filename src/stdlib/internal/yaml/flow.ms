@@ -212,7 +212,7 @@ fn flow_scalar[V Clonable, B Build[V]](
 	leaf := flow_leaf(p, flow, c, props.is_key, pair)?
 	run.empty_key = c == 58 or (run.explicit_pair and (c == 44 or c == 93))
 	flow.force_string = false
-	for anchor in props.written.reversed() { define_anchor(p, anchor, leaf.clone()) }
+	for anchor in props.written.reversed() { define_anchor(p, anchor, leaf) }
 	run.phase = FlowPhase.Hand
 	return ok(leaf)
 }
@@ -446,7 +446,7 @@ fn flow_close[V Clonable, B Build[V]](
 	frame := run.frames.pop() or FlowFrame[V]()
 	anchors := frame.anchors.clone()
 	done := frame_value(p, frame)
-	for anchor in anchors.reversed() { define_anchor(p, anchor, done.clone()) }
+	for anchor in anchors.reversed() { define_anchor(p, anchor, done) }
 	run.empty_key = false
 	run.phase = FlowPhase.Hand
 	return done
@@ -572,7 +572,7 @@ fn block_value[V Clonable, B Build[V]](
 ) V! {
 	props := node_props(p.ctx, text, slot.column)?
 	result := node_content(p, props, slot)?
-	if props.anchor != "" { define_anchor(p, props.anchor, result.clone()) }
+	if props.anchor != "" { define_anchor(p, props.anchor, result) }
 	return ok(result)
 }
 

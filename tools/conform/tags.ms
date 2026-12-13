@@ -66,7 +66,7 @@ export fn imports_of(text &String) List[String] {
 
 		rest = rest.slice(at + 6, rest.length()).clone()
 
-		name := module_after(rest.clone())
+		name := module_after(rest)
 		if is_module_name(name) and not found.contains(name) {
 			found.append(name.clone())
 		}

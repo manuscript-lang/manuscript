@@ -361,7 +361,7 @@ export fn command[T Data](
 // Builds `T` from the JSON literals of the supplied values.
 fn decode[T Data](matches &Matches) T! {
 	var members = matches.fields.entries().map(
-		entry => (stringify(entry.key.clone()).get() + ":" + entry.value)
+		entry => (stringify(entry.key).get() + ":" + entry.value)
 	)
 	parsed := parse[T]("{" + members.join(",") + "}")
 	return parsed.map_error(

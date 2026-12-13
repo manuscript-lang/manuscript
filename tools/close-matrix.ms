@@ -199,7 +199,7 @@ fn count(lines &List[String], prefix &String) Map[String, Int] {
 		if not line.starts_with(prefix) { continue }
 
 		key := line.trim()
-		counts.add(key.clone(), counts.get_or(key.clone(), 0) + 1)
+		counts.add(key.clone(), counts.get_or(key, 0) + 1)
 	}
 
 	return counts
@@ -241,7 +241,7 @@ fn closed_once(lines &List[String]) Bool {
 
 	return made.keys().all(
 		key => (
-			made.get_or(key.clone(), 0) == closed.get_or(
+			made.get_or(key, 0) == closed.get_or(
 				f"closed-{key.slice(5, key.length())}", 0
 			)
 		)
@@ -251,7 +251,7 @@ fn closed_once(lines &List[String]) Bool {
 // The tally of the accepted program run in one build type.
 fn build_tally(ms, name, file, build &String) Tally {
 	var tally = Tally(1, 0, 0, [])
-	ran := run(ms.clone(), ["run", file.clone(), "--build-type", build.clone()]).wait()
+	ran := run(ms, ["run", file.clone(), "--build-type", build.clone()]).wait()
 
 	if ran.is_error() {
 		tally.failures += 1
@@ -277,13 +277,13 @@ fn build_tally(ms, name, file, build &String) Tally {
 
 	lines := (child.stdout.decode_utf8() or "").split("\n").map(line => line.clone())
 
-	if not closed_once(lines.clone()) {
+	if not closed_once(lines) {
 		tally.failures += 1
 		(
 			tally
 			.lines
 			.append(
-				f"ownership: {name} ({build}) made {count(lines.clone(), "made-").length()} ids and closed {count(lines, "closed-").length()}; each resource must close once ({file})\n"
+				f"ownership: {name} ({build}) made {count(lines, "made-").length()} ids and closed {count(lines, "closed-").length()}; each resource must close once ({file})\n"
 			)
 		)
 	}
@@ -304,9 +304,9 @@ fn add(var tally &Tally, other &Tally) Void {
 fn verify(ms, scratch &String, cell &Cell, show Bool, filter &String) Tally {
 	name := cell.name.clone()
 	file := f"{scratch}/{name}.ms"
-	void write_file(file, program(cell.shape.clone(), cell.construct.clone())).wait().get()
+	void write_file(file, program(cell.shape, cell.construct)).wait().get()
 
-	verdict := run(ms.clone(), ["check", "--only", "types", file.clone()]).wait()
+	verdict := run(ms, ["check", "--only", "types", file.clone()]).wait()
 
 	if verdict.is_error() or verdict.get().exit_code != 0 {
 		why := if verdict.is_ok() { verdict.get().stderr.decode_utf8() or "" } else { "" }
@@ -347,10 +347,10 @@ fn main() Int {
 	// Each combination compiles and links two programs, so the matrix is bound by the
 	// build, not by this loop: run as many at a time as there are cores.
 	scratch_path := scratch.path()
-	cells := cells_of(filter.clone())
+	cells := cells_of(filter)
 	tallies := map_concurrent(
 		cells, system_info().cpu_count,
-		cell => verify(ms.clone(), scratch_path.clone(), cell, show, filter.clone())
+		cell => verify(ms, scratch_path, cell, show, filter)
 	).get()
 	var total = Tally(0, 0, 0, [])
 	for tally in tallies { add(total, tally) }

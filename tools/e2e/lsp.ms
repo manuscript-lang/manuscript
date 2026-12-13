@@ -18,9 +18,9 @@ import (
 )
 
 fn find_stdlib_file(stdlib, name, token &String) String! {
-	var matches = glob(stdlib.clone(), GlobOptions(patterns: ["**/*.ms"])).get_or(
-		[]
-	).map(e => f"{stdlib}/{e.path}").filter(p => p.ends_with(f"/{name}"))
+	var matches = glob(stdlib, GlobOptions(patterns: ["**/*.ms"])).get_or([]).map(
+		e => f"{stdlib}/{e.path}"
+	).filter(p => p.ends_with(f"/{name}"))
 	matches.sort()
 	if matches.is_empty() {
 		return error(Error(f"LspSession: no standard-library file {name} for {token}"))
@@ -107,7 +107,7 @@ fn build_lsp_input(root, case_src, case_root, root_uri &String) String! {
 
 		resolved := resolve_lines(root, raw_line)?
 		msg := resolved.replace("$ROOT_URI", root_uri).replace("$ROOT", case_root)
-		input += f"Content-Length: {msg.to_bytes().length()}\r\n\r\n{msg}"
+		input += f"Content-Length: {msg.view_bytes().length()}\r\n\r\n{msg}"
 	}
 
 	return ok(input)
@@ -187,7 +187,7 @@ fn exec_lsp(ms, work &String, env_map &Map[String, String], input &String) Strin
 		return error(Error(f"ms lsp exited with {out.exit_code}: {err}"))
 	}
 
-	return ok(normalize_lf((out.stdout.decode_utf8() or "").clone()))
+	return ok(normalize_lf((out.stdout.decode_utf8() or "")))
 }
 
 export fn run_lsp_case(

@@ -173,21 +173,21 @@ fn matched(ms &String, group &List[Fixture], build_type &String) List[String] {
 	var args = ["test"]
 
 	for fx in group {
-		materialize(fx, work.clone())
+		materialize(fx, work)
 		args.append(fx.entry.clone())
 	}
 
 	args.extend(["--json", "--build-type", build_type.clone()])
 
-	out := invoke(ms, group[0], args, work.clone(), "".to_bytes())
-	report := read_report(out, work.clone())
+	out := invoke(ms, group[0], args, work, "".view_bytes())
+	report := read_report(out, work)
 	var ids = List[String]()
 	if out.code != 0 or out.stderr != "" or report.get("unparsable_json") != null {
 		return ids
 	}
 
 	for fx in group {
-		cut := slice(report, fx.entry.clone())
+		cut := slice(report, fx.entry)
 		if cut == null { continue }
 
 		if matches(fx, observation(cut)) {
@@ -203,7 +203,7 @@ export fn proven(ms &String, chunk &List[Fixture], build_type &String) List[Stri
 	var directories = Map[String, List[Fixture]]()
 
 	for fx in chunk {
-		if not batchable(fx.clone()) { continue }
+		if not batchable(fx) { continue }
 
 		key := fx.path.slice(0, parent_length(fx.path))
 		var group = (directories.get(key) or List[Fixture]()).clone()
@@ -218,9 +218,7 @@ export fn proven(ms &String, chunk &List[Fixture], build_type &String) List[Stri
 
 		while at < entry.value.length() {
 			end := (at + size).min(entry.value.length())
-			ids.extend(matched(
-				ms.clone(), entry.value.slice(at, end).get().clone(), build_type.clone()
-			))
+			ids.extend(matched(ms, entry.value.slice(at, end).get(), build_type))
 			at = end
 		}
 	}

@@ -76,11 +76,11 @@ fn discover_files(dir &String) List[String] {
 	var files = List[String]()
 	var seen = Set[String]()
 
-	for f in glob(dir.clone(), GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
+	for f in glob(dir, GlobOptions(patterns: ["**/*.ms"])).get_or([]) {
 		path := f"{dir}/{f.path}"
 		if seen.contains(path) { continue }
 
-		raw_bytes := read_file(path.clone()).wait()
+		raw_bytes := read_file(path).wait()
 		if raw_bytes.is_error() { continue }
 
 		source := raw_bytes.get().decode_utf8() or ""
@@ -133,8 +133,7 @@ fn absolute_path(root, f &String) String {
 // The lines for a file with tests: the leaking tests of one `ms test --verbose` run.
 fn sweep_tests(ms, absolute, build_type &String) List[String] {
 	out := run(
-		ms.clone(),
-		["test", absolute.clone(), "--verbose", "--build-type", build_type.clone()],
+		ms, ["test", absolute.clone(), "--verbose", "--build-type", build_type.clone()],
 		RunOptions(timeout: seconds(600), env: {"MS_UNDER_TEST": ms.clone()})
 	).wait()
 	if out.is_error() { return [] }
@@ -147,7 +146,7 @@ fn sweep_tests(ms, absolute, build_type &String) List[String] {
 // report.
 fn sweep_program(ms, absolute, build_type &String) List[String] {
 	out := run(
-		ms.clone(), ["run", absolute.clone(), "--build-type", build_type.clone()],
+		ms, ["run", absolute.clone(), "--build-type", build_type.clone()],
 		RunOptions(timeout: seconds(60))
 	).wait()
 	if out.is_error() { return [] }
@@ -170,7 +169,7 @@ fn sweep(ms, root, build_type &String, files &List[String]) List[String] {
 
 	for f in files {
 		absolute := absolute_path(root, f)
-		raw_bytes := read_file(absolute.clone()).wait()
+		raw_bytes := read_file(absolute).wait()
 		if raw_bytes.is_error() { continue }
 
 		source := raw_bytes.get().decode_utf8() or ""
@@ -242,7 +241,7 @@ fn run_leak_check(options &LeakCheckOptions) Int! {
 	} else {
 		options.files.clone()
 	}
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	scratch := temporary("ms-leak-").get()
 	void change_directory(scratch.path()).get()
 

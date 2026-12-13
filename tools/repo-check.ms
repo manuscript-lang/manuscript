@@ -104,7 +104,7 @@ fn batches(head, paths &List[String]) List[List[String]] {
 fn run_chunk(ms &String, commands &List[List[String]]) Int {
 	var failing = 0
 	for arguments in commands {
-		if run_program(ms.clone(), arguments.clone()) != 0 { failing += 1 }
+		if run_program(ms, arguments) != 0 { failing += 1 }
 	}
 	return failing
 }
@@ -140,9 +140,9 @@ fn run_parallel(ms &String, commands &List[List[String]]) Int {
 // The directories (with a trailing slash) of the projects, each holding an `ms.toml`,
 // that are ours.
 fn project_dirs(files &List[String]) List[String] {
-	return files.filter(
-		path => path.ends_with("/ms.toml") and not skipped(path.clone())
-	).map(path => (path.cut_suffix("ms.toml") or path).clone())
+	return files.filter(path => path.ends_with("/ms.toml") and not skipped(path)).map(
+		path => (path.cut_suffix("ms.toml") or path).clone()
+	)
 }
 
 // The directory of the innermost project that holds `path`, or "" when none does.
@@ -186,7 +186,7 @@ fn root_file_issues(files &List[String]) List[String] {
 	var issues = List[String]()
 
 	for path in files {
-		if path.contains("/") or root_files.contains(path.clone()) { continue }
+		if path.contains("/") or root_files.contains(path) { continue }
 
 		issues.append(
 			f"{path}: unexpected file at the repository root; delete it, or find the test or script that wrote it"
@@ -209,7 +209,7 @@ fn conflict_marker_issues(files &List[String]) List[String] {
 
 		var number = 0
 
-		for line in text_of(path.clone()).split("\n") {
+		for line in text_of(path).split("\n") {
 			number += 1
 			if line.starts_with("<<<<<<< ") or line.starts_with(">>>>>>> ") {
 				issues.append(
@@ -239,8 +239,7 @@ fn calendar_error(version &String) String {
 	parts := version.split(".")
 	if parts.length() != 3 { return "write YYYY.M.PATCH, for example 2026.11.0" }
 	if not (
-		plain_number(parts[0].clone()) and plain_number(parts[1].clone())
-		and plain_number(parts[2].clone())
+		plain_number(parts[0]) and plain_number(parts[1]) and plain_number(parts[2])
 	) {
 		return "each part is digits with no leading zero, so the version is valid semver"
 	}
@@ -274,7 +273,7 @@ fn release_pins() List[String] {
 		return issues
 	}
 
-	why := calendar_error(version.clone())
+	why := calendar_error(version)
 	if why != "" {
 		issues.append(f".msversion \"{version}\": {why}")
 	}
@@ -316,7 +315,7 @@ fn block(lines &List[String], key &String, indent UInt) List[String]? {
 	var kept = List[String]()
 
 	for line in lines.slice(start + 1, lines.length()).get() {
-		if line.trim() != "" and indent_of(line.clone()) <= indent { break }
+		if line.trim() != "" and indent_of(line) <= indent { break }
 
 		kept.append(line.clone())
 	}
@@ -330,7 +329,7 @@ fn trigger_error(text &String) String {
 	lines := text.split("\n")
 	on := block(lines, "on", 0) or []
 	unfiltered := "required checks must run on every pull request without path filters"
-	pull := block(on.clone(), "pull_request", 2)
+	pull := block(on, "pull_request", 2)
 	if pull == null { return unfiltered }
 
 	for line in pull {
@@ -379,11 +378,11 @@ fn resolve_rel(base, rel &String) String {
 
 fn path_exists(resolved &String, file_set &Set[String], files &List[String]) Bool {
 	if resolved == "" { return false }
-	if file_set.contains(resolved.clone()) { return true }
+	if file_set.contains(resolved) { return true }
 
 	prefix := f"{resolved}/"
 	for f in files {
-		if f.starts_with(prefix.clone()) { return true }
+		if f.starts_with(prefix) { return true }
 	}
 	return false
 }
@@ -453,7 +452,7 @@ fn link_targets(text &String) List[String] {
 		if trimmed.starts_with("```") or trimmed.starts_with("~~~") {
 			in_fence = not in_fence
 		} else if not in_fence {
-			targets.extend(line_targets(strip_inline_code(raw_line.clone())))
+			targets.extend(line_targets(strip_inline_code(raw_line)))
 		}
 	}
 
@@ -471,9 +470,9 @@ fn check_doc_links(
 	path &String, file_set &Set[String], files &List[String]
 ) List[String] {
 	var issues = List[String]()
-	base := parent_dir(path.clone())
+	base := parent_dir(path)
 
-	for target in link_targets(text_of(path.clone())) {
+	for target in link_targets(text_of(path)) {
 		if (
 			target.starts_with("http://") or target.starts_with("https://")
 			or target.starts_with("mailto:") or target.starts_with("#")
@@ -481,11 +480,11 @@ fn check_doc_links(
 			continue
 		}
 
-		rel := before_marker(target.clone(), "#")
+		rel := before_marker(target, "#")
 		if rel == "" { continue }
 
-		resolved := resolve_rel(base.clone(), rel)
-		if not path_exists(resolved, file_set.clone(), files.clone()) {
+		resolved := resolve_rel(base, rel)
+		if not path_exists(resolved, file_set, files) {
 			issues.append(f"{path}: broken link `{target}`")
 		}
 	}
@@ -509,7 +508,7 @@ fn wiki_domains(files &List[String]) Map[String, Set[String]] {
 		name := sub.slice(slash + 1, sub.length()).clone()
 		if name.contains("/") { continue }
 
-		var found = (pages.get(dom.clone()) or Set[String]()).clone()
+		var found = (pages.get(dom) or Set[String]()).clone()
 		if name != "index.md" { found.add(name) }
 		pages[dom] = found
 	}
@@ -529,7 +528,7 @@ fn linked_pages(index_text &String) Set[String] {
 			continue
 		}
 
-		page := before_marker(target.clone(), "#")
+		page := before_marker(target, "#")
 		if page.ends_with(".md") and page != "index.md" { linked.add(page) }
 	}
 
@@ -542,7 +541,7 @@ fn wiki_index_issues(files &List[String]) List[String] {
 
 	for dom in domains.keys() {
 		index_path := f"design/wiki/{dom}/index.md"
-		index_text := text_of(index_path.clone())
+		index_text := text_of(index_path)
 
 		if index_text == "" {
 			issues.append(f"{index_path}: missing domain index")
@@ -550,11 +549,11 @@ fn wiki_index_issues(files &List[String]) List[String] {
 		}
 
 		linked := linked_pages(index_text)
-		actual := domains.get(dom.clone()) or Set[String]()
-		for page in actual.filter(page => not linked.contains(page.clone())) {
+		actual := domains.get(dom) or Set[String]()
+		for page in actual.filter(page => not linked.contains(page)) {
 			issues.append(f"{index_path}: missing link to `{page}`")
 		}
-		for page in linked.filter(page => not actual.contains(page.clone())) {
+		for page in linked.filter(page => not actual.contains(page)) {
 			issues.append(f"{index_path}: links nonexistent `{page}`")
 		}
 	}
@@ -582,9 +581,9 @@ fn wiki_yml_issues(files &List[String]) List[String] {
 		if not trimmed.starts_with("- \"") or not trimmed.ends_with("\"") { continue }
 
 		glob := trimmed.slice(3, trimmed.length() - 1).clone()
-		prefix := glob_prefix(glob.clone())
+		prefix := glob_prefix(glob)
 		dir_prefix := f"{prefix}/"
-		if not files.any(f => f == prefix or f.starts_with(dir_prefix.clone())) {
+		if not files.any(f => f == prefix or f.starts_with(dir_prefix)) {
 			issues.append(f"design/wiki/index.yml: path `{glob}` matches nothing")
 		}
 	}
@@ -593,8 +592,8 @@ fn wiki_yml_issues(files &List[String]) List[String] {
 }
 
 fn wiki_issues(files &List[String]) List[String] {
-	var issues = wiki_index_issues(files.clone())
-	issues = issues.concat(wiki_yml_issues(files.clone()))
+	var issues = wiki_index_issues(files)
+	issues = issues.concat(wiki_yml_issues(files))
 
 	var file_set = Set[String]()
 	for f in files { file_set.add(f.clone()) }
@@ -605,11 +604,7 @@ fn wiki_issues(files &List[String]) List[String] {
 		if f == "AGENTS.md" or f.starts_with(
 			"design/wiki/"
 		) or f.starts_with("skills/") {
-			issues = issues.concat(
-				check_doc_links(
-					f.clone(), file_set.clone(), files.clone()
-				)
-			)
+			issues = issues.concat(check_doc_links(f, file_set, files))
 		}
 	}
 
@@ -638,7 +633,7 @@ fn field(line, key &String) String {
 
 // The license file a lock line vendors: the entry of `paths=` that names one.
 fn license_path(name, line &String) String {
-	for entry in field(line.clone(), "paths").split(",") {
+	for entry in field(line, "paths").split(",") {
 		base := entry.split("/").last().clone() or ""
 		for stem in ["LICENSE", "LICENCE", "COPYING"] {
 			if base.starts_with(stem) { return f"src/third_party/{name}/{entry}" }
@@ -672,9 +667,9 @@ fn libraries(lock &String) List[String] {
 		if line == "" or line.starts_with("#") { continue }
 
 		name := line.split(" ")[0].clone()
-		path := license_path(name.clone(), line.clone())
-		digest := if path != "" { file_sha256(path.clone()) } else { "" }
-		version := quoted(field(line.clone(), "version"))
+		path := license_path(name, line)
+		digest := if path != "" { file_sha256(path) } else { "" }
+		version := quoted(field(line, "version"))
 		entries.append(
 			f"    \{\"name\": {quoted(name)}, \"version\": {version}, \"license\": {quoted(path)}, \"sha256\": {quoted(digest)}\}"
 		)
@@ -687,16 +682,14 @@ fn inventory_text(files &List[String]) String {
 	var notices = List[String]()
 
 	for path in notices_under(files) {
-		digest := quoted(file_sha256(path.clone()))
-		notices.append(
-			f"    \{\"path\": {quoted(path.clone())}, \"sha256\": {digest}\}"
-		)
+		digest := quoted(file_sha256(path))
+		notices.append(f"    \{\"path\": {quoted(path)}, \"sha256\": {digest}\}")
 	}
 
 	notices.sort()
 
 	separator := ",\n"
-	known := libraries(text_of("src/third_party/c-libs.lock")).join(separator.clone())
+	known := libraries(text_of("src/third_party/c-libs.lock")).join(separator)
 	listed := notices.join(separator)
 	return f"\{\n  \"libraries\": [\n{known}\n  ],\n  \"notices\": [\n{listed}\n  ]\n\}\n"
 }
@@ -748,20 +741,18 @@ fn main() Int {
 	// session, which is far cheaper than naming its files, where every file lints the
 	// modules it imports again; only the projects that hold a deliberate probe
 	// (`unlinted`) are linted file by file.
-	all_ms := sources(files.clone(), [".ms"])
-	dirs := project_dirs(files.clone())
-	probed := all_ms.filter(path => unlinted(path.clone())).map(
-		path => innermost_project(path.clone(), dirs.clone())
+	all_ms := sources(files, [".ms"])
+	dirs := project_dirs(files)
+	probed := all_ms.filter(path => unlinted(path)).map(
+		path => innermost_project(path, dirs)
 	)
-	whole := dirs.filter(dir => not probed.contains(dir.clone()))
-	loose := all_ms.filter(path => not unlinted(path.clone())).filter(
-		path => not whole.contains(
-			innermost_project(path.clone(), dirs.clone())
-		)
+	whole := dirs.filter(dir => not probed.contains(dir))
+	loose := all_ms.filter(path => not unlinted(path)).filter(
+		path => not whole.contains(innermost_project(path, dirs))
 	)
 	lint := ["check", "--only", "lint", "--deny-warnings"]
-	var commands = batches(["fmt", "--check"], all_ms.clone())
-	commands = commands.concat(batches(lint.clone(), loose))
+	var commands = batches(["fmt", "--check"], all_ms)
+	commands = commands.concat(batches(lint, loose))
 	commands = commands.concat(whole.map(dir => lint.concat([f"{dir}ms.toml"])))
 
 	// The standard library is linted as the bundled `@std/` modules too, so the
@@ -776,15 +767,15 @@ fn main() Int {
 		)
 	)
 
-	failing := run_parallel(ms.clone(), commands)
+	failing := run_parallel(ms, commands)
 	var issues = release_pins()
-	issues = issues.concat(stdlib_issues(files.clone()))
+	issues = issues.concat(stdlib_issues(files))
 	issues = issues.concat(workflow_triggers())
-	issues = issues.concat(wiki_issues(files.clone()))
-	issues = issues.concat(conflict_marker_issues(files.clone()))
-	issues = issues.concat(root_file_issues(files.clone()))
+	issues = issues.concat(wiki_issues(files))
+	issues = issues.concat(conflict_marker_issues(files))
+	issues = issues.concat(root_file_issues(files))
 	for issue in issues {
-		note(issue.clone())
+		note(issue)
 	}
 	if failing != 0 or not issues.is_empty() { return 1 }
 

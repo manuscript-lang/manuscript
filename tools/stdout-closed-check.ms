@@ -22,7 +22,7 @@ fn start(ms &String) Subprocess! {
 }
 
 fn main() Void! {
-	ms := tool_ms(working_directory().get().clone())
+	ms := tool_ms(working_directory().get())
 	child := start(ms)?
 	var stdout = child.stdout()
 	void stdout.next()?

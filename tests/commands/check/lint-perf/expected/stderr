@@ -1,0 +1,13 @@
+<DIR>/main.ms:15:21: warning MSL164: `.clone()` copies a value passed to a read-only `&` parameter; pass it directly
+    |
+ 15 |     print(read_text(s.clone()))
+    |                     ^
+<DIR>/main.ms:17:22: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
+    |
+ 17 |     print(read_bytes(s.to_bytes()))
+    |                      ^
+<DIR>/main.ms:19:11: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
+    |
+ 19 |     print(s.to_bytes().length())
+    |           ^
+3 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

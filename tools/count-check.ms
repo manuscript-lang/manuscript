@@ -131,9 +131,7 @@ fn check_output(
 
 // One fixture in one build: it must exit zero, leak nothing and meet its headers.
 fn check_build(var tally &Tally, case &Case, build &String) Void {
-	ran := run(
-		case.ms.clone(), ["run", case.path.clone(), "--build-type", build.clone()]
-	).wait()
+	ran := run(case.ms, ["run", case.path.clone(), "--build-type", build.clone()]).wait()
 	tally.checked += 1
 
 	why := failed_run(case, build, ran)
@@ -218,7 +216,7 @@ fn main() Int {
 
 	root := working_directory().get()
 	files := fixtures()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	scratch := temporary("ms-counts-").get()
 	void change_directory(scratch.path()).get()
 

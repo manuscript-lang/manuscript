@@ -135,11 +135,11 @@ fn loose_files(repo &String, projects &List[String]) List[String] {
 
 // Candidates found by walking the repository.
 fn scan_tree(repo &String) List[Candidate] {
-	projects := project_dirs(repo.clone())
+	projects := project_dirs(repo)
 	var found = List[Candidate]()
 
-	for path in loose_files(repo.clone(), projects.clone()) {
-		parts := category_of(path.clone())
+	for path in loose_files(repo, projects) {
+		parts := category_of(path)
 		found.append(Candidate(
 			origin: path.clone(), category: parts[0].clone(), slug: parts[1].clone(),
 			is_project: false, text: read_text(f"{repo}/{path}"), dir: ""
@@ -147,7 +147,7 @@ fn scan_tree(repo &String) List[Candidate] {
 	}
 
 	for dir in projects {
-		parts := category_of(dir.clone())
+		parts := category_of(dir)
 		found.append(Candidate(
 			origin: dir.clone(), category: parts[0].clone(), slug: parts[1].clone(),
 			is_project: true, text: "", dir: f"{repo}/{dir}"
@@ -219,7 +219,7 @@ fn unusable(reason &String) Verdict {
 // Copies the project at `from` into `to` without hidden or build directories and
 // without harness files.
 fn copy_project(from, to &String) Void {
-	void create_directory(to.slice(0, parent_length(to)).clone(), recursive: true).get()
+	void create_directory(to.slice(0, parent_length(to)), recursive: true).get()
 	void copy(from, to, CopyOptions(recursive: true, replace: true)).get()
 	for pattern in [
 		"**/*.expected.json", "**/conform.meta", "**/.*", "**/node_modules",
@@ -260,7 +260,7 @@ fn check_candidate(ms, scratch &String, index UInt, candidate &Candidate) Verdic
 		copy_project(candidate.dir, work)
 		entry = "ms.toml"
 	} else {
-		void create_directory(work.clone(), recursive: true).get()
+		void create_directory(work, recursive: true).get()
 		if write_file(f"{work}/main.ms", candidate.text, replace: true).wait().is_error() {
 			return unusable("cannot write scratch file")
 		}
@@ -335,7 +335,7 @@ type Place {
 
 fn write_source(place &Place, phase, body &String, extra &List[String]) Bool {
 	path := f"{place.corpus}/{place.id}.ms"
-	void create_directory(path.slice(0, parent_length(path)).clone(), recursive: true).get()
+	void create_directory(path.slice(0, parent_length(path)), recursive: true).get()
 
 	var text = render_meta(header(place.origin, phase, body, extra)) + body
 	if not text.ends_with("\n") { text += "\n" }
@@ -497,18 +497,18 @@ export fn harvest(root, corpus &String, args &Args) Int {
 	ms := one(args, "ms", tool_ms(root))
 	var candidates = List[Candidate]()
 	if not has(args, "no-tree") {
-		candidates.extend(scan_tree(repo.clone()))
+		candidates.extend(scan_tree(repo))
 	}
 	if not has(args, "no-docs") {
-		candidates.extend(scan_docs(repo.clone()))
+		candidates.extend(scan_docs(repo))
 	}
 	print(f"{candidates.length()} candidates")
 
-	unique := unique_candidates(candidates.clone())
+	unique := unique_candidates(candidates)
 	duplicates := candidates.length() - unique.length()
 	scratch := temporary("ms-conform-harvest-").get()
 	jobs := number(args, "jobs", cpu_jobs()).clamp(1, 8)
-	verdicts := check_all(ms, scratch.path(), unique.clone(), jobs.to_uint64() or 0)
+	verdicts := check_all(ms, scratch.path(), unique, jobs.to_uint64() or 0)
 	var used = List[String]()
 	var problems = List[String]()
 	var by_phase = Map[String, Int]()
@@ -522,7 +522,7 @@ export fn harvest(root, corpus &String, args &Args) Int {
 			continue
 		}
 
-		id := free_id(candidate.clone(), used)
+		id := free_id(candidate, used)
 		used.append(id.clone())
 
 		place := Place(corpus: corpus.clone(), id: id, origin: candidate.origin.clone())

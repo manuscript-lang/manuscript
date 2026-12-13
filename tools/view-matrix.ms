@@ -174,9 +174,7 @@ type Built {
 fn run_build(built &Built, build &String, var tally &Tally) Void {
 	tally.checked += 1
 
-	ran := run(
-		built.ms.clone(), ["run", built.file.clone(), "--build-type", build.clone()]
-	).wait()
+	ran := run(built.ms, ["run", built.file.clone(), "--build-type", build.clone()]).wait()
 
 	if ran.is_error() {
 		tally.failures += 1
@@ -212,7 +210,7 @@ fn run_combination(
 	file := f"{setup.directory}/{name}.ms"
 	void write_file(file, program(o, source, stomp)).wait().get()
 
-	verdict := run(setup.ms.clone(), ["check", "--only", "types", file.clone()]).wait()
+	verdict := run(setup.ms, ["check", "--only", "types", file.clone()]).wait()
 
 	if verdict.is_error() or verdict.get().exit_code != 0 {
 		why := verdict.get().stderr.decode_utf8() or ""

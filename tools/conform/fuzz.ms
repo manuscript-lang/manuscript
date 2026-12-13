@@ -359,7 +359,7 @@ export fn syntax_error(seed Int) Generated {
 	var lines = valid.source.split("\n")
 	lines.pop()
 
-	start := body_start(lines.clone())
+	start := body_start(lines)
 	at := start + index_below(rng, lines.length() - start)
 	lines[at] = mutate(rng, lines[at].clone(), below(rng, 9))
 	return Generated(

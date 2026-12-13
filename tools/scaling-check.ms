@@ -175,7 +175,7 @@ fn measure(ms, command, file &String, extra &List[String], limit Int) Float {
 
 	options := RunOptions(timeout: seconds(limit))
 	started := monotonic()
-	ran := run(ms.clone(), args, options).wait()
+	ran := run(ms, args, options).wait()
 	took := (monotonic().difference(started).nanos.to_float() / 1000000000.0)
 	if ran.is_error() { return -1.0 }
 	if ran.get().exit_code != 0 { return -1.0 }
@@ -213,15 +213,12 @@ type Job {
 }
 
 fn time_of(job &Job, index Int) Float {
-	return measure(
-		job.ms.clone(), job.command.clone(), job.files[index].clone(),
-		job.extra.clone(), job.limit
-	)
+	return measure(job.ms, job.command, job.files[index], job.extra, job.limit)
 }
 
 // A test shape has one size and only has to pass.
 fn check_test_shape(var tally &Tally, job &Job, shape &String, units Int) Void {
-	took := measure(job.ms.clone(), "test", job.files[0].clone(), [], job.limit)
+	took := measure(job.ms, "test", job.files[0], [], job.limit)
 	tally.checked += 1
 
 	if took >= 0.0 {
@@ -308,7 +305,7 @@ type Settings {
 // One shape: write its inputs, then time each command that measures it.
 fn check_shape(var tally &Tally, cfg &Settings, shape &String) Void {
 	var files = List[String]()
-	sizes_of := sizes(shape.clone())
+	sizes_of := sizes(shape)
 
 	for n in sizes_of {
 		file := f"{cfg.directory}/{shape}_{n}.ms"
@@ -325,7 +322,7 @@ fn check_shape(var tally &Tally, cfg &Settings, shape &String) Void {
 		return
 	}
 
-	for spec in commands(shape.clone()) {
+	for spec in commands(shape) {
 		extra List[String] := spec.slice(1, spec.length()).clone().get_or([])
 		job := Job(
 			ms: cfg.ms.clone(), command: spec[0].clone(), files: files.clone(),
@@ -339,8 +336,8 @@ fn check_shape(var tally &Tally, cfg &Settings, shape &String) Void {
 // bound.
 fn check_containers(var tally &Tally, ms, root &String, bound Float, limit Int) Void {
 	program := f"{root}/tests/checks/scaling/containers.ms"
-	mid := run_phases(ms.clone(), program.clone(), 10000, limit)
-	big := run_phases(ms.clone(), program.clone(), 100000, limit)
+	mid := run_phases(ms, program, 10000, limit)
+	big := run_phases(ms, program, 100000, limit)
 	tally.checked += 1
 
 	if mid.is_empty() or big.is_empty() {
@@ -352,7 +349,7 @@ fn check_containers(var tally &Tally, ms, root &String, bound Float, limit Int) 
 
 	for entry in mid.entries() {
 		name := entry.key.clone()
-		if not big.contains(name.clone()) { continue }
+		if not big.contains(name) { continue }
 
 		ratio := growth(
 			0.0, mid[name.clone()].to_float(), big[name.clone()].to_float(), 1000000.0
@@ -371,7 +368,7 @@ fn check_containers(var tally &Tally, ms, root &String, bound Float, limit Int) 
 
 fn main() Int {
 	root := working_directory().get()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	bound := env("SCALING_BOUND", "30").parse_float() or 30.0
 	limit := env("SCALING_TIMEOUT", "300").parse_int() or 300
 	var shapes = args().map(a => a.clone())
@@ -398,7 +395,7 @@ fn main() Int {
 fn run_phases(ms, program &String, n, limit Int) Map[String, Int] {
 	var phases = Map[String, Int]()
 	ran := run(
-		ms.clone(), ["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
+		ms, ["run", program.clone(), "--build-type", "Debug", "--", f"{n}"],
 		RunOptions(timeout: seconds(limit * 4))
 	).wait()
 	if ran.is_error() { return phases }

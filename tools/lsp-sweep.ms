@@ -218,7 +218,7 @@ fn replies_of(output &Bytes) Map[Int, JsonValue] {
 	var replies = Map[Int, JsonValue]()
 
 	for doc in json_frames(output) {
-		number := reply_id(doc.clone())
+		number := reply_id(doc)
 		if number != null { replies.add(number, doc.clone()) }
 	}
 
@@ -242,7 +242,7 @@ fn source_lines(root, module &String) List[String] {
 fn line_of(root, uri &String, at UInt, var sources &Map[String, List[String]]) String {
 	module := uri.replace("manuscript-stdlib:///", "")
 	if sources.get(module) == null {
-		sources.add(module.clone(), source_lines(root, module.clone()))
+		sources.add(module.clone(), source_lines(root, module))
 	}
 
 	found := sources.get(module)
@@ -293,7 +293,7 @@ fn landing_of(
 	if line == 0 and from == 0 { return null }
 
 	name := uri.as_string() or ""
-	text := line_of(root, name.clone(), unsigned(line), sources)
+	text := line_of(root, name, unsigned(line), sources)
 	start := unsigned(from)
 	stop := unsigned(to)
 	spelled := if start <= stop and stop <= text.length() {
@@ -380,15 +380,14 @@ fn load_probes(
 
 fn main() Int {
 	root := working_directory().get().clone()
-	swept := modules(root.clone())
+	swept := modules(root)
 	var sources = Map[String, List[String]]()
-	probes := load_probes(root.clone(), swept, sources)
+	probes := load_probes(root, swept, sources)
 	finished := run(
-		tool_ms(root.clone()),
+		tool_ms(root),
 		["lsp"],
 		RunOptions(
-			input: lsp_input(root.clone(), swept, probes.clone()).to_bytes(),
-			timeout: seconds(3000)
+			input: lsp_input(root, swept, probes).to_bytes(), timeout: seconds(3000)
 		),
 	).wait()
 
@@ -404,11 +403,7 @@ fn main() Int {
 	for index in 0..probes.length() {
 		probe := probes[index].clone()
 		slot := (index * 2).to_int() or 0
-		wrong.extend(
-			wrong_jumps(
-				probe.clone(), replies.get(2 + slot), root.clone(), sources
-			)
-		)
+		wrong.extend(wrong_jumps(probe, replies.get(2 + slot), root, sources))
 		if has_hover(replies.get(3 + slot)) { continue }
 
 		missing += 1

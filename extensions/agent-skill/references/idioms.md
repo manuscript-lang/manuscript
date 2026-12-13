@@ -52,8 +52,11 @@ fn spent_by_customer(orders &List[Order]) Map[String, Int] {
     var spent = Map[String, Int]()
 
     for order in orders {
-        total := spent.get_or(order.customer, 0) + order.cents
-        spent.add(order.customer.clone(), total)
+        if var total = spent[order.customer]? {
+            total += order.cents
+        } else {
+            spent[order.customer.clone()] = order.cents
+        }
     }
 
     return spent
@@ -111,7 +114,11 @@ fn parse_sale(line &String) Sale? {
 fn totals_by_region(sales &List[Sale]) Map[String, Int] {
     var totals = Map[String, Int]()
     for sale in sales {
-        totals.add(sale.region.clone(), totals.get_or(sale.region, 0) + sale.cents)
+        if var sum = totals[sale.region]? {
+            sum += sale.cents
+        } else {
+            totals[sale.region.clone()] = sale.cents
+        }
     }
     return totals
 }

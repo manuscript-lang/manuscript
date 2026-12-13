@@ -127,7 +127,7 @@ fn append_uint_decimal(var out &BytesBuilder, value UInt) Void {
 
 fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	base := key.length() + value.length() + 3
-	base_digits := f"{base}".to_bytes().length()
+	base_digits := f"{base}".view_bytes().length()
 	var size = base + base_digits
 	var rec = BytesBuilder()
 

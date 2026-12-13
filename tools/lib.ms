@@ -137,7 +137,7 @@ fn build_stats() Int {
 		["--preset", "stats"],
 		["--build", "--preset", "stats", "--target", "stats-runtime"]
 	] {
-		out := run("cmake", step.clone()).wait()
+		out := run("cmake", step).wait()
 		if out.is_ok() and out.get().exit_code == 0 { continue }
 
 		note("cmake " + step.join(" ") + " failed")
@@ -218,7 +218,7 @@ export fn tool_git() String {
 
 // A language-server message: its `Content-Length` header, a blank line, then `body`.
 export fn lsp_frame(body &String) String {
-	return f"Content-Length: {body.to_bytes().length()}\r\n\r\n{body}"
+	return f"Content-Length: {body.view_bytes().length()}\r\n\r\n{body}"
 }
 
 // The JSON bodies of the language-server messages in `output`, in order; a message that

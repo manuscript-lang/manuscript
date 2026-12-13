@@ -28,7 +28,7 @@ fn gate(root, compiler, case_name &String) Gate {
 	]
 
 	if out := run(
-		tool_ms(root.clone()), arguments, RunOptions(cwd: root.clone(), env: settings)
+		tool_ms(root), arguments, RunOptions(cwd: root.clone(), env: settings)
 	).wait() {
 		text := (out.stdout.decode_utf8() or "" + (out.stderr.decode_utf8() or ""))
 		return Gate(out.exit_code, text)
@@ -43,9 +43,9 @@ fn expect(var failures &List[String], what &String, held Bool, shown &Gate) Void
 
 fn main() Int {
 	root := working_directory().get()
-	compiler := tool_ms(root.clone())
+	compiler := tool_ms(root)
 	var failures = List[String]()
-	failed := gate(root.clone(), compiler.clone(), "nonzero.ms")
+	failed := gate(root, compiler, "nonzero.ms")
 	expect(failures, "a failing child must fail the gate", failed.code == 1, failed)
 	for profile in ["debug", "release"] {
 		expect(
@@ -61,14 +61,14 @@ fn main() Int {
 		failed.output.contains("ms-rt live blocks at exit: 0"), failed
 	)
 
-	passed := gate(root.clone(), compiler.clone(), "success.ms")
+	passed := gate(root, compiler, "success.ms")
 	expect(failures, "a clean fixture must pass", passed.code == 0, passed)
 	expect(
 		failures, "the gate must count its expectations",
 		passed.output.contains("checked 2 expectations, 0 failing"), passed
 	)
 
-	rejected := gate(root.clone(), compiler.clone(), "rejected.ms")
+	rejected := gate(root, compiler, "rejected.ms")
 	expect(failures, "a rejected fixture must fail", rejected.code == 1, rejected)
 	expect(
 		failures,
@@ -79,7 +79,7 @@ fn main() Int {
 		rejected,
 	)
 
-	unavailable := gate(root.clone(), f"{root}/target/missing-ms", "success.ms")
+	unavailable := gate(root, f"{root}/target/missing-ms", "success.ms")
 	expect(
 		failures,
 		"a missing compiler must fail without a leak report",

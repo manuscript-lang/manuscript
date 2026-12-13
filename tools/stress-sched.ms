@@ -54,9 +54,9 @@ fn sweep(ms &String, files &List[String]) List[String] {
 
 	for f in files {
 		lines.append("ran")
-		if test_run(ms.clone(), f.clone(), true) == 0 { continue }
+		if test_run(ms, f, true) == 0 { continue }
 
-		if test_run(ms.clone(), f.clone(), false) == 0 {
+		if test_run(ms, f, false) == 0 {
 			lines.append(
 				f"stress: {f} fails under MS_SCHED_STRESS=1 and passes without it"
 			)
@@ -106,7 +106,7 @@ fn with_tests(files &List[String]) List[String] {
 	var tests = List[String]()
 
 	for path in files {
-		source := read_file(path.clone()).wait().get().decode_utf8() or ""
+		source := read_file(path).wait().get().decode_utf8() or ""
 		if has_tests(source) { tests.append(path.clone()) }
 	}
 
@@ -133,7 +133,7 @@ fn start_sweeps(
 			i => tests[i].clone()
 		)
 		ms_copy := ms.clone()
-		tasks.append(promise(() => ok(sweep(ms_copy, mine.clone()))))
+		tasks.append(promise(() => ok(sweep(ms_copy, mine))))
 	}
 
 	return tasks

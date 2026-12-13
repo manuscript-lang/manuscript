@@ -90,9 +90,7 @@ fn test_run(ms, file, filter &String, cancel_at, threads Int) List[Counted] {
 	if filter != "" {
 		arguments = arguments.concat(["--test", filter.clone()])
 	}
-	if out := run(
-		ms.clone(), arguments, RunOptions(timeout: seconds(120), env: settings)
-	).wait() {
+	if out := run(ms, arguments, RunOptions(timeout: seconds(120), env: settings)).wait() {
 		return counted(
 			(out.stdout.decode_utf8() or "") + (
 				out.stderr.decode_utf8() or ""
@@ -107,7 +105,7 @@ fn test_run(ms, file, filter &String, cancel_at, threads Int) List[Counted] {
 fn test_names(ms, file &String) List[String] {
 	var names = List[String]()
 	if out := run(
-		ms.clone(), ["test", file.clone(), "--list"], RunOptions(timeout: seconds(120))
+		ms, ["test", file.clone(), "--list"], RunOptions(timeout: seconds(120))
 	).wait() {
 		for line in (out.stdout.decode_utf8() or "").split("\n") {
 			if line.contains("::") { names.append(line.clone()) }
@@ -131,7 +129,7 @@ type Baseline {
 fn normal_counts(ms, file &String, base &Counted) List[Int] {
 	var normal_live = [base.live]
 	for repeat in 0..4 {
-		for r in test_run(ms.clone(), file.clone(), base.name.clone(), 0, 0) {
+		for r in test_run(ms, file, base.name, 0, 0) {
 			if r.name == base.name { normal_live.append(r.live) }
 		}
 	}
@@ -148,7 +146,7 @@ fn reproduce(ms &String, base &Baseline, k, first Int) Int {
 	while bad_live and tries < 2 {
 		tries += 1
 
-		again := test_run(ms.clone(), base.file.clone(), base.name.clone(), k, 0)
+		again := test_run(ms, base.file, base.name, k, 0)
 		if again.is_empty() { break }
 
 		live = again[again.length() - 1].live
@@ -163,7 +161,7 @@ fn reproduce(ms &String, base &Baseline, k, first Int) Int {
 fn cancelled_at(ms &String, base &Baseline, k Int) List[String] {
 	var lines = List[String]()
 
-	for hit in test_run(ms.clone(), base.file.clone(), base.name.clone(), k, 0) {
+	for hit in test_run(ms, base.file, base.name, k, 0) {
 		lines.append("swept")
 
 		where := f"{base.label} \"{hit.name}\" cancelled at park {k} of {base.parks}"
@@ -188,7 +186,7 @@ fn cancelled_at(ms &String, base &Baseline, k Int) List[String] {
 fn sweep_test(ms, root, f, name &String, most Int) List[String] {
 	var lines = List[String]()
 	file := f"{root}/{f}"
-	found := test_run(ms.clone(), file.clone(), name.clone(), 0, 0)
+	found := test_run(ms, file, name, 0, 0)
 	if found.is_empty() or found[0].name != name { return lines }
 
 	first := found[0].clone()
@@ -198,7 +196,7 @@ fn sweep_test(ms, root, f, name &String, most Int) List[String] {
 	base := Baseline(
 		file: file.clone(), label: f.clone(), name: first.name.clone(),
 		parks: first.parks, reference: first.live,
-		normal_live: normal_counts(ms, file.clone(), first.clone())
+		normal_live: normal_counts(ms, file, first)
 	)
 	for k in 1..last + 1 { lines.extend(cancelled_at(ms, base, k)) }
 	return lines
@@ -210,7 +208,7 @@ fn sweep_test(ms, root, f, name &String, most Int) List[String] {
 fn sweep(ms, root &String, files &List[String], most Int) List[String] {
 	var lines = List[String]()
 	for f in files {
-		for name in test_names(ms.clone(), f"{root}/{f}") {
+		for name in test_names(ms, f"{root}/{f}") {
 			lines.extend(sweep_test(ms, root, f, name, most))
 		}
 	}
@@ -224,7 +222,7 @@ fn sweep_files() List[String] {
 
 	for f in glob("tests/lang/stdlib", GlobOptions(patterns: ["*.ms"])).get_or([]) {
 		path := f"tests/lang/stdlib/{f.path}"
-		if has_tests(read_file(path.clone()).wait().get().decode_utf8() or "") {
+		if has_tests(read_file(path).wait().get().decode_utf8() or "") {
 			files.append(path.clone())
 		}
 	}
@@ -252,7 +250,7 @@ fn main() Int {
 
 	root := working_directory().get()
 	files := sweep_files()
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	scratch := temporary("ms-cancel-").get()
 	void change_directory(scratch.path()).get()
 

@@ -109,7 +109,7 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 
 	if bytes_is_absolute(windows, pat_bytes) {
 		p := parse_prefix(pat_bytes, windows)
-		base = clean_elements(windows, pat_bytes.view(0, p.body).clone(), 0)
+		base = clean_elements(windows, pat_bytes.view(0, p.body), 0)
 		scan_from = p.body
 	}
 
@@ -122,7 +122,7 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 		if part == ".." {
 			base = bytes_dirname(path_host_windows(), base)
 		} else {
-			base = bytes_join(path_host_windows(), base, part.view_bytes().clone())
+			base = bytes_join(path_host_windows(), base, part.view_bytes())
 		}
 	}
 

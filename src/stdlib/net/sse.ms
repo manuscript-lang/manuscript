@@ -262,7 +262,7 @@ fn end_line(
 
 	if not decoder.started {
 		decoder.started = true
-		if bytes.slice(start, end).get().starts_with("\u{feff}".to_bytes()) {
+		if bytes.slice(start, end).get().starts_with("\u{feff}".view_bytes()) {
 			from += 3
 		}
 	}

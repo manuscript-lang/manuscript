@@ -371,22 +371,21 @@ fn main() Int {
 		return 64
 	}
 
-	ms := tool_ms(root.clone())
+	ms := tool_ms(root)
 	env := env_vars().get_or(Map[String, String]())
 	build_type := (env.get("CONFORM_BUILD_TYPE") or "Release").clone()
-	chosen := fixtures(f"{root}/tests", phase, request.filters.clone()).filter(
+	chosen := fixtures(f"{root}/tests", phase, request.filters).filter(
 		fx => phase == "parse" or request.recording or not fx.tags.contains(
 			"aliasing"
 		)
 	)
-	chunks := dealt(chosen.clone(), if request.jobs < 1 { 1 } else { request.jobs })
+	chunks := dealt(chosen, if request.jobs < 1 { 1 } else { request.jobs })
 
 	if request.recording {
 		rec := Recording(
-			ms: ms.clone(), build_type: build_type.clone(),
-			version: oracle_version(ms.clone()), stable: request.stable,
-			only_missing: request.only_missing, prune: request.prune,
-			inline: request.inline
+			ms: ms.clone(), build_type: build_type.clone(), version: oracle_version(ms),
+			stable: request.stable, only_missing: request.only_missing,
+			prune: request.prune, inline: request.inline
 		)
 		return record_all(rec, chunks, phase)
 	}
