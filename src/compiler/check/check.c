@@ -421,17 +421,10 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
     ms_check_methods(program, i); ms_check_constants(program, i); ms_check_exports(program, i);
   }
   program->stage = MS_STAGE_WALK;
-  const MsModuleStore *store = opts->modules;
-  if (store != NULL) store->begin(store->self, program);
   if (opts->lazy_std) defer_std_bodies(program);
   for (uint32_t i = 0; i < program->modules.len; i++) {
-    const bool cached = store != NULL && i < program->user_modules;
-    if (cached && store->try_load(store->self, program, i)) continue;
-    const MsCheckMarks marks = {program->bindings.len, program->type_refs.len, program->pending_bounds.len, program->diagnostics.len, program->ownership.len};
     ms_check_bodies(program, i, i < program->user_modules ? graph->modules[i].source : (MsSpan){0});
-    if (cached) store->save(store->self, program, i, &marks);
   }
-  if (store != NULL) store->end(store->self, opts->mod_keep_keys, opts->mod_any_stored);
   if (opts->lazy_std) restore_reached(program);
   ms_check_flush_pending_bounds(program);
   program->stage = MS_STAGE_FINAL;

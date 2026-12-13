@@ -198,17 +198,13 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   const bool recover = extra != NULL && extra->recover;
   MsCache mod_cache;
   open_mod_cache(graph, checked->all_std || recover, &mod_cache);
-  MsModuleCache modules;
-  ms_modcache_open(&modules, &mod_cache);
   const MsCheckOptions check_options = {
       .lazy_std = !checked->all_std && !checked->eager_std,
       .all_std = checked->all_std,
       .cache = cache,
-      .modules = mod_cache.mode != MS_CACHE_OFF ? &modules.store : NULL,
-      .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
-      .mod_any_stored = &checked->mod_any_stored,
   };
   ms_check_graph_with(&checked->program, input_names(checked), graph, &check_options);
+  if (mod_cache.mode != MS_CACHE_OFF) ms_modcache_compute_keys(&checked->program, &mod_cache);
   ms_build_time_step(report, "  check", &mark);
   const MsOwnCacheOptions own_options = {
       .cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,

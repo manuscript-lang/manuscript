@@ -1,20 +1,17 @@
-/* compiler/modcache/modcache.h: the `.msmod` store of checked module bodies (the `MsModuleStore` the checker is given),
- * and the helpers every module-keyed cache shares (module ids, sorted dependency hashing, prune bookkeeping). */
+/* compiler/modcache/modcache.h: canonical per-module API keys and shared helpers for module-keyed caches
+ * (ownership summaries, link units). */
 #ifndef MS_COMPILER_MODCACHE_MODCACHE_H
 #define MS_COMPILER_MODCACHE_MODCACHE_H
 
-#include "compiler/modcache/modcache_internal.h"
+#include "base/cache.h"
+#include "compiler/check/program.h"
 
-/* A store over `cache` for one check run: pass `&module_cache->store` as `MsCheckOptions.modules`. */
-typedef struct MsModuleCache {
-  MsModuleStore store;
-  MsModCache state;
-  MsCache *cache;
-} MsModuleCache;
+struct MsSha256;
 
-void ms_modcache_open(MsModuleCache *out, MsCache *cache);
+/* Populates `mod_key` / `has_mod_key` on each eligible user module of `program` when `store` is active. */
+void ms_modcache_compute_keys(MsCheckProgram *program, const MsCache *store);
 
-/* Shared by the module-keyed caches (`.msmod`, ownership summaries, link units). */
+/* Shared by the module-keyed caches (ownership summaries, link units). */
 typedef struct MsModIdItem {
   uint32_t module;
   MsSpan id;
