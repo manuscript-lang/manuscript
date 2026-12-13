@@ -494,6 +494,10 @@ static void free_diag_list(MsCheckDiagList *list) {
 }
 
 void ms_check_program_free(MsCheckProgram *program) {
+  if (program->hir != NULL && program->hir_free != NULL) {
+    program->hir_free(program->hir);
+    program->hir = NULL;
+  }
   ms_free(program->spare_names.at);
   for (size_t i = 0; i < program->modules.len; i++) {
     MsModuleInfo *m = &program->modules.ptr[i];

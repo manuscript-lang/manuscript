@@ -36,6 +36,7 @@ ms_library(ms_check compiler/check
     check.c imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c diagnose.c
   LINK ms_base ms_syntax ms_project)
+ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_verify.c hir_own.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_own compiler/own SOURCES borrows.c look_stores.c moves.c own.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
@@ -49,6 +50,8 @@ ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests
 add_test(NAME opt_leafinline COMMAND opt_leafinline_unit)
 ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_c_abi_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
+ms_executable(hir_unit compiler/hir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_unit.c LINK ms_hir ms_check ms_project ms_syntax ms_base)
+add_test(NAME hir_unit COMMAND hir_unit)
 
 # Tooling and LSP.
 ms_library(ms_tooling tooling
