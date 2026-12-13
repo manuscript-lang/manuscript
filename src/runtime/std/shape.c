@@ -429,7 +429,6 @@ void *msstd_jr_tree_map_op(int32_t op, void *map_slot, const void *d, const MsSt
   if (op == 0) {
     MsMap *m = ms_alloc_zeroed(sizeof *m);
     msrt_map_new(m);
-    msrt_map_stamp(m, &ms_desc_string);
     if (count > 0) msrt_map_reserve(m, &ms_desc_string, d, count);
     return m;
   }

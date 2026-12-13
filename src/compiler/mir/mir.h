@@ -18,7 +18,7 @@ typedef uint32_t MirValue;
 typedef uint32_t MirBlock;
 
 enum {
-  MIR_VOID = 0, MIR_BOOL, MIR_INT, MIR_FLOAT, MIR_STR, MIR_BYTES, MIR_PTR, MIR_INT8, MIR_INT16,
+  MIR_VOID = 0, MIR_BOOL, MIR_INT, MIR_FLOAT, MIR_STR, MIR_PTR, MIR_INT8, MIR_INT16,
   MIR_INT32, MIR_FLOAT32, MIR_UINT8, MIR_UINT16, MIR_UINT32, MIR_UINT64, MIR_BUILTIN_TYPES
 };
 
@@ -27,8 +27,8 @@ static inline uint32_t mir_ty_scope(MirTy type) { return type >> MIR_SCOPE_SHIFT
 
 typedef enum MirTyKind {
   MK_VOID, MK_BOOL, MK_INT, MK_FLOAT, MK_INT8, MK_INT16, MK_INT32, MK_FLOAT32, MK_UINT8, MK_UINT16,
-  MK_UINT32, MK_UINT64, MK_STR, MK_BYTES, MK_PTR,
-  MK_TYPE, MK_ALT, MK_LIST, MK_OBJ, MK_FN, MK_IFACE, MK_ARRAY, MK_REF, MK_VEC
+  MK_UINT32, MK_UINT64, MK_STR, MK_PTR,
+  MK_TYPE, MK_ALT, MK_OBJ, MK_FN, MK_IFACE, MK_ARRAY, MK_REF, MK_VEC
 } MirTyKind;
 
 typedef enum MirObjClass { MIR_OBJ_HANDLE = 0, MIR_OBJ_COLLECTION, MIR_OBJ_VALUE } MirObjClass;
@@ -218,8 +218,8 @@ MS_LIST_DEFINE(MirFuncList, mir_func_list, MirFunc)
 typedef struct MirField { MsName name; MirTy ty; uint32_t default_fn1; bool borrowed; } MirField;
 typedef struct MirTypeDef {
   MsName name; MirField *fields; uint32_t nfields;
-  bool indirect, opaque, native, decimal, c_struct, c_packed, c_union;
-  uint32_t text_fn1, json_fn1, drop_fn1, clone_fn1;
+  bool indirect, opaque, native, decimal, bytes, c_struct, c_packed, c_union;
+  uint32_t seq_elem1, text_fn1, json_fn1, drop_fn1, clone_fn1;
 } MirTypeDef;
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 
@@ -297,7 +297,6 @@ MirImm mir_type_mask_one(MirModule *module, uint32_t type, uint32_t low_mask, ui
 
 MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
-MirTy mir_ty_list(MirModule *module, MirTy elem);
 MirTy mir_ty_ref(MirModule *module, MirTy elem);
 bool mir_ty_holds_ref(const MirModule *module, MirTy ty);
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
@@ -319,6 +318,14 @@ MirTy mir_ty_fn(MirModule *module, const MirTy *params, uint32_t count, MirTy re
 
 static inline const MirTyData *mir_ty_data(const MirModule *m, MirTy type) { return m->types.kinds.ptr[type]; }
 static inline bool mir_ty_is_opt(const MirModule *m, MirTy type) { return mir_ty_data(m, type)->is_opt; }
+static inline bool mir_ty_is_list(const MirModule *m, MirTy type, MirTy *elem_out) {
+  const MirTyData *d = mir_ty_data(m, type);
+  if (d->kind != MK_TYPE) return false;
+  const uint32_t e1 = m->type_defs.ptr[d->id].seq_elem1;
+  if (e1 == 0) return false;
+  if (elem_out != NULL) *elem_out = e1 - 1;
+  return true;
+}
 static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALT && !d->is_opt; }
 static inline MirTy mir_opt_elem(const MirModule *m, MirTy opt) { return mir_ty_data(m, opt)->elem; }
 bool mir_needs_drop(const MirModule *module, MirTy type);

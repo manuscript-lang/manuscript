@@ -3,7 +3,7 @@
 import (
 	msrt_map_key_at, msrt_map_slots,
 	msrt_map_value_at from "@std/internal/abi/runtime.ms",
-	raw_view from "@std/internal/runtime/raw.ms",
+	buf_view_ptr from "@std/internal/runtime/buf.ms",
 )
 
 // A mutable key-value collection that remembers insertion order. Keys use their
@@ -104,7 +104,7 @@ fn hold Map[T, U].keys() List[&T] {
 	for slot in 0..msrt_map_slots(self) {
 		key := msrt_map_key_at(self, slot)
 		if key != null {
-			out.append(raw_view[T](key))
+			out.append(buf_view_ptr[T](key))
 		}
 	}
 
@@ -226,7 +226,7 @@ fn hold Map[T Hashable, U].values() List[&U] {
 	for slot in 0..msrt_map_slots(self) {
 		value := msrt_map_value_at(self, slot)
 		if value != null {
-			out.append(raw_view[U](value))
+			out.append(buf_view_ptr[U](value))
 		}
 	}
 

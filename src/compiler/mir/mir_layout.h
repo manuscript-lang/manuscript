@@ -7,7 +7,7 @@
 #define MIR_LAYOUT_MAX_DEPTH 2000
 #define MIR_LAYOUT_MAX_LEAVES (1u << 20)
 #define MIR_CLOSURE_CAPTURES_OFFSET 24
-#define MIR_MAP_WORDS 7
+#define MIR_MAP_WORDS 6
 #define MIR_LIST_LEN_LEAF 1
 #define MIR_LIST_CAP_LEAF 2
 #define MIR_IFACE_DATA_LEAF 0
@@ -78,7 +78,6 @@ const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt);
 MS_NODISCARD MS_NONNULL bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32_t slot, uint32_t *operand, uint32_t *leaf);
 uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field);
 uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner);
-uint32_t mir_list_elem_size(MirLayouts *layouts, MirTy list);
 bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty);
 
 typedef struct MirRecordBlock {

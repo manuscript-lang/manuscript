@@ -14,7 +14,7 @@ _Static_assert(offsetof(MsList, len) == 8 && offsetof(MsList, cap) == 16 && size
 _Static_assert(sizeof(MsBytes) == sizeof(MsList), "MsBytes layout");
 _Static_assert(offsetof(MsMap, slots) == 0 && offsetof(MsMap, index) == 8 && offsetof(MsMap, len) == 16 &&
                    offsetof(MsMap, used) == 24 && offsetof(MsMap, cap) == 32 && offsetof(MsMap, mask) == 40 &&
-                   offsetof(MsMap, desc) == 48 && sizeof(MsMap) == 56,
+                   sizeof(MsMap) == 48,
                "MsMap layout");
 
 typedef struct MsBuf {

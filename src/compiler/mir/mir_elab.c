@@ -327,6 +327,7 @@ static bool el_edge_state(ElCx *cx, const ElState *state, const MirTarget *targe
     ElSt kind = 0;
     if (el_get(out, arg, &kind) && kind == EL_MOVED && !el_vflag(cx, arg, EL_F_DISOWN_MOVE)) { el_set(cx, out, dest->params.ptr[i].value, EL_MOVED); continue; }
     if (!el_consume_value(cx, out, arg)) { (void)ms_strbuild_printf(cx->error, " (on the edge to b%u arg %zu)", (unsigned)target->block, i); return false; }
+    el_remove(cx, out, dest->params.ptr[i].value);
   }
   return true;
 }
@@ -623,13 +624,15 @@ static bool block_states(ElCx *cx, const MirBlock *order, uint32_t norder, ElSta
     for (size_t i = 0; i < insts->len; i++) {
       const MirInst *in = &insts->ptr[i];
       if (mir_is_scope_op(in, MSO_OWN)) el_set_vflag(cx, in->args[0], el_vflag(cx, in->args[0], EL_F_SEEN) ? EL_F_REOWNED : EL_F_SEEN);
+      else if (mir_is_scope_mark(in, MSM_DISOWN)) el_set_vflag(cx, in->args[0], EL_F_DISOWNED);
       else if (mir_is_scope_mark(in, MSM_UNPIN)) { el_set_vflag(cx, in->args[0], EL_F_UNPINNED); any_unpinned = true; }
     }
   }
   for (size_t b = 0; any_unpinned && b < cx->f->blocks.len; b++)
     for (size_t i = 0; i < cx->f->blocks.ptr[b].insts.len; i++) {
       MirMode mode = MM_BORROW; const MirInst *in = &cx->f->blocks.ptr[b].insts.ptr[i];
-      if (in->res != MIR_NONE && el_vflag(cx, in->res, EL_F_UNPINNED) && mir_result_mode(cx->m, cx->f, in, &mode) && mode == MM_MOVE) el_set_vflag(cx, in->res, EL_F_UNPIN_LIVE);
+      if (in->res != MIR_NONE && el_vflag(cx, in->res, EL_F_UNPINNED) && !el_vflag(cx, in->res, EL_F_DISOWNED) &&
+          mir_result_mode(cx->m, cx->f, in, &mode) && mode == MM_MOVE) el_set_vflag(cx, in->res, EL_F_UNPIN_LIVE);
     }
   if (!el_analyze(cx, order, norder, entry, has)) return false;
   const uint32_t nflagged = collect_flags(cx, entry, has, (uint32_t)cx->f->blocks.len, flagged, NULL, NULL, NULL);

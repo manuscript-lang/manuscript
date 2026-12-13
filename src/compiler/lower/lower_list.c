@@ -74,12 +74,13 @@ MirValue fn_entry_address(LowerFn *fn, MirValue container, const MsExpr *key_exp
     if (addr != MIR_NONE) *entry_ty = d->args[1];
     return addr;
   }
-  if (d->kind != MK_LIST) return fn_fail_val(fn, "only a list or a map can be probed");
+  MirTy seq_elem = MIR_NONE;
+  if (!mir_ty_is_list(fn->cx->module, ty, &seq_elem)) return fn_fail_val(fn, "only a list or a map can be probed");
   const MirValue at = fn_expr(fn, key_expr, LW_BORROW);
   if (at == MIR_NONE) return MIR_NONE;
-  LowerPick pick = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_ULT, at, mir_b_list_len(&fn->b, container)), MIR_PTR, MM_BORROW);
-  lower_pick_else(&fn->b, &pick, mir_b_emit2(&fn->b, MOP_ListAddrU, container, at, mir_imm_none(), MIR_PTR));
-  *entry_ty = d->elem;
+  LowerPick pick = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_ULT, at, fn_seq_len(fn, container)), MIR_PTR, MM_BORROW);
+  lower_pick_else(&fn->b, &pick, fn_seq_addr(fn, container, at, seq_elem));
+  *entry_ty = seq_elem;
   return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
@@ -110,22 +111,73 @@ MirValue fn_map_entry_view(LowerFn *fn, const MsExpr *call) {
   return lower_pick_end(&fn->b, &pick, wraps ? mir_b_opt_view(&fn->b, entry, ans_ty) : entry);
 }
 
+MirValue fn_build_list_new(LowerFn *fn, MirTy list_ty, MirTy elem, MirValue cap) {
+  const MirTyData *d = fn_ty_data(fn, list_ty);
+  const MirTy buf_ty = fn->cx->module->type_defs.ptr[d->id].fields[0].ty;
+  const MirTyData *bd = fn_ty_data(fn, buf_ty);
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  const MirTy ptr_opt = bdef->fields[0].ty, u64_ty = bdef->fields[1].ty;
+  const MirValue zero_u = mir_b_emit0(&fn->b, MOP_Const, mir_imm_int(0), u64_ty);
+  MirValue buf = MIR_NONE;
+  if (cap == MIR_NONE) {
+    const MirValue z[3] = {mir_b_opt_none(&fn->b, ptr_opt), zero_u, zero_u};
+    buf = fn_emit(fn, MOP_TypeNew, z, 3, mir_imm_type(bd->id), buf_ty);
+  } else {
+    MirLayouts l; mir_layouts_init(&l, fn->cx->module); const uint32_t sz = mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+    const MirValue nonzero = mir_b_icmp(&fn->b, MCC_NE, cap, mir_b_iconst(&fn->b, 0));
+    LowerPick pick = lower_pick_begin(&fn->b, nonzero, ptr_opt, MM_BORROW);
+    const MirValue bytes = mir_b_binop(&fn->b, MOP_IMul, cap, mir_b_iconst(&fn->b, (int64_t)(sz > 0 ? sz : 1)));
+    const MirValue raw = fn_rt_cstr1(fn, "msrt_alloc", bytes, MIR_PTR);
+    lower_pick_else(&fn->b, &pick, mir_b_opt_some(&fn->b, raw, ptr_opt));
+    const MirValue ptr = lower_pick_end(&fn->b, &pick, mir_b_opt_none(&fn->b, ptr_opt));
+    const MirValue cap_u = mir_b_emit1(&fn->b, MOP_Conv, cap, mir_imm_none(), u64_ty);
+    const MirValue fields[3] = {ptr, zero_u, cap_u};
+    buf = fn_emit(fn, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
+  }
+  const MirValue res = fn_emit1(fn, MOP_TypeNew, buf, mir_imm_type(d->id), list_ty);
+  fn_own_result(fn, res);
+  return res;
+}
+
+MirValue fn_build_list_lit(LowerFn *fn, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count) {
+  if (count == 0) return fn_build_list_new(fn, list_ty, elem, MIR_NONE);
+  const MirTyData *d = fn_ty_data(fn, list_ty);
+  const MirTy buf_ty = fn->cx->module->type_defs.ptr[d->id].fields[0].ty;
+  const MirTyData *bd = fn_ty_data(fn, buf_ty);
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  const MirTy ptr_opt = bdef->fields[0].ty, u64_ty = bdef->fields[1].ty;
+  MirLayouts l; mir_layouts_init(&l, fn->cx->module); const uint32_t sz = mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+  const uint32_t stride = sz > 0 ? sz : 1;
+  const MirValue raw = fn_rt_cstr1(fn, "msrt_alloc", mir_b_iconst(&fn->b, (int64_t)count * (int64_t)stride), MIR_PTR);
+  const bool drops = fn_drops(fn, elem);
+  for (uint32_t i = 0; i < count; i++) {
+    const MirValue slot = i == 0 ? raw : fn_emit2(fn, MOP_PtrAdd, raw, mir_b_iconst(&fn->b, (int64_t)i * (int64_t)sz), mir_imm_none(), MIR_PTR);
+    mir_b_store_or_put(&fn->b, slot, items[i], drops);
+  }
+  const MirValue n_u = mir_b_emit0(&fn->b, MOP_Const, mir_imm_int((int64_t)count), u64_ty);
+  const MirValue fields[3] = {mir_b_opt_some(&fn->b, raw, ptr_opt), n_u, n_u};
+  const MirValue buf = fn_emit(fn, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
+  const MirValue res = fn_emit1(fn, MOP_TypeNew, buf, mir_imm_type(d->id), list_ty);
+  fn_own_result(fn, res);
+  return res;
+}
+
 MirValue fn_list(LowerFn *fn, const MsExpr *expr) {
   const MsTy cty = ms_facts_type(fn->facts, expr->id); MsTy c_elem = MS_TY_NONE;
   if (fn_c_array_info(fn, cty, NULL, &c_elem)) return fn_c_array_lit(fn, expr, fn_type(fn, cty), fn_type(fn, c_elem));
-  MirTy lty = fn_type(fn, cty); const MirTyData *d = fn_ty_data(fn, lty);
-  if (d->kind != MK_LIST && fn->hint != MIR_VOID && fn_ty_data(fn, fn->hint)->kind == MK_LIST) { lty = fn->hint; d = fn_ty_data(fn, lty); }
-  if (d->kind != MK_LIST) return fn_fail_val(fn, "a list literal is not typed as a list");
+  MirTy lty = fn_type(fn, cty), elem = MIR_NONE;
+  if (!mir_ty_is_list(fn->cx->module, lty, &elem) && fn->hint != MIR_VOID && mir_ty_is_list(fn->cx->module, fn->hint, &elem)) lty = fn->hint;
+  if (!mir_ty_is_list(fn->cx->module, lty, &elem)) return fn_fail_val(fn, "a list literal is not typed as a list");
   const uint32_t n = expr->u.list.len;
-  if (n == 0) { const MirValue fresh = mir_b_list_new(&fn->b, d->elem, mir_b_iconst(&fn->b, 0)); fn_own_result(fn, fresh); return fresh; }
+  if (n == 0) return fn_build_list_new(fn, lty, elem, MIR_NONE);
   MirValue *items = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, n);
   for (uint32_t i = 0; i < n; i++) {
     items[i] = fn_expr(fn, expr->u.list.ptr[i], LW_MOVE);
     if (items[i] == MIR_NONE) return MIR_NONE;
-    if (fn_drops(fn, d->elem) && !fn_fresh_owner(fn, items[i])) items[i] = fn_implicit_clone(fn, items[i], false);
+    if (fn_drops(fn, elem) && !fn_fresh_owner(fn, items[i])) items[i] = fn_implicit_clone(fn, items[i], false);
   }
   mir_b_set_loc(&fn->b, fn_loc(fn, expr->pos));
-  return fn_emit(fn, MOP_ListLit, items, n, mir_imm_none(), lty);
+  return fn_build_list_lit(fn, lty, elem, items, n);
 }
 
 MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
@@ -146,13 +198,22 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
     const MirValue item = fn_c_array_get(fn, list, at, cont, c_len, fn_type(fn, c_elem));
     return want == LW_MOVE && item != MIR_NONE && fn_val_drops(fn, item) ? fn_implicit_clone(fn, item, true) : item;
   }
-  if (fn_is_c_memory(fn, ms_facts_type(fn->facts, left->id))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, ms_facts_type(fn->facts, left->id))[0]));
-  if (d->kind == MK_BYTES) return fn_list_at(fn, false, list, at, MIR_UINT8);
-  if (d->kind == MK_LIST) {
-    const MirValue elem = fn_list_at(fn, false, list, at, d->elem);
-    return want == LW_MOVE && fn_drops(fn, d->elem) ? fn_implicit_clone(fn, elem, true) : elem;
+  if (fn_is_c_memory(fn, fn_read_type(fn, left))) return fn_c_memory_get(fn, list, at, fn_type(fn, ms_ty_args(&fn->cx->program->types, fn_read_type(fn, left))[0]));
+  MirTy seq_elem = MIR_NONE;
+  const bool is_bytes = d->kind == MK_TYPE && fn->cx->module->type_defs.ptr[d->id].bytes;
+  if (is_bytes || mir_ty_is_list(fn->cx->module, cont, &seq_elem)) {
+    const MirTy ety = is_bytes ? MIR_UINT8 : seq_elem;
+    const MirTypeDef *ldef = &fn->cx->module->type_defs.ptr[d->id];
+    const MirValue buf = mir_b_type_get(&fn->b, list, d->id, 0, ldef->fields[0].ty);
+    const MirTyData *bd = fn_ty_data(fn, fn_val_ty(fn, buf));
+    const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+    const MirValue base = mir_b_type_get(&fn->b, buf, bd->id, 0, bdef->fields[0].ty);
+    const MirValue len = mir_b_type_get(&fn->b, buf, bd->id, 1, bdef->fields[1].ty);
+    const MirValue slot = fn_buf_checked_slot(fn, base, len, at, ety);
+    const MirValue item = mir_b_load(&fn->b, slot, ety);
+    return want == LW_MOVE && fn_drops(fn, ety) ? fn_implicit_clone(fn, item, true) : item;
   }
-  const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, left->id));
+  const MsTy owner = fn_subst(fn, fn_read_type(fn, left));
   MirValue elem = MIR_NONE;
   if (d->kind == MK_IFACE) {
     const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[d->id];
@@ -165,7 +226,11 @@ MirValue fn_index(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   } else {
     const uint32_t at_fn = lower_named_method(fn->cx, owner, MS_HOOK_AT);
     if (at_fn == MIR_NONE) return fn_fail_val(fn, "only a list, bytes, map, or Indexed[K, V] type can be indexed");
-    elem = mir_b_call(&fn->b, at_fn, (const MirValue[]){list, at}, 2);
+    const MirTy key_ty = fn->cx->module->funcs.ptr[at_fn].params[1].ty;
+    const MirValue key_arg = (fn_val_ty(fn, at) == MIR_INT && key_ty == MIR_UINT64)
+                                 ? mir_b_emit1(&fn->b, MOP_Conv, at, mir_imm_none(), MIR_UINT64)
+                                 : at;
+    elem = mir_b_call(&fn->b, at_fn, (const MirValue[]){list, key_arg}, 2);
   }
   if (elem == MIR_NONE) return MIR_NONE;
   fn_unwind_site(fn, elem);
@@ -187,7 +252,7 @@ static ListLoop list_loop_begin(LowerFn *fn, MirValue list) {
   const MirBlock head = mir_b_new_block(&fn->b), body = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);
   const MirValue index = mir_b_add_block_param(&fn->b, head, MIR_INT, MM_BORROW), zero = mir_b_iconst(&fn->b, 0);
   mir_b_br(&fn->b, head, &zero, 1); mir_b_switch_to(&fn->b, head);
-  mir_b_cond(&fn->b, mir_b_icmp(&fn->b, MCC_LT, index, mir_b_list_len(&fn->b, list)), body, exit);
+  mir_b_cond(&fn->b, mir_b_icmp(&fn->b, MCC_LT, index, fn_seq_len(fn, list)), body, exit);
   mir_b_seal_block(&fn->b, exit); mir_b_enter(&fn->b, body);
   return (ListLoop){head, exit, index};
 }
@@ -197,23 +262,26 @@ static void list_loop_end(LowerFn *fn, ListLoop loop) {
 }
 
 MirValue fn_set_from_list(LowerFn *fn, MirValue values, MirTy ty) {
-  const MirTyData *list = fn_ty_data(fn, fn_val_ty(fn, values)), *set = fn_ty_data(fn, ty);
-  if (list->kind != MK_LIST || set->kind != MK_OBJ || set->nargs < 1 || set->args[0] != list->elem) return fn_fail_val(fn, "a set is built from a list of its elements");
-  const MirValue slot = collection_slot(fn, ty), desc = mir_b_type_desc(&fn->b, list->elem);
+  MirTy elem = MIR_NONE;
+  const MirTyData *set = fn_ty_data(fn, ty);
+  if (!mir_ty_is_list(fn->cx->module, fn_val_ty(fn, values), &elem) || set->kind != MK_OBJ || set->nargs < 1 || set->args[0] != elem) return fn_fail_val(fn, "a set is built from a list of its elements");
+  const MirValue slot = collection_slot(fn, ty), desc = mir_b_type_desc(&fn->b, elem);
   const ListLoop loop = list_loop_begin(fn, values);
-  (void)fn_rt_cstr3(fn, "msrt_set_add_copy", slot, desc, mir_b_slot_with(&fn->b, list->elem, fn_list_at(fn, false, values, loop.index, list->elem), false), MIR_VOID);
+  const MirValue item = mir_b_load(&fn->b, fn_seq_addr(fn, values, loop.index, elem), elem);
+  (void)fn_rt_cstr3(fn, "msrt_set_add_copy", slot, desc, mir_b_slot_with(&fn->b, elem, item, false), MIR_VOID);
   list_loop_end(fn, loop);
   return fn_take(fn, slot, ty);
 }
 
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out) {
-  const MirTyData *list = fn_ty_data(fn, fn_val_ty(fn, args[0])), *map = fn_ty_data(fn, ret);
-  const MirTyData *ed = list->kind == MK_LIST ? fn_ty_data(fn, list->elem) : NULL;
+  MirTy elem = MIR_NONE;
+  const MirTyData *map = fn_ty_data(fn, ret);
+  const MirTyData *ed = mir_ty_is_list(fn->cx->module, fn_val_ty(fn, args[0]), &elem) ? fn_ty_data(fn, elem) : NULL;
   if (ed == NULL || ed->kind != MK_TYPE || map->kind != MK_OBJ || map->nargs < 2) return false;
   const MirTy kty = map->args[0], vty = map->args[1];
   const MirValue mslot = collection_slot(fn, ret);
   const ListLoop loop = list_loop_begin(fn, args[0]);
-  const MirValue entry = fn_list_at(fn, false, args[0], loop.index, list->elem);
+  const MirValue entry = mir_b_load(&fn->b, fn_seq_addr(fn, args[0], loop.index, elem), elem);
   MirValue key = mir_b_type_get(&fn->b, entry, ed->id, 0, kty), val = mir_b_type_get(&fn->b, entry, ed->id, 1, vty);
   const bool ok = fn_drops(fn, kty), ov = fn_drops(fn, vty);
   if (ok) key = mir_b_clone(&fn->b, key, kty);
@@ -492,16 +560,35 @@ bool fn_simd_unary(LowerFn *fn, MsUnaryOp op, MirValue operand, MirValue *out) {
   const char *m = ms_simd_unary_method(op);
   return m != NULL && fn_simd_method(fn, ms_span_of_text(m), &operand, 1, MIR_NONE, out);
 }
+MirValue fn_seq_len(LowerFn *fn, MirValue seq) {
+  const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, seq));
+  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[d->id];
+  const MirValue buf = mir_b_type_get(&fn->b, seq, d->id, 0, def->fields[0].ty);
+  const MirTyData *bd = fn_ty_data(fn, fn_val_ty(fn, buf));
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  const MirValue len = mir_b_type_get(&fn->b, buf, bd->id, 1, bdef->fields[1].ty);
+  return fn_val_ty(fn, len) == MIR_UINT64 ? mir_b_emit1(&fn->b, MOP_Conv, len, mir_imm_none(), MIR_INT) : len;
+}
+MirValue fn_seq_addr(LowerFn *fn, MirValue seq, MirValue first, MirTy elem) {
+  const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, seq));
+  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[d->id];
+  const MirValue buf = mir_b_type_get(&fn->b, seq, d->id, 0, def->fields[0].ty);
+  const MirTyData *bd = fn_ty_data(fn, fn_val_ty(fn, buf));
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  const MirValue base = mir_b_opt_get(&fn->b, mir_b_type_get(&fn->b, buf, bd->id, 0, bdef->fields[0].ty), MIR_PTR);
+  MirLayouts l; mir_layouts_init(&l, fn->cx->module); const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+  return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, first, mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
+}
 MirValue fn_simd_check_range(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
   if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
-  const MirValue len = mir_b_list_len(&fn->b, list), first = fn_checked_emit2(fn, MOP_BoundsChk, index, len, mir_imm_none(), MIR_INT);
+  const MirValue len = fn_seq_len(fn, list), first = fn_checked_emit2(fn, MOP_BoundsChk, index, len, mir_imm_none(), MIR_INT);
   (void)fn_checked_emit2(fn, MOP_BoundsChk, mir_b_binop(&fn->b, MOP_IAdd, first, mir_b_iconst(&fn->b, (int64_t)fn_ty_data(fn, vec)->id - 1)), len, mir_imm_none(), MIR_INT);
   return first;
 }
 MirValue fn_simd_load(LowerFn *fn, MirValue list, MirValue index, MirTy vec) {
-  return mir_b_emit1(&fn->b, MOP_VecLoad, mir_b_emit2(&fn->b, MOP_ListAddrU, list, fn_simd_check_range(fn, list, index, vec), mir_imm_none(), MIR_PTR), mir_imm_none(), vec);
+  return mir_b_emit1(&fn->b, MOP_VecLoad, fn_seq_addr(fn, list, fn_simd_check_range(fn, list, index, vec), fn_ty_data(fn, vec)->elem), mir_imm_none(), vec);
 }
 void fn_simd_store(LowerFn *fn, MirValue list, MirValue first, MirValue vec) {
-  (void)mir_b_emit(&fn->b, MOP_VecStore, (const MirValue[2]){mir_b_emit2(&fn->b, MOP_ListAddrU, list, first, mir_imm_none(), MIR_PTR), vec}, 2, mir_imm_none(), MIR_NONE);
+  (void)mir_b_emit(&fn->b, MOP_VecStore, (const MirValue[2]){fn_seq_addr(fn, list, first, fn_ty_data(fn, fn_val_ty(fn, vec))->elem), vec}, 2, mir_imm_none(), MIR_NONE);
 }
 MirValue fn_simd_fill(LowerFn *fn, MirValue lane, MirTy vec) { return mir_b_emit1(&fn->b, MOP_VecSplat, lane, mir_imm_none(), vec); }

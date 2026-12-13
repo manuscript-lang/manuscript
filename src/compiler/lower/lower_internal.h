@@ -411,6 +411,7 @@ void fn_restore_taken(LowerFn *fn, const LowerTaken *items, uint32_t count);
 
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
 bool fn_is_raw_function(LowerFn *fn, MsSymbolId id);
+MirValue fn_buf_checked_slot(LowerFn *fn, MirValue base_opt, MirValue bound, MirValue index, MirTy elem);
 MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc);
 MirValue fn_c_function(LowerFn *fn, MsSymbolId id, const MsExpr *expr, const MsCall *call, const MirValue *args, uint32_t argc, MirTy ret);
 bool fn_is_c_memory(LowerFn *fn, MsTy owner);
@@ -522,6 +523,7 @@ void fn_place_call_owners(LowerFn *fn, const MsExpr *call, void (*on)(void *ctx,
 bool fn_var_slots_back(LowerFn *fn, VarSlot *slots, uint32_t count);
 MirValue fn_var_slot(LowerFn *fn, const MsExpr *place, VarSlot *out, const VarSlot *earlier, uint32_t nearlier);
 void fn_presolve_keys(LowerFn *fn, const MsExpr *place);
+void fn_presolve_receiver_keys(LowerFn *fn, const MsExpr *place);
 bool fn_read_field_in_place(LowerFn *fn, const MsExpr *expr, MirValue *value);
 bool fn_take_field_out(LowerFn *fn, const MsExpr *expr, MirValue *value);
 MirValue fn_unlift(LowerFn *fn, MirValue opt, const MsExpr *fallback, MirTy elem, MirMode mode);
@@ -607,7 +609,7 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
 static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
   if (d->is_opt) d = mir_ty_data(m, d->elem);
-  return d->kind == MK_STR || d->kind == MK_BYTES || d->kind == MK_IFACE;
+  return d->kind == MK_STR || (d->kind == MK_TYPE && m->type_defs.ptr[d->id].bytes) || d->kind == MK_IFACE;
 }
 static inline bool lower_is_iface_or_opt(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
@@ -649,9 +651,9 @@ static inline uint32_t fn_arg_move_mask(const MsCall *call, uint32_t from) {
   for (uint32_t i = from; i < call->arg_count && i < 32; i++) if ((call->args[i].flags & MS_PARAM_MOVE) != 0) m |= 1u << i;
   return m;
 }
-static inline MirValue lower_bytes_blob(LowerFn *fn, MsSpan bytes) {
+static inline MirValue lower_bytes_blob(LowerFn *fn, MsSpan bytes, MirTy ty) {
   ms_span_list_push(&fn->cx->module->blobs, bytes);
-  return mir_b_emit0(&fn->b, MOP_Lit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), MIR_BYTES);
+  return mir_b_emit0(&fn->b, MOP_Lit, mir_imm_int((int64_t)fn->cx->module->blobs.len - 1), ty);
 }
 static inline uint32_t *lower_mask_words(Lower *cx, uint32_t nfields, uint32_t *single, uint32_t *nwords) {
   *nwords = (nfields + 31u) / 32u;
@@ -667,12 +669,10 @@ static inline MirValue fn_emit0(LowerFn *fn, MirOp op, MirImm imm, MirTy ty) { r
 static inline MirValue fn_emit1(LowerFn *fn, MirOp op, MirValue a, MirImm imm, MirTy ty) { return fn_emit(fn, op, &a, 1, imm, ty); }
 static inline MirValue fn_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
 static inline MirValue fn_checked_emit2(LowerFn *fn, MirOp op, MirValue a, MirValue b, MirImm imm, MirTy ty) { return fn_checked_emit(fn, op, (const MirValue[2]){a, b}, 2, imm, ty); }
-/* Element `index` of `list` (or its address): the index is checked against the length first, and the unchecked access reads the checked index. */
-static inline MirValue fn_list_at(LowerFn *fn, bool addr, MirValue list, MirValue index, MirTy ty) {
-  const MirValue length = mir_b_list_len(&fn->b, list);
-  const MirValue at = fn_checked_emit2(fn, MOP_BoundsChk, index, length, mir_imm_none(), MIR_INT);
-  return fn_emit2(fn, addr ? MOP_ListAddrU : MOP_ListGetU, list, at, mir_imm_none(), ty);
-}
+MirValue fn_seq_len(LowerFn *fn, MirValue seq);
+MirValue fn_seq_addr(LowerFn *fn, MirValue seq, MirValue index, MirTy elem);
+MirValue fn_build_list_new(LowerFn *fn, MirTy list_ty, MirTy elem, MirValue cap);
+MirValue fn_build_list_lit(LowerFn *fn, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count);
 static inline MirValue fn_clone(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue fn_move_out(LowerFn *fn, MirValue v, MirTy ty) { return fn_emit1(fn, MOP_MoveOut, v, mir_imm_none(), ty); }
 static inline MirValue fn_opt_some(LowerFn *fn, MirValue v, MirTy opt) { return fn_emit1(fn, MOP_AltNew, v, mir_imm_case(mir_b_opt_alt(&fn->b, opt), MIR_OPT_SOME), opt); }

@@ -244,7 +244,7 @@ static void note_body_closes(void *ctx, const MsStmt *stmt) {
 static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret, const MirParam *params, uint32_t count) {
   const MirTyData *rd = mir_ty_data(cx->module, ret);
   const MsTypeRef *written = target->func != NULL ? target->func->result : NULL;
-  if (target->entry || (rd->kind == MK_LIST && written != NULL && !written->is_ref)) return false;
+  if (target->entry || (mir_ty_is_list(cx->module, ret, NULL) && written != NULL && !written->is_ref)) return false;
   BodyCloses cl = {cx, &cx->program->modules.ptr[target->module].facts, subst, false};
   ms_walk_block(&(const MsVisitor){.ctx = &cl, .stmt = note_body_closes}, target->func->body);
   const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
@@ -536,11 +536,13 @@ static void bind_params(LowerFn *fn, const LowerTarget *target) {
     /* Held by address: for an address result, or for a result that keeps borrows of it (`lower_held_by_address`). */
     const bool held_place = (params[i].flags & (MS_PARAM_MOVE | MS_PARAM_VAR)) == 0 && (fn->place || (ty == MIR_PTR && fn_type(fn, params[i].ty) != MIR_PTR));
     if ((params[i].flags & MS_PARAM_VAR) != 0 || held_place) {
-      if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || fn_ty_data(fn, fn_type(fn, params[i].ty))->kind == MK_TYPE)) {
-        const MirTy slot_ty = fn_type(fn, params[i].ty);
+      const MirTy slot_ty = fn_type(fn, params[i].ty);
+      const bool is_record_cell = fn_ty_data(fn, slot_ty)->kind == MK_TYPE && !mir_ty_is_list(fn->cx->module, slot_ty, NULL) &&
+                                  !fn->cx->module->type_defs.ptr[fn_ty_data(fn, slot_ty)->id].bytes;
+      if (i < LOWER_MAX_CLOSING_PARAMS && (held_place || (fn->shared_params >> i & 1u) != 0 || is_record_cell)) {
         fn->param_vars[i] = mir_b_declare_var(&fn->b, slot_ty, MM_BORROW);
         fn_slot_set_cell(fn, fn->nvars + i, values[i], slot_ty, true);
-      } else fn_bind_var_param(fn, &fn->param_vars[i], values[i], fn_type(fn, params[i].ty));
+      } else fn_bind_var_param(fn, &fn->param_vars[i], values[i], slot_ty);
       continue;
     }
     MsName pname = i < offset ? mir_name(fn->cx->module, ms_span_of_text("self"))

@@ -318,8 +318,6 @@ void ms_map_clone(const MsMap *source, const MsTypeDesc *key, const MsTypeDesc *
 
 bool ms_map_equal(const MsMap *a, const MsMap *b, const MsTypeDesc *key, const MsTypeDesc *value) {
   if (a->len != b->len) return false;
-  /* Probe `b` with the identity that built it: the caller may have a different implementation. */
-  key = ms_map_key_desc(b, key);
   const MsMapLayout layout = ms_map_layout(key, value);
   for (size_t number = 0; number < a->used; number++) {
     const uint8_t *entry = ms_table_entry(a, &layout, number);

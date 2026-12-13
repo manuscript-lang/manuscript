@@ -4,7 +4,7 @@
 // functions are declared.
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	CInt, ConstPtr, Ptr from "@std/c.ms",
 	Map from "@std/collections/map.ms",
 	BigInt from "@std/math/math.ms",
@@ -31,23 +31,6 @@ export extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 export extern fn msrt_native_failed(status UInt8) Void
 
-// Exchanges the elements at `i` and `j` of `list`.
-export extern fn msrt_list_swap[T](var list &List[T], i, j UInt) Void
-
-// Puts `value` last in `list`, which takes it.
-export extern fn msrt_list_append[T](var list &List[T], move value T) Void
-
-// Removes and returns the last element of `list`, or null when it is empty.
-export extern fn msrt_list_pop[T](var list &List[T]) T?
-
-// Puts `value` at `index` of `list`, which takes it. A fault leaves `value` with the
-// caller;
-// the compiler checks `index` first.
-export extern fn msrt_list_insert[T](var list &List[T], index UInt, move value T) Void
-
-// Replaces the element at `index` of `list` with `value`, which `list` takes.
-export extern fn msrt_list_set[T](var list &List[T], index UInt, move value T) Void
-
 // Reads the lanes of a vector from the elements of `list` at `index`; the compiler
 // checks the range first.
 export extern fn msrt_list_load[T, N](list List[T], index UInt) Simd[T, N]
@@ -61,38 +44,6 @@ export extern fn msrt_bytes_load[N](bytes Bytes, index UInt) Simd[UInt8, N]
 export extern fn msrt_list_store[T, N](
 	var list &List[T], index UInt, lanes Simd[T, N]
 ) Void
-
-// Replaces the element at `index` of `list` with `value` and returns the old element.
-export extern fn msrt_list_replace[T](var list &List[T], index UInt, move value T) T
-
-// Replaces `count` elements of `list` from `start` with those of `replacement`, which
-// the call consumes.
-export extern fn msrt_list_splice[T](
-	var list &List[T], start, count Int, move replacement List[T]
-) Void
-
-// Whether `count` elements fit in a list of `length` elements from `start`; faults when
-// not.
-export extern fn msrt_list_splice_check(length, start, count UInt) Void
-
-// Removes `count` elements of `list` from `start`, puts those of `replacement` in their
-// place and returns the removed ones in a list, for the caller to close.
-export extern fn msrt_list_splice_take[T](
-	var list &List[T], start, count Int, move replacement List[T]
-) List[T]
-
-// Removes the element of `list` at `index` and returns it in a list of one, for the
-// caller to close.
-export extern fn msrt_list_remove_take[T](var list &List[T], index UInt) List[T]
-
-// Removes the element of `list` at `index`.
-export extern fn msrt_list_remove[T](var list &List[T], index UInt) Void
-
-// Keeps the first `length` elements of `list`.
-export extern fn msrt_list_truncate[T](var list &List[T], length UInt) Void
-
-// Removes the elements of `list` from `start` up to `end` and returns them.
-export extern fn msrt_list_drain[T](var list &List[T], start, end UInt) List[T]
 
 // Whether `a` and `b` hold the same text.
 export extern fn msrt_string_eq(hold a, b String) Bool
@@ -111,13 +62,6 @@ export extern fn msrt_string_scalar_length(hold s String) UInt
 
 // Whether `v` occurs in `a`.
 export extern fn msrt_string_contains(hold a, v String) Bool
-
-// The elements of `list` from `start` up to `end`, borrowed from it; a bad range is an
-// error.
-export extern fn msrt_list_slice_view[T](hold list List[T], start, end UInt) &List[T]!
-
-// An independent copy of `list`.
-export extern fn msrt_list_clone[T](hold list List[T]) List[T]
 
 // The scalar at byte `offset`, or `default` when it is not the start of one; without a
 // default, a bad offset faults. Lowering reads an ASCII byte in line and calls this for
@@ -238,9 +182,7 @@ export extern fn msrt_set_reserve[T Hashable](var set &Set[T], extra Int) Void
 // Copies of the values in insertion order.
 export extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]
 
-export extern fn msrt_bytes_adopt_ptr(ptr Ptr[UInt8]?, len, cap UInt) Bytes
-
-export extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
+export extern fn msrt_bytes_hash(hold bytes Bytes) Int
 
 export extern fn msrt_bytes_read_word(data Bytes, at UInt, width Int, little Bool) Int!
 
@@ -534,9 +476,6 @@ export extern fn msrt_string_fields(hold text String) List[&String]
 
 // Ensures `text` owns a buffer with room for at least `bytes` total UTF-8 bytes.
 export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
-
-// Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
-export extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
 
 // The counted block behind `Shared[T]` (src/runtime/core/shared.c). `msrt_shared_new`
 // moves `value` into a new block with one reference and returns the address of the

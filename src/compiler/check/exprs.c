@@ -426,27 +426,30 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   const MsTyTable *t = &body->program->types; const MsTy recv = body_expr(body, left, MS_TY_NONE);
   if (ms_ty_is_invalid(t, recv) && index->kind == MS_E_NAME) return MS_TY_NONE;
   const bool map = ms_ty_is(t, recv, MS_BUILTIN_Map) && ms_ty_arg_count(t, recv) == 2;
-  const bool list = ms_ty_is(t, recv, MS_BUILTIN_List) && ms_ty_arg_count(t, recv) == 1;
   MsTy c_arr_elem = MS_TY_NONE;
-  const bool c_arr = body_c_array_info(body, recv, NULL, &c_arr_elem), memory = body_is_c_memory(body, recv), bytes = ms_ty_is(t, recv, MS_BUILTIN_Bytes);
-  if (!map && !list && !c_arr && !memory && !bytes && !ms_ty_is_invalid(t, recv) && !ms_ty_is(t, recv, MS_BUILTIN_String)) {
+  const bool c_arr = body_c_array_info(body, recv, NULL, &c_arr_elem), memory = body_is_c_memory(body, recv);
+  if (!map && !c_arr && !memory && !ms_ty_is_invalid(t, recv) && !ms_ty_is(t, recv, MS_BUILTIN_String)) {
     MsMethodMatchList found = {0}; ms_check_find_method(body->program, recv, ms_check_intern(body->program, "at"), &found);
     if (found.len == 1 && ms_ty_kind(t, found.ptr[0].ty) == MS_TY_FUNCTION && ms_ty_param_count(t, found.ptr[0].ty) == 1) {
-      const MsTy elem = ms_ty_unref(t, ms_ty_result(t, found.ptr[0].ty));
-      (void)body_expect(body, index, ms_ty_params(t, found.ptr[0].ty)[0].ty, (Context){0});
+      const MsTy key_ty = ms_ty_params(t, found.ptr[0].ty)[0].ty;
+      const MsTy elem = (ms_ty_is(t, recv, MS_BUILTIN_List) && ms_ty_arg_count(t, recv) == 1)
+                            ? ms_ty_args(t, recv)[0]
+                            : ms_ty_unref(t, ms_ty_result(t, found.ptr[0].ty));
+      if (ms_ty_is(t, key_ty, MS_BUILTIN_UInt64)) {
+        body_subscript(body, index);
+        body_check_constant_index(body, expr, left, index);
+      } else (void)body_expect(body, index, key_ty, (Context){0});
       body_set_ref(body, expr->id, body_method_ref(&found.ptr[0], recv));
       ms_method_match_list_free(&found); return elem;
     }
     ms_method_match_list_free(&found);
   }
   const MsTy key = map ? ms_ty_args(t, recv)[0] : body_primitive(body, MS_BUILTIN_Int);
-  if (!map && (list || c_arr || memory || bytes)) body_subscript(body, index);
+  if (!map && (c_arr || memory)) body_subscript(body, index);
   else (void)(map ? body_expect(body, index, key, (Context){0}) : body_expr(body, index, key));
   if (c_arr) return c_arr_elem;
   if (memory) return ms_ty_args(t, recv)[0];
-  if (list) { body_check_constant_index(body, expr, left, index); return ms_ty_args(t, recv)[0]; }
   if (map) return ms_ty_args(t, recv)[1];
-  if (bytes) return body_primitive(body, MS_BUILTIN_UInt8);
   if (!ms_ty_is_invalid(t, recv) && !body->quiet) {
     body_reportf(body, expr->pos, MS_CHECK_TYPE, "%s", ms_ty_is(t, recv, MS_BUILTIN_String)
                      ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, default) at a byte offset, or s.slice(start, end)"

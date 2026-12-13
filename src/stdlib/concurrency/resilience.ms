@@ -245,7 +245,7 @@ fn var CircuitBreaker.call[T](operation fn() T!) T! {
 // doubled := map_concurrent([1, 2, 3], 2, n => n * 2)?  // [2, 4, 6]
 // print(doubled.length())
 // ```
-export fn map_concurrent[T, U](
+export fn map_concurrent[T Clonable, U](
 	items &List[T],
 	limit UInt,
 	move work fn(&T) U,

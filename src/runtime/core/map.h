@@ -12,7 +12,6 @@ int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot);
 int64_t msrt_hash_combine(int64_t a, int64_t b);
 
 void msrt_map_new(MsMap *out);
-void msrt_map_stamp(MsMap *m, const MsTypeDesc *kd);
 void msrt_map_drop(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd);
 void msrt_map_reserve(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, int64_t n);
 void msrt_map_clear(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd);

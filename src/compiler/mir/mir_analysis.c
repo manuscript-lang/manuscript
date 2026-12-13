@@ -7,7 +7,7 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGetU:
+  case MOP_TypeGet: case MOP_AltGet:
   case MOP_ClosureCap: case MOP_Load: case MOP_Lit: case MOP_ConstView: case MOP_AltPlain: return true;
   case MOP_AltNew: return inst->nargs == 0;
   case MOP_Conv: return mir_ty_is_opt(module, mir_value_ty(func, inst->res));
@@ -51,10 +51,9 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     for (uint32_t f = 0; inst->imm.tag == MI_TYPE && f < count && f < module->type_defs.ptr[inst->imm.a].nfields; f++)
       if (module->type_defs.ptr[inst->imm.a].fields[f].borrowed) out[f] = MM_BORROW;
     return;
-  case MOP_AltNew: case MOP_ListLit: case MOP_TypeSet: case MOP_ListPush: case MOP_ListDropLast: case MOP_ListSetU: case MOP_ListPushU:
-    fill_modes(out, count, MM_MOVE); return;
+  case MOP_AltNew: case MOP_TypeSet: fill_modes(out, count, MM_MOVE); return;
   case MOP_IfaceNew: if (inst->imm.tag == MI_VTABLE && inst->imm.b != 0) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
-  case MOP_Drop: case MOP_Forget: case MOP_ListRelease: case MOP_AltUnbox: case MOP_Release: case MOP_ListGrow: one_moved(out, count, 0); return;
+  case MOP_Drop: case MOP_Forget: case MOP_AltUnbox: case MOP_Release: one_moved(out, count, 0); return;
   case MOP_Put: case MOP_DropIf: one_moved(out, count, 1); return;
   case MOP_Call: {
     if (mir_call_fn(inst)) { param_modes(module->funcs.ptr[inst->imm.a].params, module->funcs.ptr[inst->imm.a].nparams, out, count); return; }
@@ -615,7 +614,7 @@ static void put_fn(const MirModule *m, MsStrBuild *out, uint32_t f) { put(out, "
 static const char *const scalar_names[MK_PTR + 1] = {
     [MK_VOID] = "void", [MK_BOOL] = "bool", [MK_INT] = "int", [MK_FLOAT] = "float", [MK_INT8] = "int8",
     [MK_INT16] = "int16", [MK_INT32] = "int32", [MK_FLOAT32] = "float32", [MK_UINT8] = "uint8", [MK_UINT16] = "uint16",
-    [MK_UINT32] = "uint32", [MK_UINT64] = "uint64", [MK_STR] = "str", [MK_BYTES] = "bytes", [MK_PTR] = "ptr"};
+    [MK_UINT32] = "uint32", [MK_UINT64] = "uint64", [MK_STR] = "str", [MK_PTR] = "ptr"};
 
 static void print_unscoped(const MirModule *m, MirTy type, MsStrBuild *out) {
   const MirTyData *d = mir_ty_data(m, type);
@@ -623,7 +622,6 @@ static void print_unscoped(const MirModule *m, MirTy type, MsStrBuild *out) {
   switch ((MirTyKind)d->kind) {
   case MK_TYPE: put_name(m, out, m->type_defs.ptr[d->id].name); break;
   case MK_ALT: put_name(m, out, m->alts.ptr[d->id].name); break;
-  case MK_LIST: put(out, "list<"); mir_print_ty(m, d->elem, out); ms_strbuild_append_byte(out, '>'); break;
   case MK_REF: put(out, "ref<"); mir_print_ty(m, d->elem, out); ms_strbuild_append_byte(out, '>'); break;
   case MK_VEC: put(out, "simd<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;
   case MK_ARRAY: put(out, "array<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;

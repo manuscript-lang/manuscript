@@ -29,10 +29,9 @@ typedef struct MsMap {
   size_t used; /* slots used so far, removed ones included */
   size_t cap; /* slot capacity */
   size_t mask; /* index size minus one; 0 when there is no index */
-  const MsTypeDesc *desc; /* the creator's key descriptor, or NULL */
 } MsMap;
 
-_Static_assert(sizeof(MsMap) == 56 && offsetof(MsMap, len) == 16, "map layout is ABI");
+_Static_assert(sizeof(MsMap) == 48 && offsetof(MsMap, len) == 16, "map layout is ABI");
 
 #define MS_MAP_LIVE (UINT64_C(1) << 63)
 #define MS_MAP_INDEX_REMOVED UINT64_C(0xffffffff)
@@ -215,12 +214,6 @@ static inline MS_ALWAYS_INLINE size_t ms_table_find(const MsKeyOps *ops, const v
 }
 
 /* ---- erased tier ---- */
-
-/* The key descriptor a map was created with, else the caller's: a collection keeps the equality and hash
- * of the module that made it. */
-static inline const MsTypeDesc *ms_map_key_desc(const MsMap *map, const MsTypeDesc *key) {
-  return map->desc != NULL ? map->desc : key;
-}
 
 /* A probe: the stored hash of the key and the entry holding it. */
 typedef struct MsMapProbe {

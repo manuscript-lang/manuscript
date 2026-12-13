@@ -263,7 +263,7 @@ static void store_field(ClCx *cx, const MirRecordBlock *block, cl_val base, uint
 }
 
 static cl_val header_store(ClCx *cx, MirValue value) {
-  cl_fn *f = cx->fb; cl_val either = cl_bor(f, clx_get(cx, value, 0), clx_get(cx, value, MIR_MAP_WORDS - 1));
+  cl_fn *f = cx->fb; cl_val either = cl_bor(f, clx_get(cx, value, 0), clx_get(cx, value, 1));
   const ClIf branch = clx_if_begin(cx, cl_icmp(f, CL_NE, either, clx_const(cx, 0)), 1);
   cl_val header = clx_alloc(cx, MIR_MAP_WORDS * 8), joined[CLX_IF_WORDS];
   for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) cl_store(f, CL_NOTRAP, clx_get(cx, value, w), header, (int32_t)(w * 8));
@@ -330,49 +330,14 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- unchecked lists ---- */
 
-static cl_val element_base(ClCx *cx, MirValue list, cl_val index, uint32_t size) { return cl_iadd(cx->fb, clx_get(cx, list, 0), cl_imul(cx->fb, index, clx_const(cx, size))); }
-static void copy_list_base(ClCx *cx, const MirInst *inst, MirValue from) { clx_copy_leaf(cx, inst->res, 0, from, 0); clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, from, MIR_LIST_CAP_LEAF); }
-
 bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
-  *handled = true; cl_fn *f = cx->fb;
-  switch ((MirOp)inst->op) {
-  case MOP_ListNew: {
-    const uint32_t size = mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res)); const cl_val cap = clx_arg(cx, inst, 0);
-    const ClIf branch = clx_if_begin(cx, cl_icmp(f, CL_NE, cap, clx_const(cx, 0)), 1);
-    cl_val blk = cl_call1(f, clx_runtime_func(cx->mod, "msrt_alloc", 1, true), (cl_val[]){cl_imul(f, cap, clx_const(cx, size > 0 ? size : 1))}, 1), joined[CLX_IF_WORDS];
-    clx_if_end(cx, &branch, &blk, joined);
-    clx_set(cx, inst->res, 0, joined[0]); clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, clx_const(cx, 0)); clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], 0); return true;
-  }
-  case MOP_ListLit: {
-    const uint32_t size = mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->res));
-    if (inst->nargs == 0) { for (uint32_t l = 0; l < 3; l++) clx_set(cx, inst->res, l, clx_const(cx, 0)); return true; }
-    const cl_val blk = clx_alloc(cx, inst->nargs * (size > 0 ? size : 1)); clx_set(cx, inst->res, 0, blk);
-    for (uint32_t arg = 0; arg < inst->nargs; arg++) clx_leaves_at(cx, inst->args[arg], cl_iadd(f, blk, clx_const(cx, arg * size)), false);
-    clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, clx_const(cx, inst->nargs)); clx_set(cx, inst->res, MIR_LIST_CAP_LEAF, clx_const(cx, inst->nargs)); return true;
-  }
-  case MOP_ListSetU: case MOP_ListPushU: case MOP_ListDropLast: case MOP_ListGrow: {
-    const uint32_t size = mir_list_elem_size(cx->layouts, clx_value_type(cx, inst->args[0]));
-    if (inst->op == MOP_ListGrow) {
-      const cl_val old = cl_select(f, cl_icmp(f, CL_EQ, clx_get(cx, inst->args[0], MIR_LIST_CAP_LEAF), clx_const(cx, 0)), clx_const(cx, 0), clx_get(cx, inst->args[0], 0));
-      const cl_val bytes = cl_imul(f, clx_arg(cx, inst, 1), clx_const(cx, size > 0 ? size : 1));
-      clx_set(cx, inst->res, 0, cl_call1(f, clx_runtime_func(cx->mod, "msrt_realloc", 2, true), (cl_val[]){old, bytes}, 2));
-      clx_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF); clx_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[1], 0); return true;
-    }
-    copy_list_base(cx, inst, inst->args[0]);
-    if (inst->op == MOP_ListSetU) { clx_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF); clx_leaves_at(cx, inst->args[2], element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), size), false); }
-    else if (inst->op == MOP_ListPushU) { clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, cl_iadd(f, clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), clx_const(cx, 1))); clx_leaves_at(cx, inst->args[1], element_base(cx, inst->args[0], clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), size), false); }
-    else clx_set(cx, inst->res, MIR_LIST_LEN_LEAF, cl_isub(f, clx_get(cx, inst->args[0], MIR_LIST_LEN_LEAF), clx_const(cx, 1)));
+  *handled = true;
+  if ((MirOp)inst->op == MOP_Leaf) {
+    clx_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a));
     return true;
   }
-  case MOP_ListGetU: case MOP_ListTake: case MOP_ListAddrU: {
-    const MirTy elem = mir_list_elem(cx->module, clx_value_type(cx, inst->args[0]));
-    const cl_val at = element_base(cx, inst->args[0], clx_get(cx, inst->args[1], 0), mir_type_mem(cx->layouts, elem).size);
-    if (inst->op == MOP_ListAddrU) clx_set(cx, inst->res, 0, at); else clx_leaves_at(cx, inst->res, at, true);
-    return true;
-  }
-  case MOP_Leaf: clx_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a)); return true;
-  default: *handled = false; return true;
-  }
+  *handled = false;
+  return true;
 }
 
 /* ---- one-sided branches, wide cells, function lowering (formerly cl_func.c) ---- */

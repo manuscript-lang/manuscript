@@ -86,7 +86,12 @@ static MirValue c_store_to_slot(LowerFn *fn, MirValue val, MirTy ty) {
   return c_store_val(fn, slot, val, ty) ? slot : MIR_NONE;
 }
 static MirValue list_or_bytes_data_ptr(LowerFn *fn, MirValue arg) {
-  const MirValue raw = fn_emit2(fn, MOP_ListAddrU, arg, mir_b_iconst(&fn->b, 0), mir_imm_none(), MIR_PTR);
+  const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, arg));
+  const MirTypeDef *def = &fn->cx->module->type_defs.ptr[d->id];
+  const MirValue buf = mir_b_type_get(&fn->b, arg, d->id, 0, def->fields[0].ty);
+  const MirTyData *bd = fn_ty_data(fn, fn_val_ty(fn, buf));
+  const MirTypeDef *bdef = &fn->cx->module->type_defs.ptr[bd->id];
+  const MirValue raw = mir_b_opt_get(&fn->b, mir_b_type_get(&fn->b, buf, bd->id, 0, bdef->fields[0].ty), MIR_PTR);
   return mir_b_select(&fn->b, mir_b_ptr_is_null(&fn->b, raw), ptr_offset(fn, mir_b_ptr_null(&fn->b), 16), raw);
 }
 static bool c_module_type_name(const LowerFn *fn, MsTy owner, MsSpan *name_out) {
@@ -122,25 +127,28 @@ MirValue fn_c_memory_get(LowerFn *fn, MirValue mem, MirValue idx, MirTy elem_ty)
   return addr == MIR_NONE ? MIR_NONE : c_load_val(fn, addr, elem_ty);
 }
 bool fn_is_raw_function(LowerFn *fn, MsSymbolId id) {
-  return lower_name_is(fn->cx, fn->cx->program->modules.ptr[fn->cx->program->symbols.ptr[id].module].id, "@std/internal/runtime/raw.ms");
+  return lower_name_is(fn->cx, fn->cx->program->modules.ptr[fn->cx->program->symbols.ptr[id].module].id, "@std/internal/runtime/buf.ms");
+}
+MirValue fn_buf_checked_slot(LowerFn *fn, MirValue base_opt, MirValue bound, MirValue index, MirTy elem) {
+  const MirValue checked = fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, index), c_as_int(fn, bound), mir_imm_none(), MIR_INT);
+  const MirValue base = fn_val_ty(fn, base_opt) == MIR_PTR ? base_opt : mir_b_opt_get(&fn->b, base_opt, MIR_PTR);
+  MirLayouts l; mir_layouts_init(&l, fn->cx->module); const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+  return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, checked, mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
 }
 MirValue fn_raw_function(LowerFn *fn, MsSymbolId id, const MsCall *call, const MirValue *args, uint32_t argc) {
   const MsSpan name = ms_names_span(fn->cx->program->names, fn->cx->program->symbols.ptr[id].name);
-  if (ms_span_is_text(name, "raw_index") && argc == 2) {
-    return mir_b_emit1(&fn->b, MOP_Conv, fn_checked_emit2(fn, MOP_BoundsChk, c_as_int(fn, args[0]), c_as_int(fn, args[1]), mir_imm_none(), MIR_INT), mir_imm_none(), MIR_UINT64);
-  }
   if (call == NULL || call->type_arg_count != 1) return fn_fail_val(fn, "`%.*s` needs its element type", (int)name.len, (const char *)name.ptr);
   const MirTy elem = fn_type(fn, call->type_args[0]);
-  if (ms_span_is_text(name, "raw_take") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
-  if (ms_span_is_text(name, "raw_view") && argc == 1) return mir_b_load(&fn->b, args[0], elem);
-  if (ms_span_is_text(name, "raw_put") && argc == 2) return mir_b_store_or_put(&fn->b, args[0], args[1], mir_needs_drop(fn->cx->module, elem)), mir_b_unit(&fn->b);
-  MirLayouts l; mir_layouts_init(&l, fn->cx->module); const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size; mir_layouts_free(&l);
-  if (ms_span_is_text(name, "raw_size") && argc == 0) return fn_emit0(fn, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
-  if (ms_span_is_text(name, "raw_at") && argc == 2) {
-    const MirValue base = fn_val_ty(fn, args[0]) == MIR_PTR ? args[0] : mir_b_opt_get(&fn->b, args[0], MIR_PTR);
-    return fn_emit2(fn, MOP_PtrAdd, base, mir_b_binop(&fn->b, MOP_IMul, c_as_int(fn, args[1]), mir_b_iconst(&fn->b, bytes)), mir_imm_none(), MIR_PTR);
+  if (ms_span_is_text(name, "buf_elem_size") && argc == 0) {
+    MirLayouts l; mir_layouts_init(&l, fn->cx->module); const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+    return fn_emit0(fn, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
   }
-  return fn_fail_val(fn, "@std/internal/runtime/raw.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
+  if (ms_span_is_text(name, "buf_view_ptr") && argc == 1) return mir_b_load(&fn->b, args[0], elem);
+  if (ms_span_is_text(name, "buf_slot_at") && argc == 3) return fn_buf_checked_slot(fn, args[0], args[1], args[2], elem);
+  if (ms_span_is_text(name, "buf_view_at") && argc == 3) return mir_b_load(&fn->b, fn_buf_checked_slot(fn, args[0], args[1], args[2], elem), elem);
+  if (ms_span_is_text(name, "buf_take_slot") && argc == 1) return mir_b_take(&fn->b, args[0], elem);
+  if (ms_span_is_text(name, "buf_put_slot") && argc == 2) return mir_b_store_or_put(&fn->b, args[0], args[1], mir_needs_drop(fn->cx->module, elem)), mir_b_unit(&fn->b);
+  return fn_fail_val(fn, "@std/internal/runtime/buf.ms declares `%.*s`, which has no lowering", (int)name.len, (const char *)name.ptr);
 }
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id) {
   return lower_name_is(fn->cx, fn->cx->program->modules.ptr[fn->cx->program->symbols.ptr[id].module].id, "@std/c.ms");
@@ -513,8 +521,9 @@ void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs) {
   fn->native_value_ty = MIR_NONE;
   for (uint32_t i = 0; i < nargs; i++) {
     const MirTy ty = fn_val_ty(fn, args[i]); const MirTyData *d = fn_ty_data(fn, ty);
-    if (d->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, ty)) {
-      fn->native_value_ty = d->kind == MK_LIST ? d->elem : (1 < d->nargs ? d->args[1] : MIR_NONE);
+    MirTy seq_elem = MIR_NONE;
+    if (mir_ty_is_list(fn->cx->module, ty, &seq_elem) || mir_ty_is_map_or_set(fn->cx->module, ty)) {
+      fn->native_value_ty = seq_elem != MIR_NONE ? seq_elem : (1 < d->nargs ? d->args[1] : MIR_NONE);
       return;
     }
   }
@@ -642,7 +651,8 @@ bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *a
     else {
       if (src < 32 && (fn->native_arg_moves >> src & 1u) != 0 && count < 32 && fn_val_drops(fn, args[src])) fn->native_moves |= 1u << count;
       wanted[count++] = native_scalar(fn, args[src]);
-      if (!described && fn_ty_data(fn, fn_val_ty(fn, args[src]))->kind == MK_LIST) { wanted[count++] = mir_b_type_desc(&fn->b, fn_ty_data(fn, fn_val_ty(fn, args[src]))->elem); described = true; }
+      MirTy seq_elem = MIR_NONE;
+      if (!described && mir_ty_is_list(fn->cx->module, fn_val_ty(fn, args[src]), &seq_elem)) { wanted[count++] = mir_b_type_desc(&fn->b, seq_elem); described = true; }
       src++;
     }
   }
@@ -716,9 +726,10 @@ static MirValue embedded_bytes(LowerFn *fn, const MsExpr *expr) {
   const MsSpan bytes = ms_strbuild_span(&dec);
   uint8_t *stored = ms_arena_alloc_array(&fn->cx->module->arena, 1, 1, bytes.len + 1);
   __builtin_memcpy(stored, bytes.ptr, bytes.len);
-  const MirValue data = lower_bytes_blob(fn, ms_span_of(stored, bytes.len));
+  const MirTy bytes_ty = fn_type(fn, ms_facts_type(fn->facts, expr->id));
+  const MirValue data = lower_bytes_blob(fn, ms_span_of(stored, bytes.len), bytes_ty);
   ms_strbuild_free(&dec);
-  return fn_clone(fn, data, MIR_BYTES);
+  return fn_clone(fn, data, bytes_ty);
 }
 
 MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret) {
@@ -784,7 +795,7 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
 
 const char *fn_native_repr(MsSpan type) {
   static const struct { const char *name, *val; } R[] = {
-      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
+      {"BigInt", "value"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
   };
   for (size_t i = 0; i < MS_COUNT_OF(R); i++) if (ms_span_is_text(type, R[i].name)) return R[i].val;
   return NULL;

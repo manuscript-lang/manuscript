@@ -374,9 +374,14 @@ bool ms_check_closeable(MsCheckProgram *program, MsTy ty) {
 static bool holds_resource(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return false;
   ms_ty_list_push(seen, ty);
+  const MsTyTable *types = &program->types;
+  if (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr)) return false;
   bool found = ms_check_closeable(program, ty);
-  for (size_t i = 0; !found && i < ms_ty_arg_count(&program->types, ty); i++) found = holds_resource(program, ms_ty_args(&program->types, ty)[i], seen);
   const MsDef *def = ms_check_def_of(program, ty);
+  if (!found && (def == NULL || ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Map) ||
+                 ms_ty_is(types, ty, MS_BUILTIN_Set))) {
+    for (size_t i = 0; !found && i < ms_ty_arg_count(types, ty); i++) found = holds_resource(program, ms_ty_args(types, ty)[i], seen);
+  }
   for (size_t i = 0; !found && def != NULL && i < def->fields.len; i++) found = holds_resource(program, ms_check_part_type(program, ty, def, def->fields.ptr[i].ty), seen);
   for (size_t i = 0; !found && def != NULL && i < def->cases.len; i++)
     for (size_t at = 0; !found && at < def->cases.ptr[i].fields.len; at++) found = holds_resource(program, ms_check_part_type(program, ty, def, def->cases.ptr[i].fields.ptr[at].ty), seen);
@@ -422,6 +427,7 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   }
   const MsTy *args = ms_ty_args(types, ty); const size_t count = ms_ty_arg_count(types, ty);
   if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
+  if (ms_ty_is(types, ty, MS_BUILTIN_Bytes)) return false;
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) && count > 0 && ms_ty_is(types, args[0], MS_BUILTIN_String)) return count > 1 && data_walk(program, args[1], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
   const MsDef *def = ms_check_def_of(program, ty);
@@ -526,7 +532,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || (ms_ty_kind(types, ty) == MS_TY_NATIVE && native_is_data(program, ty))) return true;
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) return false;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return (ms_ty_is(types, ty, MS_BUILTIN_Decimal) || declares_clone(program, ty)) && args_have(program, ty, MS_PROPERTY_CLONABLE);
-  if (ms_check_drops(program, ty)) return declares_clone(program, ty) && args_have(program, ty, MS_PROPERTY_CLONABLE);
+  if (ms_check_drops(program, ty) || declares_clone(program, ty)) return declares_clone(program, ty) && args_have(program, ty, MS_PROPERTY_CLONABLE);
   return def != NULL ? parts_have(program, ty, MS_PROPERTY_CLONABLE) : true;
 }
 

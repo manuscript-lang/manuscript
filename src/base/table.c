@@ -97,11 +97,11 @@ void ms_table_unlink(MsMap *map, const MsMapLayout *layout, uint64_t hash, size_
 void ms_table_free(MsMap *map) {
   ms_free(map->slots);
   ms_free(map->index);
-  *map = (MsMap){.desc = map->desc};
+  *map = (MsMap){0};
 }
 
 void ms_table_copy_shape(const MsMap *source, const MsMapLayout *layout, MsMap *out) {
-  MsMap copy = {.desc = source->desc};
+  MsMap copy = {0};
   if (source->len > 0) {
     size_t capacity = next_power_of_two(source->len);
     capacity = capacity < MS_TABLE_MIN_CAPACITY ? MS_TABLE_MIN_CAPACITY : capacity;

@@ -7,10 +7,10 @@ static bool is_join(const MirModule *m, const MirInst *inst) {
 }
 static bool expands(const MirModule *m, const MirInst *inst) {
   const MirOp op = mir_key(inst);
-  return is_join(m, inst) || op == MOP_ListPush || op == MOP_BoundsChk || op == MOP_NarrowChk || op == MOP_SDivChk || op == MOP_SRemChk;
+  return is_join(m, inst) || op == MOP_BoundsChk || op == MOP_NarrowChk || op == MOP_SDivChk || op == MOP_SRemChk;
 }
 static uint32_t continuations(MirOp op, bool checks) {
-  return (op == MOP_ListPush || op == MOP_SDivChk) ? 2 : (op == MOP_NarrowChk || op == MOP_SRemChk || (checks && op == MOP_BoundsChk)) ? 1 : 0;
+  return op == MOP_SDivChk ? 2 : (op == MOP_NarrowChk || op == MOP_SRemChk || (checks && op == MOP_BoundsChk)) ? 1 : 0;
 }
 
 typedef struct Expander {
@@ -25,8 +25,6 @@ static MirValue emit_int_ty(Expander *e, MirBlockData *b, int64_t v, MirTy ty, M
 static MirValue emit_int(Expander *e, MirBlockData *b, int64_t v, MirLoc loc) { return emit_int_ty(e, b, v, MIR_INT, loc); }
 static MirValue emit_cmp(Expander *e, MirBlockData *b, MirOp op, MirCc cc, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, op, a, 2, mir_imm_cc(cc), MIR_BOOL, loc); }
 static MirValue emit_pure2(Expander *e, MirBlockData *b, MirOp op, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, op, a, 2, mir_imm_none(), MIR_INT, loc); }
-static MirValue emit_shift(Expander *e, MirBlockData *b, MirShift k, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, MOP_Shift, a, 2, mir_imm_kind(k), MIR_INT, loc); }
-static MirValue emit_select(Expander *e, MirBlockData *b, MirValue c, MirValue y, MirValue n, MirLoc loc) { const MirValue a[3] = {c, y, n}; return emit(e, b, MOP_Select, a, 3, mir_imm_none(), MIR_INT, loc); }
 
 static void guard(Expander *e, MirBlockData *cur, MirValue ok, MirBlockData fault) {
   const MirBlock to_fault = e->fault_base + (MirBlock)e->faults.len; fault.cold = true; mir_block_list_push(&e->faults, fault);
@@ -183,58 +181,13 @@ static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
   guard(e, cur, ok_ovf, ovf_fault); mir_inst_list_push(&cur->insts, sdiv_inst);
 }
 
-static MirValue emit_full_check(Expander *e, MirBlockData *cur, MirValue list, MirValue *cap_out, MirLoc loc) {
-  const MirValue len = emit(e, cur, MOP_Leaf, &list, 1, mir_imm_kind(MWD_LEN), MIR_INT, loc);
-  *cap_out = emit(e, cur, MOP_Leaf, &list, 1, mir_imm_kind(MWD_CAP), MIR_INT, loc);
-  return emit_cmp(e, cur, MOP_ICmp, MCC_EQ, len, *cap_out, loc);
-}
-static MirValue emit_grow_list(Expander *e, MirBlockData *blk, MirValue list, MirValue cap, MirTy ty, MirLoc loc) {
-  const MirValue empty = emit_cmp(e, blk, MOP_ICmp, MCC_EQ, cap, emit_int(e, blk, 0, loc), loc);
-  const MirValue grow_args[2] = {list, emit_select(e, blk, empty, emit_int(e, blk, 4, loc), emit_shift(e, blk, MSH_SHL, cap, emit_int(e, blk, 1, loc), loc), loc)};
-  return emit(e, blk, MOP_ListGrow, grow_args, 2, mir_imm_none(), ty, loc);
-}
-
-static void expand_push(Expander *e, const MirInst *inst, MirBlockData *cur) {
-  const MirLoc loc = inst->loc; const MirValue list = inst->args[0]; const MirTy ty = mir_value_ty(e->func, list); MirValue cap = MIR_NONE;
-  const MirValue full = emit_full_check(e, cur, list, &cap, loc); const MirBlock grow = e->next, ready = e->next + 1; e->next += 2;
-  cur->term = (MirTerm){.kind = MT_CONDBR, .value = full, .a = {.block = grow}, .b = {.block = ready, .args = mir_args_copy(e->module, &list, 1), .nargs = 1}};
-  mir_block_list_push(&e->out, *cur);
-  MirBlockData block = mir_block_empty(); block.cold = true; block.term_loc = loc;
-  const MirValue grown = emit_grow_list(e, &block, list, cap, ty, loc);
-  block.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = {.block = ready, .args = mir_args_copy(e->module, &grown, 1), .nargs = 1}};
-  mir_block_list_push(&e->out, block);
-  const MirValue param = mir_new_value(e->func, ty), push_args[2] = {param, inst->args[1]};
-  MirBlockData next = mir_block_empty(); mir_block_param_list_push(&next.params, (MirBlockParam){param, MM_MOVE});
-  (void)mir_block_emit(e->module, e->func, &next, MOP_ListPushU, push_args, 2, mir_imm_none(), MIR_NONE, loc);
-  next.insts.ptr[next.insts.len - 1].res = inst->res; *cur = next;
-}
-
-static bool push_put(Expander *e, const MirBlockData *block, size_t index) {
-  const MirInst *push = &block->insts.ptr[index];
-  if (push->op != MOP_ListPush || index + 1 >= block->insts.len) return false;
-  const MirInst *put = &block->insts.ptr[index + 1], *take = index > 0 ? &block->insts.ptr[index - 1] : NULL;
-  if (put->op != MOP_Put || put->nargs != 2 || put->args[1] != push->res || take == NULL || take->op != MOP_Take || take->res != push->args[0] || take->args[0] != put->args[0]) return false;
-  if (e->uses == NULL) e->uses = mir_use_counts(&e->scratch, e->func);
-  return e->uses[push->res] == 1 && e->uses[take->res] == 1;
-}
-
-static void expand_push_put(Expander *e, const MirInst *inst, const MirInst *put, MirBlockData *cur) {
-  const MirLoc loc = inst->loc; const MirValue list = inst->args[0]; const MirTy ty = mir_value_ty(e->func, list); MirValue cap = MIR_NONE;
-  const MirValue full = emit_full_check(e, cur, list, &cap, loc); const MirBlock grow = e->next, room = e->next + 1, after = e->next + 2; e->next += 3;
-  cur->term = (MirTerm){.kind = MT_CONDBR, .value = full, .a = {.block = grow}, .b = {.block = room}}; mir_block_list_push(&e->out, *cur);
-  for (int is_slow = 1; is_slow >= 0; is_slow--) {
-    MirBlockData b = mir_block_empty(); b.cold = is_slow != 0; b.term_loc = loc;
-    const MirValue base = is_slow ? emit_grow_list(e, &b, list, cap, ty, loc) : list, push_args[2] = {base, inst->args[1]};
-    const MirValue stored[2] = {put->args[0], emit(e, &b, MOP_ListPushU, push_args, 2, mir_imm_none(), ty, loc)};
-    (void)emit(e, &b, MOP_Put, stored, 2, is_slow ? put->imm : mir_imm_int(MIR_LIST_LEN_LEAF), MIR_NONE, put->loc);
-    b.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = {.block = after}}; mir_block_list_push(&e->out, b);
-  }
-  *cur = mir_block_empty();
-}
-
 static uint32_t primitive(Expander *e, uint32_t *c, const char *n, const MirTy *p, uint32_t k, MirTy r) { return mir_pass_extern(e->module, c, n, p, k, r, false, true, MR_NONE); }
 static MirValue emit_call(Expander *e, MirBlockData *c, uint32_t ext, const MirValue *a, uint32_t k, MirTy r, MirLoc l) { return emit(e, c, MOP_Call, a, k, mir_imm_ext(ext), r, l); }
 static MirValue emit_slot(Expander *e, MirBlockData *c, MirTy ty, MirLoc l) { return emit(e, c, MOP_Slot, NULL, 0, mir_imm_ty(ty), MIR_PTR, l); }
+
+static MirValue emit_slot_bytes(Expander *e, MirBlockData *cur, int64_t bytes, MirLoc loc) {
+  return emit(e, cur, MOP_Slot, NULL, 0, mir_imm_int(bytes), MIR_PTR, loc);
+}
 
 static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirLoc loc = inst->loc; const bool grow = e->module->externs.ptr[inst->imm.a].role == MR_STRING_JOIN_GROW; const uint32_t first = grow ? 1 : 0;
@@ -242,10 +195,10 @@ static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const uint32_t format = primitive(e, &e->join_format, "msrt_int_format", int_params, 2, MIR_INT);
   const uint32_t uformat = primitive(e, &e->join_uformat, "msrt_uint_format", uint_params, 2, MIR_INT);
   MirValue *lens = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs), *data = MS_ARENA_NEW_ARRAY(&e->scratch, MirValue, inst->nargs), frame = MIR_NONE, total = MIR_NONE;
-  if (grow) { frame = emit_slot(e, cur, MIR_BYTES, loc); const MirValue st[2] = {frame, inst->args[0]}; (void)emit(e, cur, MOP_Put, st, 2, mir_imm_none(), MIR_NONE, loc); }
+  if (grow) { frame = emit_slot_bytes(e, cur, 24, loc); const MirValue st[2] = {frame, inst->args[0]}; (void)emit(e, cur, MOP_Put, st, 2, mir_imm_none(), MIR_NONE, loc); }
   for (uint32_t at = first; at < inst->nargs; at++) {
     const MirValue piece = inst->args[at]; const MirTy pty = mir_value_ty(e->func, piece);
-    if (pty == MIR_INT || pty == MIR_UINT64) { data[at] = emit_slot(e, cur, MIR_BYTES, loc); const MirValue wr[2] = {piece, data[at]}; lens[at] = emit_call(e, cur, pty == MIR_INT ? format : uformat, wr, 2, MIR_INT, loc); }
+    if (pty == MIR_INT || pty == MIR_UINT64) { data[at] = emit_slot_bytes(e, cur, 24, loc); const MirValue wr[2] = {piece, data[at]}; lens[at] = emit_call(e, cur, pty == MIR_INT ? format : uformat, wr, 2, MIR_INT, loc); }
     else { lens[at] = emit(e, cur, MOP_StrBytes, &piece, 1, mir_imm_none(), MIR_INT, loc); data[at] = emit(e, cur, MOP_StrData, &piece, 1, mir_imm_none(), MIR_PTR, loc); }
     total = total == MIR_NONE ? lens[at] : emit_pure2(e, cur, MOP_IAdd, total, lens[at], loc);
   }
@@ -266,7 +219,7 @@ static void expand_func(Expander *e) {
     start[i] = total; index_block_sites(e, &old.ptr[i]); uint32_t count = 0;
     for (size_t k = 0; k < old.ptr[i].insts.len; k++) {
       const MirInst *inst = &old.ptr[i].insts.ptr[k];
-      const uint32_t more = continuations(mir_key(inst), e->checks) + (push_put(e, &old.ptr[i], k) ? 1 : 0);
+      const uint32_t more = continuations(mir_key(inst), e->checks);
       count += ((mir_key(inst) == MOP_SDivChk || more == 1) && site_of(e, inst) != NULL) ? (more + 1u) : more;
     }
     clear_block_sites(e, &old.ptr[i]); total += 1 + count;
@@ -280,9 +233,7 @@ static void expand_func(Expander *e) {
         bool joined = false; for (size_t k = 0; k < e->joined.len && !joined; k++) joined = e->joined.ptr[k] == inst->res;
         if (joined) continue;
       }
-      if (push_put(e, &old.ptr[i], ii)) { expand_push_put(e, inst, &old.ptr[i].insts.ptr[ii + 1], &cur); ii++; }
-      else if (is_join(e->module, inst)) expand_join(e, inst, &cur);
-      else if (inst->op == MOP_ListPush) expand_push(e, inst, &cur);
+      if (is_join(e->module, inst)) expand_join(e, inst, &cur);
       else if (inst->op == MOP_BoundsChk) expand_bounds(e, inst, &cur);
       else if (inst->op == MOP_NarrowChk) expand_narrow(e, inst, &cur);
       else if (mir_key(inst) == MOP_SDivChk) expand_sdiv(e, inst, &cur);

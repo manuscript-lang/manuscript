@@ -221,8 +221,7 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
     const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE && ref->kind != MS_REF_CONSTANT && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE && !of_temp;
     if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
     if (!mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value))) return mir_b_opt_view(&fn->b, value, to);
-    MirBlock blk = MIR_NONE; const MirInst *def = mir_b_def_inst(&fn->b, value, &blk);
-    const MirValue cell = def != NULL && def->op == MOP_ListGetU ? fn_emit(fn, MOP_ListAddrU, def->args, 2, mir_imm_none(), MIR_PTR) : mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
+    const MirValue cell = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
     return mir_b_emit1(&fn->b, MOP_Conv, cell, mir_imm_none(), to);
   }
   case MS_CONV_NARROW: {
@@ -372,8 +371,8 @@ static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *ou
   const MsFacts *saved = fn->facts; const MsExpr *init = constant_init(fn, e, &saved);
   if (init != NULL) { const bool ok = encode_const(fn, init, ty, out); fn->facts = saved; return ok; }
   if (d->is_opt) {
-    const MirTy in = d->elem; const MirTyData *id = fn_ty_data(fn, in);
-    if (!(in == MIR_STR || mir_is_scalar(fn->cx->module, in) || id->kind == MK_LIST || mir_ty_is_map_or_set(fn->cx->module, in))) return false;
+    const MirTy in = d->elem;
+    if (!(in == MIR_STR || mir_is_scalar(fn->cx->module, in) || mir_ty_is_list(fn->cx->module, in, NULL) || mir_ty_is_map_or_set(fn->cx->module, in))) return false;
     if (e->kind == MS_E_NAME && lower_name_is(fn->cx, e->u.sym, "null")) { cpush(out, 0); return true; }
     cpush(out, 1); return encode_const(fn, e, in, out);
   }
@@ -384,10 +383,11 @@ static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *ou
     cpush(out, ref->index); return true;
   }
   if (cnode_ty(fn, e) != ty) return false;
-  if (d->kind == MK_LIST) {
+  MirTy seq_elem = MIR_NONE;
+  if (mir_ty_is_list(fn->cx->module, ty, &seq_elem)) {
     if (e->kind != MS_E_LIST) return false;
     cpush(out, e->u.list.len);
-    for (uint32_t i = 0; i < e->u.list.len; i++) if (!encode_const(fn, e->u.list.ptr[i], d->elem, out)) return false;
+    for (uint32_t i = 0; i < e->u.list.len; i++) if (!encode_const(fn, e->u.list.ptr[i], seq_elem, out)) return false;
     return true;
   }
   if (mir_ty_is_map_or_set(fn->cx->module, ty)) {
@@ -424,8 +424,8 @@ static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *ou
 
 MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr) {
   if (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP) return MIR_NONE;
-  const MirTy ty = cnode_ty(fn, expr); const MirTyData *d = fn_ty_data(fn, ty);
-  if (d->kind != MK_LIST && !mir_ty_is_map_or_set(fn->cx->module, ty)) return MIR_NONE;
+  const MirTy ty = cnode_ty(fn, expr);
+  if (!mir_ty_is_list(fn->cx->module, ty, NULL) && !mir_ty_is_map_or_set(fn->cx->module, ty)) return MIR_NONE;
   ConstRecipe r = {0};
   const bool ok = encode_const(fn, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
   uint32_t id = 0;
@@ -557,17 +557,15 @@ static uint32_t test_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind 
 }
 
 static MirValue closures_list(LowerFn *fn, const uint32_t *funcs, uint32_t count, MirTy elem_ty, MirTy list_ty) {
-  if (count == 0) {
-    const MirValue fresh = mir_b_list_new(&fn->b, mir_ty_data(fn->cx->module, list_ty)->elem, mir_b_iconst(&fn->b, 0));
-    fn_own_result(fn, fresh);
-    return fresh;
-  }
+  MirTy seq_elem = MIR_NONE;
+  (void)mir_ty_is_list(fn->cx->module, list_ty, &seq_elem);
+  if (count == 0) return fn_build_list_new(fn, list_ty, seq_elem, MIR_NONE);
   MirValue *items = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
   for (uint32_t i = 0; i < count; i++) items[i] = fn_emit0(fn, MOP_ClosureNew, mir_imm_func(funcs[i]), elem_ty);
-  if (mir_needs_drop(fn->cx->module, mir_ty_data(fn->cx->module, list_ty)->elem)) {
+  if (mir_needs_drop(fn->cx->module, seq_elem)) {
     for (uint32_t i = 0; i < count; i++) mir_b_disown(&fn->b, items[i]);
   }
-  return fn_emit(fn, MOP_ListLit, items, count, mir_imm_none(), list_ty);
+  return fn_build_list_lit(fn, list_ty, seq_elem, items, count);
 }
 
 static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *decl, MirTy test_fn, MsTy fixture) {
@@ -616,14 +614,10 @@ static uint32_t *lower_test_list(TestRun *run, uint32_t mod, const MsDecl **decl
 }
 
 static MirValue indices_list(LowerFn *fn, uint32_t count, uint32_t first_index, MirTy indices_ty) {
-  if (count == 0) {
-    const MirValue fresh = mir_b_list_new(&fn->b, MIR_INT, mir_b_iconst(&fn->b, 0));
-    fn_own_result(fn, fresh);
-    return fresh;
-  }
+  if (count == 0) return fn_build_list_new(fn, indices_ty, MIR_INT, MIR_NONE);
   MirValue *idx = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn->b, (int64_t)first_index + i);
-  return fn_emit(fn, MOP_ListLit, idx, count, mir_imm_none(), indices_ty);
+  return fn_build_list_lit(fn, indices_ty, MIR_INT, idx, count);
 }
 
 static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, uint32_t file, const uint32_t *tests,
@@ -654,7 +648,8 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
    * types, which moves `type_defs`, so the field types are copied out first. */
   MirTy field_ty[6];
   for (uint32_t i = 0; i < 6; i++) field_ty[i] = cx->module->type_defs.ptr[record->id].fields[i].ty;
-  const MirTy test_fn = mir_ty_data(cx->module, field_ty[5])->elem;
+  MirTy test_fn = MIR_NONE;
+  (void)mir_ty_is_list(cx->module, field_ty[5], &test_fn);
   const uint32_t *tests = lower_test_list(run, mod, decls, count, test_fn, fixture);
   const uint32_t make_fn = tests != NULL ? lower_sym_inst(cx, factory, NULL, 0) : MIR_NONE;
   const uint32_t make = make_fn != MIR_NONE ? lower_forwarding_closure(cx, field_ty[0], make_fn) : MIR_NONE;
@@ -731,8 +726,8 @@ static bool lower_blocks(MsCheckProgram *program, MirModule *module, MsStrBuild 
   }
   if (ok) {
     const MirFunc files_fn = module->funcs.ptr[run.run_files];
-    run.runner_fn = mir_ty_data(module, files_fn.params[0].ty)->elem;
-    run.test_fn = mir_ty_data(module, module->funcs.ptr[run.plain].params[1].ty)->elem;
+    (void)mir_ty_is_list(module, files_fn.params[0].ty, &run.runner_fn);
+    (void)mir_ty_is_list(module, module->funcs.ptr[run.plain].params[1].ty, &run.test_fn);
     uint32_t *runners = MS_ARENA_NEW_ARRAY(&module->arena, uint32_t, (size_t)program->user_modules + 1);
     uint32_t nrunners = 0;
     for (uint32_t i = 0; ok && i < program->user_modules; i++) ok = lower_file_tests(&run, i, runners, &nrunners);

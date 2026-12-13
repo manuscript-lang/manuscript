@@ -223,8 +223,8 @@ static uint32_t embed_record(ShapeBuild *b, uint32_t si, const uint32_t *abs, si
 
 static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape *s) {
   MirLayouts *layouts = b->layouts; const MirTypeDef *def = &b->module->type_defs.ptr[data->id];
-  s->kind = def->decimal ? MS_SHAPE_DECIMAL : MS_SHAPE_RECORD;
-  s->flags |= (def->opaque ? MS_SHAPE_NAME_ONLY : 0) | (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
+  s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->seq_elem1 != 0 ? MS_SHAPE_LIST : MS_SHAPE_RECORD;
+  s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0) ? MS_SHAPE_NAME_ONLY : 0) | (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
   s->name = add_type_name(b, def->name);
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *kids = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *counts = NULL;
   MsSpan leaves = {0};
@@ -234,7 +234,11 @@ static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape
     counts = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1);
     for (uint32_t i = 0; i < def->nfields; i++) counts[i] = block.boxed[i] ? 1 : (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
   } else { fill_slot(b, s, ty); leaves = mir_leaves(layouts, ty); counts = inline_counts(b, def); }
-  if (def->decimal) { s->first = (uint32_t)b->members.len; return; }
+  if (def->decimal || def->bytes || def->seq_elem1 != 0) {
+    if (def->seq_elem1 != 0) s->elem = shape_of(b, def->seq_elem1 - 1);
+    s->first = (uint32_t)b->members.len;
+    return;
+  }
   uint32_t *abs = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, leaves.len + 1);
   if (def->indirect) __builtin_memcpy(abs, mir_record_block(layouts, data->id).offsets, leaves.len * sizeof *abs);
   else (void)mir_type_layout(layouts, ty, abs);
@@ -307,8 +311,7 @@ static uint32_t tree_function(const ShapeBuild *b, size_t index) { const MirTyDa
 static uint32_t build_shape(ShapeBuild *b, MirTy ty, uint32_t index) {
   const MirTyData *d = mir_ty_data(b->module, ty); MsShape s = scalar_shape(MS_SHAPE_OPAQUE, 8);
   if (plain_shape(d, &s)) { b->shapes.ptr[index] = s; return index; }
-  if (d->kind == MK_BYTES || d->kind == MK_LIST) { s.kind = d->kind == MK_LIST ? MS_SHAPE_LIST : MS_SHAPE_BYTES; fill_slot(b, &s, ty); s.elem = d->kind == MK_LIST ? shape_of(b, d->elem) : MS_SHAPE_NONE; }
-  else if (d->kind == MK_REF) { s.kind = MS_SHAPE_BORROW; s.elem = shape_of(b, d->elem); }
+  if (d->kind == MK_REF) { s.kind = MS_SHAPE_BORROW; s.elem = shape_of(b, d->elem); }
   else if (d->is_opt) optional_shape(b, ty, &s);
   else if (d->kind == MK_TYPE) record_shape(b, ty, d, &s);
   else if (d->kind == MK_ALT) alternative_shape(b, ty, d, &s);
@@ -439,7 +442,7 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
 static MsSpan runtime_descriptor(MirTyKind kind) {
   static const struct { uint8_t kind; const char *name; } rt[] = {
     {MK_INT, "msrt_desc_int"}, {MK_FLOAT, "msrt_desc_float"}, {MK_FLOAT32, "msrt_desc_float32"},
-    {MK_BOOL, "msrt_desc_bool"}, {MK_STR, "msrt_desc_string"}, {MK_BYTES, "msrt_desc_bytes"},
+    {MK_BOOL, "msrt_desc_bool"}, {MK_STR, "msrt_desc_string"},
   };
   for (size_t i = 0; i < MS_COUNT_OF(rt); i++) if (rt[i].kind == kind) return ms_span_of_text(rt[i].name);
   return (MsSpan){0};
@@ -448,7 +451,8 @@ static MirTy arg_or_none(const MirTyData *d, uint32_t i) { return i < d->nargs ?
 
 static void plan_shape(const MirModule *module, MirLayouts *layouts, MirTy ty, MirDescPlan *plan) {
   const MirTyData *data = mir_ty_data(module, ty); const bool coll = data->kind == MK_OBJ && data->obj_class == MIR_OBJ_COLLECTION;
-  if (data->kind == MK_LIST) { plan->kind = MIR_DESC_LIST; plan->inner[0] = data->elem; }
+  MirTy elem = MIR_NONE;
+  if (mir_ty_is_list(module, ty, &elem)) { plan->kind = MIR_DESC_LIST; plan->inner[0] = elem; }
   else if (coll && data->nargs > 1) { plan->kind = MIR_DESC_MAP; plan->inner[0] = arg_or_none(data, 0); plan->inner[1] = arg_or_none(data, 1); }
   else if (coll) { plan->kind = MIR_DESC_SET; plan->inner[0] = arg_or_none(data, 0); }
   else if (data->kind == MK_OBJ || data->kind == MK_FN || (data->is_opt && mir_opt_is_nullable(layouts, mir_opt_elem(module, ty)))) plan->kind = MIR_DESC_SHARED;
@@ -542,8 +546,9 @@ static void push_bits(ConstLeafList *out, uint64_t bits) { const_leaf_list_push(
 
 static void const_leaves(DataCx *cx, MirTy ty, const int64_t **w, ConstLeafList *out) {
   const MirTyData *d = mir_ty_data(cx->module, ty); const int64_t word = *(*w)++;
-  if (d->kind == MK_LIST) {
-    if (word != 0) push_data(out, const_elements(cx, d->elem, (uint32_t)word, w)); else push_bits(out, 0);
+  MirTy seq_elem = MIR_NONE;
+  if (mir_ty_is_list(cx->module, ty, &seq_elem)) {
+    if (word != 0) push_data(out, const_elements(cx, seq_elem, (uint32_t)word, w)); else push_bits(out, 0);
     push_bits(out, (uint64_t)word); push_bits(out, 0);
   } else if (mir_ty_is_map_or_set(cx->module, ty)) {
     const uint32_t made = const_map(cx, ty, (uint32_t)word, w);
@@ -576,5 +581,7 @@ static void mird_const_view(DataCx *cx, const MirFunc *func, const MirInst *inst
   if (id >= m->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE || m->list_consts.ptr[id].count == 0) return;
   const MirTy ty = mir_value_ty(func, inst->res);
   const int64_t *w = &m->list_const_values.ptr[m->list_consts.ptr[id].start]; const uint32_t count = (uint32_t)*w++;
-  cx->data->list_consts.ptr[id] = mir_ty_is_map_or_set(m, ty) ? const_map(cx, ty, count, &w) : const_elements(cx, mir_ty_data(m, ty)->elem, count, &w);
+  MirTy seq_elem = MIR_NONE;
+  (void)mir_ty_is_list(m, ty, &seq_elem);
+  cx->data->list_consts.ptr[id] = mir_ty_is_map_or_set(m, ty) ? const_map(cx, ty, count, &w) : const_elements(cx, seq_elem, count, &w);
 }

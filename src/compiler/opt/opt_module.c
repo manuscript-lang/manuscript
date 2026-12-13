@@ -369,7 +369,8 @@ static bool twin_position(const MirModule *m, const MirFunc *f, const MirInst *i
   const MirRole role = opt_ext_role(m, inst);
   if (role == MR_NONE || inst->nargs == 0) return false;
   const MirTy first = mir_value_ty(f, inst->args[0]);
-  *bytes = first == MIR_BYTES && role == MR_BYTES_CONCAT;
+  const MirTyData *fd = mir_ty_data(m, first);
+  *bytes = fd->kind == MK_TYPE && m->type_defs.ptr[fd->id].bytes && role == MR_BYTES_CONCAT;
   if (*bytes) return true;
   *join = first == MIR_STR && role == MR_STRING_JOIN;
   return first == MIR_STR && (role == MR_STRING_CONCAT || *join);
@@ -381,7 +382,7 @@ static bool blocks_disturb(const MirBlockData *blk, uint32_t from, uint32_t to, 
 }
 
 static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
-  if (inst->op == MOP_Put || inst->op == MOP_Store || inst->op == MOP_Take || inst->op == MOP_ListPush || inst->op == MOP_PtrStoreU) return true;
+  if (inst->op == MOP_Put || inst->op == MOP_Store || inst->op == MOP_Take || inst->op == MOP_PtrStoreU) return true;
   if (inst->op != MOP_Call) return false;
   if (!mir_call_ext(inst) || !m->externs.ptr[inst->imm.a].leaf) return true;
   for (uint32_t i = 0; i < inst->nargs; i++) if (mir_value_ty(f, inst->args[i]) == MIR_PTR) return true;
@@ -471,7 +472,7 @@ bool opt_strfuse(MirModule *m) {
         MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, call->nargs);
         for (uint32_t k = 0; k < call->nargs; k++) params[k] = (MirParam){mir_value_ty(f, call->args[k]), k == 0 ? MM_MOVE : MM_BORROW};
         const MirExtern def = {.name = mir_name(m, ms_span_of_text(sites[s].bytes ? "msrt_bytes_concat_grow" : sites[s].join ? "msrt_string_join_grow" : "msrt_string_append")),
-                               .params = params, .nparams = call->nargs, .ret = sites[s].bytes ? MIR_BYTES : MIR_STR, .fresh = true, .leaf = true,
+                               .params = params, .nparams = call->nargs, .ret = sites[s].bytes ? params[0].ty : MIR_STR, .fresh = true, .leaf = true,
                                .role = sites[s].bytes ? MR_BYTES_CONCAT_GROW : sites[s].join ? MR_STRING_JOIN_GROW : MR_STRING_APPEND};
         call->imm.a = mir_extern_intern(m, &def); dead[sites[s].block][sites[s].drop] = true;
       }

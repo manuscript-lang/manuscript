@@ -69,8 +69,8 @@ static bool emit_scalar_op(LowerFn *fn, ScalarKind sk, MirOp mop, int64_t p, con
     *out = mir_b_emit1(&fn->b, mop, args[0], mir_imm_cast(MCA_BITSF, p), ret);
     return true;
   case SK_LEN:
-    if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || !(mop == MOP_StrBytes ? t0 == MIR_STR : (t0 == MIR_BYTES || fn_ty_data(fn, t0)->kind == MK_LIST))) return false;
-    *out = mop == MOP_Leaf ? mir_b_list_len(&fn->b, args[0]) : emit1(fn, mop, args[0], MIR_INT);
+    if (argc != 1 || ret != (p ? MIR_BOOL : MIR_UINT64) || mop != MOP_StrBytes || t0 != MIR_STR) return false;
+    *out = emit1(fn, mop, args[0], MIR_INT);
     *out = p ? mir_b_icmp(&fn->b, MCC_EQ, *out, mir_b_iconst(&fn->b, 0)) : mir_b_emit1(&fn->b, MOP_Conv, *out, mir_imm_none(), MIR_UINT64);
     return true;
   case SK_FSIGN:
@@ -149,10 +149,6 @@ int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32
       {"msrt_bits_wrapping_add", SK_BIT, MOP_IAdd, 2},
       {"msrt_bits_wrapping_subtract", SK_BIT, MOP_ISub, 2},
       {"msrt_bits_wrapping_multiply", SK_BIT, MOP_IMul, 2},
-      {"msrt_bytes_is_empty", SK_LEN, MOP_Leaf, 1},
-      {"msrt_bytes_length", SK_LEN, MOP_Leaf, 0},
-      {"msrt_list_is_empty", SK_LEN, MOP_Leaf, 1},
-      {"msrt_list_length", SK_LEN, MOP_Leaf, 0},
       {"msrt_string_is_empty", SK_LEN, MOP_StrBytes, 1},
       {"msrt_string_length", SK_LEN, MOP_StrBytes, 0},
       {"msrt_float32_from_bits", SK_BITSF, MOP_Cast, 32},
@@ -360,81 +356,27 @@ static bool list_edit_put(LowerFn *fn, const ListEdit *ed, MirValue updated) {
   return mir_b_put(&fn->b, ed->slot, updated), true;
 }
 
-/* `forget` are values the call would have taken: the fault gives them back to their slots so unwinding closes them. */
-static MirValue checked_index_forgetting(LowerFn *fn, MirValue index, MirValue length, int64_t kind, const LowerTaken *forget, uint32_t nforget) {
-  if (fn_val_ty(fn, index) == MIR_UINT64) index = mir_b_emit1(&fn->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
-  /* kind 0 is `insert`, which may also name the place after the last element */
-  const MirBlock hit = lower_branch_fail(&fn->b, mir_b_emit2(&fn->b, MOP_ICmp, index, length, mir_imm_cc(kind == 0 ? MCC_ULE : MCC_ULT), MIR_BOOL), false, false);
-  (void)fn_rt_cstr3(fn, "msrt_post_list_index", mir_b_iconst(&fn->b, kind), index, length, MIR_VOID);
-  fn_restore_taken(fn, forget, nforget);
-  fn_unwind_exit(fn);
-  mir_b_switch_to(&fn->b, hit);
-  return index;
-}
-
-static MirValue checked_index(LowerFn *fn, MirValue index, MirValue length, int64_t kind) {
-  return checked_index_forgetting(fn, index, length, kind, NULL, 0);
-}
-
 static bool list_inline(LowerFn *fn, const MsExpr *place, MirValue slot, MsName name, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out) {
   if (argc == 0 || argc > 3) return false;
   const MirTy list_ty = fn_val_ty(fn, args[0]);
   const MirTyData *list = fn_ty_data(fn, list_ty);
   const MsSpan op = ms_names_span(&fn->cx->module->names, name);
-  if (list->kind == MK_BYTES && ms_span_is_text(op, "msrt_bytes_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == MIR_UINT8) {
+  if (list->kind == MK_TYPE && fn->cx->module->type_defs.ptr[list->id].bytes && ms_span_is_text(op, "msrt_bytes_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == MIR_UINT8) {
     return *out = fn_simd_load(fn, args[0], args[1], ret), true;
   }
-  if (list->kind != MK_LIST) return false;
+  MirTy elem = MIR_NONE;
+  if (!mir_ty_is_list(fn->cx->module, list_ty, &elem) || fn_drops(fn, elem)) return false;
   ListEdit ed;
-  if (ms_span_is_text(op, "msrt_list_append") && argc == 2 && fn_val_ty(fn, args[1]) == list->elem) {
-    if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
-    *out = mir_b_unit(&fn->b);
-    return list_edit_put(fn, &ed, mir_b_emit2(&fn->b, MOP_ListPush, ed.owned, args[1], mir_imm_none(), list_ty));
-  }
-  if (ms_span_is_text(op, "msrt_list_pop") && argc == 1 && fn_ty_data(fn, ret)->is_opt && fn_ty_data(fn, ret)->elem == list->elem) {
-    if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
-    const MirValue length = mir_b_list_len(&fn->b, ed.owned);
-    LowerPick pick = lower_pick_begin(&fn->b, mir_b_icmp(&fn->b, MCC_GT, length, mir_b_iconst(&fn->b, 0)), ret, MM_MOVE);
-    const MirValue idx = mir_b_binop(&fn->b, MOP_ISub, length, mir_b_iconst(&fn->b, 1));
-    const MirValue item = mir_b_emit2(&fn->b, MOP_ListTake, ed.owned, idx, mir_imm_none(), list->elem);
-    if (!list_edit_put(fn, &ed, mir_b_emit1(&fn->b, MOP_ListDropLast, ed.owned, mir_imm_int(1), list_ty))) return false;
-    lower_pick_else(&fn->b, &pick, mir_b_opt_some(&fn->b, item, ret));
-    if (!list_edit_put(fn, &ed, ed.owned)) return false;
-    *out = lower_pick_end(&fn->b, &pick, mir_b_opt_none(&fn->b, ret));
-    fn_own_if_drop(fn, *out);
-    return true;
-  }
-  if (fn_drops(fn, list->elem)) return false;
-  if (ms_span_is_text(op, "msrt_list_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == list->elem) {
+  if (ms_span_is_text(op, "msrt_list_load") && argc == 2 && fn_ty_data(fn, ret)->kind == MK_VEC && fn_ty_data(fn, ret)->elem == elem) {
     return *out = fn_simd_load(fn, args[0], args[1], ret), true;
   }
   if (ms_span_is_text(op, "msrt_list_store") && argc == 3 && fn_val_ty(fn, args[2]) != MIR_NONE && fn_ty_data(fn, fn_val_ty(fn, args[2]))->kind == MK_VEC &&
-      fn_ty_data(fn, fn_val_ty(fn, args[2]))->elem == list->elem) {
+      fn_ty_data(fn, fn_val_ty(fn, args[2]))->elem == elem) {
     const MirValue first = fn_simd_check_range(fn, args[0], args[1], fn_val_ty(fn, args[2]));
     if (!list_edit_prepare(fn, place, &slot) || !list_edit_take(fn, place, slot, list_ty, &ed)) return false;
     fn_simd_store(fn, ed.owned, first, args[2]);
     *out = mir_b_unit(&fn->b);
     return list_edit_put(fn, &ed, ed.owned);
-  }
-  if ((ms_span_is_text(op, "msrt_list_set") || ms_span_is_text(op, "msrt_list_replace")) && argc == 3 &&
-      fn_val_ty(fn, args[2]) == list->elem && (ret == MIR_VOID || ret == list->elem)) {
-    if (!list_edit_prepare(fn, place, &slot)) return false;
-    const bool replace = ret != MIR_VOID;
-    const MirValue at = checked_index(fn, args[1], mir_b_list_len(&fn->b, args[0]), replace ? 4 : 2);
-    if (!list_edit_take(fn, place, slot, list_ty, &ed)) return false;
-    *out = replace ? mir_b_emit2(&fn->b, MOP_ListGetU, ed.owned, at, mir_imm_none(), list->elem) : mir_b_unit(&fn->b);
-    return list_edit_put(fn, &ed, mir_b_emit3(&fn->b, MOP_ListSetU, ed.owned, at, args[2], mir_imm_none(), list_ty));
-  }
-  if (ms_span_is_text(op, "msrt_list_swap") && argc == 3) {
-    if (!list_edit_prepare(fn, place, &slot)) return false;
-    const MirValue len = mir_b_list_len(&fn->b, args[0]);
-    const MirValue i0 = checked_index(fn, args[1], len, 3), i1 = checked_index(fn, args[2], len, 3);
-    if (!list_edit_take(fn, place, slot, list_ty, &ed)) return false;
-    const MirValue a = mir_b_emit2(&fn->b, MOP_ListGetU, ed.owned, i0, mir_imm_none(), list->elem);
-    const MirValue b = mir_b_emit2(&fn->b, MOP_ListGetU, ed.owned, i1, mir_imm_none(), list->elem);
-    const MirValue half = mir_b_emit3(&fn->b, MOP_ListSetU, ed.owned, i0, b, mir_imm_none(), list_ty);
-    *out = mir_b_unit(&fn->b);
-    return list_edit_put(fn, &ed, mir_b_emit3(&fn->b, MOP_ListSetU, half, i1, a, mir_imm_none(), list_ty));
   }
   return false;
 }
@@ -450,48 +392,6 @@ static MirValue call_native(LowerFn *fn, MsName name, MirValue *wanted, uint32_t
   if (fn_ty_data(fn, ret)->is_opt) return fn_optional_from_status(fn, name, wanted, count, ret, slot);
   (void)fn_runtime_call(fn, name, wanted, count, MIR_VOID);
   return fn_load_or_take(fn, slot, ret, fn_drops(fn, ret));
-}
-
-static MsName native_check_of(LowerFn *fn, MsName name) {
-  MsSpan s = ms_names_span(&fn->cx->module->names, name);
-  if (s.len > 5 && ms_span_is_text(ms_span_of(s.ptr + s.len - 5, 5), "_take")) s.len -= 5; /* a `_take` twin faults on the same arguments */
-  const MsName check = lower_fmt_name(fn->cx, "%.*s_check", (int)s.len, (const char *)s.ptr);
-  return lower_find_std_fn(fn->cx, ms_names_span(&fn->cx->module->names, check), true) != NULL ? check : 0;
-}
-
-/* The `msrt_post_list_index` kind of the bounds fault `List.insert`, `set` or `replace` raise, or -1 for another native. */
-static int64_t index_check_kind(LowerFn *fn, MsName name) {
-  MsSpan s = ms_names_span(&fn->cx->module->names, name);
-  if (s.len > 5 && ms_span_is_text(ms_span_of(s.ptr + s.len - 5, 5), "_take")) s.len -= 5;
-  if (ms_span_is_text(s, "msrt_list_insert")) return 0;
-  if (ms_span_is_text(s, "msrt_list_set")) return 2;
-  return ms_span_is_text(s, "msrt_list_replace") ? 4 : -1;
-}
-
-static void native_precheck(LowerFn *fn, MsName name, MsTy owner, uint32_t argc, const MirValue *args) {
-  if (argc < 2 || !ms_ty_is(&fn->cx->program->types, owner, MS_BUILTIN_List) ||
-      !fn_drops(fn, fn_ty_data(fn, fn_val_ty(fn, args[0]))->elem)) return;
-  const int64_t kind = index_check_kind(fn, name);
-  const MsName check = kind >= 0 ? 0 : native_check_of(fn, name);
-  if (kind < 0 && check == 0) return;
-  LowerTaken taken[LOWER_MAX_ARGS];
-  uint32_t ntaken = 0;
-  for (uint32_t at = 1; at < argc && ntaken < LOWER_MAX_ARGS; at++) {
-    MirBlock blk = MIR_NONE;
-    const MirInst *inst = mir_b_def_inst(&fn->b, args[at], &blk);
-    if (inst != NULL && blk == fn->b.cur && (MirOp)inst->op == MOP_Take) taken[ntaken++] = (LowerTaken){inst->args[0], args[at]};
-  }
-  MirValue checked[4] = {mir_b_list_len(&fn->b, args[0])};
-  uint32_t count = 1;
-  for (uint32_t at = 1; at < argc && count < 4; at++) if (fn_val_ty(fn, args[at]) == MIR_INT || fn_val_ty(fn, args[at]) == MIR_UINT64) checked[count++] = args[at];
-  if (kind >= 0) {
-    (void)checked_index_forgetting(fn, checked[1], checked[0], kind, taken, ntaken);
-  } else {
-    (void)fn_runtime_call(fn, check, checked, count, MIR_VOID);
-    fn_unwind_site_forgetting(fn, MIR_NONE, taken, ntaken);
-  }
-  __builtin_memcpy(fn->held, taken, ntaken * sizeof taken[0]);
-  fn->nheld = ntaken; /* until the call is built, a fault reading the receiver gives them back too */
 }
 
 static bool native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy owner, MsSpan operation,
@@ -653,14 +553,16 @@ static bool declared_arguments(LowerFn *fn, const MsSymbol *sym, MsSpan name_spa
     out->wanted[out->count++] = by_addr && op_ty == MIR_VOID ? mir_b_slot(&fn->b, MIR_INT) /* a `Void` value is no bytes, but the native still takes an address */
                               : by_addr ? fn_spill_operand(fn, operands[i], moved)
                                         : moved ? fn_move_out_of_scope(fn, operands[i]) : operands[i];
+    MirTy seq_elem = MIR_NONE;
+    const bool is_seq = mir_ty_is_list(fn->cx->module, op_ty, &seq_elem);
     if (!described && !by_addr && mir_ty_is_map_or_set(fn->cx->module, op_ty) && k->nargs > 0) {
       out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[0]);
       if (k->nargs > 1) out->wanted[out->count++] = mir_b_type_desc(&fn->b, k->args[1]);
       described = true;
-    } else if (!described && (k->kind == MK_LIST || by_addr) && (k->kind == MK_LIST || sym->decl->u.fn.type_params.len > 0)) {
-      const bool collection = k->kind == MK_LIST && !by_addr; /* a bare `T` that happens to be a list is described as a whole */
-      out->wanted[out->count++] = mir_b_type_desc(&fn->b, collection ? k->elem : op_ty);
-      list_elem = collection ? k->elem : MIR_NONE;
+    } else if (!described && (is_seq || by_addr) && (is_seq || sym->decl->u.fn.type_params.len > 0)) {
+      const bool collection = is_seq && !by_addr; /* a bare `T` that happens to be a list is described as a whole */
+      out->wanted[out->count++] = mir_b_type_desc(&fn->b, collection ? seq_elem : op_ty);
+      list_elem = collection ? seq_elem : MIR_NONE;
       described = true;
     }
   }
@@ -719,7 +621,6 @@ static bool native_on_held(LowerFn *fn, const MsExpr *place, MirValue slot, MsTy
   }
   fn_note_value_type(fn, args, argc);
   const MsName name = native_name_of(fn, owner, operation);
-  native_precheck(fn, name, owner, argc, args);
   const MsSpan name_span = ms_names_span(&fn->cx->module->names, name);
   const int scalar = fn_inline_scalar_name(fn, name_span, args, argc, ret, out);
   if (scalar == 1) return true;

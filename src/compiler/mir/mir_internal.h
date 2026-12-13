@@ -124,7 +124,7 @@ typedef struct ElOwner { uint32_t pos; MirValue v; ElSt st; } ElOwner;
 
 enum {
   EL_F_PARAM_OWNED = 1 << 0, EL_F_DISOWN_MOVE = 1 << 1, EL_F_UNPIN_LIVE = 1 << 2,
-  EL_F_REOWNED = 1 << 3, EL_F_SEEN = 1 << 4, EL_F_UNPINNED = 1 << 5
+  EL_F_REOWNED = 1 << 3, EL_F_SEEN = 1 << 4, EL_F_UNPINNED = 1 << 5, EL_F_DISOWNED = 1 << 6
 };
 
 typedef struct ElCx {

@@ -25,10 +25,14 @@ static bool symbol_target(Body *body, const MsSymbol *sym, Target *t) {
     MsTyParamList values = {0};
     if (kind == MS_TY_NATIVE && ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Set) && def->variables.len == 1) {
       ms_ty_param_list_push(&values, (MsTyParam){.name = ms_check_intern(body->program, "values"), .ty = body_std_type(body, "List", def->variables.ptr, 1), .flags = MS_PARAM_LIFTED});
+    } else if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_List) && def->variables.len == 1) {
+      const MsTy u64 = body_primitive(body, MS_BUILTIN_UInt64);
+      ms_ty_param_list_push(&values, (MsTyParam){.name = ms_check_intern(body->program, "reserve"), .ty = body_std_type(body, "Nullable", &u64, 1), .flags = MS_PARAM_LIFTED});
     }
-    constructor_target(body, t, sym->ty, values.len != 0 ? &values : &def->fields);
-    ms_ty_param_list_free(&values); t->builtin = kind == MS_TY_NATIVE;
-    if (sym->decl != NULL && sym->decl->kind == MS_D_TYPE) { t->ast = &sym->decl->u.type.fields; t->ast_module = sym->module; }
+    const bool synthetic = values.len != 0 || (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Bytes) && sym->module != body->module);
+    constructor_target(body, t, sym->ty, synthetic ? &values : &def->fields);
+    ms_ty_param_list_free(&values); t->builtin = kind == MS_TY_NATIVE || synthetic;
+    if (!synthetic && sym->decl != NULL && sym->decl->kind == MS_D_TYPE) { t->ast = &sym->decl->u.type.fields; t->ast_module = sym->module; }
     return true;
   }
   if (sym->ty == MS_TY_NONE || ms_ty_kind(&body->program->types, sym->ty) != MS_TY_FUNCTION) return false;
@@ -656,7 +660,8 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
   tgt.name_text = ms_strbuild_new(); append_callee_name(body, &tgt.name_text, callee); tgt.name = ms_strbuild_span(&tgt.name_text); tgt.nargs = expr->u.call.args.len;
   if (resolve_target(body, callee, expected, &tgt)) {
     if (body_report_optional_some(body, expr, &tgt)) { target_free(&tgt); return MS_TY_NONE; }
-    body_extend_variadic(body, expr, &tgt); body_deny_opaque_build(body, expr, &tgt);
+    body_extend_variadic(body, expr, &tgt);
+    if (!tgt.builtin) body_deny_opaque_build(body, expr, &tgt);
     const size_t count = ms_ty_param_count(&body->program->types, tgt.sig), per_param = count + 1, per_var = tgt.vars.len + 1;
     _Static_assert(sizeof(MsTy) == sizeof(int32_t) && _Alignof(MsTy) == _Alignof(int32_t), "one block of 32-bit cells");
     int32_t *cells = MS_ARENA_NEW_ARRAY(&body->program->arena, int32_t, 2 * per_param + 2 * per_var + (expr->u.call.args.len + 1 + 3) / 4);

@@ -1,22 +1,43 @@
 // ms: allow_effect ffi
 
 import (
-	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
+	ConstPtr, bytes_ptr from "@std/c.ms",
 
-	msrt_bytes_adopt_ptr, msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from,
+	msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from, msrt_bytes_hash,
 	msrt_bytes_index_of_byte, msrt_bytes_read_word, msrt_bytes_rfind,
-	msrt_bytesbuilder_view, msrt_float32_from_bits, msrt_float32_to_bits,
-	msrt_float_from_bits, msrt_float_to_bits, msrt_free, msrt_post_fault,
-	msrt_realloc from "@std/internal/abi/runtime.ms",
-	memcmp, memcpy from "@std/internal/c/memory.ms",
+	msrt_float32_from_bits, msrt_float32_to_bits, msrt_float_from_bits,
+	msrt_float_to_bits, msrt_post_fault from "@std/internal/abi/runtime.ms",
+	memcmp from "@std/internal/c/memory.ms",
+	Buf, buf_empty from "@std/internal/runtime/buf.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
-	raw_at, raw_index, raw_put, raw_view from "@std/internal/runtime/raw.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
 // read text; invalid UTF-8 returns `null`. Indices and slice bounds count bytes from
 // zero.
-export extern type Bytes
+export opaque type Bytes {
+	// Opaque 24-byte backing buffer; use `Bytes` methods rather than accessing
+	// directly.
+	buf Buf[UInt8] = buf_empty[UInt8]()
+}
+
+// Returns the byte at `key`. Faults when `key` is out of range.
+fn hold Bytes.at(key UInt) &UInt8 {
+	return self.buf.at(key)
+}
+
+// Reports whether both byte sequences hold the same bytes.
+fn Bytes.equals(other &Bytes) Bool {
+	if self.length() != other.length() { return false }
+	if self.length() == 0 { return true }
+
+	return memcmp(bytes_ptr(self), bytes_ptr(other), self.length()) == 0
+}
+
+// Returns a hash code for the bytes.
+fn Bytes.hash() Int {
+	return msrt_bytes_hash(self)
+}
 
 // Borrows all of the bytes without copying, like `String.view_bytes`.
 fn hold Bytes.view_bytes() &Bytes {
@@ -25,7 +46,7 @@ fn hold Bytes.view_bytes() &Bytes {
 
 // Copies byte storage without changing the receiver.
 fn Bytes.clone() Bytes {
-	return self.concat(self.view(0, 0))
+	return Bytes(buf: self.buf.clone_bytes())
 }
 
 // Tests whether `value` occurs as a byte subsequence.
@@ -93,7 +114,17 @@ Borrows [start, end) of the receiver without copying.
 Bounds outside 0 <= start <= end <= length() raise a fault. Like `xs[i]`, the result borrows
 the receiver, which cannot change while the view is used; `.clone()` keeps the bytes.
 */
-fn hold Bytes.view(start, end UInt) &Bytes { ... }
+fn hold Bytes.view(start, end UInt) &Bytes {
+	if start > end or end > self.buf.length() {
+		msrt_post_fault(
+			6,
+			f"Bytes.view: bounds {start}..{end} are outside a length of {self.buf.length()}",
+		)
+		return Bytes()
+	}
+
+	return Bytes(buf: self.buf.view_range(start, end))
+}
 
 // Returns an unsigned byte. An
 // out-of-range index raises a fault.
@@ -135,23 +166,29 @@ fn Bytes.last_index_of(value &Bytes) UInt? {
 // ms: allow_effect ffi
 fn Bytes.starts_with(prefix &Bytes) Bool {
 	n := prefix.length()
-	return n <= self.length() and memcmp(self.data(), prefix.data(), n) == 0
+	if n == 0 { return true }
+
+	return n <= self.length() and memcmp(bytes_ptr(self), bytes_ptr(prefix), n) == 0
 }
 
 // Tests whether the receiver ends with these bytes.
 // ms: allow_effect ffi
 fn Bytes.ends_with(suffix &Bytes) Bool {
 	n := suffix.length()
+	if n == 0 { return true }
+
 	return (
 		n <= self.length()
 		and memcmp(
-			self.view(self.length() - n, self.length()).data(), suffix.data(), n
+			bytes_ptr(self.view(self.length() - n, self.length())), bytes_ptr(suffix), n
 		) == 0
 	)
 }
 
 // The first byte's address, valid while the receiver is alive and unchanged.
-fn Bytes.data() ConstPtr[UInt8] { ... }
+fn Bytes.data() ConstPtr[UInt8] {
+	return self.buf.data_ptr()
+}
 
 // Returns a reversed copy without changing the receiver.
 fn Bytes.reversed() Bytes {
@@ -174,7 +211,9 @@ fn Bytes.with_value(index UInt, value UInt8) Bytes {
 }
 
 // Tests whether the receiver contains no bytes.
-fn Bytes.is_empty() Bool { ... }
+fn Bytes.is_empty() Bool {
+	return self.buf.is_empty()
+}
 
 // Returns a fresh mutable list of unsigned byte values; changing it leaves the
 // Bytes unchanged.
@@ -188,7 +227,9 @@ fn Bytes.concat(other &Bytes) Bytes {
 }
 
 // Returns the number of bytes, not the number of Unicode characters.
-fn Bytes.length() UInt { ... }
+fn Bytes.length() UInt {
+	return self.buf.length()
+}
 
 // Decodes valid UTF-8 as text, or returns `null` when the bytes are invalid. Bytes
 // that die at the call move into the text without a copy.
@@ -381,41 +422,19 @@ export fn join(parts &List[Bytes]) Bytes {
 
 // Builds a byte sequence efficiently before freezing it into an immutable value.
 export type BytesBuilder {
-	// Internal backing buffer; use the builder methods rather than accessing directly.
-	ptr Ptr[UInt8]?
-	// Number of appended bytes; read with `length()`.
-	len UInt = 0
-	// Allocated capacity in bytes.
-	cap UInt = 0
-}
-
-// Releases the builder's backing buffer when its lifetime ends.
-fn move BytesBuilder.drop() Void {
-	if self.cap != 0 {
-		msrt_free(self.ptr)
-	}
+	// Opaque 24-byte backing buffer; use the builder methods rather than accessing
+	// directly.
+	buf Buf[UInt8] = buf_empty[UInt8]()
 }
 
 // Appends one byte to the end of the builder.
 fn var BytesBuilder.append(value UInt8) Void {
-	if self.len == self.cap {
-		next UInt := if self.cap == 0 { 32 } else { self.cap * 2 }
-		self.ptr = msrt_realloc(self.ptr, next)
-		self.cap = next
-	}
-
-	raw_put[UInt8](raw_at[UInt8](self.ptr, self.len), value)
-	self.len += 1
+	self.buf.push(value, min_cap: 32)
 }
 
 // Appends all supplied bytes in order; the input is unchanged.
 fn var BytesBuilder.append_bytes(values &Bytes) Void {
-	n := values.length()
-	if n == 0 { return }
-
-	self.reserve(n)
-	void memcpy(raw_at[UInt8](self.ptr, self.len), bytes_ptr(values), n)
-	self.len += n
+	self.buf.append_bytes_buf(values.buf)
 }
 
 // Appends every byte of `values` in order, like `List.extend`.
@@ -435,58 +454,54 @@ fn move BytesBuilder.build() Bytes {
 // Returns the bytes appended so far and leaves the builder empty, for a builder
 // held in a field.
 fn var BytesBuilder.drain() Bytes {
-	ptr := self.ptr
-	len := self.len
-	cap := self.cap
-	self.ptr = null
-	self.len = 0
-	self.cap = 0
-	return msrt_bytes_adopt_ptr(ptr, len, cap)
+	return Bytes(buf: self.buf.take_buf())
 }
 
 // Returns the number of bytes appended so far.
 fn BytesBuilder.length() UInt {
-	return self.len
+	return self.buf.length()
 }
 
 // Removes every appended byte and keeps the allocated capacity for reuse.
 fn var BytesBuilder.clear() Void {
-	self.len = 0
+	self.buf.clear_plain()
 }
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
 // bytes and length are unchanged; `extra` of zero does nothing.
 fn var BytesBuilder.reserve(extra UInt) Void {
-	if extra == 0 { return }
-
-	need := self.len + extra
-	if need <= self.cap { return }
-
-	var next UInt = if self.cap < 32 { 32 } else { self.cap }
-	while next < need { next *= 2 }
-	self.ptr = msrt_realloc(self.ptr, next)
-	self.cap = next
+	self.buf.reserve(extra, min_cap: 32)
 }
 
 // Borrows [start, end) of the appended bytes without copying.
 // Bounds outside 0 <= start <= end <= length() fault. The builder
 // cannot change while the view is used.
 fn hold BytesBuilder.view(start, end UInt) &Bytes {
-	return msrt_bytesbuilder_view(self, start, end)
+	if start > end or end > self.buf.length() {
+		msrt_post_fault(
+			6,
+			f"Bytes.view: bounds {start}..{end} are outside a length of {self.buf.length()}",
+		)
+		return Bytes()
+	}
+
+	return Bytes(buf: self.buf.view_range(start, end))
 }
 
 // Returns the appended byte at `index`. An
 // out-of-range index faults.
 fn BytesBuilder.get(index UInt) UInt8 {
-	return raw_view[UInt8](raw_at[UInt8](self.ptr, raw_index(index, self.len)))
+	return self.buf.at(index)
 }
 
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
 // header after the content is written. An
 // out-of-range index faults.
 fn var BytesBuilder.set(index UInt, value UInt8) Void {
-	if index >= self.len {
-		if self.len == 0 {
+	n := self.buf.length()
+
+	if index >= n {
+		if n == 0 {
 			msrt_post_fault(
 				6,
 				f"BytesBuilder.set: index has no valid value for an empty collection, found {index}",
@@ -494,14 +509,14 @@ fn var BytesBuilder.set(index UInt, value UInt8) Void {
 		} else {
 			msrt_post_fault(
 				6,
-				f"BytesBuilder.set: index must be between 0 and {self.len - 1}, found {index}",
+				f"BytesBuilder.set: index must be between 0 and {n - 1}, found {index}"
 			)
 		}
 
 		return
 	}
 
-	raw_put[UInt8](raw_at[UInt8](self.ptr, index), value)
+	self.buf.set_at(index, value)
 }
 
 // Appends one signed byte.
