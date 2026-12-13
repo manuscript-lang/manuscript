@@ -856,7 +856,8 @@ static void const_leaves(DataCx *cx, MirTy ty, const int64_t **w, ConstLeafList 
     if (word != 0) push_data(out, const_elements(cx, d->elem, (uint32_t)word, w)); else push_bits(out, 0);
     push_bits(out, (uint64_t)word); push_bits(out, 0);
   } else if (mir_ty_is_map_or_set(cx->module, ty)) {
-    const MirDataSym *image = &cx->data->syms.ptr[const_map(cx, ty, (uint32_t)word, w)];
+    const uint32_t made = const_map(cx, ty, (uint32_t)word, w);
+    const MirDataSym *image = &cx->data->syms.ptr[made];
     for (uint32_t i = 0; i < MIR_MAP_WORDS; i++) {
       uint64_t bits = 0;
       for (uint32_t b = 0; b < 8; b++) bits |= (uint64_t)image->bytes.ptr[i * 8 + b] << (8 * b);
