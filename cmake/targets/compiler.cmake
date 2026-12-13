@@ -33,8 +33,8 @@ ms_library(ms_cranelift_shim compiler/emit_cl SOURCES cranelift_inproc.c ${CMAKE
 
 ms_library(ms_check compiler/check
   SOURCES
-    check.c declare.c imports.c resolve.c methods.c implements.c types.c
-    bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c diagnose.c externs.c
+    check.c imports.c resolve.c methods.c implements.c types.c
+    bodies.c exprs.c exprs_ops.c calls.c diagnose.c
   LINK ms_base ms_syntax ms_project)
 ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c LINK ms_mir ms_base m)
