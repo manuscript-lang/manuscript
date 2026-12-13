@@ -16,6 +16,7 @@
  * initialised with mir_module_init and is filled in. On failure `error` holds the reason and the module is
  * unusable. */
 bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error);
+bool ms_lower_program_hir(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error);
 
 /* Lowers the program's tests under a test entry instead of `main`: one runner per test file of the program's own
  * modules (not the bundled standard library, no `bench` blocks), in module order, handed to `run_test_files` of

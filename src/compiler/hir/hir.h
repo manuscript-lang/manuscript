@@ -95,6 +95,7 @@ typedef struct HirRvalue {
   bool flag;        /* bool value, or is_var for HRV_ADDR_OF */
   MsTy ty;
   uint32_t ref_id;  /* child HirFunc index for HRV_MAKE_CLOSURE, or MsNode for HRV_REF */
+  const MsExpr *expr;
   HirOperand a, b;
   HirOperand *args;
   uint32_t nargs;
@@ -142,6 +143,7 @@ typedef struct HirTerm {
   uint8_t kind;
   MsNode ast;
   MsPos pos;
+  const MsExpr *expr;
   HirBlock target, alt; /* target = next/then/default; alt = else/unwind */
   HirPlaceId dst;       /* HT_CALL destination (or HIR_NO_PLACE) */
   HirOperand value;     /* HT_BRANCH cond, HT_SWITCH discr, HT_CALL callee, HT_RETURN val */
@@ -184,6 +186,9 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program);
 
 /* Builds, analyzes, and retains HIR on `program` (freed automatically by ms_check_program_free). */
 HirProgram *ms_hir_attach(MsCheckProgram *program);
+
+/* Finds a built HirFunc by (module, decl/expr node), or returns NULL if absent. */
+const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node);
 
 /* Releases a built HirProgram and all its arenas/lists. */
 void ms_hir_program_free(HirProgram *hir);

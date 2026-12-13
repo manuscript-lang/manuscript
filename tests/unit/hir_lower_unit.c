@@ -1,0 +1,152 @@
+/* Unit tests for compiler/lower/hir_lower.c: direct HIR -> pure SSA MIR lowering + mir_verify_module. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "base/arena.h"
+#include "base/intern.h"
+#include "base/strbuild.h"
+#include "compiler/check/program.h"
+#include "compiler/lower/lower.h"
+#include "compiler/mir/mir.h"
+#include "compiler/mir/mir_pass.h"
+#include "compiler/own/own.h"
+#include "compiler/project/project.h"
+
+static int failures = 0;
+
+#define CHECK(cond)                                                                                  \
+  do {                                                                                               \
+    if (!(cond)) {                                                                                   \
+      (void)fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);                 \
+      failures++;                                                                                    \
+    }                                                                                                \
+  } while (0)
+
+static void run_hir_lower_case(const char *source, bool expect_no_scope_ops) {
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  const MsSpan file = ms_span_of_text("/hir_lower_test.ms");
+  const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(source)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions load_opts = {.overlay = &overlay};
+  MsGraph graph = {0};
+  ms_project_load(&arena, &names, file, &load_opts, &graph);
+  CHECK(graph.diagnostic_count == 0);
+
+  MsCheckProgram prog = {0};
+  const MsCheckOptions chk_opts = {0};
+  ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+  ms_own_check(&prog);
+  CHECK(prog.diagnostics.len == 0);
+
+  MirModule mod = {0};
+  mir_module_init(&mod);
+  MsStrBuild err = ms_strbuild_new();
+  const bool lowered = ms_lower_program_hir(&prog, 0, &mod, &err);
+  if (!lowered) {
+    const MsSpan es = ms_strbuild_span(&err);
+    (void)fprintf(stderr, "lower failed: %.*s\n", (int)es.len, (const char *)es.ptr);
+  }
+  CHECK(lowered);
+
+  MirVerifyErrors verrs = {0};
+  const bool verified = mir_verify_module(&mod, false, &verrs);
+  if (!verified && verrs.errors.len > 0) {
+    MsStrBuild msg = ms_strbuild_new();
+    mir_verify_error_text(&verrs.errors.ptr[0], &msg);
+    const MsSpan ms = ms_strbuild_span(&msg);
+    (void)fprintf(stderr, "mir_verify failed: %.*s\n", (int)ms.len, (const char *)ms.ptr);
+    ms_strbuild_free(&msg);
+  }
+  CHECK(verified);
+  mir_verify_errors_free(&verrs);
+
+  if (expect_no_scope_ops) {
+    uint32_t scope_ops = 0;
+    for (size_t fi = 0; fi < mod.funcs.len; fi++) {
+      const MirFunc *f = &mod.funcs.ptr[fi];
+      for (size_t bi = 0; bi < f->blocks.len; bi++) {
+        const MirBlockData *bb = &f->blocks.ptr[bi];
+        for (size_t si = 0; si < bb->insts.len; si++) {
+          const MirOp op = (MirOp)bb->insts.ptr[si].op;
+          if (op == MOP_Scope || op == MOP_ScopeMark) scope_ops++;
+        }
+      }
+    }
+    CHECK(scope_ops == 0);
+  }
+
+  ms_strbuild_free(&err);
+  mir_module_free(&mod);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
+int main(void) {
+
+  /* Case 1: recursion, loops, records, field access, strings, bitwise/shifts, enums, and list literals. */
+  run_hir_lower_case(
+      "enum Tag {\n"
+      "  Empty\n"
+      "  Value(n Int)\n"
+      "}\n"
+      "type Pair {\n"
+      "  a Int\n"
+      "  b String\n"
+      "}\n"
+      "fn fib(n Int) Int {\n"
+      "  if n <= 1 {\n"
+      "    return n\n"
+      "  }\n"
+      "  return fib(n - 1) + fib(n - 2)\n"
+      "}\n"
+      "fn greet(flag Bool, name String) String {\n"
+      "  var s = \"hello \" + name\n"
+      "  if flag {\n"
+      "    s = \"hi \" + name\n"
+      "  }\n"
+      "  return s\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var total = 0\n"
+      "  var i = 1\n"
+      "  while i <= 10 {\n"
+      "    total += i\n"
+      "    i += 1\n"
+      "  }\n"
+      "  p := Pair(b: greet(true, \"world\"), a: total)\n"
+      "  _ := Tag.Empty\n"
+      "  _ := Tag.Value(n: (p.a << 1) & 255)\n"
+      "  _ := [1, 2, 3]\n"
+      "  if p.b == \"hi world\" {\n"
+      "    return p.a + fib(10)\n"
+      "  }\n"
+      "  return 0\n"
+      "}\n",
+      true);
+
+  /* Case 2: INT64_MIN literal folding, optional null return, and multi-branch SSA phi merging. */
+  run_hir_lower_case(
+      "type Flags {\n"
+      "  a Bool\n"
+      "  b Bool\n"
+      "}\n"
+      "fn weigh(f Flags) Int {\n"
+      "  var total = 0\n"
+      "  if f.a { total += 1 }\n"
+      "  if f.b { total += 10 }\n"
+      "  return total\n"
+      "}\n"
+      "fn nothing() String? {\n"
+      "  return null\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  _ := -9223372036854775808\n"
+      "  _ := nothing()\n"
+      "  return weigh(Flags(a: true, b: true))\n"
+      "}\n",
+      true);
+
+  return failures == 0 ? 0 : 1;
+}

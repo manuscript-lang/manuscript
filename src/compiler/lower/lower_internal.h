@@ -81,8 +81,8 @@ typedef struct Lower {
   MsCheckProgram *program;
   MirModule *module;
   MsStrBuild *error;
-  uint32_t unwinding;
-  bool copy_probe, failed;
+  uint32_t unwinding, hir_lowered, hir_fallback;
+  bool copy_probe, hir_lower, hir_lower_stats, failed;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;
@@ -219,6 +219,7 @@ bool lower_default_bodies(Lower *cx, bool *progressed);
 bool lower_glue_bodies(Lower *cx, bool *progressed);
 void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuild *error);
 bool lower_pending(Lower *cx);
+bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const LowerSubst *subst);
 void lower_release(Lower *cx);
 uint32_t lower_entry_status(Lower *cx, uint32_t entry);
 uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
