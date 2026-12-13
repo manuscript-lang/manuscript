@@ -45,22 +45,18 @@ export SCOPE_TABLE := 3
 export SCOPE_TABLE_ROW := 4
 export SCOPE_TABLE_BODY := 5
 export SCOPE_SELECT := 6
-// Script data tokenizer states.
+// Script data tokenizer states (`SC_ESCAPED` and `SC_DOUBLE_ESCAPED` each span +0..+3).
 export SC_DATA := 0
 export SC_LESS_THAN := 1
 export SC_END_TAG_OPEN := 2
 export SC_ESCAPE_START := 3
 export SC_ESCAPE_START_DASH := 4
 export SC_ESCAPED := 5
-export SC_ESCAPED_DASH := 6
 export SC_ESCAPED_DASH_DASH := 7
 export SC_ESCAPED_LESS_THAN := 8
 export SC_ESCAPED_END_TAG_OPEN := 9
 export SC_DOUBLE_ESCAPE_START := 10
 export SC_DOUBLE_ESCAPED := 11
-export SC_DOUBLE_ESCAPED_DASH := 12
-export SC_DOUBLE_ESCAPED_DASH_DASH := 13
-export SC_DOUBLE_ESCAPED_LESS_THAN := 14
 export SC_DOUBLE_ESCAPE_END := 15
 
 // The insertion modes of the HTML tree builder.

@@ -3,11 +3,10 @@ import (
 
 	Parser from "@std/internal/html/parser.ms",
 	RAW_NONE, RAW_SCRIPT, RAW_TEXTAREA, RAW_TITLE, SC_DATA, SC_DOUBLE_ESCAPED,
-	SC_DOUBLE_ESCAPED_DASH, SC_DOUBLE_ESCAPED_DASH_DASH, SC_DOUBLE_ESCAPED_LESS_THAN,
 	SC_DOUBLE_ESCAPE_END, SC_DOUBLE_ESCAPE_START, SC_END_TAG_OPEN, SC_ESCAPED,
-	SC_ESCAPED_DASH, SC_ESCAPED_DASH_DASH, SC_ESCAPED_END_TAG_OPEN,
-	SC_ESCAPED_LESS_THAN, SC_ESCAPE_START, SC_ESCAPE_START_DASH, SC_LESS_THAN,
-	T_COMMENT, T_DOCTYPE, T_TEXT, is_space from "@std/internal/html/text.ms",
+	SC_ESCAPED_DASH_DASH, SC_ESCAPED_END_TAG_OPEN, SC_ESCAPED_LESS_THAN,
+	SC_ESCAPE_START, SC_ESCAPE_START_DASH, SC_LESS_THAN, T_COMMENT, T_DOCTYPE, T_TEXT,
+	is_space from "@std/internal/html/text.ms",
 	ascii_letter, byte_at from "@std/internal/text/ascii.ms",
 )
 
@@ -415,30 +414,21 @@ fn sc_byte_open(var p &Parser, st, c Int) Int {
 	return sc_unread(p, SC_DATA)
 }
 
-// Shared dash and less-than transitions of the escaped and double-escaped states.
-fn sc_dashes(c, on_dash, on_lt, plain Int, gt_ends Bool) Int {
-	if c == 45 { return on_dash }
-	if c == 60 { return on_lt }
-	if c == 62 and gt_ends { return SC_DATA }
+// Shared dash and less-than transitions of the escaped (`base=SC_ESCAPED`) and
+// double-escaped (`base=SC_DOUBLE_ESCAPED`) 3-state families.
+fn sc_dashes_family(st, base, c Int) Int? {
+	if st < base or st > base + 2 { return null }
+	if c == 45 { return if st == base { base + 1 } else { base + 2 } }
+	if c == 60 { return base + 3 }
+	if c == 62 and st == base + 2 { return SC_DATA }
 
-	return plain
+	return base
 }
 
 // Steps the escaped states.
 fn sc_byte_escaped(var p &Parser, st, c Int) Int {
-	if st == SC_ESCAPED {
-		return sc_dashes(c, SC_ESCAPED_DASH, SC_ESCAPED_LESS_THAN, SC_ESCAPED, false)
-	}
-	if st == SC_ESCAPED_DASH {
-		return sc_dashes(
-			c, SC_ESCAPED_DASH_DASH, SC_ESCAPED_LESS_THAN, SC_ESCAPED, false
-		)
-	}
-	if st == SC_ESCAPED_DASH_DASH {
-		return sc_dashes(
-			c, SC_ESCAPED_DASH_DASH, SC_ESCAPED_LESS_THAN, SC_ESCAPED, true
-		)
-	}
+	next := sc_dashes_family(st, SC_ESCAPED, c)
+	if next != null { return next }
 	if c == 47 { return SC_ESCAPED_END_TAG_OPEN }
 	if ascii_letter(c) { return SC_DOUBLE_ESCAPE_START }
 
@@ -447,24 +437,8 @@ fn sc_byte_escaped(var p &Parser, st, c Int) Int {
 
 // Steps the double-escaped states.
 fn sc_byte_double(var p &Parser, st, c Int) Int {
-	if st == SC_DOUBLE_ESCAPED {
-		return sc_dashes(
-			c, SC_DOUBLE_ESCAPED_DASH, SC_DOUBLE_ESCAPED_LESS_THAN, SC_DOUBLE_ESCAPED,
-			false
-		)
-	}
-	if st == SC_DOUBLE_ESCAPED_DASH {
-		return sc_dashes(
-			c, SC_DOUBLE_ESCAPED_DASH_DASH, SC_DOUBLE_ESCAPED_LESS_THAN,
-			SC_DOUBLE_ESCAPED, false
-		)
-	}
-	if st == SC_DOUBLE_ESCAPED_DASH_DASH {
-		return sc_dashes(
-			c, SC_DOUBLE_ESCAPED_DASH_DASH, SC_DOUBLE_ESCAPED_LESS_THAN,
-			SC_DOUBLE_ESCAPED, true
-		)
-	}
+	next := sc_dashes_family(st, SC_DOUBLE_ESCAPED, c)
+	if next != null { return next }
 	if c == 47 { return SC_DOUBLE_ESCAPE_END }
 
 	return sc_unread(p, SC_DOUBLE_ESCAPED)

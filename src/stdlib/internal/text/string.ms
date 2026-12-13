@@ -136,12 +136,13 @@ fn build_scalar_set(members &Bytes) ScalarSet {
 
 	while at < n {
 		b := members[at].to_int()
+		bit UInt64 := 1
 
 		if b < 64 {
-			lo = lo | (1u64 << b.to_uint64_wrapping())
+			lo = lo | (bit << b)
 			at += 1
 		} else if b < 128 {
-			hi = hi | (1u64 << (b - 64).to_uint64_wrapping())
+			hi = hi | (bit << (b - 64))
 			at += 1
 		} else {
 			r := decode_rune(members, at, n)
@@ -154,8 +155,10 @@ fn build_scalar_set(members &Bytes) ScalarSet {
 }
 
 fn set_has_ascii(s &ScalarSet, b Int) Bool {
-	if b < 64 { return (s.lo & (1u64 << b.to_uint64_wrapping())) != 0 }
-	return (s.hi & (1u64 << (b - 64).to_uint64_wrapping())) != 0
+	bit UInt64 := 1
+	if b < 64 { return (s.lo & (bit << b)) != 0 }
+
+	return (s.hi & (bit << (b - 64))) != 0
 }
 
 fn set_has(s &ScalarSet, scalar Int) Bool {

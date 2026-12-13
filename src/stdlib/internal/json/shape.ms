@@ -220,44 +220,46 @@ export fn sh_map_view(
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_read_i64(p ConstPtr[Void], size UInt) Int {
-	if size == 1 {
-		q ConstPtr[Int8] := p
-		return q.read().to_int()
+	return match size.to_int_wrapping() {
+		1 => {
+			q ConstPtr[Int8] := p
+			q.read().to_int()
+		}
+		2 => {
+			q ConstPtr[Int16] := p
+			q.read().to_int()
+		}
+		4 => {
+			q ConstPtr[Int32] := p
+			q.read().to_int()
+		}
+		_ => {
+			q ConstPtr[Int] := p
+			q.read()
+		}
 	}
-
-	if size == 2 {
-		q ConstPtr[Int16] := p
-		return q.read().to_int()
-	}
-
-	if size == 4 {
-		q ConstPtr[Int32] := p
-		return q.read().to_int()
-	}
-
-	q ConstPtr[Int] := p
-	return q.read()
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_read_u64(p ConstPtr[Void], size UInt) UInt64 {
-	if size == 1 {
-		q ConstPtr[UInt8] := p
-		return q.read().to_int().to_uint64() or 0
+	return match size.to_int_wrapping() {
+		1 => {
+			q ConstPtr[UInt8] := p
+			q.read().to_uint64()
+		}
+		2 => {
+			q ConstPtr[UInt16] := p
+			q.read().to_uint64()
+		}
+		4 => {
+			q ConstPtr[UInt32] := p
+			q.read().to_uint64()
+		}
+		_ => {
+			q ConstPtr[UInt64] := p
+			q.read()
+		}
 	}
-
-	if size == 2 {
-		q ConstPtr[UInt16] := p
-		return q.read().to_int().to_uint64() or 0
-	}
-
-	if size == 4 {
-		q ConstPtr[UInt32] := p
-		return q.read().to_int().to_uint64() or 0
-	}
-
-	q ConstPtr[UInt64] := p
-	return q.read()
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -368,17 +370,17 @@ export fn jr_write_u64(slot Ptr[Void], v UInt64) Void {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn jr_write_int(slot Ptr[Void], sz UInt, v Int) Void {
-	if sz == 1 {
-		var n = v.to_uint8_wrapping()
-		void memcpy(slot, const_pointer_to(n), 1)
-	} else if sz == 2 {
-		var n = (v & 65535).to_uint16_wrapping()
-		void memcpy(slot, const_pointer_to(n), 2)
-	} else if sz == 4 {
-		var n = (v & 4294967295).to_uint32_wrapping()
-		void memcpy(slot, const_pointer_to(n), 4)
-	} else {
-		jr_write_i64(slot, v)
+	match sz.to_int_wrapping() {
+		1 => jr_write_u8(slot, v.to_uint8_wrapping())
+		2 => {
+			var n = (v & 65535).to_uint16_wrapping()
+			void memcpy(slot, const_pointer_to(n), 2)
+		}
+		4 => {
+			var n = (v & 4294967295).to_uint32_wrapping()
+			void memcpy(slot, const_pointer_to(n), 4)
+		}
+		_ => jr_write_i64(slot, v)
 	}
 }
 

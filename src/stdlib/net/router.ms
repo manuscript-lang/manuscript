@@ -454,6 +454,7 @@ fn capture(segments &List[Segment], parts &List[String]) Map[String, String]? {
 	}
 
 	if parts.length() != segments.length() { return null }
+
 	return values
 }
 

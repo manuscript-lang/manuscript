@@ -381,7 +381,8 @@ export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	bits := msstd_big_bits(a)
 	if bits > 64 { return null }
 
-	mag := Bytes(big_le_bytes(a, 8)).uint64_le(0).get_or(0)
+	buf := big_le_bytes(a, 8)
+	mag := Bytes(buf).uint64_le(0).get_or(0)
 	w1 UInt64 := 1
 	hi_bit := w1 << 63
 
@@ -410,7 +411,8 @@ fn low_bits_set(raw &List[UInt8], count Int) Bool {
 
 // The 64 bits of `a` from bit `shift` up, as an unsigned word.
 fn word_at(hold a &BigInt, shift Int) UInt64 {
-	return Bytes(big_le_bytes(big_rshift_mag(a, shift), 8)).uint64_le(0).get_or(0)
+	buf := big_le_bytes(big_rshift_mag(a, shift), 8)
+	return Bytes(buf).uint64_le(0).get_or(0)
 }
 
 export fn msstd_bigint_to_float(hold a &BigInt) Float {

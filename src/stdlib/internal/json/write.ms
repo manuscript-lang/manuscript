@@ -298,6 +298,14 @@ fn step_json_hook(var e &Encoder) Step {
 
 // One case of a tree-shaped alternative (JSON null, bool, number, string, array,
 // object, or another nested value).
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn descend(var e &Encoder, shape UInt, slot ConstPtr[Void]) Step {
+	e.cur_shape = shape
+	e.cur_slot = slot
+	e.cur_depth += 1
+	return Step.Descend
+}
+
 fn step_tree_payload(
 	var e &Encoder,
 	case_num,
@@ -305,28 +313,16 @@ fn step_tree_payload(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	payload ConstPtr[Void]
 ) Step {
-	if case_num == 1 {
-		w_put(e.w, if sh_read_u8(payload) != 0 { "true" } else { "false" })
-		return Step.Written
+	match case_num.to_int_wrapping() {
+		1 => w_put(e.w, if sh_read_u8(payload) != 0 { "true" } else { "false" })
+		2 => w_number_text(e.w, msstd_sh_read_str(payload))
+		3 => w_quoted(e.w, msstd_sh_read_str(payload), false)
+		4 => return open_list(e, payload_shape, payload)
+		5 => return open_map(e, payload_shape, payload)
+		_ => return descend(e, payload_shape, payload)
 	}
 
-	if case_num == 2 {
-		w_number_text(e.w, msstd_sh_read_str(payload))
-		return Step.Written
-	}
-
-	if case_num == 3 {
-		w_quoted(e.w, msstd_sh_read_str(payload), false)
-		return Step.Written
-	}
-
-	if case_num == 4 { return open_list(e, payload_shape, payload) }
-	if case_num == 5 { return open_map(e, payload_shape, payload) }
-
-	e.cur_shape = payload_shape
-	e.cur_slot = payload
-	e.cur_depth += 1
-	return Step.Descend
+	return Step.Written
 }
 
 fn step_tree(var e &Encoder, first_case UInt) Step {
@@ -357,10 +353,7 @@ fn step_optional(var e &Encoder, value ConstPtr[Void]) Step {
 		return Step.Written
 	}
 
-	e.cur_shape = elem
-	e.cur_slot = some
-	e.cur_depth += 1
-	return Step.Descend
+	return descend(e, elem, some)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -618,25 +611,13 @@ fn run_frames(var e &Encoder) Void {
 	}
 }
 
-// The byte limit, or null when the requested limit is negative.
-fn size_limit(has_max Bool, max_bytes Int) UInt? {
-	if not has_max { return STRING_MAX_LENGTH }
+fn capped_opt(has Bool, raw Int, unset, ceiling UInt) UInt? {
+	if not has { return unset }
 
-	mb := max_bytes.to_uint64()
-	if mb == null { return null }
+	v := raw.to_uint64()
+	if v == null { return null }
 
-	return if mb >= STRING_MAX_LENGTH { STRING_MAX_LENGTH } else { mb }
-}
-
-// The indent width capped at the ceiling, or null when the requested indent is
-// negative.
-fn indent_width(has_indent Bool, indent Int) UInt? {
-	if not has_indent { return 0 }
-
-	ind := indent.to_uint64()
-	if ind == null { return null }
-
-	return if ind > JSON_INDENT_CEILING { JSON_INDENT_CEILING } else { ind }
+	return v.min(ceiling)
 }
 
 fn new_writer(limit, width UInt?, base_depth Int, html_safe Bool) JsonWriter {
@@ -663,8 +644,10 @@ fn result_status(w &JsonWriter, written Step, strict Bool) Int {
 fn cb_json_write(req ConstPtr[Void]) UInt8 {
 	table := sh_cptr(req, 0)
 	value := sh_cptr(req, 8)
-	limit := size_limit(sh_flag(req, 16), sh_i64(req, 24))
-	width := indent_width(sh_flag(req, 32), sh_i64(req, 40))
+	limit := capped_opt(
+		sh_flag(req, 16), sh_i64(req, 24), STRING_MAX_LENGTH, STRING_MAX_LENGTH
+	)
+	width := capped_opt(sh_flag(req, 32), sh_i64(req, 40), 0, JSON_INDENT_CEILING)
 	var e = Encoder(
 		w: new_writer(limit, width, sh_i64(req, 48), sh_flag(req, 64)), table: table,
 		frames: [], sh_buf: [0, 0, 0, 0, 0, 0, 0, 0], mem_buf: [0, 0, 0, 0, 0, 0, 0, 0],

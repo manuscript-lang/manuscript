@@ -444,28 +444,26 @@ fn row_end(var p &Parser) Bool? {
 	return null
 }
 
-// A token in a row; null means the fallback rules run.
-fn row_token(var p &Parser) Bool? {
-	ty := p.tok_ty
-	if ty == ht_const.T_START { return row_start(p) }
-	if ty == ht_const.T_END { return row_end(p) }
-
-	return null
-}
-
 export fn in_row_im(var p &Parser) Bool {
-	r := row_token(p)
-	if r != null { return r }
+	if p.tok_ty == ht_const.T_START {
+		r := row_start(p)
+		if r != null { return r }
+	} else if p.tok_ty == ht_const.T_END {
+		r := row_end(p)
+		if r != null { return r }
+	}
 
 	return in_table_im(p)
 }
 
-// Closes the cell and returns to the row.
-fn close_cell(var p &Parser) Void {
-	if pop_until(p, ht_const.SCOPE_TABLE, ht_atom.A_TD, ht_atom.A_TH, -1) {
-		clear_active_formatting_elements(p)
-	}
+// Closes the cell matching `a1`/`a2` and returns to the row; returns whether a cell
+// closed.
+fn close_cell(var p &Parser, a1, a2 Int) Bool {
+	if not pop_until(p, ht_const.SCOPE_TABLE, a1, a2, -1) { return false }
+
+	clear_active_formatting_elements(p)
 	p.im = InsertionMode.InRow
+	return true
 }
 
 // A start tag in a cell.
@@ -474,13 +472,7 @@ fn cell_start(var p &Parser) Bool? {
 	if a == ht_atom.A_SELECT { return enter_select_in_table(p) }
 	if not CELL_RESTART.contains(a) { return null }
 
-	if pop_until(p, ht_const.SCOPE_TABLE, ht_atom.A_TD, ht_atom.A_TH, -1) {
-		clear_active_formatting_elements(p)
-		p.im = InsertionMode.InRow
-		return false
-	}
-
-	return true
+	return not close_cell(p, ht_atom.A_TD, ht_atom.A_TH)
 }
 
 // An end tag in a cell.
@@ -488,11 +480,7 @@ fn cell_end(var p &Parser) Bool? {
 	a := p.tok_atom
 
 	if a == ht_atom.A_TD or a == ht_atom.A_TH {
-		if pop_until(p, ht_const.SCOPE_TABLE, a, -1, -1) {
-			clear_active_formatting_elements(p)
-			p.im = InsertionMode.InRow
-		}
-
+		void close_cell(p, a, -1)
 		return true
 	}
 
@@ -500,22 +488,18 @@ fn cell_end(var p &Parser) Bool? {
 	if not CELL_CLOSE_END.contains(a) { return null }
 	if not element_in_scope(p, ht_const.SCOPE_TABLE, a, -1, -1) { return true }
 
-	close_cell(p)
+	if not close_cell(p, ht_atom.A_TD, ht_atom.A_TH) { p.im = InsertionMode.InRow }
 	return false
 }
 
-// A token in a cell; null means the fallback rules run.
-fn cell_token(var p &Parser) Bool? {
-	ty := p.tok_ty
-	if ty == ht_const.T_START { return cell_start(p) }
-	if ty == ht_const.T_END { return cell_end(p) }
-
-	return null
-}
-
 export fn in_cell_im(var p &Parser) Bool {
-	r := cell_token(p)
-	if r != null { return r }
+	if p.tok_ty == ht_const.T_START {
+		r := cell_start(p)
+		if r != null { return r }
+	} else if p.tok_ty == ht_const.T_END {
+		r := cell_end(p)
+		if r != null { return r }
+	}
 
 	return in_body_im(p)
 }

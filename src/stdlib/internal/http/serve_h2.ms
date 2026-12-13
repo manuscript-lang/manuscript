@@ -43,9 +43,7 @@ CONNECTION_HEADERS List[String] := [
 type H2Head {
 	status Int = 0
 	reason String = ""
-	has_scheme Bool = false
-	saw_regular Bool = false
-	bad_text Bool = false
+	has_scheme, saw_regular, bad_text Bool = false
 	fields HttpHeaders = headers()
 	method, auth String?
 	target Bytes?
@@ -434,6 +432,7 @@ fn handle_h2_event(
 	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
 ) Void {
 	sid := ev.stream_id
+
 	match ev.kind {
 		1 => on_h2_head(cptr, ev, cache)
 		2 => wake_h2_window(cptr, sid)
