@@ -11,48 +11,15 @@ export MAX_NESTING := 64
 RANGE_LIMIT := 100000
 
 export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
-	clamped := if end < data.length() { end } else { data.length() }
+	clamped := end.min(data.length())
 	if start >= clamped { return Bytes([]) }
 
 	return data.view(start, clamped).clone()
 }
 
 export fn slash_bytes(text &String, windows Bool) Bytes {
-	raw := text.view_bytes()
-	if not windows { return raw.clone() }
-
-	len := raw.length()
-	var found_backslash = false
-	var i UInt = 0
-
-	while i < len {
-		if raw[i] == b'\\' {
-			found_backslash = true
-			break
-		}
-
-		i += 1
-	}
-
-	if not found_backslash { return raw.clone() }
-
-	var out = BytesBuilder()
-	out.reserve(len)
-	i = 0
-
-	while i < len {
-		b := raw[i]
-
-		if b == b'\\' {
-			out.append(b'/')
-		} else {
-			out.append(b)
-		}
-
-		i += 1
-	}
-
-	return out.build()
+	if not windows { return text.view_bytes().clone() }
+	return text.replace("\\", "/").view_bytes().clone()
 }
 
 // ---- Brace expansion ----
@@ -140,30 +107,22 @@ fn split_brace_parts(inside &Bytes) List[Bytes] {
 	return parts
 }
 
-fn contains_dots(inside &Bytes) Bool {
-	return inside.contains("..".view_bytes())
-}
-
 fn split_dots(inside &Bytes) List[Bytes] {
 	var fields = List[Bytes]()
 	var start UInt = 0
-	var i UInt = 0
-	len := inside.length()
+	dots := "..".view_bytes()
 
-	while i <= len {
-		at_dots := i + 1 < len and inside[i] == b'.' and inside[i + 1] == b'.'
+	while true {
+		at := inside.view(start, inside.length()).index_of(dots)
 
-		if i != len and not at_dots {
-			i += 1
-			continue
+		if at == null {
+			fields.append(slice_bytes(inside, start, inside.length()))
+			return fields
 		}
 
-		fields.append(slice_bytes(inside, start, i))
-		start = i + 2
-		i += 2
+		fields.append(slice_bytes(inside, start, start + at))
+		start += at + 2
 	}
-
-	return fields
 }
 
 type ParsedInt64 {
@@ -262,7 +221,7 @@ fn range_ends(first, second &Bytes) RangeEnds? {
 }
 
 fn in_range_limit(n Int) Bool {
-	return n >= (-RANGE_LIMIT) and n <= RANGE_LIMIT
+	return n >= -RANGE_LIMIT and n <= RANGE_LIMIT
 }
 
 fn parse_range(fields &List[Bytes]) RangeSpec? {
@@ -276,12 +235,11 @@ fn parse_range(fields &List[Bytes]) RangeSpec? {
 	low := ends.low
 	high := ends.high
 	diff := if low > high { low - high } else { high - low }
-	span UInt64 := diff.to_uint64() or 0
-	if span / step > (MAX_BRACE_RANGE.to_uint64() or 0) { return null }
+	if (diff.to_uint64() or 0) / step > (MAX_BRACE_RANGE.to_uint64() or 0) {
+		return null
+	}
 
-	var width UInt = 0
-	width = pad_width(fields[0], width)
-	width = pad_width(fields[1], width)
+	width := pad_width(fields[1], pad_width(fields[0], 0))
 	return RangeSpec(
 		low: low, high: high, step: step, alphabetic: ends.alphabetic, width: width
 	)
@@ -290,45 +248,25 @@ fn parse_range(fields &List[Bytes]) RangeSpec? {
 fn format_range_element(spec &RangeSpec, n Int) Bytes {
 	if spec.alphabetic { return Bytes([n.to_uint8_wrapping()]) }
 
-	var digits = List[UInt8]()
-	var mag = if n < 0 { -n } else { n }
-
-	while true {
-		digits.append((48 + (mag % 10)).to_uint8() or 48)
-		mag /= 10
-		if mag == 0 { break }
+	neg := n < 0
+	digits := (if neg { -n } else { n }).to_string()
+	var out = if neg { "-" } else { "" }
+	if digits.length() < spec.width {
+		out += "0".repeat(spec.width - digits.length())
 	}
-
-	var out = BytesBuilder()
-	if n < 0 { out.append(b'-') }
-	for _pad in digits.length()..spec.width {
-		out.append(b'0')
-	}
-
-	var idx UInt = digits.length()
-
-	while idx > 0 {
-		idx -= 1
-		out.append(digits[idx])
-	}
-
-	return out.build()
-}
-
-fn concat3(prefix, middle, suffix &Bytes) Bytes {
-	var out = BytesBuilder()
-	out.reserve(prefix.length() + middle.length() + suffix.length())
-	out.append_bytes(prefix)
-	out.append_bytes(middle)
-	out.append_bytes(suffix)
-	return out.build()
+	return (out + digits).view_bytes().clone()
 }
 
 fn expand_alternative(
 	prefix, middle, suffix &Bytes, depth Int, var out &List[Bytes]
 ) Void! {
-	whole := concat3(prefix, middle, suffix)
-	expanded := expand_braces(whole, depth + 1)?
+	var whole = BytesBuilder()
+	whole.reserve(prefix.length() + middle.length() + suffix.length())
+	whole.append_bytes(prefix)
+	whole.append_bytes(middle)
+	whole.append_bytes(suffix)
+
+	expanded := expand_braces(whole.build(), depth + 1)?
 	if out.length() + expanded.length() > MAX_BRACE_RESULTS {
 		return error(invalid_input())
 	}
@@ -399,7 +337,9 @@ export fn expand_braces(pattern &Bytes, depth Int) List[Bytes]! {
 		if parts.length() > 1 {
 			return expand_parts(pattern, open, close, depth, parts)
 		}
-		if contains_dots(inside) { return expand_range(pattern, open, close, depth) }
+		if inside.contains("..".view_bytes()) {
+			return expand_range(pattern, open, close, depth)
+		}
 
 		from = close + 1
 	}

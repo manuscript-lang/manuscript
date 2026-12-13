@@ -6,6 +6,7 @@ import (
 
 	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TarType, is_ascii,
 	padding from "@std/internal/archive/tar.ms",
+	bytes_clean from "@std/internal/path/core.ms",
 )
 
 CHECKSUM_START UInt := 148
@@ -40,30 +41,17 @@ fn put_string(var blk &BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 }
 
 fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
-	var digits List[UInt8] = []
-	var x = val
-
-	while true {
-		digits.append((48 + (x % 8)).to_uint8() or 48)
-		x /= 8
-		if x == 0 { break }
-	}
-
 	width := field_length - 1
-	var text = BytesBuilder()
-	text.reserve(field_length)
-	for ignored in digits.length()..width {
-		text.append(b'0')
+	var x = val
+	var i = width
+
+	while i > 0 {
+		i -= 1
+		blk.set(offset + i, (48 + (x % 8)).to_uint8_wrapping())
+		x /= 8
 	}
 
-	var k = digits.length()
-
-	while k > 0 {
-		k -= 1
-		text.append(digits[k])
-	}
-
-	put_string(blk, offset, field_length, text.build())
+	blk.set(offset + width, 0)
 }
 
 fn finish_block(var blk &BytesBuilder) Void {
@@ -147,73 +135,21 @@ fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	out.append_bytes(rec.build())
 }
 
-// Whether `seg` is `count` dots: `.` or `..`.
-fn is_dots(seg &Bytes, count UInt) Bool {
-	return seg == ".".repeat(count).view_bytes()
-}
-
-// Adds a path segment to `stack`: empty and `.` segments vanish, and `..` removes the
-// one before it unless that is a `..` itself.
-fn push_segment(var stack &List[Bytes], seg Bytes) Void {
-	if seg.is_empty() or is_dots(seg, 1) { return }
-
-	if (
-		is_dots(seg, 2) and not stack.is_empty()
-		and not is_dots(stack[stack.length() - 1], 2)
-	) {
-		void stack.pop()
-		return
-	}
-
-	stack.append(seg)
-}
-
-// Adds the segments of the slash-separated `part` to `stack`.
-fn push_segments(var stack &List[Bytes], part &Bytes) Void {
-	var start UInt = 0
-
-	for i in 0..(part.length() + 1) {
-		if i < part.length() and part.get(i) != b'/' { continue }
-
-		push_segment(stack, part.view(start, i).clone())
-		start = i + 1
-	}
-}
-
 fn pax_header_name(name &Bytes) Bytes {
-	var slash = name.length()
 	var k = name.length()
+	while k > 0 and name.get(k - 1) != b'/' { k -= 1 }
 
-	while k > 0 {
-		if name.get(k - 1) == b'/' {
-			slash = k - 1
-			break
-		}
+	var raw = BytesBuilder()
+	if k > 0 { raw.append_bytes(name.view(0, k)) }
+	raw.append_bytes("PaxHeaders.0/".view_bytes())
+	raw.append_bytes(name.view(k, name.length()))
 
-		k -= 1
+	cleaned := bytes_clean(false, raw.build())
+	if not cleaned.is_empty() and cleaned[0] == b'/' {
+		return cleaned.view(1, cleaned.length()).clone()
 	}
 
-	dir := if slash < name.length() {
-		name.view(0, slash + 1).clone()
-	} else {
-		Bytes([])
-	}
-	file := if slash < name.length() {
-		name.view(slash + 1, name.length()).clone()
-	} else {
-		name.clone()
-	}
-	var stack List[Bytes] = []
-	for part in [dir, "PaxHeaders.0".to_bytes(), file] { push_segments(stack, part) }
-
-	var out = BytesBuilder()
-
-	for i in 0..stack.length() {
-		if i > 0 { out.append(b'/') }
-		out.append_bytes(stack[i])
-	}
-
-	return out.build()
+	return cleaned
 }
 
 fn append_ascii(s &Bytes, limit UInt) Bytes {

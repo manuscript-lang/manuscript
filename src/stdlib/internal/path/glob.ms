@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
+	BitSet from "@std/collections/bitset.ms",
 
-	msrt_bits_trailing_zeros from "@std/internal/abi/runtime.ms",
 	expand_braces, slash_bytes, slice_bytes from "@std/internal/path/glob_brace.ms",
 	AtomKind, GlobAtom, GlobSeq, GroupKind, decode_chars,
 	parse_sequence from "@std/internal/path/glob_syntax.ms",
@@ -9,146 +9,20 @@ import (
 	has_nul from "@std/internal/text/ascii.ms",
 )
 
-fn positions_new(n UInt) Positions {
-	words := n / 64 + 1
-	if words <= 2 { return Positions(words: words) }
-
-	var extra = List[Int]()
-	var i UInt = 2
-
-	while i < words {
-		extra.append(0)
-		i += 1
-	}
-
-	return Positions(extra: extra, words: words)
-}
-
-export type Positions {
-	word0, word1 Int = 0
-	extra List[Int] = []
-	words UInt = 0
-}
-
-fn Positions.get_word(w UInt) Int {
-	if w == 0 { return self.word0 }
-	if w == 1 { return self.word1 }
-
-	return self.extra[w - 2]
-}
-
-fn var Positions.set_word(w UInt, value Int) Void {
-	if w == 0 {
-		self.word0 = value
-		return
-	}
-
-	if w == 1 {
-		self.word1 = value
-		return
-	}
-
-	self.extra[w - 2] = value
-}
-
-fn var Positions.clear() Void {
-	self.word0 = 0
-	self.word1 = 0
-	for i in 0..self.extra.length() {
-		self.extra[i] = 0
-	}
-}
-
-fn var Positions.insert(i UInt) Void {
-	w := i / 64
-
-	if w < self.words {
-		bit := 1 << ((i % 64).to_int() or 0)
-		self.set_word(w, self.get_word(w) | bit)
-	}
-}
-
-fn var Positions.remove(i UInt) Void {
-	w := i / 64
-
-	if w < self.words {
-		mask := (1 << ((i % 64).to_int() or 0)) ^ (-1)
-		self.set_word(w, self.get_word(w) & mask)
-	}
-}
-
-fn Positions.has(i UInt) Bool {
-	w := i / 64
-	if w >= self.words { return false }
-
-	shifted := self.get_word(w) >>> ((i % 64).to_int() or 0)
-	return (shifted & 1) == 1
-}
-
-fn Positions.first() UInt? {
-	if self.word0 != 0 { return msrt_bits_trailing_zeros(self.word0).to_uint64() }
-	if self.words > 1 and self.word1 != 0 {
-		return (64 + msrt_bits_trailing_zeros(self.word1)).to_uint64()
-	}
-
-	for i in 0..self.extra.length() {
-		word := self.extra[i]
-
-		if word != 0 {
-			zeros := msrt_bits_trailing_zeros(word).to_uint64() or 0
-			return (i + 2) * 64 + zeros
-		}
-	}
-
-	return null
-}
-
-fn var Positions.merge(other &Positions) Void {
-	if self.words > 0 and other.words > 0 {
-		self.word0 = self.word0 | other.word0
-	}
-	if self.words > 1 and other.words > 1 {
-		self.word1 = self.word1 | other.word1
-	}
-
-	limit := if self.extra.length() < other.extra.length() {
-		self.extra.length()
-	} else {
-		other.extra.length()
-	}
-	for i in 0..limit {
-		self.extra[i] = self.extra[i] | other.extra[i]
-	}
-}
-
-fn var Positions.assign(other &Positions) Void {
-	self.clear()
-	self.merge(other)
-}
-
 // A matched slice of the decoded path: `len` characters from index `start`.
 type Frame {
 	start, len UInt
 }
 
 fn class_matches(atom &GlobAtom, c Int) Bool {
-	var inside = false
-
-	for r in atom.ranges {
-		if r.low <= c and c <= r.high {
-			inside = true
-			break
-		}
-	}
-
-	return inside != atom.negated
+	return atom.ranges.any(r => r.low <= c and c <= r.high) != atom.negated
 }
 
 fn step_character(
-	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next &Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
 ) Void {
 	for at in 0..frame.len {
-		if not from.has(at) { continue }
+		if not from.contains(at) { continue }
 
 		c := chars[frame.start + at]
 		accepted := (
@@ -156,62 +30,52 @@ fn step_character(
 			or (atom.kind == AtomKind.Literal and c == atom.literal)
 			or (atom.kind == AtomKind.Class and class_matches(atom, c))
 		)
-		if accepted { next.insert(at + 1) }
+		if accepted { void next.add(at + 1) }
 	}
 }
 
-// Scratch for one group step at position `at`.
-type GroupScratch {
-	accepted, reached Positions
-	at UInt = 0
-}
-
-fn group_scratch_new(len UInt) GroupScratch {
-	return GroupScratch(accepted: positions_new(len), reached: positions_new(len))
-}
-
 type RepeatState {
-	seen, pending, reached Positions
+	seen, pending BitSet
 	pos UInt = 0
 }
 
 fn var RepeatState.push(e UInt) Void {
-	if self.seen.has(e) { return }
+	if self.seen.contains(e) { return }
 
-	self.seen.insert(e)
-	self.pending.insert(e)
+	void self.seen.add(e)
+	void self.pending.add(e)
 }
 
 fn repeat_alternative(
 	chars &List[Int], frame &Frame, alt &GlobSeq, var state &RepeatState,
-	var next &Positions
+	var next &BitSet
 ) Void {
-	state.reached.clear()
-	seq_ends(chars, frame, alt, state.pos, state.reached)
+	reached := seq_ends(chars, frame, alt, state.pos)
 
 	for e in 0..(frame.len + 1) {
-		if not state.reached.has(e) { continue }
+		if not reached.contains(e) { continue }
 
-		next.insert(e)
+		void next.add(e)
 		state.push(e)
 	}
 }
 
-fn repeat_group(
-	chars &List[Int], frame &Frame, atom &GlobAtom, scratch &GroupScratch,
-	var next &Positions
+type GroupStep {
+	at UInt
+	accepted BitSet
+}
+
+fn GroupStep.repeat(
+	chars &List[Int], frame &Frame, atom &GlobAtom, var next &BitSet
 ) Void {
-	n := frame.len
-	var state = RepeatState(
-		seen: positions_new(n), pending: positions_new(n), reached: positions_new(n)
-	)
-	state.seen.insert(scratch.at)
-	for e in 0..(n + 1) {
-		if scratch.accepted.has(e) { state.push(e) }
+	var state = RepeatState(seen: BitSet(), pending: BitSet())
+	void state.seen.add(self.at)
+	for e in 0..(frame.len + 1) {
+		if self.accepted.contains(e) { state.push(e) }
 	}
 
 	while true {
-		first := state.pending.first()
+		first := state.pending.next(0)
 		if first == null { break }
 
 		state.pos = first
@@ -222,63 +86,55 @@ fn repeat_group(
 	}
 }
 
-fn group_accepted(
-	chars &List[Int], frame &Frame, atom &GlobAtom, var scratch &GroupScratch
-) Void {
-	scratch.accepted.clear()
-
-	for alt in atom.alternatives {
-		scratch.reached.clear()
-		seq_ends(chars, frame, alt, scratch.at, scratch.reached)
-		scratch.accepted.merge(scratch.reached)
-	}
-}
-
-fn apply_group(
-	chars &List[Int], frame &Frame, atom &GlobAtom, scratch &GroupScratch,
-	var next &Positions
+fn GroupStep.apply(
+	chars &List[Int], frame &Frame, atom &GlobAtom, var next &BitSet
 ) Void {
 	if atom.group_kind == GroupKind.Not {
-		for e in scratch.at..(frame.len + 1) {
-			if not scratch.accepted.has(e) { next.insert(e) }
+		for e in self.at..(frame.len + 1) {
+			if not self.accepted.contains(e) { void next.add(e) }
 		}
 		return
 	}
 
-	next.merge(scratch.accepted)
+	next = next.union(self.accepted)
 	if atom.group_kind == GroupKind.Optional or atom.group_kind == GroupKind.ZeroOrMore {
-		next.insert(scratch.at)
+		void next.add(self.at)
 	}
 	if atom.group_kind == GroupKind.OneOrMore or atom.group_kind == GroupKind.ZeroOrMore {
-		repeat_group(chars, frame, atom, scratch, next)
+		self.repeat(chars, frame, atom, next)
 	}
+}
+
+fn group_accepted(chars &List[Int], frame &Frame, atom &GlobAtom, at UInt) BitSet {
+	var accepted = BitSet()
+	for alt in atom.alternatives {
+		accepted = accepted.union(seq_ends(chars, frame, alt, at))
+	}
+	return accepted
 }
 
 fn step_group(
-	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next &Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
 ) Void {
-	var scratch = group_scratch_new(frame.len)
-
 	for at in 0..(frame.len + 1) {
-		if not from.has(at) { continue }
+		if not from.contains(at) { continue }
 
-		scratch.at = at
-		group_accepted(chars, frame, atom, scratch)
-		apply_group(chars, frame, atom, scratch, next)
+		step := GroupStep(at: at, accepted: group_accepted(chars, frame, atom, at))
+		step.apply(chars, frame, atom, next)
 	}
 }
 
-fn step_star(len UInt, from &Positions, var next &Positions) Void {
-	first := from.first()
+fn step_star(len UInt, from &BitSet, var next &BitSet) Void {
+	first := from.next(0)
 	if first == null { return }
 
 	for at in first..(len + 1) {
-		next.insert(at)
+		void next.add(at)
 	}
 }
 
 fn step_atom(
-	chars &List[Int], frame &Frame, atom &GlobAtom, from &Positions, var next &Positions
+	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
 ) Void {
 	match atom.kind {
 		Star => step_star(frame.len, from, next)
@@ -289,42 +145,23 @@ fn step_atom(
 	}
 }
 
-fn seq_ends(
-	chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt, var out &Positions
-) Void {
-	var first = positions_new(frame.len)
-	var second = positions_new(frame.len)
-	first.insert(from_pos)
-
-	var use_first = true
+fn seq_ends(chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt) BitSet {
+	var cur = BitSet()
+	void cur.add(from_pos)
 
 	for atom in seq.atoms {
-		if use_first {
-			if first.first() == null { break }
+		if cur.next(0) == null { break }
 
-			second.clear()
-			step_atom(chars, frame, atom, first, second)
-		} else {
-			if second.first() == null { break }
-
-			first.clear()
-			step_atom(chars, frame, atom, second, first)
-		}
-
-		use_first = not use_first
+		var next = BitSet()
+		step_atom(chars, frame, atom, cur, next)
+		cur = next
 	}
 
-	if use_first {
-		out.assign(first)
-	} else {
-		out.assign(second)
-	}
+	return cur
 }
 
 fn matches_whole(chars &List[Int], frame &Frame, seq &GlobSeq) Bool {
-	var ends = positions_new(frame.len)
-	seq_ends(chars, frame, seq, 0, ends)
-	return ends.has(frame.len)
+	return seq_ends(chars, frame, seq, 0).contains(frame.len)
 }
 
 MAX_PATTERN_BYTES UInt := 4096
@@ -418,29 +255,30 @@ fn part_is_dotted(parts &PathSegments, j UInt) Bool {
 	return frame.len > 0 and parts.chars[frame.start] == 46
 }
 
-fn step_double_star(
-	parts &PathSegments, previous &Positions, var next &Positions
-) Void {
+fn step_double_star(parts &PathSegments, previous &BitSet, var next &BitSet) Void {
 	n := parts.frames.length()
-	if previous.has(0) { next.insert(0) }
+	if previous.contains(0) { void next.add(0) }
 	for j in 1..(n + 1) {
-		if previous.has(j) or (next.has(j - 1) and not part_is_dotted(parts, j)) {
-			next.insert(j)
+		if (
+			previous.contains(j)
+			or (next.contains(j - 1) and not part_is_dotted(parts, j))
+		) {
+			void next.add(j)
 		}
 	}
 }
 
 fn segment_matches(
-	parts &PathSegments, segment &GlobSegment, previous &Positions, j UInt
+	parts &PathSegments, segment &GlobSegment, previous &BitSet, j UInt
 ) Bool {
-	if not previous.has(j - 1) { return false }
+	if not previous.contains(j - 1) { return false }
 	if part_is_dotted(parts, j) and not segment.leading_dot { return false }
 
 	return matches_whole(parts.chars, parts.frames[j - 1], segment.seq)
 }
 
 fn step_segment(
-	parts &PathSegments, segment &GlobSegment, previous &Positions, var next &Positions
+	parts &PathSegments, segment &GlobSegment, previous &BitSet, var next &BitSet
 ) Void {
 	if segment.double_star {
 		step_double_star(parts, previous, next)
@@ -449,34 +287,22 @@ fn step_segment(
 
 	for j in 1..(parts.frames.length() + 1) {
 		if segment_matches(parts, segment, previous, j) {
-			next.insert(j)
+			void next.add(j)
 		}
 	}
 }
 
 fn match_alternative(parts &PathSegments, alternative &GlobAlternative) Bool {
-	n := parts.frames.length()
-	var first = positions_new(n)
-	var second = positions_new(n)
-	first.insert(0)
-
-	var use_first = true
+	var cur = BitSet()
+	void cur.add(0)
 
 	for segment in alternative.segments {
-		if use_first {
-			second.clear()
-			step_segment(parts, segment, first, second)
-		} else {
-			first.clear()
-			step_segment(parts, segment, second, first)
-		}
-
-		use_first = not use_first
+		var next = BitSet()
+		step_segment(parts, segment, cur, next)
+		cur = next
 	}
 
-	if use_first { return first.has(n) }
-
-	return second.has(n)
+	return cur.contains(parts.frames.length())
 }
 
 // Tests one lexical path against a compiled glob pattern.

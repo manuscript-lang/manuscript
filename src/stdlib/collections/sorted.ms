@@ -343,10 +343,9 @@ fn lower_bound[K Comparable, V](map &SortedMap[K, V], c UInt, key &K) UInt {
 
 // Splits chunk `c` into two halves.
 fn split[K Comparable, V](var map &SortedMap[K, V], c UInt) Void {
-	length := map.key_chunks[c].length()
-	half := length / 2
-	tail_keys := split_off(map.key_chunks[c], half)
-	tail_values := split_off(map.value_chunks[c], half)
+	half := map.key_chunks[c].length() / 2
+	tail_keys := map.key_chunks[c].drain(half, map.key_chunks[c].length())
+	tail_values := map.value_chunks[c].drain(half, map.value_chunks[c].length())
 	map.key_chunks.insert(c + 1, tail_keys)
 	map.value_chunks.insert(c + 1, tail_values)
 }
@@ -365,17 +364,6 @@ fn take_at[K Comparable, V](var map &SortedMap[K, V], c, at UInt) SortedEntry[K,
 	)
 	mend(map, c)
 	return entry
-}
-
-// Moves the elements from `at` to the end out of `items` into a new list, in order,
-// without copying them.
-fn split_off[T](var items &List[T], at UInt) List[T] {
-	var tail = List[T](reserve: items.length() - at)
-	while items.length() > at {
-		tail.append(items.pop() or panic("called get() on null"))
-	}
-	tail.reverse()
-	return tail
 }
 
 // Moves the element at `at` out of `items`, shifting the later ones down by swaps.
