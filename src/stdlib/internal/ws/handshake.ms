@@ -313,19 +313,9 @@ export fn ws_generate_key() String! {
 	return ok(base64_encode(buf, url_safe: false, padded: true))
 }
 
-type WsAcceptOutcome {
-	ok Bool
-	status Int
-	message, subprotocol String
-	compress Bool
-	response Bytes
-}
-
-fn reject_outcome(status Int, message String) WsAcceptOutcome {
-	return WsAcceptOutcome(
-		ok: false, status: status, message: message, subprotocol: "", compress: false,
-		response: Bytes([])
-	)
+export enum WsAccept {
+	Accepted(subprotocol String, response Bytes)
+	Rejected(status Int, message String)
 }
 
 // What the server knows about the upgrade request besides its headers.
@@ -335,26 +325,26 @@ export type WsRequestFacts {
 }
 
 // The rejection a request's upgrade headers and method earn, or null.
-fn upgrade_problem(facts &WsRequestFacts, fields &HttpHeaders) WsAcceptOutcome? {
+fn upgrade_problem(facts &WsRequestFacts, fields &HttpHeaders) WsAccept? {
 	if not facts.http11 {
-		return reject_outcome(400, "websocket: upgrade needs HTTP/1.1")
+		return WsAccept.Rejected(400, "websocket: upgrade needs HTTP/1.1")
 	}
 	if not token_list_contains(fields, "Connection", "upgrade") {
-		return reject_outcome(
+		return WsAccept.Rejected(
 			400, "websocket: 'Connection' header lacks the 'upgrade' token"
 		)
 	}
 	if not token_list_contains(fields, "Upgrade", "websocket") {
-		return reject_outcome(
+		return WsAccept.Rejected(
 			400, "websocket: 'Upgrade' header lacks the 'websocket' token"
 		)
 	}
 	if facts.method != "GET" {
-		return reject_outcome(405, "websocket: upgrade method is not GET")
+		return WsAccept.Rejected(405, "websocket: upgrade method is not GET")
 	}
 	if token_list_contains(fields, "Sec-WebSocket-Version", "13") { return null }
 
-	return reject_outcome(
+	return WsAccept.Rejected(
 		if fields.contains("Sec-WebSocket-Version") { 426 } else { 400 },
 		"websocket: 'Sec-WebSocket-Version' header must include 13"
 	)
@@ -376,16 +366,16 @@ fn switching_response(accept, chosen &String) Bytes {
 export fn ws_accept_request(
 	facts &WsRequestFacts, fields &HttpHeaders, allowed_origins,
 	subprotocols &List[String]
-) WsAcceptOutcome {
+) WsAccept {
 	problem := upgrade_problem(facts, fields)
 	if problem != null { return problem }
 	if not origin_allowed(fields, facts.host, facts.tls, allowed_origins) {
-		return reject_outcome(403, "websocket: request origin not allowed")
+		return WsAccept.Rejected(403, "websocket: request origin not allowed")
 	}
 
 	keys := fields.get_all_bytes("Sec-WebSocket-Key")
 	if keys == null or keys.length() != 1 or not valid_challenge_key(keys[0]) {
-		return reject_outcome(
+		return WsAccept.Rejected(
 			400,
 			"websocket: 'Sec-WebSocket-Key' header must be the Base64 text of 16 bytes"
 		)
@@ -393,10 +383,7 @@ export fn ws_accept_request(
 
 	chosen := select_subprotocol(fields, subprotocols)
 	accept := ws_accept_key(keys[0])
-	return WsAcceptOutcome(
-		ok: true, status: 101, message: "", subprotocol: chosen.clone(),
-		compress: false, response: switching_response(accept, chosen)
-	)
+	return WsAccept.Accepted(chosen.clone(), switching_response(accept, chosen))
 }
 
 export fn ws_rejected_response(status Int) Bytes {
