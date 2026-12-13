@@ -3,19 +3,16 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	adopt from "@std/concurrency/promise.ms",
 	Duration, monotonic from "@std/time.ms",
 
 	msrt_fd_close, msrt_fd_prep, msrt_fd_wait, msrt_io_write_bytes_stderr,
-	msrt_io_write_bytes_stdout, msrt_io_write_stderr, msrt_pipe_add_writer,
-	msrt_pipe_brief_wait, msrt_pipe_ended, msrt_pipe_flush, msrt_pipe_new,
-	msrt_pipe_read, msrt_pipe_try, msrt_pipe_write, msrt_promise_drop,
-	msrt_promise_take, msrt_promise_wait,
+	msrt_io_write_bytes_stdout, msrt_io_write_stderr,
 	msstd_io_stdout_status from "@std/internal/abi/runtime.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	msstd_io_redirect_null from "@std/internal/runtime/io.ms",
+	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
+	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
 	ReadStep, fd_read_step, fd_write_step, msrt_io_write_stdout, msrt_task_reads_whole,
-	pipe_close_reader, pipe_close_writer,
 	task_read_limit from "@std/internal/runtime/promises.ms",
 )
 
@@ -482,68 +479,47 @@ export fn stderr_bytes() WriteStream[Bytes] {
 
 // ---- Pipes ---------------------------------------------------------------------------------------------------------
 
-fn pipe_next[T](id Int) T?! {
-	// Fast path: a queued value or the end needs no promise.
-	queued := msrt_pipe_try[T](id)
-	if queued != null { return ok(queued) }
-	if msrt_pipe_ended(id) == 1 { return ok(null) }
-
-	if msrt_pipe_brief_wait(id) == 1 {
-		queued := msrt_pipe_try[T](id)
-		if queued != null { return ok(queued) }
-	}
-
-	p := msrt_pipe_read(id)
-	code := msrt_promise_wait(p, -1)
-
-	if code != 0 {
-		msrt_promise_drop(p)
-		return error(Error("read cancelled", kind: "ECANCELED"))
-	}
-
-	value := msrt_promise_take[T](p)
-	msrt_promise_drop(p)
-	return ok(value)
-}
-
 // The reading end of a pipe: the one reader, ended by the last writer closing.
 type PipeSource[T] {
-	id Int
+	handle PipeHandle[T]?
 }
 
 fn var PipeSource[T].next() T?! {
-	return pipe_next[T](self.id)
+	h := self.handle
+	if h == null { return ok(null) }
+
+	return pipe_next[T](h)
 }
 
 fn move PipeSource[T].close() Void! {
-	pipe_close_reader(self.id)
-	self.id = 0
+	h := self.handle
+	self.handle = null
+	if h != null { pipe_release[T](h, true, false) }
 }
 
 // One writing end of a pipe; closing it releases that writer.
 type PipeSink[T] {
-	id Int
-	capacity UInt
+	handle PipeHandle[T]?
 }
 
 fn var PipeSink[T].write(value T) Void! {
-	status := msrt_pipe_write[T](self.id, value)
-	if status == 1 { return error(Error("the reader is gone", kind: "EBADF")) }
+	h := self.handle
+	if h == null { return error(Error("the reader is gone", kind: "EBADF")) }
 
-	// Back pressure: status 2 says the pipe is above its capacity; the writer waits
-	// for the reader to take it back down.
-	if status == 2 { return adopt[Void](msrt_pipe_flush(self.id)).wait() }
+	return pipe_write[T](h, value)
 }
 
 fn var PipeSink[T].flush() Void! {
-	return adopt[Void](msrt_pipe_flush(self.id)).wait()
+	h := self.handle
+	if h == null { return ok() }
+
+	return pipe_flush[T](h)
 }
 
 fn move PipeSink[T].close() Void! {
-	// Closing again releases nothing: an owner that closed the writer by hand is
-	// closed again at scope end.
-	pipe_close_writer(self.id)
-	self.id = 0
+	h := self.handle
+	self.handle = null
+	if h != null { pipe_release[T](h, false, true) }
 }
 
 // An in-memory stream of whole values, in order, with any number of writers and one
@@ -555,43 +531,47 @@ fn move PipeSink[T].close() Void! {
 // `writer()` has closed, so make the writers before reading. Closing the reader makes
 // later writes fail with `EBADF`.
 export opaque type Pipe[T] {
-	// The runtime pipe's id.
-	id Int
-	// The queued values above which a write waits.
-	capacity UInt
+	// The shared pipe handle, nulled once closed.
+	handle PipeHandle[T]?
 	// Whether `reader` has handed out the reading end.
-	taken Bool
+	taken Bool = false
 }
 
 // Returns a new writing end, like `dup` on a descriptor. Close it when done: the
 // reader ends when every writer has closed. It is safe to call from a promise that
 // owns the pipe, since each call makes a writer of its own.
 fn Pipe[T].writer() WriteStream[T] {
-	msrt_pipe_add_writer(self.id)
-	return WriteStream[T](PipeSink[T](self.id, self.capacity))
+	h := self.handle
+	if h != null { pipe_add_writer[T](h) }
+	return WriteStream[T](PipeSink[T](handle: h))
 }
 
 // Returns the reading end. A pipe has only one: later calls return a stream that is
 // already at its end.
 fn var Pipe[T].reader() ReadStream[T] {
-	if self.taken { return ReadStream[T](PipeSource[T](0)) }
+	h := self.handle
+	if self.taken or h == null { return ReadStream[T](PipeSource[T](handle: null)) }
 
 	self.taken = true
-	return ReadStream[T](PipeSource[T](self.id))
+	pipe_add_reader[T](h)
+	return ReadStream[T](PipeSource[T](handle: h))
 }
 
 // Waits for the next value; returns `null` once every writer has closed. Unlike
 // `reader()`, it takes no stream, so a consumer that only borrows the pipe, such as a
 // promise, can use it. Use it instead of `reader()`, never together with it.
 fn Pipe[T].receive() T?! {
-	return pipe_next[T](self.id)
+	h := self.handle
+	if h == null { return ok(null) }
+
+	return pipe_next[T](h)
 }
 
 // Releases the reading end if `reader()` was never called.
 fn move Pipe[T].close() Void! {
-	if not self.taken {
-		pipe_close_reader(self.id)
-	}
+	h := self.handle
+	self.handle = null
+	if h != null { pipe_release[T](h, not self.taken, false) }
 }
 
 // Makes an in-memory pipe whose writers wait while more than `capacity` values are
@@ -611,12 +591,7 @@ fn move Pipe[T].close() Void! {
 // }
 // ```
 export fn pipe[T](capacity UInt) Pipe[T] {
-	id := msrt_pipe_new(capacity)
-
-	// The runtime starts a pipe with one writer, which the Pipe value would hold;
-	// writers come from `writer()` instead.
-	pipe_close_writer(id)
-	return Pipe[T](id: id, capacity: capacity, taken: false)
+	return Pipe[T](handle: pipe_new[T](capacity))
 }
 
 // ---- Transforms ----------------------------------------------------------------------------------------------------

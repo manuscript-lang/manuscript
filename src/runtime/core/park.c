@@ -5,6 +5,8 @@
 #include "base/alloc.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/isolate.h"
+#include "runtime/core/unwind.h"
+#include "runtime/sys/spin.h"
 
 enum {
   PRK_READY_BATCH = 64,
@@ -658,4 +660,18 @@ void ms_wake_slot_disarm(_Atomic(uint64_t) *slot, uint64_t token) {
 void ms_token_free_all(MsSched *sched) {
   ms_token_list_free(&sched->tokens);
   ms_index_list_free(&sched->free_tokens);
+}
+
+MsSpin *msrt_spin_new(void) { return ms_alloc_zeroed(sizeof(MsSpin)); }
+void msrt_spin_lock(MsSpin *s) { ms_spin_lock(s); }
+void msrt_spin_unlock(MsSpin *s) { ms_spin_unlock(s); }
+void msrt_spin_free(MsSpin *s) { ms_free(s); }
+
+void msrt_cancel_deliver(void) { ms_cancel_deliver(); }
+
+void msrt_cancel_point(void) {
+  static _Thread_local uint32_t ops;
+  if ((++ops & 0xffu) != 0) return;
+  ms_task_yield();
+  if (ms_cancel_flag() != 0) ms_cancel_deliver();
 }

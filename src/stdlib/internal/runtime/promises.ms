@@ -3,7 +3,7 @@ import (
 	bytes_ptr, list_ptr from "@std/c.ms",
 
 	ms_fd_read_into, ms_fd_write_from, msrt_group_join, msrt_io_write_stdout_end,
-	msrt_pipe_close, msrt_promise_run_watched, msrt_promise_wait_any,
+	msrt_promise_run_watched, msrt_promise_wait_any,
 	msrt_task_read_ctl from "@std/internal/abi/runtime.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 )
@@ -24,14 +24,6 @@ export SPAWN_ANY Int := 0
 export SPAWN_SPREAD Int := 1
 export SPAWN_HERE Int := 2
 export SPAWN_IDLE Int := 3
-
-export fn pipe_close_writer(pipe Int) Void {
-	msrt_pipe_close(pipe, false)
-}
-
-export fn pipe_close_reader(pipe Int) Void {
-	msrt_pipe_close(pipe, true)
-}
 
 // What one read of a descriptor found: a chunk, the end, or nothing ready yet.
 export enum ReadStep {

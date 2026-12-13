@@ -28,7 +28,17 @@ bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId anc, HirPlaceId 
   return true;
 }
 
-static bool ty_needs_drop(const MsCheckProgram *prog, MsTy ty) {
+static bool def_has_cleanup_method(const MsCheckProgram *prog, const MsDef *def) {
+  for (size_t i = 0; i < prog->methods.len; i++) {
+    const MsMethodEntry *e = &prog->methods.ptr[i];
+    if (ms_check_def_of(prog, e->receiver) != def) continue;
+    const MsSpan name = ms_names_span(prog->names, e->name);
+    if (ms_span_equal(name, ms_span_of_text("drop")) || ms_span_equal(name, ms_span_of_text("close"))) return true;
+  }
+  return false;
+}
+
+static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t depth) {
   if (prog == NULL || ty == MS_TY_NONE) return false;
   const MsTyTable *t = &prog->types;
   const MsTyKind k = ms_ty_kind(t, ty);
@@ -38,17 +48,34 @@ static bool ty_needs_drop(const MsCheckProgram *prog, MsTy ty) {
   }
   if (k == MS_TY_INVALID || k == MS_TY_NATIVE) return false;
   if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_Simd)) return false;
+  if (depth > 8) return true;
+  if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) > 0) return ty_needs_drop_depth(prog, ms_ty_args(t, ty)[0], depth + 1);
   if (k == MS_TY_ALTERNATIVE) {
     const MsDef *def = ms_check_def_of(prog, ty);
     if (def != NULL) {
+      if (def_has_cleanup_method(prog, def)) return true;
       for (size_t i = 0; i < def->cases.len; i++) {
-        if (def->cases.ptr[i].fields.len != 0) return true;
+        for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
+          if (ty_needs_drop_depth(prog, def->cases.ptr[i].fields.ptr[f].ty, depth + 1)) return true;
+        }
+      }
+      return false;
+    }
+  }
+  if (k == MS_TY_TYPE && ms_ty_builtin(t, ty) == MS_BUILTIN_NONE) {
+    const MsDef *def = ms_check_def_of(prog, ty);
+    if (def != NULL) {
+      if (def_has_cleanup_method(prog, def)) return true;
+      for (size_t i = 0; i < def->fields.len; i++) {
+        if (ty_needs_drop_depth(prog, def->fields.ptr[i].ty, depth + 1)) return true;
       }
       return false;
     }
   }
   return true;
 }
+
+static bool ty_needs_drop(const MsCheckProgram *prog, MsTy ty) { return ty_needs_drop_depth(prog, ty, 0); }
 
 /* ---- cap-free CFG successors & reverse post-order ---- */
 
@@ -286,7 +313,7 @@ static void collect_borrow_sites(const MsCheckProgram *prog, const HirFunc *fn, 
       } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < nplaces && s.rvalue.a.mode != HIR_MOVE &&
                  place_can_implicit_move(fn, fn->places.ptr[s.rvalue.a.place]) &&
                  fn->places.ptr[s.dst].proj_len == 0 && ty_needs_drop(prog, fn->places.ptr[s.rvalue.a.place].ty) &&
-                 (fn->locals.ptr[fn->places.ptr[s.dst].root].flags & HIR_LF_TEMP) == 0) {
+                 (fn->locals.ptr[fn->places.ptr[s.dst].root].flags & (HIR_LF_TEMP | HIR_LF_VAR)) == 0) {
         active_borrow_list_push(sites, (ActiveBorrow){
             .holder = fn->places.ptr[s.dst].root, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si,
             .is_var = false, .pos = s.pos, .ast = s.ast});

@@ -20,7 +20,6 @@
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
-#include "runtime/core/pipe.h"
 #include "runtime/core/promise.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
@@ -117,7 +116,6 @@ uint8_t msrt_exit_frees(void) {
 static void release_process_memory(void) {
   if (msrt_exit_frees() == 0) return;
   ms_watch_stop();
-  ms_pipe_release_all();
   ms_release_run();
   ms_frames_release();
   ms_core_heap_report();
