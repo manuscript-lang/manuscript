@@ -6,7 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	normalize_in from "@std/internal/path/lex.ms",
+	bytes_clean from "@std/internal/path/core.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -460,10 +460,21 @@ fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTarget! {
 	if reserved > 0 { return error(bad_target("invalid request path")) }
 	if raw_dec.is_empty() { return ok(HttpTarget(path: "")) }
 	if u8(raw_dec, 0) == 47 {
-		return ok(HttpTarget(path: normalize_in(false, raw_dec.decode_utf8() or "/")))
+		return ok(HttpTarget(path: clean_target_path(raw_dec)))
 	}
 
 	return ok(HttpTarget(path: raw_dec.decode_utf8() or ""))
+}
+
+// The request path cleaned of dot segments and repeated slashes; a trailing slash
+// stays, because `/docs/` and `/docs` name different routes.
+fn clean_target_path(raw &Bytes) String {
+	cleaned := bytes_clean(false, raw).decode_utf8() or "/"
+	if raw.ends_with(Bytes([47])) and not cleaned.ends_with("/") {
+		return f"{cleaned}/"
+	}
+
+	return cleaned
 }
 
 // Parses the path and query of the target part `data[from..end]` (a fragment is

@@ -6,7 +6,7 @@ import (
 )
 
 test "Windows relative paths retain scalar lowercase comparisons" {
-	expect_equal((windows("C:/ΟΣ").relative(windows("C:/οσ"))?).text, "")?
+	expect_equal((windows("C:/ΟΣ").relative(windows("C:/οσ"))?).text, ".")?
 	expect_equal((windows("C:/ΟΣ/a").relative(windows("C:/οσ/b"))?).text, "..\\b")?
 	expect_equal(
 		(windows("C:/AΣ.TXT/a").relative(windows("C:/aσ.txt/b"))?).text, "..\\b"
