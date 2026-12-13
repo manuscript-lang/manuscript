@@ -764,3 +764,15 @@ uint32_t mir_b_open_scope(MirBuilder *builder, MsName name, uint32_t file, uint3
   builder->loc.scope = (uint32_t)builder->func.scopes.len; return outer;
 }
 void mir_b_close_scope(MirBuilder *builder, uint32_t outer) { builder->loc.scope = outer; }
+
+static MirValue array_elem_ptr(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem) {
+  MirLayouts l; mir_layouts_init(&l, b->module); const uint32_t stride = mir_type_mem(&l, elem).size; mir_layouts_free(&l);
+  return mir_b_emit2(b, MOP_PtrAdd, arr, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+}
+MirValue mir_b_array_get(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem) { return mir_b_load(b, array_elem_ptr(b, arr, idx, elem), elem); }
+void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, MirTy elem) {
+  const MirValue at = array_elem_ptr(b, arr, idx, elem);
+  const bool owns = mir_needs_drop(b->module, elem);
+  if (owns) mir_b_drop(b, mir_b_take(b, at, elem));
+  mir_b_store_or_put(b, at, val, owns);
+}

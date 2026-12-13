@@ -4,7 +4,7 @@
 
 #include "base/arena.h"
 #include "compiler/mir/mir.h"
-#include "compiler/mirdata/mir_data.h"
+#include "compiler/mir/mir_data.h"
 
 #define MIR_TABLE_POINTERS 5
 #define MIR_ENTRY_SYMBOL "ms_entry"

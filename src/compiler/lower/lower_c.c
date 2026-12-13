@@ -252,7 +252,7 @@ MirValue fn_c_array_get(LowerFn *fn, MirValue arr, MirValue idx, MirTy arr_ty, u
   idx = c_as_int(fn, idx);
   if (array_is_owned(fn, arr_ty)) {
     (void)fn_checked_emit2(fn, MOP_BoundsChk, idx, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
-    return mir_b_emit2(&fn->b, MOP_ArrayGet, arr, idx, mir_imm_none(), elem_ty);
+    return mir_b_array_get(&fn->b, arr, idx, elem_ty);
   }
   const MirValue slot = c_array_slot(fn, arr, idx, arr_ty, len);
   return slot == MIR_NONE ? MIR_NONE : c_load_val(fn, c_ptr_at(fn, slot, idx, elem_ty, NULL), elem_ty);
@@ -295,7 +295,7 @@ void fn_array_move_into(LowerFn *fn, MirValue dst, MirValue src, MirTy array_ty)
 bool fn_array_store(LowerFn *fn, MirValue arr, MirValue at, MirValue item, uint32_t len) {
   at = c_as_int(fn, at);
   (void)fn_checked_emit2(fn, MOP_BoundsChk, at, mir_b_iconst(&fn->b, (int64_t)len), mir_imm_none(), MIR_INT);
-  mir_b_emit3(&fn->b, MOP_ArraySet, arr, at, item, mir_imm_none(), MIR_NONE);
+  mir_b_array_set(&fn->b, arr, at, item, fn_ty_data(fn, mir_b_ty(&fn->b, arr))->elem);
   return true;
 }
 bool fn_array_set(LowerFn *fn, const MsExpr *array, const MsExpr *index, const MsExpr *value, uint32_t len) {

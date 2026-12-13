@@ -7,7 +7,7 @@
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/mirdata/mir_data.h"
+#include "compiler/mir/mir_data.h"
 
 #define EMIT_DIRECT_BYTES 16
 #define STR_DATA_BYTES 16u

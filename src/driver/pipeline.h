@@ -5,7 +5,7 @@
 #include "base/cache.h"
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
-#include "compiler/mirdata/mir_cgu.h"
+#include "compiler/mir/mir_cgu.h"
 #include "compiler/project/project.h"
 
 typedef enum MsBuildType { MS_BUILD_DEBUG, MS_BUILD_RELEASE, MS_BUILD_MINSIZEREL, MS_BUILD_RELEASEFAST } MsBuildType;

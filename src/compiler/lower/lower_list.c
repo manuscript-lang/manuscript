@@ -246,7 +246,7 @@ MirValue fn_array_equal(LowerFn *fn, MirValue left, MirValue right, MirTy array)
   mir_b_br(b, head, &z, 1); mir_b_switch_to(b, head);
   mir_b_cond(b, mir_b_icmp(b, MCC_LT, idx, mir_b_iconst(b, d->id)), body, yes);
   mir_b_seal_block(b, yes); mir_b_enter(b, body);
-  mir_b_cond_seal(b, fn_compare_values(fn, MS_B_EQ, mir_b_emit2(b, MOP_ArrayGet, left, idx, mir_imm_none(), d->elem), mir_b_emit2(b, MOP_ArrayGet, right, idx, mir_imm_none(), d->elem)), step, no);
+  mir_b_cond_seal(b, fn_compare_values(fn, MS_B_EQ, mir_b_array_get(b, left, idx, d->elem), mir_b_array_get(b, right, idx, d->elem)), step, no);
   mir_b_switch_to(b, step);
   const MirValue next = mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1));
   mir_b_br(b, head, &next, 1); mir_b_seal_block(b, head);
@@ -264,7 +264,7 @@ MirValue fn_array_hash(LowerFn *fn, MirValue value, MirTy array, MirValue (*elem
   mir_b_br(b, head, start, 2); mir_b_switch_to(b, head);
   mir_b_cond(b, mir_b_icmp(b, MCC_LT, idx, mir_b_iconst(b, d->id)), body, done);
   mir_b_seal_block(b, done); mir_b_enter(b, body);
-  const MirValue next[2] = {mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1)), combine(fn, acc, element(fn, mir_b_emit2(b, MOP_ArrayGet, value, idx, mir_imm_none(), d->elem)))};
+  const MirValue next[2] = {mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1)), combine(fn, acc, element(fn, mir_b_array_get(b, value, idx, d->elem)))};
   mir_b_br(b, head, next, 2); mir_b_seal_block(b, head); mir_b_switch_to(b, done);
   return acc;
 }

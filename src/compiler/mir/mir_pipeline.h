@@ -10,7 +10,7 @@
 #define MS_COMPILER_MIR_MIR_PIPELINE_H
 
 #include "base/strbuild.h"
-#include "compiler/mirdata/mir_data.h"
+#include "compiler/mir/mir_data.h"
 
 typedef struct MirPipelineOptions {
   bool verify;       /* verify after every pass */

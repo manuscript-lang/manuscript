@@ -131,6 +131,8 @@ static inline MirValue mir_b_str_byte(MirBuilder *b, MirValue s, MirValue at) {
   return mir_b_emit1(b, MOP_PtrLoadU, mir_b_emit2(b, MOP_PtrAdd, data, at, mir_imm_none(), MIR_PTR), mir_imm_int(1), MIR_INT);
 }
 static inline MirValue mir_b_closure_cap(MirBuilder *b, MirValue env, uint32_t i, MirTy ty) { return mir_b_emit1(b, MOP_ClosureCap, env, mir_imm_idx(i), ty); }
+MirValue mir_b_array_get(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem);
+void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, MirTy elem);
 
 /* ---- control-flow shortcuts ---- */
 
