@@ -6,7 +6,7 @@ import (
 	msrt_bytes_adopt_ptr, msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from,
 	msrt_bytes_index_of_byte, msrt_bytes_read_word, msrt_bytes_rfind,
 	msrt_bytesbuilder_view, msrt_float32_from_bits, msrt_float32_to_bits,
-	msrt_float_from_bits, msrt_float_to_bits, msrt_free,
+	msrt_float_from_bits, msrt_float_to_bits, msrt_free, msrt_post_fault,
 	msrt_realloc from "@std/internal/abi/runtime.ms",
 	memcmp, memcpy from "@std/internal/c/memory.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
@@ -485,7 +485,23 @@ fn BytesBuilder.get(index UInt) UInt8 {
 // header after the content is written. An
 // out-of-range index faults.
 fn var BytesBuilder.set(index UInt, value UInt8) Void {
-	raw_put[UInt8](raw_at[UInt8](self.ptr, raw_index(index, self.len)), value)
+	if index >= self.len {
+		if self.len == 0 {
+			msrt_post_fault(
+				6,
+				f"BytesBuilder.set: index has no valid value for an empty collection, found {index}",
+			)
+		} else {
+			msrt_post_fault(
+				6,
+				f"BytesBuilder.set: index must be between 0 and {self.len - 1}, found {index}",
+			)
+		}
+
+		return
+	}
+
+	raw_put[UInt8](raw_at[UInt8](self.ptr, index), value)
 }
 
 // Appends one signed byte.
