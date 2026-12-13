@@ -281,15 +281,15 @@ fn signed_magnitude(x UInt, negative Bool) Int! {
 }
 
 fn pax_valid_record(key, value &Bytes) Bool {
-	if key.is_empty() or key.index_of_byte(61) != null { return false }
+	if key.is_empty() or key.index_of_byte(b'=') != null { return false }
 
 	value_key := (
-		key == "path".to_bytes() or key == "linkpath".to_bytes()
-		or key == "uname".to_bytes() or key == "gname".to_bytes()
+		key == "path".view_bytes() or key == "linkpath".view_bytes()
+		or key == "uname".view_bytes() or key == "gname".view_bytes()
 	)
-	if value_key { return not value.index_of_byte(0) != null }
+	if value_key { return value.index_of_byte(0) == null }
 
-	return not key.index_of_byte(0) != null
+	return key.index_of_byte(0) == null
 }
 
 // Where a PAX record's `key=value` body lies in the extended header text, and where the
@@ -301,7 +301,7 @@ type PaxSpan {
 // Finds the record that starts at `s[at]`: a decimal length, a space, `key=value`, and
 // a newline, the length counting the whole record.
 fn pax_span(s &Bytes, at UInt) PaxSpan! {
-	space := s.index_of_byte(32, at) or s.length()
+	space := s.index_of_byte(b' ', at) or s.length()
 	if space >= s.length() { return error(invalid_data()) }
 
 	n := pax_length(s, at, space)?
@@ -312,7 +312,7 @@ fn pax_span(s &Bytes, at UInt) PaxSpan! {
 	if s.get(space + body_len) != b'\n' { return error(invalid_data()) }
 
 	rec_end := space + body_len
-	eq := s.view(0, rec_end).index_of_byte(61, space + 1) or rec_end
+	eq := s.view(0, rec_end).index_of_byte(b'=', space + 1) or rec_end
 	if eq >= rec_end { return error(invalid_data()) }
 
 	return ok(PaxSpan(key_start: space + 1, eq: eq, value_end: rec_end, next: at + n))
@@ -332,11 +332,11 @@ fn pax_length(s &Bytes, at, space UInt) UInt! {
 // Whether the sparse-map record `key` is the one expected next: offsets and byte counts
 // alternate, and a value holds no comma.
 fn sparse_record_ok(key, value &Bytes, seen Int) Bool {
-	is_off := key == "GNU.sparse.offset".to_bytes()
+	is_off := key == "GNU.sparse.offset".view_bytes()
 	want_offset := seen % 2 == 0
 	if want_offset != is_off { return false }
 
-	return not value.index_of_byte(44) != null
+	return value.index_of_byte(b',') == null
 }
 
 fn parse_pax(s &Bytes) List[PaxRecord]! {

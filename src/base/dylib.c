@@ -7,7 +7,7 @@
 #include <uv.h>
 
 #include "base/alloc.h"
-#include "base/ostext.h"
+#include "base/cstr.h"
 #include "base/path.h"
 
 bool ms_dylib_open(MsSpan path, MsDylib *out, MsStrBuild *why) {
@@ -17,9 +17,9 @@ bool ms_dylib_open(MsSpan path, MsDylib *out, MsStrBuild *why) {
     return false;
   }
   uv_lib_t *library = ms_alloc_zeroed(sizeof(*library));
-  MsOsText name = ms_os_text_new(path);
-  const bool ok = uv_dlopen(name.ptr, library) == 0;
-  ms_os_text_free(&name);
+  MsStackCStr name;
+  const bool ok = uv_dlopen(ms_stack_cstr_init(&name, path), library) == 0;
+  ms_stack_cstr_free(&name);
   if (!ok) {
     ms_strbuild_append_text(why, "cannot load ");
     ms_strbuild_append(why, path);
