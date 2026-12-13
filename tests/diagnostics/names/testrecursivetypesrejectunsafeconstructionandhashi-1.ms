@@ -9,4 +9,4 @@ export fn main() Int {
 	node := Node(node)
 	return 0
 }
-// expect-error: MS2001 9:18 unknown binding node
+// expect-error: MS2001 9:18 unknown binding node; run 'ms search node' to look up stdlib or project symbols

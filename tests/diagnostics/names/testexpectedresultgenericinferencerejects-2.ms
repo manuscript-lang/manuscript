@@ -5,4 +5,4 @@ fn first() fn(Int) Int {
 	callback := fn(item Int) => item
 	return identity(callback)
 }
-// expect-error: MS2001 6:12 unknown binding identity
+// expect-error: MS2001 6:12 unknown binding identity; run 'ms search identity' to look up stdlib or project symbols

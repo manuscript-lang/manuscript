@@ -9,4 +9,4 @@ fn caller() Void {
 	}
 	callback()
 }
-// expect-error: MS2001 7:13 unknown binding operation
+// expect-error: MS2001 7:13 unknown binding operation; run 'ms search operation' to look up stdlib or project symbols

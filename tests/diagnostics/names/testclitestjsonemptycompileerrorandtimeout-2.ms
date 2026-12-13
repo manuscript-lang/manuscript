@@ -4,4 +4,4 @@
 test "bad" {
 	x := unknown_name
 }
-// expect-error: MS2001 5:10 unknown binding unknown_name
+// expect-error: MS2001 5:10 unknown binding unknown_name; run 'ms search unknown_name' to look up stdlib or project symbols

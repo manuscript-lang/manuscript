@@ -6,4 +6,4 @@ fn work() Void {
 		condition: account_is_active and payment_is_allowed and remaining_balance > 0
 	)
 }
-// expect-error: MS2001 5:5 unknown binding send_message
+// expect-error: MS2001 5:5 unknown binding send_message; run 'ms search send_message' to look up stdlib or project symbols

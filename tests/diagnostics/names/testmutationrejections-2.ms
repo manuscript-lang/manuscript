@@ -4,5 +4,5 @@
 fn f(value &Val) Void {
 	value.val = true
 }
-// expect-error: MS2001 4:13 unknown type Val
+// expect-error: MS2001 4:13 unknown type Val; run 'ms search Val' to look up standard or project types
 // expect-error: MS3000 5:11 assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'

@@ -5,4 +5,4 @@ fn affine(n Int) Int! {
 	if n < 0 { return error(Cause()) }
 	return ok(n + 1)
 }
-// expect-error: MS2001 5:29 unknown binding Cause
+// expect-error: MS2001 5:29 unknown binding Cause; run 'ms search Cause' to look up stdlib or project symbols

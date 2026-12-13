@@ -14,4 +14,4 @@ fn probe() Int {
 
 	return sum
 }
-// expect-error: MS2001 9:21 unknown binding wrapped
+// expect-error: MS2001 9:21 unknown binding wrapped; run 'ms search wrapped' to look up stdlib or project symbols

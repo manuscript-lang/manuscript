@@ -4,4 +4,4 @@
 fn example() Void {
 	choose(first: () => "a", second: () => "b", other: () => missing)
 }
-// expect-error: MS2001 5:5 unknown binding choose
+// expect-error: MS2001 5:5 unknown binding choose; run 'ms search choose' to look up stdlib or project symbols

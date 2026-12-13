@@ -13,5 +13,5 @@ fn read(value &Other) Int {
 		Missing(found) => return found
 	}
 }
-// expect-error: MS2001 9:15 unknown type MissingValue
-// expect-error: MS2001 9:31 unknown binding MissingValue
+// expect-error: MS2001 9:15 unknown type MissingValue; run 'ms search MissingValue' to look up standard or project types
+// expect-error: MS2001 9:31 unknown binding MissingValue; run 'ms search MissingValue' to look up stdlib or project symbols

@@ -10,7 +10,7 @@ view := Increment(offset)
 result := use_increment(view)
 // Rejected: conversion is not implicit at a call boundary.
 wrong := use_increment(offset)
-// expect-error: MS2001 4:29 unknown type Increment
+// expect-error: MS2001 4:29 unknown type Increment; run 'ms search Increment' to look up standard or project types
 // expect-error: MS3070 8:11 a constant takes literals, operators, collections, and other constants; compute this value in a function
 // expect-error: MS3070 9:9 a constant takes literals, operators, collections, and other constants; compute this value in a function
 // expect-error: MS3070 10:11 a constant takes literals, operators, collections, and other constants; compute this value in a function

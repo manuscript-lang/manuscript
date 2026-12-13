@@ -9,5 +9,5 @@ export fn main() Int {
 	shapes := [Shape.Circle(2)]
 	return area(shapes.get(fail() * 0))
 }
-// expect-error: MS2001 9:16 unknown binding Shape
-// expect-error: MS2001 10:12 unknown binding area
+// expect-error: MS2001 9:16 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 10:12 unknown binding area; run 'ms search area' to look up stdlib or project symbols

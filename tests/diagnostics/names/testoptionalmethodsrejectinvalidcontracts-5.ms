@@ -2,4 +2,4 @@
 // conform: phase=check,parse
 // conform: origin=pkg/compiler/optional_test.go:77 TestNullableMethodsRejectInvalidContracts
 import unwrap from "@std/core.ms"
-// expect-error: MS2002 4:8-4:14 module does not export unwrap
+// expect-error: MS2002 4:8-4:14 module does not export unwrap; run 'ms search unwrap' to find it

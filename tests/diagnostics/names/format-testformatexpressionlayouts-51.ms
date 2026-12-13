@@ -4,4 +4,4 @@
 fn work(first Int, second &String) (Map[String, String]?)! {
 	return error(cause)
 }
-// expect-error: MS2001 5:18 unknown binding cause
+// expect-error: MS2001 5:18 unknown binding cause; run 'ms search cause' to look up stdlib or project symbols

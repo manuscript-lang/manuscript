@@ -12,5 +12,5 @@ fn example(value Int = choose(first: 1, second: 2)) Int {
 
 	return 0
 }
-// expect-error: MS2001 4:24 unknown binding choose
-// expect-error: MS2001 6:13 unknown binding choose
+// expect-error: MS2001 4:24 unknown binding choose; run 'ms search choose' to look up stdlib or project symbols
+// expect-error: MS2001 6:13 unknown binding choose; run 'ms search choose' to look up stdlib or project symbols

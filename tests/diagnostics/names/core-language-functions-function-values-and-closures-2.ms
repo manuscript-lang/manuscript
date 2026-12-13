@@ -13,4 +13,4 @@ fn adapt() Void {
 	}
 	result := apply(value: 3, transform: renamed)
 }
-// expect-error: MS2001 14:15 unknown binding apply
+// expect-error: MS2001 14:15 unknown binding apply; run 'ms search apply' to look up stdlib or project symbols

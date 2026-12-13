@@ -15,5 +15,5 @@ fn affine(n Int) Cause! {
 	}
 	return error(Error("positive"))
 }
-// expect-error: MS2001 4:18 unknown type Cause
-// expect-error: MS2001 7:13 unknown binding Cause
+// expect-error: MS2001 4:18 unknown type Cause; run 'ms search Cause' to look up standard or project types
+// expect-error: MS2001 7:13 unknown binding Cause; run 'ms search Cause' to look up stdlib or project symbols

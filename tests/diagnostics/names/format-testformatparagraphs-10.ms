@@ -14,5 +14,5 @@ fn choose(value &Choice) Int {
 
 	return 3
 }
-// expect-error: MS2001 4:18 unknown type Choice
-// expect-error: MS2001 9:23 unknown binding calculate
+// expect-error: MS2001 4:18 unknown type Choice; run 'ms search Choice' to look up standard or project types
+// expect-error: MS2001 9:23 unknown binding calculate; run 'ms search calculate' to look up stdlib or project symbols

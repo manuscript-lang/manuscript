@@ -1,9 +1,9 @@
 // conform: tags=aliasing,alternatives,control-flow,diagnostics,faults,generics,interfaces,interpolation,lists,maps,match,modules,mutation,optional,projects,records,stdlib-errors,stdlib-io,stdlib-string,stdlib-time,strings,tier-io,try-result
 // conform: phase=check
 // conform: origin=bench/perf/programs/ms
-// expect-error: MS2002 3:17-3:26 module does not export read_line
+// expect-error: MS2002 3:17-3:26 module does not export read_line; run 'ms search read_line' to find it
 // expect-error: MS3000 26:20 ReadStream requires 1 type arguments, found 0; write ReadStream[T1]
-// expect-error: MS2001 27:16 unknown binding read_line
+// expect-error: MS2001 27:16 unknown binding read_line; run 'ms search read_line' to look up stdlib or project symbols
 // expect-error: MS3001 87:18 expected Int, found UInt64 (in the return value)
 // expect-error: MS3001 97:21 expected ReadStream, found ReadStream[Bytes] (in argument 'input' of got_line)
 // expect-error: MS3001 222:12 operator operands require the same type, found Int + UInt64

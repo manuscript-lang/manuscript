@@ -5,5 +5,5 @@ fn f() Void {
 	while true { break }
 	for x in values { consume(x) }
 }
-// expect-error: MS2001 6:14 unknown binding values
-// expect-error: MS2001 6:23 unknown binding consume
+// expect-error: MS2001 6:14 unknown binding values; run 'ms search values' to look up stdlib or project symbols
+// expect-error: MS2001 6:23 unknown binding consume; run 'ms search consume' to look up stdlib or project symbols

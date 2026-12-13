@@ -4,4 +4,4 @@
 fn f() Void {
 	use(fn(value, other Int) => return value + other)
 }
-// expect-error: MS2001 5:5 unknown binding use
+// expect-error: MS2001 5:5 unknown binding use; run 'ms search use' to look up stdlib or project symbols

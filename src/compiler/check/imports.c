@@ -456,6 +456,8 @@ static MsString export_message(const ImportView *view, uint32_t target, MsStrBui
     } else if (ms_std_exporter(view->program, view->name, false, &mp) && !ms_span_equal(ms_strbuild_span(&mp), view->path)) {
       ms_check_appendf(view->program, &text, "; %S is exported by \"%S\"", view->name, ms_strbuild_span(&mp));
       ms_strbuild_append(fix_path, ms_strbuild_span(&mp));
+    } else if (ms_check_std_path(view->path, &written) && view->name.len >= 3) {
+      ms_check_appendf(view->program, &text, "; run 'ms search %S' to find it", view->name);
     }
   }
   ms_strbuild_free(&mp); ms_span_list_free(&exports);

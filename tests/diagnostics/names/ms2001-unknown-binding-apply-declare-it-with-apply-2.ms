@@ -13,4 +13,4 @@ fn example() Int {
 
 	return result
 }
-// expect-error: MS2001 4:15 unknown binding apply
+// expect-error: MS2001 4:15 unknown binding apply; run 'ms search apply' to look up stdlib or project symbols

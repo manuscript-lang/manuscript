@@ -17,4 +17,4 @@ fn probe(found Int) Int {
 	return sum
 }
 // expect-error: MS3000 8:12 binding found shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'
-// expect-error: MS2001 8:21 unknown binding affine
+// expect-error: MS2001 8:21 unknown binding affine; run 'ms search affine' to look up stdlib or project symbols

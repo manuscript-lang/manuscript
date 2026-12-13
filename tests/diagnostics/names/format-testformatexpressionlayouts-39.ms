@@ -4,4 +4,4 @@
 fn work() Void {
 	send(condition: active and allowed and remaining > 0, payload: "data")
 }
-// expect-error: MS2001 5:5 unknown binding send
+// expect-error: MS2001 5:5 unknown binding send; run 'ms search send' to look up stdlib or project symbols

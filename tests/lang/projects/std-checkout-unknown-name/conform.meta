@@ -3,4 +3,4 @@
 // conform: entry=src/stdlib/math/mini.ms
 // expect-error: MS2001 2:12 unknown binding min; import min from "@std/math/math.ms"
 // expect-fix: 1:1-1:1 "import min from \"@std/math/math.ms\"\n"
-// expect-error: MS2001 6:12 unknown binding name_byte
+// expect-error: MS2001 6:12 unknown binding name_byte; run 'ms search name_byte' to look up stdlib or project symbols

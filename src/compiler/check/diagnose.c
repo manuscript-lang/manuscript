@@ -451,6 +451,7 @@ void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_
       while (ms_scope_next(scopes[s], &cur, &k, &id)) if (*id != 0 && p->symbols.ptr[*id].kind == MS_SYMBOL_FN) ms_span_list_push(&cands, ms_check_span(p, k));
     }
     if (ms_suggest_closest(text, &cands, &near)) { ms_check_appendf(p, &htext, "; did you mean '%S'?", near); ms_strbuild_append(&fix_buf, near); has_fix = true; }
+    else if (text.len >= 3) ms_check_appendf(p, &htext, "; run 'ms search %S' to look up stdlib or project symbols", text);
     ms_span_list_free(&cands);
   }
   body_reportf(body, pos, MS_CODE(2001, 1), "unknown binding %S%S", text, ms_strbuild_span(&htext));

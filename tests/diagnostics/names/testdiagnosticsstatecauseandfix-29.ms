@@ -6,4 +6,4 @@ import nope from "@std/core.ms"
 fn f() Void {
 	return
 }
-// expect-error: MS2002 4:8-4:12 module does not export nope
+// expect-error: MS2002 4:8-4:12 module does not export nope; run 'ms search nope' to find it

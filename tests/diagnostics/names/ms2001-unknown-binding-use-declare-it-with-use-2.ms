@@ -7,4 +7,4 @@ fn f() Void {
 		}
 	)
 }
-// expect-error: MS2001 4:5 unknown binding use
+// expect-error: MS2001 4:5 unknown binding use; run 'ms search use' to look up stdlib or project symbols

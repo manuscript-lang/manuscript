@@ -10,4 +10,4 @@ fn choose(value &Choice) Int {
 		_ => return 0
 	}
 }
-// expect-error: MS2001 4:18 unknown type Choice
+// expect-error: MS2001 4:18 unknown type Choice; run 'ms search Choice' to look up standard or project types

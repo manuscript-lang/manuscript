@@ -12,5 +12,5 @@ export fn main() Int {
 
 	return sum
 }
-// expect-error: MS2001 4:16 unknown binding Shape
-// expect-error: MS2001 9:16 unknown binding area
+// expect-error: MS2001 4:16 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 9:16 unknown binding area; run 'ms search area' to look up stdlib or project symbols

@@ -33,4 +33,4 @@ export fn main() Int {
 	say(f"s5 = [{s5}]")
 	return 0
 }
-// expect-error: MS2001 25:12 unknown binding undefined_name
+// expect-error: MS2001 25:12 unknown binding undefined_name; run 'ms search undefined_name' to look up stdlib or project symbols

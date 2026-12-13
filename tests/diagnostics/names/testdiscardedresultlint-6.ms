@@ -7,6 +7,6 @@ fn caller() Void {
 		error(cause) => operation()
 	}
 }
-// expect-error: MS2001 5:11 unknown binding operation
-// expect-error: MS2001 6:22 unknown binding operation
-// expect-error: MS2001 7:25 unknown binding operation
+// expect-error: MS2001 5:11 unknown binding operation; run 'ms search operation' to look up stdlib or project symbols
+// expect-error: MS2001 6:22 unknown binding operation; run 'ms search operation' to look up stdlib or project symbols
+// expect-error: MS2001 7:25 unknown binding operation; run 'ms search operation' to look up stdlib or project symbols

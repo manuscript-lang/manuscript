@@ -19,4 +19,4 @@ fn text_error(message &String) Error => Error(message)
 // expect-fix: 6:16-6:26 ""
 // expect-error: MS2003 8:5-8:10 redundant prelude import Error; remove Error from this import and use its prelude declaration directly
 // expect-fix: 8:5-8:12 ""
-// expect-error: MS2002 8:12-8:20 module does not export category
+// expect-error: MS2002 8:12-8:20 module does not export category; run 'ms search category' to find it

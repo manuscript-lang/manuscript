@@ -12,4 +12,4 @@ type Box {
 fn Box.get() Int => self.value
 
 fn first() Read => identity(Box(1))
-// expect-error: MS2001 14:20 unknown binding identity
+// expect-error: MS2001 14:20 unknown binding identity; run 'ms search identity' to look up stdlib or project symbols

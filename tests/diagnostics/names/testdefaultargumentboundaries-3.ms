@@ -4,4 +4,4 @@
 fn f(value Int = value) Int {
 	return value
 }
-// expect-error: MS2001 4:18 unknown binding value
+// expect-error: MS2001 4:18 unknown binding value; run 'ms search value' to look up stdlib or project symbols

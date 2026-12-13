@@ -26,4 +26,4 @@ export fn main() Int {
 	say(f"s3 = [{s3}]")
 	return 0
 }
-// expect-error: MS2001 24:12 unknown binding missing_function
+// expect-error: MS2001 24:12 unknown binding missing_function; run 'ms search missing_function' to look up stdlib or project symbols
