@@ -195,7 +195,7 @@ export fn fs_line_total(raw &Bytes) UInt {
 
 // Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
 export fn fs_ends_with_newline(raw &Bytes) Bool {
-	return raw.is_empty() or raw[raw.length() - 1] == 10
+	return raw.is_empty() or raw[raw.length() - 1] == b'\n'
 }
 
 // The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
@@ -209,7 +209,7 @@ export fn fs_split_lines(text &String, terminated Bool) List[String] {
 		nl := raw.index_of_byte(10, start)
 		i := nl or raw.length()
 		var end = i
-		if (nl != null or terminated) and end > start and raw[end - 1] == 13 {
+		if (nl != null or terminated) and end > start and raw[end - 1] == b'\r' {
 			end -= 1
 		}
 		out.append(text.view(start, end).clone())

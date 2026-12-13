@@ -28,8 +28,8 @@ export type CompiledGlob {
 
 fn parse_segment(text &Bytes) GlobSegment! {
 	len := text.length()
-	double_star := len == 2 and text[0] == 42 and text[1] == 42
-	leading_dot := len != 0 and text[0] == 46
+	double_star := len == 2 and text[0] == b'*' and text[1] == b'*'
+	leading_dot := len != 0 and text[0] == b'.'
 	if double_star {
 		return ok(
 			GlobSegment(
@@ -49,7 +49,7 @@ fn parse_alternative(text &Bytes) GlobAlternative! {
 	len := text.length()
 
 	for i in 0..(len + 1) {
-		if i != len and text[i] != 47 { continue }
+		if i != len and text[i] != b'/' { continue }
 
 		segments.append(parse_segment(slice_bytes(text, start, i))?)
 		start = i + 1

@@ -53,8 +53,8 @@ type Probe {
 
 fn is_word_byte(b UInt8) Bool {
 	return (
-		(b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57)
-		or b == 95
+		(b >= b'a' and b <= b'z') or (b >= b'A' and b <= b'Z')
+		or (b >= b'0' and b <= b'9') or b == b'_'
 	)
 }
 
@@ -118,14 +118,14 @@ fn next_token(bytes &Bytes, at UInt, in_block Bool) Token {
 	}
 	if not is_word_byte(b) { return Token(end: at + 1, word: false, in_block: false) }
 
-	return Token(end: word_end(bytes, at), word: b < 48 or b > 57, in_block: false)
+	return Token(end: word_end(bytes, at), word: b < b'0' or b > b'9', in_block: false)
 }
 
 // Whether `word`, ending at `end`, is a name: not a keyword, and not the `f` or `r` of
 // a prefixed text literal.
 fn is_name(word &String, bytes &Bytes, end UInt) Bool {
 	prefix := (
-		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == 34
+		(word == "f" or word == "r") and end < bytes.length() and bytes.get(end) == b'"'
 	)
 	return not prefix and not skipped().contains(word)
 }

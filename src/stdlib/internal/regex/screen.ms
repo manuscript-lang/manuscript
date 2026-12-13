@@ -289,7 +289,7 @@ export fn unclosed_class(pat &Bytes) UInt {
 			open = at
 		} else if (
 			in_class and b == 93 and at > open + 1
-			and not (at == open + 2 and pat.get(open + 1) == 94)
+			and not (at == open + 2 and pat.get(open + 1) == b'^')
 		) {
 			in_class = false
 		}
@@ -318,7 +318,7 @@ export fn duplicate_name(pat &Bytes) UInt {
 	var at UInt = 0
 
 	while at + 3 < n {
-		if pat.get(at) == 92 {
+		if pat.get(at) == b'\\' {
 			at += 2
 			continue
 		}
@@ -331,7 +331,7 @@ export fn duplicate_name(pat &Bytes) UInt {
 		}
 
 		var end UInt = name
-		while end < n and pat.get(end) != 62 { end += 1 }
+		while end < n and pat.get(end) != b'>' { end += 1 }
 
 		cur := pat.view(name, end)
 		if seen.contains(cur) { return name }

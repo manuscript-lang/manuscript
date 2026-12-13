@@ -308,7 +308,7 @@ fn pax_span(s &Bytes, at UInt) PaxSpan! {
 	rem := s.length() - at
 	body_len := n - (space_rel + 1)
 	if body_len == 0 or space_rel + 1 + body_len > rem { return error(invalid_data()) }
-	if s.get(space + body_len).to_int() != 10 { return error(invalid_data()) }
+	if s.get(space + body_len) != b'\n' { return error(invalid_data()) }
 
 	rec_end := space + body_len
 	eq := s.view(0, rec_end).index_of_byte(61, space + 1) or rec_end
@@ -376,7 +376,7 @@ fn parse_pax_time(s &Bytes) Bool {
 	var dot = s.length()
 
 	for i in 0..s.length() {
-		if s.get(i).to_int() == 46 {
+		if s.get(i) == b'.' {
 			dot = i
 			break
 		}
@@ -511,7 +511,7 @@ fn header_item(data &Bytes, hdr_start UInt, format TarFormat, size UInt) TarItem
 	var b = BytesBuilder()
 	b.reserve(prefix.length() + 1 + short_name.length())
 	b.append_bytes(prefix)
-	b.append(47)
+	b.append(b'/')
 	b.append_bytes(short_name)
 	item.name = b.build()
 	return item
@@ -568,7 +568,7 @@ fn is_pax_header(typeflag Int) Bool {
 // The type of an old-style entry: a directory when its name ends in a slash, else a
 // regular file.
 fn old_style_type(name &Bytes) Int {
-	if name.is_empty() or name.get(name.length() - 1).to_int() != 47 {
+	if name.is_empty() or name.get(name.length() - 1) != b'/' {
 		return TAR_TYPE_REG
 	}
 	return TAR_TYPE_DIR

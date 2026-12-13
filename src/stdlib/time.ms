@@ -562,7 +562,7 @@ export fn parse_date(text &String) CalendarDate! {
 
 // The date written as `YYYY-MM-DD` in `raw`, or null when it is not a calendar date.
 fn date_fields(raw &Bytes) CalendarDate? {
-	if raw.length() != 10 or raw.get(4) != 45 or raw.get(7) != 45 { return null }
+	if raw.length() != 10 or raw.get(4) != b'-' or raw.get(7) != b'-' { return null }
 
 	y := parse_ascii_digits(raw, 0, 4)
 	m := parse_ascii_digits(raw, 5, 2)

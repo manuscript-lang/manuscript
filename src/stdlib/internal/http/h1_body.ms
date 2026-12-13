@@ -135,7 +135,7 @@ fn var H1BodyDecoder.end_line() Bool {
 	size_state := self.state == H1_DEC_SIZE
 	ll := self.line.length()
 
-	if ll == 0 or self.line.get(ll - 1).to_int() != 13 {
+	if ll == 0 or self.line.get(ll - 1) != b'\r' {
 		self.reset_line()
 		return false
 	}

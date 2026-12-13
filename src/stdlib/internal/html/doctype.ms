@@ -43,7 +43,7 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 	if ids.pos >= size { return false }
 
 	quote := b.get(ids.pos)
-	if quote != 34 and quote != 39 { return false }
+	if quote != b'"' and quote != b'\'' { return false }
 
 	start := ids.pos + 1
 	end := b.view(0, size).index_of_byte(quote, start) or size

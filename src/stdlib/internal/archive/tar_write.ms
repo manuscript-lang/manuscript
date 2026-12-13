@@ -30,9 +30,9 @@ fn put_string(var blk &BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 		blk.set(offset + slen, 0)
 	}
 
-	if slen > field_length and blk.get(offset + field_length - 1).to_int() == 47 {
+	if slen > field_length and blk.get(offset + field_length - 1) == b'/' {
 		var end = field_length - 1
-		while end > 0 and s.get(end - 1).to_int() == 47 {
+		while end > 0 and s.get(end - 1) == b'/' {
 			end -= 1
 		}
 		blk.set(offset + end, 0)
@@ -53,7 +53,7 @@ fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
 	var text = BytesBuilder()
 	text.reserve(field_length)
 	for ignored in digits.length()..width {
-		text.append(48)
+		text.append(b'0')
 	}
 
 	var k = digits.length()
@@ -90,12 +90,12 @@ fn ustar_slash(name &Bytes) UInt? {
 
 	if length > 156 {
 		length = 156
-	} else if name.get(length - 1).to_int() == 47 {
+	} else if name.get(length - 1) == b'/' {
 		length -= 1
 	}
 
 	var i UInt = length
-	while i > 0 and name.get(i - 1).to_int() != 47 { i -= 1 }
+	while i > 0 and name.get(i - 1) != b'/' { i -= 1 }
 
 	// No slash, or one at index 0, leaves no prefix.
 	if i < 2 { return null }
@@ -134,11 +134,11 @@ fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	for ignored in 0..2 {
 		rec.clear()
 		append_uint_decimal(rec, size)
-		rec.append(32)
+		rec.append(b' ')
 		rec.append_bytes(key)
-		rec.append(61)
+		rec.append(b'=')
 		rec.append_bytes(value)
-		rec.append(10)
+		rec.append(b'\n')
 		if rec.length() == size { break }
 
 		size = rec.length()
@@ -152,7 +152,7 @@ fn is_dots(seg &Bytes, count UInt) Bool {
 	if seg.length() != count { return false }
 
 	for i in 0..count {
-		if seg.get(i).to_int() != 46 { return false }
+		if seg.get(i) != b'.' { return false }
 	}
 	return true
 }
@@ -178,7 +178,7 @@ fn push_segments(var stack &List[Bytes], part &Bytes) Void {
 	var start UInt = 0
 
 	for i in 0..(part.length() + 1) {
-		if i < part.length() and part.get(i).to_int() != 47 { continue }
+		if i < part.length() and part.get(i) != b'/' { continue }
 
 		push_segment(stack, part.view(start, i).clone())
 		start = i + 1
@@ -190,7 +190,7 @@ fn pax_header_name(name &Bytes) Bytes {
 	var k = name.length()
 
 	while k > 0 {
-		if name.get(k - 1).to_int() == 47 {
+		if name.get(k - 1) == b'/' {
 			slash = k - 1
 			break
 		}
@@ -214,7 +214,7 @@ fn pax_header_name(name &Bytes) Bytes {
 	var out = BytesBuilder()
 
 	for i in 0..stack.length() {
-		if i > 0 { out.append(47) }
+		if i > 0 { out.append(b'/') }
 		out.append_bytes(stack[i])
 	}
 
@@ -303,9 +303,7 @@ fn put_name(var out, blk &BytesBuilder, name &Bytes) Void {
 // The name of the PAX header member for `name`, without trailing slashes.
 fn pax_member_name(name &Bytes) Bytes {
 	var pax_name = append_ascii(pax_header_name(name), NAME_FIELD)
-	while not pax_name.is_empty() and pax_name.get(
-		pax_name.length() - 1
-	).to_int() == 47 {
+	while not pax_name.is_empty() and pax_name.get(pax_name.length() - 1) == b'/' {
 		pax_name = pax_name.view(0, pax_name.length() - 1).clone()
 	}
 	return pax_name

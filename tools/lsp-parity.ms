@@ -37,7 +37,7 @@ fn file_uri(path &String) String {
 fn is_plain(text &String) Bool {
 	bytes := text.to_bytes()
 	for index in 0..bytes.length() {
-		if bytes.get(index) >= 128 or bytes.get(index) == 13 { return false }
+		if bytes.get(index) >= 128 or bytes.get(index) == b'\r' { return false }
 	}
 	return true
 }
@@ -59,7 +59,7 @@ fn place_of(text &String, offset UInt) String {
 	for index in 0..offset {
 		if index >= bytes.length() { break }
 
-		if bytes.get(index) == 10 {
+		if bytes.get(index) == b'\n' {
 			line += 1
 			column = 1
 		} else {

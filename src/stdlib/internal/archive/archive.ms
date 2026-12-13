@@ -129,7 +129,7 @@ fn member_name(entry &ArchiveEntry) Bytes {
 	var arch = BytesBuilder()
 	arch.reserve(cbytes.length() + 1)
 	arch.append_bytes(cbytes)
-	if entry.directory { arch.append(47) }
+	if entry.directory { arch.append(b'/') }
 	return arch.build()
 }
 

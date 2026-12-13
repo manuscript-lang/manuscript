@@ -65,6 +65,7 @@ void ms_lint_metrics(MsArena *arena, const MsCheckProgram *program, uint32_t mod
                      MsLintFindingList *findings);
 void ms_lint_defaults(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_returns(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
+void ms_lint_bytes(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_project_size(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config,
                           MsLintFindingList *findings);
 /* Applies `config` and the allow comments to `findings[from..]` (lint_settings.c). */

@@ -124,9 +124,9 @@ fn leading(chars &Bytes, start, end UInt) Lead {
 
 	while first < end {
 		byte := chars.get(first)
-		if byte != 48 and byte != 46 { break }
+		if byte != b'0' and byte != b'.' { break }
 
-		if byte == 48 { zeros += 1 }
+		if byte == b'0' { zeros += 1 }
 		first += 1
 	}
 
@@ -141,7 +141,7 @@ export fn exact_number(text &String) ExactNumber? {
 	scan := number_scan(chars, n, 0)
 	if not scan.ok or scan.end != n { return null }
 
-	negative := chars.get(0) == 45
+	negative := chars.get(0) == b'-'
 	start UInt := if negative { 1 } else { 0 }
 	integer := digits_end(chars, n, start)
 	coefficient_end := chars.index_of_byte(101) or chars.index_of_byte(69) or n
@@ -199,7 +199,7 @@ fn coefficient_text(number &ExactNumber) String {
 
 	while end > number.first + 1 {
 		last := number.coefficient.get(end - 1)
-		if last != 48 and last != 46 { break }
+		if last != b'0' and last != b'.' { break }
 
 		end -= 1
 	}

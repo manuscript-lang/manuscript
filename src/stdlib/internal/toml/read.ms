@@ -319,7 +319,7 @@ fn small_decimal(data &Bytes, start, end, sign UInt) Int? {
 
 	width := end - start - sign
 	if width < 1 or width > 18 { return null }
-	if width > 1 and data.get(start + sign).to_int() == 48 { return null }
+	if width > 1 and data.get(start + sign) == b'0' { return null }
 
 	var number = 0
 	var index = start + sign
@@ -408,7 +408,7 @@ fn check_control_bytes(data &Bytes) Void! {
 	if bad == null { return ok() }
 
 	place := place_of(data, bad)
-	reason := if data[bad] == 13 { "bare carriage return" } else { "invalid control character" }
+	reason := if data[bad] == b'\r' { "bare carriage return" } else { "invalid control character" }
 	return error(toml_invalid(line: place.line, column: place.column, reason: reason))
 }
 

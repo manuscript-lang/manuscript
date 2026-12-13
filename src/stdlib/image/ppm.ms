@@ -70,7 +70,7 @@ fn ppm_channels(data &Bytes) UInt! {
 	if data.length() < 2 { return error(bad("truncated PNM header")) }
 
 	kind := data.get(1).to_int()
-	if data.get(0).to_int() != 80 or (kind != 53 and kind != 54) {
+	if data.get(0) != b'P' or (kind != 53 and kind != 54) {
 		return error(bad("not a binary PGM or PPM"))
 	}
 

@@ -147,7 +147,7 @@ fn domain_or_subdomain(sub, parent &String) Bool {
 
 	sn := sub.view_bytes().length()
 	pn := parent.view_bytes().length()
-	if sn <= pn or sub.view_bytes().get(sn - pn - 1).to_int() != 46 { return false }
+	if sn <= pn or sub.view_bytes().get(sn - pn - 1) != b'.' { return false }
 
 	tail := sub.view_bytes().view(sn - pn, sn)
 	return header_eq_ci(tail, parent)

@@ -309,12 +309,12 @@ fn title_ascii(text &String, bytes &Bytes) String {
 
 	for i in 0..bytes.length() {
 		b := bytes.get(i)
-		word := ascii_alnum(b.to_int()) or b == 39
+		word := ascii_alnum(b.to_int()) or b == b'\''
 
 		if word and not in_word and ascii_letter(b.to_int()) {
 			out += lowered.view(copied, i)
 
-			letter := if b <= 90 { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
+			letter := if b <= b'Z' { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}

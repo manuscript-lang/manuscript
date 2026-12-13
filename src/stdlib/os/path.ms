@@ -154,7 +154,7 @@ fn locate_base(windows Bool, data &Bytes, root_len UInt) BaseSpan {
 	if end <= root_core { return BaseSpan(start: 0, end: 0, directory_end: root_len) }
 
 	var at = end
-	while at > 0 and data[at - 1].to_int() != 47 { at -= 1 }
+	while at > 0 and data[at - 1] != b'/' { at -= 1 }
 
 	var start UInt = 0
 	var directory_end UInt = 0
@@ -176,11 +176,11 @@ fn locate_base(windows Bool, data &Bytes, root_len UInt) BaseSpan {
 fn extension_start(data &Bytes, base_start, base_end UInt) UInt {
 	// `dot_end` is one past the last dot of the base, or `base_start` without one.
 	var dot_end = base_end
-	while dot_end > base_start and data[dot_end - 1].to_int() != 46 { dot_end -= 1 }
+	while dot_end > base_start and data[dot_end - 1] != b'.' { dot_end -= 1 }
 
 	is_parent := (
 		base_end - base_start == 2 and dot_end == base_start + 2
-		and data[base_start].to_int() == 46
+		and data[base_start] == b'.'
 	)
 	if dot_end <= base_start + 1 or is_parent { return base_end }
 

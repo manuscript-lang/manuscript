@@ -272,7 +272,7 @@ fn has_bracket(text &Bytes) Bool {
 fn split_bracketed(raw &Bytes) HostPort? {
 	close := raw.index_of_byte(93)
 	if close == null or close < 1 { return null }
-	if close + 1 >= raw.length() or raw.get(close + 1).to_int() != 58 {
+	if close + 1 >= raw.length() or raw.get(close + 1) != b':' {
 		return null
 	}
 
@@ -291,14 +291,14 @@ fn split_bracketed(raw &Bytes) HostPort? {
 // The index after the last `:` of `raw`, or 0 when it has none.
 fn after_last_colon(raw &Bytes) UInt {
 	var colon = raw.length()
-	while colon > 0 and raw.get(colon - 1).to_int() != 58 { colon -= 1 }
+	while colon > 0 and raw.get(colon - 1) != b':' { colon -= 1 }
 	return colon
 }
 
 export fn split_host_port(text &String) HostPort? {
 	raw := text.view_bytes()
 	if raw.is_empty() { return null }
-	if raw.get(0).to_int() == 91 { return split_bracketed(raw) }
+	if raw.get(0) == b'[' { return split_bracketed(raw) }
 
 	colon := after_last_colon(raw)
 	if colon == 0 { return null }

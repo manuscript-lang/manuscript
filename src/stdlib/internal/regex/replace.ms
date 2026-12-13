@@ -32,7 +32,7 @@ fn append_dollar(var out &BytesBuilder, limit UInt) Bool {
 	cur := out.length()
 	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
 
-	out.append(36)
+	out.append(b'$')
 	return true
 }
 
@@ -41,7 +41,7 @@ fn is_name_byte(b Int) Bool {
 }
 
 fn parse_group_number(name &Bytes) UInt? {
-	at UInt := if not name.is_empty() and name[0] == 43 { 1 } else { 0 }
+	at UInt := if not name.is_empty() and name[0] == b'+' { 1 } else { 0 }
 	value := decimal_value(name, at, name.length() - at)
 	return if value == NO_POS { null } else { value }
 }
@@ -95,9 +95,9 @@ fn no_key(next UInt) KeySpan {
 
 fn dollar_key(tmpl &Bytes, at UInt) KeySpan {
 	tlen := tmpl.length()
-	if at < tlen and tmpl.get(at) == 36 { return no_key(at + 1) }
+	if at < tlen and tmpl.get(at) == b'$' { return no_key(at + 1) }
 
-	if at < tlen and tmpl.get(at) == 123 {
+	if at < tlen and tmpl.get(at) == b'{' {
 		close := tmpl.view(at + 1, tlen).index_of_byte(125)
 		if close == null { return no_key(at) }
 

@@ -204,7 +204,7 @@ fn format_pow2(hold a &BigInt, radix Int, neg Bool) String {
 
 	dbytes := DIGITS.view_bytes()
 	var out = BytesBuilder()
-	if neg { out.append(45) }
+	if neg { out.append(b'-') }
 
 	var i = count
 
@@ -227,10 +227,10 @@ fn format_leaf(val, radix Int, pad UInt, var out &BytesBuilder) Void {
 		v /= radix
 	}
 
-	while tmp.length() < pad { tmp.append(48) }
+	while tmp.length() < pad { tmp.append(b'0') }
 
 	if tmp.is_empty() and pad == 0 {
-		out.append(48)
+		out.append(b'0')
 		return
 	}
 
@@ -273,7 +273,7 @@ fn Writer.emit(hold a &BigInt, lvl, pad UInt, var out &BytesBuilder) Void {
 
 // Appends `count` zero digits.
 fn Writer.zeros(count UInt, var out &BytesBuilder) Void {
-	for _z in 0..count { out.append(48) }
+	for _z in 0..count { out.append(b'0') }
 }
 
 export fn msstd_bigint_to_string_radix(hold a &BigInt, radix Int) String {
@@ -296,7 +296,7 @@ export fn msstd_bigint_to_string_radix(hold a &BigInt, radix Int) String {
 	}
 
 	var out = BytesBuilder()
-	if s < 0 { out.append(45) }
+	if s < 0 { out.append(b'-') }
 
 	levels := powers.length()
 	writer := Writer(chunks: chunks, powers: powers)
