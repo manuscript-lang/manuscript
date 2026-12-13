@@ -17,5 +17,5 @@ fn chain(n Int) Int! {
 export fn main() Int {
 	return chain(9223372036854775807).get()
 }
-// expect-error: MS2002 3:8-3:17 unknown standard module @std/errors.ms
+// expect-error: MS2002 3:8-3:17 unknown standard module @std/errors.ms; run 'ms search' to list standard modules
 // expect-error: MS2001 7:22 unknown binding TextError

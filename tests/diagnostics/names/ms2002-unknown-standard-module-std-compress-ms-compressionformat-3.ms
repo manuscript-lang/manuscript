@@ -11,8 +11,8 @@ fn explicit() Void {
 	CompressionFormat.Zlib.compress(data, 0, max_bytes: null)
 	CompressionFormat.Deflate.compress(data, 9, max_bytes: 100)
 }
-// expect-error: MS2002 3:8-3:25 unknown standard module @std/compress.ms
-// expect-error: MS2002 3:27-3:35 unknown standard module @std/compress.ms
+// expect-error: MS2002 3:8-3:25 unknown standard module @std/compress.ms; CompressionFormat is exported by "@std/io/archive.ms"
+// expect-error: MS2002 3:27-3:35 unknown standard module @std/compress.ms; compress is exported by "@std/io/archive.ms"
 // expect-error: MS2001 7:5 unknown binding compress; import compress from "@std/io/archive.ms"
 // expect-fix: 1:1-1:1 "import compress from \"@std/io/archive.ms\"\n"
 // expect-error: MS2001 8:5 unknown binding compress; import compress from "@std/io/archive.ms"

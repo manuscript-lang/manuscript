@@ -88,7 +88,7 @@ void ms_lint_apply_settings(MsArena *arena, const MsCheckProgram *program, const
     const MsLintSetting *setting = &config->rules[i];
     if (ms_lint_rule(setting->code) == NULL) {
       ms_lint_add(findings, "MSL155", ms_span_of_text("ms.toml"), setting->at,
-                  ms_message_format(arena, "[lint.rules] sets %S, which is not a lint rule; `ms help` lists the rules",
+                  ms_message_format(arena, "[lint.rules] sets %S, which is not a known MSL<code> lint rule; remove it or fix the code",
                                     setting->code));
     }
   }

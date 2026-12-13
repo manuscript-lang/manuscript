@@ -6,4 +6,4 @@ fn f() Int {
 	y Int := x.foo
 	return y
 }
-// expect-error: MS2001 6:16 unknown or ambiguous member foo on Int
+// expect-error: MS2001 6:16 unknown or ambiguous member foo on Int; run 'ms search Int' to see its members

@@ -1,4 +1,5 @@
 json.parse  fn  std:@std/data/json.ms
   fn parse[T Data = JsonValue](text &String, options &JsonOptions = JsonOptions()) T! { ... }
   // Parses one JSON value and applies the supplied input, depth, and value limits.
+  import parse from "@std/data/json.ms"
   details: ms search json.parse

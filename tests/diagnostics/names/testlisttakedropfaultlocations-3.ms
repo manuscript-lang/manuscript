@@ -6,4 +6,4 @@ export fn main() Int {
 	part := empty.METHOD(-7)
 	return part.length()
 }
-// expect-error: MS2001 6:19 unknown or ambiguous member METHOD on List[Int]
+// expect-error: MS2001 6:19 unknown or ambiguous member METHOD on List[Int]; run 'ms search List' to see its members

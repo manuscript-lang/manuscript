@@ -30,4 +30,4 @@ fn main() Void {
 	read_only(l)
 	print(l.list())
 }
-// expect-error: MS3000 19:5 cannot change `xs` in place: it borrows a part of `l` through `l.list()`, and parameter `l` is not declared var; write `var l <Type>` in the signature
+// expect-error: MS3000 19:5 cannot change `xs` in place: it borrows a part of `l` through `l.list()`, and parameter `l` is not declared var; write `var l &<Type>` in the signature

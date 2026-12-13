@@ -55,5 +55,5 @@ fn bad_return_list_field() String {
 // expect-error: MS3000 14:16 `entry` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `entry` a by-value parameter here
 // expect-error: MS3000 22:22 `entry.value` belongs to `entry`, so a new owner would get a hidden copy; use it in place
 // expect-error: MS3000 31:26 `entry.value` belongs to `entry`, so a new owner would get a hidden copy; use it in place
-// expect-error: MS3000 39:16 this closure outlives the statement but captures `entry`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`
+// expect-error: MS3000 39:16 this closure outlives the statement but captures `entry`, which is borrowed, not owned; keep the closure local so it borrows, or take `entry` by value (`entry <Type>`)
 // expect-error: MS3000 51:18 `b.name` belongs to `b`, so a new owner would get a hidden copy; use it in place

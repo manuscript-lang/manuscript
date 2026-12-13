@@ -160,7 +160,7 @@ static void two_arm(Scan *scan, const MsExpr *expr) {
   if (has_first && has_second) {
     ms_lint_add(scan->findings, optional ? "MSL108" : "MSL109", scan->file, expr->pos,
                 optional ? ms_span_of_text("Matching a nullable with only a payload arm and null; bind it with 'v := x' and "
-                                           "test 'if v != null { ... }', or use `x or default` or a nullable method such as map")
+                                           "test 'if v != null { ... }', or use 'x or default'")
                          : ms_span_of_text("Matching a Result with only ok and error; use a trailing '?', 'if value "
                                            ":= ... { ... }' with 'else { ... }', or a Result method such as get_or(default), "
                                            "is_error, or err"));

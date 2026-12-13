@@ -9,7 +9,7 @@
       {
         "code": "MS2001",
         "phase": "resolution",
-        "message": "unknown or ambiguous member edit on Shared[Config]",
+        "message": "unknown or ambiguous member edit on Shared[Config]; members: cell, clone, drop, equals",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 56,
@@ -32,7 +32,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/shared-direct-mutation.ms:56:9: resolution: unknown or ambiguous member edit on Shared[Config]\n    |\n 56 |     cfg.edit().port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:56:16: type: assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'\n    |\n 56 |     cfg.edit().port = 9000\n    |                ^\n2 errors; fix them and re-run\n"
+      "stderr": "<DIR>/shared-direct-mutation.ms:56:9: resolution: unknown or ambiguous member edit on Shared[Config]; members: cell, clone, drop, equals\n    |\n 56 |     cfg.edit().port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:56:16: type: assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'\n    |\n 56 |     cfg.edit().port = 9000\n    |                ^\n2 errors; fix them and re-run\n"
     }
   }
 }

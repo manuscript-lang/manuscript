@@ -19,7 +19,7 @@ const MsLintRule MS_LINT_RULES[] = {
     {"MSL107", "Nested match", MS_LINT_ERROR,
      "bind the outer payload with an early exit, use a compatible trailing `?`, or call a small helper"},
     {"MSL108", "nullable matched with only a payload arm and null", MS_LINT_WARNING,
-     "use `if value := ... { ... }` with `else { ... }`, or a nullable method such as `get_or(default)` or `map`"},
+     "bind it with `v := x` and test `if v != null { ... }`, or use `x or default`"},
     {"MSL109", "Result matched with only ok and error", MS_LINT_WARNING,
      "use a trailing `?`, `if value := ... { ... }` with `else { ... }`, or a Result method such as `get_or(default)`, `is_error` or `err`"},
     {"MSL111", "Loop that never waits or exits", MS_LINT_ERROR,
@@ -100,7 +100,7 @@ const MsLintRule MS_LINT_RULES[] = {
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,
-     "name a rule `ms help` lists, and give `// ms: allow <code> <reason>` a reason"},
+     "use a valid `MSL<code>` rule code and give `// ms: allow <code> <reason>` a reason"},
 };
 
 const size_t MS_LINT_RULE_COUNT = sizeof MS_LINT_RULES / sizeof MS_LINT_RULES[0];

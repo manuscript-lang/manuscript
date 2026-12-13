@@ -18,7 +18,7 @@ fn main() Void {
     )
     a += 1
 }
-// expect-error: MS1000 3:1-3:4 'let' is not a Manuscript declaration keyword; write 'NAME := value' (or 'NAME: Type := value') for a module constant
+// expect-error: MS1000 3:1-3:4 'let' is not a Manuscript declaration keyword; write 'NAME := value' (or 'NAME Type := value') for a module constant
 // expect-error: MS1000 11:17-11:18 expected the type of 'x' after its name, e.g. x Int
 // expect-error: MS1000 13:9 mismatched closing delimiter '}'; the '(' opened at line 9:9 needs ')'
 // expect-error: MS1000 16:11-16:12 argument labels use a colon; write c: value

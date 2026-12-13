@@ -191,6 +191,7 @@ static size_t print_findings(const Step *step) {
         continue;
       }
       const MsJson *position = ms_json_member(diag, "position");
+      const MsSpan code = string_member(diag, "code");
       ms_strbuild_clear(&line);
       ms_strbuild_append(&line, string_member(position, "file"));
       ms_strbuild_append_byte(&line, ':');
@@ -198,6 +199,10 @@ static size_t print_findings(const Step *step) {
       ms_strbuild_append_byte(&line, ':');
       ms_strbuild_append(&line, number_member(position, "column"));
       ms_strbuild_append_text(&line, ": ");
+      if (code.len > 0) {
+        ms_strbuild_append(&line, code);
+        ms_strbuild_append_text(&line, ": ");
+      }
       ms_strbuild_append(&line, string_member(diag, "message"));
       print_finding(&printer, &line);
     }
@@ -225,6 +230,16 @@ static size_t print_findings(const Step *step) {
   return printer.total;
 }
 
+static bool has_fixable(const Step *step) {
+  const MsJson *diagnostics = ms_json_member(step->result, "diagnostics");
+  for (size_t i = 0; diagnostics != NULL && diagnostics->kind == MS_JSON_ARRAY && i < diagnostics->count; i++) {
+    if (ms_json_member(diagnostics->items[i], "fix") != NULL) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* The command that reports one step on its own. */
 static const char *detail_command(const char *step) {
   const MsSpan name = ms_span_of_text(step);
@@ -244,9 +259,20 @@ static void print_summary(MsSpan target, const Step *steps, size_t count) {
   for (size_t i = 0; i < count; i++) {
     if (ms_span_is_text(ms_span_of_text(steps[i].status), "failed")) {
       (void)print_findings(&steps[i]);
-      (void)fprintf(stderr, "%s failed; run ms %s %.*s for details (or ms check %.*s --json for every step)\n",
-                    steps[i].name, detail_command(steps[i].name), (int)target.len, (const char *)target.ptr,
-                    (int)target.len, (const char *)target.ptr);
+      if (ms_span_is_text(ms_span_of_text(steps[i].name), "fmt")) {
+        (void)fprintf(stderr, "fmt failed; run ms fmt %.*s to format (or ms check %.*s --json for every step)\n",
+                      (int)target.len, (const char *)target.ptr, (int)target.len, (const char *)target.ptr);
+      } else if (has_fixable(&steps[i])) {
+        (void)fprintf(stderr,
+                      "%s failed; run ms %s --fix %.*s to apply fixes, or ms %s %.*s for details (or ms check %.*s --json for every step)\n",
+                      steps[i].name, detail_command(steps[i].name), (int)target.len, (const char *)target.ptr,
+                      detail_command(steps[i].name), (int)target.len, (const char *)target.ptr,
+                      (int)target.len, (const char *)target.ptr);
+      } else {
+        (void)fprintf(stderr, "%s failed; run ms %s %.*s for details (or ms check %.*s --json for every step)\n",
+                      steps[i].name, detail_command(steps[i].name), (int)target.len, (const char *)target.ptr,
+                      (int)target.len, (const char *)target.ptr);
+      }
     }
   }
 }

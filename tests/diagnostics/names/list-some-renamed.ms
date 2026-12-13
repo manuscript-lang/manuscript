@@ -6,4 +6,4 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2001 5:11 unknown or ambiguous member some on List[Int]
+// expect-error: MS2001 5:11 unknown or ambiguous member some on List[Int]; run 'ms search List' to see its members

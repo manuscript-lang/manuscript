@@ -1,4 +1,4 @@
-<DIR>/ms.toml:10:1: MSL155: [lint.rules] sets MSL999, which is not a lint rule; `ms help` lists the rules
+<DIR>/ms.toml:10:1: MSL155: [lint.rules] sets MSL999, which is not a known MSL<code> lint rule; remove it or fix the code
     |
  10 | MSL999 = "off"
     | ^

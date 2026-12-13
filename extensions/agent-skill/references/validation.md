@@ -1,6 +1,6 @@
 # Validation
 
-`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `ms help <code>` explains a diagnostic code; `--json` is for programs that parse the result.
+`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `--json` is for programs that parse the result.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript
@@ -39,7 +39,7 @@ Each row is a shape agents wrote that fails; the right column compiles.
 | `fn f(out: var T)`, `fn f(a: Int)`, `x T = e` | `fn f(var out &T)`, `fn f(a Int)`, `x T := e` |
 | `fn f(x Int) Int: x`, `x: x + 1` bodies | `fn f(x Int) Int => x`, `x => x + 1`; every longer body is braced |
 | `fn f(ref x T)`, `&x` at a call, `fn f(move x T)`, `fn f(var x T)` | no marker at a call; `x T` moves, `x &T` borrows, `var x &T` changes, `fn hold ... &T` returns a part |
-| `fn name(u User) String { return u.name }` (a part of an argument) | `fn hold name(u User) &String` or `return u.name.clone()` |
+| `fn name(u &User) String { return u.name }` (a part of an argument) | `fn name(hold u &User) &String` or `return u.name.clone()` |
 | `T: Clonable` bound | `[T Clonable]` |
 | `"total {n}"` (plain text never interpolates) | `f"total {n}"` |
 | `"""text"""` on one line | `"""` ends its line; the text starts on the next line and the closing `"""` stands alone (`r"""` the same, braces literal) |

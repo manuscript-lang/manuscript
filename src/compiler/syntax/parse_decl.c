@@ -255,7 +255,7 @@ MS_NODISCARD bool parse_name_type(Parser *p, MsToken name, MsTypeRef **out) {
   MsToken t = parse_peek(p);
   if (p->speculative == 0) {
     MsSpan n = parse_text(p, name);
-    if (t.kind == MS_T_Var) return parse_fail(p, t, parse_fmt(p, "'var' goes before the parameter name, not its type; write var %S Type", n));
+    if (t.kind == MS_T_Var) return parse_fail(p, t, parse_fmt(p, "'var' goes before the parameter name, not its type; write var %S &Type", n));
     if ((t.kind == MS_T_Comma || t.kind == MS_T_RParen) && n.len != 0 && n.ptr[0] >= 'A' && n.ptr[0] <= 'Z')
       return parse_fail(p, name, parse_fmt(p, "'%S' looks like a type with no name; every parameter is written name Type, e.g. value %S", n, n));
     if (t.kind == MS_T_Comma || t.kind == MS_T_RParen)
@@ -367,7 +367,7 @@ MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, 
   if (bench && parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "per")) {
     p->at++; MsToken count = {0}; if (!parse_need_token(p, MS_T_Number, &count)) return false;
     if (!parse_positive_i64(parse_text(p, count), &per))
-      return parse_fail(p, count, ms_span_of_text("'per' takes a positive whole number of operations, e.g. bench \"sums a list\" per 1000:"));
+      return parse_fail(p, count, ms_span_of_text("'per' takes a positive whole number of operations, e.g. bench \"sums a list\" per 1000 { ... }"));
   }
   MsStmts body = {0}; p->bench_suite = bench;
   if (!parse_statement_suite(p, false, false, &body)) return false;
@@ -414,7 +414,7 @@ MS_NODISCARD static bool enum_variant(Parser *p) {
     if (payload.len == 0) { MsSpan n = parse_text(p, cname); return parse_fail(p, cname, parse_fmt(p, "payloadless variants omit parentheses; write '%S' instead of '%S()'", n, n)); }
   }
   if (parse_kind(p) == MS_T_Colon)
-    return parse_fail(p, parse_peek(p), ms_span_of_text("enum variants have no field or method bodies; write 'Name' or 'Name(field: Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"));
+    return parse_fail(p, parse_peek(p), ms_span_of_text("enum variants have no field or method bodies; write 'Name' or 'Name(field Type)', use 'type' for type fields, and write methods after the enum as 'fn Name.method(...)'"));
   if (parse_kind(p) == MS_T_Assign)
     return parse_fail(p, parse_peek(p), ms_span_of_text("enum variants cannot have defaults; write 'Name' or 'Name(field Type)' and supply payload values when constructing a variant"));
   MsCase *c = MS_ARENA_NEW(p->arena, MsCase);
@@ -534,7 +534,7 @@ MS_NODISCARD static bool method_declaration(Parser *p, MsToken token, MsDecl **o
 MS_NODISCARD static bool fn_declaration(Parser *p, MsToken token, MsDecl **out) {
   p->at++;
   if (parse_kind(p) == MS_T_Var && parse_ahead(p, 1).kind == MS_T_Name)
-    return parse_fail(p, parse_peek(p), ms_span_of_text("'fn var' marks a method that changes its receiver, as in 'fn var Counter.add(n Int) Void { ... }'; a free function takes 'var' on the parameter instead: 'fn add(var counter Counter, n Int) Void { ... }'"));
+    return parse_fail(p, parse_peek(p), ms_span_of_text("'fn var' marks a method that changes its receiver, as in 'fn var Counter.add(n Int) Void { ... }'; a free function takes 'var' on the parameter instead: 'fn add(var counter &Counter, n Int) Void { ... }'"));
   MsToken name = {0}; MsTypeParams tps = {0}; MsParams params = {0}; MsTypeRef *result = NULL; MsStmts body = {0}; p->ellipsis_body = false;
   if (!fn_header(p, true, true, &name, &tps, &params, &result, NULL) || !parse_statement_suite(p, false, true, &body)) return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_FN); d->name_pos = name.pos;
@@ -598,7 +598,7 @@ static bool report_bad_declaration(Parser *p, MsToken token) {
         {{"class", "struct", "record", "data"}, "type", "declare a type with 'type Name { ... }' and 'field Type' lines, then add methods as 'fn Name.method(...)' after it"},
         {{"union", "variant", "sealed"}, "enum", "declare an enum with 'enum Name { ... }' and one 'Variant' or 'Variant(field Type)' line each"},
         {{"trait", "protocol", "abstract"}, "interface", "declare a contract with 'interface Name { ... }' and method signatures, then give a type methods that match it, 'fn Type.operation(...)'"},
-        {{"const", "val", "final", "let"}, NULL, "write 'NAME := value' (or 'NAME: Type := value') for a module constant"},
+        {{"const", "val", "final", "let"}, NULL, "write 'NAME := value' (or 'NAME Type := value') for a module constant"},
         {{"pub", "public"}, "export", "write 'export' before the declaration to make it visible to other modules"},
         {{"use", "require", "include", "using", "from"}, "import", "imports read: import name from \"path.ms\""},
         {{"static", "private", "internal", "async", "extern", "package", "namespace", "module"}, NULL,

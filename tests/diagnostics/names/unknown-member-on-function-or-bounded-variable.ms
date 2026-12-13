@@ -29,6 +29,6 @@ fn main() Void {
 	print(size(1))
 }
 // expect-error: MS2001 4:18 unknown or ambiguous member length on T
-// expect-error: MS2001 18:17 unknown or ambiguous member value on Self
+// expect-error: MS2001 18:17 unknown or ambiguous member value on Self; members: size
 // expect-error: MS2001 27:13 unknown or ambiguous member length on fn() Int
 // expect-error: MS2001 28:13 unknown or ambiguous member name on fn() Int

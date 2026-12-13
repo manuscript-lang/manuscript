@@ -61,7 +61,7 @@ static void report_change(Changes *pass, const MsExpr *place, const MsExpr *root
   if (place->end.offset > pass->source.len) return;
   const MsSpan w = {pass->source.ptr + start, place->end.offset > start ? place->end.offset - start : 0};
   if (b->kind == BK_SELF) ms_own_reportf(pass->program, pass->module, at, MS_CODE(3000, 19), "cannot change `%S`: this method does not change its receiver; write `fn var` in its declaration to allow that", w);
-  else if (b->kind == BK_PARAM) ms_own_reportf(pass->program, pass->module, at, MS_CODE(3000, 18), "cannot change `%S`: parameter `%N` is not declared var; write `var %N <Type>` in the signature", w, b->name, b->name);
+  else if (b->kind == BK_PARAM) ms_own_reportf(pass->program, pass->module, at, MS_CODE(3000, 18), "cannot change `%S`: parameter `%N` is not declared var; write `var %N &<Type>` in the signature", w, b->name, b->name);
   else ms_own_reportf(pass->program, pass->module, at, MS_CODE(3060, 2), "cannot change `%S`: `%N` is an immutable binding, immutable including its contents; declare it `var %N` to change it", w, b->name, b->name);
   MsVarFix fix = {0}; bool has_fix = false;
   if (b->kind == BK_SELF && b->method != NULL) { fix = (MsVarFix){b->method->var_at, b->method->var_at, ms_string_from_span(ms_span_of_text("var "))}; has_fix = true; }
@@ -77,7 +77,7 @@ static void changes_check_place(Changes *pass, const MsExpr *place, bool by_arg)
     MsStrBuild text = ms_strbuild_new();
     ms_own_appendf(pass->program, &text, "cannot change `%N` in place: it borrows a part of `%N` through `%S`, and ", b->name, b->frozen->u.sym, ms_own_place_text(pass->source, b->held));
     if (b->frozen_kind == BK_SELF) ms_own_appendf(pass->program, &text, "this method does not change its receiver; write `fn var` in its declaration");
-    else if (b->frozen_kind == BK_PARAM) ms_own_appendf(pass->program, &text, "parameter `%N` is not declared var; write `var %N <Type>` in the signature", b->frozen->u.sym, b->frozen->u.sym);
+    else if (b->frozen_kind == BK_PARAM) ms_own_appendf(pass->program, &text, "parameter `%N` is not declared var; write `var %N &<Type>` in the signature", b->frozen->u.sym, b->frozen->u.sym);
     else ms_own_appendf(pass->program, &text, "`%N` is an immutable binding; declare it `var %N`", b->frozen->u.sym, b->frozen->u.sym);
     ms_check_report(pass->program, pass->module, ms_expr_start(place), MS_CODE(3000, 21), ms_strbuild_finish(&text));
     return;
@@ -252,16 +252,16 @@ static void check_lambda(const Moves *p, const MsExpr *lam) {
     const MsName sym = scan.use->u.sym;
     if (ms_own_look_record(p->program, ty)) {
       ms_own_reportf(p->program, p->module, lam->pos, MS_CHECK_TYPE,
-                     "this closure outlives the statement but captures `%N`, which looks at a value another binding owns; keep the closure local so it borrows, or take the value by `move` into the closure", sym);
+                     "this closure outlives the statement but captures `%N`, which looks at a value another binding owns; keep the closure local so it borrows, or capture an owned value", sym);
       continue;
     }
     const MsUseLive *use = ms_live_map_get(&p->live->uses, ms_live_key(lam->id, scan.binding));
     const bool again = use != NULL && !use->last;
     if (scan.changed) ms_own_reportf(p->program, p->module, lam->pos, MS_CODE(3030, 0), "this closure changes captured `%N`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `%N`", sym, sym);
     if (!copy && flag_has(p, scan.binding, BF_VARPARAM)) {
-      ms_own_reportf(p->program, p->module, lam->pos, MS_CODE(3000, 18), "this closure outlives the statement but captures the `var` parameter `%N`, which the caller keeps; keep the closure local so it borrows, or take the parameter by `move`", sym);
+      ms_own_reportf(p->program, p->module, lam->pos, MS_CODE(3000, 18), "this closure outlives the statement but captures the `var` parameter `%N`, which the caller keeps; keep the closure local so it borrows, or take `%N` by value (`%N <Type>`)", sym, sym, sym);
     } else if (!copy && (ms_bind_id_list_contains(&p->outer, scan.binding) || (flag_has(p, scan.binding, BF_BORROWED | BF_PLAINPARAM) && ms_ty_kind(&p->program->types, ty) != MS_TY_FUNCTION))) {
-      ms_own_reportf(p->program, p->module, lam->pos, MS_CHECK_TYPE, "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take the parameter by `move`", sym);
+      ms_own_reportf(p->program, p->module, lam->pos, MS_CHECK_TYPE, "this closure outlives the statement but captures `%N`, which is borrowed, not owned; keep the closure local so it borrows, or take `%N` by value (`%N <Type>`)", sym, sym, sym);
     } else if (again && copy && flag_has(p, scan.binding, BF_VAR)) {
       report_later(p, lam->pos, sym, spot_of(p, use->next).pos, "this closure outlives the statement but captures the `var` `%N`, which is used again",
                    "; the closure would keep a stale value, so bind an immutable snapshot with `snapshot := %N` before the closure and capture `snapshot`");
@@ -375,7 +375,7 @@ static void note_var_borrow(Moves *p, const MsStmt *s) {
   if (!part && !flag_has(p, b, BF_VARPARAM | BF_PLAINPARAM)) return;
   MsStrBuild t = ms_strbuild_new();
   ms_own_appendf(p->program, &t, "`var %N` cannot take `%S`%s, and a `var` is a value of its own; ", s->u.bind.pattern->u.name, place, part ? ": it is borrowed" : ": the caller keeps it");
-  if (!owns_copy(p, ty, true)) ms_own_appendf(p->program, &t, "it has no `.clone()`, so use `%S` in place%s", place, part ? "" : ", or take it with a `move` parameter");
+  if (!owns_copy(p, ty, true)) ms_own_appendf(p->program, &t, "it has no `.clone()`, so use `%S` in place%s", place, part ? "" : ", or take it by value");
   else ms_own_appendf(p->program, &t, "use `%S` in place%s%S%s", place, part ? "" : ", change it in place through `", part ? ms_span_of_text("") : ms_names_span(p->program->names, root->u.sym), part ? "" : "`");
   ms_check_report(p->program, p->module, v->pos, MS_CHECK_TYPE, ms_strbuild_finish(&t));
 }
@@ -446,7 +446,7 @@ static void check_move_receiver(Moves *p, const MsExpr *call) {
   if (!ms_own_is_name(recv) || !ms_bind_of(p->facts, recv->id, &b)) return;
   const MsTy ty = ms_facts_type(p->facts, recv->id);
   if (ty == MS_TY_NONE || !ms_check_holds_resource(p->program, ty)) return;
-  if (flag_has(p, b, BF_PLAINPARAM)) ms_own_reportf(p->program, p->module, recv->pos, MS_CHECK_TYPE, "cannot pass `%N` as a `move` receiver: it is not declared `move`, so the caller keeps it; write `move %N <Type>` in the signature", recv->u.sym, recv->u.sym);
+  if (flag_has(p, b, BF_PLAINPARAM)) ms_own_reportf(p->program, p->module, recv->pos, MS_CHECK_TYPE, "cannot pass `%N` as a `move` receiver: it is borrowed (`&`), so the caller keeps it; drop `&` to take it by value (`%N <Type>`)", recv->u.sym, recv->u.sym);
   else if (flag_has(p, b, BF_BORROWED)) ms_own_reportf(p->program, p->module, recv->pos, MS_CHECK_TYPE, "cannot pass `%N` as a `move` receiver: it is a view of a part of another value, which keeps owning it; end the owner itself, or take the part out of it", recv->u.sym);
 }
 

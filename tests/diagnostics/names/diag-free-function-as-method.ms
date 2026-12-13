@@ -13,4 +13,4 @@ fn main() Void {
 	p := P()
 	print(p.label())
 }
-// expect-error: MS2001 14:13 unknown or ambiguous member label on P
+// expect-error: MS2001 14:13 unknown or ambiguous member label on P; members: n

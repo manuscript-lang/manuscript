@@ -11,4 +11,4 @@ fn probe() String {
 
 	return b.freeze()
 }
-// expect-error: MS2001 12:14 unknown or ambiguous member freeze on List[String]
+// expect-error: MS2001 12:14 unknown or ambiguous member freeze on List[String]; run 'ms search List' to see its members

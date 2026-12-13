@@ -179,6 +179,22 @@ static void print_text(MsArena *arena, const DescribedList *described, size_t pr
     if (m->project) {
       print_uses(arena, &out, &m->uses);
     } else {
+      if (ms_span_starts_with_text(m->definition, "std:@std/")) {
+        size_t dot = 0;
+        if (ms_span_find(m->name, ms_span_of_text("."), &dot) && dot + 1 < m->name.len) {
+          MsSpan sym = ms_span_of(m->name.ptr + dot + 1, m->name.len - dot - 1);
+          size_t dot2 = 0;
+          if (ms_span_find(sym, ms_span_of_text("."), &dot2)) {
+            sym = ms_span_of(sym.ptr, dot2);
+          }
+          size_t br = 0;
+          if (ms_span_find(sym, ms_span_of_text("["), &br)) {
+            sym = ms_span_of(sym.ptr, br);
+          }
+          const MsSpan mod = ms_span_of(m->definition.ptr + 4, m->definition.len - 4);
+          ms_strbuild_append(&out, ms_message_format(arena, "  import %S from \"%S\"\n", sym, mod));
+        }
+      }
       ms_strbuild_append(&out, ms_message_format(arena, "  details: ms search %S\n", m->name, (MsSpan){0}));
     }
   }
@@ -339,8 +355,8 @@ int ms_search_symbol_command(int argc, char **argv) {
       if (json) {
         print_json(&arena, query, &described, project_total);
       } else if (described.len == 0) {
-        (void)printf("No project or standard-library symbol like \"%.*s\". Try a shorter name.\n", (int)query.len,
-                     (const char *)query.ptr);
+        (void)printf("No project or standard-library symbol like \"%.*s\". Try a shorter name, or run 'ms search' to list standard modules.\n",
+                     (int)query.len, (const char *)query.ptr);
       } else {
         print_text(&arena, &described, project_total);
       }

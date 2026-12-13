@@ -8,4 +8,4 @@ fn f() Int! {
 fn main() Void {
 	x := f().unwrap()
 }
-// expect-error: MS2001 9:14 unknown or ambiguous member unwrap on Int!
+// expect-error: MS2001 9:14 unknown or ambiguous member unwrap on Int!; run 'ms search Result' to see its members

@@ -4,4 +4,4 @@
 fn f(values &Set[Int]) Void {
 	values.insert(1)
 }
-// expect-error: MS2001 5:12 unknown or ambiguous member insert on Set[Int]
+// expect-error: MS2001 5:12 unknown or ambiguous member insert on Set[Int]; run 'ms search Set' to see its members
