@@ -260,10 +260,6 @@ export fn tokenize(source &String) List[Token]! {
 	return ok(tokens)
 }
 
-fn is_blank(c &String) Bool {
-	return c == " " or c == "\t" or c == "\n" or c == "\r"
-}
-
 export fn is_word_start(c &String) Bool {
 	return c == "_" or (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
 }
@@ -359,7 +355,7 @@ export fn lex(text &String, line UInt) List[Tok]! {
 	var i UInt = 0
 
 	while i < chars.length() {
-		if is_blank(chars[i]) {
+		if chars[i] == " " or chars[i] == "\t" or chars[i] == "\n" or chars[i] == "\r" {
 			i += 1
 			continue
 		}

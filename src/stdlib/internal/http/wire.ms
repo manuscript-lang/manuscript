@@ -73,7 +73,7 @@ export type HttpTarget {
 	host String?
 }
 
-fn u8(hold data &Bytes, i UInt) Int {
+export fn u8(hold data &Bytes, i UInt) Int {
 	return data[i].to_int()
 }
 
