@@ -12,8 +12,9 @@ import (
 
 	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
-	NativeAccepted, NativeCurlTransfer, NativeHttpClient, NativeServing, NativeWorker,
-	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
+	NativeAccepted, NativeCurlTransferRaw, NativeHttpClient, NativeServing,
+	NativeWorker, NativeWorkerSpec, ServeConn,
+	ServeSlots from "@std/internal/http/serve_types.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )
@@ -71,14 +72,18 @@ export extern fn msstd_curl_client_get(c NativeHttpClient, which Int) Int
 export extern fn msstd_curl_transfer_start(
 	c NativeHttpClient, method, url, host String, header_lines List[String], body Bytes,
 	send_body, has_deadline Bool, deadline_ns UInt
-) NativeCurlTransfer!
+) Ptr[NativeCurlTransferRaw]?!
 
-export extern fn ms_curl_transfer_head(t NativeCurlTransfer) MsBuf
+export extern fn ms_curl_transfer_free(t Ptr[NativeCurlTransferRaw]?) Void
 
-export extern fn ms_curl_transfer_read(t NativeCurlTransfer, max UInt) MsBuf?!
+export extern fn ms_curl_transfer_head(t Ptr[NativeCurlTransferRaw]?) MsBuf
+
+export extern fn ms_curl_transfer_read(t Ptr[NativeCurlTransferRaw]?, max UInt) MsBuf?!
 
 // Ends the transfer: `discard` 0 closes it and waits, 1 drops it without waiting.
-export extern fn msstd_curl_transfer_end(t NativeCurlTransfer, discard Bool) Void
+export extern fn msstd_curl_transfer_end(
+	t Ptr[NativeCurlTransferRaw]?, discard Bool
+) Void
 
 export extern fn msstd_serve_rt_new(
 	listener NativeHandle,

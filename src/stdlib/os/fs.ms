@@ -400,7 +400,7 @@ type WatchSource {
 // watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `Rescan`
 // it delivers one `Rescan` event instead.
 fn var WatchSource.next() FileEvent?! {
-	event := fs_rt.msstd_fs_watch_next(self.watcher.native)?
+	event := fs_rt.msstd_fs_watch_next(self.watcher)?
 	if event == null { return ok(null) }
 
 	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
@@ -409,7 +409,7 @@ fn var WatchSource.next() FileEvent?! {
 
 // Stops the watcher and waits for its worker to stop.
 fn move WatchSource.close() Void! {
-	fs_abi.msstd_fs_watch_close(self.watcher.native)
+	fs_abi.msstd_fs_watch_close(self.watcher.raw)
 }
 
 // A temporary directory whose contents are removed when it is closed.

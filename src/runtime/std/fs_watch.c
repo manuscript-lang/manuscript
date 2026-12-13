@@ -17,7 +17,6 @@ typedef struct WatchRow {
   bool is_directory, rescan;
 } WatchRow;
 typedef struct MsFsWatcher {
-  MsObj header;
   _Atomic(uint64_t) token;
   uv_mutex_t lock;
   WatchEvent *queue;
@@ -297,8 +296,9 @@ static void native_shutdown(MsFsWatcher *w) {
     w->loop_ready = false;
   }
 }
-static void watcher_drop(MsObj *obj) {
-  MsFsWatcher *w = (MsFsWatcher *)obj;
+void ms_fs_watch_free(void *handle) {
+  if (handle == NULL) return;
+  MsFsWatcher *w = (MsFsWatcher *)handle;
   native_shutdown(w);
   for (size_t i = 0; w->queue != NULL && i < w->count; i++)
     ms_string_release(&w->queue[(w->head + i) % w->capacity].path);
@@ -338,7 +338,8 @@ static void native_wait_ready(MsFsWatcher *w, MsSpan root) {
   ms_strbuild_free(&name);
 }
 uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t has_events, int64_t events,
-                              const MsString *overflow, MsObj **out, MsErr *err) {
+                              const MsString *overflow, void **out, MsErr *err) {
+  *out = NULL;
   MsFail fail = ms_fail_new();
   const MsSpan root = ms_string_span(path), ov = ms_string_span(overflow);
   const int64_t cap = has_events != 0 ? events : DEFAULT_EVENT_CAPACITY;
@@ -348,7 +349,6 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
     return ms_fail_finish_at(&fail, root, err);
   }
   MsFsWatcher *w = ms_alloc_zeroed(sizeof *w);
-  w->header.drop = watcher_drop;
   w->terminal_text = ms_string_empty();
   w->root = ms_string_from_span(root);
   w->lock_ready = uv_mutex_init(&w->lock) == 0;
@@ -385,15 +385,19 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
     }
   }
   if (ms_fail_failed(&fail))
-    watcher_drop(&w->header);
+    ms_fs_watch_free(w);
   else
-    *out = &w->header;
+    *out = w;
   return ms_fail_finish_at(&fail, root, err);
 }
-uint8_t ms_fs_watch_next(MsObj *handle, MsFsEvent *out, MsErr *err) {
+uint8_t ms_fs_watch_next(void *handle, MsFsEvent *out, MsErr *err) {
   *out = (MsFsEvent){0};
-  MsFsWatcher *w = (MsFsWatcher *)handle;
   MsFail fail = ms_fail_new();
+  if (handle == NULL) {
+    ms_fail_status(&fail, MS_STATUS_CLOSED);
+    return ms_fail_finish(&fail, err);
+  }
+  MsFsWatcher *w = (MsFsWatcher *)handle;
   for (;;) {
     uv_mutex_lock(&w->lock);
     if (w->closed) {
@@ -451,7 +455,8 @@ uint8_t ms_fs_watch_next(MsObj *handle, MsFsEvent *out, MsErr *err) {
     }
   }
 }
-void msstd_fs_watch_close(MsObj *handle) {
+void msstd_fs_watch_close(void *handle) {
+  if (handle == NULL) return;
   MsFsWatcher *w = (MsFsWatcher *)handle;
   if (w->closed) return;
   if (w->lock_ready) {

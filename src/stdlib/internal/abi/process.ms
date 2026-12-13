@@ -3,11 +3,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CChar, CInt, CLastError, CSize, ConstPtr, Ptr from "@std/c.ms",
-	CommandOutput, ResourceUsage, Stdio, Subprocess from "@std/os/process.ms",
+	CommandOutput, ResourceUsage, Stdio from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
 	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
-	NativeSignals, NativeSubprocess from "@std/internal/process/process.ms",
+	NativeSignalsRaw, NativeSubprocessRaw from "@std/internal/process/process.ms",
 )
 
 // The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups, environment
@@ -133,7 +133,9 @@ export extern fn msstd_process_command_run_raw(
 export extern fn msstd_process_command_spawn_raw(
 	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
 	has_env Bool, env_pairs List[String]
-) Subprocess!
+) Ptr[NativeSubprocessRaw]?!
+
+export extern fn ms_process_subprocess_free(handle Ptr[NativeSubprocessRaw]?) Void
 
 export extern fn msstd_process_replace_raw(
 	program String, arguments, env_pairs List[String]
@@ -142,17 +144,19 @@ export extern fn msstd_process_replace_raw(
 // A property of the child: `which` is 0, 1 or 2 for a stream id (taken from the child,
 // so ask once), SUBPROCESS_PID, or SUBPROCESS_MAX_RESIDENT (0 until the child has
 // exited).
-export extern fn msstd_process_subprocess_get(handle NativeSubprocess, which Int) Int
+export extern fn msstd_process_subprocess_get(
+	handle Ptr[NativeSubprocessRaw]?, which Int
+) Int
 
 export extern fn msstd_process_subprocess_wait(
-	handle NativeSubprocess, timeout Duration?
+	handle Ptr[NativeSubprocessRaw]?, timeout Duration?
 ) Int!
 
 export extern fn msstd_process_subprocess_signal(
-	handle NativeSubprocess, signal Int
+	handle Ptr[NativeSubprocessRaw]?, signal Int
 ) Void!
 
-export extern fn msstd_process_subprocess_close(handle NativeSubprocess) Void
+export extern fn msstd_process_subprocess_close(handle Ptr[NativeSubprocessRaw]?) Void
 
 export extern fn msstd_process_resource_usage() ResourceUsage!
 
@@ -162,11 +166,13 @@ export extern fn msstd_process_kill(pid, signal Int) Void!
 
 export extern fn msstd_process_watch_signals(
 	signals List[Int], capacity Int?
-) NativeSignals!
+) Ptr[NativeSignalsRaw]?!
 
-export extern fn msstd_process_signal_next(signals NativeSignals) Int!
+export extern fn ms_process_signal_free(signals Ptr[NativeSignalsRaw]?) Void
 
-export extern fn msstd_process_signal_close(signals NativeSignals) Void
+export extern fn msstd_process_signal_next(signals Ptr[NativeSignalsRaw]?) Int!
+
+export extern fn msstd_process_signal_close(signals Ptr[NativeSignalsRaw]?) Void
 
 export extern fn msstd_sys_platform_bits() Int
 
