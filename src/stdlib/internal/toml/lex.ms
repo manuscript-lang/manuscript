@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	TomlValue from "@std/data/toml.ms",
-	log, parse_int, sqrt from "@std/math/math.ms",
+	infinity, nan, parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
 	ascii_alnum, ascii_digit, ascii_hex, byte_at from "@std/internal/text/ascii.ms",
@@ -206,15 +206,16 @@ fn unicode_escape(var lex &Lexer, count UInt) String! {
 
 // The text of a single-character escape after its backslash, or null.
 fn simple_escape(escaped Int) String? {
-	if escaped == 98 { return "\u{8}" }
-	if escaped == 116 { return "\t" }
-	if escaped == 110 { return "\n" }
-	if escaped == 102 { return "\u{c}" }
-	if escaped == 114 { return "\r" }
-	if escaped == DOUBLE_QUOTE { return "\"" }
-	if escaped == BACKSLASH { return "\\" }
-
-	return null
+	return match escaped {
+		98 => "\u{8}"
+		116 => "\t"
+		110 => "\n"
+		102 => "\u{c}"
+		114 => "\r"
+		34 => "\""
+		92 => "\\"
+		_ => null
+	}
 }
 
 // The text one escape stands for, after its backslash; empty for an escaped newline
@@ -314,17 +315,21 @@ export fn key_path(var lex &Lexer) List[String]! {
 }
 
 export fn digits(text, alphabet &String) Bool {
-	if text == "" { return false }
+	raw := text.view_bytes()
+	if raw.is_empty() { return false }
 
+	alpha := alphabet.view_bytes()
 	var previous = false
 
-	for c in text.split("") {
-		if c == "_" {
+	for i in 0..raw.length() {
+		b := raw[i]
+
+		if b == b'_' {
 			if not previous { return false }
 
 			previous = false
 		} else {
-			if not alphabet.contains(c) { return false }
+			if alpha.index_of_byte(b) == null { return false }
 
 			previous = true
 		}
@@ -490,19 +495,16 @@ fn check_float(lex &Lexer, clean &String, at UInt) Void! {
 
 fn float_scalar(lex &Lexer, text, clean &String, at UInt) TomlValue! {
 	if clean == "inf" {
-		var infinity = -log(0.0)
-		if text.starts_with("-") { infinity = -infinity }
-		return ok(TomlValue.FloatValue(infinity))
+		return ok(TomlValue.FloatValue(
+			if text.starts_with("-") { -infinity } else { infinity }
+		))
 	}
-
-	if clean == "nan" { return ok(TomlValue.FloatValue(sqrt((-1.0)))) }
+	if clean == "nan" { return ok(TomlValue.FloatValue(nan)) }
 
 	check_float(lex, clean, at)?
 
 	value := text.replace("_", "").parse_float()
-	if value != null {
-		return ok(TomlValue.FloatValue(value))
-	}
+	if value != null { return ok(TomlValue.FloatValue(value)) }
 
 	return error(invalid_at(lex, at, "float out of range"))
 }

@@ -79,30 +79,16 @@ fn bad_raw(status Int, reason String) H1ParseRawResult {
 
 // The code of a well-known method (GET is 1), or 0.
 fn fast_method_code(hold raw &Bytes, n UInt) Int {
-	var k UInt = 0
-
-	while k < METHODS.length() {
+	for k in 0..METHODS.length() {
 		m := METHODS[k].view_bytes()
-		if m.length() == n and header_matches(raw, 0, m) {
-			return (k + 1).to_int() or 0
-		}
-
-		k += 1
+		if m.length() == n and raw.view(0, n) == m { return (k + 1).to_int() or 0 }
 	}
 
 	return 0
 }
 
 fn header_matches(hold raw &Bytes, off UInt, hold lit &Bytes) Bool {
-	var i UInt = 0
-
-	while i < lit.length() {
-		if raw[off + i] != lit[i] { return false }
-
-		i += 1
-	}
-
-	return true
+	return raw.view(off, off + lit.length()) == lit
 }
 
 // The index of the space ending the method, or null when the method is not a token.

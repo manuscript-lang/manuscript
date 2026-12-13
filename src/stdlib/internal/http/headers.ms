@@ -45,15 +45,9 @@ export fn header_token_byte(b Int) Bool {
 export fn header_valid_name_range(hold b &Bytes, off, len UInt) Bool {
 	if len == 0 or off + len > b.length() { return false }
 
-	var i UInt = off
-	end UInt := off + len
-
-	while i < end {
+	for i in off..(off + len) {
 		if CANON_LOWER[b[i].to_int()] == 0 { return false }
-
-		i += 1
 	}
-
 	return true
 }
 
@@ -65,34 +59,23 @@ export fn header_valid_value_range(hold b &Bytes, off, len UInt) Bool {
 	if len == 0 { return true }
 	if off + len > b.length() { return false }
 
-	var i UInt = off
-	end UInt := off + len
-
-	while i < end {
+	for i in off..(off + len) {
 		c := b[i]
 		if (c < b' ' and c != b'\t') or c == b'\x7f' { return false }
-
-		i += 1
 	}
 
 	return true
 }
 
 export fn header_eq_ci_range(hold a &Bytes, aoff, alen UInt, hold b &Bytes) Bool {
-	blen UInt := b.length()
-	if alen != blen or aoff + alen > a.length() { return false }
+	if alen != b.length() or aoff + alen > a.length() { return false }
 
-	var i UInt = 0
-
-	while i < alen {
+	for i in 0..alen {
 		ai := a[aoff + i].to_int()
 		bi := b[i].to_int()
 		ca := CANON_LOWER[ai].to_int()
 		cb := CANON_LOWER[bi].to_int()
-		if ca != cb or ca == 0 {
-			if ascii_lower(ai) != ascii_lower(bi) { return false }
-		}
-		i += 1
+		if (ca != cb or ca == 0) and ascii_lower(ai) != ascii_lower(bi) { return false }
 	}
 
 	return true
@@ -124,10 +107,8 @@ export fn header_append_canonical(
 	if len == 0 or off + len > src.length() { return }
 
 	var upper = true
-	var i UInt = off
-	end UInt := off + len
 
-	while i < end {
+	for i in off..(off + len) {
 		raw := src[i]
 		bi := raw.to_int()
 		mapped := if upper { CANON_UPPER[bi] } else { CANON_LOWER[bi] }
@@ -135,19 +116,10 @@ export fn header_append_canonical(
 		if mapped != 0 {
 			out.append(mapped)
 		} else {
-			out.append(
-				to_u8(
-					if upper {
-						ascii_upper(bi)
-					} else {
-						ascii_lower(bi)
-					}
-				)
-			)
+			out.append(to_u8(if upper { ascii_upper(bi) } else { ascii_lower(bi) }))
 		}
 
 		upper = raw == b'-'
-		i += 1
 	}
 }
 
@@ -488,19 +460,16 @@ fn parse_status_line(line &Bytes) StatusLine! {
 // is skipped.
 fn head_fields(records &List[Bytes]) List[RawField]! {
 	var fields List[RawField] = []
-	var i UInt = 1
 
-	while i < records.length() {
+	for i in 1..records.length() {
 		line := records[i]
-		colon := line.index_of_byte(58, 0)
-
+		colon := line.index_of_byte(b':', 0)
 		if colon != null and colon > 0 {
-			name := line.slice(0, colon)?
-			val := trim_blanks(line.slice(colon + 1, line.length())?)
-			fields.append(RawField(name: name, value: val))
+			fields.append(RawField(
+				name: line.view(0, colon).clone(),
+				value: trim_blanks(line.view(colon + 1, line.length()))
+			))
 		}
-
-		i += 1
 	}
 
 	return ok(fields)

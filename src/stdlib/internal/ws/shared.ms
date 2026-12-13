@@ -5,37 +5,27 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr, bytes_ptr, c_size from "@std/c.ms",
+	Ptr from "@std/c.ms",
+	Deque from "@std/collections/deque.ms",
 
 	ms_http_mutex_free, ms_http_mutex_new, ms_ws_lock, ms_ws_unlock, msrt_shield_enter,
 	msrt_shield_exit from "@std/internal/abi/net.ms",
-	MS_STATUS_CLOSED, MS_STATUS_FAILED, MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
-	MS_STATUS_LIMIT_EXCEEDED, MS_STATUS_OK,
-	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
-	memcpy, ms_alloc, ms_alloc_zeroed, ms_free,
-	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
-	invalid_data, invalid_input, limit_exceeded, resource_closed,
-	timed_out from "@std/internal/runtime/errors.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
+	buf_elem_size, buf_put_slot, buf_take_slot,
+	buf_view_at from "@std/internal/runtime/buf.ms",
+	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 )
 
 // A mutex the websocket runtime owns.
 export extern type WsMutex
 
-export extern type WsQueueNode {
-	buf Ptr[UInt8]?
-	len UInt
-	next Ptr[WsQueueNode]?
-}
-
-export extern type WsShared {
-	lock Ptr[WsMutex]?
+export type WsShared {
+	lock Ptr[WsMutex]
 	refs, handles Int
 	client Bool
-	closed, failed, reading, flushing Int
-	write_kind Int
-	write_err_ptr Ptr[UInt8]?
-	write_err_len UInt
-	head, tail Ptr[WsQueueNode]?
+	closed, failed, reading, flushing Bool = false
+	write_err Error?
+	queue Deque[Bytes] = Deque[Bytes]()
 }
 
 type ShieldGuard {
@@ -67,13 +57,12 @@ fn move ReadGuard.close() Void! {
 
 	self.active = false
 
-	lock := sh.read().lock
-	if lock == null { return }
-
+	lock := lock_of(sh)
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	s.reading = 0
+	var s = buf_take_slot[WsShared](sh)
+	s.reading = false
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
@@ -89,100 +78,36 @@ fn move FlushGuard.close() Void! {
 
 	self.active = false
 
-	lock := sh.read().lock
-	if lock == null { return }
-
+	lock := lock_of(sh)
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	drain_queue_nodes(s.head)
-	s.head = null
-	s.tail = null
-	s.flushing = 0
-	if s.write_kind == MS_STATUS_OK { s.write_kind = MS_STATUS_CLOSED }
+	var s = buf_take_slot[WsShared](sh)
+	s.queue.clear()
+	s.flushing = false
+	if s.write_err == null { s.write_err = resource_closed() }
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
-export fn lock_of(shared Ptr[WsShared]) Ptr[WsMutex]? {
-	return shared.read().lock
+fn lock_of(shared Ptr[WsShared]) Ptr[WsMutex] {
+	opt Ptr[WsShared]? := shared
+	return buf_view_at[WsShared](opt, 1, 0).lock
 }
 
-fn alloc_c_bytes(data &Bytes) Ptr[UInt8]? {
-	n := data.length()
-	sz := if n > 0 { n } else { 1 }
-	raw := ms_alloc(sz)
-	if n > 0 { void memcpy(raw, bytes_ptr(data), n) }
-
-	u8 Ptr[UInt8] := raw
-	return u8
+export fn ws_shared_is_client(shared Ptr[WsShared]) Bool {
+	opt Ptr[WsShared]? := shared
+	return buf_view_at[WsShared](opt, 1, 0).client
 }
 
-fn free_u8(ptr Ptr[UInt8]?) Void {
-	if ptr == null { return }
-
-	p Ptr[UInt8] := ptr
-	ms_free(p)
+export fn ws_shared_is_closed(shared Ptr[WsShared]) Bool {
+	opt Ptr[WsShared]? := shared
+	return buf_view_at[WsShared](opt, 1, 0).closed
 }
 
-fn free_node(node Ptr[WsQueueNode]) Void {
-	n := node.read()
-	free_u8(n.buf)
-	ms_free(node)
-}
-
-fn drain_queue_nodes(head Ptr[WsQueueNode]?) Void {
-	var cur = head
-
-	while cur != null {
-		c := cur
-		if c == null { break }
-
-		next := c.read().next
-		free_node(c)
-		cur = next
-	}
-}
-
-fn alloc_queue_node(data &Bytes) Ptr[WsQueueNode]? {
-	raw := ms_alloc(c_size[WsQueueNode]())
-	buf := alloc_c_bytes(data)
-
-	if buf == null {
-		ms_free(raw)
-		return null
-	}
-
-	ptr Ptr[WsQueueNode] := raw
-	ptr.write(WsQueueNode(buf: buf, len: data.length(), next: null))
-	return ptr
-}
-
-fn err_str_from_c(ptr Ptr[UInt8]?, len UInt) String {
-	if ptr == null or len == 0 { return "failed" }
-	return msrt_bytes_from_ptr(ptr.as_const(), len).decode_utf8() or "failed"
-}
-
-// The error a recorded write failure of `kind` reports.
-fn error_from_kind(kind Int, msg String) Error {
-	if kind == MS_STATUS_CLOSED { return resource_closed() }
-	if kind == MS_STATUS_INVALID_INPUT { return invalid_input() }
-	if kind == MS_STATUS_LIMIT_EXCEEDED { return limit_exceeded() }
-	if kind == MS_STATUS_INVALID_DATA { return invalid_data() }
-	if kind == MS_STATUS_TIMED_OUT { return timed_out() }
-
-	return Error(if msg.is_empty() { "failed" } else { msg }, kind: "EIO")
-}
-
-// The recorded failure code of an error.
-export fn kind_code_of(err &Error) Int {
-	kind := err.kind.clone() or ""
-	if kind == "EBADF" { return MS_STATUS_CLOSED }
-	if kind == "EINVAL" { return MS_STATUS_INVALID_INPUT }
-	if kind == "ETIMEDOUT" { return MS_STATUS_TIMED_OUT }
-	if kind == "EOVERFLOW" { return MS_STATUS_LIMIT_EXCEEDED }
-	if kind == "EBADMSG" { return MS_STATUS_INVALID_DATA }
-
-	return MS_STATUS_FAILED
+export fn ws_shared_is_ended(shared Ptr[WsShared]) Bool {
+	opt Ptr[WsShared]? := shared
+	s := buf_view_at[WsShared](opt, 1, 0)
+	return s.closed or s.failed
 }
 
 // The error a write reports for a failed connection write; `on_timeout` replaces the
@@ -191,7 +116,13 @@ export fn map_write_error(err &Error, on_timeout &String) Error {
 	kind := err.kind.clone() or ""
 	if kind == "EBADF" { return resource_closed() }
 	if kind == "EINVAL" { return invalid_input() }
-	if kind == "ETIMEDOUT" { return timeout_error(on_timeout) }
+	if kind == "ETIMEDOUT" {
+		return if on_timeout.is_empty() {
+			timed_out()
+		} else {
+			Error(on_timeout.clone(), kind: "EIO")
+		}
+	}
 	if kind == "EIO" { return Error(err.message.clone(), kind: "EIO") }
 	if kind == "EAGAIN" { return Error("operation unavailable", kind: "EIO") }
 	if kind == "EBADMSG" { return Error("invalid data", kind: "EIO") }
@@ -199,58 +130,41 @@ export fn map_write_error(err &Error, on_timeout &String) Error {
 	return Error("limit exceeded", kind: "EIO")
 }
 
-fn timeout_error(on_timeout &String) Error {
-	if on_timeout.is_empty() { return timed_out() }
-	return Error(on_timeout.clone(), kind: "EIO")
-}
-
 export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	lock := ms_http_mutex_new()
 	if lock == null { return null }
 
-	raw := ms_alloc_zeroed(c_size[WsShared]())
-	sh Ptr[WsShared] := raw
-	sh.write(WsShared(
-		lock: lock, refs: 1, handles: 1, client: client, closed: 0, failed: 0,
-		reading: 0, flushing: 0, write_kind: MS_STATUS_OK, write_err_ptr: null,
-		write_err_len: 0, head: null, tail: null
-	))
+	sh Ptr[WsShared] := ms_alloc_zeroed(buf_elem_size[WsShared]())
+	buf_put_slot[WsShared](
+		sh, WsShared(lock: lock, refs: 1, handles: 1, client: client)
+	)
 	return sh
 }
 
 // Adds `refs` references and `handles` handles.
 export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
 	lock := lock_of(sh)
-	if lock == null { return }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
+	var s = buf_take_slot[WsShared](sh)
 	s.refs += refs
 	s.handles += handles
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
 	lock := lock_of(sh)
-
-	if lock == null {
-		ms_free(sh)
-		return
-	}
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
+	var s = buf_take_slot[WsShared](sh)
 	s.refs -= 1
 
 	rem := s.refs
+	if rem != 0 { buf_put_slot[WsShared](sh, s) }
 	ms_ws_unlock(lock)
 	if rem != 0 { return }
 
-	final_s := sh.read()
-	drain_queue_nodes(final_s.head)
-	free_u8(final_s.write_err_ptr)
 	ms_http_mutex_free(lock)
 	ms_free(sh)
 }
@@ -258,14 +172,13 @@ export fn ws_shared_release(sh Ptr[WsShared]) Void {
 // Drops one handle; returns whether it was the last.
 export fn ws_shared_drop_handle(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
-	if lock == null { return false }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
+	var s = buf_take_slot[WsShared](sh)
 	s.handles -= 1
 
 	last := s.handles == 0
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 	return last
 }
@@ -273,158 +186,96 @@ export fn ws_shared_drop_handle(sh Ptr[WsShared]) Bool {
 // Marks the session closed; returns false when it already was.
 export fn ws_shared_mark_closed(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
-	if lock == null { return false }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	first := s.closed == 0
-	s.closed = 1
+	var s = buf_take_slot[WsShared](sh)
+	first := not s.closed
+	s.closed = true
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 	return first
 }
 
 export fn ws_shared_mark_failed(sh Ptr[WsShared]) Void {
 	lock := lock_of(sh)
-	if lock == null { return }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	s.failed = 1
+	var s = buf_take_slot[WsShared](sh)
+	s.failed = true
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
 // Claims the single reader slot; returns false when a receive is already running.
 export fn ws_shared_begin_read(sh Ptr[WsShared]) Bool {
 	lock := lock_of(sh)
-	if lock == null { return false }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	free_slot := s.reading == 0
-	s.reading = 1
+	var s = buf_take_slot[WsShared](sh)
+	free_slot := not s.reading
+	s.reading = true
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 	return free_slot
 }
 
 // Records the first write failure and drops what was queued.
-export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
+export fn remember_write_fault(sh Ptr[WsShared], err Error) Void {
 	lock := lock_of(sh)
-	if lock == null { return }
-
-	msg_ptr := if kind == MS_STATUS_FAILED {
-		alloc_c_bytes(msg.view_bytes())
-	} else {
-		null
-	}
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	free_u8(s.write_err_ptr)
-	s.write_kind = kind
-	s.write_err_ptr = msg_ptr
-	s.write_err_len = if msg_ptr != null { msg.length() } else { 0 }
-	drain_queue_nodes(s.head)
-	s.head = null
-	s.tail = null
-	s.flushing = 0
+	var s = buf_take_slot[WsShared](sh)
+	s.write_err = err
+	s.queue.clear()
+	s.flushing = false
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
 export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
 	lock := lock_of(sh)
-	if lock == null { return }
-
-	sent := "websocket: close sent"
-	msg_ptr := alloc_c_bytes(sent.view_bytes())
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	free_u8(s.write_err_ptr)
-	s.write_kind = MS_STATUS_FAILED
-	s.write_err_ptr = msg_ptr
-	s.write_err_len = if msg_ptr != null { sent.length() } else { 0 }
+	var s = buf_take_slot[WsShared](sh)
+	s.write_err = Error("websocket: close sent", kind: "EIO")
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 }
 
 // Takes the next queued chunk to write, or null (ending the flush) when none is left.
 export fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
 	lock := lock_of(sh)
-	if lock == null { return null }
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
-	head := s.head
-
-	if head == null {
-		s.flushing = 0
-		ms_ws_unlock(lock)
-		return null
-	}
-
-	node := head.read()
-	s.head = node.next
-	if s.head == null { s.tail = null }
+	var s = buf_take_slot[WsShared](sh)
+	chunk := s.queue.pop_front()
+	if chunk == null { s.flushing = false }
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
-
-	chunk := node_bytes(node)
-	free_node(head)
 	return chunk
-}
-
-fn node_bytes(node &WsQueueNode) Bytes {
-	bptr := node.buf
-	if bptr == null or node.len == 0 { return Bytes([]) }
-
-	return msrt_bytes_from_ptr(bptr.as_const(), node.len)
 }
 
 // Appends `wire` to the write queue. Returns whether another task is already
 // flushing it; fails with the recorded error once a write has failed.
 export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
-	node := alloc_queue_node(wire)
-	if node == null { return error(Error("out of memory", kind: "EIO")) }
-
 	lock := lock_of(sh)
-
-	if lock == null {
-		free_node(node)
-		return error(resource_closed())
-	}
-
 	ms_ws_lock(lock)
 
-	var s = sh.read()
+	var s = buf_take_slot[WsShared](sh)
+	err := s.write_err
 
-	if s.write_kind != MS_STATUS_OK {
-		sticky := error_from_kind(
-			s.write_kind, err_str_from_c(s.write_err_ptr, s.write_err_len)
-		)
+	if err != null {
+		sticky := err.clone()
+		buf_put_slot[WsShared](sh, s)
 		ms_ws_unlock(lock)
-		free_node(node)
 		return error(sticky)
 	}
 
-	link_node(s, node)
+	s.queue.push_back(wire.clone())
 
-	busy := s.flushing != 0
-	s.flushing = 1
+	busy := s.flushing
+	s.flushing = true
+	buf_put_slot[WsShared](sh, s)
 	ms_ws_unlock(lock)
 	return ok(busy)
-}
-
-fn link_node(var s &WsShared, node Ptr[WsQueueNode]) Void {
-	tail := s.tail
-
-	if tail == null {
-		s.head = node
-	} else {
-		var t = tail.read()
-		t.next = node
-	}
-
-	s.tail = node
 }

@@ -35,13 +35,18 @@ export fn msstd_decimal_negate(value Decimal) Decimal {
 	return msstd_decimal_make(n128.lo, n128.hi, exp)
 }
 
-fn msstd_decimal_split(value Decimal, var exp &Int) BigInt {
+// A coefficient and its exponent.
+type Scaled {
+	coeff BigInt
+	exp Int
+}
+
+fn decimal_split(value Decimal) Scaled {
 	var lo UInt64 = 0
 	var hi = 0
 	var e = 0
 	msstd_decimal_parts(value, lo, hi, e)
-	exp = e
-	if lo == 0 and hi == 0 { return big_int_of_int(0) }
+	if lo == 0 and hi == 0 { return Scaled(coeff: big_int_of_int(0), exp: e) }
 
 	neg := hi < 0
 	mag := if neg { neg128(lo, hi) } else { Pair128(lo, hi) }
@@ -53,25 +58,23 @@ fn msstd_decimal_split(value Decimal, var exp &Int) BigInt {
 	bn := BN_lebin2bn(bytes_ptr(raw), 16, null)
 	msstd_bn_must(if bn != null { 1 } else { 0 })
 	if neg and bn != null { BN_set_negative(bn, 1) }
-	return msstd_big_wrap(bn)
+	return Scaled(coeff: msstd_big_wrap(bn), exp: e)
 }
 
-// Stores the nonnegative `trimmed` coefficient, negated when `neg`, with exponent `exp`
-// in `out`; 2 when memory for the conversion is unavailable.
-fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out &Decimal) UInt8 {
+// Encodes the nonnegative `trimmed` coefficient, negated when `neg`, with exponent
+// `exp`, or null when memory for the conversion is unavailable.
+fn pack_coeff(hold trimmed &BigInt, neg Bool, exp Int) Decimal? {
 	p := msstd_big_bn(trimmed)
 	buf := c_memory[UInt8](16)
 
 	if buf.is_error() {
 		msstd_bn_must(0)
-		return 2
+		return null
 	}
 
 	mem := buf.get()
 	var ok_n CInt = 0
-	if p != null {
-		ok_n = BN_bn2lebinpad(p, mem.pointer(), 16)
-	}
+	if p != null { ok_n = BN_bn2lebinpad(p, mem.pointer(), 16) }
 	msstd_bn_must(if ok_n >= 0 { 1 } else { 0 })
 
 	b := mem.to_bytes()
@@ -81,21 +84,15 @@ fn store_coeff(hold trimmed &BigInt, neg Bool, exp Int, var out &Decimal) UInt8 
 
 	if neg {
 		n128 := neg128(mlo, mhi)
-		out = msstd_decimal_make(n128.lo, n128.hi, exp)
-	} else {
-		out = msstd_decimal_make(mlo, mhi, exp)
+		return msstd_decimal_make(n128.lo, n128.hi, exp)
 	}
 
-	return 0
+	return msstd_decimal_make(mlo, mhi, exp)
 }
 
-fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out &Decimal) UInt8 {
+fn decimal_from_big(hold coeff &BigInt, exp Int) Decimal? {
 	s := coeff.sign()
-
-	if s == 0 {
-		out = msstd_decimal_make(0, 0, 0)
-		return 0
-	}
+	if s == 0 { return msstd_decimal_make(0, 0, 0) }
 
 	raw := coeff.abs().to_string()
 	rb := raw.view_bytes()
@@ -109,11 +106,11 @@ fn msstd_decimal_from_big(hold coeff &BigInt, exp Int, var out &Decimal) UInt8 {
 
 	cur_exp := exp + tz
 	if signed(n) > DEC_DIGITS or cur_exp < DEC_MIN_Q or cur_exp + signed(n) - 1 > 6144 {
-		return 2
+		return null
 	}
 
 	trimmed := if tz > 0 { coeff.abs() / pow10(tz) } else { coeff.abs() }
-	return store_coeff(trimmed, s < 0, cur_exp, out)
+	return pack_coeff(trimmed, s < 0, cur_exp)
 }
 
 DEC_DIGITS := 34
@@ -132,18 +129,15 @@ fn plain_notation(prefix, dig &String, n UInt, adj_exp Int) String {
 }
 
 export fn msstd_decimal_to_string(value Decimal) String {
-	var exp = 0
-	coeff := msstd_decimal_split(value, exp)
-	s := coeff.sign()
+	sp := decimal_split(value)
+	s := sp.coeff.sign()
 	if s == 0 { return "0" }
 
-	raw := coeff.abs().to_string()
-	adj_exp := exp + signed(raw.length()) - 1
-	raw_bytes := raw.to_bytes()
+	raw := sp.coeff.abs().to_string()
+	adj_exp := sp.exp + signed(raw.length()) - 1
+	raw_bytes := raw.view_bytes()
 	var n = raw.length()
-	while n > 1 and raw_bytes[n - 1] == b'0' {
-		n -= 1
-	}
+	while n > 1 and raw_bytes[n - 1] == b'0' { n -= 1 }
 
 	dig := raw.slice(0, n)
 	prefix := if s < 0 { "-" } else { "" }
@@ -151,11 +145,7 @@ export fn msstd_decimal_to_string(value Decimal) String {
 		return plain_notation(prefix, dig, n, adj_exp)
 	}
 
-	mant := if n > 1 {
-		dig.slice(0, 1) + "." + dig.slice(1, n)
-	} else {
-		dig
-	}
+	mant := if n > 1 { dig.slice(0, 1) + "." + dig.slice(1, n) } else { dig }
 	es := if adj_exp >= 0 { "+" } else { "" }
 	return f"{prefix}{mant}e{es}{adj_exp}"
 }
@@ -167,77 +157,68 @@ fn saturated(s Int, infinite Bool) Float {
 }
 
 export fn msstd_decimal_to_float(value Decimal) Float {
-	var exp = 0
-	coeff := msstd_decimal_split(value, exp)
-	s := coeff.sign()
+	sp := decimal_split(value)
+	s := sp.coeff.sign()
 	if s == 0 { return 0.0 }
 
-	raw := coeff.abs().to_string()
-	adj := exp + signed(raw.length()) - 1
+	raw := sp.coeff.abs().to_string()
+	adj := sp.exp + signed(raw.length()) - 1
 	if adj > 309 { return saturated(s, true) }
 	if adj < -325 { return saturated(s, false) }
 
 	prefix := if s < 0 { "-" } else { "" }
-	f := f"{prefix}{raw}e{exp}".parse_float()
+	f := f"{prefix}{raw}e{sp.exp}".parse_float()
 	if f != null { return f }
 
 	return saturated(s, adj >= 0)
 }
 
 export fn msstd_decimal_compare(left, right Decimal) Int {
-	var ea = 0
-	var eb = 0
-	ca := msstd_decimal_split(left, ea)
-	cb := msstd_decimal_split(right, eb)
-	sa := ca.sign()
-	sb := cb.sign()
-	if ea == eb or sa != sb or sa == 0 or sb == 0 {
-		return ca.compare(cb)
+	a := decimal_split(left)
+	b := decimal_split(right)
+	sa := a.coeff.sign()
+	sb := b.coeff.sign()
+	if a.exp == b.exp or sa != sb or sa == 0 or sb == 0 {
+		return a.coeff.compare(b.coeff)
 	}
 
-	la := ea + signed(ca.abs().to_string().length()) - 1
-	lb := eb + signed(cb.abs().to_string().length()) - 1
+	la := a.exp + signed(a.coeff.abs().to_string().length()) - 1
+	lb := b.exp + signed(b.coeff.abs().to_string().length()) - 1
 
 	if la != lb {
 		if sa < 0 { return if la < lb { 1 } else { -1 } }
 		return if la < lb { -1 } else { 1 }
 	}
 
-	if ea > eb { return (ca * pow10(ea - eb)).compare(cb) }
+	if a.exp > b.exp { return (a.coeff * pow10(a.exp - b.exp)).compare(b.coeff) }
 
-	return ca.compare(cb * pow10(eb - ea))
+	return a.coeff.compare(b.coeff * pow10(b.exp - a.exp))
 }
 
-fn ov_fault(op &String, left, right Decimal) Void {
+fn ov_fault(op &String, left, right Decimal) Decimal {
 	lt := msstd_decimal_to_string(left)
 	rt := msstd_decimal_to_string(right)
 	msrt_post_fault(
 		5,
 		f"Decimal.{op}: overflow; found left {lt} and right {rt}; rounded magnitude must be at most 9.999999999999999999999999999999999e6144 (34 significant digits)",
 	)
+	return msstd_decimal_from_int(0)
 }
 
-fn round_dec_big(hold coeff &BigInt, exp Int, var out &Decimal) Bool {
+fn round_dec_big(hold coeff &BigInt, exp Int) Decimal? {
 	s := coeff.sign()
-
-	if s == 0 {
-		out = msstd_decimal_from_int(0)
-		return true
-	}
+	if s == 0 { return msstd_decimal_from_int(0) }
 
 	neg := s < 0
 	var kept = coeff.abs()
 	digs := signed(kept.to_string().length())
 	q := exp + digs - DEC_DIGITS
-	quantum := if q > DEC_MIN_Q { q } else { DEC_MIN_Q }
+	quantum := q.max(DEC_MIN_Q)
 	drop := quantum - exp
 	var cur_exp = exp
 
 	if drop > 0 {
-		if drop > digs {
-			out = msstd_decimal_from_int(0)
-			return true
-		}
+		if drop > digs { return msstd_decimal_from_int(0) }
 
 		den := pow10(drop)
 		rem := kept % den
@@ -245,26 +226,17 @@ fn round_dec_big(hold coeff &BigInt, exp Int, var out &Decimal) Bool {
 
 		cmp := (rem * big_int_of_int(2)).compare(den)
 		odd := (kept % big_int_of_int(2)).sign() != 0
-		if cmp > 0 or (cmp == 0 and odd) {
-			kept += big_int_of_int(1)
-		}
+		if cmp > 0 or (cmp == 0 and odd) { kept += big_int_of_int(1) }
 		cur_exp = quantum
 	}
 
-	signed_kept := if neg { -kept } else { kept }
-	return msstd_decimal_from_big(signed_kept, cur_exp, out) == 0
-}
-
-// A coefficient and its exponent.
-type Scaled {
-	coeff BigInt
-	exp Int
+	return decimal_from_big(if neg { -kept } else { kept }, cur_exp)
 }
 
 // The exact sum of `ca` * 10^`ea` and `cb` * 10^`eb`, or, when the exponents are over
 // 38 digits apart, a sum that keeps only the sign of the smaller term, which rounds the
 // same.
-fn aligned_sum(hold ca &BigInt, ea Int, hold cb &BigInt, eb Int) Scaled {
+fn aligned_sum(ca &BigInt, ea Int, cb &BigInt, eb Int) Scaled {
 	if ea == eb { return Scaled(coeff: ca + cb, exp: ea) }
 
 	top_a := ea + signed(ca.abs().to_string().length()) - 1
@@ -286,20 +258,22 @@ fn aligned_sum(hold ca &BigInt, ea Int, hold cb &BigInt, eb Int) Scaled {
 }
 
 fn combine(left, right Decimal, sub Bool) Decimal {
-	var ea = 0
-	var eb = 0
-	ca := msstd_decimal_split(left, ea)
-	cb := msstd_decimal_split(right, eb)
-	if cb.sign() == 0 { return left }
-	if ca.sign() == 0 { return if sub { msstd_decimal_negate(right) } else { right } }
-
-	cb_eff := if sub { -cb } else { cb }
-	total := aligned_sum(ca, ea, cb_eff, eb)
-	var out = msstd_decimal_from_int(0)
-	if not round_dec_big(total.coeff, total.exp, out) {
-		ov_fault(if sub { "-" } else { "+" }, left, right)
+	a := decimal_split(left)
+	b := decimal_split(right)
+	if b.coeff.sign() == 0 { return left }
+	if a.coeff.sign() == 0 {
+		return if sub { msstd_decimal_negate(right) } else { right }
 	}
-	return out
+
+	total := if sub {
+		aligned_sum(a.coeff, a.exp, -b.coeff, b.exp)
+	} else {
+		aligned_sum(a.coeff, a.exp, b.coeff, b.exp)
+	}
+	return (
+		round_dec_big(total.coeff, total.exp)
+		or ov_fault(if sub { "-" } else { "+" }, left, right)
+	)
 }
 
 export fn msstd_decimal_add(left, right Decimal) Decimal {
@@ -311,24 +285,16 @@ export fn msstd_decimal_subtract(left, right Decimal) Decimal {
 }
 
 export fn msstd_decimal_multiply(left, right Decimal) Decimal {
-	var ea = 0
-	var eb = 0
-	ca := msstd_decimal_split(left, ea)
-	cb := msstd_decimal_split(right, eb)
-	var out = msstd_decimal_from_int(0)
-	if not round_dec_big(ca * cb, ea + eb, out) {
-		ov_fault("*", left, right)
-	}
-	return out
+	a := decimal_split(left)
+	b := decimal_split(right)
+	return round_dec_big(a.coeff * b.coeff, a.exp + b.exp) or ov_fault("*", left, right)
 }
 
 export fn msstd_decimal_divide(left, right Decimal) Decimal {
-	var ea = 0
-	var eb = 0
-	ca := msstd_decimal_split(left, ea)
-	cb := msstd_decimal_split(right, eb)
-	sa := ca.sign()
-	sb := cb.sign()
+	a := decimal_split(left)
+	b := decimal_split(right)
+	sa := a.coeff.sign()
+	sb := b.coeff.sign()
 
 	if sb == 0 {
 		msrt_post_fault(
@@ -340,14 +306,14 @@ export fn msstd_decimal_divide(left, right Decimal) Decimal {
 	if sa == 0 { return msstd_decimal_from_int(0) }
 
 	neg := (sa < 0) != (sb < 0)
-	aa := ca.abs()
-	ab := cb.abs()
+	aa := a.coeff.abs()
+	ab := b.coeff.abs()
 	raw_sh := (
 		DEC_DIGITS + 2 + signed(ab.to_string().length())
 		- signed(aa.to_string().length())
 	)
-	sh := if raw_sh > 0 { raw_sh } else { 0 }
-	var exp = ea - eb - sh
+	sh := raw_sh.max(0)
+	var exp = a.exp - b.exp - sh
 	scaled := aa * pow10(sh)
 	var q = scaled / ab
 	rem := scaled % ab
@@ -357,11 +323,7 @@ export fn msstd_decimal_divide(left, right Decimal) Decimal {
 		exp -= 1
 	}
 
-	var out = msstd_decimal_from_int(0)
-	if not round_dec_big(if neg { -q } else { q }, exp, out) {
-		ov_fault("/", left, right)
-	}
-	return out
+	return round_dec_big(if neg { -q } else { q }, exp) or ov_fault("/", left, right)
 }
 
 fn pow10(n Int) BigInt {
@@ -378,7 +340,7 @@ fn rounds_up(mode RoundingMode, rem_cmp_half Int, odd, neg Bool) Bool {
 	}
 }
 
-fn rounded_scaled(hold coeff &BigInt, drop Int, mode RoundingMode) BigInt {
+fn rounded_scaled(coeff &BigInt, drop Int, mode RoundingMode) BigInt {
 	neg := coeff.sign() < 0
 
 	if drop > 34 {
@@ -406,35 +368,28 @@ fn rounded_scaled(hold coeff &BigInt, drop Int, mode RoundingMode) BigInt {
 }
 
 export fn msstd_decimal_truncate_to_int(value Decimal) Int? {
-	var exp = 0
-	coeff := msstd_decimal_split(value, exp)
-	if coeff.sign() == 0 { return 0 }
+	sp := decimal_split(value)
+	if sp.coeff.sign() == 0 { return 0 }
 
-	if exp >= 0 {
-		if exp > 19 { return null }
-		return (coeff * pow10(exp)).to_int()
+	if sp.exp >= 0 {
+		if sp.exp > 19 { return null }
+		return (sp.coeff * pow10(sp.exp)).to_int()
 	}
 
-	if -exp > 34 { return 0 }
+	if -sp.exp > 34 { return 0 }
 
-	return (coeff / pow10(-exp)).to_int()
+	return (sp.coeff / pow10(-sp.exp)).to_int()
 }
 
 export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Decimal! {
-	if places < -6144 or places > 6176 {
-		return error(invalid_input())
-	}
+	if places < -6144 or places > 6176 { return error(invalid_input()) }
 
-	var exp = 0
-	coeff := msstd_decimal_split(value, exp)
-	if coeff.sign() == 0 or exp + places >= 0 { return ok(value) }
+	sp := decimal_split(value)
+	if sp.coeff.sign() == 0 or sp.exp + places >= 0 { return ok(value) }
 
-	m := mode or RoundingMode.HalfEven
-	q := rounded_scaled(coeff, -(exp + places), m)
-	var out = msstd_decimal_from_int(0)
-	if msstd_decimal_from_big(q, -places, out) != 0 {
-		return error(out_of_range())
-	}
+	q := rounded_scaled(sp.coeff, -(sp.exp + places), mode or RoundingMode.HalfEven)
+	out := decimal_from_big(q, -places)
+	if out == null { return error(out_of_range()) }
 
 	return ok(out)
 }
@@ -442,22 +397,18 @@ export fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Dec
 export fn msstd_decimal_to_fixed(
 	value Decimal, digits UInt, mode RoundingMode?
 ) String! {
-	if digits > 6176 {
-		return error(invalid_input())
-	}
+	if digits > 6176 { return error(invalid_input()) }
 
-	var exp = 0
-	coeff := msstd_decimal_split(value, exp)
+	sp := decimal_split(value)
 	m := mode or RoundingMode.HalfEven
 	var scaled = big_int_of_int(0)
 
-	if coeff.sign() != 0 {
-		shift := exp + signed(digits)
-
-		if shift >= 0 {
-			scaled = coeff * pow10(shift)
+	if sp.coeff.sign() != 0 {
+		shift := sp.exp + signed(digits)
+		scaled = if shift >= 0 {
+			sp.coeff * pow10(shift)
 		} else {
-			scaled = rounded_scaled(coeff, -shift, m)
+			rounded_scaled(sp.coeff, -shift, m)
 		}
 	}
 

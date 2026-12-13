@@ -79,36 +79,23 @@ export fn u8(hold data &Bytes, i UInt) Int {
 
 fn eq_lit_ci(hold data &Bytes, off, end UInt, lit &String) Bool {
 	lb := lit.view_bytes()
-	ln UInt := lb.length()
+	ln := lb.length()
 	if end > data.length() or off + ln > end { return false }
 
-	var i UInt = 0
-
-	while i < ln {
+	for i in 0..ln {
 		if ascii_lower(u8(data, off + i)) != ascii_lower(lb[i].to_int()) {
 			return false
 		}
-
-		i += 1
 	}
-
 	return true
 }
 
 fn eq_str_exact(hold data &Bytes, off, end UInt, lit &String) Bool {
 	lb := lit.view_bytes()
-	ln UInt := lb.length()
-	if end > data.length() or off + ln > end { return false }
-
-	var i UInt = 0
-
-	while i < ln {
-		if data[off + i] != lb[i] { return false }
-
-		i += 1
-	}
-
-	return true
+	return (
+		end <= data.length() and off + lb.length() <= end
+		and data.view(off, off + lb.length()) == lb
+	)
 }
 
 fn is_ws_sniff(b UInt8) Bool {
@@ -286,28 +273,19 @@ export fn http_detect_content_type(data &Bytes) String {
 fn valid_port_digits_bytes(hold data &Bytes, start, end UInt) Bool {
 	if start >= end or end > data.length() { return false }
 
-	var i UInt = start
-
-	while i < end {
-		if u8(data, i) < 48 or u8(data, i) > 57 { return false }
-
-		i += 1
+	for i in start..end {
+		if data[i] < b'0' or data[i] > b'9' { return false }
 	}
-
 	return true
 }
 
 // The index of the `]` closing the bracketed authority at `data[off]`, or null when
 // none closes it before a byte that cannot appear inside.
 fn bracket_close(hold data &Bytes, off, end UInt) UInt? {
-	var i UInt = off + 1
-
-	while i < end {
-		b := u8(data, i)
-		if b == 93 { return i }
-		if b <= 32 or b >= 127 or b == 91 { return null }
-
-		i += 1
+	for i in (off + 1)..end {
+		b := data[i]
+		if b == b']' { return i }
+		if b <= b' ' or b >= b'\x7f' or b == b'[' { return null }
 	}
 
 	return null
@@ -470,7 +448,7 @@ fn decode_escaped_path(hold data &Bytes, off, len UInt) HttpTarget! {
 // stays, because `/docs/` and `/docs` name different routes.
 fn clean_target_path(raw &Bytes) String {
 	cleaned := bytes_clean(false, raw).decode_utf8() or "/"
-	if raw.ends_with(Bytes([47])) and not cleaned.ends_with("/") {
+	if raw.ends_with("/".view_bytes()) and not cleaned.ends_with("/") {
 		return f"{cleaned}/"
 	}
 
@@ -503,13 +481,7 @@ fn parse_path_query(hold data &Bytes, from, end UInt, host String?) HttpTarget! 
 
 type HttpTargetScan {
 	clean Bool
-	path_off, path_len, query_off, query_len UInt
-}
-
-fn unclean_scan() HttpTargetScan {
-	return HttpTargetScan(
-		clean: false, path_off: 0, path_len: 0, query_off: 0, query_len: 0
-	)
+	path_off, path_len, query_off, query_len UInt = 0
 }
 
 fn is_unscannable_byte(b Int) Bool {
@@ -520,29 +492,22 @@ fn is_unscannable_byte(b Int) Bool {
 // where it ends, or null when the path is not plain printable ASCII.
 fn scan_path_part(hold data &Bytes, off, end UInt) UInt? {
 	var seg UInt = off + 1
-	var i = seg
 
-	while i < end {
+	for i in seg..end {
 		b := u8(data, i)
 		if is_unscannable_byte(b) or not path_byte_ok(data, b, seg, i) { return null }
 		if b == 63 { return if is_dot_segment(data, seg, i) { null } else { i } }
 
 		if b == 47 { seg = i + 1 }
-		i += 1
 	}
 
 	return if is_dot_segment(data, seg, end) { null } else { end }
 }
 
 fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
-	var i = from
-
-	while i < end {
+	for i in from..end {
 		if is_unscannable_byte(u8(data, i)) { return false }
-
-		i += 1
 	}
-
 	return true
 }
 
@@ -550,20 +515,16 @@ fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 // `is_plain_clean_path`) and no fragment.
 export fn http_target_scan_fast(hold data &Bytes, off, len UInt) HttpTargetScan {
 	if len == 0 or off + len > data.length() or data[off] != b'/' {
-		return unclean_scan()
+		return HttpTargetScan(clean: false)
 	}
 
 	end UInt := off + len
-	q0 := scan_path_part(data, off, end)
-	if q0 == null { return unclean_scan() }
-
-	q UInt := q0
-	if q == end {
-		return HttpTargetScan(
-			clean: true, path_off: off, path_len: len, query_off: 0, query_len: 0
-		)
+	q := scan_path_part(data, off, end)
+	if q == null { return HttpTargetScan(clean: false) }
+	if q == end { return HttpTargetScan(clean: true, path_off: off, path_len: len) }
+	if not is_scannable_query(data, q + 1, end) {
+		return HttpTargetScan(clean: false)
 	}
-	if not is_scannable_query(data, q + 1, end) { return unclean_scan() }
 
 	return HttpTargetScan(
 		clean: true, path_off: off, path_len: q - off, query_off: q + 1,
@@ -580,14 +541,9 @@ fn scheme_len(hold data &Bytes, off, end UInt) UInt? {
 }
 
 fn has_control_byte(hold data &Bytes, off, end UInt) Bool {
-	var i = off
-
-	while i < end {
-		if u8(data, i) <= 32 or u8(data, i) == 127 { return true }
-
-		i += 1
+	for i in off..end {
+		if data[i] <= b' ' or data[i] == b'\x7f' { return true }
 	}
-
 	return false
 }
 

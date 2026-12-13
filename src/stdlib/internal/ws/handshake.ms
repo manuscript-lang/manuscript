@@ -35,15 +35,9 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value &Bytes) Bool {
-	var i UInt = 0
-	n := value.length()
-
-	while i < n {
+	for i in 0..value.length() {
 		if not is_authority_byte(value.get(i).to_int()) { return false }
-
-		i += 1
 	}
-
 	return true
 }
 
@@ -53,17 +47,14 @@ fn is_base64_byte(b Int) Bool {
 
 // Whether `text` is the Base64 text of 16 bytes.
 fn valid_challenge_key(text &Bytes) Bool {
-	if text.length() != 24 { return false }
-	if text.get(22) != b'=' or text.get(23) != b'=' { return false }
-
-	var i UInt = 0
-
-	while i < 22 {
-		if not is_base64_byte(text.get(i).to_int()) { return false }
-
-		i += 1
+	if text.length() != 24 or text.get(22) != b'=' or text.get(23) != b'=' {
+		return false
 	}
 
+	limit UInt := 22
+	for i in 0..limit {
+		if not is_base64_byte(text.get(i).to_int()) { return false }
+	}
 	return true
 }
 

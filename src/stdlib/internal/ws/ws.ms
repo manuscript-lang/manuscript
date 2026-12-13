@@ -34,11 +34,11 @@ import (
 	ws_build_client_request, ws_check_response, ws_generate_key,
 	ws_handshake_headers_valid, ws_parse_response_head, ws_parse_url,
 	ws_rejected_response from "@std/internal/ws/handshake.ms",
-	FlushGuard, ReadGuard, WsShared, kind_code_of, lock_of, map_write_error,
-	next_queued_chunk, remember_write_fault, ws_mark_close_sent, ws_shared_adjust,
-	ws_shared_begin_read, ws_shared_drop_handle, ws_shared_enqueue,
-	ws_shared_mark_closed, ws_shared_mark_failed, ws_shared_new, ws_shared_release,
-	ws_shield_enter from "@std/internal/ws/shared.ms",
+	FlushGuard, ReadGuard, WsShared, map_write_error, next_queued_chunk,
+	remember_write_fault, ws_mark_close_sent, ws_shared_adjust, ws_shared_begin_read,
+	ws_shared_drop_handle, ws_shared_enqueue, ws_shared_is_client, ws_shared_is_closed,
+	ws_shared_is_ended, ws_shared_mark_closed, ws_shared_mark_failed, ws_shared_new,
+	ws_shared_release, ws_shield_enter from "@std/internal/ws/shared.ms",
 )
 
 // A WebSocket session over a connection: sending and receiving messages, answering
@@ -145,7 +145,7 @@ fn ws_session_write(
 
 		if res.is_error() {
 			mapped := map_write_error(res.err(), on_timeout)
-			remember_write_fault(sh, kind_code_of(mapped), mapped.message)
+			remember_write_fault(sh, mapped.clone())
 			guard.active = false
 			return error(mapped)
 		}
@@ -153,8 +153,7 @@ fn ws_session_write(
 }
 
 fn ws_session_ended(sh Ptr[WsShared], conn &NativeHandle) Bool {
-	s := sh.read()
-	return s.closed != 0 or s.failed != 0 or msstd_net_connection_is_closed(conn.raw)
+	return ws_shared_is_ended(sh) or msstd_net_connection_is_closed(conn.raw)
 }
 
 fn ws_session_fail(sh Ptr[WsShared], conn &NativeHandle) Void {
@@ -167,7 +166,7 @@ fn send_goodbye(sh Ptr[WsShared], conn &NativeHandle) Void {
 	if msstd_net_connection_is_closed(conn.raw) { return }
 
 	payload := ws_format_close(WS_CLOSE_NORMAL, Bytes([]))
-	frame := ws_encode_control(WS_OP_CLOSE, payload, sh.read().client)
+	frame := ws_encode_control(WS_OP_CLOSE, payload, ws_shared_is_client(sh))
 	if frame == null { return }
 
 	void ws_session_write(sh, conn, frame, WS_CLOSE_WRITE_NS, "")
@@ -264,7 +263,7 @@ fn finish_receive(native &NativeWebSocket, cause Error) Error {
 	sh := native.shared
 	if sh == null { return resource_closed() }
 
-	local := sh.read().closed != 0 or msstd_net_connection_is_closed(native.conn.raw)
+	local := ws_shared_is_closed(sh) or msstd_net_connection_is_closed(native.conn.raw)
 	ws_session_fail(sh, native.conn)
 	if local { return resource_closed() }
 
@@ -439,7 +438,6 @@ fn ws_session_receive(
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
 	}
-	if lock_of(sh) == null { return error(resource_closed()) }
 	if not ws_shared_begin_read(sh) {
 		return error(Error("websocket: concurrent receive", kind: "EIO"))
 	}
