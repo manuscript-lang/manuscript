@@ -197,7 +197,7 @@ fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	hex_at := at + 2
 	hex := (
 		hex_at < data.length()
-		and (data.get(hex_at).to_int() == 120 or data.get(hex_at).to_int() == 88)
+		and (data.get(hex_at) == b'x' or data.get(hex_at) == b'X')
 	)
 	var digits_start = hex_at
 	var radix UInt = 10
@@ -208,7 +208,7 @@ fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	}
 
 	run := scan_number(data, digits_start, radix)
-	terminated := run.end < data.length() and data.get(run.end).to_int() == 59
+	terminated := run.end < data.length() and data.get(run.end) == b';'
 
 	// The tokenizer decodes a digitless `&#x;` as U+FFFD; the string form keeps it
 	// literal.
@@ -248,11 +248,11 @@ fn name_end(data &Bytes, from UInt) UInt {
 	var i = from
 
 	while i < data.length() {
-		c := data.get(i).to_int()
+		c := data.get(i)
 		i += 1
-		if ascii_alnum(c) { continue }
+		if ascii_alnum(c.to_int()) { continue }
 
-		if c != 59 { i -= 1 }
+		if c != b';' { i -= 1 }
 		break
 	}
 
@@ -265,7 +265,7 @@ fn numeric_or_literal(data &Bytes, at UInt, var out &BytesBuilder) UInt {
 	used := numeric_reference(data, at, out)
 	if used != 0 { return used }
 
-	out.append(38)
+	out.append(b'&')
 	return 1
 }
 
@@ -278,8 +278,8 @@ fn named_reference(
 	length := end - at - 1
 	if length == 0 { return 0 }
 
-	semicolon := data.get(end - 1).to_int() == 59
-	followed_by_equals := end < data.length() and data.get(end).to_int() == 61
+	semicolon := data.get(end - 1) == b';'
+	followed_by_equals := end < data.length() and data.get(end) == b'='
 	if attribute and not semicolon and followed_by_equals { return 0 }
 
 	row := find_entity(data, at + 1, end)
@@ -296,11 +296,11 @@ fn named_reference(
 // returns the bytes consumed.
 fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 	if at + 1 >= data.length() {
-		out.append(38)
+		out.append(b'&')
 		return 1
 	}
 
-	if data.get(at + 1).to_int() == 35 { return numeric_or_literal(data, at, out) }
+	if data.get(at + 1) == b'#' { return numeric_or_literal(data, at, out) }
 
 	end := name_end(data, at + 1)
 	used := named_reference(data, at, end, out, attribute)
@@ -312,24 +312,24 @@ fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 
 // True when `data[i..]` is `&#x;` or `&#X;`.
 fn is_empty_hex(data &Bytes, i UInt) Bool {
-	if data.length() - i < 4 or data.get(i + 1).to_int() != 35 { return false }
-	if data.get(i + 3).to_int() != 59 { return false }
+	if data.length() - i < 4 or data.get(i + 1) != b'#' { return false }
+	if data.get(i + 3) != b';' { return false }
 
-	return data.get(i + 2).to_int() == 120 or data.get(i + 2).to_int() == 88
+	return data.get(i + 2) == b'x' or data.get(i + 2) == b'X'
 }
 
 // `text` with its character references decoded. `literal_empty_hex` keeps `&#x;` literal (the string form).
 export fn decode_references(text &String, attribute, literal_empty_hex Bool) String {
 	data := text.view_bytes()
 	size := data.length()
-	first := data.index_of_byte(38, 0)
+	first := data.index_of_byte(b'&', 0)
 	if first == null { return text.clone() }
 
 	var out = BytesBuilder()
 	var i UInt = 0
 
 	while i < size {
-		amp := data.index_of_byte(38, i) or size
+		amp := data.index_of_byte(b'&', i) or size
 		out.append_bytes(data.view(i, amp))
 		i = amp
 		if i == size { break }

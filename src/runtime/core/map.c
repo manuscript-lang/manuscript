@@ -265,12 +265,13 @@ static void collect_keys(const MsMap *m, const MsTypeDesc *kd, MsList *out) {
 
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
   kd = ms_map_key_desc(m, kd);
-  if (ms_map_has(m, kd, NULL, key) || ms_unwinding()) return;
-  MsrtScratch copy;
-  msrt_scratch_open(&copy, kd->size);
-  ms_slot_copy(kd, key, copy.ptr);
-  ms_map_insert(m, kd, NULL, copy.ptr, NULL);
-  msrt_scratch_close(&copy);
+  const MsMapLayout layout = ms_map_layout(kd, NULL);
+  const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
+  if (ms_unwinding() || probe.entry != MS_MAP_NO_ENTRY) return;
+  uint8_t *const entry = ms_table_next_entry(m, &layout);
+  ms_store64(entry, probe.hash);
+  ms_slot_copy(kd, key, entry + layout.key_offset);
+  ms_table_publish(m, probe.hash);
 }
 
 int64_t msrt_set_length(const MsMap *m, const MsTypeDesc *kd) {

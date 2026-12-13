@@ -15,7 +15,7 @@ import (
 // the port.
 fn join_host_port(url &Url) Bytes {
 	host := url.host.to_bytes()
-	var joined = if host.index_of_byte(58, 0) != null {
+	var joined = if host.index_of_byte(b':', 0) != null {
 		"[".to_bytes().concat(host).concat("]".to_bytes())
 	} else {
 		host
@@ -29,13 +29,13 @@ fn join_host_port(url &Url) Bytes {
 // Whether a path can follow `host`: without a host it has to be empty or start with
 // `/`.
 fn rooted_or_hosted(host, path &Bytes) Bool {
-	return not host.is_empty() or path.is_empty() or path.get(0).to_int() == 47
+	return not host.is_empty() or path.is_empty() or path.get(0) == b'/'
 }
 
 // Whether the host and port of a joined address, before any zone, hold none of the
 // bytes that would end or change a URL authority.
 fn valid_address(joined &Bytes) Bool {
-	address := joined.view(0, joined.index_of_byte(37, 0) or joined.length())
+	address := joined.view(0, joined.index_of_byte(b'%', 0) or joined.length())
 	for byte in " <>\"".view_bytes().values() {
 		if address.index_of_byte(byte, 0) != null { return false }
 	}
@@ -73,22 +73,24 @@ fn render_hierarchy(url &Url, joined, decoded &Bytes, var out &BytesBuilder) Voi
 	has_head := has_authority_head(url, joined, decoded)
 
 	if has_head {
-		out.append(47)
-		out.append(47)
+		out.append(b'/')
+		out.append(b'/')
 		out.append_bytes(escape(joined, EscapeMode.Host))
 	}
 
 	path := written_path(url.path.view_bytes(), decoded)
-	if not path.is_empty() and path.get(0).to_int() != 47 and not joined.is_empty() {
-		out.append(47)
+	if not path.is_empty() and path.get(0) != b'/' and not joined.is_empty() {
+		out.append(b'/')
 	}
 
 	// A first segment with a colon would read as a scheme, so mark it relative.
-	segment := path.view(0, path.index_of_byte(47, 0) or path.length())
+	segment := path.view(0, path.index_of_byte(b'/', 0) or path.length())
 
-	if url.scheme.is_empty() and not has_head and segment.index_of_byte(58, 0) != null {
-		out.append(46)
-		out.append(47)
+	if url.scheme.is_empty() and not has_head and segment.index_of_byte(
+		b':', 0
+	) != null {
+		out.append(b'.')
+		out.append(b'/')
 	}
 
 	out.append_bytes(path)
@@ -99,7 +101,7 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 
 	if not url.scheme.is_empty() {
 		out.append_bytes(url.scheme.view_bytes())
-		out.append(58)
+		out.append(b':')
 	}
 
 	render_hierarchy(url, joined, decoded, out)
@@ -107,12 +109,12 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 	query := url.query
 
 	if query != null {
-		out.append(63)
+		out.append(b'?')
 		out.append_bytes(query.view_bytes())
 	}
 
 	if not url.fragment.is_empty() {
-		out.append(35)
+		out.append(b'#')
 		out.append_bytes(escape(url.fragment.view_bytes(), EscapeMode.Fragment))
 	}
 
@@ -223,7 +225,7 @@ type Segments {
 // The reference path made absolute against the base path.
 fn joined_path(base, reference &Bytes) Bytes {
 	if reference.is_empty() { return base.clone() }
-	if reference.get(0).to_int() == 47 { return reference.clone() }
+	if reference.get(0) == b'/' { return reference.clone() }
 
 	slash := last_index(base, 47)
 	var keep UInt = 0
@@ -238,7 +240,7 @@ fn dot_segments(full &Bytes) Segments {
 	var more = true
 
 	while more {
-		slash := full.index_of_byte(47, pos)
+		slash := full.index_of_byte(b'/', pos)
 		more = slash != null
 
 		seg_end := slash or full.length()

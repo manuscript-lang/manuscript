@@ -28,15 +28,12 @@ fn components_valid(raw &Bytes, len UInt) Bool {
 	var start UInt = 0
 
 	for i in 0..(len + 1) {
-		if i < len and raw.get(i).to_int() != 47 { continue }
+		if i < len and raw.get(i) != b'/' { continue }
 
 		part_len := i - start
 		if part_len == 0 { return false }
-		if part_len == 1 and raw.get(start).to_int() == 46 { return false }
-		if (
-			part_len == 2 and raw.get(start).to_int() == 46
-			and raw.get(start + 1).to_int() == 46
-		) {
+		if part_len == 1 and raw.get(start) == b'.' { return false }
+		if (part_len == 2 and raw.get(start) == b'.' and raw.get(start + 1) == b'.') {
 			return false
 		}
 
@@ -48,14 +45,11 @@ fn components_valid(raw &Bytes, len UInt) Bool {
 
 fn path_valid(raw &Bytes, directory Bool) Bool {
 	n := raw.length()
-	if (
-		n == 0 or not is_valid(raw) or has_bad_path_bytes(raw)
-		or raw.get(0).to_int() == 47
-	) {
+	if (n == 0 or not is_valid(raw) or has_bad_path_bytes(raw) or raw.get(0) == b'/') {
 		return false
 	}
 
-	slash := raw.get(n - 1).to_int() == 47
+	slash := raw.get(n - 1) == b'/'
 	var check_len UInt = n
 
 	if directory {
@@ -69,7 +63,7 @@ fn path_valid(raw &Bytes, directory Bool) Bool {
 
 fn clean_path_bytes(raw &Bytes, directory Bool) Bytes {
 	n := raw.length()
-	if directory and n > 0 and raw.get(n - 1).to_int() == 47 {
+	if directory and n > 0 and raw.get(n - 1) == b'/' {
 		return raw.view(0, n - 1).clone()
 	}
 
@@ -84,7 +78,7 @@ fn clean_path_string(raw &Bytes, directory Bool) String? {
 fn strip_dot_slash(raw &Bytes) Bytes {
 	var at UInt = 0
 	n := raw.length()
-	while at + 1 < n and raw.get(at).to_int() == 46 and raw.get(at + 1).to_int() == 47 {
+	while at + 1 < n and raw.get(at) == b'.' and raw.get(at + 1) == b'/' {
 		at += 2
 	}
 	if at == 0 { return raw.clone() }
@@ -93,7 +87,7 @@ fn strip_dot_slash(raw &Bytes) Bytes {
 }
 
 fn is_dot_bytes(raw &Bytes) Bool {
-	return raw.length() == 1 and raw.get(0).to_int() == 46
+	return raw.length() == 1 and raw.get(0) == b'.'
 }
 
 type ArchiveNames {
@@ -109,10 +103,10 @@ fn var ArchiveNames.add(key &String, directory Bool) Bool {
 
 // Whether a proper prefix of `key` before a slash names a file, not a directory.
 fn ArchiveNames.under_file(key &String) Bool {
-	kbytes := key.to_bytes()
+	kbytes := key.view_bytes()
 
 	for i in 0..kbytes.length() {
-		if kbytes.get(i).to_int() != 47 { continue }
+		if kbytes.get(i) != b'/' { continue }
 
 		dir_val := self.kinds.get(key.view(0, i))
 		if dir_val != null and not dir_val { return true }
