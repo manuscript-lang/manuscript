@@ -124,7 +124,7 @@ fn ArchiveNames.has_conflict() Bool {
 // The name of `entry` as stored: the cleaned path, with a trailing slash on
 // directories.
 fn member_name(entry &ArchiveEntry) Bytes {
-	cbytes := clean_path_bytes(entry.path.to_bytes(), entry.directory)
+	cbytes := clean_path_bytes(entry.path.view_bytes(), entry.directory)
 	var arch = BytesBuilder()
 	arch.reserve(cbytes.length() + 1)
 	arch.append_bytes(cbytes)
@@ -137,7 +137,7 @@ fn pack_check(entries &List[ArchiveEntry]) Void! {
 	var names = ArchiveNames(kinds: Map[String, Bool]())
 
 	for entry in entries {
-		raw := entry.path.to_bytes()
+		raw := entry.path.view_bytes()
 		dir := entry.directory
 		if not path_valid(raw, dir) or (dir and not entry.data.is_empty()) {
 			return error(invalid_input())

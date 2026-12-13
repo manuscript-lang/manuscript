@@ -262,7 +262,7 @@ fn http_scheme(scheme &Bytes) Bool {
 }
 
 fn origin_matches(origin &Bytes, host &String, tls Bool, allowed &List[String]) Bool {
-	sep := origin.index_of("://".to_bytes())
+	sep := origin.index_of("://".view_bytes())
 	if sep == null { return false }
 
 	scheme := origin.view(0, sep)

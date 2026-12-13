@@ -9,11 +9,11 @@
 
 #include "base/alloc.h"
 #include "base/clock.h"
+#include "base/cstr.h"
 #include "base/dir.h"
 #include "base/env.h"
 #include "base/file.h"
 #include "base/hash.h"
-#include "base/ostext.h"
 #include "base/path.h"
 #include "base/process.h"
 #include "base/sha256.h"
@@ -50,18 +50,18 @@ static size_t read_at(int fd, int64_t offset, uint8_t *buf, size_t cap) {
 }
 
 static int open_readonly(MsSpan path) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t req;
-  const int fd = uv_fs_open(NULL, &req, name.ptr, UV_FS_O_RDONLY, 0, NULL);
+  const int fd = uv_fs_open(NULL, &req, ms_stack_cstr_init(&name, path), UV_FS_O_RDONLY, 0, NULL);
   uv_fs_req_cleanup(&req);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   return fd;
 }
 
 static bool stat_info(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out, bool *is_dir_out) {
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t req;
-  const bool ok = uv_fs_stat(NULL, &req, name.ptr, NULL) == 0;
+  const bool ok = uv_fs_stat(NULL, &req, ms_stack_cstr_init(&name, path), NULL) == 0;
   if (ok) {
     if (size_out != NULL) *size_out = (uint64_t)req.statbuf.st_size;
     if (mtime_ns_out != NULL)
@@ -69,7 +69,7 @@ static bool stat_info(MsSpan path, uint64_t *size_out, int64_t *mtime_ns_out, bo
     if (is_dir_out != NULL) *is_dir_out = (req.statbuf.st_mode & S_IFMT) == S_IFDIR;
   }
   uv_fs_req_cleanup(&req);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
   return ok;
 }
 
@@ -81,11 +81,11 @@ static void touch_if_stale(MsSpan path, int64_t mtime_ns) {
   const int64_t now_ns = (int64_t)now.tv_sec * INT64_C(1000000000) + (int64_t)now.tv_nsec;
   if (mtime_ns <= now_ns && (uint64_t)now_ns - (uint64_t)mtime_ns < (uint64_t)TOUCH_INTERVAL_NS) return;
   const double sec = (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
-  MsOsText name = ms_os_text_new(path);
+  MsStackCStr name;
   uv_fs_t req;
-  (void)uv_fs_utime(NULL, &req, name.ptr, sec, sec, NULL);
+  (void)uv_fs_utime(NULL, &req, ms_stack_cstr_init(&name, path), sec, sec, NULL);
   uv_fs_req_cleanup(&req);
-  ms_os_text_free(&name);
+  ms_stack_cstr_free(&name);
 }
 
 static void hash_to_id(MsSpan data, uint8_t out[MS_CACHE_ID_LEN]) {

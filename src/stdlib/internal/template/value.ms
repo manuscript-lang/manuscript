@@ -139,7 +139,7 @@ fn leading(chars &Bytes, start, end UInt) Lead {
 // Validates a JSON number while locating its coefficient and exponent. Raw
 // NumberValue constructors need not have passed through the JSON parser.
 export fn exact_number(text &String) ExactNumber? {
-	chars := text.to_bytes()
+	chars := text.view_bytes()
 	n := chars.length()
 	scan := number_scan(chars, n, 0)
 	if not scan.ok or scan.end != n { return null }
@@ -147,7 +147,7 @@ export fn exact_number(text &String) ExactNumber? {
 	negative := chars.get(0) == b'-'
 	start UInt := if negative { 1 } else { 0 }
 	integer := digits_end(chars, n, start)
-	coefficient_end := chars.index_of_byte(101) or chars.index_of_byte(69) or n
+	coefficient_end := chars.index_of_byte(b'e') or chars.index_of_byte(b'E') or n
 	exponent := if coefficient_end == n {
 		"0"
 	} else {
@@ -155,8 +155,8 @@ export fn exact_number(text &String) ExactNumber? {
 	}
 	lead := leading(chars, start, coefficient_end)
 	return ExactNumber(
-		negative: negative and lead.first != coefficient_end, coefficient: chars,
-		first: lead.first, end: coefficient_end,
+		negative: negative and lead.first != coefficient_end,
+		coefficient: chars.clone(), first: lead.first, end: coefficient_end,
 		offset: ((integer - start).to_int() or 0) - (lead.zeros.to_int() or 0),
 		exponent: exponent
 	)

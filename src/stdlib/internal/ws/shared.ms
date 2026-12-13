@@ -314,14 +314,18 @@ export fn remember_write_fault(sh Ptr[WsShared], kind Int, msg &String) Void {
 	lock := lock_of(sh)
 	if lock == null { return }
 
-	msg_ptr := if kind == MS_STATUS_FAILED { alloc_c_bytes(msg.to_bytes()) } else { null }
+	msg_ptr := if kind == MS_STATUS_FAILED {
+		alloc_c_bytes(msg.view_bytes())
+	} else {
+		null
+	}
 	ms_ws_lock(lock)
 
 	var s = sh.read()
 	free_u8(s.write_err_ptr)
 	s.write_kind = kind
 	s.write_err_ptr = msg_ptr
-	s.write_err_len = if msg_ptr != null { msg.to_bytes().length() } else { 0 }
+	s.write_err_len = if msg_ptr != null { msg.length() } else { 0 }
 	drain_queue_nodes(s.head)
 	s.head = null
 	s.tail = null
@@ -334,14 +338,14 @@ export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
 	if lock == null { return }
 
 	sent := "websocket: close sent"
-	msg_ptr := alloc_c_bytes(sent.to_bytes())
+	msg_ptr := alloc_c_bytes(sent.view_bytes())
 	ms_ws_lock(lock)
 
 	var s = sh.read()
 	free_u8(s.write_err_ptr)
 	s.write_kind = MS_STATUS_FAILED
 	s.write_err_ptr = msg_ptr
-	s.write_err_len = if msg_ptr != null { sent.to_bytes().length() } else { 0 }
+	s.write_err_len = if msg_ptr != null { sent.length() } else { 0 }
 	ms_ws_unlock(lock)
 }
 

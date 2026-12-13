@@ -95,7 +95,7 @@ fn lower_bytes(data &Bytes) Bytes {
 		} else if scalar != null {
 			out.append_bytes(scalar.lower().chars()[0].to_bytes())
 		} else {
-			out.append_bytes("\u{FFFD}".to_bytes())
+			out.append_bytes("\u{FFFD}".view_bytes())
 			width = 1
 		}
 
