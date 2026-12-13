@@ -22,18 +22,22 @@ b0:
   br_if %2, b1(), b2() !0:12:11
 b1():
   forget %1 !0:12:11
+  %3: void = call @msrt_unwinding_pause () !0:12:11
+  %4: void = call @msrt_unwinding_resume () !0:12:11
   ret !0:12:11
 b2():
-  %3: int = leaf.len %1 !0:12:20
+  %5: int = leaf.len %1 !0:12:20
   drop %1 !0:12:20
-  %4: uint64 = conv %3 !0:12:20
-  %5: str = lit "\n" !0:12:20:1
-  %6: str = clone %5 !0:12:20:1
-  %7: void = call @print[UInt64] (%4, %6) !0:12:5
-  drop %6 !0:12:5
-  %8: bool = call @msrt_unwinding () !0:12:5
-  br_if %8, b3(), b4() !0:12:5
+  %6: uint64 = conv %5 !0:12:20
+  %7: str = lit "\n" !0:12:20:1
+  %8: str = clone %7 !0:12:20:1
+  %9: void = call @print[UInt64] (%6, %8) !0:12:5
+  drop %8 !0:12:5
+  %10: bool = call @msrt_unwinding () !0:12:5
+  br_if %10, b3(), b4() !0:12:5
 b3():
+  %11: void = call @msrt_unwinding_pause () !0:12:5
+  %12: void = call @msrt_unwinding_resume () !0:12:20
   ret !0:12:20
 b4():
   ret !0:12:5
@@ -91,8 +95,10 @@ b8():
   br_if %30, b9(), b10() !0:8:16
 b9():
   forget %29 !0:8:16
-  %31: bytes = undef !0:8:16
-  ret %31 !0:8:16
+  %31: void = call @msrt_unwinding_pause () !0:8:16
+  %32: void = call @msrt_unwinding_resume () !0:8:16
+  %33: bytes = undef !0:8:16
+  ret %33 !0:8:16
 b10():
   ret %29 !0:8:16
   name %0 "n" param 0
@@ -108,13 +114,17 @@ b0:
   br_if %5, b1(), b2() !1:130:36
 b1():
   forget %4 !1:130:36
+  %6: void = call @msrt_unwinding_pause () !1:130:36
+  %7: void = call @msrt_unwinding_resume () !1:130:36
   ret !1:130:36
 b2():
-  %6: void = call @msrt_io_write_stdout_end (%4, %1) !1:130:5
+  %8: void = call @msrt_io_write_stdout_end (%4, %1) !1:130:5
   drop %4 !1:130:5
-  %7: bool = call @msrt_unwinding () !1:130:5
-  br_if %7, b3(), b4() !1:130:5
+  %9: bool = call @msrt_unwinding () !1:130:5
+  br_if %9, b3(), b4() !1:130:5
 b3():
+  %10: void = call @msrt_unwinding_pause () !1:130:5
+  %11: void = call @msrt_unwinding_resume () !1:130:5
   ret !1:130:5
 b4():
   ret !1:130:5
