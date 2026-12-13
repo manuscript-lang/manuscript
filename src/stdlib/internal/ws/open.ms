@@ -202,19 +202,27 @@ export fn ws_server_upgrade(
 		return error(invalid_input())
 	}
 
-	outcome := ws_accept_request(
+	accepted := ws_accept_request(
 		upgrade_facts(exchange_addr, flags, options.headers), options.headers,
 		options.allowed_origins, options.subprotocols
 	)
 
-	if not outcome.ok {
-		serve_exchange_reject_upgrade(
-			exchange_addr, ws_rejected_response(outcome.status)
-		)
-		return error(Error(outcome.message, kind: "EIO"))
+	return match accepted {
+		Rejected(status, message) => {
+			serve_exchange_reject_upgrade(exchange_addr, ws_rejected_response(status))
+			error(Error(message, kind: "EIO"))
+		}
+		Accepted(subprotocol, response) => {
+			ws_server_attach(exchange_addr, ws_ref, options, subprotocol, response)
+		}
 	}
+}
 
-	conn := serve_exchange_hijack(exchange_addr, outcome.response)?
+fn ws_server_attach(
+	exchange_addr Int, ws_ref &WsExchangeRef, options &WsUpgradeOptions,
+	subprotocol String, response &Bytes
+) NativeWebSocket! {
+	conn := serve_exchange_hijack(exchange_addr, response)?
 	leftover := serve_exchange_take_leftover(exchange_addr)
 	sh := ws_shared_new(false)
 
@@ -225,8 +233,8 @@ export fn ws_server_upgrade(
 
 	ws_guard_attach(ws_ref, sh)
 	return ok(NativeWebSocket(
-		shared: sh, conn: conn, client: false, compress: outcome.compress,
-		max_message_bytes: options.max_message_bytes, subprotocol: outcome.subprotocol,
+		shared: sh, conn: conn, client: false, compress: false,
+		max_message_bytes: options.max_message_bytes, subprotocol: subprotocol,
 		leftover: leftover
 	))
 }
