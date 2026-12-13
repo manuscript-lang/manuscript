@@ -160,9 +160,6 @@ void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint
 /* ---- passes ---- */
 
 bool opt_unwind_sites(MirModule *m);
-bool opt_unwind_pairs(MirModule *m);
-bool opt_unwind_tails(MirModule *m);
-bool opt_unwind_thread(MirModule *m);
 bool opt_bytetake(MirModule *m);
 bool opt_strfuse(MirModule *m);
 bool opt_fuse(MirModule *m);
@@ -181,7 +178,6 @@ bool opt_splitview(MirModule *m);
 bool opt_probe(MirModule *m);
 bool opt_appendfast(MirModule *m);
 bool opt_exit_drops(MirModule *m);
-bool opt_fieldload(MirModule *m);
 bool opt_leafinline(MirModule *m);
 bool opt_strip_depth(MirModule *m);
 bool opt_remove_dead(MirModule *m);

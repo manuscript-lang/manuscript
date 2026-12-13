@@ -16,7 +16,7 @@ compiler/opt: base compiler/mir
 compiler/llvm: base abi
 compiler/emit: base abi compiler/mir compiler/mirdata compiler/llvm
 compiler/emit_cl: base abi compiler/mir compiler/mirdata
-compiler/link: base abi compiler/llvm
+compiler/link: base abi
 tooling: base abi compiler/syntax compiler/project compiler/check compiler/modcache compiler/own
 lsp: base abi compiler/syntax compiler/project compiler/check tooling
 driver: base abi compiler/syntax compiler/project compiler/check compiler/modcache compiler/lower compiler/mir compiler/mirdata compiler/mirpass compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link
