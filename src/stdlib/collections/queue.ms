@@ -1,3 +1,5 @@
+import Deque from "@std/collections/deque.ms"
+
 // A mutable first-in, first-out queue. Assigning it moves it; `.clone()` makes an
 // independent queue when its elements are Clonable. An omitted or `null` capacity
 // means the queue grows as needed and has no limit.
@@ -5,11 +7,9 @@ export type Queue[T] {
 	// Maximum number of items. Omitted or `null` means unbounded; a capacity of zero
 	// is always full.
 	capacity UInt?
-	// Pending values from `head`; `null` marks consumed slots. Internal state: use the
-	// operations, not this field.
-	items List[T?] = []
-	// Index in `items` of the oldest value. Internal state.
-	head UInt = 0
+	// The pending values, oldest first. Internal state: use the operations, not this
+	// field.
+	items Deque[T] = Deque[T]()
 }
 
 // Adds a value and returns true, or returns false when a bounded queue is full. A
@@ -19,53 +19,33 @@ fn var Queue[T].enqueue(value T) Bool {
 	if limit != null {
 		if self.length() >= limit { return false }
 	}
-
-	count := self.items.length()
-
-	if self.head > 0 and self.head * 2 >= count {
-		self.items = (self.head..count).map(index => self.items.replace(index, null))
-		self.head = 0
-	}
-
-	self.items.append(value)
+	self.items.push_back(value)
 	return true
 }
 
 // Removes and returns the oldest value, or `null` when empty.
 fn var Queue[T].dequeue() T? {
-	if self.head >= self.items.length() { return null }
-
-	value := self.items.replace(self.head, null)
-	self.head += 1
-
-	if self.head == self.items.length() {
-		self.items = []
-		self.head = 0
-	}
-
-	return value
+	return self.items.pop_front()
 }
 
 // Returns the oldest value without removing it, or `null` when the queue is empty.
 fn hold Queue[T].peek() &T? {
-	if self.head >= self.items.length() { return null }
-	return self.items[self.head]
+	return self.items.front()
 }
 
 // Reports whether `dequeue` and `peek` would return `null`.
 fn Queue[T].is_empty() Bool {
-	return self.head >= self.items.length()
+	return self.items.is_empty()
 }
 
 // Returns the number of values currently waiting in the queue.
 fn Queue[T].length() UInt {
-	return self.items.length() - self.head
+	return self.items.length()
 }
 
 // Returns the value `index` places after the oldest, or `null` when out of range.
 fn hold Queue[T].get(index UInt) &T? {
-	if index >= self.length() { return null }
-	return self.items[self.head + index]
+	return self.items.get(index)
 }
 
 // A waiting value and its enqueue sequence number.
