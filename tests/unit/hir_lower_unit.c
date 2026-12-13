@@ -323,5 +323,35 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 8: structural ==/!=, narrow shifts, String ordering, function values + indirect calls, scalar natives. */
+  run_hir_lower_case(
+      "type Pair {\n"
+      "  a Int\n"
+      "  b String\n"
+      "}\n"
+      "fn add_one(x Int) Int {\n"
+      "  return x + 1\n"
+      "}\n"
+      "fn apply(f fn(Int) Int, v Int) Int {\n"
+      "  return f(v)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  p1 := Pair(a: 1, b: \"x\")\n"
+      "  p2 := Pair(a: 1, b: \"x\")\n"
+      "  if p1 != p2 { return 1 }\n"
+      "  if not (\"a\" < \"b\") { return 2 }\n"
+      "  b8 UInt8 := 3\n"
+      "  s8 := b8 << 2\n"
+      "  var n = apply(add_one, s8.to_int())\n"
+      "  neg := -5\n"
+      "  n += neg.abs() + neg.sign() + n.compare(10)\n"
+      "  s := n.to_string() + true.to_string() + n.to_hex()\n"
+      "  f := 3.5\n"
+      "  if f.is_nan() or not f.is_finite() { return 3 }\n"
+      "  t := f.truncate_to_int() or 0\n"
+      "  return t + (s.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

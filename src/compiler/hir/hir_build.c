@@ -423,7 +423,8 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   if (callee_ref == NULL) callee_ref = ms_facts_ref(b->facts, callee_expr->id);
   const bool has_recv = base_callee->kind == MS_E_MEMBER && callee_ref != NULL &&
                         callee_ref->kind != MS_REF_MODULE && callee_ref->kind != MS_REF_CASE &&
-                        callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION;
+                        callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION &&
+                        callee_ref->kind != MS_REF_FIELD;
   const bool static_callee =
       call != NULL && (call->constructor || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_TYPE ||
                        call->callee.kind == MS_REF_CASE || call->callee.kind == MS_REF_NATIVE ||
