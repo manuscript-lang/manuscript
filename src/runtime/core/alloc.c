@@ -26,7 +26,7 @@ void ms_core_heap_stats(int64_t *used, int64_t *committed) {
   *committed = ms_heap_committed();
 }
 
-/* MS_HEAP_STATS=1: the live bytes at exit, as `allocated: <bytes>` on standard error (cmake/LeakCheck.cmake reads it).
+/* MS_HEAP_STATS=1: the live bytes at exit, as `allocated: <bytes>` on standard error (tools/e2e/cli.ms reads it).
  * The count starts before main so it covers every block the program makes. */
 static bool report_requested;
 __attribute__((constructor(101))) static void read_heap_report_request(void) {

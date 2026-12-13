@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packs the agent skill into manuscript-skill.tar.gz and its checksum. Needs no compiler.
 #
-#   sh cmake/toolchain/package-skill.sh <output-directory>
+#   sh toolchain/package-skill.sh <output-directory>
 #
 # The archive holds one folder, `manuscript/`, copied from extensions/agent-skill and
 # stamped with the version in .msversion. Every release attaches it under the same file name, so

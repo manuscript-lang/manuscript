@@ -129,5 +129,5 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          sh cmake/toolchain/package-skill.sh skill-dist
+          sh toolchain/package-skill.sh skill-dist
           gh release upload "$RELEASE_TAG" skill-dist/manuscript-skill.tar.gz skill-dist/manuscript-skill.tar.gz.sha256 --clobber

@@ -17,7 +17,7 @@ runs:
         path: .artifacts/apt
         key: apt-${{ runner.arch }}-${{ hashFiles('.github/actions/toolchain/action.yml') }}
     # Homebrew no longer builds bottles for Intel macOS, so `ccache` and `lld` there pull in 25 formulae (cmake, llvm, ...)
-    # that build from source and outlast the job timeout. ms links with the pinned lld it downloads (cmake/toolchain/
+    # that build from source and outlast the job timeout. ms links with the pinned lld it downloads (toolchain/
     # lld.lock) and ccache only speeds the build up, so Intel installs just ninja; Apple silicon has bottles for all three.
     - if: runner.os == 'macOS'
       shell: bash
@@ -35,17 +35,13 @@ runs:
         # apt wrote the archives as root; the cache action's tar runs as the runner user.
         sudo chown -R "$(id -u):$(id -g)" .artifacts/apt
         rm -f .artifacts/apt/lock
-    # The pinned LLVM library (cmake/toolchain/llvm-lib.lock): ms compiles through it in-process and exports MS_LLVM to the
-    # steps after it. A runner then needs no system LLVM, only lld. Windows takes LLVM from its MSYS2 packages.
-    - if: runner.os != 'Windows'
-      shell: bash
-      run: |
-        cmake "-DROOT=$PWD" "-DARCH=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}" -DKIND=llvm -P cmake/FetchBundle.cmake
-    # The pinned Cranelift library (cmake/toolchain/cranelift-lib.lock): Debug builds generate code through it and
-    # the step exports MS_CRANELIFT to the steps after it.
+    # The pinned LLVM and Cranelift shared libraries (toolchain/{llvm,cranelift}-lib.lock):
+    # ms loads them in-process and FetchBundle.cmake exports MS_LLVM and MS_CRANELIFT to later steps.
     - shell: bash
       run: |
-        cmake "-DROOT=$PWD" "-DARCH=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}" -DKIND=cranelift -P cmake/FetchBundle.cmake
+        for kind in llvm cranelift; do
+          cmake "-DROOT=$PWD" "-DARCH=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}" -DKIND="$kind" -P cmake/FetchBundle.cmake
+        done
     # Windows builds the mingw-w64 ABI (what ms links programs with) inside MSYS2, which brings the perl and make
     # pair OpenSSL's Configure needs.
     - if: runner.os == 'Windows'

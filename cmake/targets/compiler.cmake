@@ -1,32 +1,18 @@
-ms_library(ms_mir compiler/mir
-  SOURCES
-    mir_cells.c mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c
-    mir_builder.c mir_layout.c mir_module.c
-  LINK ms_base)
+# L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mirdata compiler/mirdata
-  SOURCES mir_data.c mir_cgu.c
-  LINK ms_mir ms_base)
+ms_library(ms_mir compiler/mir SOURCES mir_cells.c mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
+ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
+ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c LINK ms_base)
 
-ms_library(ms_mirpass compiler/mirpass
-  SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c
-  LINK ms_mirdata ms_mir ms_base)
-
-ms_library(ms_syntax compiler/syntax
-  SOURCES
-    lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c
-  LINK ms_base)
-
-# The bundled standard library is generated from src/stdlib/ at build time.
+# Embedded standard library and lazy body index (generated from src/stdlib/*.ms).
 set(std_embedded ${MS_GEN}/std_embedded.c)
 file(GLOB_RECURSE std_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stdlib/*.ms)
 add_custom_command(
   OUTPUT ${std_embedded} ${std_embedded}.list
-  COMMAND ${CMAKE_COMMAND} -DSTDLIB_DIR=${CMAKE_SOURCE_DIR}/src/stdlib -DOUTPUT=${std_embedded}
-          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedStdlib.cmake
+  COMMAND ${CMAKE_COMMAND} -DSTDLIB_DIR=${CMAKE_SOURCE_DIR}/src/stdlib -DOUTPUT=${std_embedded} -P ${CMAKE_SOURCE_DIR}/cmake/EmbedStdlib.cmake
   DEPENDS ${std_files} ${CMAKE_SOURCE_DIR}/cmake/EmbedStdlib.cmake
   COMMENT "Embedding src/stdlib/*.ms")
-# Where each bundled function body sits, found by the real parser and checked against a whole parse (lazy parsing).
 ms_executable(std_index_gen compiler/syntax SOURCES std_index_gen.c LINK ms_syntax ms_base)
 set(std_bodies ${MS_GEN}/std_bodies.c)
 add_custom_command(
@@ -34,74 +20,97 @@ add_custom_command(
   COMMAND std_index_gen ${CMAKE_SOURCE_DIR}/src/stdlib ${std_embedded}.list ${std_bodies}
   DEPENDS std_index_gen ${std_embedded}.list
   COMMENT "Indexing bundled function bodies")
-ms_library(ms_project compiler/project
-  SOURCES
-    lint_config.c load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies}
-  LINK ms_syntax ms_base)
+ms_library(ms_project compiler/project SOURCES lint_config.c load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
-ms_library(ms_llvm compiler/llvm
-  SOURCES
-    llvm_inproc.c
-  LINK ms_base)
+ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
+ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_vec.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c LINK ms_mirdata ms_mir ms_llvm ms_base)
+ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_vec.c cl_call.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_link compiler/link SOURCES link.c link_hosts.c LINK ms_base)
 
-# The two shims ms1 (tools/ms1) links: their archives stay where its scripts look for them.
-ms_library(ms_llvm_shim compiler/llvm
-  SOURCES
-    llvm_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/llvm_shim.c
-  LINK ms_base)
-
-ms_library(ms_emit compiler/emit
-  SOURCES
-    emit.c emit_func.c emit_ops.c emit_vec.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c
-  LINK ms_mirdata ms_mir ms_llvm ms_base)
-
-ms_library(ms_emit_cl compiler/emit_cl
-  SOURCES
-    cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_vec.c cl_call.c
-  LINK ms_mirdata ms_mir ms_base)
-
-ms_library(ms_cranelift_shim compiler/emit_cl
-  SOURCES
-    cranelift_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/cranelift_shim.c
-  LINK ms_base)
-
-ms_library(ms_link compiler/link
-  SOURCES
-    link.c link_hosts.c
-  LINK ms_base)
+# Shims linked by the experimental self-hosted compiler (tools/ms1).
+ms_library(ms_llvm_shim compiler/llvm SOURCES llvm_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/llvm_shim.c LINK ms_base)
+ms_library(ms_cranelift_shim compiler/emit_cl SOURCES cranelift_inproc.c ${CMAKE_SOURCE_DIR}/tools/ms1/shim/cranelift_shim.c LINK ms_base)
 
 ms_library(ms_check compiler/check
   SOURCES
-    check.c declare.c
-    imports.c resolve.c methods.c implements.c types.c
-    bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c
-    diagnose.c externs.c
+    check.c declare.c imports.c resolve.c methods.c implements.c types.c
+    bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c diagnose.c externs.c
   LINK ms_base ms_syntax ms_project)
-
-ms_library(ms_modcache compiler/modcache
-  SOURCES mod_cache.c mod_codec.c
-  LINK ms_base ms_syntax ms_project ms_check)
-
-ms_library(ms_own compiler/own
+ms_library(ms_modcache compiler/modcache SOURCES mod_cache.c mod_codec.c LINK ms_base ms_syntax ms_project ms_check)
+ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check ms_modcache)
+ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfuse.c LINK ms_mir ms_base m)
+ms_library(ms_lower compiler/lower
   SOURCES
-    borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
-  LINK ms_base ms_syntax ms_project ms_check ms_modcache)
+    lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c
+    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c lower_file.c
+  LINK ms_base ms_syntax ms_check ms_own ms_mir)
 
-ms_library(ms_opt compiler/opt
-  SOURCES
-    opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfuse.c
-  LINK ms_mir ms_base m)
-
+# Compiler unit tests.
 ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_leafinline COMMAND opt_leafinline_unit)
-
 ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_c_abi_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
-ms_library(ms_lower compiler/lower
+# Tooling and LSP.
+ms_library(ms_tooling tooling
   SOURCES
-    lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c
-    lower_for.c lower_close.c
-    lower_list.c lower_closure.c
-    lower_file.c
-  LINK ms_base ms_syntax ms_check ms_own ms_mir)
+    lint_rules.c lint.c lint_metrics.c lint_defaults.c lint_returns.c lint_bytes.c lint_settings.c lint_text.c
+    lint_effects.c lint_imports.c lint_unreachable.c lint_matches.c lint_syntax.c lint_calls.c lint_banned.c
+    lint_idioms.c lint_promises.c lint_recursion.c lint_terse.c lint_terse_stmts.c inspect.c doc_comment.c
+    decl_header.c guide.c guide_pages.c search_text.c occurrence.c json_value.c findings.c snippet.c checked_input.c
+    format.c format_layout.c format_passes.c partial.c effects_reach.c diag_json.c
+  LINK ms_base ms_syntax ms_project ms_check ms_modcache ms_own)
+target_compile_definitions(ms_tooling PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
+ms_executable(findings_unit tooling SOURCES findings_unit.c LINK ms_tooling)
+add_test(NAME findings_unit COMMAND findings_unit)
+
+ms_library(ms_lsp lsp
+  SOURCES
+    lsp_actions.c lsp_analysis.c lsp_command.c lsp_completion.c lsp_completion_imports.c lsp_frame.c lsp_input.c
+    lsp_nav.c lsp_nav_fallback.c lsp_semantic.c lsp_signature.c lsp_supervisor.c lsp_symbols.c lsp_sync.c lsp_text.c
+    lsp_uri.c lsp_workspace.c
+  LINK ms_base ms_syntax ms_project ms_check ms_own ms_tooling)
+target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
+
+# Driver and `ms` CLI.
+ms_library(ms_driver driver SOURCES cache_keys.c units.c backend.c pipeline.c
+  LINK ms_base ms_project ms_check ms_modcache ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+ms_executable(ms cli
+  SOURCES
+    command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c fault_record.c main.c
+    check_command.c check_all_command.c fmt_command.c check_fix.c check_selection.c display.c files.c fmt_targets.c
+    fmt_labels.c init_command.c invocation.c invocation_rules.c build_type.c build_command.c run_command.c
+    test_command.c test_document.c bench_command.c test_records.c test_run.c clock.c package_cache.c manifest_edit.c
+    package_commands.c package_fetch.c package_solve.c package_git.c package_validate.c help_command.c help_text.c
+    clean_command.c
+  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
+target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
+
+set(MS_MINGW_DIR "" CACHE PATH "llvm-mingw root for Windows links (default: the compiler's own prefix)")
+include(MsRuntimePackage)
+ms_add_musl_runtime()
+ms_package_runtime(ms ms_runtime)
+target_include_directories(ms_driver PRIVATE "${CMAKE_BINARY_DIR}/generated")
+ms_collect_archives(ms_runtime ms_runtime_archives)
+list(FILTER ms_runtime_archives INCLUDE REGEX "^ms_")
+add_custom_target(stats-runtime DEPENDS ${ms_runtime_archives})
+
+# L0 linter and C format check/fix targets.
+ms_executable(ms_lint lint SOURCES main.c rules.c layers.c repo.c text.c natives.c)
+add_custom_target(lint
+  COMMAND ${CMAKE_COMMAND} "-DMS_LINT=$<TARGET_FILE:ms_lint>" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+    "-DLIST_FILE=${CMAKE_BINARY_DIR}/lint-files.txt" -P "${CMAKE_SOURCE_DIR}/cmake/RunLint.cmake"
+  DEPENDS ms_lint USES_TERMINAL COMMENT "Running ms_lint")
+
+set(MS_FORMAT_DIRS runtime,base,abi)
+find_program(MS_CLANG_FORMAT NAMES clang-format-18 clang-format)
+foreach(fix OFF ON)
+  set(target format-check)
+  if(fix)
+    set(target format)
+  endif()
+  add_custom_target(${target}
+    COMMAND ${CMAKE_COMMAND} "-DCLANG_FORMAT=${MS_CLANG_FORMAT}" "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+      "-DDIRS=${MS_FORMAT_DIRS}" "-DFIX=${fix}" -P "${CMAKE_SOURCE_DIR}/cmake/FormatCheck.cmake"
+    USES_TERMINAL COMMENT "Formatting C (FIX=${fix})")
+endforeach()

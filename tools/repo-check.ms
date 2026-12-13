@@ -24,7 +24,7 @@ import (
 	args, working_directory from "@std/os/process.ms",
 	system_info from "@std/os/system.ms",
 
-	capture, env, file_sha256, note, run_program, tool_ms from "./lib.ms",
+	capture, file_sha256, note, run_program, tool_git, tool_ms from "./lib.ms",
 	stdlib_issues from "./stdlib-rules.ms",
 )
 
@@ -61,7 +61,7 @@ fn unlinted(path &String) Bool {
 fn repository_files() List[String] {
 	var files = List[String]()
 	listing := capture(
-		env("GIT", "git"),
+		tool_git(),
 		["ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate"]
 	)
 

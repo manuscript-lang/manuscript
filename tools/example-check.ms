@@ -24,7 +24,7 @@ import (
 	RunOptions, args, run, working_directory from "@std/os/process.ms",
 	seconds from "@std/time.ms",
 
-	capture, env, tool_ms from "./lib.ms",
+	capture, tool_git, tool_ms from "./lib.ms",
 )
 
 type Marker {
@@ -370,7 +370,7 @@ fn files_to_scan() List[String] {
 	var files = args().map(f => f.clone())
 	if not files.is_empty() { return files }
 
-	listing := capture(env("GIT", "git"), ["ls-files"])
+	listing := capture(tool_git(), ["ls-files"])
 	return listing.split("\n").map(line => line.trim().clone()).filter(
 		line => scanned(line)
 	)

@@ -110,7 +110,7 @@ export fn works(program &String, arguments &List[String]) Bool {
 
 // The SHA-256 of the file at `path` as lowercase hex.
 export fn file_sha256(path &String) String {
-	data := read_file(path).wait().get()
+	data := read_file(path, max_bytes: 134217728).wait().get()
 	return hex_encode(HashAlgorithm.Sha256.digest(data))
 }
 
@@ -199,6 +199,21 @@ export fn tool_ms(root &String) String {
 	if named.starts_with("/") or named.contains(":") { return named }
 
 	return f"{root}/{named}{exe()}"
+}
+
+// `git` for repository tools: `GIT` env var if set, else Git for Windows on Windows
+// (the MSYS2 shell PATH omits it), else `git`.
+export fn tool_git() String {
+	named := env("GIT", "")
+	if named != "" { return named }
+
+	if host() == "windows" {
+		pf := env("ProgramFiles", "C:\\Program Files")
+		win_git := f"{pf}\\Git\\cmd\\git.exe"
+		if works(win_git, ["--version"]) { return win_git }
+	}
+
+	return "git"
 }
 
 // A language-server message: its `Content-Length` header, a blank line, then `body`.

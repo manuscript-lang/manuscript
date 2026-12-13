@@ -26,7 +26,7 @@
 import (
 	set_env from "@std/os/env.ms",
 	read_file, write_file from "@std/os/fs.ms",
-	args, run, working_directory from "@std/os/process.ms",
+	RunOptions, args, run, working_directory from "@std/os/process.ms",
 
 	env, note, run_program, tool_ms from "./lib.ms",
 	build_ms1 from "./selfhost.ms",
@@ -99,17 +99,14 @@ fn command_failures(ms, ms1 &String) List[String] {
 
 // Whether ms1 passes C structs by value as C does, with both backends: the
 // tests/checks/c-abi program against its C file, as `c_abi_run` checks the C ms.
-fn c_abi_passes(root, ms1 &String) Bool {
-	status := run_program(
-		"cmake",
-		[
-			f"-DMS_C={ms1}", f"-DCC={env("CC", "cc")}",
-			f"-DSOURCE={root}/tests/checks/c-abi",
-			f"-DWORK={root}/.artifacts/selfhost/c-abi", "-P",
-			f"{root}/cmake/CAbiRun.cmake"
-		],
-	)
-	return status == 0
+fn c_abi_passes(root, ms, ms1 &String) Bool {
+	r := run(
+		ms, ["run", f"{root}/tools/e2e-check.ms", "--", "--case", "c_abi_run"],
+		RunOptions(cwd: root.clone(), env: {"MS": ms1.clone()})
+	).wait()
+	if r.is_error() { return false }
+
+	return r.get().exit_code == 0
 }
 
 fn main() Int {
@@ -118,7 +115,7 @@ fn main() Int {
 	ms1 := build_ms1(root)
 	if ms1.is_empty() { return 1 }
 
-	if not c_abi_passes(root, ms1) {
+	if not c_abi_passes(root, ms, ms1) {
 		note("ms1 passes C structs differently from C: see tests/checks/c-abi")
 		return 1
 	}
