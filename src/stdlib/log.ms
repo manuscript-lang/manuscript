@@ -68,12 +68,13 @@ fn now_ms() Int {
 	return now.seconds * 1000 + now.nanos / 1000000
 }
 
+fn bad_data(cause &Error) Error {
+	return Error("logging: invalid data", kind: "EBADMSG")
+}
+
 // Encodes `fields` as JSON text. Anything `stringify` rejects is `EBADMSG`.
 fn encode_fields[F Data](fields &F) String! {
-	text := stringify(fields)
-	if text.is_error() { return error(Error("logging: invalid data", kind: "EBADMSG")) }
-
-	return ok(text.get())
+	return stringify(fields).map_error(bad_data)
 }
 
 // The context of a child: the parent's object members with the child's added, or the
@@ -83,25 +84,17 @@ fn merge_context(child String, parent &String?) String! {
 	base := parent.clone() or ""
 	if base == "" { return ok(child) }
 
-	left := parse(base)
-	right := parse(child)
-	if left.is_error() or right.is_error() {
-		return error(Error("logging: invalid data", kind: "EBADMSG"))
-	}
-
-	members := left.get().as_map()
-	added := right.get().as_map()
+	left := parse(base).map_error(bad_data)?
+	right := parse(child).map_error(bad_data)?
+	members := left.as_map()
+	added := right.as_map()
 	if (members == null) or (added == null) { return ok(child) }
 
 	var merged = (members).clone()
 	for entry in added {
 		merged.add(entry.key.clone(), entry.value.clone())
 	}
-
-	text := stringify(JsonValue.ObjectValue(merged))
-	if text.is_error() { return error(Error("logging: invalid data", kind: "EBADMSG")) }
-
-	return ok(text.get())
+	return stringify(JsonValue.ObjectValue(merged)).map_error(bad_data)
 }
 
 fn encode_error(cause &Error) Error {

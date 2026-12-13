@@ -578,17 +578,8 @@ fn first_nonempty(items &List[String]) String {
 
 // The nonempty parts joined by `/`.
 fn join_nonempty(items &List[String]) String {
-	var has_empty = false
-
-	for part in items {
-		if part.is_empty() {
-			has_empty = true
-			break
-		}
-	}
-
 	// Without empty parts the joined text is one exact-size allocation.
-	if not has_empty { return items.join("/") }
+	if not items.any(part => part.is_empty()) { return items.join("/") }
 
 	var out = ""
 	var count = 0

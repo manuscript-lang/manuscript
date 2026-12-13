@@ -89,7 +89,7 @@ fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 	return true
 }
 
-fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
+fn pop_decoded(box_ptr Ptr[ServeEx], max UInt?) Bytes {
 	var box = box_ptr.read()
 	slots := box.slots
 	if slots == null { return Bytes() }
@@ -99,7 +99,7 @@ fn pop_decoded(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes {
 
 	dlen := decoded.length()
 	avail := dlen - box.decoded_pos
-	take := if has_max and max < avail { max } else { avail }
+	take := avail.min(max or avail)
 	out := if take > 0 {
 		decoded.view(box.decoded_pos, box.decoded_pos + take).clone()
 	} else {
@@ -142,12 +142,10 @@ enum H1Poll {
 	Finished
 }
 
-fn poll_h1_body(
-	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], has_max Bool, max UInt
-) H1Poll {
+fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], max UInt?) H1Poll {
 	box := box_ptr.read()
 	if has_decoded(box, slots) {
-		return H1Poll.Data(pop_decoded(box_ptr, has_max, max))
+		return H1Poll.Data(pop_decoded(box_ptr, max))
 	}
 
 	return if body_is_finished(box, slots) { H1Poll.Finished } else { H1Poll.Pending }
@@ -194,18 +192,18 @@ fn poll_bytes(poll H1Poll) Bytes? {
 	}
 }
 
-export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
+export fn read_h1_body(box_ptr Ptr[ServeEx], max UInt?) Bytes?! {
 	send_100_continue(box_ptr)?
 
 	while true {
 		slots := box_ptr.read().slots
 		if slots == null { return ok(null) }
 
-		before := poll_h1_body(box_ptr, slots, has_max, max)
+		before := poll_h1_body(box_ptr, slots, max)
 		if not is_pending(before) { return ok(poll_bytes(before)) }
 		if not feed_h1_input(box_ptr) { return error(feed_error(box_ptr)) }
 
-		after := poll_h1_body(box_ptr, slots, has_max, max)
+		after := poll_h1_body(box_ptr, slots, max)
 		if not is_pending(after) { return ok(poll_bytes(after)) }
 		if not fill_h1_body(box_ptr, slots)? { return ok(null) }
 	}

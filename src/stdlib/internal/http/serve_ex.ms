@@ -315,11 +315,11 @@ export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 		return error(resource_closed())
 	}
 	if box.is_h2 != 0 {
-		return read_h2_body(box_ptr, max_bytes != null, max_bytes or 0)
+		return read_h2_body(box_ptr, max_bytes)
 	}
 	if has_no_body(box) { return ok(null) }
 
-	return read_h1_body(box_ptr, max_bytes != null, max_bytes or 0)
+	return read_h1_body(box_ptr, max_bytes)
 }
 
 // The header limit of the exchange; a negative value means no limit.

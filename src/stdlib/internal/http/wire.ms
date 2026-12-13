@@ -581,7 +581,7 @@ fn has_control_byte(hold data &Bytes, off, end UInt) Bool {
 }
 
 // The index of the byte ending the authority: `/`, `?`, `#`, or `end`.
-fn authority_end(hold data &Bytes, from, end UInt) UInt {
+export fn authority_end(hold data &Bytes, from, end UInt) UInt {
 	var i = from
 	while i < end and data[i] != b'/' and data[i] != b'?' and data[i] != b'#' {
 		i += 1

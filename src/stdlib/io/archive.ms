@@ -332,10 +332,7 @@ fn pax_size(data &Bytes) UInt? {
 }
 
 fn tar_is_zero(block &Bytes) Bool {
-	for byte in block.values() {
-		if byte != 0 { return false }
-	}
-	return true
+	return block.values().all(byte => byte == 0)
 }
 
 // What a tar header's type flag makes of it: `x` (PAX) and `g`, `L`, `K` carry data for

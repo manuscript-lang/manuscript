@@ -339,13 +339,12 @@ fn park_h2(token UInt64, deadline Int) Void! {
 // Reads the next request bytes of the stream, at most `max`, and gives the window back
 // to the peer.
 fn pop_h2_chunk(
-	box_ptr Ptr[srv.ServeEx], sp Ptr[srv.H2Stream], ng Ptr[H2Session], has_max Bool,
-	max UInt
+	box_ptr Ptr[srv.ServeEx], sp Ptr[srv.H2Stream], ng Ptr[H2Session], max UInt?
 ) Bytes! {
 	var box = box_ptr.read()
 	s := sp.read()
 	avail := h2_inbox_len(ng, s.stream_id)
-	take := if has_max and max < avail { max } else { avail }
+	take := avail.min(max or avail)
 	max_body := box.max_body.to_uint64()
 
 	if max_body != null {
@@ -375,7 +374,7 @@ fn stream_session(s &srv.H2Stream) Ptr[H2Session]? {
 	return cptr.read().ng
 }
 
-export fn read_h2_body(box_ptr Ptr[srv.ServeEx], has_max Bool, max UInt) Bytes?! {
+export fn read_h2_body(box_ptr Ptr[srv.ServeEx], max UInt?) Bytes?! {
 	box := box_ptr.read()
 	sp := box.h2_stream
 	if sp == null { return error(resource_closed()) }
@@ -385,7 +384,7 @@ export fn read_h2_body(box_ptr Ptr[srv.ServeEx], has_max Bool, max UInt) Bytes?!
 		ng := stream_session(s)
 
 		if ng != null and h2_inbox_len(ng, s.stream_id) > 0 {
-			chunk := pop_h2_chunk(box_ptr, sp, ng, has_max, max)?
+			chunk := pop_h2_chunk(box_ptr, sp, ng, max)?
 			return ok(chunk)
 		}
 
