@@ -50,21 +50,22 @@ fn is_zero(v UInt?) Bool {
 	return v != null and v == 0
 }
 
-// The nanoseconds of an optional duration: -1 when absent, -2 when below `floor`.
-fn duration_ns(d &Duration?, floor Int) Int {
+// Whether a duration is set and shorter than `floor` nanoseconds.
+fn below(d &Duration?, floor Int) Bool {
+	return d != null and d.nanos < floor
+}
+
+// The nanoseconds the runtime takes for an optional duration: -1 when absent.
+fn duration_ns(d &Duration?) Int {
 	if d == null { return -1 }
-
-	ns := d.nanos
-	if ns < floor { return -2 }
-
-	return ns
+	return d.nanos
 }
 
 fn check_config(config &ServeConfig) Void! {
 	if is_zero(config.max_requests) or is_zero(config.max_header_bytes) {
 		return error(invalid_input())
 	}
-	if duration_ns(config.timeout, 1) == -2 or duration_ns(config.grace, 0) == -2 {
+	if below(config.timeout, 1) or below(config.grace, 0) {
 		return error(invalid_input())
 	}
 }
@@ -95,7 +96,7 @@ export fn http_serving_new(
 	return msstd_serve_rt_new(
 		listener, config.max_requests or NO_POS, config.max_body_bytes or NO_POS,
 		config.max_response_bytes or NO_POS,
-		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout, 1),
-		duration_ns(config.grace, 0), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
+		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout),
+		duration_ns(config.grace), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
 	)
 }

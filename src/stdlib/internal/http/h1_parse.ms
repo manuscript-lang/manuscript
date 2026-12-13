@@ -26,8 +26,27 @@ TOO_LARGE := "request header fields too large"
 METHODS List[String] := [
 	"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"
 ]
-KIND_NAMES List[String] := [
-	"Host", "Connection", "Expect", "Upgrade", "Content-Length", "Transfer-Encoding"
+
+// The request headers the parser tracks.
+enum Tracked {
+	Host
+	Connection
+	Expect
+	Upgrade
+	ContentLength
+	TransferEncoding
+}
+
+type TrackedName {
+	name String
+	kind Tracked
+}
+
+TRACKED_HEADERS List[TrackedName] := [
+	TrackedName("Host", Tracked.Host), TrackedName("Connection", Tracked.Connection),
+	TrackedName("Expect", Tracked.Expect), TrackedName("Upgrade", Tracked.Upgrade),
+	TrackedName("Content-Length", Tracked.ContentLength),
+	TrackedName("Transfer-Encoding", Tracked.TransferEncoding)
 ]
 
 export type H1ParseRawResult {
@@ -148,21 +167,16 @@ fn skip_printable(hold raw &Bytes, from UInt) UInt {
 	return i
 }
 
-// Which headers the parser tracks: 1 Host, 2 Connection, 3 Expect, 4 Upgrade,
-// 5 Content-Length, 6 Transfer-Encoding, else 0.
-fn header_kind(hold raw &Bytes, pos, nlen UInt) Int {
-	var k UInt = 0
-
-	while k < KIND_NAMES.length() {
-		n := KIND_NAMES[k].view_bytes()
+// Which tracked header the name is, or null.
+fn header_kind(hold raw &Bytes, pos, nlen UInt) Tracked? {
+	for entry in TRACKED_HEADERS {
+		n := entry.name.view_bytes()
 		if n.length() == nlen and header_eq_ci_range(raw, pos, nlen, n) {
-			return (k + 1).to_int() or 0
+			return entry.kind
 		}
-
-		k += 1
 	}
 
-	return 0
+	return null
 }
 
 // Whether the comma or space separated list at `bv[off..off+len]` has `target` as a
@@ -206,16 +220,22 @@ fn note_connection(hold raw &Bytes, vpos, vlen UInt, var res &H1ParseRawResult) 
 	if has_token_ci(raw, vpos, vlen, "upgrade") { res.has_upgrade = true }
 }
 
-// Records what the header `kind` (see `header_kind`) with this value implies.
-fn note_header(hold raw &Bytes, kind Int, vpos, vlen UInt, var res &H1ParseRawResult) Void {
-	if kind == 1 { note_host(vpos, vlen, res) }
-	if kind == 2 { note_connection(raw, vpos, vlen, res) }
-	if kind == 3 and header_eq_ci_range(raw, vpos, vlen, "100-continue".view_bytes()) {
-		res.expect_continue = true
+// Records what the tracked header `kind` with this value implies.
+fn note_header(
+	hold raw &Bytes, kind Tracked, vpos, vlen UInt, var res &H1ParseRawResult
+) Void {
+	match kind {
+		Host => note_host(vpos, vlen, res)
+		Connection => note_connection(raw, vpos, vlen, res)
+		Expect => {
+			if header_eq_ci_range(raw, vpos, vlen, "100-continue".view_bytes()) {
+				res.expect_continue = true
+			}
+		}
+		Upgrade => res.has_upgrade = true
+		ContentLength => res.has_cl = true
+		TransferEncoding => res.has_te = true
 	}
-	if kind == 4 { res.has_upgrade = true }
-	if kind == 5 { res.has_cl = true }
-	if kind == 6 { res.has_te = true }
 }
 
 fn set_request_line(
@@ -427,7 +447,9 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 	if self.high and raw.view(vpos, vend).decode_utf8() == null {
 		self.valid_text = false
 	}
-	note_header(raw, header_kind(raw, self.pos, nlen), vpos, vend - vpos, self.res)
+
+	kind := header_kind(raw, self.pos, nlen)
+	if kind != null { note_header(raw, kind, vpos, vend - vpos, self.res) }
 	self.pos = lnl + 1
 }
 

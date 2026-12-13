@@ -12,7 +12,7 @@ import (
 	MS_STATUS_LIMIT_EXCEEDED, MS_STATUS_OK from "@std/internal/abi/status.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
-	JsonDoc, doc_child, doc_key, empty_doc,
+	JsonDoc, Why, doc_child, doc_key, empty_doc,
 	scan_into_doc from "@std/internal/json/doc.ms",
 	* as jffi from "@std/internal/json/ffi.ms",
 	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, jr_desc_valid, jr_zero, sh_cptr, sh_i64,
@@ -105,7 +105,7 @@ fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
 }
 
 fn misfit(var dc &Dec, sp &Shape, id UInt) Bool {
-	return mismatch(dc.doc, id, jffi.WHY_TYPE, type_name(dc.table, sp.kind, sp.name))
+	return mismatch(dc.doc, id, Why.Type(type_name(dc.table, sp.kind, sp.name)))
 }
 
 fn find_member(
@@ -354,7 +354,7 @@ fn fill_key(var dc &Dec, mc &MapCtx, kn &String) Bool {
 
 fn map_misfit(var dc &Dec, mc &MapCtx) Bool {
 	return mismatch(
-		dc.doc, mc.id, jffi.WHY_TYPE, type_name(dc.table, jshape.SH_MAP, mc.name)
+		dc.doc, mc.id, Why.Type(type_name(dc.table, jshape.SH_MAP, mc.name))
 	)
 }
 
@@ -461,7 +461,7 @@ fn check_unknown_fields(var dc &Dec, fl &Fields) Bool {
 	while i < obj_cnt {
 		name := doc_key(dc.doc, fl.id, i)
 		if find_member(dc.table, fl.first, fl.cnt, name, dc.mem) == null {
-			return mismatch(dc.doc, fl.id, jffi.WHY_UNKNOWN, "")
+			return mismatch(dc.doc, fl.id, Why.Unknown)
 		}
 
 		i += 1
@@ -514,7 +514,7 @@ fn decode_field(var dc &Dec, fl &Fields, i UInt, depth Int) Bool {
 	fs_kind := load_shape(dc, f_shape).kind
 	if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { return true }
 
-	return mismatch(dc.doc, fl.id, jffi.WHY_MISSING, fname)
+	return mismatch(dc.doc, fl.id, Why.Missing(fname))
 }
 
 fn decode_fields(var dc &Dec, fl &Fields, depth Int) Bool {
@@ -566,7 +566,7 @@ fn pick_variant(var dc &Dec, sp &Shape, id UInt) AltPick {
 fn decode_alt(var dc &Dec, sp &Shape, id UInt, base Ptr[Void], depth Int) Bool {
 	pk := pick_variant(dc, sp, id)
 	pidx := pk.idx
-	if pidx == null { return mismatch(dc.doc, id, jffi.WHY_VARIANT, "") }
+	if pidx == null { return mismatch(dc.doc, id, Why.Variant) }
 
 	jshape.sh_member(dc.table, sp.first + pidx, dc.mem)
 
