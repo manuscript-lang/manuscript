@@ -42,15 +42,7 @@ uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, u
   return i;
 }
 
-bool mir_kind_valid(MirOp op, uint32_t kind) { return op < MOP_COUNT && kind < kind_table[op].count; }
-const char *mir_kind_name(MirOp op, uint32_t kind) { return mir_kind_valid(op, kind) ? kind_table[op].names[kind] : "?"; }
-
-double mir_fbin_eval(MirFBin kind, double a, double b) {
-  switch (kind) { case MFB_ADD: return a + b; case MFB_SUB: return a - b; case MFB_MUL: return a * b; case MFB_DIV: return a / b; default: return 0; }
-}
-double mir_fun_eval(MirFUn kind, double a) {
-  switch (kind) { case MFU_NEG: return -a; case MFU_SQRT: return sqrt(a); case MFU_ABS: return fabs(a); case MFU_FLOOR: return floor(a); case MFU_CEIL: return ceil(a); case MFU_TRUNC: return trunc(a); default: return 0; }
-}
+const char *mir_kind_name(MirOp op, uint32_t kind) { return op < MOP_COUNT && kind < kind_table[op].count ? kind_table[op].names[kind] : "?"; }
 
 static const MirTyKind builtin_kinds[MIR_BUILTIN_TYPES] = {
     MK_VOID, MK_BOOL, MK_INT, MK_FLOAT, MK_STR, MK_BYTES, MK_PTR, MK_INT8,

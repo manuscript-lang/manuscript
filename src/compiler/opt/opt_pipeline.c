@@ -102,11 +102,6 @@ MirTarget opt_target_clone(MirModule *m, const MirTarget *t) {
   return c;
 }
 
-bool opt_target_eq(const MirTarget *a, const MirTarget *b) {
-  return a->block == b->block && a->nargs == b->nargs &&
-         (a->nargs == 0 || __builtin_memcmp(a->args, b->args, sizeof(MirValue) * a->nargs) == 0);
-}
-
 void opt_term_set_br(MirTerm *t, MirTarget target) { *t = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = target}; }
 
 MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res, MirLoc loc) {
