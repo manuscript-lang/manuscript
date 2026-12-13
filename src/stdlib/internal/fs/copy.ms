@@ -589,8 +589,7 @@ fn run_copy(source, destination &String, options &CopyOptions) Void! {
 
 // Copies a file or directory tree from `source` to `destination` under `options`.
 export fn fs_copy(source, destination &String, options &CopyOptions) Void! {
-	res := run_copy(source, destination, options)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), f"{source} -> {destination}"))
+	return run_copy(source, destination, options).map_error(
+		e => wrap_fs_error(e, f"{source} -> {destination}")
+	)
 }

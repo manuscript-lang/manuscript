@@ -378,8 +378,5 @@ export fn fs_glob_entries(
 	options &GlobOptions,
 	exclude (fn(&PathEntry) Bool)?,
 ) List[PathEntry]! {
-	res := run_glob_walk(path, options, exclude)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), path))
+	return run_glob_walk(path, options, exclude).map_error(e => wrap_fs_error(e, path))
 }

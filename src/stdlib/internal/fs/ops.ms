@@ -244,15 +244,11 @@ fn mkdir_recursive(path &Bytes, depth UInt) Void! {
 
 export fn fs_create_directory(path &Bytes, recursive Bool) Void! {
 	if not valid_fs_bytes(path) { return error(invalid_input()) }
-
-	res := if recursive {
+	return if recursive {
 		mkdir_recursive(path, 0)
 	} else {
 		mkdir_one(path)
-	}
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
+	}.map_error(e => wrap_fs_error(e, lossy_utf8(path)))
 }
 
 fn trim_trailing_seps(path &Bytes) Bytes {
@@ -367,21 +363,20 @@ fn remove_tree(path &Bytes) Void! {
 
 	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }
 
-	return msstd_fs_path_op(PATH_OP_REMOVE, path, empty_bytes(), 0, 0, false)
+	return remove_leaf(path)
 }
 
 export fn fs_remove(path &Bytes, recursive Bool) Void! {
-	res := fs_remove_inner(path, recursive)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
+	return fs_remove_inner(path, recursive).map_error(
+		e => wrap_fs_error(e, lossy_utf8(path))
+	)
 }
 
 fn fs_remove_inner(path &Bytes, recursive Bool) Void! {
 	target := removal_target(path)?
 	if recursive { return remove_tree(target) }
 
-	return msstd_fs_path_op(PATH_OP_REMOVE, target, empty_bytes(), 0, 0, false)
+	return remove_leaf(target)
 }
 
 export fn fs_temporary_remove(path &String) Void! {
@@ -389,12 +384,9 @@ export fn fs_temporary_remove(path &String) Void! {
 }
 
 export fn fs_rename(source, destination &String) Void! {
-	res := msstd_fs_path_op(
+	return msstd_fs_path_op(
 		PATH_OP_RENAME, source.view_bytes(), destination.view_bytes(), 0, 0, false
-	)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), f"{source} -> {destination}"))
+	).map_error(e => wrap_fs_error(e, f"{source} -> {destination}"))
 }
 
 export fn fs_hard_link(source, destination &String) Void! {
@@ -404,47 +396,34 @@ export fn fs_hard_link(source, destination &String) Void! {
 }
 
 export fn fs_create_link(path, target &Bytes) Void! {
-	res := msstd_fs_path_op(PATH_OP_SYMLINK, path, target, 0, 0, false)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
+	return msstd_fs_path_op(PATH_OP_SYMLINK, path, target, 0, 0, false).map_error(
+		e => wrap_fs_error(e, lossy_utf8(path))
+	)
 }
 
 export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
-	res := msstd_fs_path_op(
+	return msstd_fs_path_op(
 		PATH_OP_CHMOD, path, empty_bytes(), mode.to_int() or -1, 0, follow
-	)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), lossy_utf8(path)))
+	).map_error(e => wrap_fs_error(e, lossy_utf8(path)))
 }
 
 export fn fs_access(path &String, mode UInt) Void! {
-	res := msstd_fs_path_op(
+	return msstd_fs_path_op(
 		PATH_OP_ACCESS, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
-	)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), path))
+	).map_error(e => wrap_fs_error(e, path))
 }
 
 export fn fs_chown(path &String, uid, gid Int, follow Bool) Void! {
-	res := msstd_fs_path_op(
+	return msstd_fs_path_op(
 		PATH_OP_CHOWN, path.view_bytes(), empty_bytes(), uid, gid, follow
-	)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), path))
+	).map_error(e => wrap_fs_error(e, path))
 }
 
 export fn fs_truncate(path &String, size UInt) Void! {
-	res := msstd_fs_path_op(
+	return msstd_fs_path_op(
 		PATH_OP_TRUNCATE, path.view_bytes(), empty_bytes(),
 		size.to_int() or OUT_OF_RANGE_OFFSET, 0, false
-	)
-	if res.is_ok() { return res }
-
-	return error(wrap_fs_error(res.err(), path))
+	).map_error(e => wrap_fs_error(e, path))
 }
 
 fn random_u32() Int {
