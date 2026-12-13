@@ -65,11 +65,9 @@ fn map_entry_ptr[T Hashable, U](m &Map[T, U], key &T) Ptr[MapSlot[T, U]]? {
 }
 
 // Makes room for `extra` more entries beyond the current length, so adding them does
-// not rehash. The entries are unchanged; `extra` of zero or below does nothing.
-fn var Map[T, U].reserve(extra Int) Void {
-	if extra <= 0 { return }
-
-	self.table.reserve(extra.to_uint64() or 0)
+// not rehash. The entries are unchanged; `extra` of zero does nothing.
+fn var Map[T, U].reserve(extra UInt) Void {
+	self.table.reserve(extra)
 }
 
 // Reports whether this map has no entries.
@@ -299,6 +297,7 @@ fn Map[T Hashable & Clonable, U Clonable].map_keys[W Hashable](
 	transform fn(&T, &U) W
 ) Map[W, U] {
 	var out = Map[W, U]()
+	out.reserve(self.length())
 	for slot in self.table {
 		out.add(transform(slot.key, slot.value), slot.value.clone())
 	}

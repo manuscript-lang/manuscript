@@ -312,7 +312,7 @@ fn count_line(var counts &Map[String, Int], line &String) Void {
 // rejected.
 fn record_all(rec &Recording, chunks &List[List[Fixture]], phase &String) Int {
 	// A promise keeps what it captures, so each one gets its own copy.
-	var recorders = List[Promise[List[String]]]()
+	var recorders = List[Promise[List[String]]](reserve: chunks.length())
 
 	for chunk in chunks {
 		mine := chunk.clone()
@@ -333,7 +333,7 @@ fn record_all(rec &Recording, chunks &List[List[Fixture]], phase &String) Int {
 // Replays `chunks` in parallel and prints each failure; the number of fixtures that
 // pass.
 fn replay_all(ms, build_type &String, chunks &List[List[Fixture]], detail Bool) UInt {
-	var tasks = List[Promise[List[String]]]()
+	var tasks = List[Promise[List[String]]](reserve: chunks.length())
 
 	for chunk in chunks {
 		tool := ms.clone()

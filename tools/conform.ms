@@ -78,6 +78,8 @@ fn stats_command(corpus &String, filter &Filter) Int {
 	chosen := select(corpus, filter)
 	phases := ["parse", "check", "run", "test"]
 	var by_phase = Map[String, Int]()
+	by_phase.reserve(chosen.length())
+
 	var by_tag = Map[String, Int]()
 	var tag_names = List[String]()
 
@@ -159,6 +161,8 @@ fn expectation_problems(fx &Fixture) List[String] {
 // The `duplicate id` problems: two fixtures with the same id and phase.
 fn duplicate_problems(fixtures &List[Fixture]) List[String] {
 	var seen = Set[String]()
+	seen.reserve(fixtures.length())
+
 	var problems = List[String]()
 
 	for fx in fixtures {

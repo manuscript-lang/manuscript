@@ -80,6 +80,7 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 	}
 
 	var out = BytesBuilder()
+	out.reserve(left.length())
 	for index in 0..left.length() {
 		out.append(
 			(

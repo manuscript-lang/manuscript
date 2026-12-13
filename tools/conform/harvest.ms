@@ -400,7 +400,7 @@ fn write_project(place &Place, candidate &Candidate, verdict &Verdict) List[Stri
 		phases.append("run")
 	}
 
-	var written = List[String]()
+	var written = List[String](reserve: phases.length())
 
 	for index in 0..phases.length() {
 		target := f"{place.corpus}/{place.id}" + if index == 0 { "" } else { "-run" }

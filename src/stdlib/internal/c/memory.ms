@@ -98,6 +98,7 @@ export fn bytes_from_c(fill fn(&CMemory[UInt8]) UInt) Bytes {
 // Unix socket path may hold any byte).
 fn ascii_only(raw &Bytes) String {
 	var out = BytesBuilder()
+	out.reserve(raw.length())
 	for b in raw.values() {
 		out.append(if b < 128 { b } else { 63 })
 	}

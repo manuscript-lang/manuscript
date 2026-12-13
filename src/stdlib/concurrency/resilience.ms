@@ -258,7 +258,7 @@ export fn map_concurrent[T Clonable, U](
 	}
 
 	stripes := limit.min(items.length())
-	var running List[Promise[List[U]]] = []
+	var running = List[Promise[List[U]]](reserve: stripes)
 	total := items.length()
 
 	for stripe in 0..stripes {

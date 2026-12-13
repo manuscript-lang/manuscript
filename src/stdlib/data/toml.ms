@@ -81,7 +81,7 @@ fn table_value(doc &Document, id, depth UInt, var budget &Budget) TomlValue! {
 fn array_value(
 	doc &Document, values &List[Node], depth UInt, var budget &Budget
 ) TomlValue! {
-	var result List[TomlValue] = []
+	var result = List[TomlValue](reserve: values.length())
 	for value in values { result.append(materialize(doc, value, (depth + 1), budget)?) }
 	return ok(TomlValue.ArrayValue(result))
 }

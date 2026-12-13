@@ -66,7 +66,7 @@ fn var Table.add(row &List[String]) Void! {
 		return error(table_invalid(f"row has {row.length()} cells, expected {count}"))
 	}
 
-	var measured = List[UInt]()
+	var measured = List[UInt](reserve: row.length())
 	for cell in row {
 		measured.append(cell.display_width()?)
 	}

@@ -196,7 +196,7 @@ fn sweep_build_type(ms, root, build_type &String, files &List[String], jobs UInt
 		chunks.append(mine)
 	}
 
-	var tasks = List[Promise[List[String]]]()
+	var tasks = List[Promise[List[String]]](reserve: jobs)
 
 	for worker in 0..jobs {
 		ms_copy := ms.clone()

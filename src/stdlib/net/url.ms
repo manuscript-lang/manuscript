@@ -203,6 +203,7 @@ export fn encode_component(text &String) String {
 // Encodes query entries as a query string.
 export fn format_query(entries &List[QueryEntry]) String {
 	var out = BytesBuilder()
+	out.reserve(entries.length())
 
 	for index in 0..entries.length() {
 		if index > 0 {

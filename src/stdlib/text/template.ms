@@ -125,6 +125,7 @@ export type RenderOptions {
 
 fn partial_nodes(partials &Map[String, Template]) Map[String, List[Node]] {
 	var out = Map[String, List[Node]]()
+	out.reserve(partials.length())
 	for entry in partials {
 		out.add(entry.key.clone(), entry.value.nodes.clone())
 	}

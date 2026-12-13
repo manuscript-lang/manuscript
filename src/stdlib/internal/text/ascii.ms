@@ -76,6 +76,7 @@ export fn ascii_lower(c Int) Int {
 // unchanged.
 export fn ascii_lower_bytes(data &Bytes) Bytes {
 	var out = BytesBuilder()
+	out.reserve(data.length())
 	for i in 0..data.length() {
 		out.append(ascii_lower(data.get(i).to_int()).to_uint8_wrapping())
 	}

@@ -56,7 +56,7 @@ fn compile_pattern_one(pattern &String) GlobPatternSpec! {
 }
 
 fn compile_pattern_list(patterns &List[String]) List[GlobPatternSpec]! {
-	var specs = List[GlobPatternSpec]()
+	var specs = List[GlobPatternSpec](reserve: patterns.length())
 	for p in patterns {
 		specs.append(compile_pattern_one(p)?)
 	}

@@ -126,7 +126,7 @@ fn run_parallel(ms &String, commands &List[List[String]]) Int {
 			index => index % count == worker
 		).map(index => commands[index].clone())
 	)
-	var tasks = List[Promise[Int]]()
+	var tasks = List[Promise[Int]](reserve: count)
 
 	for worker in 0..count {
 		tool := ms.clone()
@@ -596,6 +596,7 @@ fn wiki_issues(files &List[String]) List[String] {
 	issues = issues.concat(wiki_yml_issues(files))
 
 	var file_set = Set[String]()
+	file_set.reserve(files.length())
 	for f in files { file_set.add(f.clone()) }
 
 	for f in files {

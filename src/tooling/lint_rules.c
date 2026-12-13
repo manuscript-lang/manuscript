@@ -107,6 +107,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "use `min()` or `max()` for O(n) with no copy or sort"},
     {"MSL168", "Map updated via `get_or` with `key.clone()`", MS_LINT_WARNING,
      "update existing entries in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`"},
+    {"MSL169", "Container not reserved before known-length loop", MS_LINT_WARNING,
+     "reserve capacity up front (`List[T](reserve: n)` or `out.reserve(n)`) before a loop that appends once per item"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

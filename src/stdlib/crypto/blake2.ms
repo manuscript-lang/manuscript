@@ -76,6 +76,7 @@ fn fold(var h &List[Int], v &List[Int]) Void {
 // The first `length` bytes of `h`, each word little-endian `width` bytes wide.
 fn digest(h &List[Int], length, width UInt) Bytes {
 	var out = BytesBuilder()
+	out.reserve(length)
 
 	for index in 0..length {
 		w := h[index / width]

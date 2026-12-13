@@ -50,7 +50,7 @@ fn test_run(ms, file &String, stress Bool) Int {
 
 // Runs each file under stress; answers one report line per failure.
 fn sweep(ms &String, files &List[String]) List[String] {
-	var lines = List[String]()
+	var lines = List[String](reserve: files.length())
 
 	for f in files {
 		lines.append("ran")

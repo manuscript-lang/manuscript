@@ -119,6 +119,7 @@ fn uuid_to_bytes(text &String) Bytes! {
 // lowercase `8-4-4-4-12` text.
 fn format_uuid(source &Bytes, version Int) String {
 	var raw = BytesBuilder()
+	raw.reserve(UUID_BYTES)
 
 	for place in 0..UUID_BYTES {
 		var byte = source.get(place).to_int()
