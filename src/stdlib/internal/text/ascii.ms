@@ -99,3 +99,8 @@ export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
 
 	return val
 }
+
+// Whether `text` holds a NUL scalar, which no file name, path or environment text may.
+export fn has_nul(text &String) Bool {
+	return text.contains("\u{0}")
+}

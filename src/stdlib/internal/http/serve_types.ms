@@ -9,6 +9,8 @@ import (
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_write_ptr,
 	ms_serve_slots_free, ms_serve_slots_new, ms_token_free, ms_token_post,
 	msrt_serve_slot_swap from "@std/internal/abi/net.ms",
+	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
+	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
@@ -21,10 +23,6 @@ import (
 )
 
 export DRAIN_LIMIT UInt := 262144
-export MS_STATUS_OK := 0
-export MS_STATUS_CLOSED := 10
-export MS_STATUS_TIMED_OUT := 13
-export MS_STATUS_CANCELLED := 25
 export CONN_MAX_BODY := 1
 export CONN_MAX_RESPONSE := 2
 export CONN_MAX_HEADER := 3

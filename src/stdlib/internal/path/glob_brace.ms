@@ -18,10 +18,6 @@ export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
 	return data.view(start, clamped).clone()
 }
 
-export fn has_nul_byte(data &Bytes) Bool {
-	return data.index_of_byte(0, 0) != null
-}
-
 export fn slash_bytes(text &String, windows Bool) Bytes {
 	raw := text.view_bytes()
 	if not windows { return raw.clone() }

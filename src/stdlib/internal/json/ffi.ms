@@ -8,11 +8,6 @@ import (
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/c/memory.ms",
 )
 
-export MS_STATUS_OK := 0
-export MS_STATUS_INVALID_INPUT := 1
-export MS_STATUS_LIMIT_EXCEEDED := 3
-export MS_STATUS_INVALID_DATA := 4
-export MS_STATUS_FAILED := 11
 // A shape index that is absent; the native side reads it as -1.
 export NO_SHAPE UInt := 18446744073709551615
 export JSON_DEPTH_CEILING UInt := 100000

@@ -99,15 +99,12 @@ fn Maker.object(entries Map[String, YamlValue]) YamlValue {
 
 // The mapping key a scalar node stands for: its text. A collection cannot be a key.
 fn Maker.key_text(value &YamlValue) String? {
-	match value {
-		StringValue(text) => return text.clone()
-		NumberValue(text) => return text.clone()
-		BoolValue(flag) => {
-			if flag { return "true" }
-			return "false"
-		}
-		Null => return "null"
-		_ => return null
+	return match value {
+		StringValue(text) => text.clone()
+		NumberValue(text) => text.clone()
+		BoolValue(flag) => flag.to_string()
+		Null => "null"
+		_ => null
 	}
 }
 

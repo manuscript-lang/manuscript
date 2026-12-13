@@ -11,6 +11,7 @@ import (
 	ms_serve_rt_spawn, ms_serve_rt_task_join, ms_serve_rt_token_park_at, ms_task_cancel,
 	ms_token_new, msrt_shield_enter, msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
+	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H2Session, MsH2Event from "@std/internal/abi/types.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	h2_events, h2_recv, h2_session_free, h2_session_new, h2_submit_goaway,
@@ -25,7 +26,7 @@ import (
 	wake_h2_window from "@std/internal/http/serve_h2_streams.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
-	MS_STATUS_OK, serve_deadline_after, serve_token_free,
+	serve_deadline_after, serve_token_free,
 	serve_token_post from "@std/internal/http/serve_types.ms",
 )
 

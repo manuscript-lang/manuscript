@@ -1,12 +1,12 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	expand_braces, has_nul_byte, slash_bytes,
-	slice_bytes from "@std/internal/path/glob_brace.ms",
+	expand_braces, slash_bytes, slice_bytes from "@std/internal/path/glob_brace.ms",
 	Frame, Positions, matches_whole,
 	positions_new from "@std/internal/path/glob_match.ms",
 	GlobSeq, decode_chars, parse_sequence from "@std/internal/path/glob_syntax.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 MAX_PATTERN_BYTES UInt := 4096
@@ -60,10 +60,7 @@ fn parse_alternative(text &Bytes) GlobAlternative! {
 
 // Compiles a glob pattern under the chosen dialect's separator rules.
 export fn compile_glob_raw(windows Bool, pattern &String) CompiledGlob! {
-	if (
-		pattern.view_bytes().length() > MAX_PATTERN_BYTES
-		or has_nul_byte(pattern.view_bytes())
-	) {
+	if (pattern.view_bytes().length() > MAX_PATTERN_BYTES or has_nul(pattern)) {
 		return error(invalid_input())
 	}
 
@@ -171,7 +168,7 @@ fn match_alternative(parts &PathSegments, alternative &GlobAlternative) Bool {
 
 // Tests one lexical path against a compiled glob pattern.
 export fn match_glob_raw(compiled &CompiledGlob, path &String) Bool! {
-	if has_nul_byte(path.view_bytes()) { return error(invalid_input()) }
+	if has_nul(path) { return error(invalid_input()) }
 
 	normalized := slash_bytes(path, compiled.windows)
 	parts := split_segments(normalized)

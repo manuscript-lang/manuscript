@@ -5,7 +5,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	invalid_input from "@std/internal/runtime/errors.ms",
-	ascii_letter from "@std/internal/text/ascii.ms",
+	ascii_letter, has_nul from "@std/internal/text/ascii.ms",
 )
 
 fn is_letter(text &String) Bool {
@@ -501,18 +501,11 @@ fn resolve_posix(base &String, parts &List[String]) String {
 	return append_tails(anchor, parts, start)
 }
 
-fn has_nul(parts &List[String]) Bool {
-	for part in parts {
-		if part.contains("\u{0}") { return true }
-	}
-	return false
-}
-
 // Resolves `parts` against the absolute `base`; null when `base` is not absolute or any
 // text holds NUL.
 fn resolve_inner(windows Bool, base &String, parts &List[String]) String? {
-	if not is_absolute_in(windows, base) or base.contains("\u{0}") { return null }
-	if has_nul(parts) { return null }
+	if not is_absolute_in(windows, base) or has_nul(base) { return null }
+	if parts.any(part => has_nul(part)) { return null }
 
 	if windows {
 		value := resolve_windows(base, parts)
