@@ -1,4 +1,4 @@
-/* Owns calls (MIR, runtime, C struct by-value ABI) and frame slot allocation. */
+/* compiler/emit/emit_call.c: calls (MIR, runtime, C struct by-value ABI) and frame slot allocation. */
 #include "compiler/emit/emit_cx.h"
 
 #include "abi/layout.h"
@@ -10,11 +10,8 @@
 
 static void arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static 48], char prefix, uint32_t block,
                           uint32_t index, uint32_t arg) {
-  if (arg < SHARED_ARGS && mir_call_temps_shared(cx->module, cx->func, inst)) {
-    snprintf(out, 48, "%%%c0_0_%u", (char)(prefix - 'a' + 'A'), arg);
-  } else {
-    snprintf(out, 48, "%%%c%u_%u_%u", prefix, block, index, arg);
-  }
+  if (arg < SHARED_ARGS && mir_call_temps_shared(cx->module, cx->func, inst)) snprintf(out, 48, "%%%c0_0_%u", (char)(prefix - 'a' + 'A'), arg);
+  else snprintf(out, 48, "%%%c%u_%u_%u", prefix, block, index, arg);
 }
 
 /* ---- C scalar and struct by-value ABI ---- */
@@ -22,12 +19,10 @@ static void arg_slot_name(const EmitCx *cx, const MirInst *inst, char out[static
 const char *emit_c_scalar_param_type(MirLeaf leaf) {
   switch (leaf) {
   case MIR_LEAF_N8: return "i8 signext";
-  case MIR_LEAF_U8:
-  case MIR_LEAF_I8: return "i8 zeroext";
+  case MIR_LEAF_U8: case MIR_LEAF_I8: return "i8 zeroext";
   case MIR_LEAF_N16: return "i16 signext";
   case MIR_LEAF_U16: return "i16 zeroext";
-  case MIR_LEAF_N32:
-  case MIR_LEAF_U32: return "i32";
+  case MIR_LEAF_N32: case MIR_LEAF_U32: return "i32";
   case MIR_LEAF_F32: return "float";
   case MIR_LEAF_F64: return "double";
   case MIR_LEAF_PTR: return "ptr";
@@ -36,8 +31,7 @@ const char *emit_c_scalar_param_type(MirLeaf leaf) {
 }
 
 static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx) {
-  const char *sep = ms_strbuild_length(args) > 0 ? ", " : "";
-  const char *param_ty = emit_c_scalar_param_type(leaf);
+  const char *sep = ms_strbuild_length(args) > 0 ? ", " : "", *param_ty = emit_c_scalar_param_type(leaf);
   if (leaf == MIR_LEAF_I64 || leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_PTR) {
     char name[40];
     emit_leaf_as(cx, leaf, value, leaf_idx, name, sizeof name);
@@ -45,19 +39,11 @@ static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, M
     return;
   }
   const uint32_t n = cx->next++;
-  if (leaf == MIR_LEAF_I8) {
-    ms_strbuild_printf(cx->out, "  %%ca%u = zext i1 ", n);
-    emit_name(cx, cx->out, value, leaf_idx);
-    ms_strbuild_append_text(cx->out, " to i8\n");
-  } else if (leaf == MIR_LEAF_F32) {
-    ms_strbuild_printf(cx->out, "  %%ca%u = fptrunc double ", n);
-    emit_name(cx, cx->out, value, leaf_idx);
-    ms_strbuild_append_text(cx->out, " to float\n");
-  } else {
-    ms_strbuild_printf(cx->out, "  %%ca%u = trunc i64 ", n);
-    emit_name(cx, cx->out, value, leaf_idx);
-    ms_strbuild_printf(cx->out, " to %s\n", emit_leaf_kind(leaf)->mem);
-  }
+  const char *op = leaf == MIR_LEAF_I8 ? "zext i1 " : leaf == MIR_LEAF_F32 ? "fptrunc double " : "trunc i64 ";
+  const char *to = leaf == MIR_LEAF_I8 ? "i8" : leaf == MIR_LEAF_F32 ? "float" : emit_leaf_kind(leaf)->mem;
+  ms_strbuild_printf(cx->out, "  %%ca%u = %s", n, op);
+  emit_name(cx, cx->out, value, leaf_idx);
+  ms_strbuild_printf(cx->out, " to %s\n", to);
   ms_strbuild_printf(args, "%s%s %%ca%u", sep, param_ty, n);
 }
 
@@ -67,22 +53,16 @@ static const char *part_type(uint8_t kind) {
 }
 
 static void fillers(MsStrBuild *out, const MirCSig *sig, bool value) {
-  for (uint32_t pad = 0; pad < sig->free_ints + sig->free_floats; pad++) {
+  for (uint32_t pad = 0; pad < sig->free_ints + sig->free_floats; pad++)
     ms_strbuild_printf(out, "%s%s%s", ms_strbuild_length(out) > 0 ? ", " : "",
                        pad < sig->free_ints ? "i64" : "double", value ? " undef" : "");
-  }
 }
 
 static void result_type(MsStrBuild *out, EmitCx *cx, const MirExtern *def, const MirCArg *ret) {
   if (ret->pass == MIR_CPASS_PARTS) {
-    if (ret->nparts == 1) {
-      ms_strbuild_append_text(out, part_type(ret->parts[0].kind));
-      return;
-    }
+    if (ret->nparts == 1) { ms_strbuild_append_text(out, part_type(ret->parts[0].kind)); return; }
     ms_strbuild_append_byte(out, '{');
-    for (uint32_t p = 0; p < ret->nparts; p++) {
-      ms_strbuild_printf(out, "%s%s", p == 0 ? " " : ", ", part_type(ret->parts[p].kind));
-    }
+    for (uint32_t p = 0; p < ret->nparts; p++) ms_strbuild_printf(out, "%s%s", p == 0 ? " " : ", ", part_type(ret->parts[p].kind));
     ms_strbuild_append_text(out, " }");
     return;
   }
@@ -103,22 +83,16 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   const uint32_t operands = mir_c_operand_order(&sig, def->nparams, order);
   for (uint32_t at = 0; at < operands; at++) {
     const uint32_t p = order[at];
-    if (p == MIR_C_FILLERS) {
-      fillers(&params, &sig, false);
-      first = ms_strbuild_length(&params) == 0;
-    } else if (sig.params[p].pass == MIR_CPASS_PARTS) {
-      for (uint32_t part = 0; part < sig.params[p].nparts; part++) {
+    if (p == MIR_C_FILLERS) { fillers(&params, &sig, false); first = ms_strbuild_length(&params) == 0; }
+    else if (sig.params[p].pass == MIR_CPASS_PARTS) {
+      for (uint32_t part = 0; part < sig.params[p].nparts; part++, first = false)
         ms_strbuild_printf(&params, "%s%s", first ? "" : ", ", part_type(sig.params[p].parts[part].kind));
-        first = false;
-      }
     } else if (sig.params[p].pass != MIR_CPASS_PLAIN) {
-      ms_strbuild_printf(&params, "%sptr", first ? "" : ", ");
-      first = false;
+      ms_strbuild_printf(&params, "%sptr", first ? "" : ", "); first = false;
     } else {
       const MirTy type = def->params[p].ty;
       const MsSpan leaves = emit_leaves(cx, type);
-      const char *reg = type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]);
-      ms_strbuild_printf(&params, "%s%s", first ? "" : ", ", reg);
+      ms_strbuild_printf(&params, "%s%s", first ? "" : ", ", type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]));
       first = false;
     }
   }
@@ -126,11 +100,8 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   result_type(cx->out, cx, def, &sig.ret);
   ms_strbuild_append_byte(cx->out, ' ');
   emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
-  ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&params),
-                     (const char *)ms_strbuild_span(&params).ptr, def->noreturn ? " noreturn" : "");
-  ms_strbuild_free(&params);
-  ms_free(order);
-  mir_c_sig_free(&sig);
+  ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&params), (const char *)ms_strbuild_span(&params).ptr, def->noreturn ? " noreturn" : "");
+  ms_strbuild_free(&params); ms_free(order); mir_c_sig_free(&sig);
   return true;
 }
 
@@ -145,15 +116,12 @@ static void store_c(EmitCx *cx, MirValue value, const char *area, uint32_t area_
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       const char *mem = emit_leaf_kind(leaves.ptr[leaf])->mem;
       const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%cs%u = load %s, ptr %s\n", n, mem, emit_address(cx, cell, from[leaf]).text);
-      ms_strbuild_printf(cx->out, "  store %s %%cs%u, ptr %s\n", mem, n, emit_address(cx, area, offsets[leaf]).text);
+      ms_strbuild_printf(cx->out, "  %%cs%u = load %s, ptr %s\n  store %s %%cs%u, ptr %s\n",
+                         n, mem, emit_address(cx, cell, from[leaf]).text, mem, n, emit_address(cx, area, offsets[leaf]).text);
     }
     ms_free(from);
-  } else {
-    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      emit_store_leaf(cx, leaves.ptr[leaf], value, leaf, emit_address(cx, area, offsets[leaf]));
-    }
-  }
+  } else for (uint32_t leaf = 0; leaf < leaves.len; leaf++)
+    emit_store_leaf(cx, leaves.ptr[leaf], value, leaf, emit_address(cx, area, offsets[leaf]));
   ms_free(offsets);
 }
 
@@ -171,11 +139,9 @@ static void load_c(EmitCx *cx, MirValue value, const char *area) {
       const EmitAddr target = emit_address(cx, cell, to[leaf]);
       if (leaves.ptr[leaf] == MIR_LEAF_I8) {
         const uint32_t cmp = cx->next++, norm = cx->next++;
-        ms_strbuild_printf(cx->out, "  %%cl%u = icmp ne i8 %%cl%u, 0\n  %%cl%u = zext i1 %%cl%u to i8\n"
-                                    "  store i8 %%cl%u, ptr %s\n", cmp, n, norm, cmp, norm, target.text);
-      } else {
-        ms_strbuild_printf(cx->out, "  store %s %%cl%u, ptr %s\n", mem, n, target.text);
-      }
+        ms_strbuild_printf(cx->out, "  %%cl%u = icmp ne i8 %%cl%u, 0\n  %%cl%u = zext i1 %%cl%u to i8\n  store i8 %%cl%u, ptr %s\n",
+                           cmp, n, norm, cmp, norm, target.text);
+      } else ms_strbuild_printf(cx->out, "  store %s %%cl%u, ptr %s\n", mem, n, target.text);
     }
     ms_free(to);
   } else {
@@ -186,15 +152,12 @@ static void load_c(EmitCx *cx, MirValue value, const char *area) {
         ms_strbuild_printf(cx->out, "  %%cl%u = load i8, ptr %s\n  ", n, src.text);
         emit_name(cx, cx->out, value, leaf);
         ms_strbuild_printf(cx->out, " = icmp ne i8 %%cl%u, 0\n", n);
-      } else {
-        emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, src);
-      }
+      } else emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, src);
     }
   }
   ms_free(offsets);
 }
 
-/* Whether a call's raw result (leaf `raw`) must be converted between an address and a word to become `res`. */
 static bool result_casts(EmitCx *cx, MirValue res, MirLeaf raw) {
   return res != MIR_NONE && (raw == MIR_LEAF_PTR) != (emit_value_leaves(cx, res).ptr[0] == MIR_LEAF_PTR);
 }
@@ -207,10 +170,7 @@ static void widen_rt_result(EmitCx *cx, MirValue res, MirLeaf raw) {
     emit_define_leaf(cx, res, 0, raw, ms_span_of_text(name));
     return;
   }
-  if (kind->widen == EMIT_BOOL) {
-    ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i8 %%v%ur, 0\n", res, res);
-    return;
-  }
+  if (kind->widen == EMIT_BOOL) { ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i8 %%v%ur, 0\n", res, res); return; }
   const char *op = kind->widen == EMIT_SEXT ? "sext" : (kind->widen == EMIT_FPEXT ? "fpext" : "zext");
   ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%ur to %s\n", res, op, kind->mem, res, kind->reg);
 }
@@ -219,10 +179,7 @@ static void rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value
   const char *sep = ms_strbuild_length(args) > 0 ? ", " : "";
   if (!emit_rt_direct(cx, type)) {
     char held[24];
-    if (emit_wide_address(cx, value, held, sizeof held)) {
-      ms_strbuild_printf(args, "%sptr %s", sep, held);
-      return;
-    }
+    if (emit_wide_address(cx, value, held, sizeof held)) { ms_strbuild_printf(args, "%sptr %s", sep, held); return; }
     emit_store_value(cx, value, area);
     ms_strbuild_printf(args, "%sptr %s", sep, area);
     return;
@@ -264,29 +221,20 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   }
   MsStrBuild args = ms_strbuild_new();
   const char *result_area = "%R";
-  if (sig.ret.pass == MIR_CPASS_SRET) {
-    ms_strbuild_printf(&args, "ptr sret([%u x i8]) align %u %s", sig.ret.size, sig.ret.align > 8 ? sig.ret.align : 8,
-                       result_area);
-  }
+  if (sig.ret.pass == MIR_CPASS_SRET)
+    ms_strbuild_printf(&args, "ptr sret([%u x i8]) align %u %s", sig.ret.size, sig.ret.align > 8 ? sig.ret.align : 8, result_area);
   char area[48];
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (inst->nargs + 1u));
   const uint32_t operands = mir_c_operand_order(&sig, inst->nargs, order);
   for (uint32_t at = 0; at < operands; at++) {
     const uint32_t arg = order[at];
-    if (arg == MIR_C_FILLERS) {
-      fillers(&args, &sig, true);
-      continue;
-    }
+    if (arg == MIR_C_FILLERS) { fillers(&args, &sig, true); continue; }
     arg_slot_name(cx, inst, area, 'p', block, index, arg);
     if (sig.params[arg].pass == MIR_CPASS_PLAIN) {
       const MirTy type = def->params[arg].ty;
       const MsSpan leaves = emit_leaves(cx, type);
-      const bool vararg = def->variadic && arg >= def->nfixed;
-      if (type == MIR_PTR || leaves.len == 0) {
-        rt_argument(cx, &args, type, inst->args[arg], area, !vararg);
-      } else {
-        emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
-      }
+      if (type == MIR_PTR || leaves.len == 0) rt_argument(cx, &args, type, inst->args[arg], area, !(def->variadic && arg >= def->nfixed));
+      else emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
       continue;
     }
     store_c(cx, inst->args[arg], area, mir_c_area_bytes(&sig.params[arg]));
@@ -294,19 +242,15 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
       for (uint32_t p = 0; p < sig.params[arg].nparts; p++) {
         const uint32_t n = cx->next++;
         const char *type = part_type(sig.params[arg].parts[p].kind);
-        ms_strbuild_printf(cx->out, "  %%cp%u = load %s, ptr %s, align 1\n", n, type,
-                           emit_address(cx, area, sig.params[arg].parts[p].offset).text);
+        ms_strbuild_printf(cx->out, "  %%cp%u = load %s, ptr %s, align 1\n", n, type, emit_address(cx, area, sig.params[arg].parts[p].offset).text);
         ms_strbuild_printf(&args, "%s%s %%cp%u", ms_strbuild_length(&args) > 0 ? ", " : "", type, n);
       }
-    } else {
-      ms_strbuild_printf(&args, "%sptr %s", ms_strbuild_length(&args) > 0 ? ", " : "", area);
-    }
+    } else ms_strbuild_printf(&args, "%sptr %s", ms_strbuild_length(&args) > 0 ? ", " : "", area);
   }
   const uint32_t number = cx->next++;
   const MsSpan leaves = emit_leaves(cx, def->ret);
   const EmitLeafKind *kind = sig.ret.pass == MIR_CPASS_PLAIN && leaves.len == 1 ? emit_leaf_kind(leaves.ptr[0]) : NULL;
-  const bool narrow = kind != NULL && (!ms_span_equal(ms_span_of_text(kind->reg), ms_span_of_text(kind->mem)) ||
-                                       result_casts(cx, inst->res, leaves.ptr[0]));
+  const bool narrow = kind != NULL && (!ms_span_equal(ms_span_of_text(kind->reg), ms_span_of_text(kind->mem)) || result_casts(cx, inst->res, leaves.ptr[0]));
   if (sig.ret.pass == MIR_CPASS_PARTS) ms_strbuild_printf(cx->out, "  %%cr%u = call ", number);
   else if (kind != NULL && inst->res != MIR_NONE) ms_strbuild_printf(cx->out, narrow ? "  %%v%ur = call " : "  %%v%u = call ", inst->res);
   else ms_strbuild_append_text(cx->out, "  call ");
@@ -320,9 +264,8 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
     for (uint32_t p = 0; p < sig.ret.nparts; p++) {
       const char *type = part_type(sig.ret.parts[p].kind);
       const EmitAddr at = emit_address(cx, result_area, sig.ret.parts[p].offset);
-      if (sig.ret.nparts == 1) {
-        ms_strbuild_printf(cx->out, "  store %s %%cr%u, ptr %s, align 1\n", type, number, at.text);
-      } else {
+      if (sig.ret.nparts == 1) ms_strbuild_printf(cx->out, "  store %s %%cr%u, ptr %s, align 1\n", type, number, at.text);
+      else {
         const uint32_t field = cx->next++;
         ms_strbuild_printf(cx->out, "  %%cf%u = extractvalue ", field);
         result_type(cx->out, cx, NULL, &sig.ret);
@@ -330,11 +273,8 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
       }
     }
   }
-  if ((sig.ret.pass == MIR_CPASS_PARTS || sig.ret.pass == MIR_CPASS_SRET) && inst->res != MIR_NONE) {
-    load_c(cx, inst->res, result_area);
-  }
-  ms_free(order);
-  mir_c_sig_free(&sig);
+  if ((sig.ret.pass == MIR_CPASS_PARTS || sig.ret.pass == MIR_CPASS_SRET) && inst->res != MIR_NONE) load_c(cx, inst->res, result_area);
+  ms_free(order); mir_c_sig_free(&sig);
   return true;
 }
 
@@ -342,21 +282,15 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
 
 const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   const MirFunc *func = cx->func;
-  cx->ncells = 0;
-  cx->cell_bytes = NULL;
+  cx->ncells = 0; cx->cell_bytes = NULL;
   if (held == NULL) return NULL;
   const size_t count = func->values.len + 1;
   uint32_t *pool = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, count);
   for (size_t v = 0; v < count; v++) pool[v] = UINT32_MAX;
   uint32_t *sizes = MS_ARENA_NEW_ARRAY(arena, uint32_t, count), ncells = 0;
-  for (uint32_t v = 0; v < func->values.len; v++) {
-    if (held[v]) {
-      pool[v] = ncells;
-      sizes[ncells++] = mir_slot_bytes(cx->layouts, func->values.ptr[v]);
-    }
-  }
-  cx->cell_bytes = sizes;
-  cx->ncells = ncells;
+  for (uint32_t v = 0; v < func->values.len; v++)
+    if (held[v]) { pool[v] = ncells; sizes[ncells++] = mir_slot_bytes(cx->layouts, func->values.ptr[v]); }
+  cx->cell_bytes = sizes; cx->ncells = ncells;
   return ncells != 0 ? pool : NULL;
 }
 
@@ -385,11 +319,8 @@ void emit_frame_slots(EmitCx *cx) {
             MirTy type = emit_value_type(cx, inst->args[arg]);
             if (!emit_is_indirect(cx, type) || emit_wide_held(cx, inst->args[arg])) continue;
             const uint32_t b = mir_slot_bytes(cx->layouts, type);
-            if (share && arg < SHARED_ARGS) {
-              if (b > shared_x[arg]) shared_x[arg] = b;
-            } else {
-              ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
-            }
+            if (share && arg < SHARED_ARGS) { if (b > shared_x[arg]) shared_x[arg] = b; }
+            else ms_strbuild_printf(cx->out, "  %%x%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
           }
           break;
         }
@@ -398,33 +329,23 @@ void emit_frame_slots(EmitCx *cx) {
           const uint32_t c_bytes = mir_c_slot_bytes(cx->layouts, def, arg);
           if (c_bytes == 0 && (emit_rt_direct(cx, def->params[arg].ty) || emit_wide_held(cx, inst->args[arg]))) continue;
           const uint32_t slot = mir_slot_bytes(cx->layouts, def->params[arg].ty), b = c_bytes > slot ? c_bytes : slot;
-          if (share && arg < SHARED_ARGS) {
-            if (b > shared_p[arg]) shared_p[arg] = b;
-          } else {
-            ms_strbuild_printf(cx->out, "  %%p%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
-          }
+          if (share && arg < SHARED_ARGS) { if (b > shared_p[arg]) shared_p[arg] = b; }
+          else ms_strbuild_printf(cx->out, "  %%p%u_%u_%u = alloca [%u x i8], align 8\n", block, index, arg, b);
         }
         const uint32_t c_res = mir_c_slot_bytes(cx->layouts, def, UINT32_MAX);
-        uint32_t res_b = 0;
-        if (c_res != 0) res_b = c_res;
-        else if (!emit_rt_direct(cx, def->ret)) {
-          if (inst->res == MIR_NONE || !emit_wide_held(cx, inst->res)) res_b = mir_slot_bytes(cx->layouts, def->ret);
-        } else if (emit_rt_scalar_option(cx, def->ret)) {
-          res_b = 8;
-        }
+        uint32_t res_b = c_res != 0 ? c_res
+                       : !emit_rt_direct(cx, def->ret) ? (inst->res == MIR_NONE || !emit_wide_held(cx, inst->res) ? mir_slot_bytes(cx->layouts, def->ret) : 0)
+                       : emit_rt_scalar_option(cx, def->ret) ? 8 : 0;
         if (res_b > result_area) result_area = res_b;
         break;
       }
       case MOP_IfaceBorrow:
-        if (cx->borrowed != NULL && cx->borrowed[inst->res]) {
-          ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index,
-                             mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
-        }
+        if (cx->borrowed != NULL && cx->borrowed[inst->res])
+          ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index, mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
         break;
       case MOP_StrData:
-        if (cx->pool == NULL || cx->pool[inst->res] == UINT32_MAX) {
+        if (cx->pool == NULL || cx->pool[inst->res] == UINT32_MAX)
           ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
-        }
         break;
       default: break;
       }
@@ -446,7 +367,7 @@ void emit_frame_slots(EmitCx *cx) {
 void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead) {
   uint32_t block = cx->cur_block, index = cx->cur_index;
   MsStrBuild *out = cx->out;
-  char slot[48];
+  char slot[48], held_area[24];
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
     if (emit_is_indirect(cx, emit_value_type(cx, inst->args[arg])) && !emit_wide_held(cx, inst->args[arg])) {
       arg_slot_name(cx, inst, slot, 'x', block, index, arg);
@@ -454,27 +375,15 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
     }
   }
   uint32_t result_leaves = inst->res == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, inst->res).len;
-  char held_area[24];
-  const char *area = "%R";
-  bool held = false;
-  if (result_leaves > 1 && emit_wide_result(cx, inst->res, held_area, sizeof held_area)) {
-    area = held_area;
-    held = true;
-  }
+  bool held = result_leaves > 1 && emit_wide_result(cx, inst->res, held_area, sizeof held_area);
+  const char *area = held ? held_area : "%R";
   if (result_leaves == 1) ms_strbuild_printf(out, "  %%v%u = call %s ", inst->res, emit_value_register_type(cx, inst->res));
   else ms_strbuild_append_text(out, "  call void ");
-  if (callee != NULL) ms_strbuild_append_text(out, callee);
-  else emit_function_symbol(cx, inst->imm.a);
+  if (callee != NULL) ms_strbuild_append_text(out, callee); else emit_function_symbol(cx, inst->imm.a);
   ms_strbuild_append_byte(out, '(');
   bool first = true;
-  if (result_leaves > 1) {
-    ms_strbuild_printf(out, "ptr %s", area);
-    first = false;
-  }
-  if (lead != NULL) {
-    ms_strbuild_printf(out, "%s%s", first ? "" : ", ", lead);
-    first = false;
-  }
+  if (result_leaves > 1) { ms_strbuild_printf(out, "ptr %s", area); first = false; }
+  if (lead != NULL) { ms_strbuild_printf(out, "%s%s", first ? "" : ", ", lead); first = false; }
   for (uint32_t arg = lead != NULL ? 1 : 0; arg < inst->nargs; arg++) {
     MirTy type = emit_value_type(cx, inst->args[arg]);
     if (emit_is_indirect(cx, type)) {
@@ -484,10 +393,9 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
       continue;
     }
     MsSpan leaves = emit_leaves(cx, type);
-    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
+    for (uint32_t leaf = 0; leaf < leaves.len; leaf++, first = false) {
       ms_strbuild_printf(out, "%s%s ", first ? "" : ", ", emit_leaf_type(leaves.ptr[leaf]));
       emit_name(cx, out, inst->args[arg], leaf);
-      first = false;
     }
   }
   ms_strbuild_append_text(out, ")\n");
@@ -495,8 +403,7 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
 }
 
 void emit_unwinding_address(EmitCx *cx) {
-  MsStrBuild *out = cx->out;
-  ms_strbuild_printf(out,
+  ms_strbuild_printf(cx->out,
                      "  %%ubf = call ptr @llvm.frameaddress.p0(i32 0)\n  %%ubs = ptrtoint ptr %%ubf to i64\n"
                      "  %%ubo = call i64 asm \"\", \"=r,0\"(i64 %%ubs) nounwind memory(none)\n"
                      "  %%ubm = and i64 %%ubo, %lld\n  %%ubc = add i64 %%ubm, %lld\n"
@@ -517,32 +424,22 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   const bool ok = emit_c_call(cx, inst, block, index, &done);
   if (done) return ok;
   MsStrBuild args = ms_strbuild_new();
-  char area[48];
+  char area[48], callee[40];
   bool is_c = emit_extern_is_c(cx, def);
   for (uint32_t arg = def->indirect ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy param_ty = def->params[arg].ty;
-    const bool vararg = def->variadic && arg >= def->nfixed;
-    if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty)) {
-      const MsSpan leaves = emit_leaves(cx, param_ty);
-      if (leaves.len == 1) {
-        emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
-        continue;
-      }
+    if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty) && emit_leaves(cx, param_ty).len == 1) {
+      emit_c_scalar_argument(cx, &args, emit_leaves(cx, param_ty).ptr[0], inst->args[arg], 0);
+      continue;
     }
     arg_slot_name(cx, inst, area, 'p', block, index, arg);
-    rt_argument(cx, &args, param_ty, inst->args[arg], area, is_c && !vararg);
+    rt_argument(cx, &args, param_ty, inst->args[arg], area, is_c && !(def->variadic && arg >= def->nfixed));
   }
   MsSpan result = emit_leaves(cx, def->ret);
-  bool direct = emit_rt_direct(cx, def->ret);
-  const bool option = direct && emit_rt_scalar_option(cx, def->ret);
-  if (direct && result.len > 1 && !option) {
-    cx->why = "runtime result of several scalars";
-    ms_strbuild_free(&args);
-    return false;
-  }
+  bool direct = emit_rt_direct(cx, def->ret), option = direct && emit_rt_scalar_option(cx, def->ret);
+  if (direct && result.len > 1 && !option) { cx->why = "runtime result of several scalars"; ms_strbuild_free(&args); return false; }
   area[0] = '%'; area[1] = 'R'; area[2] = 0;
-  bool held = false;
-  if (!direct && inst->res != MIR_NONE) held = emit_wide_result(cx, inst->res, area, sizeof area);
+  bool held = !direct && inst->res != MIR_NONE && emit_wide_result(cx, inst->res, area, sizeof area);
   if (!direct || option) ms_strbuild_printf(&args, "%sptr %s", ms_strbuild_length(&args) > 0 ? ", " : "", area);
   if (option) {
     const uint32_t flag = cx->next++;
@@ -558,7 +455,6 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
     ms_strbuild_free(&args);
     return true;
   }
-  char callee[40];
   if (def->indirect) emit_pointer(cx, inst->args[0], callee, sizeof callee);
   const EmitLeafKind *kind = direct && result.len == 1 ? emit_leaf_kind(result.ptr[0]) : NULL;
   bool rt_float = kind != NULL && kind->widen == EMIT_FPEXT && !is_c;
@@ -570,17 +466,14 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   if (def->variadic) {
     MsStrBuild fixed = ms_strbuild_new();
     const bool none = emit_extern_param_types(cx, def, def->nfixed, &fixed);
-    ms_strbuild_printf(cx->out, "(%.*s%s...) ", (int)ms_strbuild_length(&fixed),
-                       (const char *)ms_strbuild_span(&fixed).ptr, none ? "" : ", ");
+    ms_strbuild_printf(cx->out, "(%.*s%s...) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr, none ? "" : ", ");
     ms_strbuild_free(&fixed);
   }
   if (def->indirect) ms_strbuild_append_text(cx->out, callee);
   else emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
-  ms_strbuild_append_byte(cx->out, '(');
-  ms_strbuild_append(cx->out, ms_strbuild_span(&args));
   const MirBlockData *home = &cx->func->blocks.ptr[block];
   const bool ends_block = (index + 1 == home->insts.len && home->term.kind == MT_UNREACHABLE) || def->role == MR_POSTS_FAULT;
-  ms_strbuild_append_text(cx->out, ends_block ? ") nomerge\n" : ")\n");
+  ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&args), (const char *)ms_strbuild_span(&args).ptr, ends_block ? " nomerge" : "");
   if (narrow) widen_rt_result(cx, inst->res, result.ptr[0]);
   if (!direct && inst->res != MIR_NONE && !held) emit_leaves_at(cx, inst->res, area, true);
   ms_strbuild_free(&args);
@@ -629,10 +522,8 @@ bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
   if (mir_call_ext(inst)) {
     const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
-    if (inst->res != MIR_NONE && inst->nargs == 1 &&
-        ms_span_equal(ms_names_span(&cx->module->names, def->name), ms_span_of_text("msrt_string_clone"))) {
+    if (inst->res != MIR_NONE && inst->nargs == 1 && ms_span_is_text(ms_names_span(&cx->module->names, def->name), "msrt_string_clone"))
       return call_string_clone(cx, inst);
-    }
     return call_runtime(cx, inst, cx->cur_block, cx->cur_index);
   }
   *handled = false;
