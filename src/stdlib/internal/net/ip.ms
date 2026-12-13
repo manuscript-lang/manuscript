@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	hex_value from "@std/internal/text/ascii.ms",
+	decimal_value, hex_value from "@std/internal/text/ascii.ms",
 )
 
 export type ParsedIp {
@@ -289,18 +289,10 @@ export fn parse_port(text &String) Int? {
 	n := raw.length()
 	if n == 0 or n > 5 { return null }
 
-	var value = 0
+	value := decimal_value(raw, 0, n)
+	if value == null or value > 65535 { return null }
 
-	for i in 0..n {
-		b := raw.get(i).to_int()
-		if b < 48 or b > 57 { return null }
-
-		value = value * 10 + (b - 48)
-	}
-
-	if value > 65535 { return null }
-
-	return value
+	return value.to_int()
 }
 
 export fn join_host_port(host &String, port Int) String {

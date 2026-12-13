@@ -11,6 +11,7 @@ import (
 
 	msrt_promise_sleep from "@std/internal/abi/runtime.ms",
 	clamped, greater, lesser, out_of_range from "@std/internal/runtime/errors.ms",
+	decimal_value from "@std/internal/text/ascii.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	sys_wall_clock_now from "@std/internal/time/sys.ms",
 	LocalFields, date_from_days, days_from_civil, days_in_month, is_leap,
@@ -587,16 +588,10 @@ fn civil_from_days(days Int) CalendarDate {
 // The number written by `count` ASCII digits at `start`, or null when one is not a
 // digit.
 fn parse_ascii_digits(data &Bytes, start, count UInt) Int? {
-	var total = 0
+	value := decimal_value(data, start, count)
+	if value == null { return null }
 
-	for i in 0..count {
-		ch := data.get(start + i).to_int()
-		if ch < 48 or ch > 57 { return null }
-
-		total = total * 10 + (ch - 48)
-	}
-
-	return total
+	return value.to_int()
 }
 
 // Writes `whole` with the digits of a fractional part `frac` of `width` places,
