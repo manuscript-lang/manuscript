@@ -32,10 +32,6 @@ MirValue mir_block_emit(MirModule *module, MirFunc *func, MirBlockData *block, M
 /* Replaces the instruction list of `block` by `insts`, releasing the old one; the list is moved. */
 void mir_block_set_insts(MirBlockData *block, MirInstList *insts);
 
-/* Every use of `from` in `func` (operands, conditions and block arguments) becomes `to`, which has the same
- * type. */
-void mir_func_replace_uses(MirFunc *func, MirValue from, MirValue to);
-
 /* An empty function with `func`'s signature: a pass that takes a function out of the module to rewrite it
  * leaves this behind, so a recursive call still reads which arguments the callee consumes and whether its
  * result borrows. */

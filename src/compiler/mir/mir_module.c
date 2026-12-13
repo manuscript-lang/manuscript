@@ -12,71 +12,30 @@ const MirOpInfo mir_op_info[MOP_COUNT] = {
 #undef MIR_OP
 };
 
-static const char *const fbin_names[] = {
-#define X(id, name) name,
-    MIR_FBIN_LIST(X)
-#undef X
-};
-static const char *const fun_names[] = {
-#define X(id, name) name,
-    MIR_FUN_LIST(X)
-#undef X
-};
-static const char *const shift_names[] = {
-#define X(id, name) name,
-    MIR_SHIFT_LIST(X)
-#undef X
-};
-static const char *const cast_names[] = {
-#define X(id, name) name,
-    MIR_CAST_LIST(X)
-#undef X
-};
-static const char *const bitcount_names[] = {
-#define X(id, name) name,
-    MIR_BITCOUNT_LIST(X)
-#undef X
-};
+#define MIR_KIND_TABLE(name, list) static const char *const name[] = { list(MIR_KNAME) };
+#define MIR_KNAME(id, s) s,
+MIR_KIND_TABLE(fbin_names, MIR_FBIN_LIST)
+MIR_KIND_TABLE(fun_names, MIR_FUN_LIST)
+MIR_KIND_TABLE(shift_names, MIR_SHIFT_LIST)
+MIR_KIND_TABLE(cast_names, MIR_CAST_LIST)
+MIR_KIND_TABLE(bitcount_names, MIR_BITCOUNT_LIST)
+MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
+MIR_KIND_TABLE(ibin_names, MIR_IBIN_LIST)
+MIR_KIND_TABLE(ichk_names, MIR_ICHK_LIST)
+MIR_KIND_TABLE(vbin_names, MIR_VBIN_LIST)
+MIR_KIND_TABLE(vshuf_names, MIR_VSHUF_LIST)
+MIR_KIND_TABLE(vred_names, MIR_VRED_LIST)
+#undef MIR_KNAME
+#undef MIR_KIND_TABLE
 
-static const char *const leaf_names[] = {
-#define X(id, name) name,
-    MIR_WORD_LIST(X)
-#undef X
+static const struct { const char *const *names; uint32_t count; } kind_table[MOP_COUNT] = {
+    [MOP_FBin] = {fbin_names, MFB_COUNT},         [MOP_FUn] = {fun_names, MFU_COUNT},
+    [MOP_Shift] = {shift_names, MSH_COUNT},       [MOP_Cast] = {cast_names, MCA_COUNT},
+    [MOP_BitCount] = {bitcount_names, MBC_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
+    [MOP_IBin] = {ibin_names, MIB_COUNT},         [MOP_IBinChk] = {ichk_names, MIC_COUNT},
+    [MOP_VecBin] = {vbin_names, MVB_COUNT},       [MOP_VecReduce] = {vred_names, MVR_COUNT},
+    [MOP_VecShuffle] = {vshuf_names, MVS_COUNT},
 };
-
-static const char *const ibin_names[] = {
-#define X(id, name) name,
-    MIR_IBIN_LIST(X)
-#undef X
-};
-static const char *const ichk_names[] = {
-#define X(id, name) name,
-    MIR_ICHK_LIST(X)
-#undef X
-};
-
-static const char *const vbin_names[] = {
-#define X(id, name) name,
-    MIR_VBIN_LIST(X)
-#undef X
-};
-static const char *const vshuf_names[] = {
-#define X(id, name) name,
-    MIR_VSHUF_LIST(X)
-#undef X
-};
-static const char *const vred_names[] = {
-#define X(id, name) name,
-    MIR_VRED_LIST(X)
-#undef X
-};
-
-static uint32_t kind_count(MirOp op) {
-  if (op == MOP_VecBin) return MVB_COUNT;
-  if (op == MOP_VecReduce) return MVR_COUNT;
-  if (op == MOP_VecShuffle) return MVS_COUNT;
-  return op == MOP_FBin ? MFB_COUNT : op == MOP_FUn ? MFU_COUNT : op == MOP_Shift ? MSH_COUNT : op == MOP_Cast ? MCA_COUNT : op == MOP_BitCount ? MBC_COUNT : op == MOP_Leaf ? MWD_COUNT : op == MOP_IBin ? MIB_COUNT : op == MOP_IBinChk ? MIC_COUNT : 0;
-}
 
 uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i) {
   const uint32_t half = lanes / 2;
@@ -93,15 +52,11 @@ uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, u
 }
 
 bool mir_kind_valid(MirOp op, uint32_t kind) {
-  return kind < kind_count(op);
+  return op < MOP_COUNT && kind < kind_table[op].count;
 }
 
 const char *mir_kind_name(MirOp op, uint32_t kind) {
-  if (!mir_kind_valid(op, kind)) return "?";
-  if (op == MOP_VecBin) return vbin_names[kind];
-  if (op == MOP_VecReduce) return vred_names[kind];
-  if (op == MOP_VecShuffle) return vshuf_names[kind];
-  return op == MOP_FBin ? fbin_names[kind] : op == MOP_FUn ? fun_names[kind] : op == MOP_Shift ? shift_names[kind] : op == MOP_Cast ? cast_names[kind] : op == MOP_Leaf ? leaf_names[kind] : op == MOP_IBin ? ibin_names[kind] : op == MOP_IBinChk ? ichk_names[kind] : bitcount_names[kind];
+  return mir_kind_valid(op, kind) ? kind_table[op].names[kind] : "?";
 }
 
 double mir_fbin_eval(MirFBin kind, double a, double b) {
@@ -575,20 +530,15 @@ uint32_t mir_extern_get(MirModule *module, MsSpan name, const MirTy *params, uin
 
 static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool allow_ptr);
 
-static bool plain_all(const MirModule *module, MirTy ty, const MirTy *types, uint32_t count, MirTyList *path,
-                      bool allow_ptr) {
+static bool plain_items(const MirModule *module, MirTy ty, const void *base, size_t offset, size_t stride,
+                        uint32_t count, MirTyList *path, bool allow_ptr) {
   mir_tylist_push(path, ty);
   bool plain = true;
-  for (uint32_t i = 0; i < count && plain; i++) plain = plain_in(module, types[i], path, allow_ptr);
-  mir_tylist_truncate(path, path->len - 1);
-  return plain;
-}
-
-static bool plain_fields(const MirModule *module, MirTy ty, const MirField *fields, uint32_t count,
-                         MirTyList *path, bool allow_ptr) {
-  mir_tylist_push(path, ty);
-  bool plain = true;
-  for (uint32_t i = 0; i < count && plain; i++) plain = plain_in(module, fields[i].ty, path, allow_ptr);
+  for (uint32_t i = 0; i < count && plain; i++) {
+    MirTy item = 0;
+    __builtin_memcpy(&item, (const uint8_t *)base + offset + (size_t)i * stride, sizeof item);
+    plain = plain_in(module, item, path, allow_ptr);
+  }
   mir_tylist_truncate(path, path->len - 1);
   return plain;
 }
@@ -599,18 +549,19 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
   switch ((MirTyKind)data->kind) {
   case MK_FN: case MK_IFACE: return false;
   case MK_PTR: case MK_REF: return allow_ptr;
-  case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_all(module, ty, data->args, data->nargs, path, allow_ptr);
+  case MK_OBJ: return data->obj_class != MIR_OBJ_HANDLE && plain_items(module, ty, data->args, 0, sizeof(MirTy), data->nargs, path, allow_ptr);
   case MK_ARRAY: return false; /* frame or heap storage the value only points to */
   case MK_VEC: return true;
-  case MK_LIST: return plain_all(module, ty, &data->elem, 1, path, allow_ptr);
+  case MK_LIST: return plain_items(module, ty, &data->elem, 0, sizeof(MirTy), 1, path, allow_ptr);
   case MK_TYPE:
     return module->type_defs.ptr[data->id].drop_fn1 == 0 &&
-           plain_fields(module, ty, module->type_defs.ptr[data->id].fields,
-                        module->type_defs.ptr[data->id].nfields, path, allow_ptr);
+           plain_items(module, ty, module->type_defs.ptr[data->id].fields, offsetof(MirField, ty), sizeof(MirField),
+                       module->type_defs.ptr[data->id].nfields, path, allow_ptr);
   case MK_ALT: {
     const MirAltDef *def = &module->alts.ptr[data->id];
     for (uint32_t i = 0; i < def->ncases; i++) {
-      if (!plain_fields(module, ty, def->cases[i].fields, def->cases[i].nfields, path, allow_ptr)) return false;
+      if (!plain_items(module, ty, def->cases[i].fields, offsetof(MirField, ty), sizeof(MirField),
+                       def->cases[i].nfields, path, allow_ptr)) return false;
     }
     return true;
   }
@@ -755,24 +706,6 @@ void mir_block_set_insts(MirBlockData *block, MirInstList *insts) {
   mir_inst_list_free(&block->insts);
   block->insts = *insts;
   *insts = (MirInstList){0};
-}
-
-void mir_func_replace_uses(MirFunc *func, MirValue from, MirValue to) {
-  for (size_t bi = 0; bi < func->blocks.len; bi++) {
-    MirBlockData *blk = &func->blocks.ptr[bi];
-    for (size_t ii = 0; ii < blk->insts.len; ii++) {
-      for (uint32_t a = 0; a < blk->insts.ptr[ii].nargs; a++) {
-        if (blk->insts.ptr[ii].args[a] == from) blk->insts.ptr[ii].args[a] = to;
-      }
-    }
-    MirTerm *t = &blk->term;
-    if ((t->kind == MT_CONDBR || t->kind == MT_SWITCH || t->kind == MT_RET) && t->value == from) t->value = to;
-    const uint32_t nt = mir_term_ntargets(t);
-    for (uint32_t k = 0; k < nt; k++) {
-      MirTarget *tg = mir_term_target(t, k);
-      for (uint32_t a = 0; a < tg->nargs; a++) if (tg->args[a] == from) tg->args[a] = to;
-    }
-  }
 }
 
 /* ---- backend queries shared by emit and emit_cl ---- */

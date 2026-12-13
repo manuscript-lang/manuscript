@@ -41,5 +41,6 @@ typedef struct MirVerifyCx {
 } MirVerifyCx;
 
 MsSpan mir_verify_inst_types(const MirVerifyCx *cx, const MirInst *inst);
+MsSpan mir_verify_ty_name(const MirModule *m, MsArena *arena, MirTy t);
 
 #endif

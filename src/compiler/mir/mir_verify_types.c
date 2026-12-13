@@ -40,11 +40,7 @@ static const char *mvt_arity(const MvtCx *c, uint32_t k) {
   return c->n == k ? NULL : mvt_fmt(c->v->arena, "expected %u operands, found %u", k, c->n);
 }
 static const char *mvt_ty_name(const MvtCx *c, MirTy t) {
-  MsStrBuild b = ms_strbuild_new();
-  mir_print_ty(c->m, t, &b);
-  const char *s = mvt_fmt(c->v->arena, "%S", ms_strbuild_span(&b));
-  ms_strbuild_free(&b);
-  return s;
+  return mvt_fmt(c->v->arena, "%S", mir_verify_ty_name(c->m, c->v->arena, t));
 }
 static const char *mvt_name(const MvtCx *c, MsName s) { return mvt_fmt(c->v->arena, "%S", ms_names_span(&c->m->names, s)); }
 static const char *mvt_mismatch(const MvtCx *c, const char *what, MirTy got, MirTy want) {
@@ -61,6 +57,9 @@ static uint32_t mvt_int_bits(const MvtCx *c, MirTy t) {
 }
 static inline bool mvt_is_int(const MvtCx *c, MirTy t) { return mvt_int_bits(c, t) != 0; }
 static inline bool mvt_is_float(const MvtCx *c, MirTy t) { MirTyKind k = mvt_kind(c, t); return k == MK_FLOAT || k == MK_FLOAT32; }
+static inline bool mvt_is_vec(const MvtCx *c, MirTy t) { return mvt_kind(c, t) == MK_VEC; }
+static inline bool mvt_is_mask(const MvtCx *c, MirTy t) { return mvt_is_vec(c, t) && mir_ty_data(c->m, t)->elem == MIR_BOOL; }
+static inline bool mvt_same_lanes(const MvtCx *c, MirTy a, MirTy b) { return mir_ty_data(c->m, a)->id == mir_ty_data(c->m, b)->id; }
 static inline bool mvt_is_kind_id(const MvtCx *c, MirTy t, MirTyKind kind, uint32_t id) {
   const MirTyData *d = mir_ty_data(c->m, t);
   return d->kind == kind && d->id == id;
@@ -81,9 +80,10 @@ static inline bool mvt_opt_elem(const MvtCx *c, MirTy t, MirTy *elem) {
 typedef enum MvtMode { MVT_UNSET = 0, MVT_TABLE = 1, MVT_CUSTOM = 2 } MvtMode;
 typedef enum MvtTy {
   MT_ANY = 0, MT_NO_RES, MT_VOID, MT_BOOL, MT_INT, MT_UINT64, MT_PTR,
-  MT_STR, MT_ANY_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP,
+  MT_STR, MT_ANY_INT, MT_SIZED_INT, MT_ANY_FLT, MT_INT_OR_BOOL, MT_DROP, MT_PLAIN, MT_CLONABLE,
   MT_LIST, MT_SEQ, MT_ALT, MT_IFACE,
-  MT_ARRAY, MT_SAME0, MT_ELEM, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
+  MT_ARRAY, MT_VEC, MT_MASK, MT_VEC_OF0, MT_MASK_SAME0, MT_VEC_SAME0,
+  MT_SAME0, MT_SAME1, MT_ELEM, MT_OPT_INT, MT_OPT_ANY_INT, MT_IMM_TY
 } MvtTy;
 typedef struct MvtRule { uint8_t mode, arity, imm, a[3], res; } MvtRule;
 
@@ -112,16 +112,20 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_Const] = R_C,
   [MOP_Undef] = R0(0, MT_ANY), [MOP_Lit] = R_C,
   [MOP_FaultSite] = R1(0, MT_ANY, MT_BOOL), [MOP_IBin] = R_C, [MOP_IBinChk] = R_C,
-  [MOP_NarrowChk] = R_C, [MOP_BoundsChk] = R_I2,
+  [MOP_NarrowChk] = R1(0, MT_INT, MT_SIZED_INT), [MOP_BoundsChk] = R_I2,
   [MOP_Conv] = R_C, [MOP_Cast] = R_C,
   [MOP_Shift] = R2(MI_KIND, MT_ANY_INT, MT_SAME0, MT_SAME0),
   [MOP_Not] = R1(0, MT_BOOL, MT_BOOL), [MOP_ICmp] = R_C,
   [MOP_BitCount] = R1(MI_KIND, MT_INT, MT_INT),
   [MOP_FCmp] = R2(MI_CC, MT_ANY_FLT, MT_SAME0, MT_BOOL),
   [MOP_FBin] = R2(MI_KIND, MT_ANY_FLT, MT_SAME0, MT_SAME0), [MOP_FUn] = R1(MI_KIND, MT_ANY_FLT, MT_SAME0),
-  [MOP_Select] = R_C,
-  [MOP_VecSplat] = R_C, [MOP_VecBin] = R_C, [MOP_VecCmp] = R_C, [MOP_VecSelect] = R_C, [MOP_VecLoad] = R_C,
-  [MOP_VecStore] = R_C, [MOP_VecLane] = R_C, [MOP_VecReduce] = R_C, [MOP_VecShuffle] = R_C,
+  [MOP_Select] = R3(0, MT_BOOL, MT_PLAIN, MT_SAME1, MT_SAME1),
+  [MOP_VecSplat] = R1(0, MT_ANY, MT_VEC_OF0), [MOP_VecBin] = R2(MI_KIND, MT_VEC, MT_SAME0, MT_SAME0),
+  [MOP_VecCmp] = R2(MI_CC, MT_VEC, MT_SAME0, MT_MASK_SAME0),
+  [MOP_VecSelect] = R3(0, MT_MASK, MT_VEC_SAME0, MT_SAME1, MT_SAME1),
+  [MOP_VecLoad] = R1(0, MT_PTR, MT_VEC), [MOP_VecStore] = R2(0, MT_PTR, MT_VEC, MT_NO_RES),
+  [MOP_VecLane] = R2(0, MT_VEC, MT_INT, MT_ELEM), [MOP_VecReduce] = R_C,
+  [MOP_VecShuffle] = R2(MI_KIND, MT_VEC, MT_SAME0, MT_SAME0),
   [MOP_TypeNew] = R_C, [MOP_TypeGet] = R_C, [MOP_TypeSet] = R_C, [MOP_Release] = R_C,
   [MOP_AltNew] = R_C, [MOP_AltView] = R_C, [MOP_AltPlain] = R_C, [MOP_AltBorrow] = R_C,
   [MOP_AltTag] = R1(0, MT_ALT, MT_INT), [MOP_AltGet] = R_C, [MOP_AltUnbox] = R_C, [MOP_AltTake] = R_C,
@@ -137,7 +141,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ClosureNew] = R_C, [MOP_ClosureCap] = R_C,
   [MOP_ClosureCapAddr] = R_C, [MOP_IfaceNew] = R_C, [MOP_IfaceBorrow] = R_C, [MOP_IfaceOwn] = R1(0, MT_IFACE, MT_SAME0),
   [MOP_IfaceIs] = R_C,
-  [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R_C, [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
+  [MOP_IfaceDestroy] = R1(0, MT_IFACE, MT_NO_RES), [MOP_Clone] = R1(0, MT_CLONABLE, MT_SAME0), [MOP_Drop] = R1(0, MT_DROP, MT_NO_RES),
   [MOP_DropIf] = R2(0, MT_BOOL, MT_DROP, MT_NO_RES), [MOP_MoveOut] = R1(0, MT_DROP, MT_SAME0),
   [MOP_Forget] = R1(0, MT_ANY, MT_NO_RES), [MOP_Slot] = R_C, [MOP_Load] = R1(MI_TY, MT_PTR, MT_IMM_TY),
   [MOP_Take] = R1(MI_TY, MT_PTR, MT_IMM_TY), [MOP_Store] = R2(0, MT_PTR, MT_ANY, MT_NO_RES), [MOP_Put] = R2(0, MT_PTR, MT_ANY, MT_NO_RES),
@@ -145,7 +149,7 @@ static const MvtRule mvt_rules[MOP_COUNT] = {
   [MOP_ListAddrU] = R2(0, MT_SEQ, MT_INT, MT_PTR),
   [MOP_PtrField] = R1(MI_FIELD, MT_PTR, MT_PTR), [MOP_PtrAlt] = R1(MI_ALTFIELD, MT_PTR, MT_PTR),
   [MOP_PtrAdd] = R2(0, MT_PTR, MT_INT, MT_PTR), [MOP_PtrOf] = R1(0, MT_ANY, MT_PTR), [MOP_PtrLoadU] = R_C, [MOP_PtrStoreU] = R_C,
-  [MOP_Call] = R_C, [MOP_StackNear] = R_C, [MOP_Scope] = R_C,
+  [MOP_Call] = R_C, [MOP_StackNear] = R0(MI_INT, MT_BOOL), [MOP_Scope] = R_C,
   [MOP_TypeDesc] = R0(MI_TY, MT_PTR), [MOP_Shape] = R0(MI_TY, MT_PTR), [MOP_FuncAddr] = R0(MI_FUNC, MT_PTR),
   [MOP_DepthEnter] = R0(0, MT_NO_RES),
   [MOP_ScopeMark] = R1(MI_INT, MT_ANY, MT_NO_RES),
@@ -158,14 +162,21 @@ static bool mvt_check_ty(const MvtCx *c, uint8_t spec, MirTy t, MirTy *elem) {
   case MT_VOID: return t == MIR_VOID;         case MT_BOOL: return t == MIR_BOOL;
   case MT_INT: return t == MIR_INT;           case MT_UINT64: return t == MIR_UINT64;
   case MT_STR: return t == MIR_STR;           case MT_PTR: return t == MIR_PTR || mvt_kind(c, t) == MK_ARRAY || mvt_kind(c, t) == MK_REF; /* an array is the address of its storage, a stored borrow the address of its value */
-  case MT_DROP: return mvt_drop(c, t);
-  case MT_ANY_INT: return mvt_is_int(c, t);   case MT_ANY_FLT: return mvt_is_float(c, t);
-  case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
+  case MT_DROP: return mvt_drop(c, t);        case MT_PLAIN: return !mvt_drop(c, t);
+  case MT_CLONABLE: { const MirTyData *d = mir_ty_data(c->m, t); return mvt_drop(c, t) && !(d->kind == MK_ALT && c->m->alts.ptr[d->id].borrowed != 0); }
+  case MT_ANY_INT: return mvt_is_int(c, t);   case MT_SIZED_INT: { uint32_t b = mvt_int_bits(c, t); return b != 0 && b < 64; }
+  case MT_ANY_FLT: return mvt_is_float(c, t); case MT_INT_OR_BOOL: return mvt_is_int(c, t) || t == MIR_BOOL;
   case MT_LIST: return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_SEQ: if (mvt_kind(c, t) == MK_BYTES) { *elem = MIR_UINT8; return true; } return mvt_elem_of(c, t, MK_LIST, elem);
   case MT_ARRAY: return mvt_elem_of(c, t, MK_ARRAY, elem);
+  case MT_VEC: return mvt_elem_of(c, t, MK_VEC, elem);
+  case MT_MASK: return mvt_is_mask(c, t);
+  case MT_VEC_OF0: return mvt_is_vec(c, t) && mir_ty_data(c->m, t)->elem == mvt_t(c, 0);
+  case MT_MASK_SAME0: return mvt_is_mask(c, t) && mvt_same_lanes(c, t, mvt_t(c, 0));
+  case MT_VEC_SAME0: return mvt_is_vec(c, t) && mvt_same_lanes(c, t, mvt_t(c, 0));
   case MT_ALT: return mvt_kind(c, t) == MK_ALT; case MT_IFACE: return mvt_kind(c, t) == MK_IFACE;
-  case MT_SAME0: return t == mvt_t(c, 0);     case MT_ELEM: return t == *elem;
+  case MT_SAME0: return t == mvt_t(c, 0);     case MT_SAME1: return t == mvt_t(c, 1);
+  case MT_ELEM: return t == *elem;
   case MT_OPT_INT: return mvt_opt_elem(c, t, &inner) && inner == MIR_INT;
   case MT_OPT_ANY_INT: return mvt_opt_elem(c, t, &inner) && mvt_is_int(c, inner);
   case MT_IMM_TY: return t == c->in->imm.a;
@@ -177,8 +188,11 @@ static const char *mvt_table(const MvtCx *c, const MvtRule *r) {
   MVT_TRY(mvt_arity(c, r->arity));
   const MirImm *im = &c->in->imm;
   if (r->imm != 0 && im->tag != r->imm) { return "missing immediate"; }
-  if (r->imm == MI_CC && im->a > MCC_GE) { return "bad condition"; }
-  if (r->imm == MI_KIND && !mir_kind_valid((MirOp)c->in->op, im->a)) { return "bad operation kind"; }
+  if (r->imm == MI_CC && im->a > (c->in->op == MOP_VecCmp ? MCC_UGE : MCC_GE)) { return "bad condition"; }
+  if (r->imm == MI_KIND && (!mir_kind_valid((MirOp)c->in->op, im->a) || (c->in->op == MOP_VecShuffle && im->i < 0))) {
+    return "bad operation kind";
+  }
+  if (c->in->op == MOP_StackNear && im->i < 0) { return "bad stack.near"; }
   if (r->imm == MI_STR && im->a >= ms_names_count(&c->m->strings)) { return "bad string literal"; }
   if (r->imm == MI_FUNC && im->a >= c->m->funcs.len) { return "bad function"; }
   if (r->imm == MI_FIELD && (im->a >= c->m->type_defs.len || im->b >= c->m->type_defs.ptr[im->a].nfields)) {
@@ -276,44 +290,6 @@ static const char *mvt_closure_new(const MvtCx *c) {
   return NULL;
 }
 
-static inline bool mvt_is_vec(const MvtCx *c, MirTy t) { return mvt_kind(c, t) == MK_VEC; }
-static inline bool mvt_is_mask(const MvtCx *c, MirTy t) { return mvt_is_vec(c, t) && mir_ty_data(c->m, t)->elem == MIR_BOOL; }
-static inline bool mvt_same_lanes(const MvtCx *c, MirTy a, MirTy b) { return mir_ty_data(c->m, a)->id == mir_ty_data(c->m, b)->id; }
-
-/* The vector instructions: lanes are plain data, so a vector is never dropped or borrowed. */
-static const char *mvt_vector(const MvtCx *c) {
-  const MirImm *im = &c->in->imm;
-  switch ((MirOp)c->in->op) {
-  case MOP_VecSplat: MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(c->has_res && mvt_is_vec(c, c->res) && mvt_t(c, 0) == mir_ty_data(c->m, c->res)->elem, "vec.splat takes one lane of the result's lane type");
-  case MOP_VecBin: MVT_TRY(mvt_arity(c, 2));
-    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecBin, im->a)) { return "bad operation kind"; }
-    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && mvt_res_is(c, mvt_t(c, 0)), "vec.bin takes two vectors of one type");
-  case MOP_VecCmp: MVT_TRY(mvt_arity(c, 2));
-    if (im->tag != MI_CC || im->a > MCC_UGE) { return "missing condition"; }
-    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && c->has_res && mvt_is_mask(c, c->res) && mvt_same_lanes(c, c->res, mvt_t(c, 0)),
-                    "vec.cmp takes two vectors of one type and yields a bool vector of the same lanes");
-  case MOP_VecSelect: MVT_TRY(mvt_arity(c, 3));
-    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_is_vec(c, mvt_t(c, 1)) && mvt_t(c, 2) == mvt_t(c, 1) && mvt_same_lanes(c, mvt_t(c, 0), mvt_t(c, 1)) &&
-                    mvt_res_is(c, mvt_t(c, 1)), "vec.select takes a bool vector and two vectors of one type");
-  case MOP_VecLoad: MVT_TRY(mvt_arity(c, 1));
-    return mvt_want(mvt_t(c, 0) == MIR_PTR && c->has_res && mvt_is_vec(c, c->res), "vec.load takes an address and yields a vector");
-  case MOP_VecStore: MVT_TRY(mvt_arity(c, 2));
-    return mvt_want(mvt_t(c, 0) == MIR_PTR && mvt_is_vec(c, mvt_t(c, 1)) && !c->has_res, "vec.store takes an address and a vector");
-  case MOP_VecLane: MVT_TRY(mvt_arity(c, 2));
-    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == MIR_INT && mvt_res_is(c, mir_ty_data(c->m, mvt_t(c, 0))->elem), "vec.lane takes a vector and a lane index");
-  case MOP_VecShuffle: MVT_TRY(mvt_arity(c, 2));
-    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecShuffle, im->a) || im->i < 0) { return "bad operation kind"; }
-    return mvt_want(mvt_is_vec(c, mvt_t(c, 0)) && mvt_t(c, 1) == mvt_t(c, 0) && mvt_res_is(c, mvt_t(c, 0)), "vec.shuffle takes two vectors of one type");
-  case MOP_VecReduce: MVT_TRY(mvt_arity(c, 1));
-    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecReduce, im->a)) { return "bad operation kind"; }
-    if (!mvt_is_vec(c, mvt_t(c, 0))) { return "vec.reduce takes a vector"; }
-    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_res_is(c, im->a == MVR_MASK ? MIR_INT : MIR_BOOL),
-                    "vec.reduce takes a bool vector and yields a bool, or for mask an Int");
-  default: return "missing vector rule";
-  }
-}
-
 static const char *mvt_custom(const MvtCx *c) {
   const MirImm *im = &c->in->imm;
   const MirAltDef *alt = NULL;
@@ -339,10 +315,6 @@ static const char *mvt_custom(const MvtCx *c) {
     if (im->tag != MI_KIND || !mir_kind_valid(MOP_Cast, im->a)) { return "bad operation kind"; }
     if (im->a == MCA_FBITS || im->a == MCA_BITSF ? im->i != 32 && im->i != 64 : im->i != 0) { return "bad float width"; }
     return mvt_table(c, &mvt_cast_rules[im->a]);
-  case MOP_NarrowChk: { MVT_TRY(mvt_arity(c, 1));
-    uint32_t bits = c->has_res ? mvt_int_bits(c, c->res) : 0;
-    return mvt_want(mvt_t(c, 0) == MIR_INT && bits != 0 && bits < 64, "narrow.chk takes Int and yields a sized int");
-  }
   case MOP_Conv: { MVT_TRY(mvt_arity(c, 1));
     MirTy from = mvt_t(c, 0);
     bool opt = c->has_res &&
@@ -364,9 +336,10 @@ static const char *mvt_custom(const MvtCx *c) {
     return mvt_want(t == mvt_t(c, 1) && (mvt_is_int(c, t) || (id && (im->a == MCC_EQ || im->a == MCC_NE))) && mvt_res_is(c, MIR_BOOL),
                     "bad icmp");
   }
-  case MOP_Select: MVT_TRY(mvt_arity(c, 3));
-    return mvt_want(mvt_t(c, 0) == MIR_BOOL && mvt_t(c, 1) == mvt_t(c, 2) && mvt_res_is(c, mvt_t(c, 1)) && !mvt_drop(c, mvt_t(c, 1)),
-                    "bad select");
+  case MOP_VecReduce: MVT_TRY(mvt_arity(c, 1));
+    if (im->tag != MI_KIND || !mir_kind_valid(MOP_VecReduce, im->a)) { return "bad operation kind"; }
+    return mvt_want(mvt_is_mask(c, mvt_t(c, 0)) && mvt_res_is(c, im->a == MVR_MASK ? MIR_INT : MIR_BOOL),
+                    "vec.reduce takes a bool vector and yields a bool, or for mask an Int");
   case MOP_TypeNew: {
     if (im->tag != MI_TYPE || im->a >= c->m->type_defs.len) { return "bad type"; }
     const MirTypeDef *d = &c->m->type_defs.ptr[im->a];
@@ -466,22 +439,13 @@ static const char *mvt_custom(const MvtCx *c) {
     }
     default: return "bad callee";
     }
-  case MOP_Clone: { MVT_TRY(mvt_arity(c, 1));
-    const MirTyData *d = mir_ty_data(c->m, mvt_t(c, 0));
-    return mvt_want(mvt_res_is(c, mvt_t(c, 0)) && mvt_drop(c, mvt_t(c, 0)) &&
-                    !(d->kind == MK_ALT && c->m->alts.ptr[d->id].borrowed != 0), "bad clone");
-  }
   case MOP_PtrLoadU: case MOP_PtrStoreU: {
     bool store = c->in->op == MOP_PtrStoreU;
     MVT_TRY(mvt_arity(c, store ? 2 : 1));
-    bool w = im->tag == MI_INT && (im->i == 1 || im->i == 2 || im->i == 4 || im->i == 8);
-    bool ok = w && mvt_t(c, 0) == MIR_PTR && (store ? mvt_t(c, 1) == MIR_INT && !c->has_res : mvt_res_is(c, MIR_INT));
+    bool ok = im->tag == MI_INT && (im->i == 1 || im->i == 2 || im->i == 4 || im->i == 8) && mvt_t(c, 0) == MIR_PTR &&
+              (store ? mvt_t(c, 1) == MIR_INT && !c->has_res : mvt_res_is(c, MIR_INT));
     return mvt_want(ok, store ? "bad ptr.storeu" : "bad ptr.loadu");
   }
-  case MOP_VecSplat: case MOP_VecBin: case MOP_VecCmp: case MOP_VecSelect: case MOP_VecLoad: case MOP_VecStore: case MOP_VecLane:
-  case MOP_VecShuffle: case MOP_VecReduce: return mvt_vector(c);
-  case MOP_StackNear: MVT_TRY(mvt_arity(c, 0));
-    return mvt_want(im->tag == MI_INT && im->i >= 0 && mvt_res_is(c, MIR_BOOL), "bad stack.near");
   case MOP_Scope:
     if (im->tag != MI_SCOPE || c->has_res || im->i < MSO_BEGIN || im->i > MSO_END) { return "bad scope marker"; }
     if (im->i != MSO_OWN) { return mvt_arity(c, 0); }

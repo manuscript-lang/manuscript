@@ -90,8 +90,7 @@ static const MirInst *site_of(const Expander *e, const MirInst *inst) {
   return inst->res != MIR_NONE && inst->res < e->site_cap ? e->site_by_val[inst->res] : NULL;
 }
 static uint32_t post_fn(Expander *e, uint32_t *cached, const char *name, const MirTy *params, uint32_t count) {
-  if (*cached == MIR_NONE) *cached = mir_extern_get(e->module, ms_span_of_text(name), params, count, MIR_VOID, false, MR_POSTS_FAULT);
-  return *cached;
+  return mir_pass_extern(e->module, cached, name, params, count, MIR_VOID, false, false, MR_POSTS_FAULT);
 }
 
 static MirBlock push_exit_bad_block(Expander *e, const MirInst *inst, MirBlock join_at, MirBlockData bad) {
@@ -362,8 +361,7 @@ static void expand_push_put(Expander *e, const MirInst *inst, const MirInst *put
 }
 
 static uint32_t primitive(Expander *e, uint32_t *cached, const char *name, const MirTy *params, uint32_t count, MirTy ret) {
-  if (*cached == MIR_NONE) *cached = mir_extern_get(e->module, ms_span_of_text(name), params, count, ret, true, MR_NONE);
-  return *cached;
+  return mir_pass_extern(e->module, cached, name, params, count, ret, false, true, MR_NONE);
 }
 static MirValue emit_call(Expander *e, MirBlockData *cur, uint32_t external, const MirValue *args, uint32_t count,
                           MirTy ret, MirLoc loc) {
