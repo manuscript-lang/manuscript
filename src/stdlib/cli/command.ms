@@ -751,23 +751,20 @@ fn help_flag() Flag {
 
 // Renders a titled flag list, aligned; empty for no flags.
 fn flag_section(title &String, flags &List[Flag]) String {
-	if flags.is_empty() { return "" }
+	return table_section(title, flags.map(flag => flag_row(flag)))
+}
 
-	var table = Table(columns: [Align.Left, Align.Left], indent: 2)
+// The label and help text of one flag.
+fn flag_row(flag &Flag) List[String] {
+	var label = if not flag.short.is_empty() { f"-{flag.short}, " } else { "    " }
+	label += f"--{flag.name}"
+	if not flag.kind == FlagKind.Bool { label += f" <{value_hint(flag)}>" }
 
-	for flag in flags {
-		var label = if not flag.short.is_empty() { f"-{flag.short}, " } else { "    " }
-		label += f"--{flag.name}"
-		if not flag.kind == FlagKind.Bool { label += f" <{value_hint(flag)}>" }
-
-		var help = flag.help.clone()
-		text := flag.default
-		if text != null { help += f" (default {text})" }
-		if flag.required { help += " (required)" }
-		help_row(table, [label, help])
-	}
-
-	return f"\n{title}:\n{table.render()}\n"
+	var help = flag.help.clone()
+	text := flag.default
+	if text != null { help += f" (default {text})" }
+	if flag.required { help += " (required)" }
+	return [label, help]
 }
 
 // Adds a help row. Help text is single-line: tabs and line breaks become spaces; a row
