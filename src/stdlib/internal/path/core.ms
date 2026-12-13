@@ -52,10 +52,7 @@ fn prefix_span(
 }
 
 fn starts_verbatim(path &Bytes) Bool {
-	return (
-		path.length() >= 4 and path[0] == b'\\' and path[1] == b'\\' and path[2] == b'?'
-		and path[3] == b'\\'
-	)
+	return path.starts_with("\\\\?\\".view_bytes())
 }
 
 fn starts_device(path &Bytes) Bool {
@@ -74,10 +71,7 @@ fn unc_end(path &Bytes, start UInt, verbatim Bool) UInt {
 }
 
 fn is_verbatim_unc(path &Bytes, at, first_end UInt) Bool {
-	return (
-		first_end - at == 3 and path[at] == b'U' and path[at + 1] == b'N'
-		and path[at + 2] == b'C'
-	)
+	return path.view(at, first_end) == "UNC".view_bytes()
 }
 
 fn is_verbatim_disk(path &Bytes, at, first_end UInt) Bool {
@@ -211,16 +205,6 @@ fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 	return kept
 }
 
-fn append_prefix_bytes(var out &BytesBuilder, path &Bytes, p &ParsedPrefix) Void {
-	var pi UInt = 0
-
-	while pi < p.length {
-		b := path[pi]
-		out.append(if b == b'\\' and not p.verbatim { 47 } else { b })
-		pi += 1
-	}
-}
-
 fn append_kept(
 	var out &BytesBuilder, kept &List[Bytes], p &ParsedPrefix, sep UInt8
 ) Void {
@@ -241,7 +225,7 @@ export fn clean_elements(windows Bool, path &Bytes, drop UInt) Bytes {
 	keep := kept_count(elems.length(), drop)
 	kept := fold_elements(elems, keep, p.physical_root or p.implicit_root)
 	var out = BytesBuilder()
-	append_prefix_bytes(out, path, p)
+	out.append_bytes(bytes_to_slashes(not p.verbatim, path.view(0, p.length)))
 	if p.physical_root { out.append(sep) }
 	append_kept(out, kept, p, sep)
 	if out.length() == 0 { out.append(b'.') }
@@ -356,39 +340,16 @@ export fn bytes_within_path(windows Bool, source, target &Bytes) Bool {
 	return fs_is_sep_byte(whole[p_len], windows, false)
 }
 
-fn scan_run(raw &Bytes, from UInt, windows, separators Bool) UInt {
-	var at = from
-	len := raw.length()
-	while at < len and fs_is_sep_byte(raw[at], windows, false) == separators {
-		at += 1
-	}
-	return at
-}
-
-fn is_dot_element(part &Bytes) Bool {
-	return part.length() == 1 and part[0] == b'.'
-}
-
 fn split_fs_byte_elements(windows Bool, raw &Bytes) List[Bytes] {
-	len := raw.length()
 	var elems = List[Bytes]()
-	var i UInt = 0
-
-	if len > 0 and fs_is_sep_byte(raw[0], windows, false) {
+	var start UInt = 0
+	if not raw.is_empty() and fs_is_sep_byte(raw[0], windows, false) {
 		elems.append(Bytes([47]))
-		i = 1
+		start = 1
 	}
-
-	while i < len {
-		i = scan_run(raw, i, windows, true)
-
-		start := i
-		i = scan_run(raw, i, windows, false)
-		if i > start and not is_dot_element(raw.view(start, i)) {
-			elems.append(raw.view(start, i).clone())
-		}
+	for part in collect_raw_elements(raw, start, windows, false) {
+		if part != ".".view_bytes() { elems.append(part) }
 	}
-
 	return elems
 }
 

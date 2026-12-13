@@ -96,39 +96,29 @@ export fn fs_replace_atomically(link &String, data &Bytes) Void! {
 	return error(already_exists())
 }
 
+fn write_and_sync(var out &FileHandle, data &Bytes, mode UInt?) Void! {
+	out.write(data)?
+	if mode != null { out.chmod(mode)? }
+	return out.sync()
+}
+
 // Writes, syncs, closes and renames the temporary file, removing it when any step
 // fails.
 fn finish_atomic(
 	file FileHandle, temporary, path &String, data &Bytes, mode UInt?
 ) Void! {
 	var out = file
-	var prepared = out.write(data)
-
-	if prepared.is_ok() {
-		permissions := mode
-		if permissions != null {
-			prepared = out.chmod(permissions)
-		}
-	}
-
-	synced := if prepared.is_error() { prepared } else { out.sync() }
+	synced := write_and_sync(out, data, mode)
 	closed := out.close()
-
-	if synced.is_error() {
-		void remove(temporary)
-		return synced
+	res := if synced.is_error() {
+		synced
+	} else if closed.is_error() {
+		closed
+	} else {
+		rename(temporary, path)
 	}
-
-	if closed.is_error() {
-		void remove(temporary)
-		return closed
-	}
-
-	moved := rename(temporary, path)
-	if moved.is_error() {
-		void remove(temporary)
-	}
-	return moved
+	if res.is_error() { void remove(temporary) }
+	return res
 }
 
 export fn fs_move_by_copy(source, destination &String, cause &Error) Void! {

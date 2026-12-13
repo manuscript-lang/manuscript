@@ -68,35 +68,18 @@ fn u32le_u32(data &Bytes, at UInt) UInt32 {
 	return data.uint32_le(at).get_or(0)
 }
 
-fn u64le_u64(data &Bytes, at UInt) UInt64 {
-	return data.uint64_le(at).get_or(0)
-}
-
 fn find_end_in(data &Bytes, window UInt) UInt? {
 	size := data.length()
 	len := size.min(window)
-	base := size - len
 	if len < DIR_END_LEN { return null }
 
-	var at UInt = len - DIR_END_LEN + 1
+	base := size - len
+	at := data.view(base, size - DIR_END_LEN + 4).last_index_of(Bytes([b'P', b'K', 5, 6]))
+	if at == null { return null }
 
-	while at > 0 {
-		at -= 1
-
-		pos := base + at
-
-		if (
-			data.get(pos) == b'P' and data.get(pos + 1) == b'K'
-			and data.get(pos + 2).to_int() == 5 and data.get(pos + 3).to_int() == 6
-		) {
-			comment := u16le(data, pos + DIR_END_LEN - 2)
-			if comment + DIR_END_LEN + at > len { return null }
-
-			return pos
-		}
-	}
-
-	return null
+	pos := base + at
+	if u16le(data, pos + DIR_END_LEN - 2) + DIR_END_LEN + at > len { return null }
+	return pos
 }
 
 fn find_end(data &Bytes) UInt? {
@@ -117,35 +100,28 @@ type Span {
 	start, end UInt
 }
 
+fn read_z64(view &Bytes, var at &UInt, var flag &Bool, var dst &UInt64) Bool {
+	if not flag { return true }
+
+	flag = false
+	v := view.uint64_le(at)
+	if v == null { return false }
+
+	dst = v
+	at += 8
+	return true
+}
+
 // Reads the 8-byte values of one zip64 extra field into `file`, in the order size,
 // compressed size, offset, for those still needed.
 fn apply_field(data &Bytes, field &Span, var file &ZipFile, var need &Zip64Need) Bool {
-	var at UInt = field.start
-
-	if need.size {
-		need.size = false
-		if field.end - at < 8 { return false }
-
-		file.size = u64le_u64(data, at)
-		at += 8
-	}
-
-	if need.compressed {
-		need.compressed = false
-		if field.end - at < 8 { return false }
-
-		file.compressed_size = u64le_u64(data, at)
-		at += 8
-	}
-
-	if need.offset {
-		need.offset = false
-		if field.end - at < 8 { return false }
-
-		file.offset = u64le_u64(data, at)
-	}
-
-	return true
+	view := data.view(field.start, field.end)
+	var at UInt = 0
+	return (
+		read_z64(view, at, need.size, file.size)
+		and read_z64(view, at, need.compressed, file.compressed_size)
+		and read_z64(view, at, need.offset, file.offset)
+	)
 }
 
 // Applies the zip64 extra fields in `extra`; false when a needed value is missing.

@@ -26,14 +26,7 @@ type GlobPatternSpec {
 }
 
 fn without_dot_segments(pattern &String) String {
-	var parts = List[String]()
-
-	for seg in pattern.split("/") {
-		if seg.is_empty() or seg == "." { continue }
-
-		parts.append(seg.clone())
-	}
-
+	parts := pattern.split("/").filter(seg => not seg.is_empty() and seg != ".")
 	leading := if pattern.starts_with("/") { "/" } else { "" }
 	return f"{leading}{parts.join("/")}"
 }
@@ -171,18 +164,12 @@ fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	)
 
 	var selected = List[Bytes]()
+	windows := path_host_windows()
 
 	for s in all {
-		var inside = false
-
-		for prev in selected {
-			if bytes_within_path(path_host_windows(), prev, s) {
-				inside = true
-				break
-			}
+		if not selected.any(prev => bytes_within_path(windows, prev, s)) {
+			selected.append(s)
 		}
-
-		if not inside { selected.append(s) }
 	}
 
 	return selected

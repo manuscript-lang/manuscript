@@ -3,7 +3,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
-	is_valid from "@std/data/utf8.ms",
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
@@ -223,36 +222,13 @@ fn fields_valid(f &LocalFields) Bool {
 }
 
 fn append_padded(var out &BytesBuilder, number Int, width UInt) Void {
-	var rev List[UInt8] = []
-	var n = number
-	if n == 0 { rev.append(b'0') }
-
-	// The remainder of a negative number is negative, so take its magnitude.
-	while n != 0 {
-		d := n % 10
-		rev.append((48 + (if d < 0 { -d } else { d })).to_uint8_wrapping())
-		n /= 10
+	if number < 0 {
+		out.append(b'-')
+		pad := if width > 1 { width - 1 } else { 0 }
+		out.append_bytes((-number).to_string().pad_start(pad, "0").view_bytes())
+		return
 	}
-
-	count := rev.length()
-	sign UInt := if number < 0 { 1 } else { 0 }
-	if number < 0 { out.append(b'-') }
-
-	padding := if width > count + sign { width - count - sign } else { 0 }
-	for _pad in 0..padding { out.append(b'0') }
-
-	var k = count
-
-	while k > 0 {
-		k -= 1
-		out.append(rev[k])
-	}
-}
-
-fn append_padded_digits_list(number Int, width UInt) List[UInt8] {
-	var b = BytesBuilder()
-	append_padded(b, number, width)
-	return b.build().values()
+	out.append_bytes(number.to_string().pad_start(width, "0").view_bytes())
 }
 
 fn parse_digits(bytes &Bytes, start, stop UInt) Int {
@@ -294,28 +270,27 @@ fn parse_fraction(bytes &Bytes, at UInt) Fraction! {
 	return ok(Fraction(nanos: frac, end: fend))
 }
 
-// Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
-fn parse_offset(bytes &Bytes, at UInt) Int! {
-	rem := bytes.length() - at
-	if rem == 1 and bytes.get(at) == b'Z' { return ok(0) }
-	if rem != 6 or bytes.get(at + 3) != b':' { return error(invalid_data()) }
+// Reads `[+-]hh:mm` at `bytes[at..at + 6]` as seconds east of UTC, or null.
+export fn parse_hhmm_offset(bytes &Bytes, at UInt) Int? {
+	if bytes.length() - at != 6 or bytes.get(at + 3) != b':' { return null }
 
-	sign_b := bytes.get(at)
-	if sign_b != b'+' and sign_b != b'-' { return error(invalid_data()) }
+	sign := bytes.get(at)
+	if sign != b'+' and sign != b'-' { return null }
 
-	return parse_clock_offset(bytes, at, sign_b == b'-')
+	h := parse_digits(bytes, at + 1, at + 3)
+	m := parse_digits(bytes, at + 4, at + 6)
+	if h < 0 or h > 23 or m < 0 or m > 59 { return null }
+
+	secs := h * 3600 + m * 60
+	return if sign == b'-' { -secs } else { secs }
 }
 
-// Reads the `hh:mm` of an offset at `bytes[at + 1..at + 6]`, in seconds.
-fn parse_clock_offset(bytes &Bytes, at UInt, negative Bool) Int! {
-	off_h := parse_digits(bytes, at + 1, at + 3)
-	off_m := parse_digits(bytes, at + 4, at + 6)
-	if off_h < 0 or off_h > 23 or off_m < 0 or off_m > 59 {
-		return error(invalid_data())
-	}
+// Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
+fn parse_offset(bytes &Bytes, at UInt) Int! {
+	if bytes.length() - at == 1 and bytes.get(at) == b'Z' { return ok(0) }
+	if secs := parse_hhmm_offset(bytes, at) { return ok(secs) }
 
-	secs := off_h * 3600 + off_m * 60
-	return ok(if negative { -secs } else { secs })
+	return error(invalid_data())
 }
 
 // Whether the punctuation of `YYYY-MM-DDThh:mm:ss` is in place.
@@ -364,15 +339,13 @@ export fn time_timestamp_to_string(value &Timestamp) String {
 
 	if value.nanos != 0 {
 		out.append(b'.')
-
-		frac := append_padded_digits_list(value.nanos, 9)
-		var end = frac.length()
-		while end > 0 and frac[end - 1] == b'0' {
-			end -= 1
+		var frac = value.nanos
+		var width UInt = 9
+		while frac % 10 == 0 {
+			frac /= 10
+			width -= 1
 		}
-		for i in 0..end {
-			out.append(frac[i])
-		}
+		append_padded(out, frac, width)
 	}
 
 	out.append(b'Z')
@@ -508,10 +481,7 @@ export fn time_from_local(local, nanosecond, offset Int) Timestamp! {
 // ---- timezone database & host zone ----
 
 fn be_u32(tz &Bytes, at UInt) UInt {
-	return (
-		tz.get(at).to_uint64() * 16777216 + tz.get(at + 1).to_uint64() * 65536
-		+ tz.get(at + 2).to_uint64() * 256 + tz.get(at + 3).to_uint64()
-	)
+	return (tz.uint32_be(at) or 0).to_uint64()
 }
 
 export fn time_zone_data(name &String) Bytes {
@@ -548,40 +518,17 @@ export fn time_zone_data(name &String) Bytes {
 
 fn after_zoneinfo(data &Bytes, start UInt) UInt? {
 	marker := "zoneinfo/".view_bytes()
-	mlen := marker.length()
-	n := data.length()
-	if n - start < mlen { return null }
-
-	var found UInt? = null
-	var i = start
-
-	while i <= n - mlen {
-		if starts_with_ascii(data, i, marker) {
-			found = i + mlen
-		}
-		i += 1
+	if hit := data.view(start, data.length()).last_index_of(marker) {
+		return start + hit + marker.length()
 	}
-
-	return found
-}
-
-fn finish_prefixed_zone(prefix &String, bytes &Bytes) String {
-	if not is_valid(bytes) { return "" }
-
-	name := bytes.decode_utf8()
-	if name == null { return "" }
-
-	return prefix + name
+	return null
 }
 
 fn prefixed_zone(prefix &String, bytes &Bytes, start UInt) String {
-	len := bytes.length() - start
-	if len > ZONE_NAME_MAX { return "" }
-	if start == 0 { return finish_prefixed_zone(prefix, bytes) }
-	if sliced := bytes.slice(start, bytes.length()) {
-		return finish_prefixed_zone(prefix, sliced)
+	if bytes.length() - start > ZONE_NAME_MAX { return "" }
+	if name := bytes.view(start, bytes.length()).decode_utf8() {
+		return prefix + name
 	}
-
 	return ""
 }
 

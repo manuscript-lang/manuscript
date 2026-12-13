@@ -43,46 +43,24 @@ export fn list_binary_search[T Comparable](items &List[T], value &T) UInt {
 	return base
 }
 
-export fn list_min_index[T Comparable](items &List[T]) UInt {
+export fn list_extremum_index[T Comparable](items &List[T], sign Int) UInt {
 	var at UInt = 0
 	for i in 1..items.length() {
-		if items[i].compare(items[at]) < 0 { at = i }
+		if items[i].compare(items[at]) * sign > 0 { at = i }
 	}
 	return at
 }
 
-export fn list_max_index[T Comparable](items &List[T]) UInt {
-	var at UInt = 0
-	for i in 1..items.length() {
-		if items[i].compare(items[at]) > 0 { at = i }
-	}
-	return at
-}
-
-export fn list_max_by_index[T, K Comparable](items &List[T], key fn(&T) K) UInt {
+export fn list_extremum_by_index[T, K Comparable](
+	items &List[T], key fn(&T) K, sign Int
+) UInt {
 	var at UInt = 0
 	var best = key(items[0])
 
 	for i in 1..items.length() {
 		k := key(items[i])
 
-		if k.compare(best) > 0 {
-			at = i
-			best = k
-		}
-	}
-
-	return at
-}
-
-export fn list_min_by_index[T, K Comparable](items &List[T], key fn(&T) K) UInt {
-	var at UInt = 0
-	var best = key(items[0])
-
-	for i in 1..items.length() {
-		k := key(items[i])
-
-		if k.compare(best) < 0 {
+		if k.compare(best) * sign > 0 {
 			at = i
 			best = k
 		}
@@ -222,24 +200,6 @@ export fn list_fill[T Clonable](var items &List[T], value T, start, end UInt) Vo
 		items.set(i, value.clone())
 	}
 	items.set(end - 1, value)
-}
-
-export fn list_index_of[T Equal](items &List[T], value &T) UInt? {
-	for i in 0..items.length() {
-		if items[i].equals(value) { return i }
-	}
-	return null
-}
-
-export fn list_last_index_of[T Equal](items &List[T], value &T) UInt? {
-	var i = items.length()
-
-	while i > 0 {
-		i -= 1
-		if items[i].equals(value) { return i }
-	}
-
-	return null
 }
 
 export fn list_counts[T Hashable & Clonable](items &List[T]) Map[T, UInt] {

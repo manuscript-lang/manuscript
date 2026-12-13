@@ -5,9 +5,8 @@ import (
 
 	msrt_post_fault from "@std/internal/abi/runtime.ms",
 	list_binary_search, list_chunks, list_compact, list_copy_within, list_counts,
-	list_drop, list_fill, list_index_of, list_join_fallback, list_last_index_of,
-	list_max_by_index, list_max_index, list_min_by_index, list_min_index, list_repeated,
-	list_retain, list_rotate, list_take,
+	list_drop, list_extremum_by_index, list_extremum_index, list_fill,
+	list_join_fallback, list_repeated, list_retain, list_rotate, list_take,
 	list_windows from "@std/internal/collections/list_ops.ms",
 	group_by_list, sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
 	Buf, buf_empty from "@std/internal/runtime/buf.ms",
@@ -589,13 +588,13 @@ fn List[T Equal].contains(value &T) Bool {
 // Returns the zero-based index of the first element equal to `value`, or `null`.
 // Elements must implement `Equal`.
 fn List[T Equal].index_of(value &T) UInt? {
-	return list_index_of(self, value)
+	return self.find_index(x => x.equals(value))
 }
 
 // Returns the zero-based index of the last element equal to `value`, or `null`.
 // Elements must implement `Equal`.
 fn List[T Equal].last_index_of(value &T) UInt? {
-	return list_last_index_of(self, value)
+	return self.find_last_index(x => x.equals(value))
 }
 
 // Returns a new list with a copy of the first of each group of equal elements, in
@@ -656,14 +655,14 @@ fn List[T Comparable].binary_search(value &T) SearchResult {
 // `null`.
 fn hold List[T Comparable].min() &T? {
 	if self.is_empty() { return null }
-	return self[list_min_index(self)]
+	return self[list_extremum_index(self, -1)]
 }
 
 // Returns the greatest element as a view of this list, or `null` for an empty list. The
 // first of equal elements wins. Example: `[3, 1, 2].max()` is `3`.
 fn hold List[T Comparable].max() &T? {
 	if self.is_empty() { return null }
-	return self[list_max_index(self)]
+	return self[list_extremum_index(self, 1)]
 }
 
 /*
@@ -673,7 +672,7 @@ Example: `["bb", "a", "ccc"].max_by(w => w.length())` is `"ccc"`.
 */
 fn hold List[T].max_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-	return self[list_max_by_index(self, key)]
+	return self[list_extremum_by_index(self, key, 1)]
 }
 
 /*
@@ -683,7 +682,7 @@ Example: `["bb", "a", "ccc"].min_by(w => w.length())` is `"a"`.
 */
 fn hold List[T].min_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-	return self[list_min_by_index(self, key)]
+	return self[list_extremum_by_index(self, key, -1)]
 }
 
 /*

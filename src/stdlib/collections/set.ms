@@ -2,8 +2,8 @@
 
 import (
 	buf_clone_val from "@std/internal/runtime/buf.ms",
-	SetSlot, TABLE_INDEX_REMOVED, TABLE_SLOT_MASK, TABLE_TAG_MASK, Table, table_empty,
-	table_home, table_live_hash from "@std/internal/runtime/table.ms",
+	ProbeResult, SetSlot, Table, table_empty, table_live_hash,
+	table_probe from "@std/internal/runtime/table.ms",
 )
 
 // A mutable collection of unique values that remembers insertion order. Values use
@@ -14,35 +14,22 @@ export opaque type Set[T Hashable] {
 	table Table[SetSlot[T]] = table_empty[SetSlot[T]]()
 }
 
-type SetProbeResult {
-	found, insert_at UInt?
+fn set_probe[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) ProbeResult {
+	return table_probe(t, key, hash, (s, k) => s.key == k)
 }
 
-fn set_probe[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) SetProbeResult {
-	if not t.has_index() { return SetProbeResult(found: null, insert_at: null) }
+fn append_slot[T Hashable](var out &Set[T], slot &SetSlot[T], bucket UInt? = null) Void {
+	out.table.insert_entry(
+		slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)), bucket
+	)
+}
 
-	mask := t.index_mask()
-	tag := hash & TABLE_TAG_MASK
-	var pos = table_home(hash, mask)
-	var first_removed UInt? = null
-
-	while true {
-		word := t.bucket_at(pos)
-		if word == 0 {
-			return SetProbeResult(found: null, insert_at: first_removed or pos)
-		}
-
-		if word == TABLE_INDEX_REMOVED {
-			if first_removed == null { first_removed = pos }
-		} else if (word & TABLE_TAG_MASK) == tag {
-			slot_num := (word & TABLE_SLOT_MASK) - 1
-			slot := t.slot_view(slot_num)
-			if slot.hash == hash and slot.key == key {
-				return SetProbeResult(found: slot_num, insert_at: null)
-			}
-		}
-
-		pos = (pos + 1) & mask
+fn copy_matching[T Hashable](
+	var out &Set[T], src, other &Set[T], want_present Bool
+) Void {
+	for slot in src.table {
+		present := set_probe(other.table, slot.key, slot.hash).found != null
+		if present == want_present { append_slot(out, slot) }
 	}
 }
 
@@ -172,22 +159,11 @@ fn Set[T].all(predicate fn(&T) Bool) Bool {
 fn Set[T].union(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	out.reserve(self.length() + other.length())
-	for slot in self.table {
-		out.table.insert_entry(
-			slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)), null
-		)
-	}
-
+	for slot in self.table { append_slot(out, slot) }
 	for slot in other.table {
 		res := set_probe(out.table, slot.key, slot.hash)
-		if res.found == null {
-			out.table.insert_entry(
-				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
-				res.insert_at
-			)
-		}
+		if res.found == null { append_slot(out, slot, res.insert_at) }
 	}
-
 	return out
 }
 
@@ -195,16 +171,7 @@ fn Set[T].union(other &Set[T]) Set[T] {
 // insertion order.
 fn Set[T].intersection(other &Set[T]) Set[T] {
 	var out = Set[T]()
-	if other.is_empty() { return out }
-
-	for slot in self.table {
-		if set_probe(other.table, slot.key, slot.hash).found != null {
-			out.table.insert_entry(
-				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
-				null
-			)
-		}
-	}
+	if not other.is_empty() { copy_matching(out, self, other, true) }
 	return out
 }
 
@@ -212,14 +179,7 @@ fn Set[T].intersection(other &Set[T]) Set[T] {
 // insertion order.
 fn Set[T].difference(other &Set[T]) Set[T] {
 	var out = Set[T]()
-	for slot in self.table {
-		if set_probe(other.table, slot.key, slot.hash).found == null {
-			out.table.insert_entry(
-				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
-				null
-			)
-		}
-	}
+	copy_matching(out, self, other, false)
 	return out
 }
 
@@ -227,14 +187,7 @@ fn Set[T].difference(other &Set[T]) Set[T] {
 // set changes.
 fn Set[T].symmetric_difference(other &Set[T]) Set[T] {
 	var out = self.difference(other)
-	for slot in other.table {
-		if set_probe(self.table, slot.key, slot.hash).found == null {
-			out.table.insert_entry(
-				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
-				null
-			)
-		}
-	}
+	copy_matching(out, other, self, false)
 	return out
 }
 

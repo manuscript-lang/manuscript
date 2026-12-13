@@ -216,34 +216,22 @@ fn mkdir_one(path &Bytes) Void! {
 	)
 }
 
-// Retries creating `path` after its parent was created.
-fn mkdir_after_parent(path &Bytes) Void! {
-	retry := mkdir_one(path)
-	if retry.is_ok() { return retry }
-
-	rkind := retry.err().kind.clone() or ""
-	if rkind != "ENOENT" and is_dir_at(path) { return ok() }
-
-	return retry
-}
-
 fn mkdir_recursive(path &Bytes, depth UInt) Void! {
 	res := mkdir_one(path)
 	if res.is_ok() { return res }
 
-	kind := res.err().kind.clone() or ""
-
-	if kind == "ENOENT" and depth < FS_OPS_MAX_DEPTH {
-		up := bytes_dirname(path_host_windows(), path)
-
-		if up.length() > 0 and up != path {
-			mkdir_recursive(up, depth + 1)?
-			return mkdir_after_parent(path)
+	if res.err().kind == "ENOENT" {
+		if depth < FS_OPS_MAX_DEPTH {
+			up := bytes_dirname(path_host_windows(), path)
+			if up.length() > 0 and up != path {
+				mkdir_recursive(up, depth + 1)?
+				return mkdir_recursive(path, FS_OPS_MAX_DEPTH)
+			}
 		}
+		return res
 	}
 
-	if kind != "ENOENT" and is_dir_at(path) { return ok() }
-
+	if is_dir_at(path) { return ok() }
 	return res
 }
 

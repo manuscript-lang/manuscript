@@ -315,23 +315,7 @@ max_paste UInt := 16777216
 
 // Paste text with CRLF and lone CR line breaks turned into LF.
 fn normalise_paste(body &List[String]) String {
-	var out = ""
-	out.reserve(body.length())
-
-	var i UInt = 0
-
-	while i < body.length() {
-		if body[i] == "\r" {
-			out += "\n"
-			if i + 1 < body.length() and body[i + 1] == "\n" { i += 1 }
-		} else {
-			out += body[i]
-		}
-
-		i += 1
-	}
-
-	return out
+	return body.join("").replace_each({"\r\n": "\n", "\r": "\n"})
 }
 
 // Ends the run of plain characters as one Text event.
@@ -382,31 +366,20 @@ fn var TerminalDecoder.take_paste(
 	buf &List[String], at UInt, var out &List[TerminalEvent]
 ) UInt {
 	old := self.paste.length()
-	var taken = at
-
-	while taken < buf.length() {
-		self.paste.append(buf[taken].clone())
-		taken += 1
-	}
+	self.paste.extend(buf.drop(at))
 
 	end_marker := ["\u{1b}", "[", "2", "0", "1", "~"]
-	var j UInt = 0
-	if old > 5 { j = old - 5 }
+	start UInt := if old > 5 { old - 5 } else { 0 }
 
-	while j + end_marker.length() <= self.paste.length() {
-		var k UInt = 0
-		while k < end_marker.length() and self.paste[j + k] == end_marker[k] { k += 1 }
-
-		if k == end_marker.length() {
+	for j in start..(self.paste.length() + 1) {
+		if j + 6 > self.paste.length() { break }
+		if self.paste.slice(j, j + 6) == end_marker {
 			out.append(TerminalEvent.Paste(normalise_paste(self.paste.take(j))))
-
-			used := j + end_marker.length() - old
+			used := j + 6 - old
 			self.paste = List[String]()
 			self.pasting = false
 			return at + used
 		}
-
-		j += 1
 	}
 
 	if self.paste.length() > max_paste {

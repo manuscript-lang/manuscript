@@ -6,8 +6,8 @@ import (
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	ByteCursor from "@std/internal/text/cursor.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
-	date_from_days, days_from_civil, is_leap, time_system_zone, time_system_zone_file,
-	time_zone_data from "@std/internal/time/time.ms",
+	date_from_days, days_from_civil, is_leap, parse_hhmm_offset, time_system_zone,
+	time_system_zone_file, time_zone_data from "@std/internal/time/time.ms",
 )
 
 // Time zones for @std/time: UTC, fixed offsets such as `+05:30`, the host's local zone
@@ -35,7 +35,10 @@ enum RuleForm {
 // One yearly transition of a POSIX rule, at `time` local seconds.
 type Rule {
 	form RuleForm
-	month, week, day, time Int
+	month Int = 0
+	week Int = 0
+	day Int = 0
+	time Int = 0
 }
 
 // What a zone is: UTC, a fixed offset, or a table of transitions.
@@ -73,18 +76,26 @@ fn rule_at(rule &Footer, unix Int) ZoneAt {
 export type Zone {
 	kind ZoneKind
 	// The zone name: the IANA name, or `""` when the data came from a file.
-	name String
+	name String = ""
 	// The fixed offset in seconds east of UTC.
-	fixed Int
-	data Bytes
-	count, times, time_size, indexes, types, abbrevs, abbrev_size UInt
+	fixed Int = 0
+	data Bytes = Bytes()
+	count UInt = 0
+	times UInt = 0
+	time_size UInt = 8
+	indexes UInt = 0
+	types UInt = 0
+	abbrevs UInt = 0
+	abbrev_size UInt = 0
 	// The POSIX footer rule, or null when there is none.
-	rule Footer?
+	rule Footer? = null
 }
 
 // The transition time of entry `i`.
 fn Zone.time(i UInt) Int {
-	return be_signed(self.data, self.times + i * self.time_size, self.time_size)
+	at := self.times + i * self.time_size
+	if self.time_size == 4 { return (self.data.int32_be(at) or 0).to_int() }
+	return self.data.int64_be(at) or 0
 }
 
 // The offset and abbreviation of local time type `t`.
@@ -92,12 +103,9 @@ fn Zone.type_at(t UInt) ZoneAt {
 	at := self.types + t * 6
 	start := self.abbrevs + self.data.get(at + 5).to_uint64()
 	limit := self.abbrevs + self.abbrev_size
-	var stop = start
-	while stop < limit and self.data.get(stop).to_int() != 0 {
-		stop += 1
-	}
+	stop := (self.data.index_of_byte(0, start) or limit).min(limit)
 	return ZoneAt(
-		offset: be_i32(self.data, at),
+		offset: (self.data.int32_be(at) or 0).to_int(),
 		abbreviation: self.data.view(start, stop).decode_utf8() or ""
 	)
 }
@@ -160,26 +168,8 @@ fn unknown_zone() Error {
 	return Error("unknown zone", kind: "EINVAL")
 }
 
-// An unsigned big-endian integer of `width` bytes.
-fn be(data &Bytes, at, width UInt) UInt {
-	var n UInt = 0
-	for i in 0..width {
-		n = n * 256 + data.get(at + i).to_uint64()
-	}
-	return n
-}
-
-fn be_i32(data &Bytes, at UInt) Int {
-	n := be(data, at, 4).to_int() or 0
-	if n >= 2147483648 { return n - 4294967296 }
-
-	return n
-}
-
-// A signed big-endian integer of `width` bytes, 4 or 8.
-fn be_signed(data &Bytes, at, width UInt) Int {
-	if width == 4 { return be_i32(data, at) }
-	return be_i32(data, at) * 4294967296 + (be(data, at + 4, 4).to_int() or 0)
+fn be(data &Bytes, at, _width UInt) UInt {
+	return (data.uint32_be(at) or 0).to_uint64()
 }
 
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
@@ -277,18 +267,11 @@ fn var Scan.month_rule() Rule {
 	)
 }
 
-// `n` after `J`: day 1 through 365, never counting February 29.
-fn var Scan.julian_rule() Rule {
+// `Jn` (min_day=1) or `n` (min_day=0): day through 365.
+fn var Scan.numbered_rule(form RuleForm, min_day Int) Rule {
 	day := self.number()
-	if day < 1 or day > 365 { self.bad = true }
-	return Rule(form: RuleForm.JulianNoLeap, month: 0, week: 0, day: day, time: 0)
-}
-
-// `n`: day 0 through 365, counting February 29.
-fn var Scan.day_rule() Rule {
-	day := self.number()
-	if day > 365 { self.bad = true }
-	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: day, time: 0)
+	if day < min_day or day > 365 { self.bad = true }
+	return Rule(form: form, day: day)
 }
 
 // `Mm.w.d`, `Jn` or `n`, then an optional `/time`.
@@ -296,9 +279,9 @@ fn var Scan.rule() Rule {
 	var rule = if self.cur.eat(b'M') {
 		self.month_rule()
 	} else if self.cur.eat(b'J') {
-		self.julian_rule()
+		self.numbered_rule(RuleForm.JulianNoLeap, 1)
 	} else {
-		self.day_rule()
+		self.numbered_rule(RuleForm.JulianZero, 0)
 	}
 	rule.time = if self.cur.eat(b'/') { self.clock() } else { 7200 }
 	return rule
@@ -346,19 +329,7 @@ fn parse_rule(text &Bytes) Footer? {
 
 // A zone with no transition table.
 fn plain_zone(kind ZoneKind, name String, fixed Int) Zone {
-	return Zone(
-		kind: kind, name: name.clone(), fixed: fixed, data: "".to_bytes(), count: 0,
-		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0
-	)
-}
-
-// A zone that is only a POSIX rule, such as `EST5EDT,M3.2.0,M11.1.0` from a TZ setting.
-fn rule_zone(footer Footer) Zone {
-	return Zone(
-		kind: ZoneKind.Table, name: "", fixed: 0, data: "".to_bytes(), count: 0,
-		times: 0, time_size: 8, indexes: 0, types: 0, abbrevs: 0, abbrev_size: 0,
-		rule: footer
-	)
+	return Zone(kind: kind, name: name.clone(), fixed: fixed)
 }
 
 // The footer of a TZif block that ends at `size`, from the `\n` that follows the data
@@ -474,23 +445,7 @@ fn rule_seconds(rule &Rule, year Int) Int {
 
 // `[+-]hh:mm` as seconds east of UTC, or null.
 fn fixed_offset(text &String) Int? {
-	data := text.view_bytes()
-	if data.length() != 6 or data.get(3) != b':' { return null }
-
-	sign := data.get(0).to_int()
-	if sign != 43 and sign != 45 { return null }
-
-	var offsets List[UInt] = [1, 2, 4, 5]
-	for i in offsets {
-		if not ascii_digit(data.get(i).to_int()) { return null }
-	}
-
-	hours := (data.get(1).to_int() - 48) * 10 + data.get(2).to_int() - 48
-	minutes := (data.get(4).to_int() - 48) * 10 + data.get(5).to_int() - 48
-	if hours > 23 or minutes > 59 { return null }
-
-	seconds := hours * 3600 + minutes * 60
-	return if sign == 45 { -seconds } else { seconds }
+	return parse_hhmm_offset(text.view_bytes(), 0)
 }
 
 // An IANA zone from the bundled database; `windows/` entries are not zones.
@@ -503,46 +458,38 @@ fn named(name &String) Zone! {
 	return from_tzif(name, data, false)
 }
 
-// The host's zone from the system's setting; UTC when it cannot be told. The zone of a
-// `windows:` spec, which names a Windows zone the bundled data maps to IANA.
-fn windows_host_zone(spec &String) Zone {
-	iana := time_zone_data(f"windows/{spec.view(8, spec.length())}").decode_utf8() or ""
-	if zone := named(iana) { return zone }
-
-	return plain_zone(ZoneKind.Utc, "UTC", 0)
+fn windows_host_zone(rest &String) Zone? {
+	iana := time_zone_data(f"windows/{rest}").decode_utf8() or ""
+	return named(iana).ok()
 }
 
-// The zone of a `tz:` spec: an IANA name or a POSIX rule such as
-// `EST5EDT,M3.2.0,M11.1.0`.
-fn tz_host_zone(spec &String) Zone {
-	var text = spec.view(3, spec.length()).clone()
-	if text.starts_with(":") { text = text.view(1, text.length()).clone() }
+fn tz_host_zone(rest &String) Zone? {
+	text := rest.cut_prefix(":") or rest
 	if zone := named(text) { return zone }
-
-	footer := parse_rule(text.view_bytes())
-	if footer != null { return rule_zone(footer) }
-
-	return plain_zone(ZoneKind.Utc, "UTC", 0)
+	if footer := parse_rule(text.view_bytes()) {
+		return Zone(kind: ZoneKind.Table, rule: footer)
+	}
+	return null
 }
 
-// The zone in the system zone file, UTC when there is none.
-fn file_host_zone() Zone {
-	file := time_system_zone_file().get_or("".to_bytes())
-	if file.is_empty() { return plain_zone(ZoneKind.Utc, "UTC", 0) }
-	if zone := from_tzif("", file, true) { return zone }
-
-	return plain_zone(ZoneKind.Utc, "UTC", 0)
+fn file_host_zone() Zone? {
+	file := time_system_zone_file().get_or(Bytes())
+	if file.is_empty() { return null }
+	return from_tzif("", file, true).ok()
 }
 
 fn host_zone() Zone {
 	spec := time_system_zone()
-	if spec.starts_with("windows:") { return windows_host_zone(spec) }
-	if spec.starts_with("tz:") { return tz_host_zone(spec) }
-
-	if spec.starts_with("link:") {
-		if zone := named(spec.view(5, spec.length())) { return zone }
+	if rest := spec.cut_prefix("windows:") {
+		return windows_host_zone(rest) or plain_zone(ZoneKind.Utc, "UTC", 0)
 	}
-	return file_host_zone()
+	if rest := spec.cut_prefix("tz:") {
+		return tz_host_zone(rest) or plain_zone(ZoneKind.Utc, "UTC", 0)
+	}
+	if rest := spec.cut_prefix("link:") {
+		if zone := named(rest) { return zone }
+	}
+	return file_host_zone() or plain_zone(ZoneKind.Utc, "UTC", 0)
 }
 
 // Resolves `UTC`, the empty string, `Local`, a fixed offset such as `+05:30` or an IANA

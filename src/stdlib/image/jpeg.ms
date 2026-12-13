@@ -15,31 +15,6 @@ type JpegScanHeader {
 	dc_ids, ac_ids List[UInt]
 }
 
-fn jpeg_decoder() JpegDecoder {
-	return JpegDecoder(
-		quants: [List[Int](), List[Int](), List[Int](), List[Int]()],
-		dc_tables: [
-			empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
-		],
-		ac_tables: [
-			empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
-		],
-		comps: List[JpegComponent](),
-		width: 0,
-		height: 0,
-		progressive: false,
-		have_frame: false,
-		have_scan: false,
-		restart: 0,
-		adobe: NO_CODE,
-		jfif: false,
-		hmax: 1,
-		vmax: 1,
-		mcus_x: 0,
-		mcus_y: 0,
-	)
-}
-
 // The quantization table of 64 entries (bytes or, with `precision` 1, 16-bit values) at
 // `at`, in natural order.
 fn jpeg_quant_table(data &Bytes, at, precision UInt) List[Int]! {
@@ -78,14 +53,26 @@ fn segment_length(data &Bytes, at UInt) UInt! {
 
 // What the segments read so far define.
 type JpegDecoder {
-	quants List[List[Int]]
-	dc_tables, ac_tables List[JpegHuffman]
-	comps List[JpegComponent]
-	width, height UInt
-	progressive, have_frame, have_scan Bool
-	restart, adobe UInt
-	jfif Bool
-	hmax, vmax, mcus_x, mcus_y UInt
+	quants List[List[Int]] = [[], [], [], []]
+	dc_tables List[JpegHuffman] = [
+		empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
+	]
+	ac_tables List[JpegHuffman] = [
+		empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
+	]
+	comps List[JpegComponent] = []
+	width UInt = 0
+	height UInt = 0
+	progressive Bool = false
+	have_frame Bool = false
+	have_scan Bool = false
+	restart UInt = 0
+	adobe UInt = NO_CODE
+	jfif Bool = false
+	hmax UInt = 1
+	vmax UInt = 1
+	mcus_x UInt = 0
+	mcus_y UInt = 0
 }
 
 // A DQT segment: one or more tables.
@@ -199,12 +186,14 @@ fn var JpegDecoder.read_frame(
 
 // Segments that only record a table or a flag: DQT, DHT, DRI, Adobe APP14 and JFIF.
 fn var JpegDecoder.read_misc(data &Bytes, marker, body, length UInt) Void! {
-	if marker == 219 { return self.read_quant(data, body, body + length - 2) }
-	if marker == 196 { return self.read_huffman(data, body, body + length - 2) }
-	if marker == 221 { return self.read_restart_interval(data, body, length) }
-
-	if marker == 238 { self.read_adobe(data, body, length) }
-	if marker == 224 { self.jfif = true }
+	match marker {
+		219 => return self.read_quant(data, body, body + length - 2)
+		196 => return self.read_huffman(data, body, body + length - 2)
+		221 => return self.read_restart_interval(data, body, length)
+		238 => self.read_adobe(data, body, length)
+		224 => self.jfif = true
+		_ => {}
+	}
 }
 
 // Reads the restart interval of a DRI segment.
@@ -217,11 +206,7 @@ fn var JpegDecoder.read_restart_interval(data &Bytes, body, length UInt) Void! {
 // Reads the colour transform of an Adobe APP14 segment; other APP14 segments are
 // ignored.
 fn var JpegDecoder.read_adobe(data &Bytes, body, length UInt) Void {
-	if length < 14 or data.get(body).to_uint64() != 65 { return }
-	if data.get(body + 1).to_uint64() != 100 or data.get(body + 2).to_uint64() != 111 {
-		return
-	}
-
+	if length < 14 or data.view(body, body + 3) != "Ado".view_bytes() { return }
 	self.adobe = data.get(body + 11).to_uint64()
 }
 
@@ -486,14 +471,11 @@ fn jpeg_next_marker(data &Bytes, from UInt) List[UInt]! {
 // sample precision, returns ENOTSUP, and dimensions past `max_pixels` or the hard
 // ceiling return EOVERFLOW.
 export fn decode_jpeg(data &Bytes, max_pixels UInt?) Image! {
-	if (
-		data.length() < 4 or data.get(0).to_uint64() != 255
-		or data.get(1).to_uint64() != 216
-	) {
+	if data.length() < 4 or data.uint16_be(0).get_or(0) != 0xFFD8 {
 		return error(bad("not a JPEG"))
 	}
 
-	var decoder = jpeg_decoder()
+	var decoder = JpegDecoder()
 	var at UInt = 2
 
 	while true {
