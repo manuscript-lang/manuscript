@@ -16,17 +16,16 @@ import (
 	* as net_abi from "@std/internal/abi/net.ms",
 	CurlRequest, http_client_open,
 	http_one_shot_request from "@std/internal/http/client.ms",
-	NativeAccepted, NativeServing, NativeWorker, NativeWorkerSpec,
-	serve_rt_address from "@std/internal/http/http.ms",
 	ServeConfig, http_serving_new from "@std/internal/http/serve.ms",
+	NativeAccepted, NativeServing, NativeWorker, NativeWorkerSpec,
+	serve_rt_address from "@std/internal/http/serve_types.ms",
 	net_resolve_dns from "@std/internal/net/dns.ms",
 	NativeHandle, net_connection_peer_address, net_connection_read,
 	net_handle_address from "@std/internal/net/net.ms",
 	* as net_rt from "@std/internal/net/rt.ms",
 	* as tls_rt from "@std/internal/net/tls.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
-	WsDialOptions, ws_dial from "@std/internal/ws/open.ms",
-	web_socket_from from "@std/internal/ws/ws.ms",
+	WsDialOptions, web_socket_from, ws_dial from "@std/internal/ws/ws.ms",
 )
 
 type ConnectionSource {

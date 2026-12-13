@@ -1,19 +1,18 @@
 import (
-	InsertionMode, K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
-	T_ERROR, T_SELF_CLOSING, T_START from "@std/internal/html/consts.ms",
 	decode_references, escape_text from "@std/internal/html/entities.ms",
-	in_foreign_content, parse_foreign_content from "@std/internal/html/foreign.ms",
 	in_body_im, text_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	after_after_body_im, after_after_frameset_im, after_body_im, after_frameset_im,
-	in_frameset_im, in_select_im, in_select_in_table_im,
-	in_template_im from "@std/internal/html/im_misc.ms",
-	after_head_im, before_head_im, before_html_im,
-	initial_im from "@std/internal/html/im_start.ms",
+	after_head_im, before_head_im, before_html_im, in_frameset_im, in_select_im,
+	in_select_in_table_im, in_template_im,
+	initial_im from "@std/internal/html/im_misc.ms",
 	in_caption_im, in_cell_im, in_column_group_im, in_row_im, in_table_body_im,
 	in_table_im from "@std/internal/html/im_table.ms",
 	NONE, Parser, oe_top, tag_name from "@std/internal/html/parser.ms",
+	InsertionMode, K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
+	T_ERROR, T_SELF_CLOSING, T_START from "@std/internal/html/text.ms",
 	load_token, next_token from "@std/internal/html/token.ms",
+	in_foreign_content, parse_foreign_content from "@std/internal/html/tree.ms",
 )
 
 /*

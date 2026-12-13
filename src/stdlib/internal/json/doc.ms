@@ -1,20 +1,22 @@
 // ms: allow_effect ffi
-// Parses JSON text into a flat node table (`JsonDoc`) and reports syntax errors.
 
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_LIMIT_EXCEEDED,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
+	JSON_DEPTH_CEILING, KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
 	KIND_STRING from "@std/internal/json/ffi.ms",
-	Scanner, read_string, scan_number, skip_space, starts_with_bytes,
+	Scanner, number_scan, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
-	ascii_digit, hex4 from "@std/internal/text/ascii.ms",
+	ascii_digit, hex4, hex_lower_char from "@std/internal/text/ascii.ms",
+	first_escape_candidate from "@std/internal/text/scan.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
+
+// Parses JSON text into a flat node table (`JsonDoc`) and reports syntax errors.
 
 export type JsonNode {
 	kind Int
@@ -409,4 +411,271 @@ export fn doc_child(d &JsonDoc, id, idx UInt) UInt {
 
 export fn doc_key(d &JsonDoc, id, idx UInt) String {
 	return d.members[d.nodes[id].first + idx].key.clone()
+}
+
+SPACES := "                                                                "
+
+type JsonLevel {
+	count, undo_length, undo_count UInt
+}
+
+export type JsonWriter {
+	out BytesBuilder
+	levels List[JsonLevel]
+	limit, width, base_depth UInt
+	status Int
+	html_safe, lost Bool
+}
+
+export fn w_fail(var w &JsonWriter, code Int) Void {
+	if w.status == MS_STATUS_OK { w.status = code }
+}
+
+fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	n := data.length()
+
+	if n > w.limit - w.out.length() {
+		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
+		return
+	}
+
+	if n > 0 { w.out.append_bytes(data) }
+}
+
+export fn w_put(var w &JsonWriter, text &String) Void {
+	w_put_bytes(w, text.view_bytes())
+}
+
+fn w_byte(var w &JsonWriter, b Int) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	if 1 > w.limit - w.out.length() {
+		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
+		return
+	}
+
+	w.out.append(b.to_uint8_wrapping())
+}
+
+fn w_newline(var w &JsonWriter, level UInt) Void {
+	if w.width == 0 or w.status != MS_STATUS_OK { return }
+
+	w_byte(w, 10)
+	if w.status != MS_STATUS_OK { return }
+
+	var spaces = w.width * level
+
+	if spaces > w.limit - w.out.length() {
+		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
+		return
+	}
+
+	sp := SPACES.view_bytes()
+
+	while spaces > 0 and w.status == MS_STATUS_OK {
+		chunk := spaces.min(64)
+		w.out.append_bytes(sp.view(0, chunk))
+		spaces -= chunk
+	}
+}
+
+export fn w_open(var w &JsonWriter, opener Int) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	if w.base_depth + w.levels.length() >= JSON_DEPTH_CEILING {
+		w_fail(w, MS_STATUS_INVALID_DATA)
+		return
+	}
+
+	w_byte(w, opener)
+	w.levels.append(JsonLevel(count: 0, undo_length: 0, undo_count: 0))
+}
+
+export fn w_close(var w &JsonWriter, closer Int) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	top := w.levels.pop()
+
+	if top == null {
+		w_fail(w, MS_STATUS_INVALID_DATA)
+		return
+	}
+
+	if top.count > 0 { w_newline(w, w.base_depth + w.levels.length()) }
+	w_byte(w, closer)
+}
+
+export fn w_separate(var w &JsonWriter) Void {
+	n := w.levels.length()
+	if w.status != MS_STATUS_OK or n == 0 { return }
+
+	top := w.levels[n - 1]
+	prev := top.count
+	w.levels[n - 1] = JsonLevel(
+		count: prev + 1, undo_length: w.out.length(), undo_count: prev
+	)
+	if prev > 0 { w_byte(w, 44) }
+	w_newline(w, w.base_depth + n)
+}
+
+export fn w_undo(var w &JsonWriter) Void {
+	n := w.levels.length()
+	if w.status != MS_STATUS_OK or n == 0 { return }
+
+	top := w.levels[n - 1]
+
+	if top.undo_length < w.out.length() {
+		kept := w.out.view(0, top.undo_length).clone()
+		w.out.clear()
+		w.out.append_bytes(kept)
+	}
+
+	w.levels[n - 1] = JsonLevel(
+		count: top.undo_count, undo_length: top.undo_length, undo_count: top.undo_count
+	)
+}
+
+fn is_line_separator(raw &Bytes, n, i UInt) Bool {
+	if raw.get(i).to_int() != 0xE2 or i + 2 >= n { return false }
+	if raw.get(i + 1).to_int() != 0x80 { return false }
+
+	b2 := raw.get(i + 2).to_int()
+	return b2 == 0xA8 or b2 == 0xA9
+}
+
+fn is_html_special(raw &Bytes, n, i UInt, c Int) Bool {
+	if c == 60 or c == 62 or c == 38 { return true }
+	return is_line_separator(raw, n, i)
+}
+
+fn is_special_byte(raw &Bytes, n, i UInt, html_safe Bool) Bool {
+	c := raw.get(i).to_int()
+	if c < 32 or c == 34 or c == 92 { return true }
+	if not html_safe { return false }
+
+	return is_html_special(raw, n, i, c)
+}
+
+fn find_special(raw &Bytes, n, start UInt, html_safe Bool) UInt {
+	var i = start
+
+	while i < n {
+		i = first_escape_candidate(raw, n, i, html_safe)
+		if i >= n or is_special_byte(raw, n, i, html_safe) { return i }
+
+		i += 1
+	}
+
+	return n
+}
+
+// The two-character escape of a control or quote byte, or "" when it has none.
+fn short_escape(c Int) String {
+	return match c {
+		34 => "\\\""
+		92 => "\\\\"
+		8 => "\\b"
+		12 => "\\f"
+		10 => "\\n"
+		13 => "\\r"
+		9 => "\\t"
+		_ => ""
+	}
+}
+
+// Writes the escape for the special byte at `at` and returns where the next plain run
+// starts.
+fn w_escape(var w &JsonWriter, raw &Bytes, at UInt) UInt {
+	c := raw.get(at).to_int()
+	short := short_escape(c)
+
+	if not short.is_empty() {
+		w_put(w, short)
+		return at + 1
+	}
+
+	if c == 0xE2 {
+		w_put(w, "\\u202")
+		w_byte(w, hex_lower_char(raw.get(at + 2).to_int() & 15).to_int())
+		return at + 3
+	}
+
+	w_put(w, "\\u00")
+	w_byte(w, hex_lower_char((c >>> 4) & 15).to_int())
+	w_byte(w, hex_lower_char(c & 15).to_int())
+	return at + 1
+}
+
+// A string with nothing to escape is copied whole.
+fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	n := raw.length()
+	var total = n + 2
+	if with_colon { total += 1 }
+
+	if total > w.limit - w.out.length() {
+		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
+		return
+	}
+
+	w.out.append(b'"')
+	if n > 0 { w.out.append_bytes(raw) }
+	w.out.append(b'"')
+	if with_colon { w.out.append(b':') }
+}
+
+fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {
+	n := raw.length()
+	w_byte(w, 34)
+
+	var run UInt = 0
+	var at = first
+
+	while at < n and w.status == MS_STATUS_OK {
+		if at > run { w_put_bytes(w, raw.view(run, at)) }
+		run = w_escape(w, raw, at)
+		at = find_special(raw, n, run, w.html_safe)
+	}
+
+	if run < n { w_put_bytes(w, raw.view(run, n)) }
+	w_byte(w, 34)
+	if with_colon { w_byte(w, 58) }
+}
+
+export fn w_quoted(var w &JsonWriter, text &String, with_colon Bool) Void {
+	raw := text.view_bytes()
+	first := find_special(raw, raw.length(), 0, w.html_safe)
+
+	if first == raw.length() {
+		w_quote_plain(w, raw, with_colon)
+		return
+	}
+
+	w_quote_escaped(w, raw, first, with_colon)
+}
+
+export fn w_key(var w &JsonWriter, key &String) Void {
+	if w.status != MS_STATUS_OK { return }
+
+	w_separate(w)
+	w_quoted(w, key, true)
+	if w.width > 0 { w_byte(w, 32) }
+}
+
+fn valid_json_number(text &String) Bool {
+	raw := text.view_bytes()
+	scan := number_scan(raw, raw.length(), 0)
+	return scan.ok and scan.end == raw.length()
+}
+
+export fn w_number_text(var w &JsonWriter, s &String) Void {
+	if not valid_json_number(s) {
+		w_fail(w, MS_STATUS_INVALID_DATA)
+		return
+	}
+
+	w_put(w, s)
 }
