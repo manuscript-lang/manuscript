@@ -35,8 +35,6 @@ export type Context {
 	tag_handles Map[String, String] = Map[String, String]()
 	// Whether the document just read ended with an explicit `...` marker.
 	explicit_end Bool = false
-	// Whether the document just read had no `---` marker and no content: no document at
-	// all.
 	// Diagnostic projection for virtual lines (a line rewritten or split during
 	// parsing): these shift reported line and column numbers back to the source;
 	// parsing continues to use the same bases.
