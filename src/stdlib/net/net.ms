@@ -566,7 +566,9 @@ fn accept_loop(listening &ServingHandle, count Int) Void! {
 		queue := pipe[NativeAccepted](1024)
 		accepting.deals.append(queue.writer())
 
-		spec := net_abi.msstd_serve_rt_spec(listening.serving.raw)
+		spec := NativeWorkerSpec(
+			raw: net_abi.msstd_serve_rt_spec(listening.serving.raw)
+		)
 		accepting.workers.append(start_worker(spec, queue))
 		i += 1
 	}
@@ -611,7 +613,7 @@ fn start_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Promise[Void]
 // connection it is dealt, and the poller drives them from there.
 fn serve_worker(spec &NativeWorkerSpec, input &Pipe[NativeAccepted]) Void! {
 	engine := WorkerHandle(
-		worker: NativeWorker(raw: net_abi.msstd_serve_rt_worker_new(spec)?)
+		worker: NativeWorker(raw: net_abi.msstd_serve_rt_worker_new(spec.raw)?)
 	)
 
 	while true {

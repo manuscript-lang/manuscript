@@ -9,7 +9,7 @@ import (
 	JsonDoc, JsonNode, Mismatch, Why, doc_child,
 	doc_key from "@std/internal/json/doc.ms",
 	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT, KIND_STRING, jr_alloc,
-	jr_desc_size, jr_ptr_field, jr_zero from "@std/internal/json/ffi.ms",
+	jr_desc_size, jr_ptr_field, jr_zero from "@std/internal/json/shape.ms",
 )
 
 // Records where a decode failed and renders the failure as an error message.

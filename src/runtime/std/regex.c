@@ -31,7 +31,6 @@ enum {
 };
 
 typedef struct ReState {
-  MsObj header;
   pcre2_general_context *gen;
   pcre2_code *code;
   pcre2_match_context *ctx;
@@ -50,12 +49,14 @@ static void re_free(void *p, void *unused) {
   ms_free(p);
 }
 
-static MsObj *re_clone(MsObj *o) {
+void *ms_regex_retain(void *o) {
+  if (o == NULL) return NULL;
   atomic_fetch_add_explicit(&((ReState *)o)->refs, 1, memory_order_relaxed);
   return o;
 }
 
-static void re_drop(MsObj *o) {
+void ms_regex_free(void *o) {
+  if (o == NULL) return;
   ReState *s = (ReState *)o;
   if (atomic_fetch_sub_explicit(&s->refs, 1, memory_order_acq_rel) != 1) return;
   pcre2_match_data *cache = (pcre2_match_data *)atomic_load_explicit(&s->cache, memory_order_relaxed);
@@ -65,8 +66,6 @@ static void re_drop(MsObj *o) {
   pcre2_general_context_free(s->gen);
   ms_free(s);
 }
-
-static ReState *state_of(const MsObj *re) { return (ReState *)(uintptr_t)re; }
 
 static MsString engine_message(int code) {
   PCRE2_UCHAR text[MESSAGE_MAX];
@@ -78,7 +77,7 @@ static MsString engine_message(int code) {
 
 /* Compiles `pattern` and wraps it with its match limits. On failure `failure` holds PCRE2's code, the byte offset of the
  * cause and its message (or a BUILD_* code), and the status is MS_STATUS_INVALID_DATA. */
-uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, MsObj **out, MsErr *err) {
+uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void **out, MsErr *err) {
   pcre2_general_context *gen = pcre2_general_context_create(re_alloc, re_free, NULL);
   pcre2_compile_context *options = pcre2_compile_context_create(gen);
   pcre2_set_newline(options, PCRE2_NEWLINE_LF);
@@ -106,23 +105,18 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, MsObj 
   pcre2_set_depth_limit(ctx, DEPTH_LIMIT);
   pcre2_set_heap_limit(ctx, HEAP_LIMIT);
   ReState *state = ms_alloc(sizeof *state);
-  *state = (ReState){.header = {.clone = re_clone, .drop = re_drop},
-                     .gen = gen,
-                     .code = compiled,
-                     .ctx = ctx,
-                     .slots = (int64_t)captures + 1,
-                     .refs = 1};
+  *state = (ReState){.gen = gen, .code = compiled, .ctx = ctx, .slots = (int64_t)captures + 1, .refs = 1};
   atomic_init(&state->cache, 0);
-  *out = &state->header;
+  *out = state;
   return MS_STATUS_OK;
 }
 
 /* The number of capture slots, group 0 included. */
-uint64_t ms_regex_slots(const MsObj *re) { return (uint64_t)state_of(re)->slots; }
+uint64_t ms_regex_slots(void *re) { return (uint64_t)((const ReState *)re)->slots; }
 
 /* The name of capture group `group`, "" when it has none. */
-void ms_regex_group_name(const MsObj *re, uint64_t group, MsString *out) {
-  const ReState *s = state_of(re);
+void ms_regex_group_name(void *re, uint64_t group, MsString *out) {
+  const ReState *s = (const ReState *)re;
   uint32_t count = 0, size = 0;
   const uint8_t *table = NULL;
   (void)pcre2_pattern_info(s->code, PCRE2_INFO_NAMECOUNT, &count);
@@ -140,18 +134,17 @@ void ms_regex_group_name(const MsObj *re, uint64_t group, MsString *out) {
 }
 
 /* Borrows the pattern's cached match buffer (or allocates one) with zero wrapper allocation. */
-void *ms_regex_scratch_take(const MsObj *re, void **owner_out) {
-  ReState *s = state_of(re);
+void *ms_regex_scratch_take(void *re) {
+  ReState *s = (ReState *)re;
   pcre2_match_data *data = (pcre2_match_data *)atomic_exchange_explicit(&s->cache, 0, memory_order_acquire);
   if (data == NULL) data = pcre2_match_data_create((uint32_t)s->slots, s->gen);
-  *owner_out = (void *)(uintptr_t)re;
   return data;
 }
 
 /* Returns a match buffer to the pattern's one-slot cache (or frees it when the slot is taken). */
 void ms_regex_scratch_put(void *owner, void *data) {
   if (data == NULL) return;
-  ReState *s = state_of((const MsObj *)owner);
+  ReState *s = (ReState *)owner;
   uintptr_t expected = 0;
   if (!atomic_compare_exchange_strong_explicit(&s->cache, &expected, (uintptr_t)data, memory_order_release,
                                                memory_order_relaxed)) {
@@ -160,8 +153,8 @@ void ms_regex_scratch_put(void *owner, void *data) {
 }
 
 /* Searches `subject` from byte `start` into `data`: 1 match, 0 none, -1 over the match budget, -2 engine failure. */
-int64_t ms_regex_exec(const MsObj *re, void *data, const MsBytes *subject, uint64_t start) {
-  const ReState *s = state_of(re);
+int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t start) {
+  const ReState *s = (const ReState *)re;
   const MsSpan text = ms_bytes_span(subject);
   const int rc = pcre2_match(s->code, text.ptr, text.len, start, PCRE2_NO_UTF_CHECK, (pcre2_match_data *)data, s->ctx);
   if (rc >= 0) return EXEC_MATCH;

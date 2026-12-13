@@ -6,7 +6,6 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CFn, CInt, ConstPtr, Ptr from "@std/c.ms",
-	Regex from "@std/regex.ms",
 
 	MsRegexFailure, RegexOwner, RegexScratch from "@std/internal/abi/types.ms",
 )
@@ -162,22 +161,26 @@ export extern fn msstd_sh_json_hook(
 	lost_out Ptr[UInt8]
 ) String
 
-export extern fn ms_regex_compile(pattern Bytes, var failure &MsRegexFailure) Regex!
+export extern fn ms_regex_compile(
+	pattern Bytes, var failure &MsRegexFailure
+) Ptr[RegexOwner]?!
 
-export extern fn ms_regex_slots(re Regex) UInt
+export extern fn ms_regex_free(re Ptr[RegexOwner]?) Void
 
-export extern fn ms_regex_group_name(re Regex, group UInt) String
+export extern fn ms_regex_retain(re Ptr[RegexOwner]?) Ptr[RegexOwner]?
 
-export extern fn ms_regex_scratch_take(
-	re Regex, var owner &Ptr[RegexOwner]?
-) Ptr[RegexScratch]?
+export extern fn ms_regex_slots(re Ptr[RegexOwner]?) UInt
+
+export extern fn ms_regex_group_name(re Ptr[RegexOwner]?, group UInt) String
+
+export extern fn ms_regex_scratch_take(re Ptr[RegexOwner]?) Ptr[RegexScratch]?
 
 export extern fn ms_regex_scratch_put(
 	owner Ptr[RegexOwner]?, scratch Ptr[RegexScratch]?
 ) Void
 
 export extern fn ms_regex_exec(
-	re Regex, scratch Ptr[RegexScratch]?, subject Bytes, start UInt
+	re Ptr[RegexOwner]?, scratch Ptr[RegexScratch]?, subject Bytes, start UInt
 ) Int
 
 export extern fn ms_regex_offset(scratch Ptr[RegexScratch]?, slot UInt) UInt

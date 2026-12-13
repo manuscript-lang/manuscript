@@ -12,7 +12,7 @@ import (
 	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
 	NativeCurlTransferRaw, NativeHttpClientRaw, NativeServingRaw, NativeWorkerRaw,
-	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
+	NativeWorkerSpecRaw, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
 	NativeHandleRaw, NativeNetworkRaw from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )
@@ -104,7 +104,15 @@ export extern fn msstd_serve_rt_new(
 
 export extern fn ms_serve_rt_serving_free(serving Ptr[NativeServingRaw]?) Void
 
-export extern fn msstd_serve_rt_spec(serving Ptr[NativeServingRaw]?) NativeWorkerSpec
+export extern fn msstd_serve_rt_spec(
+	serving Ptr[NativeServingRaw]?
+) Ptr[NativeWorkerSpecRaw]?
+
+export extern fn ms_serve_rt_spec_free(spec Ptr[NativeWorkerSpecRaw]?) Void
+
+export extern fn ms_serve_rt_spec_retain(
+	spec Ptr[NativeWorkerSpecRaw]?
+) Ptr[NativeWorkerSpecRaw]?
 
 // Copies the address the server listens on into `buf` and returns its length.
 export extern fn ms_serve_rt_address_text(
@@ -113,7 +121,9 @@ export extern fn ms_serve_rt_address_text(
 
 export extern fn msstd_serve_rt_accept(serving Ptr[NativeServingRaw]?) Int!
 
-export extern fn msstd_serve_rt_worker_new(spec NativeWorkerSpec) Ptr[NativeWorkerRaw]?!
+export extern fn msstd_serve_rt_worker_new(
+	spec Ptr[NativeWorkerSpecRaw]?
+) Ptr[NativeWorkerRaw]?!
 
 export extern fn ms_serve_rt_worker_free(worker Ptr[NativeWorkerRaw]?) Void
 

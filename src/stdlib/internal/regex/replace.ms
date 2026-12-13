@@ -2,11 +2,12 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Regex from "@std/regex.ms",
+	Ptr from "@std/c.ms",
 
 	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
+	RegexOwner from "@std/internal/abi/types.ms",
 	MatchScratch, budget_of, engine_error, ms_regex_scratch,
 	new_scan from "@std/internal/regex/regex.ms",
 	NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
@@ -56,7 +57,7 @@ fn no_expansion() Expansion {
 	return Expansion(group_count: 0, slots: [], names: [])
 }
 
-fn expansion_for(re &Regex) Expansion {
+fn expansion_for(re Ptr[RegexOwner]?) Expansion {
 	group_count := ms_regex_slots(re)
 	var names = List[String](reserve: group_count)
 	names.append("")
@@ -174,7 +175,9 @@ fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
 }
 
 // Appends the replacement for the match whose slots `data` holds.
-fn var Replacement.emit(re &Regex, data &MatchScratch, raw, repl &Bytes) Bool {
+fn var Replacement.emit(
+	re Ptr[RegexOwner]?, data &MatchScratch, raw, repl &Bytes
+) Bool {
 	if self.ex.group_count > 0 {
 		ms_regex_copy_slots(data.data, self.ex.slots)
 		return expand_template(self.out, self.limit, raw, repl, self.ex)
@@ -187,7 +190,7 @@ fn var Replacement.emit(re &Regex, data &MatchScratch, raw, repl &Bytes) Bool {
 
 // Replaces every match of `re` in `raw`, expanding `$` references when `use_template`.
 fn var Replacement.run(
-	re &Regex, data &MatchScratch, raw, repl &Bytes, use_template Bool
+	re Ptr[RegexOwner]?, data &MatchScratch, raw, repl &Bytes, use_template Bool
 ) Void! {
 	var sc = new_scan()
 
@@ -208,7 +211,7 @@ fn var Replacement.run(
 }
 
 export fn re_replace(
-	re &Regex, text, with &String, expand Bool, max_bytes UInt?
+	re Ptr[RegexOwner]?, text, with &String, expand Bool, max_bytes UInt?
 ) String! {
 	limit := budget_of(max_bytes)
 	raw := text.view_bytes()
