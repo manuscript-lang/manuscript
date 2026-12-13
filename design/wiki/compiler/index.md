@@ -13,7 +13,7 @@ Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, 
 - [lowering-borrows-what-the-checker-already-holds-as-a-borrow.md](lowering-borrows-what-the-checker-already-holds-as-a-borrow.md): lowering reuses checker borrow facts.
 - [mir-design.md](mir-design.md): language logic lives in MIR; glue, ops, layouts, evaluation order.
 - [mir-optimizer.md](mir-optimizer.md): checked arithmetic, parallel passes, inlining, unwinding-flag facts.
-- [runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): inlined runtime paths by extern role.
+- [runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md](runtime-fast-paths-are-generated-mir-with-a-runtime-twin.md): MIR fast paths pruned in favor of LLVM + stdlib (`opt_strfuse.c` remains).
 - [native-omissions-are-declared-in-the-standard-declaration.md](native-omissions-are-declared-in-the-standard-declaration.md): native facts live in the stdlib declaration.
 - [llvm-backend.md](llvm-backend.md): pointers, wide values, frames, debug info, helper definitions.
 - [a-held-parameter-must-travel-by-address.md](a-held-parameter-must-travel-by-address.md): wide-value hold rule and the main-CI sweep.
