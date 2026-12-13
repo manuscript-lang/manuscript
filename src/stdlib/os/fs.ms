@@ -325,7 +325,7 @@ fn FileHandle.chmod(mode UInt) Void! {
 // Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
 fn FileHandle.chown(uid, gid UInt?) Void! {
-	return fs_ops.fs_file_chown(self.native, id_arg(uid), id_arg(gid))
+	return fs_ops.fs_file_chown(self.native, id_arg(uid)?, id_arg(gid)?)
 }
 
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
@@ -813,7 +813,7 @@ export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
 // ms: effect std.fs.write
 export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
 	return fs_ops.fs_chown(
-		path.path_text(), id_arg(uid), id_arg(gid), follow: follow_links
+		path.path_text(), id_arg(uid)?, id_arg(gid)?, follow: follow_links
 	)
 }
 
@@ -966,14 +966,13 @@ export fn stat_filesystem(path &PathLike) FileSystemInfo! {
 	return fs_abi.msstd_fs_stat_filesystem(path.path_text())
 }
 
-// `n` for a native that takes a signed count; a value too large for it reads as -1,
-// which the native rejects as invalid.
-fn signed(n UInt) Int {
-	return n.to_int() or -1
-}
+// The native id argument for `id`: -1 leaves the id unchanged. An id too large for the
+// native's signed argument is invalid input.
+fn id_arg(id UInt?) Int! {
+	if id == null { return ok(-1) }
 
-// The native id argument for `id`: -1 leaves the id unchanged.
-fn id_arg(id UInt?) Int {
-	if id == null { return -1 }
-	return signed(id)
+	value := id.to_int()
+	if value == null { return error(invalid_input()) }
+
+	return ok(value)
 }

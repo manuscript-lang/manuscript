@@ -206,12 +206,14 @@ fn check_numbers(data &Bytes, start UInt, fields &List[UInt]) Void! {
 fn validate_fields(data &Bytes, start UInt, format TarFormat) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	check_numbers(data, start, [100, 8, 108, 8, 116, 8, 136, 12])?
-	if size.to_uint64() == null { return error(invalid_data()) }
-	if format == TarFormat.V7 { return ok(size.to_uint64() or 0) }
+
+	bytes := size.to_uint64()
+	if bytes == null { return error(invalid_data()) }
+	if format == TarFormat.V7 { return ok(bytes) }
 
 	check_numbers(data, start, [329, 8, 337, 8])?
 	if format == TarFormat.Star { check_numbers(data, start, [476, 12, 488, 12])? }
-	return ok(size.to_uint64() or 0)
+	return ok(bytes)
 }
 
 fn times_ok(data &Bytes, start, width UInt) Bool {
@@ -463,9 +465,8 @@ fn empty_tar_item() TarItem {
 
 // What the extended headers before an entry say about it.
 type Pending {
-	pax List[PaxRecord]
-	have_pax, has_long_name Bool
-	long_name Bytes
+	pax List[PaxRecord]?
+	long_name Bytes?
 }
 
 // The start of the next header block, or nothing at the end of the archive; the end is
@@ -533,10 +534,10 @@ fn read_pax(
 	var pending &Pending
 ) Bool! {
 	bstart := special_body(data, r, declared)?
-	pending.pax = parse_pax(data.view(bstart, bstart + declared).clone())?
-	pending.have_pax = item.typeflag == TYPE_X_HEADER
+	records := parse_pax(data.view(bstart, bstart + declared).clone())?
+	pending.pax = if item.typeflag == TYPE_X_HEADER { records.clone() } else { null }
 	if item.typeflag != TAR_TYPE_X_GLOBAL { return ok(false) }
-	if not merge_pax(item, pending.pax) { return error(invalid_data()) }
+	if not merge_pax(item, records) { return error(invalid_data()) }
 
 	item.size = 0
 	item.start = r.pos
@@ -556,7 +557,6 @@ fn read_long(
 	if parsed_long.is_empty() { return ok() }
 
 	pending.long_name = parsed_long
-	pending.has_long_name = true
 }
 
 // Whether `typeflag` marks a PAX extended header.
@@ -579,11 +579,11 @@ fn finish_item(
 	data &Bytes, var r &TarReader, var item &TarItem, format TarFormat, pending &Pending
 ) Void! {
 	old_sparse := item.typeflag == TYPE_GNU_SPARSE
-	if pending.have_pax and not merge_pax(item, pending.pax) {
-		return error(invalid_data())
-	}
+	records := pending.pax
+	if records != null and not merge_pax(item, records) { return error(invalid_data()) }
 
-	if pending.has_long_name { item.name = pending.long_name.clone() }
+	long_name := pending.long_name
+	if long_name != null { item.name = long_name.clone() }
 	if item.typeflag == TAR_TYPE_REG_A { item.typeflag = old_style_type(item.name) }
 
 	body_size := body_size_of(item)
@@ -637,9 +637,7 @@ fn read_extended(
 }
 
 export fn tar_next(data &Bytes, var r &TarReader) TarItem?! {
-	var pending = Pending(
-		pax: [], have_pax: false, has_long_name: false, long_name: Bytes([])
-	)
+	var pending = Pending()
 
 	while true {
 		hdr_start := next_header(data, r)?

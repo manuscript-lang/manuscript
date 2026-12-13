@@ -212,13 +212,13 @@ type ArchiveLimits {
 }
 
 fn ArchiveLimits.exceeds_entry(size UInt) Bool {
-	if self.max_entry == null { return false }
-	return size > (self.max_entry or 0)
+	cap := self.max_entry
+	return cap != null and size > cap
 }
 
 fn ArchiveLimits.exceeds_total(size UInt) Bool {
-	if self.remaining == null { return false }
-	return size > (self.remaining or 0)
+	left := self.remaining
+	return left != null and size > left
 }
 
 // Whether `size` is over the per-entry or the remaining total cap.
@@ -227,7 +227,8 @@ fn ArchiveLimits.exceeds(size UInt) Bool {
 }
 
 fn var ArchiveLimits.spend(size UInt) Void {
-	if self.remaining != null { self.remaining = (self.remaining or 0) - size }
+	left := self.remaining
+	if left != null { self.remaining = left - size }
 }
 
 fn tar_regular(typeflag Int) Bool {
@@ -253,12 +254,9 @@ fn var Unpacked.claim(raw &Bytes, directory Bool) String! {
 	cleaned := clean_path_string(raw, directory)
 	if cleaned == null { return error(invalid_data()) }
 	if not self.names.add(cleaned, directory) { return error(invalid_data()) }
-	if (
-		self.limits.max_entries != null
-		and self.entries.length() >= (self.limits.max_entries or 0)
-	) {
-		return error(limit_exceeded())
-	}
+
+	cap := self.limits.max_entries
+	if cap != null and self.entries.length() >= cap { return error(limit_exceeded()) }
 
 	return ok(cleaned)
 }
@@ -331,12 +329,8 @@ fn var Unpacked.read_tar(data &Bytes) Void! {
 
 fn var Unpacked.read_zip(data &Bytes) Void! {
 	files := zip_open(data)?
-	if (
-		self.limits.max_entries != null
-		and files.length() > (self.limits.max_entries or 0)
-	) {
-		return error(limit_exceeded())
-	}
+	cap := self.limits.max_entries
+	if cap != null and files.length() > cap { return error(limit_exceeded()) }
 
 	for file in files {
 		self.add_zip(data, file)?
