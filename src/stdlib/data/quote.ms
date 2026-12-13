@@ -23,13 +23,14 @@ export fn quote_text(text &String, escape_c1, html_safe Bool = false) String {
 		at = first_escape_candidate(bytes, n, at, html_safe or escape_c1)
 		if at >= n { break }
 
-		code := escape_code_at(bytes, at, escape_c1, html_safe)
+		found := escape_code_at(bytes, at, escape_c1, html_safe)
 
-		if code < 0 {
+		if found == null {
 			at += 1
 			continue
 		}
 
+		code := found
 		result += text.view(run, at)
 		result += escaped(code)
 		at += width_of(code)
@@ -42,14 +43,14 @@ export fn quote_text(text &String, escape_c1, html_safe Bool = false) String {
 }
 
 // The code point of the character that starts at byte `at` when it needs an escape, or
-// -1 when it does not: a control character, a quote, a backslash or DEL; for
+// null when it does not: a control character, a quote, a backslash or DEL; for
 // `html_safe` also `<`, `>`, `&`, U+2028 and U+2029; for `escape_c1` U+0080 to U+009F.
-fn escape_code_at(bytes &Bytes, at UInt, escape_c1, html_safe Bool) Int {
+fn escape_code_at(bytes &Bytes, at UInt, escape_c1, html_safe Bool) Int? {
 	b := bytes.get(at).to_int()
 	if is_single_escape(b, html_safe) { return b }
 	if b == 0xC2 and escape_c1 { return c1_control_at(bytes, at) }
 
-	return if b == 0xE2 and html_safe { separator_at(bytes, at) } else { -1 }
+	return if b == 0xE2 and html_safe { separator_at(bytes, at) } else { null }
 }
 
 // Whether the byte is a one-byte character that needs an escape: a control character, a
@@ -60,20 +61,21 @@ fn is_single_escape(b Int, html_safe Bool) Bool {
 }
 
 // The code point of the C1 control (U+0080 to U+009F) whose lead byte is at `at`, or
-// -1.
-fn c1_control_at(bytes &Bytes, at UInt) Int {
-	if at + 1 >= bytes.length() { return -1 }
+// null.
+fn c1_control_at(bytes &Bytes, at UInt) Int? {
+	if at + 1 >= bytes.length() { return null }
 
 	next := bytes.get(at + 1).to_int()
-	return if next >= 0x80 and next <= 0x9F { next } else { -1 }
+	return if next >= 0x80 and next <= 0x9F { next } else { null }
 }
 
-// The code point of the line or paragraph separator whose lead byte is at `at`, or -1.
-fn separator_at(bytes &Bytes, at UInt) Int {
-	if at + 2 >= bytes.length() or bytes.get(at + 1) != 0x80 { return -1 }
+// The code point of the line or paragraph separator whose lead byte is at `at`, or
+// null.
+fn separator_at(bytes &Bytes, at UInt) Int? {
+	if at + 2 >= bytes.length() or bytes.get(at + 1) != 0x80 { return null }
 
 	last := bytes.get(at + 2).to_int()
-	return if last == 0xA8 or last == 0xA9 { 0x2000 + last - 0x80 } else { -1 }
+	return if last == 0xA8 or last == 0xA9 { 0x2000 + last - 0x80 } else { null }
 }
 
 // The bytes of the character `escape_code_at` found: U+2028 and U+2029 take three and a

@@ -10,7 +10,7 @@ import (
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
 	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_space from "@std/internal/text/ascii.ms",
 )
 
 fn ascii_trim_view(s &Bytes) Bytes {
@@ -135,11 +135,6 @@ fn is_printable(c Int) Bool {
 	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8_wrapping()) != null
 }
 
-fn append_hex_byte(var out &BytesBuilder, b Int) Void {
-	out.append(hex_lower_char(b / 16))
-	out.append(hex_lower_char(b % 16))
-}
-
 fn is_plain_text(val &Bytes) Bool {
 	for i in 0..val.length() {
 		if not is_printable(val.get(i).to_int()) { return false }
@@ -184,10 +179,10 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	out.append(b'=')
 	out.append(b'#')
 	for i in 0..hbytes.length() {
-		append_hex_byte(out, hbytes.get(i).to_int())
+		out.append_bytes(hbytes.get(i).to_hex().pad_start(2, "0").view_bytes())
 	}
 	for i in 0..n {
-		append_hex_byte(out, val.get(i).to_int())
+		out.append_bytes(val.get(i).to_hex().pad_start(2, "0").view_bytes())
 	}
 }
 

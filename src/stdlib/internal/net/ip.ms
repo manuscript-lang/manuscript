@@ -6,7 +6,7 @@ import (
 
 	msstd_net_codecs_ready, msstd_net_set_ip_codecs from "@std/internal/abi/net.ms",
 	memcpy, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
-	hex_lower_char, hex_value from "@std/internal/text/ascii.ms",
+	hex_value from "@std/internal/text/ascii.ms",
 )
 
 export type ParsedIp {
@@ -196,32 +196,10 @@ GROUPS UInt := 8
 OCTETS UInt := 4
 MAPPED_PREFIX UInt := 10
 
-fn append_u16_hex(var out &BytesBuilder, value Int) Void {
-	if value == 0 {
-		out.append(b'0')
-		return
-	}
-
-	var digits List[UInt8] = []
-	var v = value
-
-	while v > 0 {
-		digits.append(hex_lower_char(v % 16))
-		v /= 16
-	}
-
-	var i = digits.length()
-
-	while i > 0 {
-		i -= 1
-		out.append(digits[i])
-	}
-}
-
 fn append_groups_text(var out &BytesBuilder, groups &List[Int], from, to UInt) Void {
 	for i in from..to {
 		if i > from { out.append(b':') }
-		append_u16_hex(out, groups[i])
+		out.append_bytes(groups[i].to_hex().view_bytes())
 	}
 }
 

@@ -165,12 +165,12 @@ fn var Run.each(
 ) Void! {
 	collection := self.eval(source, false)?
 	var rows = loop_rows(collection)
-	count := rows.count()
+	count := rows.length()
 	if count == 0 { return self.nodes(otherwise, depth + 1) }
 
 	for i in 0..count {
 		var frame = Map[String, JsonValue]()
-		rows.bind(frame, names, i)
+		bind_row(frame, names, i, rows.pop() or LoopRow(item: JsonValue.Null))
 		frame.add("loop", loop_info(i, count))
 		self.frames.append(frame)
 
@@ -198,53 +198,42 @@ type LoopNames {
 	first, second String
 }
 
-// The elements a loop walks: list items (or object values) last first so each can be
-// moved out with `pop` instead of copied, and the object's keys in order (empty for a
-// list).
-type LoopRows {
-	items List[JsonValue]
-	keys List[String]
+// One element a loop walks: a list item, or an object value with its key.
+type LoopRow {
+	item JsonValue
+	key String?
 }
 
-fn LoopRows.count() UInt {
-	if self.keys.is_empty() { return self.items.length() }
-	return self.keys.length()
-}
+// Binds the variables of iteration `i` into `frame`.
+fn bind_row(
+	var frame &Map[String, JsonValue], names &LoopNames, i UInt, row LoopRow
+) Void {
+	key := row.key
 
-// Binds the variables of iteration `i` into `frame`, moving the element out of the
-// rows.
-fn var LoopRows.bind(var frame &Map[String, JsonValue], names &LoopNames, i UInt) Void {
-	item := self.items.pop() or JsonValue.Null
-
-	if self.keys.is_empty() {
-		bind_item(frame, names, i, item)
+	if key == null {
+		bind_item(frame, names, i, row.item)
 	} else {
-		bind_entry(frame, names, self.keys[i], item)
+		bind_entry(frame, names, key, row.item)
 	}
 }
 
-fn loop_rows(collection &JsonValue) LoopRows {
+// The elements a loop walks, last first so each can be moved out with `pop` instead of
+// copied.
+fn loop_rows(collection &JsonValue) List[LoopRow] {
+	var rows List[LoopRow] = []
 	found := collection.as_list()
-
-	if found != null {
-		var items = found.clone()
-		items.reverse()
-		return LoopRows(items: items, keys: [])
-	}
-
-	var keys List[String] = []
-	var values List[JsonValue] = []
 	members := collection.as_map()
 
-	if members != null {
+	if found != null {
+		for item in found { rows.append(LoopRow(item: item.clone())) }
+	} else if members != null {
 		for entry in members {
-			keys.append(entry.key.clone())
-			values.append(entry.value.clone())
+			rows.append(LoopRow(item: entry.value.clone(), key: entry.key.clone()))
 		}
 	}
 
-	values.reverse()
-	return LoopRows(items: values, keys: keys)
+	rows.reverse()
+	return rows
 }
 
 fn loop_info(index, length UInt) JsonValue {
