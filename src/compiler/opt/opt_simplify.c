@@ -502,6 +502,104 @@ static bool sm_branches(MirModule *m, MirFunc *f) {
   return changed;
 }
 
+/* ---- dominator-scoped value numbering (CSE) ---- */
+
+typedef struct SbEntry { uint64_t hash; uint8_t op; MirImm imm; MirTy ty; uint32_t arg_start, nargs, next; MirValue value; } SbEntry;
+typedef struct SbCse { MirModule *m; MirFunc *f; uint32_t *heads, mask, nentries, noperands; SbEntry *entries; MirValue *operands, *scratch; OptSubst subst; bool **dead, any; } SbCse;
+
+static uint64_t sb_mix(uint64_t h, uint64_t x) { return (h ^ (x + UINT64_C(0x9E3779B97F4A7C15) + (h << 6) + (h >> 2))) * UINT64_C(0xFF51AFD7ED558CCD); }
+
+static uint64_t sb_hash(uint8_t op, const MirImm *imm, MirTy ty, const MirValue *args, uint32_t nargs) {
+  uint64_t h = sb_mix(sb_mix(sb_mix(sb_mix(sb_mix(op, ty), imm->tag), ((uint64_t)imm->a << 32) | imm->b), ((uint64_t)imm->c << 32) | imm->tag), (uint64_t)imm->i);
+  for (uint32_t k = 0; k < nargs; k++) h = sb_mix(h, args[k]);
+  return h ^ (h >> 29);
+}
+
+static void sb_number_block(SbCse *c, uint32_t b) {
+  const MirBlockData *blk = &c->f->blocks.ptr[b];
+  for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+    const MirInst *inst = &blk->insts.ptr[ii];
+    if (inst->res == MIR_NONE) continue;
+    const MirTy ty = c->f->values.ptr[inst->res];
+    const MirOp op = (MirOp)inst->op, key = mir_key(inst);
+    const bool checked = key == MOP_IAddChk || key == MOP_ISubChk || key == MOP_IMulChk || key == MOP_SDivChk || key == MOP_SRemChk;
+    const bool view = op == MOP_TypeGet;
+    const MirOpInfo *info = &mir_op_info[op];
+    if (!((info->effects == 0 && info->has_result && op != MOP_Slot && op != MOP_Clone) || op == MOP_AltTag || checked || view) ||
+        (mir_needs_drop(c->m, ty) && !view)) continue;
+    const MirValue *args = inst->args;
+    const bool sort_comm = inst->nargs == 2 && opt_op_commutative(inst);
+    if (c->subst.count > 0 || sort_comm) {
+      for (uint32_t k = 0; k < inst->nargs; k++) c->scratch[k] = c->subst.count > 0 ? opt_subst_resolve(&c->subst, inst->args[k]) : inst->args[k];
+      if (sort_comm && c->scratch[0] > c->scratch[1]) { const MirValue t = c->scratch[0]; c->scratch[0] = c->scratch[1]; c->scratch[1] = t; }
+      args = c->scratch;
+    }
+    const uint64_t hash = sb_hash(inst->op, &inst->imm, ty, args, inst->nargs);
+    MirValue prev = MIR_NONE;
+    for (uint32_t at = c->heads[hash & c->mask]; at != 0;) {
+      const SbEntry *e = &c->entries[at - 1];
+      if (e->hash == hash && e->op == inst->op && e->ty == ty && opt_imm_eq(&e->imm, &inst->imm) && e->nargs == inst->nargs &&
+          (e->nargs == 0 || __builtin_memcmp(&c->operands[e->arg_start], args, sizeof(MirValue) * e->nargs) == 0)) { prev = e->value; break; }
+      at = e->next;
+    }
+    if (prev != MIR_NONE) { opt_subst_set(&c->subst, inst->res, prev); c->dead[b][ii] = c->any = true; }
+    else {
+      const uint32_t bucket = (uint32_t)(hash & c->mask);
+      c->entries[c->nentries++] = (SbEntry){hash, inst->op, inst->imm, ty, c->noperands, inst->nargs, c->heads[bucket], inst->res};
+      if (inst->nargs > 0) __builtin_memcpy(&c->operands[c->noperands], args, sizeof(MirValue) * inst->nargs);
+      c->noperands += inst->nargs; c->heads[bucket] = c->nentries;
+    }
+  }
+}
+
+static bool sm_cse(MirModule *m, MirFunc *f) {
+  uint32_t insts = 0, operands = 0, widest = 1;
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    insts += (uint32_t)f->blocks.ptr[b].insts.len;
+    for (uint32_t ii = 0; ii < f->blocks.ptr[b].insts.len; ii++) {
+      const uint32_t na = f->blocks.ptr[b].insts.ptr[ii].nargs; operands += na; if (na > widest) widest = na;
+    }
+  }
+  if (insts <= 1) return false;
+  MsArena arena = ms_arena_new();
+  uint32_t size = 16; while (size < insts * 2) size *= 2;
+  SbCse c = {
+    .m = m, .f = f, .heads = MS_ARENA_NEW_ARRAY(&arena, uint32_t, size), .mask = size - 1,
+    .entries = MS_ARENA_NEW_ARRAY_UNINIT(&arena, SbEntry, (size_t)insts + 1),
+    .operands = MS_ARENA_NEW_ARRAY_UNINIT(&arena, MirValue, (size_t)operands + 1),
+    .scratch = MS_ARENA_NEW_ARRAY_UNINIT(&arena, MirValue, widest),
+    .subst = opt_subst_new(&arena, (uint32_t)f->values.len), .dead = opt_dead_flags(&arena, f),
+  };
+  if (f->blocks.len == 1) sb_number_block(&c, 0);
+  else {
+    const OptDom dom = opt_dom_build(&arena, f);
+    const uint32_t nb = (uint32_t)f->blocks.len;
+    uint32_t *cstart = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nb + 2);
+    for (uint32_t b = 1; b < nb; b++) if (dom.idom[b] != MIR_NONE) cstart[dom.idom[b] + 1]++;
+    uint32_t *cfill = opt_csr_prefix(&arena, cstart, nb);
+    uint32_t *children = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, cstart[nb] + 1);
+    for (uint32_t b = 1; b < nb; b++) if (dom.idom[b] != MIR_NONE) children[cfill[dom.idom[b]]++] = b;
+    const uint64_t exit_bit = UINT64_C(1) << 63;
+    uint64_t *stack = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint64_t, 2 * (size_t)nb + 2);
+    uint32_t nstack = 0; stack[nstack++] = 0;
+    while (nstack > 0) {
+      const uint64_t s = stack[--nstack];
+      if ((s & exit_bit) != 0) {
+        while (c.nentries > (uint32_t)s) { const SbEntry *e = &c.entries[--c.nentries]; c.heads[e->hash & c.mask] = e->next; c.noperands = e->arg_start; }
+        continue;
+      }
+      const uint32_t b = (uint32_t)s;
+      stack[nstack++] = exit_bit | c.nentries;
+      sb_number_block(&c, b);
+      for (uint32_t k = cstart[b + 1]; k-- > cstart[b];) stack[nstack++] = children[k];
+    }
+  }
+  if (c.any) { opt_sweep_dead(f, (bool *const *)c.dead); opt_subst_apply(f, &c.subst); }
+  ms_arena_free(&arena);
+  return c.any;
+}
+
+
 /* ---- shields, put-takes, dead-owned constructors, and DCE ---- */
 
 static bool sm_shields(const MirModule *m, MirFunc *f) {
@@ -697,6 +795,7 @@ bool opt_simplify_func(MirModule *m, MirFunc *f) {
       bool c = sm_fold(m, f);
       c |= sm_phis(m, f);
       c |= sm_branches(m, f);
+      c |= sm_cse(m, f);
       c |= sm_dce(m, f);
       if (!c) break;
       any = true;
