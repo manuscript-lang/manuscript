@@ -1,4 +1,4 @@
-/* Owns records (inline and indirect), alternatives, optionals, and unchecked lists. */
+/* compiler/emit/emit_values.c: records (inline and indirect), alternatives, optionals, and unchecked lists. */
 #include "compiler/emit/emit_cx.h"
 
 #include "abi/layout.h"
@@ -9,25 +9,25 @@
 typedef struct EmitIf { uint32_t id, head, join; } EmitIf;
 
 static EmitIf emit_if_begin(EmitCx *cx, const char *condition) {
-  EmitIf branch = {.id = cx->next++, .head = cx->cur_part, .join = ++cx->cur_part};
-  ms_strbuild_printf(cx->out, "  br i1 %s, label %%i%u, label %%", condition, branch.id);
-  emit_label(cx->out, cx->cur_block, branch.join);
-  ms_strbuild_printf(cx->out, "\ni%u:\n", branch.id);
-  return branch;
+  EmitIf b = {cx->next++, cx->cur_part, ++cx->cur_part};
+  ms_strbuild_printf(cx->out, "  br i1 %s, label %%i%u, label %%", condition, b.id);
+  emit_label(cx->out, cx->cur_block, b.join);
+  ms_strbuild_printf(cx->out, "\ni%u:\n", b.id);
+  return b;
 }
 
-static void emit_if_end(EmitCx *cx, const EmitIf *branch) {
+static void emit_if_end(EmitCx *cx, const EmitIf *b) {
   ms_strbuild_append_text(cx->out, "  br label %");
-  emit_label(cx->out, cx->cur_block, branch->join);
+  emit_label(cx->out, cx->cur_block, b->join);
   ms_strbuild_append_byte(cx->out, '\n');
-  emit_label(cx->out, cx->cur_block, branch->join);
+  emit_label(cx->out, cx->cur_block, b->join);
   ms_strbuild_append_text(cx->out, ":\n");
 }
 
-static void emit_if_phi(EmitCx *cx, const EmitIf *branch, const char *dst, const char *value) {
+static void emit_if_phi(EmitCx *cx, const EmitIf *b, const char *dst, const char *value) {
   ms_strbuild_printf(cx->out, "  %s = phi i64 [0, %%", dst);
-  emit_label(cx->out, cx->cur_block, branch->head);
-  ms_strbuild_printf(cx->out, "], [%s, %%i%u]\n", value, branch->id);
+  emit_label(cx->out, cx->cur_block, b->head);
+  ms_strbuild_printf(cx->out, "], [%s, %%i%u]\n", value, b->id);
 }
 
 /* ---- records (inline and indirect) ---- */
@@ -35,8 +35,7 @@ static void emit_if_phi(EmitCx *cx, const EmitIf *branch, const char *dst, const
 static uint32_t packed_bytes(EmitCx *cx, MirValue value, uint32_t at, bool *aligned) {
   MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = emit_leaf_offsets(cx, value);
-  const MirMemLayout layout = mir_type_mem(cx->layouts, emit_value_type(cx, value));
-  *aligned = at % layout.align == 0;
+  *aligned = at % mir_type_mem(cx->layouts, emit_value_type(cx, value)).align == 0;
   const uint32_t bytes = leaves.len == 0 ? 0 : offsets[leaves.len - 1] + mir_leaf_size(leaves.ptr[leaves.len - 1]);
   ms_free(offsets);
   return bytes;
@@ -45,24 +44,20 @@ static uint32_t packed_bytes(EmitCx *cx, MirValue value, uint32_t at, bool *alig
 static bool held_record_new(EmitCx *cx, const MirInst *inst) {
   if (!emit_wide_held(cx, inst->res)) return false;
   MsSpan leaves = emit_value_leaves(cx, inst->res);
-  uint32_t *offsets = emit_leaf_offsets(cx, inst->res);
-  uint32_t at = 0;
+  uint32_t *offsets = emit_leaf_offsets(cx, inst->res), at = 0;
   bool ok = true;
   for (uint32_t arg = 0; ok && arg < inst->nargs; arg++) {
     bool aligned = true;
     char from[24];
     if (emit_wide_address(cx, inst->args[arg], from, sizeof from)) {
       (void)packed_bytes(cx, inst->args[arg], offsets[at], &aligned);
-      aligned = aligned && !emit_wide_shares_cell(cx, inst->args[arg], inst->res);
+      aligned = aligned && !emit_wide_same_cell(cx, inst->args[arg], inst->res);
     }
     ok = aligned;
     at += (uint32_t)emit_value_leaves(cx, inst->args[arg]).len;
   }
   char cell[24];
-  if (!ok || !emit_wide_result(cx, inst->res, cell, sizeof cell)) {
-    ms_free(offsets);
-    return false;
-  }
+  if (!ok || !emit_wide_result(cx, inst->res, cell, sizeof cell)) { ms_free(offsets); return false; }
   at = 0;
   for (uint32_t arg = 0; arg < inst->nargs; arg++) {
     const MirValue field = inst->args[arg];
@@ -70,15 +65,12 @@ static bool held_record_new(EmitCx *cx, const MirInst *inst) {
     char from[24];
     if (count > 0 && emit_wide_address(cx, field, from, sizeof from)) {
       bool aligned = true;
-      const uint32_t bytes = packed_bytes(cx, field, offsets[at], &aligned);
-      ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                         emit_address(cx, cell, offsets[at]).text, from, bytes);
+      emit_memxfer(cx, emit_address(cx, cell, offsets[at]).text, from, packed_bytes(cx, field, offsets[at], &aligned), false);
       at += count;
       continue;
     }
-    for (uint32_t leaf = 0; leaf < count; leaf++, at++) {
+    for (uint32_t leaf = 0; leaf < count; leaf++, at++)
       emit_store_leaf(cx, leaves.ptr[at], field, leaf, emit_address(cx, cell, offsets[at]));
-    }
   }
   ms_free(offsets);
   return true;
@@ -87,19 +79,13 @@ static bool held_record_new(EmitCx *cx, const MirInst *inst) {
 static bool held_record_set(EmitCx *cx, const MirInst *inst, uint32_t start, uint32_t count) {
   char from[24], to[24];
   if (!emit_wide_address(cx, inst->args[0], from, sizeof from) || emit_wide_held(cx, inst->args[1]) ||
-      !emit_wide_result(cx, inst->res, to, sizeof to)) {
-    return false;
-  }
-  if (!emit_wide_same_cell(cx, inst->args[0], inst->res)) {
-    ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                       emit_wide_shares_cell(cx, inst->args[0], inst->res) ? "memmove" : "memcpy", to, from,
-                       mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res)));
-  }
+      !emit_wide_result(cx, inst->res, to, sizeof to)) return false;
+  if (!emit_wide_same_cell(cx, inst->args[0], inst->res))
+    emit_memxfer(cx, to, from, mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res)), false);
   MsSpan leaves = emit_value_leaves(cx, inst->res);
   uint32_t *offsets = emit_leaf_offsets(cx, inst->res);
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
+  for (uint32_t leaf = 0; leaf < count; leaf++)
     emit_store_leaf(cx, leaves.ptr[start + leaf], inst->args[1], leaf, emit_address(cx, to, offsets[start + leaf]));
-  }
   ms_free(offsets);
   return true;
 }
@@ -114,13 +100,10 @@ static bool held_record_get(EmitCx *cx, const MirInst *inst, uint32_t start, uin
   bool aligned = true;
   const uint32_t bytes = packed_bytes(cx, inst->res, 0, &aligned);
   same = same && emit_wide_result(cx, inst->res, to, sizeof to);
-  ms_free(source);
-  ms_free(result);
+  ms_free(source); ms_free(result);
   if (!same) return false;
-  if (offset != 0 || !emit_wide_same_cell(cx, inst->args[0], inst->res)) {
-    ms_strbuild_printf(cx->out, "  call void @llvm.memmove.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                       to, emit_address(cx, from, offset).text, bytes);
-  }
+  if (offset != 0 || !emit_wide_same_cell(cx, inst->args[0], inst->res))
+    emit_memxfer(cx, to, emit_address(cx, from, offset).text, bytes, true);
   return true;
 }
 
@@ -177,11 +160,8 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       emit_alloc(cx, inst->res, bytes, base, sizeof base);
       for (uint32_t f = 0; f < inst->nargs; f++) {
         if (!block.boxed[f]) store_field(cx, &block, base, f, inst->args[f]);
-        else {
-          uint32_t hdr = header_store(cx, inst->args[f]);
-          ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", hdr,
-                             emit_address(cx, base, block.offsets[block.starts[f]]).text);
-        }
+        else ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header_store(cx, inst->args[f]),
+                                emit_address(cx, base, block.offsets[block.starts[f]]).text);
       }
       return true;
     }
@@ -207,9 +187,8 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
         EmitIf branch = emit_if_begin(cx, cond);
         ms_strbuild_printf(cx->out, "  %%gp%u = inttoptr i64 %%g%u to ptr\n", n, n);
         emit_register_name(hdr, sizeof hdr, "gp", n);
-        for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) {
+        for (uint32_t w = 0; w < MIR_MAP_WORDS; w++)
           ms_strbuild_printf(cx->out, "  %%w%u_%u = load i64, ptr %s\n", branch.id, w, emit_address(cx, hdr, w * 8).text);
-        }
         emit_if_end(cx, &branch);
         for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) {
           emit_text_name(dst, sizeof dst, "v", inst->res, w == 0 ? NULL : ".", w == 0 ? MIR_NONE : w);
@@ -219,23 +198,18 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
         return true;
       }
       uint32_t count = (uint32_t)emit_leaves(cx, block.def->fields[f].ty).len;
-      if (!emit_wide_fill(cx, inst->res, base, block.offsets + block.starts[f])) {
+      if (!emit_wide_fill(cx, inst->res, base, block.offsets + block.starts[f]))
         for (uint32_t leaf = 0; leaf < count; leaf++) {
           uint32_t slot = block.starts[f] + leaf;
           emit_load_leaf(cx, block.leaves.ptr[slot], inst->res, leaf, emit_address(cx, base, block.offsets[slot]));
         }
-      }
       return true;
     }
     {
       uint32_t start = 0, count = 0;
-      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
-        cx->why = "record behind a pointer";
-        return false;
-      }
-      if (!held_record_get(cx, inst, start, count)) {
+      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
+      if (!held_record_get(cx, inst, start, count))
         for (uint32_t leaf = 0; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
-      }
       return true;
     }
   case MOP_TypeSet:
@@ -246,26 +220,18 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       if (block.boxed[f]) {
         const EmitAddr slot = emit_address(cx, base, block.offsets[block.starts[f]]);
         free_header(cx, slot);
-        uint32_t hdr = header_store(cx, inst->args[1]);
-        ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", hdr, slot.text);
-      } else {
-        store_field(cx, &block, base, f, inst->args[1]);
-      }
+        ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header_store(cx, inst->args[1]), slot.text);
+      } else store_field(cx, &block, base, f, inst->args[1]);
       emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
       return true;
     }
     {
       uint32_t total = (uint32_t)emit_value_leaves(cx, inst->args[0]).len, start = 0, count = 0;
-      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
-        cx->why = "record behind a pointer";
-        return false;
-      }
-      if (!held_record_set(cx, inst, start, count)) {
-        for (uint32_t leaf = 0; leaf < total; leaf++) {
-          if (leaf >= start && leaf < start + count) emit_copy_leaf(cx, inst->res, leaf, inst->args[1], leaf - start);
-          else emit_copy_leaf(cx, inst->res, leaf, inst->args[0], leaf);
-        }
-      }
+      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
+      if (!held_record_set(cx, inst, start, count))
+        for (uint32_t leaf = 0; leaf < total; leaf++)
+          emit_copy_leaf(cx, inst->res, leaf, (leaf >= start && leaf < start + count) ? inst->args[1] : inst->args[0],
+                         (leaf >= start && leaf < start + count) ? leaf - start : leaf);
       return true;
     }
   case MOP_Free:
@@ -276,8 +242,7 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     break;
-  default:
-    break;
+  default: break;
   }
   *handled = false;
   return true;
@@ -287,25 +252,17 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 #define NONE_STRING_WORD ((uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT)
 
-void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint32_t *end, uint32_t *operand_out,
-                          uint32_t *source_out) {
+void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint32_t *end, uint32_t *operand_out, uint32_t *source_out) {
   const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
-  const uint32_t case_index = inst->imm.b;
   MsSpan leaves = emit_value_leaves(cx, inst->res);
-  uint32_t run_first = 0, run_end = 0, run_operand = 0, run_source = 0;
+  uint32_t run_first = 0, run_end = 0, run_op = 0, run_src = 0;
   for (uint32_t leaf = 1; leaf < leaves.len; leaf++) {
-    uint32_t operand = 0, source = 0;
-    if (!mir_alt_slot_source(fields, case_index, leaf, &operand, &source)) continue;
-    if (run_end == leaf && operand == run_operand && source == run_source + (leaf - run_first)) {
-      run_end++;
-    } else if (run_end == 0 || run_end - run_first < 2) {
-      run_first = leaf;
-      run_end = leaf + 1;
-      run_operand = operand;
-      run_source = source;
-    }
+    uint32_t op = 0, src = 0;
+    if (!mir_alt_slot_source(fields, inst->imm.b, leaf, &op, &src)) continue;
+    if (run_end == leaf && op == run_op && src == run_src + (leaf - run_first)) run_end++;
+    else if (run_end == 0 || run_end - run_first < 2) { run_first = leaf; run_end = leaf + 1; run_op = op; run_src = src; }
   }
-  *first = run_first; *end = run_end; *operand_out = run_operand; *source_out = run_source;
+  *first = run_first; *end = run_end; *operand_out = run_op; *source_out = run_src;
 }
 
 static void alt_retag(EmitCx *cx, const MirInst *inst, bool to_variant) {
@@ -336,10 +293,7 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t case_index = inst->imm.b;
     const bool unit = fields->case_start[case_index + 1] == fields->case_start[case_index];
     if (shape->alt == MIR_ALT_BOXED) {
-      if (unit && shape->niche == MIR_NICHE_CELL) {
-        ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n", inst->res);
-        return true;
-      }
+      if (unit && shape->niche == MIR_NICHE_CELL) { ms_strbuild_printf(cx->out, "  %%v%u = add i64 0, 0\n", inst->res); return true; }
       if (unit) {
         uint32_t symbol = cx->data == NULL ? MIR_NONE : mir_data_unit(cx->data, inst->imm.a, case_index);
         if (symbol == MIR_NONE) { cx->why = "alt.new without a unit block"; return false; }
@@ -348,28 +302,24 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
         ms_strbuild_append_text(cx->out, " to i64\n");
         return true;
       }
-      uint32_t *offsets = mir_block_offsets(cx->arena, shape);
+      uint32_t *offsets = mir_block_offsets(cx->arena, shape), size = mir_block_size(shape);
       char base[40], bytes[24];
-      const uint32_t size = mir_block_size(shape);
       snprintf(bytes, sizeof bytes, "%u", size > 0 ? size : 1);
       emit_alloc(cx, inst->res, bytes, base, sizeof base);
-      if (shape->niche == MIR_NICHE_NONE) {
-        ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, emit_address(cx, base, offsets[0]).text);
-      }
+      if (shape->niche == MIR_NICHE_NONE) ms_strbuild_printf(cx->out, "  store i64 %u, ptr %s\n", case_index, emit_address(cx, base, offsets[0]).text);
       uint32_t first = fields->case_start[case_index];
-      for (uint32_t f = first; f < fields->case_start[case_index + 1]; f++) {
+      for (uint32_t f = first; f < fields->case_start[case_index + 1]; f++)
         for (uint32_t leaf = 0; leaf < fields->fields[f].nleaves; leaf++) {
           uint32_t slot = fields->fields[f].leaves[leaf];
           emit_store_leaf(cx, shape->block.ptr[slot], inst->args[f - first], leaf, emit_address(cx, base, offsets[slot]));
         }
-      }
       return true;
     }
     MsSpan leaves = emit_value_leaves(cx, inst->res);
     if (shape->niche != MIR_NICHE_NONE) {
       for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-        uint32_t operand = 0, source = 0;
-        if (mir_alt_slot_source(fields, case_index, leaf, &operand, &source)) emit_copy_leaf(cx, inst->res, leaf, inst->args[operand], source);
+        uint32_t op = 0, src = 0;
+        if (mir_alt_slot_source(fields, case_index, leaf, &op, &src)) emit_copy_leaf(cx, inst->res, leaf, inst->args[op], src);
         else if (shape->niche == MIR_NICHE_STR && leaf == 1) ms_strbuild_printf(cx->out, "  %%v%u.1 = add i64 %lld, 0\n", inst->res, (long long)NONE_STRING_WORD);
         else emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
       }
@@ -380,13 +330,12 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     else ms_strbuild_printf(cx->out, "  %%v%u = add i64 %u, 0\n", inst->res, case_index);
     uint32_t run_first = 0, run_end = 0, run_op = 0, run_src = 0;
     emit_alt_payload_run(cx, inst, &run_first, &run_end, &run_op, &run_src);
-    if (run_end - run_first < 2 || !emit_wide_move_leaves(cx, inst->res, run_first, inst->args[run_op], run_src, run_end - run_first)) {
+    if (run_end - run_first < 2 || !emit_wide_move_leaves(cx, inst->res, run_first, inst->args[run_op], run_src, run_end - run_first))
       run_first = run_end = 0;
-    }
     for (uint32_t leaf = 1; leaf < leaves.len; leaf++) {
-      uint32_t operand = 0, source = 0;
+      uint32_t op = 0, src = 0;
       if (leaf >= run_first && leaf < run_end) continue;
-      if (mir_alt_slot_source(fields, case_index, leaf, &operand, &source)) emit_copy_leaf(cx, inst->res, leaf, inst->args[operand], source);
+      if (mir_alt_slot_source(fields, case_index, leaf, &op, &src)) emit_copy_leaf(cx, inst->res, leaf, inst->args[op], src);
       else emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
     }
     return true;
@@ -406,10 +355,8 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t *offsets = mir_block_offsets(cx->arena, shape);
     char base[24];
     emit_pointer(cx, inst->args[0], base, sizeof base);
-    for (uint32_t l = 0; l < field->nleaves; l++) {
-      uint32_t slot = field->leaves[l];
-      emit_load_leaf(cx, shape->block.ptr[slot], inst->res, l, emit_address(cx, base, offsets[slot]));
-    }
+    for (uint32_t l = 0; l < field->nleaves; l++)
+      emit_load_leaf(cx, shape->block.ptr[field->leaves[l]], inst->res, l, emit_address(cx, base, offsets[field->leaves[l]]));
     return true;
   }
   case MOP_AltTag: {
@@ -426,9 +373,7 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       char base[24];
       emit_pointer(cx, src, base, sizeof base);
       ms_strbuild_printf(cx->out, "  %%v%u = load i64, ptr %s\n", inst->res, base);
-    } else {
-      emit_copy_leaf(cx, inst->res, 0, src, 0);
-    }
+    } else emit_copy_leaf(cx, inst->res, 0, src, 0);
     return true;
   }
   case MOP_AltPlain: {
@@ -439,15 +384,12 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     uint32_t count = (uint32_t)emit_value_leaves(cx, inst->res).len;
-    if (!emit_wide_move_leaves(cx, inst->res, 0, inst->args[0], 0, count)) {
+    if (!emit_wide_move_leaves(cx, inst->res, 0, inst->args[0], 0, count))
       for (uint32_t l = 0; l < count; l++) emit_copy_leaf(cx, inst->res, l, inst->args[0], l);
-    }
     return true;
   }
   case MOP_AltBorrow: alt_retag(cx, inst, true); return true;
-  default:
-    *handled = false;
-    return true;
+  default: *handled = false; return true;
   }
 }
 
@@ -456,17 +398,12 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 static const char *elem_tbaa(const EmitCx *cx, MirTy elem) {
   switch ((MirTyKind)mir_ty_data(cx->module, elem)->kind) {
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
-  case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64:
-    return ", !tbaa !900002";
-  case MK_TYPE:
-    return mir_needs_drop(cx->module, elem) ? NULL : ", !tbaa !900002";
-  default:
-    return NULL;
+  case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: return ", !tbaa !900002";
+  case MK_TYPE: return mir_needs_drop(cx->module, elem) ? NULL : ", !tbaa !900002";
+  default: return NULL;
   }
 }
 
-/* Names go through emit_name: a list held in a cell (more leaves than registers) has no `%vN`, only loads of the
- * leaves an instruction names. */
 static void element_base(EmitCx *cx, MirValue list, const char *index, uint32_t size, char *out, size_t cap) {
   uint32_t n = cx->next++;
   ms_strbuild_printf(cx->out, "  %%t%u = mul i64 %s, %u\n  %%lb%u = inttoptr i64 ", n, index, size, n);
@@ -488,7 +425,7 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   switch ((MirOp)inst->op) {
   case MOP_ListNew: {
     uint32_t size = mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res)), n = cx->next++, from = cx->cur_part;
-    cx->cur_part += 1;
+    cx->cur_part++;
     ms_strbuild_printf(out, "  %%o%ub = mul i64 ", n);
     emit_scalar_name(cx, out, inst->args[0]);
     ms_strbuild_printf(out, ", %u\n  %%o%us = icmp ne i64 ", size > 0 ? size : 1, n);
@@ -508,50 +445,43 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_ListLit: {
     uint32_t size = mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->res));
     if (inst->nargs == 0) {
-      ms_strbuild_printf(out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 0, 0\n  %%v%u.2 = add i64 0, 0\n",
-                         inst->res, inst->res, inst->res);
+      ms_strbuild_printf(out, "  %%v%u = add i64 0, 0\n  %%v%u.1 = add i64 0, 0\n  %%v%u.2 = add i64 0, 0\n", inst->res, inst->res, inst->res);
       return true;
     }
     snprintf(index, sizeof index, "%u", inst->nargs * (size > 0 ? size : 1));
     emit_alloc(cx, inst->res, index, base, sizeof base);
     for (uint32_t arg = 0; arg < inst->nargs; arg++) emit_store_value(cx, inst->args[arg], emit_address(cx, base, arg * size).text);
-    ms_strbuild_printf(out, "  %%v%u.1 = add i64 0, %u\n  %%v%u.2 = add i64 0, %u\n",
-                       inst->res, inst->nargs, inst->res, inst->nargs);
+    ms_strbuild_printf(out, "  %%v%u.1 = add i64 0, %u\n  %%v%u.2 = add i64 0, %u\n", inst->res, inst->nargs, inst->res, inst->nargs);
     return true;
   }
-  case MOP_ListSetU:
-  case MOP_ListPushU:
-  case MOP_ListDropLast:
   case MOP_ListGrow: {
+    uint32_t size = mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->args[0])), n = cx->next++;
+    ms_strbuild_printf(out, "  %%t%u = icmp eq i64 ", n);
+    emit_name(cx, out, inst->args[0], MIR_LIST_CAP_LEAF);
+    ms_strbuild_printf(out, ", 0\n  %%q%u = select i1 %%t%u, i64 0, i64 ", n, n);
+    emit_name(cx, out, inst->args[0], 0);
+    ms_strbuild_printf(out, "\n  %%gb%u = mul i64 ", n);
+    emit_scalar_name(cx, out, inst->args[1]);
+    ms_strbuild_printf(out, ", %u\n  %%v%u = call i64 @msrt_realloc(i64 %%q%u, i64 %%gb%u)\n", size > 0 ? size : 1, inst->res, n, n);
+    emit_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
+    emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[1], 0);
+    return true;
+  }
+  case MOP_ListDropLast:
+    emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
+    emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], MIR_LIST_CAP_LEAF);
+    ms_strbuild_printf(out, "  %%v%u.%u = sub i64 ", inst->res, MIR_LIST_LEN_LEAF);
+    emit_name(cx, out, inst->args[0], MIR_LIST_LEN_LEAF);
+    ms_strbuild_append_text(out, ", 1\n");
+    return true;
+  case MOP_ListSetU:
+  case MOP_ListPushU: {
     uint32_t size = mir_list_elem_size(cx->layouts, emit_value_type(cx, inst->args[0]));
-    if (inst->op == MOP_ListGrow) {
-      uint32_t n = cx->next++;
-      ms_strbuild_printf(out, "  %%t%u = icmp eq i64 ", n);
-      emit_name(cx, out, inst->args[0], MIR_LIST_CAP_LEAF);
-      ms_strbuild_printf(out, ", 0\n  %%q%u = select i1 %%t%u, i64 0, i64 ", n, n);
-      emit_name(cx, out, inst->args[0], 0);
-      ms_strbuild_printf(out, "\n  %%gb%u = mul i64 ", n);
-      emit_scalar_name(cx, out, inst->args[1]);
-      ms_strbuild_printf(out, ", %u\n  %%v%u = call i64 @msrt_realloc(i64 %%q%u, i64 %%gb%u)\n", size > 0 ? size : 1, inst->res, n, n);
-      emit_copy_leaf(cx, inst->res, MIR_LIST_LEN_LEAF, inst->args[0], MIR_LIST_LEN_LEAF);
-      emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[1], 0);
-      return true;
-    }
-    if (inst->op == MOP_ListDropLast) {
-      emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-      emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], MIR_LIST_CAP_LEAF);
-      ms_strbuild_printf(out, "  %%v%u.%u = sub i64 ", inst->res, MIR_LIST_LEN_LEAF);
-      emit_name(cx, out, inst->args[0], MIR_LIST_LEN_LEAF);
-      ms_strbuild_append_text(out, ", 1\n");
-      return true;
-    }
-    {
-      MsStrBuild len = ms_strbuild_new();
-      if (inst->op == MOP_ListSetU) emit_scalar_name(cx, &len, inst->args[1]);
-      else emit_name(cx, &len, inst->args[0], MIR_LIST_LEN_LEAF);
-      snprintf(index, sizeof index, "%.*s", (int)ms_strbuild_length(&len), (const char *)ms_strbuild_span(&len).ptr);
-      ms_strbuild_free(&len);
-    }
+    MsStrBuild len = ms_strbuild_new();
+    if (inst->op == MOP_ListSetU) emit_scalar_name(cx, &len, inst->args[1]);
+    else emit_name(cx, &len, inst->args[0], MIR_LIST_LEN_LEAF);
+    snprintf(index, sizeof index, "%.*s", (int)ms_strbuild_length(&len), (const char *)ms_strbuild_span(&len).ptr);
+    ms_strbuild_free(&len);
     element_base(cx, inst->args[0], index, size, base, sizeof base);
     emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
     emit_copy_leaf(cx, inst->res, MIR_LIST_CAP_LEAF, inst->args[0], MIR_LIST_CAP_LEAF);
@@ -570,25 +500,18 @@ bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_ListTake:
   case MOP_ListAddrU: {
     MirTy elem = mir_list_elem(cx->module, emit_value_type(cx, inst->args[0]));
-    uint32_t n = cx->next++, stride = mir_type_mem(cx->layouts, elem).size;
-    ms_strbuild_printf(out, "  %%e%u = mul i64 ", n);
-    emit_scalar_name(cx, out, inst->args[1]);
-    ms_strbuild_printf(out, ", %u\n  %%e%ub = inttoptr i64 ", stride, n);
-    emit_name(cx, out, inst->args[0], 0);
-    ms_strbuild_printf(out, " to ptr\n  %%e%up = getelementptr i8, ptr %%e%ub, i64 %%e%u\n", n, n, n);
-    emit_text_name(base, sizeof base, "e", n, "p", MIR_NONE);
-    if (inst->op == MOP_ListAddrU) {
-      emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
-      return true;
-    }
+    MsStrBuild idx = ms_strbuild_new();
+    emit_scalar_name(cx, &idx, inst->args[1]);
+    snprintf(index, sizeof index, "%.*s", (int)ms_strbuild_length(&idx), (const char *)ms_strbuild_span(&idx).ptr);
+    ms_strbuild_free(&idx);
+    element_base(cx, inst->args[0], index, mir_type_mem(cx->layouts, elem).size, base, sizeof base);
+    if (inst->op == MOP_ListAddrU) { emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base)); return true; }
     cx->tbaa = elem_tbaa(cx, elem);
     emit_load_value(cx, inst->res, base);
     cx->tbaa = NULL;
     return true;
   }
   case MOP_Leaf: emit_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a)); return true;
-  default:
-    *handled = false;
-    return true;
+  default: *handled = false; return true;
   }
 }
