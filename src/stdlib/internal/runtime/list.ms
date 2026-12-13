@@ -48,16 +48,41 @@ fn var StdList[T].append(value T) Void {
 	self.len += 1
 }
 
-// The value at `index`. Faults when `index` is not below the length.
-fn hold StdList[T].at(index UInt) &T {
-	return raw_view[T](raw_at[T](self.ptr, raw_index(index, self.len)))
+// The value at `key`. Faults when `key` is not below the length.
+fn hold StdList[T].at(key UInt) &T {
+	return raw_view[T](raw_at[T](self.ptr, raw_index(key, self.len)))
 }
 
-// Replaces the value at `index`, dropping the old one. Faults like `at`.
-fn var StdList[T].set(index UInt, value T) Void {
-	slot := raw_at[T](self.ptr, raw_index(index, self.len))
+// Replaces the value at `key`, dropping the old one. Faults like `at`.
+fn var StdList[T].set(key UInt, value T) Void {
+	slot := raw_at[T](self.ptr, raw_index(key, self.len))
 	old := raw_take[T](slot)
 	raw_put[T](slot, value)
+}
+
+// The address of the element at `index`, for in-place mutation (`xs[i].f = v`).
+fn var StdList[T].slot(index UInt) Ptr[T] {
+	return raw_at[T](self.ptr, raw_index(index, self.len))
+}
+
+// A borrowed cursor over a `StdList[T]`, used by `for x in xs`.
+export type StdListIter[T] {
+	list &StdList[T]
+	at UInt = 0
+}
+
+// Advances the cursor and returns a borrowed view of the next element, or `null`.
+fn var StdListIter[T].next() &T? {
+	if self.at >= self.list.len { return null }
+
+	idx := self.at
+	self.at += 1
+	return raw_view[T](raw_at[T](self.list.ptr, idx))
+}
+
+// Returns a zero-allocation borrowed iterator over this list's elements.
+fn hold StdList[T].iterate() StdListIter[T] {
+	return StdListIter[T](list: self)
 }
 
 // Removes and returns the last value, or `null` when the list is empty.

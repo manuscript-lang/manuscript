@@ -153,6 +153,18 @@ export interface Iterator[T] {
 	var fn next() T?
 }
 
+// A container whose elements can be read by key with `x[k]`.
+export interface Indexed[K, V] {
+	// Returns a borrowed view of the element at `key`, faulting when absent.
+	hold fn at(key K) &V
+}
+
+// A container whose elements can be replaced by key with `x[k] = v`.
+export interface IndexedSet[K, V] {
+	// Replaces the element at `key` with `value`, faulting when out of range.
+	var fn set(key K, value V) Void
+}
+
 // Represents a value that may be absent: a `T` or `null`; a plain `T` converts where a
 // `T?` is expected.
 export enum Nullable[T] {

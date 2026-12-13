@@ -356,7 +356,30 @@ static bool set_element(LowerFn *fn, const MsExpr *container, const MsExpr *key,
   MirValue out = MIR_NONE;
   const bool done = fn_native_on(fn, container, owner, ms_span_of_text(map ? "add" : "set"), 3, (const MirValue[]){receiver, skey, value}, MIR_VOID, &out);
   fn->native_arg_moves = 0;
-  if (!done) return fn_fail(fn, "an element of this container cannot be assigned yet");
+  if (!done) {
+    const MirTyData *od = fn_ty_data(fn, fn_val_ty(fn, receiver));
+    if (od->kind == MK_IFACE) {
+      const MirIfaceDef *iface = &fn->cx->module->ifaces.ptr[od->id];
+      uint32_t set_idx = UINT32_MAX;
+      for (uint32_t i = 0; i < iface->nmethods; i++) {
+        if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[i].name), "set")) set_idx = i;
+      }
+      if (set_idx == UINT32_MAX) return fn_fail(fn, "an element of this container cannot be assigned yet");
+      const MirValue call = fn_emit(fn, MOP_Call, (const MirValue[]){receiver, skey, value}, 3,
+                                    (MirImm){.tag = MI_METHOD, .a = od->id, .b = set_idx}, iface->methods[set_idx].ret);
+      if (call != MIR_NONE) fn_unwind_site(fn, call);
+      return !fn->failed;
+    }
+    const uint32_t set_fn = lower_named_method(fn->cx, owner, MS_HOOK_SET);
+    if (set_fn == MIR_NONE) return fn_fail(fn, "an element of this container cannot be assigned yet");
+    VarSlot held = {0};
+    const MirValue slot = fn_var_slot(fn, container, &held, NULL, 0);
+    if (slot == MIR_NONE || !fn_lend_writeback(fn, &held)) return false;
+    const MirValue call = mir_b_call(&fn->b, set_fn, (const MirValue[]){slot, skey, value}, 3);
+    if (call != MIR_NONE) fn_unwind_site(fn, call);
+    fn_probe_end(fn, false);
+    return fn_var_slots_back(fn, &held, 1) && !fn->failed;
+  }
   if (join != MIR_NONE) mir_b_jmp_enter(&fn->b, join);
   return !fn->failed;
 }
@@ -493,6 +516,24 @@ bool fn_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr, MirTy *t
   if (holder == MIR_NONE) return false;
   const MirTyData *d = fn_ty_data(fn, fn_val_ty(fn, holder));
   if (d->kind == MK_LIST) { *ty = d->elem; return list_addr_on(fn, holder, key, addr); }
+  if (!mir_ty_is_map_or_set(fn->cx->module, fn_val_ty(fn, holder))) {
+    const MsTy owner = fn_subst(fn, ms_facts_type(fn->facts, ctr->id));
+    const uint32_t slot_fn = lower_named_method(fn->cx, owner, MS_HOOK_SLOT);
+    if (slot_fn == MIR_NONE) return false;
+    const MirValue at = fn_expr(fn, key, LW_BORROW);
+    if (at == MIR_NONE) return false;
+    VarSlot vslot = {0};
+    const MirValue cslot = fn_var_slot(fn, ctr, &vslot, NULL, 0);
+    if (cslot == MIR_NONE || !fn_lend_writeback(fn, &vslot)) return false;
+    const MirValue ptr = mir_b_call(&fn->b, slot_fn, (const MirValue[]){cslot, at}, 2);
+    if (ptr == MIR_NONE) return false;
+    fn_unwind_site(fn, ptr);
+    fn_probe_end(fn, false);
+    if (!fn_var_slots_back(fn, &vslot, 1)) return false;
+    *ty = fn_node_ty(fn, place->id);
+    *addr = ptr;
+    return true;
+  }
   const MirValue address = fn_entry_address(fn, holder, key, ty);
   if (address == MIR_NONE) return false;
   const MirBlock hit = lower_branch_fail(&fn->b, mir_b_ptr_is_null(&fn->b, address), true, false);
