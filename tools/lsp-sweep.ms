@@ -336,29 +336,28 @@ fn has_hover(hover &JsonValue?) Bool {
 // The LSP input: initialize, open every module, then a definition and a hover request
 // for every probe (ids 2, 3, 4, ... in order).
 fn lsp_input(root &String, swept &List[String], probes &List[Probe]) String {
-	var parts = List[String]()
-	parts.append(lsp_frame(
+	var out = lsp_frame(
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"file://"
 		+ root
 		+ "\",\"capabilities\":{}}}"
-	))
+	)
 	for module in swept {
-		parts.append(lsp_frame(
+		out += lsp_frame(
 			"{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\""
 			+ uri_of(module)
 			+ "\",\"languageId\":\"manuscript\",\"version\":1,\"text\":\"\"}}}"
-		))
+		)
 	}
 
 	var id = 1
 
 	for probe in probes {
-		parts.append(request(id + 1, "definition", uri_of(probe.module), probe))
-		parts.append(request(id + 2, "hover", uri_of(probe.module), probe))
+		out += request(id + 1, "definition", uri_of(probe.module), probe)
+		out += request(id + 2, "hover", uri_of(probe.module), probe)
 		id += 2
 	}
 
-	return parts.join("")
+	return out
 }
 
 // The probes of every module, whose lines are kept in `sources`.

@@ -58,4 +58,16 @@
     |
  71 |     counts.add(s.clone(), counts.get_or(s, 0) + 1)
     |     ^
-15 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+<DIR>/main.ms:72:8: warning MSL171: `counts.contains(s)` followed by a lookup hashes twice; bind `v := counts.get(s)` and test `if v != null`, or use `if var v = counts[s]?` to mutate in place
+    |
+ 72 |     if counts.contains(s) {
+    |        ^
+<DIR>/main.ms:75:11: warning MSL170: `chars().length()` allocates a list of every character just to count them; use `scalar_length()`
+    |
+ 75 |     print(s.chars().length())
+    |           ^
+<DIR>/main.ms:76:5: warning MSL172: building `pieces` only to call `pieces.join("")` allocates a list and copies each piece; grow a `var text = ""` in place with `+=` instead
+    |
+ 76 |     var pieces = List[String]()
+    |     ^
+18 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

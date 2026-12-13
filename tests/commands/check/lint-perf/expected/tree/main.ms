@@ -69,6 +69,18 @@ fn main() Void {
 	var counts = Map[String, Int]()
 	counts[s.clone()] = counts.get_or(s, 0) + 1
 	counts.add(s.clone(), counts.get_or(s, 0) + 1)
+	if counts.contains(s) {
+		print(counts[s])
+	}
+	print(s.chars().length())
+	var pieces = List[String]()
+	pieces.append("a")
+	pieces.append("b")
+	print(pieces.join(""))
+	var csv = List[String]()
+	csv.append("a")
+	csv.append("b")
+	print(csv.join(","))
 	print(build_lists(nums))
 	print(xs.length())
 	print(counts.length())

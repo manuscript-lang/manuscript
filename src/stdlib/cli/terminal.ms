@@ -315,23 +315,23 @@ max_paste UInt := 16777216
 
 // Paste text with CRLF and lone CR line breaks turned into LF.
 fn normalise_paste(body &List[String]) String {
-	var out = List[String](reserve: body.length())
+	var out = ""
+	out.reserve(body.length())
+
 	var i UInt = 0
 
 	while i < body.length() {
-		c := body[i].clone()
-
-		if c == "\r" {
-			out.append("\n")
+		if body[i] == "\r" {
+			out += "\n"
 			if i + 1 < body.length() and body[i + 1] == "\n" { i += 1 }
 		} else {
-			out.append(c)
+			out += body[i]
 		}
 
 		i += 1
 	}
 
-	return out.join("")
+	return out
 }
 
 // Ends the run of plain characters as one Text event.
