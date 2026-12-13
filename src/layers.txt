@@ -8,7 +8,7 @@ compiler/project: base compiler/syntax
 compiler/check: base abi compiler/syntax compiler/project
 compiler/hir: base abi compiler/syntax compiler/project compiler/check
 compiler/own: base compiler/syntax compiler/check
-compiler/lower: base abi compiler/syntax compiler/check compiler/own compiler/mir
+compiler/lower: base abi compiler/syntax compiler/check compiler/hir compiler/own compiler/mir
 compiler/mir: base abi
 compiler/opt: base compiler/mir
 compiler/llvm: base abi

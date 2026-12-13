@@ -614,6 +614,8 @@ static bool lower_body(Lower *cx, uint32_t index) {
     cx->instances.ptr[index].lowered = true;
     return true;
   }
+  const LowerSubst hir_subst = {vars, instance.args, instance.nargs};
+  if (cx->hir_lower && lower_hir_try_body(cx, index, &stub, &hir_subst)) return true;
   const MsFacts *facts = &cx->program->modules.ptr[target->module].facts;
   const uint32_t nvars = facts->local_counts != NULL ? facts->local_counts[target->node] : 0;
   LowerFn fn = lower_fn_begin(cx, target->module, &stub, MFK_NORMAL, nvars, true);
@@ -658,6 +660,12 @@ void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuil
   MsString probe = ms_string_empty();
   cx->copy_probe = ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0;
   ms_string_release(&probe);
+  MsString hl = ms_string_empty();
+  cx->hir_lower = ms_env_get("MS_HIR_LOWER", &hl) && ms_string_span(&hl).len != 0;
+  ms_string_release(&hl);
+  MsString hls = ms_string_empty();
+  cx->hir_lower_stats = ms_env_get("MS_HIR_LOWER_STATS", &hls) && ms_string_span(&hls).len != 0;
+  ms_string_release(&hls);
   ms_names_init(&cx->instance_keys);
   ms_names_init(&cx->vtable_keys);
   (void)ms_names_intern(&cx->vtable_keys, ms_span_of_text(""));
@@ -667,6 +675,9 @@ void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuil
 }
 
 void lower_release(Lower *cx) {
+  if (cx->hir_lower && cx->hir_lower_stats) {
+    (void)fprintf(stderr, "hir_lower: lowered=%u fallback=%u\n", cx->hir_lowered, cx->hir_fallback);
+  }
   lower_ty_map_free(&cx->types); lower_ty_map_free(&cx->views);
   ms_names_free(&cx->instance_keys); ms_names_free(&cx->vtable_keys);
   mir_idlist_free(&cx->vtables); mir_idlist_free(&cx->hooked); mir_idlist_free(&cx->files);
@@ -716,9 +727,10 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   return id;
 }
 
-bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
+static bool lower_program_impl(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error, bool force_hir) {
   Lower cx;
   lower_init(&cx, program, module, error);
+  if (force_hir) cx.hir_lower = true;
   MsName main_name = MS_NAME_EMPTY;
   const MsSymbolId *found = ms_names_find(program->names, ms_span_of_text("main"), &main_name)
                             ? ms_scope_get(&program->modules.ptr[entry_module].scope, main_name) : NULL;
@@ -738,4 +750,12 @@ bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule 
   }
   lower_release(&cx);
   return ok && !cx.failed;
+}
+
+bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
+  return lower_program_impl(program, entry_module, module, error, false);
+}
+
+bool ms_lower_program_hir(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
+  return lower_program_impl(program, entry_module, module, error, true);
 }

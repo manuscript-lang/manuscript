@@ -42,8 +42,8 @@ ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt
 ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c
-    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c
-  LINK ms_base ms_syntax ms_check ms_own ms_mir)
+    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c hir_lower.c
+  LINK ms_base ms_syntax ms_check ms_hir ms_own ms_mir)
 
 # Compiler unit tests.
 ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
@@ -52,6 +52,8 @@ ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 ms_executable(hir_unit compiler/hir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_unit.c LINK ms_hir ms_check ms_project ms_syntax ms_base)
 add_test(NAME hir_unit COMMAND hir_unit)
+ms_executable(hir_lower_unit compiler/lower SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_lower_unit.c LINK ms_lower ms_hir ms_own ms_mir ms_check ms_project ms_syntax ms_base)
+add_test(NAME hir_lower_unit COMMAND hir_lower_unit)
 
 # Tooling and LSP.
 ms_library(ms_tooling tooling

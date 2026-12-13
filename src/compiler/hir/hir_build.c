@@ -361,9 +361,10 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   HirPlaceId callee_place = HIR_NO_PLACE;
   HirOperand stack_args[16];
   uint32_t nargs = expr->u.call.args.len;
-  const bool has_recv = callee_expr->kind == MS_E_MEMBER &&
-                        (ms_facts_ref(b->facts, callee_expr->id) == NULL ||
-                         ms_facts_ref(b->facts, callee_expr->id)->kind != MS_REF_MODULE);
+  const MsRef *callee_ref = ms_facts_ref(b->facts, callee_expr->id);
+  const bool has_recv = callee_expr->kind == MS_E_MEMBER && callee_ref != NULL &&
+                        callee_ref->kind != MS_REF_MODULE && callee_ref->kind != MS_REF_CASE &&
+                        callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION;
   const uint32_t total = nargs + (has_recv ? 1u : 0u);
   HirOperand *args = total <= 16 ? stack_args : ms_alloc(total * sizeof *args);
   uint32_t at = 0;
@@ -372,7 +373,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     HirOperand rop = hb_op(recv, callee_expr->u.member.left->id);
     rop.mode = hb_call_arg_mode(call, callee_expr->u.member.left->id);
     args[at++] = rop;
-    callee_place = hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ms_facts_type(b->facts, callee_expr->id), .ref_id = callee_expr->id, .a = hb_no_op()},
+    callee_place = hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ms_facts_type(b->facts, callee_expr->id), .ref_id = callee_expr->id, .expr = callee_expr, .a = hb_no_op()},
                                   ms_facts_type(b->facts, callee_expr->id), callee_expr->pos, callee_expr->id);
   } else {
     callee_place = hb_expr(b, callee_expr);
@@ -385,7 +386,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   }
   const HirPlaceId dst = hb_place_local(b, hb_temp(b, ty, expr->pos, expr->id), ty);
   const HirBlock next_bb = hb_new_block(b);
-  hb_term(b, (HirTerm){.kind = HT_CALL, .ast = expr->id, .pos = expr->pos,
+  hb_term(b, (HirTerm){.kind = HT_CALL, .ast = expr->id, .pos = expr->pos, .expr = expr,
                        .target = next_bb, .alt = HIR_NO_BLOCK, .dst = dst,
                        .value = hb_op(callee_place, callee_expr->id),
                        .args = hb_copy_ops(b, args, at), .nargs = at});
@@ -399,16 +400,16 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   const MsTy ty = ms_facts_type(b->facts, expr->id);
   switch ((MsExprKind)expr->kind) {
   case MS_E_NUMBER:
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_INT, .ty = ty, .ref_id = expr->id}, ty, expr->pos, expr->id);
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_INT, .ty = ty, .ref_id = expr->id, .expr = expr}, ty, expr->pos, expr->id);
   case MS_E_BOOL:
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_BOOL, .flag = expr->u.flag, .ty = ty}, ty, expr->pos, expr->id);
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_BOOL, .flag = expr->u.flag, .ty = ty, .expr = expr}, ty, expr->pos, expr->id);
   case MS_E_VOID:
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_VOID, .ty = ty}, ty, expr->pos, expr->id);
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_VOID, .ty = ty, .expr = expr}, ty, expr->pos, expr->id);
   case MS_E_TEXT: {
     uint32_t nexprs = 0;
     for (uint32_t i = 0; i < expr->u.text.len; i++) if (expr->u.text.ptr[i].expr != NULL) nexprs++;
     if (nexprs == 0) {
-      return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_TEXT, .ty = ty, .ref_id = expr->id}, ty, expr->pos, expr->id);
+      return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_TEXT, .ty = ty, .ref_id = expr->id, .expr = expr}, ty, expr->pos, expr->id);
     }
     HirOperand *parts = MS_ARENA_NEW_ARRAY(&b->hir->arena, HirOperand, nexprs);
     uint32_t at = 0;
@@ -417,26 +418,26 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
         parts[at++] = hb_op(hb_expr(b, expr->u.text.ptr[i].expr), expr->u.text.ptr[i].expr->id);
       }
     }
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_TEXT, .ty = ty, .ref_id = expr->id, .args = parts, .nargs = at},
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_TEXT, .ty = ty, .ref_id = expr->id, .expr = expr, .args = parts, .nargs = at},
                           ty, expr->pos, expr->id);
   }
   case MS_E_NAME: {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM)) return hb_place_of_expr(b, expr);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .a = hb_no_op()}, ty, expr->pos, expr->id);
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = hb_no_op()}, ty, expr->pos, expr->id);
   }
   case MS_E_MEMBER: {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_FIELD) return hb_place_of_expr(b, expr);
     const HirPlaceId left = hb_expr(b, expr->u.member.left);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .a = hb_op(left, expr->u.member.left->id)},
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = hb_op(left, expr->u.member.left->id)},
                           ty, expr->pos, expr->id);
   }
   case MS_E_APPLY: {
     MsExpr *left = NULL, *idx = NULL;
     if (ms_expr_index(expr, &left, &idx)) return hb_place_of_expr(b, expr);
     const HirPlaceId base = hb_expr(b, expr->u.apply.left);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .a = hb_op(base, expr->u.apply.left->id)},
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = hb_op(base, expr->u.apply.left->id)},
                           ty, expr->pos, expr->id);
   }
   case MS_E_INDEX:
@@ -444,7 +445,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   case MS_E_PROBE: {
     const HirPlaceId left = hb_place_of_expr(b, expr->u.bin.left);
     const HirPlaceId key = hb_expr(b, expr->u.bin.right);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_PROBE, .ty = ty,
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_PROBE, .ty = ty, .expr = expr,
                                          .a = hb_op(left, expr->u.bin.left->id), .b = hb_op(key, expr->u.bin.right->id)},
                           ty, expr->pos, expr->id);
   }
@@ -466,7 +467,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   case MS_E_UNARY: {
     if (expr->op == MS_U_TRY) return hb_try_expr(b, expr, ty);
     const HirPlaceId inner = hb_expr(b, expr->u.bin.left);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_UNARY, .op = expr->op, .ty = ty, .a = hb_op(inner, expr->u.bin.left->id)},
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_UNARY, .op = expr->op, .ty = ty, .expr = expr, .a = hb_op(inner, expr->u.bin.left->id)},
                           ty, expr->pos, expr->id);
   }
   case MS_E_BINARY: {
@@ -524,14 +525,8 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     }
     const HirPlaceId rhs = hb_place_of_expr(b, stmt->u.assign.value);
     if (dst != HIR_NO_PLACE && rhs != HIR_NO_PLACE) {
-      if (stmt->u.assign.has_compound) {
-        hb_assign(b, dst, (HirRvalue){.kind = HRV_BINARY, .op = stmt->u.assign.compound, .ty = vty,
-                                      .a = hb_op(dst, stmt->id), .b = hb_op(rhs, stmt->u.assign.value->id)},
-                  stmt->pos, stmt->id);
-      } else {
-        hb_assign(b, dst, (HirRvalue){.kind = HRV_USE, .ty = vty, .a = hb_op(rhs, stmt->u.assign.value->id)},
-                  stmt->pos, stmt->id);
-      }
+      hb_assign(b, dst, (HirRvalue){.kind = HRV_USE, .ty = vty, .a = hb_op(rhs, stmt->u.assign.value->id)},
+                stmt->pos, stmt->id);
     }
     return;
   }
@@ -738,4 +733,13 @@ HirProgram *ms_hir_attach(MsCheckProgram *program) {
   program->hir = hir;
   program->hir_free = hir_free_cb;
   return hir;
+}
+
+const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node) {
+  if (hir == NULL) return NULL;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    const HirFunc *fn = &hir->funcs.ptr[i];
+    if (fn->module == module && fn->node == node) return fn;
+  }
+  return NULL;
 }
