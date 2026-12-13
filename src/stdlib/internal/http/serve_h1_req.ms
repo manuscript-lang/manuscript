@@ -7,38 +7,22 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, bytes_ptr from "@std/c.ms",
 
-	ms_serve_ptr_to_int,
-	ms_serve_rt_call_handler,
-	ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_set,
-	msrt_serve_slot_swap,
+	ms_serve_ptr_to_int, ms_serve_rt_call_handler, ms_serve_rt_conn_consume,
+	ms_serve_rt_conn_set, msrt_serve_slot_swap,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
-	H1_BODY_LENGTH,
-	H1_BODY_NONE,
-	H1_DEC_DONE,
-	h1_body_is_done,
+	H1_BODY_LENGTH, H1_BODY_NONE, H1_DEC_DONE, h1_body_is_done,
 	h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_request_framing_raw from "@std/internal/http/h1_frame.ms",
-	H1ParseRawResult,
-	H1_PARSE_BAD,
-	H1_PARSE_PARTIAL,
+	H1ParseRawResult, HeadParse,
 	h1_parse_request_raw from "@std/internal/http/h1_parse.ms",
 	ServeConn, ServeSlots, conn_unadmit from "@std/internal/http/http.ms",
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request from "@std/internal/http/serve_h1_done.ms",
 	try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
-	CONN_SET_IDLE,
-	SLOT_DEC_LINE,
-	SLOT_METHOD,
-	SLOT_PATH,
-	SLOT_QUERY,
-	ServeEx,
-	admission_problem,
-	serve_addr_to_int,
-	serve_deadline_after,
+	CONN_SET_IDLE, SLOT_DEC_LINE, SLOT_METHOD, SLOT_PATH, SLOT_QUERY, ServeEx,
+	admission_problem, serve_addr_to_int, serve_deadline_after,
 	swap_request_hdrs from "@std/internal/http/serve_types.ms",
-	http_target_parse,
-	http_target_scan_fast,
+	http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
 
@@ -315,10 +299,10 @@ export fn try_h1_unread(
 
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	pres := h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
-	if pres.state == H1_PARSE_PARTIAL { return try_result(0, true) }
+	if pres.state == HeadParse.Partial { return try_result(0, true) }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
-	if pres.state == H1_PARSE_BAD {
+	if pres.state == HeadParse.Bad {
 		return reject_h1_unread(ex_ptr, 0, pres.bad_status, pres.bad_reason)
 	}
 

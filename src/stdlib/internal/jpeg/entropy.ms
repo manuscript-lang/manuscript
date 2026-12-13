@@ -70,10 +70,10 @@ export type JpegScan {
 fn jpeg_extend(value, size UInt) Int {
 	if size == 0 { return 0 }
 
-	signed := value.to_int() or 0
-	if value < pow2(size - 1) { return signed - (pow2(size).to_int() or 0) + 1 }
+	whole := value.to_int_wrapping()
+	if value < pow2(size - 1) { return whole - pow2(size).to_int_wrapping() + 1 }
 
-	return signed
+	return whole
 }
 
 // Builds the decoding table for `counts` codes of each length 1 through 16 and the
@@ -156,7 +156,7 @@ fn var JpegBits.bit(data &Bytes) UInt {
 	}
 
 	self.count -= 1
-	return (self.acc >>> (self.count.to_int() or 0)) & 1
+	return (self.acc >>> (self.count.to_int_wrapping())) & 1
 }
 
 // Reads `n` bits as an unsigned number, most significant first.
@@ -212,7 +212,7 @@ fn var JpegBits.coefficient(
 
 	comp.coef[base + jpeg_zigzag[zi]] = (
 		jpeg_extend(self.take_bits(data, size), size)
-		* (pow2(self.scan.al).to_int() or 0)
+		* (pow2(self.scan.al).to_int_wrapping())
 	)
 }
 
@@ -261,13 +261,13 @@ fn var JpegBits.dc_first(
 	self.predict_dc(data, comp, dc)
 	if self.failed { return }
 
-	comp.coef[base] = comp.pred * (pow2(self.scan.al).to_int() or 0)
+	comp.coef[base] = comp.pred * (pow2(self.scan.al).to_int_wrapping())
 }
 
 // A progressive DC refinement scan: one more bit of the level.
 fn var JpegBits.dc_refine(data &Bytes, var comp &JpegComponent, base UInt) Void {
 	if self.bit(data) == 1 {
-		comp.coef[base] = comp.coef[base] | (pow2(self.scan.al).to_int() or 0)
+		comp.coef[base] = comp.coef[base] | (pow2(self.scan.al).to_int_wrapping())
 	}
 }
 
@@ -305,7 +305,7 @@ fn var JpegBits.ac_first(
 
 // Adds one correction bit to the nonzero coefficient at `at`.
 fn var JpegBits.refine_at(data &Bytes, var comp &JpegComponent, at UInt) Void {
-	p1 := pow2(self.scan.al).to_int() or 0
+	p1 := pow2(self.scan.al).to_int_wrapping()
 	if self.bit(data) == 1 and (comp.coef[at] & p1) == 0 {
 		comp.coef[at] += if comp.coef[at] >= 0 { p1 } else { 0 - p1 }
 	}
@@ -348,7 +348,7 @@ fn var JpegBits.place(var comp &JpegComponent, base, zi UInt, value Int) Void {
 
 // The sign of a newly nonzero coefficient: `+1` or `-1` at the scan's bit position.
 fn var JpegBits.new_level(data &Bytes) Int {
-	p1 := pow2(self.scan.al).to_int() or 0
+	p1 := pow2(self.scan.al).to_int_wrapping()
 	return if self.bit(data) == 1 { p1 } else { 0 - p1 }
 }
 

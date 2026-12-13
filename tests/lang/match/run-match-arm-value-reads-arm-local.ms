@@ -5,9 +5,10 @@ fn pick(code Int) String {
 	match code {
 		1 => {
 			word := "one"
-			match word.length().to_int() or 0 {
-				3 => return word
-				_ => return "other"
+
+			return match word.length().to_int() or 0 {
+				3 => word
+				_ => "other"
 			}
 		}
 		_ => return "none"

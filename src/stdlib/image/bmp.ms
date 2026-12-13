@@ -1,14 +1,10 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	bad,
-	byte,
-	byte_up,
-	color_mode,
-	pixel_count,
-	too_big,
+	bad, byte, byte_up, color_mode, pixel_count, too_big,
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
 
+	put16, put32 from "@std/internal/bytes/le.ms",
 	signed from "@std/internal/runtime/count.ms",
 )
 
@@ -247,7 +243,7 @@ fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
 // The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
 fn bmp_indexed(info &BmpInfo, data &Bytes, base, x UInt) List[UInt]! {
 	bit := x * info.bits
-	shift := (8 - info.bits - bit % 8).to_int() or 0
+	shift := (8 - info.bits - bit % 8).to_int_wrapping()
 	index := (
 		(data.get(base + bit / 8).to_uint64() >>> shift)
 		& (bmp_palette_full(info.bits) - 1)
@@ -320,14 +316,6 @@ fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
 		if pixels[i * 4 + 3] != 0 { return true }
 	}
 	return false
-}
-
-fn put16(var out &BytesBuilder, value UInt) Void {
-	out.append_uint16_le(value.to_uint16_wrapping())
-}
-
-fn put32(var out &BytesBuilder, value UInt) Void {
-	out.append_uint32_le(value.to_uint32_wrapping())
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.

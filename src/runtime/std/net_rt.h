@@ -106,14 +106,11 @@ uint8_t ms_net_read_into(const MsObj *handle, uint8_t has_timeout, int64_t timeo
 uint8_t ms_net_connection_append(const MsObj *handle, int64_t timeout_ns, MsBytes *out, MsErr *err);
 uint8_t msstd_net_connection_write_bytes(const MsObj *h, const MsBytes *data, uint8_t has_to, int64_t to, MsErr *err);
 uint8_t msstd_net_connection_shutdown_write(const MsObj *h, MsErr *err);
-void msstd_net_connection_close(const MsObj *h);
-MsObj *msstd_net_connection_alias(const MsObj *h);
+void msstd_net_handle_close(const MsObj *h);
+MsObj *msstd_net_handle_alias(const MsObj *h);
 uint8_t msstd_net_connection_adopt(int64_t raw, MsObj **out, MsErr *err);
 void msstd_net_pending_release(int64_t raw);
 uint8_t msstd_net_listener_accept_raw(const MsObj *h, uint8_t has_to, int64_t to, int64_t *out, MsErr *err);
-void msstd_net_listener_address(const MsObj *h, MsString *out);
-void msstd_net_listener_close(const MsObj *h);
-MsObj *msstd_net_listener_share(const MsObj *h);
 bool ms_net_network_adopt_client(const MsObj *net, MsObj *client);
 void ms_net_network_forget_client(const MsObj *net, MsObj *client);
 bool ms_http_client_handle_closed(const MsObj *handle);

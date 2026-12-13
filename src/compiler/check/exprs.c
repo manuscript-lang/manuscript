@@ -38,6 +38,25 @@ const MsSymbol *body_find_symbol(const Body *body, MsName name) {
   return id != 0 ? &program->symbols.ptr[id] : NULL;
 }
 
+bool body_find_namespace_member(Body *body, const MsExpr *ns_expr, MsName member, MsPos pos, bool report,
+                                const MsSymbol **out) {
+  if (ns_expr == NULL || ns_expr->kind != MS_E_NAME || body_find_local(body, ns_expr->u.sym) != NULL) return false;
+  uint32_t target = 0;
+  if (!ms_check_namespace_target(body->program, body->module, ns_expr->u.sym, &target)) return false;
+  body_set_ref(body, ns_expr->id, (MsRef){.kind = MS_REF_MODULE, .decl = {.module = target, .node = 0}});
+  const MsSymbolId id = ms_check_namespace_symbol(body->program, target, member);
+  if (id != 0) {
+    *out = &body->program->symbols.ptr[id];
+    return true;
+  }
+  *out = NULL;
+  if (report && !body->quiet && !body->program->modules.ptr[target].missing) {
+    ms_check_reportf(body->program, body->module, pos, MS_CODE(2002, 0),
+                     "module %N does not export %N", body->program->modules.ptr[target].id, member);
+  }
+  return true;
+}
+
 const MsDef *body_def(const Body *body, MsTy ty) {
   const MsTyRow *row = ms_ty_row(&body->program->types, ty);
   const bool nominal = row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_CONTRACT ||
@@ -193,6 +212,45 @@ void body_report_unknown_binding(Body *body, MsPos pos, MsName name) {
   report_unknown(body, pos, name);
 }
 
+static MsTy symbol_expr(Body *body, const MsExpr *expr, MsName name, const MsSymbol *symbol, MsTy expected) {
+  if (symbol->kind == MS_SYMBOL_TYPE) {
+    if (!body->quiet) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "type name requires a constructor call; write %N(field: value, ...) to build a value", name);
+    }
+    body_set_ref(body, expr->id, body_symbol_ref(body, symbol));
+    return MS_TY_NONE;
+  }
+  const MsRef ref = body_symbol_ref(body, symbol);
+  body_set_ref(body, expr->id, ref);
+  if (ref.kind != MS_REF_CONSTANT && symbol->kind == MS_SYMBOL_FN && symbol->var_count != 0 && expected == MS_TY_NONE) {
+    if (!body->quiet) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
+                       "a generic function value requires explicit specialization; write %N[Type] or call it with arguments", name);
+    }
+    return MS_TY_NONE;
+  }
+  if (ref.kind == MS_REF_CONSTANT) return body_constant_type(body, symbol);
+  if (body_is_c_function(body, symbol) && !body->quiet) body_report_c_value(body, expr->pos, ms_names_span(body->program->names, name));
+  const MsTy value = generic_as_value(body, symbol, expected);
+  uint32_t home = 0;
+  const MsParams *declared = symbol->kind == MS_SYMBOL_FN ? body_function_params(body, expr, value, &home) : NULL;
+  bool changes = false, defaults = false;
+  for (uint32_t at = 0; declared != NULL && at < declared->len; at++) {
+    changes = changes || declared->ptr[at]->is_mutable;
+    defaults = defaults || declared->ptr[at]->def != NULL;
+  }
+  if (changes && defaults) {
+    if (!body->quiet) {
+      ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3000, 18),
+                       "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
+                       name, name);
+    }
+    return MS_TY_NONE;
+  }
+  return value;
+}
+
 static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsName name = expr->u.sym;
   const MsLocal *local = body_find_any_local(body, name);
@@ -207,43 +265,15 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     return local->narrowed != MS_TY_NONE ? local->narrowed : local->ty;
   }
   const MsSymbol *symbol = body_find_symbol(body, name);
-  if (symbol != NULL && symbol->kind == MS_SYMBOL_TYPE) {
+  if (symbol != NULL) return symbol_expr(body, expr, name, symbol, expected);
+  uint32_t ns_target = 0;
+  if (ms_check_namespace_target(body->program, body->module, name, &ns_target)) {
     if (!body->quiet) {
       ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                       "type name requires a constructor call; write %N(field: value, ...) to build a value", name);
+                       "module namespace %N cannot be used as a value; access an export with %N.name", name, name);
     }
-    body_set_ref(body, expr->id, body_symbol_ref(body, symbol));
+    body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_MODULE, .decl = {.module = ns_target, .node = 0}});
     return MS_TY_NONE;
-  }
-  if (symbol != NULL) {
-    const MsRef ref = body_symbol_ref(body, symbol);
-    body_set_ref(body, expr->id, ref);
-    if (ref.kind != MS_REF_CONSTANT && symbol->kind == MS_SYMBOL_FN && symbol->var_count != 0 && expected == MS_TY_NONE) {
-      if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
-                         "a generic function value requires explicit specialization; write %N[Type] or call it with arguments", name);
-      }
-      return MS_TY_NONE;
-    }
-    if (ref.kind == MS_REF_CONSTANT) return body_constant_type(body, symbol);
-    if (body_is_c_function(body, symbol) && !body->quiet) body_report_c_value(body, expr->pos, ms_names_span(body->program->names, name));
-    const MsTy value = generic_as_value(body, symbol, expected);
-    uint32_t home = 0;
-    const MsParams *declared = symbol->kind == MS_SYMBOL_FN ? body_function_params(body, expr, value, &home) : NULL;
-    bool changes = false, defaults = false;
-    for (uint32_t at = 0; declared != NULL && at < declared->len; at++) {
-      changes = changes || declared->ptr[at]->is_mutable;
-      defaults = defaults || declared->ptr[at]->def != NULL;
-    }
-    if (changes && defaults) {
-      if (!body->quiet) {
-        ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3000, 18),
-                         "%N has both a var parameter and a parameter default, so it cannot be a function value; call %N from a closure that supplies the default",
-                         name, name);
-      }
-      return MS_TY_NONE;
-    }
-    return value;
   }
   const MsSpan text = ms_names_span(body->program->names, name);
   if (ms_builtin_primitive(text) != MS_BUILTIN_NONE) {
@@ -291,11 +321,19 @@ static MsTy infer_case_owner(Body *body, const MsExpr *expr, MsTy owner, MsTy ex
 
 static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty) {
   const MsExpr *left = expr->u.member.left;
-  const bool applied = left->kind == MS_E_APPLY && left->u.apply.left->kind == MS_E_NAME && left->u.apply.types.len != 0;
+  const bool applied = left->kind == MS_E_APPLY && (left->u.apply.left->kind == MS_E_NAME || left->u.apply.left->kind == MS_E_MEMBER) &&
+                       left->u.apply.types.len != 0;
   const MsExpr *named = applied ? left->u.apply.left : left;
-  if (named->kind != MS_E_NAME || body_find_local(body, named->u.sym) != NULL) return false;
-  const MsSymbol *symbol = body_find_symbol(body, named->u.sym);
-  if (symbol == NULL && body_report_primitive_member(body, named, expr->pos, expr->u.member.name, false)) {
+  const MsSymbol *symbol = NULL;
+  bool from_ns = false;
+  if (named->kind == MS_E_NAME) {
+    if (body_find_local(body, named->u.sym) != NULL) return false;
+    symbol = body_find_symbol(body, named->u.sym);
+  } else if (named->kind == MS_E_MEMBER) {
+    from_ns = body_find_namespace_member(body, named->u.member.left, named->u.member.name, named->pos, false, &symbol);
+    if (!from_ns) return false;
+  } else return false;
+  if (!from_ns && symbol == NULL && body_report_primitive_member(body, named, expr->pos, expr->u.member.name, false)) {
     *ty = MS_TY_NONE;
     return true;
   }
@@ -371,6 +409,10 @@ static bool set_field(Body *body, MsTy receiver, MsName name, MsTy *ty) {
 }
 
 static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
+  const MsSymbol *ns_sym = NULL;
+  if (body_find_namespace_member(body, expr->u.member.left, expr->u.member.name, expr->pos, true, &ns_sym)) {
+    return ns_sym == NULL ? MS_TY_NONE : symbol_expr(body, expr, expr->u.member.name, ns_sym, expected);
+  }
   MsTy ty = MS_TY_NONE;
   if (type_member(body, expr, expected, &ty)) return ty;
   const MsTy receiver = body_expr(body, expr->u.member.left, MS_TY_NONE);
@@ -508,9 +550,15 @@ static MsTy map_expr(Body *body, const MsExpr *expr, MsTy expected) {
 }
 
 static bool explicit_function_value(Body *body, const MsExpr *expr, MsTy *ty) {
-  if (expr->kind != MS_E_APPLY || expr->u.apply.types.len == 0 || expr->u.apply.left->kind != MS_E_NAME ||
-      body_find_local(body, expr->u.apply.left->u.sym) != NULL) return false;
-  const MsSymbol *sym = body_find_symbol(body, expr->u.apply.left->u.sym);
+  if (expr->kind != MS_E_APPLY || expr->u.apply.types.len == 0) return false;
+  const MsExpr *left = expr->u.apply.left;
+  const MsSymbol *sym = NULL;
+  if (left->kind == MS_E_NAME) {
+    if (body_find_local(body, left->u.sym) != NULL) return false;
+    sym = body_find_symbol(body, left->u.sym);
+  } else if (left->kind == MS_E_MEMBER) {
+    if (!body_find_namespace_member(body, left->u.member.left, left->u.member.name, left->pos, false, &sym)) return false;
+  } else return false;
   if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->var_count != expr->u.apply.types.len || sym->ty == MS_TY_NONE) return false;
   MsTyList args = {0};
   body_resolve_type_args(body, expr->u.apply.types.ptr, expr->u.apply.types.len, &args);

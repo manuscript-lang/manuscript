@@ -32,9 +32,9 @@ fn record_visit(path &String) Int! {
 
 	count := rows.rows[0][0]
 
-	match count {
-		Value.Int(total) => return ok(total)
-		_ => return error(Error("count(*) was not an integer", kind: "EBADMSG"))
+	return match count {
+		Value.Int(total) => ok(total)
+		_ => error(Error("count(*) was not an integer", kind: "EBADMSG"))
 	}
 }
 

@@ -1,9 +1,9 @@
 import (
 	JsonValue from "@std/data/json.ms",
 
-	Branch, Expr, Node from "@std/internal/template/ast.ms",
+	Branch, Expr, Node, Operator from "@std/internal/template/ast.ms",
 	syntax_error from "@std/internal/template/error.ms",
-	Tok, Token, is_word_start, lex from "@std/internal/template/lex.ms",
+	Tok, TokKind, Token, is_word_start, lex from "@std/internal/template/lex.ms",
 )
 
 // Template parsing: `parse_expr` reads one action's expression, and `Builder` assembles
@@ -18,12 +18,19 @@ FILTER_ARITY Map[String, UInt] := {
 }
 MAX_DEPTH UInt := 64
 
-fn is_comparison(t &Tok) Bool {
-	if t.kind != "sym" { return false }
-	return (
-		t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
-		or t.text == ">" or t.text == ">="
-	)
+// The comparison a symbol token writes, or null when it is not one.
+fn comparison_of(t &Tok) Operator? {
+	if t.kind != TokKind.Sym { return null }
+
+	return match t.text.view(0, t.text.length()) {
+		"==" => Operator.Eq
+		"!=" => Operator.Ne
+		"<" => Operator.Lt
+		"<=" => Operator.Le
+		">" => Operator.Gt
+		">=" => Operator.Ge
+		_ => null
+	}
 }
 
 type ExprParser {
@@ -39,12 +46,12 @@ fn hold ExprParser.peek() &Tok {
 
 fn ExprParser.is_sym(text &String) Bool {
 	t := self.peek()
-	return t.kind == "sym" and t.text == text
+	return t.kind == TokKind.Sym and t.text == text
 }
 
 fn ExprParser.is_word(text &String) Bool {
 	t := self.peek()
-	return t.kind == "word" and t.text == text
+	return t.kind == TokKind.Word and t.text == text
 }
 
 fn ExprParser.fail(reason &String) Error {
@@ -58,7 +65,7 @@ fn var ExprParser.or_expr() Expr! {
 		self.at += 1
 
 		right := self.and_expr()?
-		left = Expr.Op("or", [left, right])
+		left = Expr.Op(Operator.Or, [left, right])
 	}
 
 	return ok(left)
@@ -71,7 +78,7 @@ fn var ExprParser.and_expr() Expr! {
 		self.at += 1
 
 		right := self.not_expr()?
-		left = Expr.Op("and", [left, right])
+		left = Expr.Op(Operator.And, [left, right])
 	}
 
 	return ok(left)
@@ -82,7 +89,7 @@ fn var ExprParser.not_expr() Expr! {
 		self.at += 1
 
 		inner := self.not_expr()?
-		return ok(Expr.Op("not", [inner]))
+		return ok(Expr.Op(Operator.Not, [inner]))
 	}
 
 	return self.compare()
@@ -91,12 +98,13 @@ fn var ExprParser.not_expr() Expr! {
 fn var ExprParser.compare() Expr! {
 	left := self.filtered()?
 	t := self.peek().clone()
-	if not is_comparison(t) { return ok(left) }
+	comparison := comparison_of(t)
+	if comparison == null { return ok(left) }
 
 	self.at += 1
 
 	right := self.filtered()?
-	return ok(Expr.Op(t.text, [left, right]))
+	return ok(Expr.Op(comparison, [left, right]))
 }
 
 // The arguments of a filter call: its input followed by any parenthesized arguments.
@@ -124,7 +132,7 @@ fn var ExprParser.call_args(input Expr) List[Expr]! {
 fn var ExprParser.filter_call(input Expr) Expr! {
 	name := self.peek().clone()
 	wanted := FILTER_ARITY.get(name.text)
-	if name.kind != "word" or wanted == null {
+	if name.kind != TokKind.Word or wanted == null {
 		return error(self.fail("unknown filter"))
 	}
 
@@ -165,14 +173,14 @@ fn ExprParser.word_value(t &Tok) Expr! {
 fn var ExprParser.primary() Expr! {
 	t := self.peek().clone()
 	self.at += 1
-	if t.kind == "str" {
+	if t.kind == TokKind.Str {
 		return ok(Expr.Literal(JsonValue.StringValue(t.text)))
 	}
-	if t.kind == "num" {
+	if t.kind == TokKind.Num {
 		return ok(Expr.Literal(JsonValue.NumberValue(t.text)))
 	}
 
-	if t.kind == "sym" and t.text == "(" {
+	if t.kind == TokKind.Sym and t.text == "(" {
 		inner := self.or_expr()?
 		if not self.is_sym(")") { return error(self.fail("expected )")) }
 
@@ -180,7 +188,7 @@ fn var ExprParser.primary() Expr! {
 		return ok(inner)
 	}
 
-	if t.kind == "word" { return self.word_value(t) }
+	if t.kind == TokKind.Word { return self.word_value(t) }
 
 	return error(self.fail("expected a value"))
 }
@@ -188,7 +196,7 @@ fn var ExprParser.primary() Expr! {
 fn parse_expr(text &String, line UInt) Expr! {
 	toks := lex(text, line)?
 	var parser = ExprParser(
-		toks: toks, end: Tok(kind: "end", text: ""), at: 0, line: line
+		toks: toks, end: Tok(kind: TokKind.End, text: ""), at: 0, line: line
 	)
 	if parser.toks.is_empty() {
 		return error(syntax_error(line: line, reason: "empty action"))
@@ -206,20 +214,38 @@ fn parse_expr(text &String, line UInt) Expr! {
 	return ok(expr)
 }
 
-type BlockEnd {
+// What closes a block: the end of the input, or an `end`, `else` or `else if` action.
+export enum Closing {
+	Input
+	End
+	Else
+	ElseIf
+}
+
+// The action text that closes the block, as a template writes it.
+fn Closing.text() String {
+	return match self {
+		Input => ""
+		End => "end"
+		Else => "else"
+		ElseIf => "else if"
+	}
+}
+
+export type BlockEnd {
 	nodes List[Node]
-	// "" at end of input, otherwise "end", "else" or "else if".
-	end, cond String
+	end Closing
+	cond String
 	line UInt
 }
 
-// The block terminator an action word stands for: "end", "else", "else if", or "".
-fn closing_kind(word, rest &String) String {
-	if word == "end" { return "end" }
-	if word != "else" { return "" }
-	if first_word(rest) == "if" { return "else if" }
+// The block terminator an action word stands for, or `Input` when it closes nothing.
+fn closing_kind(word, rest &String) Closing {
+	if word == "end" { return Closing.End }
+	if word != "else" { return Closing.Input }
+	if first_word(rest) == "if" { return Closing.ElseIf }
 
-	return "else"
+	return Closing.Else
 }
 
 fn valid_loop_name(name &String) Bool {
@@ -266,15 +292,15 @@ fn var Builder.block(depth UInt) BlockEnd! {
 		word := first_word(token.body)
 		rest := after_word(token.body)
 		kind := closing_kind(word, rest)
-		cond := if kind == "else if" { after_word(rest) } else { "" }
-		if kind != "" {
+		cond := if kind == Closing.ElseIf { after_word(rest) } else { "" }
+		if kind != Closing.Input {
 			return ok(BlockEnd(nodes: nodes, end: kind, cond: cond, line: token.line))
 		}
 
 		nodes.append(self.statement(word, rest, token, depth)?)
 	}
 
-	return ok(BlockEnd(nodes: nodes, end: "", cond: "", line: 0))
+	return ok(BlockEnd(nodes: nodes, end: Closing.Input, cond: "", line: 0))
 }
 
 fn Builder.emit(body &String, line UInt) Node! {
@@ -296,7 +322,9 @@ fn Builder.emit(body &String, line UInt) Node! {
 // block never ends.
 fn var Builder.final_branch(line, depth UInt, reason &String) List[Node]! {
 	tail := self.block(depth + 1)?
-	if tail.end != "end" { return error(syntax_error(line: line, reason: reason)) }
+	if tail.end != Closing.End {
+		return error(syntax_error(line: line, reason: reason))
+	}
 
 	return ok(tail.nodes)
 }
@@ -309,14 +337,14 @@ fn var Builder.conditional(cond &String, line, depth UInt) Node! {
 	while true {
 		done := self.block(depth + 1)?
 		branches.append(Branch(cond: guard, body: done.nodes.clone()))
-		if done.end == "end" { break }
+		if done.end == Closing.End { break }
 
-		if done.end == "else if" {
+		if done.end == Closing.ElseIf {
 			guard = parse_expr(done.cond, done.line)?
 			continue
 		}
 
-		if done.end == "else" {
+		if done.end == Closing.Else {
 			otherwise = self.final_branch(done.line, depth, "if needs end")?
 			break
 		}
@@ -348,9 +376,9 @@ fn var Builder.for_block(header &String, line, depth UInt) Node! {
 	body := self.block(depth + 1)?
 	var otherwise = List[Node]()
 
-	if body.end == "else" {
+	if body.end == Closing.Else {
 		otherwise = self.final_branch(line, depth, "for needs end")?
-	} else if body.end != "end" {
+	} else if body.end != Closing.End {
 		return error(syntax_error(line: line, reason: "for needs end"))
 	}
 
@@ -369,15 +397,15 @@ fn after_word(body &String) String {
 }
 
 fn trailing_filter(expr &Expr) String {
-	match expr {
-		Call(name, _) => return name.clone()
-		_ => return ""
+	return match expr {
+		Call(name, _) => name.clone()
+		_ => ""
 	}
 }
 
 fn strip_filter(expr Expr) Expr {
-	match expr {
-		Call(_, args) => return args[0].clone()
-		_ => return expr
+	return match expr {
+		Call(_, args) => args[0].clone()
+		_ => expr
 	}
 }

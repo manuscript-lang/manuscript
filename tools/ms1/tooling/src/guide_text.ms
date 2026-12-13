@@ -3,22 +3,11 @@
 import (
 	SourceLines, source_lines from "./effect_directives.ms",
 	extras from "./lint_walk.ms",
-	AST_NONE,
-	Ast,
-	NK_IDENT,
-	NK_TYPE_FN,
-	NK_TYPE_REF,
+	AST_NONE, Ast, NK_IDENT, NK_TYPE_FN, NK_TYPE_REF,
 	TypeParamInfo from "@syntax/ast.ms",
 	lex from "@syntax/lexer.ms",
-	TK_COMMA,
-	TK_EQ,
-	TK_LBRACE,
-	TK_LBRACKET,
-	TK_LPAREN,
-	TK_NEWLINE,
-	TK_RBRACE,
-	TK_RBRACKET,
-	TK_RPAREN from "@syntax/token.ms",
+	TK_COMMA, TK_EQ, TK_LBRACE, TK_LBRACKET, TK_LPAREN, TK_NEWLINE, TK_RBRACE,
+	TK_RBRACKET, TK_RPAREN from "@syntax/token.ms",
 )
 
 // One parsed standard-library file with the token offsets needed to spell defaults.

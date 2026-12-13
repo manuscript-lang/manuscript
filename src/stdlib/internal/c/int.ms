@@ -6,5 +6,5 @@ export fn count_of(value Int) UInt {
 }
 
 export fn to_u8(value Int) UInt8 {
-	return value.to_uint8() or 0
+	return value.to_uint8_wrapping()
 }

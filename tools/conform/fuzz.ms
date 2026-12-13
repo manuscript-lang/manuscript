@@ -11,19 +11,8 @@
 // The output of every generated program is recorded from the oracle, so the generators
 // only have to produce programs the oracle accepts or rejects the same way every time.
 import (
-	Gen,
-	IntVar,
-	ListVar,
-	StrVar,
-	bool_expr,
-	braced,
-	float_expr,
-	gen_new,
-	id,
-	int_code,
-	list_expr,
-	safe_int,
-	str_expr from "./fuzz_expr.ms",
+	Gen, IntVar, ListVar, StrVar, bool_expr, braced, float_expr, gen_new, id, int_code,
+	list_expr, safe_int, str_expr from "./fuzz_expr.ms",
 	Rng, below, chance, index_below, pick, range, rng_new from "./fuzz_rng.ms",
 	sorted_unique from "./tags.ms",
 )

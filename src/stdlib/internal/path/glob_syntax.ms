@@ -17,12 +17,32 @@ export enum AtomKind {
 	Group
 }
 
+// The operator before an extended glob group: `@(a|b)` is one, `+(...)` one or more,
+// `?(...)` optional, `!(...)` anything but, `*(...)` zero or more.
+export enum GroupKind {
+	One
+	OneOrMore
+	Optional
+	Not
+	ZeroOrMore
+}
+
+fn group_kind_of(operator Int) GroupKind {
+	return match operator {
+		43 => GroupKind.OneOrMore
+		63 => GroupKind.Optional
+		33 => GroupKind.Not
+		42 => GroupKind.ZeroOrMore
+		_ => GroupKind.One
+	}
+}
+
 export type GlobAtom {
 	kind AtomKind
 	literal Int = 0
 	negated Bool = false
 	ranges List[ClassRange] = []
-	group_kind Int = 0
+	group_kind GroupKind = GroupKind.One
 	alternatives List[GlobSeq] = []
 }
 
@@ -178,7 +198,8 @@ fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
 	return ok(ParsedAtom(
 		atom: GlobAtom(
-			kind: AtomKind.Group, group_kind: chars[start], alternatives: alternatives
+			kind: AtomKind.Group, group_kind: group_kind_of(chars[start]),
+			alternatives: alternatives
 		),
 		used: end_idx + 1 - start,
 	))

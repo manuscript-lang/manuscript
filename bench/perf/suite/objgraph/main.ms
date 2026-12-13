@@ -72,9 +72,9 @@ fn make(depth Int) Tree {
 }
 
 fn count(t &Tree) Int {
-	match t {
-		Leaf => return 1
-		Branch(l, r) => return 1 + count(l) + count(r)
+	return match t {
+		Leaf => 1
+		Branch(l, r) => 1 + count(l) + count(r)
 	}
 }
 

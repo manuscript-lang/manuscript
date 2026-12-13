@@ -9,8 +9,17 @@ export type Token {
 	line UInt
 }
 
+export enum TokKind {
+	Sym
+	Word
+	Str
+	Num
+	End
+}
+
 export type Tok {
-	kind, text String
+	kind TokKind
+	text String
 }
 
 // Whether the scalar that starts at byte `at` is a space, tab or line break.
@@ -144,10 +153,10 @@ fn lex_symbol(chars &List[String], i UInt) Lexed? {
 	c := chars[i]
 	two := i + 1 < chars.length() and chars[i + 1] == "="
 	if two and "=!<>".contains(c) {
-		return Lexed(tok: Tok(kind: "sym", text: f"{c}="), next: i + 2)
+		return Lexed(tok: Tok(kind: TokKind.Sym, text: f"{c}="), next: i + 2)
 	}
 	if "(),|<>".contains(c) {
-		return Lexed(tok: Tok(kind: "sym", text: c.clone()), next: i + 1)
+		return Lexed(tok: Tok(kind: TokKind.Sym, text: c.clone()), next: i + 1)
 	}
 
 	return null
@@ -166,7 +175,7 @@ fn lex_string(chars &List[String], start, line UInt) Lexed! {
 
 	while i < chars.length() {
 		if chars[i] == "\"" {
-			return ok(Lexed(tok: Tok(kind: "str", text: out), next: i + 1))
+			return ok(Lexed(tok: Tok(kind: TokKind.Str, text: out), next: i + 1))
 		}
 
 		if chars[i] == "\\" and i + 1 < chars.length() {
@@ -181,14 +190,14 @@ fn lex_string(chars &List[String], start, line UInt) Lexed! {
 	return error(syntax_error(line: line, reason: "unterminated string"))
 }
 
-fn continues_token(kind, c &String) Bool {
-	if kind == "num" { return is_digit(c) or c == "." }
+fn continues_token(kind TokKind, c &String) Bool {
+	if kind == TokKind.Num { return is_digit(c) or c == "." }
 	return is_word_start(c) or is_digit(c) or c == "."
 }
 
 // A number or word token: its first character, then every character `kind` continues
 // with.
-fn lex_span(chars &List[String], start UInt, kind String) Lexed {
+fn lex_span(chars &List[String], start UInt, kind TokKind) Lexed {
 	var out = chars[start].clone()
 	var i UInt = start + 1
 
@@ -209,8 +218,8 @@ fn lex_token(chars &List[String], i, line UInt) Lexed! {
 	symbol := lex_symbol(chars, i)
 	if symbol != null { return ok(symbol) }
 	if chars[i] == "\"" { return lex_string(chars, i, line) }
-	if starts_number(chars, i) { return ok(lex_span(chars, i, "num")) }
-	if is_word_start(chars[i]) { return ok(lex_span(chars, i, "word")) }
+	if starts_number(chars, i) { return ok(lex_span(chars, i, TokKind.Num)) }
+	if is_word_start(chars[i]) { return ok(lex_span(chars, i, TokKind.Word)) }
 
 	return error(syntax_error(line: line, reason: "unexpected character"))
 }

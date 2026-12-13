@@ -1,42 +1,23 @@
 // The TOML document reader (`@std/data/toml.ms`): builds the table tree, validating key
-// and table rules, with scalars left as `Scalar` values.
+// and table rules, with scalars left as `TomlValue` leaves.
 import (
 	Bytes from "@std/bytes.ms",
+	TomlValue from "@std/data/toml.ms",
 
 	within from "@std/internal/runtime/count.ms",
 	byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
-	COMMA,
-	DOUBLE_QUOTE,
-	EQUALS,
-	HASH,
-	LEFT_BRACE,
-	LEFT_BRACKET,
-	Lexer,
-	NEWLINE,
-	RIGHT_BRACE,
-	RIGHT_BRACKET,
-	SINGLE_QUOTE,
-	SPACE,
-	TAB,
-	advance,
-	bare_key_byte,
-	cursor,
-	invalid,
-	key_path,
-	peek,
-	slice_text,
-	space,
-	string_value,
-	token_end,
+	COMMA, DOUBLE_QUOTE, EQUALS, HASH, LEFT_BRACE, LEFT_BRACKET, Lexer, NEWLINE,
+	RIGHT_BRACE, RIGHT_BRACKET, SINGLE_QUOTE, SPACE, TAB, advance, bare_key_byte,
+	cursor, invalid, key_path, peek, slice_text, space, string_value, token_end,
 	toml_invalid from "@std/internal/toml/lex.ms",
-	Scalar, classify, date_valid from "@std/internal/toml/scalar.ms",
+	classify, date_valid from "@std/internal/toml/scalar.ms",
 )
 
 // Tables are stored in the reader and referenced by index, so a parent can name a child
 // that later keys keep extending without two copies of the same table.
 export enum Node {
-	Leaf(value Scalar)
+	Leaf(value TomlValue)
 	TableNode(id UInt)
 	ArrayNode(values List[Node])
 	TableArray(slot UInt)
@@ -139,10 +120,10 @@ fn last_table(reader &Reader, slot UInt, dotted Bool) UInt! {
 }
 
 fn existing_child(var reader &Reader, node &Node, dotted Bool) UInt! {
-	match node {
-		TableNode(id) => return open_table(reader, id, dotted)
-		TableArray(slot) => return last_table(reader, slot, dotted)
-		_ => return error(reject(reader, "key is already a value"))
+	return match node {
+		TableNode(id) => open_table(reader, id, dotted)
+		TableArray(slot) => last_table(reader, slot, dotted)
+		_ => error(reject(reader, "key is already a value"))
 	}
 }
 
@@ -372,9 +353,9 @@ fn read_bare(var reader &Reader, c Int) Node! {
 
 	if number != null {
 		reader.lex.pos = end
-		if c == 45 { return ok(Node.Leaf(Scalar.IntScalar(-number))) }
+		if c == 45 { return ok(Node.Leaf(TomlValue.IntValue(-number))) }
 
-		return ok(Node.Leaf(Scalar.IntScalar(number)))
+		return ok(Node.Leaf(TomlValue.IntValue(number)))
 	}
 
 	var text = slice_text(reader.lex, start, end)
@@ -400,7 +381,7 @@ fn read_value(var reader &Reader, depth UInt) Node! {
 
 	if c == DOUBLE_QUOTE or c == SINGLE_QUOTE {
 		text := string_value(reader.lex, key: false)?
-		return ok(Node.Leaf(Scalar.StringScalar(text)))
+		return ok(Node.Leaf(TomlValue.StringValue(text)))
 	}
 
 	if c == LEFT_BRACKET { return read_array(reader, depth) }

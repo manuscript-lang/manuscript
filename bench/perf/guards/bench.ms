@@ -5,16 +5,8 @@
 // `ms bench bench/perf/guards/ms.toml --ops --json > bench/perf/guards/baseline.json`
 // when a change deliberately moves them.
 import (
-	Curve,
-	HashAlgorithm,
-	ec_generate,
-	ecdh_shared_secret,
-	ecdsa_sign,
-	ecdsa_verify,
-	public_key,
-	public_key_der,
-	sign,
-	verify from "@std/crypto/crypto.ms",
+	Curve, HashAlgorithm, ec_generate, ecdh_shared_secret, ecdsa_sign, ecdsa_verify,
+	public_key, public_key_der, sign, verify from "@std/crypto/crypto.ms",
 	ColorMode, ImageFormat, decode_image, new_image from "@std/image/image.ms",
 	compile from "@std/regex.ms",
 )

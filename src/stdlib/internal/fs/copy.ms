@@ -2,36 +2,18 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CloneMode, CopyOptions, FileInfo from "@std/os/fs.ms",
+	CloneMode, CopyOptions, FileInfo, OpenMode from "@std/os/fs.ms",
 
-	msstd_fs_file_clone_into,
-	msstd_fs_set_times,
-	msstd_io_close,
+	msstd_fs_file_clone_into, msstd_fs_set_times, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
 	NativeFile, fs_canonicalize, fs_read_link, io_read from "@std/internal/fs/fs.ms",
-	fs_chmod,
-	fs_create_directory,
-	fs_create_link,
-	fs_file_chmod,
-	fs_file_stat,
-	fs_open_raw,
-	fs_remove,
-	fs_scandir_names,
-	fs_stat from "@std/internal/fs/ops.ms",
-	FS_MAX_DEPTH,
-	bytes_basename,
-	bytes_dirname,
-	bytes_is_absolute,
-	bytes_join,
-	bytes_within_path,
-	fs_absolute_bytes,
-	lossy_utf8,
-	same_file,
-	valid_fs_bytes,
+	fs_chmod, fs_create_directory, fs_create_link, fs_file_chmod, fs_file_stat,
+	fs_open_raw, fs_remove, fs_scandir_names, fs_stat from "@std/internal/fs/ops.ms",
+	FS_MAX_DEPTH, bytes_basename, bytes_dirname, bytes_is_absolute, bytes_join,
+	bytes_within_path, fs_absolute_bytes, lossy_utf8, same_file, valid_fs_bytes,
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
-	already_exists,
-	invalid_input,
+	already_exists, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
@@ -144,7 +126,7 @@ type CopyStat {
 }
 
 fn open_source(source &Bytes, info &FileInfo) NativeFile! {
-	input := fs_open_raw(source, "r", 0)?
+	input := fs_open_raw(source, OpenMode.Read, false, 0)?
 	acquired := fs_file_stat(input)?
 
 	if not same_file(info, acquired) {
@@ -242,7 +224,7 @@ fn var Copier.fill_output(
 		return ok(output)
 	}
 
-	reopened := fs_open_raw(destination, "wx", info.permissions)?
+	reopened := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	self.copy_stream(reopened, input)?
 	fs_file_chmod(reopened, info.permissions)?
 	return ok(reopened)
@@ -254,7 +236,7 @@ fn var Copier.copy_file_bytes(
 	input := open_source(source, info)?
 	if exists { remove_ignoring_missing(destination)? }
 
-	output := fs_open_raw(destination, "wx", info.permissions)?
+	output := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	finished := self.fill_output(output, input, destination, info, options.clone)?
 	msstd_io_close(finished)?
 	void msstd_io_close(input)

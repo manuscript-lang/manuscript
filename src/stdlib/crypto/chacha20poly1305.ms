@@ -50,10 +50,12 @@ export fn poly1305(key, data &Bytes) Bytes! {
 	var position UInt = 0
 
 	while position < data.length() {
-		state.absorb(
-			message_block(data, position),
-			if data.length() - position >= 16 { 16777216 } else { 0 }
-		)
+		if data.length() - position >= MAC_BLOCK {
+			state.absorb(data.view(position, position + MAC_BLOCK), 16777216)
+		} else {
+			state.absorb(message_block(data, position), 0)
+		}
+
 		position += 16
 	}
 
@@ -354,7 +356,7 @@ fn xor_words(var out &BytesBuilder, data &Bytes, words &List[Int], position UInt
 
 		for offset in 0..(if room < 4 { room } else { 4 }) {
 			pad := (word >>> (8 * signed(offset))) & 255
-			out.append((data.get(at).to_int() ^ pad).to_uint8() or 0)
+			out.append((data.get(at).to_int() ^ pad).to_uint8_wrapping())
 			at += 1
 		}
 	}

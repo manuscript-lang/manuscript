@@ -5,35 +5,24 @@ import (
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_serve_int_to_ptr,
-	ms_serve_realtime_seconds,
-	ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr,
-	ms_serve_slots_free,
-	ms_serve_slots_new,
-	ms_token_free,
-	ms_token_post,
+	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_conn_consume,
+	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_write_ptr,
+	ms_serve_slots_free, ms_serve_slots_new, ms_token_free, ms_token_post,
 	msrt_serve_slot_swap from "@std/internal/abi/net.ms",
+	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
+	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_resp.ms",
-	ServeConn,
-	ServeSlots,
-	conn_admit,
+	ServeConn, ServeSlots, conn_admit,
 	conn_shutdown_write from "@std/internal/http/http.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
 )
 
 export DRAIN_LIMIT UInt := 262144
-export MS_STATUS_OK := 0
-export MS_STATUS_CLOSED := 10
-export MS_STATUS_TIMED_OUT := 13
-export MS_STATUS_CANCELLED := 25
 export CONN_MAX_BODY := 1
 export CONN_MAX_RESPONSE := 2
 export CONN_MAX_HEADER := 3

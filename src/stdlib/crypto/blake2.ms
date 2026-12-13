@@ -11,21 +11,23 @@ SCHEDULE_ROWS UInt := 10
 BLAKE2B_ROUNDS UInt := 12
 BLAKE2S_ROUNDS UInt := 10
 
-// The column or diagonal mixed at `step` of a round: indexes into the 16-word state.
-fn mix_indexes(step UInt) List[UInt] {
+// The state word at `lane` of the column (steps 0-3) or diagonal (steps 4-7) mixed at
+// `step`.
+fn mix_index(step, lane UInt) UInt {
 	shift UInt := if step < 4 { 0 } else { 1 }
-	return [
-		step % 4, 4 + (step + shift) % 4, 8 + (step + 2 * shift) % 4,
-		12 + (step + 3 * shift) % 4
-	]
+	return lane * 4 + (step + lane * shift) % 4
 }
 
-// One BLAKE2b mixing step on state words `idx` with message words `x` and `y`.
-fn mix64(var v &List[Int], idx &List[UInt], x, y Int) Void {
-	var va = v[idx[0]]
-	var vb = v[idx[1]]
-	var vc = v[idx[2]]
-	var vd = v[idx[3]]
+// One BLAKE2b mixing step on the state words of `step` with message words `x` and `y`.
+fn mix64(var v &List[Int], step UInt, x, y Int) Void {
+	ia := mix_index(step, 0)
+	ib := mix_index(step, 1)
+	ic := mix_index(step, 2)
+	id := mix_index(step, 3)
+	var va = v[ia]
+	var vb = v[ib]
+	var vc = v[ic]
+	var vd = v[id]
 	va = wrapping_add(wrapping_add(va, vb), x)
 	vd = rotate_right(vd ^ va, 32)
 	vc = wrapping_add(vc, vd)
@@ -34,18 +36,22 @@ fn mix64(var v &List[Int], idx &List[UInt], x, y Int) Void {
 	vd = rotate_right(vd ^ va, 16)
 	vc = wrapping_add(vc, vd)
 	vb = rotate_right(vb ^ vc, 63)
-	v.set(idx[0], va)
-	v.set(idx[1], vb)
-	v.set(idx[2], vc)
-	v.set(idx[3], vd)
+	v.set(ia, va)
+	v.set(ib, vb)
+	v.set(ic, vc)
+	v.set(id, vd)
 }
 
 // One BLAKE2s mixing step.
-fn mix32(var v &List[Int], idx &List[UInt], x, y Int) Void {
-	var va = v[idx[0]]
-	var vb = v[idx[1]]
-	var vc = v[idx[2]]
-	var vd = v[idx[3]]
+fn mix32(var v &List[Int], step UInt, x, y Int) Void {
+	ia := mix_index(step, 0)
+	ib := mix_index(step, 1)
+	ic := mix_index(step, 2)
+	id := mix_index(step, 3)
+	var va = v[ia]
+	var vb = v[ib]
+	var vc = v[ic]
+	var vd = v[id]
 	va = (va + vb + x) & 4294967295
 	vd = rotr32(vd ^ va, 16)
 	vc = (vc + vd) & 4294967295
@@ -54,10 +60,10 @@ fn mix32(var v &List[Int], idx &List[UInt], x, y Int) Void {
 	vd = rotr32(vd ^ va, 8)
 	vc = (vc + vd) & 4294967295
 	vb = rotr32(vb ^ vc, 7)
-	v.set(idx[0], va)
-	v.set(idx[1], vb)
-	v.set(idx[2], vc)
-	v.set(idx[3], vd)
+	v.set(ia, va)
+	v.set(ib, vb)
+	v.set(ic, vc)
+	v.set(id, vd)
 }
 
 // Folds the working state `v` into the chaining value `h`.
@@ -76,7 +82,7 @@ fn digest(h &List[Int], length, width UInt) Bytes {
 		out.append(
 			(
 				(w >>> ((8 * (index % width)).to_int() or 0)) & 255
-			).to_uint8() or 0
+			).to_uint8_wrapping()
 		)
 	}
 
@@ -94,15 +100,14 @@ fn start_state(h, iv &List[Int]) List[Int] {
 
 // One BLAKE2b compression of message words `m` with `counted` bytes so far.
 fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
-	schedule := sigma()
 	var v = start_state(h, iv)
 	v.set(12, v[12] ^ (counted.to_int() or 0))
 	if last { v.set(14, v[14] ^ (-1)) }
 
 	for round in 0..BLAKE2B_ROUNDS {
-		s := schedule[round % SCHEDULE_ROWS]
+		s := SIGMA[round % SCHEDULE_ROWS]
 		for step in 0..ROUND_STEPS {
-			mix64(v, mix_indexes(step), m[s[2 * step]], m[s[2 * step + 1]])
+			mix64(v, step, m[s[2 * step]], m[s[2 * step + 1]])
 		}
 	}
 
@@ -111,7 +116,6 @@ fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void 
 
 // One BLAKE2s compression.
 fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
-	schedule := sigma()
 	var v = start_state(h, iv)
 	signed_count := counted.to_int() or 0
 	v.set(12, v[12] ^ (signed_count & 4294967295))
@@ -119,9 +123,9 @@ fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void 
 	if last { v.set(14, v[14] ^ 4294967295) }
 
 	for round in 0..BLAKE2S_ROUNDS {
-		s := schedule[round]
+		s := SIGMA[round]
 		for step in 0..ROUND_STEPS {
-			mix32(v, mix_indexes(step), m[s[2 * step]], m[s[2 * step + 1]])
+			mix32(v, step, m[s[2 * step]], m[s[2 * step + 1]])
 		}
 	}
 
@@ -154,7 +158,9 @@ export fn blake2b(data &Bytes, key &Bytes = Bytes([]), length UInt = 64) Bytes {
 		var counted = (block + 1) * 128
 		if last { counted = total }
 
-		m := (0..MESSAGE_WORDS).map(index => word(message, block * 128 + index * 8, 8))
+		m := (0..MESSAGE_WORDS).map(
+			index => message.int64_le(block * 128 + index * 8).get_or(0)
+		)
 		compress64(h, iv, m, counted, last)
 	}
 
@@ -196,7 +202,11 @@ export fn blake2s(data &Bytes, key &Bytes = Bytes([]), length UInt = 32) Bytes {
 		var counted = (block + 1) * 64
 		if last { counted = total }
 
-		m := (0..MESSAGE_WORDS).map(index => word(message, block * 64 + index * 4, 4))
+		m := (0..MESSAGE_WORDS).map(
+			index => message.uint32_le(block * 64 + index * 4).get_or(
+				0
+			).to_int()
+		)
 		compress32(h, iv, m, counted, last)
 	}
 
@@ -205,35 +215,18 @@ export fn blake2s(data &Bytes, key &Bytes = Bytes([]), length UInt = 32) Bytes {
 
 // Message word schedule shared by BLAKE2b (12 rounds, rows 0-9 then 0-1 again) and
 // BLAKE2s (10 rounds).
-fn sigma() List[List[UInt]] {
-	return [
-		[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
-		[14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
-		[11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
-		[7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
-		[9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
-		[2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
-		[12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
-		[13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
-		[6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
-		[10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0]
-	]
-}
-
-// Reads a little-endian word of `width` bytes at `at`, zero padding past the end of
-// `data`.
-fn word(data &Bytes, at, width UInt) Int {
-	var value = 0
-
-	for offset in 0..width {
-		index := at + offset
-		if index < data.length() {
-			value = value | (data.get(index).to_int() << ((8 * offset).to_int() or 0))
-		}
-	}
-
-	return value
-}
+SIGMA List[List[UInt]] := [
+	[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+	[14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+	[11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+	[7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+	[9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+	[2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+	[12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+	[13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+	[6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+	[10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0]
+]
 
 // The padded input: the key block (if any) followed by the data, zero filled to a whole
 // number of blocks (at least one).

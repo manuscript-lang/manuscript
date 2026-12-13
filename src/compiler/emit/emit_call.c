@@ -708,6 +708,14 @@ static bool call_string_clone(EmitCx *cx, const MirInst *inst) {
 bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (mir_call_fn(inst)) {
+    if (inst->nargs > 0 && cx->module->funcs.ptr[inst->imm.a].kind == MFK_CLOSURE &&
+        mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->kind == MK_FN) {
+      char env[32], lead[48];
+      emit_pointer(cx, inst->args[0], env, sizeof env);
+      snprintf(lead, sizeof lead, "ptr %s", env);
+      emit_call_to(cx, inst, NULL, lead);
+      return true;
+    }
     emit_call_to(cx, inst, NULL, NULL);
     return true;
   }

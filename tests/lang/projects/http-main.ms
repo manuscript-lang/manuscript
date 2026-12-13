@@ -3,10 +3,7 @@
 // conform: origin=tests/e2e/testdata/projects/http/main.ms
 import (
 	stdout from "@std/io/io.ms",
-	HttpRequest,
-	HttpResponse,
-	HttpServerOptions,
-	buffered,
+	HttpRequest, HttpResponse, HttpServerOptions, buffered,
 	headers from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
 )

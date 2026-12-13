@@ -709,4 +709,3 @@ void msstd_curl_transfer_end(const MsObj *obj, uint8_t discard) {
   else
     msstd_curl_transfer_close(obj);
 }
-void msstd_curl_transfer_discard(const MsObj *obj) { msstd_curl_transfer_end(obj, 1); }

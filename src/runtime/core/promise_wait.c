@@ -435,10 +435,6 @@ int64_t msrt_promise_spawn(MsObj *work, const MsString *site, int64_t how) {
     default: return ms_promise_start(work, site);
   }
 }
-int64_t msrt_promise_start(MsObj *work, const MsString *site) { return ms_promise_start(work, site); }
-int64_t msrt_promise_start_here(MsObj *work, const MsString *site) { return ms_promise_start_here(work, site); }
-int64_t msrt_promise_start_idle(MsObj *work, const MsString *site) { return ms_promise_start_idle(work, site); }
-int64_t msrt_promise_start_spread(MsObj *work, const MsString *site) { return ms_promise_start_spread(work, site); }
 uint8_t msrt_promise_take(int64_t id, const MsTypeDesc *d, uint8_t *out) { return ms_promise_take(id, d, out) ? 1 : 0; }
 int64_t msrt_promise_wait(int64_t id, int64_t timeout_ns) { return pabi_end_wait(ms_promise_wait(id, timeout_ns)); }
 

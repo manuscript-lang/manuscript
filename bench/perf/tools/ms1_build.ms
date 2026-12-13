@@ -21,16 +21,7 @@ import (
 	remove from "@std/os/fs.ms",
 	args from "@std/os/process.ms",
 
-	absolute,
-	env,
-	fail,
-	fixed,
-	median,
-	ms_binary,
-	must,
-	now_ns,
-	read_text,
-	run_in,
+	absolute, env, fail, fixed, median, ms_binary, must, now_ns, read_text, run_in,
 	write_text from "./lib.ms",
 )
 

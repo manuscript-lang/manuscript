@@ -6,33 +6,16 @@ import (
 	adopt from "@std/concurrency/promise.ms",
 	Duration, monotonic from "@std/time.ms",
 
-	msrt_fd_close,
-	msrt_fd_prep,
-	msrt_fd_wait,
-	msrt_io_write_bytes_stderr,
-	msrt_io_write_bytes_stdout,
-	msrt_io_write_stderr,
-	msrt_pipe_add_writer,
-	msrt_pipe_brief_wait,
-	msrt_pipe_ended,
-	msrt_pipe_flush,
-	msrt_pipe_new,
-	msrt_pipe_read,
-	msrt_pipe_try,
-	msrt_pipe_write,
-	msrt_promise_drop,
-	msrt_promise_take,
-	msrt_promise_wait,
+	msrt_fd_close, msrt_fd_prep, msrt_fd_wait, msrt_io_write_bytes_stderr,
+	msrt_io_write_bytes_stdout, msrt_io_write_stderr, msrt_pipe_add_writer,
+	msrt_pipe_brief_wait, msrt_pipe_ended, msrt_pipe_flush, msrt_pipe_new,
+	msrt_pipe_read, msrt_pipe_try, msrt_pipe_write, msrt_promise_drop,
+	msrt_promise_take, msrt_promise_wait,
 	msstd_io_stdout_status from "@std/internal/abi/runtime.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	msstd_io_redirect_null from "@std/internal/runtime/io.ms",
-	fd_read_step,
-	fd_write_step,
-	msrt_io_write_stdout,
-	msrt_task_read_limit,
-	msrt_task_read_limit_restore,
-	msrt_task_reads_whole,
-	pipe_close_reader,
+	ReadStep, fd_read_step, fd_write_step, msrt_io_write_stdout, msrt_task_read_limit,
+	msrt_task_read_limit_restore, msrt_task_reads_whole, pipe_close_reader,
 	pipe_close_writer from "@std/internal/runtime/promises.ms",
 )
 
@@ -182,6 +165,15 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
+// Waits until the descriptor can be read: false when the wait ended without it (the
+// stream is over), `ETIMEDOUT` when a deadline ran out.
+fn wait_readable(id Int) Bool! {
+	waited := msrt_fd_wait(id, 1)
+	if waited < 0 { return error(Error("stream: read timed out", kind: "ETIMEDOUT")) }
+
+	return ok(waited != 0)
+}
+
 fn prepare_source(var s &DescriptorSource) Void {
 	if s.prepared or s.id < 0 { return }
 
@@ -230,6 +222,12 @@ export type DescriptorSource {
 	file_left UInt = 0
 }
 
+// One read of the descriptor: a chunk, the end, or nothing ready yet; `EIO` on failure.
+fn DescriptorSource.read_step() ReadStep! {
+	check_ready := not self.regular and not self.nonblock
+	return fd_read_step(self.id, read_cap(self.file_left), check_ready)
+}
+
 // Waits for the next chunk of the descriptor. Returns `null` at its end and `EIO`
 // when the descriptor failed. A wait that ends early, such as at the `timeout` of
 // `ReadStream.next`, returns `ETIMEDOUT`.
@@ -239,24 +237,15 @@ fn var DescriptorSource.next() Bytes?! {
 	prepare_source(self)
 
 	while true {
-		cap := read_cap(self.file_left)
-		check_ready := not self.regular and not self.nonblock
-		var chunk = Bytes()
-		var err = ""
-		kind := fd_read_step(self.id, cap, check_ready, chunk, err)
-
-		if kind == 0 {
-			self.file_left = remaining(self.file_left, chunk.length())
-			return ok(chunk)
-		}
-
-		if kind == 1 { return ok(null) }
-		if kind == 3 { return error(Error(err, kind: "EIO")) }
-
-		waited := msrt_fd_wait(self.id, 1)
-		if waited == 0 { return ok(null) }
-		if waited < 0 {
-			return error(Error("stream: read timed out", kind: "ETIMEDOUT"))
+		match self.read_step()? {
+			Chunk(chunk) => {
+				self.file_left = remaining(self.file_left, chunk.length())
+				return ok(chunk)
+			}
+			End => return ok(null)
+			NotReady => {
+				if not wait_readable(self.id)? { return ok(null) }
+			}
 		}
 	}
 }
@@ -285,18 +274,19 @@ fn prepare_sink(var s &DescriptorSink) Void {
 
 fn drain_sink_now(var s &DescriptorSink) Bool {
 	while s.out_start < s.out.length() {
-		var step_err = ""
-		w := fd_write_step(s.id, s.out.view(0, s.out.length()), s.out_start, step_err)
-		if w == 0 { return false }
+		step := fd_write_step(s.id, s.out.view(0, s.out.length()), s.out_start)
 
-		if w < 0 {
-			s.err = step_err
+		if step.is_error() {
+			s.err = step.err().message.clone()
 			s.out.clear()
 			s.out_start = 0
 			return true
 		}
 
-		s.out_start += w.to_uint64() or 0
+		written := step.get()
+		if written == 0 { return false }
+
+		s.out_start += written
 	}
 
 	s.out.clear()
@@ -701,13 +691,11 @@ export enum StdStream {
 // cannot be undone.
 // ms: effect std.console.write
 export fn redirect_to_null(stream StdStream) Void! {
-	var which = 2
-
-	match stream {
-		Input => which = 0
-		Output => which = 1
-		Error => which = 2
-	}
-
-	return msstd_io_redirect_null(which)
+	return msstd_io_redirect_null(
+		match stream {
+			Input => 0
+			Output => 1
+			Error => 2
+		}
+	)
 }

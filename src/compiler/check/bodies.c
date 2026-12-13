@@ -2,6 +2,7 @@
 #include "compiler/check/body.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
+#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/walk.h"
 
 static MsName intern_s(const Body *body, const char *text) {
@@ -577,11 +578,17 @@ static void declaration(Body *body, const MsDecl *decl) {
                        "library declares a property without operations, like `Data`");
     }
     for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
-      const MsParams params = decl->u.iface.methods.ptr[i]->func.params;
-      for (uint32_t at = 0; at < params.len; at++) {
-        if (params.ptr[at]->def != NULL) {
-          (void)body_default(body, params.ptr[at]->def,
-                             params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, params.ptr[at]->ty) : MS_TY_NONE);
+      const MsMethod *m = decl->u.iface.methods.ptr[i];
+      if (ms_func_has_body(&m->func)) {
+        body->next_local = 0;
+        method_decl(body, m);
+      } else {
+        const MsParams params = m->func.params;
+        for (uint32_t at = 0; at < params.len; at++) {
+          if (params.ptr[at]->def != NULL) {
+            (void)body_default(body, params.ptr[at]->def,
+                               params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, params.ptr[at]->ty) : MS_TY_NONE);
+          }
         }
       }
     }
@@ -663,6 +670,9 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;
+  const size_t before_names = program->diagnostics.len;
+  ms_check_names_body(program, module, decl, method);
+  ms_check_defer(program, before_names);
   if (method != NULL) method_decl(&body, method);
   else declaration(&body, decl);
   body_scope_reset(&body, 0);

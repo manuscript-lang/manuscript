@@ -14,35 +14,10 @@ import (
 	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	ms_host_title,
-	msstd_process_kill,
-	msstd_process_resource_usage,
-	msstd_process_send_signal,
-	msstd_process_signal_close,
-	msstd_process_signal_next,
-	msstd_process_subprocess_close,
-	msstd_process_subprocess_signal,
-	msstd_process_subprocess_wait,
-	msstd_process_watch_signals from "@std/internal/abi/process.ms",
-	arguments_from,
-	msstd_process_change_directory,
+	* as proc_abi from "@std/internal/abi/process.ms",
+	arguments_from, msstd_process_change_directory,
 	msstd_process_working_directory from "@std/internal/process/env.ms",
-	CommandSpec,
-	NativeSignals,
-	NativeSubprocess,
-	msstd_process_command_run,
-	msstd_process_command_spawn,
-	msstd_process_info,
-	msstd_process_initialize_groups,
-	msstd_process_replace,
-	msstd_process_set_groups,
-	msstd_process_set_identity,
-	msstd_process_set_title,
-	msstd_process_subprocess_max_resident,
-	msstd_process_subprocess_pid,
-	msstd_process_subprocess_stream_id,
-	msstd_system_get_priority,
-	msstd_system_set_priority from "@std/internal/process/process.ms",
+	* as proc_rt from "@std/internal/process/process.ms",
 	sys_groups from "@std/internal/process/sys.ms",
 )
 
@@ -135,20 +110,22 @@ A stream spawned as Stdio.Inherit or Stdio.Null has no pipe: it is already close
 */
 export opaque type Subprocess {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeSubprocess
+	native proc_rt.NativeSubprocess
 }
 
 // Kills the process group, joins the child, kills leftover group members, and
 // closes all three streams. Idempotent; scope exit calls it.
 fn move Subprocess.close() Void! {
-	msstd_process_subprocess_close(self.native)
+	proc_abi.msstd_process_subprocess_close(self.native)
 }
 
 // The child's standard input as a WriteStream; writes block when the pipe is full.
 // Closing the stream delivers end-of-input to the child.
 fn Subprocess.stdin() WriteStream[Bytes] {
 	return WriteStream[Bytes](
-		DescriptorSink(msstd_process_subprocess_stream_id(self.native, 0))
+		DescriptorSink(
+			proc_rt.msstd_process_subprocess_stream_id(self.native, 0)
+		)
 	)
 }
 
@@ -156,7 +133,9 @@ fn Subprocess.stdin() WriteStream[Bytes] {
 // output or end-of-file, and nothing is buffered without bound.
 fn Subprocess.stdout() ReadStream[Bytes] {
 	return ReadStream[Bytes](
-		DescriptorSource(msstd_process_subprocess_stream_id(self.native, 1))
+		DescriptorSource(
+			proc_rt.msstd_process_subprocess_stream_id(self.native, 1)
+		)
 	)
 }
 
@@ -164,7 +143,9 @@ fn Subprocess.stdout() ReadStream[Bytes] {
 // blocking and backpressure behavior as stdout.
 fn Subprocess.stderr() ReadStream[Bytes] {
 	return ReadStream[Bytes](
-		DescriptorSource(msstd_process_subprocess_stream_id(self.native, 2))
+		DescriptorSource(
+			proc_rt.msstd_process_subprocess_stream_id(self.native, 2)
+		)
 	)
 }
 
@@ -172,18 +153,18 @@ fn Subprocess.stderr() ReadStream[Bytes] {
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
 fn Subprocess.wait(timeout &Duration?) Int! {
-	return msstd_process_subprocess_wait(self.native, timeout)
+	return proc_abi.msstd_process_subprocess_wait(self.native, timeout)
 }
 
 // The child's peak resident set size in bytes, known once `wait` has returned its
 // exit status; 0 before that or when the host cannot report it.
 fn Subprocess.max_resident_bytes() UInt {
-	return msstd_process_subprocess_max_resident(self.native)
+	return proc_rt.msstd_process_subprocess_max_resident(self.native)
 }
 
 // The operating system id of the child, which `kill` and `send_signal` accept.
 fn Subprocess.pid() Int {
-	return msstd_process_subprocess_pid(self.native)
+	return proc_rt.msstd_process_subprocess_pid(self.native)
 }
 
 // Sends `signal` to the child's process group, or its job object on Windows, and does
@@ -191,7 +172,7 @@ fn Subprocess.pid() Int {
 // exited it does nothing. A signal the host has no equivalent for returns ENOTSUP;
 // see `Signal` for what each one does on each platform.
 fn Subprocess.kill(signal Signal = Signal.Kill) Void! {
-	return msstd_process_subprocess_signal(self.native, signal_code(signal))
+	return proc_abi.msstd_process_subprocess_signal(self.native, signal_code(signal))
 }
 
 /*
@@ -290,27 +271,27 @@ export type ResourceUsage {
 }
 
 type SignalSource {
-	signals NativeSignals
+	signals proc_rt.NativeSignals
 }
 
 fn var SignalSource.next() Int?! {
-	return ok(msstd_process_signal_next(self.signals)?)
+	return ok(proc_abi.msstd_process_signal_next(self.signals)?)
 }
 
 // Stops observing signals and wakes a pending read with EBADF.
 fn move SignalSource.close() Void! {
-	msstd_process_signal_close(self.signals)
+	proc_abi.msstd_process_signal_close(self.signals)
 }
 
 // The work of `run`.
 fn run_command(
 	program &String, arguments &List[String], options &RunOptions
 ) CommandOutput! {
-	spec := CommandSpec(
+	spec := proc_rt.CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
 		cwd: options.cwd.clone(), env: options.env.clone()
 	)
-	return msstd_process_command_run(
+	return proc_rt.msstd_process_command_run(
 		spec, options.input, options.max_output_bytes, options.timeout
 	)
 }
@@ -355,11 +336,11 @@ export fn spawn(
 	program &String, arguments &List[String] = [],
 	options &SpawnOptions = SpawnOptions()
 ) Subprocess! {
-	spec := CommandSpec(
+	spec := proc_rt.CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
 		cwd: options.cwd.clone(), env: options.env.clone()
 	)
-	return msstd_process_command_spawn(
+	return proc_rt.msstd_process_command_spawn(
 		spec, options.stdin, options.stdout, options.stderr
 	)
 }
@@ -374,7 +355,7 @@ Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation m
 */
 // ms: effect std.process.signal
 export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
-	native := msstd_process_watch_signals(signals, capacity)?
+	native := proc_abi.msstd_process_watch_signals(signals, capacity)?
 	return ok(ReadStream[Int](SignalSource(native)))
 }
 
@@ -382,7 +363,7 @@ export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
 // Platforms that cannot read it return ENOTSUP.
 // ms: effect std.process.read
 export fn title() String! {
-	return ms_host_title()
+	return proc_abi.ms_host_title()
 }
 
 // Sets the process title shown by tools such as `ps`. A title with NUL or newline
@@ -390,7 +371,7 @@ export fn title() String! {
 // and macOS a title longer than the program's original command line is cut to fit.
 // ms: effect std.process.write
 export fn set_title(title &String) Void! {
-	return msstd_process_set_title(title)
+	return proc_rt.msstd_process_set_title(title)
 }
 
 // Replaces the supplementary group list with the groups of `username` from the account
@@ -399,7 +380,7 @@ export fn set_title(title &String) Void! {
 // EACCES.
 // ms: effect std.process.write
 export fn initialize_groups(username &String, gid UInt) Void! {
-	return msstd_process_initialize_groups(username, gid)
+	return proc_rt.msstd_process_initialize_groups(username, gid)
 }
 
 // Replaces the running process image with `program` using exactly the given `arguments`
@@ -412,14 +393,14 @@ export fn initialize_groups(username &String, gid UInt) Void! {
 export fn replace(
 	program &String, arguments &List[String], environment &Map[String, String]
 ) Void! {
-	return msstd_process_replace(program, arguments, environment)
+	return proc_rt.msstd_process_replace(program, arguments, environment)
 }
 
 // Returns the process id, parent id, executable path, arguments, platform, and real and
 // effective user and group ids. Text that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.process.read
 export fn process_info() ProcessInfo! {
-	return msstd_process_info()
+	return proc_rt.msstd_process_info()
 }
 
 // Sends `signal`, from 0 through 64, to process `pid`, a signed 32-bit id; other values
@@ -429,7 +410,7 @@ export fn process_info() ProcessInfo! {
 // returns ENOENT.
 // ms: effect std.process.signal
 export fn send_signal(pid, signal Int) Void! {
-	return msstd_process_send_signal(pid, signal)
+	return proc_abi.msstd_process_send_signal(pid, signal)
 }
 
 // Sends `signal` to process `pid` and does not wait. The default `Signal.Kill` ends the
@@ -440,7 +421,7 @@ export fn send_signal(pid, signal Int) Void! {
 // `send_signal` for a raw signal number, or signal 0 to test that a process exists.
 // ms: effect std.process.signal
 export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
-	return msstd_process_kill(pid, signal_code(signal))
+	return proc_abi.msstd_process_kill(pid, signal_code(signal))
 }
 
 // Returns the numeric ids of the supplementary groups of the process.
@@ -454,18 +435,18 @@ export fn groups() List[UInt]! {
 // page faults, block I/O, and context switches. Platforms without them return ENOTSUP.
 // ms: effect std.process.read
 export fn resource_usage() ResourceUsage! {
-	return msstd_process_resource_usage()
+	return proc_abi.msstd_process_resource_usage()
 }
 
 // Sets the real or effective user or group id to `id`, 0..2147483647; other ids return
 // EINVAL. Identity changes require OS permission and are ENOTSUP on Windows.
 // ms: effect std.process.write
 export fn set_identity(kind IdentityKind, id UInt) Void! {
-	if kind == IdentityKind.Uid { return msstd_process_set_identity(0, id) }
-	if kind == IdentityKind.Gid { return msstd_process_set_identity(1, id) }
-	if kind == IdentityKind.Euid { return msstd_process_set_identity(2, id) }
+	if kind == IdentityKind.Uid { return proc_rt.msstd_process_set_identity(0, id) }
+	if kind == IdentityKind.Gid { return proc_rt.msstd_process_set_identity(1, id) }
+	if kind == IdentityKind.Euid { return proc_rt.msstd_process_set_identity(2, id) }
 
-	return msstd_process_set_identity(3, id)
+	return proc_rt.msstd_process_set_identity(3, id)
 }
 
 // Replaces the supplementary group list with the given numeric ids, each 0 through
@@ -473,7 +454,7 @@ export fn set_identity(kind IdentityKind, id UInt) Void! {
 // returns EACCES, and Windows returns ENOTSUP.
 // ms: effect std.process.write
 export fn set_groups(groups &List[UInt]) Void! {
-	return msstd_process_set_groups(groups)
+	return proc_rt.msstd_process_set_groups(groups)
 }
 
 // Returns the scheduling priority of process `pid` (0 means the calling process) as a
@@ -482,7 +463,7 @@ export fn set_groups(groups &List[UInt]) Void! {
 // platforms without priorities return ENOTSUP.
 // ms: effect std.process.read
 export fn get_priority(pid Int) Int! {
-	return msstd_system_get_priority(pid)
+	return proc_rt.msstd_system_get_priority(pid)
 }
 
 // Sets the scheduling priority of process `pid` (0 means the calling process) to a
@@ -491,7 +472,7 @@ export fn get_priority(pid Int) Int! {
 // Windows maps the range to native priority classes.
 // ms: effect std.process.write
 export fn set_priority(pid, priority Int) Void! {
-	return msstd_system_set_priority(pid, priority)
+	return proc_rt.msstd_system_set_priority(pid, priority)
 }
 
 // The portable number the natives take for `signal`.

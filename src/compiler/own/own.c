@@ -728,11 +728,20 @@ bool ms_own_decl_callables(const MsDecl *decl, unsigned flags, MsOwnCallableFn f
       return true;
     }
     return false;
+  case MS_D_INTERFACE:
+    for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
+      const MsMethod *m = decl->u.iface.methods.ptr[i];
+      if (ms_func_has_body(&m->func) && (deferred || !m->func.deferred)) {
+        const MsOwnCallable c = {.decl = decl, .func = &m->func, .method = m, .node = m->id,
+                                 .params = m->func.params, .body = m->func.body, .consuming = m->consuming};
+        fn(ctx, &c);
+      }
+    }
+    return true;
   case MS_D_CONST:
   case MS_D_TYPE:
   case MS_D_ENUM:
   case MS_D_ALIAS:
-  case MS_D_INTERFACE:
     return false;
   }
   return false;

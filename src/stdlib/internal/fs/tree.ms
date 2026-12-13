@@ -6,26 +6,15 @@ import (
 
 	fs_canonicalize from "@std/internal/fs/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs/ops.ms",
-	FS_MAX_DEPTH,
-	bytes_basename,
-	bytes_clean,
-	bytes_dirname,
-	bytes_is_absolute,
-	bytes_join,
-	bytes_to_slashes,
-	bytes_within_path,
-	clean_elements,
-	compare_bytes,
-	fs_absolute_bytes,
-	fs_relative_bytes,
-	has_nul_text,
-	lossy_utf8,
-	parse_prefix,
+	FS_MAX_DEPTH, bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
+	bytes_join, bytes_to_slashes, bytes_within_path, clean_elements, compare_bytes,
+	fs_absolute_bytes, fs_relative_bytes, lossy_utf8, parse_prefix,
 	wrap_fs_error from "@std/internal/fs/path.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 GLOB_CHARACTERS := "*?[]{}()!"
@@ -50,7 +39,7 @@ fn without_dot_segments(pattern &String) String {
 }
 
 fn compile_pattern_one(pattern &String) GlobPatternSpec! {
-	if has_nul_text(pattern) or pattern.view_bytes().decode_utf8() == null {
+	if has_nul(pattern) or pattern.view_bytes().decode_utf8() == null {
 		return error(invalid_input())
 	}
 

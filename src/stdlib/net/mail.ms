@@ -344,7 +344,7 @@ fn q_decode(payload &String) Bytes {
 			value := parse_int(f"{chars[i + 1]}{chars[i + 2]}", 16)
 
 			if value.is_ok() {
-				out.append(value.get_or(0).to_uint8() or 0)
+				out.append(value.get_or(0).to_uint8_wrapping())
 				i += 2
 			} else {
 				out.append(61)

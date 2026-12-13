@@ -8,11 +8,7 @@ import (
 	Ptr from "@std/c.ms",
 
 	msrt_free, msrt_realloc from "@std/internal/abi/runtime.ms",
-	raw_at,
-	raw_index,
-	raw_put,
-	raw_size,
-	raw_take,
+	raw_at, raw_index, raw_put, raw_size, raw_take,
 	raw_view from "@std/internal/runtime/raw.ms",
 )
 

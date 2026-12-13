@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "simd-scans.ms::byte loads and lane shifts and masks",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "simd-scans.ms::utf8 validity and ascii checks see a bad byte at every offset",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "simd-scans.ms::json strings stop at a quote, backslash or control byte at every offset",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "simd-scans.ms::quoting finds every character that needs an escape at every offset",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "simd-scans.ms::json writing escapes at every offset",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "simd-scans.ms::bitset relations scan whole vectors and the tail",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "simd-scans.ms::lane rotations and shuffles",
+          "status": "passed"
+        },
+        {
+          "index": 7,
+          "name": "simd-scans.ms::out of range loads and stores and negative shifts fault",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 8,
+        "selected": 8,
+        "passed": 8,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "8 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

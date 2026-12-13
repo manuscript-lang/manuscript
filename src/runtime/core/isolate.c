@@ -38,6 +38,43 @@ static _Atomic uint64_t iso_registrations;
 /* A slot's mail list while no thread holds the slot: a post sees it and fails instead of stranding its mail. */
 #define ISO_MAIL_CLOSED ((MsMail *)(uintptr_t)1)
 
+enum { MAIL_CACHE_MAX = 64 };
+static _Thread_local MsMail *iso_mail_cache;
+static _Thread_local uint32_t iso_mail_cache_len;
+
+MsMail *ms_mail_alloc(void) {
+  if (iso_mail_cache != NULL) {
+    MsMail *const mail = iso_mail_cache;
+    iso_mail_cache = mail->next;
+    iso_mail_cache_len--;
+    *mail = (MsMail){0};
+    return mail;
+  }
+  return ms_alloc_zeroed(sizeof(MsMail));
+}
+
+void ms_mail_free(MsMail *mail) {
+  if (mail == NULL) return;
+  if (iso_self_index != MS_NO_ISOLATE && iso_mail_cache_len < MAIL_CACHE_MAX) {
+    mail->next = iso_mail_cache;
+    iso_mail_cache = mail;
+    iso_mail_cache_len++;
+    return;
+  }
+  ms_free(mail);
+}
+
+static void mail_cache_drain(void) {
+  MsMail *mail = iso_mail_cache;
+  iso_mail_cache = NULL;
+  iso_mail_cache_len = 0;
+  while (mail != NULL) {
+    MsMail *const next = mail->next;
+    ms_free(mail);
+    mail = next;
+  }
+}
+
 void ms_isolate_set_mail_kind(uint32_t kind, const MsMailKindOps *ops) {
   if (kind < MS_MAIL_KIND_COUNT) atomic_store(&iso_kind_ops[kind], ops);
 }
@@ -90,7 +127,10 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail)) {
   }
   atomic_store(&iso_slots[index].want_cancel, 0);
   atomic_fetch_sub(&iso_live_count, 1);
-  if (iso_self_index == index) iso_self_index = MS_NO_ISOLATE;
+  if (iso_self_index == index) {
+    iso_self_index = MS_NO_ISOLATE;
+    mail_cache_drain();
+  }
   atomic_store(&iso_slots[index].state, ISO_SLOT_FREE);
 }
 
@@ -190,9 +230,9 @@ uint64_t ms_isolate_resting(uint64_t *live) {
 
 void ms_token_post_remote(uint64_t token) {
   const uint32_t target = (uint32_t)(token >> MS_TOKEN_ISOLATE_SHIFT);
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_TOKEN, .a = token};
-  if (!ms_isolate_post(target, mail)) ms_free(mail);
+  if (!ms_isolate_post(target, mail)) ms_mail_free(mail);
 }
 
 static bool iso_wake_lowest(uint64_t candidates) {
@@ -501,9 +541,9 @@ void ms_workers_shutdown(void) {
   const uint32_t count = atomic_load(&wrk_started);
   for (uint32_t i = 0; i < count; i++) {
     const uint32_t index = wrk_wait_reg(&wrk_list[i]);
-    MsMail *const mail = ms_alloc(sizeof *mail);
+    MsMail *const mail = ms_mail_alloc();
     *mail = (MsMail){.kind = MS_MAIL_STOP, .a = 15};
-    if (index == MS_NO_ISOLATE || !ms_isolate_post(index, mail)) ms_free(mail);
+    if (index == MS_NO_ISOLATE || !ms_isolate_post(index, mail)) ms_mail_free(mail);
   }
   for (uint32_t i = 0; i < count; i++) ms_sys_thread_join(wrk_list[i].thread);
   for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) atomic_store(&wrk_assigned[i], 0);

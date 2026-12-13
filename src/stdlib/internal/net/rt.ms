@@ -2,15 +2,10 @@ import (
 	Bytes from "@std/bytes.ms",
 	Duration from "@std/time.ms",
 
-	msstd_net_datagram_send_ip,
-	msstd_net_listen_ip,
-	msstd_net_network_bind,
+	msstd_net_datagram_send_ip, msstd_net_listen_ip, msstd_net_network_bind,
 	msstd_net_network_dial,
 	msstd_net_network_lookup_sys from "@std/internal/abi/net.ms",
-	HostPort,
-	ip_parse,
-	ip_text,
-	parse_port,
+	HostPort, ip_parse, ip_text, parse_port,
 	split_host_port from "@std/internal/net/ip.ms",
 	NativeHandle, NativeNetwork, network_is_open from "@std/internal/net/net.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
@@ -87,7 +82,7 @@ fn bind_flags(v6, any_host, datagram Bool) UInt8 {
 		(if v6 { 1 } else { 0 }) + (if any_host { 2 } else { 0 })
 		+ (if datagram { 4 } else { 0 })
 	)
-	return val.to_uint8() or 0
+	return val.to_uint8_wrapping()
 }
 
 export fn net_listen(net &NativeNetwork, address &String) NativeHandle! {

@@ -18,9 +18,9 @@ fn area(width, height Int) Int => width * height
 fn scaled(w, h Int, factor Float = 2.0) Float => w.to_float() * h.to_float() * factor
 
 fn sides(s Shape) Int {
-	match s {
-		Box(w, h) => return w + h
-		Dot => return 0
+	return match s {
+		Box(w, h) => w + h
+		Dot => 0
 	}
 }
 

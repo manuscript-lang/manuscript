@@ -8,9 +8,10 @@
 
 typedef struct Returns { MsExprPtrList values; uint32_t lambdas; } Returns;
 
+static void push_return(void *ctx, const MsExpr *value) { ms_expr_ptr_list_push(&((Returns *)ctx)->values, value); }
 static void collect_return(void *ctx, const MsStmt *stmt) {
   Returns *r = ctx;
-  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL && r->lambdas == 0) ms_expr_ptr_list_push(&r->values, stmt->u.expr);
+  if (stmt->kind == MS_S_RETURN && r->lambdas == 0) ms_each_returned(stmt->u.expr, push_return, r);
 }
 static void enter_lambda(void *ctx, const MsExpr *e) { ((Returns *)ctx)->lambdas += e->kind == MS_E_LAMBDA ? 1u : 0u; }
 static void leave_lambda(void *ctx, const MsExpr *e) { ((Returns *)ctx)->lambdas -= e->kind == MS_E_LAMBDA ? 1u : 0u; }
@@ -183,7 +184,7 @@ static Reach classify_call(Pass *pass, const MsExpr *call) {
                         ms_own_fn_returns_ref(&pass->program->types, fact->callee_ty);
   if (kind != MS_REF_CASE && !ms_own_is_value_ref(kind) && !fn_value) return OWNED;
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && kind != MS_REF_FUNCTION && kind != MS_REF_CASE && !fn_value;
+  const bool receiver = callee->kind == MS_E_MEMBER && !ms_ref_is_namespace_target(&fact->callee) && kind != MS_REF_CASE && !fn_value;
   Reach out = NEUTRAL;
   uint32_t position = 0;
   /* A value that holds borrows hands them on to a result that can hold borrows, whatever the signature says. */
@@ -445,7 +446,7 @@ static void report_lambda(void *ctx, const MsExpr *expr) {
 
 static void enter_callable(Pass *pass, const MsOwnCallable *c) {
   pass->method = c->method != NULL;
-  pass->look_receiver = c->method != NULL && pass->written != NULL &&
+  pass->look_receiver = c->method != NULL && c->decl->kind == MS_D_IMPL && pass->written != NULL &&
                         ms_own_look_record(pass->program, written_type(pass, c->decl->u.impl.receiver));
 }
 
@@ -649,6 +650,9 @@ static void esc_flag(Escapes *p, MsNode node, uint8_t bit) {
   if (node < p->program->modules.ptr[p->module].facts.node_count) esc_set(&p->mod, node, bit);
 }
 
+static void esc_mark_res_kept(Escapes *p, const MsExpr *e);
+static void esc_mark_returned(void *ctx, const MsExpr *e) { esc_mark_res_kept(ctx, e); }
+
 static void esc_mark_res_kept(Escapes *p, const MsExpr *e) {
   if (e->kind == MS_E_CALL) esc_flag(p, e->id, EF_KEPT_RES);
   for (uint32_t i = 0; e->kind == MS_E_LIST && i < e->u.list.len; i++) esc_mark_res_kept(p, e->u.list.ptr[i]);
@@ -656,7 +660,7 @@ static void esc_mark_res_kept(Escapes *p, const MsExpr *e) {
 
 static void esc_roles_stmt(void *ctx, const MsStmt *stmt) {
   Escapes *p = ctx;
-  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) esc_mark_res_kept(p, stmt->u.expr);
+  if (stmt->kind == MS_S_RETURN) ms_each_returned(stmt->u.expr, esc_mark_returned, p);
   else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL &&
            (stmt->u.bind.is_mutable || stmt->u.bind.value->kind == MS_E_LIST)) {
     esc_mark_res_kept(p, stmt->u.bind.value);

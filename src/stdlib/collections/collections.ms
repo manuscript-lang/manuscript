@@ -1,4 +1,8 @@
-import panic from "@std/core.ms"
+import (
+	panic from "@std/core.ms",
+
+	sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
+)
 
 // An ordered mutable collection with indexing, iteration and transformations. Start
 // with a literal such as `["docs", "release"]`; use `var` when you want to append,
@@ -89,7 +93,7 @@ fn var List[T].reverse() Void {
 // Sorts the list in place, stably, in the order `compare` defines, as `sorted` does.
 // Comparable elements also have `sort()` without a comparator. Example:
 // `var xs = [3, 1, 2]` then `xs.sort((a, b) => b - a)` leaves `[3, 2, 1]`.
-fn var List[T].sort(compare fn(&T, &T) Int) Void { ... }
+fn var List[T].sort(compare fn(&T, &T) Int) Void { sort_in_place(self, compare) }
 
 // Returns the zero-based index of the first element for which `predicate` is true,
 // or `null`.
@@ -369,7 +373,7 @@ Returns a new list ordered by `compare`; the receiver is unchanged. The sort is 
 A negative, zero or positive result puts the first argument before, level with or after the second. Comparable elements also have `sorted()` without a comparator.
 Example: `names.sorted((a, b) => a.length() - b.length())` orders by length.
 */
-fn List[T Clonable].sorted(compare fn(&T, &T) Int) List[T] { ... }
+fn List[T Clonable].sorted(compare fn(&T, &T) Int) List[T] => sort_copy(self, compare)
 
 // Returns a new list of the values for which `predicate` is true, in their original
 // order.
@@ -558,15 +562,11 @@ Returns a new list in ascending natural order; the receiver is unchanged. The so
 Float orders NaN above every other value.
 Example: `[3, 1, 2].sorted()` is `[1, 2, 3]`.
 */
-fn List[T Comparable & Clonable].sorted() List[T] {
-	return self.sorted((a, b) => a.compare(b))
-}
+fn List[T Comparable & Clonable].sorted() List[T] => self.sorted((a, b) => a.compare(b))
 
 // Sorts the list in place, stably, in the same order as `sorted()`.
 // Example: `var xs = [3, 1, 2]` then `xs.sort()` leaves `[1, 2, 3]`.
-fn var List[T Comparable].sort() Void {
-	self.sort((a, b) => a.compare(b))
-}
+fn var List[T Comparable].sort() Void => self.sort((a, b) => a.compare(b))
 
 /*
 Searches in O(log n) comparisons without copying elements or changing the list.
@@ -767,10 +767,17 @@ fn List[T Clonable].repeated(count UInt) List[T] {
 
 	if count > 9223372036854775807 / n { panic("list size overflow") }
 
-	var out = List[T](reserve: n * count)
-	for round in 0..count {
-		out.extend(self)
+	// Doubling: each step appends a copy of what exists.
+	total := n * count
+	var out = List[T](reserve: total)
+	out.append_all(self.clone())
+
+	while out.length() < total {
+		var piece = out.clone()
+		piece.truncate(total - out.length())
+		out.append_all(piece)
 	}
+
 	return out
 }
 

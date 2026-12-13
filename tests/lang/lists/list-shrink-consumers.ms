@@ -184,9 +184,9 @@ enum Choice {
 }
 
 fn score(value &Choice) Int {
-	match value {
-		number(count) => return count
-		label(text) => return text.length().to_int() or 0
+	return match value {
+		number(count) => count
+		label(text) => text.length().to_int() or 0
 	}
 }
 

@@ -9,13 +9,16 @@ import (
 	Regex from "@std/regex.ms",
 
 	MsRegexFailure, RegexScratch from "@std/internal/abi/types.ms",
-	JsonLimits from "@std/internal/json/json.ms",
 )
+
+// Native parse bounds; `parse` and `json_reader` build them from `JsonOptions`.
+export type JsonLimits {
+	max_bytes, max_depth, max_values UInt?
+}
 
 // ms: allow MSL143 the BIGNUM is stored through a slot of the decoded value's own type
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 
-// ms: allow MSL143 the decimal is written into a slot of the decoded value's own type
 // ms: allow MSL143 the decimal is written into a slot of the decoded value's own type
 export extern fn msstd_decimal_parse_slot(text String, slot Ptr[Void]) UInt8
 

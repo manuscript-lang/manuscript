@@ -84,7 +84,7 @@ static void merge_discard(MsMail *mail) {
 
 static void merge_mail(MsMail *mail) {
   merge_discard(mail);
-  ms_free(mail);
+  ms_mail_free(mail);
 }
 
 static const MsMailKindOps merge_ops = {.handle = merge_mail, .discard = merge_discard};
@@ -129,7 +129,7 @@ static void release_shared(ShHead *head) {
   if ((old & SH_QUEUED) != 0 || (next & SH_QUEUED) == 0) return;
   /* First time below zero: the owner must merge, since only it can read `local`. The slot's next holder may take the
    * mail instead; the old owner has stopped by then, so that merge is as safe as one by the poster below. */
-  MsMail *const mail = ms_alloc_zeroed(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   mail->kind = MS_MAIL_SHARED;
   mail->p = head;
   const uint64_t owner = atomic_load_explicit(&head->owner, memory_order_relaxed);

@@ -3,6 +3,7 @@ import (
 	Ptr from "@std/c.ms",
 
 	msrt_io_write_stdout_end, msrt_native_failed from "@std/internal/abi/runtime.ms",
+	status_kind, status_words from "@std/internal/abi/status.ms",
 	NativeErr, err_said from "@std/internal/c/text.ms",
 )
 
@@ -49,37 +50,9 @@ export type Error {
 }
 
 // The runtime reports a failed native as a status number; lowering builds the `Error`
-// from `STATUS_KINDS` and `STATUS_WORDS`. The message is the words, or
+// from the table in `@std/internal/abi/status.ms`. The message is the words, or
 // `<words>: <text>` when the native explained itself, and `-` words mean the native's
 // own text is the whole message. An unknown status is an authentication failure.
-
-STATUS_KINDS Map[Int, String] := {
-	1: "EINVAL", 2: "ERANGE", 3: "EOVERFLOW", 4: "EBADMSG", 5: "ENOENT", 6: "EEXIST",
-	7: "ENOTEMPTY", 8: "EACCES", 9: "ENOTSUP", 10: "EBADF", 11: "EIO", 12: "EAGAIN",
-	13: "ETIMEDOUT", 14: "EOVERFLOW", 15: "ENOTTY", 17: "EBUSY", 18: "EAUTH",
-	19: "ENAMETOOLONG", 20: "ELOOP", 21: "ENOSPC", 22: "EROFS", 23: "EXDEV",
-	24: "EMFILE"
-}
-STATUS_WORDS Map[Int, String] := {
-	1: "invalid input", 2: "value out of range", 3: "limit exceeded", 4: "invalid data",
-	5: "file or directory not found", 6: "already exists", 7: "directory not empty",
-	8: "permission denied", 9: "operation not supported", 10: "resource is closed",
-	11: "-", 12: "service unavailable", 13: "operation timed out",
-	14: "output limit exceeded", 15: "not a terminal", 17: "resource is busy",
-	18: "authentication failed", 19: "file name too long",
-	20: "too many symbolic links", 21: "no space left on device",
-	22: "read-only file system", 23: "cross-device link", 24: "too many open files"
-}
-
-// The kind of the `Error` a runtime status stands for (see the tables above).
-fn status_kind(status Int) String {
-	return STATUS_KINDS.get(status).clone() or "EAUTH"
-}
-
-// The words of a status; `-` means the native's own text is the whole message.
-fn status_words(status Int) String {
-	return STATUS_WORDS.get(status).clone() or "authentication failed"
-}
 
 // The `Error` of a failed runtime native: `status` is the native's status number,
 // `err` is the plain failure text the native filled in (abi/err_text.h), or empty. Lowering calls this for
@@ -215,17 +188,17 @@ export enum Result[T] {
 
 // Reports whether this result contains a successful value.
 fn Result[T].is_ok() Bool {
-	match self {
-		ok(_) => return true
-		error(_) => return false
+	return match self {
+		ok(_) => true
+		error(_) => false
 	}
 }
 
 // Reports whether this result contains an expected error.
 fn Result[T].is_error() Bool {
-	match self {
-		ok(_) => return false
-		error(_) => return true
+	return match self {
+		ok(_) => false
+		error(_) => true
 	}
 }
 
@@ -269,52 +242,52 @@ fn move Result[T].into_err() Error {
 // Returns the successful payload; for an error, calls `create` once with that error
 // and returns its value.
 fn move Result[T].get_or_else(create fn(Error) T) T {
-	match self {
-		ok(value) => return value
-		error(cause) => return create(cause)
+	return match self {
+		ok(value) => value
+		error(cause) => create(cause)
 	}
 }
 
 // Returns this result when it is successful; for an error, calls `create` once with
 // that error and returns the Result it produces.
 fn move Result[T].or_else(create fn(Error) T!) T! {
-	match self {
-		ok(value) => return ok(value)
-		error(cause) => return create(cause)
+	return match self {
+		ok(value) => ok(value)
+		error(cause) => create(cause)
 	}
 }
 
 // Transforms only an error, preserving a successful payload unchanged. Use it to add
 // context: `r.map_error(e => wrap_error("read config", e))`.
 fn move Result[T].map_error(transform fn(Error) Error) T! {
-	match self {
-		ok(value) => return ok(value)
-		error(cause) => return error(transform(cause))
+	return match self {
+		ok(value) => ok(value)
+		error(cause) => error(transform(cause))
 	}
 }
 
 // Transforms only a successful payload, preserving an error unchanged.
 fn move Result[T].map[U](transform fn(T) U) U! {
-	match self {
-		ok(value) => return ok(transform(value))
-		error(cause) => return error(cause)
+	return match self {
+		ok(value) => ok(transform(value))
+		error(cause) => error(cause)
 	}
 }
 
 // Calls `transform` only on success and returns the Result it produces; an error
 // passes through.
 fn move Result[T].and_then[U](transform fn(T) U!) U! {
-	match self {
-		ok(value) => return transform(value)
-		error(cause) => return error(cause)
+	return match self {
+		ok(value) => transform(value)
+		error(cause) => error(cause)
 	}
 }
 
 // Returns some with the original success payload, or null for an error.
 fn move Result[T].to_optional() T? {
-	match self {
-		ok(value) => return value
-		error(_cause) => return null
+	return match self {
+		ok(value) => value
+		error(_cause) => null
 	}
 }
 
@@ -396,9 +369,9 @@ export fn join_errors(errors &List[Error]) Error? {
 
 // A nullable copies its payload; `null` stays `null`.
 fn Nullable[T Clonable].clone() T? {
-	match self {
-		value => return value.clone()
-		null => return null
+	return match self {
+		value => value.clone()
+		null => null
 	}
 }
 

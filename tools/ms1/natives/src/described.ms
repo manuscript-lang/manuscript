@@ -1,9 +1,5 @@
 import (
-	NS_ELEM_DESC,
-	NS_HAS_RAW,
-	NS_KEY_DESC,
-	NS_SHAPE,
-	NS_VALUE_DESC,
+	NS_ELEM_DESC, NS_HAS_RAW, NS_KEY_DESC, NS_SHAPE, NS_VALUE_DESC,
 	NS_VAL_DESC from "./native_sig_types.ms",
 	native_sigs from "./native_sigs.ms",
 )

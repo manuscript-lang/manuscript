@@ -52,6 +52,7 @@ typedef struct Borrows {
   bool ref_result;
   const MsExpr *outer;
   MsNode stmt; /* the statement the walk is in */
+  const MsExpr *returned_match; /* the `match` a `return` yields: each arm is a returned value, not a kept one */
 } Borrows;
 
 /* The closure being walked when `name` is one of its captures, else NULL. */

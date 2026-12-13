@@ -4,13 +4,7 @@
 // count is the same on every platform and backend, and it counts the program's code,
 // not the runtime's.
 import (
-	MIR_NONE,
-	MIR_TY_INT,
-	MIR_TY_VOID,
-	MOP_CALL,
-	MOP_ICONST,
-	MirModule,
-	mir_func_new,
+	MIR_NONE, MIR_TY_INT, MIR_TY_VOID, MOP_CALL, MOP_ICONST, MirModule, mir_func_new,
 	mir_ty_of from "./mir.ms",
 	span_none from "@syntax/span.ms",
 )

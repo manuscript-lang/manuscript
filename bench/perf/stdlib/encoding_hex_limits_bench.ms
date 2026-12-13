@@ -1,9 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	ascii_decode,
-	base64_encode,
-	hex_decode,
-	hex_encode,
+	ascii_decode, base64_encode, hex_decode, hex_encode,
 	utf16_decode from "@std/data/encoding.ms",
 	Utf8Decode, Utf8Scalar, decode_first, decode_last from "@std/data/utf8.ms",
 	expect_equal from "@std/test/test.ms",

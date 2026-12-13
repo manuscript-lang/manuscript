@@ -436,9 +436,7 @@ void ms_stack_call(void (*fn)(void *), void *arg) {
     fn(arg);
     return;
   }
-  StackCall *call = ms_alloc(sizeof *call);
-  *call = (StackCall){.fn = fn, .arg = arg};
-  if (ms_task_grow(run_stack_call, call) != MS_TASK_OK)
+  StackCall call = {.fn = fn, .arg = arg};
+  if (ms_task_grow(run_stack_call, &call) != MS_TASK_OK)
     ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, "stack overflow: recursion too deep or stack frames too large");
-  ms_free(call);
 }

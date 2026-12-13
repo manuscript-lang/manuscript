@@ -7,23 +7,11 @@ import (
 	panic from "@std/core.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	Logger from "@std/log.ms",
-	HttpExchange,
-	HttpHeaders,
-	HttpMethod,
-	HttpRequest,
-	HttpResponse,
-	headers,
-	reply,
+	HttpExchange, HttpHeaders, HttpMethod, HttpRequest, HttpResponse, headers, reply,
 	text from "@std/net/http.ms",
 	monotonic from "@std/time.ms",
 
-	TapState,
-	TestState,
-	finished,
-	new_slot,
-	new_tap,
-	release_slot,
-	snapshot,
+	TapState, TestState, finished, new_slot, new_tap, release_slot, snapshot,
 	test_exchange from "@std/internal/http/router_exchange.ms",
 )
 
@@ -38,20 +26,15 @@ fn move SlotOwner.close() Void! {
 
 // The values a matched pattern captured, by name.
 export type RouteParams {
-	// Names in pattern order.
-	names List[String]
-	// The captured text for each name; a wildcard holds the remaining segments joined
-	// by `/`.
-	values List[String]
+	// The captured text by name, in pattern order; a wildcard holds the remaining
+	// segments joined by `/`.
+	values Map[String, String]
 }
 
 // Returns the text captured for `name` as a view, or null when the pattern has no such
 // parameter.
 fn hold RouteParams.get(name &String) &String? {
-	index := self.names.index_of(name)
-	if index != null { return self.values[index] }
-
-	return null
+	return self.values.get(name)
 }
 
 // Returns the text captured for `name`, or `fallback` when the pattern has no such
@@ -372,18 +355,18 @@ fn segment_of(part &String) Segment {
 }
 
 fn segment_name(segment &Segment) String? {
-	match segment {
-		Literal(_) => return null
-		Param(name) => return name.clone()
-		Rest(name) => return name.clone()
+	return match segment {
+		Literal(_) => null
+		Param(name) => name.clone()
+		Rest(name) => name.clone()
 	}
 }
 
 fn valid_segment(segment &Segment, names &List[String], last Bool) Bool {
-	match segment {
-		Literal(text) => return not text.is_empty() or last
-		Param(name) => return not name.is_empty() and not names.contains(name)
-		Rest(name) => return (last and not name.is_empty() and not names.contains(name))
+	return match segment {
+		Literal(text) => not text.is_empty() or last
+		Param(name) => not name.is_empty() and not names.contains(name)
+		Rest(name) => (last and not name.is_empty() and not names.contains(name))
 	}
 }
 
@@ -393,10 +376,10 @@ fn shape_of(segments &List[Segment]) String {
 }
 
 fn shape_text(segment &Segment) String {
-	match segment {
-		Literal(text) => return f"={text}"
-		Param(_) => return ":"
-		Rest(_) => return "*"
+	return match segment {
+		Literal(text) => f"={text}"
+		Param(_) => ":"
+		Rest(_) => "*"
 	}
 }
 
@@ -413,13 +396,13 @@ type Lookup {
 // The lookup for a path that is not absolute (such as `*` or an empty path): no route
 // matches it.
 fn unrouted() Lookup {
-	return Lookup(params: RouteParams(names: [], values: []), allow: [], found: null)
+	return Lookup(params: RouteParams(values: {}), allow: [], found: null)
 }
 
 fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 	var found UInt? = null
 	var fallback = false
-	var params = RouteParams(names: [], values: [])
+	var params = RouteParams(values: {})
 	var allow List[String] = []
 	var index UInt = 0
 
@@ -436,7 +419,7 @@ fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 			) {
 				found = index
 				fallback = route.method != method
-				params = RouteParams(names: names_of(route.segments), values: captured)
+				params = RouteParams(values: captured)
 			}
 		}
 
@@ -451,26 +434,24 @@ fn serves(registered, requested &String) Bool {
 	return registered == requested or (registered == "GET" and requested == "HEAD")
 }
 
-fn names_of(segments &List[Segment]) List[String] {
-	return segments.flat_map(segment => name_list(segment))
-}
-
-fn name_list(segment &Segment) List[String] {
-	name := segment_name(segment)
-	if name != null { return [name] }
-
-	return []
+// The name a `Rest` segment captures under; null for any other segment.
+fn rest_name(segment &Segment) String? {
+	return match segment {
+		Rest(name) => name.clone()
+		_ => null
+	}
 }
 
 // The captured values when `parts` match `segments`.
-fn capture(segments &List[Segment], parts &List[String]) List[String]? {
-	var values List[String] = []
+fn capture(segments &List[Segment], parts &List[String]) Map[String, String]? {
+	var values Map[String, String] = {}
 
 	for index in 0..segments.length() {
 		segment := segments[index]
+		rest := rest_name(segment)
 
-		if take_rest(segment) {
-			values.append(parts.drop(index).join("/"))
+		if rest != null {
+			values[rest] = parts.drop(index).join("/")
 			return values
 		}
 
@@ -483,25 +464,20 @@ fn capture(segments &List[Segment], parts &List[String]) List[String]? {
 	return values
 }
 
-fn take_rest(segment &Segment) Bool {
-	match segment {
-		Rest(_) => return true
-		_ => return false
+// Whether `segment` matches `part`; a parameter adds the text to `values`.
+fn accepts(segment &Segment, part &String, var values &Map[String, String]) Bool {
+	return match segment {
+		Literal(text) => text == part
+		Param(name) => capture_param(name, part, values)
+		Rest(_) => true
 	}
 }
 
-// Whether `segment` matches `part`; a parameter adds the text to `values`.
-fn accepts(segment &Segment, part &String, var values &List[String]) Bool {
-	match segment {
-		Literal(text) => return text == part
-		Param(_) => {
-			if part.is_empty() { return false }
+fn capture_param(name, part &String, var values &Map[String, String]) Bool {
+	if part.is_empty() { return false }
 
-			values.append(part.clone())
-			return true
-		}
-		Rest(_) => return true
-	}
+	values[name.clone()] = part.clone()
+	return true
 }
 
 // What `finish` needs from the routes: the method, the lookup, and, for `OPTIONS *`,

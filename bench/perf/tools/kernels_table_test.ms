@@ -1,11 +1,7 @@
 import (
 	expect_contains, expect_equal, expect_error, expect_ok from "@std/test/test.ms",
 
-	ablations,
-	base_versions,
-	c_versions,
-	omitted,
-	suite_names,
+	ablations, base_versions, c_versions, omitted, suite_names,
 	summarize from "./kernels_table.ms",
 	Ran, must from "./lib.ms",
 )

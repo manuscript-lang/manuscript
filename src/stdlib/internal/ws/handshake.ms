@@ -12,26 +12,15 @@ import (
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client_headers.ms",
+	HeadParse from "@std/internal/http/h1_parse.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
-	header_canonical_name,
-	header_eq_ci,
-	header_valid_name,
-	header_valid_text,
+	find_crlf, header_canonical_name, header_eq_ci, header_valid_name,
+	header_valid_text, parse_status_code,
 	trim_blanks from "@std/internal/http/headers.ms",
-	URL_HOST,
-	URL_PATH,
-	URL_PORT,
-	URL_QUERY,
-	http_url_host,
-	http_url_parse,
+	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, http_url_host, http_url_parse,
 	http_url_part from "@std/internal/http/url.ms",
-	DeflateOffer,
-	find_deflate,
-	origin_allowed,
-	select_subprotocol,
-	starts_with_ci,
-	token_list_contains,
-	valid_challenge_key from "@std/internal/ws/tokens.ms",
+	DeflateOffer, find_deflate, origin_allowed, select_subprotocol, starts_with_ci,
+	token_list_contains, valid_challenge_key from "@std/internal/ws/tokens.ms",
 )
 
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -212,7 +201,7 @@ fn clean_header_value(value &Bytes) Bytes {
 	while i < n {
 		b := value.get(i).to_int()
 		c := if b == 13 or b == 10 { 32 } else { b }
-		out.append(c.to_uint8() or 0)
+		out.append(c.to_uint8_wrapping())
 		i += 1
 	}
 
@@ -327,26 +316,14 @@ export fn ws_build_client_request(
 }
 
 export type ParsedHead {
-	kind, status Int
+	kind HeadParse
+	status Int
 	fields HttpHeaders
 	used UInt
 }
 
 fn bad_head() ParsedHead {
-	return ParsedHead(kind: 2, status: 0, fields: headers(), used: 0)
-}
-
-fn find_crlf(buf &Bytes, start UInt) UInt? {
-	n := buf.length()
-	var i UInt = start
-
-	while i + 1 < n {
-		if buf.get(i).to_int() == 13 and buf.get(i + 1).to_int() == 10 { return i }
-
-		i += 1
-	}
-
-	return null
+	return ParsedHead(kind: HeadParse.Bad, status: 0, fields: headers(), used: 0)
 }
 
 fn parse_status_line(line &Bytes) Int? {
@@ -356,21 +333,7 @@ fn parse_status_line(line &Bytes) Int? {
 	) {
 		return null
 	}
-
-	var value = 0
-	var i UInt = 9
-
-	while i < 12 {
-		b := line.get(i).to_int()
-		if b < 48 or b > 57 { return null }
-
-		value = value * 10 + (b - 48)
-		i += 1
-	}
-
-	if line.length() > 12 and line.get(12).to_int() != 32 { return null }
-
-	return value
+	return parse_status_code(line, 9)
 }
 
 // Adds one header line to `parsed`; false when the line is malformed.
@@ -391,11 +354,11 @@ fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	return not parsed.append(name_str, val_bytes).is_error()
 }
 
-// The state of a head that has not ended yet: kind 2 once it exceeds `limit`.
+// The state of a head that has not ended yet: `Bad` once it exceeds `limit`.
 fn unfinished_head(buf &Bytes, limit UInt) ParsedHead {
 	return ParsedHead(
-		kind: if buf.length() > limit { 2 } else { 0 }, status: 0, fields: headers(),
-		used: 0
+		kind: if buf.length() > limit { HeadParse.Bad } else { HeadParse.Partial },
+		status: 0, fields: headers(), used: 0
 	)
 }
 
@@ -413,7 +376,9 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 		crlf := find_crlf(buf, pos)
 		if crlf == null { break }
 		if crlf == pos {
-			return ParsedHead(kind: 1, status: status, fields: parsed, used: crlf + 2)
+			return ParsedHead(
+				kind: HeadParse.Complete, status: status, fields: parsed, used: crlf + 2
+			)
 		}
 
 		line := buf.view(pos, crlf)

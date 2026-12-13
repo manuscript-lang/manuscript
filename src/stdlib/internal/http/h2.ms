@@ -8,20 +8,9 @@ import (
 	Ptr from "@std/c.ms",
 	HttpHeaders from "@std/net/http.ms",
 
-	ms_h2_consume,
-	ms_h2_events,
-	ms_h2_finish,
-	ms_h2_inbox_len,
-	ms_h2_read,
-	ms_h2_recv,
-	ms_h2_session_free,
-	ms_h2_session_new,
-	ms_h2_submit_goaway,
-	ms_h2_submit_head,
-	ms_h2_submit_rst,
-	ms_h2_take_fields,
-	ms_h2_want_write,
-	ms_h2_window_available,
+	ms_h2_consume, ms_h2_events, ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_recv,
+	ms_h2_session_free, ms_h2_session_new, ms_h2_submit_goaway, ms_h2_submit_head,
+	ms_h2_submit_rst, ms_h2_take_fields, ms_h2_want_write, ms_h2_window_available,
 	ms_h2_write_data from "@std/internal/abi/net.ms",
 	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
 	header_ascii_lower_text from "@std/internal/http/headers.ms",
@@ -129,3 +118,30 @@ export fn h2_submit_rst(st Ptr[H2Session], stream_id, err_code Int) Void {
 export fn h2_submit_goaway(st Ptr[H2Session], last_stream_id, err_code Int) Void {
 	ms_h2_submit_goaway(st, last_stream_id, err_code)
 }
+
+// What the session reports about a stream, as the C session numbers it (1 to 6).
+export enum H2EventKind {
+	Head
+	Data
+	EndStream
+	RstStream
+	Goaway
+	Window
+}
+
+// The event kind for the session's number, or null for one this side ignores.
+export fn h2_event_kind(code Int) H2EventKind? {
+	return match code {
+		1 => H2EventKind.Head
+		2 => H2EventKind.Data
+		3 => H2EventKind.EndStream
+		4 => H2EventKind.RstStream
+		5 => H2EventKind.Goaway
+		6 => H2EventKind.Window
+		_ => null
+	}
+}
+
+export H2_NO_ERROR := 0
+export H2_INTERNAL_ERROR := 2
+export H2_CANCEL := 8

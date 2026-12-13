@@ -8,15 +8,11 @@ import (
 	HttpResponseMetadata from "@std/net/http.ms",
 
 	ZLIB_GZIP from "@std/internal/abi/types.ms",
-	ZlibDecoder,
-	zlib_decoder_inactive,
+	ZlibDecoder, zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
-	slice_bytes from "@std/internal/http/client_util.ms",
-	NativeCurlTransfer,
-	curl_transfer_close,
+	NativeCurlTransfer, curl_transfer_close,
 	curl_transfer_read from "@std/internal/http/http.ms",
-	invalid_data,
-	limit_exceeded,
+	invalid_data, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
@@ -112,7 +108,7 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 	rem := n - self.pending_pos
 	take := if rem < BODY_CHUNK { rem } else { BODY_CHUNK }
 	end := self.pending_pos + take
-	slice := slice_bytes(self.pending, self.pending_pos, end)
+	slice := self.pending.view(self.pending_pos, end).clone()
 	self.pending_pos = end
 
 	if self.pending_pos >= n {
@@ -238,7 +234,7 @@ export fn curl_body_reader(body CurlBody) CurlBodyReader {
 fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
 	if data.length() <= BODY_CHUNK { return data }
 
-	head := slice_bytes(data, 0, BODY_CHUNK)
+	head := data.view(0, BODY_CHUNK).clone()
 	r.pending = data
 	r.pending_pos = BODY_CHUNK
 	return head

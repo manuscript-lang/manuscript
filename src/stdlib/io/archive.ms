@@ -7,13 +7,8 @@ import (
 
 	ZLIB_DEFLATE, ZLIB_GZIP, ZLIB_ZLIB from "@std/internal/abi/types.ms",
 	archive_pack, archive_unpack from "@std/internal/archive/archive.ms",
-	ZlibDecoder,
-	ZlibEncoder,
-	zlib_compress,
-	zlib_decoder_inactive,
-	zlib_decoder_new,
-	zlib_decompress,
-	zlib_encoder_inactive,
+	ZlibDecoder, ZlibEncoder, zlib_compress, zlib_decoder_inactive, zlib_decoder_new,
+	zlib_decompress, zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
 	NO_POS, within from "@std/internal/runtime/count.ms",
 	limit_exceeded from "@std/internal/runtime/errors.ms",
@@ -50,19 +45,12 @@ export enum ArchiveFormat {
 	Tar  // TAR files and directories.
 }
 
-fn archive_format_code(format ArchiveFormat) Int {
-	match format {
-		Tar => return 0
-		Zip => return 1
-	}
-}
-
 // Encodes `entries` as `format`. When `max_bytes` is supplied, it bounds the encoded
 // output.
 export fn pack(
 	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt?
 ) Bytes! {
-	return archive_pack(entries, archive_format_code(format), max_bytes)
+	return archive_pack(entries, format, max_bytes)
 }
 
 // Decodes archive `data` in `format`, applying the entry and size limits in
@@ -71,8 +59,7 @@ export fn unpack(
 	data &Bytes, format ArchiveFormat, options &ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
 	return archive_unpack(
-		data, archive_format_code(format), options.max_entries, options.max_entry_bytes,
-		options.max_bytes
+		data, format, options.max_entries, options.max_entry_bytes, options.max_bytes
 	)
 }
 
@@ -84,10 +71,10 @@ export enum CompressionFormat {
 }
 
 fn compression_format_code(format CompressionFormat) Int {
-	match format {
-		Gzip => return ZLIB_GZIP
-		Zlib => return ZLIB_ZLIB
-		Deflate => return ZLIB_DEFLATE
+	return match format {
+		Gzip => ZLIB_GZIP
+		Zlib => ZLIB_ZLIB
+		Deflate => ZLIB_DEFLATE
 	}
 }
 

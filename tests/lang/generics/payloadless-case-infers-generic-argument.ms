@@ -16,9 +16,9 @@ type Pair[A, B] {
 fn id[T](hold x &T) &T => x
 
 fn name(s Shape) String {
-	match s {
-		Circle(_) => return "circle"
-		Dot => return "dot"
+	return match s {
+		Circle(_) => "circle"
+		Dot => "dot"
 	}
 }
 

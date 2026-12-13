@@ -6,16 +6,10 @@ import (
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
 
-	msstd_decimal_from_int,
-	msstd_decimal_make,
+	msstd_decimal_from_int, msstd_decimal_make,
 	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
-	BN_bn2lebinpad,
-	BN_lebin2bn,
-	BN_set_negative,
-	msrt_post_fault,
-	msstd_big_bn,
-	msstd_big_wrap,
-	msstd_bn_must from "@std/internal/abi/runtime.ms",
+	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
+	msstd_big_wrap, msstd_bn_must from "@std/internal/abi/runtime.ms",
 	signed from "@std/internal/runtime/count.ms",
 	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
 )
@@ -375,12 +369,12 @@ fn pow10(n Int) BigInt {
 }
 
 fn rounds_up(mode RoundingMode, rem_cmp_half Int, odd, neg Bool) Bool {
-	match mode {
-		RoundingMode.HalfEven => return rem_cmp_half > 0 or (rem_cmp_half == 0 and odd)
-		RoundingMode.HalfAwayFromZero => return rem_cmp_half >= 0
-		RoundingMode.TowardZero => return false
-		RoundingMode.Floor => return neg
-		RoundingMode.Ceil => return not neg
+	return match mode {
+		RoundingMode.HalfEven => rem_cmp_half > 0 or (rem_cmp_half == 0 and odd)
+		RoundingMode.HalfAwayFromZero => rem_cmp_half >= 0
+		RoundingMode.TowardZero => false
+		RoundingMode.Floor => neg
+		RoundingMode.Ceil => not neg
 	}
 }
 

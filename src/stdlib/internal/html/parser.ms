@@ -2,9 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	A_BUTTON, A_P, atom_name from "@std/internal/html/atoms.ms",
-	is_math_stop,
-	is_special_atom,
-	is_svg_stop,
+	is_math_stop, is_special_atom, is_svg_stop,
 	stop_atom from "@std/internal/html/atomsets.ms",
 	K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH from "@std/internal/html/consts.ms",
 )

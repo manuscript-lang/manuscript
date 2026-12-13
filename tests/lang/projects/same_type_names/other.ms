@@ -12,8 +12,8 @@ export fn shifted() Int {
 }
 
 export fn flip() Int {
-	match Mode.Off {
-		Mode.Off => return 2
-		_ => return 0
+	return match Mode.Off {
+		Mode.Off => 2
+		_ => 0
 	}
 }

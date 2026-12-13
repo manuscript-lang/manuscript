@@ -2,11 +2,7 @@
 // (port of src/compiler/check/message_fixes.c).
 import (
 	ProjectGraph from "@syntax/graph.ms",
-	Diagnostic,
-	FIX_CALL,
-	FIX_FLOAT_OPERAND,
-	FIX_FLOAT_VALUE,
-	FIX_TEXT,
+	Diagnostic, FIX_CALL, FIX_FLOAT_OPERAND, FIX_FLOAT_VALUE, FIX_TEXT,
 	Span from "@syntax/span.ms",
 )
 

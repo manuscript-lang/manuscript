@@ -10,22 +10,10 @@ import (
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
-	H2Session,
-	MsBuf,
-	MsCertInfo,
-	MsH2Event,
-	MsH2Field,
-	MsTlsInfo,
-	NativeUrl,
+	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
-	NativeAccepted,
-	NativeCurlTransfer,
-	NativeHttpClient,
-	NativeServing,
-	NativeWorker,
-	NativeWorkerSpec,
-	ServeConn,
-	ServeSlots from "@std/internal/http/http.ms",
+	NativeAccepted, NativeCurlTransfer, NativeHttpClient, NativeServing, NativeWorker,
+	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/http.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )
@@ -214,14 +202,6 @@ export extern fn msrt_shield_exit() Void
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int
 
-export extern fn ms_url_parse(text String) NativeUrl!
-
-export extern fn ms_url_resolve(base NativeUrl, location Bytes) NativeUrl!
-
-export extern fn ms_url_clone(url NativeUrl) NativeUrl
-
-export extern fn ms_url_part(url NativeUrl, part Int, default_port Bool) String
-
 export extern fn msstd_net_codecs_ready() CInt
 
 export extern fn msstd_net_set_ip_codecs(
@@ -235,10 +215,10 @@ export extern fn msstd_net_ip_new(raw Bytes) IpAddress
 
 export extern fn msstd_net_cidr_new(raw Bytes) Cidr
 
-// Copies the 18 raw bytes of an address or a CIDR into `buf`.
-export extern fn ms_net_ip_raw(obj IpAddress, buf Ptr[UInt8]) Void
+// Zero-copy view of the 18 raw bytes of an address or a CIDR.
+export extern fn msstd_net_ip_bytes(hold obj IpAddress) Bytes
 
-export extern fn ms_net_cidr_raw(obj Cidr, buf Ptr[UInt8]) Void
+export extern fn msstd_net_cidr_bytes(hold obj Cidr) Bytes
 
 export extern fn msstd_net_network() NativeNetwork
 

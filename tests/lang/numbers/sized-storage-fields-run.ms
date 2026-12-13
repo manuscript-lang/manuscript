@@ -4,9 +4,7 @@
 import stdout from "@std/io/io.ms"
 
 type Pix {
-	r Int8
-	g Int8
-	b Int8
+	r, g, b Int8
 	w Int16
 	f Float32
 	n Int32
@@ -19,14 +17,10 @@ enum Shape {
 }
 
 fn area(s Shape) Int {
-	match s {
-		Dot(x) => return x.to_int64()
-		Box(w, h, c) => return (
-			w.to_int64()
-			+ c.to_int64()
-			+ (h.truncate_to_int() or 0)
-		)
-		Big(v) => return v
+	return match s {
+		Dot(x) => x.to_int64()
+		Box(w, h, c) => (w.to_int64() + c.to_int64() + (h.truncate_to_int() or 0))
+		Big(v) => v
 	}
 }
 

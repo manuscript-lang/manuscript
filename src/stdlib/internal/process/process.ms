@@ -7,25 +7,18 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
-	ms_host_error_is,
-	ms_host_executable,
-	ms_host_fail,
-	ms_host_pid,
-	ms_host_ppid,
-	ms_host_priority,
-	ms_host_set_priority,
-	ms_host_set_title,
-	ms_sys_process_user_groups,
-	msstd_process_command_run_raw,
-	msstd_process_command_spawn_raw,
-	msstd_process_environment_map,
+	ms_host_error_is, ms_host_executable, ms_host_fail, ms_host_pid, ms_host_ppid,
+	ms_host_priority, ms_host_set_priority, ms_host_set_title,
+	ms_sys_process_user_groups, msstd_process_command_run_raw,
+	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw,
 	msstd_process_subprocess_get from "@std/internal/abi/process.ms",
 	ms_free from "@std/internal/c/memory.ms",
 	arguments_from from "@std/internal/process/env.ms",
 	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
-	msstd_system_info, msstd_system_os from "@std/internal/process/system.ms",
+	msstd_system_info, msstd_system_is_windows from "@std/internal/process/system.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 // The runtime handle behind a `Subprocess`.
@@ -36,18 +29,6 @@ export extern type NativeSignals
 
 fn einval[T]() T! {
 	return error(invalid_input())
-}
-
-fn has_nul(s &String) Bool {
-	return s.contains("\u{0}")
-}
-
-// Whether any of `items` holds a NUL byte.
-fn any_nul(items &List[String]) Bool {
-	for item in items {
-		if has_nul(item) { return true }
-	}
-	return false
 }
 
 // Whether the environment is usable: a name is nonempty, has no `=`, and neither names
@@ -64,7 +45,12 @@ fn env_valid(env &Map[String, String]) Bool {
 fn command_inputs_valid(
 	program &String, arguments &List[String], cwd &String?, env &Map[String, String]
 ) Bool {
-	if program.is_empty() or has_nul(program) or any_nul(arguments) { return false }
+	if (
+		program.is_empty() or has_nul(program)
+		or arguments.any(argument => has_nul(argument))
+	) {
+		return false
+	}
 	if not env_valid(env) { return false }
 
 	dir := cwd
@@ -74,7 +60,7 @@ fn command_inputs_valid(
 // The `NAME=value` pairs of the inherited environment that `names` do not override.
 fn inherited_pairs(env &Map[String, String]) List[String] {
 	var pairs List[String] = []
-	win := msstd_system_os() == 2
+	win := msstd_system_is_windows()
 	var overridden = Map[String, Bool]()
 
 	for entry in env {
@@ -248,7 +234,7 @@ export fn msstd_process_set_groups(groups &List[UInt]) Void! {
 
 export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 	if id > 2147483647 or kind < 0 or kind > 3 { return einval() }
-	return sys_set_identity(kind, id.to_uint32() or 0)
+	return sys_set_identity(kind, id.to_uint32_wrapping())
 }
 
 export fn msstd_process_set_title(title &String) Void! {
@@ -271,7 +257,7 @@ export fn msstd_system_set_priority(pid, priority Int) Void! {
 export fn msstd_process_replace(
 	program &String, arguments &List[String], env &Map[String, String]
 ) Void! {
-	if msstd_system_os() == 2 {
+	if msstd_system_is_windows() {
 		return msstd_process_replace_raw(program, arguments, List[String]())
 	}
 	if not command_inputs_valid(program, arguments, null, env) {

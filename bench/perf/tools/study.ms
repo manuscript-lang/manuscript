@@ -11,19 +11,8 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	append_file, create_directory from "@std/os/fs.ms",
 
-	absolute,
-	dump,
-	exists,
-	file_sha256,
-	invalid,
-	jfloat,
-	jobject,
-	jstr,
-	median,
-	platform,
-	read_text,
-	sample,
-	write_text from "./lib.ms",
+	absolute, dump, exists, file_sha256, invalid, jfloat, jobject, jstr, median,
+	platform, read_text, sample, write_text from "./lib.ms",
 )
 
 // A labeled prebuilt binary.

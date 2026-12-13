@@ -51,12 +51,12 @@ export fn hex_value(c Int) Int {
 
 // The lowercase hex digit for `v` in 0..16.
 export fn hex_lower_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 87 + v }).to_uint8_wrapping()
 }
 
 // The uppercase hex digit for `v` in 0..16.
 export fn hex_upper_char(v Int) UInt8 {
-	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8() or 0
+	return (if v < 10 { 48 + v } else { 55 + v }).to_uint8_wrapping()
 }
 
 // `c` with `A`-`Z` lowered.
@@ -87,10 +87,10 @@ export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
 	var k UInt = 0
 
 	while k < vl {
-		d := bv[vo + k].to_uint64()
-		if d < 48 or d > 57 { return NO_POS }
+		b := bv[vo + k]
+		if b < b'0' or b > b'9' { return NO_POS }
 
-		digit := d - 48
+		digit := (b - b'0').to_uint64()
 		if val > (I64_MAX - digit) / 10 { return NO_POS }
 
 		val = (val * 10) + digit
@@ -98,4 +98,9 @@ export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
 	}
 
 	return val
+}
+
+// Whether `text` holds a NUL scalar, which no file name, path or environment text may.
+export fn has_nul(text &String) Bool {
+	return text.contains("\u{0}")
 }

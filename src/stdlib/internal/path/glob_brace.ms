@@ -18,10 +18,6 @@ export fn slice_bytes(data &Bytes, start, end UInt) Bytes {
 	return data.view(start, clamped).clone()
 }
 
-export fn has_nul_byte(data &Bytes) Bool {
-	return data.index_of_byte(0, 0) != null
-}
-
 export fn slash_bytes(text &String, windows Bool) Bytes {
 	raw := text.view_bytes()
 	if not windows { return raw.clone() }
@@ -31,7 +27,7 @@ export fn slash_bytes(text &String, windows Bool) Bytes {
 	var i UInt = 0
 
 	while i < len {
-		if raw[i] == 92 {
+		if raw[i] == b'\\' {
 			found_backslash = true
 			break
 		}
@@ -48,8 +44,8 @@ export fn slash_bytes(text &String, windows Bool) Bytes {
 	while i < len {
 		b := raw[i]
 
-		if b == 92 {
-			out.append(47)
+		if b == b'\\' {
+			out.append(b'/')
 		} else {
 			out.append(b)
 		}
@@ -72,17 +68,17 @@ fn var BraceScan.step(byte UInt8) Bool {
 		return false
 	}
 
-	if byte == 92 {
+	if byte == b'\\' {
 		self.escaped = true
 		return false
 	}
 
 	if self.in_class {
-		if byte == 93 { self.in_class = false }
+		if byte == b']' { self.in_class = false }
 		return false
 	}
 
-	if byte == 91 {
+	if byte == b'[' {
 		self.in_class = true
 		return false
 	}
@@ -95,7 +91,7 @@ fn find_open_brace(pattern &Bytes, from UInt) UInt {
 
 	for i in from..pattern.length() {
 		b := pattern[i]
-		if scan.step(b) and b == 123 { return i }
+		if scan.step(b) and b == b'{' { return i }
 	}
 
 	return NO_POS
@@ -109,9 +105,9 @@ fn find_close_brace(pattern &Bytes, open UInt) UInt? {
 		b := pattern[i]
 		if not scan.step(b) { continue }
 
-		if b == 123 {
+		if b == b'{' {
 			depth += 1
-		} else if b == 125 {
+		} else if b == b'}' {
 			depth -= 1
 			if depth == 0 { return i }
 		}
@@ -131,11 +127,11 @@ fn split_brace_parts(inside &Bytes) List[Bytes] {
 		b := inside[i]
 		if not scan.step(b) { continue }
 
-		if b == 123 {
+		if b == b'{' {
 			nested += 1
-		} else if b == 125 {
+		} else if b == b'}' {
 			nested -= 1
-		} else if b == 44 and nested == 0 {
+		} else if b == b',' and nested == 0 {
 			parts.append(slice_bytes(inside, start, i))
 			start = i + 1
 		}
@@ -150,7 +146,7 @@ fn contains_dots(inside &Bytes) Bool {
 	if len < 2 { return false }
 
 	for i in 0..(len - 1) {
-		if inside[i] == 46 and inside[i + 1] == 46 { return true }
+		if inside[i] == b'.' and inside[i + 1] == b'.' { return true }
 	}
 	return false
 }
@@ -299,7 +295,7 @@ fn parse_range(fields &List[Bytes]) RangeSpec? {
 }
 
 fn format_range_element(spec &RangeSpec, n Int) Bytes {
-	if spec.alphabetic { return Bytes([n.to_uint8() or 0]) }
+	if spec.alphabetic { return Bytes([n.to_uint8_wrapping()]) }
 
 	var digits = List[UInt8]()
 	var mag = if n < 0 { -n } else { n }

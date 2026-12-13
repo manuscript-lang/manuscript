@@ -458,6 +458,7 @@ int fmt_import_section(MsSpan path) {
 typedef struct ImportClause {
   MsSpan *names, path;
   size_t nnames;
+  bool is_namespace;
 } ImportClause;
 MS_LIST_DEFINE(ClauseList, clause_list, ImportClause)
 
@@ -471,13 +472,20 @@ MS_LIST_DEFINE(StatementList, statement_list, ImportStatement)
 typedef struct MergedImport {
   MsSpan path;
   SpanList names;
+  bool is_namespace;
 } MergedImport;
 MS_LIST_DEFINE(MergedList, merged_list, MergedImport)
 
 static int64_t merged_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   const MergedImport *x = (const MergedImport *)(const void *)a, *y = (const MergedImport *)(const void *)b;
   const int sections = fmt_import_section(x->path) - fmt_import_section(y->path);
-  return sections != 0 ? sections : ms_sort_compare_spans(env, (const uint8_t *)&x->path, (const uint8_t *)&y->path);
+  if (sections != 0) return sections;
+  const int64_t by_path = ms_sort_compare_spans(env, (const uint8_t *)&x->path, (const uint8_t *)&y->path);
+  if (by_path != 0) return by_path;
+  if (x->is_namespace != y->is_namespace) return x->is_namespace ? -1 : 1;
+  if (x->names.len != 0 && y->names.len != 0)
+    return ms_sort_compare_spans(env, (const uint8_t *)&x->names.ptr[0], (const uint8_t *)&y->names.ptr[0]);
+  return 0;
 }
 
 static void fmt_put_joined(MsStrBuild *out, const MsSpan *names, size_t count) {
@@ -487,15 +495,41 @@ static void fmt_put_joined(MsStrBuild *out, const MsSpan *names, size_t count) {
   }
 }
 
+static void fmt_put_wrapped_names(MsStrBuild *out, size_t indent, const MsSpan *names, size_t count, MsSpan tail) {
+  const size_t tail_w = tail.len != 0 ? 6 + fmt_chars(tail) + 1 : 0; /* " from <path>," */
+  size_t col = 0;
+  for (size_t i = 0; i < count; i++) {
+    const size_t w = fmt_chars(names[i]);
+    const size_t end_w = (i + 1 == count && tail.len != 0) ? tail_w : 1; /* "," or " from <path>," */
+    if (col == 0) {
+      fmt_spaces(out, indent);
+      ms_strbuild_append(out, names[i]);
+      col = indent + w;
+    } else if (col + 2 + w + end_w <= FMT_WIDTH) {
+      ms_strbuild_append_text(out, ", ");
+      ms_strbuild_append(out, names[i]);
+      col += 2 + w;
+    } else {
+      ms_strbuild_append_text(out, ",\n");
+      fmt_spaces(out, indent);
+      ms_strbuild_append(out, names[i]);
+      col = indent + w;
+    }
+  }
+  if (count != 0) {
+    if (tail.len != 0) {
+      ms_strbuild_append_text(out, " from ");
+      ms_strbuild_append(out, tail);
+    }
+    ms_strbuild_append_text(out, ",\n");
+  }
+}
+
 static MsSpan render_wrapped_import(Fmt *f, size_t indent, const MsSpan *names, size_t count, MsSpan path) {
   MsStrBuild out = {0};
   fmt_spaces(&out, indent);
   ms_strbuild_append_text(&out, "import (\n");
-  for (size_t i = 0; i < count; i++) {
-    fmt_spaces(&out, indent + INDENT_STEP);
-    ms_strbuild_append(&out, names[i]);
-    ms_strbuild_append_text(&out, ",\n");
-  }
+  fmt_put_wrapped_names(&out, indent + INDENT_STEP, names, count, (MsSpan){0});
   fmt_spaces(&out, indent);
   ms_strbuild_append_text(&out, ") from ");
   ms_strbuild_append(&out, path);
@@ -511,7 +545,7 @@ static MsSpan fmt_render_imports(Fmt *f, MergedImport *merged, size_t count) {
     fmt_put_joined(&flat, names, n);
     ms_strbuild_append_text(&flat, " from ");
     ms_strbuild_append(&flat, merged[0].path);
-    if (fmt_chars(fmt_tail(&flat, 0)) <= FMT_WIDTH) return fmt_take(f, &flat);
+    if (merged[0].is_namespace || fmt_chars(fmt_tail(&flat, 0)) <= FMT_WIDTH) return fmt_take(f, &flat);
     ms_strbuild_free(&flat);
     return render_wrapped_import(f, 0, names, n, merged[0].path);
   }
@@ -533,15 +567,7 @@ static MsSpan fmt_render_imports(Fmt *f, MergedImport *merged, size_t count) {
       continue;
     }
     ms_strbuild_free(&flat);
-    for (size_t i = 0; i < n; i++) {
-      ms_strbuild_append_text(&out, "    ");
-      ms_strbuild_append(&out, names[i]);
-      if (i + 1 == n) {
-        ms_strbuild_append_text(&out, " from ");
-        ms_strbuild_append(&out, merged[k].path);
-      }
-      ms_strbuild_append_text(&out, ",\n");
-    }
+    fmt_put_wrapped_names(&out, INDENT_STEP, names, n, merged[k].path);
   }
   ms_strbuild_append_byte(&out, ')');
   return fmt_take(f, &out);
@@ -552,16 +578,23 @@ static ImportStatement fmt_read_import(Fmt *f, MsSpan source, const MsToken *tok
   ImportStatement stmt = {.lo = tokens[first].lo, .hi = tokens[end - 1].hi};
   SpanList names = {0};
   ClauseList clauses = {0};
+  bool is_ns = false;
   for (size_t at = first + 1; at < end; at++) {
     const MsToken *t = &tokens[at];
     if (t->kind == MS_T_Name && ms_span_is_text(fmt_token_text(source, t), "from") && at + 1 < ntokens &&
         tokens[at + 1].kind == MS_T_String) {
-      ImportClause clause = {.nnames = names.len, .path = fmt_token_text(source, &tokens[at + 1])};
+      ImportClause clause = {.nnames = names.len, .path = fmt_token_text(source, &tokens[at + 1]), .is_namespace = is_ns};
       clause.names = MS_ARENA_NEW_ARRAY(f->arena, MsSpan, clause.nnames);
       if (clause.nnames != 0) __builtin_memcpy(clause.names, names.ptr, clause.nnames * sizeof(MsSpan));
       clause_list_push(&clauses, clause);
       names.len = 0;
+      is_ns = false;
       at++;
+    } else if (t->kind == MS_T_Star && at + 2 < end && tokens[at + 1].kind == MS_T_Name &&
+               ms_span_is_text(fmt_token_text(source, &tokens[at + 1]), "as") && tokens[at + 2].kind == MS_T_Name) {
+      span_list_push(&names, ms_message_format(f->arena, "* as %S", fmt_token_text(source, &tokens[at + 2])));
+      is_ns = true;
+      at += 2;
     } else if (t->kind == MS_T_Name && at + 2 < end && tokens[at + 1].kind == MS_T_Name &&
                ms_span_is_text(fmt_token_text(source, &tokens[at + 1]), "as")) {
       span_list_push(&names, ms_message_format(f->arena, "%S as %S", fmt_token_text(source, t),
@@ -580,10 +613,13 @@ static ImportStatement fmt_read_import(Fmt *f, MsSpan source, const MsToken *tok
   return stmt;
 }
 
-static MergedImport *fmt_merged_for(MergedList *merged_buf, MsSpan path) {
-  for (size_t m = 0; m < merged_buf->len; m++)
-    if (ms_span_equal(merged_buf->ptr[m].path, path)) return &merged_buf->ptr[m];
-  merged_list_push(merged_buf, ((MergedImport){.path = path}));
+static MergedImport *fmt_merged_for(MergedList *merged_buf, MsSpan path, bool is_namespace, MsSpan ns_name) {
+  for (size_t m = 0; m < merged_buf->len; m++) {
+    MergedImport *cur = &merged_buf->ptr[m];
+    if (cur->is_namespace != is_namespace || !ms_span_equal(cur->path, path)) continue;
+    if (!is_namespace || (cur->names.len != 0 && ms_span_equal(cur->names.ptr[0], ns_name))) return cur;
+  }
+  merged_list_push(merged_buf, ((MergedImport){.path = path, .is_namespace = is_namespace}));
   return merged_list_last(merged_buf);
 }
 
@@ -592,7 +628,8 @@ static MsSpan fmt_render_run(Fmt *f, const ImportStatement *list, size_t from, s
   for (size_t s = from; s < to; s++)
     for (size_t c = 0; c < list[s].nclauses; c++) {
       const ImportClause *clause = &list[s].clauses[c];
-      MergedImport *target = fmt_merged_for(&merged_buf, clause->path);
+      const MsSpan ns_name = clause->is_namespace && clause->nnames != 0 ? clause->names[0] : (MsSpan){0};
+      MergedImport *target = fmt_merged_for(&merged_buf, clause->path, clause->is_namespace, ns_name);
       for (size_t n = 0; n < clause->nnames; n++) span_list_push(&target->names, clause->names[n]);
     }
   MergedImport *merged = merged_buf.ptr;
@@ -659,7 +696,8 @@ bool fmt_group_imports(Fmt *f, MsSpan source, const MsToken *tokens, size_t ntok
 }
 
 bool fmt_wrap_import(Fmt *f, const MsToken *parts, size_t nparts, MsSpan flat, MsSpan source, MsSpan *out) {
-  if (nparts < 2 || parts[0].kind != MS_T_Import || parts[1].kind == MS_T_LParen || fmt_chars(flat) <= FMT_WIDTH)
+  if (nparts < 2 || parts[0].kind != MS_T_Import || parts[1].kind == MS_T_LParen || parts[1].kind == MS_T_Star ||
+      fmt_chars(flat) <= FMT_WIDTH)
     return false;
   size_t path = 0;
   while (path < nparts && parts[path].kind != MS_T_String) path++;

@@ -5,14 +5,8 @@
 // (design/wiki/compiler/concat-chains-become-one-join.md).
 import (
 	count_inst_uses from "./ops.ms",
-	MIR_TY_INT,
-	MIR_TY_INT8,
-	MIR_TY_STRING,
-	MIR_TY_UINT64,
-	MOP_INT_TO_STR,
-	MOP_STR_CONCAT,
-	MOP_STR_JOIN,
-	MirFunc from "@mir/mir.ms",
+	MIR_TY_INT, MIR_TY_INT8, MIR_TY_STRING, MIR_TY_UINT64, MOP_INT_TO_STR,
+	MOP_STR_CONCAT, MOP_STR_JOIN, MirFunc from "@mir/mir.ms",
 )
 
 // The integer types a part may have: those that fit in signed Int64 for

@@ -7,17 +7,8 @@
 // Consumers replay a block's events with `step` and `back_step`; nothing here emits a
 // diagnostic or a drop.
 import (
-	EXIT_BLOCK,
-	Event,
-	FE_BIND,
-	FE_DEF,
-	FE_END,
-	FE_LOOK,
-	FE_MOVE,
-	FE_MUTATE,
-	FE_READ,
-	FE_SET,
-	Flow from "./flow.ms",
+	EXIT_BLOCK, Event, FE_BIND, FE_DEF, FE_END, FE_LOOK, FE_MOVE, FE_MUTATE, FE_READ,
+	FE_SET, Flow from "./flow.ms",
 	NO_PLACE from "./places.ms",
 )
 

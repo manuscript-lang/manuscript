@@ -1,12 +1,7 @@
 import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
-	OCC_IMPORT,
-	OCC_LOCAL,
-	OCC_PARAM,
-	OCC_TOP,
-	OCC_TYPE_PARAM,
-	import_names,
+	OCC_IMPORT, OCC_LOCAL, OCC_PARAM, OCC_TOP, OCC_TYPE_PARAM, import_names,
 	occurrences from "./occurrences.ms",
 	parse from "@syntax/parser.ms",
 )

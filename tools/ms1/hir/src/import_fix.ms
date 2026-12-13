@@ -4,13 +4,7 @@
 import (
 	lex from "@syntax/lexer.ms",
 	Span from "@syntax/span.ms",
-	TK_COMMA,
-	TK_IDENT,
-	TK_IMPORT,
-	TK_LPAREN,
-	TK_NEWLINE,
-	TK_RPAREN,
-	TK_STRING,
+	TK_COMMA, TK_IDENT, TK_IMPORT, TK_LPAREN, TK_NEWLINE, TK_RPAREN, TK_STRING,
 	TokenList from "@syntax/token.ms",
 )
 

@@ -7,6 +7,11 @@
 enum { OK_CASE = 0, ERR_CASE = 1 };
 
 bool fn_number_bits(MsSpan text, uint64_t *out) {
+  uint8_t byte_val = 0;
+  if (ms_decode_byte_literal(text, &byte_val)) {
+    *out = (uint64_t)byte_val;
+    return true;
+  }
   uint64_t radix = 10, val = 0;
   size_t at = 0;
   if (text.len > 2 && text.ptr[0] == '0' && (text.ptr[1] == 'x' || text.ptr[1] == 'b' || text.ptr[1] == 'o')) {
@@ -122,7 +127,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
 static MirValue lower_member(LowerFn *fn, const MsExpr *expr) {
   const bool taking = fn->taking_member == expr;
   const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
-  if (ref != NULL && ref->kind == MS_REF_CASE) return fn_name_ref(fn, expr, ref);
+  if (ref != NULL && (ref->kind == MS_REF_CASE || ms_ref_is_namespace_target(ref))) return fn_name_ref(fn, expr, ref);
   if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION)) return fn_bound_method(fn, expr, ref, expr);
   MsRef late = {0};
   if ((ref == NULL || ref->kind == MS_REF_NONE) && fn_late_field(fn, expr, &late)) ref = &late;
@@ -673,7 +678,7 @@ static MirValue expr_value(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   case MS_E_APPLY: {
     const MsRef *named = expr->kind == MS_E_APPLY && expr->u.apply.types.len != 0 ? ms_facts_ref(fn->facts, expr->id) : NULL;
     if (named != NULL && expr->u.apply.left->kind == MS_E_MEMBER &&
-        (named->kind == MS_REF_METHOD || named->kind == MS_REF_NATIVE || named->kind == MS_REF_OPERATION)) return fn_bound_method(fn, expr->u.apply.left, named, expr);
+        (named->kind == MS_REF_METHOD || (named->kind == MS_REF_NATIVE && named->owner != MS_TY_NONE) || named->kind == MS_REF_OPERATION)) return fn_bound_method(fn, expr->u.apply.left, named, expr);
     return named != NULL && named->kind == MS_REF_FUNCTION ? fn_function_value(fn, expr, named) : fn_index(fn, expr, want);
   }
   case MS_E_LAMBDA: return fn_lambda(fn, expr);
@@ -713,7 +718,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
   }
   const MsRef *ref = ms_facts_ref(fn->facts, expr->id);
   const bool place = (expr->kind == MS_E_NAME && ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM || ref->kind == MS_REF_CONSTANT)) ||
-                     (expr->kind == MS_E_MEMBER && (ref == NULL || (ref->kind != MS_REF_CASE && ref->kind != MS_REF_METHOD && ref->kind != MS_REF_NATIVE && ref->kind != MS_REF_OPERATION)));
+                     (expr->kind == MS_E_MEMBER && (ref == NULL || (ref->kind != MS_REF_CASE && ref->kind != MS_REF_METHOD && ref->kind != MS_REF_NATIVE && ref->kind != MS_REF_OPERATION && ref->kind != MS_REF_FUNCTION && ref->kind != MS_REF_TYPE)));
   if (!place) return value;
   if (!fn_val_drops(fn, value)) {
     if (expr->kind == MS_E_MEMBER && fn->moving_field == expr && fn_temp_closes(fn, ms_facts_type(fn->facts, expr->id))) {

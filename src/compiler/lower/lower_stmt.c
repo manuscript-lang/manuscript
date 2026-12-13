@@ -332,13 +332,16 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
 
 /* ---- `match` (absorbed from lower_match.c) ---- */
 
+/* `return value`, or the same for each arm of `return match ...`. */
+static bool lower_return_value(LowerFn *fn, const MsExpr *expr, MsPos pos);
+
 typedef struct Match {
   MirValue scrutinee;
   MsTy checked;
   MirTy ty;
   uint8_t kind;
   MirVar result;
-  bool has_result, borrows, joined, consumed, owned_resource, is_opt;
+  bool has_result, borrows, joined, consumed, owned_resource, is_opt, returns;
   MirBlock join;
   const MsRef *last_ref;
   MirValue addr; /* in a function that returns an address: where the subject lives, so a case field can be an address */
@@ -449,7 +452,9 @@ static bool lower_arm(LowerFn *fn, Match *m, const MsArm *arm) {
   }
   m->scrutinee = viewed;
   bool ok = fn_stmts(fn, arm->body);
-  if (!fn->terminated && arm->value != NULL) {
+  if (!fn->terminated && arm->value != NULL && m->returns) {
+    ok = ok && lower_return_value(fn, arm->value, arm->pos);
+  } else if (!fn->terminated && arm->value != NULL) {
     const MirValue val = fn_expr(fn, arm->value, m->borrows ? LW_BORROW : LW_MOVE);
     ok = ok && val != MIR_NONE;
     if (m->has_result && val != MIR_NONE) { if (!m->borrows) fn_disown_if_drop(fn, val); mir_b_def_var(&fn->b, m->result, val); }
@@ -501,13 +506,15 @@ MirValue fn_match(LowerFn *fn, const MsExpr *expr, LowerWant want) {
   if (alt_or_opt && subj->kind == MS_E_NAME && (fn_closing_move(fn, subj, m.scrutinee, &taken) || (m.consumed && fn_closing_take(fn, ms_facts_ref(fn->facts, subj->id), m.scrutinee, &taken)))) {
     m.scrutinee = taken; m.consumed = true;
   }
-  const bool literal = m.ty == MIR_INT || m.ty == MIR_BOOL || m.ty == MIR_STR;
+  const bool literal = m.ty == MIR_INT || m.ty == MIR_UINT8 || m.ty == MIR_BOOL || m.ty == MIR_STR;
   if (!alt_or_opt && m.kind != MK_IFACE && !literal) return fn_fail_val(fn, "`match` over this type is not lowered yet");
   const uint32_t narms = expr->u.match.arms.len;
   MirBlock *blocks = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirBlock, narms + 1);
   const MsTy result = ms_facts_type(fn->facts, expr->id);
   const MirTy rty = result == MS_TY_NONE ? MIR_VOID : fn_type(fn, result);
-  m.has_result = rty != MIR_VOID;
+  m.returns = fn->return_match == expr;
+  if (m.returns) fn->return_match = NULL;
+  m.has_result = rty != MIR_VOID && !m.returns;
   m.borrows = want == LW_BORROW && m.has_result && match_names_places(fn, expr);
   m.result = m.has_result ? mir_b_declare_var(&fn->b, rty, m.borrows ? MM_BORROW : MM_MOVE) : 0;
   m.join = mir_b_new_block(&fn->b);
@@ -568,24 +575,34 @@ static bool lower_block(LowerFn *fn, MsStmts stmts) {
 }
 
 static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
+  if (stmt->u.expr != NULL && stmt->u.expr->kind == MS_E_MATCH) {
+    fn->return_match = stmt->u.expr;
+    const MirValue done = fn_expr(fn, stmt->u.expr, LW_MOVE);
+    fn->return_match = NULL;
+    return done != MIR_NONE && !fn->failed;
+  }
+  return lower_return_value(fn, stmt->u.expr, stmt->pos);
+}
+
+static bool lower_return_value(LowerFn *fn, const MsExpr *expr, MsPos pos) {
   MirValue val = MIR_NONE;
   if (fn->place) {
     /* A part with no bytes (`Void`) has no address to give: the reader loads nothing from it. */
-    if (stmt->u.expr != NULL && fn_ty_data(fn, fn_node_ty(fn, stmt->u.expr->id))->kind == MK_VOID) val = fn_expr(fn, stmt->u.expr, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_ptr_null(&fn->b);
-    else if (stmt->u.expr == NULL || !fn_result_address(fn, stmt->u.expr, &val)) return fn_fail(fn, "a `&` result at %u:%u is not a part with an address", stmt->pos.line, stmt->pos.column);
+    if (expr != NULL && fn_ty_data(fn, fn_node_ty(fn, expr->id))->kind == MK_VOID) val = fn_expr(fn, expr, LW_BORROW) == MIR_NONE ? MIR_NONE : mir_b_ptr_null(&fn->b);
+    else if (expr == NULL || !fn_result_address(fn, expr, &val)) return fn_fail(fn, "a `&` result at %u:%u is not a part with an address", pos.line, pos.column);
     if (val == MIR_NONE) return false;
     fn_scope_unwind(fn, 0);
     mir_b_ret(&fn->b, val);
     fn->terminated = true;
     return !fn->failed;
   }
-  if (stmt->u.expr != NULL && fn_returns_view(fn) && fn_return_view(fn, stmt->u.expr, &val)) {
+  if (expr != NULL && fn_returns_view(fn) && fn_return_view(fn, expr, &val)) {
     if (fn->terminated || val == MIR_NONE) return !fn->failed;
     mir_b_disown(&fn->b, val);
-  } else if (stmt->u.expr != NULL) {
-    if (fn->returns_borrow) val = fn_expr(fn, stmt->u.expr, LW_BORROW);
+  } else if (expr != NULL) {
+    if (fn->returns_borrow) val = fn_expr(fn, expr, LW_BORROW);
     else if (fn->returns_view) {
-      const MsExpr *e = stmt->u.expr;
+      const MsExpr *e = expr;
       const bool p = e->kind == MS_E_NAME || e->kind == MS_E_MEMBER || e->kind == MS_E_INDEX;
       if (p && ms_facts_use(fn->facts, e->id) == MS_USE_MOVE && !fn_names_borrowed_place(fn, e)) val = fn_expr(fn, e, LW_MOVE);
       else {
@@ -595,15 +612,15 @@ static bool lower_return(LowerFn *fn, const MsStmt *stmt) {
                 : fn_val_drops(fn, val) ? fn_implicit_clone(fn, val, true) : val;
         }
       }
-    } else val = fn_expr(fn, stmt->u.expr, LW_MOVE);
+    } else val = fn_expr(fn, expr, LW_MOVE);
     if (fn->terminated) return !fn->failed;
     if (val == MIR_NONE) return false;
     mir_b_disown(&fn->b, val);
   }
   val = fn_result_wrap(fn, val);
   MirVar ret = 0;
-  const bool hands_on = stmt->u.expr != NULL && stmt->u.expr->kind == MS_E_NAME && val != MIR_NONE &&
-                        ms_facts_use(fn->facts, stmt->u.expr->id) == MS_USE_MOVE && fn_owned_local(fn, stmt->u.expr, &ret) && mir_b_use_var(&fn->b, ret) == val;
+  const bool hands_on = expr != NULL && expr->kind == MS_E_NAME && val != MIR_NONE &&
+                        ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE && fn_owned_local(fn, expr, &ret) && mir_b_use_var(&fn->b, ret) == val;
   if (hands_on) fn_scope_var_released(fn, ret, true);
   fn_scope_unwind(fn, 0);
   if (hands_on) fn_scope_var_released(fn, ret, false);

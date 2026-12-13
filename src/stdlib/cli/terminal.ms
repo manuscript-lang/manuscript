@@ -13,16 +13,12 @@ import (
 	Bytes from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	msstd_terminal_raw_mode,
-	msstd_terminal_raw_terminal_close,
-	msstd_terminal_raw_terminal_set_restore,
-	msstd_terminal_raw_terminal_share,
-	msstd_terminal_raw_terminal_size,
-	msstd_terminal_raw_terminal_write,
+	msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
+	msstd_terminal_raw_terminal_set_restore, msstd_terminal_raw_terminal_share,
+	msstd_terminal_raw_terminal_size, msstd_terminal_raw_terminal_write,
 	msstd_terminal_size from "@std/internal/abi/runtime.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
-	NativeRawTerminal,
-	msstd_terminal_capabilities,
+	NativeRawTerminal, msstd_terminal_capabilities,
 	msstd_terminal_raw_terminal_read_bytes from "@std/internal/runtime/io.ms",
 	esc from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
@@ -705,14 +701,14 @@ fn RawTerminal.show_cursor(visible Bool) Void! {
 
 // Erases the selected screen region without moving the cursor.
 fn RawTerminal.erase(region EraseRegion) Void! {
-	match region {
-		Screen => return self.write(f"{esc}[2J")
-		Line => return self.write(f"{esc}[2K")
-		LineEnd => return self.write(f"{esc}[K")
-		LineStart => return self.write(f"{esc}[1K")
-		ScreenEnd => return self.write(f"{esc}[J")
-		ScreenStart => return self.write(f"{esc}[1J")
-		Scrollback => return self.write(f"{esc}[3J")
+	return match region {
+		Screen => self.write(f"{esc}[2J")
+		Line => self.write(f"{esc}[2K")
+		LineEnd => self.write(f"{esc}[K")
+		LineStart => self.write(f"{esc}[1K")
+		ScreenEnd => self.write(f"{esc}[J")
+		ScreenStart => self.write(f"{esc}[1J")
+		Scrollback => self.write(f"{esc}[3J")
 	}
 }
 

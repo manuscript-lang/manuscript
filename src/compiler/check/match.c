@@ -54,10 +54,15 @@ static bool is_wildcard_name(const Body *body, const MsExpr *path) {
 }
 
 static bool qualifier_matches(Body *body, const MsExpr *left, MsTy matched) {
-  const bool applied = left->kind == MS_E_APPLY && left->u.apply.left->kind == MS_E_NAME && left->u.apply.types.len != 0;
+  const bool applied = left->kind == MS_E_APPLY && (left->u.apply.left->kind == MS_E_NAME || left->u.apply.left->kind == MS_E_MEMBER) &&
+                       left->u.apply.types.len != 0;
   const MsExpr *named = applied ? left->u.apply.left : left;
-  if (named->kind != MS_E_NAME) return true;
-  const MsSymbol *sym = body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
+  const MsSymbol *sym = NULL;
+  if (named->kind == MS_E_NAME) {
+    sym = body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
+  } else if (named->kind == MS_E_MEMBER) {
+    if (!body_find_namespace_member(body, named->u.member.left, named->u.member.name, named->pos, false, &sym)) return true;
+  } else return true;
   if (sym == NULL || sym->kind != MS_SYMBOL_TYPE || sym->ty == MS_TY_NONE) return false;
   body_set_ref(body, named->id, body_symbol_ref(body, sym));
   MsTyTable *types = &body->program->types;
@@ -147,7 +152,18 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
 static MsName literal_key(Body *body, const MsExpr *path) {
   MsNames *names = body->program->names;
   if (path == NULL) return MS_NAME_EMPTY;
-  if (path->kind == MS_E_NUMBER) return path->u.sym;
+  if (path->kind == MS_E_NUMBER) {
+    uint8_t byte_val = 0;
+    if (ms_decode_byte_literal(ms_names_span(names, path->u.sym), &byte_val)) {
+      char buf[4];
+      size_t n = 0;
+      if (byte_val >= 100) buf[n++] = (char)('0' + byte_val / 100);
+      if (byte_val >= 10) buf[n++] = (char)('0' + (byte_val / 10) % 10);
+      buf[n++] = (char)('0' + byte_val % 10);
+      return ms_names_intern(names, (MsSpan){(const uint8_t *)buf, n});
+    }
+    return path->u.sym;
+  }
   if (path->kind == MS_E_BOOL) return ms_names_intern(names, ms_span_of_text(path->u.flag ? "true" : "false"));
   if (path->kind == MS_E_TEXT && path->u.text.len == 1 && path->u.text.ptr[0].expr == NULL) {
     MsStrBuild key = ms_strbuild_new();
@@ -314,8 +330,8 @@ static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
   const MsTyKind kind = (MsTyKind)ms_ty_kind(types, ty);
   const bool bad = ty != MS_TY_NONE && !ms_ty_has_variable(types, ty) && !ms_ty_is(types, ty, MS_BUILTIN_Never) &&
                    kind != MS_TY_ALTERNATIVE && kind != MS_TY_CONTRACT && kind != MS_TY_INVALID &&
-                   !ms_ty_is(types, ty, MS_BUILTIN_Int) && !ms_ty_is(types, ty, MS_BUILTIN_String) &&
-                   !ms_ty_is(types, ty, MS_BUILTIN_Bool);
+                   !ms_ty_is(types, ty, MS_BUILTIN_Int) && !ms_ty_is(types, ty, MS_BUILTIN_UInt8) &&
+                   !ms_ty_is(types, ty, MS_BUILTIN_String) && !ms_ty_is(types, ty, MS_BUILTIN_Bool);
   if (body->quiet || !bad) return false;
   ms_check_reportf(body->program, body->module, expr->pos, MS_CHECK_TYPE,
                    "match requires an alternative, contract view, Int, String or Bool, found %T; match on a type with cases, or use if/else", ty);
@@ -383,6 +399,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
       .match = expr, .scrutinee = scrutinee, .discarded = body->statement_match == expr,
       .contract = ms_ty_kind(types, scrutinee) == MS_TY_CONTRACT,
       .literal = scrutinee != MS_TY_NONE && (ms_ty_is(types, scrutinee, MS_BUILTIN_Int) ||
+                                             ms_ty_is(types, scrutinee, MS_BUILTIN_UInt8) ||
                                              ms_ty_is(types, scrutinee, MS_BUILTIN_String) ||
                                              ms_ty_is(types, scrutinee, MS_BUILTIN_Bool)),
       .case_count = def == NULL ? 0 : (uint32_t)def->cases.len,

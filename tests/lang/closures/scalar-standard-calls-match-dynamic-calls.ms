@@ -2,15 +2,7 @@
 // conform: phase=test,parse
 // conform: origin=tests/e2e/testdata/accept/scalar-standard-calls-match-dynamic-calls.ms
 import (
-	atan2,
-	ceil,
-	floor,
-	max,
-	min,
-	pow,
-	remainder,
-	round,
-	sqrt,
+	atan2, ceil, floor, max, min, pow, remainder, round, sqrt,
 	truncate from "@std/math/math.ms",
 	expect_true from "@std/test/test.ms",
 )

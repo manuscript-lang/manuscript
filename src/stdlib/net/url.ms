@@ -153,7 +153,7 @@ export fn decode_component(text &String) String! {
 		low := hex_value(data.get(i + 2).to_int())
 		if high < 0 or low < 0 { return invalid_data() }
 
-		out.append((high * 16 + low).to_uint8() or 0)
+		out.append((high * 16 + low).to_uint8_wrapping())
 		i += 3
 	}
 

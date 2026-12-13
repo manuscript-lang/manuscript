@@ -11,22 +11,8 @@ import (
 	JsonValue, stringify from "@std/data/json.ms",
 	create_directory from "@std/os/fs.ms",
 
-	capture,
-	env,
-	exists,
-	finish,
-	jbool,
-	jint,
-	jlist,
-	jobject,
-	jstr,
-	left,
-	ms_binary,
-	must,
-	output_of,
-	right,
-	run_in,
-	write_text from "./lib.ms",
+	capture, env, exists, finish, jbool, jint, jlist, jobject, jstr, left, ms_binary,
+	must, output_of, right, run_in, write_text from "./lib.ms",
 )
 
 DATA := "bench/perf/json/data"

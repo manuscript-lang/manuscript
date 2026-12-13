@@ -3,10 +3,7 @@
 import (
 	JsonValue, parse from "@std/data/json.ms",
 	GlobOptions, access, glob from "@std/os/fs.ms",
-	expect_close,
-	expect_equal,
-	expect_false,
-	expect_true,
+	expect_close, expect_equal, expect_false, expect_true,
 	fail from "@std/test/test.ms",
 
 	count_text from "./core/codetokens.ms",

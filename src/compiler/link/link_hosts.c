@@ -425,20 +425,20 @@ void link_host_advice(bool musl, MsStrBuild *out) {
 
 #else
 
+#include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/chars.h"
 #include "base/intern.h"
 #include "base/process.h"
-#include "compiler/llvm/llvm_inproc.h"
 
 #if defined(__aarch64__)
 #define LOADER_NAME "ld-linux-aarch64.so.1"
 #define LOADER_PATH "/lib/ld-linux-aarch64.so.1"
-#define STUB_TRIPLE "aarch64-unknown-linux-gnu"
+#define ELF_MACHINE 183u /* EM_AARCH64 */
 #else
 #define LOADER_NAME "ld-linux-x86-64.so.2"
 #define LOADER_PATH "/lib64/ld-linux-x86-64.so.2"
-#define STUB_TRIPLE "x86_64-unknown-linux-gnu"
+#define ELF_MACHINE 62u /* EM_X86_64 */
 #endif
 
 static const char *const glibc_libraries[] = {"libpthread.so.0", "libc.so.6", "libm.so.6", "libdl.so.2",
@@ -504,24 +504,129 @@ static MsString path_in(MsSpan directory, MsSpan name, const char *suffix) {
   return ms_strbuild_finish(&path);
 }
 
-static void append_definition(MsStrBuild *ir, const GlibcExport *entry) {
-  if (entry->data) {
-    ms_strbuild_append_text(ir, "@\"");
-    ms_strbuild_append(ir, entry->name);
-    ms_strbuild_append_text(ir, entry->alias_of.len != 0 ? "\" = alias [" : "\" = global [");
-    ms_strbuild_append_u64(ir, entry->size == 0 ? 1 : entry->size);
-    if (entry->alias_of.len != 0) {
-      ms_strbuild_append_text(ir, " x i8], ptr @\"");
-      ms_strbuild_append(ir, entry->alias_of);
-      ms_strbuild_append_text(ir, "\"\n");
-    } else {
-      ms_strbuild_append_text(ir, " x i8] zeroinitializer, align 8\n");
-    }
-    return;
+static void elf_u16(MsStrBuild *out, uint16_t v) {
+  const uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)};
+  ms_strbuild_append(out, ms_span_of(b, 2));
+}
+static void elf_u32(MsStrBuild *out, uint32_t v) {
+  const uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
+  ms_strbuild_append(out, ms_span_of(b, 4));
+}
+static void elf_u64(MsStrBuild *out, uint64_t v) {
+  elf_u32(out, (uint32_t)v);
+  elf_u32(out, (uint32_t)(v >> 32));
+}
+static void elf_pad8(MsStrBuild *out) {
+  static const uint8_t zeros[8] = {0};
+  const size_t rem = ms_strbuild_length(out) & 7u;
+  if (rem != 0) ms_strbuild_append(out, ms_span_of(zeros, 8u - rem));
+}
+static void elf_shdr(MsStrBuild *out, uint32_t name, uint32_t type, uint64_t flags, uint64_t off, uint64_t size,
+                     uint32_t link, uint32_t info, uint64_t align, uint64_t entsize) {
+  elf_u32(out, name);
+  elf_u32(out, type);
+  elf_u64(out, flags);
+  elf_u64(out, 0); /* sh_addr */
+  elf_u64(out, off);
+  elf_u64(out, size);
+  elf_u32(out, link);
+  elf_u32(out, info);
+  elf_u64(out, align);
+  elf_u64(out, entsize);
+}
+static void elf_sym(MsStrBuild *out, uint32_t name, uint8_t info, uint16_t shndx, uint64_t value, uint64_t size) {
+  elf_u32(out, name);
+  ms_strbuild_append_byte(out, info);
+  ms_strbuild_append_byte(out, 0); /* STV_DEFAULT */
+  elf_u16(out, shndx);
+  elf_u64(out, value);
+  elf_u64(out, size);
+}
+
+/* Emits a minimal ELF64 relocatable object defining the stub symbols of `soname` for `lld -shared`. */
+static void build_stub_elf64(const GlibcExportList *all, MsSpan soname, MsStrBuild *out) {
+  static const uint8_t SHSTRTAB[] = "\0.text\0.bss\0.symtab\0.strtab\0.shstrtab";
+#if defined(__aarch64__)
+  static const uint8_t TEXT[4] = {0xc0, 0x03, 0x5f, 0xd6}; /* ret */
+#else
+  static const uint8_t TEXT[4] = {0xc3, 0x90, 0x90, 0x90}; /* ret; nop*3 */
+#endif
+  MsStrBuild strtab = ms_strbuild_new(), symtab = ms_strbuild_new();
+  ms_strbuild_append_byte(&strtab, 0);
+  elf_sym(&symtab, 0, 0, 0, 0, 0); /* STN_UNDEF */
+  uint64_t *offsets = ms_alloc_zeroed((all->len + 1) * sizeof *offsets);
+  uint64_t bss_size = 0;
+  for (size_t i = 0; i < all->len; i++) {
+    const GlibcExport *e = &all->ptr[i];
+    if (!ms_span_equal(e->soname, soname) || !e->data || e->alias_of.len != 0) continue;
+    bss_size = (bss_size + 7u) & ~UINT64_C(7);
+    offsets[i] = bss_size;
+    bss_size += e->size == 0 ? 1u : e->size;
   }
-  ms_strbuild_append_text(ir, "define void @\"");
-  ms_strbuild_append(ir, entry->name);
-  ms_strbuild_append_text(ir, "\"() {\n  ret void\n}\n");
+  for (size_t i = 0; i < all->len; i++) {
+    const GlibcExport *e = &all->ptr[i];
+    if (!ms_span_equal(e->soname, soname)) continue;
+    const uint32_t name_off = (uint32_t)ms_strbuild_length(&strtab);
+    ms_strbuild_append(&strtab, e->name);
+    ms_strbuild_append_byte(&strtab, 0);
+    if (!e->data) {
+      elf_sym(&symtab, name_off, (1u << 4) | 2u /* STB_GLOBAL|STT_FUNC */, 1, 0, sizeof TEXT);
+      continue;
+    }
+    uint64_t val = offsets[i];
+    if (e->alias_of.len != 0) {
+      for (size_t j = 0; j < all->len; j++) {
+        if (ms_span_equal(all->ptr[j].soname, soname) && all->ptr[j].data &&
+            ms_span_equal(all->ptr[j].name, e->alias_of)) {
+          val = offsets[j];
+          break;
+        }
+      }
+    }
+    elf_sym(&symtab, name_off, (1u << 4) | 1u /* STB_GLOBAL|STT_OBJECT */, 2, val, e->size == 0 ? 1u : e->size);
+  }
+  ms_free(offsets);
+
+  const uint64_t text_off = 64;
+  const uint64_t sym_off = 72;
+  const uint64_t sym_size = ms_strbuild_length(&symtab);
+  const uint64_t str_off = sym_off + sym_size;
+  const uint64_t str_size = ms_strbuild_length(&strtab);
+  const uint64_t shstr_off = str_off + str_size;
+  const uint64_t shstr_size = sizeof SHSTRTAB;
+  const uint64_t shoff = (shstr_off + shstr_size + 7u) & ~UINT64_C(7);
+
+  static const uint8_t IDENT[16] = {0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  ms_strbuild_append(out, ms_span_of(IDENT, sizeof IDENT));
+  elf_u16(out, 1);           /* ET_REL */
+  elf_u16(out, ELF_MACHINE); /* e_machine */
+  elf_u32(out, 1);           /* EV_CURRENT */
+  elf_u64(out, 0);           /* e_entry */
+  elf_u64(out, 0);           /* e_phoff */
+  elf_u64(out, shoff);       /* e_shoff */
+  elf_u32(out, 0);           /* e_flags */
+  elf_u16(out, 64);          /* e_ehsize */
+  elf_u16(out, 0);           /* e_phentsize */
+  elf_u16(out, 0);           /* e_phnum */
+  elf_u16(out, 64);          /* e_shentsize */
+  elf_u16(out, 6);           /* e_shnum */
+  elf_u16(out, 5);           /* e_shstrndx */
+
+  ms_strbuild_append(out, ms_span_of(TEXT, sizeof TEXT));
+  elf_pad8(out);
+  ms_strbuild_append(out, ms_strbuild_span(&symtab));
+  ms_strbuild_append(out, ms_strbuild_span(&strtab));
+  ms_strbuild_append(out, ms_span_of(SHSTRTAB, sizeof SHSTRTAB));
+  elf_pad8(out);
+
+  elf_shdr(out, 0, 0, 0, 0, 0, 0, 0, 0, 0);                                      /* 0: SHT_NULL */
+  elf_shdr(out, 1, 1 /* PROGBITS */, 6 /* ALLOC|EXEC */, text_off, 4, 0, 0, 4, 0); /* 1: .text */
+  elf_shdr(out, 7, 8 /* NOBITS */, 3 /* ALLOC|WRITE */, text_off + 4, bss_size, 0, 0, 8, 0); /* 2: .bss */
+  elf_shdr(out, 12, 2 /* SYMTAB */, 0, sym_off, sym_size, 4, 1, 8, 24);           /* 3: .symtab */
+  elf_shdr(out, 20, 3 /* STRTAB */, 0, str_off, str_size, 0, 0, 1, 0);            /* 4: .strtab */
+  elf_shdr(out, 28, 3 /* STRTAB */, 0, shstr_off, shstr_size, 0, 0, 1, 0);        /* 5: .shstrtab */
+  ms_strbuild_free(&symtab);
+  ms_strbuild_free(&strtab);
 }
 
 static void append_script(MsStrBuild *script, const GlibcExportList *all, MsSpan soname) {
@@ -553,25 +658,17 @@ static bool build_stub(const LinkOptions *options, MsSpan stage, const GlibcExpo
   StubFiles files = {
       .object = path_in(stage, soname, ".o"), .script = path_in(stage, soname, ".map"),
       .log = path_in(stage, soname, ".log"), .library = path_in(stage, soname, "")};
-  MsStrBuild ir = ms_strbuild_new();
+  MsStrBuild object = ms_strbuild_new();
   MsStrBuild script = ms_strbuild_new();
-  for (size_t index = 0; index < all->len; index++) {
-    if (ms_span_equal(all->ptr[index].soname, soname)) {
-      append_definition(&ir, &all->ptr[index]);
-    }
-  }
+  build_stub_elf64(all, soname, &object);
   append_script(&script, all, soname);
-  const LlvmSettings settings = {.library = options->llvm, .triple = ms_span_of_text(STUB_TRIPLE), .codegen_level = 2};
-  LlvmBuffer object = {0};
-  bool ok = ms_file_write(ms_string_span(&files.script), ms_strbuild_span(&script));
+  bool ok = ms_file_write(ms_string_span(&files.script), ms_strbuild_span(&script)) &&
+            ms_file_write(ms_string_span(&files.object), ms_strbuild_span(&object));
   if (!ok) {
     ms_strbuild_append_text(why, "cannot write the glibc stub of ");
     ms_strbuild_append(why, soname);
   }
-  ok = ok && llvm_compile(&settings, ms_strbuild_span(&ir), &object, why) &&
-       ms_file_write(ms_string_span(&files.object), ms_span_of((const uint8_t *)object.data, object.size));
-  llvm_buffer_free(&object);
-  ms_strbuild_free(&ir);
+  ms_strbuild_free(&object);
   ms_strbuild_free(&script);
   if (ok) {
     MsSpan lld[] = {options->lld, ms_span_of_text("-flavor"), ms_span_of_text("gnu"), ms_span_of_text("-shared"),

@@ -12,14 +12,7 @@ import (
 	CopyOptions, copy, create_directory, temporary, write_file from "@std/os/fs.ms",
 	args from "@std/os/process.ms",
 
-	absolute,
-	build_go,
-	build_ms,
-	build_rust,
-	env,
-	fail,
-	finish,
-	repeats,
+	absolute, build_go, build_ms, build_rust, env, fail, finish, repeats,
 	sample from "./lib.ms",
 	summarize from "./programs_table.ms",
 )

@@ -30,9 +30,9 @@ enum Choice {
 }
 
 fn number(choice Choice) Int {
-    match choice {
-        Empty => return 0
-        Number(value) => return value
+    return match choice {
+        Empty => 0
+        Number(value) => value
     }
 }
 

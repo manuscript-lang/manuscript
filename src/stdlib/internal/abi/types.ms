@@ -76,6 +76,11 @@ export ZLIB_PUSH := 0
 export ZLIB_SYNC := 1
 export ZLIB_FINISH := 2
 
+// OpenSSL's BIGNUM and BN_CTX.
+export extern type Bignum
+
+export extern type BnCtx
+
 export type MsH2Event {
 	kind, stream_id, end_stream, oversized, error_code Int
 }
@@ -134,7 +139,5 @@ export type MsCertInfo {
 }
 
 export extern type H2Session
-
-export extern type NativeUrl
 
 export extern type RegexScratch

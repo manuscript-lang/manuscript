@@ -58,10 +58,10 @@ A `match` on an `Int`, `String`, or `Bool` takes literal arms: number literals (
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 fn name(count Int) String {
-    match count {
-        0 => return "none"
-        1 => return "one"
-        _ => return "many"
+    return match count {
+        0 => "none"
+        1 => "one"
+        _ => "many"
     }
 }
 ```

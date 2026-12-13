@@ -9,9 +9,8 @@ import (
 	Map from "@std/collections/map.ms",
 	BigInt from "@std/math/math.ms",
 
-	MsBuf from "@std/internal/abi/types.ms",
+	Bignum, BnCtx, MsBuf from "@std/internal/abi/types.ms",
 	NativeRawTerminal, NativeTerminalSize from "@std/internal/runtime/io.ms",
-	Bignum, BnCtx from "@std/internal/runtime/math.ms",
 )
 
 // The entry slots a map has, live or removed: the range `msrt_map_key_at` and
@@ -52,6 +51,10 @@ export extern fn msrt_list_set[T](var list &List[T], index UInt, move value T) V
 // Reads the lanes of a vector from the elements of `list` at `index`; the compiler
 // checks the range first.
 export extern fn msrt_list_load[T, N](list List[T], index UInt) Simd[T, N]
+
+// Reads the lanes of a vector from the bytes at `index`; the compiler checks the range
+// first.
+export extern fn msrt_bytes_load[N](bytes Bytes, index UInt) Simd[UInt8, N]
 
 // Writes the lanes of a vector over the elements of `list` at `index`; the compiler
 // checks the range first.
@@ -530,6 +533,10 @@ export extern fn msrt_io_write_bytes_stdout(data Bytes) Void
 export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 
 export extern fn msrt_ucd_bytes() Bytes
+
+export extern fn msrt_html_entities_bytes() Bytes
+
+export extern fn msrt_ucd_props_bytes() Bytes
 
 // `text` without leading (`at_start`) and trailing (`at_end`) white space, borrowed from `text`.
 export extern fn msrt_string_trim_by(hold text String, at_start, at_end Bool) &String

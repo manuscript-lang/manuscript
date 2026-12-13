@@ -3,23 +3,13 @@
 import (
 	pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
-	CpuInfo,
-	MemoryUsage,
-	NetworkInterface,
-	RuntimeCounts,
+	CpuInfo, MemoryUsage, NetworkInterface, RuntimeCounts,
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
-	ms_alloc_counts,
-	ms_core_operations,
-	ms_host_cpu_count,
-	ms_host_metrics,
-	ms_host_resident_memory,
-	ms_host_uname,
-	ms_process_heap_stats,
-	ms_system_constant,
-	ms_system_cpu_rows,
-	msstd_sys_platform_bits,
+	ms_alloc_counts, ms_core_operations, ms_host_cpu_count, ms_host_metrics,
+	ms_host_resident_memory, ms_host_uname, ms_process_heap_stats, ms_system_constant,
+	ms_system_cpu_rows, msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
 	MsHostMetrics from "@std/internal/abi/types.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
@@ -56,10 +46,10 @@ export fn msstd_system_cpus() List[CpuInfo]! {
 	rows := ms_system_cpu_rows()?
 	out := rows.map(
 		row => CpuInfo(
-			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64() or 0,
-			user: row.user.to_uint64() or 0, nice: row.nice.to_uint64() or 0,
-			system: row.system.to_uint64() or 0, idle: row.idle.to_uint64() or 0,
-			irq: row.irq.to_uint64() or 0
+			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64_wrapping(),
+			user: row.user.to_uint64_wrapping(), nice: row.nice.to_uint64_wrapping(),
+			system: row.system.to_uint64_wrapping(),
+			idle: row.idle.to_uint64_wrapping(), irq: row.irq.to_uint64_wrapping()
 		)
 	)
 	return ok(out)
@@ -76,23 +66,11 @@ export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 		out.append(NetworkInterface(
 			name: row.name.clone(), address: row.address.clone(),
 			netmask: row.netmask.clone(), family: family, mac: row.mac.clone(),
-			internal: row.internal, scope_id: row.scope_id.to_uint64() or 0
+			internal: row.internal, scope_id: row.scope_id.to_uint64_wrapping()
 		))
 	}
 
-	var i UInt = 1
-
-	while i < out.length() {
-		var j = i
-
-		while j > 0 and out[j - 1].scope_id > out[j].scope_id {
-			out.swap(j - 1, j)
-			j -= 1
-		}
-
-		i += 1
-	}
-
+	out.sort((a, b) => a.scope_id.compare(b.scope_id))
 	return ok(out)
 }
 
@@ -100,26 +78,30 @@ export fn msstd_system_os() Int {
 	return msstd_sys_platform_bits() & 3
 }
 
-export fn msstd_system_endianness() String {
-	if (msstd_sys_platform_bits() & 8) != 0 { return "BE" }
-	return "LE"
+export fn msstd_system_is_big_endian() Bool {
+	return (msstd_sys_platform_bits() & 8) != 0
+}
+
+export fn msstd_system_is_windows() Bool {
+	return msstd_system_os() == 2
 }
 
 export fn msstd_system_end_of_line() String {
-	if msstd_system_os() == 2 { return "\r\n" }
+	if msstd_system_is_windows() { return "\r\n" }
 	return "\n"
 }
 
 export fn msstd_system_dev_null() String {
-	if msstd_system_os() == 2 { return "\\\\.\\nul" }
+	if msstd_system_is_windows() { return "\\\\.\\nul" }
 	return "/dev/null"
 }
 
 fn os_name_of(code Int) String {
-	if code == 2 { return "windows" }
-	if code == 1 { return "darwin" }
-
-	return "linux"
+	return match code {
+		2 => "windows"
+		1 => "darwin"
+		_ => "linux"
+	}
 }
 
 export fn msstd_system_info() SystemInfo {

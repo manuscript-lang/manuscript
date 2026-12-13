@@ -7,13 +7,7 @@
 import (
 	args from "@std/os/process.ms",
 
-	finish,
-	left,
-	ms_binary,
-	read_stdin,
-	repeats,
-	right,
-	stdlib_bench,
+	finish, left, ms_binary, read_stdin, repeats, right, stdlib_bench,
 	usage from "./lib.ms",
 	Stats, case_labels, read_cases from "./stdlib_results.ms",
 )

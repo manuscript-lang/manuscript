@@ -176,7 +176,7 @@ static void take_entry(void *arg) {
                                true)) {
       ms_bytes_free(&batch[i].first);
       if (batch[i].h2_session != NULL) ms_h2_session_free(batch[i].h2_session);
-      msstd_net_connection_close(batch[i].net_conn);
+      msstd_net_handle_close(batch[i].net_conn);
       msrt_obj_drop(batch[i].net_conn);
     }
   }
@@ -191,7 +191,7 @@ static void take_mail(MsMail *m) {
   TakeReq *r = ms_alloc(sizeof *r);
   r->from = m->p;
   r->to = (ServeIdle *)(uintptr_t)(const void *)m->q;
-  ms_free(m);
+  ms_mail_free(m);
   if (ms_task_spawn(take_entry, r, MS_SPAWN_DETACHED, 0) == 0) {
     atomic_store(&r->from->taking, false);
     idle_release(r->from);
@@ -225,7 +225,7 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
     atomic_store(&h->taking, true);
     atomic_fetch_add(&h->refs, 1);
     atomic_fetch_add(&peer->refs, 1);
-    MsMail *m = ms_alloc_zeroed(sizeof *m);
+    MsMail *m = ms_mail_alloc();
     m->kind = MS_MAIL_IDLE;
     m->from = MS_NO_ISOLATE;
     m->p = h;
@@ -234,7 +234,7 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
       asked = asked || atomic_load(&h->found_last);
       continue;
     }
-    ms_free(m);
+    ms_mail_free(m);
     atomic_store(&h->taking, false);
     idle_release(h);
     idle_release(peer);
@@ -315,7 +315,7 @@ static uint8_t ms_serve_rt_conn_idle_unlist(void *p) {
 // Closes the connection unless an idle sweep already took it; true when it closed.
 static bool close_untaken(ServeRtConn *c) {
   if (ms_serve_rt_conn_idle_unlist(c) != 0 || c->net_conn == NULL) return false;
-  msstd_net_connection_close(c->net_conn);
+  msstd_net_handle_close(c->net_conn);
   return true;
 }
 static void conn_task(void *arg) {
@@ -366,7 +366,7 @@ static bool worker_adopt_internal(ServeWorker *w, MsObj *net_conn, bool h2, MsBy
 }
 static void serving_drop(MsObj *o) {
   ServeServing *s = (ServeServing *)(void *)o;
-  msstd_net_listener_close(s->listener);
+  msstd_net_handle_close(s->listener);
   s->listener->drop(s->listener);
   shared_release(s->shared);
   ms_free(s);
@@ -448,7 +448,7 @@ uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres,
   ServeServing *sv = ms_alloc_zeroed(sizeof *sv);
   sv->header.drop = serving_drop;
   sv->shared = sh;
-  sv->listener = msstd_net_listener_share(l);
+  sv->listener = msstd_net_handle_alias(l);
   *out = &sv->header;
   return MS_STATUS_OK;
 }
@@ -495,12 +495,12 @@ void msstd_serve_rt_worker_adopt(const MsObj *w_o, const MsObj *a_o) {
     return;
   }
   if (!worker_adopt_internal(w, nc, false, (MsBytes){0}, NULL, false)) {
-    msstd_net_connection_close(nc);
+    msstd_net_handle_close(nc);
     msrt_obj_drop(nc);
   }
 }
 void msstd_serve_rt_release(const MsObj *o) {
-  msstd_net_listener_close(((const ServeServing *)(const void *)o)->listener);
+  msstd_net_handle_close(((const ServeServing *)(const void *)o)->listener);
 }
 
 int64_t ms_serve_rt_conn_get(const void *p, int64_t which) {
@@ -635,7 +635,7 @@ static void conn_shutdown_write(void *p) {
 }
 static void conn_close(void *p) {
   ServeRtConn *c = p;
-  if (c->net_conn != NULL) msstd_net_connection_close(c->net_conn);
+  if (c->net_conn != NULL) msstd_net_handle_close(c->net_conn);
 }
 void ms_serve_rt_conn_end(void *p, uint8_t close) {
   if (close)
@@ -648,7 +648,7 @@ MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   MsObj *sock = c->net_conn;
   c->net_conn = NULL;
   if (c->hijacked != NULL) msrt_obj_drop(c->hijacked);
-  c->hijacked = msstd_net_connection_alias(sock);
+  c->hijacked = msstd_net_handle_alias(sock);
   ms_task_limit_current_at(MS_NO_DEADLINE);
   return sock;
 }

@@ -55,7 +55,7 @@ fn append_labels(var out &BytesBuilder, raw &Bytes, length UInt) Bool {
 		label := end - start
 		if label == 0 or label > DNS_LABEL_LIMIT { return false }
 
-		out.append(label.to_uint8() or 0)
+		out.append(label.to_uint8_wrapping())
 		out.append_bytes(raw.view(start, end))
 		start = end + 1
 	}

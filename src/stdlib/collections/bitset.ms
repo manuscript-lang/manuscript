@@ -4,6 +4,9 @@ import (
 	signed from "@std/internal/runtime/count.ms",
 )
 
+// Words handled per vector step.
+WIDE UInt := 4
+
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
 Indexes must be 0 through 1073741823 (a 128 MiB bitmap); other indexes are rejected by `add` with `EINVAL`, so the set never grows without bound by accident.
@@ -55,7 +58,22 @@ fn BitSet.length() UInt {
 
 // Reports whether the set has no members.
 fn BitSet.is_empty() Bool {
-	return not self.words.any(word => word != 0)
+	var word UInt = 0
+
+	while word + WIDE <= self.words.length() {
+		lanes Simd[Int, 4] := self.words.load(word)
+		if lanes.any() { return false }
+
+		word += WIDE
+	}
+
+	while word < self.words.length() {
+		if self.words[word] != 0 { return false }
+
+		word += 1
+	}
+
+	return true
 }
 
 // Removes every member and releases the bitmap.
@@ -101,29 +119,42 @@ fn BitSet.values() List[UInt] {
 
 // Returns a new set of the members of either set.
 fn BitSet.union(other &BitSet) BitSet {
-	return combine(self, other, 0)
+	return combine(self, other, Merge.Union)
 }
 
 // Returns a new set of the members of both sets.
 fn BitSet.intersection(other &BitSet) BitSet {
-	return combine(self, other, 1)
+	return combine(self, other, Merge.Intersection)
 }
 
 // Returns a new set of the members of this set that are not in `other`.
 fn BitSet.difference(other &BitSet) BitSet {
-	return combine(self, other, 2)
+	return combine(self, other, Merge.Difference)
 }
 
 // Returns a new set of the members of exactly one of the sets.
 fn BitSet.symmetric_difference(other &BitSet) BitSet {
-	return combine(self, other, 3)
+	return combine(self, other, Merge.SymmetricDifference)
 }
 
 // Reports whether every member of this set is in `other`.
 fn BitSet.is_subset_of(other &BitSet) Bool {
-	for word in 0..self.words.length() {
+	shared := self.words.length().min(other.words.length())
+	var word UInt = 0
+
+	while word + WIDE <= shared {
+		left Simd[Int, 4] := self.words.load(word)
+		right Simd[Int, 4] := other.words.load(word)
+		if (left & ~right).any() { return false }
+
+		word += WIDE
+	}
+
+	while word < self.words.length() {
 		right := other.words.get_or(word, 0)
 		if (self.words[word] & (~right)) != 0 { return false }
+
+		word += 1
 	}
 
 	return true
@@ -132,9 +163,22 @@ fn BitSet.is_subset_of(other &BitSet) Bool {
 // Reports whether the sets share no member.
 fn BitSet.is_disjoint_from(other &BitSet) Bool {
 	count := self.words.length().min(other.words.length())
-	for word in 0..count {
-		if (self.words[word] & other.words[word]) != 0 { return false }
+	var word UInt = 0
+
+	while word + WIDE <= count {
+		left Simd[Int, 4] := self.words.load(word)
+		right Simd[Int, 4] := other.words.load(word)
+		if (left & right).any() { return false }
+
+		word += WIDE
 	}
+
+	while word < count {
+		if (self.words[word] & other.words[word]) != 0 { return false }
+
+		word += 1
+	}
+
 	return true
 }
 
@@ -145,33 +189,41 @@ fn trim(var set &BitSet) Void {
 	}
 }
 
-// Merges words pairwise. `mode` 0 is union, 1 intersection, 2 difference and 3
-// symmetric difference.
-fn combine(first, second &BitSet, mode Int) BitSet {
-	// Words past the shorter operand are zero in an intersection; past the first set's
-	// end, zero in a difference.
-	var count = first.words.length().max(second.words.length())
-	if mode == 1 {
-		count = first.words.length().min(second.words.length())
-	}
-	if mode == 2 { count = first.words.length() }
+enum Merge {
+	Union
+	Intersection
+	Difference
+	SymmetricDifference
+}
 
+// Words past the shorter operand are zero in an intersection; past the first set's
+// end, zero in a difference.
+fn merged_length(first, second &BitSet, mode Merge) UInt {
+	return match mode {
+		Intersection => first.words.length().min(second.words.length())
+		Difference => first.words.length()
+		_ => first.words.length().max(second.words.length())
+	}
+}
+
+fn merge_word(mode Merge, left, right Int) Int {
+	return match mode {
+		Union => left | right
+		Intersection => left & right
+		Difference => left & (~right)
+		SymmetricDifference => left ^ right
+	}
+}
+
+// Merges words pairwise.
+fn combine(first, second &BitSet, mode Merge) BitSet {
+	count := merged_length(first, second, mode)
 	var out = List[Int](reserve: count)
 
 	for word in 0..count {
 		left := if word < first.words.length() { first.words[word] } else { 0 }
 		right := if word < second.words.length() { second.words[word] } else { 0 }
-		var merged = left | right
-		if mode == 1 {
-			merged = left & right
-		}
-		if mode == 2 {
-			merged = left & (~right)
-		}
-		if mode == 3 {
-			merged = left ^ right
-		}
-		out.append(merged)
+		out.append(merge_word(mode, left, right))
 	}
 
 	var result = BitSet(words: out)

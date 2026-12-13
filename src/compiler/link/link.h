@@ -11,7 +11,6 @@
 
 typedef struct LinkOptions {
   MsSpan lld;   /* the `lld` executable */
-  MsSpan llvm;  /* the shared LLVM library, already loaded, that makes the glibc stubs in this process */
   MsSpan files; /* the directory with the startup files, runtime libraries and the glibc export table */
   bool strip;   /* drop the symbol table */
   bool quick;   /* a Debug build: skip the linker's size optimizations (Linux; no measurable change on Windows or macOS) */

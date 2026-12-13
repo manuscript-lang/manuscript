@@ -4,12 +4,8 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	ast_new from "./ast.ms",
-	AST_CODEC_VERSION,
-	decode_ast,
-	decode_ast_header,
-	decode_ast_verified,
-	decode_ast_with_header,
-	encode_ast from "./ast_codec.ms",
+	AST_CODEC_VERSION, decode_ast, decode_ast_header, decode_ast_verified,
+	decode_ast_with_header, encode_ast from "./ast_codec.ms",
 	parse from "./parser.ms",
 	DiagNote, Diagnostic, FIX_CALL, Span from "./span.ms",
 )

@@ -5,10 +5,7 @@ import (
 	expect_equal, expect_false, fail from "@std/test/test.ms",
 
 	DomainFailure from "./domain.ms",
-	first_box,
-	first_error,
-	first_generic,
-	first_propagated,
+	first_box, first_error, first_generic, first_propagated,
 	first_result from "./first.ms",
 	relay, second_error from "./second.ms",
 )

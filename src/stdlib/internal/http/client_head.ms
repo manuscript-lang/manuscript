@@ -6,7 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	header_eq_ci, trim_blanks from "@std/internal/http/headers.ms",
+	header_eq_ci, parse_status_code, trim_blanks from "@std/internal/http/headers.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
@@ -26,11 +26,6 @@ export type ParsedHead {
 type StatusLine {
 	status Int
 	protocol String
-}
-
-type DigitRun {
-	value Int
-	digits UInt
 }
 
 export fn decode_head(raw &Bytes) ParsedHead! {
@@ -124,35 +119,14 @@ fn head_records(raw &Bytes) List[Bytes]! {
 	return ok(records)
 }
 
-fn first_space(line &Bytes) UInt {
-	return line.index_of_byte(32) or line.length()
-}
-
-fn read_digits(line &Bytes, from UInt) DigitRun {
-	var value = 0
-	var digits UInt = 0
-
-	while from + digits < line.length() {
-		d := line.get(from + digits).to_int()
-		if d < 48 or d > 57 { break }
-
-		value = value * 10 + (d - 48)
-		digits += 1
-	}
-
-	return DigitRun(value: value, digits: digits)
-}
-
 fn parse_status_line(line &Bytes) StatusLine! {
-	space := first_space(line)
+	space := line.index_of_byte(32) or line.length()
 	version := line.slice(0, space)?.decode_utf8() or ""
 	protocol := if version == "HTTP/2" { "HTTP/2.0" } else { version }
-	code := read_digits(line, space + 1)
-	end := space + 1 + code.digits
-	bad_trailing := end < line.length() and line.get(end).to_int() != 32
-	if code.digits != 3 or bad_trailing { return error(invalid_status_line()) }
+	code := parse_status_code(line, space + 1)
+	if code == null { return error(invalid_status_line()) }
 
-	return ok(StatusLine(status: code.value, protocol: protocol))
+	return ok(StatusLine(status: code, protocol: protocol))
 }
 
 // The header fields among `records` (all but the status line); a record without a name

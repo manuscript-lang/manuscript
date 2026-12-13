@@ -2,14 +2,8 @@ import (
 	expect_equal, expect_true from "@std/test/test.ms",
 
 	read_ends from "./lifetimes.ms",
-	MIR_TY_INT,
-	MIR_TY_STRUCT_BASE,
-	MOP_FIELD_GET,
-	MOP_JMP,
-	MOP_LOCAL_LOAD,
-	MOP_RET,
-	MirFunc,
-	mir_func_new from "./mir.ms",
+	MIR_TY_INT, MIR_TY_STRUCT_BASE, MOP_FIELD_GET, MOP_JMP, MOP_LOCAL_LOAD, MOP_RET,
+	MirFunc, mir_func_new from "./mir.ms",
 	span_none from "@syntax/span.ms",
 )
 

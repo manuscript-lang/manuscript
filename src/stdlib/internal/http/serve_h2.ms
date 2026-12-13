@@ -6,60 +6,26 @@
 import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 
-	ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get,
-	ms_serve_rt_conn_set,
-	ms_serve_rt_conn_set_h2_state,
-	ms_serve_rt_conn_take_h2,
-	ms_serve_rt_spawn,
-	ms_serve_rt_task_join,
-	ms_serve_rt_token_park_at,
-	ms_task_cancel,
-	ms_token_new,
-	msrt_shield_enter,
-	msrt_shield_exit,
+	ms_serve_rt_conn_consume, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
+	ms_serve_rt_conn_set, ms_serve_rt_conn_set_h2_state, ms_serve_rt_conn_take_h2,
+	ms_serve_rt_spawn, ms_serve_rt_task_join, ms_serve_rt_token_park_at, ms_task_cancel,
+	ms_token_new, msrt_shield_enter, msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
+	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H2Session, MsH2Event from "@std/internal/abi/types.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	h2_events,
-	h2_recv,
-	h2_session_free,
-	h2_session_new,
-	h2_submit_goaway,
+	H2EventKind, H2_INTERNAL_ERROR, H2_NO_ERROR, h2_event_kind, h2_events, h2_recv,
+	h2_session_free, h2_session_new, h2_submit_goaway,
 	h2_submit_rst from "@std/internal/http/h2.ms",
-	H2_EV_DATA,
-	H2_EV_END_STREAM,
-	H2_EV_GOAWAY,
-	H2_EV_HEAD,
-	H2_EV_RST_STREAM,
-	H2_EV_WINDOW,
-	H2_INTERNAL_ERROR,
-	H2_NO_ERROR from "@std/internal/http/h2_ffi.ms",
 	ServeConn, conn_idle_list, conn_idle_unlist from "@std/internal/http/http.ms",
-	h2_flush_writer,
-	h2_writer_loop,
+	h2_flush_writer, h2_writer_loop,
 	send_h2_error from "@std/internal/http/serve_h2_io.ms",
 	h2_stream_entry from "@std/internal/http/serve_h2_req.ms",
-	deliver_h2_data,
-	end_h2_input,
-	free_h2_stream,
-	remove_h2_stream,
-	reset_h2_stream,
+	deliver_h2_data, end_h2_input, free_h2_stream, remove_h2_stream, reset_h2_stream,
 	wake_h2_window from "@std/internal/http/serve_h2_streams.ms",
-	CONN_IS_CLOSING,
-	CONN_MAX_BODY,
-	CONN_MAX_HEADER,
-	CONN_SET_H2_ACTIVE_STREAMS,
-	CONN_SET_IDLE,
-	CONN_TIMEOUT_NS,
-	CONN_UNREAD_LEN,
-	H2Conn,
-	H2DateCache,
-	H2Stream,
-	MS_STATUS_OK,
-	serve_deadline_after,
-	serve_token_free,
+	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
+	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
+	serve_deadline_after, serve_token_free,
 	serve_token_post from "@std/internal/http/serve_types.ms",
 )
 
@@ -120,14 +86,26 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
 fn handle_h2_event(
 	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
 ) Void {
-	kind := ev.kind
+	kind := h2_event_kind(ev.kind)
+	if kind != null {
+		dispatch_h2_event(cptr, ng, ev, kind, cache)
+	}
+}
+
+fn dispatch_h2_event(
+	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, kind H2EventKind,
+	var cache &H2DateCache
+) Void {
 	sid := ev.stream_id
-	if kind == H2_EV_HEAD { on_h2_head(cptr, ev, cache) }
-	if kind == H2_EV_DATA { deliver_h2_data(cptr, sid) }
-	if kind == H2_EV_END_STREAM { end_h2_input(cptr, sid) }
-	if kind == H2_EV_RST_STREAM { reset_h2_stream(cptr, sid) }
-	if kind == H2_EV_GOAWAY { send_goaway(cptr, ng) }
-	if kind == H2_EV_WINDOW { wake_h2_window(cptr, sid) }
+
+	match kind {
+		Head => on_h2_head(cptr, ev, cache)
+		Data => deliver_h2_data(cptr, sid)
+		EndStream => end_h2_input(cptr, sid)
+		RstStream => reset_h2_stream(cptr, sid)
+		Goaway => send_goaway(cptr, ng)
+		Window => wake_h2_window(cptr, sid)
+	}
 }
 
 // Feeds the buffered input to the session and handles the events it produced. Returns

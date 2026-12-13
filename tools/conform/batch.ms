@@ -1,3 +1,5 @@
+// ms: allow_effect std.clock.read
+// ms: allow_effect std.console.write
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -14,12 +16,7 @@ import (
 
 	Fixture, materialize, parent_length, read_text, string_member from "./corpus.ms",
 	render_phase from "./expect.ms",
-	invoke,
-	number,
-	read_report,
-	same,
-	shape,
-	text_value,
+	invoke, number, read_report, same, shape, text_value,
 	without_member from "./observe.ms",
 )
 

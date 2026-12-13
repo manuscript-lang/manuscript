@@ -275,7 +275,11 @@ typedef struct CanPage {
   _Atomic uint32_t state[CAN_PAGE_SLOTS];
 } CanPage;
 
-static _Atomic(CanPage *) can_pages[CAN_ISOLATE_SLOTS][CAN_MAX_PAGES];
+typedef struct CanPageDir {
+  _Atomic(CanPage *) pages[CAN_MAX_PAGES];
+} CanPageDir;
+
+static _Atomic(CanPageDir *) can_dirs[CAN_ISOLATE_SLOTS];
 
 MS_LIST_DEFINE(CanSwitchList, can_switch_list, CanSwitch)
 MS_LIST_DEFINE(CanSlotList, can_slot_list, uint32_t)
@@ -296,14 +300,26 @@ static _Atomic uint32_t *can_state_of(int64_t id) {
   if (low == 0) return NULL;
   const size_t page = (size_t)((low - 1) / CAN_PAGE_SLOTS);
   if (page >= CAN_MAX_PAGES) return NULL;
-  CanPage *const found = atomic_load_explicit(&can_pages[can_isolate_of(id)][page], memory_order_acquire);
+  CanPageDir *const dir = atomic_load_explicit(&can_dirs[can_isolate_of(id)], memory_order_acquire);
+  if (dir == NULL) return NULL;
+  CanPage *const found = atomic_load_explicit(&dir->pages[page], memory_order_acquire);
   return found == NULL ? NULL : &found->state[(low - 1) % CAN_PAGE_SLOTS];
 }
 
 static void can_publish(size_t slot, uint32_t state) {
   const size_t page = slot / CAN_PAGE_SLOTS;
   if (page >= CAN_MAX_PAGES) ms_fault_text(MS_FAULT_KIND_FAULT, "cancel: too many switches");
-  _Atomic(CanPage *) *const cell = &can_pages[can_own_isolate()][page];
+  _Atomic(CanPageDir *) *const dcell = &can_dirs[can_own_isolate()];
+  CanPageDir *dir = atomic_load_explicit(dcell, memory_order_relaxed);
+  if (dir == NULL) {
+    dir = calloc(1, sizeof *dir); /* shared page dirs outlive isolate teardown for remote readers */
+    if (dir == NULL) {
+      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
+      return;
+    }
+    atomic_store_explicit(dcell, dir, memory_order_release);
+  }
+  _Atomic(CanPage *) *const cell = &dir->pages[page];
   CanPage *made = atomic_load_explicit(cell, memory_order_relaxed);
   if (made == NULL) {
     made = calloc(1, sizeof *made); /* shared state pages outlive isolate teardown for remote readers */
@@ -325,15 +341,15 @@ static CanSwitch *can_find(int64_t id) {
 }
 
 static void can_post_switch(uint32_t target, uint64_t sub, int64_t id, MsPromise promise) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_SWITCH | sub << 8, .b = (uint64_t)id, .c = (uint64_t)promise};
-  if (!ms_isolate_post(target, mail)) ms_free(mail);
+  if (!ms_isolate_post(target, mail)) ms_mail_free(mail);
 }
 
 static void can_post_cancel(MsPromise promise) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)promise};
-  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_free(mail);
+  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_mail_free(mail);
 }
 
 int64_t ms_cancel_new(void) {
@@ -511,12 +527,13 @@ void ms_cancel_serve(MsMail *mail) {
     case SWITCH_FREE: can_release(id); break;
     default: break;
   }
-  ms_free(mail);
+  ms_mail_free(mail);
 }
 
 void ms_cancel_teardown(void) {
-  for (size_t page = 0; page < CAN_MAX_PAGES; page++) {
-    CanPage *const found = atomic_load_explicit(&can_pages[can_own_isolate()][page], memory_order_relaxed);
+  CanPageDir *const dir = atomic_load_explicit(&can_dirs[can_own_isolate()], memory_order_relaxed);
+  for (size_t page = 0; dir != NULL && page < CAN_MAX_PAGES; page++) {
+    CanPage *const found = atomic_load_explicit(&dir->pages[page], memory_order_relaxed);
     if (found == NULL) break;
     memset((void *)found, 0, sizeof *found);
   }

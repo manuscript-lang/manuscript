@@ -28,7 +28,7 @@ export fn byte(value Int) UInt8 {
 	if value <= 0 { return 0 }
 	if value >= 255 { return 255 }
 
-	return value.to_uint8() or 0
+	return value.to_uint8_wrapping()
 }
 
 // Checks dimensions against `max_pixels` and the 2^30 hard ceiling; returns the pixel
@@ -52,7 +52,7 @@ export fn pixel_count(width, height UInt, max_pixels UInt?) UInt! {
 // Clamps an unsigned value to a byte, 255 at most.
 export fn byte_up(value UInt) UInt8 {
 	if value >= 255 { return 255 }
-	return value.to_uint8() or 0
+	return value.to_uint8_wrapping()
 }
 
 // The color mode that stores `channels` bytes per pixel: 1 gray, 2 gray with alpha, 3

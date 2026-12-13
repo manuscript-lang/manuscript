@@ -14,51 +14,31 @@ import (
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	ms_aes_open,
-	ms_aes_seal,
-	ms_aes_stream,
-	ms_crypto_equal,
-	ms_crypto_hkdf,
-	ms_crypto_hmac,
-	ms_crypto_pbkdf2,
-	ms_ec_generate,
-	ms_ecdh,
-	ms_ed25519_public,
-	ms_ed25519_sign,
-	ms_ed25519_verify,
-	ms_pk_public_der,
-	ms_pk_sign,
-	ms_pk_verify,
-	ms_rsa_decrypt,
-	ms_rsa_encrypt,
-	ms_rsa_generate from "@std/internal/abi/crypto.ms",
-	AES_CBC,
-	AES_CTR,
-	PK_ECDSA,
-	PK_RSA_PKCS1,
+	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_equal, ms_crypto_hasher_finish,
+	ms_crypto_hasher_new, ms_crypto_hasher_update, ms_crypto_hkdf, ms_crypto_hmac,
+	ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign,
+	ms_ed25519_verify, ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt,
+	ms_rsa_encrypt, ms_rsa_generate from "@std/internal/abi/crypto.ms",
+	AES_CBC, AES_CTR, CryptoHasher as NativeHasher, PK_ECDSA, PK_RSA_PKCS1,
 	PK_RSA_PSS from "@std/internal/abi/types.ms",
-	CryptoHasher,
-	alg_index,
-	crypto_digest,
-	crypto_hasher_new,
-	crypto_hmac_hasher_new,
-	curve_index from "@std/internal/crypto/crypto.ms",
+	alg_index, crypto_digest, curve_index from "@std/internal/crypto/crypto.ms",
 )
 
+// A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {
-	native CryptoHasher
+	native NativeHasher
 }
 
 fn move DigestHasher.close() Void! {
-	void self.native.close()
+	return ok()
 }
 
 fn var DigestHasher.update(data &Bytes) Void {
-	self.native.update(data)
+	ms_crypto_hasher_update(self.native, data)
 }
 
 fn var DigestHasher.finish() Bytes {
-	return self.native.finish()
+	return ms_crypto_hasher_finish(self.native)
 }
 
 // Reports whether two byte strings are equal, without making the comparison time depend
@@ -97,7 +77,7 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 		out.append(
 			(
 				left.get(index).to_int() ^ right.get(index).to_int()
-			).to_uint8() or 0
+			).to_uint8_wrapping()
 		)
 	}
 	return ok(out.build())
@@ -339,11 +319,11 @@ fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
 
 // Creates an incremental hasher for this algorithm.
 fn HashAlgorithm.hasher() Hasher {
-	return DigestHasher(native: crypto_hasher_new(self))
+	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), Bytes([]), false))
 }
 
 // Creates an incremental HMAC with this algorithm and `key`; its `finish` returns the
 // same bytes as `hmac` over all the data.
 fn HashAlgorithm.hmac_hasher(key &Bytes) Hasher {
-	return DigestHasher(native: crypto_hmac_hasher_new(self, key))
+	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), key, true))
 }

@@ -685,6 +685,9 @@ uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy recei
   const size_t count = entry->variables.len;
   if (count > 16 || !ms_check_unify(&cx->program->types, entry->receiver, receiver, entry->variables.ptr, count, bound))
     return (void)lower_fail(cx, "an interface method does not fit its receiver type"), MIR_NONE;
+  if (entry->default_iface != 0 && entry->shared > 1) {
+    (void)ms_check_infer_default_args(cx->program, entry, receiver, bound);
+  }
   const size_t nparams = ms_ty_param_count(&cx->program->types, entry->ty);
   const MsTyParam *params = ms_ty_params(&cx->program->types, entry->ty);
   for (uint32_t at = 0; at < nargs && at < nparams; at++)

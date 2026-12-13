@@ -17,23 +17,14 @@ import (
 	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http/client_body.ms",
 	header_ascii_lower_text, header_valid_name from "@std/internal/http/headers.ms",
 	NativeHttpClient from "@std/internal/http/http.ms",
-	serve_exchange_close,
-	serve_exchange_headers,
-	serve_exchange_method,
-	serve_exchange_path,
-	serve_exchange_protocol,
-	serve_exchange_query,
-	serve_exchange_read,
-	serve_exchange_send,
-	serve_exchange_send_headers,
+	serve_exchange_close, serve_exchange_headers, serve_exchange_method,
+	serve_exchange_path, serve_exchange_protocol, serve_exchange_query,
+	serve_exchange_read, serve_exchange_send, serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
 	within from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
-	web_socket_from from "@std/internal/ws/stream.ms",
-	WsExchangeRef,
-	ws_guard_close_now,
-	ws_guard_new,
+	WsExchangeRef, web_socket_from, ws_guard_close_now, ws_guard_new,
 	ws_guard_ptr from "@std/internal/ws/ws.ms",
 )
 
@@ -220,25 +211,25 @@ export enum HttpMethod {
 
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
-	match self {
-		Delete => return "DELETE"
-		Connect => return "CONNECT"
-		Options => return "OPTIONS"
-		Trace => return "TRACE"
-		Custom(value) => return value.clone()
-		_ => return common_token(self)
+	return match self {
+		Delete => "DELETE"
+		Connect => "CONNECT"
+		Options => "OPTIONS"
+		Trace => "TRACE"
+		Custom(value) => value.clone()
+		_ => common_token(self)
 	}
 }
 
 // The token of the safe and common methods, or an empty string for the rest.
 fn common_token(method &HttpMethod) String {
-	match method {
-		Get => return "GET"
-		Head => return "HEAD"
-		Post => return "POST"
-		Put => return "PUT"
-		Patch => return "PATCH"
-		_ => return ""
+	return match method {
+		Get => "GET"
+		Head => "HEAD"
+		Post => "POST"
+		Put => "PUT"
+		Patch => "PATCH"
+		_ => ""
 	}
 }
 
@@ -514,7 +505,7 @@ export type HttpRequest {
 	// The percent-decoded request path with dot segments resolved, so `/a/../b` arrives
 	// as `/b`.
 	path String
-	// The raw query string without the leading `?`; empty when there is null.
+	// The raw query string without the leading `?`; empty when there is none.
 	query String
 	// The complete request body, at most `max_body_bytes` long.
 	body Bytes

@@ -1,19 +1,10 @@
 import (
 	ConstPtr from "@std/c.ms",
 
-	msrt_bytes_concat,
-	msrt_bytes_copy,
-	msrt_bytes_find_from,
-	msrt_bytes_index_of_byte,
-	msrt_bytes_read_word,
-	msrt_bytes_rfind,
-	msrt_bytesbuilder_build,
-	msrt_bytesbuilder_clear,
-	msrt_bytesbuilder_reserve,
-	msrt_bytesbuilder_set,
-	msrt_float32_from_bits,
-	msrt_float32_to_bits,
-	msrt_float_from_bits,
+	msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from, msrt_bytes_index_of_byte,
+	msrt_bytes_read_word, msrt_bytes_rfind, msrt_bytesbuilder_build,
+	msrt_bytesbuilder_clear, msrt_bytesbuilder_reserve, msrt_bytesbuilder_set,
+	msrt_float32_from_bits, msrt_float32_to_bits, msrt_float_from_bits,
 	msrt_float_to_bits from "@std/internal/abi/runtime.ms",
 	memcmp from "@std/internal/c/memory.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
@@ -106,6 +97,11 @@ fn hold Bytes.view(start, end UInt) &Bytes { ... }
 fn Bytes.get(index UInt) UInt8 {
 	return self[index]
 }
+
+// Reads the `N` bytes from `index` as one `Simd[UInt8, N]`; `N` comes from the type the
+// result is given, as in `lanes Simd[UInt8, 16] := data.load(at)`. Bytes `index` to
+// `index + N - 1` must all lie in the bytes; otherwise it faults.
+fn Bytes.load[N](index UInt) Simd[UInt8, N] { ... }
 
 // Returns an unsigned byte, or `default` when the index is out of range.
 fn Bytes.get_or(index UInt, default UInt8) UInt8 {

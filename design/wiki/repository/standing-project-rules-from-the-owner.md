@@ -16,7 +16,8 @@ Decision (Chinmay): these apply to every PR and thread.
 - Prefer hardening and polish over new features; a new module gets a fuzz pass ([bug-bash](../../../skills/bug-bash/SKILL.md)).
 
 **Dependencies and toolchain.**
-- Never add a third-party library without asking. Prefer the C standard library. Never link LGPL or GPL (programs link statically; libidn2 was rejected). curl stays.
+- Never add a third-party library without asking. Prefer the C standard library. Never link LGPL or GPL (programs link statically; libidn2 was rejected). curl stays. libuv stays as the cross-OS runtime foundation — eliminate only awkward secondary loops/threads/timers, not libuv itself (2026-12-12).
+- Batteries-included stdlib stays OOTB and tested in PR CI (shrink in place rather than externalizing); replace `MsShapeTable` only if a replacement is faster and shrinks code without binary-size bloat (2026-12-12).
 - In-process LLVM is the Release backend (`src/compiler/emit/`); Cranelift (`src/compiler/emit_cl/`) is the always-available Debug backend. `lld` stays a child process.
 - Linux binaries need only libc and libm, static against glibc 2.28 stubs; static musl only with `--static` ([details](../runtime/linux-programs-link-glibc-unless-static-is-asked.md)).
 

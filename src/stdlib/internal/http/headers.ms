@@ -64,8 +64,8 @@ export fn header_valid_value_range(hold b &Bytes, off, len UInt) Bool {
 	end UInt := off + len
 
 	while i < end {
-		c := b[i].to_int()
-		if (c < 32 and c != 9) or c == 127 { return false }
+		c := b[i]
+		if (c < b' ' and c != b'\t') or c == b'\x7f' { return false }
 
 		i += 1
 	}
@@ -133,7 +133,8 @@ export fn header_append_canonical(
 	end UInt := off + len
 
 	while i < end {
-		bi := src[i].to_int()
+		raw := src[i]
+		bi := raw.to_int()
 		mapped := if upper { CANON_UPPER[bi] } else { CANON_LOWER[bi] }
 
 		if mapped != 0 {
@@ -150,7 +151,7 @@ export fn header_append_canonical(
 			)
 		}
 
-		upper = bi == 45
+		upper = raw == b'-'
 		i += 1
 	}
 }
@@ -158,7 +159,7 @@ export fn header_append_canonical(
 // The first index of `data[from..to]` that is not a blank (space or tab), or `to`.
 export fn skip_blanks(hold data &Bytes, from, to UInt) UInt {
 	var at = from
-	while at < to and (data[at] == 32 or data[at] == 9) {
+	while at < to and (data[at] == b' ' or data[at] == b'\t') {
 		at += 1
 	}
 	return at
@@ -167,7 +168,7 @@ export fn skip_blanks(hold data &Bytes, from, to UInt) UInt {
 // The end of `data[from..to]` before its trailing blanks (spaces and tabs).
 export fn trim_blanks_end(hold data &Bytes, from, to UInt) UInt {
 	var end = to
-	while end > from and (data[end - 1] == 32 or data[end - 1] == 9) {
+	while end > from and (data[end - 1] == b' ' or data[end - 1] == b'\t') {
 		end -= 1
 	}
 	return end
@@ -190,11 +191,11 @@ type HeadLine {
 export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
 	if pos >= head.length() { return null }
 
-	end := head.index_of_byte(10, pos) or head.length()
-	colon := head.index_of_byte(58, pos) or end
+	end := head.index_of_byte(b'\n', pos) or head.length()
+	colon := head.index_of_byte(b':', pos) or end
 	if colon >= end { return null }
 
-	var value_end = if head[end - 1] == 13 { end - 1 } else { end }
+	var value_end = if head[end - 1] == b'\r' { end - 1 } else { end }
 	value_off := skip_blanks(head, colon + 1, value_end)
 	value_end = trim_blanks_end(head, value_off, value_end)
 	return HeadLine(
@@ -205,5 +206,36 @@ export fn head_line(hold head &Bytes, pos UInt) HeadLine? {
 
 // Where the header lines of the request head `head` start: after the request line.
 export fn head_first_line(hold head &Bytes) UInt {
-	return (head.index_of_byte(10, 0) or head.length()) + 1
+	return (head.index_of_byte(b'\n', 0) or head.length()) + 1
+}
+
+// The index of the first `\r\n` at or after `start`, or null.
+export fn find_crlf(buf &Bytes, start UInt) UInt? {
+	var at = start
+
+	while true {
+		cr := buf.index_of_byte(b'\r', at)
+		if cr == null or cr + 1 >= buf.length() { return null }
+		if buf[cr + 1] == b'\n' { return cr }
+
+		at = cr + 1
+	}
+}
+
+// Parses a 3-digit HTTP status code at `line[from..from + 3]`, followed by a space or
+// the end of the line.
+export fn parse_status_code(line &Bytes, from UInt) Int? {
+	if from + 3 > line.length() { return null }
+	if from + 3 < line.length() and line[from + 3] != b' ' { return null }
+
+	var value = 0
+
+	for i in from..(from + 3) {
+		b := line[i]
+		if b < b'0' or b > b'9' { return null }
+
+		value = value * 10 + (b - b'0').to_int()
+	}
+
+	return value
 }

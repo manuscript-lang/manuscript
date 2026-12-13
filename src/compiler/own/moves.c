@@ -287,6 +287,28 @@ static void check_new_owner(Moves *pass, const MsExpr *value) {
   check_branch_owner(pass, value);
 }
 
+/* A returned value, or each arm value of a returned `match`: what `return value` hands to the caller. */
+static void check_returned(void *ctx, const MsExpr *value) {
+  Moves *pass = ctx;
+  uint32_t returned = 0;
+  const bool whole_param = pass->instance && ms_own_is_name(value) && ms_bind_of(pass->facts, value->id, &returned) &&
+                           (pass->ref_result || flag_has(pass, returned, BF_PLAINPARAM));
+  if (whole_param) return;
+  check_handed_on(pass, value, false);
+  if (pass->ref_result) {
+    if (ms_own_is_optional_or(pass->program, pass->facts, value)) check_new_owner(pass, value->u.bin.left);
+    return;
+  }
+  bool el = false;
+  uint32_t rb = 0;
+  const MsExpr *r = ms_own_place_root(value, &el);
+  if (ms_own_is_name(r) && ms_bind_of(pass->facts, r->id, &rb) &&
+      ((el && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, value->id))) || flag_has(pass, rb, BF_BORROWED))) {
+    check_place_handed_on(pass, value);
+  }
+  check_branch_owner(pass, value);
+}
+
 static void note_var_borrow(Moves *pass, const MsStmt *stmt);
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
@@ -296,26 +318,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   pass->assigning = stmt->kind == MS_S_ASSIGN && stmt->u.assign.target == NULL && !stmt->u.assign.has_compound &&
                             ms_bind_of(pass->facts, stmt->id, &assigned)
                         ? assigned : UINT32_MAX;
-  uint32_t returned = 0;
-  const bool whole_param = pass->instance && stmt->kind == MS_S_RETURN && stmt->u.expr != NULL &&
-                           ms_own_is_name(stmt->u.expr) && ms_bind_of(pass->facts, stmt->u.expr->id, &returned) &&
-                           (pass->ref_result || flag_has(pass, returned, BF_PLAINPARAM));
-  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL && !whole_param) {
-    check_handed_on(pass, stmt->u.expr, false);
-    if (!pass->ref_result) {
-      bool el = false;
-      uint32_t rb = 0;
-      const MsExpr *r = ms_own_place_root(stmt->u.expr, &el);
-      if (ms_own_is_name(r) && ms_bind_of(pass->facts, r->id, &rb) &&
-          ((el && ms_check_holds_resource(pass->program, ms_facts_type(pass->facts, stmt->u.expr->id))) ||
-           flag_has(pass, rb, BF_BORROWED))) {
-        check_place_handed_on(pass, stmt->u.expr);
-      }
-      check_branch_owner(pass, stmt->u.expr);
-    } else if (ms_own_is_optional_or(pass->program, pass->facts, stmt->u.expr)) {
-      check_new_owner(pass, stmt->u.expr->u.bin.left);
-    }
-  }
+  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) ms_each_returned(stmt->u.expr, check_returned, pass);
   if (stmt->kind == MS_S_BIND && !stmt->u.bind.is_mutable && stmt->u.bind.value != NULL &&
       ms_own_is_optional_or(pass->program, pass->facts, stmt->u.bind.value)) {
     check_new_owner(pass, stmt->u.bind.value->u.bin.left);

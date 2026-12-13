@@ -17,11 +17,6 @@
 
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "ucd.bin assumes a little-endian host");
 
-extern const uint8_t ms_ucd[];
-extern const size_t ms_ucd_size;
-
-void msrt_ucd_bytes(MsList *out) { *out = ms_bytes_view(ms_span_of(ms_ucd, ms_ucd_size)); }
-
 /* ---- shared constructors & limits ---- */
 
 #define SPARE_SHIFT 31

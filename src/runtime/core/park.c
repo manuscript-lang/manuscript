@@ -358,14 +358,14 @@ bool ms_park_drain_mail(MsSched *sched) {
     MsMail *const next = mail->next;
     if (mail->kind == MS_MAIL_TOKEN) {
       ms_token_post(mail->a);
-      ms_free(mail);
+      ms_mail_free(mail);
     } else if (mail->kind == MS_MAIL_STOP) {
       ms_sched_stop((uint8_t)mail->a);
       stopped = true;
-      ms_free(mail);
+      ms_mail_free(mail);
     } else if (mail->kind == MS_MAIL_WAKE_FD) {
       ms_task_wake_fd(mail->a, (int)mail->b);
-      ms_free(mail);
+      ms_mail_free(mail);
     } else if (ms_isolate_mail_kind(mail->kind) != NULL) {
       ms_isolate_mail_kind(mail->kind)->handle(mail);
     } else {
@@ -471,12 +471,12 @@ void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd) {
     ms_task_wake_fd(handle, fd);
     return;
   }
-  MsMail *const mail = ms_alloc_zeroed(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   mail->kind = MS_MAIL_WAKE_FD;
   mail->from = ms_isolate_self();
   mail->a = handle;
   mail->b = (uint64_t)(uint32_t)fd;
-  if (!ms_isolate_post(isolate, mail)) ms_free(mail);
+  if (!ms_isolate_post(isolate, mail)) ms_mail_free(mail);
 }
 
 void ms_park_free(MsSched *sched) {

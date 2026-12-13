@@ -91,9 +91,8 @@ static const char *const cc_names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult"
 static const char *const role_names[] = {
     [MR_BORROWS_ARGUMENT] = "borrows_argument", [MR_STRING_CONCAT] = "string_concat",
     [MR_STRING_JOIN] = "string_join", [MR_STRING_JOIN_GROW] = "string_join_grow", [MR_STRING_APPEND] = "string_append",
-    [MR_INT_TO_STRING] = "int_to_string", [MR_LIST_SORTED] = "list_sorted", [MR_RAW_SLOTS] = "raw_slots",
-    [MR_RAW_FREE] = "raw_free", [MR_LIST_SORT_INTS] = "list_sort_ints",
-    [MR_LIST_SORTED_BY_DIFFERENCE] = "list_sorted_by_difference", [MR_STRING_EQ] = "string_eq",
+    [MR_INT_TO_STRING] = "int_to_string", [MR_RAW_SLOTS] = "raw_slots",
+    [MR_RAW_FREE] = "raw_free", [MR_STRING_EQ] = "string_eq",
     [MR_BYTES_APPEND] = "bytes_append", [MR_BYTES_CONCAT] = "bytes_concat", [MR_BYTES_CONCAT_GROW] = "bytes_concat_grow",
     [MR_VIEW_RESULT] = "view_result", [MR_TAKES_DYING] = "takes_dying",
     [MR_SHIELD_ENTER] = "shield_enter", [MR_SHIELD_EXIT] = "shield_exit", [MR_UNWINDING] = "unwinding",
@@ -104,7 +103,7 @@ static const char *const role_names[] = {
     [MR_STRING_STARTS_WITH] = "string_starts_with", [MR_STRING_ENDS_WITH] = "string_ends_with",
     [MR_STRING_COMPARE] = "string_compare", [MR_STRING_SCALAR_AT] = "string_scalar_at",
     [MR_STRING_SCALAR_TEXT] = "string_scalar_text", [MR_STRING_TO_BYTES] = "string_to_bytes",
-    [MR_LIST_SORT_IN_PLACE] = "list_sort_in_place", [MR_BYTES_RESERVE] = "bytes_reserve"};
+    [MR_BYTES_RESERVE] = "bytes_reserve"};
 
 static void mir_print_float(MsStrBuild *out, double value) {
   uint8_t text[64];
@@ -218,7 +217,7 @@ static void put_block(PrintCx *cx, size_t index) {
     if (inst->op == MOP_Scope) { static const char *const scope_ops[] = {".begin", ".own", ".end"}; put(cx->out, scope_ops[inst->imm.i]); }
     if (inst->imm.tag == MI_KIND) {
       put(cx->out, "."); put(cx->out, mir_kind_name((MirOp)inst->op, inst->imm.a));
-      if (inst->op == MOP_Cast && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
+      if ((inst->op == MOP_Cast || inst->op == MOP_VecShuffle) && inst->imm.i != 0) { put(cx->out, " "); ms_strbuild_append_i64(cx->out, inst->imm.i); }
     }
     else if (inst->imm.tag == MI_CC) { put(cx->out, "."); put(cx->out, cc_names[inst->imm.a]); }
     else if (inst->imm.tag != MI_NONE) { put(cx->out, " "); put_imm(cx, &inst->imm); }
@@ -284,8 +283,6 @@ void mir_print_func(const MirModule *module, const MirFunc *func, MsStrBuild *ou
     for (uint32_t i = 0; i < func->ncaptures; i++) { put_sep(out, i); mir_print_ty(module, func->captures[i], out); }
     put(out, ")");
   }
-  if (func->sort == MSORT_GENERIC) put(out, " sort_cmp");
-  if (func->sort == MSORT_SPECIALIZED) put(out, " sort_cmp_for");
   if (func->ncapture_closers > 0) {
     put(out, " capture_closers(");
     for (uint32_t i = 0; i < func->ncapture_closers; i++) {

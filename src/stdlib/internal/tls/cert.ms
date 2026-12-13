@@ -8,9 +8,7 @@ import (
 
 	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
-	auth_failed,
-	invalid_data,
-	invalid_input,
+	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_space, hex_lower_char from "@std/internal/text/ascii.ms",
 )
@@ -45,7 +43,7 @@ fn PemCursor.done() Bool {
 // The next line, trimmed; the cursor moves past its newline.
 fn var PemCursor.next_line() Bytes {
 	n := self.raw.length()
-	nl := self.raw.index_of_byte(10, self.at) or n
+	nl := self.raw.index_of_byte(b'\n', self.at) or n
 	line := ascii_trim_view(self.raw.view(self.at, nl))
 	self.at = if nl < n { nl + 1 } else { nl }
 	return line
@@ -59,7 +57,7 @@ fn var PemCursor.read_body(end_marker &Bytes) String {
 	while not self.done() {
 		line := self.next_line()
 		if line == end_marker { return body.drain().decode_utf8() or "" }
-		if line.index_of_byte(58) != null { return "" }
+		if line.index_of_byte(b':') != null { return "" }
 
 		for i in 0..line.length() {
 			b := line.get(i)
@@ -128,13 +126,13 @@ fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 		c := value.get(i).to_int()
 		edge := (c == 32 and (i == 0 or i + 1 == n)) or (c == 35 and i == 0)
 		if needs_escape(c) or edge { out.append(92) }
-		out.append(c.to_uint8() or 0)
+		out.append(c.to_uint8_wrapping())
 	}
 }
 
 fn is_printable(c Int) Bool {
 	if ascii_alnum(c) { return true }
-	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8() or 0) != null
+	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8_wrapping()) != null
 }
 
 fn append_hex_byte(var out &BytesBuilder, b Int) Void {
@@ -152,7 +150,7 @@ fn is_plain_text(val &Bytes) Bool {
 // Appends the DER length octets of `n`.
 fn append_der_length(var header &BytesBuilder, n UInt) Void {
 	if n < 128 {
-		header.append(n.to_uint8() or 0)
+		header.append(n.to_uint8_wrapping())
 		return
 	}
 
@@ -164,7 +162,7 @@ fn append_der_length(var header &BytesBuilder, n UInt) Void {
 		rem /= 256
 	}
 
-	header.append((0x80 + digits.length()).to_uint8() or 0)
+	header.append((0x80 + digits.length()).to_uint8_wrapping())
 
 	var k = digits.length()
 
@@ -178,7 +176,7 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	val := extra.value
 	n := val.length()
 	var header = BytesBuilder()
-	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8() or 0)
+	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8_wrapping())
 	append_der_length(header, n)
 
 	hbytes := header.build()

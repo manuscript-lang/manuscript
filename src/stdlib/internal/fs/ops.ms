@@ -6,41 +6,17 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	FILE_OP_CHMOD,
-	FILE_OP_CHOWN,
-	FILE_OP_DATA_SYNC,
-	FILE_OP_SYNC,
-	FILE_OP_TRUNCATE,
-	FILE_OP_TRY_LOCK,
-	FILE_OP_UNLOCK,
-	PATH_OP_ACCESS,
-	PATH_OP_CHMOD,
-	PATH_OP_CHOWN,
-	PATH_OP_LINK,
-	PATH_OP_MKDIR,
-	PATH_OP_REMOVE,
-	PATH_OP_RENAME,
-	PATH_OP_SYMLINK,
-	PATH_OP_TRUNCATE,
-	ms_host_tmp_dir,
-	msstd_fs_file_op,
-	msstd_fs_file_pwrite,
-	msstd_fs_file_stat_raw,
-	msstd_fs_open,
-	msstd_fs_path_op,
-	msstd_fs_scandir_typed,
+	FILE_OP_CHMOD, FILE_OP_CHOWN, FILE_OP_DATA_SYNC, FILE_OP_SYNC, FILE_OP_TRUNCATE,
+	FILE_OP_TRY_LOCK, FILE_OP_UNLOCK, PATH_OP_ACCESS, PATH_OP_CHMOD, PATH_OP_CHOWN,
+	PATH_OP_LINK, PATH_OP_MKDIR, PATH_OP_REMOVE, PATH_OP_RENAME, PATH_OP_SYMLINK,
+	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_pwrite,
+	msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
-	bytes_basename,
-	bytes_clean,
-	bytes_dirname,
-	bytes_is_absolute,
-	bytes_join,
-	lossy_utf8,
-	valid_fs_bytes,
-	wrap_fs_error from "@std/internal/fs/path.ms",
+	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
+	lossy_utf8, valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	NO_POS from "@std/internal/runtime/count.ms",
@@ -52,7 +28,6 @@ export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
 // A native offset the host rejects with EINVAL, for UInt values above the signed range.
 OUT_OF_RANGE_OFFSET Int := -2
-FS_OPEN_FLAGS := ["r", "r+", "w", "wx", "w+", "wx+", "a", "ax", "a+", "ax+"]
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
@@ -77,15 +52,10 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 	return scaled + big_int_of_int(nanoseconds)
 }
 
-fn fs_open_mode_code(flags &String) Int {
-	for i in 0..FS_OPEN_FLAGS.length() {
-		if FS_OPEN_FLAGS[i] == flags { return i.to_int() or -1 }
-	}
-	return -1
-}
-
-export fn fs_open_raw(path &Bytes, flags &String, mode UInt) NativeFile! {
-	return msstd_fs_open(path, fs_open_mode_code(flags), mode)
+export fn fs_open_raw(
+	path &Bytes, mode OpenMode, exclusive Bool, permissions UInt
+) NativeFile! {
+	return msstd_fs_open(path, open_code(mode, exclusive), permissions)
 }
 
 fn split_time(sec, ns Int) Timestamp {
@@ -644,19 +614,19 @@ export fn fs_file_write_vectors(
 	}
 }
 
-// The runtime's mode text: `x` after the first letter makes creation exclusive.
-export fn fs_open_flags(mode OpenMode, exclusive Bool) String {
+// The runtime's open code: the order of fopen modes `r r+ w wx w+ wx+ a ax a+ ax+`.
+// `exclusive` makes creation exclusive, which only the creating modes have.
+fn open_code(mode OpenMode, exclusive Bool) Int {
 	base := match mode {
-		Read => "r"
-		ReadWrite => "r+"
-		Write => "w"
-		WriteRead => "w+"
-		Append => "a"
-		AppendRead => "a+"
+		Read => 0
+		ReadWrite => 1
+		Write => 2
+		WriteRead => 4
+		Append => 6
+		AppendRead => 8
 	}
 
-	if not exclusive or base.starts_with("r") { return base.clone() }
-	if base.starts_with("w") { return base.replace_first("w", "wx") }
+	if exclusive and base >= 2 { return base + 1 }
 
-	return base.replace_first("a", "ax")
+	return base
 }

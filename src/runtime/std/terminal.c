@@ -7,6 +7,11 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <uv.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <sys/ioctl.h>
+#endif
 #include "abi/abi.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -65,25 +70,26 @@ static bool fd_nb(int fd) {
   bool on = false;
   return ms_sys_fd_get_nonblocking(fd, &on) && on;
 }
+static bool tty_size_fd(int fd, MsTerminalSize *out) {
+#ifdef _WIN32
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  HANDLE h = (HANDLE)_get_osfhandle(fd);
+  if (h == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(h, &info)) return false;
+  const int cols = info.srWindow.Right - info.srWindow.Left + 1;
+  const int rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+  if (cols <= 0 || rows <= 0) return false;
+  *out = (MsTerminalSize){cols, rows};
+#else
+  struct winsize ws = {0};
+  if (ioctl(fd, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) return false;
+  *out = (MsTerminalSize){ws.ws_col, ws.ws_row};
+#endif
+  return true;
+}
 uint8_t msstd_terminal_size(MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
   if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;
-  uv_loop_t loop;
-  if (uv_loop_init(&loop) < 0) return MS_STATUS_UNSUPPORTED;
-  const bool was_nb = fd_nb(1);
-  uv_tty_t tty;
-  int cols = 0, rows = 0;
-  bool ok = false;
-  if (uv_tty_init(&loop, &tty, 1, 0) == 0) {
-    ok = uv_tty_get_winsize(&tty, &cols, &rows) == 0;
-    uv_close((uv_handle_t *)&tty, NULL);
-    (void)uv_run(&loop, UV_RUN_NOWAIT);
-  }
-  (void)ms_sys_fd_set_nonblocking(1, was_nb);
-  (void)uv_loop_close(&loop);
-  if (!ok) return MS_STATUS_UNSUPPORTED;
-  *out = (MsTerminalSize){cols, rows};
-  return MS_STATUS_OK;
+  return tty_size_fd(1, out) ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED;
 }
 static bool write_all(MsTerminal *t, MsSpan data, bool park) {
   if ((t->parts & P_OUT) == 0) return false;
@@ -232,11 +238,7 @@ uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
   if (cancelled()) return MS_STATUS_CANCELLED;
   MsTerminal *t = of(h);
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
-  int cols = 0, rows = 0;
-  if (uv_tty_get_winsize(&t->output, &cols, &rows) != 0 && uv_tty_get_winsize(&t->input, &cols, &rows) != 0)
-    return MS_STATUS_NOT_TERMINAL;
-  *out = (MsTerminalSize){cols, rows};
-  return MS_STATUS_OK;
+  return (tty_size_fd(1, out) || tty_size_fd(0, out)) ? MS_STATUS_OK : MS_STATUS_NOT_TERMINAL;
 }
 uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsErr *err) {
   ms_err_set(err, ms_string_empty());

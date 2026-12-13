@@ -550,10 +550,6 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t val, int64_t start, i
   return 1;
 }
 
-int64_t msrt_bytes_find(const MsBytes *b, const MsBytes *v) {
-  const size_t at = ms_find(b->ptr, b->len, v->ptr, v->len);
-  return at == SIZE_MAX ? -1 : (int64_t)at;
-}
 int64_t msrt_bytes_rare(const MsBytes *needle) {
   return needle->len < 2 ? -1 : (int64_t)ms_rare_index(needle->ptr, needle->len);
 }

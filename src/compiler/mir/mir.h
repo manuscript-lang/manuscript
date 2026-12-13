@@ -215,12 +215,16 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") \
   X(UDIV, "udiv") X(UREM, "urem")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
-/* Lane-wise arithmetic on two vectors of one type. Wrapping, never faulting; min and max name their signedness. */
+/* Lane-wise arithmetic on two vectors of one type. Wrapping, never faulting; min and max name their signedness. A shift takes
+ * counts in 0 to the lane width - 1 in every lane of its second operand, which lowering has already checked. */
 #define MIR_VBIN_LIST(X) \
   X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") \
-  X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax")
-/* A bool vector folded to one bool: some lane, or every lane, holds. */
-#define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all")
+  X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr")
+/* A bool vector folded to one bool (some lane, or every lane, holds) or to one Int (bit `i` is lane `i`). */
+/* How a shuffle picks its lanes from the two vectors `a`, `b` read as one run of 2N lanes: rotate `a` left by `imm.i` lanes, the
+ * even and odd lanes of the run, the lanes of both halves interleaved (low halves, high halves), or `a` reversed. */
+#define MIR_VSHUF_LIST(X) X(ROT, "rot") X(ZIP_LO, "zip_lo") X(ZIP_HI, "zip_hi") X(EVEN, "even") X(ODD, "odd") X(REVERSE, "reverse")
+#define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all") X(MASK, "mask")
 typedef enum MirFBin {
 #define X(id, name) MFB_##id,
   MIR_FBIN_LIST(X)
@@ -276,6 +280,14 @@ typedef enum MirVBin {
 #undef X
   MVB_COUNT
 } MirVBin;
+typedef enum MirVShuf {
+#define X(id, name) MVS_##id,
+  MIR_VSHUF_LIST(X)
+#undef X
+  MVS_COUNT
+} MirVShuf;
+/* The lane of the run `a` then `b` that lane `i` of an `lanes`-lane shuffle of `kind` (rotation by `amount`) reads. */
+uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i);
 typedef enum MirVRed {
 #define X(id, name) MVR_##id,
   MIR_VRED_LIST(X)
@@ -283,7 +295,7 @@ typedef enum MirVRed {
   MVR_COUNT
 } MirVRed;
 
-/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk, VecBin, VecReduce) heads. */
+/* Whether `kind` names a member of the family `op` (FBin, FUn, Shift, Cast, BitCount, Leaf, IBin, IBinChk, VecBin, VecShuffle, VecReduce) heads. */
 bool mir_kind_valid(MirOp op, uint32_t kind);
 /* The text name of member `kind` of `op`'s family. */
 const char *mir_kind_name(MirOp op, uint32_t kind);
@@ -431,7 +443,6 @@ MS_LIST_DEFINE(MirBlockList, mir_block_list, MirBlockData)
 typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT, ML_IMPORT } MirLinkage;
 typedef enum MirInline { MINL_AUTO, MINL_ALWAYS, MINL_NEVER } MirInline;
 typedef enum MirFuncKind { MFK_NORMAL, MFK_CLOSURE, MFK_METHOD } MirFuncKind;
-typedef enum MirSort { MSORT_NONE, MSORT_GENERIC, MSORT_SPECIALIZED } MirSort;
 
 typedef struct MirCaptureCloser {
   uint32_t capture, func;
@@ -503,7 +514,7 @@ typedef struct MirFunc {
   uint32_t nentry;
   MirFact *facts; /* set by the range pass, ascending by value; in the module arena */
   uint32_t nfacts;
-  uint8_t linkage, kind, inline_hint, sort; /* MirLinkage, MirFuncKind, MirInline, MirSort */
+  uint8_t linkage, kind, inline_hint; /* MirLinkage, MirFuncKind, MirInline */
   MirTy *captures; /* MFK_CLOSURE: in the module arena */
   uint32_t ncaptures;
   MirLoc loc;
@@ -596,14 +607,14 @@ MS_LIST_DEFINE(MirIfaceDefList, mir_iface_def_list, MirIfaceDef)
 
 typedef enum MirRole {
   MR_NONE, MR_BORROWS_ARGUMENT, MR_STRING_CONCAT,
-  MR_STRING_JOIN, MR_STRING_JOIN_GROW, MR_STRING_APPEND, MR_INT_TO_STRING, MR_LIST_SORTED, MR_RAW_SLOTS, MR_RAW_FREE,
-  MR_LIST_SORT_INTS, MR_LIST_SORTED_BY_DIFFERENCE, MR_STRING_EQ,
+  MR_STRING_JOIN, MR_STRING_JOIN_GROW, MR_STRING_APPEND, MR_INT_TO_STRING, MR_RAW_SLOTS, MR_RAW_FREE,
+  MR_STRING_EQ,
   MR_BYTES_APPEND, MR_BYTES_CONCAT, MR_BYTES_CONCAT_GROW, MR_VIEW_RESULT, MR_TAKES_DYING, MR_SHIELD_ENTER,
   MR_SHIELD_EXIT, MR_UNWINDING, MR_MAP_PROBE_INT, MR_MAP_PROBE_STR, MR_SET_PROBE_INT, MR_STRING_SLICE,
   MR_BYTES_READ_WORD, MR_BYTES_INDEX_OF_BYTE, MR_STRING_PARSE_INT, MR_STRING_CONTAINS,
   MR_STRING_STARTS_WITH, MR_STRING_ENDS_WITH, MR_STRING_COMPARE,
   MR_STRING_SCALAR_AT, MR_SET_PROBE_STR, MR_STRING_SCALAR_TEXT, MR_STRING_TO_BYTES,
-  MR_LIST_SORT_IN_PLACE, MR_BYTES_RESERVE,
+  MR_BYTES_RESERVE,
   MR_POSTS_FAULT /* posts a fault: the block then leaves by its exit, and each post keeps its own location */
 } MirRole;
 

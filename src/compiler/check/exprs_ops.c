@@ -11,7 +11,7 @@
 
 typedef __int128 Wide;
 typedef struct Range { Wide low, high; } Range;
-typedef enum NumberKind { NUMBER_INT, NUMBER_FLOAT, NUMBER_DECIMAL } NumberKind;
+typedef enum NumberKind { NUMBER_INT, NUMBER_FLOAT, NUMBER_DECIMAL, NUMBER_BYTE } NumberKind;
 
 static bool is_sized_int(const Body *body, MsTy ty) {
   const MsBuiltin b = ms_ty_builtin(&body->program->types, ty);
@@ -87,6 +87,11 @@ static bool int_range(const Body *body, MsTy ty, Range *out) {
 }
 
 static bool literal_value(MsSpan text, Wide *out) {
+  uint8_t byte_val = 0;
+  if (ms_decode_byte_literal(text, &byte_val)) {
+    *out = (Wide)byte_val;
+    return true;
+  }
   unsigned base = 10;
   size_t at = 0;
   if (text.len > 2 && text.ptr[0] == '0' && (text.ptr[1] == 'x' || text.ptr[1] == 'b')) {
@@ -202,6 +207,7 @@ static void check_constant_arithmetic(Body *body, const MsExpr *expr, MsTy ty) {
 }
 
 static NumberKind number_kind(MsSpan text) {
+  if (text.len >= 4 && text.ptr[0] == 'b' && text.ptr[1] == '\'') return NUMBER_BYTE;
   if (text.len > 1 && text.ptr[0] == '0' && (text.ptr[1] == 'x' || text.ptr[1] == 'b')) return NUMBER_INT;
   if (text.len > 0 && text.ptr[text.len - 1] == 'd') return NUMBER_DECIMAL;
   for (size_t i = 0; i < text.len; i++) {
@@ -241,6 +247,7 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   expected = unwrap_opt_or_same(&body->program->types, expected);
   const MsSpan text = ms_names_span(body->program->names, expr->u.sym);
   const NumberKind kind = number_kind(text);
+  if (kind == NUMBER_BYTE) return body_primitive(body, MS_BUILTIN_UInt8);
   if (kind == NUMBER_DECIMAL) {
     if (!body->quiet && !decimal_exact(text))
       ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3070, 0), "%s",
@@ -349,12 +356,14 @@ MsTy body_unary(Body *body, const MsExpr *expr, MsTy expected) {
   const MsExpr *operand = expr->u.bin.left;
   const MsTyTable *types = &body->program->types;
   MsTy ty = MS_TY_NONE;
-  if (op == MS_U_NEG && operand->kind == MS_E_NUMBER &&
-      number_kind(ms_names_span(body->program->names, operand->u.sym)) != NUMBER_DECIMAL) {
-    ty = number_type(body, operand, expected, true);
-    body_set_type(body, operand->id, ty);
-    body_set_type(body, expr->id, ty);
-    return ty;
+  if (op == MS_U_NEG && operand->kind == MS_E_NUMBER) {
+    const NumberKind nk = number_kind(ms_names_span(body->program->names, operand->u.sym));
+    if (nk != NUMBER_DECIMAL && nk != NUMBER_BYTE) {
+      ty = number_type(body, operand, expected, true);
+      body_set_type(body, operand->id, ty);
+      body_set_type(body, expr->id, ty);
+      return ty;
+    }
   }
   const MsTy hint = (op == MS_U_NEG || op == MS_U_PLUS || op == MS_U_BITNOT)
                         ? literal_hint(body, operand, unwrap_opt_or_same(types, expected)) : MS_TY_NONE;

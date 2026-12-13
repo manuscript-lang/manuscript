@@ -111,7 +111,6 @@ uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces) {
   MirBuilder b;
   mir_b_init(&b, fn->cx->module, mir_name(fn->cx->module, ms_span_of_text(replaces ? "sort.cmp.update" : "sort.cmp")), params,
              nparams + 1, replaces ? MIR_VOID : result);
-  mir_b_func(&b)->sort = MSORT_GENERIC;
   MirValue args[4];
   mir_b_params(&b, args, nparams + 1);
   MirValue call[4] = {args[0]};
@@ -455,7 +454,6 @@ static MirRole string_role(MsSpan name) {
   static const struct { const char *name; MirRole role; } TABLE[] = {
       {"msrt_panic", MR_POSTS_FAULT},
       {"msrt_bytesbuilder_append", MR_BYTES_APPEND}, {"msrt_bytes_concat", MR_BYTES_CONCAT},
-      {"msrt_list_sorted", MR_LIST_SORTED},         {"msrt_list_sort", MR_LIST_SORT_IN_PLACE},
       {"msrt_bytes_read_word", MR_BYTES_READ_WORD}, {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE},
       {"msrt_string_parse_int", MR_STRING_PARSE_INT}, {"msrt_string_contains", MR_STRING_CONTAINS},
       {"msrt_string_eq", MR_STRING_EQ},             {"msrt_string_compare", MR_STRING_COMPARE},

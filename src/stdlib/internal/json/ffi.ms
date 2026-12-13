@@ -2,17 +2,12 @@
 // Raw shape-table, slot and C-ABI plumbing shared by the JSON reader modules.
 
 import (
-	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+	ConstPtr, Ptr, const_pointer_to from "@std/c.ms",
 
 	msstd_sh_add from "@std/internal/abi/data.ms",
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/c/memory.ms",
 )
 
-export MS_STATUS_OK := 0
-export MS_STATUS_INVALID_INPUT := 1
-export MS_STATUS_LIMIT_EXCEEDED := 3
-export MS_STATUS_INVALID_DATA := 4
-export MS_STATUS_FAILED := 11
 // A shape index that is absent; the native side reads it as -1.
 export NO_SHAPE UInt := 18446744073709551615
 export JSON_DEPTH_CEILING UInt := 100000
@@ -39,54 +34,6 @@ export SH_MEMBER_DEFAULT := 1
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_at(base ConstPtr[Void], off UInt) Ptr[Void] {
 	return msstd_sh_add(base, off.to_int() or 0)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
-	q ConstPtr[UInt32] := sh_at(p, off).as_const()
-	return q.read().to_uint64()
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	q ConstPtr[ConstPtr[Void]?] := sh_at(p, off).as_const()
-	return q.read()
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	p ConstPtr[ConstPtr[Void]?] := table
-	return p.read() or table
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_root(table ConstPtr[Void]) UInt {
-	return sh_u32(sh_img(table), 28)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_shape(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
-	img := sh_img(table)
-	sp := sh_at(img, sh_u32(img, 4) + idx * 32).as_const()
-	void memcpy(list_ptr(out), sp, 32)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_member(table ConstPtr[Void], idx UInt, var out &List[UInt32]) Void {
-	img := sh_img(table)
-	mp := sh_at(img, sh_u32(img, 12) + idx * 32).as_const()
-	void memcpy(list_ptr(out), mp, 32)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_str_at(table ConstPtr[Void], name_off UInt) String {
-	if name_off == 4294967295 { return "" }
-
-	img := sh_img(table)
-	cstr ConstPtr[CChar] := sh_at(img, sh_u32(img, 20) + name_off).as_const()
-	return cstr.decode_utf8() or ""
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -130,10 +77,10 @@ export fn jr_write_int(slot Ptr[Void], sz UInt, v Int) Void {
 		var n = v.to_uint8_wrapping()
 		void memcpy(slot, const_pointer_to(n), 1)
 	} else if sz == 2 {
-		var n = (v & 65535).to_uint16() or 0
+		var n = (v & 65535).to_uint16_wrapping()
 		void memcpy(slot, const_pointer_to(n), 2)
 	} else if sz == 4 {
-		var n = (v & 4294967295).to_uint32() or 0
+		var n = (v & 4294967295).to_uint32_wrapping()
 		void memcpy(slot, const_pointer_to(n), 4)
 	} else {
 		jr_write_i64(slot, v)

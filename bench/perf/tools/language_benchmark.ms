@@ -15,23 +15,8 @@ import (
 	stdout from "@std/io/io.ms",
 	args from "@std/os/process.ms",
 
-	absolute,
-	capture,
-	dump,
-	ensure_directory,
-	fail,
-	finish,
-	jfloat,
-	jint,
-	jlist,
-	jobject,
-	jstr,
-	median,
-	must,
-	now_ns,
-	options,
-	platform,
-	write_text from "./lib.ms",
+	absolute, capture, dump, ensure_directory, fail, finish, jfloat, jint, jlist,
+	jobject, jstr, median, must, now_ns, options, platform, write_text from "./lib.ms",
 )
 
 fn execute(binary, cpu &String) Void! {

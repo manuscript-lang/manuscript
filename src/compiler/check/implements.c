@@ -145,7 +145,9 @@ static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract,
   const size_t declared_count = op->variables.len;
   const MsMethodMatch *chosen = NULL;
   bool met = false;
-  if (own.len == 0 || (declared_count > 0 && own.len != 1)) say(why, op->name, program, " is missing");
+  if (own.len == 0 && declared != NULL && ms_func_has_body(&declared->func)) {
+    met = true;
+  } else if (own.len == 0 || (declared_count > 0 && own.len != 1)) say(why, op->name, program, " is missing");
   else if (declared_count > 0 && own.ptr[0].entry->variables.len - own.ptr[0].entry->shared != declared_count) {
     say(why, op->name, program, " must declare the same type parameters as the interface");
   } else if (declared_count > 0 && !bounds_match(program, receiver, contract, op, own.ptr[0].entry)) {

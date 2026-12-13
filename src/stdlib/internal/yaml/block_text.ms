@@ -4,32 +4,13 @@
 
 import (
 	count_of from "@std/internal/c/int.ms",
-	Context,
-	Flow,
-	StructureState,
-	advance,
-	blank_trim,
-	blank_trim_end,
-	blank_trim_start,
-	blank_trim_start_view,
-	blank_trim_view,
-	col_of,
-	invalid,
-	source_column,
-	source_line,
-	yaml_invalid from "@std/internal/yaml/base.ms",
-	anchor_name,
-	byte_at_scalar,
-	plain_may_start,
-	string_tag,
+	Context, Flow, StructureState, advance, blank_trim, blank_trim_end,
+	blank_trim_start, blank_trim_start_view, blank_trim_view, col_of, invalid,
+	source_column, source_line, yaml_invalid from "@std/internal/yaml/base.ms",
+	anchor_name, plain_may_start, string_tag,
 	tag_token from "@std/internal/yaml/scalar.ms",
-	boundary,
-	document_marker,
-	indent,
-	indentation,
-	scan_structure_part,
-	structured_lead,
-	uncomment from "@std/internal/yaml/scan.ms",
+	boundary, document_marker, indent, indentation, scan_structure_part,
+	structured_lead, uncomment from "@std/internal/yaml/scan.ms",
 )
 
 // Where a node's content sits: the parent's column and depth, the column the node's
@@ -391,9 +372,8 @@ fn join_line(
 	if marker == null {
 		joined += next
 	} else {
-		cut := byte_at_scalar(next, marker)
-		stops.append(joined.length() + cut)
-		joined += next.view(0, cut)
+		stops.append(joined.length() + marker)
+		joined += next.view(0, marker)
 	}
 
 	context.index += 1

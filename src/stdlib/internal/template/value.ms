@@ -1,9 +1,7 @@
 import (
 	JsonValue, stringify from "@std/data/json.ms",
 
-	exact_integer,
-	exact_number,
-	number_compare,
+	exact_integer, exact_number, number_compare,
 	sign_of from "@std/internal/template/number.ms",
 )
 
@@ -58,9 +56,9 @@ export fn to_text(value &JsonValue) String {
 }
 
 export fn number_text(hold value &JsonValue) &String? {
-	match value {
-		NumberValue(text) => return text
-		_ => return null
+	return match value {
+		NumberValue(text) => text
+		_ => null
 	}
 }
 

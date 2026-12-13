@@ -46,8 +46,8 @@ static bool origin_of_call(Borrows *pass, const MsExpr *call, Source *out) {
     return false;
   }
   const MsExpr *callee = call->u.call.callee;
-  const bool receiver = callee->kind == MS_E_MEMBER && fact->callee.kind != MS_REF_FUNCTION &&
-                        fact->callee.kind != MS_REF_TYPE && !fn_value;
+  const bool receiver = callee->kind == MS_E_MEMBER && !ms_ref_is_namespace_target(&fact->callee) &&
+                        fact->callee.kind != MS_REF_CASE && !fn_value;
   if (receiver && ms_own_takes_payload(pass->program, pass->facts, call) && callee->u.member.left->kind != MS_E_CALL) {
     return false;
   }
@@ -482,7 +482,8 @@ static void note_keeps(Borrows *pass, const MsExpr *expr) {
   else if (expr->kind == MS_E_LIST) for (uint32_t i = 0; i < expr->u.list.len; i++) note_keep(pass, expr->u.list.ptr[i]);
   else if (expr->kind == MS_E_MAP) {
     for (uint32_t i = 0; i < expr->u.map.len; i++) { note_keep(pass, expr->u.map.ptr[i].key); note_keep(pass, expr->u.map.ptr[i].value); }
-  } else if (expr->kind == MS_E_MATCH && ms_facts_type(pass->facts, expr->id) != MS_TY_NONE && !match_names_places(pass, expr)) {
+  } else if (expr->kind == MS_E_MATCH && expr != pass->returned_match && ms_facts_type(pass->facts, expr->id) != MS_TY_NONE &&
+             !match_names_places(pass, expr)) {
     for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
       if (expr->u.match.arms.ptr[i]->value != NULL) note_keep(pass, expr->u.match.arms.ptr[i]->value);
     }
@@ -570,25 +571,30 @@ static bool lends_collection(const Borrows *pass, const MsExpr *call) {
          ms_span_is_text(name, "split") || ms_span_is_text(name, "lines") || ms_span_is_text(name, "chars");
 }
 
-static void note_return(Borrows *pass, const MsStmt *stmt) {
-  if (stmt->u.expr == NULL) return;
+/* A returned value, or each arm value of a returned `match`, as `return` would take it. */
+static void note_returned(void *ctx, const MsExpr *value) {
+  Borrows *pass = ctx;
   if (pass->lambdas != 0) {
     MsName local = 0;
     const bool written_ref = pass->outer != NULL &&
                              ((pass->outer->u.lambda.result != NULL && pass->outer->u.lambda.result->is_ref) ||
                               ms_ty_result_ref(&pass->program->types, ms_facts_type(pass->facts, pass->outer->id)));
-    if (!written_ref && returned_view(pass, stmt->u.expr, &local)) {
-      keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
-    }
+    if (!written_ref && returned_view(pass, value, &local)) keep_list_push(&pass->keeps, (Keep){.kept = value, .returned = true});
     return;
   }
   MsStrBuild text = ms_strbuild_new();
-  if (describe_returned(pass, stmt->u.expr, &text) != 0) keep_list_push(&pass->keeps, (Keep){.kept = stmt->u.expr, .returned = true});
+  if (describe_returned(pass, value, &text) != 0) keep_list_push(&pass->keeps, (Keep){.kept = value, .returned = true});
   else {
-    const MsExpr *call = kept_call(stmt->u.expr);
-    if (call != NULL && lends_collection(pass, call)) note_keep_as(pass, stmt->u.expr, pass->ref_result);
+    const MsExpr *call = kept_call(value);
+    if (call != NULL && lends_collection(pass, call)) note_keep_as(pass, value, pass->ref_result);
   }
   ms_strbuild_free(&text);
+}
+
+static void note_return(Borrows *pass, const MsStmt *stmt) {
+  if (stmt->u.expr == NULL) return;
+  if (stmt->u.expr->kind == MS_E_MATCH) pass->returned_match = stmt->u.expr;
+  ms_each_returned(stmt->u.expr, note_returned, pass);
 }
 
 static void note_if_bind(Borrows *pass, const MsStmt *stmt) {

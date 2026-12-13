@@ -221,6 +221,23 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
     goto none;
   }
   const MsCheckProgram *program = &analysis.checked.program;
+  if (selected->id.kind == MS_ID_NAMESPACE && selected->id.index < program->modules.len) {
+    MsStrBuild value = ms_strbuild_new();
+    ms_strbuild_append_text(&value, "```manuscript\nimport * as ");
+    ms_strbuild_append(&value, selected->name);
+    ms_strbuild_append_text(&value, " from \"");
+    ms_strbuild_append(&value, ms_names_span(program->names, program->modules.ptr[selected->id.index].file));
+    ms_strbuild_append_text(&value, "\"\n```");
+    const MsSpan text = source_of(&analysis, selected);
+    ms_strbuild_append_text(out, "{\"contents\":{\"kind\":\"markdown\",\"value\":");
+    lsp_json_string(out, ms_strbuild_span(&value));
+    ms_strbuild_append_text(out, "},\"range\":");
+    lsp_json_range(out, (LspRange){lsp_position(text, selected->offset), lsp_position(text, selected->end)});
+    ms_strbuild_append_byte(out, '}');
+    ms_strbuild_free(&value);
+    lsp_analysis_release(&analysis);
+    return;
+  }
   if (selected->ty == MS_TY_NONE || ms_ty_is_invalid(&program->types, selected->ty)) goto none;
   MsStrBuild shown = ms_strbuild_new();
   ms_ty_show(&shown, program->names, &program->types, selected->ty);

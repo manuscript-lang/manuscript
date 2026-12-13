@@ -3,10 +3,7 @@ import (
 
 	K_DOCTYPE from "@std/internal/html/consts.ms",
 	Attr, Parser, alloc, append_child from "@std/internal/html/parser.ms",
-	QUIRKY_IDS,
-	ascii_equal_fold,
-	is_space,
-	lower_scalars,
+	QUIRKY_IDS, ascii_equal_fold, is_space, lower_scalars,
 	valid_boundary from "@std/internal/html/text.ms",
 )
 

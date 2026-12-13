@@ -637,7 +637,6 @@ static bool fastpaths_step(MirModule *m) {
 
 static bool opt_fuse_step(MirModule *m) {
   (void)opt_unwind_sites(m);
-  (void)opt_unwind_thread(m);
   (void)opt_for_each_func(m, opt_simplify_func);
   return opt_fuse(m);
 }
@@ -646,30 +645,26 @@ static const OptStep early_steps[] = {
     STEP(opt_unwind_sites),
     STEP_FN("opt_simplify", opt_simplify_func),
     STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_sortgen),
+    STEP(opt_closure_spec),
     STEP(opt_leafinline),
     STEP(opt_strip_depth),
     STEP(opt_remove_dead),
     STEP(opt_probe),
     STEP(opt_splitview),
     STEP(opt_unwind_sites),
-    STEP(opt_unwind_thread),
     STEP(strfuse_step),
 };
 
 static const OptStep late_steps[] = {
-    STEP(opt_fieldload),
     STEP(strfuse_step),
     STEP(opt_fuse_step),
     STEP_FN("opt_lastuse", opt_lastuse_func),
     STEP_FN("opt_copyelim", opt_copyelim_func),
     STEP(opt_exit_drops),
-    STEP(opt_unwind_pairs),
     STEP(opt_bytetake),
     STEP(opt_copyelim_takes),
     STEP_FN("opt_simplify", opt_simplify_func),
     STEP(fastpaths_step),
-    STEP(opt_unwind_tails),
 };
 
 static bool verify_each_step;
