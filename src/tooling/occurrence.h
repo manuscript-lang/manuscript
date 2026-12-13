@@ -16,6 +16,7 @@ typedef enum MsIdentityKind {
   MS_ID_CASE,           /* an enum case, or with `sub` one of its payload fields */
   MS_ID_FIELD,
   MS_ID_METHOD,
+  MS_ID_NAMESPACE,      /* a module namespace alias (`import * as ns from "..."`) */
   MS_ID_NATIVE,         /* a standard name with no declaration to point at */
   MS_ID_OPERATION,      /* an interface operation, and every method that supplies it */
   MS_ID_PARAMETER,

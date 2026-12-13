@@ -1,14 +1,18 @@
+// ms: allow_effect ffi
+
 import (
 	Bytes from "@std/bytes.ms",
 	list_ptr from "@std/c.ms",
+	ReadStream, WriteStream from "@std/io/io.ms",
 	FileEvent, FileEventKind from "@std/os/fs.ms",
 
 	FILE_OP_SEEK, ms_fs_file_name_text, ms_fs_file_read_whole, ms_fs_path_into,
 	ms_fs_read_whole, ms_fs_watch_next, ms_io_read_into, msstd_fs_file_op,
-	msstd_fs_pool from "@std/internal/abi/fs.ms",
+	msstd_fs_pool, msstd_io_close, msstd_io_write_bytes from "@std/internal/abi/fs.ms",
 	msrt_bytes_adopt, msrt_bytes_buffer,
 	msrt_list_into_bytes from "@std/internal/c/bytes.ms",
 	bytes_from_c from "@std/internal/c/text.ms",
+	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
@@ -132,4 +136,85 @@ export fn fs_pool_admit(bytes Int) Bool {
 
 export fn fs_pool_release() Void {
 	void msstd_fs_pool(false, 0)
+}
+
+type FileSource {
+	native NativeFile
+}
+
+fn var FileSource.next() Bytes?! {
+	return io_read(self.native, null)
+}
+
+fn move FileSource.close() Void! {
+	return msstd_io_close(self.native)
+}
+
+type FileSink {
+	native NativeFile
+}
+
+fn var FileSink.write(value Bytes) Void! {
+	return msstd_io_write_bytes(self.native, value)
+}
+
+fn var FileSink.flush() Void! {
+	return fs_file_sync(self.native)
+}
+
+fn move FileSink.close() Void! {
+	return msstd_io_close(self.native)
+}
+
+// A stream of chunks read from the open file `native`; closing it closes the file.
+export fn fs_file_reader(native NativeFile) ReadStream[Bytes] {
+	return ReadStream[Bytes](FileSource(native))
+}
+
+// A stream that writes to the open file `native`; flushing it syncs the file.
+export fn fs_file_writer(native NativeFile) WriteStream[Bytes] {
+	return WriteStream[Bytes](FileSink(native))
+}
+
+// The number of lines in `raw`: one per `\n`, plus an unterminated last line.
+export fn fs_line_total(raw &Bytes) UInt {
+	var total UInt = 0
+	var at UInt = 0
+
+	while at < raw.length() {
+		total += 1
+
+		nl := raw.index_of_byte(10, at)
+		if nl == null { break }
+
+		at = nl + 1
+	}
+
+	return total
+}
+
+// Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
+export fn fs_ends_with_newline(raw &Bytes) Bool {
+	return raw.is_empty() or raw[raw.length() - 1] == 10
+}
+
+// The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
+// trailing `\r`.
+export fn fs_split_lines(text &String, terminated Bool) List[String] {
+	raw := text.view_bytes()
+	var out = List[String]()
+	var start UInt = 0
+
+	while start < raw.length() {
+		nl := raw.index_of_byte(10, start)
+		i := nl or raw.length()
+		var end = i
+		if (nl != null or terminated) and end > start and raw[end - 1] == 13 {
+			end -= 1
+		}
+		out.append(text.view(start, end).clone())
+		start = i + 1
+	}
+
+	return out
 }

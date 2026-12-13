@@ -2,9 +2,11 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	bytes_ptr from "@std/c.ms",
 	decode_first from "@std/data/utf8.ms",
 	FileInfo from "@std/os/fs.ms",
 
+	memcmp from "@std/internal/c/memory.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
 	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
@@ -500,18 +502,13 @@ export fn compare_bytes(a, b &Bytes) Int {
 	la := a.length()
 	lb := b.length()
 	n := la.min(lb)
-	var i UInt = 0
 
-	while i < n {
-		if a[i] != b[i] { return a[i].to_int() - b[i].to_int() }
-
-		i += 1
+	if n > 0 {
+		cmp := memcmp(bytes_ptr(a), bytes_ptr(b), n).to_int()
+		if cmp != 0 { return cmp }
 	}
 
-	if la < lb { return -1 }
-	if la > lb { return 1 }
-
-	return 0
+	return if la < lb { -1 } else if la > lb { 1 } else { 0 }
 }
 
 export fn same_file(a, b &FileInfo) Bool {

@@ -1,13 +1,6 @@
 import (
-	A_BASE, A_BASEFONT, A_BGSOUND, A_CAPTION, A_COL, A_COLGROUP, A_FRAME, A_FRAMESET,
-	A_HTML, A_IFRAME, A_INPUT, A_KEYGEN, A_LINK, A_META, A_NOEMBED, A_NOFRAMES,
-	A_NOSCRIPT, A_OPTGROUP, A_OPTION, A_PLAINTEXT, A_SCRIPT, A_SELECT, A_STYLE, A_TABLE,
-	A_TBODY, A_TD, A_TEMPLATE, A_TEXTAREA, A_TFOOT, A_TH, A_THEAD, A_TITLE, A_TR,
-	A_XMP from "@std/internal/html/atoms.ms",
-	IM_AFTER_AFTER_BODY, IM_AFTER_AFTER_FRAMESET, IM_AFTER_FRAMESET, IM_IN_BODY,
-	IM_IN_COLUMN_GROUP, IM_IN_ROW, IM_IN_TABLE, IM_IN_TABLE_BODY, K_COMMENT, NS_HTML,
-	SCOPE_SELECT, SCOPE_TABLE, T_COMMENT, T_DOCTYPE, T_END, T_ERROR, T_START,
-	T_TEXT from "@std/internal/html/consts.ms",
+	* as ht_atom from "@std/internal/html/atoms.ms",
+	* as ht_const from "@std/internal/html/consts.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	Parser, alloc, append_child, imply, oe_contains, oe_pop, oe_top_atom, oe_truncate,
@@ -22,39 +15,51 @@ import (
 
 // Start tags whose content is raw text in HTML but not here.
 SELECT_RAW := [
-	A_IFRAME, A_NOEMBED, A_NOFRAMES, A_NOSCRIPT, A_PLAINTEXT, A_STYLE, A_TITLE, A_XMP
+	ht_atom.A_IFRAME, ht_atom.A_NOEMBED, ht_atom.A_NOFRAMES, ht_atom.A_NOSCRIPT,
+	ht_atom.A_PLAINTEXT, ht_atom.A_STYLE, ht_atom.A_TITLE, ht_atom.A_XMP
 ]
 // Form controls that end an open select.
-SELECT_CONTROLS := [A_INPUT, A_KEYGEN, A_TEXTAREA]
+SELECT_CONTROLS := [ht_atom.A_INPUT, ht_atom.A_KEYGEN, ht_atom.A_TEXTAREA]
 // Start tags that run the head rules.
-SCRIPT_TAGS := [A_SCRIPT, A_TEMPLATE]
+SCRIPT_TAGS := [ht_atom.A_SCRIPT, ht_atom.A_TEMPLATE]
 // Table parts that close a select inside a table.
-SELECT_TABLE_PARTS := [A_CAPTION, A_TABLE, A_TBODY, A_TFOOT, A_THEAD, A_TR, A_TD, A_TH]
+SELECT_TABLE_PARTS := [
+	ht_atom.A_CAPTION, ht_atom.A_TABLE, ht_atom.A_TBODY, ht_atom.A_TFOOT,
+	ht_atom.A_THEAD, ht_atom.A_TR, ht_atom.A_TD, ht_atom.A_TH
+]
 // Start tags a template handles with the head rules.
 TEMPLATE_HEAD_TAGS := [
-	A_BASE, A_BASEFONT, A_BGSOUND, A_LINK, A_META, A_NOFRAMES, A_SCRIPT, A_STYLE,
-	A_TEMPLATE, A_TITLE
+	ht_atom.A_BASE, ht_atom.A_BASEFONT, ht_atom.A_BGSOUND, ht_atom.A_LINK,
+	ht_atom.A_META, ht_atom.A_NOFRAMES, ht_atom.A_SCRIPT, ht_atom.A_STYLE,
+	ht_atom.A_TEMPLATE, ht_atom.A_TITLE
 ]
 // Start tags that make a template parse as a table.
-TEMPLATE_TABLE_TAGS := [A_CAPTION, A_COLGROUP, A_TBODY, A_TFOOT, A_THEAD]
+TEMPLATE_TABLE_TAGS := [
+	ht_atom.A_CAPTION, ht_atom.A_COLGROUP, ht_atom.A_TBODY, ht_atom.A_TFOOT,
+	ht_atom.A_THEAD
+]
 
 // Inserts an option or optgroup, closing the option or group it follows.
 fn select_open_option(var p &Parser, a Int) Void {
-	if top_atom(p) == A_OPTION { void oe_pop(p) }
-	if a == A_OPTGROUP and top_atom(p) == A_OPTGROUP { void oe_pop(p) }
+	if top_atom(p) == ht_atom.A_OPTION { void oe_pop(p) }
+	if a == ht_atom.A_OPTGROUP and top_atom(p) == ht_atom.A_OPTGROUP {
+		void oe_pop(p)
+	}
 	add_element(p)
 }
 
 // Closes the select when one is in select scope.
 fn select_close(var p &Parser) Bool {
-	if pop_until(p, SCOPE_SELECT, A_SELECT, -1, -1) { reset_insertion_mode(p) }
+	if pop_until(p, ht_const.SCOPE_SELECT, ht_atom.A_SELECT, -1, -1) {
+		reset_insertion_mode(p)
+	}
 	return true
 }
 
 // A form control ends an open select first, and is otherwise dropped.
 fn select_form_control(var p &Parser) Bool {
-	if element_in_scope(p, SCOPE_SELECT, A_SELECT, -1, -1) {
-		return imply(p, T_END, A_SELECT)
+	if element_in_scope(p, ht_const.SCOPE_SELECT, ht_atom.A_SELECT, -1, -1) {
+		return imply(p, ht_const.T_END, ht_atom.A_SELECT)
 	}
 
 	next_is_not_raw_text(p)
@@ -64,14 +69,14 @@ fn select_form_control(var p &Parser) Bool {
 // A start tag in a select.
 fn select_start(var p &Parser) Bool {
 	a := p.tok_atom
-	if a == A_HTML { return in_body_im(p) }
+	if a == ht_atom.A_HTML { return in_body_im(p) }
 
-	if a == A_OPTION or a == A_OPTGROUP {
+	if a == ht_atom.A_OPTION or a == ht_atom.A_OPTGROUP {
 		select_open_option(p, a)
 		return true
 	}
 
-	if a == A_SELECT { return select_close(p) }
+	if a == ht_atom.A_SELECT { return select_close(p) }
 	if SELECT_CONTROLS.contains(a) { return select_form_control(p) }
 	if SCRIPT_TAGS.contains(a) { return in_head_im(p) }
 
@@ -82,22 +87,22 @@ fn select_start(var p &Parser) Bool {
 // An optgroup end tag closes the group, and the option inside it.
 fn select_end_optgroup(var p &Parser) Void {
 	var i = p.oe.length() - 1
-	if p.nodes[p.oe[i]].atom == A_OPTION { i -= 1 }
-	if p.nodes[p.oe[i]].atom == A_OPTGROUP { oe_truncate(p, i) }
+	if p.nodes[p.oe[i]].atom == ht_atom.A_OPTION { i -= 1 }
+	if p.nodes[p.oe[i]].atom == ht_atom.A_OPTGROUP { oe_truncate(p, i) }
 }
 
 // An end tag in a select.
 fn select_end(var p &Parser) Bool {
 	a := p.tok_atom
 
-	if a == A_OPTION {
-		if top_atom(p) == A_OPTION { void oe_pop(p) }
+	if a == ht_atom.A_OPTION {
+		if top_atom(p) == ht_atom.A_OPTION { void oe_pop(p) }
 		return true
 	}
 
-	if a == A_OPTGROUP { select_end_optgroup(p) }
-	if a == A_SELECT { return select_close(p) }
-	if a == A_TEMPLATE { return in_head_im(p) }
+	if a == ht_atom.A_OPTGROUP { select_end_optgroup(p) }
+	if a == ht_atom.A_SELECT { return select_close(p) }
+	if a == ht_atom.A_TEMPLATE { return in_head_im(p) }
 
 	return true
 }
@@ -105,20 +110,20 @@ fn select_end(var p &Parser) Bool {
 export fn in_select_im(var p &Parser) Bool {
 	ty := p.tok_ty
 
-	if ty == T_TEXT {
+	if ty == ht_const.T_TEXT {
 		add_text(p, p.tok_data.replace("\u{0}", ""))
 		return true
 	}
 
-	if ty == T_START { return select_start(p) }
-	if ty == T_END { return select_end(p) }
+	if ty == ht_const.T_START { return select_start(p) }
+	if ty == ht_const.T_END { return select_end(p) }
 
-	if ty == T_COMMENT {
+	if ty == ht_const.T_COMMENT {
 		add_comment(p)
 		return true
 	}
 
-	if ty == T_ERROR { return in_body_im(p) }
+	if ty == ht_const.T_ERROR { return in_body_im(p) }
 
 	return true
 }
@@ -130,7 +135,7 @@ fn pop_to_select(var p &Parser) Void {
 	while i > 0 {
 		i -= 1
 
-		if p.nodes[p.oe[i]].atom == A_SELECT {
+		if p.nodes[p.oe[i]].atom == ht_atom.A_SELECT {
 			oe_truncate(p, i)
 			return
 		}
@@ -139,7 +144,10 @@ fn pop_to_select(var p &Parser) Void {
 
 // A table part inside a select closes it and runs again in the reset mode.
 fn select_table_part(var p &Parser) Bool {
-	if p.tok_ty == T_END and not element_in_scope(p, SCOPE_TABLE, p.tok_atom, -1, -1) {
+	if (
+		p.tok_ty == ht_const.T_END
+		and not element_in_scope(p, ht_const.SCOPE_TABLE, p.tok_atom, -1, -1)
+	) {
 		return true
 	}
 
@@ -149,7 +157,7 @@ fn select_table_part(var p &Parser) Bool {
 }
 
 export fn in_select_in_table_im(var p &Parser) Bool {
-	is_tag := p.tok_ty == T_START or p.tok_ty == T_END
+	is_tag := p.tok_ty == ht_const.T_START or p.tok_ty == ht_const.T_END
 	if is_tag and SELECT_TABLE_PARTS.contains(p.tok_atom) {
 		return select_table_part(p)
 	}
@@ -159,12 +167,12 @@ export fn in_select_in_table_im(var p &Parser) Bool {
 
 // The mode a template switches to for the first start tag in it.
 fn template_mode(a Int) Int {
-	if TEMPLATE_TABLE_TAGS.contains(a) { return IM_IN_TABLE }
-	if a == A_COL { return IM_IN_COLUMN_GROUP }
-	if a == A_TR { return IM_IN_TABLE_BODY }
-	if a == A_TD or a == A_TH { return IM_IN_ROW }
+	if TEMPLATE_TABLE_TAGS.contains(a) { return ht_const.IM_IN_TABLE }
+	if a == ht_atom.A_COL { return ht_const.IM_IN_COLUMN_GROUP }
+	if a == ht_atom.A_TR { return ht_const.IM_IN_TABLE_BODY }
+	if a == ht_atom.A_TD or a == ht_atom.A_TH { return ht_const.IM_IN_ROW }
 
-	return IM_IN_BODY
+	return ht_const.IM_IN_BODY
 }
 
 // A start tag in a template.
@@ -185,7 +193,7 @@ fn pop_to_template(var p &Parser) Void {
 
 		n := p.oe[i]
 
-		if p.nodes[n].ns == NS_HTML and p.nodes[n].atom == A_TEMPLATE {
+		if p.nodes[n].ns == ht_const.NS_HTML and p.nodes[n].atom == ht_atom.A_TEMPLATE {
 			oe_truncate(p, i)
 			return
 		}
@@ -194,7 +202,7 @@ fn pop_to_template(var p &Parser) Void {
 
 // End of input in a template: close it, if open, and reprocess in the reset mode.
 fn template_eof(var p &Parser) Bool {
-	if not oe_contains(p, A_TEMPLATE) { return true }
+	if not oe_contains(p, ht_atom.A_TEMPLATE) { return true }
 
 	generate_implied_end_tags(p, -1)
 	pop_to_template(p)
@@ -206,79 +214,83 @@ fn template_eof(var p &Parser) Bool {
 
 export fn in_template_im(var p &Parser) Bool {
 	ty := p.tok_ty
-	if ty == T_TEXT or ty == T_COMMENT or ty == T_DOCTYPE { return in_body_im(p) }
-	if ty == T_START { return template_start(p) }
+	if ty == ht_const.T_TEXT or ty == ht_const.T_COMMENT or ty == ht_const.T_DOCTYPE {
+		return in_body_im(p)
+	}
+	if ty == ht_const.T_START { return template_start(p) }
 
-	if ty == T_END {
-		if p.tok_atom == A_TEMPLATE { return in_head_im(p) }
+	if ty == ht_const.T_END {
+		if p.tok_atom == ht_atom.A_TEMPLATE { return in_head_im(p) }
 		return true
 	}
 
-	if ty == T_ERROR { return template_eof(p) }
+	if ty == ht_const.T_ERROR { return template_eof(p) }
 
 	return false
 }
 
 export fn after_body_im(var p &Parser) Bool {
-	if p.tok_ty == T_ERROR { return true }
+	if p.tok_ty == ht_const.T_ERROR { return true }
 
-	if p.tok_ty == T_TEXT {
+	if p.tok_ty == ht_const.T_TEXT {
 		if is_blank(p.tok_data) { return in_body_im(p) }
-	} else if p.tok_ty == T_START {
-		if p.tok_atom == A_HTML { return in_body_im(p) }
-	} else if p.tok_ty == T_END {
-		if p.tok_atom == A_HTML {
-			p.im = IM_AFTER_AFTER_BODY
+	} else if p.tok_ty == ht_const.T_START {
+		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
+	} else if p.tok_ty == ht_const.T_END {
+		if p.tok_atom == ht_atom.A_HTML {
+			p.im = ht_const.IM_AFTER_AFTER_BODY
 			return true
 		}
-	} else if p.tok_ty == T_COMMENT {
-		n := alloc(p, K_COMMENT, 0, p.tok_data.clone())
+	} else if p.tok_ty == ht_const.T_COMMENT {
+		n := alloc(p, ht_const.K_COMMENT, 0, p.tok_data.clone())
 		append_child(p, p.oe[0], n)
 		return true
 	}
 
-	p.im = IM_IN_BODY
+	p.im = ht_const.IM_IN_BODY
 	return false
 }
 
 // A start tag in a frameset.
 fn frameset_start(var p &Parser) Bool {
 	a := p.tok_atom
-	if a == A_HTML { return in_body_im(p) }
+	if a == ht_atom.A_HTML { return in_body_im(p) }
 
-	if a == A_FRAMESET { add_element(p) }
+	if a == ht_atom.A_FRAMESET { add_element(p) }
 
-	if a == A_FRAME {
+	if a == ht_atom.A_FRAME {
 		add_element(p)
 		void oe_pop(p)
 		p.has_self_closing = false
 	}
 
-	if a == A_NOFRAMES { return in_head_im(p) }
+	if a == ht_atom.A_NOFRAMES { return in_head_im(p) }
 
 	return true
 }
 
 // A frameset end tag pops it, unless it is the root, and may finish the frameset.
 fn frameset_end(var p &Parser) Bool {
-	if p.tok_atom != A_FRAMESET or oe_top_atom(p) == A_HTML { return true }
+	if p.tok_atom != ht_atom.A_FRAMESET or oe_top_atom(p) == ht_atom.A_HTML {
+		return true
+	}
 
 	void oe_pop(p)
-	if oe_top_atom(p) != A_FRAMESET { p.im = IM_AFTER_FRAMESET }
+	if oe_top_atom(p) != ht_atom.A_FRAMESET { p.im = ht_const.IM_AFTER_FRAMESET }
 	return true
 }
 
 export fn in_frameset_im(var p &Parser) Bool {
 	ty := p.tok_ty
 
-	if ty == T_COMMENT {
+	if ty == ht_const.T_COMMENT {
 		add_comment(p)
-	} else if ty == T_TEXT {
+	} else if ty == ht_const.T_TEXT {
 		s := tok_whitespace_only(p)
 		if s != "" { add_text(p, s) }
-	} else if ty == T_START {
+	} else if ty == ht_const.T_START {
 		return frameset_start(p)
-	} else if ty == T_END {
+	} else if ty == ht_const.T_END {
 		return frameset_end(p)
 	}
 
@@ -286,16 +298,16 @@ export fn in_frameset_im(var p &Parser) Bool {
 }
 
 export fn after_frameset_im(var p &Parser) Bool {
-	if p.tok_ty == T_COMMENT {
+	if p.tok_ty == ht_const.T_COMMENT {
 		add_comment(p)
-	} else if p.tok_ty == T_TEXT {
+	} else if p.tok_ty == ht_const.T_TEXT {
 		s := tok_whitespace_only(p)
 		if s != "" { add_text(p, s) }
-	} else if p.tok_ty == T_START {
-		if p.tok_atom == A_HTML { return in_body_im(p) }
-		if p.tok_atom == A_NOFRAMES { return in_head_im(p) }
-	} else if p.tok_ty == T_END and p.tok_atom == A_HTML {
-		p.im = IM_AFTER_AFTER_FRAMESET
+	} else if p.tok_ty == ht_const.T_START {
+		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
+		if p.tok_atom == ht_atom.A_NOFRAMES { return in_head_im(p) }
+	} else if p.tok_ty == ht_const.T_END and p.tok_atom == ht_atom.A_HTML {
+		p.im = ht_const.IM_AFTER_AFTER_FRAMESET
 		return true
 	}
 
@@ -303,37 +315,37 @@ export fn after_frameset_im(var p &Parser) Bool {
 }
 
 export fn after_after_body_im(var p &Parser) Bool {
-	if p.tok_ty == T_ERROR { return true }
+	if p.tok_ty == ht_const.T_ERROR { return true }
 
-	if p.tok_ty == T_TEXT {
+	if p.tok_ty == ht_const.T_TEXT {
 		if is_blank(p.tok_data) { return in_body_im(p) }
-	} else if p.tok_ty == T_START {
-		if p.tok_atom == A_HTML { return in_body_im(p) }
-	} else if p.tok_ty == T_COMMENT {
+	} else if p.tok_ty == ht_const.T_START {
+		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
+	} else if p.tok_ty == ht_const.T_COMMENT {
 		append_doc_comment(p)
 		return true
-	} else if p.tok_ty == T_DOCTYPE {
+	} else if p.tok_ty == ht_const.T_DOCTYPE {
 		return in_body_im(p)
 	}
 
-	p.im = IM_IN_BODY
+	p.im = ht_const.IM_IN_BODY
 	return false
 }
 
 export fn after_after_frameset_im(var p &Parser) Bool {
-	if p.tok_ty == T_COMMENT {
+	if p.tok_ty == ht_const.T_COMMENT {
 		append_doc_comment(p)
-	} else if p.tok_ty == T_TEXT {
+	} else if p.tok_ty == ht_const.T_TEXT {
 		s := tok_whitespace_only(p)
 
 		if s != "" {
 			p.tok_data = s
 			return in_body_im(p)
 		}
-	} else if p.tok_ty == T_START {
-		if p.tok_atom == A_HTML { return in_body_im(p) }
-		if p.tok_atom == A_NOFRAMES { return in_head_im(p) }
-	} else if p.tok_ty == T_DOCTYPE {
+	} else if p.tok_ty == ht_const.T_START {
+		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
+		if p.tok_atom == ht_atom.A_NOFRAMES { return in_head_im(p) }
+	} else if p.tok_ty == ht_const.T_DOCTYPE {
 		return in_body_im(p)
 	}
 
