@@ -690,9 +690,12 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *sym, MirTy ret, Ms
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, sym->name));
   const MsSpan sn = ms_names_span(&fn->cx->module->names, name);
   const bool bundled = sym->decl != NULL && !ms_check_is_user_module(fn->cx->program, sym->module);
+  const bool view_ret = ms_own_result_is_borrowed(fn->cx->program, sym->module, sym->decl->id) &&
+                        ms_ty_ref_is_itself(t, ms_ty_result(t, sig_ty));
   const MirExtern def = {.name = name, .params = mp, .nparams = n, .ret = ret,
-                         .fresh = bundled && fn_drops(fn, ret) && ms_own_result_borrow_mask(fn->cx->program, sym->module, sym->decl->id) == 0,
-                         .views = bundled && ms_own_result_is_borrowed(fn->cx->program, sym->module, sym->decl->id) && n > 0 && mp[0].ty == ret,
+                         .fresh = bundled && fn_drops(fn, ret) && !view_ret &&
+                                  ms_own_result_borrow_mask(fn->cx->program, sym->module, sym->decl->id) == 0,
+                         .views = bundled && view_ret && n > 0,
                          .variadic = var, .nfixed = var ? (uint32_t)ms_ty_param_count(t, sym->ty) : n,
                          .role = (uint8_t)fn_native_role(fn->cx->module, sn, n > 0 ? mp[0].ty : MIR_VOID),
                          .c_abi = !ms_span_starts_with_text(sn, "msrt_") && !ms_span_starts_with_text(sn, "msstd_")};
@@ -781,7 +784,7 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
 
 const char *fn_native_repr(MsSpan type) {
   static const struct { const char *name, *val; } R[] = {
-      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"BytesBuilder", "bytes_buffer"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
+      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
   };
   for (size_t i = 0; i < MS_COUNT_OF(R); i++) if (ms_span_is_text(type, R[i].name)) return R[i].val;
   return NULL;

@@ -6,7 +6,6 @@ import (
 
 	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
-	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	RegexOwner from "@std/internal/abi/types.ms",
 	MatchScratch, budget_of, engine_error, ms_regex_scratch,
 	new_scan from "@std/internal/regex/regex.ms",
@@ -201,7 +200,7 @@ fn var Replacement.run(
 
 		if not self.matched {
 			self.matched = true
-			self.out = msrt_bytes_builder_with_capacity(raw.length())
+			self.out.reserve(raw.length())
 			if use_template { self.ex = expansion_for(re) }
 		}
 

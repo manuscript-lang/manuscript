@@ -1,13 +1,16 @@
-import (
-	ConstPtr from "@std/c.ms",
+// ms: allow_effect ffi
 
-	msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from, msrt_bytes_index_of_byte,
-	msrt_bytes_read_word, msrt_bytes_rfind, msrt_bytesbuilder_build,
-	msrt_bytesbuilder_clear, msrt_bytesbuilder_reserve, msrt_bytesbuilder_set,
-	msrt_float32_from_bits, msrt_float32_to_bits, msrt_float_from_bits,
-	msrt_float_to_bits from "@std/internal/abi/runtime.ms",
-	memcmp from "@std/internal/c/memory.ms",
+import (
+	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
+
+	msrt_bytes_adopt_ptr, msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from,
+	msrt_bytes_index_of_byte, msrt_bytes_read_word, msrt_bytes_rfind,
+	msrt_bytesbuilder_view, msrt_float32_from_bits, msrt_float32_to_bits,
+	msrt_float_from_bits, msrt_float_to_bits, msrt_free, msrt_post_fault,
+	msrt_realloc from "@std/internal/abi/runtime.ms",
+	memcmp, memcpy from "@std/internal/c/memory.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
+	raw_at, raw_index, raw_put, raw_view from "@std/internal/runtime/raw.ms",
 )
 
 // An immutable sequence of bytes, such as `"hello".to_bytes()`. Use `decode_utf8()` to
@@ -166,7 +169,7 @@ fn Bytes.with_value(index UInt, value UInt8) Bytes {
 	var out = BytesBuilder()
 	out.reserve(self.length())
 	out.append_bytes(self)
-	msrt_bytesbuilder_set(out, index, value.to_int())
+	out.set(index, value)
 	return out.build()
 }
 
@@ -377,13 +380,43 @@ export fn join(parts &List[Bytes]) Bytes {
 }
 
 // Builds a byte sequence efficiently before freezing it into an immutable value.
-export extern type BytesBuilder
+export type BytesBuilder {
+	// Internal backing buffer; use the builder methods rather than accessing directly.
+	ptr Ptr[UInt8]?
+	// Number of appended bytes; read with `length()`.
+	len UInt = 0
+	// Allocated capacity in bytes.
+	cap UInt = 0
+}
+
+// Releases the builder's backing buffer when its lifetime ends.
+fn move BytesBuilder.drop() Void {
+	if self.cap != 0 {
+		msrt_free(self.ptr)
+	}
+}
 
 // Appends one byte to the end of the builder.
-fn var BytesBuilder.append(value UInt8) Void { ... }
+fn var BytesBuilder.append(value UInt8) Void {
+	if self.len == self.cap {
+		next UInt := if self.cap == 0 { 32 } else { self.cap * 2 }
+		self.ptr = msrt_realloc(self.ptr, next)
+		self.cap = next
+	}
+
+	raw_put[UInt8](raw_at[UInt8](self.ptr, self.len), value)
+	self.len += 1
+}
 
 // Appends all supplied bytes in order; the input is unchanged.
-fn var BytesBuilder.append_bytes(values &Bytes) Void { ... }
+fn var BytesBuilder.append_bytes(values &Bytes) Void {
+	n := values.length()
+	if n == 0 { return }
+
+	self.reserve(n)
+	void memcpy(raw_at[UInt8](self.ptr, self.len), bytes_ptr(values), n)
+	self.len += n
+}
 
 // Appends every byte of `values` in order, like `List.extend`.
 fn var BytesBuilder.extend(values &List[UInt8]) Void {
@@ -394,44 +427,81 @@ fn var BytesBuilder.extend(values &List[UInt8]) Void {
 
 // Consumes the builder and returns its bytes; the builder cannot be used
 // afterwards.
-fn move BytesBuilder.build() Bytes { ... }
+fn move BytesBuilder.build() Bytes {
+	var b = self
+	return b.drain()
+}
 
 // Returns the bytes appended so far and leaves the builder empty, for a builder
 // held in a field.
 fn var BytesBuilder.drain() Bytes {
-	return msrt_bytesbuilder_build(self)
+	ptr := self.ptr
+	len := self.len
+	cap := self.cap
+	self.ptr = null
+	self.len = 0
+	self.cap = 0
+	return msrt_bytes_adopt_ptr(ptr, len, cap)
 }
 
 // Returns the number of bytes appended so far.
-fn BytesBuilder.length() UInt { ... }
+fn BytesBuilder.length() UInt {
+	return self.len
+}
 
 // Removes every appended byte and keeps the allocated capacity for reuse.
 fn var BytesBuilder.clear() Void {
-	msrt_bytesbuilder_clear(self)
+	self.len = 0
 }
 
 // Makes room for `extra` more bytes, so appends up to that count do not reallocate. The
 // bytes and length are unchanged; `extra` of zero does nothing.
 fn var BytesBuilder.reserve(extra UInt) Void {
-	msrt_bytesbuilder_reserve(self, extra)
+	if extra == 0 { return }
+
+	need := self.len + extra
+	if need <= self.cap { return }
+
+	var next UInt = if self.cap < 32 { 32 } else { self.cap }
+	while next < need { next *= 2 }
+	self.ptr = msrt_realloc(self.ptr, next)
+	self.cap = next
 }
 
 // Borrows [start, end) of the appended bytes without copying.
 // Bounds outside 0 <= start <= end <= length() fault. The builder
 // cannot change while the view is used.
-fn hold BytesBuilder.view(start, end UInt) &Bytes { ... }
+fn hold BytesBuilder.view(start, end UInt) &Bytes {
+	return msrt_bytesbuilder_view(self, start, end)
+}
 
 // Returns the appended byte at `index`. An
 // out-of-range index faults.
 fn BytesBuilder.get(index UInt) UInt8 {
-	return self.view(0, self.length())[index]
+	return raw_view[UInt8](raw_at[UInt8](self.ptr, raw_index(index, self.len)))
 }
 
 // Overwrites the appended byte at `index` in place, for patching a length prefix or
 // header after the content is written. An
 // out-of-range index faults.
 fn var BytesBuilder.set(index UInt, value UInt8) Void {
-	msrt_bytesbuilder_set(self, index, value.to_int())
+	if index >= self.len {
+		if self.len == 0 {
+			msrt_post_fault(
+				6,
+				f"BytesBuilder.set: index has no valid value for an empty collection, found {index}",
+			)
+		} else {
+			msrt_post_fault(
+				6,
+				f"BytesBuilder.set: index must be between 0 and {self.len - 1}, found {index}",
+			)
+		}
+
+		return
+	}
+
+	raw_put[UInt8](raw_at[UInt8](self.ptr, index), value)
 }
 
 // Appends one signed byte.
