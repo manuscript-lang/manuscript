@@ -4,7 +4,7 @@ MIR to LLVM IR text and native object files (`emit.h`). The emitter reads the in
 writes one or more LLVM modules, and hands them to `compiler/llvm/llvm_inproc.c` (`emit.c`). See the pinned
 [LLVM Language Reference](../../../design/references/llvm-langref/index.md) for IR semantics.
 
-- `emit.c`: module/CGU driver, leaves and symbols, static data ops/definitions, declarations, purity hints, C `main`, and object generation (shared symbol naming and fault-table metadata live in `compiler/mirdata/mir_cgu.c`).
+- `emit.c`: module/CGU driver, leaves and symbols, static data ops/definitions, declarations, purity hints, C `main`, and object generation (shared symbol naming and fault-table metadata live in `compiler/mir/mir_cgu.c`).
 - `emit_ops.c`: leaf memory operations, arithmetic, compares, checked operations that split a block into pieces, SIMD vector operations, and stack checks.
 - `emit_call.c`: frame slot allocation and calls of MIR functions, runtime functions, string clone fast-path, and C-ABI structs/variadics.
 - `emit_func.c`: terminators, phis, function emission driver, source places (`places`) with `!dbg` locations, and assembly scanning (`llc` `.loc` labels -> `ms_tables`).

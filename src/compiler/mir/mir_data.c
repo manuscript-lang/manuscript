@@ -5,7 +5,7 @@
 #include "base/map.h"
 #include "base/string.h"
 #include "compiler/mir/mir_internal.h"
-#include "compiler/mirdata/mir_data.h"
+#include "compiler/mir/mir_data.h"
 
 typedef struct DataCx { MirModule *module; const MirGlue *glue; MirLayouts *layouts; MirData *data; } DataCx;
 static void mird_const_view(DataCx *cx, const MirFunc *func, const MirInst *inst);

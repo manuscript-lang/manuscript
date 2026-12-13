@@ -1,8 +1,8 @@
 /* compiler/mirpass/mir_elab_emit.c: drop elaboration emission (blocks, edges, shared unwind chains, cleanup). */
 #include "base/map.h"
 #include "base/sort.h"
-#include "compiler/mirpass/pass_internal.h"
-#include "compiler/mirpass/mir_pipeline.h"
+#include "compiler/mir/mir_internal.h"
+#include "compiler/mir/mir_pipeline.h"
 #include "base/strbuild.h"
 
 MS_MAP_DEFINE(ElChainMap, el_chain_map, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
@@ -466,15 +466,6 @@ static void lower_containers(LowerCx *cx, MirFunc *func) {
           }
         }
         mir_inst_list_push(&out, inst); continue;
-      }
-      if (inst.op == MOP_ArrayGet || inst.op == MOP_ArraySet) {
-        const MirTy elem = mir_ty_data(cx->module, mir_value_ty(func, inst.args[0]))->elem;
-        const MirValue at = me_op2(&e, MOP_PtrAdd, inst.args[0], me_op2(&e, MOP_IMul, inst.args[1], me_int(&e, mir_type_mem(&cx->layouts, elem).size), mir_imm_none(), MIR_INT), mir_imm_none(), MIR_PTR);
-        changed = true;
-        if (inst.op == MOP_ArrayGet) { mir_inst_list_push(&out, mir_inst(MOP_Load, mir_imm_ty(elem), inst.res, inst.loc, mir_args_copy(cx->module, &at, 1), 1)); continue; }
-        const bool owns = mir_needs_drop(cx->module, elem);
-        if (owns) (void)me_op1(&e, MOP_Drop, me_op1(&e, MOP_Take, at, mir_imm_ty(elem), elem), mir_imm_none(), MIR_NONE);
-        (void)me_op2(&e, owns ? MOP_Put : MOP_Store, at, inst.args[2], mir_imm_none(), MIR_NONE); continue;
       }
       if (inst.op == MOP_Clone && inst.nargs > 0) {
         const MirTy ty = mir_value_ty(func, inst.args[0]); const MirTyData *d = mir_ty_data(cx->module, ty);

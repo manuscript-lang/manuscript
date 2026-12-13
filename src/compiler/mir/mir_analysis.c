@@ -7,7 +7,7 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGetU: case MOP_ArrayGet:
+  case MOP_TypeGet: case MOP_AltGet: case MOP_ListGetU:
   case MOP_ClosureCap: case MOP_Load: case MOP_Lit: case MOP_ConstView: case MOP_AltPlain: return true;
   case MOP_AltNew: return inst->nargs == 0;
   case MOP_Conv: return mir_ty_is_opt(module, mir_value_ty(func, inst->res));
@@ -56,7 +56,6 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
   case MOP_IfaceNew: if (inst->imm.tag == MI_VTABLE && inst->imm.b != 0) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Drop: case MOP_Forget: case MOP_ListRelease: case MOP_AltUnbox: case MOP_Release: case MOP_ListGrow: one_moved(out, count, 0); return;
   case MOP_Put: case MOP_DropIf: one_moved(out, count, 1); return;
-  case MOP_ArraySet: one_moved(out, count, 2); return;
   case MOP_Call: {
     if (mir_call_fn(inst)) { param_modes(module->funcs.ptr[inst->imm.a].params, module->funcs.ptr[inst->imm.a].nparams, out, count); return; }
     if (mir_call_ext(inst)) { param_modes(module->externs.ptr[inst->imm.a].params, module->externs.ptr[inst->imm.a].nparams, out, count); return; }

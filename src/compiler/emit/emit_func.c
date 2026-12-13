@@ -13,12 +13,7 @@ static bool writes_nothing(const MirFunc *f, const uint32_t *uses, uint32_t bloc
       f->blocks.ptr[b->term.a.block].params.len != 0) return false;
   for (uint32_t k = 0; k < b->insts.len; k++) {
     const MirInst *inst = &b->insts.ptr[k];
-    if (inst->op == MOP_Forget) continue;
-    if (inst->op != MOP_Undef || inst->res == MIR_NONE) return false;
-    uint32_t forgets = 0;
-    for (uint32_t q = k + 1; q < b->insts.len; q++)
-      forgets += b->insts.ptr[q].op == MOP_Forget && b->insts.ptr[q].args[0] == inst->res;
-    if (uses[inst->res] != forgets) return false;
+    if (inst->op != MOP_Undef || inst->res == MIR_NONE || uses[inst->res] != 0) return false;
   }
   return true;
 }

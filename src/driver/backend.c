@@ -15,7 +15,7 @@
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/lower/lower.h"
-#include "compiler/mirpass/mir_pipeline.h"
+#include "compiler/mir/mir_pipeline.h"
 #include "compiler/opt/opt.h"
 
 /* ---- object cache loop (formerly objects.c) ---- */

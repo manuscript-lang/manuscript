@@ -1,5 +1,5 @@
 /* compiler/mirpass/mir_glue.c: glue demand analysis and drop/clone/closure/JSON-ctor generation. */
-#include "compiler/mirpass/pass_internal.h"
+#include "compiler/mir/mir_internal.h"
 #include "base/strbuild.h"
 
 enum { GL_CLOSURE_CODE_OFFSET = 16, GL_DEEP_DROP_HEADROOM = 192 << 10, GL_MAX_CHAIN_FIELD = 32, TREE_CASES = 6 };
@@ -126,12 +126,10 @@ static uint32_t array_glue(const GlCx *cx, bool clone) {
   mir_b_br(&b, head, &first, 1); mir_b_switch_to(&b, head);
   mir_b_cond(&b, mir_b_icmp(&b, MCC_LT, index, mir_b_iconst(&b, cx->data->id)), body, done);
   mir_b_switch_to(&b, body);
-  const MirValue item = mir_b_emit2(&b, MOP_ArrayGet, p[0], index, mir_imm_none(), elem);
+  const MirValue off = mir_b_binop(&b, MOP_IMul, index, mir_b_iconst(&b, mir_type_mem(cx->layouts, elem).size));
+  const MirValue item = mir_b_load(&b, mir_b_emit2(&b, MOP_PtrAdd, p[0], off, mir_imm_none(), MIR_PTR), elem);
   if (!clone) mir_b_drop(&b, item);
-  else {
-    const MirValue off = mir_b_binop(&b, MOP_IMul, index, mir_b_iconst(&b, mir_type_mem(cx->layouts, elem).size));
-    mir_b_put(&b, mir_b_emit2(&b, MOP_PtrAdd, p[1], off, mir_imm_none(), MIR_PTR), mir_b_clone(&b, item, elem));
-  }
+  else mir_b_put(&b, mir_b_emit2(&b, MOP_PtrAdd, p[1], off, mir_imm_none(), MIR_PTR), mir_b_clone(&b, item, elem));
   const MirValue next = mir_b_binop(&b, MOP_IAdd, index, mir_b_iconst(&b, 1));
   mir_b_br(&b, head, &next, 1); mir_b_switch_to(&b, done); return gl_ret(&b, MIR_NONE);
 }
@@ -452,7 +450,6 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
   case MOP_DropIf: want(drops, arg_type(func, inst, 1)); return;
   case MOP_Clone: want(clones, first); return;
   case MOP_ListSetU: case MOP_ListDropLast: case MOP_ListRelease: want(drops, first == MIR_NONE ? MIR_NONE : mir_list_elem(module, first)); return;
-  case MOP_ArraySet: want(drops, mir_ty_data(module, first)->elem); return;
   case MOP_TypeDesc: if (inst->imm.tag == MI_TY) { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); } return;
   case MOP_Shape: if (inst->imm.tag == MI_TY) mir_shape_desc_types(module, layouts, inst->imm.a, keys); return;
   case MOP_ClosureNew: if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) mir_bits_set(&demand->closures, inst->imm.a); return;

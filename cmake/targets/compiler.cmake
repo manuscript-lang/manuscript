@@ -1,8 +1,8 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mir compiler/mir SOURCES mir_analysis.c mir_layout.c mir_module.c LINK ms_base)
-ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
-ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_mir compiler/mir
+  SOURCES mir_analysis.c mir_layout.c mir_module.c mir_data.c mir_cgu.c mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c
+  LINK ms_base)
 ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c LINK ms_base)
 
 # Embedded standard library and lazy body index (generated from src/stdlib/*.ms).
@@ -23,8 +23,8 @@ add_custom_command(
 ms_library(ms_project compiler/project SOURCES load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
-ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c LINK ms_mirdata ms_mir ms_llvm ms_base)
-ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_ops.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c LINK ms_mir ms_llvm ms_base)
+ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_ops.c LINK ms_mir ms_base)
 ms_library(ms_link compiler/link SOURCES link.c link_hosts.c LINK ms_base)
 
 # Shims linked by the experimental self-hosted compiler (tools/ms1).
@@ -74,7 +74,7 @@ target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 # Driver and `ms` CLI.
 ms_library(ms_driver driver SOURCES backend.c pipeline.c
-  LINK ms_base ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+  LINK ms_base ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
 ms_executable(ms cli
   SOURCES
     command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c fault_record.c main.c
@@ -83,7 +83,7 @@ ms_executable(ms cli
     test_command.c test_document.c bench_command.c test_records.c test_run.c clock.c package_cache.c manifest_edit.c
     package_commands.c package_fetch.c package_solve.c package_git.c package_validate.c help_command.c help_text.c
     clean_command.c
-  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
+  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 set(MS_MINGW_DIR "" CACHE PATH "llvm-mingw root for Windows links (default: the compiler's own prefix)")
