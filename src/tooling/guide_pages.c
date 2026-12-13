@@ -296,6 +296,14 @@ static MsSpan declaration_page(MsArena *arena, const MsApiModule *m, const MsApi
   if (!ms_span_is_text(m->path, "prelude")) {
     ms_strbuild_append(&b, ms_message_format(arena, "import %S from \"%S\"\n", bare(d->name), m->path));
   }
+  if (d->effects.len > 0) {
+    ms_strbuild_append_text(&b, "effects: ");
+    for (size_t e = 0; e < d->effects.len; e++) {
+      ms_strbuild_append_text(&b, e > 0 ? ", " : "");
+      ms_strbuild_append(&b, d->effects.ptr[e]);
+    }
+    ms_strbuild_append_byte(&b, '\n');
+  }
   const MsSpan doc = cap_doc(arena, d->doc, 500);
   if (doc.len > 0) {
     ms_strbuild_append(&b, doc);
@@ -387,6 +395,20 @@ bool ms_guide_page(MsArena *arena, const MsGuide *guide, MsSpan path, MsSpan *pa
   const size_t count = split_path(arena, path, parts);
   const MsApiModule *module = find_module(guide, parts[0]);
   if (module == NULL) {
+    const MsApiModule *prelude = count <= 2 ? find_module(guide, ms_span_of_text("prelude")) : NULL;
+    if (prelude != NULL) {
+      const MsApiDecl *pfound = NULL;
+      for (size_t i = 0; i < prelude->decls.len && pfound == NULL; i++) {
+        pfound = ms_span_equal(bare(prelude->decls.ptr[i].name), parts[0]) ? &prelude->decls.ptr[i] : NULL;
+      }
+      if (pfound != NULL) {
+        if (count == 1) {
+          *page = declaration_page(arena, prelude, pfound);
+          return true;
+        }
+        return member_page(arena, prelude, pfound, parts[1], page, error);
+      }
+    }
     MsStrBuild names = ms_strbuild_new();
     for (size_t i = 0; i < guide->count; i++) {
       ms_strbuild_append_text(&names, i > 0 ? ", " : "");

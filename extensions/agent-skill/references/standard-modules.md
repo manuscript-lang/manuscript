@@ -1,31 +1,24 @@
 # Standard modules
 
-Every standard module and the names it exports, from the declarations. Import with `import name, other from "@std/path/file.ms"`. The prelude (String, List, Map, Set, nullable, Result, Int, Float, Error, `print`) needs no import. `ms search <name>` prints a name's signature and import line.
+Every public `@std/` module and its exported names (generated from `ms dev doc`). For signatures, effects, and `import` lines, run `ms search <words>` or `ms search <module>`.
 
-Pick the module by task: text and parsing (`@std/text`, `@std/regex.ms`, `@std/data/json.ms`, `csv.ms`, `toml.ms`), files and processes (`@std/os`), streams and pipes (`@std/io`), promises (`@std/concurrency`), servers and clients (`@std/net`), time (`@std/time.ms`), math and randomness (`@std/math`, `@std/random.ms`), tests (`@std/test`), terminal programs (`@std/cli`).
-
-```manuscript
-import parse, stringify from "@std/data/json.ms"
-import read_file from "@std/os/fs.ms"
-import expect_equal from "@std/test/test.ms"
-```
-
-<!-- modules:start -->
 - `@std/bytes.ms`: Bytes, BytesBuilder, VarintRead, join
-- `@std/cli/command.ms`: Arg, Command, Flag, FlagKind, Matches, Parsed, command
+- `@std/c.ms`: CChar, CErrno, CFn, CInt, CIntPtr, CLastError, CLong, CLongLong, CMemory, CSSize, CShort, CSize, CStr, CUInt, CULong, CULongLong, CUShort, CWStr, ConstPtr, Ptr, bytes_ptr, c_align, c_fn, c_memory, c_size, c_str, c_wstr, const_pointer_to, list_ptr, pointer_to
+- `@std/c/dl.ms`: Library, open_library, open_program
+- `@std/cli/command.ms`: Arg, Command, Flag, FlagKind, Matches, Parsed, UsageStyle, command
 - `@std/cli/screen.ms`: Screen, screen
 - `@std/cli/style.ms`: Color, Style, paint, strip_ansi, style_start, styled, truncate_text, visible_width, wrap_text
 - `@std/cli/table.ms`: Align, Table
 - `@std/cli/terminal.ms`: EraseRegion, RawHandle, RawTerminal, TerminalCapabilities, TerminalDecoder, TerminalEvent, TerminalSize, raw_mode, terminal_capabilities, terminal_decoder, terminal_size
 - `@std/collections/bitset.ms`: BitSet
-- `@std/collections/collections.ms`: List, ListEntry, Map, MapEntry, Numeric, Pair, Partition, SearchResult, Set, filled, flatten, map_from_entries
+- `@std/collections/collections.ms`: List, ListEntry, Numeric, Pair, Partition, SearchResult, filled, flatten, map_from_entries
 - `@std/collections/deque.ms`: Deque
 - `@std/collections/itertools.ms`: Run, accumulate, combinations, group_runs, pairwise, permutations, product, zip_longest
 - `@std/collections/queue.ms`: HeapEntry, PriorityQueue, Queue
 - `@std/collections/sorted.ms`: SortedEntry, SortedItem, SortedMap, SortedRef, SortedSet
 - `@std/concurrency/promise.ms`: Cancel, Placement, Promise, PromiseOptions, Signal, adopt, caller_frame, cancel_switch, complete, deferred, promise, promise_when_idle, set_options, wait_all, wait_first
 - `@std/concurrency/resilience.ms`: CIRCUIT_OPEN, CircuitBreaker, RateLimiter, RetryPolicy, Throttle, map_concurrent, rate_limiter, retry
-- `@std/core.ms`: Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, nullable, Result, Stringable, Writable, join_errors, ok_or, panic, print, wrap_error
+- `@std/core.ms`: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Indexed, IndexedSet, Iterator, Nullable, PathLike, Result, Stringable, Writable, join_errors, ok_or, panic, print, wrap_error
 - `@std/crypto/blake2.ms`: blake2b, blake2s
 - `@std/crypto/chacha20poly1305.ms`: chacha20, chacha20poly1305_open, chacha20poly1305_seal, poly1305
 - `@std/crypto/crypto.ms`: Curve, HashAlgorithm, Hasher, aes_cbc_decrypt, aes_cbc_encrypt, aes_ctr, constant_time_equal, constant_time_less_or_equal, constant_time_select, digest, ec_generate, ecdh_shared_secret, ecdsa_sign, ecdsa_verify, open, public_key, public_key_der, rsa_decrypt, rsa_encrypt, rsa_generate, rsa_sign, rsa_sign_pss, rsa_verify, rsa_verify_pss, seal, sign, verify, xor_bytes
@@ -48,11 +41,11 @@ import expect_equal from "@std/test/test.ms"
 - `@std/data/xml.ms`: XmlAttribute, XmlNode, escape_attribute, escape_text, parse, stringify
 - `@std/data/yaml.ms`: YamlOptions, YamlValue, parse, parse_all, stringify
 - `@std/image/bmp.ms`: decode_bmp, encode_bmp
-- `@std/image/codec.ms`: bad, byte, pixel_count, too_big, unsupported, zeroed
+- `@std/image/codec.ms`: bad, byte, byte_up, color_mode, pixel_count, too_big, unsupported
 - `@std/image/image.ms`: Chroma, ColorMode, Image, ImageFormat, JpegOptions, Rect, Resampling, Rgba, decode_image, detect_image_format, new_image
 - `@std/image/jpeg.ms`: decode_jpeg
-- `@std/image/jpeg_encode.ms`: jpeg_encode
-- `@std/image/jpeg_tables.ms`: jpeg_dct_matrix, jpeg_zeros, jpeg_zigzag
+- `@std/image/jpeg_encode.ms`: JpegSettings, jpeg_encode
+- `@std/image/jpeg_tables.ms`: jpeg_dct_matrix, jpeg_zigzag
 - `@std/image/png.ms`: decode_png, encode_png
 - `@std/image/ppm.ms`: decode_ppm, encode_ppm
 - `@std/io/archive.ms`: ArchiveEntry, ArchiveFormat, ArchiveOptions, CompressOptions, CompressionFormat, compress, compressed, decompress, decompressed, pack, tar_entries, unpack
@@ -67,7 +60,7 @@ import expect_equal from "@std/test/test.ms"
 - `@std/math/decimal.ms`: Decimal, RoundingMode, parse_decimal
 - `@std/math/math.ms`: BigInt, BinaryFloatParts, DivMod, FloatParts, acos, acosh, asin, asinh, atan, atan2, atanh, big_int_of_int, binomial, cbrt, ceil, copy_sign, cos, cosh, divmod, e, epsilon, exp, exp2, expm1, factorial, floor, fma, frexp, gcd, hypot, ieee_remainder, infinity, is_integer, is_safe_integer, isqrt, lcm, ldexp, ln10, ln2, log, log10, log10e, log1p, log2, log2e, max, max_float, max_int, max_safe_integer, min, min_float, min_int, min_safe_integer, modf, nan, next_after, parse_big_int, parse_int, pi, pow, pow_int, remainder, round, round_to_even, sign_bit, sin, sinh, sqrt, sqrt2, sqrt_half, tan, tanh, truncate
 - `@std/math/statistics.ms`: BinCounts, Regression, bin_counts, correlation, linear_regression, mean, median, mode, percentile, population_stdev, population_variance, quantiles, stdev, variance
-- `@std/net/fetch.ms`: FetchBody, FetchOptions, FetchResponse, Fetcher, FetcherOptions, fetch, fetcher, json_body
+- `@std/net/fetch.ms`: FetchBody, FetchOptions, Fetcher, FetcherOptions, fetch, fetcher, json_body
 - `@std/net/http.ms`: ClientResponse, HttpClient, HttpClientOptions, HttpExchange, HttpHeaders, HttpMethod, HttpRequest, HttpResponse, HttpResponseMetadata, HttpServer, HttpServerOptions, RawResponse, RequestOptions, StreamingResponse, buffered, headers, json, native_handler, read_body, redirect, reply, text
 - `@std/net/ip.ms`: Cidr, DnsKind, DnsRecord, IpAddress, IpFamily, parse_cidr, parse_ip
 - `@std/net/mail.ms`: Address, Message, decode_words, parse_address, parse_address_list, parse_message
@@ -77,26 +70,25 @@ import expect_equal from "@std/test/test.ms"
 - `@std/net/sse.ms`: SseEvent, SseLimits, sse_events
 - `@std/net/tls.ms`: CertificateInfo, TlsInfo, TlsOptions, parse_certificates, verify_certificates
 - `@std/net/url.ms`: QueryEntry, Url, decode_component, encode_component, format_query, parse_query, parse_url
-- `@std/net/websocket.ms`: RawWebSocketMessage, WebSocket, WebSocketKind, WebSocketMessage, WebSocketOptions, web_socket_from
-- `@std/os/env.ms`: arguments, change_directory, environment, home_directory, load_environment, set_environment, which, working_directory
-- `@std/os/fs.ms`: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, PathEntry, RawWatcher, Seek, TemporaryDirectory, WatchOptions, access, append_file, canonicalize, chmod, chown, copy, create_directory, create_hard_link, create_symlink, exists, glob, list, move, open, open_directory, read_file, read_symlink, remove, rename, set_times, stat, stat_filesystem, temporary, temporary_directory, temporary_root, truncate, watch, write_atomic, write_file
+- `@std/net/websocket.ms`: WebSocket, WebSocketKind, WebSocketMessage, WebSocketOptions
+- `@std/os/dotenv.ms`: load_dotenv
+- `@std/os/env.ms`: env, env_vars, set_env, unset_env
+- `@std/os/fs.ms`: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, PathEntry, Seek, TemporaryDirectory, WatchOptions, WatchOverflow, access, append_file, canonicalize, chmod, chown, copy, create_directory, create_hard_link, create_symlink, exists, glob, list, move, open, open_directory, read_file, read_symlink, remove, rename, set_times, stat, stat_filesystem, temporary, temporary_directory, temporary_root, truncate, watch, write_atomic, write_file
 - `@std/os/path.ms`: Glob, Path, path, posix, windows
-- `@std/os/process.ms`: CommandOutput, Commands, CpuUsage, IdentityKind, ProcessInfo, ResourceUsage, RunOptions, SpawnOptions, Stdio, Signal, Subprocess, cpu_usage, get_priority, groups, initialize_groups, kill, process_info, replace, resource_usage, run, send_signal, set_groups, set_identity, set_priority, set_title, spawn, title, watch_signals
-- `@std/os/system.ms`: CpuInfo, Endianness, MemoryUsage, NetworkInterface, Os, RuntimeCounts, SystemInfo, SystemMetrics, UserInfo, available_memory, constants, constrained_memory, cpus, dev_null, end_of_line, endianness, hostname, machine, memory_usage, metrics, network_interfaces, os, os_release, os_version, runtime_counts, system_info, uptime, user_info
-- `@std/os/tree.ms`: EmbeddedTree, FileTree, HostTree, MemoryTree, WalkEntry, embedded_tree, host_tree, memory_tree, msstd_embed_bytes, walk
+- `@std/os/process.ms`: CommandOutput, Commands, IdentityKind, ProcessInfo, ResourceUsage, RunOptions, Signal, SpawnOptions, Stdio, Subprocess, args, change_directory, get_priority, groups, initialize_groups, kill, process_info, replace, resource_usage, run, send_signal, set_groups, set_identity, set_priority, set_title, spawn, title, watch_signals, which, working_directory
+- `@std/os/system.ms`: CpuInfo, Endianness, MemoryUsage, NetworkInterface, Os, RuntimeCounts, SystemInfo, SystemMetrics, UserInfo, available_memory, constants, constrained_memory, cpus, dev_null, end_of_line, endianness, home_directory, hostname, machine, memory_usage, metrics, network_interfaces, os, os_release, os_version, runtime_counts, system_info, uptime, user_info
+- `@std/os/tree.ms`: EmbeddedTree, FileTree, HostTree, MemoryTree, WalkEntry, embedded_tree, host_tree, memory_tree, walk
 - `@std/random.ms`: SeededRandom, choice, float, random_bytes, sample, secure_int, seeded, shuffle, token, ulid, weighted_choice
 - `@std/regex.ms`: Regex, RegexSpan, compile
+- `@std/shared.ms`: Shared, borrow, edit, is_unique, shared, take
 - `@std/string.ms`: NormalizationForm, SplitParts, from_scalars
-- `@std/test/bench.ms`: run_bench_block, run_bench_fixture
+- `@std/test/bench.ms`: keep, run_bench_block, run_bench_fixture
 - `@std/test/boundary.ms`: finite_float_boundaries, float_boundaries, int_boundaries
 - `@std/test/golden.ms`: expect_golden
 - `@std/test/iotest.ms`: check_reader, fail_after, fail_writer_after, one_byte
 - `@std/test/property.ms`: Drawn, Gen, PropertyOptions, Settings, Source, bools, check, constant, draw, element_of, floats, ints, lists, one_of, optionals, pairs, settings, source, strings
 - `@std/test/test.ms`: TestHooks, caller_site, catch_fault, expect_close, expect_contains, expect_equal, expect_error, expect_false, expect_fault, expect_not_equal, expect_null, expect_ok, expect_true, expect_value, fail, repr, skip
 - `@std/text.ms`: quote, unquote
-- `@std/text/template.ms`: RenderOptions, Template, TemplateBranch, TemplateExpr, TemplateNode, compile, render, to_data
+- `@std/text/template.ms`: RenderOptions, Template, compile, render, to_data
 - `@std/time.ms`: CalendarDate, Date, Deadline, Duration, Instant, TimeOfDay, Timestamp, calendar_date, deadline_after, from_calendar, hours, local_zone, microseconds, milliseconds, minutes, monotonic, nanoseconds, now, parse_date, parse_duration, parse_timestamp, seconds, sleep, ticker, timestamp
-- `@std/unicode.ms`: is_alphabetic, is_alphanumeric, is_ascii, is_control, is_digit, is_lowercase, is_mark, is_numeric, is_punctuation, is_symbol, is_uppercase, is_whitespace
-<!-- modules:end -->
-
-Timing: `start := monotonic()` then `monotonic().difference(start).to_milliseconds()`, with `monotonic` from `@std/time.ms` (the function reaches `std.clock.read`). Padding: `s.pad_start(width, " ")` and `pad_end` exist; do not hand-write them. A type's `fn to_json() JsonValue` is its JSON encoder; a `to_json` with any other signature is an ordinary method. Stacked `// ms: allow_effect` lines above one function are allowed.
+- `@std/unicode.ms`: is_alphabetic, is_alphanumeric, is_ascii, is_ascii_alnum, is_ascii_letter, is_control, is_digit, is_hex_digit, is_lowercase, is_mark, is_numeric, is_punctuation, is_symbol, is_uppercase, is_whitespace

@@ -17,6 +17,7 @@ test "source" {
 	}
 }
 // expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by "@std/core.ms"
+// expect-fix: 4:16-4:32 "\"@std/core.ms\""
 // expect-error: MS2002 5:5-5:15 module does not export filesystem
 // expect-error: MS2001 11:30 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"

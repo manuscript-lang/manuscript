@@ -18,6 +18,7 @@ test "after" {
 	return
 }
 // expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by "@std/core.ms"
+// expect-fix: 4:16-4:32 "\"@std/core.ms\""
 // expect-error: MS3003 9:22 missing argument value: String in call to write; add 'value: <String>'
 // expect-error: MS3004 9:28 unknown argument data; parameters of write: value
 // expect-error: MS3003 10:22 missing argument value: String in call to write; add 'value: <String>'

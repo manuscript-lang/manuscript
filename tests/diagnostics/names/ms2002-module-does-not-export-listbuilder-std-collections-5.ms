@@ -14,4 +14,5 @@ fn os_name() String {
 }
 // expect-error: MS2002 4:5-4:16 module does not export ListBuilder
 // expect-error: MS2002 5:5-5:11 unknown standard module @std/system.ms; did you mean "@std/os/system.ms"?
+// expect-fix: 5:17-5:33 "\"@std/os/system.ms\""
 // expect-error: MS2001 13:12 unknown binding system
