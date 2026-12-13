@@ -353,5 +353,43 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 9: omitted Optional defaults, method defaults, narrowed Optional field access, &T auto-deref, panic. */
+  run_hir_lower_case(
+      "enum Tag {\n"
+      "  One(v Int, s String)\n"
+      "  Two\n"
+      "}\n"
+      "type Node {\n"
+      "  val Int\n"
+      "  next Int?\n"
+      "}\n"
+      "fn Node.bump(delta Int = 1) Int {\n"
+      "  return self.val + delta\n"
+      "}\n"
+      "fn read_tag(t &Tag) Int {\n"
+      "  return match t {\n"
+      "    One(v, s) => v + (s.length().to_int() or 0)\n"
+      "    Two => 0\n"
+      "  }\n"
+      "}\n"
+      "fn get_node(ok Bool) Node? {\n"
+      "  if ok { return Node(val: 4) }\n"
+      "  return null\n"
+      "}\n"
+      "fn must_pos(x Int?) Int {\n"
+      "  return x or 0\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var xs = List[Int]()\n"
+      "  xs.append(3)\n"
+      "  var m = Map[Int, Int]()\n"
+      "  m.add(1, 2)\n"
+      "  n := get_node(true)\n"
+      "  if n == null { return 0 }\n"
+      "  t := Tag.One(v: n.val, s: \"ok\")\n"
+      "  return must_pos(n.bump() + read_tag(t) + (xs.length().to_int() or 0) + (m.length().to_int() or 0))\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
