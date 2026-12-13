@@ -4,7 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	NO_POS from "@std/internal/runtime/count.ms",
-	hex_value from "@std/internal/text/ascii.ms",
+	ascii_json_space, hex_value from "@std/internal/text/ascii.ms",
 	first_string_special from "@std/internal/text/scan.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
@@ -105,7 +105,7 @@ export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 	while sc.pos < sc.n {
 		c := raw.get(sc.pos)
 
-		if c == b' ' or c == b'\n' or c == b'\r' or c == b'\t' {
+		if ascii_json_space(c.to_int()) {
 			sc.pos += 1
 		} else {
 			return
