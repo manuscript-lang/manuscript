@@ -606,10 +606,12 @@ bool ms_own_escapes(MsCheckProgram *program, uint32_t m) {
       if (facts->uses[lam->id] != use && !(!esc && facts->uses[lam->id] == MS_USE_MOVE)) { facts->uses[lam->id] = use; again = true; }
     }
   }
-  for (uint32_t i = 0; program->diagnostics.len == 0 && i < p.nfn_params; i++) {
-    const MsParam *pm = p.fn_params[i];
-    if ((p.flags[pm->id] & (EF_KEPT | EF_HELD)) != 0) {
-      ms_own_reportf(program, m, pm->pos, MS_CHECK_TYPE, "the body keeps `%N`, so the signature must say so: write `move %N fn(...) Type`", pm->name, pm->name);
+  if (program->diagnostics.len == 0) {
+    for (uint32_t i = 0; i < p.nfn_params; i++) {
+      const MsParam *pm = p.fn_params[i];
+      if ((p.flags[pm->id] & (EF_KEPT | EF_HELD)) != 0) {
+        ms_own_reportf(program, m, pm->pos, MS_CHECK_TYPE, "the body keeps `%N`, so the signature must say so: write `move %N fn(...) Type`", pm->name, pm->name);
+      }
     }
   }
   bool moved_method = false;
