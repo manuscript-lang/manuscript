@@ -57,8 +57,9 @@ fn open_armor(line &String) Armor {
 // Adds a line inside a block: a `Name: value` header while headers are allowed, else
 // body.
 fn add_line(var armor &Armor, line &String) Void {
-	if armor.in_headers and line.contains(":") {
-		at := line.index_of(":") or 0
+	at := line.index_of(":")
+
+	if armor.in_headers and at != null {
 		armor.headers.add(
 			line.view(0, at).trim().clone(),
 			line.view(at + 1, line.length()).trim().clone()
