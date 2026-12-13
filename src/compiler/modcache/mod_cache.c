@@ -448,7 +448,10 @@ static void hash_module_api(TyHashMemo *memo, const MsModIndex *index, const MsC
   ms_sha256_finish_hex(&g, out_glob);
 }
 
-void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store) {
+static void store_begin(void *self, MsCheckProgram *program) {
+  MsModuleCache *wrap = self;
+  MsModCache *mc = &wrap->state;
+  MsCache *store = wrap->cache;
   *mc = (MsModCache){.store = store, .user_modules = program->user_modules};
   if (store == NULL || store->mode == MS_CACHE_OFF || program->all_std || program->user_modules == 0) return;
   for (uint32_t m = 0; m < program->user_modules; m++) if (program->modules.ptr[m].missing) return;
@@ -537,7 +540,8 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store)
   mc->active = true;
 }
 
-bool ms_mod_cache_try_load(MsModCache *mc, MsCheckProgram *program, uint32_t module) {
+static bool store_try_load(void *self, MsCheckProgram *program, uint32_t module) {
+  MsModCache *mc = &((MsModuleCache *)self)->state;
   if (!mc->active || module >= mc->user_modules || !mc->eligible[module] || mc->store->mode != MS_CACHE_ON) return false;
   MsStrBuild raw = ms_strbuild_new();
   const bool hit = ms_cache_mod_lookup(mc->store, ms_span_of(mc->keys[module], MS_CACHE_KEY_LEN), &raw) &&
@@ -547,13 +551,12 @@ bool ms_mod_cache_try_load(MsModCache *mc, MsCheckProgram *program, uint32_t mod
   return hit;
 }
 
-void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module, size_t bindings_from,
-                       size_t type_refs_from, size_t pending_bounds_from, size_t diags_from, size_t ownership_from) {
+static void store_save(void *self, MsCheckProgram *program, uint32_t module, const MsCheckMarks *marks) {
+  MsModCache *mc = &((MsModuleCache *)self)->state;
   if (!mc->active || module >= mc->user_modules || !mc->eligible[module]) return;
   mc->misses++;
   MsStrBuild encoded = ms_strbuild_new();
-  if (!ms_mod_encode(&mc->index, program, module, bindings_from, type_refs_from, pending_bounds_from, diags_from,
-                     ownership_from, &encoded)) { ms_strbuild_free(&encoded); return; }
+  if (!ms_mod_encode(&mc->index, program, module, marks, &encoded)) { ms_strbuild_free(&encoded); return; }
   const MsSpan key = ms_span_of(mc->keys[module], MS_CACHE_KEY_LEN), bytes = ms_strbuild_span(&encoded);
   if (mc->store->mode == MS_CACHE_VERIFY) {
     MsStrBuild why = ms_strbuild_new();
@@ -565,33 +568,14 @@ void ms_mod_cache_save(MsModCache *mc, MsCheckProgram *program, uint32_t module,
   ms_strbuild_free(&encoded);
 }
 
-void ms_mod_cache_end(MsModCache *mc, MsStrBuild *keep_keys_out, bool *any_stored_out) {
+static void store_end(void *self, MsStrBuild *keep_keys, bool *any_stored) {
+  MsModCache *mc = &((MsModuleCache *)self)->state;
   if (mc->active) {
     ms_modcache_finish(mc->store, "mod", mc->hits, mc->misses, (const uint8_t (*)[32])mc->keys, mc->eligible,
-                          mc->user_modules, true, keep_keys_out, any_stored_out, mc->misses > 0);
+                       mc->user_modules, true, keep_keys, any_stored, mc->misses > 0);
     index_free(&mc->index); ms_free(mc->keys); ms_free(mc->eligible);
   }
   *mc = (MsModCache){0};
-}
-
-/* ---- the MsModuleStore the checker is given ---- */
-
-static void store_begin(void *self, MsCheckProgram *program) {
-  MsModuleCache *mc = self;
-  ms_mod_cache_begin(&mc->state, program, mc->cache);
-}
-
-static bool store_try_load(void *self, MsCheckProgram *program, uint32_t module) {
-  return ms_mod_cache_try_load(&((MsModuleCache *)self)->state, program, module);
-}
-
-static void store_save(void *self, MsCheckProgram *program, uint32_t module, const MsCheckMarks *marks) {
-  ms_mod_cache_save(&((MsModuleCache *)self)->state, program, module, marks->bindings, marks->type_refs,
-                    marks->pending_bounds, marks->diagnostics, marks->ownership);
-}
-
-static void store_end(void *self, MsStrBuild *keep_keys, bool *any_stored) {
-  ms_mod_cache_end(&((MsModuleCache *)self)->state, keep_keys, any_stored);
 }
 
 void ms_modcache_open(MsModuleCache *out, MsCache *cache) {
