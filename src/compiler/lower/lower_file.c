@@ -464,24 +464,29 @@ static uint32_t *lower_test_list(TestRun *run, uint32_t mod, const MsDecl **decl
   return tests;
 }
 
+static MirValue indices_list(LowerFn *fn, uint32_t count, uint32_t first_index, MirTy indices_ty) {
+  if (count == 0) {
+    const MirValue fresh = mir_b_list_new(&fn->b, MIR_INT, mir_b_iconst(&fn->b, 0));
+    fn_own_result(fn, fresh);
+    return fresh;
+  }
+  MirValue *idx = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
+  for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn->b, (int64_t)first_index + i);
+  return fn_emit(fn, MOP_ListLit, idx, count, mir_imm_none(), indices_ty);
+}
+
 static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, uint32_t file, const uint32_t *tests,
-                                  uint32_t count, uint32_t first_index, MirTy test_fn, MirTy closures_ty, MirTy indices_ty,
-                                  MirValue *prefix, uint32_t nprefix) {
+                                  uint32_t count, uint32_t first_index, MirTy test_fn, MirTy closures_ty, MirTy indices_ty) {
   Lower *cx = run->cx;
   uint32_t slot = MIR_NONE;
-  MirValue params[3], args[10];
+  MirValue params[3], args[5];
   LowerFn fn = test_closure_begin(cx, mod, run->runner_fn, 0, false, &slot, params, 3);
   args[0] = mir_b_iconst(&fn.b, file);
-  for (uint32_t i = 0; i < nprefix; i++) args[1 + i] = prefix[i];
-  args[1 + nprefix] = closures_list(&fn, tests, count, test_fn, closures_ty);
-  MirValue *idx = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
-  for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn.b, (int64_t)first_index + i);
-  args[2 + nprefix] = count == 0 ? mir_b_list_new(&fn.b, MIR_INT, mir_b_iconst(&fn.b, 0))
-                                 : fn_emit(&fn, MOP_ListLit, idx, count, mir_imm_none(), indices_ty);
-  if (count == 0) fn_own_result(&fn, args[2 + nprefix]);
-  args[3 + nprefix] = params[1];
-  args[4 + nprefix] = params[2];
-  fn_own_result(&fn, mir_b_call(&fn.b, driver, args, 5 + nprefix));
+  args[1] = closures_list(&fn, tests, count, test_fn, closures_ty);
+  args[2] = indices_list(&fn, count, first_index, indices_ty);
+  args[3] = params[1];
+  args[4] = params[2];
+  fn_own_result(&fn, mir_b_call(&fn.b, driver, args, 5));
   return test_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, true, "a test function could not be built");
 }
 
@@ -526,11 +531,7 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
   fields[5] = closures_list(&fn, tests, count, test_fn, field_ty[5]);
   args[0] = fn_emit(&fn, MOP_TypeNew, fields, 6, mir_imm_type(record->id), rp[0].ty);
   args[1] = mir_b_iconst(&fn.b, file);
-  MirValue *idx = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
-  for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn.b, (int64_t)first_index + i);
-  args[2] = count == 0 ? mir_b_list_new(&fn.b, MIR_INT, mir_b_iconst(&fn.b, 0))
-                       : fn_emit(&fn, MOP_ListLit, idx, count, mir_imm_none(), rp[2].ty);
-  if (count == 0) fn_own_result(&fn, args[2]);
+  args[2] = indices_list(&fn, count, first_index, rp[2].ty);
   args[3] = params[1];
   args[4] = params[2];
   fn_own_result(&fn, mir_b_call(&fn.b, f_run, args, 5));
@@ -553,7 +554,7 @@ static bool lower_file_tests(TestRun *run, uint32_t mod, uint32_t *runners, uint
   } else {
     const uint32_t *tests = lower_test_list(run, mod, decls, count, run->test_fn, MS_TY_NONE);
     const MirParam *plain = run->cx->module->funcs.ptr[run->plain].params;
-    if (tests != NULL) runner = lower_runner_call(run, mod, run->plain, *nrunners, tests, count, first, run->test_fn, plain[1].ty, plain[2].ty, NULL, 0);
+    if (tests != NULL) runner = lower_runner_call(run, mod, run->plain, *nrunners, tests, count, first, run->test_fn, plain[1].ty, plain[2].ty);
   }
   runners[(*nrunners)++] = runner;
   return runner != MIR_NONE;

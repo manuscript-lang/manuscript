@@ -7,17 +7,17 @@ static bool closing_local(const LowerFn *fn, const MsExpr *place, MirValue *slot
   const MsRef *ref = fn_name_fact(fn, place);
   const uint32_t at = fn_closing_at(fn, ref, place->kind == MS_E_NAME ? place->u.sym : 0);
   if (at == UINT32_MAX) return false;
-  *slot = fn->closing[at];
-  *ty = fn->closing_types[at];
+  *slot = fn->slots[at].closing;
+  *ty = fn->slots[at].closing_ty;
   return true;
 }
 
 bool fn_closing_param(const LowerFn *fn, const MsExpr *place, MirValue *slot, MirVar *var) {
   const MsRef *ref = fn_name_fact(fn, place);
-  if (ref == NULL || ref->kind != MS_REF_PARAM || fn->closing == NULL || fn->lambda != NULL ||
+  if (ref == NULL || ref->kind != MS_REF_PARAM || fn->slots == NULL || fn->lambda != NULL ||
       fn->default_call != NULL || fn->param_vars == NULL || ref->local >= LOWER_MAX_CLOSING_PARAMS ||
-      fn->closing[fn->nvars + ref->local] == MIR_NONE) return false;
-  *slot = fn->closing[fn->nvars + ref->local];
+      fn->slots[fn->nvars + ref->local].closing == MIR_NONE) return false;
+  *slot = fn->slots[fn->nvars + ref->local].closing;
   *var = fn->param_vars[ref->local];
   return true;
 }
@@ -39,8 +39,8 @@ static bool closing_cell(const LowerFn *fn, const MsExpr *place, MirValue *slot,
 bool fn_owned_local(LowerFn *fn, const MsExpr *place, MirVar *out) {
   const MsRef *ref = fn_name_fact(fn, place);
   if (ref == NULL || fn_closing_at(fn, ref, place->u.sym) != UINT32_MAX) return false;
-  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return false; /* C memory: read, not moved */
-  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) { *out = fn->vars[ref->local] - 1; return true; }
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].c_view != MIR_VOID) return false; /* C memory: read, not moved */
+  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].var != 0) { *out = fn->slots[ref->local].var - 1; return true; }
   if (ref->kind != MS_REF_PARAM || fn->default_call != NULL || fn->param_vars == NULL) return false;
   if (fn->lambda != NULL) {
     for (uint32_t at = 0; at < fn->lambda->ncaptures; at++) {
@@ -453,8 +453,8 @@ bool fn_take_opt_field(LowerFn *fn, const MsStmt *stmt, const MsRef *ref, MsName
   MirValue old = MIR_NONE, slot = MIR_NONE;
   MirTy old_ty = MIR_VOID;
   if (at != UINT32_MAX) {
-    if (stmt->u.assign.has_compound || (fn->shared != NULL && ref->kind == MS_REF_LOCAL && fn->shared[ref->local] != 0)) return true;
-    slot = fn->closing[at]; old_ty = fn->closing_types[at];
+    if (stmt->u.assign.has_compound || (ref->kind == MS_REF_LOCAL && fn->slots[ref->local].shared != 0)) return true;
+    slot = fn->slots[at].closing; old_ty = fn->slots[at].closing_ty;
   } else {
     if (fn->b.vars.ptr[var].mode != MM_MOVE) return true;
     old = mir_b_use_var(&fn->b, var); old_ty = fn_val_ty(fn, old);
@@ -788,10 +788,10 @@ static MirValue present_part(LowerFn *fn, MirValue addr, MirTy opt) {
 static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty) {
   if (expr->kind == MS_E_NAME) {
     const uint32_t at = fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY);
-    if (at == UINT32_MAX || fn->closing[at] == MIR_NONE) return false;
-    const bool part = fn->part_addr[at] != MIR_NONE;
-    *addr = part ? fn->part_addr[at] : fn->closing[at];
-    *ty = part ? fn_ty_data(fn, fn->closing_types[at])->elem : fn->closing_types[at];
+    if (at == UINT32_MAX || fn->slots[at].closing == MIR_NONE) return false;
+    const bool part = fn->slots[at].part_addr != MIR_NONE;
+    *addr = part ? fn->slots[at].part_addr : fn->slots[at].closing;
+    *ty = part ? fn_ty_data(fn, fn->slots[at].closing_ty)->elem : fn->slots[at].closing_ty;
     return true;
   }
   const MsRef *ref = expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
@@ -808,7 +808,7 @@ static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id))) return call_place_address(fn, expr, addr);
   if (expr->kind != MS_E_CALL) {
     const uint32_t at = expr->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY) : UINT32_MAX;
-    if (at != UINT32_MAX && fn->part_addr[at] != MIR_NONE) { *addr = fn->part_addr[at]; return true; }
+    if (at != UINT32_MAX && fn->slots[at].part_addr != MIR_NONE) { *addr = fn->slots[at].part_addr; return true; }
     const MirTy opt = fn_node_ty(fn, expr->id);
     MirValue held = MIR_NONE;
     if (!fn_ty_data(fn, opt)->is_opt || !fn_names_outer_part(fn, expr) || !fn_borrow_address(fn, expr, &held)) return false;
@@ -842,7 +842,7 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   MirVar var = 0;
   const MsExpr *root = fn_place_root(expr, true, false);
   const uint32_t cell = root != NULL && root->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, root), MS_NAME_EMPTY) : UINT32_MAX;
-  const bool part = cell != UINT32_MAX && fn->part_addr[cell] != MIR_NONE;
+  const bool part = cell != UINT32_MAX && fn->slots[cell].part_addr != MIR_NONE;
   if (!part && expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
   if (!part && fn_mutable_place_address(fn, expr, true, true, addr)) return true;
   MirTy ty = MIR_VOID;
@@ -869,8 +869,8 @@ static bool held_from_places(LowerFn *fn, const MsExpr *expr) {
 
 bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
-  if (!stmt->u.bind.is_mutable || fn->closing == NULL || fn->holds_value == NULL || fn->default_call != NULL || local >= fn->nvars ||
-      (fn->holds_value[local] & LF_CHANGED) == 0) return false;
+  if (!stmt->u.bind.is_mutable || fn->slots == NULL || fn->default_call != NULL || local >= fn->nvars ||
+      (fn->slots[local].flags & LF_CHANGED) == 0) return false;
   if (!is_place_call(fn, value)) {
     if (value->kind != MS_E_CALL || !ms_own_call_is_place(fn->cx->program, fn->facts, value)) return false;
     const MsSpan file = fn->cx->module->files.ptr[fn->b.func.loc.file != MIR_NONE ? fn->b.func.loc.file : 0];
@@ -887,7 +887,7 @@ bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
 
 bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MsExpr *value = stmt->u.bind.value;
-  if (!fn_borrows_var_field(fn, stmt) || fn->closing == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
+  if (!fn_borrows_var_field(fn, stmt) || fn->slots == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
   MirValue addr = MIR_NONE;
   if (!fn_mutable_place_address(fn, value, true, true, &addr)) return fn_fail(fn, "a `var` borrow of a field has no address at %u:%u", value->pos.line, value->pos.column);
   return fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
@@ -901,8 +901,8 @@ bool fn_names_outer_part(LowerFn *fn, const MsExpr *expr) {
   const MsRef *ref = root != NULL && root->kind == MS_E_NAME ? fn_name_fact(fn, root) : NULL;
   if (ref == NULL) return false;
   if (ref->kind == MS_REF_PARAM) return true;
-  return ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->shared != NULL && fn->shared[ref->local] == LOWER_SHARED_BORROWED &&
-         fn->closing != NULL && fn->closing[ref->local] != MIR_NONE;
+  return ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots != NULL &&
+         fn->slots[ref->local].shared == LOWER_SHARED_BORROWED && fn->slots[ref->local].closing != MIR_NONE;
 }
 
 bool fn_result_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
@@ -931,9 +931,9 @@ bool fn_if_part_bound(LowerFn *fn, uint32_t local, MirTy ty, MirValue cell) {
 }
 
 bool fn_bind_address(LowerFn *fn, uint32_t local, MirTy ty, MirValue addr) {
-  if (addr == MIR_NONE || fn->closing == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
-  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
-  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
+  if (addr == MIR_NONE || fn->slots == NULL || local >= fn->nvars || fn_ty_data(fn, ty)->kind == MK_VOID) return false;
+  fn_slot_set_cell(fn, local, addr, ty, true);
+  fn->slots[local].shared = LOWER_SHARED_BORROWED;
   return true;
 }
 
@@ -946,7 +946,7 @@ bool fn_bind_place_alias(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   if (!nullable_address(fn, value, &addr)) return false;
   const MirValue view = lower_opt_view_at(&fn->b, addr, ty);
   if (!fn_bind_address(fn, local, ty, mir_b_slot_with(&fn->b, ty, view, false))) return false;
-  fn->part_addr[local] = addr;
+  fn->slots[local].part_addr = addr;
   return true;
 }
 
@@ -966,7 +966,7 @@ void fn_place_call_owners(LowerFn *fn, const MsExpr *expr, void (*on)(void *ctx,
 
 void fn_share_owner(LowerFn *fn, const MsExpr *root) {
   const MsRef *ref = fn_name_fact(fn, root);
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->shared[ref->local] = LOWER_SHARED;
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) fn->slots[ref->local].shared = LOWER_SHARED;
   else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < 32) fn->shared_params |= 1u << ref->local;
 }
 

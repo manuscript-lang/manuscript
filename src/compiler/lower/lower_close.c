@@ -319,7 +319,7 @@ static bool lowerable(uint16_t flags, bool in_slot) {
 }
 
 bool fn_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked, bool in_slot) {
-  if (closer == NULL || fn->closing == NULL) return false;
+  if (closer == NULL || fn->slots == NULL) return false;
   const MsTy ty = fn_subst(fn, checked);
   uint16_t flags = closer->flags;
   MsCloser inst;
@@ -398,18 +398,15 @@ bool fn_own_param(LowerFn *fn, uint32_t index, MsTy checked, MirValue value, Mir
   if (!prepare_method(fn, checked, ty, fields_only, &silent, NULL)) return false;
   const MirValue slot = own_slot_in(fn, fn_scope(fn), ty, value, silent);
   mir_b_def_var(&fn->b, var, mir_b_load(&fn->b, slot, ty));
-  fn->closing[fn->nvars + index] = slot;
+  fn->slots[fn->nvars + index].closing = slot;
   return !fn->failed;
 }
 
-void fn_init_closing(LowerFn *fn) {
-  const size_t count = (size_t)fn->nvars + LOWER_MAX_CLOSING_PARAMS + 1;
-  fn->closing = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
-  fn->closing_var = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, bool, count);
-  fn->closing_types = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
-  fn->c_view = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirTy, count);
-  fn->part_addr = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
-  for (size_t i = 0; i < count; i++) { fn->closing[i] = MIR_NONE; fn->closing_var[i] = false; fn->closing_types[i] = MIR_VOID; fn->c_view[i] = MIR_VOID; fn->part_addr[i] = MIR_NONE; }
+void fn_slots_init(LowerFn *fn, uint32_t nvars) {
+  const size_t count = (size_t)nvars + LOWER_MAX_CLOSING_PARAMS + 1;
+  fn->nvars = nvars;
+  fn->slots = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, LowerSlot, count);
+  for (size_t i = 0; i < count; i++) { fn->slots[i].closing = MIR_NONE; fn->slots[i].part_addr = MIR_NONE; }
 }
 
 bool fn_close_replaced(LowerFn *fn, MsTy checked, MirValue old) {
@@ -431,29 +428,25 @@ bool fn_bind_closing_in(LowerFn *fn, uint32_t scope, uint32_t local, MsTy checke
   const MirTy ty = fn_val_ty(fn, value);
   MsCloser plain_closer;
   const bool closes = checked != MS_TY_NONE && ms_own_closer_of(fn->cx->program, checked, &plain_closer);
-  const bool shared_plain = fn->shared != NULL && local < fn->nvars && fn->shared[local] == LOWER_SHARED && !closes;
+  const bool shared_plain = fn->slots != NULL && local < fn->nvars && fn->slots[local].shared == LOWER_SHARED && !closes;
   const bool plain_record = is_var && local < fn->nvars && fn_ty_data(fn, ty)->kind == MK_TYPE && !closes;
   if ((shared_plain || plain_record) && !fn_drops(fn, ty)) {
-    if (shared_plain) fn->shared[local] = LOWER_SHARED_PLAIN;
-    fn->closing[local] = mir_b_slot_with(&fn->b, ty, value, false);
-    fn->closing_var[local] = true;
-    fn->closing_types[local] = ty;
+    if (shared_plain) fn->slots[local].shared = LOWER_SHARED_PLAIN;
+    fn_slot_set_cell(fn, local, mir_b_slot_with(&fn->b, ty, value, false), ty, true);
     return !fn->failed;
   }
   uint32_t silent = MIR_NONE;
   if (!prepare_method(fn, checked, ty, false, &silent, NULL)) return false;
   fn_disown_if_drop(fn, value);
   const MirValue slot = own_slot_in(fn, scope, ty, value, silent);
-  fn->closing[local] = slot;
-  fn->closing_var[local] = is_var;
-  fn->closing_types[local] = ty;
+  fn_slot_set_cell(fn, local, slot, ty, is_var);
   if (!is_var) mir_b_def_var(&fn->b, fn_local(fn, local, ty), mir_b_load(&fn->b, slot, ty));
   return !fn->failed;
 }
 
 bool fn_temp_closes(LowerFn *fn, MsTy checked) {
   MsCloser closer;
-  return fn->closing != NULL && ms_own_closer_of(fn->cx->program, checked, &closer) && lowerable(closer.flags, false) &&
+  return fn->slots != NULL && ms_own_closer_of(fn->cx->program, checked, &closer) && lowerable(closer.flags, false) &&
          ((closer.flags & MS_CLOSER_PARTS) == 0 || lower_parts_supported(fn->cx, checked));
 }
 
@@ -482,7 +475,7 @@ MirValue fn_pending_take(LowerFn *fn, MirValue slot, MirTy ty) {
 }
 
 uint32_t fn_closing_index(const LowerFn *fn, const MsRef *ref, MsName name) {
-  if (fn->closing == NULL || ref == NULL) return UINT32_MAX;
+  if (fn->slots == NULL || ref == NULL) return UINT32_MAX;
   if (ref->kind == MS_REF_PARAM && fn->lambda != NULL && name != MS_NAME_EMPTY) {
     const MsParams *own = (const MsParams *)&fn->lambda->expr->u.lambda.params;
     if (ref->local < own->len && own->ptr[ref->local]->name == name) return UINT32_MAX;
@@ -493,12 +486,12 @@ uint32_t fn_closing_index(const LowerFn *fn, const MsRef *ref, MsName name) {
 
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name) {
   const uint32_t at = fn_closing_index(fn, ref, name);
-  return at != UINT32_MAX && fn->closing_var[at] && fn->cell_old_at != at + 1 ? at : UINT32_MAX;
+  return at != UINT32_MAX && fn->slots[at].closing_var && fn->cell_old_at != at + 1 ? at : UINT32_MAX;
 }
 
 bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name) {
   const uint32_t at = fn_closing_index(fn, ms_facts_ref(fn->facts, name->id), name->u.sym);
-  return at != UINT32_MAX && fn->closing[at] != MIR_NONE && fn_leaves_binding(fn, name) &&
+  return at != UINT32_MAX && fn->slots[at].closing != MIR_NONE && fn_leaves_binding(fn, name) &&
          ms_facts_conversion(fn->facts, name->id) == NULL && ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, name->id));
 }
 
@@ -510,14 +503,14 @@ bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue
 
 bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked) {
   const uint32_t at = fn_closing_at(fn, ref, name);
-  const MirTy ty = at == UINT32_MAX ? MIR_VOID : fn->closing_types[at];
+  const MirTy ty = at == UINT32_MAX ? MIR_VOID : fn->slots[at].closing_ty;
   MsCloser closer;
   const MsTy inst = fn_subst_or_none(fn, checked);
-  if (at == UINT32_MAX || ref->kind != MS_REF_LOCAL || (fn->shared != NULL && fn->shared[ref->local] != 0) ||
+  if (at == UINT32_MAX || ref->kind != MS_REF_LOCAL || fn->slots[ref->local].shared != 0 ||
       fn_ty_data(fn, ty)->kind != MK_TYPE || !fn_drops(fn, ty) || (inst != MS_TY_NONE && ms_own_closer_of(fn->cx->program, inst, &closer))) {
     return false;
   }
-  const MirValue slot = fn->closing[at];
+  const MirValue slot = fn->slots[at].closing;
   mir_b_disown(&fn->b, slot);
   fn->cell_old = mir_b_take(&fn->b, slot, ty);
   fn_own(fn, fn_scope(fn), fn->cell_old);
@@ -526,7 +519,7 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked) 
 }
 
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value) {
-  const MirValue old = fn->cell_old, slot = fn->closing[fn_closing_index(fn, ref, name)];
+  const MirValue old = fn->cell_old, slot = fn->slots[fn_closing_index(fn, ref, name)].closing;
   const MirTy ty = fn_val_ty(fn, old);
   fn->cell_old_at = 0;
   mir_b_disown(&fn->b, old);
@@ -538,7 +531,7 @@ void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue val
 bool fn_closing_read(LowerFn *fn, const MsRef *ref, MsName name, MirValue *view) {
   const uint32_t at = fn_closing_at(fn, ref, name);
   if (at == UINT32_MAX) return false;
-  *view = mir_b_load(&fn->b, fn->closing[at], fn->closing_types[at]);
+  *view = mir_b_load(&fn->b, fn->slots[at].closing, fn->slots[at].closing_ty);
   return true;
 }
 
@@ -546,14 +539,14 @@ bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked,
   const uint32_t at = fn_closing_at(fn, ref, name);
   *done = at != UINT32_MAX;
   if (at == UINT32_MAX) return true;
-  const MirValue slot = fn->closing[at];
+  const MirValue slot = fn->slots[at].closing;
   const MirTy ty = fn_val_ty(fn, value);
   const bool owns = fn_drops(fn, ty);
   MsCloser sc;
   const MsTy inst = fn_subst_or_none(fn, checked);
   const bool scoped = owns || (inst != MS_TY_NONE && ms_own_closer_of(fn->cx->program, inst, &sc));
   if (owns) mir_b_disown(&fn->b, value);
-  const uint8_t kind = fn->shared != NULL && ref->kind == MS_REF_LOCAL ? fn->shared[ref->local] : (ref->kind == MS_REF_PARAM ? LOWER_SHARED_BORROWED : 0);
+  const uint8_t kind = ref->kind == MS_REF_LOCAL ? fn->slots[ref->local].shared : (ref->kind == MS_REF_PARAM ? LOWER_SHARED_BORROWED : 0);
   if (kind == LOWER_SHARED_BORROWED && owns) {
     if (!fn_discard_replaced(fn, checked, mir_b_take(&fn->b, slot, ty))) return false;
   } else if (scoped && kind != LOWER_SHARED_PLAIN && kind != LOWER_SHARED_BORROWED) {
@@ -565,10 +558,10 @@ bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked,
 
 bool fn_closing_take(LowerFn *fn, const MsRef *ref, MirValue view, MirValue *taken) {
   const uint32_t idx = fn_closing_index(fn, ref, MS_NAME_EMPTY);
-  if (idx == UINT32_MAX || fn->closing[idx] == MIR_NONE) return false;
+  if (idx == UINT32_MAX || fn->slots[idx].closing == MIR_NONE) return false;
   if (fn->cell_old_at == idx + 1) { FN_PUSH(fn, fn->moved_names, fn->nmoved_names, fn->moved_names_cap, fn->cell_old); *taken = fn->cell_old; return true; }
-  mir_b_disown(&fn->b, fn->closing[idx]);
-  *taken = fn_load_or_take(fn, fn->closing[idx], fn_val_ty(fn, view), fn_val_drops(fn, view));
+  mir_b_disown(&fn->b, fn->slots[idx].closing);
+  *taken = fn_load_or_take(fn, fn->slots[idx].closing, fn_val_ty(fn, view), fn_val_drops(fn, view));
   return true;
 }
 

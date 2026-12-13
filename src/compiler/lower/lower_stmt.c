@@ -34,7 +34,7 @@ static bool call_borrows_non_temp(LowerFn *fn, const MsExpr *e) {
 static bool bind_local_value(LowerFn *fn, uint32_t local, MirTy ty, MirValue value, bool owns) {
   if (fn_drops(fn, ty)) {
     if (owns) fn_own(fn, fn_scope(fn), value);
-    if (fn->local_owns != NULL && local < fn->nvars) fn->local_owns[local] = owns ? 1 : 2;
+    if (fn->slots != NULL && local < fn->nvars) fn->slots[local].owns = owns ? 1 : 2;
   }
   mir_b_def_var(&fn->b, fn_local(fn, local, ty), value);
   return !fn->failed;
@@ -57,12 +57,12 @@ static bool bind_parts(LowerFn *fn, const MsPattern *pattern, MirValue value, bo
       if (!mir_needs_drop(m, ty)) return bind_local_value(fn, ref->local, ty, value, false);
       if (ref->local >= fn->nvars) return fn_fail(fn, "a local binding is outside the function's locals");
       const MirValue copy = part_owned ? value : fn_clone(fn, value, ty);
-      fn->vars[ref->local] = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
+      fn->slots[ref->local].var = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
       mir_b_disown(&fn->b, copy);
-      mir_b_def_var(&fn->b, fn->vars[ref->local] - 1, copy);
-      return fn_scope_own_var(fn, fn->vars[ref->local] - 1, MS_TY_NONE) && !fn->failed;
+      mir_b_def_var(&fn->b, fn->slots[ref->local].var - 1, copy);
+      return fn_scope_own_var(fn, fn->slots[ref->local].var - 1, MS_TY_NONE) && !fn->failed;
     }
-    if (!part_owned && fn->local_owns != NULL && ref->local < fn->nvars && mir_needs_drop(m, ty)) fn->local_owns[ref->local] = 2;
+    if (!part_owned && fn->slots != NULL && ref->local < fn->nvars && mir_needs_drop(m, ty)) fn->slots[ref->local].owns = 2;
     mir_b_def_var(&fn->b, fn_local(fn, ref->local, ty), value);
     return !fn->failed;
   }
@@ -120,7 +120,7 @@ static bool bind_pattern(LowerFn *fn, const MsStmt *stmt) {
   }
   const MsRef *read = ms_facts_ref(fn->facts, stmt->u.bind.value->id);
   const bool from_var = !stmt->u.bind.is_mutable && fn_owned_local(fn, stmt->u.bind.value, &owner) &&
-                        !(read != NULL && read->kind == MS_REF_LOCAL && fn->local_owns != NULL && read->local < fn->nvars && fn->local_owns[read->local] == 2);
+                        !(read != NULL && read->kind == MS_REF_LOCAL && fn->slots != NULL && read->local < fn->nvars && fn->slots[read->local].owns == 2);
   const bool gives_up = fn_fresh_owner(fn, source) || (stmt->u.bind.value->kind == MS_E_NAME && ms_facts_use(fn->facts, stmt->u.bind.value->id) == MS_USE_MOVE);
   const MsExprKind k = (MsExprKind)stmt->u.bind.value->kind;
   const bool temp = k != MS_E_NAME && k != MS_E_MEMBER && k != MS_E_INDEX && fn_temp_closes(fn, cty) && fn_owns_result(fn, source);
@@ -176,12 +176,12 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
     if (fn_borrow_address(fn, stmt->u.bind.value, &addr) && fn_bind_address(fn, pat_ref->local, entry, addr)) return !fn->failed;
     if (fn->failed) return false;
   }
-  if (stmt->u.bind.is_mutable && fn->closing != NULL && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars &&
+  if (stmt->u.bind.is_mutable && fn->slots != NULL && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && pat_ref->local < fn->nvars &&
       fn_entry_read_parts(fn, stmt->u.bind.value, &ctr, &key) && fn_ty_data(fn, entry)->kind != MK_VOID && !mir_is_scalar(fn->cx->module, entry)) {
     MirValue addr = MIR_NONE; MirTy ty = MIR_VOID;
     if (fn_place_address(fn, stmt->u.bind.value, &addr, &ty)) {
-      fn->closing[pat_ref->local] = addr; fn->closing_var[pat_ref->local] = true; fn->closing_types[pat_ref->local] = ty;
-      if (fn->shared != NULL) fn->shared[pat_ref->local] = LOWER_SHARED_BORROWED;
+      fn_slot_set_cell(fn, pat_ref->local, addr, ty, true);
+      fn->slots[pat_ref->local].shared = LOWER_SHARED_BORROWED;
       return !fn->failed;
     }
     if (fn->failed) return false;
@@ -235,35 +235,35 @@ static bool lower_bind(LowerFn *fn, const MsStmt *stmt) {
   const MirInst *jmade = fn_just_made(fn, value);
   const MsRef *aref = fn_name_fact(fn, bound);
   const bool reads_local = borrow && fn_ty_data(fn, ty)->kind == MK_FN && aref != NULL && aref->kind == MS_REF_LOCAL &&
-                           aref->local < fn->nvars && fn->vars[aref->local] != 0 &&
-                           mir_b_use_var(&fn->b, fn->vars[aref->local] - 1) == value;
+                           aref->local < fn->nvars && fn->slots[aref->local].var != 0 &&
+                           mir_b_use_var(&fn->b, fn->slots[aref->local].var - 1) == value;
   const bool fresh = !reads_var && !reads_local && (hands_over || fn_fresh_owner(fn, value) || (jmade != NULL && jmade->op == MOP_AltNew && jmade->nargs == 0));
   /* An owner that something stores a borrow of lives in a cell, which is the address the borrow holds. */
   const bool lent = !stmt->u.bind.is_mutable && (!borrow || fresh) && fn_borrow_stored(fn, local);
-  const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->closing != NULL && local < fn->nvars &&
-                       ((fn->shared != NULL && fn->shared[local] != 0) || fn_ty_data(fn, ty)->kind == MK_TYPE);
+  const bool in_cell = (stmt->u.bind.is_mutable || lent) && fn->slots != NULL && local < fn->nvars &&
+                       (fn->slots[local].shared != 0 || fn_ty_data(fn, ty)->kind == MK_TYPE);
   if (in_cell || ((!borrow || fresh) && fn_closer_for(fn, closer, bound_ty, false) && (!fn_drops(fn, ty) || fresh))) {
     return fn_bind_closing_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), local, bound_ty, value, stmt->u.bind.is_mutable);
   }
-  if (!stmt->u.bind.is_mutable && aref != NULL && aref->kind == MS_REF_LOCAL && local < fn->nvars && fn->vars[local] == 0 &&
+  if (!stmt->u.bind.is_mutable && aref != NULL && aref->kind == MS_REF_LOCAL && local < fn->nvars && fn->slots[local].var == 0 &&
       fn_drops(fn, ty) && fn_owned_local(fn, bound, &alias_of) && var_owns(fn, alias_of) &&
       mir_b_use_var(&fn->b, alias_of) == value && !fn_closer_for(fn, closer, bound_ty, false) && !fn_stored_after(fn, aref->local, stmt->pos)) {
-    fn->vars[local] = alias_of + 1;
+    fn->slots[local].var = alias_of + 1;
     return !fn->failed;
   }
   const bool owns_fields = fn_leaves_fields(fn, local, ty) && fn_owns_fields(fn, ty, bound_ty);
   const bool fields_leave = !stmt->u.bind.is_mutable && (fresh || (!borrow && !fn_drops(fn, ty))) && owns_fields;
-  if (reads_var && !stmt->u.bind.is_mutable && owns_fields && fn->vars[local] == 0) { fn->vars[local] = read + 1; return !fn->failed; }
+  if (reads_var && !stmt->u.bind.is_mutable && owns_fields && fn->slots[local].var == 0) { fn->slots[local].var = read + 1; return !fn->failed; }
   if ((stmt->u.bind.is_mutable || fields_leave || ((!borrow || fresh) && kind != MS_E_NAME && (fresh || !fn_is_borrowed_view(fn, value)) && fn_narrowed_local(fn, local, ty))) &&
       (fn_drops(fn, ty) || fields_leave)) {
     if (local >= fn->nvars) return fn_fail(fn, "a local binding is outside the function's locals");
-    fn->vars[local] = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
+    fn->slots[local].var = mir_b_declare_var(&fn->b, ty, MM_MOVE) + 1;
     mir_b_disown(&fn->b, value);
-    mir_b_def_var(&fn->b, fn->vars[local] - 1, value);
-    return fn_scope_own_var_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), fn->vars[local] - 1, fields_leave ? bound_ty : MS_TY_NONE) && !fn->failed;
+    mir_b_def_var(&fn->b, fn->slots[local].var - 1, value);
+    return fn_scope_own_var_in(fn, fn->bind_scope != 0 ? fn->bind_scope - 1 : fn_scope(fn), fn->slots[local].var - 1, fields_leave ? bound_ty : MS_TY_NONE) && !fn->failed;
   }
-  if (fn->local_owns != NULL && local < fn->nvars && !stmt->u.bind.is_mutable && fn_drops(fn, ty)) fn->local_owns[local] = (!borrow || fresh) ? 1 : 2;
-  if (!stmt->u.bind.is_mutable && local < fn->nvars && fn->vars[local] == 0 && fn_drops(fn, ty)) fn->vars[local] = mir_b_declare_single(&fn->b, ty, MM_BORROW) + 1;
+  if (fn->slots != NULL && local < fn->nvars && !stmt->u.bind.is_mutable && fn_drops(fn, ty)) fn->slots[local].owns = (!borrow || fresh) ? 1 : 2;
+  if (!stmt->u.bind.is_mutable && local < fn->nvars && fn->slots[local].var == 0 && fn_drops(fn, ty)) fn->slots[local].var = mir_b_declare_single(&fn->b, ty, MM_BORROW) + 1;
   if (fn->bind_scope != 0 && fresh && !stmt->u.bind.is_mutable && fn_drops(fn, ty)) { mir_b_disown(&fn->b, value); fn_own(fn, fn->bind_scope - 1, value); }
   mir_b_def_var(&fn->b, fn_local(fn, local, ty), value);
   return !fn->failed;
@@ -279,7 +279,7 @@ static void name_read_expr(void *ctx, const MsExpr *e) {
 static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
   if (stmt->u.assign.member_target) return fn_assign_member(fn, stmt);
   const MsRef *ref = ms_facts_ref(fn->facts, stmt->u.assign.target != NULL ? stmt->u.assign.target->id : stmt->id);
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) {
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].c_view != MIR_VOID) {
     const MirValue value = fn_expr(fn, stmt->u.assign.value, LW_BORROW);
     return value != MIR_NONE && fn_c_view_assign(fn, ref->local, value) && !fn->failed;
   }
@@ -303,7 +303,7 @@ static bool lower_assign(LowerFn *fn, const MsStmt *stmt) {
     return value != MIR_NONE && fn_closing_assign(fn, ref, assigned, tty, value, &resource);
   }
   MirVar var = 0;
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) var = fn->vars[ref->local] - 1;
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].var != 0) var = fn->slots[ref->local].var - 1;
   else if (ref != NULL && ref->kind == MS_REF_PARAM) var = fn->param_vars[ref->local];
   else return fn_fail(fn, "an assignment does not name a local");
   /* An assignment inside the value (a block arm) refills a binding of its own, so this one's state is put back. */
@@ -374,16 +374,16 @@ static MsTy payload_type(const LowerFn *fn, const Match *m, uint32_t kase, uint3
 }
 
 static void bind_taken_field(LowerFn *fn, const MsArm *arm, uint32_t local, uint32_t at, MirValue val, MirTy fty, MsTy payload, bool closes_rest, bool allow_var_leaves) {
-  const bool leaves = payload != MS_TY_NONE && fn_leaves_fields(fn, local, fty) && (!allow_var_leaves || fn->vars[local] == 0);
+  const bool leaves = payload != MS_TY_NONE && fn_leaves_fields(fn, local, fty) && (!allow_var_leaves || fn->slots[local].var == 0);
   const bool names_res = closes_rest && payload != MS_TY_NONE && fn_temp_closes(fn, payload) && lower_part_close(fn->cx, payload) != MIR_NONE && !leaves;
   const MsRef *ref = ms_facts_ref(fn->facts, arm->id);
   const MsCloser *closer = ms_facts_closer(fn->facts, arm->id);
   const bool arm_closes = payload != MS_TY_NONE && closer != NULL && ref != NULL && closer->local == ref->local + at && fn_closer_for(fn, closer, payload, false);
   if (names_res || arm_closes) { (void)fn_bind_closing(fn, local, payload, val, false); return; }
   if (allow_var_leaves && leaves) {
-    fn->vars[local] = mir_b_declare_var(&fn->b, fty, MM_MOVE) + 1;
-    mir_b_def_var(&fn->b, fn->vars[local] - 1, val);
-    (void)fn_scope_own_var(fn, fn->vars[local] - 1, payload);
+    fn->slots[local].var = mir_b_declare_var(&fn->b, fty, MM_MOVE) + 1;
+    mir_b_def_var(&fn->b, fn->slots[local].var - 1, val);
+    (void)fn_scope_own_var(fn, fn->slots[local].var - 1, payload);
     return;
   }
   fn_own_if_drop(fn, val);
@@ -773,7 +773,7 @@ bool fn_stmts(LowerFn *fn, MsStmts stmts) {
   for (uint32_t i = 0; i < stmts.len && !fn->terminated; i++) {
     const MsStmt *stmt = stmts.ptr[i];
     bool keeps = false;
-    const MsTy disc = stmt->kind == MS_S_CALL && stmt->u.expr->kind == MS_E_CALL && fn->closing != NULL ? fn_node_checked(fn, stmt->u.expr->id) : MS_TY_NONE;
+    const MsTy disc = stmt->kind == MS_S_CALL && stmt->u.expr->kind == MS_E_CALL && fn->slots != NULL ? fn_node_checked(fn, stmt->u.expr->id) : MS_TY_NONE;
     if (fn->temps || (!((disc != MS_TY_NONE && fn_temp_closes(fn, disc)) || fn_stmt_has_temporary(fn, stmt, &keeps)))) {
       if (!lower_stmt(fn, stmt)) return false;
       continue;
