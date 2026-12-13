@@ -564,7 +564,7 @@ fn vectors_invalid(sizes &List[UInt]) Bool {
 
 fn read_each(file &NativeFile, sizes &List[UInt], offset UInt?) List[Bytes]! {
 	var cur = offset
-	var out = List[Bytes]()
+	var out = List[Bytes](reserve: sizes.length())
 
 	for sz in sizes {
 		at := cur or 0

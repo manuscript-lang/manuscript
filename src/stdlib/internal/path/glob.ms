@@ -384,7 +384,7 @@ export fn compile_glob_raw(windows Bool, pattern &String) CompiledGlob! {
 
 	slashed := slash_bytes(pattern, windows)
 	expanded := expand_braces(slashed, 0)?
-	var alternatives = List[GlobAlternative]()
+	var alternatives = List[GlobAlternative](reserve: expanded.length())
 	for item in expanded {
 		alternatives.append(parse_alternative(item)?)
 	}

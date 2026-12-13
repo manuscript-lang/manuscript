@@ -538,6 +538,7 @@ SIGNATURE_PIECES UInt := 2
 fn raw_to_der(raw &Bytes) Bytes {
 	half := raw.length() / 2
 	var body = BytesBuilder()
+	body.reserve(SIGNATURE_PIECES)
 
 	for piece in 0..SIGNATURE_PIECES {
 		var start = piece * half

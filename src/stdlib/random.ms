@@ -121,7 +121,7 @@ export fn sample[T Clonable](values &List[T], count UInt) List[T]! {
 	if count != 0 { total = values.length() }
 
 	var order = positions(total)
-	var out List[T] = []
+	var out = List[T](reserve: count)
 
 	for i in 0..count {
 		at := secure_index(i, values.length())?
@@ -299,7 +299,7 @@ fn var SeededRandom.sample[T Clonable](values &List[T], count UInt) List[T] {
 	if count != 0 { total = values.length() }
 
 	var order = positions(total)
-	var out List[T] = []
+	var out = List[T](reserve: count)
 
 	for i in 0..count {
 		order.swap(i, self.index(i, values.length()))

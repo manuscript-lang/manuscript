@@ -57,7 +57,7 @@ export fn differing(
 		chunks.append(mine)
 	}
 
-	var tasks = List[Promise[List[String]]]()
+	var tasks = List[Promise[List[String]]](reserve: jobs)
 
 	for worker in 0..jobs {
 		mine := chunks[worker].clone()

@@ -1,49 +1,61 @@
-<DIR>/main.ms:16:21: warning MSL164: `.clone()` copies a value passed to a read-only `&` parameter; pass it directly
+<DIR>/main.ms:12:5: warning MSL169: reserve capacity up front with `List[...](reserve: xs.length())` before this loop appends into `unreserved`
     |
- 16 |     print(read_text(s.clone()))
+ 12 |     var unreserved = List[Int]()
+    |     ^
+<DIR>/main.ms:34:5: warning MSL169: reserve capacity up front with `seen.reserve(xs.length())` before this loop inserts into `seen`
+    |
+ 34 |     var seen = Set[Int]()
+    |     ^
+<DIR>/main.ms:39:5: warning MSL169: reserve capacity up front with `buf.reserve(16)` before this loop inserts into `buf`
+    |
+ 39 |     var buf = BytesBuilder()
+    |     ^
+<DIR>/main.ms:54:21: warning MSL164: `.clone()` copies a value passed to a read-only `&` parameter; pass it directly
+    |
+ 54 |     print(read_text(s.clone()))
     |                     ^
-<DIR>/main.ms:18:11: warning MSL164: `.clone()` copies a value only to call a read-only method; drop `.clone()`
+<DIR>/main.ms:56:11: warning MSL164: `.clone()` copies a value only to call a read-only method; drop `.clone()`
     |
- 18 |     print(s.clone().length())
+ 56 |     print(s.clone().length())
     |           ^
-<DIR>/main.ms:19:11: warning MSL164: `.clone()` on a scalar is redundant: scalars copy directly; drop `.clone()`
+<DIR>/main.ms:57:11: warning MSL164: `.clone()` on a scalar is redundant: scalars copy directly; drop `.clone()`
     |
- 19 |     print(n.clone())
+ 57 |     print(n.clone())
     |           ^
-<DIR>/main.ms:20:22: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
+<DIR>/main.ms:58:22: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
     |
- 20 |     print(read_bytes(s.to_bytes()))
+ 58 |     print(read_bytes(s.to_bytes()))
     |                      ^
-<DIR>/main.ms:22:11: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
+<DIR>/main.ms:60:11: warning MSL165: `to_bytes()` copies the string into a new `Bytes`; use `view_bytes()` to borrow the UTF-8 bytes without copying
     |
- 22 |     print(s.to_bytes().length())
+ 60 |     print(s.to_bytes().length())
     |           ^
-<DIR>/main.ms:24:11: warning MSL166: `filter(...).length()` allocates a filtered list just to count it; use `count(...)`
+<DIR>/main.ms:63:11: warning MSL166: `filter(...).length()` allocates a filtered list just to count it; use `count(...)`
     |
- 24 |     print(nums.filter(x => x > 1).length())
+ 63 |     print(nums.filter(x => x > 1).length())
     |           ^
-<DIR>/main.ms:25:11: warning MSL166: `filter(...).is_empty()` allocates a filtered list just to test it; use `not xs.any(...)`
+<DIR>/main.ms:64:11: warning MSL166: `filter(...).is_empty()` allocates a filtered list just to test it; use `not xs.any(...)`
     |
- 25 |     print(nums.filter(x => x > 1).is_empty())
+ 64 |     print(nums.filter(x => x > 1).is_empty())
     |           ^
-<DIR>/main.ms:26:11: warning MSL166: `filter(...).first()` allocates a filtered list just to get the first match; use `find(...)`
+<DIR>/main.ms:65:11: warning MSL166: `filter(...).first()` allocates a filtered list just to get the first match; use `find(...)`
     |
- 26 |     print(nums.filter(x => x > 1).first() or 0)
+ 65 |     print(nums.filter(x => x > 1).first() or 0)
     |           ^
-<DIR>/main.ms:27:11: warning MSL167: `sorted().first()` copies and sorts the whole list in O(n log n); use `min()` for O(n) with no allocation
+<DIR>/main.ms:66:11: warning MSL167: `sorted().first()` copies and sorts the whole list in O(n log n); use `min()` for O(n) with no allocation
     |
- 27 |     print(nums.sorted().first() or 0)
+ 66 |     print(nums.sorted().first() or 0)
     |           ^
-<DIR>/main.ms:28:11: warning MSL167: `sorted().last()` copies and sorts the whole list in O(n log n); use `max()` for O(n) with no allocation
+<DIR>/main.ms:67:11: warning MSL167: `sorted().last()` copies and sorts the whole list in O(n log n); use `max()` for O(n) with no allocation
     |
- 28 |     print(nums.sorted().last() or 0)
+ 67 |     print(nums.sorted().last() or 0)
     |           ^
-<DIR>/main.ms:30:5: warning MSL168: updating a map via `get_or` with `.clone()` hashes twice and clones the key on every hit; update in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`
+<DIR>/main.ms:70:5: warning MSL168: updating a map via `get_or` with `.clone()` hashes twice and clones the key on every hit; update in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`
     |
- 30 |     counts[s.clone()] = counts.get_or(s, 0) + 1
+ 70 |     counts[s.clone()] = counts.get_or(s, 0) + 1
     |     ^
-<DIR>/main.ms:31:5: warning MSL168: updating a map via `get_or` with `.clone()` hashes twice and clones the key on every hit; update in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`
+<DIR>/main.ms:71:5: warning MSL168: updating a map via `get_or` with `.clone()` hashes twice and clones the key on every hit; update in place with `if var v = m[k]? { v += ... } else { m[k.clone()] = ... }`
     |
- 31 |     counts.add(s.clone(), counts.get_or(s, 0) + 1)
+ 71 |     counts.add(s.clone(), counts.get_or(s, 0) + 1)
     |     ^
-12 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them
+15 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

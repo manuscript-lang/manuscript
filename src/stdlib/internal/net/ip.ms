@@ -164,6 +164,7 @@ export fn ip_parse(text &Bytes) ParsedIp? {
 		if v4.next != text.length() { return null }
 
 		var out = BytesBuilder()
+		out.reserve(v4.bytes.length())
 		for b in v4.bytes {
 			out.append(b.to_uint8_wrapping())
 		}
@@ -305,6 +306,7 @@ fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
 	if ip.v6 { size = 16 }
 
 	var out = BytesBuilder()
+	out.reserve(size)
 
 	for i in 0..size {
 		start_bit := (8 * i).to_int() or 0

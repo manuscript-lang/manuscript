@@ -304,8 +304,8 @@ type Settings {
 
 // One shape: write its inputs, then time each command that measures it.
 fn check_shape(var tally &Tally, cfg &Settings, shape &String) Void {
-	var files = List[String]()
 	sizes_of := sizes(shape)
+	var files = List[String](reserve: sizes_of.length())
 
 	for n in sizes_of {
 		file := f"{cfg.directory}/{shape}_{n}.ms"

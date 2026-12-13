@@ -145,7 +145,7 @@ export fn msstd_system_cpus() List[CpuInfo]! {
 // unscoped ones.
 export fn msstd_system_network_interfaces() List[NetworkInterface]! {
 	rows := msstd_system_network_interfaces_raw()?
-	var out = List[NetworkInterface]()
+	var out = List[NetworkInterface](reserve: rows.length())
 
 	for row in rows {
 		family := if row.family == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 }
@@ -294,6 +294,7 @@ fn inherited_pairs(env &Map[String, String]) List[String] {
 	var pairs List[String] = []
 	win := msstd_system_is_windows()
 	var overridden = Map[String, Bool]()
+	overridden.reserve(env.length())
 
 	for entry in env {
 		key := if win { entry.key.upper() } else { entry.key.clone() }

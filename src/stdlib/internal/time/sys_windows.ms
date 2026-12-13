@@ -81,6 +81,7 @@ export fn sys_env_tz() Bytes? {
 		// Any value >= 4097 UTF-16 code units yields > 4096 UTF-8 bytes; mark as
 		// overlong.
 		var over = BytesBuilder()
+		over.reserve(4097)
 		for i in 0..4097 {
 			over.append(b'a')
 		}

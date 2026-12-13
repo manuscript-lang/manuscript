@@ -424,6 +424,276 @@ static void forwarding_wrapper(const Scan *scan, const MsDecl *decl) {
                                 name, target, target, name));
 }
 
+/* ---- MSL169: reserve capacity before a known-length loop that unconditionally appends ---- */
+
+typedef enum ContainerKind { CK_NONE, CK_LIST, CK_MAP, CK_SET, CK_BYTES_BUILDER } ContainerKind;
+
+static ContainerKind fresh_container(const Scan *scan, const MsExpr *value) {
+  const MsTy ty = ms_facts_type(&scan->module->facts, value->id);
+  if (ty == MS_TY_NONE) {
+    return CK_NONE;
+  }
+  if (ms_ty_is(&scan->program->types, ty, MS_BUILTIN_List)) {
+    const bool empty_lit = value->kind == MS_E_LIST && value->u.list.len == 0;
+    const bool empty_ctor = value->kind == MS_E_CALL && value->u.call.args.len == 0;
+    return empty_lit || empty_ctor ? CK_LIST : CK_NONE;
+  }
+  if (value->kind != MS_E_CALL || value->u.call.args.len != 0) {
+    return CK_NONE;
+  }
+  if (ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Map)) {
+    return CK_MAP;
+  }
+  if (ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Set)) {
+    return CK_SET;
+  }
+  const MsTyRow *row = ms_ty_row(&scan->program->types, ty);
+  if (row != NULL && ms_span_is_text(ms_names_span(scan->program->names, row->name), "BytesBuilder")) {
+    return CK_BYTES_BUILDER;
+  }
+  return CK_NONE;
+}
+
+typedef struct MentionScan {
+  MsName name;
+  bool found;
+} MentionScan;
+
+static void check_mention_expr(void *context, const MsExpr *expr) {
+  MentionScan *m = context;
+  if (expr->kind == MS_E_NAME && expr->u.sym == m->name) {
+    m->found = true;
+  }
+}
+
+static void check_mention_stmt(void *context, const MsStmt *stmt) {
+  MentionScan *m = context;
+  if (stmt->kind == MS_S_ASSIGN && !stmt->u.assign.member_target && stmt->u.assign.name == m->name) {
+    m->found = true;
+  }
+}
+
+static bool stmt_mentions(const MsStmt *stmt, MsName name) {
+  MentionScan m = {.name = name};
+  const MsVisitor v = {.ctx = &m, .stmt = check_mention_stmt, .expr = check_mention_expr};
+  ms_walk_stmt(&v, stmt);
+  return m.found;
+}
+
+static void check_skip_stmt(void *context, const MsStmt *stmt) {
+  if (stmt->kind == MS_S_CONTINUE || stmt->kind == MS_S_BREAK || stmt->kind == MS_S_RETURN) {
+    *(bool *)context = true;
+  }
+}
+
+static bool stmt_may_skip(const MsStmt *stmt) {
+  bool skips = false;
+  const MsVisitor v = {.ctx = &skips, .stmt = check_skip_stmt};
+  ms_walk_stmt(&v, stmt);
+  return skips;
+}
+
+static void check_probe_expr(void *context, const MsExpr *expr) {
+  if (expr->kind == MS_E_PROBE || (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY)) {
+    *(bool *)context = true;
+  }
+}
+
+static bool loop_has_probe(const MsStmt *loop) {
+  bool found = false;
+  const MsVisitor v = {.ctx = &found, .expr = check_probe_expr};
+  ms_walk_stmt(&v, loop);
+  return found;
+}
+
+static bool is_small_number(const Scan *scan, const MsExpr *expr, uint64_t limit) {
+  if (expr->kind != MS_E_NUMBER) {
+    return false;
+  }
+  const MsSpan text = ms_names_span(scan->program->names, expr->u.sym);
+  uint64_t v = 0;
+  for (size_t i = 0; i < text.len; i++) {
+    if (text.ptr[i] == '_') {
+      continue;
+    }
+    if (text.ptr[i] < '0' || text.ptr[i] > '9') {
+      return false;
+    }
+    v = v * 10 + (uint64_t)(text.ptr[i] - '0');
+    if (v > limit) {
+      return false;
+    }
+  }
+  return v <= limit;
+}
+
+/* Known iteration count for `for x in iter`: returns size expression text (e.g. `xs.length()` or `n`) or empty. */
+static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, bool *is_uint, bool *is_lit) {
+  *is_uint = false;
+  *is_lit = false;
+  if (iter->kind == MS_E_CALL && iter->u.call.callee->kind == MS_E_NAME &&
+      ms_span_is_text(ms_names_span(scan->program->names, iter->u.call.callee->u.sym), "..") &&
+      iter->u.call.args.len == 2) {
+    const MsExpr *lo = iter->u.call.args.ptr[0].value;
+    const MsExpr *hi = iter->u.call.args.ptr[1].value;
+    if (lo->kind == MS_E_NUMBER && ms_span_is_text(ms_names_span(scan->program->names, lo->u.sym), "0") &&
+        !is_small_number(scan, hi, 8)) {
+      const MsTy hty = ms_facts_type(&scan->module->facts, hi->id);
+      *is_lit = hi->kind == MS_E_NUMBER;
+      *is_uint = *is_lit || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
+      return expr_source(scan, hi);
+    }
+    return (MsSpan){0};
+  }
+  const MsExpr *base = iter;
+  if (iter->kind == MS_E_CALL && iter->u.call.args.len == 0 && iter->u.call.callee->kind == MS_E_MEMBER) {
+    const MsSpan m = ms_names_span(scan->program->names, iter->u.call.callee->u.member.name);
+    if (ms_span_is_text(m, "values") || ms_span_is_text(m, "entries") || ms_span_is_text(m, "keys")) {
+      base = iter->u.call.callee->u.member.left;
+    }
+  }
+  if (path_root(base) == 0) {
+    return (MsSpan){0};
+  }
+  const MsTy ty = ms_facts_type(&scan->module->facts, base->id);
+  if (ty == MS_TY_NONE) {
+    return (MsSpan){0};
+  }
+  const bool sized = ms_ty_is(&scan->program->types, ty, MS_BUILTIN_List) ||
+                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Map) ||
+                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Set) ||
+                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Bytes);
+  if (!sized) {
+    return (MsSpan){0};
+  }
+  const MsSpan base_src = expr_source(scan, base);
+  if (base_src.len == 0) {
+    return (MsSpan){0};
+  }
+  *is_uint = true;
+  return ms_message_format(scan->arena, "%S.length()", base_src);
+}
+
+static bool is_container_append(const Scan *scan, const MsStmt *stmt, MsName name, ContainerKind kind) {
+  if (stmt->kind != MS_S_CALL || stmt->u.expr == NULL || stmt->u.expr->kind != MS_E_CALL) {
+    return false;
+  }
+  const MsExpr *call = stmt->u.expr;
+  if (call->u.call.callee->kind != MS_E_MEMBER) {
+    return false;
+  }
+  const MsExpr *recv = call->u.call.callee->u.member.left;
+  if (recv->kind != MS_E_NAME || recv->u.sym != name) {
+    return false;
+  }
+  const MsSpan m = ms_names_span(scan->program->names, call->u.call.callee->u.member.name);
+  if (kind == CK_LIST || kind == CK_BYTES_BUILDER) {
+    return call->u.call.args.len == 1 && ms_span_is_text(m, "append");
+  }
+  if (kind == CK_SET) {
+    return call->u.call.args.len == 1 && ms_span_is_text(m, "add");
+  }
+  if (kind == CK_MAP) {
+    return call->u.call.args.len == 2 && (ms_span_is_text(m, MS_INDEX_SET) || ms_span_is_text(m, "add"));
+  }
+  return false;
+}
+
+static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
+  const MsStmt *first = body.ptr[at];
+  if (first->kind != MS_S_BIND || !first->u.bind.is_mutable || first->u.bind.pattern->kind != MS_P_NAME ||
+      first->u.bind.has_group || first->u.bind.value == NULL) {
+    return;
+  }
+  const MsName name = first->u.bind.pattern->u.name;
+  const ContainerKind kind = fresh_container(scan, first->u.bind.value);
+  if (kind == CK_NONE) {
+    return;
+  }
+  const MsStmt *loop = NULL;
+  size_t loop_at = 0;
+  for (size_t j = at + 1; j < body.len; j++) {
+    const MsStmt *s = body.ptr[j];
+    if (s->kind == MS_S_FOR) {
+      loop = s;
+      loop_at = j;
+      break;
+    }
+    if (s->kind == MS_S_IF || s->kind == MS_S_WHILE || s->kind == MS_S_RETURN || stmt_mentions(s, name)) {
+      return;
+    }
+  }
+  if (loop == NULL || loop->u.each.body.len == 0) {
+    return;
+  }
+  /* Skip single-statement List append loops without `?` — MSL124/MSL125 already cover them. */
+  if (kind == CK_LIST && loop == body.ptr[at + 1] && loop->u.each.body.len == 1 && !loop_has_probe(loop)) {
+    return;
+  }
+  bool size_is_uint = false;
+  bool size_is_lit = false;
+  const MsSpan size = known_loop_size(scan, loop->u.each.iter, &size_is_uint, &size_is_lit);
+  if (size.len == 0) {
+    return;
+  }
+  for (size_t j = at + 1; j < loop_at; j++) {
+    const MsStmt *s = body.ptr[j];
+    if (s->kind == MS_S_BIND && s->u.bind.pattern->kind == MS_P_NAME &&
+        stmt_mentions(loop, s->u.bind.pattern->u.name)) {
+      const MsSpan bound = ms_names_span(scan->program->names, s->u.bind.pattern->u.name);
+      if (ms_span_starts_with(size, bound)) {
+        return;
+      }
+    }
+  }
+  bool appends = false;
+  for (uint32_t i = 0; i < loop->u.each.body.len; i++) {
+    const MsStmt *s = loop->u.each.body.ptr[i];
+    if (is_container_append(scan, s, name, kind)) {
+      appends = true;
+      break;
+    }
+    if (stmt_may_skip(s)) {
+      return;
+    }
+  }
+  if (!appends) {
+    return;
+  }
+  const MsSpan var_name = ms_names_span(scan->program->names, name);
+  const MsSpan hint_size = size_is_lit || size_is_uint
+                               ? size
+                               : ms_message_format(scan->arena, "%S.to_uint64() or 0", size);
+  if (kind == CK_LIST) {
+    const MsSpan msg = ms_message_format(scan->arena,
+                                         "reserve capacity up front with `List[...](reserve: %S)` before this loop "
+                                         "appends into `%S`",
+                                         hint_size, var_name);
+    MsLintFinding *found = ms_lint_add(scan->findings, "MSL169", scan->file, first->pos, msg);
+    const MsExpr *val = first->u.bind.value;
+    const MsSpan src = scan->module->source;
+    if (size_is_uint && val->kind == MS_E_CALL && val->end.offset >= 2 && val->end.offset <= src.len &&
+        src.ptr[val->end.offset - 2] == '(' && src.ptr[val->end.offset - 1] == ')') {
+      found->has_fix = true;
+      found->fix_pos = ms_lint_pos_at(src, val->end.offset - 2);
+      found->fix_end = ms_lint_pos_at(src, val->end.offset);
+      found->replacement = ms_message_format(scan->arena, "(reserve: %S)", size);
+    }
+  } else {
+    ms_lint_add(scan->findings, "MSL169", scan->file, first->pos,
+                ms_message_format(scan->arena,
+                                  "reserve capacity up front with `%S.reserve(%S)` before this loop inserts into `%S`",
+                                  var_name, hint_size, var_name));
+  }
+}
+
+static void visit_block(void *context, MsStmts body) {
+  const Scan *scan = context;
+  for (size_t at = 0; at < body.len; at++) {
+    reserve_before_append(scan, body, at);
+  }
+}
+
 static bool is_test_file(MsSpan file) {
   return file.len >= 8 && ms_span_is_text(ms_span_of(file.ptr + file.len - 8, 8), "_test.ms");
 }
@@ -435,7 +705,7 @@ void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t modu
     return;
   }
   Scan scan = {arena, program, module, file, findings};
-  const MsVisitor visitor = {.ctx = &scan, .expr = visit};
+  const MsVisitor visitor = {.ctx = &scan, .block = visit_block, .expr = visit};
   for (uint32_t i = 0; i < module->tree->ndecls; i++) {
     const MsDecl *decl = module->tree->decls[i];
     if (decl->kind == MS_D_FN) {

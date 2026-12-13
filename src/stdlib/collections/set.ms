@@ -92,6 +92,7 @@ fn Set[T Hashable & Clonable].filter(predicate fn(&T) Bool) Set[T] {
 // equal, the first is kept.
 fn Set[T].map[U Hashable](transform fn(&T) U) Set[U] {
 	var out = Set[U]()
+	out.reserve(self.length())
 	for slot in self.table {
 		out.add(transform(slot.key))
 	}

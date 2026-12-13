@@ -608,6 +608,7 @@ fn List[T Equal & Clonable].distinct() List[T] {
 // of equal elements is kept, in insertion order.
 fn List[T Hashable & Clonable].to_set() Set[T] {
 	var out = Set[T]()
+	out.reserve(self.length())
 	for x in self {
 		out.add(x.clone())
 	}

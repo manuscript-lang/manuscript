@@ -156,7 +156,7 @@ fn append_c_struct(var lines &List[String], s &StructDef) Void {
 
 	var off UInt = 0
 	var max_align UInt = 1
-	var checks List[String] = []
+	var checks = List[String](reserve: s.fields.length())
 
 	for f in s.fields {
 		ti := type_info(f.kind)

@@ -452,6 +452,7 @@ export fn tar_entries(
 	input ReadStream[Bytes], options &ArchiveOptions = ArchiveOptions()
 ) ReadStream[ArchiveEntry] {
 	var zeros = BytesBuilder()
+	zeros.reserve(1024)
 	for index in 0..1024 {
 		zeros.append(0)
 	}

@@ -462,6 +462,7 @@ fn reverse_v4(ip &ParsedIp) String {
 
 fn reverse_v6(ip &ParsedIp) String {
 	var out = BytesBuilder()
+	out.reserve(IPV6_LAST + 1)
 
 	for k in 0..IPV6_LAST + 1 {
 		v := ip.bytes.get(IPV6_LAST - k).to_int()
