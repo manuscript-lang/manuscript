@@ -113,16 +113,6 @@ export fn header_canonical_name(name &Bytes) String {
 	return out.build().decode_utf8() or ""
 }
 
-// The text with its ASCII letters lowercased. Lowercasing other scalars is not wanted:
-// a name that changes length (the Kelvin sign becomes `k`) is returned as it is, and no
-// header name matches it.
-export fn header_ascii_lower_text(text &String) String {
-	lowered := text.lower()
-	if lowered.length() != text.length() { return text.clone() }
-
-	return lowered
-}
-
 export fn header_append_canonical(
 	var out &BytesBuilder, hold src &Bytes, off, len UInt
 ) Void {

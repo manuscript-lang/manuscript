@@ -152,8 +152,8 @@ fn positions(count UInt) List[UInt] {
 
 // A secure position at least `low` and below `high`.
 fn secure_index(low, high UInt) UInt! {
-	drawn := secure_int(low.to_int() or 0, high.to_int())?
-	return ok(drawn.to_uint64() or 0)
+	drawn := secure_int(low.to_int_wrapping(), high.to_int_wrapping())?
+	return ok(drawn.to_uint64_wrapping())
 }
 
 /*
@@ -258,8 +258,8 @@ fn var SeededRandom.int(min, max_exclusive Int) Int {
 
 // Returns a position at least `low` and below `high`, uniformly.
 fn var SeededRandom.index(low, high UInt) UInt {
-	drawn := self.int(low.to_int() or 0, high.to_int() or 0)
-	return drawn.to_uint64() or 0
+	drawn := self.int(low.to_int_wrapping(), high.to_int_wrapping())
+	return drawn.to_uint64_wrapping()
 }
 
 // Returns a Float at least 0.0 and below 1.0 with 53 random bits.
@@ -382,6 +382,6 @@ fn draw_below(min, width Int) Int! {
 
 // A uniformly chosen position below `count`.
 fn draw_index(count UInt) UInt! {
-	drawn := draw_below(0, count.to_int() or 0)?
-	return ok(drawn.to_uint64() or 0)
+	drawn := draw_below(0, count.to_int_wrapping())?
+	return ok(drawn.to_uint64_wrapping())
 }

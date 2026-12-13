@@ -1,7 +1,7 @@
 // ASCII byte classes, conversions over byte codes, and decimal digit runs, shared by
 // the text parsers.
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
 )
@@ -68,6 +68,21 @@ export fn hex_upper_char(v Int) UInt8 {
 // `c` with `A`-`Z` lowered.
 export fn ascii_lower(c Int) Int {
 	return if c >= 65 and c <= 90 { c + 32 } else { c }
+}
+
+// The bytes with `A`-`Z` lowered; every other byte, UTF-8 sequences included, is
+// unchanged.
+export fn ascii_lower_bytes(data &Bytes) Bytes {
+	var out = BytesBuilder()
+	for i in 0..data.length() {
+		out.append(ascii_lower(data.get(i).to_int()).to_uint8_wrapping())
+	}
+	return out.build()
+}
+
+// The text with `A`-`Z` lowered; other scalars, such as the Kelvin sign, are unchanged.
+export fn ascii_lower_text(text &String) String {
+	return ascii_lower_bytes(text.view_bytes()).decode_utf8() or ""
 }
 
 // `c` with `a`-`z` raised.
