@@ -219,5 +219,42 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 5: ?, coalesce, if-let, range & list for-loops, literal defaults, and shifts. */
+  run_hir_lower_case(
+      "fn step(n Int, delta Int = 2) Int {\n"
+      "  return n + delta\n"
+      "}\n"
+      "fn parse_pos(n Int) Int! {\n"
+      "  if n < 0 {\n"
+      "    return error(Error(\"neg\"))\n"
+      "  }\n"
+      "  return ok(n)\n"
+      "}\n"
+      "fn check_pos(n Int) Void! {\n"
+      "  _ := parse_pos(n)?\n"
+      "}\n"
+      "fn sum_all(xs List[Int], opt Int?) Int! {\n"
+      "  var total = opt or 1\n"
+      "  if v := parse_pos(2) {\n"
+      "    total += v\n"
+      "  }\n"
+      "  for i in 0..3 {\n"
+      "    if i == 1 { continue }\n"
+      "    total += step(i)\n"
+      "  }\n"
+      "  for x in xs {\n"
+      "    total += parse_pos(x)?\n"
+      "  }\n"
+      "  return ok(total << 1)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  _ := check_pos(1)\n"
+      "  if v := sum_all([1, 2, 3], 4) {\n"
+      "    return v\n"
+      "  }\n"
+      "  return 0\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

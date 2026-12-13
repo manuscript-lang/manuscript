@@ -31,6 +31,7 @@ bool hl_ty_is_int_or_bool(const MirModule *m, MirTy ty) {
 MirTy hl_local_mty(Lower *cx, const LowerSubst *subst, const HirLocalInfo *li, MirTy recv_mty) {
   if ((li->flags & HIR_LF_SELF) != 0) return recv_mty;
   if ((li->flags & HIR_LF_FLAG) != 0) return MIR_BOOL;
+  if ((li->flags & HIR_LF_INT) != 0) return MIR_INT;
   if (li->ty == MS_TY_NONE) return MIR_VOID;
   return lower_type(cx, subst, li->ty);
 }
@@ -506,7 +507,28 @@ bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const Lo
           ok = false;
         }
       } else {
-        mir_b_ret(&b, hl_apply_conv(&hl, t.value.ast, hl_load_operand(&hl, t.value, true, NULL), true));
+        MirValue rv = hl_apply_conv(&hl, t.value.ast, hl_load_operand(&hl, t.value, true, NULL), true);
+        const MirTy rty = mir_b_ty(&b, rv);
+        if (rty != stub->ret) {
+          const MirTyData *sd = mir_ty_data(cx->module, rty);
+          const MirTyData *dd = mir_ty_data(cx->module, stub->ret);
+          if (sd != NULL && dd != NULL && sd->is_opt && dd->is_opt) {
+            rv = mir_b_opt_none(&b, stub->ret);
+          } else if (sd != NULL && dd != NULL && sd->kind == MK_ALT && !sd->is_opt && dd->kind == MK_ALT && !dd->is_opt &&
+                     cx->module->alts.ptr[sd->id].ncases >= 2 && cx->module->alts.ptr[dd->id].ncases >= 2 &&
+                     cx->module->alts.ptr[sd->id].cases[1].nfields == 1 &&
+                     cx->module->alts.ptr[dd->id].cases[1].nfields == 1 &&
+                     cx->module->alts.ptr[sd->id].cases[1].fields[0].ty ==
+                         cx->module->alts.ptr[dd->id].cases[1].fields[0].ty) {
+            const MirTy ety = cx->module->alts.ptr[sd->id].cases[1].fields[0].ty;
+            MirValue err = mir_b_alt_get(&b, rv, sd->id, 1, 0, ety);
+            if (mir_needs_drop(cx->module, ety)) err = mir_b_clone(&b, err, ety);
+            rv = mir_b_emit(&b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), stub->ret);
+          } else {
+            ok = false;
+          }
+        }
+        if (ok) mir_b_ret(&b, rv);
       }
       break;
     case HT_CALL:
