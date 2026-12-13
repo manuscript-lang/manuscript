@@ -5,6 +5,7 @@ import (
 	Url, parse_url from "@std/net/url.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
+	authority_end from "@std/internal/http/wire.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_lower, ascii_lower_text, ascii_upper,
 	decimal_value from "@std/internal/text/ascii.ms",
@@ -260,19 +261,6 @@ fn valid_http_raw_part(raw &Bytes) Bool {
 	return true
 }
 
-fn authority_end(raw &Bytes, from UInt) UInt {
-	var i = from
-
-	while i < raw.length() {
-		b := raw[i]
-		if b == b'/' or b == b'?' or b == b'#' { return i }
-
-		i += 1
-	}
-
-	return raw.length()
-}
-
 fn split_raw_tail(text &String, raw &Bytes, path_start, frag UInt, u Url) HttpUrl {
 	qmark := raw.index_of_byte(63, path_start) or frag
 	path_end := qmark.min(frag)
@@ -293,7 +281,7 @@ fn parse_raw_http(text &String) HttpUrl? {
 	if sep == null { return null }
 
 	raw := text.view_bytes()
-	path_start := authority_end(raw, sep + 3)
+	path_start := authority_end(raw, sep + 3, raw.length())
 	head := parse_url(text.view(0, path_start).clone())
 	if not head.is_ok() { return null }
 
@@ -408,18 +396,16 @@ export fn decode_head(raw &Bytes) ParsedHead! {
 
 // Whether the Content-Length fields of a response are all well formed and agree.
 export fn content_lengths_valid(fields &List[RawField]) Bool {
-	var has_first = false
-	var first = Bytes([])
+	var first Bytes? = null
 
 	for f in fields {
 		if not header_eq_ci(f.name, "Content-Length") { continue }
 		if decimal_value(f.value, 0, f.value.length()) == null { return false }
 
-		if has_first {
-			if first != f.value { return false }
-		} else {
+		if first == null {
 			first = f.value.clone()
-			has_first = true
+		} else if first != f.value {
+			return false
 		}
 	}
 

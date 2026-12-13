@@ -180,12 +180,7 @@ export fn byte_at_scalar(text &String, index UInt) UInt {
 }
 
 fn digit_text(text &String) Bool {
-	if text == "" { return false }
-
-	for code in text.scalar_values() {
-		if code < 48 or code > 57 { return false }
-	}
-	return true
+	return text != "" and text.scalar_values().all(code => code >= 48 and code <= 57)
 }
 
 fn spelled(text, lower, title, upper &String) Bool {
