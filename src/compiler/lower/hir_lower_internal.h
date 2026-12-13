@@ -62,6 +62,9 @@ bool hl_c_fn_supported(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, M
 void hl_emit_c_fn(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty);
 MirTy hl_post_conv_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                        HirOperand op, MirTy recv_mty);
+bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *parent, MirTy recv_mty,
+                          uint32_t child_id, MirTy fn_ty);
+MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty);
 bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged);
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);
 

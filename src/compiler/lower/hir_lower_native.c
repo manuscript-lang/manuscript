@@ -186,8 +186,10 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
       t->expr->u.call.callee->kind != MS_E_MEMBER || t->nargs < 1) {
     return HLN_NONE;
   }
-  const MirTy rty = hl_post_conv_mty(cx, facts, subst, hfn, t->args[0], recv_mty);
+  MirTy rty = hl_post_conv_mty(cx, facts, subst, hfn, t->args[0], recv_mty);
   if (rty == MIR_NONE) return HLN_NONE;
+  const MirTyData *rd0 = mir_ty_data(cx->module, rty);
+  if (rd0 != NULL && rd0->kind == MK_REF) rty = rd0->elem;
   const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
   if (dst_ty == MIR_NONE) return HLN_NONE;
   const MsSpan nm = ms_names_span(cx->program->names, t->expr->u.call.callee->u.member.name);
@@ -290,8 +292,13 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     hl_emit_len_or_empty(hl, t, dst_ty, nk == HLN_EMPTY);
     return;
   }
-  const MirValue recv = hl_apply_conv(hl, t->args[0].ast, hl_load_operand(hl, t->args[0], false, NULL), false);
-  const MirTy rty = mir_b_ty(hl->b, recv);
+  MirValue recv = hl_apply_conv(hl, t->args[0].ast, hl_load_operand(hl, t->args[0], false, NULL), false);
+  MirTy rty = mir_b_ty(hl->b, recv);
+  const MirTyData *rd0 = mir_ty_data(hl->cx->module, rty);
+  if (rd0 != NULL && rd0->kind == MK_REF) {
+    rty = rd0->elem;
+    recv = mir_b_load(hl->b, recv, rty);
+  }
   const MirTy ret_ty = lower_type(hl->cx, hl->subst, ms_facts_type(hl->facts, t->ast));
   MirValue res = MIR_NONE;
   if (nk == HLN_CLONE) {
