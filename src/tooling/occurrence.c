@@ -190,6 +190,21 @@ static MsIdentity binding_id(const Builder *b, const MsRef *ref) {
   return (MsIdentity){.kind = MS_ID_BINDING, .file = module_file(b, ref->decl.module), .offset = ref->decl.node, .index = ref->local};
 }
 
+static bool namespace_identity(const Builder *b, uint32_t module, MsName local, MsIdentity *out) {
+  const MsModuleInfo *info = &b->program->modules.ptr[module];
+  const MsSymbolId *slot = ms_scope_get(&info->namespaces, local);
+  if (slot == NULL || *slot == 0) return false;
+  const MsModule *tree = info->tree;
+  for (uint32_t i = 0; i < tree->nimports; i++) {
+    const MsImport *imp = &tree->imports[i];
+    if (imp->is_namespace && imp->local == local) {
+      *out = (MsIdentity){.kind = MS_ID_NAMESPACE, .file = module_file(b, module), .offset = imp->local_pos.offset, .index = *slot - 1u};
+      return true;
+    }
+  }
+  return false;
+}
+
 /* ---- module-level declarations ---- */
 
 static void declare_symbols(Builder *b, uint32_t module) {
@@ -237,6 +252,13 @@ static void declare_symbols(Builder *b, uint32_t module) {
   }
   for (uint32_t index = 0; index < tree->nimports; index++) {
     const MsImport *import = &tree->imports[index];
+    if (import->is_namespace) {
+      MsIdentity ns_id = {0};
+      if (namespace_identity(b, module, import->local, &ns_id)) {
+        add(b, ns_id, import->local, module, import->local_pos.offset, true, false, MS_TY_NONE, 0);
+      }
+      continue;
+    }
     const MsSymbolId *found = ms_scope_get(&info->imports, import->local);
     if (found == NULL || *found == 0) {
       continue;
@@ -321,6 +343,13 @@ static void use_name(Builder *b, const MsExpr *expr, const MsRef *ref, MsTy ty, 
     }
     return;
   }
+  if (ref->kind == MS_REF_MODULE) {
+    MsIdentity ns_id = {0};
+    if (namespace_identity(b, b->module, name, &ns_id)) {
+      add(b, ns_id, name, b->module, expr->pos.offset, false, false, MS_TY_NONE, 0);
+    }
+    return;
+  }
   const MsSymbolId symbol = symbol_of_ref(b, ref);
   if (symbol != 0 && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_TYPE || ref->kind == MS_REF_NATIVE)) {
     /* A generic function written with type arguments (`f[Int]`) has no type of its own at the name: the application has. */
@@ -360,9 +389,24 @@ static void use_member(Builder *b, const MsExpr *expr, const MsRef *ref, MsTy ty
     if (parent != 0) {
       add(b, member_id(b, MS_ID_CASE, parent, name, 0), name, b->module, expr->pos.offset, false, false, ty, 0);
     }
-  } else if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION) {
+  } else if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_OPERATION) {
     const MsMethodEntry *entry = ref->kind == MS_REF_OPERATION ? NULL : ms_check_method_at(b->program, ref->decl.module, ref->decl.node);
     add(b, entry != NULL ? method_id(b, entry) : native_operation_id(b, ref, name), name, b->module, expr->pos.offset, false, write, ty, 0);
+  } else if (ref->kind == MS_REF_NATIVE) {
+    const MsMethodEntry *entry = ms_check_method_at(b->program, ref->decl.module, ref->decl.node);
+    const MsSymbolId symbol = entry == NULL ? symbol_of_ref(b, ref) : 0;
+    if (entry != NULL) {
+      add(b, method_id(b, entry), name, b->module, expr->pos.offset, false, write, ty, 0);
+    } else if (symbol != 0) {
+      add(b, symbol_id(b, symbol), name, b->module, expr->pos.offset, false, write, ty != MS_TY_NONE ? ty : b->program->symbols.ptr[symbol].ty, symbol);
+    } else {
+      add(b, native_operation_id(b, ref, name), name, b->module, expr->pos.offset, false, write, ty, 0);
+    }
+  } else {
+    const MsSymbolId symbol = symbol_of_ref(b, ref);
+    if (symbol != 0 && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_TYPE)) {
+      add(b, symbol_id(b, symbol), name, b->module, expr->pos.offset, false, write, ty != MS_TY_NONE ? ty : b->program->symbols.ptr[symbol].ty, symbol);
+    }
   }
 }
 
@@ -540,6 +584,11 @@ static void walk_expr(void *context, const MsExpr *expr) {
   const bool write = expr == b->target;
   if (expr->kind == MS_E_NAME && ref != NULL) {
     use_name(b, expr, ref, ty, write);
+  } else if (expr->kind == MS_E_NAME) {
+    MsIdentity ns_id = {0};
+    if (namespace_identity(b, b->module, expr->u.sym, &ns_id)) {
+      add(b, ns_id, expr->u.sym, b->module, expr->pos.offset, false, false, MS_TY_NONE, 0);
+    }
   } else if (expr->kind == MS_E_MEMBER && ref != NULL) {
     use_member(b, expr, ref, ty, write);
   } else if (expr->kind == MS_E_CALL && ms_facts_call(facts, expr->id) != NULL) {
@@ -686,7 +735,17 @@ static void type_sites(Builder *b, MsWrittenTypes *written) {
     symbol = symbol != 0 ? symbol : builtin_symbol(b, site->ty, site->name);
     /* `Self` in an interface is the contract's marker, not a mention of the interface. */
     const MsDecl *decl = b->program->symbols.ptr[symbol].decl;
-    if (symbol != 0 && !(decl != NULL && decl->kind == MS_D_INTERFACE && ms_span_is_text(ms_names_span(program->names, site->name), "Self"))) {
+    const MsSpan site_text = ms_names_span(program->names, site->name);
+    size_t dot = 0;
+    if (symbol != 0 && ms_span_find_byte(site_text, '.', &dot) && dot > 0 && dot + 1 < site_text.len) {
+      const MsName ns_name = ms_names_intern(program->names, ms_span_of(site_text.ptr, dot));
+      const MsName member_name = ms_names_intern(program->names, ms_span_of(site_text.ptr + dot + 1, site_text.len - dot - 1));
+      MsIdentity ns_id = {0};
+      if (namespace_identity(b, site->module, ns_name, &ns_id)) {
+        add(b, ns_id, ns_name, site->module, site->offset, false, false, MS_TY_NONE, 0);
+      }
+      add(b, symbol_id(b, symbol), member_name, site->module, site->offset + (uint32_t)dot + 1u, false, false, site->ty, symbol);
+    } else if (symbol != 0 && !(decl != NULL && decl->kind == MS_D_INTERFACE && ms_span_is_text(site_text, "Self"))) {
       add(b, symbol_id(b, symbol), site->name, site->module, site->offset, false, false, site->ty, symbol);
     }
   }
