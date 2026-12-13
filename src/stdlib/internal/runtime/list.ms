@@ -65,24 +65,24 @@ fn var StdList[T].slot(index UInt) Ptr[T] {
 	return raw_at[T](self.ptr, raw_index(index, self.len))
 }
 
-// A borrowed cursor over a `StdList[T]`, used by `for x in xs`.
+// A cursor over a `StdList[T]`, used by `for x in xs`.
 export type StdListIter[T] {
-	list &StdList[T]
-	at UInt = 0
+	ptr Ptr[T]?
+	len, at UInt = 0
 }
 
 // Advances the cursor and returns a borrowed view of the next element, or `null`.
 fn var StdListIter[T].next() &T? {
-	if self.at >= self.list.len { return null }
+	if self.at >= self.len { return null }
 
 	idx := self.at
 	self.at += 1
-	return raw_view[T](raw_at[T](self.list.ptr, idx))
+	return raw_view[T](raw_at[T](self.ptr, idx))
 }
 
 // Returns a zero-allocation borrowed iterator over this list's elements.
 fn hold StdList[T].iterate() StdListIter[T] {
-	return StdListIter[T](list: self)
+	return StdListIter[T](ptr: self.ptr, len: self.len)
 }
 
 // Removes and returns the last value, or `null` when the list is empty.
