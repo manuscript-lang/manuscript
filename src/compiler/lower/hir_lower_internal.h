@@ -40,6 +40,9 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
 bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                          MirTy recv_mty, const HirTerm *t);
 
+bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty);
+MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty);
+
 MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNode ast);
 bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t);
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);

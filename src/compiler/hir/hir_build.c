@@ -215,8 +215,11 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
   if (expr->kind == MS_E_NAME) {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_PARAM) {
-      const HirLocal p = ref->local < b->fn->nparams ? ref->local : 0;
-      if (p < b->fn->locals.len) return hb_place_local(b, p, ty);
+      if (ref->local < b->fn->nparams && ref->local < b->fn->locals.len) {
+        return hb_place_local(b, ref->local, ty);
+      }
+      return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = hb_no_op()},
+                            ty, expr->pos, expr->id);
     }
     if (ref != NULL && ref->kind == MS_REF_LOCAL) {
       const HirLocal loc = hb_ensure_local(b, ref->local, expr->u.sym, ty, expr->pos, expr->id, 0);
@@ -411,25 +414,30 @@ static uint8_t hb_call_arg_mode(const MsCall *call, MsNode node) {
 
 static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const MsExpr *callee_expr = expr->u.call.callee;
+  const MsExpr *base_callee = callee_expr->kind == MS_E_APPLY ? callee_expr->u.apply.left : callee_expr;
   const MsCall *call = ms_facts_call(b->facts, expr->id);
   HirPlaceId callee_place = HIR_NO_PLACE;
   HirOperand stack_args[16];
   uint32_t nargs = expr->u.call.args.len;
-  const MsRef *callee_ref = ms_facts_ref(b->facts, callee_expr->id);
-  const bool has_recv = callee_expr->kind == MS_E_MEMBER && callee_ref != NULL &&
+  const MsRef *callee_ref = ms_facts_ref(b->facts, base_callee->id);
+  if (callee_ref == NULL) callee_ref = ms_facts_ref(b->facts, callee_expr->id);
+  const bool has_recv = base_callee->kind == MS_E_MEMBER && callee_ref != NULL &&
                         callee_ref->kind != MS_REF_MODULE && callee_ref->kind != MS_REF_CASE &&
                         callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION;
+  const bool static_callee =
+      call != NULL && (call->constructor || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_TYPE ||
+                       call->callee.kind == MS_REF_CASE || call->callee.kind == MS_REF_NATIVE ||
+                       call->callee.kind == MS_REF_METHOD);
   const uint32_t total = nargs + (has_recv ? 1u : 0u);
   HirOperand *args = total <= 16 ? stack_args : ms_alloc(total * sizeof *args);
   uint32_t at = 0;
   if (has_recv) {
-    const HirPlaceId recv = hb_place_of_expr(b, callee_expr->u.member.left);
-    HirOperand rop = hb_op(recv, callee_expr->u.member.left->id);
-    rop.mode = hb_call_arg_mode(call, callee_expr->u.member.left->id);
+    const HirPlaceId recv = hb_place_of_expr(b, base_callee->u.member.left);
+    HirOperand rop = hb_op(recv, base_callee->u.member.left->id);
+    rop.mode = hb_call_arg_mode(call, base_callee->u.member.left->id);
     args[at++] = rop;
-    callee_place = hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ms_facts_type(b->facts, callee_expr->id), .ref_id = callee_expr->id, .expr = callee_expr, .a = hb_no_op()},
-                                  ms_facts_type(b->facts, callee_expr->id), callee_expr->pos, callee_expr->id);
-  } else {
+  }
+  if (!static_callee) {
     callee_place = hb_expr(b, callee_expr);
   }
   for (uint32_t i = 0; i < nargs; i++) {
@@ -543,7 +551,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
       }
     }
     const HirPlaceId rhs = hb_expr(b, expr->u.bin.right);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_BINARY, .op = expr->op, .ty = ty,
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_BINARY, .op = expr->op, .ty = ty, .expr = expr,
                                          .a = hb_op(lhs, expr->u.bin.left->id), .b = hb_op(rhs, expr->u.bin.right->id)},
                           ty, expr->pos, expr->id);
   }
@@ -634,6 +642,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const HirBlock else_bb = stmt->u.branch.else_body.len > 0 ? hb_new_block(b) : HIR_NO_BLOCK;
     const HirBlock join_bb = hb_new_block(b);
     hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos,
+                         .expr = (stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable) ? stmt->u.branch.cond : NULL,
                          .target = then_bb, .alt = else_bb != HIR_NO_BLOCK ? else_bb : join_bb,
                          .value = hb_op(cond, stmt->u.branch.binding != NULL ? 0 : stmt->u.branch.cond->id)});
     hb_switch(b, then_bb);

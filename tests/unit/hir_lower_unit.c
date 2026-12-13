@@ -256,5 +256,44 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 6: if-expressions, literal match, Optional == null, enum ==, ctor defaults, native methods, drop hook. */
+  run_hir_lower_case(
+      "enum Color {\n"
+      "  Red\n"
+      "  Green\n"
+      "  Blue\n"
+      "}\n"
+      "type Config {\n"
+      "  tag String = \"def\"\n"
+      "  items List[Int] = []\n"
+      "}\n"
+      "type Boxed {\n"
+      "  name String\n"
+      "}\n"
+      "fn move Boxed.drop() Void {\n"
+      "  _ := self.name.length()\n"
+      "}\n"
+      "fn pick(c Color, s String, n Int?) Int {\n"
+      "  if n == null { return 0 }\n"
+      "  base := if c == Color.Red { 10 } else { 20 }\n"
+      "  bonus := match s {\n"
+      "    \"hi\" => 5\n"
+      "    _ => 1\n"
+      "  }\n"
+      "  return base + bonus\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  cfg := Config()\n"
+      "  b := Boxed(name: cfg.tag.clone())\n"
+      "  var u UInt = 4\n"
+      "  u = u << 1\n"
+      "  small Int32 := 3\n"
+      "  if u == 8 and b.name.starts_with(\"d\") and b.name.ends_with(\"f\") and b.name.contains(\"e\") {\n"
+      "    return pick(Color.Red, \"hi\", 1) + small.to_int()\n"
+      "  }\n"
+      "  return 0\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

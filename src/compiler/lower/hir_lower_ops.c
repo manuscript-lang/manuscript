@@ -43,7 +43,7 @@ static const MsExpr *hl_const_expr(Lower *cx, const MsRef *ref) {
   return decl != NULL && decl->kind == MS_D_CONST ? decl->u.konst.value : NULL;
 }
 
-static bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty) {
+bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty) {
   if (e == NULL) return false;
   if (e->kind == MS_E_NUMBER) return mir_is_scalar(cx->module, dst_ty);
   if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left != NULL && e->u.bin.left->kind == MS_E_NUMBER) {
@@ -54,6 +54,9 @@ static bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty) 
     const MirTyData *d = mir_ty_data(cx->module, dst_ty);
     return dst_ty == MIR_VOID || dst_ty == MIR_PTR || (d != NULL && d->is_opt);
   }
+  if (e->kind == MS_E_LIST && e->u.list.len == 0) {
+    return mir_ty_is_list(cx->module, dst_ty, NULL);
+  }
   if (e->kind == MS_E_TEXT && dst_ty == MIR_STR) {
     for (uint32_t i = 0; i < e->u.text.len; i++) {
       if (e->u.text.ptr[i].expr != NULL) return false;
@@ -61,22 +64,6 @@ static bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty) 
     return true;
   }
   return false;
-}
-
-static const MsExpr *hl_default_expr(Lower *cx, const MsCall *call, uint32_t param_idx) {
-  if (call->callee.kind == MS_REF_FUNCTION) {
-    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_FN && param_idx < decl->u.fn.params.len) {
-      return decl->u.fn.params.ptr[param_idx]->def;
-    }
-  } else if (call->callee.kind == MS_REF_METHOD && param_idx > 0) {
-    const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
-    if (entry != NULL && entry->source != NULL && param_idx - 1 < entry->source->func.params.len) {
-      return entry->source->func.params.ptr[param_idx - 1]->def;
-    }
-  }
-  return NULL;
 }
 
 static bool hl_const_literal_supported(Lower *cx, const MsRef *ref, MirTy dst_ty) {
@@ -129,18 +116,14 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
   return val;
 }
 
-static bool is_len_or_empty_method(const MsCheckProgram *prog, const MsMethodEntry *entry, bool *is_empty_out) {
-  if (entry == NULL || entry->source == NULL) return false;
-  const MsSpan nm = ms_names_span(prog->names, entry->source->func.name);
-  if (ms_span_is_text(nm, "length")) {
-    if (is_empty_out != NULL) *is_empty_out = false;
-    return true;
+static bool hl_is_plain_enum(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d == NULL || d->kind != MK_ALT || d->is_opt) return false;
+  const MirAltDef *ad = &m->alts.ptr[d->id];
+  for (uint32_t i = 0; i < ad->ncases; i++) {
+    if (ad->cases[i].nfields != 0) return false;
   }
-  if (ms_span_is_text(nm, "is_empty")) {
-    if (is_empty_out != NULL) *is_empty_out = true;
-    return true;
-  }
-  return false;
+  return true;
 }
 
 bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
@@ -203,8 +186,18 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   case HRV_BINARY: {
     const MirTy lty = hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty);
     const MirTy rty = hl_place_mty(cx, subst, hfn, rv.b.place, recv_mty);
+    if (rv.op == MS_B_EQ || rv.op == MS_B_NE) {
+      const MirTyData *ld = lty != MIR_NONE ? mir_ty_data(cx->module, lty) : NULL;
+      const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
+      const bool r_null = rv.expr != NULL && rv.expr->kind == MS_E_BINARY && rv.expr->u.bin.right->kind == MS_E_VOID;
+      const bool l_null = rv.expr != NULL && rv.expr->kind == MS_E_BINARY && rv.expr->u.bin.left->kind == MS_E_VOID;
+      if ((r_null && ld != NULL && ld->is_opt) || (l_null && rd != NULL && rd->is_opt)) return true;
+      if (lty == rty && (lty == MIR_PTR || hl_is_plain_enum(cx->module, lty))) return true;
+    }
+    if (rv.op == MS_B_SHL || rv.op == MS_B_SHR || rv.op == MS_B_USHR) {
+      return (lty == MIR_INT || lty == MIR_UINT64) && (rty == MIR_INT || rty == MIR_UINT64);
+    }
     if (lty != rty) return false;
-    if (rv.op == MS_B_SHL || rv.op == MS_B_SHR || rv.op == MS_B_USHR) return lty == MIR_INT;
     const HirBinOp *bo = find_hir_binop((MsBinaryOp)rv.op);
     if (bo == NULL) return false;
     if (hl_ty_is_float(lty)) return bo->compare || bo->fop != 0;
@@ -227,104 +220,6 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   }
 }
 
-typedef enum HlNativeKind { HLN_NONE, HLN_LEN, HLN_EMPTY } HlNativeKind;
-
-static HlNativeKind classify_native_call(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
-                                         const HirTerm *t) {
-  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
-      t->expr->u.call.callee->kind != MS_E_MEMBER || t->nargs != 1) {
-    return HLN_NONE;
-  }
-  const MirTy rty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
-  const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
-  const bool is_seq = (rd != NULL && rd->kind == MK_TYPE && cx->module->type_defs.ptr[rd->id].bytes) ||
-                      mir_ty_is_list(cx->module, rty, NULL);
-  if (rty != MIR_STR && !is_seq) return HLN_NONE;
-  const MsSpan nm = ms_names_span(cx->program->names, t->expr->u.call.callee->u.member.name);
-  if (ms_span_is_text(nm, "length")) return HLN_LEN;
-  if (ms_span_is_text(nm, "is_empty")) return HLN_EMPTY;
-  return HLN_NONE;
-}
-
-static bool hl_is_raw_buf_fn(const Lower *cx, MsSymbolId sym) {
-  if (sym == 0) return false;
-  const MsSpan mod = ms_names_span(cx->program->names, cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].id);
-  return ms_span_is_text(mod, "@std/internal/runtime/buf.ms");
-}
-
-bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
-                       MirTy recv_mty, const HirTerm *t) {
-  if (t->expr == NULL) return false;
-  const MsCall *call = ms_facts_call(facts, t->ast);
-  if (call == NULL) return false;
-  uint32_t written = 0;
-  for (uint32_t i = 0; i < call->arg_count; i++) {
-    if (call->args[i].source == MS_ARG_WRITTEN) {
-      written++;
-      if (!hl_conv_supported(cx, facts, subst, call->args[i].node.node)) return false;
-    } else if (call->args[i].source == MS_ARG_DEFAULT) {
-      const MsExpr *def = hl_default_expr(cx, call, i);
-      const MsTy pty = call->callee_ty != MS_TY_NONE && i < ms_ty_param_count(&cx->program->types, call->callee_ty)
-                           ? ms_ty_params(&cx->program->types, call->callee_ty)[i].ty
-                           : MS_TY_NONE;
-      const MirTy mty = pty != MS_TY_NONE ? lower_type(cx, subst, pty) : MIR_NONE;
-      if (mty == MIR_NONE || !hl_literal_expr_supported(cx, def, mty)) return false;
-    } else {
-      return false;
-    }
-  }
-  if (written != t->nargs) return false;
-  if (!hl_conv_supported(cx, facts, subst, t->ast)) return false;
-  if (call->callee.kind == MS_REF_CASE) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    return d != NULL && d->kind == MK_ALT && call->arg_count == t->nargs;
-  }
-  if (call->constructor) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    return d != NULL && d->kind == MK_TYPE && !cx->module->type_defs.ptr[d->id].c_union &&
-           cx->module->type_defs.ptr[d->id].nfields == call->arg_count && call->arg_count == t->nargs;
-  }
-  if (call->callee.kind == MS_REF_FUNCTION) {
-    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    if (sym == 0) return false;
-    const MsDecl *decl = cx->program->symbols.ptr[sym].decl;
-    if (decl == NULL || decl->kind != MS_D_FN || decl->u.fn.external) return false;
-    if (decl->u.fn.deferred) {
-      if (!hl_is_raw_buf_fn(cx, sym) || call->type_arg_count != 1 || call->arg_count != t->nargs) return false;
-      const MsSpan nm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
-      return (ms_span_is_text(nm, "buf_elem_size") && t->nargs == 0) ||
-             ((ms_span_is_text(nm, "buf_slot_at") || ms_span_is_text(nm, "buf_view_at")) && t->nargs == 3) ||
-             ((ms_span_is_text(nm, "buf_take_slot") || ms_span_is_text(nm, "buf_slot_hash") ||
-               ms_span_is_text(nm, "buf_clone_val")) &&
-              t->nargs == 1) ||
-             (ms_span_is_text(nm, "buf_put_slot") && t->nargs == 2);
-    }
-    return decl->u.fn.body.len > 0;
-  }
-  if (call->callee.kind == MS_REF_NATIVE) {
-    return call->arg_count == t->nargs && classify_native_call(cx, subst, hfn, recv_mty, t) != HLN_NONE;
-  }
-  if (call->callee.kind == MS_REF_METHOD && t->nargs >= 1) {
-    const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
-    if (entry == NULL || entry->source == NULL) return false;
-    const MirTy rty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
-    const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
-    const bool is_seq = (rd != NULL && rd->kind == MK_TYPE && cx->module->type_defs.ptr[rd->id].bytes) ||
-                        mir_ty_is_list(cx->module, rty, NULL);
-    if (entry->source->func.external) {
-      if (!entry->source->mutating && t->nargs == 1 && call->arg_count == 1 &&
-          is_len_or_empty_method(cx->program, entry, NULL) && (rty == MIR_STR || is_seq)) {
-        return true;
-      }
-      return false;
-    }
-    return !entry->source->func.deferred && entry->source->func.body.len > 0;
-  }
-  return false;
-}
-
 static bool hl_opt_arm_case(const MsCheckProgram *prog, const MsArm *arm, uint32_t *out) {
   if (arm->bare) { *out = 1u; return true; }
   const MsExpr *p = arm->path;
@@ -340,17 +235,23 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   if (t->expr == NULL || t->expr->kind != MS_E_MATCH || t->narms == 0) return false;
   const MirTy sty = hl_place_mty(cx, subst, hfn, t->value.place, recv_mty);
   const MirTyData *d = sty != MIR_NONE ? mir_ty_data(cx->module, sty) : NULL;
-  if (d == NULL || d->kind != MK_ALT) return false;
+  if (d == NULL) return false;
+  const bool is_alt = d->kind == MK_ALT;
+  const bool is_lit = hl_ty_is_int_or_bool(cx->module, sty) || sty == MIR_STR;
+  if (!is_alt && !is_lit) return false;
   for (uint32_t i = 0; i < t->narms; i++) {
     const MsArm *arm = t->expr->u.match.arms.ptr[i];
-    if (arm->from_if) return false;
     if (arm->path != NULL || arm->bare) {
-      if (d->is_opt) {
-        uint32_t k = 0;
-        if (!hl_opt_arm_case(cx->program, arm, &k)) return false;
+      if (is_alt) {
+        if (d->is_opt) {
+          uint32_t k = 0;
+          if (!hl_opt_arm_case(cx->program, arm, &k)) return false;
+        } else {
+          const MsRef *ref = ms_facts_ref(facts, arm->id);
+          if (ref == NULL || ref->kind != MS_REF_CASE) return false;
+        }
       } else {
-        const MsRef *ref = ms_facts_ref(facts, arm->id);
-        if (ref == NULL || ref->kind != MS_REF_CASE) return false;
+        if (arm->bare || !hl_literal_expr_supported(cx, arm->path, sty)) return false;
       }
     } else if (i + 1 != t->narms) {
       return false;
@@ -457,7 +358,7 @@ static MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
   return res;
 }
 
-static MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty) {
+MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty) {
   if (e->kind == MS_E_NUMBER) return hl_emit_number(hl, e, dst_ty, false);
   if (e->kind == MS_E_UNARY) return hl_emit_number(hl, e->u.bin.left, dst_ty, true);
   if (e->kind == MS_E_BOOL) return mir_b_bconst(hl->b, e->u.flag);
@@ -465,6 +366,16 @@ static MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst
     if (dst_ty == MIR_VOID) return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
     if (dst_ty == MIR_PTR) return mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_PTR);
     return mir_b_opt_none(hl->b, dst_ty);
+  }
+  if (e->kind == MS_E_LIST && e->u.list.len == 0) {
+    const uint32_t lid = mir_ty_data(hl->cx->module, dst_ty)->id;
+    const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
+    const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
+    const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
+    const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64);
+    const MirValue bf[3] = {mir_b_opt_none(hl->b, bdef->fields[0].ty), z, z};
+    const MirValue buf = mir_b_emit(hl->b, MOP_TypeNew, bf, 3, mir_imm_type(bid), buf_ty);
+    return mir_b_emit(hl->b, MOP_TypeNew, &buf, 1, mir_imm_type(lid), dst_ty);
   }
   return hl_emit_text(hl, e);
 }
@@ -558,27 +469,60 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     break;
   }
   case HRV_BINARY: {
-    MirTy lty = MIR_VOID;
+    MirTy lty = MIR_VOID, rty = MIR_VOID;
     const MirValue lhs = hl_load_operand(hl, rv->a, false, &lty);
-    const MirValue rhs = hl_load_operand(hl, rv->b, false, NULL);
+    const MirValue rhs = hl_load_operand(hl, rv->b, false, &rty);
+    if (rv->op == MS_B_EQ || rv->op == MS_B_NE) {
+      const bool r_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && rv->expr->u.bin.right->kind == MS_E_VOID;
+      const bool l_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && rv->expr->u.bin.left->kind == MS_E_VOID;
+      if (r_null && mir_ty_data(hl->cx->module, lty)->is_opt) {
+        const MirValue some = mir_b_opt_is_some(hl->b, lhs);
+        out = rv->op == MS_B_NE ? some : mir_b_emit1(hl->b, MOP_Not, some, mir_imm_none(), MIR_BOOL);
+        break;
+      }
+      if (l_null && mir_ty_data(hl->cx->module, rty)->is_opt) {
+        const MirValue some = mir_b_opt_is_some(hl->b, rhs);
+        out = rv->op == MS_B_NE ? some : mir_b_emit1(hl->b, MOP_Not, some, mir_imm_none(), MIR_BOOL);
+        break;
+      }
+      if (lty == MIR_PTR) {
+        out = mir_b_emit2(hl->b, MOP_ICmp, lhs, rhs, mir_imm_cc(rv->op == MS_B_EQ ? MCC_EQ : MCC_NE), MIR_BOOL);
+        break;
+      }
+      if (hl_is_plain_enum(hl->cx->module, lty)) {
+        out = mir_b_icmp(hl->b, rv->op == MS_B_EQ ? MCC_EQ : MCC_NE, mir_b_alt_tag(hl->b, lhs),
+                         mir_b_alt_tag(hl->b, rhs));
+        break;
+      }
+    }
     if (rv->op == MS_B_SHL || rv->op == MS_B_SHR || rv->op == MS_B_USHR) {
-      const MirBlock ok_bb = lower_branch_fail(hl->b, mir_b_icmp(hl->b, MCC_LT, rhs, mir_b_iconst(hl->b, 0)), true, true);
-      const MirTy itys[1] = {MIR_INT};
-      const MirValue txt = hl_call_join(hl, "msrt_int_to_string", itys, 1, &rhs, MR_NONE);
-      const MirTy stys[2] = {MIR_STR, MIR_STR};
-      const MirValue sargs[2] = {mir_b_str_cstr(hl->b, "shift count must not be negative, found "), txt};
-      const MirValue msg = hl_call_join(hl, "msrt_string_concat", stys, 2, sargs, MR_STRING_CONCAT);
-      (void)mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_panic"), stys, 1, MIR_VOID, false,
-                                                MR_POSTS_FAULT),
-                          &msg, 1);
-      lower_ret_undef(hl->b, false);
-      mir_b_switch_to(hl->b, ok_bb);
-      const MirValue past = mir_b_icmp(hl->b, MCC_GT, rhs, mir_b_iconst(hl->b, 63));
-      if (rv->op == MS_B_SHR) {
-        out = mir_b_shift(hl->b, MSH_SSHR, lhs, mir_b_select(hl->b, past, mir_b_iconst(hl->b, 63), rhs));
+      const MirValue cnt = rty == MIR_INT ? rhs : mir_b_emit1(hl->b, MOP_Conv, rhs, mir_imm_none(), MIR_INT);
+      if (rty == MIR_INT) {
+        const MirBlock ok_bb = lower_branch_fail(hl->b, mir_b_icmp(hl->b, MCC_LT, cnt, mir_b_iconst(hl->b, 0)), true, true);
+        const MirTy itys[1] = {MIR_INT};
+        const MirValue txt = hl_call_join(hl, "msrt_int_to_string", itys, 1, &cnt, MR_NONE);
+        const MirTy stys[2] = {MIR_STR, MIR_STR};
+        const MirValue sargs[2] = {mir_b_str_cstr(hl->b, "shift count must not be negative, found "), txt};
+        const MirValue msg = hl_call_join(hl, "msrt_string_concat", stys, 2, sargs, MR_STRING_CONCAT);
+        (void)mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_panic"), stys, 1, MIR_VOID, false,
+                                                  MR_POSTS_FAULT),
+                            &msg, 1);
+        lower_ret_undef(hl->b, false);
+        mir_b_switch_to(hl->b, ok_bb);
+      }
+      const MirValue past = rty == MIR_UINT64
+                                ? mir_b_emit2(hl->b, MOP_ICmp, rhs,
+                                              mir_b_emit0(hl->b, MOP_Const, mir_imm_int(63), MIR_UINT64),
+                                              mir_imm_cc(MCC_UGT), MIR_BOOL)
+                                : mir_b_icmp(hl->b, MCC_GT, cnt, mir_b_iconst(hl->b, 63));
+      const MirValue sh_amt = lty == rty ? rhs : mir_b_emit1(hl->b, MOP_Conv, rhs, mir_imm_none(), lty);
+      if (rv->op == MS_B_SHR && lty == MIR_INT) {
+        out = mir_b_shift(hl->b, MSH_SSHR, lhs, mir_b_select(hl->b, past, mir_b_iconst(hl->b, 63), sh_amt));
       } else {
         const MirShift sh = rv->op == MS_B_SHL ? MSH_SHL : MSH_USHR;
-        out = mir_b_select(hl->b, past, mir_b_iconst(hl->b, 0), mir_b_shift(hl->b, sh, lhs, rhs));
+        const MirValue zero = lty == MIR_INT ? mir_b_iconst(hl->b, 0)
+                                             : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), lty);
+        out = mir_b_select(hl->b, past, zero, mir_b_shift(hl->b, sh, lhs, sh_amt));
       }
       break;
     }
@@ -634,205 +578,16 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   return hl_apply_conv(hl, ast, out, true);
 }
 
-static HirOperand hl_call_arg_op(const HirTerm *t, const MsCall *call, uint32_t param_idx) {
-  const MsNode target = call->args[param_idx].node.node;
-  for (uint32_t j = 0; j < t->nargs; j++) {
-    if (t->args[j].ast == target) return t->args[j];
-  }
-  return t->args[param_idx < t->nargs ? param_idx : 0];
-}
-
-static void hl_emit_len_or_empty(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty, bool is_empty) {
-  MirTy rty = MIR_VOID;
-  const MirValue recv = hl_load_operand(hl, t->args[0], false, &rty);
-  MirValue len = MIR_NONE;
-  if (rty == MIR_STR) {
-    len = mir_b_emit1(hl->b, MOP_StrBytes, recv, mir_imm_none(), MIR_INT);
-  } else {
-    const MirTyData *d = mir_ty_data(hl->cx->module, rty);
-    const MirValue buf = mir_b_type_get(hl->b, recv, d->id, 0, hl->cx->module->type_defs.ptr[d->id].fields[0].ty);
-    const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
-    const MirValue raw = mir_b_type_get(hl->b, buf, bd->id, 1, hl->cx->module->type_defs.ptr[bd->id].fields[1].ty);
-    len = mir_b_ty(hl->b, raw) == MIR_INT ? raw : mir_b_emit1(hl->b, MOP_Conv, raw, mir_imm_none(), MIR_INT);
-  }
-  const MirValue res = is_empty ? mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0))
-                                : (dst_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), dst_ty));
-  hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, res, true));
-}
-
-static void hl_emit_unwind_check(HirLowerCtx *hl) {
-  if (hl->cx->unwinding == MIR_NONE) {
-    hl->cx->unwinding = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
-  }
-  const MirBlock unwind = mir_b_new_block(hl->b);
-  const MirBlock cont = mir_b_new_block(hl->b);
-  mir_b_cond(hl->b, mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0), unwind, cont);
-  mir_b_seal_block(hl->b, unwind);
-  mir_b_seal_block(hl->b, cont);
-  mir_b_switch_to(hl->b, unwind);
-  lower_ret_undef(hl->b, false);
-  mir_b_switch_to(hl->b, cont);
-}
-
-static MirValue hl_as_int(HirLowerCtx *hl, MirValue v) {
-  return mir_b_ty(hl->b, v) == MIR_INT ? v : mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), MIR_INT);
-}
-
-static MirValue hl_buf_checked_slot(HirLowerCtx *hl, MirValue base_opt, MirValue bound, MirValue idx, MirTy elem) {
-  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, hl_as_int(hl, idx), hl_as_int(hl, bound), mir_imm_none(), MIR_INT);
-  hl_emit_unwind_check(hl);
-  const MirValue base = mir_b_ty(hl->b, base_opt) == MIR_PTR ? base_opt : mir_b_opt_get(hl->b, base_opt, MIR_PTR);
-  MirLayouts l;
-  mir_layouts_init(&l, hl->cx->module);
-  const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size;
-  mir_layouts_free(&l);
-  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, bytes)),
-                     mir_imm_none(), MIR_PTR);
-}
-
-static void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
-  const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
-  const MirTy elem = lower_type(hl->cx, hl->subst, call->type_args[0]);
-  MirValue a[3] = {MIR_NONE, MIR_NONE, MIR_NONE};
-  const bool put = ms_span_is_text(nm, "buf_put_slot");
-  for (uint32_t i = 0; i < t->nargs; i++) {
-    const HirOperand op = hl_call_arg_op(t, call, i);
-    const bool owned = put && i == 1;
-    a[i] = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, owned, NULL), owned);
-  }
-  MirValue res = MIR_NONE;
-  if (ms_span_is_text(nm, "buf_elem_size")) {
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const int64_t bytes = (int64_t)mir_type_mem(&l, elem).size;
-    mir_layouts_free(&l);
-    res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
-  } else if (ms_span_is_text(nm, "buf_slot_at")) {
-    res = hl_buf_checked_slot(hl, a[0], a[1], a[2], elem);
-  } else if (ms_span_is_text(nm, "buf_view_at")) {
-    res = mir_b_load(hl->b, hl_buf_checked_slot(hl, a[0], a[1], a[2], elem), elem);
-    if (mir_needs_drop(hl->cx->module, elem)) res = mir_b_clone(hl->b, res, elem);
-  } else if (ms_span_is_text(nm, "buf_take_slot")) {
-    res = mir_b_take(hl->b, a[0], elem);
-  } else if (put) {
-    mir_b_store_or_put(hl->b, a[0], a[1], mir_needs_drop(hl->cx->module, elem));
-    return;
-  } else if (ms_span_is_text(nm, "buf_slot_hash")) {
-    res = mir_b_load(hl->b, a[0], MIR_UINT64);
-  } else if (ms_span_is_text(nm, "buf_clone_val")) {
-    res = mir_needs_drop(hl->cx->module, elem) ? mir_b_clone(hl->b, a[0], elem) : a[0];
-  }
-  if (dst_ty != MIR_VOID && res != MIR_NONE) hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, res, true));
-}
-
-bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t) {
-  const MsCall *call = ms_facts_call(hl->facts, t->ast);
-  const MirTy dst_ty = hl_place_mty(hl->cx, hl->subst, hl->hfn, t->dst, hl->receiver_mty);
-  const uint32_t total = call->arg_count;
-  MirValue stack_args[16];
-  MirValue *args = total <= 16 ? stack_args : ms_alloc(total * sizeof *args);
-  if (call->callee.kind == MS_REF_CASE) {
-    for (uint32_t i = 0; i < total; i++) {
-      const HirOperand op = hl_call_arg_op(t, call, i);
-      args[i] = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, true, NULL), true);
-    }
-    const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
-    const MirValue made = mir_b_emit(hl->b, MOP_AltNew, args, total, mir_imm_case(d->id, call->callee.index), dst_ty);
-    hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, made, true));
-    if (args != stack_args) ms_free(args);
-    return true;
-  }
-  if (call->constructor) {
-    for (uint32_t i = 0; i < total; i++) {
-      const HirOperand op = hl_call_arg_op(t, call, i);
-      args[i] = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, true, NULL), true);
-    }
-    const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
-    const MirValue made = mir_b_emit(hl->b, MOP_TypeNew, args, total, mir_imm_type(d->id), dst_ty);
-    hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, made, true));
-    if (args != stack_args) ms_free(args);
-    return true;
-  }
-  if (call->callee.kind == MS_REF_NATIVE) {
-    const HlNativeKind nk = classify_native_call(hl->cx, hl->subst, hl->hfn, hl->receiver_mty, t);
-    hl_emit_len_or_empty(hl, t, dst_ty, nk == HLN_EMPTY);
-    if (args != stack_args) ms_free(args);
-    return true;
-  }
-  uint32_t callee = MIR_NONE;
-  bool mutating_recv = false;
-  if (call->callee.kind == MS_REF_METHOD) {
-    const MsMethodEntry *entry = ms_check_method_at(hl->cx->program, call->callee.decl.module, call->callee.decl.node);
-    mutating_recv = entry->source->mutating;
-    bool is_empty = false;
-    if (entry->source->func.external && is_len_or_empty_method(hl->cx->program, entry, &is_empty)) {
-      hl_emit_len_or_empty(hl, t, dst_ty, is_empty);
-      if (args != stack_args) ms_free(args);
-      return true;
-    }
-    const MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
-    const MsTy recv_ms = ms_ty_subst(&hl->cx->program->types, raw_recv, hl->subst->vars, hl->subst->args, hl->subst->count);
-    const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);
-    callee = lower_method_function(hl->cx, entry, recv_ms, call->type_args, call->type_arg_count, inst_ty, false);
-  } else {
-    const MsSymbolId sym = fn_symbol_at(hl->cx, call->callee.decl);
-    const MsDecl *decl = sym != 0 ? hl->cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_FN && decl->u.fn.deferred && hl_is_raw_buf_fn(hl->cx, sym)) {
-      hl_emit_raw_buf(hl, t, call, sym, dst_ty);
-      if (args != stack_args) ms_free(args);
-      return true;
-    }
-    const LowerTarget target = lower_symbol_target(hl->cx, sym);
-    callee = lower_instance(hl->cx, &target, call->type_args, call->type_arg_count, hl->subst);
-  }
-  if (callee == MIR_NONE) {
-    if (args != stack_args) ms_free(args);
-    return false;
-  }
-  const MirFunc *cf = &hl->cx->module->funcs.ptr[callee];
-  if (cf->nparams != total) {
-    if (args != stack_args) ms_free(args);
-    return false;
-  }
-  for (uint32_t i = 0; i < total; i++) {
-    if (call->args[i].source == MS_ARG_DEFAULT) {
-      args[i] = hl_emit_literal_expr(hl, hl_default_expr(hl->cx, call, i), cf->params[i].ty);
-      continue;
-    }
-    const HirOperand op = hl_call_arg_op(t, call, i);
-    const bool is_var = (call->args[i].flags & MS_PARAM_VAR) != 0 || (i == 0 && mutating_recv);
-    if (is_var) {
-      if (op.place >= hl->hfn->places.len || hl->slots[hl->hfn->places.ptr[op.place].root] == MIR_NONE) {
-        if (args != stack_args) ms_free(args);
-        return false;
-      }
-      args[i] = hl_place_addr(hl, op.place, NULL);
-      continue;
-    }
-    const bool want_owned = cf->params[i].mode == MM_MOVE;
-    MirTy arg_ty = MIR_VOID;
-    const MirValue raw = hl_load_operand(hl, op, want_owned, &arg_ty);
-    const MirValue val = hl_apply_conv(hl, op.ast, raw, want_owned);
-    if (cf->params[i].ty == MIR_PTR && mir_b_ty(hl->b, val) != MIR_PTR) {
-      if (args != stack_args) ms_free(args);
-      return false;
-    }
-    args[i] = val;
-  }
-  const MirValue res = mir_b_call(hl->b, callee, args, total);
-  hl_emit_unwind_check(hl);
-  if (dst_ty != MIR_VOID) hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, res, true));
-  if (args != stack_args) ms_free(args);
-  return true;
-}
-
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   MirTy sty = MIR_VOID;
   const MirValue scrut = hl_load_operand(hl, t->value, false, &sty);
-  const bool is_opt = mir_ty_data(hl->cx->module, sty)->is_opt;
-  const MirValue tag = is_opt ? mir_b_select(hl->b, mir_b_opt_is_some(hl->b, scrut), mir_b_iconst(hl->b, 1),
-                                             mir_b_iconst(hl->b, 0))
-                              : mir_b_alt_tag(hl->b, scrut);
+  const MirTyData *sd = mir_ty_data(hl->cx->module, sty);
+  const bool is_alt = sd->kind == MK_ALT;
+  const bool is_opt = is_alt && sd->is_opt;
+  const MirValue tag = is_alt ? (is_opt ? mir_b_select(hl->b, mir_b_opt_is_some(hl->b, scrut), mir_b_iconst(hl->b, 1),
+                                                       mir_b_iconst(hl->b, 0))
+                                        : mir_b_alt_tag(hl->b, scrut))
+                              : scrut;
   for (uint32_t i = 0; i < t->narms; i++) {
     const MsArm *arm = t->expr->u.match.arms.ptr[i];
     const MirBlock hit = hl->mblocks[t->arms[i].target];
@@ -840,11 +595,24 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
       mir_b_jmp(hl->b, hit);
       return true;
     }
-    uint32_t kase = 0;
-    if (is_opt) (void)hl_opt_arm_case(hl->cx->program, arm, &kase);
-    else kase = ms_facts_ref(hl->facts, arm->id)->index;
+    MirValue eq = MIR_NONE;
+    if (is_alt) {
+      uint32_t kase = 0;
+      if (is_opt) (void)hl_opt_arm_case(hl->cx->program, arm, &kase);
+      else kase = ms_facts_ref(hl->facts, arm->id)->index;
+      eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
+    } else if (sty == MIR_STR) {
+      static const MirParam str2[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
+      const MirValue lit = hl_emit_literal_expr(hl, arm->path, MIR_STR);
+      const MirValue a[2] = {scrut, lit};
+      eq = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_eq", str2, 2, MIR_BOOL, false), a, 2);
+    } else if (sty == MIR_BOOL && arm->path->kind == MS_E_BOOL) {
+      eq = arm->path->u.flag ? scrut : mir_b_emit1(hl->b, MOP_Not, scrut, mir_imm_none(), MIR_BOOL);
+    } else {
+      const MirValue lit = hl_emit_literal_expr(hl, arm->path, sty);
+      eq = mir_b_emit2(hl->b, MOP_ICmp, scrut, lit, mir_imm_cc(MCC_EQ), MIR_BOOL);
+    }
     const MirBlock next = mir_b_new_block(hl->b);
-    const MirValue eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
     mir_b_cond(hl->b, eq, hit, next);
     mir_b_seal_block(hl->b, next);
     mir_b_switch_to(hl->b, next);
