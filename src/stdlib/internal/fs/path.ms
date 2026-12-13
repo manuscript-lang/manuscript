@@ -6,6 +6,7 @@ import (
 	decode_first from "@std/data/utf8.ms",
 	FileInfo from "@std/os/fs.ms",
 
+	kind_words from "@std/internal/abi/status.ms",
 	memcmp from "@std/internal/c/memory.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/env.ms",
@@ -20,26 +21,11 @@ enum PrefixKind {
 	Other
 }
 
-// The words that lead a filesystem error's message, by error kind.
-FS_ERROR_WORDS Map[String, String] := {
-	"EINVAL": "invalid input", "ERANGE": "value out of range",
-	"EOVERFLOW": "limit exceeded", "EBADMSG": "invalid data",
-	"ENOENT": "file or directory not found", "EEXIST": "already exists",
-	"ENOTEMPTY": "directory not empty", "EACCES": "permission denied",
-	"ENOTSUP": "operation not supported", "EBADF": "resource is closed",
-	"EAGAIN": "service unavailable", "ETIMEDOUT": "operation timed out",
-	"ENOTTY": "not a terminal", "EBUSY": "resource is busy",
-	"ENAMETOOLONG": "file name too long", "ELOOP": "too many symbolic links",
-	"ENOSPC": "no space left on device", "EROFS": "read-only file system",
-	"EXDEV": "cross-device link", "EMFILE": "too many open files",
-	"EAUTH": "authentication failed"
-}
-
 export fn wrap_fs_error(cause &Error, detail &String) Error {
 	kind := cause.kind.clone() or ""
 	if kind == "EIO" or kind.is_empty() or detail.is_empty() { return cause.clone() }
 
-	words := FS_ERROR_WORDS.get(kind)
+	words := kind_words(kind)
 	if words == null { return cause.clone() }
 
 	return Error(f"{words}: {detail}", kind: kind)
