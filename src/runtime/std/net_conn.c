@@ -569,10 +569,10 @@ uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, MsObj **out
     last = unix_address(target, &addr, &len) ? connect_to((struct sockaddr *)(void *)&addr, len, deadline, &c)
                                              : UV_ENAMETOOLONG;
   } else {
-    char *host = ms_cstr_from_span(target);
+    MsStackCStr host;
     MsList found = {0};
-    last = ms_net_resolve(host, AF_UNSPEC, (uint16_t)port, deadline, &found);
-    ms_free(host);
+    last = ms_net_resolve(ms_stack_cstr_init(&host, target), AF_UNSPEC, (uint16_t)port, deadline, &found);
+    ms_stack_cstr_free(&host);
     const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
     for (size_t i = 0; last == 0 && c == NULL && i < found.len; i++) {
       const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];

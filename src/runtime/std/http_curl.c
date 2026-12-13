@@ -530,7 +530,9 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
                            const MsBytes *body_b, bool send_body, bool has_dl, uint64_t dl) {
   const MsCurlClient *cl = t->client;
   CURL *e = t->easy;
-  char *url = ms_cstr_from_span(ms_string_span(url_s)), *method = ms_cstr_from_span(ms_string_span(method_s));
+  MsStackCStr url_buf, method_buf;
+  const char *url = ms_stack_cstr_init(&url_buf, ms_string_span(url_s));
+  const char *method = ms_stack_cstr_init(&method_buf, ms_string_span(method_s));
   curl_easy_setopt(e, CURLOPT_URL, url);
   curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(e, CURLOPT_PATH_AS_IS, 1L);
@@ -584,13 +586,13 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
     curl_easy_setopt(e, CURLOPT_CUSTOMREQUEST, method);
   const MsString *lines = (const MsString *)(const void *)hdrs->ptr;
   for (size_t i = 0; i < hdrs->len; i++) {
-    char *line = ms_cstr_from_span(ms_string_span(&lines[i]));
-    t->request_fields = curl_slist_append(t->request_fields, line);
-    ms_free(line);
+    MsStackCStr line;
+    t->request_fields = curl_slist_append(t->request_fields, ms_stack_cstr_init(&line, ms_string_span(&lines[i])));
+    ms_stack_cstr_free(&line);
   }
   curl_easy_setopt(e, CURLOPT_HTTPHEADER, t->request_fields);
-  ms_free(url);
-  ms_free(method);
+  ms_stack_cstr_free(&url_buf);
+  ms_stack_cstr_free(&method_buf);
 }
 uint8_t msstd_curl_transfer_start(const MsObj *c, const MsString *method, const MsString *url, const MsString *host,
                                   const MsList *hdrs, const MsBytes *body, uint8_t send_body, uint8_t has_dl,
