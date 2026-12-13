@@ -34,9 +34,9 @@ export fn main() Int {
 // expect-error: MS2001 9:13 unknown binding args; add: import args from "@std/os/process.ms"
 // expect-fix: 1:1-1:1 "import args from \"@std/os/process.ms\"\n"
 // expect-error: MS2001 12:26 unknown or ambiguous member write_bytes on WriteStream[String]; available: close, end, flush, sink, write
-// expect-error: MS3004 18:28 unknown argument data; parameters of write: value
 // expect-error: MS3003 18:22 missing argument value: String in call to write; add 'value: <String>'
-// expect-error: MS3004 19:28 unknown argument data; parameters of write: value
+// expect-error: MS3004 18:28 unknown argument data; parameters of write: value
 // expect-error: MS3003 19:22 missing argument value: String in call to write; add 'value: <String>'
-// expect-error: MS3004 23:32 unknown argument data; parameters of write: value
+// expect-error: MS3004 19:28 unknown argument data; parameters of write: value
 // expect-error: MS3003 23:26 missing argument value: String in call to write; add 'value: <String>'
+// expect-error: MS3004 23:32 unknown argument data; parameters of write: value

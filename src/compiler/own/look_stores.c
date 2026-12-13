@@ -824,6 +824,19 @@ MS_LIST_DEFINE(PlainList, plain_list, Plain)
 
 typedef struct Unused { MsCheckProgram *program; uint32_t module; CandidateList candidates; OffsetMap by_offset; FeedList feeds; PlainList plains; } Unused;
 
+static bool is_case_name(const MsCheckProgram *program, MsName name) {
+  for (size_t m = 0; m < program->modules.len; m++) {
+    const MsModule *tree = program->modules.ptr[m].tree;
+    for (uint32_t i = 0; i < tree->ndecls; i++) {
+      const MsDecl *d = tree->decls[i];
+      for (uint32_t at = 0; d->kind == MS_D_ENUM && at < d->u.enumeration.cases.len; at++) {
+        if (d->u.enumeration.cases.ptr[at]->name == name) return true;
+      }
+    }
+  }
+  return false;
+}
+
 static void un_declared(void *ctx, const MsBinding *b, const MsBindingList *scope) {
   (void)scope;
   Unused *pass = ctx;
@@ -834,7 +847,7 @@ static void un_declared(void *ctx, const MsBinding *b, const MsBindingList *scop
                       (b->origin == MS_BIND_LOCAL && b->node != 0 && ms_check_holds_resource(pass->program, ms_facts_type(facts, b->node))) || (b->origin == MS_BIND_NARROWED && b->mutable_) ||
                       (b->origin == MS_BIND_PAYLOAD &&
                        (ms_scope_has(&pass->program->modules.ptr[pass->module].scope, b->name) ||
-                        ms_check_is_case_name(pass->program, b->name)));
+                        ms_facts_type(facts, b->node) == MS_TY_NONE || is_case_name(pass->program, b->name)));
   if (b->origin == MS_BIND_OTHER || exempt) return;
   offset_map_put(&pass->by_offset, b->decl.offset, (uint32_t)pass->candidates.len);
   candidate_list_push(&pass->candidates, (Candidate){.name = b->name, .pos = b->decl});

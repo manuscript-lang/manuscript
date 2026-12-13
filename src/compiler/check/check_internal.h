@@ -80,10 +80,7 @@ const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsMod
 void ms_check_lazy_std_free(MsCheckProgram *program);
 
 /* ---- scope_walk.c ---- */
-void ms_check_fallthrough(MsCheckProgram *program, uint32_t module, const MsDecl *decl);
-void ms_check_mutation(MsCheckProgram *program, uint32_t module, MsSpan source);
-void ms_check_returns(MsCheckProgram *program, uint32_t module);
-void ms_check_shadowing(MsCheckProgram *program, uint32_t module);
+void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result);
 
 /* ---- imports.c ---- */
 bool ms_std_exporter(MsCheckProgram *program, MsSpan name, bool types_only, MsStrBuild *out);

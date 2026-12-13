@@ -8,3 +8,5 @@ fn caller() Void {
 	}
 }
 // expect-error: MS2001 5:11 unknown binding operation; declare it with 'operation := ...' before use, define 'fn operation(...) T { ... }', or import it from a module
+// expect-error: MS2001 6:22 unknown binding operation; declare it with 'operation := ...' before use, define 'fn operation(...) T { ... }', or import it from a module
+// expect-error: MS2001 7:25 unknown binding operation; declare it with 'operation := ...' before use, define 'fn operation(...) T { ... }', or import it from a module

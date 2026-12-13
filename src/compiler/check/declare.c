@@ -83,7 +83,6 @@ uint32_t *ms_name_index_slot(MsNameIndex *index, MsName name) {
 
 void ms_check_program_free(MsCheckProgram *program) {
   ms_free(program->spare_names.at);
-  ms_free(program->case_names.at);
   for (size_t i = 0; i < program->modules.len; i++) {
     ms_scope_free(&program->modules.ptr[i].scope);
     ms_scope_free(&program->modules.ptr[i].imports);
@@ -106,7 +105,6 @@ void ms_check_program_free(MsCheckProgram *program) {
   ms_local_record_list_free(&program->bindings);
   ms_type_ref_record_list_free(&program->type_refs);
   ms_pending_bound_list_free(&program->pending_bounds);
-  ms_check_diag_list_free(&program->deferred);
   ms_check_diag_list_free(&program->ownership);
   ms_pending_default_list_free(&program->pending_defaults);
   ms_check_lazy_std_free(program);
@@ -164,29 +162,6 @@ void ms_check_reportf_(MsCheckProgram *program, uint32_t module, MsPos pos, MsCh
   MsStrBuild text = ms_strbuild_new();
   va_list ap; va_start(ap, fmt); ms_check_appendf_va(program, &text, NULL, fmt, &ap); va_end(ap);
   ms_check_report(program, module, pos, phase, ms_strbuild_finish(&text));
-}
-
-void ms_check_defer(MsCheckProgram *program, size_t from) {
-  for (size_t i = from; i < program->diagnostics.len; i++) ms_check_diag_list_push(&program->deferred, program->diagnostics.ptr[i]);
-  program->diagnostics.len = from;
-}
-
-bool ms_check_release(MsCheckProgram *program, uint32_t module, uint32_t offset, MsSpan prefix) {
-  for (size_t i = 0; i < program->deferred.len; i++) {
-    MsCheckDiag *d = &program->deferred.ptr[i];
-    if (d->module != module || d->pos.offset != offset || !ms_span_starts_with(ms_string_span(&d->message), prefix)) continue;
-    MsCheckDiag rel = *d;
-    rel.stage = MS_STAGE_WALK;
-    ms_check_diag_list_push(&program->diagnostics, rel);
-    *d = program->deferred.ptr[--program->deferred.len];
-    return true;
-  }
-  return false;
-}
-
-void ms_check_release_rest(MsCheckProgram *program) {
-  for (size_t i = 0; i < program->deferred.len; i++) ms_check_diag_list_push(&program->diagnostics, program->deferred.ptr[i]);
-  program->deferred.len = 0;
 }
 
 void ms_check_attach_end(MsCheckProgram *program, MsPos end) {

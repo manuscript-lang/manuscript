@@ -21,11 +21,9 @@ typedef struct MsBinding {
   MsName name;
   MsPos decl;
   bool mutable_;
-  bool invalid; /* its type is known to be wrong */
   MsBindingOrigin origin;
   MsBindingKind kind;
   MsNode node; /* the name pattern's node, for its type in the facts; 0 for a parameter */
-  uint32_t anchor; /* where the walk reaches it, when that is later than its position (an `if` binding: after the condition); else 0 */
   uint32_t depth; /* how many blocks, loops, arms and lambdas enclose it inside its function: 0 for parameters */
   uint32_t shadowed; /* set by the list: the position + 1 of the earlier binding of this name, 0 for none */
 } MsBinding;
@@ -45,30 +43,18 @@ void ms_binding_list_free(MsBindingList *list);
 typedef struct MsScopeSite {
   const MsDecl *impl;
   const MsDecl *decl; /* the declaration being walked */
-  bool in_constant;  /* inside the value of a module constant */
-  bool in_constant_call; /* ... and inside a call or lambda there, which the constant rules reject as a whole */
-  bool type_reading; /* the name is the value reading of a bracket entry that may be a type */
   const MsExpr *lambda; /* the innermost lambda holding the node, or NULL */
   size_t lambda_scope;  /* the bindings before this index of the scope are captured by that lambda */
 } MsScopeSite;
 
 typedef struct MsScopeVisitor {
   void *context;
-  /* Whether a parameter's written type is known to be wrong, so a match on it has no meaningful arms; may be
-   * NULL. */
-  bool (*invalid_param)(void *context, const MsParam *param);
-  /* Whether the lone lowercase name of a match arm may name a variant of the matched enum rather than bind an optional
-   * payload; such an arm binds nothing. May be NULL. */
-  bool (*variant_name)(void *context, MsName name);
   /* A binding has just come into scope, as the last of `scope`; may be NULL. */
   void (*declared)(void *context, const MsBinding *binding, const MsBindingList *scope);
   /* Every expression, before its parts; may be NULL. */
   void (*expr)(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site);
   /* A name read: `expr` is a MS_E_NAME. `scope` lists the enclosing bindings, innermost last. */
   void (*name)(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site);
-  /* Whether the name read `expr` was reported unknown; may be NULL. A call whose callee is such a name gives its
-   * arguments no context, so the walk skips them. */
-  bool (*unknown)(void *context, const MsExpr *expr);
   /* An assignment whose target is a plain name (`stmt->u.assign.name`). */
   void (*assign)(void *context, const MsStmt *stmt, const MsBindingList *scope, const MsScopeSite *site);
   /* An assignment to a field or an element (`stmt->u.assign.target`), after its target was walked; may be NULL. */
@@ -78,15 +64,7 @@ typedef struct MsScopeVisitor {
 /* The binding of `name` in `scope`, or NULL. */
 const MsBinding *ms_scope_lookup(const MsBindingList *scope, MsName name);
 
-void ms_scope_walk_body(MsCheckProgram *program, const MsDecl *decl, const MsMethod *method, const MsScopeVisitor *visitor);
 void ms_scope_walk_module(MsCheckProgram *program, uint32_t module, const MsScopeVisitor *visitor);
-
-void ms_check_names(MsCheckProgram *program, uint32_t module);
-/* The same for one reached declaration or method of a bundled module, whose bodies are parsed on demand. */
-void ms_check_names_body(MsCheckProgram *program, uint32_t module, const MsDecl *decl, const MsMethod *method);
-
-/* Whether any enum of any loaded module has a case called `name`. */
-bool ms_check_is_case_name(MsCheckProgram *program, MsName name);
 
 typedef struct MsVarFix {
   MsPos pos, end;

@@ -434,11 +434,11 @@ static void c_diag_slice(Codec *c, const MsCheckDiagList *rlist, MsCheckDiagList
     MsCheckDiag d = c->enc ? rlist->ptr[i] : (MsCheckDiag){.module = c->module};
     c_pos(c, &d.pos);
     uint32_t phase = c->enc ? d.phase : 0;
-    uint8_t flags = c->enc ? (uint8_t)((d.has_end ? 1u : 0u) | (d.ends_decl ? 2u : 0u) | (d.has_fix ? 4u : 0u)) : 0;
+    uint8_t flags = c->enc ? (uint8_t)((d.has_end ? 1u : 0u) | (d.has_fix ? 2u : 0u)) : 0;
     c_vu32(c, &phase); c_str(c, &d.message); c_u8(c, &flags);
-    if (!c->enc) { d.has_end = (flags & 1u) != 0; d.ends_decl = (flags & 2u) != 0; d.has_fix = (flags & 4u) != 0; }
+    if (!c->enc) { d.has_end = (flags & 1u) != 0; d.has_fix = (flags & 2u) != 0; }
     if (d.has_end) c_pos(c, &d.end);
-    c_u8(c, &d.stage); c_vu32(c, &d.anchor);
+    c_u8(c, &d.stage);
     if (!c->enc) {
       if (phase / 100000u != 2 && phase / 100000u != 3) c->in.ok = false;
       if (d.stage > MS_STAGE_FINAL) c->in.ok = false;
