@@ -11,7 +11,7 @@ weight = 4
 
 A literal is delimited by `"` and fits on one source line. Plain `"..."` text never interpolates: braces are ordinary characters, so `"{"` and `"{\"a\": 1}"` mean what they say. Text that inserts values is written `f"..."` ([interpolation](#interpolation)).
 
-Raw newlines and control characters U+0000 to U+001F are rejected; other Unicode appears directly. [Raw and multi-line literals](#multi-line-and-raw-literals) skip escapes or span lines. There are no single-quoted or byte literals.
+Raw newlines and control characters U+0000 to U+001F are rejected; other Unicode appears directly. [Raw and multi-line literals](#multi-line-and-raw-literals) skip escapes or span lines. There are no single-quoted string literals; a single ASCII byte literal is written `b'a'` (type `UInt8`), supporting `\'`, `\\`, `\n`, `\r`, `\t`, `\0`, and `\xHH` escapes.
 
 | Escape | Value |
 | --- | --- |

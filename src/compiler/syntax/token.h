@@ -24,6 +24,7 @@ enum {
   X(Eof, "EOF", MS_TF_LAYOUT, 0)                                                                             \
   X(Name, "NAME", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                         \
   X(Number, "NUMBER", MS_TF_END_OPERAND, 0)                                                                  \
+  X(Byte, "BYTE", MS_TF_END_OPERAND, 0)                                                                      \
   X(String, "STRING", MS_TF_END_OPERAND, 0)                                                                  \
   X(And, "and", MS_TF_MAP_PREV, 2)                                                                           \
   X(Break, "break", MS_TF_CTX, 0)                                                                            \
@@ -119,5 +120,35 @@ typedef struct MsToken {
   uint32_t lo, hi;
   uint8_t kind; /* MsTok */
 } MsToken;
+
+/* Decodes a byte character literal (`b'a'`, `b'\n'`, `b'\x1b'`) into its byte value. */
+static inline bool ms_decode_byte_literal(MsSpan text, uint8_t *out) {
+  if (text.len < 4 || text.ptr[0] != 'b' || text.ptr[1] != '\'' || text.ptr[text.len - 1] != '\'') return false;
+  if (text.len == 4 && text.ptr[2] != '\\') {
+    *out = text.ptr[2];
+    return true;
+  }
+  if (text.ptr[2] != '\\') return false;
+  if (text.len == 5) {
+    switch (text.ptr[3]) {
+    case '\'': *out = '\''; return true;
+    case '\\': *out = '\\'; return true;
+    case 'n': *out = '\n'; return true;
+    case 'r': *out = '\r'; return true;
+    case 't': *out = '\t'; return true;
+    case '0': *out = 0; return true;
+    default: return false;
+    }
+  }
+  if (text.len == 7 && text.ptr[3] == 'x') {
+    const uint8_t h = text.ptr[4], l = text.ptr[5];
+    const int hi = (h >= '0' && h <= '9') ? h - '0' : (h >= 'a' && h <= 'f') ? h - 'a' + 10 : (h >= 'A' && h <= 'F') ? h - 'A' + 10 : -1;
+    const int lo = (l >= '0' && l <= '9') ? l - '0' : (l >= 'a' && l <= 'f') ? l - 'a' + 10 : (l >= 'A' && l <= 'F') ? l - 'A' + 10 : -1;
+    if (hi < 0 || lo < 0) return false;
+    *out = (uint8_t)((hi << 4) | lo);
+    return true;
+  }
+  return false;
+}
 
 #endif

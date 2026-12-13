@@ -7,6 +7,11 @@
 enum { OK_CASE = 0, ERR_CASE = 1 };
 
 bool fn_number_bits(MsSpan text, uint64_t *out) {
+  uint8_t byte_val = 0;
+  if (ms_decode_byte_literal(text, &byte_val)) {
+    *out = (uint64_t)byte_val;
+    return true;
+  }
   uint64_t radix = 10, val = 0;
   size_t at = 0;
   if (text.len > 2 && text.ptr[0] == '0' && (text.ptr[1] == 'x' || text.ptr[1] == 'b' || text.ptr[1] == 'o')) {

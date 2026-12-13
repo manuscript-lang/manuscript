@@ -377,6 +377,51 @@ MS_NODISCARD static bool scan_escape(Scanner *s, bool interpolating) {
 
 MS_NODISCARD static bool scan_line_string(Scanner *s, bool raw, bool interpolating);
 
+MS_NODISCARD static bool scan_byte_literal(Scanner *s) {
+  MsPos start_pos = lex_pos(s);
+  lex_advance(s); /* 'b' */
+  lex_advance(s); /* '\'' */
+  if (s->offset >= s->n || s->src[s->offset] == '\n' || s->src[s->offset] == '\r') {
+    return coded(s, MS_CODE(1001, 0), fail_at(s, start_pos, ms_span_of_text("unterminated byte literal; close it with '")));
+  }
+  uint8_t c = lex_advance(s);
+  if (c == '\'') {
+    return coded(s, MS_CODE(1001, 0),
+                 fail_at(s, start_pos, ms_span_of_text("empty byte literal; write one ASCII byte such as b'a' or b'\\0'")));
+  }
+  if (c == '\\') {
+    if (s->offset >= s->n || s->src[s->offset] == '\n' || s->src[s->offset] == '\r') {
+      return coded(s, MS_CODE(1001, 0), fail_at(s, start_pos, ms_span_of_text("unterminated byte literal escape")));
+    }
+    uint8_t esc = lex_advance(s);
+    if (esc == 'x') {
+      uint32_t d1 = 0, d2 = 0;
+      if (s->offset + 2 > s->n || !ms_hex_digit_value(s->src[s->offset], &d1) ||
+          !ms_hex_digit_value(s->src[s->offset + 1], &d2)) {
+        return coded(s, MS_CODE(1001, 0),
+                     fail_at(s, start_pos, ms_span_of_text("hex byte escape requires two hex digits, e.g. b'\\x1b'")));
+      }
+      lex_advance_n(s, 2);
+    } else if (esc != '\'' && esc != '\\' && esc != 'n' && esc != 'r' && esc != 't' && esc != '0') {
+      return coded(s, MS_CODE(1001, 0),
+                   fail_at(s, start_pos,
+                           ms_span_of_text("unknown byte escape; valid escapes are \\' \\\\ \\n \\r \\t \\0 and \\xHH")));
+    }
+  } else if (c >= 0x80) {
+    return coded(s, MS_CODE(1001, 0),
+                 fail_at(s, start_pos, ms_span_of_text("byte literal must be a single ASCII byte (use \\xHH for 0x80-0xFF)")));
+  } else if (c < 0x20 || c == 0x7f) {
+    return coded(s, MS_CODE(1001, 0),
+                 fail_at(s, start_pos, ms_span_of_text("control byte in byte literal; use an escape such as \\n, \\t, or \\xHH")));
+  }
+  if (s->offset >= s->n || s->src[s->offset] != '\'') {
+    return coded(s, MS_CODE(1001, 0),
+                 fail_at(s, start_pos, ms_span_of_text("byte literal must contain a single byte and end with '")));
+  }
+  lex_advance(s);
+  return true;
+}
+
 MS_NODISCARD static bool scan_interpolation(Scanner *s) {
   size_t start = s->boundary_origin + s->offset - 1;
   MsPos open = lex_pos(s);
@@ -408,6 +453,12 @@ MS_NODISCARD static bool scan_interpolation(Scanner *s) {
       continue;
     }
     bool after_word = s->offset > 0 && ms_ascii_is_ident(s->src[s->offset - 1]);
+    if (b == 'b' && lex_peek(s, s->offset + 1) == '\'' && !after_word) {
+      if (!scan_byte_literal(s)) {
+        return false;
+      }
+      continue;
+    }
     if (b == 'f' && lex_peek(s, s->offset + 1) == '"' && !after_word) {
       lex_advance(s);
       if (!lex_scan_string(s, true)) {
@@ -771,6 +822,12 @@ bool lex_scan_line_tokens(Scanner *s) {
     } else if (b == '\t' || b == '\r') {
       return coded(s, MS_CODE(1002, 0), fail_text(s, "tabs are allowed only in indentation, and lone carriage returns not at all; use "
                           "spaces between tokens, and line endings of LF or CRLF"));
+    } else if (b == 'b' && lex_peek(s, s->offset + 1) == '\'') {
+      size_t start = s->offset;
+      if (!scan_byte_literal(s)) {
+        return false;
+      }
+      emit(s, MS_T_Byte, start, s->offset, pos);
     } else if (b == 'r' && lex_peek(s, s->offset + 1) == '"') {
       size_t start = s->offset;
       bool ok = lex_starts_with(s, start + 1, "\"\"\"") ? scan_multiline(s, true, false) : scan_line_string(s, true, false);
