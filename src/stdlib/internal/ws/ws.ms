@@ -151,7 +151,7 @@ fn ws_session_write(
 			return ok()
 		}
 
-		res := msstd_net_connection_write_bytes(conn, chunk, budget)
+		res := msstd_net_connection_write_bytes(conn.raw, chunk, budget)
 
 		if res.is_error() {
 			mapped := map_write_error(res.err(), on_timeout)
@@ -164,17 +164,17 @@ fn ws_session_write(
 
 fn ws_session_ended(sh Ptr[WsShared], conn &NativeHandle) Bool {
 	s := sh.read()
-	return s.closed != 0 or s.failed != 0 or msstd_net_connection_is_closed(conn)
+	return s.closed != 0 or s.failed != 0 or msstd_net_connection_is_closed(conn.raw)
 }
 
 fn ws_session_fail(sh Ptr[WsShared], conn &NativeHandle) Void {
 	ws_shared_mark_failed(sh)
-	msstd_net_handle_close(conn)
+	msstd_net_handle_close(conn.raw)
 }
 
 // Sends the normal close frame, if the connection is still open.
 fn send_goodbye(sh Ptr[WsShared], conn &NativeHandle) Void {
-	if msstd_net_connection_is_closed(conn) { return }
+	if msstd_net_connection_is_closed(conn.raw) { return }
 
 	payload := ws_format_close(WS_CLOSE_NORMAL, Bytes([]))
 	frame := ws_encode_control(WS_OP_CLOSE, payload, sh.read().client)
@@ -189,7 +189,7 @@ fn ws_close_session(sh Ptr[WsShared], conn &NativeHandle) Void {
 
 	shield := ws_shield_enter()
 	send_goodbye(sh, conn)
-	msstd_net_handle_close(conn)
+	msstd_net_handle_close(conn.raw)
 }
 
 fn ws_session_control(
@@ -229,8 +229,9 @@ export fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
-		shared: sh, conn: msstd_net_handle_alias(native.conn), client: native.client,
-		compress: native.compress, max_message_bytes: native.max_message_bytes,
+		shared: sh, conn: NativeHandle(raw: msstd_net_handle_alias(native.conn.raw)),
+		client: native.client, compress: native.compress,
+		max_message_bytes: native.max_message_bytes,
 		subprotocol: native.subprotocol.clone(), leftover: Bytes([])
 	)
 }
@@ -273,7 +274,7 @@ fn finish_receive(native &NativeWebSocket, cause Error) Error {
 	sh := native.shared
 	if sh == null { return resource_closed() }
 
-	local := sh.read().closed != 0 or msstd_net_connection_is_closed(native.conn)
+	local := sh.read().closed != 0 or msstd_net_connection_is_closed(native.conn.raw)
 	ws_session_fail(sh, native.conn)
 	if local { return resource_closed() }
 
@@ -373,7 +374,7 @@ fn reject_invalid_text(native &NativeWebSocket) Error {
 	sh := native.shared
 	if sh != null { ws_shared_mark_failed(sh) }
 	ws_send_close(native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CLOSE_WRITE_NS)
-	msstd_net_handle_close(native.conn)
+	msstd_net_handle_close(native.conn.raw)
 	return invalid_data()
 }
 
@@ -610,7 +611,7 @@ fn client_handshake(
 	req := ws_build_client_request(
 		parsed, key, options.subprotocols, options.headers, options.compression
 	)
-	msstd_net_connection_write_bytes(conn, req, time_left(start, budget))?
+	msstd_net_connection_write_bytes(conn.raw, req, time_left(start, budget))?
 
 	head := read_response_head(conn, start, budget)?
 	checked := ws_check_response(head.status, head.fields, key, options.subprotocols)?
@@ -631,14 +632,14 @@ export fn ws_dial(
 	shaken := client_handshake(conn, parsed, options, start)
 
 	if shaken.is_error() {
-		msstd_net_handle_close(conn)
+		msstd_net_handle_close(conn.raw)
 		return error(shaken.into_err())
 	}
 
 	sh := ws_shared_new(true)
 
 	if sh == null {
-		msstd_net_handle_close(conn)
+		msstd_net_handle_close(conn.raw)
 		return error(Error("out of memory", kind: "EIO"))
 	}
 
@@ -694,7 +695,7 @@ fn ws_server_attach(
 	sh := ws_shared_new(false)
 
 	if sh == null {
-		msstd_net_handle_close(conn)
+		msstd_net_handle_close(conn.raw)
 		return error(Error("out of memory", kind: "EIO"))
 	}
 

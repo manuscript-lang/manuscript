@@ -242,7 +242,7 @@ export type HttpClient {
 // Cancels in-flight requests, closes open response bodies, and drops idle pooled
 // connections. Safe to call repeatedly; later requests return EBADF.
 fn move HttpClient.close() Void! {
-	msstd_http_client_close(self.native)
+	msstd_http_client_close(self.native.raw)
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its

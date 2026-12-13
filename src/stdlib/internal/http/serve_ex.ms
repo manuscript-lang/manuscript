@@ -177,7 +177,11 @@ export fn serve_exchange_close(addr Int) Void {
 
 		if hij.is_ok() {
 			hc := hij.get()
-			if hc != null { msstd_net_handle_close(hc) }
+
+			if hc != null {
+				h := NativeHandle(raw: hc)
+				msstd_net_handle_close(h.raw)
+			}
 		}
 	}
 }
@@ -260,7 +264,11 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	box.headers_sent = 1
 	box.response_complete = 1
 	box.deadline_ns = -1
-	return ok(msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address())))
+	return ok(
+		NativeHandle(
+			raw: msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address()))
+		)
+	)
 }
 
 export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
@@ -268,7 +276,10 @@ export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
 	rc := box.rt_conn
 	if rc == null { return ok(null) }
 
-	return msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
+	hc := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))?
+	if hc == null { return ok(null) }
+
+	return ok(NativeHandle(raw: hc))
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {

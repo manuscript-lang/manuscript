@@ -10,14 +10,13 @@ typedef struct MsOpenFile {
   bool tracked;
 } MsOpenFile;
 typedef struct MsStream {
-  MsObj header;
   uv_file fd;
   bool owned, closed, waitable, no_read, no_write, append;
   MsString name;
   MsOpenFile *file;
 } MsStream;
 typedef enum MsAccess { MS_ACCESS_ANY = 0, MS_ACCESS_READ = 1, MS_ACCESS_WRITE = 2 } MsAccess;
-static MsStream *stream_of(MsObj *h) { return (MsStream *)h; }
+static MsStream *stream_of(void *h) { return (MsStream *)h; }
 static bool stream_tracked(const MsStream *s) { return s->file != NULL && s->file->tracked; }
 static int64_t stream_offset(const MsStream *s) { return stream_tracked(s) ? atomic_load(&s->file->at) : -1; }
 static void stream_advance(const MsStream *s, int64_t off, int64_t count, bool wr) {
@@ -28,7 +27,7 @@ static void stream_advance(const MsStream *s, int64_t off, int64_t count, bool w
   atomic_store(&s->file->at, end);
 }
 static bool stream_close(MsStream *s, MsFail *fail) {
-  if (s->closed) return true;
+  if (s == NULL || s->closed) return true;
   s->closed = true;
   if (!s->owned) return true;
   if (s->file != NULL) {
@@ -44,7 +43,8 @@ static bool stream_close(MsStream *s, MsFail *fail) {
   }
   return true;
 }
-static void stream_drop(MsObj *obj) {
+void ms_fs_file_free(void *obj) {
+  if (obj == NULL) return;
   MsStream *s = (MsStream *)obj;
   MsFail ig = ms_fail_new();
   (void)stream_close(s, &ig);
@@ -53,7 +53,7 @@ static void stream_drop(MsObj *obj) {
   ms_free(s);
 }
 static bool stream_admit(const MsStream *s, MsAccess acc, MsFail *fail) {
-  if (s->closed) {
+  if (s == NULL || s->closed) {
     ms_fail_status(fail, MS_STATUS_CLOSED);
     return false;
   }
@@ -132,7 +132,8 @@ static bool stream_xfer(const MsStream *s, IoJob *j, const char *op, bool text_e
   *done = j->done;
   return true;
 }
-uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsObj **out, MsErr *err) {
+uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, void **out, MsErr *err) {
+  *out = NULL;
   static const int fl[10] = {UV_FS_O_RDONLY,
                              UV_FS_O_RDWR,
                              UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC,
@@ -165,8 +166,7 @@ uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsOb
     const int acc = fl[mode_code] & (UV_FS_O_WRONLY | UV_FS_O_RDWR);
     f->tracked = ms_fs_fstat(j.fd, &st) == 0 && is_regular(&st);
     atomic_store(&f->references, 1);
-    *s = (MsStream){.header.drop = stream_drop,
-                    .fd = j.fd,
+    *s = (MsStream){.fd = j.fd,
                     .owned = true,
                     .waitable = ms_sys_fs_waitable(j.fd),
                     .no_read = acc == UV_FS_O_WRONLY,
@@ -174,25 +174,25 @@ uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, MsOb
                     .append = (fl[mode_code] & UV_FS_O_APPEND) != 0,
                     .name = ms_string_from_span(name),
                     .file = f};
-    *out = &s->header;
+    *out = s;
     ms_strbuild_free(&safe);
   }
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_file_clone(const MsObj *h, MsObj **out, MsErr *err) {
-  const MsStream *s = (const MsStream *)(const void *)h;
+uint8_t msstd_fs_file_clone(void *h, void **out, MsErr *err) {
+  *out = NULL;
+  const MsStream *s = (const MsStream *)h;
   MsFail fail = ms_fail_new();
-  if (s->closed)
+  if (s == NULL || s->closed)
     ms_fail_status(&fail, MS_STATUS_CLOSED);
   else if (s->file == NULL)
     ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);
   else {
     MsStream *c = ms_alloc_zeroed(sizeof *c);
     *c = *s;
-    c->header.drop = stream_drop;
     c->name = ms_string_clone(&s->name);
     atomic_fetch_add(&c->file->references, 1);
-    *out = &c->header;
+    *out = c;
   }
   return ms_fail_finish(&fail, err);
 }
@@ -200,7 +200,7 @@ static void clone_job(void *d) {
   FsJob *j = d;
   j->a = ms_sys_fs_clone_file((int)j->a, (int)j->b);
 }
-uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsErr *err) {
+uint8_t msstd_fs_file_clone_into(void *output, void *input, MsErr *err) {
   MsStream *out_s = stream_of(output), *in_s = stream_of(input);
   MsFail fail = ms_fail_new();
   if (stream_admit(out_s, MS_ACCESS_WRITE, &fail) && stream_admit(in_s, MS_ACCESS_READ, &fail)) {
@@ -220,7 +220,7 @@ uint8_t msstd_fs_file_clone_into(MsObj *output, MsObj *input, MsErr *err) {
 /* A plain C ABI read into the caller's buffer: `off` is used when `pos` is set (else the stream's offset); `txt` flushes
  * stdout first for the terminal streams; `eof` makes zero bytes the status NONE (end of the stream). `*got` is the
  * byte count. Manuscript allocates `dst` (`cap` bytes) and builds the `Bytes`. */
-uint8_t ms_io_read_into(MsObj *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint8_t *dst, uint64_t cap,
+uint8_t ms_io_read_into(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint8_t *dst, uint64_t cap,
                         uint64_t *got, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
@@ -243,7 +243,7 @@ uint8_t ms_io_read_into(MsObj *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t
   }
   return ms_fail_finish(&fail, err);
 }
-static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
+static uint8_t stream_write_impl(void *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_WRITE, &fail)) {
@@ -283,13 +283,13 @@ static uint8_t stream_write_impl(MsObj *h, int64_t offset, const MsBytes *data, 
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_io_write_bytes(MsObj *h, const MsBytes *d, MsErr *err) {
+uint8_t msstd_io_write_bytes(void *h, const MsBytes *d, MsErr *err) {
   return stream_write_impl(h, -1, d, false, true, err);
 }
-uint8_t msstd_fs_file_pwrite(MsObj *h, int64_t off, const MsBytes *d, uint8_t pos, MsErr *err) {
+uint8_t msstd_fs_file_pwrite(void *h, int64_t off, const MsBytes *d, uint8_t pos, MsErr *err) {
   return stream_write_impl(h, off, d, pos != 0, false, err);
 }
-uint8_t msstd_io_close(MsObj *h, MsErr *err) {
+uint8_t msstd_io_close(void *h, MsErr *err) {
   MsFail fail = ms_fail_new();
   (void)stream_close(stream_of(h), &fail);
   return ms_fail_finish(&fail, err);
@@ -307,7 +307,7 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->fail);
 }
-uint8_t ms_fs_file_read_whole(MsObj *h, uint8_t has_max, int64_t max, MsBuf *buf, MsErr *err) {
+uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf, MsErr *err) {
   MsBytes data = {0}, *out = &data;
   *buf = (MsBuf){0};
   MsStream *s = stream_of(h);
@@ -343,7 +343,7 @@ uint8_t ms_fs_file_read_whole(MsObj *h, uint8_t has_max, int64_t max, MsBuf *buf
   if (!ms_fail_failed(&fail)) *buf = (MsBuf){.ptr = data.ptr, .len = data.len, .cap = data.cap};
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
+uint8_t msstd_fs_file_seek(void *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {
@@ -368,7 +368,7 @@ uint8_t msstd_fs_file_seek(MsObj *h, int64_t off, int64_t org, int64_t *out, MsE
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsErr *err) {
+uint8_t msstd_fs_file_stat_raw(void *h, MsFsStatRaw *out, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {
@@ -381,10 +381,10 @@ uint8_t msstd_fs_file_stat_raw(MsObj *h, MsFsStatRaw *out, MsErr *err) {
   }
   return ms_fail_finish(&fail, err);
 }
-uint64_t ms_fs_file_name_text(const MsObj *h, uint8_t *buf, uint64_t cap) {
-  return ms_string_copy_out(&((const MsStream *)(const void *)h)->name, buf, cap);
+uint64_t ms_fs_file_name_text(void *h, uint8_t *buf, uint64_t cap) {
+  return h == NULL ? 0 : ms_string_copy_out(&((const MsStream *)h)->name, buf, cap);
 }
-uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
+uint8_t msstd_fs_file_op(void *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
   if (op == FILE_OP_SEEK) return msstd_fs_file_seek(h, a, b, out, err);
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
@@ -436,7 +436,7 @@ uint8_t msstd_fs_file_op(MsObj *h, int64_t op, int64_t a, int64_t b, int64_t *ou
   }
   return ms_fail_finish(&fail, err);
 }
-uint8_t msstd_fs_file_set_times(MsObj *h, const MsFsTimestamp *acc, const MsFsTimestamp *mod, MsErr *err) {
+uint8_t msstd_fs_file_set_times(void *h, const MsFsTimestamp *acc, const MsFsTimestamp *mod, MsErr *err) {
   MsStream *s = stream_of(h);
   MsFail fail = ms_fail_new();
   if (stream_admit(s, MS_ACCESS_ANY, &fail)) {

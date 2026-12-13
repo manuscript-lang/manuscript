@@ -448,11 +448,14 @@ export fn http_client_open(
 	mr := options.max_redirects
 	mi := options.max_idle_connections
 	it := options.idle_timeout
-	return msstd_curl_client_open(
-		net, mr != null, mr or 0, mi != null, mi or 0, options.max_header_bytes or 0,
-		it != null, duration_ns_or_zero(it), options.decompress, options.cookies,
-		options.tls.roots_pem, options.tls.certificate_pem, options.tls.private_key_pem
-	)
+	return ok(NativeHttpClient(
+		raw: msstd_curl_client_open(
+			net.raw, mr != null, mr or 0, mi != null, mi or 0,
+			options.max_header_bytes or 0, it != null, duration_ns_or_zero(it),
+			options.decompress, options.cookies, options.tls.roots_pem,
+			options.tls.certificate_pem, options.tls.private_key_pem
+		)?
+	))
 }
 
 export fn http_client_send(
@@ -487,20 +490,22 @@ type OneShotGuard {
 }
 
 fn move OneShotGuard.close() Void! {
-	msstd_http_client_close(self.client)
+	msstd_http_client_close(self.client.raw)
 }
 
 export fn http_one_shot_request(
 	net &NativeNetwork, url &String, request &CurlRequest, fields &HttpHeaders,
 	body &Bytes
 ) ClientResponse! {
-	client := msstd_curl_client_open(
-		net, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
-	)?
+	client := NativeHttpClient(
+		raw: msstd_curl_client_open(
+			net.raw, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
+		)?
+	)
 	guard := OneShotGuard(client: client)
 	res := one_shot_exchange(guard.client, url, request, fields, body)
-	msstd_http_client_close(guard.client)
-	msstd_curl_client_detach(net, guard.client)
+	msstd_http_client_close(guard.client.raw)
+	msstd_curl_client_detach(net.raw, guard.client.raw)
 	return res
 }
 
@@ -598,8 +603,9 @@ fn send_hop(
 	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
 	transfer := NativeCurlTransfer(
 		raw: msstd_curl_transfer_start(
-			client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
-			plan.lines, body, send_body, deadline != null, deadline or 0
+			client.raw, hop.method, http_url_text(hop.current),
+			http_url_host(hop.current), plan.lines, body, send_body, deadline != null,
+			deadline or 0
 		)?
 	)
 	head := decode_head(curl_transfer_head(transfer))?

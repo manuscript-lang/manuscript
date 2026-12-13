@@ -360,7 +360,7 @@ fn open_source(source &Bytes, info &FileInfo) NativeFile! {
 	acquired := fs_file_stat(input)?
 
 	if not same_file(info, acquired) {
-		void msstd_io_close(input)
+		void msstd_io_close(input.raw)
 		return error(invalid_input())
 	}
 
@@ -396,14 +396,14 @@ type Copier {
 fn var Copier.try_clone(
 	output, input &NativeFile, destination &Bytes, info &FileInfo, require Bool
 ) Bool! {
-	cl_res := msstd_fs_file_clone_into(output, input)
+	cl_res := msstd_fs_file_clone_into(output.raw, input.raw)
 
 	if cl_res.is_ok() {
 		made := fs_file_stat(output)?
 
 		if made.size > self.bytes {
-			void msstd_io_close(output)
-			void msstd_io_close(input)
+			void msstd_io_close(output.raw)
+			void msstd_io_close(input.raw)
 			return error(limit_exceeded())
 		}
 
@@ -411,11 +411,11 @@ fn var Copier.try_clone(
 		return ok(true)
 	}
 
-	void msstd_io_close(output)
+	void msstd_io_close(output.raw)
 	void fs_remove(destination, false)
 
 	if require {
-		void msstd_io_close(input)
+		void msstd_io_close(input.raw)
 		return error(cl_res.into_err())
 	}
 
@@ -430,12 +430,12 @@ fn var Copier.copy_stream(output, input &NativeFile) Void! {
 		if chunk == null { break }
 
 		if chunk.length() > room {
-			void msstd_io_close(output)
-			void msstd_io_close(input)
+			void msstd_io_close(output.raw)
+			void msstd_io_close(input.raw)
 			return error(limit_exceeded())
 		}
 
-		msstd_io_write_bytes(output, chunk)?
+		msstd_io_write_bytes(output.raw, chunk)?
 		self.bytes -= chunk.length()
 	}
 }
@@ -468,8 +468,8 @@ fn var Copier.copy_file_bytes(
 
 	output := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	finished := self.fill_output(output, input, destination, info, options.clone)?
-	msstd_io_close(finished)?
-	void msstd_io_close(input)
+	msstd_io_close(finished.raw)?
+	void msstd_io_close(input.raw)
 	fs_chmod(destination, info.permissions, true)?
 	if options.preserve_timestamps {
 		msstd_fs_set_times(destination, info.accessed, info.modified, true)?

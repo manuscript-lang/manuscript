@@ -183,7 +183,7 @@ export opaque type FileHandle {
 // Closes the file, interrupts calls in progress, and waits for them to stop.
 // Safe to call repeatedly; later operations return EBADF.
 fn move FileHandle.close() Void! {
-	return fs_abi.msstd_io_close(self.native)
+	return fs_abi.msstd_io_close(self.native.raw)
 }
 
 /*
@@ -192,7 +192,11 @@ Both share the file position, so a read or write through one moves the other; by
 A closed handle returns EBADF.
 */
 fn FileHandle.duplicate() FileHandle! {
-	return fs_abi.msstd_fs_file_clone(self.native)
+	return ok(FileHandle(
+		native: fs_rt.NativeFile(
+			raw: fs_abi.msstd_fs_file_clone(self.native.raw)?
+		)
+	))
 }
 
 // Duplicates this handle for chunk reads; the stream closes its own descriptor
@@ -219,7 +223,7 @@ fn FileHandle.read(max_bytes UInt?) Bytes?! {
 // prefix. Does not truncate or reposition this handle. Writes at the end only when
 // the handle was opened in an append mode.
 fn FileHandle.write(data &Writable) Void! {
-	return fs_abi.msstd_io_write_bytes(self.native, data.view_bytes())
+	return fs_abi.msstd_io_write_bytes(self.native.raw, data.view_bytes())
 }
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
@@ -331,7 +335,7 @@ fn FileHandle.chown(uid, gid UInt?) Void! {
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
 // without descriptor timestamps.
 fn FileHandle.set_times(accessed, modified &Timestamp) Void! {
-	return fs_abi.msstd_fs_file_set_times(self.native, accessed, modified)
+	return fs_abi.msstd_fs_file_set_times(self.native.raw, accessed, modified)
 }
 
 // Reads from the current position to the end and returns the lines with their `\n`

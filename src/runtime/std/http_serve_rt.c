@@ -43,18 +43,13 @@ typedef struct {
   void (*conn_entry)(void *);
 } ServeRtShared;
 typedef struct {
-  MsObj header;
   ServeRtShared *shared;
-  MsObj *listener;
+  void *listener;
 } ServeServing;
 typedef struct {
   MsObj header;
   ServeRtShared *shared;
 } ServeSpec;
-typedef struct {
-  MsObj header;
-  int64_t raw;
-} ServeAccepted;
 struct ServeIdle {
   atomic_int refs;
   ServeRtShared *shared;
@@ -68,7 +63,6 @@ struct ServeIdle {
   atomic_uint_fast64_t not_before;
 };
 struct ServeWorker {
-  MsObj header;
   ServeRtShared *shared;
   ServeIdle *idle;
   ServeRtConn *conns;
@@ -78,7 +72,7 @@ struct ServeWorker {
 };
 struct ServeRtConn {
   ServeWorker *worker;
-  MsObj *net_conn, *hijacked;
+  void *net_conn, *hijacked;
   MsBytes in;
   size_t in_pos;
   MsTaskHandle task;
@@ -90,7 +84,6 @@ struct ServeRtConn {
   atomic_int_fast64_t h2_active_streams;
   bool h2, resumed, idle, idle_swept, listed, taken, eof, cancelled;
 };
-static MsObj *mutable_obj(const MsObj *o) { return (MsObj *)(uintptr_t)o; }
 int64_t ms_serve_realtime_seconds(void) {
   uv_timeval64_t tv;
   return uv_gettimeofday(&tv) == 0 ? (int64_t)tv.tv_sec : 0;
@@ -119,14 +112,14 @@ static struct {
   size_t count, capacity;
 } g_reg;
 typedef struct {
-  MsObj *net_conn;
+  void *net_conn;
   MsBytes first;
   void *h2_session;
 } TakeItem;
 typedef struct {
   ServeIdle *from, *to;
 } TakeReq;
-static bool worker_adopt_internal(ServeWorker *w, MsObj *net_conn, bool h2, MsBytes first, void *h2_session,
+static bool worker_adopt_internal(ServeWorker *w, void *net_conn, bool h2, MsBytes first, void *h2_session,
                                   bool resumed);
 
 static void take_entry(void *arg) {
@@ -177,7 +170,7 @@ static void take_entry(void *arg) {
       ms_bytes_free(&batch[i].first);
       if (batch[i].h2_session != NULL) ms_h2_session_free(batch[i].h2_session);
       msstd_net_handle_close(batch[i].net_conn);
-      msrt_obj_drop(batch[i].net_conn);
+      ms_net_handle_free(batch[i].net_conn);
     }
   }
   ms_free(batch);
@@ -324,10 +317,10 @@ static void conn_task(void *arg) {
   (void)ms_guard_call(c->worker->shared->conn_entry, c, &msg);
   ms_fault_text_free(&msg);
   if (c->hijacked != NULL) {
-    msrt_obj_drop(c->hijacked);
+    ms_net_handle_free(c->hijacked);
     c->hijacked = NULL;
   }
-  if (close_untaken(c)) msrt_obj_drop(c->net_conn);
+  if (close_untaken(c)) ms_net_handle_free(c->net_conn);
   if (c->h2_session != NULL) ms_h2_session_free(c->h2_session);
   ServeWorker *w = c->worker;
   if (c->prev != NULL)
@@ -340,7 +333,7 @@ static void conn_task(void *arg) {
   ms_bytes_free(&c->in);
   ms_free(c);
 }
-static bool worker_adopt_internal(ServeWorker *w, MsObj *net_conn, bool h2, MsBytes first, void *h2_session,
+static bool worker_adopt_internal(ServeWorker *w, void *net_conn, bool h2, MsBytes first, void *h2_session,
                                   bool resumed) {
   ServeRtConn *c = ms_alloc_zeroed(sizeof *c);
   c->worker = w;
@@ -364,10 +357,11 @@ static bool worker_adopt_internal(ServeWorker *w, MsObj *net_conn, bool h2, MsBy
   }
   return true;
 }
-static void serving_drop(MsObj *o) {
-  ServeServing *s = (ServeServing *)(void *)o;
+void ms_serve_rt_serving_free(void *o) {
+  if (o == NULL) return;
+  ServeServing *s = (ServeServing *)o;
   msstd_net_handle_close(s->listener);
-  s->listener->drop(s->listener);
+  ms_net_handle_free(s->listener);
   shared_release(s->shared);
   ms_free(s);
 }
@@ -381,8 +375,9 @@ static MsObj *spec_clone(MsObj *o) {
   c->shared = shared_retain(((ServeSpec *)(void *)o)->shared);
   return &c->header;
 }
-void msstd_serve_rt_worker_close(const MsObj *w_o) {
-  ServeWorker *w = (ServeWorker *)(void *)mutable_obj(w_o);
+void msstd_serve_rt_worker_close(void *w_o) {
+  if (w_o == NULL) return;
+  ServeWorker *w = (ServeWorker *)w_o;
   if (w->shared == NULL) return;
   w->closing = true;
   const int64_t g = w->shared->limits[5], deadline = g < 0 ? MS_NO_DEADLINE : ms_sched_deadline_after(g),
@@ -421,17 +416,15 @@ void msstd_serve_rt_worker_close(const MsObj *w_o) {
   shared_release(w->shared);
   w->shared = NULL;
 }
-static void worker_drop(MsObj *o) {
+void ms_serve_rt_worker_free(void *o) {
+  if (o == NULL) return;
   msstd_serve_rt_worker_close(o);
   ms_free(o);
 }
-static void accepted_drop(MsObj *o) {
-  msstd_net_pending_release(((ServeAccepted *)(void *)o)->raw);
-  ms_free(o);
-}
 
-uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
-                           void *tls_ctx, MsObj *h, void (*ce)(void *), MsObj **out, MsErr *err) {
+uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
+                           void *tls_ctx, MsObj *h, void (*ce)(void *), void **out, MsErr *err) {
+  *out = NULL;
   ms_err_set(err, ms_string_empty());
   ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh);
   atomic_init(&sh->refs, 1);
@@ -446,47 +439,42 @@ uint8_t msstd_serve_rt_new(const MsObj *l, int64_t mr, int64_t mb, int64_t mres,
   sh->handler = h;
   sh->conn_entry = ce;
   ServeServing *sv = ms_alloc_zeroed(sizeof *sv);
-  sv->header.drop = serving_drop;
   sv->shared = sh;
   sv->listener = msstd_net_handle_alias(l);
-  *out = &sv->header;
+  *out = sv;
   return MS_STATUS_OK;
 }
-MsObj *msstd_serve_rt_spec(const MsObj *o) {
+MsObj *msstd_serve_rt_spec(void *o) {
   ServeSpec *c = ms_alloc_zeroed(sizeof *c);
   c->header = (MsObj){.clone = spec_clone, .drop = spec_drop};
-  c->shared = shared_retain(((const ServeServing *)(const void *)o)->shared);
+  c->shared = shared_retain(((const ServeServing *)o)->shared);
   return &c->header;
 }
-uint64_t ms_serve_rt_address_text(const MsObj *o, uint8_t *buf, uint64_t cap) {
-  return ms_net_handle_text(((const ServeServing *)(const void *)o)->listener, 0, buf, cap);
+uint64_t ms_serve_rt_address_text(void *o, uint8_t *buf, uint64_t cap) {
+  return o == NULL ? 0 : ms_net_handle_text(((const ServeServing *)o)->listener, 0, buf, cap);
 }
-uint8_t msstd_serve_rt_accept(const MsObj *o, MsObj **out, MsErr *err) {
-  int64_t raw = 0;
-  const uint8_t st = msstd_net_listener_accept_raw(((const ServeServing *)(const void *)o)->listener, 0, 0, &raw, err);
-  if (st != MS_STATUS_OK) return st;
-  ServeAccepted *a = ms_alloc_zeroed(sizeof *a);
-  a->header.drop = accepted_drop;
-  a->raw = raw;
-  *out = &a->header;
-  return MS_STATUS_OK;
+uint8_t msstd_serve_rt_accept(void *o, int64_t *out, MsErr *err) {
+  *out = 0;
+  if (o == NULL) return MS_STATUS_CLOSED;
+  return msstd_net_listener_accept_raw(((const ServeServing *)o)->listener, 0, 0, out, err);
 }
-uint8_t msstd_serve_rt_worker_new(const MsObj *spec, MsObj **out, MsErr *err) {
+uint8_t msstd_serve_rt_worker_new(const MsObj *spec, void **out, MsErr *err) {
+  *out = NULL;
   ms_err_set(err, ms_string_empty());
   ServeWorker *w = ms_alloc_zeroed(sizeof *w);
-  w->header.drop = worker_drop;
   w->shared = shared_retain(((const ServeSpec *)(const void *)spec)->shared);
   w->idle = idle_open(w);
-  *out = &w->header;
+  *out = w;
   return MS_STATUS_OK;
 }
-void msstd_serve_rt_worker_adopt(const MsObj *w_o, const MsObj *a_o) {
-  ServeWorker *w = (ServeWorker *)(void *)mutable_obj(w_o);
-  ServeAccepted *a = (ServeAccepted *)(void *)mutable_obj(a_o);
-  const int64_t raw = a->raw;
+void msstd_serve_rt_worker_adopt(void *w_o, int64_t raw) {
   if (raw == 0) return;
-  a->raw = 0;
-  MsObj *nc = NULL;
+  if (w_o == NULL) {
+    msstd_net_pending_release(raw);
+    return;
+  }
+  ServeWorker *w = (ServeWorker *)w_o;
+  void *nc = NULL;
   MsErr err = {0};
   const uint8_t st = msstd_net_connection_adopt(raw, &nc, &err);
   ms_err_release(&err);
@@ -496,11 +484,11 @@ void msstd_serve_rt_worker_adopt(const MsObj *w_o, const MsObj *a_o) {
   }
   if (!worker_adopt_internal(w, nc, false, (MsBytes){0}, NULL, false)) {
     msstd_net_handle_close(nc);
-    msrt_obj_drop(nc);
+    ms_net_handle_free(nc);
   }
 }
-void msstd_serve_rt_release(const MsObj *o) {
-  msstd_net_handle_close(((const ServeServing *)(const void *)o)->listener);
+void msstd_serve_rt_release(void *o) {
+  if (o != NULL) msstd_net_handle_close(((const ServeServing *)o)->listener);
 }
 
 int64_t ms_serve_rt_conn_get(const void *p, int64_t which) {
@@ -643,16 +631,17 @@ void ms_serve_rt_conn_end(void *p, uint8_t close) {
   else
     conn_shutdown_write(p);
 }
-MsObj *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
+void *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
-  MsObj *sock = c->net_conn;
+  void *sock = c->net_conn;
   c->net_conn = NULL;
-  if (c->hijacked != NULL) msrt_obj_drop(c->hijacked);
+  if (c->hijacked != NULL) ms_net_handle_free(c->hijacked);
   c->hijacked = msstd_net_handle_alias(sock);
   ms_task_limit_current_at(MS_NO_DEADLINE);
   return sock;
 }
-uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, MsObj **out, MsErr *err) {
+uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, void **out, MsErr *err) {
+  *out = NULL;
   ms_err_set(err, ms_string_empty());
   ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
   if (c->hijacked == NULL) return MS_STATUS_NONE;

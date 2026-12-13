@@ -93,10 +93,13 @@ export fn http_serving_new(
 
 	tls_guard := build_tls(config.tls)?
 	listener := net_listen_plain(address)?
-	return msstd_serve_rt_new(
-		listener, config.max_requests or NO_POS, config.max_body_bytes or NO_POS,
-		config.max_response_bytes or NO_POS,
-		config.max_header_bytes or DEFAULT_HEADER_BYTES, duration_ns(config.timeout),
-		duration_ns(config.grace), tls_guard.ctx, handler, c_fn(serve_conn_entry_cb)
-	)
+	return ok(NativeServing(
+		raw: msstd_serve_rt_new(
+			listener.raw, config.max_requests or NO_POS,
+			config.max_body_bytes or NO_POS, config.max_response_bytes or NO_POS,
+			config.max_header_bytes or DEFAULT_HEADER_BYTES,
+			duration_ns(config.timeout), duration_ns(config.grace), tls_guard.ctx,
+			handler, c_fn(serve_conn_entry_cb)
+		)?
+	))
 }

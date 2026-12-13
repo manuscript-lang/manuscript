@@ -6,9 +6,10 @@ import (
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	ms_net_handle_text, ms_net_listener_set_tls, ms_net_read_into,
-	ms_net_tls_ctx_release, ms_tls_ctx_build, ms_tls_info, msstd_net_handle_close,
-	msstd_net_network_is_open, msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
+	ms_net_handle_free, ms_net_handle_text, ms_net_listener_set_tls,
+	ms_net_network_free, ms_net_read_into, ms_net_tls_ctx_release, ms_tls_ctx_build,
+	ms_tls_info, msstd_net_handle_close, msstd_net_network, msstd_net_network_is_open,
+	msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
 	MsTlsInfo, TlsCtx from "@std/internal/abi/types.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes,
 	text_from_c from "@std/internal/c/memory.ms",
@@ -19,21 +20,44 @@ import (
 
 // A socket handle: one native type for a connection, a datagram socket and a listener,
 // so each handle operation (`msstd_net_handle_*`) is one native.
-export extern type NativeHandle
+export extern type NativeHandleRaw
 
-export extern type NativeNetwork
+export type NativeHandle {
+	raw Ptr[NativeHandleRaw]?
+}
+
+// ms: allow_effect ffi
+fn move NativeHandle.drop() Void {
+	ms_net_handle_free(self.raw)
+}
+
+export extern type NativeNetworkRaw
+
+export type NativeNetwork {
+	raw Ptr[NativeNetworkRaw]?
+}
+
+// ms: allow_effect ffi
+fn move NativeNetwork.drop() Void {
+	ms_net_network_free(self.raw)
+}
+
+// ms: allow_effect ffi
+export fn net_network() NativeNetwork {
+	return NativeNetwork(raw: msstd_net_network())
+}
 
 // ms: allow_effect ffi
 export fn net_handle_address(handle &NativeHandle) String {
 	return text_from_c(
-		(buf) => ms_net_handle_text(handle, 0, buf.pointer(), buf.length())
+		(buf) => ms_net_handle_text(handle.raw, 0, buf.pointer(), buf.length())
 	)
 }
 
 // ms: allow_effect ffi
 export fn net_connection_peer_address(handle &NativeHandle) String {
 	return text_from_c(
-		(buf) => ms_net_handle_text(handle, 1, buf.pointer(), buf.length())
+		(buf) => ms_net_handle_text(handle.raw, 1, buf.pointer(), buf.length())
 	)
 }
 
@@ -46,7 +70,7 @@ export fn net_connection_read(
 	cap := max_bytes or READ_CHUNK
 	var buf = msrt_bytes_buffer(if cap < READ_CHUNK { cap } else { READ_CHUNK })
 	room := buf.length()
-	got := ms_net_read_into(handle, timeout, list_ptr(buf), room)?
+	got := ms_net_read_into(handle.raw, timeout, list_ptr(buf), room)?
 	if got == null { return ok(null) }
 
 	buf.truncate(got)
@@ -56,7 +80,7 @@ export fn net_connection_read(
 READ_CHUNK UInt := 65536
 
 export fn network_is_open(net &NativeNetwork) Bool {
-	return msstd_net_network_is_open(net)
+	return msstd_net_network_is_open(net.raw)
 }
 
 fn usable_name(name &String) Bool {
@@ -87,7 +111,7 @@ type TlsConnGuard {
 
 fn move TlsConnGuard.close() Void! {
 	if self.close_on_drop {
-		msstd_net_handle_close(self.conn)
+		msstd_net_handle_close(self.conn.raw)
 	}
 }
 
@@ -126,7 +150,7 @@ export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
 
 export fn tls_info_of(handle &NativeHandle) TlsInfo! {
 	var info = MsTlsInfo(version: 0, cipher_suite: 0, alpn: "", certs: [], verified: 0)
-	if not ms_tls_info(handle, info) { return error(invalid_input()) }
+	if not ms_tls_info(handle.raw, info) { return error(invalid_input()) }
 
 	version := info.version
 	cipher_suite := info.cipher_suite
@@ -147,7 +171,11 @@ export fn tls_start(
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	return msstd_net_tls_upgrade(handle, ctx, options.server_name, true, timeout)
+	return ok(NativeHandle(
+		raw: msstd_net_tls_upgrade(
+			handle.raw, ctx, options.server_name, true, timeout
+		)?
+	))
 }
 
 export fn tls_accept(
@@ -157,7 +185,11 @@ export fn tls_accept(
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	return msstd_net_tls_upgrade(handle, ctx, "", true, timeout)
+	return ok(
+		NativeHandle(
+			raw: msstd_net_tls_upgrade(handle.raw, ctx, "", true, timeout)?
+		)
+	)
 }
 
 export fn tls_connect(
@@ -184,9 +216,11 @@ export fn tls_connect(
 		}
 	}
 
-	upgraded := msstd_net_tls_upgrade(
-		conn_guard.conn, ctx, options.server_name, false, rem_timeout
-	)?
+	upgraded := NativeHandle(
+		raw: msstd_net_tls_upgrade(
+			conn_guard.conn.raw, ctx, options.server_name, false, rem_timeout
+		)?
+	)
 	conn_guard.close_on_drop = false
 	return ok(upgraded)
 }
@@ -198,6 +232,6 @@ export fn tls_listen(
 	if guard.ctx == null { return error(invalid_input()) }
 
 	listener := net_listen(net, address)?
-	ms_net_listener_set_tls(listener, guard.take())
+	ms_net_listener_set_tls(listener.raw, guard.take())
 	return ok(listener)
 }

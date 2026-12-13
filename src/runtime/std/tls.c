@@ -140,7 +140,7 @@ static void push_der(MsList *list, X509 *cert) {
 
 /* The facts of the TLS session of `handle`; false when it has none. The peer's certificates are its leaf unless the
  * chain starts with it, then the chain. */
-uint8_t ms_tls_info(const MsObj *handle, MsTlsInfo *out) {
+uint8_t ms_tls_info(const void *handle, MsTlsInfo *out) {
   SSL *ssl = ms_net_conn_ssl(handle);
   if (ssl == NULL) return 0;
   const SSL *s = ssl;
