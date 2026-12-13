@@ -178,65 +178,42 @@ static bool uncalled_function(const Body *body, MsTy actual, MsTy expected) {
 }
 
 static void append_hints(Body *body, MsStrBuild *out, MsTy actual, MsTy expected) {
-  const MsTyTable *types = &body->program->types;
-  if (result_ok_arg(types, actual) == expected) ms_check_appendf(body->program, out, "; %s", RESULT_UNWRAP_HINT);
-  MsStrBuild hint = ms_strbuild_new();
-  bool found = optional_use_hint(body, &hint, actual, expected);
-  const bool to_float = ms_ty_is(types, actual, MS_BUILTIN_Int) && ms_ty_is(types, expected, MS_BUILTIN_Float);
-  const bool to_int = ms_ty_is(types, actual, MS_BUILTIN_Float) && ms_ty_is(types, expected, MS_BUILTIN_Int);
-  const bool to_text = (ms_ty_is(types, actual, MS_BUILTIN_Int) || ms_ty_is(types, actual, MS_BUILTIN_Float) ||
-                        ms_ty_is(types, actual, MS_BUILTIN_Bool)) && ms_ty_is(types, expected, MS_BUILTIN_String);
-  if (found) {
-  } else if (to_float) {
-    ms_strbuild_append_text(&hint, "Int does not convert to Float implicitly; write a Float literal such as 3.0, or call to_float() on an Int value");
-    found = true;
-  } else if (to_int) {
-    ms_strbuild_append_text(&hint, "Float does not convert to Int implicitly; truncate_to_int() returns Int?, so unwrap it, e.g. value.truncate_to_int() or 0");
-    found = true;
+  const MsTyTable *t = &body->program->types;
+  if (result_ok_arg(t, actual) == expected) ms_check_appendf(body->program, out, "; %s", RESULT_UNWRAP_HINT);
+  const size_t before = ms_strbuild_length(out);
+  const bool to_text = (ms_ty_is(t, actual, MS_BUILTIN_Int) || ms_ty_is(t, actual, MS_BUILTIN_Float) || ms_ty_is(t, actual, MS_BUILTIN_Bool)) && ms_ty_is(t, expected, MS_BUILTIN_String);
+  if (ms_ty_unwrap_nullable(t, actual) != MS_TY_NONE && ms_ty_unwrap_nullable(t, expected) == MS_TY_NONE) {
+    ms_strbuild_append_text(out, "; "); (void)optional_use_hint(body, out, actual, expected);
+  } else if (ms_ty_is(t, actual, MS_BUILTIN_Int) && ms_ty_is(t, expected, MS_BUILTIN_Float)) {
+    ms_strbuild_append_text(out, "; Int does not convert to Float implicitly; write a Float literal such as 3.0, or call to_float() on an Int value");
+  } else if (ms_ty_is(t, actual, MS_BUILTIN_Float) && ms_ty_is(t, expected, MS_BUILTIN_Int)) {
+    ms_strbuild_append_text(out, "; Float does not convert to Int implicitly; truncate_to_int() returns Int?, so unwrap it, e.g. value.truncate_to_int() or 0");
   } else if (to_text) {
-    ms_check_appendf(body->program, &hint, "%T does not convert to String implicitly; interpolate it into text, e.g. f\"{value}\"", actual);
-    found = true;
-  } else if (ms_ty_is(types, actual, MS_BUILTIN_String) && ms_ty_is(types, expected, MS_BUILTIN_Error)) {
-    ms_strbuild_append_text(&hint, "String does not convert to Error implicitly; make the error with Error(\"message\"), e.g. error(Error(\"message\"))");
-    found = true;
-  } else if (result_ok_arg(types, expected) == actual) {
-    ms_strbuild_append_text(&hint, "wrap the value in ok(...) to return it as a success, e.g. return ok(value); when another argument is a Result call, unwrap that call with ? instead, e.g. expect_equal(f()?, value)?");
-    found = true;
+    ms_check_appendf(body->program, out, "; %T does not convert to String implicitly; interpolate it into text, e.g. f\"{value}\"", actual);
+  } else if (ms_ty_is(t, actual, MS_BUILTIN_String) && ms_ty_is(t, expected, MS_BUILTIN_Error)) {
+    ms_strbuild_append_text(out, "; String does not convert to Error implicitly; make the error with Error(\"message\"), e.g. error(Error(\"message\"))");
+  } else if (result_ok_arg(t, expected) == actual) {
+    ms_strbuild_append_text(out, "; wrap the value in ok(...) to return it as a success, e.g. return ok(value); when another argument is a Result call, unwrap that call with ? instead, e.g. expect_equal(f()?, value)?");
   } else if (promise_wait_fits(body, actual, expected)) {
-    ms_strbuild_append_text(&hint, "a call that waits returns a Promise; call wait() on it to get the result");
-    found = true;
-  } else if (ms_ty_is(types, actual, MS_BUILTIN_Promise) && ms_ty_arg_count(types, actual) == 1 &&
-             !ms_ty_is(types, expected, MS_BUILTIN_Promise)) {
-    ms_check_appendf(body->program, &hint,
-                     "a call that waits returns a Promise; wait() gives its result, %T!, so call wait() and unwrap it with a trailing '?' or '.get()' before using it as %T",
-                     ms_ty_args(types, actual)[0], expected);
-    found = true;
+    ms_strbuild_append_text(out, "; a call that waits returns a Promise; call wait() on it to get the result");
+  } else if (ms_ty_is(t, actual, MS_BUILTIN_Promise) && ms_ty_arg_count(t, actual) == 1 && !ms_ty_is(t, expected, MS_BUILTIN_Promise)) {
+    ms_check_appendf(body->program, out, "; a call that waits returns a Promise; wait() gives its result, %T!, so call wait() and unwrap it with a trailing '?' or '.get()' before using it as %T", ms_ty_args(t, actual)[0], expected);
   } else if (uncalled_function(body, actual, expected)) {
-    ms_check_appendf(body->program, &hint, "this is a method, not a property; call it with parentheses to get its %T result, as in `xs.length()`", ms_ty_result(types, actual));
-    found = true;
+    ms_check_appendf(body->program, out, "; this is a method, not a property; call it with parentheses to get its %T result, as in `xs.length()`", ms_ty_result(t, actual));
   }
-  if (found) {
-    ms_strbuild_append_text(out, "; ");
-    ms_strbuild_append(out, ms_strbuild_span(&hint));
-  } else if (ms_ty_kind(types, expected) == MS_TY_CONTRACT && !ms_ty_is_invalid(types, actual)) {
+  if (ms_strbuild_length(out) == before && ms_ty_kind(t, expected) == MS_TY_CONTRACT && !ms_ty_is_invalid(t, actual)) {
     ms_strbuild_append_text(out, "; ");
     const MsDef *def = body_def(body, actual);
     const bool source = def != NULL && def->symbol != 0 && body->program->symbols.ptr[def->symbol].native == MS_NATIVE_SOURCE &&
-                        (ms_ty_kind(types, actual) == MS_TY_TYPE || ms_ty_kind(types, actual) == MS_TY_ALTERNATIVE);
+                        (ms_ty_kind(t, actual) == MS_TY_TYPE || ms_ty_kind(t, actual) == MS_TY_ALTERNATIVE);
     if (has_generic_operation(body, expected)) {
-      ms_check_appendf(body->program, out,
-                       "%T declares an operation with type parameters of its own, so it bounds a type parameter (`fn f[T %T](x T)`) but cannot type a value",
-                       expected, expected);
+      ms_check_appendf(body->program, out, "%T declares an operation with type parameters of its own, so it bounds a type parameter (`fn f[T %T](x T)`) but cannot type a value", expected, expected);
     } else if (source && !ms_check_implements(body->program, actual, expected)) {
-      MsStrBuild gap = ms_strbuild_new();
-      (void)ms_check_shape_gap(body->program, actual, expected, &gap);
-      ms_check_appendf(body->program, out,
-                       "%T does not satisfy %T by its own methods (%S); declare each operation as a method of %T with the interface's exact signature",
-                       actual, expected, ms_strbuild_span(&gap), actual);
+      MsStrBuild gap = ms_strbuild_new(); (void)ms_check_shape_gap(body->program, actual, expected, &gap);
+      ms_check_appendf(body->program, out, "%T does not satisfy %T by its own methods (%S); declare each operation as a method of %T with the interface's exact signature", actual, expected, ms_strbuild_span(&gap), actual);
       ms_strbuild_free(&gap);
     } else ms_check_appendf(body->program, out, "use a concrete value implementing %T", expected);
   }
-  ms_strbuild_free(&hint);
 }
 
 bool body_expr_is_atomic(const MsExpr *expr) {
@@ -250,83 +227,58 @@ static bool all_digits(MsSpan text) {
 }
 
 static bool rewrite(Body *body, MsSpan source, const MsExpr *expr, const char *prefix, const char *suffix, bool method) {
-  const MsPos start = ms_expr_start(expr);
-  MsSpan text = {0};
+  const MsPos start = ms_expr_start(expr); MsSpan text = {0};
   if (expr->end.offset <= start.offset || !ms_span_slice(source, start.offset, expr->end.offset, &text)) return false;
-  MsStrBuild out = ms_strbuild_new();
-  const bool parens = method && !body_expr_is_atomic(expr);
+  MsStrBuild out = ms_strbuild_new(); const bool parens = method && !body_expr_is_atomic(expr);
   ms_check_appendf(body->program, &out, "%s%s%S%s%s", prefix, parens ? "(" : "", text, parens ? ")" : "", suffix);
   ms_check_attach_fix(body->program, start, expr->end, ms_strbuild_finish(&out));
   return true;
 }
 
 static void attach_to_float_fix(Body *body, MsSpan source, const MsExpr *expr, bool fallback_number_to_float) {
-  MsSpan text = {0};
-  const MsPos start = ms_expr_start(expr);
+  MsSpan text = {0}; const MsPos start = ms_expr_start(expr);
   if (expr->kind == MS_E_NUMBER) {
-    if (ms_span_slice(source, start.offset, expr->end.offset, &text) && all_digits(text)) {
-      (void)rewrite(body, source, expr, "", ".0", false);
-      return;
-    }
+    if (ms_span_slice(source, start.offset, expr->end.offset, &text) && all_digits(text)) { (void)rewrite(body, source, expr, "", ".0", false); return; }
     if (!fallback_number_to_float) return;
   }
   (void)rewrite(body, source, expr, "", ".to_float()", true);
 }
 
 static void attach_fix(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
-  const MsTyTable *types = &body->program->types;
+  const MsTyTable *t = &body->program->types;
   if (promise_wait_fits(body, actual, expected)) { (void)rewrite(body, body->source, expr, "", ".wait()", true); return; }
-  if (uncalled_function(body, actual, expected)) {
-    if (body_expr_is_atomic(expr)) (void)rewrite(body, body->source, expr, "", "()", false);
-    return;
-  }
-  if (ms_ty_is(types, actual, MS_BUILTIN_Int) && ms_ty_is(types, expected, MS_BUILTIN_Float)) {
-    attach_to_float_fix(body, body->source, expr, true);
-    return;
-  }
-  if ((ms_ty_is(types, actual, MS_BUILTIN_Int) || ms_ty_is(types, actual, MS_BUILTIN_Float) ||
-       ms_ty_is(types, actual, MS_BUILTIN_Bool)) && ms_ty_is(types, expected, MS_BUILTIN_String)) {
-    const MsPos start = ms_expr_start(expr);
-    MsSpan text = {0};
+  if (uncalled_function(body, actual, expected)) { if (body_expr_is_atomic(expr)) (void)rewrite(body, body->source, expr, "", "()", false); return; }
+  if (ms_ty_is(t, actual, MS_BUILTIN_Int) && ms_ty_is(t, expected, MS_BUILTIN_Float)) { attach_to_float_fix(body, body->source, expr, true); return; }
+  if ((ms_ty_is(t, actual, MS_BUILTIN_Int) || ms_ty_is(t, actual, MS_BUILTIN_Float) || ms_ty_is(t, actual, MS_BUILTIN_Bool)) && ms_ty_is(t, expected, MS_BUILTIN_String)) {
+    const MsPos start = ms_expr_start(expr); MsSpan text = {0};
     if (expr->end.offset <= start.offset || !ms_span_slice(body->source, start.offset, expr->end.offset, &text)) return;
     if (expr->kind == MS_E_NUMBER && all_digits(text)) { (void)rewrite(body, body->source, expr, "\"", "\"", false); return; }
     for (size_t i = 0; i < text.len; i++) if (text.ptr[i] == '"' || text.ptr[i] == '{' || text.ptr[i] == '}' || text.ptr[i] == '\n') return;
     (void)rewrite(body, body->source, expr, "f\"{", "}\"", false);
     return;
   }
-  if (ms_ty_is(types, actual, MS_BUILTIN_String) && ms_ty_is(types, expected, MS_BUILTIN_Error)) {
-    (void)rewrite(body, body->source, expr, "Error(", ")", false);
-  }
+  if (ms_ty_is(t, actual, MS_BUILTIN_String) && ms_ty_is(t, expected, MS_BUILTIN_Error)) (void)rewrite(body, body->source, expr, "Error(", ")", false);
 }
 
 /* ---- reporting ---- */
 
 bool body_is_none_type(const Body *body, MsTy actual) {
-  const MsTyTable *types = &body->program->types;
-  const MsTy inner = ms_ty_unwrap_nullable(types, actual);
-  if (inner == MS_TY_NONE || ms_ty_kind(types, inner) != MS_TY_VARIABLE || !ms_ty_row(types, actual)->open ||
-      ms_ty_row(types, actual)->def == 0) {
-    return false;
-  }
-  const MsDef *def = ms_defs_get(&body->program->defs, ms_ty_row(types, actual)->def);
+  const MsTyTable *t = &body->program->types; const MsTy inner = ms_ty_unwrap_nullable(t, actual);
+  if (inner == MS_TY_NONE || ms_ty_kind(t, inner) != MS_TY_VARIABLE || !ms_ty_row(t, actual)->open || ms_ty_row(t, actual)->def == 0) return false;
+  const MsDef *def = ms_defs_get(&body->program->defs, ms_ty_row(t, actual)->def);
   return def->variables.len == 1 && def->variables.ptr[0] == inner;
 }
 
 void body_report_uninferred_none(Body *body, MsPos pos) {
-  if (!body->quiet) {
-    ms_check_reportf(body->program, body->module, pos, MS_CODE(3080, 1),
-                     "cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value");
-  }
+  if (!body->quiet) body_reportf(body, pos, MS_CODE(3080, 1), "cannot infer the type of null; give it a target, e.g. `x Int? := null`, or pass a value");
 }
 
-static bool same_named_pair(const MsTyTable *types, MsTy left, MsTy right, MsTy *first, MsTy *second) {
+static bool same_named_pair(const MsTyTable *t, MsTy left, MsTy right, MsTy *first, MsTy *second) {
   if (left == right) return false;
-  const MsTyRow *a = ms_ty_row(types, left), *b = ms_ty_row(types, right);
+  const MsTyRow *a = ms_ty_row(t, left), *b = ms_ty_row(t, right);
   if (a->name == b->name && a->def != 0 && b->def != 0 && a->def != b->def) { *first = left; *second = right; return true; }
   if (a->arg_count != b->arg_count) return false;
-  for (uint32_t at = 0; at < a->arg_count; at++) {
-    if (same_named_pair(types, ms_ty_args(types, left)[at], ms_ty_args(types, right)[at], first, second)) return true;
-  }
+  for (uint32_t at = 0; at < a->arg_count; at++) if (same_named_pair(t, ms_ty_args(t, left)[at], ms_ty_args(t, right)[at], first, second)) return true;
   return false;
 }
 
@@ -335,8 +287,7 @@ static void append_same_print_detail(const Body *body, MsStrBuild *out, MsTy act
   ms_ty_show(&left, body->program->names, &body->program->types, expected);
   ms_ty_show(&right, body->program->names, &body->program->types, actual);
   const bool same = ms_span_equal(ms_strbuild_span(&left), ms_strbuild_span(&right));
-  ms_strbuild_free(&left);
-  ms_strbuild_free(&right);
+  ms_strbuild_free(&left); ms_strbuild_free(&right);
   if (!same) return;
   MsTy first = MS_TY_NONE, second = MS_TY_NONE;
   if (!same_named_pair(&body->program->types, expected, actual, &first, &second)) {
@@ -346,8 +297,7 @@ static void append_same_print_detail(const Body *body, MsStrBuild *out, MsTy act
   const MsCheckProgram *p = body->program;
   const MsName mod_a = p->modules.ptr[p->symbols.ptr[ms_defs_get(&p->defs, ms_ty_row(&p->types, first)->def)->symbol].module].file;
   const MsName mod_b = p->modules.ptr[p->symbols.ptr[ms_defs_get(&p->defs, ms_ty_row(&p->types, second)->def)->symbol].module].file;
-  ms_check_appendf(p, out, "; these are two different types both named %N: the expected one is declared in %N, the found one is declared in %N",
-                   ms_ty_row(&p->types, first)->name, mod_a, mod_b);
+  ms_check_appendf(p, out, "; these are two different types both named %N: the expected one is declared in %N, the found one is declared in %N", ms_ty_row(&p->types, first)->name, mod_a, mod_b);
 }
 
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context) {
@@ -358,14 +308,9 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   if (is_null) ms_check_appendf(body->program, &text, "expected %T, found null", expected);
   else ms_check_appendf(body->program, &text, "expected %T, found %T", expected, actual);
   body_context_append(body, context, &text);
-  if (is_null) {
-    ms_check_appendf(body->program, &text, "; null is absent, so it fits only a nullable position: declare the target %T? or give a value", expected);
-  } else {
-    append_same_print_detail(body, &text, actual, expected);
-    append_hints(body, &text, actual, expected);
-  }
-  const bool hashable = ms_ty_is(&body->program->types, expected, MS_BUILTIN_Hashable);
-  ms_check_report(body->program, body->module, expr->pos, hashable ? MS_CODE(3021, 0) : MS_CODE(3001, 1), ms_strbuild_finish(&text));
+  if (is_null) ms_check_appendf(body->program, &text, "; null is absent, so it fits only a nullable position: declare the target %T? or give a value", expected);
+  else { append_same_print_detail(body, &text, actual, expected); append_hints(body, &text, actual, expected); }
+  ms_check_report(body->program, body->module, expr->pos, ms_ty_is(&body->program->types, expected, MS_BUILTIN_Hashable) ? MS_CODE(3021, 0) : MS_CODE(3001, 1), ms_strbuild_finish(&text));
   if (!is_null) attach_fix(body, expr, actual, expected);
 }
 
@@ -504,31 +449,25 @@ bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsT
 /* ---- unknown member & case diagnostics ---- */
 
 static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
-  MsCheckProgram *program = body->program;
-  const size_t first = out->len;
-  const MsDef *def = body_def(body, receiver);
+  MsCheckProgram *program = body->program; const size_t first = out->len; const MsDef *def = body_def(body, receiver);
   if (def != NULL && ms_ty_kind(&program->types, receiver) == MS_TY_TYPE) {
-    for (size_t i = 0; i < def->fields.len; i++) ms_span_list_push(out, ms_names_span(program->names, def->fields.ptr[i].name));
+    for (size_t i = 0; i < def->fields.len; i++) ms_span_list_push(out, ms_check_span(program, def->fields.ptr[i].name));
   }
-  for (size_t i = 0; def != NULL && i < def->operations.len; i++) ms_span_list_push(out, ms_names_span(program->names, def->operations.ptr[i].name));
+  for (size_t i = 0; def != NULL && i < def->operations.len; i++) ms_span_list_push(out, ms_check_span(program, def->operations.ptr[i].name));
   ms_check_native_names(program, receiver, out);
   for (size_t i = 0; i < program->methods.len; i++) {
-    const MsMethodEntry *entry = &program->methods.ptr[i];
-    MsTyList bound = {0};
+    const MsMethodEntry *entry = &program->methods.ptr[i]; MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
     if (ms_check_unify_receiver(&program->types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr) &&
         ms_check_bounds_satisfied(program, entry->variables.ptr, entry->shared, bound.ptr)) {
-      ms_span_list_push(out, ms_names_span(program->names, entry->name));
+      ms_span_list_push(out, ms_check_span(program, entry->name));
     }
     ms_ty_list_free(&bound);
   }
-  const bool prim = ms_ty_kind(&program->types, receiver) == MS_TY_PRIMITIVE;
-  const bool text = ms_ty_is(&program->types, receiver, MS_BUILTIN_String);
+  const bool prim = ms_ty_kind(&program->types, receiver) == MS_TY_PRIMITIVE, text = ms_ty_is(&program->types, receiver, MS_BUILTIN_String);
   size_t kept = first;
   for (size_t i = first; i < out->len; i++) {
-    if (!(prim && ms_span_is_text(out->ptr[i], "clone")) && !(text && ms_span_is_text(out->ptr[i], "to_string"))) {
-      out->ptr[kept++] = out->ptr[i];
-    }
+    if (!(prim && ms_span_is_text(out->ptr[i], "clone")) && !(text && ms_span_is_text(out->ptr[i], "to_string"))) out->ptr[kept++] = out->ptr[i];
   }
   out->len = kept;
 }
@@ -537,17 +476,15 @@ static bool has_name(const MsSpanList *names, MsSpan name) {
   for (size_t i = 0; i < names->len; i++) if (ms_span_equal(names->ptr[i], name)) return true;
   return false;
 }
-
 static size_t unique_count(const MsSpanList *names) {
   size_t count = 0;
   for (size_t i = 0; i < names->len; i++) {
     bool seen = false;
     for (size_t at = 0; at < i && !seen; at++) seen = ms_span_equal(names->ptr[at], names->ptr[i]);
-    count += seen ? 0 : 1;
+    count += !seen;
   }
   return count;
 }
-
 static bool name_in_list(MsSpan name, const char *const *names) {
   for (size_t i = 0; names[i] != NULL; i++) if (ms_span_is_text(name, names[i])) return true;
   return false;
@@ -555,30 +492,20 @@ static bool name_in_list(MsSpan name, const char *const *names) {
 #define NAME_IN(name, ...) name_in_list(name, (const char *const[]){__VA_ARGS__, NULL})
 
 static bool habit_before_payload(Body *body, MsTy receiver, MsName id, MsSpan name, MsStrBuild *out) {
-  const MsTyTable *types = &body->program->types;
-  const MsSymbol *sym = body_find_symbol(body, id);
+  const MsTyTable *t = &body->program->types; const MsSymbol *sym = body_find_symbol(body, id);
   if (sym != NULL && sym->kind == MS_SYMBOL_FN) {
-    ms_check_appendf(body->program, out,
-                     "; %S is a function here, not a method of %T: call it as %S(value) with the value as an argument, or declare it as a method with `fn %T.%S()`",
-                     name, receiver, name, receiver, name);
+    ms_check_appendf(body->program, out, "; %S is a function here, not a method of %T: call it as %S(value) with the value as an argument, or declare it as a method with `fn %T.%S()`", name, receiver, name, receiver, name);
     return true;
   }
-  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Nullable), result = ms_ty_is(types, receiver, MS_BUILTIN_Result);
+  const bool opt = ms_ty_is(t, receiver, MS_BUILTIN_Nullable), res = ms_ty_is(t, receiver, MS_BUILTIN_Result);
   const char *fix = NULL;
-  if (optional && (NAME_IN(name, "unwrap", "expect", "value", "unwrap_or") || NAME_IN(name, "unwrap_or_else", "or_default", "unwrap_or_default"))) {
-    fix = "read a nullable with `x or default` or `if x != null { ... }`";
-  } else if (optional && NAME_IN(name, "map_or", "is_some_and", "flatten", "filter")) {
-    fix = "test a nullable with `if x != null { ... }` or give it a default with `x or default`";
-  } else if (result && (NAME_IN(name, "unwrap", "expect", "unwrap_or", "unwrap_or_else") || NAME_IN(name, "unwrap_or_default"))) {
-    fix = "read a Result with `x?` inside a fn that returns Result, x.get_or(default), x.get_or_else(create) for a lazy fallback, or `if value := x { ... }`";
-  } else if (result && NAME_IN(name, "unwrap_err", "err", "ok")) {
-    fix = "inspect a Result with `if value := x { ... }` or is_error()";
-  }
+  if (opt && NAME_IN(name, "unwrap", "expect", "value", "unwrap_or", "unwrap_or_else", "or_default", "unwrap_or_default")) fix = "read a nullable with `x or default` or `if x != null { ... }`";
+  else if (opt && NAME_IN(name, "map_or", "is_some_and", "flatten", "filter")) fix = "test a nullable with `if x != null { ... }` or give it a default with `x or default`";
+  else if (res && NAME_IN(name, "unwrap", "expect", "unwrap_or", "unwrap_or_else", "unwrap_or_default")) fix = "read a Result with `x?` inside a fn that returns Result, x.get_or(default), x.get_or_else(create) for a lazy fallback, or `if value := x { ... }`";
+  else if (res && NAME_IN(name, "unwrap_err", "err", "ok")) fix = "inspect a Result with `if value := x { ... }` or is_error()";
   if (fix != NULL) { ms_check_appendf(body->program, out, "; %s", fix); return true; }
-  if (!optional && !result && NAME_IN(name, "is_none", "is_some")) {
-    ms_check_appendf(body->program, out,
-                     "; a value of type %T is never null here. xs[i] returns the element and faults when i is out of range: use xs.get_or(i, default) for a fallback, or check i against xs.length() first",
-                     receiver);
+  if (!opt && !res && NAME_IN(name, "is_none", "is_some")) {
+    ms_check_appendf(body->program, out, "; a value of type %T is never null here. xs[i] returns the element and faults when i is out of range: use xs.get_or(i, default) for a fallback, or check i against xs.length() first", receiver);
     return true;
   }
   return false;
@@ -606,9 +533,7 @@ static bool synonym_hint(MsSpan name, const MsSpanList *names, MsStrBuild *out) 
   }
   size_t count = 0;
   if (ms_strbuild_length(&snake) != name.len && has_name(names, ms_strbuild_span(&snake))) {
-    ms_strbuild_append_byte(&found, '\'');
-    ms_strbuild_append(&found, ms_strbuild_span(&snake));
-    ms_strbuild_append_byte(&found, '\'');
+    ms_strbuild_append_byte(&found, '\''); ms_strbuild_append(&found, ms_strbuild_span(&snake)); ms_strbuild_append_byte(&found, '\'');
     count++;
   }
   for (size_t row = 0; row < MS_COUNT_OF(MEMBER_SYNONYMS); row++) {
@@ -617,66 +542,46 @@ static bool synonym_hint(MsSpan name, const MsSpanList *names, MsStrBuild *out) 
       for (size_t i = 0; i < names->len; i++) {
         if (ms_span_is_text(names->ptr[i], MEMBER_SYNONYMS[row][at])) {
           ms_strbuild_append_text(&found, count++ == 0 ? "'" : " or '");
-          ms_strbuild_append_text(&found, MEMBER_SYNONYMS[row][at]);
-          ms_strbuild_append_byte(&found, '\'');
+          ms_strbuild_append_text(&found, MEMBER_SYNONYMS[row][at]); ms_strbuild_append_byte(&found, '\'');
         }
       }
     }
   }
-  if (count != 0) {
-    ms_strbuild_append_text(out, "; did you mean ");
-    ms_strbuild_append(out, ms_strbuild_span(&found));
-    ms_strbuild_append_byte(out, '?');
-  }
-  ms_strbuild_free(&snake);
-  ms_strbuild_free(&found);
+  if (count != 0) { ms_strbuild_append_text(out, "; did you mean "); ms_strbuild_append(out, ms_strbuild_span(&found)); ms_strbuild_append_byte(out, '?'); }
+  ms_strbuild_free(&snake); ms_strbuild_free(&found);
   return count != 0;
 }
 
 static void append_available(MsStrBuild *out, const MsSpanList *names, MsSpan name) {
-  const size_t total = unique_count(names);
-  MsSpanList same = {0};
-  if (total > 40) {
-    for (size_t i = 0; i < names->len; i++) {
-      if (name.len != 0 && names->ptr[i].len != 0 && names->ptr[i].ptr[0] == name.ptr[0]) ms_span_list_push(&same, names->ptr[i]);
-    }
+  const size_t total = unique_count(names); MsSpanList same = {0};
+  if (total > 40 && name.len != 0) {
+    for (size_t i = 0; i < names->len; i++) if (names->ptr[i].len != 0 && names->ptr[i].ptr[0] == name.ptr[0]) ms_span_list_push(&same, names->ptr[i]);
   }
   if (same.len != 0) {
-    ms_strbuild_append_text(out, "; available starting with '");
-    ms_strbuild_append(out, (MsSpan){name.ptr, 1});
-    ms_strbuild_append_text(out, "': ");
-    ms_suggest_list(out, &same, same.len);
-    ms_strbuild_printf(out, "; %zu members in total", total);
-  } else {
-    ms_strbuild_append_text(out, "; available: ");
-    ms_suggest_list(out, names, 40);
-  }
+    ms_strbuild_append_text(out, "; available starting with '"); ms_strbuild_append(out, (MsSpan){name.ptr, 1});
+    ms_strbuild_append_text(out, "': "); ms_suggest_list(out, &same, same.len); ms_strbuild_printf(out, "; %zu members in total", total);
+  } else { ms_strbuild_append_text(out, "; available: "); ms_suggest_list(out, names, 40); }
   ms_span_list_free(&same);
 }
 
 static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuild *out) {
-  MsCheckProgram *program = body->program;
-  MsTyTable *types = &program->types;
+  MsCheckProgram *program = body->program; MsTyTable *t = &program->types;
   for (size_t i = 0; i < program->methods.len; i++) {
     const MsMethodEntry *entry = &program->methods.ptr[i];
     if (entry->name != name) continue;
     MsTyList bound = {0};
     for (uint32_t at = 0; at < entry->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (!ms_check_unify_receiver(types, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
-      ms_ty_list_free(&bound);
-      continue;
-    }
-    for (uint32_t at = 0; at < entry->shared; at++) {
-      const MsTy actual = bound.ptr[at];
-      const MsTyVariable *rec = ms_ty_variable(types, entry->variables.ptr[at]);
-      for (size_t each = 0; actual != MS_TY_NONE && rec != NULL && each < rec->bounds.len; each++) {
-        const MsTy wanted = ms_ty_subst(types, rec->bounds.ptr[each], entry->variables.ptr, bound.ptr, entry->shared);
-        if (ms_check_implements(program, actual, wanted)) continue;
-        ms_check_appendf(program, out, "; %N requires %T to be %T; ", name, actual, wanted);
-        if (ms_ty_kind(types, actual) == MS_TY_VARIABLE) ms_check_appendf(program, out, "declare %T %T on the enclosing function", actual, wanted);
-        else ms_check_unsatisfied_message(program, actual, wanted, "use a type that implements it", out);
-        ms_ty_list_free(&bound);
-        return true;
+    if (ms_check_unify_receiver(t, entry->receiver, receiver, entry->variables.ptr, entry->shared, bound.ptr)) {
+      for (uint32_t at = 0; at < entry->shared; at++) {
+        const MsTy actual = bound.ptr[at]; const MsTyVariable *rec = ms_ty_variable(t, entry->variables.ptr[at]);
+        for (size_t each = 0; actual != MS_TY_NONE && rec != NULL && each < rec->bounds.len; each++) {
+          const MsTy wanted = ms_ty_subst(t, rec->bounds.ptr[each], entry->variables.ptr, bound.ptr, entry->shared);
+          if (ms_check_implements(program, actual, wanted)) continue;
+          ms_check_appendf(program, out, "; %N requires %T to be %T; ", name, actual, wanted);
+          if (ms_ty_kind(t, actual) == MS_TY_VARIABLE) ms_check_appendf(program, out, "declare %T %T on the enclosing function", actual, wanted);
+          else ms_check_unsatisfied_message(program, actual, wanted, "use a type that implements it", out);
+          ms_ty_list_free(&bound); return true;
+        }
       }
     }
     ms_ty_list_free(&bound);
@@ -685,82 +590,52 @@ static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuil
 }
 
 static bool payload_or_collection_hint(Body *body, MsTy receiver, MsSpan name, bool field, const MsSpanList *names, MsStrBuild *out) {
-  const MsTyTable *types = &body->program->types;
-  const bool optional = ms_ty_is(types, receiver, MS_BUILTIN_Nullable);
-  if ((optional || ms_ty_is(types, receiver, MS_BUILTIN_Result)) && ms_ty_arg_count(types, receiver) > 0) {
-    const MsTy payload = ms_ty_args(types, receiver)[0];
-    MsSpanList inner = {0};
-    member_names(body, payload, &inner);
-    const bool has = has_name(&inner, name);
-    ms_span_list_free(&inner);
+  const MsTyTable *t = &body->program->types; const bool opt = ms_ty_is(t, receiver, MS_BUILTIN_Nullable);
+  if ((opt || ms_ty_is(t, receiver, MS_BUILTIN_Result)) && ms_ty_arg_count(t, receiver) > 0) {
+    const MsTy payload = ms_ty_args(t, receiver)[0]; MsSpanList inner = {0}; member_names(body, payload, &inner);
+    const bool has = has_name(&inner, name); ms_span_list_free(&inner);
     if (has) {
-      ms_check_appendf(body->program, out, "; the value is a %s of %T, which has %S", optional ? "nullable" : "Result", payload, name);
-      if (optional && field) {
-        ms_check_appendf(body->program, out,
-                         ": a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then `if x != null { x.%S }`, or write `x or default`", name);
-        return true;
-      }
-      ms_strbuild_append_text(out, ": unwrap it first with ");
-      ms_strbuild_append_text(out, optional ? "`if x != null { ... }` or `x or default`"
-                                            : "`x?` inside a fn that returns Result, `if value := x { ... }` or x.get_or(default)");
+      ms_check_appendf(body->program, out, "; the value is a %s of %T, which has %S", opt ? "nullable" : "Result", payload, name);
+      if (opt && field) ms_check_appendf(body->program, out, ": a field is not narrowed by a null test, so bind it to a name first, as in `x := a.b` then `if x != null { x.%S }`, or write `x or default`", name);
+      else ms_check_appendf(body->program, out, ": unwrap it first with %s", opt ? "`if x != null { ... }` or `x or default`" : "`x?` inside a fn that returns Result, `if value := x { ... }` or x.get_or(default)");
       return true;
     }
   }
-  const bool collection = ms_ty_is(types, receiver, MS_BUILTIN_List) || ms_ty_is(types, receiver, MS_BUILTIN_Map) ||
-                          ms_ty_is(types, receiver, MS_BUILTIN_Set);
-  if (collection && (ms_span_is_text(name, "some") || ms_span_is_text(name, "every"))) {
-    ms_check_appendf(body->program, out, "; %S(predicate) is now %s(predicate)", name, ms_span_is_text(name, "some") ? "any" : "all");
-    return true;
-  }
-  if (ms_ty_is(types, receiver, MS_BUILTIN_Map) && ms_span_is_text(name, "set")) {
-    ms_strbuild_append_text(out, "; write m[key] = value or m.add(key, value) to insert or replace a Map entry; available: ");
-    ms_suggest_list(out, names, names->len);
-    return true;
-  }
+  const bool coll = ms_ty_is(t, receiver, MS_BUILTIN_List) || ms_ty_is(t, receiver, MS_BUILTIN_Map) || ms_ty_is(t, receiver, MS_BUILTIN_Set);
+  if (coll && (ms_span_is_text(name, "some") || ms_span_is_text(name, "every"))) { ms_check_appendf(body->program, out, "; %S(predicate) is now %s(predicate)", name, ms_span_is_text(name, "some") ? "any" : "all"); return true; }
+  if (ms_ty_is(t, receiver, MS_BUILTIN_Map) && ms_span_is_text(name, "set")) { ms_strbuild_append_text(out, "; write m[key] = value or m.add(key, value) to insert or replace a Map entry; available: "); ms_suggest_list(out, names, names->len); return true; }
   return synonym_hint(name, names, out);
 }
 
 static MsSpan declaring_interface(const Body *body, MsTy variable, MsName name) {
-  const MsCheckProgram *program = body->program;
-  for (size_t i = 1; i < program->symbols.len; i++) {
-    const MsSymbol *sym = &program->symbols.ptr[i];
-    const MsDef *def = sym->kind == MS_SYMBOL_TYPE && sym->def != 0 ? ms_defs_get(&program->defs, sym->def) : NULL;
-    if (def == NULL || def->kind != MS_TY_CONTRACT || body_find_symbol(body, sym->name) != sym ||
-        sym->name == ms_ty_row(&program->types, variable)->name) continue;
-    for (size_t at = 0; at < def->operations.len; at++) {
-      if (def->operations.ptr[at].name == name) return ms_names_span(program->names, sym->name);
-    }
+  const MsCheckProgram *p = body->program;
+  for (size_t i = 1; i < p->symbols.len; i++) {
+    const MsSymbol *sym = &p->symbols.ptr[i];
+    const MsDef *def = sym->kind == MS_SYMBOL_TYPE && sym->def != 0 ? ms_defs_get(&p->defs, sym->def) : NULL;
+    if (def == NULL || def->kind != MS_TY_CONTRACT || body_find_symbol(body, sym->name) != sym || sym->name == ms_ty_row(&p->types, variable)->name) continue;
+    for (size_t at = 0; at < def->operations.len; at++) if (def->operations.ptr[at].name == name) return ms_check_span(p, sym->name);
   }
   return (MsSpan){0};
 }
 
 void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver) {
-  const MsTyTable *types = &body->program->types;
-  if (body->quiet || ms_ty_has_invalid(types, receiver)) return;
-  const MsSpan name = ms_names_span(body->program->names, member->u.member.name);
-  if (ms_span_is_text(name, MS_INDEX_SET)) {
-    ms_check_reportf(body->program, body->module, member->pos, MS_CHECK_TYPE,
-                     "index assignment requires a List[T], Map[K, V], or IndexedSet[K, V]; Bytes and String are immutable, build a new value instead");
-    return;
-  }
+  const MsTyTable *t = &body->program->types;
+  if (body->quiet || ms_ty_has_invalid(t, receiver)) return;
+  const MsSpan name = ms_check_span(body->program, member->u.member.name);
+  if (ms_span_is_text(name, MS_INDEX_SET)) { body_reportf(body, member->pos, MS_CHECK_TYPE, "index assignment requires a List[T], Map[K, V], or IndexedSet[K, V]; Bytes and String are immutable, build a new value instead"); return; }
   MsStrBuild unmet_msg = ms_strbuild_new();
   const bool unmet = unmet_member_bound(body, receiver, member->u.member.name, &unmet_msg);
-  if ((name.len != 0 && name.ptr[0] == '[') ||
-      (!unmet && ms_ty_kind(types, receiver) != MS_TY_PRIMITIVE && ms_check_standard_operation(body->program, member->u.member.name, receiver))) {
-    ms_strbuild_free(&unmet_msg);
-    return;
+  if ((name.len != 0 && name.ptr[0] == '[') || (!unmet && ms_ty_kind(t, receiver) != MS_TY_PRIMITIVE && ms_check_standard_operation(body->program, member->u.member.name, receiver))) {
+    ms_strbuild_free(&unmet_msg); return;
   }
-  MsStrBuild text = ms_strbuild_new();
-  ms_check_appendf(body->program, &text, "unknown or ambiguous member %S on %T", name, receiver);
-  MsSpanList names = {0};
-  member_names(body, receiver, &names);
+  MsStrBuild text = ms_strbuild_new(); ms_check_appendf(body->program, &text, "unknown or ambiguous member %S on %T", name, receiver);
+  MsSpanList names = {0}; member_names(body, receiver, &names);
   if (unmet) ms_strbuild_append(&text, ms_strbuild_span(&unmet_msg));
   else if (habit_before_payload(body, receiver, member->u.member.name, name, &text)) {}
   else if (payload_or_collection_hint(body, receiver, name, member->u.member.left->kind == MS_E_MEMBER, &names, &text)) {}
-  else if (ms_suggest_did_you_mean(&text, name, &names)) {
-    if (unique_count(&names) <= 40) append_available(&text, &names, name);
-  } else if (names.len != 0) append_available(&text, &names, name);
-  else if (ms_ty_kind(types, receiver) == MS_TY_VARIABLE) {
+  else if (ms_suggest_did_you_mean(&text, name, &names)) { if (unique_count(&names) <= 40) append_available(&text, &names, name); }
+  else if (names.len != 0) append_available(&text, &names, name);
+  else if (ms_ty_kind(t, receiver) == MS_TY_VARIABLE) {
     const MsTyVariable *var = ms_ty_variable(&body->program->types, receiver);
     const MsSpan bound = declaring_interface(body, receiver, member->u.member.name);
     if (var->bounds.len != 0) {
@@ -774,69 +649,45 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
       ms_strbuild_append_text(&text, ", or call it on a concrete type");
     } else {
       const MsSpan named = bound.len != 0 ? bound : ms_span_of_text("Contract");
-      ms_check_appendf(body->program, &text,
-                       "; %T has no bound, so it has no operations: bound it where it is declared, as in `fn f[%T %S]` for a function or `fn var Repository[%T %S].add` for a method of a generic type",
-                       receiver, receiver, named, receiver, named);
+      ms_check_appendf(body->program, &text, "; %T has no bound, so it has no operations: bound it where it is declared, as in `fn f[%T %S]` for a function or `fn var Repository[%T %S].add` for a method of a generic type", receiver, receiver, named, receiver, named);
     }
   } else ms_strbuild_append_text(&text, "; this type has no fields or operations");
-  ms_span_list_free(&names);
-  ms_strbuild_free(&unmet_msg);
-  const bool wait = ms_ty_is(types, receiver, MS_BUILTIN_Result) && ms_span_is_text(name, "wait");
+  ms_span_list_free(&names); ms_strbuild_free(&unmet_msg);
+  const bool wait = ms_ty_is(t, receiver, MS_BUILTIN_Result) && ms_span_is_text(name, "wait");
   if (wait) ms_strbuild_append_text(&text, "; this call returns its Result directly, not a Promise, so drop `.wait()`");
   ms_check_report(body->program, body->module, member->pos, MS_CODE(2001, 3), ms_strbuild_finish(&text));
-  const MsSpan source = body->program->modules.ptr[body->module].source;
-  const size_t after = (size_t)member->pos.offset + name.len;
+  const MsSpan source = body->program->modules.ptr[body->module].source; const size_t after = (size_t)member->pos.offset + name.len;
   if (wait && member->pos.offset > 0 && after + 2 <= source.len && source.ptr[after] == '(' && source.ptr[after + 1] == ')') {
-    ms_check_attach_fix(body->program, (MsPos){member->pos.offset - 1, member->pos.line, member->pos.column - 1},
-                        (MsPos){(uint32_t)after + 2, member->pos.line, member->pos.column + (uint32_t)name.len + 2},
-                        ms_string_from_span(ms_span_of_text("")));
+    ms_check_attach_fix(body->program, (MsPos){member->pos.offset - 1, member->pos.line, member->pos.column - 1}, ms_pos_advance(member->pos, name.len + 2), ms_string_from_span(ms_span_of_text("")));
   }
 }
 
 bool body_report_type_member(Body *body, MsPos pos, MsTy owner, MsName name, bool call) {
-  const MsTyTable *types = &body->program->types;
-  const MsDef *def = body_def(body, owner);
-  const bool optional = ms_ty_is(types, owner, MS_BUILTIN_Nullable), contract = ms_ty_kind(types, owner) == MS_TY_CONTRACT;
-  const bool prim = def == NULL && ms_builtin_primitive(ms_names_span(body->program->names, ms_ty_row(types, owner)->name)) != MS_BUILTIN_NONE;
-  const bool result = ms_ty_is(types, owner, MS_BUILTIN_Result);
-  if (!optional && !result && !contract && !prim && !(call && def != NULL && def->cases.len == 0)) return false;
+  const MsTyTable *t = &body->program->types; const MsDef *def = body_def(body, owner);
+  const bool opt = ms_ty_is(t, owner, MS_BUILTIN_Nullable), contract = ms_ty_kind(t, owner) == MS_TY_CONTRACT, res = ms_ty_is(t, owner, MS_BUILTIN_Result);
+  const bool prim = def == NULL && ms_builtin_primitive(ms_check_span(body->program, ms_ty_row(t, owner)->name)) != MS_BUILTIN_NONE;
+  if (!opt && !res && !contract && !prim && !(call && def != NULL && def->cases.len == 0)) return false;
   if (body->quiet) return true;
-  if (result) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
-                     "Result has no qualified cases; write ok(value) or error(cause), and put the type on the binding when nothing else gives it, e.g. r Int! := error(cause)");
-  } else if (optional) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
-                     "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
-  } else if (contract) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
-                     "%T is an interface, not an alternative; declare a concrete type with the methods %T lists, then construct that concrete type",
-                     owner, owner);
-  } else {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION,
-                     "%T has no cases or static members, so `%T.%N%s does not exist; if %N is a module function, import it and call %N(...); if it is a method, call it on a value",
-                     owner, owner, name, call ? "(...)`" : "`", name, name);
-  }
+  if (res) body_reportf(body, pos, MS_CHECK_RESOLUTION, "Result has no qualified cases; write ok(value) or error(cause), and put the type on the binding when nothing else gives it, e.g. r Int! := error(cause)");
+  else if (opt) body_reportf(body, pos, MS_CHECK_RESOLUTION, "Nullable has no qualified cases; write null or the plain value where a T? is expected, and put the type on the binding, e.g. x Int? := null");
+  else if (contract) body_reportf(body, pos, MS_CHECK_RESOLUTION, "%T is an interface, not an alternative; declare a concrete type with the methods %T lists, then construct that concrete type", owner, owner);
+  else body_reportf(body, pos, MS_CHECK_RESOLUTION, "%T has no cases or static members, so `%T.%N%s does not exist; if %N is a module function, import it and call %N(...); if it is a method, call it on a value", owner, owner, name, call ? "(...)`" : "`", name, name);
   return true;
 }
 
 bool body_report_primitive_member(Body *body, const MsExpr *left, MsPos pos, MsName name, bool call) {
-  const MsBuiltin builtin = ms_builtin_primitive(ms_names_span(body->program->names, left->u.sym));
-  if (builtin == MS_BUILTIN_NONE) return false;
-  const MsTy owner = body_primitive(body, builtin);
-  body_set_type(body, left->id, owner);
+  const MsBuiltin b = ms_builtin_primitive(ms_check_span(body->program, left->u.sym));
+  if (b == MS_BUILTIN_NONE) return false;
+  const MsTy owner = body_primitive(body, b); body_set_type(body, left->id, owner);
   return body_report_type_member(body, pos, owner, name, call);
 }
 
 void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bool call) {
   const MsDef *def = body_def(body, owner);
   if (body->quiet || (call && (def == NULL || def->cases.len == 0))) return;
-  if (def == NULL || def->cases.len == 0) {
-    ms_check_reportf(body->program, body->module, pos, MS_CHECK_RESOLUTION, "%N has no member %N; a type name is followed only by an enum case",
-                     ms_ty_row(&body->program->types, owner)->name, name);
-    return;
-  }
+  if (def == NULL || def->cases.len == 0) { body_reportf(body, pos, MS_CHECK_RESOLUTION, "%N has no member %N; a type name is followed only by an enum case", ms_ty_row(&body->program->types, owner)->name, name); return; }
   MsSpanList names = {0};
-  for (size_t i = 0; i < def->cases.len; i++) ms_span_list_push(&names, ms_names_span(body->program->names, def->cases.ptr[i].name));
+  for (size_t i = 0; i < def->cases.len; i++) ms_span_list_push(&names, ms_check_span(body->program, def->cases.ptr[i].name));
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(body->program, &text, "%s %N of %T; cases: ", call ? "unknown alternative case" : "unknown or non-nullary alternative case", name, owner);
   ms_suggest_list(&text, &names, 12);
@@ -847,10 +698,8 @@ void body_report_unknown_case(Body *body, MsPos pos, MsName name, MsTy owner, bo
 
 void body_report_uninferred_case(Body *body, const MsExpr *expr, MsTy owner) {
   if (body->quiet) return;
-  const MsName type_name = ms_ty_row(&body->program->types, owner)->name;
-  ms_check_reportf(body->program, body->module, expr->pos, MS_CODE(3080, 1),
-                   "cannot infer the type arguments of %N for this case; annotate the binding or write them, e.g. %N[Int].%N",
-                   type_name, type_name, expr->u.member.name);
+  const MsName tn = ms_ty_row(&body->program->types, owner)->name;
+  body_reportf(body, expr->pos, MS_CODE(3080, 1), "cannot infer the type arguments of %N for this case; annotate the binding or write them, e.g. %N[Int].%N", tn, tn, expr->u.member.name);
 }
 
 /* ---- unknown-binding habit hints & suggestions (formerly body_flow.c) ---- */
@@ -881,83 +730,63 @@ static bool binding_name_habit(MsSpan name, MsStrBuild *hint, const char **edit)
       for (const char *at = BINDING_HABITS[i].text; *at != '\0'; at++) {
         if (at[0] == '{' && at[1] == '}') { ms_strbuild_append(hint, name); at++; } else ms_strbuild_append_byte(hint, (uint8_t)*at);
       }
-      *edit = BINDING_HABITS[i].edit;
-      return true;
+      *edit = BINDING_HABITS[i].edit; return true;
     }
   }
   return false;
 }
 
 static bool binding_always_known(MsSpan text) {
-  static const char *const SPECIAL[] = {"..", "_", "self", "fixture", "print", "ok_or", "__LINE__", "__FILE__"};
-  for (size_t i = 0; i < MS_COUNT_OF(SPECIAL); i++) if (ms_span_is_text(text, SPECIAL[i])) return true;
-  return ms_is_prelude_type(text) || ms_builtin_primitive(text) != MS_BUILTIN_NONE;
+  return NAME_IN(text, "..", "_", "self", "fixture", "print", "ok_or", "__LINE__", "__FILE__") || ms_is_prelude_type(text) || ms_builtin_primitive(text) != MS_BUILTIN_NONE;
 }
 
 static void collect_value_names(const Body *body, MsSpanList *names) {
-  const MsCheckProgram *program = body->program;
-  for (size_t i = 0; i < body->locals.len; i++) {
-    if (!body->locals.ptr[i].rejected) ms_span_list_push(names, ms_names_span(program->names, body->locals.ptr[i].name));
-  }
-  const MsModuleInfo *info = &program->modules.ptr[body->module];
-  const MsScope *scopes[2] = {&info->scope, &info->imports};
+  const MsCheckProgram *p = body->program;
+  for (size_t i = 0; i < body->locals.len; i++) if (!body->locals.ptr[i].rejected) ms_span_list_push(names, ms_check_span(p, body->locals.ptr[i].name));
+  const MsModuleInfo *info = &p->modules.ptr[body->module]; const MsScope *scopes[2] = {&info->scope, &info->imports};
   for (size_t s = 0; s < 2; s++) {
-    size_t cur = 0;
-    MsName key = 0;
-    MsSymbolId *id = NULL;
-    while (ms_scope_next(scopes[s], &cur, &key, &id)) {
-      if (*id != 0 && program->symbols.ptr[*id].kind == MS_SYMBOL_FN) ms_span_list_push(names, ms_names_span(program->names, key));
-    }
+    size_t cur = 0; MsName key = 0; MsSymbolId *id = NULL;
+    while (ms_scope_next(scopes[s], &cur, &key, &id)) if (*id != 0 && p->symbols.ptr[*id].kind == MS_SYMBOL_FN) ms_span_list_push(names, ms_check_span(p, key));
   }
-  ms_span_list_push(names, ms_span_of_text("print"));
-  ms_span_list_push(names, ms_span_of_text("ok_or"));
+  ms_span_list_push(names, ms_span_of_text("print")); ms_span_list_push(names, ms_span_of_text("ok_or"));
 }
 
 void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_special) {
-  MsCheckProgram *program = body->program;
-  const MsSpan text = ms_names_span(program->names, name);
+  MsCheckProgram *program = body->program; const MsSpan text = ms_check_span(program, name);
   if (body->quiet || (allow_special && (binding_always_known(text) || (body->self_ty != MS_TY_NONE && ms_span_is_text(text, "Self")))) ||
       ms_check_imported_from_missing(program, body->module, name)) return;
   for (size_t i = 0; i < program->diagnostics.len; i++) {
     const MsCheckDiag *d = &program->diagnostics.ptr[i];
     if (d->module == body->module && d->pos.offset == pos.offset && ms_check_is_resolution(d->phase)) return;
   }
-  MsStrBuild htext = ms_strbuild_new(), near_edit = ms_strbuild_new(), stmt = ms_strbuild_new(), habit = ms_strbuild_new(), mod_path = ms_strbuild_new();
-  const char *edit = NULL;
-  bool near = false, imp = false;
-  const bool has_self = body->self_ty != MS_TY_NONE;
-  MsTy fty = MS_TY_NONE;
-  uint32_t fi = 0;
+  MsStrBuild htext = ms_strbuild_new(), fix_buf = ms_strbuild_new(), mod_path = ms_strbuild_new();
+  const char *edit = NULL; bool has_fix = false, imp = false; const bool has_self = body->self_ty != MS_TY_NONE;
+  MsTy fty = MS_TY_NONE; uint32_t fi = 0;
   if (ms_span_is_text(text, "this")) {
     ms_strbuild_append_text(&htext, has_self ? "; the receiver in a method is 'self'; write self instead of this" : "; there is no 'this'; inside a method the receiver is 'self'");
     edit = has_self ? "self" : NULL;
   } else if (ms_span_is_text(text, "pass")) {
     ms_strbuild_append_text(&htext, "; 'pass' is not a keyword, so write 'void' for an empty block or match arm");
-  } else if (binding_name_habit(text, &habit, &edit)) {
-    ms_check_appendf(program, &htext, "; %S", ms_strbuild_span(&habit));
+  } else if (binding_name_habit(text, &fix_buf, &edit)) {
+    ms_check_appendf(program, &htext, "; %S", ms_strbuild_span(&fix_buf));
   } else if (has_self && body_field(body, body->self_ty, name, &fty, &fi)) {
-    ms_strbuild_printf(&htext, "; %.*s is a field of this method's receiver, so write self.%.*s", (int)text.len, (const char *)text.ptr, (int)text.len, (const char *)text.ptr);
-    ms_strbuild_append_text(&near_edit, "self."); ms_strbuild_append(&near_edit, text); near = true;
+    ms_check_appendf(program, &htext, "; %S is a field of this method's receiver, so write self.%S", text, text);
+    ms_check_appendf(program, &fix_buf, "self.%S", text); has_fix = true;
   } else if (ms_std_exporter(program, text, false, &mod_path)) {
     ms_check_appendf(program, &htext, "; add: import %S from \"%S\"", text, ms_strbuild_span(&mod_path));
-    ms_check_appendf(program, &stmt, "import %S from \"%S\"\n", text, ms_strbuild_span(&mod_path));
-    imp = true;
+    ms_check_appendf(program, &fix_buf, "import %S from \"%S\"\n", text, ms_strbuild_span(&mod_path)); imp = true;
   } else {
-    MsSpanList candidates = {0};
-    MsSpan near_name = {0};
-    collect_value_names(body, &candidates);
+    MsSpanList candidates = {0}; MsSpan near_name = {0}; collect_value_names(body, &candidates);
     if (ms_suggest_closest(text, &candidates, &near_name)) {
       ms_check_appendf(program, &htext, "; did you mean '%S'?", near_name);
-      ms_strbuild_append(&near_edit, near_name); near = true;
-    } else {
-      ms_check_appendf(program, &htext, "; declare it with '%S := ...' before use, define 'fn %S(...) T { ... }', or import it from a module", text, text);
-    }
+      ms_strbuild_append(&fix_buf, near_name); has_fix = true;
+    } else ms_check_appendf(program, &htext, "; declare it with '%S := ...' before use, define 'fn %S(...) T { ... }', or import it from a module", text, text);
     ms_span_list_free(&candidates);
   }
-  ms_check_reportf(program, body->module, pos, MS_CODE(2001, 1), "unknown binding %S%S", text, ms_strbuild_span(&htext));
-  const MsPos end = {.offset = pos.offset + (uint32_t)text.len, .line = pos.line, .column = pos.column + (uint32_t)text.len};
+  body_reportf(body, pos, MS_CODE(2001, 1), "unknown binding %S%S", text, ms_strbuild_span(&htext));
+  const MsPos end = ms_pos_advance(pos, text.len);
   if (edit != NULL) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_span_of_text(edit)));
-  else if (near) ms_check_attach_fix(program, pos, end, ms_string_from_span(ms_strbuild_span(&near_edit)));
-  else if (imp) ms_check_attach_fix(program, (MsPos){0, 1, 1}, (MsPos){0, 1, 1}, ms_string_from_span(ms_strbuild_span(&stmt)));
-  ms_strbuild_free(&htext); ms_strbuild_free(&near_edit); ms_strbuild_free(&stmt); ms_strbuild_free(&habit); ms_strbuild_free(&mod_path);
+  else if (has_fix) ms_check_attach_fix(program, pos, end, ms_strbuild_finish(&fix_buf));
+  else if (imp) ms_check_attach_fix(program, (MsPos){0, 1, 1}, (MsPos){0, 1, 1}, ms_strbuild_finish(&fix_buf));
+  ms_strbuild_free(&htext); ms_strbuild_free(&fix_buf); ms_strbuild_free(&mod_path);
 }
