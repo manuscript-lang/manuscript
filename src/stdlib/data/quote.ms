@@ -2,6 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	first_escape_candidate, hex4 from "@std/internal/text/ascii.ms",
+	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 )
 
 // Wraps text in double quotes and escapes it the way JSON does. A control character
@@ -72,10 +73,8 @@ fn c1_control_at(bytes &Bytes, at UInt) Int? {
 // The code point of the line or paragraph separator whose lead byte is at `at`, or
 // null.
 fn separator_at(bytes &Bytes, at UInt) Int? {
-	if at + 2 >= bytes.length() or bytes.get(at + 1) != 0x80 { return null }
-
-	last := bytes.get(at + 2).to_int()
-	return if last == 0xA8 or last == 0xA9 { 0x2000 + last - 0x80 } else { null }
+	if not is_line_separator(bytes, bytes.length(), at) { return null }
+	return 0x2000 + bytes.get(at + 2).to_int() - 0x80
 }
 
 // The bytes of the character `escape_code_at` found: U+2028 and U+2029 take three and a
@@ -87,13 +86,8 @@ fn width_of(code Int) UInt {
 
 // The character with code point `code` as it is written inside the quotes.
 fn escaped(code Int) String {
-	if code == 34 { return "\\\"" }
-	if code == 92 { return "\\\\" }
-	if code == 10 { return "\\n" }
-	if code == 9 { return "\\t" }
-	if code == 13 { return "\\r" }
-	if code == 8 { return "\\b" }
-	if code == 12 { return "\\f" }
+	short := short_escape(code)
+	if not short.is_empty() { return short }
 
 	return "\\u" + hex4(code, false)
 }

@@ -13,6 +13,7 @@ import (
 	KIND_STRING from "@std/internal/json/shape.ms",
 	ascii_digit, first_escape_candidate, hex4,
 	hex_lower_char from "@std/internal/text/ascii.ms",
+	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -548,14 +549,6 @@ export fn w_undo(var w &JsonWriter) Void {
 	)
 }
 
-fn is_line_separator(raw &Bytes, n, i UInt) Bool {
-	if raw.get(i).to_int() != 0xE2 or i + 2 >= n { return false }
-	if raw.get(i + 1).to_int() != 0x80 { return false }
-
-	b2 := raw.get(i + 2).to_int()
-	return b2 == 0xA8 or b2 == 0xA9
-}
-
 fn is_html_special(raw &Bytes, n, i UInt, c Int) Bool {
 	if c == 60 or c == 62 or c == 38 { return true }
 	return is_line_separator(raw, n, i)
@@ -580,20 +573,6 @@ fn find_special(raw &Bytes, n, start UInt, html_safe Bool) UInt {
 	}
 
 	return n
-}
-
-// The two-character escape of a control or quote byte, or "" when it has none.
-fn short_escape(c Int) String {
-	return match c {
-		34 => "\\\""
-		92 => "\\\\"
-		8 => "\\b"
-		12 => "\\f"
-		10 => "\\n"
-		13 => "\\r"
-		9 => "\\t"
-		_ => ""
-	}
 }
 
 // Writes the escape for the special byte at `at` and returns where the next plain run
