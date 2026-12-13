@@ -13,7 +13,6 @@ import (
 	ms_serve_int_to_ptr, msstd_net_connection_is_closed,
 	msstd_net_connection_write_bytes, msstd_net_handle_alias,
 	msstd_net_handle_close from "@std/internal/abi/net.ms",
-	HeadParse from "@std/internal/http/h1_parse.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
 	serve_exchange_hijack, serve_exchange_hijacked, serve_exchange_method,
 	serve_exchange_reject_upgrade, serve_exchange_set_ws_shared,
@@ -31,9 +30,9 @@ import (
 	WS_OP_PONG, WS_OP_TEXT, WsDecError, WsDecoder, WsEvent, new_ws_decoder,
 	ws_close_error_text, ws_encode_control, ws_encode_message, ws_format_close,
 	ws_protocol_error_payload from "@std/internal/ws/codec.ms",
-	ParsedWsUrl, WsRequestFacts, ws_accept_request, ws_build_client_request,
-	ws_check_response, ws_generate_key, ws_handshake_headers_valid,
-	ws_parse_response_head, ws_parse_url,
+	ParsedWsUrl, ResponseHead, WsRequestFacts, ws_accept_request,
+	ws_build_client_request, ws_check_response, ws_generate_key,
+	ws_handshake_headers_valid, ws_parse_response_head, ws_parse_url,
 	ws_rejected_response from "@std/internal/ws/handshake.ms",
 	FlushGuard, ReadGuard, WsShared, kind_code_of, lock_of, map_write_error,
 	next_queued_chunk, remember_write_fault, ws_mark_close_sent, ws_shared_adjust,
@@ -562,31 +561,12 @@ fn checked_url(url &String, options &WsDialOptions) ParsedWsUrl? {
 }
 
 // The server's response head, read from `conn`.
-type ResponseHead {
-	status Int
-	fields HttpHeaders
-	leftover Bytes
-}
-
 fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead! {
 	var buf = BytesBuilder()
 
 	while true {
-		parsed := ws_parse_response_head(
-			buf.view(0, buf.length()).clone(), WS_HEAD_LIMIT
-		)
-
-		if parsed.kind == HeadParse.Complete {
-			cur := buf.view(0, buf.length()).clone()
-			return ok(ResponseHead(
-				status: parsed.status, fields: parsed.fields.clone(),
-				leftover: cur.view(parsed.used, cur.length()).clone()
-			))
-		}
-
-		if parsed.kind == HeadParse.Bad {
-			return error(Error("malformed HTTP response", kind: "EIO"))
-		}
+		head := ws_parse_response_head(buf.view(0, buf.length()), WS_HEAD_LIMIT)?
+		if head != null { return ok(head) }
 
 		got := net_connection_read(conn, 8192, time_left(start, budget))?
 		if got == null { return error(Error(ws_truncated_text(), kind: "EIO")) }
@@ -614,7 +594,7 @@ fn client_handshake(
 	msstd_net_connection_write_bytes(conn.raw, req, time_left(start, budget))?
 
 	head := read_response_head(conn, start, budget)?
-	checked := ws_check_response(head.status, head.fields, key, options.subprotocols)?
+	checked := ws_check_response(head, key, options.subprotocols)?
 	return ok(Handshaken(
 		compress: checked.compress, subprotocol: checked.subprotocol,
 		leftover: head.leftover.clone()

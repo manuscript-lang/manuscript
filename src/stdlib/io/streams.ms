@@ -6,7 +6,7 @@ import (
 	ReadStream, WriteStream from "@std/io/io.ms",
 
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	msrt_task_read_whole from "@std/internal/runtime/promises.ms",
+	task_reads_whole from "@std/internal/runtime/promises.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,
@@ -98,10 +98,8 @@ export fn collect[T](input ReadStream[T], max_items UInt?) List[T]! {
 export fn read_all(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	// A regular file comes in one piece while this task reads to the end; any other
 	// reader gets chunks.
-	previous := msrt_task_read_whole(1)
-	result := read_chunks(input, max_bytes)
-	msrt_task_read_whole(previous)
-	return result
+	held := task_reads_whole()
+	return read_chunks(input, max_bytes)
 }
 
 fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {

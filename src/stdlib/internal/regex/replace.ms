@@ -7,7 +7,7 @@ import (
 	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexOwner from "@std/internal/abi/types.ms",
-	MatchScratch, budget_of, engine_error, ms_regex_scratch,
+	MatchScratch, budget_of, ms_regex_scratch,
 	new_scan from "@std/internal/regex/regex.ms",
 	NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
@@ -194,9 +194,7 @@ fn var Replacement.run(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 
 		if not self.matched {
 			self.matched = true

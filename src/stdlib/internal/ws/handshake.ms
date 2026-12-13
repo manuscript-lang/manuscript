@@ -9,7 +9,7 @@ import (
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client.ms",
-	HeadParse, h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
+	h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
 	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, find_crlf, header_canonical_name,
 	header_eq_ci, header_eq_ci_range, header_token_byte, header_valid_name,
 	header_valid_text, http_url_host, http_url_parse, http_url_part, parse_status_code,
@@ -569,15 +569,15 @@ export fn ws_build_client_request(
 	return head.build()
 }
 
-export type ParsedHead {
-	kind HeadParse
+// The server's response head: its status, its fields, and the bytes that followed it.
+export type ResponseHead {
 	status Int
 	fields HttpHeaders
-	used UInt
+	leftover Bytes
 }
 
-fn bad_head() ParsedHead {
-	return ParsedHead(kind: HeadParse.Bad, status: 0, fields: headers(), used: 0)
+fn malformed_head() Error {
+	return Error("malformed HTTP response", kind: "EIO")
 }
 
 fn parse_status_line(line &Bytes) Int? {
@@ -608,20 +608,20 @@ fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
 	return not parsed.append(name_str, val_bytes).is_error()
 }
 
-// The state of a head that has not ended yet: `Bad` once it exceeds `limit`.
-fn unfinished_head(buf &Bytes, limit UInt) ParsedHead {
-	return ParsedHead(
-		kind: if buf.length() > limit { HeadParse.Bad } else { HeadParse.Partial },
-		status: 0, fields: headers(), used: 0
-	)
+// A head that has not ended yet: still incomplete (null), or malformed once past
+// `limit`.
+fn unfinished_head(buf &Bytes, limit UInt) ResponseHead?! {
+	if buf.length() > limit { return error(malformed_head()) }
+	return ok(null)
 }
 
-export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
+// The head at the start of `buf`: null while it is incomplete, an error when malformed.
+export fn ws_parse_response_head(buf &Bytes, limit UInt) ResponseHead?! {
 	first_crlf := find_crlf(buf, 0)
 	if first_crlf == null { return unfinished_head(buf, limit) }
 
 	status := parse_status_line(buf.view(0, first_crlf))
-	if status == null { return bad_head() }
+	if status == null { return error(malformed_head()) }
 
 	var parsed = headers()
 	var pos UInt = first_crlf + 2
@@ -630,14 +630,15 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 		crlf := find_crlf(buf, pos)
 		if crlf == null { break }
 		if crlf == pos {
-			return ParsedHead(
-				kind: HeadParse.Complete, status: status, fields: parsed, used: crlf + 2
-			)
+			return ok(ResponseHead(
+				status: status, fields: parsed,
+				leftover: buf.view(crlf + 2, buf.length()).clone()
+			))
 		}
 
 		line := buf.view(pos, crlf)
 		pos = crlf + 2
-		if not parse_header_line(line, parsed) { return bad_head() }
+		if not parse_header_line(line, parsed) { return error(malformed_head()) }
 	}
 
 	return unfinished_head(buf, limit)
@@ -674,15 +675,16 @@ fn non_empty(text String) String? {
 }
 
 export fn ws_check_response(
-	status Int, fields &HttpHeaders, key &String, offered &List[String]
+	head &ResponseHead, key &String, offered &List[String]
 ) WsAccepted! {
+	fields := head.fields
 	accept := first_value(fields, "Sec-WebSocket-Accept")
 	protocol := non_empty(
 		first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
 	)
 	expected := ws_accept_key(key.view_bytes()).to_bytes()
 	good := (
-		status == 101 and token_list_contains(fields, "Upgrade", "websocket")
+		head.status == 101 and token_list_contains(fields, "Upgrade", "websocket")
 		and token_list_contains(fields, "Connection", "upgrade") and accept == expected
 		and (protocol == null or offered.contains(protocol))
 	)

@@ -37,7 +37,6 @@ export type Context {
 	explicit_end Bool = false
 	// Whether the document just read had no `---` marker and no content: no document at
 	// all.
-	absent_document Bool = false
 	// Diagnostic projection for virtual lines (a line rewritten or split during
 	// parsing): these shift reported line and column numbers back to the source;
 	// parsing continues to use the same bases.
