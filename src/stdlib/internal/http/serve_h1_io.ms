@@ -7,7 +7,7 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_serve_rt_conn_consume, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr, msrt_serve_slot_swap, msstd_net_handle_close,
+	ms_serve_rt_conn_write_ptr, msstd_net_handle_close,
 	msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_NONE, MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -17,8 +17,9 @@ import (
 	h1_write_status_line from "@std/internal/http/h1_parse.ms",
 	CONN_IS_CLOSING, CONN_UNREAD_LEN, DRAIN_LIMIT, SLOT_DECODED, SLOT_DEC_LINE,
 	SLOT_OUT_BUF, ServeConn, ServeEx, ServeSlots, append_cached_date, body_allowed,
-	conn_shutdown_write, error_plan, load_dec, serve_addr_to_int, serve_deadline_after,
-	serve_drain_peer, status_to_error, swap_dec, swap_staged,
+	conn_shutdown_write, error_plan, load_dec, put_bytes_slot, put_staged,
+	serve_addr_to_int, serve_deadline_after, serve_drain_peer, status_to_error,
+	swap_dec, take_bytes_slot, take_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
@@ -63,15 +64,13 @@ fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
 	if in_len <= 0 { return true }
 
 	var dec = load_dec(box, slots)
-	var decoded = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
-
+	var decoded = take_bytes_slot(slots, SLOT_DECODED)
 	unread := msstd_serve_rt_conn_unread(rc)
 	res := h1_body_feed(dec, unread, decoded)
 	ms_serve_rt_conn_consume(rc, res.used)
 
 	avail := decoded.length() - box.decoded_pos
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	put_bytes_slot(slots, SLOT_DECODED, decoded)
 	swap_dec(box, slots, dec)
 
 	if not res.ok {
@@ -94,9 +93,7 @@ fn pop_decoded(box_ptr Ptr[ServeEx], max UInt?) Bytes {
 	slots := box.slots
 	if slots == null { return Bytes() }
 
-	var decoded = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
-
+	var decoded = take_bytes_slot(slots, SLOT_DECODED)
 	dlen := decoded.length()
 	avail := dlen - box.decoded_pos
 	take := avail.min(max or avail)
@@ -113,24 +110,22 @@ fn pop_decoded(box_ptr Ptr[ServeEx], max UInt?) Bytes {
 		box.decoded_pos = 0
 	}
 
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	put_bytes_slot(slots, SLOT_DECODED, decoded)
 	return out
 }
 
 // Whether decoded body bytes are waiting to be read.
 fn has_decoded(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
-	var decoded = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
-
+	decoded := take_bytes_slot(slots, SLOT_DECODED)
 	waiting := box.decoded_pos < decoded.length()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	put_bytes_slot(slots, SLOT_DECODED, decoded)
 	return waiting
 }
 
 fn body_is_finished(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
-	var dec = load_dec(box, slots)
+	dec := load_dec(box, slots)
 	done := h1_body_is_done(dec)
-	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
+	put_bytes_slot(slots, SLOT_DEC_LINE, dec.line)
 	return done
 }
 
@@ -242,19 +237,17 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?) 
 	slots := box.slots
 	if box.response_started != 0 or slots == null { return ok() }
 
-	var out_buf = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	var out_buf = take_bytes_slot(slots, SLOT_OUT_BUF)
 	out_buf.clear()
 
-	var staged = headers()
-	swap_staged(slots, staged)
+	staged := take_staged(slots)
 	h1_write_status_line(out_buf, box.status)
 	if not staged.contains("Date") {
 		append_cached_date(slots, box.dcache_sec, out_buf)
 	}
 
 	chunked := put_h1_head(out_buf, box, staged, first, length)
-	swap_staged(slots, staged)
+	put_staged(slots, staged)
 
 	if body_allowed(box.status) and not first.is_empty() and box.is_head == 0 {
 		if chunked {
@@ -270,7 +263,7 @@ export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?) 
 	box.chunked_out = if chunked { 1 } else { 0 }
 
 	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	put_bytes_slot(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
@@ -283,8 +276,7 @@ export fn try_write_h1_error(
 	if slots == null { return false }
 
 	rb := reason.view_bytes()
-	var out_buf = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	var out_buf = take_bytes_slot(slots, SLOT_OUT_BUF)
 	out_buf.clear()
 	h1_write_status_line(out_buf, status)
 	append_cached_date(slots, bx.dcache_sec, out_buf)
@@ -297,7 +289,7 @@ export fn try_write_h1_error(
 	out_buf.append(b'\n')
 
 	st := write_out(bx.rt_conn, out_buf, -1)
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	put_bytes_slot(slots, SLOT_OUT_BUF, out_buf)
 	return st == MS_STATUS_OK
 }
 
@@ -309,8 +301,7 @@ export fn write_h1_body(box_ptr Ptr[ServeEx], hold data &Bytes) Void! {
 	if box.response_started == 0 { return flush_h1_first(box_ptr, data, null) }
 	if data.is_empty() { return ok() }
 
-	var out_buf = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	var out_buf = take_bytes_slot(slots, SLOT_OUT_BUF)
 	out_buf.clear()
 
 	if box.chunked_out != 0 {
@@ -322,7 +313,7 @@ export fn write_h1_body(box_ptr Ptr[ServeEx], hold data &Bytes) Void! {
 	box.resp_written += data.length()
 
 	write_err := write_out(box.rt_conn, out_buf, box.deadline_ns)
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	put_bytes_slot(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
@@ -341,10 +332,9 @@ fn close_hijacked(conn Ptr[ServeConn]) Void {
 
 // Drops the decoded body bytes nobody read.
 fn clear_decoded(slots Ptr[ServeSlots]) Void {
-	var decoded = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	var decoded = take_bytes_slot(slots, SLOT_DECODED)
 	decoded.clear()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	put_bytes_slot(slots, SLOT_DECODED, decoded)
 }
 
 // Whether the whole request body has been decoded.
@@ -382,8 +372,7 @@ fn drain_h1_stream(
 ) Bool {
 	var box = box_ptr.read()
 	var dec = load_dec(box, slots)
-	var decoded = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	var decoded = take_bytes_slot(slots, SLOT_DECODED)
 	decoded.clear()
 	box.decoded_pos = 0
 
@@ -403,7 +392,7 @@ fn drain_h1_stream(
 		done = h1_body_is_done(dec)
 	}
 
-	msrt_serve_slot_swap(slots, SLOT_DECODED, decoded)
+	put_bytes_slot(slots, SLOT_DECODED, decoded)
 	swap_dec(box, slots, dec)
 	return done and not failed
 }
@@ -487,9 +476,7 @@ fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool {
 	if box.headers_sent == 0 {
 		box.status = 204
 		box.headers_sent = 1
-
-		var staged = headers()
-		swap_staged(slots, staged)
+		put_staged(slots, headers())
 		length = null
 	}
 

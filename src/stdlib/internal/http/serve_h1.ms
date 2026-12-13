@@ -6,7 +6,7 @@ import (
 
 	ms_serve_ptr_to_int, ms_serve_rt_call_handler, ms_serve_rt_conn_consume,
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
-	msrt_serve_slot_swap, msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
+	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK, MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H1Framing, H1_BODY_LENGTH, H1_BODY_NONE, H1_DEC_DONE, bad_framing, framed,
 	h1_body_is_done, h1_body_new,
@@ -16,10 +16,11 @@ import (
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request, try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_IDLE, CONN_TIMEOUT_NS,
-	CONN_UNREAD_LEN, SLOT_DEC_LINE, SLOT_METHOD, SLOT_OUT_BUF, SLOT_PATH, SLOT_QUERY,
-	ServeConn, ServeEx, ServeSlots, admission_problem, conn_idle_list, conn_idle_unlist,
-	conn_unadmit, free_serve_ex, new_serve_ex, serve_addr_to_int, serve_deadline_after,
-	swap_request_hdrs from "@std/internal/http/serve_types.ms",
+	CONN_UNREAD_LEN, SLOT_METHOD, SLOT_OUT_BUF, SLOT_PATH, SLOT_QUERY, ServeConn,
+	ServeEx, ServeSlots, admission_problem, conn_idle_list, conn_idle_unlist,
+	conn_unadmit, free_serve_ex, new_serve_ex, put_bytes_slot, put_request_hdrs,
+	put_str_slot, serve_addr_to_int, serve_deadline_after,
+	swap_dec from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
@@ -123,8 +124,8 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 		return target_refused(400, "asterisk-form target needs OPTIONS")
 	}
 
-	msrt_serve_slot_swap(slots, SLOT_PATH, tres.path)
-	msrt_serve_slot_swap(slots, SLOT_QUERY, tres.query)
+	put_str_slot(slots, SLOT_PATH, tres.path.clone())
+	put_str_slot(slots, SLOT_QUERY, tres.query.clone())
 
 	var accepted = target_refused(0, "")
 	authority := tres.host
@@ -177,7 +178,7 @@ fn set_exchange_headers(
 		void staged.append("Host", host)
 	}
 
-	swap_request_hdrs(slots, staged)
+	put_request_hdrs(slots, staged)
 	bx.use_raw_req_hdrs = 0
 }
 
@@ -193,14 +194,10 @@ fn set_exchange_body(var bx &ServeEx, slots Ptr[ServeSlots], head &H1Framing) Bo
 		return true
 	}
 
-	var dec = h1_body_new(head.kind, head.length)
-	bx.dec_mode = dec.mode
-	bx.dec_state = dec.state
-	bx.dec_remaining = dec.remaining
-	bx.dec_size_len = dec.size_len
-	bx.dec_trailer_len = dec.trailer_len
-	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
-	return h1_body_is_done(dec)
+	dec := h1_body_new(head.kind, head.length)
+	done := h1_body_is_done(dec)
+	swap_dec(bx, slots, dec)
+	return done
 }
 
 // Sets up the exchange for a parsed request. Returns whether the request has no body
@@ -249,8 +246,8 @@ fn store_custom_method(
 ) Void {
 	if pres.method_code != 0 { return }
 
-	var custom = unread.view(0, pres.method_len).decode_utf8() or ""
-	msrt_serve_slot_swap(slots, SLOT_METHOD, custom)
+	custom := unread.view(0, pres.method_len).decode_utf8() or ""
+	put_str_slot(slots, SLOT_METHOD, custom)
 }
 
 // Runs the handler for the staged request, then finishes the exchange.
@@ -370,8 +367,7 @@ export fn serve_h1_conn(rt_conn Ptr[ServeConn]) Void {
 	slots := ex_ptr.read().slots
 	if slots == null { return }
 
-	var init_out = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, init_out)
+	put_bytes_slot(slots, SLOT_OUT_BUF, BytesBuilder())
 
 	var head = BytesBuilder()
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {

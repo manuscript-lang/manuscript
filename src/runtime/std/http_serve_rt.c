@@ -12,8 +12,6 @@
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
-#include "base/desc.h"
-#include "base/fatal.h"
 #include "base/list.h"
 #include "base/string.h"
 #include "runtime/core/alloc.h"
@@ -712,50 +710,6 @@ int32_t ms_serve_rt_token_park_at(uint64_t token, int64_t deadline_ns) {
   const uint32_t r = ms_token_park_at(token, deadline_ns < 0 ? MS_NO_DEADLINE : deadline_ns);
   if ((r & MS_WAIT_CANCELLED) != 0) return 2;
   return (r & MS_WAIT_TIMEOUT) != 0 ? 1 : 0;
-}
-/* The per-connection values a request keeps between calls: bytes cells 0..4, string cells 5..7 and header cells
- * 8..9 (SLOT_* in http/serve_types.ms). A cell is swapped with a Manuscript value of the cell's type. A header
- * cell holds an HttpHeaders and remembers its descriptor, which frees it. */
-enum { SLOT_BYTES = 5, SLOT_STRS = 3, SLOT_HDRS = 2, SLOT_CELLS = SLOT_BYTES + SLOT_STRS + SLOT_HDRS, HDR_MAX = 64 };
-typedef union {
-  MsBytes bytes;
-  MsString text;
-  struct {
-    const MsTypeDesc *desc;
-    uint8_t value[HDR_MAX];
-  } hdrs;
-} ServeCell;
-typedef struct {
-  ServeCell cell[SLOT_CELLS];
-} ServeSlots;
-void *ms_serve_slots_new(void) { return ms_alloc_zeroed(sizeof(ServeSlots)); }
-void ms_serve_slots_free(void *p) {
-  if (p == NULL) return;
-  ServeSlots *s = p;
-  for (size_t k = 0; k < SLOT_BYTES; k++) ms_bytes_free(&s->cell[k].bytes);
-  for (size_t k = 0; k < SLOT_STRS; k++) ms_string_release(&s->cell[SLOT_BYTES + k].text);
-  for (size_t k = 0; k < SLOT_HDRS; k++) {
-    ServeCell *cell = &s->cell[SLOT_BYTES + SLOT_STRS + k];
-    if (cell->hdrs.desc != NULL) ms_slot_drop(cell->hdrs.desc, cell->hdrs.value);
-  }
-  ms_free(s);
-}
-void msrt_serve_slot_swap(void *p, int64_t idx, uint8_t *value, const MsTypeDesc *desc) {
-  ServeCell *cell = &((ServeSlots *)p)->cell[idx];
-  if (idx >= SLOT_BYTES + SLOT_STRS) {
-    /* A header cell starts zeroed, which is an empty value of any type that has one. */
-    uint8_t held[HDR_MAX];
-    if (desc->size > HDR_MAX) ms_fatal(MS_FATAL_INVARIANT, "serve slot value too large");
-    __builtin_memcpy(held, cell->hdrs.value, desc->size);
-    __builtin_memcpy(cell->hdrs.value, value, desc->size);
-    __builtin_memcpy(value, held, desc->size);
-    cell->hdrs.desc = desc;
-    return;
-  }
-  uint8_t held[sizeof(ServeCell)];
-  __builtin_memcpy(held, cell, desc->size);
-  __builtin_memcpy(cell, value, desc->size);
-  __builtin_memcpy(value, held, desc->size);
 }
 void msstd_serve_copy_str(const void *src, int64_t len, MsString *out) {
   *out = ms_string_from_span(ms_span_of((const uint8_t *)src, len > 0 ? (size_t)len : 0));

@@ -11,8 +11,7 @@ import (
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
 	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
 	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
-	ms_serve_slots_free, ms_serve_slots_new, ms_token_free, ms_token_post,
-	msrt_serve_slot_swap, msstd_curl_client_get, msstd_curl_transfer_end,
+	ms_token_free, ms_token_post, msstd_curl_client_get, msstd_curl_transfer_end,
 	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
@@ -22,6 +21,8 @@ import (
 	text_from_c from "@std/internal/c/memory.ms",
 	H1BodyDecoder from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
+	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
+	buf_view_at from "@std/internal/runtime/buf.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
 )
@@ -137,10 +138,22 @@ export fn serve_rt_address(serving &NativeServing) String {
 	)
 }
 
-// A serving connection and a slot table, both owned by the C server runtime.
+// A serving connection owned by the C server runtime, and an opaque handle to a
+// heap-allocated `ServeSlotData` record owned by `ServeEx`.
 export extern type ServeConn
 
 export extern type ServeSlots
+
+type ServeSlotData {
+	out_buf, decoded, dec_line, dcache_buf, leftover BytesBuilder
+	method, path, query String
+	req_hdrs, staged_hdrs HttpHeaders
+}
+
+fn slot_data_ptr(slots Ptr[ServeSlots]) Ptr[ServeSlotData]? {
+	p Ptr[ServeSlotData]? := ms_serve_int_to_ptr(serve_addr_to_int(slots.address()))
+	return p
+}
 
 // ms: allow_effect ffi
 fn conn_admit(conn Ptr[ServeConn]) UInt8 {
@@ -281,52 +294,125 @@ export fn box_from_addr(addr Int) Ptr[ServeEx] {
 	return ms_serve_int_to_ptr(addr)
 }
 
-// A copy of the string, bytes or int list held in cell `idx` of `slots`; the cell keeps
-// its value.
+// A copy of the string or headers held in `slots`; the slot keeps its value.
 export fn slot_clone_str(slots Ptr[ServeSlots], idx Int) String {
-	var held = ""
-	msrt_serve_slot_swap(slots, idx, held)
+	s := buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	if idx == SLOT_METHOD { return s.method.clone() }
+	if idx == SLOT_PATH { return s.path.clone() }
 
-	copy := held.clone()
-	msrt_serve_slot_swap(slots, idx, held)
-	return copy
+	return s.query.clone()
 }
 
 export fn slot_clone_headers(slots Ptr[ServeSlots], idx Int) HttpHeaders {
-	var held = headers()
-	msrt_serve_slot_swap(slots, idx, held)
+	s := buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	if idx == SLOT_REQ_HDRS { return s.req_hdrs.clone() }
 
-	copy := held.clone()
-	msrt_serve_slot_swap(slots, idx, held)
-	return copy
+	return s.staged_hdrs.clone()
 }
 
-export fn swap_dec(
-	var box &ServeEx, slots Ptr[ServeSlots], var dec &H1BodyDecoder
-) Void {
+export fn take_bytes_slot(slots Ptr[ServeSlots], idx Int) BytesBuilder {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+	var out = BytesBuilder()
+
+	if idx == SLOT_OUT_BUF {
+		out = held.out_buf
+		held.out_buf = BytesBuilder()
+	} else if idx == SLOT_DECODED {
+		out = held.decoded
+		held.decoded = BytesBuilder()
+	} else if idx == SLOT_DEC_LINE {
+		out = held.dec_line
+		held.dec_line = BytesBuilder()
+	} else if idx == SLOT_DCACHE_BUF {
+		out = held.dcache_buf
+		held.dcache_buf = BytesBuilder()
+	} else {
+		out = held.leftover
+		held.leftover = BytesBuilder()
+	}
+
+	buf_put_slot[ServeSlotData](cell, held)
+	return out
+}
+
+export fn put_bytes_slot(slots Ptr[ServeSlots], idx Int, val BytesBuilder) Void {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+
+	if idx == SLOT_OUT_BUF {
+		held.out_buf = val
+	} else if idx == SLOT_DECODED {
+		held.decoded = val
+	} else if idx == SLOT_DEC_LINE {
+		held.dec_line = val
+	} else if idx == SLOT_DCACHE_BUF {
+		held.dcache_buf = val
+	} else {
+		held.leftover = val
+	}
+
+	buf_put_slot[ServeSlotData](cell, held)
+}
+
+export fn put_str_slot(slots Ptr[ServeSlots], idx Int, val String) Void {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+
+	if idx == SLOT_METHOD {
+		held.method = val
+	} else if idx == SLOT_PATH {
+		held.path = val
+	} else {
+		held.query = val
+	}
+
+	buf_put_slot[ServeSlotData](cell, held)
+}
+
+export fn take_staged(slots Ptr[ServeSlots]) HttpHeaders {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+	out := held.staged_hdrs
+	held.staged_hdrs = headers()
+	buf_put_slot[ServeSlotData](cell, held)
+	return out
+}
+
+export fn put_staged(slots Ptr[ServeSlots], h HttpHeaders) Void {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+	held.staged_hdrs = h
+	buf_put_slot[ServeSlotData](cell, held)
+}
+
+export fn put_request_hdrs(slots Ptr[ServeSlots], h HttpHeaders) Void {
+	cell := buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+	var held = buf_take_slot[ServeSlotData](cell)
+	held.req_hdrs = h
+	buf_put_slot[ServeSlotData](cell, held)
+}
+
+export fn swap_dec(var box &ServeEx, slots Ptr[ServeSlots], dec H1BodyDecoder) Void {
 	box.dec_mode = dec.mode
 	box.dec_state = dec.state
 	box.dec_remaining = dec.remaining
 	box.dec_size_len = dec.size_len
 	box.dec_trailer_len = dec.trailer_len
-	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
+	put_bytes_slot(slots, SLOT_DEC_LINE, dec.line)
 }
 
 export fn load_dec(box &ServeEx, slots Ptr[ServeSlots]) H1BodyDecoder {
-	var dec = H1BodyDecoder(
+	return H1BodyDecoder(
 		mode: box.dec_mode, state: box.dec_state, remaining: box.dec_remaining,
 		size_len: box.dec_size_len, trailer_len: box.dec_trailer_len,
-		line: BytesBuilder()
+		line: take_bytes_slot(slots, SLOT_DEC_LINE)
 	)
-	msrt_serve_slot_swap(slots, SLOT_DEC_LINE, dec.line)
-	return dec
 }
 
-export fn refresh_dcache(
-	slots Ptr[ServeSlots], var dcache_sec &Int64, var dcache &BytesBuilder
-) Void {
+export fn refresh_dcache(slots Ptr[ServeSlots], var dcache_sec &Int64) BytesBuilder {
 	now := ms_serve_realtime_seconds()
-	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
+	var dcache = take_bytes_slot(slots, SLOT_DCACHE_BUF)
 
 	if dcache_sec != now or dcache.length() != 70 {
 		dcache.clear()
@@ -335,27 +421,26 @@ export fn refresh_dcache(
 		dcache.append_bytes("Content-Length: ".view_bytes())
 		dcache_sec = now
 	}
+
+	return dcache
 }
 
 export fn append_cached_date(
 	slots Ptr[ServeSlots], var dcache_sec &Int64, var out &BytesBuilder
 ) Void {
-	var db = BytesBuilder()
-	refresh_dcache(slots, dcache_sec, db)
+	db := refresh_dcache(slots, dcache_sec)
 	if db.length() == 70 { out.append_bytes(db.view(17, 54)) }
-	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
+	put_bytes_slot(slots, SLOT_DCACHE_BUF, db)
 }
 
 export fn date_value_str(slots Ptr[ServeSlots], var dcache_sec &Int64) String {
-	var db = BytesBuilder()
-	refresh_dcache(slots, dcache_sec, db)
-
+	db := refresh_dcache(slots, dcache_sec)
 	res := if db.length() == 70 {
 		db.view(23, 52).decode_utf8() or ""
 	} else {
 		""
 	}
-	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, db)
+	put_bytes_slot(slots, SLOT_DCACHE_BUF, db)
 	return res
 }
 
@@ -402,14 +487,6 @@ export fn method_name_from_code(code Int) String {
 	return METHOD_TOKENS[at].clone()
 }
 
-export fn swap_staged(slots Ptr[ServeSlots], var h &HttpHeaders) Void {
-	msrt_serve_slot_swap(slots, SLOT_STAGED_HDRS, h)
-}
-
-export fn swap_request_hdrs(slots Ptr[ServeSlots], var h &HttpHeaders) Void {
-	msrt_serve_slot_swap(slots, SLOT_REQ_HDRS, h)
-}
-
 // Writes the bytes in `out` to the connection and returns the I/O status.
 export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) Int {
 	if rc == null { return MS_STATUS_OK }
@@ -424,7 +501,8 @@ export fn new_serve_ex(
 	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
 ) Ptr[ServeEx]? {
 	raw := ms_alloc_zeroed(c_size[ServeEx]())
-	slots_opt := ms_serve_slots_new()
+	slots_raw := ms_alloc_zeroed(buf_elem_size[ServeSlotData]())
+	slots_opt Ptr[ServeSlots]? := slots_raw
 
 	if slots_opt == null {
 		ms_free(raw)
@@ -433,6 +511,15 @@ export fn new_serve_ex(
 
 	ex_ptr Ptr[ServeEx] := raw
 	slots Ptr[ServeSlots] := slots_opt
+	buf_put_slot[ServeSlotData](
+		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0),
+		ServeSlotData(
+			out_buf: BytesBuilder(), decoded: BytesBuilder(), dec_line: BytesBuilder(),
+			dcache_buf: BytesBuilder(), leftover: BytesBuilder(), method: "", path: "",
+			query: "", req_hdrs: headers(), staged_hdrs: headers()
+		),
+	)
+
 	is_h2 := sp != null
 	ex_ptr.write(ServeEx(
 		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
@@ -454,7 +541,15 @@ export fn new_serve_ex(
 
 export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
 	slots := ex_ptr.read().slots
-	if slots != null { ms_serve_slots_free(slots) }
+
+	if slots != null {
+		gone := buf_take_slot[ServeSlotData](
+			buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
+		)
+		void gone
+		ms_free(slots)
+	}
+
 	ms_free(ex_ptr)
 }
 

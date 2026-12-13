@@ -12,7 +12,7 @@ import (
 	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
 	NativeCurlTransferRaw, NativeHttpClientRaw, NativeServingRaw, NativeWorkerRaw,
-	NativeWorkerSpecRaw, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
+	NativeWorkerSpecRaw, ServeConn from "@std/internal/http/serve_types.ms",
 	NativeHandleRaw, NativeNetworkRaw from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )
@@ -175,16 +175,6 @@ export extern fn ms_serve_rt_conn_end(conn Ptr[ServeConn], close Bool) Void
 export extern fn ms_serve_rt_call_handler(
 	conn Ptr[ServeConn], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
-
-export extern fn ms_serve_slots_new() Ptr[ServeSlots]?
-
-export extern fn ms_serve_slots_free(slots Ptr[ServeSlots]?) Void
-
-// Swaps `val` with the value in cell `idx` of `slots` (SLOT_* in http/serve_types.ms),
-// whose cell holds a value of `val`'s type.
-export extern fn msrt_serve_slot_swap[T](
-	slots Ptr[ServeSlots], idx Int, var val &T
-) Void
 
 export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 

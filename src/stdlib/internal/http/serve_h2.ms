@@ -8,9 +8,8 @@ import (
 	ms_serve_rt_call_handler, ms_serve_rt_conn_consume, ms_serve_rt_conn_fill,
 	ms_serve_rt_conn_get, ms_serve_rt_conn_set, ms_serve_rt_conn_set_h2_state,
 	ms_serve_rt_conn_take_h2, ms_serve_rt_spawn, ms_serve_rt_task_join,
-	ms_serve_rt_token_park_at, ms_task_cancel, ms_token_new, msrt_serve_slot_swap,
-	msrt_shield_enter, msrt_shield_exit,
-	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
+	ms_serve_rt_token_park_at, ms_task_cancel, ms_token_new, msrt_shield_enter,
+	msrt_shield_exit, msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
@@ -26,8 +25,9 @@ import (
 	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
 	SLOT_METHOD, SLOT_PATH, SLOT_QUERY, ServeConn, ServeEx, admission_problem,
 	conn_idle_list, conn_idle_unlist, conn_unadmit, error_plan, free_serve_ex,
-	new_serve_ex, serve_addr_to_int, serve_deadline_after, serve_token_free,
-	serve_token_post, swap_request_hdrs from "@std/internal/http/serve_types.ms",
+	new_serve_ex, put_request_hdrs, put_str_slot, serve_addr_to_int,
+	serve_deadline_after, serve_token_free,
+	serve_token_post from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
@@ -299,17 +299,17 @@ fn build_h2_request(var head &H2Head) H2Request {
 
 // Runs the handler for an admitted request. Returns its failure code, 0 when it did
 // not fail.
-fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], var req &H2Request) Int {
+fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], req &H2Request) Int {
 	var ex = ex_ptr.read()
 	slots := ex.slots
 	rt_conn := ex.rt_conn
 	if slots == null or rt_conn == null { return 0 }
 
 	ex.is_head = if req.method == "HEAD" { 1 } else { 0 }
-	msrt_serve_slot_swap(slots, SLOT_METHOD, req.method)
-	msrt_serve_slot_swap(slots, SLOT_PATH, req.path)
-	msrt_serve_slot_swap(slots, SLOT_QUERY, req.query)
-	swap_request_hdrs(slots, req.hdrs)
+	put_str_slot(slots, SLOT_METHOD, req.method.clone())
+	put_str_slot(slots, SLOT_PATH, req.path.clone())
+	put_str_slot(slots, SLOT_QUERY, req.query.clone())
+	put_request_hdrs(slots, req.hdrs.clone())
 
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), sp.read().deadline_ns, 0
