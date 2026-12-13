@@ -182,7 +182,7 @@ static MsLinkCacheRequest cache_request(const TestInput *in, MsSpan output) {
 
 bool test_input_open(TestInput *in, int *status) {
   MsArena *arena = in->arena;
-  in->checked = (MsCheckedInput){.defer_cache_prune = true};
+  in->checked = (MsCheckedInput){0};
   in->load.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON;
   if (!ms_checked_input_load_graph(arena, &in->checked, in->input, MS_INPUT_TESTS, &in->load)) {
     *status = fail_compile(in);
@@ -254,9 +254,7 @@ bool test_input_build(TestInput *in, int *status) {
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
                                    .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true, .tests = true,
                                    .bench = in->bench, .count_ops = in->bench && in->options->ops,
-                                   .test_names = in->names.ptr, .test_name_count = in->names.len,
-                                   .mod_keep_keys = ms_strbuild_span(&in->checked.mod_keep_keys),
-                                   .mod_any_stored = in->checked.mod_any_stored};
+                                   .test_names = in->names.ptr, .test_name_count = in->names.len};
     built = ms_pipeline_link(&request, &error);
   }
   if (!built) {

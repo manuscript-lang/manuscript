@@ -73,8 +73,6 @@ typedef struct MsModuleInfo {
   size_t package_effect_count;
   bool from_package; /* true for a fetched external package module (not a workspace member) */
   uint32_t symbols_from, symbols_to; /* the symbol ids the declare pass gave this module's declarations */
-  uint8_t mod_key[32]; /* check cache key populated by compiler/modcache (MS_CACHE_KEY_LEN) */
-  bool has_mod_key;
 } MsModuleInfo;
 
 MS_LIST_DEFINE(MsModuleList, ms_module_list, MsModuleInfo)
@@ -336,32 +334,11 @@ MsSymbolId ms_check_namespace_symbol(const MsCheckProgram *program, uint32_t tar
 
 
 
-struct MsCache;
-
-/* How many entries each checker list held before a module's bodies were checked: what a module added is the difference. */
-typedef struct MsCheckMarks {
-  size_t bindings, type_refs, pending_bounds, diagnostics, ownership;
-} MsCheckMarks;
-
-/* Where checked module bodies are kept between runs. The checker asks, for each user module, whether a stored result
- * can be restored (`try_load`) and, when it checked the module itself, offers the result (`save`). The implementation
- * is compiler/modcache; the checker knows nothing of keys or bytes. */
-typedef struct MsModuleStore {
-  void *self;
-  void (*begin)(void *self, MsCheckProgram *program);
-  bool (*try_load)(void *self, MsCheckProgram *program, uint32_t module);
-  void (*save)(void *self, MsCheckProgram *program, uint32_t module, const MsCheckMarks *marks);
-  void (*end)(void *self, MsStrBuild *keep_keys, bool *any_stored);
-} MsModuleStore;
-
 /* Options controlling how bundled standard modules are loaded and checked during ms_check_graph_with. */
 typedef struct MsCheckOptions {
   bool lazy_std;                  /* defer checking bundled standard bodies not reached by user code */
   bool all_std;                   /* eagerly check every bundled standard module */
   const struct MsStdCache *cache; /* reuse parsed standard modules; names must be layered over cache's names */
-  const struct MsModuleStore *modules; /* optional: saves and restores each user module's checked bodies */
-  MsStrBuild *mod_keep_keys;      /* optional: packed 32-hex active `.msmod` keys appended on end */
-  bool *mod_any_stored;           /* optional: set true when at least one `.msmod` entry was stored */
 } MsCheckOptions;
 
 /* The entry point of the checker: checks every module of `graph` in order and leaves the diagnostics in

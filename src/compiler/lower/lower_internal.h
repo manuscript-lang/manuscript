@@ -81,8 +81,8 @@ typedef struct Lower {
   MsCheckProgram *program;
   MirModule *module;
   MsStrBuild *error;
-  uint32_t unwinding, only_module;
-  bool copy_probe, failed, per_file;
+  uint32_t unwinding;
+  bool copy_probe, failed;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;
@@ -91,7 +91,6 @@ typedef struct Lower {
   LowerGlueList glues;
   LowerSourceList sources;
   MirIdList vtables, hooked, files;
-  MsLowerNeedList *needs; /* a unit: what it imports from other units */
 } Lower;
 
 typedef enum LowerWant { LW_BORROW, LW_MOVE } LowerWant;
@@ -223,7 +222,6 @@ bool lower_pending(Lower *cx);
 void lower_release(Lower *cx);
 uint32_t lower_entry_status(Lower *cx, uint32_t entry);
 uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
-MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target);
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
 MirValue lower_place_read(LowerFn *fn, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed);
