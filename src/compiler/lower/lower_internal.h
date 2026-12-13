@@ -601,7 +601,7 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
   if (id_out != NULL) *id_out = d->id;
   return true;
 }
-/* Text, bytes and interface values are views by nature (own/places.c), whatever spelled the type: a `&` result of
+/* Text, bytes and interface values are views by nature (own/own.c), whatever spelled the type: a `&` result of
  * one of them, or of a nullable one, is the view by value, never an address. A generic function or operation
  * is decided by the type its result has in each use. */
 static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {

@@ -84,7 +84,7 @@ ms_library(ms_modcache compiler/modcache
 
 ms_library(ms_own compiler/own
   SOURCES
-    borrow_marks.c borrows.c changes.c live.c look_stores.c moves.c own.c own_cache.c places.c result_borrows.c uses.c
+    borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c
   LINK ms_base ms_syntax ms_project ms_check ms_modcache)
 
 ms_library(ms_opt compiler/opt

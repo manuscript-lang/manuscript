@@ -97,7 +97,7 @@ MsTy ms_ty_intern(MsTyTable *table, const MsTyDesc *desc) {
     return desc->args[0];
   }
   if (desc->builtin == MS_BUILTIN_Ref && desc->arg_count == 1) {
-    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/places.c):
+    /* A borrow of a borrow is the borrow. Text, bytes and interface values are views by nature (own/own.c):
      * a borrow of one is the view itself. So is the type an invalid one stands for. */
     if (ms_ty_ref_is_itself(table, desc->args[0])) return desc->args[0];
   }
