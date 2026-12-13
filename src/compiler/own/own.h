@@ -18,7 +18,6 @@ bool ms_own_call_never(const MsCheckProgram *program, const MsFacts *facts, cons
 bool ms_own_entry_read_parts(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place, MsExpr **container, MsExpr **key);
 bool ms_own_probe_parts(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt, MsExpr **container, MsExpr **key);
 bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32_t index);
-bool ms_own_look_record(const MsCheckProgram *program, MsTy ty);
 bool ms_own_result_is_view(const MsCheckProgram *program, const MsCall *call);
 uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool ms_own_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);

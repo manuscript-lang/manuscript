@@ -4,10 +4,9 @@ Ownership and borrow checking (`own.h`). Allowed includes: see `src/layers.txt`.
 
 Consolidated modules:
 - `own.h`, `own_internal.h`: public lowering query API (`ms_own_*`), inline AST/ref predicates, and internal subpass/liveness declarations.
-- `own.c`: pass entry (`ms_own_check`: `ms_own_begin`, `ms_own_module` per module, `ms_own_end`), value classification (`MsClassifier`), plain-borrow marks, place-result queries, and shared helpers.
+- `own.c`: pass entry (`ms_own_check`), value classification (`MsClassifier`), plain-borrow marks, place-result queries, and shared helpers.
 - `uses.c`: use kinds from callee signatures (`uses` column), `move` parameter checks, call operand overlap checks, and borrowed error relays.
 - `result_borrows.c`: declared result-borrow masks, mixed-return diagnostics, and escaping closures/fn-param checks.
 - `borrows.c`: borrow lifetime checking and owner-read tracking (exclusive `var` borrow conflicts).
-- `live.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`). Each `(binding, field path)` gets a number per body; a live set is an array of next uses indexed by it.
-- `moves.c`: mutability/held-place change checks, use-after-move checks, and generic resource instance checks.
+- `moves.c`: backward liveness analysis (`ms_live_compute`, `ms_live_compute_queries`), mutability/held-place change checks, use-after-move checks, and generic resource instance checks.
 - `look_stores.c`: `&T` store lifetime checks, `Closeable` closer facts, and unused local diagnostics.
