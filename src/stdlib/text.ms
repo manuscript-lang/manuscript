@@ -72,15 +72,15 @@ export fn quote(text &String, ascii_only Bool = false) String {
 	return out
 }
 
-// The scalar a `\x` escape of one character stands for, or -1 when `e` is not one.
-fn simple_escape(e Int) Int {
+// The scalar a `\x` escape of one character stands for, or null when `e` is not one.
+fn simple_escape(e Int) Int? {
 	if e == 110 { return 10 }
 	if e == 114 { return 13 }
 	if e == 116 { return 9 }
 	if e == 48 { return 0 }
 	if e == 34 or e == 92 or e == 123 or e == 125 { return e }
 
-	return -1
+	return null
 }
 
 // The value of a `\u{hex}` escape and where the text continues after it.
@@ -116,7 +116,7 @@ fn read_escape(cs &List[Int], at, end UInt) UnicodeEscape! {
 	if at + 1 >= end { return error(invalid_input()) }
 
 	simple := simple_escape(cs[at + 1])
-	if simple >= 0 { return ok(UnicodeEscape(value: simple, next: at + 2)) }
+	if simple != null { return ok(UnicodeEscape(value: simple, next: at + 2)) }
 	if cs[at + 1] != 117 or at + 2 >= end or cs[at + 2] != 123 {
 		return error(invalid_input())
 	}

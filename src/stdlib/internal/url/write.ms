@@ -5,8 +5,9 @@ import (
 	Url from "@std/net/url.ms",
 
 	ascii_alnum, ascii_letter from "@std/internal/text/ascii.ms",
-	dot_count_range, empty, escape, is_star, last_index, lower_ascii, starts_with, sub,
-	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
+	EscapeMode, dot_count_range, empty, escape, is_star, last_index, lower_ascii,
+	starts_with, sub, unescape, valid_encoded,
+	valid_query from "@std/internal/url/escape.ms",
 	lower_host, read_path, read_url from "@std/internal/url/read.ms",
 )
 
@@ -42,7 +43,7 @@ fn valid_address(joined &Bytes) Bool {
 }
 
 // Whether `raw` is a non-empty valid encoding of exactly `plain` in `mode`.
-fn raw_matches(raw, plain &Bytes, mode Int) Bool {
+fn raw_matches(raw, plain &Bytes, mode EscapeMode) Bool {
 	if raw.is_empty() or not valid_encoded(raw, mode) { return false }
 
 	decoded := unescape(raw, mode)
@@ -52,10 +53,10 @@ fn raw_matches(raw, plain &Bytes, mode Int) Bool {
 // The path as written: itself when it is a valid encoding of `decoded`, else the escape
 // of `decoded`.
 fn written_path(path, decoded &Bytes) Bytes {
-	if raw_matches(path, decoded, 0) { return path.clone() }
+	if raw_matches(path, decoded, EscapeMode.Path) { return path.clone() }
 	if is_star(decoded) { return decoded.clone() }
 
-	return escape(decoded, 0)
+	return escape(decoded, EscapeMode.Path)
 }
 
 // Whether a hierarchical URL is written with `//` and an authority.
@@ -74,7 +75,7 @@ fn render_hierarchy(url &Url, joined, decoded &Bytes, var out &BytesBuilder) Voi
 	if has_head {
 		out.append(47)
 		out.append(47)
-		out.append_bytes(escape(joined, 2))
+		out.append_bytes(escape(joined, EscapeMode.Host))
 	}
 
 	path := written_path(url.path.view_bytes(), decoded)
@@ -112,7 +113,7 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 
 	if not url.fragment.is_empty() {
 		out.append(35)
-		out.append_bytes(escape(url.fragment.view_bytes(), 6))
+		out.append_bytes(escape(url.fragment.view_bytes(), EscapeMode.Fragment))
 	}
 
 	return out.build()
@@ -174,7 +175,7 @@ fn decoded_path(url &Url, joined &Bytes) Bytes? {
 	raw := url.path.view_bytes()
 	if not rooted_or_hosted(joined, raw) { return null }
 
-	decoded := unescape(raw, 1)
+	decoded := unescape(raw, EscapeMode.Segment)
 	if decoded == null or decoded.decode_utf8() == null { return null }
 
 	return decoded
@@ -295,7 +296,7 @@ fn resolve_relative(base, r &Url, var url &Url) Bytes? {
 	url.host = base.host.clone()
 	url.port = base.port
 
-	base_decoded := unescape(base.path.view_bytes(), 1)
+	base_decoded := unescape(base.path.view_bytes(), EscapeMode.Segment)
 	if base_decoded == null { return null }
 
 	base_path := written_path(base.path.view_bytes(), base_decoded)

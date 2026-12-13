@@ -1,6 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
+	hex4 from "@std/internal/text/ascii.ms",
 	first_escape_candidate from "@std/internal/text/scan.ms",
 )
 
@@ -93,10 +94,5 @@ fn escaped(code Int) String {
 	if code == 8 { return "\\b" }
 	if code == 12 { return "\\f" }
 
-	return "\\u" + hex4(code)
-}
-
-// Four lowercase hex digits for a code unit, zero padded.
-fn hex4(code Int) String {
-	return code.to_hex().pad_start(4, "0")
+	return "\\u" + hex4(code, false)
 }

@@ -23,11 +23,13 @@ TYPE_GNU_LONG_NAME := 76
 TYPE_GNU_SPARSE := 83
 export TAR_TYPE_X_GLOBAL := 103
 export TYPE_X_HEADER := 120
-FORMAT_UNKNOWN := 0
-FORMAT_V7 := 1
-FORMAT_USTAR_PAX := 2
-FORMAT_STAR := 3
-FORMAT_GNU := 4
+
+enum TarFormat {
+	V7
+	UstarPax
+	Star
+	Gnu
+}
 
 export type TarItem {
 	name Bytes
@@ -167,28 +169,29 @@ fn checksums_match(data &Bytes, start UInt, expected Int) Bool {
 	return expected == unsigned_sum or expected == signed_sum
 }
 
-fn block_format(data &Bytes, start UInt) Int {
+// The format of the header block at `start`, or null when it is not a valid header.
+fn block_format(data &Bytes, start UInt) TarFormat? {
 	chk_res := parse_octal(data, start + 148, 8)
-	if chk_res.is_error() { return FORMAT_UNKNOWN }
+	if chk_res.is_error() { return null }
 
 	chk := chk_res.get_or(0)
-	if not checksums_match(data, start, chk) { return FORMAT_UNKNOWN }
+	if not checksums_match(data, start, chk) { return null }
 
 	ustar_pax := Bytes([117, 115, 116, 97, 114, 0])
 	star_trail := Bytes([116, 97, 114, 0])
 	ustar_gnu := Bytes([117, 115, 116, 97, 114, 32])
 	ver_gnu := Bytes([32, 0])
 	ustar := spans_ascii_eq(data, start + 257, ustar_pax)
-	if ustar and spans_ascii_eq(data, start + 508, star_trail) { return FORMAT_STAR }
-	if ustar { return FORMAT_USTAR_PAX }
+	if ustar and spans_ascii_eq(data, start + 508, star_trail) { return TarFormat.Star }
+	if ustar { return TarFormat.UstarPax }
 	if (
 		spans_ascii_eq(data, start + 257, ustar_gnu)
 		and spans_ascii_eq(data, start + 263, ver_gnu)
 	) {
-		return FORMAT_GNU
+		return TarFormat.Gnu
 	}
 
-	return FORMAT_V7
+	return TarFormat.V7
 }
 
 // Checks that each (offset, width) pair of `fields` holds a number.
@@ -201,14 +204,14 @@ fn check_numbers(data &Bytes, start UInt, fields &List[UInt]) Void! {
 	}
 }
 
-fn validate_fields(data &Bytes, start UInt, format Int) UInt! {
+fn validate_fields(data &Bytes, start UInt, format TarFormat) UInt! {
 	size := parse_numeric(data, start + 124, 12)?
 	check_numbers(data, start, [100, 8, 108, 8, 116, 8, 136, 12])?
 	if size.to_uint64() == null { return error(invalid_data()) }
-	if format == FORMAT_V7 { return ok(size.to_uint64() or 0) }
+	if format == TarFormat.V7 { return ok(size.to_uint64() or 0) }
 
 	check_numbers(data, start, [329, 8, 337, 8])?
-	if format == FORMAT_STAR { check_numbers(data, start, [476, 12, 488, 12])? }
+	if format == TarFormat.Star { check_numbers(data, start, [476, 12, 488, 12])? }
 	return ok(size.to_uint64() or 0)
 }
 
@@ -217,14 +220,14 @@ fn times_ok(data &Bytes, start, width UInt) Bool {
 	return parse_numeric(data, start, width).is_ok()
 }
 
-fn header_prefix(data &Bytes, start UInt, format Int) Bytes {
-	if format == FORMAT_USTAR_PAX {
+fn header_prefix(data &Bytes, start UInt, format TarFormat) Bytes {
+	if format == TarFormat.UstarPax {
 		return parse_c_string(data, start + 345, PREFIX_FIELD)
 	}
-	if format == FORMAT_STAR { return parse_c_string(data, start + 345, 131) }
+	if format == TarFormat.Star { return parse_c_string(data, start + 345, 131) }
 
 	if (
-		format == FORMAT_GNU
+		format == TarFormat.Gnu
 		and not (times_ok(data, start + 345, 12) and times_ok(data, start + 357, 12))
 	) {
 		p := parse_c_string(data, start + 345, PREFIX_FIELD)
@@ -493,7 +496,7 @@ fn check_end_marker(data &Bytes, var r &TarReader) Void! {
 }
 
 // The entry a header block describes, before extended headers adjust it.
-fn header_item(data &Bytes, hdr_start UInt, format Int, size UInt) TarItem {
+fn header_item(data &Bytes, hdr_start UInt, format TarFormat, size UInt) TarItem {
 	prefix := header_prefix(data, hdr_start, format)
 	short_name := parse_c_string(data, hdr_start, NAME_FIELD)
 	var item = empty_tar_item()
@@ -574,7 +577,7 @@ fn old_style_type(name &Bytes) Int {
 // Applies what the extended headers said to the entry that follows them, and places its
 // data.
 fn finish_item(
-	data &Bytes, var r &TarReader, var item &TarItem, format Int, pending &Pending
+	data &Bytes, var r &TarReader, var item &TarItem, format TarFormat, pending &Pending
 ) Void! {
 	old_sparse := item.typeflag == TYPE_GNU_SPARSE
 	if pending.have_pax and not merge_pax(item, pending.pax) {
@@ -585,7 +588,7 @@ fn finish_item(
 	if item.typeflag == TAR_TYPE_REG_A { item.typeflag = old_style_type(item.name) }
 
 	body_size := body_size_of(item)
-	if old_sparse and format != FORMAT_GNU {
+	if old_sparse and format != TarFormat.Gnu {
 		return error(invalid_data())
 	}
 
@@ -599,7 +602,7 @@ fn read_entry(
 	data &Bytes, var r &TarReader, hdr_start UInt, var pending &Pending
 ) TarItem?! {
 	format := block_format(data, hdr_start)
-	if format == FORMAT_UNKNOWN { return error(invalid_data()) }
+	if format == null { return error(invalid_data()) }
 
 	size := validate_fields(data, hdr_start, format)?
 	var item = header_item(data, hdr_start, format, size)

@@ -12,7 +12,7 @@ import (
 	KIND_STRING from "@std/internal/json/ffi.ms",
 	Scanner, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
-	ascii_digit from "@std/internal/text/ascii.ms",
+	ascii_digit, hex4 from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -317,10 +317,6 @@ fn scan_doc(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
 	}
 }
 
-fn hex4_upper(cp Int) String {
-	return cp.to_hex().upper().pad_start(4, "0")
-}
-
 fn is_continuation(raw &Bytes, i UInt) Bool {
 	return (raw.get(i).to_int() & 0xC0) == 0x80
 }
@@ -370,7 +366,7 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 
 	cp := text.scalar_at(at)
 	if cp < 0x20 or (cp >= 0x7F and cp <= 0x9F) {
-		return f"{pos}: unexpected character U+{hex4_upper(cp)}"
+		return f"{pos}: unexpected character U+{hex4(cp, true)}"
 	}
 
 	ch := text.slice(at, at + utf8_width(cp))
