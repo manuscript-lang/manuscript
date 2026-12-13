@@ -1,8 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
-	malformed_at from "@std/internal/runtime/errors.ms",
+	NO_POS, malformed_at from "@std/internal/runtime/errors.ms",
 	place_of from "@std/internal/text/utf8.ms",
 )
 

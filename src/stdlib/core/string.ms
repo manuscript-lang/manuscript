@@ -7,7 +7,7 @@ import (
 	msrt_string_from_scalars, msrt_string_index_any, msrt_string_trim_chars,
 	normalize_text, string_replace_first_impl, string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
-	unicode_display_width, unicode_is_alphanumeric from "@std/internal/text/unicode.ms",
+	unicode_display_width, unicode_is_alphanumeric,
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 

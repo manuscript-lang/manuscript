@@ -10,9 +10,8 @@ import (
 	tar_finish, tar_write_entry from "@std/internal/archive/tar_write.ms",
 	ZipFile, ZipKind, ZipMember, zip_check_open, zip_kind, zip_open, zip_pack,
 	zip_read from "@std/internal/archive/zip.ms",
-	within from "@std/internal/runtime/count.ms",
-	invalid_data, invalid_input, limit_exceeded,
-	unsupported from "@std/internal/runtime/errors.ms",
+	invalid_data, invalid_input, limit_exceeded, unsupported,
+	within from "@std/internal/runtime/errors.ms",
 )
 
 fn has_bad_path_bytes(raw &Bytes) Bool {

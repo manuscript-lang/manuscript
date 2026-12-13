@@ -4,10 +4,11 @@
 // pointer it takes or returns is written `Ptr[...]` or `ConstPtr[...]`. C memory
 // is never freed by Manuscript: the type that owns a C resource frees it in its
 // own `close`.
+
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
+	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 

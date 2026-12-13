@@ -15,9 +15,9 @@ import (
 	Duration from "@std/time.ms",
 
 	* as proc_abi from "@std/internal/abi/process.ms",
-	arguments_from, msstd_process_change_directory,
-	msstd_process_working_directory from "@std/internal/process/env.ms",
 	* as proc_rt from "@std/internal/process/process.ms",
+	arguments_from, msstd_process_change_directory,
+	msstd_process_working_directory from "@std/internal/process/process.ms",
 	sys_groups from "@std/internal/process/sys.ms",
 )
 

@@ -8,9 +8,8 @@ import (
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	RegexScratch from "@std/internal/abi/types.ms",
-	budget_of, engine_error, new_scan from "@std/internal/regex/engine.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	budget_of, engine_error, new_scan from "@std/internal/regex/regex.ms",
+	NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
 )
 

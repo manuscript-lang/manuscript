@@ -7,7 +7,7 @@ import (
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
-	msrt_tzdata_bytes from "@std/internal/abi/time.ms",
+	msrt_tzdata_bytes from "@std/internal/abi/process.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
 	clamp_int, floor_div, floor_mod, process_nanos from "@std/internal/time/clock.ms",

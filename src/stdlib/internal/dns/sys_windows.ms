@@ -5,8 +5,7 @@ import (
 	Ptr, pointer_to from "@std/c.ms",
 
 	GetNetworkParams, WinFixedInfoHead, WinIpAddrString from "@std/internal/abi/net.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
-	ms_alloc, ms_free from "@std/internal/c/memory.ms",
+	ms_alloc, ms_free, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111

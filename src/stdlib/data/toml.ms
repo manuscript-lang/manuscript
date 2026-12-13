@@ -1,11 +1,12 @@
 // TOML 1.0 parser and writer implemented in Manuscript. `parse` reads a document into a
 // `TomlValue` table, and `stringify` writes one back.
+
 import (
 	quote_text from "@std/data/quote.ms",
 
-	within from "@std/internal/runtime/count.ms",
+	within from "@std/internal/runtime/errors.ms",
+	datetime_valid from "@std/internal/toml/lex.ms",
 	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
-	datetime_valid from "@std/internal/toml/scalar.ms",
 )
 
 // A TOML value. Date and time values retain their original TOML text.
