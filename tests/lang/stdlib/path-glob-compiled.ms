@@ -68,5 +68,18 @@ test "brace expansion respects escapes and character classes" {
 	expect_true(g4.matches(",")?)?
 	expect_true(g4.matches("b")?)?
 }
+
 // expect-exit: 0
 // expect-tests: passed=4 failed=0
+
+test "a glob reads multibyte characters as one character each" {
+	question := to_path("").compile_glob("a?z")?
+	expect_true(question.matches("aéz")?)?
+	expect_true(question.matches("a€z")?)?
+	expect_true(question.matches("a😀z")?)?
+	expect_false(question.matches("aaaz")?)?
+
+	range := to_path("").compile_glob("[à-ÿ]x")?
+	expect_true(range.matches("éx")?)?
+	expect_false(range.matches("ex")?)?
+}
