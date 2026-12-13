@@ -11,6 +11,7 @@ Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@
 */
 import (
 	Bytes from "@std/bytes.ms",
+	Queue from "@std/collections/queue.ms",
 	ReadStream from "@std/io/io.ms",
 
 	msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
@@ -538,25 +539,21 @@ fn incomplete_tail(raw &Bytes) UInt {
 type TerminalEvents {
 	handle RawHandle
 	decoder TerminalDecoder
-	queue List[TerminalEvent]
-	head UInt = 0
+	queue Queue[TerminalEvent]
 	size TerminalSize?
 	carry Bytes = "".to_bytes()
 }
 
 // The next event already decoded, if any.
 fn var TerminalEvents.pop() TerminalEvent? {
-	if self.head >= self.queue.length() { return null }
+	return self.queue.dequeue()
+}
 
-	event := self.queue[self.head].clone()
-	self.head += 1
-
-	if self.head == self.queue.length() {
-		self.queue = List[TerminalEvent]()
-		self.head = 0
+// Queues decoded events behind those already waiting.
+fn var TerminalEvents.push(events List[TerminalEvent]) Void {
+	for event in events {
+		void self.queue.enqueue(event)
 	}
-
-	return event
 }
 
 // A resize wakes the read without input (SIGWINCH on Unix, a console record on
@@ -579,7 +576,7 @@ fn var TerminalEvents.fill() Void! {
 	raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
 
 	if raw == null {
-		if waiting { self.queue.extend(self.decoder.flush()) }
+		if waiting { self.push(self.decoder.flush()) }
 		return ok(void)
 	}
 
@@ -590,9 +587,9 @@ fn var TerminalEvents.fill() Void! {
 	self.carry = all.view(complete, all.length()).clone()
 
 	if not text.is_empty() {
-		self.queue.extend(self.decoder.decode(text))
+		self.push(self.decoder.decode(text))
 	} else if waiting {
-		self.queue.extend(self.decoder.flush())
+		self.push(self.decoder.flush())
 	}
 }
 
@@ -637,7 +634,7 @@ fn move RawTerminal.close() Void! {
 fn RawTerminal.events() ReadStream[TerminalEvent] {
 	return ReadStream[TerminalEvent](TerminalEvents(
 		RawHandle(msstd_terminal_raw_terminal_share(self.handle.native)),
-		terminal_decoder(), List[TerminalEvent](), 0, read_size(self.handle.native),
+		terminal_decoder(), Queue[TerminalEvent](), read_size(self.handle.native),
 		"".to_bytes()
 	))
 }
