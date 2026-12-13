@@ -6,7 +6,7 @@ import (
 
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/archive/compress.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
-	I64_MAX, NO_POS from "@std/internal/runtime/errors.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 )
 
 // WebSocket frame constants, close codes, and the encoder for outgoing frames.
@@ -314,9 +314,9 @@ fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) Ws
 	return null
 }
 
-// Reads the payload length of the frame at the front of the input, or `NO_POS` when it
+// Reads the payload length of the frame at the front of the input, or null when it
 // does not fit.
-fn WsDecoder.read_length(short_len Int) UInt {
+fn WsDecoder.read_length(short_len Int) UInt? {
 	if short_len == 126 {
 		return self.input.view(
 			self.start + 2, self.start + 4
@@ -325,7 +325,7 @@ fn WsDecoder.read_length(short_len Int) UInt {
 
 	if short_len == 127 {
 		wide := self.input.view(self.start + 2, self.start + 10).int64_be(0).get_or(-1)
-		return wide.to_uint64() or NO_POS
+		return wide.to_uint64()
 	}
 
 	return short_len.to_uint64() or 0
@@ -372,7 +372,7 @@ fn var WsDecoder.step_header() WsPoll? {
 	if avail < total { return WsPoll.Wait }
 
 	length := self.read_length(short_len)
-	if length == NO_POS { return self.fail_limit() }
+	if length == null { return self.fail_limit() }
 	if not minimal_length(short_len, length) {
 		return self.fail_text("nonminimal payload length")
 	}

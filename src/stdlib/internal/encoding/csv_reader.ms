@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	NO_POS, malformed_at from "@std/internal/runtime/errors.ms",
+	malformed_at from "@std/internal/runtime/errors.ms",
 	place_of from "@std/internal/text/utf8.ms",
 )
 
@@ -30,10 +30,11 @@ type QuotedCell {
 }
 
 // Where a quoted cell ends: just past its closing quote, with the first doubled quote
-// (or NO_POS) and whether there are more.
+// (or null) and whether there are more.
 type QuoteScan {
-	end, first_escape UInt
+	end UInt
 	multiple Bool
+	first_escape UInt?
 }
 
 // The input as bytes with a cursor. The cached offsets are the next quote, delimiter
@@ -110,7 +111,7 @@ fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) 
 
 fn var Reader.scan_quoted(start UInt) QuoteScan! {
 	var at = start
-	var first = NO_POS
+	var first UInt? = null
 	var multiple = false
 
 	while true {
@@ -122,7 +123,7 @@ fn var Reader.scan_quoted(start UInt) QuoteScan! {
 		at = close + 1
 		if not (at < self.total and self.bytes[at] == b'"') { break }
 
-		if first == NO_POS {
+		if first == null {
 			first = close
 		} else {
 			multiple = true
@@ -138,10 +139,12 @@ fn var Reader.scan_quoted(start UInt) QuoteScan! {
 fn Reader.unescaped(start UInt, scan &QuoteScan) String {
 	inner := self.text.view(start, scan.end - 1)
 	if scan.multiple { return inner.replace("\"\"", "\"") }
-	if scan.first_escape == NO_POS { return inner.clone() }
 
-	prefix := self.text.view(start, scan.first_escape)
-	suffix := self.text.view(scan.first_escape + 2, scan.end - 1)
+	first := scan.first_escape
+	if first == null { return inner.clone() }
+
+	prefix := self.text.view(start, first)
+	suffix := self.text.view(first + 2, scan.end - 1)
 	return f"{prefix}\"{suffix}"
 }
 

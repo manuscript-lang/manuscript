@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 	ascii_letter from "@std/internal/text/ascii.ms",
 )
 
@@ -85,7 +85,7 @@ fn var BraceScan.step(byte UInt8) Bool {
 	return true
 }
 
-fn find_open_brace(pattern &Bytes, from UInt) UInt {
+fn find_open_brace(pattern &Bytes, from UInt) UInt? {
 	var scan = BraceScan()
 
 	for i in from..pattern.length() {
@@ -93,7 +93,7 @@ fn find_open_brace(pattern &Bytes, from UInt) UInt {
 		if scan.step(b) and b == b'{' { return i }
 	}
 
-	return NO_POS
+	return null
 }
 
 fn find_close_brace(pattern &Bytes, open UInt) UInt? {
@@ -395,7 +395,7 @@ export fn expand_braces(pattern &Bytes, depth Int) List[Bytes]! {
 
 	while true {
 		open := find_open_brace(pattern, from)
-		if open == NO_POS { return ok([pattern.clone()]) }
+		if open == null { return ok([pattern.clone()]) }
 
 		close := find_close_brace(pattern, open)
 		if close == null { return error(invalid_input()) }
