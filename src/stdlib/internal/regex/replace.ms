@@ -83,33 +83,30 @@ fn find_group_index(ex &Expansion, key &Bytes) UInt {
 	return NO_POS
 }
 
-// Where a `$` reference found at `at` (just past the `$`) names its group.
-type KeySpan {
-	found Bool
-	start, end, next UInt
+// What follows a `$` in a template (at `at`, just past the `$`): a reference naming a
+// group by the bytes `start..end`, or a plain `$`. Both say where scanning resumes.
+enum DollarRef {
+	Group(start, end, next UInt)
+	Plain(next UInt)
 }
 
-fn no_key(next UInt) KeySpan {
-	return KeySpan(found: false, start: 0, end: 0, next: next)
-}
-
-fn dollar_key(tmpl &Bytes, at UInt) KeySpan {
+fn dollar_key(tmpl &Bytes, at UInt) DollarRef {
 	tlen := tmpl.length()
-	if at < tlen and tmpl.get(at) == b'$' { return no_key(at + 1) }
+	if at < tlen and tmpl.get(at) == b'$' { return DollarRef.Plain(at + 1) }
 
 	if at < tlen and tmpl.get(at) == b'{' {
-		close := tmpl.view(at + 1, tlen).index_of_byte(125)
-		if close == null { return no_key(at) }
+		close := tmpl.view(at + 1, tlen).index_of_byte(b'}')
+		if close == null { return DollarRef.Plain(at) }
 
 		close_at := at + 1 + close
-		return KeySpan(found: true, start: at + 1, end: close_at, next: close_at + 1)
+		return DollarRef.Group(at + 1, close_at, close_at + 1)
 	}
 
 	var end = at
 	while end < tlen and is_name_byte(tmpl.get(end).to_int()) { end += 1 }
-	if end == at { return no_key(at) }
+	if end == at { return DollarRef.Plain(at) }
 
-	return KeySpan(found: true, start: at, end: end, next: end)
+	return DollarRef.Group(at, end, end)
 }
 
 fn append_group(
@@ -140,20 +137,20 @@ fn expand_template(
 			return false
 		}
 
-		key := dollar_key(tmpl, stop + 1)
+		match dollar_key(tmpl, stop + 1) {
+			Plain(next) => {
+				if not append_dollar(out, limit) { return false }
 
-		if not key.found {
-			if not append_dollar(out, limit) { return false }
+				at = next
+			}
+			Group(start, end, next) => {
+				if not append_group(out, limit, raw, tmpl.view(start, end), ex) {
+					return false
+				}
 
-			at = key.next
-			continue
+				at = next
+			}
 		}
-
-		if not append_group(out, limit, raw, tmpl.view(key.start, key.end), ex) {
-			return false
-		}
-
-		at = key.next
 	}
 
 	return true
