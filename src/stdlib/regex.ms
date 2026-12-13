@@ -16,10 +16,14 @@ export opaque type Regex {
 	raw Ptr[RegexOwner]?
 }
 
+// Releases this handle to the compiled regular expression, freeing the engine state
+// when the last handle is dropped.
 fn move Regex.drop() Void {
 	ms_regex_free(self.raw)
 }
 
+// Returns another handle sharing the same compiled regular expression without
+// recompiling the pattern.
 fn Regex.clone() Regex {
 	return Regex(raw: ms_regex_retain(self.raw))
 }
