@@ -140,12 +140,14 @@ static void take_value(MsList *taken, const MsTypeDesc *vd, const uint8_t *value
 void msrt_map_remove_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key, MsList *taken) {
   kd = ms_map_key_desc(m, kd);
   *taken = (MsList){0};
+  if (m->len == 0) return;
   const MsMapLayout layout = ms_map_layout(kd, vd);
-  const MsMapProbe probe = m->len == 0 ? (MsMapProbe){.entry = MS_MAP_NO_ENTRY} : ms_map_probe(m, kd, &layout, key);
+  const MsMapProbe probe = ms_map_probe(m, kd, &layout, key);
   if (ms_unwinding() || probe.entry == MS_MAP_NO_ENTRY) return;
-  take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
-  const MsTypeDesc plain = moved_out(vd);
-  (void)ms_map_remove(m, kd, &plain, key);
+  uint8_t *const entry = ms_table_entry(m, &layout, probe.entry);
+  take_value(taken, vd, entry + layout.value_offset);
+  ms_slot_drop(kd, entry + layout.key_offset);
+  ms_table_unlink(m, &layout, probe.hash, probe.entry);
 }
 
 void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t *key, uint8_t *val,
@@ -159,10 +161,18 @@ void msrt_map_add_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uin
     ms_slot_drop(vd, val);
     return;
   }
-  if (probe.entry != MS_MAP_NO_ENTRY)
-    take_value(taken, vd, ms_table_entry(m, &layout, probe.entry) + layout.value_offset);
-  const MsTypeDesc plain = moved_out(vd);
-  ms_map_insert(m, kd, &plain, key, val);
+  if (probe.entry != MS_MAP_NO_ENTRY) {
+    uint8_t *const slot = ms_table_entry(m, &layout, probe.entry) + layout.value_offset;
+    take_value(taken, vd, slot);
+    ms_copy_slot(slot, val, vd->size);
+    ms_slot_drop(kd, key);
+    return;
+  }
+  uint8_t *const entry = ms_table_next_entry(m, &layout);
+  ms_store64(entry, probe.hash);
+  ms_copy_slot(entry + layout.key_offset, key, layout.key_size);
+  ms_copy_slot(entry + layout.value_offset, val, layout.value_size);
+  ms_table_publish(m, probe.hash);
 }
 
 void msrt_map_clear_take(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, MsList *taken) {

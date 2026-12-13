@@ -24,8 +24,7 @@ import (
 	within from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
-	web_socket_from from "@std/internal/ws/stream.ms",
-	WsExchangeRef, ws_guard_close_now, ws_guard_new,
+	WsExchangeRef, web_socket_from, ws_guard_close_now, ws_guard_new,
 	ws_guard_ptr from "@std/internal/ws/ws.ms",
 )
 

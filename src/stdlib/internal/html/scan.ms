@@ -175,7 +175,7 @@ export fn byte_at(p &Parser, pos UInt) Int {
 export fn read_until_close_angle(var p &Parser) Void {
 	p.data_start = p.raw_end
 
-	idx := p.src.index_of_byte(62, p.raw_end)
+	idx := p.src.index_of_byte(b'>', p.raw_end)
 
 	if idx == null {
 		p.raw_end = p.size

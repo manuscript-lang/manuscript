@@ -163,7 +163,7 @@ static void prm_taken_drop_result(PrmTaken *taken) {
 
 static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, bool failed, int64_t pipe) {
   const uint32_t owner = (uint32_t)((uint64_t)id >> ISOLATE_SHIFT);
-  MsMail *const mail = promise_is_foreign(id) ? ms_alloc(sizeof *mail) : NULL;
+  MsMail *const mail = promise_is_foreign(id) ? ms_mail_alloc() : NULL;
   if (mail != NULL) {
     *mail = (MsMail){.kind = MS_MAIL_PROMISE,
                      .a = MAIL_DONE | (failed ? 1u << 16 : 0u),
@@ -172,7 +172,7 @@ static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, boo
                      .p = block,
                      .q = desc};
     if (ms_isolate_post(owner, mail)) return;
-    ms_free(mail);
+    ms_mail_free(mail);
   }
   prm_drop_block(block, desc, pipe);
 }
@@ -463,10 +463,10 @@ static bool prm_send_work(MsPromise id, MsObj *closure, const MsString *site, ui
   const size_t row = promise_new_row(id);
   Cold *const cold = &promise_table.cold.ptr[row];
   Hot *const hot = &promise_table.hot.ptr[row];
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_START, .b = (uint64_t)id, .p = closure};
   if (!ms_isolate_post(target, mail)) {
-    ms_free(mail);
+    ms_mail_free(mail);
     return false;
   }
   cold->closure = NULL;
@@ -611,10 +611,10 @@ static void prm_send_ended(PrmTaken *taken, MsGuardStatus status, MsFaultText me
 
 static void prm_taken_entry(void *argument) {
   PrmTaken *const taken = argument;
-  MsMail *const started = ms_alloc(sizeof *started);
+  MsMail *const started = ms_mail_alloc();
   *started =
       (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_STARTED, .b = (uint64_t)taken->work.id, .c = ms_task_current()};
-  if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) ms_free(started);
+  if (!ms_isolate_post_quiet((uint32_t)((uint64_t)taken->work.id >> ISOLATE_SHIFT), started)) ms_mail_free(started);
   ms_task_set_taken(taken);
   MsFaultText message = {0};
   const MsGuardStatus status = ms_guard_call(prm_run_work, &taken->work, &message);
@@ -669,12 +669,12 @@ void promise_mail(MsMail *mail) {
   }
   if (op == MS_MAIL_START) {
     (void)promise_run_taken(id, mail->p);
-    ms_free(mail);
+    ms_mail_free(mail);
     return;
   }
   if (op == MS_MAIL_CANCEL_ID) {
     ms_promise_cancel(id);
-    ms_free(mail);
+    ms_mail_free(mail);
     return;
   }
   if (op != MAIL_CANCEL) {
@@ -720,8 +720,10 @@ void promise_mail(MsMail *mail) {
       prm_taken_drop_result(taken);
       ms_free(mail->p);
     }
+    ms_free(mail);
+    return;
   }
-  ms_free(mail);
+  ms_mail_free(mail);
 }
 
 void promise_discard_mail(MsMail *mail) {

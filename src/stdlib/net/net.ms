@@ -26,7 +26,7 @@ import (
 	* as tls_rt from "@std/internal/net/tls.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, ws_dial from "@std/internal/ws/open.ms",
-	web_socket_from from "@std/internal/ws/stream.ms",
+	web_socket_from from "@std/internal/ws/ws.ms",
 )
 
 type ConnectionSource {
