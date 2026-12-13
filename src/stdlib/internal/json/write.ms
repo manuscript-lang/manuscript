@@ -15,7 +15,7 @@ import (
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	JsonWriter, w_close, w_fail, w_key, w_number_text, w_open, w_put, w_quoted,
-	w_separate, w_undo from "@std/internal/json/emit.ms",
+	w_separate, w_undo from "@std/internal/json/doc.ms",
 	STRING_MAX_LENGTH from "@std/internal/json/ffi.ms",
 	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
 	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP, SH_OBJECT,

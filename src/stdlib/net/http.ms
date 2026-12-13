@@ -13,20 +13,19 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_http_client_close from "@std/internal/abi/net.ms",
-	CurlRequest, http_client_send from "@std/internal/http/client.ms",
-	CurlBody, CurlBodyReader, curl_body_reader from "@std/internal/http/client_body.ms",
+	CurlBody, CurlBodyReader, CurlRequest, curl_body_reader,
+	http_client_send from "@std/internal/http/client.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
-	NativeHttpClient from "@std/internal/http/http.ms",
 	serve_exchange_close, serve_exchange_headers, serve_exchange_method,
 	serve_exchange_path, serve_exchange_protocol, serve_exchange_query,
 	serve_exchange_read, serve_exchange_send, serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
+	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	within from "@std/internal/runtime/count.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_lower_text from "@std/internal/text/ascii.ms",
-	WsUpgradeOptions, ws_server_upgrade from "@std/internal/ws/open.ms",
-	WsExchangeRef, web_socket_from, ws_guard_close_now, ws_guard_new,
-	ws_guard_ptr from "@std/internal/ws/ws.ms",
+	WsExchangeRef, WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
+	ws_guard_ptr, ws_server_upgrade from "@std/internal/ws/ws.ms",
 )
 
 // A header name as first spelled, with its values in append order. A map keyed by the

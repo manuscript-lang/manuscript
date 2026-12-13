@@ -4,6 +4,7 @@
 
 // Fetch-style HTTP client implemented in Manuscript over `@std/net/http.ms` and
 // `@std/data/json.ms`.
+
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
@@ -16,9 +17,8 @@ import (
 	Duration, Instant, monotonic, seconds from "@std/time.ms",
 
 	msstd_http_client_share from "@std/internal/abi/net.ms",
-	CurlRequest, http_client_send from "@std/internal/http/client.ms",
-	CurlBody from "@std/internal/http/client_body.ms",
-	NativeHttpClient from "@std/internal/http/http.ms",
+	CurlBody, CurlRequest, http_client_send from "@std/internal/http/client.ms",
+	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	within from "@std/internal/runtime/count.ms",
 	limit_exceeded, timed_out from "@std/internal/runtime/errors.ms",
 )

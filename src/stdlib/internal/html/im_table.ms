@@ -1,18 +1,16 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
-	* as ht_set from "@std/internal/html/atomsets.ms",
-	* as ht_const from "@std/internal/html/consts.ms",
-	InsertionMode from "@std/internal/html/consts.ms",
+	* as ht_set from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	NONE, Parser, imply, oe_contains, oe_pop, oe_top_atom,
 	top_atom from "@std/internal/html/parser.ms",
-	clear_stack_to_context, element_in_scope,
-	pop_until from "@std/internal/html/stack.ms",
-	is_blank from "@std/internal/html/text.ms",
+	* as ht_const from "@std/internal/html/text.ms",
+	InsertionMode, is_blank from "@std/internal/html/text.ms",
 	add_comment, add_element, add_leading_whitespace, add_text,
-	clear_active_formatting_elements, reconstruct_active_formatting_elements,
-	reset_insertion_mode, tok_attr_is_hidden_input from "@std/internal/html/tree.ms",
+	clear_active_formatting_elements, clear_stack_to_context, element_in_scope,
+	pop_until, reconstruct_active_formatting_elements, reset_insertion_mode,
+	tok_attr_is_hidden_input from "@std/internal/html/tree.ms",
 )
 
 // Table sections.
