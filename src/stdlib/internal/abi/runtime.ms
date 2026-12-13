@@ -6,22 +6,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CInt, ConstPtr, Ptr from "@std/c.ms",
-	Map from "@std/collections/map.ms",
 	BigInt from "@std/math/math.ms",
 
 	Bignum, BnCtx, MsBuf from "@std/internal/abi/types.ms",
 	NativeRawTerminalRaw, NativeTerminalSize from "@std/internal/runtime/io.ms",
 )
-
-// The entry slots a map has, live or removed: the range `msrt_map_key_at` and
-// `msrt_map_value_at` take.
-export extern fn msrt_map_slots[K Hashable, V](hold map Map[K, V]) UInt
-
-// Where the key of the entry in `slot` lives, or null when that entry was removed.
-export extern fn msrt_map_key_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[K]?
-
-// Where the value of the entry in `slot` lives, or null when that entry was removed.
-export extern fn msrt_map_value_at[K Hashable, V](hold map Map[K, V], slot UInt) Ptr[V]?
 
 // The process-wide output buffer; standard output is flushed at exit
 // (`msrt_io_*` natives).
@@ -107,80 +96,6 @@ export extern fn msrt_int_to_string_radix(value, radix Int) String?
 
 // `value` read as unsigned, as text in base `radix`; passed like `msrt_int_to_string_radix`.
 export extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
-
-// Makes room for `extra` more entries.
-export extern fn msrt_map_reserve[K Hashable, V](var map &Map[K, V], extra Int) Void
-
-// Stores `value` under `key` only when the key is absent; the map takes both.
-export extern fn msrt_map_add_default[K Hashable, V](
-	var map &Map[K, V], move key K, move value V
-) Void
-
-// Removes every entry.
-export extern fn msrt_map_clear[K Hashable, V](var map &Map[K, V]) Void
-
-// Whether an equal key is present.
-export extern fn msrt_map_contains[K Hashable, V](hold map Map[K, V], key K) Bool
-
-// The value of an equal key, borrowed from `map`, or none.
-export extern fn msrt_map_get[K Hashable, V](hold map Map[K, V], key K) &V?
-
-// The number of entries; the descriptors are unused.
-export extern fn msrt_map_length[K Hashable, V](hold map Map[K, V]) Int
-
-// Stores `value` under `key`, which keeps its place when it is present.
-export extern fn msrt_map_add[K Hashable, V](
-	var map &Map[K, V], move key K, move value V
-) Void
-
-// Removes an equal key.
-export extern fn msrt_map_remove[K Hashable, V](var map &Map[K, V], key K) Void
-
-// Stores `change` applied to the value of `key`, or to `initial` when the key is
-// absent. The compiler passes `change` as a callback that replaces the value at the
-// address it gets, then the closure itself.
-export extern fn msrt_map_update[K Hashable, V](
-	var map &Map[K, V],
-	key K,
-	move initial V,
-	change fn(&V) V
-) Void
-
-// Copies every entry of `other` into `map`.
-export extern fn msrt_map_merge[K Hashable, V](
-	var map &Map[K, V], hold other Map[K, V]
-) Void
-
-// `remove`, `add` and `clear` that hand the replaced or removed values back as a list, so
-// the caller can close them.
-export extern fn msrt_map_remove_take[K Hashable, V](var map &Map[K, V], key K) List[V]
-
-export extern fn msrt_map_add_take[K Hashable, V](
-	var map &Map[K, V], move key K, move value V
-) List[V]
-
-export extern fn msrt_map_clear_take[K Hashable, V](var map &Map[K, V]) List[V]
-
-// Adds `value`, which the set takes, or drops it when an equal one is present.
-export extern fn msrt_set_add[T Hashable](var set &Set[T], move value T) Void
-
-// The number of values; the descriptor is unused.
-export extern fn msrt_set_length[T Hashable](hold set Set[T]) Int
-
-// Whether an equal value is present.
-export extern fn msrt_set_contains[T Hashable](hold set Set[T], value T) Bool
-
-// Removes an equal value.
-export extern fn msrt_set_remove[T Hashable](var set &Set[T], value T) Void
-
-// Removes every value.
-export extern fn msrt_set_clear[T Hashable](var set &Set[T]) Void
-
-// Makes room for `extra` more values.
-export extern fn msrt_set_reserve[T Hashable](var set &Set[T], extra Int) Void
-
-// Copies of the values in insertion order.
-export extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]
 
 export extern fn msrt_bytes_hash(hold bytes Bytes) Int
 

@@ -1,9 +1,11 @@
+// ms: allow_effect ffi
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
 // Request routing and middleware over `HttpExchange`, implemented in Manuscript.
 import (
 	BytesBuilder from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	Logger from "@std/log.ms",
@@ -16,12 +18,12 @@ import (
 )
 
 // Owns a slot: the scope that holds it releases the slot however the scope ends.
-type SlotOwner {
-	slot Int
+type SlotOwner[T] {
+	slot Ptr[T]
 }
 
-fn move SlotOwner.close() Void! {
-	release_slot(self.slot)
+fn move SlotOwner[T].close() Void! {
+	release_slot[T](self.slot)
 }
 
 // The values a matched pattern captured, by name.
