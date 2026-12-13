@@ -3,6 +3,7 @@ import (
 
 	MAX_NESTING from "@std/internal/path/glob_brace.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
+	decode_rune from "@std/internal/text/utf8.ms",
 )
 
 type ClassRange {
@@ -238,52 +239,15 @@ export fn parse_sequence(chars &List[Int], start, end_idx UInt, depth Int) GlobS
 	return ok(GlobSeq(atoms: atoms))
 }
 
-// ---- UTF-8 decoder matching path_glob.c ----
-
-fn utf8_width(lead UInt8) UInt {
-	if lead >= 0xF0 { return 4 }
-	if lead >= 0xE0 { return 3 }
-	if lead >= 0xC0 { return 2 }
-
-	return 1
-}
-
+// The scalars of `text`; each invalid byte is U+FFFD.
 export fn decode_chars(text &Bytes) List[Int] {
-	len := text.length()
-	if len == 0 { return [] }
-
 	var out = List[Int]()
-	var i UInt = 0
+	var at UInt = 0
 
-	while i < len {
-		lead := text[i]
-		width := utf8_width(lead)
-
-		if width == 1 {
-			out.append(lead.to_int())
-			i += 1
-			continue
-		}
-
-		mask := 0xFF >>> ((width + 1).to_int() or 0)
-		var c = lead.to_int() & mask
-		var valid = i + width <= len
-		var k UInt = 1
-
-		while valid and k < width {
-			b := text[i + k]
-			valid = b >= 0x80 and b <= 0xBF
-			c = (c << 6) | (b.to_int() & 0x3F)
-			k += 1
-		}
-
-		if valid {
-			out.append(c)
-			i += width
-		} else {
-			out.append(0xFFFD)
-			i += 1
-		}
+	while at < text.length() {
+		rune := decode_rune(text, at, text.length())
+		out.append(rune.rune)
+		at += rune.width
 	}
 
 	return out
