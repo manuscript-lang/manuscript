@@ -43,7 +43,7 @@ fn PemCursor.done() Bool {
 // The next line, trimmed; the cursor moves past its newline.
 fn var PemCursor.next_line() Bytes {
 	n := self.raw.length()
-	nl := self.raw.index_of_byte(10, self.at) or n
+	nl := self.raw.index_of_byte(b'\n', self.at) or n
 	line := ascii_trim_view(self.raw.view(self.at, nl))
 	self.at = if nl < n { nl + 1 } else { nl }
 	return line
@@ -57,7 +57,7 @@ fn var PemCursor.read_body(end_marker &Bytes) String {
 	while not self.done() {
 		line := self.next_line()
 		if line == end_marker { return body.drain().decode_utf8() or "" }
-		if line.index_of_byte(58) != null { return "" }
+		if line.index_of_byte(b':') != null { return "" }
 
 		for i in 0..line.length() {
 			b := line.get(i)
