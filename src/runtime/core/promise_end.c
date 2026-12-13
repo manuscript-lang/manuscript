@@ -343,21 +343,73 @@ static bool prem_can_inline_drop(const PremAsk *ask) {
   return kind <= MS_KIND_BOOL || kind == MS_KIND_POD || kind == MS_KIND_STRING || kind == MS_KIND_BYTES;
 }
 
+static bool prem_can_inline_end(const PremAsk *ask) {
+  const ptrdiff_t row = promise_row_of(ask->id);
+  if (row < 0) return true;
+  const Hot *const hot = &promise_table.hot.ptr[row];
+  const Cold *const cold = &promise_table.cold.ptr[row];
+  return (hot->flags & (FLAG_DEFERRED | FLAG_QUEUED)) == 0 && cold->retry == NULL;
+}
+
 static bool prem_always(const PremAsk *ask) {
   (void)ask;
   return true;
 }
-static void answer_done(PremAsk *a) { a->answer = ms_promise_done(a->id) ? 1 : 0; }
 static void answer_watch(PremAsk *a) { a->answer = ms_promise_watch_outcome(a->id, (uint64_t)a->argument); }
 static void answer_take(PremAsk *a) { a->answer = ms_promise_take(a->id, a->desc, a->out) ? 1 : 0; }
 static void answer_cancel(PremAsk *a) { ms_promise_cancel(a->id); }
 static void answer_limit(PremAsk *a) { ms_promise_limit(a->id, a->argument); }
-static void answer_end(PremAsk *a) { a->answer = ms_promise_end(a->id) ? 1 : 0; }
 static void answer_drop(PremAsk *a) { ms_promise_drop(a->id); }
 static void answer_report(PremAsk *a) { a->text = ms_promise_fault_report(a->id); }
 static void answer_probe(PremAsk *a) { a->answer = (int64_t)ms_promise_probe(a->id); }
 static void answer_on_cancel(PremAsk *a) { ms_promise_on_cancel(a->id, a->argument); }
 static void answer_run(PremAsk *a) { a->answer = ms_promise_run_inline(a->id) ? 1 : 0; }
+
+/* Cancels a foreign promise and either reports its settled result immediately or registers `a->argument` as a watch
+ * token so the caller parks on its own isolate without spawning a 512 KiB detached task on the owner isolate. */
+static void answer_end_watch(PremAsk *a) {
+  const ptrdiff_t found = promise_row_of(a->id);
+  if (found < 0) {
+    a->answer = 0;
+    return;
+  }
+  Hot *const hot = &promise_table.hot.ptr[found];
+  Cold *const cold = &promise_table.cold.ptr[found];
+  if (promise_row_settled((size_t)found)) {
+    a->answer = pend_has_result((size_t)found) ? 1 : 0;
+    return;
+  }
+  if (cold->cancel != 0) {
+    ms_cancel_unregister(cold->cancel, a->id);
+    cold->cancel = 0;
+  }
+  if ((hot->flags & FLAG_QUEUED) != 0) (void)promise_claim_queued((size_t)found);
+  if ((hot->flags & FLAG_DEFERRED) != 0) pend_drop_closure(hot, cold);
+  if (hot->state == STATE_PENDING && cold->retry != NULL) {
+    MsPromiseRetry retry = cold->retry;
+    cold->retry = NULL;
+    (void)retry(a->id, cold->retry_state, MS_WAIT_CANCELLED);
+  }
+  const ptrdiff_t again = promise_row_of(a->id);
+  if (again < 0) {
+    a->answer = 0;
+    return;
+  }
+  if (promise_table.cold.ptr[again].closure != NULL || (promise_table.hot.ptr[again].flags & FLAG_REMOTE) != 0) {
+    if (promise_table.hot.ptr[again].state == STATE_PENDING) promise_request_cancel(a->id);
+    const ptrdiff_t after = promise_row_of(a->id);
+    if (after >= 0 &&
+        (promise_table.cold.ptr[after].closure != NULL || (promise_table.hot.ptr[after].flags & FLAG_REMOTE) != 0)) {
+      watch_list_push(&promise_table.watches,
+                      (Watch){(uint32_t)after, promise_table.hot.ptr[after].generation, (uint64_t)a->argument});
+      promise_table.hot.ptr[after].flags |= FLAG_WATCHED;
+      a->answer = -1;
+      return;
+    }
+  }
+  const ptrdiff_t fin = promise_row_of(a->id);
+  a->answer = fin >= 0 && pend_has_result((size_t)fin) ? 1 : 0;
+}
 
 static int64_t prem_simple(MsPromise id, void (*run)(PremAsk *), bool (*inline_ok)(const PremAsk *), int64_t argument,
                            int64_t gone) {
@@ -365,13 +417,37 @@ static int64_t prem_simple(MsPromise id, void (*run)(PremAsk *), bool (*inline_o
   return prem_ask_owner(&ask) ? ask.answer : gone;
 }
 
-bool ms_remote_done(MsPromise id) { return prem_simple(id, answer_done, NULL, 0, 1) != 0; }
+bool ms_remote_done(MsPromise id) {
+  if (ms_remote_probe(id) != MS_PROMISE_PENDING) return true;
+  ms_task_yield();
+  return ms_remote_probe(id) != MS_PROMISE_PENDING;
+}
 void ms_remote_cancel(MsPromise id) { (void)prem_simple(id, answer_cancel, prem_can_inline_cancel, 0, 0); }
 void ms_remote_limit(MsPromise id, int64_t timeout_ns) {
   (void)prem_simple(id, answer_limit, prem_always, timeout_ns, 0);
 }
-bool ms_remote_end(MsPromise id) { return prem_simple(id, answer_end, NULL, 0, 0) != 0; }
-void ms_remote_drop(MsPromise id) { (void)prem_simple(id, answer_drop, prem_can_inline_drop, 0, 0); }
+bool ms_remote_end(MsPromise id) {
+  for (;;) {
+    const uint64_t watch = ms_token_new(MS_TOKEN_REMOTE);
+    if (watch == 0) return false;
+    PremAsk ask = {
+        .id = id, .run = answer_end_watch, .inline_ok = prem_can_inline_end, .argument = (int64_t)watch, .answer = 0};
+    if (!prem_ask_owner(&ask)) {
+      ms_token_free(watch);
+      return false;
+    }
+    if (ask.answer >= 0) {
+      ms_token_free(watch);
+      return ask.answer != 0;
+    }
+    ms_token_park_shielded(watch);
+    ms_token_free(watch);
+  }
+}
+void ms_remote_drop(MsPromise id) {
+  if (ms_remote_probe(id) == MS_PROMISE_PENDING) (void)ms_remote_end(id);
+  (void)prem_simple(id, answer_drop, prem_can_inline_drop, 0, 0);
+}
 MsPromiseProbe ms_remote_probe(MsPromise id) {
   return (MsPromiseProbe)prem_simple(id, answer_probe, prem_always, 0, MS_PROMISE_GONE);
 }
