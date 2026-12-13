@@ -313,13 +313,13 @@ fn move WaitSet.close() Void! {
 }
 
 fn first_failure[T](
-	set Int, pending &List[Promise[T]], taken &List[Bool], head UInt
+	set Int, pending &List[Promise[T]], slots &List[Slot[T]?], head UInt
 ) Error {
 	while true {
 		at := msrt_group_poll(set).to_uint64()
 		if at == null { break }
 
-		if not taken[at] and at != head {
+		if slots[at] == null and at != head {
 			result := pending[at].wait()
 			if result.is_error() { return result.into_err() }
 		}
@@ -334,12 +334,11 @@ fn run_interrupted(result Int) Bool => result == 2
 
 fn joined_partly(result Int) Bool => result == 2
 
-// The progress of `wait_all`: the promises, each one's result once taken, and
-// where the in-order walk has reached.
+// The progress of `wait_all`: the promises, each one's result once taken (null until
+// then), and where the in-order walk has reached.
 type WaitAll[T] {
 	pending List[Promise[T]]
 	slots List[Slot[T]?]
-	taken List[Bool]
 	members List[Int]
 	// The first promise not yet taken.
 	head UInt
@@ -353,7 +352,6 @@ type WaitAll[T] {
 fn var WaitAll[T].take(at UInt) Void! {
 	value := self.pending[at].wait()?
 	self.slots[at] = Slot[T](value: value)
-	self.taken[at] = true
 }
 
 // Joins the remaining promises to the set (`mode` 1, or 2 when one cannot join and is
@@ -363,18 +361,18 @@ fn var WaitAll[T].join_next(set Int) Void! {
 	if joined_partly(self.mode) { return ok(void) }
 
 	at := msrt_group_next(set).to_uint64()
-	if at != null and not self.taken[at] { self.take(at)? }
+	if at != null and self.slots[at] == null { self.take(at)? }
 }
 
 // Blocks until any remaining promise finishes, then takes every finished one.
 fn var WaitAll[T].poll_rest() Void! {
 	count := self.pending.length()
-	ids := (self.head..count).filter(at => not self.taken[at]).map(
+	ids := (self.head..count).filter(at => self.slots[at] == null).map(
 		at => (self.pending[at].id)
 	)
 	msrt_promise_wait_any(ids, -1)
 	for at in self.head..count {
-		if not self.taken[at] and self.pending[at].done() { self.take(at)? }
+		if self.slots[at] == null and self.pending[at].done() { self.take(at)? }
 	}
 }
 
@@ -383,7 +381,7 @@ fn var WaitAll[T].poll_rest() Void! {
 fn var WaitAll[T].step(set Int) Void! {
 	head := self.head
 
-	if self.taken[head] {
+	if self.slots[head] != null {
 		self.head += 1
 		return ok(void)
 	}
@@ -399,7 +397,7 @@ fn var WaitAll[T].step(set Int) Void! {
 		0
 	}
 	if run_interrupted(ran) {
-		return error(first_failure(set, self.pending, self.taken, head))
+		return error(first_failure(set, self.pending, self.slots, head))
 	}
 
 	if not ran_nothing(ran) or (not fresh and self.pending[head].done()) {
@@ -419,14 +417,12 @@ fn var WaitAll[T].step(set Int) Void! {
 export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 	count := promises.length()
 	var state = WaitAll[T](
-		pending: promises, slots: [], taken: [], members: [], head: 0, tried: null,
-		mode: 0
+		pending: promises, slots: [], members: [], head: 0, tried: null, mode: 0
 	)
 	set := WaitSet(id: msrt_group_new())
 
 	for at in 0..count {
 		state.slots.append(null)
-		state.taken.append(false)
 		state.members.append(state.pending[at].id)
 	}
 

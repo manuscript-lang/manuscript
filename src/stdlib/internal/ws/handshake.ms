@@ -643,16 +643,15 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 	return unfinished_head(buf, limit)
 }
 
-type WsCheckOutcome {
-	code Int
-	subprotocol, message String
+// What the server's answer settled: the subprotocol it chose (empty for none) and
+// whether it accepted compression.
+export type WsAccepted {
+	subprotocol String
 	compress Bool
 }
 
-fn check_failure(code Int, message String) WsCheckOutcome {
-	return WsCheckOutcome(
-		code: code, subprotocol: "", message: message, compress: false
-	)
+fn refused(message String) Error {
+	return Error(message, kind: "EIO")
 }
 
 // The first value of the header `name`, or empty.
@@ -671,7 +670,7 @@ fn offer_acceptable(offer &DeflateOffer) Bool {
 
 export fn ws_check_response(
 	status Int, fields &HttpHeaders, key &String, offered &List[String]
-) WsCheckOutcome {
+) WsAccepted! {
 	accept := first_value(fields, "Sec-WebSocket-Accept")
 	protocol := first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
 	expected := ws_accept_key(key.view_bytes()).to_bytes()
@@ -680,14 +679,12 @@ export fn ws_check_response(
 		and token_list_contains(fields, "Connection", "upgrade") and accept == expected
 		and (protocol.is_empty() or offered.contains(protocol))
 	)
-	if not good { return check_failure(1, "websocket: bad handshake") }
+	if not good { return error(refused("websocket: bad handshake")) }
 
 	offer := find_deflate(fields)
 	if not offer_acceptable(offer) {
-		return check_failure(2, "websocket: invalid compression negotiation")
+		return error(refused("websocket: invalid compression negotiation"))
 	}
 
-	return WsCheckOutcome(
-		code: 0, subprotocol: protocol, message: "", compress: offer.found
-	)
+	return ok(WsAccepted(subprotocol: protocol, compress: offer.found))
 }
