@@ -166,22 +166,33 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy recv, Target *t
                             ? ms_check_intern(body->program, ms_ty_is(&body->program->types, recv, MS_BUILTIN_Map) ? "add" : "set")
                             : callee->u.member.name;
   ms_check_find_method(body->program, recv, called, &found);
+  MsTy owner = recv; bool via_shared = false;
+  if (found.len == 0) {
+    const MsTy inner = body_shared_inner(&body->program->types, recv);
+    if (inner != MS_TY_NONE) {
+      const MsName inner_called = ms_check_name_is(body->program, callee->u.member.name, MS_INDEX_SET)
+                                      ? ms_check_intern(body->program, ms_ty_is(&body->program->types, inner, MS_BUILTIN_Map) ? "add" : "set")
+                                      : callee->u.member.name;
+      ms_check_find_method(body->program, inner, inner_called, &found);
+      if (found.len != 0) { owner = inner; via_shared = true; }
+    }
+  }
   size_t fitting = 0; const MsMethodMatch *match = found.len != 0 ? &found.ptr[0] : NULL;
   for (size_t i = 0; i < found.len; i++) if (fits_arguments(body, &found.ptr[i], t->nargs) && fitting++ == 0) match = &found.ptr[i];
   if (found.len != 0 && fitting >= 2) {
-    if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_RESOLUTION, "ambiguous member %N on %T; more than one method provides it", callee->u.member.name, recv);
+    if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_RESOLUTION, "ambiguous member %N on %T; more than one method provides it", callee->u.member.name, owner);
     ms_method_match_list_free(&found); body_set_ref(body, callee->id, t->ref); return false;
   }
   const bool ok = found.len != 0;
   if (ok) {
-    t->sig = match->ty; t->receiver = callee->u.member.left; t->ref = body_method_ref(match, recv);
-    body_check_ptr_access(body, callee, recv);
+    t->sig = match->ty; t->receiver = callee->u.member.left; t->ref = body_method_ref(match, owner);
+    body_check_ptr_access(body, callee, owner);
     if (match->entry != NULL) {
       t->ast = &match->entry->source->func.params; t->ast_module = match->entry->module;
       t->receiver_flags = (uint8_t)((match->entry->source->mutating ? MS_PARAM_VAR : 0) | (match->entry->source->consuming ? MS_PARAM_MOVE : 0));
       const size_t shared = match->entry->shared, rest = match->entry->variables.len - shared;
       if (rest != 0) copy_vars(t, match->entry->variables.ptr + shared, rest);
-      for (size_t at = 0; at < shared && at < ms_ty_arg_count(&body->program->types, recv); at++) { ms_ty_list_push(&t->outer_vars, match->entry->variables.ptr[at]); ms_ty_list_push(&t->outer_args, ms_ty_args(&body->program->types, recv)[at]); }
+      for (size_t at = 0; at < shared && at < ms_ty_arg_count(&body->program->types, owner); at++) { ms_ty_list_push(&t->outer_vars, match->entry->variables.ptr[at]); ms_ty_list_push(&t->outer_args, ms_ty_args(&body->program->types, owner)[at]); }
     } else if (match->operation != NULL) {
       const MsMethod *decl = ms_check_operation_declaration(body->program, match->contract, match->operation);
       t->receiver_flags = decl == NULL ? 0 : (uint8_t)((decl->mutating ? MS_PARAM_VAR : 0) | (decl->consuming ? MS_PARAM_MOVE : 0));
@@ -189,6 +200,17 @@ static bool method_target(Body *body, const MsExpr *callee, MsTy recv, Target *t
       const MsDef *home = match->contract != MS_TY_NONE ? body_def(body, match->contract) : NULL;
       for (size_t at = 0; home != NULL && at < home->variables.len && at < ms_ty_arg_count(&body->program->types, match->contract); at++) { ms_ty_list_push(&t->outer_vars, home->variables.ptr[at]); ms_ty_list_push(&t->outer_args, ms_ty_args(&body->program->types, match->contract)[at]); }
       if (decl != NULL) { t->names = &decl->func.params; if (!match->native && home != NULL && home->symbol != 0) { t->ast = &decl->func.params; t->ast_module = body->program->symbols.ptr[home->symbol].module; } }
+    }
+    if (via_shared) {
+      if ((t->receiver_flags & MS_PARAM_VAR) != 0) {
+        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `.edit()` first to modify a copy-on-write borrow", callee->u.member.name, recv);
+        ms_method_match_list_free(&found); body_set_ref(body, callee->id, t->ref); return false;
+      }
+      if ((t->receiver_flags & MS_PARAM_MOVE) != 0) {
+        if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call consuming method %N directly on %T; call `.take()` first to unwrap it", callee->u.member.name, recv);
+        ms_method_match_list_free(&found); body_set_ref(body, callee->id, t->ref); return false;
+      }
+      body_add_shared_borrow(body, callee->u.member.left, recv, owner);
     }
   }
   ms_method_match_list_free(&found);
@@ -238,6 +260,14 @@ static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Targe
   const MsTy recv = receiver_type(body, callee, expected); MsTy field = MS_TY_NONE; uint32_t index = 0;
   if (body_field(body, recv, callee->u.member.name, &field, &index)) {
     t->sig = field; t->ref = (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = recv};
+    body_set_ref(body, callee->id, t->ref);
+    return ms_ty_kind(&body->program->types, field) == MS_TY_FUNCTION;
+  }
+  const MsTy shared_inner = body_shared_inner(&body->program->types, recv);
+  if (shared_inner != MS_TY_NONE && body_field(body, shared_inner, callee->u.member.name, &field, &index)) {
+    if (ms_ty_kind(&body->program->types, shared_inner) == MS_TY_TYPE) (void)body_opaque_deniedf(body, callee->pos, shared_inner, MS_CHECK_TYPE, "field %N is hidden", callee->u.member.name);
+    body_add_shared_borrow(body, callee->u.member.left, recv, shared_inner);
+    t->sig = field; t->ref = (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = shared_inner};
     body_set_ref(body, callee->id, t->ref);
     return ms_ty_kind(&body->program->types, field) == MS_TY_FUNCTION;
   }
@@ -477,7 +507,18 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     body->quiet = q0 || (open && is_empty_literal(arg->value)); body->defer_uninferred = open;
     body->c_call_arg = body_is_c_call(body, tgt->ref, tgt->c_fn); body->c_ptr_arg = body_c_ptr_arg_root(body, tgt->ref, arg->value, tgt->c_fn);
     const bool position = !open && !by_hint && written == 0 && subscript_store(body, call, tgt) && ms_ty_is(t, wanted, MS_BUILTIN_Int);
-    arg_tys[index] = position ? body_subscript(body, arg->value) : open || by_hint ? body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted) : body_expect(body, arg->value, wanted, ctx);
+    const uint8_t pflags = ms_ty_params(t, tgt->sig)[index].flags;
+    if (position) arg_tys[index] = body_subscript(body, arg->value);
+    else if (open || by_hint) arg_tys[index] = body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted);
+    else if (!lambda && ms_ty_param_borrows(t, pflags, wanted)) {
+      const MsTy got = body_expr(body, arg->value, wanted);
+      const MsTy inner = body_shared_inner(t, got);
+      if (inner != MS_TY_NONE && !body_is_assignable(body, got, wanted) && body_is_assignable(body, inner, wanted)) {
+        body_add_shared_borrow(body, arg->value, got, inner);
+        body_convert(body, arg->value, inner, wanted);
+        arg_tys[index] = inner;
+      } else { body_check_assignable(body, arg->value, got, wanted, ctx); arg_tys[index] = got; }
+    } else arg_tys[index] = body_expect(body, arg->value, wanted, ctx);
     body->c_ptr_arg = p0; body->c_call_arg = c0; body->quiet = q0; body->defer_uninferred = d0; waited[index] = body->uninferred != u0;
     if (by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && ms_ty_param_count(t, arg_tys[index]) == ms_ty_param_count(t, wanted)) body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
     arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
@@ -510,14 +551,21 @@ static MsCallArg *build_args(Body *body, const Target *tgt, const MsExpr *call, 
   const MsTyTable *t = &body->program->types; const size_t offset = tgt->receiver != NULL ? 1 : 0;
   MsCallArg *args = MS_ARENA_NEW_ARRAY(&body->program->arena, MsCallArg, matched->count + offset);
   if (offset != 0) args[0] = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, tgt->receiver->id}, .flags = tgt->receiver_flags};
+  const MsConversion *recv_shared = offset != 0 ? ms_facts_conversion_of(body->facts, tgt->receiver->id, MS_CONV_SHARED_BORROW) : NULL;
   for (size_t i = 0; offset != 0 && i < matched->count && (args[0].flags & MS_PARAM_VAR) == 0; i++) {
-    const MsTy decl = ms_ty_params(t, tgt->sig)[i].ty, recv = ms_facts_type(body->facts, tgt->receiver->id);
+    const MsTy decl = ms_ty_params(t, tgt->sig)[i].ty;
+    const MsTy recv = recv_shared != NULL ? recv_shared->to : ms_facts_type(body->facts, tgt->receiver->id);
     if (matched->slot[i] < 0 || recv == MS_TY_NONE || ms_ty_kind(t, decl) != MS_TY_FUNCTION) continue;
     const MsExpr *av = call->u.call.args.ptr[matched->slot[i]].value; const MsTy given = ms_facts_type(body->facts, av->id);
     for (size_t at = 0; given != MS_TY_NONE && ms_ty_kind(t, given) == MS_TY_FUNCTION && at < ms_ty_param_count(t, decl) && at < ms_ty_param_count(t, given); at++) {
       const MsTyParam *want = &ms_ty_params(t, decl)[at];
       for (size_t a = 0; (want->flags & MS_PARAM_VAR) != 0 && written_var(t, av, given, at) && a < ms_ty_arg_count(t, recv); a++) if (ms_ty_args(t, recv)[a] == want->ty) args[0].flags |= MS_PARAM_VAR;
     }
+  }
+  if (recv_shared != NULL && (args[0].flags & MS_PARAM_VAR) != 0 && !body->quiet) {
+    const MsExpr *callee = call->u.call.callee;
+    const MsName mname = callee->kind == MS_E_MEMBER ? callee->u.member.name : 0;
+    body_reportf(body, callee->pos, MS_CHECK_TYPE, "cannot call mutating method %N directly on %T; call `.edit()` first to modify a copy-on-write borrow", mname, recv_shared->from);
   }
   for (size_t i = 0; i < matched->count; i++) {
     const MsTyParam *p = &ms_ty_params(t, tgt->sig)[i]; MsCallArg *out = &args[i + offset];

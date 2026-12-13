@@ -2,6 +2,7 @@
 // conform: phase=test
 import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	stringify from "@std/data/json.ms",
 	Shared, shared from "@std/shared.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
@@ -161,5 +162,106 @@ test "non-Closeable interface values can be shared" {
 	again := held.clone()
 	expect_equal(again.get().score(5), 15)?
 }
+
+fn start_unique_check(cfg Shared[Config]) Promise[Bool] {
+	return promise(
+		() => ok(cfg.is_unique()),
+		options: PromiseOptions(placement: Placement.Spread)
+	)
+}
+
+test "a sole owner moved to another thread is immediately unique" {
+	cfg := shared(Config(port: 8080, hosts: ["a"]))
+	p := start_unique_check(cfg)
+	expect_true(p.wait()?)?
+}
+
+type Envelope {
+	label String
+	cfg Shared[Config]
+}
+
+test "Shared satisfies Data for JSON stringify and Stringable for text" {
+	cfg := shared(Config(port: 8080, hosts: ["a", "b"]))
+	expect_equal(stringify(cfg)?, "{\"port\":8080,\"hosts\":[\"a\",\"b\"]}")?
+	env := Envelope(label: "prod", cfg: cfg.clone())
+	expect_equal(stringify(env)?, "{\"label\":\"prod\",\"cfg\":{\"port\":8080,\"hosts\":[\"a\",\"b\"]}}")?
+
+	greeting := shared("hello")
+	expect_equal(greeting.to_string(), "hello")?
+	expect_equal(f"say {greeting}", "say hello")?
+}
+
+fn Config.host_count() UInt => self.hosts.length()
+
+fn hold Config.first_host() &String => self.hosts[0]
+
+fn describe_config(c &Config) String => f"{c.port}:{c.hosts.length()}"
+
+fn borrow_first(hold c &Config) &String => c.hosts[0]
+
+fn run_scorer(s &Scorer) Int => s.score(7)
+
+test "Shared transparently borrows for fields, read-only methods, and &T arguments" {
+	cfg := shared(Config(port: 8080, hosts: ["alpha", "beta"]))
+	expect_equal(cfg.port, 8080)?
+	expect_equal(cfg.hosts[0], "alpha")?
+	expect_equal(cfg.hosts.length(), 2)?
+	expect_equal(cfg.host_count(), 2)?
+	expect_equal(cfg.first_host(), "alpha")?
+	expect_equal(describe_config(cfg), "8080:2")?
+	expect_equal(borrow_first(cfg), "alpha")?
+
+	adder := shared(Adder(bias: 5))
+	expect_equal(run_scorer(adder), 12)?
+
+	opt Shared[Config]? := cfg.clone()
+	if opt != null {
+		expect_equal(opt.port, 8080)?
+		expect_equal(opt.first_host(), "alpha")?
+	}
+}
+
+type Hook {
+	run fn(Int) Int
+}
+
+type HostView {
+	host &String
+}
+
+type ConfigView {
+	cfg &Config
+}
+
+test "transparent Shared works with for loops, callable fields, look records, and nested Shared" {
+	cfg := shared(Config(port: 8080, hosts: ["a", "b", "c"]))
+	var joined = ""
+
+	for h in cfg.hosts {
+		joined = f"{joined}{h}"
+	}
+
+	expect_equal(joined, "abc")?
+
+	v := HostView(host: cfg.hosts[1])
+	expect_equal(v.host, "b")?
+
+	opt Shared[Config]? := cfg.clone()
+	if opt != null {
+		cv := ConfigView(cfg: opt)
+		expect_equal(cv.cfg.port, 8080)?
+		expect_equal(cv.cfg.hosts[2], "c")?
+	}
+
+	hook := shared(Hook(run: x => x * 2))
+	expect_equal(hook.run(21), 42)?
+
+	xs := shared(["x", "y"])
+	expect_equal(xs.length(), 2)?
+
+	nested := shared(shared(Config(port: 90, hosts: ["z"])))
+	expect_equal(stringify(nested)?, "{\"port\":90,\"hosts\":[\"z\"]}")?
+}
 // expect-exit: 0
-// expect-tests: passed=8 failed=0
+// expect-tests: passed=12 failed=0

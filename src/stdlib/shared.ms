@@ -1,21 +1,22 @@
 // ms: allow_effect ffi
 
-// One value with many owners. `shared(value)` moves a `Clonable` value into a counted
-// block; `clone()` adds an owner without copying the value; `edit()` copies on write;
-// the last owner to drop it drops the value. Any `Clonable` type (including functions
-// and non-`Closeable` interfaces) can be shared and sent across threads through
-// promises and pipes. `Closeable` resources stay single-owner with lexical `close()`.
-// Design: design/proposals/shared-values.md.
+// One value with many owners. `shared(value)` moves a `Clonable` value into an
+// atomically counted block; `clone()` adds an owner without copying the value;
+// fields, read-only methods, and `&T` parameters borrow transparently without `.get()`;
+// `edit()` copies on write; `take()` moves out in O(1) when unique on any thread; the
+// last owner to drop it drops the value immediately. `Closeable` resources stay
+// single-owner with lexical `close()`. Design: design/proposals/shared-values.md.
 import (
 	Ptr from "@std/c.ms",
 
 	msrt_shared_free_shell, msrt_shared_new, msrt_shared_release, msrt_shared_retain,
-	msrt_shared_try_take, msrt_shared_unique from "@std/internal/abi/runtime.ms",
+	msrt_shared_unique from "@std/internal/abi/runtime.ms",
 	raw_at, raw_take, raw_view from "@std/internal/runtime/raw.ms",
 )
 
-// A value with many owners. Read it with `get()`, change it with `edit()` (copies on
-// write when shared), or unwrap it with `take()` (moves out in O(1) when unique).
+// A value with many owners. Fields, read-only methods, and `&T` parameters borrow
+// transparently (or explicitly with `get()`); change it with `edit()` (copies on write
+// when shared), or unwrap it with `take()` (moves out in O(1) when unique).
 //
 // <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 // ```manuscript
@@ -24,7 +25,7 @@ import (
 // cfg := shared(["a", "b"])
 // var mine = cfg.clone()
 // mine.edit().append("c")
-// // cfg.get().length() is still 2; mine.get().length() is 3
+// // cfg.length() is still 2; mine.length() is 3
 // ```
 export opaque type Shared[T Clonable] {
 	cell Ptr[UInt8]?
@@ -73,11 +74,11 @@ fn var hold Shared[T].edit() &T {
 }
 
 // Consumes this owner and returns an owned `T`. Moves `T` out in O(1) when this is
-// the sole owner with no pending cross-thread merge, or clones `T` when shared.
+// the sole owner on any thread, or clones `T` when shared.
 fn move Shared[T].take() T {
 	var s = self
 
-	if msrt_shared_try_take(s.cell) == 1 {
+	if s.is_unique() {
 		cell := s.cell
 		s.cell = null
 
@@ -99,4 +100,9 @@ fn Shared[T Equal & Clonable].equals(other &Shared[T]) Bool {
 // element.
 fn Shared[T Hashable & Clonable].hash() Int {
 	return self.get().hash()
+}
+
+// Formats the underlying value as text.
+fn Shared[T Stringable & Clonable].to_string() String {
+	return self.get().to_string()
 }

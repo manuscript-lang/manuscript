@@ -421,7 +421,7 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   default: break;
   }
   const MsTy *args = ms_ty_args(types, ty); const size_t count = ms_ty_arg_count(types, ty);
-  if (ms_ty_is(types, ty, MS_BUILTIN_List)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
+  if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) && count > 0 && ms_ty_is(types, args[0], MS_BUILTIN_String)) return count > 1 && data_walk(program, args[1], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
   const MsDef *def = ms_check_def_of(program, ty);

@@ -28,7 +28,9 @@ static void visit_expr(void *context, const MsExpr *expr) {
   const Scan *scan = context;
   if (expr->kind != MS_E_CALL || !is_shared_call(scan, expr)) return;
   const MsTy ty = ms_facts_type(&scan->module->facts, expr->id);
-  if (ty == MS_TY_NONE || ms_ty_arg_count(&scan->program->types, ty) != 1) return;
+  if (ty == MS_TY_NONE || !ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Shared) ||
+      ms_ty_arg_count(&scan->program->types, ty) != 1)
+    return;
   const MsTy inner = ms_ty_args(&scan->program->types, ty)[0];
   if (!ms_ty_is_plain_scalar(&scan->program->types, inner)) return;
   MsStrBuild name = ms_strbuild_new();

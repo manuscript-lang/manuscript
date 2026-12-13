@@ -551,10 +551,6 @@ export extern fn msrt_shared_release(value Ptr[UInt8]?) Void
 // 1 when the caller holds the only reference.
 export extern fn msrt_shared_unique(value Ptr[UInt8]?) UInt8
 
-// 1 when the caller holds the only reference and no cross-thread merge mail is queued,
-// so `take()` may move the value out and free the shell immediately.
-export extern fn msrt_shared_try_take(value Ptr[UInt8]?) UInt8
-
 // Frees the block shell after `take()` has moved the value out, without dropping
 // `value`.
 export extern fn msrt_shared_free_shell(value Ptr[UInt8]?) Void
