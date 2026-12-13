@@ -1,55 +1,17 @@
 /* Owns checked_input.h. */
 #include "tooling/checked_input.h"
 #include "compiler/check/program.h"
-#include "compiler/modcache/modcache.h"
 
 #include <stdio.h>
 
-#include "base/cache.h"
 #include "base/clock.h"
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
 #include "base/sort.h"
 #include "compiler/own/own.h"
-#include "compiler/project/manifest.h"
 #include "tooling/diag_json.h"
 #include "tooling/partial.h"
-
-#ifndef MS_VERSION
-#define MS_VERSION "unknown"
-#endif
-
-static void open_mod_cache(const MsGraph *graph, bool disable, MsCache *out) {
-  const MsCacheMode mode = disable ? MS_CACHE_OFF : ms_cache_mode_from_env();
-  if (mode == MS_CACHE_OFF) {
-    *out = (MsCache){.mode = MS_CACHE_OFF};
-    return;
-  }
-  MsStrBuild root = ms_strbuild_new();
-  if (graph->project_root.len > 0) {
-    MsArena tmp = ms_arena_new();
-    MsStrBuild manifest = ms_strbuild_new();
-    ms_path_append_joined(&manifest, graph->project_root, ms_span_of_text("ms.toml"));
-    MsWorkspace workspace = {0};
-    MsProjectError err = {0};
-    bool in_workspace = false;
-    if (ms_workspace_find(&tmp, ms_strbuild_span(&manifest), &workspace, &in_workspace, &err) && in_workspace &&
-        workspace.root.len > 0) {
-      ms_cache_resolve_root(workspace.root, &root);
-      ms_workspace_free(&workspace);
-    } else {
-      ms_cache_resolve_root(graph->project_root, &root);
-    }
-    ms_strbuild_free(&manifest);
-    ms_arena_free(&tmp);
-  } else {
-    ms_cache_resolve_root(ms_span_of(NULL, 0), &root);
-  }
-  const MsSpan compiler_id = ms_cache_compiler_id(ms_span_of_text(MS_VERSION));
-  ms_cache_open(out, ms_strbuild_span(&root), compiler_id, mode, ms_cache_max_bytes_from_env());
-  ms_strbuild_free(&root);
-}
 
 static MsNames *input_names(MsCheckedInput *checked) {
   return checked->sources != NULL ? ms_sources_names(checked->sources) : &checked->names;
@@ -195,29 +157,15 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   }
   const struct MsStdCache *cache = checked->all_std ? NULL : checked->std_cache;
   const MsGraph *graph = &checked->graph;
-  const bool recover = extra != NULL && extra->recover;
-  MsCache mod_cache;
-  open_mod_cache(graph, checked->all_std || recover, &mod_cache);
-  MsModuleCache modules;
-  ms_modcache_open(&modules, &mod_cache);
+  (void)extra;
   const MsCheckOptions check_options = {
       .lazy_std = !checked->all_std && !checked->eager_std,
       .all_std = checked->all_std,
       .cache = cache,
-      .modules = mod_cache.mode != MS_CACHE_OFF ? &modules.store : NULL,
-      .mod_keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
-      .mod_any_stored = &checked->mod_any_stored,
   };
   ms_check_graph_with(&checked->program, input_names(checked), graph, &check_options);
   ms_build_time_step(report, "  check", &mark);
-  const MsOwnCacheOptions own_options = {
-      .cache = mod_cache.mode != MS_CACHE_OFF ? &mod_cache : NULL,
-      .defer_prune = checked->defer_cache_prune,
-      .keep_keys = mod_cache.mode != MS_CACHE_OFF ? &checked->mod_keep_keys : NULL,
-      .any_stored = &checked->mod_any_stored,
-  };
-  ms_own_check_cached(&checked->program, &own_options);
-  ms_cache_close(&mod_cache);
+  ms_own_check(&checked->program);
   ms_build_time_step(report, "  own", &mark);
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;
@@ -299,7 +247,6 @@ int ms_checked_input_report_json(const MsCheckedInput *checked) {
 
 void ms_checked_input_free(MsCheckedInput *checked) {
   finding_list_free(&checked->findings);
-  ms_strbuild_free(&checked->mod_keep_keys);
   if (checked->checked) {
     ms_check_program_free(&checked->program);
   }

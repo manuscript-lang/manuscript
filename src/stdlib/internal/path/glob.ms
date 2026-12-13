@@ -9,7 +9,7 @@ import (
 	has_nul from "@std/internal/text/ascii.ms",
 )
 
-export fn positions_new(n UInt) Positions {
+fn positions_new(n UInt) Positions {
 	words := n / 64 + 1
 	if words <= 2 { return Positions(words: words) }
 
@@ -127,7 +127,7 @@ fn var Positions.assign(other &Positions) Void {
 }
 
 // A matched slice of the decoded path: `len` characters from index `start`.
-export type Frame {
+type Frame {
 	start, len UInt
 }
 
@@ -321,7 +321,7 @@ fn seq_ends(
 	}
 }
 
-export fn matches_whole(chars &List[Int], frame &Frame, seq &GlobSeq) Bool {
+fn matches_whole(chars &List[Int], frame &Frame, seq &GlobSeq) Bool {
 	var ends = positions_new(frame.len)
 	seq_ends(chars, frame, seq, 0, ends)
 	return ends.has(frame.len)

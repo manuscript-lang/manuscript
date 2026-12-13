@@ -18,7 +18,7 @@ import (
 
 // The value of a slot while one holder works on it; it returns to the slot when the
 // scope ends, however it ends.
-export type Held[T] {
+type Held[T] {
 	// The slot the item came from and returns to.
 	slot Int
 	// One item while held; moving it out through `pop` returns it to the slot.

@@ -92,7 +92,7 @@ static MirValue lower_constant(LowerFn *fn, const MsRef *ref) {
 
 MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
   MirValue cap = MIR_NONE;
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID) return fn_c_view_read(fn, ref->local);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].c_view != MIR_VOID) return fn_c_view_read(fn, ref->local);
   const MsName sym = expr != NULL && expr->kind == MS_E_NAME ? expr->u.sym : 0;
   if (fn_lambda_name(fn, expr, ref, &cap) || fn_cell_old_read(fn, ref, sym, &cap) || fn_closing_read(fn, ref, sym, &cap)) return cap;
   if (ref != NULL && ref->kind == MS_REF_PARAM && fn->default_call != NULL) {
@@ -109,7 +109,7 @@ MirValue fn_name_ref(LowerFn *fn, const MsExpr *expr, const MsRef *ref) {
     return fn_emit1(fn, MOP_TypeGet, mir_b_load(&fn->b, fn->default_base, fn->default_record_ty), mir_imm_field(d->id, ref->local), fn->cx->module->type_defs.ptr[d->id].fields[ref->local].ty);
   }
   if (ref != NULL && ref->kind == MS_REF_PARAM) return mir_b_use_var(&fn->b, fn->param_vars[ref->local]);
-  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->vars[ref->local] != 0) return mir_b_use_var(&fn->b, fn->vars[ref->local] - 1);
+  if (ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].var != 0) return mir_b_use_var(&fn->b, fn->slots[ref->local].var - 1);
   if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_NATIVE)) return fn_function_value(fn, expr, ref);
   if (ref != NULL && ref->kind == MS_REF_CONSTANT) return lower_constant(fn, ref);
   const MsTy checked = ms_facts_type(fn->facts, expr->id);
@@ -740,7 +740,7 @@ static MirValue take_ownership(LowerFn *fn, const MsExpr *expr, MirValue value, 
                           (fn_owned_local(fn, root, &rvar) || fn_closing_param(fn, root, &rcell, &rvar) ||
                            (fn->lambda != NULL && rref != NULL && rref->kind == MS_REF_PARAM && fn_closing_at(fn, rref, root->u.sym) != UINT32_MAX));
   const bool borrowed_root = expr->kind == MS_E_MEMBER && root_is_param && !moved_param && !in_var_rec;
-  const bool view_local = expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_LOCAL && fn->local_owns != NULL && ref->local < fn->nvars && fn->local_owns[ref->local] == 2;
+  const bool view_local = expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_LOCAL && fn->slots != NULL && ref->local < fn->nvars && fn->slots[ref->local].owns == 2;
   for (uint32_t at = 0; expr->kind == MS_E_NAME && ref != NULL && ref->kind == MS_REF_PARAM && at < fn->nvar_params; at++) {
     if (fn->var_params[at].var != fn->param_vars[ref->local]) continue;
     if (fn->refilling_var != fn->param_vars[ref->local] + 1) return fn_implicit_clone(fn, value, true);
@@ -833,9 +833,9 @@ bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr) {
   }
   /* An owner that is never changed and has a borrow of it stored: its cell. */
   const MsRef *owner = place->kind == MS_E_NAME ? fn_name_fact(fn, place) : NULL;
-  if (owner != NULL && owner->kind == MS_REF_LOCAL && owner->local < fn->nvars && fn->closing != NULL && fn->closing[owner->local] != MIR_NONE &&
-      !fn->closing_var[owner->local] && fn_borrow_stored(fn, owner->local)) {
-    *addr = fn->closing[owner->local];
+  if (owner != NULL && owner->kind == MS_REF_LOCAL && owner->local < fn->nvars && fn->slots != NULL && fn->slots[owner->local].closing != MIR_NONE &&
+      !fn->slots[owner->local].closing_var && fn_borrow_stored(fn, owner->local)) {
+    *addr = fn->slots[owner->local].closing;
     return true;
   }
   const MsRef *ref = place->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, place->id) : NULL;

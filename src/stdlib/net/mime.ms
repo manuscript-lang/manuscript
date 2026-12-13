@@ -4,7 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	MultipartParts, make_part from "@std/internal/http/multipart.ms",
+	make_part, multipart_source from "@std/internal/http/multipart.ms",
 	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
@@ -349,14 +349,7 @@ delimiter fails with `EBADMSG`. Closing the result closes `body`.
 export fn multipart_parts(
 	body ReadStream[Bytes], boundary &String, max_part_bytes UInt?
 ) ReadStream[Part] {
-	return through[Bytes, Part](
-		body,
-		MultipartParts(
-			delimiter: f"\r\n--{boundary}".to_bytes(), max_part_bytes: max_part_bytes,
-			buffer: "\r\n".to_bytes(), head_bytes: "".to_bytes(),
-			pending: BytesBuilder(), pending_size: 0, in_part: false, done: false
-		),
-	)
+	return through[Bytes, Part](body, multipart_source(boundary, max_part_bytes))
 }
 
 // Encodes parts as a multipart body closed with the final delimiter. Each part's

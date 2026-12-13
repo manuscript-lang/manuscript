@@ -1,13 +1,12 @@
 // ms: allow_effect ffi
 
 import (
-	msstd_decimal_from_int, msstd_decimal_parse from "@std/internal/abi/crypto.ms",
-	msstd_decimal_add, msstd_decimal_compare, msstd_decimal_divide,
+	decimal_parse, msstd_decimal_add, msstd_decimal_compare, msstd_decimal_divide,
 	msstd_decimal_multiply, msstd_decimal_negate, msstd_decimal_round,
 	msstd_decimal_subtract, msstd_decimal_to_fixed, msstd_decimal_to_float,
 	msstd_decimal_to_string,
 	msstd_decimal_truncate_to_int from "@std/internal/bigint/decimal.ms",
-	clamped, greater, invalid_data, lesser from "@std/internal/runtime/errors.ms",
+	clamped, greater, lesser from "@std/internal/runtime/errors.ms",
 )
 
 // How a Decimal rounds to a multiple of the requested power of ten.
@@ -126,10 +125,5 @@ Text that is empty, malformed, has more than 34 significant digits, or has an ex
 Nothing is rounded.
 */
 export fn parse_decimal(text &String) Decimal! {
-	var value = msstd_decimal_from_int(0)
-	if msstd_decimal_parse(text, value) != 0 {
-		return error(invalid_data())
-	}
-
-	return ok(value)
+	return decimal_parse(text)
 }

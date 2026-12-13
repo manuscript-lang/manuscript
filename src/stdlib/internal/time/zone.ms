@@ -39,7 +39,7 @@ type Rule {
 }
 
 // What a zone is: UTC, a fixed offset, or a table of transitions.
-export enum ZoneKind {
+enum ZoneKind {
 	Utc
 	Fixed
 	Table

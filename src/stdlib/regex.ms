@@ -6,7 +6,7 @@ import (
 	ms_regex_free, ms_regex_retain from "@std/internal/abi/data.ms",
 	RegexOwner from "@std/internal/abi/types.ms",
 	re_capture_all_spans, re_capture_spans, re_captures, re_captures_all, re_compile,
-	re_find_all, re_find_all_spans, re_find_span, re_matches, re_named_capture_pairs,
+	re_find_all, re_find_all_spans, re_find_span, re_matches, re_named_captures,
 	re_split from "@std/internal/regex/regex.ms",
 	re_replace from "@std/internal/regex/replace.ms",
 )
@@ -63,16 +63,7 @@ fn Regex.capture_all(text &String, max_matches UInt?) List[List[String]]! {
 // Returns the first match's named groups that participated; empty map when nothing
 // matches.
 fn Regex.capture_named(text &String) Map[String, String] {
-	pairs := re_named_capture_pairs(self.raw, text)
-	var named = Map[String, String]()
-	var at UInt = 0
-
-	while at + 1 < pairs.length() {
-		named.add(pairs[at].clone(), pairs[at + 1].clone())
-		at += 2
-	}
-
-	return named
+	return re_named_captures(self.raw, text)
 }
 
 // Returns the UTF-8 byte range of the first match, or null when nothing matches.

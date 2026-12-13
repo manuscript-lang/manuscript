@@ -138,7 +138,7 @@ fn leading(chars &Bytes, start, end UInt) Lead {
 
 // Validates a JSON number while locating its coefficient and exponent. Raw
 // NumberValue constructors need not have passed through the JSON parser.
-export fn exact_number(text &String) ExactNumber? {
+fn exact_number(text &String) ExactNumber? {
 	chars := text.view_bytes()
 	n := chars.length()
 	scan := number_scan(chars, n, 0)
@@ -162,7 +162,7 @@ export fn exact_number(text &String) ExactNumber? {
 	)
 }
 
-export fn sign_of(x, y Int) Int {
+fn sign_of(x, y Int) Int {
 	if x < y { return -1 }
 	return if x > y { 1 } else { 0 }
 }
@@ -175,7 +175,7 @@ fn magnitude_order(a, b &ExactNumber) Int {
 	)
 }
 
-export fn number_compare(a, b &ExactNumber) Int {
+fn number_compare(a, b &ExactNumber) Int {
 	if a.negative != b.negative { return if a.negative { -1 } else { 1 } }
 
 	az := a.first == a.end
@@ -215,7 +215,7 @@ fn coefficient_text(number &ExactNumber) String {
 
 // Common integer tokens compare directly without losing precision. Noncanonical
 // or out-of-range text continues through the general exact-number path.
-export fn exact_integer(text &String) Int? {
+fn exact_integer(text &String) Int? {
 	integer := text.parse_int()
 	if integer != null {
 		if text == f"{integer}" or text == "-0" { return integer }
@@ -273,7 +273,7 @@ export fn to_text(value &JsonValue) String {
 	return stringify(value: value).get_or("")
 }
 
-export fn number_text(hold value &JsonValue) &String? {
+fn number_text(hold value &JsonValue) &String? {
 	return match value {
 		NumberValue(text) => text
 		_ => null
@@ -366,7 +366,7 @@ export fn descend(root &JsonValue, parts &List[String]) JsonValue? {
 	return value
 }
 
-export fn text_value(text &String) JsonValue {
+fn text_value(text &String) JsonValue {
 	return JsonValue.StringValue(text.clone())
 }
 

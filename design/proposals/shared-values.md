@@ -12,7 +12,7 @@
 ## Summary
 
 - Problem: when several owners keep one big value, each needs its own deep `.clone()`.
-- Change: one stdlib type, `Shared[T Clonable]` (`@std/shared.ms`). Its `.clone()` adds an owner in O(1). `edit()` copies on write and `take()` moves out in O(1) when unique, so `Shared[T]` behaves like `T` (`equals`/`hash` included). Counts are plain on the thread that made the value and atomic elsewhere, with no marking and no compiler change.
+- Change: one stdlib type, `Shared[T Clonable]` (`@std/shared.ms`). Its `.clone()` adds an owner in O(1). `edit()` copies on write and `take()` moves out in O(1) when unique, so `Shared[T]` behaves like `T` (`equals`/`hash`/`to_string`/`Data` included) with transparent read-borrowing and always-atomic 16-byte headers.
 
 ## Motivation
 
@@ -76,7 +76,7 @@ fn Shared[T Stringable & Clonable].to_string() String
 | --- | --- | --- |
 | `src/runtime/core/shared.c`, `shared_unit.c` | 16-byte always-atomic count, `free_shell`, iterative drop | `shared_unit` (single-thread, cross-thread unique + immediate drop + take, 8-thread stress, NULL release) |
 | `src/stdlib/shared.ms`, `internal/abi/runtime.ms` | `Shared[T Clonable]`, `take`, `equals`, `hash`, `to_string`, externs | `tests/lang/stdlib/shared.ms` (12 tests) |
-| `src/compiler/check/` (`builtins.def`, `types.c`, `exprs.c`, `calls.c`, `diagnose.c`, `facts.h`), `modcache/mod_codec.c`, `own/` (`own.c`, `borrows.c`), `lower/` (`lower_types.c`, `lower_vtable.c`, `lower_expr.c`, `lower_field.c`) | `MS_BUILTIN_Shared`, `Data` + JSON shape hook, `MS_CONV_SHARED_BORROW` transparent read-borrowing & mutation rejections | `shared-rejects-resource.ms`, `shared-direct-mutation.ms`, `shared-direct-mutation-types.ms`, `tests/lang/stdlib/shared.ms` |
+| `src/compiler/check/` (`builtins.def`, `types.c`, `exprs.c`, `calls.c`, `diagnose.c`, `facts.h`), `own/` (`own.c`, `borrows.c`), `lower/` (`lower_types.c`, `lower_vtable.c`, `lower_expr.c`, `lower_field.c`) | `MS_BUILTIN_Shared`, `Data` + JSON shape hook, `MS_CONV_SHARED_BORROW` transparent read-borrowing & mutation rejections | `shared-rejects-resource.ms`, `shared-direct-mutation.ms`, `shared-direct-mutation-types.ms`, `shared-move-method-value.ms`, `tests/lang/stdlib/shared.ms` |
 | `src/tooling/lint_shared.c`, `lint_rules.c`, `lint.c`, `lint.h` | `MSL163` warning on `Shared[Scalar]` | `tests/commands/check/lint-shared-scalar` |
 | `tests/lsp/aliases`, `tests/commands/search/no-args` | new module listed | recorded |
 

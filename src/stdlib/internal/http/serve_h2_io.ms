@@ -37,18 +37,6 @@ export fn h2_recv(st Ptr[H2Session], hold data &Bytes) Int {
 	return ms_h2_recv(st, data)
 }
 
-export fn h2_want_write(st Ptr[H2Session]) Bool {
-	return ms_h2_want_write(st)
-}
-
-export fn h2_consume(st Ptr[H2Session], stream_id Int, n UInt) Void {
-	ms_h2_consume(st, stream_id, n)
-}
-
-export fn h2_window_available(st Ptr[H2Session], stream_id Int) Int {
-	return ms_h2_window_available(st, stream_id)
-}
-
 // The events since the last call, in order.
 export fn h2_events(st Ptr[H2Session]) List[MsH2Event] {
 	return ms_h2_events(st).get_or([])
@@ -57,15 +45,6 @@ export fn h2_events(st Ptr[H2Session]) List[MsH2Event] {
 // The request fields of the stream; empty when the stream is gone.
 export fn h2_take_fields(st Ptr[H2Session], stream_id Int) List[MsH2Field] {
 	return ms_h2_take_fields(st, stream_id).get_or([])
-}
-
-export fn h2_inbox_len(st Ptr[H2Session], stream_id Int) UInt {
-	return ms_h2_inbox_len(st, stream_id)
-}
-
-// Up to `max` bytes of the stream's request body.
-export fn h2_read(st Ptr[H2Session], stream_id Int, max UInt) Bytes {
-	return ms_h2_read(st, stream_id, max)
 }
 
 // What the response head carries beyond the headers.
@@ -107,13 +86,13 @@ fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 	return fields
 }
 
-export fn h2_submit_head(
+fn h2_submit_head(
 	st Ptr[H2Session], stream_id Int, hdrs &HttpHeaders, head &H2Head
 ) Bool {
 	return ms_h2_submit_head(st, stream_id, head_fields(hdrs, head), head.has_body)
 }
 
-export fn h2_write_data(st Ptr[H2Session], stream_id Int, hold data &Bytes) Bool {
+fn h2_write_data(st Ptr[H2Session], stream_id Int, hold data &Bytes) Bool {
 	return ms_h2_write_data(st, stream_id, data)
 }
 
@@ -267,7 +246,7 @@ export fn reset_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
 	c := cptr.read()
 	ng := c.ng
-	if ng != null and h2_want_write(ng) { srv.serve_token_post(c.out_token) }
+	if ng != null and ms_h2_want_write(ng) { srv.serve_token_post(c.out_token) }
 }
 
 // Whether the writer has nothing left to do: the connection was handed off or the
@@ -343,7 +322,7 @@ fn pop_h2_chunk(
 ) Bytes! {
 	var box = box_ptr.read()
 	s := sp.read()
-	avail := h2_inbox_len(ng, s.stream_id)
+	avail := ms_h2_inbox_len(ng, s.stream_id)
 	take := avail.min(max or avail)
 	max_body := box.max_body.to_uint64()
 
@@ -354,11 +333,11 @@ fn pop_h2_chunk(
 		}
 	}
 
-	out := h2_read(ng, s.stream_id, take)
+	out := ms_h2_read(ng, s.stream_id, take)
 	cptr := s.conn
 
 	if cptr != null {
-		h2_consume(ng, s.stream_id, take)
+		ms_h2_consume(ng, s.stream_id, take)
 		h2_flush_writer(cptr)
 	}
 
@@ -383,7 +362,7 @@ export fn read_h2_body(box_ptr Ptr[srv.ServeEx], max UInt?) Bytes?! {
 		s := sp.read()
 		ng := stream_session(s)
 
-		if ng != null and h2_inbox_len(ng, s.stream_id) > 0 {
+		if ng != null and ms_h2_inbox_len(ng, s.stream_id) > 0 {
 			chunk := pop_h2_chunk(box_ptr, sp, ng, max)?
 			return ok(chunk)
 		}
@@ -404,7 +383,7 @@ fn send_h2_window(
 	s := o.sp.read()
 	if s.reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	win := count_of(h2_window_available(o.ng, o.sid))
+	win := count_of(ms_h2_window_available(o.ng, o.sid))
 
 	if win == 0 {
 		h2_flush_writer(o.cptr)

@@ -294,8 +294,7 @@ Returns False when another handle holds a conflicting lock. The lock is advisory
 Handles made by `duplicate` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
 */
 fn FileHandle.try_lock(exclusive Bool) Bool! {
-	taken := fs_ops.fs_file_try_lock(self.native, exclusive)?
-	return ok(taken == 1)
+	return fs_ops.fs_file_try_lock(self.native, exclusive)
 }
 
 // Takes an advisory lock like `try_lock`, retrying every few milliseconds for up to
@@ -718,8 +717,7 @@ export fn stat(path &PathLike, follow_links Bool = true) FileInfo! {
 // `false` unless `follow_links` is False.
 // ms: effect std.fs.read
 export fn exists(path &PathLike, follow_links Bool = true) Bool! {
-	found := fs_abi.msstd_fs_exists(path.path_text(), follow_links)?
-	return ok(found != 0)
+	return fs_ops.fs_exists(path.path_text(), follow_links)
 }
 
 // Returns the host's temporary directory path, without creating or checking it.

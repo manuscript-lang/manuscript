@@ -83,9 +83,4 @@ MS_NONNULL void ms_cli_tables_set_key(MsSpan compiler_id, MsSpan backend_id, MsS
                                       const char *backend_tag, const MsSpan *table_symbols, uint32_t count,
                                       uint8_t out_key[MS_CACHE_KEY_LEN]);
 
-/* ---- per-module Debug units (units.c) ---- */
-
-MS_NODISCARD bool ms_units_compile(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options,
-                                   BackendProgram *out, MsStrBuild *why);
-
 #endif

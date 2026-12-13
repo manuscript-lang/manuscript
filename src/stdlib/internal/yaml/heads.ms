@@ -608,7 +608,6 @@ export fn open_document(var context &Context) Bool! {
 	context.tag_handles = Map[String, String]()
 	context.values = 0
 	context.explicit_end = false
-	context.absent_document = false
 
 	if at_directive(context) {
 		directives(context)?
@@ -642,16 +641,18 @@ export fn has_body(context &Context) Bool {
 	)
 }
 
-// Reads the optional `...` marker that ends a document.
-export fn close_document(var context &Context, marked, body Bool) Void {
+// Reads the optional `...` marker that ends a document, and reports whether the
+// document was present: it had a `---` marker or a body.
+export fn close_document(var context &Context, marked, body Bool) Bool {
 	skip(context)
-	context.absent_document = not marked and not body
 
 	if at_marker(context, "...") {
 		context.index += 1
 		context.explicit_end = true
 		skip(context)
 	}
+
+	return marked or body
 }
 
 // Whether the line after a document starts the next one.

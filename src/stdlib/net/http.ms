@@ -23,8 +23,8 @@ import (
 	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	invalid_input, limit_exceeded, within from "@std/internal/runtime/errors.ms",
 	ascii_lower_text from "@std/internal/text/ascii.ms",
-	WsExchangeRef, WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
-	ws_guard_ptr, ws_server_upgrade from "@std/internal/ws/ws.ms",
+	WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
+	ws_server_upgrade from "@std/internal/ws/ws.ms",
 )
 
 // A header name as first spelled, with its values in append order. A map keyed by the
@@ -390,7 +390,6 @@ export interface HttpExchange {
 // An `HttpExchange` over the Manuscript server exchange box.
 type ServerExchange {
 	addr Int
-	ws_ref WsExchangeRef
 	held Bytes
 	has_held Bool
 }
@@ -398,11 +397,7 @@ type ServerExchange {
 fn var hold ServerExchange.body(limit UInt?) &Bytes! {
 	if not self.has_held {
 		self.held = read_body(
-			ServerExchange(
-				addr: self.addr, ws_ref: WsExchangeRef(exchange_addr: self.addr),
-				held: Bytes(), has_held: false
-			),
-			limit,
+			ServerExchange(addr: self.addr, held: Bytes(), has_held: false), limit
 		)?
 		self.has_held = true
 	}
@@ -411,7 +406,7 @@ fn var hold ServerExchange.body(limit UInt?) &Bytes! {
 }
 
 fn var ServerExchange.close() Void {
-	ws_guard_close_now(self.ws_ref, self.addr)
+	ws_guard_close_now(self.addr)
 	serve_exchange_close(self.addr)
 }
 
@@ -458,7 +453,7 @@ fn var ServerExchange.upgrade(
 		headers: self.headers(), allowed_origins: allowed_origins.clone(),
 		subprotocols: subprotocols.clone(), max_message_bytes: max_message_bytes
 	)
-	native := ws_server_upgrade(self.addr, self.ws_ref, options)?
+	native := ws_server_upgrade(self.addr, options)?
 	return ok(web_socket_from(native))
 }
 
@@ -487,10 +482,11 @@ fn method_of(text String) HttpMethod {
 export fn native_handler(move handler fn(var &HttpExchange) Void!) fn(Int) Int {
 	return fn(exchange_addr Int) {
 		guard := ws_guard_new(exchange_addr)
-		result := handler(ServerExchange(
-			addr: exchange_addr, ws_ref: ws_guard_ptr(guard), held: Bytes(),
-			has_held: false
-		))
+		result := handler(
+			ServerExchange(
+				addr: exchange_addr, held: Bytes(), has_held: false
+			)
+		)
 		if result.is_error() { return 1 }
 
 		return 0

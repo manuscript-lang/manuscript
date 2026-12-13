@@ -143,7 +143,7 @@ export extern type ServeConn
 export extern type ServeSlots
 
 // ms: allow_effect ffi
-export fn conn_admit(conn Ptr[ServeConn]) UInt8 {
+fn conn_admit(conn Ptr[ServeConn]) UInt8 {
 	return ms_serve_rt_conn_slot(conn, 1)
 }
 
@@ -174,15 +174,15 @@ export fn conn_close(conn Ptr[ServeConn]) Void {
 
 export DRAIN_LIMIT UInt := 262144
 export CONN_MAX_BODY := 1
-export CONN_MAX_RESPONSE := 2
+CONN_MAX_RESPONSE := 2
 export CONN_MAX_HEADER := 3
 export CONN_TIMEOUT_NS := 4
 export CONN_HAS_TLS := 6
 export CONN_IS_H2 := 7
 export CONN_IS_RESUMED := 8
 export CONN_IS_CLOSING := 9
-export CONN_EOF := 10
-export CONN_CANCELLED := 11
+CONN_EOF := 10
+CONN_CANCELLED := 11
 export CONN_H2_HANDED := 13
 export CONN_UNREAD_LEN := 14
 export CONN_SET_IDLE := 0
@@ -197,7 +197,7 @@ export SLOT_METHOD := 5
 export SLOT_PATH := 6
 export SLOT_QUERY := 7
 export SLOT_REQ_HDRS := 8
-export SLOT_STAGED_HDRS := 9
+SLOT_STAGED_HDRS := 9
 
 export extern type H2Stream {
 	conn Ptr[H2Conn]?

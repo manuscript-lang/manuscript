@@ -9,7 +9,9 @@
 //     stream modules, because anything that yields values over time is a ReadStream or WriteStream;
 //   - adjacency: the methods of a type follow its declaration or another method of the same type;
 //   - boundary externs: an `extern fn` is declared only in the abi files (internal/abi/);
-//   - internal externs: every `extern fn` in src/stdlib/internal is named by another standard-library file.
+//   - internal externs: every `extern fn` in src/stdlib/internal is named by another standard-library file;
+//   - internal exports: every `export` in src/stdlib/internal is named by another standard-library file or a
+//     test, so the boundary holds only what crosses it (a name used in its own file is not exported).
 // optional-defaults-allowed.txt and stream-names-allowed.txt list what predates a rule;
 // they only shrink.
 import read_file from "@std/os/fs.ms"
@@ -488,6 +490,73 @@ fn internal_externs(sources, tests &Map[String, String]) List[String] {
 	return issues
 }
 
+// The names an internal file exports, other than natives and methods.
+fn exported_names(text &String) List[String] {
+	var names = List[String]()
+
+	for line in text.split("\n") {
+		if not line.starts_with("export ") { continue }
+
+		rest := without_words(line, ["export", "opaque"])
+		if rest.starts_with("extern ") or rest.starts_with("fn move ") { continue }
+
+		if rest.starts_with("fn ") {
+			names.append(leading_name(rest.slice(3, rest.length())))
+		} else if rest.starts_with("type ") {
+			names.append(leading_name(rest.slice(5, rest.length())))
+		} else if rest.starts_with("enum ") {
+			names.append(leading_name(rest.slice(5, rest.length())))
+		} else if rest.contains(" := ") and not rest.contains("(") {
+			names.append(leading_name(rest.clone()))
+		}
+	}
+
+	return names
+}
+
+// Whether another standard-library file or a test that imports from `@std/internal/`
+// names `name`.
+fn named_elsewhere(name, path &String, sources, tests &Map[String, String]) Bool {
+	for other in sources.keys() {
+		if other != path and contains_word(sources[other].clone(), name) { return true }
+	}
+	return tests.keys().any(file => contains_word(tests[file].clone(), name))
+}
+
+// Whether the compiler, not a source file, lowers or runs the file's exports by name
+// (the abi files list what crosses to C; the test runner is called by `ms test`).
+fn names_bound_by_compiler(path &String) Bool {
+	return (
+		path.starts_with("src/stdlib/internal/abi/")
+		or path.starts_with("src/stdlib/internal/test/")
+	)
+}
+
+// An export is live when another standard-library file or a test that imports from
+// `@std/internal/` names it.
+fn internal_exports(sources, tests &Map[String, String]) List[String] {
+	var issues = List[String]()
+
+	for path in sources.keys().filter(
+		path => (
+			path.starts_with("src/stdlib/internal/")
+			and not names_bound_by_compiler(path)
+		)
+	) {
+		for name in exported_names(sources[path].clone()) {
+			if name == "" or named_elsewhere(name.clone(), path.clone(), sources, tests) {
+				continue
+			}
+
+			issues.append(
+				f"{path}: `export {name}` is not named by any other standard-library file or test; drop `export`, or delete it if nothing uses it"
+			)
+		}
+	}
+
+	return issues
+}
+
 // Whether the compiler, not a source file, names the native: it binds the `msrt_`
 // natives to the built-in types' own methods, and writes the call to
 // `msstd_embed_bytes` into the programs it embeds files in.
@@ -580,6 +649,7 @@ export fn stdlib_issues(files &List[String]) List[String] {
 		"has a stream-shaped name; return a ReadStream[T] or take a WriteStream[T] instead (see design/proposals/stream-redesign.md)",
 	))
 	issues.extend(internal_externs(sources, tests))
+	issues.extend(internal_exports(sources, tests))
 	issues.extend(boundary_externs(sources))
 	return issues
 }

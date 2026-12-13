@@ -36,7 +36,7 @@ MS_LIST_DEFINE(LowerInstanceList, lower_instance_list, LowerInstance)
 
 typedef struct LowerSubst { const MsTy *vars, *args; size_t count; } LowerSubst;
 
-/* `LowerFn.shared` states (`SHARED`, `PLAIN`, `BORROWED`) and `holds_value` bitflags. */
+/* `LowerSlot.shared` states (`SHARED`, `PLAIN`, `BORROWED`) and `LowerSlot.flags` bitflags. */
 enum { LOWER_SHARED = 1, LOWER_SHARED_PLAIN = 2, LOWER_SHARED_BORROWED = 3 };
 enum { LF_HOLDS_VALUE = 1, LF_NARROWED = 2, LF_STORES_OWNED = 4, LF_CHANGED = 8 /* changed in place: a `var` call, a `var` argument or a store into a part */,
        LF_BORROW_STORED = 16 /* stored somewhere as a borrow, so the name needs the address of what it names */ };
@@ -81,8 +81,8 @@ typedef struct Lower {
   MsCheckProgram *program;
   MirModule *module;
   MsStrBuild *error;
-  uint32_t unwinding, only_module;
-  bool copy_probe, failed, per_file;
+  uint32_t unwinding;
+  bool copy_probe, failed;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;
@@ -91,7 +91,6 @@ typedef struct Lower {
   LowerGlueList glues;
   LowerSourceList sources;
   MirIdList vtables, hooked, files;
-  MsLowerNeedList *needs; /* a unit: what it imports from other units */
 } Lower;
 
 typedef enum LowerWant { LW_BORROW, LW_MOVE } LowerWant;
@@ -111,13 +110,17 @@ typedef struct LowerTaken { MirValue slot, value; } LowerTaken;
 typedef struct LowerPartMoves { uint32_t partial; uint64_t bits; MirValue flag; const MsTy *inner; } LowerPartMoves;
 typedef struct LowerPick { MirBlock alt, join; MirValue result; } LowerPick;
 
+typedef struct LowerSlot {
+  MirVar var;
+  MirValue closing, part_addr;
+  MirTy closing_ty, c_view;
+  MsPos last_store;
+  uint8_t owns, shared, flags;
+  bool closing_var;
+} LowerSlot;
+
 typedef struct LowerFnLocals {
-  MirVar *vars;
-  uint8_t *local_owns, *shared, *holds_value;
-  MirValue *closing;
-  bool *closing_var;
-  MirTy *closing_types, *c_view;
-  MirValue *part_addr;
+  LowerSlot *slots;
   uint32_t nvars;
 } LowerFnLocals;
 
@@ -160,18 +163,14 @@ typedef struct LowerFn {
   const LowerLambda *lambda;
   struct { const MsExpr *expr; MirValue value; } presolved[8];
   struct LowerViewed { MirValue plain, owner; } *viewed;
-  MirValue *native_views, *closing, *default_args, *moved_names;
+  MirValue *native_views, *default_args, *moved_names;
   const MsExpr **moved_fields;
   const MsExpr *placing_member, *taking_member, *narrow_take, *or_view, *moving_field;
   const MsStmt *sink_stmt;
   MirLoc stmt_loc;
   LowerSubst subst, default_vars, last_vars;
-  MirVar *vars, *param_vars, *cap_vars;
-  uint8_t *local_owns, *shared, *holds_value;
-  bool *closing_var;
-  MirTy *closing_types;
-  MirTy *c_view; /* per local bound to `p.read()`: the C struct type; its variable holds the address */
-  MirValue *part_addr; /* per local bound to a nullable borrow in an address function: the part's address, or null */
+  LowerSlot *slots;
+  MirVar *param_vars, *cap_vars;
   const DefaultExit *call_exit, *default_exit;
   const MsCall *default_call;
   const MsParams *default_params;
@@ -182,7 +181,6 @@ typedef struct LowerFn {
   LowerWriteback *writebacks;
   LowerOuterEnv *outer;
   LowerLoop *loops;
-  MsPos *var_last_store;
   struct { const MsExpr *place; MirValue slot; MirTy ty; } c_writebacks[16];
   MirValue default_base, cell_old, default_self, last_receiver, sited, site_value, receiver_slot;
   MirTy default_record_ty, ret, hint, comparing[8], native_value_ty;
@@ -224,9 +222,9 @@ bool lower_pending(Lower *cx);
 void lower_release(Lower *cx);
 uint32_t lower_entry_status(Lower *cx, uint32_t entry);
 uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
-MsName lower_ext_func_name(const Lower *cx, const LowerTarget *target);
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
+MirValue lower_place_read(LowerFn *fn, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed);
 uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params, uint32_t nparams, MirTy ret);
 uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
 MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty);
@@ -304,7 +302,7 @@ bool fn_expr_has_temporary(LowerFn *fn, const MsExpr *expr);
 bool fn_arg_moves(LowerFn *fn, const MsExpr *expr, const MsCall *call, uint32_t index, const MsExpr *written);
 void lower_close_check(MirBuilder *b, MirValue result);
 bool fn_capture_closer(LowerFn *fn, MsTy checked, MirTy ty, uint32_t *silent);
-void fn_init_closing(LowerFn *fn);
+void fn_slots_init(LowerFn *fn, uint32_t nvars);
 bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked);
 bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue *value);
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value);
@@ -356,7 +354,7 @@ MirValue fn_call(LowerFn *fn, const MsExpr *expr, LowerWant want);
 bool fn_call_never(const LowerFn *fn, const MsExpr *expr);
 MirValue fn_runtime_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 MirValue fn_empty_map(LowerFn *fn, MirTy ty);
-MirRole fn_native_role(const MirModule *module, MsSpan name, MirTy first);
+MirRole fn_native_role(MsSpan name);
 uint32_t fn_runtime_extern(LowerFn *fn, MsName name, const MirValue *args, uint32_t nargs, MirTy ret);
 bool fn_native_on(LowerFn *fn, const MsExpr *place, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
 bool fn_native_through(LowerFn *fn, MirValue slot, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret, MirValue *out);
@@ -583,8 +581,11 @@ static inline MirTy fn_node_ty(LowerFn *fn, MsNode id) { return fn_type(fn, ms_f
 static inline MirLoc fn_loc(const LowerFn *fn, MsPos pos) { return (MirLoc){fn->file, pos.line, pos.column, fn->b.loc.scope}; }
 /* Whether the name at `id` is its owner's last use, so the value can leave it there. A local stored somewhere as a
  * borrow keeps its value to the end of its scope: what borrows it may be used after the owner's last use. */
+static inline void fn_slot_set_cell(LowerFn *fn, uint32_t at, MirValue slot, MirTy ty, bool is_var) {
+  fn->slots[at].closing = slot; fn->slots[at].closing_ty = ty; fn->slots[at].closing_var = is_var;
+}
 static inline bool fn_borrow_stored(const LowerFn *fn, uint32_t local) {
-  return fn->holds_value != NULL && local < fn->nvars && (fn->holds_value[local] & LF_BORROW_STORED) != 0;
+  return fn->slots != NULL && local < fn->nvars && (fn->slots[local].flags & LF_BORROW_STORED) != 0;
 }
 static inline bool fn_is_last(const LowerFn *fn, MsNode id) {
   if (fn->facts->last == NULL || fn->facts->last[id] == 0) return false;
@@ -615,22 +616,22 @@ static inline uint32_t fn_scope(const LowerFn *fn) { return fn->open[fn->nopen -
 static inline void fn_own(LowerFn *fn, uint32_t scope, MirValue v) { mir_b_emit1(&fn->b, MOP_Scope, v, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = scope, .b = 0}, MIR_NONE); }
 static inline bool fn_scope_own_var(LowerFn *fn, MirVar var, MsTy leaves) { return fn_scope_own_var_in(fn, fn_scope(fn), var, leaves); }
 static inline void fn_loop_push(LowerFn *fn, MirBlock b, MirBlock c) { FN_PUSH(fn, fn->loops, fn->nloops, fn->loops_cap, ((LowerLoop){b, c, fn->nopen})); }
-static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->vars, fn->local_owns, fn->shared, fn->holds_value, fn->closing, fn->closing_var, fn->closing_types, fn->c_view, fn->part_addr, fn->nvars}; }
+static inline LowerFnLocals fn_locals_save(const LowerFn *fn) { return (LowerFnLocals){fn->slots, fn->nvars}; }
 static inline void fn_unwind_site(LowerFn *fn, MirValue r) { fn_unwind_site_forgetting(fn, r, NULL, 0); }
 static inline MirValue fn_relay_clone(LowerFn *fn, MirValue v) { return mir_b_clone(&fn->b, v, fn_val_ty(fn, v)); }
 static inline bool fn_bind_closing(LowerFn *fn, uint32_t local, MsTy checked, MirValue val, bool var) { return fn_bind_closing_in(fn, fn_scope(fn), local, checked, val, var); }
 static inline MirValue fn_own_temporary(LowerFn *fn, MsTy checked, MirValue val) { return fn_own_temporary_in(fn, fn_scope(fn), checked, val); }
-static inline bool fn_narrowed_local(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_NARROWED) != 0 && fn_ty_data(fn, ty)->is_opt; }
-static inline bool fn_var_stores_owned(const LowerFn *fn, uint32_t l) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_STORES_OWNED) != 0; }
+static inline bool fn_narrowed_local(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->slots != NULL && l < fn->nvars && (fn->slots[l].flags & LF_NARROWED) != 0 && fn_ty_data(fn, ty)->is_opt; }
+static inline bool fn_var_stores_owned(const LowerFn *fn, uint32_t l) { return fn->slots != NULL && l < fn->nvars && (fn->slots[l].flags & LF_STORES_OWNED) != 0; }
 static inline bool fn_stored_after(const LowerFn *fn, uint32_t l, MsPos after) {
-  return fn->holds_value != NULL && l < fn->nvars && fn->var_last_store != NULL &&
-         (fn->var_last_store[l].line > after.line || (fn->var_last_store[l].line == after.line && fn->var_last_store[l].column > after.column));
+  return fn->slots != NULL && l < fn->nvars &&
+         (fn->slots[l].last_store.line > after.line || (fn->slots[l].last_store.line == after.line && fn->slots[l].last_store.column > after.column));
 }
 static inline MirTy fn_record_ty(const LowerFn *fn, MirTy ty) {
   const MirTyData *d = fn_ty_data(fn, ty);
   return fn_ty_data(fn, d->is_opt ? d->elem : ty)->kind == MK_TYPE ? (d->is_opt ? d->elem : ty) : MIR_VOID;
 }
-static inline bool fn_leaves_fields(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->holds_value != NULL && l < fn->nvars && (fn->holds_value[l] & LF_HOLDS_VALUE) != 0 && fn_record_ty(fn, ty) != MIR_VOID; }
+static inline bool fn_leaves_fields(const LowerFn *fn, uint32_t l, MirTy ty) { return fn->slots != NULL && l < fn->nvars && (fn->slots[l].flags & LF_HOLDS_VALUE) != 0 && fn_record_ty(fn, ty) != MIR_VOID; }
 static inline bool fn_leaves_binding(const LowerFn *fn, const MsExpr *e) { return ms_facts_use(fn->facts, e->id) == MS_USE_MOVE || fn->narrow_take == e || (e->kind == MS_E_NAME && fn_is_last(fn, e->id)); }
 static inline bool fn_returns_view(const LowerFn *fn) { const MirTyData *d = fn_ty_data(fn, fn->ret); return d->kind == MK_ALT && fn->cx->module->alts.ptr[d->id].borrowed != 0 && fn->cx->module->alts.ptr[d->id].std == MSTD_RESULT; }
 static inline MirValue fn_default_result(LowerFn *fn) { return fn_ty_data(fn, fn->ret)->is_opt ? mir_b_opt_none(&fn->b, fn->ret) : (fn->ret == MIR_INT && fn->b.func.ret == MIR_INT && fn->decl_void ? mir_b_iconst(&fn->b, 0) : MIR_NONE); }

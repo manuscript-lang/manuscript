@@ -78,7 +78,7 @@ export fn ms_regex_scratch(re Ptr[RegexOwner]?) MatchScratch {
 	return MatchScratch(owner: re, data: ms_regex_scratch_take(re))
 }
 
-export fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
+fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
 	scratch := ms_regex_scratch(re)
 	return ms_regex_exec(re, scratch.data, raw, 0)
 }
@@ -104,7 +104,7 @@ export type Scan {
 
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
 // negative engine status. An empty match directly after the previous match is skipped.
-fn var Scan.step(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Int {
+fn var Scan.advance(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Int {
 	len := raw.length()
 
 	while self.pos <= len {
@@ -127,7 +127,15 @@ fn var Scan.step(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Int {
 	return 0
 }
 
-export fn engine_error[T](rc Int) T! {
+// Whether another match was found (span in `s`, `e`); an engine failure is an error.
+fn var Scan.step(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Bool! {
+	rc := self.advance(re, data, raw)
+	if rc < 0 { return engine_error(rc) }
+
+	return ok(rc == 1)
+}
+
+fn engine_error[T](rc Int) T! {
 	if rc == -1 { return error(limit_exceeded()) }
 	return error(Error("regex match failed", kind: "EIO"))
 }
@@ -140,7 +148,7 @@ export fn budget_of(max UInt?) UInt {
 }
 
 // A zero budget accepts only a subject with no match at all.
-export fn zero_budget(re Ptr[RegexOwner]?, raw &Bytes) Void! {
+fn zero_budget(re Ptr[RegexOwner]?, raw &Bytes) Void! {
 	if ms_re_has_match(re, raw) != 0 { return error(limit_exceeded()) }
 }
 
@@ -155,7 +163,7 @@ export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
 	var sc = new_scan()
-	if sc.step(re, data, raw) == 1 { return RegexSpan(sc.s, sc.e) }
+	if sc.advance(re, data, raw) == 1 { return RegexSpan(sc.s, sc.e) }
 
 	return null
 }
@@ -176,9 +184,7 @@ export fn re_find_all(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 		if out.length() == limit { return error(limit_exceeded()) }
 
 		out.append(text.slice(sc.s, sc.e))
@@ -203,9 +209,7 @@ export fn re_find_all_spans(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 		if out.length() == limit { return error(limit_exceeded()) }
 
 		out.append(RegexSpan(sc.s, sc.e))
@@ -227,9 +231,7 @@ export fn re_split(re Ptr[RegexOwner]?, text &String, max_pieces UInt?) List[Str
 	var piece_start UInt = 0
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 		if out.length() == match_limit { return error(limit_exceeded()) }
 
 		out.append(text.slice(piece_start, sc.s))
@@ -264,7 +266,7 @@ export fn re_captures(re Ptr[RegexOwner]?, text &String) List[String] {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
 	var sc = new_scan()
-	if sc.step(re, data, raw) != 1 { return [] }
+	if sc.advance(re, data, raw) != 1 { return [] }
 
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
@@ -290,9 +292,7 @@ export fn re_captures_all(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 		if out.length() == limit { return error(limit_exceeded()) }
 
 		ms_regex_copy_slots(data.data, slots)
@@ -302,17 +302,17 @@ export fn re_captures_all(
 	return ok(out)
 }
 
-export fn re_named_capture_pairs(re Ptr[RegexOwner]?, text &String) List[String] {
+export fn re_named_captures(re Ptr[RegexOwner]?, text &String) Map[String, String] {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
 	var sc = new_scan()
-	if sc.step(re, data, raw) != 1 { return [] }
+	if sc.advance(re, data, raw) != 1 { return Map[String, String]() }
 
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
 	ms_regex_copy_slots(data.data, slots)
 
-	var out List[String] = []
+	var out = Map[String, String]()
 
 	for g in 1..pair_count {
 		gs := slots[g * 2]
@@ -322,8 +322,7 @@ export fn re_named_capture_pairs(re Ptr[RegexOwner]?, text &String) List[String]
 		name := ms_regex_group_name(re, g)
 		if name.is_empty() { continue }
 
-		out.append(name)
-		out.append(text.slice(gs, ge))
+		out.add(name, text.slice(gs, ge))
 	}
 
 	return out
@@ -358,9 +357,7 @@ export fn re_capture_spans(
 
 	data := ms_regex_scratch(re)
 	var sc = new_scan()
-	rc := sc.step(re, data, raw)
-	if rc == 0 { return ok(null) }
-	if rc < 0 { return engine_error(rc) }
+	if not sc.step(re, data, raw)? { return ok(null) }
 
 	var slots = zeros(pair_count * 2)
 	ms_regex_copy_slots(data.data, slots)
@@ -411,9 +408,7 @@ fn collect_spans(
 	var sc = new_scan()
 
 	while true {
-		rc := sc.step(re, data, raw)
-		if rc == 0 { break }
-		if rc < 0 { return engine_error(rc) }
+		if not sc.step(re, data, raw)? { break }
 		if not budget.charge(pair_count) { return error(limit_exceeded()) }
 
 		ms_regex_copy_slots(data.data, slots)

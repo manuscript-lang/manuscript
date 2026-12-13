@@ -15,7 +15,7 @@ import (
 // Laid out as the runtime's list: the buffer, the number of values, the number of
 // slots. `cap` 0 means no buffer is owned; this type builds no views yet, so that is
 // the empty list.
-export type StdList[T] {
+type StdList[T] {
 	ptr Ptr[T]?
 	len, cap UInt = 0
 }
@@ -66,7 +66,7 @@ fn var StdList[T].slot(index UInt) Ptr[T] {
 }
 
 // A cursor over a `StdList[T]`, used by `for x in xs`.
-export type StdListIter[T] {
+type StdListIter[T] {
 	ptr Ptr[T]?
 	len, at UInt = 0
 }

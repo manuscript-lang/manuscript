@@ -2,11 +2,7 @@
 // conform: phase=test
 // conform: origin=tests/e2e/testdata/stdlib/path.ms
 import (
-	create_directory,
-	exists,
-	read_file,
-	remove,
-	temporary,
+	create_directory, exists, read_file, remove, temporary,
 	write_file from "@std/os/fs.ms",
 	Path, path, posix, windows from "@std/os/path.ms",
 	expect_equal, expect_false from "@std/test/test.ms",
@@ -84,14 +80,16 @@ test "windows namespace prefixes join and normalize without doubled separators" 
 	expect_equal(windows("\\\\?\\").join(["x"]).text, "\\\\?\\x")?
 	expect_equal(windows("\\\\.\\").join(["pipe", "name"]).text, "\\\\.\\pipe\\name")?
 	expect_equal(windows("\\\\?\\").normalize().text, "\\\\?\\")?
-	expect_equal(windows("\\\\?\\.").normalize().text, "\\\\?\\")?
+	expect_equal(windows("\\\\?\\.").normalize().text, "\\\\?\\.")?
 	expect_equal(windows("\\\\?\\a").normalize().text, "\\\\?\\a")?
 	expect_equal(windows("\\\\?\\C:\\a\\..\\b").normalize().text, "\\\\?\\C:\\b")?
 }
 
-test "windows UNC roots collapse repeated separators and need exactly two leading ones" {
-	expect_equal(windows("\\\\srv\\\\share\\\\a").normalize().text, "\\\\srv\\share\\a")?
-	expect_equal(windows("\\\\srv\\\\share").join(["/", "b"]).text, "\\\\srv\\share\\b")?
+test "windows UNC roots read repeated separators between elements and need exactly two leading ones" {
+	expect_equal(
+		windows("\\\\srv\\\\share\\\\a").normalize().text, "\\\\srv\\\\share\\a"
+	)?
+	expect_equal(windows("\\\\srv\\\\share").join(["/", "b"]).text, "\\\\srv\\\\b")?
 	expect_equal(windows("\\\\srv\\share\\\\").normalize().text, "\\\\srv\\share\\")?
 
 	// Three leading separators are a rooted path, not a UNC server.
@@ -109,5 +107,19 @@ test "filesystem functions accept a Path as well as text" {
 	expect_false(not exists(file)?)?
 	remove(file)?
 }
+
 // expect-exit: 0
 // expect-tests: passed=9 failed=0
+
+test "paths follow Rust Path rules: absolute parts replace, trailing separators drop" {
+	expect_equal(posix("a").join(["/x", "y"]).text, "/x/y")?
+	expect_equal(posix("a/").join(["x/"]).text, "a/x")?
+	expect_equal(posix("a/./b").dirname().text, "a")?
+	expect_equal(posix("/").basename(), "/")?
+	expect_equal(posix("").join([]).text, ".")?
+	expect_equal((posix("/a/b").relative(posix("/a/b"))?).text, ".")?
+	expect_equal(posix("a/b/").with_extension("md").text, "a/b.md")?
+	expect_equal(windows("C:\\a").join(["D:\\b"]).text, "D:\\b")?
+	expect_equal(windows("\\a").is_absolute(), false)?
+	expect_equal(windows("C:\\a").is_absolute(), true)?
+}

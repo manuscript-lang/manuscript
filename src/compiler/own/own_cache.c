@@ -1,12 +1,7 @@
-/* compiler/own/own_cache.c: per-module ownership cache (MSOW v6), call operand overlaps, and borrowed error relays. */
-#include "compiler/modcache/modcache.h"
+/* compiler/own/own_cache.c: borrowed error relays and overlapping call operands. */
 #include "base/alloc.h"
-#include "base/sha256.h"
-#include "base/wire.h"
 #include "compiler/own/own_internal.h"
 #include "compiler/syntax/parse.h"
-
-enum { OWN_CACHE_VERSION = 6 };
 
 /* ---- borrowed error relays & function value escapes ---- */
 
@@ -126,126 +121,6 @@ void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t m) {
   ms_own_walk_module(program->modules.ptr[m].tree, MS_OWN_CALL_TESTS, relay_callable,
                      &(MsVisitor){.ctx = &p, .expr = relay_visit_expr, .stmt = relay_visit_stmt}, &p);
   ms_bind_id_list_free(&p.views);
-}
-
-/* ---- per-module ownership cache (MSOW v6) ---- */
-
-typedef struct OwnMethodIndex { uint32_t *mod_offsets, *mod_methods, module_count; } OwnMethodIndex;
-
-static void own_method_index_init(OwnMethodIndex *mi, MsArena *arena, const MsCheckProgram *p) {
-  const uint32_t mc = (uint32_t)p->modules.len; const size_t nm = p->methods.len;
-  mi->module_count = mc;
-  mi->mod_offsets = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)mc + 1);
-  mi->mod_methods = MS_ARENA_NEW_ARRAY(arena, uint32_t, nm + 1);
-  for (size_t i = 0; i < nm; i++) if (p->methods.ptr[i].module < mc) mi->mod_offsets[p->methods.ptr[i].module + 1]++;
-  for (uint32_t m = 0; m < mc; m++) mi->mod_offsets[m + 1] += mi->mod_offsets[m];
-  uint32_t *cur = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)mc + 1);
-  for (size_t i = 0; i < nm; i++) { const uint32_t m = p->methods.ptr[i].module; if (m < mc) mi->mod_methods[mi->mod_offsets[m] + cur[m]++] = (uint32_t)i; }
-}
-
-static bool c_sparse_u8(bool enc, MsWireIn *in, MsStrBuild *out, uint8_t *arr, uint32_t n, bool implicit_one) {
-  if (enc) {
-    uint32_t cnt = 0;
-    for (uint32_t i = 0; arr != NULL && i < n; i++) cnt += arr[i] != 0 ? 1u : 0u;
-    ms_wire_u32(out, cnt);
-    for (uint32_t i = 0; arr != NULL && i < n; i++) if (arr[i] != 0) { ms_wire_u32(out, i); if (!implicit_one) ms_wire_u8(out, arr[i]); }
-    return true;
-  }
-  const uint32_t cnt = ms_wire_get_u32(in);
-  if (!in->ok || cnt > n) return false;
-  for (uint32_t i = 0; i < cnt; i++) {
-    const uint32_t idx = ms_wire_get_u32(in); const uint8_t val = implicit_one ? 1 : ms_wire_get_u8(in);
-    if (!in->ok || idx >= n) return false;
-    if (arr != NULL) arr[idx] = val;
-  }
-  return true;
-}
-
-static bool c_own_facts(bool enc, const MsScope *id_scope, const OwnMethodIndex *mi, MsCheckProgram *p, uint32_t mod, MsStrBuild *out, MsSpan bytes) {
-  MsFacts *f = &p->modules.ptr[mod].facts; const uint32_t n = f->node_count;
-  MsWireIn in = enc ? (MsWireIn){.ok = true} : ms_wire_in(bytes);
-  if (enc) { ms_strbuild_append_text(out, "MSOW"); ms_wire_u32(out, OWN_CACHE_VERSION); ms_wire_u32(out, n); }
-  else if (!ms_span_is_text(ms_wire_get_bytes(&in, 4), "MSOW") || ms_wire_get_u32(&in) != OWN_CACHE_VERSION || ms_wire_get_u32(&in) != n || !in.ok) return false;
-  if (!c_sparse_u8(enc, &in, out, f->uses, n, false) || !c_sparse_u8(enc, &in, out, f->last, n, true)) return false;
-  const uint32_t cnt = enc ? (uint32_t)f->closers.len : ms_wire_get_u32(&in);
-  if (enc) ms_wire_u32(out, cnt);
-  else { if (!in.ok || !ms_wire_rem_allows(&in, cnt, 12)) return false; f->closers.len = 0; }
-  for (uint32_t i = 0; i < cnt; i++) {
-    MsCloser c = enc ? f->closers.ptr[i] : (MsCloser){0};
-    if (enc) {
-      ms_wire_u32(out, c.node); ms_wire_u8(out, (uint8_t)c.ref_kind); ms_wire_u32(out, c.local); ms_wire_u16(out, c.flags);
-      if (c.method.node != 0) {
-        if (c.method.module >= mi->module_count) return false;
-        uint32_t ord = UINT32_MAX;
-        for (uint32_t k = mi->mod_offsets[c.method.module]; k < mi->mod_offsets[c.method.module + 1]; k++) {
-          const MsMethodEntry *e = &p->methods.ptr[mi->mod_methods[k]];
-          if (e->source != NULL && e->source->id == c.method.node) { ord = k - mi->mod_offsets[c.method.module]; break; }
-        }
-        if (ord == UINT32_MAX) return false;
-        const MsSpan mid = ms_names_span(p->names, p->modules.ptr[c.method.module].id);
-        ms_wire_u8(out, 1); ms_wire_u32(out, (uint32_t)mid.len); ms_strbuild_append(out, mid); ms_wire_u32(out, ord);
-      } else ms_wire_u8(out, 0);
-    } else {
-      c.node = ms_wire_get_u32(&in); c.ref_kind = (MsRefKind)ms_wire_get_u8(&in); c.local = ms_wire_get_u32(&in); c.flags = ms_wire_get_u16(&in);
-      const uint8_t hm = ms_wire_get_u8(&in);
-      if (!in.ok) return false;
-      if (hm == 1) {
-        const MsSpan mid = ms_wire_get_bytes(&in, ms_wire_get_u32(&in)); const uint32_t ord = ms_wire_get_u32(&in);
-        if (!in.ok || !ms_modcache_find_module(p, id_scope, mid, &c.method.module) || c.method.module >= mi->module_count ||
-            ord >= mi->mod_offsets[c.method.module + 1] - mi->mod_offsets[c.method.module]) return false;
-        const MsMethodEntry *e = &p->methods.ptr[mi->mod_methods[mi->mod_offsets[c.method.module] + ord]];
-        if (e->source == NULL) return false;
-        c.method.node = e->source->id;
-      } else if (hm != 0) return false;
-      ms_closer_list_push(&f->closers, c);
-    }
-  }
-  return enc || in.at == in.len;
-}
-
-void ms_own_check_cached(MsCheckProgram *program, const MsOwnCacheOptions *options) {
-  MsCache *store = options != NULL ? options->cache : NULL;
-  const uint32_t umod = program->user_modules < program->modules.len ? program->user_modules : (uint32_t)program->modules.len;
-  bool keyed = store != NULL && store->mode != MS_CACHE_OFF && umod != 0 && program->diagnostics.len == 0 && program->ownership.len == 0;
-  for (uint32_t m = 0; keyed && m < umod; m++) keyed = program->modules.ptr[m].has_mod_key;
-  if (!keyed) { ms_own_check(program); return; }
-  MsArena scratch = ms_arena_new(); OwnMethodIndex mi = {0}; own_method_index_init(&mi, &scratch, program);
-  MsScope id_scope = {0}; ms_modcache_id_scope(program, &id_scope);
-  uint8_t (*keys)[MS_CACHE_KEY_LEN] = ms_arena_alloc_array(&scratch, MS_CACHE_KEY_LEN, 1, umod);
-  bool *key_valid = MS_ARENA_NEW_ARRAY(&scratch, bool, umod), *ran = MS_ARENA_NEW_ARRAY(&scratch, bool, umod);
-  uint32_t hits = 0, misses = 0, stored = 0;
-  MsOwnRun *run = ms_own_begin(program);
-  for (uint32_t m = 0; m < (uint32_t)program->modules.len; m++) {
-    if (m >= umod) { ms_own_module(run, m); continue; }
-    MsSha256 ctx; uint8_t full[MS_SHA256_HEX_LEN];
-    ms_sha256_init(&ctx); ms_sha256_update(&ctx, ms_span_of_text("ms-own-v4"));
-    ms_sha256_update(&ctx, ms_span_of(program->modules.ptr[m].mod_key, MS_CACHE_KEY_LEN)); ms_sha256_finish_hex(&ctx, full);
-    __builtin_memcpy(keys[m], full, MS_CACHE_KEY_LEN); key_valid[m] = true;
-    MsStrBuild raw = ms_strbuild_new();
-    const bool hit = store->mode == MS_CACHE_ON && ms_cache_mod_lookup(store, ms_span_of(keys[m], MS_CACHE_KEY_LEN), &raw) &&
-                     c_own_facts(false, &id_scope, &mi, program, m, NULL, ms_strbuild_span(&raw));
-    ms_strbuild_free(&raw);
-    if (hit) { hits++; continue; }
-    MsFacts *f = &program->modules.ptr[m].facts;
-    if (f->uses != NULL && f->node_count > 0) __builtin_memset(f->uses, 0, f->node_count);
-    if (f->last != NULL && f->node_count > 0) __builtin_memset(f->last, 0, f->node_count);
-    f->closers.len = 0;
-    ms_own_module(run, m); ran[m] = true; misses++;
-  }
-  ms_own_end(run);
-  for (uint32_t m = 0; m < umod && program->diagnostics.len == 0; m++) {
-    MsStrBuild enc = ms_strbuild_new(), why = ms_strbuild_new();
-    const MsSpan key = ms_span_of(keys[m], MS_CACHE_KEY_LEN);
-    if (ran[m] && c_own_facts(true, NULL, &mi, program, m, &enc, (MsSpan){0})) {
-      if (store->mode == MS_CACHE_VERIFY && !ms_cache_mod_verify_bytes(store, key, ms_strbuild_span(&enc), &why)) {
-        ms_check_report(program, m, (MsPos){1, 1, 0}, MS_CHECK_TYPE, ms_strbuild_finish(&why)); why = ms_strbuild_new();
-      } else if (store->writable && ms_cache_mod_store(store, key, ms_strbuild_span(&enc))) stored++;
-    }
-    ms_strbuild_free(&enc); ms_strbuild_free(&why);
-  }
-  ms_modcache_finish(store, "own", hits, misses, (const uint8_t (*)[32])keys, key_valid, umod,
-                     options->defer_prune, program->diagnostics.len == 0 ? options->keep_keys : NULL, options->any_stored, stored > 0);
-  ms_scope_free(&id_scope); ms_arena_free(&scratch);
 }
 
 /* ---- overlapping call operands ---- */

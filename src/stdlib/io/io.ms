@@ -14,9 +14,9 @@ import (
 	msstd_io_stdout_status from "@std/internal/abi/runtime.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	msstd_io_redirect_null from "@std/internal/runtime/io.ms",
-	ReadStep, fd_read_step, fd_write_step, msrt_io_write_stdout, msrt_task_read_limit,
-	msrt_task_read_limit_restore, msrt_task_reads_whole, pipe_close_reader,
-	pipe_close_writer from "@std/internal/runtime/promises.ms",
+	ReadStep, fd_read_step, fd_write_step, msrt_io_write_stdout, msrt_task_reads_whole,
+	pipe_close_reader, pipe_close_writer,
+	task_read_limit from "@std/internal/runtime/promises.ms",
 )
 
 // ---- Streams ------------------------------------------------------------------------------------------------------
@@ -89,14 +89,18 @@ fn var ReadStream[T].end() Void! {
 	return source.close()
 }
 
+// The next item, with every wait of the task bounded by `nanos`.
+fn next_within[T](var source &Source[T], nanos Int) T?! {
+	held := task_read_limit(nanos)
+	return source.next()
+}
+
 fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 	var nanos = bound.nanos
 	if nanos < 0 { nanos = 0 }
 
 	started := monotonic()
-	previous := msrt_task_read_limit(nanos)
-	got := source.next()
-	msrt_task_read_limit_restore(previous)
+	got := next_within(source, nanos)
 	if got.is_error() and monotonic().difference(started).compare(bound) >= 0 {
 		return error(Error("read timed out", kind: "ETIMEDOUT"))
 	}

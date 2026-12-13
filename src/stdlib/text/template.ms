@@ -3,8 +3,7 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	WriteStream from "@std/io/io.ms",
 
-	Builder, Closing, Node, syntax_error,
-	tokenize from "@std/internal/template/parse.ms",
+	Node, template_compile from "@std/internal/template/parse.ms",
 	Run from "@std/internal/template/run.ms",
 )
 
@@ -85,18 +84,7 @@ fn Template.render_to(
 // Compiles template source. With `html: true`, printed values are HTML-escaped unless
 // the action ends in `| raw`.
 export fn compile(source &String, html Bool = false) Template! {
-	tokens := tokenize(source)?
-	var builder = Builder(tokens: tokens, at: 0, html: html)
-	done := builder.block(0)?
-	if done.end != Closing.Input {
-		return error(
-			syntax_error(
-				line: done.line, reason: f"unexpected {done.end.text()}"
-			)
-		)
-	}
-
-	return ok(Template(nodes: done.nodes, html: html))
+	return ok(Template(nodes: template_compile(source, html)?, html: html))
 }
 
 // Compiles and renders in one call, with default `RenderOptions`. Use `compile` when

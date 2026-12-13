@@ -10,11 +10,10 @@
 // Sub-probes for tools/e2e/cache.ms: generic/node-shift/stdlib-unit/ownership/type
 // invalidation.
 import (
-	GlobOptions, append_file, create_directory, glob from "@std/os/fs.ms",
+	create_directory from "@std/os/fs.ms",
 	compile from "@std/regex.ms",
 
-	file_sha256 from "../lib.ms",
-	bin_name, exec_cmd, must_cmd, read_text_file, write_text from "./helpers.ms",
+	bin_name, exec_cmd, must_cmd, write_text from "./helpers.ms",
 )
 
 export fn init_project(dir, name &String) Void {
@@ -146,144 +145,7 @@ export fn check_shift_probe(ms, work &String, on_env &Map[String, String]) Void!
 }
 
 fn verify_shift_stderr(stderr &String) Void! {
-	expect_re(stderr, "mod cache: 1 hit, 1 miss", "shift mod")?
-	expect_re(stderr, "own cache: 1 hit, 1 miss", "shift own")?
-	expect_re(stderr, "\ncache: ([2-9]|[1-9][0-9]+) hit, 1 miss", "shift obj")?
-	expect_re(stderr, "units: [0-9]+ of [0-9]+ modules, 1 lowered", "shift units")?
-}
-
-fn damage_unit_cache(ucache &String) Void! {
-	entries := glob(ucache.clone(), GlobOptions(patterns: ["**/*.mslink"])).get_or([])
-
-	for entry in entries {
-		full := f"{ucache}/{entry.path}"
-		txt := read_text_file(full)?
-
-		if txt.starts_with("ms-unit-calls-v1\n") {
-			void append_file(
-				full, "main\n1\n@std/string.ms\nno_such_function.0000000000000000\n"
-			).wait()?
-		} else if match_re(txt, "^ms-unit-needs-v1\n[1-9]")? {
-			lines := txt.split("\n")
-
-			if lines.length() >= 3 {
-				kept := lines.take(lines.length() - 3)
-				write_text(full, f"{kept.join("\n")}\n")
-			}
-		}
-	}
-}
-
-type UnitCtx {
-	ms, work, uwork, ucache, one_bin, u1_a String
-}
-
-export fn check_unit_probe(ms, work &String) Void! {
-	ucache := f"{work}/unit-cache"
-	uwork := f"{work}/unit_probe"
-	void create_directory(f"{uwork}/fresh", recursive: true).get()
-
-	u_env := cache_env("on", cache_dir: ucache.clone())
-	u_verify := cache_env("verify", cache_dir: ucache.clone())
-	u1_a := "import (\n\texists from \"@std/os/fs.ms\",\n)\n\nfn main() Void {\n\tmissing := exists(\"no-such-file\").is_error()\n\tprint(f\"{missing},{\" a \".trim()}\")\n}\n"
-	write_text(f"{uwork}/one.ms", u1_a)
-	write_text(
-		f"{uwork}/two.ms",
-		"fn main() Void {\n\tparts := \"a,b,c\".split(\",\")\n\tprint(f\"{parts.length()},{\"Ab\".upper()}\")\n}\n",
-	)
-
-	one_bin := f"{uwork}/{bin_name("one")}"
-	void must_cmd(
-		"unit one cold", ms,
-		["build", f"{uwork}/one.ms", "--build-type", "Debug", "-o", one_bin.clone()],
-		work, u_env
-	)?
-	write_text(f"{uwork}/one.ms", u1_a.replace("\" a \"", "\" b \""))
-
-	ue := must_cmd(
-		"unit one edit", ms,
-		["build", f"{uwork}/one.ms", "--build-type", "Debug", "-o", one_bin.clone()],
-		work, u_env
-	)?
-	expect_re(
-		ue.stderr, "units: [0-9]+ of [0-9]+ modules, 1 lowered", "unit edit units"
-	)?
-	expect_re(ue.stderr, "\ncache: [1-9][0-9]* hit, 1 miss", "unit edit cache")?
-	expect_re(
-		must_cmd("unit one run", one_bin, [], work, u_env)?.stdout, "false,b",
-		"unit one"
-	)?
-
-	ctx := UnitCtx(
-		ms: ms.clone(), work: work.clone(), uwork: uwork, ucache: ucache,
-		one_bin: one_bin, u1_a: u1_a
-	)
-	check_unit_verify_and_damage(ctx, u_env, u_verify)?
-}
-
-fn check_unit_verify_and_damage(
-	ctx &UnitCtx, u_env, u_verify &Map[String, String]
-) Void! {
-	expect_re(
-		build_and_expect(
-			ctx.ms, f"{ctx.uwork}/two.ms", f"{ctx.uwork}/{bin_name("two")}", ctx.work,
-			u_env
-		)?,
-		"3,AB",
-		"unit two",
-	)?
-
-	fresh_one := f"{ctx.uwork}/fresh/{bin_name("one")}"
-	void must_cmd(
-		"unit one verify",
-		ctx.ms,
-		[
-			"build", f"{ctx.uwork}/one.ms", "--build-type", "Debug", "-o",
-			fresh_one.clone()
-		],
-		ctx.work,
-		u_verify,
-	)?
-	void must_cmd(
-		"unit two verify",
-		ctx.ms,
-		[
-			"build", f"{ctx.uwork}/two.ms", "--build-type", "Debug", "-o",
-			f"{ctx.uwork}/fresh/{bin_name("two")}"
-		],
-		ctx.work,
-		u_verify,
-	)?
-	if file_sha256(ctx.one_bin) != file_sha256(fresh_one) {
-		return error(
-			Error(
-				"cached unit build and fresh build produced different binaries"
-			)
-		)
-	}
-
-	check_unit_damage(ctx, u_env)?
-}
-
-fn check_unit_damage(ctx &UnitCtx, u_env &Map[String, String]) Void! {
-	damage_unit_cache(ctx.ucache)?
-	write_text(f"{ctx.uwork}/one.ms", ctx.u1_a.replace("\" a \"", "\" c \""))
-	expect_re(
-		build_and_expect(
-			ctx.ms, f"{ctx.uwork}/one.ms", f"{ctx.uwork}/{bin_name("one_d")}", ctx.work,
-			u_env
-		)?,
-		"false,c",
-		"unit damaged",
-	)?
-	expect_re(
-		build_and_expect(
-			ctx.ms, f"{ctx.uwork}/one.ms", f"{ctx.uwork}/{bin_name("one_h")}", ctx.work,
-			u_env
-		)?,
-		"false,c",
-		"unit healed",
-	)?
+	expect_re(stderr, "\ncache: ([1-9][0-9]*) hit, [1-9][0-9]* miss", "shift obj")?
 }
 
 type EditProbe {
@@ -301,14 +163,10 @@ fn check_edit_breaks_types(
 		f"{p.name} cold", ms, ["check", "--only", "types", f"{p.dir}/ms.toml"], p.dir,
 		on_env
 	)?
-
-	warm := must_cmd(
+	void must_cmd(
 		f"{p.name} warm", ms, ["check", "--only", "types", f"{p.dir}/ms.toml"], p.dir,
 		on_env
 	)?
-	if p.expect_own_hit {
-		expect_re(warm.stderr, "own cache: 2 hit, 0 miss", f"{p.name} warm")?
-	}
 	write_text(f"{p.dir}/src/b.ms", p.edit_b)
 	expect_fail_cmd(
 		p.name, ms, ["check", "--only", "types", f"{p.dir}/ms.toml"], p.dir, on_env

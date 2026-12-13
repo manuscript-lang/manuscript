@@ -13,7 +13,7 @@ Manuscript is a statically typed, natively compiled language implemented in C (`
 
 - **Build:** `cmake --preset ci && cmake --build --preset ci` (or `make build`; clang + Ninja).
 - **Iterate fast:** run targeted checks first — `ctest --preset ci -R <pattern>` for C unit tests, `ms run tools/conform-run.ms -- <fixture>` for a single fixture (add `--record` when updating expected output), and `cmake --build --preset ci --target format` followed by `--target lint`.
-- **Memory & lifetime bugs:** build `cmake --preset stats` and run `ms run tools/leak-check.ms`, `MS_POISON_SLOTS=1`, or `make cancel-sweep`.
+- **Memory & lifetime bugs:** build `cmake --preset stats` and run `make leak-check`, `make cancel-sweep`, or `MS_ALLOC_LIBC=1` under `valgrind`.
 - **Performance work:** always measure on `cmake --preset release && cmake --build --preset release` (never `ci`/Debug). Profile with `valgrind --tool=callgrind` and medians of repeated runs against checked C, Rust, or Go with matched algorithms, data layout, and concurrency (Python is for correctness only). In `bench/perf/`, add a dated section with revision and machine rather than editing old numbers; never commit `bench/agent/` transcripts or quote first-build rates.
 - **Before opening a PR:** run checks matching the change — `ctest --preset ci`, `format-check`, `lint`, `make repo-check`, and `make conform` for behavior changes (`make verify` is the routine gate; `make verify-full` adds `conform`, `book-check`, and `dist-check`).
 

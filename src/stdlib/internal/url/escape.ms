@@ -39,7 +39,7 @@ fn in_set(set &String, byte Int) Bool {
 }
 
 // Whether byte c is percent-escaped in `mode`.
-export fn should_escape(c Int, mode EscapeMode) Bool {
+fn should_escape(c Int, mode EscapeMode) Bool {
 	if c >= 128 { return true }
 	if ascii_alnum(c) or in_set("-._~", c) { return false }
 

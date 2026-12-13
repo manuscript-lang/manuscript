@@ -9,14 +9,15 @@ import (
 	FILE_OP_CHMOD, FILE_OP_CHOWN, FILE_OP_DATA_SYNC, FILE_OP_SYNC, FILE_OP_TRUNCATE,
 	FILE_OP_TRY_LOCK, FILE_OP_UNLOCK, PATH_OP_ACCESS, PATH_OP_CHMOD, PATH_OP_CHOWN,
 	PATH_OP_LINK, PATH_OP_MKDIR, PATH_OP_REMOVE, PATH_OP_RENAME, PATH_OP_SYMLINK,
-	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_pwrite,
-	msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
-	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_exists, msstd_fs_file_op,
+	msstd_fs_file_pwrite, msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op,
+	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
-	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
 	lossy_utf8, valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
+	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
+	bytes_join from "@std/internal/path/core.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	msstd_process_working_directory from "@std/internal/process/process.ms",
 	NO_POS, invalid_input, limit_exceeded,
@@ -121,12 +122,16 @@ fn fs_build_file_info(name String, raw &MsFsStatRaw) FileInfo {
 
 export fn fs_stat(path &Bytes, follow Bool) FileInfo! {
 	raw := msstd_fs_stat_raw(path, follow)?
-	return ok(fs_build_file_info(lossy_utf8(bytes_basename(path)), raw))
+	return ok(
+		fs_build_file_info(
+			lossy_utf8(bytes_basename(path_host_windows(), path)), raw
+		)
+	)
 }
 
 export fn fs_file_stat(file &NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file.raw)?
-	base := bytes_basename(fs_file_name(file))
+	base := bytes_basename(path_host_windows(), fs_file_name(file))
 	text := base.decode_utf8()
 	if text == null { return error(unsupported()) }
 
@@ -143,7 +148,7 @@ fn resolve_entry(dir &Bytes, raw &MsFsDirEntry) DirectoryEntry {
 	var is_link = raw.kind == 3
 
 	if raw.kind == 0 {
-		st := msstd_fs_stat_raw(bytes_join(dir, raw.name), false)
+		st := msstd_fs_stat_raw(bytes_join(path_host_windows(), dir, raw.name), false)
 
 		if info := st {
 			fmt := info.mode / 4096
@@ -229,7 +234,7 @@ fn mkdir_recursive(path &Bytes, depth UInt) Void! {
 	kind := res.err().kind.clone() or ""
 
 	if kind == "ENOENT" and depth < FS_OPS_MAX_DEPTH {
-		up := bytes_dirname(path)
+		up := bytes_dirname(path_host_windows(), path)
 
 		if up.length() > 0 and up != path {
 			mkdir_recursive(up, depth + 1)?
@@ -274,7 +279,7 @@ fn refuse_ancestors(target &MsFsStatRaw, start &Bytes) Void! {
 			return error(invalid_input())
 		}
 
-		next := bytes_dirname(ancestor)
+		next := bytes_dirname(path_host_windows(), ancestor)
 		if next == ancestor { break }
 
 		ancestor = next
@@ -282,7 +287,7 @@ fn refuse_ancestors(target &MsFsStatRaw, start &Bytes) Void! {
 }
 
 fn invalid_removal_name(given &Bytes) Bool {
-	base_str := lossy_utf8(bytes_basename(given))
+	base_str := lossy_utf8(bytes_basename(path_host_windows(), given))
 	return not valid_fs_bytes(given) or base_str == "." or base_str == ".."
 }
 
@@ -309,14 +314,16 @@ fn removal_target(given &Bytes) Bytes! {
 
 	cwd := cwd_res.get().view_bytes()
 	joined := trim_trailing_seps(
-		if bytes_is_absolute(given) {
+		if bytes_is_absolute(path_host_windows(), given) {
 			given.clone()
 		} else {
-			bytes_join(cwd, given)
+			bytes_join(path_host_windows(), cwd, given)
 		}
 	)
-	cleaned := bytes_clean(joined)
-	if bytes_dirname(cleaned) == cleaned { return error(invalid_input()) }
+	cleaned := bytes_clean(path_host_windows(), joined)
+	if bytes_dirname(path_host_windows(), cleaned) == cleaned {
+		return error(invalid_input())
+	}
 
 	canon_cwd := fs_canonicalize(cwd)?
 	check_removal_target(joined, canon_cwd)?
@@ -346,7 +353,7 @@ fn remove_tree_at(path &Bytes, depth UInt) Void! {
 
 	entries := msstd_fs_scandir_typed(path)?
 	for entry in entries {
-		remove_child(bytes_join(path, entry.name), depth)?
+		remove_child(bytes_join(path_host_windows(), path, entry.name), depth)?
 	}
 	return remove_leaf(path)
 }
@@ -438,11 +445,11 @@ fn random_u32() Int {
 export fn fs_temporary_root() String {
 	raw := ms_host_tmp_dir()
 	if raw.is_empty() { return "" }
-	if bytes_is_absolute(raw) { return lossy_utf8(raw) }
+	if bytes_is_absolute(path_host_windows(), raw) { return lossy_utf8(raw) }
 
 	cwd := msstd_process_working_directory()
 	if cwd_path := cwd {
-		return lossy_utf8(bytes_join(cwd_path.view_bytes(), raw))
+		return lossy_utf8(bytes_join(path_host_windows(), cwd_path.view_bytes(), raw))
 	}
 
 	return lossy_utf8(raw)
@@ -513,10 +520,12 @@ export fn fs_file_data_sync(file &NativeFile) Void! {
 	void msstd_fs_file_op(file.raw, FILE_OP_DATA_SYNC, 0, 0)?
 }
 
-export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Int! {
-	return msstd_fs_file_op(
+// Whether the lock was taken; false when another handle holds a conflicting one.
+export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Bool! {
+	taken := msstd_fs_file_op(
 		file.raw, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0
-	)
+	)?
+	return ok(taken == 1)
 }
 
 export fn fs_file_unlock(file &NativeFile) Void! {
@@ -616,4 +625,10 @@ fn open_code(mode OpenMode, exclusive Bool) Int {
 	if exclusive and base >= 2 { return base + 1 }
 
 	return base
+}
+
+// Whether `path` names anything; a missing path is false.
+export fn fs_exists(path &String, follow_links Bool) Bool! {
+	found := msstd_fs_exists(path, follow_links)?
+	return ok(found != 0)
 }

@@ -208,11 +208,11 @@ export fn digits_end(raw &Bytes, n, start UInt) UInt {
 	return i
 }
 
-export fn byte_is(raw &Bytes, n, i UInt, c Int) Bool {
+fn byte_is(raw &Bytes, n, i UInt, c Int) Bool {
 	return i < n and raw.get(i).to_int() == c
 }
 
-export fn sign_end(raw &Bytes, n, i UInt) UInt {
+fn sign_end(raw &Bytes, n, i UInt) UInt {
 	if i < n and (raw.get(i) == b'+' or raw.get(i) == b'-') { return i + 1 }
 	return i
 }

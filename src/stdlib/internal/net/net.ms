@@ -148,18 +148,19 @@ export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
 	)
 }
 
-export fn tls_info_of(handle &NativeHandle) TlsInfo! {
+// The TLS details of `handle`; null for a plain connection.
+export fn tls_info_of(handle &NativeHandle) TlsInfo? {
 	var info = MsTlsInfo(version: 0, cipher_suite: 0, alpn: "", certs: [], verified: 0)
-	if not ms_tls_info(handle.raw, info) { return error(invalid_input()) }
+	if not ms_tls_info(handle.raw, info) { return null }
 
 	version := info.version
 	cipher_suite := info.cipher_suite
 	verified := info.verified != 0
-	return ok(TlsInfo(
+	return TlsInfo(
 		version: version, cipher_suite: cipher_suite,
 		alpn: if info.alpn.is_empty() { null } else { info.alpn.clone() },
 		peer_certificates: info.certs.clone(), verified: verified
-	))
+	)
 }
 
 export fn tls_start(

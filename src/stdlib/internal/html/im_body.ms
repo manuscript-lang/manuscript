@@ -341,7 +341,7 @@ fn start_dispatch_c(var p &Parser, rule Int) Bool {
 	return true
 }
 
-export fn in_body_start_tag(var p &Parser) Bool {
+fn in_body_start_tag(var p &Parser) Bool {
 	rule := body_start_class(p.tok_atom)
 	if rule <= S_DD_DT and rule != 0 { return start_dispatch_a(p, rule) }
 	if rule <= S_IMAGE and rule != 0 { return start_dispatch_b(p, rule) }

@@ -36,8 +36,7 @@ ms_library(ms_check compiler/check
     check.c declare.c imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c diagnose.c externs.c
   LINK ms_base ms_syntax ms_project)
-ms_library(ms_modcache compiler/modcache SOURCES mod_cache.c mod_codec.c LINK ms_base ms_syntax ms_project ms_check)
-ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check ms_modcache)
+ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfuse.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES
@@ -60,7 +59,7 @@ ms_library(ms_tooling tooling
     lint_idioms.c lint_promises.c lint_recursion.c lint_terse.c lint_terse_stmts.c inspect.c doc_comment.c
     decl_header.c guide.c guide_pages.c search_text.c occurrence.c json_value.c findings.c snippet.c checked_input.c
     format.c format_layout.c format_passes.c partial.c effects_reach.c diag_json.c
-  LINK ms_base ms_syntax ms_project ms_check ms_modcache ms_own)
+  LINK ms_base ms_syntax ms_project ms_check ms_own)
 target_compile_definitions(ms_tooling PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 ms_executable(findings_unit tooling SOURCES findings_unit.c LINK ms_tooling)
 add_test(NAME findings_unit COMMAND findings_unit)
@@ -74,8 +73,8 @@ ms_library(ms_lsp lsp
 target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 # Driver and `ms` CLI.
-ms_library(ms_driver driver SOURCES cache_keys.c units.c backend.c pipeline.c
-  LINK ms_base ms_project ms_check ms_modcache ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+ms_library(ms_driver driver SOURCES cache_keys.c backend.c pipeline.c
+  LINK ms_base ms_project ms_check ms_lower ms_mir ms_mirdata ms_mirpass ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
 ms_executable(ms cli
   SOURCES
     command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c fault_record.c main.c

@@ -43,11 +43,11 @@ typedef struct MsLinkRequest {
   MsCheckProgram *program;
   uint32_t entry;
   const MsGraph *graph;
-  MsSpan source_path, output, cpu, mod_keep_keys;
+  MsSpan source_path, output, cpu;
   MsBuildType build_type;
   const MsSpan *link, *test_names;
   size_t link_count, test_name_count;
-  bool static_libc, tests, bench, temporary, count_ops, mod_any_stored;
+  bool static_libc, tests, bench, temporary, count_ops;
 } MsLinkRequest;
 
 typedef struct MsLinkCacheRequest {

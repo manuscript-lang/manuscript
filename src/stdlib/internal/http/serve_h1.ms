@@ -28,7 +28,7 @@ import (
 // handler.
 
 // What reading one request from the connection's input came to.
-export enum H1Try {
+enum H1Try {
 	// The head is not complete yet; wait for more input.
 	NeedMore
 	// The request was served; `stay` says whether the connection can take another.
@@ -38,7 +38,7 @@ export enum H1Try {
 }
 
 // The limits a connection reads requests under.
-export type H1Limits {
+type H1Limits {
 	max_hdr, max_body, timeout_ns Int
 }
 
@@ -267,9 +267,7 @@ fn run_h1_handler(
 
 // Reads the request head at the front of the connection's input and, when it is
 // complete, runs the handler and finishes the request.
-export fn try_h1_unread(
-	ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder
-) H1Try {
+fn try_h1_unread(ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder) H1Try {
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
 	slots := box.slots

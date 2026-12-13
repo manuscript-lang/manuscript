@@ -475,7 +475,7 @@ fn flow_after[V Clonable, B Build[V]](
 
 // Parses a flow value at `depth`; with `key`, a mapping key, which cannot be a
 // container.
-export fn flow_value[V Clonable, B Build[V]](
+fn flow_value[V Clonable, B Build[V]](
 	var p &Parser[V, B], var flow &Flow, depth UInt, key Bool
 ) V! {
 	var run = FlowRun[V](frames: [FlowFrame[V](level: depth)], child_key: key)
