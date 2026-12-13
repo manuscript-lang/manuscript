@@ -13,7 +13,7 @@ import (
 	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
 	NativeAccepted, NativeCurlTransfer, NativeHttpClient, NativeServing, NativeWorker,
-	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/http.ms",
+	NativeWorkerSpec, ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
 	NativeHandle, NativeNetwork from "@std/internal/net/net.ms",
 	WsMutex from "@std/internal/ws/shared.ms",
 )

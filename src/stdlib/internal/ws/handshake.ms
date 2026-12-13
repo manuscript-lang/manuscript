@@ -1,8 +1,5 @@
 // ms: allow_effect ffi
 
-// The WebSocket opening handshake: checking an upgrade request, building the client's
-// request, and parsing and checking the server's response.
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_encode from "@std/data/encoding.ms",
@@ -11,17 +8,287 @@ import (
 	ms_serve_realtime_seconds from "@std/internal/abi/net.ms",
 	sha1_digest from "@std/internal/crypto/crypto.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
-	header_fields_valid from "@std/internal/http/client_headers.ms",
-	HeadParse from "@std/internal/http/h1_parse.ms",
-	h1_format_date, h1_status_text from "@std/internal/http/h1_resp.ms",
-	find_crlf, header_canonical_name, header_eq_ci, header_valid_name,
-	header_valid_text, parse_status_code,
-	trim_blanks from "@std/internal/http/headers.ms",
-	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, http_url_host, http_url_parse,
-	http_url_part from "@std/internal/http/url.ms",
-	DeflateOffer, find_deflate, origin_allowed, select_subprotocol, starts_with_ci,
-	token_list_contains, valid_challenge_key from "@std/internal/ws/tokens.ms",
+	header_fields_valid from "@std/internal/http/client.ms",
+	HeadParse, h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
+	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, find_crlf, header_canonical_name,
+	header_eq_ci, header_eq_ci_range, header_token_byte, header_valid_name,
+	header_valid_text, http_url_host, http_url_parse, http_url_part, parse_status_code,
+	skip_blanks, trim_blanks from "@std/internal/http/headers.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
 )
+
+// Scanning of the header values a WebSocket handshake reads: token lists, the
+// `permessage-deflate` offer, subprotocol lists, and origins.
+
+AUTHORITY_PUNCT := "!$%&'()*+,-.:;=[]_~"
+
+export fn starts_with_ci(s, prefix &Bytes) Bool {
+	n := prefix.length()
+	if s.length() < n { return false }
+
+	return header_eq_ci_range(s, 0, n, prefix)
+}
+
+fn is_authority_byte(b Int) Bool {
+	if ascii_alnum(b) { return true }
+	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8_wrapping()) != null
+}
+
+fn valid_authority(value &Bytes) Bool {
+	var i UInt = 0
+	n := value.length()
+
+	while i < n {
+		if not is_authority_byte(value.get(i).to_int()) { return false }
+
+		i += 1
+	}
+
+	return true
+}
+
+fn is_base64_byte(b Int) Bool {
+	return ascii_alnum(b) or b == 43 or b == 47
+}
+
+// Whether `text` is the Base64 text of 16 bytes.
+export fn valid_challenge_key(text &Bytes) Bool {
+	if text.length() != 24 { return false }
+	if text.get(22) != b'=' or text.get(23) != b'=' { return false }
+
+	var i UInt = 0
+
+	while i < 22 {
+		if not is_base64_byte(text.get(i).to_int()) { return false }
+
+		i += 1
+	}
+
+	return true
+}
+
+fn next_token_end(s &Bytes, start UInt) UInt {
+	var i UInt = start
+	n := s.length()
+	while i < n and header_token_byte(s.get(i).to_int()) {
+		i += 1
+	}
+	return i
+}
+
+fn skip_token_or_quoted(s &Bytes, start UInt) UInt {
+	n := s.length()
+	if start >= n or s.get(start) != b'"' { return next_token_end(s, start) }
+
+	var escape = false
+	var i UInt = start + 1
+
+	while i < n {
+		b := s.get(i)
+
+		if escape {
+			escape = false
+		} else if b == b'\\' {
+			escape = true
+		} else if b == b'"' {
+			return i + 1
+		}
+
+		i += 1
+	}
+
+	return n
+}
+
+fn line_has_token(line, value &Bytes) Bool {
+	n := line.length()
+	var pos UInt = 0
+
+	while true {
+		tstart := skip_blanks(line, pos, line.length())
+		tend := next_token_end(line, tstart)
+		pos = skip_blanks(line, tend, line.length())
+		if tend == tstart or (pos < n and line.get(pos) != b',') {
+			return false
+		}
+		if header_eq_ci_range(line, tstart, tend - tstart, value) { return true }
+		if pos >= n { return false }
+
+		pos += 1
+	}
+}
+
+// Whether any `name` header line lists the token `value`.
+export fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
+	lines := fields.get_all_bytes(name)
+	if lines == null { return false }
+
+	needle := value.view_bytes()
+	for line in lines {
+		if line_has_token(line, needle) { return true }
+	}
+	return false
+}
+
+export type DeflateOffer {
+	found, server_no_context_takeover, client_no_context_takeover Bool
+}
+
+// The parameters of one extension: where they end and which takeover flags they set.
+type ExtensionParams {
+	end UInt
+	server_flag, client_flag Bool
+}
+
+// The end of the parameter whose name ends at `kend`, past its value if it has one.
+fn param_end(line &Bytes, kend UInt) UInt {
+	after := skip_blanks(line, kend, line.length())
+	if after >= line.length() or line.get(after) != b'=' { return after }
+
+	vstart := skip_blanks(line, after + 1, line.length())
+	return skip_blanks(line, skip_token_or_quoted(line, vstart), line.length())
+}
+
+fn param_terminated(line &Bytes, after UInt) Bool {
+	if after >= line.length() { return true }
+
+	b := line.get(after)
+	return b == b',' or b == b';'
+}
+
+// Reads the `;`-separated parameters that start at `start`; null when malformed.
+fn scan_params(line &Bytes, start UInt) ExtensionParams? {
+	var pos UInt = start
+	var srv = false
+	var cli = false
+
+	while pos < line.length() and line.get(pos) == b';' {
+		kstart := skip_blanks(line, pos + 1, line.length())
+		kend := next_token_end(line, kstart)
+		if kend == kstart { return null }
+
+		after := param_end(line, kend)
+		if not param_terminated(line, after) { return null }
+
+		key := line.view(kstart, kend)
+		if key == "server_no_context_takeover".view_bytes() { srv = true }
+		if key == "client_no_context_takeover".view_bytes() { cli = true }
+		pos = after
+	}
+
+	return ExtensionParams(end: pos, server_flag: srv, client_flag: cli)
+}
+
+fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
+	var out = offer
+	n := line.length()
+	var pos UInt = 0
+
+	while true {
+		nstart := skip_blanks(line, pos, line.length())
+		nend := next_token_end(line, nstart)
+		if nend == nstart { return out }
+
+		params := scan_params(line, skip_blanks(line, nend, line.length()))
+		if params == null { return out }
+
+		pos = params.end
+		if pos < n and line.get(pos) != b',' { return out }
+
+		if (
+			not out.found
+			and line.view(nstart, nend) == "permessage-deflate".view_bytes()
+		) {
+			out = DeflateOffer(
+				found: true, server_no_context_takeover: params.server_flag,
+				client_no_context_takeover: params.client_flag
+			)
+		}
+		if pos >= n { return out }
+
+		pos += 1
+	}
+}
+
+export fn find_deflate(fields &HttpHeaders) DeflateOffer {
+	var offer = DeflateOffer(
+		found: false, server_no_context_takeover: false,
+		client_no_context_takeover: false
+	)
+	lines := fields.get_all_bytes("Sec-WebSocket-Extensions")
+	if lines == null { return offer }
+
+	for line in lines {
+		offer = find_deflate_in_line(line, offer)
+	}
+	return offer
+}
+
+// Whether the comma-separated `line` lists `want` as one of its items.
+fn comma_list_has(line, want &Bytes) Bool {
+	n := line.length()
+	var start UInt = 0
+	var j UInt = 0
+
+	while j <= n {
+		if j == n or line.get(j) == b',' {
+			if trim_blanks(line.view(start, j).clone()) == want { return true }
+
+			start = j + 1
+		}
+
+		j += 1
+	}
+
+	return false
+}
+
+// The first offered subprotocol the peer's header lists, or empty.
+export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String {
+	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
+	if lines == null or lines.is_empty() { return "" }
+
+	line := trim_blanks(lines[0])
+	if line.length() == 0 { return "" }
+
+	for proto in offered {
+		if comma_list_has(line, proto.view_bytes()) { return proto.clone() }
+	}
+	return ""
+}
+
+fn http_scheme(scheme &Bytes) Bool {
+	return header_eq_ci(scheme, "http") or header_eq_ci(scheme, "https")
+}
+
+fn origin_matches(origin &Bytes, host &String, tls Bool, allowed &List[String]) Bool {
+	sep := origin.index_of("://".to_bytes())
+	if sep == null { return false }
+
+	scheme := origin.view(0, sep)
+	if not http_scheme(scheme) { return false }
+
+	authority := origin.view(sep + 3, origin.length())
+	if authority.is_empty() or not valid_authority(authority) { return false }
+	if allowed.contains(origin.decode_utf8() or "") { return true }
+	if not allowed.is_empty() { return false }
+
+	expected_scheme := if tls { "https" } else { "http" }
+	return header_eq_ci(scheme, expected_scheme) and header_eq_ci(authority, host)
+}
+
+// Whether the request's `Origin` is allowed: absent, listed, or the server's own.
+export fn origin_allowed(
+	fields &HttpHeaders, host &String, tls Bool, allowed &List[String]
+) Bool {
+	origins := fields.get_all_bytes("Origin")
+	if origins == null or origins.is_empty() { return true }
+
+	origin := origins[0]
+	if origin.is_empty() { return true }
+
+	return origin_matches(origin, host, tls, allowed)
+}
 
 WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_no_context_takeover"

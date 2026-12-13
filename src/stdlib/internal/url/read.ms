@@ -5,11 +5,12 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
 
-	ascii_digit, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_letter, ascii_lower,
+	ascii_lower_bytes from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
 	EscapeMode, count_byte, empty, escape, has_control, is_canonical, is_star,
-	last_index, lower_ascii, starts_with, sub, unescape, valid_encoded,
-	valid_optional_port, valid_query from "@std/internal/url/escape.ms",
+	last_index, starts_with, sub, unescape, valid_encoded, valid_optional_port,
+	valid_query from "@std/internal/url/escape.ms",
 )
 
 // Whether `c` may follow the first letter of a scheme, but not start one.
@@ -288,7 +289,7 @@ fn read_head(raw &Bytes, fragment &String) Url? {
 	if size == null { return null }
 
 	start := if size > 0 { size + 1 } else { 0 }
-	url.scheme = lower_ascii(raw.view(0, size)).decode_utf8() or ""
+	url.scheme = ascii_lower_bytes(raw.view(0, size)).decode_utf8() or ""
 
 	split := split_query(raw, start)
 	query := split.query

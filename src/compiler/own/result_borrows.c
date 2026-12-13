@@ -270,32 +270,30 @@ static MsExprPtrList collect_returns(Pass *pass, MsParams params, MsStmts body) 
   return returns.values;
 }
 
-static Reached reached_by(Pass *pass, MsParams params, MsStmts body, MsTy result) {
-  MsExprPtrList values = collect_returns(pass, params, body);
-  Reached out = {.all = NEUTRAL, .known = values.len != 0};
+static Reached reached_by(Pass *pass, MsParams params, const MsExprPtrList *values, MsTy result) {
+  Reached out = {.all = NEUTRAL, .known = values->len != 0};
   ReachList reaches = {0};
-  for (size_t i = 0; out.known && i < values.len; i++) {
-    const Reach r = classify(pass, values.ptr[i]);
+  for (size_t i = 0; out.known && i < values->len; i++) {
+    const Reach r = classify(pass, values->ptr[i]);
     reach_list_push(&reaches, r);
     out.all = join(out.all, r);
     out.mixed = out.mixed || (r.owned && r.mask != 0);
   }
   const uint64_t owned_params = moved_positions(pass, params);
   const bool view_result = result != MS_TY_NONE && ms_ty_kind(&pass->program->types, result) == MS_TY_CONTRACT;
-  for (size_t fresh = 0; out.known && !view_result && fresh < values.len && out.fresh == NULL; fresh++) {
+  for (size_t fresh = 0; out.known && !view_result && fresh < values->len && out.fresh == NULL; fresh++) {
     if (!reaches.ptr[fresh].owned || reaches.ptr[fresh].mask != 0) continue;
-    for (size_t borrowed = 0; borrowed < values.len; borrowed++) {
-      if (result != MS_TY_NONE && ms_facts_type(pass->facts, values.ptr[borrowed]->id) != result) continue;
+    for (size_t borrowed = 0; borrowed < values->len; borrowed++) {
+      if (result != MS_TY_NONE && ms_facts_type(pass->facts, values->ptr[borrowed]->id) != result) continue;
       if ((reaches.ptr[borrowed].mask & ~owned_params) != 0 &&
-          (case_of(pass, values.ptr[fresh]) & case_of(pass, values.ptr[borrowed])) != 0) {
-        out.fresh = values.ptr[fresh];
-        out.borrowed = values.ptr[borrowed];
+          (case_of(pass, values->ptr[fresh]) & case_of(pass, values->ptr[borrowed])) != 0) {
+        out.fresh = values->ptr[fresh];
+        out.borrowed = values->ptr[borrowed];
         break;
       }
     }
   }
   reach_list_free(&reaches);
-  ms_expr_ptr_list_free(&values);
   return out;
 }
 
@@ -489,12 +487,10 @@ static const MsExpr *carrier_of(Pass *pass, const MsExpr *expr, bool inside) {
   return NULL;
 }
 
-static bool report_carried(Pass *pass, const MsOwnCallable *c) {
+static bool report_carried(Pass *pass, const MsOwnCallable *c, const MsExprPtrList *values) {
   if (ms_own_place_result(pass->program, pass->self_module, c->node, c->func) == MS_PLACE_NONE) return false;
-  MsExprPtrList values = collect_returns(pass, c->params, c->body);
   const MsExpr *carrier = NULL, *value = NULL;
-  for (size_t i = 0; carrier == NULL && i < values.len; i++) carrier = carrier_of(pass, value = values.ptr[i], false);
-  ms_expr_ptr_list_free(&values);
+  for (size_t i = 0; carrier == NULL && i < values->len; i++) carrier = carrier_of(pass, value = values->ptr[i], false);
   if (carrier == NULL) return false;
   ms_own_reportf(pass->program, pass->self_module, value->pos, MS_CODE(3000, 23),
                  "a `&` result is the address of a part of a `hold` argument, but the call `%S(...)` at %u:%u hands its "
@@ -508,12 +504,15 @@ static void mixed_callable(void *ctx, const MsOwnCallable *c) {
   Pass *pass = ctx;
   enter_callable(pass, c);
   const MsPos pos = c->method != NULL ? c->method->pos : c->decl->pos;
+  MsExprPtrList values = collect_returns(pass, c->params, c->body);
   /* the result type narrows only the fresh/borrowed pair report_mixed names; report_declared reads the rest */
-  if (report_carried(pass, c)) return;
-  const Reached reached = reached_by(pass, c->params, c->body, written_type(pass, c->func->result));
-  if (!report_mixed(pass, pass->self_module, c->node, reached)) {
-    report_declared(pass, pass->self_module, pos, c->func, c->method, &reached);
+  if (!report_carried(pass, c, &values)) {
+    const Reached reached = reached_by(pass, c->params, &values, written_type(pass, c->func->result));
+    if (!report_mixed(pass, pass->self_module, c->node, reached)) {
+      report_declared(pass, pass->self_module, pos, c->func, c->method, &reached);
+    }
   }
+  ms_expr_ptr_list_free(&values);
 }
 
 static void result_borrow_callable(void *ctx, const MsOwnCallable *c) {
@@ -921,9 +920,9 @@ static void esc_report_kept_fn_params(const Escapes *p, uint32_t mod) {
   }
 }
 
-void ms_own_escapes(MsCheckProgram *program, uint32_t m) {
+bool ms_own_escapes(MsCheckProgram *program, uint32_t m) {
   MsFacts *facts = &program->modules.ptr[m].facts;
-  if (facts->uses == NULL) return;
+  if (facts->uses == NULL) return false;
   MsArena arena = ms_arena_new();
   Escapes pass = {.program = program, .mod = {.flags = MS_ARENA_NEW_ARRAY(&arena, uint8_t, facts->node_count + 1)}};
   EscMod *st = &pass.mod;
@@ -935,8 +934,12 @@ void ms_own_escapes(MsCheckProgram *program, uint32_t m) {
   }
   esc_settle(&pass, m, &scan);
   esc_report_kept_fn_params(&pass, m);
+  bool moved_method = false;
   for (size_t at = 0; at < scan.lambdas.len; at++) {
     const MsExpr *expr = scan.lambdas.ptr[at];
+    if (expr->kind == MS_E_MEMBER && ms_facts_use(facts, expr->id) == MS_USE_MOVE && ms_own_is_method_value(facts, expr)) {
+      moved_method = true;
+    }
     if (expr->kind != MS_E_MEMBER || !esc_expr_escapes(st, facts, &scan, expr) ||
         !ms_own_method_mutates(program, facts, expr, false)) {
       continue;
@@ -961,4 +964,5 @@ void ms_own_escapes(MsCheckProgram *program, uint32_t m) {
   }
   esc_loop_list_free(&scan.loops);
   ms_arena_free(&arena);
+  return moved_method;
 }

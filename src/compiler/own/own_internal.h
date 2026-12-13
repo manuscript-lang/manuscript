@@ -200,12 +200,9 @@ void ms_own_end(MsOwnRun *run);
 
 /* ---- ownership subpasses ---- */
 
-/* Inference returns the nodes its skip tests read; the report, which runs the same tests, takes and frees them. */
-typedef struct MsUsesSkips MsUsesSkips;
-MsUsesSkips *ms_own_uses_infer(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
+void ms_own_uses(MsCheckProgram *program, MsClassifier *classes, uint32_t module, bool report);
 void ms_own_uses_taken(MsCheckProgram *program, uint32_t module);
-void ms_own_uses_report(MsCheckProgram *program, MsClassifier *classes, uint32_t module, MsUsesSkips *skips);
-void ms_own_escapes(MsCheckProgram *program, uint32_t module);
+bool ms_own_escapes(MsCheckProgram *program, uint32_t module);
 /* The declared result borrows of every module, from signatures alone; returns the written types the mixed check reads. */
 MsTy **ms_own_declared_borrows(MsCheckProgram *program);
 void ms_own_declared_free(MsCheckProgram *program, MsTy **written);

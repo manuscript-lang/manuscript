@@ -258,6 +258,14 @@ void ms_check_attach_end(MsCheckProgram *program, MsPos end);
 /* Attaches a repairing edit to the last diagnostic: replace [pos, end) with `replacement` (taken). */
 void ms_check_attach_fix(MsCheckProgram *program, MsPos pos, MsPos end, MsString replacement);
 
+typedef struct MsVarFix {
+  MsPos pos, end;
+  MsString replacement; /* owned */
+} MsVarFix;
+
+/* Rewrites `name := v` / `name: T := v` at `decl` into `var` form (`x: T` gains `var`), or returns false. */
+bool ms_var_fix(MsSpan source, MsPos decl, MsVarFix *fix);
+
 /* Declares a module's own types, functions, constants and aliases in its scope (a duplicate name is a
  * resolution diagnostic). Impl and test declarations declare nothing. */
 void ms_check_declare(MsCheckProgram *program, uint32_t module);

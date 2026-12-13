@@ -4,10 +4,9 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
 
-	ascii_alnum, ascii_letter from "@std/internal/text/ascii.ms",
-	EscapeMode, dot_count_range, empty, escape, is_star, last_index, lower_ascii,
-	starts_with, sub, unescape, valid_encoded,
-	valid_query from "@std/internal/url/escape.ms",
+	ascii_alnum, ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
+	EscapeMode, dot_count_range, empty, escape, is_star, last_index, starts_with, sub,
+	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
 	lower_host, read_path, read_url from "@std/internal/url/read.ms",
 )
 
@@ -162,7 +161,7 @@ fn reads_back_plain(url &Url, joined, decoded &Bytes) Bool {
 fn reparses(url &Url, joined, rendered &Bytes) Bool {
 	parsed := read_url(rendered)
 	if parsed == null or parsed.scheme.is_empty() { return false }
-	if parsed.scheme.view_bytes() != lower_ascii(url.scheme.view_bytes()) {
+	if parsed.scheme.view_bytes() != ascii_lower_bytes(url.scheme.view_bytes()) {
 		return false
 	}
 
@@ -329,6 +328,6 @@ export fn resolve_url(base, r &Url) Url? {
 
 	url.path = resolved
 	url.host = lower_host(url.host)
-	url.scheme = lower_ascii(url.scheme.view_bytes()).decode_utf8() or ""
+	url.scheme = ascii_lower_bytes(url.scheme.view_bytes()).decode_utf8() or ""
 	return url
 }

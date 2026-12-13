@@ -2,7 +2,6 @@
 #include "compiler/check/body.h"
 #include "base/alloc.h"
 #include "compiler/check/check_internal.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/walk.h"
 
 static MsName intern_s(const Body *body, const char *text) {

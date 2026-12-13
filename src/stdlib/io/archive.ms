@@ -10,7 +10,7 @@ import (
 	ZlibDecoder, ZlibEncoder, zlib_compress, zlib_decoder_inactive, zlib_decoder_new,
 	zlib_decompress, zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
-	NO_POS, within from "@std/internal/runtime/count.ms",
+	within from "@std/internal/runtime/count.ms",
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 
@@ -256,7 +256,8 @@ export fn decompressed(
 SIZE_FIELD_START UInt := 124
 SIZE_FIELD_END UInt := 136
 
-fn tar_size(block &Bytes) UInt {
+// The size a header block declares, or null past 2^52, where it is not a real member.
+fn tar_size(block &Bytes) UInt? {
 	first := block.get_or(124, 0).to_uint64()
 	var size UInt = 0
 
@@ -264,14 +265,12 @@ fn tar_size(block &Bytes) UInt {
 		size = first - 128
 
 		for i in SIZE_FIELD_START + 1..SIZE_FIELD_END {
-			// Past 2^52 the size is not a real member; -1 lets the caller reject it
-			// before the arithmetic overflows.
-			if size >= 4503599627370496 { return NO_POS }
+			if size >= 4503599627370496 { return null }
 
 			size = size * 256 + block.get_or(i, 0).to_uint64()
 		}
 
-		if size >= 4503599627370496 { return NO_POS }
+		if size >= 4503599627370496 { return null }
 
 		return size
 	}
@@ -286,14 +285,14 @@ fn tar_size(block &Bytes) UInt {
 	return size
 }
 
-// The decimal number in `from` up to `to` of `data`, or `NO_POS` when a byte is not a
+// The decimal number in `from` up to `to` of `data`, or null when a byte is not a
 // digit or there are more than `limit` + 1 digits.
-fn pax_digits(data &Bytes, from, to, limit UInt) UInt {
+fn pax_digits(data &Bytes, from, to, limit UInt) UInt? {
 	var value UInt = 0
 
 	for i in from..to {
 		digit := data.get_or(i, 0).to_uint64()
-		if digit < 48 or digit > 57 or i - from > limit { return NO_POS }
+		if digit < 48 or digit > 57 or i - from > limit { return null }
 
 		value = value * 10 + digit - 48
 	}
@@ -302,18 +301,19 @@ fn pax_digits(data &Bytes, from, to, limit UInt) UInt {
 }
 
 // The size a `key=value` record carries from just after its `space` to `end`, or
-// `NO_POS` when it is not a valid `size` record.
-fn pax_record_size(data &Bytes, space, end UInt) UInt {
+// null when it is not a valid `size` record.
+fn pax_record_size(data &Bytes, space, end UInt) UInt? {
 	eq := data.index_of_byte(61, space + 1)
-	if eq == null or eq >= end { return NO_POS }
-	if data.view(space + 1, eq) != "size".view_bytes() { return NO_POS }
-	if eq + 1 >= end { return NO_POS }
+	if eq == null or eq >= end { return null }
+	if data.view(space + 1, eq) != "size".view_bytes() { return null }
+	if eq + 1 >= end { return null }
 
 	return pax_digits(data, eq + 1, end, 14)
 }
 
-fn pax_size(data &Bytes) UInt {
-	var found UInt = NO_POS
+// The last `size` a PAX header carries, or null when it has none.
+fn pax_size(data &Bytes) UInt? {
+	var found UInt? = null
 	var pos UInt = 0
 
 	while pos < data.length() {
@@ -321,11 +321,11 @@ fn pax_size(data &Bytes) UInt {
 		if space == null { break }
 
 		length := pax_digits(data, pos, space, 9)
-		if length == NO_POS { return found }
+		if length == null { return found }
 		if length < 5 or pos + length > data.length() { break }
 
 		value := pax_record_size(data, space, pos + length - 1)
-		if value != NO_POS { found = value }
+		if value != null { found = value }
 		pos += length
 	}
 
@@ -403,16 +403,17 @@ fn check_tar_totals(tar &TarEntries) Void! {
 	}
 }
 
-// The header block at `at`, with `override` (a PAX size, or `NO_POS`) applied to a
-// real member.
-fn read_tar_header(tar &TarEntries, at, override UInt) TarHeader! {
+// The header block at `at`, with `override` (a PAX size, or null) applied to a real
+// member.
+fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	block := tar.buffer.slice(at, at + 512)?
 	flag := block.get_or(156, 0).to_int()
-	var size = tar_size(block)
-	if size == NO_POS { return error(Error("invalid archive", kind: "EBADMSG")) }
+	declared := tar_size(block)
+	if declared == null { return error(Error("invalid archive", kind: "EBADMSG")) }
 
+	var size = declared
 	extension := tar_extension(flag)
-	if not extension and override != NO_POS { size = override }
+	if not extension and override != null { size = override }
 
 	var padded = (size + 511) / 512 * 512
 
@@ -444,7 +445,7 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 	var at UInt = 0
 
 	// A PAX `size` record replaces the size field of the header that follows it.
-	var override UInt = NO_POS
+	var override UInt? = null
 
 	while true {
 		if tar.buffer.length() < at + 512 { return ok(0) }
@@ -459,7 +460,7 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 		if head.flag == 120 {
 			start := at - head.padded
 			found := pax_size(tar.buffer.slice(start, start + head.size)?)
-			if found != NO_POS { override = found }
+			if found != null { override = found }
 		}
 	}
 }
