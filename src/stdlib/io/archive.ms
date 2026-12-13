@@ -10,8 +10,7 @@ import (
 	ZlibDecoder, ZlibEncoder, zlib_compress, zlib_decoder_inactive, zlib_decoder_new,
 	zlib_decompress, zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
-	within from "@std/internal/runtime/count.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	limit_exceeded, within from "@std/internal/runtime/errors.ms",
 )
 
 // One file or directory in an archive. Paths use forward slashes.

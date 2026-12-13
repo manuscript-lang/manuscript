@@ -20,10 +20,10 @@ import (
 	NativeAccepted, NativeServing, NativeWorker, NativeWorkerSpec,
 	serve_rt_address from "@std/internal/http/serve_types.ms",
 	net_resolve_dns from "@std/internal/net/dns.ms",
+	* as tls_rt from "@std/internal/net/net.ms",
 	NativeHandle, net_connection_peer_address, net_connection_read,
 	net_handle_address from "@std/internal/net/net.ms",
 	* as net_rt from "@std/internal/net/rt.ms",
-	* as tls_rt from "@std/internal/net/tls.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, web_socket_from, ws_dial from "@std/internal/ws/ws.ms",
 )

@@ -1,4 +1,4 @@
-import clamped, greater, lesser from "@std/internal/runtime/order.ms"
+import clamped, greater, lesser from "@std/internal/runtime/errors.ms"
 
 // Ordering methods for the built-in scalars and String: `a.min(b)`, `a.max(b)` and
 // `a.clamp(low, high)`. Each is written once over `compare` on the `Ordered` set and

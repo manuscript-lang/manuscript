@@ -1,17 +1,17 @@
 // The TOML document reader (`@std/data/toml.ms`): builds the table tree, validating key
 // and table rules, with scalars left as `TomlValue` leaves.
+
 import (
 	Bytes from "@std/bytes.ms",
 	TomlValue from "@std/data/toml.ms",
 
-	within from "@std/internal/runtime/count.ms",
+	within from "@std/internal/runtime/errors.ms",
 	byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 	COMMA, DOUBLE_QUOTE, EQUALS, HASH, LEFT_BRACE, LEFT_BRACKET, Lexer, NEWLINE,
 	RIGHT_BRACE, RIGHT_BRACKET, SINGLE_QUOTE, SPACE, TAB, advance, bare_key_byte,
-	cursor, invalid, key_path, peek, slice_text, space, string_value, token_end,
-	toml_invalid from "@std/internal/toml/lex.ms",
-	classify, date_valid from "@std/internal/toml/scalar.ms",
+	classify, cursor, date_valid, invalid, key_path, peek, slice_text, space,
+	string_value, token_end, toml_invalid from "@std/internal/toml/lex.ms",
 )
 
 // Tables are stored in the reader and referenced by index, so a parent can name a child

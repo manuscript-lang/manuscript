@@ -10,7 +10,7 @@ import (
 	big_int_of_int from "@std/math/math.ms",
 	now from "@std/time.ms",
 
-	signed from "@std/internal/runtime/count.ms",
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 // Selects how a token is signed. A verifier names the one it accepts; it never trusts

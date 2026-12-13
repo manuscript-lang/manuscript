@@ -29,7 +29,7 @@ import (
 	new_serve_ex, serve_addr_to_int, serve_deadline_after, serve_token_free,
 	serve_token_post, swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	NO_POS, signed from "@std/internal/runtime/count.ms",
+	NO_POS, signed from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 

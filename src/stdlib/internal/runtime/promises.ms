@@ -4,7 +4,7 @@ import (
 
 	ms_fd_read_into, ms_fd_write_from, msrt_io_write_stdout_end, msrt_pipe_close,
 	msrt_task_read_ctl from "@std/internal/abi/runtime.ms",
-	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/bytes.ms",
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 )
 
 // Runtime promise slots. Ids carry a generation: a stale

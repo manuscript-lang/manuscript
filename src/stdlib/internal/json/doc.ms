@@ -11,8 +11,8 @@ import (
 	KIND_STRING from "@std/internal/json/ffi.ms",
 	Scanner, number_scan, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
-	ascii_digit, hex4, hex_lower_char from "@std/internal/text/ascii.ms",
-	first_escape_candidate from "@std/internal/text/scan.ms",
+	ascii_digit, first_escape_candidate, hex4,
+	hex_lower_char from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 

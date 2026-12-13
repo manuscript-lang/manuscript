@@ -10,7 +10,7 @@ import (
 	msstd_serve_copy_str, msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/bytes.ms",
+	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
 	FastSpec, h1_format_fast_response from "@std/internal/http/h1_parse.ms",
 	head_first_line, head_line, header_canonical_name, header_eq_ci_range,
@@ -27,8 +27,7 @@ import (
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	invalid_input, limit_exceeded,
+	NO_POS, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 

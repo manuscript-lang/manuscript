@@ -34,12 +34,11 @@ import (
 	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
 
 	* as fs_abi from "@std/internal/abi/fs.ms",
-	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/atomic.ms",
-	fs_copy from "@std/internal/fs/copy.ms",
+	fs_copy, fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/copy.ms",
 	* as fs_rt from "@std/internal/fs/fs.ms",
+	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/fs.ms",
 	* as fs_ops from "@std/internal/fs/ops.ms",
 	fs_glob_entries from "@std/internal/fs/tree.ms",
-	fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/watch.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )

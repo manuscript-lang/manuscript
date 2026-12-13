@@ -6,9 +6,9 @@ import (
 	ms_host_fail, msstd_process_environment_map from "@std/internal/abi/process.ms",
 	ms_host_tty_bits, ms_stdout_flush, ms_sys_fs_redirect_null,
 	ms_terminal_read_bytes from "@std/internal/abi/runtime.ms",
-	msrt_bytes_adopt from "@std/internal/c/bytes.ms",
-	msstd_process_environment_is_set from "@std/internal/process/env.ms",
-	msstd_system_is_windows from "@std/internal/process/system.ms",
+	msrt_bytes_adopt from "@std/internal/c/memory.ms",
+	msstd_process_environment_is_set,
+	msstd_system_is_windows from "@std/internal/process/process.ms",
 )
 
 // The runtime handle behind a `RawTerminal`.

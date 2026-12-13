@@ -1,7 +1,7 @@
 import (
 	count_ones, trailing_zeros from "@std/math/bits.ms",
 
-	signed from "@std/internal/runtime/count.ms",
+	signed from "@std/internal/runtime/errors.ms",
 )
 
 // Words handled per vector step.

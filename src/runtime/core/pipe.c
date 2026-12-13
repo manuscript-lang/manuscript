@@ -15,7 +15,7 @@
 typedef struct {
   union {
     void *block;
-    uint64_t word;
+    uint64_t words[3];
   } value;
   const MsTypeDesc *desc;
 } PipeItem;
@@ -25,13 +25,12 @@ typedef struct {
 } ItemRing;
 
 static inline bool desc_inline(const MsTypeDesc *d) {
-  return (d->kind == MS_KIND_INT || d->kind == MS_KIND_FLOAT || d->kind == MS_KIND_BOOL || d->kind == MS_KIND_POD) &&
-         d->size <= sizeof(uint64_t);
+  return d->size <= sizeof(((PipeItem *)0)->value.words) && d->align <= alignof(uint64_t);
 }
 
 static PipeItem item_new(const uint8_t *val, const MsTypeDesc *d) {
-  PipeItem it = {.value = {.word = 0}, .desc = d};
-  void *dst = desc_inline(d) ? (void *)&it.value.word : (it.value.block = ms_alloc(d->size > 0 ? d->size : 1));
+  PipeItem it = {.value = {.words = {0}}, .desc = d};
+  void *dst = desc_inline(d) ? (void *)it.value.words : (it.value.block = ms_alloc(d->size > 0 ? d->size : 1));
   __builtin_memcpy(dst, val, d->size);
   return it;
 }
@@ -39,12 +38,14 @@ static PipeItem item_new(const uint8_t *val, const MsTypeDesc *d) {
 static void *item_into_block(const PipeItem *it) {
   if (!desc_inline(it->desc)) return it->value.block;
   void *b = ms_alloc(it->desc->size > 0 ? it->desc->size : 1);
-  __builtin_memcpy(b, &it->value.word, it->desc->size);
+  __builtin_memcpy(b, it->value.words, it->desc->size);
   return b;
 }
 
-static void item_free(const PipeItem *it) {
-  if (!desc_inline(it->desc)) {
+static void item_free(PipeItem *it) {
+  if (desc_inline(it->desc)) {
+    ms_slot_drop(it->desc, (uint8_t *)it->value.words);
+  } else {
     ms_slot_drop(it->desc, it->value.block);
     ms_free(it->value.block);
   }
@@ -256,7 +257,13 @@ static bool cancellation_point(void) {
 }
 
 static void pipe_unread(int64_t pipe, void *block, const MsTypeDesc *desc) {
-  const PipeItem it = {.value = {.block = block}, .desc = desc};
+  PipeItem it;
+  if (desc_inline(desc)) {
+    it = item_new(block, desc);
+    ms_free(block);
+  } else {
+    it = (PipeItem){.value = {.block = block}, .desc = desc};
+  }
   PipeCell *c = cell_lock(pipe);
   if (c == NULL) {
     item_free(&it);
@@ -301,7 +308,7 @@ void msrt_pipe_add_writer(int64_t pipe) {
 }
 
 int64_t msrt_pipe_write(int64_t pipe, uint8_t *value, const MsTypeDesc *desc) {
-  const PipeItem it = item_new(value, desc);
+  PipeItem it = item_new(value, desc);
   PipeCell *c = cell_lock(pipe);
   if (c == NULL || !c->reader_open) {
     if (c != NULL) ms_spin_unlock(&c->lock);
@@ -396,7 +403,7 @@ uint8_t msrt_pipe_try(int64_t pipe, const MsTypeDesc *desc, uint8_t *out) {
     complete_flushes(released, count);
   }
   if (desc_inline(it.desc))
-    __builtin_memcpy(out, &it.value.word, desc->size);
+    __builtin_memcpy(out, it.value.words, desc->size);
   else {
     __builtin_memcpy(out, it.value.block, desc->size);
     ms_free(it.value.block);

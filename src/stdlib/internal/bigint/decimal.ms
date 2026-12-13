@@ -10,8 +10,7 @@ import (
 	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
 	msstd_big_wrap, msstd_bn_must from "@std/internal/abi/runtime.ms",
-	signed from "@std/internal/runtime/count.ms",
-	invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
+	invalid_input, out_of_range, signed from "@std/internal/runtime/errors.ms",
 )
 
 type Pair128 {

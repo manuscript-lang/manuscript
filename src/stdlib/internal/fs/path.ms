@@ -9,7 +9,7 @@ import (
 	kind_words from "@std/internal/abi/status.ms",
 	memcmp from "@std/internal/c/memory.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	msstd_process_working_directory from "@std/internal/process/env.ms",
+	msstd_process_working_directory from "@std/internal/process/process.ms",
 	ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 )
 
