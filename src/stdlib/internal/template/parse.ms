@@ -1,4 +1,7 @@
-import JsonValue from "@std/data/json.ms"
+import (
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	JsonValue from "@std/data/json.ms",
+)
 
 // Template errors. Each message names the line, path, filter or partial but never
 // echoes values.
@@ -151,10 +154,9 @@ type Tok {
 	text String
 }
 
-// Whether the scalar that starts at byte `at` is a space, tab or line break.
-fn is_blank_at(text &String, at UInt) Bool {
-	code := text.scalar_at(at, -1)
-	return code == 32 or code == 9 or code == 10 or code == 13
+// Whether the byte at `at` is a space, tab or line break.
+fn is_blank_byte(b UInt8) Bool {
+	return b == b' ' or b == b'\t' or b == b'\n' or b == b'\r'
 }
 
 // An action's text up to the first closing delimiter, even when its body holds a
@@ -195,22 +197,15 @@ type Trimmed {
 
 fn trim_markers(raw &String) Trimmed {
 	var body = raw.clone()
-	var before = false
-	var after = false
+	rb := raw.view_bytes()
+	before := body.starts_with("-") and (rb.length() == 1 or is_blank_byte(rb[1]))
+	if before { body = body.slice(1, body.length()) }
 
-	if body.starts_with("-") and (body.length() == 1 or is_blank_at(body, 1)) {
-		before = true
-		body = body.view(1, body.length()).clone()
-	}
-
-	if (
-		body.ends_with("-")
-		and (body.length() == 1 or is_blank_at(body, body.length() - 2))
-	) {
-		after = true
-		body = body.view(0, body.length() - 1).clone()
-	}
-
+	bb := body.view_bytes()
+	after := (
+		body.ends_with("-") and (bb.length() == 1 or is_blank_byte(bb[bb.length() - 2]))
+	)
+	if after { body = body.slice(0, body.length() - 1) }
 	return Trimmed(body: body, before: before, after: after)
 }
 
@@ -260,109 +255,118 @@ fn tokenize(source &String) List[Token]! {
 	return ok(tokens)
 }
 
-fn is_word_start(c &String) Bool {
-	return c == "_" or (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
+fn is_word_start(b UInt8) Bool {
+	return b == b'_' or (b >= b'a' and b <= b'z') or (b >= b'A' and b <= b'Z')
 }
 
-fn is_digit(c &String) Bool {
-	return c >= "0" and c <= "9"
+fn is_digit(b UInt8) Bool {
+	return b >= b'0' and b <= b'9'
 }
 
-// A token and the index of the first character after it.
+// A token and the byte offset after it.
 type Lexed {
 	tok Tok
 	next UInt
 }
 
-fn lex_symbol(chars &List[String], i UInt) Lexed? {
-	c := chars[i]
-	two := i + 1 < chars.length() and chars[i + 1] == "="
-	if two and "=!<>".contains(c) {
-		return Lexed(tok: Tok(kind: TokKind.Sym, text: f"{c}="), next: i + 2)
+fn lex_symbol(text &String, raw &Bytes, i UInt) Lexed? {
+	b := raw[i]
+	if (
+		i + 1 < raw.length() and raw[i + 1] == b'='
+		and "=!<>".view_bytes().index_of_byte(b) != null
+	) {
+		return Lexed(
+			tok: Tok(kind: TokKind.Sym, text: text.slice(i, i + 2)), next: i + 2
+		)
 	}
-	if "(),|<>".contains(c) {
-		return Lexed(tok: Tok(kind: TokKind.Sym, text: c.clone()), next: i + 1)
+	if "(),|<>".view_bytes().index_of_byte(b) != null {
+		return Lexed(
+			tok: Tok(kind: TokKind.Sym, text: text.slice(i, i + 1)), next: i + 1
+		)
 	}
 
 	return null
 }
 
-fn unescaped(e &String) String {
-	if e == "n" { return "\n" }
-	if e == "t" { return "\t" }
-
-	return e.clone()
+fn esc_byte(b UInt8) UInt8 {
+	return match b {
+		b'n' => b'\n'
+		b't' => b'\t'
+		_ => b
+	}
 }
 
-fn lex_string(chars &List[String], start, line UInt) Lexed! {
-	var out = ""
+fn lex_string(raw &Bytes, start, line UInt) Lexed! {
+	var out = BytesBuilder()
 	var i UInt = start + 1
 
-	while i < chars.length() {
-		if chars[i] == "\"" {
-			return ok(Lexed(tok: Tok(kind: TokKind.Str, text: out), next: i + 1))
+	while i < raw.length() {
+		b := raw[i]
+		if b == b'"' {
+			return ok(Lexed(
+				tok: Tok(kind: TokKind.Str, text: out.build().decode_utf8() or ""),
+				next: i + 1
+			))
 		}
 
-		if chars[i] == "\\" and i + 1 < chars.length() {
-			out += unescaped(chars[i + 1])
+		if b == b'\\' and i + 1 < raw.length() {
+			out.append(esc_byte(raw[i + 1]))
 			i += 2
-		} else {
-			out += chars[i]
-			i += 1
+			continue
 		}
+
+		out.append(b)
+		i += 1
 	}
 
 	return error(syntax_error(line: line, reason: "unterminated string"))
 }
 
-fn continues_token(kind TokKind, c &String) Bool {
-	if kind == TokKind.Num { return is_digit(c) or c == "." }
-	return is_word_start(c) or is_digit(c) or c == "."
-}
-
-// A number or word token: its first character, then every character `kind` continues
-// with.
-fn lex_span(chars &List[String], start UInt, kind TokKind) Lexed {
-	var out = chars[start].clone()
+// A number or word token: its first byte, then every byte `kind` continues with.
+fn lex_span(text &String, raw &Bytes, start UInt, kind TokKind) Lexed {
 	var i UInt = start + 1
 
-	while i < chars.length() and continues_token(kind, chars[i]) {
-		out = f"{out}{chars[i]}"
+	while i < raw.length() {
+		b := raw[i]
+		if not (is_digit(b) or b == b'.' or (kind != TokKind.Num and is_word_start(b))) {
+			break
+		}
+
 		i += 1
 	}
 
-	return Lexed(tok: Tok(kind: kind, text: out), next: i)
+	return Lexed(tok: Tok(kind: kind, text: text.slice(start, i)), next: i)
 }
 
-fn starts_number(chars &List[String], i UInt) Bool {
-	if is_digit(chars[i]) { return true }
-	return chars[i] == "-" and i + 1 < chars.length() and is_digit(chars[i + 1])
-}
-
-fn lex_token(chars &List[String], i, line UInt) Lexed! {
-	symbol := lex_symbol(chars, i)
+fn lex_token(text &String, raw &Bytes, i, line UInt) Lexed! {
+	symbol := lex_symbol(text, raw, i)
 	if symbol != null { return ok(symbol) }
-	if chars[i] == "\"" { return lex_string(chars, i, line) }
-	if starts_number(chars, i) { return ok(lex_span(chars, i, TokKind.Num)) }
-	if is_word_start(chars[i]) { return ok(lex_span(chars, i, TokKind.Word)) }
+	if raw[i] == b'"' { return lex_string(raw, i, line) }
+	if (
+		is_digit(raw[i])
+		or (raw[i] == b'-' and i + 1 < raw.length() and is_digit(raw[i + 1]))
+	) {
+		return ok(lex_span(text, raw, i, TokKind.Num))
+	}
+	if is_word_start(raw[i]) { return ok(lex_span(text, raw, i, TokKind.Word)) }
 
 	return error(syntax_error(line: line, reason: "unexpected character"))
 }
 
 export fn lex(text &String, line UInt) List[Tok]! {
 	var toks = List[Tok]()
-	chars := text.chars()
+	raw := text.view_bytes()
 	var i UInt = 0
 
-	while i < chars.length() {
-		if chars[i] == " " or chars[i] == "\t" or chars[i] == "\n" or chars[i] == "\r" {
+	while i < raw.length() {
+		if is_blank_byte(raw[i]) {
 			i += 1
 			continue
 		}
 
-		lexed := lex_token(chars, i, line)?
-		toks.append(lexed.tok.clone())
+		lexed := lex_token(text, raw, i, line)?
 		i = lexed.next
+		toks.append(lexed.tok)
 	}
 
 	return ok(toks)
@@ -612,7 +616,7 @@ fn closing_kind(word, rest &String) Closing {
 
 fn valid_loop_name(name &String) Bool {
 	if name.is_empty() or name.contains(".") { return false }
-	return is_word_start(name.chars()[0])
+	return is_word_start(name.view_bytes()[0])
 }
 
 fn valid_loop_names(first, second &String, two Bool) Bool {

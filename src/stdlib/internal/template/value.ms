@@ -2,6 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	escape from "@std/data/html.ms",
 	JsonValue, stringify from "@std/data/json.ms",
+	BigInt, big_int_of_int, parse_big_int from "@std/math/math.ms",
 
 	digits_end, number_scan from "@std/internal/json/lex.ms",
 	invalid_filter_error from "@std/internal/template/parse.ms",
@@ -19,101 +20,9 @@ type ExactNumber {
 	exponent String
 }
 
-fn unsigned_digits(text &String) String {
-	chars := text.chars()
-	var first UInt = 0
-	while first < chars.length() and chars[first] == "0" { first += 1 }
-	return if first == chars.length() {
-		"0"
-	} else {
-		text.view(first, text.length()).clone()
-	}
-}
-
-fn magnitude_compare(a, b &String) Int {
-	if a.length() != b.length() { return if a.length() < b.length() { -1 } else { 1 } }
-	return a.compare(b)
-}
-
-// The digit just before position `i`, or 0 at the start.
-fn digit_before(chars &List[String], i UInt) Int {
-	if i == 0 { return 0 }
-	return chars[i - 1].parse_int() or 0
-}
-
-// Add or subtract unsigned decimal magnitudes. Subtraction requires a >= b.
-fn magnitude_sum(a, b &String, subtract Bool) String {
-	left := a.chars()
-	right := b.chars()
-	var i UInt = left.length()
-	var j UInt = right.length()
-	var carry = 0
-	var out = ""
-
-	while i > 0 or j > 0 {
-		y := digit_before(right, j)
-		var digit = digit_before(left, i) + (if subtract { -y } else { y }) + carry
-		carry = 0
-
-		if digit < 0 {
-			digit += 10
-			carry = -1
-		} else if digit >= 10 {
-			digit -= 10
-			carry = 1
-		}
-
-		out += f"{digit}"
-		if i > 0 { i -= 1 }
-		if j > 0 { j -= 1 }
-	}
-
-	if carry > 0 { out += "1" }
-	return unsigned_digits(out.reverse())
-}
-
-fn decimal_order(exponent &String, offset Int) String {
-	if exponent == "0" { return f"{offset}" }
-
-	negative := exponent.starts_with("-")
-	magnitude := unsigned_digits(
-		if negative or exponent.starts_with("+") {
-			exponent.view(1, exponent.length()).clone()
-		} else {
-			exponent.clone()
-		}
-	)
-	delta_text := f"{offset}"
-	delta := if offset < 0 {
-		delta_text.view(1, delta_text.length()).clone()
-	} else {
-		delta_text
-	}
-	var result = ""
-	var result_negative = negative
-
-	if negative == (offset < 0) {
-		result = magnitude_sum(magnitude, delta, false)
-	} else if magnitude_compare(magnitude, delta) >= 0 {
-		result = magnitude_sum(magnitude, delta, true)
-	} else {
-		result = magnitude_sum(delta, magnitude, true)
-		result_negative = offset < 0
-	}
-
-	return if result_negative and result != "0" { f"-{result}" } else { result }
-}
-
-fn order_compare(a, b &String) Int {
-	an := a.starts_with("-")
-	bn := b.starts_with("-")
-	if an != bn { return if an { -1 } else { 1 } }
-
-	comparison := magnitude_compare(
-		if an { a.view(1, a.length()).clone() } else { a.clone() },
-		if bn { b.view(1, b.length()).clone() } else { b.clone() }
-	)
-	return if an { -comparison } else { comparison }
+fn decimal_order(exponent &String, offset Int) BigInt {
+	if exponent == "0" { return big_int_of_int(offset) }
+	return parse_big_int(exponent).get_or(big_int_of_int(0)) + big_int_of_int(offset)
 }
 
 // Where the significant coefficient digits begin, and how many leading zeros preceded.
@@ -170,8 +79,8 @@ fn sign_of(x, y Int) Int {
 // Orders the decimal magnitude (position of the leading digit) of two nonzero numbers.
 fn magnitude_order(a, b &ExactNumber) Int {
 	if a.exponent == "0" and b.exponent == "0" { return sign_of(a.offset, b.offset) }
-	return order_compare(
-		decimal_order(a.exponent, a.offset), decimal_order(b.exponent, b.offset)
+	return decimal_order(a.exponent, a.offset).compare(
+		decimal_order(b.exponent, b.offset)
 	)
 }
 
@@ -227,24 +136,14 @@ fn exact_integer(text &String) Int? {
 // walking.
 
 export fn truthy(value &JsonValue) Bool {
-	if value.is_null() { return false }
-
-	flag := value.as_bool()
-	if flag != null { return flag }
-
-	list := value.as_list()
-	if list != null { return not list.is_empty() }
-
-	members := value.as_map()
-	if members != null { return not members.is_empty() }
-
-	text := value.as_string()
-	if text != null { return not text.is_empty() }
-
-	number := number_text(value)
-	if number == null { return true }
-
-	return number_is_nonzero(number)
+	return match value {
+		Null => false
+		BoolValue(flag) => flag
+		ArrayValue(list) => not list.is_empty()
+		ObjectValue(members) => not members.is_empty()
+		StringValue(text) => not text.is_empty()
+		NumberValue(text) => number_is_nonzero(text)
+	}
 }
 
 // Whether the number written as `text` is not zero; text that is not a number is true.
@@ -253,24 +152,17 @@ fn number_is_nonzero(text &String) Bool {
 	if integer != null { return integer != 0 }
 
 	number := exact_number(text)
-	if number != null { return number.first != number.end }
-
-	return true
+	return number == null or number.first != number.end
 }
 
 export fn to_text(value &JsonValue) String {
-	if value.is_null() { return "" }
-
-	text := value.as_string()
-	if text != null { return text.clone() }
-
-	flag := value.as_bool()
-	if flag != null { return if flag { "true" } else { "false" } }
-
-	found := number_text(value)
-	if found != null { return found.clone() }
-
-	return stringify(value: value).get_or("")
+	return match value {
+		Null => ""
+		StringValue(text) => text.clone()
+		BoolValue(flag) => if flag { "true" } else { "false" }
+		NumberValue(text) => text.clone()
+		_ => stringify(value: value).get_or("")
+	}
 }
 
 fn number_text(hold value &JsonValue) &String? {
@@ -283,13 +175,14 @@ fn number_text(hold value &JsonValue) &String? {
 // 0 null, 1 bool, 2 number, 3 string, 4 list, 5 object: values of different kinds are
 // never equal.
 fn kind_of(value &JsonValue) Int {
-	if value.is_null() { return 0 }
-	if value.as_bool() != null { return 1 }
-	if number_text(value) != null { return 2 }
-	if value.as_string() != null { return 3 }
-	if value.as_list() != null { return 4 }
-
-	return 5
+	return match value {
+		Null => 0
+		BoolValue(_) => 1
+		NumberValue(_) => 2
+		StringValue(_) => 3
+		ArrayValue(_) => 4
+		ObjectValue(_) => 5
+	}
 }
 
 export fn equal(left, right &JsonValue) Bool {
@@ -469,74 +362,47 @@ fn truncated(text &String, limit UInt) String {
 }
 
 fn length_of(value &JsonValue) UInt {
-	list := value.as_list()
-	if list != null { return list.length() }
-
-	members := value.as_map()
-	if members != null { return members.length() }
-
-	return to_text(value).length()
+	return match value {
+		ArrayValue(list) => list.length()
+		ObjectValue(members) => members.length()
+		_ => to_text(value).length()
+	}
 }
 
 fn reverse_value(value &JsonValue) JsonValue {
-	list := value.as_list()
-	if list != null { return JsonValue.ArrayValue(list.reversed()) }
-
-	return text_value(to_text(value).reverse())
+	return match value {
+		ArrayValue(list) => JsonValue.ArrayValue(list.reversed())
+		_ => text_value(to_text(value).reverse())
+	}
 }
 
 fn end_of(value &JsonValue, first Bool) JsonValue {
 	list := value.as_list()
+	if list == null or list.is_empty() { return JsonValue.Null }
 
-	if list != null {
-		if list.is_empty() { return JsonValue.Null }
-		if first { return list[0].clone() }
-
-		return list[list.length() - 1].clone()
-	}
-
-	return JsonValue.Null
+	return if first { list[0].clone() } else { list[list.length() - 1].clone() }
 }
 
 fn keys_of(value &JsonValue) JsonValue {
-	var keys = List[JsonValue]()
 	members := value.as_map()
-	if members != null {
-		for key in members.keys() {
-			keys.append(JsonValue.StringValue(key.clone()))
-		}
-	}
-	return JsonValue.ArrayValue(keys)
+	if members == null { return JsonValue.ArrayValue([]) }
+
+	return JsonValue.ArrayValue(
+		members.keys().map(k => JsonValue.StringValue(k.clone()))
+	)
 }
 
 fn join_values(value &JsonValue, sep &String) String {
-	var parts = List[String]()
 	list := value.as_list()
+	if list == null { return to_text(value) }
 
-	if list != null {
-		for item in list {
-			parts.append(to_text(item))
-		}
-		return parts.join(sep)
-	}
-
-	return to_text(value)
+	return list.map(item => to_text(item)).join(sep)
 }
 
 fn contains_value(haystack, needle &JsonValue) Bool {
-	list := haystack.as_list()
-
-	if list != null {
-		for item in list {
-			if equal(item, needle) { return true }
-		}
-		return false
+	return match haystack {
+		ArrayValue(list) => list.any(item => equal(item, needle))
+		ObjectValue(members) => members.contains(to_text(needle))
+		_ => to_text(haystack).contains(to_text(needle))
 	}
-
-	members := haystack.as_map()
-	if members != null {
-		return members.contains(to_text(needle))
-	}
-
-	return to_text(haystack).contains(to_text(needle))
 }
