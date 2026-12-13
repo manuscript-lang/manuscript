@@ -1,15 +1,15 @@
 ms_library(ms_mir compiler/mir
   SOURCES
-    mir_callgraph.c mir_cells.c mir_verify.c mir_verify_types.c mir_persist.c mir_print.c mir_analysis.c
+    mir_cells.c mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c
     mir_builder.c mir_layout.c mir_module.c
   LINK ms_base)
 
 ms_library(ms_mirdata compiler/mirdata
-  SOURCES mir_data.c mir_data_const.c mir_symbols.c mir_cgu.c
+  SOURCES mir_data.c mir_cgu.c
   LINK ms_mir ms_base)
 
 ms_library(ms_mirpass compiler/mirpass
-  SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c mir_array_ret.c
+  SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c
   LINK ms_mirdata ms_mir ms_base)
 
 ms_library(ms_syntax compiler/syntax

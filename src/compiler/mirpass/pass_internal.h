@@ -2,7 +2,7 @@
 #ifndef MS_COMPILER_MIRPASS_PASS_INTERNAL_H
 #define MS_COMPILER_MIRPASS_PASS_INTERNAL_H
 
-#include "compiler/mir/mir_glue.h"
+#include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_internal.h"
 #include "compiler/mirdata/mir_data.h"
 

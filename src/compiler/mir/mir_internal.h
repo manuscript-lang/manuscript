@@ -8,10 +8,8 @@
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"
-#include "compiler/mir/mir_glue.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/mir/mir_verify.h"
 
 static inline void mir_put_le32(uint8_t *dst, uint32_t value) {
   for (uint32_t index = 0; index < 4; index++) dst[index] = (uint8_t)(value >> (8 * index));
