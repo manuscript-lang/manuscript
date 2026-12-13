@@ -391,77 +391,16 @@ bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, co
 
 /* ---- import error and redundant prelude import reporting ---- */
 
-static MsSpan trim_suffix(MsSpan text, const char *suffix) { const MsSpan tail = ms_span_of_text(suffix); return ms_span_ends_with(text, tail) ? ms_span_of(text.ptr, text.len - tail.len) : text; }
-static MsSpan after_last_slash(MsSpan text) { size_t s = 0; for (size_t i = 0; i < text.len; i++) if (text.ptr[i] == '/') s = i + 1; return ms_span_of(text.ptr + s, text.len - s); }
-
-static MsSpan module_stem(MsSpan name) {
-  static const char *const PACKAGES[] = {"collections/", "concurrency/", "data/", "io/", "math/", "net/", "os/"};
-  const MsSpan path = trim_suffix(name, ".ms");
-  if (ms_span_is_text(path, "test/test") || ms_span_is_text(path, "test/bench")) return after_last_slash(path);
-  for (size_t i = 0; i < MS_COUNT_OF(PACKAGES); i++)
-    if (ms_span_starts_with_text(path, PACKAGES[i])) { const size_t skip = ms_span_of_text(PACKAGES[i]).len; return ms_span_of(path.ptr + skip, path.len - skip); }
-  return path;
-}
-
-static bool std_exports(MsCheckProgram *program, MsSpan module, MsName name) {
-  MsStdSource source = {0}; MsModule parsed = {0}; const MsModule *tree = NULL;
-  if (!ms_std_source_find(module, &source)) return false;
-  if (program->std_cache != NULL) {
-    MsStrBuild file = ms_strbuild_new(); ms_std_path(&file, module);
-    tree = ms_std_cache_tree(program->std_cache, ms_names_intern(program->names, ms_strbuild_span(&file)));
-    ms_strbuild_free(&file);
-  }
-  MsDiag diag = {0};
-  if (tree == NULL) { if (!ms_parse(&program->arena, program->names, source.text, &parsed, &diag)) return false; tree = &parsed; }
-  for (uint32_t i = 0; i < tree->ndecls; i++) {
-    MsName declared = 0;
-    if (tree->decls[i]->is_exported && ms_decl_name(tree->decls[i], &declared) && declared == name) return true;
-  }
-  return false;
-}
-
-static bool exported_elsewhere(MsCheckProgram *program, MsSpan name, MsStrBuild *found_path) { return !ms_is_prelude_type(name) && ms_std_exporter(program, name, false, found_path); }
-
 typedef struct ImportView { MsCheckProgram *program; uint32_t module; const MsImport *import; MsSpan name, path; } ImportView;
 
-static bool suggest_module(const ImportView *view, const MsSpanList *modules, MsSpan *chosen) {
-  MsSpan written = {0}; (void)ms_check_std_path(view->path, &written);
-  MsSpanList stems = {0};
-  for (size_t i = 0; i < modules->len; i++) ms_span_list_push(&stems, module_stem(modules->ptr[i]));
-  MsSpan stem = {0}; bool found = ms_suggest_closest(module_stem(written), &stems, &stem);
-  const MsSpan base = after_last_slash(written); *chosen = (MsSpan){0};
-  for (size_t i = 0; i < modules->len && !found; i++) if (ms_span_equal(after_last_slash(modules->ptr[i]), base)) { *chosen = modules->ptr[i]; found = true; }
-  for (size_t i = 0; i < modules->len && chosen->len == 0; i++) if (ms_span_equal(module_stem(modules->ptr[i]), stem)) *chosen = modules->ptr[i];
-  ms_span_list_free(&stems);
-  return found;
-}
-
-static bool std_has_module_with_extension(const MsSpanList *modules, MsSpan path) {
-  for (size_t i = 0; i < modules->len; i++)
-    if (modules->ptr[i].len == path.len + 3 && ms_span_starts_with(modules->ptr[i], path) && ms_span_ends_with_text(modules->ptr[i], ".ms")) return true;
-  return false;
-}
-
 static MsString unknown_module_message(const ImportView *view) {
-  MsStrBuild text = ms_strbuild_new(), elsewhere = ms_strbuild_new();
+  MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "unknown standard module %S", view->path);
-  MsSpan written = {0}, chosen = {0}; (void)ms_check_std_path(view->path, &written);
-  MsSpanList modules = {0}; size_t count = 0; const MsStdSource *sources = ms_std_sources(&count);
-  for (size_t i = 0; i < count; i++) if (!ms_span_starts_with_text(sources[i].name, "internal/")) ms_span_list_push(&modules, sources[i].name);
-  if (std_has_module_with_extension(&modules, written)) ms_check_appendf(view->program, &text, "; did you mean '%S.ms'? Import paths end in .ms", view->path);
-  else {
-    const bool suggested = suggest_module(view, &modules, &chosen);
-    const MsName name = ms_names_intern(view->program->names, view->name);
-    if (!(suggested && std_exports(view->program, chosen, name)) && exported_elsewhere(view->program, view->name, &elsewhere))
-      ms_check_appendf(view->program, &text, "; %S is exported by another standard module, so write: import %S from \"%S\"", view->name, view->name, ms_strbuild_span(&elsewhere));
-    else if (suggested) ms_check_appendf(view->program, &text, "; did you mean '@std/%S'?", chosen);
-  }
-  ms_strbuild_free(&elsewhere); ms_span_list_free(&modules);
   return ms_strbuild_finish(&text);
 }
 
 static MsString export_message(const ImportView *view, uint32_t target) {
-  MsStrBuild text = ms_strbuild_new(), elsewhere = ms_strbuild_new();
+  MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "module does not export %S", view->name);
   MsSpanList exports = {0}; bool private_name = false;
   for (MsSymbolId id = 1; id < view->program->symbols.len; id++) {
@@ -471,24 +410,10 @@ static MsString export_message(const ImportView *view, uint32_t target) {
     else if (sym->name == view->import->name) private_name = true;
   }
   MsSpan written = {0};
-  private_name = private_name && !ms_check_std_path(view->path, &written);
-  const MsSpan stem = trim_suffix(after_last_slash(view->path), ".ms");
-  if (private_name) ms_check_appendf(view->program, &text, "; it is declared in %S but not exported, so write 'export' before its declaration", view->path);
-  else if (ms_span_equal(stem, view->name) && exports.len != 0) {
-    ms_check_appendf(view->program, &text, "; %S is that module, and namespace imports are unsupported, so import what it exports by name: ", view->path);
-    ms_suggest_list(&text, &exports, 12);
-  } else if (!ms_suggest_did_you_mean(&text, view->name, &exports)) {
-    if (exported_elsewhere(view->program, view->name, &elsewhere))
-      ms_check_appendf(view->program, &text, "; another standard module exports it, so replace this import with: import %S from \"%S\"", view->name, ms_strbuild_span(&elsewhere));
-    else if (exports.len == 0)
-      ms_check_appendf(view->program, &text, "; %S exports nothing; namespace imports are unsupported, so import individual exported declarations", view->path);
-    else {
-      ms_check_appendf(view->program, &text, "; %S exports: ", view->path);
-      ms_suggest_list(&text, &exports, 12);
-      ms_check_appendf(view->program, &text, "; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from \"%S\"'", view->path);
-    }
-  }
-  ms_strbuild_free(&elsewhere); ms_span_list_free(&exports);
+  if (private_name && !ms_check_std_path(view->path, &written))
+    ms_check_appendf(view->program, &text, "; declared in %S but not exported", view->path);
+  else (void)ms_suggest_did_you_mean(&text, view->name, &exports);
+  ms_span_list_free(&exports);
   return ms_strbuild_finish(&text);
 }
 

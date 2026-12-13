@@ -11,6 +11,6 @@ fn main() Void {
 	print(~ratio)
 }
 // expect-error: MS3000 8:17 bitwise & requires integer operands, found Float; Float, Decimal and BigInt have no bitwise operators
-// expect-error: MS3001 9:17 operator operands require the same independently known type, found Int & UInt8; convert one side so both have one type (e.g. interpolate into text with f"{value}", or convert between Int and Float)
+// expect-error: MS3001 9:17 operator operands require the same type, found Int & UInt8
 // expect-error: MS3000 10:17 the count of a '<<' shift is an Int, found UInt8; convert the count to an Int first
 // expect-error: MS3000 11:11 bitwise ~ requires integer operands, found Float; Float, Decimal and BigInt have no bitwise operators

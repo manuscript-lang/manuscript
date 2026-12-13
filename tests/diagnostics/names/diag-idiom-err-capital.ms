@@ -4,5 +4,5 @@
 fn main() Void {
 	a := Err(1)
 }
-// expect-error: MS2001 5:10 unknown binding Err; write error(Error("...")) for a failed Result
+// expect-error: MS2001 5:10 unknown binding Err
 // expect-fix: 5:10-5:13 "error"

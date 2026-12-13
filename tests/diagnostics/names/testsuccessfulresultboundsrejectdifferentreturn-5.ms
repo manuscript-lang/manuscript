@@ -13,4 +13,4 @@ fn affine(n Int) Int! {
 	}
 	return ok(n + 1)
 }
-// expect-error: MS2001 6:22 unknown binding Cause; declare it with 'Cause := ...' before use, define 'fn Cause(...) T { ... }', or import it from a module
+// expect-error: MS2001 6:22 unknown binding Cause

@@ -84,37 +84,6 @@ static MsSymbolId find_symbol(const Resolver *resolver, MsName name, bool *known
   return resolver_prelude_symbol(program, name);
 }
 
-static MsSpan type_habit(MsSpan name) {
-  static const struct { const char *habit, *builtin; } TABLE[] = {
-      {"Integer", "Int"}, {"long", "Int"}, {"Long", "Int"}, {"i64", "Int"}, {"int64", "Int"}, {"number", "Int"}, {"Number", "Int"},
-      {"double", "Float"}, {"Double", "Float"}, {"f64", "Float"}, {"float64", "Float"}, {"str", "String"}, {"Str", "String"},
-      {"string", "String"}, {"char", "String"}, {"Char", "String"}, {"Text", "String"}, {"boolean", "Bool"}, {"Boolean", "Bool"},
-      {"bool", "Bool"}, {"void", "Void"}, {"None", "Void"}, {"NoneType", "Void"}, {"Vec", "List"}, {"Vector", "List"},
-      {"Array", "List"}, {"ArrayList", "List"}, {"array", "List"}, {"Dict", "Map"}, {"Dictionary", "Map"}, {"HashMap", "Map"},
-      {"dict", "Map"}, {"TreeMap", "Map"}, {"HashSet", "Set"}, {"TreeSet", "Set"}};
-  for (size_t i = 0; i < MS_COUNT_OF(TABLE); i++) if (ms_span_is_text(name, TABLE[i].habit)) return ms_span_of_text(TABLE[i].builtin);
-  return (MsSpan){0};
-}
-
-static bool did_you_mean(const Resolver *resolver, MsSpan name, MsStrBuild *text) {
-  static const char *const PRIMITIVES[] = {"Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "UInt", "Float", "Float32", "Float64", "Bool", "String", "Void"};
-  const MsCheckProgram *program = resolver->program;
-  MsSpanList cand = {0};
-  for (size_t i = 0; i < resolver->names.len; i++) ms_span_list_push(&cand, ms_check_span(program, resolver->names.ptr[i]));
-  for (size_t i = 0; i < MS_COUNT_OF(PRIMITIVES); i++) ms_span_list_push(&cand, ms_span_of_text(PRIMITIVES[i]));
-  for (size_t i = 0; i < MS_PRELUDE_TYPE_COUNT; i++) if (!ms_cstr_equal(MS_PRELUDE_TYPES[i], "Nullable")) ms_span_list_push(&cand, ms_span_of_text(MS_PRELUDE_TYPES[i]));
-  const MsModuleInfo *mod = &program->modules.ptr[resolver->module];
-  const MsScope *scopes[2] = {&mod->scope, &mod->imports};
-  for (size_t at = 0; at < 2; at++) {
-    size_t cur = 0; MsName key = 0; MsSymbolId *id = NULL;
-    while (ms_scope_next(scopes[at], &cur, &key, &id))
-      if (*id != 0 && program->symbols.ptr[*id].kind == MS_SYMBOL_TYPE) ms_span_list_push(&cand, ms_check_span(program, key));
-  }
-  const bool found = ms_suggest_did_you_mean(text, name, &cand);
-  ms_span_list_free(&cand);
-  return found;
-}
-
 static MsPos import_point(MsSpan source) {
   size_t offset = 0; uint32_t line = 1;
   while (offset + 1 < source.len && source.ptr[offset] == '/' && source.ptr[offset + 1] == '/') {
@@ -130,18 +99,12 @@ static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
   if (ms_check_imported_from_missing(program, resolver->module, type->name)) return;
   MsStrBuild text = ms_strbuild_new(), stmt = ms_strbuild_new(), mp = ms_strbuild_new();
-  const MsSpan name = ms_check_span(program, type->name), habit = type_habit(name);
+  const MsSpan name = ms_check_span(program, type->name);
   ms_check_appendf(program, &text, "unknown type %S", name);
   if (ms_std_exporter(program, name, true, &mp)) {
-    ms_check_appendf(program, &text, "; add: import %S from \"%S\"", name, ms_strbuild_span(&mp));
+    ms_check_appendf(program, &text, "; import %S from \"%S\"", name, ms_strbuild_span(&mp));
     ms_check_appendf(program, &stmt, "import %S from \"%S\"\n", name, ms_strbuild_span(&mp));
-  } else if (ms_span_is_text(name, "Callable") || ms_span_is_text(name, "Function") || ms_span_is_text(name, "Func") || ms_span_is_text(name, "Fn"))
-    ms_strbuild_append_text(&text, "; function types are written fn(Int) Int: parameter types in parentheses, then the result type");
-  else if (ms_span_is_text(name, "Option") || ms_span_is_text(name, "Maybe"))
-    ms_strbuild_append_text(&text, "; an optional type is written T?, e.g. Int? or (fn(Int) Int)?");
-  else if (habit.len != 0) ms_check_appendf(program, &text, "; did you mean '%S'?", habit);
-  else if (!did_you_mean(resolver, name, &text))
-    ms_check_appendf(program, &text, "; declare it with 'type %S { ... }' / 'enum %S { ... }' / 'interface %S { ... }', declare it as a type parameter, or import it", name, name, name);
+  }
   ms_strbuild_free(&mp);
   ms_check_report(program, resolver->module, type->pos, MS_CODE(2001, 2), ms_strbuild_finish(&text));
   if (ms_strbuild_length(&stmt) != 0) { const MsPos start = import_point(program->modules.ptr[resolver->module].source); ms_check_attach_fix(program, start, start, ms_strbuild_finish(&stmt)); }

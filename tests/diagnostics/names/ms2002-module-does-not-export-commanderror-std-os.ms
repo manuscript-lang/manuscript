@@ -9,5 +9,5 @@ import (
 )
 
 fn forward[T](item &T) T => item
-// expect-error: MS2002 7:5-7:17 module does not export CommandError; @std/os/process.ms exports: CommandOutput, Commands, IdentityKind, ProcessInfo, ResourceUsage, RunOptions, Signal, SpawnOptions, Stdio, Subprocess, args, change_directory, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/os/process.ms"'
+// expect-error: MS2002 7:5-7:17 module does not export CommandError
 // expect-error: MS2002 7:44-7:52 module does not export commands; did you mean 'Commands'?

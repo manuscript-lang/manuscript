@@ -4,4 +4,5 @@
 fn f() Void {
 	p := Promise()
 }
-// expect-error: MS2001 5:10 unknown binding Promise; there is no free Promise: start concurrent work with promise(() => ...) from "@std/concurrency/promise.ms" and call wait() on the returned Promise
+// expect-error: MS2001 5:10 unknown binding Promise; import Promise from "@std/concurrency/promise.ms"
+// expect-fix: 1:1-1:1 "import Promise from \"@std/concurrency/promise.ms\"\n"

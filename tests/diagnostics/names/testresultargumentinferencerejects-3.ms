@@ -4,5 +4,5 @@
 fn same[T, E](first &T!, second &T!) Void => return
 
 fn first() Void => same(first: f(), second: other())
-// expect-error: MS2001 6:32 unknown binding f; declare it with 'f := ...' before use, define 'fn f(...) T { ... }', or import it from a module
-// expect-error: MS2001 6:45 unknown binding other; declare it with 'other := ...' before use, define 'fn other(...) T { ... }', or import it from a module
+// expect-error: MS2001 6:32 unknown binding f
+// expect-error: MS2001 6:45 unknown binding other

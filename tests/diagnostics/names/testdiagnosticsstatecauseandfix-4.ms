@@ -4,5 +4,4 @@
 fn f(x &Strin) Void {
 	return
 }
-// expect-error: MS2001 4:9 unknown type Strin; did you mean 'String'?
-// expect-fix: 4:9-4:14 "String"
+// expect-error: MS2001 4:9 unknown type Strin

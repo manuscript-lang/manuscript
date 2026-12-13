@@ -4,5 +4,5 @@
 fn first() Void {
 	value fn(&String) Int! := fail
 }
-// expect-error: MS2001 5:35 unknown binding fail; add: import fail from "@std/test/test.ms"
+// expect-error: MS2001 5:31 unknown binding fail; import fail from "@std/test/test.ms"
 // expect-fix: 1:1-1:1 "import fail from \"@std/test/test.ms\"\n"

@@ -8,4 +8,4 @@ export fn main() Int {
 	return extract().text.scalar_length()
 }
 // expect-error: MS2002 3:8-3:17 unknown standard module @std/errors.ms
-// expect-error: MS2001 8:22 unknown or ambiguous member text on Error; available: details, kind, message
+// expect-error: MS2001 8:22 unknown or ambiguous member text on Error

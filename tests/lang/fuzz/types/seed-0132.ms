@@ -35,5 +35,5 @@ export fn main() Int {
 	say(f"l6 = {l6} len {l6.length()}")
 	return 0
 }
-// expect-error: MS3001 21:16 operator operands require the same independently known type, found Float + Int; convert the Int with value.to_float(), or the Float with value.truncate_to_int() (returns Int?)
+// expect-error: MS3001 21:16 operator operands require the same type, found Float + Int
 // expect-fix: 21:18-21:19 "2.0"

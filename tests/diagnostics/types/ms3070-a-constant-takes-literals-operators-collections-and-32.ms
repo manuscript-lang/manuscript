@@ -9,5 +9,5 @@ _server := network().serve(
 	}
 )
 // expect-error: MS3070 4:22 a constant takes literals, operators, collections, and other constants; compute this value in a function
-// expect-error: MS2001 6:26 unknown type HttpResponse; add: import HttpResponse from "@std/net/http.ms"
+// expect-error: MS2001 6:26 unknown type HttpResponse; import HttpResponse from "@std/net/http.ms"
 // expect-fix: 1:1-1:1 "import HttpResponse from \"@std/net/http.ms\"\n"

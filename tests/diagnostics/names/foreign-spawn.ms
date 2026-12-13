@@ -4,4 +4,5 @@
 fn f() Void {
 	spawn(() => 1)
 }
-// expect-error: MS2001 5:5 unknown binding spawn; there is no free spawn: start concurrent work with promise(() => ...) from "@std/concurrency/promise.ms" and call wait() on the returned Promise
+// expect-error: MS2001 5:5 unknown binding spawn; import spawn from "@std/os/process.ms"
+// expect-fix: 1:1-1:1 "import spawn from \"@std/os/process.ms\"\n"

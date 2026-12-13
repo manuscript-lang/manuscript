@@ -15,5 +15,5 @@ fn use(value Int?) Int {
 // expect-error: MS3050 5:12 non-exhaustive match on Int; add a final '_ => ...' arm
 // expect-error: MS3070 11:9 a match on Int takes literal arms such as 1, "text" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else
 // expect-error: MS3070 11:9 a literal arm has no payload to bind
-// expect-error: MS2001 11:14 unknown binding x; declare it with 'x := ...' before use, define 'fn x(...) T { ... }', or import it from a module
+// expect-error: MS2001 11:14 unknown binding x
 // expect-error: MS3070 12:9 a match on Int takes literal arms such as 1, "text" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else

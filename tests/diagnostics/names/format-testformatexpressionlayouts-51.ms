@@ -4,4 +4,4 @@
 fn work(first Int, second &String) (Map[String, String]?)! {
 	return error(cause)
 }
-// expect-error: MS2001 5:18 unknown binding cause; declare it with 'cause := ...' before use, define 'fn cause(...) T { ... }', or import it from a module
+// expect-error: MS2001 5:18 unknown binding cause

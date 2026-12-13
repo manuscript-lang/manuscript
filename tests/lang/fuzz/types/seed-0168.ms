@@ -35,4 +35,4 @@ export fn main() Int {
 	say(f"s7 = [{s7}]")
 	return 0
 }
-// expect-error: MS2001 25:12 unknown binding undefined_name; declare it with 'undefined_name := ...' before use, define 'fn undefined_name(...) T { ... }', or import it from a module
+// expect-error: MS2001 25:12 unknown binding undefined_name
