@@ -4,6 +4,7 @@ import (
 	E_APPLET, E_BLOCK, E_BODY, E_BR, E_DD_DT, E_FORM, E_FORMATTING, E_HEADING, E_HTML,
 	E_LI, E_P, E_TEMPLATE, body_end_class from "@std/internal/html/class.ms",
 	* as ht_const from "@std/internal/html/consts.ms",
+	InsertionMode from "@std/internal/html/consts.ms",
 	in_body_end_tag_formatting,
 	in_body_end_tag_other from "@std/internal/html/im_adopt.ms",
 	in_body_start_tag from "@std/internal/html/im_body_start.ms",
@@ -40,7 +41,7 @@ fn in_body_text(var p &Parser) Void {
 // The end of input in the body: defer to the template modes when any are open.
 fn in_body_eof(var p &Parser) Bool {
 	if not p.template_stack.is_empty() {
-		p.im = ht_const.IM_IN_TEMPLATE
+		p.im = InsertionMode.InTemplate
 		return false
 	}
 
@@ -110,7 +111,7 @@ fn end_body_or_html(var p &Parser, rule Int) Bool {
 	}
 
 	if rule == E_BODY {
-		p.im = ht_const.IM_AFTER_BODY
+		p.im = InsertionMode.AfterBody
 		return true
 	}
 
@@ -189,8 +190,10 @@ export fn text_im(var p &Parser) Bool {
 		void oe_pop(p)
 	}
 
-	p.im = ht_const.IM_IN_BODY
-	if p.original_im >= 0 { p.im = p.original_im }
-	p.original_im = -1
+	p.im = InsertionMode.InBody
+
+	original := p.original_im
+	if original != null { p.im = original }
+	p.original_im = null
 	return p.tok_ty == ht_const.T_END
 }

@@ -4,7 +4,8 @@ import (
 	A_BUTTON, A_P, atom_name from "@std/internal/html/atoms.ms",
 	is_math_stop, is_special_atom, is_svg_stop,
 	stop_atom from "@std/internal/html/atomsets.ms",
-	K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH from "@std/internal/html/consts.ms",
+	InsertionMode, K_DOCUMENT, K_MARKER, NS_HTML,
+	NS_MATH from "@std/internal/html/consts.ms",
 )
 
 // A position or id that is absent.
@@ -69,15 +70,17 @@ export type Parser {
 	afe List[UInt] = []
 	head, form UInt = NONE
 	frameset_ok Bool = true
-	template_stack List[Int] = []
-	im Int = 0
-	// Requests from an insertion mode to the driver: a mode to run next, or an implied
-	// token.
-	delegate_im Int = -1
+	template_stack List[InsertionMode] = []
+	im InsertionMode = InsertionMode.Initial
+	// A request from an insertion mode to the driver: an implied token.
 	implied_ty, implied_atom Int = 0
 	// The atom of the start tag just read, or -1; `load_token` uses it once.
-	tag_atom, original_im Int = -1
+	tag_atom Int = -1
 	foster_parenting, quirks Bool = false
+	// A mode an insertion mode asks the driver to run next.
+	delegate_im InsertionMode?
+	// The mode to return to after the text mode.
+	original_im InsertionMode?
 }
 
 // The name of an element node.
@@ -316,7 +319,7 @@ export fn is_special_element(p &Parser, n UInt) Bool {
 	return is_svg_stop(a)
 }
 
-export fn delegate(var p &Parser, im Int) Bool {
+export fn delegate(var p &Parser, im InsertionMode) Bool {
 	p.delegate_im = im
 	return false
 }

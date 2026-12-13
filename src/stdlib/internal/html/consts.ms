@@ -39,29 +39,6 @@ export SCOPE_TABLE := 3
 export SCOPE_TABLE_ROW := 4
 export SCOPE_TABLE_BODY := 5
 export SCOPE_SELECT := 6
-// Insertion modes.
-export IM_INITIAL := 0
-export IM_BEFORE_HTML := 1
-export IM_BEFORE_HEAD := 2
-export IM_IN_HEAD := 3
-export IM_AFTER_HEAD := 4
-export IM_IN_BODY := 5
-export IM_TEXT := 6
-export IM_IN_TABLE := 7
-export IM_IN_CAPTION := 8
-export IM_IN_COLUMN_GROUP := 9
-export IM_IN_TABLE_BODY := 10
-export IM_IN_ROW := 11
-export IM_IN_CELL := 12
-export IM_IN_SELECT := 13
-export IM_IN_SELECT_IN_TABLE := 14
-export IM_IN_TEMPLATE := 15
-export IM_AFTER_BODY := 16
-export IM_IN_FRAMESET := 17
-export IM_AFTER_FRAMESET := 18
-export IM_AFTER_AFTER_BODY := 19
-export IM_AFTER_AFTER_FRAMESET := 20
-export IM_IGNORE_REMAINING := 21
 // Script data tokenizer states.
 export SC_DATA := 0
 export SC_LESS_THAN := 1
@@ -79,3 +56,29 @@ export SC_DOUBLE_ESCAPED_DASH := 12
 export SC_DOUBLE_ESCAPED_DASH_DASH := 13
 export SC_DOUBLE_ESCAPED_LESS_THAN := 14
 export SC_DOUBLE_ESCAPE_END := 15
+
+// The insertion modes of the HTML tree builder.
+export enum InsertionMode {
+	Initial
+	BeforeHtml
+	BeforeHead
+	InHead
+	AfterHead
+	InBody
+	Text
+	InTable
+	InCaption
+	InColumnGroup
+	InTableBody
+	InRow
+	InCell
+	InSelect
+	InSelectInTable
+	InTemplate
+	AfterBody
+	InFrameset
+	AfterFrameset
+	AfterAfterBody
+	AfterAfterFrameset
+	IgnoreRemaining
+}

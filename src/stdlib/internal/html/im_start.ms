@@ -1,6 +1,7 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_const from "@std/internal/html/consts.ms",
+	InsertionMode from "@std/internal/html/consts.ms",
 	add_doctype from "@std/internal/html/doctype.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
@@ -17,12 +18,12 @@ export fn initial_im(var p &Parser) Bool {
 		return true
 	} else if p.tok_ty == ht_const.T_DOCTYPE {
 		p.quirks = add_doctype(p, p.tok_data.clone())
-		p.im = ht_const.IM_BEFORE_HTML
+		p.im = InsertionMode.BeforeHtml
 		return true
 	}
 
 	p.quirks = true
-	p.im = ht_const.IM_BEFORE_HTML
+	p.im = InsertionMode.BeforeHtml
 	return false
 }
 
@@ -46,7 +47,7 @@ export fn before_html_im(var p &Parser) Bool {
 
 	if p.tok_ty == ht_const.T_START and p.tok_atom == ht_atom.A_HTML {
 		add_element(p)
-		p.im = ht_const.IM_BEFORE_HEAD
+		p.im = InsertionMode.BeforeHead
 		return true
 	}
 
@@ -60,7 +61,7 @@ fn before_head_start(var p &Parser) Bool {
 	if p.tok_atom == ht_atom.A_HEAD {
 		add_element(p)
 		p.head = top(p)
-		p.im = ht_const.IM_IN_HEAD
+		p.im = InsertionMode.InHead
 		return true
 	}
 
@@ -109,7 +110,7 @@ fn after_head_in_head(var p &Parser) Bool {
 fn after_head_body(var p &Parser) Bool {
 	add_implied_element(p, ht_atom.A_BODY)
 	p.frameset_ok = true
-	p.im = ht_const.IM_IN_BODY
+	p.im = InsertionMode.InBody
 	return p.tok_ty == ht_const.T_ERROR
 }
 
@@ -121,13 +122,13 @@ fn after_head_start(var p &Parser) Bool {
 	if a == ht_atom.A_BODY {
 		add_element(p)
 		p.frameset_ok = false
-		p.im = ht_const.IM_IN_BODY
+		p.im = InsertionMode.InBody
 		return true
 	}
 
 	if a == ht_atom.A_FRAMESET {
 		add_element(p)
-		p.im = ht_const.IM_IN_FRAMESET
+		p.im = InsertionMode.InFrameset
 		return true
 	}
 

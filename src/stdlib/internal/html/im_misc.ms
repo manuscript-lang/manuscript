@@ -1,6 +1,7 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_const from "@std/internal/html/consts.ms",
+	InsertionMode from "@std/internal/html/consts.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	Parser, alloc, append_child, imply, oe_contains, oe_pop, oe_top_atom, oe_truncate,
@@ -166,13 +167,13 @@ export fn in_select_in_table_im(var p &Parser) Bool {
 }
 
 // The mode a template switches to for the first start tag in it.
-fn template_mode(a Int) Int {
-	if TEMPLATE_TABLE_TAGS.contains(a) { return ht_const.IM_IN_TABLE }
-	if a == ht_atom.A_COL { return ht_const.IM_IN_COLUMN_GROUP }
-	if a == ht_atom.A_TR { return ht_const.IM_IN_TABLE_BODY }
-	if a == ht_atom.A_TD or a == ht_atom.A_TH { return ht_const.IM_IN_ROW }
+fn template_mode(a Int) InsertionMode {
+	if TEMPLATE_TABLE_TAGS.contains(a) { return InsertionMode.InTable }
+	if a == ht_atom.A_COL { return InsertionMode.InColumnGroup }
+	if a == ht_atom.A_TR { return InsertionMode.InTableBody }
+	if a == ht_atom.A_TD or a == ht_atom.A_TH { return InsertionMode.InRow }
 
-	return ht_const.IM_IN_BODY
+	return InsertionMode.InBody
 }
 
 // A start tag in a template.
@@ -238,7 +239,7 @@ export fn after_body_im(var p &Parser) Bool {
 		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
 	} else if p.tok_ty == ht_const.T_END {
 		if p.tok_atom == ht_atom.A_HTML {
-			p.im = ht_const.IM_AFTER_AFTER_BODY
+			p.im = InsertionMode.AfterAfterBody
 			return true
 		}
 	} else if p.tok_ty == ht_const.T_COMMENT {
@@ -247,7 +248,7 @@ export fn after_body_im(var p &Parser) Bool {
 		return true
 	}
 
-	p.im = ht_const.IM_IN_BODY
+	p.im = InsertionMode.InBody
 	return false
 }
 
@@ -276,7 +277,7 @@ fn frameset_end(var p &Parser) Bool {
 	}
 
 	void oe_pop(p)
-	if oe_top_atom(p) != ht_atom.A_FRAMESET { p.im = ht_const.IM_AFTER_FRAMESET }
+	if oe_top_atom(p) != ht_atom.A_FRAMESET { p.im = InsertionMode.AfterFrameset }
 	return true
 }
 
@@ -307,7 +308,7 @@ export fn after_frameset_im(var p &Parser) Bool {
 		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
 		if p.tok_atom == ht_atom.A_NOFRAMES { return in_head_im(p) }
 	} else if p.tok_ty == ht_const.T_END and p.tok_atom == ht_atom.A_HTML {
-		p.im = ht_const.IM_AFTER_AFTER_FRAMESET
+		p.im = InsertionMode.AfterAfterFrameset
 		return true
 	}
 
@@ -328,7 +329,7 @@ export fn after_after_body_im(var p &Parser) Bool {
 		return in_body_im(p)
 	}
 
-	p.im = ht_const.IM_IN_BODY
+	p.im = InsertionMode.InBody
 	return false
 }
 
