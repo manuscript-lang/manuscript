@@ -287,25 +287,27 @@ fn accepted_pending(native &NativeHandle, timeout &Duration?) PendingConnection!
 // a promise placed with `Placement.Spread` to serve connections on every core, as
 // `serve` does for HTTP. Closing it without adopting closes the socket.
 export opaque type PendingConnection {
-	// The socket handle, or -1 once adopted or closed.
-	raw Int
+	// The socket handle; null once adopted or closed.
+	raw Int?
 }
 
 // Closes the socket unless it was adopted. Safe to call repeatedly.
 fn move PendingConnection.close() Void! {
-	if self.raw >= 0 {
-		net_abi.msstd_net_pending_release(self.raw)
-		self.raw = -1
+	raw := self.raw
+
+	if raw != null {
+		net_abi.msstd_net_pending_release(raw)
+		self.raw = null
 	}
 }
 
 // Turns the pending connection into a `Connection` owned by the calling thread.
 // Adopting twice returns EBADF.
 fn var PendingConnection.adopt() Connection! {
-	if self.raw < 0 { return error(Error("closed", kind: "EBADF")) }
-
 	raw := self.raw
-	self.raw = -1
+	if raw == null { return error(Error("closed", kind: "EBADF")) }
+
+	self.raw = null
 	return ok(connection(net_abi.msstd_net_connection_adopt(raw)?))
 }
 

@@ -4,8 +4,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TAR_TYPE_DIR, TAR_TYPE_REG,
-	TYPE_X_HEADER, is_ascii, padding from "@std/internal/archive/tar.ms",
+	BLOCK, MAX_USTAR_SIZE, NAME_FIELD, PREFIX_FIELD, TarType, is_ascii,
+	padding from "@std/internal/archive/tar.ms",
 )
 
 CHECKSUM_START UInt := 148
@@ -245,13 +245,15 @@ fn pad_block(var out &BytesBuilder) Void {
 	}
 }
 
-fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool) Void {
+fn common_fields(
+	var blk &BytesBuilder, mode, size UInt, kind TarType, devices Bool
+) Void {
 	put_octal(blk, 100, 8, mode)
 	put_octal(blk, 108, 8, 0)
 	put_octal(blk, 116, 8, 0)
 	put_octal(blk, 124, 12, size)
 	put_octal(blk, 136, 12, 0)
-	blk.set(156, flag.to_uint8_wrapping())
+	blk.set(156, kind.flag().to_uint8_wrapping())
 
 	if devices {
 		put_octal(blk, 329, 8, 0)
@@ -272,7 +274,7 @@ fn common_fields(var blk &BytesBuilder, mode, size UInt, flag Int, devices Bool)
 fn raw_pax(var out &BytesBuilder, name, data &Bytes) Void {
 	var blk = make_zero_block()
 	put_string(blk, 0, NAME_FIELD, name)
-	common_fields(blk, 0, data.length(), TYPE_X_HEADER, false)
+	common_fields(blk, 0, data.length(), TarType.PaxHeader, false)
 	out.append_bytes(blk.build())
 	out.append_bytes(data)
 	pad_block(out)
@@ -322,8 +324,8 @@ export fn tar_write_entry(
 	var mode UInt = 384
 	if directory { mode = 448 }
 
-	flag := if directory { TAR_TYPE_DIR } else { TAR_TYPE_REG }
-	common_fields(blk, mode, size, flag, true)
+	kind := if directory { TarType.Dir } else { TarType.Regular }
+	common_fields(blk, mode, size, kind, true)
 	out.append_bytes(blk.build())
 	if not directory { out.append_bytes(data) }
 	pad_block(out)
