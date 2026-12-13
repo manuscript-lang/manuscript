@@ -197,7 +197,7 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
   MsTy owner = MS_TY_NONE;
   uint32_t index = 0;
   if (body_find_case(body, callee->u.sym, expected, &callee->pos, &owner, &index)) return case_target(body, callee, callee->u.sym, owner, target);
-  body_report_unknown_binding(body, callee->pos, callee->u.sym);
+  body_report_unknown_binding(body, callee->pos, callee->u.sym, true);
   return false;
 }
 

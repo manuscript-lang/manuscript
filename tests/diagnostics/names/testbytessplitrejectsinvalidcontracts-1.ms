@@ -9,5 +9,3 @@ fn wrong(data &Bytes) List[Bytes] {
 // expect-fix: 1:1-1:1 "import Bytes from \"@std/bytes.ms\"\n"
 // expect-error: MS2001 4:28 unknown type Bytes; add: import Bytes from "@std/bytes.ms"
 // expect-fix: 1:1-1:1 "import Bytes from \"@std/bytes.ms\"\n"
-// expect-error: MS2001 6:25 unknown binding Bytes; add: import Bytes from "@std/bytes.ms"
-// expect-fix: 1:1-1:1 "import Bytes from \"@std/bytes.ms\"\n"

@@ -465,9 +465,6 @@ void ms_mod_cache_begin(MsModCache *mc, MsCheckProgram *program, MsCache *store)
   for (size_t i = 0; i < program->diagnostics.len; i++) {
     if (program->diagnostics.ptr[i].module < program->user_modules) mc->eligible[program->diagnostics.ptr[i].module] = false;
   }
-  for (size_t i = 0; i < program->deferred.len; i++) {
-    if (program->deferred.ptr[i].module < program->user_modules) mc->eligible[program->deferred.ptr[i].module] = false;
-  }
   TyHashMemo memo = {.len = program->types.rows.len};
   memo.digests = ms_alloc((memo.len + 1) * sizeof *memo.digests);
   memo.state = ms_alloc_zeroed((memo.len + 1) * sizeof *memo.state);

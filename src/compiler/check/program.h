@@ -132,10 +132,7 @@ typedef MsCode MsCheckPhase;
 #define MS_CHECK_TYPE MS_CODE(3000, 0)
 static inline bool ms_check_is_resolution(MsCheckPhase code) { return code / 100000u == 2; }
 
-/* Where in the oracle's order a diagnostic is found: imports, then the declaration passes, then each body. The
- * whole-module passes that look into bodies (names, mutation, returns) are SIDE; the body walk is WALK, whose
- * order is the oracle's. */
-typedef enum MsCheckStage { MS_STAGE_DECLARATIONS, MS_STAGE_IMPORTS, MS_STAGE_SIDE, MS_STAGE_WALK, MS_STAGE_FINAL } MsCheckStage;
+typedef enum MsCheckStage { MS_STAGE_DECLARATIONS, MS_STAGE_IMPORTS, MS_STAGE_WALK, MS_STAGE_FINAL } MsCheckStage;
 
 typedef struct MsCheckDiag {
   uint32_t module;
@@ -144,9 +141,7 @@ typedef struct MsCheckDiag {
   MsString message; /* owned */
   bool has_end;     /* the diagnostic spans [pos, end) */
   MsPos end;
-  uint8_t stage;    /* an MsCheckStage: imports, then declarations (each in the order found), then bodies */
-  uint32_t anchor;  /* where the oracle's walk emits it among the body's diagnostics, when after its position; else 0 */
-  bool ends_decl;   /* found once the declaration's body was walked: listed after the rest of its declaration */
+  uint8_t stage;    /* an MsCheckStage */
   bool has_fix;     /* an edit that repairs the diagnostic: replace [fix_pos, fix_end) with `fix_text` */
   MsPos fix_pos, fix_end;
   MsString fix_text; /* owned; empty without a fix */
@@ -189,7 +184,6 @@ typedef struct MsCheckProgram {
   MsTypeRefRecordList type_refs; /* every written type of the user's modules, as resolved */
   MsPendingBoundList pending_bounds;
   MsCheckDiagList ownership; /* findings only the ownership pass reports, and only for a program that checked clean */
-  MsCheckDiagList deferred; /* side-pass findings the body walk releases when it reaches their place */
   MsPendingDefaultList pending_defaults;
   uint8_t stage;       /* the MsCheckStage the driver is in; stamps what is reported next */
   uint32_t serial; /* counter behind unique symbol ids */
@@ -206,8 +200,6 @@ typedef struct MsCheckProgram {
   MsScope prelude_types;  /* owned: prelude type name -> symbol id */
   MsScope prelude_values; /* owned: prelude value/operator name (`print`, `ok_or`, `..`) -> symbol id */
   MsNameIndex spare_names; /* owned: an all-zero name index for the next scope stack (ms_name_index_take) */
-  MsNameIndex case_names; /* owned: per name, 1 when an enum of the first `case_names_modules` modules has that case */
-  size_t case_names_modules;
   /* owned by ms_own_check while it runs, else NULL: answers the ownership check asks again and again (own.c). The
    * declarations are final by then and type rows never change, so an answer holds for the whole check. */
   struct MsOwnMemo *own_memo;
@@ -329,16 +321,6 @@ bool ms_check_is_prelude_module(const MsCheckProgram *program, uint32_t module);
 bool ms_check_is_prelude_declaration(MsSpan file, MsSpan name);
 /* Whether `symbol` is a prelude declaration, which every module sees under its own name. */
 bool ms_check_is_prelude_symbol(const MsCheckProgram *program, const MsSymbol *symbol);
-
-/* Moves the diagnostics from index `from` on aside until the body walk reaches the place they are about. */
-void ms_check_defer(MsCheckProgram *program, size_t from);
-
-/* Returns the deferred diagnostic of `module` at `offset` whose message starts with `prefix` to the list, in walk
- * order; false when there is none. */
-bool ms_check_release(MsCheckProgram *program, uint32_t module, uint32_t offset, MsSpan prefix);
-
-/* Returns whatever the walk did not reach, as the side pass found it. */
-void ms_check_release_rest(MsCheckProgram *program);
 
 void ms_check_bind_imports(MsCheckProgram *program, uint32_t module);
 bool ms_check_namespace_target(const MsCheckProgram *program, uint32_t module, MsName local, uint32_t *target);

@@ -84,7 +84,7 @@ static void report_change(Changes *pass, const MsExpr *place, const MsExpr *root
 }
 
 static bool refuses_change(const MsBinding *b, bool by_argument) {
-  return !b->mutable_ && !b->invalid &&
+  return !b->mutable_ &&
          (b->kind == MS_BK_PARAM || (b->kind == MS_BK_SELF && !by_argument) || b->kind == MS_BK_LOOP ||
           (b->kind == MS_BK_OTHER && b->origin == MS_BIND_LOCAL));
 }

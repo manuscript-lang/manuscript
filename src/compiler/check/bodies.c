@@ -60,10 +60,24 @@ MsLocal *body_declare(Body *body, MsName name, MsTy ty, MsRefKind kind, bool is_
   ty = ms_ty_unref(&body->program->types, ty); /* a name bound to a stored borrow reads the value behind it */
   ms_local_record_list_push(&body->program->bindings,
                             (MsLocalRecord){.module = body->module, .name = name, .ty = ty, .pos = pos});
-  MsLocal local = {.name = name, .ty = ty, .kind = kind, .is_var = is_var, .site = site};
+  MsLocal local = {.name = name, .ty = ty, .kind = kind, .is_var = is_var, .site = site, .decl = pos, .depth = body->depth};
   local.id = kind == MS_REF_LOCAL ? body->next_local++ : 0;
   body_push_local(body, local);
-  return ms_local_list_last(&body->locals);
+  MsLocal *placed = ms_local_list_last(&body->locals);
+  if (!body->quiet && body->const_depth == 0 && ms_check_is_user_module(body->program, body->module)) {
+    const MsSpan text = ms_names_span(body->program->names, name);
+    if (!ms_span_is_text(text, "_") && !ms_span_is_text(text, "self")) {
+      for (uint32_t at = placed->shadowed; at != 0; at = body->locals.ptr[at - 1].shadowed) {
+        if (!body->locals.ptr[at - 1].rejected && body->locals.ptr[at - 1].depth < body->depth) {
+          ms_check_reportf(body->program, body->module, pos, MS_CODE(3000, 4),
+                           "binding %S shadows an outer binding of the same name; rename one of them, or assign to the outer 'var'",
+                           text);
+          break;
+        }
+      }
+    }
+  }
+  return placed;
 }
 
 const MsLocal *body_find_any_local(const Body *body, MsName name) {
@@ -280,10 +294,31 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
                        "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'");
     }
   } else {
-    const MsLocal *local = body_find_local(body, stmt->u.assign.name);
+    const MsName name = stmt->u.assign.name;
+    const MsLocal *local = body_find_any_local(body, name);
     if (local != NULL) {
-      target = local->ty;
-      body_set_ref(body, stmt->id, body_local_ref(body, local));
+      if (!local->is_var && !body->quiet) {
+        MsVarFix fix = {0};
+        const bool has_fix = ms_var_fix(body->source, local->decl, &fix);
+        ms_check_reportf(body->program, body->module, stmt->pos, MS_CODE(3060, 0),
+                         "cannot assign immutable binding %N; declare it with 'var %N = ...' instead of '%N := ...'",
+                         name, name, name);
+        if (has_fix) ms_check_attach_fix(body->program, fix.pos, fix.end, fix.replacement);
+      }
+      if (!local->rejected) {
+        target = local->ty;
+        body_set_ref(body, stmt->id, body_local_ref(body, local));
+      }
+    } else if (!body->quiet) {
+      const MsSymbolId *id = ms_scope_get(&body->program->modules.ptr[body->module].scope, name);
+      if (id == NULL) id = ms_scope_get(&body->program->modules.ptr[body->module].imports, name);
+      if (id != NULL && *id != 0) {
+        ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                         "cannot assign to %s %N; assignment targets are 'var' bindings and type fields",
+                         ms_symbol_description(body->module, &body->program->symbols.ptr[*id]), name);
+      } else {
+        body_report_unknown_binding(body, stmt->pos, name, false);
+      }
     }
   }
   body_set_type(body, stmt->id, target);
@@ -307,7 +342,9 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
                        cond);
     }
     if (opt != MS_TY_NONE) body_report_if_unwrap(body, stmt);
+    body->depth++;
     bind_pattern_from(body, stmt->u.branch.binding, payload, stmt->u.branch.is_mutable, NULL);
+    body->depth--;
   }
   const size_t narrow = body_narrow_mark(body);
   const bool plain = stmt->u.branch.binding == NULL;
@@ -340,7 +377,9 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
     body_check_for_stream(body, stmt->pos, stream_result);
   }
   const size_t mark = body_scope_mark(body);
+  body->depth++;
   const MsLocal *local = body_declare(body, stmt->u.each.name, element, MS_REF_LOCAL, false, stmt->id, stmt->pos);
+  body->depth--;
   body_set_ref(body, stmt->id, body_local_ref(body, local));
   body_set_type(body, stmt->id, element);
   body_block(body, stmt->u.each.body);
@@ -356,6 +395,12 @@ static bool uninferred_call(const Body *body, const MsExpr *expr) {
     if (ms_ty_has_invalid(&body->program->types, call->type_args[i])) return true;
   }
   return false;
+}
+
+static bool result_is_unit(const MsTyTable *types, MsTy ty) {
+  if (ms_ty_is(types, ty, MS_BUILTIN_Void)) return true;
+  const MsTy ok = ms_ty_unwrap_result(types, ty);
+  return ok != MS_TY_NONE && ms_ty_is(types, ok, MS_BUILTIN_Void);
 }
 
 static void statement(Body *body, const MsStmt *stmt) {
@@ -380,6 +425,12 @@ static void statement(Body *body, const MsStmt *stmt) {
       if (settles && uninferred_call(body, body->returned_expr)) (void)body_expr(body, body->returned_expr, returned);
       body->returned_expr = body->returned == MS_TY_NONE || settles ? stmt->u.expr : body->returned_expr;
       body->returned = body->returned == MS_TY_NONE || settles ? returned : body->returned;
+    } else if (!body->quiet && body->result != MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, body->result) &&
+               !result_is_unit(&body->program->types, body->result)) {
+      const bool is_res = ms_ty_unwrap_result(&body->program->types, body->result) != MS_TY_NONE;
+      ms_check_reportf(body->program, body->module, stmt->pos, MS_CHECK_TYPE,
+                       "bare return requires Void or Void!; this function returns %T, so write %s", body->result,
+                       is_res ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
     }
     break;
   case MS_S_IF: stmt_if(body, stmt); break;
@@ -402,7 +453,9 @@ void body_statements(Body *body, MsStmts stmts) {
 
 void body_block(Body *body, MsStmts stmts) {
   const size_t mark = body_scope_mark(body), narrow = body_narrow_mark(body);
+  body->depth++;
   body_statements(body, stmts);
+  body->depth--;
   body_scope_reset(body, mark);
   body_narrow_reset(body, narrow);
 }
@@ -454,19 +507,22 @@ static const MsSymbol *symbol_of(Body *body, const MsDecl *decl) {
 
 static void function_decl(Body *body, const MsSymbol *symbol) {
   const MsFunc *func = &symbol->decl->u.fn;
-  const size_t mark = body->resolver.names.len;
+  const size_t mark = body->resolver.names.len, scope = body_scope_mark(body), narrow = body_narrow_mark(body);
   resolver_enter_symbol(&body->resolver, symbol);
   body->result = ms_ty_result(&body->program->types, symbol->ty);
   declare_params(body, func->params, symbol->ty, 0);
-  body_block(body, func->body);
+  body_statements(body, func->body);
+  body_scope_reset(body, scope);
+  body_narrow_reset(body, narrow);
   body->facts->local_counts[symbol->decl->id] = body->next_local;
+  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, func, symbol->decl->pos, body->result);
   resolver_leave(body, mark);
 }
 
 static void method_decl(Body *body, const MsMethod *method) {
   const MsMethodEntry *entry = ms_check_method_at(body->program, body->module, method->id);
   if (entry == NULL) return;
-  const size_t mark = body->resolver.names.len;
+  const size_t mark = body->resolver.names.len, scope = body_scope_mark(body), narrow = body_narrow_mark(body);
   for (size_t i = 0; i < entry->variables.len; i++) {
     ms_name_list_push(&body->resolver.names, ms_ty_row(&body->program->types, entry->variables.ptr[i])->name);
     ms_ty_list_push(&body->resolver.types, entry->variables.ptr[i]);
@@ -476,8 +532,11 @@ static void method_decl(Body *body, const MsMethod *method) {
   body->result = ms_ty_result(&body->program->types, entry->ty);
   (void)body_declare(body, intern_s(body, "self"), entry->receiver, MS_REF_PARAM, method->mutating, method->id, method->pos);
   declare_params(body, method->func.params, entry->ty, 1);
-  body_block(body, method->func.body);
+  body_statements(body, method->func.body);
+  body_scope_reset(body, scope);
+  body_narrow_reset(body, narrow);
   body->facts->local_counts[method->id] = body->next_local;
+  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, &method->func, method->pos, body->result);
   body->resolver.self = MS_TY_NONE;
   body->self_ty = MS_TY_NONE;
   resolver_leave(body, mark);
@@ -670,9 +729,6 @@ void ms_check_deferred_body(MsCheckProgram *program, uint32_t module, const MsDe
   resolver_init(&body.resolver, program, module);
   body.typed.len = 0;
   body.next_local = 0;
-  const size_t before_names = program->diagnostics.len;
-  ms_check_names_body(program, module, decl, method);
-  ms_check_defer(program, before_names);
   if (method != NULL) method_decl(&body, method);
   else declaration(&body, decl);
   body_scope_reset(&body, 0);

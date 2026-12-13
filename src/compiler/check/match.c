@@ -287,6 +287,7 @@ static MsTy contract_arm_type(Body *body, const MsArm *arm, MsTy scrutinee) {
 static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, ArmState *state) {
   check_arm(body, state, arm);
   const size_t mark = body_scope_mark(body);
+  body->depth++;
   uint32_t index = 0;
   const MsTyCase *kase = arm_case(body, arm->path, scrutinee, &index);
   if (kase != NULL) {
@@ -310,17 +311,20 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
   ArmScope kept = {.count = body->locals.len - mark,
                    .locals = MS_ARENA_NEW_ARRAY(&body->program->arena, MsLocal, body->locals.len - mark + 1)};
   for (size_t at = 0; at < kept.count; at++) kept.locals[at] = body->locals.ptr[mark + at];
+  body->depth--;
   body_scope_reset(body, mark);
   return kept;
 }
 
 static MsTy arm_value(Body *body, const MsArm *arm, const ArmScope *kept, MsTy expected, const ArmState *state) {
   const size_t mark = body_scope_mark(body);
+  body->depth++;
   for (size_t at = 0; at < kept->count; at++) body_push_local(body, kept->locals[at]);
   const bool settled = expected != MS_TY_NONE && !state->discarded && !body_has_foreign_variable(body, expected);
   const MsTy value = arm->value == NULL ? MS_TY_NONE
                      : settled ? body_expect(body, arm->value, expected, (Context){0})
                                : body_expr(body, arm->value, expected);
+  body->depth--;
   body_scope_reset(body, mark);
   return value;
 }
