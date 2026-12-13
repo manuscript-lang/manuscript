@@ -78,12 +78,6 @@ fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Framing {
 	return h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
 }
 
-// How the request body is framed.
-type H1Body {
-	kind Int
-	length UInt
-}
-
 // Where the request path and query are, or why the target is refused.
 type H1Target {
 	status Int
@@ -189,7 +183,7 @@ fn set_exchange_headers(
 
 // Sets the request body decoder of the exchange. Returns whether the body has nothing
 // left to read.
-fn set_exchange_body(var bx &ServeEx, slots Ptr[ServeSlots], head &H1Body) Bool {
+fn set_exchange_body(var bx &ServeEx, slots Ptr[ServeSlots], head &H1Framing) Bool {
 	if head.kind == H1_BODY_NONE {
 		bx.dec_mode = H1_BODY_NONE
 		bx.dec_state = H1_DEC_DONE
@@ -212,7 +206,7 @@ fn set_exchange_body(var bx &ServeEx, slots Ptr[ServeSlots], head &H1Body) Bool 
 // Sets up the exchange for a parsed request. Returns whether the request has no body
 // bytes left to read.
 fn start_exchange(
-	ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots], pres &H1ParseRawResult, head &H1Body,
+	ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots], pres &H1ParseRawResult, head &H1Framing,
 	target &H1Target
 ) Bool {
 	var bx = ex_ptr.read()
@@ -234,7 +228,7 @@ fn start_exchange(
 
 // Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
-	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Body, lim &H1Limits
+	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Framing, lim &H1Limits
 ) H1Framing {
 	if not pres.text { return bad_framing(false, 400, "invalid UTF-8 request") }
 
@@ -298,20 +292,19 @@ export fn try_h1_unread(
 
 	store_custom_method(slots, unread, pres)
 
-	body := H1Body(kind: framing.kind, length: framing.length)
 	has_te := framing.has_te
 	target := resolve_h1_target(unread, pres, ex_ptr)
 	if target.status != 0 {
 		return reject_h1_unread(ex_ptr, 0, target.status, target.reason)
 	}
 
-	late := late_h1_problem(rt_conn, pres, body, lim)
+	late := late_h1_problem(rt_conn, pres, framing, lim)
 	if late.status != 0 { return reject_h1_unread(ex_ptr, 0, late.status, late.reason) }
 
 	var hx = ex_ptr.read()
 	set_exchange_headers(hx, slots, head, target.host, has_te)
 
-	body_done := start_exchange(ex_ptr, slots, pres, body, target)
+	body_done := start_exchange(ex_ptr, slots, pres, framing, target)
 	var bx = ex_ptr.read()
 	bx.deadline_ns = req_deadline
 	return H1Try.Served(run_h1_handler(
