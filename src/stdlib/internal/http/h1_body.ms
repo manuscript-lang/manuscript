@@ -5,7 +5,6 @@ import (
 	head_first_line, head_line, header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
-	NO_POS from "@std/internal/runtime/errors.ms",
 	decimal_value, hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -365,19 +364,19 @@ fn frame_chunked(hold bv &Bytes, minor Int, values &List[Value]) H1Framing {
 }
 
 fn frame_length(hold bv &Bytes, values &List[Value]) H1Framing {
-	var parsed UInt = NO_POS
+	var parsed UInt? = null
 
 	for value in values {
 		val := decimal_value(bv, value.off, value.len)
-		if val == NO_POS { return bad_framing(false, 400, "invalid Content-Length") }
-		if parsed != NO_POS and parsed != val {
+		if val == null { return bad_framing(false, 400, "invalid Content-Length") }
+		if parsed != null and parsed != val {
 			return bad_framing(false, 400, "conflicting Content-Length")
 		}
 
 		parsed = val
 	}
 
-	return framed(H1_BODY_LENGTH, parsed, false)
+	return framed(H1_BODY_LENGTH, parsed or 0, false)
 }
 
 // How the body of the request whose head is `bv` is framed.

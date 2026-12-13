@@ -244,7 +244,9 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     return NULL;
   }
   c->loop_ready = true;
-  char *p = ms_cstr_from_span(ms_string_span(prog)), *d = has_cwd ? ms_cstr_from_span(ms_string_span(cwd)) : NULL;
+  MsStackCStr p_buf, d_buf;
+  const char *p = ms_stack_cstr_init(&p_buf, ms_string_span(prog));
+  const char *d = has_cwd ? ms_stack_cstr_init(&d_buf, ms_string_span(cwd)) : NULL;
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
   uv_stdio_container_t stdio[3];
   int theirs[3] = {-1, -1, -1};
@@ -287,8 +289,8 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
       parent[s] = -1;
     }
   }
-  ms_free(p);
-  ms_free(d);
+  ms_stack_cstr_free(&p_buf);
+  if (has_cwd) ms_stack_cstr_free(&d_buf);
   free_cvec(av);
   free_cvec(ev);
   if (err != 0) {
@@ -495,13 +497,15 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
   else if (args->len == 0)
     ms_fail_status(&fail, MS_STATUS_INVALID_INPUT);
   else {
-    char *p = ms_cstr_from_span(ms_string_span(prog)), **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
+    MsStackCStr p_buf;
+    const char *p = ms_stack_cstr_init(&p_buf, ms_string_span(prog));
+    char **av = cvec(args, NULL), **ev = cvec(env_pairs, NULL);
     const int rc = ms_sys_process_exec(p, av, ev);
     if (rc == UV_ENOTSUP)
       ms_fail_status(&fail, MS_STATUS_UNSUPPORTED);
     else
       start_fail(&fail, rc, "exec ", p);
-    ms_free(p);
+    ms_stack_cstr_free(&p_buf);
     free_cvec(av);
     free_cvec(ev);
   }

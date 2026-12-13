@@ -41,8 +41,7 @@ fn is_name_byte(b Int) Bool {
 
 fn parse_group_number(name &Bytes) UInt? {
 	at UInt := if not name.is_empty() and name[0] == b'+' { 1 } else { 0 }
-	value := decimal_value(name, at, name.length() - at)
-	return if value == NO_POS { null } else { value }
+	return decimal_value(name, at, name.length() - at)
 }
 
 // The capture state a template expands against; `group_count` is 0 when the

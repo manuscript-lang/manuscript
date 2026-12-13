@@ -29,7 +29,7 @@ import (
 	new_serve_ex, serve_addr_to_int, serve_deadline_after, serve_token_free,
 	serve_token_post, swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	NO_POS, signed from "@std/internal/runtime/errors.ms",
+	signed from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -111,7 +111,13 @@ fn var H2Head.pseudo(kind Int, hold vb &Bytes) Void {
 // Checks a `content-length` field against the others and the body limit.
 fn var H2Head.content_length(hold vb &Bytes, max_body Int) Void {
 	n := decimal_value(vb, 0, vb.length())
-	cv := if n == NO_POS { -1 } else { signed(n) }
+
+	if n == null {
+		self.fail(400, "invalid Content-Length")
+		return
+	}
+
+	cv := signed(n)
 
 	if cv < 0 {
 		self.fail(400, "invalid Content-Length")
