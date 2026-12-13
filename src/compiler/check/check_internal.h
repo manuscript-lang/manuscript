@@ -21,6 +21,13 @@
 
 MsTy ms_ty_function(MsTyTable *table, MsNames *names, const MsTyParam *params, uint32_t param_count, MsTy result, bool result_ref);
 
+static inline MsSpan ms_check_span(const MsCheckProgram *p, MsName n) { return ms_names_span(p->names, n); }
+static inline bool ms_check_name_is(const MsCheckProgram *p, MsName n, const char *lit) { return ms_span_is_text(ms_names_span(p->names, n), lit); }
+static inline MsName ms_check_intern(MsCheckProgram *p, const char *lit) { return ms_names_intern(p->names, ms_span_of_text(lit)); }
+static inline MsPos ms_pos_advance(MsPos pos, size_t bytes) {
+  return (MsPos){pos.offset + (uint32_t)bytes, pos.line, pos.column + (uint32_t)bytes};
+}
+
 static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint64_t key) {
   size_t low = 0, high = keys->len;
   while (low < high) {
@@ -229,8 +236,17 @@ MsTy body_subscript(Body *body, const MsExpr *index);
 bool body_redundant_or(Body *body, const MsExpr *expr);
 
 /* ---- externs.c ---- */
+#define body_reportf(b, pos, code, ...) ms_check_reportf((b)->program, (b)->module, (pos), (code), __VA_ARGS__)
+static inline MsTy body_quiet_expr(Body *body, const MsExpr *expr, MsTy expected) {
+  const bool saved = body->quiet; body->quiet = true;
+  const MsTy ty = body_expr(body, expr, expected);
+  body->quiet = saved; return ty;
+}
 static inline bool body_is_raw_ptr(const MsTyTable *types, MsTy ty) {
   return (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr)) && ms_ty_arg_count(types, ty) == 1;
+}
+static inline bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem) {
+  return ms_ty_array(&body->program->types, ty, len, elem);
 }
 void body_check_extern(Body *body, const MsDecl *decl, MsTy fn_ty);
 void body_extend_variadic(Body *body, const MsExpr *call, Target *target);
@@ -245,7 +261,6 @@ void body_check_c_construct(Body *body, MsPos pos, MsTy ty);
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty);
 bool body_is_c_struct(const Body *body, MsTy ty);
 void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol);
-bool body_c_array_info(const Body *body, MsTy ty, uint32_t *len, MsTy *elem);
 bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
