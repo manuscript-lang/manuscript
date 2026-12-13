@@ -6,10 +6,11 @@ import (
 
 	fs_canonicalize from "@std/internal/fs/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs/ops.ms",
-	FS_MAX_DEPTH, bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
-	bytes_join, bytes_to_slashes, bytes_within_path, clean_elements, compare_bytes,
-	fs_absolute_bytes, fs_relative_bytes, lossy_utf8, parse_prefix,
+	FS_MAX_DEPTH, compare_bytes, fs_absolute_bytes, lossy_utf8,
 	wrap_fs_error from "@std/internal/fs/path.ms",
+	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
+	bytes_relative, bytes_to_slashes, bytes_within_path, clean_elements,
+	parse_prefix from "@std/internal/path/core.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
 	NO_POS, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
@@ -106,9 +107,9 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 	var base = root.clone()
 	var scan_from UInt = 0
 
-	if bytes_is_absolute(pat_bytes) {
+	if bytes_is_absolute(windows, pat_bytes) {
 		p := parse_prefix(pat_bytes, windows)
-		base = clean_elements(pat_bytes.view(0, p.body).clone(), 0)
+		base = clean_elements(windows, pat_bytes.view(0, p.body).clone(), 0)
 		scan_from = p.body
 	}
 
@@ -119,9 +120,9 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 		if has_glob_character(part) { break }
 
 		if part == ".." {
-			base = bytes_dirname(base)
+			base = bytes_dirname(path_host_windows(), base)
 		} else {
-			base = bytes_join(base, part.view_bytes().clone())
+			base = bytes_join(path_host_windows(), base, part.view_bytes().clone())
 		}
 	}
 
@@ -130,7 +131,7 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 
 fn collect_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 	var starts = [root.clone()]
-	norm_root := bytes_clean(root)
+	norm_root := bytes_clean(path_host_windows(), root)
 
 	for pat in patterns {
 		base := pattern_base(root, pat)
@@ -143,8 +144,8 @@ fn collect_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 			}
 		}
 
-		if bytes_clean(base) != norm_root {
-			starts.append(bytes_dirname(base))
+		if bytes_clean(path_host_windows(), base) != norm_root {
+			starts.append(bytes_dirname(path_host_windows(), base))
 		}
 	}
 
@@ -175,7 +176,7 @@ fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 		var inside = false
 
 		for prev in selected {
-			if bytes_within_path(prev, s) {
+			if bytes_within_path(path_host_windows(), prev, s) {
 				inside = true
 				break
 			}
@@ -207,8 +208,8 @@ fn glob_entry(path &Bytes, rel String, info &FileInfo) PathEntry {
 	return PathEntry(
 		path: rel,
 		entry: DirectoryEntry(
-			name: lossy_utf8(bytes_basename(path)), directory: info.is_directory(),
-			symlink: info.is_symlink()
+			name: lossy_utf8(bytes_basename(path_host_windows(), path)),
+			directory: info.is_directory(), symlink: info.is_symlink()
 		),
 	)
 }
@@ -250,7 +251,7 @@ fn var GlobWalk.walk_children(
 	children := fs_scandir_names(path)?
 
 	for child in children {
-		child_path := bytes_join(path, child)
+		child_path := bytes_join(path_host_windows(), path, child)
 		self.visit_path(child_path, depth + 1, exclude)?
 	}
 }
@@ -284,8 +285,8 @@ fn var GlobWalk.record_path(
 	info &FileInfo,
 	exclude &(fn(&PathEntry) Bool)?,
 ) Bool! {
-	rel := lossy_utf8(fs_relative_bytes(self.root, path))
-	abs := lossy_utf8(bytes_to_slashes(path))
+	rel := lossy_utf8(bytes_relative(path_host_windows(), self.root, path))
+	abs := lossy_utf8(bytes_to_slashes(path_host_windows(), path))
 	names_dir := names_directory(path, info)
 	by_pattern := any_hit(self.excluded, rel, abs, names_dir, false)?
 	is_selected := (

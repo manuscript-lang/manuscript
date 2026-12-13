@@ -15,11 +15,12 @@ print(config.dirname().text)
 import (
 	Bytes from "@std/bytes.ms",
 
+	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
+	bytes_relative, parse_prefix, same_element from "@std/internal/path/core.ms",
 	CompiledGlob, compile_glob_raw, match_glob_raw from "@std/internal/path/glob.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	basename_in, basename_without_in, dirname_in, extension_of_base, is_absolute_in,
-	join_in, namespaced_in, native, normalize_in, relative_in, resolve_in, root_of,
-	slash, text_of, trim_end_slashes, trim_slash_end from "@std/internal/path/lex.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 // A lexical path: its text and the rules that read it, POSIX or Windows. Build one with
@@ -39,79 +40,114 @@ fn hold Path.path_text() &String {
 	return self.text
 }
 
-// Returns the last component after ignoring trailing separators.
+// Returns the last component after ignoring trailing separators. A path with no
+// component, such as a root, returns itself; an empty path returns `.`.
 fn Path.basename() String {
-	return basename_in(self.windows, self.text)
+	return text_of(bytes_basename(self.windows, self.text.view_bytes()))
 }
 
 // Returns the root prefix: `/` for POSIX, and a drive, UNC or slash root for Windows;
 // empty text for a relative path.
 fn Path.root() String {
-	return split_path(self.windows, self.text).root()
+	span := parse_prefix(self.text.view_bytes(), self.windows)
+	return self.text.view(0, span.body).clone()
 }
 
 // Returns the final component without its extension.
 fn Path.stem() String {
-	return split_path(self.windows, self.text).stem()
+	name := self.name()
+	dot := dot_at(name)
+	if dot == null { return name }
+
+	return name.view(0, dot).clone()
 }
 
 // Replaces the final extension, or adds one when absent.
 fn Path.with_extension(extension &String) Path {
-	split := split_path(self.windows, self.text)
-	if split.stem().is_empty() { return Path(self.text.clone(), self.windows) }
+	name := self.name()
+	if name.is_empty() or name == ".." { return Path(self.text.clone(), self.windows) }
 
 	dot := if extension.is_empty() or extension.starts_with(".") { "" } else { "." }
-	text := f"{split.directory_with_separator(self.windows)}{split.stem()}{dot}{extension}"
-	return Path(text, self.windows)
+	stem := self.stem()
+	parent := bytes_dirname(self.windows, self.text.view_bytes())
+	joined := bytes_join(self.windows, parent, f"{stem}{dot}{extension}".view_bytes())
+	return Path(native(self.windows, text_of(joined)), self.windows)
 }
 
 // Returns the basename with `suffix` removed when it matches exactly. It is not an
 // extension stripper: a suffix equal to the whole basename is not removed.
 fn Path.basename_without(suffix &String) String {
-	return basename_without_in(self.windows, self.text, suffix)
+	name := self.name()
+	if suffix.is_empty() or suffix == name { return name }
+
+	stripped := name.cut_suffix(suffix)
+	if stripped == null { return name }
+
+	return stripped.clone()
 }
 
 // Returns the directory component.
 fn Path.dirname() Path {
-	return Path(dirname_in(self.windows, self.text), self.windows)
+	return self.rebuilt(bytes_dirname(self.windows, self.text.view_bytes()))
 }
 
 // Returns the final dot extension, or empty text for extensionless names and simple
 // dotfiles.
 fn Path.extension() String {
-	return extension_in(self.windows, self.text)
+	name := self.name()
+	dot := dot_at(name)
+	if dot == null { return "" }
+
+	return name.view(dot, name.length()).clone()
 }
 
-// Tests absolute-root syntax; a Windows drive-relative spelling is not absolute.
+// Tests absolute-root syntax: a Windows path needs a drive or UNC prefix, so `\dir` and
+// `C:dir` are not absolute.
 fn Path.is_absolute() Bool {
-	return is_absolute_in(self.windows, self.text)
+	return bytes_is_absolute(self.windows, self.text.view_bytes())
 }
 
-// Appends `parts` and normalizes separators and dot segments; empty parts are skipped.
+// Appends `parts` in order and cleans the result. A part that is absolute replaces
+// everything before it; empty parts are skipped.
 fn Path.join(parts &List[String]) Path {
-	var all = [self.text.clone()]
-	all.extend(parts.clone())
-	return Path(join_in(self.windows, all), self.windows)
+	var joined = self.text.view_bytes().clone()
+	for part in parts { joined = bytes_join(self.windows, joined, part.view_bytes()) }
+	return self.rebuilt(bytes_clean(self.windows, joined))
 }
 
-// Cleans repeated separators and dot segments lexically; it does not resolve symlinks.
+// Cleans repeated separators and dot segments lexically, and drops a trailing
+// separator; it does not resolve symlinks.
 fn Path.normalize() Path {
-	return Path(normalize_in(self.windows, self.text), self.windows)
+	return self.rebuilt(bytes_clean(self.windows, self.text.view_bytes()))
 }
 
 // Computes the lexical relative path from this path to `target`, both absolute. Paths
-// with different roots, such as Windows drives, return `target` normalized. A relative
+// with different roots, such as Windows drives, return `target` cleaned. A relative
 // path or a NUL byte returns EINVAL.
 fn Path.relative(target &Path) Path! {
-	text := relative_in(self.windows, self.text, target.text)?
-	return ok(Path(text, self.windows))
+	if not self.is_absolute() or not target.is_absolute() {
+		return error(invalid_input())
+	}
+	if has_nul(self.text) or has_nul(target.text) { return error(invalid_input()) }
+
+	base := bytes_clean(self.windows, self.text.view_bytes())
+	goal := bytes_clean(self.windows, target.text.view_bytes())
+	base_root := base.view(0, parse_prefix(base, self.windows).length)
+	goal_root := goal.view(0, parse_prefix(goal, self.windows).length)
+	if not same_element(self.windows, base_root, goal_root) {
+		return ok(self.rebuilt(goal))
+	}
+
+	return ok(self.rebuilt(bytes_relative(self.windows, base, goal)))
 }
 
 // Resolves `parts` against this absolute path, without consulting the process working
 // directory. A relative path or a NUL byte returns EINVAL.
 fn Path.resolve(parts &List[String]) Path! {
-	text := resolve_in(self.windows, self.text, parts)?
-	return ok(Path(text, self.windows))
+	if not self.is_absolute() or has_nul(self.text) { return error(invalid_input()) }
+	if parts.any(part => has_nul(part)) { return error(invalid_input()) }
+
+	return ok(self.join(parts))
 }
 
 // Returns slash for POSIX or backslash for Windows path components.
@@ -127,7 +163,19 @@ fn Path.delimiter() String {
 // Returns a Windows namespaced absolute path when applicable; POSIX paths are
 // unchanged.
 fn Path.to_namespaced_path() Path {
-	return Path(namespaced_in(self.windows, self.text), self.windows)
+	if not self.windows or not self.is_absolute() {
+		return Path(self.text.clone(), true)
+	}
+	if self.text.starts_with("\\\\?\\") or self.text.starts_with("\\\\.\\") {
+		return Path(self.text.clone(), true)
+	}
+
+	cleaned := self.normalize().text
+	if cleaned.starts_with("\\\\") {
+		return Path(f"\\\\?\\UNC\\{cleaned.view(2, cleaned.length())}", true)
+	}
+
+	return Path(f"\\\\?\\{cleaned}", true)
 }
 
 // Tests this lexical path against the supported glob syntax; malformed patterns return
@@ -142,102 +190,38 @@ fn Path.compile_glob(pattern &String) Glob! {
 	return ok(Glob(compiled: compile_glob_raw(self.windows, pattern)?))
 }
 
-// Where the base lies in the text: bytes [start, end), with the directory ending at
-// `directory_end`.
-type BaseSpan {
-	start, end, directory_end UInt
+// The final component, empty for a path that has none (a root or no elements).
+fn Path.name() String {
+	bytes := self.text.view_bytes()
+	clean := bytes_clean(self.windows, bytes)
+	if clean == bytes_dirname(self.windows, bytes) { return "" }
+
+	return text_of(bytes_basename(self.windows, bytes))
 }
 
-fn locate_base(windows Bool, data &Bytes, root_len UInt) BaseSpan {
-	end := trim_slash_end(data, data.length())
-	root_core := trim_slash_end(data, root_len)
-	if end <= root_core { return BaseSpan(start: 0, end: 0, directory_end: root_len) }
-
-	var at = end
-	while at > 0 and data[at - 1] != b'/' { at -= 1 }
-
-	var start UInt = 0
-	var directory_end UInt = 0
-
-	if at > 0 {
-		start = at
-		directory_end = at - 1
-	} else if windows and root_len == 2 {
-		start = 2
-		directory_end = root_len
-	}
-
-	if directory_end < root_len { directory_end = root_len }
-	return BaseSpan(start: start, end: end, directory_end: directory_end)
+// The path of `raw` under this path's rules, with the dialect's separators.
+fn Path.rebuilt(raw &Bytes) Path {
+	return Path(native(self.windows, text_of(raw)), self.windows)
 }
 
-// The extension starts at the last dot of the base, unless that dot is the base's first
-// byte or the base is `..`; with none it is empty, starting at the base's end.
-fn extension_start(data &Bytes, base_start, base_end UInt) UInt {
-	// `dot_end` is one past the last dot of the base, or `base_start` without one.
-	var dot_end = base_end
-	while dot_end > base_start and data[dot_end - 1] != b'.' { dot_end -= 1 }
+// Where the extension dot sits in `name`: its last dot, unless that is the first byte
+// or the name is `..`.
+fn dot_at(name &String) UInt? {
+	dot := name.last_index_of(".")
+	if dot == null or dot == 0 or name == ".." { return null }
 
-	is_parent := (
-		base_end - base_start == 2 and dot_end == base_start + 2
-		and data[base_start] == b'.'
-	)
-	if dot_end <= base_start + 1 or is_parent { return base_end }
-
-	return dot_end - 1
+	return dot
 }
 
-// Where the parts of a path lie, by byte position in its original spelling.
-type Split {
-	source String
-	root_len, base_start, base_end, directory_end, dot UInt
+// Bytes taken from a `Path` are valid UTF-8 split at ASCII separators.
+fn text_of(data &Bytes) String {
+	return data.decode_utf8() or ""
 }
 
-fn Split.root() String {
-	return text_of(self.source.view_bytes(), 0, self.root_len)
-}
-
-fn Split.stem() String {
-	return text_of(self.source.view_bytes(), self.base_start, self.dot)
-}
-
-fn Split.extension() String {
-	return text_of(self.source.view_bytes(), self.dot, self.base_end)
-}
-
-// The directory part, followed by the dialect's separator unless it is only the root or
-// empty.
-fn Split.directory_with_separator(windows Bool) String {
-	directory := text_of(self.source.view_bytes(), 0, self.directory_end)
-	if directory.is_empty() or self.directory_end == self.root_len { return directory }
-
-	return f"{directory}{native(windows, "/")}"
-}
-
-// Splits by byte positions, so every part is one view of `original`; backslashes are
-// read as slashes on Windows (the same positions).
-fn split_path(windows Bool, original &String) Split {
-	text := slash(windows, original)
-	root_len := root_of(windows, text).length()
-	data := text.view_bytes()
-	base := locate_base(windows, data, root_len)
-	dot := extension_start(data, base.start, base.end)
-	return Split(
-		original.clone(), root_len, base.start, base.end, base.directory_end, dot
-	)
-}
-
-fn extension_in(windows Bool, text &String) String {
-	if windows { return split_path(true, text).extension() }
-
-	trimmed := trim_end_slashes(text)
-	slash_at := trimmed.last_index_of("/")
-	base := if slash_at == null {
-		trimmed
-	} else {
-		trimmed.view((slash_at or 0) + 1, trimmed.length()).clone()
-	}
-	return extension_of_base(base)
+// The text with `/` written as the dialect's separator.
+fn native(windows Bool, text &String) String {
+	if windows { return text.replace("/", "\\") }
+	return text.clone()
 }
 
 fn glob_in(windows Bool, path, pattern &String) Bool! {
