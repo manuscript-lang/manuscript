@@ -8,7 +8,7 @@ import (
 	SC_ESCAPED_DASH, SC_ESCAPED_DASH_DASH, SC_ESCAPED_END_TAG_OPEN,
 	SC_ESCAPED_LESS_THAN, SC_ESCAPE_START, SC_ESCAPE_START_DASH, SC_LESS_THAN,
 	T_COMMENT, T_DOCTYPE, T_TEXT, is_space from "@std/internal/html/text.ms",
-	ascii_letter from "@std/internal/text/ascii.ms",
+	ascii_letter, byte_at from "@std/internal/text/ascii.ms",
 )
 
 export fn read_byte(var p &Parser) Int {
@@ -151,9 +151,9 @@ fn read_comment(var p &Parser) Void {
 // How many trailing bytes of an unterminated comment body (`-`, `--` or `--!`) are not
 // data.
 fn abrupt_trailer_len(p &Parser, body UInt) UInt {
-	last := byte_at(p, p.raw_end - 1)
-	prior := byte_at(p, p.raw_end - 2)
-	before := byte_at(p, p.raw_end - 3)
+	last := byte_at(p.src, p.raw_end - 1)
+	prior := byte_at(p.src, p.raw_end - 2)
+	before := byte_at(p.src, p.raw_end - 3)
 	if body >= 3 and before == 45 and prior == 45 and last == 33 { return 3 }
 	if body >= 2 and prior == 45 and last == 45 { return 2 }
 	if body >= 1 and last == 45 { return 1 }
@@ -170,11 +170,6 @@ fn abrupt_comment_data_end(p &Parser) UInt {
 	if length < 4 { return p.raw_end }
 
 	return p.raw_end - abrupt_trailer_len(p, length - 4)
-}
-
-export fn byte_at(p &Parser, pos UInt) Int {
-	if pos >= p.size { return -1 }
-	return p.src.get(pos).to_int()
 }
 
 export fn read_until_close_angle(var p &Parser) Void {

@@ -11,7 +11,7 @@ import (
 	unicode_valid from "@std/internal/json/lex.ms",
 	JSON_DEPTH_CEILING, KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
 	KIND_STRING from "@std/internal/json/shape.ms",
-	ascii_digit, first_escape_candidate, hex4,
+	ascii_digit, byte_at, first_escape_candidate, hex4,
 	hex_lower_char from "@std/internal/text/ascii.ms",
 	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
@@ -170,11 +170,6 @@ fn doc_close(var d &JsonDoc, arr Bool) Int {
 	return close_object(d, fr)
 }
 
-fn byte_at(raw &Bytes, sc &Scanner) Int {
-	if sc.pos >= sc.n { return -1 }
-	return raw.get(sc.pos).to_int()
-}
-
 fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
 	skip_space(raw, sc)
 	if sc.pos >= sc.n or raw.get(sc.pos) != b'"' {
@@ -210,7 +205,7 @@ fn scan_open(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc, c Int) I
 
 	closer := if arr { 93 } else { 125 }
 
-	if byte_at(raw, sc) == closer {
+	if byte_at(raw, sc.pos) == closer {
 		sc.pos += 1
 		return doc_close(d, arr)
 	}
