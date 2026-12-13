@@ -167,19 +167,6 @@ fn Signal.cancelled() Bool {
 	return msrt_cancel_fired(self.id)
 }
 
-fn nanos(limit &Duration?) Int {
-	own := limit
-
-	if own != null {
-		total := own.nanos
-		if total < 0 { return 0 }
-
-		return total
-	}
-
-	return -1
-}
-
 // How `msrt_promise_wait` ended: the result is ready, the operation failed with its own
 // error, the wait timed out or was cancelled, the result was already taken, or a fault
 // inside the promise.
@@ -218,9 +205,8 @@ fn outcome(id Int, how WaitOutcome) Error {
 }
 
 fn limit(id Int, options &PromiseOptions) Void {
-	if options.timeout != null {
-		msrt_promise_limit(id, nanos(options.timeout))
-	}
+	timeout := options.timeout
+	if timeout != null { msrt_promise_limit(id, timeout.nanos.max(0)) }
 
 	signal := options.cancel
 	if signal != null {
