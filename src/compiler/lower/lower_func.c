@@ -330,9 +330,12 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const MsName id = ms_names_intern(&cx->instance_keys, ms_strbuild_span(&key));
   ms_strbuild_free(&key);
   if (id < cx->instances.len) return cx->instances.ptr[id].func;
+  /* Reserve slot `id` before `reserve()` lowers parameter/return types, which may re-enter `lower_instance`
+   * (for example, to lower a record's `drop` or `clone` hook) and push higher-indexed entries first. */
+  lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, MIR_NONE, true});
   const uint32_t func = reserve(cx, target, concrete, nargs);
   const bool imported = is_unit_function(cx, target, nargs) && target->module != cx->only_module;
-  lower_instance_list_push(&cx->instances, (LowerInstance){*target, concrete, nargs, func, imported});
+  cx->instances.ptr[id] = (LowerInstance){*target, concrete, nargs, func, imported};
   return func;
 }
 

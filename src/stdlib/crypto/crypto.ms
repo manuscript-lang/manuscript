@@ -11,14 +11,16 @@ For non-cryptographic hashes and CRCs see `@std/data/checksum.ms`, and for BLAKE
 */
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
 	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_equal, ms_crypto_hasher_finish,
-	ms_crypto_hasher_new, ms_crypto_hasher_update, ms_crypto_hkdf, ms_crypto_hmac,
-	ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign,
-	ms_ed25519_verify, ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt,
-	ms_rsa_encrypt, ms_rsa_generate from "@std/internal/abi/crypto.ms",
+	ms_crypto_hasher_free, ms_crypto_hasher_new, ms_crypto_hasher_update,
+	ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh,
+	ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify, ms_pk_public_der, ms_pk_sign,
+	ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
+	ms_rsa_generate from "@std/internal/abi/crypto.ms",
 	AES_CBC, AES_CTR, CryptoHasher as NativeHasher, PK_ECDSA, PK_RSA_PKCS1,
 	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	alg_index, crypto_digest, curve_index from "@std/internal/crypto/crypto.ms",
@@ -27,7 +29,11 @@ import (
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {
-	native NativeHasher
+	native Ptr[NativeHasher]?
+}
+
+fn move DigestHasher.drop() Void {
+	ms_crypto_hasher_free(self.native)
 }
 
 fn move DigestHasher.close() Void! {

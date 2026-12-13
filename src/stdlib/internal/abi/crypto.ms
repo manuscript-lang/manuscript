@@ -16,25 +16,25 @@ export extern fn ms_zlib_crc32(crc UInt32, data Bytes) UInt32
 
 export extern fn ms_zlib_adler32(adler UInt32, data Bytes) UInt32
 
-export extern fn ms_zlib_encoder_inactive() NativeEncoder
-
-export extern fn ms_zlib_encoder_new(format, level Int) NativeEncoder!
+export extern fn ms_zlib_encoder_new(format, level Int) Ptr[NativeEncoder]!
 
 export extern fn ms_zlib_encode(
-	enc NativeEncoder, data Bytes, flush, max_bytes Int, var out &Bytes
+	enc Ptr[NativeEncoder]?, data Bytes, flush, max_bytes Int, var out &Bytes
 ) Void!
 
-export extern fn ms_zlib_encoder_close(enc NativeEncoder) Void
+export extern fn ms_zlib_encoder_close(enc Ptr[NativeEncoder]?) Void
 
-export extern fn ms_zlib_decoder_inactive() NativeDecoder
+export extern fn ms_zlib_encoder_free(enc Ptr[NativeEncoder]?) Void
 
-export extern fn ms_zlib_decoder_new(format, max_bytes Int) NativeDecoder!
+export extern fn ms_zlib_decoder_new(format, max_bytes Int) Ptr[NativeDecoder]!
 
 export extern fn ms_zlib_decode(
-	dec NativeDecoder, data Bytes, eof Bool, var out &Bytes
+	dec Ptr[NativeDecoder]?, data Bytes, eof Bool, var out &Bytes
 ) Void!
 
-export extern fn ms_zlib_decoder_close(dec NativeDecoder) Void
+export extern fn ms_zlib_decoder_close(dec Ptr[NativeDecoder]?) Void
+
+export extern fn ms_zlib_decoder_free(dec Ptr[NativeDecoder]?) Void
 
 export extern fn BN_new() Ptr[Bignum]?
 
@@ -128,11 +128,13 @@ export extern fn ms_crypto_hkdf(alg Int, secret, salt, info Bytes, length Int) B
 
 export extern fn ms_crypto_equal(left, right Bytes) Bool
 
-export extern fn ms_crypto_hasher_new(alg Int, key Bytes, hmac Bool) NativeHasher
+export extern fn ms_crypto_hasher_new(alg Int, key Bytes, hmac Bool) Ptr[NativeHasher]?
 
-export extern fn ms_crypto_hasher_update(hasher NativeHasher, data Bytes) Void
+export extern fn ms_crypto_hasher_update(hasher Ptr[NativeHasher]?, data Bytes) Void
 
-export extern fn ms_crypto_hasher_finish(hasher NativeHasher) Bytes
+export extern fn ms_crypto_hasher_finish(hasher Ptr[NativeHasher]?) Bytes
+
+export extern fn ms_crypto_hasher_free(hasher Ptr[NativeHasher]?) Void
 
 // The stamp `millis * 4096 + sequence` of the next version-7 UUID made at `millis`,
 // strictly greater than every earlier one. A new millisecond starts the sequence at
