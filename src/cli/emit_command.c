@@ -7,24 +7,35 @@
 
 #include "base/cstr.h"
 #include "base/file.h"
+#include "compiler/hir/hir.h"
 #include "tooling/checked_input.h"
 #include "cli/invocation.h"
 #include "driver/pipeline.h"
 
 enum { STATUS_FAILED = 1 };
 
-static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation, bool ir, bool optimize, bool tests,
-                        bool faults, MsSpan only) {
+static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation, bool ir, bool hir_mode, bool optimize,
+                        bool tests, bool faults, MsSpan only) {
   MsStrBuild out = ms_strbuild_new();
   MsStrBuild why = ms_strbuild_new();
-  /* With --opt the options are a Release build's, so the IR shown is what `opt` receives. */
-  const MsLinkRequest release = {.build_type = MS_BUILD_RELEASE, .tests = tests};
-  BackendOptions options = optimize ? ms_pipeline_backend_options(&release)
-                                    : (BackendOptions){.tests = tests};
-  options.verify = true; /* `ms build --emit mir` shows what the passes make, so it checks each step */
-  const bool ok = faults ? ms_backend_faults(&checked->program, checked->entry, tests, only, &out, &why)
-                  : ir ? ms_backend_ir(&checked->program, checked->entry, &options, &out, &why)
-                     : ms_backend_mir(&checked->program, checked->entry, optimize, tests, &out, &why);
+  bool ok = false;
+  if (hir_mode) {
+    HirProgram *hir = ms_hir_attach(&checked->program);
+    ok = hir != NULL && ms_hir_verify_program(hir, &why);
+    if (ok) {
+      for (size_t i = 0; i < hir->funcs.len; i++) {
+        ms_hir_print_func(&hir->funcs.ptr[i], checked->program.names, &out);
+      }
+    }
+  } else {
+    /* With --opt the options are a Release build's, so the IR shown is what `opt` receives. */
+    const MsLinkRequest release = {.build_type = MS_BUILD_RELEASE, .tests = tests};
+    BackendOptions options = optimize ? ms_pipeline_backend_options(&release) : (BackendOptions){.tests = tests};
+    options.verify = true; /* `ms build --emit mir` shows what the passes make, so it checks each step */
+    ok = faults ? ms_backend_faults(&checked->program, checked->entry, tests, only, &out, &why)
+         : ir   ? ms_backend_ir(&checked->program, checked->entry, &options, &out, &why)
+                : ms_backend_mir(&checked->program, checked->entry, optimize, tests, &out, &why);
+  }
   int status = STATUS_FAILED;
   if (ok) {
     status = ms_cli_write_output(invocation->output, ms_strbuild_span(&out));
@@ -39,6 +50,7 @@ static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation,
 
 int ms_emit_command(int argc, char **argv) {
   bool ir = false;
+  bool hir_mode = false;
   bool optimize = false;
   bool tests = false;
   bool faults = false;
@@ -47,6 +59,8 @@ int ms_emit_command(int argc, char **argv) {
   for (int index = 0; index < argc; index++) {
     if (ms_cstr_equal(argv[index], "--ir")) {
       ir = true;
+    } else if (ms_cstr_equal(argv[index], "--hir")) {
+      hir_mode = true;
     } else if (ms_cstr_equal(argv[index], "--tests")) {
       tests = true;
     } else if (ms_cstr_equal(argv[index], "--faults")) {
@@ -69,7 +83,7 @@ int ms_emit_command(int argc, char **argv) {
   if (status == 0) {
     MsCheckedInput checked = {0};
     if (ms_checked_input_load(&arena, &checked, invocation.filename, tests ? MS_INPUT_TESTS : MS_INPUT_PROGRAM)) {
-      status = emit_program(&checked, &invocation, ir, optimize, tests, faults, only);
+      status = emit_program(&checked, &invocation, ir, hir_mode, optimize, tests, faults, only);
     } else {
       status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
     }

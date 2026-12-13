@@ -195,8 +195,28 @@ bool ms_hir_verify_program(const HirProgram *hir, MsStrBuild *err);
 /* Formats a human-readable HIR dump for debugging and tests. */
 void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out);
 
+/* Interns a canonical HirPlaceId inside `fn` (reuses an existing entry with identical root + projections). */
+HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, uint32_t proj_len, MsTy ty);
+
 /* Place overlap query (true if places share a root and agree on their common projection prefix). */
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
+bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
+
+typedef enum HirDiagKind {
+  HDIAG_USE_AFTER_MOVE,
+  HDIAG_PARTIAL_MOVE,
+  HDIAG_MUTATE_WHILE_BORROWED,
+  HDIAG_BORROW_CONFLICT
+} HirDiagKind;
+
+typedef struct HirDiag {
+  uint8_t kind;
+  uint32_t module;
+  MsPos pos, conflict_pos;
+  MsNode ast, conflict_ast;
+  HirPlaceId place;
+} HirDiag;
+MS_LIST_DEFINE(HirDiagList, hir_diag_list, HirDiag)
 
 typedef struct HirOwnStats {
   uint32_t funcs;
@@ -204,10 +224,11 @@ typedef struct HirOwnStats {
   uint32_t drops_inserted;
   uint32_t flags_allocated;
   uint32_t move_errors;
+  uint32_t borrow_errors;
 } HirOwnStats;
 
-/* Runs backward liveness, forward move-state dataflow, and direct drop elaboration on HIR. */
-bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats);
-bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats);
+/* Runs backward liveness, forward place-level move/borrow dataflow, and direct drop elaboration on HIR. */
+bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
+bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags);
 
 #endif

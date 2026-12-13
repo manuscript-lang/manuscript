@@ -18,5 +18,5 @@ compiler/link: base abi
 tooling: base abi compiler/syntax compiler/project compiler/check compiler/own
 lsp: base abi compiler/syntax compiler/project compiler/check tooling
 driver: base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link
-cli: driver base abi compiler/syntax compiler/project compiler/check compiler/lower compiler/mir compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link tooling lsp runtime/std
+cli: driver base abi compiler/syntax compiler/project compiler/check compiler/hir compiler/lower compiler/mir compiler/opt compiler/llvm compiler/emit compiler/emit_cl compiler/link tooling lsp runtime/std
 lint:

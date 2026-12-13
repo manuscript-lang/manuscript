@@ -97,6 +97,10 @@ int ms_build_route(int argc, char **argv) {
   if (ms_cstr_equal(emit, "mir")) {
     return ms_emit_command(argc, argv);
   }
+  if (ms_cstr_equal(emit, "hir")) {
+    prepend(&argc, argv, "--hir");
+    return ms_emit_command(argc, argv);
+  }
   if (ms_cstr_equal(emit, "faults")) {
     prepend(&argc, argv, "--faults");
     return ms_emit_command(argc, argv);

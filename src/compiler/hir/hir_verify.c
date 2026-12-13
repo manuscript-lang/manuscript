@@ -156,13 +156,19 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
       const HirStmt *st = &bb->stmts.ptr[si];
       ms_strbuild_append_text(out, "    ");
       switch ((HirStmtKind)st->kind) {
-      case HS_ASSIGN:
+      case HS_ASSIGN: {
+        static const char *const rv_names[] = {
+            "use", "const_int", "const_bool", "const_void", "const_text", "ref",
+            "unary", "binary", "convert", "addr_of", "make_list", "make_map",
+            "make_text", "make_closure", "probe", "tag"};
+        const char *rn = st->rvalue.kind < (sizeof rv_names / sizeof rv_names[0]) ? rv_names[st->rvalue.kind] : "rv";
         print_place(fn, st->dst, out);
-        ms_strbuild_printf(out, " = rv#%u(", st->rvalue.kind);
+        ms_strbuild_printf(out, " = %s(", rn);
         if (st->rvalue.a.place != HIR_NO_PLACE) print_op(fn, st->rvalue.a, out);
         if (st->rvalue.b.place != HIR_NO_PLACE) { ms_strbuild_append_text(out, ", "); print_op(fn, st->rvalue.b, out); }
         ms_strbuild_append_text(out, ")\n");
         break;
+      }
       case HS_STORAGE_LIVE: ms_strbuild_printf(out, "live l%u\n", st->local); break;
       case HS_STORAGE_DEAD: ms_strbuild_printf(out, "dead l%u\n", st->local); break;
       case HS_DROP: ms_strbuild_append_text(out, "drop "); print_place(fn, st->dst, out); ms_strbuild_append_byte(out, '\n'); break;
