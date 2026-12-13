@@ -98,7 +98,7 @@ static bool grp_pop_done(GrpGroup *group, uint32_t *tag) {
 /* A promise is in a group while its row has FLAG_GROUPED; Cold.group names the group. */
 static Cold *grp_member_of(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || (promise_table.hot.ptr[row].flags & FLAG_GROUPED) == 0) return NULL;
+  if (row < 0 || (hot_flags(promise_hot((size_t)row)) & FLAG_GROUPED) == 0) return NULL;
   return &promise_table.cold.ptr[row];
 }
 
@@ -116,13 +116,15 @@ static bool grp_add(int64_t group_id, MsPromise id, int64_t tag) {
     return true;
   }
   const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || (promise_table.hot.ptr[row].flags & FLAG_GROUPED) != 0) return false;
+  if (row < 0) return false;
+  Hot *const hot = promise_hot((size_t)row);
+  if ((hot_flags(hot) & FLAG_GROUPED) != 0) return false;
   ms_promise_list_push(&group->members, id);
-  promise_table.hot.ptr[row].flags |= FLAG_GROUPED;
+  hot_or_flags(hot, FLAG_GROUPED);
   promise_table.cold.ptr[row].group = (uint32_t)group_id;
   promise_table.cold.ptr[row].group_tag = (uint32_t)tag;
   group->pending++;
-  if ((promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0) group->elsewhere++;
+  if ((hot_flags(hot) & FLAG_REMOTE_WAKE) != 0) group->elsewhere++;
   return true;
 }
 
@@ -143,7 +145,7 @@ void ms_group_finished(MsPromise id, bool failed) {
   GrpGroup *const group = &grp_groups.items.ptr[promise_table.cold.ptr[row].group - 1];
   grp_push_done(group, promise_table.cold.ptr[row].group_tag);
   group->pending--;
-  if ((promise_table.hot.ptr[row].flags & FLAG_REMOTE_WAKE) != 0) group->elsewhere--;
+  if ((hot_flags(promise_hot(row)) & FLAG_REMOTE_WAKE) != 0) group->elsewhere--;
   if (failed) {
     group->failed = true;
     const uint64_t interrupt = group->interrupt;
@@ -193,7 +195,7 @@ void ms_group_free(int64_t group_id) {
   for (size_t i = 0; i < group->members.len; i++) {
     const Cold *const member = grp_member_of(group->members.ptr[i]);
     if (member != NULL && member->group == (uint32_t)group_id)
-      promise_table.hot.ptr[promise_new_row(group->members.ptr[i])].flags &= (uint16_t)~FLAG_GROUPED;
+      hot_clear_flags(promise_hot(promise_new_row(group->members.ptr[i])), FLAG_GROUPED);
   }
   group->members.len = 0;
   group->done_length = 0;
@@ -383,7 +385,7 @@ static bool can_owns_promise(MsPromise promise) {
 
 /* Local listeners are linked through their promise rows (Cold.cancel_next/prev, 1-based; FLAG_LISTENING while linked). */
 static void can_unlink(uint32_t row) {
-  promise_table.hot.ptr[row - 1].flags &= (uint16_t)~FLAG_LISTENING;
+  hot_clear_flags(promise_hot((size_t)(row - 1)), FLAG_LISTENING);
   promise_table.cold.ptr[row - 1].cancel_next = 0;
   promise_table.cold.ptr[row - 1].cancel_prev = 0;
 }
@@ -395,7 +397,7 @@ static void can_add_listener(CanSwitch *item, MsPromise promise) {
     return;
   }
   const uint32_t row = (uint32_t)found + 1;
-  promise_table.hot.ptr[found].flags |= FLAG_LISTENING;
+  hot_or_flags(promise_hot((size_t)found), FLAG_LISTENING);
   promise_table.cold.ptr[found].cancel_next = item->head;
   promise_table.cold.ptr[found].cancel_prev = 0;
   if (item->head != 0) promise_table.cold.ptr[item->head - 1].cancel_prev = row;
@@ -413,7 +415,7 @@ static void can_remove_listener(CanSwitch *item, MsPromise promise) {
     return;
   }
   const ptrdiff_t found = promise_row_of(promise);
-  if (found < 0 || (promise_table.hot.ptr[found].flags & FLAG_LISTENING) == 0) return;
+  if (found < 0 || (hot_flags(promise_hot((size_t)found)) & FLAG_LISTENING) == 0) return;
   const Cold *const cold = &promise_table.cold.ptr[found];
   if (cold->cancel_prev != 0)
     promise_table.cold.ptr[cold->cancel_prev - 1].cancel_next = cold->cancel_next;

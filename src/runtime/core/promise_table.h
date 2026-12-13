@@ -4,6 +4,8 @@
 
 #include "runtime/core/promise.h"
 
+#include <stdatomic.h>
+
 #include "base/alloc.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/scheduler.h"
@@ -45,10 +47,17 @@ enum PromiseMail {
 #define ISOLATE_SHIFT 56
 #define NO_TIME INT64_MAX
 
+enum {
+  PROMISE_CHUNK_SHIFT = 9,
+  PROMISE_CHUNK_SIZE = 1u << PROMISE_CHUNK_SHIFT,
+  PROMISE_CHUNK_MASK = PROMISE_CHUNK_SIZE - 1u,
+  PROMISE_CHUNKS = 1024,
+};
+
 typedef struct Hot {
-  uint8_t state;
-  uint16_t flags;
-  uint32_t generation;
+  _Atomic uint8_t state;
+  _Atomic uint16_t flags;
+  _Atomic uint32_t generation;
   uint64_t token;
 } Hot;
 
@@ -89,13 +98,13 @@ typedef struct Watch {
 } Watch;
 
 MS_LIST_DEFINE(WatchList, watch_list, Watch)
-MS_LIST_DEFINE(HotList, hot_list, Hot)
 MS_LIST_DEFINE(ColdList, cold_list, Cold)
 MS_LIST_DEFINE(RowList, row_list, uint32_t)
 
 typedef struct Table {
   WatchList watches;
-  HotList hot;
+  _Atomic(Hot *) *hot_chunks;
+  size_t hot_len;
   ColdList cold;
   RowList free_rows;
 } Table;
@@ -106,24 +115,58 @@ typedef struct MsClosure {
 } MsClosure;
 
 extern _Thread_local Table promise_table;
+extern _Atomic(Hot *) promise_hot_dir[MS_MAX_ISOLATES][PROMISE_CHUNKS];
 
 void promise_fail(const char *text);
+
+static inline MS_ALWAYS_INLINE Hot *promise_hot(size_t row) {
+  Hot *const chunk = atomic_load_explicit(&promise_table.hot_chunks[row >> PROMISE_CHUNK_SHIFT], memory_order_relaxed);
+  return &chunk[row & PROMISE_CHUNK_MASK];
+}
+
+static inline MS_ALWAYS_INLINE uint8_t hot_state(const Hot *h) {
+  return atomic_load_explicit(&h->state, memory_order_relaxed);
+}
+static inline MS_ALWAYS_INLINE void hot_set_state(Hot *h, uint8_t s) {
+  atomic_store_explicit(&h->state, s, memory_order_release);
+}
+static inline MS_ALWAYS_INLINE uint16_t hot_flags(const Hot *h) {
+  return atomic_load_explicit(&h->flags, memory_order_relaxed);
+}
+static inline MS_ALWAYS_INLINE void hot_set_flags(Hot *h, uint16_t f) {
+  atomic_store_explicit(&h->flags, f, memory_order_release);
+}
+static inline MS_ALWAYS_INLINE void hot_or_flags(Hot *h, uint16_t mask) {
+  hot_set_flags(h, (uint16_t)(hot_flags(h) | mask));
+}
+static inline MS_ALWAYS_INLINE void hot_clear_flags(Hot *h, uint16_t mask) {
+  hot_set_flags(h, (uint16_t)(hot_flags(h) & ~mask));
+}
+static inline MS_ALWAYS_INLINE uint32_t hot_gen(const Hot *h) {
+  return atomic_load_explicit(&h->generation, memory_order_relaxed);
+}
+static inline MS_ALWAYS_INLINE void hot_set_gen(Hot *h, uint32_t g) {
+  atomic_store_explicit(&h->generation, g, memory_order_release);
+}
 
 static inline MS_ALWAYS_INLINE uint64_t promise_own_isolate(void) { return (uint64_t)(ms_sched()->isolate & 0x3fu); }
 static inline bool promise_is_foreign(MsPromise id) { return ((uint64_t)id >> ISOLATE_SHIFT) != promise_own_isolate(); }
 
 static inline MS_ALWAYS_INLINE ptrdiff_t promise_row_of(MsPromise id) {
   const uint64_t low = (uint64_t)id & 0xffffffffu;
-  if (promise_is_foreign(id) || low == 0 || low > promise_table.hot.len) return -1;
-  const Hot *const hot = &promise_table.hot.ptr[low - 1];
-  if (hot->state == STATE_FREE || (uint64_t)hot->generation != (((uint64_t)id >> 32) & GENERATION_MASK)) return -1;
+  if (promise_is_foreign(id) || low == 0 || low > promise_table.hot_len) return -1;
+  const Hot *const hot = promise_hot((size_t)(low - 1));
+  if (hot_state(hot) == STATE_FREE || (uint64_t)hot_gen(hot) != (((uint64_t)id >> 32) & GENERATION_MASK)) return -1;
   return (ptrdiff_t)low - 1;
 }
 
 static inline MS_ALWAYS_INLINE MsPromise promise_make_id(size_t row) {
-  return (MsPromise)(promise_own_isolate() << ISOLATE_SHIFT | (uint64_t)promise_table.hot.ptr[row].generation << 32 |
+  return (MsPromise)(promise_own_isolate() << ISOLATE_SHIFT | (uint64_t)hot_gen(promise_hot(row)) << 32 |
                      (uint64_t)(row + 1));
 }
+
+int64_t promise_foreign_outcome(MsPromise id);
+MsPromiseProbe promise_foreign_probe(MsPromise id);
 
 static inline size_t promise_new_row(MsPromise id) { return (size_t)((uint64_t)id & 0xffffffffu) - 1; }
 void promise_wake(size_t row);
