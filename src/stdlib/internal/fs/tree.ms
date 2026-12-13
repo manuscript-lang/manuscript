@@ -165,13 +165,11 @@ fn select_starts(root &Bytes, patterns &List[String]) List[Bytes] {
 
 	var selected = List[Bytes]()
 	windows := path_host_windows()
-
 	for s in all {
 		if not selected.any(prev => bytes_within_path(windows, prev, s)) {
 			selected.append(s)
 		}
 	}
-
 	return selected
 }
 

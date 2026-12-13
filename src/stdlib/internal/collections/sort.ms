@@ -134,7 +134,6 @@ fn sort_indices[T](items &List[T], compare fn(&T, &T) Int) List[UInt] {
 	n := items.length()
 	var src = 0..n
 	var dst = 0..n
-
 	sort_runs(items, src, compare)
 
 	var width UInt = 24

@@ -438,15 +438,20 @@ export fn w_fail(var w &JsonWriter, code Int) Void {
 	if w.status == MS_STATUS_OK { w.status = code }
 }
 
-fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
-	if w.status != MS_STATUS_OK { return }
+fn w_reserve(var w &JsonWriter, need UInt) Bool {
+	if w.status != MS_STATUS_OK { return false }
 
-	n := data.length()
-
-	if n > w.limit - w.out.length() {
+	if need > w.limit - w.out.length() {
 		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
-		return
+		return false
 	}
+
+	return true
+}
+
+fn w_put_bytes(var w &JsonWriter, data &Bytes) Void {
+	n := data.length()
+	if not w_reserve(w, n) { return }
 
 	if n > 0 { w.out.append_bytes(data) }
 }
@@ -456,32 +461,20 @@ export fn w_put(var w &JsonWriter, text &String) Void {
 }
 
 fn w_byte(var w &JsonWriter, b Int) Void {
-	if w.status != MS_STATUS_OK { return }
-
-	if 1 > w.limit - w.out.length() {
-		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
-		return
-	}
-
-	w.out.append(b.to_uint8_wrapping())
+	if w_reserve(w, 1) { w.out.append(b.to_uint8_wrapping()) }
 }
 
 fn w_newline(var w &JsonWriter, level UInt) Void {
 	if w.width == 0 or w.status != MS_STATUS_OK { return }
 
 	w_byte(w, 10)
-	if w.status != MS_STATUS_OK { return }
 
 	var spaces = w.width * level
-
-	if spaces > w.limit - w.out.length() {
-		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
-		return
-	}
+	if not w_reserve(w, spaces) { return }
 
 	sp := SPACES.view_bytes()
 
-	while spaces > 0 and w.status == MS_STATUS_OK {
+	while spaces > 0 {
 		chunk := spaces.min(64)
 		w.out.append_bytes(sp.view(0, chunk))
 		spaces -= chunk
@@ -595,16 +588,9 @@ fn w_escape(var w &JsonWriter, raw &Bytes, at UInt) UInt {
 
 // A string with nothing to escape is copied whole.
 fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
-	if w.status != MS_STATUS_OK { return }
-
 	n := raw.length()
-	var total = n + 2
-	if with_colon { total += 1 }
-
-	if total > w.limit - w.out.length() {
-		w_fail(w, MS_STATUS_LIMIT_EXCEEDED)
-		return
-	}
+	pad UInt := if with_colon { 3 } else { 2 }
+	if not w_reserve(w, n + pad) { return }
 
 	w.out.append(b'"')
 	if n > 0 { w.out.append_bytes(raw) }

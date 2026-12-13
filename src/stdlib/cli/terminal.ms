@@ -373,12 +373,16 @@ fn var TerminalDecoder.take_paste(
 
 	for j in start..(self.paste.length() + 1) {
 		if j + 6 > self.paste.length() { break }
-		if self.paste.slice(j, j + 6) == end_marker {
-			out.append(TerminalEvent.Paste(normalise_paste(self.paste.take(j))))
-			used := j + 6 - old
-			self.paste = List[String]()
-			self.pasting = false
-			return at + used
+
+		if part := self.paste.slice(j, j + 6) {
+			if part == end_marker {
+				out.append(TerminalEvent.Paste(normalise_paste(self.paste.take(j))))
+
+				used := j + 6 - old
+				self.paste = List[String]()
+				self.pasting = false
+				return at + used
+			}
 		}
 	}
 

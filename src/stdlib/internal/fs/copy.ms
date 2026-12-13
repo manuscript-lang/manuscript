@@ -206,8 +206,9 @@ export fn fs_watch_poll(
 	}
 
 	limit := max_entries or NO_POS
-	snap := snapshot_take(path, recursive, limit).map_error(e => wrap_fs_error(e, path))?
-
+	snap := snapshot_take(path, recursive, limit).map_error(
+		e => wrap_fs_error(e, path)
+	)?
 	return ok(
 		ReadStream[FileEvent](PollWatchSource(
 			root: path.clone(), recursive: recursive, interval_ns: ns,
@@ -224,7 +225,10 @@ fn watch_limits_valid(max_entries, max_events UInt?) Bool {
 export fn fs_watch_native_checked(
 	path &String, recursive Bool, max_entries, max_events UInt?, overflow WatchOverflow
 ) RawWatcher! {
-	if not watch_limits_valid(max_entries, max_events) or not valid_fs_bytes(path.view_bytes()) {
+	if (
+		not watch_limits_valid(max_entries, max_events)
+		or not valid_fs_bytes(path.view_bytes())
+	) {
 		return error(invalid_input())
 	}
 
@@ -446,12 +450,17 @@ fn var Copier.fill_output(
 	clone CloneMode
 ) NativeFile! {
 	var target = output
+
 	if clone != CloneMode.Off {
-		if self.try_clone(target, input, destination, info, clone == CloneMode.Require)? {
+		if self.try_clone(
+			target, input, destination, info, clone == CloneMode.Require
+		)? {
 			return ok(target)
 		}
+
 		target = fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
 	}
+
 	self.copy_stream(target, input)?
 	fs_file_chmod(target, info.permissions)?
 	return ok(target)

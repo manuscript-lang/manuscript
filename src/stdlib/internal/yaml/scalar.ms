@@ -162,25 +162,8 @@ export fn quoted(var flow &Flow) String! {
 	}
 }
 
-// The byte offset of the scalar at position `index` of `text`; the length when the
-// position is past the end. The parser counts source columns in scalars and slices text
-// by bytes.
-export fn byte_at_scalar(text &String, index UInt) UInt {
-	var at UInt = 0
-	var seen UInt = 0
-
-	for c in text.chars() {
-		if seen == index { break }
-
-		at += c.length()
-		seen += 1
-	}
-
-	return at
-}
-
 fn digit_text(text &String) Bool {
-	return text != "" and text.scalar_values().all(code => code >= 48 and code <= 57)
+	return text != "" and text.scalar_values().all(code => ascii_digit(code))
 }
 
 fn spelled(text, lower, title, upper &String) Bool {

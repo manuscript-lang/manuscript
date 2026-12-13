@@ -3,6 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
+	is_valid from "@std/data/utf8.ms",
 	max_int, min_int from "@std/math/math.ms",
 	Date, Instant, Timestamp from "@std/time.ms",
 
@@ -224,10 +225,12 @@ fn fields_valid(f &LocalFields) Bool {
 fn append_padded(var out &BytesBuilder, number Int, width UInt) Void {
 	if number < 0 {
 		out.append(b'-')
+
 		pad := if width > 1 { width - 1 } else { 0 }
 		out.append_bytes((-number).to_string().pad_start(pad, "0").view_bytes())
 		return
 	}
+
 	out.append_bytes(number.to_string().pad_start(width, "0").view_bytes())
 }
 
@@ -288,7 +291,9 @@ export fn parse_hhmm_offset(bytes &Bytes, at UInt) Int? {
 // Reads the `Z` or `+hh:mm` offset that fills `bytes[at..]`, in seconds.
 fn parse_offset(bytes &Bytes, at UInt) Int! {
 	if bytes.length() - at == 1 and bytes.get(at) == b'Z' { return ok(0) }
-	if secs := parse_hhmm_offset(bytes, at) { return ok(secs) }
+
+	secs := parse_hhmm_offset(bytes, at)
+	if secs != null { return ok(secs) }
 
 	return error(invalid_data())
 }
@@ -339,12 +344,15 @@ export fn time_timestamp_to_string(value &Timestamp) String {
 
 	if value.nanos != 0 {
 		out.append(b'.')
+
 		var frac = value.nanos
 		var width UInt = 9
+
 		while frac % 10 == 0 {
 			frac /= 10
 			width -= 1
 		}
+
 		append_padded(out, frac, width)
 	}
 
@@ -481,7 +489,7 @@ export fn time_from_local(local, nanosecond, offset Int) Timestamp! {
 // ---- timezone database & host zone ----
 
 fn be_u32(tz &Bytes, at UInt) UInt {
-	return (tz.uint32_be(at) or 0).to_uint64()
+	return tz.uint32_be(at).get_or(0).to_uint64()
 }
 
 export fn time_zone_data(name &String) Bytes {
@@ -518,17 +526,18 @@ export fn time_zone_data(name &String) Bytes {
 
 fn after_zoneinfo(data &Bytes, start UInt) UInt? {
 	marker := "zoneinfo/".view_bytes()
-	if hit := data.view(start, data.length()).last_index_of(marker) {
-		return start + hit + marker.length()
-	}
+	hit := data.view(start, data.length()).last_index_of(marker)
+	if hit != null { return start + hit + marker.length() }
+
 	return null
 }
 
 fn prefixed_zone(prefix &String, bytes &Bytes, start UInt) String {
 	if bytes.length() - start > ZONE_NAME_MAX { return "" }
-	if name := bytes.view(start, bytes.length()).decode_utf8() {
-		return prefix + name
-	}
+
+	name := bytes.view(start, bytes.length()).decode_utf8()
+	if name != null { return prefix + name }
+
 	return ""
 }
 

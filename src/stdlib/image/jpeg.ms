@@ -61,18 +61,13 @@ type JpegDecoder {
 		empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
 	]
 	comps List[JpegComponent] = []
-	width UInt = 0
-	height UInt = 0
-	progressive Bool = false
-	have_frame Bool = false
-	have_scan Bool = false
+	width, height UInt = 0
+	progressive, have_frame, have_scan Bool = false
 	restart UInt = 0
 	adobe UInt = NO_CODE
 	jfif Bool = false
-	hmax UInt = 1
-	vmax UInt = 1
-	mcus_x UInt = 0
-	mcus_y UInt = 0
+	hmax, vmax UInt = 1
+	mcus_x, mcus_y UInt = 0
 }
 
 // A DQT segment: one or more tables.
@@ -186,13 +181,13 @@ fn var JpegDecoder.read_frame(
 
 // Segments that only record a table or a flag: DQT, DHT, DRI, Adobe APP14 and JFIF.
 fn var JpegDecoder.read_misc(data &Bytes, marker, body, length UInt) Void! {
-	match marker {
+	match marker.to_int_wrapping() {
 		219 => return self.read_quant(data, body, body + length - 2)
 		196 => return self.read_huffman(data, body, body + length - 2)
 		221 => return self.read_restart_interval(data, body, length)
 		238 => self.read_adobe(data, body, length)
 		224 => self.jfif = true
-		_ => {}
+		_ => return ok()
 	}
 }
 
@@ -207,6 +202,7 @@ fn var JpegDecoder.read_restart_interval(data &Bytes, body, length UInt) Void! {
 // ignored.
 fn var JpegDecoder.read_adobe(data &Bytes, body, length UInt) Void {
 	if length < 14 or data.view(body, body + 3) != "Ado".view_bytes() { return }
+
 	self.adobe = data.get(body + 11).to_uint64()
 }
 

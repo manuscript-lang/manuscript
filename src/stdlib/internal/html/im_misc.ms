@@ -2,16 +2,14 @@ import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
-	NONE, Parser, add_doctype, alloc, append_child, imply, oe_contains, oe_pop, oe_push,
-	oe_remove, oe_top_atom, oe_truncate, top,
-	top_atom from "@std/internal/html/parser.ms",
+	NONE, Parser, add_doctype, alloc, append_child, imply, oe_pop, oe_push, oe_remove,
+	oe_top_atom, oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
 	InsertionMode, is_blank from "@std/internal/html/text.ms",
 	add_comment, add_element, add_implied_element, add_leading_whitespace, add_text,
-	append_doc_comment, clear_active_formatting_elements, element_in_scope,
-	generate_implied_end_tags, next_is_not_raw_text, pop_until, reset_insertion_mode,
-	set_template_top, tok_whitespace_only,
-	trim_tok_left from "@std/internal/html/tree.ms",
+	append_doc_comment, close_template, element_in_scope, next_is_not_raw_text,
+	oe_last_atom, pop_until, reset_insertion_mode, set_template_top,
+	tok_whitespace_only, trim_tok_left from "@std/internal/html/tree.ms",
 )
 
 export fn initial_im(var p &Parser) Bool {
@@ -285,16 +283,8 @@ export fn in_select_im(var p &Parser) Bool {
 
 // Pops the open elements up to and including the nearest select.
 fn pop_to_select(var p &Parser) Void {
-	var i = p.oe.length()
-
-	while i > 0 {
-		i -= 1
-
-		if p.nodes[p.oe[i]].atom == ht_atom.A_SELECT {
-			oe_truncate(p, i)
-			return
-		}
-	}
+	idx := oe_last_atom(p, ht_atom.A_SELECT)
+	if idx != NONE { oe_truncate(p, idx) }
 }
 
 // A table part inside a select closes it and runs again in the reset mode.
@@ -339,32 +329,9 @@ fn template_start(var p &Parser) Bool {
 	return false
 }
 
-// Pops the open elements up to and including the nearest HTML template.
-fn pop_to_template(var p &Parser) Void {
-	var i = p.oe.length()
-
-	while i > 0 {
-		i -= 1
-
-		n := p.oe[i]
-
-		if p.nodes[n].ns == ht_const.NS_HTML and p.nodes[n].atom == ht_atom.A_TEMPLATE {
-			oe_truncate(p, i)
-			return
-		}
-	}
-}
-
 // End of input in a template: close it, if open, and reprocess in the reset mode.
 fn template_eof(var p &Parser) Bool {
-	if not oe_contains(p, ht_atom.A_TEMPLATE) { return true }
-
-	generate_implied_end_tags(p, -1)
-	pop_to_template(p)
-	clear_active_formatting_elements(p)
-	void p.template_stack.pop()
-	reset_insertion_mode(p)
-	return false
+	return close_template(p, false)
 }
 
 export fn in_template_im(var p &Parser) Bool {

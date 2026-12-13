@@ -52,7 +52,9 @@ export fn list_extremum_index[T Comparable](items &List[T], sign Int) UInt {
 }
 
 export fn list_extremum_by_index[T, K Comparable](
-	items &List[T], key fn(&T) K, sign Int
+	items &List[T],
+	key fn(&T) K,
+	sign Int
 ) UInt {
 	var at UInt = 0
 	var best = key(items[0])

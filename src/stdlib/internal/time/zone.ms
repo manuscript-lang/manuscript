@@ -35,10 +35,7 @@ enum RuleForm {
 // One yearly transition of a POSIX rule, at `time` local seconds.
 type Rule {
 	form RuleForm
-	month Int = 0
-	week Int = 0
-	day Int = 0
-	time Int = 0
+	month, week, day, time Int = 0
 }
 
 // What a zone is: UTC, a fixed offset, or a table of transitions.
@@ -80,22 +77,19 @@ export type Zone {
 	// The fixed offset in seconds east of UTC.
 	fixed Int = 0
 	data Bytes = Bytes()
-	count UInt = 0
-	times UInt = 0
+	count, times UInt = 0
 	time_size UInt = 8
-	indexes UInt = 0
-	types UInt = 0
-	abbrevs UInt = 0
-	abbrev_size UInt = 0
+	indexes, types, abbrevs, abbrev_size UInt = 0
 	// The POSIX footer rule, or null when there is none.
-	rule Footer? = null
+	rule Footer?
 }
 
 // The transition time of entry `i`.
 fn Zone.time(i UInt) Int {
 	at := self.times + i * self.time_size
-	if self.time_size == 4 { return (self.data.int32_be(at) or 0).to_int() }
-	return self.data.int64_be(at) or 0
+	if self.time_size == 4 { return self.data.int32_be(at).get_or(0).to_int() }
+
+	return self.data.int64_be(at).get_or(0)
 }
 
 // The offset and abbreviation of local time type `t`.
@@ -105,7 +99,7 @@ fn Zone.type_at(t UInt) ZoneAt {
 	limit := self.abbrevs + self.abbrev_size
 	stop := (self.data.index_of_byte(0, start) or limit).min(limit)
 	return ZoneAt(
-		offset: (self.data.int32_be(at) or 0).to_int(),
+		offset: self.data.int32_be(at).get_or(0).to_int(),
 		abbreviation: self.data.view(start, stop).decode_utf8() or ""
 	)
 }
@@ -169,7 +163,7 @@ fn unknown_zone() Error {
 }
 
 fn be(data &Bytes, at, _width UInt) UInt {
-	return (data.uint32_be(at) or 0).to_uint64()
+	return data.uint32_be(at).get_or(0).to_uint64()
 }
 
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
@@ -460,34 +454,40 @@ fn named(name &String) Zone! {
 
 fn windows_host_zone(rest &String) Zone? {
 	iana := time_zone_data(f"windows/{rest}").decode_utf8() or ""
-	return named(iana).ok()
+	if zone := named(iana) { return zone }
+
+	return null
 }
 
 fn tz_host_zone(rest &String) Zone? {
 	text := rest.cut_prefix(":") or rest
 	if zone := named(text) { return zone }
-	if footer := parse_rule(text.view_bytes()) {
-		return Zone(kind: ZoneKind.Table, rule: footer)
-	}
+
+	footer := parse_rule(text.view_bytes())
+	if footer != null { return Zone(kind: ZoneKind.Table, rule: footer) }
+
 	return null
 }
 
 fn file_host_zone() Zone? {
 	file := time_system_zone_file().get_or(Bytes())
 	if file.is_empty() { return null }
-	return from_tzif("", file, true).ok()
+	if zone := from_tzif("", file, true) { return zone }
+
+	return null
 }
 
 fn host_zone() Zone {
 	spec := time_system_zone()
-	if rest := spec.cut_prefix("windows:") {
-		return windows_host_zone(rest) or plain_zone(ZoneKind.Utc, "UTC", 0)
-	}
-	if rest := spec.cut_prefix("tz:") {
-		return tz_host_zone(rest) or plain_zone(ZoneKind.Utc, "UTC", 0)
-	}
-	if rest := spec.cut_prefix("link:") {
-		if zone := named(rest) { return zone }
+	w := spec.cut_prefix("windows:")
+	if w != null { return windows_host_zone(w) or plain_zone(ZoneKind.Utc, "UTC", 0) }
+
+	tz := spec.cut_prefix("tz:")
+	if tz != null { return tz_host_zone(tz) or plain_zone(ZoneKind.Utc, "UTC", 0) }
+
+	link := spec.cut_prefix("link:")
+	if link != null {
+		if zone := named(link) { return zone }
 	}
 	return file_host_zone() or plain_zone(ZoneKind.Utc, "UTC", 0)
 }

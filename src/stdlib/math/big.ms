@@ -215,6 +215,7 @@ export fn rat_of_float(value Float) BigRat? {
 	bin := float_binary(value)
 	if bin == null { return null }
 	if bin.mant.sign() == 0 { return rat_of_int(0) }
+
 	return rat_of_binary(bin.mant, bin.exp)
 }
 
@@ -526,6 +527,7 @@ export fn big_float_of_float(value Float, precision Int) BigFloat? {
 	bin := float_binary(value)
 	if bin == null { return null }
 	if bin.mant.sign() == 0 { return big_float_of_int(0, bits) }
+
 	return make(round_to(bin.mant, bin.exp, false, bits), bits)
 }
 

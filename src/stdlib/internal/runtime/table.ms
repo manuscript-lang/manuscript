@@ -71,7 +71,10 @@ export type ProbeResult {
 
 // Probes `t` for `key` with live-tagged `hash`, comparing matching-hash slots via `eq`.
 export fn table_probe[E, K](
-	t &Table[E], key &K, hash UInt64, eq fn(&E, &K) Bool
+	t &Table[E],
+	key &K,
+	hash UInt64,
+	eq fn(&E, &K) Bool
 ) ProbeResult {
 	if not t.has_index() { return ProbeResult(found: null, insert_at: null) }
 
@@ -90,7 +93,10 @@ export fn table_probe[E, K](
 			if first_removed == null { first_removed = pos }
 		} else if (word & TABLE_TAG_MASK) == tag {
 			slot_num := (word & TABLE_SLOT_MASK) - 1
-			if buf_slot_hash[E](t.slot_ptr(slot_num)) == hash and eq(t.slot_view(slot_num), key) {
+			if (
+				buf_slot_hash[E](t.slot_ptr(slot_num)) == hash
+				and eq(t.slot_view(slot_num), key)
+			) {
 				return ProbeResult(found: slot_num, insert_at: null)
 			}
 		}

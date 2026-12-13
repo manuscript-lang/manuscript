@@ -343,10 +343,12 @@ export fn bytes_within_path(windows Bool, source, target &Bytes) Bool {
 fn split_fs_byte_elements(windows Bool, raw &Bytes) List[Bytes] {
 	var elems = List[Bytes]()
 	var start UInt = 0
+
 	if not raw.is_empty() and fs_is_sep_byte(raw[0], windows, false) {
 		elems.append(Bytes([47]))
 		start = 1
 	}
+
 	for part in collect_raw_elements(raw, start, windows, false) {
 		if part != ".".view_bytes() { elems.append(part) }
 	}

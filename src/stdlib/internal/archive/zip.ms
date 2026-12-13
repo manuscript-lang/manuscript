@@ -68,17 +68,24 @@ fn u32le_u32(data &Bytes, at UInt) UInt32 {
 	return data.uint32_le(at).get_or(0)
 }
 
+fn u64le_u64(data &Bytes, at UInt) UInt64 {
+	return data.uint64_le(at).get_or(0)
+}
+
 fn find_end_in(data &Bytes, window UInt) UInt? {
 	size := data.length()
 	len := size.min(window)
 	if len < DIR_END_LEN { return null }
 
 	base := size - len
-	at := data.view(base, size - DIR_END_LEN + 4).last_index_of(Bytes([b'P', b'K', 5, 6]))
+	at := data.view(
+		base, size - DIR_END_LEN + 4
+	).last_index_of(Bytes([b'P', b'K', 5, 6]))
 	if at == null { return null }
 
 	pos := base + at
 	if u16le(data, pos + DIR_END_LEN - 2) + DIR_END_LEN + at > len { return null }
+
 	return pos
 }
 
@@ -104,10 +111,11 @@ fn read_z64(view &Bytes, var at &UInt, var flag &Bool, var dst &UInt64) Bool {
 	if not flag { return true }
 
 	flag = false
-	v := view.uint64_le(at)
-	if v == null { return false }
 
-	dst = v
+	v := view.uint64_le(at)
+	if v.is_error() { return false }
+
+	dst = v.get()
 	at += 8
 	return true
 }

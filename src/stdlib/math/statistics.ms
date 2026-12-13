@@ -250,7 +250,9 @@ fn sample_deviation_overflows(values &List[Float]) Bool {
 	var squares = rat_of_int(0)
 
 	for value in values {
-		if term := rat_of_float(value) {
+		term := rat_of_float(value)
+
+		if term != null {
 			total = total.add(term)
 			squares = squares.add(term.multiply(term))
 		}

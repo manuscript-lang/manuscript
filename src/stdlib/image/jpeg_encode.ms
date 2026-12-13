@@ -388,9 +388,11 @@ fn jpeg_frame_marker(var out &BytesBuilder, planes &JpegPlanes) Void {
 	frame.append(8)
 	frame.append_uint16_be(planes.height.to_uint16_wrapping())
 	frame.append_uint16_be(planes.width.to_uint16_wrapping())
-	frame.extend([
-		if planes.color { 3 } else { 1 }, 1, if planes.sub { 34 } else { 17 }, 0
-	])
+	frame.extend(
+		[
+			if planes.color { 3 } else { 1 }, 1, if planes.sub { 34 } else { 17 }, 0
+		]
+	)
 	if planes.color { frame.extend([2, 17, 1, 3, 17, 1]) }
 	jpeg_marker(out, 192, frame.build())
 }
@@ -451,12 +453,9 @@ fn var JpegScan.restart(n UInt) Void {
 	self.p_cr = 0
 }
 
-fn var JpegScan.emit_block(
-	plane &List[Int], stride, ox, oy UInt, quant &List[UInt],
-	prev Int, dc, ac &JpegCodes
-) Int {
-	levels := jpeg_forward(plane, stride, ox, oy, quant)
-	jpeg_emit(self.w, levels, prev, dc, ac)
+fn var JpegScan.emit_chroma(plane &List[Int], stride, mx, my UInt, prev Int) Int {
+	levels := jpeg_forward(plane, stride, mx * 8, my * 8, self.q_chroma)
+	jpeg_emit(self.w, levels, prev, self.dc_chroma, self.ac_chroma)
 	return levels[0]
 }
 
@@ -466,24 +465,19 @@ fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
 
 	for by in 0..blocks {
 		for bx in 0..blocks {
-			self.p_y = self.emit_block(
+			levels := jpeg_forward(
 				planes.luma, planes.pw, mx * planes.unit_size + bx * 8,
-				my * planes.unit_size + by * 8, self.q_luma, self.p_y,
-				self.dc_luma, self.ac_luma
+				my * planes.unit_size + by * 8, self.q_luma
 			)
+			jpeg_emit(self.w, levels, self.p_y, self.dc_luma, self.ac_luma)
+			self.p_y = levels[0]
 		}
 	}
 
 	if not planes.color { return }
 
-	self.p_cb = self.emit_block(
-		planes.cb, planes.cw, mx * 8, my * 8, self.q_chroma, self.p_cb,
-		self.dc_chroma, self.ac_chroma
-	)
-	self.p_cr = self.emit_block(
-		planes.cr, planes.cw, mx * 8, my * 8, self.q_chroma, self.p_cr,
-		self.dc_chroma, self.ac_chroma
-	)
+	self.p_cb = self.emit_chroma(planes.cb, planes.cw, mx, my, self.p_cb)
+	self.p_cr = self.emit_chroma(planes.cr, planes.cw, mx, my, self.p_cr)
 }
 
 fn jpeg_scan(out BytesBuilder, quality UInt) JpegScan {

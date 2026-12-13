@@ -155,10 +155,7 @@ START_CLASSES := [
 
 // In-body start-tag rule for an atom, as one of the `S_*` constants (0 for none).
 export fn body_start_class(atom Int) Int {
-	i := atom.to_uint64() or 0
-	if i == 0 or i >= START_CLASSES.length() { return 0 }
-
-	return START_CLASSES[i]
+	return START_CLASSES.get_or(atom.to_uint64() or 0, 0)
 }
 
 // Rule ids indexed by atom for `body_end_class` (0 for none).
@@ -181,10 +178,7 @@ END_CLASSES := [
 
 // In-body end-tag rule for an atom, as one of the `E_*` constants (0 for none).
 export fn body_end_class(atom Int) Int {
-	i := atom.to_uint64() or 0
-	if i == 0 or i >= END_CLASSES.length() { return 0 }
-
-	return END_CLASSES[i]
+	return END_CLASSES.get_or(atom.to_uint64() or 0, 0)
 }
 
 export fn is_space(c Int) Bool {
@@ -238,12 +232,8 @@ export fn trim_left_len(text &String) UInt {
 
 // Removes a leading CR, then a leading LF, from `text` (each only if present).
 export fn strip_leading_newline(text &String) String {
-	var d = text.clone()
-	if d.starts_with("\r") {
-		d = d.view(1, d.length()).clone()
-	}
-	if d.starts_with("\n") { d = d.view(1, d.length()).clone() }
-	return d
+	d := text.cut_prefix("\r") or text
+	return (d.cut_prefix("\n") or d).clone()
 }
 
 // Whether the text has no scalar other than HTML whitespace.

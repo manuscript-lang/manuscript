@@ -97,34 +97,14 @@ fn Image.pixel(x, y UInt) Rgba? {
 	}
 }
 
-fn write_rgba(var pixels &List[UInt8], at UInt, mode ColorMode, color &Rgba) Void {
-	luma := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
-	match mode {
-		Gray => { pixels[at] = byte(luma) }
-		GrayAlpha => {
-			pixels[at] = byte(luma)
-			pixels[at + 1] = byte(color.alpha)
-		}
-		Rgb => {
-			pixels[at] = byte(color.red)
-			pixels[at + 1] = byte(color.green)
-			pixels[at + 2] = byte(color.blue)
-		}
-		Rgba => {
-			pixels[at] = byte(color.red)
-			pixels[at + 1] = byte(color.green)
-			pixels[at + 2] = byte(color.blue)
-			pixels[at + 3] = byte(color.alpha)
-		}
-	}
-}
-
 // Writes `color` at `(x, y)`, converting to the image's mode (gray modes store Rec. 601
 // luma of the color). Returns false, and changes nothing, outside the image.
 fn var Image.set_pixel(x, y UInt, color &Rgba) Bool {
 	if x >= self.width or y >= self.height { return false }
 
-	write_rgba(self.pixels, (y * self.width + x) * self.mode.channels(), self.mode, color)
+	write_rgba(
+		self.pixels, (y * self.width + x) * self.mode.channels(), self.mode, color
+	)
 	return true
 }
 
@@ -142,33 +122,18 @@ fn Image.crop(area &Rect) Image! {
 	row_len := area.width * n
 	var out List[UInt8] = [0].repeated(area.height * row_len)
 	for row in 0..area.height {
-		copy_row(self.pixels, ((area.y + row) * self.width + area.x) * n, out, row * row_len, row_len)
+		copy_row(
+			self.pixels, ((area.y + row) * self.width + area.x) * n, out, row * row_len,
+			row_len
+		)
 	}
 	return ok(Image(area.width, area.height, self.mode, out))
-}
-
-fn Image.transform(out_w, out_h UInt, start, dx, dy Int) Image {
-	if out_w == 0 or out_h == 0 { return Image(out_w, out_h, self.mode, []) }
-
-	n := self.mode.channels()
-	var out = List[UInt8](reserve: self.pixels.length())
-
-	for y in 0..out_h {
-		var idx = start + y.to_int_wrapping() * dy
-		for _x in 0..out_w {
-			at := idx.to_uint64_wrapping() * n
-			for c in 0..n { out.append(self.pixels[at + c]) }
-			idx += dx
-		}
-	}
-
-	return Image(out_w, out_h, self.mode, out)
 }
 
 // Returns the image mirrored left to right.
 fn Image.flip_horizontal() Image {
 	w := self.width.to_int_wrapping()
-	return self.transform(self.width, self.height, w - 1, -1, w)
+	return transform_image(self, false, w - 1, -1, w)
 }
 
 // Returns the image mirrored top to bottom.
@@ -187,21 +152,21 @@ fn Image.flip_vertical() Image {
 fn Image.rotate90() Image {
 	w := self.width.to_int_wrapping()
 	h := self.height.to_int_wrapping()
-	return self.transform(self.height, self.width, (h - 1) * w, -w, 1)
+	return transform_image(self, true, (h - 1) * w, -w, 1)
 }
 
 // Returns the image rotated a half turn.
 fn Image.rotate180() Image {
 	w := self.width.to_int_wrapping()
 	h := self.height.to_int_wrapping()
-	return self.transform(self.width, self.height, h * w - 1, -1, -w)
+	return transform_image(self, false, h * w - 1, -1, -w)
 }
 
 // Returns the image rotated three quarter turns clockwise, which is one quarter turn
 // counter-clockwise; the result is `height` wide and `width` tall.
 fn Image.rotate270() Image {
 	w := self.width.to_int_wrapping()
-	return self.transform(self.height, self.width, w - 1, w, -1)
+	return transform_image(self, true, w - 1, w, -1)
 }
 
 // Returns the image converted to `target`. Gray from color uses Rec. 601 luma, gray
@@ -323,6 +288,50 @@ fn Image.encode_jpeg(options &JpegOptions = JpegOptions()) Bytes! {
 			restart_interval: options.restart_interval
 		),
 	)
+}
+
+fn transform_image(img &Image, swap Bool, start, dx, dy Int) Image {
+	out_w := if swap { img.height } else { img.width }
+	out_h := if swap { img.width } else { img.height }
+	if out_w == 0 or out_h == 0 { return Image(out_w, out_h, img.mode, []) }
+
+	n := img.mode.channels()
+	var out = List[UInt8](reserve: img.pixels.length())
+
+	for y in 0..out_h {
+		var idx = start + y.to_int_wrapping() * dy
+
+		for _x in 0..out_w {
+			at := idx.to_uint64_wrapping() * n
+			for c in 0..n { out.append(img.pixels[at + c]) }
+			idx += dx
+		}
+	}
+
+	return Image(out_w, out_h, img.mode, out)
+}
+
+fn write_rgba(var pixels &List[UInt8], at UInt, mode ColorMode, color &Rgba) Void {
+	luma := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
+
+	match mode {
+		Gray => { pixels[at] = byte(luma) }
+		GrayAlpha => {
+			pixels[at] = byte(luma)
+			pixels[at + 1] = byte(color.alpha)
+		}
+		Rgb => {
+			pixels[at] = byte(color.red)
+			pixels[at + 1] = byte(color.green)
+			pixels[at + 2] = byte(color.blue)
+		}
+		Rgba => {
+			pixels[at] = byte(color.red)
+			pixels[at + 1] = byte(color.green)
+			pixels[at + 2] = byte(color.blue)
+			pixels[at + 3] = byte(color.alpha)
+		}
+	}
 }
 
 // One RGBA sample, each channel 0 to 255.

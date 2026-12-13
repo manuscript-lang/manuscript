@@ -223,15 +223,18 @@ fn mkdir_recursive(path &Bytes, depth UInt) Void! {
 	if res.err().kind == "ENOENT" {
 		if depth < FS_OPS_MAX_DEPTH {
 			up := bytes_dirname(path_host_windows(), path)
+
 			if up.length() > 0 and up != path {
 				mkdir_recursive(up, depth + 1)?
 				return mkdir_recursive(path, FS_OPS_MAX_DEPTH)
 			}
 		}
+
 		return res
 	}
 
 	if is_dir_at(path) { return ok() }
+
 	return res
 }
 

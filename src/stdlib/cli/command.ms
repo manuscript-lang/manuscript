@@ -382,10 +382,11 @@ fn literal(kind FlagKind, text &String) String {
 }
 
 fn put_field(
-	var fields &Map[String, String], values &Map[String, List[String]],
-	name &String, kind FlagKind, as_list Bool
+	var fields &Map[String, String], values &Map[String, List[String]], name &String,
+	kind FlagKind, as_list Bool
 ) Void {
 	items := values.get_or(name, [])
+
 	if as_list {
 		fields[field_name(name)] = stringify(items).get()
 	} else if not items.is_empty() {
@@ -398,7 +399,9 @@ fn collect_fields(
 	values &Map[String, List[String]], flags &List[Flag], args &List[Arg]
 ) Map[String, String] {
 	var fields = Map[String, String]()
-	for flag in flags { put_field(fields, values, flag.name, flag.kind, flag.kind == FlagKind.List) }
+	for flag in flags {
+		put_field(fields, values, flag.name, flag.kind, flag.kind == FlagKind.List)
+	}
 	for arg in args { put_field(fields, values, arg.name, arg.kind, arg.rest) }
 	return fields
 }
@@ -411,7 +414,10 @@ fn field_name(name &String) String {
 // Finds a flag by long name or one-letter alias.
 fn find_flag(flags &List[Flag], key &String, long Bool) Flag? {
 	found := flags.find(
-		f => if long { f.name == key } else { not f.short.is_empty() and f.short == key }
+		f => (
+			(long and f.name == key)
+			or (not long and not f.short.is_empty() and f.short == key)
+		)
 	)
 	return if found != null { found.clone() } else { null }
 }

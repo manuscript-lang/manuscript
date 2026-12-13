@@ -5,8 +5,8 @@ import (
 	atom_of_text, is_breakout_atom, is_implied_end, is_math_text_atom, is_svg_stop,
 	is_table_context, stop_atom, tag_matches from "@std/internal/html/atoms.ms",
 	NONE, Parser, afe_remove, afe_truncate_pop, alloc, append_child, clone_node,
-	delegate, insert_before, oe_index, oe_pop, oe_push, oe_top, oe_truncate, tag_name,
-	tok_name, top, top_atom from "@std/internal/html/parser.ms",
+	delegate, insert_before, oe_contains, oe_index, oe_pop, oe_push, oe_top,
+	oe_truncate, tag_name, tok_name, top, top_atom from "@std/internal/html/parser.ms",
 	InsertionMode, K_COMMENT, K_ELEMENT, K_MARKER, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
 	RAW_NONE, SCOPE_BUTTON, SCOPE_LIST_ITEM, SCOPE_SELECT, SCOPE_TABLE,
 	SCOPE_TABLE_BODY, SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT,
@@ -140,7 +140,7 @@ fn should_foster_parent(p &Parser) Bool {
 	return p.foster_parenting and is_table_context(top_atom(p))
 }
 
-fn oe_last_atom(p &Parser, atom Int) UInt {
+export fn oe_last_atom(p &Parser, atom Int) UInt {
 	var i UInt = p.oe.length()
 
 	while i > 0 {
@@ -465,21 +465,34 @@ export fn tok_whitespace_only(p &Parser) String {
 	return out
 }
 
+// Closes the nearest HTML template element, resetting the insertion mode.
+export fn close_template(var p &Parser, consumed Bool) Bool {
+	if not oe_contains(p, A_TEMPLATE) { return true }
+
+	generate_implied_end_tags(p, -1)
+
+	var i = p.oe.length()
+
+	while i > 0 {
+		i -= 1
+
+		n := p.oe[i]
+
+		if p.nodes[n].ns == NS_HTML and p.nodes[n].atom == A_TEMPLATE {
+			oe_truncate(p, i)
+			break
+		}
+	}
+
+	clear_active_formatting_elements(p)
+	void p.template_stack.pop()
+	reset_insertion_mode(p)
+	return consumed
+}
+
 // Inserts an element with no attributes for an implied start tag.
 export fn add_implied_element(var p &Parser, atom Int) Void {
-	real_ty := p.tok_ty
-	real_atom := p.tok_atom
-	real_data := p.tok_data
-	real_n := p.tok_n
-	p.tok_ty = T_START
-	p.tok_atom = atom
-	p.tok_data = ""
-	p.tok_n = 0
-	add_element(p)
-	p.tok_ty = real_ty
-	p.tok_atom = real_atom
-	p.tok_data = real_data
-	p.tok_n = real_n
+	add_child(p, alloc(p, K_ELEMENT, atom, ""))
 }
 
 export fn adjust_math_attributes(var p &Parser) Void {

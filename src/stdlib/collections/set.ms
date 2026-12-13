@@ -18,7 +18,7 @@ fn set_probe[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) ProbeResult 
 	return table_probe(t, key, hash, (s, k) => s.key == k)
 }
 
-fn append_slot[T Hashable](var out &Set[T], slot &SetSlot[T], bucket UInt? = null) Void {
+fn append_slot[T Hashable](var out &Set[T], slot &SetSlot[T], bucket UInt?) Void {
 	out.table.insert_entry(
 		slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)), bucket
 	)
@@ -160,10 +160,12 @@ fn Set[T].union(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	out.reserve(self.length() + other.length())
 	for slot in self.table { append_slot(out, slot) }
+
 	for slot in other.table {
 		res := set_probe(out.table, slot.key, slot.hash)
 		if res.found == null { append_slot(out, slot, res.insert_at) }
 	}
+
 	return out
 }
 

@@ -238,11 +238,9 @@ export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) S
 	}
 
 	if held > 0 { out.append(symbols[(accumulator << (5 - held)) & 31]) }
-
 	if options.padded {
 		while out.length() % 8 != 0 { out.append(b'=') }
 	}
-
 	return out.build().decode_utf8() or ""
 }
 
@@ -635,6 +633,7 @@ export fn utf16_encode(text &String, little_endian Bool = true) Bytes {
 
 fn append_unit(var out &BytesBuilder, code Int, little_endian Bool) Void {
 	u := code.to_uint16_wrapping()
+
 	if little_endian { out.append_uint16_le(u) } else { out.append_uint16_be(u) }
 }
 
@@ -704,10 +703,13 @@ export fn latin1_encode(text &String) Bytes! {
 	if is_ascii_bytes(text.view_bytes()) { return ok(text.to_bytes()) }
 
 	var out = builder_with_capacity(text.length())
+
 	for scalar in text.scalar_values() {
 		if scalar > 255 { return error(invalid_data()) }
+
 		out.append(to_u8(scalar))
 	}
+
 	return ok(out.build())
 }
 

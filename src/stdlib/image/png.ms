@@ -312,7 +312,7 @@ fn png_unfilter(raw &Bytes, pos UInt, prev &List[UInt], step UInt) List[UInt]! {
 
 // What filter type `filter` predicts from the left, above and upper-left bytes.
 fn png_predict(filter, a, b, c UInt) UInt {
-	return match filter {
+	return match filter.to_int_wrapping() {
 		1 => a
 		2 => b
 		3 => (a + b) / 2
@@ -490,6 +490,7 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 
 fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
 	out.append_uint32_be(body.length().to_uint32_wrapping())
+
 	tag := kind.to_bytes()
 	out.append_bytes(tag)
 	out.append_bytes(body)
@@ -553,7 +554,8 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	}
 
 	n := channels
-	color := match n {
+
+	color := match n.to_int_wrapping() {
 		1 => 0
 		2 => 4
 		3 => 2
