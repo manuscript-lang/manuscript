@@ -36,7 +36,7 @@ ms_library(ms_io runtime/io SOURCES reactor.c io_services.c LINK ms_abi ms_base 
 ms_library(ms_core runtime/core
   SOURCES
     alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
-    park.c task.c promise.c promise_end.c promise_wait.c group.c pipe.c
+    park.c task.c promise.c promise_end.c promise_wait.c group.c pipe.c shared.c
   LINK ms_sys ms_io ms_base uv)
 # Scheduler hot files compile as one unity group so task/promise/queue calls inline.
 set(ms_core_hot queue.c park.c task.c promise.c promise_end.c promise_wait.c group.c isolate.c unwind.c)
@@ -85,6 +85,8 @@ ms_executable(core_alloc_unit runtime/core SOURCES alloc_unit.c LINK ms_core)
 add_test(NAME core_alloc COMMAND core_alloc_unit)
 ms_executable(core_unit runtime/core SOURCES core_unit.c LINK ms_core)
 add_test(NAME core_unit COMMAND core_unit)
+ms_executable(shared_unit runtime/core SOURCES shared_unit.c LINK ms_core)
+add_test(NAME shared_unit COMMAND shared_unit)
 if(APPLE)
   set(shape_libs ms_std_text ms_std_bignum zlib ms_values ms_core ms_io ms_sys uv)
 else()

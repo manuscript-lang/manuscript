@@ -1,0 +1,165 @@
+// conform: tags=testing
+// conform: phase=test
+import (
+	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	Shared, shared from "@std/shared.ms",
+	expect_equal, expect_false, expect_true from "@std/test/test.ms",
+)
+
+type Config {
+	port Int
+	hosts List[String]
+}
+
+type Node {
+	value Int
+	next Shared[Node]?
+}
+
+fn add_host(var cfg &Shared[Config], host String) Void {
+	var c = cfg.edit()
+	c.hosts.append(host)
+}
+
+test "a clone is another owner of the same value" {
+	cfg := shared(Config(port: 8080, hosts: ["a"]))
+	expect_true(cfg.is_unique())?
+
+	other := cfg.clone()
+	expect_false(cfg.is_unique())?
+	expect_equal(other.get().port, 8080)?
+	expect_equal(other.get().hosts[0], "a")?
+}
+
+test "edit copies a value other owners see, and changes a unique one in place" {
+	cfg := shared(Config(port: 8080, hosts: ["a"]))
+	var mine = cfg.clone()
+	add_host(mine, "b")
+	expect_equal(cfg.get().hosts.length(), 1)?
+	expect_equal(mine.get().hosts.length(), 2)?
+	expect_true(mine.is_unique())?
+	add_host(mine, "c")
+	expect_equal(mine.get().hosts.length(), 3)?
+}
+
+test "any value can be shared, including a function" {
+	add := shared(fn(x Int) Int => x + 1)
+	again := add.clone()
+	expect_equal(again.get()(41), 42)?
+}
+
+fn chain(length Int) Int {
+	var head Shared[Node]? = null
+	var i = 0
+
+	while i < length {
+		head = shared(Node(value: i, next: head))
+		i += 1
+	}
+
+	h := head
+	if h != null { return h.get().value }
+
+	return -1
+}
+
+test "a long chain drops without deep recursion" {
+	expect_equal(chain(1000000), 999999)?
+}
+
+fn read_many(cfg &Shared[Config], rounds Int) Shared[Config]! {
+	var total = 0
+	var i = 0
+
+	while i < rounds {
+		c := cfg.clone()
+		total += c.get().port
+		i += 1
+	}
+
+	return ok(shared(Config(port: total, hosts: cfg.get().hosts.clone())))
+}
+
+fn start(cfg Shared[Config]) Promise[Shared[Config]] {
+	return promise(
+		() => read_many(cfg, 10000),
+		options: PromiseOptions(placement: Placement.Spread)
+	)
+}
+
+test "owners on other threads clone and drop the same value" {
+	cfg := shared(Config(port: 1, hosts: ["a", "b"]))
+	var started List[Promise[Shared[Config]]] = []
+	var k = 0
+
+	while k < 4 {
+		started.append(start(cfg.clone()))
+		k += 1
+	}
+
+	var sum = 0
+
+	for p in started {
+		result := p.wait()?
+		sum += result.get().port
+		expect_equal(result.get().hosts.length(), 2)?
+	}
+
+	expect_equal(sum, 40000)?
+	expect_true(cfg.is_unique())?
+}
+
+test "take moves out in place when unique and clones when shared" {
+	only := shared(Config(port: 9000, hosts: ["x", "y"]))
+	unwrapped := only.take()
+	expect_equal(unwrapped.port, 9000)?
+	expect_equal(unwrapped.hosts.length(), 2)?
+
+	first := shared(Config(port: 7000, hosts: ["a"]))
+	second := first.clone()
+	copied := second.take()
+	expect_equal(copied.port, 7000)?
+	expect_true(first.is_unique())?
+	expect_equal(first.get().hosts[0], "a")?
+}
+
+test "equals and hash work on Shared values" {
+	a := shared(Config(port: 80, hosts: ["a"]))
+	same := a.clone()
+	equal_copy := shared(Config(port: 80, hosts: ["a"]))
+	different := shared(Config(port: 443, hosts: ["a"]))
+	expect_true(a == same)?
+	expect_true(a == equal_copy)?
+	expect_false(a == different)?
+
+	nan_list := shared([0.0 / 0.0])
+	nan_same := nan_list.clone()
+	expect_false(nan_list == nan_same)?
+
+	k1 := shared("alpha")
+	k2 := shared("beta")
+	var counts Map[Shared[String], Int] = {}
+	counts[k1.clone()] = 1
+	counts[k2.clone()] = 2
+	expect_equal(counts.get(shared("alpha")), 1)?
+	expect_equal(counts.get(k2), 2)?
+}
+
+interface Scorer {
+	fn score(x Int) Int
+}
+
+type Adder {
+	bias Int
+}
+
+fn Adder.score(x Int) Int => x + self.bias
+
+test "non-Closeable interface values can be shared" {
+	s Scorer := Adder(bias: 10)
+	held := shared(s)
+	again := held.clone()
+	expect_equal(again.get().score(5), 15)?
+}
+// expect-exit: 0
+// expect-tests: passed=8 failed=0

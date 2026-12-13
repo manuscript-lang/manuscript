@@ -9,7 +9,7 @@ Decision (Chinmay): these apply to every PR and thread.
 **Design.**
 - The C compiler in `src/` is THE compiler. `tools/ms1/` is an experimental side project and benchmark workload: default all work to C, port proven ms1 ideas back, change ms1 only when a task names it (Chinmay, 2026-12-07).
 - Manuscript first: behavior goes in stdlib `.ms`; C keeps small, general runtime primitives. Stdlib externs live in internal modules with no `...` stubs; types carry methods, not getter functions. Go parity means the same outcome in idiomatic Manuscript, not a 1:1 API.
-- Memory: one owner per value, no refcounting, no implicit copies, borrow by default, `.clone()` the only copy, scalars always copy ([references](../../../documentation/core-language/types/references.md), [signature modes](../language/a-signature-states-how-each-parameter-is-treated.md)).
+- Memory: one owner per value, no implicit copies, borrow by default, `.clone()` the only copy, scalars always copy; `Shared[T Clonable]` (`@std/shared.ms`, 2026-12-12) is the one counted type, with copy-on-write `edit()` and no `Closeable` resources ([references](../../../documentation/core-language/types/references.md), [signature modes](../language/a-signature-states-how-each-parameter-is-treated.md)).
 - Threads: minimal cross-thread state, no complex locking; only a few things cross a thread boundary.
 - Errors are specific: name the failing value, place and expected form. Narrow an optional with `v != null`, not `if v := x`.
 - No language-comparison tables in docs, wiki, READMEs or proposals; give idiom guidance as prose. Dated `bench/` result pages stay.

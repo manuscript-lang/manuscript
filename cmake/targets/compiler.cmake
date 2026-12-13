@@ -54,7 +54,8 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 # Tooling and LSP.
 ms_library(ms_tooling tooling
   SOURCES
-    lint_rules.c lint.c lint_metrics.c lint_defaults.c lint_returns.c lint_bytes.c lint_settings.c lint_text.c
+    lint_rules.c lint.c lint_metrics.c lint_defaults.c lint_returns.c lint_bytes.c lint_shared.c lint_settings.c
+    lint_text.c
     lint_effects.c lint_imports.c lint_unreachable.c lint_matches.c lint_syntax.c lint_calls.c lint_banned.c
     lint_idioms.c lint_promises.c lint_recursion.c lint_terse.c lint_terse_stmts.c inspect.c doc_comment.c
     decl_header.c guide.c guide_pages.c search_text.c occurrence.c json_value.c findings.c snippet.c checked_input.c

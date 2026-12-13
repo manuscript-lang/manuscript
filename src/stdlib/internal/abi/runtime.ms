@@ -537,3 +537,24 @@ export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
 
 // Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
 export extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
+
+// The counted block behind `Shared[T]` (src/runtime/core/shared.c). `msrt_shared_new`
+// moves `value` into a new block with one reference and returns the address of the
+// value inside it.
+export extern fn msrt_shared_new[T](move value T) Ptr[UInt8]
+
+export extern fn msrt_shared_retain(value Ptr[UInt8]?) Void
+
+// Drops one reference; the last one drops the value and frees the block. Ignores null.
+export extern fn msrt_shared_release(value Ptr[UInt8]?) Void
+
+// 1 when the caller holds the only reference.
+export extern fn msrt_shared_unique(value Ptr[UInt8]?) UInt8
+
+// 1 when the caller holds the only reference and no cross-thread merge mail is queued,
+// so `take()` may move the value out and free the shell immediately.
+export extern fn msrt_shared_try_take(value Ptr[UInt8]?) UInt8
+
+// Frees the block shell after `take()` has moved the value out, without dropping
+// `value`.
+export extern fn msrt_shared_free_shell(value Ptr[UInt8]?) Void

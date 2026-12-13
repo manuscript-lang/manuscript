@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Pipe[Int] does not satisfy Clonable; it is or holds a Closeable resource, which has one owner and closes once, so it cannot be cloned; move it, or use it in place",
+        "position": {
+          "file": "shared-rejects-resource.ms",
+          "line": 25,
+          "column": 10,
+          "offset": 510
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Guard does not satisfy Clonable; it is or holds a Closeable resource, which has one owner and closes once, so it cannot be cloned; move it, or use it in place",
+        "position": {
+          "file": "shared-rejects-resource.ms",
+          "line": 30,
+          "column": 10,
+          "offset": 572
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "View does not satisfy Clonable; it is or holds a native value without a `clone` of its own, which has one owner, so it cannot be cloned; move it, or use it in place",
+        "position": {
+          "file": "shared-rejects-resource.ms",
+          "line": 35,
+          "column": 10,
+          "offset": 643
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/shared-rejects-resource.ms:25:10: type: Pipe[Int] does not satisfy Clonable; it is or holds a Closeable resource, which has one owner and closes once, so it cannot be cloned; move it, or use it in place\n    |\n 25 |     _ := shared(p)\n    |          ^\n<DIR>/shared-rejects-resource.ms:30:10: type: Guard does not satisfy Clonable; it is or holds a Closeable resource, which has one owner and closes once, so it cannot be cloned; move it, or use it in place\n    |\n 30 |     _ := shared(g)\n    |          ^\n<DIR>/shared-rejects-resource.ms:35:10: type: View does not satisfy Clonable; it is or holds a native value without a `clone` of its own, which has one owner, so it cannot be cloned; move it, or use it in place\n    |\n 35 |     _ := shared(v)\n    |          ^\n3 errors; fix them and re-run\n"
+    }
+  }
+}
