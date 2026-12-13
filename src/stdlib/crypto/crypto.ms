@@ -22,6 +22,7 @@ import (
 	AES_CBC, AES_CTR, CryptoHasher as NativeHasher, PK_ECDSA, PK_RSA_PKCS1,
 	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	alg_index, crypto_digest, curve_index from "@std/internal/crypto/crypto.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
@@ -302,10 +303,11 @@ fn HashAlgorithm.hmac(key, data &Bytes) Bytes! {
 // iteration count. Returns EINVAL for zero iterations or a length outside
 // 1 through 1048576.
 fn HashAlgorithm.derive_key(password, salt &Bytes, iterations, length UInt) Bytes! {
-	return ms_crypto_pbkdf2(
-		alg_index(self), password, salt, iterations.to_int() or -1,
-		length.to_int() or -1
-	)
+	rounds := iterations.to_int()
+	size := length.to_int()
+	if rounds == null or size == null { return error(invalid_input()) }
+
+	return ms_crypto_pbkdf2(alg_index(self), password, salt, rounds, size)
 }
 
 /*
@@ -314,7 +316,10 @@ An empty `salt` uses the algorithm's zero-filled default. Returns EINVAL when
 `length` is zero or exceeds 255 times the digest size.
 */
 fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
-	return ms_crypto_hkdf(alg_index(self), secret, salt, info, length.to_int() or -1)
+	size := length.to_int()
+	if size == null { return error(invalid_input()) }
+
+	return ms_crypto_hkdf(alg_index(self), secret, salt, info, size)
 }
 
 // Creates an incremental hasher for this algorithm.

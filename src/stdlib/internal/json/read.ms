@@ -27,39 +27,36 @@ type LimitsResult {
 
 // The optional input-size, nesting and value-count bounds a caller passed.
 type Bounds {
-	has_b, has_d, has_v Bool
-	max_b, max_d, max_v Int
+	max_b, max_d, max_v Int?
 }
 
-fn negative_bound(b &Bounds) Bool {
-	if b.has_b and b.max_b < 0 { return true }
-	if b.has_d and b.max_d < 0 { return true }
-
-	return b.has_v and b.max_v < 0
+fn is_negative(bound Int?) Bool {
+	return bound != null and bound < 0
 }
 
-// Whether a text of `len` bytes exceeds the length limit or the caller's bound.
-fn too_long(len UInt, b &Bounds) Bool {
-	return len > STRING_MAX_LENGTH or (b.has_b and len > (b.max_b.to_uint64() or 0))
+// The bound as a count; the caller has already rejected a negative one.
+fn count_of(bound Int?) UInt? {
+	if bound == null { return null }
+	return bound.to_uint64_wrapping()
 }
 
 fn check_limits(len UInt, b &Bounds) LimitsResult {
-	if negative_bound(b) {
+	if is_negative(b.max_b) or is_negative(b.max_d) or is_negative(b.max_v) {
 		return LimitsResult(
 			status: MS_STATUS_INVALID_INPUT, max_depth: 0, max_values: 0
 		)
 	}
 
-	max_d := b.max_d.to_uint64() or 0
-	max_v := b.max_v.to_uint64() or 0
-	if too_long(len, b) {
+	max_b := count_of(b.max_b)
+	if len > STRING_MAX_LENGTH or (max_b != null and len > max_b) {
 		return LimitsResult(
 			status: MS_STATUS_LIMIT_EXCEEDED, max_depth: 0, max_values: 0
 		)
 	}
 
-	lim_d := if b.has_d and max_d < JSON_DEPTH_CEILING { max_d } else { JSON_DEPTH_CEILING }
-	lim_v := if b.has_v { max_v } else { I64_MAX }
+	max_d := count_of(b.max_d) or JSON_DEPTH_CEILING
+	lim_d := if max_d < JSON_DEPTH_CEILING { max_d } else { JSON_DEPTH_CEILING }
+	lim_v := count_of(b.max_v) or I64_MAX
 	return LimitsResult(status: MS_STATUS_OK, max_depth: lim_d, max_values: lim_v)
 }
 
@@ -74,11 +71,16 @@ READ_OUT := 88
 READ_ERR := 96
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn optional_bound(req ConstPtr[Void], flag_at Int) Int? {
+	if sh_i64(req, flag_at) == 0 { return null }
+	return sh_i64(req, flag_at + 8)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn read_bounds(req ConstPtr[Void]) Bounds {
 	return Bounds(
-		has_b: sh_i64(req, 8) != 0, has_d: sh_i64(req, 24) != 0,
-		has_v: sh_i64(req, 40) != 0, max_b: sh_i64(req, 16), max_d: sh_i64(req, 32),
-		max_v: sh_i64(req, 48)
+		max_b: optional_bound(req, 8), max_d: optional_bound(req, 24),
+		max_v: optional_bound(req, 40)
 	)
 }
 

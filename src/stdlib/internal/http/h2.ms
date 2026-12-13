@@ -13,7 +13,7 @@ import (
 	ms_h2_submit_rst, ms_h2_take_fields, ms_h2_want_write, ms_h2_window_available,
 	ms_h2_write_data from "@std/internal/abi/net.ms",
 	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
-	header_ascii_lower_text from "@std/internal/http/headers.ms",
+	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
 export fn h2_session_new(max_header_bytes Int) Ptr[H2Session]? {
@@ -81,7 +81,7 @@ fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 	}
 
 	for name in hdrs.names() {
-		lname := header_ascii_lower_text(name)
+		lname := ascii_lower_text(name)
 		for value in hdrs.get_all_bytes(name) or [] {
 			add_field(fields, lname, value)
 		}

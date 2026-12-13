@@ -21,8 +21,8 @@ QUIRKY_SYSTEM := "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
 
 // The public and system identifiers read from a doctype, and how far the scan got.
 type DoctypeIds {
-	keys List[String] = []
-	values List[String] = []
+	// The identifiers read so far: `public` and `system` with their values.
+	found List[Attr] = []
 	// The keyword being read: `public`, `system`, or empty once both are read.
 	key String = ""
 	pos UInt = 0
@@ -47,8 +47,9 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 
 	start := ids.pos + 1
 	end := b.view(0, size).index_of_byte(quote, start) or size
-	ids.keys.append(ids.key.clone())
-	ids.values.append(b.view(start, end).decode_utf8() or "")
+	ids.found.append(Attr(
+		key: ids.key.clone(), value: b.view(start, end).decode_utf8() or "", ns: ""
+	))
 	ids.pos = size.min(end + 1)
 
 	if ids.key == "public" {
@@ -91,23 +92,19 @@ fn public_id_quirky(public_id &String, count UInt) Bool {
 }
 
 // Whether the identifiers put the document in quirks mode.
-fn identifiers_quirky(keys, values &List[String]) Bool {
-	if keys.is_empty() { return false }
-	if keys[0] == "public" and public_id_quirky(lower_scalars(values[0]), keys.length()) {
+fn identifiers_quirky(found &List[Attr]) Bool {
+	if found.is_empty() { return false }
+
+	first := found[0]
+	if (
+		first.key == "public"
+		and public_id_quirky(lower_scalars(first.value), found.length())
+	) {
 		return true
 	}
 
-	last := keys.length() - 1
-	return keys[last] == "system" and ascii_equal_fold(values[last], QUIRKY_SYSTEM)
-}
-
-// Records the identifiers as the doctype node's attributes.
-fn add_identifiers(var p &Parser, node UInt, ids &DoctypeIds) Void {
-	p.nodes[node].attrs = (0..ids.keys.length()).map(
-		i => Attr(
-			key: ids.keys[i].clone(), value: ids.values[i].clone(), ns: ""
-		)
-	)
+	last := found[found.length() - 1]
+	return last.key == "system" and ascii_equal_fold(last.value, QUIRKY_SYSTEM)
 }
 
 // Parses the contents of a doctype token into a doctype node under the document,
@@ -128,8 +125,8 @@ export fn add_doctype(var p &Parser, text &String) Bool {
 	if size - pos < 6 { return name != "html" or pos < size }
 
 	ids := read_identifiers(b, size, pos)
-	add_identifiers(p, node, ids)
+	p.nodes[node].attrs = ids.found.clone()
 	if ids.key != "" or ids.pos < size { return true }
 
-	return name != "html" or identifiers_quirky(ids.keys, ids.values)
+	return name != "html" or identifiers_quirky(ids.found)
 }

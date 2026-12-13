@@ -5,8 +5,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	ascii_alnum, ascii_lower, hex_upper_char,
-	hex_value from "@std/internal/text/ascii.ms",
+	ascii_alnum, hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
 )
 
 // The URL part an escape applies to; each part leaves different punctuation as it is.
@@ -261,17 +260,6 @@ export fn dot_count_range(data &Bytes, start, end UInt) UInt {
 		if data.get(i) != b'.' { return 0 }
 	}
 	return n
-}
-
-export fn lower_ascii(data &Bytes) Bytes {
-	var out = BytesBuilder()
-
-	for i in 0..data.length() {
-		c := data.get(i).to_int()
-		out.append(ascii_lower(c).to_uint8_wrapping())
-	}
-
-	return out.build()
 }
 
 export fn valid_query(query &Bytes) Bool {

@@ -2,7 +2,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Url, parse_url from "@std/net/url.ms",
 
-	header_ascii_lower_text from "@std/internal/http/headers.ms",
+	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
 export URL_FULL := 0
@@ -138,7 +138,7 @@ export fn http_url_text(url &HttpUrl) String {
 }
 
 export fn http_url_host(url &HttpUrl) String {
-	return header_ascii_lower_text(url.url.host)
+	return ascii_lower_text(url.url.host)
 }
 
 export fn http_url_is_https(url &HttpUrl) Bool {

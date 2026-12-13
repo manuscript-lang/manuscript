@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ascii_lower from "@std/internal/text/ascii.ms",
+	ascii_lower, ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
 export fn is_space(c Int) Bool {
@@ -34,19 +34,7 @@ export fn lowered_text(src &Bytes, start, end UInt) String {
 	text := src.view(start, end).decode_utf8() or ""
 	if not needs_ascii_lowering(src, start, end) { return text }
 
-	var out = ""
-
-	for c in text.chars() {
-		code := c.scalar_at(0)
-
-		if code >= 65 and code <= 90 {
-			out += c.lower()
-		} else {
-			out += c
-		}
-	}
-
-	return out
+	return ascii_lower_text(text)
 }
 
 // Line breaks are normalized to LF.
