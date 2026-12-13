@@ -4,7 +4,7 @@ import (
 	JsonValue from "@std/data/json.ms",
 
 	ascii_alnum, hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
-	empty, escape, unescape from "@std/internal/url/escape.ms",
+	EscapeMode, empty, escape, unescape from "@std/internal/url/escape.ms",
 	read_url from "@std/internal/url/read.ms",
 	resolve_url, write_url from "@std/internal/url/write.ms",
 )
@@ -117,10 +117,14 @@ fn text_of(data &Bytes) String! {
 fn query_entry(data &Bytes, start, stop UInt) QueryEntry? {
 	found UInt := data.index_of_byte(61, start) or stop
 	split := if found < stop { found } else { stop }
-	key := unescape(data.view(start, split), 5)
+	key := unescape(data.view(start, split), EscapeMode.Query)
 	if key == null { return null }
 
-	value := if split < stop { unescape(data.view(split + 1, stop), 5) } else { empty() }
+	value := if split < stop {
+		unescape(data.view(split + 1, stop), EscapeMode.Query)
+	} else {
+		empty()
+	}
 	if value == null { return null }
 
 	key_text := key.decode_utf8()
@@ -208,9 +212,9 @@ export fn format_query(entries &List[QueryEntry]) String {
 		if index > 0 {
 			out.append(38)
 		}
-		out.append_bytes(escape(entries[index].key.view_bytes(), 5))
+		out.append_bytes(escape(entries[index].key.view_bytes(), EscapeMode.Query))
 		out.append(61)
-		out.append_bytes(escape(entries[index].value.view_bytes(), 5))
+		out.append_bytes(escape(entries[index].value.view_bytes(), EscapeMode.Query))
 	}
 
 	return out.build().decode_utf8() or ""

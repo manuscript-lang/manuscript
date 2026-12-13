@@ -104,3 +104,9 @@ export fn decimal_value(hold bv &Bytes, vo, vl UInt) UInt {
 export fn has_nul(text &String) Bool {
 	return text.contains("\u{0}")
 }
+
+// The four hex digits of a code point or unit, zero padded; upper case when `upper`.
+export fn hex4(code Int, upper Bool) String {
+	digits := code.to_hex()
+	return (if upper { digits.upper() } else { digits }).pad_start(4, "0")
+}

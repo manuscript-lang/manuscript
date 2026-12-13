@@ -7,9 +7,9 @@ import (
 
 	ascii_digit, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
-	count_byte, empty, escape, has_control, is_canonical, is_star, last_index,
-	lower_ascii, starts_with, sub, unescape, valid_encoded, valid_optional_port,
-	valid_query from "@std/internal/url/escape.ms",
+	EscapeMode, count_byte, empty, escape, has_control, is_canonical, is_star,
+	last_index, lower_ascii, starts_with, sub, unescape, valid_encoded,
+	valid_optional_port, valid_query from "@std/internal/url/escape.ms",
 )
 
 // Whether `c` may follow the first letter of a scheme, but not start one.
@@ -44,9 +44,9 @@ fn read_bracketed_host(host &Bytes, close UInt) Bytes? {
 			host.get(i).to_int() == 37 and host.get(i + 1).to_int() == 50
 			and host.get(i + 2).to_int() == 53
 		) {
-			before := unescape(host.view(0, i), 2)
-			zone := unescape(host.view(i, close), 3)
-			after := unescape(host.view(close, host.length()), 2)
+			before := unescape(host.view(0, i), EscapeMode.Host)
+			zone := unescape(host.view(i, close), EscapeMode.Zone)
+			after := unescape(host.view(close, host.length()), EscapeMode.Host)
 			if before == null or zone == null or after == null { return null }
 
 			return before.concat(zone).concat(after)
@@ -55,7 +55,7 @@ fn read_bracketed_host(host &Bytes, close UInt) Bytes? {
 		i += 1
 	}
 
-	return unescape(host, 2)
+	return unescape(host, EscapeMode.Host)
 }
 
 // The unescaped host and port of an authority, or null when they are malformed.
@@ -74,7 +74,7 @@ fn read_joined_host(host &Bytes) Bytes? {
 		return null
 	}
 
-	return unescape(host, 2)
+	return unescape(host, EscapeMode.Host)
 }
 
 // Lowercases text that may hold invalid UTF-8: each bad byte becomes
@@ -193,21 +193,23 @@ fn read_endpoint(authority &Bytes) Endpoint? {
 // The escaped form of the path text `raw`: itself when it is a valid encoding, else the
 // escape of what it decodes to. Null for a bad escape or a path that is not UTF-8.
 export fn read_path(raw &Bytes) String? {
-	if is_canonical(raw, 0) { return raw.decode_utf8() }
+	if is_canonical(raw, EscapeMode.Path) { return raw.decode_utf8() }
 
-	decoded := unescape(raw, 0)
+	decoded := unescape(raw, EscapeMode.Path)
 	if decoded == null or decoded.decode_utf8() == null { return null }
-	if not raw.is_empty() and valid_encoded(raw, 0) { return raw.decode_utf8() }
+	if not raw.is_empty() and valid_encoded(raw, EscapeMode.Path) {
+		return raw.decode_utf8()
+	}
 	if is_star(decoded) { return decoded.decode_utf8() }
 
-	return escape(decoded, 0).decode_utf8()
+	return escape(decoded, EscapeMode.Path).decode_utf8()
 }
 
 // The decoded fragment text, or null for a bad escape or text that is not UTF-8.
 fn read_fragment(raw &Bytes) String? {
-	if is_canonical(raw, 6) { return raw.decode_utf8() }
+	if is_canonical(raw, EscapeMode.Fragment) { return raw.decode_utf8() }
 
-	decoded := unescape(raw, 6)
+	decoded := unescape(raw, EscapeMode.Fragment)
 	if decoded == null { return null }
 
 	return decoded.decode_utf8()

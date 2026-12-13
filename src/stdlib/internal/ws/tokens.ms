@@ -128,13 +128,8 @@ export type DeflateOffer {
 
 // The parameters of one extension: where they end and which takeover flags they set.
 type ExtensionParams {
-	ok Bool
 	end UInt
 	server_flag, client_flag Bool
-}
-
-fn bad_params() ExtensionParams {
-	return ExtensionParams(ok: false, end: 0, server_flag: false, client_flag: false)
 }
 
 // The end of the parameter whose name ends at `kend`, past its value if it has one.
@@ -153,8 +148,8 @@ fn param_terminated(line &Bytes, after UInt) Bool {
 	return b == 44 or b == 59
 }
 
-// Reads the `;`-separated parameters that start at `start`.
-fn scan_params(line &Bytes, start UInt) ExtensionParams {
+// Reads the `;`-separated parameters that start at `start`; null when malformed.
+fn scan_params(line &Bytes, start UInt) ExtensionParams? {
 	var pos UInt = start
 	var srv = false
 	var cli = false
@@ -162,10 +157,10 @@ fn scan_params(line &Bytes, start UInt) ExtensionParams {
 	while pos < line.length() and line.get(pos).to_int() == 59 {
 		kstart := skip_blanks(line, pos + 1, line.length())
 		kend := next_token_end(line, kstart)
-		if kend == kstart { return bad_params() }
+		if kend == kstart { return null }
 
 		after := param_end(line, kend)
-		if not param_terminated(line, after) { return bad_params() }
+		if not param_terminated(line, after) { return null }
 
 		key := line.view(kstart, kend)
 		if key == "server_no_context_takeover".view_bytes() { srv = true }
@@ -173,7 +168,7 @@ fn scan_params(line &Bytes, start UInt) ExtensionParams {
 		pos = after
 	}
 
-	return ExtensionParams(ok: true, end: pos, server_flag: srv, client_flag: cli)
+	return ExtensionParams(end: pos, server_flag: srv, client_flag: cli)
 }
 
 fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
@@ -187,7 +182,7 @@ fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 		if nend == nstart { return out }
 
 		params := scan_params(line, skip_blanks(line, nend, line.length()))
-		if not params.ok { return out }
+		if params == null { return out }
 
 		pos = params.end
 		if pos < n and line.get(pos).to_int() != 44 { return out }
