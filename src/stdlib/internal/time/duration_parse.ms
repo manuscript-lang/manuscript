@@ -66,7 +66,7 @@ fn var DurationScan.micro_scale(suffix UInt8) Int! {
 
 // Reads a unit and returns how many nanoseconds one of it holds.
 fn var DurationScan.read_unit() Int! {
-	suffix := self.cur.next()
+	suffix := self.cur.take()
 	if suffix == null { return error(invalid_data()) }
 	if suffix == b'h' { return ok(3600000000000) }
 	if suffix == b's' { return ok(1000000000) }

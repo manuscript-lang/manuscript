@@ -30,7 +30,7 @@ fn ByteCursor.peek_at(offset UInt) UInt8? {
 	return self.raw.get(pos)
 }
 
-fn var ByteCursor.next() UInt8? {
+fn var ByteCursor.take() UInt8? {
 	if self.at >= self.raw.length() { return null }
 
 	b := self.raw.get(self.at)
