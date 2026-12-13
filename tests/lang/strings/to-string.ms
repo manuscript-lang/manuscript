@@ -137,7 +137,7 @@ test "generics views bound methods functions and resources" {
 	(
 		check(
 			value: queue.to_string(),
-			expected: "Queue(capacity: some(1), head: 0, items: [])",
+			expected: "Queue(capacity: some(1), items: Deque(size: 0, slots: [], start: 0))",
 		)?
 	)
 }
