@@ -345,10 +345,10 @@ fn var JpegDecoder.ready_member(head &JpegScanHeader, m UInt) Void! {
 
 	needs_dc := not self.progressive or (head.scan.ss == 0 and head.scan.ah == 0)
 	needs_ac := not self.progressive or head.scan.ss > 0
-	if needs_dc and not self.dc_tables[head.dc_ids[m]].present {
+	if needs_dc and self.dc_tables[head.dc_ids[m]].mincode.is_empty() {
 		return error(bad("JPEG scan uses a missing DC table"))
 	}
-	if needs_ac and not self.ac_tables[head.ac_ids[m]].present {
+	if needs_ac and self.ac_tables[head.ac_ids[m]].mincode.is_empty() {
 		return error(bad("JPEG scan uses a missing AC table"))
 	}
 

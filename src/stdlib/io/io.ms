@@ -176,12 +176,6 @@ fn wait_fd(id, events Int) Int! {
 	return ok(waited)
 }
 
-// Waits until the descriptor can be read: false when the wait ended without it (the
-// stream is over).
-fn wait_readable(id Int) Bool! {
-	return ok(wait_fd(id, 1)? != 0)
-}
-
 fn prepare_source(var s &DescriptorSource) Void {
 	if s.prepared or s.id < 0 { return }
 
@@ -252,7 +246,7 @@ fn var DescriptorSource.next() Bytes?! {
 			}
 			End => return ok(null)
 			NotReady => {
-				if not wait_readable(self.id)? { return ok(null) }
+				if wait_fd(self.id, 1)? == 0 { return ok(null) }
 			}
 		}
 	}

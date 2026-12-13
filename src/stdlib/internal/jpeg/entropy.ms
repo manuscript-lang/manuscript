@@ -16,8 +16,6 @@ fn pow2(n UInt) UInt {
 
 // A Huffman decoding table, indexed by code length 1 through 16.
 export type JpegHuffman {
-	// Whether a DHT segment defined this table.
-	present Bool
 	// The smallest code of each length.
 	mincode List[UInt]
 	// The largest code of each length, or `NO_CODE` when none has that length.
@@ -98,12 +96,12 @@ export fn build_huffman(counts, values List[UInt]) JpegHuffman! {
 		code *= 2
 	}
 
-	return ok(JpegHuffman(true, mincode, maxcode, valptr, values))
+	return ok(JpegHuffman(mincode, maxcode, valptr, values))
 }
 
-// A table no DHT segment has defined.
+// A table no DHT segment has defined: its `mincode` is empty.
 export fn empty_huffman() JpegHuffman {
-	return JpegHuffman(false, List[UInt](), List[UInt](), List[UInt](), List[UInt]())
+	return JpegHuffman(List[UInt](), List[UInt](), List[UInt](), List[UInt]())
 }
 
 // The entropy-coded bit reader and the state a scan carries between blocks.
