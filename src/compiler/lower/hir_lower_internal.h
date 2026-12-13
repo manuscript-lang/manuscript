@@ -48,7 +48,21 @@ bool hl_collection_ctor_supported(Lower *cx, const MsFacts *facts, const LowerSu
                                   MirTy recv_mty, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 void hl_emit_unwind_check(HirLowerCtx *hl);
-bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t);
+bool hl_is_len_or_empty_method(const MsCheckProgram *prog, const MsMethodEntry *entry, bool *is_empty_out);
+void hl_emit_len_or_empty(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty, bool is_empty);
+bool hl_native_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                         MirTy recv_mty, const HirTerm *t, const MsCall *call);
+void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
+bool hl_is_raw_buf_fn(const Lower *cx, MsSymbolId sym);
+bool hl_raw_buf_supported(Lower *cx, const MsCall *call, MsSymbolId sym, uint32_t nargs);
+void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty);
+bool hl_is_c_fn(const Lower *cx, MsSymbolId sym);
+bool hl_c_fn_supported(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, const HirTerm *t,
+                       const MsCall *call, MsSymbolId sym);
+void hl_emit_c_fn(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty);
+MirTy hl_post_conv_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                       HirOperand op, MirTy recv_mty);
+bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged);
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);
 
 #endif

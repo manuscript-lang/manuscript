@@ -492,7 +492,10 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   case MS_E_MEMBER: {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_FIELD) return hb_place_of_expr(b, expr);
-    const HirPlaceId left = hb_expr(b, expr->u.member.left);
+    const bool static_left = ref != NULL && (ref->kind == MS_REF_CASE || ref->kind == MS_REF_CONSTANT ||
+                                             ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_TYPE ||
+                                             ref->kind == MS_REF_MODULE);
+    const HirPlaceId left = static_left ? HIR_NO_PLACE : hb_expr(b, expr->u.member.left);
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = hb_op(left, expr->u.member.left->id)},
                           ty, expr->pos, expr->id);
   }
