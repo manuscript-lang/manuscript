@@ -66,18 +66,14 @@ static inline bool ms_own_is_wrap_ref(const MsCheckProgram *p, const MsTypeRef *
 static inline bool ms_own_is_wrap_ty(const MsCheckProgram *p, MsTy ty) {
   return ty != MS_TY_NONE && (ms_ty_is(&p->types, ty, MS_BUILTIN_Nullable) || ms_ty_is(&p->types, ty, MS_BUILTIN_Result));
 }
-static inline bool ms_own_is_local(const MsFacts *f, MsNode n, uint32_t *out) {
+static inline bool ms_own_ref_kind(const MsFacts *f, MsNode n, MsRefKind kind, uint32_t *out) {
   const MsRef *r = ms_facts_ref(f, n);
-  if (r == NULL || r->kind != MS_REF_LOCAL) return false;
+  if (r == NULL || r->kind != kind) return false;
   if (out != NULL) *out = r->local;
   return true;
 }
-static inline bool ms_own_is_param(const MsFacts *f, MsNode n, uint32_t *out) {
-  const MsRef *r = ms_facts_ref(f, n);
-  if (r == NULL || r->kind != MS_REF_PARAM) return false;
-  if (out != NULL) *out = r->local;
-  return true;
-}
+static inline bool ms_own_is_local(const MsFacts *f, MsNode n, uint32_t *out) { return ms_own_ref_kind(f, n, MS_REF_LOCAL, out); }
+static inline bool ms_own_is_param(const MsFacts *f, MsNode n, uint32_t *out) { return ms_own_ref_kind(f, n, MS_REF_PARAM, out); }
 static inline bool ms_own_is_last(const MsFacts *f, const MsExpr *e) {
   return ms_own_is_name(e) && f->last != NULL && e->id < f->node_count && f->last[e->id] != 0;
 }
@@ -89,6 +85,11 @@ static inline bool ms_own_is_value_ref(MsRefKind k) {
 static inline bool ms_own_fn_returns_ref(const MsTyTable *t, MsTy ty) {
   return ty != MS_TY_NONE && ms_ty_kind(t, ty) == MS_TY_FUNCTION && ms_ty_result_ref(t, ty);
 }
+static inline bool ms_own_result_is_direct_ref(const MsCheckProgram *p, const MsTypeRef *r) {
+  return r != NULL && (r->is_ref || (ms_own_is_wrap_ref(p, r) && ms_own_written_ok_is_ref(p, r)));
+}
+bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint32_t index);
+bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member);
 static inline bool ms_own_look_arg(const MsCheckProgram *p, const MsCall *c, uint32_t i) {
   return ms_own_look_field(p, c, i) || ms_own_look_carrier(p, c, i);
 }
@@ -158,6 +159,7 @@ typedef struct MsOwnCallable {
 typedef void (*MsOwnCallableFn)(void *ctx, const MsOwnCallable *callable);
 bool ms_own_decl_callables(const MsDecl *decl, unsigned flags, MsOwnCallableFn fn, void *ctx);
 void ms_own_module_callables(const MsModule *tree, unsigned flags, MsOwnCallableFn fn, void *ctx);
+void ms_own_walk_module(const MsModule *tree, unsigned flags, MsOwnCallableFn on_call, const MsVisitor *on_decl, void *ctx);
 
 /* ---- places & shared ownership helpers ---- */
 
@@ -174,7 +176,7 @@ void ms_own_note_if_var(MsCheckProgram *program, uint32_t module, MsPos pos, con
 const MsMethodEntry *ms_own_close_method(MsCheckProgram *program, MsTy ty, MsName close_name);
 bool ms_own_writes_name(const MsTypeRef *t, MsName name);
 const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole);
-bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to);
+bool ms_own_loop_holds(MsStmts body, uint32_t from, uint32_t to, bool strict);
 
 /* ---- backward liveness ---- */
 
@@ -204,7 +206,6 @@ MsTy **ms_own_declared_borrows(MsCheckProgram *program);
 void ms_own_declared_free(MsCheckProgram *program, MsTy **written);
 void ms_own_result_mixed(MsCheckProgram *program, MsClassifier *classes, MsTy **written, uint32_t module);
 void ms_own_changes(MsCheckProgram *program, uint32_t module);
-void ms_own_held_changes(MsCheckProgram *program, uint32_t module);
 void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_look_stores(MsCheckProgram *program, uint32_t module);
