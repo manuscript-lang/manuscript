@@ -618,7 +618,7 @@ fn with_request_id(var exchange &HttpExchange, next fn(var &HttpExchange) Void!)
 	var id = request.get("X-Request-Id") or ""
 
 	if not usable_id(id) {
-		id = new_id()?
+		id = uuid_v4().map_error(e => Error(e.message.clone(), kind: "EIO"))?
 		request.remove("X-Request-Id")
 		request.append("X-Request-Id", id)?
 	}
@@ -640,13 +640,6 @@ fn usable_id(id &String) Bool {
 	}
 
 	return true
-}
-
-fn new_id() String! {
-	made := uuid_v4()
-	if made.is_error() { return error(Error(made.err().message.clone(), kind: "EIO")) }
-
-	return ok(made.get())
 }
 
 // One request as `access_log` writes it.
