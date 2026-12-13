@@ -34,15 +34,14 @@ export type TlsInfo {
 	// Negotiated cipher suite as its numeric IANA identifier, such as 4865 (0x1301) for
 	// TLS_AES_128_GCM_SHA256.
 	cipher_suite Int
-	// The application protocol both sides agreed on, or an empty string when none was
-	// negotiated.
-	alpn String
 	// The peer's presented certificates as DER bytes, leaf first; empty when the peer
 	// sent none.
 	peer_certificates List[Bytes]
 	// True when the peer's certificate chain was verified against the configured roots;
 	// False when no peer chain was verified.
 	verified Bool
+	// The application protocol both sides agreed on; null when none was negotiated.
+	alpn String?
 }
 
 // Client or server TLS settings, including roots, certificates, and ALPN protocols.

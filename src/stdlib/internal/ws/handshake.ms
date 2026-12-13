@@ -243,18 +243,18 @@ fn comma_list_has(line, want &Bytes) Bool {
 	return false
 }
 
-// The first offered subprotocol the peer's header lists, or empty.
-export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String {
+// The first offered subprotocol the peer's header lists, or null.
+export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String? {
 	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
-	if lines == null or lines.is_empty() { return "" }
+	if lines == null or lines.is_empty() { return null }
 
 	line := trim_blanks(lines[0])
-	if line.length() == 0 { return "" }
+	if line.length() == 0 { return null }
 
 	for proto in offered {
 		if comma_list_has(line, proto.view_bytes()) { return proto.clone() }
 	}
-	return ""
+	return null
 }
 
 fn http_scheme(scheme &Bytes) Bool {
@@ -314,7 +314,7 @@ export fn ws_generate_key() String! {
 }
 
 export enum WsAccept {
-	Accepted(subprotocol String, response Bytes)
+	Accepted(subprotocol String?, response Bytes)
 	Rejected(status Int, message String)
 }
 
@@ -350,13 +350,13 @@ fn upgrade_problem(facts &WsRequestFacts, fields &HttpHeaders) WsAccept? {
 	)
 }
 
-fn switching_response(accept, chosen &String) Bytes {
+fn switching_response(accept String, chosen String?) Bytes {
 	var resp = BytesBuilder()
 	resp.append_bytes(
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n".view_bytes()
 	)
 	resp.append_bytes(f"Sec-WebSocket-Accept: {accept}\r\n".view_bytes())
-	if not chosen.is_empty() {
+	if chosen != null {
 		resp.append_bytes(f"Sec-WebSocket-Protocol: {chosen}\r\n".view_bytes())
 	}
 	resp.append_bytes("\r\n".view_bytes())
@@ -643,11 +643,11 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ParsedHead {
 	return unfinished_head(buf, limit)
 }
 
-// What the server's answer settled: the subprotocol it chose (empty for none) and
-// whether it accepted compression.
+// What the server's answer settled: whether it accepted compression and the
+// subprotocol it chose (null for none).
 export type WsAccepted {
-	subprotocol String
 	compress Bool
+	subprotocol String?
 }
 
 fn refused(message String) Error {
@@ -668,16 +668,23 @@ fn offer_acceptable(offer &DeflateOffer) Bool {
 	return offer.server_no_context_takeover and offer.client_no_context_takeover
 }
 
+fn non_empty(text String) String? {
+	if text.is_empty() { return null }
+	return text
+}
+
 export fn ws_check_response(
 	status Int, fields &HttpHeaders, key &String, offered &List[String]
 ) WsAccepted! {
 	accept := first_value(fields, "Sec-WebSocket-Accept")
-	protocol := first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
+	protocol := non_empty(
+		first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
+	)
 	expected := ws_accept_key(key.view_bytes()).to_bytes()
 	good := (
 		status == 101 and token_list_contains(fields, "Upgrade", "websocket")
 		and token_list_contains(fields, "Connection", "upgrade") and accept == expected
-		and (protocol.is_empty() or offered.contains(protocol))
+		and (protocol == null or offered.contains(protocol))
 	)
 	if not good { return error(refused("websocket: bad handshake")) }
 

@@ -132,7 +132,8 @@ export fn tls_info_of(handle &NativeHandle) TlsInfo! {
 	cipher_suite := info.cipher_suite
 	verified := info.verified != 0
 	return ok(TlsInfo(
-		version: version, cipher_suite: cipher_suite, alpn: info.alpn.clone(),
+		version: version, cipher_suite: cipher_suite,
+		alpn: if info.alpn.is_empty() { null } else { info.alpn.clone() },
 		peer_certificates: info.certs.clone(), verified: verified
 	))
 }
