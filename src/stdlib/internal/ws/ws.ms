@@ -53,10 +53,6 @@ export fn ws_truncated_text() String {
 	return "connection closed before the exchange completed"
 }
 
-export type WsExchangeRef {
-	exchange_addr Int
-}
-
 type WsExchangeGuard {
 	exchange_addr Int
 }
@@ -107,11 +103,7 @@ export fn ws_guard_new(exchange_addr Int) WsExchangeGuard {
 	return WsExchangeGuard(exchange_addr: exchange_addr)
 }
 
-export fn ws_guard_ptr(guard &WsExchangeGuard) WsExchangeRef {
-	return WsExchangeRef(exchange_addr: guard.exchange_addr)
-}
-
-export fn ws_guard_close_now(ws_ref &WsExchangeRef, exchange_addr Int) Void {
+export fn ws_guard_close_now(exchange_addr Int) Void {
 	if exchange_addr == 0 { return }
 
 	sh_addr := serve_exchange_ws_shared(exchange_addr)
@@ -122,8 +114,7 @@ export fn ws_guard_close_now(ws_ref &WsExchangeRef, exchange_addr Int) Void {
 }
 
 // Ties the shared state to the exchange so closing the exchange closes the session.
-export fn ws_guard_attach(ws_ref &WsExchangeRef, sh Ptr[WsShared]) Void {
-	addr := ws_ref.exchange_addr
+export fn ws_guard_attach(addr Int, sh Ptr[WsShared]) Void {
 	if addr == 0 { return }
 
 	ws_shared_adjust(sh, 1, 0)
@@ -641,7 +632,7 @@ fn upgrade_facts(exchange_addr, flags Int, hdrs &HttpHeaders) WsRequestFacts {
 }
 
 export fn ws_server_upgrade(
-	exchange_addr Int, ws_ref &WsExchangeRef, options &WsUpgradeOptions
+	exchange_addr Int, options &WsUpgradeOptions
 ) NativeWebSocket! {
 	if not valid_limit(options.max_message_bytes) { return error(invalid_input()) }
 
@@ -661,14 +652,13 @@ export fn ws_server_upgrade(
 			error(Error(message, kind: "EIO"))
 		}
 		Accepted(subprotocol, response) => {
-			ws_server_attach(exchange_addr, ws_ref, options, subprotocol, response)
+			ws_server_attach(exchange_addr, options, subprotocol, response)
 		}
 	}
 }
 
 fn ws_server_attach(
-	exchange_addr Int, ws_ref &WsExchangeRef, options &WsUpgradeOptions,
-	subprotocol String?, response &Bytes
+	exchange_addr Int, options &WsUpgradeOptions, subprotocol String?, response &Bytes
 ) NativeWebSocket! {
 	conn := serve_exchange_hijack(exchange_addr, response)?
 	leftover := serve_exchange_take_leftover(exchange_addr)
@@ -679,7 +669,7 @@ fn ws_server_attach(
 		return error(Error("out of memory", kind: "EIO"))
 	}
 
-	ws_guard_attach(ws_ref, sh)
+	ws_guard_attach(exchange_addr, sh)
 	return ok(NativeWebSocket(
 		shared: sh, conn: conn, client: false, compress: false,
 		max_message_bytes: options.max_message_bytes, subprotocol: subprotocol,

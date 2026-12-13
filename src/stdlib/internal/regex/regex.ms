@@ -302,17 +302,17 @@ export fn re_captures_all(
 	return ok(out)
 }
 
-export fn re_named_capture_pairs(re Ptr[RegexOwner]?, text &String) List[String] {
+export fn re_named_captures(re Ptr[RegexOwner]?, text &String) Map[String, String] {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
 	var sc = new_scan()
-	if sc.advance(re, data, raw) != 1 { return [] }
+	if sc.advance(re, data, raw) != 1 { return Map[String, String]() }
 
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
 	ms_regex_copy_slots(data.data, slots)
 
-	var out List[String] = []
+	var out = Map[String, String]()
 
 	for g in 1..pair_count {
 		gs := slots[g * 2]
@@ -322,8 +322,7 @@ export fn re_named_capture_pairs(re Ptr[RegexOwner]?, text &String) List[String]
 		name := ms_regex_group_name(re, g)
 		if name.is_empty() { continue }
 
-		out.append(name)
-		out.append(text.slice(gs, ge))
+		out.add(name, text.slice(gs, ge))
 	}
 
 	return out

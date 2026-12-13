@@ -108,8 +108,7 @@ fn move Connection.close() Void! {
 fn connection(native NativeHandle) Connection {
 	local := net_handle_address(native)
 	peer := net_connection_peer_address(native)
-	secured := tls_rt.tls_info_of(native)
-	tls TlsInfo? := if secured.is_ok() { secured.get() } else { null }
+	tls := tls_rt.tls_info_of(native)
 	other := NativeHandle(raw: net_abi.msstd_net_handle_share(native.raw))
 	upgradable := NativeHandle(raw: net_abi.msstd_net_handle_alias(native.raw))
 	return Connection(

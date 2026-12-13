@@ -367,3 +367,12 @@ fn var MultipartParts.finish(var out &List[Part]) Void! {
 	if self.done { return ok() }
 	return error(invalid_body())
 }
+
+// The source that cuts a body delimited by `boundary` into parts.
+export fn multipart_source(boundary &String, max_part_bytes UInt?) MultipartParts {
+	return MultipartParts(
+		delimiter: f"\r\n--{boundary}".to_bytes(), max_part_bytes: max_part_bytes,
+		buffer: "\r\n".to_bytes(), head_bytes: "".to_bytes(), pending: BytesBuilder(),
+		pending_size: 0, in_part: false, done: false
+	)
+}

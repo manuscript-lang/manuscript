@@ -9,9 +9,9 @@ import (
 	FILE_OP_CHMOD, FILE_OP_CHOWN, FILE_OP_DATA_SYNC, FILE_OP_SYNC, FILE_OP_TRUNCATE,
 	FILE_OP_TRY_LOCK, FILE_OP_UNLOCK, PATH_OP_ACCESS, PATH_OP_CHMOD, PATH_OP_CHOWN,
 	PATH_OP_LINK, PATH_OP_MKDIR, PATH_OP_REMOVE, PATH_OP_RENAME, PATH_OP_SYMLINK,
-	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_pwrite,
-	msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
-	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_exists, msstd_fs_file_op,
+	msstd_fs_file_pwrite, msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op,
+	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
@@ -513,10 +513,12 @@ export fn fs_file_data_sync(file &NativeFile) Void! {
 	void msstd_fs_file_op(file.raw, FILE_OP_DATA_SYNC, 0, 0)?
 }
 
-export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Int! {
-	return msstd_fs_file_op(
+// Whether the lock was taken; false when another handle holds a conflicting one.
+export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Bool! {
+	taken := msstd_fs_file_op(
 		file.raw, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0
-	)
+	)?
+	return ok(taken == 1)
 }
 
 export fn fs_file_unlock(file &NativeFile) Void! {
@@ -616,4 +618,10 @@ fn open_code(mode OpenMode, exclusive Bool) Int {
 	if exclusive and base >= 2 { return base + 1 }
 
 	return base
+}
+
+// Whether `path` names anything; a missing path is false.
+export fn fs_exists(path &String, follow_links Bool) Bool! {
+	found := msstd_fs_exists(path, follow_links)?
+	return ok(found != 0)
 }
