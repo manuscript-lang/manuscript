@@ -317,18 +317,6 @@ void mir_print_func(const MirModule *module, const MirFunc *func, MsStrBuild *ou
       ms_strbuild_printf(out, " %s %u\n", nv->param ? "param" : "local", nv->scope);
     }
   }
-  if (func->nexact > 0) {
-    MirIdList by_number = {0};
-    fill_none_list(&by_number, func->values.len);
-    for (uint32_t v = 0; v < func->values.len; v++) if (cx.numbers.ptr[v] != MIR_NONE) by_number.ptr[cx.numbers.ptr[v]] = v;
-    for (uint32_t n = 0; n < by_number.len; n++) {
-      const uint32_t v = by_number.ptr[n];
-      if (v != MIR_NONE && (v >> 6) < func->nexact && ((func->exact[v >> 6] >> (v & 63)) & 1) != 0) {
-        ms_strbuild_printf(out, "  exact %%%u\n", n);
-      }
-    }
-    mir_idlist_free(&by_number);
-  }
   put(out, "}\n");
   mir_idlist_free(&cx.numbers);
 }

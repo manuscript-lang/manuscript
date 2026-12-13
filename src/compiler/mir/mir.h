@@ -470,13 +470,6 @@ typedef struct MirNamedValue {
 
 MS_LIST_DEFINE(MirNamedValueList, mir_named_value_list, MirNamedValue)
 
-/* A block parameter the range pass bounded: LLVM is told the interval, since the pass may have removed the test that
- * showed it. */
-typedef struct MirFact {
-  MirValue value;
-  int64_t lo, hi;
-} MirFact;
-
 typedef struct MirFunc {
   MsName name;
   MsName display; /* what a fault trace calls the function, when that is not `name`: MS_NAME_EMPTY otherwise */
@@ -503,17 +496,6 @@ typedef struct MirFunc {
   bool scoped, keeps_scoped; /* a closure into its maker's frame; a function that keeps such closures */
   bool runs_once;            /* set by lowering: the body of a test block, which runs once, so a copy of a callee into it buys no speed */
   bool glue;                 /* compiler-generated drop/clone glue: never appears in user fault traces */
-  /* Set by the range pass: a bit set (`nexact` words) of the results of unchecked integer arithmetic it
-   * proved cannot wrap. Values are never reused, so a bit stays true as the function is rewritten; the pass
-   * replaces the array instead of editing it, so a copy of the function may share it. */
-  uint64_t *exact; /* in the module arena */
-  uint32_t nexact;
-  /* Set by the entry-ranges step: `lo, hi` for every parameter, then every capture, that holds on every call and
-   * closure construction (`nentry` slots, 2 words each); null when nothing is known. Read only by the range pass. */
-  int64_t *entry; /* in the module arena */
-  uint32_t nentry;
-  MirFact *facts; /* set by the range pass, ascending by value; in the module arena */
-  uint32_t nfacts;
   uint8_t linkage, kind, inline_hint; /* MirLinkage, MirFuncKind, MirInline */
   MirTy *captures; /* MFK_CLOSURE: in the module arena */
   uint32_t ncaptures;

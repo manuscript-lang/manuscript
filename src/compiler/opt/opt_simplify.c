@@ -36,11 +36,16 @@ static void sf_set_def(SfEnv *e, MirValue r, uint8_t op, MirValue a0, MirValue a
 
 static void sf_note_def(SfEnv *e, const MirInst *i) {
   sf_set_def(e, i->res, (uint8_t)mir_key(i), i->nargs > 0 ? i->args[0] : MIR_NONE, i->nargs > 1 ? i->args[1] : MIR_NONE);
-  if (i->op == MOP_PtrField) e->vals[i->res].bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+  SfVal *sv = &e->vals[i->res];
+  if (i->op == MOP_PtrField) sv->bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+  else if (i->op == MOP_ListLit) sv->bits = (int64_t)i->nargs;
+  else if (i->op == MOP_ListNew) sv->bits = 0;
+  else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)e->m->list_consts.ptr[i->imm.i].count : -1;
+  else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
+  else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
   else if ((i->op == MOP_AltNew || i->op == MOP_AltView) && i->imm.tag == MI_CASE) {
     bool plain = true;
     for (uint32_t k = 0; k < i->nargs && plain && i->op == MOP_AltNew; k++) plain = !mir_needs_drop(e->m, e->f->values.ptr[i->args[k]]);
-    SfVal *sv = &e->vals[i->res];
     sv->is_alt = true; sv->alt_plain = plain; sv->alt_case = i->imm.b; sv->alt_nargs = i->nargs; sv->alt_args = i->args;
   }
 }
@@ -253,6 +258,22 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return d != NULL && d->is_alt && d->alt_plain && inst->imm.tag == MI_ALTFIELD && inst->imm.b == d->alt_case &&
            inst->res != MIR_NONE && inst->imm.c < d->alt_nargs ? sf_alias_to(fold, inst, d->alt_args[inst->imm.c]) : true;
   }
+  case MOP_Leaf:
+    if (mir_word_is(inst, MWD_LEN) && inst->nargs > 0) {
+      MirValue v = inst->args[0];
+      for (int hop = 0; hop < 8; hop++) {
+        const SfVal *d = sf_def(e, v);
+        if (d == NULL) break;
+        if (d->op == MOP_ListLit || d->op == MOP_ListNew || (d->op == MOP_ConstView && d->bits >= 0)) return sf_set_int(fold, inst, d->bits);
+        if (d->op == MOP_MoveOut || d->op == MOP_Clone) { v = d->a0; continue; }
+        if (d->op == MOP_TypeGet && d->bits >= 0) {
+          const SfVal *t = sf_def(e, d->a0);
+          if (t != NULL && t->op == MOP_TypeNew && (uint64_t)d->bits < t->alt_nargs) { v = t->alt_args[d->bits]; continue; }
+        }
+        break;
+      }
+    }
+    return true;
   default: return true;
   }
 }
@@ -599,6 +620,7 @@ static bool sm_cse(MirModule *m, MirFunc *f) {
   return c.any;
 }
 
+
 /* ---- shields, put-takes, dead-owned constructors, and DCE ---- */
 
 static bool sm_shields(const MirModule *m, MirFunc *f) {
@@ -764,69 +786,9 @@ static bool sm_dce(MirModule *m, MirFunc *f) {
   return changed;
 }
 
-static bool sm_map_probes(const MirModule *m, MirFunc *f) {
-  MsArena arena = ms_arena_new();
-  const MirPreds preds = mir_preds(&arena, f);
-  OptCache **ends = MS_ARENA_NEW_ARRAY(&arena, OptCache *, f->blocks.len);
-  OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
-  bool **removed = opt_dead_flags(&arena, f);
-  OptIdList slots_dropped = {0};
-  uint32_t *stamp = MS_ARENA_NEW_ARRAY(&arena, uint32_t, f->values.len), gen = 0;
-  MirValue *key = MS_ARENA_NEW_ARRAY(&arena, MirValue, f->values.len);
-  MirBlock *order = NULL;
-  const uint32_t count = mir_rpo(&arena, f, &order);
-  for (uint32_t k = 0; k < count; k++) {
-    const uint32_t bi = order[k];
-    const OptCache *src = mir_preds_count(&preds, bi) == 1 && mir_pred(&preds, bi, 0) != bi ? ends[mir_pred(&preds, bi, 0)] : NULL;
-    OptCache *table = MS_ARENA_NEW(&arena, OptCache);
-    if (src != NULL && src->n > 0) {
-      table->v = MS_ARENA_NEW_ARRAY_UNINIT(&arena, OptCacheEntry, src->n);
-      __builtin_memcpy(table->v, src->v, sizeof *table->v * src->n);
-      table->n = table->cap = src->n;
-    }
-    gen++;
-    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-      const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
-      const MirExtern *e = opt_extern_of(m, inst);
-      if (e != NULL && mir_name_is(m, e->name, "msrt_map_get_ptr") && inst->nargs == 4) {
-        MirValue a[4];
-        for (uint32_t j = 0; j < 4; j++) a[j] = opt_subst_resolve(&subst, inst->args[j]);
-        if (stamp[a[3]] == gen && inst->res != MIR_NONE) {
-          const uint64_t pk[5] = {inst->imm.a, a[0], a[1], a[2], key[a[3]]};
-          const uint32_t prev = opt_cache_get(table, pk, 5);
-          if (prev != MIR_NONE) { opt_subst_set(&subst, inst->res, prev); removed[bi][ii] = true; opt_id_push(&arena, &slots_dropped, a[3]); }
-          else opt_cache_put(&arena, table, pk, 5, inst->res);
-        }
-      } else if (inst->op == MOP_Store || inst->op == MOP_Put || inst->op == MOP_Take) {
-        stamp[inst->args[0]] = inst->op == MOP_Store ? gen : 0;
-        if (inst->op == MOP_Store) key[inst->args[0]] = opt_subst_resolve(&subst, inst->args[1]);
-      } else if ((mir_op_info[inst->op].effects & (MIR_E_IO | MIR_E_OWNERSHIP | MIR_E_ALLOC)) != 0 && inst->op != MOP_TypeSet) {
-        table->n = 0; gen++;
-      }
-    }
-    ends[bi] = table;
-  }
-  const bool removed_any = slots_dropped.n > 0 || subst.count > 0;
-  if (removed_any) {
-    uint32_t *uses = mir_use_counts(&arena, f);
-    bool *dead_slot = MS_ARENA_NEW_ARRAY(&arena, bool, f->values.len);
-    for (uint32_t k = 0; k < slots_dropped.n; k++) dead_slot[slots_dropped.v[k]] = uses[slots_dropped.v[k]] == 2;
-    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
-      for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
-        const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-        removed[bi][ii] |= (i->op == MOP_Store && dead_slot[i->args[0]]) || (i->op == MOP_Slot && i->res != MIR_NONE && dead_slot[i->res]);
-      }
-    }
-    opt_sweep_dead(f, (bool *const *)removed);
-    opt_subst_apply(f, &subst);
-  }
-  ms_arena_free(&arena);
-  return removed_any;
-}
-
 /* ---- driver ---- */
 
-enum { SM_SHIELDS = 1, SM_PUT_TAKES = 2, SM_PROBES = 4, SM_DEAD_OWNED = 8 };
+enum { SM_SHIELDS = 1, SM_PUT_TAKES = 2, SM_DEAD_OWNED = 4 };
 
 static uint32_t sm_present(const MirModule *m, const MirFunc *f) {
   uint32_t mask = 0;
@@ -840,7 +802,6 @@ static uint32_t sm_present(const MirModule *m, const MirFunc *f) {
         if (e != NULL) {
           if (e->role == MR_SHIELD_ENTER) mask |= SM_SHIELDS;
           if (e->pure && e->fresh) mask |= SM_DEAD_OWNED;
-          if (mir_name_is(m, e->name, "msrt_map_get_ptr")) mask |= SM_PROBES;
         }
       }
     }
@@ -864,7 +825,6 @@ bool opt_simplify_func(MirModule *m, MirFunc *f) {
     bool pat = false;
     if ((mask & SM_SHIELDS) && sm_shields(m, f)) { pat = true; mask = sm_present(m, f); }
     if ((mask & SM_PUT_TAKES) && sm_put_takes(f)) { pat = true; mask = sm_present(m, f); }
-    if ((mask & SM_PROBES) && sm_map_probes(m, f)) { pat = true; mask = sm_present(m, f); }
     if ((mask & SM_DEAD_OWNED) && sm_dead_owned(m, f)) pat = true;
     if (!pat) break;
     any = true;
