@@ -385,7 +385,6 @@ bool fn_object_binary(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right,
 void fn_note_value_type(LowerFn *fn, const MirValue *args, uint32_t nargs);
 MirValue fn_spill_operand(LowerFn *fn, MirValue value, bool moved);
 uint32_t fn_closure_thunk(LowerFn *fn, MirTy closure, bool replaces);
-const char *fn_native_op(MsSpan name);
 bool fn_shape_native(MsSpan name);
 const char *fn_native_repr(MsSpan type);
 /* `type_arg` is the first type argument: a result of that type is `T?` of a nullable `T`, which the native writes whole. */
@@ -393,7 +392,7 @@ bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, ui
                               MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
 bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
-bool fn_inline_scalar_op(LowerFn *fn, const char *name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
+int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot);
 /* What a generic bundled extern adds to a status call: the type argument whose shape table is its first C parameter,
  * and the operands (bit per declared parameter) whose declared type is that type parameter, passed by address. */
@@ -410,6 +409,8 @@ MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t a
 MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, const MirValue *args, MirTy ret);
 const MsSymbol *lower_find_std_fn(const Lower *cx, MsSpan name, bool require_external);
 bool fn_panic_with_repr(LowerFn *fn, const char *prefix, MirValue val, MirTy ty);
+uint32_t fn_closing_index(const LowerFn *fn, const MsRef *ref, MsName name);
+void fn_restore_taken(LowerFn *fn, const LowerTaken *items, uint32_t count);
 
 bool fn_is_c_function(LowerFn *fn, MsSymbolId id);
 bool fn_is_raw_function(LowerFn *fn, MsSymbolId id);

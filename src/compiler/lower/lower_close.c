@@ -196,11 +196,11 @@ static uint32_t close_parts(Lower *cx, MsTy ty) {
   if (found != MIR_NONE) return found;
   const LowerSubst none = {0};
   const MirTy mt = lower_type(cx, &none, ty);
-  MirBuilder d, b;
-  (void)lower_b_thunk_begin(cx, &d, name, mt, MM_MOVE, MIR_VOID);
-  d.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
-  mir_b_ret(&d, mir_b_unit(&d));
-  const uint32_t id = lower_b_finish(&d);
+  MirFunc stub;
+  mir_func_init(cx->module, &stub, name, &(const MirParam){mt, MM_MOVE}, 1, MIR_VOID);
+  stub.display = mir_name(cx->module, ms_span_of_text("close.parts"));
+  const uint32_t id = mir_add_func(cx->module, &stub);
+  MirBuilder b;
   const MirValue holder = lower_b_thunk_begin(cx, &b, name, mt, MM_MOVE, MIR_VOID);
   b.func.display = mir_name(cx->module, ms_span_of_text("close.parts"));
   const MsTyTable *types = &cx->program->types;
@@ -481,9 +481,9 @@ MirValue fn_pending_take(LowerFn *fn, MirValue slot, MirTy ty) {
   return fn_load_or_take(fn, slot, ty, fn_drops(fn, ty));
 }
 
-static uint32_t closing_index(const LowerFn *fn, const MsRef *ref, MsName name) {
+uint32_t fn_closing_index(const LowerFn *fn, const MsRef *ref, MsName name) {
   if (fn->closing == NULL || ref == NULL) return UINT32_MAX;
-  if (ref->kind == MS_REF_PARAM && fn->lambda != NULL) {
+  if (ref->kind == MS_REF_PARAM && fn->lambda != NULL && name != MS_NAME_EMPTY) {
     const MsParams *own = (const MsParams *)&fn->lambda->expr->u.lambda.params;
     if (ref->local < own->len && own->ptr[ref->local]->name == name) return UINT32_MAX;
   }
@@ -492,18 +492,18 @@ static uint32_t closing_index(const LowerFn *fn, const MsRef *ref, MsName name) 
 }
 
 uint32_t fn_closing_at(const LowerFn *fn, const MsRef *ref, MsName name) {
-  const uint32_t at = closing_index(fn, ref, name);
+  const uint32_t at = fn_closing_index(fn, ref, name);
   return at != UINT32_MAX && fn->closing_var[at] && fn->cell_old_at != at + 1 ? at : UINT32_MAX;
 }
 
 bool fn_slot_hands_over(const LowerFn *fn, const MsExpr *name) {
-  const uint32_t at = closing_index(fn, ms_facts_ref(fn->facts, name->id), name->u.sym);
+  const uint32_t at = fn_closing_index(fn, ms_facts_ref(fn->facts, name->id), name->u.sym);
   return at != UINT32_MAX && fn->closing[at] != MIR_NONE && fn_leaves_binding(fn, name) &&
          ms_facts_conversion(fn->facts, name->id) == NULL && ms_check_holds_resource(fn->cx->program, ms_facts_type(fn->facts, name->id));
 }
 
 bool fn_cell_old_read(const LowerFn *fn, const MsRef *ref, MsName name, MirValue *value) {
-  const uint32_t at = fn->cell_old_at == 0 ? UINT32_MAX : closing_index(fn, ref, name);
+  const uint32_t at = fn->cell_old_at == 0 ? UINT32_MAX : fn_closing_index(fn, ref, name);
   *value = fn->cell_old;
   return at != UINT32_MAX && fn->cell_old_at == at + 1;
 }
@@ -526,7 +526,7 @@ bool fn_cell_gives_up(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked) 
 }
 
 void fn_cell_takes_back(LowerFn *fn, const MsRef *ref, MsName name, MirValue value) {
-  const MirValue old = fn->cell_old, slot = fn->closing[closing_index(fn, ref, name)];
+  const MirValue old = fn->cell_old, slot = fn->closing[fn_closing_index(fn, ref, name)];
   const MirTy ty = fn_val_ty(fn, old);
   fn->cell_old_at = 0;
   mir_b_disown(&fn->b, old);
@@ -564,11 +564,8 @@ bool fn_closing_assign(LowerFn *fn, const MsRef *ref, MsName name, MsTy checked,
 }
 
 bool fn_closing_take(LowerFn *fn, const MsRef *ref, MirValue view, MirValue *taken) {
-  const uint32_t at = closing_index(fn, ref, ref != NULL && ref->kind == MS_REF_PARAM ? 0 : 0);
-  if (fn->closing == NULL || ref == NULL || (ref->kind != MS_REF_LOCAL && ref->kind != MS_REF_PARAM)) return false;
-  const uint32_t idx = ref->kind == MS_REF_LOCAL ? ref->local : fn->nvars + ref->local;
-  if (idx >= fn->nvars + LOWER_MAX_CLOSING_PARAMS || fn->closing[idx] == MIR_NONE) return false;
-  (void)at;
+  const uint32_t idx = fn_closing_index(fn, ref, MS_NAME_EMPTY);
+  if (idx == UINT32_MAX || fn->closing[idx] == MIR_NONE) return false;
   if (fn->cell_old_at == idx + 1) { FN_PUSH(fn, fn->moved_names, fn->nmoved_names, fn->moved_names_cap, fn->cell_old); *taken = fn->cell_old; return true; }
   mir_b_disown(&fn->b, fn->closing[idx]);
   *taken = fn_load_or_take(fn, fn->closing[idx], fn_val_ty(fn, view), fn_val_drops(fn, view));
@@ -581,7 +578,7 @@ static void settle_partial(LowerFn *fn, MirValue value, MsTy record, uint32_t ta
                            MirValue flag, uint32_t flag_shift, const LowerPartMoves *parts, uint32_t *out);
 
 static void close_part_rec(LowerFn *fn, MirValue val, uint32_t type_id, uint32_t index, MsTy left, MirTy ty,
-                           bool closes, const LowerPartMoves *parts, const MirVar *owner, uint32_t *taken) {
+                           bool closes, const LowerPartMoves *parts) {
   MirValue part = mir_b_type_get(&fn->b, val, type_id, index, ty);
   const bool drops = fn_drops(fn, ty);
   if (drops) part = fn_move_out(fn, part, ty);
@@ -592,8 +589,6 @@ static void close_part_rec(LowerFn *fn, MirValue val, uint32_t type_id, uint32_t
     if (drops) mir_b_type_release(&fn->b, part, fn_ty_data(fn, ty)->id, sub);
   } else if (closes) lower_close_check(&fn->b, mir_b_call1(&fn->b, lower_part_close(fn->cx, left), part));
   else if (drops) mir_b_drop(&fn->b, part);
-  *taken |= UINT32_C(1) << index;
-  if (owner != NULL) fn_scope_var_moved(fn, *owner, index, left); /* unused when called from close_left */
 }
 
 static void settle_partial(LowerFn *fn, MirValue value, MsTy record, uint32_t taken, const MirVar *owner, uint32_t maybe,
@@ -618,8 +613,7 @@ static void settle_partial(LowerFn *fn, MirValue value, MsTy record, uint32_t ta
       mir_b_cond(&fn->b, kept, hold, join);
       mir_b_enter(&fn->b, hold);
     }
-    uint32_t sub_taken = taken;
-    close_part_rec(fn, value, data->id, idx, left, ty, closes, parts, NULL, &sub_taken);
+    close_part_rec(fn, value, data->id, idx, left, ty, closes, parts);
     if (cond) mir_b_jmp_enter(&fn->b, join);
     taken |= bit;
     if (owner != NULL) fn_scope_var_moved(fn, *owner, idx, record);

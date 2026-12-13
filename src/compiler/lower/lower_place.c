@@ -94,18 +94,11 @@ static MirValue present_part(LowerFn *fn, MirValue addr, MirTy opt) {
   return lower_pick_end(&fn->b, &pick, mir_b_ptr_null(&fn->b));
 }
 
-static uint32_t cell_of(const LowerFn *fn, const MsExpr *name) {
-  const MsRef *ref = name->kind == MS_E_NAME ? fn_name_fact(fn, name) : NULL;
-  if (ref == NULL || fn->closing == NULL) return UINT32_MAX;
-  if (ref->kind == MS_REF_LOCAL && ref->local < fn->nvars) return ref->local;
-  return ref->kind == MS_REF_PARAM && ref->local < LOWER_MAX_CLOSING_PARAMS ? fn->nvars + ref->local : UINT32_MAX;
-}
-
 /* The address of a name or field path in an address function, stepping into each nullable on the way: a step
  * past a nullable is only written where the checker knows it holds a value. `ty` is the type at the address. */
 static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty) {
   if (expr->kind == MS_E_NAME) {
-    const uint32_t at = cell_of(fn, expr);
+    const uint32_t at = fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY);
     if (at == UINT32_MAX || fn->closing[at] == MIR_NONE) return false;
     const bool part = fn->part_addr[at] != MIR_NONE;
     *addr = part ? fn->part_addr[at] : fn->closing[at];
@@ -127,7 +120,7 @@ static bool part_path(LowerFn *fn, const MsExpr *expr, MirValue *addr, MirTy *ty
 static bool nullable_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   if (ms_own_call_place(fn->cx->program, fn->facts, expr) == MS_PLACE_NULLABLE && !lower_ty_is_view(fn->cx->module, fn_node_ty(fn, expr->id))) return call_place_address(fn, expr, addr);
   if (expr->kind != MS_E_CALL) {
-    const uint32_t at = cell_of(fn, expr);
+    const uint32_t at = expr->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, expr), MS_NAME_EMPTY) : UINT32_MAX;
     if (at != UINT32_MAX && fn->part_addr[at] != MIR_NONE) { *addr = fn->part_addr[at]; return true; }
     const MirTy opt = fn_node_ty(fn, expr->id);
     MirValue held = MIR_NONE;
@@ -162,7 +155,7 @@ bool fn_borrow_address(LowerFn *fn, const MsExpr *expr, MirValue *addr) {
   }
   MirVar var = 0;
   const MsExpr *root = fn_place_root(expr, true, false);
-  const uint32_t cell = root != NULL ? cell_of(fn, root) : UINT32_MAX;
+  const uint32_t cell = root != NULL && root->kind == MS_E_NAME ? fn_closing_index(fn, fn_name_fact(fn, root), MS_NAME_EMPTY) : UINT32_MAX;
   const bool part = cell != UINT32_MAX && fn->part_addr[cell] != MIR_NONE;
   if (!part && expr->kind == MS_E_NAME && fn_closing_param(fn, expr, addr, &var)) return true;
   if (!part && fn_mutable_place_address(fn, expr, true, true, addr)) return true;
@@ -209,9 +202,7 @@ bool fn_bind_place_call(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   const MirTy ty = fn_node_ty(fn, value->id);
   MirValue addr = MIR_NONE;
   if (fn_ty_data(fn, ty)->kind == MK_VOID || mir_is_scalar(fn->cx->module, ty) || !call_place_address(fn, value, &addr)) return false;
-  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = ty;
-  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
-  return true;
+  return fn_bind_address(fn, local, ty, addr);
 }
 
 /* `var x = a.b` that the ownership pass made an exclusive borrow of a `var` owner's field: `x` names the field. */
@@ -220,9 +211,7 @@ bool fn_bind_var_field(LowerFn *fn, const MsStmt *stmt, uint32_t local) {
   if (!fn_borrows_var_field(fn, stmt) || fn->closing == NULL || fn->default_call != NULL || local >= fn->nvars) return false;
   MirValue addr = MIR_NONE;
   if (!fn_mutable_place_address(fn, value, true, true, &addr)) return fn_fail(fn, "a `var` borrow of a field has no address at %u:%u", value->pos.line, value->pos.column);
-  fn->closing[local] = addr; fn->closing_var[local] = true; fn->closing_types[local] = fn_node_ty(fn, value->id);
-  if (fn->shared != NULL) fn->shared[local] = LOWER_SHARED_BORROWED;
-  return true;
+  return fn_bind_address(fn, local, fn_node_ty(fn, value->id), addr);
 }
 
 /* Whether `expr` names a part that outlives this function: a path from a parameter, from a local that is itself
