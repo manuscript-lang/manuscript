@@ -83,7 +83,7 @@ export fn escape(text &Bytes, mode EscapeMode) Bytes {
 // Whether the escape at `text[i..i + 3]`, already well formed, is allowed in `mode`.
 fn escape_allowed(text &Bytes, i UInt, mode EscapeMode) Bool {
 	high := hex_value(text.get(i + 1).to_int())
-	percent25 := text.get(i + 1).to_int() == 50 and text.get(i + 2).to_int() == 53
+	percent25 := text.get(i + 1) == b'2' and text.get(i + 2) == b'5'
 	if mode == EscapeMode.Host and high < 8 and not percent25 { return false }
 
 	if mode == EscapeMode.Zone {
@@ -160,8 +160,8 @@ fn decode_units(text &Bytes, mode EscapeMode) Bytes {
 // Unescapes `text`: null for a malformed escape or a byte the mode forbids.
 export fn unescape(text &Bytes, mode EscapeMode) Bytes? {
 	rewrite := (
-		text.index_of_byte(37, 0) != null
-		or (mode == EscapeMode.Query and text.index_of_byte(43, 0) != null)
+		text.index_of_byte(b'%', 0) != null
+		or (mode == EscapeMode.Query and text.index_of_byte(b'+', 0) != null)
 	)
 
 	// Nothing to validate or rewrite without `%`, a query `+` or a host byte to check.
@@ -212,11 +212,11 @@ export fn has_control(data &Bytes) Bool {
 // Whether `port` is empty or `:` and digits.
 export fn valid_optional_port(port &Bytes) Bool {
 	if port.is_empty() { return true }
-	if port.get(0).to_int() != 58 { return false }
+	if port.get(0) != b':' { return false }
 
 	for i in 1..port.length() {
-		c := port.get(i).to_int()
-		if c < 48 or c > 57 { return false }
+		c := port.get(i)
+		if c < b'0' or c > b'9' { return false }
 	}
 
 	return true
@@ -249,7 +249,7 @@ export fn count_byte(data &Bytes, byte Int) UInt {
 }
 
 export fn is_star(data &Bytes) Bool {
-	return data.length() == 1 and data.get(0).to_int() == 42
+	return data.length() == 1 and data.get(0) == b'*'
 }
 
 // 1 for ".", 2 for "..", else 0.
@@ -258,7 +258,7 @@ export fn dot_count_range(data &Bytes, start, end UInt) UInt {
 	if n == 0 or n > 2 { return 0 }
 
 	for i in start..end {
-		if data.get(i).to_int() != 46 { return 0 }
+		if data.get(i) != b'.' { return 0 }
 	}
 	return n
 }

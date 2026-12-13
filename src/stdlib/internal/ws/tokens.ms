@@ -46,7 +46,7 @@ fn is_base64_byte(b Int) Bool {
 // Whether `text` is the Base64 text of 16 bytes.
 export fn valid_challenge_key(text &Bytes) Bool {
 	if text.length() != 24 { return false }
-	if text.get(22).to_int() != 61 or text.get(23).to_int() != 61 { return false }
+	if text.get(22) != b'=' or text.get(23) != b'=' { return false }
 
 	var i UInt = 0
 
@@ -70,19 +70,19 @@ fn next_token_end(s &Bytes, start UInt) UInt {
 
 fn skip_token_or_quoted(s &Bytes, start UInt) UInt {
 	n := s.length()
-	if start >= n or s.get(start).to_int() != 34 { return next_token_end(s, start) }
+	if start >= n or s.get(start) != b'"' { return next_token_end(s, start) }
 
 	var escape = false
 	var i UInt = start + 1
 
 	while i < n {
-		b := s.get(i).to_int()
+		b := s.get(i)
 
 		if escape {
 			escape = false
-		} else if b == 92 {
+		} else if b == b'\\' {
 			escape = true
-		} else if b == 34 {
+		} else if b == b'"' {
 			return i + 1
 		}
 
@@ -100,7 +100,7 @@ fn line_has_token(line, value &Bytes) Bool {
 		tstart := skip_blanks(line, pos, line.length())
 		tend := next_token_end(line, tstart)
 		pos = skip_blanks(line, tend, line.length())
-		if tend == tstart or (pos < n and line.get(pos).to_int() != 44) {
+		if tend == tstart or (pos < n and line.get(pos) != b',') {
 			return false
 		}
 		if header_eq_ci_range(line, tstart, tend - tstart, value) { return true }
@@ -135,7 +135,7 @@ type ExtensionParams {
 // The end of the parameter whose name ends at `kend`, past its value if it has one.
 fn param_end(line &Bytes, kend UInt) UInt {
 	after := skip_blanks(line, kend, line.length())
-	if after >= line.length() or line.get(after).to_int() != 61 { return after }
+	if after >= line.length() or line.get(after) != b'=' { return after }
 
 	vstart := skip_blanks(line, after + 1, line.length())
 	return skip_blanks(line, skip_token_or_quoted(line, vstart), line.length())
@@ -144,8 +144,8 @@ fn param_end(line &Bytes, kend UInt) UInt {
 fn param_terminated(line &Bytes, after UInt) Bool {
 	if after >= line.length() { return true }
 
-	b := line.get(after).to_int()
-	return b == 44 or b == 59
+	b := line.get(after)
+	return b == b',' or b == b';'
 }
 
 // Reads the `;`-separated parameters that start at `start`; null when malformed.
@@ -154,7 +154,7 @@ fn scan_params(line &Bytes, start UInt) ExtensionParams? {
 	var srv = false
 	var cli = false
 
-	while pos < line.length() and line.get(pos).to_int() == 59 {
+	while pos < line.length() and line.get(pos) == b';' {
 		kstart := skip_blanks(line, pos + 1, line.length())
 		kend := next_token_end(line, kstart)
 		if kend == kstart { return null }
@@ -185,7 +185,7 @@ fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 		if params == null { return out }
 
 		pos = params.end
-		if pos < n and line.get(pos).to_int() != 44 { return out }
+		if pos < n and line.get(pos) != b',' { return out }
 
 		if (
 			not out.found
@@ -223,7 +223,7 @@ fn comma_list_has(line, want &Bytes) Bool {
 	var j UInt = 0
 
 	while j <= n {
-		if j == n or line.get(j).to_int() == 44 {
+		if j == n or line.get(j) == b',' {
 			if trim_blanks(line.view(start, j).clone()) == want { return true }
 
 			start = j + 1
