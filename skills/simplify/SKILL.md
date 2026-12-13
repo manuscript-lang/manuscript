@@ -12,7 +12,7 @@ Chinmay's words: "identify duplicate code, confusing layers, and sort them out. 
 3. **Cut, do not rearrange.** Prefer deletion, direct calls and existing mechanisms. Give shared behavior one natural owner and add a layer only for a concrete contract. Splitting a file leaves duplicate work intact. Fewer rules to remember beats cleverness.
 4. **Keep behavior.** Run the same observable cases before and after, compare generated output when lowering is unchanged, and measure speed or allocation when claiming a saving. A cut that slows programs or compile time is a loss: record it in the wiki and revert.
 5. **Finish the removal.** Update consumers, delete superseded paths and docs, and search again to prove the old one is gone.
-6. **Broad restructure or a new representation, layer or pass** needs a proposal and an independent skeptical review first ([language-design](../language-design/SKILL.md#writing-a-proposal)). Local cleanup does not.
+6. **User-visible language, stdlib, or CLI contract changes** need owner sign-off and a proposal ([language-design](../language-design/SKILL.md#writing-a-proposal)). Internal refactors, layer cleanups, and pass consolidations do not — document the design and alternatives in the PR body.
 7. **Report** what disappeared (two implementations became one, N lines gone), the checks, and the limits of what you inspected.
 
 Follow [standing project rules](../../design/wiki/repository/standing-project-rules-from-the-owner.md).

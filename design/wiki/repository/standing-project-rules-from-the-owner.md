@@ -22,11 +22,11 @@ Decision (Chinmay): these apply to every PR and thread.
 - Linux binaries need only libc and libm, static against glibc 2.28 stubs; static musl only with `--static` ([details](../runtime/linux-programs-link-glibc-unless-static-is-asked.md)).
 
 **Process.**
-- PRs: ready for review, never drafts, squash auto-merge on; the owner does not review ([create-pr](../../../skills/create-pr/SKILL.md#merging)). Stack PRs on the open branch instead of waiting on CI.
-- Self-review the full diff before opening, ideally with an independent reviewer subagent that has not seen your reasoning: guessed limits, special cases, duplicated backend logic, raw `malloc`/`free`, frozen or skipped tests, leaks, files over 1000 lines. Report findings in the PR body (2026-12-03).
+- PRs: ready for review, never drafts, squash auto-merge on; the owner does not review ([create-pr](../../../skills/create-pr/SKILL.md#the-pr)). Stack PRs on the open branch instead of waiting on CI.
+- Self-review the full `git diff` in the same thread before opening — do not spin up a separate subagent for review (2026-12-12): check guessed limits, special cases, duplicated backend logic, raw `malloc`/`free`, frozen or skipped tests, leaks, and files over 1000 lines. Report findings in the PR body.
 - Root-cause fixes only ([rule](fixes-address-the-root-cause-not-a-name-or-shape.md)). A workaround gets an issue naming its removal condition and is deleted once fixed on `main`.
 - Issues: `in progress` label before fixing, removed on merge, verify every fixed issue closes ([create-pr](../../../skills/create-pr/SKILL.md#issues)).
-- Platform parity: Linux, macOS and Windows. Never skip, gate or no-op a test per platform without asking ([why](pr-checks-skip-windows-so-dispatch-the-full-matrix.md)). A speed fix works on every platform (epoll, kqueue, Windows `src/runtime/io/windows/platform.c`).
+- Platform parity: Linux, macOS and Windows. Never skip, gate or no-op a test per platform without asking ([why](pr-checks-skip-windows-so-dispatch-the-full-matrix.md)). A speed fix works on every platform (POSIX and Windows `src/runtime/sys/windows/`).
 - No merge queue: `main` may break briefly so PRs merge fast (2026-11-13); a red `main` gets a fix thread at once. Split shared files by area, check in no scaffolding `.ms`, close Dependabot PRs.
 
 Apply when: starting any task or opening any PR.

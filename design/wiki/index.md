@@ -1,12 +1,9 @@
 # Wiki
 
-Durable lessons for agents working on Manuscript. Read this page before implementation or review; update the wiki when you learn something worth remembering (protocol in [README.md](README.md)).
+Durable lessons for agents working on Manuscript (`src/`). Read on demand for the surface you touch; update the closest page when you hit a durable decision or failure ([README.md](README.md)).
 
-1. Pick domains by task and touched paths ([index.yml](index.yml) lists path globs).
-2. Open the domain index, read the pages whose titles apply.
-3. When a page is wrong or you learn a new lesson, fix the wiki in the same change.
-
-> Manuscript is implemented in C under `src/`. The earlier Rust implementation was deleted (last commit `660429d4` in git history). Keep wiki pages grounded in `src/` and current canonical rules.
+- **Start with the surface checklist:** [compiler](compiler/compiler-change-checklist.md), [runtime & stdlib](runtime/runtime-and-stdlib-change-checklist.md), or [tooling & docs](tooling-and-docs/tooling-change-checklist.md).
+- **Or browse by domain** ([index.yml](index.yml) maps path globs to domains):
 
 | Domain | Covers |
 | --- | --- |

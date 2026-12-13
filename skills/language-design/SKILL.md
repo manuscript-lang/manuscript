@@ -42,9 +42,9 @@ Chinmay's design preferences for Manuscript:
 
 ## Writing a proposal
 
-Start from [TEMPLATE.md](../../design/proposals/TEMPLATE.md) ([when one is required](../../design/proposals/README.md)); ship it in its implementing PR as `design/proposals/<kebab-name>.md`, never alone. Aim for 80 to 150 lines and no new syntax, type or keyword by default.
+Start from [TEMPLATE.md](../../design/proposals/TEMPLATE.md) ([when one is required](../../design/proposals/README.md)); ship it in its implementing PR as `design/proposals/<kebab-name>.md`, never alone. Keep it concise and add no new syntax, type, or keyword by default.
 
-- Learn first: `extensions/agent-skill/SKILL.md`, the `documentation/core-language/` pages, the nearest `src/stdlib/*.ms` (`ms search`), and earlier proposals for decisions and rejected ideas, not syntax. Quote any user decision you rely on; a reversal goes in Open questions.
-- Sections: Metadata (Status with date, commit and review verdict), Summary (about 50 words), Motivation (one repro or measurement), Detailed design (the rule once, precisely), Components touched (table with a test each), Alternatives considered (do nothing, smallest version, runner-up, with evidence), then Stages and Open questions only when needed. Label claims measured, verified (`file:line`) or hypothesis. Cut history, restated context, walkthroughs the code will show.
+- Learn first: check the nearest `src/stdlib/*.ms` (`ms search`), the relevant `documentation/core-language/` page, and prior proposals only for decisions and rejected ideas. Quote any user decision you rely on; a reversal goes in Open questions.
+- Sections: Metadata (Status with date and commit), Summary, Motivation (one repro or measurement), Detailed design (the rule once, precisely), Components touched (table with a test each), Alternatives considered (do nothing, smallest version, runner-up, with evidence), then Stages and Open questions only when needed. Label claims measured, verified (`file:line`), or hypothesis. Cut history, restated context, and walkthroughs the code already shows.
 - Every `.ms` example passes `ms check` on current main (stub added APIs and mark them); a rejected example shows the real diagnostic.
-- List each new concept, name, flag and pass and delete what an existing mechanism covers. Have the independent skeptical reviewer in [AGENTS.md](../../AGENTS.md) read the file, record its verdict, then run `make repo-check`.
+- List each new concept, name, flag, and pass and delete what an existing mechanism covers. Self-review the proposal in the same thread against current source, measurements, and the do-nothing alternative (do not spin up a separate review subagent), then run `make repo-check`.

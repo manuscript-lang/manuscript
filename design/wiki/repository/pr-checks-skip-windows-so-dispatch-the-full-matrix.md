@@ -9,5 +9,5 @@ Decision (2026-11): no merge queue (`main` may break briefly so PRs auto-merge f
 Lesson (2026-11-12): a `sys` function with a non-Linux fallback in one file broke Windows because Windows compiles `src/runtime/sys/windows/` separately. Any declaration in `src/runtime/sys/sys.h` needs definitions under both `sys/posix/` and `sys/windows/`, and runtime/host-sensitive changes get a manual `ci.yml` dispatch (`platforms: all`) on the branch before merging.
 
 Apply when: changing runtime, sockets, workers, paths, linking, or anything host-specific.
-Evidence: `.github/workflows/ci.yml` (`workflow_dispatch`), [create-pr](../../../skills/create-pr/SKILL.md#merging).
+Evidence: `.github/workflows/ci.yml` (`workflow_dispatch`), [create-pr](../../../skills/create-pr/SKILL.md#the-pr).
 Verify: the dispatched run's Windows and macOS jobs pass without skipping or gating any test.
