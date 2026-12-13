@@ -306,7 +306,7 @@ static uint32_t runtime_extern(LowerFn *fn, MsName name, const MirValue *args, u
                          .pure = pure, .views = views,
                          .role = (uint8_t)(views ? MR_VIEW_RESULT
                                            : native_takes_dying(fn, name) ? MR_TAKES_DYING
-                                           : fn_native_role(fn->cx->module, text, nargs > 0 ? params[0].ty : MIR_VOID))};
+                                           : fn_native_role(text))};
   return mir_extern_intern(fn->cx->module, &def);
 }
 
@@ -502,7 +502,7 @@ static bool native_closing_take(LowerFn *fn, const MsExpr *place, MirValue slot,
   };
   MsTyTable *types = &fn->cx->program->types;
   const bool is_list = ms_ty_is(types, owner, MS_BUILTIN_List), is_map = ms_ty_is(types, owner, MS_BUILTIN_Map);
-  if ((!is_list && (!is_map || ms_ty_arg_count(types, owner) != 2)) || fn->closing == NULL) return false;
+  if ((!is_list && (!is_map || ms_ty_arg_count(types, owner) != 2)) || fn->slots == NULL) return false;
   uint32_t hit = MS_COUNT_OF(OPS);
   for (uint32_t i = 0; i < MS_COUNT_OF(OPS); i++) {
     if (OPS[i].is_list == is_list && OPS[i].argc == argc && ms_span_is_text(operation, OPS[i].op)) { hit = i; break; }

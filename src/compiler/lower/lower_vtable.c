@@ -137,6 +137,19 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy iface)
   return built;
 }
 
+MirValue lower_place_read(LowerFn *fn, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed) {
+  fn_unwind_site(fn, addr);
+  MirValue part = nullable ? lower_opt_view_at(&fn->b, addr, ret)
+                           : mir_ty_data(fn->cx->module, ret)->kind == MK_VOID ? mir_b_unit(&fn->b) : mir_b_load(&fn->b, addr, ret);
+  if (!ret_borrowed && mir_needs_drop(fn->cx->module, ret)) {
+    const MirTyData *rd = mir_ty_data(fn->cx->module, ret);
+    part = rd->kind == MK_IFACE ? mir_b_emit1(&fn->b, MOP_IfaceOwn, part, mir_imm_none(), ret)
+           : mir_tydata_is_alt(rd) ? mir_b_emit1(&fn->b, MOP_AltBorrow, part, mir_imm_none(), ret) : mir_b_clone(&fn->b, part, ret);
+    mir_b_disown(&fn->b, part);
+  }
+  return part;
+}
+
 uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params, uint32_t nparams, MirTy ret) {
   const MirTyData *d = mir_ty_data(cx->module, iface_ty);
   const MirMethodSig *sig = &cx->module->ifaces.ptr[d->id].methods[index];
@@ -155,9 +168,7 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
   MirValue args[LOWER_MAX_ARGS]; mir_b_params(&fn.b, args, nparams);
   for (uint32_t i = 1; i < nparams; i++) if (i - 1 < sig->nparams && sig->params[i - 1] == MIR_PTR && params[i] != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
   const MirValue addr = mir_b_emit(&fn.b, MOP_Call, args, nparams, (MirImm){.tag = MI_METHOD, .a = d->id, .b = index}, MIR_PTR);
-  fn_unwind_site(&fn, addr);
-  const MirValue part = nullable ? lower_opt_view_at(&fn.b, addr, ret) : mir_ty_data(cx->module, ret)->kind == MK_VOID ? mir_b_unit(&fn.b) : mir_b_load(&fn.b, addr, ret);
-  mir_b_ret(&fn.b, part);
+  mir_b_ret(&fn.b, lower_place_read(&fn, addr, ret, nullable, stub.ret_borrowed));
   const uint32_t built = lower_b_finish(&fn.b);
   cx->vtables.ptr[id] = built;
   return built;
@@ -235,11 +246,6 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
   }
 }
 
-const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind) {
-  const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
-  for (; c != NULL && c < end && c->node == expr->id; c++) if (c->kind == kind) return c;
-  return NULL;
-}
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop) {
   const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
   if (c == NULL || value == MIR_NONE) return value;

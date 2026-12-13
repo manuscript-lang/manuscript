@@ -280,39 +280,53 @@ static MirValue element(LowerFn *fn, const ForSource *src, MirValue index, MirVa
   return fn_emit2(fn, MOP_ListTake, mir_b_load(&fn->b, mir_b_ptr_field(&fn->b, src->slot, src->cursor_type, 0), src->list_ty), index, mir_imm_none(), src->elem);
 }
 
-static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) {
-  const MsExpr *iter = stmt->u.each.iter;
-  MsTy type = fn_subst(fn, fn_read_type(fn, iter));
+static uint32_t resolve_next_method(LowerFn *fn, MsTy type, const MirTyData **id_out, const MirIfaceDef **iface_out, uint32_t *next_idx_out) {
   const MirTyData *id = fn_ty_data(fn, fn_type(fn, type));
-  bool disp = id->kind == MK_IFACE;
-  const MirIfaceDef *iface = disp ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
+  const MirIfaceDef *iface = id->kind == MK_IFACE ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
   uint32_t next_idx = UINT32_MAX;
   for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
     if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) next_idx = at;
   }
-  uint32_t next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
-  uint32_t iter_fn = MIR_NONE;
+  *id_out = id; *iface_out = iface; *next_idx_out = next_idx;
+  return iface != NULL ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
+}
+
+static MirValue iter_own_slot(LowerFn *fn, MirValue val, bool clone_if_borrowed) {
+  const MirTy ity = fn_val_ty(fn, val);
+  const bool owns = fn_drops(fn, ity);
+  if (owns) {
+    if (!clone_if_borrowed || fn_fresh_owner(fn, val)) mir_b_disown(&fn->b, val);
+    else val = fn_implicit_clone(fn, val, false);
+  }
+  const MirValue slot = mir_b_slot_with(&fn->b, ity, val, owns);
+  if (owns) {
+    const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
+    if (close == MIR_NONE) return fn_fail_val(fn, "the iterator close function was not built");
+    (void)mir_b_emit1(&fn->b, MOP_Scope, slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
+  }
+  return slot;
+}
+
+static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) {
+  const MsExpr *iter = stmt->u.each.iter;
+  MsTy type = fn_subst(fn, fn_read_type(fn, iter));
+  const MirTyData *id = NULL;
+  const MirIfaceDef *iface = NULL;
+  uint32_t next_idx = UINT32_MAX, next = resolve_next_method(fn, type, &id, &iface, &next_idx), iter_fn = MIR_NONE;
   if (next == MIR_NONE && next_idx == UINT32_MAX) {
-    iter_fn = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_ITERATE);
+    iter_fn = iface != NULL ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_ITERATE);
     if (iter_fn != MIR_NONE) {
       MsMethodMatchList found = {0};
       MsName iname = MS_NAME_EMPTY;
-      if (ms_names_find(fn->cx->program->names, ms_span_of_text("iterate"), &iname)) {
-        ms_check_find_method(fn->cx->program, type, iname, &found);
-      }
+      if (ms_names_find(fn->cx->program->names, ms_span_of_text("iterate"), &iname)) ms_check_find_method(fn->cx->program, type, iname, &found);
       if (found.len != 0) {
         type = ms_ty_unref(&fn->cx->program->types, ms_ty_result(&fn->cx->program->types, found.ptr[0].ty));
-        id = fn_ty_data(fn, fn_type(fn, type));
-        disp = id->kind == MK_IFACE;
-        iface = disp ? &fn->cx->module->ifaces.ptr[id->id] : NULL;
-        for (uint32_t at = 0; iface != NULL && at < iface->nmethods; at++) {
-          if (ms_span_is_text(ms_names_span(&fn->cx->module->names, iface->methods[at].name), "next")) next_idx = at;
-        }
-        next = disp ? MIR_NONE : lower_named_method(fn->cx, type, MS_HOOK_NEXT);
+        next = resolve_next_method(fn, type, &id, &iface, &next_idx);
       }
       ms_method_match_list_free(&found);
     }
   }
+  const bool disp = iface != NULL;
   if (next == MIR_NONE && next_idx == UINT32_MAX) return fn_fail(fn, "`for` needs a list, a range, or a value whose `next` or `iterate` has a body");
   const bool on_var = iter_fn == MIR_NONE && fn_place_changeable(fn, iter);
   VarSlot held = {0};
@@ -322,33 +336,15 @@ static bool for_iterator(LowerFn *fn, const MsStmt *stmt, const MsRef *binding) 
   const uint32_t cat = fn_closing_at(fn, iref, iter->kind == MS_E_NAME ? iter->u.sym : 0);
   if (iter_fn != MIR_NONE) {
     const MirValue container = fn_expr(fn, iter, LW_BORROW);
-    if (container == MIR_NONE) return false;
-    const MirValue val = mir_b_call1(&fn->b, iter_fn, container);
+    const MirValue val = container == MIR_NONE ? MIR_NONE : mir_b_call1(&fn->b, iter_fn, container);
     if (val == MIR_NONE) return false;
     fn_unwind_site(fn, val);
-    const MirTy ity = fn_val_ty(fn, val);
-    const bool owns = fn_drops(fn, ity);
-    if (owns) mir_b_disown(&fn->b, val);
-    slot = mir_b_slot_with(&fn->b, ity, val, owns);
-    if (owns) {
-      const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
-      if (close == MIR_NONE) return fn_fail(fn, "the iterator close function was not built");
-      (void)mir_b_emit1(&fn->b, MOP_Scope, slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
-    }
-  } else if (on_var && cat != UINT32_MAX) { slot = fn->closing[cat]; held = (VarSlot){.slot = slot, .record = MIR_NONE, .home = MIR_NONE, .ty = MIR_VOID, .optional = MIR_NONE, .in_place = true}; }
+    if ((slot = iter_own_slot(fn, val, false)) == MIR_NONE) return false;
+  } else if (on_var && cat != UINT32_MAX) { slot = fn->slots[cat].closing; held = (VarSlot){.slot = slot, .record = MIR_NONE, .home = MIR_NONE, .ty = MIR_VOID, .optional = MIR_NONE, .in_place = true}; }
   else if (on_var) { lent = true; if ((slot = fn_var_slot(fn, iter, &held, NULL, 0)) == MIR_NONE || !fn_lend_writeback(fn, &held)) return false; }
   else {
-    MirValue val = fn_expr(fn, iter, LW_MOVE);
-    if (val == MIR_NONE) return false;
-    const MirTy ity = fn_val_ty(fn, val);
-    const bool owns = fn_drops(fn, ity);
-    if (owns) { if (fn_fresh_owner(fn, val)) mir_b_disown(&fn->b, val); else val = fn_implicit_clone(fn, val, false); }
-    slot = mir_b_slot_with(&fn->b, ity, val, owns);
-    if (owns) {
-      const uint32_t close = lower_drop_thunk(fn->cx, "drop", ity);
-      if (close == MIR_NONE) return fn_fail(fn, "the iterator close function was not built");
-      (void)mir_b_emit1(&fn->b, MOP_Scope, slot, (MirImm){.tag = MI_SCOPE, .i = MSO_OWN, .a = fn_scope(fn), .b = close + 2}, MIR_NONE);
-    }
+    const MirValue val = fn_expr(fn, iter, LW_MOVE);
+    if (val == MIR_NONE || (slot = iter_own_slot(fn, val, true)) == MIR_NONE) return false;
   }
   const MirBlock head = mir_b_new_block(&fn->b), body = mir_b_new_block(&fn->b), done = mir_b_new_block(&fn->b), exit = mir_b_new_block(&fn->b);
   mir_b_jmp(&fn->b, head);
@@ -494,11 +490,11 @@ bool fn_for(LowerFn *fn, const MsStmt *stmt) {
       const MsTyTable *checked = &fn->cx->program->types;
       const MsTy written = ms_facts_type(fn->facts, stmt->id); /* a type parameter that stands for a borrow stays one */
       if (held->kind == MK_REF && written != MS_TY_NONE && ms_ty_unref(checked, written) != written) {
-        if (fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, held->elem)) fn->local_owns[local] = 2;
+        if (fn->slots != NULL && local < fn->nvars && fn_drops(fn, held->elem)) fn->slots[local].owns = 2;
         if (!fn_bind_address(fn, local, held->elem, item)) mir_b_def_var(&fn->b, fn_local(fn, local, held->elem), mir_b_load(&fn->b, item, held->elem));
       } else {
-      if (!map_ok && fn->local_owns != NULL && local < fn->nvars && fn_drops(fn, src.elem)) fn->local_owns[local] = (src.cursor || src.split) ? 1 : 2;
-      if (src.cursor && local < fn->nvars && fn->vars[local] == 0 && fn_drops(fn, src.elem)) fn->vars[local] = mir_b_declare_single(&fn->b, src.elem, MM_BORROW) + 1;
+      if (!map_ok && fn->slots != NULL && local < fn->nvars && fn_drops(fn, src.elem)) fn->slots[local].owns = (src.cursor || src.split) ? 1 : 2;
+      if (src.cursor && local < fn->nvars && fn->slots[local].var == 0 && fn_drops(fn, src.elem)) fn->slots[local].var = mir_b_declare_single(&fn->b, src.elem, MM_BORROW) + 1;
       /* In a function that returns an address, an element of a list that outlives the call is named by its
        * address in the list's buffer, so `return item` gives that address. */
       const bool wanted = fn->place || fn_borrow_stored(fn, local);

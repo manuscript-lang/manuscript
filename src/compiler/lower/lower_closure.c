@@ -132,7 +132,7 @@ void fn_lambda_mark_shared(LowerFn *fn, const MsExpr *lambda) {
   find_captures(fn, lambda, &caps, &count, &changed);
   for (uint32_t i = 0; i < count; i++) {
     if (!changed[i]) continue;
-    if (caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars) fn->shared[caps[i].index] = LOWER_SHARED;
+    if (caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars) fn->slots[caps[i].index].shared = LOWER_SHARED;
     else if (caps[i].kind == MS_REF_PARAM && caps[i].index < 32) fn->shared_params |= 1u << caps[i].index;
   }
 }
@@ -155,7 +155,7 @@ static bool acquire_closure_owner(LowerFn *fn, const MsExpr *use, const MsRef *r
       *val = taken;
     } else if (!(is_cap && cap_moves) && lref != NULL && lref->kind == MS_REF_LOCAL && use != NULL && fn_owned_local(fn, use, &ovar) && fn->b.vars.ptr[ovar].mode == MM_MOVE) {
       fn_scope_var_released(fn, ovar, true);
-    } else if (!is_cap && lref != NULL && lref->kind == MS_REF_LOCAL && lref->local < fn->nvars && fn->local_owns != NULL && fn->local_owns[lref->local] == 1) {
+    } else if (!is_cap && lref != NULL && lref->kind == MS_REF_LOCAL && lref->local < fn->nvars && fn->slots != NULL && fn->slots[lref->local].owns == 1) {
       mir_b_disown(&fn->b, *val);
     } else if (!(is_cap && cap_moves)) {
       *val = fn_implicit_clone(fn, *val, !is_cap);
@@ -187,14 +187,14 @@ MirValue fn_lambda(LowerFn *fn, const MsExpr *expr) {
   bool borrows = false;
   uint32_t nclosers = 0;
   for (uint32_t i = 0; i < count; i++) {
-    caps[i].c_view = caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars ? fn->c_view[caps[i].index] : MIR_VOID;
-    if (caps[i].c_view != MIR_VOID) { caps[i].ty = MIR_PTR; values[i] = mir_b_use_var(&fn->b, fn->vars[caps[i].index] - 1); continue; }
+    caps[i].c_view = caps[i].kind == MS_REF_LOCAL && caps[i].index < fn->nvars ? fn->slots[caps[i].index].c_view : MIR_VOID;
+    if (caps[i].c_view != MIR_VOID) { caps[i].ty = MIR_PTR; values[i] = mir_b_use_var(&fn->b, fn->slots[caps[i].index].var - 1); continue; }
     const MsRef ref = {.kind = caps[i].kind, .local = caps[i].index};
     if (changed[i] && !escapes) {
       const uint32_t at = fn_closing_index(fn, &ref, MS_NAME_EMPTY);
-      if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail_val(fn, "a lambda changes a captured variable that does not live in a slot (%s %u)", caps[i].kind == MS_REF_LOCAL ? "local" : "parameter", caps[i].index);
-      caps[i].shared = true; caps[i].elem = fn->closing_types[at]; caps[i].ty = MIR_PTR;
-      values[i] = fn->closing[at];
+      if (at == UINT32_MAX || !fn->slots[at].closing_var) return fn_fail_val(fn, "a lambda changes a captured variable that does not live in a slot (%s %u)", caps[i].kind == MS_REF_LOCAL ? "local" : "parameter", caps[i].index);
+      caps[i].shared = true; caps[i].elem = fn->slots[at].closing_ty; caps[i].ty = MIR_PTR;
+      values[i] = fn->slots[at].closing;
       continue;
     }
     MirValue val = fn_name_ref(fn, caps[i].use, &ref);
@@ -203,8 +203,8 @@ MirValue fn_lambda(LowerFn *fn, const MsExpr *expr) {
     if (changed[i]) { caps[i].shared = true; caps[i].cell = true; caps[i].elem = caps[i].ty; }
     const uint32_t pat = caps[i].index + (fn->lambda != NULL ? 1u : 0u);
     const bool moves = caps[i].kind == MS_REF_LOCAL
-                       ? (caps[i].index < fn->nvars && fn->local_owns != NULL && fn->local_owns[caps[i].index] == 1 && (fn->closing == NULL || !fn->closing_var[caps[i].index]))
-                       : (pat < fn->b.func.nparams && fn->b.func.params[pat].mode == MM_MOVE && (fn->closing == NULL || caps[i].index >= LOWER_MAX_CLOSING_PARAMS || !fn->closing_var[fn->nvars + caps[i].index]));
+                       ? (caps[i].index < fn->nvars && fn->slots != NULL && fn->slots[caps[i].index].owns == 1 && !fn->slots[caps[i].index].closing_var)
+                       : (pat < fn->b.func.nparams && fn->b.func.params[pat].mode == MM_MOVE && (fn->slots == NULL || caps[i].index >= LOWER_MAX_CLOSING_PARAMS || !fn->slots[fn->nvars + caps[i].index].closing_var));
     if (!acquire_closure_owner(fn, caps[i].use, &ref, &val, caps[i].ty, escapes, true, moves, &borrows, closers, &nclosers, i)) return MIR_NONE;
     values[i] = val;
   }
@@ -286,16 +286,16 @@ static bool lower_lambda_body(Lower *cx, uint32_t index) {
     const LowerCapture *c = &lambda.captures[i];
     const MirValue v = c->cell ? mir_b_emit1(&fn.b, MOP_ClosureCapAddr, values[0], mir_imm_idx(i), MIR_PTR) : mir_b_closure_cap(&fn.b, values[0], i, c->ty);
     if (c->shared && c->kind == MS_REF_LOCAL && c->index < fn.nvars) {
-      fn.closing[c->index] = v; fn.closing_var[c->index] = true; fn.closing_types[c->index] = c->elem; fn.shared[c->index] = LOWER_SHARED_BORROWED;
+      fn_slot_set_cell(&fn, c->index, v, c->elem, true); fn.slots[c->index].shared = LOWER_SHARED_BORROWED;
     } else if (c->shared && c->kind == MS_REF_PARAM && c->index < LOWER_MAX_CLOSING_PARAMS) {
-      fn.closing[fn.nvars + c->index] = v; fn.closing_var[fn.nvars + c->index] = true; fn.closing_types[fn.nvars + c->index] = c->elem;
+      fn_slot_set_cell(&fn, fn.nvars + c->index, v, c->elem, true);
     } else {
       fn.cap_vars[i] = mir_b_declare_var(&fn.b, c->ty, MM_BORROW);
       mir_b_def_var(&fn.b, fn.cap_vars[i], v);
       if (c->kind == MS_REF_LOCAL) {
         if (c->index >= fn.nvars) { ok = fn_fail(&fn, "a captured local is outside the function's locals"); break; }
-        fn.vars[c->index] = fn.cap_vars[i] + 1;
-        fn.c_view[c->index] = c->c_view;
+        fn.slots[c->index].var = fn.cap_vars[i] + 1;
+        fn.slots[c->index].c_view = c->c_view;
       }
     }
   }
@@ -597,9 +597,9 @@ static MirValue finish_bound(LowerFn *fn, uint32_t slot, LowerFn *body, const Mi
 
 static bool bound_var_receiver(LowerFn *fn, const MsExpr *left, MirValue *recv, MirTy *sty, const char *err) {
   const uint32_t at = fn_closing_index(fn, fn_name_fact(fn, left), MS_NAME_EMPTY);
-  if (at == UINT32_MAX || !fn->closing_var[at]) return fn_fail(fn, "%s", err);
-  *recv = fn->closing[at];
-  if (sty != NULL) *sty = fn->closing_types[at];
+  if (at == UINT32_MAX || !fn->slots[at].closing_var) return fn_fail(fn, "%s", err);
+  *recv = fn->slots[at].closing;
+  if (sty != NULL) *sty = fn->slots[at].closing_ty;
   return true;
 }
 

@@ -49,8 +49,8 @@ void *fn_grow(LowerFn *fn, void *items, uint32_t *cap, uint32_t used, size_t siz
 
 MirVar fn_local(LowerFn *fn, uint32_t local, MirTy ty) {
   if (local >= fn->nvars) { (void)fn_fail(fn, "a local binding is outside the function's locals"); return 0; }
-  if (fn->vars[local] == 0) fn->vars[local] = mir_b_declare_var(&fn->b, ty, MM_BORROW) + 1;
-  return fn->vars[local] - 1;
+  if (fn->slots[local].var == 0) fn->slots[local].var = mir_b_declare_var(&fn->b, ty, MM_BORROW) + 1;
+  return fn->slots[local].var - 1;
 }
 
 MirValue fn_view_owner(const LowerFn *fn, MirValue value) {
@@ -390,8 +390,7 @@ LowerFn lower_fn_begin(Lower *cx, uint32_t module_index, const MirFunc *reserved
   fn.b.func.ncaptures = reserved->ncaptures;
   fn.b.func.loc = (MirLoc){fn.file, 0, 0, 0};
   (void)fn_scope_begin(&fn);
-  if (nvars != 0 || init_closing) fn.vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, (size_t)nvars + 1);
-  if (init_closing) { fn.local_owns = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, (size_t)nvars + 1); fn_init_closing(&fn); }
+  if (nvars != 0 || init_closing) fn_slots_init(&fn, nvars);
   return fn;
 }
 
@@ -645,7 +644,7 @@ static bool pattern_is_discard(const LowerFn *fn, const MsPattern *p) {
 }
 
 bool fn_expr_has_temporary(LowerFn *fn, const MsExpr *expr) {
-  if (fn->closing == NULL) return false;
+  if (fn->slots == NULL) return false;
   TempScan scan = {.fn = fn};
   ms_walk_expr(&(const MsVisitor){.ctx = &scan, .enter_expr = temp_scan_enter}, expr);
   return scan.found || scan.receiver;
@@ -658,7 +657,7 @@ bool fn_stmt_has_temporary(LowerFn *fn, const MsStmt *stmt, bool *keeps_out) {
   const bool keeps = (binds || stmt->kind == MS_S_RETURN) && kept != MS_TY_NONE && ms_check_holds_resource(fn->cx->program, kept);
   if (keeps_out != NULL) *keeps_out = keeps;
   const MsExpr *value = stmt->kind == MS_S_CALL || stmt->kind == MS_S_RETURN ? stmt->u.expr : stmt->kind == MS_S_BIND ? stmt->u.bind.value : NULL;
-  if (value == NULL || fn->closing == NULL) return false;
+  if (value == NULL || fn->slots == NULL) return false;
   TempScan scan = {.fn = fn};
   fn->temps_keep = keeps;
   ms_walk_expr(&(const MsVisitor){.ctx = &scan, .enter_expr = temp_scan_enter}, value);

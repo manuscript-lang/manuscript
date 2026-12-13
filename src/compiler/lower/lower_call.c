@@ -8,28 +8,6 @@
 
 /* ---- default argument environments and callee resolution ---- */
 
-static void fn_locals_fresh(LowerFn *fn, uint32_t nvars) {
-  fn->nvars = nvars;
-  fn->vars = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirVar, (size_t)nvars + 1);
-  fn->local_owns = NULL;
-  fn->shared = NULL;
-  fn->holds_value = NULL;
-  fn_init_closing(fn);
-}
-
-static void fn_locals_restore(LowerFn *fn, const LowerFnLocals *saved) {
-  fn->vars = saved->vars;
-  fn->local_owns = saved->local_owns;
-  fn->closing = saved->closing;
-  fn->closing_var = saved->closing_var;
-  fn->shared = saved->shared;
-  fn->holds_value = saved->holds_value;
-  fn->closing_types = saved->closing_types;
-  fn->c_view = saved->c_view;
-  fn->part_addr = saved->part_addr;
-  fn->nvars = saved->nvars;
-}
-
 LowerOuterEnv fn_env_capture(const LowerFn *fn) {
   return (LowerOuterEnv){fn->facts, fn->module_index, fn->file, fn->subst, fn_locals_save(fn), fn->default_call,
                          fn->default_args, fn->default_params, fn->default_has_self};
@@ -40,7 +18,8 @@ void fn_env_install(LowerFn *fn, const LowerOuterEnv *env) {
   fn->module_index = env->module_index;
   fn->file = env->file;
   fn->subst = env->subst;
-  fn_locals_restore(fn, &env->locals);
+  fn->slots = env->locals.slots;
+  fn->nvars = env->locals.nvars;
   fn->default_call = env->default_call;
   fn->default_args = env->default_args;
   fn->default_params = env->default_params;
@@ -186,7 +165,7 @@ MirValue fn_default_argument(LowerFn *fn, const MsCall *call, const MsCallArg *a
   const MsSymbol *owner = callee_id != 0 ? &fn->cx->program->symbols.ptr[callee_id] : NULL;
   fn->subst = default_subst(fn, call, method, owner, &saved);
   const uint32_t counted = fn->facts->local_counts != NULL && call->callee.kind != MS_REF_LOCAL ? fn->facts->local_counts[call->callee.decl.node] : 0;
-  fn_locals_fresh(fn, counted > 16 ? counted : 16);
+  fn_slots_init(fn, counted > 16 ? counted : 16);
   fn->default_params = NULL;
   const MsName cname = method != NULL ? lower_trace_name(fn->cx, method->receiver, method->name)
                        : owner != NULL ? lower_trace_name(fn->cx, MS_TY_NONE, owner->name) : MS_NAME_EMPTY;

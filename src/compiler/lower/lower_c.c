@@ -325,18 +325,18 @@ static const MsExpr *c_read_pointer(LowerFn *fn, const MsExpr *e) {
 }
 static bool is_c_view(const LowerFn *fn, const MsExpr *e) {
   const MsRef *ref = e->kind == MS_E_NAME ? ms_facts_ref(fn->facts, e->id) : NULL;
-  return ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->c_view[ref->local] != MIR_VOID;
+  return ref != NULL && ref->kind == MS_REF_LOCAL && ref->local < fn->nvars && fn->slots[ref->local].c_view != MIR_VOID;
 }
 bool fn_bind_c_view(LowerFn *fn, uint32_t local, const MsExpr *value) {
   const MsExpr *ptr = local < fn->nvars ? c_read_pointer(fn, value) : NULL;
   if (ptr == NULL) return false;
   const MirValue addr = fn_expr(fn, ptr, LW_BORROW);
   if (addr != MIR_NONE) mir_b_def_var(&fn->b, fn_local(fn, local, MIR_PTR), addr);
-  fn->c_view[local] = fn_type(fn, ms_facts_type(fn->facts, value->id));
+  fn->slots[local].c_view = fn_type(fn, ms_facts_type(fn->facts, value->id));
   return true;
 }
-MirValue fn_c_view_read(LowerFn *fn, uint32_t local) { return c_load_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), fn->c_view[local]); }
-bool fn_c_view_assign(LowerFn *fn, uint32_t local, MirValue val) { return c_store_val(fn, mir_b_use_var(&fn->b, fn->vars[local] - 1), val, fn_val_ty(fn, val)); }
+MirValue fn_c_view_read(LowerFn *fn, uint32_t local) { return c_load_val(fn, mir_b_use_var(&fn->b, fn->slots[local].var - 1), fn->slots[local].c_view); }
+bool fn_c_view_assign(LowerFn *fn, uint32_t local, MirValue val) { return c_store_val(fn, mir_b_use_var(&fn->b, fn->slots[local].var - 1), val, fn_val_ty(fn, val)); }
 
 bool fn_is_c_place(LowerFn *fn, const MsExpr *e) {
   MsExpr *cont = NULL, *key = NULL;
@@ -370,7 +370,7 @@ static MirValue c_array_element(LowerFn *fn, MirValue base, const MsExpr *array,
 }
 MirValue fn_c_place_address(LowerFn *fn, const MsExpr *place) {
   MsExpr *cont = NULL, *key = NULL;
-  if (is_c_view(fn, place)) return mir_b_use_var(&fn->b, fn->vars[ms_facts_ref(fn->facts, place->id)->local] - 1);
+  if (is_c_view(fn, place)) return mir_b_use_var(&fn->b, fn->slots[ms_facts_ref(fn->facts, place->id)->local].var - 1);
   if (c_read_pointer(fn, place) != NULL) return fn_expr(fn, c_read_pointer(fn, place), LW_BORROW);
   if (ms_expr_index(place, &cont, &key)) { MirTy ety = MIR_VOID; return c_array_element(fn, fn_c_place_address(fn, cont), cont, key, &ety); }
   const MsExpr *left = place->u.member.left; const MirTy rec = fn_type(fn, fn_subst(fn, ms_facts_type(fn->facts, left->id)));
@@ -697,7 +697,7 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *sym, MirTy ret, Ms
                                   ms_own_result_borrow_mask(fn->cx->program, sym->module, sym->decl->id) == 0,
                          .views = bundled && view_ret && n > 0,
                          .variadic = var, .nfixed = var ? (uint32_t)ms_ty_param_count(t, sym->ty) : n,
-                         .role = (uint8_t)fn_native_role(fn->cx->module, sn, n > 0 ? mp[0].ty : MIR_VOID),
+                         .role = (uint8_t)fn_native_role(sn),
                          .c_abi = !ms_span_starts_with_text(sn, "msrt_") && !ms_span_starts_with_text(sn, "msstd_")};
   return mir_extern_intern(fn->cx->module, &def);
 }
@@ -791,8 +791,7 @@ const char *fn_native_repr(MsSpan type) {
 }
 bool fn_shape_native(MsSpan name) { return ms_span_is_text(name, "msstd_value_text") || ms_span_is_text(name, "msstd_value_to_string"); }
 
-MirRole fn_native_role(const MirModule *m, MsSpan name, MirTy first) {
-  (void)m; (void)first;
+MirRole fn_native_role(MsSpan name) {
   if (ms_span_is_text(name, "msrt_panic")) return MR_POSTS_FAULT;
   if (ms_span_is_text(name, "msrt_bytes_concat")) return MR_BYTES_CONCAT;
   return MR_NONE;
