@@ -738,6 +738,36 @@ export fn temporary_directory(prefix &String) String! {
 	return fs_ops.fs_temporary_directory(prefix)
 }
 
+// How a write treats the file at the path.
+enum WriteMode {
+	Create
+	Replace
+	Append
+}
+
+// Copies `data` and the path, takes a slot in the write pool, and starts the write. The
+// task runs at once, so the slot frees the moment the write ends, not when the promise
+// is dropped: `permit` is a local that closes at the end of the call.
+fn start_write(path &PathLike, data &Writable, mode WriteMode) Promise[Void] {
+	payload := data.view_bytes().clone()
+	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
+	owned := path.path_text().clone()
+	return promise(
+		() => write_held(owned, payload, mode, held),
+		options: PromiseOptions(placement: Placement.Here)
+	)
+}
+
+fn write_held(path &String, data &Bytes, mode WriteMode, held Bool) Void! {
+	permit := WritePermit(held: held)
+
+	return match mode {
+		Append => fs_abi.msstd_fs_append_file(path, data)
+		Replace => fs_abi.msstd_fs_write_file(path, data, true)
+		Create => fs_abi.msstd_fs_write_file(path, data, false)
+	}
+}
+
 // Starts writing `data` to a new file at `path` and returns its promise. `data` is text
 // (written as UTF-8) or `Bytes`. By default an existing file returns EEXIST; set
 // `replace` to overwrite it.
@@ -745,21 +775,9 @@ export fn temporary_directory(prefix &String) String! {
 export fn write_file(
 	path &PathLike, data &Writable, replace Bool = false
 ) Promise[Void] {
-	payload := data.view_bytes().clone()
-	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.path_text().clone()
-	return promise(
-		() => write_held(owned, payload, replace, held),
-		options: PromiseOptions(placement: Placement.Here)
+	return start_write(
+		path, data, if replace { WriteMode.Replace } else { WriteMode.Create }
 	)
-}
-
-// The work of `write_file`. The task runs at once, so the slot frees the moment the
-// write ends, not when the promise is dropped: `permit` is a local that closes at the
-// end of the call.
-fn write_held(path &String, data &Bytes, replace, held Bool) Void! {
-	permit := WritePermit(held: held)
-	return fs_abi.msstd_fs_write_file(path, data, replace)
 }
 
 // Checks that the process may access `path` in `mode`, from 0 through 7: 0 checks
@@ -787,18 +805,7 @@ export fn access(path &PathLike, mode UInt) Void! {
 // ```
 // ms: effect std.fs.write
 export fn append_file(path &PathLike, data &Writable) Promise[Void] {
-	payload := data.view_bytes().clone()
-	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
-	owned := path.path_text().clone()
-	return promise(
-		() => append_held(owned, payload, held),
-		options: PromiseOptions(placement: Placement.Here)
-	)
-}
-
-fn append_held(path &String, data &Bytes, held Bool) Void! {
-	permit := WritePermit(held: held)
-	return fs_abi.msstd_fs_append_file(path, data)
+	return start_write(path, data, WriteMode.Append)
 }
 
 // Sets the permission bits of `path` to `mode`, from 0 through 4095. `follow_links`

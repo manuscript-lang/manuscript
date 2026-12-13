@@ -671,59 +671,26 @@ fn response(raw RawResponse) StreamingResponse {
 }
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of
-// the server's options returns EOVERFLOW; `limit` also bounds it when given.
+// the server's options returns EOVERFLOW; `limit` also bounds it when given. A body
+// that fits one chunk is returned without copying.
 export fn read_body(var exchange &HttpExchange, limit UInt?) Bytes! {
-	first := exchange.read()?
-	head := first
-	if head != null { return read_rest(exchange, head, limit) }
-
-	return ok("".to_bytes())
-}
-
-// Joins `head` with the chunks after it. A body that fits one chunk is returned without
-// copying.
-fn read_rest(var exchange &HttpExchange, head Bytes, limit UInt?) Bytes! {
-	var total = head.length()
-	if not within(total, limit) {
-		return error(limit_exceeded())
-	}
-
-	second := exchange.read()?
-	next := second
-
-	if next != null {
-		total += next.length()
-		if not within(total, limit) {
-			return error(limit_exceeded())
-		}
-
-		return read_more(exchange, [head, next], total, limit)
-	}
-
-	return ok(head)
-}
-
-fn read_more(
-	var exchange &HttpExchange, chunks List[Bytes], total UInt, limit UInt?
-) Bytes! {
-	var parts = chunks
-	var size = total
+	var parts List[Bytes] = []
+	var total UInt = 0
 
 	while true {
 		chunk := exchange.read()?
 		bytes := chunk
+		if bytes == null { break }
 
-		if bytes != null {
-			size += bytes.length()
-			if not within(size, limit) {
-				return error(limit_exceeded())
-			}
+		total += bytes.length()
+		if not within(total, limit) { return error(limit_exceeded()) }
 
-			parts.append(bytes)
-		} else {
-			return ok(join(parts))
-		}
+		parts.append(bytes)
 	}
+
+	if parts.length() == 1 { return ok(parts.pop() or "".to_bytes()) }
+
+	return ok(join(parts))
 }
 
 // Sends `response` whole: its status and headers, then its body.
