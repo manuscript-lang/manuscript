@@ -325,7 +325,7 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   const MsTy shared_inner = is_null ? MS_TY_NONE : body_shared_inner(&body->program->types, actual);
   if (is_null) ms_check_appendf(body->program, &text, "; null is absent, so it fits only a nullable position: declare the target %T? or give a value", expected);
   else if (shared_inner != MS_TY_NONE && assignable(body, shared_inner, expected)) {
-    ms_check_appendf(body->program, &text, "; %T is shared: call `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned %T", actual, expected);
+    ms_check_appendf(body->program, &text, "; %T is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned %T", actual, expected);
   } else { append_same_print_detail(body, &text, actual, expected); append_hints(body, &text, actual, expected); }
   ms_check_report(body->program, body->module, expr->pos, ms_ty_is(&body->program->types, expected, MS_BUILTIN_Hashable) ? MS_CODE(3021, 0) : MS_CODE(3001, 1), ms_strbuild_finish(&text));
   if (!is_null) attach_fix(body, expr, actual, expected);

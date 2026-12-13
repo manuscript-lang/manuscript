@@ -1,6 +1,7 @@
 /* Threads, condition-variable wakeups, monotonic clock, and process id over libuv. */
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdatomic.h>
 #include <uv.h>
 
 #include "base/alloc.h"
@@ -10,7 +11,9 @@ struct MsSysThread {
   uv_thread_t thread;
 };
 
-MsSysThread *ms_sys_thread_spawn(size_t stack, MsSysThreadFn start, void *arg) {
+static _Atomic uint8_t sys_multithreaded;
+
+static MsSysThread *spawn_thread(size_t stack, MsSysThreadFn start, void *arg) {
   MsSysThread *const handle = ms_alloc(sizeof *handle);
   const uv_thread_options_t options = {.flags = stack == 0 ? UV_THREAD_NO_FLAGS : UV_THREAD_HAS_STACK_SIZE,
                                        .stack_size = stack};
@@ -20,6 +23,18 @@ MsSysThread *ms_sys_thread_spawn(size_t stack, MsSysThreadFn start, void *arg) {
   }
   return handle;
 }
+
+MsSysThread *ms_sys_thread_spawn_main(size_t stack, MsSysThreadFn start, void *arg) {
+  return spawn_thread(stack, start, arg);
+}
+
+MsSysThread *ms_sys_thread_spawn(size_t stack, MsSysThreadFn start, void *arg) {
+  /* Publish before thread creation so both parent and child observe multithreaded mode via thread-create happens-before. */
+  atomic_store_explicit(&sys_multithreaded, 1, memory_order_release);
+  return spawn_thread(stack, start, arg);
+}
+
+bool ms_sys_is_multithreaded(void) { return atomic_load_explicit(&sys_multithreaded, memory_order_relaxed) != 0; }
 
 void ms_sys_thread_join(MsSysThread *thread) {
   (void)uv_thread_join(&thread->thread);

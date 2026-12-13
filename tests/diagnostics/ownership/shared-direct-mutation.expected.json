@@ -7,87 +7,32 @@
     "format": 1,
     "diagnostics": [
       {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot change `cfg.port`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 20,
-          "column": 9,
-          "offset": 618
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot change `cfg.hosts`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 25,
-          "column": 5,
-          "offset": 725
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot take a `var` borrow from `cfg.hosts`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 30,
-          "column": 9,
-          "offset": 837
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot take a `var` borrow from `cfg.host_list()`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 36,
-          "column": 9,
-          "offset": 963
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot take a `var` borrow from `borrow_hosts(cfg)`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 42,
-          "column": 9,
-          "offset": 1091
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot take a `var` borrow from `cfg.meta[\"k\"]?`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow",
-        "position": {
-          "file": "shared-direct-mutation.ms",
-          "line": 48,
-          "column": 12,
-          "offset": 1243
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot change `cfg` while `hs` borrows it (binding of a part of it, at 55:5); finish using `hs` before this, or reorder so the change comes after its last use",
+        "code": "MS2001",
+        "phase": "resolution",
+        "message": "unknown or ambiguous member edit on Shared[Config]; available: cell, clone, drop, equals",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 56,
-          "column": 5,
-          "offset": 1402
+          "column": 9,
+          "offset": 1406
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 56,
+          "column": 16,
+          "offset": 1413
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/shared-direct-mutation.ms:20:9: type: cannot change `cfg.port`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 20 |     cfg.port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:25:5: type: cannot change `cfg.hosts`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 25 |     cfg.hosts.append(\"b\")\n    |     ^\n<DIR>/shared-direct-mutation.ms:30:9: type: cannot take a `var` borrow from `cfg.hosts`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 30 |     var hs = cfg.hosts\n    |         ^\n<DIR>/shared-direct-mutation.ms:36:9: type: cannot take a `var` borrow from `cfg.host_list()`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 36 |     var hs = cfg.host_list()\n    |         ^\n<DIR>/shared-direct-mutation.ms:42:9: type: cannot take a `var` borrow from `borrow_hosts(cfg)`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 42 |     var hs = borrow_hosts(cfg)\n    |         ^\n<DIR>/shared-direct-mutation.ms:48:12: type: cannot take a `var` borrow from `cfg.meta[\"k\"]?`: `cfg` is shared, so direct access only reads; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 48 |     if var v = cfg.meta[\"k\"]? {\n    |            ^\n<DIR>/shared-direct-mutation.ms:56:5: type: cannot change `cfg` while `hs` borrows it (binding of a part of it, at 55:5); finish using `hs` before this, or reorder so the change comes after its last use\n    |\n 56 |     cfg.edit().port = 9000\n    |     ^\n7 errors; fix them and re-run\n"
+      "stderr": "<DIR>/shared-direct-mutation.ms:56:9: resolution: unknown or ambiguous member edit on Shared[Config]; available: cell, clone, drop, equals\n    |\n 56 |     cfg.edit().port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:56:16: type: assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'\n    |\n 56 |     cfg.edit().port = 9000\n    |                ^\n2 errors; fix them and re-run\n"
     }
   }
 }

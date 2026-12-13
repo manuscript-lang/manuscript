@@ -67,7 +67,8 @@ int main(void) {
   /* Releasing NULL (e.g. a moved-out shell after take()) is a safe no-op. */
   msrt_shared_release(NULL);
 
-  /* Single-thread retain/release/unique. */
+  /* Single-thread retain/release/unique (non-atomic fast path before any second thread exists). */
+  CHECK(!ms_sys_is_multithreaded());
   uint8_t *value = make();
   CHECK(msrt_shared_unique(value) == 1);
   msrt_shared_retain(value);
@@ -77,9 +78,10 @@ int main(void) {
   msrt_shared_release(value);
   CHECK(drops == 1);
 
-  /* Moved to another thread: exact uniqueness and immediate drop on that thread (no mail delay). */
+  /* Created single-threaded, then moved to another thread: monotonic transition to atomic + immediate drop. */
   value = make();
   on_other_thread(check_unique_and_drop_there, value);
+  CHECK(ms_sys_is_multithreaded());
   CHECK(drops == 2);
 
   /* Moved to another thread: exact uniqueness and O(1) take() shell free without dropping payload. */
