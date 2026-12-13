@@ -19,4 +19,4 @@ fn text_error(message &String) Error => Error(message)
 // expect-fix: 6:16-6:26 ""
 // expect-error: MS2003 8:5-8:10 redundant prelude import Error; remove Error from this import and use its prelude declaration directly
 // expect-fix: 8:5-8:12 ""
-// expect-error: MS2002 8:12-8:20 module does not export category; @std/core.ms exports: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Iterator, Nullable, PathLike, Result, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/core.ms"'
+// expect-error: MS2002 8:12-8:20 module does not export category; @std/core.ms exports: Callable, Clonable, Closeable, Comparable, Data, Equal, Error, Hashable, Indexed, IndexedSet, Iterator, Nullable, ...; namespace imports are unsupported, so import individual exports with 'import Name, OtherName from "@std/core.ms"'
