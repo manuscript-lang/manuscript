@@ -454,8 +454,7 @@ static void c_diag_slice(Codec *c, const MsCheckDiagList *rlist, MsCheckDiagList
 
 typedef struct PendingConstTy { MsSymbolId sid; MsTy ty; } PendingConstTy;
 
-static void c_mod_body(Codec *c, MsModuleInfo *info, size_t bindings_from, size_t type_refs_from,
-                       size_t pending_bounds_from, size_t diags_from, size_t ownership_from,
+static void c_mod_body(Codec *c, MsModuleInfo *info, const MsCheckMarks *marks,
                        PendingConstTy **pconsts_out, uint32_t *npconsts_out) {
   const MsCheckProgram *rprog = c->rprog;
   MsCheckProgram *prog = c->prog;
@@ -546,7 +545,7 @@ static void c_mod_body(Codec *c, MsModuleInfo *info, size_t bindings_from, size_
 
   for (uint32_t sec = 0; sec < 3 && (c->enc || c->in.ok); sec++) {
     const size_t rlen = sec == 0 ? rprog->bindings.len : sec == 1 ? rprog->type_refs.len : rprog->pending_bounds.len;
-    const size_t from = sec == 0 ? bindings_from : sec == 1 ? type_refs_from : pending_bounds_from;
+    const size_t from = marks == NULL ? 0 : sec == 0 ? marks->bindings : sec == 1 ? marks->type_refs : marks->pending_bounds;
     uint32_t cnt = 0;
     if (c->enc) {
       for (size_t i = from; i < rlen; i++) {
@@ -576,19 +575,18 @@ static void c_mod_body(Codec *c, MsModuleInfo *info, size_t bindings_from, size_
       }
     }
   }
-  c_diag_slice(c, &rprog->diagnostics, prog != NULL ? &prog->diagnostics : NULL, diags_from);
-  c_diag_slice(c, &rprog->ownership, prog != NULL ? &prog->ownership : NULL, ownership_from);
+  c_diag_slice(c, &rprog->diagnostics, prog != NULL ? &prog->diagnostics : NULL, marks != NULL ? marks->diagnostics : 0);
+  c_diag_slice(c, &rprog->ownership, prog != NULL ? &prog->ownership : NULL, marks != NULL ? marks->ownership : 0);
 }
 
-bool ms_mod_encode(const MsModIndex *index, const MsCheckProgram *program, uint32_t module, size_t bindings_from,
-                   size_t type_refs_from, size_t pending_bounds_from, size_t diags_from, size_t ownership_from,
-                   MsStrBuild *out) {
+bool ms_mod_encode(const MsModIndex *index, const MsCheckProgram *program, uint32_t module,
+                   const MsCheckMarks *marks, MsStrBuild *out) {
   MsModuleInfo *info = &program->modules.ptr[module];
   Codec c = {.enc = true, .index = index, .rprog = program, .module = module, .ty_cap = program->types.rows.len,
              .ty_buf = ms_strbuild_new(), .body = ms_strbuild_new(), .in = {.ok = true}};
   ms_names_init(&c.pool);
   c.ty_to_entry = ms_alloc_zeroed((c.ty_cap + 1) * sizeof *c.ty_to_entry);
-  c_mod_body(&c, info, bindings_from, type_refs_from, pending_bounds_from, diags_from, ownership_from, NULL, NULL);
+  c_mod_body(&c, info, marks, NULL, NULL);
   const bool ok = c.in.ok;
   if (ok) {
     ms_strbuild_append_text(out, "MSMD");
@@ -640,7 +638,7 @@ bool ms_mod_decode(const MsModIndex *index, MsCheckProgram *program, uint32_t mo
   if (!c.in.ok) goto done;
   body_started = true;
   ms_facts_init(&info->facts, &program->arena, module, node_count);
-  c_mod_body(&c, info, 0, 0, 0, 0, 0, &pending_consts, &pending_const_len);
+  c_mod_body(&c, info, NULL, &pending_consts, &pending_const_len);
   if (c.in.ok && c.in.at != c.in.len) c.in.ok = false;
   if (c.in.ok) for (uint32_t i = 0; i < pending_const_len; i++) program->symbols.ptr[pending_consts[i].sid].ty = pending_consts[i].ty;
 
