@@ -46,10 +46,6 @@ typedef struct {
   ServeRtShared *shared;
   void *listener;
 } ServeServing;
-typedef struct {
-  MsObj header;
-  ServeRtShared *shared;
-} ServeSpec;
 struct ServeIdle {
   atomic_int refs;
   ServeRtShared *shared;
@@ -365,16 +361,10 @@ void ms_serve_rt_serving_free(void *o) {
   shared_release(s->shared);
   ms_free(s);
 }
-static void spec_drop(MsObj *o) {
-  shared_release(((ServeSpec *)(void *)o)->shared);
-  ms_free(o);
+void ms_serve_rt_spec_free(void *o) {
+  if (o != NULL) shared_release((ServeRtShared *)o);
 }
-static MsObj *spec_clone(MsObj *o) {
-  ServeSpec *c = ms_alloc_zeroed(sizeof *c);
-  c->header = (MsObj){.clone = spec_clone, .drop = spec_drop};
-  c->shared = shared_retain(((ServeSpec *)(void *)o)->shared);
-  return &c->header;
-}
+void *ms_serve_rt_spec_retain(void *o) { return o != NULL ? shared_retain((ServeRtShared *)o) : NULL; }
 void msstd_serve_rt_worker_close(void *w_o) {
   if (w_o == NULL) return;
   ServeWorker *w = (ServeWorker *)w_o;
@@ -444,12 +434,7 @@ uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, 
   *out = sv;
   return MS_STATUS_OK;
 }
-MsObj *msstd_serve_rt_spec(void *o) {
-  ServeSpec *c = ms_alloc_zeroed(sizeof *c);
-  c->header = (MsObj){.clone = spec_clone, .drop = spec_drop};
-  c->shared = shared_retain(((const ServeServing *)o)->shared);
-  return &c->header;
-}
+void *msstd_serve_rt_spec(void *o) { return shared_retain(((const ServeServing *)o)->shared); }
 uint64_t ms_serve_rt_address_text(void *o, uint8_t *buf, uint64_t cap) {
   return o == NULL ? 0 : ms_net_handle_text(((const ServeServing *)o)->listener, 0, buf, cap);
 }
@@ -458,11 +443,11 @@ uint8_t msstd_serve_rt_accept(void *o, int64_t *out, MsErr *err) {
   if (o == NULL) return MS_STATUS_CLOSED;
   return msstd_net_listener_accept_raw(((const ServeServing *)o)->listener, 0, 0, out, err);
 }
-uint8_t msstd_serve_rt_worker_new(const MsObj *spec, void **out, MsErr *err) {
+uint8_t msstd_serve_rt_worker_new(void *spec, void **out, MsErr *err) {
   *out = NULL;
   ms_err_set(err, ms_string_empty());
   ServeWorker *w = ms_alloc_zeroed(sizeof *w);
-  w->shared = shared_retain(((const ServeSpec *)(const void *)spec)->shared);
+  w->shared = shared_retain((ServeRtShared *)spec);
   w->idle = idle_open(w);
   *out = w;
   return MS_STATUS_OK;

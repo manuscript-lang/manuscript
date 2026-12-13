@@ -10,8 +10,9 @@ import (
 	ms_serve_rt_address_text, ms_serve_rt_conn_consume, ms_serve_rt_conn_end,
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
 	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
-	ms_serve_rt_worker_free, ms_serve_slots_free, ms_serve_slots_new, ms_token_free,
-	ms_token_post, msrt_serve_slot_swap, msstd_curl_client_get, msstd_curl_transfer_end,
+	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
+	ms_serve_slots_free, ms_serve_slots_new, ms_token_free, ms_token_post,
+	msrt_serve_slot_swap, msstd_curl_client_get, msstd_curl_transfer_end,
 	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
@@ -55,7 +56,19 @@ fn move NativeServing.drop() Void {
 	ms_serve_rt_serving_free(self.raw)
 }
 
-export extern type NativeWorkerSpec
+export extern type NativeWorkerSpecRaw
+
+export type NativeWorkerSpec {
+	raw Ptr[NativeWorkerSpecRaw]?
+}
+
+fn move NativeWorkerSpec.drop() Void {
+	ms_serve_rt_spec_free(self.raw)
+}
+
+fn NativeWorkerSpec.clone() NativeWorkerSpec {
+	return NativeWorkerSpec(raw: ms_serve_rt_spec_retain(self.raw))
+}
 
 export extern type NativeWorkerRaw
 
