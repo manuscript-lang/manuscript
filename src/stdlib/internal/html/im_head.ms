@@ -1,6 +1,7 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_const from "@std/internal/html/consts.ms",
+	InsertionMode from "@std/internal/html/consts.ms",
 	Parser, delegate, imply, oe_contains, oe_pop,
 	oe_truncate from "@std/internal/html/parser.ms",
 	generate_implied_end_tags from "@std/internal/html/stack.ms",
@@ -21,7 +22,7 @@ fn is_head_void(a Int) Bool {
 fn head_template_start(var p &Parser) Bool {
 	for e in p.oe {
 		if p.nodes[e].ns != ht_const.NS_HTML {
-			p.im = ht_const.IM_IGNORE_REMAINING
+			p.im = InsertionMode.IgnoreRemaining
 			return true
 		}
 	}
@@ -29,15 +30,15 @@ fn head_template_start(var p &Parser) Bool {
 	add_element(p)
 	p.afe.append(0)
 	p.frameset_ok = false
-	p.im = ht_const.IM_IN_TEMPLATE
-	p.template_stack.append(ht_const.IM_IN_TEMPLATE)
+	p.im = InsertionMode.InTemplate
+	p.template_stack.append(InsertionMode.InTemplate)
 	return true
 }
 
 // Start tags in the head; unknown ones close the head.
 fn head_start(var p &Parser) Bool {
 	a := p.tok_atom
-	if a == ht_atom.A_HTML { return delegate(p, ht_const.IM_IN_BODY) }
+	if a == ht_atom.A_HTML { return delegate(p, InsertionMode.InBody) }
 
 	if is_head_void(a) {
 		add_element(p)
@@ -53,7 +54,7 @@ fn head_start(var p &Parser) Bool {
 	if a == ht_atom.A_SCRIPT or a == ht_atom.A_TITLE {
 		add_element(p)
 		p.original_im = p.im
-		p.im = ht_const.IM_TEXT
+		p.im = InsertionMode.Text
 		return true
 	}
 
@@ -100,7 +101,7 @@ fn head_end(var p &Parser) Bool {
 
 	if a == ht_atom.A_HEAD {
 		void oe_pop(p)
-		p.im = ht_const.IM_AFTER_HEAD
+		p.im = InsertionMode.AfterHead
 		return true
 	}
 

@@ -3,11 +3,8 @@ import (
 	A_TBODY, A_TD, A_TEMPLATE, A_TFOOT, A_TH, A_THEAD,
 	A_TR from "@std/internal/html/atoms.ms",
 	is_table_context from "@std/internal/html/atomsets.ms",
-	IM_AFTER_HEAD, IM_BEFORE_HEAD, IM_IN_BODY, IM_IN_CAPTION, IM_IN_CELL,
-	IM_IN_COLUMN_GROUP, IM_IN_FRAMESET, IM_IN_HEAD, IM_IN_ROW, IM_IN_SELECT,
-	IM_IN_SELECT_IN_TABLE, IM_IN_TABLE, IM_IN_TABLE_BODY, IM_TEXT, K_COMMENT, K_ELEMENT,
-	K_MARKER, K_TEXT, NS_HTML, RAW_NONE, SCOPE_BUTTON,
-	T_START from "@std/internal/html/consts.ms",
+	InsertionMode, K_COMMENT, K_ELEMENT, K_MARKER, K_TEXT, NS_HTML, RAW_NONE,
+	SCOPE_BUTTON, T_START from "@std/internal/html/consts.ms",
 	NONE, Parser, afe_remove, afe_truncate_pop, alloc, append_child, clone_node,
 	insert_before, oe_index, oe_push, top, top_atom from "@std/internal/html/parser.ms",
 	pop_until from "@std/internal/html/stack.ms",
@@ -17,7 +14,7 @@ import (
 export fn parse_generic_raw_text_element(var p &Parser) Void {
 	add_element(p)
 	p.original_im = p.im
-	p.im = IM_TEXT
+	p.im = InsertionMode.Text
 }
 
 fn add_child(var p &Parser, n UInt) Void {
@@ -216,19 +213,18 @@ export fn reconstruct_active_formatting_elements(var p &Parser) Void {
 }
 
 // Open elements that select an insertion mode by name alone, and the modes they select.
-RESET_ATOMS := [
-	A_TD, A_TH, A_TR, A_TBODY, A_THEAD, A_TFOOT, A_CAPTION, A_COLGROUP, A_TABLE, A_HEAD,
-	A_BODY, A_FRAMESET
-]
-RESET_MODES := [
-	IM_IN_CELL, IM_IN_CELL, IM_IN_ROW, IM_IN_TABLE_BODY, IM_IN_TABLE_BODY,
-	IM_IN_TABLE_BODY, IM_IN_CAPTION, IM_IN_COLUMN_GROUP, IM_IN_TABLE, IM_IN_HEAD,
-	IM_IN_BODY, IM_IN_FRAMESET
-]
+RESET_MODES Map[Int, InsertionMode] := {
+	A_TD: InsertionMode.InCell, A_TH: InsertionMode.InCell, A_TR: InsertionMode.InRow,
+	A_TBODY: InsertionMode.InTableBody, A_THEAD: InsertionMode.InTableBody,
+	A_TFOOT: InsertionMode.InTableBody, A_CAPTION: InsertionMode.InCaption,
+	A_COLGROUP: InsertionMode.InColumnGroup, A_TABLE: InsertionMode.InTable,
+	A_HEAD: InsertionMode.InHead, A_BODY: InsertionMode.InBody,
+	A_FRAMESET: InsertionMode.InFrameset
+}
 
 // The insertion mode for a select open element: in a table unless a template
 // intervenes.
-fn select_mode(p &Parser, n UInt) Int {
+fn select_mode(p &Parser, n UInt) InsertionMode {
 	first := p.oe[0]
 	var ancestor UInt = n
 
@@ -239,41 +235,40 @@ fn select_mode(p &Parser, n UInt) Int {
 		ancestor = p.oe[at]
 
 		anc := p.nodes[ancestor].atom
-		if anc == A_TEMPLATE { return IM_IN_SELECT }
-		if anc == A_TABLE { return IM_IN_SELECT_IN_TABLE }
+		if anc == A_TEMPLATE { return InsertionMode.InSelect }
+		if anc == A_TABLE { return InsertionMode.InSelectInTable }
 	}
 
-	return IM_IN_SELECT
+	return InsertionMode.InSelect
 }
 
 // The insertion mode for an open template: its own, or in body without one; -1 for
 // foreign.
-fn template_mode(p &Parser, n UInt) Int {
-	if p.nodes[n].ns != NS_HTML { return -1 }
-	if p.template_stack.is_empty() { return IM_IN_BODY }
+fn template_mode(p &Parser, n UInt) InsertionMode? {
+	if p.nodes[n].ns != NS_HTML { return null }
+	if p.template_stack.is_empty() { return InsertionMode.InBody }
 
 	return p.template_stack[p.template_stack.length() - 1]
 }
 
-// The insertion mode the open element at index `i` selects, or -1 to keep looking.
-fn mode_of_open_element(p &Parser, i UInt) Int {
+// The insertion mode the open element at index `i` selects, or null to keep looking.
+fn mode_of_open_element(p &Parser, i UInt) InsertionMode? {
 	n := p.oe[i]
 	a := p.nodes[n].atom
 	if a == A_SELECT and i > 0 { return select_mode(p, n) }
-	if a == A_SELECT { return IM_IN_SELECT }
+	if a == A_SELECT { return InsertionMode.InSelect }
 	if a == A_TEMPLATE { return template_mode(p, n) }
 
 	if a == A_HTML {
-		if p.head == NONE { return IM_BEFORE_HEAD }
-		return IM_AFTER_HEAD
+		if p.head == NONE { return InsertionMode.BeforeHead }
+		return InsertionMode.AfterHead
 	}
 
-	for k in 0..RESET_ATOMS.length() {
-		if RESET_ATOMS[k] == a { return RESET_MODES[k] }
-	}
-	if i == 0 { return IM_IN_BODY }
+	reset := RESET_MODES.get(a)
+	if reset != null { return reset.clone() }
+	if i == 0 { return InsertionMode.InBody }
 
-	return -1
+	return null
 }
 
 export fn reset_insertion_mode(var p &Parser) Void {
@@ -284,7 +279,7 @@ export fn reset_insertion_mode(var p &Parser) Void {
 
 		mode := mode_of_open_element(p, i)
 
-		if mode >= 0 {
+		if mode != null {
 			p.im = mode
 			return
 		}
@@ -353,7 +348,7 @@ export fn trim_tok_left(var p &Parser) Bool {
 	return p.tok_data == ""
 }
 
-export fn set_template_top(var p &Parser, im Int) Void {
+export fn set_template_top(var p &Parser, im InsertionMode) Void {
 	void p.template_stack.pop()
 	p.template_stack.append(im)
 	p.im = im

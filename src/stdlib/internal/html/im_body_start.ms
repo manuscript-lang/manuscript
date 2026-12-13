@@ -7,6 +7,7 @@ import (
 	S_SELECT, S_TABLE, S_TABLE_PART, S_TEXTAREA, S_VOID_REOPEN, S_XMP,
 	body_start_class from "@std/internal/html/class.ms",
 	* as ht_const from "@std/internal/html/consts.ms",
+	InsertionMode from "@std/internal/html/consts.ms",
 	adjust_foreign_attributes, adjust_math_attributes,
 	adjust_svg_attributes from "@std/internal/html/foreign.ms",
 	in_body_end_tag_formatting from "@std/internal/html/im_adopt.ms",
@@ -77,7 +78,7 @@ fn start_frameset(var p &Parser) Bool {
 	detach(p, body)
 	oe_truncate(p, 1)
 	add_element(p)
-	p.im = ht_const.IM_IN_FRAMESET
+	p.im = InsertionMode.InFrameset
 	return true
 }
 
@@ -206,7 +207,7 @@ fn start_table(var p &Parser) Bool {
 	if not p.quirks { pop_p(p) }
 	add_element(p)
 	p.frameset_ok = false
-	p.im = ht_const.IM_IN_TABLE
+	p.im = InsertionMode.InTable
 	return true
 }
 
@@ -245,7 +246,7 @@ fn start_raw_text(var p &Parser, rule Int) Bool {
 		add_element(p)
 		p.original_im = p.im
 		p.frameset_ok = false
-		p.im = ht_const.IM_TEXT
+		p.im = InsertionMode.Text
 		return true
 	}
 
@@ -264,7 +265,7 @@ fn start_select(var p &Parser) Bool {
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
 	p.frameset_ok = false
-	p.im = ht_const.IM_IN_SELECT
+	p.im = InsertionMode.InSelect
 	return true
 }
 
