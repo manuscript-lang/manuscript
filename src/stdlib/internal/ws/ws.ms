@@ -616,9 +616,7 @@ fn client_handshake(
 	msstd_net_connection_write_bytes(conn, req, time_left(start, budget))?
 
 	head := read_response_head(conn, start, budget)?
-	checked := ws_check_response(head.status, head.fields, key, options.subprotocols)
-	if checked.code != 0 { return error(Error(checked.message, kind: "EIO")) }
-
+	checked := ws_check_response(head.status, head.fields, key, options.subprotocols)?
 	return ok(Handshaken(
 		compress: checked.compress, subprotocol: checked.subprotocol,
 		leftover: head.leftover.clone()
