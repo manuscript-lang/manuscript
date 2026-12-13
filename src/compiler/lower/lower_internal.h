@@ -185,7 +185,7 @@ typedef struct LowerFn {
   MsPos *var_last_store;
   struct { const MsExpr *place; MirValue slot; MirTy ty; } c_writebacks[16];
   MirValue default_base, cell_old, default_self, last_receiver, sited, site_value, receiver_slot;
-  MirTy default_record_ty, ret, hint, comparing[8], native_value_ty, update_map;
+  MirTy default_record_ty, ret, hint, comparing[8], native_value_ty;
   MsTy ret_checked;
   MirVar refilling_var;
   MirValue refill_hole; /* the hole a `var` parameter holds while its value is moved into the assignment refilling it */
@@ -196,7 +196,7 @@ typedef struct LowerFn {
   uint32_t cell_old_at, nvars, nbound_self, next_scope, own_seq, nopen, open_cap, nowned_vars, owned_vars_cap;
   uint32_t nmoved_names, moved_names_cap, nmoved_fields, moved_fields_cap, nvar_params, var_params_cap;
   uint32_t nwritebacks, writebacks_cap, nouter, outer_cap, ncomparing, site_index, native_arg_moves;
-  uint32_t native_moves, update_thunk, bind_scope, nloops, loops_cap, nc_writebacks;
+  uint32_t native_moves, bind_scope, nloops, loops_cap, nc_writebacks;
   bool keeps_scoped, default_has_self, has_last_receiver, read_moves, failed, returns_view, returns_borrow;
   bool decl_void, terminated, leaving, temps, temps_keep;
   bool place; /* lowering a function that returns an address (`LowerTarget.place`) */
@@ -390,7 +390,6 @@ const char *fn_native_repr(MsSpan type);
 bool fn_declared_generic_call(LowerFn *fn, MsName name, const MirValue *args, uint32_t argc, MirTy ret, MirTy type_arg,
                               MirValue *out);
 void fn_native_returns_view(LowerFn *fn, MsTy owner, MsSpan operation, bool view);
-bool fn_list_group_by(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32_t argc, MirTy ret, MirValue *out);
 MirValue fn_optional_from_status(LowerFn *fn, MsName name, MirValue *wanted, uint32_t count, MirTy ret, MirValue slot);
 /* What a generic bundled extern adds to a status call: the type argument whose shape table is its first C parameter,

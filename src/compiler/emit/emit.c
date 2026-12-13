@@ -585,7 +585,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   EmitCx cx = {.module = module, .out = out, .layouts = &layouts, .data = data, .cgu = multi ? cgu : NULL,
-               .multi = multi, .wide_leaves = options->wide_leaves, .poison_slots = options->poison_slots};
+               .multi = multi, .wide_leaves = options->wide_leaves};
   const uint32_t count = cgu != NULL ? cgu->nfuncs : (uint32_t)module->funcs.len;
   uint32_t total_scopes = 0, scope_base = 0;
   for (uint32_t i = 0; i < count; i++) {

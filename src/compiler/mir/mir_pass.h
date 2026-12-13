@@ -72,33 +72,6 @@ bool *mir_framed_iface_borrows(MsArena *arena, const MirModule *module, const Mi
 /* The same for closure objects of closures that close nothing and that only drops and borrowing calls use. */
 bool *mir_framed_closures(MsArena *arena, const MirModule *module, const MirFunc *func);
 
-/* Whether a runtime call's result or the runtime may keep the address of an argument beyond the call. */
-bool mir_extern_pins_argument(const MirExtern *external);
-
-/* Which stack `slot`s of `func`, and which values flagged in `values` (NULL for none; values kept in a stack cell),
- * may share storage. Each is an object, numbered from 0 in value order: `value[object]` is its value and
- * `ordinal[value]` its number (MIR_NONE for a value that is not one). Row `o` of `conflict` (`words` words per row)
- * has a bit for every object that is live where `o` is made or written, which `o` must not share storage with.
- * A value kept in a cell is made where it is defined, and a block parameter where each predecessor ends. An object
- * with `shareable` false (a slot whose address is stored, returned, passed to a block or kept by the runtime)
- * keeps its place for the whole function. False when `func` has no object or is too large to analyse. */
-typedef struct MirCellDeath {
-  uint32_t block, index, object; /* the instruction after which `object` is not read again on any path out of the block */
-} MirCellDeath;
-
-typedef struct MirCellMap {
-  uint32_t nobjects, words;
-  const uint32_t *value, *ordinal;
-  const uint64_t *conflict;
-  const bool *shareable;
-  const bool *promotable; /* only loaded, stored and copied: the backend keeps it in registers, so it needs no shared cell */
-  const MirCellDeath *deaths; /* filled when the caller asks (MS_POISON_SLOTS), else NULL */
-  uint32_t ndeaths;
-} MirCellMap;
-
-bool mir_cell_conflicts(MsArena *arena, const MirModule *module, const MirFunc *func, const bool *values,
-                        bool want_deaths, MirCellMap *map);
-
 /* ---- backend queries shared by emit and emit_cl ---- */
 
 bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const MirInst *inst);

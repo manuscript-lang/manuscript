@@ -94,14 +94,6 @@ export extern fn msrt_list_truncate[T](var list &List[T], length UInt) Void
 // Removes the elements of `list` from `start` up to `end` and returns them.
 export extern fn msrt_list_drain[T](var list &List[T], start, end UInt) List[T]
 
-// Orders `list` stably by `compare`. The compiler passes the descriptor of `T` after
-// `list`, and the closure as a comparison callback with its environment.
-export extern fn msrt_list_sort[T](var list &List[T], compare fn(&T, &T) Int) Void
-
-// A new list of the elements of `list` ordered stably by `compare`; passed like
-// `msrt_list_sort`.
-export extern fn msrt_list_sorted[T](hold list List[T], compare fn(&T, &T) Int) List[T]
-
 // Whether `a` and `b` hold the same text.
 export extern fn msrt_string_eq(hold a, b String) Bool
 
@@ -246,7 +238,9 @@ export extern fn msrt_set_reserve[T Hashable](var set &Set[T], extra Int) Void
 // Copies of the values in insertion order.
 export extern fn msrt_set_values[T Hashable](hold set Set[T]) List[T]
 
-export extern fn msrt_bytes_builder_with_capacity(capacity UInt) BytesBuilder
+export extern fn msrt_bytes_adopt_ptr(ptr Ptr[UInt8]?, len, cap UInt) Bytes
+
+export extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
 
 export extern fn msrt_bytes_read_word(data Bytes, at UInt, width Int, little Bool) Int!
 
@@ -279,17 +273,6 @@ export extern fn msrt_bytes_copy(hold bytes Bytes) List[UInt8]
 
 // The offset of the first byte equal to `value` at or after `start`, or none.
 export extern fn msrt_bytes_index_of_byte(hold bytes Bytes, value Int, start UInt) UInt?
-
-// Empties the builder and keeps its buffer.
-export extern fn msrt_bytesbuilder_clear(var builder &BytesBuilder) Void
-
-// Makes room for `extra` more bytes; zero does nothing.
-export extern fn msrt_bytesbuilder_reserve(var builder &BytesBuilder, extra UInt) Void
-
-// Overwrites the appended byte at `index`; an index or value out of range faults.
-export extern fn msrt_bytesbuilder_set(
-	var builder &BytesBuilder, index UInt, value Int
-) Void
 
 // The runtime keeps the first of equal elements, hashing them when the element type is
 // hashable; the compiler lowers this call from the element type.
@@ -554,21 +537,6 @@ export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
 
 // Borrows `[start, end)` of `bytes`; a bound outside the bytes faults.
 export extern fn msrt_bytes_view(hold bytes Bytes, start, end UInt) &Bytes
-
-// Borrows `[start, end)` of the appended bytes of `builder`; a bound outside them
-// faults.
-export extern fn msrt_bytesbuilder_view(hold builder BytesBuilder, start, end UInt) &Bytes
-
-// Appends one byte to `builder`.
-export extern fn msrt_bytesbuilder_append(var builder &BytesBuilder, value UInt8) Void
-
-// Appends the bytes of `values` to `builder`.
-export extern fn msrt_bytesbuilder_append_bytes(
-	var builder &BytesBuilder, hold values Bytes
-) Void
-
-// The appended bytes of `builder`, which is left empty.
-export extern fn msrt_bytesbuilder_build(var builder &BytesBuilder) Bytes
 
 // The counted block behind `Shared[T]` (src/runtime/core/shared.c). `msrt_shared_new`
 // moves `value` into a new block with one reference and returns the address of the

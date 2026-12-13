@@ -363,7 +363,7 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple, 
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-llvm-mir-cgu-v1"); hash_span(&ctx, compiler_id); hash_span(&ctx, llvm_id); hash_span(&ctx, triple);
   hash_bool(&ctx, emit_host_windows()); hash_bool(&ctx, multi); hash_bool(&ctx, emit_opts->places);
-  hash_u32(&ctx, emit_opts->wide_leaves); hash_bool(&ctx, emit_opts->poison_slots); hash_bool(&ctx, opt_vectorize);
+  hash_u32(&ctx, emit_opts->wide_leaves); hash_bool(&ctx, opt_vectorize);
   hash_span(&ctx, cpu); hash_span(&ctx, features); hash_span(&ctx, cgu->table_symbol); hash_span(&ctx, cgu->tag);
   if (!multi) hash_span(&ctx, module_source_name);
   hash_bool(&ctx, cgu->defines_data); hash_bool(&ctx, cgu->defines_main);

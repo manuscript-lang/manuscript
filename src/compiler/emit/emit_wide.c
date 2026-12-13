@@ -10,12 +10,11 @@
 
 struct EmitWide {
   bool *held, *incoming, *stored;
-  uint32_t *leaf_base, *touched, *base;
+  uint32_t *leaf_base, *touched;
   uint64_t *needed;
   uint32_t ntouched, seq, capacity, moved_first, moved_count, ret_cell;
   MirValue defining, moved;
   bool loading;
-  const uint32_t *uses;
 };
 
 /* ---- wide cell plan and movement ---- */
@@ -61,11 +60,9 @@ const bool *emit_wide_plan(EmitCx *cx, MsArena *arena) {
   plan->incoming = MS_ARENA_NEW_ARRAY(arena, bool, count);
   plan->stored = MS_ARENA_NEW_ARRAY(arena, bool, count);
   plan->leaf_base = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, count);
-  plan->base = MS_ARENA_NEW_ARRAY(arena, uint32_t, count);
   bool *cells = MS_ARENA_NEW_ARRAY(arena, bool, count);
   plan->moved = MIR_NONE;
   plan->ret_cell = UINT32_MAX;
-  plan->uses = mir_use_counts(arena, func);
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirBlockData *data = &func->blocks.ptr[b];
     for (uint32_t p = 0; p < data->params.len; p++) {
@@ -135,12 +132,11 @@ void emit_wide_start(EmitCx *cx, MirValue defining) {
 
 static void cell_name(const EmitCx *cx, MirValue v, char *out, size_t cap) {
   if (cx->wide->incoming[v]) emit_register_name(out, cap, "in", v);
-  else if (cx->wide->base[v] != 0) emit_register_name(out, cap, "cellv", v);
   else emit_register_name(out, cap, "cell", cx->pool[v]);
 }
 
 static bool same_place(const EmitCx *cx, MirValue a, MirValue b) {
-  return cx->pool[a] == cx->pool[b] && cx->wide->base[a] == cx->wide->base[b];
+  return cx->pool[a] == cx->pool[b];
 }
 
 void emit_wide_store(EmitCx *cx, MirValue value) {
@@ -241,7 +237,7 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
     const bool shared = !plan->incoming[src] && cx->pool[src] == cx->pool[dst];
     if (from == 0 && count == sleaves.len && cx->is_opt_none != NULL && cx->is_opt_none[src]) {
       ms_strbuild_printf(cx->out, "  store i8 0, ptr %s\n", emit_address(cx, dcell, doff[to]).text);
-    } else if (!(shared && plan->base[dst] + doff[to] == plan->base[src] + soff[from])) {
+    } else if (!(shared && doff[to] == soff[from])) {
       const EmitAddr target = emit_address(cx, dcell, doff[to]);
       const EmitAddr source = emit_address(cx, scell, soff[from]);
       ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
@@ -282,48 +278,14 @@ void emit_wide_alias(EmitCx *cx) {
   EmitWide *plan = cx->wide;
   if (plan == NULL || cx->pool == NULL) return;
   const MirFunc *func = cx->func;
-  bool *made = MS_ARENA_NEW_ARRAY(cx->arena, bool, func->values.len + 1);
-  for (uint32_t b = 0; b < func->blocks.len; b++) {
-    const MirBlockData *data = &func->blocks.ptr[b];
-    for (uint32_t i = 0; i < data->insts.len; i++) {
-      const MirInst *inst = &data->insts.ptr[i];
-      if (inst->op == MOP_AltNew && inst->nargs == 1 && inst->res != MIR_NONE && plan->held[inst->res] && !plan->incoming[inst->res]) {
-        const MirValue mid = inst->args[0];
-        uint32_t first = 0, end = 0, operand = 0, source = 0;
-        emit_alt_payload_run(cx, inst, &first, &end, &operand, &source);
-        const MsSpan mleaves = emit_value_leaves(cx, mid);
-        if (end - first >= 2 && source == 0 && end - first == mleaves.len && made[mid] && plan->held[mid] &&
-            !plan->incoming[mid] && plan->uses[mid] == 1 && plan->base[mid] == 0 && plan->base[inst->res] == 0 &&
-            cx->pool[mid] != UINT32_MAX && cx->pool[mid] == cx->pool[inst->res]) {
-          MsSpan rleaves = emit_value_leaves(cx, inst->res);
-          uint32_t *roff = emit_leaf_offsets(cx, inst->res), *moff = emit_leaf_offsets(cx, mid);
-          const uint32_t rsize = mir_type_mem(cx->layouts, emit_value_type(cx, inst->res)).size, msize = mir_type_mem(cx->layouts, emit_value_type(cx, mid)).size;
-          roff[rleaves.len] = rsize;
-          bool same = roff[first] != 0 && roff[first] + msize <= rsize && msize == roff[first + mleaves.len] - roff[first];
-          for (uint32_t l = 0; l < mleaves.len && same; l++) same = rleaves.ptr[first + l] == mleaves.ptr[l] && roff[first + l] - roff[first] == moff[l];
-          if (same) plan->base[mid] = roff[first];
-          ms_free(roff);
-          ms_free(moff);
-        }
-      }
-      if (inst->res != MIR_NONE) made[inst->res] = true;
-    }
-  }
   uint32_t *votes = MS_ARENA_NEW_ARRAY(cx->arena, uint32_t, (size_t)cx->ncells + 1), best = 0;
   for (uint32_t b = 0; b < func->blocks.len; b++) {
     const MirTerm *t = &func->blocks.ptr[b].term;
     const MirValue v = t->value;
-    if (t->kind == MT_RET && v != MIR_NONE && plan->held[v] && !plan->incoming[v] && plan->base[v] == 0 &&
+    if (t->kind == MT_RET && v != MIR_NONE && plan->held[v] && !plan->incoming[v] &&
         cx->pool[v] != UINT32_MAX && cx->cell_bytes[cx->pool[v]] == mir_slot_bytes(cx->layouts, emit_value_type(cx, v))) {
       if (++votes[cx->pool[v]] > best) { best = votes[cx->pool[v]]; plan->ret_cell = cx->pool[v]; }
     }
-  }
-}
-
-void emit_wide_alias_cells(EmitCx *cx) {
-  EmitWide *plan = cx->wide;
-  for (uint32_t v = 0; plan != NULL && v < cx->func->values.len; v++) {
-    if (plan->base[v] != 0) ms_strbuild_printf(cx->out, "  %%cellv%u = getelementptr i8, ptr %%cell%u, i64 %u\n", v, cx->pool[v], plan->base[v]);
   }
 }
 
@@ -367,7 +329,7 @@ void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index) {
 
 bool emit_wide_return(EmitCx *cx, MirValue value) {
   if (cx->wide == NULL || !cx->wide->held[value]) return false;
-  if (!cx->wide->incoming[value] && cx->wide->base[value] == 0 && cx->pool[value] == cx->wide->ret_cell) return true;
+  if (!cx->wide->incoming[value] && cx->pool[value] == cx->wide->ret_cell) return true;
   if (cx->is_opt_none != NULL && cx->is_opt_none[value]) {
     ms_strbuild_printf(cx->out, "  store i8 0, ptr %%sret\n");
     return true;

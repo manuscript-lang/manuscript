@@ -690,9 +690,12 @@ static uint32_t runtime_function(LowerFn *fn, const MsSymbol *sym, MirTy ret, Ms
   const MsName name = mir_name(fn->cx->module, ms_names_span(fn->cx->program->names, sym->name));
   const MsSpan sn = ms_names_span(&fn->cx->module->names, name);
   const bool bundled = sym->decl != NULL && !ms_check_is_user_module(fn->cx->program, sym->module);
+  const bool view_ret = ms_own_result_is_borrowed(fn->cx->program, sym->module, sym->decl->id) &&
+                        ms_ty_ref_is_itself(t, ms_ty_result(t, sig_ty));
   const MirExtern def = {.name = name, .params = mp, .nparams = n, .ret = ret,
-                         .fresh = bundled && fn_drops(fn, ret) && ms_own_result_borrow_mask(fn->cx->program, sym->module, sym->decl->id) == 0,
-                         .views = bundled && ms_own_result_is_borrowed(fn->cx->program, sym->module, sym->decl->id) && n > 0 && mp[0].ty == ret,
+                         .fresh = bundled && fn_drops(fn, ret) && !view_ret &&
+                                  ms_own_result_borrow_mask(fn->cx->program, sym->module, sym->decl->id) == 0,
+                         .views = bundled && view_ret && n > 0,
                          .variadic = var, .nfixed = var ? (uint32_t)ms_ty_param_count(t, sym->ty) : n,
                          .role = (uint8_t)fn_native_role(fn->cx->module, sn, n > 0 ? mp[0].ty : MIR_VOID),
                          .c_abi = !ms_span_starts_with_text(sn, "msrt_") && !ms_span_starts_with_text(sn, "msstd_")};
@@ -781,7 +784,7 @@ MirValue fn_extern_call(LowerFn *fn, const MsExpr *expr, const MsCall *call, con
 
 const char *fn_native_repr(MsSpan type) {
   static const struct { const char *name, *val; } R[] = {
-      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"BytesBuilder", "bytes_buffer"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
+      {"BigInt", "value"}, {"Bytes", "bytes_buffer"}, {"Decimal", "inline24"}, {"Map", "collection"}, {"Set", "collection"},
   };
   for (size_t i = 0; i < MS_COUNT_OF(R); i++) if (ms_span_is_text(type, R[i].name)) return R[i].val;
   return NULL;
@@ -789,23 +792,8 @@ const char *fn_native_repr(MsSpan type) {
 bool fn_shape_native(MsSpan name) { return ms_span_is_text(name, "msstd_value_text") || ms_span_is_text(name, "msstd_value_to_string"); }
 
 MirRole fn_native_role(const MirModule *m, MsSpan name, MirTy first) {
-  const bool set = ms_span_is_text(name, "msrt_set_contains");
-  const bool map = ms_span_is_text(name, "msrt_map_contains") || ms_span_is_text(name, "msrt_map_get") || ms_span_is_text(name, "msrt_map_get_ptr");
-  const MirTyData *d = mir_ty_data(m, first);
-  if ((set || map) && mir_ty_is_map_or_set(m, first)) {
-    if (set && d->nargs == 1) return d->args[0] == MIR_INT ? MR_SET_PROBE_INT : d->args[0] == MIR_STR ? MR_SET_PROBE_STR : MR_NONE;
-    if (map && d->nargs == 2 && (!ms_span_is_text(name, "msrt_map_get") || d->args[1] == MIR_INT || d->args[1] == MIR_FLOAT)) {
-      return d->args[0] == MIR_INT ? MR_MAP_PROBE_INT : d->args[0] == MIR_STR ? MR_MAP_PROBE_STR : MR_NONE;
-    }
-    return MR_NONE;
-  }
-  static const struct { const char *name; MirRole role; } T[] = {
-      {"msrt_panic", MR_POSTS_FAULT}, {"msrt_bytesbuilder_append", MR_BYTES_APPEND}, {"msrt_bytes_concat", MR_BYTES_CONCAT},
-      {"msrt_bytes_read_word", MR_BYTES_READ_WORD}, {"msrt_bytes_index_of_byte", MR_BYTES_INDEX_OF_BYTE}, {"msrt_string_parse_int", MR_STRING_PARSE_INT},
-      {"msrt_string_contains", MR_STRING_CONTAINS}, {"msrt_string_eq", MR_STRING_EQ}, {"msrt_string_compare", MR_STRING_COMPARE},
-      {"msrt_string_starts_with", MR_STRING_STARTS_WITH}, {"msrt_string_ends_with", MR_STRING_ENDS_WITH}, {"msrt_string_slice", MR_STRING_SLICE},
-      {"msrt_string_scalar_at", MR_STRING_SCALAR_AT}, {"msrt_string_to_bytes", MR_STRING_TO_BYTES}, {"msrt_bytesbuilder_reserve", MR_BYTES_RESERVE},
-  };
-  for (size_t i = 0; i < MS_COUNT_OF(T); i++) if (ms_span_is_text(name, T[i].name)) return T[i].role;
+  (void)m; (void)first;
+  if (ms_span_is_text(name, "msrt_panic")) return MR_POSTS_FAULT;
+  if (ms_span_is_text(name, "msrt_bytes_concat")) return MR_BYTES_CONCAT;
   return MR_NONE;
 }

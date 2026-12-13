@@ -10,5 +10,5 @@ curl http://127.0.0.1:8080/hello
 ```
 
 Every request inserts a row and answers with the number of rows. A nightly job
-(`.github/workflows/packages.yml`) fetches the package over https and builds and runs this service
+(`.github/workflows/nightly.yml`) fetches the package over https and builds and runs this service
 against a real server on Linux, macOS and Windows.

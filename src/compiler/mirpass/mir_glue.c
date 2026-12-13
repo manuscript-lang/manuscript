@@ -808,12 +808,6 @@ static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *
   merge_bits(&demand->clones, &closed);
 }
 
-typedef struct GlPlan {
-  MirTyList drops, clones, slots, blocks;
-  MirIdList closures;
-  bool block_clone_deny;
-} GlPlan;
-
 static bool back_end_copies(const MirModule *module, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
   return (data->kind == MK_LIST && !mir_needs_drop(module, data->elem)) || data->kind == MK_BYTES ||
@@ -824,89 +818,62 @@ static bool missing(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a)
   return mir_glue_find(glue, kind, ty, a) == MIR_NONE;
 }
 
-static void plan_missing(const MirModule *module, const MirGlue *glue, MirLayouts *layouts, const GlDemand *demand,
-                         GlPlan *plan) {
-  for (uint32_t ty = 0; ty < demand->drops.nbits; ty++) {
-    if (mir_bits_test(&demand->drops, ty) && eligible(module, layouts, ty) && missing(glue, MG_DROP, ty, 0)) {
-      mir_tylist_push(&plan->drops, ty);
-    }
-    if (mir_bits_test(&demand->clones, ty) && eligible(module, layouts, ty) && missing(glue, MG_CLONE, ty, 0) &&
-        !back_end_copies(module, ty)) {
-      mir_tylist_push(&plan->clones, ty);
-    }
-    if (mir_bits_test(&demand->slots, ty) && missing(glue, MG_SLOT_COPY, ty, 0)) {
-      mir_tylist_push(&plan->slots, ty);
-    }
-    if (mir_bits_test(&demand->blocks, ty) && missing(glue, MG_BLOCK_DROP, ty, 0)) {
-      mir_tylist_push(&plan->blocks, ty);
-    }
-  }
-  plan->block_clone_deny = demand->block_clone_deny && missing(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0);
-  for (uint32_t func = 0; func < demand->closures.nbits; func++) {
-    if (mir_bits_test(&demand->closures, func) &&
-        (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func) || missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func) ||
-         missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func))) {
-      mir_idlist_push(&plan->closures, func);
-    }
-  }
-}
-
 bool mir_glue(MirModule *module, MirGlue *glue) {
   MsArena scratch = ms_arena_new();
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   GlDemand demand = {0};
   collect_demand(&scratch, module, &layouts, &demand);
-  GlPlan plan = {0};
-  plan_missing(module, glue, &layouts, &demand, &plan);
-  ms_arena_free(&scratch);
-  const bool made = plan.drops.len + plan.clones.len + plan.slots.len + plan.blocks.len +
-                    (uint32_t)plan.block_clone_deny + plan.closures.len > 0;
-  for (size_t i = 0; i < plan.drops.len; i++) {
-    const MirTy ty = plan.drops.ptr[i];
+  bool made = false;
+  for (uint32_t ty = 0; ty < demand.drops.nbits; ty++) {
+    if (!mir_bits_test(&demand.drops, ty) || !eligible(module, &layouts, ty) || !missing(glue, MG_DROP, ty, 0)) continue;
     const bool recursive = mirgl_recurses(module, ty);
     uint32_t id = mirgl_make_drop(module, &layouts, ty, recursive);
     mirgl_record(glue, MG_DROP, ty, 0, recursive ? mirgl_wrap_deep_drop(module, glue, &layouts, ty, id) : id);
+    made = true;
   }
-  for (size_t i = 0; i < plan.clones.len; i++) {
-    const MirTy ty = plan.clones.ptr[i];
+  for (uint32_t ty = 0; ty < demand.clones.nbits; ty++) {
+    if (!mir_bits_test(&demand.clones, ty) || !eligible(module, &layouts, ty) || !missing(glue, MG_CLONE, ty, 0) ||
+        back_end_copies(module, ty)) continue;
     const bool recursive = mirgl_recurses(module, ty);
     uint32_t id = mirgl_make_clone(module, glue, &layouts, ty, recursive);
     mirgl_record(glue, MG_CLONE, ty, 0, recursive ? mirgl_wrap_deep_clone(module, glue, ty, id) : id);
+    made = true;
   }
-  for (size_t i = 0; i < plan.slots.len; i++) {
-    const MirTy ty = plan.slots.ptr[i];
-    if (missing(glue, MG_SLOT_DROP, ty, 0)) { mirgl_record(glue, MG_SLOT_DROP, ty, 0, mirgl_make_slot_drop(module, ty)); }
+  for (uint32_t ty = 0; ty < demand.slots.nbits; ty++) {
+    if (!mir_bits_test(&demand.slots, ty) || !missing(glue, MG_SLOT_COPY, ty, 0)) continue;
+    if (missing(glue, MG_SLOT_DROP, ty, 0)) mirgl_record(glue, MG_SLOT_DROP, ty, 0, mirgl_make_slot_drop(module, ty));
     mirgl_record(glue, MG_SLOT_COPY, ty, 0, mirgl_make_slot_copy(module, ty));
+    made = true;
   }
-  for (size_t i = 0; i < plan.blocks.len; i++) {
-    const MirTy ty = plan.blocks.ptr[i];
+  for (uint32_t ty = 0; ty < demand.blocks.nbits; ty++) {
+    if (!mir_bits_test(&demand.blocks, ty) || !missing(glue, MG_BLOCK_DROP, ty, 0)) continue;
     mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_block_drop(module, ty));
     mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, mirgl_make_block_clone(module, &layouts, ty));
+    made = true;
   }
-  if (plan.block_clone_deny) {
+  if (demand.block_clone_deny && missing(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)) {
     mirgl_record(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0, mirgl_make_block_clone_deny(module));
+    made = true;
   }
-  for (size_t i = 0; i < plan.closures.len; i++) {
-    const uint32_t func = plan.closures.ptr[i];
+  for (uint32_t func = 0; func < demand.closures.nbits; func++) {
+    if (!mir_bits_test(&demand.closures, func)) continue;
     if (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func)) {
       mirgl_record(glue, MG_CLOSURE_DROP, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, false));
+      made = true;
     }
     if (missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func)) {
       mirgl_record(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, true));
+      made = true;
     }
   }
-  for (size_t i = 0; i < plan.closures.len; i++) {
-    const uint32_t func = plan.closures.ptr[i];
-    if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
+  for (uint32_t func = 0; func < demand.closures.nbits; func++) {
+    if (mir_bits_test(&demand.closures, func) && missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
       mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, mirgl_make_closure_clone(module, glue, &layouts, func));
+      made = true;
     }
   }
-  mir_tylist_free(&plan.drops);
-  mir_tylist_free(&plan.clones);
-  mir_tylist_free(&plan.slots);
-  mir_tylist_free(&plan.blocks);
-  mir_idlist_free(&plan.closures);
+  ms_arena_free(&scratch);
   mir_layouts_free(&layouts);
   return made;
 }

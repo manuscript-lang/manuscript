@@ -1,7 +1,7 @@
 import (
 	panic from "@std/core.ms",
 
-	sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
+	group_by_list, sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
 )
 
 // An ordered mutable collection with indexing, iteration and transformations. Start
@@ -482,7 +482,9 @@ fn List[T Clonable].zip[U Clonable](other &List[U]) List[Pair[T, U]] {
 // Calls `key` once per element in order and returns a map from each distinct key to
 // the elements that produced it. Keys appear in first-seen order, and each group
 // keeps the original element order.
-fn List[T Clonable].group_by[K Hashable](key fn(&T) K) Map[K, List[T]] { ... }
+fn List[T Clonable].group_by[K Hashable](key fn(&T) K) Map[K, List[T]] {
+	return group_by_list(self, key)
+}
 
 // Counts how many times each distinct element occurs. Keys appear in first-seen order.
 // Example: `["a", "b", "a"].counts()` maps `"a"` to 2 and `"b"` to 1.

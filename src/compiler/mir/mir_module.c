@@ -781,7 +781,7 @@ bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const M
   MirTy result = MIR_NONE;
   if (mir_call_ext(inst)) {
     const MirExtern *ext = &module->externs.ptr[inst->imm.a];
-    if (!mir_extern_pins_argument(ext)) return true;
+    if (ext->role != MR_BORROWS_ARGUMENT && ext->role != MR_VIEW_RESULT) return true;
     result = ext->ret;
   } else if (inst->res != MIR_NONE) {
     result = mir_value_ty(func, inst->res);
