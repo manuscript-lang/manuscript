@@ -54,7 +54,9 @@ static void run_hir_case(const char *source, uint32_t min_funcs, bool expect_fla
   }
 
   HirOwnStats stats = {0};
-  CHECK(ms_hir_own_program(&prog, hir, &stats));
+  HirDiagList diags = {0};
+  CHECK(ms_hir_own_program(&prog, hir, &stats, &diags));
+  CHECK(diags.len == 0);
   CHECK(stats.funcs == hir->funcs.len);
   if (expect_moves) CHECK(stats.moves_marked > 0);
   if (expect_drops) CHECK(stats.drops_inserted > 0);
@@ -71,8 +73,44 @@ static void run_hir_case(const char *source, uint32_t min_funcs, bool expect_fla
   for (size_t i = 0; i < hir->funcs.len; i++) ms_hir_print_func(&hir->funcs.ptr[i], &names, &dump);
   CHECK(ms_strbuild_span(&dump).len > 0);
 
+  hir_diag_list_free(&diags);
   ms_strbuild_free(&dump);
   ms_strbuild_free(&err);
+  ms_hir_program_free(hir);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
+static void run_hir_diag_case(const char *source, HirDiagKind expected_kind) {
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  const MsSpan file = ms_span_of_text("/hir_diag.ms");
+  const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(source)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions load_opts = {.overlay = &overlay};
+  MsGraph graph = {0};
+  ms_project_load(&arena, &names, file, &load_opts, &graph);
+  CHECK(graph.diagnostic_count == 0);
+
+  MsCheckProgram prog = {0};
+  const MsCheckOptions chk_opts = {0};
+  ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+  CHECK(prog.diagnostics.len == 0);
+
+  HirProgram *hir = ms_hir_build_program(&prog);
+  CHECK(hir != NULL);
+  HirOwnStats stats = {0};
+  HirDiagList diags = {0};
+  CHECK(!ms_hir_own_program(&prog, hir, &stats, &diags));
+  bool found = false;
+  for (size_t i = 0; i < diags.len; i++) {
+    if (diags.ptr[i].kind == expected_kind) found = true;
+  }
+  CHECK(found);
+
+  hir_diag_list_free(&diags);
   ms_hir_program_free(hir);
   ms_check_program_free(&prog);
   ms_names_free(&names);
@@ -83,22 +121,29 @@ static void test_place_overlaps(void) {
   HirFunc fn = {0};
   hir_local_list_push(&fn.locals, (HirLocalInfo){0});
   hir_local_list_push(&fn.locals, (HirLocalInfo){0});
-  hir_proj_list_push(&fn.projs, (HirProj){.kind = HP_FIELD, .idx = 0});
-  hir_proj_list_push(&fn.projs, (HirProj){.kind = HP_FIELD, .idx = 1});
-  hir_proj_list_push(&fn.projs, (HirProj){.kind = HP_INDEX, .idx = 1});
-  hir_proj_list_push(&fn.projs, (HirProj){.kind = HP_CONST_INDEX, .idx = 0});
-  hir_place_list_push(&fn.places, (HirPlace){.root = 0, .proj_at = 0, .proj_len = 0}); /* 0: l0 */
-  hir_place_list_push(&fn.places, (HirPlace){.root = 0, .proj_at = 0, .proj_len = 1}); /* 1: l0.0 */
-  hir_place_list_push(&fn.places, (HirPlace){.root = 0, .proj_at = 1, .proj_len = 1}); /* 2: l0.1 */
-  hir_place_list_push(&fn.places, (HirPlace){.root = 1, .proj_at = 0, .proj_len = 0}); /* 3: l1 */
-  hir_place_list_push(&fn.places, (HirPlace){.root = 0, .proj_at = 2, .proj_len = 1}); /* 4: l0[l1] */
-  hir_place_list_push(&fn.places, (HirPlace){.root = 0, .proj_at = 3, .proj_len = 1}); /* 5: l0[0] */
+  const HirProj p_f0 = {.kind = HP_FIELD, .idx = 0};
+  const HirProj p_f1 = {.kind = HP_FIELD, .idx = 1};
+  const HirProj p_idx = {.kind = HP_INDEX, .idx = 1};
+  const HirProj p_c0 = {.kind = HP_CONST_INDEX, .idx = 0};
+  const HirPlaceId pl_l0 = hir_place_intern(&fn, 0, NULL, 0, MS_TY_NONE);
+  const HirPlaceId pl_l0_dup = hir_place_intern(&fn, 0, NULL, 0, MS_TY_NONE);
+  const HirPlaceId pl_f0 = hir_place_intern(&fn, 0, &p_f0, 1, MS_TY_NONE);
+  const HirPlaceId pl_f0_dup = hir_place_intern(&fn, 0, &p_f0, 1, MS_TY_NONE);
+  const HirPlaceId pl_f1 = hir_place_intern(&fn, 0, &p_f1, 1, MS_TY_NONE);
+  const HirPlaceId pl_l1 = hir_place_intern(&fn, 1, NULL, 0, MS_TY_NONE);
+  const HirPlaceId pl_idx = hir_place_intern(&fn, 0, &p_idx, 1, MS_TY_NONE);
+  const HirPlaceId pl_c0 = hir_place_intern(&fn, 0, &p_c0, 1, MS_TY_NONE);
 
-  CHECK(hir_place_overlaps(&fn, 0, 1));
-  CHECK(hir_place_overlaps(&fn, 1, 0));
-  CHECK(!hir_place_overlaps(&fn, 1, 2));
-  CHECK(!hir_place_overlaps(&fn, 0, 3));
-  CHECK(hir_place_overlaps(&fn, 4, 5));
+  CHECK(pl_l0 == pl_l0_dup);
+  CHECK(pl_f0 == pl_f0_dup);
+  CHECK(hir_place_overlaps(&fn, pl_l0, pl_f0));
+  CHECK(hir_place_overlaps(&fn, pl_f0, pl_l0));
+  CHECK(hir_place_is_strict_ancestor(&fn, pl_l0, pl_f0));
+  CHECK(!hir_place_is_strict_ancestor(&fn, pl_f0, pl_l0));
+  CHECK(!hir_place_is_strict_ancestor(&fn, pl_l0, pl_l0));
+  CHECK(!hir_place_overlaps(&fn, pl_f0, pl_f1));
+  CHECK(!hir_place_overlaps(&fn, pl_l0, pl_l1));
+  CHECK(hir_place_overlaps(&fn, pl_idx, pl_c0));
 
   hir_place_list_free(&fn.places);
   hir_proj_list_free(&fn.projs);
@@ -210,6 +255,68 @@ int main(void) {
     ms_names_free(&names);
     ms_arena_free(&arena);
   }
+
+  /* Case 4: field-sensitive partial move leaves sibling field live and drops it cleanly. */
+  run_hir_case(
+      "type Pair {\n"
+      "  first String\n"
+      "  second String\n"
+      "}\n"
+      "fn take(s String) UInt64 {\n"
+      "  return s.length()\n"
+      "}\n"
+      "fn split_pair() UInt64 {\n"
+      "  p := Pair(first: \"a\", second: \"b\")\n"
+      "  n := take(p.first)\n"
+      "  return n + p.second.length()\n"
+      "}\n",
+      2, false, true, true);
+
+  /* Case 5: use-after-move of a moved field is detected by place-level HIR ownership. */
+  run_hir_diag_case(
+      "type Pair {\n"
+      "  first String\n"
+      "  second String\n"
+      "}\n"
+      "fn take(s String) UInt64 {\n"
+      "  return s.length()\n"
+      "}\n"
+      "fn bad_field_move() UInt64 {\n"
+      "  p := Pair(first: \"a\", second: \"b\")\n"
+      "  n := take(p.first)\n"
+      "  return n + take(p.first)\n"
+      "}\n",
+      HDIAG_USE_AFTER_MOVE);
+
+  /* Case 6: moving whole record after moving one field reports HDIAG_PARTIAL_MOVE. */
+  run_hir_diag_case(
+      "type Pair {\n"
+      "  first String\n"
+      "  second String\n"
+      "}\n"
+      "fn take_str(s String) UInt64 {\n"
+      "  return s.length()\n"
+      "}\n"
+      "fn take_pair(p Pair) UInt64 {\n"
+      "  return p.second.length()\n"
+      "}\n"
+      "fn bad_whole_move() UInt64 {\n"
+      "  p := Pair(first: \"a\", second: \"b\")\n"
+      "  n := take_str(p.first)\n"
+      "  return n + take_pair(p)\n"
+      "}\n",
+      HDIAG_PARTIAL_MOVE);
+
+  /* Case 7: mutating a variable while an alias borrow is live reports HDIAG_MUTATE_WHILE_BORROWED. */
+  run_hir_diag_case(
+      "fn bad_mutate_borrowed() UInt64 {\n"
+      "  var s = \"hello\"\n"
+      "  r := s\n"
+      "  n := s.length()\n"
+      "  s = \"world\"\n"
+      "  return n + r.length()\n"
+      "}\n",
+      HDIAG_MUTATE_WHILE_BORROWED);
 
   return failures == 0 ? 0 : 1;
 }
