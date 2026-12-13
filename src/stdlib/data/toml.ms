@@ -5,7 +5,7 @@ import (
 
 	within from "@std/internal/runtime/count.ms",
 	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
-	Scalar, datetime_valid from "@std/internal/toml/scalar.ms",
+	datetime_valid from "@std/internal/toml/scalar.ms",
 )
 
 // A TOML value. Date and time values retain their original TOML text.
@@ -67,16 +67,6 @@ type Budget {
 	max_depth, max_values UInt?
 }
 
-fn scalar_value(value &Scalar) TomlValue {
-	return match value {
-		StringScalar(text) => TomlValue.StringValue(text.clone())
-		IntScalar(number) => TomlValue.IntValue(number)
-		FloatScalar(number) => TomlValue.FloatValue(number)
-		BoolScalar(flag) => TomlValue.BoolValue(flag)
-		DateScalar(text) => TomlValue.DateTimeValue(text.clone())
-	}
-}
-
 fn table_value(doc &Document, id, depth UInt, var budget &Budget) TomlValue! {
 	var entries = Map[String, TomlValue]()
 	for entry in doc.entries[id] {
@@ -112,7 +102,7 @@ fn materialize(doc &Document, node &Node, depth UInt, var budget &Budget) TomlVa
 	}
 
 	return match node {
-		Leaf(value) => ok(scalar_value(value))
+		Leaf(value) => ok(value.clone())
 		TableNode(id) => table_value(doc, id, depth, budget)
 		ArrayNode(values) => array_value(doc, values, depth, budget)
 		TableArray(slot) => table_array_value(doc, slot, depth, budget)
@@ -243,22 +233,20 @@ fn all_tables(values &List[TomlValue]) Bool {
 	return true
 }
 
-fn section_kind(value &TomlValue) Int {
-	match value {
-		TableValue(_) => return 1
-		ArrayValue(elements) => {
-			if not elements.is_empty() and all_tables(elements) { return 2 }
-			return 0
-		}
-		_ => return 0
+// Whether `value` is written as a `[table]` or `[[table array]]` section rather than
+// a `key = value` line.
+fn is_section(value &TomlValue) Bool {
+	return match value {
+		TableValue(_) => true
+		ArrayValue(elements) => not elements.is_empty() and all_tables(elements)
+		_ => false
 	}
 }
 
 fn emit_one(
-	var writer &Writer, path &List[String], brackets &String,
-	table &Map[String, TomlValue]
+	var writer &Writer, path &List[String], in_array Bool, table &Map[String, TomlValue]
 ) Void {
-	if brackets == "[[" {
+	if in_array {
 		emit_header(writer, "[[".concat(dotted(path)).concat("]]"))
 	} else {
 		emit_header(writer, "[".concat(dotted(path)).concat("]"))
@@ -270,7 +258,7 @@ fn emit_one(
 // Writes the `key = value` lines of a table, which come before its sections.
 fn emit_entries(var writer &Writer, values &Map[String, TomlValue]) Void {
 	for entry in values {
-		if section_kind(entry.value) == 0 {
+		if not is_section(entry.value) {
 			writer.out += format_key(entry.key)
 			writer.out += " = "
 			writer.out += inline_value(entry.value)
@@ -283,7 +271,7 @@ fn emit_entries(var writer &Writer, values &Map[String, TomlValue]) Void {
 fn emit_section(var writer &Writer, path &List[String], value &TomlValue) Void {
 	match value {
 		TableValue(table) => emit_one(
-			writer: writer, path: path, brackets: "[", table: table
+			writer: writer, path: path, in_array: false, table: table
 		)
 		ArrayValue(elements) => emit_array_sections(writer, path, elements)
 		_ => void
@@ -296,7 +284,7 @@ fn emit_array_sections(
 	if elements.is_empty() or not all_tables(elements) { return }
 
 	for table in table_items(elements) {
-		emit_one(writer: writer, path: path, brackets: "[[", table: table)
+		emit_one(writer: writer, path: path, in_array: true, table: table)
 	}
 }
 

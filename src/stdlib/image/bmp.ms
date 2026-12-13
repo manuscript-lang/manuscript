@@ -4,6 +4,7 @@ import (
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
 
+	put16, put32 from "@std/internal/bytes/le.ms",
 	signed from "@std/internal/runtime/count.ms",
 )
 
@@ -315,14 +316,6 @@ fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
 		if pixels[i * 4 + 3] != 0 { return true }
 	}
 	return false
-}
-
-fn put16(var out &BytesBuilder, value UInt) Void {
-	out.append_uint16_le(value.to_uint16_wrapping())
-}
-
-fn put32(var out &BytesBuilder, value UInt) Void {
-	out.append_uint32_le(value.to_uint32_wrapping())
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.

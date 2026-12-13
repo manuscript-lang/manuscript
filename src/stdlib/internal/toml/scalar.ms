@@ -1,21 +1,13 @@
 // TOML scalars for the parser (`@std/data/toml.ms`): date and time validation and the
 // classification of bare tokens as booleans, numbers and date-times.
 import (
+	TomlValue from "@std/data/toml.ms",
 	log, parse_int, sqrt from "@std/math/math.ms",
 
 	ascii_digit from "@std/internal/text/ascii.ms",
 	days_in_month from "@std/internal/time/time.ms",
 	Lexer, invalid_at from "@std/internal/toml/lex.ms",
 )
-
-// A parsed value, before it becomes a `TomlValue`.
-export enum Scalar {
-	StringScalar(value String)
-	IntScalar(value Int)
-	FloatScalar(value Float)
-	BoolScalar(value Bool)
-	DateScalar(text String)
-}
 
 export fn digits(text, alphabet &String) Bool {
 	if text == "" { return false }
@@ -150,14 +142,14 @@ fn alphabet_of(radix Int) String {
 }
 
 // A prefixed integer such as `0xFF`; `clean` has no sign, which these may not carry.
-fn prefixed_int(lex &Lexer, clean &String, signed Bool, at UInt) Scalar! {
+fn prefixed_int(lex &Lexer, clean &String, signed Bool, at UInt) TomlValue! {
 	radix := radix_of(clean)
 	body := clean.slice(2, clean.length())
 	if signed or not digits(body, alphabet_of(radix)) {
 		return error(invalid_at(lex, at, "invalid integer"))
 	}
 	if value := parse_int(body.replace("_", ""), radix) {
-		return ok(Scalar.IntScalar(value))
+		return ok(TomlValue.IntValue(value))
 	}
 
 	return error(invalid_at(lex, at, "integer out of range"))
@@ -192,20 +184,20 @@ fn check_float(lex &Lexer, clean &String, at UInt) Void! {
 	return check_mantissa(lex, parts.first().clone() or "", at)
 }
 
-fn float_scalar(lex &Lexer, text, clean &String, at UInt) Scalar! {
+fn float_scalar(lex &Lexer, text, clean &String, at UInt) TomlValue! {
 	if clean == "inf" {
 		var infinity = -log(0.0)
 		if text.starts_with("-") { infinity = -infinity }
-		return ok(Scalar.FloatScalar(infinity))
+		return ok(TomlValue.FloatValue(infinity))
 	}
 
-	if clean == "nan" { return ok(Scalar.FloatScalar(sqrt((-1.0)))) }
+	if clean == "nan" { return ok(TomlValue.FloatValue(sqrt((-1.0)))) }
 
 	check_float(lex, clean, at)?
 
 	value := text.replace("_", "").parse_float()
 	if value != null {
-		return ok(Scalar.FloatScalar(value))
+		return ok(TomlValue.FloatValue(value))
 	}
 
 	return error(invalid_at(lex, at, "float out of range"))
@@ -226,20 +218,20 @@ fn number_start(clean &String) Bool {
 	return ascii_digit(first)
 }
 
-fn decimal_int(lex &Lexer, text, clean &String, at UInt) Scalar! {
+fn decimal_int(lex &Lexer, text, clean &String, at UInt) TomlValue! {
 	if not decimal_part(clean) { return error(invalid_at(lex, at, "invalid value")) }
 	if value := parse_int(text.replace("_", ""), 10) {
-		return ok(Scalar.IntScalar(value))
+		return ok(TomlValue.IntValue(value))
 	}
 
 	return error(invalid_at(lex, at, "integer out of range"))
 }
 
 // Classifies a bare token. Errors are reported at byte offset `at`.
-export fn classify(lex &Lexer, text &String, at UInt) Scalar! {
-	if text == "true" { return ok(Scalar.BoolScalar(true)) }
-	if text == "false" { return ok(Scalar.BoolScalar(false)) }
-	if datetime_valid(text) { return ok(Scalar.DateScalar(text.clone())) }
+export fn classify(lex &Lexer, text &String, at UInt) TomlValue! {
+	if text == "true" { return ok(TomlValue.BoolValue(true)) }
+	if text == "false" { return ok(TomlValue.BoolValue(false)) }
+	if datetime_valid(text) { return ok(TomlValue.DateTimeValue(text.clone())) }
 
 	signed := text.starts_with("+") or text.starts_with("-")
 	clean := if signed {

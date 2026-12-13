@@ -106,28 +106,28 @@ b10():
 
 fn @print[UInt64](%0: uint64, %1: str) -> void !1:0:0 {
 b0:
-  %2: ptr = shape uint64 !1:130:36
-  %3: ptr = slot uint64 !1:130:36
-  store %3, %0 !1:130:36
-  %4: str = call @msstd_value_to_string (%2, %3) !1:130:36
-  %5: bool = call @msrt_unwinding () !1:130:36
-  br_if %5, b1(), b2() !1:130:36
+  %2: ptr = shape uint64 !1:103:36
+  %3: ptr = slot uint64 !1:103:36
+  store %3, %0 !1:103:36
+  %4: str = call @msstd_value_to_string (%2, %3) !1:103:36
+  %5: bool = call @msrt_unwinding () !1:103:36
+  br_if %5, b1(), b2() !1:103:36
 b1():
-  forget %4 !1:130:36
-  %6: void = call @msrt_unwinding_pause () !1:130:36
-  %7: void = call @msrt_unwinding_resume () !1:130:36
-  ret !1:130:36
+  forget %4 !1:103:36
+  %6: void = call @msrt_unwinding_pause () !1:103:36
+  %7: void = call @msrt_unwinding_resume () !1:103:36
+  ret !1:103:36
 b2():
-  %8: void = call @msrt_io_write_stdout_end (%4, %1) !1:130:5
-  drop %4 !1:130:5
-  %9: bool = call @msrt_unwinding () !1:130:5
-  br_if %9, b3(), b4() !1:130:5
+  %8: void = call @msrt_io_write_stdout_end (%4, %1) !1:103:5
+  drop %4 !1:103:5
+  %9: bool = call @msrt_unwinding () !1:103:5
+  br_if %9, b3(), b4() !1:103:5
 b3():
-  %10: void = call @msrt_unwinding_pause () !1:130:5
-  %11: void = call @msrt_unwinding_resume () !1:130:5
-  ret !1:130:5
+  %10: void = call @msrt_unwinding_pause () !1:103:5
+  %11: void = call @msrt_unwinding_resume () !1:103:5
+  ret !1:103:5
 b4():
-  ret !1:130:5
+  ret !1:103:5
   name %0 "value" param 0
   name %1 "end" param 0
 }

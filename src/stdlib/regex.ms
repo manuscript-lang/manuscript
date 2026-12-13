@@ -6,7 +6,6 @@ import (
 	re_find_all_spans, re_find_span, re_matches, re_named_capture_pairs,
 	re_split from "@std/internal/regex/regex.ms",
 	re_replace from "@std/internal/regex/replace.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
 )
 
 // A compiled regular expression that can be reused across input strings.
@@ -61,10 +60,7 @@ fn Regex.capture_named(text &String) Map[String, String] {
 
 // Returns the UTF-8 byte range of the first match, or null when nothing matches.
 fn Regex.find_span(text &String) RegexSpan? {
-	raw := re_find_span(self, text)
-	if raw != null { return RegexSpan(raw[0], raw[1]) }
-
-	return null
+	return re_find_span(self, text)
 }
 
 // Splits text around every match, always returning at least one piece. max_pieces
@@ -83,12 +79,7 @@ fn Regex.replace_template(text, template &String, max_bytes UInt?) String! {
 // matched text. `max_matches` is a strict output budget: more matches
 // return `EOVERFLOW`.
 fn Regex.find_all_spans(text &String, max_matches UInt?) List[RegexSpan]! {
-	raw := re_find_all_spans(self, text, max_matches)?
-	var out = List[RegexSpan](reserve: raw.length() / 2)
-	for index in 0..(raw.length() / 2) {
-		out.append(RegexSpan(raw[index * 2], raw[index * 2 + 1]))
-	}
-	return ok(out)
+	return re_find_all_spans(self, text, max_matches)
 }
 
 /*
@@ -97,10 +88,7 @@ A group that did not participate is an inner `null`; a participating empty group
 `max_captures` bounds the slots, counting the whole match and unmatched groups. Exceeding it returns `EOVERFLOW`. The budget bounds the output, not input scanning or engine scratch space.
 */
 fn Regex.capture_spans(text &String, max_captures UInt?) List[RegexSpan?]?! {
-	raw := re_capture_spans(self, text, max_captures)?
-	if raw.is_empty() { return ok(null) }
-
-	return ok(capture_slots(raw, 1, raw[0]))
+	return re_capture_spans(self, text, max_captures)
 }
 
 /*
@@ -111,19 +99,7 @@ Exceeding one returns `EOVERFLOW`. These bound the output, not the search.
 fn Regex.capture_all_spans(
 	text &String, max_matches, max_captures UInt?
 ) List[List[RegexSpan?]]! {
-	raw := re_capture_all_spans(self, text, max_matches, max_captures)?
-	if raw.is_empty() { return ok(List[List[RegexSpan?]]()) }
-
-	count := raw[0]
-	var out = List[List[RegexSpan?]](reserve: (raw.length() - 1) / (count * 2))
-	var at UInt = 1
-
-	while at < raw.length() {
-		out.append(capture_slots(raw, at, count))
-		at += count * 2
-	}
-
-	return ok(out)
+	return re_capture_all_spans(self, text, max_matches, max_captures)
 }
 
 /*
@@ -141,20 +117,4 @@ export type RegexSpan {
 // Compiles a regular expression. Invalid pattern syntax is returned as an error.
 export fn compile(pattern &String) Regex! {
 	return re_compile(pattern)
-}
-
-fn capture_slots(raw &List[UInt], start, count UInt) List[RegexSpan?] {
-	var out = List[RegexSpan?](reserve: count)
-
-	for index in 0..count {
-		at := start + index * 2
-
-		if raw[at] == NO_POS {
-			out.append(null)
-		} else {
-			out.append(RegexSpan(raw[at], raw[at + 1]))
-		}
-	}
-
-	return out
 }

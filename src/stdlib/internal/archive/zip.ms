@@ -7,6 +7,7 @@ import (
 
 	COMPRESS_DEFLATE, zlib_compress,
 	zlib_decompress from "@std/internal/archive/compress.ms",
+	put16, put32 from "@std/internal/bytes/le.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
 
@@ -470,14 +471,6 @@ export fn zip_read(file &ZipFile, data &Bytes) Bytes! {
 }
 
 // ---- writing ----
-
-fn put16(var out &BytesBuilder, v UInt) Void {
-	out.append_uint16_le(v.to_uint16_wrapping())
-}
-
-fn put32(var out &BytesBuilder, v UInt) Void {
-	out.append_uint32_le(v.to_uint32_wrapping())
-}
 
 fn put_zeros(var out &BytesBuilder, count UInt) Void {
 	for ignored in 0..count {
