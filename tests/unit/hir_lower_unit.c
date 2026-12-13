@@ -256,5 +256,102 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 6: if-expressions, literal match, Optional == null, enum ==, ctor defaults, native methods, drop hook. */
+  run_hir_lower_case(
+      "enum Color {\n"
+      "  Red\n"
+      "  Green\n"
+      "  Blue\n"
+      "}\n"
+      "type Config {\n"
+      "  tag String = \"def\"\n"
+      "  items List[Int] = []\n"
+      "}\n"
+      "type Boxed {\n"
+      "  name String\n"
+      "}\n"
+      "fn move Boxed.drop() Void {\n"
+      "  _ := self.name.length()\n"
+      "}\n"
+      "fn pick(c Color, s String, n Int?) Int {\n"
+      "  if n == null { return 0 }\n"
+      "  base := if c == Color.Red { 10 } else { 20 }\n"
+      "  bonus := match s {\n"
+      "    \"hi\" => 5\n"
+      "    _ => 1\n"
+      "  }\n"
+      "  return base + bonus\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  cfg := Config()\n"
+      "  b := Boxed(name: cfg.tag.clone())\n"
+      "  var u UInt = 4\n"
+      "  u = u << 1\n"
+      "  small Int32 := 3\n"
+      "  if u == 8 and b.name.starts_with(\"d\") and b.name.ends_with(\"f\") and b.name.contains(\"e\") {\n"
+      "    return pick(Color.Red, \"hi\", 1) + small.to_int()\n"
+      "  }\n"
+      "  return 0\n"
+      "}\n",
+      true);
+
+  /* Case 7: interface boxing/dispatch, narrowing int convs, int->float, view_bytes, narrowed Optional ops. */
+  run_hir_lower_case(
+      "interface Measurable {\n"
+      "  fn size() Int\n"
+      "}\n"
+      "type Box {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Box.size() Int {\n"
+      "  return self.n\n"
+      "}\n"
+      "fn measure(m &Measurable) Int {\n"
+      "  return m.size()\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  b := Box(n: 7)\n"
+      "  var total = measure(b)\n"
+      "  x Int? := 5\n"
+      "  if x != null {\n"
+      "    u := x.to_uint64() or 0\n"
+      "    f := x.to_float()\n"
+      "    if f > 0.0 and u == 5 { total += x + 1 }\n"
+      "  }\n"
+      "  vb := \"abc\".view_bytes()\n"
+      "  return total + (vb.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
+  /* Case 8: structural ==/!=, narrow shifts, String ordering, function values + indirect calls, scalar natives. */
+  run_hir_lower_case(
+      "type Pair {\n"
+      "  a Int\n"
+      "  b String\n"
+      "}\n"
+      "fn add_one(x Int) Int {\n"
+      "  return x + 1\n"
+      "}\n"
+      "fn apply(f fn(Int) Int, v Int) Int {\n"
+      "  return f(v)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  p1 := Pair(a: 1, b: \"x\")\n"
+      "  p2 := Pair(a: 1, b: \"x\")\n"
+      "  if p1 != p2 { return 1 }\n"
+      "  if not (\"a\" < \"b\") { return 2 }\n"
+      "  b8 UInt8 := 3\n"
+      "  s8 := b8 << 2\n"
+      "  var n = apply(add_one, s8.to_int())\n"
+      "  neg := -5\n"
+      "  n += neg.abs() + neg.sign() + n.compare(10)\n"
+      "  s := n.to_string() + true.to_string() + n.to_hex()\n"
+      "  f := 3.5\n"
+      "  if f.is_nan() or not f.is_finite() { return 3 }\n"
+      "  t := f.truncate_to_int() or 0\n"
+      "  return t + (s.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
