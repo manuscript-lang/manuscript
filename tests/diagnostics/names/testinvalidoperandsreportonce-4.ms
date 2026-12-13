@@ -5,4 +5,4 @@ fn f() String {
 	x := nope
 	return "a" + x.foo + x.bar()
 }
-// expect-error: MS2001 5:10 unknown binding nope
+// expect-error: MS2001 5:10 unknown binding nope; run 'ms search nope' to look up stdlib or project symbols

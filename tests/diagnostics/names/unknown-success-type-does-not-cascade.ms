@@ -10,7 +10,7 @@ fn first() Void {
 	result := collect(items: [1, 2], step: fn(value Int) Missing! => error(Error("none")))
 	unrelated Int := "wrong"
 }
-// expect-error: MS2001 5:43 unknown type Missing
-// expect-error: MS2001 5:53 unknown type Missing
-// expect-error: MS2001 10:58 unknown type Missing
+// expect-error: MS2001 5:43 unknown type Missing; run 'ms search Missing' to look up standard or project types
+// expect-error: MS2001 5:53 unknown type Missing; run 'ms search Missing' to look up standard or project types
+// expect-error: MS2001 10:58 unknown type Missing; run 'ms search Missing' to look up standard or project types
 // expect-error: MS3001 11:22 expected Int, found String (in the initializer of 'unrelated')

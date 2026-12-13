@@ -9,4 +9,4 @@ fn work() Int {
 		}
 	)
 }
-// expect-error: MS2001 4:12 unknown binding apply
+// expect-error: MS2001 4:12 unknown binding apply; run 'ms search apply' to look up stdlib or project symbols

@@ -8,4 +8,4 @@ fn work() Void {
 		second: 2,
 	)  // Completed settings.
 }
-// expect-error: MS2001 5:5 unknown binding send
+// expect-error: MS2001 5:5 unknown binding send; run 'ms search send' to look up stdlib or project symbols

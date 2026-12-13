@@ -4,4 +4,4 @@
 type Options {
 	count Int = count
 }
-// expect-error: MS2001 5:17 unknown binding count
+// expect-error: MS2001 5:17 unknown binding count; run 'ms search count' to look up stdlib or project symbols

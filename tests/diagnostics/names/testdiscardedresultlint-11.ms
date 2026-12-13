@@ -4,4 +4,4 @@
 fn caller() Void {
 	_ignored := operation()
 }
-// expect-error: MS2001 5:17 unknown binding operation
+// expect-error: MS2001 5:17 unknown binding operation; run 'ms search operation' to look up stdlib or project symbols

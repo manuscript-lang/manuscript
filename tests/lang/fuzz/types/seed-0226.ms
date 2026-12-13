@@ -25,4 +25,4 @@ export fn main() Int {
 	bad := undefined_name + 1
 	return 0
 }
-// expect-error: MS2001 25:12 unknown binding undefined_name
+// expect-error: MS2001 25:12 unknown binding undefined_name; run 'ms search undefined_name' to look up stdlib or project symbols

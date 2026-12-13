@@ -12,4 +12,4 @@ fn probe() Int {
 
 	return cell.total
 }
-// expect-error: MS2001 5:13 unknown binding Cell
+// expect-error: MS2001 5:13 unknown binding Cell; run 'ms search Cell' to look up stdlib or project symbols

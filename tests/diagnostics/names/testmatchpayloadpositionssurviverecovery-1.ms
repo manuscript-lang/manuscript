@@ -7,4 +7,4 @@ fn use(value &Envelope) Int {
 		Pair(_, NotFound) => return 1
 	}
 }
-// expect-error: MS2001 5:15 unknown type Envelope
+// expect-error: MS2001 5:15 unknown type Envelope; run 'ms search Envelope' to look up standard or project types

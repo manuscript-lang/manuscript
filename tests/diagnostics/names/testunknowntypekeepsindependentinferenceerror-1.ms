@@ -8,5 +8,5 @@ fn empty[T]() T? => null
 fn first() Void {
 	value := empty()
 }
-// expect-error: MS2001 4:18 unknown type Missing
+// expect-error: MS2001 4:18 unknown type Missing; run 'ms search Missing' to look up standard or project types
 // expect-error: MS3080 9:14 cannot infer type argument T for empty; write empty[T](...) with an explicit type for T; call arguments and the expected result must determine every type parameter

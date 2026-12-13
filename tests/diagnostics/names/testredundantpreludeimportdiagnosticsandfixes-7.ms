@@ -8,4 +8,4 @@ import (
 ) from "@std/collections/collections.ms"
 // expect-error: MS2003 5:5-5:9 redundant prelude import List; remove List from this import and use its prelude declaration directly
 // expect-fix: 5:5-6:6 "  // collection\n\t"
-// expect-error: MS2002 7:5-7:10 module does not export range
+// expect-error: MS2002 7:5-7:10 module does not export range; run 'ms search range' to find it

@@ -7,4 +7,4 @@ fn bad() Void {
 import List, ListBuilder from "@std/collections/collections.ms"
 // expect-error: MS2003 7:8-7:12 redundant prelude import List; remove List from this import and use its prelude declaration directly
 // expect-fix: 7:8-7:14 ""
-// expect-error: MS2002 7:14-7:25 module does not export ListBuilder
+// expect-error: MS2002 7:14-7:25 module does not export ListBuilder; run 'ms search ListBuilder' to find it

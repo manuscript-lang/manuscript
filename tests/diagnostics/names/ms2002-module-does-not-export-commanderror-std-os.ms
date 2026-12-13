@@ -9,5 +9,5 @@ import (
 )
 
 fn forward[T](item &T) T => item
-// expect-error: MS2002 7:5-7:17 module does not export CommandError
+// expect-error: MS2002 7:5-7:17 module does not export CommandError; run 'ms search CommandError' to find it
 // expect-error: MS2002 7:44-7:52 module does not export commands; did you mean 'Commands'?

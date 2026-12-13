@@ -10,5 +10,5 @@ fn f() Int {
 
 	return 3
 }
-// expect-error: MS2001 4:11 unknown binding foo
+// expect-error: MS2001 4:11 unknown binding foo; run 'ms search foo' to look up stdlib or project symbols
 // expect-error: MS2001 5:12 unknown binding b

@@ -13,4 +13,4 @@ fn probe() Int {
 
 	return sum
 }
-// expect-error: MS2001 8:21 unknown binding affine
+// expect-error: MS2001 8:21 unknown binding affine; run 'ms search affine' to look up stdlib or project symbols

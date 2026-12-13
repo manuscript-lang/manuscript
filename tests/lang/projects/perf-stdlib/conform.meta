@@ -13,8 +13,8 @@
 // expect-error: MS3001 47:33 expected Int, found UInt64 (in the return value)
 // expect-error: MS3001 20:26 expected Int, found UInt64 (in the return value)
 // expect-error: MS3001 30:26 expected Int, found UInt64 (in the return value)
-// expect-error: MS2002 3:5-3:15 module does not export FileSystem
-// expect-error: MS2001 8:12 unknown type FileSystem
+// expect-error: MS2002 3:5-3:15 module does not export FileSystem; run 'ms search FileSystem' to find it
+// expect-error: MS2001 8:12 unknown type FileSystem; run 'ms search FileSystem' to look up standard or project types
 // expect-error: MS3001 38:23 operator operands require the same type, found Int + UInt64
 // expect-error: MS3001 60:32 expected Int, found UInt64 (in the return value)
 // expect-error: MS3004 73:33 unknown argument timestamp; parameters of create: options, transport

@@ -3,4 +3,4 @@
 fn wrong(values &List[JsonError]) List[Error] {
 	return values
 }
-// expect-error: MS2001 3:23 unknown type JsonError
+// expect-error: MS2001 3:23 unknown type JsonError; run 'ms search JsonError' to look up standard or project types

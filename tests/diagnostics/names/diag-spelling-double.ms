@@ -4,4 +4,4 @@
 fn main() Void {
 	a double := 1.0
 }
-// expect-error: MS2001 5:7 unknown type double
+// expect-error: MS2001 5:7 unknown type double; run 'ms search double' to look up standard or project types

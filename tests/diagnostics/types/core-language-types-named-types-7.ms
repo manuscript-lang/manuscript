@@ -5,4 +5,4 @@ customer_id := CustomerId("42")
 // Rejected: equal field shapes do not make nominal types interchangeable.
 order_id OrderId := customer_id
 // expect-error: MS3070 4:16 a constant takes literals, operators, collections, and other constants; compute this value in a function
-// expect-error: MS2001 6:10 unknown type OrderId
+// expect-error: MS2001 6:10 unknown type OrderId; run 'ms search OrderId' to look up standard or project types

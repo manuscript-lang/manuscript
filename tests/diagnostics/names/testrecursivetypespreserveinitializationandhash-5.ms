@@ -2,4 +2,4 @@
 // conform: phase=check,parse
 // conform: origin=pkg/compiler/recursive_types_test.go:14 TestRecursiveTypesPreserveInitializationAndHashing
 fn f(node &Node) Int => return node.hash()
-// expect-error: MS2001 4:12 unknown type Node
+// expect-error: MS2001 4:12 unknown type Node; run 'ms search Node' to look up standard or project types

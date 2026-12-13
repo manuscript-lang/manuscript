@@ -46,12 +46,12 @@ export fn main() Int {
 }
 // expect-error: MS2001 24:15 unknown type Shape; did you mean 'Shared'?
 // expect-fix: 24:15-24:20 "Shared"
-// expect-error: MS2001 24:36 unknown binding area
-// expect-error: MS2001 27:16 unknown binding Shape
-// expect-error: MS2001 27:33 unknown binding Shape
-// expect-error: MS2001 27:50 unknown binding Shape
-// expect-error: MS2001 29:8 unknown binding area
-// expect-error: MS2001 31:8 unknown binding area
+// expect-error: MS2001 24:36 unknown binding area; run 'ms search area' to look up stdlib or project symbols
+// expect-error: MS2001 27:16 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 27:33 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 27:50 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 29:8 unknown binding area; run 'ms search area' to look up stdlib or project symbols
+// expect-error: MS2001 31:8 unknown binding area; run 'ms search area' to look up stdlib or project symbols
 // expect-error: MS2001 33:16 unknown binding Shape; did you mean 'shapes'?
 // expect-fix: 33:16-33:21 "shapes"
-// expect-error: MS2001 39:16 unknown binding area
+// expect-error: MS2001 39:16 unknown binding area; run 'ms search area' to look up stdlib or project symbols

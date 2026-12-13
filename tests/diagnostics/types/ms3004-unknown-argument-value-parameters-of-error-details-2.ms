@@ -9,5 +9,5 @@ fn work() Bool {
 }
 // expect-error: MS3003 5:9 missing argument message: String in call to Error; add 'message: <String>'
 // expect-error: MS3004 6:13 unknown argument value; parameters of Error: details, kind, message
-// expect-error: MS2001 6:20 unknown binding CommandError
+// expect-error: MS2001 6:20 unknown binding CommandError; run 'ms search CommandError' to look up stdlib or project symbols
 // expect-error: MS3000 7:11 message is not a function (it has type String); only functions and methods can be called, so remove the (...) or call a function instead

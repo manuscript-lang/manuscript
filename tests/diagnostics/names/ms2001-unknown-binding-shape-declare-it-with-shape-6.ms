@@ -12,9 +12,9 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2001 5:9 unknown binding Shape
-// expect-error: MS2001 6:9 unknown binding Shape
-// expect-error: MS2001 7:9 unknown binding Shape
-// expect-error: MS2001 9:8 unknown binding area
-// expect-error: MS2001 10:8 unknown binding area
-// expect-error: MS2001 11:8 unknown binding area
+// expect-error: MS2001 5:9 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 6:9 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 7:9 unknown binding Shape; run 'ms search Shape' to look up stdlib or project symbols
+// expect-error: MS2001 9:8 unknown binding area; run 'ms search area' to look up stdlib or project symbols
+// expect-error: MS2001 10:8 unknown binding area; run 'ms search area' to look up stdlib or project symbols
+// expect-error: MS2001 11:8 unknown binding area; run 'ms search area' to look up stdlib or project symbols

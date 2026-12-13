@@ -45,4 +45,4 @@ export fn main() Int {
 	say(f"collatz(1006) = {collatz(1006)}")
 	return 0
 }
-// expect-error: MS2001 39:12 unknown binding missing_function
+// expect-error: MS2001 39:12 unknown binding missing_function; run 'ms search missing_function' to look up stdlib or project symbols

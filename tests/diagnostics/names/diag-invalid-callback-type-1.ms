@@ -8,4 +8,4 @@ fn apply[T, U](callback fn(&T) U) Void => return
 fn exercise() Void {
 	apply(broken)
 }
-// expect-error: MS2001 4:18 unknown type Missing
+// expect-error: MS2001 4:18 unknown type Missing; run 'ms search Missing' to look up standard or project types

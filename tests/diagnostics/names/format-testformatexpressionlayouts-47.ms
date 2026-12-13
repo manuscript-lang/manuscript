@@ -6,4 +6,4 @@ fn work() String {
 		old: legacy_separator, new: current_separator
 	).trim()
 }
-// expect-error: MS2001 5:12 unknown binding incoming_request_payload
+// expect-error: MS2001 5:12 unknown binding incoming_request_payload; run 'ms search incoming_request_payload' to look up stdlib or project symbols

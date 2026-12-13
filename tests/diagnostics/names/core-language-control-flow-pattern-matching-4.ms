@@ -11,4 +11,4 @@ fn paid(payment &Payment) Bool {
 		}
 	}
 }
-// expect-error: MS2001 4:18 unknown type Payment
+// expect-error: MS2001 4:18 unknown type Payment; run 'ms search Payment' to look up standard or project types

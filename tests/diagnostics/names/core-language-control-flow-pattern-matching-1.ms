@@ -14,4 +14,4 @@ fn describe(payment &Payment) String {
 		}
 	}
 }
-// expect-error: MS2001 4:22 unknown type Payment
+// expect-error: MS2001 4:22 unknown type Payment; run 'ms search Payment' to look up standard or project types

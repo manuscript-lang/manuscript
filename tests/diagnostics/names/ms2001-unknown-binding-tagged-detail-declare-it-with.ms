@@ -6,5 +6,5 @@ fn work() Int {
 	}
 	return 0
 }
-// expect-error: MS2001 4:8 unknown binding tagged_detail
-// expect-error: MS2001 4:49 unknown binding tagged_detail
+// expect-error: MS2001 4:8 unknown binding tagged_detail; run 'ms search tagged_detail' to look up stdlib or project symbols
+// expect-error: MS2001 4:49 unknown binding tagged_detail; run 'ms search tagged_detail' to look up stdlib or project symbols

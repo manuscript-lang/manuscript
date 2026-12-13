@@ -4,4 +4,4 @@
 fn answer() Int {
 	return mul
 }
-// expect-error: MS2001 5:12 unknown binding mul
+// expect-error: MS2001 5:12 unknown binding mul; run 'ms search mul' to look up stdlib or project symbols

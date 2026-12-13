@@ -31,6 +31,7 @@ Native build levels:
 Start with:
   ms init hello
   ms check
+  ms search <words>
   ms run ms.toml -- first second
 
 Inside a project directory, commands that take a target default to ./ms.toml:

@@ -4,4 +4,4 @@
 fn old[T MissingBound](value &T) T {
 	return value
 }
-// expect-error: MS2001 4:10 unknown type MissingBound
+// expect-error: MS2001 4:10 unknown type MissingBound; run 'ms search MissingBound' to look up standard or project types

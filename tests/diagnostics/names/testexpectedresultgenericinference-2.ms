@@ -4,4 +4,4 @@
 fn first() Void {
 	callback fn() Int? := () => absent()
 }
-// expect-error: MS2001 5:33 unknown binding absent
+// expect-error: MS2001 5:33 unknown binding absent; run 'ms search absent' to look up stdlib or project symbols

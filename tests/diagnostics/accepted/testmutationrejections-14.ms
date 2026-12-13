@@ -4,4 +4,4 @@
 fn f(file &File) Void {
 	file.clone()
 }
-// expect-error: MS2001 4:12 unknown type File
+// expect-error: MS2001 4:12 unknown type File; run 'ms search File' to look up standard or project types

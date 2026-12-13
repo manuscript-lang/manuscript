@@ -5,4 +5,4 @@ fn use(value &Box[Int]) Void {
 	_resource := value
 	return
 }
-// expect-error: MS2001 4:15 unknown type Box
+// expect-error: MS2001 4:15 unknown type Box; run 'ms search Box' to look up standard or project types

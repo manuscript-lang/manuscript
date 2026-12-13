@@ -57,8 +57,8 @@ export fn main() Int {
 		}
 	}
 }
-// expect-error: MS2002 3:8-3:12 module does not export File
-// expect-error: MS2002 3:14-3:21 module does not export IoError
-// expect-error: MS2002 3:23-3:28 module does not export files
-// expect-error: MS2001 6:10 unknown type File
-// expect-error: MS2001 11:15 unknown binding files
+// expect-error: MS2002 3:8-3:12 module does not export File; run 'ms search File' to find it
+// expect-error: MS2002 3:14-3:21 module does not export IoError; run 'ms search IoError' to find it
+// expect-error: MS2002 3:23-3:28 module does not export files; run 'ms search files' to find it
+// expect-error: MS2001 6:10 unknown type File; run 'ms search File' to look up standard or project types
+// expect-error: MS2001 11:15 unknown binding files; run 'ms search files' to look up stdlib or project symbols

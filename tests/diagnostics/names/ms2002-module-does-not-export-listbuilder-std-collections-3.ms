@@ -9,4 +9,4 @@ fn answer() Int {
 	return 0
 	return 1
 }
-// expect-error: MS2002 3:8-3:19 module does not export ListBuilder
+// expect-error: MS2002 3:8-3:19 module does not export ListBuilder; run 'ms search ListBuilder' to find it

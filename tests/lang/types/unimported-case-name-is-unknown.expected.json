@@ -9,7 +9,7 @@
       {
         "code": "MS2001",
         "phase": "resolution",
-        "message": "unknown binding Read",
+        "message": "unknown binding Read; run 'ms search Read' to look up stdlib or project symbols",
         "position": {
           "file": "unimported-case-name-is-unknown.ms",
           "line": 8,
@@ -20,7 +20,7 @@
       {
         "code": "MS2001",
         "phase": "resolution",
-        "message": "unknown binding Write",
+        "message": "unknown binding Write; run 'ms search Write' to look up stdlib or project symbols",
         "position": {
           "file": "unimported-case-name-is-unknown.ms",
           "line": 9,
@@ -32,7 +32,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/unimported-case-name-is-unknown.ms:8:13: resolution: unknown binding Read\n   |\n 8 |     mode := Read\n   |             ^\n<DIR>/unimported-case-name-is-unknown.ms:9:14: resolution: unknown binding Write\n   |\n 9 |     built := Write(value: 1)\n   |              ^\n2 errors; fix them and re-run\n"
+      "stderr": "<DIR>/unimported-case-name-is-unknown.ms:8:13: resolution: unknown binding Read; run 'ms search Read' to look up stdlib or project symbols\n   |\n 8 |     mode := Read\n   |             ^\n<DIR>/unimported-case-name-is-unknown.ms:9:14: resolution: unknown binding Write; run 'ms search Write' to look up stdlib or project symbols\n   |\n 9 |     built := Write(value: 1)\n   |              ^\n2 errors; fix them and re-run\n"
     }
   }
 }

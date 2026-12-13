@@ -14,4 +14,4 @@ fn f() Int {
 		}
 	}
 }
-// expect-error: MS2001 3:11 unknown type Missing
+// expect-error: MS2001 3:11 unknown type Missing; run 'ms search Missing' to look up standard or project types

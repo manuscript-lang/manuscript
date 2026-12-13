@@ -40,6 +40,6 @@ fn work(enabled Bool) Int {
 // expect-fix: 1:1-1:1 "import run from \"@std/os/process.ms\"\n"
 // expect-error: MS2001 25:9 unknown binding run; import run from "@std/os/process.ms"
 // expect-fix: 1:1-1:1 "import run from \"@std/os/process.ms\"\n"
-// expect-error: MS2001 28:20 unknown binding acquire
+// expect-error: MS2001 28:20 unknown binding acquire; run 'ms search acquire' to look up stdlib or project symbols
 // expect-error: MS2001 29:5 unknown binding run; import run from "@std/os/process.ms"
 // expect-fix: 1:1-1:1 "import run from \"@std/os/process.ms\"\n"

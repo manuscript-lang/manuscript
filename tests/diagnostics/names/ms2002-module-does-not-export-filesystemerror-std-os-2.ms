@@ -27,7 +27,7 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2002 3:8-3:23 module does not export FileSystemError
-// expect-error: MS2002 3:25-3:35 module does not export filesystem
-// expect-error: MS2001 6:11 unknown binding filesystem
-// expect-error: MS2001 7:28 unknown binding FileSystemError
+// expect-error: MS2002 3:8-3:23 module does not export FileSystemError; run 'ms search FileSystemError' to find it
+// expect-error: MS2002 3:25-3:35 module does not export filesystem; run 'ms search filesystem' to find it
+// expect-error: MS2001 6:11 unknown binding filesystem; run 'ms search filesystem' to look up stdlib or project symbols
+// expect-error: MS2001 7:28 unknown binding FileSystemError; run 'ms search FileSystemError' to look up stdlib or project symbols

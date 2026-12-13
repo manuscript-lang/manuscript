@@ -4,4 +4,4 @@
 fn failed[T]() T! => error(Failure("empty"))
 
 fn first() Int! => failed()
-// expect-error: MS2001 4:28 unknown binding Failure
+// expect-error: MS2001 4:28 unknown binding Failure; run 'ms search Failure' to look up stdlib or project symbols

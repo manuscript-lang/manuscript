@@ -17,5 +17,5 @@ test "fixture next to the manifest" {
 		}
 	}
 }
-// expect-error: MS2002 4:5-4:15 module does not export filesystem
-// expect-error: MS2001 9:11 unknown binding filesystem
+// expect-error: MS2002 4:5-4:15 module does not export filesystem; run 'ms search filesystem' to find it
+// expect-error: MS2001 9:11 unknown binding filesystem; run 'ms search filesystem' to look up stdlib or project symbols

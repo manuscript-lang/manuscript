@@ -13,4 +13,4 @@ fn count[T](value &T) Int {
 }
 
 fn probe() Int => return count[String]("unused")
-// expect-error: MS2001 4:13 unknown binding Cell
+// expect-error: MS2001 4:13 unknown binding Cell; run 'ms search Cell' to look up stdlib or project symbols

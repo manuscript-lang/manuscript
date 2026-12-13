@@ -6,4 +6,4 @@ fn f() Void {
 	consume(values, other: {})
 }
 // expect-error: MS3001 5:29 expected Int, found Map[Int, Int] (in entry 4 of the literal, whose entries share one type)
-// expect-error: MS2001 6:5 unknown binding consume
+// expect-error: MS2001 6:5 unknown binding consume; run 'ms search consume' to look up stdlib or project symbols

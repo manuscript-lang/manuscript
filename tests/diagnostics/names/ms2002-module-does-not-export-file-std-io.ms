@@ -8,4 +8,4 @@ import (
 type Val {
 	val Int
 }
-// expect-error: MS2002 4:5-4:9 module does not export File
+// expect-error: MS2002 4:5-4:9 module does not export File; run 'ms search File' to find it

@@ -5,4 +5,4 @@ fn probe() Int {
 	cell := Cell(0)
 }
 // expect-error: MS3000 4:1 reachable fallthrough in function returning Int; end every path with 'return <Int>' (or make the last branch return)
-// expect-error: MS2001 5:13 unknown binding Cell
+// expect-error: MS2001 5:13 unknown binding Cell; run 'ms search Cell' to look up stdlib or project symbols

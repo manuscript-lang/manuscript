@@ -4,4 +4,4 @@
 fn main() Void {
 	a := len([1])
 }
-// expect-error: MS2001 5:10 unknown binding len
+// expect-error: MS2001 5:10 unknown binding len; run 'ms search len' to look up stdlib or project symbols

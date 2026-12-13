@@ -8,5 +8,5 @@ fn work() String {
 
 	return text
 }
-// expect-error: MS2001 6:51 unknown binding format
-// expect-error: MS2001 7:8 unknown binding enabled
+// expect-error: MS2001 6:51 unknown binding format; run 'ms search format' to look up stdlib or project symbols
+// expect-error: MS2001 7:8 unknown binding enabled; run 'ms search enabled' to look up stdlib or project symbols

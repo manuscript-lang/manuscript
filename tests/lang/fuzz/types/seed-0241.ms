@@ -30,4 +30,4 @@ export fn main() Int {
 	say(f"b4 = {b4}")
 	return 0
 }
-// expect-error: MS2001 16:12 unknown binding undefined_name
+// expect-error: MS2001 16:12 unknown binding undefined_name; run 'ms search undefined_name' to look up stdlib or project symbols

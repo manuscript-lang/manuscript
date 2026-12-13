@@ -6,4 +6,4 @@ fn work() Void {
 		payload: encode(build(records)),
 	)
 }
-// expect-error: MS2001 4:5 unknown binding send
+// expect-error: MS2001 4:5 unknown binding send; run 'ms search send' to look up stdlib or project symbols

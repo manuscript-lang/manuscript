@@ -40,4 +40,4 @@ export fn main() Int {
 	say(f"f3 = {f3}")
 	return 0
 }
-// expect-error: MS2001 31:12 unknown binding missing_function
+// expect-error: MS2001 31:12 unknown binding missing_function; run 'ms search missing_function' to look up stdlib or project symbols

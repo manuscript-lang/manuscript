@@ -6,5 +6,5 @@ import (
 )
 
 fn forward[T](item &T) T => item
-// expect-error: MS2002 5:5-5:20 module does not export FileSystemError
-// expect-error: MS2002 5:22-5:32 module does not export filesystem
+// expect-error: MS2002 5:5-5:20 module does not export FileSystemError; run 'ms search FileSystemError' to find it
+// expect-error: MS2002 5:22-5:32 module does not export filesystem; run 'ms search filesystem' to find it

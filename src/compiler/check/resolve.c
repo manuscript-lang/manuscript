@@ -125,6 +125,7 @@ static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
     MsSpanList cands = {0}; collect_type_candidates(resolver, &cands);
     has_near = ms_suggest_closest(name, &cands, &near);
     if (has_near) ms_check_appendf(program, &text, "; did you mean '%S'?", near);
+    else if (name.len >= 3) ms_check_appendf(program, &text, "; run 'ms search %S' to look up standard or project types", name);
     ms_span_list_free(&cands);
   }
   ms_strbuild_free(&mp);

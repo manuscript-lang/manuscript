@@ -4,4 +4,4 @@
 fn f() Void {
 	node := Node(value: 1, next: node)
 }
-// expect-error: MS2001 5:13 unknown binding Node
+// expect-error: MS2001 5:13 unknown binding Node; run 'ms search Node' to look up stdlib or project symbols

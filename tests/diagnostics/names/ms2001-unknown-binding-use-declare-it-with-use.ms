@@ -6,5 +6,5 @@ fn f() Void {
 
 	gs := [fn() Void => return, fn() Int => return 2]
 }
-// expect-error: MS2001 5:5 unknown binding use
+// expect-error: MS2001 5:5 unknown binding use; run 'ms search use' to look up stdlib or project symbols
 // expect-error: MS3001 7:33 expected fn() Void, found fn() Int (in entry 2 of the literal, whose entries share one type)

@@ -4,4 +4,4 @@
 fn run() Int {
 	return select[Int](1, last: 3, value => value + 1)
 }
-// expect-error: MS2001 5:12 unknown binding select
+// expect-error: MS2001 5:12 unknown binding select; run 'ms search select' to look up stdlib or project symbols

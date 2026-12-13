@@ -38,6 +38,7 @@ const MsHelpPage MS_HELP_PAGES[] = {
     "Start with:\n"
     "  ms init hello\n"
     "  ms check\n"
+    "  ms search <words>\n"
     "  ms run ms.toml -- first second\n"
     "\n"
     "Inside a project directory, commands that take a target default to ./ms.toml:\n"
