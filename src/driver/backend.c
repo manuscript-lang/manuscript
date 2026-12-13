@@ -301,7 +301,7 @@ static bool llvm_tables(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *wh
 
 static bool emit_objects(MirModule *module, const MirData *data, BackendProgram *kept, const BackendOptions *options, MsStrBuild *why) {
   bool llvm = options->cranelift.len == 0;
-  EmitOptions emit = {.places = true, .wide_leaves = options->wide_leaves, .poison_slots = options->poison_slots,
+  EmitOptions emit = {.places = true, .wide_leaves = options->wide_leaves,
                       .units = options->units, .unit_bytes = options->unit_bytes};
   MsCache *cache = options->cache != NULL && options->cache->mode != MS_CACHE_OFF && (!llvm || options->llvm.len != 0) ? options->cache : NULL;
   bool single = llvm ? !emit_should_split_llvm(module, &emit) : options->units == 1;
@@ -342,7 +342,7 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
       mir_name_symbols(module);
       mir_data_name_symbols(module, &data);
       if (kept == NULL) {
-        EmitOptions e = {.places = false, .wide_leaves = options->wide_leaves, .poison_slots = options->poison_slots, .units = 1};
+        EmitOptions e = {.places = false, .wide_leaves = options->wide_leaves, .units = 1};
         ok = emit_module(module, &data, &e, single_ir, &d);
         if (ok) emit_entry_main(module, false, single_ir);
       }

@@ -14,7 +14,6 @@
 typedef struct EmitOptions {
   bool places;     /* tag each instruction with its source line for the fault tables */
   uint32_t wide_leaves; /* a value of more leaves than this lives in a stack cell; 0 for never */
-  bool poison_slots;    /* fill a shared stack cell with 0xDD where its occupant is last read (MS_POISON_SLOTS) */
   uint32_t units;       /* 0: auto-split; 1: single-unit; >=2 with zero unit_bytes: force CGU split */
   size_t unit_bytes;    /* when non-zero with units >= 2, use the auto-split size threshold */
 } EmitOptions;

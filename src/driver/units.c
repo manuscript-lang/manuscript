@@ -61,7 +61,7 @@ static bool unit_hash(const UnitBuild *b, uint32_t m, const char *what, MsSha256
   hash_span(hash, unit_id(b, m)); hash_bool(hash, bundled);
   if (!bundled) { ms_sha256_update(hash, ms_span_of(info->mod_key, MS_CACHE_KEY_LEN)); ms_sha256_update(hash, ms_span_of(b->dep_hashes[m], 32)); }
   hash_bool(hash, m == b->entry_module); hash_bool(hash, opt->optimize); hash_bool(hash, opt->unchecked);
-  hash_bool(hash, opt->count_ops); hash_bool(hash, opt->poison_slots); hash_u32(hash, opt->wide_leaves);
+  hash_bool(hash, opt->count_ops); hash_u32(hash, opt->wide_leaves);
   hash_span(hash, ms_strbuild_span(&b->opt_cfg));
   return true;
 }

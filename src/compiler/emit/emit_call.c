@@ -344,107 +344,16 @@ const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held) {
   const MirFunc *func = cx->func;
   cx->ncells = 0;
   cx->cell_bytes = NULL;
-  cx->poison = NULL;
-  cx->npoison = 0;
+  if (held == NULL) return NULL;
   const size_t count = func->values.len + 1;
   uint32_t *pool = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, count);
   for (size_t v = 0; v < count; v++) pool[v] = UINT32_MAX;
-  MirCellMap map;
-  if (!mir_cell_conflicts(arena, cx->module, func, held, cx->poison_slots, &map)) {
-    if (held == NULL) return NULL;
-    uint32_t *sizes = MS_ARENA_NEW_ARRAY(arena, uint32_t, count), ncells = 0;
-    for (uint32_t v = 0; v < func->values.len; v++) {
-      if (held[v]) {
-        pool[v] = ncells;
-        sizes[ncells++] = mir_slot_bytes(cx->layouts, func->values.ptr[v]);
-      }
+  uint32_t *sizes = MS_ARENA_NEW_ARRAY(arena, uint32_t, count), ncells = 0;
+  for (uint32_t v = 0; v < func->values.len; v++) {
+    if (held[v]) {
+      pool[v] = ncells;
+      sizes[ncells++] = mir_slot_bytes(cx->layouts, func->values.ptr[v]);
     }
-    cx->cell_bytes = sizes;
-    cx->ncells = ncells;
-    return ncells != 0 ? pool : NULL;
-  }
-  uint32_t *bytes = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)map.nobjects + 1);
-  bool *view = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)map.nobjects + 1);
-  for (uint32_t obj = 0; obj < map.nobjects; obj++) {
-    if (held != NULL && held[map.value[obj]]) bytes[obj] = mir_slot_bytes(cx->layouts, func->values.ptr[map.value[obj]]);
-  }
-  for (uint32_t b = 0; b < func->blocks.len; b++) {
-    const MirInstList *insts = &func->blocks.ptr[b].insts;
-    for (uint32_t i = 0; i < insts->len; i++) {
-      const MirInst *inst = &insts->ptr[i];
-      if (inst->op == MOP_Slot && inst->imm.tag == MI_TY && map.ordinal[inst->res] != MIR_NONE) {
-        bytes[map.ordinal[inst->res]] = mir_slot_bytes(cx->layouts, inst->imm.a);
-      } else if (inst->op == MOP_StrData && map.ordinal[inst->res] != MIR_NONE) {
-        bytes[map.ordinal[inst->res]] = STR_DATA_BYTES;
-        view[map.ordinal[inst->res]] = true;
-      }
-    }
-  }
-  uint32_t *order = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)map.nobjects + 1), norder = 0;
-  for (uint32_t obj = 0; obj < map.nobjects; obj++) {
-    if (map.shareable[obj] && !(view[obj] && map.promotable[obj]) && bytes[obj] != 0) {
-      uint32_t at = norder++;
-      while (at > 0 && bytes[order[at - 1]] < bytes[obj]) {
-        order[at] = order[at - 1];
-        at--;
-      }
-      order[at] = obj;
-    }
-  }
-  uint32_t *cell_bytes = NULL, ncells = 0;
-  bool *cell_promotable = NULL;
-  uint64_t *cell_rows = NULL;
-  for (uint32_t at = 0; at < norder; at++) {
-    const uint32_t obj = order[at];
-    uint32_t chosen = UINT32_MAX;
-    for (uint32_t cell = 0; cell < ncells && chosen == UINT32_MAX; cell++) {
-      const uint64_t *row = cell_rows + (size_t)cell * map.words;
-      if ((row[obj / 64] >> (obj % 64) & 1) == 0 && cell_promotable[cell] == map.promotable[obj] &&
-          (cell_bytes[cell] == bytes[obj] || (held != NULL && held[map.value[obj]]))) {
-        chosen = cell;
-      }
-    }
-    if (chosen == UINT32_MAX) {
-      cell_bytes = ms_realloc(cell_bytes, (ncells + 1) * sizeof(uint32_t));
-      cell_promotable = ms_realloc(cell_promotable, (ncells + 1) * sizeof(bool));
-      cell_rows = ms_realloc(cell_rows, ((size_t)ncells + 1) * map.words * sizeof(uint64_t));
-      __builtin_memset(cell_rows + (size_t)ncells * map.words, 0, map.words * sizeof(uint64_t));
-      cell_bytes[ncells] = 0;
-      cell_promotable[ncells] = map.promotable[obj];
-      chosen = ncells++;
-    }
-    const uint64_t *conflict = map.conflict + (size_t)obj * map.words;
-    for (uint32_t w = 0; w < map.words; w++) cell_rows[(size_t)chosen * map.words + w] |= conflict[w];
-    if (bytes[obj] > cell_bytes[chosen]) cell_bytes[chosen] = bytes[obj];
-    pool[map.value[obj]] = chosen;
-  }
-  uint32_t *sizes = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)ncells + 1);
-  for (uint32_t c = 0; c < ncells; c++) sizes[c] = cell_bytes[c];
-  ms_free(cell_bytes);
-  ms_free(cell_promotable);
-  ms_free(cell_rows);
-  if (cx->poison_slots && map.ndeaths != 0) {
-    EmitPoison *fills = MS_ARENA_NEW_ARRAY(arena, EmitPoison, (size_t)map.ndeaths + 1);
-    uint32_t nfills = 0;
-    for (uint32_t at = 0; at < map.ndeaths; at++) {
-      const uint32_t obj = map.deaths[at].object, cell = pool[map.value[obj]];
-      const MirInst *at_inst = &func->blocks.ptr[map.deaths[at].block].insts.ptr[map.deaths[at].index];
-      const bool replaced = at_inst->res != MIR_NONE && pool[at_inst->res] == cell;
-      if (map.shareable[obj] && cell != UINT32_MAX && bytes[obj] != 0 && !replaced) {
-        fills[nfills++] = (EmitPoison){map.deaths[at].block, map.deaths[at].index, cell, bytes[obj]};
-      }
-    }
-    for (uint32_t i = 1; i < nfills; i++) {
-      const EmitPoison key = fills[i];
-      uint32_t j = i;
-      while (j > 0 && (fills[j - 1].block > key.block || (fills[j - 1].block == key.block && fills[j - 1].index > key.index))) {
-        fills[j] = fills[j - 1];
-        j--;
-      }
-      fills[j] = key;
-    }
-    cx->poison = fills;
-    cx->npoison = nfills;
   }
   cx->cell_bytes = sizes;
   cx->ncells = ncells;
@@ -525,7 +434,6 @@ void emit_frame_slots(EmitCx *cx) {
     if (emit_wide_is_ret_cell(cx, cell)) ms_strbuild_printf(cx->out, "  %%cell%u = getelementptr i8, ptr %%sret, i64 0\n", cell);
     else ms_strbuild_printf(cx->out, "  %%cell%u = alloca [%u x i8], align 8\n", cell, cx->cell_bytes[cell]);
   }
-  emit_wide_alias_cells(cx);
   if (result_area != 0) ms_strbuild_printf(cx->out, "  %%R = alloca [%u x i8], align 8\n", result_area);
   for (uint32_t arg = 0; arg < SHARED_ARGS; arg++) {
     if (shared_x[arg] != 0) ms_strbuild_printf(cx->out, "  %%X0_0_%u = alloca [%u x i8], align 8\n", arg, shared_x[arg]);

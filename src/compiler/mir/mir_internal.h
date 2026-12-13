@@ -19,21 +19,6 @@ static inline void mir_put_le64(uint8_t *dst, uint64_t value) {
   for (uint32_t index = 0; index < 8; index++) dst[index] = (uint8_t)(value >> (8 * index));
 }
 
-/* ---- persistent dense map (mir_persist.c) ---- */
-
-typedef struct PMapNode PMapNode;
-typedef struct PosMap {
-  const PMapNode *root;
-  uint32_t height, len;
-} PosMap;
-
-bool posmap_get(const PosMap *map, uint32_t key, uint64_t *out);
-void posmap_insert(MsArena *arena, PosMap *map, uint32_t key, uint64_t value);
-bool posmap_remove(MsArena *arena, PosMap *map, uint32_t key);
-uint64_t *posmap_values(MsArena *arena, const PosMap *map);
-uint32_t posmap_values_into(const PosMap *map, uint64_t *out);
-bool posmap_same_values(const PosMap *x, const PosMap *y);
-
 bool mir_func_is_raw(const MirFunc *func, bool *closes);
 
 /* ---- shared sorting key (mir_module.c) ---- */

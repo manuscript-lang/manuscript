@@ -1,6 +1,6 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mir compiler/mir SOURCES mir_cells.c mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
+ms_library(ms_mir compiler/mir SOURCES mir_verify.c mir_verify_types.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
 ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
 ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
 ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c LINK ms_base)
@@ -23,8 +23,8 @@ add_custom_command(
 ms_library(ms_project compiler/project SOURCES lint_config.c load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
-ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_vec.c emit_values.c emit_call.c emit_passes.c emit_wide.c emit_debug.c LINK ms_mirdata ms_mir ms_llvm ms_base)
-ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_vec.c cl_call.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c emit_debug.c LINK ms_mirdata ms_mir ms_llvm ms_base)
+ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_func.c cl_ops.c cl_call.c LINK ms_mirdata ms_mir ms_base)
 ms_library(ms_link compiler/link SOURCES link.c link_hosts.c LINK ms_base)
 
 # Shims linked by the experimental self-hosted compiler (tools/ms1).
