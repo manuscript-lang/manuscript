@@ -406,10 +406,7 @@ export fn cidr_text_u64(v6 Bool, prefix UInt8, hi, lo UInt64) String {
 	return f"{ip_text(ip_unpack_u64(v6, hi, lo))}/{prefix}"
 }
 
-export fn cidr_contains_u64(
-	c_v6 Bool, prefix UInt8, c_hi, c_lo UInt64, a_v6 Bool, a_hi, a_lo UInt64
-) Bool {
-	if c_v6 != a_v6 { return false }
+export fn cidr_contains_u64(prefix UInt8, c_hi, c_lo, a_hi, a_lo UInt64) Bool {
 	if prefix == 0 { return true }
 
 	p := prefix.to_int()

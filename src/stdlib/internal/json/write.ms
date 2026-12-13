@@ -18,7 +18,7 @@ import (
 	w_separate, w_undo from "@std/internal/json/doc.ms",
 	STRING_MAX_LENGTH from "@std/internal/json/ffi.ms",
 	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
-	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP, SH_OBJECT,
+	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP,
 	SH_OPTIONAL, SH_RECORD, SH_SET, SH_STRING, SH_UINT, sh_active_case, sh_at, sh_cptr,
 	sh_flag, sh_i64, sh_map_live, sh_map_view, sh_member, sh_opt_cptr, sh_read_f32,
 	sh_read_f64, sh_read_i64, sh_read_u64, sh_read_u8, sh_resolve, sh_root, sh_shape,
@@ -403,10 +403,6 @@ fn open_alternative(var e &Encoder, value ConstPtr[Void]) Step {
 	return push_frame(e, f)
 }
 
-fn write_object(var e &Encoder, value ConstPtr[Void]) Step {
-	return no_form(e.w)
-}
-
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 	if kind == SH_OPTIONAL { return step_optional(e, value) }
@@ -417,8 +413,6 @@ fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 		w_number_text(e.w, msstd_sh_text_at(e.table, e.cur_shape, value))
 		return Step.Written
 	}
-
-	if kind == SH_OBJECT { return write_object(e, value) }
 
 	return no_form(e.w)
 }

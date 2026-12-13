@@ -90,9 +90,8 @@ fn Cidr.to_json() JsonValue {
 // and a range written in `::ffff:` form (which keeps its IPv6 spelling) contains no
 // IPv4 address.
 fn Cidr.contains(address &IpAddress) Bool {
-	return cidr_contains_u64(
-		self.v6, self.prefix, self.hi, self.lo, address.v6, address.hi, address.lo
-	)
+	if self.v6 != address.v6 { return false }
+	return cidr_contains_u64(self.prefix, self.hi, self.lo, address.hi, address.lo)
 }
 
 // DNS record data returned by a typed lookup.
