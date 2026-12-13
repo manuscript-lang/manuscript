@@ -3,6 +3,7 @@ import (
 	Headers, Part, parse_headers from "@std/net/mime.ms",
 
 	skip_blanks from "@std/internal/http/headers.ms",
+	ByteCursor from "@std/internal/text/cursor.ms",
 )
 
 // Where the blank line ends a header block in `inner` (just after the CRLF that opens
@@ -28,63 +29,53 @@ fn find_part_data_start(section &Bytes) UInt? {
 	return padding + 2 + blank + 4
 }
 
-// A cursor over the characters of a Content-Disposition value.
-type ParamScan {
-	cs List[String]
-	at UInt
-}
+// Advances `cur` up to (not including) the first `stop` or `other`, or the end,
+// returning the starting byte offset.
+fn read_param_until(var cur &ByteCursor, stop, other UInt8) UInt {
+	start := cur.at
+	n := cur.raw.length()
 
-// The character at the cursor, or "" at the end.
-fn ParamScan.peek() String {
-	if self.at < self.cs.length() { return self.cs[self.at].clone() }
-	return ""
-}
+	while cur.at < n {
+		b := cur.raw.get(cur.at)
+		if b == stop or b == other { break }
 
-fn var ParamScan.skip_blanks() Void {
-	while self.peek() == " " or self.peek() == "\t" {
-		self.at += 1
-	}
-}
-
-// Reads up to (not including) the first `stop` or `other`, or the end.
-fn var ParamScan.read_until(stop, other &String) String {
-	var text = ""
-
-	while self.at < self.cs.length() and self.peek() != stop and self.peek() != other {
-		text += self.cs[self.at]
-		self.at += 1
+		cur.at += 1
 	}
 
-	return text
-}
-
-// Reads an unquoted value, trimmed.
-fn var ParamScan.read_bare() String {
-	return self.read_until(";", ";").trim().clone()
+	return start
 }
 
 // Reads a quoted value after its opening quote, ending at the first quote followed by
 // optional blanks and `;` or the end, and moves past that closing quote.
-fn var ParamScan.read_quoted() String {
-	self.at += 1
+fn read_param_quoted(text &String, var cur &ByteCursor) String {
+	cur.at += 1
 
-	var value = ""
-	count := self.cs.length()
+	start := cur.at
+	n := cur.raw.length()
 
-	while self.at < count {
-		var end UInt = self.at + 1
-		while end < count and (self.cs[end] == " " or self.cs[end] == "\t") { end += 1 }
+	while cur.at < n {
+		if cur.raw.get(cur.at) != b'"' {
+			cur.at += 1
+			continue
+		}
 
-		if self.cs[self.at] == "\"" and (end >= count or self.cs[end] == ";") {
-			self.at = end
+		end := skip_blanks(cur.raw, cur.at + 1, n)
+
+		if end >= n or cur.raw.get(end) == b';' {
+			value := text.slice(start, cur.at)
+			cur.at = end
 			return value
 		}
 
-		value += self.cs[self.at]
-		self.at += 1
+		cur.at += 1
 	}
 
-	return value
+	return text.slice(start, cur.at)
+}
+
+fn read_param_bare(text &String, var cur &ByteCursor) String {
+	start := cur.skip_until_byte(b';')
+	return text.view(start, cur.at).trim().clone()
 }
 
 // The parameters of a part's Content-Disposition, read as browsers write them (the HTML
@@ -94,21 +85,26 @@ fn var ParamScan.read_quoted() String {
 // inside a value precedes a `;`. Names are lower-cased and the first of a repeated name
 // wins.
 fn disposition_params(text &String) Map[String, String] {
-	var scan = ParamScan(cs: text.chars().clone(), at: 0)
+	raw := text.view_bytes()
+	var cur = ByteCursor(raw: raw)
 	var params = Map[String, String]()
-	void scan.read_until(";", ";")
+	void cur.skip_until_byte(b';')
 
-	while scan.at < scan.cs.length() {
-		scan.at += 1
+	while not cur.done() {
+		cur.at += 1
 
-		name := scan.read_until("=", ";")
-		if scan.peek() != "=" { continue }
+		name_start := read_param_until(cur, b'=', b';')
+		name_end := cur.at
+		if not cur.eat(b'=') { continue }
 
-		scan.at += 1
-		scan.skip_blanks()
+		cur.skip_blanks()
 
-		value := if scan.peek() == "\"" { scan.read_quoted() } else { scan.read_bare() }
-		key := name.trim().lower()
+		value := if cur.peek() == b'"' {
+			read_param_quoted(text, cur)
+		} else {
+			read_param_bare(text, cur)
+		}
+		key := text.view(name_start, name_end).trim().lower()
 		if not key.is_empty() and params.get(key) == null {
 			params.add(key, value)
 		}
