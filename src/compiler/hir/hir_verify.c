@@ -160,7 +160,7 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
         static const char *const rv_names[] = {
             "use", "const_int", "const_bool", "const_void", "const_text", "ref",
             "unary", "binary", "convert", "addr_of", "make_list", "make_map",
-            "make_text", "make_closure", "probe", "tag"};
+            "make_text", "make_closure", "probe", "tag", "len"};
         const char *rn = st->rvalue.kind < (sizeof rv_names / sizeof rv_names[0]) ? rv_names[st->rvalue.kind] : "rv";
         print_place(fn, st->dst, out);
         ms_strbuild_printf(out, " = %s(", rn);

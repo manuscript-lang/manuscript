@@ -142,6 +142,16 @@ static void kill_place_tree(const HirFunc *fn, HirPlaceId dst, uint64_t *live_pl
   }
 }
 
+static bool place_can_implicit_move(const HirFunc *fn, HirPlace p) {
+  const uint8_t flags = fn->locals.ptr[p.root].flags;
+  if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0) return false;
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_CASE || pk == HP_DEREF) return false;
+  }
+  return true;
+}
+
 static void mark_op_if_dead(const MsCheckProgram *prog, const HirFunc *fn, HirOperand *op, const uint64_t *live_places,
                             uint32_t nplaces, HirOwnStats *stats) {
   if (op->place == HIR_NO_PLACE || op->place >= nplaces) return;
@@ -155,6 +165,7 @@ static void mark_op_if_dead(const MsCheckProgram *prog, const HirFunc *fn, HirOp
     if (stats != NULL) stats->moves_marked++;
     return;
   }
+  if (!place_can_implicit_move(fn, p)) return;
   if (!any_overlapping_live(fn, op->place, live_places, nplaces)) {
     op->mode = HIR_MOVE;
     if (stats != NULL) stats->moves_marked++;
@@ -264,6 +275,7 @@ static void collect_borrow_sites(const MsCheckProgram *prog, const HirFunc *fn, 
             .holder = holder, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si,
             .is_var = s.rvalue.flag, .pos = s.pos, .ast = s.ast});
       } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < nplaces && s.rvalue.a.mode != HIR_MOVE &&
+                 place_can_implicit_move(fn, fn->places.ptr[s.rvalue.a.place]) &&
                  fn->places.ptr[s.dst].proj_len == 0 && ty_needs_drop(prog, fn->places.ptr[s.rvalue.a.place].ty) &&
                  (fn->locals.ptr[fn->places.ptr[s.dst].root].flags & HIR_LF_TEMP) == 0) {
         active_borrow_list_push(sites, (ActiveBorrow){

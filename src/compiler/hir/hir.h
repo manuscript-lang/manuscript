@@ -28,7 +28,8 @@ enum {
   HIR_LF_HOLD  = 1u << 3,
   HIR_LF_TEMP  = 1u << 4,
   HIR_LF_FLAG  = 1u << 5,
-  HIR_LF_SELF  = 1u << 6
+  HIR_LF_SELF  = 1u << 6,
+  HIR_LF_INT   = 1u << 7
 };
 
 typedef struct HirLocalInfo {
@@ -86,7 +87,8 @@ typedef enum HirRvalueKind {
   HRV_MAKE_TEXT,   /* interpolated text (args = interpolated expressions) */
   HRV_MAKE_CLOSURE,/* lambda closure (func = child HirFunc index) */
   HRV_PROBE,       /* map/optional probe expression */
-  HRV_TAG          /* discriminant / presence check of operand */
+  HRV_TAG,         /* discriminant / presence check of operand */
+  HRV_LEN          /* list/bytes element count (MIR_INT) */
 } HirRvalueKind;
 
 typedef struct HirRvalue {
