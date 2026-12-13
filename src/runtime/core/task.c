@@ -83,11 +83,11 @@ void ms_sched_stop_remote(uint8_t signal) {
   atomic_store(&sched->stop_request, signal);
   MsTaskHdr *const running = atomic_load(&sched->published_hdr);
   if (running != NULL) tsk_raise_cancel(running, signal);
-  MsMail *const mail = ms_alloc_zeroed(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   mail->kind = MS_MAIL_STOP;
   mail->from = MS_NO_ISOLATE;
   mail->a = signal;
-  if (!ms_isolate_post(sched->isolate, mail)) ms_free(mail);
+  if (!ms_isolate_post(sched->isolate, mail)) ms_mail_free(mail);
 }
 
 void ms_sched_stop(uint8_t signal) { atomic_store_explicit(&ms_sched()->stop_request, signal, memory_order_relaxed); }

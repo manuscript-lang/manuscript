@@ -9,7 +9,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	is_valid from "@std/data/utf8.ms",
-	WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
+	ReadStream, WriteStream from "@std/io/io.ms",
+	WebSocket, WebSocketKind, WebSocketMessage from "@std/net/websocket.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
 	ms_serve_int_to_ptr, msstd_net_connection_is_closed,
@@ -443,4 +444,49 @@ export fn ws_session_receive(
 
 	rguard := ReadGuard(shared: sh, active: true)
 	return receive_loop(native, decoder)
+}
+
+type WebSocketSource {
+	native NativeWebSocket
+	decoder WsDecoder
+}
+
+fn var WebSocketSource.next() WebSocketMessage?! {
+	return ws_session_receive(self.native, self.decoder)
+}
+
+fn move WebSocketSource.close() Void! {
+	return self.native.close()
+}
+
+type WebSocketSink {
+	native NativeWebSocket
+}
+
+fn var WebSocketSink.write(value WebSocketMessage) Void! {
+	return match value.kind {
+		Text => ws_session_send(self.native, value.data, true)
+		Binary => ws_session_send(self.native, value.data, false)
+		Ping => ws_session_ping(self.native, value.data)
+	}
+}
+
+fn var WebSocketSink.flush() Void! {
+	return ok()
+}
+
+fn move WebSocketSink.close() Void! {
+	return self.native.close()
+}
+
+// Wraps a native WebSocket into a `WebSocket`.
+export fn web_socket_from(native NativeWebSocket) WebSocket {
+	subprotocol := ws_session_subprotocol(native)
+	decoder := ws_decoder_new(native)
+	other := ws_session_share(native)
+	return WebSocket(
+		input: ReadStream[WebSocketMessage](WebSocketSource(native, decoder)),
+		output: WriteStream[WebSocketMessage](WebSocketSink(other)),
+		subprotocol: subprotocol
+	)
 }

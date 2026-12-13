@@ -191,7 +191,7 @@ static void take_mail(MsMail *m) {
   TakeReq *r = ms_alloc(sizeof *r);
   r->from = m->p;
   r->to = (ServeIdle *)(uintptr_t)(const void *)m->q;
-  ms_free(m);
+  ms_mail_free(m);
   if (ms_task_spawn(take_entry, r, MS_SPAWN_DETACHED, 0) == 0) {
     atomic_store(&r->from->taking, false);
     idle_release(r->from);
@@ -225,7 +225,7 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
     atomic_store(&h->taking, true);
     atomic_fetch_add(&h->refs, 1);
     atomic_fetch_add(&peer->refs, 1);
-    MsMail *m = ms_alloc_zeroed(sizeof *m);
+    MsMail *m = ms_mail_alloc();
     m->kind = MS_MAIL_IDLE;
     m->from = MS_NO_ISOLATE;
     m->p = h;
@@ -234,7 +234,7 @@ static bool steal_hook(MsWatchLook look, uint64_t resting) {
       asked = asked || atomic_load(&h->found_last);
       continue;
     }
-    ms_free(m);
+    ms_mail_free(m);
     atomic_store(&h->taking, false);
     idle_release(h);
     idle_release(peer);

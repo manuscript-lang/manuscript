@@ -34,7 +34,7 @@ export fn trim_end_slashes(text &String) String {
 
 	data := text.view_bytes()
 	var end = data.length()
-	while end > 0 and data[end - 1].to_int() == 47 { end -= 1 }
+	while end > 0 and data[end - 1] == b'/' { end -= 1 }
 	return text_of(data, 0, end)
 }
 
@@ -48,7 +48,7 @@ fn trim_start_slashes(text &String) String {
 	data := text.view_bytes()
 	var start UInt = 0
 	count := data.length()
-	while start < count and data[start].to_int() == 47 { start += 1 }
+	while start < count and data[start] == b'/' { start += 1 }
 	return text_of(data, start, count)
 }
 
@@ -66,16 +66,16 @@ fn unc_root(text &String) String {
 	var start UInt = 2
 
 	// A third leading separator makes the text a rooted path, not a UNC server.
-	if start < count and data[start].to_int() == 47 { return "" }
+	if start < count and data[start] == b'/' { return "" }
 
-	server_end := data.index_of_byte(47, start) or count
+	server_end := data.index_of_byte(b'/', start) or count
 	if server_end == count { return "" }
 
 	var share_start = server_end + 1
-	while share_start < count and data[share_start].to_int() == 47 { share_start += 1 }
+	while share_start < count and data[share_start] == b'/' { share_start += 1 }
 	if share_start >= count { return "" }
 
-	share_end := data.index_of_byte(47, share_start) or count
+	share_end := data.index_of_byte(b'/', share_start) or count
 	if share_end == count { return text.clone() }
 
 	return text_of(data, 0, share_end + 1)
@@ -99,8 +99,8 @@ type Span {
 // True when the segment is `..`.
 fn Span.is_parent(data &Bytes) Bool {
 	return (
-		self.end - self.start == 2 and data[self.start].to_int() == 46
-		and data[self.start + 1].to_int() == 46
+		self.end - self.start == 2 and data[self.start] == b'.'
+		and data[self.start + 1] == b'.'
 	)
 }
 
@@ -255,9 +255,9 @@ export fn root_of(windows Bool, text &String) String {
 fn is_special_segment(data &Bytes, start, end UInt) Bool {
 	size := end - start
 	if size == 0 { return true }
-	if size == 1 { return data[start].to_int() == 46 }
+	if size == 1 { return data[start] == b'.' }
 
-	return size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46
+	return size == 2 and data[start] == b'.' and data[start + 1] == b'.'
 }
 
 // A POSIX path that normalizing would leave unchanged: no empty, `.` or `..` segment
@@ -266,13 +266,13 @@ fn is_special_segment(data &Bytes, start, end UInt) Bool {
 fn is_clean(data &Bytes) Bool {
 	count := data.length()
 	if count == 1 {
-		return data[0].to_int() == 47
+		return data[0] == b'/'
 	}
 
-	var start UInt = if data[0].to_int() == 47 { 1 } else { 0 }
+	var start UInt = if data[0] == b'/' { 1 } else { 0 }
 
 	while start <= count {
-		end := data.index_of_byte(47, start) or count
+		end := data.index_of_byte(b'/', start) or count
 		if is_special_segment(data, start, end) { return false }
 
 		start = end + 1
@@ -288,12 +288,10 @@ fn push_segment(
 	var stack &List[Span], data &Bytes, start, end UInt, root_ends_slash Bool
 ) Void {
 	size := end - start
-	dot := size == 1 and data[start].to_int() == 46
+	dot := size == 1 and data[start] == b'.'
 	if size == 0 or dot { return }
 
-	parent := (
-		size == 2 and data[start].to_int() == 46 and data[start + 1].to_int() == 46
-	)
+	parent := (size == 2 and data[start] == b'.' and data[start + 1] == b'.')
 
 	if not parent {
 		stack.append(Span(start: start, end: end))
@@ -316,7 +314,7 @@ fn segment_stack(data &Bytes, root_bytes UInt, root_ends_slash Bool) List[Span] 
 	var start = root_bytes
 
 	while start <= count {
-		end := data.index_of_byte(47, start) or count
+		end := data.index_of_byte(b'/', start) or count
 		push_segment(stack, data, start, end, root_ends_slash)
 		start = end + 1
 	}
@@ -649,8 +647,8 @@ fn shared_prefix(windows Bool, base_rest, target_rest &String) SharedPrefix {
 	var target_at UInt = 0
 
 	while base_at < base_count and target_at < target_count {
-		base_end := base_data.index_of_byte(47, base_at) or base_count
-		target_end := target_data.index_of_byte(47, target_at) or target_count
+		base_end := base_data.index_of_byte(b'/', base_at) or base_count
+		target_end := target_data.index_of_byte(b'/', target_at) or target_count
 		if not same_text(
 			windows, base_rest.view(base_at, base_end),
 			target_rest.view(target_at, target_end)
@@ -674,7 +672,7 @@ fn component_count(rest &String, from UInt) UInt {
 
 	while scan < count {
 		climbs += 1
-		scan = (data.index_of_byte(47, scan) or count) + 1
+		scan = (data.index_of_byte(b'/', scan) or count) + 1
 	}
 
 	return climbs
@@ -723,7 +721,7 @@ export fn relative_in(windows Bool, base_arg, target_arg &String) String! {
 // The end of `data` after dropping slashes that trail the first `end` bytes.
 export fn trim_slash_end(data &Bytes, end UInt) UInt {
 	var at = end
-	while at > 0 and data[at - 1].to_int() == 47 { at -= 1 }
+	while at > 0 and data[at - 1] == b'/' { at -= 1 }
 	return at
 }
 

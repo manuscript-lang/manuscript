@@ -59,9 +59,9 @@ void promise_request_cancel(MsPromise id) {
       }
       return;
     }
-    MsMail *const mail = ms_alloc(sizeof *mail);
+    MsMail *const mail = ms_mail_alloc();
     *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_CANCEL, .b = cold->runner_task};
-    if (!ms_isolate_post(cold->runner, mail)) ms_free(mail);
+    if (!ms_isolate_post(cold->runner, mail)) ms_mail_free(mail);
     return;
   }
   if (cold->closure != NULL && cold->task != 0) ms_task_cancel(cold->task);
@@ -307,10 +307,10 @@ static bool prem_ask_owner(PremAsk *ask) {
   const uint32_t owner = (uint32_t)((uint64_t)ask->id >> ISOLATE_SHIFT);
   ask->token = ms_token_new(MS_TOKEN_REMOTE);
   if (ask->token == 0) return false;
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_ASK, .b = (uint64_t)ask->id, .p = ask};
   if (!ms_isolate_post(owner, mail)) {
-    ms_free(mail);
+    ms_mail_free(mail);
     ms_token_free(ask->token);
     return false;
   }
@@ -381,10 +381,10 @@ void ms_remote_on_cancel(MsPromise id, int64_t cancel) {
 bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, answer_run, NULL, 0, 0) != 0; }
 
 bool ms_remote_watch_post(MsPromise id, uint64_t token) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_WATCH, .b = (uint64_t)id, .c = token};
   if (!ms_isolate_post((uint32_t)((uint64_t)id >> ISOLATE_SHIFT), mail)) {
-    ms_free(mail);
+    ms_mail_free(mail);
     return false;
   }
   return true;
@@ -444,7 +444,7 @@ static void prem_serve_entry(void *argument) {
 
 void ms_remote_serve(MsMail *mail) {
   PremAsk *const ask = mail->p;
-  ms_free(mail);
+  ms_mail_free(mail);
   if (prem_can_inline_ask(ask)) {
     const uint64_t token = ask->token;
     ask->run(ask);
@@ -456,5 +456,5 @@ void ms_remote_serve(MsMail *mail) {
 
 void ms_remote_watch(MsMail *mail) {
   ms_promise_watch((MsPromise)mail->b, mail->c);
-  ms_free(mail);
+  ms_mail_free(mail);
 }

@@ -341,15 +341,15 @@ static CanSwitch *can_find(int64_t id) {
 }
 
 static void can_post_switch(uint32_t target, uint64_t sub, int64_t id, MsPromise promise) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_SWITCH | sub << 8, .b = (uint64_t)id, .c = (uint64_t)promise};
-  if (!ms_isolate_post(target, mail)) ms_free(mail);
+  if (!ms_isolate_post(target, mail)) ms_mail_free(mail);
 }
 
 static void can_post_cancel(MsPromise promise) {
-  MsMail *const mail = ms_alloc(sizeof *mail);
+  MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)promise};
-  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_free(mail);
+  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_mail_free(mail);
 }
 
 int64_t ms_cancel_new(void) {
@@ -527,7 +527,7 @@ void ms_cancel_serve(MsMail *mail) {
     case SWITCH_FREE: can_release(id); break;
     default: break;
   }
-  ms_free(mail);
+  ms_mail_free(mail);
 }
 
 void ms_cancel_teardown(void) {
