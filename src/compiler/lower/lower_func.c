@@ -144,6 +144,16 @@ static bool native_returns_element(const PlaceReturns *c, const MsCall *call, co
   return !call_source_check(c, call, v, true) && call_source_check(c, call, v, false);
 }
 
+/* A parameter taken by value could be the very value the callee returns, so it ends the borrow. A plain scalar (an
+ * index, a count) owns nothing a result could borrow, so `self.items.get(index)` still returns a borrow. */
+static bool takes_owned_param(const MsTyTable *types, MsTy at_call, const MsFunc *callee) {
+  if (at_call == MS_TY_NONE || ms_ty_kind(types, at_call) != MS_TY_FUNCTION || ms_ty_param_count(types, at_call) != callee->params.len) return true;
+  for (uint32_t i = 0; i < callee->params.len; i++) {
+    if (callee->params.ptr[i]->moving && !ms_ty_is_plain_scalar(types, ms_ty_params(types, at_call)[i].ty)) return true;
+  }
+  return false;
+}
+
 static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
   const MsCall *call = ms_facts_call(c->facts, value->id);
   if (call == NULL) return false;
@@ -163,8 +173,8 @@ static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
   }
   if (callee == NULL || !ms_own_result_is_borrowed(c->cx->program, call->callee.decl.module, call->callee.decl.node) ||
       (call->callee.kind == MS_REF_METHOD && ms_method_of_func(callee)->consuming)) return false;
-  for (uint32_t i = 0; i < callee->params.len; i++) if (callee->params.ptr[i]->moving) return false;
   const MsTy sig = ms_facts_type(&c->cx->program->modules.ptr[call->callee.decl.module].facts, call->callee.decl.node);
+  if (takes_owned_param(types, call->callee_ty, callee)) return false;
   const MsTy res = sig != MS_TY_NONE && ms_ty_kind(types, sig) == MS_TY_FUNCTION ? ms_ty_result(types, sig) : MS_TY_NONE;
   return !call_source_check(c, call, value, true) && returns_places(c->cx, call->callee.decl.module, callee, res, c->depth + 1, c->boxed);
 }
