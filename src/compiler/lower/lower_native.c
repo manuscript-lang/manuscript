@@ -151,7 +151,6 @@ int fn_inline_scalar_name(LowerFn *fn, MsSpan name, const MirValue *args, uint32
       {"msrt_bits_wrapping_multiply", SK_BIT, MOP_IMul, 2},
       {"msrt_bytes_is_empty", SK_LEN, MOP_Leaf, 1},
       {"msrt_bytes_length", SK_LEN, MOP_Leaf, 0},
-      {"msrt_bytesbuilder_length", SK_LEN, MOP_Leaf, 0},
       {"msrt_list_is_empty", SK_LEN, MOP_Leaf, 1},
       {"msrt_list_length", SK_LEN, MOP_Leaf, 0},
       {"msrt_string_is_empty", SK_LEN, MOP_StrBytes, 1},

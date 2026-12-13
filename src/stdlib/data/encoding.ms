@@ -1,7 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_builder_with_capacity from "@std/internal/abi/runtime.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	ASCII85_VALUES, BASE32_HEX_SYMBOLS, BASE32_HEX_VALUES, BASE32_SYMBOLS,
 	BASE32_VALUES, BASE64_SYMBOLS, BASE64_URL_SYMBOLS, BASE64_URL_VALUES, BASE64_VALUES,
@@ -19,12 +18,18 @@ for malformed input. Where a decoder takes `max_bytes`, output above the limit r
 untrusted. `@std/data/encoding_stream.ms` has the streaming forms.
 */
 
+fn builder_with_capacity(capacity UInt) BytesBuilder {
+	var out = BytesBuilder()
+	out.reserve(capacity)
+	return out
+}
+
 // Encodes unframed ASCII85; complete groups of four zero bytes become `z`. No Adobe
 // `<~`/`~>` delimiters are added. Example: `ascii85_encode("hello".to_bytes())` is
 // `"BOu!rDZ"`.
 export fn ascii85_encode(data &Bytes) String {
 	size := data.length()
-	var out = msrt_bytes_builder_with_capacity((size + 3) / 4 * 5)
+	var out = builder_with_capacity((size + 3) / 4 * 5)
 	var at UInt = 0
 
 	while at + 4 <= size {
@@ -206,7 +211,7 @@ export type Base32Options {
 export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) String {
 	symbols := if options.hex_alphabet { BASE32_HEX_SYMBOLS } else { BASE32_SYMBOLS }
 	size := data.length()
-	var out = msrt_bytes_builder_with_capacity((size + 4) / 5 * 8)
+	var out = builder_with_capacity((size + 4) / 5 * 8)
 	var at UInt = 0
 
 	while at + 5 <= size {
@@ -272,7 +277,7 @@ export fn base32_decode(
 
 	while at + 8 <= count {
 		word := base32_block(values, data, at)?
-		if at == 0 { out = msrt_bytes_builder_with_capacity(decoded) }
+		if at == 0 { out = builder_with_capacity(decoded) }
 		at += 8
 		put_group(out, word >>> 8, 4)
 		out.append(word.to_uint8_wrapping())
@@ -405,7 +410,7 @@ export fn base64_decode(
 	if layout.decoded == 0 { return ok(Bytes([])) }
 
 	table List[Int] := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
-	var out = msrt_bytes_builder_with_capacity(layout.decoded)
+	var out = builder_with_capacity(layout.decoded)
 	base64_blocks(out, table, raw, layout.count)?
 	base64_tail(out, table, raw, layout.count - layout.count % 4, layout.count % 4)?
 	return ok(out.build())
@@ -509,7 +514,7 @@ export fn base64_encode(data &Bytes, url_safe Bool = false, padded Bool = true) 
 	if rem != 0 and padded { out_len += 4 }
 	if rem != 0 and not padded { out_len += rem + 1 }
 
-	var out = msrt_bytes_builder_with_capacity(out_len)
+	var out = builder_with_capacity(out_len)
 	var i UInt = 0
 
 	while i + 3 <= n {
@@ -625,7 +630,7 @@ export fn hex_encode(data &Bytes) String {
 // Encodes text as UTF-16 code units, little-endian unless `little_endian` is false.
 // No byte order mark is written.
 export fn utf16_encode(text &String, little_endian Bool = true) Bytes {
-	var out = msrt_bytes_builder_with_capacity(text.length() * 2)
+	var out = builder_with_capacity(text.length() * 2)
 
 	for scalar in text.scalar_values() {
 		if scalar < 65536 {
@@ -673,7 +678,7 @@ export fn utf16_decode(
 		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
 
 		if not reserved {
-			out = msrt_bytes_builder_with_capacity(
+			out = builder_with_capacity(
 				if unit_count < limit { unit_count } else { limit }
 			)
 			reserved = true
@@ -718,7 +723,7 @@ export fn latin1_encode(text &String) Bytes! {
 }
 
 fn narrow(text &String, maximum Int) Bytes! {
-	var out = msrt_bytes_builder_with_capacity(text.length())
+	var out = builder_with_capacity(text.length())
 
 	for scalar in text.scalar_values() {
 		if scalar > maximum { return error(invalid_data()) }
@@ -733,7 +738,7 @@ fn narrow(text &String, maximum Int) Bytes! {
 export fn latin1_decode(data &Bytes) String {
 	if is_ascii_bytes(data) { return data.decode_utf8() or "" }
 
-	var out = msrt_bytes_builder_with_capacity(data.length())
+	var out = builder_with_capacity(data.length())
 
 	for i in 0..data.length() {
 		b := data.get(i).to_int()

@@ -23,8 +23,9 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   case MOP_Call:
     if (mir_call_fn(inst)) return module->funcs.ptr[inst->imm.a].ret_borrowed;
     if (mir_call_ext(inst)) {
+      const MirTy a0 = mir_value_ty(func, inst->args[0]);
       return module->externs.ptr[inst->imm.a].views && inst->nargs > 0 &&
-             mir_value_ty(func, inst->args[0]) == mir_value_ty(func, inst->res);
+             (a0 == mir_value_ty(func, inst->res) || mir_ty_data(module, a0)->kind == MK_TYPE);
     }
     if (mir_call_method(inst)) {
       return inst->imm.a < module->ifaces.len && inst->imm.b < module->ifaces.ptr[inst->imm.a].nmethods &&
