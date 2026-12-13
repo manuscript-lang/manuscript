@@ -20,12 +20,12 @@ export fn pad(width Int) String {
 
 // The facts about one `- ` entry of a block sequence line.
 type SeqHead {
-	found, fast, compact Bool = false
-	line, item String = ""
-	column Int = 0
+	fast, compact Bool
+	line, item String
+	column Int
 	// Columns of the nested sequence levels opened by consecutive compact `- `
 	// indicators.
-	chain List[UInt] = []
+	chain List[UInt]
 }
 
 // Columns of the nested sequence levels opened by consecutive compact `- ` indicators.
@@ -57,14 +57,14 @@ fn seq_head(line &String, item String, fast, compact Bool, base Int) SeqHead {
 
 	column := col_of(line.scalar_length() - item.scalar_length()) + 1
 	return SeqHead(
-		found: true, fast: fast, compact: compact, column: column,
+		fast: fast, compact: compact, column: column,
 		line: if compact { line.clone() } else { "" }, item: item, chain: chain
 	)
 }
 
-fn fast_seq_head(context &Context, base Int) SeqHead {
+fn fast_seq_head(context &Context, base Int) SeqHead? {
 	line_indent := context.ind[context.index]
-	if line_indent != base or not context.dash[context.index] { return SeqHead() }
+	if line_indent != base or not context.dash[context.index] { return null }
 
 	line := context.lines[context.index]
 	item := blank_trim_start_view(line.view(count_of(line_indent + 1), line.length())).clone()
@@ -72,13 +72,13 @@ fn fast_seq_head(context &Context, base Int) SeqHead {
 	return seq_head(line, item, true, compact, base)
 }
 
-fn slow_seq_head(context &Context, base Int) SeqHead! {
+fn slow_seq_head(context &Context, base Int) SeqHead?! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
-	if line_indent < base { return ok(SeqHead()) }
+	if line_indent < base { return ok(null) }
 
 	trimmed := blank_trim_start_view(line)
-	if line_indent != base or not sequence(trimmed) { return ok(SeqHead()) }
+	if line_indent != base or not sequence(trimmed) { return ok(null) }
 
 	after := trimmed.view(1, trimmed.length())
 	item := blank_trim_start_view(after).clone()
@@ -95,10 +95,10 @@ fn slow_seq_head(context &Context, base Int) SeqHead! {
 	return ok(seq_head(line, item, false, compact, base))
 }
 
-// The next `- ` entry at column `base`, or a head that is not found.
-export fn sequence_head(var context &Context, base Int) SeqHead! {
+// The next `- ` entry at column `base`, or null.
+export fn sequence_head(var context &Context, base Int) SeqHead?! {
 	skip(context)
-	if context.index >= context.lines.length() { return ok(SeqHead()) }
+	if context.index >= context.lines.length() { return ok(null) }
 	if context.simple[context.index] { return ok(fast_seq_head(context, base)) }
 
 	return slow_seq_head(context, base)
@@ -205,17 +205,16 @@ export fn block_lead(context &Context) BlockLead! {
 
 // One `key: value` line of a block mapping split into its key text and value text.
 export type MappingHead {
-	found Bool = false
 	indent Int = 0
 	name, text String = ""
 	column Int = 1
 }
 
-fn fast_mapping_head(context &Context, base Int) MappingHead {
+fn fast_mapping_head(context &Context, base Int) MappingHead? {
 	line_indent := context.ind[context.index]
 	colon_col := context.col[context.index]
 	if line_indent != base or context.dash[context.index] or colon_col < 0 {
-		return MappingHead()
+		return null
 	}
 
 	colon := count_of(colon_col)
@@ -223,30 +222,30 @@ fn fast_mapping_head(context &Context, base Int) MappingHead {
 	text := blank_trim_start_view(raw.view(colon + 1, raw.length())).clone()
 	column := col_of(raw.length() - text.length()) + 1
 	return MappingHead(
-		found: true, indent: line_indent, text: text, column: column,
+		indent: line_indent, text: text, column: column,
 		name: blank_trim_view(raw.view(count_of(line_indent), colon)).clone()
 	)
 }
 
-fn slow_mapping_head(context &Context, base Int) MappingHead! {
+fn slow_mapping_head(context &Context, base Int) MappingHead?! {
 	line := uncomment(context.lines[context.index])
 	line_indent := indentation(context, line)?
 	content := blank_trim_start_view(line)
-	if line_indent != base or sequence(content) { return ok(MappingHead()) }
+	if line_indent != base or sequence(content) { return ok(null) }
 
 	colon := boundary(content, colon: true)
-	if colon == null { return ok(MappingHead()) }
+	if colon == null { return ok(null) }
 
 	text := blank_trim_start_view(content.view(colon + 1, content.length())).clone()
 	column := col_of(line.scalar_length() - text.scalar_length()) + 1
 	return ok(MappingHead(
-		found: true, indent: line_indent, text: text, column: column,
+		indent: line_indent, text: text, column: column,
 		name: blank_trim_view(content.view(0, colon)).clone()
 	))
 }
 
 // The `key: value` line at `context.index` when it is at column `base`.
-export fn mapping_head(context &Context, base Int) MappingHead! {
+export fn mapping_head(context &Context, base Int) MappingHead?! {
 	if context.simple[context.index] { return ok(fast_mapping_head(context, base)) }
 	return slow_mapping_head(context, base)
 }
@@ -371,17 +370,17 @@ export fn key_head(context &Context, head &MappingHead) KeyHead! {
 
 // The text of a `? key` or `: value` line after its indicator, and where it starts.
 export type ExplicitPart {
-	found, collection Bool = false
-	text String = ""
-	column Int = 0
+	text String
+	column Int
+	collection Bool = false
 }
 
 // The key text of an explicit `? key` line at `context.index`, not found for a line
 // that starts with `:`.
-export fn explicit_key_part(context &Context) ExplicitPart! {
+export fn explicit_key_part(context &Context) ExplicitPart?! {
 	start := context.lines[context.index]
 	lead := blank_trim_start_view(start)
-	if lead.scalar_at(0, default: 0) != 63 { return ok(ExplicitPart()) }
+	if lead.scalar_at(0, default: 0) != 63 { return ok(null) }
 
 	rest := blank_trim_start(lead.slice(1, lead.length()))
 	column := col_of(start.scalar_length() - rest.scalar_length()) + 1
@@ -390,22 +389,21 @@ export fn explicit_key_part(context &Context) ExplicitPart! {
 		return error(collection_key(source_line(context, context.index)))
 	}
 
-	return ok(ExplicitPart(found: true, text: text, column: column))
+	return ok(ExplicitPart(text: text, column: column))
 }
 
 // The value text of an explicit `: value` line at column `base`, with whether a
 // collection starts on the indicator's line, as in `: - one`.
-export fn explicit_value_part(context &Context, base Int) ExplicitPart {
-	if context.index >= context.lines.length() { return ExplicitPart() }
+export fn explicit_value_part(context &Context, base Int) ExplicitPart? {
+	if context.index >= context.lines.length() { return null }
 
 	row := context.lines[context.index]
 	lead := blank_trim_start_view(row)
-	if indent(row) != base or not indicator(lead, 58) { return ExplicitPart() }
+	if indent(row) != base or not indicator(lead, 58) { return null }
 
 	rest := blank_trim_start(lead.slice(1, lead.length()))
 	text := uncomment(rest)
 	return ExplicitPart(
-		found: true,
 		column: col_of(row.scalar_length() - rest.scalar_length()) + 1,
 		collection: sequence(text) or (
 			text != "" and boundary(text, colon: true) != null

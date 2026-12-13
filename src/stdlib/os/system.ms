@@ -12,7 +12,7 @@ import (
 	msstd_system_info, msstd_system_is_big_endian, msstd_system_machine,
 	msstd_system_metrics, msstd_system_network_interfaces, msstd_system_os,
 	msstd_system_os_release, msstd_system_os_version,
-	system_constants from "@std/internal/process/system.ms",
+	system_constants from "@std/internal/process/process.ms",
 )
 
 // The operating system family the program was built for. A host outside the three named

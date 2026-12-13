@@ -21,8 +21,7 @@ import (
 	serve_drain_peer, status_to_error, swap_dec, swap_staged,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
-	resource_closed from "@std/internal/runtime/errors.ms",
+	NO_POS, resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 // Writes each header in insertion order, one line per value.

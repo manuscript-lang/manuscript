@@ -10,12 +10,11 @@ import (
 	msrt_float_to_bits, msstd_bigint_equal, msstd_math_ceil, msstd_math_floor,
 	msstd_math_sqrt, msstd_math_truncate from "@std/internal/abi/runtime.ms",
 	* as bigint_rt from "@std/internal/bigint/bigint.ms",
-	bigint_mod_sqrt, bigint_probable_prime from "@std/internal/bigint/prime.ms",
-	msstd_bigint_parse,
+	bigint_mod_sqrt, bigint_probable_prime, msstd_bigint_parse,
 	msstd_bigint_to_string_radix from "@std/internal/bigint/text.ms",
 	* as libm from "@std/internal/c/libm.ms",
-	invalid_data, invalid_input, out_of_range from "@std/internal/runtime/errors.ms",
-	clamped, greater, lesser from "@std/internal/runtime/order.ms",
+	clamped, greater, invalid_data, invalid_input, lesser,
+	out_of_range from "@std/internal/runtime/errors.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
 )
 

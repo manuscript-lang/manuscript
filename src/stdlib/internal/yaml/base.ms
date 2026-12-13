@@ -3,8 +3,7 @@
 // it freely.
 
 import (
-	signed, within from "@std/internal/runtime/count.ms",
-	malformed_at from "@std/internal/runtime/errors.ms",
+	malformed_at, signed, within from "@std/internal/runtime/errors.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 

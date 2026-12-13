@@ -6,10 +6,8 @@ import (
 	ASCII85_VALUES, BASE32_HEX_SYMBOLS, BASE32_HEX_VALUES, BASE32_SYMBOLS,
 	BASE32_VALUES, BASE64_SYMBOLS, BASE64_URL_SYMBOLS, BASE64_URL_VALUES, BASE64_VALUES,
 	HEX_SYMBOLS, HEX_VALUES from "@std/internal/encoding/tables.ms",
-	NO_POS, signed from "@std/internal/runtime/count.ms",
-	invalid_data, limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_json_space from "@std/internal/text/ascii.ms",
-	first_non_ascii from "@std/internal/text/scan.ms",
+	NO_POS, invalid_data, limit_exceeded, signed from "@std/internal/runtime/errors.ms",
+	ascii_json_space, first_non_ascii from "@std/internal/text/ascii.ms",
 	append_utf8, utf8_width from "@std/internal/text/utf8.ms",
 )
 

@@ -3,8 +3,7 @@ import (
 	BigInt, big_int_of_int, frexp, ldexp, max, min, parse_big_int,
 	parse_int from "@std/math/math.ms",
 
-	signed from "@std/internal/runtime/count.ms",
-	greater, lesser from "@std/internal/runtime/order.ms",
+	greater, lesser, signed from "@std/internal/runtime/errors.ms",
 )
 
 /*

@@ -881,8 +881,8 @@ export fn flatten[T Clonable](lists &List[List[T]]) List[T] {
 
 import (
 	msrt_list_distinct, msrt_list_join_fast from "@std/internal/abi/runtime.ms",
-	check_copy_bounds, reverse_span from "@std/internal/runtime/collections.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	check_copy_bounds, limit_exceeded,
+	reverse_span from "@std/internal/runtime/errors.ms",
 )
 
 // The integer types a range counts over.

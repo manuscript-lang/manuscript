@@ -582,7 +582,7 @@ fn sequence_items[V Clonable, B Build[V]](
 ) Void! {
 	while p.ctx.index < p.ctx.lines.length() {
 		head := sequence_head(p.ctx, base)?
-		if not head.found { break }
+		if head == null { break }
 
 		if not head.chain.is_empty() {
 			values.append(nested_sequences(p, head.chain, depth)?)
@@ -652,7 +652,7 @@ fn explicit_value[V Clonable, B Build[V]](
 	var p &Parser[V, B], base Int, depth UInt
 ) V! {
 	part := explicit_value_part(p.ctx, base)
-	if not part.found { return ok(p.build.null_value()) }
+	if part == null { return ok(p.build.null_value()) }
 
 	// A collection may start on the indicator's line, as in `: - one`.
 	if part.collection {
@@ -673,7 +673,7 @@ fn explicit_entry[V Clonable, B Build[V]](
 ) ExplicitEntry[V]! {
 	var name = ""
 	key := explicit_key_part(p.ctx)?
-	if key.found { name = explicit_name(p, key, base, depth)? }
+	if key != null { name = explicit_name(p, key, base, depth)? }
 
 	value := explicit_value(p, base, depth)?
 	return ok(ExplicitEntry[V](name: name, value: value))
@@ -742,7 +742,7 @@ fn mapping[V Clonable, B Build[V]](var p &Parser[V, B], base Int, depth UInt) V!
 		}
 
 		head := mapping_head(p.ctx, base)?
-		if not head.found { break }
+		if head == null { break }
 
 		mapping_entry(p, values, seen, head, depth)?
 	}

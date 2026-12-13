@@ -12,7 +12,7 @@
 import (
 	quote_text from "@std/data/quote.ms",
 
-	within from "@std/internal/runtime/count.ms",
+	within from "@std/internal/runtime/errors.ms",
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	Context, count, invalid, yaml_invalid from "@std/internal/yaml/base.ms",
 	block from "@std/internal/yaml/flow.ms",

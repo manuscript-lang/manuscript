@@ -1,17 +1,93 @@
 // ms: allow_effect ffi
 
-// Every native of the process domain that Manuscript code calls: the one place these C
-// functions are declared.
-
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CSize, ConstPtr, Ptr from "@std/c.ms",
+	CChar, CInt, CLastError, CSize, ConstPtr, Ptr from "@std/c.ms",
 	CommandOutput, ResourceUsage, Stdio, Subprocess from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
 	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
 	NativeSignals, NativeSubprocess from "@std/internal/process/process.ms",
 )
+
+// The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups, environment
+// text, symlinks, whole-file reads and float parsing. Declared once here, so no other
+// module names a libc function.
+export extern fn ms_os_wall_clock(sec, nsec Ptr[Int]) Void
+
+export extern fn ms_os_env_bytes(name String) Bytes!
+
+export extern fn ms_os_readlink(path String) Bytes!
+
+export extern fn ms_os_read_file(path String) Bytes!
+
+export extern fn ms_os_parse_f64(text String) Float
+
+export extern fn ms_os_parse_f32(text String) Float32
+
+export extern fn ms_os_identity(which Int) Int
+
+export extern fn ms_os_set_identity(which Int, id UInt32) Void!
+
+export extern fn ms_os_groups() List[UInt]!
+
+export extern fn ms_os_set_groups(ids List[UInt]) Void!
+
+// The monotonic clock: the same source the scheduler uses for its deadlines. A reading
+// is an unsigned count of nanoseconds from an arbitrary origin.
+export extern fn ms_host_hrtime() UInt
+
+// The nanosecond count of the process start, on the same clock; 0 before it is set.
+export extern fn msrt_start_nanos() Int
+
+export extern fn msrt_tzdata_bytes() Bytes
+
+// Windows only: the time zone and environment.
+export extern fn SetLastError(err_code UInt32) Void
+
+export extern fn GetEnvironmentVariableW(
+	name ConstPtr[UInt16], buf Ptr[UInt16], size UInt32
+) CLastError[UInt32]
+
+export extern fn GetDynamicTimeZoneInformation(out Ptr[UInt8]) UInt32
+
+// Every native of the test domain that Manuscript code calls: the one place these C
+// functions are declared.
+
+export extern fn msstd_test_repr[T](value T) String
+
+// Stores a byte of `value` where the compiler cannot see it.
+export extern fn msstd_bench_sink[T](value T) Void
+
+// A new, empty capture of standard output for the test runner.
+export extern fn msrt_test_capture_new() Int
+
+// Sends the standard output of the running task, and of the tasks and promises it
+// starts from now on, to capture `id` (0: standard output).
+export extern fn msrt_test_capture_set(id Int) Void
+
+// Returns and clears what capture `id` has collected, or, with `fault`, the encoded
+// fault record of the last task under it that faulted ("" when none); taking either
+// clears it.
+export extern fn msrt_test_capture_read(id Int, fault Bool) String
+
+// Ends capture `id`; later output of its tasks goes to standard output.
+export extern fn msrt_test_capture_free(id Int) Void
+
+// The capture the running task's standard output goes to, or 0.
+export extern fn msrt_test_capture_current() Int
+
+// Bounds the running task's waits for one test (`on`), or lifts the bound: from
+// `MS_TEST_TIMEOUT_NS` from now (unset or 0: no bound) each fails with ETIMEDOUT, as a
+// promise timeout does.
+export extern fn msrt_test_deadline(on Bool) Void
+
+// A borrowed copy of `text` whose last byte is the last byte of readable memory; the
+// next page is unreadable, so a read past the end faults every time.
+export extern fn msrt_test_edge_string(text String) String
+
+// Appends `text` to the file at `path` (the test runner's results file), whole.
+export extern fn msrt_test_record(path, text String) Void
 
 export extern fn ms_host_cwd() String!
 

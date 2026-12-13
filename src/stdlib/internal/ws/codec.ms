@@ -6,7 +6,7 @@ import (
 
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/archive/compress.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
-	I64_MAX, NO_POS from "@std/internal/runtime/count.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/errors.ms",
 )
 
 // WebSocket frame constants, close codes, and the encoder for outgoing frames.

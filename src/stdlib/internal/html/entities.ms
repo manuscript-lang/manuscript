@@ -2,8 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_html_entities_bytes from "@std/internal/abi/runtime.ms",
-	ascii_alnum, hex_value from "@std/internal/text/ascii.ms",
-	first_html_special from "@std/internal/text/scan.ms",
+	ascii_alnum, first_html_special, hex_value from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 

@@ -6,7 +6,7 @@ import (
 	is_valid from "@std/data/utf8.ms",
 
 	to_u8 from "@std/internal/c/int.ms",
-	NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
 	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
 )
 

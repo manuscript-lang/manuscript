@@ -22,7 +22,7 @@ fn main() Void! {
 import (
 	terminal_capabilities from "@std/cli/terminal.ms",
 
-	NO_POS from "@std/internal/runtime/count.ms",
+	NO_POS from "@std/internal/runtime/errors.ms",
 	esc from "@std/internal/text/ascii.ms",
 )
 
