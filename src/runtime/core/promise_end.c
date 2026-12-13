@@ -419,8 +419,12 @@ static int64_t prem_simple(MsPromise id, void (*run)(PremAsk *), bool (*inline_o
   return prem_ask_owner(&ask) ? ask.answer : gone;
 }
 
-void ms_remote_cancel(MsPromise id) { (void)prem_simple(id, answer_cancel, prem_can_inline_cancel, 0, 0); }
+void ms_remote_cancel(MsPromise id) {
+  if (promise_foreign_outcome(id) >= 0) return;
+  (void)prem_simple(id, answer_cancel, prem_can_inline_cancel, 0, 0);
+}
 void ms_remote_limit(MsPromise id, int64_t timeout_ns) {
+  if (promise_foreign_outcome(id) >= 0) return;
   (void)prem_simple(id, answer_limit, prem_always, timeout_ns, 0);
 }
 bool ms_remote_end(MsPromise id) {
@@ -446,11 +450,19 @@ void ms_remote_drop(MsPromise id) {
   (void)prem_simple(id, answer_drop, prem_can_inline_drop, 0, 0);
 }
 void ms_remote_on_cancel(MsPromise id, int64_t cancel) {
+  if (promise_foreign_outcome(id) >= 0) return;
   (void)prem_simple(id, answer_on_cancel, prem_can_inline_on_cancel, cancel, 0);
 }
-bool ms_remote_run_inline(MsPromise id) { return prem_simple(id, answer_run, NULL, 0, 0) != 0; }
+bool ms_remote_run_inline(MsPromise id) {
+  if (promise_foreign_outcome(id) >= 0) return false;
+  return prem_simple(id, answer_run, NULL, 0, 0) != 0;
+}
 
 bool ms_remote_watch_post(MsPromise id, uint64_t token) {
+  if (promise_foreign_outcome(id) >= 0) {
+    ms_token_post_remote(token);
+    return true;
+  }
   MsMail *const mail = ms_mail_alloc();
   *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_WATCH, .b = (uint64_t)id, .c = token};
   if (!ms_isolate_post((uint32_t)((uint64_t)id >> ISOLATE_SHIFT), mail)) {
@@ -461,11 +473,13 @@ bool ms_remote_watch_post(MsPromise id, uint64_t token) {
 }
 
 bool ms_remote_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out) {
+  if (promise_foreign_outcome(id) != MS_PROMISE_OK) return false;
   PremAsk ask = {.id = id, .run = answer_take, .inline_ok = prem_always, .desc = desc, .out = out};
   return prem_ask_owner(&ask) && ask.answer != 0;
 }
 
 MsFaultText ms_remote_fault_report(MsPromise id) {
+  if (promise_foreign_outcome(id) != MS_PROMISE_FAILED) return (MsFaultText){0};
   PremAsk ask = {.id = id, .run = answer_report, .inline_ok = prem_always};
   return prem_ask_owner(&ask) ? ask.text : (MsFaultText){0};
 }
