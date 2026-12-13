@@ -108,11 +108,11 @@ type DnExtra {
 	value Bytes
 }
 
-type DnRdn {
-	is_extra Bool
-	label String
-	values List[Bytes]
-	extra DnExtra?
+// One relative name of a distinguished name: an attribute with no short label, or a
+// labelled type with its values.
+enum DnRdn {
+	Extra(attribute DnExtra)
+	Named(label String, values List[Bytes])
 }
 
 fn needs_escape(c Int) Bool {
@@ -186,50 +186,30 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	}
 }
 
-fn group_index_for_oid(oid &String) Int {
-	if oid == "2.5.4.6" { return 0 }
-	if oid == "2.5.4.8" { return 1 }
-	if oid == "2.5.4.7" { return 2 }
-	if oid == "2.5.4.9" { return 3 }
-	if oid == "2.5.4.17" { return 4 }
-	if oid == "2.5.4.10" { return 5 }
-	if oid == "2.5.4.11" { return 6 }
-
-	return -1
-}
-
-fn group_label(index Int) String {
-	if index == 0 { return "C" }
-	if index == 1 { return "ST" }
-	if index == 2 { return "L" }
-	if index == 3 { return "STREET" }
-	if index == 4 { return "POSTALCODE" }
-	if index == 5 { return "O" }
-
-	return "OU"
+// The label of each attribute type that may repeat, in RFC 2253 order.
+DN_GROUPS List[String] := ["C", "ST", "L", "STREET", "POSTALCODE", "O", "OU"]
+DN_GROUP_OIDS Map[String, String] := {
+	"2.5.4.6": "C", "2.5.4.8": "ST", "2.5.4.7": "L", "2.5.4.9": "STREET",
+	"2.5.4.17": "POSTALCODE", "2.5.4.10": "O", "2.5.4.11": "OU"
 }
 
 // Attribute values of a name, split by the RFC 2253 order of their types.
 type DnParts {
-	groups List[List[Bytes]] = [[], [], [], [], [], [], []]
-	common Bytes = Bytes([])
-	has_common Bool = false
-	serial Bytes = Bytes([])
-	has_serial Bool = false
+	groups Map[String, List[Bytes]] = Map[String, List[Bytes]]()
 	extras List[DnExtra] = []
+	common, serial Bytes?
 }
 
 fn var DnParts.add(oid String, val Bytes) Void {
-	g := group_index_for_oid(oid)
+	label := DN_GROUP_OIDS.get(oid)
 
-	if g >= 0 {
-		self.groups[g].append(val)
+	if label != null {
+		if not self.groups.contains(label) { self.groups.add(label.clone(), []) }
+		self.groups[label].append(val)
 	} else if oid == "2.5.4.3" {
 		self.common = val
-		self.has_common = true
 	} else if oid == "2.5.4.5" {
 		self.serial = val
-		self.has_serial = true
 	} else {
 		self.extras.append(DnExtra(oid: oid, value: val))
 	}
@@ -238,43 +218,32 @@ fn var DnParts.add(oid String, val Bytes) Void {
 // The relative names in encounter order: unknown attributes, the grouped types, the
 // common name, then the serial number.
 fn DnParts.rdns() List[DnRdn] {
-	var rdns = self.extras.map(
-		e => DnRdn(is_extra: true, label: "", values: [], extra: e.clone())
-	)
-	for g in 0..7 {
-		if not self.groups[g].is_empty() {
-			rdns.append(DnRdn(
-				is_extra: false, label: group_label(g), values: self.groups[g].clone(),
-				extra: null
-			))
-		}
+	var rdns = self.extras.map(e => DnRdn.Extra(e.clone()))
+
+	for label in DN_GROUPS {
+		values := self.groups.get(label)
+		if values != null { rdns.append(DnRdn.Named(label.clone(), values.clone())) }
 	}
-	if self.has_common {
-		rdns.append(DnRdn(
-			is_extra: false, label: "CN", values: [self.common.clone()], extra: null
-		))
-	}
-	if self.has_serial {
-		rdns.append(DnRdn(
-			is_extra: false, label: "SERIALNUMBER", values: [self.serial.clone()],
-			extra: null
-		))
-	}
+
+	common := self.common
+	if common != null { rdns.append(DnRdn.Named("CN", [common.clone()])) }
+
+	serial := self.serial
+	if serial != null { rdns.append(DnRdn.Named("SERIALNUMBER", [serial.clone()])) }
 	return rdns
 }
 
 fn append_rdn(var out &BytesBuilder, rdn &DnRdn) Void {
-	if rdn.is_extra {
-		ex := rdn.extra
-		if ex != null { append_unknown_attribute(out, ex) }
-		return
-	}
-
-	for j in 0..rdn.values.length() {
-		if j > 0 { out.append(b'+') }
-		out.append_bytes(rdn.label.view_bytes())
-		out.append(b'=')
-		escape_value(out, rdn.values[j])
+	match rdn {
+		Extra(attribute) => append_unknown_attribute(out, attribute)
+		Named(label, values) => {
+			for j in 0..values.length() {
+				if j > 0 { out.append(b'+') }
+				out.append_bytes(label.view_bytes())
+				out.append(b'=')
+				escape_value(out, values[j])
+			}
+		}
 	}
 }
 

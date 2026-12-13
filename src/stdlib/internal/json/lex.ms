@@ -274,12 +274,13 @@ export fn starts_with_bytes(raw &Bytes, n, pos UInt, target &String) Bool {
 	return true
 }
 
-type U64Res {
-	ok, neg Bool
+// The size and sign of an integer written in text.
+type Magnitude {
+	neg Bool
 	mag UInt64
 }
 
-export fn parse_u64_span(s &String) U64Res {
+export fn parse_u64_span(s &String) Magnitude? {
 	raw := s.view_bytes()
 	n := raw.length()
 	var i UInt = 0
@@ -294,7 +295,7 @@ export fn parse_u64_span(s &String) U64Res {
 		}
 	}
 
-	if i == n { return U64Res(ok: false, neg: false, mag: 0) }
+	if i == n { return null }
 
 	max_u UInt64 := 18446744073709551615
 	ten UInt64 := 10
@@ -302,21 +303,21 @@ export fn parse_u64_span(s &String) U64Res {
 
 	while i < n {
 		c := raw.get(i).to_int()
-		if c < 48 or c > 57 { return U64Res(ok: false, neg: false, mag: 0) }
+		if c < 48 or c > 57 { return null }
 
 		d := (c - 48).to_uint64() or 0
-		if v > (max_u - d) / ten { return U64Res(ok: false, neg: false, mag: 0) }
+		if v > (max_u - d) / ten { return null }
 
 		v = v * ten + d
 		i += 1
 	}
 
-	return U64Res(ok: true, neg: neg, mag: v)
+	return Magnitude(neg: neg, mag: v)
 }
 
 export fn parse_i64_span(s &String) Int? {
 	r := parse_u64_span(s)
-	if not r.ok { return null }
+	if r == null { return null }
 
 	max_pos UInt64 := 9223372036854775807
 	min_mag UInt64 := 9223372036854775808

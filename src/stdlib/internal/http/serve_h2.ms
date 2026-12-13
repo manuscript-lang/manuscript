@@ -29,14 +29,30 @@ import (
 	new_serve_ex, serve_addr_to_int, serve_deadline_after, serve_token_free,
 	serve_token_post, swap_request_hdrs from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	NO_POS, signed from "@std/internal/runtime/errors.ms",
+	I64_MAX, NO_POS from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
 // Serving one HTTP/2 request: checking its header fields, running the handler on the
 // stream's task, and finishing the stream.
 
-PSEUDO_HEADERS List[String] := [":method", ":path", ":scheme", ":authority"]
+// The pseudo-header fields a request may carry.
+enum Pseudo {
+	Method
+	Path
+	Scheme
+	Authority
+}
+
+type PseudoName {
+	name String
+	kind Pseudo
+}
+
+PSEUDO_HEADERS List[PseudoName] := [
+	PseudoName(":method", Pseudo.Method), PseudoName(":path", Pseudo.Path),
+	PseudoName(":scheme", Pseudo.Scheme), PseudoName(":authority", Pseudo.Authority)
+]
 CONNECTION_HEADERS List[String] := [
 	"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"
 ]
@@ -45,11 +61,13 @@ CONNECTION_HEADERS List[String] := [
 // `status` is the error response the request earns.
 type H2Head {
 	status Int
-	reason, method, auth String
-	target Bytes
-	has_method, has_path, has_scheme, has_auth, saw_regular, bad_text Bool
-	cl_val Int
+	reason String
+	has_scheme, saw_regular, bad_text Bool
 	fields HttpHeaders
+	method, auth String?
+	target Bytes?
+	// The `content-length` value seen so far, which later ones must repeat.
+	cl_val UInt?
 }
 
 fn var H2Head.fail(status Int, reason String) Void {
@@ -60,22 +78,20 @@ fn var H2Head.fail(status Int, reason String) Void {
 fn var H2Head.set_method(hold vb &Bytes) Void {
 	vlen := vb.length()
 
-	if self.has_method or vlen <= 0 or not header_valid_name_range(vb, 0, vlen) {
+	if self.method != null or vlen <= 0 or not header_valid_name_range(vb, 0, vlen) {
 		self.fail(400, "invalid :method")
 		return
 	}
 
-	self.has_method = true
 	self.method = vb.decode_utf8() or ""
 }
 
 fn var H2Head.set_path(hold vb &Bytes) Void {
-	if self.has_path or vb.length() <= 0 {
+	if self.target != null or vb.length() <= 0 {
 		self.fail(400, "invalid :path")
 		return
 	}
 
-	self.has_path = true
 	self.target = vb.clone()
 }
 
@@ -89,39 +105,43 @@ fn var H2Head.set_scheme(hold vb &Bytes) Void {
 }
 
 fn var H2Head.set_authority(hold vb &Bytes) Void {
-	if self.has_auth or not http_valid_authority(vb, 0, vb.length()) {
+	if self.auth != null or not http_valid_authority(vb, 0, vb.length()) {
 		self.fail(400, "invalid :authority")
 		return
 	}
 
-	self.has_auth = true
 	self.auth = vb.decode_utf8() or ""
 }
 
-// Checks the pseudo-header `kind` (1 :method, 2 :path, 3 :scheme, 4 :authority) and
-// remembers its value.
-fn var H2Head.pseudo(kind Int, hold vb &Bytes) Void {
-	if kind == 1 { return self.set_method(vb) }
-	if kind == 2 { return self.set_path(vb) }
-	if kind == 3 { return self.set_scheme(vb) }
-
-	self.set_authority(vb)
+// Checks a pseudo-header and remembers its value.
+fn var H2Head.pseudo(kind Pseudo, hold vb &Bytes) Void {
+	match kind {
+		Method => self.set_method(vb)
+		Path => self.set_path(vb)
+		Scheme => self.set_scheme(vb)
+		Authority => self.set_authority(vb)
+	}
 }
 
 // Checks a `content-length` field against the others and the body limit.
 fn var H2Head.content_length(hold vb &Bytes, max_body Int) Void {
 	n := decimal_value(vb, 0, vb.length())
-	cv := if n == NO_POS { -1 } else { signed(n) }
 
-	if cv < 0 {
+	if n == NO_POS or n > I64_MAX {
 		self.fail(400, "invalid Content-Length")
-	} else if self.cl_val >= 0 and self.cl_val != cv {
-		self.fail(400, "conflicting Content-Length")
-	} else if max_body >= 0 and cv > max_body {
-		self.fail(413, "invalid or oversized request body")
+		return
 	}
 
-	if self.cl_val < 0 { self.cl_val = cv }
+	seen := self.cl_val
+	limit := max_body.to_uint64()
+
+	if seen != null and seen != n {
+		self.fail(400, "conflicting Content-Length")
+	} else if limit != null and n > limit {
+		self.fail(413, "invalid or oversized request body")
+	} else {
+		self.cl_val = n
+	}
 }
 
 fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
@@ -153,7 +173,7 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 
 	if self.saw_regular {
 		self.fail(400, "pseudo-header after regular header")
-	} else if kind == 0 {
+	} else if kind == null {
 		self.fail(400, "unknown pseudo-header")
 	} else {
 		self.pseudo(kind, vb)
@@ -162,9 +182,8 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 
 fn new_h2_head() H2Head {
 	return H2Head(
-		status: 0, reason: "", method: "", auth: "", target: Bytes(), has_method: false,
-		has_path: false, has_scheme: false, has_auth: false, saw_regular: false,
-		bad_text: false, cl_val: -1, fields: headers()
+		status: 0, reason: "", has_scheme: false, saw_regular: false, bad_text: false,
+		fields: headers()
 	)
 }
 
@@ -201,19 +220,14 @@ fn regular_field_problem(hold nb, vb &Bytes) String {
 	return ""
 }
 
-// Which pseudo-header the name is (see `H2Head.pseudo`), or 0.
-fn pseudo_kind(hold nb &Bytes) Int {
-	var k UInt = 0
-
-	while k < PSEUDO_HEADERS.length() {
-		if header_eq_ci_range(nb, 0, nb.length(), PSEUDO_HEADERS[k].view_bytes()) {
-			return (k + 1).to_int() or 0
+// Which pseudo-header the name is, or null.
+fn pseudo_kind(hold nb &Bytes) Pseudo? {
+	for entry in PSEUDO_HEADERS {
+		if header_eq_ci_range(nb, 0, nb.length(), entry.name.view_bytes()) {
+			return entry.kind
 		}
-
-		k += 1
 	}
-
-	return 0
+	return null
 }
 
 // Checks every field of the stream's header list.
@@ -227,7 +241,10 @@ fn read_h2_fields(fields &List[MsH2Field], max_body Int) H2Head {
 		head.field(item.name, item.value, max_body)
 	}
 
-	if head.status == 0 and not (head.has_method and head.has_path and head.has_scheme) {
+	if (
+		head.status == 0
+		and not (head.method != null and head.target != null and head.has_scheme)
+	) {
 		head.fail(400, "missing required pseudo-header")
 	}
 	return head
@@ -252,24 +269,31 @@ fn build_h2_request(var head &H2Head) H2Request {
 	if head.bad_text { return refused_h2_request(400, "invalid UTF-8 request") }
 
 	var hdrs = head.fields.clone()
+	authority := head.auth
 
-	if head.has_auth and not head.auth.is_empty() {
+	if authority != null and not authority.is_empty() {
 		hdrs.remove("Host")
-		void hdrs.append("Host", head.auth)
+		void hdrs.append("Host", authority)
 	}
 
-	parsed := http_target_parse(head.target, 0, head.target.length())
+	method := head.method
+	target := head.target
+	if method == null or target == null {
+		return refused_h2_request(400, "missing required pseudo-header")
+	}
+
+	parsed := http_target_parse(target, 0, target.length())
 	if parsed.is_error() {
 		return refused_h2_request(400, parsed.err().message.clone())
 	}
 
 	tres := parsed.get()
-	if tres.path == "*" and head.method != "OPTIONS" {
+	if tres.path == "*" and method != "OPTIONS" {
 		return refused_h2_request(400, "asterisk-form target needs OPTIONS")
 	}
 
 	return H2Request(
-		status: 0, reason: "", method: head.method.clone(), path: tres.path.clone(),
+		status: 0, reason: "", method: method.clone(), path: tres.path.clone(),
 		query: tres.query.clone(), hdrs: hdrs
 	)
 }

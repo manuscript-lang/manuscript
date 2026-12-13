@@ -176,11 +176,6 @@ fn ask_server(
 	return ok(tcp_parsed)
 }
 
-type AskServersOutcome {
-	exists Bool
-	records List[DnsRecord]
-}
-
 fn usable_rcode(rcode UInt) Bool {
 	return rcode == 0 or rcode == DNS_RCODE_NAME_ERROR
 }
@@ -204,7 +199,7 @@ fn ask_failure(last_err Error, deadline UInt) Error {
 fn ask_servers(
 	dns_net &NativeNetwork, servers &List[String], name &String, question &DnsQuestion,
 	deadline UInt
-) AskServersOutcome! {
+) List[DnsRecord]?! {
 	var last_err = io_error("DNS query failed")
 
 	for server in servers {
@@ -212,22 +207,21 @@ fn ask_servers(
 
 		ans_res := ask_server(dns_net, server, name, question, deadline)
 
-		if ans_res.is_ok() {
-			ans := ans_res.get()
-			if usable_rcode(ans.rcode) {
-				return ok(
-					AskServersOutcome(
-						exists: ans.rcode == 0, records: ans.records
-					)
-				)
-			}
+		if ans_res.is_error() {
+			last_err = ans_res.into_err()
+			if stops_asking(last_err) { break }
 
+			continue
+		}
+
+		ans := ans_res.get()
+
+		if not usable_rcode(ans.rcode) {
 			last_err = io_error("DNS server refused the query")
 			continue
 		}
 
-		last_err = ans_res.into_err()
-		if stops_asking(last_err) { break }
+		return ok(if ans.rcode == 0 { ans.records } else { null })
 	}
 
 	return error(ask_failure(last_err, deadline))
@@ -277,14 +271,11 @@ fn query_all(
 	var found = false
 
 	for i in 0..names.length() {
-		outcome := ask_servers(dns_net, servers, names[i], question, deadline)?
-		if outcome.exists { found = true }
-		if (
-			not outcome.records.is_empty()
-			or (outcome.exists and i + 1 == names.length())
-		) {
-			return ok(outcome.records)
-		}
+		records := ask_servers(dns_net, servers, names[i], question, deadline)?
+		if records == null { continue }
+
+		found = true
+		if not records.is_empty() or i + 1 == names.length() { return ok(records) }
 	}
 
 	if found { return ok([]) }
