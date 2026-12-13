@@ -60,6 +60,17 @@ bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty) {
   if (e->kind == MS_E_LIST && e->u.list.len == 0) {
     return mir_ty_is_list(cx->module, dst_ty, NULL);
   }
+  if (e->kind == MS_E_MAP && e->u.map.len == 0) {
+    return mir_ty_is_map_or_set(cx->module, dst_ty);
+  }
+  if (e->kind == MS_E_CALL && e->u.call.args.len == 0) {
+    const MirTyData *d = mir_ty_data(cx->module, dst_ty);
+    if (d != NULL && d->kind == MK_TYPE &&
+        (cx->module->type_defs.ptr[d->id].bytes || mir_ty_is_list(cx->module, dst_ty, NULL) ||
+         mir_ty_is_map_or_set(cx->module, dst_ty))) {
+      return true;
+    }
+  }
   if (e->kind == MS_E_TEXT && dst_ty == MIR_STR) {
     for (uint32_t i = 0; i < e->u.text.len; i++) {
       if (e->u.text.ptr[i].expr != NULL) return false;
@@ -192,7 +203,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   case HRV_MAKE_TEXT: {
     if (rv.expr == NULL || rv.expr->kind != MS_E_TEXT) return false;
     for (uint32_t i = 0; i < rv.nargs; i++) {
-      const MirTy pty = hl_place_mty(cx, subst, hfn, rv.args[i].place, recv_mty);
+      const MirTy pty = hl_post_conv_mty(cx, facts, subst, hfn, rv.args[i], recv_mty);
       if (pty != MIR_STR && pty != MIR_INT && pty != MIR_UINT64 && pty != MIR_BOOL) return false;
       if (!hl_conv_supported(cx, facts, subst, rv.args[i].ast)) return false;
     }
@@ -221,6 +232,10 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
       if (!hl_conv_supported(cx, facts, subst, rv.args[i].ast)) return false;
     }
     return true;
+  }
+  case HRV_MAKE_CLOSURE: {
+    const MirTy dst_ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
+    return hl_closure_supported(cx, subst, hfn, recv_mty, rv.ref_id, dst_ty);
   }
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(facts, rv.ref_id);
@@ -322,6 +337,12 @@ static bool hl_opt_arm_case(const MsCheckProgram *prog, const MsArm *arm, uint32
   return false;
 }
 
+static bool hl_is_wildcard_arm(const MsCheckProgram *prog, const MsArm *arm) {
+  if (arm->bare) return false;
+  if (arm->path == NULL) return true;
+  return arm->path->kind == MS_E_NAME && ms_span_is_text(ms_names_span(prog->names, arm->path->u.sym), "_");
+}
+
 bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                          MirTy recv_mty, const HirTerm *t) {
   if (t->expr == NULL || t->expr->kind != MS_E_MATCH || t->narms == 0) return false;
@@ -337,7 +358,7 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   if (!is_alt && !is_lit) return false;
   for (uint32_t i = 0; i < t->narms; i++) {
     const MsArm *arm = t->expr->u.match.arms.ptr[i];
-    if (arm->path != NULL || arm->bare) {
+    if (!hl_is_wildcard_arm(cx->program, arm)) {
       if (is_alt) {
         if (d->is_opt) {
           uint32_t k = 0;
@@ -454,6 +475,9 @@ static MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
   return res;
 }
 
+static MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
+static MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
+
 MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty) {
   if (e == NULL) return mir_b_opt_none(hl->b, dst_ty);
   if (e->kind == MS_E_NUMBER) return hl_emit_number(hl, e, dst_ty, false);
@@ -464,15 +488,10 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty) {
     if (dst_ty == MIR_PTR) return mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_PTR);
     return mir_b_opt_none(hl->b, dst_ty);
   }
-  if (e->kind == MS_E_LIST && e->u.list.len == 0) {
-    const uint32_t lid = mir_ty_data(hl->cx->module, dst_ty)->id;
-    const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
-    const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
-    const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
-    const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64);
-    const MirValue bf[3] = {mir_b_opt_none(hl->b, bdef->fields[0].ty), z, z};
-    const MirValue buf = mir_b_emit(hl->b, MOP_TypeNew, bf, 3, mir_imm_type(bid), buf_ty);
-    return mir_b_emit(hl->b, MOP_TypeNew, &buf, 1, mir_imm_type(lid), dst_ty);
+  if (e->kind == MS_E_LIST && e->u.list.len == 0) return hl_emit_empty_seq(hl, dst_ty);
+  if (e->kind == MS_E_MAP && e->u.map.len == 0) return hl_emit_empty_map(hl, dst_ty);
+  if (e->kind == MS_E_CALL && e->u.call.args.len == 0) {
+    return mir_ty_is_map_or_set(hl->cx->module, dst_ty) ? hl_emit_empty_map(hl, dst_ty) : hl_emit_empty_seq(hl, dst_ty);
   }
   return hl_emit_text(hl, e);
 }
@@ -564,6 +583,9 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     }
     break;
   }
+  case HRV_MAKE_CLOSURE:
+    out = hl_emit_closure(hl, rv->ref_id, dst_ty);
+    break;
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(hl->facts, rv->ref_id);
     if (ref != NULL && ref->kind == MS_REF_CASE) {
@@ -782,7 +804,7 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   for (uint32_t i = 0; i < t->narms; i++) {
     const MsArm *arm = t->expr->u.match.arms.ptr[i];
     const MirBlock hit = hl->mblocks[t->arms[i].target];
-    if ((!arm->bare && arm->path == NULL) || i + 1 == t->narms) {
+    if (hl_is_wildcard_arm(hl->cx->program, arm) || i + 1 == t->narms) {
       mir_b_jmp(hl->b, hit);
       return true;
     }
@@ -855,7 +877,8 @@ bool hl_collection_ctor_supported(Lower *cx, const MsFacts *facts, const LowerSu
     return false;
   }
   if (cx->module->type_defs.ptr[d->id].bytes) {
-    return (call->arg_count == 0 || default_only) && (written == NULL || empty_list);
+    return (call->arg_count == 0 || default_only || (call->arg_count == 1 && empty_list)) &&
+           (written == NULL || empty_list);
   }
   if (mir_ty_is_map_or_set(cx->module, dst_ty)) {
     return (call->arg_count == 0 || default_only) && (written == NULL || empty_list);

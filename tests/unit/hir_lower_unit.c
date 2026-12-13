@@ -391,5 +391,50 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 10: non-capturing & capturing closures, wildcard literal match, Error default Map, narrowed f-string. */
+  run_hir_lower_case(
+      "fn run_fn(f fn(Int) Int, x Int) Int {\n"
+      "  return f(x)\n"
+      "}\n"
+      "fn label(code Int) String {\n"
+      "  return match code {\n"
+      "    1 => \"one\"\n"
+      "    _ => \"other\"\n"
+      "  }\n"
+      "}\n"
+      "fn fmt_opt(s String?) String {\n"
+      "  if s == null { return \"none\" }\n"
+      "  return f\"val:{s}\"\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  base := 10\n"
+      "  tag := label(2)\n"
+      "  inc := run_fn(x => x + 1, 4)\n"
+      "  add_base := run_fn(x => x + base, 5)\n"
+      "  with_str := run_fn(x => x + (tag.length().to_int() or 0), 2)\n"
+      "  err := Error(\"bad\", kind: \"EINVAL\")\n"
+      "  msg := fmt_opt(err.kind)\n"
+      "  return inc + add_base + with_str + (msg.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
+  /* Case 11: Closeable resource closer, borrowed resource method, and String.trim/split view natives. */
+  run_hir_lower_case(
+      "type Handle {\n"
+      "  id Int\n"
+      "}\n"
+      "fn Handle.peek() Int {\n"
+      "  return self.id\n"
+      "}\n"
+      "fn move Handle.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  parts := \" a , b \".trim().split(\",\")\n"
+      "  return parts.length().to_int() or 0\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

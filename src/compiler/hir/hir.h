@@ -162,6 +162,13 @@ typedef struct HirBlockData {
 } HirBlockData;
 MS_LIST_DEFINE(HirBlockList, hir_block_list, HirBlockData)
 
+typedef struct HirCapture {
+  HirLocal outer_local;
+  HirLocal inner_local;
+  MsTy ty;
+} HirCapture;
+MS_LIST_DEFINE(HirCaptureList, hir_capture_list, HirCapture)
+
 typedef struct HirFunc {
   uint32_t id;
   uint32_t module;
@@ -172,6 +179,7 @@ typedef struct HirFunc {
   uint32_t parent_func; /* HIR_NO_FUNC for top-level/method/test */
   bool is_method, is_test, is_lambda;
   HirLocalList locals;
+  HirCaptureList captures;
   HirProjList projs;
   HirPlaceList places;
   HirBlockList blocks;
