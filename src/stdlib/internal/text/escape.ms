@@ -4,20 +4,21 @@ import (
 	first_escape_candidate, hex4 from "@std/internal/text/ascii.ms",
 )
 
-// Which characters beyond the always-escaped ones (a control character, a quote, a
-// backslash) a JSON string escapes: DEL, U+0080 to U+009F, and the HTML-sensitive `<`,
-// `>`, `&`, U+2028 and U+2029.
-export type EscapeSet {
-	del, c1, html Bool
-}
-
-// The offset of the first character at or after `start` that `set` escapes, or `n`.
-export fn next_escape(bytes &Bytes, n, start UInt, set &EscapeSet) UInt {
+// The offset of the first character at or after `start` that is escaped, or the length
+// of `bytes`. Beyond a control character, a quote and a backslash, `del` escapes DEL,
+// `c1` escapes U+0080 to U+009F, and `html` escapes `<`, `>`, `&`, U+2028 and U+2029.
+export fn next_escape(bytes &Bytes, start UInt, del, c1, html Bool) UInt {
+	n := bytes.length()
+	wide := html or c1
 	var at = start
 
 	while at < n {
-		at = first_escape_candidate(bytes, n, at, set.html or set.c1)
-		if at >= n or escapes(bytes, at, set) { return at }
+		at = first_escape_candidate(bytes, n, at, wide)
+		if at >= n { return n }
+
+		b := bytes[at]
+		if b < b' ' or b == b'"' or b == b'\\' { return at }
+		if escapes_other(bytes, at, del, c1, html) { return at }
 
 		at += 1
 	}
@@ -59,21 +60,15 @@ fn escape_code(bytes &Bytes, at UInt) Int {
 	return b
 }
 
-// Whether `set` escapes the ASCII byte `b`.
-fn ascii_escapes(b Int, set &EscapeSet) Bool {
-	if b < 32 or b == 34 or b == 92 { return true }
-	if b == 127 { return set.del }
+// Whether the candidate at `at`, which is not a control character, a quote or a
+// backslash, is escaped under `del`, `c1` and `html`.
+fn escapes_other(bytes &Bytes, at UInt, del, c1, html Bool) Bool {
+	b := bytes[at].to_int()
+	if b == 127 { return del }
+	if b == 0xC2 { return c1 and c1_control_at(bytes, at) }
+	if b == 0xE2 { return html and separator_at(bytes, at) }
 
-	return set.html and (b == 60 or b == 62 or b == 38)
-}
-
-// Whether `set` escapes the character at `at`.
-fn escapes(bytes &Bytes, at UInt, set &EscapeSet) Bool {
-	b := bytes.get(at).to_int()
-	if b < 128 { return ascii_escapes(b, set) }
-	if b == 0xC2 { return set.c1 and c1_control_at(bytes, at) }
-
-	return b == 0xE2 and set.html and separator_at(bytes, at)
+	return html and (b == 60 or b == 62 or b == 38)
 }
 
 // Whether the bytes at `at` are a C1 control, U+0080 to U+009F.

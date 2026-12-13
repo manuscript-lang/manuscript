@@ -12,8 +12,7 @@ import (
 	JSON_DEPTH_CEILING, KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
 	KIND_STRING from "@std/internal/json/shape.ms",
 	ascii_digit, hex4 from "@std/internal/text/ascii.ms",
-	EscapeSet, escape_text, escape_width,
-	next_escape from "@std/internal/text/escape.ms",
+	escape_text, escape_width, next_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -568,9 +567,7 @@ fn w_quote_plain(var w &JsonWriter, raw &Bytes, with_colon Bool) Void {
 	if with_colon { w.out.append(b':') }
 }
 
-fn w_quote_escaped(
-	var w &JsonWriter, raw &Bytes, first UInt, set &EscapeSet, with_colon Bool
-) Void {
+fn w_quote_escaped(var w &JsonWriter, raw &Bytes, first UInt, with_colon Bool) Void {
 	n := raw.length()
 	w_byte(w, 34)
 
@@ -581,7 +578,7 @@ fn w_quote_escaped(
 		if at > run { w_put_bytes(w, raw.view(run, at)) }
 		w_put(w, escape_text(raw, at))
 		run = at + escape_width(raw, at)
-		at = next_escape(raw, n, run, set)
+		at = next_escape(raw, run, false, false, w.html_safe)
 	}
 
 	if run < n { w_put_bytes(w, raw.view(run, n)) }
@@ -591,15 +588,14 @@ fn w_quote_escaped(
 
 export fn w_quoted(var w &JsonWriter, text &String, with_colon Bool) Void {
 	raw := text.view_bytes()
-	set := EscapeSet(del: false, c1: false, html: w.html_safe)
-	first := next_escape(raw, raw.length(), 0, set)
+	first := next_escape(raw, 0, false, false, w.html_safe)
 
 	if first == raw.length() {
 		w_quote_plain(w, raw, with_colon)
 		return
 	}
 
-	w_quote_escaped(w, raw, first, set, with_colon)
+	w_quote_escaped(w, raw, first, with_colon)
 }
 
 export fn w_key(var w &JsonWriter, key &String) Void {

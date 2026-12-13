@@ -1,6 +1,4 @@
-import (
-	EscapeSet, escape_text, escape_width, next_escape
-) from "@std/internal/text/escape.ms"
+import escape_text, escape_width, next_escape from "@std/internal/text/escape.ms"
 
 // Wraps text in double quotes and escapes it the way JSON does. A control character
 // below U+0020 gets its short JSON escape where one exists, otherwise \uXXXX. U+007F is
@@ -14,15 +12,14 @@ export fn quote_text(text &String, escape_c1, html_safe Bool = false) String {
 	result.reserve(n + 4)
 	result += "\""
 
-	set := EscapeSet(del: true, c1: escape_c1, html: html_safe)
 	var run UInt = 0
-	var at = next_escape(bytes, n, 0, set)
+	var at = next_escape(bytes, 0, true, escape_c1, html_safe)
 
 	while at < n {
 		result += text.view(run, at)
 		result += escape_text(bytes, at)
 		run = at + escape_width(bytes, at)
-		at = next_escape(bytes, n, run, set)
+		at = next_escape(bytes, run, true, escape_c1, html_safe)
 	}
 
 	result += text.view(run, n)
