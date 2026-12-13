@@ -83,7 +83,7 @@ jobs:
         run: gh release upload "$RELEASE_TAG" dist/* --clobber
 
   # The Pages site always shows the newest book. This job keeps the book of each release as an
-  # archive on that release; cicd.yml unpacks the archives that website/data/docs_versions.toml
+  # archive on that release; pages.yml unpacks the archives that website/data/docs_versions.toml
   # lists under versions/<version>/ when it publishes Pages.
   docs:
     needs: publish

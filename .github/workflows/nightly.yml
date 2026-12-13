@@ -1,18 +1,13 @@
-name: Nightly safety
+name: Nightly
 
-# Slow safety checks that do not fit the pull request budget. They run on main only, once a night, and on demand.
-# A failure here is a real bug: file an issue and fix the cause, never skip the check.
-#   conform-release  replays the run and test phases with the Release build (CI replays Debug)
-#   cancel-sweep  cancels every e2e stdlib test at each park and fails when cancellation leaks heap blocks
-#   poison-check  runs the corpus under both backends with dead stack slots filled with a pattern
-#   ownership-fuzz  random move/borrow/closure programs, leak-counted, Debug vs Release
-#   view-matrix   generated view programs (trim, slice, split) with temporaries after them, poisoned, in Debug and Release
-#   close-matrix  generated resource programs (every shape and construct that ends a life) must close each resource once, in Debug and Release
-#   resource-matrix  every standard operation, call form and argument form closes each resource once
-#   stress-sched  runs the stdlib sweep under the scheduler stress mode
-#   bench-gate    `ms bench` on bench/perf/guards; fails when an allocation or copy count rose more than 3% over baseline.json
-#   allocator-stress  the heap test and the C library allocator test, 100 runs each on every platform; a race shows once in many runs
-#   perf-counts   instructions of the suite and guard programs under callgrind against bench/perf/counts.txt; opens an issue when one is over 3% higher
+# Slow safety, performance, and networked package checks that do not fit the pull request budget.
+# Runs on main every night and on demand; a failure here is a real bug to file and fix at its cause.
+#   sweeps            cancel-sweep, conform-release, poison-check, view-matrix, close-matrix, resource-matrix,
+#                     ownership-fuzz, stress-sched, bench-gate
+#   allocator-stress  the heap and C library allocator tests, 100+ runs each on all six platforms
+#   perf-counts       instruction counts under callgrind against bench/perf/counts.txt; opens an issue on >3% regression
+#   packages          fetches a package from GitHub over https and runs examples/postgres-service against PostgreSQL
+#                     on Linux, macOS, and Windows
 
 on:
   schedule:
@@ -22,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   sweeps:
@@ -85,6 +79,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,3 +122,66 @@ jobs:
             echo "Bisect that range with \`make perf-counts\` (instruction counts are deterministic), fix the cause or revert, and refresh the file only when the cost is deliberate."
           } > body.md
           gh issue create --title "Nightly perf counts regressed on $(git rev-parse --short HEAD)" --label performance --body-file body.md || gh issue create --title "Nightly perf counts regressed on $(git rev-parse --short HEAD)" --body-file body.md
+
+  packages:
+    name: packages ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    # A step's `shell` cannot be an expression; the job default can (Windows builds inside the MSYS2 shell).
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, runner: ubuntu-24.04, arch: amd64, shell: bash}
+          - {os: darwin, runner: macos-15, arch: arm64, shell: bash}
+          - {os: windows, runner: windows-2025, arch: amd64, shell: 'msys2 {0}'}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/toolchain
+      - name: Install PostgreSQL
+        if: matrix.os == 'darwin'
+        shell: bash
+        run: brew install postgresql@16
+      - name: Build ms
+        run: |
+          cmake --preset release
+          cmake --build --preset release
+      - name: Fetch the package and run the service
+        run: |
+          if [ "$RUNNER_OS" = Windows ] && ! ls -d "/c/Program Files/PostgreSQL/"*/bin > /dev/null 2>&1; then
+            choco install postgresql16 --params '/Password:unused' -y --no-progress
+          fi
+          case "$RUNNER_OS" in
+            Windows) PG_BIN=$(ls -d "/c/Program Files/PostgreSQL/"*/bin | sort -V | tail -1) ;;
+            Linux) PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1) ;;
+            macOS) PG_BIN="$(brew --prefix postgresql@16)/bin" ;;
+          esac
+          export PG_BIN
+          # The MSYS2 shell has no git; `ms install` needs the Git for Windows one.
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="$PATH:/c/Program Files/Git/cmd"; fi
+          ms="$PWD/.artifacts/build/release/src/cli/ms"
+          export MS_PACKAGE_CACHE="$RUNNER_TEMP/packages"
+          cd examples/postgres-service
+          # With ms.lock committed, install downloads exactly the locked commit and checks its hash.
+          "$ms" install
+          # The package ships the script that starts a throwaway server.
+          hash=$(sed -n 's/.*sha256:\([0-9a-f]*\).*/\1/p' ms.lock | head -1)
+          vars=$(bash "$MS_PACKAGE_CACHE/$hash/tests/start-postgres.sh" "$RUNNER_TEMP/pg")
+          export $vars
+          "$ms" build ms.toml -o "$RUNNER_TEMP/service"
+          "$RUNNER_TEMP/service" &
+          service=$!
+          for _ in $(seq 30); do
+            curl -fsS http://127.0.0.1:8080/hello && break
+            sleep 1
+          done
+          first=$(curl -fsS http://127.0.0.1:8080/hello)
+          second=$(curl -fsS http://127.0.0.1:8080/hello)
+          kill "$service" || true
+          echo "$first / $second"
+          [ "$second" = "visit $(( ${first#visit } + 1 ))" ]

@@ -1,0 +1,62 @@
+name: Pages
+
+# Builds the Manuscript book (Hugo + generated API reference), unpacks older versioned release books listed in
+# website/data/docs_versions.toml, and publishes the site to GitHub Pages on pushes to main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build book
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/toolchain
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: '0.146.7'
+          extended: true
+      - run: make book-check
+      - run: make book
+      - run: node --test tests/docs/publication.test.cjs
+      # Older releases keep their own book: each version listed in website/data/docs_versions.toml has a
+      # manuscript-docs archive on its release (built by release.yml), unpacked here.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for version in $(sed -n 's/^version = "\(.*\)"$/\1/p' website/data/docs_versions.toml); do
+            mkdir -p ".artifacts/book/versions/${version}"
+            gh release download "${version}" --repo "$GITHUB_REPOSITORY" --pattern "manuscript-docs-${version}.tar.gz" --output - | tar -xz -C ".artifacts/book/versions/${version}"
+          done
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .artifacts/book
+
+  deploy:
+    name: Publish Pages docs
+    needs: [build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - id: deploy
+        uses: actions/deploy-pages@v5
