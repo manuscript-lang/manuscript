@@ -1,5 +1,4 @@
 /* compiler/check/call_report.c: diagnostics for call argument matching, inference failures, and nullable flow fixes. */
-#include "compiler/check/body.h"
 #include "base/chars.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/syntax/walk.h"
@@ -453,4 +452,99 @@ void body_report_if_unwrap(Body *body, const MsStmt *stmt) {
   ms_strbuild_append(&fix, ms_names_span(body->program->names, binding->u.name));
   ms_strbuild_append_text(&fix, " != null");
   ms_check_attach_fix(body->program, stmt->pos, cond->end, ms_strbuild_finish(&fix));
+}
+
+void body_deny_opaque_build(Body *body, const MsExpr *call, const Target *target) {
+  if (target->nominal == MS_TY_NONE) return;
+  if (target->ref.kind != MS_REF_CASE) {
+    (void)body_opaque_deniedf(body, call->pos, target->nominal, MS_CODE(3000, 9), "it cannot be constructed here");
+    return;
+  }
+  const MsExpr *callee = call->u.call.callee;
+  (void)body_opaque_deniedf(body, call->pos, target->nominal, MS_CHECK_TYPE, "case %N cannot be built here",
+                            callee->kind == MS_E_MEMBER ? callee->u.member.name : callee->u.sym);
+}
+
+void ms_check_missing_message(MsCheckProgram *program, MsSpan name, const MsTy *vars, size_t count, const MsTy *bound, MsInstance *out) {
+  const MsTyTable *types = &program->types;
+  MsStrBuild list = ms_strbuild_new(), parts = ms_strbuild_new(), text = ms_strbuild_new();
+  size_t missing = 0;
+  for (size_t i = 0; i < count; i++) {
+    const MsSpan var = ms_names_span(program->names, ms_ty_row(types, vars[i])->name);
+    if (i > 0) ms_strbuild_append_text(&parts, ", ");
+    if (bound[i] != MS_TY_NONE) { ms_ty_show(&parts, program->names, types, bound[i]); continue; }
+    ms_strbuild_append(&parts, var);
+    ms_ty_list_push(&out->unbound, vars[i]);
+    if (missing++ > 0) ms_strbuild_append_text(&list, ", ");
+    ms_strbuild_append(&list, var);
+  }
+  for (size_t i = 0; i < count; i++) ms_ty_list_push(&out->args, bound[i]);
+  ms_check_appendf(program, &text,
+                   "cannot infer type %s %S for %S; write %S[%S](...) with %s %S; call "
+                   "arguments and the expected result must determine every type parameter",
+                   missing == 1 ? "argument" : "arguments", ms_strbuild_span(&list), name, name, ms_strbuild_span(&parts),
+                   missing == 1 ? "an explicit type for" : "explicit types for", ms_strbuild_span(&list));
+  ms_strbuild_free(&list); ms_strbuild_free(&parts);
+  out->message = ms_strbuild_finish(&text);
+  out->code = MS_CODE(3080, 1);
+}
+
+bool body_report_callback_arity(Body *body, const Target *target, const MsExpr *value, MsTy param, MsTy actual) {
+  const MsTyTable *types = &body->program->types;
+  if (ms_ty_kind(types, param) != MS_TY_FUNCTION || ms_ty_kind(types, actual) != MS_TY_FUNCTION ||
+      !body_mentions_vars(types, param, &target->vars) || ms_ty_param_count(types, param) == ms_ty_param_count(types, actual)) return false;
+  if (!body->quiet) {
+    const size_t have = ms_ty_param_count(types, actual), want = ms_ty_param_count(types, param);
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_printf(&text, "callback mismatch: the function takes %zu parameter%s but this position expects %zu; "
+                              "pass a function with %zu parameter%s, or wrap it in a closure that supplies the rest",
+                       have, have == 1 ? "" : "s", want, want, want == 1 ? "" : "s");
+    ms_check_report(body->program, body->module, value->pos, MS_CODE(3000, 18), ms_strbuild_finish(&text));
+  }
+  return true;
+}
+
+static bool cr_head_differs(const MsTyTable *types, MsTy pattern, MsTy actual) {
+  if (ms_ty_kind(types, pattern) == MS_TY_VARIABLE || ms_ty_kind(types, pattern) == MS_TY_CONTRACT ||
+      actual == MS_TY_NONE || ms_ty_is_invalid(types, actual) || ms_ty_kind(types, actual) == MS_TY_VARIABLE) return false;
+  const MsTyRow *want = ms_ty_row(types, pattern), *have = ms_ty_row(types, actual);
+  return want->kind != have->kind || want->id != have->id;
+}
+
+bool body_report_shape_mismatch(Body *body, const Target *target, const MsExpr *value, MsTy param, MsTy actual) {
+  const MsTyTable *types = &body->program->types;
+  if (!body_mentions_vars(types, param, &target->vars) || body_is_none_name(body, value) || ms_ty_has_invalid(types, actual)) return false;
+  const bool is_pfn = ms_ty_kind(types, param) == MS_TY_FUNCTION, is_afn = ms_ty_kind(types, actual) == MS_TY_FUNCTION;
+  const bool fn_res = is_pfn && is_afn && ms_ty_param_count(types, param) == ms_ty_param_count(types, actual) &&
+                      ms_ty_is(types, ms_ty_result(types, param), MS_BUILTIN_Result) &&
+                      cr_head_differs(types, ms_ty_result(types, param), ms_ty_result(types, actual));
+  const bool bad_shape = !fn_res && !is_pfn && !ms_ty_is(types, param, MS_BUILTIN_Nullable) &&
+                         cr_head_differs(types, param, actual) && !is_afn;
+  if (!fn_res && !bad_shape) return false;
+  if (!body->quiet) {
+    if (fn_res) {
+      const MsTy wanted = ms_ty_result(types, param);
+      ms_check_reportf(body->program, body->module, value->pos, MS_CODE(3000, 18),
+                       "the callback returns %T, but this parameter needs a function returning %T%s",
+                       ms_ty_result(types, actual), wanted,
+                       ms_ty_is(types, wanted, MS_BUILTIN_Result)
+                           ? "; a Result-returning callback reports failure as a value, so wrap the value in ok(...), e.g. () => ok(value)" : "");
+    } else {
+      ms_check_reportf(body->program, body->module, value->pos, MS_CODE(3001, 1),
+                       "expected %T, found %T; the argument must be a %T, and the type variables are inferred from it",
+                       param, actual, param);
+    }
+    const MsExpr *res = value->kind == MS_E_LAMBDA && value->u.lambda.body.len == 1 &&
+                                (value->u.lambda.body.ptr[0]->kind == MS_S_CALL || value->u.lambda.body.ptr[0]->kind == MS_S_RETURN)
+                            ? value->u.lambda.body.ptr[0]->u.expr : NULL;
+    const MsSpan source = body->program->modules.ptr[body->module].source;
+    const MsPos from = res != NULL ? ms_expr_start(res) : (MsPos){0};
+    if (res != NULL && is_pfn && ms_ty_is(types, ms_ty_result(types, param), MS_BUILTIN_Result) &&
+        res->end.offset > from.offset && res->end.offset <= source.len) {
+      MsStrBuild fix = ms_strbuild_new();
+      ms_check_appendf(body->program, &fix, "ok(%S)", ms_span_of(source.ptr + from.offset, res->end.offset - from.offset));
+      ms_check_attach_fix(body->program, from, res->end, ms_strbuild_finish(&fix));
+    }
+  }
+  return true;
 }

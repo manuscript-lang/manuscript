@@ -12,7 +12,7 @@
 #include "base/path.h"
 #include "lsp/lsp_nav_fallback.h"
 #include "lsp/lsp_workspace.h"
-#include "compiler/check/std_cache.h"
+#include "compiler/check/program.h"
 #include "compiler/project/project.h"
 #include "tooling/inspect.h"
 #include "tooling/inspect.h"

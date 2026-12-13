@@ -12,7 +12,7 @@
 #include "base/path.h"
 #include "base/message.h"
 #include "tooling/checked_input.h"
-#include "compiler/check/std_cache.h"
+#include "compiler/check/program.h"
 #include "tooling/findings.h"
 #include "lsp/lsp_internal.h"
 #include "lsp/lsp_workspace.h"

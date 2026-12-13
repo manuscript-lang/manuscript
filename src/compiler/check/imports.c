@@ -8,7 +8,6 @@
 #include "base/strbuild.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/program.h"
-#include "compiler/check/std_cache.h"
 #include "compiler/syntax/lex.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"

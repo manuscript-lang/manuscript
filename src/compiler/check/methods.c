@@ -10,13 +10,13 @@ MS_MAP_DEFINE(MsNameHeads, ms_name_heads, uint64_t, uint32_t, ms_hash_u64_key, m
 typedef struct Pending { MsNameHeads heads; uint32_t *next; size_t first, len, cap; } Pending;
 #define NO_ENTRY UINT32_MAX
 
-typedef struct Context {
+typedef struct MethodCtx {
   Resolver resolver;
   MsCheckProgram *program;
   uint32_t module;
   MsTyList fresh, open;
   Pending pending;
-} Context;
+} MethodCtx;
 
 static uint64_t pending_key(const MsCheckProgram *program, MsName name, MsTy receiver) {
   return (uint64_t)name << 32 | ms_ty_row(&program->types, receiver)->id;
@@ -33,7 +33,7 @@ static void pending_add(Pending *pending, uint64_t key, size_t entry) {
   ms_name_heads_put(&pending->heads, key, (uint32_t)entry);
 }
 
-static void report(const Context *ctx, MsPos pos, MsCode code, const char *prefix, MsName name, const char *suffix) {
+static void report(const MethodCtx *ctx, MsPos pos, MsCode code, const char *prefix, MsName name, const char *suffix) {
   ms_check_reportf(ctx->program, ctx->module, pos, code, "%s%N%s", prefix, name, suffix);
 }
 
@@ -62,7 +62,7 @@ static bool receiver_reported(const MsCheckProgram *program, uint32_t module, co
   return false;
 }
 
-static MsSymbolId receiver_symbol(Context *ctx, const MsDecl *decl, bool *primitive) {
+static MsSymbolId receiver_symbol(MethodCtx *ctx, const MsDecl *decl, bool *primitive) {
   const MsCheckProgram *program = ctx->program;
   const MsTypeRef *receiver = decl->u.impl.receiver;
   const bool standard = !ms_check_is_user_module(program, ctx->module);
@@ -92,7 +92,7 @@ static MsSymbolId receiver_symbol(Context *ctx, const MsDecl *decl, bool *primit
   return id;
 }
 
-static void append_parameter_names(const Context *ctx, const MsSymbol *sym, MsStrBuild *text) {
+static void append_parameter_names(const MethodCtx *ctx, const MsSymbol *sym, MsStrBuild *text) {
   const MsTypeParams params = ms_check_decl_type_params(sym->decl);
   for (uint32_t i = 0; i < params.len; i++) {
     ms_strbuild_append_text(text, i == 0 ? "[" : ", ");
@@ -109,7 +109,7 @@ static bool writes_name(const MsTypeRef *ref, MsName name) {
   return writes_name(ref->result, name);
 }
 
-static void enter_form_variables(Context *ctx, const MsSymbol *sym, const MsDecl *decl) {
+static void enter_form_variables(MethodCtx *ctx, const MsSymbol *sym, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   const MsTypeParams params = ms_check_decl_type_params(sym->decl);
   for (uint32_t i = 0; i < params.len; i++) {
@@ -211,7 +211,7 @@ static FormRelation relate_entry(MsCheckProgram *program, MsTy receiver, const M
   return rel > best ? rel : best;
 }
 
-static FormRelation earlier_form(Context *ctx, MsTy receiver, MsName name) {
+static FormRelation earlier_form(MethodCtx *ctx, MsTy receiver, MsName name) {
   MsCheckProgram *program = ctx->program;
   FormRelation result = FORM_DISJOINT;
   const MsMethodKeyList *named = &program->method_index.by_name;
@@ -228,7 +228,7 @@ static FormRelation earlier_form(Context *ctx, MsTy receiver, MsName name) {
   return result;
 }
 
-static void enter_own_variables(Context *ctx, const MsMethod *method, MsTyList *own) {
+static void enter_own_variables(MethodCtx *ctx, const MsMethod *method, MsTyList *own) {
   MsCheckProgram *program = ctx->program;
   for (uint32_t i = 0; i < method->func.type_params.len; i++) {
     const MsTypeParam *p = method->func.type_params.ptr[i];
@@ -261,7 +261,7 @@ static void enter_own_variables(Context *ctx, const MsMethod *method, MsTyList *
 
 enum { MAX_METHOD_VARIABLES = 16 };
 
-static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
+static void add_methods(MethodCtx *ctx, const MsDecl *decl, MsTy receiver) {
   MsCheckProgram *program = ctx->program;
   Resolver *resolver = &ctx->resolver;
   const size_t form_mark = resolver->names.len;
@@ -301,7 +301,7 @@ static void add_methods(Context *ctx, const MsDecl *decl, MsTy receiver) {
   }
 }
 
-static MsTy set_receiver(Context *ctx, MsTy set, const MsTyList *members) {
+static MsTy set_receiver(MethodCtx *ctx, MsTy set, const MsTyList *members) {
   MsCheckProgram *program = ctx->program;
   const MsTy self = ms_ty_variable_new(&program->types, ms_names_intern(program->names, ms_span_of_text("Self")),
                                        ms_check_unique_id(program, "var"));
@@ -319,7 +319,7 @@ static MsTy set_receiver(Context *ctx, MsTy set, const MsTyList *members) {
   return self;
 }
 
-static bool add_set_block(Context *ctx, const MsDecl *decl) {
+static bool add_set_block(MethodCtx *ctx, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   const MsSymbolId *own = ms_scope_get(&program->modules.ptr[ctx->module].scope, decl->u.impl.receiver->name);
   if (own == NULL || program->symbols.ptr[*own].kind != MS_SYMBOL_ALIAS || decl->u.impl.receiver->args.len != 0) return false;
@@ -348,7 +348,7 @@ static bool add_set_block(Context *ctx, const MsDecl *decl) {
 
 /* `fn Simd[T, N].name()` in intrinsics.ms: the built-in vector type has no declaration of its own to take type
  * parameters from, so its receiver names two fresh variables, the lane type and the lane count. */
-static bool add_simd_block(Context *ctx, const MsDecl *decl) {
+static bool add_simd_block(MethodCtx *ctx, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   const MsTypeRef *receiver = decl->u.impl.receiver;
   if (ms_check_is_user_module(program, ctx->module) || receiver->args.len != 2 ||
@@ -394,7 +394,7 @@ static bool add_simd_block(Context *ctx, const MsDecl *decl) {
   return true;
 }
 
-static void add_block(Context *ctx, const MsDecl *decl) {
+static void add_block(MethodCtx *ctx, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   Resolver *resolver = &ctx->resolver;
   if (add_set_block(ctx, decl) || add_simd_block(ctx, decl)) return;
@@ -530,7 +530,7 @@ const MsMethodEntry *ms_check_method_at(const MsCheckProgram *program, uint32_t 
   return at != 0 ? &program->methods.ptr[at - 1] : NULL;
 }
 
-static void add_interface_defaults(Context *ctx, const MsDecl *decl) {
+static void add_interface_defaults(MethodCtx *ctx, const MsDecl *decl) {
   MsCheckProgram *program = ctx->program;
   const MsSymbolId sym_id = ms_check_decl_symbol(program, ctx->module, decl->id);
   if (sym_id == 0) return;
@@ -563,7 +563,7 @@ static void add_interface_defaults(Context *ctx, const MsDecl *decl) {
 }
 
 void ms_check_methods(MsCheckProgram *program, uint32_t module) {
-  Context ctx = {.program = program, .module = module, .pending = {.first = program->methods.len}};
+  MethodCtx ctx = {.program = program, .module = module, .pending = {.first = program->methods.len}};
   resolver_init(&ctx.resolver, program, module);
   const MsModule *tree = program->modules.ptr[module].tree;
   for (uint32_t i = 0; i < tree->ndecls; i++) {

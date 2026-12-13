@@ -3,7 +3,6 @@
 #define MS_COMPILER_LOWER_LOWER_INTERNAL_H
 
 #include "compiler/lower/lower.h"
-#include "compiler/check/hooks.h"
 #include "compiler/check/properties.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"

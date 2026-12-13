@@ -14,7 +14,6 @@
 #include "base/path.h"
 #include "base/sort.h"
 #include "compiler/check/program.h"
-#include "compiler/check/std_cache.h"
 #include "compiler/project/project.h"
 #include "tooling/diag_json.h"
 #include "cli/check_fix.h"

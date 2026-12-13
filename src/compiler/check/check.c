@@ -5,12 +5,9 @@
 #include "base/chars.h"
 #include "base/fatal.h"
 #include "base/sort.h"
-#include "compiler/check/body.h"
-#include "compiler/check/hooks.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/std_cache.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"
@@ -519,4 +516,70 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
   ms_check_finite_types(program);
   ms_check_finite_functions(program);
   finish_diagnostics(program);
+}
+
+/* ---- reachable method targets (formerly targets.c) ---- */
+
+static const MsDef *target_contract_def(const MsCheckProgram *program, MsTy ty) {
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
+}
+
+typedef struct TargetVisit { MsTargetFn visit; void *ctx; } TargetVisit;
+static void visit_target(void *ctx, const MsMethodEntry *entry) {
+  const TargetVisit *target = ctx;
+  target->visit(target->ctx, entry->module, entry->source->id);
+}
+
+void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
+  if (ty == MS_TY_NONE || ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return;
+  ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit_target, &(TargetVisit){visit, ctx});
+}
+
+static void target_implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {
+  for (size_t i = 0; contract != NULL && i < contract->operations.len; i++) {
+    ms_check_method_targets(program, concrete, contract->operations.ptr[i].name, visit, ctx);
+  }
+}
+
+void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx) {
+  target_implementors(program, target_contract_def(program, conversion->to), conversion->from, visit, ctx);
+}
+
+static void target_closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTargetFn visit, void *ctx) {
+  MsName close = MS_NAME_EMPTY;
+  if (ms_names_find(program->names, ms_span_of_text("close"), &close)) ms_check_method_targets(program, ty, close, visit, ctx);
+  const size_t count = ms_ty_arg_count(&program->types, ty);
+  for (size_t i = 0; depth < 4 && i < count; i++) target_closes(program, ms_ty_args(&program->types, ty)[i], depth + 1, visit, ctx);
+}
+
+static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars,
+                                     size_t var_count, MsTargetFn visit, void *ctx) {
+  for (uint32_t i = 0; i < call->type_arg_count && i < var_count; i++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[i]);
+    const MsTy concrete = call->type_args[i];
+    if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) continue;
+    const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
+    for (size_t b = 0; b < bounds->len; b++) target_implementors(program, target_contract_def(program, bounds->ptr[b]), concrete, visit, ctx);
+  }
+}
+
+void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
+  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) return;
+  for (uint32_t i = 0; i < call->type_arg_count; i++) target_closes(program, call->type_args[i], 0, visit, ctx);
+  if (call->callee.kind == MS_REF_FUNCTION) {
+    if (call->callee.decl.module < program->modules.len) {
+      const MsModuleInfo *info = &program->modules.ptr[call->callee.decl.module];
+      for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+        const MsSymbol *sym = &program->symbols.ptr[id];
+        if (sym->decl != NULL && sym->decl->id == call->callee.decl.node) {
+          visit_bound_implementors(program, call, program->symbol_vars.ptr + sym->var_at, sym->var_count, visit, ctx);
+          break;
+        }
+      }
+    }
+    return;
+  }
+  const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
+  if (method != NULL) visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
 }
