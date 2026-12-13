@@ -217,11 +217,8 @@ static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, boo
   const uint32_t owner = (uint32_t)((uint64_t)id >> ISOLATE_SHIFT);
   MsMail *const mail = promise_is_foreign(id) ? ms_mail_alloc() : NULL;
   if (mail != NULL) {
-    *mail = (MsMail){.kind = MS_MAIL_PROMISE,
-                     .a = MAIL_DONE | (failed ? 1u << 16 : 0u),
-                     .b = (uint64_t)id,
-                     .p = block,
-                     .q = desc};
+    *mail = (MsMail){
+        .kind = MS_MAIL_PROMISE, .a = MAIL_DONE | (failed ? 1u << 16 : 0u), .b = (uint64_t)id, .p = block, .q = desc};
     if (ms_isolate_post(owner, mail)) return;
     ms_mail_free(mail);
   }
