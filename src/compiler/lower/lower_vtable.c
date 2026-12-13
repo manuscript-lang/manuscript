@@ -246,6 +246,11 @@ static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConver
   }
 }
 
+const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind) {
+  const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
+  for (; c != NULL && c < end && c->node == expr->id; c++) if (c->kind == kind) return c;
+  return NULL;
+}
 MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop) {
   const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
   if (c == NULL || value == MIR_NONE) return value;

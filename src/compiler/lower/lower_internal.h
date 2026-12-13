@@ -460,7 +460,7 @@ bool fn_held_by_address(LowerFn *fn, const MsExpr *expr, const MsCall *call, uin
  * borrow is that address. False when `place` is no such path. */
 bool fn_stored_place_address(LowerFn *fn, const MsExpr *place, MirValue *addr);
 /* The conversion of `kind` the checker recorded on `expr`, or NULL. */
-static inline const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind) { return ms_facts_conversion_of(fn->facts, expr->id, kind); }
+const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind);
 MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr);
 bool fn_for(LowerFn *fn, const MsStmt *stmt);
 MirValue fn_text(LowerFn *fn, const MsExpr *expr);
