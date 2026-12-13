@@ -14,7 +14,7 @@ This page covers the design choices behind Manuscript and the tradeoffs they mak
 
 Garbage collection adds pause latency and unpredictable memory use; manual lifetimes add notation that permeates every generic signature and closure. Manuscript takes a middle point:
 
-- Every heap value has one owner, with no GC and no reference counting.
+- Every heap value has one owner, with no GC. Reference counting is opt-in, through `Shared[T]`.
 - Parameters take ownership unless written `&T` (borrow) or `var` (change in place). Storing into a collection, returning, or passing to a by-value parameter transfers ownership; `.clone()` is the only copy.
 - Functions that return a borrowed part of an input mark the source parameter with `hold` and the return type with `&` (for example `fn hold Box.list() &List[Int]`).
 
