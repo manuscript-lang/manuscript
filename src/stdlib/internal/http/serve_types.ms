@@ -5,12 +5,12 @@ import (
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_curl_transfer_head, ms_curl_transfer_read, ms_serve_int_to_ptr,
-	ms_serve_realtime_seconds, ms_serve_rt_address_text, ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_end, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_idle, ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr,
-	ms_serve_slots_free, ms_serve_slots_new, ms_token_free, ms_token_post,
-	msrt_serve_slot_swap, msstd_curl_client_get,
+	ms_curl_transfer_free, ms_curl_transfer_head, ms_curl_transfer_read,
+	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_address_text,
+	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
+	ms_serve_rt_conn_get, ms_serve_rt_conn_idle, ms_serve_rt_conn_slot,
+	ms_serve_rt_conn_write_ptr, ms_serve_slots_free, ms_serve_slots_new, ms_token_free,
+	ms_token_post, msrt_serve_slot_swap, msstd_curl_client_get,
 	msstd_curl_transfer_end from "@std/internal/abi/net.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
@@ -26,7 +26,15 @@ import (
 
 export extern type NativeHttpClient
 
-export extern type NativeCurlTransfer
+export extern type NativeCurlTransferRaw
+
+export type NativeCurlTransfer {
+	raw Ptr[NativeCurlTransferRaw]?
+}
+
+fn move NativeCurlTransfer.drop() Void {
+	ms_curl_transfer_free(self.raw)
+}
 
 export extern type NativeServing
 
@@ -55,25 +63,25 @@ export fn client_max_redirects(c &NativeHttpClient) Int {
 // The raw response head, copied out of the transfer.
 // ms: allow_effect ffi
 export fn curl_transfer_head(t &NativeCurlTransfer) Bytes {
-	raw := ms_curl_transfer_head(t)
+	raw := ms_curl_transfer_head(t.raw)
 	return msrt_bytes_adopt(raw.ptr, raw.len, raw.cap)
 }
 
 // The next body chunk (up to `max` bytes), or null once the body ends.
 // ms: allow_effect ffi
 export fn curl_transfer_read(t &NativeCurlTransfer, max UInt) Bytes?! {
-	raw := ms_curl_transfer_read(t, max)?
+	raw := ms_curl_transfer_read(t.raw, max)?
 	if raw == null { return ok(null) }
 
 	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
 }
 
 export fn curl_transfer_discard(t &NativeCurlTransfer) Void {
-	msstd_curl_transfer_end(t, true)
+	msstd_curl_transfer_end(t.raw, true)
 }
 
 export fn curl_transfer_close(t &NativeCurlTransfer) Void {
-	msstd_curl_transfer_end(t, false)
+	msstd_curl_transfer_end(t.raw, false)
 }
 
 // ms: allow_effect ffi

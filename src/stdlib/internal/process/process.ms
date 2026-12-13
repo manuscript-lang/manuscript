@@ -4,7 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, CSize, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
-	CommandOutput, ProcessInfo, Stdio, Subprocess from "@std/os/process.ms",
+	CommandOutput, ProcessInfo, Stdio from "@std/os/process.ms",
 	CpuInfo, MemoryUsage, NetworkInterface, RuntimeCounts,
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
@@ -15,8 +15,9 @@ import (
 	ms_host_error_is, ms_host_executable, ms_host_fail, ms_host_metrics, ms_host_pid,
 	ms_host_ppid, ms_host_priority, ms_host_resident_memory, ms_host_set_env,
 	ms_host_set_priority, ms_host_set_title, ms_host_uname, ms_host_unset_env,
-	ms_process_heap_stats, ms_sys_process_user_groups, ms_system_constant,
-	ms_system_cpu_rows, msstd_process_command_run_raw, msstd_process_command_spawn_raw,
+	ms_process_heap_stats, ms_process_signal_free, ms_process_subprocess_free,
+	ms_sys_process_user_groups, ms_system_constant, ms_system_cpu_rows,
+	msstd_process_command_run_raw, msstd_process_command_spawn_raw,
 	msstd_process_environment_map, msstd_process_replace_raw,
 	msstd_process_subprocess_get, msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
@@ -237,10 +238,26 @@ export fn msstd_process_runtime_counts() RuntimeCounts! {
 }
 
 // The runtime handle behind a `Subprocess`.
-export extern type NativeSubprocess
+export extern type NativeSubprocessRaw
+
+export type NativeSubprocess {
+	raw Ptr[NativeSubprocessRaw]?
+}
+
+fn move NativeSubprocess.drop() Void {
+	ms_process_subprocess_free(self.raw)
+}
 
 // The runtime handle behind a signal watcher.
-export extern type NativeSignals
+export extern type NativeSignalsRaw
+
+export type NativeSignals {
+	raw Ptr[NativeSignalsRaw]?
+}
+
+fn move NativeSignals.drop() Void {
+	ms_process_signal_free(self.raw)
+}
 
 fn einval[T]() T! {
 	return error(invalid_input())
@@ -364,22 +381,24 @@ export fn msstd_process_command_run(
 
 export fn msstd_process_command_spawn(
 	spec &CommandSpec, stdin, stdout, stderr Stdio
-) Subprocess! {
+) NativeSubprocess! {
 	if not spec_valid(spec) { return einval() }
-	return enrich_start_error(
+
+	raw := enrich_start_error(
 		msstd_process_command_spawn_raw(
 			spec.program, spec.arguments, stdin, stdout, stderr, spec.cwd,
 			not spec.env.is_empty(), spec_env(spec)
 		),
 		spec.program,
 		spec.cwd,
-	)
+	)?
+	return ok(NativeSubprocess(raw: raw))
 }
 
 // The runtime stream-table id of the child's pipe: 0 stdin, 1 stdout, 2 stderr; -1 when
 // there is no pipe.
 export fn msstd_process_subprocess_stream_id(handle &NativeSubprocess, which Int) Int {
-	return msstd_process_subprocess_get(handle, which)
+	return msstd_process_subprocess_get(handle.raw, which)
 }
 
 export SUBPROCESS_PID Int := 3
@@ -387,12 +406,13 @@ export SUBPROCESS_MAX_RESIDENT Int := 4
 
 export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
 	return (
-		msstd_process_subprocess_get(handle, SUBPROCESS_MAX_RESIDENT).to_uint64() or 0
+		msstd_process_subprocess_get(handle.raw, SUBPROCESS_MAX_RESIDENT).to_uint64()
+		or 0
 	)
 }
 
 export fn msstd_process_subprocess_pid(handle &NativeSubprocess) Int {
-	return msstd_process_subprocess_get(handle, SUBPROCESS_PID)
+	return msstd_process_subprocess_get(handle.raw, SUBPROCESS_PID)
 }
 
 fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {

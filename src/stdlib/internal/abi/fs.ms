@@ -10,7 +10,7 @@ import (
 	Timestamp from "@std/time.ms",
 
 	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
-	NativeFile, NativeWatcher, RawWatcher from "@std/internal/fs/fs.ms",
+	NativeFile, NativeWatcherRaw from "@std/internal/fs/fs.ms",
 )
 
 export extern fn msstd_io_close(file NativeFile) Void!
@@ -57,13 +57,15 @@ export extern fn msstd_fs_file_set_times(
 	file NativeFile, accessed, modified Timestamp
 ) Void!
 
-export extern fn ms_fs_watch_next(watcher NativeWatcher) MsFsEvent?!
+export extern fn ms_fs_watch_next(watcher Ptr[NativeWatcherRaw]?) MsFsEvent?!
 
-export extern fn msstd_fs_watch_close(watcher NativeWatcher) Void
+export extern fn msstd_fs_watch_close(watcher Ptr[NativeWatcherRaw]?) Void
+
+export extern fn ms_fs_watch_free(watcher Ptr[NativeWatcherRaw]?) Void
 
 export extern fn msstd_fs_watch_native(
 	path String, recursive Bool, max_events UInt?, overflow String
-) RawWatcher!
+) Ptr[NativeWatcherRaw]?!
 
 // The text a path resolves to, written into `dst`: `which` is PATH_REALPATH or
 // PATH_READLINK.

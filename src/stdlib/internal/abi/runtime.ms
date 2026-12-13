@@ -10,7 +10,7 @@ import (
 	BigInt from "@std/math/math.ms",
 
 	Bignum, BnCtx, MsBuf from "@std/internal/abi/types.ms",
-	NativeRawTerminal, NativeTerminalSize from "@std/internal/runtime/io.ms",
+	NativeRawTerminalRaw, NativeTerminalSize from "@std/internal/runtime/io.ms",
 )
 
 // The entry slots a map has, live or removed: the range `msrt_map_key_at` and
@@ -306,28 +306,34 @@ export extern fn ms_sys_fs_redirect_null(which CInt) CInt
 
 export extern fn msstd_io_stdout_status(flush Bool) Void!
 
-export extern fn msstd_terminal_raw_mode() NativeRawTerminal!
+export extern fn msstd_terminal_raw_mode() Ptr[NativeRawTerminalRaw]?!
 
 export extern fn msstd_terminal_size() NativeTerminalSize!
 
-export extern fn msstd_terminal_raw_terminal_close(handle NativeRawTerminal) Void
+export extern fn ms_terminal_raw_terminal_free(handle Ptr[NativeRawTerminalRaw]?) Void
+
+export extern fn msstd_terminal_raw_terminal_close(
+	handle Ptr[NativeRawTerminalRaw]?
+) Void
 
 export extern fn msstd_terminal_raw_terminal_share(
-	handle NativeRawTerminal
-) NativeRawTerminal
+	handle Ptr[NativeRawTerminalRaw]?
+) Ptr[NativeRawTerminalRaw]?
 
-export extern fn ms_terminal_read_bytes(handle NativeRawTerminal, quick Bool) MsBuf?!
+export extern fn ms_terminal_read_bytes(
+	handle Ptr[NativeRawTerminalRaw]?, quick Bool
+) MsBuf?!
 
 export extern fn msstd_terminal_raw_terminal_set_restore(
-	handle NativeRawTerminal, text String
+	handle Ptr[NativeRawTerminalRaw]?, text String
 ) Void
 
 export extern fn msstd_terminal_raw_terminal_size(
-	handle NativeRawTerminal
+	handle Ptr[NativeRawTerminalRaw]?
 ) NativeTerminalSize!
 
 export extern fn msstd_terminal_raw_terminal_write(
-	handle NativeRawTerminal, text String
+	handle Ptr[NativeRawTerminalRaw]?, text String
 ) Void!
 
 export extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?

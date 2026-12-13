@@ -596,10 +596,12 @@ fn send_hop(
 ) SentHop! {
 	send_body := hop_sends_body(hop, body)
 	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
-	transfer := msstd_curl_transfer_start(
-		client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
-		plan.lines, body, send_body, deadline != null, deadline or 0
-	)?
+	transfer := NativeCurlTransfer(
+		raw: msstd_curl_transfer_start(
+			client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
+			plan.lines, body, send_body, deadline != null, deadline or 0
+		)?
+	)
 	head := decode_head(curl_transfer_head(transfer))?
 	if not content_lengths_valid(head.fields) {
 		return error(

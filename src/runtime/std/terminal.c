@@ -52,10 +52,6 @@ typedef struct {
   MsStrBuild restore;
 } MsTerminal;
 typedef struct {
-  MsObj header;
-  MsTerminal *term;
-} MsTerminalHandle;
-typedef struct {
   MsTerminal *term;
   bool quick, ended;
   uv_timer_t timer;
@@ -146,28 +142,21 @@ static void on_resize(uv_signal_t *h, int sig) {
   uv_stop(h->loop);
 }
 static void on_timeout(uv_timer_t *t) { uv_stop(t->loop); }
-static void handle_drop(MsObj *o) {
-  MsTerminalHandle *h = (MsTerminalHandle *)o;
-  MsTerminal *t = h->term;
-  ms_free(h);
+void ms_terminal_raw_terminal_free(void *h) {
+  if (h == NULL) return;
+  MsTerminal *t = (MsTerminal *)h;
   if (atomic_fetch_sub(&t->handles, 1) == 1) term_close(t, true);
   term_release(t);
 }
-static MsObj *new_handle(MsTerminal *t) {
-  MsTerminalHandle *h = ms_alloc_zeroed(sizeof *h);
-  atomic_fetch_add(&t->handles, 1);
-  h->header.drop = handle_drop;
-  h->term = t;
-  return &h->header;
-}
 
-uint8_t msstd_terminal_raw_mode(MsObj **out, MsErr *err) {
+uint8_t msstd_terminal_raw_mode(void **out, MsErr *err) {
+  *out = NULL;
   ms_err_set(err, ms_string_empty());
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   if (atomic_load(&active_term) != NULL) return MS_STATUS_BUSY;
   MsTerminal *t = ms_alloc_zeroed(sizeof *t);
   atomic_init(&t->refs, 1);
-  atomic_init(&t->handles, 0);
+  atomic_init(&t->handles, 1);
   atomic_init(&t->closed, false);
   t->restore = ms_strbuild_new();
   if (uv_mutex_init(&t->read_lock) < 0) {
@@ -212,18 +201,22 @@ uint8_t msstd_terminal_raw_mode(MsObj **out, MsErr *err) {
     return MS_STATUS_BUSY;
   }
   if (!atomic_flag_test_and_set(&exit_reg)) msrt_process_on_exit(restore_at_exit);
-  *out = new_handle(t);
+  *out = t;
   return MS_STATUS_OK;
 }
-static MsTerminal *of(const MsObj *o) { return ((const MsTerminalHandle *)o)->term; }
-MsObj *msstd_terminal_raw_terminal_share(const MsObj *h) {
-  MsTerminal *t = of(h);
+void *msstd_terminal_raw_terminal_share(void *h) {
+  if (h == NULL) return NULL;
+  MsTerminal *t = (MsTerminal *)h;
   atomic_fetch_add(&t->refs, 1);
-  return new_handle(t);
+  atomic_fetch_add(&t->handles, 1);
+  return t;
 }
-void msstd_terminal_raw_terminal_close(const MsObj *h) { term_close(of(h), true); }
-void msstd_terminal_raw_terminal_set_restore(const MsObj *h, const MsString *text) {
-  MsTerminal *t = of(h);
+void msstd_terminal_raw_terminal_close(void *h) {
+  if (h != NULL) term_close((MsTerminal *)h, true);
+}
+void msstd_terminal_raw_terminal_set_restore(void *h, const MsString *text) {
+  if (h == NULL) return;
+  MsTerminal *t = (MsTerminal *)h;
   ms_strbuild_clear(&t->restore);
   ms_strbuild_append(&t->restore, ms_string_span(text));
 }
@@ -233,17 +226,19 @@ static bool cancelled(void) {
   ms_cancel_deliver();
   return true;
 }
-uint8_t msstd_terminal_raw_terminal_size(const MsObj *h, MsTerminalSize *out) {
+uint8_t msstd_terminal_raw_terminal_size(void *h, MsTerminalSize *out) {
   *out = (MsTerminalSize){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
-  MsTerminal *t = of(h);
+  if (h == NULL) return MS_STATUS_CLOSED;
+  MsTerminal *t = (MsTerminal *)h;
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   return (tty_size_fd(1, out) || tty_size_fd(0, out)) ? MS_STATUS_OK : MS_STATUS_NOT_TERMINAL;
 }
-uint8_t msstd_terminal_raw_terminal_write(const MsObj *h, const MsString *text, MsErr *err) {
+uint8_t msstd_terminal_raw_terminal_write(void *h, const MsString *text, MsErr *err) {
   ms_err_set(err, ms_string_empty());
   if (cancelled()) return MS_STATUS_CANCELLED;
-  MsTerminal *t = of(h);
+  if (h == NULL) return MS_STATUS_CLOSED;
+  MsTerminal *t = (MsTerminal *)h;
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   if (write_all(t, ms_string_span(text), true)) return MS_STATUS_OK;
   if (cancelled()) return MS_STATUS_CANCELLED;
@@ -295,10 +290,11 @@ static void read_free(void *p) {
   term_release(w->term);
   ms_free(w);
 }
-uint8_t ms_terminal_read_bytes(const MsObj *h, uint8_t quick, MsBuf *out) {
+uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBuf *out) {
   *out = (MsBuf){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
-  MsTerminal *t = of(h);
+  if (h == NULL) return MS_STATUS_CLOSED;
+  MsTerminal *t = (MsTerminal *)h;
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   ReadWait *w = ms_alloc_zeroed(sizeof *w);
   atomic_fetch_add(&t->refs, 1);
