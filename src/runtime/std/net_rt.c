@@ -52,9 +52,10 @@ MsObj *msstd_net_ip_new(const MsBytes *raw) {
   return addr_new(b);
 }
 MsObj *msstd_net_cidr_new(const MsBytes *raw) { return msstd_net_ip_new(raw); }
-/* Plain C ABI: the 18 raw bytes of an address or a CIDR. */
-void ms_net_ip_raw(const MsObj *o, uint8_t *buf) { __builtin_memcpy(buf, ((const NetAddrCell *)o)->raw, 18); }
-void ms_net_cidr_raw(const MsObj *o, uint8_t *buf) { ms_net_ip_raw(o, buf); }
+void msstd_net_ip_bytes(const MsObj *o, MsList *out) {
+  *out = ms_bytes_view(ms_span_of(((const NetAddrCell *)o)->raw, 18));
+}
+void msstd_net_cidr_bytes(const MsObj *o, MsList *out) { msstd_net_ip_bytes(o, out); }
 
 static atomic_uintptr_t g_ip_cbs[4];
 static const MsObjectCodec *object_codec(const char *name);

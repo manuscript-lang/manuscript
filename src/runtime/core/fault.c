@@ -286,9 +286,8 @@ static MsFaultText build_report(const MsUnwind *unwind, MsFaultKind kind, MsSpan
   return (MsFaultText){.bytes = text.bytes.ptr, .length = text.bytes.len, .detail = detail};
 }
 
-MS_NORETURN MS_NOINLINE static void raise_fault(MsFaultKind kind, MsSpan message, bool oom, void *owned) {
+MS_NORETURN MS_NOINLINE static void raise_fault(MsFaultKind kind, MsSpan message, void *owned) {
   MsUnwind *const unwind = &ms_task_running()->unwind;
-  (void)oom;
   if (unwind->reporting) ms_fault_fatal(kind, message);
   unwind->reporting = true;
   MsFaultText text = build_report(unwind, kind, message, owned, (uintptr_t)__builtin_frame_address(0));
@@ -321,11 +320,11 @@ void ms_fault_postf(MsFaultKind kind, const char *format, ...) {
   ms_fault_post_built(kind, &message);
 }
 void ms_fault_post_text(MsFaultKind kind, const char *message) { post_fault(kind, ms_span_of_text(message), NULL); }
-void ms_fault(MsFaultKind kind, MsSpan message) { raise_fault(kind, message, false, NULL); }
+void ms_fault(MsFaultKind kind, MsSpan message) { raise_fault(kind, message, NULL); }
 void ms_fault_text(MsFaultKind kind, const char *message) { ms_fault(kind, ms_span_of_text(message)); }
 
 static void raise_base_fatal(MsFatalKind kind, MsSpan message) {
-  raise_fault(ms_fault_kind_of_fatal(kind), message, kind == MS_FATAL_OUT_OF_MEMORY, NULL);
+  raise_fault(ms_fault_kind_of_fatal(kind), message, NULL);
 }
 void ms_fault_install_base_hook(void) { ms_fatal_install(raise_base_fatal); }
 

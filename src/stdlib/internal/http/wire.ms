@@ -108,8 +108,8 @@ fn eq_str_exact(hold data &Bytes, off, end UInt, lit &String) Bool {
 	return true
 }
 
-fn is_ws_sniff(b Int) Bool {
-	return b == 9 or b == 10 or b == 12 or b == 13 or b == 32
+fn is_ws_sniff(b UInt8) Bool {
+	return b == b'\t' or b == b'\n' or b == b'\x0c' or b == b'\r' or b == b' '
 }
 
 fn is_html_tag(hold data &Bytes, off, end UInt, tag &String) Bool {
@@ -118,8 +118,8 @@ fn is_html_tag(hold data &Bytes, off, end UInt, tag &String) Bool {
 	tag_end UInt := off + tag.view_bytes().length()
 	if tag_end >= end or end > data.length() { return false }
 
-	b := u8(data, tag_end)
-	return b == 62 or is_ws_sniff(b)
+	b := data[tag_end]
+	return b == b'>' or is_ws_sniff(b)
 }
 
 fn is_mp4(hold data &Bytes, len UInt) Bool {
@@ -146,10 +146,10 @@ fn match_html_or_xml(hold data &Bytes, len UInt) Int {
 	if len > data.length() { return -1 }
 
 	var i UInt = 0
-	while i < len and is_ws_sniff(u8(data, i)) {
+	while i < len and is_ws_sniff(data[i]) {
 		i += 1
 	}
-	if i >= len or data[i] != 60 { return -1 }
+	if i >= len or data[i] != b'<' { return -1 }
 	if eq_str_exact(data, i, len, "<?xml") { return 2 }
 	if eq_str_exact(data, i, len, "<!--") { return 3 }
 
@@ -197,22 +197,25 @@ fn match_signature(hold data &Bytes, len UInt) Int {
 	return -1
 }
 
-fn is_binary_byte(b Int) Bool {
-	return b < 32 and b != 9 and b != 10 and b != 12 and b != 13 and b != 27
+fn is_binary_byte(b UInt8) Bool {
+	return (
+		b < b' ' and b != b'\t' and b != b'\n' and b != b'\x0c' and b != b'\r'
+		and b != b'\x1b'
+	)
 }
 
 // Whether the first `n` bytes include a control byte that text never has.
 fn has_binary_byte(hold data &Bytes, n UInt) Bool {
 	var i UInt = 0
 	while (
-		i + 4 <= n and data[i] >= 32 and data[i + 1] >= 32 and data[i + 2] >= 32
-		and data[i + 3] >= 32
+		i + 4 <= n and data[i] >= b' ' and data[i + 1] >= b' ' and data[i + 2] >= b' '
+		and data[i + 3] >= b' '
 	) {
 		i += 4
 	}
 
 	while i < n {
-		if is_binary_byte(u8(data, i)) { return true }
+		if is_binary_byte(data[i]) { return true }
 
 		i += 1
 	}
