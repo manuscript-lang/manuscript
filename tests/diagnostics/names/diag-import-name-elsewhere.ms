@@ -6,3 +6,4 @@ export fn main() Int {
 	return 0
 }
 // expect-error: MS2002 3:8-3:17 unknown standard module @std/io/closeable.ms; Closeable is exported by "@std/core.ms"
+// expect-fix: 3:23-3:45 "\"@std/core.ms\""

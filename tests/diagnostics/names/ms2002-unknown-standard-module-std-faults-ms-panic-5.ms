@@ -24,6 +24,7 @@ test "return contracts" {
 	discard(1)
 }
 // expect-error: MS2002 3:8-3:13 unknown standard module @std/faults.ms; panic is exported by "@std/core.ms"
+// expect-fix: 3:19-3:35 "\"@std/core.ms\""
 // expect-error: MS3000 5:1 reachable fallthrough in function returning Int; end every path with 'return <Int>' (or make the last branch return)
 // expect-error: MS2001 9:9 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"

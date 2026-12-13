@@ -400,14 +400,16 @@ static MsSpan std_basename(MsSpan path) {
   return path;
 }
 
-static MsString unknown_module_message(const ImportView *view) {
+static MsString unknown_module_message(const ImportView *view, MsStrBuild *fix_path, bool *remove_prelude) {
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "unknown standard module %S", view->path);
   MsStrBuild mp = ms_strbuild_new();
   if (!view->import->is_namespace && ms_is_prelude_type(view->name)) {
     ms_check_appendf(view->program, &text, "; %S is in the prelude and needs no import", view->name);
+    *remove_prelude = true;
   } else if (!view->import->is_namespace && ms_std_exporter(view->program, view->name, false, &mp)) {
     ms_check_appendf(view->program, &text, "; %S is exported by \"%S\"", view->name, ms_strbuild_span(&mp));
+    ms_strbuild_append(fix_path, ms_strbuild_span(&mp));
   } else {
     size_t count = 0; const MsStdSource *sources = ms_std_sources(&count);
     const MsSpan want_base = std_basename(view->path);
@@ -421,16 +423,20 @@ static MsString unknown_module_message(const ImportView *view) {
       if (base_hit.len == 0 && ms_span_equal(std_basename(sp), want_base)) base_hit = sp;
     }
     MsSpan near = {0};
-    if (base_hit.len != 0) ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", base_hit);
-    else if (ms_suggest_closest(view->path, &mods, &near)) ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", near);
-    else ms_strbuild_append_text(&text, "; run 'ms search' to list standard modules");
+    if (base_hit.len != 0) {
+      ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", base_hit);
+      ms_strbuild_append(fix_path, base_hit);
+    } else if (ms_suggest_closest(view->path, &mods, &near)) {
+      ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", near);
+      ms_strbuild_append(fix_path, near);
+    } else ms_strbuild_append_text(&text, "; run 'ms search' to list standard modules");
     ms_span_list_free(&mods); ms_arena_free(&scratch);
   }
   ms_strbuild_free(&mp);
   return ms_strbuild_finish(&text);
 }
 
-static MsString export_message(const ImportView *view, uint32_t target) {
+static MsString export_message(const ImportView *view, uint32_t target, MsStrBuild *fix_path, bool *remove_prelude) {
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "module does not export %S", view->name);
   MsSpanList exports = {0}; bool private_name = false;
@@ -444,10 +450,13 @@ static MsString export_message(const ImportView *view, uint32_t target) {
   if (private_name && !ms_check_std_path(view->path, &written))
     ms_check_appendf(view->program, &text, "; declared in %S but not exported", view->path);
   else if (!ms_suggest_did_you_mean(&text, view->name, &exports)) {
-    if (ms_is_prelude_type(view->name))
+    if (ms_is_prelude_type(view->name)) {
       ms_check_appendf(view->program, &text, "; %S is in the prelude and needs no import", view->name);
-    else if (ms_std_exporter(view->program, view->name, false, &mp) && !ms_span_equal(ms_strbuild_span(&mp), view->path))
+      *remove_prelude = true;
+    } else if (ms_std_exporter(view->program, view->name, false, &mp) && !ms_span_equal(ms_strbuild_span(&mp), view->path)) {
       ms_check_appendf(view->program, &text, "; %S is exported by \"%S\"", view->name, ms_strbuild_span(&mp));
+      ms_strbuild_append(fix_path, ms_strbuild_span(&mp));
+    }
   }
   ms_strbuild_free(&mp); ms_span_list_free(&exports);
   return ms_strbuild_finish(&text);
@@ -475,16 +484,43 @@ bool ms_check_imported_from_missing(const MsCheckProgram *program, uint32_t modu
   return false;
 }
 
-static void report_unresolved(const ImportView *view, uint32_t index) {
+static void attach_path_fix(MsCheckProgram *program, const MsModule *tree, uint32_t index, MsSpan source, MsSpan new_path) {
+  const MsImport *imp = &tree->imports[index];
+  uint32_t siblings = 0;
+  for (uint32_t i = 0; i < tree->nimports; i++) siblings += tree->imports[i].clause.offset == imp->clause.offset;
+  if (siblings != 1) return;
+  MsLexed lexed = {0}; MsDiag diag = {0};
+  if (!ms_lex(&program->arena, source, &lexed, &diag)) return;
+  for (size_t i = 0; i < lexed.ntokens; i++) {
+    if (lexed.tokens[i].pos.offset < imp->clause.offset) continue;
+    if (lexed.tokens[i].kind != MS_T_String) continue;
+    MsStrBuild quoted = ms_strbuild_new();
+    ms_strbuild_append_byte(&quoted, '"'); ms_strbuild_append(&quoted, new_path); ms_strbuild_append_byte(&quoted, '"');
+    ms_check_attach_fix(program, lexed.tokens[i].pos, lexed.tokens[i].end, ms_strbuild_finish(&quoted));
+    return;
+  }
+}
+
+static void report_unresolved(const ImportView *view, uint32_t index, MsSpan source) {
   uint32_t target = 0; MsString message = {0}; MsCode code = MS_CODE(2002, 0); MsSpan written = {0};
+  MsStrBuild fix_path = ms_strbuild_new(); bool remove_prelude = false;
   if (import_target(view->program, view->module, index, false, &target)) {
-    if (view->program->modules.ptr[target].missing) return;
-    message = export_message(view, target);
+    if (view->program->modules.ptr[target].missing) { ms_strbuild_free(&fix_path); return; }
+    message = export_message(view, target, &fix_path, &remove_prelude);
   } else if (ms_check_std_path(view->path, &written)) {
-    message = unknown_module_message(view); code = MS_CODE(2002, 1);
-  } else return;
+    message = unknown_module_message(view, &fix_path, &remove_prelude); code = MS_CODE(2002, 1);
+  } else { ms_strbuild_free(&fix_path); return; }
   ms_check_report(view->program, view->module, view->import->name_pos, code, message);
   ms_check_attach_end(view->program, name_end(view->import, view->name));
+  const MsModule *tree = view->program->modules.ptr[view->module].tree;
+  if (remove_prelude) {
+    MsLexed lexed = {0}; MsDiag diag = {0}; MsImportFix fix = {0};
+    if (ms_lex(&view->program->arena, source, &lexed, &diag) && ms_check_import_fix(tree, index, source, lexed.tokens, lexed.ntokens, NULL, &fix))
+      ms_check_attach_fix(view->program, fix.pos, fix.end, fix.text);
+  } else if (ms_strbuild_length(&fix_path) != 0) {
+    attach_path_fix(view->program, tree, index, source, ms_strbuild_span(&fix_path));
+  }
+  ms_strbuild_free(&fix_path);
 }
 
 static bool internal_import_forbidden(const MsCheckProgram *program, uint32_t module, MsSpan path) {
@@ -505,14 +541,14 @@ void ms_check_report_imports(MsCheckProgram *program, uint32_t module, MsSpan so
       const MsSymbolId *ns = ms_scope_get(&program->modules.ptr[module].namespaces, import->local);
       if (ns != NULL && *ns == 0) {
         const ImportView view = {.program = program, .module = module, .import = import, .name = ms_check_span(program, import->local), .path = import->path};
-        report_unresolved(&view, i);
+        report_unresolved(&view, i, source);
       }
       continue;
     }
     const ImportView view = {.program = program, .module = module, .import = import, .name = ms_check_span(program, import->name), .path = import->path};
     const MsSymbolId *found = ms_scope_get(&program->modules.ptr[module].imports, import->local);
     if (found == NULL) continue;
-    if (*found == 0) report_unresolved(&view, i);
+    if (*found == 0) report_unresolved(&view, i, source);
     else if (import->local == import->name && ms_check_is_prelude_symbol(program, &program->symbols.ptr[*found])) {
       ms_check_reportf(program, module, import->name_pos, MS_CODE(2003, 0),
                        "redundant prelude import %S; remove %S from this import and use its prelude declaration directly", view.name, view.name);

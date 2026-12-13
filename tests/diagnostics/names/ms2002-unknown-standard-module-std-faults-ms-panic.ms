@@ -18,5 +18,6 @@ fn use() Void {
 	)
 }
 // expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by "@std/core.ms"
+// expect-fix: 4:16-4:32 "\"@std/core.ms\""
 // expect-error: MS2002 6:5-6:12 module does not export network
 // expect-error: MS2001 12:16 unknown binding network

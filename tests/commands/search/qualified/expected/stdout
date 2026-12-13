@@ -1,5 +1,6 @@
 fn copy (@std/os/fs.ms)
 import copy from "@std/os/fs.ms"
+effects: std.fs.read, std.fs.write
 Copies a file or, with `options.recursive`, a directory tree.
 By default an existing destination returns EEXIST; set `replace` to overwrite it. `options.filter` is called with each
 source and destination path and skips the entry when it returns False.

@@ -38,6 +38,7 @@ test "Never faults propagate through initializers and returned values" {
 	)?
 }
 // expect-error: MS2002 4:5-4:10 unknown standard module @std/faults.ms; panic is exported by "@std/core.ms"
+// expect-fix: 4:16-4:32 "\"@std/core.ms\""
 // expect-error: MS3000 8:1 reachable fallthrough in function returning Never; end every path with 'return <Never>' (or make the last branch return)
 // expect-error: MS2001 9:23 unknown binding panic; import panic from "@std/core.ms"
 // expect-fix: 1:1-1:1 "import panic from \"@std/core.ms\"\n"
