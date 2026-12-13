@@ -62,13 +62,15 @@ static void mv_module_err_(MirVerifyErrors *errs, const char *fmt, ...) {
 }
 #define mv_module_err(errs, ...) mv_module_err_((errs), MS_FMT_ARGS(__VA_ARGS__))
 
-static MsSpan mv_type_name(Mv *v, MirTy t) {
+MsSpan mir_verify_ty_name(const MirModule *m, MsArena *arena, MirTy t) {
   MsStrBuild b = ms_strbuild_new();
-  mir_print_ty(v->cx.m, t, &b);
-  MsSpan text = ms_arena_copy(&v->errs->arena, ms_strbuild_span(&b));
+  mir_print_ty(m, t, &b);
+  MsSpan text = ms_arena_copy(arena, ms_strbuild_span(&b));
   ms_strbuild_free(&b);
   return text;
 }
+
+static MsSpan mv_type_name(Mv *v, MirTy t) { return mir_verify_ty_name(v->cx.m, &v->errs->arena, t); }
 
 static const char *mv_op_name(const MirInst *in) { return mir_op_info[in->op].name; }
 static MirTy mv_ty(const Mv *v, MirValue x) { return v->cx.f->values.ptr[x]; }
@@ -178,10 +180,17 @@ static void mv_scoped_closures(Mv *v) {
 
 /* ---- linear ownership ---- */
 
+typedef struct MvDef {
+  bool defined;
+  uint32_t block;
+  int64_t index;
+} MvDef;
+
 #define MV_NO_BIT UINT32_MAX
 
 typedef struct MvOwn {
   Mv *v;
+  const MvDef *defs;
   bool *owned_def, *vacuous, *views, *watched;
   MirValue *owner_of, *pointer_owner, *scratch_values, *owner_val;
   uint64_t **dropped_in, *dropped, **entry_state, *live, *after;
@@ -295,11 +304,6 @@ static MirValue mv_owner_or_self(const MvOwn *o, MirValue x) {
   return o->owned_def[x] ? x : o->owner_of[x];
 }
 
-static bool mvd_has(const MvOwn *o, const uint64_t *bits, uint32_t id) {
-  const uint32_t bit = o->bit[id];
-  return bit != MV_NO_BIT && (bits[bit / 64] >> (bit % 64) & 1) != 0;
-}
-
 static void mvd_merge_into(MvOwn *o, MirBlock target, const uint64_t *from) {
   uint32_t last = o->words;
   while (last > 0 && from[last - 1] == 0) {
@@ -321,7 +325,7 @@ static void mv_check_borrows(const MvOwn *o, MirBlock bi, const char *what, cons
                              const uint64_t *dropped) {
   for (uint32_t k = 0; k < nargs; k++) {
     const MirValue owner = o->owner_of[args[k]];
-    if (owner != MIR_NONE && mvd_has(o, dropped, owner)) {
+    if (owner != MIR_NONE && mv_live_has(o, dropped, owner)) {
       mv_err(o->v, bi, "%s: %%%u points into %%%u, which was consumed before this use", what, args[k], owner);
     }
   }
@@ -362,16 +366,10 @@ static bool mv_seen(const MirValue *list, uint32_t n, MirValue x) {
   return false;
 }
 
-static const char *mv_made_by(const Mv *v, MirValue value) {
-  const MirFunc *fn = v->cx.f;
-  for (uint32_t b = 0; b < fn->blocks.len; b++) {
-    for (uint32_t k = 0; k < fn->blocks.ptr[b].insts.len; k++) {
-      if (fn->blocks.ptr[b].insts.ptr[k].res == value) {
-        return mir_op_info[fn->blocks.ptr[b].insts.ptr[k].op].name;
-      }
-    }
-  }
-  return "a parameter";
+static const char *mv_made_by(const MvOwn *o, MirValue value) {
+  const MvDef *d = &o->defs[value];
+  if (!d->defined || d->index < 0) return "a parameter";
+  return mir_op_info[o->v->cx.f->blocks.ptr[d->block].insts.ptr[d->index].op].name;
 }
 
 static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, uint64_t *live) {
@@ -391,7 +389,7 @@ static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, uint64_t
     } else if (!o->owned_def[a]) {
       if (!o->vacuous[a]) {
         mv_err(v, bi, "%s: moving position needs an owned value, %%%u (made by %s) is borrowed (retain it first)",
-               mv_op_name(in), a, mv_made_by(v, a));
+               mv_op_name(in), a, mv_made_by(o, a));
       }
     } else if (mv_seen(consumed, nconsumed, a)) {
       mv_err(v, bi, "%s: %%%u consumed twice", mv_op_name(in), a);
@@ -427,7 +425,7 @@ static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, uint64_t *live) 
   }
   const MirValue leaked = mv_live_first(o, live);
   if (leaked != MIR_NONE) {
-    mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", leaked, mv_made_by(v, leaked));
+    mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", leaked, mv_made_by(o, leaked));
   }
 }
 
@@ -485,10 +483,8 @@ static void mv_own_block(MvOwn *o, MirBlock bi) {
   for (uint32_t i = 0; i < blk->insts.len; i++) {
     const MirInst *in = &blk->insts.ptr[i];
     mv_check_borrows(o, bi, mv_op_name(in), in->args, in->nargs, dropped);
-    if ((in->op == MOP_Drop || in->op == MOP_DropIf) && in->nargs > 0 && o->watched[in->args[0]] &&
-        o->bit[in->args[0]] != MV_NO_BIT) {
-      const uint32_t bit = o->bit[in->args[0]];
-      dropped[bit / 64] |= (uint64_t)1 << (bit % 64);
+    if ((in->op == MOP_Drop || in->op == MOP_DropIf) && in->nargs > 0 && o->watched[in->args[0]]) {
+      mv_live_set(o, dropped, in->args[0]);
     }
     mv_track_result(o, in);
     mv_check_operands(o, bi, in, live);
@@ -518,8 +514,8 @@ static void mv_own_block(MvOwn *o, MirBlock bi) {
   }
 }
 
-static void mv_check_ownership(Mv *v, const MirBlock *rpo, uint32_t count) {
-  MvOwn o;
+static void mv_check_ownership(Mv *v, const MvDef *defs, const MirBlock *rpo, uint32_t count) {
+  MvOwn o = {.defs = defs};
   mv_own_init(v, &o);
   for (uint32_t i = 0; i < count; i++) {
     mv_own_block(&o, rpo[i]);
@@ -527,12 +523,6 @@ static void mv_check_ownership(Mv *v, const MirBlock *rpo, uint32_t count) {
 }
 
 /* ---- shape: entry block, definitions, dominance, instructions ---- */
-
-typedef struct MvDef {
-  bool defined;
-  uint32_t block;
-  int64_t index;
-} MvDef;
 
 typedef struct MvFlow {
   const MvDef *defs;
@@ -729,7 +719,7 @@ static void mv_run(Mv *v) {
     mv_check_block(v, &flow, rpo[i]);
   }
   if (mv_clean(v) && !mir_func_is_raw(f, NULL)) {
-    mv_check_ownership(v, rpo, count);
+    mv_check_ownership(v, defs, rpo, count);
   }
   mv_fault_sites(v);
 }

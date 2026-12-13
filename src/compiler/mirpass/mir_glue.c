@@ -51,9 +51,7 @@ static MsName mirgl_name(MirModule *module, size_t n, const char *suffix) {
 
 static uint32_t mirgl_extern(MirModule *module, const char *name, const MirTy *params, uint32_t nparams, MirTy ret,
                              bool fresh) {
-  const uint32_t id = mir_extern_get(module, ms_span_of_text(name), params, nparams, ret, false, MR_NONE);
-  if (fresh) { module->externs.ptr[id].fresh = true; }
-  return id;
+  return mir_pass_extern(module, NULL, name, params, nparams, ret, fresh, false, MR_NONE);
 }
 
 static bool mirgl_is_opt(const MirModule *module, MirTy ty, MirTy *inner) {
@@ -517,42 +515,24 @@ static uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *l
 
 /* ---- slot, block, deep recursion, closure, and JSON tree glue ---- */
 
-static uint32_t mirgl_make_slot_drop(MirModule *module, MirTy ty) {
-  MirBuilder b;
-  MirValue slot;
-  gl_begin(&b, module, mirgl_name(module, module->funcs.len, "slot_drop"), &gl_ptr_param, 1, MIR_VOID, &slot);
-  mir_b_drop(&b, mir_b_take(&b, slot, ty));
-  return gl_ret(&b, MIR_NONE);
-}
-
-static uint32_t mirgl_make_slot_copy(MirModule *module, MirTy ty) {
+static uint32_t mirgl_make_addr_glue(MirModule *module, MirLayouts *layouts, MirGlueKind kind, MirTy ty) {
+  const bool is_block = kind == MG_BLOCK_DROP || kind == MG_BLOCK_CLONE;
+  const bool is_copy = kind == MG_SLOT_COPY || kind == MG_BLOCK_CLONE;
+  const char *suffix = is_block ? (is_copy ? "block_clone" : "block_drop") : (is_copy ? "slot_copy" : "slot_drop");
   const MirParam ptrs[2] = {gl_ptr_param, gl_ptr_param};
   MirBuilder b;
-  MirValue slots[2];
-  gl_begin(&b, module, mirgl_name(module, module->funcs.len, "slot_copy"), ptrs, 2, MIR_VOID, slots);
-  mir_b_put(&b, slots[1], mir_b_clone(&b, mir_b_load(&b, slots[0], ty), ty));
-  return gl_ret(&b, MIR_NONE);
-}
-
-static uint32_t mirgl_make_block_drop(MirModule *module, MirTy ty) {
-  const bool needs = mir_needs_drop(module, ty);
-  MirBuilder b;
-  MirValue block;
-  gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_drop"), &gl_ptr_param, 1, MIR_VOID, &block);
-  if (needs) { mir_b_drop(&b, mir_b_take(&b, block, ty)); }
-  gl_free(&b, block);
-  return gl_ret(&b, MIR_NONE);
-}
-
-static uint32_t mirgl_make_block_clone(MirModule *module, MirLayouts *layouts, MirTy ty) {
-  const int64_t size = mir_type_mem(layouts, ty).size;
+  MirValue p[2];
+  gl_begin(&b, module, mirgl_name(module, module->funcs.len, suffix), ptrs, kind == MG_SLOT_COPY ? 2 : 1,
+           kind == MG_BLOCK_CLONE ? MIR_PTR : MIR_VOID, p);
+  if (!is_copy) {
+    if (!is_block || mir_needs_drop(module, ty)) mir_b_drop(&b, mir_b_take(&b, p[0], ty));
+    if (is_block) gl_free(&b, p[0]);
+    return gl_ret(&b, MIR_NONE);
+  }
+  const MirValue copy = mir_b_clone(&b, mir_b_load(&b, p[0], ty), ty);
+  if (kind == MG_SLOT_COPY) { mir_b_put(&b, p[1], copy); return gl_ret(&b, MIR_NONE); }
   const MirTy int_param = MIR_INT;
-  const uint32_t alloc = mirgl_extern(module, "msrt_alloc", &int_param, 1, MIR_PTR, true);
-  MirBuilder b;
-  MirValue block;
-  gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_clone"), &gl_ptr_param, 1, MIR_PTR, &block);
-  const MirValue copy = mir_b_clone(&b, mir_b_load(&b, block, ty), ty);
-  const MirValue fresh = gl_alloc(&b, alloc, size);
+  const MirValue fresh = gl_alloc(&b, mirgl_extern(module, "msrt_alloc", &int_param, 1, MIR_PTR, true), mir_type_mem(layouts, ty).size);
   mir_b_put(&b, fresh, copy);
   return gl_ret(&b, fresh);
 }
@@ -572,7 +552,7 @@ static uint32_t mirgl_make_block_clone_deny(MirModule *module) {
 static uint32_t slot_glue(MirModule *module, MirGlue *glue, MirGlueKind kind, MirTy ty) {
   uint32_t func = mir_glue_find(glue, kind, ty, 0);
   if (func == MIR_NONE) {
-    func = kind == MG_SLOT_DROP ? mirgl_make_slot_drop(module, ty) : mirgl_make_slot_copy(module, ty);
+    func = mirgl_make_addr_glue(module, NULL, kind, ty);
     mirgl_record(glue, kind, ty, 0, func);
   }
   return func;
@@ -842,14 +822,14 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
   }
   for (uint32_t ty = 0; ty < demand.slots.nbits; ty++) {
     if (!mir_bits_test(&demand.slots, ty) || !missing(glue, MG_SLOT_COPY, ty, 0)) continue;
-    if (missing(glue, MG_SLOT_DROP, ty, 0)) mirgl_record(glue, MG_SLOT_DROP, ty, 0, mirgl_make_slot_drop(module, ty));
-    mirgl_record(glue, MG_SLOT_COPY, ty, 0, mirgl_make_slot_copy(module, ty));
+    (void)slot_glue(module, glue, MG_SLOT_DROP, ty);
+    (void)slot_glue(module, glue, MG_SLOT_COPY, ty);
     made = true;
   }
   for (uint32_t ty = 0; ty < demand.blocks.nbits; ty++) {
     if (!mir_bits_test(&demand.blocks, ty) || !missing(glue, MG_BLOCK_DROP, ty, 0)) continue;
-    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_block_drop(module, ty));
-    mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, mirgl_make_block_clone(module, &layouts, ty));
+    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_addr_glue(module, &layouts, MG_BLOCK_DROP, ty));
+    mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, mirgl_make_addr_glue(module, &layouts, MG_BLOCK_CLONE, ty));
     made = true;
   }
   if (demand.block_clone_deny && missing(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)) {
@@ -866,9 +846,7 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
       mirgl_record(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, true));
       made = true;
     }
-  }
-  for (uint32_t func = 0; func < demand.closures.nbits; func++) {
-    if (mir_bits_test(&demand.closures, func) && missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
+    if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
       mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, mirgl_make_closure_clone(module, glue, &layouts, func));
       made = true;
     }

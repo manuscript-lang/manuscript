@@ -344,19 +344,20 @@ static MirShape alt_shape(MirLayouts *layouts, uint32_t alt) {
   return shape;
 }
 
+static const MirLeaf SCALAR_LEAF[MK_PTR + 1] = {
+    [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
+    [MK_INT8] = MIR_LEAF_N8,     [MK_INT16] = MIR_LEAF_N16,  [MK_INT32] = MIR_LEAF_N32,
+    [MK_FLOAT32] = MIR_LEAF_F32, [MK_UINT8] = MIR_LEAF_U8,   [MK_UINT16] = MIR_LEAF_U16,
+    [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64, [MK_PTR] = MIR_LEAF_PTR};
+
 /* A vector is one vector leaf, or, for a back end without vectors (`module->scalar_vectors`), one scalar leaf per lane:
  * the lanes of one vector are then laid out as the fields of a record of that many numbers. */
 static MirShape vec_shape(MirLayouts *layouts, const MirTyData *data) {
   const MirModule *module = layouts->module;
   const MirTyKind lane = (MirTyKind)mir_ty_data(module, data->elem)->kind;
   if (module->scalar_vectors) {
-    static const MirLeaf LANE_LEAF[MK_PTR + 1] = {
-        [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
-        [MK_INT8] = MIR_LEAF_N8,     [MK_INT16] = MIR_LEAF_N16,  [MK_INT32] = MIR_LEAF_N32,
-        [MK_FLOAT32] = MIR_LEAF_F32, [MK_UINT8] = MIR_LEAF_U8,   [MK_UINT16] = MIR_LEAF_U16,
-        [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64};
     MirLeaf *leaves = MS_ARENA_NEW_ARRAY(&layouts->arena, MirLeaf, data->id);
-    for (uint32_t i = 0; i < data->id; i++) leaves[i] = LANE_LEAF[lane];
+    for (uint32_t i = 0; i < data->id; i++) leaves[i] = SCALAR_LEAF[lane];
     return plain_shape(ms_span_of(leaves, data->id));
   }
   MirLeaf *leaf = MS_ARENA_NEW(&layouts->arena, MirLeaf);
@@ -365,11 +366,6 @@ static MirShape vec_shape(MirLayouts *layouts, const MirTyData *data) {
 }
 
 static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
-  static const MirLeaf scalar[MK_PTR + 1] = {
-      [MK_BOOL] = MIR_LEAF_I8,     [MK_INT] = MIR_LEAF_I64,    [MK_FLOAT] = MIR_LEAF_F64,
-      [MK_INT8] = MIR_LEAF_N8,     [MK_INT16] = MIR_LEAF_N16,  [MK_INT32] = MIR_LEAF_N32,
-      [MK_FLOAT32] = MIR_LEAF_F32, [MK_UINT8] = MIR_LEAF_U8,   [MK_UINT16] = MIR_LEAF_U16,
-      [MK_UINT32] = MIR_LEAF_U32,  [MK_UINT64] = MIR_LEAF_I64, [MK_PTR] = MIR_LEAF_PTR};
   static const MirLeaf words[MIR_MAP_WORDS] = {MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64,
                                                MIR_LEAF_I64, MIR_LEAF_I64, MIR_LEAF_I64};
   const MirModule *module = layouts->module;
@@ -383,7 +379,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_OBJ: return plain_shape(ms_span_of(words, layout_is_map_or_set(data) ? MIR_MAP_WORDS : 1));
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR:
-    return plain_shape(ms_span_of(&scalar[data->kind], 1));
+    return plain_shape(ms_span_of(&SCALAR_LEAF[data->kind], 1));
   case MK_TYPE: {
     const MirTypeDef *def = &module->type_defs.ptr[data->id];
     return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields);
@@ -505,16 +501,26 @@ MirRecordBlock mir_record_block(MirLayouts *layouts, uint32_t type_id) {
   return block;
 }
 
+static uint32_t field_leaf_start(MirLayouts *layouts, const MirTypeDef *def, uint32_t field) {
+  uint32_t start = 0;
+  for (uint32_t i = 0; i < field; i++) start += (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
+  return start;
+}
+
 static uint32_t field_offset_at(MirLayouts *layouts, uint32_t type_id, uint32_t field, bool has_inner,
                                 uint32_t inner) {
   const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
   const MirTypeDef *inner_def =
       has_inner ? &layouts->module->type_defs.ptr[mir_ty_data(layouts->module, def->fields[field].ty)->id] : NULL;
-  const MirShape shape = record_shape(layouts, def->fields, def->nfields);
-  uint32_t start = 0;
-  for (uint32_t i = 0; i < field; i++) start += (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
-  for (uint32_t before = 0; has_inner && before < inner; before++) start += (uint32_t)mir_leaves(layouts, inner_def->fields[before].ty).len;
-  return start < shape.leaves.len ? shape.offsets[start] : 0;
+  MirTy ty = 0;
+  const MirShape *cached = !def->indirect && mir_ty_find(layouts->module, &(MirTyData){.kind = MK_TYPE, .id = type_id}, &ty)
+                               ? mir_shape(layouts, ty)
+                               : NULL;
+  const MirShape fallback = cached != NULL ? empty_shape : record_shape(layouts, def->fields, def->nfields);
+  const MirShape *shape = cached != NULL ? cached : &fallback;
+  uint32_t start = field_leaf_start(layouts, def, field);
+  if (has_inner) start += field_leaf_start(layouts, inner_def, inner);
+  return start < shape->leaves.len ? shape->offsets[start] : 0;
 }
 
 uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
@@ -840,10 +846,7 @@ bool mir_record_field_span(MirLayouts *layouts, MirTy ty, uint32_t field, uint32
   const MirTyData *data = mir_ty_data(m, ty);
   if (data->kind != MK_TYPE || m->type_defs.ptr[data->id].indirect) return false;
   const MirTypeDef *def = &m->type_defs.ptr[data->id];
-  *start = 0;
-  for (uint32_t earlier = 0; earlier < field; earlier++) {
-    *start += (uint32_t)mir_leaves(layouts, def->fields[earlier].ty).len;
-  }
+  *start = field_leaf_start(layouts, def, field);
   *count = (uint32_t)mir_leaves(layouts, def->fields[field].ty).len;
   return true;
 }
