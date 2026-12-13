@@ -1,6 +1,9 @@
 /* compiler/mirpass/mir_elab_emit.c: drop elaboration emission (blocks, edges, shared unwind chains, cleanup). */
+#include "base/map.h"
 #include "base/sort.h"
 #include "compiler/mirpass/pass_internal.h"
+
+MS_MAP_DEFINE(ElChainMap, el_chain_map, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct ElTail {
   MirImm resume, undef_imm;
@@ -13,7 +16,11 @@ typedef struct ElEm {
   ElCx *cx;
   MirModule *m;
   MirFunc *f;
-  MirHash flagged, ckeys, flags, chain;
+  const bool *flagged;
+  const MirValue *ckeys, *ckey_owners;
+  uint32_t nckeys, nflags;
+  MirValue *flags;
+  ElChainMap chain;
   MirValue pending, root;
   const ElTail *tail;
   bool exited;
@@ -63,11 +70,19 @@ static void split(ElEm *em, uint32_t at, MirValue flag, MirBlock *yes, MirBlock 
   em_condbr(em, at, flag, *yes, *no);
 }
 
-static bool em_flag_of(const MirHash *map, MirValue key, MirValue *out) {
-  uint64_t value = 0;
-  if (!mh_get(map, key, &value)) return false;
-  *out = (MirValue)value;
+static bool em_flagged(const ElEm *em, MirValue v) { return v < em->cx->nvalues0 && em->flagged[v]; }
+static bool em_ckey_of(const ElEm *em, MirValue v, MirValue *out) {
+  if (v >= em->cx->nvalues0 || em->ckeys[v] == MIR_NONE) return false;
+  *out = em->ckeys[v];
   return true;
+}
+static bool em_flag_of(const ElEm *em, MirValue key, MirValue *out) {
+  if (key >= em->nflags || em->flags[key] == MIR_NONE) return false;
+  *out = em->flags[key];
+  return true;
+}
+static void em_flag_set(ElEm *em, MirValue key, MirValue val) {
+  if (key < em->nflags) em->flags[key] = val;
 }
 
 static void em_drop_owned(ElEm *em, uint32_t at, MirValue value) {
@@ -75,13 +90,13 @@ static void em_drop_owned(ElEm *em, uint32_t at, MirValue value) {
 }
 
 static void em_set_held(ElEm *em, uint32_t at, MirValue value) {
-  if (mh_has(&em->flagged, value)) (void)mh_put(em->cx->ma, &em->flags, value, em_bconst(em, at, true));
+  if (em_flagged(em, value)) em_flag_set(em, value, em_bconst(em, at, true));
 }
 
 static MirValue em_move_arg(ElEm *em, uint32_t at, MirValue arg) {
-  if (!mh_has(&em->flagged, arg)) return arg;
+  if (!em_flagged(em, arg)) return arg;
   const MirValue moved = em_push(em, at, MOP_MoveOut, &arg, 1, mir_imm_none(), mir_value_ty(em->f, arg));
-  (void)mh_put(em->cx->ma, &em->flags, arg, em_bconst(em, at, false));
+  em_flag_set(em, arg, em_bconst(em, at, false));
   return moved;
 }
 
@@ -146,7 +161,7 @@ static bool emit_flagged_slot_close(ElEm *em, uint32_t *at, MirValue value, MirV
 
 static bool em_refill(ElEm *em, uint32_t *at, MirValue value, bool has_state, ElSt was) {
   MirValue flag = MIR_NONE;
-  (void)em_flag_of(&em->flags, value, &flag);
+  (void)em_flag_of(em, value, &flag);
   if (has_state && was == EL_MOVED) { em_set_held(em, *at, value); return true; }
   if (!has_state || (was != EL_MAYBE && was != EL_CLOSED_OR_MOVED)) return close_replaced(em, *at, value);
   return emit_flagged_slot_close(em, at, value, flag, true);
@@ -200,14 +215,14 @@ static MirBlock chain_root(ElEm *em) {
 
 static MirBlock chain_link(ElEm *em, MirBlock next, MirValue owner) {
   const uint64_t key = (uint64_t)next << 32 | owner;
-  uint64_t found = 0;
-  if (mh_get(&em->chain, key, &found)) return (MirBlock)found;
+  const uint32_t *found = el_chain_map_get(&em->chain, key);
+  if (found != NULL) return *found;
   const MirBlock drop = new_cold_block(em);
   em_push(em, drop, MOP_Drop, &owner, 1, mir_imm_none(), MIR_NONE);
   em->f->blocks.ptr[drop].insts.ptr[0].loc = em->tail->loc;
   em_br(em, drop, next, NULL, 0);
   em->f->blocks.ptr[drop].term_loc = em->tail->loc;
-  (void)mh_put(em->cx->ma, &em->chain, key, drop);
+  el_chain_map_put(&em->chain, key, drop);
   return drop;
 }
 
@@ -223,7 +238,7 @@ static bool el_share_list(ElEm *em, uint32_t at, ElNode *tip) {
   uint32_t fresh = 0;
   const ElNode *base = tip;
   while (base != NULL && base->block == MIR_NONE) {
-    if (mh_has(&em->flagged, base->v)) return false;
+    if (em_flagged(em, base->v)) return false;
     fresh++;
     base = base->next;
   }
@@ -263,7 +278,7 @@ static bool ok_unit(ElEm *em, uint32_t at, MirTy rty, MirValue *out) {
 static bool close_maybe_closed(ElEm *em, uint32_t *at, MirValue value, uint32_t close, MirValue *out) {
   const MirTy rty = em->m->funcs.ptr[close].ret;
   MirValue key = MIR_NONE, flag = MIR_NONE;
-  if (!em_flag_of(&em->ckeys, value, &key) || !em_flag_of(&em->flags, key, &flag)) {
+  if (!em_ckey_of(em, value, &key) || !em_flag_of(em, key, &flag)) {
     return el_fail(em->cx, "a maybe-closed owner without a flag");
   }
   MirBlock yes = 0, no = 0, join = 0;
@@ -280,7 +295,7 @@ static bool close_maybe_closed(ElEm *em, uint32_t *at, MirValue value, uint32_t 
 static bool close_flagged(ElEm *em, uint32_t *at, MirValue value, ElSt kind, uint32_t close, MirValue *out) {
   const MirTy rty = em->m->funcs.ptr[close].ret;
   MirValue flag = MIR_NONE, closed = MIR_NONE, none = MIR_NONE;
-  if (!em_flag_of(&em->flags, value, &flag)) return el_fail(em->cx, "a moved slot owner without a drop flag");
+  if (!em_flag_of(em, value, &flag)) return el_fail(em->cx, "a moved slot owner without a drop flag");
   MirBlock yes = 0, no = 0, join = 0;
   split(em, *at, flag, &yes, &no, &join);
   uint32_t yes_end = yes;
@@ -317,7 +332,7 @@ static bool cleanup_fallible(ElEm *em, uint32_t *at, MirValue value, ElSt kind, 
 
 static bool cleanup_one(ElEm *em, uint32_t *at, MirValue value, ElSt kind, MirValue *outcome) {
   MirValue flag = MIR_NONE;
-  (void)em_flag_of(&em->flags, value, &flag);
+  (void)em_flag_of(em, value, &flag);
   if (em->cx->tag_kind[value] >= 2) {
     if (mir_value_ty(em->f, value) != MIR_PTR) return el_fail(em->cx, "only a memory slot owner has a close function");
     uint32_t close = 0;
@@ -376,7 +391,7 @@ static bool cleanup_scope(ElEm *em, uint32_t *at, ElState *state, int64_t scope,
   }
   uint32_t shared = 0;
   while (em->tail != NULL && shared < count && owners[count - 1 - shared].st == EL_LIVE &&
-         cx->tag_kind[owners[count - 1 - shared].v] == 0 && !mh_has(&em->flagged, owners[count - 1 - shared].v)) shared++;
+         cx->tag_kind[owners[count - 1 - shared].v] == 0 && !em_flagged(em, owners[count - 1 - shared].v)) shared++;
   if (shared < 2) shared = 0;
   for (uint32_t i = 0; i < count; i++) {
     if (i == count - shared && shared > 0 && *outcome == MIR_NONE) {
@@ -389,7 +404,7 @@ static bool cleanup_scope(ElEm *em, uint32_t *at, ElState *state, int64_t scope,
     }
     el_remove(em->cx, state, owners[i].v);
     if (owners[i].v == kept) continue;
-    const bool moved_out = owners[i].st == EL_MOVED && !mh_has(&em->flagged, owners[i].v);
+    const bool moved_out = owners[i].st == EL_MOVED && !em_flagged(em, owners[i].v);
     if (!moved_out && !cleanup_one(em, at, owners[i].v, owners[i].st, outcome)) return false;
   }
   return true;
@@ -408,8 +423,8 @@ static bool error_edge(ElEm *em, uint32_t at, ElState *state, int64_t scope, Mir
     MirValue flag = MIR_NONE;
     if (em->pending == value) continue;
     if (owners[i].st == EL_LIVE) em_push(em, at, MOP_Drop, &value, 1, mir_imm_none(), MIR_NONE);
-    else if (mh_has(&em->flagged, value)) {
-      if (!em_flag_of(&em->flags, value, &flag)) return el_fail(em->cx, "no drop flag for %%%u", value);
+    else if (em_flagged(em, value)) {
+      if (!em_flag_of(em, value, &flag)) return el_fail(em->cx, "no drop flag for %%%u", value);
       em_drop_if(em, at, flag, value);
     }
   }
@@ -444,14 +459,14 @@ static bool em_edge(ElEm *em, uint32_t cur, const ElState *state, MirTarget *tar
     const MirValue arg = args[used++];
     if (dest->params.ptr[p].mode == MM_MOVE && mir_needs_drop(em->m, mir_value_ty(em->f, arg))) {
       moved[nmoved++] = arg;
-      per_edge = per_edge || mh_has(&em->flagged, arg);
+      per_edge = per_edge || em_flagged(em, arg);
     }
   }
   uint32_t nredefined = 0;
   const MirValue *redefined = el_own_params(em->cx, dest_blk, &nredefined);
   for (uint32_t i = 0; i < nredefined && !per_edge; i++) {
     MirValue old_flag = MIR_NONE;
-    per_edge = mh_has(&em->flagged, redefined[i]) && em_flag_of(&em->flags, redefined[i], &old_flag);
+    per_edge = em_flagged(em, redefined[i]) && em_flag_of(em, redefined[i], &old_flag);
   }
   const uint32_t at = per_edge ? em_new_block(em) : cur;
   dest = &em->f->blocks.ptr[dest_blk];
@@ -471,7 +486,7 @@ static bool em_edge(ElEm *em, uint32_t cur, const ElState *state, MirTarget *tar
   }
   for (uint32_t i = 0; i < nredefined; i++) {
     MirValue old_flag = MIR_NONE;
-    if (mh_has(&em->flagged, redefined[i]) && em_flag_of(&em->flags, redefined[i], &old_flag)) em_drop_if(em, at, old_flag, redefined[i]);
+    if (em_flagged(em, redefined[i]) && em_flag_of(em, redefined[i], &old_flag)) em_drop_if(em, at, old_flag, redefined[i]);
   }
   uint32_t nargs = target->nargs;
   for (size_t i = 0; i < fp->key.len; i++) {
@@ -479,8 +494,8 @@ static bool em_edge(ElEm *em, uint32_t cur, const ElState *state, MirTarget *tar
     bool was_moved = false;
     for (uint32_t k = 0; k < nmoved; k++) was_moved = was_moved || moved[k] == owner;
     MirValue flag = MIR_NONE;
-    if ((!was_moved || !mh_has(&em->flagged, owner)) && em_flag_of(&em->flags, owner, &flag)) args[nargs++] = flag;
-    else if (mh_has(&em->flagged, owner)) args[nargs++] = em_bconst(em, at, false);
+    if ((!was_moved || !em_flagged(em, owner)) && em_flag_of(em, owner, &flag)) args[nargs++] = flag;
+    else if (em_flagged(em, owner)) args[nargs++] = em_bconst(em, at, false);
     else return el_fail(em->cx, "no drop flag for %%%u", owner);
   }
   if (per_edge) { *target = (MirTarget){at, NULL, 0}; em_br(em, at, dest_blk, args, nargs); }
@@ -500,15 +515,15 @@ static bool emit_marker(ElEm *em, uint32_t *cur, ElState *state, const MirInst *
     const bool had = el_get(state, value, &was);
     if (mir_is_scope_mark(inst, MSM_DISOWN)) {
       if (!el_apply(cx, state, inst)) return false;
-      if (el_is_slot_owner(cx, value) && had && (was == EL_LIVE || was == EL_CLOSED) && mh_has(&em->flagged, value)) {
-        (void)mh_put(cx->ma, &em->flags, value, em_bconst(em, *cur, false));
+      if (el_is_slot_owner(cx, value) && had && (was == EL_LIVE || was == EL_CLOSED) && em_flagged(em, value)) {
+        em_flag_set(em, value, em_bconst(em, *cur, false));
       }
       return true;
     }
     const bool lend = inst->imm.i == MSM_LEND, refill = inst->imm.i == MSM_REFILL || lend;
     const bool moved = had && (was == EL_MOVED || was == EL_MAYBE || was == EL_CLOSED_OR_MOVED);
     if (!el_apply(cx, state, inst) || (refill && (!lend || moved) && !em_refill(em, cur, value, had, was))) return false;
-    if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, !refill && inst->imm.i == MSM_CLOSE));
+    if (em_ckey_of(em, value, &key)) em_flag_set(em, key, em_bconst(em, *cur, !refill && inst->imm.i == MSM_CLOSE));
     return true;
   }
   case MOP_Scope: {
@@ -527,7 +542,7 @@ static bool emit_marker(ElEm *em, uint32_t *cur, ElState *state, const MirInst *
     const bool had = el_get(state, value, &was);
     if (!el_apply(cx, state, inst)) return false;
     if (el_is_slot_owner(cx, value)) { em_set_held(em, *cur, value); if (had && was == EL_MOVED) return true; }
-    if (em_flag_of(&em->ckeys, value, &key)) (void)mh_put(cx->ma, &em->flags, key, em_bconst(em, *cur, false));
+    if (em_ckey_of(em, value, &key)) em_flag_set(em, key, em_bconst(em, *cur, false));
     return true;
   }
   default: *done = false; return true;
@@ -564,9 +579,9 @@ static bool emit_block(ElEm *em, uint32_t block, const ElState *entry, const ElF
   func->blocks.ptr[block] = mir_block_empty();
   func->blocks.ptr[block].params = old.params;
   func->blocks.ptr[block].cold = old.cold;
-  em->flags = (MirHash){0};
+  __builtin_memset(em->flags, 0xFF, (size_t)em->nflags * sizeof *em->flags);
   for (size_t i = 0; i < fparams[block].key.len; i++) {
-    (void)mh_put(em->cx->ma, &em->flags, fparams[block].key.ptr[i], fparams[block].param.ptr[i]);
+    em_flag_set(em, fparams[block].key.ptr[i], fparams[block].param.ptr[i]);
   }
   const MirValue defined = old.term.kind == MT_RET ? old.term.value : MIR_NONE;
   MirValue returned = defined;
@@ -582,13 +597,12 @@ static bool emit_block(ElEm *em, uint32_t block, const ElState *entry, const ElF
     mir_inst_list_push(&func->blocks.ptr[cur].insts, old.insts.ptr[0]);
     first = 1;
   }
-  const uint64_t *owners = mh_keys(em->cx->ma, &em->ckeys);
-  for (uint32_t i = 0; i < em->ckeys.n; i++) {
-    uint64_t key = 0;
+  for (uint32_t i = 0; i < em->nckeys; i++) {
+    const MirValue owner = em->ckey_owners[i], key = em->ckeys[owner];
     ElSt kind = 0;
-    if (mh_get(&em->ckeys, owners[i], &key) && el_get(&state, (MirValue)owners[i], &kind) && !mh_has(&em->flags, key) &&
+    if (el_get(&state, owner, &kind) && key < em->nflags && em->flags[key] == MIR_NONE &&
         (kind == EL_LIVE || kind == EL_CLOSED)) {
-      (void)mh_put(em->cx->ma, &em->flags, key, em_bconst(em, block, kind == EL_CLOSED));
+      em_flag_set(em, key, em_bconst(em, block, kind == EL_CLOSED));
     }
   }
   uint32_t nparams = 0;
@@ -613,7 +627,7 @@ static bool emit_block(ElEm *em, uint32_t block, const ElState *entry, const ElF
   }
   em->tail = NULL;
   if (ok && em->exited) { func->blocks.ptr[cur].term_loc = old.term_loc; mir_inst_list_free(&old.insts); return true; }
-  if (ok && returned != MIR_NONE) ok = !mh_has(&em->flagged, returned) || el_fail(em->cx, "a drop-flagged owner is returned directly");
+  if (ok && returned != MIR_NONE) ok = !em_flagged(em, returned) || el_fail(em->cx, "a drop-flagged owner is returned directly");
   MirTerm term = old.term;
   for (uint32_t i = 0; ok && i < mir_term_ntargets(&term); i++) ok = em_edge(em, cur, &state, mir_term_target(&term, i), fparams);
   func->blocks.ptr[cur].term = term;
@@ -623,9 +637,14 @@ static bool emit_block(ElEm *em, uint32_t block, const ElState *entry, const ElF
 }
 
 bool el_emit_blocks(ElCx *cx, MirModule *m, MirFunc *f, const MirBlock *order, uint32_t norder, const ElState *entry,
-                    const bool *has, MirHash flagged, MirHash ckeys, const ElFparams *fparams) {
-  ElEm em = {.cx = cx, .m = m, .f = f, .flagged = flagged, .ckeys = ckeys, .pending = MIR_NONE, .root = MIR_NONE};
+                    const bool *has, const bool *flagged, const MirValue *ckeys, const MirValue *ckey_owners,
+                    uint32_t nckeys, const ElFparams *fparams) {
+  const uint32_t nflags = (uint32_t)f->values.len;
+  MirValue *flags = MS_ARENA_NEW_ARRAY_UNINIT(cx->ma, MirValue, (size_t)nflags + 1);
+  ElEm em = {.cx = cx, .m = m, .f = f, .flagged = flagged, .ckeys = ckeys, .ckey_owners = ckey_owners,
+             .nckeys = nckeys, .nflags = nflags, .flags = flags, .pending = MIR_NONE, .root = MIR_NONE};
   bool ok = true;
   for (uint32_t k = 0; k < norder && ok; k++) ok = !has[order[k]] || emit_block(&em, order[k], &entry[order[k]], fparams);
+  el_chain_map_free(&em.chain);
   return ok;
 }

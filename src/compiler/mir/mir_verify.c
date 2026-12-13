@@ -182,12 +182,37 @@ static void mv_scoped_closures(Mv *v) {
 
 typedef struct MvOwn {
   Mv *v;
-  bool *owned_def, *vacuous, *views, *watched, *has_entry;
-  MirValue *owner_of, *pointer_owner, *scratch_values;
-  uint64_t **dropped_in, *dropped;
+  bool *owned_def, *vacuous, *views, *watched;
+  MirValue *owner_of, *pointer_owner, *scratch_values, *owner_val;
+  uint64_t **dropped_in, *dropped, **entry_state, *live, *after;
   uint32_t words, *bit;
-  OwnerSet *entry_state;
 } MvOwn;
+
+static bool mv_live_has(const MvOwn *o, const uint64_t *bits, MirValue x) {
+  const uint32_t b = o->bit[x];
+  return b != MV_NO_BIT && (bits[b / 64] & (UINT64_C(1) << (b % 64))) != 0;
+}
+
+static void mv_live_set(const MvOwn *o, uint64_t *bits, MirValue x) {
+  const uint32_t b = o->bit[x];
+  if (b != MV_NO_BIT) bits[b / 64] |= UINT64_C(1) << (b % 64);
+}
+
+static bool mv_live_clear(const MvOwn *o, uint64_t *bits, MirValue x) {
+  const uint32_t b = o->bit[x];
+  if (b == MV_NO_BIT) return false;
+  const uint64_t mask = UINT64_C(1) << (b % 64);
+  const bool had = (bits[b / 64] & mask) != 0;
+  bits[b / 64] &= ~mask;
+  return had;
+}
+
+static MirValue mv_live_first(const MvOwn *o, const uint64_t *bits) {
+  for (uint32_t w = 0; w < o->words; w++) {
+    if (bits[w] != 0) return o->owner_val[w * 64 + (uint32_t)__builtin_ctzll(bits[w])];
+  }
+  return MIR_NONE;
+}
 
 static MirValue *mv_values_none(Mv *v, uint32_t n) {
   MirValue *p = MS_ARENA_NEW_ARRAY_UNINIT(&v->scratch, MirValue, n + 1);
@@ -210,19 +235,11 @@ static uint32_t mv_max_operands(const MirFunc *f) {
   return most;
 }
 
-static MsSpan mvs_difference_text(MsArena *out_arena, MsArena *scratch, const OwnerSet *a, const OwnerSet *b) {
-  uint32_t na = 0, nb = 0;
-  const uint32_t *va = owner_to_vec(scratch, a, &na);
-  const uint32_t *vb = owner_to_vec(scratch, b, &nb);
+static MsSpan mvs_difference_text(const MvOwn *o, MsArena *out_arena, const uint64_t *a, const uint64_t *b) {
   MsStrBuild text = ms_strbuild_new();
-  uint32_t i = 0, j = 0;
-  while (i < na || j < nb) {
-    bool take_a = j >= nb || (i < na && va[i] <= vb[j]);
-    uint32_t id = take_a ? va[i] : vb[j];
-    bool both = i < na && j < nb && va[i] == vb[j];
-    i += (take_a || both) ? 1 : 0;
-    j += (!take_a || both) ? 1 : 0;
-    if (!both) {
+  for (uint32_t w = 0; w < o->words; w++) {
+    for (uint64_t d = a[w] ^ b[w]; d != 0; d &= d - 1) {
+      const MirValue id = o->owner_val[w * 64 + (uint32_t)__builtin_ctzll(d)];
       ms_strbuild_printf(&text, ms_strbuild_length(&text) == 0 ? "%%%u" : ", %%%u", id);
     }
   }
@@ -244,11 +261,16 @@ static void mv_own_init(Mv *v, MvOwn *o) {
   for (uint32_t x = 0; x < f->values.len; x++) {
     o->bit[x] = mv_rc(v, x) ? owners++ : MV_NO_BIT;
   }
+  o->owner_val = MS_ARENA_NEW_ARRAY(&v->scratch, MirValue, owners + 1);
+  for (uint32_t x = 0; x < f->values.len; x++) {
+    if (o->bit[x] != MV_NO_BIT) o->owner_val[o->bit[x]] = x;
+  }
   o->words = owners / 64 + 1;
   o->dropped_in = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
   o->dropped = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
-  o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, OwnerSet, f->blocks.len + 1);
-  o->has_entry = MS_ARENA_NEW_ARRAY(&v->scratch, bool, f->blocks.len + 1);
+  o->entry_state = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t *, f->blocks.len + 1);
+  o->live = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
+  o->after = MS_ARENA_NEW_ARRAY(&v->scratch, uint64_t, o->words);
   o->scratch_values = mv_values_none(v, mv_max_operands(f));
   for (uint32_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];
@@ -352,7 +374,7 @@ static const char *mv_made_by(const Mv *v, MirValue value) {
   return "a parameter";
 }
 
-static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, OwnerSet *live) {
+static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, uint64_t *live) {
   Mv *v = o->v;
   const MirMode *modes = mv_modes(v, in);
   MirValue *consumed = o->scratch_values;
@@ -362,7 +384,7 @@ static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, OwnerSet
     if (!mv_rc(v, a)) {
       continue;
     }
-    if (o->owned_def[a] && !owner_has(live, a)) {
+    if (o->owned_def[a] && !mv_live_has(o, live, a)) {
       mv_err(v, bi, "%s: %%%u used after it was consumed", mv_op_name(in), a);
     } else if (modes[k] != MM_MOVE) {
       continue;
@@ -383,11 +405,11 @@ static void mv_check_operands(MvOwn *o, MirBlock bi, const MirInst *in, OwnerSet
     }
   }
   for (uint32_t k = 0; k < nconsumed; k++) {
-    (void)owner_remove(&v->scratch, live, consumed[k]);
+    (void)mv_live_clear(o, live, consumed[k]);
   }
 }
 
-static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, OwnerSet *live) {
+static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, uint64_t *live) {
   Mv *v = o->v;
   MirValue x = t->value;
   if (x != MIR_NONE && mv_rc(v, x)) {
@@ -399,20 +421,20 @@ static void mv_own_ret(MvOwn *o, MirBlock bi, const MirTerm *t, OwnerSet *live) 
       if (!o->vacuous[x]) {
         mv_err(v, bi, "ret: %%%u is borrowed; return an owned value (retain it first)", x);
       }
-    } else if (!owner_remove(&v->scratch, live, x)) {
+    } else if (!mv_live_clear(o, live, x)) {
       mv_err(v, bi, "ret: %%%u used after it was consumed", x);
     }
   }
-  if (!owner_is_empty(live)) {
-    const uint32_t leaked = owner_first(live);
+  const MirValue leaked = mv_live_first(o, live);
+  if (leaked != MIR_NONE) {
     mv_err(v, bi, "ret: owned value %%%u (made by %s) is never released", leaked, mv_made_by(v, leaked));
   }
 }
 
-static OwnerSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const OwnerSet *live) {
+static void mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const uint64_t *live, uint64_t *after) {
   Mv *v = o->v;
   const MirBlockData *dest = &v->cx.f->blocks.ptr[t->block];
-  OwnerSet after = *live;
+  __builtin_memcpy(after, live, sizeof *after * o->words);
   MirValue *seen = o->scratch_values;
   uint32_t nseen = 0;
   for (uint32_t k = 0; k < t->nargs; k++) {
@@ -420,7 +442,7 @@ static OwnerSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const Ow
     if (!mv_rc(v, a)) {
       continue;
     }
-    if (o->owned_def[a] && !owner_has(live, a)) {
+    if (o->owned_def[a] && !mv_live_has(o, live, a)) {
       mv_err(v, bi, "branch: %%%u used after it was consumed", a);
     } else if (dest->params.ptr[k].mode != MM_MOVE) {
       continue;
@@ -433,24 +455,25 @@ static OwnerSet mv_edge_live(MvOwn *o, MirBlock bi, const MirTarget *t, const Ow
       mv_err(v, bi, "branch to b%u: %%%u passed to two owning parameters", t->block, a);
     } else {
       seen[nseen++] = a;
-      (void)owner_remove(&v->scratch, &after, a);
+      (void)mv_live_clear(o, after, a);
     }
   }
-  return after;
 }
 
 static void mv_own_block(MvOwn *o, MirBlock bi) {
   Mv *v = o->v;
   const MirBlockData *blk = &v->cx.f->blocks.ptr[bi];
-  OwnerSet live = {0};
-  if (o->has_entry[bi]) {
-    live = o->entry_state[bi];
-  } else if (bi != 0) {
+  uint64_t *live = o->live;
+  if (o->entry_state[bi] != NULL) {
+    __builtin_memcpy(live, o->entry_state[bi], sizeof *live * o->words);
+  } else if (bi == 0) {
+    __builtin_memset(live, 0, sizeof *live * o->words);
+  } else {
     return;
   }
   for (uint32_t i = 0; i < blk->params.len; i++) {
     if (o->owned_def[blk->params.ptr[i].value]) {
-      owner_insert(&v->scratch, &live, blk->params.ptr[i].value);
+      mv_live_set(o, live, blk->params.ptr[i].value);
     }
   }
   uint64_t *dropped = o->dropped;
@@ -468,13 +491,13 @@ static void mv_own_block(MvOwn *o, MirBlock bi) {
       dropped[bit / 64] |= (uint64_t)1 << (bit % 64);
     }
     mv_track_result(o, in);
-    mv_check_operands(o, bi, in, &live);
+    mv_check_operands(o, bi, in, live);
     if (in->res != MIR_NONE && o->owned_def[in->res]) {
-      owner_insert(&v->scratch, &live, in->res);
+      mv_live_set(o, live, in->res);
     }
   }
   if (blk->term.kind == MT_RET) {
-    mv_own_ret(o, bi, &blk->term, &live);
+    mv_own_ret(o, bi, &blk->term, live);
   }
   const uint32_t n = mir_term_ntargets(&blk->term);
   for (uint32_t k = 0; k < n; k++) {
@@ -484,12 +507,12 @@ static void mv_own_block(MvOwn *o, MirBlock bi) {
   for (uint32_t k = 0; k < n; k++) {
     const MirTarget *t = mir_term_target_const(&blk->term, k);
     mvd_merge_into(o, t->block, dropped);
-    OwnerSet after = mv_edge_live(o, bi, t, &live);
-    if (!o->has_entry[t->block]) {
-      o->has_entry[t->block] = true;
-      o->entry_state[t->block] = after;
-    } else if (!owner_equal(&o->entry_state[t->block], &after)) {
-      MsSpan diff = mvs_difference_text(&v->errs->arena, &v->scratch, &o->entry_state[t->block], &after);
+    mv_edge_live(o, bi, t, live, o->after);
+    if (o->entry_state[t->block] == NULL) {
+      o->entry_state[t->block] = MS_ARENA_NEW_ARRAY_UNINIT(&v->scratch, uint64_t, o->words);
+      __builtin_memcpy(o->entry_state[t->block], o->after, sizeof *o->after * o->words);
+    } else if (__builtin_memcmp(o->entry_state[t->block], o->after, sizeof *o->after * o->words) != 0) {
+      MsSpan diff = mvs_difference_text(o, &v->errs->arena, o->entry_state[t->block], o->after);
       mv_err(v, bi, "branch to b%u: owned values differ between incoming edges (%S)", t->block, diff);
     }
   }
@@ -513,7 +536,7 @@ typedef struct MvDef {
 
 typedef struct MvFlow {
   const MvDef *defs;
-  const uint32_t *tin, *tout;
+  MirDomTree dom;
 } MvFlow;
 
 static bool mv_check_entry(Mv *v) {
@@ -562,56 +585,13 @@ static MvDef *mv_collect_defs(Mv *v) {
   return defs;
 }
 
-/* Euler tour entry/exit numbers over idom so dominance is two comparisons. */
-static MvFlow mv_flow(Mv *v, const MvDef *defs, const MirBlock *idom) {
-  const uint32_t n = (uint32_t)v->cx.f->blocks.len;
-  uint32_t *tin = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, n);
-  uint32_t *tout = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, n);
-  uint32_t *child = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, n);
-  uint32_t *sibling = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, n);
-  uint32_t *stack = MS_ARENA_NEW_ARRAY(&v->scratch, uint32_t, n);
-  for (uint32_t b = 0; b < n; b++) {
-    tin[b] = tout[b] = child[b] = sibling[b] = MIR_NONE;
-  }
-  for (uint32_t b = n; b-- > 1;) {
-    if (idom[b] != MIR_NONE && idom[b] != b) {
-      sibling[b] = child[idom[b]];
-      child[idom[b]] = b;
-    }
-  }
-  uint32_t clock = 0, top = 0;
-  if (n > 0) {
-    tin[0] = clock++;
-    stack[top++] = 0;
-  }
-  while (top > 0) {
-    const uint32_t b = stack[top - 1], next = child[b];
-    if (next == MIR_NONE) {
-      tout[b] = clock++;
-      top--;
-    } else {
-      child[b] = sibling[next];
-      tin[next] = clock++;
-      stack[top++] = next;
-    }
-  }
-  return (MvFlow){defs, tin, tout};
-}
-
 static bool mv_use_ok(Mv *v, const MvFlow *flow, MirValue x, MirBlock block, int64_t index, const char *what) {
   if (x >= v->cx.f->values.len || !flow->defs[x].defined) {
     mv_err(v, block, "%s: use of undefined value %%%u", what, x);
     return false;
   }
   const MvDef *d = &flow->defs[x];
-  bool ok;
-  if (d->block == block) {
-    ok = d->index < index;
-  } else if (flow->tin[d->block] == MIR_NONE || flow->tin[block] == MIR_NONE) {
-    ok = false;
-  } else {
-    ok = flow->tin[d->block] < flow->tin[block] && flow->tout[block] < flow->tout[d->block];
-  }
+  const bool ok = d->block == block ? d->index < index : mir_tree_dominates(&flow->dom, d->block, block);
   if (!ok) {
     mv_err(v, block, "%s: %%%u does not dominate its use", what, x);
   }
@@ -743,7 +723,8 @@ static void mv_run(Mv *v) {
   if (mir_preds_count(&preds, 0) > 0) {
     mv_err(v, 0, "the entry block must not have predecessors");
   }
-  MvFlow flow = mv_flow(v, defs, mir_dominators(&v->scratch, f, rpo, count, &preds));
+  const MirBlock *idom = mir_dominators(&v->scratch, f, rpo, count, &preds);
+  MvFlow flow = {defs, mir_dom_tree(&v->scratch, f, rpo, count, idom)};
   for (uint32_t i = 0; i < count; i++) {
     mv_check_block(v, &flow, rpo[i]);
   }
