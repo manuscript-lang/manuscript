@@ -2,7 +2,7 @@ import (
 	escape from "@std/data/html.ms",
 	JsonValue from "@std/data/json.ms",
 
-	Branch, Expr, Node from "@std/internal/template/ast.ms",
+	Branch, Expr, Node, Operator from "@std/internal/template/ast.ms",
 	invalid_filter_error, missing_value_error, partial_depth_error,
 	unknown_partial_error from "@std/internal/template/error.ms",
 	apply_filter from "@std/internal/template/filter.ms",
@@ -14,19 +14,21 @@ import (
 // writes bounded output.
 
 // Whether the comparison `op` holds for the ordering of two values (2: unordered).
-fn ordered_op(op &String, order Int) Bool {
-	if op == "<" { return order < 0 }
-	if op == "<=" { return order <= 0 }
-	if op == ">" { return order > 0 and order != 2 }
-
-	return order >= 0 and order != 2
+fn ordered_op(op Operator, order Int) Bool {
+	return match op {
+		Lt => order < 0
+		Le => order <= 0
+		Gt => order > 0 and order != 2
+		_ => order >= 0 and order != 2
+	}
 }
 
-fn compare_op(op &String, left, right &JsonValue) Bool {
-	if op == "==" { return equal(left, right) }
-	if op == "!=" { return not equal(left, right) }
-
-	return ordered_op(op, compare_values(left, right))
+fn compare_op(op Operator, left, right &JsonValue) Bool {
+	return match op {
+		Eq => equal(left, right)
+		Ne => not equal(left, right)
+		_ => ordered_op(op, compare_values(left, right))
+	}
 }
 
 export type Run {
@@ -84,18 +86,20 @@ fn Run.path_value(parts &List[String], strict Bool) JsonValue! {
 }
 
 // `and` / `or`: the right operand is evaluated only when the left does not decide.
-fn Run.logical(op &String, left &JsonValue, right_expr &Expr) JsonValue! {
-	decided := if op == "and" { not truthy(left) } else { truthy(left) }
-	if decided { return ok(JsonValue.BoolValue(op == "or")) }
+fn Run.logical(op Operator, left &JsonValue, right_expr &Expr) JsonValue! {
+	decided := if op == Operator.And { not truthy(left) } else { truthy(left) }
+	if decided { return ok(JsonValue.BoolValue(op == Operator.Or)) }
 
 	right := self.eval(right_expr, false)?
 	return ok(JsonValue.BoolValue(truthy(right)))
 }
 
-fn Run.operator(op &String, args &List[Expr]) JsonValue! {
+fn Run.operator(op Operator, args &List[Expr]) JsonValue! {
 	left := self.eval(args[0], false)?
-	if op == "not" { return ok(JsonValue.BoolValue(not truthy(left))) }
-	if op == "and" or op == "or" { return self.logical(op, left, args[1]) }
+	if op == Operator.Not { return ok(JsonValue.BoolValue(not truthy(left))) }
+	if op == Operator.And or op == Operator.Or {
+		return self.logical(op, left, args[1])
+	}
 
 	right := self.eval(args[1], false)?
 	return ok(JsonValue.BoolValue(compare_op(op, left, right)))

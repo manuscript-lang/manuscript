@@ -1,7 +1,7 @@
 import (
 	JsonValue from "@std/data/json.ms",
 
-	Branch, Expr, Node from "@std/internal/template/ast.ms",
+	Branch, Expr, Node, Operator from "@std/internal/template/ast.ms",
 	syntax_error from "@std/internal/template/error.ms",
 	Tok, TokKind, Token, is_word_start, lex from "@std/internal/template/lex.ms",
 )
@@ -18,12 +18,19 @@ FILTER_ARITY Map[String, UInt] := {
 }
 MAX_DEPTH UInt := 64
 
-fn is_comparison(t &Tok) Bool {
-	if t.kind != TokKind.Sym { return false }
-	return (
-		t.text == "==" or t.text == "!=" or t.text == "<" or t.text == "<="
-		or t.text == ">" or t.text == ">="
-	)
+// The comparison a symbol token writes, or null when it is not one.
+fn comparison_of(t &Tok) Operator? {
+	if t.kind != TokKind.Sym { return null }
+
+	return match t.text.view(0, t.text.length()) {
+		"==" => Operator.Eq
+		"!=" => Operator.Ne
+		"<" => Operator.Lt
+		"<=" => Operator.Le
+		">" => Operator.Gt
+		">=" => Operator.Ge
+		_ => null
+	}
 }
 
 type ExprParser {
@@ -58,7 +65,7 @@ fn var ExprParser.or_expr() Expr! {
 		self.at += 1
 
 		right := self.and_expr()?
-		left = Expr.Op("or", [left, right])
+		left = Expr.Op(Operator.Or, [left, right])
 	}
 
 	return ok(left)
@@ -71,7 +78,7 @@ fn var ExprParser.and_expr() Expr! {
 		self.at += 1
 
 		right := self.not_expr()?
-		left = Expr.Op("and", [left, right])
+		left = Expr.Op(Operator.And, [left, right])
 	}
 
 	return ok(left)
@@ -82,7 +89,7 @@ fn var ExprParser.not_expr() Expr! {
 		self.at += 1
 
 		inner := self.not_expr()?
-		return ok(Expr.Op("not", [inner]))
+		return ok(Expr.Op(Operator.Not, [inner]))
 	}
 
 	return self.compare()
@@ -91,12 +98,13 @@ fn var ExprParser.not_expr() Expr! {
 fn var ExprParser.compare() Expr! {
 	left := self.filtered()?
 	t := self.peek().clone()
-	if not is_comparison(t) { return ok(left) }
+	comparison := comparison_of(t)
+	if comparison == null { return ok(left) }
 
 	self.at += 1
 
 	right := self.filtered()?
-	return ok(Expr.Op(t.text, [left, right]))
+	return ok(Expr.Op(comparison, [left, right]))
 }
 
 // The arguments of a filter call: its input followed by any parenthesized arguments.
