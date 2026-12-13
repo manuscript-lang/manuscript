@@ -22,11 +22,6 @@
 typedef struct EmitWide EmitWide;
 typedef struct EmitDebug EmitDebug;
 
-/* A fill: `bytes` of `cell` after instruction `index` of `block`. */
-typedef struct EmitPoison {
-  uint32_t block, index, cell, bytes;
-} EmitPoison;
-
 #define EMIT_METADATA_EMPTY 900005
 #define EMIT_PROF_FIRST_COLD 900006
 #define EMIT_PROF_SECOND_COLD 900007
@@ -58,15 +53,10 @@ typedef struct EmitCx {
   const bool *unwind_entry; /* mir_unwind_entries of the function; NULL when it does not read the flag or may run while unwinding */
   const bool *flag_tested; /* blocks entered only by the clear edge of a flag test */
   const int64_t *iconst;
-  const bool *narrow;
-  const bool *low;
   uint32_t wide_leaves;
   EmitWide *wide;
   const uint32_t *cell_bytes;
   uint32_t ncells;
-  bool poison_slots;
-  const EmitPoison *poison;
-  uint32_t npoison;
   bool unaligned;
   const char *tbaa;
   EmitDebug *debug;
@@ -180,7 +170,6 @@ bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, 
 void emit_wide_loads(EmitCx *cx);
 void emit_wide_alias(EmitCx *cx);
 bool emit_wide_is_ret_cell(const EmitCx *cx, uint32_t cell);
-void emit_wide_alias_cells(EmitCx *cx);
 bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index);
 void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index);
 bool emit_wide_return(EmitCx *cx, MirValue value);
@@ -192,13 +181,7 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
-/* ---- passes, function driver, debug tables ---- */
-void emit_plan_narrow(EmitCx *cx, MsArena *arena);
-void emit_narrow_edges(EmitCx *cx, const MirTerm *term, uint32_t from);
-bool emit_narrow_inst(EmitCx *cx, const MirInst *inst);
-/* The LLVM mnemonic of an `ibin` (add, sub, ..., srem); NULL for any other op and for `umulhi`, which has no one instruction. */
-const char *emit_ibin_mnemonic(const MirInst *inst);
-
+/* ---- function driver and debug tables ---- */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
 bool emit_function(EmitCx *cx, uint32_t index);
 void emit_function_decl(EmitCx *cx, uint32_t index);

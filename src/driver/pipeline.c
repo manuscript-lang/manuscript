@@ -236,8 +236,7 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *req) {
   return (BackendOptions){.optimize = true, .unchecked = req->build_type == MS_BUILD_RELEASEFAST,
                           .verify_final = req->build_type == MS_BUILD_DEBUG, .tests = req->tests, .bench = req->bench,
                           .count_ops = req->count_ops || ops_from_env(),
-                          .wide_leaves = wide_leaves(req->build_type == MS_BUILD_DEBUG),
-                          .poison_slots = env_number("MS_POISON_SLOTS", NULL), .cl_threads = cl_threads,
+                          .wide_leaves = wide_leaves(req->build_type == MS_BUILD_DEBUG), .cl_threads = cl_threads,
                           .cranelift = req->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
@@ -286,7 +285,6 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   hash_bool(&ctx, job->tests); hash_bool(&ctx, job->bench);
   hash_bool(&ctx, job->count_ops || ops_from_env());
   hash_u32(&ctx, wide_leaves(debug));
-  hash_bool(&ctx, env_number("MS_POISON_SLOTS", NULL));
   hash_u32(&ctx, limits.units); hash_u64(&ctx, (uint64_t)limits.unit_bytes);
   hash_span(&ctx, limits.cpu); hash_span(&ctx, limits.features);
   MsStrBuild opt_cfg = ms_strbuild_new();

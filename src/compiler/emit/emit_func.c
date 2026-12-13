@@ -44,7 +44,6 @@ static void edge_label(const EmitCx *cx, MsStrBuild *out, const MirTerm *term, u
 
 static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
   MsStrBuild *out = cx->out;
-  emit_narrow_edges(cx, term, from);
   switch ((MirTermKind)term->kind) {
   case MT_BR:
     if (emit_wide_edge_copies(cx, term, 0)) emit_wide_copy_edge(cx, term, 0);
@@ -106,21 +105,18 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
   for (uint32_t index = 0; index < data->params.len; index++) {
     MirValue param = data->params.ptr[index].value;
     if (emit_wide_held(cx, param)) continue;
-    const bool narrow = cx->narrow != NULL && cx->narrow[param];
     MsSpan leaves = emit_value_leaves(cx, param);
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-      const char *type = narrow ? "i32" : emit_leaf_type(leaves.ptr[leaf]);
       ms_strbuild_append_text(out, "  ");
       emit_name(cx, out, param, leaf);
-      ms_strbuild_printf(out, "%s = phi %s ", narrow ? ".n" : "", type);
+      ms_strbuild_printf(out, " = phi %s ", emit_leaf_type(leaves.ptr[leaf]));
       bool first = true;
       for (uint32_t at = cx->into_start[block]; at < cx->into_start[block + 1]; at++) {
         const uint32_t src = cx->into_from[at], edge = cx->into_edge[at];
         const MirTerm *term = &func->blocks.ptr[src].term;
         const MirTarget *target = mir_term_target_const(term, edge);
         ms_strbuild_printf(out, "%s[ ", first ? "" : ", ");
-        if (narrow) ms_strbuild_printf(out, "%%nt%u_%u_%u", src, edge, index);
-        else emit_name(cx, out, target->args[index], leaf);
+        emit_name(cx, out, target->args[index], leaf);
         ms_strbuild_append_text(out, ", %");
         if (edge_split(cx, term, edge)) ms_strbuild_printf(out, "t%u_%u", src, edge);
         else emit_label(out, src, last[src]);
@@ -129,10 +125,6 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
       }
       ms_strbuild_append_byte(out, '\n');
     }
-  }
-  for (uint32_t index = 0; cx->narrow != NULL && index < data->params.len; index++) {
-    MirValue param = data->params.ptr[index].value;
-    if (cx->narrow[param]) ms_strbuild_printf(out, "  %%v%u = zext i32 %%v%u.n to i64\n", param, param);
   }
 }
 
@@ -238,22 +230,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
       if (mir_op_is_call(inst->op)) seen = false;
       (void)mir_unwind_step(cx->module, cx->parks, inst, &flag);
       ok = emit_instruction(cx, inst);
-      if (ok) {
-        emit_wide_store(cx, inst->res);
-        if (cx->npoison != 0) {
-          uint32_t lo = 0, hi = cx->npoison;
-          while (lo < hi) {
-            const uint32_t mid = lo + (hi - lo) / 2;
-            const EmitPoison *f = &cx->poison[mid];
-            if (f->block < block || (f->block == block && f->index < index)) lo = mid + 1;
-            else hi = mid;
-          }
-          for (uint32_t at = lo; at < cx->npoison && cx->poison[at].block == block && cx->poison[at].index == index; at++) {
-            ms_strbuild_printf(&piece, "  call void @llvm.memset.p0.i64(ptr %%cell%u, i8 -35, i64 %u, i1 true)\n",
-                               cx->poison[at].cell, cx->poison[at].bytes);
-          }
-        }
-      }
+      if (ok) emit_wide_store(cx, inst->res);
     }
     cx->out = &text;
     const size_t from = ms_strbuild_length(&text);
@@ -382,7 +359,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   }
   cx->into_start = start; cx->into_from = from; cx->into_edge = which;
   const bool *held = emit_wide_plan(cx, &scratch);
-  emit_plan_narrow(cx, &scratch);
   cx->pool = emit_slot_pool(&scratch, cx, held);
   emit_wide_alias(cx);
   cx->body_line = cx->debug != NULL ? mir_func_body_line(func) : 0;
@@ -421,14 +397,13 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   ms_strbuild_free(&body);
   ms_arena_free(&scratch);
   cx->arena = NULL;
-  cx->borrowed = cx->is_iconst = cx->is_opt_none = cx->narrow = cx->low = NULL;
+  cx->borrowed = cx->is_iconst = cx->is_opt_none = NULL;
   cx->forward = NULL;
   cx->into_start = cx->into_from = cx->into_edge = cx->pool = cx->cell_bytes = NULL;
   cx->iconst = NULL;
-  cx->poison = NULL;
   cx->unwind_byte = false;
   cx->unwind_entry = cx->flag_tested = NULL;
-  cx->ncells = cx->npoison = 0;
+  cx->ncells = 0;
   emit_wide_end(cx);
   return ok;
 }

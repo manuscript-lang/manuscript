@@ -38,6 +38,15 @@ typedef struct ElNode {
   MirBlock block;
 } ElNode;
 
+typedef struct PMapNode PMapNode;
+typedef struct PosMap { const PMapNode *root; uint32_t height, len; } PosMap;
+bool posmap_get(const PosMap *map, uint32_t key, uint64_t *out);
+void posmap_insert(MsArena *arena, PosMap *map, uint32_t key, uint64_t value);
+bool posmap_remove(MsArena *arena, PosMap *map, uint32_t key);
+uint64_t *posmap_values(MsArena *arena, const PosMap *map);
+uint32_t posmap_values_into(const PosMap *map, uint64_t *out);
+bool posmap_same_values(const PosMap *x, const PosMap *y);
+
 typedef struct ElState {
   PosMap seq, at;
   uint32_t next;

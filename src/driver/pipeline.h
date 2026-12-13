@@ -22,7 +22,7 @@ typedef struct ObjectScratch {
 } ObjectScratch;
 
 typedef struct BackendOptions {
-  bool optimize, verify, verify_final, tests, bench, unchecked, count_ops, poison_slots, llvm_vectorize;
+  bool optimize, verify, verify_final, tests, bench, unchecked, count_ops, llvm_vectorize;
   uint32_t cl_threads, wide_leaves, units;
   size_t unit_bytes;
   MsSpan cranelift, llvm, cpu, features, output;
