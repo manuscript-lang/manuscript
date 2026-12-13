@@ -105,8 +105,8 @@ add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_convert.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_place.c lower_call.c lower_native.c lower_c.c lower_array.c lower_simd.c
-    lower_extern.c lower_for.c lower_close.c
-    lower_list.c lower_const.c lower_closure.c
+    lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c lower_native.c lower_c.c
+    lower_for.c lower_close.c
+    lower_list.c lower_closure.c
     lower_file.c
   LINK ms_base ms_syntax ms_check ms_own ms_mir)
