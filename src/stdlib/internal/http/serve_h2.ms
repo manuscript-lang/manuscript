@@ -16,11 +16,10 @@ import (
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
-	H2EventKind, H2_CANCEL, H2_INTERNAL_ERROR, H2_NO_ERROR, deliver_h2_data,
-	end_h2_input, flush_h2_first, free_h2_stream, h2_event_kind, h2_events,
-	h2_finish_out, h2_flush_writer, h2_recv, h2_session_free, h2_session_new,
-	h2_submit_goaway, h2_submit_rst, h2_take_fields, h2_writer_loop, remove_h2_stream,
-	reset_h2_stream, send_h2_error,
+	H2_CANCEL, H2_INTERNAL_ERROR, H2_NO_ERROR, end_h2_input, flush_h2_first,
+	free_h2_stream, h2_events, h2_finish_out, h2_flush_writer, h2_recv, h2_session_free,
+	h2_session_new, h2_submit_goaway, h2_submit_rst, h2_take_fields, h2_writer_loop,
+	remove_h2_stream, reset_h2_stream, send_h2_error,
 	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
@@ -35,23 +34,6 @@ import (
 // Serving one HTTP/2 request: checking its header fields, running the handler on the
 // stream's task, and finishing the stream.
 
-// The pseudo-header fields a request may carry.
-enum Pseudo {
-	Method
-	Path
-	Scheme
-	Authority
-}
-
-type PseudoName {
-	name String
-	kind Pseudo
-}
-
-PSEUDO_HEADERS List[PseudoName] := [
-	PseudoName(":method", Pseudo.Method), PseudoName(":path", Pseudo.Path),
-	PseudoName(":scheme", Pseudo.Scheme), PseudoName(":authority", Pseudo.Authority)
-]
 CONNECTION_HEADERS List[String] := [
 	"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"
 ]
@@ -59,10 +41,10 @@ CONNECTION_HEADERS List[String] := [
 // The request header fields of an HTTP/2 stream, checked as they are read. A nonzero
 // `status` is the error response the request earns.
 type H2Head {
-	status Int
-	reason String
-	has_scheme, saw_regular, bad_text Bool
-	fields HttpHeaders
+	status Int = 0
+	reason String = ""
+	has_scheme, saw_regular, bad_text Bool = false
+	fields HttpHeaders = headers()
 	method, auth String?
 	target Bytes?
 	// The `content-length` value seen so far, which later ones must repeat.
@@ -113,12 +95,17 @@ fn var H2Head.set_authority(hold vb &Bytes) Void {
 }
 
 // Checks a pseudo-header and remembers its value.
-fn var H2Head.pseudo(kind Pseudo, hold vb &Bytes) Void {
-	match kind {
-		Method => self.set_method(vb)
-		Path => self.set_path(vb)
-		Scheme => self.set_scheme(vb)
-		Authority => self.set_authority(vb)
+fn var H2Head.pseudo(hold nb, vb &Bytes) Void {
+	if nb == ":method".view_bytes() {
+		self.set_method(vb)
+	} else if nb == ":path".view_bytes() {
+		self.set_path(vb)
+	} else if nb == ":scheme".view_bytes() {
+		self.set_scheme(vb)
+	} else if nb == ":authority".view_bytes() {
+		self.set_authority(vb)
+	} else {
+		self.fail(400, "unknown pseudo-header")
 	}
 }
 
@@ -168,29 +155,15 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 		return
 	}
 
-	kind := pseudo_kind(nb)
-
 	if self.saw_regular {
 		self.fail(400, "pseudo-header after regular header")
-	} else if kind == null {
-		self.fail(400, "unknown pseudo-header")
 	} else {
-		self.pseudo(kind, vb)
+		self.pseudo(nb, vb)
 	}
-}
-
-fn new_h2_head() H2Head {
-	return H2Head(
-		status: 0, reason: "", has_scheme: false, saw_regular: false, bad_text: false,
-		fields: headers()
-	)
 }
 
 fn has_uppercase(hold nb &Bytes) Bool {
-	for b in nb.values() {
-		if b >= b'A' and b <= b'Z' { return true }
-	}
-	return false
+	return nb.values().any(b => b >= b'A' and b <= b'Z')
 }
 
 fn is_connection_header(hold nb &Bytes) Bool {
@@ -219,19 +192,9 @@ fn regular_field_problem(hold nb, vb &Bytes) String {
 	return ""
 }
 
-// Which pseudo-header the name is, or null.
-fn pseudo_kind(hold nb &Bytes) Pseudo? {
-	for entry in PSEUDO_HEADERS {
-		if header_eq_ci_range(nb, 0, nb.length(), entry.name.view_bytes()) {
-			return entry.kind
-		}
-	}
-	return null
-}
-
 // Checks every field of the stream's header list.
 fn read_h2_fields(fields &List[MsH2Field], max_body Int) H2Head {
-	var head = new_h2_head()
+	var head = H2Head()
 	if fields.is_empty() { head.fail(400, "empty headers") }
 
 	for item in fields {
@@ -468,25 +431,16 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
 fn handle_h2_event(
 	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
 ) Void {
-	kind := h2_event_kind(ev.kind)
-	if kind != null {
-		dispatch_h2_event(cptr, ng, ev, kind, cache)
-	}
-}
-
-fn dispatch_h2_event(
-	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, kind H2EventKind,
-	var cache &H2DateCache
-) Void {
 	sid := ev.stream_id
 
-	match kind {
-		Head => on_h2_head(cptr, ev, cache)
-		Data => deliver_h2_data(cptr, sid)
-		EndStream => end_h2_input(cptr, sid)
-		RstStream => reset_h2_stream(cptr, sid)
-		Goaway => send_goaway(cptr, ng)
-		Window => wake_h2_window(cptr, sid)
+	match ev.kind {
+		1 => on_h2_head(cptr, ev, cache)
+		2 => wake_h2_window(cptr, sid)
+		3 => end_h2_input(cptr, sid)
+		4 => reset_h2_stream(cptr, sid)
+		5 => send_goaway(cptr, ng)
+		6 => wake_h2_window(cptr, sid)
+		_ => return
 	}
 }
 

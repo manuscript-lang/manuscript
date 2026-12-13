@@ -243,6 +243,10 @@ export fn number_scan(raw &Bytes, n, start UInt) NumberScan {
 		i = end
 	}
 
+	return exponent_scan(raw, n, i)
+}
+
+fn exponent_scan(raw &Bytes, n, i UInt) NumberScan {
 	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) {
 		return NumberScan(end: i, ok: true)
 	}
@@ -261,18 +265,7 @@ export fn scan_number(raw &Bytes, var sc &Scanner) Bool {
 
 export fn starts_with_bytes(raw &Bytes, n, pos UInt, target &String) Bool {
 	tb := target.view_bytes()
-	tn := tb.length()
-	if pos + tn > n { return false }
-
-	var i UInt = 0
-
-	while i < tn {
-		if raw.get(pos + i) != tb.get(i) { return false }
-
-		i += 1
-	}
-
-	return true
+	return pos + tb.length() <= n and raw.view(pos, pos + tb.length()) == tb
 }
 
 // The size and sign of an integer written in text.
@@ -333,16 +326,6 @@ export fn parse_i64_span(s &String) Int? {
 	return r.mag.to_int() or 0
 }
 
-// The index after a valid exponent starting at `i`, `i` when there is none, or null
-// when an exponent marker has no digits.
-fn exponent_end(raw &Bytes, n, i UInt) UInt? {
-	if not (byte_is(raw, n, i, 101) or byte_is(raw, n, i, 69)) { return i }
-
-	s := sign_end(raw, n, i + 1)
-	e := digits_end(raw, n, s)
-	return if e > s { e } else { null }
-}
-
 // Whether `s` is `[+-]digits[.digits][e[+-]digits]` with at least one mantissa digit.
 export fn valid_float_text(s &String) Bool {
 	raw := s.view_bytes()
@@ -359,6 +342,6 @@ export fn valid_float_text(s &String) Bool {
 
 	if int_end - start + frac == 0 { return false }
 
-	end := exponent_end(raw, n, j)
-	return end != null and end == n
+	exp := exponent_scan(raw, n, j)
+	return exp.ok and exp.end == n
 }

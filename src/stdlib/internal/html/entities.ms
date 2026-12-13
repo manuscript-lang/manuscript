@@ -327,13 +327,14 @@ export fn decode_references(text &String, attribute, literal_empty_hex Bool) Str
 // The replacement for one of the five bytes escaped in an HTML text or quoted attribute
 // context, else "".
 fn replacement(c Int) String {
-	if c == 38 { return "&amp;" }
-	if c == 39 { return "&#39;" }
-	if c == 60 { return "&lt;" }
-	if c == 62 { return "&gt;" }
-	if c == 34 { return "&#34;" }
-
-	return ""
+	return match c {
+		38 => "&amp;"
+		39 => "&#39;"
+		60 => "&lt;"
+		62 => "&gt;"
+		34 => "&#34;"
+		_ => ""
+	}
 }
 
 // `text` safe for an HTML text or quoted attribute context.

@@ -108,29 +108,6 @@ export fn h2_submit_goaway(st Ptr[H2Session], last_stream_id, err_code Int) Void
 	ms_h2_submit_goaway(st, last_stream_id, err_code)
 }
 
-// What the session reports about a stream, as the C session numbers it (1 to 6).
-export enum H2EventKind {
-	Head
-	Data
-	EndStream
-	RstStream
-	Goaway
-	Window
-}
-
-// The event kind for the session's number, or null for one this side ignores.
-export fn h2_event_kind(code Int) H2EventKind? {
-	return match code {
-		1 => H2EventKind.Head
-		2 => H2EventKind.Data
-		3 => H2EventKind.EndStream
-		4 => H2EventKind.RstStream
-		5 => H2EventKind.Goaway
-		6 => H2EventKind.Window
-		_ => null
-	}
-}
-
 export H2_NO_ERROR := 0
 export H2_INTERNAL_ERROR := 2
 export H2_CANCEL := 8
@@ -196,13 +173,7 @@ export fn free_h2_stream(sp Ptr[srv.H2Stream]) Void {
 	ms_free(sp)
 }
 
-// Request data arrived for the stream: wakes its task, which reads it from the session.
-export fn deliver_h2_data(cptr Ptr[srv.H2Conn], stream_id Int) Void {
-	found := find_h2_stream(cptr, stream_id)
-	if found != null { srv.serve_token_post(found.read().token) }
-}
-
-// Wakes the stream's task when the window opens; stream 0 wakes every stream.
+// Wakes the stream's task when data arrives or the window opens; stream 0 wakes all.
 export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	if stream_id != 0 {
 		found := find_h2_stream(cptr, stream_id)

@@ -622,11 +622,6 @@ fn nested_sequences[V Clonable, B Build[V]](
 	return ok(value)
 }
 
-type ExplicitEntry[V] {
-	name String
-	value V
-}
-
 // The name an explicit `? key` line gives its entry: the scalar text, or empty when the
 // key is absent. The key must be a scalar.
 fn explicit_name[V Clonable, B Build[V]](
@@ -669,14 +664,18 @@ fn explicit_value[V Clonable, B Build[V]](
 // One `? key` and `: value` pair of a block mapping, either part optional. The key must
 // be a scalar; a missing value is null and a missing key is the empty string.
 fn explicit_entry[V Clonable, B Build[V]](
-	var p &Parser[V, B], base Int, depth UInt
-) ExplicitEntry[V]! {
+	var p &Parser[V, B], var values &Map[String, V], var seen &Set[String], base Int,
+	depth UInt
+) Void! {
 	var name = ""
 	key := explicit_key_part(p.ctx)?
 	if key != null { name = explicit_name(p, key, base, depth)? }
 
 	value := explicit_value(p, base, depth)?
-	return ok(ExplicitEntry[V](name: name, value: value))
+	if seen.contains(name) { return error(invalid(p.ctx, "duplicate mapping key")) }
+
+	seen.add(name.clone())
+	values.add(name, value)
 }
 
 // The scalar an alias key stands for.
@@ -731,13 +730,7 @@ fn mapping[V Clonable, B Build[V]](var p &Parser[V, B], base Int, depth UInt) V!
 		if p.ctx.index >= p.ctx.lines.length() { break }
 
 		if explicit_at(p.ctx, base) {
-			entry := explicit_entry(p, base, depth)?
-			if seen.contains(entry.name) {
-				return error(invalid(p.ctx, "duplicate mapping key"))
-			}
-
-			seen.add(entry.name.clone())
-			values.add(entry.name.clone(), entry.value.clone())
+			explicit_entry(p, values, seen, base, depth)?
 			continue
 		}
 

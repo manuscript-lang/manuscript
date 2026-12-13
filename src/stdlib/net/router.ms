@@ -406,9 +406,8 @@ fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 	var fallback = false
 	var params = RouteParams(values: {})
 	var allow List[String] = []
-	var index UInt = 0
 
-	while index < routes.length() {
+	for index in 0..routes.length() {
 		route := routes[index]
 		captured := capture(route.segments, parts)
 
@@ -424,8 +423,6 @@ fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 				params = RouteParams(values: captured)
 			}
 		}
-
-		index += 1
 	}
 
 	return Lookup(found: found, params: params, allow: allow)
@@ -436,50 +433,29 @@ fn serves(registered, requested &String) Bool {
 	return registered == requested or (registered == "GET" and requested == "HEAD")
 }
 
-// The name a `Rest` segment captures under; null for any other segment.
-fn rest_name(segment &Segment) String? {
-	return match segment {
-		Rest(name) => name.clone()
-		_ => null
-	}
-}
-
 // The captured values when `parts` match `segments`.
 fn capture(segments &List[Segment], parts &List[String]) Map[String, String]? {
 	var values Map[String, String] = {}
 
 	for index in 0..segments.length() {
-		segment := segments[index]
-		rest := rest_name(segment)
-
-		if rest != null {
-			values[rest] = parts.drop(index).join("/")
-			return values
+		match segments[index] {
+			Rest(name) => {
+				values[name.clone()] = parts.drop(index).join("/")
+				return values
+			}
+			Literal(text) => {
+				if index >= parts.length() or text != parts[index] { return null }
+			}
+			Param(name) => {
+				if index >= parts.length() or parts[index].is_empty() { return null }
+				values[name.clone()] = parts[index].clone()
+			}
 		}
-
-		if index >= parts.length() { return null }
-		if not accepts(segment, parts[index], values) { return null }
 	}
 
 	if parts.length() != segments.length() { return null }
 
 	return values
-}
-
-// Whether `segment` matches `part`; a parameter adds the text to `values`.
-fn accepts(segment &Segment, part &String, var values &Map[String, String]) Bool {
-	return match segment {
-		Literal(text) => text == part
-		Param(name) => capture_param(name, part, values)
-		Rest(_) => true
-	}
-}
-
-fn capture_param(name, part &String, var values &Map[String, String]) Bool {
-	if part.is_empty() { return false }
-
-	values[name.clone()] = part.clone()
-	return true
 }
 
 // What `finish` needs from the routes: the method, the lookup, and, for `OPTIONS *`,

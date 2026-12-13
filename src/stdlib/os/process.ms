@@ -285,19 +285,6 @@ fn move SignalSource.close() Void! {
 	proc_abi.msstd_process_signal_close(self.signals.raw)
 }
 
-// The work of `run`.
-fn run_command(
-	program &String, arguments &List[String], options &RunOptions
-) CommandOutput! {
-	spec := proc_rt.CommandSpec(
-		program: program.clone(), arguments: arguments.clone(),
-		cwd: options.cwd.clone(), env: options.env.clone()
-	)
-	return proc_rt.msstd_process_command_run(
-		spec, options.input, options.max_output_bytes, options.timeout
-	)
-}
-
 /*
 Starts `program` directly, without a shell, searching the PATH, and returns a promise that finishes when it does. `arguments` are passed after the program name, `options.input` is written to its standard input, and its output is captured.
 Output beyond `options.max_output_bytes` in total across both streams returns EOVERFLOW, `options.timeout` returns ETIMEDOUT, and in both cases the child's process group is killed. Cancelling the calling task also kills it.
@@ -316,11 +303,15 @@ print(output.exit_code)
 export fn run(
 	program &String, arguments &List[String] = [], options &RunOptions = RunOptions()
 ) Promise[CommandOutput] {
-	owned_program := program.clone()
-	owned_arguments := arguments.clone()
-	owned_options := options.clone()
+	spec := proc_rt.CommandSpec(
+		program: program.clone(), arguments: arguments.clone(),
+		cwd: options.cwd.clone(), env: options.env.clone()
+	)
+	input := options.input.clone()
+	max_output := options.max_output_bytes
+	timeout := options.timeout.clone()
 	return promise(
-		() => run_command(owned_program, owned_arguments, owned_options),
+		() => proc_rt.msstd_process_command_run(spec, input, max_output, timeout),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
