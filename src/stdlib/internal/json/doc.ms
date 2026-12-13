@@ -34,6 +34,21 @@ type JsonFrame {
 	start UInt
 }
 
+// Why a value did not fit what the program asked for.
+export enum Why {
+	Type(name String)
+	Kind(expected String)
+	Missing(field String)
+	Unknown
+	Variant
+}
+
+// The first node that did not fit, and why.
+export type Mismatch {
+	node UInt
+	why Why
+}
+
 export type JsonDoc {
 	nodes List[JsonNode]
 	items List[UInt]
@@ -42,10 +57,7 @@ export type JsonDoc {
 	open_m List[JsonMember]
 	frames List[JsonFrame]
 	root UInt
-	has_err Bool
-	err_node UInt
-	err_code Int
-	err_text String
+	mismatch Mismatch?
 }
 
 // Returned by `scan_value` when it opened a non-empty container.
@@ -53,8 +65,7 @@ SCAN_OPENED := -1
 
 export fn empty_doc() JsonDoc {
 	return JsonDoc(
-		nodes: [], items: [], members: [], pending: [], open_m: [], frames: [], root: 0,
-		has_err: false, err_node: 0, err_code: 0, err_text: ""
+		nodes: [], items: [], members: [], pending: [], open_m: [], frames: [], root: 0
 	)
 }
 

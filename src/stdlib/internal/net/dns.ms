@@ -24,7 +24,7 @@ import (
 )
 
 DNS_ATTEMPT_NS := 2000000000
-DNS_DEFAULT_TIMEOUT_NS := 5000000000
+DNS_DEFAULT_TIMEOUT_NS UInt := 5000000000
 
 type DnsNetGuard {
 	net NativeNetwork
@@ -292,9 +292,15 @@ fn query_all(
 	return error(io_error("cannot resolve host"))
 }
 
-fn dns_resolve(server, name &String, kind DnsKind, timeout_ns Int) List[DnsRecord]! {
-	budget := if timeout_ns < 0 { DNS_DEFAULT_TIMEOUT_NS } else { timeout_ns }
-	deadline := monotonic_ns() + (budget.to_uint64() or 0)
+fn dns_resolve(
+	server, name &String, kind DnsKind, timeout &Duration?
+) List[DnsRecord]! {
+	var budget UInt = DNS_DEFAULT_TIMEOUT_NS
+	if timeout != null and timeout.nanos >= 0 {
+		budget = timeout.nanos.to_uint64_wrapping()
+	}
+
+	deadline := monotonic_ns() + budget
 	config := load_config(server)
 	if config.servers.is_empty() { return error(unsupported()) }
 
@@ -321,13 +327,6 @@ fn address_records(addrs &List[String], kind DnsKind) List[DnsRecord] {
 			kind: kind, value: addr.clone(), priority: 0, weight: 0, port: 0
 		)
 	)
-}
-
-fn timeout_to_ns(timeout &Duration?) Int {
-	if timeout == null { return -1 }
-
-	tns := timeout.nanos
-	return if tns >= 0 { tns } else { -1 }
 }
 
 fn is_address_kind(kind DnsKind) Bool {
@@ -364,6 +363,6 @@ export fn net_resolve_dns(
 		return ok(address_records(addrs, kind))
 	}
 
-	found := dns_resolve(resolver, name, kind, timeout_to_ns(timeout))?
+	found := dns_resolve(resolver, name, kind, timeout)?
 	return ok(limit_records(found, max_records))
 }

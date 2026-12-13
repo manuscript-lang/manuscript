@@ -6,10 +6,10 @@ import (
 	msstd_jr_ctor_prim, msstd_jr_tree_arr_op,
 	msstd_jr_tree_map_op from "@std/internal/abi/data.ms",
 	ms_free from "@std/internal/c/memory.ms",
-	JsonDoc, JsonNode, doc_child, doc_key from "@std/internal/json/doc.ms",
-	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT, KIND_STRING, WHY_KIND,
-	WHY_MISSING, WHY_TYPE, WHY_UNKNOWN, jr_alloc, jr_desc_size, jr_ptr_field,
-	jr_zero from "@std/internal/json/ffi.ms",
+	JsonDoc, JsonNode, Mismatch, Why, doc_child,
+	doc_key from "@std/internal/json/doc.ms",
+	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT, KIND_STRING, jr_alloc,
+	jr_desc_size, jr_ptr_field, jr_zero from "@std/internal/json/ffi.ms",
 )
 
 // Records where a decode failed and renders the failure as an error message.
@@ -29,23 +29,20 @@ fn kind_word(k Int) String {
 	return "value"
 }
 
-export fn mismatch(var d &JsonDoc, id UInt, code Int, txt String) Bool {
-	d.has_err = true
-	d.err_node = id
-	d.err_code = code
-	d.err_text = txt
+export fn mismatch(var d &JsonDoc, id UInt, why Why) Bool {
+	d.mismatch = Mismatch(node: id, why: why)
 	return false
 }
 
 export fn expect_kind(var d &JsonDoc, id UInt, k Int) Bool {
 	if d.nodes[id].kind == k { return true }
-	return mismatch(d, id, WHY_KIND, kind_word(k))
+	return mismatch(d, id, Why.Kind(kind_word(k)))
 }
 
 // Fills `stk` with the path from the root to the node that failed; false when that
 // node is not in the document.
-fn find_err_path(d &JsonDoc, var stk &List[DfsFrame]) Bool {
-	if d.root == d.err_node { return true }
+fn find_err_path(d &JsonDoc, target UInt, var stk &List[DfsFrame]) Bool {
+	if d.root == target { return true }
 
 	stk.append(DfsFrame(nd: d.root, next: 0))
 
@@ -63,7 +60,7 @@ fn find_err_path(d &JsonDoc, var stk &List[DfsFrame]) Bool {
 		child := doc_child(d, top.nd, top.next)
 		stk[top_i] = DfsFrame(nd: top.nd, next: top.next + 1)
 		stk.append(DfsFrame(nd: child, next: 0))
-		if child == d.err_node { return true }
+		if child == target { return true }
 	}
 
 	return false
@@ -89,18 +86,22 @@ fn path_text(d &JsonDoc, stk &List[DfsFrame]) String {
 }
 
 export fn format_mismatch(d &JsonDoc) String {
+	found := d.mismatch
+	if found == null { return "invalid data" }
+
 	var stk List[DfsFrame] = []
-	found := find_err_path(d, stk)
-	if not d.has_err or not found { return "invalid data" }
+	if not find_err_path(d, found.node, stk) { return "invalid data" }
 
 	path := path_text(d, stk)
-	fnd := kind_word(d.nodes[d.err_node].kind)
-	if d.err_code == WHY_TYPE { return f"{path}: {fnd} does not fit {d.err_text}" }
-	if d.err_code == WHY_KIND { return f"{path}: expected {d.err_text}, found {fnd}" }
-	if d.err_code == WHY_MISSING { return f"{path}: missing field \"{d.err_text}\"" }
-	if d.err_code == WHY_UNKNOWN { return f"{path}: unknown field" }
+	fnd := kind_word(d.nodes[found.node].kind)
 
-	return f"{path}: {fnd} is not a known variant"
+	return match found.why {
+		Type(name) => f"{path}: {fnd} does not fit {name}"
+		Kind(expected) => f"{path}: expected {expected}, found {fnd}"
+		Missing(field) => f"{path}: missing field \"{field}\""
+		Unknown => f"{path}: unknown field"
+		Variant => f"{path}: {fnd} is not a known variant"
+	}
 }
 
 type TreeFrame {
