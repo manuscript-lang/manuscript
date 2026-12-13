@@ -1,9 +1,9 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
-ms_library(ms_mir compiler/mir SOURCES mir_verify.c mir_print.c mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
+ms_library(ms_mir compiler/mir SOURCES mir_analysis.c mir_builder.c mir_layout.c mir_module.c LINK ms_base)
 ms_library(ms_mirdata compiler/mirdata SOURCES mir_data.c mir_cgu.c LINK ms_mir ms_base)
-ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_depth.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
-ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c LINK ms_base)
+ms_library(ms_mirpass compiler/mirpass SOURCES mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c mir_lower_ops.c LINK ms_mirdata ms_mir ms_base)
+ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c LINK ms_base)
 
 # Embedded standard library and lazy body index (generated from src/stdlib/*.ms).
 set(std_embedded ${MS_GEN}/std_embedded.c)
@@ -20,7 +20,7 @@ add_custom_command(
   COMMAND std_index_gen ${CMAKE_SOURCE_DIR}/src/stdlib ${std_embedded}.list ${std_bodies}
   DEPENDS std_index_gen ${std_embedded}.list
   COMMENT "Indexing bundled function bodies")
-ms_library(ms_project compiler/project SOURCES lint_config.c load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
+ms_library(ms_project compiler/project SOURCES load.c lock.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
 ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c emit_debug.c LINK ms_mirdata ms_mir ms_llvm ms_base)
@@ -36,8 +36,8 @@ ms_library(ms_check compiler/check
     check.c declare.c imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c calls.c call_report.c match.c diagnose.c externs.c
   LINK ms_base ms_syntax ms_project)
-ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c own_cache.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check)
-ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfuse.c LINK ms_mir ms_base m)
+ms_library(ms_own compiler/own SOURCES borrows.c live.c look_stores.c moves.c own.c result_borrows.c uses.c LINK ms_base ms_syntax ms_project ms_check)
+ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c

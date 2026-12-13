@@ -480,3 +480,278 @@ bool *mir_depth_breakers(MsArena *arena, const MirModule *m) {
   }
   return out;
 }
+
+/* ---- MIR structural and SSA verifier ---- */
+
+#include <stdarg.h>
+#include "base/message.h"
+
+void mir_verify_errors_free(MirVerifyErrors *errors) { mir_verify_error_list_free(&errors->errors); ms_arena_free(&errors->arena); }
+
+void mir_verify_error_text(const MirVerifyError *error, MsStrBuild *out) {
+  ms_strbuild_append(out, error->func); ms_strbuild_append_text(out, ": ");
+  if (error->block != MIR_NONE) ms_strbuild_printf(out, "b%u: ", error->block);
+  ms_strbuild_append(out, error->message);
+}
+
+typedef struct MvDef { bool defined; uint32_t block; int64_t index; } MvDef;
+typedef struct Mv { MirVerifyErrors *errs; const MirModule *m; const MirFunc *f; const bool *drops; MsArena scratch; bool require_locs; uint32_t first; } Mv;
+
+static MsSpan mv_sym(MirVerifyErrors *errs, const MirModule *m, MsName s) { return ms_arena_copy(&errs->arena, ms_names_span(&m->names, s)); }
+static void mv_push(MirVerifyErrors *errs, MsSpan func, MirBlock block, const char *fmt, va_list ap) {
+  mir_verify_error_list_push(&errs->errors, (MirVerifyError){func, block, ms_message_vformat(&errs->arena, fmt, ap)});
+}
+static void mv_err_(Mv *v, MirBlock block, const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); mv_push(v->errs, mv_sym(v->errs, v->m, v->f->name), block, fmt, ap); va_end(ap);
+}
+#define mv_err(v, block, ...) mv_err_((v), (block), MS_FMT_ARGS(__VA_ARGS__))
+static void mv_mod_err_(MirVerifyErrors *errs, const char *fmt, ...) {
+  va_list ap; va_start(ap, fmt); mv_push(errs, ms_span_of_text("<module>"), MIR_NONE, fmt, ap); va_end(ap);
+}
+#define mv_mod_err(errs, ...) mv_mod_err_((errs), MS_FMT_ARGS(__VA_ARGS__))
+
+static void mv_define(Mv *v, MvDef *defs, MirValue x, uint32_t block, int64_t index) {
+  if (x >= v->f->values.len) mv_err(v, block, "value %%%u out of range", x);
+  else if (defs[x].defined) mv_err(v, block, "%%%u defined twice", x);
+  else defs[x] = (MvDef){true, block, index};
+}
+
+static bool mv_use_ok(Mv *v, const MvDef *defs, const MirDomTree *dom, MirValue x, MirBlock block, int64_t index, const char *what) {
+  if (x >= v->f->values.len || !defs[x].defined) { mv_err(v, block, "%s: use of undefined value %%%u", what, x); return false; }
+  const MvDef *d = &defs[x];
+  if (d->block == block ? d->index < index : mir_tree_dominates(dom, d->block, block)) return true;
+  mv_err(v, block, "%s: %%%u does not dominate its use", what, x); return false;
+}
+
+static void mv_check_block(Mv *v, const MvDef *defs, const MirDomTree *dom, MirBlock bi) {
+  const MirFunc *f = v->f; const MirBlockData *blk = &f->blocks.ptr[bi];
+  for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
+    const MirInst *in = &blk->insts.ptr[ii]; const char *name = mir_op_info[in->op].name;
+    if (v->require_locs && mir_loc_none(in->loc)) mv_err(v, bi, "%s: missing source location", name);
+    if (in->op == MOP_DepthEnter && (bi != 0 || ii != 0)) mv_err(v, bi, "%s: must be first in entry block", name);
+    for (uint32_t k = 0; k < in->nargs; k++) (void)mv_use_ok(v, defs, dom, in->args[k], bi, (int64_t)ii, name);
+    if ((mir_op_info[in->op].has_result != 0) != (in->res != MIR_NONE)) mv_err(v, bi, "%s: result presence mismatch", name);
+  }
+  const MirTerm *term = &blk->term; const int64_t at = (int64_t)blk->insts.len; bool ok = true;
+  if ((term->kind == MT_CONDBR || term->kind == MT_SWITCH || term->kind == MT_RET) && term->value != MIR_NONE)
+    ok &= mv_use_ok(v, defs, dom, term->value, bi, at, "terminator");
+  for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+    const MirTarget *t = mir_term_target_const(term, k);
+    for (uint32_t a = 0; a < t->nargs; a++) ok &= mv_use_ok(v, defs, dom, t->args[a], bi, at, "terminator");
+  }
+  if (!ok) return;
+  for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+    const MirTarget *t = mir_term_target_const(term, k);
+    if (t->block >= f->blocks.len) { mv_err(v, bi, "branch to nonexistent block"); continue; }
+    const MirBlockData *dest = &f->blocks.ptr[t->block];
+    if (t->nargs != dest->params.len) { mv_err(v, bi, "branch to b%u passes %u args for %u params", t->block, t->nargs, (uint32_t)dest->params.len); continue; }
+    for (uint32_t a = 0; a < t->nargs; a++)
+      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value]) mv_err(v, bi, "branch to b%u: arg %%%u type mismatch", t->block, t->args[a]);
+  }
+  if (term->kind == MT_CONDBR && f->values.ptr[term->value] != MIR_BOOL) mv_err(v, bi, "condition must be bool");
+  else if (term->kind == MT_SWITCH && f->values.ptr[term->value] != MIR_INT) mv_err(v, bi, "switch value must be int");
+  else if (term->kind == MT_RET && (term->value == MIR_NONE ? (MirTy)MIR_VOID : f->values.ptr[term->value]) != f->ret) mv_err(v, bi, "return type mismatch");
+}
+
+static void mv_function(MirVerifyErrors *errs, const MirModule *m, const MirFunc *f, const bool *drops, bool require_locs) {
+  Mv v = {.errs = errs, .m = m, .f = f, .drops = drops, .require_locs = require_locs, .first = (uint32_t)errs->errors.len};
+  if (mir_ty_data(m, f->ret)->kind == MK_ARRAY) mv_err(&v, 0, "array return not supported");
+  if (f->blocks.len == 0) { if (f->linkage != ML_IMPORT) mv_err(&v, MIR_NONE, "function has no blocks"); return; }
+  const MirBlockData *entry = &f->blocks.ptr[0];
+  if (entry->params.len != f->nparams) { mv_err(&v, 0, "entry block params mismatch signature"); return; }
+  for (uint32_t i = 0; i < f->nparams; i++) {
+    const MirBlockParam *bp = &entry->params.ptr[i]; const MirParam *p = &f->params[i];
+    if (bp->value >= f->values.len || f->values.ptr[bp->value] != p->ty || (drops[p->ty] && bp->mode != p->mode)) {
+      mv_err(&v, 0, "entry block param differs from signature"); return;
+    }
+  }
+  MvDef *defs = MS_ARENA_NEW_ARRAY(&v.scratch, MvDef, f->values.len + 1);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->params.len; i++) mv_define(&v, defs, blk->params.ptr[i].value, b, -1);
+    for (uint32_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].res != MIR_NONE) mv_define(&v, defs, blk->insts.ptr[i].res, b, (int64_t)i);
+  }
+  if (v.errs->errors.len == v.first) {
+    MirBlock *rpo = NULL; const uint32_t count = mir_rpo(&v.scratch, f, &rpo);
+    const MirPreds preds = mir_preds(&v.scratch, f);
+    if (mir_preds_count(&preds, 0) > 0) mv_err(&v, 0, "entry block must not have predecessors");
+    const MirDomTree dom = mir_dom_tree(&v.scratch, f, rpo, count, mir_dominators(&v.scratch, f, rpo, count, &preds));
+    for (uint32_t i = 0; i < count; i++) mv_check_block(&v, defs, &dom, rpo[i]);
+  }
+  ms_arena_free(&v.scratch);
+}
+
+bool mir_verify_module(const MirModule *m, bool require_locs, MirVerifyErrors *out) {
+  for (uint32_t i = 0; i < m->vtables.len; i++) {
+    const MirVtable *vt = &m->vtables.ptr[i]; const MirIfaceDef *iface = &m->ifaces.ptr[vt->iface];
+    if (vt->nmethods != iface->nmethods) { mv_mod_err(out, "vtable %S method count mismatch", mv_sym(out, m, vt->name)); continue; }
+    for (uint32_t k = 0; k < vt->nmethods; k++) {
+      const MirFunc *f = &m->funcs.ptr[vt->methods[k]]; const MirMethodSig *sig = &iface->methods[k];
+      bool ok = f->kind == MFK_METHOD && f->nparams == sig->nparams + 1 && f->ret == sig->ret;
+      for (uint32_t p = 0; ok && p < sig->nparams; p++)
+        ok = f->params[p + 1].ty == sig->params[p] && (f->params[p + 1].mode == MM_MOVE) == mir_owns(sig->owned, p);
+      if (!ok) mv_mod_err(out, "vtable %S: %S does not implement %S", mv_sym(out, m, vt->name), mv_sym(out, m, f->name), mv_sym(out, m, sig->name));
+    }
+  }
+  if (m->entry != MIR_NONE && (m->funcs.ptr[m->entry].nparams != 0 || m->funcs.ptr[m->entry].ret != MIR_INT))
+    mv_mod_err(out, "entry %S must be fn() -> int", mv_sym(out, m, m->funcs.ptr[m->entry].name));
+  MsArena scratch = ms_arena_new();
+  bool *drops = MS_ARENA_NEW_ARRAY(&scratch, bool, m->types.kinds.len + 1);
+  for (uint32_t t = 0; t < m->types.kinds.len; t++) drops[t] = mir_needs_drop(m, t);
+  for (uint32_t i = 0; i < m->funcs.len; i++) mv_function(out, m, &m->funcs.ptr[i], drops, require_locs);
+  ms_arena_free(&scratch);
+  return out->errors.len == 0;
+}
+
+/* ---- MIR text printer ---- */
+
+#include "base/fmt.h"
+#include "base/strbuild.h"
+
+static void put(MsStrBuild *out, const char *s) { ms_strbuild_append_text(out, s); }
+static void put_sep(MsStrBuild *out, size_t i) { if (i > 0) put(out, ", "); }
+static void put_name(const MirModule *m, MsStrBuild *out, MsName n) { ms_strbuild_append(out, ms_names_span(&m->names, n)); }
+static void put_fn(const MirModule *m, MsStrBuild *out, uint32_t f) { put(out, "@"); put_name(m, out, m->funcs.ptr[f].name); }
+
+static const char *const scalar_names[MK_PTR + 1] = {
+    [MK_VOID] = "void", [MK_BOOL] = "bool", [MK_INT] = "int", [MK_FLOAT] = "float", [MK_INT8] = "int8",
+    [MK_INT16] = "int16", [MK_INT32] = "int32", [MK_FLOAT32] = "float32", [MK_UINT8] = "uint8", [MK_UINT16] = "uint16",
+    [MK_UINT32] = "uint32", [MK_UINT64] = "uint64", [MK_STR] = "str", [MK_BYTES] = "bytes", [MK_PTR] = "ptr"};
+
+static void print_unscoped(const MirModule *m, MirTy type, MsStrBuild *out) {
+  const MirTyData *d = mir_ty_data(m, type);
+  if (d->kind <= MK_PTR && scalar_names[d->kind] != NULL) { put(out, scalar_names[d->kind]); return; }
+  switch ((MirTyKind)d->kind) {
+  case MK_TYPE: put_name(m, out, m->type_defs.ptr[d->id].name); break;
+  case MK_ALT: put_name(m, out, m->alts.ptr[d->id].name); break;
+  case MK_LIST: put(out, "list<"); mir_print_ty(m, d->elem, out); ms_strbuild_append_byte(out, '>'); break;
+  case MK_REF: put(out, "ref<"); mir_print_ty(m, d->elem, out); ms_strbuild_append_byte(out, '>'); break;
+  case MK_VEC: put(out, "simd<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;
+  case MK_ARRAY: put(out, "array<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;
+  case MK_OBJ:
+    if (d->nargs == 0) { put(out, "obj "); put_name(m, out, d->name); break; }
+    put_name(m, out, d->name); ms_strbuild_append_byte(out, '<');
+    for (uint32_t i = 0; i < d->nargs; i++) { put_sep(out, i); mir_print_ty(m, d->args[i], out); }
+    ms_strbuild_append_byte(out, '>'); break;
+  case MK_FN:
+    put(out, "fn(");
+    for (uint32_t i = 0; i < d->nargs; i++) { put_sep(out, i); if (mir_owns(d->owned, i)) put(out, "move "); mir_print_ty(m, d->args[i], out); }
+    put(out, d->ret_borrowed ? ") -> &" : ") -> "); mir_print_ty(m, d->elem, out); break;
+  default: put(out, "dyn "); put_name(m, out, m->ifaces.ptr[d->id].name); break;
+  }
+}
+
+void mir_print_ty(const MirModule *module, MirTy type, MsStrBuild *out) {
+  print_unscoped(module, mir_ty_unscoped(type), out);
+  if (mir_ty_scope(type) != 0) ms_strbuild_printf(out, "@%u", mir_ty_scope(type));
+}
+
+static void put_quoted(MsStrBuild *out, MsSpan text) {
+  ms_strbuild_append_byte(out, '"');
+  for (size_t i = 0; i < text.len; i++) {
+    const uint8_t b = text.ptr[i];
+    if (b == '"' || b == '\\') { ms_strbuild_append_byte(out, '\\'); ms_strbuild_append_byte(out, b); }
+    else if (b == '\n') put(out, "\\n"); else if (b == '\t') put(out, "\\t"); else if (b == '\r') put(out, "\\r");
+    else if (b < 0x20 || b == 0x7f) ms_strbuild_printf(out, "\\x%02x", b); else ms_strbuild_append_byte(out, b);
+  }
+  ms_strbuild_append_byte(out, '"');
+}
+
+typedef struct PrintCx { const MirModule *m; const MirFunc *f; MirIdList num; MsStrBuild *out; } PrintCx;
+static void put_v(PrintCx *c, MirValue v) { ms_strbuild_printf(c->out, "%%%u", c->num.ptr[v]); }
+static void put_vs(PrintCx *c, const MirValue *vs, uint32_t n) { for (uint32_t i = 0; i < n; i++) { put_sep(c->out, i); put_v(c, vs[i]); } }
+static void put_target(PrintCx *c, const MirTarget *t) { ms_strbuild_printf(c->out, "b%u(", t->block); put_vs(c, t->args, t->nargs); put(c->out, ")"); }
+static void put_loc(PrintCx *c, MirLoc l) { if (!mir_loc_none(l)) ms_strbuild_printf(c->out, " !%u:%u:%u", l.file, l.line, l.col); }
+
+static void put_imm(PrintCx *c, const MirImm *im) {
+  const MirModule *m = c->m;
+  switch ((MirImmTag)im->tag) {
+  case MI_INT: ms_strbuild_append_i64(c->out, im->i); break;
+  case MI_FLOAT: { uint64_t b = (uint64_t)im->i; double v = 0; uint8_t buf[64]; size_t len = 0; __builtin_memcpy(&v, &b, sizeof v);
+    if (__builtin_isfinite(v) && ms_fmt_float(v, buf, sizeof buf, &len)) ms_strbuild_append(c->out, ms_span_of(buf, len));
+    else ms_strbuild_printf(c->out, "0x%016llx", (unsigned long long)b); break; }
+  case MI_BOOL: put(c->out, im->a ? "true" : "false"); break;
+  case MI_STR: put_quoted(c->out, ms_names_span(&m->strings, im->a)); break;
+  case MI_TY: mir_print_ty(m, im->a, c->out); break;
+  case MI_IDX: case MI_KIND: ms_strbuild_append_u64(c->out, im->a); break;
+  case MI_SCOPE: ms_strbuild_printf(c->out, "%u %u", im->a, im->b); break;
+  case MI_FUNC: put_fn(m, c->out, im->a); break;
+  case MI_EXT: put(c->out, "@"); put_name(m, c->out, m->externs.ptr[im->a].name); break;
+  case MI_TYPE: case MI_TYPEMASK: put_name(m, c->out, m->type_defs.ptr[im->a].name); break;
+  case MI_FIELD: put_name(m, c->out, m->type_defs.ptr[im->a].name); put(c->out, "."); put_name(m, c->out, m->type_defs.ptr[im->a].fields[im->b].name); break;
+  case MI_CASE: case MI_ALTMASK: put_name(m, c->out, m->alts.ptr[im->a].name); put(c->out, "."); put_name(m, c->out, m->alts.ptr[im->a].cases[im->b].name); break;
+  case MI_ALTFIELD: put_name(m, c->out, m->alts.ptr[im->a].name); put(c->out, "."); put_name(m, c->out, m->alts.ptr[im->a].cases[im->b].name); put(c->out, "."); put_name(m, c->out, m->alts.ptr[im->a].cases[im->b].fields[im->c].name); break;
+  case MI_VTABLE: put(c->out, "@"); put_name(m, c->out, m->vtables.ptr[im->a].name); break;
+  case MI_METHOD: put_name(m, c->out, m->ifaces.ptr[im->a].name); put(c->out, "."); put_name(m, c->out, m->ifaces.ptr[im->a].methods[im->b].name); break;
+  default: break;
+  }
+}
+
+static void put_block(PrintCx *c, size_t bi) {
+  static const char *const cc_names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult", "ule", "ugt", "uge"};
+  static const char *const scope_ops[] = {".begin", ".own", ".end"};
+  const MirBlockData *blk = &c->f->blocks.ptr[bi];
+  ms_strbuild_printf(c->out, "b%zu", bi);
+  if (bi > 0) {
+    put(c->out, "(");
+    for (size_t i = 0; i < blk->params.len; i++) {
+      const MirBlockParam *p = &blk->params.ptr[i]; put_sep(c->out, i); put_v(c, p->value); put(c->out, ": ");
+      if (p->mode == MM_MOVE) put(c->out, "move ");
+      mir_print_ty(c->m, mir_value_ty(c->f, p->value), c->out);
+    }
+    put(c->out, ")");
+  }
+  put(c->out, ":\n");
+  for (size_t i = 0; i < blk->insts.len; i++) {
+    const MirInst *in = &blk->insts.ptr[i]; put(c->out, "  ");
+    if (in->res != MIR_NONE) { put_v(c, in->res); put(c->out, ": "); mir_print_ty(c->m, mir_value_ty(c->f, in->res), c->out); put(c->out, " = "); }
+    put(c->out, mir_op_info[in->op].name);
+    if (in->op == MOP_Scope) put(c->out, scope_ops[in->imm.i]);
+    if (in->imm.tag == MI_KIND) { put(c->out, "."); put(c->out, mir_kind_name((MirOp)in->op, in->imm.a)); }
+    else if (in->imm.tag == MI_CC) { put(c->out, "."); put(c->out, cc_names[in->imm.a]); }
+    else if (in->imm.tag != MI_NONE) { put(c->out, " "); put_imm(c, &in->imm); }
+    if (mir_op_is_call((MirOp)in->op)) { put(c->out, " ("); put_vs(c, in->args, in->nargs); put(c->out, ")"); }
+    else if (in->nargs > 0) { put(c->out, " "); put_vs(c, in->args, in->nargs); }
+    put_loc(c, in->loc); put(c->out, "\n");
+  }
+  put(c->out, "  "); const MirTerm *t = &blk->term;
+  switch ((MirTermKind)t->kind) {
+  case MT_BR: put(c->out, "br "); put_target(c, &t->a); break;
+  case MT_CONDBR: put(c->out, "br_if "); put_v(c, t->value); put(c->out, ", "); put_target(c, &t->a); put(c->out, ", "); put_target(c, &t->b); break;
+  case MT_SWITCH:
+    put(c->out, "switch "); put_v(c, t->value); put(c->out, " [");
+    for (uint32_t i = 0; i < t->ncases; i++) { put_sep(c->out, i); ms_strbuild_append_i64(c->out, t->cases[i].value); put(c->out, ": "); put_target(c, &t->cases[i].target); }
+    put(c->out, "] default "); put_target(c, &t->b); break;
+  case MT_RET: put(c->out, "ret"); if (t->value != MIR_NONE) { put(c->out, " "); put_v(c, t->value); } break;
+  case MT_FAULT: put(c->out, t->fault == MF_POSTED ? "fault posted" : "fault unreachable_code"); break;
+  case MT_UNREACHABLE: put(c->out, "unreachable"); break;
+  }
+  put_loc(c, blk->term_loc); put(c->out, "\n");
+}
+
+void mir_print_func(const MirModule *m, const MirFunc *f, MsStrBuild *out) {
+  PrintCx c = {m, f, {0}, out};
+  if (f->values.len > 0) __builtin_memset(mir_idlist_extend(&c.num, f->values.len), 0xFF, f->values.len * sizeof(uint32_t));
+  uint32_t next = 0;
+  for (size_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (size_t i = 0; i < blk->params.len; i++) if (c.num.ptr[blk->params.ptr[i].value] == MIR_NONE) c.num.ptr[blk->params.ptr[i].value] = next++;
+    for (size_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].res != MIR_NONE && c.num.ptr[blk->insts.ptr[i].res] == MIR_NONE) c.num.ptr[blk->insts.ptr[i].res] = next++;
+  }
+  put(out, "fn @"); put_name(m, out, f->name); put(out, "(");
+  for (uint32_t i = 0; i < f->nparams; i++) {
+    put_sep(out, i); put_v(&c, f->blocks.ptr[0].params.ptr[i].value); put(out, ": ");
+    if (f->params[i].mode == MM_MOVE) put(out, "move ");
+    mir_print_ty(m, f->params[i].ty, out);
+  }
+  put(out, ") -> "); mir_print_ty(m, f->ret, out); put_loc(&c, f->loc); put(out, " {\n");
+  for (size_t i = 0; i < f->blocks.len; i++) put_block(&c, i);
+  put(out, "}\n"); mir_idlist_free(&c.num);
+}
+
+void mir_print_module(const MirModule *m, MsStrBuild *out) {
+  put(out, "module "); put_quoted(out, ms_names_span(&m->names, m->name)); put(out, "\n");
+  for (size_t i = 0; i < m->files.len; i++) { ms_strbuild_printf(out, "file %zu ", i); put_quoted(out, m->files.ptr[i]); put(out, "\n"); }
+  if (m->entry != MIR_NONE) { put(out, "entry "); put_fn(m, out, m->entry); put(out, "\n"); }
+  for (size_t i = 0; i < m->funcs.len; i++) { put(out, "\n"); mir_print_func(m, &m->funcs.ptr[i], out); }
+}
