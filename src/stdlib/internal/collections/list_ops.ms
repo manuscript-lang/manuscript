@@ -43,26 +43,30 @@ export fn list_binary_search[T Comparable](items &List[T], value &T) UInt {
 	return base
 }
 
-export fn list_extremum_index[T Comparable](items &List[T], sign Int) UInt {
+export fn list_extremum_index[T Comparable](items &List[T], want_max Bool) UInt {
 	var at UInt = 0
+
 	for i in 1..items.length() {
-		if items[i].compare(items[at]) * sign > 0 { at = i }
+		cmp := items[i].compare(items[at])
+		if (want_max and cmp > 0) or (not want_max and cmp < 0) { at = i }
 	}
+
 	return at
 }
 
 export fn list_extremum_by_index[T, K Comparable](
 	items &List[T],
 	key fn(&T) K,
-	sign Int
+	want_max Bool
 ) UInt {
 	var at UInt = 0
 	var best = key(items[0])
 
 	for i in 1..items.length() {
 		k := key(items[i])
+		cmp := k.compare(best)
 
-		if k.compare(best) * sign > 0 {
+		if (want_max and cmp > 0) or (not want_max and cmp < 0) {
 			at = i
 			best = k
 		}

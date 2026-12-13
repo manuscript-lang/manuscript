@@ -150,9 +150,16 @@ fn sort_indices[T](items &List[T], compare fn(&T, &T) Int) List[UInt] {
 	return src
 }
 
+fn sort_is_sorted[T](items &List[T], compare fn(&T, &T) Int) Bool {
+	for i in 1..items.length() {
+		if compare(items[i], items[i - 1]) < 0 { return false }
+	}
+	return true
+}
+
 export fn sort_in_place[T](var items &List[T], compare fn(&T, &T) Int) Void {
 	n := items.length()
-	if n <= 1 or items.is_sorted(compare) { return }
+	if n <= 1 or sort_is_sorted(items, compare) { return }
 
 	if n <= 24 {
 		sort_small(items, compare)
@@ -179,7 +186,7 @@ export fn sort_in_place[T](var items &List[T], compare fn(&T, &T) Int) Void {
 
 export fn sort_copy[T Clonable](items &List[T], compare fn(&T, &T) Int) List[T] {
 	n := items.length()
-	if n <= 1 or items.is_sorted(compare) { return items.clone() }
+	if n <= 1 or sort_is_sorted(items, compare) { return items.clone() }
 
 	if n <= 24 {
 		var out = items.clone()

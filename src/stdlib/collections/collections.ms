@@ -655,14 +655,14 @@ fn List[T Comparable].binary_search(value &T) SearchResult {
 // `null`.
 fn hold List[T Comparable].min() &T? {
 	if self.is_empty() { return null }
-	return self[list_extremum_index(self, -1)]
+	return self[list_extremum_index(self, false)]
 }
 
 // Returns the greatest element as a view of this list, or `null` for an empty list. The
 // first of equal elements wins. Example: `[3, 1, 2].max()` is `3`.
 fn hold List[T Comparable].max() &T? {
 	if self.is_empty() { return null }
-	return self[list_extremum_index(self, 1)]
+	return self[list_extremum_index(self, true)]
 }
 
 /*
@@ -672,7 +672,7 @@ Example: `["bb", "a", "ccc"].max_by(w => w.length())` is `"ccc"`.
 */
 fn hold List[T].max_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-	return self[list_extremum_by_index(self, key, 1)]
+	return self[list_extremum_by_index(self, key, true)]
 }
 
 /*
@@ -682,7 +682,7 @@ Example: `["bb", "a", "ccc"].min_by(w => w.length())` is `"a"`.
 */
 fn hold List[T].min_by[K Comparable](key fn(&T) K) &T? {
 	if self.is_empty() { return null }
-	return self[list_extremum_by_index(self, key, -1)]
+	return self[list_extremum_by_index(self, key, false)]
 }
 
 /*
