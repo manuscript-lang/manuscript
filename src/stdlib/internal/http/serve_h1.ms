@@ -52,10 +52,11 @@ fn serve_next_h1_request(
 		ulen := ms_serve_rt_conn_get(rt_conn, CONN_UNREAD_LEN)
 
 		if ulen > 0 {
-			tr := try_h1_unread(ex_ptr, lim, head)
-			if tr.state != 0 { return tr.state == 1 and tr.stay }
-
-			ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
+			match try_h1_unread(ex_ptr, lim, head) {
+				Served(stay) => return stay
+				Refused => return false
+				NeedMore => ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
+			}
 		}
 
 		if req_deadline < 0 or ulen == 0 {

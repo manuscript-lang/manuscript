@@ -9,7 +9,7 @@ import (
 	ms_serve_rt_conn_consume, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
 	ms_serve_rt_conn_write_ptr, msrt_serve_slot_swap,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
-	MS_STATUS_OK from "@std/internal/abi/status.ms",
+	MS_STATUS_NONE, MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H1_BODY_CHUNKED, H1_BODY_LENGTH, h1_body_feed,
 	h1_body_is_done from "@std/internal/http/h1_body.ms",
 	h1_write_chunk, h1_write_header_line, h1_write_header_number, h1_write_header_str,
@@ -133,9 +133,10 @@ fn body_is_finished(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
 
 // What a look at the request body found: bytes to hand out, the end of the body, or
 // nothing yet.
-type H1Poll {
-	kind Int
-	data Bytes
+enum H1Poll {
+	Pending
+	Data(bytes Bytes)
+	Finished
 }
 
 fn poll_h1_body(
@@ -143,10 +144,10 @@ fn poll_h1_body(
 ) H1Poll {
 	box := box_ptr.read()
 	if has_decoded(box, slots) {
-		return H1Poll(kind: 1, data: pop_decoded(box_ptr, has_max, max))
+		return H1Poll.Data(pop_decoded(box_ptr, has_max, max))
 	}
 
-	return H1Poll(kind: if body_is_finished(box, slots) { 2 } else { 0 }, data: Bytes())
+	return if body_is_finished(box, slots) { H1Poll.Finished } else { H1Poll.Pending }
 }
 
 fn feed_error(box_ptr Ptr[ServeEx]) Error {
@@ -165,7 +166,7 @@ fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool! {
 
 	st := ms_serve_rt_conn_fill(rc, box.deadline_ns).to_int()
 	if st == MS_STATUS_OK { return ok(true) }
-	if st != 16 { return error(status_to_error(st)) }
+	if st != MS_STATUS_NONE { return error(status_to_error(st)) }
 
 	sized := box.dec_mode == H1_BODY_LENGTH or box.dec_mode == H1_BODY_CHUNKED
 	if sized and not body_is_finished(box, slots) {
@@ -175,10 +176,19 @@ fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool! {
 	return ok(false)
 }
 
+fn is_pending(poll &H1Poll) Bool {
+	return match poll {
+		Pending => true
+		_ => false
+	}
+}
+
 // The bytes a poll found, or null when the body ended.
-fn poll_bytes(p &H1Poll) Bytes? {
-	if p.kind == 1 { return p.data.clone() }
-	return null
+fn poll_bytes(poll H1Poll) Bytes? {
+	return match poll {
+		Data(bytes) => bytes
+		_ => null
+	}
 }
 
 export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
@@ -189,11 +199,11 @@ export fn read_h1_body(box_ptr Ptr[ServeEx], has_max Bool, max UInt) Bytes?! {
 		if slots == null { return ok(null) }
 
 		before := poll_h1_body(box_ptr, slots, has_max, max)
-		if before.kind != 0 { return ok(poll_bytes(before)) }
+		if not is_pending(before) { return ok(poll_bytes(before)) }
 		if not feed_h1_input(box_ptr) { return error(feed_error(box_ptr)) }
 
 		after := poll_h1_body(box_ptr, slots, has_max, max)
-		if after.kind != 0 { return ok(poll_bytes(after)) }
+		if not is_pending(after) { return ok(poll_bytes(after)) }
 		if not fill_h1_body(box_ptr, slots)? { return ok(null) }
 	}
 }
