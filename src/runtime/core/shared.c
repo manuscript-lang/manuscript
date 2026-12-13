@@ -38,6 +38,9 @@ _Static_assert(sizeof(ShHead) == 32, "the value starts as aligned as the block, 
 static ShHead *head_of(uint8_t *value) { return (ShHead *)(void *)(value - sizeof(ShHead)); }
 static uint8_t *value_of(ShHead *head) { return (uint8_t *)(head + 1); }
 
+/* Signed count packed in bits 2..63 above SH_MERGED (1) and SH_QUEUED (2), without signed negative right-shift. */
+static inline int64_t word_count(int64_t word) { return (word - (int64_t)((uint64_t)word & 3u)) / SH_ONE; }
+
 static void drop_value(uint8_t *block) {
   ShHead *const head = (ShHead *)(void *)block;
   ms_slot_drop(head->desc, value_of(head));
@@ -73,7 +76,7 @@ static bool merge(ShHead *head, bool mailed) {
                                                   memory_order_acq_rel, memory_order_acquire));
   head->local = 0;
   atomic_store_explicit(&head->owner, 0, memory_order_relaxed);
-  return atomic_fetch_sub_explicit(&head->word, SH_ONE, memory_order_acq_rel) >> 2 == 1;
+  return word_count(atomic_fetch_sub_explicit(&head->word, SH_ONE, memory_order_acq_rel)) == 1;
 }
 
 /* The owner thread, from its mail or as it stops: the isolate frees the mail after a discard. */
@@ -120,10 +123,10 @@ static void release_shared(ShHead *head) {
   int64_t next;
   do {
     next = old - SH_ONE;
-    if ((old & SH_MERGED) == 0 && next < 0) next |= SH_QUEUED;
+    if ((old & SH_MERGED) == 0 && next < 0) next = (int64_t)((uint64_t)next | SH_QUEUED);
   } while (!atomic_compare_exchange_weak_explicit(&head->word, &old, next, memory_order_acq_rel, memory_order_relaxed));
   if ((old & SH_MERGED) != 0) {
-    if ((old >> 2) == 1) destroy(head);
+    if (word_count(old) == 1) destroy(head);
     return;
   }
   if ((old & SH_QUEUED) != 0 || (next & SH_QUEUED) == 0) return;
@@ -133,10 +136,11 @@ static void release_shared(ShHead *head) {
   mail->kind = MS_MAIL_SHARED;
   mail->p = head;
   const uint64_t owner = atomic_load_explicit(&head->owner, memory_order_relaxed);
-  if (!ms_isolate_post((uint32_t)(owner & 63), mail)) merge_mail(mail);
+  if (!ms_isolate_post(ms_isolate_token_slot(owner), mail)) merge_mail(mail);
 }
 
 void msrt_shared_release(uint8_t *value) {
+  if (value == NULL) return;
   ShHead *const head = head_of(value);
   if (!owned_here(head)) {
     release_shared(head);
@@ -150,7 +154,19 @@ void msrt_shared_release(uint8_t *value) {
 uint8_t msrt_shared_unique(uint8_t *value) {
   ShHead *const head = head_of(value);
   const int64_t word = atomic_load_explicit(&head->word, memory_order_acquire);
-  if (owned_here(head)) return head->local + (word >> 2) == 1;
+  if (owned_here(head)) return head->local + word_count(word) == 1;
   /* Off the owner thread `local` cannot be read: unique only once merged. */
-  return (word & SH_MERGED) != 0 && (word >> 2) == 1;
+  return (word & SH_MERGED) != 0 && word_count(word) == 1;
 }
+
+/* 1 when this is the sole reference AND no merge mail can still point at the block, so `take()` may move the value
+ * out and free the shell immediately. Returns 0 when shared or when a merge mail is still in flight. */
+uint8_t msrt_shared_try_take(uint8_t *value) {
+  ShHead *const head = head_of(value);
+  const int64_t word = atomic_load_explicit(&head->word, memory_order_acquire);
+  if (owned_here(head)) return head->local == 1 && word == 0;
+  return (word & SH_MERGED) != 0 && word_count(word) == 1;
+}
+
+/* Frees the block shell after `take()` has moved the value out, without dropping the value. */
+void msrt_shared_free_shell(uint8_t *value) { ms_free(head_of(value)); }

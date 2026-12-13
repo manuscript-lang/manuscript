@@ -30,7 +30,8 @@ static _Atomic uint32_t iso_max_isolate;
 static _Atomic uint32_t iso_looking_count;
 static _Atomic uint64_t iso_looking;
 static _Atomic uint64_t iso_asleep;
-_Static_assert(MS_MAX_ISOLATES <= 64, "one asleep bit per isolate");
+_Static_assert(MS_MAX_ISOLATES <= 64 && MS_MAX_ISOLATES <= (1u << MS_ISOLATE_TOKEN_SHIFT),
+               "one asleep bit per isolate and slot fits in isolate token");
 static _Atomic(const MsMailKindOps *) iso_kind_ops[MS_MAIL_KIND_COUNT];
 static _Thread_local uint32_t iso_self_index = MS_NO_ISOLATE;
 static _Thread_local uint64_t iso_self_token;
@@ -103,7 +104,7 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     atomic_store_explicit(&iso_slots[i].state, ISO_SLOT_LIVE, memory_order_release);
     atomic_fetch_add(&iso_live_count, 1);
     iso_self_index = i;
-    iso_self_token = (atomic_fetch_add(&iso_registrations, 1) + 1) << 6 | i;
+    iso_self_token = (atomic_fetch_add(&iso_registrations, 1) + 1) << MS_ISOLATE_TOKEN_SHIFT | i;
     return i;
   }
   return MS_NO_ISOLATE;
@@ -162,7 +163,10 @@ static bool iso_post_mail(uint32_t target, MsMail *mail, bool quiet) {
   mail->from = iso_self_index;
   MsMail *head = atomic_load_explicit(&slot->mail, memory_order_relaxed);
   do {
-    if (head == ISO_MAIL_CLOSED) return false;
+    if (head == ISO_MAIL_CLOSED) {
+      atomic_thread_fence(memory_order_acquire);
+      return false;
+    }
     mail->next = head;
   } while (
       !atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release, memory_order_relaxed));

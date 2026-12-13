@@ -1,0 +1,5 @@
+<DIR>/main.ms:4:10: warning MSL163: Shared[Int] wraps a scalar that already copies in registers; use `Int` directly
+   |
+ 4 |     n := shared(42)
+   |          ^
+1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

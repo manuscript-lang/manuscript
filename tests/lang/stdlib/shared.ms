@@ -108,5 +108,58 @@ test "owners on other threads clone and drop the same value" {
 	expect_equal(sum, 40000)?
 	expect_true(cfg.is_unique())?
 }
+
+test "take moves out in place when unique and clones when shared" {
+	only := shared(Config(port: 9000, hosts: ["x", "y"]))
+	unwrapped := only.take()
+	expect_equal(unwrapped.port, 9000)?
+	expect_equal(unwrapped.hosts.length(), 2)?
+
+	first := shared(Config(port: 7000, hosts: ["a"]))
+	second := first.clone()
+	copied := second.take()
+	expect_equal(copied.port, 7000)?
+	expect_true(first.is_unique())?
+	expect_equal(first.get().hosts[0], "a")?
+}
+
+test "equals and hash work on Shared values" {
+	a := shared(Config(port: 80, hosts: ["a"]))
+	same := a.clone()
+	equal_copy := shared(Config(port: 80, hosts: ["a"]))
+	different := shared(Config(port: 443, hosts: ["a"]))
+	expect_true(a == same)?
+	expect_true(a == equal_copy)?
+	expect_false(a == different)?
+
+	nan_list := shared([0.0 / 0.0])
+	nan_same := nan_list.clone()
+	expect_false(nan_list == nan_same)?
+
+	k1 := shared("alpha")
+	k2 := shared("beta")
+	var counts Map[Shared[String], Int] = {}
+	counts[k1.clone()] = 1
+	counts[k2.clone()] = 2
+	expect_equal(counts.get(shared("alpha")), 1)?
+	expect_equal(counts.get(k2), 2)?
+}
+
+interface Scorer {
+	fn score(x Int) Int
+}
+
+type Adder {
+	bias Int
+}
+
+fn Adder.score(x Int) Int => x + self.bias
+
+test "non-Closeable interface values can be shared" {
+	s Scorer := Adder(bias: 10)
+	held := shared(s)
+	again := held.clone()
+	expect_equal(again.get().score(5), 15)?
+}
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=8 failed=0

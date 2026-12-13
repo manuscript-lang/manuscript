@@ -95,6 +95,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "write `return match x { A => value }` so the match yields the returned value"},
     {"MSL162", "Byte written as a number", MS_LINT_WARNING,
      "write the character as a byte literal such as `b'a'` or `b'\n'`"},
+    {"MSL163", "Shared wrapping a scalar value", MS_LINT_WARNING,
+     "use the scalar type directly: scalars already copy in registers without heap allocation"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

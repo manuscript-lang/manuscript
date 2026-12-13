@@ -46,7 +46,10 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail));
 uint32_t ms_isolate_self(void);
 /* This thread's hold on its isolate slot: unique across every registration (slot in the low 6 bits), 0 when it holds
  * none. It turns 0 before the slot stops taking mail, so work keyed to it never outlives the registration. */
+enum { MS_ISOLATE_TOKEN_SHIFT = 6, MS_ISOLATE_TOKEN_MASK = (1u << MS_ISOLATE_TOKEN_SHIFT) - 1 };
 uint64_t ms_isolate_token(void);
+/* Slot index encoded in the low bits of a non-zero isolate token. */
+static inline uint32_t ms_isolate_token_slot(uint64_t token) { return (uint32_t)(token & MS_ISOLATE_TOKEN_MASK); }
 bool ms_isolate_live(uint32_t index);
 uint32_t ms_isolate_bound(void);
 uint32_t ms_isolate_count(void);

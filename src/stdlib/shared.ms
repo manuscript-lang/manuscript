@@ -1,26 +1,37 @@
 // ms: allow_effect ffi
 
-// One value with many owners. `shared(value)` moves a value into a counted block;
-// `clone()` adds an owner without copying the value; the last owner to drop it drops
-// the value. Any type can be shared, and a shared value can cross threads through
-// promises and pipes like any other value. Design: design/proposals/shared-values.md.
+// One value with many owners. `shared(value)` moves a `Clonable` value into a counted
+// block; `clone()` adds an owner without copying the value; `edit()` copies on write;
+// the last owner to drop it drops the value. Any `Clonable` type (including functions
+// and non-`Closeable` interfaces) can be shared and sent across threads through
+// promises and pipes. `Closeable` resources stay single-owner with lexical `close()`.
+// Design: design/proposals/shared-values.md.
 import (
 	Ptr from "@std/c.ms",
 
-	msrt_shared_new, msrt_shared_release, msrt_shared_retain,
-	msrt_shared_unique from "@std/internal/abi/runtime.ms",
-	raw_at, raw_view from "@std/internal/runtime/raw.ms",
+	msrt_shared_free_shell, msrt_shared_new, msrt_shared_release, msrt_shared_retain,
+	msrt_shared_try_take, msrt_shared_unique from "@std/internal/abi/runtime.ms",
+	raw_at, raw_take, raw_view from "@std/internal/runtime/raw.ms",
 )
 
-// A value with many owners. Read it with `get()`; change it with `edit()`, which
-// copies it first when another owner can see it. A value that cannot be cloned is
-// read-only here.
-export opaque type Shared[T] {
-	cell Ptr[UInt8]
+// A value with many owners. Read it with `get()`, change it with `edit()` (copies on
+// write when shared), or unwrap it with `take()` (moves out in O(1) when unique).
+//
+// <!-- manuscript-example: {"mode":"fragment","given":[]} -->
+// ```manuscript
+// import Shared, shared from "@std/shared.ms"
+//
+// cfg := shared(["a", "b"])
+// var mine = cfg.clone()
+// mine.edit().append("c")
+// // cfg.get().length() is still 2; mine.get().length() is 3
+// ```
+export opaque type Shared[T Clonable] {
+	cell Ptr[UInt8]?
 }
 
 // Moves `value` into a new shared block with one owner.
-export fn shared[T](value T) Shared[T] {
+export fn shared[T Clonable](value T) Shared[T] {
 	return Shared[T](msrt_shared_new(value))
 }
 
@@ -32,12 +43,14 @@ fn Shared[T].clone() Shared[T] {
 
 // Runs when an owner's life ends; the last owner drops the value.
 fn move Shared[T].drop() Void {
-	msrt_shared_release(self.cell)
+	if self.cell != null {
+		msrt_shared_release(self.cell)
+	}
 }
 
 // Borrows the value every owner sees. It cannot change while the borrow lives.
 fn hold Shared[T].get() &T {
-	slot Ptr[T] := self.cell
+	slot Ptr[T]? := self.cell
 	return raw_view[T](raw_at[T](slot, 0))
 }
 
@@ -48,13 +61,42 @@ fn Shared[T].is_unique() Bool {
 
 // Borrows the value to change it. When other owners share it, this owner first
 // takes its own copy, so the change is never seen through another owner.
-fn var hold Shared[T Clonable].edit() &T {
+fn var hold Shared[T].edit() &T {
 	if not self.is_unique() {
 		copy := msrt_shared_new(self.get().clone())
 		msrt_shared_release(self.cell)
 		self.cell = copy
 	}
 
-	slot Ptr[T] := self.cell
+	slot Ptr[T]? := self.cell
 	return raw_view[T](raw_at[T](slot, 0))
+}
+
+// Consumes this owner and returns an owned `T`. Moves `T` out in O(1) when this is
+// the sole owner with no pending cross-thread merge, or clones `T` when shared.
+fn move Shared[T].take() T {
+	var s = self
+
+	if msrt_shared_try_take(s.cell) == 1 {
+		cell := s.cell
+		s.cell = null
+
+		slot Ptr[T]? := cell
+		value := raw_take[T](raw_at[T](slot, 0))
+		msrt_shared_free_shell(cell)
+		return value
+	}
+
+	return s.get().clone()
+}
+
+// Reports whether two shared values are equal by comparing their underlying values.
+fn Shared[T Equal & Clonable].equals(other &Shared[T]) Bool {
+	return self.get() == other.get()
+}
+
+// Hashes the underlying value so `Shared[T]` can be used as a `Map` key or `Set`
+// element.
+fn Shared[T Hashable & Clonable].hash() Int {
+	return self.get().hash()
 }
