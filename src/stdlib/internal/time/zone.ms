@@ -4,6 +4,7 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
+	ByteCursor from "@std/internal/text/cursor.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	date_from_days, days_from_civil, is_leap, time_system_zone, time_system_zone_file,
 	time_zone_data from "@std/internal/time/time.ms",
@@ -188,15 +189,8 @@ fn be_signed(data &Bytes, at, width UInt) Int {
 
 // A reader over the text of a POSIX TZ rule. A malformed rule sets `bad`.
 type Scan {
-	text Bytes
-	pos UInt
+	cur ByteCursor
 	bad Bool
-}
-
-// The byte at the cursor, or -1 at the end.
-fn Scan.peek() Int {
-	if self.pos >= self.text.length() { return -1 }
-	return self.text.get(self.pos).to_int()
 }
 
 fn var Scan.fail() Int {
@@ -204,22 +198,17 @@ fn var Scan.fail() Int {
 	return 0
 }
 
-// Consumes `c` when it is next.
-fn var Scan.eat(c Int) Bool {
-	if self.peek() != c { return false }
-
-	self.pos += 1
-	return true
-}
-
 // One to three decimal digits.
 fn var Scan.number() Int {
 	var n = 0
 	var digits = 0
 
-	while ascii_digit(self.peek()) and digits < 3 {
-		n = n * 10 + self.peek() - 48
-		self.pos += 1
+	while digits < 3 {
+		b := self.cur.peek()
+		if b == null or not ascii_digit(b.to_int()) { break }
+
+		n = n * 10 + (b - b'0').to_int()
+		self.cur.at += 1
 		digits += 1
 	}
 
@@ -230,41 +219,42 @@ fn var Scan.number() Int {
 
 // A zone abbreviation: three or more letters, or text between `<` and `>`.
 fn var Scan.name() String {
-	var start = self.pos
+	var start = self.cur.at
 
-	if self.eat(60) {
-		start = self.pos
-		while self.peek() != 62 and self.peek() >= 0 {
-			self.pos += 1
-		}
+	if self.cur.eat(b'<') {
+		start = self.cur.skip_until_byte(b'>')
 
-		finish := self.pos
-		if not self.eat(62) { self.bad = true }
-		return self.text.view(start, finish).decode_utf8() or ""
+		finish := self.cur.at
+		if not self.cur.eat(b'>') { self.bad = true }
+		return self.cur.raw.view(start, finish).decode_utf8() or ""
 	}
 
-	while ascii_letter(self.peek()) {
-		self.pos += 1
+	while true {
+		b := self.cur.peek()
+		if b == null or not ascii_letter(b.to_int()) { break }
+
+		self.cur.at += 1
 	}
-	if self.pos - start < 3 { self.bad = true }
-	return self.text.view(start, self.pos).decode_utf8() or ""
+
+	if self.cur.at - start < 3 { self.bad = true }
+	return self.cur.raw.view(start, self.cur.at).decode_utf8() or ""
 }
 
 // `[+-]hh[:mm[:ss]]` in seconds, the sign as written.
 fn var Scan.clock() Int {
 	var sign = 1
 
-	if self.eat(45) {
+	if self.cur.eat(b'-') {
 		sign = -1
 	} else {
-		self.eat(43)
+		self.cur.eat(b'+')
 	}
 
 	var seconds = self.number() * 3600
 
-	if self.eat(58) {
+	if self.cur.eat(b':') {
 		seconds += self.number() * 60
-		if self.eat(58) {
+		if self.cur.eat(b':') {
 			seconds += self.number()
 		}
 	}
@@ -274,7 +264,7 @@ fn var Scan.clock() Int {
 
 // A `.` between the fields of `Mm.w.d`.
 fn var Scan.dot() Void {
-	if not self.eat(46) { self.bad = true }
+	if not self.cur.eat(b'.') { self.bad = true }
 }
 
 // `m.w.d`: day `d` (0 is Sunday) of week `w` (5 is the last) of month `m`.
@@ -308,14 +298,14 @@ fn var Scan.day_rule() Rule {
 
 // `Mm.w.d`, `Jn` or `n`, then an optional `/time`.
 fn var Scan.rule() Rule {
-	var rule = if self.eat(77) {
+	var rule = if self.cur.eat(b'M') {
 		self.month_rule()
-	} else if self.eat(74) {
+	} else if self.cur.eat(b'J') {
 		self.julian_rule()
 	} else {
 		self.day_rule()
 	}
-	rule.time = if self.eat(47) { self.clock() } else { 7200 }
+	rule.time = if self.cur.eat(b'/') { self.clock() } else { 7200 }
 	return rule
 }
 
@@ -339,22 +329,22 @@ fn no_rule() Rule {
 
 // The rule `text` spells, or null when it is malformed.
 fn parse_rule(text &Bytes) Footer? {
-	var scan = Scan(text: text.clone(), pos: 0, bad: false)
+	var scan = Scan(cur: ByteCursor(raw: text), bad: false)
 	std_name := scan.name()
 	std_offset := -scan.clock()
 	if scan.bad { return null }
-	if scan.peek() < 0 { return Footer(std_name: std_name, std_offset: std_offset) }
+	if scan.cur.done() { return Footer(std_name: std_name, std_offset: std_offset) }
 
 	dst_name := scan.name()
 	var dst_offset = std_offset + 3600
-	if scan.peek() != 44 { dst_offset = -scan.clock() }
-	if not scan.eat(44) { scan.bad = true }
+	if scan.cur.peek() != b',' { dst_offset = -scan.clock() }
+	if not scan.cur.eat(b',') { scan.bad = true }
 
 	start := scan.rule()
-	if not scan.eat(44) { scan.bad = true }
+	if not scan.cur.eat(b',') { scan.bad = true }
 
 	end := scan.rule()
-	if scan.peek() >= 0 { scan.bad = true }
+	if not scan.cur.done() { scan.bad = true }
 	if scan.bad { return null }
 
 	return Footer(

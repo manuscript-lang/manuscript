@@ -11,6 +11,7 @@ import (
 	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, ascii_space from "@std/internal/text/ascii.ms",
+	ByteCursor from "@std/internal/text/cursor.ms",
 )
 
 type PemRange {
@@ -26,40 +27,22 @@ fn ascii_trim_range(s &Bytes, from, to UInt) PemRange {
 	return PemRange(start: start, stop: stop)
 }
 
-// A read position in PEM text.
-type PemCursor {
-	raw &Bytes
-	at UInt = 0
-}
-
-fn var PemCursor.skip_space() Void {
-	n := self.raw.length()
-	while self.at < n and ascii_space(self.raw.get(self.at).to_int()) {
-		self.at += 1
-	}
-}
-
-fn PemCursor.done() Bool {
-	return self.at >= self.raw.length()
-}
-
 // The next line, trimmed; the cursor moves past its newline.
-fn var PemCursor.next_line() PemRange {
-	n := self.raw.length()
-	nl := self.raw.index_of_byte(b'\n', self.at) or n
-	line := ascii_trim_range(self.raw, self.at, nl)
-	self.at = if nl < n { nl + 1 } else { nl }
+fn pem_next_line(var cur &ByteCursor) PemRange {
+	start := cur.skip_until_byte(b'\n')
+	line := ascii_trim_range(cur.raw, start, cur.at)
+	if not cur.done() { cur.at += 1 }
 	return line
 }
 
 // The base64 text up to the END marker, with whitespace removed; empty when the block
 // is unterminated, holds a header line, or has no text.
-fn var PemCursor.read_body(end_marker &Bytes) String {
+fn pem_read_body(var cur &ByteCursor, end_marker &Bytes) String {
 	var body = BytesBuilder()
 
-	while not self.done() {
-		r := self.next_line()
-		line := self.raw.view(r.start, r.stop)
+	while not cur.done() {
+		r := pem_next_line(cur)
+		line := cur.raw.view(r.start, r.stop)
 		if line == end_marker { return body.drain().decode_utf8() or "" }
 		if line.index_of_byte(b':') != null { return "" }
 
@@ -88,18 +71,18 @@ fn decode_certificate(encoded &String) Bytes! {
 fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
 	raw := pem.view_bytes()
-	var cursor = PemCursor(raw: raw)
+	var cursor = ByteCursor(raw: raw)
 	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
 	end_marker := "-----END CERTIFICATE-----".view_bytes()
 
 	while true {
-		cursor.skip_space()
+		cursor.skip_ascii_space()
 		if cursor.done() { break }
 
-		r := cursor.next_line()
+		r := pem_next_line(cursor)
 		if raw.view(r.start, r.stop) != begin_marker { return error(invalid_data()) }
 
-		der := decode_certificate(cursor.read_body(end_marker))?
+		der := decode_certificate(pem_read_body(cursor, end_marker))?
 		if max != null and ders.length() >= max { return error(limit_exceeded()) }
 
 		ders.append(der)
