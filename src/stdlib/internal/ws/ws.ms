@@ -541,10 +541,7 @@ fn connect(
 }
 
 fn valid_subprotocols(subprotocols &List[String]) Bool {
-	for proto in subprotocols {
-		if not header_valid_name(proto.view_bytes()) { return false }
-	}
-	return true
+	return subprotocols.all(proto => header_valid_name(proto.view_bytes()))
 }
 
 fn valid_limit(max_message_bytes UInt?) Bool {

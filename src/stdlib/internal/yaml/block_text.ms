@@ -181,10 +181,7 @@ fn join_parts(context &Context, parts &List[String], folded Bool) String {
 }
 
 fn has_content(parts &List[String]) Bool {
-	for part in parts {
-		if part != "" { return true }
-	}
-	return false
+	return parts.any(part => part != "")
 }
 
 // Applies the chomping indicator: `-` strips every final line break, `+` keeps them
