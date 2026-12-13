@@ -2,6 +2,19 @@ import JsonValue from "@std/data/json.ms"
 
 // The parsed form of a template, shared by the parser and the renderer.
 
+// A comparison or logical operator of an expression.
+export enum Operator {
+	Not
+	And
+	Or
+	Eq
+	Ne
+	Lt
+	Le
+	Gt
+	Ge
+}
+
 // A parsed template expression: a literal, a path, a filter call or an operator.
 export enum Expr {
 	// A literal string, number, boolean or null written in the template.
@@ -23,8 +36,7 @@ export enum Expr {
 	)
 	// A comparison or logical operator over one or two operands.
 	Op(
-		// One of `and or not == != < <= > >=`.
-		op String,
+		op Operator,
 		// The operands, in source order.
 		args List[Expr]
 	)

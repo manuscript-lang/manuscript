@@ -32,46 +32,48 @@ export fn pipe_close_reader(pipe Int) Void {
 	msrt_pipe_close(pipe, true)
 }
 
-// One read step: 0 and `out` set with a chunk, 1 at the end, 2 when not ready, 3 and
-// `err` set on failure.
+// What one read of a descriptor found: a chunk, the end, or nothing ready yet.
+export enum ReadStep {
+	Chunk(data Bytes)
+	End
+	NotReady
+}
+
+// One read step; `EIO` when the descriptor failed.
 // ms: allow_effect ffi
-export fn fd_read_step(
-	fd Int, cap UInt, check_ready Bool, var out &Bytes, var err &String
-) Int {
+export fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
 	room := if cap > 0 { cap } else { 65536 }
 	var buf = msrt_bytes_buffer(room)
 	result := ms_fd_read_into(fd, check_ready, list_ptr(buf), room)
-
 	if result.is_error() {
-		err = result.err().message.clone()
-		return 3
+		return error(Error(result.err().message.clone(), kind: "EIO"))
 	}
 
 	got := result.get()
-	if got == null { return 1 }
-	if got == 0 { return 2 }
+	if got == null { return ok(ReadStep.End) }
+	if got == 0 { return ok(ReadStep.NotReady) }
 
 	buf.truncate(got)
 
 	whole := msrt_list_into_bytes(buf)
 
 	// A short read keeps no more memory than it uses.
-	out = if whole.length() < room / 2 { whole.clone() } else { whole }
-	return 0
+	return ok(
+		ReadStep.Chunk(
+			if whole.length() < room / 2 { whole.clone() } else { whole }
+		)
+	)
 }
 
-// One write step: the byte count, 0 when the descriptor is full, -1 and `err` set on
-// failure.
+// One write step: the byte count, or 0 when the descriptor is full; `EIO` on failure.
 // ms: allow_effect ffi
-export fn fd_write_step(fd Int, data &Bytes, start UInt, var err &String) Int {
+export fn fd_write_step(fd Int, data &Bytes, start UInt) UInt! {
 	result := ms_fd_write_from(fd, bytes_ptr(data), data.length(), start)
-
 	if result.is_error() {
-		err = result.err().message.clone()
-		return -1
+		return error(Error(result.err().message.clone(), kind: "EIO"))
 	}
 
-	return result.get().to_int() or 0
+	return ok(result.get())
 }
 
 export TASK_READ_LIMIT Int := 0

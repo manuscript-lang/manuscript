@@ -180,13 +180,41 @@ fn nanos(limit &Duration?) Int {
 	return -1
 }
 
-fn outcome(id, code Int) Error {
-	if code == 2 { return Error("timed out", kind: "ETIMEDOUT") }
-	if code == 3 { return Error("cancelled", kind: "ECANCELED") }
-	if code == 4 { return Error("the result was already taken", kind: "EBADF") }
+// How `msrt_promise_wait` ended: the result is ready, the operation failed with its own
+// error, the wait timed out or was cancelled, the result was already taken, or a fault
+// inside the promise.
+enum WaitOutcome {
+	Done
+	OwnError
+	TimedOut
+	Cancelled
+	Taken
+	Fault
+}
 
+fn wait_outcome(code Int) WaitOutcome {
+	return match code {
+		0 => WaitOutcome.Done
+		1 => WaitOutcome.OwnError
+		2 => WaitOutcome.TimedOut
+		3 => WaitOutcome.Cancelled
+		4 => WaitOutcome.Taken
+		_ => WaitOutcome.Fault
+	}
+}
+
+fn fault_error(id Int) Error {
 	report := msrt_promise_fault_report(id)
 	return Error("fault: " + report, kind: "EIO", details: {"report": report})
+}
+
+fn outcome(id Int, how WaitOutcome) Error {
+	return match how {
+		TimedOut => Error("timed out", kind: "ETIMEDOUT")
+		Cancelled => Error("cancelled", kind: "ECANCELED")
+		Taken => Error("the result was already taken", kind: "EBADF")
+		_ => fault_error(id)
+	}
 }
 
 fn limit(id Int, options &PromiseOptions) Void {
@@ -213,23 +241,23 @@ fn taken_error(id Int) Error {
 	cause := msrt_promise_take[Error](id)
 	if cause != null { return cause }
 
-	return outcome(id, 4)
+	return outcome(id, WaitOutcome.Taken)
 }
 
-// The error of a `wait` whose runtime outcome `code` is not success: the
-// operation's own error for code 1, otherwise the outcome's. One function for every
+// The error of a `wait` whose runtime outcome is not success: the
+// operation's own error for `OwnError`, otherwise the outcome's. One function for every
 // failure keeps the error construction out of `wait`, whose frame stays on the stack
 // while a task parks.
-fn failure(id, code Int) Error {
-	if code == 1 { return taken_error(id) }
-	return outcome(id, code)
+fn failure(id Int, how WaitOutcome) Error {
+	if how == WaitOutcome.OwnError { return taken_error(id) }
+	return outcome(id, how)
 }
 
 fn no_result(id Int) Error {
-	code := msrt_promise_wait(id, -1)
-	if code == 0 { return outcome(id, 4) }
+	how := wait_outcome(msrt_promise_wait(id, -1))
+	if how == WaitOutcome.Done { return outcome(id, WaitOutcome.Taken) }
 
-	return failure(id, code)
+	return failure(id, how)
 }
 
 // Stores how the work ended (its result or error) in the promise `id`.
