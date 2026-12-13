@@ -75,7 +75,6 @@ typedef struct Cold {
   int64_t limit;
   MsPromiseRetry retry;
   uintptr_t retry_state;
-  int64_t pipe;
   MsFaultText report;
   int64_t cancel;
   uint64_t queue_sequence;

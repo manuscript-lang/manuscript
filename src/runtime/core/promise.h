@@ -30,9 +30,6 @@ enum {
 #define MS_WAITER_CANCELLED INT64_MIN
 
 typedef bool (*MsPromiseRetry)(MsPromise id, uintptr_t state, uint32_t bits);
-typedef void (*MsPromiseUnread)(int64_t pipe, void *block, const MsTypeDesc *desc);
-
-void ms_promise_set_unread(MsPromiseUnread unread);
 
 /* ---- lifecycle & work ---- */
 
@@ -73,7 +70,7 @@ MsPromise ms_promise_sleep(int64_t ns);
 void ms_promise_io_done_unit(MsPromise id);
 void ms_promise_io_done(MsPromise id);
 void ms_promise_io_done_int(MsPromise id, int64_t value);
-void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc, int64_t pipe) MS_NONNULL_ARGS(2, 3);
+void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc) MS_NONNULL_ARGS(2, 3);
 void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS_NONNULL_ARGS(2);
 void ms_promise_set_remote_wake(MsPromise id);
 void ms_promise_watch(MsPromise id, uint64_t token);

@@ -11,8 +11,9 @@ import (
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
 	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
 	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
-	ms_token_free, ms_token_post, msstd_curl_client_get, msstd_curl_transfer_end,
+	msstd_curl_client_get, msstd_curl_transfer_end,
 	msstd_net_pending_release from "@std/internal/abi/net.ms",
+	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
@@ -273,11 +274,11 @@ export fn serve_drain_peer(c Ptr[ServeConn]) Void {
 }
 
 export fn serve_token_post(token UInt64) Void {
-	if token != 0 { ms_token_post(token, 0) }
+	if token != 0 { ms_token_post(token) }
 }
 
 export fn serve_token_free(token UInt64) Void {
-	if token != 0 { void ms_token_free(token) }
+	if token != 0 { ms_token_free(token) }
 }
 
 export fn box_from_addr(addr Int) Ptr[ServeEx] {

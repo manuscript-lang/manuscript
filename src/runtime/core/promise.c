@@ -10,7 +10,6 @@
 _Thread_local Table promise_table;
 _Atomic(Hot *) promise_hot_dir[MS_MAX_ISOLATES][PROMISE_CHUNKS];
 static atomic_bool prm_exit_registered;
-static MsPromiseUnread prm_unread_hook;
 
 static void prm_hot_release_all(void) {
   for (size_t iso = 0; iso < MS_MAX_ISOLATES; iso++) {
@@ -55,8 +54,6 @@ MsPromiseProbe promise_foreign_probe(MsPromise id) {
   if (out == MS_PROMISE_CLOSED) return MS_PROMISE_GONE;
   return out == MS_PROMISE_OK ? MS_PROMISE_DONE_PROBE : MS_PROMISE_FAILED_PROBE;
 }
-
-void ms_promise_set_unread(MsPromiseUnread unread) { prm_unread_hook = unread; }
 
 /* ---- rows ---- */
 
@@ -141,12 +138,8 @@ void promise_wake(size_t row) { prm_wake_row(row); }
 
 /* ---- completion ---- */
 
-static void prm_drop_block(void *block, const MsTypeDesc *desc, int64_t pipe) {
+static void prm_drop_block(void *block, const MsTypeDesc *desc) {
   if (block == NULL) return;
-  if (pipe != 0 && prm_unread_hook != NULL) {
-    prm_unread_hook(pipe, block, desc);
-    return;
-  }
   ms_slot_drop_owned(desc, block);
   ms_free(block);
 }
@@ -161,16 +154,15 @@ static inline MS_ALWAYS_INLINE void prm_settle(Hot *hot, Cold *cold, size_t row,
   prm_wake_row(row);
 }
 
-static void prm_complete(size_t row, void *block, const MsTypeDesc *desc, bool failed, int64_t pipe) {
+static void prm_complete(size_t row, void *block, const MsTypeDesc *desc, bool failed) {
   Hot *const hot = promise_hot(row);
   Cold *const cold = &promise_table.cold.ptr[row];
   if (hot_state(hot) != STATE_PENDING || (hot_flags(hot) & FLAG_HELD) != 0) {
-    if (block != NULL) prm_drop_block(block, desc, pipe);
+    if (block != NULL) prm_drop_block(block, desc);
     return;
   }
   cold->result = block;
   cold->desc = desc;
-  cold->pipe = pipe;
   prm_settle(hot, cold, row, failed);
 }
 
@@ -188,7 +180,6 @@ static inline MS_ALWAYS_INLINE void prm_complete_small(size_t row, const uint8_t
   cold->small_result = true;
   cold->result = NULL;
   cold->desc = desc;
-  cold->pipe = 0;
   prm_settle(hot, cold, row, failed);
 }
 
@@ -222,20 +213,16 @@ static void prm_taken_drop_result(PrmTaken *taken) {
   taken->desc = NULL;
 }
 
-static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, bool failed, int64_t pipe) {
+static void prm_send_done(MsPromise id, void *block, const MsTypeDesc *desc, bool failed) {
   const uint32_t owner = (uint32_t)((uint64_t)id >> ISOLATE_SHIFT);
   MsMail *const mail = promise_is_foreign(id) ? ms_mail_alloc() : NULL;
   if (mail != NULL) {
-    *mail = (MsMail){.kind = MS_MAIL_PROMISE,
-                     .a = MAIL_DONE | (failed ? 1u << 16 : 0u),
-                     .b = (uint64_t)id,
-                     .c = (uint64_t)pipe,
-                     .p = block,
-                     .q = desc};
+    *mail = (MsMail){
+        .kind = MS_MAIL_PROMISE, .a = MAIL_DONE | (failed ? 1u << 16 : 0u), .b = (uint64_t)id, .p = block, .q = desc};
     if (ms_isolate_post(owner, mail)) return;
     ms_mail_free(mail);
   }
-  prm_drop_block(block, desc, pipe);
+  prm_drop_block(block, desc);
 }
 
 MS_ALWAYS_INLINE void ms_promise_put(MsPromise id, uint8_t *value, const MsTypeDesc *desc, bool failed) {
@@ -268,29 +255,29 @@ MS_ALWAYS_INLINE void ms_promise_put(MsPromise id, uint8_t *value, const MsTypeD
     }
     uint8_t *const block = ms_alloc(size > 0 ? size : 1);
     __builtin_memcpy(block, value, size);
-    prm_send_done(id, block, desc, failed, 0);
+    prm_send_done(id, block, desc, failed);
     return;
   }
   uint8_t *const block = ms_alloc(size > 0 ? size : 1);
   __builtin_memcpy(block, value, size);
-  prm_complete((size_t)row, block, desc, failed, 0);
+  prm_complete((size_t)row, block, desc, failed);
 }
 
-void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc, int64_t pipe) {
+void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc) {
   const ptrdiff_t row = promise_row_of(id);
   if (row < 0) {
-    prm_send_done(id, block, desc, false, pipe);
+    prm_send_done(id, block, desc, false);
     return;
   }
-  prm_complete((size_t)row, block, desc, false, pipe);
+  prm_complete((size_t)row, block, desc, false);
 }
 
 void ms_promise_io_done(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
   if (row >= 0)
-    prm_complete((size_t)row, NULL, NULL, false, 0);
+    prm_complete((size_t)row, NULL, NULL, false);
   else if (promise_is_foreign(id))
-    prm_send_done(id, NULL, NULL, false, 0);
+    prm_send_done(id, NULL, NULL, false);
 }
 
 void ms_promise_io_done_int(MsPromise id, int64_t value) {
@@ -301,7 +288,7 @@ void ms_promise_io_done_int(MsPromise id, int64_t value) {
   }
   int64_t *const block = ms_alloc(sizeof value);
   *block = value;
-  ms_promise_io_done_block(id, block, &ms_desc_int, 0);
+  ms_promise_io_done_block(id, block, &ms_desc_int);
 }
 
 void ms_promise_io_done_unit(MsPromise id) { ms_promise_io_done_int(id, 0); }
@@ -751,9 +738,9 @@ void promise_mail(MsMail *mail) {
   } else if (op == MAIL_DONE) {
     const ptrdiff_t row = promise_row_of(id);
     if (row >= 0)
-      prm_complete((size_t)row, mail->p, (const MsTypeDesc *)mail->q, (mail->a >> 16 & 1u) != 0, (int64_t)mail->c);
+      prm_complete((size_t)row, mail->p, (const MsTypeDesc *)mail->q, (mail->a >> 16 & 1u) != 0);
     else
-      prm_drop_block(mail->p, (const MsTypeDesc *)mail->q, (int64_t)mail->c);
+      prm_drop_block(mail->p, (const MsTypeDesc *)mail->q);
   } else if (op == MAIL_STARTED) {
     const ptrdiff_t row = promise_row_of(id);
     if (row >= 0 && (hot_flags(promise_hot((size_t)row)) & FLAG_REMOTE) != 0) {
@@ -773,7 +760,7 @@ void promise_mail(MsMail *mail) {
         if (taken->small_result)
           prm_complete_small((size_t)row, (const uint8_t *)taken->small, taken->desc, taken->failed);
         else
-          prm_complete((size_t)row, taken->block, taken->desc, taken->failed, 0);
+          prm_complete((size_t)row, taken->block, taken->desc, taken->failed);
         taken->has_result = false;
         taken->small_result = false;
         taken->block = NULL;

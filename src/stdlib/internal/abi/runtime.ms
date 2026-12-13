@@ -314,35 +314,30 @@ export extern fn msrt_promise_close(id Int) Bool
 // A promise that finishes after `ns` nanoseconds; it has no task. Wait with code 0.
 export extern fn msrt_promise_sleep(ns Int) Int
 
-// In-memory pipes. A pipe starts with one writer, the Pipe
-// value itself.
-export extern fn msrt_pipe_new(capacity UInt) Int
+// Core spinlock and token wait/wake primitives for stdlib concurrency structures.
+export extern type MsSpin
 
-// Another writing end.
-export extern fn msrt_pipe_add_writer(pipe Int) Void
+export extern fn msrt_spin_new() Ptr[MsSpin]
 
-// Moves a value in; 0 written, 1 the reader is gone (the value is dropped). Never
-// waits.
-export extern fn msrt_pipe_write[T](pipe Int, move value T) Int
+export extern fn msrt_spin_lock(s Ptr[MsSpin]) Void
 
-// A promise for the next value (take it with msrt_promise_take[T]); finishes with no
-// value at the end.
-export extern fn msrt_pipe_read(pipe Int) Int
+export extern fn msrt_spin_unlock(s Ptr[MsSpin]) Void
 
-// The next queued value without a promise; none when nothing is queued right now.
-export extern fn msrt_pipe_try[T](pipe Int) T?
+export extern fn msrt_spin_free(s Ptr[MsSpin]) Void
 
-// 1 when a read would end with no value: every writer closed and nothing is queued.
-export extern fn msrt_pipe_ended(pipe Int) Int
+export extern fn msrt_cancel_deliver() Void
 
-export extern fn msrt_pipe_brief_wait(pipe Int) Int
+export extern fn msrt_cancel_point() Void
 
-// A promise that finishes when no more than `capacity` values are queued, or the reader
-// is gone.
-export extern fn msrt_pipe_flush(pipe Int) Int
+export extern fn ms_token_new(flags UInt32) UInt64
 
-// Drops one writer of the pipe (`reader` false) or the reader itself (`reader` true).
-export extern fn msrt_pipe_close(pipe Int, reader Bool) Void
+export extern fn ms_token_park(id UInt64, timeout_ns Int) UInt32
+
+export extern fn ms_token_post(id UInt64) Void
+
+export extern fn ms_token_post_remote(id UInt64) Void
+
+export extern fn ms_token_free(id UInt64) Void
 
 // Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
 // @std/io/io.ms. `msrt_fd_wait` parks the task until `fd` is ready for `events` (1
