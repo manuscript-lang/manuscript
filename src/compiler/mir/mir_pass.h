@@ -107,4 +107,23 @@ bool mir_fault_exit(const MirFunc *func, uint32_t block, uint32_t index, uint32_
 uint32_t mir_func_body_line(const MirFunc *func);
 MirTy mir_list_elem(const MirModule *module, MirTy list_ty);
 
+/* ---- generated glue table (formerly mir_glue.h) ---- */
+typedef enum MirGlueKind {
+  MG_DROP, MG_CLONE, MG_CLOSURE_DROP, MG_CLOSURE_DROP_FRAMED, MG_CLOSURE_CLONE,
+  MG_BLOCK_DROP, MG_BLOCK_CLONE, MG_BLOCK_CLONE_DENY, MG_SLOT_DROP, MG_SLOT_COPY
+} MirGlueKind;
+typedef struct MirGlueEntry { uint8_t kind; uint32_t a; MirTy ty; uint32_t func; } MirGlueEntry;
+MS_LIST_DEFINE(MirGlueEntryList, mir_glue_entry_list, MirGlueEntry)
+typedef struct MirGlue { MirGlueEntryList entries; } MirGlue;
+void mir_glue_free(MirGlue *glue);
+uint32_t mir_glue_find(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a);
+
+/* ---- MIR verifier (formerly mir_verify.h) ---- */
+typedef struct MirVerifyError { MsSpan func; MirBlock block; MsSpan message; } MirVerifyError;
+MS_LIST_DEFINE(MirVerifyErrorList, mir_verify_error_list, MirVerifyError)
+typedef struct MirVerifyErrors { MsArena arena; MirVerifyErrorList errors; } MirVerifyErrors;
+MS_NODISCARD MS_NONNULL bool mir_verify_module(const MirModule *module, bool require_locs, MirVerifyErrors *out);
+void mir_verify_errors_free(MirVerifyErrors *errors);
+void mir_verify_error_text(const MirVerifyError *error, MsStrBuild *out);
+
 #endif

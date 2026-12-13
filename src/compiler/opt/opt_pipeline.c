@@ -5,7 +5,7 @@
 #include "base/env.h"
 #include "base/fatal.h"
 #include "base/parallel.h"
-#include "compiler/mir/mir_verify.h"
+#include "compiler/mir/mir_pass.h"
 #include "compiler/opt/opt_internal.h"
 
 /* ---- shared IR analysis and editing helpers ---- */
