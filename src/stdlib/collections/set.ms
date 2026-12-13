@@ -50,20 +50,9 @@ fn set_probe[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) SetProbeResu
 fn Set[T Hashable].equals(other &Set[T]) Bool {
 	if self.length() != other.length() { return false }
 
-	var i UInt = 0
-	n := self.table.slot_count()
-
-	while i < n {
-		if self.table.is_live(i) {
-			slot := self.table.slot_view(i)
-			if set_probe(other.table, slot.key, slot.hash).found == null {
-				return false
-			}
-		}
-
-		i += 1
+	for slot in self.table {
+		if set_probe(other.table, slot.key, slot.hash).found == null { return false }
 	}
-
 	return true
 }
 
@@ -71,21 +60,11 @@ fn Set[T Hashable].equals(other &Set[T]) Bool {
 fn Set[T Hashable & Clonable].clone() Set[T] {
 	var out = Set[T]()
 	out.table.reserve(self.table.length())
-
-	var i UInt = 0
-	n := self.table.slot_count()
-
-	while i < n {
-		if self.table.is_live(i) {
-			slot := self.table.slot_view(i)
-			out.table.insert_entry(
-				slot.hash, SetSlot(hash: slot.hash, key: slot.key.clone()), null
-			)
-		}
-
-		i += 1
+	for slot in self.table {
+		out.table.insert_entry(
+			slot.hash, SetSlot(hash: slot.hash, key: slot.key.clone()), null
+		)
 	}
-
 	return out
 }
 
@@ -99,8 +78,12 @@ fn Set[T].is_empty() Bool {
 // the traversal is rejected.
 fn Set[T Hashable & Clonable].filter(predicate fn(&T) Bool) Set[T] {
 	var out = Set[T]()
-	for value in self.values() {
-		if predicate(value) { out.add(value.clone()) }
+	for slot in self.table {
+		if predicate(slot.key) {
+			out.table.insert_entry(
+				slot.hash, SetSlot(hash: slot.hash, key: slot.key.clone()), null
+			)
+		}
 	}
 	return out
 }
@@ -109,8 +92,8 @@ fn Set[T Hashable & Clonable].filter(predicate fn(&T) Bool) Set[T] {
 // equal, the first is kept.
 fn Set[T].map[U Hashable](transform fn(&T) U) Set[U] {
 	var out = Set[U]()
-	for value in self.values() {
-		out.add(transform(value))
+	for slot in self.table {
+		out.add(transform(slot.key))
 	}
 	return out
 }
@@ -118,8 +101,8 @@ fn Set[T].map[U Hashable](transform fn(&T) U) Set[U] {
 // Combines the elements in insertion order with `step`, starting with `initial`.
 fn Set[T].fold[A](initial A, step fn(&A, &T) A) A {
 	var acc = initial
-	for value in self.values() {
-		acc = step(acc, value)
+	for slot in self.table {
+		acc = step(acc, slot.key)
 	}
 	return acc
 }
@@ -128,12 +111,13 @@ fn Set[T].fold[A](initial A, step fn(&A, &T) A) A {
 // `initial`.
 fn Set[T].fold_right[A](initial A, step fn(&A, &T) A) A {
 	var acc = initial
-	values := self.values()
-	var i = values.length()
+	var i = self.table.slot_count()
 
 	while i > 0 {
 		i -= 1
-		acc = step(acc, values[i])
+		if self.table.is_live(i) {
+			acc = step(acc, self.table.slot_view(i).key)
+		}
 	}
 
 	return acc
@@ -141,8 +125,8 @@ fn Set[T].fold_right[A](initial A, step fn(&A, &T) A) A {
 
 // Returns a copy of the first element for which `predicate` is true, or `null`.
 fn Set[T Hashable & Clonable].find(predicate fn(&T) Bool) T? {
-	for value in self.values() {
-		if predicate(value) { return value.clone() }
+	for slot in self.table {
+		if predicate(slot.key) { return slot.key.clone() }
 	}
 	return null
 }
@@ -150,12 +134,15 @@ fn Set[T Hashable & Clonable].find(predicate fn(&T) Bool) T? {
 // Searches from the end and returns a copy of the last element for which `predicate` is
 // true, or `null`.
 fn Set[T Hashable & Clonable].find_last(predicate fn(&T) Bool) T? {
-	values := self.values()
-	var i = values.length()
+	var i = self.table.slot_count()
 
 	while i > 0 {
 		i -= 1
-		if predicate(values[i]) { return values[i].clone() }
+
+		if self.table.is_live(i) {
+			slot := self.table.slot_view(i)
+			if predicate(slot.key) { return slot.key.clone() }
+		}
 	}
 
 	return null
@@ -164,8 +151,8 @@ fn Set[T Hashable & Clonable].find_last(predicate fn(&T) Bool) T? {
 // Reports whether any element satisfies `predicate`, stopping at the first match. An
 // empty set returns false.
 fn Set[T].any(predicate fn(&T) Bool) Bool {
-	for value in self.values() {
-		if predicate(value) { return true }
+	for slot in self.table {
+		if predicate(slot.key) { return true }
 	}
 	return false
 }
@@ -173,8 +160,8 @@ fn Set[T].any(predicate fn(&T) Bool) Bool {
 // Reports whether every element satisfies `predicate`, stopping at the first one
 // that does not. An empty set returns true.
 fn Set[T].all(predicate fn(&T) Bool) Bool {
-	for value in self.values() {
-		if not predicate(value) { return false }
+	for slot in self.table {
+		if not predicate(slot.key) { return false }
 	}
 	return true
 }
@@ -184,8 +171,22 @@ fn Set[T].all(predicate fn(&T) Bool) Bool {
 fn Set[T].union(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	out.reserve(self.length() + other.length())
-	for item in self.values() { out.add(item) }
-	for item in other.values() { out.add(item) }
+	for slot in self.table {
+		out.table.insert_entry(
+			slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)), null
+		)
+	}
+
+	for slot in other.table {
+		res := set_probe(out.table, slot.key, slot.hash)
+		if res.found == null {
+			out.table.insert_entry(
+				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
+				res.insert_at
+			)
+		}
+	}
+
 	return out
 }
 
@@ -195,8 +196,13 @@ fn Set[T].intersection(other &Set[T]) Set[T] {
 	var out = Set[T]()
 	if other.is_empty() { return out }
 
-	for item in self.values() {
-		if other.contains(item) { out.add(item) }
+	for slot in self.table {
+		if set_probe(other.table, slot.key, slot.hash).found != null {
+			out.table.insert_entry(
+				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
+				null
+			)
+		}
 	}
 	return out
 }
@@ -205,8 +211,13 @@ fn Set[T].intersection(other &Set[T]) Set[T] {
 // insertion order.
 fn Set[T].difference(other &Set[T]) Set[T] {
 	var out = Set[T]()
-	for item in self.values() {
-		if not other.contains(item) { out.add(item) }
+	for slot in self.table {
+		if set_probe(other.table, slot.key, slot.hash).found == null {
+			out.table.insert_entry(
+				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
+				null
+			)
+		}
 	}
 	return out
 }
@@ -215,8 +226,13 @@ fn Set[T].difference(other &Set[T]) Set[T] {
 // set changes.
 fn Set[T].symmetric_difference(other &Set[T]) Set[T] {
 	var out = self.difference(other)
-	for item in other.values() {
-		if not self.contains(item) { out.add(item) }
+	for slot in other.table {
+		if set_probe(self.table, slot.key, slot.hash).found == null {
+			out.table.insert_entry(
+				slot.hash, SetSlot(hash: slot.hash, key: buf_clone_val[T](slot.key)),
+				null
+			)
+		}
 	}
 	return out
 }
@@ -249,23 +265,16 @@ fn var Set[T].reserve(extra UInt) Void {
 // Returns a new list of copies of the values in insertion order.
 fn Set[T].values() List[T] {
 	var out = List[T](reserve: self.table.length())
-	var i UInt = 0
-	n := self.table.slot_count()
-
-	while i < n {
-		if self.table.is_live(i) {
-			out.append(buf_clone_val[T](self.table.slot_view(i).key))
-		}
-		i += 1
+	for slot in self.table {
+		out.append(buf_clone_val[T](slot.key))
 	}
-
 	return out
 }
 
 // Calls `operation(value)` for each value in insertion order.
 fn Set[T].for_each(operation fn(&T) Void) Void {
-	for value in self.values() {
-		operation(value)
+	for slot in self.table {
+		operation(slot.key)
 	}
 }
 

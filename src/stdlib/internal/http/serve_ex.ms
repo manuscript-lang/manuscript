@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
@@ -19,11 +19,9 @@ import (
 	write_h1_body from "@std/internal/http/serve_h1_io.ms",
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
-	CONN_UNREAD_LEN, SLOT_DCACHE_BUF, SLOT_LEFTOVER, SLOT_METHOD, SLOT_OUT_BUF,
-	SLOT_PATH, SLOT_QUERY, SLOT_REQ_HDRS, ServeEx, ServeSlots, body_allowed,
-	box_from_addr, method_name_from_code, put_bytes_slot, put_staged, refresh_dcache,
-	serve_addr_to_int, slot_clone_headers, slot_clone_str, status_to_error,
-	take_bytes_slot, write_out from "@std/internal/http/serve_types.ms",
+	CONN_UNREAD_LEN, ServeEx, ServeSlots, body_allowed, box_from_addr,
+	method_name_from_code, put_slots, refresh_dcache_buf, serve_addr_to_int, slot_view,
+	status_to_error, take_slots, write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
@@ -69,7 +67,7 @@ export fn serve_exchange_method(addr Int) String {
 	if box.method_code != 0 { return method_name_from_code(box.method_code) }
 
 	slots := box.slots
-	if slots != null { return slot_clone_str(slots, SLOT_METHOD) }
+	if slots != null { return slot_view(slots).method.clone() }
 
 	return ""
 }
@@ -94,7 +92,7 @@ export fn serve_exchange_path(addr Int) String {
 	}
 
 	slots := box.slots
-	if slots != null { return slot_clone_str(slots, SLOT_PATH) }
+	if slots != null { return slot_view(slots).path.clone() }
 
 	return ""
 }
@@ -113,7 +111,7 @@ export fn serve_exchange_query(addr Int) String {
 	}
 
 	slots := box.slots
-	if slots != null { return slot_clone_str(slots, SLOT_QUERY) }
+	if slots != null { return slot_view(slots).query.clone() }
 
 	return ""
 }
@@ -149,7 +147,7 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 	box := box_from_addr(addr).read()
 	slots := box.slots
 	if slots == null { return headers() }
-	if box.use_raw_req_hdrs == 0 { return slot_clone_headers(slots, SLOT_REQ_HDRS) }
+	if box.use_raw_req_hdrs == 0 { return slot_view(slots).req_hdrs.clone() }
 
 	head := msrt_bytes_from_ptr(blob_at(box.req_blob_addr), box.req_blob_len)
 	return headers_from_head(head)
@@ -250,10 +248,10 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 
 	if ulen > 0 {
 		unread := msstd_serve_rt_conn_unread(rc)
-		var lb = take_bytes_slot(slots, SLOT_LEFTOVER)
-		lb.clear()
-		lb.append_bytes(unread)
-		put_bytes_slot(slots, SLOT_LEFTOVER, lb)
+		var s = take_slots(slots)
+		s.leftover.clear()
+		s.leftover.append_bytes(unread)
+		put_slots(slots, s)
 		ms_serve_rt_conn_consume(rc, unread.length())
 	}
 
@@ -287,7 +285,10 @@ export fn serve_exchange_take_leftover(addr Int) Bytes {
 	slots := box.slots
 	if slots == null { return Bytes() }
 
-	lb := take_bytes_slot(slots, SLOT_LEFTOVER)
+	var s = take_slots(slots)
+	lb := s.leftover
+	s.leftover = BytesBuilder()
+	put_slots(slots, s)
 	return lb.build()
 }
 
@@ -298,8 +299,11 @@ fn valid_read_max(max_bytes UInt?) Bool {
 
 // Whether the request has no body bytes to read.
 fn has_no_body(box &ServeEx) Bool {
+	slots := box.slots
+	if slots == null { return true }
+
 	return (
-		box.dec_mode == H1_BODY_NONE and box.expect_continue == 0
+		slot_view(slots).dec.mode == H1_BODY_NONE and box.expect_continue == 0
 		and box.decoded_pos == 0
 	)
 }
@@ -352,7 +356,10 @@ export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Voi
 	validate_headers(fields, header_limit(box))?
 	box.status = status
 	box.headers_sent = 1
-	put_staged(slots, fields.clone())
+
+	var s = take_slots(slots)
+	s.staged_hdrs = fields.clone()
+	put_slots(slots, s)
 }
 
 // Checks that `dlen` more body bytes may be written to the response.
@@ -413,17 +420,18 @@ fn send_fast_h1(
 
 	allowed := body_allowed(status)
 	is_head := fast.is_head != 0
-	dcache := refresh_dcache(slots, fast.dcache_sec)
-	var out_buf = take_bytes_slot(slots, SLOT_OUT_BUF)
-	out_buf.clear()
+	var s = take_slots(slots)
+	refresh_dcache_buf(s.dcache_buf, fast.dcache_sec)
+	s.out_buf.clear()
 
 	ct_code := if allowed and blen > 0 { http_detect_content_type_code(body) } else { 0 }
 	spec := FastSpec(
 		status: status, ct_code: ct_code, allowed: allowed, is_head: is_head,
 		keep_alive: fast.keep_alive != 0
 	)
-	h1_format_fast_response(out_buf, spec, dcache.view(0, dcache.length()), body)
-	put_bytes_slot(slots, SLOT_DCACHE_BUF, dcache)
+	h1_format_fast_response(
+		s.out_buf, spec, s.dcache_buf.view(0, s.dcache_buf.length()), body
+	)
 	fast.status = status
 	fast.headers_sent = 1
 	fast.response_started = 1
@@ -431,8 +439,8 @@ fn send_fast_h1(
 	fast.response_closed = 1
 	if allowed and blen > 0 and not is_head { fast.resp_written += blen }
 
-	write_err := write_out(fast.rt_conn, out_buf, fast.deadline_ns)
-	put_bytes_slot(slots, SLOT_OUT_BUF, out_buf)
+	write_err := write_out(fast.rt_conn, s.out_buf, fast.deadline_ns)
+	put_slots(slots, s)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
@@ -480,10 +488,14 @@ fn send_staged(
 
 	if blen == 0 or box.is_head != 0 or not allowed {
 		head_len := head_only_length(box.is_head != 0 and allowed, body, cloned)
-		put_staged(slots, cloned)
+		var s = take_slots(slots)
+		s.staged_hdrs = cloned
+		put_slots(slots, s)
 		flush_first(box_ptr, Bytes(), head_len, true)?
 	} else {
-		put_staged(slots, cloned)
+		var s = take_slots(slots)
+		s.staged_hdrs = cloned
+		put_slots(slots, s)
 		flush_first(box_ptr, body, blen, true)?
 	}
 

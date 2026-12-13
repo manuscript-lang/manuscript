@@ -82,19 +82,11 @@ fn Map[T, U].is_empty() Bool {
 fn Map[T Hashable, U Equal].equals(other &Map[T, U]) Bool {
 	if self.length() != other.length() { return false }
 
-	var i UInt = 0
-	n := self.table.slot_count()
-
-	while i < n {
-		if self.table.is_live(i) {
-			slot := self.table.slot_view(i)
-			res := map_probe(other.table, slot.key, slot.hash)
-			found := res.found
-			if found == null { return false }
-			if slot.value != other.table.slot_view(found).value { return false }
+	for slot in self.table {
+		found := map_probe(other.table, slot.key, slot.hash).found
+		if found == null or slot.value != other.table.slot_view(found).value {
+			return false
 		}
-
-		i += 1
 	}
 
 	return true
@@ -104,8 +96,16 @@ fn Map[T Hashable, U Equal].equals(other &Map[T, U]) Bool {
 // insertion order. Keys are copied into the new map.
 fn Map[T Clonable, U].map[W](transform fn(&T, &U) W) Map[T, W] {
 	var out = Map[T, W]()
-	for key in self.keys() {
-		out.add(key.clone(), transform(key, self[key]))
+	out.table.reserve(self.table.length())
+	for slot in self.table {
+		out.table.insert_entry(
+			slot.hash,
+			MapSlot(
+				hash: slot.hash, key: slot.key.clone(),
+				value: transform(slot.key, slot.value)
+			),
+			null,
+		)
 	}
 	return out
 }
@@ -113,8 +113,8 @@ fn Map[T Clonable, U].map[W](transform fn(&T, &U) W) Map[T, W] {
 // Combines the entries in insertion order with `step`, starting with `initial`.
 fn Map[T, U].fold[A](initial A, step fn(&A, &T, &U) A) A {
 	var acc = initial
-	for key in self.keys() {
-		acc = step(acc, key, self[key])
+	for slot in self.table {
+		acc = step(acc, slot.key, slot.value)
 	}
 	return acc
 }
@@ -123,12 +123,15 @@ fn Map[T, U].fold[A](initial A, step fn(&A, &T, &U) A) A {
 // `initial`.
 fn Map[T, U].fold_right[A](initial A, step fn(&A, &T, &U) A) A {
 	var acc = initial
-	keys := self.keys()
-	var i = keys.length()
+	var i = self.table.slot_count()
 
 	while i > 0 {
 		i -= 1
-		acc = step(acc, keys[i], self[keys[i]])
+
+		if self.table.is_live(i) {
+			slot := self.table.slot_view(i)
+			acc = step(acc, slot.key, slot.value)
+		}
 	}
 
 	return acc
@@ -137,8 +140,8 @@ fn Map[T, U].fold_right[A](initial A, step fn(&A, &T, &U) A) A {
 // Reports whether any entry satisfies `predicate`, stopping at the first match. An
 // empty map returns false.
 fn Map[T, U].any(predicate fn(&T, &U) Bool) Bool {
-	for key in self.keys() {
-		if predicate(key, self[key]) { return true }
+	for slot in self.table {
+		if predicate(slot.key, slot.value) { return true }
 	}
 	return false
 }
@@ -146,8 +149,8 @@ fn Map[T, U].any(predicate fn(&T, &U) Bool) Bool {
 // Reports whether every entry satisfies `predicate`, stopping at the first entry
 // that does not. An empty map returns true.
 fn Map[T, U].all(predicate fn(&T, &U) Bool) Bool {
-	for key in self.keys() {
-		if not predicate(key, self[key]) { return false }
+	for slot in self.table {
+		if not predicate(slot.key, slot.value) { return false }
 	}
 	return true
 }
@@ -260,25 +263,13 @@ fn var Map[T, U].remove(key &T) Void {
 fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
 	var out = Map[T, U]()
 	out.table.reserve(self.table.length())
-
-	var i UInt = 0
-	n := self.table.slot_count()
-
-	while i < n {
-		if self.table.is_live(i) {
-			slot := self.table.slot_view(i)
-			out.table.insert_entry(
-				slot.hash,
-				MapSlot(
-					hash: slot.hash, key: slot.key.clone(), value: slot.value.clone()
-				),
-				null,
-			)
-		}
-
-		i += 1
+	for slot in self.table {
+		out.table.insert_entry(
+			slot.hash,
+			MapSlot(hash: slot.hash, key: slot.key.clone(), value: slot.value.clone()),
+			null
+		)
 	}
-
 	return out
 }
 
@@ -287,12 +278,17 @@ fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
 // the traversal is rejected.
 fn Map[T Hashable & Clonable, U Clonable].filter(predicate fn(&T, &U) Bool) Map[T, U] {
 	var out = Map[T, U]()
-
-	for key in self.keys() {
-		value := self[key]
-		if predicate(key, value) { out.add(key.clone(), value) }
+	for slot in self.table {
+		if predicate(slot.key, slot.value) {
+			out.table.insert_entry(
+				slot.hash,
+				MapSlot(
+					hash: slot.hash, key: slot.key.clone(), value: slot.value.clone()
+				),
+				null,
+			)
+		}
 	}
-
 	return out
 }
 
@@ -303,12 +299,9 @@ fn Map[T Hashable & Clonable, U Clonable].map_keys[W Hashable](
 	transform fn(&T, &U) W
 ) Map[W, U] {
 	var out = Map[W, U]()
-
-	for key in self.keys() {
-		value := self[key]
-		out.add(transform(key, value), value)
+	for slot in self.table {
+		out.add(transform(slot.key, slot.value), slot.value.clone())
 	}
-
 	return out
 }
 
@@ -324,11 +317,11 @@ fn hold Map[T Hashable, U].get_or(key &T, hold fallback &U) &U {
 fn Map[T Hashable & Clonable, U Clonable].find(
 	predicate fn(&T, &U) Bool
 ) MapEntry[T, U]? {
-	for key in self.keys() {
-		value := self[key]
-		if predicate(key, value) { return MapEntry(key: key.clone(), value: value) }
+	for slot in self.table {
+		if predicate(slot.key, slot.value) {
+			return MapEntry(key: slot.key.clone(), value: slot.value.clone())
+		}
 	}
-
 	return null
 }
 
@@ -337,15 +330,16 @@ fn Map[T Hashable & Clonable, U Clonable].find(
 fn Map[T Hashable & Clonable, U Clonable].find_last(
 	predicate fn(&T, &U) Bool
 ) MapEntry[T, U]? {
-	keys := self.keys()
-	var i = keys.length()
+	var i = self.table.slot_count()
 
 	while i > 0 {
 		i -= 1
 
-		value := self[keys[i]]
-		if predicate(keys[i], value) {
-			return MapEntry(key: keys[i].clone(), value: value)
+		if self.table.is_live(i) {
+			slot := self.table.slot_view(i)
+			if predicate(slot.key, slot.value) {
+				return MapEntry(key: slot.key.clone(), value: slot.value.clone())
+			}
 		}
 	}
 
@@ -374,14 +368,9 @@ fn hold Map[T Hashable, U].values() List[&U] {
 // of its key and value.
 fn Map[T Hashable & Clonable, U Clonable].entries() List[MapEntry[T, U]] {
 	var out = List[MapEntry[T, U]](reserve: self.length())
-	keys := self.keys()
-	var at UInt = 0
-
-	for value in self.values() {
-		out.append(MapEntry(key: keys[at].clone(), value: value.clone()))
-		at += 1
+	for slot in self.table {
+		out.append(MapEntry(key: slot.key.clone(), value: slot.value.clone()))
 	}
-
 	return out
 }
 
@@ -393,34 +382,25 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 
 	self.table.reserve(other.table.length())
 
-	var i UInt = 0
-	n := other.table.slot_count()
+	for slot in other.table {
+		res := map_probe(self.table, slot.key, slot.hash)
+		found := res.found
 
-	while i < n {
-		if other.table.is_live(i) {
-			slot := other.table.slot_view(i)
-			res := map_probe(self.table, slot.key, slot.hash)
-			found := res.found
-
-			if found != null {
-				old := self.table.take_slot(found)
-				self.table.put_slot(
-					found,
-					MapSlot(hash: old.hash, key: old.key, value: slot.value.clone())
-				)
-			} else {
-				self.table.insert_entry(
-					slot.hash,
-					MapSlot(
-						hash: slot.hash, key: buf_clone_val[T](slot.key),
-						value: slot.value.clone()
-					),
-					res.insert_at,
-				)
-			}
+		if found != null {
+			old := self.table.take_slot(found)
+			self.table.put_slot(
+				found, MapSlot(hash: old.hash, key: old.key, value: slot.value.clone())
+			)
+		} else {
+			self.table.insert_entry(
+				slot.hash,
+				MapSlot(
+					hash: slot.hash, key: buf_clone_val[T](slot.key),
+					value: slot.value.clone()
+				),
+				res.insert_at,
+			)
 		}
-
-		i += 1
 	}
 }
 

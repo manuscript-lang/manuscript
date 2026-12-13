@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
+	ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
@@ -23,9 +23,15 @@ MAX_BITS := 16777216
 export DIGITS := "0123456789abcdefghijklmnopqrstuvwxyz"
 
 fn bn_ok(ok Bool) Void {
-	c0 CInt := 0
-	c1 CInt := 1
-	msstd_bn_must(if ok { c1 } else { c0 })
+	msstd_bn_must(if ok { 1 } else { 0 })
+}
+
+fn bn_neg(p ConstPtr[Bignum]) Bool {
+	return BN_is_negative(p).to_int() != 0
+}
+
+fn bn_zero() BigInt {
+	return msstd_big_wrap(null)
 }
 
 fn bn_new() Ptr[Bignum] {
@@ -51,9 +57,9 @@ fn bn_dup_val(hold a &BigInt) Ptr[Bignum] {
 	return bn_new()
 }
 
-fn big_clone(a &BigInt) BigInt {
+export fn big_clone(a &BigInt) BigInt {
 	p := msstd_big_bn(a)
-	if p == null { return msstd_big_wrap(null) }
+	if p == null { return bn_zero() }
 
 	return msstd_big_wrap(bn_dup_ptr(p))
 }
@@ -62,7 +68,7 @@ export fn msstd_big_sign(hold a &BigInt) Int {
 	p := msstd_big_bn(a)
 	if p == null { return 0 }
 
-	return if BN_is_negative(p).to_int() != 0 { -1 } else { 1 }
+	return if bn_neg(p) { -1 } else { 1 }
 }
 
 export fn msstd_big_bits(hold a &BigInt) Int {
@@ -74,43 +80,49 @@ export fn msstd_big_bits(hold a &BigInt) Int {
 
 export fn msstd_big_abs(a &BigInt) BigInt {
 	p := msstd_big_bn(a)
-	if p != null and BN_is_negative(p).to_int() != 0 { return msstd_bigint_negate(a) }
+	if p != null and bn_neg(p) { return msstd_bigint_negate(a) }
 
 	return big_clone(a)
 }
 
-fn msstd_big_is_pow2(hold a &BigInt) UInt8 {
+fn big_is_pow2(hold a &BigInt) Bool {
 	p := msstd_big_bn(a)
-	if p == null { return 0 }
+	if p == null { return false }
 
 	b := BN_num_bits(p).to_int()
-	if b < 2 { return 0 }
+	if b < 2 { return false }
 
 	t := bn_dup_ptr(p)
 	msstd_bn_must(BN_clear_bit(t, (b - 1).to_int32_wrapping()))
 
 	yes := BN_is_zero(t.as_const()).to_int() != 0
 	BN_free(t)
-	return if yes { 1 } else { 0 }
+	return yes
 }
 
-fn msstd_big_lshift(a &BigInt, count Int) BigInt {
+fn big_lshift(a &BigInt, count Int) BigInt {
 	p := msstd_big_bn(a)
-	if p == null { return msstd_big_wrap(null) }
+	if p == null { return bn_zero() }
 
 	r := bn_new()
 	msstd_bn_must(BN_lshift(r, p, count.to_int32_wrapping()))
 	return msstd_big_wrap(r)
 }
 
-fn msstd_big_rshift_mag(a &BigInt, count Int) BigInt {
+fn big_rshift_mag(a &BigInt, count Int) BigInt {
 	p := msstd_big_bn(a)
-	if p == null or count >= BN_num_bits(p).to_int() { return msstd_big_wrap(null) }
+	if p == null or count >= BN_num_bits(p).to_int() { return bn_zero() }
 
 	r := bn_new()
 	msstd_bn_must(BN_rshift(r, p, count.to_int32_wrapping()))
 	BN_set_negative(r, 0)
 	return msstd_big_wrap(r)
+}
+
+fn big_le_bytes(hold a &BigInt, len UInt) List[UInt8] {
+	var buf List[UInt8] = [0].repeated(len)
+	void msstd_big_to_le(a, buf, len)
+	return buf
 }
 
 export fn msstd_big_to_le(hold a &BigInt, var dst &List[UInt8], len UInt) Int {
@@ -197,36 +209,38 @@ export fn msstd_bigint_multiply(a, b &BigInt) BigInt {
 	return msstd_big_wrap(r)
 }
 
-export fn msstd_bigint_quotient(a, b &BigInt) BigInt {
+fn big_div_or_mod(a, b &BigInt, want_rem Bool) BigInt {
 	cb := msstd_big_bn(b)
 
 	if cb == null {
-		msrt_post_fault(4, "BigInt./: division by zero; right must be nonzero, found 0")
-		return msstd_big_wrap(null)
+		op := if want_rem { "%" } else { "/" }
+		msrt_post_fault(
+			4, f"BigInt.{op}: division by zero; right must be nonzero, found 0"
+		)
+		return bn_zero()
 	}
 
 	ca := msstd_big_bn(a)
-	if ca == null { return msstd_big_wrap(null) }
+	if ca == null { return bn_zero() }
 
-	q := bn_new()
-	msstd_bn_must(BN_div(q, null, ca, cb, msstd_bn_ctx()))
-	return msstd_big_wrap(q)
+	out := bn_new()
+	ctx := msstd_bn_ctx()
+	msstd_bn_must(
+		if want_rem {
+			BN_div(null, out, ca, cb, ctx)
+		} else {
+			BN_div(out, null, ca, cb, ctx)
+		}
+	)
+	return msstd_big_wrap(out)
+}
+
+export fn msstd_bigint_quotient(a, b &BigInt) BigInt {
+	return big_div_or_mod(a, b, false)
 }
 
 export fn msstd_bigint_modulo(a, b &BigInt) BigInt {
-	cb := msstd_big_bn(b)
-
-	if cb == null {
-		msrt_post_fault(4, "BigInt.%: division by zero; right must be nonzero, found 0")
-		return msstd_big_wrap(null)
-	}
-
-	ca := msstd_big_bn(a)
-	if ca == null { return msstd_big_wrap(null) }
-
-	rem := bn_new()
-	msstd_bn_must(BN_div(null, rem, ca, cb, msstd_bn_ctx()))
-	return msstd_big_wrap(rem)
+	return big_div_or_mod(a, b, true)
 }
 
 export fn msstd_bigint_compare(hold a, b &BigInt) Int {
@@ -235,20 +249,20 @@ export fn msstd_bigint_compare(hold a, b &BigInt) Int {
 
 	if ca == null {
 		if cb == null { return 0 }
-		return if BN_is_negative(cb).to_int() != 0 { 1 } else { -1 }
+		return if bn_neg(cb) { 1 } else { -1 }
 	}
 
-	if cb == null { return if BN_is_negative(ca).to_int() != 0 { -1 } else { 1 } }
+	if cb == null { return if bn_neg(ca) { -1 } else { 1 } }
 
 	return BN_cmp(ca, cb).to_int()
 }
 
 export fn msstd_bigint_negate(a &BigInt) BigInt {
 	ca := msstd_big_bn(a)
-	if ca == null { return msstd_big_wrap(null) }
+	if ca == null { return bn_zero() }
 
 	r := bn_dup_ptr(ca)
-	BN_set_negative(r, if BN_is_negative(ca).to_int() != 0 { 0 } else { 1 })
+	BN_set_negative(r, if bn_neg(ca) { 0 } else { 1 })
 	return msstd_big_wrap(r)
 }
 
@@ -349,12 +363,12 @@ export fn msstd_bigint_sqrt(hold a &BigInt) BigInt! {
 	if s < 0 { return error(invalid_input()) }
 	if s == 0 { return ok(msstd_bigint_from_int(0)) }
 
-	var x = msstd_big_lshift(msstd_bigint_from_int(1), (msstd_big_bits(a) + 1) / 2)
-	var y = msstd_big_rshift_mag(x + a / x, 1)
+	var x = big_lshift(msstd_bigint_from_int(1), (msstd_big_bits(a) + 1) / 2)
+	var y = big_rshift_mag(x + a / x, 1)
 
 	while y.compare(x) < 0 {
 		x = y
-		y = msstd_big_rshift_mag(x + a / x, 1)
+		y = big_rshift_mag(x + a / x, 1)
 	}
 
 	return ok(x)
@@ -375,9 +389,7 @@ export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	bits := msstd_big_bits(a)
 	if bits > 64 { return null }
 
-	var buf List[UInt8] = [0].repeated(8)
-	void msstd_big_to_le(a, buf, 8)
-
+	buf := big_le_bytes(a, 8)
 	mag := u64_word_from_le(buf, 8)
 	w1 UInt64 := 1
 	hi_bit := w1 << 63
@@ -407,9 +419,7 @@ fn low_bits_set(raw &List[UInt8], count Int) Bool {
 
 // The 64 bits of `a` from bit `shift` up, as an unsigned word.
 fn word_at(hold a &BigInt, shift Int) UInt64 {
-	var buf List[UInt8] = [0].repeated(8)
-	void msstd_big_to_le(msstd_big_rshift_mag(a, shift), buf, 8)
-	return u64_word_from_le(buf, 8)
+	return u64_word_from_le(big_le_bytes(big_rshift_mag(a, shift), 8), 8)
 }
 
 export fn msstd_bigint_to_float(hold a &BigInt) Float {
@@ -427,9 +437,7 @@ export fn msstd_bigint_to_float(hold a &BigInt) Float {
 	// in.
 	shift := bits - 64
 	var word = word_at(a, shift)
-	nbytes := count_of((bits + 7) / 8)
-	var raw List[UInt8] = [0].repeated(nbytes)
-	void msstd_big_to_le(a, raw, nbytes)
+	raw := big_le_bytes(a, count_of((bits + 7) / 8))
 
 	if low_bits_set(raw, shift) {
 		w1 UInt64 := 1
@@ -461,7 +469,7 @@ export fn msstd_bigint_pow(hold a &BigInt, exponent Int) BigInt! {
 
 	bits := msstd_big_bits(a)
 	if exponent == 1 or bits <= 1 { return pow_degenerate(a, bits, exponent) }
-	if msstd_big_is_pow2(a) != 0 { return pow_of_two(a, bits, exponent) }
+	if big_is_pow2(a) { return pow_of_two(a, bits, exponent) }
 	if exceeds_log2_limit(a, bits, exponent) { return error(limit_exceeded()) }
 
 	res := pow_by_squaring(a, exponent)
@@ -503,50 +511,43 @@ fn pow_of_two(hold a &BigInt, bits, exponent Int) BigInt! {
 	k := bits - 1
 	if exponent > (MAX_BITS - 1) / k { return error(limit_exceeded()) }
 
-	mag := msstd_big_lshift(msstd_bigint_from_int(1), k * exponent)
+	mag := big_lshift(msstd_bigint_from_int(1), k * exponent)
 	return ok(if msstd_big_sign(a) < 0 and (exponent & 1) != 0 { -mag } else { mag })
 }
 
 export fn msstd_bigint_shift_left(hold a &BigInt, count Int) BigInt! {
 	if count < 0 { return error(invalid_input()) }
-	if msstd_big_sign(a) == 0 { return ok(msstd_bigint_from_int(0)) }
+	if msstd_big_sign(a) == 0 { return ok(bn_zero()) }
 
 	bits := msstd_big_bits(a)
 	if count > MAX_BITS or bits + count > MAX_BITS { return error(limit_exceeded()) }
 
-	return ok(msstd_big_lshift(a, count))
+	return ok(big_lshift(a, count))
 }
 
 export fn msstd_bigint_shift_right(hold a &BigInt, count Int) BigInt! {
 	if count < 0 { return error(invalid_input()) }
 
 	s := msstd_big_sign(a)
-	if s == 0 { return ok(msstd_bigint_from_int(0)) }
+	if s == 0 { return ok(bn_zero()) }
 
 	bits := msstd_big_bits(a)
 	if count >= bits {
 		return ok(msstd_bigint_from_int(if s < 0 { -1 } else { 0 }))
 	}
 
-	mag := msstd_big_rshift_mag(a, count)
+	mag := big_rshift_mag(a, count)
 	if s > 0 { return ok(mag) }
 
-	nbytes := count_of((bits + 7) / 8)
-	var raw List[UInt8] = [0].repeated(nbytes)
-	void msstd_big_to_le(a, raw, nbytes)
+	raw := big_le_bytes(a, count_of((bits + 7) / 8))
 	if low_bits_set(raw, count) { return ok(-mag - msstd_bigint_from_int(1)) }
 
 	return ok(-mag)
 }
 
 fn to_twos_le(hold a &BigInt, len UInt) List[UInt8] {
-	var out List[UInt8] = [0].repeated(len)
-	if msstd_big_sign(a) == 0 { return out }
-
-	void msstd_big_to_le(a, out, len)
-	if msstd_big_sign(a) > 0 { return out }
-
-	negate_twos(out)
+	var out = big_le_bytes(a, len)
+	if msstd_big_sign(a) < 0 { negate_twos(out) }
 	return out
 }
 

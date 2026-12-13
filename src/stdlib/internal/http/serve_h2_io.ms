@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes from "@std/bytes.ms",
+	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
@@ -432,14 +432,14 @@ type H2HeadValues {
 
 // The values the response head adds on top of the staged headers.
 fn h2_head_values(
-	var box &srv.ServeEx, slots Ptr[ServeSlots], hold staged &HttpHeaders,
+	var box &srv.ServeEx, var dcache &BytesBuilder, hold staged &HttpHeaders,
 	hold first &Bytes, length UInt?
 ) H2HeadValues {
 	allowed := srv.body_allowed(box.status)
 	date_val := if staged.contains("Date") {
 		""
 	} else {
-		srv.date_value_str(slots, box.dcache_sec)
+		srv.date_value_str(dcache, box.dcache_sec)
 	}
 	add_length := (
 		allowed and box.is_head == 0 and not staged.contains("Content-Length")
@@ -462,8 +462,8 @@ export fn flush_h2_first(
 	if out == null { return error(resource_closed()) }
 	if out.sp.read().reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	staged := srv.take_staged(out.slots)
-	vals := h2_head_values(box, out.slots, staged, first, length)
+	var s = srv.take_slots(out.slots)
+	vals := h2_head_values(box, s.dcache_buf, s.staged_hdrs, first, length)
 	head_only := (
 		not srv.body_allowed(box.status) or box.is_head != 0
 		or (end_now and first.is_empty())
@@ -473,8 +473,8 @@ export fn flush_h2_first(
 		date: vals.date_val.clone(), nosniff: false, has_body: not head_only,
 		content_len: vals.content_len
 	)
-	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
-	srv.put_staged(out.slots, staged)
+	ok_sub := h2_submit_head(out.ng, out.sid, s.staged_hdrs, head)
+	srv.put_slots(out.slots, s)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
 
 	box.response_started = 1
