@@ -36,10 +36,10 @@ export SH_RECORD := 11
 export SH_ALTERNATIVE := 12
 export SH_BIGINT := 13
 export SH_DECIMAL := 14
-export SH_OBJECT := 17
+SH_OBJECT := 17
 export SH_FLAG_BOXED := 1
 export SH_FLAG_NULLABLE := 2
-export SH_FLAG_BYTE_TAG := 2
+SH_FLAG_BYTE_TAG := 2
 export SH_FLAG_TEXT_FORM := 4
 export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
@@ -59,7 +59,7 @@ export fn sh_at(base ConstPtr[Void], off UInt) Ptr[Void] {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
+fn sh_u32(p ConstPtr[Void], off UInt) UInt {
 	q ConstPtr[UInt32] := sh_at(p, off)
 	return q.read().to_uint64()
 }
@@ -85,7 +85,7 @@ export fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
+fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
 	return sh_cptr(table, 0)
 }
 
@@ -174,7 +174,7 @@ export fn sh_active_case(table ConstPtr[Void], idx UInt, base ConstPtr[Void]) UI
 	return first
 }
 
-export fn align_up(n, a UInt) UInt {
+fn align_up(n, a UInt) UInt {
 	return ((n + a - 1) / a) * a
 }
 

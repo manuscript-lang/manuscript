@@ -27,16 +27,16 @@ export NS_SVG := 2
 // Raw-text and RCDATA elements the tokenizer reads as text up to the matching end tag
 // (`plaintext` has no end tag and runs to the end of the input).
 export RAW_NONE := 0
-export RAW_IFRAME := 1
-export RAW_NOEMBED := 2
-export RAW_NOFRAMES := 3
-export RAW_NOSCRIPT := 4
+RAW_IFRAME := 1
+RAW_NOEMBED := 2
+RAW_NOFRAMES := 3
+RAW_NOSCRIPT := 4
 export RAW_PLAINTEXT := 5
 export RAW_SCRIPT := 6
-export RAW_STYLE := 7
+RAW_STYLE := 7
 export RAW_TEXTAREA := 8
 export RAW_TITLE := 9
-export RAW_XMP := 10
+RAW_XMP := 10
 // Scopes for element searches.
 export SCOPE_DEFAULT := 0
 export SCOPE_LIST_ITEM := 1
@@ -108,13 +108,13 @@ export S_NOBR := 15
 export S_APPLET := 16
 export S_TABLE := 17
 export S_VOID_REOPEN := 18
-export S_VOID := 19
+S_VOID := 19
 export S_HR := 20
 export S_IMAGE := 21
 export S_TEXTAREA := 22
 export S_XMP := 23
 export S_IFRAME := 24
-export S_NOEMBED := 25
+S_NOEMBED := 25
 export S_NOSCRIPT := 26
 export S_SELECT := 27
 export S_OPTION := 28
@@ -326,7 +326,7 @@ export fn valid_boundary(b &Bytes, pos UInt) Bool {
 }
 
 // SVG element names that keep mixed case, keyed by their lower-case form.
-export SVG_TAGS := {
+SVG_TAGS := {
 	"altglyph": "altGlyph", "altglyphdef": "altGlyphDef",
 	"altglyphitem": "altGlyphItem", "animatecolor": "animateColor",
 	"animatemotion": "animateMotion", "animatetransform": "animateTransform",
@@ -350,7 +350,7 @@ export fn svg_tag(name &String) String {
 }
 
 // SVG attribute names that keep mixed case, keyed by their lower-case form.
-export SVG_ATTRIBUTES := {
+SVG_ATTRIBUTES := {
 	"attributename": "attributeName", "attributetype": "attributeType",
 	"basefrequency": "baseFrequency", "baseprofile": "baseProfile",
 	"calcmode": "calcMode", "clippathunits": "clipPathUnits",

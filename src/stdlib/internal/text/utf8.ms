@@ -177,11 +177,11 @@ export PROP_UPPERCASE UInt := 64
 export PROP_WHITESPACE UInt := 128
 // A base with emoji presentation: it widens the cluster, and a variation selector 16
 // after it completes the cluster.
-export PROP_EMOJI_BASE UInt := 256
+PROP_EMOJI_BASE UInt := 256
 // A pictograph that a zero-width joiner may join onto.
-export PROP_ZWJ_TARGET UInt := 512
+PROP_ZWJ_TARGET UInt := 512
 // A base that a skin tone modifier may follow.
-export PROP_MODIFIER_BASE UInt := 1024
+PROP_MODIFIER_BASE UInt := 1024
 PROP_COLUMNS UInt := 2048
 
 // Whether the flag `flag` is set in `props`.

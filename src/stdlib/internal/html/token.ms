@@ -28,7 +28,7 @@ fn raw_text_tag(atom Int) Int {
 	return RAW_NONE
 }
 
-export fn read_start_tag(var p &Parser) Int {
+fn read_start_tag(var p &Parser) Int {
 	read_tag(p, true)
 	if p.eof { return T_ERROR }
 
@@ -62,7 +62,7 @@ fn push_attr(var p &Parser) Void {
 	p.attr_n = n + 1
 }
 
-export fn read_tag(var p &Parser, save_attr Bool) Void {
+fn read_tag(var p &Parser, save_attr Bool) Void {
 	p.attr_n = 0
 	read_tag_name(p)
 	skip_white_space(p)

@@ -22,7 +22,7 @@ import (
 
 AUTHORITY_PUNCT := "!$%&'()*+,-.:;=[]_~"
 
-export fn starts_with_ci(s, prefix &Bytes) Bool {
+fn starts_with_ci(s, prefix &Bytes) Bool {
 	n := prefix.length()
 	if s.length() < n { return false }
 
@@ -52,7 +52,7 @@ fn is_base64_byte(b Int) Bool {
 }
 
 // Whether `text` is the Base64 text of 16 bytes.
-export fn valid_challenge_key(text &Bytes) Bool {
+fn valid_challenge_key(text &Bytes) Bool {
 	if text.length() != 24 { return false }
 	if text.get(22) != b'=' or text.get(23) != b'=' { return false }
 
@@ -119,7 +119,7 @@ fn line_has_token(line, value &Bytes) Bool {
 }
 
 // Whether any `name` header line lists the token `value`.
-export fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
+fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
 	lines := fields.get_all_bytes(name)
 	if lines == null { return false }
 
@@ -130,7 +130,7 @@ export fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
 	return false
 }
 
-export type DeflateOffer {
+type DeflateOffer {
 	found, server_no_context_takeover, client_no_context_takeover Bool
 }
 
@@ -210,7 +210,7 @@ fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 	}
 }
 
-export fn find_deflate(fields &HttpHeaders) DeflateOffer {
+fn find_deflate(fields &HttpHeaders) DeflateOffer {
 	var offer = DeflateOffer(
 		found: false, server_no_context_takeover: false,
 		client_no_context_takeover: false
@@ -244,7 +244,7 @@ fn comma_list_has(line, want &Bytes) Bool {
 }
 
 // The first offered subprotocol the peer's header lists, or null.
-export fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String? {
+fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String? {
 	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
 	if lines == null or lines.is_empty() { return null }
 
@@ -278,7 +278,7 @@ fn origin_matches(origin &Bytes, host &String, tls Bool, allowed &List[String]) 
 }
 
 // Whether the request's `Origin` is allowed: absent, listed, or the server's own.
-export fn origin_allowed(
+fn origin_allowed(
 	fields &HttpHeaders, host &String, tls Bool, allowed &List[String]
 ) Bool {
 	origins := fields.get_all_bytes("Origin")
@@ -313,7 +313,7 @@ export fn ws_generate_key() String! {
 	return ok(base64_encode(buf, url_safe: false, padded: true))
 }
 
-export enum WsAccept {
+enum WsAccept {
 	Accepted(subprotocol String?, response Bytes)
 	Rejected(status Int, message String)
 }
@@ -646,7 +646,7 @@ export fn ws_parse_response_head(buf &Bytes, limit UInt) ResponseHead?! {
 
 // What the server's answer settled: whether it accepted compression and the
 // subprotocol it chose (null for none).
-export type WsAccepted {
+type WsAccepted {
 	compress Bool
 	subprotocol String?
 }

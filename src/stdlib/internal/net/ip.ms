@@ -351,11 +351,11 @@ export fn cidr_parse(text &Bytes) ParsedCidr? {
 	return ParsedCidr(addr: ip_mask(ip, bits_num.value), bits: bits_num.value)
 }
 
-export fn cidr_text(cidr &ParsedCidr) String {
+fn cidr_text(cidr &ParsedCidr) String {
 	return f"{ip_text(cidr.addr)}/{cidr.bits}"
 }
 
-export type IpWords {
+type IpWords {
 	hi, lo UInt64
 }
 

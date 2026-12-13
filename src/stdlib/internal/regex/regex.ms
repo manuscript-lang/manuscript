@@ -78,7 +78,7 @@ export fn ms_regex_scratch(re Ptr[RegexOwner]?) MatchScratch {
 	return MatchScratch(owner: re, data: ms_regex_scratch_take(re))
 }
 
-export fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
+fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
 	scratch := ms_regex_scratch(re)
 	return ms_regex_exec(re, scratch.data, raw, 0)
 }
@@ -135,7 +135,7 @@ fn var Scan.step(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Bool! {
 	return ok(rc == 1)
 }
 
-export fn engine_error[T](rc Int) T! {
+fn engine_error[T](rc Int) T! {
 	if rc == -1 { return error(limit_exceeded()) }
 	return error(Error("regex match failed", kind: "EIO"))
 }
@@ -148,7 +148,7 @@ export fn budget_of(max UInt?) UInt {
 }
 
 // A zero budget accepts only a subject with no match at all.
-export fn zero_budget(re Ptr[RegexOwner]?, raw &Bytes) Void! {
+fn zero_budget(re Ptr[RegexOwner]?, raw &Bytes) Void! {
 	if ms_re_has_match(re, raw) != 0 { return error(limit_exceeded()) }
 }
 

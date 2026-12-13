@@ -49,7 +49,7 @@ import (
 WS_CONTROL_WRITE_NS := 1000000000
 WS_CLOSE_WRITE_NS := 100000000
 
-export fn ws_truncated_text() String {
+fn ws_truncated_text() String {
 	return "connection closed before the exchange completed"
 }
 
@@ -72,7 +72,7 @@ fn move WsExchangeGuard.close() Void! {
 	ws_shared_release(s)
 }
 
-export type NativeWebSocket {
+type NativeWebSocket {
 	conn NativeHandle
 	client, compress Bool
 	leftover Bytes
@@ -114,7 +114,7 @@ export fn ws_guard_close_now(exchange_addr Int) Void {
 }
 
 // Ties the shared state to the exchange so closing the exchange closes the session.
-export fn ws_guard_attach(addr Int, sh Ptr[WsShared]) Void {
+fn ws_guard_attach(addr Int, sh Ptr[WsShared]) Void {
 	if addr == 0 { return }
 
 	ws_shared_adjust(sh, 1, 0)
@@ -203,7 +203,7 @@ fn ws_send_close(
 	void ws_session_control(native, WS_OP_CLOSE, payload, timeout_ns, "")
 }
 
-export fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
+fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
 	var dec = new_ws_decoder(
 		not native.client, native.compress, native.max_message_bytes
 	)
@@ -211,11 +211,11 @@ export fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
 	return dec
 }
 
-export fn ws_session_subprotocol(native &NativeWebSocket) String? {
+fn ws_session_subprotocol(native &NativeWebSocket) String? {
 	return native.subprotocol.clone()
 }
 
-export fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
+fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
@@ -226,7 +226,7 @@ export fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	)
 }
 
-export fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
+fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
@@ -247,7 +247,7 @@ export fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void!
 	return ws_session_write(sh, native.conn, wire, -1, "")
 }
 
-export fn ws_session_ping(native &NativeWebSocket, data &Bytes) Void! {
+fn ws_session_ping(native &NativeWebSocket, data &Bytes) Void! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
@@ -432,7 +432,7 @@ fn receive_loop(native &NativeWebSocket, var decoder &WsDecoder) WebSocketMessag
 	}
 }
 
-export fn ws_session_receive(
+fn ws_session_receive(
 	native &NativeWebSocket, var decoder &WsDecoder
 ) WebSocketMessage?! {
 	sh := native.shared

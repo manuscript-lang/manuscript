@@ -3,7 +3,7 @@ import JsonValue from "@std/data/json.ms"
 // Template errors. Each message names the line, path, filter or partial but never
 // echoes values.
 
-export fn syntax_error(line UInt, reason &String) Error {
+fn syntax_error(line UInt, reason &String) Error {
 	return Error(
 		f"template: line {line}: {reason}", kind: "EBADMSG",
 		details: {"line": f"{line}"}
@@ -138,7 +138,7 @@ export type Token {
 	line UInt
 }
 
-export enum TokKind {
+enum TokKind {
 	Sym
 	Word
 	Str
@@ -146,7 +146,7 @@ export enum TokKind {
 	End
 }
 
-export type Tok {
+type Tok {
 	kind TokKind
 	text String
 }
@@ -214,7 +214,7 @@ fn trim_markers(raw &String) Trimmed {
 	return Trimmed(body: body, before: before, after: after)
 }
 
-export fn tokenize(source &String) List[Token]! {
+fn tokenize(source &String) List[Token]! {
 	var tokens = List[Token]()
 
 	// Splitting once keeps lexing linear: each piece starts right after an opening
@@ -260,7 +260,7 @@ export fn tokenize(source &String) List[Token]! {
 	return ok(tokens)
 }
 
-export fn is_word_start(c &String) Bool {
+fn is_word_start(c &String) Bool {
 	return c == "_" or (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
 }
 
@@ -594,7 +594,7 @@ fn Closing.text() String {
 	}
 }
 
-export type BlockEnd {
+type BlockEnd {
 	nodes List[Node]
 	end Closing
 	cond String
@@ -620,7 +620,7 @@ fn valid_loop_names(first, second &String, two Bool) Bool {
 	return not two or valid_loop_name(second)
 }
 
-export type Builder {
+type Builder {
 	tokens List[Token]
 	at UInt
 	html Bool

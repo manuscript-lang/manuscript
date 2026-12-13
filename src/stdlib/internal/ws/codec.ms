@@ -11,17 +11,17 @@ import (
 
 // WebSocket frame constants, close codes, and the encoder for outgoing frames.
 
-export WS_OP_CONT := 0
+WS_OP_CONT := 0
 export WS_OP_TEXT := 1
 export WS_OP_BINARY := 2
 export WS_OP_CLOSE := 8
 export WS_OP_PING := 9
 export WS_OP_PONG := 10
-export WS_MAX_CONTROL UInt := 125
+WS_MAX_CONTROL UInt := 125
 export WS_CLOSE_NORMAL := 1000
 export WS_CLOSE_GOING_AWAY := 1001
-export WS_CLOSE_PROTOCOL_ERROR := 1002
-export WS_CLOSE_NO_STATUS := 1005
+WS_CLOSE_PROTOCOL_ERROR := 1002
+WS_CLOSE_NO_STATUS := 1005
 export WS_CLOSE_ABNORMAL := 1006
 export WS_CLOSE_INVALID_PAYLOAD := 1007
 export WS_CLOSE_MESSAGE_TOO_BIG := 1009
@@ -39,11 +39,11 @@ CLOSE_NAMES List[String] := [
 	" (internal server error)", " (TLS handshake error)"
 ]
 
-export fn is_control_opcode(opcode Int) Bool {
+fn is_control_opcode(opcode Int) Bool {
 	return opcode == WS_OP_CLOSE or opcode == WS_OP_PING or opcode == WS_OP_PONG
 }
 
-export fn valid_received_close_code(code Int) Bool {
+fn valid_received_close_code(code Int) Bool {
 	if code >= 3000 and code <= 4999 { return true }
 	return RECEIVABLE_CLOSE_CODES.contains(code)
 }
@@ -183,7 +183,7 @@ export enum WsEvent {
 	Close(code Int, data Bytes)
 }
 
-export enum DecodeFault {
+enum DecodeFault {
 	Protocol
 	Limit
 	InvalidPayload
@@ -198,7 +198,7 @@ export type WsDecError {
 }
 
 // One step of decoding: wait for more bytes, hand up an event, or fail.
-export enum WsPoll {
+enum WsPoll {
 	Wait
 	Event(event WsEvent)
 	Fault(fault WsDecError)

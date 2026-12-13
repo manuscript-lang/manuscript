@@ -37,7 +37,7 @@ export fn skip_white_space(var p &Parser) Void {
 }
 
 // Raw-text element names indexed by their `RAW_*` id (id 0 is `RAW_NONE`).
-export RAW_NAMES := [
+RAW_NAMES := [
 	"", "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style",
 	"textarea", "title", "xmp"
 ]
@@ -56,7 +56,7 @@ export fn set_raw_tag(var p &Parser, tag Int) Void {
 	p.raw_name = RAW_NAMES[idx].to_bytes()
 }
 
-export fn read_raw_end_tag(var p &Parser) Bool {
+fn read_raw_end_tag(var p &Parser) Bool {
 	length := p.raw_name.length()
 
 	for i in 0..length {

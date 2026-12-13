@@ -257,7 +257,7 @@ fn dn_text(entries &List[MsDnEntry]) String {
 }
 
 // The identity and validity (seconds since the epoch) of a DER certificate.
-export type CertParts {
+type CertParts {
 	subject, issuer String
 	dns_names List[String]
 	not_before, not_after Int

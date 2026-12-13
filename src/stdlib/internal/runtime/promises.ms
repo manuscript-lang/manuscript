@@ -93,7 +93,7 @@ export fn msrt_io_write_stdout(text &String) Void {
 // While held, bounds every wait of the running task: none lasts past `timeout_ns` in
 // all, and one that reaches it reports a timeout to its caller. A bound already in
 // force stays when it ends sooner. Dropping it puts the earlier bound back.
-export type TaskReadLimit {
+type TaskReadLimit {
 	previous Int
 }
 
@@ -108,7 +108,7 @@ export fn task_read_limit(timeout_ns Int) TaskReadLimit {
 // While held, the running task reads a stream to its end, so a regular file may be read
 // in one piece; otherwise a file comes in chunks. Dropping it puts the earlier setting
 // back.
-export type TaskReadsWhole {
+type TaskReadsWhole {
 	previous Int
 }
 

@@ -11,7 +11,7 @@ import (
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
-export CANON_UPPER List[UInt8] := [
+CANON_UPPER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 33, 0, 35, 36, 37, 38, 39, 0, 0, 42, 43, 0, 45, 46, 0, 48, 49, 50,
 	51, 52, 53, 54, 55, 56, 57, 0, 0, 0, 0, 0, 0, 0, 65, 66, 67, 68, 69, 70, 71, 72, 73,
@@ -235,8 +235,8 @@ export fn parse_status_code(line &Bytes, from UInt) Int? {
 	return value
 }
 
-export URL_FULL := 0
-export URL_SCHEME := 1
+URL_FULL := 0
+URL_SCHEME := 1
 export URL_HOST := 2
 export URL_PORT := 3
 export URL_PATH := 4
