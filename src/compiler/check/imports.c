@@ -393,9 +393,40 @@ bool ms_check_import_fix(const MsModule *tree, uint32_t index, MsSpan source, co
 
 typedef struct ImportView { MsCheckProgram *program; uint32_t module; const MsImport *import; MsSpan name, path; } ImportView;
 
+static MsSpan std_basename(MsSpan path) {
+  for (size_t i = path.len; i > 0; i--) {
+    if (path.ptr[i - 1] == '/') return ms_span_of(path.ptr + i, path.len - i);
+  }
+  return path;
+}
+
 static MsString unknown_module_message(const ImportView *view) {
   MsStrBuild text = ms_strbuild_new();
   ms_check_appendf(view->program, &text, "unknown standard module %S", view->path);
+  MsStrBuild mp = ms_strbuild_new();
+  if (!view->import->is_namespace && ms_is_prelude_type(view->name)) {
+    ms_check_appendf(view->program, &text, "; %S is in the prelude and needs no import", view->name);
+  } else if (!view->import->is_namespace && ms_std_exporter(view->program, view->name, false, &mp)) {
+    ms_check_appendf(view->program, &text, "; %S is exported by \"%S\"", view->name, ms_strbuild_span(&mp));
+  } else {
+    size_t count = 0; const MsStdSource *sources = ms_std_sources(&count);
+    const MsSpan want_base = std_basename(view->path);
+    MsSpan base_hit = {0}; MsSpanList mods = {0}; MsArena scratch = ms_arena_new();
+    for (size_t i = 0; i < count; i++) {
+      if (ms_span_starts_with_text(sources[i].name, "internal/")) continue;
+      MsStrBuild full = ms_strbuild_new(); ms_std_path(&full, sources[i].name);
+      const MsSpan sp = ms_arena_copy(&scratch, ms_strbuild_span(&full));
+      ms_strbuild_free(&full);
+      ms_span_list_push(&mods, sp);
+      if (base_hit.len == 0 && ms_span_equal(std_basename(sp), want_base)) base_hit = sp;
+    }
+    MsSpan near = {0};
+    if (base_hit.len != 0) ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", base_hit);
+    else if (ms_suggest_closest(view->path, &mods, &near)) ms_check_appendf(view->program, &text, "; did you mean \"%S\"?", near);
+    else ms_strbuild_append_text(&text, "; run 'ms search' to list standard modules");
+    ms_span_list_free(&mods); ms_arena_free(&scratch);
+  }
+  ms_strbuild_free(&mp);
   return ms_strbuild_finish(&text);
 }
 
@@ -409,11 +440,16 @@ static MsString export_message(const ImportView *view, uint32_t target) {
     if (sym->exported) ms_span_list_push(&exports, ms_check_span(view->program, sym->name));
     else if (sym->name == view->import->name) private_name = true;
   }
-  MsSpan written = {0};
+  MsSpan written = {0}; MsStrBuild mp = ms_strbuild_new();
   if (private_name && !ms_check_std_path(view->path, &written))
     ms_check_appendf(view->program, &text, "; declared in %S but not exported", view->path);
-  else (void)ms_suggest_did_you_mean(&text, view->name, &exports);
-  ms_span_list_free(&exports);
+  else if (!ms_suggest_did_you_mean(&text, view->name, &exports)) {
+    if (ms_is_prelude_type(view->name))
+      ms_check_appendf(view->program, &text, "; %S is in the prelude and needs no import", view->name);
+    else if (ms_std_exporter(view->program, view->name, false, &mp) && !ms_span_equal(ms_strbuild_span(&mp), view->path))
+      ms_check_appendf(view->program, &text, "; %S is exported by \"%S\"", view->name, ms_strbuild_span(&mp));
+  }
+  ms_strbuild_free(&mp); ms_span_list_free(&exports);
   return ms_strbuild_finish(&text);
 }
 

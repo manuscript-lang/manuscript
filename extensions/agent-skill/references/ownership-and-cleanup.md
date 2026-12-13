@@ -1,13 +1,13 @@
 # Ownership and cleanup
 
-Strings, collections and records have one owner; enums follow their payload. Int/Float/Bool and scalar-only enums copy. **Borrow by default, `move` is the only slot that owns, `.clone()` is the only copy.** Nothing copies behind your back, and a borrow can never outlive or change its owner.
+Strings, collections and records have one owner; enums follow their payload. Int/Float/Bool and scalar-only enums copy. **Parameters take ownership by default (`p T`), `&T` borrows, `var p &T` changes in place, and `.clone()` is the only copy.** Nothing copies behind your back, and a borrow can never outlive or change its owner.
 
-- **Reading borrows.** A plain parameter, `x := y`, a loop variable, a match payload and `xs[i]` read in place. The owner stays yours but cannot change while a borrow is in use.
+- **Reading borrows.** A `&T` parameter, `x := y`, a loop variable, a match payload and `xs[i]` read in place. The owner stays yours but cannot change while a borrow is in use.
 - **Changing is declared.** `var p &T` in a signature lets the body change the argument; `var y = x.part` borrows exclusively, so changes reach `x`. Call sites write neither: `add(names, user)`.
-- **Keeping is declared.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter says `move p T`. The caller's name is dead after the call; the argument moves at its last use; reorder so the move is last.
-- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the argument the result keeps using, `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or build a new value. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key String) &Item?`.
-- **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece) cannot go into a `move` parameter or an owned slot: read it in place, or ask the caller to `move` the owner.
-- **Function-typed parameters take no `move`, `hold` or `&`.** The compiler decides from what the callee does with the function.
+- **Keeping is by value.** Storing a value (a field, a collection, a return that is not a part of an argument) takes it, so the parameter is written plainly as `p T`. The caller's name is dead after the call; the argument moves at its last use; reorder so the move is last.
+- **Results that are part of an argument say so.** `fn hold User.name() &String` returns a borrow of the receiver; `hold` marks the borrowed argument the result keeps using (`hold xs &List[T]`), `&` marks the result (no space after `&`). A result without `&` is a new value. A body that returns a part of any argument without `hold` and `&` is an error: write them, or build a new value. `nullable` and `Result` carry borrowed payloads the same way: `fn hold Box.find(key &String) &Item?`.
+- **An owned value may go where a borrow is expected, never the reverse.** A borrow (a loop variable, an element, a `split` piece, a `&T` parameter) cannot go into a by-value parameter or an owned slot: read it in place, or take the parameter by value (`p T`).
+- **Function-typed parameters take no `hold` or `&`.** Write `move` before a function-typed parameter only when the callee stores or returns the callback.
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript

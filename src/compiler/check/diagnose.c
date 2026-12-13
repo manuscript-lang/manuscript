@@ -361,7 +361,17 @@ void body_report_unknown_member(Body *body, const MsExpr *member, MsTy receiver)
   MsStrBuild text = ms_strbuild_new(); ms_check_appendf(body->program, &text, "unknown or ambiguous member %S on %T", name, receiver);
   MsSpanList names = {0}; member_names(body, receiver, &names);
   if (unmet) ms_strbuild_append(&text, ms_strbuild_span(&unmet_msg));
-  else (void)ms_suggest_did_you_mean(&text, name, &names);
+  else if (ms_ty_is(t, receiver, MS_BUILTIN_Nullable)) {
+    ms_strbuild_append_text(&text, "; a nullable has no methods of its own: test 'x != null', default with 'x or default', or unwrap with '?'");
+  } else if (!ms_suggest_did_you_mean(&text, name, &names) && names.len != 0) {
+    if (names.len <= 8) {
+      ms_strbuild_append_text(&text, "; members: ");
+      ms_suggest_list(&text, &names, 8);
+    } else {
+      const MsSpan type_name = ms_check_span(body->program, ms_ty_row(t, receiver)->name);
+      if (type_name.len != 0) ms_check_appendf(body->program, &text, "; run 'ms search %S' to see its members", type_name);
+    }
+  }
   ms_span_list_free(&names); ms_strbuild_free(&unmet_msg);
   const bool wait = ms_ty_is(t, receiver, MS_BUILTIN_Result) && ms_span_is_text(name, "wait");
   ms_check_report(body->program, body->module, member->pos, MS_CODE(2001, 3), ms_strbuild_finish(&text));
@@ -447,7 +457,20 @@ void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_
   const MsPos end = ms_pos_advance(pos, text.len);
   if (edit != NULL) ms_check_attach_fix(p, pos, end, ms_string_from_span(ms_span_of_text(edit)));
   else if (has_fix) ms_check_attach_fix(p, pos, end, ms_strbuild_finish(&fix_buf));
-  else if (imp) ms_check_attach_fix(p, (MsPos){0, 1, 1}, (MsPos){0, 1, 1}, ms_strbuild_finish(&fix_buf));
+  else if (imp) {
+    const MsSpan src = p->modules.ptr[body->module].source;
+    size_t off = 0; uint32_t line = 1;
+    while (off + 1 < src.len && src.ptr[off] == '/' && src.ptr[off + 1] == '/') {
+      while (off < src.len && src.ptr[off] != '\n') off++;
+      off += off < src.len ? 1 : 0; line++;
+    }
+    MsPos at = (MsPos){0, 1, 1};
+    if (line > 1 && off < src.len && src.ptr[off] == '\n') {
+      while (off < src.len && src.ptr[off] == '\n') { off++; line++; }
+      at = (MsPos){.offset = (uint32_t)off, .line = line, .column = 1};
+    }
+    ms_check_attach_fix(p, at, at, ms_strbuild_finish(&fix_buf));
+  }
   ms_strbuild_free(&htext); ms_strbuild_free(&fix_buf); ms_strbuild_free(&mod_path);
 }
 

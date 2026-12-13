@@ -122,12 +122,16 @@ static void type_text(const Guide *g, MsStrBuild *out, const MsTypeRef *t) {
     ms_strbuild_append_text(out, "Void");
     return;
   }
+  if (t->is_ref) {
+    ms_strbuild_append_byte(out, '&');
+  }
   if (t->kind == MS_TYPE_FN) {
     ms_strbuild_append_text(out, "fn(");
     for (uint32_t i = 0; i < t->params.len; i++) {
       const MsParam *p = t->params.ptr[i];
       ms_strbuild_append_text(out, i > 0 ? ", " : "");
       ms_strbuild_append_text(out, p->moving && p->ty != NULL && p->ty->kind == MS_TYPE_FN ? "move " : "");
+      ms_strbuild_append_text(out, p->holding ? "hold " : "");
       ms_strbuild_append_text(out, p->is_mutable ? "var " : "");
       ms_strbuild_append_text(out, p->borrowing ? "&" : "");
       if (p->ty != NULL) {
@@ -263,6 +267,7 @@ static void parameters(Guide *g, StdFile *file, MsStrBuild *out, const MsParams 
     const MsParam *p = params->ptr[i];
     ms_strbuild_append_text(out, i > 0 ? ", " : "");
     ms_strbuild_append_text(out, p->moving && p->ty != NULL && p->ty->kind == MS_TYPE_FN ? "move " : "");
+    ms_strbuild_append_text(out, p->holding ? "hold " : "");
     ms_strbuild_append_text(out, p->is_mutable ? "var " : "");
     ms_strbuild_append(out, name_text(g, p->name));
     ms_strbuild_append_byte(out, ' ');
@@ -284,10 +289,10 @@ static MsSpan keep(Guide *g, MsStrBuild *out) {
   return text;
 }
 
-/* `fn name[T](params) Result`, with `var fn` or `move fn` for a method that changes or consumes its receiver. */
+/* `fn name[T](params) Result`, with `var fn`, `move fn`, or `hold fn` for a method's receiver mode. */
 static void fn_declaration(Guide *g, StdFile *file, MsStrBuild *out, MsSpan name, const MsFunc *f, bool mutating,
-                           bool consuming) {
-  ms_strbuild_append_text(out, mutating ? "var fn " : consuming ? "move fn " : "fn ");
+                           bool consuming, bool holding) {
+  ms_strbuild_append_text(out, mutating ? "var fn " : consuming ? "move fn " : holding ? "hold fn " : "fn ");
   ms_strbuild_append(out, name);
   type_parameters(g, out, &f->type_params);
   parameters(g, file, out, &f->params);
@@ -295,11 +300,11 @@ static void fn_declaration(Guide *g, StdFile *file, MsStrBuild *out, MsSpan name
   type_text(g, out, f->result);
 }
 
-/* `fn var Receiver.name(...)` when it changes `self`. */
+/* `fn var Receiver.name(...)` when it changes `self`, `fn move` when it consumes, `fn hold` when it borrows. */
 static void receiver_declaration(Guide *g, StdFile *file, MsStrBuild *out, MsSpan receiver, MsSpan name, const MsFunc *f,
-                                 bool mutating, bool consuming) {
+                                 bool mutating, bool consuming, bool holding) {
   ms_strbuild_append_text(out, "fn ");
-  ms_strbuild_append_text(out, mutating ? "var " : consuming ? "move " : "");
+  ms_strbuild_append_text(out, mutating ? "var " : consuming ? "move " : holding ? "hold " : "");
   ms_strbuild_append(out, receiver);
   ms_strbuild_append_byte(out, '.');
   ms_strbuild_append(out, name);
@@ -498,7 +503,8 @@ static void add_member(Guide *g, MsApiMembers *members, MsApiMember member) {
 static void method_member(Guide *g, Symbol *symbol, MsApiMembers *members, const MsMethod *method, StdFile *file,
                           bool interface) {
   MsStrBuild sig = ms_strbuild_new();
-  fn_declaration(g, file, &sig, name_text(g, method->func.name), &method->func, method->mutating, method->consuming);
+  fn_declaration(g, file, &sig, name_text(g, method->func.name), &method->func, method->mutating, method->consuming,
+                 method->holding);
   if (!interface) {
     ms_strbuild_append_text(&sig, " { ... }");
   }
@@ -573,7 +579,7 @@ static void implementation_members(Guide *g, Symbol *symbol, MsApiMembers *membe
     MsStrBuild sig = ms_strbuild_new();
     ms_strbuild_append(&sig, context);
     fn_declaration(g, file, &sig, name_text(g, m->method->func.name), &m->method->func, m->method->mutating,
-                   m->method->consuming);
+                   m->method->consuming, m->method->holding);
     const MsSpan signature = ms_arena_copy(g->arena, trim_span(ms_strbuild_span(&sig)));
     ms_strbuild_free(&sig);
     add_member(g, members, (MsApiMember){.name = name_text(g, m->method->func.name), .kind = ms_span_of_text("operation"),
@@ -613,7 +619,7 @@ static MsSpan declaration_text(Guide *g, Symbol *s, StdFile *file, bool opaque) 
     return keep(g, &b);
   }
   if (decl->kind == MS_D_FN) {
-    fn_declaration(g, file, &b, s->name, &decl->u.fn, false, false);
+    fn_declaration(g, file, &b, s->name, &decl->u.fn, false, false, false);
     ms_strbuild_append_text(&b, " { ... }\n");
     return keep(g, &b);
   }
@@ -684,7 +690,7 @@ static MsSpan declaration_text(Guide *g, Symbol *s, StdFile *file, bool opaque) 
     for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
       const MsMethod *m = decl->u.iface.methods.ptr[i];
       MsStrBuild header = ms_strbuild_new();
-      fn_declaration(g, file, &header, name_text(g, m->func.name), &m->func, m->mutating, m->consuming);
+      fn_declaration(g, file, &header, name_text(g, m->func.name), &m->func, m->mutating, m->consuming, m->holding);
       ms_strbuild_append_text(&b, "    ");
       ms_strbuild_append(&b, trim_span(ms_strbuild_span(&header)));
       ms_strbuild_append_byte(&b, '\n');
@@ -694,7 +700,8 @@ static MsSpan declaration_text(Guide *g, Symbol *s, StdFile *file, bool opaque) 
   } else {
     for (size_t i = 0; i < s->folded.len; i++) {
       const MsMethod *m = s->folded.ptr[i].method;
-      receiver_declaration(g, file, &b, receiver_text, name_text(g, m->func.name), &m->func, m->mutating, m->consuming);
+      receiver_declaration(g, file, &b, receiver_text, name_text(g, m->func.name), &m->func, m->mutating, m->consuming,
+                           m->holding);
       ms_strbuild_append_text(&b, " { ... }\n");
     }
   }

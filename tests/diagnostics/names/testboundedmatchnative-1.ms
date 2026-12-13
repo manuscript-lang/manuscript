@@ -44,7 +44,8 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS2001 24:15 unknown type Shape
+// expect-error: MS2001 24:15 unknown type Shape; did you mean 'Shared'?
+// expect-fix: 24:15-24:20 "Shared"
 // expect-error: MS2001 24:36 unknown binding area
 // expect-error: MS2001 27:16 unknown binding Shape
 // expect-error: MS2001 27:33 unknown binding Shape

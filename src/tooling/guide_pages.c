@@ -539,6 +539,10 @@ static int64_t score_word(MsArena *arena, MsSpan token, MsSpan word, int64_t wei
   if (ms_span_equal(token, word)) {
     return weight;
   }
+  if (weight < 50) {
+    /* Prose matches: exact word for 3-letter tokens, exact or prefix for 4+. */
+    return token.len >= 4 && ms_span_starts_with(word, token) ? weight * 7 / 10 : 0;
+  }
   if (ms_span_starts_with(word, token) && token.len >= 2) {
     return weight * 7 / 10;
   }
@@ -546,10 +550,7 @@ static int64_t score_word(MsArena *arena, MsSpan token, MsSpan word, int64_t wei
   if (token.len >= 3 && ms_span_find(word, token, &at)) {
     return weight / 2;
   }
-  if (weight < 50) {
-    return 0; /* prose matches must be exact words or prefixes */
-  }
-  if (token.len >= 3 && word.len > 0 && token.ptr[0] == word.ptr[0] && ms_text_is_subsequence(token, word)) {
+  if (token.len >= 4 && word.len > 0 && token.ptr[0] == word.ptr[0] && ms_text_is_subsequence(token, word)) {
     return weight * 3 / 10;
   }
   if (token.len >= 5 && ms_text_edit_distance(arena, token, word, 2) <= (token.len >= 7 ? 2u : 1u)) {
@@ -568,9 +569,9 @@ static int64_t score_words(MsArena *arena, MsSpan token, const Entry *e) {
     const int64_t s = score_word(arena, token, e->module_words.ptr[i], 60);
     best = s > best ? s : best;
   }
-  if (token.len >= 4) {
+  if (token.len >= 3) {
     for (size_t i = 0; i < e->doc_words.len; i++) {
-      const int64_t s = score_word(arena, token, e->doc_words.ptr[i], 12);
+      const int64_t s = score_word(arena, token, e->doc_words.ptr[i], 20);
       best = s > best ? s : best;
     }
   }
@@ -581,11 +582,23 @@ static int64_t score_token(MsArena *arena, MsSpan token, const Entry *e) {
   static const struct {
     const char *word;
     const char *alias[2];
-  } SYNONYMS[] = {{"sort", {"sorted", NULL}},   {"order", {"sorted", NULL}},   {"uppercase", {"upper", NULL}},
-                  {"lowercase", {"lower", NULL}}, {"size", {"length", "count"}}, {"len", {"length", NULL}},
-                  {"delete", {"remove", NULL}},   {"push", {"append", NULL}},    {"print", {"write", "stdout"}},
-                  {"stdin", {"read_line", NULL}}, {"concat", {"join", "concat"}}, {"split", {"split", "lines"}},
-                  {"env", {"environment", NULL}}, {"random", {"random", NULL}}};
+  } SYNONYMS[] = {{"sort", {"sorted", NULL}},        {"order", {"sorted", NULL}},        {"uppercase", {"upper", NULL}},
+                  {"lowercase", {"lower", NULL}},    {"size", {"length", "count"}},      {"len", {"length", NULL}},
+                  {"delete", {"remove", NULL}},      {"push", {"append", NULL}},         {"print", {"write", "stdout"}},
+                  {"stdin", {"read_line", NULL}},    {"concat", {"join", "concat"}},     {"split", {"split", "lines"}},
+                  {"env", {"environment", NULL}},    {"environment", {"env", NULL}},     {"getenv", {"environment", "env"}},
+                  {"random", {"random", NULL}},      {"assert", {"expect", NULL}},       {"dict", {"map", NULL}},
+                  {"hashmap", {"map", NULL}},        {"vec", {"list", NULL}},            {"array", {"list", NULL}},
+                  {"substr", {"slice", NULL}},       {"substring", {"slice", NULL}},     {"mkdir", {"directory", NULL}},
+                  {"dir", {"directory", NULL}},      {"folder", {"directory", NULL}},    {"regexp", {"regex", NULL}},
+                  {"parse", {"decode", NULL}},       {"parser", {"decode", "parse"}},    {"decode", {"parse", NULL}},
+                  {"read", {"decode", "load"}},      {"load", {"decode", "read"}},       {"write", {"encode", NULL}},
+                  {"save", {"encode", "write"}},     {"serialize", {"encode", NULL}},    {"deserialize", {"decode", "parse"}},
+                  {"current", {"now", NULL}},        {"channel", {"pipe", NULL}},        {"spawn", {"promise", NULL}},
+                  {"async", {"promise", NULL}},      {"mutex", {"shared", NULL}},        {"arc", {"shared", NULL}},
+                  {"tempdir", {"temporary", NULL}},  {"tmp", {"temporary", NULL}},       {"jpg", {"jpeg", NULL}},
+                  {"request", {"fetch", NULL}},      {"download", {"fetch", NULL}},      {"subprocess", {"process", "command"}},
+                  {"exec", {"process", "run"}},      {"hash", {"digest", "checksum"}}};
   int64_t best = score_words(arena, token, e);
   for (size_t i = 0; i < sizeof SYNONYMS / sizeof SYNONYMS[0]; i++) {
     if (!ms_span_is_text(token, SYNONYMS[i].word)) {
@@ -597,6 +610,18 @@ static int64_t score_token(MsArena *arena, MsSpan token, const Entry *e) {
     }
   }
   return best;
+}
+
+static bool wants_c_ffi(const MsSpans *tokens) {
+  static const char *const C_TERMS[] = {"c", "ffi", "win32", "ptr", "dl", "library", "symbol", "extern", "errno"};
+  for (size_t i = 0; i < tokens->len; i++) {
+    for (size_t k = 0; k < sizeof C_TERMS / sizeof C_TERMS[0]; k++) {
+      if (ms_span_is_text(tokens->ptr[i], C_TERMS[k])) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /* Rewards names whose own words the query spells out and penalizes names with extra words it never mentioned. */
@@ -639,7 +664,8 @@ MsGuideMatches ms_guide_search(MsArena *arena, const MsGuide *guide, MsSpan quer
   }
   limit = limit == 0 ? 5 : limit;
   const Entries index = standard_index(arena, guide);
-  size_t best = 0;
+  const bool allow_c = wants_c_ffi(&tokens);
+  size_t best_strong = 0;
   for (size_t k = 0; k < index.len; k++) {
     const Entry *e = &index.ptr[k];
     int64_t total = 0;
@@ -654,14 +680,16 @@ MsGuideMatches ms_guide_search(MsArena *arena, const MsGuide *guide, MsSpan quer
       }
     }
     /* A partial match must hinge on a name or module word, never on prose alone. */
-    if (matched == 0 || matched < best || (matched < tokens.len && strong == 0)) {
+    if (matched == 0 || strong < best_strong || (matched < tokens.len && strong == 0)) {
       continue;
     }
-    if (matched > best) {
-      best = matched;
+    if (strong > best_strong) {
+      best_strong = strong;
       matches.len = 0;
     }
-    total = total * 10 + name_coverage(&tokens, e) - (int64_t)(e->name.len < 9 ? e->name.len : 9);
+    const bool is_c = ms_span_is_text(e->module, "@std/c.ms") || ms_span_starts_with_text(e->module, "@std/c/");
+    total = total * 10 + (int64_t)matched * 200 + name_coverage(&tokens, e) -
+            (int64_t)(e->name.len < 9 ? e->name.len : 9) - (!allow_c && is_c ? 300 : 0);
     MsGuideMatch m = {.module = e->module, .name = e->name, .kind = e->kind, .signature = e->signature,
                       .doc = first_line(arena, e->doc, 120), .path = std_path(arena, e->module, e->name), .score = total};
     if (e->effects != NULL) {

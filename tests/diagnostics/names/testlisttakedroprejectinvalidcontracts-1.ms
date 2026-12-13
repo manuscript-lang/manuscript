@@ -5,4 +5,4 @@ fn wrong() List[Int] {
 	copy := [1].METHOD
 	return copy(length: 1)
 }
-// expect-error: MS2001 5:17 unknown or ambiguous member METHOD on List[Int]
+// expect-error: MS2001 5:17 unknown or ambiguous member METHOD on List[Int]; run 'ms search List' to see its members

@@ -15,7 +15,7 @@ fn nested(state &Queue[Int]) Void {
 		return value
 	}
 }
-// expect-error: MS2002 3:8-3:13 unknown standard module @std/queues.ms
+// expect-error: MS2002 3:8-3:13 unknown standard module @std/queues.ms; Queue is exported by "@std/collections/queue.ms"
 // expect-error: MS2001 5:16 unknown type Queue; import Queue from "@std/collections/queue.ms"
 // expect-fix: 1:1-1:1 "import Queue from \"@std/collections/queue.ms\"\n"
 // expect-error: MS2001 9:17 unknown type Queue; import Queue from "@std/collections/queue.ms"

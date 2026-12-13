@@ -9,5 +9,5 @@ fn deep(value &Int!) Int {
 export fn main() Int {
 	return deep(error(TextError("expected failure")))
 }
-// expect-error: MS2002 3:8-3:17 unknown standard module @std/errors.ms
+// expect-error: MS2002 3:8-3:17 unknown standard module @std/errors.ms; run 'ms search' to list standard modules
 // expect-error: MS2001 10:23 unknown binding TextError

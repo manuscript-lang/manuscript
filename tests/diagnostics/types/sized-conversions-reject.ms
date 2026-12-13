@@ -13,4 +13,4 @@ fn main() Void {
 // expect-error: MS3001 7:17 expected Int8, found Int8? (in the initializer of 'c')
 // expect-error: MS3001 8:29 expected Int16, found Int8? (in the initializer of 'd')
 // expect-error: MS3001 9:20 expected Float32, found Float (in the initializer of 'e')
-// expect-error: MS2001 10:25 unknown or ambiguous member to_int8 on Float32
+// expect-error: MS2001 10:25 unknown or ambiguous member to_int8 on Float32; run 'ms search Float32' to see its members

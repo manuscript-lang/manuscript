@@ -450,7 +450,7 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   if (!ms_ty_is_invalid(t, recv) && !body->quiet) {
     body_reportf(body, expr->pos, MS_CHECK_TYPE, "%s", ms_ty_is(t, recv, MS_BUILTIN_String)
                      ? "indexing a String by integer is not supported; use for c in s.chars(), s.scalar_at(offset, default) at a byte offset, or s.slice(start, end)"
-                     : "indexing requires List[T], Map[K, V], Bytes, CMemory[T], or an Indexed[K, V] type; implement 'hold fn at(key K) &V' or use the receiver's lookup method");
+                     : "indexing requires List[T], Map[K, V], Bytes, CMemory[T], or an Indexed[K, V] type; implement 'fn hold Type.at(key K) &V' or use the receiver's lookup method");
   }
   return MS_TY_NONE;
 }

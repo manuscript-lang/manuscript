@@ -95,20 +95,45 @@ static MsPos import_point(MsSpan source) {
   return (MsPos){.offset = (uint32_t)offset, .line = line, .column = 1};
 }
 
+static void collect_type_candidates(const Resolver *resolver, MsSpanList *out) {
+  static const char *const BUILTINS[] = {
+      "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64",
+      "Float", "Float32", "Float64", "Bool", "String", "Void", "List", "Map", "Set", "Bytes",
+      "Error", "Shared", "Promise", "Ptr", "ConstPtr", "Equal", "Comparable", "Hashable",
+      "Clonable", "Stringable", "Closeable", "Data"};
+  MsCheckProgram *program = resolver->program;
+  for (size_t i = 0; i < MS_COUNT_OF(BUILTINS); i++) ms_span_list_push(out, ms_span_of_text(BUILTINS[i]));
+  const MsScope *scopes[2] = {&program->modules.ptr[resolver->module].scope, &program->modules.ptr[resolver->module].imports};
+  for (size_t s = 0; s < 2; s++) {
+    size_t cur = 0; MsName k = 0; MsSymbolId *id = NULL;
+    while (ms_scope_next(scopes[s], &cur, &k, &id))
+      if (*id != 0 && program->symbols.ptr[*id].kind != MS_SYMBOL_FN) ms_span_list_push(out, ms_check_span(program, k));
+  }
+}
+
 static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
   MsCheckProgram *program = resolver->program;
   if (ms_check_imported_from_missing(program, resolver->module, type->name)) return;
   MsStrBuild text = ms_strbuild_new(), stmt = ms_strbuild_new(), mp = ms_strbuild_new();
   const MsSpan name = ms_check_span(program, type->name);
   ms_check_appendf(program, &text, "unknown type %S", name);
+  MsSpan near = {0}; bool has_near = false;
   if (ms_std_exporter(program, name, true, &mp)) {
     ms_check_appendf(program, &text, "; import %S from \"%S\"", name, ms_strbuild_span(&mp));
     ms_check_appendf(program, &stmt, "import %S from \"%S\"\n", name, ms_strbuild_span(&mp));
+  } else {
+    MsSpanList cands = {0}; collect_type_candidates(resolver, &cands);
+    has_near = ms_suggest_closest(name, &cands, &near);
+    if (has_near) ms_check_appendf(program, &text, "; did you mean '%S'?", near);
+    ms_span_list_free(&cands);
   }
   ms_strbuild_free(&mp);
   ms_check_report(program, resolver->module, type->pos, MS_CODE(2001, 2), ms_strbuild_finish(&text));
   if (ms_strbuild_length(&stmt) != 0) { const MsPos start = import_point(program->modules.ptr[resolver->module].source); ms_check_attach_fix(program, start, start, ms_strbuild_finish(&stmt)); }
-  else ms_strbuild_free(&stmt);
+  else {
+    ms_strbuild_free(&stmt);
+    if (has_near) ms_check_attach_fix(program, type->pos, ms_pos_advance(type->pos, name.len), ms_string_from_span(near));
+  }
 }
 
 MsTy resolver_apply(MsCheckProgram *program, MsTy base, const MsTy *args, size_t count) {

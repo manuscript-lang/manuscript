@@ -24,4 +24,4 @@ fn main() Void {
 	next := counter()
 	print(next())
 }
-// expect-error: MS3000 18:12 this closure outlives the statement but captures `view`, which looks at a value another binding owns; keep the closure local so it borrows, or take the value by `move` into the closure
+// expect-error: MS3000 18:12 this closure outlives the statement but captures `view`, which looks at a value another binding owns; keep the closure local so it borrows, or capture an owned value

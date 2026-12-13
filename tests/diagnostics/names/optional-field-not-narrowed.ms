@@ -14,4 +14,4 @@ fn city_of(p &Person) String {
 	}
 	return "unknown"
 }
-// expect-error: MS2001 13:26 unknown or ambiguous member city on Address?
+// expect-error: MS2001 13:26 unknown or ambiguous member city on Address?; a nullable has no methods of its own: test 'x != null', default with 'x or default', or unwrap with '?'

@@ -4,4 +4,4 @@
 fn main() Void {
 	a := "x".toUpperCase()
 }
-// expect-error: MS2001 5:14 unknown or ambiguous member toUpperCase on String
+// expect-error: MS2001 5:14 unknown or ambiguous member toUpperCase on String; run 'ms search String' to see its members

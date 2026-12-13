@@ -7,7 +7,8 @@ export fn main() Int {
 	good := area(shapes.get(0))
 	return unknown(Shape.Square(9223372036854775807))
 }
-// expect-error: MS2001 3:15 unknown type Shape
+// expect-error: MS2001 3:15 unknown type Shape; did you mean 'Shared'?
+// expect-fix: 3:15-3:20 "Shared"
 // expect-error: MS2001 3:36 unknown binding area
 // expect-error: MS2001 6:16 unknown binding Shape
 // expect-error: MS2001 7:13 unknown binding area

@@ -205,7 +205,7 @@ static void stmt_assign(Body *body, const MsStmt *stmt) {
           if (ok && target == MS_TY_NONE) target = ms_ty_params(t, found.ptr[0].ty)[1].ty;
         }
         ms_method_match_list_free(&found);
-        if (!ok && !body->quiet) body_reportf(body, stmt->u.assign.target->pos, MS_CHECK_TYPE, "cannot assign by index on %T; implement IndexedSet with 'var fn set(key K, value V) Void'", ctr_ty);
+        if (!ok && !body->quiet) body_reportf(body, stmt->u.assign.target->pos, MS_CHECK_TYPE, "cannot assign by index on %T; implement IndexedSet with 'fn var Type.set(key K, value V) Void'", ctr_ty);
       }
     }
   } else {
@@ -235,7 +235,7 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
   const size_t mark = body_scope_mark(body);
   if (stmt->u.branch.binding != NULL) {
     const MsTyTable *t = &body->program->types; const MsTy opt = ms_ty_unwrap_nullable(t, cond), payload = opt != MS_TY_NONE ? opt : ms_ty_unwrap_result(t, cond);
-    if (!ms_ty_has_invalid(t, cond) && payload == MS_TY_NONE && !body->quiet) body_reportf(body, stmt->u.branch.cond->pos, MS_CHECK_TYPE, "an if binding requires a nullable or Result, found %T; use 'if' for a Bool condition or 'match' for other alternatives", cond);
+    if (!ms_ty_has_invalid(t, cond) && payload == MS_TY_NONE && !body->quiet) body_reportf(body, stmt->u.branch.cond->pos, MS_CHECK_TYPE, "an if binding requires a Result, found %T; use 'if' for a Bool condition, '!= null' for a nullable, or 'match' for other alternatives", cond);
     if (opt != MS_TY_NONE) body_report_if_unwrap(body, stmt);
     body->depth++; bind_pattern_from(body, stmt->u.branch.binding, payload, stmt->u.branch.is_mutable, NULL); body->depth--;
   }
@@ -252,7 +252,7 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy iterable = body_expr(body, stmt->u.each.iter, MS_TY_NONE); MsTy stream_result = MS_TY_NONE;
   const MsTy element = element_type(body, iterable, &stream_result);
   if (element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) && ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
-    body_reportf(body, stmt->pos, MS_CHECK_TYPE, "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'var fn next() T?!' and 'var fn close() Void!', or Iterator with 'var fn next() T?'", iterable);
+    body_reportf(body, stmt->pos, MS_CHECK_TYPE, "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'fn var Type.next() T?!' and 'fn var Type.close() Void!', or Iterator with 'fn var Type.next() T?'", iterable);
   } else if (element != MS_TY_NONE && stream_result != MS_TY_NONE) body_check_for_stream(body, stmt->pos, stream_result);
   const size_t mark = body_scope_mark(body); body->depth++;
   const MsLocal *local = body_declare(body, stmt->u.each.name, element, MS_REF_LOCAL, false, stmt->id, stmt->pos);
