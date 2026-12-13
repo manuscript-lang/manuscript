@@ -1,3 +1,4 @@
+// conform: tags=testing,tier-core
 // conform: phase=test
 
 import (
