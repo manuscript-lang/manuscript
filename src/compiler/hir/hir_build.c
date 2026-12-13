@@ -427,7 +427,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const bool static_callee =
       call != NULL && (call->constructor || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_TYPE ||
                        call->callee.kind == MS_REF_CASE || call->callee.kind == MS_REF_NATIVE ||
-                       call->callee.kind == MS_REF_METHOD);
+                       call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION);
   const uint32_t total = nargs + (has_recv ? 1u : 0u);
   HirOperand *args = total <= 16 ? stack_args : ms_alloc(total * sizeof *args);
   uint32_t at = 0;

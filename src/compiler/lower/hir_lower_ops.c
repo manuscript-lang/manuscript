@@ -70,48 +70,88 @@ static bool hl_const_literal_supported(Lower *cx, const MsRef *ref, MirTy dst_ty
   return hl_literal_expr_supported(cx, hl_const_expr(cx, ref), dst_ty);
 }
 
-bool hl_conv_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MsNode node) {
-  if (node == 0) return true;
-  const MsConversion *c = ms_facts_conversion(facts, node);
-  if (c == NULL) return true;
-  for (size_t i = 0; i < facts->conversions.len; i++) {
-    const MsConversion *other = &facts->conversions.ptr[i];
-    if (other->node == node && other != c) return false;
-  }
+static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsConversion *c) {
   if (c->kind == MS_CONV_UINT_INDEX) return true;
   if (c->kind == MS_CONV_OPTIONAL_WRAP) {
     const MsTy payload = ms_ty_arg_count(&cx->program->types, c->to) > 0 ? ms_ty_args(&cx->program->types, c->to)[0] : MS_TY_NONE;
-    if (payload != c->from) return false;
-    return lower_type(cx, subst, c->to) != MIR_NONE && lower_type(cx, subst, c->from) != MIR_NONE;
+    const MirTy to = lower_type(cx, subst, c->to);
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy pty = payload != MS_TY_NONE ? lower_type(cx, subst, payload) : MIR_NONE;
+    return to != MIR_NONE && from != MIR_NONE && pty == from;
   }
-  if (c->kind == MS_CONV_NARROW) {
+  if (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF) {
     return lower_type(cx, subst, c->to) != MIR_NONE;
+  }
+  if (c->kind == MS_CONV_SHARED_BORROW) {
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy to = lower_type(cx, subst, c->to);
+    const MirTyData *sd = from != MIR_NONE ? mir_ty_data(cx->module, from) : NULL;
+    return to != MIR_NONE && sd != NULL && sd->kind == MK_TYPE && cx->module->type_defs.ptr[sd->id].nfields >= 1;
+  }
+  if (c->kind == MS_CONV_INTERFACE_VIEW) {
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy to = lower_type(cx, subst, c->to);
+    return from != MIR_NONE && to != MIR_NONE && lower_vtable(cx, subst, c->from, c->to) != MIR_NONE;
   }
   return false;
 }
 
+bool hl_conv_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MsNode node) {
+  if (node == 0) return true;
+  for (size_t i = 0; i < facts->conversions.len; i++) {
+    const MsConversion *c = &facts->conversions.ptr[i];
+    if (c->node == node && !hl_one_conv_supported(cx, subst, c)) return false;
+  }
+  return true;
+}
+
 MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned) {
   if (node == 0) return val;
-  const MsConversion *c = ms_facts_conversion(hl->facts, node);
-  if (c == NULL) return val;
-  if (c->kind == MS_CONV_UINT_INDEX) {
-    return mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_INT);
-  }
-  if (c->kind == MS_CONV_OPTIONAL_WRAP) {
-    const MirTy to = lower_type(hl->cx, hl->subst, c->to);
-    if (mir_b_ty(hl->b, val) == to) return val;
-    MirValue inner = val;
-    if (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, inner))) {
-      inner = mir_b_clone(hl->b, inner, mir_b_ty(hl->b, inner));
+  for (size_t i = 0; i < hl->facts->conversions.len; i++) {
+    const MsConversion *c = &hl->facts->conversions.ptr[i];
+    if (c->node != node) continue;
+    if (c->kind == MS_CONV_UINT_INDEX) {
+      val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_INT);
+    } else if (c->kind == MS_CONV_OPTIONAL_WRAP) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to) {
+        MirValue inner = val;
+        if (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, inner))) {
+          inner = mir_b_clone(hl->b, inner, mir_b_ty(hl->b, inner));
+        }
+        val = mir_b_opt_some(hl->b, inner, to);
+      }
+    } else if (c->kind == MS_CONV_NARROW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to) {
+        MirValue inner = mir_b_opt_get(hl->b, val, to);
+        if (want_owned && mir_needs_drop(hl->cx->module, to)) inner = mir_b_clone(hl->b, inner, to);
+        val = inner;
+      }
+    } else if (c->kind == MS_CONV_DEREF) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
+        val = mir_b_load(hl->b, val, to);
+        if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+      }
+    } else if (c->kind == MS_CONV_SHARED_BORROW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      const MirTyData *sd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val));
+      const MirTy cell_ty = hl->cx->module->type_defs.ptr[sd->id].fields[0].ty;
+      MirValue cell = mir_b_type_get(hl->b, val, sd->id, 0, cell_ty);
+      if (mir_ty_data(hl->cx->module, cell_ty)->is_opt) cell = mir_b_opt_get(hl->b, cell, MIR_PTR);
+      val = mir_b_load(hl->b, cell, to);
+      if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+    } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to) {
+        const uint32_t vt = lower_vtable(hl->cx, hl->subst, c->from, c->to);
+        const MirImm imm = {.tag = MI_VTABLE, .a = vt};
+        const MirOp op = (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val))) ? MOP_IfaceBorrow
+                                                                                               : MOP_IfaceNew;
+        val = mir_b_emit1(hl->b, op, val, imm, to);
+      }
     }
-    return mir_b_opt_some(hl->b, inner, to);
-  }
-  if (c->kind == MS_CONV_NARROW) {
-    const MirTy to = lower_type(hl->cx, hl->subst, c->to);
-    if (mir_b_ty(hl->b, val) == to) return val;
-    MirValue inner = mir_b_opt_get(hl->b, val, to);
-    if (want_owned && mir_needs_drop(hl->cx->module, to)) inner = mir_b_clone(hl->b, inner, to);
-    return inner;
   }
   return val;
 }
@@ -178,12 +218,14 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
            ref->kind == MS_REF_NATIVE;
   }
   case HRV_UNARY: {
+    if (!hl_conv_supported(cx, facts, subst, rv.a.ast)) return false;
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
     if (rv.op == MS_U_NEG && !hl_ty_is_float(ty) && !hl_ty_is_int_or_bool(cx->module, ty)) return false;
     if (rv.op == MS_U_NOT && ty != MIR_BOOL) return false;
     return rv.op == MS_U_NEG || rv.op == MS_U_NOT || rv.op == MS_U_BITNOT || rv.op == MS_U_PLUS;
   }
   case HRV_BINARY: {
+    if (!hl_conv_supported(cx, facts, subst, rv.a.ast) || !hl_conv_supported(cx, facts, subst, rv.b.ast)) return false;
     const MirTy lty = hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty);
     const MirTy rty = hl_place_mty(cx, subst, hfn, rv.b.place, recv_mty);
     if (rv.op == MS_B_EQ || rv.op == MS_B_NE) {
@@ -459,8 +501,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = hl_emit_number(hl, rv->expr->u.bin.left, dst_ty, true);
       break;
     }
-    MirTy ty = MIR_VOID;
-    const MirValue v = hl_load_operand(hl, rv->a, false, &ty);
+    const MirValue v = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+    const MirTy ty = mir_b_ty(hl->b, v);
     if (rv->op == MS_U_PLUS) out = v;
     else if (rv->op == MS_U_NOT) out = mir_b_emit1(hl->b, MOP_Not, v, mir_imm_none(), MIR_BOOL);
     else if (rv->op == MS_U_BITNOT) out = mir_b_emit2(hl->b, MOP_Xor, v, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(-1), ty), mir_imm_none(), ty);
@@ -469,9 +511,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     break;
   }
   case HRV_BINARY: {
-    MirTy lty = MIR_VOID, rty = MIR_VOID;
-    const MirValue lhs = hl_load_operand(hl, rv->a, false, &lty);
-    const MirValue rhs = hl_load_operand(hl, rv->b, false, &rty);
+    const MirValue lhs = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+    const MirTy lty = mir_b_ty(hl->b, lhs);
+    const MirValue rhs = hl_apply_conv(hl, rv->b.ast, hl_load_operand(hl, rv->b, false, NULL), false);
+    const MirTy rty = mir_b_ty(hl->b, rhs);
     if (rv->op == MS_B_EQ || rv->op == MS_B_NE) {
       const bool r_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && rv->expr->u.bin.right->kind == MS_E_VOID;
       const bool l_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && rv->expr->u.bin.left->kind == MS_E_VOID;

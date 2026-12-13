@@ -295,5 +295,33 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 7: interface boxing/dispatch, narrowing int convs, int->float, view_bytes, narrowed Optional ops. */
+  run_hir_lower_case(
+      "interface Measurable {\n"
+      "  fn size() Int\n"
+      "}\n"
+      "type Box {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Box.size() Int {\n"
+      "  return self.n\n"
+      "}\n"
+      "fn measure(m &Measurable) Int {\n"
+      "  return m.size()\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  b := Box(n: 7)\n"
+      "  var total = measure(b)\n"
+      "  x Int? := 5\n"
+      "  if x != null {\n"
+      "    u := x.to_uint64() or 0\n"
+      "    f := x.to_float()\n"
+      "    if f > 0.0 and u == 5 { total += x + 1 }\n"
+      "  }\n"
+      "  vb := \"abc\".view_bytes()\n"
+      "  return total + (vb.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
