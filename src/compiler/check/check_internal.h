@@ -16,7 +16,6 @@
 #include "base/strbuild.h"
 #include "base/sha256.h"
 #include "base/safe.h"
-#include "compiler/check/scope_walk.h"
 #include "base/intern.h"
 #include "compiler/check/methods.h"
 
@@ -79,7 +78,7 @@ void ms_check_flush_pending_bounds(MsCheckProgram *program);
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 void ms_check_lazy_std_free(MsCheckProgram *program);
 
-/* ---- scope_walk.c ---- */
+/* ---- body_flow.c ---- */
 void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result);
 
 /* ---- imports.c ---- */

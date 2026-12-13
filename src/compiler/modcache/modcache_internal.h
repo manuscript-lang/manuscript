@@ -10,7 +10,6 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
-#include "compiler/check/scope_walk.h"
 #include "compiler/syntax/ast.h"
 
 /* ---- mod_cache.c / mod_codec.c ---- */

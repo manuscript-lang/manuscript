@@ -18,8 +18,8 @@
 #include "compiler/project/manifest.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/parse.h"
+#include "compiler/syntax/walk.h"
 #include "tooling/inspect.h"
-#include "compiler/check/scope_walk.h"
 #include "tooling/doc_comment.h"
 
 /* `declared` is the callable's header after its name, when it has a source declaration: it is shown instead of a printed type. */
@@ -217,7 +217,7 @@ static void member_items(Completer *c) {
 
 /* ---- names in scope ---- */
 
-static MsTy binding_type(const Completer *c, const MsBinding *binding) {
+static MsTy binding_type(const Completer *c, const LspLocal *binding) {
   for (size_t i = 0; i < c->program->bindings.len; i++) {
     const MsLocalRecord *record = &c->program->bindings.ptr[i];
     if (record->module == c->module && record->name == binding->name && record->pos.offset == binding->decl.offset) return record->ty;
@@ -285,7 +285,7 @@ static void scope_items(Completer *c) {
   const MsCheckProgram *program = c->program;
   if (!c->type_context) {
     for (size_t i = c->scope.len; i > 0; i--) {
-      const MsBinding *binding = &c->scope.ptr[i - 1];
+      const LspLocal *binding = &c->scope.ptr[i - 1];
       const MsSpan name = ms_names_span(program->names, binding->name);
       add_callable(c, name, 6, binding_type(c, binding), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
     }
@@ -365,26 +365,136 @@ static void keyword_items(Completer *c) {
 
 /* ---- the marker walk ---- */
 
-typedef struct Walk {
-  Completer *completer;
-  MsName marker;
-} Walk;
+typedef struct Walk { Completer *completer; MsName marker; LspLocalList scope; } Walk;
 
-static void walk_name(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {
-  (void)site;
-  Walk *walk = context;
-  if (expr->kind != MS_E_NAME || expr->u.sym != walk->marker) return;
-  walk->completer->scope.len = 0;
-  for (size_t i = 0; i < scope->len; i++) ms_binding_list_push(&walk->completer->scope, scope->ptr[i]);
+static void walk_pattern(Walk *w, const MsPattern *p) {
+  if (p == NULL) return;
+  if (p->kind == MS_P_NAME) lsp_local_list_push(&w->scope, (LspLocal){p->u.name, p->pos});
+  else if (p->kind == MS_P_LIST) { for (uint32_t i = 0; i < p->u.list.len; i++) walk_pattern(w, p->u.list.ptr[i]); }
+  else if (p->kind == MS_P_TYPE) { for (uint32_t i = 0; i < p->u.fields.len; i++) walk_pattern(w, p->u.fields.ptr[i].pattern); }
 }
 
-static void walk_expr(void *context, const MsExpr *expr, const MsBindingList *scope, const MsScopeSite *site) {
-  (void)scope;
-  (void)site;
-  Walk *walk = context;
-  if (expr->kind != MS_E_MEMBER || expr->u.member.name != walk->marker) return;
-  walk->completer->left = expr->u.member.left->id;
-  walk->completer->has_left = true;
+static void walk_params(Walk *w, MsParams params) {
+  for (uint32_t i = 0; i < params.len; i++) lsp_local_list_push(&w->scope, (LspLocal){params.ptr[i]->name, params.ptr[i]->pos});
+}
+
+static bool walk_enter_expr(void *ctx, const MsExpr *expr);
+static bool walk_enter_stmt(void *ctx, const MsStmt *stmt);
+static void walk_expr_node(void *ctx, const MsExpr *expr);
+
+static MsVisitor walk_visitor(Walk *w) {
+  return (MsVisitor){.ctx = w, .expr = walk_expr_node, .enter_expr = walk_enter_expr, .enter_stmt = walk_enter_stmt};
+}
+
+static void walk_scoped(Walk *w, MsStmts body) {
+  const size_t mark = w->scope.len;
+  const MsVisitor v = walk_visitor(w);
+  ms_walk_block(&v, body);
+  w->scope.len = mark;
+}
+
+static void walk_expr_node(void *ctx, const MsExpr *expr) {
+  Walk *w = ctx;
+  if (expr->kind == MS_E_NAME && expr->u.sym == w->marker) {
+    w->completer->scope.len = 0;
+    for (size_t i = 0; i < w->scope.len; i++) lsp_local_list_push(&w->completer->scope, w->scope.ptr[i]);
+  } else if (expr->kind == MS_E_MEMBER && expr->u.member.name == w->marker) {
+    w->completer->left = expr->u.member.left->id;
+    w->completer->has_left = true;
+  }
+}
+
+static bool walk_enter_expr(void *ctx, const MsExpr *expr) {
+  Walk *w = ctx;
+  const MsVisitor v = walk_visitor(w);
+  if (expr->kind == MS_E_LAMBDA) {
+    const size_t mark = w->scope.len;
+    walk_params(w, expr->u.lambda.params);
+    ms_walk_block(&v, expr->u.lambda.body);
+    w->scope.len = mark;
+    return true;
+  }
+  if (expr->kind == MS_E_MATCH) {
+    ms_walk_expr(&v, expr->u.match.scrutinee);
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      const MsArm *arm = expr->u.match.arms.ptr[i];
+      const size_t mark = w->scope.len;
+      for (uint32_t at = 0; at < arm->bindings.len; at++) {
+        lsp_local_list_push(&w->scope, (LspLocal){arm->bindings.ptr[at].name, arm->bindings.ptr[at].pos});
+      }
+      ms_walk_block(&v, arm->body);
+      if (arm->value != NULL) ms_walk_expr(&v, arm->value);
+      w->scope.len = mark;
+    }
+    return true;
+  }
+  return false;
+}
+
+static bool walk_enter_stmt(void *ctx, const MsStmt *stmt) {
+  Walk *w = ctx;
+  const MsVisitor v = walk_visitor(w);
+  if (stmt->kind == MS_S_BIND) {
+    ms_walk_expr(&v, stmt->u.bind.value);
+    walk_pattern(w, stmt->u.bind.pattern);
+    return true;
+  }
+  if (stmt->kind == MS_S_IF) {
+    ms_walk_expr(&v, stmt->u.branch.cond);
+    const size_t mark = w->scope.len;
+    walk_pattern(w, stmt->u.branch.binding);
+    ms_walk_block(&v, stmt->u.branch.body);
+    w->scope.len = mark;
+    walk_scoped(w, stmt->u.branch.else_body);
+    return true;
+  }
+  if (stmt->kind == MS_S_FOR) {
+    ms_walk_expr(&v, stmt->u.each.iter);
+    const size_t mark = w->scope.len;
+    lsp_local_list_push(&w->scope, (LspLocal){stmt->u.each.name, stmt->pos});
+    ms_walk_block(&v, stmt->u.each.body);
+    w->scope.len = mark;
+    return true;
+  }
+  if (stmt->kind == MS_S_WHILE) { ms_walk_expr(&v, stmt->u.loop.cond); walk_scoped(w, stmt->u.loop.body); return true; }
+  return false;
+}
+
+static void walk_callable(Walk *w, const MsFunc *func, const MsMethod *method) {
+  const size_t mark = w->scope.len;
+  const MsVisitor v = walk_visitor(w);
+  if (method != NULL) {
+    lsp_local_list_push(&w->scope, (LspLocal){ms_names_intern(w->completer->program->names, ms_span_of_text("self")), method->pos});
+  }
+  for (uint32_t i = 0; i < func->params.len; i++) {
+    if (func->params.ptr[i]->def != NULL) ms_walk_expr(&v, func->params.ptr[i]->def);
+  }
+  walk_params(w, func->params);
+  ms_walk_block(&v, func->body);
+  w->scope.len = mark;
+}
+
+static void walk_marker_module(Completer *c) {
+  Walk w = {.completer = c, .marker = ms_names_intern(c->program->names, ms_span_of_text(MARKER))};
+  const MsVisitor v = walk_visitor(&w);
+  for (uint32_t i = 0; i < c->tree->ndecls; i++) {
+    const MsDecl *d = c->tree->decls[i];
+    if (d->kind == MS_D_FN) walk_callable(&w, &d->u.fn, NULL);
+    else if (d->kind == MS_D_IMPL || d->kind == MS_D_INTERFACE) {
+      MsMethod *const *methods = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
+      const uint32_t count = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
+      for (uint32_t m = 0; m < count; m++) walk_callable(&w, &methods[m]->func, methods[m]);
+    } else if (d->kind == MS_D_TYPE) {
+      const size_t mark = w.scope.len;
+      for (uint32_t f = 0; f < d->u.type.fields.len; f++) {
+        if (d->u.type.fields.ptr[f]->def != NULL) ms_walk_expr(&v, d->u.type.fields.ptr[f]->def);
+        lsp_local_list_push(&w.scope, (LspLocal){d->u.type.fields.ptr[f]->name, d->u.type.fields.ptr[f]->pos});
+      }
+      w.scope.len = mark;
+    } else if (d->kind == MS_D_TEST) walk_scoped(&w, d->u.test.body);
+    else ms_walk_decl(&v, d);
+  }
+  lsp_local_list_free(&w.scope);
 }
 
 int lsp_completion_compare_item(const void *left, const void *right) {
@@ -443,11 +553,9 @@ static void checked_items(Completer *c, const LspDocList *docs, const LspDoc *do
       if (ms_span_equal(analysis->paths[m], ms_string_span(&doc->path))) c->module = m;
     }
   }
-  if (c->module != UINT32_MAX) c->tree = c->program->modules.ptr[c->module].tree;
   if (c->module != UINT32_MAX) {
-    Walk walk = {c, ms_names_intern(c->program->names, ms_span_of_text(MARKER))};
-    const MsScopeVisitor visitor = {.context = &walk, .name = walk_name, .expr = walk_expr};
-    ms_scope_walk_module(c->program, c->module, &visitor);
+    c->tree = c->program->modules.ptr[c->module].tree;
+    walk_marker_module(c);
   }
   if (analysis->resolved) {
     if (c->member) {
@@ -545,7 +653,7 @@ void lsp_completion(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     ms_string_release(&c.items.ptr[i].additional);
   }
   item_list_free(&c.items);
-  ms_binding_list_free(&c.scope);
+  lsp_local_list_free(&c.scope);
   if (!imports) lsp_analysis_release(&analysis);
   ms_strbuild_free(&marked);
 }

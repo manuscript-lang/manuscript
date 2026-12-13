@@ -1,7 +1,62 @@
-/* compiler/own/borrows.c: borrow lifetime checking (see own_internal.h; records in borrows_internal.h). */
-#include "compiler/own/borrows_internal.h"
-
+/* compiler/own/borrows.c: borrow lifetime checking and owner-read tracking (see own_internal.h). */
+#include "compiler/own/own_internal.h"
 #include "compiler/check/properties.h"
+
+typedef struct Borrow { uint32_t binding, root, parts; MsName name; MsPos at; bool mutable_, alias, loop, captured, method_value, stored, exclusive; const MsExpr *place; } Borrow;
+typedef struct Change { uint32_t root, end, via_binding, node_end; MsPos pos, at; MsNode node, via_node, stmt; bool moved, assign, value_write, read; const MsExpr *place, *lambda, *through; } Change;
+typedef struct Source { uint32_t root, parts; const MsExpr *place, *call; } Source;
+typedef struct Keep { const MsExpr *kept; Source source; bool returned; } Keep;
+typedef struct Local { uint32_t binding; const MsExpr *lambda; } Local;
+typedef struct Candidate { size_t borrow_idx, change_idx; } Candidate;
+MS_LIST_DEFINE(SourceList, source_list, Source)
+MS_LIST_DEFINE(KeepList, keep_list, Keep)
+MS_LIST_DEFINE(BorrowList, borrow_list, Borrow)
+MS_LIST_DEFINE(ChangeList, change_list, Change)
+MS_LIST_DEFINE(LocalList, local_list, Local)
+MS_LIST_DEFINE(CandidateList, candidate_list, Candidate)
+MS_LIST_DEFINE(LiveQueryList, live_query_list, MsLiveQuery)
+
+typedef struct Borrows {
+  MsCheckProgram *program; MsClassifier *classes; MsFacts *facts; MsSpan source;
+  uint32_t module, lambdas;
+  BorrowList borrows; ChangeList changes;
+  MsBindIdList view_vars, vars; MsExprPtrList view_calls, kept;
+  LocalList closures; KeepList keeps; SourceList extra;
+  const MsExpr *outer, *returned_match; MsNode stmt; bool ref_result;
+} Borrows;
+
+static const MsExpr *ms_borrows_open_closure(const Borrows *pass, const MsExpr *name) {
+  uint32_t binding = 0;
+  if (pass->outer == NULL || !ms_bind_of(pass->facts, name->id, &binding)) return NULL;
+  MsBindIdList captures = ms_bind_captures(pass->facts, pass->outer);
+  const bool captured = ms_bind_id_list_contains(&captures, binding);
+  ms_bind_id_list_free(&captures);
+  return captured ? pass->outer : NULL;
+}
+
+static void ms_borrows_note_read(Borrows *pass, const MsExpr *expr) {
+  const MsExpr *root = ms_own_member_root(expr), *place = expr;
+  uint32_t binding = 0;
+  if ((expr->kind != MS_E_NAME && expr->kind != MS_E_MEMBER) || !ms_own_is_name(root) || !ms_bind_of(pass->facts, root->id, &binding)) return;
+  const MsPos start = ms_expr_start(expr);
+  for (size_t i = pass->changes.len; i > 0 && pass->changes.ptr[i - 1].read; i--) {
+    const Change *seen = &pass->changes.ptr[i - 1];
+    if (seen->root == binding && seen->pos.offset <= start.offset && expr->end.offset <= seen->node_end) return;
+  }
+  for (const MsRef *ref; place->kind == MS_E_MEMBER; place = place->u.member.left) {
+    if ((ref = ms_facts_ref(pass->facts, place->id)) != NULL && ref->kind == MS_REF_FIELD) break;
+  }
+  change_list_push(&pass->changes, (Change){.root = binding, .pos = start, .end = place->end.offset, .node = expr->id, .at = start,
+                                            .place = place, .read = true, .via_node = MS_NO_NODE, .node_end = expr->end.offset,
+                                            .stmt = pass->stmt, .lambda = ms_borrows_open_closure(pass, root)});
+}
+
+static bool ms_borrows_used_in_statement(const Borrows *pass, const Change *read, uint32_t binding) {
+  for (size_t i = 0; read->read && read->via_node == MS_NO_NODE && i < pass->changes.len; i++) {
+    if (pass->changes.ptr[i].root == binding && pass->changes.ptr[i].stmt == read->stmt && pass->changes.ptr[i].read) return true;
+  }
+  return false;
+}
 
 static bool origin_of_call(Borrows *pass, const MsExpr *call, Source *out);
 

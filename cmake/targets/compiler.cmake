@@ -72,7 +72,7 @@ ms_library(ms_link compiler/link
 
 ms_library(ms_check compiler/check
   SOURCES
-    scope_walk.c targets.c check.c declare.c
+    body_flow.c targets.c check.c declare.c
     imports.c resolve.c methods.c implements.c types.c
     bodies.c exprs.c exprs_ops.c exprs_simd.c calls.c call_target.c call_report.c match.c
     diagnose.c externs.c
@@ -84,7 +84,7 @@ ms_library(ms_modcache compiler/modcache
 
 ms_library(ms_own compiler/own
   SOURCES
-    borrow_marks.c borrows.c changes.c live.c look_stores.c moves.c own.c own_cache.c places.c reads.c result_borrows.c uses.c
+    borrow_marks.c borrows.c changes.c live.c look_stores.c moves.c own.c own_cache.c places.c result_borrows.c uses.c
   LINK ms_base ms_syntax ms_project ms_check ms_modcache)
 
 ms_library(ms_opt compiler/opt
