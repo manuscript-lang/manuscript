@@ -124,7 +124,7 @@ fn scheme_byte(c Int) Bool {
 	return ascii_alnum(c) or c == 43 or c == 45 or c == 46
 }
 
-fn name_byte(c Int) Bool {
+export fn name_byte(c Int) Bool {
 	return ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 

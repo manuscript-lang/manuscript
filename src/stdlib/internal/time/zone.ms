@@ -51,7 +51,7 @@ fn rule_at(rule &Footer, unix Int) ZoneAt {
 	saving := rule.dst
 	if saving == null { return standard }
 
-	year := year_of_days(floor_div(unix + rule.std_offset, 86400))
+	year := date_from_days(floor_div(unix + rule.std_offset, 86400)).year
 	begin := rule_seconds(saving.start, year) - rule.std_offset
 	finish := rule_seconds(saving.end, year) - saving.offset
 	var summer = false
@@ -158,11 +158,6 @@ fn bad_zone() Error {
 
 fn unknown_zone() Error {
 	return Error("unknown zone", kind: "EINVAL")
-}
-
-// The year of a day count since 1970-01-01.
-fn year_of_days(days Int) Int {
-	return date_from_days(days).year
 }
 
 // An unsigned big-endian integer of `width` bytes.
@@ -321,10 +316,6 @@ type Footer {
 	std_name String
 	std_offset Int
 	dst Dst?
-}
-
-fn no_rule() Rule {
-	return Rule(form: RuleForm.JulianZero, month: 0, week: 0, day: 0, time: 0)
 }
 
 // The rule `text` spells, or null when it is malformed.

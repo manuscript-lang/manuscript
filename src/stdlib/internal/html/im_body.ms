@@ -1,8 +1,8 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_set from "@std/internal/html/atoms.ms",
-	in_body_end_tag_formatting, in_body_end_tag_other,
-	in_head_im from "@std/internal/html/im_head.ms",
+	in_body_end_tag_formatting, in_body_end_tag_other, in_head_im,
+	pop_void from "@std/internal/html/im_head.ms",
 	NONE, Parser, afe_remove, detach, imply, is_special_element, oe_contains, oe_pop,
 	oe_remove, oe_top, oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
@@ -20,12 +20,6 @@ import (
 	reconstruct_active_formatting_elements, scope_index,
 	tok_attr_is_hidden_input from "@std/internal/html/tree.ms",
 )
-
-// Pop the current element and clear the self-closing flag, for void elements.
-fn pop_void(var p &Parser) Void {
-	void oe_pop(p)
-	p.has_self_closing = false
-}
 
 // Close an open list item (or `dd`/`dt`) before a new one starts.
 fn close_list_item(var p &Parser, a1, a2 Int) Void {

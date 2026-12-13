@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	msrt_html_entities_bytes from "@std/internal/abi/runtime.ms",
-	ascii_alnum, first_html_special, hex_value from "@std/internal/text/ascii.ms",
+	ascii_alnum, first_html_special, radix_digit from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
@@ -35,32 +35,11 @@ CP1252 List[Int] := [
 // All entity names that do not end with `;` are at most this long.
 LONGEST_WITHOUT_SEMICOLON UInt := 6
 NO_ROW UInt := 18446744073709551615
-NO_DIGIT UInt := 18446744073709551615
 SATURATED := 0x110000
-
-fn blob_i64(blob &Bytes, off UInt) Int {
-	return blob.int64_le(off).get_or(0)
-}
-
-fn blob_u32(blob &Bytes, off UInt) Int {
-	return blob.uint32_le(off).get_or(0).to_int()
-}
-
-fn blob_u16(blob &Bytes, off UInt) UInt {
-	return blob[off].to_uint64() | (blob[off + 1].to_uint64() << 8)
-}
 
 fn append_scalar(var out &BytesBuilder, rune Int) Void {
 	valid := rune <= 0x10FFFF and not (rune >= 0xD800 and rune <= 0xDFFF)
 	append_utf8(out, if valid { rune } else { 0xFFFD })
-}
-
-// The value of `c` as a digit in `radix`, or `NO_DIGIT`.
-fn digit_value(c Int, radix UInt) UInt {
-	value := hex_value(c).to_uint64() or 99
-	if value < radix { return value }
-
-	return NO_DIGIT
 }
 
 // The first 8 bytes of `data[at..stop]`, padded with `.` (which sorts before every name
@@ -80,7 +59,7 @@ fn name_key(data &Bytes, at, stop UInt) Int {
 // whose first 8 bytes equal the name's key.
 fn compare_tail(blob &Bytes, row UInt, data &Bytes, at, size UInt) Int {
 	meta := ENTITY_META_OFF + row * 12
-	tail_off := ENTITY_TAIL_OFF + blob_u16(blob, meta + 8)
+	tail_off := ENTITY_TAIL_OFF + blob.uint16_le(meta + 8).get_or(0).to_uint64()
 	tail_len := blob[meta + 10].to_uint64()
 	want_len := if size > NAME_KEY_BYTES { size - NAME_KEY_BYTES } else { 0 }
 	n := want_len.min(tail_len)
@@ -97,7 +76,7 @@ fn compare_tail(blob &Bytes, row UInt, data &Bytes, at, size UInt) Int {
 // How the 8-byte `key` of a name orders against that of table row `row`: -1, 1, or 0
 // when they are equal and the rest of the name decides.
 fn key_order(blob &Bytes, row UInt, key Int) Int {
-	row_key := blob_i64(blob, row * 8)
+	row_key := blob.int64_le(row * 8).get_or(0)
 	if key < row_key { return -1 }
 
 	return if key > row_key { 1 } else { 0 }
@@ -147,7 +126,7 @@ fn entity_code(row UInt, second Bool) Int {
 	blob := msrt_html_entities_bytes()
 	var off = ENTITY_META_OFF + row * 12
 	if second { off += 4 }
-	return blob_u32(blob, off)
+	return blob.uint32_le(off).get_or(0).to_int()
 }
 
 fn append_entity(var out &BytesBuilder, row UInt) Void {
@@ -170,10 +149,11 @@ fn scan_number(data &Bytes, start, radix UInt) NumberRun {
 	var x = 0
 
 	while i < data.length() {
-		digit := digit_value(data.get(i).to_int(), radix)
-		if digit == NO_DIGIT { break }
+		digit := radix_digit(data.get(i).to_int())
+		base := radix.to_int() or 0
+		if digit >= base { break }
 
-		x = x * (radix.to_int() or 0) + (digit.to_int() or 0)
+		x = x * base + digit
 		if x > SATURATED { x = SATURATED }
 		i += 1
 	}

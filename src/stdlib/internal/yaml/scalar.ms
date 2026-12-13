@@ -200,11 +200,6 @@ fn signed_rest(hold text &String) &String {
 	return text.view(0, text.length())
 }
 
-// An optionally signed run of digits.
-fn signed_digits(text &String) Bool {
-	return digit_text(signed_rest(text))
-}
-
 // Whether a first scalar can begin a number.
 fn number_start(first Int) Bool {
 	return first == 43 or first == 45 or first == 46 or ascii_digit(first)
@@ -252,7 +247,9 @@ fn mantissa_number(text &String) Bool {
 fn decimal_number(clean &String) Bool {
 	exponent := clean.lower().split("e")
 	if exponent.length() > 2 { return false }
-	if exponent.length() == 2 and not signed_digits(exponent[1]) { return false }
+	if exponent.length() == 2 and not digit_text(signed_rest(exponent[1])) {
+		return false
+	}
 
 	return mantissa_number(exponent[0])
 }
