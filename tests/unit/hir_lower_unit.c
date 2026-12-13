@@ -418,5 +418,23 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 11: Closeable resource closer, borrowed resource method, and String.trim/split view natives. */
+  run_hir_lower_case(
+      "type Handle {\n"
+      "  id Int\n"
+      "}\n"
+      "fn Handle.peek() Int {\n"
+      "  return self.id\n"
+      "}\n"
+      "fn move Handle.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  parts := \" a , b \".trim().split(\",\")\n"
+      "  return parts.length().to_int() or 0\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

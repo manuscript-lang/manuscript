@@ -153,7 +153,11 @@ static bool hl_is_known_str_rt(MsSpan nm) {
 static bool hl_rt_declared_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                                      MirTy recv_mty, const HirTerm *t, const MsCall *call, MirTy rty, MirTy dst_ty,
                                      MsSpan nm) {
-  if (t->nargs > 6 || ms_own_declared_view_result(cx->program, &call->callee)) return false;
+  if (t->nargs > 6) return false;
+  if (ms_own_declared_view_result(cx->program, &call->callee) && dst_ty != MIR_STR &&
+      !mir_ty_is_list(cx->module, dst_ty, NULL)) {
+    return false;
+  }
   const MsName rt_name = hl_rt_native_name(cx, rty, nm);
   if (rt_name == MS_NAME_EMPTY) return false;
   const MsSpan span = ms_names_span(&cx->module->names, rt_name);
@@ -432,8 +436,24 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       lower_pick_else(hl->b, &pk, mir_b_opt_some(hl->b, pv, ret_ty));
       res = lower_pick_end(hl->b, &pk, mir_b_opt_none(hl->b, ret_ty));
     } else {
-      const uint32_t ext = mir_extern_get(hl->cx->module, span, tys, t->nargs, ret_ty, false, fn_native_role(span));
+      const bool views = ms_own_declared_view_result(hl->cx->program, &call->callee);
+      uint32_t ext = MIR_NONE;
+      if (views) {
+        MirParam *mp = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, t->nargs);
+        for (uint32_t i = 0; i < t->nargs; i++) mp[i] = (MirParam){tys[i], (uint8_t)MM_BORROW};
+        ext = mir_extern_intern(hl->cx->module,
+                                &(const MirExtern){.name = mir_name(hl->cx->module, span),
+                                                   .params = mp,
+                                                   .nparams = t->nargs,
+                                                   .ret = ret_ty,
+                                                   .fresh = false,
+                                                   .views = true,
+                                                   .role = (uint8_t)MR_VIEW_RESULT});
+      } else {
+        ext = mir_extern_get(hl->cx->module, span, tys, t->nargs, ret_ty, false, fn_native_role(span));
+      }
       res = mir_b_call_rt(hl->b, ext, vals, t->nargs);
+      if (views && mir_needs_drop(hl->cx->module, ret_ty)) res = mir_b_clone(hl->b, res, ret_ty);
     }
   }
   if (ret_ty != MIR_VOID && dst_ty != MIR_VOID) hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, res, true));

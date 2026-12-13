@@ -67,8 +67,8 @@ static const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, con
   if (stub->nparams != want_nparams) return "nparams";
   if (stub->ret_view) return "ret_view";
   if (stub->keeps_scoped) return "keeps_scoped";
-  if (stub->closer) return "closer_stub";
-  if (inst != NULL && inst->target.receiver != MS_TY_NONE) {
+  if (inst != NULL && inst->target.receiver != MS_TY_NONE && !stub->closer &&
+      (inst->target.receiver_flags & MS_PARAM_MOVE) != 0) {
     const MsTy r = ms_ty_subst(&cx->program->types, inst->target.receiver, subst->vars, subst->args, subst->count);
     if (r != MS_TY_NONE && ms_check_holds_resource(cx->program, r)) return "recv_resource";
   }
@@ -465,8 +465,8 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
   MirValue *pvals = stub->nparams <= 33 ? stack_params : ms_alloc(stub->nparams * sizeof *pvals);
   mir_b_params(&b, pvals, stub->nparams);
 
-  const bool is_drop = inst != NULL && inst->target.receiver != MS_TY_NONE &&
-                       ms_span_is_text(ms_names_span(cx->program->names, hfn->name), ms_hook_name(MS_HOOK_DROP));
+  const bool is_drop = stub->closer || (inst != NULL && inst->target.receiver != MS_TY_NONE &&
+                       ms_span_is_text(ms_names_span(cx->program->names, hfn->name), ms_hook_name(MS_HOOK_DROP)));
   if (is_drop && nlocals > 0) needs_slot[0] = 1;
 
   const uint32_t poff = is_closure ? 1u : 0u;

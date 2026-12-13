@@ -23,8 +23,7 @@ static const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirT
     MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
     if (sym == 0 && facts != NULL && t != NULL) {
       const MsTy ty = ms_facts_type(facts, t->ast);
-      const MsTyRow *row = ty != MS_TY_NONE ? ms_ty_row(&cx->program->types, ty) : NULL;
-      const MsDef *def = row != NULL && row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
+      const MsDef *def = ty != MS_TY_NONE ? ms_check_def_of(cx->program, ty) : NULL;
       if (def != NULL) sym = def->symbol;
     }
     const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
@@ -110,9 +109,10 @@ static bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const Low
   }
   if (call->type_arg_count != 0 || call->arg_count != t->nargs || s->decl->u.fn.type_params.len != 0) return false;
   const MsSpan nm = ms_names_span(cx->program->names, s->name);
-  if (ms_span_is_text(nm, "msstd_embed_bytes") || ms_own_declared_view_result(cx->program, &call->callee)) return false;
+  if (ms_span_is_text(nm, "msstd_embed_bytes")) return false;
   const MirTy ret = lower_type(cx, subst, ms_facts_type(facts, t->ast));
   if (ret == MIR_NONE) return false;
+  if (ms_own_declared_view_result(cx->program, &call->callee) && ret != MIR_STR) return false;
   const bool bundled = s->module < cx->program->modules.len && !ms_check_is_user_module(cx->program, s->module);
   uint32_t alt = 0;
   const MirTyData *rd = mir_ty_data(cx->module, ret);
@@ -446,7 +446,8 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     lower_pick_else(hl->b, &pk, mir_b_opt_some(hl->b, pv, ret_ty));
     res = lower_pick_end(hl->b, &pk, mir_b_opt_none(hl->b, ret_ty));
   } else {
-    const MirRole role = fn_native_role(nm);
+    const bool views = ms_own_declared_view_result(hl->cx->program, &call->callee);
+    const MirRole role = views ? MR_VIEW_RESULT : fn_native_role(nm);
     const bool c_abi = !ms_span_starts_with_text(nm, "msrt_") && !ms_span_starts_with_text(nm, "msstd_");
     MirParam *mp = n == 0 ? NULL : MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, n);
     for (uint32_t i = 0; i < n; i++) mp[i] = (MirParam){tys[i], (uint8_t)MM_BORROW};
@@ -455,9 +456,14 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
                                            .params = mp,
                                            .nparams = n,
                                            .ret = ret_ty,
+                                           .fresh = !views && mir_needs_drop(hl->cx->module, ret_ty),
+                                           .views = views,
                                            .role = (uint8_t)role,
                                            .c_abi = c_abi});
     res = mir_b_call_rt(hl->b, ext, vals, n);
+    if (views && !hl->b->func.ret_borrowed && mir_needs_drop(hl->cx->module, ret_ty)) {
+      res = mir_b_clone(hl->b, res, ret_ty);
+    }
     if (role == MR_POSTS_FAULT) hl_emit_unwind_check(hl);
   }
   if (ret_ty != MIR_VOID && dst_ty != MIR_VOID) hl_store_place(hl, t->dst, hl_apply_conv(hl, t->ast, res, true));
