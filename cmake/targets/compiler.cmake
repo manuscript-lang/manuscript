@@ -14,7 +14,7 @@ ms_library(ms_mirpass compiler/mirpass
 
 ms_library(ms_syntax compiler/syntax
   SOURCES
-    lex.c lex_scan.c parse.c parse_decl.c parse_expr.c parse_stmt.c parse_type.c syntax.c
+    lex.c parse.c parse_decl.c parse_expr.c parse_stmt.c syntax.c
   LINK ms_base)
 
 # The bundled standard library is generated from src/stdlib/ at build time.
