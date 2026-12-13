@@ -48,13 +48,26 @@ fn tool(program &String, arguments &List[String]) String {
 STACKED UInt := 8
 
 // The rows of a `ps` listing (the command line and the column header first) that belong
-// to process group `group`.
+// to process group `group` or descend from it: a child that left the group (its own
+// `setpgid`, or a detached process) still shows, by its parent. Columns: pid, ppid, pgid.
 fn group_rows(listing &String, group Int) List[String] {
 	var rows List[String] = []
+	var members List[Int] = [group]
 
 	for row in listing.lines() {
 		fields := row.fields()
-		mine := fields.length() >= 2 and (fields[1].parse_int() or -1) == group
+
+		if fields.length() < 3 {
+			rows.append(row.clone())
+			continue
+		}
+
+		pid := fields[0].parse_int() or -1
+		parent := fields[1].parse_int() or -1
+		mine := (fields[2].parse_int() or -1) == group or members.contains(parent)
+		if mine {
+			members.append(pid)
+		}
 		if rows.length() < 2 or mine {
 			rows.append(row.clone())
 		}
@@ -77,11 +90,15 @@ fn row_pids(rows &List[String]) List[Int] {
 	return pids
 }
 
-// Per process, its stacks: `sample` on macOS, `gdb` on Linux when installed. A missing
-// tool is named in the dump.
+// Per process, its stacks: `sample` on macOS (with its open files, which show the pipes
+// and the kernel queue it waits on), `gdb` on Linux when installed. A missing tool is
+// named in the dump.
 fn stacks(pid Int, family Os) String {
 	if family == Os.Macos {
-		return tool("sample", [pid.to_string(), "2"])
+		return (
+			tool("lsof", ["-p", pid.to_string()])
+			+ tool("sample", [pid.to_string(), "2"])
+		)
 	}
 	return tool("gdb", ["-p", pid.to_string(), "-batch", "-ex", "thread apply all bt"])
 }
@@ -96,9 +113,9 @@ fn dump_group(group Int) String {
 	}
 
 	listing := if family == Os.Linux {
-		tool("ps", ["-eLo", "pid,pgid,lwp,stat,wchan:24,pcpu,etime,args"])
+		tool("ps", ["-eLo", "pid,ppid,pgid,lwp,stat,wchan:24,pcpu,etime,args"])
 	} else {
-		tool("ps", ["-axo", "pid,pgid,stat,pcpu,etime,command"])
+		tool("ps", ["-axo", "pid,ppid,pgid,stat,pcpu,etime,command"])
 	}
 	rows := group_rows(listing, group)
 	var text = f"{rows.join("\n")}\n"
