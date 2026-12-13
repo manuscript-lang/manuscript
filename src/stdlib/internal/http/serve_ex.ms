@@ -1,13 +1,13 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_serve_int_to_ptr, ms_serve_rt_conn_consume, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr, msrt_serve_slot_swap, msstd_net_handle_close,
-	msstd_serve_copy_str, msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
+	ms_serve_rt_conn_write_ptr, msstd_net_handle_close, msstd_serve_copy_str,
+	msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
@@ -21,9 +21,9 @@ import (
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
 	CONN_UNREAD_LEN, SLOT_DCACHE_BUF, SLOT_LEFTOVER, SLOT_METHOD, SLOT_OUT_BUF,
 	SLOT_PATH, SLOT_QUERY, SLOT_REQ_HDRS, ServeEx, ServeSlots, body_allowed,
-	box_from_addr, method_name_from_code, refresh_dcache, serve_addr_to_int,
-	slot_clone_headers, slot_clone_str, status_to_error, swap_staged,
-	write_out from "@std/internal/http/serve_types.ms",
+	box_from_addr, method_name_from_code, put_bytes_slot, put_staged, refresh_dcache,
+	serve_addr_to_int, slot_clone_headers, slot_clone_str, status_to_error,
+	take_bytes_slot, write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type,
 	http_detect_content_type_code from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
@@ -250,11 +250,10 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 
 	if ulen > 0 {
 		unread := msstd_serve_rt_conn_unread(rc)
-		var lb = BytesBuilder()
-		msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
+		var lb = take_bytes_slot(slots, SLOT_LEFTOVER)
 		lb.clear()
 		lb.append_bytes(unread)
-		msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
+		put_bytes_slot(slots, SLOT_LEFTOVER, lb)
 		ms_serve_rt_conn_consume(rc, unread.length())
 	}
 
@@ -288,8 +287,7 @@ export fn serve_exchange_take_leftover(addr Int) Bytes {
 	slots := box.slots
 	if slots == null { return Bytes() }
 
-	var lb = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_LEFTOVER, lb)
+	lb := take_bytes_slot(slots, SLOT_LEFTOVER)
 	return lb.build()
 }
 
@@ -354,9 +352,7 @@ export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Voi
 	validate_headers(fields, header_limit(box))?
 	box.status = status
 	box.headers_sent = 1
-
-	var cloned = fields.clone()
-	swap_staged(slots, cloned)
+	put_staged(slots, fields.clone())
 }
 
 // Checks that `dlen` more body bytes may be written to the response.
@@ -417,11 +413,8 @@ fn send_fast_h1(
 
 	allowed := body_allowed(status)
 	is_head := fast.is_head != 0
-	var dcache = BytesBuilder()
-	refresh_dcache(slots, fast.dcache_sec, dcache)
-
-	var out_buf = BytesBuilder()
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	dcache := refresh_dcache(slots, fast.dcache_sec)
+	var out_buf = take_bytes_slot(slots, SLOT_OUT_BUF)
 	out_buf.clear()
 
 	ct_code := if allowed and blen > 0 { http_detect_content_type_code(body) } else { 0 }
@@ -430,7 +423,7 @@ fn send_fast_h1(
 		keep_alive: fast.keep_alive != 0
 	)
 	h1_format_fast_response(out_buf, spec, dcache.view(0, dcache.length()), body)
-	msrt_serve_slot_swap(slots, SLOT_DCACHE_BUF, dcache)
+	put_bytes_slot(slots, SLOT_DCACHE_BUF, dcache)
 	fast.status = status
 	fast.headers_sent = 1
 	fast.response_started = 1
@@ -439,7 +432,7 @@ fn send_fast_h1(
 	if allowed and blen > 0 and not is_head { fast.resp_written += blen }
 
 	write_err := write_out(fast.rt_conn, out_buf, fast.deadline_ns)
-	msrt_serve_slot_swap(slots, SLOT_OUT_BUF, out_buf)
+	put_bytes_slot(slots, SLOT_OUT_BUF, out_buf)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
@@ -487,10 +480,10 @@ fn send_staged(
 
 	if blen == 0 or box.is_head != 0 or not allowed {
 		head_len := head_only_length(box.is_head != 0 and allowed, body, cloned)
-		swap_staged(slots, cloned)
+		put_staged(slots, cloned)
 		flush_first(box_ptr, Bytes(), head_len, true)?
 	} else {
-		swap_staged(slots, cloned)
+		put_staged(slots, cloned)
 		flush_first(box_ptr, body, blen, true)?
 	}
 

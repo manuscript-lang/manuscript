@@ -462,9 +462,7 @@ export fn flush_h2_first(
 	if out == null { return error(resource_closed()) }
 	if out.sp.read().reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	var staged = headers()
-	srv.swap_staged(out.slots, staged)
-
+	staged := srv.take_staged(out.slots)
 	vals := h2_head_values(box, out.slots, staged, first, length)
 	head_only := (
 		not srv.body_allowed(box.status) or box.is_head != 0
@@ -476,7 +474,7 @@ export fn flush_h2_first(
 		content_len: vals.content_len
 	)
 	ok_sub := h2_submit_head(out.ng, out.sid, staged, head)
-	srv.swap_staged(out.slots, staged)
+	srv.put_staged(out.slots, staged)
 	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
 
 	box.response_started = 1
