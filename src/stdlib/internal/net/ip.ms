@@ -1,11 +1,6 @@
-// ms: allow_effect ffi
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	CInt, ConstPtr, Ptr, bytes_ptr, c_fn from "@std/c.ms",
 
-	msstd_net_codecs_ready, msstd_net_set_ip_codecs from "@std/internal/abi/net.ms",
-	memcpy, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	hex_value from "@std/internal/text/ascii.ms",
 )
 
@@ -368,90 +363,59 @@ export fn cidr_text(cidr &ParsedCidr) String {
 	return f"{ip_text(cidr.addr)}/{cidr.bits}"
 }
 
-export fn cidr_contains(cidr &ParsedCidr, ip &ParsedIp) Bool {
-	if cidr.addr.v6 != ip.v6 { return false }
-
-	masked := ip_mask(ip, cidr.bits)
-	return masked.bytes == cidr.addr.bytes
+export type IpWords {
+	hi, lo UInt64
 }
 
-export fn pack_addr_bytes(v6 Bool, bits Int, ip_bytes &Bytes) Bytes {
-	var out = BytesBuilder()
-	out.append((if v6 { 1 } else { 0 }).to_uint8_wrapping())
-	out.append(bits.to_uint8_wrapping())
+export fn ip_pack_u64(raw &Bytes) IpWords {
+	var hi UInt64 = 0
+	var lo UInt64 = 0
+	n := raw.length().to_int() or 0
 
-	n := if ip_bytes.length() < 16 { ip_bytes.length() } else { 16 }
-	if n > 0 {
-		out.append_bytes(ip_bytes.view(0, n))
+	for i in 0..n {
+		b := raw.get(i.to_uint64() or 0).to_uint64()
+
+		if i < 8 {
+			hi = hi | (b << (56 - i * 8))
+		} else if i < 16 {
+			lo = lo | (b << (56 - (i - 8) * 8))
+		}
 	}
-	while out.length() < 18 { out.append(0) }
-	return out.build()
+
+	return IpWords(hi: hi, lo: lo)
 }
 
-export fn unpack_ip(raw &Bytes) ParsedIp {
-	v6 := raw.get(0).to_int() != 0
-	var end UInt = 6
-	if v6 { end = 18 }
-	return ParsedIp(v6: v6, bytes: raw.view(2, end).clone())
+fn ip_unpack_u64(v6 Bool, hi, lo UInt64) ParsedIp {
+	var out = BytesBuilder()
+	count := if v6 { 16 } else { 4 }
+
+	for i in 0..count {
+		w := if i < 8 { hi } else { lo }
+		shift := 56 - (i % 8) * 8
+		out.append(((w >> shift) & 255).to_uint8_wrapping())
+	}
+
+	return ParsedIp(v6: v6, bytes: out.build())
 }
 
-export fn unpack_cidr(raw &Bytes) ParsedCidr {
-	v6 := raw.get(0).to_int() != 0
-	bits := raw.get(1).to_int()
-	var end UInt = 6
-	if v6 { end = 18 }
-	return ParsedCidr(
-		addr: ParsedIp(v6: v6, bytes: raw.view(2, end).clone()), bits: bits
-	)
+export fn ip_text_u64(v6 Bool, hi, lo UInt64) String {
+	return ip_text(ip_unpack_u64(v6, hi, lo))
 }
 
-fn cb_parse_ip(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
-	n := len.to_int().to_uint64() or 0
-	if ptr == null or n == 0 or n > 64 { return 0 }
-
-	parsed := ip_parse(msrt_bytes_from_ptr(ptr, n))
-	if parsed == null { return 0 }
-
-	norm := ip_normalize(parsed)
-	packed := pack_addr_bytes(norm.v6, 0, norm.bytes)
-	void memcpy(out18, bytes_ptr(packed), 18)
-	return 1
+export fn cidr_text_u64(v6 Bool, prefix UInt8, hi, lo UInt64) String {
+	return f"{ip_text(ip_unpack_u64(v6, hi, lo))}/{prefix}"
 }
 
-fn cb_parse_cidr(ptr ConstPtr[UInt8]?, len Int64, out18 Ptr[UInt8]) CInt {
-	n := len.to_int().to_uint64() or 0
-	if ptr == null or n == 0 or n > 64 { return 0 }
+export fn cidr_contains_u64(prefix UInt8, c_hi, c_lo, a_hi, a_lo UInt64) Bool {
+	if prefix == 0 { return true }
 
-	parsed := cidr_parse(msrt_bytes_from_ptr(ptr, n))
-	if parsed == null { return 0 }
+	p := prefix.to_int()
 
-	packed := pack_addr_bytes(parsed.addr.v6, parsed.bits, parsed.addr.bytes)
-	void memcpy(out18, bytes_ptr(packed), 18)
-	return 1
-}
+	if p <= 64 {
+		shift := 64 - p
+		return (a_hi >> shift) == (c_hi >> shift)
+	}
 
-fn cb_text_ip(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
-	tb := ip_text(unpack_ip(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
-	n := tb.length()
-	if n == 0 or n > 64 { return 0 }
-
-	void memcpy(out64, bytes_ptr(tb), n)
-	return (n.to_int() or 0).to_int32_wrapping()
-}
-
-fn cb_text_cidr(raw18 ConstPtr[UInt8], out64 Ptr[UInt8]) CInt {
-	tb := cidr_text(unpack_cidr(msrt_bytes_from_ptr(raw18, 18))).view_bytes()
-	n := tb.length()
-	if n == 0 or n > 64 { return 0 }
-
-	void memcpy(out64, bytes_ptr(tb), n)
-	return (n.to_int() or 0).to_int32_wrapping()
-}
-
-export fn net_ip_register_codecs() Void {
-	if msstd_net_codecs_ready() != 0 { return }
-
-	msstd_net_set_ip_codecs(
-		c_fn(cb_parse_ip), c_fn(cb_parse_cidr), c_fn(cb_text_ip), c_fn(cb_text_cidr)
-	)
+	shift := 128 - p
+	return a_hi == c_hi and (a_lo >> shift) == (c_lo >> shift)
 }

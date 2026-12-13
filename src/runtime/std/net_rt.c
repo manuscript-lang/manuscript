@@ -26,76 +26,7 @@
 #include "runtime/std/fail.h"
 #include "runtime/sys/sys.h"
 
-typedef int32_t (*MsIpParseCb)(const uint8_t *ptr, int64_t len, void *out18);
-typedef int32_t (*MsIpTextCb)(const uint8_t *raw18, void *out64);
 typedef struct MsHttpMutex MsHttpMutex;
-
-typedef struct NetAddrCell {
-  MsObj header;
-  uint8_t raw[18];
-} NetAddrCell;
-static void addr_drop(MsObj *o) { ms_free(o); }
-static MsObj *addr_clone(MsObj *o) {
-  NetAddrCell *c = ms_alloc(sizeof *c);
-  *c = *(const NetAddrCell *)o;
-  return &c->header;
-}
-static MsObj *addr_new(const uint8_t raw[18]) {
-  NetAddrCell *c = ms_alloc(sizeof *c);
-  c->header = (MsObj){.clone = addr_clone, .drop = addr_drop};
-  memcpy(c->raw, raw, 18);
-  return &c->header;
-}
-MsObj *msstd_net_ip_new(const MsBytes *raw) {
-  uint8_t b[18] = {0};
-  if (raw != NULL && raw->len > 0) memcpy(b, raw->ptr, raw->len < 18 ? raw->len : 18);
-  return addr_new(b);
-}
-MsObj *msstd_net_cidr_new(const MsBytes *raw) { return msstd_net_ip_new(raw); }
-void msstd_net_ip_bytes(const MsObj *o, MsList *out) {
-  *out = ms_bytes_view(ms_span_of(((const NetAddrCell *)o)->raw, 18));
-}
-void msstd_net_cidr_bytes(const MsObj *o, MsList *out) { msstd_net_ip_bytes(o, out); }
-
-static atomic_uintptr_t g_ip_cbs[4];
-static const MsObjectCodec *object_codec(const char *name);
-int32_t msstd_net_codecs_ready(void) { return atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) != 0 ? 1 : 0; }
-void msstd_net_set_ip_codecs(MsIpParseCb pi, MsIpParseCb pc, MsIpTextCb ti, MsIpTextCb tc) {
-  atomic_store_explicit(&g_ip_cbs[1], (uintptr_t)pc, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[2], (uintptr_t)ti, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[3], (uintptr_t)tc, memory_order_relaxed);
-  atomic_store_explicit(&g_ip_cbs[0], (uintptr_t)pi, memory_order_release);
-  ms_shape_set_object_codec(object_codec);
-}
-static uint8_t codec_dec(size_t slot, const MsString *t, MsObj **out) {
-  if (atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) == 0) return MS_STATUS_INVALID_INPUT;
-  const MsIpParseCb cb = (MsIpParseCb)atomic_load_explicit(&g_ip_cbs[slot], memory_order_relaxed);
-  const MsSpan s = ms_string_span(t);
-  uint8_t raw[18] = {0};
-  if (cb == NULL || cb(s.ptr, (int64_t)s.len, raw) == 0) return MS_STATUS_INVALID_INPUT;
-  *out = addr_new(raw);
-  return MS_STATUS_OK;
-}
-static void codec_enc(size_t slot, const MsObj *obj, MsString *out) {
-  if (atomic_load_explicit(&g_ip_cbs[0], memory_order_acquire) == 0) {
-    *out = ms_string_empty();
-    return;
-  }
-  const MsIpTextCb cb = (MsIpTextCb)atomic_load_explicit(&g_ip_cbs[slot], memory_order_relaxed);
-  uint8_t buf[64];
-  const int32_t len = cb == NULL ? 0 : cb(((const NetAddrCell *)obj)->raw, buf);
-  *out = len > 0 ? ms_string_from_span(ms_span_of(buf, (size_t)len)) : ms_string_empty();
-}
-static uint8_t dec_ip(const MsString *t, MsObj **o) { return codec_dec(0, t, o); }
-static uint8_t dec_cidr(const MsString *t, MsObj **o) { return codec_dec(1, t, o); }
-static void enc_ip(const MsObj *o, MsString *out) { codec_enc(2, o, out); }
-static void enc_cidr(const MsObj *o, MsString *out) { codec_enc(3, o, out); }
-static const MsObjectCodec *object_codec(const char *name) {
-  static const MsObjectCodec codecs[] = {{"IpAddress", enc_ip, dec_ip}, {"Cidr", enc_cidr, dec_cidr}};
-  for (size_t i = 0; i < 2; i++)
-    if (ms_cstr_equal(codecs[i].name, name)) return &codecs[i];
-  return NULL;
-}
 
 static struct {
   uv_once_t once;

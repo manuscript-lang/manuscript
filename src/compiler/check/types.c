@@ -556,9 +556,10 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
   const MsDef *def = ms_check_def_of(program, ty);
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return native_is_data(program, ty) ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
+  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue)) return false;
+  if (!ms_check_closeable(program, ty) && has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
-  if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   for (size_t i = 0; i < visiting->len; i++) if (visiting->ptr[i] == ty) return false;
   ms_ty_list_push(visiting, ty);
   bool found = false;
