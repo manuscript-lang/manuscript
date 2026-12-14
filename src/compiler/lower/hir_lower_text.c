@@ -1,4 +1,5 @@
 /* compiler/lower/hir_lower_text.c: literal/default expression lowering and interpolated text / value-to-string emission. */
+#include <stdlib.h>
 #include "base/alloc.h"
 #include "base/float_parse.h"
 #include "compiler/lower/hir_lower_internal.h"
@@ -164,7 +165,15 @@ MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool nega
       if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
     }
     double val = 0;
-    (void)ms_parse_float(ms_strbuild_span(&clean), &val);
+    const MsSpan w = ms_strbuild_span(&clean);
+    if (ty == MIR_FLOAT32 && w.len < 128) {
+      char buf[128];
+      __builtin_memcpy(buf, w.ptr, w.len);
+      buf[w.len] = '\0';
+      val = (double)strtof(buf, NULL);
+    } else {
+      (void)ms_parse_float(w, &val);
+    }
     ms_strbuild_free(&clean);
     if (negate) val = -val;
     if (ty == MIR_FLOAT32) val = (double)(float)val;
@@ -642,6 +651,11 @@ bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, c
                           ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count));
   const MirTy t_mty = lower_type(cx, subst, type);
   if (t_mty == MIR_NONE) return false;
+  if (ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE && ms_ty_is(&cx->program->types, type, MS_BUILTIN_List) &&
+      elem_ms != MS_TY_NONE &&
+      ms_check_holds_resource(cx->program, ms_ty_subst(&cx->program->types, elem_ms, subst->vars, subst->args, subst->count))) {
+    return false;
+  }
   const MirTyData *td = mir_ty_data(cx->module, t_mty);
   if (td == NULL) return false;
   MirTy mk = MIR_NONE, mv = MIR_NONE;

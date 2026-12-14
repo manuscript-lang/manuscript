@@ -157,6 +157,8 @@ typedef struct HirTerm {
   uint32_t nargs;
   HirSwitchArm *arms;   /* HT_SWITCH arms */
   uint32_t narms;
+  HirLocal *unwind_drops; /* HT_CALL live non-resource locals to drop on unwind */
+  uint32_t nunwind_drops;
 } HirTerm;
 
 typedef struct HirBlockData {
@@ -221,6 +223,7 @@ HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, ui
 /* Place overlap query (true if places share a root and agree on their common projection prefix). */
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
+bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty);
 
 typedef enum HirDiagKind {
   HDIAG_USE_AFTER_MOVE,

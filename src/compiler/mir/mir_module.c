@@ -495,13 +495,23 @@ bool mir_extern_is_c(const MirModule *module, const MirExtern *def) {
   return !ms_span_starts_with_text(name, "msrt_") && !ms_span_starts_with_text(name, "msstd_");
 }
 
-bool mir_fault_exit(const MirFunc *func, uint32_t block_id, uint32_t index, uint32_t *exit) {
+bool mir_fault_exit(const MirModule *module, const MirFunc *func, uint32_t block_id, uint32_t index, uint32_t *exit) {
   const MirBlockData *block = &func->blocks.ptr[block_id];
   if (index >= block->insts.len) return false;
   const MirValue result = block->insts.ptr[index].res;
   if (result == MIR_NONE || block->term.kind != MT_CONDBR || block->term.a.nargs != 0) return false;
-  for (size_t at = index + 1; at < block->insts.len; at++)
-    if (block->insts.ptr[at].op == MOP_FaultSite && block->insts.ptr[at].args[0] == result && block->insts.ptr[at].res == block->term.value) { *exit = block->term.a.block; return true; }
+  bool has_site = false;
+  for (size_t at = index + 1; at < block->insts.len; at++) {
+    const MirInst *inst = &block->insts.ptr[at];
+    if (inst->op == MOP_FaultSite && inst->args[0] == result) {
+      if (inst->res == block->term.value) { *exit = block->term.a.block; return true; }
+      has_site = true;
+    } else if (has_site && module != NULL && mir_call_ext(inst) &&
+               module->externs.ptr[inst->imm.a].role == MR_UNWINDING && inst->res == block->term.value) {
+      *exit = block->term.a.block;
+      return true;
+    }
+  }
   return false;
 }
 

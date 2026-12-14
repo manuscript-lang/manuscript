@@ -637,6 +637,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
   }
   const LowerSubst hir_subst = {vars, instance.args, instance.nargs};
   if (cx->hir_lower && lower_hir_try_body(cx, index, &stub, &hir_subst)) return true;
+  if (cx->failed) return false;
   const MsFacts *facts = &cx->program->modules.ptr[target->module].facts;
   const uint32_t nvars = facts->local_counts != NULL ? facts->local_counts[target->node] : 0;
   LowerFn fn = lower_fn_begin(cx, target->module, &stub, MFK_NORMAL, nvars, true);
@@ -682,7 +683,7 @@ void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuil
   cx->copy_probe = ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0;
   ms_string_release(&probe);
   MsString hl = ms_string_empty();
-  cx->hir_lower = ms_env_get("MS_HIR_LOWER", &hl) && ms_string_span(&hl).len != 0;
+  cx->hir_lower = !(ms_env_get("MS_HIR_LOWER", &hl) && ms_span_is_text(ms_string_span(&hl), "0"));
   ms_string_release(&hl);
   MsString hls = ms_string_empty();
   cx->hir_lower_stats = ms_env_get("MS_HIR_LOWER_STATS", &hls) && ms_string_span(&hls).len != 0;

@@ -23,7 +23,7 @@ bool *mir_framed_closures(MsArena *arena, const MirModule *module, const MirFunc
 
 bool mir_call_temps_shared(const MirModule *module, const MirFunc *func, const MirInst *inst);
 bool mir_extern_is_c(const MirModule *module, const MirExtern *def);
-bool mir_fault_exit(const MirFunc *func, uint32_t block, uint32_t index, uint32_t *exit);
+bool mir_fault_exit(const MirModule *module, const MirFunc *func, uint32_t block, uint32_t index, uint32_t *exit);
 uint32_t mir_func_body_line(const MirFunc *func);
 
 typedef enum MirGlueKind {

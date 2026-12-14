@@ -726,5 +726,36 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 23: hold temp promotion, resource overwrite parking, partial field move with refill, and var place view alias. */
+  run_hir_lower_case(
+      "type Door {\n"
+      "  id Int\n"
+      "}\n"
+      "fn move Door.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "type Room {\n"
+      "  a, b Door\n"
+      "}\n"
+      "type Box {\n"
+      "  val Int\n"
+      "}\n"
+      "fn var hold Box.sure() &Int {\n"
+      "  return self.val\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var doors = [Door(1)]\n"
+      "  found := doors.get_or(0, Door(2))\n"
+      "  var room = Room(Door(3), Door(4))\n"
+      "  room.a = Door(5)\n"
+      "  room = Room(room.b, Door(6))\n"
+      "  var bx = Box(10)\n"
+      "  var v = bx.sure()\n"
+      "  v += 5\n"
+      "  return found.id + room.a.id + room.b.id + v + bx.val\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
