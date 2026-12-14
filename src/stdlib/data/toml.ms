@@ -5,6 +5,7 @@ import (
 	quote_text from "@std/data/quote.ms",
 
 	within from "@std/internal/runtime/errors.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
 	datetime_valid from "@std/internal/toml/lex.ms",
 	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
 )
@@ -64,8 +65,8 @@ export type TomlOptions {
 
 // Counts the values of the finished document against the limits.
 type Budget {
-	values UInt
 	max_depth, max_values UInt?
+	values UInt = 0
 }
 
 fn table_value(doc &Document, id, depth UInt, var budget &Budget) TomlValue! {
@@ -125,9 +126,7 @@ export fn parse(text &String, options &TomlOptions = TomlOptions()) TomlValue! {
 		text.to_bytes()
 	}
 	doc := read_document(raw, options.max_depth, options.max_values)?
-	var budget = Budget(
-		max_depth: options.max_depth, max_values: options.max_values, values: 0
-	)
+	var budget = Budget(max_depth: options.max_depth, max_values: options.max_values)
 	return materialize(doc, Node.TableNode(doc.root), 1, budget)
 }
 
@@ -139,11 +138,7 @@ type Writer {
 fn format_key(key &String) String {
 	bare := (
 		not key.is_empty()
-		and key.chars().all(
-			c => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(
-				c
-			)
-		)
+		and key.scalar_values().all(c => ascii_alnum(c) or c == 95 or c == 45)
 	)
 	if bare { return key.clone() }
 
@@ -155,7 +150,7 @@ fn format_float(value Float) String {
 	if not value.is_finite() { return if value < 0.0 { "-inf" } else { "inf" } }
 
 	text := value.to_string()
-	if text.contains(".") or text.contains("e") or text.contains("E") { return text }
+	if text.contains_any(".eE") { return text }
 
 	return f"{text}.0"
 }
@@ -272,6 +267,8 @@ fn emit_table(
 	emit_entries(writer, values)
 
 	for entry in values {
+		if not is_section(entry.value) { continue }
+
 		var child = path.clone()
 		child.append(entry.key.clone())
 		emit_section(writer, child, entry.value)
@@ -287,26 +284,25 @@ fn datetimes_valid(value &TomlValue) Bool {
 	}
 }
 
+fn invalid_toml() Error {
+	return Error("invalid TOML input", kind: "EINVAL")
+}
+
 // Writes a table value as a TOML document. Tables and arrays of tables use headers;
 // other values are written inline. A `value` that is not a `TableValue`, or that holds
 // a malformed date or time, returns `EINVAL`. Output longer than `max_bytes` returns
 // `EOVERFLOW`.
 export fn stringify(value &TomlValue, max_bytes UInt?) String! {
-	if not datetimes_valid(value) {
-		return error(Error("invalid TOML input", kind: "EINVAL"))
-	}
+	if not datetimes_valid(value) { return error(invalid_toml()) }
 
 	var writer = Writer()
 
 	match value {
 		TableValue(values) => emit_table(writer, [], values)
-		_ => return error(Error("invalid TOML input", kind: "EINVAL"))
+		_ => return error(invalid_toml())
 	}
 
-	text := writer.out.clone()
-	if not within(text.length(), max_bytes) {
-		return error(Error("TOML limit exceeded", kind: "EOVERFLOW"))
-	}
+	if not within(writer.out.length(), max_bytes) { return error(limit_exceeded()) }
 
-	return ok(text)
+	return ok(writer.out.clone())
 }

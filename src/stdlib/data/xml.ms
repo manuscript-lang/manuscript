@@ -180,10 +180,6 @@ fn write_open(var out &String, pad, name &String, attributes &List[XmlAttribute]
 	}
 }
 
-fn has_text_child(children &List[XmlNode]) Bool {
-	return children.any(child => is_nonempty_text(child))
-}
-
 // Children written without indentation, on one line with their element.
 fn write_inline(var out &String, name, newline &String, children &List[XmlNode]) Void {
 	out += ">"
@@ -207,7 +203,9 @@ fn write(node &XmlNode, indent &String, level UInt, var out &String) Void {
 
 			if children.is_empty() {
 				out += f"/>{newline}"
-			} else if indent.is_empty() or has_text_child(children) {
+			} else if (
+				indent.is_empty() or children.any(child => is_nonempty_text(child))
+			) {
 				write_inline(out, name, newline, children)
 			} else {
 				out += f">{newline}"

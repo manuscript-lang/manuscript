@@ -36,12 +36,14 @@ export type Version {
 // Compares two versions by SemVer precedence, returning -1, 0 or 1. Build metadata is
 // ignored, and a pre-release sorts before its release (`1.0.0-rc.1` before `1.0.0`).
 fn Version.compare(other &Version) Int {
-	for pair in [
-		[self.major, other.major], [self.minor, other.minor], [self.patch, other.patch]
-	] {
-		order := pair[0].compare(pair[1])
-		if order != 0 { return order }
-	}
+	major := self.major.compare(other.major)
+	if major != 0 { return major }
+
+	minor := self.minor.compare(other.minor)
+	if minor != 0 { return minor }
+
+	patch := self.patch.compare(other.patch)
+	if patch != 0 { return patch }
 
 	return compare_prerelease(self.prerelease, other.prerelease)
 }
@@ -80,38 +82,42 @@ fn parse_core(core &String) List[Int?]! {
 // The dot-separated identifiers of `text`; a pre-release one may not be a number with a
 // leading zero.
 fn parse_identifiers(text &String, prerelease Bool) List[String]! {
-	var identifiers = List[String]()
+	parts := text.split(".")
 
-	for identifier in text.split(".") {
+	for identifier in parts {
 		scalars := identifier.scalar_values()
 		if not valid_identifier(scalars) { return error(malformed()) }
 		if prerelease and all_digits(scalars) and has_leading_zero(scalars) {
 			return error(malformed())
 		}
-
-		identifiers.append(identifier.clone())
 	}
 
-	return ok(identifiers)
+	return ok(parts.clone())
 }
 
 // Parses strict Semantic Versioning 2.0.0 text. A leading `v` or surrounding space is
 // rejected with kind `EBADMSG`, like any other malformed text. A numeric part too large
 // for `Int` returns kind `ERANGE`.
 export fn parse(text &String) Version! {
-	build_parts := split_first(text, "+")
-	core_and_pre := split_first(build_parts[0], "-")
-	core := parse_core(core_and_pre[0])?
-	prerelease := if core_and_pre.length() == 2 {
-		parse_identifiers(core_and_pre[1], true)?
-	} else {
-		List[String]()
+	var before_build = text.clone()
+	var build List[String] = []
+	build_split := text.split_once("+")
+
+	if build_split != null {
+		build = parse_identifiers(build_split.after, false)?
+		before_build = build_split.before
 	}
-	build := if build_parts.length() == 2 {
-		parse_identifiers(build_parts[1], false)?
-	} else {
-		List[String]()
+
+	var core_text = before_build.clone()
+	var prerelease List[String] = []
+	pre_split := before_build.split_once("-")
+
+	if pre_split != null {
+		prerelease = parse_identifiers(pre_split.after, true)?
+		core_text = pre_split.before
 	}
+
+	core := parse_core(core_text)?
 	major := core[0]
 	minor := core[1]
 	patch := core[2]
@@ -122,16 +128,6 @@ export fn parse(text &String) Version! {
 	return ok(Version(
 		major: major, minor: minor, patch: patch, prerelease: prerelease, build: build
 	))
-}
-
-// Splits at the first separator only, keeping the rest in the second piece.
-fn split_first(text, separator &String) List[String] {
-	at := text.index_of(separator)
-	if at != null {
-		return [text.view(0, at).clone(), text.view(at + 1, text.length()).clone()]
-	}
-
-	return [text.clone()]
 }
 
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar

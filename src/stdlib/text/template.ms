@@ -58,13 +58,10 @@ export opaque type Template {
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
 fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) String! {
-	var frames = List[Map[String, JsonValue]]()
-	frames.append(root_names(data))
-
 	var run = Run(
-		out: "", written: 0, frames: frames, partials: partial_nodes(options.partials),
-		strict: options.strict, html: self.html, limit: options.max_output,
-		max_depth: options.max_depth
+		out: "", written: 0, frames: [root_names(data)],
+		partials: partial_nodes(options.partials), strict: options.strict,
+		html: self.html, limit: options.max_output, max_depth: options.max_depth
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -94,20 +91,15 @@ export fn render(source &String, data &JsonValue, html Bool = false) String! {
 	return template.render(data)
 }
 
+fn not_json(err Error) Error {
+	return Error("template: data is not JSON", kind: "EBADMSG")
+}
+
 // Converts any `Data` value (records, lists, scalars) to the `JsonValue` that a
 // template reads.
 export fn to_data[T Data](value &T) JsonValue! {
-	text := stringify(value: value)
-	if text.is_error() {
-		return error(Error("template: data is not JSON", kind: "EBADMSG"))
-	}
-
-	parsed := parse(text.get())
-	if parsed.is_error() {
-		return error(Error("template: data is not JSON", kind: "EBADMSG"))
-	}
-
-	return ok(parsed.get())
+	text := stringify(value: value).map_error(not_json)?
+	return parse(text).map_error(not_json)
 }
 
 // Settings for `Template.render` and `Template.render_to`.

@@ -13,6 +13,8 @@ import (
 EXACT := 64
 // Bucket count: 64 exact values plus 32 steps for each of the 57 higher powers of two.
 BUCKETS UInt := 1888
+MAX_INT := 9223372036854775807
+WRAP_SCALE := 9223372036854775808.0
 
 /*
 A latency histogram. It records non-negative `Int` values, usually nanoseconds, in fixed
@@ -49,7 +51,7 @@ fn var Histogram.record(value Int) Void {
 	if observed > self.high { self.high = observed }
 	self.total += 1
 
-	room := 9223372036854775807 - observed
+	room := MAX_INT - observed
 
 	if self.sum <= room {
 		self.sum += observed
@@ -96,7 +98,7 @@ fn Histogram.max() Int? {
 fn Histogram.mean() Float {
 	if self.total == 0 { return 0.0 }
 
-	sum := self.sum_wraps.to_float() * 9223372036854775808.0 + self.sum.to_float()
+	sum := self.sum_wraps.to_float() * WRAP_SCALE + self.sum.to_float()
 	return sum / self.total.to_float()
 }
 

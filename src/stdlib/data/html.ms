@@ -4,6 +4,7 @@ import (
 	NONE, Parser, tag_name from "@std/internal/html/parser.ms",
 	K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_MATH,
 	NS_SVG from "@std/internal/html/text.ms",
+	I64_MAX, within from "@std/internal/runtime/errors.ms",
 )
 
 /*
@@ -94,12 +95,10 @@ export fn unescape(text &String) String {
 // Parses HTML into a normalized tree and applies the limits in `options`. The result is
 // the `Document` node.
 export fn parse(text &String, options &HtmlOptions = HtmlOptions()) HtmlNode! {
-	max_bytes := options.max_bytes or 9223372036854775807
-	if text.length() > max_bytes { return error(html_limit_error()) }
+	if not within(text.length(), options.max_bytes) { return error(html_limit_error()) }
 
 	p := html_build_tree(
-		text.to_bytes(), options.max_depth or 9223372036854775807,
-		options.max_nodes or 9223372036854775807
+		text.to_bytes(), options.max_depth or I64_MAX, options.max_nodes or I64_MAX
 	)?
 	return ok(node(p, 1))
 }

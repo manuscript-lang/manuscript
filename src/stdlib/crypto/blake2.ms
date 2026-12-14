@@ -10,6 +10,7 @@ ROUND_STEPS UInt := 8
 SCHEDULE_ROWS UInt := 10
 BLAKE2B_ROUNDS UInt := 12
 BLAKE2S_ROUNDS UInt := 10
+U32_MASK Int := 0xFFFFFFFF
 
 // The state word at `lane` of the column (steps 0-3) or diagonal (steps 4-7) mixed at
 // `step`.
@@ -52,13 +53,13 @@ fn mix32(var v &List[Int], step UInt, x, y Int) Void {
 	var vb = v[ib]
 	var vc = v[ic]
 	var vd = v[id]
-	va = (va + vb + x) & 4294967295
+	va = (va + vb + x) & U32_MASK
 	vd = rotr32(vd ^ va, 16)
-	vc = (vc + vd) & 4294967295
+	vc = (vc + vd) & U32_MASK
 	vb = rotr32(vb ^ vc, 12)
-	va = (va + vb + y) & 4294967295
+	va = (va + vb + y) & U32_MASK
 	vd = rotr32(vd ^ va, 8)
-	vc = (vc + vd) & 4294967295
+	vc = (vc + vd) & U32_MASK
 	vb = rotr32(vb ^ vc, 7)
 	v.set(ia, va)
 	v.set(ib, vb)
@@ -93,9 +94,7 @@ fn digest(h &List[Int], length, width UInt) Bytes {
 // The starting state: the chaining value followed by the initial vector.
 fn start_state(h, iv &List[Int]) List[Int] {
 	var v = h.clone()
-	for index in 0..STATE_WORDS {
-		v.append(iv[index])
-	}
+	v.extend(iv)
 	return v
 }
 
@@ -119,9 +118,9 @@ fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void 
 fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
 	var v = start_state(h, iv)
 	signed_count := counted.to_int() or 0
-	v.set(12, v[12] ^ (signed_count & 4294967295))
+	v.set(12, v[12] ^ (signed_count & U32_MASK))
 	v.set(13, v[13] ^ (signed_count >>> 32))
-	if last { v.set(14, v[14] ^ 4294967295) }
+	if last { v.set(14, v[14] ^ U32_MASK) }
 
 	for round in 0..BLAKE2S_ROUNDS {
 		s := SIGMA[round]
@@ -175,7 +174,7 @@ fn parameter_word(key_length, length UInt) Int {
 
 // Rotates a 32-bit word toward the low end.
 fn rotr32(value, count Int) Int {
-	return ((value >>> count) | (value << (32 - count))) & 4294967295
+	return ((value >>> count) | (value << (32 - count))) & U32_MASK
 }
 
 /*
@@ -243,13 +242,8 @@ fn padded(key, data &Bytes, block UInt) Bytes {
 
 	out.append_bytes(data)
 
-	var written = data.length()
-	if not key.is_empty() { written = block + data.length() }
-
-	var fill_to = ((written + block - 1) / block) * block
-	if fill_to == 0 {
-		fill_to = block
-	}
+	written := out.length()
+	fill_to := (((written + block - 1) / block) * block).max(block)
 	for fill in written..fill_to {
 		out.append(0)
 	}
