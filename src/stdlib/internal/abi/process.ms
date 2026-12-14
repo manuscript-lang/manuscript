@@ -103,7 +103,7 @@ export extern fn ms_host_unset_env(name String) Void!
 
 export extern fn ms_arg_count() UInt
 
-export extern fn ms_arg_text(index UInt, dst Ptr[UInt8], cap UInt) UInt
+export extern fn ms_arg_text(index UInt) Bytes
 
 export extern fn msstd_process_environment_map() Map[String, String]!
 

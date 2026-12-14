@@ -396,10 +396,31 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, HirOperand
     }
     check_borrow_conflict(fn, sites, cur_borrows, bi, si, live_out_bi, nplaces, op.place, false, pos, op.ast, stats, diags);
   }
+  bool whole_case_move = false;
+  if (p.proj_len == 2 && fn->projs.ptr[p.proj_at].kind == HP_CASE &&
+      fn->projs.ptr[p.proj_at + 1].kind == HP_FIELD) {
+    const MsTy rty = fn->locals.ptr[p.root].ty;
+    if (ms_ty_is(&prog->types, rty, MS_BUILTIN_Nullable) || ms_ty_is(&prog->types, rty, MS_BUILTIN_Result)) {
+      whole_case_move = true;
+    } else {
+      const MsDef *def = ms_check_def_of(prog, rty);
+      const uint32_t ci = fn->projs.ptr[p.proj_at].idx;
+      if (def != NULL && ci < def->cases.len && def->cases.ptr[ci].fields.len == 1) whole_case_move = true;
+    }
+  }
   st[op.place] = HSTATE_MOVED;
   for (uint32_t i = 0; i < nplaces; i++) {
     if (hir_place_is_strict_ancestor(fn, op.place, i)) st[i] = HSTATE_MOVED;
-    else if (hir_place_is_strict_ancestor(fn, i, op.place) && st[i] == HSTATE_LIVE) st[i] = HSTATE_MAYBE;
+    else if (hir_place_is_strict_ancestor(fn, i, op.place)) {
+      if (whole_case_move && fn->places.ptr[i].proj_len == 0) {
+        st[i] = HSTATE_MOVED;
+        if (emit && flags[i] != HIR_NO_LOCAL) {
+          hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .ast = op.ast, .pos = pos, .local = flags[i]});
+        }
+      } else if (st[i] == HSTATE_LIVE) {
+        st[i] = HSTATE_MAYBE;
+      }
+    }
   }
   if (emit && flags[op.place] != HIR_NO_LOCAL) {
     hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .ast = op.ast, .pos = pos, .local = flags[op.place]});
@@ -564,6 +585,13 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
               hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = root_pid, .local = fid});
               hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = fid, .flag_val = false});
               if (stats != NULL) stats->drops_inserted++;
+            }
+          } else if (st[root_pid] == HSTATE_MOVED) {
+            for (uint32_t i = 0; i < nplaces; i++) {
+              if (hir_place_is_strict_ancestor(fn, root_pid, i) && st[i] == HSTATE_MOVED) {
+                partial_dead = true;
+                break;
+              }
             }
           }
         }

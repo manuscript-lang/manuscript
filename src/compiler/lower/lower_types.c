@@ -708,10 +708,12 @@ static void walk_hooks(Lower *cx, MirTy ty) {
   }
 }
 
-MirValue fn_shape(LowerFn *fn, MirTy ty) {
-  walk_hooks(fn->cx, ty);
-  return mir_b_emit0(&fn->b, MOP_Shape, mir_imm_ty(ty), MIR_PTR);
+MirValue lower_shape(Lower *cx, MirBuilder *b, MirTy ty) {
+  walk_hooks(cx, ty);
+  return mir_b_emit0(b, MOP_Shape, mir_imm_ty(ty), MIR_PTR);
 }
+
+MirValue fn_shape(LowerFn *fn, MirTy ty) { return lower_shape(fn->cx, &fn->b, ty); }
 
 /* ---- interface vtables, thunks, and conversions ---- */
 

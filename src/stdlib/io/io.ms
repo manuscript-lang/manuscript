@@ -3,14 +3,12 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	bytes_ptr, list_ptr from "@std/c.ms",
 	Duration, monotonic from "@std/time.ms",
 
-	ms_fd_read_into, ms_fd_write_from, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
+	ms_fd_read, ms_fd_write, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
 	msrt_io_write_bytes_stderr, msrt_io_write_stderr, msrt_task_read_ctl,
 	msstd_io_flush_stdout, msstd_io_redirect_null, msstd_io_write_bytes_stdout,
 	msstd_io_write_stdout from "@std/internal/abi/runtime.ms",
-	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
@@ -683,30 +681,20 @@ enum ReadStep {
 
 fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
 	room := if cap > 0 { cap } else { 65536 }
-	var buf = msrt_bytes_buffer(room)
-	result := ms_fd_read_into(fd, check_ready, list_ptr(buf), room)
+	result := ms_fd_read(fd, check_ready, room)
 	if result.is_error() {
 		return error(Error(result.err().message.clone(), kind: "EIO"))
 	}
 
 	got := result.get()
 	if got == null { return ok(ReadStep.End) }
-	if got == 0 { return ok(ReadStep.NotReady) }
+	if got.is_empty() { return ok(ReadStep.NotReady) }
 
-	buf.truncate(got)
-
-	whole := msrt_list_into_bytes(buf)
-
-	// A short read keeps no more memory than it uses.
-	return ok(
-		ReadStep.Chunk(
-			if whole.length() < room / 2 { whole.clone() } else { whole }
-		)
-	)
+	return ok(ReadStep.Chunk(got))
 }
 
 fn fd_write_step(fd Int, data &Bytes, start UInt) UInt! {
-	result := ms_fd_write_from(fd, bytes_ptr(data), data.length(), start)
+	result := ms_fd_write(fd, data, start)
 	if result.is_error() {
 		return error(Error(result.err().message.clone(), kind: "EIO"))
 	}

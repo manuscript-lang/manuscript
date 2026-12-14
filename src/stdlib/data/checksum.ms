@@ -155,23 +155,23 @@ fn Crc64Polynomial.reflected() Int {
 // byte `b` followed by `k` zero bytes. Building one table costs about as much as
 // hashing 256 bytes bit by bit, so `count` is 1 for mid-size inputs.
 TABLE_SIZE UInt := 256
-WORD_BYTES UInt := 8
+
+fn crc64_step(crc, poly Int) Int {
+	var state = crc
+
+	for bit in 0..8 {
+		low := state & 1
+		state = state >>> 1
+		if low == 1 { state = state ^ poly }
+	}
+
+	return state
+}
 
 fn crc64_tables(poly Int, count UInt) List[Int] {
 	var tables = [0].repeated(count * 256)
-
 	for b in 0..TABLE_SIZE {
-		var crc = signed(b)
-
-		for bit in 0..8 {
-			low := crc & 1
-			crc = crc >>> 1
-			if low == 1 {
-				crc = crc ^ poly
-			}
-		}
-
-		tables[b] = crc
+		tables[b] = crc64_step(signed(b), poly)
 	}
 
 	for k in 1..count {
@@ -187,11 +187,7 @@ fn crc64_tables(poly Int, count UInt) List[Int] {
 // Absorbs eight bytes of `data` at `index` into the register `crc` through the slicing
 // tables.
 fn crc64_word(crc Int, tables &List[Int], data &Bytes, index UInt) Int {
-	var word = 0
-	for k in 0..WORD_BYTES {
-		word = word | (data.get(index + k).to_int() << (8 * signed(k)))
-	}
-
+	word := data.uint64_le(index).get_or(0).to_int_wrapping()
 	absorbed := crc ^ word
 	var next = 0
 	for k in 0..8 {
@@ -223,17 +219,9 @@ fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
 // repay building tables.
 fn crc64_bitwise(crc, poly Int, data &Bytes) Int {
 	var state = crc
-
 	for byte in data.values() {
-		state = state ^ byte.to_int()
-
-		for bit in 0..8 {
-			low := state & 1
-			state = state >>> 1
-			if low == 1 { state = state ^ poly }
-		}
+		state = crc64_step(state ^ byte.to_int(), poly)
 	}
-
 	return state
 }
 
@@ -292,10 +280,8 @@ fn MapHash.hash[T Writable](value &T) UInt64 {
 	data := value.view_bytes()
 	var state = self.seed ^ (-3750763034362895579)
 
-	for index in 0..data.length() {
-		state = wrapping_multiply(
-			state ^ data.get(index).to_int(), -7046029254386353131
-		)
+	for byte in data.values() {
+		state = wrapping_multiply(state ^ byte.to_int(), -7046029254386353131)
 		state = state ^ (state >>> 29)
 	}
 

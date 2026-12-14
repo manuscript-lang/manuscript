@@ -1,6 +1,6 @@
 import (
-	asinh, atan2, copy_sign, cos, cosh, exp, floor, frexp, hypot, infinity, ldexp, log,
-	log1p, sign_bit, sin, sinh, sqrt
+	asinh, atan2, copy_sign, cos, cosh, exp, floor, frexp, hypot, infinity, ldexp, ln2,
+	log, log1p, sign_bit, sin, sinh, sqrt, sqrt2
 ) from "@std/math/math.ms"
 
 HALF_PI := 1.5707963267948966
@@ -10,7 +10,7 @@ HALF_PI := 1.5707963267948966
 fn sqrt_special(z &Complex) Complex? {
 	// An infinite imaginary part gives an infinite root whatever the real part is, even
 	// NaN; otherwise a NaN real part makes the whole root NaN.
-	if not z.im.is_finite() and not z.im.is_nan() {
+	if is_infinite_part(z.im) {
 		return Complex(re: infinity, im: z.im)
 	}
 	if z.re.is_nan() { return Complex(re: z.re, im: z.re) }
@@ -248,8 +248,7 @@ fn Complex.log() Complex {
 	// log(m) = log(m/2) + ln 2.
 	if not modulus.is_finite() and self.re.is_finite() and self.im.is_finite() {
 		return Complex(
-			re: log(hypot(self.re / 2.0, self.im / 2.0)) + 0.6931471805599453,
-			im: self.phase()
+			re: log(hypot(self.re / 2.0, self.im / 2.0)) + ln2, im: self.phase()
 		)
 	}
 
@@ -266,14 +265,13 @@ fn Complex.sqrt() Complex {
 	// A finite number whose magnitude overflows has a finite root: take the root of
 	// the half and scale by sqrt(2).
 	if not modulus.is_finite() and self.re.is_finite() and self.im.is_finite() {
-		return Complex(re: self.re / 2.0, im: self.im / 2.0).sqrt().scale(sqrt(2.0))
+		return Complex(re: self.re / 2.0, im: self.im / 2.0).sqrt().scale(sqrt2)
 	}
 
 	// Halving a subnormal modulus loses its low bits: scale up by 2^200, take the
 	// root, and scale back by 2^-100.
 	if modulus < 4.450147717014403e-308 {
-		root := Complex(re: ldexp(self.re, 200), im: ldexp(self.im, 200)).sqrt()
-		return Complex(re: ldexp(root.re, -100), im: ldexp(root.im, -100))
+		return ldexp_parts(ldexp_parts(self, 200).sqrt(), -100)
 	}
 
 	real := sqrt(modulus / 2.0 + self.re.abs() / 2.0)

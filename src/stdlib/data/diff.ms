@@ -92,7 +92,7 @@ export fn similarity_ratio(left, right &String) Float {
 	} else {
 		common_length(a, b)
 	}
-	return 2.0 * (shared.to_int() or 0).to_float() / (total.to_int() or 0).to_float()
+	return 2.0 * shared.to_float() / total.to_float()
 }
 
 // A candidate string with its similarity to the word searched for.
@@ -227,8 +227,8 @@ fn line_steps(old, new &List[String]) List[Step] {
 			kind: StepKind.Kept, text: old[i].clone(), old_at: i, new_at: i
 		)
 	)
-	old_mid := (head..old.length() - tail).map(i => old[i].clone())
-	new_mid := (head..new.length() - tail).map(i => new[i].clone())
+	old_mid := old.slice(head, old.length() - tail).get()
+	new_mid := new.slice(head, new.length() - tail).get()
 	steps.extend(middle_steps(old_mid, new_mid, head))
 
 	for i in 0..tail {
@@ -335,6 +335,9 @@ fn hunk_text(steps &List[Step], start, end UInt) String {
 }
 
 fn step_mark(kind StepKind) String {
-	if kind == StepKind.Removed { return "-" }
-	return if kind == StepKind.Added { "+" } else { " " }
+	return match kind {
+		Removed => "-"
+		Added => "+"
+		Kept => " "
+	}
 }

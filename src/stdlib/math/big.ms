@@ -1,6 +1,6 @@
 import (
 	panic from "@std/core.ms",
-	BigInt, big_int_of_int, frexp, ldexp, max, min, parse_big_int,
+	BigInt, big_int_of_int, frexp, ldexp, max, max_int, min, min_int, parse_big_int,
 	parse_int from "@std/math/math.ms",
 
 	greater, lesser, signed from "@std/internal/runtime/errors.ms",
@@ -99,8 +99,8 @@ fn BigRat.max(other &BigRat) BigRat {
 // bits returns EOVERFLOW.
 fn BigRat.pow(exponent Int) BigRat! {
 	// `abs` faults on the minimum Int, so take its magnitude as `max + 1` powers.
-	extra := exponent == -9223372036854775807 - 1
-	count := if extra { 9223372036854775807 } else { exponent.abs() }
+	extra := exponent == min_int
+	count := if extra { max_int } else { exponent.abs() }
 	var top = self.num.pow(count)?
 	var bottom = self.den.pow(count)?
 
@@ -230,7 +230,7 @@ export fn rat_of_binary(mantissa &BigInt, exponent Int) BigRat {
 
 fn parse_digits(text &String) BigInt! {
 	if value := parse_big_int(text, 10) { return ok(value) }
-	return error(Error("bigrat: invalid data", kind: "EBADMSG"))
+	return error(bad_rat())
 }
 
 // Parses `a/b`, an integer, or a decimal with an optional exponent: `3/4`, `-12`,
@@ -301,7 +301,7 @@ fn parse_exponent(text &String) Int! {
 		return error(Error("bigrat: limit exceeded", kind: "EOVERFLOW"))
 	}
 
-	return error(Error("bigrat: invalid data", kind: "EBADMSG"))
+	return error(bad_rat())
 }
 
 // The largest supported precision in bits.

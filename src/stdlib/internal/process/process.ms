@@ -20,7 +20,7 @@ import (
 	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw, msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
-	text_from_c from "@std/internal/c/memory.ms",
+	bytes_to_text from "@std/internal/c/memory.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
@@ -35,12 +35,7 @@ export fn arguments_from(first UInt) List[String] {
 	count := ms_arg_count()
 
 	while i < count {
-		index := i
-		out.append(
-			text_from_c(
-				(buf) => ms_arg_text(index, buf.pointer(), buf.length())
-			)
-		)
+		out.append(bytes_to_text(ms_arg_text(i)))
 		i += 1
 	}
 

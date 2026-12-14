@@ -4,16 +4,8 @@
 # Verify they match with:
 #   ms run tools/abi-gen.ms -- --check
 
-struct MsBuf
-  ptr ptr_u8
-  len u64
-  cap u64
-end
-
 struct MsFsEvent
-  path ptr_u8 path_ptr
-  path_len u64
-  path_cap u64
+  path bytes
   kind i64
 end
 

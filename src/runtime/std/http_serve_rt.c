@@ -433,8 +433,12 @@ uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, 
   return MS_STATUS_OK;
 }
 void *msstd_serve_rt_spec(void *o) { return shared_retain(((const ServeServing *)o)->shared); }
-uint64_t ms_serve_rt_address_text(void *o, uint8_t *buf, uint64_t cap) {
-  return o == NULL ? 0 : ms_net_handle_text(((const ServeServing *)o)->listener, 0, buf, cap);
+void ms_serve_rt_address_text(void *o, MsBytes *out) {
+  if (o == NULL) {
+    *out = (MsBytes){0};
+    return;
+  }
+  ms_net_handle_text(((const ServeServing *)o)->listener, 0, out);
 }
 uint8_t msstd_serve_rt_accept(void *o, int64_t *out, MsErr *err) {
   *out = 0;

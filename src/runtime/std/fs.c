@@ -442,15 +442,15 @@ static void exec_whole(FsJob *j, void (*fn)(void *)) {
     fn(j);
   }
 }
-uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsBuf *out, MsErr *err) {
+uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   if (!ms_fs_limit(has_max, max, &j.a))
     j.status = MS_STATUS_INVALID_INPUT;
   else
     exec_whole(&j, whole_read_exec);
-  *out = (MsBuf){0};
+  *out = (MsBytes){0};
   if (j.status == MS_STATUS_OK) {
-    *out = (MsBuf){.ptr = j.data.ptr, .len = j.data.len, .cap = j.data.cap};
+    *out = j.data;
     j.data = (MsBytes){0};
   }
   return ms_fs_finish(&j, j.path, err);

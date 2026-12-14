@@ -210,25 +210,27 @@ export enum HttpMethod {
 
 // Returns the method token; outgoing requests reject malformed Custom tokens.
 fn HttpMethod.to_string() String {
+	token := common_token(self)
+	if token != null { return token }
+
 	return match self {
-		Delete => "DELETE"
 		Connect => "CONNECT"
 		Options => "OPTIONS"
 		Trace => "TRACE"
 		Custom(value) => value.clone()
-		_ => common_token(self)
+		_ => ""
 	}
 }
 
-// The token of the safe and common methods, or an empty string for the rest.
-fn common_token(method &HttpMethod) String {
+fn common_token(method &HttpMethod) String? {
 	return match method {
 		Get => "GET"
 		Head => "HEAD"
 		Post => "POST"
 		Put => "PUT"
 		Patch => "PATCH"
-		_ => ""
+		Delete => "DELETE"
+		_ => null
 	}
 }
 
@@ -320,10 +322,7 @@ export type HttpClientOptions {
 	cookies Bool = false
 	// TLS trust and client-certificate settings for `https` requests. The host name is
 	// taken from each URL, so `server_name` is ignored.
-	tls TlsOptions = TlsOptions(
-		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
-		alpn: [], require_client_certificate: false
-	)
+	tls TlsOptions = TlsOptions()
 }
 
 // One streaming server exchange. Read or write incrementally and close when done.
