@@ -87,7 +87,7 @@ void *ms_net_handle_new(MsNetCore *core);
 void ms_net_handle_free(void *handle);
 MsNetCore *ms_net_handle_core(const void *handle);
 /* Plain C ABI: copies the local (0) or peer (1) address text into `buf` and returns its length. */
-uint64_t ms_net_handle_text(const void *h, int which, uint8_t *buf, uint64_t cap);
+void ms_net_handle_text(const void *h, int which, MsBytes *out);
 void ms_net_core_close(MsNetCore *core, bool wait);
 void ms_net_address_text(const struct sockaddr *address, MsString *out);
 bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockaddr_storage *out);
@@ -100,8 +100,8 @@ int ms_net_core_leave(MsNetCore *core, int status);
 bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out);
 void ms_net_core_rouse_reader(MsNetCore *core);
 uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsErr *err);
-uint8_t ms_net_read_into(const void *handle, uint8_t has_timeout, int64_t timeout_ns, uint8_t *dst, uint64_t cap,
-                         uint64_t *got, MsErr *err);
+uint8_t ms_net_read(const void *handle, uint8_t has_timeout, int64_t timeout_ns, uint64_t cap, MsBytes *out,
+                    MsErr *err);
 uint8_t ms_net_connection_append(const void *handle, int64_t timeout_ns, MsBytes *out, MsErr *err);
 uint8_t msstd_net_connection_write_bytes(const void *h, const MsBytes *data, uint8_t has_to, int64_t to, MsErr *err);
 uint8_t msstd_net_connection_shutdown_write(const void *h, MsErr *err);

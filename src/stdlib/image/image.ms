@@ -408,15 +408,15 @@ export fn new_image(width, height UInt, mode ColorMode, max_pixels UInt?) Image!
 // BMP or binary PPM/PGM (P5 or P6).
 export fn detect_image_format(data &Bytes) ImageFormat? {
 	if data.length() < 2 { return null }
-	return format_of_magic(data.get(0).to_int(), data.get(1).to_int())
+	return format_of_magic(data.get(0), data.get(1))
 }
 
 // The format whose first two bytes are `a` and `b`, or null.
-fn format_of_magic(a, b Int) ImageFormat? {
-	if a == 255 and b == 216 { return ImageFormat.Jpeg }
-	if a == 137 and b == 80 { return ImageFormat.Png }
-	if a == 66 and b == 77 { return ImageFormat.Bmp }
-	if a == 80 and (b == 53 or b == 54) { return ImageFormat.Ppm }
+fn format_of_magic(a, b UInt8) ImageFormat? {
+	if a == 0xFF and b == 0xD8 { return ImageFormat.Jpeg }
+	if a == 0x89 and b == b'P' { return ImageFormat.Png }
+	if a == b'B' and b == b'M' { return ImageFormat.Bmp }
+	if a == b'P' and (b == b'5' or b == b'6') { return ImageFormat.Ppm }
 
 	return null
 }
@@ -426,9 +426,8 @@ fn format_of_magic(a, b Int) ImageFormat? {
 // larger images with EOVERFLOW before any allocation.
 export fn decode_image(data &Bytes, max_pixels UInt?) Image! {
 	format := detect_image_format(data)
-	f := format
-	if f != null {
-		return match f {
+	if format != null {
+		return match format {
 			Jpeg => decode_jpeg(data, max_pixels)
 			Png => decode_png(data, max_pixels)
 			Ppm => decode_ppm(data, max_pixels)

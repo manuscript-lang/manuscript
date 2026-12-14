@@ -90,7 +90,9 @@ typedef enum HirRvalueKind {
   HRV_MAKE_CLOSURE,/* lambda closure (func = child HirFunc index) */
   HRV_PROBE,       /* map/optional probe expression */
   HRV_TAG,         /* discriminant / presence check of operand */
-  HRV_LEN          /* list/bytes element count (MIR_INT) */
+  HRV_LEN,         /* list/bytes element count (MIR_INT) */
+  HRV_ITER_INIT,   /* iterator cursor init via iterate() or move */
+  HRV_ITER_NEXT    /* iterator cursor advance via next() */
 } HirRvalueKind;
 
 typedef struct HirRvalue {

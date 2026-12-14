@@ -50,7 +50,7 @@ fn clean(path &String) String! {
 		if part == ".." {
 			if parts.is_empty() { return error(invalid_input()) }
 
-			parts.remove(parts.length() - 1)
+			void parts.pop()
 			continue
 		}
 
@@ -410,10 +410,10 @@ export fn walk(tree &FileTree, root &String = "", max_entries UInt?) List[WalkEn
 	var pending = List[WalkEntry]()
 	push_children(tree, start, pending)?
 
-	while not pending.is_empty() {
-		top := pending.length() - 1
-		entry := WalkEntry(pending[top].path.clone(), pending[top].directory)
-		pending.remove(top)
+	while true {
+		entry := pending.pop()
+		if entry == null { break }
+
 		found.append(WalkEntry(relative(entry.path, start), entry.directory))
 		if (max_entries != null) and found.length() > max_entries {
 			return error(limit_exceeded())

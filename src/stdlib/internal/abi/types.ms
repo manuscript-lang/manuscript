@@ -2,12 +2,8 @@
 
 import Bytes from "@std/bytes.ms"
 
-export type MsBuf {
-	ptr, len, cap UInt
-}
-
 export type MsFsEvent {
-	path_ptr, path_len, path_cap UInt
+	path Bytes
 	kind Int
 }
 

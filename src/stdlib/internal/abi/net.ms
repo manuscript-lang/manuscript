@@ -105,10 +105,7 @@ export extern fn ms_serve_rt_spec_retain(
 	spec Ptr[NativeWorkerSpecRaw]?
 ) Ptr[NativeWorkerSpecRaw]?
 
-// Copies the address the server listens on into `buf` and returns its length.
-export extern fn ms_serve_rt_address_text(
-	serving Ptr[NativeServingRaw]?, buf Ptr[UInt8], cap UInt
-) UInt
+export extern fn ms_serve_rt_address_text(serving Ptr[NativeServingRaw]?) Bytes
 
 export extern fn msstd_serve_rt_accept(serving Ptr[NativeServingRaw]?) Int!
 
@@ -214,19 +211,15 @@ export extern fn msstd_net_handle_close(handle Ptr[NativeHandleRaw]?) Void
 
 export extern fn msstd_net_handle_close_if_last(handle Ptr[NativeHandleRaw]?) Void
 
-// Copies the handle's local (`which` 0) or peer (1) address text into `buf` and returns
-// its length. Plain C ABI: C fills the buffer, Manuscript builds the `String`.
-export extern fn ms_net_handle_text(
-	handle Ptr[NativeHandleRaw]?, which CInt, buf Ptr[UInt8], cap UInt
-) UInt
+// The handle's local (`which` 0) or peer (1) address bytes.
+export extern fn ms_net_handle_text(handle Ptr[NativeHandleRaw]?, which CInt) Bytes
 
 export extern fn msstd_net_connection_is_closed(handle Ptr[NativeHandleRaw]?) Bool
 
-// Reads at most `cap` bytes into `dst`; `null` is the end of the stream. A plain C ABI
-// call: Manuscript allocates the buffer and builds the `Bytes`.
-export extern fn ms_net_read_into(
-	handle Ptr[NativeHandleRaw]?, timeout Duration?, dst Ptr[UInt8], cap UInt
-) UInt?!
+// Reads at most `cap` bytes; `null` is the end of the stream.
+export extern fn ms_net_read(
+	handle Ptr[NativeHandleRaw]?, timeout Duration?, cap UInt
+) Bytes?!
 
 export extern fn msstd_net_connection_shutdown_write(handle Ptr[NativeHandleRaw]?) Void!
 

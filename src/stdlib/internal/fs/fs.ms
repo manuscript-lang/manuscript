@@ -6,7 +6,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr, list_ptr from "@std/c.ms",
+	Ptr from "@std/c.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	CopyOptions, FileEvent, FileEventKind, FileHandle, OpenMode, OpenOptions,
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
@@ -14,10 +14,8 @@ import (
 
 	FILE_OP_SEEK, ms_fs_file_free, ms_fs_file_name_text, ms_fs_file_read_whole,
 	ms_fs_path_resolve, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
-	ms_io_read_into, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
+	ms_io_read, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
-	bytes_from_c, msrt_bytes_adopt, msrt_bytes_buffer,
-	msrt_list_into_bytes from "@std/internal/c/memory.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
 	already_exists, invalid_input from "@std/internal/runtime/errors.ms",
@@ -171,26 +169,20 @@ fn move RawWatcher.drop() Void {
 // ms: allow_effect ffi
 export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
 	limit := max_bytes or IO_CHUNK
-	cap := if limit < IO_CHUNK { limit } else { IO_CHUNK }
-	var buf = msrt_bytes_buffer(cap)
-	got := ms_io_read_into(file.raw, 0, false, true, true, list_ptr(buf), cap)?
-	if got == null { return ok(null) }
-
-	buf.truncate(got)
-	return ok(msrt_list_into_bytes(buf))
+	return ms_io_read(
+		file.raw, 0, false, true, true, if limit < IO_CHUNK { limit } else { IO_CHUNK }
+	)
 }
 
 // Reads `size` bytes at `offset` (or at the stream position when not `positioned`).
 // ms: allow_effect ffi
 export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes! {
 	if size.to_int() == null { return error(invalid_input()) }
-
-	var buf = msrt_bytes_buffer(size)
-	got := ms_io_read_into(
-		file.raw, offset.to_int() or -1, positioned, false, false, list_ptr(buf), size
-	)?
-	buf.truncate(got or 0)
-	return ok(msrt_list_into_bytes(buf))
+	return ok(
+		ms_io_read(
+			file.raw, offset.to_int() or -1, positioned, false, false, size
+		)? or Bytes()
+	)
 }
 
 IO_CHUNK UInt := 65536
@@ -199,8 +191,7 @@ IO_CHUNK UInt := 65536
 // hands over.
 // ms: allow_effect ffi
 export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
-	raw := ms_fs_file_read_whole(file.raw, max_bytes)?
-	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+	return ms_fs_file_read_whole(file.raw, max_bytes)
 }
 
 export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
@@ -209,9 +200,7 @@ export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 
 // ms: allow_effect ffi
 export fn fs_file_name(file &NativeFile) Bytes {
-	return bytes_from_c(
-		(buf) => ms_fs_file_name_text(file.raw, buf.pointer(), buf.length())
-	)
+	return ms_fs_file_name_text(file.raw)
 }
 
 // The next event, or null once the watcher ends.
@@ -220,8 +209,7 @@ export fn msstd_fs_watch_next(watcher &RawWatcher) FileEvent?! {
 	raw := ms_fs_watch_next(watcher.raw)?
 	if raw == null { return ok(null) }
 
-	bytes := msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap)
-	path := lossy_utf8(bytes)
+	path := lossy_utf8(raw.path)
 	kind := if raw.kind == 2 {
 		FileEventKind.Rescan
 	} else if raw.kind == 1 {
@@ -244,8 +232,7 @@ export fn fs_canonicalize(path &Bytes) Bytes! {
 // hands over.
 // ms: allow_effect ffi
 export fn fs_read_whole(path &String, max_bytes UInt?) Bytes! {
-	raw := ms_fs_read_whole(path, max_bytes)?
-	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+	return ms_fs_read_whole(path, max_bytes)
 }
 
 // ms: allow_effect ffi

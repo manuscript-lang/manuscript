@@ -98,26 +98,18 @@ fn abs_diff(a, b UInt) UInt {
 // What the chunks of a PNG say: the header fields, the palette and transparency
 // bytes, the joined pixel data, and where the chunk walk stands.
 type PngInfo {
-	width, height, depth UInt
-	color PngColor
-	interlaced Bool
-	palette, transparency List[UInt]
-	idat BytesBuilder
-	have_header, have_end, idat_seen, idat_closed Bool
+	width, height, depth UInt = 0
+	color PngColor = PngColor.Gray
+	interlaced Bool = false
+	palette, transparency List[UInt] = []
+	idat BytesBuilder = BytesBuilder()
+	have_header, have_end, idat_seen, idat_closed Bool = false
 }
 
 // One chunk's place in the file: where it starts, where its body starts, the body
 // length, and its four-letter type as a number.
 type Chunk {
 	at, body, length, kind UInt
-}
-
-fn png_info() PngInfo {
-	return PngInfo(
-		width: 0, height: 0, depth: 0, color: PngColor.Gray, interlaced: false,
-		palette: [], transparency: [], idat: BytesBuilder(), have_header: false,
-		have_end: false, idat_seen: false, idat_closed: false
-	)
 }
 
 PNG_MAGIC Bytes := Bytes([137, 80, 78, 71, 13, 10, 26, 10])
@@ -272,7 +264,7 @@ fn png_check(info &PngInfo) Void! {
 fn png_read(data &Bytes, max_pixels UInt?) PngInfo! {
 	png_signature(data)?
 
-	var info = png_info()
+	var info = PngInfo()
 	var at UInt = 8
 	while at < data.length() and not info.have_end {
 		at = png_chunk_step(info, data, at, max_pixels)?
@@ -553,9 +545,7 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 		return error(too_big("PNG dimensions too large"))
 	}
 
-	n := channels
-
-	color := match n.to_int_wrapping() {
+	color := match channels.to_int_wrapping() {
 		1 => 0
 		2 => 4
 		3 => 2
@@ -563,12 +553,12 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	}
 
 	var raw = BytesBuilder()
-	row_bytes := width * n
+	row_bytes := width * channels
 	var prev List[UInt] = [0].repeated(row_bytes)
 
 	for y in 0..height {
 		row := (0..row_bytes).map(i => pixels[y * row_bytes + i].to_uint64())
-		raw.extend(filter_row(row, prev, n).map(v => byte_up(v)))
+		raw.extend(filter_row(row, prev, channels).map(v => byte_up(v)))
 		prev = row
 	}
 

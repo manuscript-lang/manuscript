@@ -1,9 +1,11 @@
 import (
 	BigRat, rat_of_float, rat_of_int from "@std/math/big.ms",
-	frexp, ldexp, sqrt from "@std/math/math.ms",
+	frexp, infinity, ldexp, max_float, sqrt from "@std/math/math.ms",
 
 	signed from "@std/internal/runtime/errors.ms",
 )
+
+MIN_NORMAL := 2.2250738585072014e-308
 
 /*
 Summary statistics over a `List[Float]`, in binary64 arithmetic.
@@ -42,9 +44,7 @@ export fn mean(values &List[Float]) Float? {
 
 	// Keep the existing NaN/infinity behavior; only a finite-input overflow needs
 	// repair.
-	for value in values {
-		if not value.is_finite() { return ordinary }
-	}
+	if not values.all(value => value.is_finite()) { return ordinary }
 
 	// Exact accumulation preserves small cancellation residuals that scaling would
 	// discard.
@@ -219,7 +219,7 @@ fn deviation_from_variance(
 	values &List[Float], spread_squared Float, correction UInt
 ) Float {
 	ordinary := sqrt(spread_squared)
-	if spread_squared.is_finite() and spread_squared >= 2.2250738585072014e-308 {
+	if spread_squared.is_finite() and spread_squared >= MIN_NORMAL {
 		return ordinary
 	}
 
@@ -237,9 +237,9 @@ fn deviation_from_variance(
 
 	// Sample deviation is at most sqrt(2) times scale. Only these extreme inputs
 	// can cross Float's overflow midpoint; decide that boundary exactly.
-	if scale > 1.7976931348623157e308 / 2.0 {
-		if sample_deviation_overflows(values) { return 1.0 / 0.0 }
-		return result.min(1.7976931348623157e308)
+	if scale > max_float / 2.0 {
+		if sample_deviation_overflows(values) { return infinity }
+		return result.min(max_float)
 	}
 
 	return result
@@ -376,15 +376,12 @@ export fn bin_counts(values &List[Float], bins UInt) BinCounts? {
 
 	low := values.min() or 0.0
 	high := values.max() or 0.0
-	if needs_exact_bins(values, low, high, bins) {
-		return BinCounts(
-			low: low, high: high, counts: exact_bin_counts(values, low, high, bins)
-		)
+	counts := if needs_exact_bins(values, low, high, bins) {
+		exact_bin_counts(values, low, high, bins)
+	} else {
+		float_bin_counts(values, low, high, bins)
 	}
-
-	return BinCounts(
-		low: low, high: high, counts: float_bin_counts(values, low, high, bins)
-	)
+	return BinCounts(low: low, high: high, counts: counts)
 }
 
 // Whether the bin width is so small it is subnormal, so floating-point binning would
@@ -394,7 +391,7 @@ fn needs_exact_bins(values &List[Float], low, high Float, bins UInt) Bool {
 
 	// A range beyond the Float maximum is measured in halves so the width stays finite.
 	width := bin_width(low, high, bins)
-	if width >= 2.2250738585072014e-308 { return false }
+	if width >= MIN_NORMAL { return false }
 
 	return values.all(value => value.is_finite())
 }
@@ -510,7 +507,7 @@ export fn correlation(xs, ys &List[Float]) Float? {
 	// gives exactly 1.0; the product of two roots is not. The roots are the
 	// fallback when the product would lose its precision to underflow.
 	product := s.xx * s.yy
-	root := if product >= 2.2250738585072014e-308 {
+	root := if product >= MIN_NORMAL {
 		sqrt(product)
 	} else {
 		sqrt(s.xx) * sqrt(s.yy)
@@ -533,25 +530,22 @@ Example: `linear_regression([1.0, 2.0, 3.0], [3.0, 5.0, 7.0])` has slope `2.0` a
 export fn linear_regression(xs, ys &List[Float]) Regression? {
 	s := spread(xs, ys)?
 
-	if (
+	if not (
 		well_conditioned(s.mean_x, s.xx, xs.length(), false)
 		and well_conditioned(s.mean_y, s.yy, ys.length(), true)
 	) {
-		slope := s.xy / s.xx
-		return Regression(slope: slope, intercept: s.mean_y - slope * s.mean_x)
-	}
+		x_exponent := unit_exponent(xs)
 
-	x_exponent := unit_exponent(xs)
-
-	if x_exponent != null {
-		y_exponent := unit_exponent(ys)
-		if y_exponent != null {
-			return finite_regression(xs, ys, x_exponent, y_exponent)
+		if x_exponent != null {
+			y_exponent := unit_exponent(ys)
+			if y_exponent != null {
+				return finite_regression(xs, ys, x_exponent, y_exponent)
+			}
 		}
-	}
 
-	// Nonfinite input follows Float rules around the plain means.
-	if s.xx == 0.0 { return null }
+		// Nonfinite input follows Float rules around the plain means.
+		if s.xx == 0.0 { return null }
+	}
 
 	slope := s.xy / s.xx
 	return Regression(slope: slope, intercept: s.mean_y - slope * s.mean_x)

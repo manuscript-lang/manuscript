@@ -282,14 +282,16 @@ fn var Table[E].clear() Void {
 		return
 	}
 
-	var i = self.used
+	while self.used > 0 {
+		at := self.used - 1
+		slot := buf_slot_at[E](self.slots, self.cap, at)
 
-	while i > 0 {
-		i -= 1
-
-		slot := buf_slot_at[E](self.slots, self.used, i)
 		if (buf_slot_hash[E](slot) & TABLE_LIVE_BIT) != 0 {
 			gone := buf_take_slot[E](slot)
+			self.used = at
+			self.len -= 1
+		} else {
+			self.used = at
 		}
 	}
 

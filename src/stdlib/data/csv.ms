@@ -4,7 +4,7 @@ import (
 	Bytes, join from "@std/bytes.ms",
 	ReadStream, WriteStream, through from "@std/io/io.ms",
 
-	Reader, csv_reader from "@std/internal/encoding/csv_reader.ms",
+	csv_reader from "@std/internal/encoding/csv_reader.ms",
 	NO_POS from "@std/internal/runtime/errors.ms",
 )
 
@@ -22,10 +22,8 @@ export type CsvOptions {
 	max_cells UInt?
 }
 
-// A reader over `text`, or the error of invalid options.
-fn open_reader(hold text &String, options &CsvOptions) Reader! {
-	check_options(options)?
-	return ok(csv_reader(text, options.delimiter))
+fn limit_error() Error {
+	return Error("CSV: limit exceeded", kind: "EOVERFLOW")
 }
 
 // Parses CSV into rows of cells. Empty lines are skipped, and a quoted cell may hold
@@ -35,27 +33,15 @@ fn open_reader(hold text &String, options &CsvOptions) Reader! {
 // A CRLF inside a quoted cell reads as LF, so a cell holds one newline spelling
 // whatever the file's line ending was.
 export fn parse(text &String, options &CsvOptions = CsvOptions()) List[List[String]]! {
-	rows_budget := (options.max_rows or NO_POS)
-	cells_budget := (options.max_cells or NO_POS)
-	var reader = open_reader(text, options)?
 	var rows = List[List[String]]()
-	var cells UInt = 0
-	var row List[String] = []
 
-	while true {
-		row = []
-
-		found := reader.read_record(
-			rows.length(), (r, c, cell) => row.append(cell.clone())
-		)?
-		if found == null { break }
-		if rows.length() >= rows_budget or row.length() > cells_budget - cells {
-			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
-		}
-
-		cells += row.length()
-		rows.append(row)
-	}
+	each_cell(
+		text,
+		(r, c, cell) => {
+			if r >= rows.length() { rows.append([]) } rows[r].append(cell.clone())
+		},
+		options,
+	)?
 
 	return ok(rows)
 }
@@ -70,9 +56,11 @@ export fn each_cell(
 	f fn(UInt, UInt, &String) Void,
 	options &CsvOptions = CsvOptions()
 ) Void! {
+	check_options(options)?
+
 	rows_budget := (options.max_rows or NO_POS)
 	cells_budget := (options.max_cells or NO_POS)
-	var reader = open_reader(text, options)?
+	var reader = csv_reader(text, options.delimiter)
 	var rows UInt = 0
 	var cells UInt = 0
 
@@ -82,7 +70,7 @@ export fn each_cell(
 
 		count := found
 		if rows >= rows_budget or count > cells_budget - cells {
-			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
+			return error(limit_error())
 		}
 
 		cells += count
@@ -177,9 +165,7 @@ fn var CsvRows.boundary(data &Bytes) UInt {
 
 fn CsvRows.check_size(size UInt) Void! {
 	limit := self.max_record_bytes
-	if limit != null and size > limit {
-		return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
-	}
+	if limit != null and size > limit { return error(limit_error()) }
 }
 
 // Holds a block with no record end until its record completes.
@@ -286,9 +272,7 @@ export fn stringify(
 	for row in rows {
 		append_row(out, row, delimiter, specials, crlf)
 		out += options.line_ending
-		if out.length() > limit {
-			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
-		}
+		if out.length() > limit { return error(limit_error()) }
 	}
 
 	return ok(out)

@@ -1,7 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	to_u8 from "@std/internal/c/int.ms",
 	ASCII85_VALUES, BASE32_HEX_SYMBOLS, BASE32_HEX_VALUES, BASE32_SYMBOLS,
 	BASE32_VALUES, BASE64_SYMBOLS, BASE64_URL_SYMBOLS, BASE64_URL_VALUES, BASE64_VALUES,
 	HEX_SYMBOLS, HEX_VALUES from "@std/internal/encoding/tables.ms",
@@ -212,9 +211,7 @@ export fn base32_encode(data &Bytes, options &Base32Options = Base32Options()) S
 
 	while at + 5 <= size {
 		word := (
-			data.get(at).to_int() * 4294967296 + data.get(at + 1).to_int() * 16777216
-			+ data.get(at + 2).to_int() * 65536 + data.get(at + 3).to_int() * 256
-			+ data.get(at + 4).to_int()
+			(data.uint32_be(at).get_or(0).to_int() << 8) | data.get(at + 4).to_int()
 		)
 		at += 5
 		for k in 0..8 {
@@ -657,12 +654,10 @@ export fn utf16_decode(
 		index += 1
 		if scalar > 65535 { index += 1 }
 		size += utf8_width(scalar)
-		if size > limit { return error(Error("limit exceeded", kind: "EOVERFLOW")) }
+		if size > limit { return error(limit_exceeded()) }
 
 		if not reserved {
-			out = builder_with_capacity(
-				if unit_count < limit { unit_count } else { limit }
-			)
+			out = builder_with_capacity(unit_count.min(limit))
 			reserved = true
 		}
 
@@ -707,7 +702,7 @@ export fn latin1_encode(text &String) Bytes! {
 	for scalar in text.scalar_values() {
 		if scalar > 255 { return error(invalid_data()) }
 
-		out.append(to_u8(scalar))
+		out.append(scalar.to_uint8_wrapping())
 	}
 
 	return ok(out.build())

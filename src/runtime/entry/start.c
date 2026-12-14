@@ -12,6 +12,7 @@
 
 #include "abi/fault.h"
 #include "base/alloc.h"
+#include "base/bytes.h"
 #include "base/cstr.h"
 #include "base/env.h"
 #include "base/file.h"
@@ -43,15 +44,12 @@ static int64_t main_result, start_nanos;
 static _Atomic uint8_t pending_signal, bench_sink;
 static _Atomic int64_t test_timeout_ns = -1;
 
-/* Plain C ABI access to the startup arguments: Manuscript builds the list. `ms_arg_text` copies argument `index` (0 is
- * the executable) into `dst` and returns its length, which is more than `cap` when it did not fit. */
+/* Startup arguments: `ms_arg_text` returns argument `index` (0 is the executable) as raw bytes. */
 uint64_t ms_arg_count(void) { return argument_values != NULL && argument_count > 0 ? (uint64_t)argument_count : 0; }
-uint64_t ms_arg_text(uint64_t index, uint8_t *dst, uint64_t cap) {
-  if (index >= ms_arg_count()) return 0;
-  const char *text = argument_values[index];
-  const uint64_t len = (uint64_t)ms_span_of_text(text).len;
-  if (len <= cap && len > 0) memcpy(dst, text, len);
-  return len;
+void ms_arg_text(uint64_t index, MsBytes *out) {
+  *out = (MsBytes){0};
+  if (index >= ms_arg_count()) return;
+  *out = ms_bytes_from_span(ms_span_of_text(argument_values[index]));
 }
 int64_t msrt_start_nanos(void) { return start_nanos; }
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }
