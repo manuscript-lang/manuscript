@@ -383,20 +383,9 @@ FILTER_ARITY Map[String, UInt] := {
 	"contains": 1, "truncate": 1, "replace": 2
 }
 MAX_DEPTH UInt := 64
-
-// The comparison a symbol token writes, or null when it is not one.
-fn comparison_of(t &Tok) Operator? {
-	if t.kind != TokKind.Sym { return null }
-
-	return match t.text.view(0, t.text.length()) {
-		"==" => Operator.Eq
-		"!=" => Operator.Ne
-		"<" => Operator.Lt
-		"<=" => Operator.Le
-		">" => Operator.Gt
-		">=" => Operator.Ge
-		_ => null
-	}
+COMPARISON_OPS Map[String, Operator] := {
+	"==": Operator.Eq, "!=": Operator.Ne, "<": Operator.Lt, "<=": Operator.Le,
+	">": Operator.Gt, ">=": Operator.Ge
 }
 
 type ExprParser {
@@ -464,7 +453,7 @@ fn var ExprParser.not_expr() Expr! {
 fn var ExprParser.compare() Expr! {
 	left := self.filtered()?
 	t := self.peek().clone()
-	comparison := comparison_of(t)
+	comparison := if t.kind == TokKind.Sym { COMPARISON_OPS.get(t.text) } else { null }
 	if comparison == null { return ok(left) }
 
 	self.at += 1
@@ -619,15 +608,10 @@ fn valid_loop_name(name &String) Bool {
 	return is_word_start(name.view_bytes()[0])
 }
 
-fn valid_loop_names(first, second &String, two Bool) Bool {
-	if not valid_loop_name(first) { return false }
-	return not two or valid_loop_name(second)
-}
-
 type Builder {
 	tokens List[Token]
-	at UInt
 	html Bool
+	at UInt = 0
 }
 
 fn var Builder.statement(word, rest &String, token &Token, depth UInt) Node! {
@@ -670,18 +654,18 @@ fn var Builder.block(depth UInt) BlockEnd! {
 }
 
 fn Builder.emit(body &String, line UInt) Node! {
-	var expr = parse_expr(body, line)?
-	var escape_output = self.html
-	last := trailing_filter(expr)
-
-	if last == "raw" {
-		escape_output = false
-		expr = strip_filter(expr)
-	} else if last == "escape" and self.html {
-		expr = strip_filter(expr)
-	}
-
-	return ok(Node.Emit(expr, escape_output))
+	expr := parse_expr(body, line)?
+	return ok(
+		match expr {
+			Call(name, args) => if name == "raw" {
+				Node.Emit(args[0].clone(), false)
+			} else if name == "escape" and self.html {
+				Node.Emit(args[0].clone(), true)
+			} else {
+				Node.Emit(expr, self.html)
+			} _ => Node.Emit(expr, self.html)
+		}
+	)
 }
 
 // Parses the branch after an `else` up to its `end`; `reason` is the error when the
@@ -727,17 +711,16 @@ fn var Builder.for_block(header &String, line, depth UInt) Node! {
 		return error(syntax_error(line: line, reason: "for needs `name in value`"))
 	}
 
-	names := header.view(0, at).split(",")
+	names := header.view(0, at).split(",").map(s => s.trim().clone())
 	if names.length() > 2 {
 		return error(syntax_error(line: line, reason: "for takes one or two names"))
 	}
-
-	first := names[0].trim().clone()
-	second := if names.length() == 2 { names[1].trim().clone() } else { "" }
-	if not valid_loop_names(first, second, names.length() == 2) {
+	if not names.all(n => valid_loop_name(n)) {
 		return error(syntax_error(line: line, reason: "bad loop name"))
 	}
 
+	first := names[0].clone()
+	second := if names.length() == 2 { names[1].clone() } else { "" }
 	source := parse_expr(header.view((at) + 4, header.length()), line)?
 	body := self.block(depth + 1)?
 	var otherwise = List[Node]()
@@ -760,20 +743,6 @@ fn first_word(body &String) String {
 
 fn after_word(body &String) String {
 	return body.view(first_word(body).length(), body.length()).trim().clone()
-}
-
-fn trailing_filter(expr &Expr) String {
-	return match expr {
-		Call(name, _) => name.clone()
-		_ => ""
-	}
-}
-
-fn strip_filter(expr Expr) Expr {
-	return match expr {
-		Call(_, args) => args[0].clone()
-		_ => expr
-	}
 }
 
 // The nodes of template `source`; a block left open or closed too early is a syntax

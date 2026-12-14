@@ -217,12 +217,17 @@ fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	)
 }
 
-fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
+fn active_shared(native &NativeWebSocket) Ptr[WsShared]! {
 	sh := native.shared
 	if sh == null or ws_session_ended(sh, native.conn) {
 		return error(resource_closed())
 	}
 
+	return ok(sh)
+}
+
+fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
+	sh := active_shared(native)?
 	limit := native.max_message_bytes
 	if limit != null and data.length() > limit { return error(limit_exceeded()) }
 	if text and not is_valid(data) { return error(invalid_data()) }
@@ -239,11 +244,7 @@ fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
 }
 
 fn ws_session_ping(native &NativeWebSocket, data &Bytes) Void! {
-	sh := native.shared
-	if sh == null or ws_session_ended(sh, native.conn) {
-		return error(resource_closed())
-	}
-
+	void active_shared(native)?
 	return ws_session_control(
 		native, WS_OP_PING, data, WS_CONTROL_WRITE_NS, "i/o timeout"
 	)
@@ -287,15 +288,15 @@ fn answer_ping(native &NativeWebSocket, body Bool, payload &Bytes) Void! {
 
 // Replies to a protocol or limit failure the decoder found, and builds the error.
 fn handle_decode_error(native &NativeWebSocket, derr &WsDecError) Error {
+	var err = truncated()
+
 	match derr.kind {
 		Protocol => {
-			payload := ws_protocol_error_payload(derr.text)
 			void ws_session_control(
-				native, WS_OP_CLOSE, payload, WS_CONTROL_WRITE_NS, ""
+				native, WS_OP_CLOSE, ws_protocol_error_payload(derr.text),
+				WS_CONTROL_WRITE_NS, ""
 			)
-			if derr.body { return finish_receive(native, truncated()) }
-
-			return finish_receive(native, Error(f"websocket: {derr.text}", kind: "EIO"))
+			if not derr.body { err = Error(f"websocket: {derr.text}", kind: "EIO") }
 		}
 		Limit => {
 			if derr.reply_close {
@@ -303,19 +304,19 @@ fn handle_decode_error(native &NativeWebSocket, derr &WsDecError) Error {
 					native, WS_CLOSE_MESSAGE_TOO_BIG, Bytes([]), WS_CONTROL_WRITE_NS
 				)
 			}
-			if derr.body { return finish_receive(native, truncated()) }
-
-			return finish_receive(native, limit_exceeded())
+			if not derr.body { err = limit_exceeded() }
 		}
 		InvalidPayload => {
 			ws_send_close(
 				native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CONTROL_WRITE_NS
 			)
-			return finish_receive(native, invalid_data())
+			err = invalid_data()
 		}
-		Overflow => return finish_receive(native, limit_exceeded())
-		Corrupt => return finish_receive(native, truncated())
+		Overflow => err = limit_exceeded()
+		Corrupt => void
 	}
+
+	return finish_receive(native, err)
 }
 
 fn truncated() Error {

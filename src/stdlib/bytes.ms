@@ -164,26 +164,15 @@ fn Bytes.last_index_of(value &Bytes) UInt? {
 }
 
 // Tests whether the receiver begins with these bytes.
-// ms: allow_effect ffi
 fn Bytes.starts_with(prefix &Bytes) Bool {
 	n := prefix.length()
-	if n == 0 { return true }
-
-	return n <= self.length() and memcmp(bytes_ptr(self), bytes_ptr(prefix), n) == 0
+	return n <= self.length() and self.view(0, n) == prefix
 }
 
 // Tests whether the receiver ends with these bytes.
-// ms: allow_effect ffi
 fn Bytes.ends_with(suffix &Bytes) Bool {
 	n := suffix.length()
-	if n == 0 { return true }
-
-	return (
-		n <= self.length()
-		and memcmp(
-			bytes_ptr(self.view(self.length() - n, self.length())), bytes_ptr(suffix), n
-		) == 0
-	)
+	return n <= self.length() and self.view(self.length() - n, self.length()) == suffix
 }
 
 // The first byte's address, valid while the receiver is alive and unchanged.
@@ -646,17 +635,9 @@ fn read_word(data &Bytes, at, width UInt, little Bool) Int! {
 
 	var out = 0
 
-	if little {
-		var shift = 0
-
-		for i in 0..width {
-			out = out | (data[at + i].to_int() << shift)
-			shift += 8
-		}
-	} else {
-		for i in 0..width {
-			out = (out << 8) | data[at + i].to_int()
-		}
+	for i in 0..width {
+		place := if little { width - 1 - i } else { i }
+		out = (out << 8) | data[at + place].to_int()
 	}
 
 	return ok(out)

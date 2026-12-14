@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
 	ms_zlib_decode, ms_zlib_decoder_free, ms_zlib_decoder_new, ms_zlib_encode,
@@ -16,9 +16,7 @@ NO_LIMIT := -1
 
 fn limit_of(max_bytes UInt?) Int {
 	if max_bytes == null { return NO_LIMIT }
-
-	limit := max_bytes
-	return limit.to_int() or NO_LIMIT
+	return max_bytes.to_int() or NO_LIMIT
 }
 
 export type ZlibEncoder {
@@ -99,14 +97,8 @@ export fn zlib_decompress(data &Bytes, format Int, max_bytes UInt?) Bytes! {
 fn zlib_ws_deflate_inner(data &Bytes) Bytes! {
 	var enc = zlib_encoder_new(ZLIB_DEFLATE, WS_DEFLATE_LEVEL)?
 	raw := enc.encode(data, ZLIB_SYNC, null)?
-	n := raw.length()
-
-	if (
-		n >= 4 and raw.get(n - 4) == 0 and raw.get(n - 3) == 0 and raw.get(n - 2) == 255
-		and raw.get(n - 1) == 255
-	) {
-		sliced := raw.slice(0, n - 4)
-		if sliced.is_ok() { return ok(sliced.get()) }
+	if raw.ends_with(WS_INFLATE_TRAILER.view(0, 4)) {
+		return ok(raw.view(0, raw.length() - 4).clone())
 	}
 
 	return ok(raw)
@@ -125,9 +117,5 @@ export fn zlib_ws_inflate(data &Bytes, max_bytes UInt?) Bytes! {
 	if tail.is_empty() { return ok(head) }
 	if head.is_empty() { return ok(tail) }
 
-	var out = BytesBuilder()
-	out.reserve(head.length() + tail.length())
-	out.append_bytes(head)
-	out.append_bytes(tail)
-	return ok(out.build())
+	return ok(head.concat(tail))
 }

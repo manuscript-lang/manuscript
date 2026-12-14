@@ -285,46 +285,15 @@ fn header_prefix(data &Bytes, start UInt, format TarFormat) Bytes {
 	return Bytes([])
 }
 
-// A decimal number's sign and where its digits start.
-type Sign {
-	negative Bool
-	digits_at UInt
-}
-
-fn decimal_sign(s &Bytes) Sign {
-	if s.is_empty() { return Sign(negative: false, digits_at: 0) }
-
-	first := s.get(0).to_int()
-	if first != 43 and first != 45 { return Sign(negative: false, digits_at: 0) }
-
-	return Sign(negative: first == 45, digits_at: 1)
-}
-
 fn parse_dec(s &Bytes) Int! {
-	sign := decimal_sign(s)
-	if sign.digits_at >= s.length() { return error(invalid_data()) }
+	text := s.decode_utf8()
 
-	limit := (NO_POS - 9) / 10
-	var x UInt = 0
-
-	for i in sign.digits_at..s.length() {
-		ch := s.get(i).to_uint64()
-		if ch < 48 or ch > 57 or x > limit { return error(invalid_data()) }
-
-		x = x * 10 + (ch - 48)
+	if text != null {
+		n := text.parse_int()
+		if n != null { return ok(n) }
 	}
 
-	return signed_magnitude(x, sign.negative)
-}
-
-// The number with magnitude `x` and the given sign, when it fits an `Int`.
-fn signed_magnitude(x UInt, negative Bool) Int! {
-	max_mag := if negative { I64_MAX + 1 } else { I64_MAX }
-	if x > max_mag { return error(invalid_data()) }
-	if not negative { return ok(x.to_int_wrapping()) }
-	if x == max_mag { return ok(-9223372036854775807 - 1) }
-
-	return ok(0 - x.to_int_wrapping())
+	return error(invalid_data())
 }
 
 fn pax_valid_record(key, value &Bytes) Bool {

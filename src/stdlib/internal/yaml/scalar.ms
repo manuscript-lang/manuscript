@@ -3,10 +3,10 @@ import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
-	ascii_digit from "@std/internal/text/ascii.ms",
+	ascii_digit, ascii_hex from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
-	Context, Flow, advance, blank_trim_view, cur, flow_indicator, flow_invalid,
-	flow_position, peek, separates_colon, yaml_invalid,
+	Context, Flow, advance, blank, blank_trim_view, cur, flow_indicator, flow_invalid,
+	flow_position, separates_colon, step, yaml_invalid,
 	yaml_unsupported from "@std/internal/yaml/base.ms",
 )
 
@@ -22,12 +22,17 @@ enum ScalarKind {
 	Text
 }
 
-// Escape letters after a backslash and the text each stands for, in the same order.
-escape_letters := "0abt\tnvfreN_LP"
-escape_texts := [
-	"\u{0}", "\u{7}", "\u{8}", "\t", "\t", "\n", "\u{b}", "\u{c}", "\r", "\u{1b}",
-	"\u{85}", "\u{a0}", "\u{2028}", "\u{2029}"
-]
+ESCAPE_MAP Map[String, String] := {
+	"0": "\u{0}", "a": "\u{7}", "b": "\u{8}", "t": "\t", "\t": "\t", "n": "\n",
+	"v": "\u{b}", "f": "\u{c}", "r": "\r", "e": "\u{1b}", "N": "\u{85}", "_": "\u{a0}",
+	"L": "\u{2028}", "P": "\u{2029}", " ": " ", "\"": "\"", "/": "/", "\\": "\\"
+}
+KEYWORD_KINDS Map[String, ScalarKind] := {
+	"~": ScalarKind.Null, "null": ScalarKind.Null, "Null": ScalarKind.Null,
+	"NULL": ScalarKind.Null, "true": ScalarKind.True, "True": ScalarKind.True,
+	"TRUE": ScalarKind.True, "false": ScalarKind.False, "False": ScalarKind.False,
+	"FALSE": ScalarKind.False
+}
 
 // Reads the empty lines after a line break inside a quoted scalar, whose first break
 // has been consumed. With no empty lines the break folds to one space; with empty lines
@@ -37,10 +42,10 @@ fn folded_break(var flow &Flow, escaped Bool) String {
 	var result = ""
 
 	while true {
-		while peek(flow) == " " or peek(flow) == "\t" { advance(flow) }
-		if peek(flow) != "\n" { break }
+		while blank(cur(flow)) { flow.pos += 1 }
+		if cur(flow) != 10 { break }
 
-		advance(flow)
+		flow.pos += 1
 		result = result.concat("\n")
 	}
 
@@ -51,48 +56,19 @@ fn folded_break(var flow &Flow, escaped Bool) String {
 
 // The text of a `\x`, `\u` or `\U` escape, whose letter has been consumed.
 fn hex_escape(var flow &Flow, letter &String) String! {
-	var digits = if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
-	var hex = ""
-
-	while digits > 0 {
-		digit := advance(flow)
-		if digit == "" or not "0123456789abcdefABCDEF".contains(digit) {
+	digits UInt := if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
+	start := flow.pos
+	for ignored in 0..digits {
+		if not ascii_hex(step(flow)) {
 			return error(flow_invalid(flow, "invalid Unicode escape"))
 		}
-
-		hex = hex.concat(digit)
-		digits -= 1
 	}
 
-	parsed := parse_int(hex, 16)
+	parsed := parse_int(flow.text.view(start, flow.pos), 16)
 	if parsed.is_error() { return error(flow_invalid(flow, "invalid Unicode escape")) }
 	if text := from_scalars([parsed.get()]) { return ok(text) }
 
 	return error(flow_invalid(flow, "invalid Unicode scalar"))
-}
-
-// Appends the text of the escape `letter`, which follows a backslash.
-fn escape_into(var flow &Flow, var result &String, letter &String) Void! {
-	if letter == "" { return error(flow_invalid(flow, "invalid string escape")) }
-
-	at := escape_letters.index_of(letter)
-
-	if at != null {
-		result += escape_texts[at]
-		return ok()
-	}
-
-	if " \"/\\".contains(letter) {
-		result += letter
-		return ok()
-	}
-
-	if letter == "x" or letter == "u" or letter == "U" {
-		result += hex_escape(flow, letter)?
-		return ok()
-	}
-
-	return error(flow_invalid(flow, "invalid string escape"))
 }
 
 // Reads the escape after a backslash into `result`.
@@ -104,7 +80,15 @@ fn quoted_escape(var flow &Flow, var result &String) Void! {
 		return ok()
 	}
 
-	return escape_into(flow, result, letter)
+	if letter == "x" or letter == "u" or letter == "U" {
+		result += hex_escape(flow, letter)?
+		return ok()
+	}
+
+	mapped := ESCAPE_MAP.get(letter)
+	if mapped == null { return error(flow_invalid(flow, "invalid string escape")) }
+
+	result += mapped
 }
 
 // Handles a quote character inside a quoted scalar and reports whether it closes the
@@ -113,8 +97,8 @@ fn close_quote(var flow &Flow, quote &String, var result, whitespace &String) Bo
 	result += whitespace
 	whitespace = ""
 
-	if quote == "'" and peek(flow) == "'" {
-		advance(flow)
+	if quote == "'" and cur(flow) == 39 {
+		flow.pos += 1
 		result += "'"
 		return false
 	}
@@ -167,10 +151,6 @@ fn digit_text(text &String) Bool {
 	return text != "" and text.scalar_values().all(code => ascii_digit(code))
 }
 
-fn spelled(text, lower, title, upper &String) Bool {
-	return text == lower or text == title or text == upper
-}
-
 // `text` without one leading sign, borrowed from `text`.
 fn signed_rest(hold text &String) &String {
 	if text.starts_with("+") or text.starts_with("-") {
@@ -179,32 +159,14 @@ fn signed_rest(hold text &String) &String {
 	return text.view(0, text.length())
 }
 
-// Whether a first scalar can begin a number.
-fn number_start(first Int) Bool {
-	return first == 43 or first == 45 or first == 46 or ascii_digit(first)
-}
-
-// The `.inf` spellings, which take a sign, and the `.nan` spellings, which do not.
-fn nonfinite(text, clean &String) Bool {
-	return (
-		spelled(clean, ".inf", ".Inf", ".INF") or spelled(text, ".nan", ".NaN", ".NAN")
-	)
-}
-
 // An unsigned `0x` or `0o` integer.
 fn based_number(clean, text &String) Bool {
-	if clean != text { return false }
+	if clean != text or clean.length() <= 2 { return false }
 
-	alphabet := if clean.starts_with(
-		"0x"
-	) { "0123456789abcdefABCDEF" } else { "01234567" }
-	digits := clean.slice(2, clean.length())
-	if digits == "" { return false }
-
-	for c in digits.split("") {
-		if not alphabet.contains(c) { return false }
-	}
-	return true
+	is_hex := clean.starts_with("0x")
+	return clean.view(2, clean.length()).scalar_values().all(
+		c => if is_hex { ascii_hex(c) } else { c >= 48 and c <= 55 }
+	)
 }
 
 // Digits with an optional fraction, as in `12`, `1.5`, `.5` or `1.`.
@@ -234,10 +196,18 @@ fn decimal_number(clean &String) Bool {
 }
 
 fn numeric(text &String) Bool {
-	if not number_start(text.scalar_at(0, default: 0)) { return false }
+	first := text.scalar_at(0, default: 0)
+	if first != 43 and first != 45 and first != 46 and not ascii_digit(first) {
+		return false
+	}
 
 	clean := signed_rest(text)
-	if nonfinite(text, clean) { return true }
+	if (
+		[".inf", ".Inf", ".INF"].contains(clean)
+		or [".nan", ".NaN", ".NAN"].contains(text)
+	) {
+		return true
+	}
 	if clean.starts_with("0x") or clean.starts_with("0o") {
 		return based_number(clean, text)
 	}
@@ -245,32 +215,12 @@ fn numeric(text &String) Bool {
 	return decimal_number(clean)
 }
 
-// Whether a scalar can begin a null, boolean or tilde spelling.
-fn keyword_start(first Int) Bool {
-	return (
-		first == 126 or first == 110 or first == 78 or first == 116 or first == 84
-		or first == 102 or first == 70
-	)
-}
-
-// The null or boolean `text` spells, or a text kind when it spells neither.
-fn keyword_kind(text &String) ScalarKind {
-	if text == "~" or spelled(text, "null", "Null", "NULL") { return ScalarKind.Null }
-	if spelled(text, "true", "True", "TRUE") { return ScalarKind.True }
-	if spelled(text, "false", "False", "FALSE") { return ScalarKind.False }
-
-	return ScalarKind.Text
-}
-
 // How the plain scalar `text` resolves: null, a boolean, a number or a string.
 export fn plain_kind(text &String) ScalarKind {
 	if text == "" { return ScalarKind.Null }
 
-	if keyword_start(text.scalar_at(0, default: 0)) {
-		kind := keyword_kind(text)
-		if kind != ScalarKind.Text { return kind }
-	}
-
+	kind := KEYWORD_KINDS.get(text)
+	if kind != null { return kind }
 	if numeric(text) { return ScalarKind.Number }
 
 	return ScalarKind.Text
@@ -298,16 +248,8 @@ fn fold_plain(text String) String {
 			continue
 		}
 
-		if first {
-			result += trimmed
-		} else if blanks == 0 {
-			result += " "
-			result += trimmed
-		} else {
-			result += "\n".repeat(blanks)
-			result += trimmed
-		}
-
+		if not first { result += if blanks == 0 { " " } else { "\n".repeat(blanks) } }
+		result += trimmed
 		blanks = 0
 		first = false
 	}
@@ -317,11 +259,10 @@ fn fold_plain(text String) String {
 
 // Consumes characters until end of input or a character in `stop`.
 fn read_until(var flow &Flow, stop &String) String {
-	var out = ""
-	while peek(flow) != "" and not stop.contains(peek(flow)) {
-		out = out.concat(advance(flow))
-	}
-	return out
+	start := flow.pos
+	rest := flow.text.view(start, flow.text.length())
+	flow.pos = start + (rest.index_any(stop) or rest.length())
+	return flow.text.slice(start, flow.pos)
 }
 
 // The name of an anchor or alias after its `&` or `*`.
@@ -334,14 +275,14 @@ export fn anchor_name(var flow &Flow) String! {
 
 // A verbatim tag `!<uri>`, with the cursor on its `<`.
 fn verbatim_tag(var flow &Flow) String! {
-	advance(flow)
+	flow.pos += 1
 
 	uri := read_until(flow, "> \t\n")
-	if peek(flow) != ">" {
+	if cur(flow) != 62 {
 		return error(flow_invalid(flow, "unterminated verbatim tag"))
 	}
 
-	advance(flow)
+	flow.pos += 1
 	if uri == "" { return error(flow_invalid(flow, "empty verbatim tag")) }
 
 	return ok(uri)
@@ -356,7 +297,13 @@ fn tag_name(flow &Flow, handles &Map[String, String], name &String) String! {
 	}
 
 	bang := name.index_of("!")
-	if bang != null { return handle_tag(flow, handles, name, bang) }
+
+	if bang != null {
+		prefix := handles.get(f"!{name.slice(0, bang + 1)}")
+		if prefix == null { return error(flow_invalid(flow, "undeclared tag handle")) }
+
+		return ok(f"{prefix}{name.slice(bang + 1, name.length())}")
+	}
 
 	if name != "" {
 		prefix := handles.get("!")
@@ -366,22 +313,12 @@ fn tag_name(flow &Flow, handles &Map[String, String], name &String) String! {
 	return ok(f"!{name}")
 }
 
-// The tag `!handle!rest`, whose handle ends at byte offset `bang` of `name`.
-fn handle_tag(
-	flow &Flow, handles &Map[String, String], name &String, bang UInt
-) String! {
-	prefix := handles.get(f"!{name.slice(0, bang + 1)}")
-	if prefix != null { return ok(f"{prefix}{name.slice(bang + 1, name.length())}") }
-
-	return error(flow_invalid(flow, "undeclared tag handle"))
-}
-
 // The resolved tag at the cursor, which sits on `!`: a verbatim `!<uri>`, `!!name` (the
 // core schema unless a `%TAG` directive redeclares `!!`), `!handle!name` for a declared
 // handle, `!` alone (the non-specific tag), or a local `!name`.
 export fn tag_token(var flow &Flow, handles &Map[String, String]) String! {
-	advance(flow)
-	if peek(flow) == "<" { return verbatim_tag(flow) }
+	flow.pos += 1
+	if cur(flow) == 60 { return verbatim_tag(flow) }
 
 	name := read_until(flow, " \t\n,[]{}")
 	return tag_name(flow, handles, name)
@@ -392,7 +329,7 @@ export fn tag_token(var flow &Flow, handles &Map[String, String]) String! {
 export fn plain_may_start(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
 	if first == 0 { return true }
-	if reserved_start(first) { return false }
+	if [93, 125, 44, 37, 64, 96].contains(first) { return false }
 
 	if first == 45 or first == 63 {
 		second := text.scalar_at(1, default: 0)
@@ -400,13 +337,6 @@ export fn plain_may_start(text &String) Bool {
 	}
 
 	return true
-}
-
-fn reserved_start(first Int) Bool {
-	return (
-		first == 93 or first == 125 or first == 44 or first == 37 or first == 64
-		or first == 96
-	)
 }
 
 // A mapping key may be a lone `-` or `?`: the colon that follows makes it a key, so no

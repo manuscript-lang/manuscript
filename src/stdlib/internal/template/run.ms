@@ -2,6 +2,7 @@ import (
 	escape from "@std/data/html.ms",
 	JsonValue from "@std/data/json.ms",
 
+	within from "@std/internal/runtime/errors.ms",
 	Branch, Expr, Node, Operator, invalid_filter_error, missing_value_error,
 	partial_depth_error, unknown_partial_error from "@std/internal/template/parse.ms",
 	apply_filter, compare_values, descend, equal, to_text,
@@ -30,19 +31,15 @@ fn compare_op(op Operator, left, right &JsonValue) Bool {
 }
 
 export type Run {
-	out String
-	written UInt
 	frames List[Map[String, JsonValue]]
 	partials Map[String, List[Node]]
 	strict, html Bool
 	limit, max_depth UInt?
+	out String = ""
 }
 
 fn var Run.write(text &String) Void! {
-	self.written += text.length()
-
-	limit := self.limit
-	if limit != null and self.written > limit {
+	if not within(self.out.length() + text.length(), self.limit) {
 		return error(Error("template: output limit exceeded", kind: "EOVERFLOW"))
 	}
 
@@ -175,7 +172,7 @@ fn var Run.each(
 		self.frames.append(frame)
 
 		result := self.nodes(body, depth + 1)
-		void self.frames.remove(self.frames.length() - 1)
+		void self.frames.pop()
 		if result.is_error() { return result }
 	}
 }
@@ -210,10 +207,28 @@ fn bind_row(
 ) Void {
 	key := row.key
 
-	if key == null {
-		bind_item(frame, names, i, row.item)
+	if not names.second.is_empty() {
+		if key != null {
+			frame.add(names.first.clone(), JsonValue.StringValue(key.clone()))
+		} else {
+			frame.add(names.first.clone(), JsonValue.NumberValue(f"{i}"))
+		}
+
+		frame.add(names.second.clone(), row.item)
+		return
+	}
+
+	if key != null {
+		frame.add(
+			names.first.clone(),
+			JsonValue.ObjectValue(
+				{
+					"key": JsonValue.StringValue(key.clone()), "value": row.item
+				}
+			),
+		)
 	} else {
-		bind_entry(frame, names, key, row.item)
+		frame.add(names.first.clone(), row.item)
 	}
 }
 
@@ -237,39 +252,12 @@ fn loop_rows(collection &JsonValue) List[LoopRow] {
 }
 
 fn loop_info(index, length UInt) JsonValue {
-	var fields = Map[String, JsonValue]()
-	fields.add("index", JsonValue.NumberValue(f"{index}"))
-	fields.add("first", JsonValue.BoolValue(index == 0))
-	fields.add("last", JsonValue.BoolValue(index + 1 == length))
-	fields.add("length", JsonValue.NumberValue(f"{length}"))
-	return JsonValue.ObjectValue(fields)
-}
-
-// Binds a list item: just the item, or its position and the item.
-fn bind_item(
-	var frame &Map[String, JsonValue], names &LoopNames, i UInt, item JsonValue
-) Void {
-	if names.second.is_empty() {
-		frame.add(names.first.clone(), item)
-		return
-	}
-
-	frame.add(names.first.clone(), JsonValue.NumberValue(f"{i}"))
-	frame.add(names.second.clone(), item)
-}
-
-// Binds an object entry: `{key, value}` under one name, or the key and the value.
-fn bind_entry(
-	var frame &Map[String, JsonValue], names &LoopNames, key &String, value JsonValue
-) Void {
-	if names.second.is_empty() {
-		var pair = Map[String, JsonValue]()
-		pair.add("key", JsonValue.StringValue(key.clone()))
-		pair.add("value", value)
-		frame.add(names.first.clone(), JsonValue.ObjectValue(pair))
-		return
-	}
-
-	frame.add(names.first.clone(), JsonValue.StringValue(key.clone()))
-	frame.add(names.second.clone(), value)
+	return JsonValue.ObjectValue(
+		{
+			"index": JsonValue.NumberValue(f"{index}"),
+			"first": JsonValue.BoolValue(index == 0),
+			"last": JsonValue.BoolValue(index + 1 == length),
+			"length": JsonValue.NumberValue(f"{length}")
+		}
+	)
 }

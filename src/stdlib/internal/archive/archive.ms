@@ -196,44 +196,20 @@ export fn archive_pack(
 	return ok(packed)
 }
 
-fn exceeds_u64_bound(size UInt64, limit UInt?) Bool {
-	if limit == null { return false }
-	return size > limit
-}
-
 // The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
 // in total.
 type ArchiveLimits {
 	max_entries, max_entry, remaining UInt?
 }
 
-fn ArchiveLimits.exceeds_entry(size UInt) Bool {
-	cap := self.max_entry
-	return cap != null and size > cap
-}
-
-fn ArchiveLimits.exceeds_total(size UInt) Bool {
-	left := self.remaining
-	return left != null and size > left
-}
-
 // Whether `size` is over the per-entry or the remaining total cap.
 fn ArchiveLimits.exceeds(size UInt) Bool {
-	return self.exceeds_entry(size) or self.exceeds_total(size)
+	return not within(size, self.max_entry) or not within(size, self.remaining)
 }
 
 fn var ArchiveLimits.spend(size UInt) Void {
 	left := self.remaining
 	if left != null { self.remaining = left - size }
-}
-
-fn tar_regular(kind TarType) Bool {
-	return kind == TarType.Regular or kind == TarType.OldRegular
-}
-
-// Whether `file` is a regular file or a directory with a UTF-8 name.
-fn zip_supported(file &ZipFile, kind ZipKind) Bool {
-	return is_valid(file.name) and kind != ZipKind.Irregular
 }
 
 // The entries read so far, the names they claimed and what is left of the caps.
@@ -272,7 +248,11 @@ fn Unpacked.check_tar_sizes(item &TarItem, directory Bool) Void! {
 // Adds the tar member `item`; `.` directories are skipped.
 fn var Unpacked.add_tar(data &Bytes, item &TarItem) Void! {
 	directory := item.kind == TarType.Dir
-	if not (directory or tar_regular(item.kind)) { return error(unsupported()) }
+	if not (
+		directory or item.kind == TarType.Regular or item.kind == TarType.OldRegular
+	) {
+		return error(unsupported())
+	}
 
 	name := strip_dot_slash(item.name)
 	if directory and (name.is_empty() or is_dot_bytes(name)) { return ok(void) }
@@ -292,13 +272,10 @@ fn var Unpacked.add_tar(data &Bytes, item &TarItem) Void! {
 // Adds the zip member `file`.
 fn var Unpacked.add_zip(data &Bytes, file &ZipFile) Void! {
 	kind := zip_kind(file)
-	if not zip_supported(file, kind) { return error(unsupported()) }
-	if (
-		exceeds_u64_bound(file.size, self.limits.max_entry)
-		or exceeds_u64_bound(file.size, self.limits.remaining)
-	) {
-		return error(limit_exceeded())
+	if not is_valid(file.name) or kind == ZipKind.Irregular {
+		return error(unsupported())
 	}
+	if self.limits.exceeds(file.size) { return error(limit_exceeded()) }
 	if not zip_check_open(file, data) { return error(invalid_data()) }
 
 	cleaned := self.claim(file.name, kind == ZipKind.Directory)?

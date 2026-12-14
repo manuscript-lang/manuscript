@@ -4,10 +4,10 @@
 
 import (
 	count_of from "@std/internal/c/int.ms",
-	utf8_width from "@std/internal/text/utf8.ms",
+	place_of, utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, NO_ROW, blank_trim_start, blank_trim_start_view, blank_trim_view,
-	col_of, collection_key, count, cursor_position, invalid, source_column, source_line,
-	yaml_invalid, yaml_unsupported from "@std/internal/yaml/base.ms",
+	col_of, collection_key, count, invalid, source_column, source_line, yaml_invalid,
+	yaml_unsupported from "@std/internal/yaml/base.ms",
 	NodeProps, Slot from "@std/internal/yaml/block_text.ms",
 	plain_key_may_start, quoted from "@std/internal/yaml/scalar.ms",
 	boundary, document_marker, explicit_key, indent, indentation, indicator,
@@ -451,9 +451,9 @@ fn check_controls(text &String) Void! {
 			(code < 32 and code != 9 and code != 10)
 			or (code >= 127 and code <= 159 and code != 133)
 		) {
-			position := cursor_position(text, at, 1, 1)
+			position := place_of(text.view_bytes(), at)
 			return error(yaml_invalid(
-				line: position.line, column: position.column,
+				line: position.line.to_uint64() or 1, column: position.column,
 				reason: "invalid control character"
 			))
 		}

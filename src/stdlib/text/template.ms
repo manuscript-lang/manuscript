@@ -58,10 +58,11 @@ export opaque type Template {
 // Renders the template with `data` and the settings in `options`. When `data` is an
 // object, its members supply the root names.
 fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) String! {
+	root := data.as_map().clone() or Map[String, JsonValue]()
 	var run = Run(
-		out: "", written: 0, frames: [root_names(data)],
-		partials: partial_nodes(options.partials), strict: options.strict,
-		html: self.html, limit: options.max_output, max_depth: options.max_depth
+		frames: [root], partials: partial_nodes(options.partials),
+		strict: options.strict, html: self.html, limit: options.max_output,
+		max_depth: options.max_depth
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -122,11 +123,4 @@ fn partial_nodes(partials &Map[String, Template]) Map[String, List[Node]] {
 		out.add(entry.key.clone(), entry.value.nodes.clone())
 	}
 	return out
-}
-
-fn root_names(data &JsonValue) Map[String, JsonValue] {
-	members := data.as_map()
-	if members != null { return members.clone() }
-
-	return Map[String, JsonValue]()
 }

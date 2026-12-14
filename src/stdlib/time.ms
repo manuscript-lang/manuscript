@@ -494,12 +494,7 @@ fn CalendarDate.add_months(months Int) CalendarDate! {
 // years 1 through 9999.
 fn CalendarDate.add_years(years Int) CalendarDate! {
 	if years < -10000 or years > 10000 { return error(date_out_of_range()) }
-
-	year := self.year + years
-	if year < 1 or year > 9999 { return error(date_out_of_range()) }
-
-	day := self.day.min(days_in_month(year, self.month))
-	return ok(CalendarDate(year: year, month: self.month, day: day))
+	return self.add_months(years * 12)
 }
 
 // Formats as ISO 8601 `YYYY-MM-DD`, such as `2026-11-30`.
