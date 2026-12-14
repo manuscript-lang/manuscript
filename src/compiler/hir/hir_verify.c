@@ -940,3 +940,37 @@ uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
   ms_free(seen);
   return out_len;
 }
+
+void hir_build_init_params(HirFunc *fn, const MsCheckProgram *prog, uint32_t module, MsNode node, MsParams params,
+                           uint8_t method_kind, MsTy fixture_ty, uint8_t test_kind, bool is_lambda, MsPos pos) {
+  const MsFacts *facts = &prog->modules.ptr[module].facts;
+  const MsTy fty = ms_facts_type(facts, node);
+  const size_t fpc = ms_ty_kind(&prog->types, fty) == MS_TY_FUNCTION ? ms_ty_param_count(&prog->types, fty) : 0;
+  const MsTyParam *tp = (fpc == params.len || (method_kind != 0 && fpc == params.len + 1)) ? ms_ty_params(&prog->types, fty) : NULL;
+  const uint32_t toff = tp != NULL && fpc == params.len + 1 ? 1u : 0u;
+  if (method_kind != 0) {
+    const MsMethodEntry *me = ms_check_method_at(prog, module, node);
+    const MsTy self_ty = me != NULL ? me->receiver : (toff == 1 ? tp[0].ty : MS_TY_NONE);
+    const bool self_move = method_kind == 3 || (toff == 1 && (tp[0].flags & MS_PARAM_MOVE) != 0);
+    const uint16_t sflags = (uint16_t)(HIR_LF_PARAM | HIR_LF_SELF | (method_kind == 2 ? HIR_LF_VAR : 0) | (self_move ? HIR_LF_MOVE : 0));
+    hir_local_list_push(&fn->locals, (HirLocalInfo){.name = 0, .ty = self_ty, .pos = pos, .ast = node, .check_local = 0, .flags = sflags});
+  } else if (test_kind != 0 && fixture_ty != MS_TY_NONE) {
+    MsName fix_nm = MS_NAME_EMPTY;
+    (void)ms_names_find(prog->names, ms_span_of_text("fixture"), &fix_nm);
+    hir_local_list_push(&fn->locals, (HirLocalInfo){
+        .name = fix_nm, .ty = fixture_ty, .pos = pos, .ast = node, .check_local = 0, .flags = HIR_LF_PARAM | HIR_LF_VAR});
+  }
+  for (uint32_t i = 0; i < params.len; i++) {
+    const MsParam *p = params.ptr[i];
+    const MsTy pty = ms_facts_type(facts, p->id);
+    uint16_t flags = HIR_LF_PARAM;
+    if (p->is_mutable) flags |= HIR_LF_VAR;
+    if (p->moving || (tp != NULL && (tp[i + toff].flags & MS_PARAM_MOVE) != 0)) flags |= HIR_LF_MOVE;
+    if (p->holding) flags |= HIR_LF_HOLD;
+    if (is_lambda && p->def != NULL) flags |= HIR_LF_DEFAULTED;
+    hir_local_list_push(&fn->locals, (HirLocalInfo){
+        .name = p->name, .ty = pty, .pos = p->pos, .ast = p->id, .check_local = (uint32_t)fn->locals.len, .flags = flags});
+  }
+  fn->nparams = (uint32_t)fn->locals.len;
+}
+

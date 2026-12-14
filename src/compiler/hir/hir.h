@@ -30,8 +30,9 @@ enum {
   HIR_LF_FLAG  = 1u << 5,
   HIR_LF_SELF   = 1u << 6,
   HIR_LF_INT    = 1u << 7,
-  HIR_LF_ALIAS  = 1u << 8,
-  HIR_LF_BY_REF = 1u << 9
+  HIR_LF_ALIAS     = 1u << 8,
+  HIR_LF_BY_REF    = 1u << 9,
+  HIR_LF_DEFAULTED = 1u << 10
 };
 
 typedef struct HirLocalInfo {

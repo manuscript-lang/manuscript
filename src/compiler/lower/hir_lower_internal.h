@@ -191,5 +191,9 @@ MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *su
                            const HirTerm *t, uint32_t i);
 bool hl_adapt_fn_supported(Lower *cx, MirTy from_ty, MirTy to_ty);
 MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty);
+void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
+void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
+MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);
+void hl_trace_fallback(Lower *cx, const MirFunc *stub, const char *why);
 
 #endif

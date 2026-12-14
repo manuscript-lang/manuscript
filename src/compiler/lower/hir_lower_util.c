@@ -1,6 +1,8 @@
 /* compiler/lower/hir_lower_util.c: unwind, closure, and ABI helpers shared by HIR lowering. */
 #include "compiler/lower/hir_lower_internal.h"
 #include "base/alloc.h"
+#include "base/env.h"
+#include <stdio.h>
 
 void hl_emit_unwind_body(HirLowerCtx *hl) {
   if (hl->has_res_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
@@ -952,4 +954,22 @@ MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want
   }
   return v;
 }
+
+MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx) {
+  const MsTy src = lower_source_type(cx, uty);
+  const MsDef *def = src != MS_TY_NONE ? ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def) : NULL;
+  if (def == NULL || idx >= def->fields.len) return MIR_NONE;
+  return lower_type(cx, NULL, def->fields.ptr[idx].ty);
+}
+
+void hl_trace_fallback(Lower *cx, const MirFunc *stub, const char *why) {
+  if (!cx->hir_lower_stats) return;
+  MsString tr = ms_string_empty();
+  if (ms_env_get("MS_HIR_LOWER_TRACE", &tr) && ms_string_span(&tr).len != 0) {
+    const MsSpan fnm = ms_names_span(&cx->module->names, stub->name);
+    fprintf(stderr, "hir_fallback: %s %.*s\n", why, (int)fnm.len, fnm.ptr);
+  }
+  ms_string_release(&tr);
+}
+
 

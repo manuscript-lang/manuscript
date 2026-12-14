@@ -41,6 +41,8 @@ bool hir_call_arg_is_var(const MsCall *call, MsNode node);
 uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node);
 void hir_rvalue_clear_unused(HirRvalue *rv);
 
+void hir_build_init_params(HirFunc *fn, const MsCheckProgram *prog, uint32_t module, MsNode node, MsParams params,
+                           uint8_t method_kind, MsTy fixture_ty, uint8_t test_kind, bool is_lambda, MsPos pos);
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
                             uint8_t test_kind, MsPos pos);

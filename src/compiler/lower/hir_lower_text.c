@@ -734,7 +734,7 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
   const HirFunc *child = &hir->funcs.ptr[child_id];
   if (!child->is_lambda || child->blocks.len == 0) return false;
   const MirTyData *d = fn_ty != MIR_NONE ? mir_ty_data(cx->module, fn_ty) : NULL;
-  if (d == NULL || d->kind != MK_FN || d->nargs != child->nparams || d->ret_borrowed) return false;
+  if (d == NULL || d->kind != MK_FN || d->nargs != child->nparams) return false;
   for (uint32_t i = 0; i < d->nargs; i++) {
     const MirTy pmty = hl_local_mty(cx, subst, &child->locals.ptr[i], recv_mty);
     if (mir_param_is_var(d->owned, i)) {
@@ -742,8 +742,9 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
       continue;
     }
     const MirTyData *ad = d->args[i] != MIR_NONE ? mir_ty_data(cx->module, d->args[i]) : NULL;
+    const bool has_def = (child->locals.ptr[i].flags & HIR_LF_DEFAULTED) != 0;
     const bool lifted_opt = ad != NULL && ad->is_opt && ad->elem == pmty &&
-                            pmty != MIR_NONE && mir_ty_data(cx->module, pmty)->is_opt;
+                            (has_def || (pmty != MIR_NONE && mir_ty_data(cx->module, pmty)->is_opt));
     if (pmty != d->args[i] && !lifted_opt) return false;
   }
   const MsFacts *cfacts = &cx->program->modules.ptr[child->module].facts;
@@ -752,7 +753,6 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
     const HirCapture cap = child->captures.ptr[k];
     if (cap.outer_local >= parent->locals.len || cap.inner_local >= child->locals.len) return false;
     const bool is_var_cap = (parent->locals.ptr[cap.outer_local].flags & HIR_LF_VAR) != 0 && !cap.moves;
-    if (is_var_cap && escapes) return false;
     const MsTy raw_cap = parent->locals.ptr[cap.outer_local].ty;
     const MsTy cap_ct = raw_cap != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw_cap, subst->vars, subst->args, subst->count) : MS_TY_NONE;
     if (escapes && !cap.moves && cap_ct != MS_TY_NONE && ms_check_holds_resource(cx->program, cap_ct)) return false;
@@ -786,7 +786,7 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
       }
     }
   }
-  MirFunc fake_stub = {.nparams = d->nargs + 1u, .ret = d->elem};
+  MirFunc fake_stub = {.nparams = d->nargs + 1u, .ret = d->elem, .ret_borrowed = d->ret_borrowed};
   return hir_func_ineligible(cx, NULL, &fake_stub, subst, child, recv_mty) == NULL;
 }
 
@@ -917,3 +917,48 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
   }
   return val;
 }
+
+void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable) {
+  const HirLocal root = hl->hfn->places.ptr[t->value.place].root;
+  if (root >= hl->hfn->nparams || opt_params == NULL || opt_params[root] == MIR_NONE) {
+    mir_b_jmp(hl->b, hl->mblocks[t->target]);
+    mir_reachable[t->target] = 1;
+    return;
+  }
+  const MirValue pv = opt_params[root];
+  const MirTy lty = hl->local_tys[root];
+  const MirBlock some_bb = mir_b_new_block(hl->b);
+  mir_b_cond(hl->b, mir_b_opt_is_some(hl->b, pv), some_bb, hl->mblocks[t->alt]);
+  mir_reachable[t->alt] = 1;
+  mir_b_seal_block(hl->b, some_bb);
+  mir_b_switch_to(hl->b, some_bb);
+  const bool moves = hl->stub->params[root + hl->poff].mode == MM_MOVE;
+  const MirValue unwrapped = moves ? mir_b_opt_unbox(hl->b, pv, lty) : mir_b_opt_get(hl->b, pv, lty);
+  if (hl->slots[root] != MIR_NONE) {
+    if (moves && mir_needs_drop(hl->cx->module, lty)) mir_b_put(hl->b, hl->slots[root], unwrapped);
+    else mir_b_store(hl->b, hl->slots[root], unwrapped);
+  } else {
+    mir_b_def_var(hl->b, hl->vars[root], unwrapped);
+  }
+  mir_b_jmp(hl->b, hl->mblocks[t->target]);
+  mir_reachable[t->target] = 1;
+}
+
+void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags) {
+  if (def_drop_flags == NULL) return;
+  for (uint32_t i = 0; i < hl->hfn->nparams; i++) {
+    if (def_drop_flags[i] == MIR_NONE) continue;
+    const MirValue flag = mir_b_load(hl->b, def_drop_flags[i], MIR_BOOL);
+    const MirBlock drop_bb = mir_b_new_block(hl->b), done_bb = mir_b_new_block(hl->b);
+    mir_b_cond(hl->b, flag, drop_bb, done_bb);
+    mir_b_seal_block(hl->b, drop_bb);
+    mir_b_switch_to(hl->b, drop_bb);
+    const MirValue v = hl->slots[i] != MIR_NONE ? mir_b_load(hl->b, hl->slots[i], hl->local_tys[i])
+                                                : mir_b_use_var(hl->b, hl->vars[i]);
+    mir_b_drop(hl->b, v);
+    mir_b_jmp(hl->b, done_bb);
+    mir_b_seal_block(hl->b, done_bb);
+    mir_b_switch_to(hl->b, done_bb);
+  }
+}
+

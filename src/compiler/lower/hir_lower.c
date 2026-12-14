@@ -1,15 +1,6 @@
 /* compiler/lower/hir_lower.c: direct polymorphic HIR -> monomorphized SSA MIR driver (no MOP_Scope / mir_elab). */
 #include "base/alloc.h"
-#include "base/env.h"
 #include "compiler/lower/hir_lower_internal.h"
-#include <stdio.h>
-
-static MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx) {
-  const MsTy src = lower_source_type(cx, uty);
-  const MsDef *def = src != MS_TY_NONE ? ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def) : NULL;
-  if (def == NULL || idx >= def->fields.len) return MIR_NONE;
-  return lower_type(cx, NULL, def->fields.ptr[idx].ty);
-}
 
 const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirFunc *stub,
                                 const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty) {
@@ -140,7 +131,7 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
     case HT_UNREACHABLE:
       break;
     case HT_BRANCH: {
-      if (t.expr != NULL) return "branch_if_var";
+      if (t.expr != NULL) break;
       const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
       if (cty != MIR_BOOL && cty != MIR_VOID) return "branch_non_bool";
       break;
@@ -503,6 +494,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   const uint32_t np = hfn->nparams;
   for (size_t i = 0; i < nlocals; i++) local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
   hl_resolve_iter_locals(cx, inst, stub, facts, subst, hfn, recv_mty, local_tys, needs_slot);
+  MirValue opt_params_buf[32], def_drop_buf[32];
+  MirValue *opt_params = is_closure && np > 0 ? (np <= 32 ? opt_params_buf : ms_alloc(np * sizeof *opt_params)) : NULL;
+  MirValue *def_drop_flags = is_closure && np > 0 ? (np <= 32 ? def_drop_buf : ms_alloc(np * sizeof *def_drop_flags)) : NULL;
+  for (uint32_t i = 0; is_closure && i < np; i++) { opt_params[i] = MIR_NONE; def_drop_flags[i] = MIR_NONE; }
   for (size_t i = 0; i < nlocals; i++) {
     slots[i] = MIR_NONE;
     vars[i] = MIR_NONE;
@@ -511,9 +506,17 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       slots[i] = pvals[i + poff];
     } else {
       MirValue pv = i < np ? pvals[i + poff] : MIR_NONE;
-      if (is_closure && pv != MIR_NONE && mir_b_ty(&b, pv) != local_tys[i] &&
-          mir_ty_data(cx->module, mir_b_ty(&b, pv))->is_opt &&
-          mir_ty_data(cx->module, mir_b_ty(&b, pv))->elem == local_tys[i]) {
+      const bool lifted_opt = is_closure && pv != MIR_NONE && mir_b_ty(&b, pv) != local_tys[i] &&
+                              mir_ty_data(cx->module, mir_b_ty(&b, pv))->is_opt &&
+                              mir_ty_data(cx->module, mir_b_ty(&b, pv))->elem == local_tys[i];
+      const bool def_opt = lifted_opt && (hfn->locals.ptr[i].flags & HIR_LF_DEFAULTED) != 0;
+      if (def_opt) {
+        opt_params[i] = pv;
+        if (stub->params[i + poff].mode != MM_MOVE && mir_needs_drop(cx->module, local_tys[i])) {
+          def_drop_flags[i] = mir_b_slot(&b, MIR_BOOL);
+          mir_b_store(&b, def_drop_flags[i], mir_b_bconst(&b, false));
+        }
+      } else if (lifted_opt) {
         const LowerPick pk = lower_pick_begin(&b, mir_b_opt_is_some(&b, pv), local_tys[i], stub->params[i + poff].mode);
         lower_pick_else(&b, &pk, stub->params[i + poff].mode == MM_MOVE ? mir_b_opt_unbox(&b, pv, local_tys[i])
                                                                         : mir_b_opt_get(&b, pv, local_tys[i]));
@@ -521,13 +524,13 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       }
       if (needs_slot[i]) {
         slots[i] = mir_b_slot(&b, local_tys[i]);
-        if (i < np) {
+        if (i < np && !def_opt) {
           if (!is_drop && stub->params[i + poff].mode == MM_MOVE && mir_needs_drop(cx->module, local_tys[i])) mir_b_put(&b, slots[i], pv);
           else { mir_b_store(&b, slots[i], pv); if (is_drop && i == 0) mir_b_forget(&b, pv); }
         } else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) mir_b_store(&b, slots[i], mir_b_bconst(&b, false));
       } else {
         vars[i] = mir_b_declare_var(&b, local_tys[i], mir_needs_drop(cx->module, local_tys[i]) ? MM_MOVE : MM_BORROW);
-        if (i < np) mir_b_def_var(&b, vars[i], pv);
+        if (i < np && !def_opt) mir_b_def_var(&b, vars[i], pv);
         else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) mir_b_def_var(&b, vars[i], mir_b_bconst(&b, false));
       }
     }
@@ -729,7 +732,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         bool borrow_prop = false;
         if (rv.kind == HRV_USE && !rv.flag && rv.a.place < hfn->places.len && s.dst < hfn->places.len &&
             hfn->places.ptr[s.dst].proj_len == 0 &&
-            (hfn->locals.ptr[hfn->places.ptr[s.dst].root].flags & HIR_LF_VAR) == 0) {
+            (hfn->locals.ptr[hfn->places.ptr[s.dst].root].flags & HIR_LF_VAR) == 0 &&
+            !(def_drop_flags != NULL && hfn->places.ptr[s.dst].root < np && def_drop_flags[hfn->places.ptr[s.dst].root] != MIR_NONE)) {
           const HirPlace sp = hfn->places.ptr[rv.a.place];
           const HirLocal droot = hfn->places.ptr[s.dst].root;
           if (borrowed_local[sp.root] == 1 && (hfn->locals.ptr[sp.root].flags & HIR_LF_VAR) == 0) {
@@ -758,6 +762,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                                    cur_il->ptr[cur_il->len - 1].res == val &&
                                    cur_il->ptr[cur_il->len - 1].op == MOP_ConstView;
         hl_store_place(&hl, s.dst, val);
+        if (def_drop_flags != NULL && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0 &&
+            hfn->places.ptr[s.dst].root < np && def_drop_flags[hfn->places.ptr[s.dst].root] != MIR_NONE && !is_const_view) {
+          mir_b_store(&b, def_drop_flags[hfn->places.ptr[s.dst].root], mir_b_bconst(&b, true));
+        }
         if (is_const_view && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
           borrowed_local[hfn->places.ptr[s.dst].root] = 1;
         } else if (borrow_prop) {
@@ -790,6 +798,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       mir_reachable[t.target] = 1;
       break;
     case HT_BRANCH:
+      if (t.expr != NULL) { hl_emit_default_branch(&hl, &t, opt_params, mir_reachable); break; }
       if (hl_place_mty(cx, subst, hfn, t.value.place, recv_mty) == MIR_VOID) {
         mir_b_unreachable(&b);
         break;
@@ -824,22 +833,28 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         break;
       }
       if (stub->ret == MIR_VOID) {
+        hl_emit_default_drops(&hl, def_drop_flags);
         mir_b_ret(&b, MIR_NONE);
       } else if (t.value.place == HIR_NO_PLACE) {
         const MirTyData *dd = mir_ty_data(cx->module, stub->ret);
         if (dd != NULL && dd->kind == MK_ALT && !dd->is_opt && cx->module->alts.ptr[dd->id].ncases >= 1) {
           const MirCaseDef *okc = &cx->module->alts.ptr[dd->id].cases[0];
           if (okc->nfields == 0) {
-            mir_b_ret(&b, hl_emit_return_with_close_err(
-                              &hl, mir_b_emit(&b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), stub->ret), stub->ret));
+            const MirValue res = hl_emit_return_with_close_err(
+                &hl, mir_b_emit(&b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), stub->ret), stub->ret);
+            hl_emit_default_drops(&hl, def_drop_flags);
+            mir_b_ret(&b, res);
           } else if (okc->nfields == 1 && okc->fields[0].ty == MIR_VOID) {
             const MirValue u = mir_b_unit(&b);
-            mir_b_ret(&b, hl_emit_return_with_close_err(
-                              &hl, mir_b_emit(&b, MOP_AltNew, &u, 1, mir_imm_case(dd->id, 0), stub->ret), stub->ret));
+            const MirValue res = hl_emit_return_with_close_err(
+                &hl, mir_b_emit(&b, MOP_AltNew, &u, 1, mir_imm_case(dd->id, 0), stub->ret), stub->ret);
+            hl_emit_default_drops(&hl, def_drop_flags);
+            mir_b_ret(&b, res);
           } else {
             mir_b_unreachable(&b);
           }
         } else if (dd != NULL && dd->is_opt) {
+          hl_emit_default_drops(&hl, def_drop_flags);
           mir_b_ret(&b, mir_b_opt_none(&b, stub->ret));
         } else {
           mir_b_unreachable(&b);
@@ -867,7 +882,11 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
             }
           }
         }
-        if (ok) mir_b_ret(&b, hl_emit_return_with_close_err(&hl, rv, stub->ret));
+        if (ok) {
+          const MirValue out = hl_emit_return_with_close_err(&hl, rv, stub->ret);
+          if (!stub->ret_borrowed) hl_emit_default_drops(&hl, def_drop_flags);
+          mir_b_ret(&b, out);
+        }
       }
       break;
     case HT_CALL: {
@@ -911,6 +930,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     hl_emit_unwind_body(&hl);
   }
 
+  if (opt_params != NULL && opt_params != opt_params_buf) ms_free(opt_params);
+  if (def_drop_flags != NULL && def_drop_flags != def_drop_buf) ms_free(def_drop_flags);
   ms_free(mir_reachable);
   ms_free(res_live);
   ms_free(res_closer);
@@ -924,16 +945,6 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   const MirFuncKind fk = is_closure ? MFK_CLOSURE : MFK_NORMAL;
   const MirLinkage lk = is_closure ? ML_INTERNAL : (MirLinkage)cx->module->funcs.ptr[func_slot].linkage;
   return lower_install_built(cx, func_slot, &b, ok, fk, lk);
-}
-
-static void hl_trace_fallback(Lower *cx, const MirFunc *stub, const char *why) {
-  if (!cx->hir_lower_stats) return;
-  MsString tr = ms_string_empty();
-  if (ms_env_get("MS_HIR_LOWER_TRACE", &tr) && ms_string_span(&tr).len != 0) {
-    const MsSpan fnm = ms_names_span(&cx->module->names, stub->name);
-    fprintf(stderr, "hir_fallback: %s %.*s\n", why, (int)fnm.len, fnm.ptr);
-  }
-  ms_string_release(&tr);
 }
 
 bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const LowerSubst *subst) {
