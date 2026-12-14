@@ -636,3 +636,24 @@ bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   }
   return true;
 }
+
+MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty) {
+  const MirValue slot = mir_b_slot(hl->b, dst_ty);
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const uint32_t sz = mir_type_mem(&l, dst_ty).size;
+  mir_layouts_free(&l);
+  if (sz > 0) {
+    static const MirParam zp[3] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}};
+    const MirValue za[3] = {slot, mir_b_iconst(hl->b, 0), mir_b_iconst(hl->b, (int64_t)sz)};
+    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "memset", zp, 3, MIR_PTR, false), za, 3);
+  }
+  for (uint32_t i = 0; i < call->arg_count; i++) {
+    if (call->args[i].source != MS_ARG_WRITTEN) continue;
+    const HirOperand op = t->args[0];
+    const MirValue v = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, true, NULL), true);
+    hl_c_store_val(hl, slot, v, mir_b_ty(hl->b, v));
+    break;
+  }
+  return mir_b_load(hl->b, slot, dst_ty);
+}

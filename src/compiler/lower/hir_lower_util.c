@@ -927,11 +927,14 @@ uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
 MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid) {
   if (pid >= hl->hfn->places.len) return MIR_NONE;
   const HirPlace p = hl->hfn->places.ptr[pid];
-  if (hl->slots[p.root] == MIR_NONE && hl->local_tys[p.root] != MIR_PTR) {
-    const MirTy rty = hl->local_tys[p.root];
-    const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
-    if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
-    return MIR_NONE;
+  if (hl->slots[p.root] == MIR_NONE) {
+    if (p.proj_len == 0 && hl->local_tys[p.root] == MIR_PTR) return mir_b_use_var(hl->b, hl->vars[p.root]);
+    if (hl->local_tys[p.root] != MIR_PTR) {
+      const MirTy rty = hl->local_tys[p.root];
+      const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
+      if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
+      return MIR_NONE;
+    }
   }
   MirTy cur = MIR_VOID;
   const MirValue addr = hl_place_addr(hl, pid, &cur);

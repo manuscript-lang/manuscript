@@ -210,6 +210,8 @@ const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode n
 
 /* Build (or reuse cached) a 0-param HIR function in `module` evaluating `expr` and returning it. */
 uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr);
+uint32_t ms_hir_build_default_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module,
+                                   MsParams prev_params, const MsDef *rec_def, const MsExpr *expr);
 
 /* Releases a built HirProgram and all its arenas/lists. */
 void ms_hir_program_free(HirProgram *hir);

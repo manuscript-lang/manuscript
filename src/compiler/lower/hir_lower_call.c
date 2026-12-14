@@ -44,7 +44,21 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
         call->args[0].source == MS_ARG_WRITTEN && hl_conv_supported(cx, facts, subst, call->args[0].node.node)) {
       return true;
     }
-    if (d == NULL || d->kind != MK_TYPE || cx->module->type_defs.ptr[d->id].c_union) return false;
+    if (hl_array_info(cx, dst_ty, NULL, NULL) && call->arg_count == 1 && t->nargs == 1 &&
+        call->args[0].source == MS_ARG_WRITTEN && hl_conv_supported(cx, facts, subst, call->args[0].node.node)) {
+      return true;
+    }
+    if (d == NULL || d->kind != MK_TYPE) return false;
+    if (cx->module->type_defs.ptr[d->id].c_union) {
+      uint32_t w = 0;
+      for (uint32_t i = 0; i < call->arg_count; i++) {
+        if (call->args[i].source == MS_ARG_WRITTEN) {
+          w++;
+          if (!hl_conv_supported(cx, facts, subst, call->args[i].node.node)) return false;
+        }
+      }
+      return w == t->nargs && w <= 1;
+    }
     if (cx->module->type_defs.ptr[d->id].bytes || mir_ty_is_list(cx->module, dst_ty, NULL) ||
         mir_ty_is_map_or_set(cx->module, dst_ty)) {
       uint32_t w = 0;
@@ -67,9 +81,8 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       if (!hl_conv_supported(cx, facts, subst, call->args[i].node.node)) return false;
     } else if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       if (call->callee.kind == MS_REF_NATIVE || t->value.place != HIR_NO_PLACE) continue;
-      const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(cx, facts, t, call, i) : NULL;
       const MirTy mty = hl_default_param_mty(cx, facts, subst, call, t, i);
-      if (mty == MIR_NONE || !hl_default_val_supported(cx, call->args[i].node.module, def, mty)) return false;
+      if (mty == MIR_NONE || !hl_default_arg_supported(cx, facts, subst, t, call, i, mty)) return false;
     } else {
       return false;
     }
@@ -92,15 +105,16 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
     if (decl == NULL || decl->kind != MS_D_FN) return false;
     if (decl->u.fn.external) return hl_plain_extern_supported(cx, facts, subst, hfn, recv_mty, t, call, sym);
     if (decl->u.fn.deferred || decl->u.fn.bodiless) {
-      if (call->arg_count != t->nargs) return false;
-      const MsSpan nm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
-      if (ms_span_is_text(nm, "panic") && t->nargs == 1 &&
-          hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty) == MIR_STR) {
-        return true;
+      if (call->arg_count == t->nargs) {
+        const MsSpan nm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
+        if (ms_span_is_text(nm, "panic") && t->nargs == 1 &&
+            hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty) == MIR_STR) {
+          return true;
+        }
+        if (hl_is_raw_buf_fn(cx, sym)) return hl_raw_buf_supported(cx, call, sym, t->nargs);
+        if (hl_is_c_fn(cx, sym)) return hl_c_fn_supported(cx, subst, hfn, recv_mty, t, call, sym);
       }
-      if (hl_is_raw_buf_fn(cx, sym)) return hl_raw_buf_supported(cx, call, sym, t->nargs);
-      if (hl_is_c_fn(cx, sym)) return hl_c_fn_supported(cx, subst, hfn, recv_mty, t, call, sym);
-      return false;
+      return !decl->u.fn.deferred;
     }
     return true;
   }
@@ -466,6 +480,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       const HirOperand op = hl_call_arg_op(t, call, 0);
       const MirValue lane = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
       made = mir_b_emit1(hl->b, MOP_VecSplat, lane, mir_imm_none(), dst_ty);
+    } else if (hl_array_info(hl->cx, dst_ty, NULL, NULL) && total == 1) {
+      made = hl_emit_array_fill_ctor(hl, t, call, dst_ty);
+    } else if (hl->cx->module->type_defs.ptr[d->id].c_union) {
+      made = hl_emit_c_union_ctor(hl, t, call, dst_ty);
     } else if (hl->cx->module->type_defs.ptr[d->id].bytes || mir_ty_is_list(hl->cx->module, dst_ty, NULL) ||
         mir_ty_is_map_or_set(hl->cx->module, dst_ty)) {
       made = hl_emit_collection_ctor(hl, t, call, dst_ty);
@@ -473,8 +491,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       for (uint32_t i = 0; i < total; i++) {
         const MirTy fty = hl->cx->module->type_defs.ptr[d->id].fields[i].ty;
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-          const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-          args[i] = hl_emit_default_val(hl, call->args[i].node.module, def, fty);
+          args[i] = hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL);
           continue;
         }
         const HirOperand op = hl_call_arg_op(t, call, i);
@@ -840,8 +857,13 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   uint32_t dnbox = 0;
   for (uint32_t i = 0; i < total; i++) {
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-      const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-      args[i] = hl_emit_default_val(hl, call->args[i].node.module, def, cf->params[i].ty);
+      MirValue err_res = MIR_NONE;
+      MirTy err_rty = MIR_NONE;
+      MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, &err_res, &err_rty);
+      if (err_rty != MIR_NONE) {
+        dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dnbox);
+      }
+      args[i] = dv;
       continue;
     }
     const HirOperand op = hl_call_arg_op(t, call, i);

@@ -173,6 +173,15 @@ bool hl_bound_method_supported(Lower *cx, const MsFacts *facts, const LowerSubst
 MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
 bool hl_default_val_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
+bool hl_default_arg_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
+                              const MsCall *call, uint32_t param_idx, MirTy dst_ty);
+MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
+                             MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
+MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
+                                         MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
+                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox);
+MirValue hl_emit_array_fill_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
+MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_array_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                              MirTy recv_mty, const HirTerm *t);

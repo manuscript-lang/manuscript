@@ -855,9 +855,16 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           if (sd != NULL && dd != NULL && sd->is_opt && dd->is_opt) {
             rv = mir_b_opt_none(&b, stub->ret);
           } else {
-            const MirValue conv = hl_convert_result_alt(&hl, rv, stub->ret);
-            if (conv != MIR_NONE) rv = conv;
-            else ok = false;
+            uint32_t ralt = 0;
+            if (lower_result_def(cx->module, stub->ret, &ralt) &&
+                cx->module->alts.ptr[ralt].cases[0].nfields == 1 &&
+                cx->module->alts.ptr[ralt].cases[0].fields[0].ty == rty) {
+              rv = mir_b_emit(&b, MOP_AltNew, &rv, 1, mir_imm_case(ralt, 0), stub->ret);
+            } else {
+              const MirValue conv = hl_convert_result_alt(&hl, rv, stub->ret);
+              if (conv != MIR_NONE) rv = conv;
+              else ok = false;
+            }
           }
         }
         if (ok) mir_b_ret(&b, hl_emit_return_with_close_err(&hl, rv, stub->ret));

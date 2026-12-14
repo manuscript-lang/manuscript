@@ -850,10 +850,12 @@ const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode n
   return NULL;
 }
 
-uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr) {
+uint32_t ms_hir_build_default_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module,
+                                   MsParams prev_params, const MsDef *rec_def, const MsExpr *expr) {
   if (hir == NULL || prog == NULL || expr == NULL || module >= prog->modules.len) return HIR_NO_FUNC;
   for (size_t i = 0; i < hir->funcs.len; i++) {
-    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == expr->id && !hir->funcs.ptr[i].is_lambda) {
+    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == expr->id && !hir->funcs.ptr[i].is_lambda &&
+        hir->funcs.ptr[i].nparams == prev_params.len) {
       return hir->funcs.ptr[i].id;
     }
   }
@@ -861,12 +863,46 @@ uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uin
   MsStmt ret_stmt = {.id = expr->id, .pos = expr->pos, .kind = MS_S_RETURN, .u.expr = (MsExpr *)(uintptr_t)expr};
   MsStmt *stmt_ptr = &ret_stmt;
   const MsTy ret_ty = ms_facts_type(&prog->modules.ptr[module].facts, expr->id);
-  const uint32_t id = hir_build_top_func(hir, prog, module, expr->id, MS_NAME_EMPTY, (MsParams){0}, ret_ty,
+  const uint32_t id = hir_build_top_func(hir, prog, module, expr->id, MS_NAME_EMPTY, prev_params, ret_ty,
                                          (MsStmts){.ptr = &stmt_ptr, .len = 1}, 0, MS_TY_NONE, 0, expr->pos);
+  if (rec_def != NULL && id < hir->funcs.len) {
+    HirFunc *fn = &hir->funcs.ptr[id];
+    for (uint32_t k = 0; k < fn->nparams && k < rec_def->fields.len; k++) {
+      if (fn->locals.ptr[k].ty == MS_TY_NONE) fn->locals.ptr[k].ty = rec_def->fields.ptr[k].ty;
+    }
+    for (size_t pi = 0; pi < fn->places.len; pi++) {
+      if (fn->places.ptr[pi].proj_len == 0 && fn->places.ptr[pi].ty == MS_TY_NONE &&
+          fn->places.ptr[pi].root < fn->nparams) {
+        fn->places.ptr[pi].ty = fn->locals.ptr[fn->places.ptr[pi].root].ty;
+      }
+    }
+    const MsFacts *facts = &prog->modules.ptr[module].facts;
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      const HirTerm t = fn->blocks.ptr[bi].term;
+      if (t.kind != HT_CALL || t.expr == NULL) continue;
+      const MsCall *cc = ms_facts_call(facts, t.ast);
+      if (cc == NULL) continue;
+      for (uint32_t ai = 0; ai < t.nargs; ai++) {
+        if (t.args[ai].place >= fn->places.len) continue;
+        const HirLocal root = fn->places.ptr[t.args[ai].place].root;
+        if (root >= fn->nparams) continue;
+        for (uint32_t ci = 0; ci < cc->arg_count; ci++) {
+          if (cc->args[ci].source == MS_ARG_WRITTEN && cc->args[ci].node.node == t.args[ai].ast &&
+              (cc->args[ci].flags & MS_PARAM_VAR) != 0) {
+            fn->locals.ptr[root].flags |= HIR_LF_VAR;
+          }
+        }
+      }
+    }
+  }
   for (size_t i = before; i < hir->funcs.len; i++) {
     (void)hir_own_func_in(prog, hir, &hir->funcs.ptr[i], NULL, NULL);
   }
   return id;
+}
+
+uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr) {
+  return ms_hir_build_default_func(hir, prog, module, (MsParams){0}, NULL, expr);
 }
 
 uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
