@@ -83,7 +83,6 @@ static const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, con
     const MsTy r = ms_ty_subst(&cx->program->types, inst->target.receiver, subst->vars, subst->args, subst->count);
     if (r != MS_TY_NONE && ms_check_holds_resource(cx->program, r)) return "recv_resource";
   }
-  const bool ret_is_res = lower_result_def(cx->module, stub->ret, NULL);
   const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
   for (size_t i = 0; i < hfn->locals.len; i++) {
     const HirLocalInfo *li = &hfn->locals.ptr[i];
@@ -92,7 +91,7 @@ static const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, con
     if (li->ty != MS_TY_NONE) {
       const MsTy ct = ms_ty_subst(&cx->program->types, li->ty, subst->vars, subst->args, subst->count);
       if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
-        if (ret_is_res || lower_resource_closer(cx, ct, lmty) == MIR_NONE) return "local_resource";
+        if (lower_resource_closer(cx, ct, lmty) == MIR_NONE) return "local_resource";
       }
     }
   }
@@ -646,11 +645,22 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
     mir_b_store(&b, res_live[i], mir_b_bconst(&b, i < np));
     has_res_unwind = true;
   }
+  uint32_t ret_alt_id = 0;
+  MirTy err_ty = MIR_NONE, opt_err_ty = MIR_NONE;
+  MirValue close_err_slot = MIR_NONE;
+  if (has_res_unwind && lower_result_def(cx->module, stub->ret, &ret_alt_id) &&
+      cx->module->alts.ptr[ret_alt_id].cases[1].nfields > 0) {
+    err_ty = cx->module->alts.ptr[ret_alt_id].cases[1].fields[0].ty;
+    opt_err_ty = mir_ty_opt(cx->module, err_ty);
+    close_err_slot = mir_b_slot(&b, opt_err_ty);
+    mir_b_store(&b, close_err_slot, mir_b_opt_none(&b, opt_err_ty));
+  }
   HirLowerCtx hl = {.cx = cx, .facts = &cx->program->modules.ptr[hfn->module].facts, .subst = subst,
                     .hfn = hfn, .b = &b, .slots = slots, .vars = vars, .local_tys = local_tys,
                     .borrowed_local = borrowed_local, .res_closer = res_closer, .res_live = res_live,
                     .has_res_unwind = has_res_unwind, .mblocks = mblocks,
-                    .receiver_ty = inst != NULL ? inst->target.receiver : MS_TY_NONE, .receiver_mty = recv_mty};
+                    .receiver_ty = inst != NULL ? inst->target.receiver : MS_TY_NONE, .receiver_mty = recv_mty,
+                    .close_err_slot = close_err_slot, .ret_alt_id = ret_alt_id, .err_ty = err_ty, .opt_err_ty = opt_err_ty};
   bool ok = true;
   for (uint32_t ri = 0; ri < nrpo && ok; ri++) {
     const HirBlock bi = rpo[ri];
@@ -692,24 +702,7 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
         if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
           const uint32_t closer = lower_resource_closer(cx, ct, dty_pre);
           if (closer != MIR_NONE) {
-            const MirValue addr = hl_place_addr(&hl, s.dst, NULL);
-            MirBlock done = MIR_NONE;
-            if (s.local != HIR_NO_LOCAL) {
-              const MirValue f = slots[s.local] != MIR_NONE ? mir_b_load(&b, slots[s.local], MIR_BOOL) : mir_b_use_var(&b, vars[s.local]);
-              const MirBlock run = mir_b_new_block(&b);
-              done = mir_b_new_block(&b);
-              mir_b_cond(&b, f, run, done);
-              mir_b_seal_block(&b, run);
-              mir_b_switch_to(&b, run);
-            }
-            (void)mir_b_call_rt(&b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
-            (void)mir_b_call1(&b, closer, addr);
-            (void)mir_b_call_rt(&b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
-            if (done != MIR_NONE) {
-              mir_b_jmp(&b, done);
-              mir_b_seal_block(&b, done);
-              mir_b_switch_to(&b, done);
-            }
+            hl_emit_resource_drop(&hl, s.dst, s.local, closer, bb->term.kind != HT_RETURN);
             break;
           }
         }
@@ -803,7 +796,7 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
         const MirTyData *dd = mir_ty_data(cx->module, stub->ret);
         if (dd != NULL && dd->kind == MK_ALT && !dd->is_opt && cx->module->alts.ptr[dd->id].ncases >= 1 &&
             cx->module->alts.ptr[dd->id].cases[0].nfields == 0) {
-          mir_b_ret(&b, mir_b_emit(&b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), stub->ret));
+          mir_b_ret(&b, hl_emit_return_with_close_err(&hl, mir_b_emit(&b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), stub->ret), stub->ret));
         } else if (dd != NULL && dd->is_opt) {
           mir_b_ret(&b, mir_b_opt_none(&b, stub->ret));
         } else {
@@ -833,7 +826,7 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
             ok = false;
           }
         }
-        if (ok) mir_b_ret(&b, rv);
+        if (ok) mir_b_ret(&b, hl_emit_return_with_close_err(&hl, rv, stub->ret));
       }
       break;
     case HT_CALL: {

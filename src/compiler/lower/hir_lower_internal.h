@@ -21,7 +21,14 @@ typedef struct HirLowerCtx {
   MirBlock *mblocks;
   MsTy receiver_ty;
   MirTy receiver_mty;
+  MirValue close_err_slot;
+  uint32_t ret_alt_id;
+  MirTy err_ty;
+  MirTy opt_err_ty;
 } HirLowerCtx;
+
+void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn);
+MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
 
 bool hl_ty_is_float(MirTy ty);
 bool hl_ty_is_unsigned(const MirModule *m, MirTy ty);

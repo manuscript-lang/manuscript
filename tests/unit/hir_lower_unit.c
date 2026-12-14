@@ -627,5 +627,29 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 19: local resource with fallible close() inside a Result-returning function. */
+  run_hir_lower_case(
+      "type Handle {\n"
+      "  fail Bool\n"
+      "}\n"
+      "fn move Handle.close() Void! {\n"
+      "  if self.fail { return error(Error(\"close failed\")) }\n"
+      "  return ok()\n"
+      "}\n"
+      "fn run_with(fail Bool) Int! {\n"
+      "  h := Handle(fail)\n"
+      "  _ := h.fail\n"
+      "  return ok(42)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  a := run_with(false)\n"
+      "  b := run_with(true)\n"
+      "  var out = 0\n"
+      "  if v := a { out += v }\n"
+      "  if b.is_error() { out += 1 }\n"
+      "  return out\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

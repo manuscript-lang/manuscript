@@ -142,7 +142,7 @@ static bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const Low
                                  : NULL;
   for (uint32_t i = 0; i < call->arg_count; i++) {
     const bool by_tvar = is_gen_rt && dparams != NULL && ms_ty_variable(&cx->program->types, dparams[i].ty) != NULL;
-    if (!by_tvar && (call->args[i].flags & MS_PARAM_MOVE) != 0) return false;
+    if (!by_tvar && (is_status_res || is_status_opt) && (call->args[i].flags & MS_PARAM_MOVE) != 0) return false;
     const bool is_var = (call->args[i].flags & MS_PARAM_VAR) != 0;
     const MirTy aty = hl_place_mty(cx, subst, hfn, t->args[i].place, recv_mty);
     if (is_var) {
@@ -427,6 +427,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
                                  : NULL;
   MirValue svals[20], *vals = 2 * n + 4 <= 20 ? svals : ms_alloc((2 * n + 4) * sizeof *vals);
   MirTy stys[20], *tys = 2 * n + 4 <= 20 ? stys : ms_alloc((2 * n + 4) * sizeof *tys);
+  uint8_t smodes[20], *modes = 2 * n + 4 <= 20 ? smodes : ms_alloc((2 * n + 4) * sizeof *modes);
   uint32_t cnt = 0;
   bool described = false;
   for (uint32_t i = 0; i < n; i++) {
@@ -434,8 +435,9 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const bool by_tvar = is_gen_rt && dparams != NULL && ms_ty_variable(&hl->cx->program->types, dparams[i].ty) != NULL;
     if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
       vals[cnt] = hl_var_arg_addr(hl, op.place);
+      modes[cnt] = (uint8_t)MM_BORROW;
       tys[cnt++] = MIR_PTR;
-      if (by_tvar && !described) { vals[cnt] = mir_b_type_desc(hl->b, targ); tys[cnt++] = MIR_PTR; described = true; }
+      if (by_tvar && !described) { vals[cnt] = mir_b_type_desc(hl->b, targ); modes[cnt] = (uint8_t)MM_BORROW; tys[cnt++] = MIR_PTR; described = true; }
     } else if (by_tvar) {
       if (targ == MIR_VOID) {
         vals[cnt] = mir_b_ptr_null(hl->b);
@@ -444,23 +446,33 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
         MirValue v = hl_coerce_ref(hl, hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, moves, NULL), moves), targ, moves);
         vals[cnt] = mir_b_slot_with(hl->b, mir_b_ty(hl->b, v), v, moves && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, v)));
       }
+      modes[cnt] = (uint8_t)MM_BORROW;
       tys[cnt++] = MIR_PTR;
-      if (!described) { vals[cnt] = mir_b_type_desc(hl->b, targ); tys[cnt++] = MIR_PTR; described = true; }
+      if (!described) { vals[cnt] = mir_b_type_desc(hl->b, targ); modes[cnt] = (uint8_t)MM_BORROW; tys[cnt++] = MIR_PTR; described = true; }
     } else {
-      MirValue v = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
+      const bool moves = (call->args[i].flags & MS_PARAM_MOVE) != 0;
+      MirValue v = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, moves, NULL), moves);
       MirTy vty = mir_b_ty(hl->b, v);
       const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
-      if (vd != NULL && vd->kind == MK_REF) { vty = vd->elem; v = mir_b_load(hl->b, v, vty); vd = mir_ty_data(hl->cx->module, vty); }
+      if (vd != NULL && vd->kind == MK_REF) {
+        vty = vd->elem;
+        v = mir_b_load(hl->b, v, vty);
+        if (moves && mir_needs_drop(hl->cx->module, vty)) v = mir_b_clone(hl->b, v, vty);
+        vd = mir_ty_data(hl->cx->module, vty);
+      }
       if (vd != NULL && vd->is_opt && (vd->elem == MIR_STR || vd->elem == MIR_INT || vd->elem == MIR_UINT64)) {
         const MirValue pres = mir_b_opt_is_some(hl->b, v);
         vals[cnt] = pres;
+        modes[cnt] = (uint8_t)MM_BORROW;
         tys[cnt++] = MIR_BOOL;
         if (vd->elem == MIR_STR) {
           vals[cnt] = mir_b_slot_with(hl->b, MIR_STR, mir_b_opt_get(hl->b, v, MIR_STR), false);
+          modes[cnt] = (uint8_t)MM_BORROW;
           tys[cnt++] = MIR_PTR;
         } else {
           const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), vd->elem);
           vals[cnt] = mir_b_select(hl->b, pres, mir_b_opt_get(hl->b, v, vd->elem), z);
+          modes[cnt] = (uint8_t)MM_BORROW;
           tys[cnt++] = vd->elem;
         }
         continue;
@@ -473,6 +485,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
         vty = MIR_INT;
       }
       vals[cnt] = v;
+      modes[cnt] = (uint8_t)(moves ? MM_MOVE : MM_BORROW);
       tys[cnt++] = vty;
     }
   }
@@ -543,7 +556,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const MirRole role = views ? MR_VIEW_RESULT : fn_native_role(nm);
     const bool c_abi = !ms_span_starts_with_text(nm, "msrt_") && !ms_span_starts_with_text(nm, "msstd_");
     MirParam *mp = cnt == 0 ? NULL : MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, cnt);
-    for (uint32_t i = 0; i < cnt; i++) mp[i] = (MirParam){tys[i], (uint8_t)MM_BORROW};
+    for (uint32_t i = 0; i < cnt; i++) mp[i] = (MirParam){tys[i], modes[i]};
     const uint32_t ext = mir_extern_intern(
         hl->cx->module, &(const MirExtern){.name = mir_name(hl->cx->module, nm),
                                            .params = mp,
@@ -569,6 +582,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
   }
   if (vals != svals) ms_free(vals);
   if (tys != stys) ms_free(tys);
+  if (modes != smodes) ms_free(modes);
 }
 
 bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
