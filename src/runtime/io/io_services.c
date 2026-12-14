@@ -224,11 +224,12 @@ static void svc_op_unref(MsServiceOp *op) {
 }
 void ms_service_op_done(MsServiceOp *op, int status) {
   op->status = status;
+  const bool heap = atomic_load_explicit(&op->references, memory_order_relaxed) != 0;
   if (op->token != 0)
     ms_token_post_remote(op->token);
   else if (op->sem != NULL)
     uv_sem_post((uv_sem_t *)op->sem);
-  svc_op_unref(op);
+  if (heap) svc_op_unref(op);
 }
 static void svc_drain(uv_async_t *h) {
   (void)h;
@@ -422,12 +423,21 @@ static void stop_end_op(MsServiceOp *op) {
   uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
 }
 
+static int svc_run_stack_op(void (*start)(MsServiceOp *)) {
+  uv_sem_t sem;
+  (void)uv_sem_init(&sem, 0);
+  MsServiceOp op = {.start = start, .sem = &sem};
+  svc_enqueue(&op);
+  uv_sem_wait(&sem);
+  uv_sem_destroy(&sem);
+  return op.status;
+}
+
 bool ms_io_stop_start(MsStopFn on_stop, MsStopExpiredFn on_expired) {
   if (stop_state.running) return false;
   stop_state.on_stop = on_stop;
   stop_state.on_expired = on_expired;
-  MsServiceOp *op = ms_service_op_new(sizeof *op, stop_start_op);
-  stop_state.running = ms_service_run_sync(op) == 0;
+  stop_state.running = svc_run_stack_op(stop_start_op) == 0;
   return stop_state.running;
 }
 void ms_io_stop_arm(uint32_t seconds) {
@@ -438,8 +448,7 @@ void ms_io_stop_arm(uint32_t seconds) {
 void ms_io_stop_end(void) {
   if (!stop_state.running) return;
   stop_state.running = false;
-  MsServiceOp *op = ms_service_op_new(sizeof *op, stop_end_op);
-  ms_service_run_sync(op);
+  (void)svc_run_stack_op(stop_end_op);
 }
 
 /* ---- stdout + test captures ---- */
