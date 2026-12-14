@@ -153,7 +153,6 @@ fn var Buf[T].pop() T? {
 
 // Inserts `value` before `index` (caller checks `index <= self.len`).
 fn var Buf[T].insert_at(index UInt, value T) Void {
-	ensure_owned(self)
 	if self.len >= self.cap { grow(self, 1, 4) }
 
 	tail := self.len - index
@@ -240,9 +239,18 @@ fn var Buf[T].drain_range(start, end UInt) Buf[T] {
 // Replaces `delete_count` elements starting at `start` with `replacement` (caller
 // checks bounds).
 fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
-	ensure_owned(self)
-
 	var rep = replacement
+	if try_steal_buf(self, rep, delete_count) { return }
+
+	rep_len := rep.len
+	new_len := self.len - delete_count + rep_len
+
+	if new_len > self.cap and new_len > self.len {
+		grow(self, new_len - self.len, 4)
+	} else {
+		ensure_owned(self)
+	}
+
 	var i = start + delete_count
 
 	while i > start {
@@ -250,10 +258,6 @@ fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
 
 		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.len, i))
 	}
-
-	rep_len := rep.len
-	new_len := self.len - delete_count + rep_len
-	if new_len > self.cap { grow(self, new_len - self.len, 4) }
 
 	tail := self.len - start - delete_count
 	sz := buf_elem_size[T]()
@@ -323,19 +327,39 @@ fn Buf[UInt8].data_ptr() ConstPtr[UInt8] {
 	return buf_slot_at[UInt8](self.ptr, self.len, 0).as_const()
 }
 
-fn ensure_owned[T](var buf &Buf[T]) Void {
-	if buf.cap != 0 or buf.len == 0 { return }
+fn try_steal_buf[T](var dst, src &Buf[T], delete_count UInt) Bool {
+	if delete_count != dst.len or src.cap == 0 or dst.cap >= src.len { return false }
 
+	if dst.cap != 0 { dst.truncate(0) }
+
+	old_ptr := dst.ptr
+	old_cap := dst.cap
+	dst.ptr = src.ptr
+	dst.len = src.len
+	dst.cap = src.cap
+	src.ptr = old_ptr
+	src.len = 0
+	src.cap = old_cap
+	return true
+}
+
+fn alloc_owned[T](var buf &Buf[T], cap UInt) Void {
 	sz := buf_elem_size[T]()
-	fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { buf.len * sz })
-	if sz > 0 {
+	fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { cap * sz })
+	if buf.len > 0 and sz > 0 {
 		void memcpy(
-			buf_slot_at[T](fresh, buf.len, 0), buf_slot_at[T](buf.ptr, buf.len, 0),
+			buf_slot_at[T](fresh, cap, 0), buf_slot_at[T](buf.ptr, buf.len, 0),
 			buf.len * sz
 		)
 	}
 	buf.ptr = fresh
-	buf.cap = buf.len
+	buf.cap = cap
+}
+
+fn ensure_owned[T](var buf &Buf[T]) Void {
+	if buf.cap != 0 or buf.len == 0 { return }
+
+	alloc_owned(buf, buf.len)
 }
 
 fn grow[T](var buf &Buf[T], extra, min_cap UInt) Void {
@@ -344,17 +368,7 @@ fn grow[T](var buf &Buf[T], extra, min_cap UInt) Void {
 	if buf.cap == 0 {
 		var next UInt = if buf.len == 0 { min_cap } else { buf.len * 2 }
 		while next < need { next *= 2 }
-
-		sz := buf_elem_size[T]()
-		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { next * sz })
-		if buf.len > 0 and sz > 0 {
-			void memcpy(
-				buf_slot_at[T](fresh, next, 0), buf_slot_at[T](buf.ptr, buf.len, 0),
-				buf.len * sz
-			)
-		}
-		buf.ptr = fresh
-		buf.cap = next
+		alloc_owned(buf, next)
 		return
 	}
 

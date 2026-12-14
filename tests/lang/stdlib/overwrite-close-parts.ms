@@ -163,6 +163,26 @@ test "splice closes the deleted elements, last first" {
 	expect_equal(closed(log), "3,2,4,5,1,")?
 }
 
+fn full_splices_elements(log String) UInt {
+	var xs = [track(log.clone(), 1), track(log.clone(), 2)]
+	xs.splice(
+		0,
+		2,
+		[
+			track(log.clone(), 3), track(log.clone(), 4), track(log.clone(), 5),
+			track(log.clone(), 6), track(log, 7)
+		],
+	)
+	return xs.length()
+}
+
+test "full splice closes all deleted elements last first before taking replacement" {
+	temporary := expect_ok(temporary("manuscript-overwrite-"))?
+	log := f"{temporary.path()}/log"
+	expect_equal(full_splices_elements(log.clone()), 5)?
+	expect_equal(closed(log), "2,1,7,6,5,4,3,")?
+}
+
 test "a popped value bound to an ignored name closes at scope end" {
 	temporary := expect_ok(temporary("manuscript-overwrite-"))?
 	log := f"{temporary.path()}/log"
@@ -170,4 +190,4 @@ test "a popped value bound to an ignored name closes at scope end" {
 	expect_equal(closed(log), "2,1,")?
 }
 // expect-exit: 0
-// expect-tests: passed=10 failed=0
+// expect-tests: passed=11 failed=0

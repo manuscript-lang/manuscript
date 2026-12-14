@@ -64,8 +64,45 @@ test "builder length, clear, reserve, get, set and view" {
 	expect_equal(out.length(), 0)?
 }
 
+test "append_all and full splice steal owned buffers cleanly" {
+	var empty = List[Node]()
+	empty.append_all([Node(name: "x"), Node(name: "y")])
+	expect_equal(empty.length(), 2)?
+	expect_equal(empty[0].name, "x")?
+	expect_equal(empty[1].name, "y")?
+
+	// Replacing all elements with a larger list takes the replacement buffer and
+	// releases the old elements and backing storage without leaking.
+	empty.splice(
+		0,
+		empty.length(),
+		[
+			Node(name: "a"), Node(name: "b"), Node(name: "c"), Node(name: "d"),
+			Node(name: "e")
+		],
+	)
+	expect_equal(empty.length(), 5)?
+	expect_equal(empty[0].name, "a")?
+	expect_equal(empty[4].name, "e")?
+
+	// Replacing all elements when reserved capacity already fits still works cleanly.
+	var reserved = List[Node](reserve: 16)
+	reserved.append(Node(name: "old"))
+	reserved.splice(0, 1, [Node(name: "new")])
+	expect_equal(reserved.length(), 1)?
+	expect_equal(reserved[0].name, "new")?
+
+	// Inserting into an empty list allocates once and stores the value.
+	var inserted = List[Node]()
+	inserted.insert(0, Node(name: "first"))
+	inserted.insert(0, Node(name: "zero"))
+	expect_equal(inserted.length(), 2)?
+	expect_equal(inserted[0].name, "zero")?
+	expect_equal(inserted[1].name, "first")?
+}
+
 fn expect_null_text(value &String?) Void! {
 	expect_true(value == null)?
 }
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0
