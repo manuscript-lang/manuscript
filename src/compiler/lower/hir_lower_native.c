@@ -142,9 +142,10 @@ MirTy hl_post_conv_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
 static bool hl_is_known_str_rt(MsSpan nm) {
   static const char *const OPS[] = {
       "starts_with", "ends_with", "contains",   "equals",        "compare",     "slice",
-      "split",       "replace",   "repeat",     "parse_int",     "parse_float", "trim",
-      "trim_start",  "trim_end",  "scalar_at",  "scalar_length", "index_of",    "last_index_of",
-      "to_lowercase","to_uppercase", "to_bytes", "is_ascii"};
+      "split",       "split_at",  "split_first","replace",       "repeat",      "parse_int",
+      "parse_float", "trim",      "trim_start", "trim_end",      "scalar_at",   "scalar_length",
+      "scalar_text", "index_of",  "last_index_of", "to_lowercase", "to_uppercase", "upper",
+      "lower",       "quote",     "between",    "to_bytes",      "is_ascii"};
   for (size_t i = 0; i < MS_COUNT_OF(OPS); i++) {
     if (ms_span_is_text(nm, OPS[i])) return true;
   }
@@ -747,4 +748,114 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     return mir_b_take(hl->b, slot, dst_ty);
   }
   return hl_emit_empty_seq(hl, dst_ty);
+}
+
+bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr,
+                     uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out) {
+  if (iter_expr == NULL) return false;
+  const MsTy raw = ms_facts_type(facts, iter_expr->id);
+  if (raw == MS_TY_NONE) return false;
+  MsTy type = ms_ty_unref(&cx->program->types,
+                          ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count));
+  const MirTy t_mty = lower_type(cx, subst, type);
+  if (t_mty == MIR_NONE) return false;
+  const MirTyData *td = mir_ty_data(cx->module, t_mty);
+  if (td == NULL || td->kind == MK_IFACE) return false;
+  uint32_t iter_fn = MIR_NONE;
+  uint32_t next_fn = lower_named_method(cx, type, MS_HOOK_NEXT);
+  if (next_fn == MIR_NONE) {
+    iter_fn = lower_named_method(cx, type, MS_HOOK_ITERATE);
+    if (iter_fn == MIR_NONE) return false;
+    MsMethodMatchList found = {0};
+    MsName iname = MS_NAME_EMPTY;
+    if (ms_names_find(cx->program->names, ms_span_of_text("iterate"), &iname)) {
+      ms_check_find_method(cx->program, type, iname, &found);
+    }
+    if (found.len != 0) {
+      type = ms_ty_unref(&cx->program->types, ms_ty_result(&cx->program->types, found.ptr[0].ty));
+      next_fn = lower_named_method(cx, type, MS_HOOK_NEXT);
+    }
+    ms_method_match_list_free(&found);
+  }
+  if (next_fn == MIR_NONE) return false;
+  const MirTy cur_mty = lower_type(cx, subst, type);
+  if (cur_mty == MIR_NONE) return false;
+  const MirFunc *nf = &cx->module->funcs.ptr[next_fn];
+  if (nf->nparams < 1 || nf->nparams > 8) return false;
+  for (uint32_t i = 1; i < nf->nparams; i++) {
+    const MirTy pty = nf->params[i].ty;
+    if (pty != MIR_VOID && !mir_ty_data(cx->module, pty)->is_opt) return false;
+  }
+  const MirTyData *rd = mir_ty_data(cx->module, nf->ret);
+  if (nf->ret != MIR_PTR && (rd == NULL || !rd->is_opt)) return false;
+  if (iter_fn_out != NULL) *iter_fn_out = iter_fn;
+  if (next_fn_out != NULL) *next_fn_out = next_fn;
+  if (cur_mty_out != NULL) *cur_mty_out = cur_mty;
+  if (next_mty_out != NULL) *next_mty_out = nf->ret;
+  return true;
+}
+
+void hl_resolve_iter_locals(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                            MirTy *local_tys, uint8_t *needs_slot) {
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len) continue;
+      if (s.rvalue.kind != HRV_ITER_INIT && s.rvalue.kind != HRV_ITER_NEXT) continue;
+      MirTy cur_mty = MIR_NONE, next_mty = MIR_NONE;
+      if (!hl_iter_resolve(cx, facts, subst, s.rvalue.expr, NULL, NULL, &cur_mty, &next_mty)) continue;
+      const HirLocal root = hfn->places.ptr[s.dst].root;
+      if (s.rvalue.kind == HRV_ITER_INIT) {
+        local_tys[root] = cur_mty;
+        needs_slot[root] = 1;
+      } else {
+        local_tys[root] = next_mty;
+      }
+    }
+  }
+}
+
+MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
+  uint32_t iter_fn = MIR_NONE;
+  MirTy cur_mty = MIR_NONE;
+  (void)hl_iter_resolve(hl->cx, hl->facts, hl->subst, rv->expr, &iter_fn, NULL, &cur_mty, NULL);
+  if (iter_fn != MIR_NONE) {
+    const MirFunc *itf = &hl->cx->module->funcs.ptr[iter_fn];
+    const MirTy pty = itf->params[0].ty;
+    MirValue recv = MIR_NONE;
+    if (pty == MIR_PTR && hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->a.place, hl->receiver_mty) != MIR_PTR) {
+      recv = hl_var_arg_addr(hl, rv->a.place);
+      if (recv == MIR_NONE) {
+        const MirValue tmp = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+        recv = mir_b_slot(hl->b, mir_b_ty(hl->b, tmp));
+        mir_b_store(hl->b, recv, tmp);
+      }
+    } else {
+      recv = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, itf->params[0].mode == MM_MOVE, NULL),
+                                             itf->params[0].mode == MM_MOVE),
+                           pty, itf->params[0].mode == MM_MOVE);
+    }
+    const MirValue cur = mir_b_call1(hl->b, iter_fn, recv);
+    hl_emit_unwind_check(hl);
+    return cur;
+  }
+  return hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), cur_mty, true);
+}
+
+MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
+  uint32_t next_fn = MIR_NONE;
+  MirTy cur_mty = MIR_NONE;
+  (void)hl_iter_resolve(hl->cx, hl->facts, hl->subst, rv->expr, NULL, &next_fn, &cur_mty, NULL);
+  const MirFunc *nf = &hl->cx->module->funcs.ptr[next_fn];
+  const HirLocal cur_loc = hl->hfn->places.ptr[rv->a.place].root;
+  MirValue args[8];
+  args[0] = nf->params[0].ty == MIR_PTR ? hl->slots[cur_loc] : mir_b_load(hl->b, hl->slots[cur_loc], cur_mty);
+  for (uint32_t i = 1; i < nf->nparams; i++) {
+    const MirTy pty = nf->params[i].ty;
+    args[i] = pty == MIR_VOID ? mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID) : mir_b_opt_none(hl->b, pty);
+  }
+  const MirValue res = mir_b_call(hl->b, next_fn, args, nf->nparams);
+  hl_emit_unwind_check(hl);
+  return res;
 }

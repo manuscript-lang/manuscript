@@ -560,5 +560,28 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 16: iterator for-loops, HP_CASE single-payload move, null compare, and iface ret_borrowed. */
+  run_hir_lower_case(
+      "interface Named {\n"
+      "  hold fn label() &String\n"
+      "}\n"
+      "type Tag { name String }\n"
+      "fn hold Tag.label() &String { return self.name }\n"
+      "fn show(n &Named) Int { return n.label().length().to_int() or 0 }\n"
+      "fn unwrap_ok(res String!) String? {\n"
+      "  if s := res { return s }\n"
+      "  return null\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  m := {\"a\": 10, \"b\": 20}\n"
+      "  var sum = 0\n"
+      "  for e in m { sum += e.value }\n"
+      "  got := unwrap_ok(ok(\"hello\"))\n"
+      "  if got != null { sum += got.length().to_int() or 0 }\n"
+      "  t := Tag(name: \"xyz\")\n"
+      "  return sum + show(t)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

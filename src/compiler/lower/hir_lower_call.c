@@ -96,6 +96,7 @@ static bool hl_plain_extern_ty(const MirModule *m, MirTy ty, bool allow_void) {
   if (ty == MIR_PTR || ty == MIR_STR || mir_is_scalar(m, ty)) return true;
   const MirTyData *d = mir_ty_data(m, ty);
   if (d == NULL) return false;
+  if (d->kind == MK_REF) return !allow_void && hl_plain_extern_ty(m, d->elem, false);
   if (d->is_opt && d->elem == MIR_PTR) return true;
   if (d->kind == MK_TYPE && m->type_defs.ptr[d->id].bytes) return true;
   return hl_is_int_wrapper(m, ty) || hl_is_plain_enum_ty(m, ty);
@@ -644,8 +645,12 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       }
       hl_emit_unwind_check(hl);
       if (ret_ty != MIR_VOID && dst_ty != MIR_VOID) {
-        const bool is_view = ret_ty == MIR_PTR && dst_ty != MIR_PTR && hl->b->func.ret_borrowed;
-        if (ret_ty == MIR_PTR && dst_ty != MIR_PTR && mir_needs_drop(hl->cx->module, dst_ty) && !hl->b->func.ret_borrowed) {
+        const bool ret_view = (ret_ty == MIR_PTR && dst_ty != MIR_PTR) || iface->methods[idx].ret_borrowed;
+        const bool recv_temp = t->nargs > 0 && t->args[0].place < hl->hfn->places.len &&
+                               hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
+                               (hl->hfn->locals.ptr[hl->hfn->places.ptr[t->args[0].place].root].flags & HIR_LF_TEMP) != 0;
+        const bool is_view = ret_view && !recv_temp;
+        if (ret_view && !is_view && mir_needs_drop(hl->cx->module, dst_ty)) {
           res = mir_b_clone(hl->b, res, dst_ty);
         }
         hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, !is_view) : res);

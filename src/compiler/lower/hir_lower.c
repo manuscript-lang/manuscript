@@ -588,8 +588,9 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
 
   const uint32_t poff = is_closure ? 1u : 0u;
   const uint32_t np = hfn->nparams;
+  for (size_t i = 0; i < nlocals; i++) local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
+  hl_resolve_iter_locals(cx, facts, subst, hfn, local_tys, needs_slot);
   for (size_t i = 0; i < nlocals; i++) {
-    local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
     slots[i] = MIR_NONE;
     vars[i] = MIR_NONE;
     if (local_tys[i] == MIR_VOID) continue;
@@ -726,7 +727,10 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
         break;
       }
       case HS_ASSIGN: {
-        const MirTy dty = hl_place_mty(cx, subst, hfn, s.dst, recv_mty);
+        MirTy dty = hl_place_mty(cx, subst, hfn, s.dst, recv_mty);
+        if (dty == MIR_VOID && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
+          dty = local_tys[hfn->places.ptr[s.dst].root];
+        }
         if (s.rvalue.kind == HRV_REF) {
           const MsRef *ref = ms_facts_ref(hl.facts, s.rvalue.ref_id);
           const MirTyData *rd = mir_ty_data(cx->module, dty);
