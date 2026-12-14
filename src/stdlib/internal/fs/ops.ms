@@ -6,12 +6,10 @@ import (
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	FILE_OP_CHMOD, FILE_OP_CHOWN, FILE_OP_DATA_SYNC, FILE_OP_SYNC, FILE_OP_TRUNCATE,
-	FILE_OP_TRY_LOCK, FILE_OP_UNLOCK, PATH_OP_ACCESS, PATH_OP_CHMOD, PATH_OP_CHOWN,
-	PATH_OP_LINK, PATH_OP_MKDIR, PATH_OP_REMOVE, PATH_OP_RENAME, PATH_OP_SYMLINK,
-	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_exists, msstd_fs_file_op,
-	msstd_fs_file_pwrite, msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op,
-	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	FILE_OP_CHMOD, FILE_OP_SYNC, PATH_OP_CHMOD, PATH_OP_MKDIR, PATH_OP_REMOVE,
+	PATH_OP_SYMLINK, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_pwrite,
+	msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
+	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	ms_host_cwd from "@std/internal/abi/process.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
@@ -27,8 +25,6 @@ import (
 
 export FS_OPS_MAX_DEPTH UInt := 4096
 FS_READ_CHUNK UInt := 65536
-// A native offset the host rejects with EINVAL, for UInt values above the signed range.
-OUT_OF_RANGE_OFFSET Int := -2
 
 // NOTE: Keep this module free of `// ms: effect` annotations so
 // `TemporaryDirectory.close()` preserves its caller's `std.fs.write` effect.
@@ -162,7 +158,7 @@ fn resolve_entry(dir &Bytes, raw &MsFsDirEntry) DirectoryEntry {
 	)
 }
 
-fn scan_directory_entries(
+export fn scan_directory_entries(
 	path &String, max_entries UInt?, sorted Bool
 ) List[DirectoryEntry]! {
 	raw_path := path.view_bytes()
@@ -186,14 +182,6 @@ fn scan_directory_entries(
 		out.sort((a, b) => a.name.compare(b.name))
 	}
 	return ok(out)
-}
-
-export fn fs_list(path &String, max_entries UInt?) List[DirectoryEntry]! {
-	return scan_directory_entries(path, max_entries, true)
-}
-
-export fn fs_open_directory_entries(path &String) List[DirectoryEntry]! {
-	return scan_directory_entries(path, null, false)
 }
 
 // Owner-only access (0700) for directories made on the caller's behalf.
@@ -376,18 +364,6 @@ export fn fs_temporary_remove(path &String) Void! {
 	return remove_tree(path.view_bytes())
 }
 
-export fn fs_rename(source, destination &String) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_RENAME, source.view_bytes(), destination.view_bytes(), 0, 0, false
-	).map_error(e => wrap_fs_error(e, f"{source} -> {destination}"))
-}
-
-export fn fs_hard_link(source, destination &String) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_LINK, source.view_bytes(), destination.view_bytes(), 0, 0, false
-	)
-}
-
 export fn fs_create_link(path, target &Bytes) Void! {
 	return msstd_fs_path_op(PATH_OP_SYMLINK, path, target, 0, 0, false).map_error(
 		e => wrap_fs_error(e, lossy_utf8(path))
@@ -398,25 +374,6 @@ export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
 	return msstd_fs_path_op(
 		PATH_OP_CHMOD, path, empty_bytes(), mode.to_int() or -1, 0, follow
 	).map_error(e => wrap_fs_error(e, lossy_utf8(path)))
-}
-
-export fn fs_access(path &String, mode UInt) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_ACCESS, path.view_bytes(), empty_bytes(), mode.to_int() or -1, 0, false
-	).map_error(e => wrap_fs_error(e, path))
-}
-
-export fn fs_chown(path &String, uid, gid Int, follow Bool) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_CHOWN, path.view_bytes(), empty_bytes(), uid, gid, follow
-	).map_error(e => wrap_fs_error(e, path))
-}
-
-export fn fs_truncate(path &String, size UInt) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_TRUNCATE, path.view_bytes(), empty_bytes(),
-		size.to_int() or OUT_OF_RANGE_OFFSET, 0, false
-	).map_error(e => wrap_fs_error(e, path))
 }
 
 fn random_u32() Int {
@@ -488,34 +445,8 @@ export fn fs_file_chmod(file &NativeFile, mode UInt) Void! {
 	void msstd_fs_file_op(file.raw, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
 }
 
-export fn fs_file_chown(file &NativeFile, uid, gid Int) Void! {
-	void msstd_fs_file_op(file.raw, FILE_OP_CHOWN, uid, gid)?
-}
-
-export fn fs_file_truncate(file &NativeFile, size UInt) Void! {
-	void msstd_fs_file_op(
-		file.raw, FILE_OP_TRUNCATE, size.to_int() or OUT_OF_RANGE_OFFSET, 0
-	)?
-}
-
 export fn fs_file_sync(file &NativeFile) Void! {
 	void msstd_fs_file_op(file.raw, FILE_OP_SYNC, 0, 0)?
-}
-
-export fn fs_file_data_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file.raw, FILE_OP_DATA_SYNC, 0, 0)?
-}
-
-// Whether the lock was taken; false when another handle holds a conflicting one.
-export fn fs_file_try_lock(file &NativeFile, exclusive Bool) Bool! {
-	taken := msstd_fs_file_op(
-		file.raw, FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0
-	)?
-	return ok(taken == 1)
-}
-
-export fn fs_file_unlock(file &NativeFile) Void! {
-	void msstd_fs_file_op(file.raw, FILE_OP_UNLOCK, 0, 0)?
 }
 
 export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes! {
@@ -529,10 +460,6 @@ export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes!
 	}
 
 	return file_pread(file, offset, want, true)
-}
-
-export fn fs_file_write_at(file &NativeFile, offset UInt, data &Bytes) Void! {
-	return msstd_fs_file_pwrite(file.raw, offset, data, true)
 }
 
 // Whether the sizes cannot describe a vectored read.
@@ -611,10 +538,4 @@ fn open_code(mode OpenMode, exclusive Bool) Int {
 	if exclusive and base >= 2 { return base + 1 }
 
 	return base
-}
-
-// Whether `path` names anything; a missing path is false.
-export fn fs_exists(path &String, follow_links Bool) Bool! {
-	found := msstd_fs_exists(path, follow_links)?
-	return ok(found != 0)
 }

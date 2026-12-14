@@ -43,6 +43,22 @@ export fn ws_shield_enter() ShieldGuard {
 	return ShieldGuard(active: true)
 }
 
+fn view_shared(shared Ptr[WsShared]) &WsShared {
+	opt Ptr[WsShared]? := shared
+	return buf_view_at[WsShared](opt, 1, 0)
+}
+
+fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
+	lock := view_shared(sh).lock
+	msrt_spin_lock(lock)
+
+	var s = buf_take_slot[WsShared](sh)
+	res := body(s)
+	buf_put_slot[WsShared](sh, s)
+	msrt_spin_unlock(lock)
+	return res
+}
+
 export type ReadGuard {
 	active Bool
 	shared Ptr[WsShared]?
@@ -54,14 +70,7 @@ fn move ReadGuard.close() Void! {
 	if not self.active or sh == null { return }
 
 	self.active = false
-
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.reading = false
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
+	with_shared(sh, fn(var s &WsShared) Void { s.reading = false })
 }
 
 export type FlushGuard {
@@ -76,35 +85,25 @@ fn move FlushGuard.close() Void! {
 
 	self.active = false
 
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.queue.clear()
-	s.flushing = false
-	if s.write_err == null { s.write_err = resource_closed() }
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-}
-
-fn lock_of(shared Ptr[WsShared]) Ptr[MsSpin] {
-	opt Ptr[WsShared]? := shared
-	return buf_view_at[WsShared](opt, 1, 0).lock
+	with_shared(
+		sh,
+		fn(var s &WsShared) Void {
+			s.queue.clear()
+			s.flushing = false
+			if s.write_err == null { s.write_err = resource_closed() } }
+	)
 }
 
 export fn ws_shared_is_client(shared Ptr[WsShared]) Bool {
-	opt Ptr[WsShared]? := shared
-	return buf_view_at[WsShared](opt, 1, 0).client
+	return view_shared(shared).client
 }
 
 export fn ws_shared_is_closed(shared Ptr[WsShared]) Bool {
-	opt Ptr[WsShared]? := shared
-	return buf_view_at[WsShared](opt, 1, 0).closed
+	return view_shared(shared).closed
 }
 
 export fn ws_shared_is_ended(shared Ptr[WsShared]) Bool {
-	opt Ptr[WsShared]? := shared
-	s := buf_view_at[WsShared](opt, 1, 0)
+	s := view_shared(shared)
 	return s.closed or s.failed
 }
 
@@ -139,18 +138,17 @@ export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 
 // Adds `refs` references and `handles` handles.
 export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.refs += refs
-	s.handles += handles
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
+	with_shared(
+		sh,
+		fn(var s &WsShared) Void {
+			s.refs += refs
+			s.handles += handles
+		}
+	)
 }
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
-	lock := lock_of(sh)
+	lock := view_shared(sh).lock
 	msrt_spin_lock(lock)
 
 	var s = buf_take_slot[WsShared](sh)
@@ -167,111 +165,87 @@ export fn ws_shared_release(sh Ptr[WsShared]) Void {
 
 // Drops one handle; returns whether it was the last.
 export fn ws_shared_drop_handle(sh Ptr[WsShared]) Bool {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.handles -= 1
-
-	last := s.handles == 0
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-	return last
+	return with_shared(
+		sh,
+		fn(var s &WsShared) Bool {
+			s.handles -= 1
+			return s.handles == 0
+		}
+	)
 }
 
 // Marks the session closed; returns false when it already was.
 export fn ws_shared_mark_closed(sh Ptr[WsShared]) Bool {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	first := not s.closed
-	s.closed = true
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-	return first
+	return with_shared(
+		sh,
+		fn(var s &WsShared) Bool {
+			first := not s.closed
+			s.closed = true
+			return first
+		}
+	)
 }
 
 export fn ws_shared_mark_failed(sh Ptr[WsShared]) Void {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.failed = true
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
+	with_shared(sh, fn(var s &WsShared) Void { s.failed = true })
 }
 
 // Claims the single reader slot; returns false when a receive is already running.
 export fn ws_shared_begin_read(sh Ptr[WsShared]) Bool {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	free_slot := not s.reading
-	s.reading = true
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-	return free_slot
+	return with_shared(
+		sh,
+		fn(var s &WsShared) Bool {
+			free_slot := not s.reading
+			s.reading = true
+			return free_slot
+		}
+	)
 }
 
 // Records the first write failure and drops what was queued.
 export fn remember_write_fault(sh Ptr[WsShared], err Error) Void {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.write_err = err
-	s.queue.clear()
-	s.flushing = false
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
+	with_shared(
+		sh,
+		fn(var s &WsShared) Void {
+			s.write_err = err.clone()
+			s.queue.clear()
+			s.flushing = false
+		}
+	)
 }
 
 export fn ws_mark_close_sent(sh Ptr[WsShared]) Void {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	s.write_err = Error("websocket: close sent", kind: "EIO")
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
+	with_shared(
+		sh,
+		fn(var s &WsShared) Void {
+			s.write_err = Error("websocket: close sent", kind: "EIO")
+		}
+	)
 }
 
 // Takes the next queued chunk to write, or null (ending the flush) when none is left.
 export fn next_queued_chunk(sh Ptr[WsShared]) Bytes? {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
-
-	var s = buf_take_slot[WsShared](sh)
-	chunk := s.queue.pop_front()
-	if chunk == null { s.flushing = false }
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-	return chunk
+	return with_shared[Bytes?](
+		sh,
+		fn(var s &WsShared) Bytes? {
+			chunk := s.queue.pop_front()
+			if chunk == null { s.flushing = false } return chunk
+		}
+	)
 }
 
 // Appends `wire` to the write queue. Returns whether another task is already
 // flushing it; fails with the recorded error once a write has failed.
 export fn ws_shared_enqueue(sh Ptr[WsShared], wire &Bytes) Bool! {
-	lock := lock_of(sh)
-	msrt_spin_lock(lock)
+	return with_shared(
+		sh,
+		fn(var s &WsShared) Bool! {
+			err := s.write_err
+			if err != null { return error(err.clone()) } s.queue.push_back(wire.clone())
 
-	var s = buf_take_slot[WsShared](sh)
-	err := s.write_err
-
-	if err != null {
-		sticky := err.clone()
-		buf_put_slot[WsShared](sh, s)
-		msrt_spin_unlock(lock)
-		return error(sticky)
-	}
-
-	s.queue.push_back(wire.clone())
-
-	busy := s.flushing
-	s.flushing = true
-	buf_put_slot[WsShared](sh, s)
-	msrt_spin_unlock(lock)
-	return ok(busy)
+			busy := s.flushing
+			s.flushing = true
+			return ok(busy)
+		}
+	)
 }

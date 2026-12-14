@@ -12,9 +12,8 @@ import (
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
 	now from "@std/time.ms",
 
-	FILE_OP_SEEK, ms_fs_file_free, ms_fs_file_name_text, ms_fs_file_read_whole,
-	ms_fs_path_resolve, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
-	ms_io_read, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
+	ms_fs_file_free, ms_fs_file_name_text, ms_fs_path_resolve, ms_fs_read_whole,
+	ms_fs_watch_free, ms_fs_watch_next, ms_io_read, msstd_fs_pool, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
@@ -186,17 +185,6 @@ export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes
 }
 
 IO_CHUNK UInt := 65536
-
-// The rest of an open file (up to `max_bytes`): the runtime reads it into memory it
-// hands over.
-// ms: allow_effect ffi
-export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
-	return ms_fs_file_read_whole(file.raw, max_bytes)
-}
-
-export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
-	return msstd_fs_file_op(file.raw, FILE_OP_SEEK, offset, origin)
-}
 
 // ms: allow_effect ffi
 export fn fs_file_name(file &NativeFile) Bytes {
