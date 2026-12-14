@@ -466,6 +466,19 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
           }
         }
       }
+      if (s.kind == HS_ASSIGN) {
+        if (s.rvalue.a.place < hfn->places.len && s.rvalue.a.ast != 0 &&
+            ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL) {
+          needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
+        }
+        for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) {
+          const HirOperand aop = s.rvalue.args[ai];
+          if (aop.place < hfn->places.len && aop.ast != 0 &&
+              ms_facts_conversion_of(facts, aop.ast, MS_CONV_REF) != NULL) {
+            needs_slot[hfn->places.ptr[aop.place].root] = 1;
+          }
+        }
+      }
       if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL && s.dst < hfn->places.len) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
       }

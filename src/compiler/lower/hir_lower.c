@@ -10,7 +10,7 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
   if (inst != NULL && hfn->is_lambda) return "lambda";
   const bool is_place = inst != NULL && inst->target.place;
   if (is_place && stub->ret != MIR_PTR) return "place_target";
-  const uint32_t want_nparams = inst == NULL ? hfn->nparams + 1u : hfn->nparams;
+  const uint32_t want_nparams = (inst == NULL && hfn->is_lambda) ? hfn->nparams + 1u : hfn->nparams;
   if (stub->nparams != want_nparams) return "nparams";
   const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
   for (size_t i = 0; i < hfn->locals.len; i++) {
@@ -366,53 +366,6 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
   return mir_b_load(hl->b, addr, ty);
 }
 
-MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {
-  if (op.ast != 0) {
-    const MsConversion *rc = ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_REF);
-    if (rc != NULL) {
-      const MirTy to = lower_type(hl->cx, hl->subst, rc->to);
-      if (to != MIR_NONE && mir_ty_data(hl->cx->module, to)->kind == MK_REF) {
-        const MirValue addr = hl_place_addr(hl, op.place, NULL);
-        if (out_ty != NULL) *out_ty = to;
-        return mir_b_emit1(hl->b, MOP_Conv, addr, mir_imm_none(), to);
-      }
-    }
-  }
-  const HirPlace p = hl->hfn->places.ptr[op.place];
-  const uint16_t rfl = hl->hfn->locals.ptr[p.root].flags;
-  MirTy ty = MIR_VOID;
-  MirValue v = MIR_NONE;
-  if (want_owned && op.mode == HIR_MOVE && p.proj_len == 0 && (rfl & HIR_LF_PARAM) != 0 && (rfl & HIR_LF_VAR) != 0 &&
-      hl->slots[p.root] != MIR_NONE && mir_needs_drop(hl->cx->module, hl->local_tys[p.root])) {
-    ty = hl->local_tys[p.root];
-    v = mir_b_take(hl->b, hl->slots[p.root], ty);
-    mir_b_put(hl->b, hl->slots[p.root], mir_b_take(hl->b, mir_b_slot(hl->b, ty), ty));
-  } else {
-    v = hl_load_place(hl, op.place, &ty);
-  }
-  if (out_ty != NULL) *out_ty = ty;
-  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0;
-  if (want_owned && !is_borrowed && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE &&
-      op.mode == HIR_MOVE) {
-    mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
-  }
-  if (want_owned && !is_borrowed && p.proj_len == 0 && op.mode != HIR_MOVE) {
-    const MsTy raw = p.ty;
-    const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
-    if (ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct)) {
-      if (hl->borrowed_local != NULL) hl->borrowed_local[p.root] = 1;
-      if (hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE) {
-        mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
-      }
-      return v;
-    }
-  }
-  if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && mir_needs_drop(hl->cx->module, ty)) {
-    return mir_b_clone(hl->b, v, ty);
-  }
-  return v;
-}
-
 void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   const HirPlace p = hl->hfn->places.ptr[pid];
   if (p.proj_len == 0 && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE) {
@@ -737,7 +690,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         MirTy dty = hl_place_mty(cx, subst, hfn, s.dst, recv_mty);
         if (s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0 &&
-            (dty == MIR_VOID || (inst != NULL && inst->target.place && local_tys[hfn->places.ptr[s.dst].root] == MIR_PTR))) {
+            (dty == MIR_VOID || local_tys[hfn->places.ptr[s.dst].root] == MIR_PTR)) {
           dty = local_tys[hfn->places.ptr[s.dst].root];
         }
         if (s.rvalue.kind == HRV_REF) {
@@ -776,8 +729,14 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         const MirValue val = hl_emit_rvalue(&hl, &rv, dty, s.ast);
         if (val == MIR_NONE) { ok = false; break; }
+        const MirInstList *cur_il = &b.func.blocks.ptr[b.cur].insts;
+        const bool is_const_view = rv.kind == HRV_REF && cur_il->len > 0 &&
+                                   cur_il->ptr[cur_il->len - 1].res == val &&
+                                   cur_il->ptr[cur_il->len - 1].op == MOP_ConstView;
         hl_store_place(&hl, s.dst, val);
-        if (borrow_prop) {
+        if (is_const_view && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
+          borrowed_local[hfn->places.ptr[s.dst].root] = 1;
+        } else if (borrow_prop) {
           const HirLocal droot = hfn->places.ptr[s.dst].root;
           borrowed_local[droot] = 1;
           if (res_live[droot] != MIR_NONE) mir_b_store(&b, res_live[droot], mir_b_bconst(&b, false));

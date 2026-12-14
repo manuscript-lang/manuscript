@@ -47,7 +47,35 @@ static bool hl_is_null_expr(const MsNames *names, const MsExpr *e) {
 }
 
 static bool hl_const_literal_supported(Lower *cx, const MsRef *ref, MirTy dst_ty) {
-  return hl_literal_expr_supported(cx, ref->decl.module, hl_const_expr(cx, ref), dst_ty);
+  return hl_default_val_supported(cx, ref->decl.module, hl_const_expr(cx, ref), dst_ty);
+}
+
+static uint32_t hl_record_binop_method(Lower *cx, MsBinaryOp op, MirTy lty, MirTy rty, MirCc *cc_out) {
+  static const MsHook ARITH[] = {
+      [MS_B_ADD] = MS_HOOK_ADD,    [MS_B_SUB] = MS_HOOK_SUBTRACT,  [MS_B_MUL] = MS_HOOK_MULTIPLY,
+      [MS_B_DIV] = MS_HOOK_DIVIDE, [MS_B_REM] = MS_HOOK_REMAINDER,
+  };
+  const MirTyData *ld = lty != MIR_NONE ? mir_ty_data(cx->module, lty) : NULL;
+  if (ld == NULL || ld->kind != MK_TYPE) return MIR_NONE;
+  const MsTy checked = lower_source_type(cx, lty);
+  if (checked == MS_TY_NONE) return MIR_NONE;
+  if ((size_t)op < MS_COUNT_OF(ARITH) && ARITH[op] != 0) {
+    const uint32_t m = lower_named_method(cx, checked, ARITH[op]);
+    if (m != MIR_NONE && cx->module->funcs.ptr[m].nparams == 2 && cx->module->funcs.ptr[m].params[1].ty == rty) {
+      if (cc_out != NULL) *cc_out = (MirCc)0;
+      return m;
+    }
+    return MIR_NONE;
+  }
+  if ((op != MS_B_LT && op != MS_B_GT && op != MS_B_LE && op != MS_B_GE) || lty != rty) return MIR_NONE;
+  const uint32_t m = lower_named_method(cx, checked, MS_HOOK_COMPARE);
+  if (m == MIR_NONE || cx->module->funcs.ptr[m].nparams != 2 || cx->module->funcs.ptr[m].ret != MIR_INT) {
+    return MIR_NONE;
+  }
+  if (cc_out != NULL) {
+    *cc_out = op == MS_B_LT ? MCC_LT : op == MS_B_GT ? MCC_GT : op == MS_B_LE ? MCC_LE : MCC_GE;
+  }
+  return m;
 }
 
 /* Finds a stdlib value-object operator (e.g. msstd_bigint_negate, msstd_decimal_negate) for `ty`. */
@@ -196,6 +224,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
       return hl_ty_is_int_or_bool(cx->module, lty) && lty != MIR_BOOL && hl_ty_is_int_or_bool(cx->module, rty) &&
              rty != MIR_BOOL;
     }
+    if (hl_record_binop_method(cx, (MsBinaryOp)rv.op, lty, rty, NULL) != MIR_NONE) return true;
     if (lty != rty) return false;
     if (lty == rty && ld != NULL && ld->kind == MK_OBJ && ld->obj_class == MIR_OBJ_VALUE) {
       const char *w = rv.op == MS_B_ADD ? "add" : rv.op == MS_B_SUB ? "subtract" : rv.op == MS_B_MUL ? "multiply"
@@ -463,7 +492,11 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = d->is_opt ? mir_b_opt_none(hl->b, dst_ty)
                       : mir_b_emit(hl->b, MOP_AltNew, NULL, 0, mir_imm_case(d->id, ref->index), dst_ty);
     } else if (ref != NULL && ref->kind == MS_REF_CONSTANT) {
-      out = hl_emit_literal_expr(hl, ref->decl.module, hl_const_expr(hl->cx, ref), dst_ty);
+      const MsExpr *ce = hl_const_expr(hl->cx, ref);
+      const MirValue view =
+          ce != NULL ? lower_constant_view(hl->cx, hl->b, &hl->cx->program->modules.ptr[ref->decl.module].facts, ce)
+                     : MIR_NONE;
+      out = view != MIR_NONE ? view : hl_emit_default_val(hl, ref->decl.module, ce, dst_ty);
     } else if (ref != NULL && ref->kind == MS_REF_FUNCTION) {
       out = hl_emit_fn_val(hl, rv, ref, dst_ty);
     } else if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION)) {
@@ -615,6 +648,14 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         out = mir_b_select(hl->b, past, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), lty),
                            mir_b_shift(hl->b, MSH_USHR, lhs, sh_amt));
       }
+      break;
+    }
+    MirCc rec_cc = (MirCc)0;
+    const uint32_t rec_m = hl_record_binop_method(hl->cx, (MsBinaryOp)rv->op, lty, rty, &rec_cc);
+    if (rec_m != MIR_NONE) {
+      const MirValue ans = mir_b_call2(hl->b, rec_m, lhs, rhs);
+      hl_emit_unwind_check(hl);
+      out = rec_cc != (MirCc)0 ? mir_b_icmp(hl->b, rec_cc, ans, mir_b_iconst(hl->b, 0)) : ans;
       break;
     }
     const MirTyData *lbd = mir_ty_data(hl->cx->module, lty);

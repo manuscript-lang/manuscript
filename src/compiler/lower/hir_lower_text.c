@@ -872,7 +872,8 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       }
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
-      if (mir_b_ty(hl->b, val) != to && mir_b_ty(hl->b, val) != MIR_PTR) {
+      const MirTy vty = mir_b_ty(hl->b, val);
+      if (vty != to && vty != MIR_PTR && mir_ty_data(hl->cx->module, vty)->is_opt) {
         val = want_owned ? mir_b_opt_unbox(hl->b, val, to) : mir_b_opt_get(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_DEREF) {

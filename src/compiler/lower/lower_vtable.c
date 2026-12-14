@@ -277,21 +277,25 @@ MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr) {
 /* ---- static constant collections ---- */
 
 typedef struct { MirInt64List words; } ConstRecipe;
-static bool encode_const(LowerFn *fn, const MsExpr *expr, MirTy ty, ConstRecipe *out);
+typedef struct { Lower *cx; const MsFacts *facts; } ConstEval;
+static bool encode_const(ConstEval *ev, const MsExpr *expr, MirTy ty, ConstRecipe *out);
 static void cpush(ConstRecipe *out, int64_t w) { mir_int64list_push(&out->words, w); }
-static MirTy cnode_ty(LowerFn *fn, const MsExpr *e) { return fn_type(fn, ms_facts_type(fn->facts, e->id)); }
+static MirTy cnode_ty(const ConstEval *ev, const MsExpr *e) {
+  const LowerSubst empty = {0};
+  return lower_type(ev->cx, &empty, ms_facts_type(ev->facts, e->id));
+}
 
-static const MsExpr *constant_init(LowerFn *fn, const MsExpr *expr, const MsFacts **facts) {
-  const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(fn->facts, expr->id) : NULL;
+static const MsExpr *constant_init(ConstEval *ev, const MsExpr *expr, const MsFacts **facts) {
+  const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(ev->facts, expr->id) : NULL;
   if (ref == NULL || ref->kind != MS_REF_CONSTANT) return NULL;
-  const MsSymbolId id = fn_symbol_at(fn->cx, ref->decl);
-  const MsDecl *d = id == 0 ? NULL : fn->cx->program->symbols.ptr[id].decl;
+  const MsSymbolId id = fn_symbol_at(ev->cx, ref->decl);
+  const MsDecl *d = id == 0 ? NULL : ev->cx->program->symbols.ptr[id].decl;
   if (d == NULL || d->kind != MS_D_CONST || d->u.konst.value == NULL) return NULL;
-  *facts = fn->facts; fn->facts = &fn->cx->program->modules.ptr[ref->decl.module].facts;
+  *facts = ev->facts; ev->facts = &ev->cx->program->modules.ptr[ref->decl.module].facts;
   return d->u.konst.value;
 }
-static bool literal_bits(LowerFn *fn, const MsExpr *expr, MirTy ty, bool neg, uint64_t *bits) {
-  const MsSpan text = ms_names_span(fn->cx->program->names, expr->u.sym);
+static bool literal_bits(const ConstEval *ev, const MsExpr *expr, MirTy ty, bool neg, uint64_t *bits) {
+  const MsSpan text = ms_names_span(ev->cx->program->names, expr->u.sym);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
     MsStrBuild d = ms_strbuild_new(); double v = 0;
     for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&d, text.ptr[i]);
@@ -305,7 +309,7 @@ static bool literal_bits(LowerFn *fn, const MsExpr *expr, MirTy ty, bool neg, ui
   if (neg) *bits = 0 - *bits;
   return ok;
 }
-static bool eval_number(LowerFn *fn, const MsExpr *expr, MirTy ty, uint64_t *bits);
+static bool eval_number(ConstEval *ev, const MsExpr *expr, MirTy ty, uint64_t *bits);
 static bool int_binary(int op, int64_t x, int64_t y, int64_t *out) {
   switch (op) {
   case MS_B_ADD: return !__builtin_add_overflow(x, y, out);
@@ -322,11 +326,11 @@ static bool int_binary(int op, int64_t x, int64_t y, int64_t *out) {
   default: return false;
   }
 }
-static bool eval_operator(LowerFn *fn, const MsExpr *e, MirTy ty, uint64_t *bits) {
+static bool eval_operator(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bits) {
   const bool un = e->kind == MS_E_UNARY;
   if (un && e->op != MS_U_NEG && e->op != MS_U_PLUS && !(e->op == MS_U_BITNOT && ty == MIR_INT)) return false;
   uint64_t l = 0, r = 0;
-  if (!eval_number(fn, e->u.bin.left, ty, &l)) return false;
+  if (!eval_number(ev, e->u.bin.left, ty, &l)) return false;
   if (un) {
     if (e->op == MS_U_PLUS) { *bits = l; return true; }
     if (e->op == MS_U_BITNOT) { *bits = ~l; return true; }
@@ -334,7 +338,7 @@ static bool eval_operator(LowerFn *fn, const MsExpr *e, MirTy ty, uint64_t *bits
     double d = 0; __builtin_memcpy(&d, &l, sizeof d); d = -d; __builtin_memcpy(bits, &d, sizeof d);
     return true;
   }
-  if (!eval_number(fn, e->u.bin.right, ty, &r)) return false;
+  if (!eval_number(ev, e->u.bin.right, ty, &r)) return false;
   if (ty == MIR_INT) return int_binary(e->op, (int64_t)l, (int64_t)r, (int64_t *)bits);
   if (e->op != MS_B_ADD && e->op != MS_B_SUB && e->op != MS_B_MUL && e->op != MS_B_DIV) return false;
   double a = 0, b = 0; __builtin_memcpy(&a, &l, sizeof a); __builtin_memcpy(&b, &r, sizeof b);
@@ -342,63 +346,64 @@ static bool eval_operator(LowerFn *fn, const MsExpr *e, MirTy ty, uint64_t *bits
   __builtin_memcpy(bits, &res, sizeof res);
   return true;
 }
-static bool eval_number(LowerFn *fn, const MsExpr *e, MirTy ty, uint64_t *bits) {
-  const MsFacts *saved = fn->facts; const MsExpr *init = constant_init(fn, e, &saved);
-  if (init != NULL) { const bool ok = eval_number(fn, init, ty, bits); fn->facts = saved; return ok; }
-  if (cnode_ty(fn, e) != ty) return false;
-  if (e->kind == MS_E_NUMBER) return literal_bits(fn, e, ty, false, bits);
-  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) return cnode_ty(fn, e->u.bin.left) == ty && literal_bits(fn, e->u.bin.left, ty, true, bits);
-  return (e->kind == MS_E_UNARY || e->kind == MS_E_BINARY) && (ty == MIR_INT || ty == MIR_FLOAT) && eval_operator(fn, e, ty, bits);
+static bool eval_number(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bits) {
+  const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
+  if (init != NULL) { const bool ok = eval_number(ev, init, ty, bits); ev->facts = saved; return ok; }
+  if (cnode_ty(ev, e) != ty) return false;
+  if (e->kind == MS_E_NUMBER) return literal_bits(ev, e, ty, false, bits);
+  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) return cnode_ty(ev, e->u.bin.left) == ty && literal_bits(ev, e->u.bin.left, ty, true, bits);
+  return (e->kind == MS_E_UNARY || e->kind == MS_E_BINARY) && (ty == MIR_INT || ty == MIR_FLOAT) && eval_operator(ev, e, ty, bits);
 }
-static bool eval_text(LowerFn *fn, const MsExpr *e, MsStrBuild *text) {
-  const MsFacts *saved = fn->facts; const MsExpr *init = constant_init(fn, e, &saved);
-  if (init != NULL) { const bool ok = eval_text(fn, init, text); fn->facts = saved; return ok; }
-  if (e->kind == MS_E_BINARY) return e->op == MS_B_ADD && cnode_ty(fn, e) == MIR_STR && eval_text(fn, e->u.bin.left, text) && eval_text(fn, e->u.bin.right, text);
-  if (e->kind != MS_E_TEXT || cnode_ty(fn, e) != MIR_STR) return false;
+static bool eval_text(ConstEval *ev, const MsExpr *e, MsStrBuild *text) {
+  const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
+  if (init != NULL) { const bool ok = eval_text(ev, init, text); ev->facts = saved; return ok; }
+  if (e->kind == MS_E_BINARY) return e->op == MS_B_ADD && cnode_ty(ev, e) == MIR_STR && eval_text(ev, e->u.bin.left, text) && eval_text(ev, e->u.bin.right, text);
+  if (e->kind != MS_E_TEXT || cnode_ty(ev, e) != MIR_STR) return false;
   for (uint32_t i = 0; i < e->u.text.len; i++) {
     const MsTextPart *pt = &e->u.text.ptr[i];
     if (pt->expr == NULL) { ms_strbuild_append(text, pt->lit); continue; }
-    const MirTy hole = cnode_ty(fn, pt->expr); uint64_t bits = 0;
-    if (hole == MIR_STR) { if (!eval_text(fn, pt->expr, text)) return false; }
-    else if (hole == MIR_INT && eval_number(fn, pt->expr, MIR_INT, &bits)) ms_strbuild_append_i64(text, (int64_t)bits);
+    const MirTy hole = cnode_ty(ev, pt->expr); uint64_t bits = 0;
+    if (hole == MIR_STR) { if (!eval_text(ev, pt->expr, text)) return false; }
+    else if (hole == MIR_INT && eval_number(ev, pt->expr, MIR_INT, &bits)) ms_strbuild_append_i64(text, (int64_t)bits);
     else if (hole == MIR_BOOL && pt->expr->kind == MS_E_BOOL) ms_strbuild_append_text(text, pt->expr->u.flag ? "true" : "false");
     else return false;
   }
   return true;
 }
-static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *out) {
-  const MirTyData *d = fn_ty_data(fn, ty);
-  const MsFacts *saved = fn->facts; const MsExpr *init = constant_init(fn, e, &saved);
-  if (init != NULL) { const bool ok = encode_const(fn, init, ty, out); fn->facts = saved; return ok; }
+static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *out) {
+  const MirTyData *d = mir_ty_data(ev->cx->module, ty);
+  const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
+  if (init != NULL) { const bool ok = encode_const(ev, init, ty, out); ev->facts = saved; return ok; }
   if (d->is_opt) {
     const MirTy in = d->elem;
-    if (!(in == MIR_STR || mir_is_scalar(fn->cx->module, in) || mir_ty_is_list(fn->cx->module, in, NULL) || mir_ty_is_map_or_set(fn->cx->module, in))) return false;
-    if (e->kind == MS_E_NAME && lower_name_is(fn->cx, e->u.sym, "null")) { cpush(out, 0); return true; }
-    cpush(out, 1); return encode_const(fn, e, in, out);
+    if (!(in == MIR_STR || mir_is_scalar(ev->cx->module, in) || mir_ty_is_list(ev->cx->module, in, NULL) || mir_ty_is_map_or_set(ev->cx->module, in))) return false;
+    if (e->kind == MS_E_NAME && lower_name_is(ev->cx, e->u.sym, "null")) { cpush(out, 0); return true; }
+    cpush(out, 1); return encode_const(ev, e, in, out);
   }
   if (d->kind == MK_ALT) {
-    const MsRef *ref = (e->kind == MS_E_NAME || e->kind == MS_E_MEMBER) ? ms_facts_ref(fn->facts, e->id) : NULL;
-    const MsTy chk = ms_facts_type(fn->facts, e->id); const MirAltDef *def = &fn->cx->module->alts.ptr[d->id];
-    if (ref == NULL || ref->kind != MS_REF_CASE || (chk != MS_TY_NONE && fn_type(fn, chk) != ty) || ref->index >= def->ncases || def->cases[ref->index].nfields != 0) return false;
+    const MsRef *ref = (e->kind == MS_E_NAME || e->kind == MS_E_MEMBER) ? ms_facts_ref(ev->facts, e->id) : NULL;
+    const MsTy chk = ms_facts_type(ev->facts, e->id); const MirAltDef *def = &ev->cx->module->alts.ptr[d->id];
+    const LowerSubst empty = {0};
+    if (ref == NULL || ref->kind != MS_REF_CASE || (chk != MS_TY_NONE && lower_type(ev->cx, &empty, chk) != ty) || ref->index >= def->ncases || def->cases[ref->index].nfields != 0) return false;
     cpush(out, ref->index); return true;
   }
-  if (cnode_ty(fn, e) != ty) return false;
+  if (cnode_ty(ev, e) != ty) return false;
   MirTy seq_elem = MIR_NONE;
-  if (mir_ty_is_list(fn->cx->module, ty, &seq_elem)) {
+  if (mir_ty_is_list(ev->cx->module, ty, &seq_elem)) {
     if (e->kind != MS_E_LIST) return false;
     cpush(out, e->u.list.len);
-    for (uint32_t i = 0; i < e->u.list.len; i++) if (!encode_const(fn, e->u.list.ptr[i], seq_elem, out)) return false;
+    for (uint32_t i = 0; i < e->u.list.len; i++) if (!encode_const(ev, e->u.list.ptr[i], seq_elem, out)) return false;
     return true;
   }
   MirTy map_k = MIR_NONE, map_v = MIR_NONE;
-  if (mir_ty_is_map(fn->cx->module, ty, &map_k, &map_v)) {
+  if (mir_ty_is_map(ev->cx->module, ty, &map_k, &map_v)) {
     if (e->kind != MS_E_MAP || (map_k != MIR_INT && map_k != MIR_STR)) return false;
     const uint32_t n = e->u.map.len;
-    ConstRecipe *ks = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)n + 1), *vs = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, ConstRecipe, (size_t)n + 1);
+    ConstRecipe *ks = MS_ARENA_NEW_ARRAY(&ev->cx->module->arena, ConstRecipe, (size_t)n + 1), *vs = MS_ARENA_NEW_ARRAY(&ev->cx->module->arena, ConstRecipe, (size_t)n + 1);
     uint32_t dist = 0; bool ok = true;
     for (uint32_t i = 0; ok && i < n; i++) {
       ConstRecipe k = {0}, v = {0};
-      ok = e->u.map.ptr[i].value != NULL && encode_const(fn, e->u.map.ptr[i].key, map_k, &k) && encode_const(fn, e->u.map.ptr[i].value, map_v, &v);
+      ok = e->u.map.ptr[i].value != NULL && encode_const(ev, e->u.map.ptr[i].key, map_k, &k) && encode_const(ev, e->u.map.ptr[i].value, map_v, &v);
       uint32_t at = 0; while (ok && at < dist && ks[at].words.ptr[0] != k.words.ptr[0]) at++;
       if (!ok) { mir_int64list_free(&k.words); mir_int64list_free(&v.words); continue; }
       if (at == dist) { ks[dist] = k; vs[dist++] = v; } else { mir_int64list_free(&k.words); mir_int64list_free(&vs[at].words); vs[at] = v; }
@@ -412,26 +417,27 @@ static bool encode_const(LowerFn *fn, const MsExpr *e, MirTy ty, ConstRecipe *ou
     return ok;
   }
   if (ty == MIR_STR) {
-    MsStrBuild text = ms_strbuild_new(); const bool ok = eval_text(fn, e, &text);
-    if (ok) cpush(out, (int64_t)mir_add_string(fn->cx->module, ms_strbuild_span(&text)));
+    MsStrBuild text = ms_strbuild_new(); const bool ok = eval_text(ev, e, &text);
+    if (ok) cpush(out, (int64_t)mir_add_string(ev->cx->module, ms_strbuild_span(&text)));
     ms_strbuild_free(&text); return ok;
   }
-  if (!mir_is_scalar(fn->cx->module, ty)) return false;
+  if (!mir_is_scalar(ev->cx->module, ty)) return false;
   uint64_t bits = 0;
   if (e->kind == MS_E_BOOL) { cpush(out, e->u.flag ? 1 : 0); return ty == MIR_BOOL; }
-  if (ty == MIR_BOOL || !eval_number(fn, e, ty, &bits)) return false;
+  if (ty == MIR_BOOL || !eval_number(ev, e, ty, &bits)) return false;
   cpush(out, (int64_t)bits); return true;
 }
 
-MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr) {
+MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr) {
   if (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP) return MIR_NONE;
-  const MirTy ty = cnode_ty(fn, expr);
-  if (!mir_ty_is_list(fn->cx->module, ty, NULL) && !mir_ty_is_map_or_set(fn->cx->module, ty)) return MIR_NONE;
+  ConstEval ev = {.cx = cx, .facts = facts};
+  const MirTy ty = cnode_ty(&ev, expr);
+  if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return MIR_NONE;
   ConstRecipe r = {0};
-  const bool ok = encode_const(fn, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
+  const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
   uint32_t id = 0;
   if (ok) {
-    MirModule *m = fn->cx->module; const uint32_t words = (uint32_t)r.words.len, count = (uint32_t)r.words.ptr[0];
+    MirModule *m = cx->module; const uint32_t words = (uint32_t)r.words.len, count = (uint32_t)r.words.ptr[0];
     for (id = 0; id < m->list_consts.len; id++) {
       const MirListConst *k = &m->list_consts.ptr[id];
       if (k->ty == ty && k->words == words && k->count == count && __builtin_memcmp(&m->list_const_values.ptr[k->start], r.words.ptr, words * sizeof(int64_t)) == 0) break;
@@ -443,8 +449,9 @@ MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr) {
     }
   }
   mir_int64list_free(&r.words);
-  return ok ? fn_emit0(fn, MOP_ConstView, mir_imm_int((int64_t)id), ty) : MIR_NONE;
+  return ok ? mir_b_emit0(b, MOP_ConstView, mir_imm_int((int64_t)id), ty) : MIR_NONE;
 }
+MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr) { return lower_constant_view(fn->cx, &fn->b, fn->facts, expr); }
 
 /* ---- vtable type IDs and test/bench entry lowering (formerly lower_file.c) ---- */
 
