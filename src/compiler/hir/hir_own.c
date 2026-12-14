@@ -179,7 +179,8 @@ static void kill_place_tree(const HirFunc *fn, HirPlaceId dst, uint64_t *live_pl
 }
 
 static bool place_can_implicit_move(const HirFunc *fn, HirPlace p) {
-  const uint8_t flags = fn->locals.ptr[p.root].flags;
+  const uint16_t flags = fn->locals.ptr[p.root].flags;
+  if ((flags & HIR_LF_ALIAS) != 0) return false;
   if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0) return false;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
@@ -483,7 +484,8 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
         for (uint32_t i = 0; i < nplaces; i++) {
           if (fn->places.ptr[i].root == s.local && fn->places.ptr[i].proj_len == 0) { root_pid = i; break; }
         }
-        if (root_pid != HIR_NO_PLACE && ty_needs_drop(prog, fn->locals.ptr[s.local].ty)) {
+        if (root_pid != HIR_NO_PLACE && (fn->locals.ptr[s.local].flags & HIR_LF_ALIAS) == 0 &&
+            ty_needs_drop(prog, fn->locals.ptr[s.local].ty)) {
           if (st[root_pid] == HSTATE_LIVE) {
             hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = root_pid, .local = HIR_NO_LOCAL});
             if (stats != NULL) stats->drops_inserted++;

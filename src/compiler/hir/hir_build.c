@@ -52,7 +52,7 @@ static void hb_term(HirBuilder *b, HirTerm term) {
   b->terminated = true;
 }
 
-static HirLocal hb_add_local(HirBuilder *b, MsName name, MsTy ty, MsPos pos, MsNode ast, uint32_t check_local, uint8_t flags) {
+static HirLocal hb_add_local(HirBuilder *b, MsName name, MsTy ty, MsPos pos, MsNode ast, uint32_t check_local, uint16_t flags) {
   const HirLocal id = (HirLocal)b->fn->locals.len;
   hir_local_list_push(&b->fn->locals, (HirLocalInfo){
       .name = name, .ty = ty, .pos = pos, .ast = ast, .check_local = check_local, .flags = flags});
@@ -100,7 +100,7 @@ static HirPlaceId hb_place_extend(HirBuilder *b, HirPlaceId base_id, HirProj pro
   return id;
 }
 
-static HirLocal hb_ensure_local(HirBuilder *b, uint32_t check_local, MsName name, MsTy ty, MsPos pos, MsNode ast, uint8_t flags) {
+static HirLocal hb_ensure_local(HirBuilder *b, uint32_t check_local, MsName name, MsTy ty, MsPos pos, MsNode ast, uint16_t flags) {
   if (check_local >= b->local_map_cap) {
     const uint32_t new_cap = check_local + 16;
     HirLocal *grown = ms_alloc(new_cap * sizeof *grown);
@@ -207,7 +207,7 @@ static HirPlaceId hb_assign_int(HirBuilder *b, HirRvalue rv, MsPos pos, MsNode a
 static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr);
 static void hb_stmts(HirBuilder *b, MsStmts stmts);
 static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                              MsParams params, MsTy ret, MsStmts body, bool is_method, bool is_test, bool is_lambda,
+                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, bool is_lambda,
                               HirBuilder *parent, MsPos pos);
 
 static HirLocal hb_capture(HirBuilder *b, uint8_t ref_kind, uint32_t check_local, MsName name, MsTy ty, MsPos pos,
@@ -437,6 +437,25 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   return res;
 }
 
+static bool hb_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyTable *t = &prog->types;
+  if (ms_ty_kind(t, ty) == MS_TY_PRIMITIVE) {
+    const MsBuiltin bi = ms_ty_builtin(t, ty);
+    return bi != MS_BUILTIN_String && bi != MS_BUILTIN_Bytes;
+  }
+  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
+}
+
+static bool hb_call_arg_is_var(const MsCall *call, MsNode node) {
+  for (uint32_t i = 0; call != NULL && i < call->arg_count; i++) {
+    if (call->args[i].source == MS_ARG_WRITTEN && call->args[i].node.node == node) {
+      return (call->args[i].flags & (MS_PARAM_VAR | MS_PARAM_HOLD)) != 0;
+    }
+  }
+  return false;
+}
+
 static uint8_t hb_call_arg_mode(const MsCall *call, MsNode node) {
   if (call == NULL) return HIR_COPY;
   for (uint32_t i = 0; i < call->arg_count; i++) {
@@ -475,12 +494,17 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     rop.mode = hb_call_arg_mode(call, base_callee->u.member.left->id);
     args[at++] = rop;
   }
-  if (!static_callee) {
-    callee_place = hb_expr(b, callee_expr);
-  }
+  if (!static_callee) callee_place = hb_expr(b, callee_expr);
   for (uint32_t i = 0; i < nargs; i++) {
     const MsExpr *av = expr->u.call.args.ptr[i].value;
-    HirOperand aop = hb_op(hb_place_of_expr(b, av), av->id);
+    HirPlaceId ap = hb_place_of_expr(b, av);
+    const MsTy aty = ms_facts_type(b->facts, av->id);
+    if (i + 1 < nargs && ap != HIR_NO_PLACE && !hb_call_arg_is_var(call, av->id) &&
+        hb_ty_is_scalar_copy(b->prog, aty) &&
+        (b->fn->places.ptr[ap].proj_len > 0 || (b->fn->locals.ptr[b->fn->places.ptr[ap].root].flags & HIR_LF_TEMP) == 0)) {
+      ap = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = aty, .a = hb_op(ap, av->id)}, aty, av->pos, av->id);
+    }
+    HirOperand aop = hb_op(ap, av->id);
     aop.mode = hb_call_arg_mode(call, av->id);
     args[at++] = aop;
   }
@@ -616,6 +640,37 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
   switch ((MsStmtKind)stmt->kind) {
   case MS_S_BIND: {
     HirPlaceId val = hb_place_of_expr(b, stmt->u.bind.value);
+    const MsPattern *pat = stmt->u.bind.pattern;
+    if (pat != NULL && pat->kind == MS_P_NAME && val != HIR_NO_PLACE && stmt->u.bind.value != NULL) {
+      const MsTy pty = ms_facts_type(b->facts, pat->id);
+      const HirPlace vp = b->fn->places.ptr[val];
+      const MsRef *pat_ref = ms_facts_ref(b->facts, pat->id);
+      const MsCloser *cl = ms_facts_closer(b->facts, pat->id);
+      if (stmt->u.bind.is_mutable && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && vp.proj_len > 0 &&
+          (b->fn->locals.ptr[vp.root].flags & HIR_LF_VAR) != 0 && !hb_ty_is_scalar_copy(b->prog, pty) &&
+          (cl == NULL || (cl->flags & MS_CLOSER_DROP) != 0)) {
+        bool all_fields = true;
+        for (uint32_t k = 0; k < vp.proj_len && all_fields; k++) all_fields = b->fn->projs.ptr[vp.proj_at + k].kind == HP_FIELD;
+        if (all_fields) {
+          const HirLocal loc = hb_ensure_local(b, pat_ref->local, pat->u.name, pty, pat->pos, pat->id,
+                                               HIR_LF_VAR | HIR_LF_ALIAS | HIR_LF_BY_REF);
+          hb_assign(b, hb_place_local(b, loc, pty),
+                    (HirRvalue){.kind = HRV_ADDR_OF, .flag = true, .ty = pty, .a = hb_op(val, stmt->u.bind.value->id)},
+                    stmt->pos, stmt->id);
+          return;
+        }
+      }
+      if (!stmt->u.bind.is_mutable && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL &&
+          ms_ty_kind(&b->prog->types, pty) == MS_TY_FUNCTION && vp.proj_len == 0 &&
+          (((b->fn->locals.ptr[vp.root].flags & HIR_LF_PARAM) != 0 && (b->fn->locals.ptr[vp.root].flags & HIR_LF_MOVE) == 0) ||
+           (b->fn->locals.ptr[vp.root].flags & HIR_LF_ALIAS) != 0)) {
+        const HirLocal loc = hb_ensure_local(b, pat_ref->local, pat->u.name, pty, pat->pos, pat->id, HIR_LF_ALIAS);
+        hb_assign(b, hb_place_local(b, loc, pty),
+                  (HirRvalue){.kind = HRV_USE, .flag = true, .ty = pty, .a = hb_op(val, stmt->u.bind.value->id)},
+                  stmt->pos, stmt->id);
+        return;
+      }
+    }
     const bool is_ref = stmt->u.bind.value != NULL &&
                         (ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_REF) != NULL ||
                          ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_SHARED_BORROW) != NULL ||
@@ -763,10 +818,14 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       hb_scope_push(b);
       const MsRef *ref = ms_facts_ref(b->facts, stmt->id);
       if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-        const HirLocal loc = hb_ensure_local(b, ref->local, stmt->u.each.name, ety, stmt->u.each.name_pos, stmt->id, 0);
+        const bool by_ref = is_seq && !hb_ty_is_scalar_copy(b->prog, ety) && !ms_ty_is(&b->prog->types, ety, MS_BUILTIN_Ref);
+        const HirLocal loc = hb_ensure_local(b, ref->local, stmt->u.each.name, ety, stmt->u.each.name_pos, stmt->id,
+                                             by_ref ? (HIR_LF_ALIAS | HIR_LF_BY_REF) : 0);
         const HirPlaceId elem = is_range ? idx_p
                                          : hb_place_extend(b, iter_p, (HirProj){.kind = HP_INDEX, .idx = b->fn->places.ptr[idx_p].root}, ety);
-        hb_assign(b, hb_place_local(b, loc, ety), (HirRvalue){.kind = HRV_USE, .ty = ety, .a = hb_op(elem, 0)},
+        hb_assign(b, hb_place_local(b, loc, ety),
+                  by_ref ? (HirRvalue){.kind = HRV_ADDR_OF, .flag = false, .ty = ety, .a = hb_op(elem, 0)}
+                         : (HirRvalue){.kind = HRV_USE, .ty = ety, .a = hb_op(elem, 0)},
                   stmt->u.each.name_pos, 0);
       }
       hb_stmts(b, stmt->u.each.body);
@@ -823,37 +882,36 @@ static void hb_stmts(HirBuilder *b, MsStmts stmts) {
 }
 
 static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                              MsParams params, MsTy ret, MsStmts body, bool is_method, bool is_test, bool is_lambda,
+                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, bool is_lambda,
                               HirBuilder *parent, MsPos pos) {
   const uint32_t id = (uint32_t)hir->funcs.len;
   const uint32_t parent_func = parent != NULL ? parent->fn->id : HIR_NO_FUNC;
   hir_func_list_push(&hir->funcs, (HirFunc){
       .id = id, .module = module, .node = node, .name = name, .ret = ret,
-      .parent_func = parent_func, .is_method = is_method, .is_test = is_test, .is_lambda = is_lambda});
+      .parent_func = parent_func, .is_method = method_kind != 0, .is_test = is_test, .is_lambda = is_lambda});
   /* Note: nested lambdas may grow hir->funcs, so we build into a local HirFunc copy and store back at the end. */
   HirFunc fn = hir->funcs.ptr[id];
   HirBuilder b = {.hir = hir, .prog = prog, .facts = &prog->modules.ptr[module].facts, .module = module, .fn = &fn, .parent = parent};
   const HirBlock entry = hb_new_block(&b);
   hb_switch(&b, entry);
-  if (is_method) {
-    (void)hb_add_local(&b, 0, MS_TY_NONE, pos, node, 0, HIR_LF_PARAM | HIR_LF_SELF);
+  if (method_kind != 0) {
+    (void)hb_add_local(&b, 0, MS_TY_NONE, pos, node, 0,
+                       (uint16_t)(HIR_LF_PARAM | HIR_LF_SELF | (method_kind == 2 ? HIR_LF_VAR : 0)));
   }
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
-    uint8_t flags = HIR_LF_PARAM;
-    if (p->is_mutable) flags |= HIR_LF_VAR;
-    if (p->moving || (!p->borrowing && !p->is_mutable)) flags |= HIR_LF_MOVE;
-    if (p->holding) flags |= HIR_LF_HOLD;
     const MsTy pty = ms_facts_type(b.facts, p->id);
+    uint16_t flags = HIR_LF_PARAM;
+    if (p->is_mutable) flags |= HIR_LF_VAR;
+    if (p->moving || (!p->borrowing && !p->is_mutable && ms_ty_kind(&prog->types, pty) != MS_TY_FUNCTION)) flags |= HIR_LF_MOVE;
+    if (p->holding) flags |= HIR_LF_HOLD;
     (void)hb_add_local(&b, p->name, pty, p->pos, p->id, (uint32_t)fn.locals.len, flags);
   }
   fn.nparams = (uint32_t)fn.locals.len;
   hb_scope_push(&b);
   hb_stmts(&b, body);
   hb_scope_pop(&b, pos, node);
-  if (!b.terminated) {
-    hb_term(&b, (HirTerm){.kind = HT_RETURN, .ast = node, .pos = pos, .value = hb_op(HIR_NO_PLACE, node)});
-  }
+  if (!b.terminated) hb_term(&b, (HirTerm){.kind = HT_RETURN, .ast = node, .pos = pos, .value = hb_op(HIR_NO_PLACE, node)});
   ms_free(b.local_map);
   hir_local_id_list_free(&b.scope_locals);
   hir_scope_list_free(&b.scopes);
@@ -874,7 +932,7 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
         const MsTy fty = ms_facts_type(&mod->facts, decl->id);
         const MsTy ret = ms_ty_kind(&program->types, fty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, fty) : MS_TY_NONE;
         (void)hb_build_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body,
-                            false, false, false, NULL, decl->pos);
+                            0, false, false, NULL, decl->pos);
       } else if (decl->kind == MS_D_IMPL || decl->kind == MS_D_INTERFACE) {
         const uint32_t n = decl->kind == MS_D_IMPL ? decl->u.impl.methods.len : decl->u.iface.methods.len;
         MsMethod *const *methods = decl->kind == MS_D_IMPL ? decl->u.impl.methods.ptr : decl->u.iface.methods.ptr;
@@ -884,12 +942,12 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
           const MsTy mty = ms_facts_type(&mod->facts, meth->id);
           const MsTy ret = ms_ty_kind(&program->types, mty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, mty) : MS_TY_NONE;
           (void)hb_build_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body,
-                              true, false, false, NULL, meth->pos);
+                              meth->mutating ? 2 : 1, false, false, NULL, meth->pos);
         }
       } else if (decl->kind == MS_D_TEST && decl->u.test.body.len > 0) {
         const MsParams empty = {0};
         (void)hb_build_func(hir, program, m, decl->id, 0, empty, MS_TY_NONE, decl->u.test.body,
-                            false, true, false, NULL, decl->pos);
+                            0, true, false, NULL, decl->pos);
       }
     }
   }

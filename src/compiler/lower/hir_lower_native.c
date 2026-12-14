@@ -422,6 +422,11 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const HirOperand op = hl_native_arg_op(t, call, i);
       vals[i] = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
       tys[i] = mir_b_ty(hl->b, vals[i]);
+      const MirTyData *ad = mir_ty_data(hl->cx->module, tys[i]);
+      if (ad != NULL && ad->kind == MK_REF) {
+        vals[i] = mir_b_load(hl->b, vals[i], ad->elem);
+        tys[i] = ad->elem;
+      }
     }
     const MirTyData *rd = mir_ty_data(hl->cx->module, ret_ty);
     if (rd != NULL && rd->is_opt) {

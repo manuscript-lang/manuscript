@@ -436,5 +436,33 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 12: var field borrows, by-ref for loops, borrowed fn aliases, Copy arg order, and BytesBuilder defaults. */
+  run_hir_lower_case(
+      "import BytesBuilder from \"@std/bytes.ms\"\n"
+      "type Bag {\n"
+      "  items List[Int]\n"
+      "}\n"
+      "fn pair(a, b Int) Int => a * 10 + b\n"
+      "fn call_twice(f fn() Int) Int {\n"
+      "  g := f\n"
+      "  h := g\n"
+      "  return g() + h()\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var bag = Bag([1])\n"
+      "  var xs = bag.items\n"
+      "  xs.append(2)\n"
+      "  var v = 1\n"
+      "  opt Int? := 2\n"
+      "  r := pair(a: v, b: match opt { i => {\n"
+      "    v = 9\n"
+      "    i\n"
+      "  } null => 0 })\n"
+      "  var bb = BytesBuilder()\n"
+      "  bb.append(65)\n"
+      "  return r + call_twice(() => 3) + (bag.items.length().to_int() or 0) + (bb.build().length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

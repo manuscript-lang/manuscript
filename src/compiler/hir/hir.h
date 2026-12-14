@@ -28,8 +28,10 @@ enum {
   HIR_LF_HOLD  = 1u << 3,
   HIR_LF_TEMP  = 1u << 4,
   HIR_LF_FLAG  = 1u << 5,
-  HIR_LF_SELF  = 1u << 6,
-  HIR_LF_INT   = 1u << 7
+  HIR_LF_SELF   = 1u << 6,
+  HIR_LF_INT    = 1u << 7,
+  HIR_LF_ALIAS  = 1u << 8,
+  HIR_LF_BY_REF = 1u << 9
 };
 
 typedef struct HirLocalInfo {
@@ -38,7 +40,7 @@ typedef struct HirLocalInfo {
   MsPos pos;
   MsNode ast;
   uint32_t check_local; /* MsRef.local for user locals/params, UINT32_MAX for temps/flags */
-  uint8_t flags;
+  uint16_t flags;
 } HirLocalInfo;
 MS_LIST_DEFINE(HirLocalList, hir_local_list, HirLocalInfo)
 

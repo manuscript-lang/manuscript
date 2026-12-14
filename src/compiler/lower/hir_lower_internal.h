@@ -29,6 +29,8 @@ bool hl_conv_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
 MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned);
 
 MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty);
+MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid);
+MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want_owned);
 MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty);
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty);
 void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val);
