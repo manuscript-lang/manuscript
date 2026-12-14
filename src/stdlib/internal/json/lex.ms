@@ -12,7 +12,6 @@ export type Scanner {
 	n, max_depth, max_values UInt
 	pos, count UInt = 0
 	limit_hit, duplicate Bool = false
-	open List[Int] = []
 }
 
 type UPair {
