@@ -35,10 +35,7 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value &Bytes) Bool {
-	for i in 0..value.length() {
-		if not is_authority_byte(value.get(i).to_int()) { return false }
-	}
-	return true
+	return value.values().all(b => is_authority_byte(b.to_int()))
 }
 
 fn is_base64_byte(b Int) Bool {
@@ -50,12 +47,7 @@ fn valid_challenge_key(text &Bytes) Bool {
 	if text.length() != 24 or text.get(22) != b'=' or text.get(23) != b'=' {
 		return false
 	}
-
-	limit UInt := 22
-	for i in 0..limit {
-		if not is_base64_byte(text.get(i).to_int()) { return false }
-	}
-	return true
+	return text.view(0, 22).values().all(b => is_base64_byte(b.to_int()))
 }
 
 fn next_token_end(s &Bytes, start UInt) UInt {
@@ -122,7 +114,7 @@ fn token_list_contains(fields &HttpHeaders, name, value &String) Bool {
 }
 
 type DeflateOffer {
-	found, server_no_context_takeover, client_no_context_takeover Bool
+	found, server_no_context_takeover, client_no_context_takeover Bool = false
 }
 
 // The parameters of one extension: where they end and which takeover flags they set.
@@ -202,10 +194,7 @@ fn find_deflate_in_line(line &Bytes, offer &DeflateOffer) DeflateOffer {
 }
 
 fn find_deflate(fields &HttpHeaders) DeflateOffer {
-	var offer = DeflateOffer(
-		found: false, server_no_context_takeover: false,
-		client_no_context_takeover: false
-	)
+	var offer = DeflateOffer()
 	lines := fields.get_all_bytes("Sec-WebSocket-Extensions")
 	if lines == null { return offer }
 
@@ -219,16 +208,13 @@ fn find_deflate(fields &HttpHeaders) DeflateOffer {
 fn comma_list_has(line, want &Bytes) Bool {
 	n := line.length()
 	var start UInt = 0
-	var j UInt = 0
 
-	while j <= n {
+	for j in 0..n + 1 {
 		if j == n or line.get(j) == b',' {
 			if trim_blanks(line.view(start, j)) == want { return true }
 
 			start = j + 1
 		}
-
-		j += 1
 	}
 
 	return false
@@ -293,13 +279,11 @@ fn ws_accept_key(challenge &Bytes) String {
 	return base64_encode(digest, url_safe: false, padded: true)
 }
 
-fn key_error() Error {
-	return Error("no random bytes for the handshake key", kind: "EIO")
-}
-
 export fn ws_generate_key() String! {
 	buf := entropy_bytes(16).get_or(Bytes([]))
-	if buf.length() != 16 { return error(key_error()) }
+	if buf.length() != 16 {
+		return error(Error("no random bytes for the handshake key", kind: "EIO"))
+	}
 
 	return ok(base64_encode(buf, url_safe: false, padded: true))
 }
@@ -440,30 +424,11 @@ type SendField {
 
 fn clean_header_value(value &Bytes) Bytes {
 	var out = BytesBuilder()
-	var i UInt = 0
-	n UInt := value.length()
-
-	while i < n {
-		b := value.get(i).to_int()
-		c := if b == 13 or b == 10 { 32 } else { b }
-		out.append(c.to_uint8_wrapping())
-		i += 1
+	out.reserve(value.length())
+	for b in value.values() {
+		out.append(if b == b'\r' or b == b'\n' { b' ' } else { b })
 	}
-
 	return trim_blanks(out.build())
-}
-
-fn join_subprotocols(subprotocols &List[String]) Bytes {
-	var out = BytesBuilder()
-	var i UInt = 0
-
-	while i < subprotocols.length() {
-		if i > 0 { out.append_bytes(", ".view_bytes()) }
-		out.append_bytes(subprotocols[i].view_bytes())
-		i += 1
-	}
-
-	return out.build()
 }
 
 // The fields every client handshake sends.
@@ -478,7 +443,7 @@ fn handshake_fields(
 	]
 	if not subprotocols.is_empty() {
 		pairs.append(SendField(
-			name: "Sec-WebSocket-Protocol", value: join_subprotocols(subprotocols)
+			name: "Sec-WebSocket-Protocol", value: subprotocols.join(", ").to_bytes()
 		))
 	}
 	if compression {
@@ -513,24 +478,6 @@ fn add_caller_values(
 	return out
 }
 
-// Sorts the fields by name, bytewise and stable.
-fn sort_fields(var pairs &List[SendField]) Void {
-	var i UInt = 1
-
-	while i < pairs.length() {
-		moved := pairs[i].clone()
-		var at UInt = i
-
-		while at > 0 and pairs[at - 1].name > moved.name {
-			pairs[at] = pairs[at - 1].clone()
-			at -= 1
-		}
-
-		pairs[at] = moved
-		i += 1
-	}
-}
-
 export fn ws_build_client_request(
 	url &ParsedWsUrl, key &String, subprotocols &List[String], fields &HttpHeaders,
 	compression Bool
@@ -540,7 +487,7 @@ export fn ws_build_client_request(
 	for name in fields.names() {
 		agent = add_caller_values(pairs, fields, name, agent)
 	}
-	sort_fields(pairs)
+	pairs.sort((a, b) => a.name.compare(b.name))
 
 	var head = BytesBuilder()
 	head.append_bytes(
@@ -583,10 +530,10 @@ fn parse_status_line(line &Bytes) Int? {
 
 // Adds one header line to `parsed`; false when the line is malformed.
 fn parse_header_line(line &Bytes, var parsed &HttpHeaders) Bool {
-	first_b := line.get(0).to_int()
-	if first_b == 32 or first_b == 9 { return false }
+	first_b := line.get(0)
+	if first_b == b' ' or first_b == b'\t' { return false }
 
-	colon := line.index_of_byte(58)
+	colon := line.index_of_byte(b':')
 	if colon == null { return false }
 
 	name_bytes := line.view(0, colon)
@@ -656,13 +603,10 @@ fn first_value(fields &HttpHeaders, name &String) Bytes {
 
 // A deflate offer must be absent or fix both context takeovers.
 fn offer_acceptable(offer &DeflateOffer) Bool {
-	if not offer.found { return true }
-	return offer.server_no_context_takeover and offer.client_no_context_takeover
-}
-
-fn non_empty(text String) String? {
-	if text.is_empty() { return null }
-	return text
+	return (
+		not offer.found
+		or (offer.server_no_context_takeover and offer.client_no_context_takeover)
+	)
 }
 
 export fn ws_check_response(
@@ -670,9 +614,8 @@ export fn ws_check_response(
 ) WsAccepted! {
 	fields := head.fields
 	accept := first_value(fields, "Sec-WebSocket-Accept")
-	protocol := non_empty(
-		first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
-	)
+	raw_proto := first_value(fields, "Sec-WebSocket-Protocol").decode_utf8() or ""
+	protocol String? := if raw_proto.is_empty() { null } else { raw_proto }
 	expected := ws_accept_key(key.view_bytes()).to_bytes()
 	good := (
 		head.status == 101 and token_list_contains(fields, "Upgrade", "websocket")

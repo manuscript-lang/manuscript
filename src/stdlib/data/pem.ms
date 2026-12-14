@@ -38,9 +38,10 @@ fn bad_armor() Error {
 
 // The block being read: its label, the Base64 body so far, and its headers.
 type Armor {
-	label, body String
-	headers Map[String, String]
-	in_headers Bool
+	label String
+	body String = ""
+	headers Map[String, String] = Map[String, String]()
+	in_headers Bool = true
 }
 
 fn opens_block(line &String) Bool {
@@ -49,8 +50,9 @@ fn opens_block(line &String) Bool {
 
 fn open_armor(line &String) Armor {
 	return Armor(
-		label: line.view(BEGIN.length(), line.length() - DASHES.length()).clone(),
-		body: "", headers: Map[String, String](), in_headers: true
+		label: line.view(
+			BEGIN.length(), line.length() - DASHES.length()
+		).clone()
 	)
 }
 
@@ -90,9 +92,7 @@ fn close_block(armor &Armor, line &String) PemBlock! {
 export fn parse(text &String) List[PemBlock]! {
 	var blocks = List[PemBlock]()
 	var open = false
-	var armor = Armor(
-		label: "", body: "", headers: Map[String, String](), in_headers: false
-	)
+	var armor = Armor(label: "", in_headers: false)
 
 	for raw in text.lines() {
 		line := raw.trim()
@@ -138,7 +138,7 @@ export fn encode_block(block &PemBlock) String {
 	total := body.length()
 
 	while at < total {
-		stop := if at + 64 < total { at + 64 } else { total }
+		stop := (at + 64).min(total)
 		out += body.view(at, stop)
 		out += "\n"
 		at = stop

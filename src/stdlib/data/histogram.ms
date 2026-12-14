@@ -29,14 +29,14 @@ export opaque type Histogram {
 	// Observation count per bucket.
 	counts List[Int]
 	// Observations recorded since creation or the last reset.
-	total Int
+	total Int = 0
 	// Exact sum of every observation, as `sum_wraps` times 2^63 plus `sum`.
-	sum Int
-	sum_wraps Int
+	sum Int = 0
+	sum_wraps Int = 0
 	// Smallest observation; meaningful only when `total` is above zero.
-	low Int
+	low Int = 0
 	// Largest observation; meaningful only when `total` is above zero.
-	high Int
+	high Int = 0
 }
 
 // Adds one observation. A negative value is recorded as 0, so a clock that steps back
@@ -106,9 +106,7 @@ fn Histogram.mean() Float {
 fn Histogram.percentile(p Float) Int? {
 	if not (p >= 0.0 and p <= 100.0) or self.total == 0 { return null }
 
-	var rank = ceil(p * self.total.to_float() / 100.0).truncate_to_int() or 1
-	if rank < 1 { rank = 1 }
-
+	rank := (ceil(p * self.total.to_float() / 100.0).truncate_to_int() or 1).max(1)
 	var seen = 0
 
 	for index in 0..BUCKETS {
@@ -131,7 +129,7 @@ fn var Histogram.reset() Void {
 
 // Creates an empty histogram.
 export fn histogram() Histogram {
-	return Histogram([0].repeated(BUCKETS), 0, 0, 0, 0, 0)
+	return Histogram(counts: [0].repeated(BUCKETS))
 }
 
 fn bucket_of(value Int) UInt {

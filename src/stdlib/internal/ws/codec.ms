@@ -45,12 +45,8 @@ fn valid_received_close_code(code Int) Bool {
 	return (code >= 3000 and code <= 4999) or RECEIVABLE_CLOSE_CODES.contains(code)
 }
 
-fn close_name(code Int) String {
-	return CLOSE_NAMES.get(code).clone() or ""
-}
-
 export fn ws_close_error_text(code Int, reason &Bytes) String {
-	cname := close_name(code)
+	cname := CLOSE_NAMES.get(code).clone() or ""
 	base := f"websocket: close {code}{cname}"
 	if reason.is_empty() { return base }
 
@@ -186,8 +182,8 @@ enum DecodeFault {
 
 export type WsDecError {
 	kind DecodeFault
-	text String
-	body, reply_close Bool
+	text String = ""
+	body, reply_close Bool = false
 }
 
 // One step of decoding: wait for more bytes, hand up an event, or fail.
@@ -246,16 +242,19 @@ fn WsDecoder.byte_at(offset UInt) Int {
 }
 
 fn WsDecoder.fail_text(text String) WsPoll {
-	return WsPoll.Fault(WsDecError(
-		kind: DecodeFault.Protocol, text: text, body: self.in_message(),
-		reply_close: false
-	))
+	return WsPoll.Fault(
+		WsDecError(
+			kind: DecodeFault.Protocol, text: text, body: self.in_message()
+		)
+	)
 }
 
 fn WsDecoder.fail_limit() WsPoll {
-	return WsPoll.Fault(WsDecError(
-		kind: DecodeFault.Limit, text: "", body: self.in_message(), reply_close: true
-	))
+	return WsPoll.Fault(
+		WsDecError(
+			kind: DecodeFault.Limit, body: self.in_message(), reply_close: true
+		)
+	)
 }
 
 // The reason the sequence of frames is invalid at a frame with this opcode, or empty.
@@ -290,9 +289,7 @@ fn WsDecoder.check_first_two(b0, b1 Int) WsPoll? {
 
 fn var WsDecoder.accept_data_header(opcode Int, length UInt, compressed Bool) WsPoll? {
 	starts := opcode != WS_OP_CONT
-	var base UInt = 0
-	if not starts { base = self.wire_len }
-
+	base UInt := if starts { 0 } else { self.wire_len }
 	limit := self.limit or I64_MAX
 	if length > limit or base > limit - length { return self.fail_limit() }
 
@@ -358,8 +355,7 @@ fn var WsDecoder.step_header() WsPoll? {
 
 	short_len := b1 % 128
 	ext := extended_length_bytes(short_len)
-	var total = 2 + ext
-	if b1 >= 128 { total += 4 }
+	total := if b1 >= 128 { 6 + ext } else { 2 + ext }
 	if avail < total { return WsPoll.Wait }
 
 	length := self.read_length(short_len)
@@ -423,10 +419,11 @@ fn var WsDecoder.close_event(payload &Bytes) WsPoll {
 
 	reason := payload.view(2, plen).clone()
 	if not is_valid(reason) {
-		return WsPoll.Fault(WsDecError(
-			kind: DecodeFault.InvalidPayload, text: "", body: self.in_message(),
-			reply_close: false
-		))
+		return WsPoll.Fault(
+			WsDecError(
+				kind: DecodeFault.InvalidPayload, body: self.in_message()
+			)
+		)
 	}
 
 	return WsPoll.Event(WsEvent.Close(code, reason))
@@ -451,10 +448,7 @@ fn var WsDecoder.finish_message() WsPoll {
 		if inf.is_error() {
 			ek := inf.err().kind.clone() or ""
 			return WsPoll.Fault(WsDecError(
-				kind: if ek == "EOVERFLOW" { DecodeFault.Overflow } else { DecodeFault.Corrupt },
-				text: "",
-				body: false,
-				reply_close: false,
+				kind: if ek == "EOVERFLOW" { DecodeFault.Overflow } else { DecodeFault.Corrupt }
 			))
 		}
 

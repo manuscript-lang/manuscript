@@ -162,18 +162,16 @@ fn lcs_table(old, new &List[String]) List[List[UInt]] {
 
 		for col in 0..new.length() {
 			j := new.length() - 1 - col
-			table[i].set(j, lcs_cell(table, old[i] == new[j], i, j))
+			cell := if old[i] == new[j] {
+				table[i + 1][j + 1] + 1
+			} else {
+				table[i + 1][j].max(table[i][j + 1])
+			}
+			table[i].set(j, cell)
 		}
 	}
 
 	return table
-}
-
-// One cell of the table: one more than the diagonal when the lines match, else the
-// better neighbor.
-fn lcs_cell(table &List[List[UInt]], same Bool, i, j UInt) UInt {
-	if same { return table[i + 1][j + 1] + 1 }
-	return table[i + 1][j].max(table[i][j + 1])
 }
 
 // Walks the longest common subsequence table to list the steps that turn `old` into

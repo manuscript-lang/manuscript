@@ -273,14 +273,10 @@ fn is_word(code Int) Bool {
 // Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a
 // letter or `_`.
 fn bare_chars(key &String) Bool {
-	var at UInt = 0
-
-	while at < key.length() {
+	for at in 0..key.length() {
 		code := key.scalar_at(at, default: 0)
 		if not (is_word(code) or ascii_digit(code) or code == 45) { return false }
 		if at == 0 and (ascii_digit(code) or code == 45) { return false }
-
-		at += 1
 	}
 
 	return true
@@ -305,17 +301,13 @@ fn is_plain_key(key &String) Bool {
 // lone sign is not.
 fn plain_integer(text &String) Bool {
 	count := text.length()
-	if text.is_empty() { return false }
+	if count == 0 { return false }
 
-	var at UInt = 0
-
-	while at < count {
+	for at in 0..count {
 		code := text.scalar_at(at, default: 0)
 		if not (ascii_digit(code) or (at == 0 and (code == 45 or code == 43))) {
 			return false
 		}
-
-		at += 1
 	}
 
 	return count > 1 or text.scalar_at(0, default: 0) >= 48
@@ -374,56 +366,46 @@ fn is_block(value &YamlValue) Bool {
 }
 
 // Writes the entries of a nonempty sequence, one `-` line each.
-fn emit_array(var out &String, value &YamlValue, indent &String) Void! {
+fn emit_array(var out &String, values &List[YamlValue], indent &String) Void! {
 	child_indent := indent + "  "
 
-	match value {
-		ArrayValue(values) => {
-			for item in values {
-				out += indent
+	for item in values {
+		out += indent
 
-				if is_block(item) {
-					out += "-\n"
-					emit_block(out, item, child_indent)?
-				} else {
-					out += "- "
-					emit_scalar(out, item)?
-					out += "\n"
-				}
-			}
+		if is_block(item) {
+			out += "-\n"
+			emit_block(out, item, child_indent)?
+		} else {
+			out += "- "
+			emit_scalar(out, item)?
+			out += "\n"
 		}
-		_ => void
 	}
 }
 
 // Writes the entries of a nonempty mapping, one `key:` line each.
-fn emit_object(var out &String, value &YamlValue, indent &String) Void! {
+fn emit_object(var out &String, values &Map[String, YamlValue], indent &String) Void! {
 	child_indent := indent + "  "
 
-	match value {
-		ObjectValue(values) => {
-			for entry in values {
-				out += indent
-				emit_key(out, entry.key)
+	for entry in values {
+		out += indent
+		emit_key(out, entry.key)
 
-				if is_block(entry.value) {
-					out += ":\n"
-					emit_block(out, entry.value, child_indent)?
-				} else {
-					out += ": "
-					emit_scalar(out, entry.value)?
-					out += "\n"
-				}
-			}
+		if is_block(entry.value) {
+			out += ":\n"
+			emit_block(out, entry.value, child_indent)?
+		} else {
+			out += ": "
+			emit_scalar(out, entry.value)?
+			out += "\n"
 		}
-		_ => void
 	}
 }
 
 fn emit_block(var out &String, value &YamlValue, indent &String) Void! {
 	return match value {
-		ArrayValue(_) => emit_array(out, value, indent)
-		ObjectValue(_) => emit_object(out, value, indent)
+		ArrayValue(values) => emit_array(out, values, indent)
+		ObjectValue(values) => emit_object(out, values, indent)
 		_ => ok()
 	}
 }
