@@ -52,26 +52,17 @@ MsLintFinding *ms_lint_add(MsLintFindingList *findings, const char *code, MsSpan
 /* Rule groups. `ms_lint_source` is the lexical rules of one file's text. */
 void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings);
 void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_unreachable(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
+void ms_lint_checks(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_matches(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_calls(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_promises(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_recursion(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_banned(MsArena *arena, const MsCheckProgram *program, uint32_t module, const MsLintConfig *config,
-                    MsLintFindingList *findings);
 void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_terse(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_metrics(MsArena *arena, const MsCheckProgram *program, uint32_t module, const MsLintConfig *config,
                      MsLintFindingList *findings);
-void ms_lint_defaults(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_returns(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_bytes(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
-void ms_lint_shared(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);
 void ms_lint_project_size(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config,
                           MsLintFindingList *findings);
 /* Applies `config` and the allow comments to `findings[from..]` (lint_settings.c). */
 void ms_lint_apply_settings(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config, size_t from,
                             MsLintFindingList *findings);
-void ms_lint_effects(MsArena *arena, const MsCheckProgram *program, MsLintFindingList *findings);
 
 #endif
