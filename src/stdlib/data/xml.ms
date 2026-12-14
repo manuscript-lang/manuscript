@@ -152,16 +152,15 @@ export fn parse(text &String, max_depth UInt?) XmlNode! {
 // Escapes `&`, `<`, `>` and carriage return for text content; a raw `\r` would read
 // back as `\n`.
 export fn escape_text(text &String) String {
-	return text.replace_each({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\r": "&#13;"})
+	return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace(
+		"\r", "&#13;"
+	)
 }
 
 // Escapes text for a double-quoted attribute value.
 export fn escape_attribute(text &String) String {
-	return text.replace_each(
-		{
-			"&": "&amp;", "<": "&lt;", ">": "&gt;", "\r": "&#13;", "\"": "&quot;",
-			"\n": "&#10;", "\t": "&#9;"
-		}
+	return escape_text(text).replace("\"", "&quot;").replace("\n", "&#10;").replace(
+		"\t", "&#9;"
 	)
 }
 

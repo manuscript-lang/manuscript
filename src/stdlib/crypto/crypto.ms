@@ -60,6 +60,10 @@ fn move DigestHasher.drop() Void {
 	ms_crypto_hasher_free(self.native)
 }
 
+fn move DigestHasher.close() Void! {
+	return ok()
+}
+
 fn var DigestHasher.update(data &Bytes) Void {
 	ms_crypto_hasher_update(self.native, data)
 }
