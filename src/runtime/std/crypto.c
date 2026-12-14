@@ -2,8 +2,10 @@
  * constant-time comparison, streaming hashers and AES (GCM, CTR, CBC). The only code besides the asymmetric and TLS
  * shims that calls OpenSSL. The standard library passes algorithm numbers (MsHashAlg in abi/abi.h) and Bytes, gets
  * Bytes back, and holds a hasher as an opaque handle; it never names an EVP function or type. */
+#include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/kdf.h>
 #include <openssl/rand.h>
 #include <string.h>
 #include "abi/abi.h"
@@ -118,37 +120,24 @@ uint8_t ms_crypto_hkdf(int64_t alg, const MsBytes *secret, const MsBytes *salt, 
   if (md == NULL) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
   const int size = EVP_MD_get_size(md);
   if (length <= 0 || size <= 0 || length > 255 * (int64_t)size) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  uint8_t zeros[EVP_MAX_MD_SIZE] = {0};
-  uint8_t prk[EVP_MAX_MD_SIZE];
-  /* Extract: PRK = HMAC(salt, secret), a zero salt of the digest size by default. */
-  const MsSpan salt_span = ms_bytes_span(salt);
-  const MsSpan key = salt_span.len == 0 ? ms_span_of(zeros, (size_t)size) : salt_span;
-  const size_t prk_len = hmac_raw(alg, key, ms_bytes_span(secret), prk);
-  if (prk_len == 0) return ms_std_status(MS_STATUS_FAILED, err);
-  /* Expand: T(i) = HMAC(PRK, T(i - 1) | info | i), concatenated up to `length`. */
-  const MsSpan info_span = ms_bytes_span(info);
-  uint8_t *msg = ms_alloc(EVP_MAX_MD_SIZE + info_span.len + 1);
-  uint8_t *result = ms_alloc((size_t)length + EVP_MAX_MD_SIZE);
-  uint8_t block[EVP_MAX_MD_SIZE];
-  size_t prev = 0, have = 0;
-  uint8_t status = MS_STATUS_OK;
-  for (unsigned counter = 1; have < (size_t)length; counter++) {
-    memcpy(msg, block, prev);
-    if (info_span.len != 0) memcpy(msg + prev, info_span.ptr, info_span.len);
-    msg[prev + info_span.len] = (uint8_t)counter;
-    prev = hmac_raw(alg, ms_span_of(prk, prk_len), ms_span_of(msg, prev + info_span.len + 1), block);
-    if (prev == 0) {
-      status = ms_std_status(MS_STATUS_FAILED, err);
-      break;
-    }
-    memcpy(result + have, block, prev);
-    have += prev;
-  }
-  if (status == MS_STATUS_OK) status = finish_bytes(result, (size_t)length, out);
-  OPENSSL_cleanse(prk, sizeof prk);
-  OPENSSL_cleanse(block, sizeof block);
-  OPENSSL_cleanse(result, (size_t)length + EVP_MAX_MD_SIZE);
-  ms_free(msg);
+  EVP_KDF *kdf = EVP_KDF_fetch(NULL, "HKDF", NULL);
+  EVP_KDF_CTX *ctx = kdf != NULL ? EVP_KDF_CTX_new(kdf) : NULL;
+  EVP_KDF_free(kdf);
+  if (ctx == NULL) return ms_std_status(MS_STATUS_FAILED, err);
+  const MsSpan sec = ms_bytes_span(secret), sl = ms_bytes_span(salt), inf = ms_bytes_span(info);
+  const char *digest = hash_names[alg];
+  OSSL_PARAM params[] = {
+      OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, (char *)(uintptr_t)digest, 0),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)(uintptr_t)sec.ptr, sec.len),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT, (void *)(uintptr_t)sl.ptr, sl.len),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)(uintptr_t)inf.ptr, inf.len),
+      OSSL_PARAM_construct_end(),
+  };
+  uint8_t *result = ms_alloc((size_t)length);
+  const bool ok = EVP_KDF_derive(ctx, result, (size_t)length, params) == 1;
+  EVP_KDF_CTX_free(ctx);
+  const uint8_t status = ok ? finish_bytes(result, (size_t)length, out) : ms_std_status(MS_STATUS_FAILED, err);
+  OPENSSL_cleanse(result, (size_t)length);
   ms_free(result);
   return status;
 }
