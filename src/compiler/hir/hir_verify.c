@@ -714,3 +714,39 @@ void hir_rvalue_clear_unused(HirRvalue *rv) {
     break;
   }
 }
+
+void ms_hir_program_free(HirProgram *hir) {
+  if (hir == NULL) return;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    HirFunc *fn = &hir->funcs.ptr[i];
+    for (size_t b = 0; b < fn->blocks.len; b++) hir_stmt_list_free(&fn->blocks.ptr[b].stmts);
+    hir_block_list_free(&fn->blocks);
+    hir_place_list_free(&fn->places);
+    hir_proj_list_free(&fn->projs);
+    hir_capture_list_free(&fn->captures);
+    hir_local_list_free(&fn->locals);
+  }
+  hir_func_list_free(&hir->funcs);
+  ms_arena_free(&hir->arena);
+  ms_free(hir);
+}
+
+static void hir_free_cb(void *p) { ms_hir_program_free(p); }
+
+HirProgram *ms_hir_attach(MsCheckProgram *program) {
+  if (program == NULL) return NULL;
+  if (program->hir != NULL) return program->hir;
+  HirProgram *hir = ms_hir_build_program(program);
+  (void)ms_hir_own_program(program, hir, NULL, NULL);
+  program->hir = hir;
+  program->hir_free = hir_free_cb;
+  return hir;
+}
+
+const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node) {
+  if (hir == NULL) return NULL;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == node) return &hir->funcs.ptr[i];
+  }
+  return NULL;
+}

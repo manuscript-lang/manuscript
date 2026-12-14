@@ -219,6 +219,30 @@ static void seed_killed_from_succ(const HirFunc *fn, HirBlock start, uint64_t *k
   if (read != sr) ms_free(read);
 }
 
+/* When a dying Result owner is moved into .get()/.err(), promote the destination
+ * and its direct `var` alias from by-ref alias to owned so the payload is dropped once. */
+static void promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces) {
+  const HirLocal tmp = fn->places.ptr[t->dst].root;
+  fn->locals.ptr[tmp].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+  if (t->target >= fn->blocks.len) return;
+
+  HirBlockData *tb = &fn->blocks.ptr[t->target];
+  for (size_t k = 0; k < tb->stmts.len; k++) {
+    HirStmt *next_st = &tb->stmts.ptr[k];
+    if (next_st->kind != HS_ASSIGN || next_st->rvalue.kind != HRV_USE || next_st->rvalue.a.place != t->dst ||
+        next_st->dst >= nplaces) {
+      continue;
+    }
+    const HirLocal alias = fn->places.ptr[next_st->dst].root;
+    if ((fn->locals.ptr[alias].flags & HIR_LF_BY_REF) != 0) {
+      fn->locals.ptr[alias].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+      next_st->rvalue.flag = false;
+      next_st->rvalue.a.mode = HIR_MOVE;
+    }
+    return;
+  }
+}
+
 static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirBlock bi,
                                     uint64_t *live_places, uint32_t nplaces, bool stamp, HirOwnStats *stats) {
   const uint32_t nwords = (nplaces + 63u) / 64u;
@@ -242,19 +266,23 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
     const MsMethodEntry *me = (call != NULL && call->callee.kind == MS_REF_METHOD)
                                   ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node)
                                   : NULL;
+    const bool is_ref_res = me != NULL && ms_ty_result_ref(&prog->types, me->ty);
     const bool dst_by_ref =
         t->dst < nplaces && (fn->locals.ptr[fn->places.ptr[t->dst].root].flags & HIR_LF_BY_REF) != 0;
-    const bool is_ref_res = me != NULL && ms_ty_result_ref(&prog->types, me->ty);
+    const bool res_take_ok = is_ref_res && t->nargs >= 1 && t->args[0].place < nplaces &&
+                             ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result);
     for (uint32_t i = 0; i < t->nargs; i++) {
-      if (stamp && !dst_by_ref) {
-        if (i == 0 && is_ref_res && t->args[0].mode == HIR_BORROW && t->args[0].place < nplaces &&
-            ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result)) {
+      if (stamp && (!dst_by_ref || (i == 0 && res_take_ok))) {
+        if (i == 0 && res_take_ok && t->args[0].mode == HIR_BORROW) {
           t->args[0].mode = HIR_COPY;
         }
         mark_op_if_dead(prog, fn, &t->args[i], live_places, killed, nplaces, stats);
       }
       use_op(fn, t->args[i], live_places, nplaces);
       clear_killed_overlap(fn, t->args[i].place, killed, nplaces);
+    }
+    if (stamp && dst_by_ref && res_take_ok && t->args[0].mode == HIR_MOVE) {
+      promote_dying_result_alias(fn, t, nplaces);
     }
   }
   for (size_t si = bb->stmts.len; si > 0; si--) {
@@ -946,40 +974,4 @@ bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats
     if (!hir_own_func_in(prog, hir, &hir->funcs.ptr[i], stats, diags)) ok = false;
   }
   return ok;
-}
-
-void ms_hir_program_free(HirProgram *hir) {
-  if (hir == NULL) return;
-  for (size_t i = 0; i < hir->funcs.len; i++) {
-    HirFunc *fn = &hir->funcs.ptr[i];
-    for (size_t b = 0; b < fn->blocks.len; b++) hir_stmt_list_free(&fn->blocks.ptr[b].stmts);
-    hir_block_list_free(&fn->blocks);
-    hir_place_list_free(&fn->places);
-    hir_proj_list_free(&fn->projs);
-    hir_capture_list_free(&fn->captures);
-    hir_local_list_free(&fn->locals);
-  }
-  hir_func_list_free(&hir->funcs);
-  ms_arena_free(&hir->arena);
-  ms_free(hir);
-}
-
-static void hir_free_cb(void *p) { ms_hir_program_free(p); }
-
-HirProgram *ms_hir_attach(MsCheckProgram *program) {
-  if (program == NULL) return NULL;
-  if (program->hir != NULL) return program->hir;
-  HirProgram *hir = ms_hir_build_program(program);
-  (void)ms_hir_own_program(program, hir, NULL, NULL);
-  program->hir = hir;
-  program->hir_free = hir_free_cb;
-  return hir;
-}
-
-const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node) {
-  if (hir == NULL) return NULL;
-  for (size_t i = 0; i < hir->funcs.len; i++) {
-    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == node) return &hir->funcs.ptr[i];
-  }
-  return NULL;
 }

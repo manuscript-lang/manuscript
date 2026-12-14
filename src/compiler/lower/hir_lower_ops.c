@@ -105,9 +105,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
       if (mir_b_ty(hl->b, val) != to && mir_b_ty(hl->b, val) != MIR_PTR) {
-        MirValue inner = mir_b_opt_get(hl->b, val, to);
-        if (want_owned && mir_needs_drop(hl->cx->module, to)) inner = mir_b_clone(hl->b, inner, to);
-        val = inner;
+        val = want_owned ? mir_b_opt_unbox(hl->b, val, to) : mir_b_opt_get(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_DEREF) {
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
@@ -438,6 +436,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       } else if (want && rv->a.mode != HIR_MOVE && mir_needs_drop(hl->cx->module, vd->elem)) {
         val = mir_b_clone(hl->b, val, vd->elem);
       }
+    } else if (dd != NULL && dd->is_opt && vty == dd->elem) {
+      val = want ? mir_b_opt_some(hl->b, val, dst_ty) : mir_b_opt_view(hl->b, val, dst_ty);
     }
     out = hl_coerce_ref(hl, val, dst_ty, want);
     break;
