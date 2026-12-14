@@ -87,7 +87,7 @@ void *ms_net_handle_new(MsNetCore *core);
 void ms_net_handle_free(void *handle);
 MsNetCore *ms_net_handle_core(const void *handle);
 /* Plain C ABI: copies the local (0) or peer (1) address text into `buf` and returns its length. */
-uint64_t ms_net_handle_text(const void *h, int which, uint8_t *buf, uint64_t cap);
+void ms_net_handle_text(const void *h, int which, MsBytes *out);
 void ms_net_core_close(MsNetCore *core, bool wait);
 void ms_net_address_text(const struct sockaddr *address, MsString *out);
 bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockaddr_storage *out);

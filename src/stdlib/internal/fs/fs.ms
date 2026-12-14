@@ -16,8 +16,7 @@ import (
 	ms_fs_path_resolve, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
 	ms_io_read_into, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
-	bytes_from_c, msrt_bytes_adopt, msrt_bytes_buffer,
-	msrt_list_into_bytes from "@std/internal/c/memory.ms",
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
 	already_exists, invalid_input from "@std/internal/runtime/errors.ms",
@@ -199,8 +198,7 @@ IO_CHUNK UInt := 65536
 // hands over.
 // ms: allow_effect ffi
 export fn file_read_whole(file &NativeFile, max_bytes UInt?) Bytes! {
-	raw := ms_fs_file_read_whole(file.raw, max_bytes)?
-	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+	return ms_fs_file_read_whole(file.raw, max_bytes)
 }
 
 export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
@@ -209,9 +207,7 @@ export fn fs_file_seek(file &NativeFile, offset, origin Int) Int! {
 
 // ms: allow_effect ffi
 export fn fs_file_name(file &NativeFile) Bytes {
-	return bytes_from_c(
-		(buf) => ms_fs_file_name_text(file.raw, buf.pointer(), buf.length())
-	)
+	return ms_fs_file_name_text(file.raw)
 }
 
 // The next event, or null once the watcher ends.
@@ -220,8 +216,7 @@ export fn msstd_fs_watch_next(watcher &RawWatcher) FileEvent?! {
 	raw := ms_fs_watch_next(watcher.raw)?
 	if raw == null { return ok(null) }
 
-	bytes := msrt_bytes_adopt(raw.path_ptr, raw.path_len, raw.path_cap)
-	path := lossy_utf8(bytes)
+	path := lossy_utf8(raw.path)
 	kind := if raw.kind == 2 {
 		FileEventKind.Rescan
 	} else if raw.kind == 1 {
@@ -244,8 +239,7 @@ export fn fs_canonicalize(path &Bytes) Bytes! {
 // hands over.
 // ms: allow_effect ffi
 export fn fs_read_whole(path &String, max_bytes UInt?) Bytes! {
-	raw := ms_fs_read_whole(path, max_bytes)?
-	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+	return ms_fs_read_whole(path, max_bytes)
 }
 
 // ms: allow_effect ffi

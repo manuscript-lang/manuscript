@@ -1,7 +1,6 @@
 /* @std/fs file handles and @std/io descriptor streams on libuv. */
 #define _POSIX_C_SOURCE 200809L
 #include "abi/abi.h"
-#include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
 #include "runtime/sys/fs.h"
 
@@ -266,9 +265,9 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   j->status = ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->err);
 }
-uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf, MsErr *err) {
+uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
   MsBytes data = {0};
-  *buf = (MsBuf){0};
+  *out = (MsBytes){0};
   MsStream *s = stream_of(h);
   int64_t lim = 0;
   if (!ms_fs_limit(has_max, max, &lim)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
@@ -305,7 +304,7 @@ uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf,
     ms_bytes_free(&data);
     return ms_std_status(MS_STATUS_CLOSED, err);
   }
-  *buf = (MsBuf){.ptr = data.ptr, .len = data.len, .cap = data.cap};
+  *out = data;
   return MS_STATUS_OK;
 }
 static uint8_t msstd_fs_file_seek(void *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
@@ -334,8 +333,8 @@ uint8_t msstd_fs_file_stat_raw(void *h, MsFsStatRaw *out, MsErr *err) {
   fill_stat_raw(out, &stat);
   return MS_STATUS_OK;
 }
-uint64_t ms_fs_file_name_text(void *h, uint8_t *buf, uint64_t cap) {
-  return h == NULL ? 0 : ms_string_copy_out(&((const MsStream *)h)->name, buf, cap);
+void ms_fs_file_name_text(void *h, MsBytes *out) {
+  *out = h == NULL ? (MsBytes){0} : ms_bytes_from_span(ms_string_span(&((const MsStream *)h)->name));
 }
 uint8_t msstd_fs_file_op(void *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
   if (op == FILE_OP_SEEK) return msstd_fs_file_seek(h, a, b, out, err);

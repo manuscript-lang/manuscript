@@ -9,7 +9,7 @@ import (
 	FileSystemInfo from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	MsBuf, MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
+	MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
 	NativeFileRaw, NativeWatcherRaw from "@std/internal/fs/fs.ms",
 )
 
@@ -36,14 +36,11 @@ export extern fn msstd_fs_file_pwrite(
 	file Ptr[NativeFileRaw]?, offset UInt, data Bytes, positioned Bool
 ) Void!
 
-export extern fn ms_fs_file_read_whole(file Ptr[NativeFileRaw]?, max_bytes UInt?) MsBuf!
+export extern fn ms_fs_file_read_whole(file Ptr[NativeFileRaw]?, max_bytes UInt?) Bytes!
 
 export extern fn msstd_fs_file_stat_raw(file Ptr[NativeFileRaw]?) MsFsStatRaw!
 
-// Copies the file's name into `buf` and returns its length.
-export extern fn ms_fs_file_name_text(
-	file Ptr[NativeFileRaw]?, buf Ptr[UInt8], cap UInt
-) UInt
+export extern fn ms_fs_file_name_text(file Ptr[NativeFileRaw]?) Bytes
 
 // The `op` of `msstd_fs_file_op`; the runtime's `FILE_OP_*` in runtime/std/fs_shared.h.
 export FILE_OP_TRUNCATE Int := 0
@@ -74,7 +71,7 @@ export extern fn msstd_fs_watch_native(
 // Resolves `path`: `which` is PATH_REALPATH or PATH_READLINK.
 export extern fn ms_fs_path_resolve(path Bytes, which Int) Bytes!
 
-export extern fn ms_fs_read_whole(path String, max_bytes UInt?) MsBuf!
+export extern fn ms_fs_read_whole(path String, max_bytes UInt?) Bytes!
 
 export extern fn msstd_fs_write_file(path String, data Bytes, mode Int) Void!
 

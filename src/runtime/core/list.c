@@ -236,11 +236,6 @@ void msrt_list_into_bytes(MsList *list, MsBytes *out) {
   *list = empty_list;
 }
 
-/* Adopts a native's buffer (abi/abi.h) as `Bytes`: the memory is the list's storage from now on. */
-void msrt_bytes_adopt(int64_t ptr, int64_t len, int64_t cap, MsBytes *out) {
-  *out = (MsBytes){.ptr = (uint8_t *)(uintptr_t)ptr, .len = (size_t)len, .cap = (size_t)cap};
-}
-
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
   if (len <= 0 || src == NULL) {
     *out = empty_list;
@@ -272,4 +267,3 @@ uint8_t msrt_bytes_decode_utf8_take(MsBytes *b, MsString *out) {
   }
   return 1;
 }
-_Static_assert(sizeof(MsBuf) == sizeof(MsBytes), "a native buffer has the three words of a list");

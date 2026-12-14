@@ -421,11 +421,8 @@ uint8_t ms_fs_watch_next(void *handle, MsFsEvent *out, MsErr *err) {
       w->head = (w->head + 1) % w->capacity;
       w->count--;
       uv_mutex_unlock(&w->lock);
-      const MsSpan path = ms_string_span(&ev.path);
-      uint8_t *copy = path.len > 0 ? ms_alloc(path.len) : NULL;
-      if (path.len > 0) memcpy(copy, path.ptr, path.len);
-      *out = (MsFsEvent){
-          .path = copy, .path_len = path.len, .path_cap = path.len, .kind = ev.rescan ? 2 : (ev.rename ? 1 : 0)};
+      *out = (MsFsEvent){.path = ms_bytes_from_span(ms_string_span(&ev.path)),
+                         .kind = ev.rescan ? 2 : (ev.rename ? 1 : 0)};
       ms_string_release(&ev.path);
       return ms_std_status(MS_STATUS_OK, err);
     }
