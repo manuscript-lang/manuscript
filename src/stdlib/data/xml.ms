@@ -152,15 +152,16 @@ export fn parse(text &String, max_depth UInt?) XmlNode! {
 // Escapes `&`, `<`, `>` and carriage return for text content; a raw `\r` would read
 // back as `\n`.
 export fn escape_text(text &String) String {
-	return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace(
-		"\r", "&#13;"
-	)
+	return text.replace_each({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\r": "&#13;"})
 }
 
 // Escapes text for a double-quoted attribute value.
 export fn escape_attribute(text &String) String {
-	return escape_text(text).replace("\"", "&quot;").replace("\n", "&#10;").replace(
-		"\t", "&#9;"
+	return text.replace_each(
+		{
+			"&": "&amp;", "<": "&lt;", ">": "&gt;", "\r": "&#13;", "\"": "&quot;",
+			"\n": "&#10;", "\t": "&#9;"
+		}
 	)
 }
 
@@ -178,10 +179,6 @@ fn write_open(var out &String, pad, name &String, attributes &List[XmlAttribute]
 	for attribute in attributes {
 		out += f" {attribute.name}=\"{escape_attribute(attribute.value)}\""
 	}
-}
-
-fn has_text_child(children &List[XmlNode]) Bool {
-	return children.any(child => is_nonempty_text(child))
 }
 
 // Children written without indentation, on one line with their element.
@@ -207,7 +204,9 @@ fn write(node &XmlNode, indent &String, level UInt, var out &String) Void {
 
 			if children.is_empty() {
 				out += f"/>{newline}"
-			} else if indent.is_empty() or has_text_child(children) {
+			} else if (
+				indent.is_empty() or children.any(child => is_nonempty_text(child))
+			) {
 				write_inline(out, name, newline, children)
 			} else {
 				out += f">{newline}"

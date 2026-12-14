@@ -220,9 +220,13 @@ fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue?! {
 	return ok(result)
 }
 
+fn yaml_limit_exceeded() Error {
+	return Error("YAML limit exceeded", kind: "EOVERFLOW")
+}
+
 fn open_stream(text &String, options &YamlOptions) Context! {
 	if not within(text.length(), options.max_bytes) {
-		return error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
+		return error(yaml_limit_exceeded())
 	}
 	return open_text(text, options.max_depth, options.max_values)
 }
@@ -310,7 +314,7 @@ fn plain_integer(text &String) Bool {
 		}
 	}
 
-	return count > 1 or text.scalar_at(0, default: 0) >= 48
+	return count > 1 or ascii_digit(text.scalar_at(0, default: 0))
 }
 
 fn emit_key(var out &String, key &String) Void {
@@ -344,7 +348,7 @@ fn empty_collection(value &YamlValue) String {
 fn emit_scalar(var out &String, value &YamlValue) Void! {
 	match value {
 		Null => out += "null"
-		BoolValue(flag) => out += if flag { "true" } else { "false" }
+		BoolValue(flag) => out += flag.to_string()
 		StringValue(text) => out += quote_text(text, escape_c1: true)
 		NumberValue(text) => {
 			if not valid_number(text) {
@@ -365,21 +369,26 @@ fn is_block(value &YamlValue) Bool {
 	}
 }
 
+fn emit_entry(
+	var out &String, marker &String, value &YamlValue, child_indent &String
+) Void! {
+	if is_block(value) {
+		out += f"{marker}\n"
+		return emit_block(out, value, child_indent)
+	}
+
+	out += f"{marker} "
+	emit_scalar(out, value)?
+	out += "\n"
+}
+
 // Writes the entries of a nonempty sequence, one `-` line each.
 fn emit_array(var out &String, values &List[YamlValue], indent &String) Void! {
 	child_indent := indent + "  "
 
 	for item in values {
 		out += indent
-
-		if is_block(item) {
-			out += "-\n"
-			emit_block(out, item, child_indent)?
-		} else {
-			out += "- "
-			emit_scalar(out, item)?
-			out += "\n"
-		}
+		emit_entry(out, "-", item, child_indent)?
 	}
 }
 
@@ -390,15 +399,7 @@ fn emit_object(var out &String, values &Map[String, YamlValue], indent &String) 
 	for entry in values {
 		out += indent
 		emit_key(out, entry.key)
-
-		if is_block(entry.value) {
-			out += ":\n"
-			emit_block(out, entry.value, child_indent)?
-		} else {
-			out += ": "
-			emit_scalar(out, entry.value)?
-			out += "\n"
-		}
+		emit_entry(out, ":", entry.value, child_indent)?
 	}
 }
 
@@ -422,10 +423,7 @@ export fn stringify(value &YamlValue, max_bytes UInt?) String! {
 		out += "\n"
 	}
 
-	text := out
-	if not within(text.length(), max_bytes) {
-		return error(Error("YAML limit exceeded", kind: "EOVERFLOW"))
-	}
+	if not within(out.length(), max_bytes) { return error(yaml_limit_exceeded()) }
 
-	return ok(text)
+	return ok(out)
 }

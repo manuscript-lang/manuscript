@@ -375,10 +375,10 @@ enum ReadMode {
 // Incremental scanner state for `json_reader`.
 type JsonReading[T Data] {
 	options JsonOptions
-	pending BytesBuilder
-	size, depth UInt
-	mode ReadMode
-	in_string, escaped, finished Bool
+	pending BytesBuilder = BytesBuilder()
+	size, depth UInt = 0
+	mode ReadMode = ReadMode.Between
+	in_string, escaped, finished Bool = false
 	failure Error?
 }
 
@@ -424,8 +424,8 @@ fn var JsonReading[T].begin(byte UInt8) Void! {
 	}
 }
 
-// Counts `byte` against the byte limit.
-fn var JsonReading[T].count(byte UInt8) Void! {
+// Counts one byte against the byte limit.
+fn var JsonReading[T].count() Void! {
 	limit := self.options.max_bytes
 	self.size += 1
 	if limit != null and self.size > limit {
@@ -476,7 +476,7 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 		return ok(true)
 	}
 
-	self.count(byte)?
+	self.count()?
 	self.pending.append(byte)
 	if self.mode == ReadMode.Scalar { return ok(false) }
 	if self.in_string { return ok(self.in_string_byte(byte)) }
@@ -552,14 +552,7 @@ input fails the read with `EBADMSG`. Closing the result closes
 export fn json_reader[T Data = JsonValue](
 	input ReadStream[Bytes], options &JsonOptions = JsonOptions()
 ) ReadStream[T] {
-	return through[Bytes, T](
-		input,
-		JsonReading[T](
-			options: options.clone(), pending: BytesBuilder(), size: 0, depth: 0,
-			mode: ReadMode.Between, in_string: false, escaped: false, finished: false,
-			failure: null
-		),
-	)
+	return through[Bytes, T](input, JsonReading[T](options: options.clone()))
 }
 
 // A sink that encodes each value as one line of JSON (JSON Lines) and puts the bytes

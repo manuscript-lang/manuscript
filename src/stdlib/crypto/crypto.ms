@@ -51,10 +51,6 @@ fn curve_index(curve Curve) Int {
 	}
 }
 
-fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
-	return ms_crypto_digest(alg_index(alg), data).get_or(Bytes([]))
-}
-
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {
 	native Ptr[NativeHasher]?
@@ -62,10 +58,6 @@ type DigestHasher {
 
 fn move DigestHasher.drop() Void {
 	ms_crypto_hasher_free(self.native)
-}
-
-fn move DigestHasher.close() Void! {
-	return ok()
 }
 
 fn var DigestHasher.update(data &Bytes) Void {
@@ -317,7 +309,7 @@ export enum HashAlgorithm {
 // print(hex_encode(digest))
 // ```
 fn HashAlgorithm.digest(data &Bytes) Bytes {
-	return crypto_digest(self, data)
+	return ms_crypto_digest(alg_index(self), data).get_or(Bytes([]))
 }
 
 // Computes HMAC of `data` under `key` with this algorithm. Any key length, including an

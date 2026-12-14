@@ -29,7 +29,7 @@ export fn parse_dotenv(text &String) Map[String, String]! {
 		index += 1
 		if entry.trim().is_empty() or entry.starts_with("#") { continue }
 
-		assignment := entry.cut_prefix("export ") or entry.clone()
+		assignment := entry.cut_prefix("export ") or entry
 		found := assignment.index_of("=")
 		if found == null { return error(config_error(number, "expected NAME=value")) }
 

@@ -39,6 +39,11 @@ fn is_standalone_marker(marker UInt) Bool {
 	return marker == 1 or (marker >= 208 and marker <= 215) or marker == 0
 }
 
+// Blocks a lone component codes along one axis, not padded to whole MCUs.
+fn single_blocks(pixels, factor, max_factor UInt) UInt {
+	return ((pixels * factor + max_factor - 1) / max_factor + 7) / 8
+}
+
 // The length of the segment whose length field is at `at`, checked against the data.
 fn segment_length(data &Bytes, at UInt) UInt! {
 	if at + 2 > data.length() { return error(bad("truncated JPEG segment")) }
@@ -282,11 +287,11 @@ fn var JpegDecoder.scan_header(data &Bytes, body, length UInt) JpegScanHeader! {
 
 // Blocks a lone component codes, not padded to whole MCUs.
 fn JpegDecoder.single_blocks_wide(c UInt) UInt {
-	return ((self.width * self.comps[c].h + self.hmax - 1) / self.hmax + 7) / 8
+	return single_blocks(self.width, self.comps[c].h, self.hmax)
 }
 
 fn JpegDecoder.single_blocks_high(c UInt) UInt {
-	return ((self.height * self.comps[c].v + self.vmax - 1) / self.vmax + 7) / 8
+	return single_blocks(self.height, self.comps[c].v, self.vmax)
 }
 
 // Blocks the scan codes in total.
@@ -311,7 +316,7 @@ fn var JpegDecoder.allocate_member(head &JpegScanHeader, c UInt) Void! {
 
 	self.comps[c].quant = self.quants[self.comps[c].tq].clone()
 	self.comps[c].coef = [0].repeated(
-		self.comps[c].blocks_wide * self.comps[c].blocks_high * 64
+		self.comps[c].blocks_wide * self.comps[c].blocks_high * BLOCK_COEFS
 	)
 }
 
@@ -337,12 +342,12 @@ fn var JpegDecoder.ready_member(head &JpegScanHeader, m UInt) Void! {
 fn var JpegDecoder.restart_at(data &Bytes, var bits &JpegBits) Void! {
 	bits.count = 0
 	bits.acc = 0
-	if bits.pos + 1 >= data.length() or data.get(bits.pos).to_uint64() != 255 {
+	if bits.pos + 1 >= data.length() or data.get(bits.pos) != 0xFF {
 		return error(bad("missing JPEG restart marker"))
 	}
 
-	rst := data.get(bits.pos + 1).to_uint64()
-	if rst < 208 or rst > 215 { return error(bad("missing JPEG restart marker")) }
+	rst := data.get(bits.pos + 1)
+	if rst < 0xD0 or rst > 0xD7 { return error(bad("missing JPEG restart marker")) }
 
 	bits.pos += 2
 	bits.eobrun = 0
@@ -365,7 +370,7 @@ fn var JpegDecoder.decode_unit(
 
 		for v in 0..rows {
 			for h in 0..cols {
-				base := ((uy * rows + v) * wide + ux * cols + h) * 64
+				base := ((uy * rows + v) * wide + ux * cols + h) * BLOCK_COEFS
 				bits.block(
 					data, self.comps[c], base, self.dc_tables[head.dc_ids[m]],
 					self.ac_tables[head.ac_ids[m]]

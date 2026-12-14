@@ -14,11 +14,11 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 	var at UInt = start
 
 	while at < data.length() {
-		b := data.get(at).to_int()
+		b := data.get(at)
 
-		if b == 35 {
-			at = data.index_of_byte(10, at) or data.length()
-		} else if ascii_space(b) {
+		if b == b'#' {
+			at = data.index_of_byte(b'\n', at) or data.length()
+		} else if ascii_space(b.to_int()) {
 			at += 1
 		} else {
 			break
@@ -36,11 +36,11 @@ fn ppm_number(data &Bytes, start UInt) List[UInt]! {
 	var digits UInt = 0
 
 	while at < data.length() {
-		b := data.get(at).to_uint64()
-		if b < 48 or b > 57 { break }
+		b := data.get(at)
+		if b < b'0' or b > b'9' { break }
 
-		value = value * 10 + b - 48
-		if value > 4294967295 { return error(too_big("header number too large")) }
+		value = value * 10 + (b - b'0').to_uint64()
+		if value > 0xFFFFFFFF { return error(too_big("header number too large")) }
 
 		digits += 1
 		at += 1
@@ -54,8 +54,11 @@ fn ppm_number(data &Bytes, start UInt) List[UInt]! {
 // One sample of the raster at `at` (two bytes, big-endian, when `sample` is 2), scaled
 // from `maxval` to 8 bits.
 fn ppm_sample(data &Bytes, at, sample, maxval UInt) UInt8 {
-	var raw = data.get(at).to_uint64()
-	if sample == 2 { raw = raw * 256 + data.get(at + 1).to_uint64() }
+	raw := if sample == 2 {
+		data.uint16_be(at).get_or(0).to_uint64()
+	} else {
+		data.get(at).to_uint64()
+	}
 	if maxval == 255 { return byte_up(raw) }
 
 	return byte_up((raw.min(maxval) * 255 + maxval / 2) / maxval)
@@ -65,14 +68,12 @@ fn ppm_sample(data &Bytes, at, sample, maxval UInt) UInt8 {
 fn ppm_channels(data &Bytes) UInt! {
 	if data.length() < 2 { return error(bad("truncated PNM header")) }
 
-	kind := data.get(1).to_int()
-	if data.get(0) != b'P' or (kind != 53 and kind != 54) {
+	kind := data.get(1)
+	if data.get(0) != b'P' or (kind != b'5' and kind != b'6') {
 		return error(bad("not a binary PGM or PPM"))
 	}
 
-	var n UInt = 1
-	if kind == 54 { n = 3 }
-	return ok(n)
+	return ok(if kind == b'6' { 3 } else { 1 })
 }
 
 // The parsed PNM header: sizes, the largest sample value, the channel count, and the
