@@ -280,39 +280,27 @@ fn var MultipartParts.hold_tail(rem &Bytes) Void! {
 	self.buffer = rem.view(stop, rem.length()).clone()
 }
 
-// Completes the part whose header block was kept apart and whose body is in `pending`.
-fn var MultipartParts.finish_with_head(
-	rem &Bytes, end UInt, var out &List[Part]
-) Void! {
+// Completes a part whose bytes were buffered in `pending` (with optional `head_bytes`).
+fn var MultipartParts.finish_pending(rem &Bytes, end UInt, var out &List[Part]) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
-	body := self.pending.drain()
-	part := make_part_with_body(self.head_bytes, body)
+	drained := self.pending.drain()
+	has_head := not self.head_bytes.is_empty()
+	part := if has_head {
+		make_part_with_body(self.head_bytes, drained.clone())
+	} else {
+		make_part(drained)
+	}
 
 	if part.is_error() {
+		if not has_head {
+			self.pending.append_bytes(drained.view(0, self.pending_size))
+		}
 		self.buffer = rem.clone()
 		return error(part.into_err())
 	}
 
-	self.head_bytes = "".to_bytes()
-	self.pending_size = 0
-	out.append(part.get())
-}
-
-// Completes a part whose bytes were buffered without a separate header block.
-fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out &List[Part]) Void! {
-	self.pending.append_bytes(rem.view(0, end))
-
-	section := self.pending.drain()
-	part := make_part(section)
-
-	if part.is_error() {
-		// A caller may read again after a failed step; preserve its held bytes.
-		self.pending.append_bytes(section.view(0, self.pending_size))
-		self.buffer = rem.clone()
-		return error(part.into_err())
-	}
-
+	if has_head { self.head_bytes = "".to_bytes() }
 	self.pending_size = 0
 	out.append(part.get())
 }
@@ -320,14 +308,11 @@ fn var MultipartParts.finish_buffered(rem &Bytes, end UInt, var out &List[Part])
 // Completes the part that ends at the delimiter `end` bytes into `rem`.
 fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out &List[Part]) Void! {
 	self.check_limit(rem, self.pending_size + end)?
-	if not self.head_bytes.is_empty() { return self.finish_with_head(rem, end, out) }
-
-	if self.pending_size == 0 {
-		out.append(make_part(rem.view(0, end))?)
-		return ok()
+	if not self.head_bytes.is_empty() or self.pending_size > 0 {
+		return self.finish_pending(rem, end, out)
 	}
 
-	return self.finish_buffered(rem, end, out)
+	out.append(make_part(rem.view(0, end))?)
 }
 
 fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {

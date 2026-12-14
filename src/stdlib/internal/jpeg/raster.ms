@@ -104,39 +104,6 @@ fn JpegSamples.replicates() Bool {
 	return self.hr == 2 and self.span[0] <= 2
 }
 
-// Component sample (x, y) of the full-resolution grid, filtered along x. `px` and `py`
-// are the covering sample.
-fn JpegSamples.across(x, px, py UInt) Int {
-	here := self.plane[py * self.stride + px].to_int()
-	nx := neighbour(px, x % 2 == 0, self.span[0] - 1)
-	near := self.plane[py * self.stride + nx].to_int()
-	return (3 * here + near + (if x % 2 == 0 { 1 } else { 2 })) / 4
-}
-
-// Component sample (x, y) of the full-resolution grid, filtered along y.
-fn JpegSamples.down(y, px, py UInt) Int {
-	ny := neighbour(py, y % 2 == 0, self.span[1] - 1)
-	here := self.plane[py * self.stride + px].to_int()
-	near := self.plane[ny * self.stride + px].to_int()
-	return (3 * here + near + (if y % 2 == 0 { 1 } else { 2 })) / 4
-}
-
-// Component sample (x, y) of the full-resolution grid, filtered along both axes.
-fn JpegSamples.both(x, y, px, py UInt) Int {
-	ny := neighbour(py, y % 2 == 0, self.span[1] - 1)
-	nx := neighbour(px, x % 2 == 0, self.span[0] - 1)
-	stride := self.stride
-	here := (
-		3 * self.plane[py * stride + px].to_int()
-		+ self.plane[ny * stride + px].to_int()
-	)
-	near := (
-		3 * self.plane[py * stride + nx].to_int()
-		+ self.plane[ny * stride + nx].to_int()
-	)
-	return (3 * here + near + (if x % 2 == 0 { 8 } else { 7 })) / 16
-}
-
 // Reads component sample (x, y) of the full-resolution grid. A 2:1 ratio uses libjpeg's
 // triangle filter ("fancy" upsampling) so output matches libjpeg; other ratios
 // replicate the nearest sample.
@@ -151,10 +118,15 @@ fn JpegSamples.sample(y, x UInt) Int {
 
 	px := (x / self.hr).min(self.span[0] - 1)
 	py := (y / self.vr).min(self.span[1] - 1)
-	if self.vr == 1 { return self.across(x, px, py) }
-	if self.hr == 1 { return self.down(y, px, py) }
-
-	return self.both(x, y, px, py)
+	here := self.plane[py * self.stride + px].to_int()
+	horiz := self.vr == 1
+	even := (if horiz { x } else { y }) % 2 == 0
+	near := if horiz {
+		self.plane[py * self.stride + neighbour(px, even, self.span[0] - 1)].to_int()
+	} else {
+		self.plane[neighbour(py, even, self.span[1] - 1) * self.stride + px].to_int()
+	}
+	return (3 * here + near + (if even { 1 } else { 2 })) / 4
 }
 
 // Fills `row` with component samples of row `y`, `width` pixels wide.

@@ -10,7 +10,7 @@ import (
 	big_int_of_int from "@std/math/math.ms",
 	now from "@std/time.ms",
 
-	signed from "@std/internal/runtime/errors.ms",
+	compare_json_numbers from "@std/internal/template/value.ms",
 )
 
 // Selects how a token is signed. A verifier names the one it accepts; it never trusts
@@ -261,7 +261,7 @@ fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 	if exp != null {
 		limit := numeric_date(exp, "exp")?
 		boundary := (big_int_of_int(moment) - big_int_of_int(leeway)).to_string()
-		if date_compare(limit, boundary) <= 0 {
+		if (compare_json_numbers(limit, boundary) or 0) <= 0 {
 			return error(rejected("token expired"))
 		}
 	}
@@ -271,7 +271,7 @@ fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 	if nbf != null {
 		start := numeric_date(nbf, "nbf")?
 		boundary := (big_int_of_int(moment) + big_int_of_int(leeway)).to_string()
-		if date_compare(start, boundary) > 0 {
+		if (compare_json_numbers(start, boundary) or 0) > 0 {
 			return error(rejected("token not yet valid"))
 		}
 	}
@@ -316,126 +316,6 @@ fn numeric_date(hold claim &JsonValue, name &String) String! {
 		NumberValue(text) => ok(text.clone())
 		_ => error(rejected(f"{name} must be a number"))
 	}
-}
-
-// Both inputs come from validated JSON or an exact integer conversion. The
-// boundary is moment +/- leeway: at most 20 magnitude digits, even at Int limits.
-fn date_compare(text, boundary &String) Int {
-	bytes := text.view_bytes()
-	target := boundary.view_bytes()
-	negative := bytes.get(0) == b'-'
-	target_negative := target.get(0) == b'-'
-	target_first UInt := if target_negative { 1 } else { 0 }
-	mantissa UInt := if negative { 1 } else { 0 }
-	end := mantissa_end(bytes, mantissa)
-	run := skip_zero_run(bytes, mantissa, end)
-	decided := compare_signs(
-		run.first == end, negative, boundary == "0", target_negative
-	)
-	if decided != null { return decided }
-
-	order := (
-		signed(digits_before_point(bytes, mantissa, end)) - signed(run.zeros)
-		+ exponent_of(bytes, end)
-	)
-	target_order := signed(target.length() - target_first)
-	var comparison = order.compare(target_order)
-	if comparison == 0 {
-		comparison = compare_digits(bytes, run.first, end, target, target_first)
-	}
-	return if negative { -comparison } else { comparison }
-}
-
-// The sign-only answer when either side is zero or the signs differ, else null.
-fn compare_signs(zero, negative, target_zero, target_negative Bool) Int? {
-	if zero and target_zero { return 0 }
-	if zero { return if target_negative { 1 } else { -1 } }
-	if target_zero { return if negative { -1 } else { 1 } }
-	if negative != target_negative { return if negative { -1 } else { 1 } }
-
-	return null
-}
-
-// The offset where the mantissa of the number at `start` ends: at its exponent mark or
-// the end of the text.
-fn mantissa_end(bytes &Bytes, start UInt) UInt {
-	for end in start..bytes.length() {
-		byte := bytes.get(end)
-		if byte == b'e' or byte == b'E' { return end }
-	}
-
-	return bytes.length()
-}
-
-// The count of mantissa bytes before the decimal point.
-fn digits_before_point(bytes &Bytes, start, end UInt) UInt {
-	dot := bytes.index_of_byte(b'.', start)
-	if dot != null and dot < end { return dot - start }
-
-	return end - start
-}
-
-// The leading run of zeros and points in a mantissa: where the first other byte is, and
-// how many zeros the run held.
-type ZeroRun {
-	first, zeros UInt
-}
-
-fn skip_zero_run(bytes &Bytes, start, end UInt) ZeroRun {
-	var first = start
-	var zeros UInt = 0
-
-	while first < end {
-		byte := bytes.get(first)
-		if byte != b'0' and byte != b'.' { break }
-
-		if byte == b'0' { zeros += 1 }
-		first += 1
-	}
-
-	return ZeroRun(first: first, zeros: zeros)
-}
-
-// The signed exponent after the mantissa ending at `end`. Saturation is only a
-// comparison shortcut, not a limit on accepted dates: an exponent beyond token length +
-// 21 dominates any coefficient offset and the boundary's <= 20 digits, so its power of
-// ten is never constructed.
-fn exponent_of(bytes &Bytes, end UInt) Int {
-	cap := bytes.length() + 21
-	var exponent UInt = 0
-	var at = end + 1
-	sign := at < bytes.length() and (bytes.get(at) == b'+' or bytes.get(at) == b'-')
-	negative := sign and bytes.get(at) == b'-'
-	if sign { at += 1 }
-
-	for pos in at..bytes.length() {
-		digit := bytes.get(pos).to_uint64() - 48
-		exponent = if exponent > (cap - digit) / 10 { cap } else { exponent * 10 + digit }
-	}
-
-	signed_exponent := exponent.to_int() or 0
-	return if negative { -signed_exponent } else { signed_exponent }
-}
-
-// Compares the mantissa digits in `first..end` with those of `target`, both of equal
-// order: a missing digit is zero.
-fn compare_digits(bytes &Bytes, first, end UInt, target &Bytes, target_first UInt) Int {
-	var digit_at = target_first
-
-	for at in first..end {
-		byte := bytes.get(at)
-		if byte == b'.' { continue }
-
-		other := if digit_at < target.length() { target.get(digit_at) } else { 48 }
-		if byte != other { return if byte < other { -1 } else { 1 } }
-
-		digit_at += 1
-	}
-
-	for rest in digit_at..target.length() {
-		if target.get(rest) != b'0' { return -1 }
-	}
-	return 0
 }
 
 fn includes_audience(claim &JsonValue, audience &String) Bool {

@@ -278,10 +278,7 @@ export fn afe_truncate_pop(var p &Parser) UInt {
 
 // Whether an HTML element with the atom is open.
 export fn oe_contains(p &Parser, atom Int) Bool {
-	for n in p.oe {
-		if p.nodes[n].atom == atom and p.nodes[n].ns == NS_HTML { return true }
-	}
-	return false
+	return p.oe.any(n => p.nodes[n].atom == atom and p.nodes[n].ns == NS_HTML)
 }
 
 export fn is_special_element(p &Parser, n UInt) Bool {
@@ -348,13 +345,7 @@ fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 		key: ids.key.clone(), value: b.view(start, end).decode_utf8() or "", ns: ""
 	))
 	ids.pos = size.min(end + 1)
-
-	if ids.key == "public" {
-		ids.key = "system"
-	} else {
-		ids.key = ""
-	}
-
+	ids.key = if ids.key == "public" { "system" } else { "" }
 	return true
 }
 
@@ -375,17 +366,13 @@ fn read_identifiers(b &Bytes, size, pos UInt) DoctypeIds {
 // Whether a public identifier puts the document in quirks mode, given how many
 // identifiers there are.
 fn public_id_quirky(public_id &String, count UInt) Bool {
-	if QUIRKY_EXACT.contains(public_id) { return true }
-
-	for id in QUIRKY_IDS {
-		if public_id.starts_with(id) { return true }
+	if (
+		QUIRKY_EXACT.contains(public_id)
+		or QUIRKY_IDS.any(id => public_id.starts_with(id))
+	) {
+		return true
 	}
-	if count != 1 { return false }
-
-	for id in QUIRKY_WITHOUT_SYSTEM {
-		if public_id.starts_with(id) { return true }
-	}
-	return false
+	return count == 1 and QUIRKY_WITHOUT_SYSTEM.any(id => public_id.starts_with(id))
 }
 
 // Whether the identifiers put the document in quirks mode.

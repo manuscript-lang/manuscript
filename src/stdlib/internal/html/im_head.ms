@@ -46,15 +46,11 @@ fn head_start(var p &Parser) Bool {
 		return true
 	}
 
-	if a == ht_atom.A_NOSCRIPT or a == ht_atom.A_NOFRAMES or a == ht_atom.A_STYLE {
+	if (
+		a == ht_atom.A_NOSCRIPT or a == ht_atom.A_NOFRAMES or a == ht_atom.A_STYLE
+		or a == ht_atom.A_SCRIPT or a == ht_atom.A_TITLE
+	) {
 		parse_generic_raw_text_element(p)
-		return true
-	}
-
-	if a == ht_atom.A_SCRIPT or a == ht_atom.A_TITLE {
-		add_element(p)
-		p.original_im = p.im
-		p.im = InsertionMode.Text
 		return true
 	}
 
@@ -70,11 +66,6 @@ export fn pop_void(var p &Parser) Void {
 	p.has_self_closing = false
 }
 
-// A template end tag in the head.
-fn head_template_end(var p &Parser) Bool {
-	return close_template(p, true)
-}
-
 // End tags in the head.
 fn head_end(var p &Parser) Bool {
 	a := p.tok_atom
@@ -88,7 +79,7 @@ fn head_end(var p &Parser) Bool {
 	if a == ht_atom.A_BODY or a == ht_atom.A_HTML or a == ht_atom.A_BR {
 		return imply(p, ht_const.T_END, ht_atom.A_HEAD)
 	}
-	if a == ht_atom.A_TEMPLATE { return head_template_end(p) }
+	if a == ht_atom.A_TEMPLATE { return close_template(p, true) }
 
 	return true
 }
@@ -157,16 +148,6 @@ fn adopt_find_furthest(p &Parser, fe_index UInt) UInt {
 		if is_special_element(p, p.oe[k]) { return p.oe[k] }
 	}
 	return NONE
-}
-
-// Pop the stack through the formatting element and drop it from the list.
-fn adopt_pop_through(var p &Parser, formatting UInt) Void {
-	while true {
-		e := oe_pop(p)
-		if e == formatting or e == NONE { break }
-	}
-
-	afe_remove(p, formatting)
 }
 
 // Replace a node in both lists with a clone and move the last node under the clone.
@@ -277,7 +258,8 @@ fn adopt_round(var p &Parser, tag_atom Int, tag_text &String) Bool {
 	furthest := adopt_find_furthest(p, fe_index)
 
 	if furthest == NONE {
-		adopt_pop_through(p, formatting)
+		oe_truncate(p, fe_index)
+		afe_remove(p, formatting)
 		return false
 	}
 

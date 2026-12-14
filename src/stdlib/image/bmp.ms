@@ -18,10 +18,6 @@ fn bmp_raw_dimension(data &Bytes, old Bool, at16, at32 UInt) Int {
 	return data.int32_le(at32).get_or(0).to_int()
 }
 
-fn mask_shift(mask UInt) Int {
-	return trailing_zeros(mask.to_int_wrapping())
-}
-
 // Extracts a bit-field channel at `shift` with maximum value `peak` and scales it to
 // eight bits.
 fn mask_channel(value UInt, shift Int, peak UInt) UInt {
@@ -163,7 +159,7 @@ fn bmp_row(info &BmpInfo) UInt {
 fn bmp_set_field(var info &BmpInfo, k UInt) Void! {
 	if info.masks[k] == 0 { return ok(void) }
 
-	shift := mask_shift(info.masks[k])
+	shift := trailing_zeros(info.masks[k].to_int_wrapping())
 	peak := info.masks[k] >>> shift
 	if (peak & (peak + 1)) != 0 {
 		return error(unsupported("BMP non-contiguous bit field"))
@@ -297,19 +293,13 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 // Legacy 32-bit BI_RGB alpha is often unused zero; treat an all-zero channel as opaque.
 // An explicit alpha mask is always honored.
 fn bmp_opaque_legacy(info &BmpInfo, var pixels &List[UInt8], count UInt) Void {
-	if not info.alpha or info.bitfields or bmp_has_alpha(pixels, count) { return }
+	if (not info.alpha or info.bitfields or (0..count).any(i => pixels[i * 4 + 3] != 0)) {
+		return
+	}
 
 	for i in 0..count {
 		pixels[i * 4 + 3] = byte(255)
 	}
-}
-
-// Whether any of the `count` RGBA pixels has a nonzero alpha.
-fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
-	for i in 0..count {
-		if pixels[i * 4 + 3] != 0 { return true }
-	}
-	return false
 }
 
 // The 14-byte file header: signature, file size, and where the pixels start.

@@ -427,9 +427,16 @@ fn jpeg_headers(
 // quantization and Huffman tables.
 type JpegScan {
 	w JpegWriter
-	p_y, p_cb, p_cr Int
-	q_luma, q_chroma List[UInt]
-	dc_luma, ac_luma, dc_chroma, ac_chroma JpegCodes
+	quants List[List[UInt]]
+	pred List[Int] = [0, 0, 0]
+	dcs List[JpegCodes] = [
+		jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values),
+		jpeg_codes(jpeg_dc_chroma_counts, jpeg_dc_values)
+	]
+	acs List[JpegCodes] = [
+		jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
+		jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
+	]
 }
 
 // Ends the interval: pads to a byte, writes restart marker number `n`, and resets the
@@ -437,46 +444,31 @@ type JpegScan {
 fn var JpegScan.restart(n UInt) Void {
 	self.w.align()
 	self.w.out.extend([255, byte_up(208 + n % 8)])
-	self.p_y = 0
-	self.p_cb = 0
-	self.p_cr = 0
+	self.pred = [0, 0, 0]
 }
 
-fn var JpegScan.emit_chroma(plane &List[Int], stride, mx, my UInt, prev Int) Int {
-	levels := jpeg_forward(plane, stride, mx * 8, my * 8, self.q_chroma)
-	jpeg_emit(self.w, levels, prev, self.dc_chroma, self.ac_chroma)
-	return levels[0]
+fn var JpegScan.emit_block(plane &List[Int], stride, x0, y0, ch UInt) Void {
+	ti UInt := if ch == 0 { 0 } else { 1 }
+	levels := jpeg_forward(plane, stride, x0, y0, self.quants[ti])
+	jpeg_emit(self.w, levels, self.pred[ch], self.dcs[ti], self.acs[ti])
+	self.pred[ch] = levels[0]
 }
 
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.
 fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
 	blocks UInt := if planes.sub { 2 } else { 1 }
-
 	for by in 0..blocks {
 		for bx in 0..blocks {
-			levels := jpeg_forward(
+			self.emit_block(
 				planes.luma, planes.pw, mx * planes.unit_size + bx * 8,
-				my * planes.unit_size + by * 8, self.q_luma
+				my * planes.unit_size + by * 8, 0
 			)
-			jpeg_emit(self.w, levels, self.p_y, self.dc_luma, self.ac_luma)
-			self.p_y = levels[0]
 		}
 	}
-
 	if not planes.color { return }
 
-	self.p_cb = self.emit_chroma(planes.cb, planes.cw, mx, my, self.p_cb)
-	self.p_cr = self.emit_chroma(planes.cr, planes.cw, mx, my, self.p_cr)
-}
-
-fn jpeg_scan(out BytesBuilder, q_luma, q_chroma List[UInt]) JpegScan {
-	return JpegScan(
-		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0, q_luma: q_luma,
-		q_chroma: q_chroma, dc_luma: jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values),
-		ac_luma: jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
-		dc_chroma: jpeg_codes(jpeg_dc_chroma_counts, jpeg_dc_values),
-		ac_chroma: jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
-	)
+	self.emit_block(planes.cb, planes.cw, mx * 8, my * 8, 1)
+	self.emit_block(planes.cr, planes.cw, mx * 8, my * 8, 2)
 }
 
 // Encodes baseline JPEG of `pixels`, which hold `channels` 1 (gray) or 3 (RGB) bytes
@@ -495,7 +487,7 @@ export fn jpeg_encode(
 	var out = BytesBuilder()
 	jpeg_headers(out, planes, settings, q_luma, q_chroma)
 
-	var scan = jpeg_scan(out, q_luma, q_chroma)
+	var scan = JpegScan(w: JpegWriter(out, 0, 0), quants: [q_luma, q_chroma])
 	var mcu UInt = 0
 
 	for my in 0..planes.mcus_y {

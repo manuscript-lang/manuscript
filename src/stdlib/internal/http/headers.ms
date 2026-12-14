@@ -11,19 +11,6 @@ import (
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
-CANON_UPPER List[UInt8] := [
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 33, 0, 35, 36, 37, 38, 39, 0, 0, 42, 43, 0, 45, 46, 0, 48, 49, 50,
-	51, 52, 53, 54, 55, 56, 57, 0, 0, 0, 0, 0, 0, 0, 65, 66, 67, 68, 69, 70, 71, 72, 73,
-	74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 0, 0, 0, 94, 95,
-	96, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84,
-	85, 86, 87, 88, 89, 90, 0, 124, 0, 126, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0
-]
 export CANON_LOWER List[UInt8] := [
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 	0, 0, 0, 0, 0, 33, 0, 35, 36, 37, 38, 39, 0, 0, 42, 43, 0, 45, 46, 0, 48, 49, 50,
@@ -71,13 +58,10 @@ export fn header_eq_ci_range(hold a &Bytes, aoff, alen UInt, hold b &Bytes) Bool
 	if alen != b.length() or aoff + alen > a.length() { return false }
 
 	for i in 0..alen {
-		ai := a[aoff + i].to_int()
-		bi := b[i].to_int()
-		ca := CANON_LOWER[ai].to_int()
-		cb := CANON_LOWER[bi].to_int()
-		if (ca != cb or ca == 0) and ascii_lower(ai) != ascii_lower(bi) { return false }
+		if ascii_lower(a[aoff + i].to_int()) != ascii_lower(b[i].to_int()) {
+			return false
+		}
 	}
-
 	return true
 }
 
@@ -111,14 +95,7 @@ export fn header_append_canonical(
 	for i in off..(off + len) {
 		raw := src[i]
 		bi := raw.to_int()
-		mapped := if upper { CANON_UPPER[bi] } else { CANON_LOWER[bi] }
-
-		if mapped != 0 {
-			out.append(mapped)
-		} else {
-			out.append(to_u8(if upper { ascii_upper(bi) } else { ascii_lower(bi) }))
-		}
-
+		out.append(to_u8(if upper { ascii_upper(bi) } else { ascii_lower(bi) }))
 		upper = raw == b'-'
 	}
 }
@@ -207,7 +184,6 @@ export fn parse_status_code(line &Bytes, from UInt) Int? {
 	return value
 }
 
-URL_FULL := 0
 URL_SCHEME := 1
 export URL_HOST := 2
 export URL_PORT := 3

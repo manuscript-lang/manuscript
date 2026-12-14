@@ -7,7 +7,7 @@ import (
 	SC_ESCAPED_DASH_DASH, SC_ESCAPED_END_TAG_OPEN, SC_ESCAPED_LESS_THAN,
 	SC_ESCAPE_START, SC_ESCAPE_START_DASH, SC_LESS_THAN, T_COMMENT, T_DOCTYPE, T_TEXT,
 	is_space from "@std/internal/html/text.ms",
-	ascii_letter, byte_at from "@std/internal/text/ascii.ms",
+	ascii_letter, ascii_lower, byte_at from "@std/internal/text/ascii.ms",
 )
 
 export fn read_byte(var p &Parser) Int {
@@ -55,16 +55,22 @@ export fn set_raw_tag(var p &Parser, tag Int) Void {
 	p.raw_name = RAW_NAMES[idx].to_bytes()
 }
 
-// Matches lowercase `word` case-insensitively; on mismatch gives back the byte.
-fn match_tag_word(var p &Parser, word &Bytes) Bool {
+// Matches `word` (lowercase when `caseless`); on mismatch resets to `data_start` when
+// `decl` is true or gives back the last byte otherwise.
+fn match_word(var p &Parser, word &Bytes, caseless, decl Bool) Bool {
 	for i in 0..word.length() {
 		c := read_byte(p)
-		if p.eof { return false }
+
+		if p.eof {
+			if decl { p.data_end = p.raw_end }
+			return false
+		}
 
 		t := word.get(i).to_int()
 
-		if c != t and c != t - 32 {
-			p.raw_end -= 1
+		if (if caseless { ascii_lower(c) } else { c }) != t {
+			if decl { p.raw_end = p.data_start } else { p.raw_end -= 1 }
+
 			return false
 		}
 	}
@@ -74,7 +80,7 @@ fn match_tag_word(var p &Parser, word &Bytes) Bool {
 
 fn read_raw_end_tag(var p &Parser) Bool {
 	word := p.raw_name.clone()
-	if not match_tag_word(p, word) { return false }
+	if not match_word(p, word, true, false) { return false }
 
 	c := read_byte(p)
 	if p.eof { return false }
@@ -227,30 +233,8 @@ export fn read_markup_declaration(var p &Parser) Int {
 	return T_COMMENT
 }
 
-// Matches a markup declaration keyword (`DOCTYPE` or `[CDATA[`); on mismatch resets
-// `raw_end` to `data_start`.
-fn match_decl_word(var p &Parser, word &Bytes, caseless Bool) Bool {
-	for i in 0..word.length() {
-		c := read_byte(p)
-
-		if p.eof {
-			p.data_end = p.raw_end
-			return false
-		}
-
-		s := word.get(i).to_int()
-
-		if c != s and not (caseless and c == s + 32) {
-			p.raw_end = p.data_start
-			return false
-		}
-	}
-
-	return true
-}
-
 fn read_doctype(var p &Parser) Bool {
-	if not match_decl_word(p, "DOCTYPE".view_bytes(), true) { return false }
+	if not match_word(p, "doctype".view_bytes(), true, true) { return false }
 
 	skip_white_space(p)
 
@@ -265,7 +249,7 @@ fn read_doctype(var p &Parser) Bool {
 }
 
 fn read_cdata(var p &Parser) Bool {
-	if not match_decl_word(p, "[CDATA[".view_bytes(), false) { return false }
+	if not match_word(p, "[CDATA[".view_bytes(), false, true) { return false }
 
 	p.data_start = p.raw_end
 
@@ -445,7 +429,7 @@ fn sc_byte_double(var p &Parser, st, c Int) Int {
 fn sc_double_escape_start(var p &Parser) Int {
 	p.raw_end -= 1
 
-	matched := match_tag_word(p, "script".view_bytes())
+	matched := match_word(p, "script".view_bytes(), true, false)
 	if p.eof { return SC_STOP }
 	if not matched { return SC_ESCAPED }
 

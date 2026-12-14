@@ -80,28 +80,24 @@ fn read_tag(var p &Parser, save_attr Bool) Void {
 	}
 }
 
-fn read_tag_name(var p &Parser) Void {
-	p.data_start = p.raw_end - 1
-
+// Scans from the already-consumed first byte until whitespace, `>`, or (when
+// `stop_slash`) `/`; returns the end offset of the token.
+fn read_delimited(var p &Parser, stop_slash Bool) UInt {
 	while true {
 		c := read_byte(p)
+		if p.eof { return p.raw_end }
+		if is_space(c) { return p.raw_end - 1 }
 
-		if p.eof {
-			p.data_end = p.raw_end
-			return
-		}
-
-		if is_space(c) {
-			p.data_end = p.raw_end - 1
-			return
-		}
-
-		if c == 47 or c == 62 {
+		if c == 62 or (stop_slash and c == 47) {
 			p.raw_end -= 1
-			p.data_end = p.raw_end
-			return
+			return p.raw_end
 		}
 	}
+}
+
+fn read_tag_name(var p &Parser) Void {
+	p.data_start = p.raw_end - 1
+	p.data_end = read_delimited(p, true)
 }
 
 fn read_tag_attr_key(var p &Parser) Void {
@@ -160,31 +156,6 @@ fn read_quoted_attr_val(var p &Parser, quote UInt8) Void {
 	p.pv_e = p.raw_end - 1
 }
 
-// Reads an unquoted attribute value; its first byte is already consumed.
-fn read_unquoted_attr_val(var p &Parser) Void {
-	p.pv_s = p.raw_end - 1
-
-	while true {
-		d := read_byte(p)
-
-		if p.eof {
-			p.pv_e = p.raw_end
-			return
-		}
-
-		if is_space(d) {
-			p.pv_e = p.raw_end - 1
-			return
-		}
-
-		if d == 62 {
-			p.raw_end -= 1
-			p.pv_e = p.raw_end
-			return
-		}
-	}
-}
-
 fn read_tag_attr_val(var p &Parser) Void {
 	p.pv_s = p.raw_end
 	p.pv_e = p.raw_end
@@ -195,12 +166,11 @@ fn read_tag_attr_val(var p &Parser) Void {
 
 	if quote == 62 {
 		p.raw_end -= 1
-	} else if quote == 39 {
-		read_quoted_attr_val(p, 39)
-	} else if quote == 34 {
-		read_quoted_attr_val(p, 34)
+	} else if quote == 39 or quote == 34 {
+		read_quoted_attr_val(p, quote.to_uint8_wrapping())
 	} else {
-		read_unquoted_attr_val(p)
+		p.pv_s = p.raw_end - 1
+		p.pv_e = read_delimited(p, false)
 	}
 }
 

@@ -317,18 +317,6 @@ export fn body_allowed(status Int) Bool {
 	return status >= 200 and status != 204 and status != 304
 }
 
-// The method tokens by the runtime's code, which starts at 1; code 0 means none.
-METHOD_TOKENS List[String] := [
-	"", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"
-]
-
-export fn method_name_from_code(code Int) String {
-	at := code.to_uint64_wrapping()
-	if code < 0 or at >= METHOD_TOKENS.length() { return "" }
-
-	return METHOD_TOKENS[at].clone()
-}
-
 // Writes the bytes in `out` to the connection and returns the I/O status.
 export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) Int {
 	if rc == null { return MS_STATUS_OK }

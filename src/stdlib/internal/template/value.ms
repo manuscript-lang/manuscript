@@ -96,6 +96,25 @@ fn number_compare(a, b &ExactNumber) Int {
 	return if a.negative { -order } else { order }
 }
 
+// Compares two JSON number strings exactly without Float rounding; null if either is
+// not a valid JSON number.
+export fn compare_json_numbers(left, right &String) Int? {
+	integer := exact_integer(left)
+
+	if integer != null {
+		other_integer := exact_integer(right)
+		if other_integer != null { return sign_of(integer, other_integer) }
+	}
+
+	a := exact_number(left)
+	if a == null { return null }
+
+	b := exact_number(right)
+	if b == null { return null }
+
+	return number_compare(a, b)
+}
+
 // Most unequal coefficients differ immediately. For a shared prefix, use the
 // native string comparison instead of inspecting every byte in Manuscript.
 fn coefficient_compare(a, b &ExactNumber) Int {
@@ -197,20 +216,7 @@ fn compare_numbers(text &String, right &JsonValue) Int {
 	other := number_text(right)
 	if other == null { return 2 }
 
-	integer := exact_integer(text)
-
-	if integer != null {
-		other_integer := exact_integer(other)
-		if other_integer != null { return sign_of(integer, other_integer) }
-	}
-
-	a := exact_number(text)
-	if a == null { return 2 }
-
-	b := exact_number(other)
-	if b == null { return 2 }
-
-	return number_compare(a, b)
+	return compare_json_numbers(text, other) or 2
 }
 
 // -1, 0, 1 for numbers or strings of the same kind; 2 when the values cannot be ordered.

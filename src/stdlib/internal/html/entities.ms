@@ -170,42 +170,35 @@ fn numeric_rune(x Int) Int {
 	return x
 }
 
+fn is_hex_marker(data &Bytes, at UInt) Bool {
+	return at < data.length() and (data.get(at) == b'x' or data.get(at) == b'X')
+}
+
 // A numeric reference at `data[at]` (`&#`): appends its code point and returns the
 // bytes consumed, or 0 for a reference without digits (the `&` stays literal).
-fn numeric_reference(data &Bytes, at UInt, var out &BytesBuilder) UInt {
-	hex_at := at + 2
-	hex := (
-		hex_at < data.length()
-		and (data.get(hex_at) == b'x' or data.get(hex_at) == b'X')
-	)
-	var digits_start = hex_at
-	var radix UInt = 10
-
-	if hex {
-		digits_start += 1
-		radix = 16
-	}
-
-	run := scan_number(data, digits_start, radix)
+fn numeric_reference(
+	data &Bytes, at UInt, var out &BytesBuilder, literal_empty_hex Bool
+) UInt {
+	hex := is_hex_marker(data, at + 2)
+	digits_start := if hex { at + 3 } else { at + 2 }
+	run := scan_number(data, digits_start, if hex { 16 } else { 10 })
 	terminated := run.end < data.length() and data.get(run.end) == b';'
 
 	// The tokenizer decodes a digitless `&#x;` as U+FFFD; the string form keeps it
 	// literal.
-	if run.end == digits_start and not (hex and terminated) { return 0 }
+	if run.end == digits_start and (literal_empty_hex or not (hex and terminated)) {
+		return 0
+	}
 
 	append_scalar(out, numeric_rune(run.value))
-
-	var end = run.end
-	if terminated { end += 1 }
-	return end - at
+	return (if terminated { run.end + 1 } else { run.end }) - at
 }
 
 // The longest prefix of `name` without `;` that is an entity, for text outside
 // attributes: appends it and returns the bytes it consumed after the `&`, plus one, or
 // 0.
 fn legacy_prefix(data &Bytes, at, stop UInt, var out &BytesBuilder) UInt {
-	var j = stop - at - 1
-	if j > LONGEST_WITHOUT_SEMICOLON { j = LONGEST_WITHOUT_SEMICOLON }
+	var j = (stop - at - 1).min(LONGEST_WITHOUT_SEMICOLON)
 
 	while j >= 2 {
 		row := find_entity(data, at, at + j)
@@ -238,16 +231,6 @@ fn name_end(data &Bytes, from UInt) UInt {
 	return i
 }
 
-// A numeric reference at `data[at]`, or a literal `&` when it has no digits; returns
-// the bytes consumed.
-fn numeric_or_literal(data &Bytes, at UInt, var out &BytesBuilder) UInt {
-	used := numeric_reference(data, at, out)
-	if used != 0 { return used }
-
-	out.append(b'&')
-	return 1
-}
-
 // The entity named in `data[at + 1..end]`: appends it and returns the bytes consumed,
 // or 0 when the text is not one. In an attribute, a name without `;` before `=` stays
 // literal.
@@ -273,13 +256,21 @@ fn named_reference(
 
 // A reference at `data[at]` (`&`): appends its replacement, or the bytes unchanged, and
 // returns the bytes consumed.
-fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
+fn reference(
+	data &Bytes, at UInt, var out &BytesBuilder, attribute, literal_empty_hex Bool
+) UInt {
 	if at + 1 >= data.length() {
 		out.append(b'&')
 		return 1
 	}
 
-	if data.get(at + 1) == b'#' { return numeric_or_literal(data, at, out) }
+	if data.get(at + 1) == b'#' {
+		used := numeric_reference(data, at, out, literal_empty_hex)
+		if used != 0 { return used }
+
+		out.append(b'&')
+		return 1
+	}
 
 	end := name_end(data, at + 1)
 	used := named_reference(data, at, end, out, attribute)
@@ -289,20 +280,11 @@ fn reference(data &Bytes, at UInt, var out &BytesBuilder, attribute Bool) UInt {
 	return end - at
 }
 
-// True when `data[i..]` is `&#x;` or `&#X;`.
-fn is_empty_hex(data &Bytes, i UInt) Bool {
-	if data.length() - i < 4 or data.get(i + 1) != b'#' { return false }
-	if data.get(i + 3) != b';' { return false }
-
-	return data.get(i + 2) == b'x' or data.get(i + 2) == b'X'
-}
-
 // `text` with its character references decoded. `literal_empty_hex` keeps `&#x;` literal (the string form).
 export fn decode_references(text &String, attribute, literal_empty_hex Bool) String {
 	data := text.view_bytes()
 	size := data.length()
-	first := data.index_of_byte(b'&', 0)
-	if first == null { return text.clone() }
+	if data.index_of_byte(b'&', 0) == null { return text.clone() }
 
 	var out = BytesBuilder()
 	var i UInt = 0
@@ -313,12 +295,7 @@ export fn decode_references(text &String, attribute, literal_empty_hex Bool) Str
 		i = amp
 		if i == size { break }
 
-		if literal_empty_hex and is_empty_hex(data, i) {
-			out.append_bytes(data.view(i, i + 4))
-			i += 4
-		} else {
-			i += reference(data, i, out, attribute)
-		}
+		i += reference(data, i, out, attribute, literal_empty_hex)
 	}
 
 	return out.build().decode_utf8() or ""

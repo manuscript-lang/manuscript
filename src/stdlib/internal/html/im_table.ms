@@ -2,7 +2,7 @@ import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	* as ht_set from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
-	in_head_im from "@std/internal/html/im_head.ms",
+	in_head_im, pop_void from "@std/internal/html/im_head.ms",
 	NONE, Parser, imply, oe_contains, oe_pop,
 	top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
@@ -263,20 +263,26 @@ fn caption_end(var p &Parser) Bool? {
 	return null
 }
 
-// A token in a caption; null means the fallback rules run.
-fn caption_token(var p &Parser) Bool? {
-	ty := p.tok_ty
-	if ty == ht_const.T_START { return caption_start(p) }
-	if ty == ht_const.T_END { return caption_end(p) }
+// Runs `on_start` / `on_end` for tag tokens, falling back to `fallback` otherwise.
+fn dispatch_tags(
+	var p &Parser,
+	on_start,
+	on_end fn(var &Parser) Bool?,
+	fallback fn(var &Parser) Bool
+) Bool {
+	if p.tok_ty == ht_const.T_START {
+		r := on_start(p)
+		if r != null { return r }
+	} else if p.tok_ty == ht_const.T_END {
+		r := on_end(p)
+		if r != null { return r }
+	}
 
-	return null
+	return fallback(p)
 }
 
 export fn in_caption_im(var p &Parser) Bool {
-	r := caption_token(p)
-	if r != null { return r }
-
-	return in_body_im(p)
+	return dispatch_tags(p, caption_start, caption_end, in_body_im)
 }
 
 // A start tag in a column group.
@@ -287,8 +293,7 @@ fn column_group_start(var p &Parser) Bool? {
 	if a != ht_atom.A_COL { return null }
 
 	add_element(p)
-	void oe_pop(p)
-	p.has_self_closing = false
+	pop_void(p)
 	return true
 }
 
@@ -379,25 +384,13 @@ fn table_body_end(var p &Parser) Bool? {
 	return null
 }
 
-// A token in a table body; null means the fallback rules run.
-fn table_body_token(var p &Parser) Bool? {
-	ty := p.tok_ty
-	if ty == ht_const.T_START { return table_body_start(p) }
-	if ty == ht_const.T_END { return table_body_end(p) }
-
-	if ty == ht_const.T_COMMENT {
+export fn in_table_body_im(var p &Parser) Bool {
+	if p.tok_ty == ht_const.T_COMMENT {
 		add_comment(p)
 		return true
 	}
 
-	return null
-}
-
-export fn in_table_body_im(var p &Parser) Bool {
-	r := table_body_token(p)
-	if r != null { return r }
-
-	return in_table_im(p)
+	return dispatch_tags(p, table_body_start, table_body_end, in_table_im)
 }
 
 // A start tag in a row.
@@ -445,15 +438,7 @@ fn row_end(var p &Parser) Bool? {
 }
 
 export fn in_row_im(var p &Parser) Bool {
-	if p.tok_ty == ht_const.T_START {
-		r := row_start(p)
-		if r != null { return r }
-	} else if p.tok_ty == ht_const.T_END {
-		r := row_end(p)
-		if r != null { return r }
-	}
-
-	return in_table_im(p)
+	return dispatch_tags(p, row_start, row_end, in_table_im)
 }
 
 // Closes the cell matching `a1`/`a2` and returns to the row; returns whether a cell
@@ -493,13 +478,5 @@ fn cell_end(var p &Parser) Bool? {
 }
 
 export fn in_cell_im(var p &Parser) Bool {
-	if p.tok_ty == ht_const.T_START {
-		r := cell_start(p)
-		if r != null { return r }
-	} else if p.tok_ty == ht_const.T_END {
-		r := cell_end(p)
-		if r != null { return r }
-	}
-
-	return in_body_im(p)
+	return dispatch_tags(p, cell_start, cell_end, in_body_im)
 }

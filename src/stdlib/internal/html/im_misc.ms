@@ -1,7 +1,7 @@
 import (
 	* as ht_atom from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
-	in_head_im from "@std/internal/html/im_head.ms",
+	in_head_im, pop_void from "@std/internal/html/im_head.ms",
 	NONE, Parser, add_doctype, alloc, append_child, imply, oe_pop, oe_push, oe_remove,
 	oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
@@ -271,12 +271,6 @@ export fn in_select_im(var p &Parser) Bool {
 	return true
 }
 
-// Pops the open elements up to and including the nearest select.
-fn pop_to_select(var p &Parser) Void {
-	idx := oe_last_atom(p, ht_atom.A_SELECT)
-	if idx != NONE { oe_truncate(p, idx) }
-}
-
 // A table part inside a select closes it and runs again in the reset mode.
 fn select_table_part(var p &Parser) Bool {
 	if (
@@ -286,7 +280,8 @@ fn select_table_part(var p &Parser) Bool {
 		return true
 	}
 
-	pop_to_select(p)
+	idx := oe_last_atom(p, ht_atom.A_SELECT)
+	if idx != NONE { oe_truncate(p, idx) }
 	reset_insertion_mode(p)
 	return false
 }
@@ -319,11 +314,6 @@ fn template_start(var p &Parser) Bool {
 	return false
 }
 
-// End of input in a template: close it, if open, and reprocess in the reset mode.
-fn template_eof(var p &Parser) Bool {
-	return close_template(p, false)
-}
-
 export fn in_template_im(var p &Parser) Bool {
 	ty := p.tok_ty
 	if ty == ht_const.T_TEXT or ty == ht_const.T_COMMENT or ty == ht_const.T_DOCTYPE {
@@ -336,7 +326,7 @@ export fn in_template_im(var p &Parser) Bool {
 		return true
 	}
 
-	if ty == ht_const.T_ERROR { return template_eof(p) }
+	if ty == ht_const.T_ERROR { return close_template(p, false) }
 
 	return false
 }
@@ -372,8 +362,7 @@ fn frameset_start(var p &Parser) Bool {
 
 	if a == ht_atom.A_FRAME {
 		add_element(p)
-		void oe_pop(p)
-		p.has_self_closing = false
+		pop_void(p)
 	}
 
 	if a == ht_atom.A_NOFRAMES { return in_head_im(p) }

@@ -30,6 +30,17 @@ import (
 
 BODY_CHUNK UInt := 65536
 
+fn open_gzip_decoder(transfer &NativeCurlTransfer, max UInt?) ZlibDecoder! {
+	made := zlib_decoder_new(ZLIB_GZIP, max)
+
+	if made.is_error() {
+		curl_transfer_close(transfer)
+		return error(made.into_err())
+	}
+
+	return ok(made.get())
+}
+
 export type CurlBody {
 	transfer NativeCurlTransfer
 	head HttpResponseMetadata
@@ -48,23 +59,15 @@ fn CurlBody.metadata() HttpResponseMetadata {
 
 fn CurlBody.read_all() Bytes! {
 	if self.closed { return error(resource_closed()) }
-	if self.gzip { return self.read_all_decoded() }
 
-	return self.read_all_plain()
-}
-
-fn CurlBody.read_all_decoded() Bytes! {
-	made := zlib_decoder_new(ZLIB_GZIP, self.max_response_bytes)
-
-	if made.is_error() {
-		curl_transfer_close(self.transfer)
-		return error(made.into_err())
+	if self.gzip {
+		var dec = open_gzip_decoder(self.transfer, self.max_response_bytes)?
+		res := self.read_all_gzip(dec)
+		if res.is_error() { curl_transfer_close(self.transfer) }
+		return res
 	}
 
-	var dec = made.get()
-	res := self.read_all_gzip(dec)
-	if res.is_error() { curl_transfer_close(self.transfer) }
-	return res
+	return self.read_all_plain()
 }
 
 fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
@@ -127,15 +130,8 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 fn var CurlBodyReader.ensure_decoder() Void! {
 	if not self.body.gzip or self.decoder_init { return ok() }
 
-	made := zlib_decoder_new(ZLIB_GZIP, self.body.max_response_bytes)
-
-	if made.is_error() {
-		curl_transfer_close(self.body.transfer)
-		return error(made.into_err())
-	}
-
 	old := self.decoder
-	self.decoder = made.get()
+	self.decoder = open_gzip_decoder(self.body.transfer, self.body.max_response_bytes)?
 	self.decoder_init = true
 	void old.close()
 }
@@ -161,9 +157,21 @@ fn var CurlBodyReader.read_chunk() Bytes?! {
 			return self.plain_chunk(chunk)
 		}
 
-		decoded := self.decode_chunk(chunk)?
+		decoded := self.take_decoded(self.decoder.push(chunk))?
 		if decoded != null { return ok(decoded) }
 	}
+}
+
+fn var CurlBodyReader.take_decoded(res Bytes!) Bytes?! {
+	if res.is_error() {
+		curl_transfer_close(self.body.transfer)
+		return error(res.into_err())
+	}
+
+	data := res.get()
+	if data.is_empty() { return ok(null) }
+
+	return ok(stage_output_chunk(self, data))
 }
 
 // The end of the stream: the decoder's tail when it has one, else nothing.
@@ -171,33 +179,7 @@ fn var CurlBodyReader.finish_stream() Bytes?! {
 	self.eof = true
 	if not self.body.gzip { return ok(null) }
 
-	tail_res := self.decoder.end()
-
-	if tail_res.is_error() {
-		curl_transfer_close(self.body.transfer)
-		return error(tail_res.into_err())
-	}
-
-	tail := tail_res.get()
-	if tail.is_empty() { return ok(null) }
-
-	return ok(stage_output_chunk(self, tail))
-}
-
-// Decodes one gzip chunk: the first piece of its output, or null when it produced none
-// yet.
-fn var CurlBodyReader.decode_chunk(chunk Bytes) Bytes?! {
-	push_res := self.decoder.push(chunk)
-
-	if push_res.is_error() {
-		curl_transfer_close(self.body.transfer)
-		return error(push_res.into_err())
-	}
-
-	decoded := push_res.get()
-	if not decoded.is_empty() { return ok(stage_output_chunk(self, decoded)) }
-
-	return ok(null)
+	return self.take_decoded(self.decoder.end())
 }
 
 // Passes one plain chunk through, cut at the response limit.
