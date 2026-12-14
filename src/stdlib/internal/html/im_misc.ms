@@ -359,7 +359,12 @@ fn frameset_start(var p &Parser) Bool {
 	if a == ht_atom.A_HTML { return in_body_im(p) }
 
 	if a == ht_atom.A_FRAMESET { add_element(p) }
-	if a == ht_atom.A_FRAME { pop_void(p) }
+
+	if a == ht_atom.A_FRAME {
+		add_element(p)
+		pop_void(p)
+	}
+
 	if a == ht_atom.A_NOFRAMES { return in_head_im(p) }
 
 	return true
