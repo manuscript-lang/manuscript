@@ -682,7 +682,7 @@ void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuil
   cx->copy_probe = ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0;
   ms_string_release(&probe);
   MsString hl = ms_string_empty();
-  cx->hir_lower = ms_env_get("MS_HIR_LOWER", &hl) && ms_string_span(&hl).len != 0;
+  cx->hir_lower = !(ms_env_get("MS_HIR_LOWER", &hl) && ms_span_is_text(ms_string_span(&hl), "0"));
   ms_string_release(&hl);
   MsString hls = ms_string_empty();
   cx->hir_lower_stats = ms_env_get("MS_HIR_LOWER_STATS", &hls) && ms_string_span(&hls).len != 0;

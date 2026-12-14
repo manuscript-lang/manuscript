@@ -924,6 +924,33 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     }
     ms_free(ret_flow);
   }
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN || s.rvalue.kind != HRV_USE || s.dst >= hfn->places.len || s.rvalue.a.place >= hfn->places.len) continue;
+      const HirPlace dp = hfn->places.ptr[s.dst], sp = hfn->places.ptr[s.rvalue.a.place];
+      if (dp.proj_len != 0 || sp.proj_len != 0 || dp.root < hfn->nparams || sp.root < hfn->nparams) continue;
+      if ((hfn->locals.ptr[dp.root].flags & HIR_LF_VAR) == 0 || (hfn->locals.ptr[sp.root].flags & HIR_LF_TEMP) == 0) continue;
+      const MirTy dty = local_tys[dp.root];
+      if (dty == MIR_PTR || dty == MIR_VOID || (dty != MIR_NONE && mir_ty_data(cx->module, dty)->is_opt)) continue;
+      bool is_view_call = false;
+      for (size_t bj = 0; bj < hfn->blocks.len && !is_view_call; bj++) {
+        const HirTerm t = hfn->blocks.ptr[bj].term;
+        if (t.kind != HT_CALL || t.dst >= hfn->places.len || hfn->places.ptr[t.dst].root != sp.root) continue;
+        if (t.expr != NULL && ms_own_call_is_place(cx->program, facts, t.expr) && t.nargs > 0 &&
+            t.args[0].place < hfn->places.len && (hfn->locals.ptr[hfn->places.ptr[t.args[0].place].root].flags & HIR_LF_VAR) != 0) {
+          is_view_call = true;
+        }
+      }
+      if (is_view_call) {
+        local_tys[sp.root] = MIR_PTR;
+        local_tys[dp.root] = MIR_PTR;
+        needs_slot[sp.root] = 0;
+        needs_slot[dp.root] = 0;
+      }
+    }
+  }
 }
 
 bool hl_is_int_wrapper(const MirModule *m, MirTy ty) {

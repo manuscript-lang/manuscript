@@ -202,3 +202,58 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
     }
   }
 }
+
+HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, uint32_t proj_len, MsTy ty) {
+  for (size_t i = 0; i < fn->places.len; i++) {
+    const HirPlace p = fn->places.ptr[i];
+    if (p.root != root || p.proj_len != proj_len) continue;
+    bool eq = true;
+    for (uint32_t k = 0; k < proj_len && eq; k++) {
+      const HirProj e = fn->projs.ptr[p.proj_at + k];
+      eq = e.kind == projs[k].kind && e.idx == projs[k].idx;
+    }
+    if (eq) {
+      if (fn->places.ptr[i].ty == MS_TY_NONE && ty != MS_TY_NONE) fn->places.ptr[i].ty = ty;
+      return (HirPlaceId)i;
+    }
+  }
+  const uint32_t at = (uint32_t)fn->projs.len;
+  for (uint32_t k = 0; k < proj_len; k++) hir_proj_list_push(&fn->projs, projs[k]);
+  const HirPlaceId id = (HirPlaceId)fn->places.len;
+  hir_place_list_push(&fn->places, (HirPlace){.root = root, .proj_at = at, .proj_len = proj_len, .ty = ty});
+  return id;
+}
+
+bool hir_place_overlaps(const HirFunc *fn, HirPlaceId aid, HirPlaceId bid) {
+  if (aid == HIR_NO_PLACE || bid == HIR_NO_PLACE) return false;
+  const HirPlace a = fn->places.ptr[aid], b = fn->places.ptr[bid];
+  if (a.root != b.root) return false;
+  const uint32_t n = a.proj_len < b.proj_len ? a.proj_len : b.proj_len;
+  for (uint32_t i = 0; i < n; i++) {
+    const HirProj pa = fn->projs.ptr[a.proj_at + i], pb = fn->projs.ptr[b.proj_at + i];
+    if (pa.kind == HP_INDEX || pb.kind == HP_INDEX) continue;
+    if (pa.kind != pb.kind || pa.idx != pb.idx) return false;
+  }
+  return true;
+}
+
+bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId anc, HirPlaceId desc) {
+  if (anc == HIR_NO_PLACE || desc == HIR_NO_PLACE || anc == desc) return false;
+  const HirPlace a = fn->places.ptr[anc], d = fn->places.ptr[desc];
+  if (a.root != d.root || a.proj_len >= d.proj_len) return false;
+  for (uint32_t i = 0; i < a.proj_len; i++) {
+    const HirProj pa = fn->projs.ptr[a.proj_at + i], pd = fn->projs.ptr[d.proj_at + i];
+    if (pa.kind != pd.kind || pa.idx != pd.idx) return false;
+  }
+  return true;
+}
+
+bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyTable *t = &prog->types;
+  if (ms_ty_kind(t, ty) == MS_TY_PRIMITIVE) {
+    const MsBuiltin bi = ms_ty_builtin(t, ty);
+    return bi != MS_BUILTIN_String && bi != MS_BUILTIN_Bytes;
+  }
+  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
+}

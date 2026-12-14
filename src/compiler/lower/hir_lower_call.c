@@ -942,9 +942,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const MirTyData *rd = mir_ty_data(hl->cx->module, cf->ret);
     const bool ret_is_borrowed =
         cf->ret_borrowed ||
+        ms_own_declared_view_result(hl->cx->program, &call->callee) ||
         (cf->ret_view && rd != NULL &&
          (rd->kind == MK_IFACE || (rd->is_opt && mir_ty_data(hl->cx->module, rd->elem)->kind == MK_IFACE)));
-    const bool is_view = ret_is_borrowed && !recv_temp && !recv_moves;
+    const bool is_view = ret_is_borrowed && ((!recv_temp && !recv_moves) || !mir_needs_drop(hl->cx->module, cf->ret));
     if (ret_is_borrowed && recv_moves && t->args[0].place < hl->hfn->places.len &&
         hl->hfn->places.ptr[t->args[0].place].proj_len == 0 && hl->res_live != NULL &&
         hl->res_live[hl->hfn->places.ptr[t->args[0].place].root] != MIR_NONE) {

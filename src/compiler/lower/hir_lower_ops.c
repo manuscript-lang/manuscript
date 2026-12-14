@@ -388,7 +388,12 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
           !(sp.proj_len == 0 && hl->local_tys[sp.root] == MIR_PTR)) {
         const MirValue va = hl_var_arg_addr(hl, rv->a.place);
         if (va != MIR_NONE) {
-          out = va;
+          if (sd != NULL && sd->is_opt) {
+            const MirValue some_p = mir_b_emit1(hl->b, MOP_PtrAlt, va, mir_imm_altfield(mir_b_opt_alt(hl->b, sty), MIR_OPT_SOME, 0), MIR_PTR);
+            out = mir_b_select(hl->b, mir_b_opt_is_some(hl->b, mir_b_load(hl->b, va, sty)), some_p, mir_b_ptr_null(hl->b));
+          } else {
+            out = va;
+          }
           break;
         }
       }
@@ -401,7 +406,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
       res_view = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
     }
-    const bool want = !rv->flag && !res_view && !(dd != NULL && dd->kind == MK_FN && rv->a.mode != HIR_MOVE);
+    const bool iter_opt_move = !rv->flag && rv->a.mode == HIR_MOVE && rv->a.place < hl->hfn->places.len &&
+                               hl->hfn->places.ptr[rv->a.place].proj_len == 0 &&
+                               hl->hfn->places.ptr[rv->a.place].ty == MS_TY_NONE;
+    const bool want = !rv->flag && !res_view && !iter_opt_move && !(dd != NULL && dd->kind == MK_FN && rv->a.mode != HIR_MOVE);
     MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
@@ -417,7 +425,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         const MirValue tmp = mir_b_slot(hl->b, vd->elem);
         mir_b_store(hl->b, tmp, val);
         val = mir_b_emit1(hl->b, MOP_Conv, tmp, mir_imm_none(), dst_ty);
-      } else if (want && mir_needs_drop(hl->cx->module, vd->elem)) {
+      } else if (want && rv->a.mode != HIR_MOVE && mir_needs_drop(hl->cx->module, vd->elem)) {
         val = mir_b_clone(hl->b, val, vd->elem);
       }
     }
@@ -588,6 +596,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         break;
       }
       if (lty == MIR_VOID) { out = mir_b_bconst(hl->b, rv->op == MS_B_EQ); break; }
+      if (r_null && lty == MIR_PTR) { out = mir_b_icmp(hl->b, rv->op == MS_B_EQ ? MCC_EQ : MCC_NE, lhs, mir_b_ptr_null(hl->b)); break; }
+      if (l_null && rty == MIR_PTR) { out = mir_b_icmp(hl->b, rv->op == MS_B_EQ ? MCC_EQ : MCC_NE, rhs, mir_b_ptr_null(hl->b)); break; }
       if (lty == MIR_PTR) { out = mir_b_emit2(hl->b, MOP_ICmp, lhs, rhs, mir_imm_cc(rv->op == MS_B_EQ ? MCC_EQ : MCC_NE), MIR_BOOL); break; }
       if (hl_is_plain_enum(hl->cx->module, lty)) {
         out = mir_b_icmp(hl->b, rv->op == MS_B_EQ ? MCC_EQ : MCC_NE, mir_b_alt_tag(hl->b, lhs), mir_b_alt_tag(hl->b, rhs));

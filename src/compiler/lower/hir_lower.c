@@ -67,7 +67,6 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
                                 const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty) {
   if (hfn == NULL || hfn->blocks.len == 0) return "no_hir";
   if (inst != NULL && hfn->is_lambda) return "lambda";
-  if (hfn->is_test) return "test";
   const bool is_place = inst != NULL && inst->target.place;
   if (is_place && stub->ret != MIR_PTR) return "place_target";
   const uint32_t want_nparams = inst == NULL ? hfn->nparams + 1u : hfn->nparams;
@@ -821,9 +820,11 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
           MirTy aty = MIR_VOID;
           MirValue addr = hl_place_addr(&hl, src_pid, &aty);
           const MirTyData *ad = aty != MIR_NONE ? mir_ty_data(cx->module, aty) : NULL;
-          if (ad != NULL && ad->is_opt && lower_target_place(cx, &inst->target) == MS_PLACE_NULLABLE) {
+          if (ad != NULL && ad->is_opt) {
             const MirValue some_p = mir_b_emit1(&b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(&b, aty), MIR_OPT_SOME, 0), MIR_PTR);
-            addr = mir_b_select(&b, mir_b_opt_is_some(&b, mir_b_load(&b, addr, aty)), some_p, mir_b_ptr_null(&b));
+            const MsPlaceResult pr = lower_target_place(cx, &inst->target);
+            addr = pr == MS_PLACE_NULLABLE ? mir_b_select(&b, mir_b_opt_is_some(&b, mir_b_load(&b, addr, aty)), some_p, mir_b_ptr_null(&b))
+                                           : some_p;
           }
           mir_b_ret(&b, addr);
         }
