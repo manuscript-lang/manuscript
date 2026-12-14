@@ -1,7 +1,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ascii_lower, ascii_lower_text from "@std/internal/text/ascii.ms",
+	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
 // Token types.
@@ -27,16 +27,10 @@ export NS_SVG := 2
 // Raw-text and RCDATA elements the tokenizer reads as text up to the matching end tag
 // (`plaintext` has no end tag and runs to the end of the input).
 export RAW_NONE := 0
-RAW_IFRAME := 1
-RAW_NOEMBED := 2
-RAW_NOFRAMES := 3
-RAW_NOSCRIPT := 4
 export RAW_PLAINTEXT := 5
 export RAW_SCRIPT := 6
-RAW_STYLE := 7
 export RAW_TEXTAREA := 8
 export RAW_TITLE := 9
-RAW_XMP := 10
 // Scopes for element searches.
 export SCOPE_DEFAULT := 0
 export SCOPE_LIST_ITEM := 1
@@ -179,16 +173,6 @@ export fn body_end_class(atom Int) Int {
 
 export fn is_space(c Int) Bool {
 	return c == 32 or c == 10 or c == 13 or c == 9 or c == 12
-}
-
-// Whether the bytes of `data` at `at` equal the lower-case `name`, ignoring ASCII case.
-export fn bytes_equal_fold(data &Bytes, at UInt, name &Bytes) Bool {
-	for i in 0..name.length() {
-		if ascii_lower(data.get(at + i).to_int()) != name.get(i).to_int() {
-			return false
-		}
-	}
-	return true
 }
 
 // Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
