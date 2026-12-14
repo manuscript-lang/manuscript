@@ -25,10 +25,10 @@ export type Slot {
 
 // A node's anchor and tag, read ahead of its content, with the text that follows them.
 export type NodeProps {
-	remainder, anchor String
-	as_string, tagged Bool
 	lead, origin Int
 	line UInt
+	remainder, anchor String = ""
+	as_string, tagged Bool = false
 }
 
 // The chomping indicator (`+`, `-` or empty) and explicit indentation digit of a block
@@ -418,8 +418,7 @@ export fn node_props(context &Context, text &String, column Int) NodeProps! {
 	origin := source_column(context, context.index - 1, column)
 	var remainder = blank_trim_start(text)
 	var props = NodeProps(
-		remainder: "", anchor: "", as_string: false, tagged: false,
-		lead: remainder.scalar_at(0, default: 0), line: line, origin: origin
+		lead: remainder.scalar_at(0, default: 0), origin: origin, line: line
 	)
 
 	while props.lead == 38 or props.lead == 33 {

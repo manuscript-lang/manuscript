@@ -36,7 +36,10 @@ fn is_authority_byte(b Int) Bool {
 }
 
 fn valid_authority(value &Bytes) Bool {
-	return value.values().all(b => is_authority_byte(b.to_int()))
+	for i in 0..value.length() {
+		if not is_authority_byte(value.get(i).to_int()) { return false }
+	}
+	return true
 }
 
 fn is_base64_byte(b Int) Bool {
@@ -48,7 +51,12 @@ fn valid_challenge_key(text &Bytes) Bool {
 	if text.length() != 24 or text.get(22) != b'=' or text.get(23) != b'=' {
 		return false
 	}
-	return text.view(0, 22).values().all(b => is_base64_byte(b.to_int()))
+
+	body_len UInt := 22
+	for i in 0..body_len {
+		if not is_base64_byte(text.get(i).to_int()) { return false }
+	}
+	return true
 }
 
 fn next_token_end(s &Bytes, start UInt) UInt {
@@ -272,11 +280,9 @@ WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
 
 fn ws_accept_key(challenge &Bytes) String {
-	var joined = BytesBuilder()
-	joined.append_bytes(challenge)
-	joined.append_bytes(WS_GUID.view_bytes())
-
-	digest := ms_crypto_digest(HASH_SHA1, joined.build()).get_or(Bytes([]))
+	digest := ms_crypto_digest(HASH_SHA1, challenge.concat(WS_GUID.view_bytes())).get_or(
+		Bytes([])
+	)
 	return base64_encode(digest, url_safe: false, padded: true)
 }
 

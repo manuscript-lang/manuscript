@@ -115,7 +115,10 @@ export fn padding(size UInt) UInt {
 }
 
 export fn is_zero_block(data &Bytes, start UInt) Bool {
-	return data.view(start, start + BLOCK).values().all(b => b == 0)
+	for i in start..(start + BLOCK) {
+		if data.get(i) != 0 { return false }
+	}
+	return true
 }
 
 fn parse_c_string(data &Bytes, start, width UInt) Bytes {
@@ -131,7 +134,12 @@ fn spans_ascii_eq(data &Bytes, start UInt, expected &Bytes) Bool {
 }
 
 export fn is_ascii(s &Bytes) Bool {
-	return s.values().all(b => b > 0 and b < 128)
+	for i in 0..s.length() {
+		b := s.get(i)
+		if b == 0 or b >= 128 { return false }
+	}
+
+	return true
 }
 
 fn is_pad_byte(c Int) Bool {

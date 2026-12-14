@@ -326,7 +326,7 @@ fn line_column(raw &Bytes, at UInt) String {
 // `stop_at` clamped to the input, moved back to the start of the character it is inside.
 fn char_start(raw &Bytes, stop_at UInt) UInt {
 	n := raw.length()
-	var at = if stop_at < n { stop_at } else { n }
+	var at = stop_at.min(n)
 	while at > 0 and at < n and is_continuation(raw, at) {
 		at -= 1
 	}
@@ -358,10 +358,7 @@ export fn scan_into_doc(
 	err Ptr[Void]?
 ) Int {
 	raw := text.view_bytes()
-	var sc = Scanner(
-		n: raw.length(), pos: 0, count: 0, max_depth: max_depth, max_values: max_values,
-		limit_hit: false, duplicate: false, open: []
-	)
+	var sc = Scanner(n: raw.length(), max_depth: max_depth, max_values: max_values)
 	var st = scan_doc(text, raw, sc, d)
 
 	if st == MS_STATUS_OK {

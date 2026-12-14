@@ -9,9 +9,10 @@ import (
 // Byte-level JSON lexing: whitespace, strings with escapes, and numbers.
 
 export type Scanner {
-	n, pos, count, max_depth, max_values UInt
-	limit_hit, duplicate Bool
-	open List[Int]
+	n, max_depth, max_values UInt
+	pos, count UInt = 0
+	limit_hit, duplicate Bool = false
+	open List[Int] = []
 }
 
 type UPair {

@@ -52,8 +52,8 @@ type Fields {
 }
 
 type AltPick {
-	pay UInt
-	has_pay Bool
+	pay UInt = 0
+	has_pay Bool = false
 	idx UInt?
 }
 
@@ -542,12 +542,10 @@ fn pick_variant(var dc &Dec, sp &Shape, id UInt) AltPick {
 
 	if nd.kind == jshape.KIND_STRING {
 		idx := find_member(dc.table, sp.first, sp.count, nd.text, dc.mem)
-		return AltPick(idx: idx, pay: 0, has_pay: false)
+		return AltPick(idx: idx)
 	}
 
-	if nd.kind != jshape.KIND_OBJECT or nd.count != 1 {
-		return AltPick(idx: null, pay: 0, has_pay: false)
-	}
+	if nd.kind != jshape.KIND_OBJECT or nd.count != 1 { return AltPick() }
 
 	idx := find_member(dc.table, sp.first, sp.count, doc_key(dc.doc, id, 0), dc.mem)
 	return AltPick(idx: idx, pay: doc_child(dc.doc, id, 0), has_pay: true)

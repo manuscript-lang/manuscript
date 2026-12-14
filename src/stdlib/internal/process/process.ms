@@ -49,30 +49,30 @@ export fn msstd_process_change_directory(path &String) Void! {
 	return ms_host_chdir(path)
 }
 
+fn valid_env_name(name &String) Bool {
+	return not name.is_empty() and not name.contains_any("=\u{0}")
+}
+
 export fn msstd_process_environment_is_set(name &String) Bool {
-	if name.contains("=") or name.contains("\u{0}") { return false }
+	if name.contains_any("=\u{0}") { return false }
 	return ms_host_env_is_set(name)
 }
 
 export fn msstd_process_set_env(name, value &String) Void! {
-	if name.is_empty() or name.contains("\u{0}") or name.contains("=") {
+	if not valid_env_name(name) or value.contains("\u{0}") {
 		return error(invalid_input())
 	}
-	if value.contains("\u{0}") { return error(invalid_input()) }
-
 	return ms_host_set_env(name, value)
 }
 
 export fn msstd_process_unset_env(name &String) Void! {
-	if name.is_empty() or name.contains("\u{0}") or name.contains("=") {
-		return error(invalid_input())
-	}
+	if not valid_env_name(name) { return error(invalid_input()) }
 	return ms_host_unset_env(name)
 }
 
 // The value of variable `name`, or null when it is unset or not valid UTF-8.
 export fn msstd_process_env(name &String) String? {
-	if name.is_empty() or name.contains("=") or name.contains("\u{0}") { return null }
+	if not valid_env_name(name) { return null }
 	if raw := ms_os_env_bytes(name) { return raw.decode_utf8() }
 
 	return null

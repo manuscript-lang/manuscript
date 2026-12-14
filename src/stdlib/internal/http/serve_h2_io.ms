@@ -316,7 +316,7 @@ fn send_h2_window(
 	}
 
 	rem := data.length() - sent
-	chunk := if win < rem { win } else { rem }
+	chunk := win.min(rem)
 	if not ms_h2_write_data(o.ng, o.sid, data.view(sent, sent + chunk)) {
 		return error(Error("stream write failed", kind: "EIO"))
 	}

@@ -387,29 +387,29 @@ fn time_valid(text &String) Bool {
 
 fn zone_valid(zone &String) Bool {
 	if zone.length() != 5 or zone.view(2, 3) != ":" { return false }
-	if not date_number(zone.slice(0, 2), 0, 23) { return false }
+	if not date_number(zone.view(0, 2), 0, 23) { return false }
 
-	return date_number(zone.slice(3, 5), 0, 59)
+	return date_number(zone.view(3, 5), 0, 59)
 }
 
 // A time of day with an optional `Z` or numeric offset.
 fn zoned_time_valid(rest &String) Bool {
 	if rest.ends_with("Z") or rest.ends_with("z") {
-		return time_valid(rest.slice(0, rest.length() - 1))
+		return time_valid(rest.view(0, rest.length() - 1))
 	}
-	if not rest.contains("+") and not rest.contains("-") { return time_valid(rest) }
 
-	index := rest.index_of("+") or rest.index_of("-") or 0
-	if not zone_valid(rest.slice(index + 1, rest.length())) { return false }
+	index := rest.index_of("+") or rest.index_of("-")
+	if index == null { return time_valid(rest) }
+	if not zone_valid(rest.view(index + 1, rest.length())) { return false }
 
-	return time_valid(rest.slice(0, index))
+	return time_valid(rest.view(0, index))
 }
 
 export fn datetime_valid(text &String) Bool {
 	if date_valid(text) or time_valid(text) { return true }
 	if (
 		text.length() < 19 or text.scalar_length() != text.length()
-		or not date_valid((text.slice(0, 10)))
+		or not date_valid(text.view(0, 10))
 	) {
 		return false
 	}
@@ -417,7 +417,7 @@ export fn datetime_valid(text &String) Bool {
 	separator := text.view(10, 11)
 	if separator != "T" and separator != "t" and separator != " " { return false }
 
-	return zoned_time_valid(text.slice(11, text.length()))
+	return zoned_time_valid(text.view(11, text.length()))
 }
 
 // The radix a `0x`, `0o` or `0b` prefix selects; 10 without one.

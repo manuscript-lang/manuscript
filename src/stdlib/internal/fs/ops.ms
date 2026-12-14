@@ -457,13 +457,15 @@ export fn fs_temporary_directory(pattern &String) String! {
 	root := fs_temporary_root()
 	if root.is_empty() { return error(Error("service unavailable", kind: "EAGAIN")) }
 
-	var prefix = pattern.clone()
+	var prefix = ""
 	var suffix = ""
-	star := pattern.last_index_of("*")
+	parts := pattern.rsplit_once("*")
 
-	if star != null {
-		prefix = pattern.slice(0, star)
-		suffix = pattern.slice(star + 1, pattern.length())
+	if parts != null {
+		prefix = parts.before.clone()
+		suffix = parts.after
+	} else {
+		prefix = pattern.clone()
 	}
 
 	sep := if root.ends_with("/") or root.ends_with("\\") { "" } else { "/" }
