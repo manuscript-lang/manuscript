@@ -615,5 +615,17 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 18: constant binary int expression folding and narrowed optional function callees. */
+  run_hir_lower_case(
+      "BASE_VAL := -50 - 1\n"
+      "fn apply_opt(f &(fn(Int) Int)?, x Int) Int {\n"
+      "  if f == null { return x }\n"
+      "  return f(x)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  return apply_opt(x => x + 10, BASE_VAL)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
