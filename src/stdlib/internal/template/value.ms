@@ -271,45 +271,36 @@ fn text_value(text &String) JsonValue {
 
 // The template filters, applied to a value and its already evaluated arguments.
 
-fn invalid(name, reason &String) Error {
-	return invalid_filter_error(name: name, reason: reason)
-}
-
 fn arg_text(name &String, args &List[JsonValue], at UInt) String! {
-	if at >= args.length() { return error(invalid(name, "missing argument")) }
+	if at >= args.length() {
+		return error(invalid_filter_error(name: name, reason: "missing argument"))
+	}
 	return ok(to_text(args[at]))
 }
 
 // The text-to-text filters, or null when `name` is not one.
 fn text_filter(name, text &String) String? {
-	if name == "upper" { return text.upper() }
-	if name == "lower" { return text.lower() }
-	if name == "trim" { return text.trim().clone() }
-	if name == "title" { return text.title() }
-	if name == "escape" { return escape(text) }
-
-	return null
+	return match name.view(0, name.length()) {
+		"upper" => text.upper()
+		"lower" => text.lower()
+		"trim" => text.trim().clone()
+		"title" => text.title()
+		"escape" => escape(text)
+		_ => null
+	}
 }
 
 // The filters that read the value's shape rather than its text, or null.
 fn shape_filter(name &String, input &JsonValue) JsonValue? {
-	if name == "json" { return text_value(stringify(value: input).get_or("")) }
-	if name == "length" { return JsonValue.NumberValue(f"{length_of(input)}") }
-	if name == "reverse" { return reverse_value(input) }
-	if name == "first" or name == "last" { return end_of(input, name == "first") }
-	if name == "keys" { return keys_of(input) }
-
-	return null
-}
-
-fn filter_join(name &String, input &JsonValue, args &List[JsonValue]) JsonValue! {
-	sep := arg_text(name, args, 0)?
-	return ok(text_value(join_values(input, sep)))
-}
-
-fn filter_contains(name &String, input &JsonValue, args &List[JsonValue]) JsonValue! {
-	if args.is_empty() { return error(invalid(name, "missing argument")) }
-	return ok(JsonValue.BoolValue(contains_value(input, args[0])))
+	return match name.view(0, name.length()) {
+		"json" => text_value(stringify(value: input).get_or(""))
+		"length" => JsonValue.NumberValue(f"{length_of(input)}")
+		"reverse" => reverse_value(input)
+		"first" => end_of(input, true)
+		"last" => end_of(input, false)
+		"keys" => keys_of(input)
+		_ => null
+	}
 }
 
 fn filter_replace(name, text &String, args &List[JsonValue]) JsonValue! {
@@ -330,7 +321,7 @@ fn filter_truncate(name, text &String, args &List[JsonValue]) JsonValue! {
 	count := arg_text(name, args, 0)?
 	limit := count.parse_int()
 	if (limit == null) or (limit) < 0 {
-		return error(invalid(name, "needs a count"))
+		return error(invalid_filter_error(name: name, reason: "needs a count"))
 	}
 
 	return ok(text_value(truncated(text, limit.to_uint64() or 0)))
@@ -345,13 +336,19 @@ export fn apply_filter(
 
 	shaped := shape_filter(name, input)
 	if shaped != null { return ok(shaped) }
-	if name == "join" { return filter_join(name, input, args) }
-	if name == "contains" { return filter_contains(name, input, args) }
-	if name == "replace" { return filter_replace(name, text, args) }
-	if name == "truncate" { return filter_truncate(name, text, args) }
 
-	// `raw` and any other registered name pass through; unknown names fail at compile time.
-	return ok(input)
+	return match name.view(0, name.length()) {
+		"join" => ok(text_value(join_values(input, arg_text(name, args, 0)?)))
+		"contains" => if args.is_empty() {
+			error(invalid_filter_error(name: name, reason: "missing argument"))
+		} else {
+			ok(JsonValue.BoolValue(contains_value(input, args[0])))
+		}
+		"replace" => filter_replace(name, text, args)
+		"truncate" => filter_truncate(name, text, args)
+		// `raw` and any other registered name pass through; unknown names fail at compile time.
+		_ => ok(input)
+	}
 }
 
 // Keeps at most `limit` bytes of `text` and adds `...` when it cut anything. The cut

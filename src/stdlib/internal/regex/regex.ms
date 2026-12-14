@@ -156,26 +156,8 @@ export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 export fn re_find_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[String]! {
-	limit := max_matches or I64_MAX
-	raw := text.view_bytes()
-
-	if limit == 0 {
-		zero_budget(re, raw)?
-		return ok([])
-	}
-
-	data := ms_regex_scratch(re)
-	var out List[String] = []
-	var sc = Scan()
-
-	while true {
-		if not sc.step(re, data, raw)? { break }
-		if out.length() == limit { return error(limit_exceeded()) }
-
-		out.append(text.slice(sc.s, sc.e))
-	}
-
-	return ok(out)
+	spans := re_find_all_spans(re, text, max_matches)?
+	return ok(spans.map(span => text.slice(span.start, span.end)))
 }
 
 export fn re_find_all_spans(
@@ -233,73 +215,46 @@ fn zeros(count UInt) List[UInt] {
 	return one.repeated(count)
 }
 
-// The text of groups `first..pair_count` in `slots`; a group that did not take part
-// is "".
-fn group_texts(text &String, slots &List[UInt], first, pair_count UInt) List[String] {
-	var out = List[String](reserve: pair_count - first)
+fn first_match_slots(re Ptr[RegexOwner]?, raw &Bytes) List[UInt]? {
+	data := ms_regex_scratch(re)
+	var sc = Scan()
+	if sc.advance(re, data, raw) != 1 { return null }
 
-	for g in first..pair_count {
-		gs := slots[g * 2]
-		ge := slots[g * 2 + 1]
-		out.append(if gs == NO_POS { "" } else { text.slice(gs, ge) })
-	}
+	var slots = zeros(ms_regex_slots(re) * 2)
+	ms_regex_copy_slots(data.data, slots)
+	return slots
+}
 
-	return out
+fn span_text(text &String, s &RegexSpan?) String {
+	if s == null { return "" }
+	return text.slice(s.start, s.end)
+}
+
+fn spans_to_strings(text &String, spans &List[RegexSpan?]) List[String] {
+	return spans.map(s => span_text(text, s))
 }
 
 export fn re_captures(re Ptr[RegexOwner]?, text &String) List[String] {
-	raw := text.view_bytes()
-	data := ms_regex_scratch(re)
-	var sc = Scan()
-	if sc.advance(re, data, raw) != 1 { return [] }
+	slots := first_match_slots(re, text.view_bytes())
+	if slots == null { return [] }
 
-	pair_count := ms_regex_slots(re)
-	var slots = zeros(pair_count * 2)
-	ms_regex_copy_slots(data.data, slots)
-	return group_texts(text, slots, 0, pair_count)
+	return spans_to_strings(text, span_slots(slots, slots.length() / 2))
 }
 
 export fn re_captures_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[List[String]]! {
-	limit := max_matches or I64_MAX
-	raw := text.view_bytes()
-
-	if limit == 0 {
-		zero_budget(re, raw)?
-		return ok([])
-	}
-
-	data := ms_regex_scratch(re)
-	pair_count := ms_regex_slots(re)
-	var slots = zeros(pair_count * 2)
-	var out List[List[String]] = []
-	var sc = Scan()
-
-	while true {
-		if not sc.step(re, data, raw)? { break }
-		if out.length() == limit { return error(limit_exceeded()) }
-
-		ms_regex_copy_slots(data.data, slots)
-		out.append(group_texts(text, slots, 0, pair_count))
-	}
-
-	return ok(out)
+	all := re_capture_all_spans(re, text, max_matches, null)?
+	return ok(all.map(spans => spans_to_strings(text, spans)))
 }
 
 export fn re_named_captures(re Ptr[RegexOwner]?, text &String) Map[String, String] {
-	raw := text.view_bytes()
-	data := ms_regex_scratch(re)
-	var sc = Scan()
-	if sc.advance(re, data, raw) != 1 { return Map[String, String]() }
-
-	pair_count := ms_regex_slots(re)
-	var slots = zeros(pair_count * 2)
-	ms_regex_copy_slots(data.data, slots)
+	slots := first_match_slots(re, text.view_bytes())
+	if slots == null { return Map[String, String]() }
 
 	var out = Map[String, String]()
 
-	for g in 1..pair_count {
+	for g in 1..(slots.length() / 2) {
 		gs := slots[g * 2]
 		ge := slots[g * 2 + 1]
 		if gs == NO_POS { continue }

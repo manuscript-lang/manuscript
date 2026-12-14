@@ -13,8 +13,8 @@ import (
 	quote_text from "@std/data/quote.ms",
 
 	within from "@std/internal/runtime/errors.ms",
-	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
-	Context, count, invalid from "@std/internal/yaml/base.ms",
+	ascii_alnum, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
+	Context, count, exceeded, invalid from "@std/internal/yaml/base.ms",
 	block from "@std/internal/yaml/flow.ms",
 	close_document, has_body, next_starts, open_document,
 	open_text from "@std/internal/yaml/heads.ms",
@@ -115,14 +115,8 @@ fn document(var p &Parser, options &YamlOptions) YamlValue?! {
 	return ok(result)
 }
 
-fn yaml_limit_exceeded() Error {
-	return Error("YAML limit exceeded", kind: "EOVERFLOW")
-}
-
 fn open_stream(text &String, options &YamlOptions) Context! {
-	if not within(text.length(), options.max_bytes) {
-		return error(yaml_limit_exceeded())
-	}
+	if not within(text.length(), options.max_bytes) { return error(exceeded()) }
 	return open_text(text, options.max_depth, options.max_values)
 }
 
@@ -165,60 +159,29 @@ export fn parse_all(
 	return ok(documents)
 }
 
-fn is_word(code Int) Bool {
-	return ascii_letter(code) or code == 95
-}
-
-// Whether every scalar of `key` is a letter, digit, `_` or `-`, and the first is a
-// letter or `_`.
-fn bare_chars(key &String) Bool {
-	for at in 0..key.length() {
-		code := key.scalar_at(at, default: 0)
-		if not (is_word(code) or ascii_digit(code) or code == 45) { return false }
-		if at == 0 and (ascii_digit(code) or code == 45) { return false }
-	}
-
-	return true
-}
-
-// Whether a lowercase word reads back as null or a boolean in some YAML schema.
-fn reserved_word(lower &String) Bool {
-	return (
-		lower == "null" or lower == "true" or lower == "false" or lower == "yes"
-		or lower == "no" or lower == "on" or lower == "off" or lower == "y"
-		or lower == "n"
-	)
-}
+RESERVED_WORDS List[String] := [
+	"null", "true", "false", "yes", "no", "on", "off", "y", "n"
+]
 
 // Whether `key` can be written without quotes: it reads back as the same string.
 fn is_plain_key(key &String) Bool {
-	if key.is_empty() or not bare_chars(key) { return false }
-	return key.length() > 5 or not reserved_word(key.lower())
+	first := key.scalar_at(0, default: 0)
+	if not (ascii_letter(first) or first == 95) { return false }
+	if not key.scalar_values().all(c => ascii_alnum(c) or c == 95 or c == 45) {
+		return false
+	}
+
+	return key.length() > 5 or not RESERVED_WORDS.contains(key.lower())
 }
 
 // Whether `text` is a plain decimal integer, which resolves to itself with no parse. A
 // lone sign is not.
 fn plain_integer(text &String) Bool {
-	count := text.length()
-	if count == 0 { return false }
-
-	for at in 0..count {
-		code := text.scalar_at(at, default: 0)
-		if not (ascii_digit(code) or (at == 0 and (code == 45 or code == 43))) {
-			return false
-		}
-	}
-
-	return count > 1 or ascii_digit(text.scalar_at(0, default: 0))
-}
-
-fn emit_key(var out &String, key &String) Void {
-	if is_plain_key(key) {
-		out += key
-		return
-	}
-
-	out += quote_text(key, escape_c1: true)
+	start UInt := if text.starts_with("-") or text.starts_with("+") { 1 } else { 0 }
+	return (
+		start < text.length()
+		and text.view(start, text.length()).scalar_values().all(c => ascii_digit(c))
+	)
 }
 
 // A number keeps its original token, so it must resolve back to a number.
@@ -229,15 +192,6 @@ fn valid_number(text &String) Bool {
 	if parsed := parse(text) { return parsed == YamlValue.NumberValue(text.clone()) }
 
 	return false
-}
-
-// "[]" or "{}" for an empty collection, and no text for anything else.
-fn empty_collection(value &YamlValue) String {
-	return match value {
-		ArrayValue(values) => if values.is_empty() { "[]" } else { "" }
-		ObjectValue(values) => if values.is_empty() { "{}" } else { "" }
-		_ => ""
-	}
 }
 
 fn emit_scalar(var out &String, value &YamlValue) Void! {
@@ -252,7 +206,8 @@ fn emit_scalar(var out &String, value &YamlValue) Void! {
 
 			out += text
 		}
-		_ => out += empty_collection(value)
+		ArrayValue(_) => out += "[]"
+		ObjectValue(_) => out += "{}"
 	}
 }
 
@@ -293,7 +248,11 @@ fn emit_object(var out &String, values &Map[String, YamlValue], indent &String) 
 
 	for entry in values {
 		out += indent
-		emit_key(out, entry.key)
+		out += if is_plain_key(entry.key) {
+			entry.key.clone()
+		} else {
+			quote_text(entry.key, escape_c1: true)
+		}
 		emit_entry(out, ":", entry.value, child_indent)?
 	}
 }
@@ -318,7 +277,7 @@ export fn stringify(value &YamlValue, max_bytes UInt?) String! {
 		out += "\n"
 	}
 
-	if not within(out.length(), max_bytes) { return error(yaml_limit_exceeded()) }
+	if not within(out.length(), max_bytes) { return error(exceeded()) }
 
 	return ok(out)
 }

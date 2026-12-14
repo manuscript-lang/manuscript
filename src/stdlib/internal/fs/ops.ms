@@ -424,15 +424,13 @@ export fn fs_temporary_directory(pattern &String) String! {
 	root := fs_temporary_root()
 	if root.is_empty() { return error(Error("service unavailable", kind: "EAGAIN")) }
 
-	var prefix = ""
+	var prefix = pattern.clone()
 	var suffix = ""
 	parts := pattern.rsplit_once("*")
 
 	if parts != null {
 		prefix = parts.before.clone()
 		suffix = parts.after
-	} else {
-		prefix = pattern.clone()
 	}
 
 	sep := if root.ends_with("/") or root.ends_with("\\") { "" } else { "/" }
@@ -445,9 +443,9 @@ export fn fs_temporary_directory(pattern &String) String! {
 		candidate := f"{root}{sep}{prefix}{digits}{suffix}"
 		made := mkdir_one(candidate.view_bytes())
 		if made.is_ok() { return ok(candidate) }
-
-		kind := made.err().kind.clone() or ""
-		if kind != "EEXIST" { return error(wrap_fs_error(made.err(), candidate)) }
+		if made.err().kind != "EEXIST" {
+			return error(wrap_fs_error(made.err(), candidate))
+		}
 	}
 
 	return error(Error(f"already exists: {pattern}", kind: "EEXIST"))
@@ -462,16 +460,10 @@ export fn fs_file_sync(file &NativeFile) Void! {
 }
 
 export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes! {
-	var want = FS_READ_CHUNK
-	limit := max_bytes
-
-	if limit != null {
-		if limit == 0 { return error(invalid_input()) }
-
-		if limit < want { want = limit }
-	}
-
-	return file_pread(file, offset, want, true)
+	if max_bytes != null and max_bytes == 0 { return error(invalid_input()) }
+	return file_pread(
+		file, offset, (max_bytes or FS_READ_CHUNK).min(FS_READ_CHUNK), true
+	)
 }
 
 // Whether the sizes cannot describe a vectored read.

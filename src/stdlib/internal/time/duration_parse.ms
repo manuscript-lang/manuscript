@@ -5,6 +5,19 @@ import (
 	ByteCursor from "@std/internal/text/cursor.ms",
 )
 
+type DurationUnit {
+	text String
+	scale Int
+}
+
+// Longest matching prefixes first (`ms` before `m`).
+DURATION_UNITS List[DurationUnit] := [
+	DurationUnit("ns", 1), DurationUnit("us", 1000), DurationUnit("µs", 1000),
+	DurationUnit("μs", 1000), DurationUnit("ms", 1000000),
+	DurationUnit("s", 1000000000), DurationUnit("m", 60000000000),
+	DurationUnit("h", 3600000000000)
+]
+
 // A cursor over duration text. `total` is accumulated negatively because the minimum
 // duration has no positive counterpart, and stays within `limit`; `overflow` is set
 // once a component does not fit, after which only the syntax is checked.
@@ -41,38 +54,18 @@ fn var DurationScan.whole_digits() Int {
 	return whole
 }
 
-// The scale of the unit after `m`: `ms` is milliseconds, a lone `m` minutes.
-fn var DurationScan.minute_scale() Int {
-	if self.cur.eat(b's') { return 1000000 }
-	return 60000000000
-}
-
-// The scale of the `ns` and `us` units, whose first byte was read as `suffix`.
-fn var DurationScan.ascii_scale(suffix UInt8) Int! {
-	if not self.cur.eat(b's') { return error(invalid_data()) }
-	return ok(if suffix == b'n' { 1 } else { 1000 })
-}
-
-// The scale of the `µs` and `μs` units, whose first byte was read as `suffix`.
-fn var DurationScan.micro_scale(suffix UInt8) Int! {
-	second UInt8 := if suffix == 194 { 181 } else { 188 }
-	if self.cur.peek() != second or self.cur.peek_at(1) != b's' {
-		return error(invalid_data())
-	}
-
-	self.cur.at += 2
-	return ok(1000)
-}
-
 // Reads a unit and returns how many nanoseconds one of it holds.
 fn var DurationScan.read_unit() Int! {
-	suffix := self.cur.take()
-	if suffix == null { return error(invalid_data()) }
-	if suffix == b'h' { return ok(3600000000000) }
-	if suffix == b's' { return ok(1000000000) }
-	if suffix == b'm' { return ok(self.minute_scale()) }
-	if suffix == b'n' or suffix == b'u' { return self.ascii_scale(suffix) }
-	if suffix == 194 or suffix == 206 { return self.micro_scale(suffix) }
+	rest := self.cur.raw.view(self.cur.at, self.cur.raw.length())
+
+	for u in DURATION_UNITS {
+		ub := u.text.view_bytes()
+
+		if rest.starts_with(ub) {
+			self.cur.at += ub.length()
+			return ok(u.scale)
+		}
+	}
 
 	return error(invalid_data())
 }

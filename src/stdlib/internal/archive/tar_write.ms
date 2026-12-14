@@ -14,10 +14,7 @@ CHECKSUM_END UInt := 156
 
 fn make_zero_block() BytesBuilder {
 	var blk = BytesBuilder()
-	blk.reserve(BLOCK)
-	for ignored in 0..BLOCK {
-		blk.append(0)
-	}
+	blk.extend([0].repeated(BLOCK))
 	return blk
 }
 
@@ -82,13 +79,10 @@ fn ustar_slash(name &Bytes) UInt? {
 		length -= 1
 	}
 
-	var i UInt = length
-	while i > 0 and name.get(i - 1) != b'/' { i -= 1 }
+	hit := name.view(0, length).last_index_of("/".view_bytes())
+	if hit == null or hit == 0 { return null }
 
-	// No slash, or one at index 0, leaves no prefix.
-	if i < 2 { return null }
-
-	return i - 1
+	return hit
 }
 
 fn split_ustar(name &Bytes) SplitUstar? {
@@ -165,9 +159,7 @@ fn append_ascii(s &Bytes, limit UInt) Bytes {
 }
 
 fn pad_block(var out &BytesBuilder) Void {
-	for ignored in 0..padding(out.length()) {
-		out.append(0)
-	}
+	out.extend([0].repeated(padding(out.length())))
 }
 
 fn common_fields(
@@ -185,14 +177,7 @@ fn common_fields(
 		put_octal(blk, 337, 8, 0)
 	}
 
-	blk.set(257, 117)
-	blk.set(258, 115)
-	blk.set(259, 116)
-	blk.set(260, 97)
-	blk.set(261, 114)
-	blk.set(262, 0)
-	blk.set(263, 48)
-	blk.set(264, 48)
+	put_string(blk, 257, 8, "ustar\u{0}00".view_bytes())
 	finish_block(blk)
 }
 
@@ -239,16 +224,13 @@ fn pax_member_name(name &Bytes) Bytes {
 export fn tar_write_entry(
 	var out &BytesBuilder, name, data &Bytes, directory Bool
 ) Bool {
-	var size UInt = 0
-	if not directory { size = data.length() }
+	size UInt := if directory { 0 } else { data.length() }
 	if size >= MAX_USTAR_SIZE { return false }
 
 	var blk = make_zero_block()
 	put_name(out, blk, name)
 
-	var mode UInt = 384
-	if directory { mode = 448 }
-
+	mode UInt := if directory { 448 } else { 384 }
 	kind := if directory { TarType.Dir } else { TarType.Regular }
 	common_fields(blk, mode, size, kind, true)
 	out.append_bytes(blk.build())
@@ -258,7 +240,5 @@ export fn tar_write_entry(
 }
 
 export fn tar_finish(var out &BytesBuilder) Void {
-	for ignored in 0..(2 * BLOCK) {
-		out.append(0)
-	}
+	out.extend([0].repeated(2 * BLOCK))
 }

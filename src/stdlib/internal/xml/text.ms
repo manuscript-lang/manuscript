@@ -5,7 +5,7 @@ import (
 	from_scalars from "@std/string.ms",
 
 	malformed_at from "@std/internal/runtime/errors.ms",
-	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 )
 
@@ -21,49 +21,20 @@ fn within(code, low, high Int) Bool {
 
 // XML 1.0 processes other 1.x versions using the same grammar (section 2.8).
 export fn is_version(text &String) Bool {
-	if not text.starts_with("1.") or text.length() <= 2 { return false }
-
-	var at UInt = 2
-	limit := text.length()
-
-	while at < limit {
-		if not ascii_digit(text.scalar_at(at, default: 0)) { return false }
-
-		at += 1
-	}
-
-	return true
-}
-
-fn is_encoding_char(code Int, first Bool) Bool {
-	if ascii_letter(code) { return true }
-	if first { return false }
-
-	return ascii_digit(code) or code == 0x2e or code == 0x5f or code == 0x2d
+	return (
+		text.starts_with("1.") and text.length() > 2
+		and text.view(2, text.length()).scalar_values().all(c => ascii_digit(c))
+	)
 }
 
 export fn is_encoding_name(text &String) Bool {
-	count := text.length()
-	var at UInt = 0
-
-	while at < count {
-		if not is_encoding_char(text.scalar_at(at, default: 0), at == 0) {
-			return false
-		}
-
-		at += 1
-	}
-
-	return count > 0
-}
-
-fn is_ascii_name_start(code Int) Bool {
-	return ascii_letter(code) or code == 0x5f or code == 0x3a
-}
-
-// The ASCII characters that continue a name but cannot start one.
-fn is_ascii_name_extra(code Int) Bool {
-	return code == 0x2d or code == 0x2e or ascii_digit(code)
+	return (
+		not text.is_empty()
+		and ascii_letter(text.scalar_at(0, default: 0))
+		and text.view(1, text.length()).scalar_values().all(
+			c => ascii_alnum(c) or c == 0x2e or c == 0x5f or c == 0x2d
+		)
+	)
 }
 
 fn is_name_start_low(code Int) Bool {
@@ -82,9 +53,11 @@ fn is_name_start_high(code Int) Bool {
 	)
 }
 
-// XML 1.0 (Fifth Edition), production [4] NameStartChar.
-fn is_name_start(code Int) Bool {
-	if code < 0x80 { return is_ascii_name_start(code) }
+fn is_ascii_name_extra(code Int) Bool {
+	return code == 0x2d or code == 0x2e or ascii_digit(code)
+}
+
+fn is_non_ascii_start(code Int) Bool {
 	return is_name_start_low(code) or is_name_start_high(code)
 }
 
@@ -98,7 +71,7 @@ export fn is_name_char(code Int, first Bool) Bool {
 		return not first and is_ascii_name_extra(code)
 	}
 
-	if is_name_start(code) { return true }
+	if is_non_ascii_start(code) { return true }
 	if first { return false }
 
 	return (code == 0xb7 or within(code, 0x300, 0x36f) or within(code, 0x203f, 0x2040))
@@ -138,20 +111,14 @@ fn scalar(doc &String, at UInt, value Int?) String! {
 	return ok(text.get())
 }
 
-fn predefined_entity(entity &String) String? {
-	if entity == "lt" { return "<" }
-	if entity == "gt" { return ">" }
-	if entity == "amp" { return "&" }
-	if entity == "quot" { return "\"" }
-	if entity == "apos" { return "'" }
-
-	return null
+PREDEFINED_ENTITIES Map[String, String] := {
+	"lt": "<", "gt": ">", "amp": "&", "quot": "\"", "apos": "'"
 }
 
 // The text a reference body (the part between `&` and `;`) stands for.
 fn entity_text(entity, doc &String, here UInt) String! {
-	predefined := predefined_entity(entity)
-	if predefined != null { return ok(predefined) }
+	predefined := PREDEFINED_ENTITIES.get(entity)
+	if predefined != null { return ok(predefined.clone()) }
 	if entity.starts_with("#x") {
 		return scalar(doc, here, digits(entity.view(2, entity.length()), 16))
 	}
@@ -173,15 +140,11 @@ export fn decode(text, doc &String, start UInt) String! {
 	pieces := text.split("&")
 	out += pieces[0]
 
-	var index UInt = 1
-
 	// The byte offset in the document of the `&` that starts the current piece.
 	var ampersand = start + pieces[0].length()
 
-	while index < pieces.length() {
+	for index in 1..pieces.length() {
 		tail := pieces[index]
-		index += 1
-
 		here := ampersand
 		ampersand += 1 + tail.length()
 

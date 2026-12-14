@@ -9,7 +9,7 @@ import (
 
 	msrt_tzdata_bytes from "@std/internal/abi/process.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
-	ascii_digit from "@std/internal/text/ascii.ms",
+	ascii_digit, decimal_value from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	sys_env_tz, sys_localtime_link, sys_windows_zone from "@std/internal/time/sys.ms",
 )
@@ -230,18 +230,10 @@ fn append_padded(var out &BytesBuilder, number Int, width UInt) Void {
 }
 
 fn parse_digits(bytes &Bytes, start, stop UInt) Int {
-	var result = 0
-	var i UInt = start
+	v := decimal_value(bytes, start, stop - start)
+	if v == null { return -1 }
 
-	while i < stop {
-		ch := bytes.get(i)
-		if ch < b'0' or ch > b'9' { return -1 }
-
-		result = result * 10 + (ch - b'0').to_int()
-		i += 1
-	}
-
-	return result
+	return v.to_int() or -1
 }
 
 // A fractional second read from text: its nanoseconds and where it ends.

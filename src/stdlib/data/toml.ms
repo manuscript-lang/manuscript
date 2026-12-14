@@ -158,17 +158,8 @@ fn format_float(value Float) String {
 fn inline_table(values &Map[String, TomlValue]) String {
 	if values.is_empty() { return "{}" }
 
-	var out = "{ "
-	var first = true
-
-	for entry in values {
-		if not first { out += ", " }
-		out += f"{format_key(entry.key)} = {inline_value(entry.value)}"
-		first = false
-	}
-
-	out += " }"
-	return out
+	parts := values.entries().map(e => f"{format_key(e.key)} = {inline_value(e.value)}")
+	return f"\{ {parts.join(", ")} \}"
 }
 
 fn inline_array(values &List[TomlValue]) String {
@@ -190,12 +181,6 @@ fn inline_value(value &TomlValue) String {
 
 fn dotted(path &List[String]) String {
 	return path.map(key => format_key(key)).join(".")
-}
-
-fn emit_header(var writer &Writer, header &String) Void {
-	if writer.started { writer.out += "\n" }
-	writer.out += f"{header}\n"
-	writer.started = true
 }
 
 fn all_tables(values &List[TomlValue]) Bool {
@@ -220,9 +205,9 @@ fn is_section(value &TomlValue) Bool {
 fn emit_one(
 	var writer &Writer, path &List[String], in_array Bool, table &Map[String, TomlValue]
 ) Void {
-	emit_header(
-		writer, if in_array { f"[[{dotted(path)}]]" } else { f"[{dotted(path)}]" }
-	)
+	if writer.started { writer.out += "\n" }
+	writer.out += if in_array { f"[[{dotted(path)}]]\n" } else { f"[{dotted(path)}]\n" }
+	writer.started = true
 	emit_table(writer, path, table)
 }
 

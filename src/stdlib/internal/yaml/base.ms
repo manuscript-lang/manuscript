@@ -4,7 +4,7 @@
 
 import (
 	malformed_at, signed, within from "@std/internal/runtime/errors.ms",
-	utf8_width from "@std/internal/text/utf8.ms",
+	place_of, utf8_width from "@std/internal/text/utf8.ms",
 )
 
 // No source row: a Context row field that is not set.
@@ -90,7 +90,7 @@ export fn blank_trim(text &String) String {
 	return blank_trim_view(text).clone()
 }
 
-fn exceeded() Error {
+export fn exceeded() Error {
 	return Error("YAML limit exceeded", kind: "EOVERFLOW")
 }
 
@@ -150,13 +150,6 @@ export fn col_of(position UInt) Int {
 	return position.to_int() or 0
 }
 
-export fn peek(flow &Flow) String {
-	if flow.pos >= flow.text.length() { return "" }
-
-	code := flow.text.scalar_at(flow.pos, default: 0)
-	return flow.text.slice(flow.pos, flow.pos + utf8_width(code))
-}
-
 export fn advance(var flow &Flow) String {
 	if flow.pos >= flow.text.length() { return "" }
 
@@ -168,7 +161,6 @@ export fn advance(var flow &Flow) String {
 
 // The scalar value at the cursor, or 0 at the end.
 export fn cur(flow &Flow) Int {
-	if flow.pos >= flow.text.length() { return 0 }
 	return flow.text.scalar_at(flow.pos, default: 0)
 }
 
@@ -189,35 +181,13 @@ export fn flow_space(var flow &Flow) Void {
 	}
 }
 
-// The source line and column of byte offset `cursor` in `text`, which starts at `line`
-// and `column`. Called only to build errors, so valid input needs no position scan.
-export fn cursor_position(text &String, cursor, line UInt, column Int) SourcePosition {
-	var breaks UInt = 0
-	var width UInt = 0
-	var at UInt = 0
-	limit := text.length()
-
-	while at < cursor and at < limit {
-		code := text.scalar_at(at, default: 0)
-
-		if code == 10 {
-			breaks += 1
-			width = 0
-		} else {
-			width += 1
-		}
-
-		at += utf8_width(code)
-	}
-
-	return SourcePosition(
-		line: line + breaks,
-		column: if breaks == 0 { column + col_of(width) } else { col_of(width) + 1 }
-	)
-}
-
 export fn flow_position(flow &Flow, cursor UInt) SourcePosition {
-	return cursor_position(flow.text, cursor, flow.line, flow.column)
+	p := place_of(flow.text.view_bytes(), cursor.min(flow.text.length()))
+	breaks := (p.line - 1).to_uint64() or 0
+	return SourcePosition(
+		line: flow.line + breaks,
+		column: if breaks == 0 { flow.column + p.column - 1 } else { p.column }
+	)
 }
 
 export fn flow_invalid(flow &Flow, reason &String, cursor UInt?) Error {
