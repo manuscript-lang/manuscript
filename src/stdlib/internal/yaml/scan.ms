@@ -5,9 +5,8 @@ import (
 	Bytes from "@std/bytes.ms",
 
 	count_of from "@std/internal/c/int.ms",
-	Context, LineFacts, StructureScan, StructureState, blank, blank_trim_end_view,
-	blank_trim_start, col_of, invalid,
-	separates_colon from "@std/internal/yaml/base.ms",
+	Context, StructureScan, StructureState, blank, blank_trim_end_view,
+	blank_trim_start, invalid, separates_colon from "@std/internal/yaml/base.ms",
 )
 
 // Marks a scan step that found nothing to report; no offset equals it.
@@ -420,125 +419,9 @@ export fn structured_lead(code Int, blank Bool = false) Bool {
 	return node_lead(code)
 }
 
-// Whether a byte cannot appear in a simple line: a control, non-ASCII, quote, bracket
-// or comment byte.
-fn complex_byte(b UInt8) Bool {
-	if b < b' ' or b >= b'\x7f' { return true }
-	return (
-		b == b'#' or b == b'"' or b == b'\'' or b == b'[' or b == b']' or b == b'{'
-		or b == b'}'
-	)
-}
-
-// Whether the byte at `at` starts a sequence entry: a dash followed by a space or the
-// end.
-fn dash_start(data &Bytes, at, end UInt) Bool {
-	return data.get(at) == b'-' and (at + 1 == end or data.get(at + 1) == b' ')
-}
-
-// The offset of the first byte of line `pos` to `end` that is not a space.
-fn first_nonspace(data &Bytes, pos, end UInt) UInt {
-	var at UInt = pos
-	while at < end and data.get(at) == b' ' { at += 1 }
-	return at
-}
-
-// Whether an anchor or alias name is open after byte `b`: one starts at a `&` or `*`
-// that begins a word, and a blank ends it.
-fn next_named(b UInt8, token, named Bool) Bool {
-	if b == b' ' { return false }
-	if token { return b == b'&' or b == b'*' }
-
-	return named
-}
-
-// The mapping colon of a simple line.
-enum Colon {
-	// A byte makes the line not simple.
-	Complex
-	None
-	At(col Int)
-}
-
-// The mapping-colon offset of the simple line bytes `start` to `end` (relative to the
-// line start `pos`).
-fn simple_colon(data &Bytes, pos, start, end UInt) Colon {
-	var colon Int? = null
-	var at UInt = start
-
-	// An anchor or alias name runs to a blank, so a colon inside one is no key colon.
-	var named = false
-	var token = true
-
-	while at < end {
-		b := data.get(at)
-		if complex_byte(b) { return Colon.Complex }
-
-		if (
-			b == b':' and colon == null and not named
-			and (at + 1 == end or data.get(at + 1) == b' ')
-		) {
-			colon = col_of(at - pos)
-		}
-		named = next_named(b, token, named)
-		token = b == b' '
-		at += 1
-	}
-
-	last := colon
-	if last == null { return Colon.None }
-
-	return Colon.At(last)
-}
-
-// Appends the facts of the line at bytes `pos` to `end` of the document.
-fn classify_line(var context &Context, data &Bytes, pos, end UInt) Void {
-	at := first_nonspace(data, pos, end)
-	var simple = at < end and data.get(at) != b'?'
-	var colon Int? = null
-
-	if simple {
-		found := simple_colon(data, pos, at, end)
-		simple = found != Colon.Complex
-
-		colon = match found {
-			At(col) => col
-			_ => null
-		}
-	}
-
-	if simple and data.get(end - 1) == b' ' { simple = false }
-	context.facts.append(LineFacts(
-		simple: simple, blank: at == end, dash: simple and dash_start(data, at, end),
-		ind: col_of(at - pos), col: colon
-	))
-}
-
-// Fills the per-line facts for `context.lines` from the bytes of the document they were
-// split from.
-export fn classify(var context &Context, data &Bytes) Void {
-	context.facts = []
-
-	total := data.length()
-	var pos UInt = 0
-
-	while context.facts.length() < context.lines.length() {
-		end := data.index_of_byte(b'\n', pos) or total
-		classify_line(context, data, pos, end)
-		pos = end + 1
-	}
-}
-
 // Advances past blank lines and comment-only lines.
 export fn skip(var context &Context) Void {
 	while context.index < context.lines.length() {
-		if context.facts[context.index].blank {
-			context.index += 1
-			continue
-		}
-
-		if context.facts[context.index].simple { break }
-
 		line := blank_trim_start(context.lines[context.index])
 		if line != "" and not line.starts_with("#") { break }
 

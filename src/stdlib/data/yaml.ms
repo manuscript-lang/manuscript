@@ -14,11 +14,11 @@ import (
 
 	within from "@std/internal/runtime/errors.ms",
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
-	Context, count, invalid, yaml_invalid from "@std/internal/yaml/base.ms",
+	Context, count, invalid from "@std/internal/yaml/base.ms",
 	block from "@std/internal/yaml/flow.ms",
 	close_document, has_body, next_starts, open_document,
 	open_text from "@std/internal/yaml/heads.ms",
-	Parser, ScalarKind from "@std/internal/yaml/scalar.ms",
+	Parser from "@std/internal/yaml/scalar.ms",
 	indentation from "@std/internal/yaml/scan.ms",
 )
 
@@ -68,109 +68,6 @@ export type YamlOptions {
 	max_values UInt? = 1000000
 }
 
-// Builds `YamlValue`s for the generic parser.
-type Maker { }
-
-fn Maker.null_value() YamlValue {
-	return YamlValue.Null
-}
-
-fn Maker.scalar(kind ScalarKind, text String) YamlValue {
-	return match kind {
-		Null => YamlValue.Null
-		True => YamlValue.BoolValue(true)
-		False => YamlValue.BoolValue(false)
-		Number => YamlValue.NumberValue(text)
-		Text => YamlValue.StringValue(text)
-	}
-}
-
-fn Maker.text(text String) YamlValue {
-	return YamlValue.StringValue(text)
-}
-
-fn Maker.array(items List[YamlValue]) YamlValue {
-	return YamlValue.ArrayValue(items)
-}
-
-fn Maker.object(entries Map[String, YamlValue]) YamlValue {
-	return YamlValue.ObjectValue(entries)
-}
-
-// The mapping key a scalar node stands for: its text. A collection cannot be a key.
-fn Maker.key_text(value &YamlValue) String? {
-	return match value {
-		StringValue(text) => text.clone()
-		NumberValue(text) => text.clone()
-		BoolValue(flag) => flag.to_string()
-		Null => "null"
-		_ => null
-	}
-}
-
-fn Maker.merge_source(line UInt, column Int, value &YamlValue) Map[String, YamlValue]! {
-	var target = Map[String, YamlValue]()
-	merge(line: line, column: column, target: target, value: value)?
-	return ok(target)
-}
-
-fn Maker.size(value &YamlValue) UInt {
-	return tree_size(value)
-}
-
-fn Maker.is_null(value &YamlValue) Bool {
-	return value == YamlValue.Null
-}
-
-// Number of containers and leaves in a value, excluding keys.
-fn tree_size(value &YamlValue) UInt {
-	var total UInt = 1
-
-	match value {
-		ArrayValue(values) => {
-			for item in values { total += tree_size(item) }
-		}
-		ObjectValue(values) => {
-			for entry in values { total += tree_size(entry.value) }
-		}
-		_ => void
-	}
-
-	return total
-}
-
-fn merge(
-	line UInt, column Int, var target &Map[String, YamlValue], value &YamlValue
-) Void! {
-	values := match value {
-		ObjectValue(entries) => {
-			for entry in entries {
-				if not target.contains(entry.key) {
-					target.add(entry.key.clone(), entry.value.clone())
-				}
-			}
-			return ok()
-		}
-		ArrayValue(values) => values
-		_ => return error(
-			yaml_invalid(
-				line: line, column: column, reason: "merge requires mappings"
-			)
-		)
-	}
-
-	for item in values {
-		match item {
-			ObjectValue(_) => merge(
-				line: line, column: column, target: target, value: item
-			)?
-			_ => return error(yaml_invalid(
-				line: line, column: column, reason: "merge requires mappings"
-			))
-		}
-	}
-}
-
 fn validate(var context &Context, value &YamlValue, depth UInt) Void! {
 	count(context, depth)?
 
@@ -186,9 +83,7 @@ fn validate(var context &Context, value &YamlValue, depth UInt) Void! {
 }
 
 // Checks a parsed document against the depth and value limits.
-fn check_limits(
-	var p &Parser[YamlValue, Maker], options &YamlOptions, result &YamlValue
-) Void! {
+fn check_limits(var p &Parser, options &YamlOptions, result &YamlValue) Void! {
 	if options.max_depth == null and options.max_values == null { return ok() }
 
 	// Without aliases, parsing already counted every container and leaf at its depth.
@@ -201,7 +96,7 @@ fn check_limits(
 // Reads one document, from its directives and `---` marker to its body and optional
 // `...` marker; null when the stream held no document there. Anchors, tag handles and
 // the value budget belong to a single document.
-fn document(var p &Parser[YamlValue, Maker], options &YamlOptions) YamlValue?! {
+fn document(var p &Parser, options &YamlOptions) YamlValue?! {
 	p.anchors = Map[String, YamlValue]()
 
 	marked := open_document(p.ctx)?
@@ -231,7 +126,7 @@ fn open_stream(text &String, options &YamlOptions) Context! {
 // `parse_all` for it. Invalid input returns `EBADMSG` and unsupported YAML syntax returns
 // `ENOTSUP`; both errors include the source location.
 export fn parse(text &String, options &YamlOptions = YamlOptions()) YamlValue! {
-	var p = Parser[YamlValue, Maker](ctx: open_stream(text, options)?, build: Maker())
+	var p = Parser(ctx: open_stream(text, options)?)
 	result := document(p, options)? or YamlValue.Null
 	if p.ctx.index != p.ctx.lines.length() {
 		return error(invalid(p.ctx, "unexpected indentation or additional document"))
@@ -247,7 +142,7 @@ export fn parse(text &String, options &YamlOptions = YamlOptions()) YamlValue! {
 export fn parse_all(
 	text &String, options &YamlOptions = YamlOptions()
 ) List[YamlValue]! {
-	var p = Parser[YamlValue, Maker](ctx: open_stream(text, options)?, build: Maker())
+	var p = Parser(ctx: open_stream(text, options)?)
 	var documents List[YamlValue] = []
 
 	while p.ctx.index < p.ctx.lines.length() {

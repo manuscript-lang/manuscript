@@ -1,11 +1,12 @@
 import (
+	YamlValue from "@std/data/yaml.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
 	ascii_digit from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, advance, blank_trim_view, cur, flow_indicator, flow_invalid,
-	flow_position, peek, separates_colon,
+	flow_position, peek, separates_colon, yaml_invalid,
 	yaml_unsupported from "@std/internal/yaml/base.ms",
 )
 
@@ -13,7 +14,7 @@ import (
 // and anchor names. Everything here works on text and returns text or a classification.
 
 // How a plain scalar resolves under the core schema.
-export enum ScalarKind {
+enum ScalarKind {
 	Null
 	True
 	False
@@ -474,48 +475,82 @@ export fn plain_leaf(var flow &Flow, key, pair Bool) String! {
 	return ok(text)
 }
 
-export interface Build[V] {
-	fn null_value() V
-	// The value a plain scalar of this kind and spelling resolves to.
-	fn scalar(kind ScalarKind, text String) V
-	fn text(text String) V
-	fn array(items List[V]) V
-	fn object(entries Map[String, V]) V
-	// The mapping key a scalar node stands for; null for a collection.
-	fn key_text(value &V) String?
-	// The entries a `<<` merge of `value` brings in: those of the mapping, or of each
-	// mapping in the sequence, the first of a repeated key winning.
-	fn merge_source(line UInt, column Int, value &V) Map[String, V]!
-	// Number of containers and leaves in a value, excluding keys.
-	fn size(value &V) UInt
-	fn is_null(value &V) Bool
+export fn scalar_value(kind ScalarKind, text String) YamlValue {
+	return match kind {
+		Null => YamlValue.Null
+		True => YamlValue.BoolValue(true)
+		False => YamlValue.BoolValue(false)
+		Number => YamlValue.NumberValue(text)
+		Text => YamlValue.StringValue(text)
+	}
 }
 
-// The document being parsed: the line context, the value builder and the anchors
-// defined so far.
-export type Parser[V Clonable, B Build[V]] {
+export fn key_text(value &YamlValue) String? {
+	return match value {
+		StringValue(text) => text.clone()
+		NumberValue(text) => text.clone()
+		BoolValue(flag) => flag.to_string()
+		Null => "null"
+		_ => null
+	}
+}
+
+fn tree_size(value &YamlValue) UInt {
+	var total UInt = 1
+
+	match value {
+		ArrayValue(values) => {
+			for item in values { total += tree_size(item) }
+		}
+		ObjectValue(values) => {
+			for entry in values { total += tree_size(entry.value) }
+		}
+		_ => void
+	}
+
+	return total
+}
+
+// The document being parsed: the line context and the anchors defined so far.
+export type Parser {
 	ctx Context
-	build B
-	anchors Map[String, V] = Map[String, V]()
+	anchors Map[String, YamlValue] = Map[String, YamlValue]()
 }
 
 // Records an anchor and the size of its value so aliases can be charged before they are
 // copied.
-export fn define_anchor[V Clonable, B Build[V]](
-	var p &Parser[V, B], name &String, value &V
-) Void {
+export fn define_anchor(var p &Parser, name &String, value &YamlValue) Void {
 	p.anchors.add(name.clone(), value.clone())
-	p.ctx.sizes.add(name.clone(), p.build.size(value))
+	p.ctx.sizes.add(name.clone(), tree_size(value))
 }
 
 // Adds the entries a `<<` merge of `value` brings in to `target`, unless it has them.
-export fn merge_into[V Clonable, B Build[V]](
-	p &Parser[V, B], line UInt, column Int, var target &Map[String, V], value &V
+export fn merge_into(
+	line UInt, column Int, var target &Map[String, YamlValue], value &YamlValue
 ) Void! {
-	source := p.build.merge_source(line, column, value)?
-	for entry in source {
-		if not target.contains(entry.key) {
-			target.add(entry.key.clone(), entry.value.clone())
+	values := match value {
+		ObjectValue(entries) => {
+			for entry in entries {
+				if not target.contains(entry.key) {
+					target.add(entry.key.clone(), entry.value.clone())
+				}
+			}
+			return ok()
+		}
+		ArrayValue(values) => values
+		_ => return error(
+			yaml_invalid(
+				line: line, column: column, reason: "merge requires mappings"
+			)
+		)
+	}
+
+	for item in values {
+		match item {
+			ObjectValue(_) => merge_into(line, column, target, item)?
+			_ => return error(yaml_invalid(
+				line: line, column: column, reason: "merge requires mappings"
+			))
 		}
 	}
 }
