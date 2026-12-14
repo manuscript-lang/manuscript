@@ -746,13 +746,21 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       if (args != stack_args) ms_free(args);
       return true;
     }
-    const MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
+    MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
+    for (size_t ci = 0; ci < hl->facts->conversions.len; ci++) {
+      const MsConversion *c = &hl->facts->conversions.ptr[ci];
+      if (c->node == t->args[0].ast && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) raw_recv = c->to;
+    }
     const MsTy recv_ms = ms_ty_subst(&hl->cx->program->types, raw_recv, hl->subst->vars, hl->subst->args, hl->subst->count);
     const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);
     callee = lower_method_function(hl->cx, entry, recv_ms, call->type_args, call->type_arg_count, inst_ty, false);
   } else if (call->callee.kind == MS_REF_OPERATION) {
     const MsName op_name = t->expr->u.call.callee->u.member.name;
-    const MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
+    MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
+    for (size_t ci = 0; ci < hl->facts->conversions.len; ci++) {
+      const MsConversion *c = &hl->facts->conversions.ptr[ci];
+      if (c->node == t->args[0].ast && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) raw_recv = c->to;
+    }
     MsTy recv_ms = ms_ty_subst(&hl->cx->program->types, raw_recv, hl->subst->vars, hl->subst->args, hl->subst->count);
     if (ms_ty_is(&hl->cx->program->types, recv_ms, MS_BUILTIN_Ref) && ms_ty_arg_count(&hl->cx->program->types, recv_ms) > 0) {
       recv_ms = ms_ty_args(&hl->cx->program->types, recv_ms)[0];
@@ -850,7 +858,13 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   MirValue res = mir_b_call(hl->b, callee, args, total);
   hl_emit_unwind_check(hl);
   if (dst_ty != MIR_VOID) {
-    const bool is_view = cf->ret_borrowed || cf->ret_view;
+    const bool recv_temp = t->nargs > 0 && t->args[0].place < hl->hfn->places.len &&
+                           hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
+                           (hl->hfn->locals.ptr[hl->hfn->places.ptr[t->args[0].place].root].flags & HIR_LF_TEMP) != 0;
+    const bool is_view = (cf->ret_borrowed || cf->ret_view) && !recv_temp;
+    if (!is_view && (cf->ret_borrowed || cf->ret_view) && mir_needs_drop(hl->cx->module, cf->ret)) {
+      res = mir_b_clone(hl->b, res, cf->ret);
+    }
     hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, !is_view) : res);
     if (is_view && t->dst < hl->hfn->places.len && hl->hfn->places.ptr[t->dst].proj_len == 0 &&
         hl->borrowed_local != NULL) {

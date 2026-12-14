@@ -502,5 +502,39 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 14: var-param resource reassign, HP_CASE optional move, narrowed optional receiver, and borrowed resource read. */
+  run_hir_lower_case(
+      "type Res {\n"
+      "  id Int\n"
+      "}\n"
+      "fn move Res.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "fn swap_res(var r &Res, next Res) Void {\n"
+      "  r = next\n"
+      "}\n"
+      "fn take_opt(o Res?) Res {\n"
+      "  return o or Res(0)\n"
+      "}\n"
+      "fn clamp_opt(x UInt, lim UInt?) UInt {\n"
+      "  if lim != null {\n"
+      "    return lim.min(x)\n"
+      "  }\n"
+      "  return x\n"
+      "}\n"
+      "fn peek_first(xs &List[Res]) Int {\n"
+      "  h := xs[0]\n"
+      "  return h.id\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  var r = Res(1)\n"
+      "  swap_res(r, Res(2))\n"
+      "  t := take_opt(Res(3))\n"
+      "  var xs List[Res] = [Res(4)]\n"
+      "  return r.id + t.id + peek_first(xs) + (clamp_opt(5, 3).to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

@@ -463,9 +463,10 @@ static uint8_t hb_call_arg_mode(const HirBuilder *b, const MsCall *call, HirPlac
   for (uint32_t i = 0; i < call->arg_count; i++) {
     const MsCallArg *a = &call->args[i];
     if (a->source == MS_ARG_WRITTEN && a->node.node == node) {
-      if (call->constructor || (a->flags & MS_PARAM_MOVE) != 0) return HIR_MOVE;
-      if ((a->flags & MS_PARAM_HOLD) != 0 && !hb_ty_is_scalar_copy(b->prog, ret_ty) &&
-          (is_temp || ms_facts_use(b->facts, node) == MS_USE_MOVE)) {
+      if (call->constructor || (a->flags & MS_PARAM_MOVE) != 0 || ms_facts_use(b->facts, node) == MS_USE_MOVE) {
+        return HIR_MOVE;
+      }
+      if ((a->flags & MS_PARAM_HOLD) != 0 && !hb_ty_is_scalar_copy(b->prog, ret_ty) && is_temp) {
         return HIR_MOVE;
       }
       return HIR_BORROW;
@@ -678,7 +679,11 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
           return;
         }
       }
-      if (!stmt->u.bind.is_mutable && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL &&
+      const bool bind_is_ref =
+          ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_REF) != NULL ||
+          ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_SHARED_BORROW) != NULL ||
+          (stmt->u.bind.ty != NULL && stmt->u.bind.ty->is_ref);
+      if (!stmt->u.bind.is_mutable && !bind_is_ref && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL &&
           !hb_ty_is_scalar_copy(b->prog, pty) && vp.proj_len == 0 &&
           (((b->fn->locals.ptr[vp.root].flags & HIR_LF_PARAM) != 0 && (b->fn->locals.ptr[vp.root].flags & HIR_LF_MOVE) == 0) ||
            (b->fn->locals.ptr[vp.root].flags & HIR_LF_ALIAS) != 0)) {
@@ -713,7 +718,13 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     else {
       const MsRef *ref = ms_facts_ref(b->facts, stmt->id);
       if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-        dst = hb_place_local(b, hb_ensure_local(b, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id, HIR_LF_VAR), vty);
+        if (b->parent != NULL && (ref->local >= b->local_map_cap || b->local_map[ref->local] == HIR_NO_LOCAL)) {
+          const HirLocal cap = hb_capture(b, MS_REF_LOCAL, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id);
+          if (cap != HIR_NO_LOCAL) dst = hb_place_local(b, cap, vty);
+        }
+        if (dst == HIR_NO_PLACE) {
+          dst = hb_place_local(b, hb_ensure_local(b, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id, HIR_LF_VAR), vty);
+        }
       } else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < b->fn->locals.len) {
         dst = hb_place_local(b, ref->local, vty);
       }
