@@ -388,3 +388,489 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty) {
   }
   return hl_emit_text(hl, e);
 }
+
+static MirTyKind hl_lane_kind(const HirLowerCtx *hl, MirTy vec) {
+  return (MirTyKind)mir_ty_data(hl->cx->module, mir_ty_data(hl->cx->module, vec)->elem)->kind;
+}
+static bool hl_lane_is_float(MirTyKind k) { return k == MK_FLOAT || k == MK_FLOAT32; }
+static bool hl_lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
+static MirTy hl_mask_type(HirLowerCtx *hl, MirTy vec) {
+  return mir_ty_vec(hl->cx->module, MIR_BOOL, mir_ty_data(hl->cx->module, vec)->id);
+}
+static MirValue hl_splat_const(HirLowerCtx *hl, MirTy vec, int64_t bits) {
+  const MirTy elem = mir_ty_data(hl->cx->module, vec)->elem;
+  const MirValue lane = elem == MIR_BOOL ? mir_b_bconst(hl->b, bits != 0) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bits), elem);
+  return mir_b_emit1(hl->b, MOP_VecSplat, lane, mir_imm_none(), vec);
+}
+static MirValue hl_vec_bin(HirLowerCtx *hl, MirVBin k, MirValue a, MirValue b) {
+  return mir_b_emit2(hl->b, MOP_VecBin, a, b, mir_imm_kind((uint32_t)k), mir_b_ty(hl->b, a));
+}
+static MirValue hl_vec_cmp(HirLowerCtx *hl, MirCc cc, MirValue a, MirValue b) {
+  return mir_b_emit2(hl->b, MOP_VecCmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
+}
+static MirValue hl_vec_shuf(HirLowerCtx *hl, MirVShuf k, int64_t amt, MirValue a, MirValue b) {
+  MirImm imm = mir_imm_kind((uint32_t)k);
+  imm.i = amt;
+  return mir_b_emit2(hl->b, MOP_VecShuffle, a, b, imm, mir_b_ty(hl->b, a));
+}
+static MirValue hl_vec_truth(HirLowerCtx *hl, MirValue v, MirVRed k) {
+  const MirTy ty = mir_b_ty(hl->b, v);
+  const MirValue mask = hl_lane_kind(hl, ty) == MK_BOOL ? v : hl_vec_cmp(hl, MCC_NE, v, hl_splat_const(hl, ty, 0));
+  return mir_b_emit1(hl->b, MOP_VecReduce, mask, mir_imm_kind((uint32_t)k), k == MVR_MASK ? MIR_INT : MIR_BOOL);
+}
+
+bool hl_simd_method_supported(MsSpan op, uint32_t argc) {
+  static const char *const BIN[] = {"add", "subtract", "multiply", "divide", "bit_and", "bit_or", "bit_xor",
+                                    "equal_lanes", "not_equal_lanes", "less_lanes", "less_equal_lanes",
+                                    "greater_lanes", "greater_equal_lanes", "min", "max", "lane", "rotate_lanes",
+                                    "interleave_low", "interleave_high", "even_lanes", "odd_lanes"};
+  static const char *const UN[] = {"bit_not", "negate", "reverse_lanes", "bitmask", "any", "all"};
+  if (argc == 2) {
+    for (size_t i = 0; i < MS_COUNT_OF(BIN); i++) {
+      if (ms_span_is_text(op, BIN[i])) return true;
+    }
+  } else if (argc == 1) {
+    for (size_t i = 0; i < MS_COUNT_OF(UN); i++) {
+      if (ms_span_is_text(op, UN[i])) return true;
+    }
+  } else if (argc == 3 && ms_span_is_text(op, "select")) {
+    return true;
+  }
+  return false;
+}
+
+bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out) {
+  static const struct { const char *name; int kind, cc; } OPS[] = {
+      {"add", MVB_ADD, -1}, {"subtract", MVB_SUB, -1}, {"multiply", MVB_MUL, -1}, {"divide", MVB_DIV, -1},
+      {"bit_and", MVB_AND, -1}, {"bit_or", MVB_OR, -1}, {"bit_xor", MVB_XOR, -1},
+      {"equal_lanes", -1, MCC_EQ}, {"not_equal_lanes", -1, MCC_NE}, {"less_lanes", -1, MCC_LT},
+      {"less_equal_lanes", -1, MCC_LE}, {"greater_lanes", -1, MCC_GT}, {"greater_equal_lanes", -1, MCC_GE},
+  };
+  const MirTy vec = mir_b_ty(hl->b, args[0]);
+  const MirTyKind lane = hl_lane_kind(hl, vec);
+  for (size_t i = 0; argc == 2 && i < MS_COUNT_OF(OPS); i++) {
+    if (!ms_span_is_text(op, OPS[i].name)) continue;
+    if (OPS[i].kind >= 0) return *out = hl_vec_bin(hl, (MirVBin)OPS[i].kind, args[0], args[1]), true;
+    const MirCc cc = hl_lane_is_unsigned(lane) ? mir_cc_unsigned((MirCc)OPS[i].cc) : (MirCc)OPS[i].cc;
+    return *out = hl_vec_cmp(hl, cc, args[0], args[1]), true;
+  }
+  if (argc == 2 && (ms_span_is_text(op, "min") || ms_span_is_text(op, "max"))) {
+    const bool lo = ms_span_is_text(op, "min");
+    const MirVBin k = hl_lane_is_float(lane) ? (lo ? MVB_FMIN : MVB_FMAX)
+                                             : hl_lane_is_unsigned(lane) ? (lo ? MVB_UMIN : MVB_UMAX)
+                                                                         : (lo ? MVB_SMIN : MVB_SMAX);
+    return *out = hl_vec_bin(hl, k, args[0], args[1]), true;
+  }
+  if (argc == 1 && ms_span_is_text(op, "bit_not")) {
+    const int64_t ones = lane == MK_BOOL ? 1 : lane == MK_UINT8 ? 0xff : lane == MK_UINT16 ? 0xffff : lane == MK_UINT32 ? INT64_C(0xffffffff) : INT64_C(-1);
+    return *out = hl_vec_bin(hl, MVB_XOR, args[0], hl_splat_const(hl, vec, ones)), true;
+  }
+  if (argc == 1 && ms_span_is_text(op, "negate")) {
+    MirValue zero;
+    if (hl_lane_is_float(lane)) {
+      const double mz = -0.0;
+      MirImm imm = {.tag = MI_FLOAT};
+      __builtin_memcpy(&imm.i, &mz, sizeof mz);
+      zero = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_emit0(hl->b, MOP_Const, imm, mir_ty_data(hl->cx->module, vec)->elem), mir_imm_none(), vec);
+    } else {
+      zero = hl_splat_const(hl, vec, 0);
+    }
+    return *out = hl_vec_bin(hl, MVB_SUB, zero, args[0]), true;
+  }
+  if (argc == 3 && ms_span_is_text(op, "select")) {
+    return *out = mir_b_emit3(hl->b, MOP_VecSelect, args[1], args[0], args[2], mir_imm_none(), vec), true;
+  }
+  if (argc == 2 && ms_span_is_text(op, "lane")) {
+    const MirValue at = mir_b_emit2(hl->b, MOP_BoundsChk, args[1], mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id), mir_imm_none(), MIR_INT);
+    hl_emit_fault_site(hl, at);
+    return *out = mir_b_emit2(hl->b, MOP_VecLane, args[0], at, mir_imm_none(), mir_ty_data(hl->cx->module, vec)->elem), true;
+  }
+  if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {
+    const int64_t lanes = (int64_t)mir_ty_data(hl->cx->module, vec)->id;
+    const MirValue low = mir_b_binop(hl->b, MOP_And, args[1], mir_b_iconst(hl->b, lanes - 1));
+    MirValue res = args[0];
+    for (int64_t k = 1; k < lanes; k++) {
+      const MirValue here = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_icmp(hl->b, MCC_EQ, low, mir_b_iconst(hl->b, k)), mir_imm_none(), hl_mask_type(hl, vec));
+      res = mir_b_emit3(hl->b, MOP_VecSelect, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res, mir_imm_none(), vec);
+    }
+    return *out = res, true;
+  }
+  if (argc == 1 && ms_span_is_text(op, "reverse_lanes")) return *out = hl_vec_shuf(hl, MVS_REVERSE, 0, args[0], args[0]), true;
+  static const struct { const char *name; MirVShuf kind; } SHUFS[] = {
+      {"interleave_low", MVS_ZIP_LO}, {"interleave_high", MVS_ZIP_HI}, {"even_lanes", MVS_EVEN}, {"odd_lanes", MVS_ODD}};
+  for (size_t i = 0; argc == 2 && i < MS_COUNT_OF(SHUFS); i++) {
+    if (ms_span_is_text(op, SHUFS[i].name)) return *out = hl_vec_shuf(hl, SHUFS[i].kind, 0, args[0], args[1]), true;
+  }
+  if (argc == 1 && ms_span_is_text(op, "bitmask")) return *out = hl_vec_truth(hl, args[0], MVR_MASK), true;
+  if (argc == 1 && (ms_span_is_text(op, "any") || ms_span_is_text(op, "all"))) {
+    return *out = hl_vec_truth(hl, args[0], ms_span_is_text(op, "any") ? MVR_ANY : MVR_ALL), true;
+  }
+  return false;
+}
+
+static MirValue hl_simd_seq_addr(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec) {
+  const MirTy seq_ty = mir_b_ty(hl->b, seq);
+  const MirTyData *d = mir_ty_data(hl->cx->module, seq_ty);
+  const MirTypeDef *def = &hl->cx->module->type_defs.ptr[d->id];
+  const MirValue buf = mir_b_type_get(hl->b, seq, d->id, 0, def->fields[0].ty);
+  const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
+  const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bd->id];
+  const MirValue len_u = mir_b_type_get(hl->b, buf, bd->id, 1, bdef->fields[1].ty);
+  const MirValue len = mir_b_ty(hl->b, len_u) == MIR_INT ? len_u : mir_b_emit1(hl->b, MOP_Conv, len_u, mir_imm_none(), MIR_INT);
+  if (mir_b_ty(hl->b, index) == MIR_UINT64) index = mir_b_emit1(hl->b, MOP_Conv, index, mir_imm_none(), MIR_INT);
+  const MirValue first = mir_b_emit2(hl->b, MOP_BoundsChk, index, len, mir_imm_none(), MIR_INT);
+  hl_emit_fault_site(hl, first);
+  const MirValue last = mir_b_emit2(hl->b, MOP_BoundsChk,
+                                    mir_b_binop(hl->b, MOP_IAdd, first, mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id - 1)),
+                                    len, mir_imm_none(), MIR_INT);
+  hl_emit_fault_site(hl, last);
+  const MirValue base = mir_b_opt_get(hl->b, mir_b_type_get(hl->b, buf, bd->id, 0, bdef->fields[0].ty), MIR_PTR);
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const int64_t stride = (int64_t)mir_type_mem(&l, mir_ty_data(hl->cx->module, vec)->elem).size;
+  mir_layouts_free(&l);
+  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, first, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
+}
+
+MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec) {
+  return mir_b_emit1(hl->b, MOP_VecLoad, hl_simd_seq_addr(hl, seq, index, vec), mir_imm_none(), vec);
+}
+
+void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec) {
+  const MirValue a[2] = {hl_simd_seq_addr(hl, seq, index, mir_b_ty(hl->b, vec)), vec};
+  (void)mir_b_emit(hl->b, MOP_VecStore, a, 2, mir_imm_none(), MIR_NONE);
+}
+
+static MirTy hl_c_entry_word(MirTy ty) {
+  return (ty == MIR_BOOL || mir_is_narrow_int(ty)) ? MIR_INT : (ty == MIR_FLOAT32 ? MIR_FLOAT : ty);
+}
+static MirValue hl_c_entry_low_bits(MirBuilder *b, MirValue w, uint32_t bits, bool is_signed) {
+  if (!is_signed) return mir_b_binop(b, MOP_And, w, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
+  const MirValue sh = mir_b_iconst(b, (int64_t)(64 - bits));
+  return mir_b_shift(b, MSH_SSHR, mir_b_shift(b, MSH_SHL, w, sh), sh);
+}
+static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {
+  if (ty == MIR_FLOAT32) {
+    return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, w, mir_imm_cast(MCA_FBITS, 64), MIR_INT),
+                       mir_imm_cast(MCA_BITSF, 32), MIR_FLOAT32);
+  }
+  if (ty == MIR_BOOL) return mir_b_icmp(b, MCC_NE, hl_c_entry_low_bits(b, w, 8, false), mir_b_iconst(b, 0));
+  const uint32_t bits = (ty == MIR_INT8 || ty == MIR_UINT8) ? 8u
+                        : (ty == MIR_INT16 || ty == MIR_UINT16) ? 16u
+                        : (ty == MIR_INT32 || ty == MIR_UINT32) ? 32u : 0u;
+  if (bits == 0) return w;
+  return mir_b_emit1(b, MOP_Conv,
+                     hl_c_entry_low_bits(b, w, bits, ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32),
+                     mir_imm_none(), ty);
+}
+static MirValue hl_c_entry_result(MirBuilder *b, MirValue v, MirTy ty) {
+  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_Cast, v, mir_imm_cast(MCA_B2I, 0), MIR_INT);
+  if (ty == MIR_FLOAT32) {
+    return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, v, mir_imm_cast(MCA_FBITS, 32), MIR_INT),
+                       mir_imm_cast(MCA_BITSF, 64), MIR_FLOAT);
+  }
+  return hl_c_entry_word(ty) == ty ? v : mir_b_emit1(b, MOP_Conv, v, mir_imm_none(), MIR_INT);
+}
+
+bool hl_c_callback_supported(Lower *cx, const MsFacts *facts, const HirTerm *t) {
+  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.args.len != 1) return false;
+  const MsExpr *named = t->expr->u.call.args.ptr[0].value;
+  const MsRef *ref = named != NULL ? ms_facts_ref(facts, named->id) : NULL;
+  if (ref == NULL || ref->kind != MS_REF_FUNCTION) return false;
+  const MsSymbolId id = fn_symbol_at(cx, ref->decl);
+  if (id == 0) return false;
+  return lower_symbol_target(cx, id).nvariables == 0;
+}
+
+MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
+  const MsExpr *named = t->expr->u.call.args.ptr[0].value;
+  const MsRef *ref = ms_facts_ref(hl->facts, named->id);
+  const MsSymbolId id = fn_symbol_at(hl->cx, ref->decl);
+  const LowerTarget target = lower_symbol_target(hl->cx, id);
+  const uint32_t callee = lower_instance(hl->cx, &target, NULL, 0, hl->subst);
+  MirModule *m = hl->cx->module;
+  const MirFunc cf = m->funcs.ptr[callee];
+  const MsSpan cn = ms_names_span(&m->names, cf.name);
+  const MsName name = lower_fmt_name(hl->cx, "cfn.%.*s", (int)cn.len, (const char *)cn.ptr);
+  uint32_t entry = mir_func_by_name(m, name);
+  if (entry == MIR_NONE) {
+    MirParam *wide = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, (size_t)cf.nparams + 1);
+    for (uint32_t i = 0; i < cf.nparams; i++) { wide[i] = cf.params[i]; wide[i].ty = hl_c_entry_word(cf.params[i].ty); }
+    MirBuilder b;
+    mir_b_init(&b, m, name, wide, cf.nparams, hl_c_entry_word(cf.ret));
+    MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)cf.nparams + 1);
+    mir_b_params(&b, args, cf.nparams);
+    for (uint32_t i = 0; i < cf.nparams; i++) args[i] = hl_c_entry_rebuild(&b, args[i], cf.params[i].ty);
+    (void)mir_b_call_rt(&b, mir_extern_get(m, ms_span_of_text("msrt_c_callback_enter"), NULL, 0, MIR_VOID, false, MR_NONE), NULL, 0);
+    const MirValue res = mir_b_call(&b, callee, args, cf.nparams);
+    mir_b_ret(&b, cf.ret == MIR_VOID ? MIR_NONE : hl_c_entry_result(&b, res, cf.ret));
+    entry = lower_b_finish(&b);
+    m->funcs.ptr[entry].linkage = ML_INTERNAL;
+  }
+  return mir_b_emit0(hl->b, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
+}
+
+static MirTy hl_map_iter_ty(Lower *cx) {
+  MirModule *m = cx->module;
+  const MsName nm = mir_name(m, ms_span_of_text("hir.map_iter"));
+  uint32_t id = mir_type_by_name(m, nm);
+  if (id == MIR_NONE) {
+    id = mir_add_type(m, nm);
+    MirField *f = MS_ARENA_NEW_ARRAY(&m->arena, MirField, 3);
+    f[0] = (MirField){.name = mir_name(m, ms_span_of_text("slots")), .ty = MIR_PTR};
+    f[1] = (MirField){.name = mir_name(m, ms_span_of_text("used")), .ty = MIR_INT};
+    f[2] = (MirField){.name = mir_name(m, ms_span_of_text("idx")), .ty = MIR_INT};
+    m->type_defs.ptr[id].fields = f;
+    m->type_defs.ptr[id].nfields = 3;
+  }
+  return mir_ty_type(m, id);
+}
+
+static uint32_t hl_iface_next_idx(const MirModule *m, const MirIfaceDef *iface) {
+  for (uint32_t i = 0; i < iface->nmethods; i++) {
+    if (ms_span_is_text(ms_names_span(&m->names, iface->methods[i].name), "next")) return i;
+  }
+  return UINT32_MAX;
+}
+
+bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr, MsTy elem_ms,
+                     uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out) {
+  if (iter_expr == NULL) return false;
+  const MsTy raw = ms_facts_type(facts, iter_expr->id);
+  if (raw == MS_TY_NONE) return false;
+  MsTy type = ms_ty_unref(&cx->program->types,
+                          ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count));
+  const MirTy t_mty = lower_type(cx, subst, type);
+  if (t_mty == MIR_NONE) return false;
+  const MirTyData *td = mir_ty_data(cx->module, t_mty);
+  if (td == NULL) return false;
+  MirTy mk = MIR_NONE, mv = MIR_NONE;
+  if (mir_ty_is_map(cx->module, t_mty, &mk, &mv) && mk != MIR_VOID && mv != MIR_VOID && elem_ms != MS_TY_NONE) {
+    const MirTy ety = lower_type(cx, subst, elem_ms);
+    const MirTyData *ed = ety != MIR_NONE ? mir_ty_data(cx->module, ety) : NULL;
+    if (ed == NULL || ed->kind != MK_TYPE || cx->module->type_defs.ptr[ed->id].nfields != 2) return false;
+    if (iter_fn_out != NULL) *iter_fn_out = MIR_NONE;
+    if (next_fn_out != NULL) *next_fn_out = MIR_NONE;
+    if (cur_mty_out != NULL) *cur_mty_out = hl_map_iter_ty(cx);
+    if (next_mty_out != NULL) *next_mty_out = mir_ty_opt(cx->module, ety);
+    return true;
+  }
+  if (td->kind == MK_IFACE) {
+    const MirIfaceDef *iface = &cx->module->ifaces.ptr[td->id];
+    const uint32_t ni = hl_iface_next_idx(cx->module, iface);
+    if (ni == UINT32_MAX || iface->methods[ni].nparams != 0) return false;
+    MirTy next_ret = iface->methods[ni].ret;
+    uint32_t ralt = 0;
+    if (lower_result_def(cx->module, next_ret, &ralt)) {
+      if (cx->module->alts.ptr[ralt].cases[0].nfields != 1) return false;
+      next_ret = cx->module->alts.ptr[ralt].cases[0].fields[0].ty;
+    }
+    const MirTyData *nrd = mir_ty_data(cx->module, next_ret);
+    if (nrd == NULL || !nrd->is_opt) return false;
+    if (iter_fn_out != NULL) *iter_fn_out = MIR_NONE;
+    if (next_fn_out != NULL) *next_fn_out = ni;
+    if (cur_mty_out != NULL) *cur_mty_out = t_mty;
+    if (next_mty_out != NULL) *next_mty_out = next_ret;
+    return true;
+  }
+  uint32_t iter_fn = MIR_NONE;
+  uint32_t next_fn = lower_named_method(cx, type, MS_HOOK_NEXT);
+  if (next_fn == MIR_NONE) {
+    iter_fn = lower_named_method(cx, type, MS_HOOK_ITERATE);
+    if (iter_fn == MIR_NONE) return false;
+    MsMethodMatchList found = {0};
+    MsName iname = MS_NAME_EMPTY;
+    if (ms_names_find(cx->program->names, ms_span_of_text("iterate"), &iname)) {
+      ms_check_find_method(cx->program, type, iname, &found);
+    }
+    if (found.len != 0) {
+      type = ms_ty_unref(&cx->program->types, ms_ty_result(&cx->program->types, found.ptr[0].ty));
+      next_fn = lower_named_method(cx, type, MS_HOOK_NEXT);
+    }
+    ms_method_match_list_free(&found);
+  }
+  if (next_fn == MIR_NONE) return false;
+  const MirTy cur_mty = lower_type(cx, subst, type);
+  if (cur_mty == MIR_NONE) return false;
+  const MirFunc *nf = &cx->module->funcs.ptr[next_fn];
+  if (nf->nparams < 1 || nf->nparams > 8) return false;
+  for (uint32_t i = 1; i < nf->nparams; i++) {
+    const MirTy pty = nf->params[i].ty;
+    if (pty != MIR_VOID && !mir_ty_data(cx->module, pty)->is_opt) return false;
+  }
+  MirTy next_ret = nf->ret;
+  uint32_t ralt = 0;
+  if (lower_result_def(cx->module, next_ret, &ralt)) {
+    if (cx->module->alts.ptr[ralt].cases[0].nfields != 1) return false;
+    next_ret = cx->module->alts.ptr[ralt].cases[0].fields[0].ty;
+  }
+  const MirTyData *rd = mir_ty_data(cx->module, next_ret);
+  if (next_ret != MIR_PTR && (rd == NULL || !rd->is_opt)) return false;
+  if (iter_fn_out != NULL) *iter_fn_out = iter_fn;
+  if (next_fn_out != NULL) *next_fn_out = next_fn;
+  if (cur_mty_out != NULL) *cur_mty_out = iter_fn == MIR_NONE ? MIR_PTR : cur_mty;
+  if (next_mty_out != NULL) *next_mty_out = next_ret;
+  return true;
+}
+
+static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_mty) {
+  uint32_t ralt = 0;
+  if (!lower_result_def(hl->cx->module, mir_b_ty(hl->b, res), &ralt)) return res;
+  const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
+  mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
+  mir_b_seal_block(hl->b, ok_bb);
+  mir_b_seal_block(hl->b, err_bb);
+  mir_b_switch_to(hl->b, err_bb);
+  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret);
+  mir_b_ret(hl->b, hl_emit_return_with_close_err(hl, ret_err, hl->b->func.ret));
+  mir_b_switch_to(hl->b, ok_bb);
+  const MirValue opt_v = mir_b_alt_get(hl->b, res, ralt, 0, 0, next_mty);
+  mir_b_forget(hl->b, res);
+  return opt_v;
+}
+
+MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
+  uint32_t iter_fn = MIR_NONE;
+  MirTy cur_mty = MIR_NONE;
+  (void)hl_iter_resolve(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty, &iter_fn, NULL, &cur_mty, NULL);
+  const MsTy raw = ms_facts_type(hl->facts, rv->expr->id);
+  const MsTy type = ms_ty_unref(&hl->cx->program->types,
+                                ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count));
+  const MirTy t_mty = lower_type(hl->cx, hl->subst, type);
+  MirTy mk = MIR_NONE, mv = MIR_NONE;
+  if (mir_ty_is_map(hl->cx->module, t_mty, &mk, &mv)) {
+    const MirValue map = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false), t_mty, false);
+    const uint32_t mid = mir_ty_data(hl->cx->module, t_mty)->id;
+    const MirTypeDef *mdef = &hl->cx->module->type_defs.ptr[mid];
+    const MirValue tbl = mir_b_type_get(hl->b, map, mid, 0, mdef->fields[0].ty);
+    const uint32_t tid = mir_ty_data(hl->cx->module, mdef->fields[0].ty)->id;
+    const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[tid];
+    const MirValue sopt = mir_b_type_get(hl->b, tbl, tid, 0, tdef->fields[0].ty);
+    const MirValue slots = mir_b_select(hl->b, mir_b_opt_is_some(hl->b, sopt), mir_b_opt_get(hl->b, sopt, MIR_PTR), mir_b_ptr_null(hl->b));
+    const MirValue used = mir_b_emit1(hl->b, MOP_Conv, mir_b_type_get(hl->b, tbl, tid, 3, tdef->fields[3].ty), mir_imm_none(), MIR_INT);
+    const MirValue f[3] = {slots, used, mir_b_iconst(hl->b, 0)};
+    return mir_b_emit(hl->b, MOP_TypeNew, f, 3, mir_imm_type(mir_ty_data(hl->cx->module, cur_mty)->id), cur_mty);
+  }
+  if (iter_fn != MIR_NONE) {
+    const MirFunc *itf = &hl->cx->module->funcs.ptr[iter_fn];
+    const MirTy pty = itf->params[0].ty;
+    MirValue recv = MIR_NONE;
+    if (pty == MIR_PTR && hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->a.place, hl->receiver_mty) != MIR_PTR) {
+      recv = hl_var_arg_addr(hl, rv->a.place);
+      if (recv == MIR_NONE) {
+        const MirValue tmp = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+        recv = mir_b_slot(hl->b, mir_b_ty(hl->b, tmp));
+        mir_b_store(hl->b, recv, tmp);
+      }
+    } else {
+      recv = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, itf->params[0].mode == MM_MOVE, NULL),
+                                             itf->params[0].mode == MM_MOVE),
+                           pty, itf->params[0].mode == MM_MOVE);
+    }
+    const MirValue cur = mir_b_call1(hl->b, iter_fn, recv);
+    hl_emit_unwind_check(hl);
+    return cur;
+  }
+  if (cur_mty == MIR_PTR) {
+    const MirValue addr = hl_var_arg_addr(hl, rv->a.place);
+    if (addr != MIR_NONE) return addr;
+    const MirValue tmp = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), t_mty, true);
+    return mir_b_slot_with(hl->b, t_mty, tmp, mir_needs_drop(hl->cx->module, t_mty));
+  }
+  return hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), cur_mty, true);
+}
+
+MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
+  uint32_t next_fn = MIR_NONE;
+  MirTy cur_mty = MIR_NONE, next_mty = MIR_NONE;
+  (void)hl_iter_resolve(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty, NULL, &next_fn, &cur_mty, &next_mty);
+  const HirLocal cur_loc = hl->hfn->places.ptr[rv->a.place].root;
+  const MsTy raw = ms_facts_type(hl->facts, rv->expr->id);
+  const MsTy type = ms_ty_unref(&hl->cx->program->types,
+                                ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count));
+  const MirTy t_mty = lower_type(hl->cx, hl->subst, type);
+  MirTy mk = MIR_NONE, mv = MIR_NONE;
+  if (mir_ty_is_map(hl->cx->module, t_mty, &mk, &mv)) {
+    const uint32_t cid = mir_ty_data(hl->cx->module, cur_mty)->id;
+    const MirValue cur = mir_b_load(hl->b, hl->slots[cur_loc], cur_mty);
+    const MirValue slots = mir_b_type_get(hl->b, cur, cid, 0, MIR_PTR);
+    const MirValue used = mir_b_type_get(hl->b, cur, cid, 1, MIR_INT);
+    const MirValue idx = mir_b_type_get(hl->b, cur, cid, 2, MIR_INT);
+    const LowerPick pick = lower_pick_begin(hl->b, mir_b_icmp(hl->b, MCC_LT, idx, used), next_mty, MM_MOVE);
+    mir_b_store(hl->b, mir_b_ptr_field(hl->b, hl->slots[cur_loc], cid, 2), mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1)));
+    const uint32_t mid = mir_ty_data(hl->cx->module, t_mty)->id;
+    const MirTy slot_ty = hl->cx->module->type_defs.ptr[mid].map_slot1 - 1;
+    const uint32_t sid = mir_ty_data(hl->cx->module, slot_ty)->id;
+    MirLayouts l;
+    mir_layouts_init(&l, hl->cx->module);
+    const int64_t stride = (int64_t)mir_type_mem(&l, slot_ty).size;
+    mir_layouts_free(&l);
+    const MirValue ep = mir_b_emit2(hl->b, MOP_PtrAdd, slots, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
+    MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), mk);
+    MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), mv);
+    if (mir_needs_drop(hl->cx->module, mk)) kv = mir_b_clone(hl->b, kv, mk);
+    if (mir_needs_drop(hl->cx->module, mv)) vv = mir_b_clone(hl->b, vv, mv);
+    const MirTy ety = mir_ty_data(hl->cx->module, next_mty)->elem;
+    const MirValue ef[2] = {kv, vv};
+    const MirValue ent = mir_b_emit(hl->b, MOP_TypeNew, ef, 2, mir_imm_type(mir_ty_data(hl->cx->module, ety)->id), ety);
+    lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, ent, next_mty));
+    return lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, next_mty));
+  }
+  const MirTyData *cd = mir_ty_data(hl->cx->module, cur_mty);
+  if (cd != NULL && cd->kind == MK_IFACE) {
+    const MirIfaceDef *iface = &hl->cx->module->ifaces.ptr[cd->id];
+    const MirMethodSig *sig = &iface->methods[next_fn];
+    const MirValue self_arg = mir_b_load(hl->b, hl->slots[cur_loc], cur_mty);
+    const MirValue res = mir_b_emit(hl->b, MOP_Call, &self_arg, 1, (MirImm){.tag = MI_METHOD, .a = cd->id, .b = next_fn}, sig->ret);
+    hl_emit_unwind_check(hl);
+    return hl_unwrap_iter_result(hl, res, next_mty);
+  }
+  const MirFunc *nf = &hl->cx->module->funcs.ptr[next_fn];
+  MirValue args[8];
+  const MirValue cur_ptr = cur_mty == MIR_PTR ? mir_b_load(hl->b, hl->slots[cur_loc], MIR_PTR) : hl->slots[cur_loc];
+  args[0] = nf->params[0].ty == MIR_PTR ? cur_ptr : mir_b_load(hl->b, cur_ptr, t_mty);
+  for (uint32_t i = 1; i < nf->nparams; i++) {
+    const MirTy pty = nf->params[i].ty;
+    args[i] = pty == MIR_VOID ? mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID) : mir_b_opt_none(hl->b, pty);
+  }
+  const MirValue res = mir_b_call(hl->b, next_fn, args, nf->nparams);
+  hl_emit_unwind_check(hl);
+  return hl_unwrap_iter_result(hl, res, next_mty);
+}
+
+bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out) {
+  if (n == 1 && hl_ty_is_float(ret_ty)) {
+    if (ms_span_is_text(nm, "msstd_math_ceil")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_CEIL), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msstd_math_floor")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_FLOOR), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msstd_math_sqrt")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_SQRT), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msstd_math_truncate")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_TRUNC), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_float32_from_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_BITSF, 32), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_float_from_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_BITSF, 64), ret_ty); return true; }
+  }
+  if (n == 1) {
+    if (ms_span_is_text(nm, "msrt_bits_count_ones")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_POPCNT), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_leading_zeros")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_CLZ), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_trailing_zeros")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_CTZ), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_float32_to_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_FBITS, 32), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_float_to_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_FBITS, 64), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_float_truncate_to_int")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_F2I_OPT, 0), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_string_length")) {
+      const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
+      *out = ret_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), ret_ty);
+      return true;
+    }
+    if (ms_span_is_text(nm, "msrt_string_is_empty")) {
+      const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
+      *out = mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0));
+      return true;
+    }
+  }
+  if (n == 2) {
+    if (ms_span_is_text(nm, "msrt_bits_rotate_left")) { *out = mir_b_emit2(hl->b, MOP_Shift, vals[0], vals[1], mir_imm_kind(MSH_ROTL), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_rotate_right")) { *out = mir_b_emit2(hl->b, MOP_Shift, vals[0], vals[1], mir_imm_kind(MSH_ROTR), ret_ty); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_wrapping_add")) { *out = mir_b_binop(hl->b, MOP_IAdd, vals[0], vals[1]); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_wrapping_subtract")) { *out = mir_b_binop(hl->b, MOP_ISub, vals[0], vals[1]); return true; }
+    if (ms_span_is_text(nm, "msrt_bits_wrapping_multiply")) { *out = mir_b_binop(hl->b, MOP_IMul, vals[0], vals[1]); return true; }
+  }
+  return false;
+}

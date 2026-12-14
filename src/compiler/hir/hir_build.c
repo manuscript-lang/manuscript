@@ -889,12 +889,12 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       return;
     }
     const HirPlaceId iter = hb_place_of_expr(b, iter_expr);
-    const HirPlaceId cur = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_INIT, .ty = MS_TY_NONE, .a = hb_op(iter, iter_expr->id), .expr = iter_expr}, MS_TY_NONE, stmt->pos, stmt->id);
+    const HirPlaceId cur = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_INIT, .ty = ety, .a = hb_op(iter, iter_expr->id), .expr = iter_expr}, MS_TY_NONE, stmt->pos, stmt->id);
     b->fn->locals.ptr[b->fn->places.ptr[cur].root].flags |= HIR_LF_VAR;
     const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), exit_bb = hb_new_block(b);
     hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
     hb_switch(b, head_bb);
-    const HirPlaceId next_val = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_NEXT, .ty = MS_TY_NONE, .a = hb_op(cur, iter_expr->id), .expr = iter_expr}, MS_TY_NONE, stmt->pos, stmt->id);
+    const HirPlaceId next_val = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_NEXT, .ty = ety, .a = hb_op(cur, iter_expr->id), .expr = iter_expr}, MS_TY_NONE, stmt->pos, stmt->id);
     const HirPlaceId has_next = hb_assign_flag(b, (HirRvalue){.kind = HRV_TAG, .ty = MS_TY_NONE, .a = hb_op(next_val, 0)}, stmt->pos, 0);
     hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos, .target = body_bb, .alt = exit_bb, .value = hb_op(has_next, 0)});
     hb_switch(b, body_bb);

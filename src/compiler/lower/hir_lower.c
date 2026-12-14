@@ -534,7 +534,8 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
       if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len > 0) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
       }
-      if (s.kind == HS_ASSIGN && s.rvalue.kind == HRV_ADDR_OF && s.rvalue.a.place < hfn->places.len) {
+      if (s.kind == HS_ASSIGN && (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT) &&
+          s.rvalue.a.place < hfn->places.len) {
         needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
       }
     }
@@ -566,6 +567,12 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
                 needs_slot[hfn->places.ptr[t.args[i].place].root] = 1;
               }
             }
+          }
+        }
+        if (call->callee.kind == MS_REF_FUNCTION && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
+          const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
+          if (hl_is_c_fn(cx, sym) && ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "pointer_to")) {
+            needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
           }
         }
         if (call->callee.kind == MS_REF_METHOD && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
@@ -894,13 +901,9 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
       const HirBlockData *bb = &child->blocks.ptr[bi];
       for (size_t si = 0; si < bb->stmts.len; si++) {
         const HirStmt st = bb->stmts.ptr[si];
-        if (st.kind == HS_ASSIGN && st.dst < child->places.len && child->places.ptr[st.dst].root == cap.inner_local) {
-          return false;
-        }
+        if (st.kind == HS_ASSIGN && st.dst < child->places.len && child->places.ptr[st.dst].root == cap.inner_local) return false;
         if (st.kind == HS_ASSIGN && st.rvalue.kind == HRV_ADDR_OF && st.rvalue.flag &&
-            st.rvalue.a.place < child->places.len && child->places.ptr[st.rvalue.a.place].root == cap.inner_local) {
-          return false;
-        }
+            st.rvalue.a.place < child->places.len && child->places.ptr[st.rvalue.a.place].root == cap.inner_local) return false;
       }
       if (bb->term.kind == HT_CALL) {
         const MsCall *call = ms_facts_call(cfacts, bb->term.ast);
@@ -914,9 +917,7 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
               }
               for (uint32_t pi = 0; pi < call->arg_count; pi++) {
                 if (call->args[pi].source == MS_ARG_WRITTEN && call->args[pi].node.node == bb->term.args[ai].ast &&
-                    (call->args[pi].flags & MS_PARAM_VAR) != 0) {
-                  return false;
-                }
+                    (call->args[pi].flags & MS_PARAM_VAR) != 0) return false;
               }
             }
           }
