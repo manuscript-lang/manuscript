@@ -11,7 +11,7 @@
 #include "base/process.h"
 #include "cli/test_document.h"
 #include "cli/test_records.h"
-#include "cli/clock.h"
+#include "cli/files.h"
 
 void test_options_env(MsArena *arena, const MsTestOptions *options, MsSpanList *env) {
   if (options->runs > 0) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_RUNS=%z", (size_t)options->runs));

@@ -8,7 +8,7 @@
 #include "base/cstr.h"
 #include "base/message.h"
 #include "base/strbuild.h"
-#include "cli/invocation_rules.h"
+#include "cli/invocation.h"
 #include "tooling/diag_json.h"
 #include "tooling/guide.h"
 

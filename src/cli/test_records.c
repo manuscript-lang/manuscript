@@ -3,8 +3,8 @@
 #include "cli/fault_record.h"
 
 #include "base/message.h"
-#include "cli/invocation_rules.h"
-#include "cli/clock.h"
+#include "cli/invocation.h"
+#include "cli/files.h"
 
 enum { SOH = 1, STX = 2 };
 

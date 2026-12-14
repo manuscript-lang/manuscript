@@ -55,4 +55,13 @@ bool ms_invocation_skips_value(MsSpan flag);
 MsSpan ms_command_shown(MsSpan command);
 MsSpan ms_command_help_page(MsSpan command);
 
+/* Prints `message` and returns the usage status 2. */
+int ms_usage_error(MsArena *arena, MsSpan message);
+
+/* Reads a decimal integer. */
+MS_NODISCARD bool ms_invocation_parse_int(MsSpan text, int64_t *out);
+
+/* `text` in double quotes with `"` and `\` escaped. */
+MsSpan ms_invocation_quote(MsArena *arena, MsSpan text);
+
 #endif

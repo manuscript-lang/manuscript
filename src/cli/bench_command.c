@@ -20,7 +20,7 @@
 #include "cli/test_document.h"
 #include "cli/invocation.h"
 #include "cli/test_records.h"
-#include "cli/clock.h"
+#include "cli/files.h"
 
 enum { STATUS_FAILED = 1, STATUS_USAGE = 2, DEFAULT_BENCH_TIMEOUT_MS = 600000, NANOS_PER_MS = 1000000 };
 
