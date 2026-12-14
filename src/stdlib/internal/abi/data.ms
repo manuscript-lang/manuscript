@@ -75,42 +75,6 @@ export extern fn msstd_jr_map_op(
 	b Ptr[Void]?
 ) CInt
 
-export extern fn msstd_jr_ctor_prim(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	ctor ConstPtr[Void],
-	kind Int,
-	b UInt8,
-	s String,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	out Ptr[Void]
-) Void
-
-export extern fn msstd_jr_tree_arr_op(
-	op CInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	list_slot Ptr[Void]?,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	arg ConstPtr[Void]?,
-	a,
-	b UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	out Ptr[Void]?
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-) Ptr[Void]?
-
-export extern fn msstd_jr_tree_map_op(
-	op CInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	map_slot Ptr[Void]?,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	desc ConstPtr[Void],
-	key String,
-	count UInt,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	arg Ptr[Void]?
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-) Ptr[Void]?
-
 // The compiler passes each call the shape table of `T` (src/abi/shape.h) as a hidden
 // first argument; the natives are `msstd_json_decode` and `msstd_json_stringify` in
 // src/runtime/std/shape.c.

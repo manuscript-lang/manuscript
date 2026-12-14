@@ -3,300 +3,227 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
+	JsonValue from "@std/data/json.ms",
 
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_LIMIT_EXCEEDED,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	Scanner, number_scan, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
-	JSON_DEPTH_CEILING, KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT,
-	KIND_STRING from "@std/internal/json/shape.ms",
+	JSON_DEPTH_CEILING from "@std/internal/json/shape.ms",
 	ascii_digit, byte_at, first_escape_candidate, hex4,
 	hex_lower_char from "@std/internal/text/ascii.ms",
 	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
-// Parses JSON text into a flat node table (`JsonDoc`) and reports syntax errors.
+// Parses JSON text directly into `JsonValue` with an explicit frame stack, and reports
+// syntax errors.
 
-export type JsonNode {
-	kind Int
-	first, count UInt
-	text String
+export type ParseResult {
+	status Int
+	value JsonValue = JsonValue.Null
 }
 
-type JsonMember {
-	key String
-	val UInt
-}
-
-type JsonFrame {
+type ParseFrame {
 	arr Bool
-	start UInt
+	has_dup Bool = false
+	key String = ""
+	items List[JsonValue] = []
+	members Map[String, JsonValue] = Map[String, JsonValue]()
 }
 
-// Why a value did not fit what the program asked for.
-export enum Why {
-	Type(name String)
-	Kind(expected String)
-	Missing(field String)
-	Unknown
-	Variant
-}
-
-// The first node that did not fit, and why.
-export type Mismatch {
-	node UInt
-	why Why
-}
-
-export type JsonDoc {
-	nodes List[JsonNode] = []
-	items List[UInt] = []
-	members List[JsonMember] = []
-	pending List[UInt] = []
-	open_m List[JsonMember] = []
-	frames List[JsonFrame] = []
-	root UInt = 0
-	mismatch Mismatch?
+type ParseState {
+	sc Scanner
+	frames List[ParseFrame] = []
+	root JsonValue = JsonValue.Null
 }
 
 // Returned by `scan_value` when it opened a non-empty container.
 SCAN_OPENED := -1
 
-fn doc_add(var d &JsonDoc, node JsonNode) Int {
-	if d.nodes.length() >= 2147483647 { return MS_STATUS_LIMIT_EXCEEDED }
+fn frame_value(fr ParseFrame) JsonValue {
+	if fr.arr { return JsonValue.ArrayValue(fr.items) }
+	return JsonValue.ObjectValue(fr.members)
+}
 
-	id := d.nodes.length()
-	d.nodes.append(node)
+fn put_value(var ps &ParseState, val JsonValue) Void {
+	n := ps.frames.length()
 
-	fn_len := d.frames.length()
-
-	if fn_len == 0 {
-		d.root = id
-		return MS_STATUS_OK
+	if n == 0 {
+		ps.root = val
+		return
 	}
 
-	if d.frames[fn_len - 1].arr {
-		d.pending.append(id)
-		return MS_STATUS_OK
+	top := n - 1
+
+	if ps.frames[top].arr {
+		ps.frames[top].items.append(val)
+		return
 	}
 
-	prev := d.open_m.pop()
-	if prev != null {
-		d.open_m.append(JsonMember(key: prev.key, val: id))
+	k := ps.frames[top].key.clone()
+
+	if ps.frames[top].members.contains(k) {
+		ps.frames[top].has_dup = true
+	} else {
+		ps.frames[top].members.add(k, val)
 	}
-	return MS_STATUS_OK
 }
 
-fn dup_keys_small(d &JsonDoc, start, cnt UInt) Bool {
-	for i in 1..cnt {
-		for j in 0..i {
-			if d.open_m[start + i].key == d.open_m[start + j].key { return true }
-		}
-	}
-	return false
-}
-
-fn dup_keys_set(d &JsonDoc, start, cnt UInt) Bool {
-	var seen = Set[String]()
-
-	for i in 0..cnt {
-		k := d.open_m[start + i].key
-		if seen.contains(k) { return true }
-
-		seen.add(k.clone())
-	}
-
-	return false
-}
-
-fn has_dup_keys(d &JsonDoc, start, cnt UInt) Bool {
-	if cnt <= 8 { return dup_keys_small(d, start, cnt) }
-	return dup_keys_set(d, start, cnt)
-}
-
-fn doc_open(var d &JsonDoc, arr Bool) Void {
-	st := if arr { d.pending.length() } else { d.open_m.length() }
-	d.frames.append(JsonFrame(arr: arr, start: st))
-}
-
-fn close_array(var d &JsonDoc, fr &JsonFrame) Int {
-	n := d.pending.length() - fr.start
-	first := d.items.length()
-	d.items.append_all(d.pending.drain(fr.start, d.pending.length()))
-	return doc_add(d, JsonNode(kind: KIND_ARRAY, first: first, count: n, text: ""))
-}
-
-fn close_object(var d &JsonDoc, fr &JsonFrame) Int {
-	n := d.open_m.length() - fr.start
-	if has_dup_keys(d, fr.start, n) { return MS_STATUS_INVALID_DATA }
-
-	first := d.members.length()
-	drained := d.open_m.drain(fr.start, d.open_m.length())
-	d.members.append_all(drained)
-	return doc_add(d, JsonNode(kind: KIND_OBJECT, first: first, count: n, text: ""))
-}
-
-fn doc_close(var d &JsonDoc, arr Bool) Int {
-	fr := d.frames.pop()
-	if fr == null { return MS_STATUS_INVALID_DATA }
-	if arr { return close_array(d, fr) }
-
-	return close_object(d, fr)
-}
-
-fn scan_member_key(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
-	skip_space(raw, sc)
-	if sc.pos >= sc.n or raw.get(sc.pos) != b'"' {
+fn scan_member_key(text &String, raw &Bytes, var ps &ParseState) Int {
+	skip_space(raw, ps.sc)
+	if ps.sc.pos >= ps.sc.n or raw.get(ps.sc.pos) != b'"' {
 		return MS_STATUS_INVALID_DATA
 	}
 
-	r := read_string(text, raw, sc)
+	r := read_string(text, raw, ps.sc)
 	if r == null { return MS_STATUS_INVALID_DATA }
 
-	skip_space(raw, sc)
-	if sc.pos >= sc.n or raw.get(sc.pos) != b':' {
+	skip_space(raw, ps.sc)
+	if ps.sc.pos >= ps.sc.n or raw.get(ps.sc.pos) != b':' {
 		return MS_STATUS_INVALID_DATA
 	}
 
-	sc.pos += 1
-	d.open_m.append(JsonMember(key: r, val: 0))
+	ps.sc.pos += 1
+	ps.frames[ps.frames.length() - 1].key = r
 	return MS_STATUS_OK
 }
 
-// Opens the container whose opening byte `c` is at `sc.pos`. An empty container is
+// Opens the container whose opening byte `c` is at `ps.sc.pos`. An empty container is
 // closed at once; otherwise `SCAN_OPENED` says its members follow.
-fn scan_open(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc, c Int) Int {
-	if sc.open.length() + 1 > sc.max_depth {
-		sc.limit_hit = true
+fn scan_open(text &String, raw &Bytes, var ps &ParseState, c Int) Int {
+	if ps.frames.length() + 1 > ps.sc.max_depth {
+		ps.sc.limit_hit = true
 		return MS_STATUS_LIMIT_EXCEEDED
 	}
 
-	sc.pos += 1
-	skip_space(raw, sc)
+	ps.sc.pos += 1
+	skip_space(raw, ps.sc)
 
 	arr := c == 91
-	doc_open(d, arr)
-
 	closer := if arr { 93 } else { 125 }
 
-	if byte_at(raw, sc.pos) == closer {
-		sc.pos += 1
-		return doc_close(d, arr)
+	if byte_at(raw, ps.sc.pos) == closer {
+		ps.sc.pos += 1
+		put_value(
+			ps,
+			if arr {
+				JsonValue.ArrayValue([])
+			} else {
+				JsonValue.ObjectValue(Map[String, JsonValue]())
+			}
+		)
+		return MS_STATUS_OK
 	}
 
+	ps.frames.append(ParseFrame(arr: arr))
+
 	if not arr {
-		kst := scan_member_key(text, raw, sc, d)
+		kst := scan_member_key(text, raw, ps)
 		if kst != MS_STATUS_OK { return kst }
 	}
 
-	sc.open.append(c)
 	return SCAN_OPENED
 }
 
-fn scan_literal(raw &Bytes, var sc &Scanner, var d &JsonDoc, c Int) Int {
+fn scan_literal(raw &Bytes, var ps &ParseState, c Int) Int {
 	lit := if c == 110 { "null" } else if c == 116 { "true" } else { "false" }
-	if not starts_with_bytes(raw, sc.n, sc.pos, lit) { return MS_STATUS_INVALID_DATA }
-
-	sc.pos += lit.length()
-	if c == 110 {
-		return doc_add(d, JsonNode(kind: KIND_NULL, first: 0, count: 0, text: ""))
+	if not starts_with_bytes(raw, ps.sc.n, ps.sc.pos, lit) {
+		return MS_STATUS_INVALID_DATA
 	}
 
-	flag UInt := if c == 116 { 1 } else { 0 }
-	return doc_add(d, JsonNode(kind: KIND_BOOL, first: flag, count: 0, text: ""))
+	ps.sc.pos += lit.length()
+
+	val := if c == 110 { JsonValue.Null } else { JsonValue.BoolValue(c == 116) }
+	put_value(ps, val)
+	return MS_STATUS_OK
 }
 
-fn is_literal_start(c Int) Bool {
-	return c == 110 or c == 116 or c == 102
-}
-
-fn is_number_start(c Int) Bool {
-	return c == 45 or ascii_digit(c)
-}
-
-// Scans the value that starts at `sc.pos`, returning a status or `SCAN_OPENED`.
-fn scan_value(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
-	c := raw.get(sc.pos).to_int()
-	if c == 91 or c == 123 { return scan_open(text, raw, sc, d, c) }
-	if is_literal_start(c) { return scan_literal(raw, sc, d, c) }
-
+fn scan_scalar(text &String, raw &Bytes, var ps &ParseState, c Int) Int {
 	if c == 34 {
-		rs := read_string(text, raw, sc)
+		rs := read_string(text, raw, ps.sc)
 		if rs == null { return MS_STATUS_INVALID_DATA }
 
-		return doc_add(d, JsonNode(kind: KIND_STRING, first: 0, count: 0, text: rs))
+		put_value(ps, JsonValue.StringValue(rs))
+		return MS_STATUS_OK
 	}
 
-	if not is_number_start(c) { return MS_STATUS_INVALID_DATA }
+	if c != 45 and not ascii_digit(c) { return MS_STATUS_INVALID_DATA }
 
-	s := sc.pos
-	if not scan_number(raw, sc) { return MS_STATUS_INVALID_DATA }
+	s := ps.sc.pos
+	if not scan_number(raw, ps.sc) { return MS_STATUS_INVALID_DATA }
 
-	return doc_add(
-		d, JsonNode(kind: KIND_NUMBER, first: 0, count: 0, text: text.slice(s, sc.pos))
-	)
+	put_value(ps, JsonValue.NumberValue(text.slice(s, ps.sc.pos)))
+	return MS_STATUS_OK
 }
 
-fn closer_of(opener Int) Int {
-	return if opener == 91 { 93 } else { 125 }
+fn scan_value(text &String, raw &Bytes, var ps &ParseState) Int {
+	c := raw.get(ps.sc.pos).to_int()
+	if c == 91 or c == 123 { return scan_open(text, raw, ps, c) }
+	if c == 110 or c == 116 or c == 102 { return scan_literal(raw, ps, c) }
+
+	return scan_scalar(text, raw, ps, c)
 }
 
-// Pops the innermost container and closes it in the document.
-fn close_top(var sc &Scanner, var d &JsonDoc, opener Int) Int {
-	void sc.open.pop()
+fn close_top_frame(var ps &ParseState) Int {
+	fr := ps.frames.pop()
+	if fr == null { return MS_STATUS_INVALID_DATA }
 
-	cst := doc_close(d, opener == 91)
-	if cst == MS_STATUS_INVALID_DATA { sc.duplicate = true }
-	return cst
+	if fr.has_dup {
+		ps.sc.duplicate = true
+		return MS_STATUS_INVALID_DATA
+	}
+
+	put_value(ps, frame_value(fr))
+	return MS_STATUS_OK
 }
 
 // Consumes `,` and `]`/`}` separators after a completed value until the next value
 // starts or the outermost container closes.
-fn scan_separators(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
-	while not sc.open.is_empty() {
-		opener := sc.open[sc.open.length() - 1]
-		skip_space(raw, sc)
-		if sc.pos >= sc.n { return MS_STATUS_INVALID_DATA }
+fn scan_separators(text &String, raw &Bytes, var ps &ParseState) Int {
+	while not ps.frames.is_empty() {
+		arr := ps.frames[ps.frames.length() - 1].arr
+		skip_space(raw, ps.sc)
+		if ps.sc.pos >= ps.sc.n { return MS_STATUS_INVALID_DATA }
 
-		sep := raw.get(sc.pos).to_int()
-		sc.pos += 1
+		sep := raw.get(ps.sc.pos).to_int()
+		ps.sc.pos += 1
 
-		if sep == closer_of(opener) {
-			cst := close_top(sc, d, opener)
+		if sep == (if arr { 93 } else { 125 }) {
+			cst := close_top_frame(ps)
 			if cst != MS_STATUS_OK { return cst }
 
 			continue
 		}
 
 		if sep != 44 { return MS_STATUS_INVALID_DATA }
-		if opener != 123 { return MS_STATUS_OK }
+		if arr { return MS_STATUS_OK }
 
-		return scan_member_key(text, raw, sc, d)
+		return scan_member_key(text, raw, ps)
 	}
 
 	return MS_STATUS_OK
 }
 
-fn scan_doc(text &String, raw &Bytes, var sc &Scanner, var d &JsonDoc) Int {
+fn scan_doc(text &String, raw &Bytes, var ps &ParseState) Int {
 	while true {
-		sc.count += 1
+		ps.sc.count += 1
 
-		if sc.count > sc.max_values {
-			sc.limit_hit = true
+		if ps.sc.count > ps.sc.max_values {
+			ps.sc.limit_hit = true
 			return MS_STATUS_LIMIT_EXCEEDED
 		}
 
-		skip_space(raw, sc)
-		if sc.pos >= sc.n { return MS_STATUS_INVALID_DATA }
+		skip_space(raw, ps.sc)
+		if ps.sc.pos >= ps.sc.n { return MS_STATUS_INVALID_DATA }
 
-		var st = scan_value(text, raw, sc, d)
+		var st = scan_value(text, raw, ps)
 		if st == SCAN_OPENED { continue }
 
-		if st == MS_STATUS_OK { st = scan_separators(text, raw, sc, d) }
+		if st == MS_STATUS_OK { st = scan_separators(text, raw, ps) }
 		if st != MS_STATUS_OK { return st }
-		if sc.open.is_empty() { return MS_STATUS_OK }
+		if ps.frames.is_empty() { return MS_STATUS_OK }
 	}
 }
 
@@ -349,41 +276,43 @@ fn json_explain(text &String, raw &Bytes, stop_at UInt, duplicate Bool) String {
 	return f"{pos}: unexpected character `{ch}`"
 }
 
-export fn scan_into_doc(
+fn take_root(ps ParseState) JsonValue {
+	return ps.root
+}
+
+export fn parse_json_value(
 	text &String,
 	max_depth,
 	max_values UInt,
-	var d &JsonDoc,
 	// ms: allow MSL143 the error cell belongs to the decoded value of the caller's own type
 	err Ptr[Void]?
-) Int {
+) ParseResult {
 	raw := text.view_bytes()
-	var sc = Scanner(n: raw.length(), max_depth: max_depth, max_values: max_values)
-	var st = scan_doc(text, raw, sc, d)
+	var ps = ParseState(
+		sc: Scanner(
+			n: raw.length(), max_depth: max_depth, max_values: max_values
+		)
+	)
+	var st = scan_doc(text, raw, ps)
 
 	if st == MS_STATUS_OK {
-		skip_space(raw, sc)
-		if sc.pos != sc.n { st = MS_STATUS_INVALID_DATA }
+		skip_space(raw, ps.sc)
+		if ps.sc.pos != ps.sc.n { st = MS_STATUS_INVALID_DATA }
 	}
 
-	if st == MS_STATUS_OK { return MS_STATUS_OK }
+	if st == MS_STATUS_OK {
+		return ParseResult(status: MS_STATUS_OK, value: take_root(ps))
+	}
 
-	limited := sc.limit_hit or st == MS_STATUS_LIMIT_EXCEEDED
-	if limited and unicode_valid(raw, sc.n) { return MS_STATUS_LIMIT_EXCEEDED }
+	limited := ps.sc.limit_hit or st == MS_STATUS_LIMIT_EXCEEDED
+	if limited and unicode_valid(raw, ps.sc.n) {
+		return ParseResult(status: MS_STATUS_LIMIT_EXCEEDED)
+	}
 
 	if err != null {
-		msstd_sh_set_err(err, json_explain(text, raw, sc.pos, sc.duplicate))
+		msstd_sh_set_err(err, json_explain(text, raw, ps.sc.pos, ps.sc.duplicate))
 	}
-	return MS_STATUS_INVALID_DATA
-}
-
-export fn doc_child(d &JsonDoc, id, idx UInt) UInt {
-	if d.nodes[id].kind == KIND_ARRAY { return d.items[d.nodes[id].first + idx] }
-	return d.members[d.nodes[id].first + idx].val
-}
-
-export fn doc_key(d &JsonDoc, id, idx UInt) String {
-	return d.members[d.nodes[id].first + idx].key.clone()
+	return ParseResult(status: MS_STATUS_INVALID_DATA)
 }
 
 SPACES := "                                                                "

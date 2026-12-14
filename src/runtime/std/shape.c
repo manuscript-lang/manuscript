@@ -390,61 +390,6 @@ int32_t msstd_jr_map_op(int32_t op, void *slot, const void *t, int64_t ki, int64
   ms_slot_drop(v, b);
   return 0;
 }
-void msstd_jr_ctor_prim(const void *ctor, int64_t kind, uint8_t b, const MsString *s, void *out) {
-  const JsonCtorFn fn = (JsonCtorFn)(uintptr_t)ctor;
-  if (kind == 0) {
-    (void)fn(0, NULL, out);
-    return;
-  }
-  if (kind == 1) {
-    (void)fn(1, &b, out);
-    return;
-  }
-  MsString str = ms_string_clone(s);
-  (void)fn(kind, (uint8_t *)&str, out);
-}
-void *msstd_jr_tree_arr_op(int32_t op, void *list_slot, const void *arg, int64_t a, int64_t b, void *out) {
-  if (op == 0) {
-    MsList *l = ms_alloc_zeroed(sizeof *l);
-    if (b > 0) {
-      l->ptr = ms_alloc_zeroed((size_t)b * (size_t)a);
-      l->cap = (size_t)b;
-    }
-    return l;
-  }
-  MsList *l = list_slot;
-  if (op == 1) {
-    l->len = (size_t)a;
-    ((JsonCtorFn)(uintptr_t)arg)(4, (uint8_t *)l, out);
-  } else {
-    const MsTypeDesc *d = arg;
-    for (int64_t i = 0; i < a; i++) ms_slot_drop(d, l->ptr + (size_t)i * d->size);
-    ms_free(l->ptr);
-  }
-  ms_free(l);
-  return NULL;
-}
-void *msstd_jr_tree_map_op(int32_t op, void *map_slot, const void *d, const MsString *key, int64_t count, void *arg) {
-  if (op == 0) {
-    MsMap *m = ms_alloc_zeroed(sizeof *m);
-    msrt_map_new(m);
-    if (count > 0) msrt_map_reserve(m, &ms_desc_string, d, count);
-    return m;
-  }
-  if (op == 1) {
-    MsString k = ms_string_clone(key);
-    if (ms_map_insert_if_absent(map_slot, &ms_desc_string, d, (uint8_t *)&k, arg)) return (void *)(uintptr_t)1;
-    ms_string_release(&k);
-    ms_slot_drop(d, arg);
-    return NULL;
-  }
-  if (op == 2)
-    ((JsonCtorFn)(uintptr_t)d)(5, map_slot, arg);
-  else
-    msrt_map_drop(map_slot, &ms_desc_string, d);
-  ms_free(map_slot);
-  return NULL;
-}
 uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *slot) {
   JsonHookCtx *ctx = writer;
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_w_cb, memory_order_acquire);

@@ -15,12 +15,6 @@ export NO_SHAPE UInt := 18446744073709551615
 export JSON_DEPTH_CEILING UInt := 100000
 export MAX_DECODE_DEPTH := 2048
 export STRING_MAX_LENGTH UInt := 2147483647
-export KIND_NULL := 0
-export KIND_BOOL := 1
-export KIND_NUMBER := 2
-export KIND_STRING := 3
-export KIND_ARRAY := 4
-export KIND_OBJECT := 5
 export SH_VOID := 0
 export SH_BOOL := 1
 export SH_INT := 2
@@ -393,20 +387,6 @@ export fn jr_write_alt_tag(base Ptr[Void], flags Int, extra UInt, tag UInt32) Vo
 	} else {
 		jr_write_i64(dst, tag.to_int())
 	}
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn jr_desc_size(desc ConstPtr[Void]) UInt {
-	p ConstPtr[UInt32] := desc
-	return p.read().to_uint64()
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-export fn jr_desc_valid(desc ConstPtr[Void]) Bool {
-	sz := jr_desc_size(desc)
-	p ConstPtr[UInt32] := msstd_sh_add(desc, 4).as_const()
-	al := p.read()
-	return al <= 8 and sz > 0 and (sz % 8) == 0
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
