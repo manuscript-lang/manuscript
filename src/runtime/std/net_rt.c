@@ -258,9 +258,7 @@ uint8_t ms_net_finish(int status, const char *operation, MsErr *err) {
     case UV_EACCES: return MS_STATUS_PERMISSION_DENIED;
     default: break;
   }
-  MsFail fail = ms_fail_new();
-  ms_fail_uv_text(&fail, status, operation, ms_span_of(NULL, 0));
-  return ms_fail_finish(&fail, err);
+  return ms_std_uv_text(status, operation, ms_span_of(NULL, 0), err);
 }
 
 struct MsHttpMutex {

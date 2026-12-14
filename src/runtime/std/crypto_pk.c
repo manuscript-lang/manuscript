@@ -59,7 +59,7 @@ static uint8_t out_bytes(const uint8_t *data, size_t len, MsBytes *out) {
   return MS_STATUS_OK;
 }
 
-static uint8_t fail(uint8_t status, MsErr *err) { return ms_fail_status_finish(status, err); }
+static uint8_t fail(uint8_t status, MsErr *err) { return ms_std_status(status, err); }
 
 static bool is_ec(Kind k) { return k == K_P256 || k == K_P384 || k == K_P521; }
 

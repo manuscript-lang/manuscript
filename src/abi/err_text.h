@@ -20,6 +20,8 @@ void ms_err_take(MsErr *err, uint8_t *dst);
 
 /* Runtime side: stores `text` as the failure text of `err` (empty text stores none) and consumes `text`. */
 void ms_err_set(MsErr *err, MsString text);
+/* Runtime side: copies `span` into `err` (empty stores none). */
+void ms_err_set_span(MsErr *err, MsSpan span);
 
 /* Frees the text of an `MsErr` the runtime filled and nobody took. */
 void ms_err_release(MsErr *err);

@@ -70,12 +70,12 @@ void ms_zlib_encoder_free(void *h) {
 
 uint8_t ms_zlib_encoder_new(int64_t format, int64_t level, void **out, MsErr *err) {
   const int bits = window_bits(format);
-  if (bits == 0) return ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
-  if (level < 0 || level > 9) return ms_fail_status_finish(MS_STATUS_INVALID_INPUT, err);
+  if (bits == 0) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
+  if (level < 0 || level > 9) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   Encoder *e = ms_alloc_zeroed(sizeof *e);
   if (deflateInit2(&e->strm, (int)level, Z_DEFLATED, bits, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
     ms_free(e);
-    return ms_fail_status_finish(MS_STATUS_FAILED, err);
+    return ms_std_status(MS_STATUS_FAILED, err);
   }
   e->active = true;
   if (format == MS_ZLIB_GZIP) {
@@ -109,7 +109,7 @@ uint8_t ms_zlib_encode(void *h, const MsBytes *data, int64_t flush, int64_t max_
       total += OUT_CHUNK - e->strm.avail_out;
       if (e->strm.avail_out != 0) break;
     }
-    if (max_bytes >= 0 && total > (uint64_t)max_bytes) return ms_fail_status_finish(MS_STATUS_LIMIT_EXCEEDED, err);
+    if (max_bytes >= 0 && total > (uint64_t)max_bytes) return ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
     off += take;
     if (last) break;
   }
@@ -140,11 +140,11 @@ void ms_zlib_decoder_free(void *h) {
 /* `max_bytes` below zero means no limit. */
 uint8_t ms_zlib_decoder_new(int64_t format, int64_t max_bytes, void **out, MsErr *err) {
   const int bits = window_bits(format);
-  if (bits == 0) return ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
+  if (bits == 0) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
   Decoder *d = ms_alloc_zeroed(sizeof *d);
   if (inflateInit2(&d->strm, bits) != Z_OK) {
     ms_free(d);
-    return ms_fail_status_finish(MS_STATUS_FAILED, err);
+    return ms_std_status(MS_STATUS_FAILED, err);
   }
   d->active = true;
   d->gzip = format == MS_ZLIB_GZIP;
@@ -156,7 +156,7 @@ uint8_t ms_zlib_decoder_new(int64_t format, int64_t max_bytes, void **out, MsErr
 
 static uint8_t decoder_fail(Decoder *d, uint8_t status, MsErr *err) {
   d->failure = status;
-  return ms_fail_status_finish(status, err);
+  return ms_std_status(status, err);
 }
 
 /* Inflates until the output room is no longer filled, appending to `out`. `stop` is zlib's code. */
@@ -187,7 +187,7 @@ static uint8_t inflate_pending(Decoder *d, MsBytes *out, int *stop, MsErr *err) 
 uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, MsErr *err) {
   Decoder *d = (Decoder *)h;
   if (d == NULL) return MS_STATUS_OK;
-  if (d->failure != 0) return ms_fail_status_finish(d->failure, err);
+  if (d->failure != 0) return ms_std_status(d->failure, err);
   if (!d->active) return MS_STATUS_OK;
   const MsSpan in = ms_bytes_span(data);
   size_t off = 0;

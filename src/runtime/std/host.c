@@ -1,7 +1,7 @@
 /* runtime/std/host.c: the host queries of @std/os (process, system, environment, clock), the only code that calls libuv for
  * them. Each native takes and returns standard-library values (`String`, `Int`, the `MsHostMetrics` row of abi/abi.h), so
  * the standard library never names a libuv function or type. Text a native returns is built here, once, in its final
- * `MsString`; a failure goes through ms_fail_uv_finish like every other host call. */
+ * `MsString`; a failure goes through ms_std_uv like every other host call. */
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 #include <string.h>
@@ -42,8 +42,8 @@ static uint8_t text_out(FillText fill, const char *operation, bool path, MsStrin
     buffer = ms_alloc(capacity);
     rc = fill(buffer, &size);
   }
-  uint8_t status = ms_fail_uv_finish(rc, operation, no_name(), err);
-  if (rc == 0 && !take_text(buffer, size, path, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
+  uint8_t status = ms_std_uv(rc, operation, no_name(), err);
+  if (rc == 0 && !take_text(buffer, size, path, out)) status = ms_std_status(MS_STATUS_UNSUPPORTED, err);
   if (buffer != stack_buf) ms_free(buffer);
   return status;
 }
@@ -57,19 +57,19 @@ uint8_t ms_host_priority(int64_t pid, int64_t *out, MsErr *err) {
   int priority = 0;
   const int rc = uv_os_getpriority((uv_pid_t)pid, &priority);
   *out = priority;
-  return ms_fail_uv_finish(rc, "getpriority", no_name(), err);
+  return ms_std_uv(rc, "getpriority", no_name(), err);
 }
 
 uint8_t ms_host_set_priority(int64_t pid, int64_t priority, MsErr *err) {
-  return ms_fail_uv_finish(uv_os_setpriority((uv_pid_t)pid, (int)priority), "setpriority", no_name(), err);
+  return ms_std_uv(uv_os_setpriority((uv_pid_t)pid, (int)priority), "setpriority", no_name(), err);
 }
 
 uint8_t ms_host_title(MsString *out, MsErr *err) {
   char title[TITLE_MAX];
   const int rc = uv_get_process_title(title, sizeof title);
-  uint8_t status = ms_fail_uv_finish(rc, "title", no_name(), err);
+  uint8_t status = ms_std_uv(rc, "title", no_name(), err);
   if (rc == 0 && !take_text(title, ms_span_of_text(title).len, false, out))
-    status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
+    status = ms_std_status(MS_STATUS_UNSUPPORTED, err);
   return status;
 }
 
@@ -77,7 +77,7 @@ uint8_t ms_host_set_title(const MsString *title, MsErr *err) {
   MsStackCStr text;
   const int rc = uv_set_process_title(ms_stack_cstr_init(&text, ms_string_span(title)));
   ms_stack_cstr_free(&text);
-  return ms_fail_uv_finish(rc, "set title", no_name(), err);
+  return ms_std_uv(rc, "set title", no_name(), err);
 }
 
 /* The executable path: uv_exepath truncates silently when the buffer is short, so a result that fills it is read again with
@@ -95,8 +95,8 @@ uint8_t ms_host_executable(MsString *out, MsErr *err) {
     if (buffer != stack_buf) ms_free(buffer);
     buffer = ms_alloc(capacity);
   }
-  uint8_t status = ms_fail_uv_finish(rc, "executable", no_name(), err);
-  if (rc == 0 && !take_text(buffer, size, false, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
+  uint8_t status = ms_std_uv(rc, "executable", no_name(), err);
+  if (rc == 0 && !take_text(buffer, size, false, out)) status = ms_std_status(MS_STATUS_UNSUPPORTED, err);
   if (buffer != stack_buf) ms_free(buffer);
   return status;
 }
@@ -109,7 +109,7 @@ uint8_t ms_host_chdir(const MsString *path, MsErr *err) {
   MsStackCStr text;
   const int rc = uv_chdir(ms_stack_cstr_init(&text, ms_string_span(path)));
   ms_stack_cstr_free(&text);
-  return ms_fail_uv_finish(rc, "chdir", ms_string_span(path), err);
+  return ms_std_uv(rc, "chdir", ms_string_span(path), err);
 }
 
 uint8_t ms_host_env_is_set(const MsString *name) {
@@ -152,14 +152,14 @@ uint8_t ms_host_set_env(const MsString *name, const MsString *value, MsErr *err)
       uv_os_setenv(ms_stack_cstr_init(&key, ms_string_span(name)), ms_stack_cstr_init(&text, ms_string_span(value)));
   ms_stack_cstr_free(&key);
   ms_stack_cstr_free(&text);
-  return ms_fail_uv_finish(rc, "setenv", ms_string_span(name), err);
+  return ms_std_uv(rc, "setenv", ms_string_span(name), err);
 }
 
 uint8_t ms_host_unset_env(const MsString *name, MsErr *err) {
   MsStackCStr key;
   const int rc = uv_os_unsetenv(ms_stack_cstr_init(&key, ms_string_span(name)));
   ms_stack_cstr_free(&key);
-  return ms_fail_uv_finish(rc, "setenv", ms_string_span(name), err);
+  return ms_std_uv(rc, "setenv", ms_string_span(name), err);
 }
 
 /* ---- system ---- */
@@ -193,19 +193,19 @@ void ms_host_tmp_dir(MsBytes *out) {
 uint8_t ms_host_uname(int64_t kind, MsString *out, MsErr *err) {
   uv_utsname_t name;
   const int rc = uv_os_uname(&name);
-  uint8_t status = ms_fail_uv_finish(rc, "uname", no_name(), err);
+  uint8_t status = ms_std_uv(rc, "uname", no_name(), err);
   if (rc != 0) return status;
   char *field = kind == 1 ? name.sysname : kind == 2 ? name.release : kind == 3 ? name.version : name.machine;
   size_t size = strnlen(field, sizeof name.sysname);
   while (size > 0 && (field[size - 1] == ' ' || (field[size - 1] >= '\t' && field[size - 1] <= '\r'))) size--;
-  if (!take_text(field, size, false, out)) status = ms_fail_status_finish(MS_STATUS_UNSUPPORTED, err);
+  if (!take_text(field, size, false, out)) status = ms_std_status(MS_STATUS_UNSUPPORTED, err);
   return status;
 }
 
 uint8_t ms_host_metrics(MsHostMetrics *out, MsErr *err) {
   double uptime = 0, load[3] = {0, 0, 0};
   const int rc = uv_uptime(&uptime);
-  if (rc < 0) return ms_fail_uv_finish(rc, "uptime", no_name(), err);
+  if (rc < 0) return ms_std_uv(rc, "uptime", no_name(), err);
   uv_loadavg(load);
   const uint64_t free_memory = uv_get_free_memory();
   const double nanos = uptime * 1e9;
@@ -227,7 +227,7 @@ uint8_t ms_host_resident_memory(uint64_t *out, MsErr *err) {
   size_t rss = 0;
   const int rc = uv_resident_set_memory(&rss);
   *out = rss;
-  return ms_fail_uv_finish(rc, "resident memory", no_name(), err);
+  return ms_std_uv(rc, "resident memory", no_name(), err);
 }
 
 /* The number of logical processors libuv lists, or 1 when it cannot list them. */

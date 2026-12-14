@@ -330,7 +330,7 @@ uint8_t ms_h2_events(H2Session *s, MsList *out, MsErr *err) {
   *out = s->events;
   s->events = (MsList){0};
   ms_spin_unlock(&s->lock);
-  return ms_fail_status_finish(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }
 
 /* The request fields of the stream, once: the stream's task takes them when it starts. */
@@ -343,7 +343,7 @@ uint8_t ms_h2_take_fields(H2Session *s, int64_t stream, MsList *out, MsErr *err)
     st->fields = (MsList){0};
   }
   ms_spin_unlock(&s->lock);
-  return ms_fail_status_finish(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }
 
 /* The bytes ready to read from the stream's request body; 0 when none. */

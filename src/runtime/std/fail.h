@@ -6,27 +6,17 @@
 #include "abi/status.h"
 #include "base/string.h"
 
-typedef struct MsFail {
-  uint8_t status;
-  MsString message;
-} MsFail;
-
-MsFail ms_fail_new(void);
-bool ms_fail_failed(const MsFail *fail);
-void ms_fail_free(MsFail *fail);
-void ms_fail_status(MsFail *fail, uint8_t status);
-void ms_fail_text(MsFail *fail, const char *text);
-void ms_fail_uv(MsFail *fail, int code, const char *operation, MsSpan name);
-void ms_fail_uv_text(MsFail *fail, int code, const char *operation, MsSpan name);
-uint8_t ms_fail_kill(int code, MsErr *err);
-bool ms_fail_cancel_requested(void);
-bool ms_fail_poll_cancel(MsFail *fail);
-uint8_t ms_fail_finish(MsFail *fail, MsErr *err);
-uint8_t ms_fail_finish_at(MsFail *fail, MsSpan detail, MsErr *err);
-uint8_t ms_fail_finish_with(uint8_t status, MsString *text, MsErr *err);
-/* The status of a host call that returned `rc` (0 is success), with its failure text in `err`. */
-uint8_t ms_fail_uv_finish(int rc, const char *operation, MsSpan name, MsErr *err);
-/* `status`, with no failure text. */
-uint8_t ms_fail_status_finish(uint8_t status, MsErr *err);
+bool ms_std_cancelled(void);
+uint8_t ms_std_status_at(uint8_t status, MsSpan detail, MsErr *err);
+static inline uint8_t ms_std_status(uint8_t status, MsErr *err) {
+  return ms_std_status_at(status, ms_span_of(NULL, 0), err);
+}
+uint8_t ms_std_text(const char *text, MsErr *err);
+uint8_t ms_std_uv_at(int code, const char *operation, MsSpan name, MsSpan detail, MsErr *err);
+static inline uint8_t ms_std_uv(int code, const char *operation, MsSpan name, MsErr *err) {
+  return ms_std_uv_at(code, operation, name, ms_span_of(NULL, 0), err);
+}
+uint8_t ms_std_uv_text(int code, const char *operation, MsSpan name, MsErr *err);
+uint8_t ms_std_kill(int code, MsErr *err);
 
 #endif

@@ -25,22 +25,23 @@
 #include "runtime/sys/process.h"
 
 /* ---- failure classification and cancellation helpers ---- */
-MsFail ms_fail_new(void) { return (MsFail){.status = MS_STATUS_OK, .message = ms_string_empty()}; }
-bool ms_fail_failed(const MsFail *f) { return f->status != MS_STATUS_OK; }
-void ms_fail_free(MsFail *f) {
-  ms_string_release(&f->message);
-  f->message = ms_string_empty();
+bool ms_std_cancelled(void) { return !ms_pool_on_thread() && ms_cancel_flag() != 0; }
+uint8_t ms_std_status_at(uint8_t st, MsSpan detail, MsErr *err) {
+  *err = (MsErr){0};
+  if (st == MS_STATUS_OK) return MS_STATUS_OK;
+  if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
+  if (st != MS_STATUS_FAILED && detail.len > 0) ms_err_set_span(err, detail);
+  return st;
 }
-void ms_fail_status(MsFail *f, uint8_t status) {
-  ms_fail_free(f);
-  f->status = status;
+uint8_t ms_std_text(const char *text, MsErr *err) {
+  *err = (MsErr){0};
+  if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
+  ms_err_set_span(err, ms_span_of_text(text));
+  return MS_STATUS_FAILED;
 }
-void ms_fail_text(MsFail *f, const char *text) {
-  ms_fail_free(f);
-  f->status = MS_STATUS_FAILED;
-  f->message = ms_string_from_span(ms_span_of_text(text));
-}
-void ms_fail_uv_text(MsFail *f, int code, const char *op, MsSpan name) {
+uint8_t ms_std_uv_text(int code, const char *op, MsSpan name, MsErr *err) {
+  *err = (MsErr){0};
+  if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
   MsStrBuild b = ms_strbuild_new();
   ms_strbuild_append_text(&b, op);
   if (name.len != 0) {
@@ -49,12 +50,15 @@ void ms_fail_uv_text(MsFail *f, int code, const char *op, MsSpan name) {
   }
   ms_strbuild_append_text(&b, ": ");
   ms_strbuild_append_text(&b, uv_strerror(code));
-  ms_fail_free(f);
-  f->status = MS_STATUS_FAILED;
-  f->message = ms_strbuild_finish(&b);
+  ms_err_set_span(err, ms_strbuild_span(&b));
   ms_strbuild_free(&b);
+  return MS_STATUS_FAILED;
 }
-void ms_fail_uv(MsFail *f, int code, const char *op, MsSpan name) {
+uint8_t ms_std_uv_at(int code, const char *op, MsSpan name, MsSpan detail, MsErr *err) {
+  if (code == 0) {
+    *err = (MsErr){0};
+    return MS_STATUS_OK;
+  }
   static const struct {
     int uv;
     uint8_t st;
@@ -79,56 +83,11 @@ void ms_fail_uv(MsFail *f, int code, const char *op, MsSpan name) {
              {UV_ENFILE, MS_STATUS_TOO_MANY_OPEN}};
   code = ms_sys_fs_refine_error(code, (const char *)name.ptr, name.len);
   for (size_t i = 0; i < sizeof tbl / sizeof tbl[0]; i++)
-    if (tbl[i].uv == code) {
-      ms_fail_status(f, tbl[i].st);
-      return;
-    }
-  ms_fail_uv_text(f, code, op, name);
+    if (tbl[i].uv == code) return ms_std_status_at(tbl[i].st, detail, err);
+  return ms_std_uv_text(code, op, name, err);
 }
-uint8_t ms_fail_kill(int code, MsErr *err) {
-  MsFail f = ms_fail_new();
-  if (code == UV_ESRCH)
-    ms_fail_status(&f, MS_STATUS_NOT_FOUND);
-  else if (code != 0)
-    ms_fail_uv(&f, code, "kill", ms_span_of(NULL, 0));
-  return ms_fail_finish(&f, err);
-}
-bool ms_fail_cancel_requested(void) { return !ms_pool_on_thread() && ms_cancel_flag() != 0; }
-bool ms_fail_poll_cancel(MsFail *f) {
-  if (!ms_fail_cancel_requested()) return false;
-  ms_fail_text(f, "cancelled");
-  return true;
-}
-uint8_t ms_fail_finish_at(MsFail *f, MsSpan detail, MsErr *err) {
-  const uint8_t st = f->status;
-  ms_err_set(err, ms_string_empty());
-  if (st != MS_STATUS_OK && ms_fail_cancel_requested()) {
-    ms_fail_free(f);
-    return MS_STATUS_CANCELLED;
-  }
-  if (st == MS_STATUS_FAILED) {
-    ms_err_set(err, f->message);
-    f->message = ms_string_empty();
-  } else if (st != MS_STATUS_OK)
-    ms_err_set(err, ms_string_from_span(detail));
-  return st;
-}
-uint8_t ms_fail_finish(MsFail *f, MsErr *err) { return ms_fail_finish_at(f, ms_span_of(NULL, 0), err); }
-uint8_t ms_fail_finish_with(uint8_t st, MsString *text, MsErr *err) {
-  MsFail f = {.status = st, .message = *text};
-  *text = ms_string_empty();
-  return ms_fail_finish(&f, err);
-}
-
-uint8_t ms_fail_status_finish(uint8_t status, MsErr *err) {
-  MsFail f = ms_fail_new();
-  ms_fail_status(&f, status);
-  return ms_fail_finish(&f, err);
-}
-uint8_t ms_fail_uv_finish(int rc, const char *operation, MsSpan name, MsErr *err) {
-  MsFail f = ms_fail_new();
-  if (rc != 0) ms_fail_uv(&f, rc, operation, name);
-  return ms_fail_finish(&f, err);
+uint8_t ms_std_kill(int code, MsErr *err) {
+  return code == UV_ESRCH ? ms_std_status(MS_STATUS_NOT_FOUND, err) : ms_std_uv(code, "kill", ms_span_of(NULL, 0), err);
 }
 
 /* ---- system, environment, and signal natives ---- */
@@ -144,8 +103,8 @@ static bool text_ok(const char *t) {
   return ms_utf8_is_valid(s.ptr, s.len);
 }
 static MsString text_str(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
-static uint8_t ret_status(uint8_t st, MsErr *err) { return ms_fail_status_finish(st, err); }
-static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) { return ms_fail_uv_finish(rc, op, name, err); }
+static uint8_t ret_status(uint8_t st, MsErr *err) { return ms_std_status(st, err); }
+static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) { return ms_std_uv(rc, op, name, err); }
 
 int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
   const int64_t fresh = (int64_t)((uint64_t)millis << STAMP_SEQUENCE_BITS) | (seed & SEED_MASK);
@@ -157,16 +116,13 @@ int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
   return next;
 }
 uint8_t ms_host_fail(int64_t rc, const MsString *op, const MsString *name, MsErr *err) {
-  MsFail f = ms_fail_new();
-  if (rc != 0) {
-    const MsSpan os = ms_string_span(op);
-    char buf[64];
-    const size_t n = os.len < sizeof buf - 1 ? os.len : sizeof buf - 1;
-    if (n > 0) memcpy(buf, os.ptr, n);
-    buf[n] = '\0';
-    ms_fail_uv(&f, (int)rc, buf, ms_string_span(name));
-  }
-  return ms_fail_finish(&f, err);
+  if (rc == 0) return ms_std_status(MS_STATUS_OK, err);
+  const MsSpan os = ms_string_span(op);
+  char buf[64];
+  const size_t n = os.len < sizeof buf - 1 ? os.len : sizeof buf - 1;
+  if (n > 0) memcpy(buf, os.ptr, n);
+  buf[n] = '\0';
+  return ms_std_uv((int)rc, buf, ms_string_span(name), err);
 }
 int64_t msstd_sys_platform_bits(void) {
 #if defined(_WIN32)
@@ -307,14 +263,14 @@ static bool raise_self(int64_t pid, int sig) {
 }
 uint8_t msstd_process_send_signal(int64_t pid, int64_t sig, MsErr *err) {
   if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig > MAX_SIG) return ret_status(MS_STATUS_INVALID_INPUT, err);
-  return raise_self(pid, (int)sig) ? ret_status(MS_STATUS_OK, err) : ms_fail_kill(uv_kill((int)pid, (int)sig), err);
+  return raise_self(pid, (int)sig) ? ret_status(MS_STATUS_OK, err) : ms_std_kill(uv_kill((int)pid, (int)sig), err);
 }
 uint8_t msstd_process_kill(int64_t pid, int64_t sig, MsErr *err) {
   if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig >= MS_SYS_KILL_COUNT)
     return ret_status(MS_STATUS_INVALID_INPUT, err);
   const int own = sig == MS_SYS_KILL_INTERRUPT ? 2 : (sig == MS_SYS_KILL_TERMINATE ? 15 : 0);
   return (own != 0 && raise_self(pid, own)) ? ret_status(MS_STATUS_OK, err)
-                                            : ms_fail_kill(ms_sys_kill_send(pid, (MsSysKill)sig), err);
+                                            : ms_std_kill(ms_sys_kill_send(pid, (MsSysKill)sig), err);
 }
 static int64_t usecs(uv_timeval_t t) { return (int64_t)t.tv_sec * 1000000 + (int64_t)t.tv_usec; }
 uint8_t msstd_process_resource_usage(MsProcessResources *out, MsErr *err) {

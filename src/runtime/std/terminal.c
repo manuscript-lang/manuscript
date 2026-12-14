@@ -222,7 +222,7 @@ void msstd_terminal_raw_terminal_set_restore(void *h, const MsString *text) {
 }
 // Delivers a pending cancel to the running task; true when there was one.
 static bool cancelled(void) {
-  if (!ms_fail_cancel_requested()) return false;
+  if (!ms_std_cancelled()) return false;
   ms_cancel_deliver();
   return true;
 }

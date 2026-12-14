@@ -5,6 +5,14 @@
 
 #include "base/alloc.h"
 
+void ms_err_set_span(MsErr *err, MsSpan span) {
+  *err = (MsErr){0};
+  if (span.len > 0) {
+    err->text = ms_alloc(span.len);
+    memcpy(err->text, span.ptr, span.len);
+    err->len = span.len;
+  }
+}
 void ms_err_set(MsErr *err, MsString text) {
   *err = (MsErr){0};
   if ((text.tagged >> MS_STRING_TAG_SHIFT) == 0) {
@@ -17,12 +25,7 @@ void ms_err_set(MsErr *err, MsString text) {
     ms_string_release(&text);
     return;
   }
-  const MsSpan span = ms_string_span(&text);
-  if (span.len > 0) {
-    err->text = ms_alloc(span.len);
-    memcpy(err->text, span.ptr, span.len);
-    err->len = span.len;
-  }
+  ms_err_set_span(err, ms_string_span(&text));
   ms_string_release(&text);
 }
 void ms_err_release(MsErr *err) {
