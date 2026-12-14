@@ -149,7 +149,7 @@ fn scan_number(data &Bytes, start, radix UInt) NumberRun {
 	var x = 0
 
 	while i < data.length() {
-		digit := radix_digit(data.get(i).to_int())
+		digit := radix_digit(data[i])
 		base := radix.to_int() or 0
 		if digit >= base { break }
 
@@ -222,7 +222,7 @@ fn name_end(data &Bytes, from UInt) UInt {
 	while i < data.length() {
 		c := data.get(i)
 		i += 1
-		if ascii_alnum(c.to_int()) { continue }
+		if ascii_alnum(c) { continue }
 
 		if c != b';' { i -= 1 }
 		break

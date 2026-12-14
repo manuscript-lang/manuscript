@@ -3,7 +3,8 @@ import (
 
 	msrt_bytes_find_from, msrt_bytes_rare, msrt_bytes_rfind, msrt_string_fields,
 	msrt_string_reserve, msrt_string_trim_by from "@std/internal/abi/runtime.ms",
-	ascii_alnum, ascii_letter, ascii_lower from "@std/internal/text/ascii.ms",
+	ascii_alnum, ascii_equal_fold_bytes, ascii_letter, ascii_lower, ascii_lower_bytes,
+	first_non_ascii, has_ascii_upper from "@std/internal/text/ascii.ms",
 	msrt_string_from_scalars, msrt_string_index_any, msrt_string_trim_chars,
 	normalize_text, string_replace_first_impl, string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
@@ -214,7 +215,7 @@ fn String.equal_fold(other &String) Bool {
 		a := left.get(at)
 		b := right.get(at)
 		if a >= 128 or b >= 128 { return fold_key(self) == fold_key(other) }
-		if ascii_lower(a.to_int()) != ascii_lower(b.to_int()) { return false }
+		if ascii_lower(a) != ascii_lower(b) { return false }
 
 		at += 1
 	}
@@ -222,6 +223,26 @@ fn String.equal_fold(other &String) Bool {
 	// A longer text keeps scalars the shorter one lacks, and no case mapping erases a
 	// scalar, so the keys differ in length.
 	return left.length() == right.length()
+}
+
+// Reports whether every byte of the text is ASCII (below 0x80).
+fn String.is_ascii() Bool {
+	return first_non_ascii(self.view_bytes(), self.length(), 0) == self.length()
+}
+
+// Lowercases ASCII capitals (`A`-`Z`); other scalars, such as the Kelvin sign, are
+// unchanged.
+fn String.ascii_lower() String {
+	bytes := self.view_bytes()
+	if not has_ascii_upper(bytes) { return self.clone() }
+
+	return ascii_lower_bytes(bytes).decode_utf8() or ""
+}
+
+// Compares text ignoring ASCII case (`A`-`Z` equals `a`-`z`); non-ASCII scalars are
+// compared exactly.
+fn String.ascii_equal_fold(other &String) Bool {
+	return ascii_equal_fold_bytes(self.view_bytes(), other.view_bytes())
 }
 
 // Capital sharp s (U+1E9E) uppercases to itself but is the capital form of "ß", so it
@@ -290,13 +311,8 @@ fn String.capitalize() String {
 // of letters, digits and apostrophes. Each word is lowercased as a whole, so a final
 // sigma stays final (`ΑΣ` becomes `Ας`).
 fn String.title() String {
-	bytes := self.view_bytes()
-	count := bytes.length()
-	var at UInt = 0
-	while at < count and bytes.get(at) < 128 { at += 1 }
-	if at < count { return title_scalars(self) }
-
-	return title_ascii(self, bytes)
+	if not self.is_ascii() { return title_scalars(self) }
+	return title_ascii(self, self.view_bytes())
 }
 
 // `title` for ASCII text: lowercase it once and copy the lowercase runs between the
@@ -309,12 +325,12 @@ fn title_ascii(text &String, bytes &Bytes) String {
 
 	for i in 0..bytes.length() {
 		b := bytes.get(i)
-		word := ascii_alnum(b.to_int()) or b == b'\''
+		word := ascii_alnum(b) or b == b'\''
 
-		if word and not in_word and ascii_letter(b.to_int()) {
+		if word and not in_word and ascii_letter(b) {
 			out += lowered.view(copied, i)
 
-			letter := if b <= b'Z' { b.to_uint64() - 65 } else { b.to_uint64() - 97 }
+			letter := (if b <= b'Z' { b - b'A' } else { b - b'a' }).to_uint64()
 			out += "ABCDEFGHIJKLMNOPQRSTUVWXYZ".view(letter, letter + 1)
 			copied = i + 1
 		}

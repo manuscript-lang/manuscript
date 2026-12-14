@@ -5,7 +5,6 @@ import (
 	ReadStream, through from "@std/io/io.ms",
 
 	make_part, multipart_source from "@std/internal/http/multipart.ms",
-	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 /*
@@ -60,14 +59,14 @@ export type Headers {
 // Returns the first value for `name` as a view, ignoring case, or null.
 fn hold Headers.get(name &String) &String? {
 	for field in self.fields {
-		if ascii_equal_fold(field.name, name) { return field.value }
+		if field.name.ascii_equal_fold(name) { return field.value }
 	}
 	return null
 }
 
 // Returns every value for `name`, ignoring case, in order.
 fn Headers.get_all(name &String) List[String] {
-	return self.fields.filter(field => ascii_equal_fold(field.name, name)).map(
+	return self.fields.filter(field => field.name.ascii_equal_fold(name)).map(
 		field => (field.value.clone())
 	)
 }

@@ -43,7 +43,7 @@ fn read_number(
 	n := text.length()
 
 	while at < n {
-		d := hex_value(text.get(at).to_int())
+		d := hex_value(text[at])
 		if d < 0 or d >= radix { break }
 		if count == max_digits or (radix == 10 and count == 1 and value == 0) {
 			return null

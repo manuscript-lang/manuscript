@@ -11,9 +11,9 @@
 
 import (
 	quote_text from "@std/data/quote.ms",
+	is_ascii_alnum, is_ascii_letter, is_digit from "@std/unicode.ms",
 
 	within from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	Context, count, exceeded, invalid from "@std/internal/yaml/base.ms",
 	block from "@std/internal/yaml/flow.ms",
 	close_document, has_body, next_starts, open_document,
@@ -166,8 +166,8 @@ RESERVED_WORDS List[String] := [
 // Whether `key` can be written without quotes: it reads back as the same string.
 fn is_plain_key(key &String) Bool {
 	first := key.scalar_at(0, default: 0)
-	if not (ascii_letter(first) or first == 95) { return false }
-	if not key.scalar_values().all(c => ascii_alnum(c) or c == 95 or c == 45) {
+	if not (is_ascii_letter(first) or first == 95) { return false }
+	if not key.scalar_values().all(c => is_ascii_alnum(c) or c == 95 or c == 45) {
 		return false
 	}
 
@@ -180,7 +180,7 @@ fn plain_integer(text &String) Bool {
 	start UInt := if text.starts_with("-") or text.starts_with("+") { 1 } else { 0 }
 	return (
 		start < text.length()
-		and text.view(start, text.length()).scalar_values().all(c => ascii_digit(c))
+		and text.view(start, text.length()).scalar_values().all(c => is_digit(c))
 	)
 }
 

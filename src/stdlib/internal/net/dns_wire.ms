@@ -13,8 +13,8 @@ export type DnsConfig {
 	ndots UInt = 1
 }
 
-fn is_blank(b Int) Bool {
-	return b == 32 or b == 9 or b == 13
+fn is_blank(b UInt8) Bool {
+	return b == b' ' or b == b'\t' or b == b'\r'
 }
 
 type WordResult {
@@ -25,11 +25,11 @@ type WordResult {
 fn next_word(line &Bytes, start UInt) WordResult? {
 	var at UInt = start
 	n := line.length()
-	while at < n and is_blank(line.get(at).to_int()) { at += 1 }
+	while at < n and is_blank(line[at]) { at += 1 }
 	if at >= n { return null }
 
 	wstart := at
-	while at < n and not is_blank(line.get(at).to_int()) { at += 1 }
+	while at < n and not is_blank(line[at]) { at += 1 }
 	return WordResult(word: line.view(wstart, at).clone(), next: at)
 }
 

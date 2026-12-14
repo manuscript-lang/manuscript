@@ -356,10 +356,8 @@ fn base32_tail(
 
 fn b64_has_ws(data &Bytes) Bool {
 	for i in 0..data.length() {
-		b := data.get(i).to_int()
-		if ascii_json_space(b) { return true }
+		if ascii_json_space(data[i]) { return true }
 	}
-
 	return false
 }
 

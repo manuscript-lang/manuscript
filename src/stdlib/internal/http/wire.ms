@@ -7,7 +7,7 @@ import (
 
 	to_u8 from "@std/internal/c/int.ms",
 	bytes_clean from "@std/internal/path/core.ms",
-	ascii_lower, hex_value from "@std/internal/text/ascii.ms",
+	ascii_equal_fold_bytes, hex_value from "@std/internal/text/ascii.ms",
 )
 
 SNIFF_LEN UInt := 512
@@ -82,12 +82,7 @@ fn eq_lit_ci(hold data &Bytes, off, end UInt, lit &String) Bool {
 	ln := lb.length()
 	if end > data.length() or off + ln > end { return false }
 
-	for i in 0..ln {
-		if ascii_lower(u8(data, off + i)) != ascii_lower(lb[i].to_int()) {
-			return false
-		}
-	}
-	return true
+	return ascii_equal_fold_bytes(data.view(off, off + ln), lb)
 }
 
 fn eq_str_exact(hold data &Bytes, off, end UInt, lit &String) Bool {
@@ -383,8 +378,8 @@ fn percent_decode_path(hold data &Bytes, off, len UInt, var out &BytesBuilder) U
 		if b == 37 {
 			if i + 2 >= len { return null }
 
-			h1 := hex_value(u8(data, off + i + 1))
-			h2 := hex_value(u8(data, off + i + 2))
+			h1 := hex_value(data[off + i + 1])
+			h2 := hex_value(data[off + i + 2])
 			if h1 < 0 or h2 < 0 { return null }
 
 			dv = (h1 * 16) + h2

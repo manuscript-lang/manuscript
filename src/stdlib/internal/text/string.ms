@@ -38,7 +38,7 @@ export fn string_reverse_impl(hold text &String) String {
 
 		while end > 0 {
 			var start = end - 1
-			while start > 0 and end - start < 4 and (raw[start].to_int() & 0xC0) == 0x80 {
+			while start > 0 and end - start < 4 and (raw[start] & 0xC0) == 0x80 {
 				start -= 1
 			}
 			out.append_bytes(raw.view(start, end))
@@ -100,7 +100,7 @@ fn decode_rune_last(bytes &Bytes, begin, end UInt) Utf8Rune {
 
 	while start > lim {
 		start -= 1
-		if (bytes[start].to_int() & 0xC0) != 0x80 { break }
+		if (bytes[start] & 0xC0) != 0x80 { break }
 	}
 
 	r := decode_rune(bytes, start, end)

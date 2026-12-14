@@ -1,8 +1,4 @@
-import (
-	Bytes from "@std/bytes.ms",
-
-	ascii_lower_text from "@std/internal/text/ascii.ms",
-)
+import Bytes from "@std/bytes.ms"
 
 // Token types.
 export T_ERROR := 0
@@ -173,23 +169,10 @@ export fn is_space(c Int) Bool {
 	return c == 32 or c == 10 or c == 13 or c == 9 or c == 12
 }
 
-// Whether `src[start, end)` has a byte that is an ASCII capital or at least 128.
-fn needs_ascii_lowering(src &Bytes, start, end UInt) Bool {
-	for i in start..end {
-		b := src.get(i).to_int()
-		if (b >= 65 and b <= 90) or b >= 128 { return true }
-	}
-
-	return false
-}
-
 // The text of `src[start, end)` with ASCII capitals lower-cased (other scalars
 // unchanged).
 export fn lowered_text(src &Bytes, start, end UInt) String {
-	text := src.view(start, end).decode_utf8() or ""
-	if not needs_ascii_lowering(src, start, end) { return text }
-
-	return ascii_lower_text(text)
+	return (src.view(start, end).decode_utf8() or "").ascii_lower()
 }
 
 // Line breaks are normalized to LF.
@@ -290,7 +273,7 @@ export fn lower_scalars(text &String) String {
 // Whether `pos` is the start of a UTF-8 scalar (or the end) in `b`.
 export fn valid_boundary(b &Bytes, pos UInt) Bool {
 	if pos >= b.length() { return true }
-	return b.get(pos).to_int() < 128 or b.get(pos).to_int() >= 192
+	return b.get(pos) < 128 or b.get(pos) >= 192
 }
 
 // SVG element names that keep mixed case, keyed by their lower-case form.

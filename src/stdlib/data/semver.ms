@@ -1,4 +1,4 @@
-import ascii_alnum, ascii_digit from "@std/internal/text/ascii.ms"
+import is_ascii_alnum, is_digit from "@std/unicode.ms"
 
 // Compares the pre-release identifiers: a release sorts after any pre-release,
 // identifiers compare pairwise, and the longer list wins when the shared ones are
@@ -138,7 +138,7 @@ export fn parse(text &String) Version! {
 // Digits only, at least one; the caller has already rejected non-ASCII through scalar
 // values.
 fn all_digits(scalars &List[Int]) Bool {
-	return not scalars.is_empty() and scalars.all(scalar => ascii_digit(scalar))
+	return not scalars.is_empty() and scalars.all(scalar => is_digit(scalar))
 }
 
 fn has_leading_zero(scalars &List[Int]) Bool {
@@ -149,7 +149,7 @@ fn has_leading_zero(scalars &List[Int]) Bool {
 fn valid_identifier(scalars &List[Int]) Bool {
 	return (
 		not scalars.is_empty()
-		and scalars.all(scalar => ascii_alnum(scalar) or scalar == 45)
+		and scalars.all(scalar => is_ascii_alnum(scalar) or scalar == 45)
 	)
 }
 

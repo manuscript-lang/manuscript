@@ -3,13 +3,14 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
+	is_ascii_alnum from "@std/unicode.ms",
 
 	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexOwner from "@std/internal/abi/types.ms",
 	MatchScratch, Scan, ms_regex_scratch from "@std/internal/regex/regex.ms",
 	I64_MAX, NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
+	decimal_value from "@std/internal/text/ascii.ms",
 )
 
 // Replacement over a compiled `Regex`, with optional `$name` / `${name}` expansion of
@@ -27,7 +28,7 @@ fn append_bounded(var out &BytesBuilder, chunk &Bytes, limit UInt) Bool {
 }
 
 fn is_name_byte(b Int) Bool {
-	return ascii_alnum(b) or b == 95
+	return is_ascii_alnum(b) or b == 95
 }
 
 fn parse_group_number(name &Bytes) UInt? {

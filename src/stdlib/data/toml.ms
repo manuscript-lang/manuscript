@@ -3,9 +3,9 @@
 
 import (
 	quote_text from "@std/data/quote.ms",
+	is_ascii_alnum from "@std/unicode.ms",
 
 	within from "@std/internal/runtime/errors.ms",
-	ascii_alnum from "@std/internal/text/ascii.ms",
 	datetime_valid from "@std/internal/toml/lex.ms",
 	Document, Node, limit_exceeded, read_document from "@std/internal/toml/read.ms",
 )
@@ -138,7 +138,7 @@ type Writer {
 fn format_key(key &String) String {
 	bare := (
 		not key.is_empty()
-		and key.scalar_values().all(c => ascii_alnum(c) or c == 95 or c == 45)
+		and key.scalar_values().all(c => is_ascii_alnum(c) or c == 95 or c == 45)
 	)
 	if bare { return key.clone() }
 

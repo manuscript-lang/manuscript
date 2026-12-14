@@ -358,7 +358,7 @@ fn truncated(text &String, limit UInt) String {
 
 	raw := text.view_bytes()
 	var end UInt = limit
-	while end > 0 and raw.get(end).to_int() >= 128 and raw.get(end).to_int() < 192 {
+	while end > 0 and raw.get(end) >= 128 and raw.get(end) < 192 {
 		end -= 1
 	}
 	return f"{text.view(0, end)}..."

@@ -27,7 +27,7 @@ fn parse_hex4(raw &Bytes, n, at UInt) Int? {
 	var i = at
 
 	while i < at + 4 {
-		d := hex_value(raw.get(i).to_int())
+		d := hex_value(raw[i])
 		if d < 0 { return null }
 
 		v = (v << 4) | d
@@ -104,7 +104,7 @@ export fn skip_space(raw &Bytes, var sc &Scanner) Void {
 	while sc.pos < sc.n {
 		c := raw.get(sc.pos)
 
-		if ascii_json_space(c.to_int()) {
+		if ascii_json_space(c) {
 			sc.pos += 1
 		} else {
 			return

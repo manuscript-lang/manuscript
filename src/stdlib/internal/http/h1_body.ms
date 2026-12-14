@@ -50,7 +50,7 @@ fn parse_chunk_size_slice(hold bv &Bytes) Int {
 	var val = 0
 
 	for i in start..end {
-		d := hex_value(u8(bv, i))
+		d := hex_value(bv[i])
 		if d < 0 { return -1 }
 
 		val = (val * 16) + d

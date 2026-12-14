@@ -4,8 +4,9 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	is_digit, is_hex_digit from "@std/unicode.ms",
 
-	ascii_digit, ascii_hex, byte_at from "@std/internal/text/ascii.ms",
+	byte_at, hex_value from "@std/internal/text/ascii.ms",
 )
 
 type ScreenRes {
@@ -31,7 +32,7 @@ export fn column_of(pat &Bytes, offset UInt) UInt {
 
 		if b == b'\n' {
 			col = 1
-		} else if (b.to_int() & 0xC0) != 0x80 {
+		} else if (b & 0xC0) != 0x80 {
 			col += 1
 		}
 	}
@@ -44,11 +45,11 @@ fn hex_escape_ok(pat &Bytes, i UInt) Bool {
 
 	if byte_at(pat, i + 2) == 123 {
 		var j UInt = i + 3
-		while j < n and ascii_hex(pat.get(j).to_int()) { j += 1 }
+		while j < n and hex_value(pat[j]) >= 0 { j += 1 }
 		return j > i + 3 and byte_at(pat, j) == 125
 	}
 
-	return ascii_hex(byte_at(pat, i + 2))
+	return is_hex_digit(byte_at(pat, i + 2))
 }
 
 fn bad_hex_escape(pat &Bytes, i UInt) Bool {
@@ -108,10 +109,7 @@ fn refused_look(e, f Int) String {
 }
 
 fn is_recursion(e, f Int) Bool {
-	return (
-		e == 82 or e == 38 or ascii_digit(e)
-		or ((e == 43 or e == 45) and ascii_digit(f))
-	)
+	return (e == 82 or e == 38 or is_digit(e) or ((e == 43 or e == 45) and is_digit(f)))
 }
 
 fn refused_call(e, f Int) String {

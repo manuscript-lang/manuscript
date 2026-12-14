@@ -2,8 +2,8 @@ import (
 	YamlValue from "@std/data/yaml.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+	is_digit, is_hex_digit from "@std/unicode.ms",
 
-	ascii_digit, ascii_hex from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, advance, blank, blank_trim_view, cur, flow_indicator, flow_invalid,
 	flow_position, separates_colon, step, yaml_invalid,
@@ -148,7 +148,7 @@ export fn quoted(var flow &Flow) String! {
 }
 
 fn digit_text(text &String) Bool {
-	return text != "" and text.scalar_values().all(code => ascii_digit(code))
+	return text != "" and text.scalar_values().all(code => is_digit(code))
 }
 
 // `text` without one leading sign, borrowed from `text`.
@@ -165,7 +165,7 @@ fn based_number(clean, text &String) Bool {
 
 	is_hex := clean.starts_with("0x")
 	return clean.view(2, clean.length()).scalar_values().all(
-		c => if is_hex { ascii_hex(c) } else { c >= 48 and c <= 55 }
+		c => if is_hex { is_hex_digit(c) } else { c >= 48 and c <= 55 }
 	)
 }
 

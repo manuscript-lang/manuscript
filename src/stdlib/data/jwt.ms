@@ -331,7 +331,7 @@ fn includes_audience(claim &JsonValue, audience &String) Bool {
 // Appends the DER INTEGER at `at` to `out` as a `width`-byte big-endian number and
 // returns the offset after it.
 fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
-	if at + 2 > der.length() or der.get(at).to_int() != 2 {
+	if at + 2 > der.length() or der.get(at) != 2 {
 		return error(jwt_invalid_key())
 	}
 
@@ -355,7 +355,7 @@ fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 fn der_to_raw(der &Bytes, width UInt) Bytes! {
 	if der.length() < 8 or der.get(0) != 0x30 { return error(jwt_invalid_key()) }
 
-	var at UInt = if der.get(1).to_int() >= 128 { 3 } else { 2 }
+	var at UInt = if der.get(1) >= 128 { 3 } else { 2 }
 	var out = BytesBuilder()
 	for side in 0..2 { at = append_der_integer(der, at, width, out)? }
 	return ok(out.build())
@@ -372,7 +372,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 		var start = piece * half
 		while start + 1 < end and raw.get(start) == 0 { start += 1 }
 
-		pad := raw.get(start).to_int() >= 128
+		pad := raw.get(start) >= 128
 		size := if pad { end - start + 1 } else { end - start }
 		body.append(2)
 		body.append(size.to_uint8_wrapping())

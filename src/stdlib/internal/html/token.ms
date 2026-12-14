@@ -1,4 +1,6 @@
 import (
+	is_ascii_letter from "@std/unicode.ms",
+
 	A_IFRAME, A_NOEMBED, A_NOFRAMES, A_NOSCRIPT, A_PLAINTEXT, A_SCRIPT, A_STYLE,
 	A_TEXTAREA, A_TITLE, A_XMP, atom_of_range from "@std/internal/html/atoms.ms",
 	decode_references from "@std/internal/html/entities.ms",
@@ -8,7 +10,7 @@ import (
 	RAW_NONE, RAW_PLAINTEXT, T_COMMENT, T_DOCTYPE, T_END, T_ERROR, T_SELF_CLOSING,
 	T_START, T_TEXT, convert_newlines, is_space,
 	lowered_text from "@std/internal/html/text.ms",
-	ascii_letter, byte_at from "@std/internal/text/ascii.ms",
+	byte_at from "@std/internal/text/ascii.ms",
 )
 
 // The atom of each raw-text element, indexed by `RAW_*` id.
@@ -216,7 +218,7 @@ export fn next_token(var p &Parser) Int {
 
 // The token type a `<` followed by `c` opens, or `T_ERROR` when it is plain text.
 fn markup_type(c Int) Int {
-	if ascii_letter(c) { return T_START }
+	if is_ascii_letter(c) { return T_START }
 	if c == 47 { return T_END }
 	if c == 33 or c == 63 { return T_COMMENT }
 
@@ -287,7 +289,7 @@ fn read_end_tag(var p &Parser) Int {
 	if p.eof { return NO_MARKUP }
 	if d == 62 { return T_COMMENT }
 
-	if ascii_letter(d) {
+	if is_ascii_letter(d) {
 		read_tag(p, false)
 		if p.eof { return T_ERROR }
 

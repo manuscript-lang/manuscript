@@ -22,7 +22,6 @@ import (
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
 	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	invalid_input, limit_exceeded, within from "@std/internal/runtime/errors.ms",
-	ascii_lower_text from "@std/internal/text/ascii.ms",
 	WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
 	ws_server_upgrade from "@std/internal/ws/ws.ms",
 )
@@ -49,7 +48,7 @@ export opaque type HttpHeaders {
 fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 	if not header_valid_name(name.view_bytes()) { return error(invalid_input()) }
 
-	key := ascii_lower_text(name)
+	key := name.ascii_lower()
 	bytes := value.view_bytes().clone()
 
 	if var field = self.fields[key]? {
@@ -62,7 +61,7 @@ fn var HttpHeaders.append[T Writable](name &String, value &T) Void! {
 // Returns the first value as text, or null for an absent name. A value that is not
 // valid UTF-8 is skipped; read it with get_all_bytes.
 fn HttpHeaders.get(name &String) String? {
-	found := self.fields.get(ascii_lower_text(name))
+	found := self.fields.get(name.ascii_lower())
 	if found == null { return null }
 
 	for value in found.values {
@@ -77,7 +76,7 @@ fn HttpHeaders.get(name &String) String? {
 // A received value that is not valid UTF-8 is left out; read it with get_all_bytes.
 fn HttpHeaders.get_all(name &String) List[String] {
 	var out List[String] = []
-	found := self.fields.get(ascii_lower_text(name))
+	found := self.fields.get(name.ascii_lower())
 	if found == null { return out }
 
 	for value in found.values {
@@ -91,7 +90,7 @@ fn HttpHeaders.get_all(name &String) List[String] {
 // Returns the raw bytes of every value as an owned list, or null for an absent
 // name.
 fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
-	found := self.fields.get(ascii_lower_text(name))
+	found := self.fields.get(name.ascii_lower())
 	if found == null { return null }
 
 	return found.values.clone()
@@ -99,7 +98,7 @@ fn HttpHeaders.get_all_bytes(name &String) List[Bytes]? {
 
 // Reports whether the name has any value, whatever its encoding.
 fn HttpHeaders.contains(name &String) Bool {
-	return self.fields.contains(ascii_lower_text(name))
+	return self.fields.contains(name.ascii_lower())
 }
 
 // Returns the names in insertion order, each as spelled when first inserted.
@@ -110,7 +109,7 @@ fn HttpHeaders.names() List[String] {
 // Removes a name and its values; an absent name changes nothing. Previously returned
 // value lists remain unchanged.
 fn var HttpHeaders.remove(name &String) Void {
-	self.fields.remove(ascii_lower_text(name))
+	self.fields.remove(name.ascii_lower())
 }
 
 // Copies every name and value into independent headers.

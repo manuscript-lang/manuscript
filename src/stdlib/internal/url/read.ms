@@ -4,9 +4,9 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
+	is_ascii_letter, is_digit from "@std/unicode.ms",
 
-	ascii_digit, ascii_letter, ascii_lower,
-	ascii_lower_bytes from "@std/internal/text/ascii.ms",
+	ascii_lower, ascii_lower_bytes from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
 	EscapeMode, count_byte, empty, escape, has_control, is_canonical, is_star,
 	last_index, starts_with, sub, unescape, valid_encoded, valid_optional_port,
@@ -15,7 +15,7 @@ import (
 
 // Whether `c` may follow the first letter of a scheme, but not start one.
 fn is_scheme_tail(c Int) Bool {
-	return ascii_digit(c) or c == 43 or c == 45 or c == 46
+	return is_digit(c) or c == 43 or c == 45 or c == 46
 }
 
 // The length of the scheme (0 for none), or null for an empty scheme before `:`.
@@ -24,12 +24,12 @@ fn scheme_length(raw &Bytes) UInt? {
 
 	first := raw.get(0).to_int()
 	if first == 58 { return null }
-	if not ascii_letter(first) { return 0 }
+	if not is_ascii_letter(first) { return 0 }
 
 	for i in 1..raw.length() {
 		c := raw.get(i).to_int()
 		if c == 58 { return i }
-		if not ascii_letter(c) and not is_scheme_tail(c) { return 0 }
+		if not is_ascii_letter(c) and not is_scheme_tail(c) { return 0 }
 	}
 
 	return 0
@@ -82,7 +82,8 @@ fn lower_bytes(data &Bytes) Bytes {
 	var i UInt = 0
 
 	while i < data.length() {
-		c := data.get(i).to_int()
+		b := data.get(i)
+		c := b.to_int()
 		var width = utf8_sequence_size(c)
 		scalar := if width > 1 and i + width <= data.length() {
 			data.view(i, i + width).decode_utf8()
@@ -90,8 +91,8 @@ fn lower_bytes(data &Bytes) Bytes {
 			null
 		}
 
-		if c < 128 {
-			out.append(ascii_lower(c).to_uint8_wrapping())
+		if b < 128 {
+			out.append(ascii_lower(b))
 		} else if scalar != null {
 			out.append_bytes(scalar.lower().chars()[0].view_bytes())
 		} else {

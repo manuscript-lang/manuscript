@@ -1,4 +1,4 @@
-import ascii_digit, ascii_letter from "@std/internal/text/ascii.ms"
+import is_ascii_letter, is_digit from "@std/unicode.ms"
 
 /*
 Parses `.env` text into a map in file order, without touching the process environment.
@@ -119,7 +119,7 @@ fn valid_name(name &String) Bool {
 
 	for code in name.scalar_values() {
 		if not (
-			ascii_letter(code) or code == 95 or (ascii_digit(code) and position > 0)
+			is_ascii_letter(code) or code == 95 or (is_digit(code) and position > 0)
 		) {
 			return false
 		}

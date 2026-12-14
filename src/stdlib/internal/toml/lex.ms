@@ -3,8 +3,9 @@ import (
 	TomlValue from "@std/data/toml.ms",
 	infinity, nan, parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+	is_ascii_alnum, is_digit, is_hex_digit from "@std/unicode.ms",
 
-	ascii_alnum, ascii_digit, ascii_hex, byte_at from "@std/internal/text/ascii.ms",
+	byte_at from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 	days_in_month from "@std/internal/time/time.ms",
 )
@@ -101,7 +102,7 @@ fn string_control(b Int, multiline Bool) Bool {
 }
 
 export fn bare_key_byte(b Int) Bool {
-	return ascii_alnum(b) or b == 95 or b == 45
+	return is_ascii_alnum(b) or b == 95 or b == 45
 }
 
 // Whether a byte ends a bare value token.
@@ -181,7 +182,7 @@ fn skip_line_continuation(var lex &Lexer) Void! {
 fn unicode_escape(var lex &Lexer, count UInt) String! {
 	digits_start := lex.pos
 	for ignored in 0..count {
-		if not ascii_hex(advance(lex)) {
+		if not is_hex_digit(advance(lex)) {
 			return error(invalid(lex, "invalid Unicode escape"))
 		}
 	}
@@ -508,7 +509,7 @@ fn number_start(clean &String) Bool {
 	if clean == "inf" or clean == "nan" { return true }
 
 	first := clean.scalar_at(0, -1)
-	return ascii_digit(first)
+	return is_digit(first)
 }
 
 fn decimal_int(lex &Lexer, text, clean &String, at UInt) TomlValue! {

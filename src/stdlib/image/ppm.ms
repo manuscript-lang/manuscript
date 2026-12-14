@@ -18,7 +18,7 @@ fn skip_blanks(data &Bytes, start UInt) UInt {
 
 		if b == b'#' {
 			at = data.index_of_byte(b'\n', at) or data.length()
-		} else if ascii_space(b.to_int()) {
+		} else if ascii_space(b) {
 			at += 1
 		} else {
 			break
@@ -93,7 +93,7 @@ fn ppm_header(data &Bytes) PpmHeader! {
 	}
 
 	// Exactly one whitespace byte separates the header from the raster.
-	if peak[1] >= data.length() or not ascii_space(data.get(peak[1]).to_int()) {
+	if peak[1] >= data.length() or not ascii_space(data[peak[1]]) {
 		return error(bad("missing separator after PNM header"))
 	}
 

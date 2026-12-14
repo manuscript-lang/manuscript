@@ -262,7 +262,7 @@ export fn serve_drain_peer(c Ptr[ServeConn]) Void {
 	var d UInt = 0
 
 	while d < 4096 and ms_serve_rt_conn_get(c, CONN_EOF) == 0 {
-		if ms_serve_rt_conn_fill(c, dl).to_int() != 0 { break }
+		if ms_serve_rt_conn_fill(c, dl) != 0 { break }
 
 		n := count_of(ms_serve_rt_conn_get(c, CONN_UNREAD_LEN))
 		d += n

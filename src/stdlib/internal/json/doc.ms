@@ -4,6 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	JsonValue from "@std/data/json.ms",
+	is_digit from "@std/unicode.ms",
 
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_LIMIT_EXCEEDED,
@@ -11,7 +12,7 @@ import (
 	Scanner, number_scan, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
 	JSON_DEPTH_CEILING from "@std/internal/json/shape.ms",
-	ascii_digit, byte_at, first_escape_candidate, hex4,
+	byte_at, first_escape_candidate, hex4,
 	hex_lower_char from "@std/internal/text/ascii.ms",
 	is_line_separator, short_escape from "@std/internal/text/escape.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
@@ -149,7 +150,7 @@ fn scan_scalar(text &String, raw &Bytes, var ps &ParseState, c Int) Int {
 		return MS_STATUS_OK
 	}
 
-	if c != 45 and not ascii_digit(c) { return MS_STATUS_INVALID_DATA }
+	if c != 45 and not is_digit(c) { return MS_STATUS_INVALID_DATA }
 
 	s := ps.sc.pos
 	if not scan_number(raw, ps.sc) { return MS_STATUS_INVALID_DATA }
@@ -228,7 +229,7 @@ fn scan_doc(text &String, raw &Bytes, var ps &ParseState) Int {
 }
 
 fn is_continuation(raw &Bytes, i UInt) Bool {
-	return (raw.get(i).to_int() & 0xC0) == 0x80
+	return (raw.get(i) & 0xC0) == 0x80
 }
 
 // A 1-based line and column (counted in characters) for byte offset `at`.

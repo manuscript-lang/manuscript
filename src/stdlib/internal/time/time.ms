@@ -248,7 +248,7 @@ fn parse_fraction(bytes &Bytes, at UInt) Fraction! {
 
 	fstart := at + 1
 	var fend UInt = fstart
-	while fend < bytes.length() and ascii_digit(bytes.get(fend).to_int()) {
+	while fend < bytes.length() and ascii_digit(bytes[fend]) {
 		fend += 1
 	}
 

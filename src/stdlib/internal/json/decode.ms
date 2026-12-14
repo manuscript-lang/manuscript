@@ -323,7 +323,7 @@ fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	if idx == null { return false }
 
 	jshape.sh_member(dc.table, key.first + idx, dc.mem)
-	if dc.mem[5].to_int() != 0 { return false }
+	if dc.mem[5] != 0 { return false }
 
 	jshape.jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), dc.mem[3])
 	return true
@@ -605,7 +605,7 @@ fn decode_alt(var dc &Dec, sp &Shape, val &JsonValue, base Ptr[Void], depth Int)
 		}
 
 		jshape.sh_member(dc.table, sp.first + pidx, dc.mem)
-		if dc.mem[5].to_uint64() != 0 { return misfit(dc, sp, val) }
+		if dc.mem[5] != 0 { return misfit(dc, sp, val) }
 
 		jshape.jr_write_alt_tag(base, sp.flags, sp.extra.to_uint64(), dc.mem[3])
 		return true

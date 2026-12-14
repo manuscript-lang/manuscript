@@ -412,7 +412,7 @@ fn var JsonReading[T].complete() T! {
 // Starts a value at its first byte: the mode says whether it is a container, a
 // string, or a bare scalar that ends at the next space.
 fn var JsonReading[T].begin(byte UInt8) Void! {
-	if ascii_json_space(byte.to_int()) { return ok(void) }
+	if ascii_json_space(byte) { return ok(void) }
 	if not starts_value(byte) { return error(invalid_data()) }
 
 	if byte == b'{' or byte == b'[' {
@@ -472,7 +472,7 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 		if self.mode == ReadMode.Between { return ok(false) }
 	}
 
-	if self.mode == ReadMode.Scalar and ascii_json_space(byte.to_int()) {
+	if self.mode == ReadMode.Scalar and ascii_json_space(byte) {
 		return ok(true)
 	}
 

@@ -43,7 +43,7 @@ fn var ByteCursor.eat(b UInt8) Bool {
 
 fn var ByteCursor.skip_ascii_space() Void {
 	n := self.raw.length()
-	while self.at < n and ascii_space(self.raw.get(self.at).to_int()) {
+	while self.at < n and ascii_space(self.raw[self.at]) {
 		self.at += 1
 	}
 }

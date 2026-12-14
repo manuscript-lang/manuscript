@@ -1,10 +1,8 @@
 import (
-	ascii_alnum, ascii_digit, ascii_hex, ascii_letter,
-	ascii_space from "@std/internal/text/ascii.ms",
 	PROP_ALPHABETIC, PROP_LOWERCASE, PROP_MARK, PROP_NUMERIC, PROP_PUNCTUATION,
 	PROP_SYMBOL, PROP_UPPERCASE, PROP_WHITESPACE, has_prop, unicode_is_alphanumeric,
-	unicode_props from "@std/internal/text/utf8.ms",
-)
+	unicode_props
+) from "@std/internal/text/utf8.ms"
 
 /*
 Tests Unicode scalar values (integers), using the Unicode data tables compiled into the standard library;
@@ -16,9 +14,7 @@ Example: `is_alphabetic("é".scalar_at(0))` is true; no case mapping or normaliz
 // Tests the Unicode Alphabetic property, including alphabetic combining marks, not only
 // letter categories.
 export fn is_alphabetic(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 {
-		return ascii_letter(scalar)
-	}
+	if scalar >= 0 and scalar < 128 { return is_ascii_letter(scalar) }
 	return has_prop(unicode_props(scalar), PROP_ALPHABETIC)
 }
 
@@ -30,7 +26,7 @@ export fn is_alphanumeric(scalar Int) Bool {
 // Tests numeric categories Nd, Nl and No, including fractions; this is broader than
 // decimal digits.
 export fn is_numeric(scalar Int) Bool {
-	if scalar >= 0 and scalar < 128 { return ascii_digit(scalar) }
+	if scalar >= 0 and scalar < 128 { return is_digit(scalar) }
 	return has_prop(unicode_props(scalar), PROP_NUMERIC)
 }
 
@@ -50,7 +46,7 @@ export fn is_uppercase(scalar Int) Bool {
 // space.
 export fn is_whitespace(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
-		return ascii_space(scalar)
+		return scalar == 32 or (scalar >= 9 and scalar <= 13)
 	}
 	return has_prop(unicode_props(scalar), PROP_WHITESPACE)
 }
@@ -69,29 +65,32 @@ export fn is_ascii(scalar Int) Bool {
 
 // Reports whether the scalar is a decimal digit `0` to `9`.
 export fn is_digit(scalar Int) Bool {
-	return ascii_digit(scalar)
+	return scalar >= 48 and scalar <= 57
 }
 
 // Reports whether the scalar is an ASCII letter `A` to `Z` or `a` to `z`.
 export fn is_ascii_letter(scalar Int) Bool {
-	return ascii_letter(scalar)
+	return (scalar >= 65 and scalar <= 90) or (scalar >= 97 and scalar <= 122)
 }
 
 // Reports whether the scalar is an ASCII letter or a decimal digit.
 export fn is_ascii_alnum(scalar Int) Bool {
-	return ascii_alnum(scalar)
+	return is_digit(scalar) or is_ascii_letter(scalar)
 }
 
 // Reports whether the scalar is a hex digit `0` to `9`, `a` to `f` or `A` to `F`.
 export fn is_hex_digit(scalar Int) Bool {
-	return ascii_hex(scalar)
+	return (
+		is_digit(scalar) or (scalar >= 65 and scalar <= 70)
+		or (scalar >= 97 and scalar <= 102)
+	)
 }
 
 // Reports whether the scalar is punctuation (general category P).
 export fn is_punctuation(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
 		return (
-			scalar >= 33 and scalar <= 126 and not ascii_alnum(scalar)
+			scalar >= 33 and scalar <= 126 and not is_ascii_alnum(scalar)
 			and not is_symbol(scalar)
 		)
 	}

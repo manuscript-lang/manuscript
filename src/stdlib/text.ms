@@ -98,7 +98,10 @@ fn unicode_escape(cs &List[Int], from, end UInt) UnicodeEscape! {
 	var value = 0
 
 	while j < end and cs[j] != 125 {
-		digit := hex_value(cs[j])
+		b := cs[j].to_uint8()
+		if b == null { return error(invalid_input()) }
+
+		digit := hex_value(b)
 		if j - from == 6 or digit < 0 { return error(invalid_input()) }
 
 		value = value * 16 + digit
