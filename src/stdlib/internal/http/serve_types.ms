@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Ptr, bytes_ptr, c_size from "@std/c.ms",
+	Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
@@ -124,42 +124,8 @@ export fn serve_rt_address(serving &NativeServing) String {
 	return bytes_to_text(ms_serve_rt_address_text(serving.raw))
 }
 
-// A serving connection owned by the C server runtime, and an opaque handle to a
-// heap-allocated `ServeSlotData` record owned by `ServeEx`.
+// A serving connection owned by the C server runtime.
 export extern type ServeConn
-
-export extern type ServeSlots
-
-type ServeSlotData {
-	out_buf, decoded, dcache_buf, leftover BytesBuilder = BytesBuilder()
-	dec H1BodyDecoder = h1_body_new(H1_BODY_NONE, 0)
-	method, path, query String = ""
-	req_hdrs, staged_hdrs HttpHeaders = headers()
-}
-
-fn slot_data_ptr(slots Ptr[ServeSlots]) Ptr[ServeSlotData]? {
-	p Ptr[ServeSlotData]? := ms_serve_int_to_ptr(serve_addr_to_int(slots.address()))
-	return p
-}
-
-export fn wait_conn_input(
-	rt_conn Ptr[ServeConn], idle Bool, deadline Int, var taken &Bool
-) Int {
-	if idle {
-		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		void ms_serve_rt_conn_idle(rt_conn, 1)
-	}
-
-	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
-
-	if idle and ms_serve_rt_conn_idle(rt_conn, 0) != 0 {
-		taken = true
-		return MS_STATUS_CLOSED
-	}
-
-	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
-	return fst
-}
 
 export DRAIN_LIMIT UInt := 262144
 export CONN_MAX_BODY := 1
@@ -194,27 +160,85 @@ export extern type H2Conn {
 	streams Ptr[H2Stream]?
 }
 
-export extern type ServeEx {
-	slots Ptr[ServeSlots]?
+// All per-request state of one HTTP/1 or HTTP/2 exchange.
+export type ServeEx {
 	rt_conn Ptr[ServeConn]?
-	method_code, minor Int64
-	decoded_pos UInt64
-	dcache_sec, deadline_ns, max_response Int64
-	resp_written UInt64
-	status Int64
-	is_h2, is_head, keep_alive, expect_continue, headers_sent, response_started, response_complete, response_closed UInt8
-	chunked_out, upgraded, upgrade_rejected, body_bad, body_oversized, response_oversized, use_raw_req_hdrs, use_raw_target UInt8
-	req_blob_addr Int64
-	raw_path_off, raw_path_len, raw_query_off, raw_query_len UInt64
-	req_blob_len UInt64
 	h2_stream Ptr[H2Stream]?
-	ws_shared Int64
-	has_tls, continue_sent, max_body, max_header Int64
-	body_read UInt64
+	out_buf, decoded, dcache_buf, leftover BytesBuilder = BytesBuilder()
+	dec H1BodyDecoder = h1_body_new(H1_BODY_NONE, 0)
+	method, path, query String = ""
+	req_hdrs, staged_hdrs HttpHeaders = headers()
+	method_code Int = 0
+	minor Int = 1
+	decoded_pos UInt = 0
+	dcache_sec, deadline_ns, max_response, max_body, max_header Int = -1
+	resp_written, body_read UInt = 0
+	status, ws_shared Int = 0
+	has_tls, is_h2, is_head, keep_alive, expect_continue, continue_sent, headers_sent, response_started, response_complete, response_closed, chunked_out, upgraded, upgrade_rejected, body_bad, body_oversized, response_oversized, use_raw_req_hdrs, use_raw_target Bool = false
+	req_blob_addr Int = 0
+	req_blob_len, raw_path_off, raw_path_len, raw_query_off, raw_query_len UInt = 0
+}
+
+export fn new_serve_ex(
+	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
+) ServeEx {
+	is_h2 := sp != null
+	return ServeEx(
+		rt_conn: rt_conn, h2_stream: sp, minor: if is_h2 { 0 } else { 1 }, is_h2: is_h2,
+		has_tls: ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS) != 0,
+		deadline_ns: deadline, max_body: max_body,
+		max_response: ms_serve_rt_conn_get(rt_conn, CONN_MAX_RESPONSE),
+		max_header: max_header
+	)
+}
+
+export fn alloc_ex_slot() Ptr[ServeEx] {
+	raw := ms_alloc_zeroed(buf_elem_size[ServeEx]())
+	p Ptr[ServeEx] := raw
+	return p
+}
+
+export fn free_ex_slot(slot Ptr[ServeEx]) Void {
+	ms_free(slot)
+}
+
+export fn ex_slot_from_addr(addr Int) Ptr[ServeEx] {
+	return ms_serve_int_to_ptr(addr)
+}
+
+export fn ex_view(addr Int) &ServeEx {
+	return buf_view_at[ServeEx](ex_slot_from_addr(addr), 1, 0)
+}
+
+export fn take_ex(slot Ptr[ServeEx]) ServeEx {
+	return buf_take_slot[ServeEx](buf_slot_at[ServeEx](slot, 1, 0))
+}
+
+export fn put_ex(slot Ptr[ServeEx], ex ServeEx) Void {
+	buf_put_slot[ServeEx](buf_slot_at[ServeEx](slot, 1, 0), ex)
 }
 
 export fn serve_addr_to_int(a UInt64) Int {
 	return a.to_int_wrapping()
+}
+
+export fn wait_conn_input(
+	rt_conn Ptr[ServeConn], idle Bool, deadline Int, var taken &Bool
+) Int {
+	if idle {
+		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
+		void ms_serve_rt_conn_idle(rt_conn, 1)
+	}
+
+	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
+
+	if idle and ms_serve_rt_conn_idle(rt_conn, 0) != 0 {
+		taken = true
+		return MS_STATUS_CLOSED
+	}
+
+	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
+	return fst
 }
 
 export fn serve_deadline_after(t Int) Int {
@@ -254,56 +278,35 @@ export fn serve_token_free(token UInt64) Void {
 	if token != 0 { ms_token_free(token) }
 }
 
-export fn box_from_addr(addr Int) Ptr[ServeEx] {
-	return ms_serve_int_to_ptr(addr)
-}
-
-export fn slot_view(slots Ptr[ServeSlots]) &ServeSlotData {
-	return buf_view_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-}
-
-export fn take_slots(slots Ptr[ServeSlots]) ServeSlotData {
-	return buf_take_slot[ServeSlotData](
-		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-	)
-}
-
-export fn put_slots(slots Ptr[ServeSlots], data ServeSlotData) Void {
-	buf_put_slot[ServeSlotData](
-		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0), data
-	)
-}
-
-export fn refresh_dcache_buf(var dcache &BytesBuilder, var dcache_sec &Int64) Void {
+// Refreshes the cached `Date: ... GMT\r\n` line when the second changes.
+fn refresh_dcache(var dcache &BytesBuilder, var dcache_sec &Int) Void {
 	now := ms_serve_realtime_seconds()
 
-	if dcache_sec != now or dcache.length() != 70 {
+	if dcache_sec != now or dcache.length() != 37 {
 		dcache.clear()
-		dcache.append_bytes("HTTP/1.1 200 OK\r\n".view_bytes())
 		dcache.append_bytes(h1_format_date(now))
-		dcache.append_bytes("Content-Length: ".view_bytes())
 		dcache_sec = now
 	}
 }
 
 export fn append_cached_date(
-	var dcache &BytesBuilder, var dcache_sec &Int64, var out &BytesBuilder
+	var dcache &BytesBuilder, var dcache_sec &Int, var out &BytesBuilder
 ) Void {
-	refresh_dcache_buf(dcache, dcache_sec)
-	if dcache.length() == 70 { out.append_bytes(dcache.view(17, 54)) }
+	refresh_dcache(dcache, dcache_sec)
+	out.append_bytes(dcache.view(0, dcache.length()))
 }
 
-export fn date_value_str(var dcache &BytesBuilder, var dcache_sec &Int64) String {
-	refresh_dcache_buf(dcache, dcache_sec)
-	if dcache.length() == 70 { return dcache.view(23, 52).decode_utf8() or "" }
+export fn date_value_str(var ex &ServeEx) String {
+	refresh_dcache(ex.dcache_buf, ex.dcache_sec)
+	if ex.dcache_buf.length() == 37 {
+		return ex.dcache_buf.view(6, 35).decode_utf8() or ""
+	}
 
 	return ""
 }
 
 export fn status_to_error(st Int) Error {
-	if st == MS_STATUS_TIMED_OUT {
-		return timed_out()
-	}
+	if st == MS_STATUS_TIMED_OUT { return timed_out() }
 	if st == MS_STATUS_CANCELLED { return Error("cancelled", kind: "ECANCELED") }
 	if st == MS_STATUS_CLOSED { return resource_closed() }
 
@@ -334,58 +337,6 @@ export fn write_out(rc Ptr[ServeConn]?, hold out &BytesBuilder, deadline Int) In
 	).to_int()
 }
 
-// Allocates the exchange of one request, or returns null when memory runs out. A
-// stream of an HTTP/2 connection passes `sp`.
-export fn new_serve_ex(
-	rt_conn Ptr[ServeConn], sp Ptr[H2Stream]?, max_body, max_header, deadline Int
-) Ptr[ServeEx]? {
-	raw := ms_alloc_zeroed(c_size[ServeEx]())
-	slots_raw := ms_alloc_zeroed(buf_elem_size[ServeSlotData]())
-	slots_opt Ptr[ServeSlots]? := slots_raw
-
-	if slots_opt == null {
-		ms_free(raw)
-		return null
-	}
-
-	ex_ptr Ptr[ServeEx] := raw
-	slots Ptr[ServeSlots] := slots_opt
-	buf_put_slot[ServeSlotData](
-		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0), ServeSlotData()
-	)
-
-	is_h2 := sp != null
-	ex_ptr.write(ServeEx(
-		rt_conn: rt_conn, h2_stream: sp, slots: slots, ws_shared: 0, method_code: 0,
-		decoded_pos: 0, dcache_sec: -1, minor: if is_h2 { 0 } else { 1 }, status: 0,
-		is_h2: if is_h2 { 1 } else { 0 }, is_head: 0,
-		has_tls: ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS), keep_alive: 0,
-		expect_continue: 0, continue_sent: 0, headers_sent: 0, response_started: 0,
-		response_closed: 0, response_complete: 0, chunked_out: 0, upgraded: 0,
-		upgrade_rejected: 0, body_bad: 0, body_oversized: 0, response_oversized: 0,
-		deadline_ns: deadline, max_body: max_body,
-		max_response: ms_serve_rt_conn_get(rt_conn, CONN_MAX_RESPONSE),
-		max_header: max_header, body_read: 0, resp_written: 0, req_blob_addr: 0,
-		req_blob_len: 0, use_raw_req_hdrs: 0, use_raw_target: 0, raw_path_off: 0,
-		raw_path_len: 0, raw_query_off: 0, raw_query_len: 0
-	))
-	return ex_ptr
-}
-
-export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
-	slots := ex_ptr.read().slots
-
-	if slots != null {
-		gone := buf_take_slot[ServeSlotData](
-			buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0)
-		)
-		void gone
-		ms_free(slots)
-	}
-
-	ms_free(ex_ptr)
-}
-
 // The error response for a request whose handler failed or timed out.
 type ErrorPlan {
 	status Int
@@ -393,14 +344,14 @@ type ErrorPlan {
 	force_close Bool = false
 }
 
-export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
+export fn error_plan(ex &ServeEx, timed Bool) ErrorPlan {
 	if timed { return ErrorPlan(status: 504, reason: "request failed") }
-	if box.body_bad != 0 {
+	if ex.body_bad {
 		return ErrorPlan(
 			status: 400, reason: "malformed request body", force_close: true
 		)
 	}
-	if box.body_oversized != 0 {
+	if ex.body_oversized {
 		return ErrorPlan(status: 413, reason: "invalid or oversized request body")
 	}
 

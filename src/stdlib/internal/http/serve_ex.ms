@@ -12,35 +12,27 @@ import (
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
-	FastSpec, h1_format_fast_response from "@std/internal/http/h1_parse.ms",
 	head_first_line, head_line, header_canonical_name, header_eq_ci_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
 	flush_h1_first, read_h1_body,
 	write_h1_body from "@std/internal/http/serve_h1_io.ms",
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
-	CONN_UNREAD_LEN, ServeEx, ServeSlots, body_allowed, box_from_addr,
-	method_name_from_code, put_slots, refresh_dcache_buf, serve_addr_to_int, slot_view,
-	status_to_error, take_slots, write_out from "@std/internal/http/serve_types.ms",
-	http_detect_content_type,
-	http_detect_content_type_code from "@std/internal/http/wire.ms",
+	CONN_UNREAD_LEN, ServeEx, body_allowed, ex_slot_from_addr, ex_view,
+	method_name_from_code, put_ex, serve_addr_to_int, status_to_error,
+	take_ex from "@std/internal/http/serve_types.ms",
+	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
 	NO_POS, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
 fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
-	if header_eq_ci_range(bv, off, n, "Content-Length".view_bytes()) {
-		return true
-	}
-	if header_eq_ci_range(bv, off, n, "Transfer-Encoding".view_bytes()) {
-		return true
-	}
-	if header_eq_ci_range(bv, off, n, "Connection".view_bytes()) {
-		return true
-	}
-
-	return false
+	return (
+		header_eq_ci_range(bv, off, n, "Content-Length".view_bytes())
+		or header_eq_ci_range(bv, off, n, "Transfer-Encoding".view_bytes())
+		or header_eq_ci_range(bv, off, n, "Connection".view_bytes())
+	)
 }
 
 // Checks response headers: 1 for a reserved name or an invalid value, 2 for more than
@@ -62,64 +54,48 @@ fn check_response_headers(hold hdrs &HttpHeaders, limit UInt) Int {
 	return 0
 }
 
-export fn serve_exchange_method(addr Int) String {
-	box := box_from_addr(addr).read()
-	if box.method_code != 0 { return method_name_from_code(box.method_code) }
-
-	slots := box.slots
-	if slots != null { return slot_view(slots).method.clone() }
-
-	return ""
-}
-
-// The request bytes at `addr`, an address inside the request blob.
 fn blob_at(addr Int) ConstPtr[UInt8] {
 	p Ptr[UInt8] := ms_serve_int_to_ptr(addr)
 	return p.as_const()
 }
 
+fn raw_blob_text(ex &ServeEx, off, len UInt) String {
+	if len == 0 { return "" }
+	return (
+		msrt_bytes_from_ptr(
+			blob_at(ex.req_blob_addr + (off.to_int() or 0)), len
+		).decode_utf8()
+		or ""
+	)
+}
+
+export fn serve_exchange_method(addr Int) String {
+	ex := ex_view(addr)
+	if ex.method_code != 0 { return method_name_from_code(ex.method_code) }
+
+	return ex.method.clone()
+}
+
 export fn serve_exchange_path(addr Int) String {
-	box := box_from_addr(addr).read()
-	if box.use_raw_target != 0 {
-		return if box.raw_path_len > 0 {
-			msrt_bytes_from_ptr(
-				blob_at(box.req_blob_addr + (box.raw_path_off.to_int() or 0)),
-				box.raw_path_len
-			).decode_utf8() or ""
-		} else {
-			""
-		}
-	}
+	ex := ex_view(addr)
+	if ex.use_raw_target { return raw_blob_text(ex, ex.raw_path_off, ex.raw_path_len) }
 
-	slots := box.slots
-	if slots != null { return slot_view(slots).path.clone() }
-
-	return ""
+	return ex.path.clone()
 }
 
 export fn serve_exchange_query(addr Int) String {
-	box := box_from_addr(addr).read()
-	if box.use_raw_target != 0 {
-		return if box.raw_query_len > 0 {
-			msrt_bytes_from_ptr(
-				blob_at(box.req_blob_addr + (box.raw_query_off.to_int() or 0)),
-				box.raw_query_len
-			).decode_utf8() or ""
-		} else {
-			""
-		}
+	ex := ex_view(addr)
+	if ex.use_raw_target {
+		return raw_blob_text(ex, ex.raw_query_off, ex.raw_query_len)
 	}
 
-	slots := box.slots
-	if slots != null { return slot_view(slots).query.clone() }
-
-	return ""
+	return ex.query.clone()
 }
 
 export fn serve_exchange_protocol(addr Int) String {
-	box := box_from_addr(addr).read()
-	if box.is_h2 != 0 { return "HTTP/2.0" }
-	if box.minor == 0 { return "HTTP/1.0" }
+	ex := ex_view(addr)
+	if ex.is_h2 { return "HTTP/2.0" }
+	if ex.minor == 0 { return "HTTP/1.0" }
 
 	return "HTTP/1.1"
 }
@@ -144,31 +120,30 @@ export fn headers_from_head(hold head &Bytes) HttpHeaders {
 }
 
 export fn serve_exchange_headers(addr Int) HttpHeaders {
-	box := box_from_addr(addr).read()
-	slots := box.slots
-	if slots == null { return headers() }
-	if box.use_raw_req_hdrs == 0 { return slot_view(slots).req_hdrs.clone() }
+	ex := ex_view(addr)
+	if not ex.use_raw_req_hdrs { return ex.req_hdrs.clone() }
 
-	head := msrt_bytes_from_ptr(blob_at(box.req_blob_addr), box.req_blob_len)
+	head := msrt_bytes_from_ptr(blob_at(ex.req_blob_addr), ex.req_blob_len)
 	return headers_from_head(head)
 }
 
 export fn serve_exchange_set_ws_shared(addr, sh Int) Void {
-	p := box_from_addr(addr)
-	var box = p.read()
-	box.ws_shared = sh
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	ex.ws_shared = sh
+	put_ex(slot, ex)
 }
 
 export fn serve_exchange_ws_shared(addr Int) Int {
-	return box_from_addr(addr).read().ws_shared
+	return ex_view(addr).ws_shared
 }
 
 export fn serve_exchange_close(addr Int) Void {
-	p := box_from_addr(addr)
-	var box = p.read()
-	box.response_closed = 1
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	ex.response_closed = true
 
-	rc := box.rt_conn
+	rc := ex.rt_conn
 
 	if rc != null {
 		hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
@@ -182,85 +157,74 @@ export fn serve_exchange_close(addr Int) Void {
 			}
 		}
 	}
+
+	put_ex(slot, ex)
 }
 
 export fn serve_exchange_upgrade_flags(addr Int) Int {
-	box := box_from_addr(addr).read()
+	ex := ex_view(addr)
 	if (
-		box.response_closed != 0 or box.headers_sent != 0 or box.response_started != 0
-		or box.upgraded != 0 or box.upgrade_rejected != 0 or box.is_h2 != 0
-		or box.rt_conn == null
+		ex.response_closed or ex.headers_sent or ex.response_started or ex.upgraded
+		or ex.upgrade_rejected or ex.is_h2 or ex.rt_conn == null
 	) {
 		return 0
 	}
 
 	var flags = 1
-	if box.has_tls != 0 { flags += 2 }
-	if box.minor == 1 { flags += 4 }
+	if ex.has_tls { flags += 2 }
+	if ex.minor == 1 { flags += 4 }
 	return flags
 }
 
 export fn serve_exchange_reject_upgrade(addr Int, response &Bytes) Void {
-	p := box_from_addr(addr)
-	var box = p.read()
-	if (
-		box.upgraded != 0 or box.upgrade_rejected != 0 or box.is_h2 != 0
-		or box.headers_sent != 0
-	) {
-		return
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+
+	if not (ex.upgraded or ex.upgrade_rejected or ex.is_h2 or ex.headers_sent) {
+		ex.upgrade_rejected = true
+		ex.response_started = true
+		ex.headers_sent = true
+		ex.response_closed = true
+		ex.response_complete = true
+		ex.keep_alive = false
+
+		rc := ex.rt_conn
+		if rc != null and response.length() > 0 {
+			void ms_serve_rt_conn_write_ptr(
+				rc, bytes_ptr(response), response.length(), ex.deadline_ns
+			)
+		}
 	}
 
-	box.upgrade_rejected = 1
-	box.response_started = 1
-	box.headers_sent = 1
-	box.response_closed = 1
-	box.response_complete = 1
-	box.keep_alive = 0
-
-	rc := box.rt_conn
-	if rc != null and response.length() > 0 {
-		void ms_serve_rt_conn_write_ptr(
-			rc, bytes_ptr(response), response.length(), box.deadline_ns
-		)
-	}
+	put_ex(slot, ex)
 }
 
-export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
-	p := box_from_addr(addr)
-	var box = p.read()
-	rc := box.rt_conn
-	slots := box.slots
-	if (
-		box.is_h2 != 0 or box.upgraded != 0 or box.response_closed != 0
-		or box.headers_sent != 0 or rc == null or slots == null
-	) {
+fn do_hijack(var ex &ServeEx, response &Bytes) NativeHandle! {
+	rc := ex.rt_conn
+	if ex.is_h2 or ex.upgraded or ex.response_closed or ex.headers_sent or rc == null {
 		return error(invalid_input())
 	}
 
 	if response.length() > 0 {
 		st := ms_serve_rt_conn_write_ptr(
-			rc, bytes_ptr(response), response.length(), box.deadline_ns
+			rc, bytes_ptr(response), response.length(), ex.deadline_ns
 		).to_int()
 		if st != MS_STATUS_OK { return error(status_to_error(st)) }
 	}
 
-	ulen := ms_serve_rt_conn_get(rc, CONN_UNREAD_LEN)
-
-	if ulen > 0 {
+	if ms_serve_rt_conn_get(rc, CONN_UNREAD_LEN) > 0 {
 		unread := msstd_serve_rt_conn_unread(rc)
-		var s = take_slots(slots)
-		s.leftover.clear()
-		s.leftover.append_bytes(unread)
-		put_slots(slots, s)
+		ex.leftover.clear()
+		ex.leftover.append_bytes(unread)
 		ms_serve_rt_conn_consume(rc, unread.length())
 	}
 
-	box.upgraded = 1
-	box.keep_alive = 0
-	box.response_started = 1
-	box.headers_sent = 1
-	box.response_complete = 1
-	box.deadline_ns = -1
+	ex.upgraded = true
+	ex.keep_alive = false
+	ex.response_started = true
+	ex.headers_sent = true
+	ex.response_complete = true
+	ex.deadline_ns = -1
 	return ok(
 		NativeHandle(
 			raw: msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address()))
@@ -268,9 +232,16 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	)
 }
 
+export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	res := do_hijack(ex, response)
+	put_ex(slot, ex)
+	return res
+}
+
 export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
-	box := box_from_addr(addr).read()
-	rc := box.rt_conn
+	rc := ex_view(addr).rt_conn
 	if rc == null { return ok(null) }
 
 	hc := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))?
@@ -280,182 +251,99 @@ export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {
-	p := box_from_addr(addr)
-	box := p.read()
-	slots := box.slots
-	if slots == null { return Bytes() }
-
-	var s = take_slots(slots)
-	lb := s.leftover
-	s.leftover = BytesBuilder()
-	put_slots(slots, s)
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	lb := ex.leftover
+	ex.leftover = BytesBuilder()
+	put_ex(slot, ex)
 	return lb.build()
 }
 
-// Whether `max_bytes` is absent or positive.
-fn valid_read_max(max_bytes UInt?) Bool {
-	return max_bytes == null or max_bytes > 0
-}
+fn do_read(var ex &ServeEx, max_bytes UInt?) Bytes?! {
+	if ex.upgraded or ex.response_closed { return error(resource_closed()) }
+	if ex.is_h2 { return read_h2_body(ex, max_bytes) }
+	if ex.dec.mode == H1_BODY_NONE and not ex.expect_continue and ex.decoded_pos == 0 {
+		return ok(null)
+	}
 
-// Whether the request has no body bytes to read.
-fn has_no_body(box &ServeEx) Bool {
-	slots := box.slots
-	if slots == null { return true }
-
-	return (
-		slot_view(slots).dec.mode == H1_BODY_NONE and box.expect_continue == 0
-		and box.decoded_pos == 0
-	)
+	return read_h1_body(ex, max_bytes)
 }
 
 export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
-	if not valid_read_max(max_bytes) { return error(invalid_input()) }
+	if max_bytes != null and max_bytes == 0 { return error(invalid_input()) }
 
-	box_ptr := box_from_addr(addr)
-	box := box_ptr.read()
-	if box.upgraded != 0 or box.response_closed != 0 {
-		return error(resource_closed())
-	}
-	if box.is_h2 != 0 {
-		return read_h2_body(box_ptr, max_bytes)
-	}
-	if has_no_body(box) { return ok(null) }
-
-	return read_h1_body(box_ptr, max_bytes)
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	res := do_read(ex, max_bytes)
+	put_ex(slot, ex)
+	return res
 }
 
-// The header limit of the exchange; a negative value means no limit.
-fn header_limit(box &ServeEx) UInt {
-	return box.max_header.to_uint64() or NO_POS
-}
-
-// Checks the response headers against the exchange's header limit.
-fn validate_headers(hold fields &HttpHeaders, limit UInt) Void! {
-	chk := check_response_headers(fields, limit)
+fn validate_headers(hold fields &HttpHeaders, ex &ServeEx) Void! {
+	chk := check_response_headers(fields, ex.max_header.to_uint64() or NO_POS)
 	if chk == 1 { return error(invalid_input()) }
 	if chk == 2 { return error(limit_exceeded()) }
 }
 
-fn exchange_writable(box &ServeEx) Bool {
-	return (
-		box.response_closed == 0 and box.headers_sent == 0 and box.upgraded == 0
-		and box.slots != null
-	)
+fn exchange_writable(ex &ServeEx) Bool {
+	return not (ex.response_closed or ex.headers_sent or ex.upgraded)
+}
+
+fn do_send_headers(var ex &ServeEx, status Int, fields &HttpHeaders) Void! {
+	if not exchange_writable(ex) { return error(resource_closed()) }
+
+	validate_headers(fields, ex)?
+	ex.status = status
+	ex.headers_sent = true
+	ex.staged_hdrs = fields.clone()
 }
 
 export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
-	box_ptr := box_from_addr(addr)
-	var box = box_ptr.read()
-	slots := box.slots
-	if not exchange_writable(box) or slots == null {
-		return error(resource_closed())
-	}
-
-	validate_headers(fields, header_limit(box))?
-	box.status = status
-	box.headers_sent = 1
-
-	var s = take_slots(slots)
-	s.staged_hdrs = fields.clone()
-	put_slots(slots, s)
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	res := do_send_headers(ex, status, fields)
+	put_ex(slot, ex)
+	return res
 }
 
-// Checks that `dlen` more body bytes may be written to the response.
-fn check_body_write(box_ptr Ptr[ServeEx], dlen UInt) Void! {
-	var box = box_ptr.read()
-	if box.response_closed != 0 or box.upgraded != 0 or box.slots == null {
-		return error(resource_closed())
-	}
-	if box.headers_sent == 0 or box.response_complete != 0 {
-		return error(invalid_input())
-	}
+fn check_body_write(var ex &ServeEx, dlen UInt) Void! {
+	if ex.response_closed or ex.upgraded { return error(resource_closed()) }
+	if not ex.headers_sent or ex.response_complete { return error(invalid_input()) }
 
-	max_response := box.max_response.to_uint64()
+	max_response := ex.max_response.to_uint64()
 
-	if (dlen > 0 and max_response != null and (box.resp_written + dlen) > max_response) {
-		box.response_oversized = 1
+	if dlen > 0 and max_response != null and (ex.resp_written + dlen) > max_response {
+		ex.response_oversized = true
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}
 
-	if not body_allowed(box.status) { return error(invalid_input()) }
+	if not body_allowed(ex.status) { return error(invalid_input()) }
+}
+
+fn do_write_bytes(var ex &ServeEx, data &Bytes) Void! {
+	check_body_write(ex, data.length())?
+	if ex.is_head { return ok() }
+	if not ex.is_h2 { return write_h1_body(ex, data) }
+	if not ex.response_started { return flush_h2_first(ex, data, null, false) }
+
+	return write_h2_body(ex, data, false)
 }
 
 export fn serve_exchange_write_bytes(addr Int, data &Bytes) Void! {
-	box_ptr := box_from_addr(addr)
-	check_body_write(box_ptr, data.length())?
-
-	box := box_ptr.read()
-	if box.is_head != 0 { return ok() }
-	if box.is_h2 == 0 { return write_h1_body(box_ptr, data) }
-	if box.response_started == 0 { return flush_h2_first(box_ptr, data, null, false) }
-
-	return write_h2_body(box_ptr, data, false)
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	res := do_write_bytes(ex, data)
+	put_ex(slot, ex)
+	return res
 }
 
-// Starts the response with `first` as the start of its body, `length` bytes in all
-// (null when unknown).
-fn flush_first(
-	box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?, end_now Bool
-) Void! {
-	if box_ptr.read().is_h2 != 0 {
-		return flush_h2_first(box_ptr, first, length, end_now)
-	}
-	return flush_h1_first(box_ptr, first, length)
+fn flush_first(var ex &ServeEx, hold first &Bytes, length UInt?, end_now Bool) Void! {
+	if ex.is_h2 { return flush_h2_first(ex, first, length, end_now) }
+	return flush_h1_first(ex, first, length)
 }
 
-// Sends a response with no extra headers in one write.
-fn send_fast_h1(
-	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, hold body &Bytes
-) Void! {
-	var fast = box_ptr.read()
-	blen UInt := body.length()
-	max_response := fast.max_response.to_uint64()
-
-	if blen > 0 and max_response != null and blen > max_response {
-		fast.response_oversized = 1
-		return error(Error("response too large", kind: "EOVERFLOW"))
-	}
-
-	allowed := body_allowed(status)
-	is_head := fast.is_head != 0
-	var s = take_slots(slots)
-	refresh_dcache_buf(s.dcache_buf, fast.dcache_sec)
-	s.out_buf.clear()
-
-	ct_code := if allowed and blen > 0 { http_detect_content_type_code(body) } else { 0 }
-	spec := FastSpec(
-		status: status, ct_code: ct_code, allowed: allowed, is_head: is_head,
-		keep_alive: fast.keep_alive != 0
-	)
-	h1_format_fast_response(
-		s.out_buf, spec, s.dcache_buf.view(0, s.dcache_buf.length()), body
-	)
-	fast.status = status
-	fast.headers_sent = 1
-	fast.response_started = 1
-	fast.response_complete = 1
-	fast.response_closed = 1
-	if allowed and blen > 0 and not is_head { fast.resp_written += blen }
-
-	write_err := write_out(fast.rt_conn, s.out_buf, fast.deadline_ns)
-	put_slots(slots, s)
-	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
-}
-
-// Records and reports a response body over the exchange's limit.
-fn note_oversized(box_ptr Ptr[ServeEx], blen UInt) Bool {
-	var box = box_ptr.read()
-	max_response := box.max_response.to_uint64()
-	if blen == 0 or max_response == null or blen <= max_response { return false }
-
-	box.response_oversized = 1
-	return true
-}
-
-// The length a HEAD-style response advertises; fills Content-Length and
-// Content-Type when it advertises a body that is not sent.
 fn head_only_length(advertises Bool, hold body &Bytes, var fields &HttpHeaders) UInt {
 	blen UInt := body.length()
 	if not advertises or blen == 0 { return 0 }
@@ -468,40 +356,40 @@ fn head_only_length(advertises Bool, hold body &Bytes, var fields &HttpHeaders) 
 	return blen
 }
 
-// Sends a response whose status, headers and body are all given.
-fn send_staged(
-	box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], status Int, fields &HttpHeaders,
-	hold body &Bytes
-) Void! {
+fn note_oversized(var ex &ServeEx, blen UInt) Bool {
+	max_response := ex.max_response.to_uint64()
+	if blen == 0 or max_response == null or blen <= max_response { return false }
+
+	ex.response_oversized = true
+	return true
+}
+
+fn do_send(var ex &ServeEx, status Int, fields &HttpHeaders, body &Bytes) Void! {
+	if not exchange_writable(ex) { return error(resource_closed()) }
+
 	blen UInt := body.length()
-	validate_headers(fields, header_limit(box_ptr.read()))?
-	if note_oversized(box_ptr, blen) {
+	validate_headers(fields, ex)?
+	if note_oversized(ex, blen) {
 		return error(Error("response too large", kind: "EOVERFLOW"))
 	}
 
-	var box = box_ptr.read()
-	box.status = status
-	box.headers_sent = 1
+	ex.status = status
+	ex.headers_sent = true
 
 	var cloned = fields.clone()
 	allowed := body_allowed(status)
 
-	if blen == 0 or box.is_head != 0 or not allowed {
-		head_len := head_only_length(box.is_head != 0 and allowed, body, cloned)
-		var s = take_slots(slots)
-		s.staged_hdrs = cloned
-		put_slots(slots, s)
-		flush_first(box_ptr, Bytes(), head_len, true)?
+	if blen == 0 or ex.is_head or not allowed {
+		head_len := head_only_length(ex.is_head and allowed, body, cloned)
+		ex.staged_hdrs = cloned
+		flush_first(ex, Bytes(), head_len, true)?
 	} else {
-		var s = take_slots(slots)
-		s.staged_hdrs = cloned
-		put_slots(slots, s)
-		flush_first(box_ptr, body, blen, true)?
+		ex.staged_hdrs = cloned
+		flush_first(ex, body, blen, true)?
 	}
 
-	var done = box_ptr.read()
-	done.response_complete = 1
-	done.response_closed = 1
+	ex.response_complete = true
+	ex.response_closed = true
 }
 
 export fn serve_exchange_send(
@@ -509,15 +397,9 @@ export fn serve_exchange_send(
 ) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
-	box_ptr := box_from_addr(addr)
-	box := box_ptr.read()
-	slots := box.slots
-	if not exchange_writable(box) or slots == null {
-		return error(resource_closed())
-	}
-	if box.is_h2 == 0 and fields.names().is_empty() and body.length() <= 1073741824 {
-		return send_fast_h1(box_ptr, slots, status, body)
-	}
-
-	return send_staged(box_ptr, slots, status, fields, body)
+	slot := ex_slot_from_addr(addr)
+	var ex = take_ex(slot)
+	res := do_send(ex, status, fields, body)
+	put_ex(slot, ex)
+	return res
 }

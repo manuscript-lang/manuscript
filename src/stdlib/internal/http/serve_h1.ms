@@ -15,45 +15,32 @@ import (
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request, try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_IDLE, CONN_TIMEOUT_NS,
-	CONN_UNREAD_LEN, ServeConn, ServeEx, ServeSlots, admission_problem, free_serve_ex,
-	new_serve_ex, put_slots, serve_addr_to_int, serve_deadline_after, take_slots,
+	CONN_UNREAD_LEN, ServeConn, ServeEx, admission_problem, alloc_ex_slot, free_ex_slot,
+	new_serve_ex, put_ex, serve_addr_to_int, serve_deadline_after, take_ex,
 	wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
 
-// Reading one HTTP/1 request head from the connection, checking it, and running the
-// handler.
-
-// What reading one request from the connection's input came to.
 enum H1Try {
-	// The head is not complete yet; wait for more input.
 	NeedMore
-	// The request was served; `stay` says whether the connection can take another.
 	Served(stay Bool)
-	// The request was refused and the connection closes.
 	Refused
 }
 
-// The limits a connection reads requests under.
 type H1Limits {
 	max_hdr, max_body, timeout_ns Int
 }
 
-// Answers a request that cannot be served and closes the connection after the reply.
-// `consume_n` bytes of the request are dropped first.
-fn reject_h1_unread(
-	ex_ptr Ptr[ServeEx], consume_n UInt, status Int, reason &String
-) H1Try {
-	rt_conn := ex_ptr.read().rt_conn
+fn reject_h1_unread(var ex &ServeEx, consume_n UInt, status Int, reason &String) H1Try {
+	rt_conn := ex.rt_conn
 	if rt_conn != null and consume_n > 0 {
 		ms_serve_rt_conn_consume(rt_conn, consume_n)
 	}
-	void try_write_h1_error(ex_ptr, status, reason, true)
+	void try_write_h1_error(ex, status, reason, true)
 	return H1Try.Refused
 }
 
-// The message for a bad `Host` header, or empty when it is fine.
 fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 	if pres.minor == 1 and pres.hosts == 0 { return "missing required Host header" }
 	if pres.hosts > 1 { return "too many Host headers" }
@@ -67,7 +54,6 @@ fn host_problem(hold unread &Bytes, pres &H1ParseRawResult) String {
 	return ""
 }
 
-// Checks the Host header and the body framing of a parsed request head.
 fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Framing {
 	problem := host_problem(unread, pres)
 	if not problem.is_empty() { return bad_framing(false, 400, problem.clone()) }
@@ -76,32 +62,22 @@ fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Framing {
 	return h1_request_framing_raw(pres.minor, unread.view(0, pres.used))
 }
 
-// Where the request path and query are, or why the target is refused.
 type H1Target {
 	status Int = 0
-	reason String = ""
-	// The authority of an absolute-form target, which replaces the `Host` header.
-	host String = ""
-	use_raw UInt8 = 0
+	reason, host String = ""
+	use_raw Bool = false
 	path_off, path_len, query_off, query_len UInt = 0
 }
 
-// Resolves the request target after the head is consumed. A clean target is read in
-// place; any other is decoded into the exchange's slots.
-fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[ServeEx]) H1Target {
-	box := ex_ptr.read()
-	rt_conn := box.rt_conn
-	slots := box.slots
-	if rt_conn == null or slots == null {
-		return H1Target(status: 500, reason: "internal error")
-	}
-
+fn resolve_h1_target(
+	hold unread &Bytes, pres &H1ParseRawResult, rt_conn Ptr[ServeConn], var ex &ServeEx
+) H1Target {
 	scan := http_target_scan_fast(unread, pres.target_off, pres.target_len)
 
 	if scan.clean {
 		ms_serve_rt_conn_consume(rt_conn, pres.used)
 		return H1Target(
-			use_raw: 1, path_off: scan.path_off, path_len: scan.path_len,
+			use_raw: true, path_off: scan.path_off, path_len: scan.path_len,
 			query_off: scan.query_off, query_len: scan.query_len
 		)
 	}
@@ -117,97 +93,75 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 		return H1Target(status: 400, reason: "asterisk-form target needs OPTIONS")
 	}
 
-	var s = take_slots(slots)
-	s.path = tres.path.clone()
-	s.query = tres.query.clone()
-	put_slots(slots, s)
+	ex.path = tres.path.clone()
+	ex.query = tres.query.clone()
 
 	authority := tres.host
 	return H1Target(host: authority.clone() or "")
 }
 
-// Resets the exchange for a new request.
-fn reset_exchange(var bx &ServeEx) Void {
-	bx.ws_shared = 0
-	bx.decoded_pos = 0
-	bx.status = 0
-	bx.is_h2 = 0
-	bx.continue_sent = 0
-	bx.headers_sent = 0
-	bx.response_started = 0
-	bx.response_closed = 0
-	bx.response_complete = 0
-	bx.chunked_out = 0
-	bx.upgraded = 0
-	bx.upgrade_rejected = 0
-	bx.body_bad = 0
-	bx.body_oversized = 0
-	bx.response_oversized = 0
-	bx.body_read = 0
-	bx.resp_written = 0
+fn reset_exchange(var ex &ServeEx) Void {
+	ex.ws_shared = 0
+	ex.decoded_pos = 0
+	ex.status = 0
+	ex.is_h2 = false
+	ex.continue_sent = false
+	ex.headers_sent = false
+	ex.response_started = false
+	ex.response_closed = false
+	ex.response_complete = false
+	ex.chunked_out = false
+	ex.upgraded = false
+	ex.upgrade_rejected = false
+	ex.body_bad = false
+	ex.body_oversized = false
+	ex.response_oversized = false
+	ex.body_read = 0
+	ex.resp_written = 0
 }
 
-// Points the exchange at the request head's headers and sets its body decoder in one
-// slot round-trip. Returns whether the body has nothing left to read.
-fn stage_exchange_slots(
-	var bx &ServeEx, slots Ptr[ServeSlots], hold head &BytesBuilder, host &String,
-	framing &H1Framing
+fn start_exchange(
+	var ex &ServeEx, hold head &BytesBuilder, pres &H1ParseRawResult,
+	framing &H1Framing, target &H1Target
 ) Bool {
+	reset_exchange(ex)
+	ex.method_code = pres.method_code
+	ex.minor = pres.minor
+	ex.is_head = pres.method_code == 2
+	ex.keep_alive = not pres.has_close and (pres.minor != 0 or pres.has_keep_alive)
+	ex.expect_continue = pres.expect_continue
+	ex.use_raw_target = target.use_raw
+	ex.raw_path_off = target.path_off
+	ex.raw_path_len = target.path_len
+	ex.raw_query_off = target.query_off
+	ex.raw_query_len = target.query_len
+
 	req_bv := head.view(0, head.length())
-	bx.req_blob_addr = ms_serve_ptr_to_int(bytes_ptr(req_bv))
-	bx.req_blob_len = req_bv.length()
+	ex.req_blob_addr = ms_serve_ptr_to_int(bytes_ptr(req_bv))
+	ex.req_blob_len = req_bv.length()
 
 	dec := h1_body_new(framing.kind, framing.length)
 	done := h1_body_is_done(dec)
-	var s = take_slots(slots)
-	s.dec = dec
+	ex.dec = dec
 
-	if not framing.has_te and host.is_empty() {
-		bx.use_raw_req_hdrs = 1
+	if not framing.has_te and target.host.is_empty() {
+		ex.use_raw_req_hdrs = true
 	} else {
 		var staged = headers_from_head(req_bv)
 		if framing.has_te { staged.remove("Transfer-Encoding") }
 
-		if not host.is_empty() {
+		if not target.host.is_empty() {
 			staged.remove("Host")
-			void staged.append("Host", host)
+			void staged.append("Host", target.host)
 		}
 
-		s.req_hdrs = staged
-		bx.use_raw_req_hdrs = 0
+		ex.req_hdrs = staged
+		ex.use_raw_req_hdrs = false
 	}
 
-	put_slots(slots, s)
 	return done
 }
 
-// Sets up the exchange for a parsed request. Returns whether the request has no body
-// bytes left to read.
-fn start_exchange(
-	ex_ptr Ptr[ServeEx], hold head &BytesBuilder, pres &H1ParseRawResult,
-	framing &H1Framing, target &H1Target
-) Bool {
-	var bx = ex_ptr.read()
-	slots := bx.slots
-	if slots == null { return true }
-
-	reset_exchange(bx)
-	bx.method_code = pres.method_code
-	bx.minor = pres.minor
-	bx.is_head = if pres.method_code == 2 { 1 } else { 0 }
-
-	keep_alive := not pres.has_close and (pres.minor != 0 or pres.has_keep_alive)
-	bx.keep_alive = if keep_alive { 1 } else { 0 }
-	bx.expect_continue = if pres.expect_continue { 1 } else { 0 }
-	bx.use_raw_target = target.use_raw
-	bx.raw_path_off = target.path_off
-	bx.raw_path_len = target.path_len
-	bx.raw_query_off = target.query_off
-	bx.raw_query_len = target.query_len
-	return stage_exchange_slots(bx, slots, head, target.host, framing)
-}
-
-// Checks a request that parsed cleanly against the server's state and limits.
 fn late_h1_problem(
 	rt_conn Ptr[ServeConn], pres &H1ParseRawResult, head &H1Framing, lim &H1Limits
 ) H1Framing {
@@ -224,89 +178,89 @@ fn late_h1_problem(
 	return framed(H1_BODY_NONE, 0, false)
 }
 
-// Stores the method text when it is not one of the known methods.
-fn store_custom_method(
-	slots Ptr[ServeSlots], hold unread &Bytes, pres &H1ParseRawResult
-) Void {
-	if pres.method_code != 0 { return }
-
-	custom := unread.view(0, pres.method_len).decode_utf8() or ""
-	var s = take_slots(slots)
-	s.method = custom
-	put_slots(slots, s)
+fn reject_in_slot(
+	slot Ptr[ServeEx], ex ServeEx, consume_n UInt, status Int, reason &String
+) H1Try {
+	var e = ex
+	res := reject_h1_unread(e, consume_n, status, reason)
+	put_ex(slot, e)
+	return res
 }
 
-// Runs the handler for the staged request, then finishes the exchange.
-fn run_h1_handler(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], deadline Int, body_done Bool
-) Bool {
-	watch_flag UInt8 := if body_done { 1 } else { 0 }
+fn run_h1_staged(
+	slot Ptr[ServeEx], ex ServeEx, rt_conn Ptr[ServeConn], deadline Int, watch_peer Bool
+) H1Try {
+	watch_flag UInt8 := if watch_peer { 1 } else { 0 }
+	put_ex(slot, ex)
+
 	failure := ms_serve_rt_call_handler(
-		rt_conn, serve_addr_to_int(ex_ptr.address()), deadline, watch_flag
+		rt_conn, serve_addr_to_int(slot.address()), deadline, watch_flag
 	).to_int()
+	var done = take_ex(slot)
 	void ms_serve_rt_conn_slot(rt_conn, 0)
-	return finish_h1_request(ex_ptr, failure)
+
+	stay := finish_h1_request(done, failure)
+	put_ex(slot, done)
+	return H1Try.Served(stay)
 }
 
-// Reads the request head at the front of the connection's input and, when it is
-// complete, runs the handler and finishes the request.
-fn try_h1_unread(ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder) H1Try {
-	box := ex_ptr.read()
-	rt_conn := box.rt_conn
-	slots := box.slots
-	if rt_conn == null or slots == null { return H1Try.Refused }
-
+fn try_h1_unread(
+	slot Ptr[ServeEx], rt_conn Ptr[ServeConn], lim &H1Limits, var head &BytesBuilder
+) H1Try {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	pres := h1_parse_request_raw(unread, lim.max_hdr.to_uint64() or 0, head)
 	if pres.state == HeadParse.Partial { return H1Try.NeedMore }
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
+
+	var ex = take_ex(slot)
 	if pres.state == HeadParse.Bad {
-		return reject_h1_unread(ex_ptr, 0, pres.bad_status, pres.bad_reason)
+		return reject_in_slot(slot, ex, 0, pres.bad_status, pres.bad_reason)
 	}
 
 	req_deadline := serve_deadline_after(lim.timeout_ns)
 	framing := check_h1_head(unread, pres)
 	if framing.status != 0 {
-		return reject_h1_unread(ex_ptr, pres.used, framing.status, framing.reason)
+		return reject_in_slot(slot, ex, pres.used, framing.status, framing.reason)
 	}
 
-	store_custom_method(slots, unread, pres)
+	if pres.method_code == 0 {
+		ex.method = unread.view(0, pres.method_len).decode_utf8() or ""
+	}
 
-	target := resolve_h1_target(unread, pres, ex_ptr)
+	target := resolve_h1_target(unread, pres, rt_conn, ex)
 	if target.status != 0 {
-		return reject_h1_unread(ex_ptr, 0, target.status, target.reason)
+		return reject_in_slot(slot, ex, 0, target.status, target.reason)
 	}
 
 	late := late_h1_problem(rt_conn, pres, framing, lim)
-	if late.status != 0 { return reject_h1_unread(ex_ptr, 0, late.status, late.reason) }
+	if late.status != 0 {
+		return reject_in_slot(slot, ex, 0, late.status, late.reason)
+	}
 
-	body_done := start_exchange(ex_ptr, head, pres, framing, target)
-	var bx = ex_ptr.read()
-	bx.deadline_ns = req_deadline
-	return H1Try.Served(run_h1_handler(
-		ex_ptr, rt_conn, req_deadline, body_done and not pres.has_upgrade
-	))
+	body_done := start_exchange(ex, head, pres, framing, target)
+	ex.deadline_ns = req_deadline
+	return run_h1_staged(
+		slot, ex, rt_conn, req_deadline, body_done and not pres.has_upgrade
+	)
 }
 
-// Waits for more request bytes. While nothing is buffered the connection is idle and
-// the server may take it. Returns false when the connection should stop being served.
-fn wait_for_input(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int
-) Bool {
+fn wait_for_input(slot Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int) Bool {
 	var taken = false
 	fst := wait_conn_input(rt_conn, ulen == 0, deadline, taken)
 	if fst == MS_STATUS_OK { return true }
 
 	if fst == MS_STATUS_TIMED_OUT and ulen > 0 {
-		void try_write_h1_error(ex_ptr, 408, "request timeout", false)
+		var ex = take_ex(slot)
+		void try_write_h1_error(ex, 408, "request timeout", false)
+		put_ex(slot, ex)
 	}
+
 	return false
 }
 
-// Reads and serves the next request. Returns whether the connection can serve another.
 fn serve_next_h1_request(
-	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], lim &H1Limits, var head &BytesBuilder
+	slot Ptr[ServeEx], rt_conn Ptr[ServeConn], lim &H1Limits, var head &BytesBuilder
 ) Bool {
 	var req_deadline = -1
 
@@ -314,7 +268,7 @@ fn serve_next_h1_request(
 		ulen := ms_serve_rt_conn_get(rt_conn, CONN_UNREAD_LEN)
 
 		if ulen > 0 {
-			match try_h1_unread(ex_ptr, lim, head) {
+			match try_h1_unread(slot, rt_conn, lim, head) {
 				Served(stay) => return stay
 				Refused => return false
 				NeedMore => ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
@@ -324,7 +278,7 @@ fn serve_next_h1_request(
 		if req_deadline < 0 or ulen == 0 {
 			req_deadline = serve_deadline_after(lim.timeout_ns)
 		}
-		if not wait_for_input(ex_ptr, rt_conn, ulen, req_deadline) { return false }
+		if not wait_for_input(slot, rt_conn, ulen, req_deadline) { return false }
 	}
 }
 
@@ -334,12 +288,13 @@ export fn serve_h1_conn(rt_conn Ptr[ServeConn]) Void {
 		max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY),
 		timeout_ns: ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	)
-	ex_ptr := new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1)
-	if ex_ptr == null { return }
+	slot := alloc_ex_slot()
+	put_ex(slot, new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1))
 
 	var head = BytesBuilder()
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {
-		if not serve_next_h1_request(ex_ptr, rt_conn, lim, head) { break }
+		if not serve_next_h1_request(slot, rt_conn, lim, head) { break }
 	}
-	free_serve_ex(ex_ptr)
+	void take_ex(slot)
+	free_ex_slot(slot)
 }

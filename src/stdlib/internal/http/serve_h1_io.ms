@@ -15,16 +15,14 @@ import (
 	h1_body_is_done from "@std/internal/http/h1_body.ms",
 	h1_write_chunk, h1_write_header_line, h1_write_header_number, h1_write_header_str,
 	h1_write_status_line from "@std/internal/http/h1_parse.ms",
-	CONN_IS_CLOSING, CONN_UNREAD_LEN, DRAIN_LIMIT, ServeConn, ServeEx, ServeSlots,
-	append_cached_date, body_allowed, error_plan, put_slots, serve_addr_to_int,
-	serve_deadline_after, serve_drain_peer, slot_view, status_to_error, take_slots,
+	CONN_IS_CLOSING, CONN_UNREAD_LEN, DRAIN_LIMIT, ServeConn, ServeEx,
+	append_cached_date, body_allowed, error_plan, serve_addr_to_int,
+	serve_deadline_after, serve_drain_peer, status_to_error,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
-	resource_closed from "@std/internal/runtime/errors.ms",
 )
 
-// Writes each header in insertion order, one line per value.
 fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
 	for name in fields.names() {
 		for value in fields.get_all_bytes(name) or [] {
@@ -33,279 +31,195 @@ fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
 	}
 }
 
-fn send_100_continue(box_ptr Ptr[ServeEx]) Void! {
-	var box = box_ptr.read()
-	if (box.expect_continue == 0 or box.continue_sent != 0 or box.response_started != 0) {
+fn send_100_continue(var ex &ServeEx) Void! {
+	if not ex.expect_continue or ex.continue_sent or ex.response_started {
 		return ok()
 	}
 
-	box.continue_sent = 1
+	ex.continue_sent = true
 
-	rc := box.rt_conn
+	rc := ex.rt_conn
 
 	if rc != null {
 		msg := "HTTP/1.1 100 Continue\r\n\r\n".view_bytes()
 		st := ms_serve_rt_conn_write_ptr(
-			rc, bytes_ptr(msg), msg.length(), box.deadline_ns
+			rc, bytes_ptr(msg), msg.length(), ex.deadline_ns
 		).to_int()
 		if st != MS_STATUS_OK { return error(status_to_error(st)) }
 	}
 }
 
-fn feed_h1_input(box_ptr Ptr[ServeEx]) Bool {
-	var box = box_ptr.read()
-	rc := box.rt_conn
-	slots := box.slots
-	if rc == null or slots == null { return false }
+fn feed_h1_input(var ex &ServeEx) Bool {
+	rc := ex.rt_conn
+	if rc == null { return false }
+	if ms_serve_rt_conn_get(rc, CONN_UNREAD_LEN) <= 0 { return true }
 
-	in_len := ms_serve_rt_conn_get(rc, CONN_UNREAD_LEN)
-	if in_len <= 0 { return true }
-
-	var s = take_slots(slots)
-	unread := msstd_serve_rt_conn_unread(rc)
-	res := h1_body_feed(s.dec, unread, s.decoded)
+	res := h1_body_feed(ex.dec, msstd_serve_rt_conn_unread(rc), ex.decoded)
 	ms_serve_rt_conn_consume(rc, res.used)
 
-	avail := s.decoded.length() - box.decoded_pos
-	put_slots(slots, s)
-
 	if not res.ok {
-		box.body_bad = 1
+		ex.body_bad = true
 		return false
 	}
 
-	max_body := box.max_body.to_uint64()
+	avail := ex.decoded.length() - ex.decoded_pos
+	max_body := ex.max_body.to_uint64()
 
-	if max_body != null and (box.body_read + avail) > max_body {
-		box.body_oversized = 1
+	if max_body != null and (ex.body_read + avail) > max_body {
+		ex.body_oversized = true
 		return false
 	}
 
 	return true
 }
 
-fn pop_decoded(box_ptr Ptr[ServeEx], max UInt?) Bytes {
-	var box = box_ptr.read()
-	slots := box.slots
-	if slots == null { return Bytes() }
-
-	var s = take_slots(slots)
-	dlen := s.decoded.length()
-	avail := dlen - box.decoded_pos
+fn pop_decoded(var ex &ServeEx, max UInt?) Bytes {
+	dlen := ex.decoded.length()
+	avail := dlen - ex.decoded_pos
 	take := avail.min(max or avail)
 	out := if take > 0 {
-		s.decoded.view(box.decoded_pos, box.decoded_pos + take).clone()
+		ex.decoded.view(ex.decoded_pos, ex.decoded_pos + take).clone()
 	} else {
 		Bytes()
 	}
-	box.decoded_pos += take
-	box.body_read += take
+	ex.decoded_pos += take
+	ex.body_read += take
 
-	if box.decoded_pos >= dlen {
-		s.decoded.clear()
-		box.decoded_pos = 0
+	if ex.decoded_pos >= dlen {
+		ex.decoded.clear()
+		ex.decoded_pos = 0
 	}
 
-	put_slots(slots, s)
 	return out
 }
 
-// Whether decoded body bytes are waiting to be read.
-fn has_decoded(hold box &ServeEx, slots Ptr[ServeSlots]) Bool {
-	return box.decoded_pos < slot_view(slots).decoded.length()
-}
-
-fn body_is_finished(slots Ptr[ServeSlots]) Bool {
-	return h1_body_is_done(slot_view(slots).dec)
-}
-
-// What a look at the request body found: bytes to hand out, the end of the body, or
-// nothing yet.
-enum H1Poll {
-	Pending
-	Data(bytes Bytes)
-	Finished
-}
-
-fn poll_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots], max UInt?) H1Poll {
-	box := box_ptr.read()
-	if has_decoded(box, slots) {
-		return H1Poll.Data(pop_decoded(box_ptr, max))
-	}
-
-	return if body_is_finished(slots) { H1Poll.Finished } else { H1Poll.Pending }
-}
-
-fn feed_error(box_ptr Ptr[ServeEx]) Error {
-	if box_ptr.read().body_oversized != 0 {
-		return Error("request body too large", kind: "EOVERFLOW")
-	}
+fn feed_error(ex &ServeEx) Error {
+	if ex.body_oversized { return Error("request body too large", kind: "EOVERFLOW") }
 	return Error("malformed request body", kind: "EINVAL")
 }
 
-// Reads more of the request from the connection. Returns false when the body ended
-// with the connection.
-fn fill_h1_body(box_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool! {
-	box := box_ptr.read()
-	rc := box.rt_conn
+fn fill_h1_body(ex &ServeEx) Bool! {
+	rc := ex.rt_conn
 	if rc == null { return ok(false) }
 
-	st := ms_serve_rt_conn_fill(rc, box.deadline_ns).to_int()
+	st := ms_serve_rt_conn_fill(rc, ex.deadline_ns).to_int()
 	if st == MS_STATUS_OK { return ok(true) }
 	if st != MS_STATUS_NONE { return error(status_to_error(st)) }
 
-	mode := slot_view(slots).dec.mode
-	sized := mode == H1_BODY_LENGTH or mode == H1_BODY_CHUNKED
-	if sized and not body_is_finished(slots) {
+	mode := ex.dec.mode
+	if (
+		(mode == H1_BODY_LENGTH or mode == H1_BODY_CHUNKED)
+		and not h1_body_is_done(ex.dec)
+	) {
 		return error(Error("unexpected EOF", kind: "EINVAL"))
 	}
 
 	return ok(false)
 }
 
-fn is_pending(poll &H1Poll) Bool {
-	return match poll {
-		Pending => true
-		_ => false
-	}
-}
-
-// The bytes a poll found, or null when the body ended.
-fn poll_bytes(poll H1Poll) Bytes? {
-	return match poll {
-		Data(bytes) => bytes
-		_ => null
-	}
-}
-
-export fn read_h1_body(box_ptr Ptr[ServeEx], max UInt?) Bytes?! {
-	send_100_continue(box_ptr)?
+export fn read_h1_body(var ex &ServeEx, max UInt?) Bytes?! {
+	send_100_continue(ex)?
 
 	while true {
-		slots := box_ptr.read().slots
-		if slots == null { return ok(null) }
-
-		before := poll_h1_body(box_ptr, slots, max)
-		if not is_pending(before) { return ok(poll_bytes(before)) }
-		if not feed_h1_input(box_ptr) { return error(feed_error(box_ptr)) }
-
-		after := poll_h1_body(box_ptr, slots, max)
-		if not is_pending(after) { return ok(poll_bytes(after)) }
-		if not fill_h1_body(box_ptr, slots)? { return ok(null) }
+		if ex.decoded_pos < ex.decoded.length() { return ok(pop_decoded(ex, max)) }
+		if h1_body_is_done(ex.dec) { return ok(null) }
+		if not feed_h1_input(ex) { return error(feed_error(ex)) }
+		if ex.decoded_pos < ex.decoded.length() { return ok(pop_decoded(ex, max)) }
+		if h1_body_is_done(ex.dec) { return ok(null) }
+		if not fill_h1_body(ex)? { return ok(null) }
 	}
 }
 
-// Writes the headers that tell how long the body is and what it holds.
-fn put_h1_content_headers(
-	var out &BytesBuilder, hold staged &HttpHeaders, hold first &Bytes, length UInt?
-) Void {
-	if length != null and not staged.contains("Content-Length") {
-		h1_write_header_number(out, "Content-Length", length)
-	}
-	if not first.is_empty() and not staged.contains("Content-Type") {
-		h1_write_header_str(out, "Content-Type", http_detect_content_type(first))
-	}
-}
-
-// Writes the headers after the date, up to the empty line ending the head. Returns
-// whether the body is chunked.
 fn put_h1_head(
-	var out &BytesBuilder, box &ServeEx, hold staged &HttpHeaders, hold first &Bytes,
+	var out &BytesBuilder, flags Int, hold staged &HttpHeaders, hold first &Bytes,
 	length UInt?
-) Bool {
-	allowed := body_allowed(box.status)
-	chunked := allowed and length == null and box.is_head == 0
-	if allowed { put_h1_content_headers(out, staged, first, length) }
-	if box.keep_alive == 0 { h1_write_header_str(out, "Connection", "close") }
-	if chunked { h1_write_header_str(out, "Transfer-Encoding", "chunked") }
+) Void {
+	if (flags & 1) != 0 {
+		if length != null and not staged.contains("Content-Length") {
+			h1_write_header_number(out, "Content-Length", length)
+		}
+		if not first.is_empty() and not staged.contains("Content-Type") {
+			h1_write_header_str(out, "Content-Type", http_detect_content_type(first))
+		}
+	}
+
+	if (flags & 2) == 0 { h1_write_header_str(out, "Connection", "close") }
+	if (flags & 4) != 0 { h1_write_header_str(out, "Transfer-Encoding", "chunked") }
 	write_h1_headers(out, staged)
 	out.append_bytes("\r\n".view_bytes())
-	return chunked
 }
 
-export fn flush_h1_first(box_ptr Ptr[ServeEx], hold first &Bytes, length UInt?) Void! {
-	var box = box_ptr.read()
-	slots := box.slots
-	if box.response_started != 0 or slots == null { return ok() }
+fn append_h1_first_body(var ex &ServeEx, hold first &Bytes, chunked Bool) Void {
+	if not body_allowed(ex.status) or first.is_empty() or ex.is_head { return }
 
-	var s = take_slots(slots)
-	s.out_buf.clear()
-	h1_write_status_line(s.out_buf, box.status)
-	if not s.staged_hdrs.contains("Date") {
-		append_cached_date(s.dcache_buf, box.dcache_sec, s.out_buf)
+	if chunked {
+		h1_write_chunk(ex.out_buf, first)
+	} else {
+		ex.out_buf.append_bytes(first)
 	}
 
-	chunked := put_h1_head(s.out_buf, box, s.staged_hdrs, first, length)
+	ex.resp_written += first.length()
+}
 
-	if body_allowed(box.status) and not first.is_empty() and box.is_head == 0 {
-		if chunked {
-			h1_write_chunk(s.out_buf, first)
-		} else {
-			s.out_buf.append_bytes(first)
-		}
+export fn flush_h1_first(var ex &ServeEx, hold first &Bytes, length UInt?) Void! {
+	if ex.response_started { return ok() }
 
-		box.resp_written += first.length()
+	ex.out_buf.clear()
+	h1_write_status_line(ex.out_buf, ex.status)
+	if not ex.staged_hdrs.contains("Date") {
+		append_cached_date(ex.dcache_buf, ex.dcache_sec, ex.out_buf)
 	}
 
-	box.response_started = 1
-	box.chunked_out = if chunked { 1 } else { 0 }
+	allowed := body_allowed(ex.status)
+	chunked := allowed and length == null and not ex.is_head
+	flags := (
+		(if allowed { 1 } else { 0 }) + (if ex.keep_alive { 2 } else { 0 })
+		+ (if chunked { 4 } else { 0 })
+	)
+	put_h1_head(ex.out_buf, flags, ex.staged_hdrs, first, length)
+	append_h1_first_body(ex, first, chunked)
+	ex.response_started = true
+	ex.chunked_out = chunked
 
-	write_err := write_out(box.rt_conn, s.out_buf, box.deadline_ns)
-	put_slots(slots, s)
+	write_err := write_out(ex.rt_conn, ex.out_buf, ex.deadline_ns)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
-// Writes a plain-text error response; returns whether it was written.
 export fn try_write_h1_error(
-	ex_ptr Ptr[ServeEx], status Int, reason &String, close Bool
+	var ex &ServeEx, status Int, reason &String, close Bool
 ) Bool {
-	var bx = ex_ptr.read()
-	slots := bx.slots
-	if slots == null { return false }
-
 	rb := reason.view_bytes()
-	var s = take_slots(slots)
-	s.out_buf.clear()
-	h1_write_status_line(s.out_buf, status)
-	append_cached_date(s.dcache_buf, bx.dcache_sec, s.out_buf)
-	h1_write_header_number(s.out_buf, "Content-Length", rb.length() + 1)
-	h1_write_header_str(s.out_buf, "Content-Type", "text/plain; charset=utf-8")
-	h1_write_header_str(s.out_buf, "X-Content-Type-Options", "nosniff")
-	if close { h1_write_header_str(s.out_buf, "Connection", "close") }
-	s.out_buf.append_bytes("\r\n".view_bytes())
-	s.out_buf.append_bytes(rb)
-	s.out_buf.append(b'\n')
-
-	st := write_out(bx.rt_conn, s.out_buf, -1)
-	put_slots(slots, s)
-	return st == MS_STATUS_OK
+	ex.out_buf.clear()
+	h1_write_status_line(ex.out_buf, status)
+	append_cached_date(ex.dcache_buf, ex.dcache_sec, ex.out_buf)
+	h1_write_header_number(ex.out_buf, "Content-Length", rb.length() + 1)
+	h1_write_header_str(ex.out_buf, "Content-Type", "text/plain; charset=utf-8")
+	h1_write_header_str(ex.out_buf, "X-Content-Type-Options", "nosniff")
+	if close { h1_write_header_str(ex.out_buf, "Connection", "close") }
+	ex.out_buf.append_bytes("\r\n".view_bytes())
+	ex.out_buf.append_bytes(rb)
+	ex.out_buf.append(b'\n')
+	return write_out(ex.rt_conn, ex.out_buf, -1) == MS_STATUS_OK
 }
 
-// Writes `data` as the next part of the response body.
-export fn write_h1_body(box_ptr Ptr[ServeEx], hold data &Bytes) Void! {
-	var box = box_ptr.read()
-	slots := box.slots
-	if slots == null { return error(resource_closed()) }
-	if box.response_started == 0 { return flush_h1_first(box_ptr, data, null) }
+export fn write_h1_body(var ex &ServeEx, hold data &Bytes) Void! {
+	if not ex.response_started { return flush_h1_first(ex, data, null) }
 	if data.is_empty() { return ok() }
 
-	var s = take_slots(slots)
-	s.out_buf.clear()
+	ex.out_buf.clear()
 
-	if box.chunked_out != 0 {
-		h1_write_chunk(s.out_buf, data)
+	if ex.chunked_out {
+		h1_write_chunk(ex.out_buf, data)
 	} else {
-		s.out_buf.append_bytes(data)
+		ex.out_buf.append_bytes(data)
 	}
 
-	box.resp_written += data.length()
+	ex.resp_written += data.length()
 
-	write_err := write_out(box.rt_conn, s.out_buf, box.deadline_ns)
-	put_slots(slots, s)
+	write_err := write_out(ex.rt_conn, ex.out_buf, ex.deadline_ns)
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
-// Closes the connection a handler took over, once the request is done with it.
 fn close_hijacked(conn Ptr[ServeConn]) Void {
 	hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(conn.address()))
 	if not hij.is_ok() { return }
@@ -318,15 +232,6 @@ fn close_hijacked(conn Ptr[ServeConn]) Void {
 	}
 }
 
-// Drops the decoded body bytes nobody read.
-fn clear_decoded(slots Ptr[ServeSlots]) Void {
-	var s = take_slots(slots)
-	s.decoded.clear()
-	put_slots(slots, s)
-}
-
-// Feeds what the connection has buffered to the decoder, then waits for more. Returns
-// the body bytes dropped, or null when the body is malformed or the wait failed.
 fn drain_round(
 	conn Ptr[ServeConn], deadline Int, var dec &H1BodyDecoder, var decoded &BytesBuilder
 ) UInt? {
@@ -341,28 +246,29 @@ fn drain_round(
 		if h1_body_is_done(dec) { return dropped }
 	}
 
-	if ms_serve_rt_conn_fill(conn, deadline).to_int() != MS_STATUS_OK {
-		return null
-	}
+	if ms_serve_rt_conn_fill(conn, deadline).to_int() != MS_STATUS_OK { return null }
 
 	return dropped
 }
 
-// Reads and drops the rest of a request body that the handler left unread.
-fn drain_h1_stream(
-	box_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
-) Bool {
-	var box = box_ptr.read()
-	var s = take_slots(slots)
-	s.decoded.clear()
-	box.decoded_pos = 0
+fn drain_h1_body(var ex &ServeEx, conn Ptr[ServeConn]) Bool {
+	if ex.body_bad { return false }
+	if ex.dec.mode == H1_BODY_NONE { return true }
+
+	if h1_body_is_done(ex.dec) {
+		if ex.decoded_pos != 0 { ex.decoded.clear() }
+		return true
+	}
+
+	ex.decoded.clear()
+	ex.decoded_pos = 0
 
 	var drained UInt = 0
-	var done = h1_body_is_done(s.dec)
+	var done = h1_body_is_done(ex.dec)
 	var failed = false
 
 	while not done and not failed and drained < DRAIN_LIMIT {
-		n := drain_round(conn, box.deadline_ns, s.dec, s.decoded)
+		n := drain_round(conn, ex.deadline_ns, ex.dec, ex.decoded)
 
 		if n == null {
 			failed = true
@@ -370,43 +276,19 @@ fn drain_h1_stream(
 			drained += n
 		}
 
-		done = h1_body_is_done(s.dec)
+		done = h1_body_is_done(ex.dec)
 	}
 
-	put_slots(slots, s)
 	return done and not failed
 }
 
-// Finishes reading the request body so the connection can serve the next request.
-// Returns false when the body is malformed, too long, or cut off.
-fn drain_h1_body(
-	box_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
-) Bool {
-	box := box_ptr.read()
-	if box.body_bad != 0 { return false }
-	if slot_view(slots).dec.mode == H1_BODY_NONE { return true }
-
-	if h1_body_is_done(slot_view(slots).dec) {
-		if box.decoded_pos != 0 { clear_decoded(slots) }
-		return true
-	}
-
-	return drain_h1_stream(box_ptr, conn, slots)
-}
-
-// The response was sent in full: keep the connection when the request body is drained
-// and neither side asked to close.
-fn finish_started(
-	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
-) Bool {
-	if not drain_h1_body(ex_ptr, conn, slots) {
+fn finish_started(var ex &ServeEx, conn Ptr[ServeConn]) Bool {
+	if not drain_h1_body(ex, conn) {
 		serve_drain_peer(conn)
 		return false
 	}
 
-	closing := ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
-
-	if ex_ptr.read().keep_alive == 0 or closing {
+	if not ex.keep_alive or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0 {
 		ms_serve_rt_conn_end(conn, false)
 		return false
 	}
@@ -414,84 +296,64 @@ fn finish_started(
 	return true
 }
 
-// The handler failed or ran out of time: answer with an error when nothing was sent.
-fn finish_failed(
-	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots], timed Bool
-) Bool {
-	box := ex_ptr.read()
-
-	if box.response_started != 0 {
+fn finish_failed(var ex &ServeEx, conn Ptr[ServeConn], timed Bool) Bool {
+	if ex.response_started {
 		ms_serve_rt_conn_end(conn, false)
 		return false
 	}
 
-	plan := error_plan(box, timed)
-	keeps_alive := box.keep_alive != 0
-	drained := not plan.force_close and drain_h1_body(ex_ptr, conn, slots)
-	var close_conn = (
-		plan.force_close or not drained or not keeps_alive
+	plan := error_plan(ex, timed)
+	drained := not plan.force_close and drain_h1_body(ex, conn)
+	close_conn := (
+		plan.force_close or not drained or not ex.keep_alive
 		or ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 	)
-	wrote := try_write_h1_error(ex_ptr, plan.status, plan.reason, close_conn)
-	if not wrote { return false }
+	if not try_write_h1_error(ex, plan.status, plan.reason, close_conn) {
+		return false
+	}
 	if not close_conn and ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) == 0 {
 		return true
 	}
 
-	if drained {
-		ms_serve_rt_conn_end(conn, false)
-	} else {
-		serve_drain_peer(conn)
-	}
+	if drained { ms_serve_rt_conn_end(conn, false) } else { serve_drain_peer(conn) }
 
 	return false
 }
 
-// Sends the empty response of a handler that returned without answering. Returns
-// whether the write worked.
-fn flush_empty_response(ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots]) Bool {
-	var box = ex_ptr.read()
+fn flush_empty_response(var ex &ServeEx) Bool {
 	var length UInt? = 0
 
-	if box.headers_sent == 0 {
-		box.status = 204
-		box.headers_sent = 1
-
-		var s = take_slots(slots)
-		s.staged_hdrs = headers()
-		put_slots(slots, s)
+	if not ex.headers_sent {
+		ex.status = 204
+		ex.headers_sent = true
+		ex.staged_hdrs = headers()
 		length = null
 	}
 
-	return not flush_h1_first(ex_ptr, Bytes(), length).is_error()
+	return not flush_h1_first(ex, Bytes(), length).is_error()
 }
 
-// Ends a chunked response. Returns whether the write worked.
-fn write_last_chunk(box &ServeEx, conn Ptr[ServeConn]) Bool {
+fn write_last_chunk(ex &ServeEx, conn Ptr[ServeConn]) Bool {
 	end_chunk := "0\r\n\r\n".view_bytes()
-	st := ms_serve_rt_conn_write_ptr(
-		conn, bytes_ptr(end_chunk), end_chunk.length(), box.deadline_ns
-	).to_int()
-	return st == MS_STATUS_OK
+	return (
+		ms_serve_rt_conn_write_ptr(
+			conn, bytes_ptr(end_chunk), end_chunk.length(), ex.deadline_ns
+		).to_int() == MS_STATUS_OK
+	)
 }
 
-// The handler returned normally: complete the response and decide on the connection.
-fn finish_completed(
-	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots]
-) Bool {
-	box := ex_ptr.read()
-	keeps_alive := box.keep_alive != 0
+fn finish_completed(var ex &ServeEx, conn Ptr[ServeConn]) Bool {
 	var ok_open = true
 
-	if box.response_started == 0 {
-		ok_open = flush_empty_response(ex_ptr, slots)
-	} else if box.chunked_out != 0 {
-		ok_open = write_last_chunk(box, conn)
+	if not ex.response_started {
+		ok_open = flush_empty_response(ex)
+	} else if ex.chunked_out {
+		ok_open = write_last_chunk(ex, conn)
 	}
 
-	drained := drain_h1_body(ex_ptr, conn, slots)
+	drained := drain_h1_body(ex, conn)
 	closing := ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
-	if ok_open and drained and keeps_alive and not closing { return true }
+	if ok_open and drained and ex.keep_alive and not closing { return true }
 
 	if ok_open and drained {
 		ms_serve_rt_conn_end(conn, false)
@@ -502,44 +364,23 @@ fn finish_completed(
 	return false
 }
 
-// Closes a connection whose request upgraded or whose upgrade was rejected.
-fn finish_upgrade(conn Ptr[ServeConn], hijacked Bool) Void {
-	if hijacked {
-		close_hijacked(conn)
-		return
-	}
+fn finish_h1_ordinary(var ex &ServeEx, conn Ptr[ServeConn], failure Int) Bool {
+	late := ex.deadline_ns >= 0 and serve_deadline_after(0) > ex.deadline_ns
+	if failure != 0 or late { return finish_failed(ex, conn, late or failure == 3) }
+	if ex.response_started and not ex.chunked_out { return finish_started(ex, conn) }
 
-	ms_serve_rt_conn_end(conn, false)
+	return finish_completed(ex, conn)
 }
 
-// Finishes a request that neither upgraded nor was rejected.
-fn finish_h1_ordinary(
-	ex_ptr Ptr[ServeEx], conn Ptr[ServeConn], slots Ptr[ServeSlots], failure Int
-) Bool {
-	fast := ex_ptr.read()
-	late := fast.deadline_ns >= 0 and serve_deadline_after(0) > fast.deadline_ns
-	if failure != 0 or late {
-		return finish_failed(ex_ptr, conn, slots, late or failure == 3)
-	}
-	if fast.response_started != 0 and fast.chunked_out == 0 {
-		return finish_started(ex_ptr, conn, slots)
-	}
+export fn finish_h1_request(var ex &ServeEx, failure Int) Bool {
+	conn := ex.rt_conn
+	if conn == null { return false }
 
-	return finish_completed(ex_ptr, conn, slots)
-}
+	if ex.upgraded or ex.upgrade_rejected {
+		if ex.upgraded { close_hijacked(conn) } else { ms_serve_rt_conn_end(conn, false) }
 
-// Finishes the request after the handler returned with `failure` (0 when it did not
-// fail). Returns whether the connection can serve another request.
-export fn finish_h1_request(ex_ptr Ptr[ServeEx], failure Int) Bool {
-	fast := ex_ptr.read()
-	conn := fast.rt_conn
-	slots := fast.slots
-	if conn == null or slots == null { return false }
-
-	if fast.upgraded != 0 or fast.upgrade_rejected != 0 {
-		finish_upgrade(conn, fast.upgraded != 0)
 		return false
 	}
 
-	return finish_h1_ordinary(ex_ptr, conn, slots, failure)
+	return finish_h1_ordinary(ex, conn, failure)
 }

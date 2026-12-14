@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
@@ -15,18 +15,15 @@ import (
 	ms_free from "@std/internal/c/memory.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	* as srv from "@std/internal/http/serve_types.ms",
-	ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
-// What the response head carries beyond the headers.
 export type H2Head {
 	status Int
 	content_type, date String
 	nosniff, has_body Bool
-	// The `content-length` to add, or null for none.
 	content_len UInt?
 }
 
@@ -34,7 +31,6 @@ fn add_field(var fields &List[MsH2Field], name &String, value Bytes) Void {
 	fields.append(MsH2Field(name: name.to_bytes(), value: value))
 }
 
-// Response fields in wire order.
 fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 	var fields List[MsH2Field] = []
 	add_field(fields, ":status", f"{head.status}".to_bytes())
@@ -60,12 +56,6 @@ fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 	return fields
 }
 
-fn h2_submit_head(
-	st Ptr[H2Session], stream_id Int, hdrs &HttpHeaders, head &H2Head
-) Bool {
-	return ms_h2_submit_head(st, stream_id, head_fields(hdrs, head), head.has_body)
-}
-
 export H2_NO_ERROR := 0
 export H2_INTERNAL_ERROR := 2
 export H2_CANCEL := 8
@@ -86,7 +76,6 @@ fn find_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Ptr[srv.H2Stream]? {
 	return null
 }
 
-// Unlinks the stream from its connection and tells the connection when it is the last.
 export fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
 	var c = cptr.read()
 	var prev Ptr[srv.H2Stream]? = null
@@ -126,12 +115,10 @@ export fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
 }
 
 export fn free_h2_stream(sp Ptr[srv.H2Stream]) Void {
-	s := sp.read()
-	srv.serve_token_free(s.token)
+	srv.serve_token_free(sp.read().token)
 	ms_free(sp)
 }
 
-// Wakes the stream's task when data arrives or the window opens; stream 0 wakes all.
 export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	if stream_id != 0 {
 		found := find_h2_stream(cptr, stream_id)
@@ -151,7 +138,6 @@ export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	}
 }
 
-// The peer finished sending the stream's request.
 export fn end_h2_input(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
 	if found == null { return }
@@ -161,7 +147,6 @@ export fn end_h2_input(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	srv.serve_token_post(s.token)
 }
 
-// The peer reset the stream: wake and cancel its task.
 export fn reset_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	found := find_h2_stream(cptr, stream_id)
 	if found == null { return }
@@ -178,9 +163,7 @@ export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
 	if ng != null and ms_h2_want_write(ng) { srv.serve_token_post(c.out_token) }
 }
 
-// Whether the writer has nothing left to do: the connection was handed off or the
-// reader stopped.
-fn writer_stopped(rc Ptr[ServeConn], c &srv.H2Conn) Bool {
+fn writer_stopped(rc Ptr[srv.ServeConn], c &srv.H2Conn) Bool {
 	return net_abi.ms_serve_rt_conn_get(rc, srv.CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 
@@ -212,20 +195,16 @@ export fn h2_writer_loop(cptr Ptr[srv.H2Conn]) Void {
 	cw.writer_done = 1
 }
 
-// The pieces of an exchange's HTTP/2 stream that writing needs.
 type H2Out {
 	sp Ptr[srv.H2Stream]
 	cptr Ptr[srv.H2Conn]
 	ng Ptr[H2Session]
-	slots Ptr[ServeSlots]
 	sid Int
 }
 
-// The stream, connection and session of the exchange, or null when any is gone.
-fn h2_out_of(box &srv.ServeEx) H2Out? {
-	sp := box.h2_stream
-	slots := box.slots
-	if sp == null or slots == null { return null }
+fn h2_out_of(ex &srv.ServeEx) H2Out? {
+	sp := ex.h2_stream
+	if sp == null { return null }
 
 	cptr := sp.read().conn
 	if cptr == null { return null }
@@ -233,77 +212,60 @@ fn h2_out_of(box &srv.ServeEx) H2Out? {
 	ng := cptr.read().ng
 	if ng == null { return null }
 
-	return H2Out(sp: sp, cptr: cptr, ng: ng, slots: slots, sid: sp.read().stream_id)
+	return H2Out(sp: sp, cptr: cptr, ng: ng, sid: sp.read().stream_id)
 }
 
-// Waits on the stream's token until it is posted, the deadline passes, or the task is
-// cancelled.
 fn park_h2(token UInt64, deadline Int) Void! {
 	pr := net_abi.ms_serve_rt_token_park_at(token, deadline)
 	if pr == 1 { return error(timed_out()) }
 	if pr == 2 { return error(Error("cancelled", kind: "ECANCELED")) }
 }
 
-// Reads the next request bytes of the stream, at most `max`, and gives the window back
-// to the peer.
 fn pop_h2_chunk(
-	box_ptr Ptr[srv.ServeEx], sp Ptr[srv.H2Stream], ng Ptr[H2Session], max UInt?
+	var ex &srv.ServeEx, sp Ptr[srv.H2Stream], ng Ptr[H2Session], max UInt?
 ) Bytes! {
-	var box = box_ptr.read()
 	s := sp.read()
 	avail := ms_h2_inbox_len(ng, s.stream_id)
 	take := avail.min(max or avail)
-	max_body := box.max_body.to_uint64()
+	max_body := ex.max_body.to_uint64()
 
-	if max_body != null {
-		if box.body_read >= max_body or take > max_body - box.body_read {
-			box.body_oversized = 1
-			return error(Error("request body too large", kind: "EOVERFLOW"))
-		}
+	if max_body != null and (ex.body_read >= max_body or take > max_body - ex.body_read) {
+		ex.body_oversized = true
+		return error(Error("request body too large", kind: "EOVERFLOW"))
 	}
 
 	out := ms_h2_read(ng, s.stream_id, take)
 	cptr := s.conn
 	if cptr != null { h2_flush_writer(cptr) }
-	box.body_read += take
+	ex.body_read += take
 	return ok(out)
 }
 
-// The session of the stream's connection, or null when either is gone.
-fn stream_session(s &srv.H2Stream) Ptr[H2Session]? {
-	cptr := s.conn
-	if cptr == null { return null }
-
-	return cptr.read().ng
-}
-
-export fn read_h2_body(box_ptr Ptr[srv.ServeEx], max UInt?) Bytes?! {
-	box := box_ptr.read()
-	sp := box.h2_stream
+export fn read_h2_body(var ex &srv.ServeEx, max UInt?) Bytes?! {
+	sp := ex.h2_stream
 	if sp == null { return error(resource_closed()) }
 
 	while true {
 		s := sp.read()
-		ng := stream_session(s)
+		cptr := s.conn
 
-		if ng != null and ms_h2_inbox_len(ng, s.stream_id) > 0 {
-			chunk := pop_h2_chunk(box_ptr, sp, ng, max)?
-			return ok(chunk)
+		if cptr != null {
+			ng := cptr.read().ng
+			if ng != null and ms_h2_inbox_len(ng, s.stream_id) > 0 {
+				return ok(pop_h2_chunk(ex, sp, ng, max)?)
+			}
 		}
 
 		if s.reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 		if s.end_in != 0 { return ok(null) }
 
-		park_h2(s.token, box.deadline_ns)?
+		park_h2(s.token, ex.deadline_ns)?
 	}
 }
 
-// Sends as much of `data[sent..]` as the peer's window allows, or waits for the window
-// to open. Returns the bytes sent.
 fn send_h2_window(
-	box_ptr Ptr[srv.ServeEx], o &H2Out, hold data &Bytes, sent UInt, end_now Bool
+	var ex &srv.ServeEx, o &H2Out, hold data &Bytes, sent UInt, end_now Bool
 ) UInt! {
-	var box = box_ptr.read()
 	s := o.sp.read()
 	if s.reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
@@ -311,7 +273,7 @@ fn send_h2_window(
 
 	if win == 0 {
 		h2_flush_writer(o.cptr)
-		park_h2(s.token, box.deadline_ns)?
+		park_h2(s.token, ex.deadline_ns)?
 		return ok(0)
 	}
 
@@ -321,20 +283,17 @@ fn send_h2_window(
 		return error(Error("stream write failed", kind: "EIO"))
 	}
 
-	box.resp_written += chunk
+	ex.resp_written += chunk
 	if chunk == rem and end_now { ms_h2_finish(o.ng, o.sid) }
 	h2_flush_writer(o.cptr)
 	return ok(chunk)
 }
 
-export fn write_h2_body(
-	box_ptr Ptr[srv.ServeEx], hold data &Bytes, end_now Bool
-) Void! {
-	box := box_ptr.read()
-	out := h2_out_of(box)
+export fn write_h2_body(var ex &srv.ServeEx, hold data &Bytes, end_now Bool) Void! {
+	out := h2_out_of(ex)
 	if out == null { return error(resource_closed()) }
 
-	if box.is_head != 0 or data.is_empty() {
+	if ex.is_head or data.is_empty() {
 		if end_now {
 			ms_h2_finish(out.ng, out.sid)
 			h2_flush_writer(out.cptr)
@@ -345,65 +304,53 @@ export fn write_h2_body(
 
 	var sent UInt = 0
 	while sent < data.length() {
-		sent += send_h2_window(box_ptr, out, data, sent, end_now)?
+		sent += send_h2_window(ex, out, data, sent, end_now)?
 	}
 }
 
-type H2HeadValues {
-	date_val, ct_val String
-	content_len UInt?
+fn h2_auto_content_type(allowed Bool, staged &HttpHeaders, first &Bytes) String {
+	if allowed and not first.is_empty() and not staged.contains("Content-Type") {
+		return http_detect_content_type(first)
+	}
+	return ""
 }
 
-// The values the response head adds on top of the staged headers.
-fn h2_head_values(
-	var box &srv.ServeEx, var dcache &BytesBuilder, hold staged &HttpHeaders,
-	hold first &Bytes, length UInt?
-) H2HeadValues {
-	allowed := srv.body_allowed(box.status)
-	date_val := if staged.contains("Date") {
-		""
-	} else {
-		srv.date_value_str(dcache, box.dcache_sec)
-	}
+fn build_h2_head(
+	var ex &srv.ServeEx, hold first &Bytes, length UInt?, end_now Bool
+) H2Head {
+	allowed := srv.body_allowed(ex.status)
+	date_val := if ex.staged_hdrs.contains(
+		"Date"
+	) { "" } else { srv.date_value_str(ex) }
 	add_length := (
-		allowed and box.is_head == 0 and not staged.contains("Content-Length")
+		allowed and not ex.is_head and not ex.staged_hdrs.contains("Content-Length")
 	)
-	wants_ct := (
-		allowed and not first.is_empty() and not staged.contains("Content-Type")
-	)
-	ct_val := if wants_ct { http_detect_content_type(first) } else { "" }
-	return H2HeadValues(
-		date_val: date_val, ct_val: ct_val,
+	head_only := not allowed or ex.is_head or (end_now and first.is_empty())
+	return H2Head(
+		status: ex.status,
+		content_type: h2_auto_content_type(allowed, ex.staged_hdrs, first),
+		date: date_val, nosniff: false, has_body: not head_only,
 		content_len: if add_length { length } else { null }
 	)
 }
 
 export fn flush_h2_first(
-	box_ptr Ptr[srv.ServeEx], hold first &Bytes, length UInt?, end_now Bool
+	var ex &srv.ServeEx, hold first &Bytes, length UInt?, end_now Bool
 ) Void! {
-	var box = box_ptr.read()
-	out := h2_out_of(box)
+	out := h2_out_of(ex)
 	if out == null { return error(resource_closed()) }
 	if out.sp.read().reset != 0 { return error(Error("stream reset", kind: "EIO")) }
 
-	var s = srv.take_slots(out.slots)
-	vals := h2_head_values(box, s.dcache_buf, s.staged_hdrs, first, length)
-	head_only := (
-		not srv.body_allowed(box.status) or box.is_head != 0
-		or (end_now and first.is_empty())
-	)
-	head := H2Head(
-		status: box.status, content_type: vals.ct_val.clone(),
-		date: vals.date_val.clone(), nosniff: false, has_body: not head_only,
-		content_len: vals.content_len
-	)
-	ok_sub := h2_submit_head(out.ng, out.sid, s.staged_hdrs, head)
-	srv.put_slots(out.slots, s)
-	if not ok_sub { return error(Error("stream submit failed", kind: "EIO")) }
+	head := build_h2_head(ex, first, length, end_now)
+	if not ms_h2_submit_head(
+		out.ng, out.sid, head_fields(ex.staged_hdrs, head), head.has_body
+	) {
+		return error(Error("stream submit failed", kind: "EIO"))
+	}
 
-	box.response_started = 1
+	ex.response_started = true
 	h2_flush_writer(out.cptr)
-	if not head_only { write_h2_body(box_ptr, first, end_now)? }
+	if head.has_body { write_h2_body(ex, first, end_now)? }
 }
 
 export fn send_h2_error(
@@ -413,14 +360,14 @@ export fn send_h2_error(
 	if ng == null { return }
 
 	bb := f"{reason}\n".view_bytes()
-	empty := headers()
 	date := h1_format_date(ms_serve_realtime_seconds()).view(6, 35).decode_utf8() or ""
 	head := H2Head(
 		status: status, content_type: "text/plain; charset=utf-8", date: date,
 		nosniff: true, has_body: true, content_len: bb.length()
 	)
-	ok_sub := h2_submit_head(ng, stream_id, empty, head)
-	if not ok_sub { return }
+	if not ms_h2_submit_head(ng, stream_id, head_fields(headers(), head), true) {
+		return
+	}
 
 	void ms_h2_write_data(ng, stream_id, bb)
 	ms_h2_finish(ng, stream_id)
