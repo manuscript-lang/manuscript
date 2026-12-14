@@ -157,6 +157,8 @@ typedef struct HirTerm {
   uint32_t nargs;
   HirSwitchArm *arms;   /* HT_SWITCH arms */
   uint32_t narms;
+  HirLocal *unwind_drops; /* HT_CALL live non-resource locals to drop on unwind */
+  uint32_t nunwind_drops;
 } HirTerm;
 
 typedef struct HirBlockData {

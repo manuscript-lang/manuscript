@@ -18,6 +18,7 @@ typedef struct HirLowerCtx {
   uint32_t *res_closer;
   MirValue *res_live;
   bool has_res_unwind;
+  bool has_drop_unwind;
   MirBlock *mblocks;
   MsTy receiver_ty;
   MirTy receiver_mty;
@@ -25,6 +26,10 @@ typedef struct HirLowerCtx {
   uint32_t ret_alt_id;
   MirTy err_ty;
   MirTy opt_err_ty;
+  const HirTerm *cur_call;
+  const MirFunc *stub;
+  uint32_t poff;
+  bool is_drop;
 } HirLowerCtx;
 
 void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn);
@@ -120,5 +125,8 @@ bool hl_is_int_wrapper(const MirModule *m, MirTy ty);
 bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty);
 bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
 void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
+void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
+bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
+                        const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
 
 #endif

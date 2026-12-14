@@ -408,15 +408,19 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     while (k < blk->insts.len && blk->insts.ptr[k].op == MOP_Drop) k++;
     const bool slot_take = k + 1 < blk->insts.len && blk->insts.ptr[k].op == MOP_Take && blk->insts.ptr[k].nargs == 1 &&
                            blk->insts.ptr[k].args[0] == slot && blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res;
-    const bool field_take = !slot_take && lb == b && k + 3 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+    const bool direct_take = !slot_take && lb == b && k + 2 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+                             blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
+                             blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
+                             blk->insts.ptr[k + 2].op == MOP_Put && blk->insts.ptr[k + 2].nargs == 2 && blk->insts.ptr[k + 2].args[0] == slot && blk->insts.ptr[k + 2].args[1] == blk->insts.ptr[j].res;
+    const bool field_take = !slot_take && !direct_take && lb == b && k + 3 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
                             blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
                             blk->insts.ptr[k + 1].op == MOP_MoveOut && blk->insts.ptr[k + 1].nargs == 1 && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
                             uses[blk->insts.ptr[k + 1].res] == 1 && blk->insts.ptr[k + 2].op == MOP_Drop && blk->insts.ptr[k + 2].args[0] == blk->insts.ptr[k + 1].res &&
                             blk->insts.ptr[k + 3].op == MOP_Put && blk->insts.ptr[k + 3].nargs == 2 && blk->insts.ptr[k + 3].args[0] == slot && blk->insts.ptr[k + 3].args[1] == blk->insts.ptr[j].res;
-    if (!slot_take && !field_take) continue;
+    if (!slot_take && !direct_take && !field_take) continue;
     if (lb == b) {
       bool clear = true;
-      for (uint32_t x = li + 1; x < j && clear; x++) clear = !opt_inst_uses(&blk->insts.ptr[x], a) && !opt_inst_uses(&blk->insts.ptr[x], slot) && (!field_take || !may_write_field(m, f, &blk->insts.ptr[x]));
+      for (uint32_t x = li + 1; x < j && clear; x++) clear = !opt_inst_uses(&blk->insts.ptr[x], a) && !opt_inst_uses(&blk->insts.ptr[x], slot) && (!(field_take || direct_take) || !may_write_field(m, f, &blk->insts.ptr[x]));
       if (!clear) continue;
     } else {
       const bool *between = opt_blocks_between(arena, f, preds, lb, b);
@@ -445,7 +449,9 @@ bool opt_strfuse(MirModule *m) {
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi]; bool has_twin = false, join = false, bytes = false;
     for (uint32_t b = 0; b < f->blocks.len && !has_twin; b++)
-      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !has_twin; i++) has_twin = twin_position(m, f, &f->blocks.ptr[b].insts.ptr[i], &join, &bytes);
+      for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !has_twin; i++)
+        has_twin = twin_position(m, f, &f->blocks.ptr[b].insts.ptr[i], &join, &bytes) ||
+                   opt_ext_role(m, &f->blocks.ptr[b].insts.ptr[i]) == MR_STRING_APPEND;
     if (!has_twin) continue;
     MsArena arena = ms_arena_new();
     const MirPreds preds = mir_preds(&arena, f); const uint32_t *uses = mir_use_counts(&arena, f);
@@ -460,7 +466,10 @@ bool opt_strfuse(MirModule *m) {
         if (twin_position(m, f, in, &join, &bytes)) {
           const MirValue a = in->args[0]; const uint32_t j = next_i[a]; uint32_t cu = 0;
           for (uint32_t k = 0; k < in->nargs; k++) cu += in->args[k] == a;
-          if (mir_bits_test(&owned, a) && cu == 1 && next_b[a] == b && blk->insts.ptr[j].op == MOP_Drop) sites[count++] = (FuseSite){b, i, j, join, bytes};
+          if (cu == 1 && next_b[a] == b && blk->insts.ptr[j].op == MOP_Drop &&
+              (mir_bits_test(&owned, a) || mir_value_ty(f, a) == MIR_STR)) {
+            sites[count++] = (FuseSite){b, i, j, join, bytes};
+          }
         }
         for (uint32_t k = 0; k < in->nargs; k++) { next_b[in->args[k]] = b; next_i[in->args[k]] = i; }
       }
@@ -478,6 +487,89 @@ bool opt_strfuse(MirModule *m) {
       }
       opt_sweep_dead(f, dead); changed = true;
     }
+    /* Fold msrt_string_append(a, tmp) + drop tmp where tmp = msrt_string_join/concat(x...) into msrt_string_join_grow(a, x...). */
+    const uint32_t *uses2 = mir_use_counts(&arena, f);
+    bool **dead2 = opt_dead_flags(&arena, f);
+    bool folded = false;
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        MirInst *app = &blk->insts.ptr[i];
+        if (app->nargs != 2 || opt_ext_role(m, app) != MR_STRING_APPEND) continue;
+        const MirValue tmp = app->args[1];
+        if (uses2[tmp] != 2) continue;
+        uint32_t drop_i = UINT32_MAX;
+        for (uint32_t k = i + 1; k < blk->insts.len; k++) {
+          if (blk->insts.ptr[k].op == MOP_Drop && blk->insts.ptr[k].args[0] == tmp) { drop_i = k; break; }
+        }
+        if (drop_i == UINT32_MAX) continue;
+        uint32_t def_i = UINT32_MAX;
+        for (uint32_t k = i; k-- > 0;) {
+          if (blk->insts.ptr[k].res == tmp) { def_i = k; break; }
+        }
+        if (def_i == UINT32_MAX) continue;
+        const MirInst *src = &blk->insts.ptr[def_i];
+        const MirRole srole = opt_ext_role(m, src);
+        if ((srole != MR_STRING_JOIN && srole != MR_STRING_CONCAT) || src->nargs == 0) continue;
+        bool alias = false;
+        for (uint32_t k = 0; k < src->nargs; k++) if (src->args[k] == app->args[0]) { alias = true; break; }
+        if (alias) continue;
+        bool has_intervening_drop = false;
+        for (uint32_t m_i = def_i + 1; m_i < i; m_i++) {
+          if (blk->insts.ptr[m_i].op != MOP_Drop) continue;
+          for (uint32_t k = 0; k < src->nargs; k++) {
+            if (blk->insts.ptr[m_i].args[0] == src->args[k]) { has_intervening_drop = true; break; }
+          }
+        }
+        const uint32_t nnew = 1u + src->nargs;
+        MirValue *nargs = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, nnew);
+        MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, nnew);
+        nargs[0] = app->args[0];
+        params[0] = (MirParam){mir_value_ty(f, nargs[0]), (uint8_t)MM_MOVE};
+        for (uint32_t k = 0; k < src->nargs; k++) {
+          nargs[k + 1] = src->args[k];
+          params[k + 1] = (MirParam){mir_value_ty(f, src->args[k]), (uint8_t)MM_BORROW};
+        }
+        const MirExtern def = {.name = mir_name(m, ms_span_of_text("msrt_string_join_grow")),
+                               .params = params, .nparams = nnew, .ret = MIR_STR, .fresh = true, .leaf = true,
+                               .role = (uint8_t)MR_STRING_JOIN_GROW};
+        app->args = nargs;
+        app->nargs = nnew;
+        app->imm.a = mir_extern_intern(m, &def);
+        dead2[b][def_i] = true;
+        dead2[b][drop_i] = true;
+        if (has_intervening_drop) {
+          const uint32_t orig_len = (uint32_t)blk->insts.len;
+          MirInst *reord = MS_ARENA_NEW_ARRAY(&arena, MirInst, (size_t)orig_len);
+          uint32_t rn = 0;
+          for (uint32_t m_i = 0; m_i <= i; m_i++) {
+            bool sink = false;
+            if (m_i > def_i && m_i < i && blk->insts.ptr[m_i].op == MOP_Drop) {
+              for (uint32_t k = 0; k < src->nargs; k++) {
+                if (blk->insts.ptr[m_i].args[0] == src->args[k]) { sink = true; break; }
+              }
+            }
+            if (!sink && !dead2[b][m_i]) reord[rn++] = blk->insts.ptr[m_i];
+          }
+          for (uint32_t m_i = def_i + 1; m_i < i; m_i++) {
+            if (blk->insts.ptr[m_i].op == MOP_Drop) {
+              for (uint32_t k = 0; k < src->nargs; k++) {
+                if (blk->insts.ptr[m_i].args[0] == src->args[k]) { reord[rn++] = blk->insts.ptr[m_i]; break; }
+              }
+            }
+          }
+          for (uint32_t m_i = i + 1; m_i < orig_len; m_i++) {
+            if (!dead2[b][m_i]) reord[rn++] = blk->insts.ptr[m_i];
+          }
+          for (uint32_t m_i = 0; m_i < orig_len; m_i++) dead2[b][m_i] = false;
+          opt_block_set_insts(blk, reord, rn);
+          changed = true;
+          break;
+        }
+        folded = true;
+      }
+    }
+    if (folded) { opt_sweep_dead(f, dead2); changed = true; }
     ms_arena_free(&arena);
   }
   return changed;

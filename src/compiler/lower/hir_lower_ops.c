@@ -715,7 +715,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       static const MirParam str2[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
       const MirValue a[2] = {lhs, rhs};
       if (rv->op == MS_B_ADD) {
-        out = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_concat", str2, 2, MIR_STR, false), a, 2);
+        const MirTy st2[2] = {MIR_STR, MIR_STR};
+        out = hl_call_join(hl, "msrt_string_concat", st2, 2, a, MR_STRING_CONCAT);
       } else if (rv->op == MS_B_EQ || rv->op == MS_B_NE) {
         const MirValue eq = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_eq", str2, 2, MIR_BOOL, false), a, 2);
         out = rv->op == MS_B_NE ? mir_b_emit1(hl->b, MOP_Not, eq, mir_imm_none(), MIR_BOOL) : eq;
