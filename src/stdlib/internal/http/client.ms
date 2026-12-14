@@ -6,7 +6,7 @@ import (
 	headers from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
-	msstd_curl_client_detach, msstd_curl_client_open, msstd_curl_transfer_start,
+	msstd_curl_client_open, msstd_curl_transfer_start,
 	msstd_http_client_close from "@std/internal/abi/net.ms",
 	ZLIB_GZIP from "@std/internal/abi/types.ms",
 	ZlibDecoder, zlib_decoder_inactive,
@@ -18,9 +18,8 @@ import (
 	trim_blanks from "@std/internal/http/headers.ms",
 	NativeCurlTransfer, NativeHttpClient, client_decompress, client_is_closed,
 	client_max_redirects, curl_transfer_close, curl_transfer_discard,
-	curl_transfer_head, curl_transfer_read from "@std/internal/http/serve_types.ms",
+	curl_transfer_read from "@std/internal/http/serve_types.ms",
 	ip_parse from "@std/internal/net/ip.ms",
-	NativeNetwork from "@std/internal/net/net.ms",
 	invalid_input, limit_exceeded, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
@@ -410,9 +409,7 @@ export type CurlRequest {
 	timeout Duration?
 }
 
-export fn http_client_open(
-	net &NativeNetwork, options &HttpClientOptions
-) NativeHttpClient! {
+export fn http_client_open(options &HttpClientOptions) NativeHttpClient! {
 	if not client_limits_valid(options) { return error(invalid_input()) }
 
 	cert_empty := options.tls.certificate_pem.is_empty()
@@ -427,9 +424,9 @@ export fn http_client_open(
 	idle_ns := (it or Duration(nanos: 0)).nanos
 	return ok(NativeHttpClient(
 		raw: msstd_curl_client_open(
-			net.raw, mr != null, mr or 0, mi != null, mi or 0,
-			options.max_header_bytes or 0, it != null, idle_ns, options.decompress,
-			options.cookies, options.tls.roots_pem, options.tls.certificate_pem,
+			mr != null, mr or 0, mi != null, mi or 0, options.max_header_bytes or 0,
+			it != null, idle_ns, options.decompress, options.cookies,
+			options.tls.roots_pem, options.tls.certificate_pem,
 			options.tls.private_key_pem
 		)?
 	))
@@ -471,19 +468,15 @@ fn move OneShotGuard.close() Void! {
 }
 
 export fn http_one_shot_request(
-	net &NativeNetwork, url &String, request &CurlRequest, fields &HttpHeaders,
-	body &Bytes
+	url &String, request &CurlRequest, fields &HttpHeaders, body &Bytes
 ) ClientResponse! {
 	client := NativeHttpClient(
 		raw: msstd_curl_client_open(
-			net.raw, true, 10, false, 0, 0, false, 0, false, false, "", "", ""
+			true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 		)?
 	)
 	guard := OneShotGuard(client: client)
-	res := one_shot_exchange(guard.client, url, request, fields, body)
-	msstd_http_client_close(guard.client.raw)
-	msstd_curl_client_detach(net.raw, guard.client.raw)
-	return res
+	return one_shot_exchange(guard.client, url, request, fields, body)
 }
 
 // Where a request stands between hops: the URL being fetched, the method and headers it
@@ -555,14 +548,15 @@ fn send_hop(
 ) SentHop! {
 	send_body := hop_sends_body(hop, body)
 	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
+	var head_raw = Bytes()
 	transfer := NativeCurlTransfer(
 		raw: msstd_curl_transfer_start(
 			client.raw, hop.method, http_url_text(hop.current),
 			http_url_host(hop.current), plan.lines, body, send_body, deadline != null,
-			deadline or 0
+			deadline or 0, head_raw
 		)?
 	)
-	head := decode_head(curl_transfer_head(transfer))?
+	head := decode_head(head_raw)?
 	if not content_lengths_valid(head.fields) {
 		return error(
 			Error(

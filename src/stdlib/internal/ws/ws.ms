@@ -19,8 +19,7 @@ import (
 	serve_exchange_take_leftover, serve_exchange_upgrade_flags,
 	serve_exchange_ws_shared from "@std/internal/http/serve_ex.ms",
 	serve_addr_to_int from "@std/internal/http/serve_types.ms",
-	NativeHandle, NativeNetwork, net_connection_read,
-	tls_connect from "@std/internal/net/net.ms",
+	NativeHandle, net_connection_read, tls_connect from "@std/internal/net/net.ms",
 	net_connect from "@std/internal/net/rt.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
@@ -504,10 +503,8 @@ fn time_left(start UInt, timeout_ns Int?) Duration? {
 	return nanoseconds(clamp_int(nanos_left(start, timeout_ns.to_uint64() or 0)))
 }
 
-fn connect(
-	net &NativeNetwork, parsed &ParsedWsUrl, tls &TlsOptions, wait &Duration?
-) NativeHandle! {
-	if not parsed.secure { return net_connect(net, parsed.dial_address, wait) }
+fn connect(parsed &ParsedWsUrl, tls &TlsOptions, wait &Duration?) NativeHandle! {
+	if not parsed.secure { return net_connect(parsed.dial_address, wait) }
 
 	tls_cfg := TlsOptions(
 		server_name: parsed.tls_host.clone(), roots_pem: tls.roots_pem.clone(),
@@ -515,7 +512,7 @@ fn connect(
 		private_key_pem: tls.private_key_pem.clone(), alpn: ["http/1.1"],
 		require_client_certificate: tls.require_client_certificate
 	)
-	return tls_connect(net, parsed.dial_address, tls_cfg, wait)
+	return tls_connect(parsed.dial_address, tls_cfg, wait)
 }
 
 fn valid_subprotocols(subprotocols &List[String]) Bool {
@@ -579,14 +576,12 @@ fn client_handshake(
 	))
 }
 
-export fn ws_dial(
-	net &NativeNetwork, url &String, options &WsDialOptions
-) NativeWebSocket! {
+export fn ws_dial(url &String, options &WsDialOptions) NativeWebSocket! {
 	parsed := checked_url(url, options)
 	if parsed == null { return error(invalid_input()) }
 
 	start := monotonic_ns()
-	conn := connect(net, parsed, options.tls, time_left(start, options.timeout_ns))?
+	conn := connect(parsed, options.tls, time_left(start, options.timeout_ns))?
 	shaken := client_handshake(conn, parsed, options, start)
 
 	if shaken.is_error() {

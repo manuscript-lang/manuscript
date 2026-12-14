@@ -149,7 +149,14 @@ void ms_terminal_raw_terminal_free(void *h) {
   term_release(t);
 }
 
-uint8_t msstd_terminal_raw_mode(void **out, MsErr *err) {
+int64_t ms_host_tty_bits(void) {
+  int64_t bits = 0;
+  for (int fd = 0; fd < 3; fd++)
+    if (is_tty(fd)) bits |= (int64_t)1 << fd;
+  return bits;
+}
+
+uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err) {
   *out = NULL;
   ms_err_set(err, ms_string_empty());
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
@@ -159,7 +166,9 @@ uint8_t msstd_terminal_raw_mode(void **out, MsErr *err) {
   atomic_init(&t->handles, 1);
   atomic_init(&t->closed, false);
   t->restore = ms_strbuild_new();
+  ms_strbuild_append(&t->restore, ms_string_span(restore));
   if (uv_mutex_init(&t->read_lock) < 0) {
+    ms_strbuild_free(&t->restore);
     ms_free(t);
     ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
     return MS_STATUS_FAILED;
@@ -213,12 +222,6 @@ void *msstd_terminal_raw_terminal_share(void *h) {
 }
 void msstd_terminal_raw_terminal_close(void *h) {
   if (h != NULL) term_close((MsTerminal *)h, true);
-}
-void msstd_terminal_raw_terminal_set_restore(void *h, const MsString *text) {
-  if (h == NULL) return;
-  MsTerminal *t = (MsTerminal *)h;
-  ms_strbuild_clear(&t->restore);
-  ms_strbuild_append(&t->restore, ms_string_span(text));
 }
 // Delivers a pending cancel to the running task; true when there was one.
 static bool cancelled(void) {
@@ -290,8 +293,8 @@ static void read_free(void *p) {
   term_release(w->term);
   ms_free(w);
 }
-uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBuf *out) {
-  *out = (MsBuf){0};
+uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
+  *out = (MsBytes){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
   if (h == NULL) return MS_STATUS_CLOSED;
   MsTerminal *t = (MsTerminal *)h;
@@ -312,15 +315,12 @@ uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBuf *out) {
   if (w->len == 0)
     st = (w->ended || atomic_load(&t->closed)) ? MS_STATUS_CLOSED
                                                : (ms_task_read_limit_passed() ? MS_STATUS_TIMED_OUT : MS_STATUS_NONE);
-  else {
-    uint8_t *copy = ms_alloc(w->len);
-    memcpy(copy, w->buf, w->len);
-    *out = (MsBuf){.ptr = copy, .len = w->len, .cap = w->len};
-  }
+  else
+    *out = ms_bytes_from_span(ms_span_of(w->buf, w->len));
   read_free(w);
   if (cancelled()) {
-    ms_free(out->ptr);
-    *out = (MsBuf){0};
+    ms_bytes_free(out);
+    *out = (MsBytes){0};
     return MS_STATUS_CANCELLED;
   }
   return st;

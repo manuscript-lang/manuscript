@@ -9,12 +9,11 @@ import (
 	Datagram from "@std/net/net.ms",
 	Duration from "@std/time.ms",
 
-	H2Session, MsBuf, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
+	H2Session, MsCertInfo, MsH2Event, MsH2Field, MsTlsInfo,
 	TlsCtx from "@std/internal/abi/types.ms",
 	NativeCurlTransferRaw, NativeHttpClientRaw, NativeServingRaw, NativeWorkerRaw,
 	NativeWorkerSpecRaw, ServeConn from "@std/internal/http/serve_types.ms",
-	NativeHandleRaw, NativeNetworkRaw from "@std/internal/net/net.ms",
-	WsMutex from "@std/internal/ws/shared.ms",
+	NativeHandleRaw from "@std/internal/net/net.ms",
 )
 
 export extern fn ms_h2_session_new(max_header_bytes Int) Ptr[H2Session]?
@@ -30,8 +29,6 @@ export extern fn ms_h2_take_fields(session Ptr[H2Session], stream Int) List[MsH2
 export extern fn ms_h2_inbox_len(session Ptr[H2Session], stream Int) UInt
 
 export extern fn ms_h2_read(session Ptr[H2Session], stream Int, max UInt) Bytes
-
-export extern fn ms_h2_consume(session Ptr[H2Session], stream Int, n UInt) Void
 
 export extern fn ms_h2_window_available(session Ptr[H2Session], stream Int) Int
 
@@ -60,14 +57,10 @@ export extern fn msstd_http_client_share(
 ) Ptr[NativeHttpClientRaw]?
 
 export extern fn msstd_curl_client_open(
-	net Ptr[NativeNetworkRaw]?, limit_redirects Bool, max_redirects UInt,
-	limit_idle Bool, max_idle, max_header_bytes UInt, expire_idle Bool,
-	idle_timeout_ns Int, decompress, cookies Bool, roots_pem, cert_pem, key_pem String
+	limit_redirects Bool, max_redirects UInt, limit_idle Bool, max_idle,
+	max_header_bytes UInt, expire_idle Bool, idle_timeout_ns Int, decompress,
+	cookies Bool, roots_pem, cert_pem, key_pem String
 ) Ptr[NativeHttpClientRaw]?!
-
-export extern fn msstd_curl_client_detach(
-	net Ptr[NativeNetworkRaw]?, c Ptr[NativeHttpClientRaw]?
-) Void
 
 // A property of the client: `which` is CLIENT_CLOSED, CLIENT_DECOMPRESS (both 0 or 1)
 // or CLIENT_MAX_REDIRECTS (-1 for no limit).
@@ -75,14 +68,12 @@ export extern fn msstd_curl_client_get(c Ptr[NativeHttpClientRaw]?, which Int) I
 
 export extern fn msstd_curl_transfer_start(
 	c Ptr[NativeHttpClientRaw]?, method, url, host String, header_lines List[String],
-	body Bytes, send_body, has_deadline Bool, deadline_ns UInt
+	body Bytes, send_body, has_deadline Bool, deadline_ns UInt, var head &Bytes
 ) Ptr[NativeCurlTransferRaw]?!
 
 export extern fn ms_curl_transfer_free(t Ptr[NativeCurlTransferRaw]?) Void
 
-export extern fn ms_curl_transfer_head(t Ptr[NativeCurlTransferRaw]?) MsBuf
-
-export extern fn ms_curl_transfer_read(t Ptr[NativeCurlTransferRaw]?, max UInt) MsBuf?!
+export extern fn ms_curl_transfer_read(t Ptr[NativeCurlTransferRaw]?, max UInt) Bytes?!
 
 // Ends the transfer: `discard` 0 closes it and waits, 1 drops it without waiting.
 export extern fn msstd_curl_transfer_end(
@@ -157,7 +148,7 @@ export extern fn ms_serve_rt_conn_slot(conn Ptr[ServeConn], on UInt8) UInt8
 // the server already took it.
 export extern fn ms_serve_rt_conn_idle(conn Ptr[ServeConn], on UInt8) UInt8
 
-export extern fn ms_serve_rt_conn_handshake(conn Ptr[ServeConn], timeout_ns Int) UInt8
+export extern fn ms_serve_rt_conn_handshake(conn Ptr[ServeConn]) UInt8
 
 export extern fn msstd_serve_rt_conn_unread(conn Ptr[ServeConn]) Bytes
 
@@ -175,8 +166,6 @@ export extern fn ms_serve_rt_conn_end(conn Ptr[ServeConn], close Bool) Void
 export extern fn ms_serve_rt_call_handler(
 	conn Ptr[ServeConn], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
-
-export extern fn msstd_serve_copy_str(src ConstPtr[UInt8], len UInt) String
 
 export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[H2Session]?
 
@@ -208,13 +197,6 @@ export extern fn msrt_shield_exit() Void
 
 // The scheduler threads the runtime starts at most.
 export extern fn msrt_runtime_limit() Int
-
-export extern fn msstd_net_network() Ptr[NativeNetworkRaw]?
-
-export extern fn ms_net_network_free(net Ptr[NativeNetworkRaw]?) Void
-
-// Another handle to the same network; the network lives until its last handle is
-// released.
 
 export extern fn ms_net_handle_free(handle Ptr[NativeHandleRaw]?) Void
 
@@ -261,16 +243,10 @@ export extern fn msstd_net_datagram_send_ip(
 	timeout Duration?
 ) Void!
 
-export extern fn msstd_net_listen_ip(
-	ip String, port Int, is_v6, any_host Bool
-) Ptr[NativeHandleRaw]?!
-
 export extern fn msstd_net_listener_accept(
 	handle Ptr[NativeHandleRaw]?, timeout Duration?
 ) Ptr[NativeHandleRaw]?!
 
-// Another handle on the same listener, for a promise that accepts on it; dropping it
-// leaves the listener open.
 // Waits for the next connection and returns its socket handle without wrapping it, for
 // `msstd_net_connection_adopt` on any thread. A TLS listener fails.
 export extern fn msstd_net_listener_accept_raw(
@@ -284,22 +260,17 @@ export extern fn msstd_net_pending_release(raw Int) Void
 // thread.
 export extern fn msstd_net_connection_adopt(raw Int) Ptr[NativeHandleRaw]?!
 
-export extern fn msstd_net_network_close(net Ptr[NativeNetworkRaw]?) Void
-
-export extern fn msstd_net_network_is_open(net Ptr[NativeNetworkRaw]?) Bool
-
-export extern fn msstd_net_network_dial(
-	net Ptr[NativeNetworkRaw]?, target String, port Int, timeout Duration?
+export extern fn msstd_net_dial(
+	target String, port Int, timeout Duration?
 ) Ptr[NativeHandleRaw]?!
 
 // Binds a listener or, with the datagram bit of `flags`, a datagram socket.
-export extern fn msstd_net_network_bind(
-	net Ptr[NativeNetworkRaw]?, target String, port Int, flags UInt8
+export extern fn msstd_net_bind(
+	target String, port Int, flags UInt8
 ) Ptr[NativeHandleRaw]?!
 
-export extern fn msstd_net_network_lookup_sys(
-	net Ptr[NativeNetworkRaw]?, name String, family Int, max_records UInt?,
-	timeout Duration?
+export extern fn msstd_net_lookup_sys(
+	name String, family Int, max_records UInt?, timeout Duration?
 ) List[String]!
 
 export extern fn msstd_net_tls_upgrade(
@@ -325,14 +296,6 @@ export extern fn ms_cert_describe(der Bytes, var info &MsCertInfo) Bool
 export extern fn ms_cert_verify(
 	chain, roots List[Bytes], server_name String, now Int
 ) Bool
-
-export extern fn ms_http_mutex_new() Ptr[WsMutex]?
-
-export extern fn ms_http_mutex_free(mutex Ptr[WsMutex]) Void
-
-export extern fn ms_ws_lock(mutex Ptr[WsMutex]) Void
-
-export extern fn ms_ws_unlock(mutex Ptr[WsMutex]) Void
 
 // Windows only: the DNS servers of the host.
 export extern type WinIpAddrString {

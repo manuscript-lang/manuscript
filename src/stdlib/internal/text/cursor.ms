@@ -14,10 +14,6 @@ fn ByteCursor.done() Bool {
 	return self.at >= self.raw.length()
 }
 
-fn ByteCursor.remaining() UInt {
-	return self.raw.length() - self.at
-}
-
 fn ByteCursor.peek() UInt8? {
 	if self.at >= self.raw.length() { return null }
 	return self.raw.get(self.at)

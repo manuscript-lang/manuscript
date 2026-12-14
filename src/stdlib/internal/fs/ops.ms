@@ -12,6 +12,7 @@ import (
 	PATH_OP_TRUNCATE, ms_host_tmp_dir, msstd_fs_exists, msstd_fs_file_op,
 	msstd_fs_file_pwrite, msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op,
 	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	ms_host_cwd from "@std/internal/abi/process.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
@@ -19,7 +20,6 @@ import (
 	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
 	bytes_join from "@std/internal/path/core.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	msstd_process_working_directory from "@std/internal/process/process.ms",
 	NO_POS, invalid_input, limit_exceeded,
 	unsupported from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
@@ -303,7 +303,7 @@ fn check_removal_target(joined, canon_cwd &Bytes) Void! {
 fn removal_target(given &Bytes) Bytes! {
 	if invalid_removal_name(given) { return error(invalid_input()) }
 
-	cwd_res := msstd_process_working_directory()
+	cwd_res := ms_host_cwd()
 	if cwd_res.is_error() { return error(invalid_input()) }
 
 	cwd := cwd_res.get().view_bytes()
@@ -433,7 +433,7 @@ export fn fs_temporary_root() String {
 	if raw.is_empty() { return "" }
 	if bytes_is_absolute(path_host_windows(), raw) { return lossy_utf8(raw) }
 
-	cwd := msstd_process_working_directory()
+	cwd := ms_host_cwd()
 	if cwd_path := cwd {
 		return lossy_utf8(bytes_join(path_host_windows(), cwd_path.view_bytes(), raw))
 	}

@@ -6,12 +6,12 @@ import (
 	decode_first from "@std/data/utf8.ms",
 	FileInfo from "@std/os/fs.ms",
 
+	ms_host_cwd from "@std/internal/abi/process.ms",
 	kind_words from "@std/internal/abi/status.ms",
 	memcmp from "@std/internal/c/memory.ms",
 	bytes_clean, bytes_is_absolute, bytes_join,
 	bytes_to_slashes from "@std/internal/path/core.ms",
 	path_host_windows from "@std/internal/path/host.ms",
-	msstd_process_working_directory from "@std/internal/process/process.ms",
 )
 
 export FS_MAX_DEPTH UInt := 1024
@@ -59,7 +59,7 @@ export fn fs_absolute_bytes(path Bytes) Bytes {
 	windows := path_host_windows()
 	if bytes_is_absolute(windows, path) { return bytes_clean(windows, path) }
 
-	cwd := msstd_process_working_directory()
+	cwd := ms_host_cwd()
 	if cwd_path := cwd {
 		return bytes_join(
 			windows, bytes_to_slashes(windows, cwd_path.view_bytes()), path

@@ -330,7 +330,7 @@ export fn msstd_bigint_inverse_mod(a, mod &BigInt) BigInt? {
 	BN_free(base)
 
 	if res == null {
-		void msstd_bn_is_no_inverse()
+		msstd_bn_is_no_inverse()
 		return null
 	}
 

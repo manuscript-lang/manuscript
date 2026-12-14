@@ -2,13 +2,12 @@ import (
 	Bytes from "@std/bytes.ms",
 	Duration from "@std/time.ms",
 
-	msstd_net_datagram_send_ip, msstd_net_listen_ip, msstd_net_network_bind,
-	msstd_net_network_dial,
-	msstd_net_network_lookup_sys from "@std/internal/abi/net.ms",
+	msstd_net_bind, msstd_net_datagram_send_ip, msstd_net_dial,
+	msstd_net_lookup_sys from "@std/internal/abi/net.ms",
 	HostPort, ip_parse, ip_text, parse_port,
 	split_host_port from "@std/internal/net/ip.ms",
-	NativeHandle, NativeNetwork, network_is_open from "@std/internal/net/net.ms",
-	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
+	NativeHandle from "@std/internal/net/net.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 export fn net_datagram_send(
@@ -26,11 +25,7 @@ export fn net_datagram_send(
 	)
 }
 
-export fn net_connect(
-	net &NativeNetwork, address &String, timeout &Duration?
-) NativeHandle! {
-	if not network_is_open(net) { return error(resource_closed()) }
-
+export fn net_connect(address &String, timeout &Duration?) NativeHandle! {
 	hp := split_host_port(address)
 	if hp == null or hp.host.is_empty() or hp.host.view_bytes().index_of_byte(
 		0
@@ -41,17 +36,11 @@ export fn net_connect(
 	port := parse_port(hp.port)
 	if port == null { return error(invalid_input()) }
 
-	return ok(
-		NativeHandle(
-			raw: msstd_net_network_dial(net.raw, hp.host, port, timeout)?
-		)
-	)
+	return ok(NativeHandle(raw: msstd_net_dial(hp.host, port, timeout)?))
 }
 
-export fn net_connect_unix(
-	net &NativeNetwork, path &String, timeout &Duration?
-) NativeHandle! {
-	return ok(NativeHandle(raw: msstd_net_network_dial(net.raw, path, -1, timeout)?))
+export fn net_connect_unix(path &String, timeout &Duration?) NativeHandle! {
+	return ok(NativeHandle(raw: msstd_net_dial(path, -1, timeout)?))
 }
 
 type BindSpec {
@@ -73,9 +62,7 @@ fn bind_target(hp &HostPort, port Int?) BindSpec! {
 	return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
 }
 
-fn parse_bind_target(net &NativeNetwork, address &String) BindSpec! {
-	if not network_is_open(net) { return error(resource_closed()) }
-
+fn parse_bind_target(address &String) BindSpec! {
 	hp := split_host_port(address)
 	if hp == null { return error(invalid_input()) }
 
@@ -91,53 +78,35 @@ fn bind_flags(v6, any_host, datagram Bool) UInt8 {
 	return val.to_uint8_wrapping()
 }
 
-export fn net_listen(net &NativeNetwork, address &String) NativeHandle! {
-	spec := parse_bind_target(net, address)?
+export fn net_listen(address &String) NativeHandle! {
+	spec := parse_bind_target(address)?
 	return ok(NativeHandle(
-		raw: msstd_net_network_bind(
-			net.raw, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false)
+		raw: msstd_net_bind(
+			spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false)
 		)?
 	))
 }
 
-export fn net_bind_datagram(net &NativeNetwork, address &String) NativeHandle! {
-	spec := parse_bind_target(net, address)?
+export fn net_bind_datagram(address &String) NativeHandle! {
+	spec := parse_bind_target(address)?
 	return ok(NativeHandle(
-		raw: msstd_net_network_bind(
-			net.raw, spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true)
+		raw: msstd_net_bind(
+			spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true)
 		)?
 	))
 }
 
-export fn net_listen_unix(net &NativeNetwork, path &String) NativeHandle! {
-	return ok(NativeHandle(raw: msstd_net_network_bind(net.raw, path, -1, 0)?))
-}
-
-export fn net_listen_plain(address &String) NativeHandle! {
-	hp := split_host_port(address)
-	if hp == null { return error(invalid_input()) }
-
-	port := parse_port(hp.port)
-	if port == null { return error(invalid_input()) }
-	if hp.host.is_empty() {
-		return ok(NativeHandle(raw: msstd_net_listen_ip("::", port, true, true)?))
-	}
-
-	ip := ip_parse(hp.host.view_bytes())
-	if ip == null { return error(invalid_input()) }
-
-	return ok(NativeHandle(raw: msstd_net_listen_ip(ip_text(ip), port, ip.v6, false)?))
+export fn net_listen_unix(path &String) NativeHandle! {
+	return ok(NativeHandle(raw: msstd_net_bind(path, -1, 0)?))
 }
 
 export fn net_lookup_family(
-	net &NativeNetwork, name &String, family Int, max_records UInt?, timeout &Duration?
+	name &String, family Int, max_records UInt?, timeout &Duration?
 ) List[String]! {
-	if not network_is_open(net) { return error(resource_closed()) }
 	if name.is_empty() or name.view_bytes().index_of_byte(0) != null {
 		return error(invalid_input())
 	}
-
-	return msstd_net_network_lookup_sys(net.raw, name, family, max_records, timeout)
+	return msstd_net_lookup_sys(name, family, max_records, timeout)
 }
 
 // Whether `address` is an IP literal with a port, the form of a DNS server address.

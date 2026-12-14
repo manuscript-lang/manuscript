@@ -32,10 +32,11 @@ void ms_err_release(MsErr *err) {
   ms_free(err->text);
   *err = (MsErr){0};
 }
-uint64_t ms_err_len(const MsErr *err) { return err->len; }
-void ms_err_take(MsErr *err, uint8_t *dst) {
-  if (err->len > 0) memcpy(dst, err->text, err->len);
-  ms_free(err->text);
+void ms_err_take(MsErr *err, MsBytes *out) {
+  if (err->len > 0)
+    *out = (MsBytes){.ptr = err->text, .len = err->len, .cap = err->len};
+  else
+    *out = (MsBytes){0};
   *err = (MsErr){0};
 }
 

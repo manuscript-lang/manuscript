@@ -31,8 +31,6 @@ export extern fn msstd_sh_set_err(dst Ptr[Void], s String) Void
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_set_bytes(dst Ptr[Void], b Bytes) Void
 
-export extern fn msstd_json_read_ready() CInt
-
 export extern fn msstd_json_read_register(
 	tree_cb,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -141,8 +139,6 @@ export extern fn msstd_sh_text_at(
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_set_str(dst Ptr[Void], s String) Void
 
-export extern fn msstd_json_write_ready() CInt
-
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_json_write_register(cb CFn[fn(ConstPtr[Void]) UInt8]) Void
 
@@ -163,7 +159,7 @@ export extern fn msstd_sh_json_hook(
 
 export extern fn ms_regex_compile(
 	pattern Bytes, var failure &MsRegexFailure
-) Ptr[RegexOwner]?!
+) Ptr[RegexOwner]?
 
 export extern fn ms_regex_free(re Ptr[RegexOwner]?) Void
 
@@ -180,10 +176,9 @@ export extern fn ms_regex_scratch_put(
 ) Void
 
 export extern fn ms_regex_exec(
-	re Ptr[RegexOwner]?, scratch Ptr[RegexScratch]?, subject Bytes, start UInt
+	re Ptr[RegexOwner]?, scratch Ptr[RegexScratch]?, subject Bytes, start UInt,
+	var match_start, match_end &UInt
 ) Int
-
-export extern fn ms_regex_offset(scratch Ptr[RegexScratch]?, slot UInt) UInt
 
 export extern fn ms_regex_copy_slots(
 	scratch Ptr[RegexScratch]?, var slots &List[UInt]

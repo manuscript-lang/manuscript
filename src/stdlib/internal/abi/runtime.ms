@@ -6,14 +6,14 @@
 import (
 	Bytes from "@std/bytes.ms",
 	CInt, ConstPtr, Ptr from "@std/c.ms",
+	TerminalSize from "@std/cli/terminal.ms",
 	BigInt from "@std/math/math.ms",
 
-	Bignum, BnCtx, MsBuf from "@std/internal/abi/types.ms",
-	NativeRawTerminalRaw, NativeTerminalSize from "@std/internal/runtime/io.ms",
+	Bignum, BnCtx from "@std/internal/abi/types.ms",
 )
 
 // The process-wide output buffer; standard output is flushed at exit
-// (`msrt_io_*` natives).
+// (`msrt_io_*` / `msstd_io_*` natives).
 export extern fn msrt_io_write_stdout_end(text, end String) Void
 
 // Ends the calling task as cancelled when `status` is a cancelled wait or the task was
@@ -140,15 +140,20 @@ export extern fn msrt_list_join_fast[T](values List[T], separator String) String
 // Which of standard input, output and error are terminals: bit 0, 1 and 2.
 export extern fn ms_host_tty_bits() Int
 
-export extern fn ms_stdout_flush() Void
+export extern fn msstd_io_write_stdout(text String) Void!
 
-export extern fn ms_sys_fs_redirect_null(which CInt) CInt
+export extern fn msstd_io_write_bytes_stdout(data Bytes) Void!
 
-export extern fn msstd_io_stdout_status(flush Bool) Void!
+export extern fn msstd_io_flush_stdout() Void!
 
-export extern fn msstd_terminal_raw_mode() Ptr[NativeRawTerminalRaw]?!
+export extern fn msstd_io_redirect_null(which Int) Void!
 
-export extern fn msstd_terminal_size() NativeTerminalSize!
+// The runtime handle behind a `RawTerminal`.
+export extern type NativeRawTerminalRaw
+
+export extern fn msstd_terminal_raw_mode(restore String) Ptr[NativeRawTerminalRaw]?!
+
+export extern fn msstd_terminal_size() TerminalSize!
 
 export extern fn ms_terminal_raw_terminal_free(handle Ptr[NativeRawTerminalRaw]?) Void
 
@@ -162,15 +167,11 @@ export extern fn msstd_terminal_raw_terminal_share(
 
 export extern fn ms_terminal_read_bytes(
 	handle Ptr[NativeRawTerminalRaw]?, quick Bool
-) MsBuf?!
-
-export extern fn msstd_terminal_raw_terminal_set_restore(
-	handle Ptr[NativeRawTerminalRaw]?, text String
-) Void
+) Bytes?!
 
 export extern fn msstd_terminal_raw_terminal_size(
 	handle Ptr[NativeRawTerminalRaw]?
-) NativeTerminalSize!
+) TerminalSize!
 
 export extern fn msstd_terminal_raw_terminal_write(
 	handle Ptr[NativeRawTerminalRaw]?, text String
@@ -226,7 +227,7 @@ export extern fn msstd_bn_ctx() Ptr[BnCtx]
 
 export extern fn msstd_bn_must(ok CInt) Void
 
-export extern fn msstd_bn_is_no_inverse() UInt8
+export extern fn msstd_bn_is_no_inverse() Void
 
 export extern fn msrt_promise_put[T](id Int, move value T, failed Int) Void
 
@@ -368,8 +369,6 @@ export extern fn msrt_task_read_ctl(which, value Int) Int
 export extern fn msrt_promise_defer(work fn(Int) Void) Int
 
 export extern fn msrt_io_write_stderr(text String) Void
-
-export extern fn msrt_io_write_bytes_stdout(data Bytes) Void
 
 export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 

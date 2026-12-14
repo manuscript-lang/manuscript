@@ -59,7 +59,12 @@ uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsErr *err) {
   }
   return st;
 }
-uint8_t msstd_fs_admit(int64_t bytes) {
+/* `take`: ask for `bytes` of the pool (returns whether granted) or give the room back. */
+uint8_t msstd_fs_pool(uint8_t take, int64_t bytes) {
+  if (!take) {
+    ms_pool_release();
+    return 0;
+  }
   bool cancelled = false;
   const bool held = ms_pool_admit(bytes > 0 ? (size_t)bytes : 0, &cancelled);
   if (cancelled) {
@@ -67,13 +72,6 @@ uint8_t msstd_fs_admit(int64_t bytes) {
     return 0;
   }
   return held ? 1 : 0;
-}
-void msstd_fs_release(void) { ms_pool_release(); }
-/* `take`: ask for `bytes` of the pool (returns whether granted) or give the room back. */
-uint8_t msstd_fs_pool(uint8_t take, int64_t bytes) {
-  if (take) return msstd_fs_admit(bytes);
-  msstd_fs_release();
-  return 0;
 }
 uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsErr *err) {
   if (ms_std_cancelled()) return ms_std_text("cancelled", err);
@@ -288,23 +286,14 @@ uint8_t msstd_fs_path_op(int64_t op, const MsBytes *path, const MsBytes *other, 
   ms_fs_run(&j, ms_fs_path_job);
   return ms_fs_finish(&j, op == J_LINK ? ms_span_of(NULL, 0) : j.path, err);
 }
-/* A plain C ABI path resolution into the caller's buffer: `which` 0 is realpath, 1 is readlink. A result longer than
- * `cap` is NAME_TOO_LONG. */
-uint8_t ms_fs_path_into(const MsBytes *path, int64_t which, uint8_t *dst, uint64_t cap, uint64_t *got, MsErr *err) {
+/* Resolves `path`: `which` 0 is realpath, 1 is readlink. */
+uint8_t ms_fs_path_resolve(const MsBytes *path, int64_t which, MsBytes *out, MsErr *err) {
   const int64_t op = which == 1 ? J_READLINK : J_REALPATH;
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = op;
   ms_fs_run(&j, ms_fs_path_job);
-  *got = 0;
-  if (j.status == MS_STATUS_OK) {
-    const MsSpan text = ms_strbuild_span(&j.text);
-    if (text.len > cap)
-      j.status = MS_STATUS_NAME_TOO_LONG;
-    else {
-      if (text.len > 0) memcpy(dst, text.ptr, text.len);
-      *got = text.len;
-    }
-  }
+  *out = (MsBytes){0};
+  if (j.status == MS_STATUS_OK) *out = ms_bytes_from_span(ms_strbuild_span(&j.text));
   return ms_fs_finish(&j, j.path, err);
 }
 uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *acc, const MsFsTimestamp *mod, uint8_t follow,
@@ -466,16 +455,12 @@ uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsB
   }
   return ms_fs_finish(&j, j.path, err);
 }
-static uint8_t write_with(const MsString *path, const MsBytes *data, int flags, MsErr *err) {
+/* `mode`: 0 create (excl), 1 replace (trunc), 2 append. */
+uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, int64_t mode, MsErr *err) {
+  const int flags = mode == 2 ? UV_FS_O_APPEND : (mode == 1 ? UV_FS_O_TRUNC : UV_FS_O_EXCL);
   FsJob j = fs_job(ms_string_span(path));
   j.other = ms_bytes_span(data);
   j.a = flags;
   exec_whole(&j, whole_write_exec);
   return ms_fs_finish(&j, j.path, err);
-}
-uint8_t msstd_fs_write_file(const MsString *path, const MsBytes *data, uint8_t replace, MsErr *err) {
-  return write_with(path, data, replace != 0 ? UV_FS_O_TRUNC : UV_FS_O_EXCL, err);
-}
-uint8_t msstd_fs_append_file(const MsString *path, const MsBytes *data, MsErr *err) {
-  return write_with(path, data, UV_FS_O_APPEND, err);
 }

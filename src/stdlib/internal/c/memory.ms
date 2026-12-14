@@ -46,27 +46,18 @@ export extern fn memset(dst Ptr[Void], c CInt, n CSize) Ptr[Void]?
 export extern fn memcmp(a, b ConstPtr[Void], n CSize) CInt
 
 // The failure text of a native that returns `T!` (abi/err_text.h): the C side fills a
-// plain `MsErr`, and Manuscript copies its bytes into an exactly sized buffer, builds
-// the
-// `String` and frees the C text.
-// The `MsErr` slot a native fills with its failure text.
+// plain `MsErr`, and `ms_err_take` hands its buffer to Manuscript as `Bytes` without
+// copying.
 export extern type NativeErr
 
 // ms: effect ffi
-extern fn ms_err_len(err Ptr[NativeErr]) UInt
-
-// ms: effect ffi
-extern fn ms_err_take(err Ptr[NativeErr], dst Ptr[UInt8]) Void
+extern fn ms_err_take(err Ptr[NativeErr]) Bytes
 
 // ms: allow_effect ffi
 export fn err_said(err Ptr[NativeErr]) String {
-	len := ms_err_len(err)
-	if len == 0 { return "" }
+	raw := ms_err_take(err)
+	if raw.is_empty() { return "" }
 
-	buf := c_memory[UInt8](len).get()
-	void ms_err_take(err, buf.pointer())
-
-	raw := buf.to_bytes()
 	return raw.decode_utf8() or ascii_only(raw)
 }
 

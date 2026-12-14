@@ -19,20 +19,14 @@ export extern fn ms_zlib_adler32(adler UInt32, data Bytes) UInt32
 export extern fn ms_zlib_encoder_new(format, level Int) Ptr[NativeEncoder]!
 
 export extern fn ms_zlib_encode(
-	enc Ptr[NativeEncoder]?, data Bytes, flush, max_bytes Int, var out &Bytes
-) Void!
-
-export extern fn ms_zlib_encoder_close(enc Ptr[NativeEncoder]?) Void
+	enc Ptr[NativeEncoder]?, data Bytes, flush, max_bytes Int
+) Bytes!
 
 export extern fn ms_zlib_encoder_free(enc Ptr[NativeEncoder]?) Void
 
 export extern fn ms_zlib_decoder_new(format, max_bytes Int) Ptr[NativeDecoder]!
 
-export extern fn ms_zlib_decode(
-	dec Ptr[NativeDecoder]?, data Bytes, eof Bool, var out &Bytes
-) Void!
-
-export extern fn ms_zlib_decoder_close(dec Ptr[NativeDecoder]?) Void
+export extern fn ms_zlib_decode(dec Ptr[NativeDecoder]?, data Bytes, eof Bool) Bytes!
 
 export extern fn ms_zlib_decoder_free(dec Ptr[NativeDecoder]?) Void
 

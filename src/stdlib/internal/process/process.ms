@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, CSize, Ptr, c_memory, c_str, pointer_to from "@std/c.ms",
+	Ptr, pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
 	CommandOutput, ProcessInfo, Stdio from "@std/os/process.ms",
 	CpuInfo, MemoryUsage, NetworkInterface, RuntimeCounts,
@@ -11,19 +11,16 @@ import (
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	ms_alloc_counts, ms_arg_count, ms_arg_text, ms_core_operations, ms_host_chdir,
-	ms_host_cpu_count, ms_host_cwd, ms_host_env_is_set, ms_host_env_text,
-	ms_host_error_is, ms_host_executable, ms_host_fail, ms_host_metrics, ms_host_pid,
+	ms_host_cpu_count, ms_host_env_is_set, ms_host_executable, ms_host_pid,
 	ms_host_ppid, ms_host_priority, ms_host_resident_memory, ms_host_set_env,
-	ms_host_set_priority, ms_host_set_title, ms_host_uname, ms_host_unset_env,
+	ms_host_set_priority, ms_host_set_title, ms_host_unset_env, ms_os_env_bytes,
+	ms_os_identity, ms_os_set_groups, ms_os_set_identity, ms_os_user_groups,
 	ms_process_heap_stats, ms_process_signal_free, ms_process_subprocess_free,
-	ms_sys_process_user_groups, ms_system_constant, ms_system_cpu_rows,
-	msstd_process_command_run_raw, msstd_process_command_spawn_raw,
-	msstd_process_environment_map, msstd_process_replace_raw,
-	msstd_process_subprocess_get, msstd_sys_platform_bits,
+	ms_system_constant, ms_system_cpu_rows, msstd_process_command_run_raw,
+	msstd_process_command_spawn_raw, msstd_process_environment_map,
+	msstd_process_replace_raw, msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
-	MsHostMetrics from "@std/internal/abi/types.ms",
-	ms_free, text_from_c from "@std/internal/c/memory.ms",
-	sys_identity, sys_set_groups, sys_set_identity from "@std/internal/process/sys.ms",
+	text_from_c from "@std/internal/c/memory.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
@@ -81,24 +78,9 @@ export fn msstd_process_unset_env(name &String) Void! {
 // The value of variable `name`, or null when it is unset or not valid UTF-8.
 export fn msstd_process_env(name &String) String? {
 	if name.is_empty() or name.contains("=") or name.contains("\u{0}") { return null }
-
-	var buffer = c_memory[UInt8](256).get()
-	var length = ms_host_env_text(name, buffer.pointer(), buffer.length())
-	if length == 0 { return null }
-
-	if length - 1 > buffer.length() {
-		buffer = c_memory[UInt8](length - 1).get()
-		length = ms_host_env_text(name, buffer.pointer(), buffer.length())
-		if length == 0 { return null }
-	}
-
-	if raw := buffer.to_bytes().slice(0, length - 1) { return raw.decode_utf8() }
+	if raw := ms_os_env_bytes(name) { return raw.decode_utf8() }
 
 	return null
-}
-
-export fn msstd_process_working_directory() String! {
-	return ms_host_cwd()
 }
 
 // The host's signal and priority constants, named in the order the runtime lists them.
@@ -122,10 +104,6 @@ export fn system_constants() Map[String, Int] {
 	}
 
 	return out
-}
-
-export fn msstd_system_metrics() MsHostMetrics! {
-	return ms_host_metrics()
 }
 
 export fn msstd_system_cpus() List[CpuInfo]! {
@@ -196,18 +174,6 @@ export fn msstd_system_info() SystemInfo {
 	return SystemInfo(
 		os: os_name_of(bits & 3), architecture: arch, cpu_count: ms_host_cpu_count()
 	)
-}
-
-export fn msstd_system_os_release() String! {
-	return ms_host_uname(2)
-}
-
-export fn msstd_system_os_version() String! {
-	return ms_host_uname(3)
-}
-
-export fn msstd_system_machine() String! {
-	return ms_host_uname(4)
 }
 
 export fn msstd_process_elapsed() Duration! {
@@ -396,58 +362,18 @@ export fn msstd_process_command_spawn(
 	return ok(NativeSubprocess(raw: raw))
 }
 
-// The runtime stream-table id of the child's pipe: 0 stdin, 1 stdout, 2 stderr; -1 when
-// there is no pipe.
-export fn msstd_process_subprocess_stream_id(handle &NativeSubprocess, which Int) Int {
-	return msstd_process_subprocess_get(handle.raw, which)
-}
-
 export SUBPROCESS_PID Int := 3
 export SUBPROCESS_MAX_RESIDENT Int := 4
-
-export fn msstd_process_subprocess_max_resident(handle &NativeSubprocess) UInt {
-	return (
-		msstd_process_subprocess_get(handle.raw, SUBPROCESS_MAX_RESIDENT).to_uint64()
-		or 0
-	)
-}
-
-export fn msstd_process_subprocess_pid(handle &NativeSubprocess) Int {
-	return msstd_process_subprocess_get(handle.raw, SUBPROCESS_PID)
-}
-
-fn finish_groups(rc CInt, raw Ptr[UInt]?, count CSize, op &String) List[UInt]! {
-	if rc != 0 {
-		if raw != null { ms_free(raw) }
-		ms_host_fail(rc.to_int(), op, "")?
-	}
-
-	if raw != null {
-		out := if count > 0 { raw.as_const().copy(count) } else { List[UInt]() }
-		ms_free(raw)
-		return ok(out)
-	}
-
-	return ok(List[UInt]())
-}
 
 fn msstd_process_user_groups(username &String) List[UInt]! {
 	if username.is_empty() or has_nul(username) { return einval() }
 
-	cname := c_str(username)?
-	var raw Ptr[UInt]? = null
-	var count CSize = 0
-	rc := ms_sys_process_user_groups(
-		cname.pointer(), pointer_to(raw), pointer_to(count)
-	)
-
-	if ms_host_error_is(rc.to_int(), "ENOENT") {
-		p := raw
-		if p != null { ms_free(p) }
+	res := ms_os_user_groups(username)
+	if res.is_error() and res.err().kind == "ENOENT" {
 		return error(Error(f"user: unknown user {username}"))
 	}
 
-	return finish_groups(rc, raw, count, "getgrouplist")
+	return res
 }
 
 export fn msstd_process_initialize_groups(username &String, gid UInt) Void! {
@@ -465,12 +391,12 @@ export fn msstd_process_set_groups(groups &List[UInt]) Void! {
 	for g in groups {
 		if g > 2147483647 { return einval() }
 	}
-	return sys_set_groups(groups)
+	return ms_os_set_groups(groups)
 }
 
 export fn msstd_process_set_identity(kind Int, id UInt) Void! {
 	if id > 2147483647 or kind < 0 or kind > 3 { return einval() }
-	return sys_set_identity(kind, id.to_uint32_wrapping())
+	return ms_os_set_identity(kind, id.to_uint32_wrapping())
 }
 
 export fn msstd_process_set_title(title &String) Void! {
@@ -506,13 +432,20 @@ export fn msstd_process_replace(
 	)
 }
 
+fn host_identity(which Int) UInt? {
+	raw := ms_os_identity(which)
+	if raw < 0 { return null }
+
+	return raw.to_uint64()
+}
+
 export fn msstd_process_info() ProcessInfo! {
 	exe := ms_host_executable()?
 	sys := msstd_system_info()
 	return ok(ProcessInfo(
 		pid: ms_host_pid(), parent_pid: ms_host_ppid(), executable: exe,
 		arguments: arguments_from(0), os: sys.os.clone(),
-		architecture: sys.architecture, uid: sys_identity(0), gid: sys_identity(1),
-		effective_uid: sys_identity(2), effective_gid: sys_identity(3)
+		architecture: sys.architecture, uid: host_identity(0), gid: host_identity(1),
+		effective_uid: host_identity(2), effective_gid: host_identity(3)
 	))
 }

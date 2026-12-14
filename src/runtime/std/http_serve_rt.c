@@ -538,10 +538,11 @@ uint8_t ms_serve_rt_conn_idle(void *p, uint8_t on) {
   ms_serve_rt_conn_idle_list(p);
   return 0;
 }
-uint8_t ms_serve_rt_conn_handshake(void *p, int64_t timeout_ns) {
+uint8_t ms_serve_rt_conn_handshake(void *p) {
   ServeRtConn *c = p;
   ServeRtShared *s = c->worker->shared;
   if (s->has_tls == 0 || c->resumed) return MS_STATUS_OK;
+  const int64_t timeout_ns = s->limits[4];
   MsNetCore *core = ms_net_handle_core(c->net_conn);
   core->tls_ctx = ms_net_tls_ctx_retain(s->tls_ctx);
   MsErr err = {0};
@@ -710,7 +711,4 @@ int32_t ms_serve_rt_token_park_at(uint64_t token, int64_t deadline_ns) {
   const uint32_t r = ms_token_park_at(token, deadline_ns < 0 ? MS_NO_DEADLINE : deadline_ns);
   if ((r & MS_WAIT_CANCELLED) != 0) return 2;
   return (r & MS_WAIT_TIMEOUT) != 0 ? 1 : 0;
-}
-void msstd_serve_copy_str(const void *src, int64_t len, MsString *out) {
-  *out = ms_string_from_span(ms_span_of((const uint8_t *)src, len > 0 ? (size_t)len : 0));
 }

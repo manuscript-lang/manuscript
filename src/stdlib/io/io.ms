@@ -3,17 +3,17 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	bytes_ptr, list_ptr from "@std/c.ms",
 	Duration, monotonic from "@std/time.ms",
 
-	msrt_fd_close, msrt_fd_prep, msrt_fd_wait, msrt_io_write_bytes_stderr,
-	msrt_io_write_bytes_stdout, msrt_io_write_stderr,
-	msstd_io_stdout_status from "@std/internal/abi/runtime.ms",
+	ms_fd_read_into, ms_fd_write_from, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
+	msrt_io_write_bytes_stderr, msrt_io_write_stderr, msrt_task_read_ctl,
+	msstd_io_flush_stdout, msstd_io_redirect_null, msstd_io_write_bytes_stdout,
+	msstd_io_write_stdout from "@std/internal/abi/runtime.ms",
+	msrt_bytes_buffer, msrt_list_into_bytes from "@std/internal/c/memory.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
-	msstd_io_redirect_null from "@std/internal/runtime/io.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
-	ReadStep, fd_read_step, fd_write_step, msrt_io_write_stdout, msrt_task_reads_whole,
-	task_read_limit from "@std/internal/runtime/promises.ms",
 )
 
 // ---- Streams ------------------------------------------------------------------------------------------------------
@@ -199,7 +199,7 @@ fn remaining(left, got UInt) UInt {
 // The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
 // may read it whole, else 64 KiB.
 fn read_cap(file_left UInt) UInt {
-	if file_left <= 65536 or not msrt_task_reads_whole() { return 65536 }
+	if file_left <= 65536 or msrt_task_read_ctl(3, 0) == 0 { return 65536 }
 	if file_left < 67108864 { return file_left }
 
 	return 67108864
@@ -397,12 +397,11 @@ export fn stdin() ReadStream[Bytes] {
 type StdoutText { }
 
 fn var StdoutText.write(value String) Void! {
-	msrt_io_write_stdout(value)
-	return msstd_io_stdout_status(false)
+	return msstd_io_write_stdout(value)
 }
 
 fn var StdoutText.flush() Void! {
-	return msstd_io_stdout_status(true)
+	return msstd_io_flush_stdout()
 }
 
 fn move StdoutText.close() Void! {
@@ -412,12 +411,11 @@ fn move StdoutText.close() Void! {
 type StdoutBytes { }
 
 fn var StdoutBytes.write(value Bytes) Void! {
-	msrt_io_write_bytes_stdout(value)
-	return msstd_io_stdout_status(false)
+	return msstd_io_write_bytes_stdout(value)
 }
 
 fn var StdoutBytes.flush() Void! {
-	return msstd_io_stdout_status(true)
+	return msstd_io_flush_stdout()
 }
 
 fn move StdoutBytes.close() Void! {
@@ -675,4 +673,55 @@ export fn redirect_to_null(stream StdStream) Void! {
 			Error => 2
 		}
 	)
+}
+
+enum ReadStep {
+	Chunk(data Bytes)
+	End
+	NotReady
+}
+
+fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
+	room := if cap > 0 { cap } else { 65536 }
+	var buf = msrt_bytes_buffer(room)
+	result := ms_fd_read_into(fd, check_ready, list_ptr(buf), room)
+	if result.is_error() {
+		return error(Error(result.err().message.clone(), kind: "EIO"))
+	}
+
+	got := result.get()
+	if got == null { return ok(ReadStep.End) }
+	if got == 0 { return ok(ReadStep.NotReady) }
+
+	buf.truncate(got)
+
+	whole := msrt_list_into_bytes(buf)
+
+	// A short read keeps no more memory than it uses.
+	return ok(
+		ReadStep.Chunk(
+			if whole.length() < room / 2 { whole.clone() } else { whole }
+		)
+	)
+}
+
+fn fd_write_step(fd Int, data &Bytes, start UInt) UInt! {
+	result := ms_fd_write_from(fd, bytes_ptr(data), data.length(), start)
+	if result.is_error() {
+		return error(Error(result.err().message.clone(), kind: "EIO"))
+	}
+
+	return ok(result.get())
+}
+
+type TaskReadLimit {
+	previous Int
+}
+
+fn move TaskReadLimit.drop() Void {
+	void msrt_task_read_ctl(1, self.previous)
+}
+
+fn task_read_limit(timeout_ns Int) TaskReadLimit {
+	return TaskReadLimit(previous: msrt_task_read_ctl(0, timeout_ns))
 }

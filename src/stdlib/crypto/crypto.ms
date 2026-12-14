@@ -15,17 +15,45 @@ import (
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_equal, ms_crypto_hasher_finish,
-	ms_crypto_hasher_free, ms_crypto_hasher_new, ms_crypto_hasher_update,
-	ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh,
-	ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify, ms_pk_public_der, ms_pk_sign,
-	ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
+	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_digest, ms_crypto_equal,
+	ms_crypto_hasher_finish, ms_crypto_hasher_free, ms_crypto_hasher_new,
+	ms_crypto_hasher_update, ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2,
+	ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify,
+	ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
 	ms_rsa_generate from "@std/internal/abi/crypto.ms",
-	AES_CBC, AES_CTR, CryptoHasher as NativeHasher, PK_ECDSA, PK_RSA_PKCS1,
-	PK_RSA_PSS from "@std/internal/abi/types.ms",
-	alg_index, crypto_digest, curve_index from "@std/internal/crypto/crypto.ms",
+	AES_CBC, AES_CTR, CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519,
+	CryptoHasher as NativeHasher, HASH_MD5, HASH_SHA1, HASH_SHA224, HASH_SHA256,
+	HASH_SHA384, HASH_SHA3_256, HASH_SHA3_384, HASH_SHA3_512, HASH_SHA512, PK_ECDSA,
+	PK_RSA_PKCS1, PK_RSA_PSS from "@std/internal/abi/types.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
+
+fn alg_index(alg HashAlgorithm) Int {
+	return match alg {
+		Md5 => HASH_MD5
+		Sha1 => HASH_SHA1
+		Sha224 => HASH_SHA224
+		Sha256 => HASH_SHA256
+		Sha384 => HASH_SHA384
+		Sha512 => HASH_SHA512
+		Sha3_256 => HASH_SHA3_256
+		Sha3_384 => HASH_SHA3_384
+		Sha3_512 => HASH_SHA3_512
+	}
+}
+
+fn curve_index(curve Curve) Int {
+	return match curve {
+		P256 => CURVE_P256
+		P384 => CURVE_P384
+		P521 => CURVE_P521
+		X25519 => CURVE_X25519
+	}
+}
+
+fn crypto_digest(alg HashAlgorithm, data &Bytes) Bytes {
+	return ms_crypto_digest(alg_index(alg), data).get_or(Bytes([]))
+}
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {

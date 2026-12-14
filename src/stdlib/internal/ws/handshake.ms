@@ -5,8 +5,9 @@ import (
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	ms_crypto_digest from "@std/internal/abi/crypto.ms",
 	ms_serve_realtime_seconds from "@std/internal/abi/net.ms",
-	sha1_digest from "@std/internal/crypto/crypto.ms",
+	HASH_SHA1 from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
@@ -275,7 +276,7 @@ fn ws_accept_key(challenge &Bytes) String {
 	joined.append_bytes(challenge)
 	joined.append_bytes(WS_GUID.view_bytes())
 
-	digest := sha1_digest(joined.build())
+	digest := ms_crypto_digest(HASH_SHA1, joined.build()).get_or(Bytes([]))
 	return base64_encode(digest, url_safe: false, padded: true)
 }
 

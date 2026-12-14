@@ -115,15 +115,6 @@ int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
       !atomic_compare_exchange_weak_explicit(&last_stamp, &last, next, memory_order_relaxed, memory_order_relaxed));
   return next;
 }
-uint8_t ms_host_fail(int64_t rc, const MsString *op, const MsString *name, MsErr *err) {
-  if (rc == 0) return ms_std_status(MS_STATUS_OK, err);
-  const MsSpan os = ms_string_span(op);
-  char buf[64];
-  const size_t n = os.len < sizeof buf - 1 ? os.len : sizeof buf - 1;
-  if (n > 0) memcpy(buf, os.ptr, n);
-  buf[n] = '\0';
-  return ms_std_uv((int)rc, buf, ms_string_span(name), err);
-}
 int64_t msstd_sys_platform_bits(void) {
 #if defined(_WIN32)
   int64_t b = 2;

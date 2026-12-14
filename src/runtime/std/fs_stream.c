@@ -3,6 +3,7 @@
 #include "abi/abi.h"
 #include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
+#include "runtime/sys/fs.h"
 
 /* ---- MsStream and FileHandle natives ---- */
 typedef struct MsOpenFile {
@@ -307,7 +308,7 @@ uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf,
   *buf = (MsBuf){.ptr = data.ptr, .len = data.len, .cap = data.cap};
   return MS_STATUS_OK;
 }
-uint8_t msstd_fs_file_seek(void *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
+static uint8_t msstd_fs_file_seek(void *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
   MsStream *s = stream_of(h);
   const uint8_t st = stream_admit(s, MS_ACCESS_ANY, err);
   if (st != MS_STATUS_OK) return st;
@@ -391,8 +392,23 @@ uint8_t msstd_fs_file_set_times(void *h, const MsFsTimestamp *acc, const MsFsTim
   const int code = ms_sys_fs_set_times_fd(s->fd, acc->seconds, acc->nanos, mod->seconds, mod->nanos);
   return ms_std_uv(code, "chtimes", ms_string_span(&s->name), err);
 }
-uint8_t msstd_io_stdout_status(uint8_t flush, MsErr *err) {
-  if (flush != 0) ms_stdout_flush();
+static uint8_t stdout_status(MsErr *err) {
   const int32_t code = ms_stdout_error();
   return code != 0 ? ms_std_text(strerror(code), err) : ms_std_status(MS_STATUS_OK, err);
+}
+uint8_t msstd_io_write_stdout(const MsString *text, MsErr *err) {
+  ms_stdout_write(ms_string_span(text));
+  return stdout_status(err);
+}
+uint8_t msstd_io_write_bytes_stdout(const MsList *bytes, MsErr *err) {
+  ms_stdout_write(ms_span_of(bytes->ptr, bytes->len));
+  return stdout_status(err);
+}
+uint8_t msstd_io_flush_stdout(MsErr *err) {
+  ms_stdout_flush();
+  return stdout_status(err);
+}
+uint8_t msstd_io_redirect_null(int64_t which, MsErr *err) {
+  ms_stdout_flush();
+  return ms_std_uv(ms_sys_fs_redirect_null((int)which), "redirect", ms_span_of_text("standard stream"), err);
 }

@@ -227,9 +227,6 @@ void msstd_test_repr(const MsShapeTable *table, const void *value, MsString *out
 void msstd_value_text(const MsShapeTable *table, const void *value, MsString *out) {
   ms_shape_text_of(table, value, false, out);
 }
-void msstd_value_to_string(const MsShapeTable *table, const void *value, MsString *out) {
-  ms_shape_text_of(table, value, false, out);
-}
 
 _Static_assert(sizeof(MsShape) == 32 && offsetof(MsShape, elem) == 20 && offsetof(MsShape, value) == 24 &&
                    offsetof(MsShape, extra) == 28,
@@ -302,15 +299,15 @@ static const MsTypeDesc *desc_of(const MsShapeTable *t, uint32_t idx) {
     default: ms_fatal(MS_FATAL_INVARIANT, "a shape table lacks a type descriptor");
   }
 }
-int32_t msstd_json_write_ready(void) { return atomic_load_explicit(&g_w_cb, memory_order_acquire) != 0; }
-void msstd_json_write_register(JsonWriteCb cb) { atomic_store_explicit(&g_w_cb, (uintptr_t)cb, memory_order_release); }
-int32_t msstd_json_read_ready(void) {
-  return atomic_load_explicit(&g_tree_cb, memory_order_acquire) != 0 &&
-         atomic_load_explicit(&g_dec_cb, memory_order_acquire) != 0;
+void msstd_json_write_register(JsonWriteCb cb) {
+  if (atomic_load_explicit(&g_w_cb, memory_order_acquire) == 0)
+    atomic_store_explicit(&g_w_cb, (uintptr_t)cb, memory_order_release);
 }
 void msstd_json_read_register(JsonTreeCb tcb, JsonDecodeCb dcb) {
-  atomic_store_explicit(&g_tree_cb, (uintptr_t)tcb, memory_order_release);
-  atomic_store_explicit(&g_dec_cb, (uintptr_t)dcb, memory_order_release);
+  if (atomic_load_explicit(&g_tree_cb, memory_order_acquire) == 0)
+    atomic_store_explicit(&g_tree_cb, (uintptr_t)tcb, memory_order_release);
+  if (atomic_load_explicit(&g_dec_cb, memory_order_acquire) == 0)
+    atomic_store_explicit(&g_dec_cb, (uintptr_t)dcb, memory_order_release);
 }
 void *msstd_sh_add(const void *base, int64_t off) { return (uint8_t *)(uintptr_t)base + off; }
 void msstd_sh_read_str(const void *v, MsString *o) { *o = ms_string_clone(v); }

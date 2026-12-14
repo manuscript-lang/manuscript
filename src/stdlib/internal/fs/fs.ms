@@ -13,7 +13,7 @@ import (
 	now from "@std/time.ms",
 
 	FILE_OP_SEEK, ms_fs_file_free, ms_fs_file_name_text, ms_fs_file_read_whole,
-	ms_fs_path_into, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
+	ms_fs_path_resolve, ms_fs_read_whole, ms_fs_watch_free, ms_fs_watch_next,
 	ms_io_read_into, msstd_fs_file_op, msstd_fs_pool, msstd_io_close,
 	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
 	bytes_from_c, msrt_bytes_adopt, msrt_bytes_buffer,
@@ -232,26 +232,12 @@ export fn msstd_fs_watch_next(watcher &RawWatcher) FileEvent?! {
 	return ok(FileEvent(path, kind))
 }
 
-// The largest path any supported host returns: Windows' 32767 UTF-16 units are 98301
-// UTF-8 bytes.
-PATH_RESULT_MAX UInt := 98304
-
-// ms: allow_effect ffi
-fn path_text(path &Bytes, which Int) Bytes! {
-	var buf = msrt_bytes_buffer(PATH_RESULT_MAX)
-	got := ms_fs_path_into(path, which, list_ptr(buf), PATH_RESULT_MAX)?
-	buf.truncate(got)
-
-	// The result keeps no more memory than its length.
-	return ok(msrt_list_into_bytes(buf).clone())
-}
-
 export PATH_REALPATH Int := 0
 export PATH_READLINK Int := 1
 
 // ms: allow_effect ffi
 export fn fs_canonicalize(path &Bytes) Bytes! {
-	return path_text(path, PATH_REALPATH)
+	return ms_fs_path_resolve(path, PATH_REALPATH)
 }
 
 // The whole file at `path` (up to `max_bytes`): the runtime reads it into memory it
@@ -264,7 +250,7 @@ export fn fs_read_whole(path &String, max_bytes UInt?) Bytes! {
 
 // ms: allow_effect ffi
 export fn fs_read_link(path &Bytes) Bytes! {
-	return path_text(path, PATH_READLINK)
+	return ms_fs_path_resolve(path, PATH_READLINK)
 }
 
 export fn fs_pool_admit(bytes Int) Bool {

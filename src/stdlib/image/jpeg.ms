@@ -54,12 +54,8 @@ fn segment_length(data &Bytes, at UInt) UInt! {
 // What the segments read so far define.
 type JpegDecoder {
 	quants List[List[Int]] = [[], [], [], []]
-	dc_tables List[JpegHuffman] = [
-		empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
-	]
-	ac_tables List[JpegHuffman] = [
-		empty_huffman(), empty_huffman(), empty_huffman(), empty_huffman()
-	]
+	dc_tables List[JpegHuffman] = [empty_huffman()].repeated(4)
+	ac_tables List[JpegHuffman] = [empty_huffman()].repeated(4)
 	comps List[JpegComponent] = []
 	width, height UInt = 0
 	progressive, have_frame, have_scan Bool = false

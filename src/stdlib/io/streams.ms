@@ -5,8 +5,8 @@ import (
 	join_errors from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 
+	msrt_task_read_ctl from "@std/internal/abi/runtime.ms",
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	task_reads_whole from "@std/internal/runtime/promises.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,
@@ -94,11 +94,19 @@ export fn collect[T](input ReadStream[T], max_items UInt?) List[T]! {
 	return ok(items)
 }
 
+type TaskReadsWhole {
+	previous Int
+}
+
+fn move TaskReadsWhole.drop() Void {
+	void msrt_task_read_ctl(2, self.previous)
+}
+
 // Returns all bytes of `input`. More than `max_bytes` bytes returns `EOVERFLOW`.
 export fn read_all(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	// A regular file comes in one piece while this task reads to the end; any other
 	// reader gets chunks.
-	held := task_reads_whole()
+	held := TaskReadsWhole(previous: msrt_task_read_ctl(2, 1))
 	return read_chunks(input, max_bytes)
 }
 

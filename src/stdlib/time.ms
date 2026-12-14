@@ -12,14 +12,15 @@ import (
 	msrt_promise_sleep from "@std/internal/abi/runtime.ms",
 	clamped, greater, lesser, out_of_range from "@std/internal/runtime/errors.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
+	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 	parse_duration_nanos from "@std/internal/time/duration_parse.ms",
 	sys_wall_clock_now from "@std/internal/time/sys.ms",
 	LocalFields, date_from_days, days_from_civil, days_in_month, is_leap,
-	time_clock_now, time_duration_abs, time_duration_add, time_duration_divide,
-	time_duration_multiply, time_duration_negate, time_duration_subtract,
-	time_from_local, time_instant_difference, time_instant_shift,
-	time_local_from_calendar, time_parse_timestamp, time_timestamp_calendar,
-	time_timestamp_format, time_timestamp_to_string from "@std/internal/time/time.ms",
+	time_duration_abs, time_duration_add, time_duration_divide, time_duration_multiply,
+	time_duration_negate, time_duration_subtract, time_from_local,
+	time_instant_difference, time_instant_shift, time_local_from_calendar,
+	time_parse_timestamp, time_timestamp_calendar, time_timestamp_format,
+	time_timestamp_to_string from "@std/internal/time/time.ms",
 	load, local_name from "@std/internal/time/zone.ms",
 )
 
@@ -723,7 +724,7 @@ export fn timestamp(seconds, nanoseconds Int) Timestamp! {
 // calendar date.
 // ms: effect std.clock.read
 export fn monotonic() Instant {
-	return time_clock_now()
+	return Instant(tick: clamp_int(process_nanos()))
 }
 
 // Returns the current calendar time as a UTC Timestamp with nanosecond precision.

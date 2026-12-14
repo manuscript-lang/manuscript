@@ -82,14 +82,12 @@ typedef struct MsNetCore {
   MsNetTlsCtx *tls_ctx;
 } MsNetCore;
 
-MsNetCore *ms_net_core_new(MsNetKind kind, bool is_pipe, uintptr_t sock);
 void ms_net_core_unref(MsNetCore *core);
 void *ms_net_handle_new(MsNetCore *core);
 void ms_net_handle_free(void *handle);
 MsNetCore *ms_net_handle_core(const void *handle);
 /* Plain C ABI: copies the local (0) or peer (1) address text into `buf` and returns its length. */
 uint64_t ms_net_handle_text(const void *h, int which, uint8_t *buf, uint64_t cap);
-void *ms_net_handle_upgraded(const void *handle);
 void ms_net_core_close(MsNetCore *core, bool wait);
 void ms_net_address_text(const struct sockaddr *address, MsString *out);
 bool ms_net_sockaddr_from_ip(MsSpan ip, uint16_t port, bool is_v6, struct sockaddr_storage *out);
@@ -112,11 +110,6 @@ void *msstd_net_handle_alias(const void *h);
 uint8_t msstd_net_connection_adopt(int64_t raw, void **out, MsErr *err);
 void msstd_net_pending_release(int64_t raw);
 uint8_t msstd_net_listener_accept_raw(const void *h, uint8_t has_to, int64_t to, int64_t *out, MsErr *err);
-bool ms_net_network_adopt_client(void *net, void *client);
-void ms_net_network_forget_client(void *net, void *client);
-bool ms_http_client_handle_closed(void *handle);
-void msstd_http_client_close(void *c);
-void ms_http_client_free(void *obj);
 
 uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, void **out, MsErr *err);
 uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, void **out, MsErr *err);

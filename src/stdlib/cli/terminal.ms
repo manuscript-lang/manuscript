@@ -11,16 +11,19 @@ Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@
 */
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Queue from "@std/collections/queue.ms",
 	ReadStream from "@std/io/io.ms",
 
-	msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
-	msstd_terminal_raw_terminal_set_restore, msstd_terminal_raw_terminal_share,
-	msstd_terminal_raw_terminal_size, msstd_terminal_raw_terminal_write,
+	msstd_process_environment_map from "@std/internal/abi/process.ms",
+	NativeRawTerminalRaw, ms_host_tty_bits, ms_terminal_raw_terminal_free,
+	ms_terminal_read_bytes, msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
+	msstd_terminal_raw_terminal_share, msstd_terminal_raw_terminal_size,
+	msstd_terminal_raw_terminal_write,
 	msstd_terminal_size from "@std/internal/abi/runtime.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
-	NativeRawTerminal, msstd_terminal_capabilities,
-	msstd_terminal_raw_terminal_read_bytes from "@std/internal/runtime/io.ms",
+	msstd_process_environment_is_set,
+	msstd_system_is_windows from "@std/internal/process/process.ms",
 	esc from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
 )
@@ -480,9 +483,7 @@ export fn terminal_decoder() TerminalDecoder {
 }
 
 fn read_size(handle &NativeRawTerminal) TerminalSize? {
-	if raw := msstd_terminal_raw_terminal_size(handle.raw) {
-		return TerminalSize(columns: raw.columns, rows: raw.rows)
-	}
+	if raw := msstd_terminal_raw_terminal_size(handle.raw) { return raw }
 	return null
 }
 
@@ -550,7 +551,7 @@ fn var TerminalEvents.resize_event() TerminalEvent? {
 // into the Escape key.
 fn var TerminalEvents.fill() Void! {
 	waiting := self.decoder.partial()
-	raw := msstd_terminal_raw_terminal_read_bytes(self.handle.native, waiting)?
+	raw := ms_terminal_read_bytes(self.handle.native.raw, waiting)?
 
 	if raw == null {
 		if waiting { self.push(self.decoder.flush()) }
@@ -622,8 +623,7 @@ fn RawTerminal.events() ReadStream[TerminalEvent] {
 
 // Returns the current terminal size, or `EBADF` after close.
 fn RawTerminal.size() TerminalSize! {
-	raw := msstd_terminal_raw_terminal_size(self.handle.native.raw)?
-	return ok(TerminalSize(columns: raw.columns, rows: raw.rows))
+	return msstd_terminal_raw_terminal_size(self.handle.native.raw)
 }
 
 // Writes text or escape sequences to the terminal, after any buffered program
@@ -711,20 +711,29 @@ export opaque type RawHandle {
 // Reports terminal availability and color support without changing terminal state.
 // ms: effect std.console.read
 export fn terminal_capabilities() TerminalCapabilities {
-	raw := msstd_terminal_capabilities()
+	bits := ms_host_tty_bits()
+	in_tty := (bits & 1) != 0
+	out_tty := (bits & 2) != 0
+	err_tty := (bits & 4) != 0
+	raw := in_tty and out_tty
+	var colors = 0
+
+	if out_tty and not msstd_process_environment_is_set("NO_COLOR") {
+		win := msstd_system_is_windows()
+		colorterm := env_text("COLORTERM", win)
+		colors = color_depth(win, env_text("TERM", win) or "", colorterm)
+	}
+
 	return TerminalCapabilities(
-		input_is_terminal: raw.input_is_terminal,
-		output_is_terminal: raw.output_is_terminal,
-		error_is_terminal: raw.error_is_terminal, raw_mode: raw.raw_mode,
-		resize_events: raw.resize_events, colors: raw.colors
+		input_is_terminal: in_tty, output_is_terminal: out_tty,
+		error_is_terminal: err_tty, raw_mode: raw, resize_events: raw, colors: colors
 	)
 }
 
 // Returns the terminal size, or `ENOTTY` when output is redirected.
 // ms: effect std.console.read
 export fn terminal_size() TerminalSize! {
-	raw := msstd_terminal_size()?
-	return ok(TerminalSize(columns: raw.columns, rows: raw.rows))
+	return msstd_terminal_size()
 }
 
 // Acquires raw input and, when `alternate_screen` is true, switches to the alternate
@@ -733,17 +742,50 @@ export fn terminal_size() TerminalSize! {
 // ms: effect std.console.read
 // ms: effect std.console.write
 export fn raw_mode(alternate_screen Bool = false) RawTerminal! {
-	native := NativeRawTerminal(raw: msstd_terminal_raw_mode()?)
 	leave := if alternate_screen { f"{esc}[?1049l" } else { "" }
 	enter := if alternate_screen { f"{esc}[?1049h" } else { "" }
 
 	// The restore text runs on close, at scope exit and at process exit: cursor, key
 	// protocols, paste, screen.
-	msstd_terminal_raw_terminal_set_restore(
-		native.raw, f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
+	native := NativeRawTerminal(
+		raw: msstd_terminal_raw_mode(
+			f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
+		)?
 	)
 	msstd_terminal_raw_terminal_write(
 		native.raw, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
 	)?
 	return ok(RawTerminal(handle: RawHandle(native)))
+}
+
+type NativeRawTerminal {
+	raw Ptr[NativeRawTerminalRaw]?
+}
+
+fn move NativeRawTerminal.drop() Void {
+	ms_terminal_raw_terminal_free(self.raw)
+}
+
+fn env_text(name &String, win Bool) String? {
+	env := msstd_process_environment_map()
+	if env.is_error() { return null }
+
+	for entry in env.get() {
+		key := if win { entry.key.upper() } else { entry.key.clone() }
+		if key == name { return entry.value.clone() }
+	}
+
+	return null
+}
+
+fn color_depth(win Bool, term &String, colorterm &String?) Int {
+	if term == "dumb" { return 0 }
+	if win {
+		return if colorterm == null and term.contains(
+			"256color"
+		) { 256 } else { 16777216 }
+	}
+	if colorterm == "truecolor" or colorterm == "24bit" { return 16777216 }
+
+	return if term.contains("256color") { 256 } else { 16 }
 }

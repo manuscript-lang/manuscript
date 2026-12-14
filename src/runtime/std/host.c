@@ -121,31 +121,6 @@ uint8_t ms_host_env_is_set(const MsString *name) {
   return rc == 0 || rc == UV_ENOBUFS;
 }
 
-/* Copies variable `name` into `dst` and returns its length plus one (more than `cap` + 1 when it did not fit), or 0 when
- * it is unset. Manuscript builds the `String`, so a value that is not UTF-8 is its to reject. */
-uint64_t ms_host_env_text(const MsString *name, uint8_t *dst, uint64_t cap) {
-  MsStackCStr key;
-  const char *key_c = ms_stack_cstr_init(&key, ms_string_span(name));
-  char stack_buf[TEXT_START];
-  size_t capacity = sizeof stack_buf, size = sizeof stack_buf;
-  char *buffer = stack_buf;
-  int rc = uv_os_getenv(key_c, buffer, &size);
-  while (rc == UV_ENOBUFS && size > capacity) {
-    capacity = size;
-    if (buffer != stack_buf) ms_free(buffer);
-    buffer = ms_alloc(capacity);
-    rc = uv_os_getenv(key_c, buffer, &size);
-  }
-  ms_stack_cstr_free(&key);
-  uint64_t result = 0;
-  if (rc == 0) {
-    result = (uint64_t)size + 1;
-    if (size <= cap && size > 0) memcpy(dst, buffer, size);
-  }
-  if (buffer != stack_buf) ms_free(buffer);
-  return result;
-}
-
 uint8_t ms_host_set_env(const MsString *name, const MsString *value, MsErr *err) {
   MsStackCStr key, text;
   const int rc =
@@ -235,17 +210,3 @@ uint64_t ms_host_cpu_count(void) {
 /* ---- clock and streams ---- */
 
 uint64_t ms_host_hrtime(void) { return uv_hrtime(); }
-
-/* Which of standard input, output and error are terminals: bit 0, 1 and 2. */
-int64_t ms_host_tty_bits(void) {
-  int64_t bits = 0;
-  for (int fd = 0; fd < 3; fd++)
-    if (uv_guess_handle(fd) == UV_TTY) bits |= (int64_t)1 << fd;
-  return bits;
-}
-
-/* Whether the host error `rc` carries the name `name` (`ENOENT`). */
-uint8_t ms_host_error_is(int64_t rc, const MsString *name) {
-  const MsSpan wanted = ms_string_span(name);
-  return ms_span_equal(ms_span_of_text(uv_err_name((int)rc)), wanted);
-}

@@ -758,12 +758,15 @@ fn start_write(path &PathLike, data &Writable, mode WriteMode) Promise[Void] {
 
 fn write_held(path &String, data &Bytes, mode WriteMode, held Bool) Void! {
 	permit := WritePermit(held: held)
-
-	return match mode {
-		Append => fs_abi.msstd_fs_append_file(path, data)
-		Replace => fs_abi.msstd_fs_write_file(path, data, true)
-		Create => fs_abi.msstd_fs_write_file(path, data, false)
-	}
+	return fs_abi.msstd_fs_write_file(
+		path,
+		data,
+		match mode {
+			Create => 0
+			Replace => 1
+			Append => 2
+		}
+	)
 }
 
 // Starts writing `data` to a new file at `path` and returns its promise. `data` is text

@@ -15,7 +15,6 @@
 enum {
   MAX_STEP = 1u << 30, /* the most input or output one zlib call takes */
   OUT_CHUNK = 16384,
-  WS_LEVEL = 1,
   GZIP_OS_UNKNOWN = 255
 };
 
@@ -86,9 +85,10 @@ uint8_t ms_zlib_encoder_new(int64_t format, int64_t level, void **out, MsErr *er
   return MS_STATUS_OK;
 }
 
-/* Compresses `data` and appends the output to `out`; a flush of FINISH ends the stream. More than `max_bytes` of
- * output (when not negative) is LIMIT_EXCEEDED. An inactive or finished encoder adds nothing. */
+/* Compresses `data` and returns the output; a flush of FINISH ends the stream. More than `max_bytes` of
+ * output (when not negative) is LIMIT_EXCEEDED. An inactive or finished encoder returns empty bytes. */
 uint8_t ms_zlib_encode(void *h, const MsBytes *data, int64_t flush, int64_t max_bytes, MsBytes *out, MsErr *err) {
+  *out = (MsBytes){0};
   Encoder *e = (Encoder *)h;
   if (e == NULL || !e->active || e->finished) return MS_STATUS_OK;
   const int mode = flush == MS_ZLIB_FINISH ? Z_FINISH : flush == MS_ZLIB_SYNC ? Z_SYNC_FLUSH : Z_NO_FLUSH;
@@ -109,19 +109,16 @@ uint8_t ms_zlib_encode(void *h, const MsBytes *data, int64_t flush, int64_t max_
       total += OUT_CHUNK - e->strm.avail_out;
       if (e->strm.avail_out != 0) break;
     }
-    if (max_bytes >= 0 && total > (uint64_t)max_bytes) return ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
+    if (max_bytes >= 0 && total > (uint64_t)max_bytes) {
+      ms_bytes_free(out);
+      *out = (MsBytes){0};
+      return ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
+    }
     off += take;
     if (last) break;
   }
   if (mode == Z_FINISH) e->finished = true;
   return MS_STATUS_OK;
-}
-
-void ms_zlib_encoder_close(void *h) {
-  if (h == NULL) return;
-  Encoder *e = (Encoder *)h;
-  encoder_end(e);
-  e->finished = true;
 }
 
 /* ---- decoder ---- */
@@ -182,9 +179,10 @@ static uint8_t inflate_pending(Decoder *d, MsBytes *out, int *stop, MsErr *err) 
   }
 }
 
-/* Appends what `data` inflates to. `eof` says no more input follows; a stream that ends short is corrupt. A gzip
+/* Returns what `data` inflates to. `eof` says no more input follows; a stream that ends short is corrupt. A gzip
  * stream with input left after a member starts the next member. */
 uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, MsErr *err) {
+  *out = (MsBytes){0};
   Decoder *d = (Decoder *)h;
   if (d == NULL) return MS_STATUS_OK;
   if (d->failure != 0) return ms_std_status(d->failure, err);
@@ -195,7 +193,10 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
     const bool consumed = off == in.len;
     if (d->done || (d->ended && !d->gzip)) {
       d->done = true;
-      return consumed ? MS_STATUS_OK : decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+      if (consumed) return MS_STATUS_OK;
+      ms_bytes_free(out);
+      *out = (MsBytes){0};
+      return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
     }
     if (d->ended) {
       if (consumed) return MS_STATUS_OK;
@@ -207,16 +208,21 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
     d->strm.avail_in = take;
     int code = Z_OK;
     const uint8_t st = inflate_pending(d, out, &code, err);
-    if (st != MS_STATUS_OK) return st;
+    if (st != MS_STATUS_OK) {
+      ms_bytes_free(out);
+      *out = (MsBytes){0};
+      return st;
+    }
     off += take - d->strm.avail_in;
     if (code == Z_STREAM_END) {
       d->ended = true;
       continue;
     }
-    if (off == in.len) return eof ? decoder_fail(d, MS_STATUS_INVALID_DATA, err) : MS_STATUS_OK;
+    if (off == in.len) {
+      if (!eof) return MS_STATUS_OK;
+      ms_bytes_free(out);
+      *out = (MsBytes){0};
+      return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+    }
   }
-}
-
-void ms_zlib_decoder_close(void *h) {
-  if (h != NULL) decoder_end((Decoder *)h);
 }

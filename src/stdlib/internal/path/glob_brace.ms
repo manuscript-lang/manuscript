@@ -125,55 +125,14 @@ fn split_dots(inside &Bytes) List[Bytes] {
 	}
 }
 
-type ParsedInt64 {
-	negative Bool
-	magnitude UInt64
-}
-
-fn parse_magnitude(text &Bytes, from UInt, max_mag UInt64) UInt64? {
-	var magnitude UInt64 = 0
-	i64_max UInt64 := 9223372036854775807
-	u64_max := i64_max * 2 + 1
-
-	for i in from..text.length() {
-		b := text[i]
-		if b < b'0' or b > b'9' { return null }
-
-		digit UInt64 := (b - 48).to_int().to_uint64() or 0
-		if magnitude > (u64_max - digit) / 10 { return null }
-
-		magnitude = magnitude * 10 + digit
-	}
-
-	if magnitude > max_mag { return null }
-
-	return magnitude
-}
-
-fn parse_uint64_int(text &Bytes) ParsedInt64? {
-	len := text.length()
-	if len == 0 { return null }
-
-	negative := text[0] == b'-'
-	signed := negative or text[0] == b'+'
-	from UInt := if signed { 1 } else { 0 }
-	if from == len { return null }
-
-	i64_max UInt64 := 9223372036854775807
-	max_mag := if negative { i64_max + 1 } else { i64_max }
-	magnitude := parse_magnitude(text, from, max_mag)
-	if magnitude == null { return null }
-
-	return ParsedInt64(negative: negative, magnitude: magnitude)
-}
-
 fn parse_bounded_int(text &Bytes) Int? {
-	parsed := parse_uint64_int(text)
-	if parsed == null { return null }
-	if parsed.magnitude > 9223372036854775807 { return null }
+	s := text.decode_utf8()
+	if s == null { return null }
 
-	mag := parsed.magnitude.to_int() or 0
-	return if parsed.negative { -mag } else { mag }
+	n := s.parse_int()
+	if n == null or n == -9223372036854775807 - 1 { return null }
+
+	return n
 }
 
 type RangeSpec {
@@ -200,10 +159,14 @@ type RangeEnds {
 fn range_step(fields &List[Bytes]) UInt64? {
 	if fields.length() != 3 { return 1 }
 
-	parsed := parse_uint64_int(fields[2])
-	if parsed == null or parsed.magnitude == 0 { return null }
+	s := fields[2].decode_utf8()
+	if s == null { return null }
 
-	return parsed.magnitude
+	n := s.parse_int()
+	if n == null or n == 0 { return null }
+	if n == -9223372036854775807 - 1 { return 9223372036854775808 }
+
+	return (if n < 0 { -n } else { n }).to_uint64() or 0
 }
 
 fn range_ends(first, second &Bytes) RangeEnds? {
