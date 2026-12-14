@@ -50,6 +50,18 @@ static bool hl_const_literal_supported(Lower *cx, const MsRef *ref, MirTy dst_ty
   return hl_literal_expr_supported(cx, ref->decl.module, hl_const_expr(cx, ref), dst_ty);
 }
 
+/* Finds a stdlib value-object operator (e.g. msstd_bigint_negate, msstd_decimal_negate) for `ty`. */
+static const MsSymbol *hl_value_op_sym(Lower *cx, MirTy ty, const char *word) {
+  const MirTyData *d = ty != MIR_NONE ? mir_ty_data(cx->module, ty) : NULL;
+  if (d == NULL) return NULL;
+  MsName type_name = MS_NAME_EMPTY;
+  if (d->kind == MK_OBJ && d->obj_class == MIR_OBJ_VALUE) type_name = d->name;
+  else if (d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].native) type_name = cx->module->type_defs.ptr[d->id].name;
+  else return NULL;
+  const MsName fnm = lower_rt_type_op_name(cx, "msstd_", ms_names_span(&cx->module->names, type_name), ms_span_of_text(word));
+  return lower_find_std_fn(cx, ms_names_span(&cx->module->names, fnm), false);
+}
+
 static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsConversion *c) {
   if (c->kind == MS_CONV_UINT_INDEX) return true;
   if (c->kind == MS_CONV_OPTIONAL_WRAP) {
@@ -250,7 +262,9 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
     const MirTyData *ud = ty != MIR_NONE ? mir_ty_data(cx->module, ty) : NULL;
     if (ud != NULL && ud->kind == MK_VEC) return ms_simd_unary_method((MsUnaryOp)rv.op) != NULL;
-    if (rv.op == MS_U_NEG && !hl_ty_is_float(ty) && !hl_ty_is_int_or_bool(cx->module, ty)) return false;
+    if (rv.op == MS_U_NEG && !hl_ty_is_float(ty) && !hl_ty_is_int_or_bool(cx->module, ty)) {
+      return hl_value_op_sym(cx, ty, "negate") != NULL;
+    }
     if (rv.op == MS_U_NOT && ty != MIR_BOOL) return false;
     return rv.op == MS_U_NEG || rv.op == MS_U_NOT || rv.op == MS_U_BITNOT || rv.op == MS_U_PLUS;
   }
@@ -578,7 +592,17 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = mir_b_emit2(hl->b, MOP_Xor, v, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(mask), ty), mir_imm_none(), ty);
     }
     else if (hl_ty_is_float(ty)) out = mir_b_emit1(hl->b, MOP_FUn, v, mir_imm_kind(MFU_NEG), ty);
-    else {
+    else if (!hl_ty_is_int_or_bool(hl->cx->module, ty)) {
+      const MsSymbol *osym = hl_value_op_sym(hl->cx, ty, "negate");
+      if (osym->native == MS_NATIVE_EXTERN) {
+        const MsSpan fn_sp = ms_names_span(hl->cx->program->names, osym->name);
+        out = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, fn_sp, &ty, 1, ty, false, MR_NONE), &v, 1);
+      } else {
+        const LowerTarget tgt = lower_symbol_target(hl->cx, (MsSymbolId)(osym - hl->cx->program->symbols.ptr));
+        out = mir_b_call1(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), v);
+      }
+      hl_emit_unwind_check(hl);
+    } else {
       out = mir_b_emit2(hl->b, MOP_ISubChk, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), ty), v, mir_imm_none(), ty);
       hl_emit_fault_site(hl, out);
     }

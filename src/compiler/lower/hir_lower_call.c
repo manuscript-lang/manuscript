@@ -28,7 +28,8 @@ static MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSu
   if (call->callee_ty != MS_TY_NONE) {
     const uint32_t pi = call->callee.kind == MS_REF_METHOD && i > 0 ? i - 1 : i;
     if (pi < ms_ty_param_count(&cx->program->types, call->callee_ty)) {
-      return lower_type(cx, subst, ms_ty_params(&cx->program->types, call->callee_ty)[pi].ty);
+      const MsTy pty = ms_ty_unref(&cx->program->types, ms_ty_params(&cx->program->types, call->callee_ty)[pi].ty);
+      return lower_type(cx, subst, pty);
     }
   }
   return MIR_NONE;
