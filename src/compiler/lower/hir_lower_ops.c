@@ -253,6 +253,8 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   case HRV_UNARY: {
     if (!hl_conv_supported(cx, facts, subst, rv.a.ast)) return false;
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
+    const MirTyData *ud = ty != MIR_NONE ? mir_ty_data(cx->module, ty) : NULL;
+    if (ud != NULL && ud->kind == MK_VEC) return ms_simd_unary_method((MsUnaryOp)rv.op) != NULL;
     if (rv.op == MS_U_NEG && !hl_ty_is_float(ty) && !hl_ty_is_int_or_bool(cx->module, ty)) return false;
     if (rv.op == MS_U_NOT && ty != MIR_BOOL) return false;
     return rv.op == MS_U_NEG || rv.op == MS_U_NOT || rv.op == MS_U_BITNOT || rv.op == MS_U_PLUS;
@@ -265,6 +267,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     if (ld != NULL && ld->kind == MK_REF) { lty = ld->elem; ld = mir_ty_data(cx->module, lty); }
     const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
     if (rd != NULL && rd->kind == MK_REF) { rty = rd->elem; rd = mir_ty_data(cx->module, rty); }
+    if (lty == rty && ld != NULL && ld->kind == MK_VEC) return ms_simd_binary_method((MsBinaryOp)rv.op) != NULL;
     if (rv.op == MS_B_EQ || rv.op == MS_B_NE) {
       const bool r_null = rv.expr != NULL && rv.expr->kind == MS_E_BINARY && hl_is_null_expr(cx->program->names, rv.expr->u.bin.right);
       const bool l_null = rv.expr != NULL && rv.expr->kind == MS_E_BINARY && hl_is_null_expr(cx->program->names, rv.expr->u.bin.left);
@@ -316,7 +319,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   case HRV_ITER_INIT:
   case HRV_ITER_NEXT:
     return hl_conv_supported(cx, facts, subst, rv.a.ast) &&
-           hl_iter_resolve(cx, facts, subst, rv.expr, NULL, NULL, NULL, NULL);
+           hl_iter_resolve(cx, facts, subst, rv.expr, rv.ty, NULL, NULL, NULL, NULL);
   default:
     return false;
   }
@@ -544,6 +547,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     }
     const MirValue v = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
     const MirTy ty = mir_b_ty(hl->b, v);
+    if (mir_ty_data(hl->cx->module, ty)->kind == MK_VEC) {
+      (void)hl_emit_simd_method(hl, ms_span_of_text(ms_simd_unary_method((MsUnaryOp)rv->op)), &v, 1, &out);
+      break;
+    }
     if (rv->op == MS_U_PLUS) out = v;
     else if (rv->op == MS_U_NOT) out = mir_b_emit1(hl->b, MOP_Not, v, mir_imm_none(), MIR_BOOL);
     else if (rv->op == MS_U_BITNOT) {
@@ -566,6 +573,11 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     MirTy rty = mir_b_ty(hl->b, rhs);
     const MirTyData *rrd = mir_ty_data(hl->cx->module, rty);
     if (rrd != NULL && rrd->kind == MK_REF) { rty = rrd->elem; rhs = mir_b_load(hl->b, rhs, rty); }
+    if (mir_ty_data(hl->cx->module, lty)->kind == MK_VEC) {
+      const MirValue pair[2] = {lhs, rhs};
+      (void)hl_emit_simd_method(hl, ms_span_of_text(ms_simd_binary_method((MsBinaryOp)rv->op)), pair, 2, &out);
+      break;
+    }
     if (rv->op == MS_B_EQ || rv->op == MS_B_NE) {
       const bool r_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && hl_is_null_expr(hl->cx->program->names, rv->expr->u.bin.right);
       const bool l_null = rv->expr != NULL && rv->expr->kind == MS_E_BINARY && hl_is_null_expr(hl->cx->program->names, rv->expr->u.bin.left);

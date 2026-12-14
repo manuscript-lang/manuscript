@@ -678,5 +678,19 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 21: SIMD splat/cmp/bitmask, Map for-loop iteration, and String.scalar_at. */
+  run_hir_lower_case(
+      "fn main() Int {\n"
+      "  v := Simd[UInt8, 16](fill: 65)\n"
+      "  w := Simd[UInt8, 16](fill: 65)\n"
+      "  mask := (v == w).bitmask()\n"
+      "  m := {\"a\": 10, \"b\": 20}\n"
+      "  var sum = mask\n"
+      "  for e in m { sum += e.value }\n"
+      "  sum += \"ABC\".scalar_at(1)\n"
+      "  return sum\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

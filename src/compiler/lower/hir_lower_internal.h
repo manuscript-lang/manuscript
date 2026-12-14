@@ -94,7 +94,7 @@ MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty);
 MirValue hl_emit_empty_buf(HirLowerCtx *hl, MirTy buf_ty);
 MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
 MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
-bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr,
+bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr, MsTy elem_ms,
                      uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out);
 void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
                             const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, MirTy *local_tys,
@@ -105,5 +105,12 @@ bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *s
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
+bool hl_simd_method_supported(MsSpan op, uint32_t argc);
+bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out);
+MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec);
+void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec);
+bool hl_c_callback_supported(Lower *cx, const MsFacts *facts, const HirTerm *t);
+MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
+bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
 
 #endif
