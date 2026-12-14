@@ -197,7 +197,18 @@ bool ms_isolate_idle_enter(void) {
 }
 
 void ms_isolate_idle_leave(void) {
-  if (iso_self_index < MS_MAX_ISOLATES) atomic_fetch_and(&iso_asleep, ~(UINT64_C(1) << iso_self_index));
+  if (iso_self_index < MS_MAX_ISOLATES) {
+    atomic_fetch_and(&iso_asleep, ~(UINT64_C(1) << iso_self_index));
+    ms_watch_stir();
+  }
+}
+
+uint64_t ms_isolate_resting(uint64_t *live) {
+  *live = 0;
+  const uint32_t bound = ms_isolate_bound();
+  for (uint32_t i = 0; i < bound; i++)
+    if (atomic_load(&iso_slots[i].state) == ISO_SLOT_LIVE) *live |= UINT64_C(1) << i;
+  return atomic_load(&iso_asleep) & *live;
 }
 
 void ms_token_post_remote(uint64_t token) {
@@ -245,6 +256,127 @@ void ms_isolate_look_end(void) {
 }
 
 bool ms_isolate_any_looking(void) { return atomic_load(&iso_looking_count) != 0; }
+
+/* ---- stall watcher ---- */
+
+enum {
+  WTCH_SLOW_TICKS = 20,
+  WTCH_OFTEN_FOR_TICKS = 1000,
+  WTCH_QUIET_LOOKS = 20,
+  WTCH_MAX_HOOKS = 8,
+};
+
+typedef struct WtchMarks {
+  alignas(MS_CACHE_LINE) _Atomic uint64_t seen;
+  _Atomic uint64_t stirred;
+} WtchMarks;
+
+static _Atomic uint64_t wtch_epoch;
+static _Atomic bool wtch_asleep;
+static _Atomic bool wtch_stopping;
+static _Atomic uint32_t wtch_starting;
+static _Atomic(MsWatchHook) wtch_hooks[WTCH_MAX_HOOKS];
+static WtchMarks wtch_marks[MS_MAX_ISOLATES];
+static MsSysSignal *wtch_signal;
+static MsSysThread *wtch_thread;
+
+uint64_t ms_watch_epoch(void) { return atomic_load_explicit(&wtch_epoch, memory_order_relaxed); }
+
+void ms_watch_turn(void) {
+  if (iso_self_index < MS_MAX_ISOLATES)
+    atomic_store_explicit(&wtch_marks[iso_self_index].seen, ms_watch_epoch(), memory_order_relaxed);
+}
+
+void ms_watch_stir(void) {
+  if (iso_self_index >= MS_MAX_ISOLATES) return;
+  atomic_store_explicit(&wtch_marks[iso_self_index].stirred, ms_watch_epoch(), memory_order_relaxed);
+  if (atomic_load(&wtch_asleep) && atomic_exchange(&wtch_asleep, false)) ms_sys_signal_send(wtch_signal);
+}
+
+bool ms_watch_held_up(MsWatchLook look, uint64_t resting, uint32_t isolate) {
+  if (isolate >= MS_MAX_ISOLATES || (resting >> isolate & 1) != 0) return false;
+  const uint64_t turned = atomic_load_explicit(&wtch_marks[isolate].seen, memory_order_relaxed);
+  const uint64_t left = atomic_load_explicit(&wtch_marks[isolate].stirred, memory_order_relaxed);
+  return (turned > left ? turned : left) < look.last;
+}
+
+static bool wtch_all_rest(uint64_t resting, uint64_t live) { return (resting & live) == live; }
+
+static void wtch_main(void *argument) {
+  (void)argument;
+  uint32_t quiet = 0;
+  uint64_t often_until = 0;
+  while (!atomic_load(&wtch_stopping)) {
+    if (atomic_load_explicit(&wtch_asleep, memory_order_acquire)) {
+      (void)ms_sys_signal_wait(wtch_signal, -1);
+      continue;
+    }
+    const uint64_t last = ms_watch_epoch();
+    const uint64_t step = last < often_until ? 1 : WTCH_SLOW_TICKS;
+    if (ms_sys_signal_wait(wtch_signal, (int64_t)(step * MS_WATCH_TICK_NS))) continue;
+    const MsWatchLook look = {.now = last + step, .last = last};
+    atomic_store_explicit(&wtch_epoch, look.now, memory_order_relaxed);
+    uint64_t live = 0;
+    const uint64_t resting = ms_isolate_resting(&live);
+    for (size_t i = 0; i < MS_COUNT_OF(wtch_hooks); i++) {
+      const MsWatchHook hook = atomic_load(&wtch_hooks[i]);
+      if (hook != NULL && hook(look, resting)) often_until = look.now + WTCH_OFTEN_FOR_TICKS;
+    }
+    quiet = wtch_all_rest(resting, live) ? quiet + 1 : 0;
+    if (quiet >= WTCH_QUIET_LOOKS) {
+      quiet = 0;
+      atomic_store(&wtch_asleep, true);
+      uint64_t live_now = 0;
+      const uint64_t resting_now = ms_isolate_resting(&live_now);
+      if (!wtch_all_rest(resting_now, live_now)) atomic_store(&wtch_asleep, false);
+    }
+  }
+}
+
+static bool wtch_start(void) {
+  uint32_t expected = 0;
+  if (!atomic_compare_exchange_strong(&wtch_starting, &expected, 1)) {
+    while (atomic_load(&wtch_starting) == 1) ms_sys_yield();
+    return atomic_load(&wtch_starting) == 2;
+  }
+  atomic_store(&wtch_stopping, false);
+  atomic_store(&wtch_asleep, false);
+  wtch_signal = ms_sys_signal_new();
+  if (wtch_signal != NULL) wtch_thread = ms_sys_thread_spawn(0, wtch_main, NULL);
+  if (wtch_thread == NULL) {
+    if (wtch_signal != NULL) {
+      ms_sys_signal_free(wtch_signal);
+      wtch_signal = NULL;
+    }
+    atomic_store(&wtch_starting, 0);
+    return false;
+  }
+  atomic_store(&wtch_starting, 2);
+  return true;
+}
+
+static bool wtch_place_hook(MsWatchHook hook) {
+  for (size_t i = 0; i < MS_COUNT_OF(wtch_hooks); i++) {
+    MsWatchHook current = atomic_load(&wtch_hooks[i]);
+    if (current == NULL && atomic_compare_exchange_strong(&wtch_hooks[i], &current, hook)) return true;
+    if (current == hook) return true;
+  }
+  return false;
+}
+
+bool ms_watch_add_hook(MsWatchHook hook) { return wtch_place_hook(hook) && wtch_start(); }
+
+void ms_watch_stop(void) {
+  if (atomic_load(&wtch_starting) != 2) return;
+  atomic_store(&wtch_stopping, true);
+  ms_sys_signal_send(wtch_signal);
+  ms_sys_thread_join(wtch_thread);
+  ms_sys_signal_free(wtch_signal);
+  wtch_thread = NULL;
+  wtch_signal = NULL;
+  for (size_t i = 0; i < MS_COUNT_OF(wtch_hooks); i++) atomic_store(&wtch_hooks[i], NULL);
+  atomic_store(&wtch_starting, 0);
+}
 
 /* ---- worker isolates ---- */
 

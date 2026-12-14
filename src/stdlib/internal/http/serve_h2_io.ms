@@ -163,12 +163,16 @@ export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
 	if ng != null and ms_h2_want_write(ng) { srv.serve_token_post(c.out_token) }
 }
 
+fn writer_stopped(rc Ptr[srv.ServeConn], c &srv.H2Conn) Bool {
+	return net_abi.ms_serve_rt_conn_get(rc, srv.CONN_H2_HANDED) != 0 or c.pump_dead != 0
+}
+
 export fn h2_writer_loop(cptr Ptr[srv.H2Conn]) Void {
 	while true {
 		c := cptr.read()
 		rc := c.rt_conn
 		ng := c.ng
-		if rc == null or ng == null or c.pump_dead != 0 { break }
+		if rc == null or ng == null or writer_stopped(rc, c) { break }
 
 		sent := net_abi.ms_h2_send_pending(
 			ng, rc, srv.serve_deadline_after(c.write_timeout_ns)
@@ -180,9 +184,11 @@ export fn h2_writer_loop(cptr Ptr[srv.H2Conn]) Void {
 		}
 
 		if sent > 0 { continue }
-		if c.pump_dead != 0 { break }
+		if writer_stopped(rc, c) { break }
 
+		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_WRITER_PARKED, 1)
 		void net_abi.ms_serve_rt_token_park_at(c.out_token, -1)
+		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_WRITER_PARKED, 0)
 	}
 
 	var cw = cptr.read()

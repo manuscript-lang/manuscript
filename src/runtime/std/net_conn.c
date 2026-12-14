@@ -134,7 +134,7 @@ static socklen_t address_length(const struct sockaddr *sa) {
 /* A parked task's entry lives on its own stack while it waits, so waiting allocates nothing. */
 typedef struct MsNetWaiter {
   uint32_t isolate;
-  bool data; /* a DATA wait, which a rouse may end */
+  bool data, stolen; /* a DATA wait, which a steal or a rouse may end */
   uint64_t task;
   struct MsNetWaiter *next;
 } Waiter;
@@ -244,7 +244,8 @@ int ms_net_wait(MsNetCore *c, MsNetWaitFor want, bool edge, int64_t deadline) {
   while (*at != &me) at = &(*at)->next;
   *at = me.next;
   ms_spin_unlock(&c->lock);
-  if (atomic_load(&c->closed)) return MS_NET_CLOSED;
+  if (me.stolen) ms_io_edge_forget(fd, c->id); /* the connection is served elsewhere now */
+  if (me.stolen || atomic_load(&c->closed)) return MS_NET_CLOSED;
   if (data && atomic_exchange(&c->roused, false)) return MS_NET_ROUSED;
   if ((got & MS_WAIT_CANCELLED) != 0) return MS_NET_CANCELLED;
   if ((got & MS_WAIT_TIMEOUT) != 0) return MS_NET_TIMED_OUT;
@@ -298,6 +299,28 @@ static int net_read(MsNetCore *c, size_t capacity, int64_t timeout_ns, MsBytes *
   const int r = net_read_into(c, out->ptr + out->len, capacity, timeout_ns, &got);
   out->len += got;
   return r;
+}
+/* Reads on behalf of a task parked reading this socket, which then returns closed: the HTTP server moves an idle
+ * connection with its first bytes to a less busy thread this way. */
+bool ms_net_core_steal_read(MsNetCore *c, MsBytes *out) {
+  if (!ms_net_core_enter(c)) return false;
+  ms_spin_lock(&c->lock);
+  Waiter *at = c->waiters;
+  while (at != NULL && (!at->data || at->stolen)) at = at->next;
+  bool writes = false;
+  const int64_t n = at != NULL && !atomic_load(&c->broken) ? read_once(c, scratch, sizeof scratch, &writes) : -1;
+  Waiter reader = {0};
+  if (n > 0) {
+    at->stolen = true;
+    reader = *at;
+  }
+  ms_spin_unlock(&c->lock);
+  if (n > 0) {
+    *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)n));
+    ms_task_wake_fd_remote(reader.isolate, reader.task, (int)c->sock);
+  }
+  (void)ms_net_core_leave(c, 0);
+  return n > 0;
 }
 /* Ends the wait of a task reading this socket, now or at its next wait: that read returns no bytes. The HTTP server
  * rouses a connection's reader when its last stream ends, so the reader sees the connection is idle. */

@@ -8,8 +8,9 @@ import (
 	ms_h2_events, ms_h2_finish, ms_h2_recv, ms_h2_session_free, ms_h2_session_new,
 	ms_h2_submit_goaway, ms_h2_submit_rst, ms_h2_take_fields, ms_serve_rt_call_handler,
 	ms_serve_rt_conn_consume, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
-	ms_serve_rt_conn_slot, ms_serve_rt_spawn, ms_serve_rt_task_join,
-	ms_serve_rt_token_park_at, ms_task_cancel, msrt_shield_enter, msrt_shield_exit,
+	ms_serve_rt_conn_set_h2_state, ms_serve_rt_conn_slot, ms_serve_rt_conn_take_h2,
+	ms_serve_rt_spawn, ms_serve_rt_task_join, ms_serve_rt_token_park_at, ms_task_cancel,
+	msrt_shield_enter, msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	ms_token_new from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -401,6 +402,17 @@ fn pump_h2_unread(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) B
 	return true
 }
 
+fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[H2Session]? {
+	existing := ms_serve_rt_conn_take_h2(rt_conn)
+
+	if existing != null {
+		np Ptr[H2Session] := existing
+		return np
+	}
+
+	return ms_h2_session_new(ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER))
+}
+
 fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn] {
 	raw := ms_alloc_zeroed(c_size[H2Conn]())
 	cptr Ptr[H2Conn] := raw
@@ -414,6 +426,7 @@ fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn] {
 		max_header: ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER),
 		handler_timeout_ns: timeout_ns, streams: null
 	))
+	ms_serve_rt_conn_set_h2_state(rt_conn, ng, out_tok)
 
 	writer := ms_serve_rt_spawn(c_fn(h2_writer_loop), cptr, 0)
 	var c = cptr.read()
@@ -442,7 +455,9 @@ fn stop_h2_streams(cptr Ptr[H2Conn]) Void {
 	msrt_shield_exit()
 }
 
-fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
+fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Bool {
+	var taken = false
+
 	while true {
 		h2_flush_writer(cptr)
 
@@ -464,28 +479,34 @@ fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Void
 		} else {
 			-1
 		}
-		if wait_conn_input(rt_conn, idle, dl) != MS_STATUS_OK { break }
+		if wait_conn_input(rt_conn, idle, dl, taken) != MS_STATUS_OK { break }
 	}
+
+	return taken
 }
 
 export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
-	ng_opt := ms_h2_session_new(ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER))
+	ng_opt := open_h2_session(rt_conn)
 	if ng_opt == null { return }
 
 	ng Ptr[H2Session] := ng_opt
 	cptr := new_h2_conn(rt_conn, ng)
-	run_h2_conn(rt_conn, cptr, ng)
-
+	taken := run_h2_conn(rt_conn, cptr, ng)
 	var ce = cptr.read()
 	ce.pump_dead = 1
 
 	out_tok := ce.out_token
 	settle_tok := ce.settle_token
 	wtask := ce.writer_task
-	stop_h2_streams(cptr)
+	if not taken { stop_h2_streams(cptr) }
 	serve_token_post(out_tok)
 	ms_serve_rt_task_join(wtask)
-	ms_h2_session_free(ng)
+
+	if not taken {
+		ms_serve_rt_conn_set_h2_state(rt_conn, null, 0)
+		ms_h2_session_free(ng)
+	}
+
 	serve_token_free(out_tok)
 	serve_token_free(settle_tok)
 	ms_free(cptr)

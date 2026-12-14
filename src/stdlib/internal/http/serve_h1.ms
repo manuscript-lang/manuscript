@@ -246,7 +246,8 @@ fn try_h1_unread(
 }
 
 fn wait_for_input(slot Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int) Bool {
-	fst := wait_conn_input(rt_conn, ulen == 0, deadline)
+	var taken = false
+	fst := wait_conn_input(rt_conn, ulen == 0, deadline, taken)
 	if fst == MS_STATUS_OK { return true }
 
 	if fst == MS_STATUS_TIMED_OUT and ulen > 0 {

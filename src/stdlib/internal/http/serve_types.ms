@@ -8,10 +8,11 @@ import (
 	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
 	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_address_text,
 	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get, ms_serve_rt_conn_set, ms_serve_rt_conn_slot,
-	ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free, ms_serve_rt_spec_free,
-	ms_serve_rt_spec_retain, ms_serve_rt_worker_free, msstd_curl_client_get,
-	msstd_curl_transfer_end, msstd_net_pending_release from "@std/internal/abi/net.ms",
+	ms_serve_rt_conn_get, ms_serve_rt_conn_idle, ms_serve_rt_conn_set,
+	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
+	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
+	msstd_curl_client_get, msstd_curl_transfer_end,
+	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
@@ -136,8 +137,10 @@ export CONN_IS_H2 := 7
 export CONN_IS_CLOSING := 9
 CONN_EOF := 10
 CONN_CANCELLED := 11
+export CONN_H2_HANDED := 13
 export CONN_UNREAD_LEN := 14
 export CONN_SET_IDLE := 0
+export CONN_SET_H2_WRITER_PARKED := 1
 export CONN_SET_H2_ACTIVE_STREAMS := 2
 
 export extern type H2Stream {
@@ -219,10 +222,21 @@ export fn serve_addr_to_int(a UInt64) Int {
 	return a.to_int_wrapping()
 }
 
-export fn wait_conn_input(rt_conn Ptr[ServeConn], idle Bool, deadline Int) Int {
-	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1) }
+export fn wait_conn_input(
+	rt_conn Ptr[ServeConn], idle Bool, deadline Int, var taken &Bool
+) Int {
+	if idle {
+		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
+		void ms_serve_rt_conn_idle(rt_conn, 1)
+	}
 
 	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
+
+	if idle and ms_serve_rt_conn_idle(rt_conn, 0) != 0 {
+		taken = true
+		return MS_STATUS_CLOSED
+	}
+
 	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
 	return fst
 }
