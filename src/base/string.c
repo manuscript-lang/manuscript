@@ -1,5 +1,13 @@
 /* Owns MsString construction, release, comparison and hashing (see string.h). */
 #include "base/string.h"
+#include "base/bytes.h"
+#include "base/cstr.h"
+#include <string.h>
+#include "base/strbuild.h"
+#include "base/chars.h"
+#include "base/fmt.h"
+#include <stdarg.h>
+#include "base/message.h"
 
 #include "base/alloc.h"
 #include "base/fatal.h"
@@ -55,3 +63,252 @@ int ms_string_compare(const MsString *a, const MsString *b) {
 }
 
 uint64_t ms_string_hash(const MsString *string) { return ms_string_hash_inline(string); }
+
+/* ---- Merged from src/base/bytes.c ---- */
+/* Owns Bytes construction (see bytes.h). */
+
+MsBytes ms_bytes_from_span(MsSpan span) {
+  MsBytes bytes = {0};
+  if (span.len != 0) { /* an exact fit: a copy is not grown by doubling */
+    bytes.ptr = ms_alloc(span.len);
+    bytes.len = span.len;
+    bytes.cap = span.len;
+    __builtin_memcpy(bytes.ptr, span.ptr, span.len);
+  }
+  return bytes;
+}
+
+/* ---- Merged from src/base/cstr.c ---- */
+/* Owns the libc string calls (see cstr.h). */
+
+bool ms_cstr_equal(const char *left, const char *right) { return __builtin_strcmp(left, right) == 0; }
+char *ms_cstr_from_span(MsSpan text) {
+  char *copy = ms_alloc(text.len + 1);
+  if (text.len > 0) memcpy(copy, text.ptr, text.len);
+  copy[text.len] = '\0';
+  return copy;
+}
+
+/* ---- Merged from src/base/strbuild.c ---- */
+/* Owns text building (see strbuild.h). */
+
+void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
+  if (text.len != 0) __builtin_memcpy(ms_list_extend(&builder->bytes, 1, text.len), text.ptr, text.len);
+}
+
+void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) { ms_list_push(&builder->bytes, 1, &byte); }
+
+void ms_strbuild_append_string(MsStrBuild *builder, const MsString *string) {
+  ms_strbuild_append(builder, ms_string_span(string));
+}
+
+void ms_strbuild_append_u64_radix(MsStrBuild *builder, uint64_t value, unsigned radix) {
+  if (radix < 2 || radix > 16) ms_fatal(MS_FATAL_INVARIANT, "radix out of range");
+  uint8_t digits[64];
+  size_t count = 0;
+  do {
+    digits[count++] = (uint8_t) "0123456789abcdef"[value % radix];
+    value /= radix;
+  } while (value != 0);
+  uint8_t *destination = ms_list_extend(&builder->bytes, 1, count);
+  for (size_t i = 0; i < count; i++) destination[i] = digits[count - 1 - i];
+}
+
+void ms_strbuild_append_indent(MsStrBuild *builder, size_t depth) {
+  if (depth != 0) __builtin_memset(ms_list_extend(&builder->bytes, 1, depth * 2), ' ', depth * 2);
+}
+
+void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value) {
+  uint8_t digits[24];
+  size_t count = 0;
+  (void)ms_fmt_u64(value, digits, sizeof digits, &count);
+  ms_strbuild_append(builder, ms_span_of(digits, count));
+}
+
+void ms_strbuild_append_i64(MsStrBuild *builder, int64_t value) {
+  uint8_t digits[24];
+  size_t count = 0;
+  (void)ms_fmt_i64(value, digits, sizeof digits, &count);
+  ms_strbuild_append(builder, ms_span_of(digits, count));
+}
+
+void ms_strbuild_append_utf8(MsStrBuild *builder, uint32_t scalar) {
+  uint8_t bytes[4];
+  const size_t count = ms_utf8_encode(scalar, bytes);
+  ms_strbuild_append(builder, ms_span_of(bytes, count));
+}
+
+MsString ms_strbuild_finish(MsStrBuild *builder) {
+  const size_t len = builder->bytes.len;
+  if (len <= MS_STRING_INLINE_MAX) {
+    const MsString text = ms_string_make_inline(ms_strbuild_span(builder));
+    ms_strbuild_free(builder);
+    return text;
+  }
+  if (len > MS_STRING_MAX_LENGTH) ms_fatal(MS_FATAL_OUT_OF_RANGE, "string too long");
+  uint8_t *owned = builder->bytes.ptr;
+  builder->bytes = (MsList){0};
+  return (MsString){.owned = owned, .tagged = len};
+}
+
+void ms_strbuild_free(MsStrBuild *builder) { ms_list_free(&builder->bytes); }
+
+/* ---- Merged from src/base/strformat.c ---- */
+/* Owns ms_strbuild_printf, the small formatter for IR and diagnostics text (see strbuild.h). */
+
+typedef enum Length { LENGTH_INT, LENGTH_SIZE, LENGTH_LONG_LONG } Length;
+
+static void append_signed(MsStrBuild *builder, va_list *args, Length length) {
+  switch (length) {
+    case LENGTH_LONG_LONG: ms_strbuild_append_i64(builder, va_arg(*args, long long)); return;
+    case LENGTH_SIZE:
+    case LENGTH_INT: ms_strbuild_append_i64(builder, va_arg(*args, int)); return;
+  }
+}
+
+static void append_unsigned(MsStrBuild *builder, va_list *args, Length length) {
+  switch (length) {
+    case LENGTH_LONG_LONG: ms_strbuild_append_u64(builder, va_arg(*args, unsigned long long)); return;
+    case LENGTH_SIZE: ms_strbuild_append_u64(builder, va_arg(*args, size_t)); return;
+    case LENGTH_INT: ms_strbuild_append_u64(builder, va_arg(*args, unsigned)); return;
+  }
+}
+
+static void append_counted(MsStrBuild *builder, va_list *args) {
+  int length = va_arg(*args, int);
+  const char *text = va_arg(*args, const char *);
+  if (length > 0) ms_strbuild_append(builder, ms_span_of((const uint8_t *)text, (size_t)length));
+}
+
+/* Formats the verb at `format` (just past the `%`); returns the characters it used. */
+static size_t append_verb(MsStrBuild *builder, const char *format, va_list *args) {
+  size_t used = 0;
+  Length length = LENGTH_INT;
+  if (format[0] == '.' && format[1] == '*' && format[2] == 's') {
+    append_counted(builder, args);
+    return 3;
+  }
+  if (format[0] == 'z') {
+    length = LENGTH_SIZE;
+    used = 1;
+  } else if (format[0] == 'l' && format[1] == 'l') {
+    length = LENGTH_LONG_LONG;
+    used = 2;
+  }
+  switch (format[used]) {
+    case 'u': append_unsigned(builder, args, length); break;
+    case 'd': append_signed(builder, args, length); break;
+    case 's': ms_strbuild_append_text(builder, va_arg(*args, const char *)); break;
+    default: ms_strbuild_append_byte(builder, '%'); return 0;
+  }
+  return used + 1;
+}
+
+void ms_strbuild_printf(MsStrBuild *builder, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  ms_strbuild_vprintf(builder, format, args);
+  va_end(args);
+}
+
+void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) {
+  va_list copy;
+  va_copy(copy, args);
+  while (*format != '\0') {
+    if (*format != '%') {
+      const char *run = format;
+      while (*format != '\0' && *format != '%') format++;
+      ms_strbuild_append(builder, ms_span_of((const uint8_t *)run, (size_t)(format - run)));
+      continue;
+    }
+    format++;
+    if (*format == '%') {
+      ms_strbuild_append_byte(builder, '%');
+      format++;
+      continue;
+    }
+    format += append_verb(builder, format, &copy);
+  }
+  va_end(copy);
+}
+
+/* ---- Merged from src/base/message.c ---- */
+/* Owns message construction: joins parts and numbers into arena text. */
+
+MsSpan ms_message_from_builder(MsArena *arena, const MsStrBuild *builder) {
+  return ms_arena_copy(arena, ms_strbuild_span(builder));
+}
+
+MsSpan ms_message_take_builder(MsArena *arena, MsStrBuild *builder) {
+  const MsSpan text = ms_message_from_builder(arena, builder);
+  ms_strbuild_free(builder);
+  return text;
+}
+
+MsSpan ms_message_join(MsArena *arena, const MsSpan *parts, size_t count) {
+  size_t total = 0;
+  for (size_t index = 0; index < count; index++) total += parts[index].len;
+  if (total == 0) return ms_span_of(NULL, 0);
+  uint8_t *dst = ms_arena_alloc(arena, total, 1);
+  size_t at = 0;
+  for (size_t index = 0; index < count; index++) {
+    if (parts[index].len != 0) {
+      __builtin_memcpy(dst + at, parts[index].ptr, parts[index].len);
+      at += parts[index].len;
+    }
+  }
+  return ms_span_of(dst, total);
+}
+
+MsSpan ms_message_lowered(MsArena *arena, MsSpan text) {
+  if (text.len == 0) return ms_span_of(NULL, 0);
+  uint8_t *dst = ms_arena_alloc(arena, text.len, 1);
+  for (size_t i = 0; i < text.len; i++) dst[i] = ms_ascii_to_lower(text.ptr[i]);
+  return ms_span_of(dst, text.len);
+}
+
+static void append_conversion(MsStrBuild *builder, char conversion, va_list *arguments) {
+  switch (conversion) {
+    case 's': ms_strbuild_append_text(builder, va_arg(*arguments, const char *)); return;
+    case 'S': ms_strbuild_append(builder, *va_arg(*arguments, const MsSpan *)); return;
+    case 'z': ms_strbuild_append_u64(builder, va_arg(*arguments, size_t)); return;
+    case 'u': ms_strbuild_append_u64(builder, va_arg(*arguments, unsigned)); return;
+    case 'c': ms_strbuild_append_byte(builder, (uint8_t)va_arg(*arguments, int)); return;
+    default: ms_strbuild_append_byte(builder, (uint8_t)conversion); return;
+  }
+}
+
+MsSpan ms_message_vformat(MsArena *arena, const char *format, va_list arguments) {
+  MsStrBuild builder = ms_strbuild_new();
+  va_list cursor;
+  va_copy(cursor, arguments);
+  MsSpan text = ms_span_of_text(format);
+  size_t index = 0;
+  while (index < text.len) {
+    size_t percent = 0;
+    if (!ms_span_find_byte(ms_span_of(text.ptr + index, text.len - index), '%', &percent)) {
+      ms_strbuild_append(&builder, ms_span_of(text.ptr + index, text.len - index));
+      break;
+    }
+    if (percent > 0) {
+      ms_strbuild_append(&builder, ms_span_of(text.ptr + index, percent));
+      index += percent;
+    }
+    if (index + 1 == text.len) {
+      ms_strbuild_append_byte(&builder, '%');
+      break;
+    }
+    append_conversion(&builder, (char)text.ptr[index + 1], &cursor);
+    index += 2;
+  }
+  va_end(cursor);
+  return ms_message_take_builder(arena, &builder);
+}
+
+MsSpan ms_message_format_(MsArena *arena, const char *format, ...) {
+  va_list arguments;
+  va_start(arguments, format);
+  MsSpan message = ms_message_vformat(arena, format, arguments);
+  va_end(arguments);
+  return message;
+}

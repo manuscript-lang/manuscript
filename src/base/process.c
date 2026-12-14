@@ -2,6 +2,12 @@
 #define _POSIX_C_SOURCE 200809L /* libuv's headers need the POSIX types under -std=c17 */
 
 #include "base/process.h"
+#include "base/duration.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include "base/parallel.h"
+#include <stdatomic.h>
+#include "base/clock.h"
 
 #include <uv.h>
 #ifndef _WIN32
@@ -331,4 +337,206 @@ bool ms_process_executable(MsString *out) {
   ms_string_release(out);
   *out = ms_string_from_span(ms_span_of((const uint8_t *)buffer, size));
   return true;
+}
+
+/* ---- Merged from src/base/duration.c ---- */
+/* Owns duration.h. */
+
+typedef struct Unit {
+  const char *name;
+  int64_t nanoseconds;
+} Unit;
+
+static const Unit UNITS[] = {{"ns", 1},       {"us", 1000},      {"\xc2\xb5s", 1000}, {"\xce\xbcs", 1000},
+                             {"ms", 1000000}, {"s", 1000000000}, {"m", 60000000000},  {"h", 3600000000000}};
+
+static bool is_digit(uint8_t c) { return c >= '0' && c <= '9'; }
+
+static size_t digits(MsSpan text, size_t at) {
+  size_t end = at;
+  while (end < text.len && is_digit(text.ptr[end])) end++;
+  return end;
+}
+
+static bool unit_scale(MsSpan unit, int64_t *scale) {
+  for (size_t i = 0; i < sizeof UNITS / sizeof UNITS[0]; i++) {
+    if (ms_span_is_text(unit, UNITS[i].name)) {
+      *scale = UNITS[i].nanoseconds;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool whole_value(MsSpan text, int64_t scale, int64_t *total) {
+  int64_t value = 0;
+  for (size_t i = 0; i < text.len; i++)
+    if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, text.ptr[i] - '0', &value))
+      return false;
+  int64_t scaled = 0;
+  return !__builtin_mul_overflow(value, scale, &scaled) && !__builtin_add_overflow(*total, scaled, total);
+}
+
+/* floor(fraction * scale), by evaluating the decimal digits from the last. */
+static int64_t fraction_value(MsSpan fraction, int64_t scale) {
+  long double nanos = 0;
+  for (size_t i = fraction.len; i > 0; i--)
+    nanos = ((long double)(fraction.ptr[i - 1] - '0') * (long double)scale + nanos) / 10;
+  return (int64_t)nanos;
+}
+
+/* One `<number><unit>` component at `*at`, added to `total`. */
+static bool component(MsSpan text, size_t *at, int64_t *total) {
+  const size_t whole_end = digits(text, *at);
+  const MsSpan whole = ms_span_of(text.ptr + *at, whole_end - *at);
+  MsSpan fraction = {0};
+  size_t next = whole_end;
+  if (next < text.len && text.ptr[next] == '.') {
+    const size_t end = digits(text, next + 1);
+    fraction = ms_span_of(text.ptr + next + 1, end - next - 1);
+    next = end;
+  }
+  if (whole.len == 0 && fraction.len == 0) return false;
+  size_t unit_end = next;
+  while (unit_end < text.len && text.ptr[unit_end] != '.' && !is_digit(text.ptr[unit_end])) unit_end++;
+  int64_t scale = 0;
+  if (!unit_scale(ms_span_of(text.ptr + next, unit_end - next), &scale) || !whole_value(whole, scale, total) ||
+      __builtin_add_overflow(*total, fraction_value(fraction, scale), total)) {
+    return false;
+  }
+  *at = unit_end;
+  return true;
+}
+
+bool ms_duration_parse(MsSpan text, int64_t *nanoseconds) {
+  size_t at = 0;
+  const bool negative = text.len > 0 && text.ptr[0] == '-';
+  at = text.len > 0 && (text.ptr[0] == '-' || text.ptr[0] == '+') ? 1 : 0;
+  if (ms_span_equal(ms_span_of(text.ptr + at, text.len - at), ms_span_of_text("0"))) {
+    *nanoseconds = 0;
+    return true;
+  }
+  if (at >= text.len) return false;
+  int64_t total = 0;
+  while (at < text.len)
+    if (!component(text, &at, &total)) return false;
+  *nanoseconds = negative ? -total : total;
+  return true;
+}
+
+/* ---- Merged from src/base/env.c ---- */
+/* Owns reading the process environment (see env.h). */
+
+/* Reads through libuv, as the runtime's `env` module sets and reads: on Windows `getenv` answers from the C library's
+ * copy of the environment taken at start, which a later `SetEnvironmentVariable` (what `uv_os_setenv` calls) never
+ * reaches, so the compiler and the program it runs would disagree about a variable set in the process. */
+bool ms_env_get(const char *name, MsString *out) {
+  char stack[512];
+  size_t size = sizeof stack;
+  int code = uv_os_getenv(name, stack, &size);
+  if (code == 0) {
+    *out = ms_string_from_span(ms_span_of((const uint8_t *)stack, size));
+    return true;
+  }
+  if (code != UV_ENOBUFS) return false;
+  char *heap = ms_alloc(size);
+  code = uv_os_getenv(name, heap, &size);
+  const bool found = code == 0;
+  if (found) *out = ms_string_from_span(ms_span_of((const uint8_t *)heap, size));
+  ms_free(heap);
+  return found;
+}
+
+/* ---- Merged from src/base/fatal.c ---- */
+/* Owns the fatal handler hook and the default handler (see fatal.h). */
+
+/* The one mutable global of base: set once at start-up, before threads. */
+static MsFatalHandler installed_handler = NULL;
+
+static MS_NORETURN void default_handler(MsFatalKind kind, MsSpan message) {
+  (void)fwrite("fatal: ", 1, 7, stderr);
+  if (message.len != 0) (void)fwrite(message.ptr, 1, message.len, stderr);
+  (void)fwrite("\n", 1, 1, stderr);
+  exit(kind == MS_FATAL_OUT_OF_MEMORY ? MS_EXIT_RESOURCE : MS_EXIT_FAULT);
+}
+
+void ms_fatal_install(MsFatalHandler handler) { installed_handler = handler; }
+
+void ms_fatal(MsFatalKind kind, const char *message) {
+  const MsFatalHandler handler = installed_handler != NULL ? installed_handler : default_handler;
+  handler(kind, ms_span_of_text(message));
+  abort(); /* a handler that returns breaks its contract */
+}
+
+/* ---- Merged from src/base/parallel.c ---- */
+/* Runs the steps of a loop on every core (see parallel.h). */
+
+typedef struct Loop {
+  void (*step)(void *context, size_t worker, size_t index);
+  void *context;
+  size_t count;
+  size_t batch;
+  atomic_size_t next;
+} Loop;
+
+static void work(Loop *loop, size_t worker) {
+  for (;;) {
+    const size_t first = atomic_fetch_add(&loop->next, loop->batch);
+    if (first >= loop->count) return;
+    const size_t end = first + loop->batch < loop->count ? first + loop->batch : loop->count;
+    for (size_t index = first; index < end; index++) loop->step(loop->context, worker, index);
+  }
+}
+
+typedef struct Start {
+  Loop *loop;
+  size_t worker;
+} Start;
+
+static void thread_main(void *argument) {
+  const Start *start = argument;
+  work(start->loop, start->worker);
+}
+
+size_t ms_parallel_for(size_t count, size_t grain, void (*step)(void *context, size_t worker, size_t index),
+                       void *context) {
+  size_t workers = uv_available_parallelism();
+  workers = workers > MS_PARALLEL_MAX_WORKERS ? MS_PARALLEL_MAX_WORKERS : workers;
+  grain = grain == 0 ? 1 : grain;
+  const size_t useful = (count + grain - 1) / grain;
+  workers = workers > useful ? useful : workers;
+  Loop loop = {.step = step, .context = context, .count = count, .batch = grain};
+  atomic_init(&loop.next, 0);
+  if (workers <= 1) {
+    work(&loop, 0);
+    return 1;
+  }
+  uv_thread_t threads[MS_PARALLEL_MAX_WORKERS];
+  Start starts[MS_PARALLEL_MAX_WORKERS];
+  size_t started = 0;
+  /* The caller is worker 0; a thread that cannot start only leaves its share to the others. */
+  for (; started + 1 < workers; started++) {
+    starts[started] = (Start){&loop, started + 1};
+    if (uv_thread_create(&threads[started], thread_main, &starts[started]) != 0) break;
+  }
+  work(&loop, 0);
+  for (size_t index = 0; index < started; index++) (void)uv_thread_join(&threads[index]);
+  return started + 1;
+}
+
+/* ---- Monotonic clock and build timing (merged from clock.c) ---- */
+
+int64_t ms_clock_ns(void) { return (int64_t)uv_hrtime(); }
+
+bool ms_build_times_enabled(void) {
+  MsString value = ms_string_empty();
+  const bool set = ms_env_get("MS_BUILD_TIMES", &value) && !ms_span_is_text(ms_string_span(&value), "0");
+  ms_string_release(&value);
+  return set;
+}
+
+void ms_build_time_step(bool report, const char *step, int64_t *mark) {
+  const int64_t now = ms_clock_ns();
+  if (report) (void)fprintf(stderr, "ms build: %-8s %7.1f ms\n", step, (double)(now - *mark) / 1e6);
+  *mark = now;
 }
