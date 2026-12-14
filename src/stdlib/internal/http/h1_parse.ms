@@ -61,10 +61,6 @@ export type H1ParseRawResult {
 	bad_reason String = ""
 }
 
-fn partial_raw() H1ParseRawResult {
-	return H1ParseRawResult(state: HeadParse.Partial)
-}
-
 fn bad_raw(status Int, reason String) H1ParseRawResult {
 	return H1ParseRawResult(
 		state: HeadParse.Bad, bad_status: status, bad_reason: reason
@@ -252,7 +248,7 @@ fn var RawScan.bad(status Int, reason String) Bool {
 fn var RawScan.stalled() Bool {
 	if self.len >= self.limit { return self.bad(431, TOO_LARGE) }
 
-	self.res = partial_raw()
+	self.res = H1ParseRawResult(state: HeadParse.Partial)
 	self.done = true
 	return false
 }
@@ -433,15 +429,25 @@ fn var RawScan.header_line(hold raw &Bytes) Void {
 	self.pos = lnl + 1
 }
 
-fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var head &BytesBuilder) H1ParseRawResult {
+export fn h1_method_name(code Int) String {
+	at := (code - 1).to_uint64_wrapping()
+	if code <= 0 or at >= METHODS.length() { return "" }
+
+	return METHODS[at].clone()
+}
+
+// Parses the request head at the front of `raw`. A complete head is copied into `head`.
+export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var head &BytesBuilder) H1ParseRawResult {
 	len := raw.length()
+	if len == 0 { return H1ParseRawResult(state: HeadParse.Partial) }
+
 	limit := if max_header > 0 { max_header } else { I64_MAX }
 	if len > MAX_H1_BUF and len >= limit { return bad_raw(431, TOO_LARGE) }
-	if len == 0 or len > MAX_H1_BUF { return bad_raw(500, "internal error") }
+	if len > MAX_H1_BUF { return bad_raw(500, "internal error") }
 
 	var s = RawScan(
 		limit: limit, len: len, pos: 0, valid_text: true, high: false, done: false,
-		res: partial_raw()
+		res: H1ParseRawResult(state: HeadParse.Partial)
 	)
 	if not s.first_line(raw) { return s.res }
 
@@ -451,62 +457,30 @@ fn h1_parse_request_core(hold raw &Bytes, max_header UInt, var head &BytesBuilde
 	return s.res
 }
 
-// Parses the request head at the front of `raw`. A complete head is copied into `head`.
-export fn h1_parse_request_raw(hold raw &Bytes, max_header UInt, var head &BytesBuilder) H1ParseRawResult {
-	if raw.length() == 0 { return partial_raw() }
-	return h1_parse_request_core(raw, max_header, head)
+STATUS_TEXTS Map[Int, String] := {
+	100: "Continue", 101: "Switching Protocols", 102: "Processing", 103: "Early Hints",
+	200: "OK", 201: "Created", 202: "Accepted", 203: "Non-Authoritative Information",
+	204: "No Content", 205: "Reset Content", 206: "Partial Content",
+	300: "Multiple Choices", 301: "Moved Permanently", 302: "Found", 303: "See Other",
+	304: "Not Modified", 307: "Temporary Redirect", 308: "Permanent Redirect",
+	400: "Bad Request", 401: "Unauthorized", 402: "Payment Required", 403: "Forbidden",
+	404: "Not Found", 405: "Method Not Allowed", 406: "Not Acceptable",
+	407: "Proxy Authentication Required", 408: "Request Timeout", 409: "Conflict",
+	410: "Gone", 411: "Length Required", 412: "Precondition Failed",
+	413: "Content Too Large", 414: "URI Too Long", 415: "Unsupported Media Type",
+	416: "Range Not Satisfiable", 417: "Expectation Failed", 421: "Misdirected Request",
+	422: "Unprocessable Content", 426: "Upgrade Required", 428: "Precondition Required",
+	429: "Too Many Requests", 431: "Request Header Fields Too Large",
+	451: "Unavailable For Legal Reasons", 500: "Internal Server Error",
+	501: "Not Implemented", 502: "Bad Gateway", 503: "Service Unavailable",
+	504: "Gateway Timeout", 505: "HTTP Version Not Supported"
 }
-
-fn h1_write_u64(var out &BytesBuilder, val UInt) Void {
-	if val == 0 {
-		out.append(b'0')
-		return
-	}
-
-	var rev List[UInt8] = []
-	var n UInt = val
-
-	while n > 0 {
-		rev.append((48 + (n % 10)).to_uint8_wrapping())
-		n /= 10
-	}
-
-	var k = rev.length()
-
-	while k > 0 {
-		k -= 1
-		out.append(rev[k])
-	}
-}
-
-// The status codes with a reason phrase, the common ones first.
-STATUS_CODES List[Int] := [
-	200, 204, 400, 404, 500, 100, 101, 102, 103, 201, 202, 203, 205, 206, 300, 301, 302,
-	303, 304, 307, 308, 401, 402, 403, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414,
-	415, 416, 417, 421, 422, 426, 428, 429, 431, 451, 501, 502, 503, 504, 505
-]
-// The reason phrase of each status in `STATUS_CODES`.
-STATUS_TEXTS List[String] := [
-	"OK", "No Content", "Bad Request", "Not Found", "Internal Server Error", "Continue",
-	"Switching Protocols", "Processing", "Early Hints", "Created", "Accepted",
-	"Non-Authoritative Information", "Reset Content", "Partial Content",
-	"Multiple Choices", "Moved Permanently", "Found", "See Other", "Not Modified",
-	"Temporary Redirect", "Permanent Redirect", "Unauthorized", "Payment Required",
-	"Forbidden", "Method Not Allowed", "Not Acceptable",
-	"Proxy Authentication Required", "Request Timeout", "Conflict", "Gone",
-	"Length Required", "Precondition Failed", "Content Too Large", "URI Too Long",
-	"Unsupported Media Type", "Range Not Satisfiable", "Expectation Failed",
-	"Misdirected Request", "Unprocessable Content", "Upgrade Required",
-	"Precondition Required", "Too Many Requests", "Request Header Fields Too Large",
-	"Unavailable For Legal Reasons", "Not Implemented", "Bad Gateway",
-	"Service Unavailable", "Gateway Timeout", "HTTP Version Not Supported"
-]
 
 export fn h1_status_text(code Int) String {
-	for i in 0..STATUS_CODES.length() {
-		if STATUS_CODES[i] == code { return STATUS_TEXTS[i].clone() }
-	}
-	return ""
+	text := STATUS_TEXTS.get(code)
+	if text == null { return "" }
+
+	return text.clone()
 }
 
 fn append_two_digits(var out &BytesBuilder, val Int) Void {
@@ -561,7 +535,7 @@ export fn h1_format_date(unix_sec Int) Bytes {
 
 export fn h1_write_status_line(var out &BytesBuilder, status Int) Void {
 	out.append_bytes("HTTP/1.1 ".view_bytes())
-	h1_write_u64(out, status.to_uint64() or 0)
+	out.append_bytes((status.to_uint64() or 0).to_string().view_bytes())
 
 	text := h1_status_text(status)
 
@@ -574,10 +548,7 @@ export fn h1_write_status_line(var out &BytesBuilder, status Int) Void {
 }
 
 export fn h1_write_header_number(var out &BytesBuilder, name &String, val UInt) Void {
-	out.append_bytes(name.view_bytes())
-	out.append_bytes(": ".view_bytes())
-	h1_write_u64(out, val)
-	out.append_bytes("\r\n".view_bytes())
+	h1_write_header_str(out, name, val.to_string())
 }
 
 export fn h1_write_header_str(var out &BytesBuilder, name, val &String) Void {

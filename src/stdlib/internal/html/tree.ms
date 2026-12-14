@@ -324,19 +324,15 @@ RESET_MODES Map[Int, InsertionMode] := {
 	A_FRAMESET: InsertionMode.InFrameset
 }
 
-// The insertion mode for a select open element: in a table unless a template
-// intervenes.
-fn select_mode(p &Parser, n UInt) InsertionMode {
-	first := p.oe[0]
-	var ancestor UInt = n
+// The insertion mode for a select open element at stack index `at`: in a table unless a
+// template intervenes.
+fn select_mode(p &Parser, at UInt) InsertionMode {
+	var i = at
 
-	while ancestor != first {
-		idx := oe_index(p, ancestor)
-		var at UInt = 0
-		if idx != NONE and idx > 0 { at = idx - 1 }
-		ancestor = p.oe[at]
+	while i > 0 {
+		i -= 1
 
-		anc := p.nodes[ancestor].atom
+		anc := p.nodes[p.oe[i]].atom
 		if anc == A_TEMPLATE { return InsertionMode.InSelect }
 		if anc == A_TABLE { return InsertionMode.InSelectInTable }
 	}
@@ -357,8 +353,7 @@ fn template_mode(p &Parser, n UInt) InsertionMode? {
 fn mode_of_open_element(p &Parser, i UInt) InsertionMode? {
 	n := p.oe[i]
 	a := p.nodes[n].atom
-	if a == A_SELECT and i > 0 { return select_mode(p, n) }
-	if a == A_SELECT { return InsertionMode.InSelect }
+	if a == A_SELECT { return select_mode(p, i) }
 	if a == A_TEMPLATE { return template_mode(p, n) }
 
 	if a == A_HTML {
@@ -390,19 +385,11 @@ export fn reset_insertion_mode(var p &Parser) Void {
 
 // Adds the current token's attributes that node `dst` lacks, after its own.
 export fn copy_attributes(var p &Parser, dst UInt) Void {
-	count := p.nodes[dst].attrs.length()
-
 	for j in 0..p.tok_n {
-		var present = false
-
-		for i in 0..count {
-			if p.nodes[dst].attrs[i].key == p.tok_attrs[j].key {
-				present = true
-				break
-			}
+		key := p.tok_attrs[j].key
+		if not p.nodes[dst].attrs.any(a => a.key == key) {
+			p.nodes[dst].attrs.append(p.tok_attrs[j].clone())
 		}
-
-		if not present { p.nodes[dst].attrs.append(p.tok_attrs[j].clone()) }
 	}
 }
 

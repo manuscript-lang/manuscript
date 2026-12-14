@@ -9,10 +9,9 @@ import (
 	E_APPLET, E_BLOCK, E_BODY, E_BR, E_DD_DT, E_FORM, E_FORMATTING, E_HEADING, E_HTML,
 	E_LI, E_P, E_TEMPLATE, InsertionMode, S_ANCHOR, S_APPLET, S_BLOCK, S_BODY, S_BUTTON,
 	S_DD_DT, S_FOREIGN, S_FORM, S_FORMATTING, S_FRAMESET, S_HEADING, S_HEAD_LIKE, S_HR,
-	S_HTML, S_IFRAME, S_IMAGE, S_LI, S_NOBR, S_NOSCRIPT, S_OPTION, S_PLAINTEXT, S_PRE,
-	S_RUBY_BASE, S_RUBY_TEXT, S_SELECT, S_TABLE, S_TABLE_PART, S_TEXTAREA,
-	S_VOID_REOPEN, S_XMP, body_end_class, body_start_class, is_blank,
-	strip_leading_newline from "@std/internal/html/text.ms",
+	S_HTML, S_IFRAME, S_IMAGE, S_LI, S_NOBR, S_NOSCRIPT, S_OPTION, S_PRE, S_RUBY_BASE,
+	S_RUBY_TEXT, S_SELECT, S_TABLE, S_TABLE_PART, S_VOID_REOPEN, S_XMP, body_end_class,
+	body_start_class, is_blank, strip_leading_newline from "@std/internal/html/text.ms",
 	add_comment, add_element, add_formatting_element, add_text,
 	adjust_foreign_attributes, adjust_math_attributes, adjust_svg_attributes,
 	clear_active_formatting_elements, copy_attributes, element_in_scope,
@@ -236,14 +235,6 @@ fn start_void_like(var p &Parser, rule Int) Bool {
 
 // Start tags that switch to raw text or text modes.
 fn start_raw_text(var p &Parser, rule Int) Bool {
-	if rule == S_TEXTAREA {
-		add_element(p)
-		p.original_im = p.im
-		p.frameset_ok = false
-		p.im = InsertionMode.Text
-		return true
-	}
-
 	if rule == S_XMP {
 		pop_p(p)
 		reconstruct_active_formatting_elements(p)
@@ -307,25 +298,6 @@ fn start_foreign(var p &Parser) Bool {
 	return true
 }
 
-// Dispatch the rules from html through list items.
-fn start_dispatch_a(var p &Parser, rule Int) Bool {
-	if rule <= S_FRAMESET or rule == S_BLOCK { return start_document_part(p, rule) }
-	return start_block_like(p, rule)
-}
-
-// Dispatch the rules for inline-level and void elements.
-fn start_dispatch_b(var p &Parser, rule Int) Bool {
-	if rule == S_PLAINTEXT {
-		pop_p(p)
-		add_element(p)
-		return true
-	}
-
-	if rule <= S_APPLET { return start_inline_like(p, rule) }
-
-	return start_void_like(p, rule)
-}
-
 // Dispatch the rules for text, select, option, ruby and foreign elements.
 fn start_dispatch_c(var p &Parser, rule Int) Bool {
 	if rule == S_SELECT { return start_select(p) }
@@ -334,7 +306,7 @@ fn start_dispatch_c(var p &Parser, rule Int) Bool {
 	if rule == S_OPTION or rule == S_RUBY_BASE or rule == S_RUBY_TEXT {
 		return start_option_ruby(p, rule)
 	}
-	if rule >= S_TEXTAREA and rule <= S_NOSCRIPT { return start_raw_text(p, rule) }
+	if rule >= S_XMP and rule <= S_NOSCRIPT { return start_raw_text(p, rule) }
 
 	reconstruct_active_formatting_elements(p)
 	add_element(p)
@@ -343,8 +315,11 @@ fn start_dispatch_c(var p &Parser, rule Int) Bool {
 
 fn in_body_start_tag(var p &Parser) Bool {
 	rule := body_start_class(p.tok_atom)
-	if rule <= S_DD_DT and rule != 0 { return start_dispatch_a(p, rule) }
-	if rule <= S_IMAGE and rule != 0 { return start_dispatch_b(p, rule) }
+	if rule == 0 { return start_dispatch_c(p, rule) }
+	if rule <= S_FRAMESET or rule == S_BLOCK { return start_document_part(p, rule) }
+	if rule <= S_DD_DT { return start_block_like(p, rule) }
+	if rule <= S_APPLET { return start_inline_like(p, rule) }
+	if rule <= S_IMAGE { return start_void_like(p, rule) }
 
 	return start_dispatch_c(p, rule)
 }

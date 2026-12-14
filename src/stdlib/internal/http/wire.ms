@@ -338,26 +338,31 @@ fn path_byte_ok(hold data &Bytes, b Int, seg, i UInt) Bool {
 	return i > seg and not is_dot_segment(data, seg, i)
 }
 
-// Whether a path needs no decoding or cleaning: it starts with `/`, has no percent
-// escapes, and no empty or dot segments (a trailing slash is fine).
-fn is_plain_clean_path(hold data &Bytes, off, len UInt) Bool {
-	if len == 0 or off + len > data.length() or data[off] != b'/' {
-		return false
-	}
+fn plain_byte_ok(hold data &Bytes, b Int, seg, i UInt, stop_query Bool) Bool {
+	if stop_query and is_unscannable_byte(b) { return false }
+	return path_byte_ok(data, b, seg, i)
+}
 
-	end UInt := off + len
+fn plain_end(hold data &Bytes, seg, pos UInt) UInt? {
+	return if is_dot_segment(data, seg, pos) { null } else { pos }
+}
+
+// Scans a plain path starting with `/` (no percent escapes, no empty/dot segments).
+// When `stop_query` is true, also rejects unscannable bytes and stops at `?`.
+fn scan_plain_path(hold data &Bytes, off, end UInt, stop_query Bool) UInt? {
+	if off >= end or end > data.length() or data[off] != b'/' { return null }
+
 	var seg UInt = off + 1
-	var i = seg
 
-	while i < end {
+	for i in seg..end {
 		b := u8(data, i)
-		if not path_byte_ok(data, b, seg, i) { return false }
+		if not plain_byte_ok(data, b, seg, i, stop_query) { return null }
+		if stop_query and b == 63 { return plain_end(data, seg, i) }
 
 		if b == 47 { seg = i + 1 }
-		i += 1
 	}
 
-	return not is_dot_segment(data, seg, end)
+	return plain_end(data, seg, end)
 }
 
 fn bad_target(reason String) Error {
@@ -399,7 +404,7 @@ fn percent_decode_path(hold data &Bytes, off, len UInt, var out &BytesBuilder) U
 fn decode_target_path(hold data &Bytes, off, len UInt) HttpTarget! {
 	if len == 1 and u8(data, off) == 42 { return ok(HttpTarget(path: "*")) }
 
-	if is_plain_clean_path(data, off, len) {
+	if scan_plain_path(data, off, off + len, false) != null {
 		ptext := data.view(off, off + len).decode_utf8()
 		if ptext == null { return error(bad_target("invalid UTF-8 URL")) }
 
@@ -473,22 +478,6 @@ fn is_unscannable_byte(b Int) Bool {
 	return b <= 32 or b >= 127 or b == 35
 }
 
-// Checks the path part of an origin-form target, which ends at `?` or `end`. Returns
-// where it ends, or null when the path is not plain printable ASCII.
-fn scan_path_part(hold data &Bytes, off, end UInt) UInt? {
-	var seg UInt = off + 1
-
-	for i in seg..end {
-		b := u8(data, i)
-		if is_unscannable_byte(b) or not path_byte_ok(data, b, seg, i) { return null }
-		if b == 63 { return if is_dot_segment(data, seg, i) { null } else { i } }
-
-		if b == 47 { seg = i + 1 }
-	}
-
-	return if is_dot_segment(data, seg, end) { null } else { end }
-}
-
 fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 	for i in from..end {
 		if is_unscannable_byte(u8(data, i)) { return false }
@@ -496,15 +485,11 @@ fn is_scannable_query(hold data &Bytes, from, end UInt) Bool {
 	return true
 }
 
-// Scans an origin-form target: clean when it is printable ASCII with a plain path (see
-// `is_plain_clean_path`) and no fragment.
+// Scans an origin-form target: clean when it is printable ASCII with a plain path and
+// no fragment.
 export fn http_target_scan_fast(hold data &Bytes, off, len UInt) HttpTargetScan {
-	if len == 0 or off + len > data.length() or data[off] != b'/' {
-		return HttpTargetScan(clean: false)
-	}
-
 	end UInt := off + len
-	q := scan_path_part(data, off, end)
+	q := scan_plain_path(data, off, end, true)
 	if q == null { return HttpTargetScan(clean: false) }
 	if q == end { return HttpTargetScan(clean: true, path_off: off, path_len: len) }
 	if not is_scannable_query(data, q + 1, end) {

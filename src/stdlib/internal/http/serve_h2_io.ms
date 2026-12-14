@@ -76,7 +76,7 @@ fn find_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Ptr[srv.H2Stream]? {
 	return null
 }
 
-export fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
+fn remove_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
 	var c = cptr.read()
 	var prev Ptr[srv.H2Stream]? = null
 	var cur = c.streams
@@ -119,6 +119,11 @@ export fn free_h2_stream(sp Ptr[srv.H2Stream]) Void {
 	ms_free(sp)
 }
 
+export fn close_h2_stream(cptr Ptr[srv.H2Conn], sp Ptr[srv.H2Stream]) Void {
+	remove_h2_stream(cptr, sp)
+	free_h2_stream(sp)
+}
+
 export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	if stream_id != 0 {
 		found := find_h2_stream(cptr, stream_id)
@@ -138,23 +143,16 @@ export fn wake_h2_window(cptr Ptr[srv.H2Conn], stream_id Int) Void {
 	}
 }
 
-export fn end_h2_input(cptr Ptr[srv.H2Conn], stream_id Int) Void {
+export fn signal_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int, is_reset Bool) Void {
 	found := find_h2_stream(cptr, stream_id)
 	if found == null { return }
 
 	var s = found.read()
-	s.end_in = 1
-	srv.serve_token_post(s.token)
-}
 
-export fn reset_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int) Void {
-	found := find_h2_stream(cptr, stream_id)
-	if found == null { return }
+	if is_reset { s.reset = 1 } else { s.end_in = 1 }
 
-	var s = found.read()
-	s.reset = 1
 	srv.serve_token_post(s.token)
-	if s.task != 0 { net_abi.ms_task_cancel(s.task) }
+	if is_reset and s.task != 0 { net_abi.ms_task_cancel(s.task) }
 }
 
 export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {

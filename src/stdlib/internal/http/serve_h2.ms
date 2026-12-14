@@ -18,9 +18,9 @@ import (
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
-	H2_CANCEL, H2_INTERNAL_ERROR, H2_NO_ERROR, end_h2_input, flush_h2_first,
-	free_h2_stream, h2_flush_writer, h2_writer_loop, remove_h2_stream, reset_h2_stream,
-	send_h2_error, wake_h2_window from "@std/internal/http/serve_h2_io.ms",
+	H2_CANCEL, H2_INTERNAL_ERROR, H2_NO_ERROR, close_h2_stream, flush_h2_first,
+	free_h2_stream, h2_flush_writer, h2_writer_loop, send_h2_error, signal_h2_stream,
+	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2Stream, ServeConn, ServeEx,
 	admission_problem, alloc_ex_slot, error_plan, free_ex_slot, new_serve_ex, put_ex,
@@ -150,13 +150,6 @@ fn has_uppercase(hold nb &Bytes) Bool {
 	return false
 }
 
-fn is_connection_header(hold nb &Bytes) Bool {
-	for name in CONNECTION_HEADERS {
-		if header_eq_ci_range(nb, 0, nb.length(), name.view_bytes()) { return true }
-	}
-	return false
-}
-
 fn regular_field_problem(hold nb, vb &Bytes) String {
 	nlen := nb.length()
 	if (
@@ -165,7 +158,11 @@ fn regular_field_problem(hold nb, vb &Bytes) String {
 	) {
 		return "invalid HTTP/2 header"
 	}
-	if is_connection_header(nb) { return "forbidden connection header in HTTP/2" }
+	if CONNECTION_HEADERS.any(
+		name => header_eq_ci_range(nb, 0, nlen, name.view_bytes())
+	) {
+		return "forbidden connection header in HTTP/2"
+	}
 
 	is_te := header_eq_ci_range(nb, 0, nlen, "te".view_bytes())
 	if is_te and not header_eq_ci_range(vb, 0, vb.length(), "trailers".view_bytes()) {
@@ -288,8 +285,7 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 
 	if req.status != 0 {
 		send_h2_error(cptr, sid, req.status, req.reason)
-		remove_h2_stream(cptr, sp)
-		free_h2_stream(sp)
+		close_h2_stream(cptr, sp)
 		return
 	}
 
@@ -297,8 +293,7 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 
 	if not problem.is_empty() {
 		send_h2_error(cptr, sid, 503, problem)
-		remove_h2_stream(cptr, sp)
-		free_h2_stream(sp)
+		close_h2_stream(cptr, sp)
 		return
 	}
 
@@ -323,8 +318,7 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	if sp.read().reset == 0 and ng != null {
 		finish_h2_stream(ex, cptr, ng, sid, failure)
 	}
-	remove_h2_stream(cptr, sp)
-	free_h2_stream(sp)
+	close_h2_stream(cptr, sp)
 }
 
 fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
@@ -350,8 +344,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	tid := ms_serve_rt_spawn(c_fn(h2_stream_entry), sp, 1)
 
 	if tid == 0 {
-		remove_h2_stream(cptr, sp)
-		free_h2_stream(sp)
+		close_h2_stream(cptr, sp)
 		ms_h2_submit_rst(ng, ev_sid, H2_INTERNAL_ERROR)
 		return
 	}
@@ -380,8 +373,8 @@ fn handle_h2_event(cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event) Void {
 			}
 		}
 		2 => wake_h2_window(cptr, sid)
-		3 => end_h2_input(cptr, sid)
-		4 => reset_h2_stream(cptr, sid)
+		3 => signal_h2_stream(cptr, sid, false)
+		4 => signal_h2_stream(cptr, sid, true)
 		5 => send_goaway(cptr, ng)
 		6 => wake_h2_window(cptr, sid)
 		_ => return

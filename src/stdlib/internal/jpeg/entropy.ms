@@ -198,20 +198,14 @@ fn var JpegBits.predict_dc(data &Bytes, var comp &JpegComponent, dc &JpegHuffman
 	comp.pred += jpeg_extend(self.take_bits(data, t), t)
 }
 
-// Reads a `size`-bit coefficient into zigzag position `zi` of the block at `base`,
-// scaled by the scan's `al`; a position past 63 fails.
-fn var JpegBits.coefficient(
-	data &Bytes, var comp &JpegComponent, base, zi, size UInt
-) Void {
+// Sets the coefficient at zigzag position `zi` of the block at `base`; past 63 fails.
+fn var JpegBits.place(var comp &JpegComponent, base, zi UInt, value Int) Void {
 	if zi > 63 {
 		self.failed = true
 		return
 	}
 
-	comp.coef[base + jpeg_zigzag[zi]] = (
-		jpeg_extend(self.take_bits(data, size), size)
-		* (pow2(self.scan.al).to_int_wrapping())
-	)
+	comp.coef[base + jpeg_zigzag[zi]] = value
 }
 
 // The block count of an end-of-band run of class `r`.
@@ -236,7 +230,11 @@ fn var JpegBits.ac_band(
 		size := rs % 16
 
 		if size != 0 {
-			self.coefficient(data, comp, base, zi + r, size)
+			val := (
+				jpeg_extend(self.take_bits(data, size), size)
+				* pow2(self.scan.al).to_int_wrapping()
+			)
+			self.place(comp, base, zi + r, val)
 			if self.failed { return }
 
 			zi += r + 1
@@ -320,16 +318,6 @@ fn var JpegBits.skip_zeros(
 	}
 
 	return z
-}
-
-// Sets the newly nonzero coefficient at zigzag position `zi`; past 63 fails.
-fn var JpegBits.place(var comp &JpegComponent, base, zi UInt, value Int) Void {
-	if zi > 63 {
-		self.failed = true
-		return
-	}
-
-	comp.coef[base + jpeg_zigzag[zi]] = value
 }
 
 // The sign of a newly nonzero coefficient: `+1` or `-1` at the scan's bit position.
