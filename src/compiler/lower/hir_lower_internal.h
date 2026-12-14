@@ -122,6 +122,8 @@ MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy 
 void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec);
 bool hl_c_callback_supported(Lower *cx, const MsFacts *facts, const HirTerm *t);
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
+bool hl_cfn_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t);
+bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
 MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty);
 void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n);
@@ -176,5 +178,7 @@ bool hl_array_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *
                              MirTy recv_mty, const HirTerm *t);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty);
+MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
+                           const HirTerm *t, uint32_t i);
 
 #endif

@@ -278,7 +278,7 @@ static bool hl_plain_extern_ty(const MirModule *m, MirTy ty, bool allow_void) {
 bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                                MirTy recv_mty, const HirTerm *t, const MsCall *call, MsSymbolId sym) {
   const MsSymbol *s = &cx->program->symbols.ptr[sym];
-  if (s->native != MS_NATIVE_EXTERN || s->decl == NULL || s->decl->kind != MS_D_FN || s->decl->u.fn.variadic) {
+  if (s->native != MS_NATIVE_EXTERN || s->decl == NULL || s->decl->kind != MS_D_FN) {
     return false;
   }
   const MsSpan nm = ms_names_span(cx->program->names, s->name);
@@ -598,4 +598,41 @@ MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, Mir
   return res;
 }
 
+bool hl_cfn_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t) {
+  if (t->value.place == HIR_NO_PLACE) return false;
+  MsTyTable *types = &cx->program->types;
+  const MsTy cty = ms_ty_subst(types, ms_facts_type(facts, t->value.ast), subst->vars, subst->args, subst->count);
+  if (!ms_ty_is(types, cty, MS_BUILTIN_CFn) || ms_ty_arg_count(types, cty) != 1) return false;
+  const MsTy sig = ms_ty_args(types, cty)[0];
+  return ms_ty_kind(types, sig) == MS_TY_FUNCTION && ms_ty_param_count(types, sig) == t->nargs;
+}
 
+bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
+  MsTyTable *types = &hl->cx->program->types;
+  const MsTy cty =
+      ms_ty_subst(types, ms_facts_type(hl->facts, t->value.ast), hl->subst->vars, hl->subst->args, hl->subst->count);
+  const MsTy sig = ms_ty_args(types, cty)[0];
+  const uint32_t n = t->nargs;
+  MirParam *params = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, (size_t)n + 1);
+  MirValue *args = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirValue, (size_t)n + 1);
+  params[0] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
+  args[0] = hl_apply_conv(hl, t->value.ast, hl_load_operand(hl, t->value, false, NULL), false);
+  for (uint32_t i = 0; i < n; i++) {
+    const MirTy pty = lower_type(hl->cx, hl->subst, ms_ty_params(types, sig)[i].ty);
+    params[i + 1] = (MirParam){pty, (uint8_t)MM_BORROW};
+    args[i + 1] = hl_apply_conv(hl, t->args[i].ast, hl_load_operand(hl, t->args[i], false, NULL), false);
+  }
+  const MsTy res_ms = ms_ty_result(types, sig);
+  const MirTy ret_ty = res_ms == MS_TY_NONE ? MIR_VOID : lower_type(hl->cx, hl->subst, res_ms);
+  const MirExtern def = {.name = mir_name(hl->cx->module, ms_span_of_text("cfn.call")),
+                         .params = params,
+                         .nparams = n + 1,
+                         .ret = ret_ty,
+                         .c_abi = true,
+                         .indirect = true};
+  const MirValue res = mir_b_call_rt(hl->b, mir_extern_intern(hl->cx->module, &def), args, n + 1);
+  if (t->dst != HIR_NO_PLACE && dst_ty != MIR_VOID) {
+    hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, true) : res);
+  }
+  return true;
+}

@@ -3,38 +3,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-static MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
-                                  const HirTerm *t, uint32_t i) {
-  if (call->constructor && call->callee.kind != MS_REF_CASE) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    if (mir_ty_is_list(cx->module, dst_ty, NULL) || mir_ty_is_map_or_set(cx->module, dst_ty)) {
-      return mir_ty_opt(cx->module, MIR_UINT64);
-    }
-    if (d != NULL && d->kind == MK_TYPE && i < cx->module->type_defs.ptr[d->id].nfields) {
-      return cx->module->type_defs.ptr[d->id].fields[i].ty;
-    }
-    return MIR_NONE;
-  }
-  if (call->callee.kind == MS_REF_CASE) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    if (d != NULL && d->kind == MK_ALT && !d->is_opt && call->callee.index < cx->module->alts.ptr[d->id].ncases &&
-        i < cx->module->alts.ptr[d->id].cases[call->callee.index].nfields) {
-      return cx->module->alts.ptr[d->id].cases[call->callee.index].fields[i].ty;
-    }
-    return MIR_NONE;
-  }
-  if (call->callee_ty != MS_TY_NONE) {
-    const uint32_t pi = (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) && i > 0 ? i - 1 : i;
-    if (pi < ms_ty_param_count(&cx->program->types, call->callee_ty)) {
-      const MsTy pty = ms_ty_unref(&cx->program->types, ms_ty_params(&cx->program->types, call->callee_ty)[pi].ty);
-      return lower_type(cx, subst, pty);
-    }
-  }
-  return MIR_NONE;
-}
-
 static uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
                                    uint32_t index) {
   if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
@@ -65,6 +33,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       return d != NULL && d->kind == MK_TYPE && !cx->module->type_defs.ptr[d->id].c_union &&
              cx->module->type_defs.ptr[d->id].nfields == t->nargs;
     }
+    if (hl_cfn_call_supported(cx, facts, subst, t)) return true;
     return hl_array_call_supported(cx, facts, subst, hfn, recv_mty, t);
   }
   if (!hl_conv_supported(cx, facts, subst, t->ast)) return false;
@@ -220,6 +189,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
     return false;
   }
   if (t->value.place != HIR_NO_PLACE) {
+    if (hl_cfn_call_supported(cx, facts, subst, t)) return true;
     MirTy cty = hl_post_conv_mty(cx, facts, subst, hfn, t->value, recv_mty);
     const MirTyData *cd = cty != MIR_NONE ? mir_ty_data(cx->module, cty) : NULL;
     if (cd != NULL && cd->kind == MK_REF) { cty = cd->elem; cd = mir_ty_data(cx->module, cty); }
@@ -387,8 +357,18 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const bool views = ms_own_declared_view_result(hl->cx->program, &call->callee);
     const MirRole role = views ? MR_VIEW_RESULT : fn_native_role(nm);
     const bool c_abi = !ms_span_starts_with_text(nm, "msrt_") && !ms_span_starts_with_text(nm, "msstd_");
+    const bool is_var = s->decl->u.fn.variadic;
+    const uint32_t nfixed = is_var ? (uint32_t)ms_ty_param_count(&hl->cx->program->types, s->ty) : cnt;
     MirParam *mp = cnt == 0 ? NULL : MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, cnt);
-    for (uint32_t i = 0; i < cnt; i++) mp[i] = (MirParam){tys[i], modes[i]};
+    for (uint32_t i = 0; i < cnt; i++) {
+      MirTy pty = tys[i];
+      if (is_var && i >= nfixed) {
+        if (pty == MIR_INT8 || pty == MIR_INT16 || pty == MIR_UINT8 || pty == MIR_UINT16) pty = MIR_INT32;
+        else if (pty == MIR_FLOAT32) pty = MIR_FLOAT;
+        if (pty != tys[i]) vals[i] = mir_b_emit1(hl->b, MOP_Conv, vals[i], mir_imm_none(), pty);
+      }
+      mp[i] = (MirParam){pty, modes[i]};
+    }
     const uint32_t ext = mir_extern_intern(
         hl->cx->module, &(const MirExtern){.name = mir_name(hl->cx->module, nm),
                                            .params = mp,
@@ -396,6 +376,8 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
                                            .ret = ret_ty,
                                            .fresh = !views && mir_needs_drop(hl->cx->module, ret_ty),
                                            .views = views,
+                                           .variadic = is_var,
+                                           .nfixed = nfixed,
                                            .role = (uint8_t)role,
                                            .c_abi = c_abi});
     res = mir_b_call_rt(hl->b, ext, vals, cnt);
@@ -430,6 +412,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     dst_ty = MIR_PTR;
   }
   if (call == NULL) {
+    if (hl_cfn_call_supported(hl->cx, hl->facts, hl->subst, t)) return hl_emit_cfn_call(hl, t, dst_ty);
     if (t->expr->kind == MS_E_CALL && t->expr->u.call.callee != NULL &&
         t->expr->u.call.callee->kind == MS_E_MEMBER) {
       return hl_emit_array_call(hl, t, dst_ty);
@@ -521,6 +504,15 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       rty = rd->elem;
       recv = mir_b_load(hl->b, recv, rty);
       rd = mir_ty_data(hl->cx->module, rty);
+    } else if (rty == MIR_PTR) {
+      MirTy expected = hl_post_conv_mty(hl->cx, hl->facts, hl->subst, hl->hfn, t->args[0], hl->receiver_mty);
+      const MirTyData *ed = expected != MIR_NONE ? mir_ty_data(hl->cx->module, expected) : NULL;
+      if (ed != NULL && ed->kind == MK_REF) expected = ed->elem;
+      if (expected != MIR_NONE && expected != MIR_PTR) {
+        rty = expected;
+        recv = mir_b_load(hl->b, recv, rty);
+        rd = mir_ty_data(hl->cx->module, rty);
+      }
     }
     MsName op_name = (t->expr->kind == MS_E_CALL && t->expr->u.call.callee != NULL &&
                       t->expr->u.call.callee->kind == MS_E_MEMBER)
@@ -699,6 +691,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     }
   }
   if (t->value.place != HIR_NO_PLACE) {
+    if (hl_cfn_call_supported(hl->cx, hl->facts, hl->subst, t)) {
+      if (args != stack_args) ms_free(args);
+      return hl_emit_cfn_call(hl, t, dst_ty);
+    }
     MirTy cty = hl_post_conv_mty(hl->cx, hl->facts, hl->subst, hl->hfn, t->value, hl->receiver_mty);
     const MirTyData *cd = cty != MIR_NONE ? mir_ty_data(hl->cx->module, cty) : NULL;
     if (cd != NULL && cd->kind == MK_REF) { cty = cd->elem; cd = mir_ty_data(hl->cx->module, cty); }

@@ -849,3 +849,38 @@ uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uin
   return id;
 }
 
+uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
+  const uint32_t nb = (uint32_t)fn->blocks.len;
+  uint8_t *seen = ms_alloc_zeroed(nb);
+  HirBlock *stack_bb = ms_alloc(nb * sizeof *stack_bb);
+  uint32_t *stack_it = ms_alloc_zeroed(nb * sizeof *stack_it);
+  uint32_t sp = 0, out_len = 0;
+  seen[0] = 1;
+  stack_bb[sp++] = 0;
+  while (sp > 0) {
+    const HirBlock bb = stack_bb[sp - 1];
+    const HirTerm *term = &fn->blocks.ptr[bb].term;
+    const uint32_t ns = hir_term_succ_count(term);
+    if (stack_it[sp - 1] < ns) {
+      const HirBlock next = hir_term_succ_at(term, stack_it[sp - 1]++);
+      if (next < nb && !seen[next]) {
+        seen[next] = 1;
+        stack_bb[sp] = next;
+        stack_it[sp] = 0;
+        sp++;
+      }
+    } else {
+      rpo[out_len++] = bb;
+      sp--;
+    }
+  }
+  for (uint32_t i = 0; i < out_len / 2; i++) {
+    const HirBlock tmp = rpo[i];
+    rpo[i] = rpo[out_len - 1 - i];
+    rpo[out_len - 1 - i] = tmp;
+  }
+  ms_free(stack_it);
+  ms_free(stack_bb);
+  ms_free(seen);
+  return out_len;
+}

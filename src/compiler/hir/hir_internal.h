@@ -43,5 +43,6 @@ uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
                             uint8_t test_kind, MsPos pos);
 bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
+uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 
 #endif

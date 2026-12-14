@@ -2,15 +2,9 @@
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
 
-typedef struct HirLoop {
-  HirBlock break_bb, continue_bb;
-  uint32_t scope_depth;
-} HirLoop;
+typedef struct HirLoop { HirBlock break_bb, continue_bb; uint32_t scope_depth; } HirLoop;
 MS_LIST_DEFINE(HirLoopList, hir_loop_list, HirLoop)
-
-typedef struct HirScope {
-  uint32_t first_local;
-} HirScope;
+typedef struct HirScope { uint32_t first_local; } HirScope;
 MS_LIST_DEFINE(HirScopeList, hir_scope_list, HirScope)
 MS_LIST_DEFINE(HirLocalIdList, hir_local_id_list, HirLocal)
 
@@ -202,9 +196,15 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
   if (expr->kind == MS_E_MEMBER) {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_FIELD) {
-      const HirPlaceId base = hb_place_of_expr(b, expr->u.member.left);
-      if (base != HIR_NO_PLACE && hir_is_c_read_call(b->prog, b->facts, expr->u.member.left) &&
-          b->fn->places.ptr[base].proj_len == 0) {
+      HirPlaceId base = hb_place_of_expr(b, expr->u.member.left);
+      const MsConversion *sb = ms_facts_conversion_of(b->facts, expr->u.member.left->id, MS_CONV_SHARED_BORROW);
+      if (base != HIR_NO_PLACE && sb != NULL) {
+        HirOperand bop = hb_op(base, expr->u.member.left->id);
+        bop.mode = HIR_BORROW;
+        base = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = sb->to, .a = bop, .flag = true}, sb->to, expr->pos, 0);
+        b->fn->locals.ptr[b->fn->places.ptr[base].root].flags |= HIR_LF_ALIAS;
+      } else if (base != HIR_NO_PLACE && hir_is_c_read_call(b->prog, b->facts, expr->u.member.left) &&
+                 b->fn->places.ptr[base].proj_len == 0) {
         b->fn->locals.ptr[b->fn->places.ptr[base].root].flags |= HIR_LF_ALIAS | HIR_LF_BY_REF;
       }
       if (base != HIR_NO_PLACE) return hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = ref->index}, ty);
@@ -987,8 +987,7 @@ static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint3
   hir_local_id_list_free(&b.scope_locals);
   hir_scope_list_free(&b.scopes);
   hir_loop_list_free(&b.loops);
-  hir->funcs.ptr[id] = fn;
-  return id;
+  return hir->funcs.ptr[id] = fn, id;
 }
 
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
