@@ -122,6 +122,16 @@ static bool hl_is_owned_res_list_iter(Lower *cx, const MsFacts *facts, const Low
                                  ms_ty_subst(&cx->program->types, elem_ms, subst->vars, subst->args, subst->count));
 }
 
+static bool hl_ty_is_map_or_set(const MirModule *m, MirTy type, MirTy *key_out, MirTy *val_out) {
+  const MirTyData *d = mir_ty_data(m, type);
+  if (d == NULL || d->kind != MK_TYPE) return false;
+  const MirTypeDef *td = &m->type_defs.ptr[d->id];
+  if (td->map_key1 == 0) return false;
+  if (key_out != NULL) *key_out = td->map_key1 - 1;
+  if (val_out != NULL) *val_out = td->map_val1 != 0 ? td->map_val1 - 1 : MIR_VOID;
+  return true;
+}
+
 bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr, MsTy elem_ms,
                      uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out) {
   if (iter_expr == NULL) return false;
@@ -144,10 +154,14 @@ bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, c
   const MirTyData *td = mir_ty_data(cx->module, t_mty);
   if (td == NULL) return false;
   MirTy mk = MIR_NONE, mv = MIR_NONE;
-  if (mir_ty_is_map(cx->module, t_mty, &mk, &mv) && mk != MIR_VOID && mv != MIR_VOID && elem_ms != MS_TY_NONE) {
+  if (hl_ty_is_map_or_set(cx->module, t_mty, &mk, &mv) && mk != MIR_VOID && elem_ms != MS_TY_NONE) {
     const MirTy ety = lower_type(cx, subst, elem_ms);
-    const MirTyData *ed = ety != MIR_NONE ? mir_ty_data(cx->module, ety) : NULL;
-    if (ed == NULL || ed->kind != MK_TYPE || cx->module->type_defs.ptr[ed->id].nfields != 2) return false;
+    if (mv == MIR_VOID) {
+      if (ety != mk) return false;
+    } else {
+      const MirTyData *ed = ety != MIR_NONE ? mir_ty_data(cx->module, ety) : NULL;
+      if (ed == NULL || ed->kind != MK_TYPE || cx->module->type_defs.ptr[ed->id].nfields != 2) return false;
+    }
     if (iter_fn_out != NULL) *iter_fn_out = MIR_NONE;
     if (next_fn_out != NULL) *next_fn_out = MIR_NONE;
     if (cur_mty_out != NULL) *cur_mty_out = hl_map_iter_ty(cx);
@@ -241,7 +255,7 @@ MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
     return mir_b_emit(hl->b, MOP_TypeNew, f, 2, mir_imm_type(mir_ty_data(hl->cx->module, cur_mty)->id), cur_mty);
   }
   MirTy mk = MIR_NONE, mv = MIR_NONE;
-  if (mir_ty_is_map(hl->cx->module, t_mty, &mk, &mv)) {
+  if (hl_ty_is_map_or_set(hl->cx->module, t_mty, &mk, &mv)) {
     const MirValue map =
         hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false), t_mty, false);
     const uint32_t mid = mir_ty_data(hl->cx->module, t_mty)->id;
@@ -324,7 +338,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     return lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, next_mty));
   }
   MirTy mk = MIR_NONE, mv = MIR_NONE;
-  if (mir_ty_is_map(hl->cx->module, t_mty, &mk, &mv)) {
+  if (hl_ty_is_map_or_set(hl->cx->module, t_mty, &mk, &mv)) {
     const uint32_t cid = mir_ty_data(hl->cx->module, cur_mty)->id;
     const MirValue cur = mir_b_load(hl->b, hl->slots[cur_loc], cur_mty);
     const MirValue slots = mir_b_type_get(hl->b, cur, cid, 0, MIR_PTR);
@@ -344,8 +358,12 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
         mir_b_emit2(hl->b, MOP_PtrAdd, slots, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)),
                     mir_imm_none(), MIR_PTR);
     MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), mk);
-    MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), mv);
     if (mir_needs_drop(hl->cx->module, mk)) kv = mir_b_clone(hl->b, kv, mk);
+    if (mv == MIR_VOID) {
+      lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, kv, next_mty));
+      return lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, next_mty));
+    }
+    MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), mv);
     if (mir_needs_drop(hl->cx->module, mv)) vv = mir_b_clone(hl->b, vv, mv);
     const MirTy ety = mir_ty_data(hl->cx->module, next_mty)->elem;
     const MirValue ef[2] = {kv, vv};

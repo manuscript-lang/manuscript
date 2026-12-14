@@ -369,7 +369,9 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
             : (scrut != HIR_NO_PLACE && opt_some
                    ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = 1}, MS_TY_NONE)
                    : scrut);
-    for (uint32_t k = 0; k < arm->bindings.len; k++) {
+    const bool bare_case = arm->bare && arm_ref != NULL && arm_ref->kind == MS_REF_CASE &&
+                           !ms_ty_is(&b->prog->types, arm_ref->owner, MS_BUILTIN_Nullable);
+    for (uint32_t k = 0; k < (bare_case ? 0u : arm->bindings.len); k++) {
       const MsArmBinding ab = arm->bindings.ptr[k];
       if (ab.name == 0 || ms_span_is_text(ms_names_span(b->prog->names, ab.name), "_")) continue;
       const MsTy bty = ms_facts_type(b->facts, ab.id);

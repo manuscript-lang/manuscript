@@ -249,7 +249,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       const MsExpr *def_e = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(cx, facts, t, call, i) : NULL;
       if (pty == MIR_NONE || !hl_literal_expr_supported(cx, call->args[i].node.module, def_e, pty)) return false;
     }
-    MirTy rty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
+    MirTy rty = hl_post_conv_mty(cx, facts, subst, hfn, t->args[0], recv_mty);
     const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
     if (rd == NULL) return false;
     const MirTy rbase = rd->kind == MK_REF ? rd->elem : rty;

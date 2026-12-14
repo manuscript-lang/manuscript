@@ -762,3 +762,116 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
   MirFunc fake_stub = {.nparams = d->nargs + 1u, .ret = d->elem};
   return hir_func_ineligible(cx, NULL, &fake_stub, subst, child, recv_mty) == NULL;
 }
+
+static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsConversion *c) {
+  if (c->kind == MS_CONV_UINT_INDEX) return true;
+  if (c->kind == MS_CONV_OPTIONAL_WRAP) {
+    const MsTy payload = ms_ty_arg_count(&cx->program->types, c->to) > 0 ? ms_ty_args(&cx->program->types, c->to)[0] : MS_TY_NONE;
+    const MirTy to = lower_type(cx, subst, c->to);
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy pty = payload != MS_TY_NONE ? lower_type(cx, subst, payload) : MIR_NONE;
+    if (to == MIR_NONE || from == MIR_NONE || pty == MIR_NONE) return false;
+    if (pty == from) return true;
+    const MirTyData *pd = mir_ty_data(cx->module, pty);
+    return pd != NULL && pd->kind == MK_IFACE && lower_vtable(cx, subst, c->from, payload) != MIR_NONE;
+  }
+  if (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF) {
+    return lower_type(cx, subst, c->to) != MIR_NONE;
+  }
+  if (c->kind == MS_CONV_SHARED_BORROW) {
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy to = lower_type(cx, subst, c->to);
+    const MirTyData *sd = from != MIR_NONE ? mir_ty_data(cx->module, from) : NULL;
+    return to != MIR_NONE && sd != NULL && sd->kind == MK_TYPE && cx->module->type_defs.ptr[sd->id].nfields >= 1;
+  }
+  if (c->kind == MS_CONV_INTERFACE_VIEW) {
+    const MirTy from = lower_type(cx, subst, c->from);
+    const MirTy to = lower_type(cx, subst, c->to);
+    return from != MIR_NONE && to != MIR_NONE && lower_vtable(cx, subst, c->from, c->to) != MIR_NONE;
+  }
+  if (c->kind == MS_CONV_REF) {
+    return lower_type(cx, subst, c->to) != MIR_NONE;
+  }
+  return false;
+}
+
+bool hl_conv_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MsNode node) {
+  if (node == 0) return true;
+  for (size_t i = 0; i < facts->conversions.len; i++) {
+    const MsConversion *c = &facts->conversions.ptr[i];
+    if (c->node == node && !hl_one_conv_supported(cx, subst, c)) return false;
+  }
+  return true;
+}
+
+MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned) {
+  if (node == 0) return val;
+  for (size_t i = 0; i < hl->facts->conversions.len; i++) {
+    const MsConversion *c = &hl->facts->conversions.ptr[i];
+    if (c->node != node) continue;
+    if (c->kind == MS_CONV_REF) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      const MirTyData *td = mir_ty_data(hl->cx->module, to);
+      if (td != NULL && td->kind == MK_REF) continue;
+      const MirTy vty = mir_b_ty(hl->b, val);
+      const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
+      const bool is_bytes = vd != NULL && vd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[vd->id].bytes;
+      if (vty == MIR_STR || is_bytes) {
+        const MirParam p = {vty, (uint8_t)MM_BORROW};
+        const char *rt = vty == MIR_STR ? "msrt_string_borrow" : "msrt_bytes_borrow";
+        val = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, &p, 1, vty, true), &val, 1);
+      } else if (mir_needs_drop(hl->cx->module, vty)) {
+        val = mir_b_clone(hl->b, val, vty);
+      }
+      continue;
+    }
+    if (c->kind != MS_CONV_DEREF) {
+      const MirTy from = lower_type(hl->cx, hl->subst, c->from);
+      if (from != MIR_NONE) val = hl_coerce_ref(hl, val, from, want_owned);
+    }
+    if (c->kind == MS_CONV_UINT_INDEX) {
+      val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_INT);
+    } else if (c->kind == MS_CONV_OPTIONAL_WRAP) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      const MirTy elem = mir_ty_data(hl->cx->module, to)->elem;
+      if (mir_b_ty(hl->b, val) != to && !(mir_b_ty(hl->b, val) == MIR_PTR && elem != MIR_PTR)) {
+        if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_IFACE) {
+          const MsTy payload = ms_ty_args(&hl->cx->program->types, c->to)[0];
+          const uint32_t vt = lower_vtable(hl->cx, hl->subst, c->from, payload);
+          const MirOp op = (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val))) ? MOP_IfaceBorrow : MOP_IfaceNew;
+          val = mir_b_emit1(hl->b, op, val, (MirImm){.tag = MI_VTABLE, .a = vt}, elem);
+        }
+        val = want_owned ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
+      }
+    } else if (c->kind == MS_CONV_NARROW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to && mir_b_ty(hl->b, val) != MIR_PTR) {
+        val = want_owned ? mir_b_opt_unbox(hl->b, val, to) : mir_b_opt_get(hl->b, val, to);
+      }
+    } else if (c->kind == MS_CONV_DEREF) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
+        val = mir_b_load(hl->b, val, to);
+        if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+      }
+    } else if (c->kind == MS_CONV_SHARED_BORROW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      const MirTyData *sd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val));
+      const MirTy cell_ty = hl->cx->module->type_defs.ptr[sd->id].fields[0].ty;
+      MirValue cell = mir_b_type_get(hl->b, val, sd->id, 0, cell_ty);
+      if (mir_ty_data(hl->cx->module, cell_ty)->is_opt) cell = mir_b_opt_get(hl->b, cell, MIR_PTR);
+      val = mir_b_load(hl->b, cell, to);
+      if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+    } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to) {
+        const uint32_t vt = lower_vtable(hl->cx, hl->subst, c->from, c->to);
+        const MirImm imm = {.tag = MI_VTABLE, .a = vt};
+        const MirOp op = (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val))) ? MOP_IfaceBorrow
+                                                                                               : MOP_IfaceNew;
+        val = mir_b_emit1(hl->b, op, val, imm, to);
+      }
+    }
+  }
+  return val;
+}

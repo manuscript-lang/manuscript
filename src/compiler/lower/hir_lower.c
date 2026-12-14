@@ -113,6 +113,13 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
         case HRV_UNARY: return "rv_un";
         case HRV_BINARY: return "rv_bin";
         case HRV_PROBE: return "rv_probe";
+        case HRV_ADDR_OF: return "rv_addr";
+        case HRV_TAG: return "rv_tag";
+        case HRV_LEN: return "rv_len";
+        case HRV_ITER_INIT: return "rv_iter_init";
+        case HRV_ITER_NEXT: return "rv_iter_next";
+        case HRV_CONST_VOID: return "rv_void";
+        case HRV_CONST_TEXT: return "rv_str";
         default: return "rv_other";
         }
       }
