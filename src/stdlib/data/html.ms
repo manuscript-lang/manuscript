@@ -91,21 +91,16 @@ export fn unescape(text &String) String {
 	return decode_references(text, false, true)
 }
 
-// A limit as a count: null is unlimited and a negative limit is an `EINVAL` error.
-fn budget(limit UInt?) UInt! {
-	if limit == null { return ok(9223372036854775807) }
-	return ok(limit)
-}
-
 // Parses HTML into a normalized tree and applies the limits in `options`. The result is
 // the `Document` node.
 export fn parse(text &String, options &HtmlOptions = HtmlOptions()) HtmlNode! {
-	max_bytes := budget(options.max_bytes)?
-	max_depth := budget(options.max_depth)?
-	max_nodes := budget(options.max_nodes)?
+	max_bytes := options.max_bytes or 9223372036854775807
 	if text.length() > max_bytes { return error(html_limit_error()) }
 
-	p := html_build_tree(text.to_bytes(), max_depth, max_nodes)?
+	p := html_build_tree(
+		text.to_bytes(), options.max_depth or 9223372036854775807,
+		options.max_nodes or 9223372036854775807
+	)?
 	return ok(node(p, 1))
 }
 

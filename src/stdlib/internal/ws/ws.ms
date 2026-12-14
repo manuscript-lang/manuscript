@@ -48,10 +48,7 @@ import (
 
 WS_CONTROL_WRITE_NS := 1000000000
 WS_CLOSE_WRITE_NS := 100000000
-
-fn ws_truncated_text() String {
-	return "connection closed before the exchange completed"
-}
+WS_TRUNCATED := "connection closed before the exchange completed"
 
 type WsExchangeGuard {
 	exchange_addr Int
@@ -210,10 +207,6 @@ fn ws_decoder_new(native &NativeWebSocket) WsDecoder {
 	return dec
 }
 
-fn ws_session_subprotocol(native &NativeWebSocket) String? {
-	return native.subprotocol.clone()
-}
-
 fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
@@ -273,10 +266,10 @@ fn finish_receive(native &NativeWebSocket, cause Error) Error {
 // The text of an I/O failure while receiving: truncation inside a message.
 fn io_failure(native &NativeWebSocket, cause &Error, body Bool) Error {
 	if cause.kind != "EIO" {
-		return finish_receive(native, Error(ws_truncated_text(), kind: "EIO"))
+		return finish_receive(native, Error(WS_TRUNCATED, kind: "EIO"))
 	}
 
-	msg := if body { ws_truncated_text() } else { cause.message.clone() }
+	msg := if body { WS_TRUNCATED } else { cause.message.clone() }
 	return finish_receive(native, Error(msg, kind: "EIO"))
 }
 
@@ -327,7 +320,7 @@ fn handle_decode_error(native &NativeWebSocket, derr &WsDecError) Error {
 }
 
 fn truncated() Error {
-	return Error(ws_truncated_text(), kind: "EIO")
+	return Error(WS_TRUNCATED, kind: "EIO")
 }
 
 // Reads more bytes into the decoder, or fails the session.
@@ -348,7 +341,7 @@ fn read_more(native &NativeWebSocket, var decoder &WsDecoder) Void! {
 
 	if chunk == null {
 		msg := if body {
-			ws_truncated_text()
+			WS_TRUNCATED
 		} else {
 			ws_close_error_text(WS_CLOSE_ABNORMAL, "unexpected EOF".view_bytes())
 		}
@@ -370,12 +363,8 @@ fn reject_invalid_text(native &NativeWebSocket) Error {
 // What a decoded event asks the receive loop to do: stop with `message` (null for a
 // clean close) or read on.
 type ReceiveStep {
-	done Bool
+	done Bool = false
 	message WebSocketMessage?
-}
-
-fn read_on() ReceiveStep {
-	return ReceiveStep(done: false, message: null)
 }
 
 fn on_close(native &NativeWebSocket, code Int, data &Bytes, in_body Bool) ReceiveStep! {
@@ -386,10 +375,10 @@ fn on_close(native &NativeWebSocket, code Int, data &Bytes, in_body Bool) Receiv
 
 	if sh != null and clean and not in_body {
 		ws_session_fail(sh, native.conn)
-		return ok(ReceiveStep(done: true, message: null))
+		return ok(ReceiveStep(done: true))
 	}
 
-	msg := if in_body { ws_truncated_text() } else { ws_close_error_text(code, data) }
+	msg := if in_body { WS_TRUNCATED } else { ws_close_error_text(code, data) }
 	return error(finish_receive(native, Error(msg, kind: "EIO")))
 }
 
@@ -408,9 +397,9 @@ fn handle_event(native &NativeWebSocket, ev &WsEvent, in_body Bool) ReceiveStep!
 		}
 		Ping(data) => {
 			answer_ping(native, in_body, data)?
-			return ok(read_on())
+			return ok(ReceiveStep())
 		}
-		Pong => return ok(read_on())
+		Pong => return ok(ReceiveStep())
 		Close(code, data) => return on_close(native, code, data, in_body)
 	}
 }
@@ -481,7 +470,7 @@ fn move WebSocketSink.close() Void! {
 
 // Wraps a native WebSocket into a `WebSocket`.
 export fn web_socket_from(native NativeWebSocket) WebSocket {
-	subprotocol := ws_session_subprotocol(native)
+	subprotocol := native.subprotocol.clone()
 	decoder := ws_decoder_new(native)
 	other := ws_session_share(native)
 	return WebSocket(
@@ -558,7 +547,7 @@ fn read_response_head(conn &NativeHandle, start UInt, budget Int?) ResponseHead!
 		if head != null { return ok(head) }
 
 		got := net_connection_read(conn, 8192, time_left(start, budget))?
-		if got == null { return error(Error(ws_truncated_text(), kind: "EIO")) }
+		if got == null { return error(Error(WS_TRUNCATED, kind: "EIO")) }
 
 		buf.append_bytes(got)
 	}

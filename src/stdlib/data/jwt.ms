@@ -158,10 +158,8 @@ fn check_header(header &JsonValue, check &JwtCheck) Void! {
 	}
 
 	encoded := header.get("b64")
-	if encoded != null {
-		if not (encoded.as_bool() or (false)) {
-			return error(rejected("unsupported payload encoding"))
-		}
+	if encoded != null and not (encoded.as_bool() or false) {
+		return error(rejected("unsupported payload encoding"))
 	}
 }
 
@@ -314,22 +312,23 @@ fn check_audience_shape(aud &JsonValue) Void! {
 fn check_audience(claims &JsonValue, audience &String?) Void! {
 	aud := claims.get("aud")
 	if aud != null { check_audience_shape(aud)? }
-	if audience != null {
-		if not includes_audience(claims.get("aud").clone() or JsonValue.Null, audience) {
-			return error(rejected("wrong audience"))
-		}
+	if (
+		audience != null
+		and not includes_audience(
+			claims.get("aud").clone() or JsonValue.Null, audience
+		)
+	) {
+		return error(rejected("wrong audience"))
 	}
 }
 
 // A present `exp` or `nbf` is a JSON number (RFC 7519 NumericDate); anything else is
 // malformed.
 fn numeric_date(hold claim &JsonValue, name &String) String! {
-	match claim {
-		NumberValue(text) => return ok(text.clone())
-		_ => void
+	return match claim {
+		NumberValue(text) => ok(text.clone())
+		_ => error(rejected(f"{name} must be a number"))
 	}
-
-	return error(rejected(f"{name} must be a number"))
 }
 
 // Both inputs come from validated JSON or an exact integer conversion. The
@@ -339,12 +338,8 @@ fn date_compare(text, boundary &String) Int {
 	target := boundary.view_bytes()
 	negative := bytes.get(0) == b'-'
 	target_negative := target.get(0) == b'-'
-	var target_first UInt = 0
-	if target_negative { target_first = 1 }
-
-	var mantissa UInt = 0
-	if negative { mantissa = 1 }
-
+	target_first UInt := if target_negative { 1 } else { 0 }
+	mantissa UInt := if negative { 1 } else { 0 }
 	end := mantissa_end(bytes, mantissa)
 	run := skip_zero_run(bytes, mantissa, end)
 	decided := compare_signs(
@@ -357,7 +352,7 @@ fn date_compare(text, boundary &String) Int {
 		+ exponent_of(bytes, end)
 	)
 	target_order := signed(target.length() - target_first)
-	var comparison = if order < target_order { -1 } else if order > target_order { 1 } else { 0 }
+	var comparison = order.compare(target_order)
 	if comparison == 0 {
 		comparison = compare_digits(bytes, run.first, end, target, target_first)
 	}
@@ -426,16 +421,9 @@ fn exponent_of(bytes &Bytes, end UInt) Int {
 	negative := sign and bytes.get(at) == b'-'
 	if sign { at += 1 }
 
-	while at < bytes.length() {
-		digit := bytes.get(at).to_uint64() - 48
-
-		if exponent > (cap - digit) / 10 {
-			exponent = cap
-		} else {
-			exponent = (exponent * 10 + digit)
-		}
-
-		at += 1
+	for pos in at..bytes.length() {
+		digit := bytes.get(pos).to_uint64() - 48
+		exponent = if exponent > (cap - digit) / 10 { cap } else { exponent * 10 + digit }
 	}
 
 	signed_exponent := exponent.to_int() or 0
@@ -510,7 +498,7 @@ fn der_to_raw(der &Bytes, width UInt) Bytes! {
 fn raw_to_der(raw &Bytes) Bytes {
 	half := raw.length() / 2
 	var body = BytesBuilder()
-	var pieces UInt = 2
+	pieces UInt := 2
 
 	for piece in 0..pieces {
 		end := (piece + 1) * half
@@ -518,8 +506,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 		while start + 1 < end and raw.get(start) == 0 { start += 1 }
 
 		pad := raw.get(start).to_int() >= 128
-		var size UInt = end - start
-		if pad { size += 1 }
+		size := if pad { end - start + 1 } else { end - start }
 		body.append(2)
 		body.append(size.to_uint8_wrapping())
 		if pad { body.append(0) }

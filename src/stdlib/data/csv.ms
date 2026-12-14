@@ -106,7 +106,7 @@ fn check_options(options &CsvOptions) Void! {
 // passed. It is stored plus one, so 0 means nothing is cached yet.
 type ByteScan {
 	byte UInt8
-	at UInt
+	at UInt = 0
 }
 
 fn var ByteScan.next(data &Bytes, from UInt) UInt {
@@ -124,12 +124,12 @@ fn var ByteScan.next(data &Bytes, from UInt) UInt {
 // or EOF.
 type CsvRows {
 	options CsvOptions
-	pending List[Bytes]
-	pending_size UInt
-	quoted Bool
+	pending List[Bytes] = []
+	pending_size UInt = 0
+	quoted Bool = false
 	// The longest complete record the last `boundary` call passed, without its line
 	// feed.
-	longest UInt
+	longest UInt = 0
 	max_record_bytes UInt?
 }
 
@@ -142,8 +142,8 @@ fn var CsvRows.boundary(data &Bytes) UInt {
 	var previous UInt = self.pending_size
 	self.longest = 0
 
-	var quotes = ByteScan(byte: b'"', at: 0)
-	var lines = ByteScan(byte: b'\n', at: 0)
+	var quotes = ByteScan(byte: b'"')
+	var lines = ByteScan(byte: b'\n')
 
 	while pos < total {
 		quote := quotes.next(data, pos)
@@ -177,10 +177,8 @@ fn var CsvRows.boundary(data &Bytes) UInt {
 
 fn CsvRows.check_size(size UInt) Void! {
 	limit := self.max_record_bytes
-	if limit != null {
-		if size > limit {
-			return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
-		}
+	if limit != null and size > limit {
+		return error(Error("CSV: limit exceeded", kind: "EOVERFLOW"))
 	}
 }
 
@@ -225,7 +223,7 @@ fn var CsvRows.step(value Bytes, var out &List[List[String]]) Void! {
 	if cut == 0 { return self.hold(value) }
 
 	text := self.take_records(value, cut)?
-	return write_rows(parse(text, self.options)?, out)
+	out.extend(parse(text, self.options)?)
 }
 
 fn var CsvRows.finish(var out &List[List[String]]) Void! {
@@ -239,16 +237,11 @@ fn var CsvRows.finish(var out &List[List[String]]) Void! {
 	decoded := data.decode_utf8()
 	if decoded == null { return error(invalid_text()) }
 
-	text := decoded
-	return write_rows(parse(text, self.options)?, out)
+	out.extend(parse(decoded, self.options)?)
 }
 
 fn invalid_text() Error {
 	return Error("CSV: invalid UTF-8", kind: "EBADMSG")
-}
-
-fn write_rows(rows &List[List[String]], var out &List[List[String]]) Void! {
-	out.extend(rows)
 }
 
 /*
@@ -271,10 +264,6 @@ export fn csv_rows(
 				line_ending: options.line_ending.clone()
 			),
 			max_record_bytes: max_record_bytes,
-			pending: [],
-			pending_size: 0,
-			quoted: false,
-			longest: 0,
 		),
 	)
 }

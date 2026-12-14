@@ -99,10 +99,8 @@ These hashes spread keys over buckets; they detect nothing adversarial and authe
 */
 export fn fnv1a32(data &Bytes) UInt32 {
 	var hash = 2166136261
-	for index in 0..data.length() {
-		hash = (
-			wrapping_multiply(hash ^ data.get(index).to_int(), 16777619) &4294967295
-		)
+	for byte in data.values() {
+		hash = wrapping_multiply(hash ^ byte.to_int(), 16777619) & 4294967295
 	}
 	return hash.to_uint32_wrapping()
 }
@@ -111,10 +109,8 @@ export fn fnv1a32(data &Bytes) UInt32 {
 // `fnv1_32("a".to_bytes())` returns 84696446 (0x050C5D7E).
 export fn fnv1_32(data &Bytes) UInt32 {
 	var hash = 2166136261
-	for index in 0..data.length() {
-		hash = (
-			(wrapping_multiply(hash, 16777619) & 4294967295) ^ data.get(index).to_int()
-		)
+	for byte in data.values() {
+		hash = (wrapping_multiply(hash, 16777619) & 4294967295) ^ byte.to_int()
 	}
 	return hash.to_uint32_wrapping()
 }
@@ -123,8 +119,8 @@ export fn fnv1_32(data &Bytes) UInt32 {
 // `fnv1a64("a".to_bytes())` returns 12638187200555641996 (0xAF63DC4C8601EC8C).
 export fn fnv1a64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
-	for index in 0..data.length() {
-		hash = wrapping_multiply(hash ^ data.get(index).to_int(), 1099511628211)
+	for byte in data.values() {
+		hash = wrapping_multiply(hash ^ byte.to_int(), 1099511628211)
 	}
 	return hash.to_uint64_wrapping()
 }
@@ -133,8 +129,8 @@ export fn fnv1a64(data &Bytes) UInt64 {
 // `fnv1_64("a".to_bytes())` returns 12638153115695167422 (0xAF63BD4C8601B7BE).
 export fn fnv1_64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
-	for index in 0..data.length() {
-		hash = wrapping_multiply(hash, 1099511628211) ^ data.get(index).to_int()
+	for byte in data.values() {
+		hash = wrapping_multiply(hash, 1099511628211) ^ byte.to_int()
 	}
 	return hash.to_uint64_wrapping()
 }
@@ -217,11 +213,9 @@ fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
 		index += 8
 	}
 
-	while index < length {
-		state = tables[(state ^ data.get(index).to_int()) & 255] ^ (state >>> 8)
-		index += 1
+	for i in index..length {
+		state = tables[(state ^ data.get(i).to_int()) & 255] ^ (state >>> 8)
 	}
-
 	return state
 }
 

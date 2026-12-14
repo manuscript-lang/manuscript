@@ -118,7 +118,11 @@ fn valid_name(name &String) Bool {
 	var position = 0
 
 	for code in name.scalar_values() {
-		if not name_scalar(code, position) { return false }
+		if not (
+			ascii_letter(code) or code == 95 or (ascii_digit(code) and position > 0)
+		) {
+			return false
+		}
 
 		position += 1
 	}
@@ -126,18 +130,15 @@ fn valid_name(name &String) Bool {
 	return true
 }
 
-fn name_scalar(code, position Int) Bool {
-	return ascii_letter(code) or code == 95 or (ascii_digit(code) and position > 0)
-}
-
 // The quote string a value opens with, or null for a bare value. The quote is one ASCII
 // byte; any other first scalar is not a quote.
 fn quote_for(lead Int) String? {
-	if lead == 39 { return "'" }
-	if lead == 34 { return "\"" }
-	if lead == 96 { return "`" }
-
-	return null
+	return match lead {
+		39 => "'"
+		34 => "\""
+		96 => "`"
+		_ => null
+	}
 }
 
 // A quoted value and the index of the line after its closing quote.

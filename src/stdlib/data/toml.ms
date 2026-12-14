@@ -132,19 +132,19 @@ export fn parse(text &String, options &TomlOptions = TomlOptions()) TomlValue! {
 }
 
 type Writer {
-	out String
-	started Bool
+	out String = ""
+	started Bool = false
 }
 
 fn format_key(key &String) String {
-	var bare = key != ""
-	for c in key.chars() {
-		if not "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(
-			c
-		) {
-			bare = false
-		}
-	}
+	bare := (
+		not key.is_empty()
+		and key.chars().all(
+			c => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(
+				c
+			)
+		)
+	)
 	if bare { return key.clone() }
 
 	return quote_text(key, escape_c1: false)
@@ -152,16 +152,12 @@ fn format_key(key &String) String {
 
 fn format_float(value Float) String {
 	if value.is_nan() { return "nan" }
-
-	if not value.is_finite() {
-		if value < 0.0 { return "-inf" }
-		return "inf"
-	}
+	if not value.is_finite() { return if value < 0.0 { "-inf" } else { "inf" } }
 
 	text := value.to_string()
-	if (text.contains(".") or text.contains("e") or text.contains("E")) { return text }
+	if text.contains(".") or text.contains("e") or text.contains("E") { return text }
 
-	return text.concat(".0")
+	return f"{text}.0"
 }
 
 fn inline_table(values &Map[String, TomlValue]) String {
@@ -172,9 +168,7 @@ fn inline_table(values &Map[String, TomlValue]) String {
 
 	for entry in values {
 		if not first { out += ", " }
-		out += format_key(entry.key)
-		out += " = "
-		out += inline_value(entry.value)
+		out += f"{format_key(entry.key)} = {inline_value(entry.value)}"
 		first = false
 	}
 
@@ -184,7 +178,7 @@ fn inline_table(values &Map[String, TomlValue]) String {
 
 fn inline_array(values &List[TomlValue]) String {
 	parts := values.map(item => inline_value(item))
-	return "[".concat(parts.join(", ")).concat("]")
+	return f"[{parts.join(", ")}]"
 }
 
 fn inline_value(value &TomlValue) String {
@@ -199,39 +193,23 @@ fn inline_value(value &TomlValue) String {
 	}
 }
 
-fn table_items(values &List[TomlValue]) List[Map[String, TomlValue]] {
-	var tables List[Map[String, TomlValue]] = []
-
-	for item in values {
-		match item {
-			TableValue(table) => tables.append(table.clone())
-			_ => return []
-		}
-	}
-
-	return tables
-}
-
 fn dotted(path &List[String]) String {
 	return path.map(key => format_key(key)).join(".")
 }
 
 fn emit_header(var writer &Writer, header &String) Void {
 	if writer.started { writer.out += "\n" }
-	writer.out += header
-	writer.out += "\n"
+	writer.out += f"{header}\n"
 	writer.started = true
 }
 
 fn all_tables(values &List[TomlValue]) Bool {
-	for item in values {
-		match item {
-			TableValue(_) => void
-			_ => return false
+	return values.all(
+		item => match item {
+			TableValue(_) => true
+			_ => false
 		}
-	}
-
-	return true
+	)
 }
 
 // Whether `value` is written as a `[table]` or `[[table array]]` section rather than
@@ -247,12 +225,9 @@ fn is_section(value &TomlValue) Bool {
 fn emit_one(
 	var writer &Writer, path &List[String], in_array Bool, table &Map[String, TomlValue]
 ) Void {
-	if in_array {
-		emit_header(writer, "[[".concat(dotted(path)).concat("]]"))
-	} else {
-		emit_header(writer, "[".concat(dotted(path)).concat("]"))
-	}
-
+	emit_header(
+		writer, if in_array { f"[[{dotted(path)}]]" } else { f"[{dotted(path)}]" }
+	)
 	emit_table(writer, path, table)
 }
 
@@ -260,10 +235,7 @@ fn emit_one(
 fn emit_entries(var writer &Writer, values &Map[String, TomlValue]) Void {
 	for entry in values {
 		if not is_section(entry.value) {
-			writer.out += format_key(entry.key)
-			writer.out += " = "
-			writer.out += inline_value(entry.value)
-			writer.out += "\n"
+			writer.out += f"{format_key(entry.key)} = {inline_value(entry.value)}\n"
 		}
 	}
 }
@@ -284,8 +256,13 @@ fn emit_array_sections(
 ) Void {
 	if elements.is_empty() or not all_tables(elements) { return }
 
-	for table in table_items(elements) {
-		emit_one(writer: writer, path: path, in_array: true, table: table)
+	for item in elements {
+		match item {
+			TableValue(table) => emit_one(
+				writer: writer, path: path, in_array: true, table: table
+			)
+			_ => void
+		}
 	}
 }
 
@@ -319,7 +296,7 @@ export fn stringify(value &TomlValue, max_bytes UInt?) String! {
 		return error(Error("invalid TOML input", kind: "EINVAL"))
 	}
 
-	var writer = Writer("", started: false)
+	var writer = Writer()
 
 	match value {
 		TableValue(values) => emit_table(writer, [], values)
