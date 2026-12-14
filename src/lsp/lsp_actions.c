@@ -1,12 +1,11 @@
 /* lsp/lsp_actions.c: code actions over one checked document. */
 #include "lsp/lsp_actions.h"
 
-#include <stdlib.h>
-
 #include "base/chars.h"
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/sort.h"
 #include "tooling/findings.h"
 #include "lsp/lsp_workspace.h"
 #include "compiler/syntax/parse.h"
@@ -198,36 +197,46 @@ static void unused_imports(Actions *actions, LspAnalysis *analysis) {
   ms_lint_finding_list_free(&lint);
 }
 
-/* ---- organize imports ---- */
+/* ---- organize imports & import insertion ---- */
 
 typedef struct Statement {
   MsSpan text, path;
 } Statement;
 
-static int compare_statement(const void *left, const void *right) {
-  const Statement *a = left, *b = right;
-  const MsSpan pairs[2][2] = {{a->path, b->path}, {a->text, b->text}};
-  for (size_t k = 0; k < 2; k++) {
-    const int order = ms_span_compare(pairs[k][0], pairs[k][1]);
-    if (order != 0) return order;
-  }
-  return 0;
+MS_LIST_DEFINE(SizeList, size_list, size_t)
+MS_LIST_DEFINE(StmtList, stmt_list, Statement)
+
+static int64_t compare_statement(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  (void)env;
+  const Statement *a = (const Statement *)(const void *)left, *b = (const Statement *)(const void *)right;
+  const int by_path = ms_span_compare(a->path, b->path);
+  return by_path != 0 ? by_path : ms_span_compare(a->text, b->text);
 }
 
-static int compare_span(const void *left, const void *right) {
-  return (int)ms_span_compare(*(const MsSpan *)left, *(const MsSpan *)right);
-}
-
-static int compare_offset(const void *left, const void *right) {
-  const size_t a = *(const size_t *)left, b = *(const size_t *)right;
+static int64_t compare_offset(uint8_t *env, const uint8_t *left, const uint8_t *right) {
+  (void)env;
+  const size_t a = *(const size_t *)(const void *)left, b = *(const size_t *)(const void *)right;
   return a == b ? 0 : (a < b ? -1 : 1);
 }
 
-/* The text after the last ` from ` of a statement, trimmed; empty when it has none. */
+static bool has_crlf(MsSpan source) {
+  for (size_t i = 1; i < source.len; i++) {
+    if (source.ptr[i] == '\n' && source.ptr[i - 1] == '\r') return true;
+  }
+  return false;
+}
+
+static void build_line_starts(MsSpan source, SizeList *starts) {
+  size_list_push(starts, 0);
+  for (size_t i = 0; i < source.len; i++) {
+    if (source.ptr[i] == '\n' && i + 1 < source.len) size_list_push(starts, i + 1);
+  }
+  if (source.len > 0) size_list_push(starts, source.len);
+}
+
 static MsSpan import_path(MsSpan statement) {
-  MsSpan path = {0};
+  MsSpan path = {0}, rest = statement;
   size_t at;
-  MsSpan rest = statement;
   while (ms_span_find(rest, ms_span_of_text(" from "), &at)) {
     rest = ms_span_of(rest.ptr + at + 6, rest.len - at - 6);
     path = rest;
@@ -236,84 +245,68 @@ static MsSpan import_path(MsSpan statement) {
 }
 
 /* For each import statement of the module, the last line it occupies, indexed by its first line; SIZE_MAX elsewhere. */
-static size_t *import_end_lines(MsSpan source, const MsModule *module, size_t line_count) {
-  size_t *ends = malloc((line_count + 1) * sizeof *ends);
-  for (size_t i = 0; i <= line_count; i++) ends[i] = (size_t)-1;
-  size_t n = (size_t)module->nimports + module->ndecls + 1;
-  size_t *boundaries = malloc(n * sizeof *boundaries);
-  size_t count = 0;
-  for (uint32_t i = 0; i < module->nimports; i++) boundaries[count++] = module->imports[i].pos.offset;
-  for (uint32_t i = 0; i < module->ndecls; i++) boundaries[count++] = module->decls[i]->pos.offset;
-  boundaries[count++] = source.len;
-  qsort(boundaries, count, sizeof *boundaries, compare_offset);
+static void import_end_lines(MsSpan source, const MsModule *module, size_t line_count, SizeList *ends) {
+  for (size_t i = 0; i <= line_count; i++) size_list_push(ends, (size_t)-1);
+  SizeList boundaries = {0};
+  for (uint32_t i = 0; i < module->nimports; i++) size_list_push(&boundaries, module->imports[i].pos.offset);
+  for (uint32_t i = 0; i < module->ndecls; i++) size_list_push(&boundaries, module->decls[i]->pos.offset);
+  size_list_push(&boundaries, source.len);
+  ms_sort((uint8_t *)boundaries.ptr, boundaries.len, sizeof(size_t), compare_offset, NULL);
   for (uint32_t i = 0; i < module->nimports; i++) {
     const size_t start = module->imports[i].pos.offset;
     const size_t line = module->imports[i].pos.line - 1;
-    if (line >= line_count || ends[line] != (size_t)-1) continue;
+    if (line >= line_count || ends->ptr[line] != (size_t)-1) continue;
     size_t end = source.len;
     bool found = false;
-    for (size_t b = 0; b < count && !found; b++) {
-      if (boundaries[b] > start) {
-        end = boundaries[b];
+    for (size_t b = 0; b < boundaries.len && !found; b++) {
+      if (boundaries.ptr[b] > start) {
+        end = boundaries.ptr[b];
         found = true;
       }
     }
     if (!found || start > source.len) continue;
-    const MsSpan part = ms_span_of(source.ptr + start, end - start);
     LspTokenList tokens = {0};
-    lsp_scan_tokens(part, &tokens);
+    lsp_scan_tokens(ms_span_of(source.ptr + start, end - start), &tokens);
     for (size_t t = 0; t < tokens.len; t++) {
       if (tokens.ptr[t].kind == LSP_TOKEN_STRING) {
-        ends[line] = lsp_position(source, start + tokens.ptr[t].end).line;
+        ends->ptr[line] = lsp_position(source, start + tokens.ptr[t].end).line;
         break;
       }
     }
     lsp_token_list_free(&tokens);
   }
-  free(boundaries);
-  return ends;
+  size_list_free(&boundaries);
 }
 
 static void organize_imports(Actions *actions, const MsModule *module) {
   const MsSpan source = actions->source;
-  size_t line_count = 0;
-  for (size_t i = 0; i < source.len; i++) line_count += source.ptr[i] == '\n';
-  if (source.len > 0 && source.ptr[source.len - 1] != '\n') line_count++;
-  size_t *starts = malloc((line_count + 1) * sizeof *starts);
-  size_t at_line = 0;
-  starts[0] = 0;
-  for (size_t i = 0; i < source.len && at_line < line_count; i++) {
-    if (source.ptr[i] == '\n') starts[++at_line] = i + 1;
-  }
-  starts[line_count] = source.len;
-  size_t *ends = import_end_lines(source, module, line_count);
+  SizeList starts = {0}, ends = {0};
+  build_line_starts(source, &starts);
+  const size_t line_count = starts.len > 0 ? starts.len - 1 : 0;
+  import_end_lines(source, module, line_count, &ends);
   MsStrBuild edits = ms_strbuild_new();
-  bool crlf = false;
-  for (size_t i = 1; i < source.len; i++) crlf |= source.ptr[i] == '\n' && source.ptr[i - 1] == '\r';
-  size_t at = 0;
-  while (at < line_count) {
-    if (ends[at] == (size_t)-1) {
+  const bool crlf = has_crlf(source);
+  for (size_t at = 0; at < line_count;) {
+    if (ends.ptr[at] == (size_t)-1) {
       at++;
       continue;
     }
     const size_t start = at;
-    Statement *block = NULL;
-    size_t count = 0;
-    while (at < line_count && ends[at] != (size_t)-1 && ends[at] < line_count) {
-      const size_t end = ends[at];
-      block = realloc(block, (count + 1) * sizeof *block);
-      block[count++] = (Statement){ms_span_of(source.ptr + starts[at], starts[end + 1] - starts[at]), {0}};
+    StmtList block = {0};
+    while (at < line_count && ends.ptr[at] != (size_t)-1 && ends.ptr[at] < line_count) {
+      const size_t end = ends.ptr[at];
+      const MsSpan text = ms_span_of(source.ptr + starts.ptr[at], starts.ptr[end + 1] - starts.ptr[at]);
+      stmt_list_push(&block, (Statement){text, import_path(text)});
       at = end + 1;
     }
-    const size_t from = starts[start], to = starts[at];
+    const size_t from = starts.ptr[start], to = starts.ptr[at];
     const MsSpan before = ms_span_of(source.ptr + from, to - from);
     const bool missing = before.len > 0 && before.ptr[before.len - 1] != '\n';
-    for (size_t i = 0; i < count; i++) block[i].path = import_path(block[i].text);
-    qsort(block, count, sizeof *block, compare_statement);
+    ms_sort((uint8_t *)block.ptr, block.len, sizeof(Statement), compare_statement, NULL);
     MsStrBuild after = ms_strbuild_new();
-    for (size_t i = 0; i < count; i++) {
-      ms_strbuild_append(&after, block[i].text);
-      if (missing && block[i].text.len > 0 && block[i].text.ptr[block[i].text.len - 1] != '\n') {
+    for (size_t i = 0; i < block.len; i++) {
+      ms_strbuild_append(&after, block.ptr[i].text);
+      if (missing && block.ptr[i].text.len > 0 && block.ptr[i].text.ptr[block.ptr[i].text.len - 1] != '\n') {
         ms_strbuild_append_text(&after, crlf ? "\r\n" : "\n");
       }
     }
@@ -323,40 +316,27 @@ static void organize_imports(Actions *actions, const MsModule *module) {
       append_edit(&edits, (LspRange){lsp_position(source, from), lsp_position(source, to)}, result);
     }
     ms_strbuild_free(&after);
-    free(block);
+    stmt_list_free(&block);
   }
   if (ms_strbuild_span(&edits).len > 0) emit(actions, ms_span_of_text("Organize imports"), "source.organizeImports", ms_strbuild_span(&edits), (MsSpan){0});
   ms_strbuild_free(&edits);
-  free(ends);
-  free(starts);
+  size_list_free(&ends);
+  size_list_free(&starts);
 }
-
-/* ---- add an import ---- */
 
 /* Where an import goes: after the leading run of imports, else after a file header of comments ending in a blank line. */
 LspImportSite lsp_import_site(MsSpan source, const MsModule *module) {
-  LspImportSite site = {0};
-  size_t line_count = 0;
-  for (size_t i = 0; i < source.len; i++) line_count += source.ptr[i] == '\n';
-  if (source.len > 0 && source.ptr[source.len - 1] != '\n') line_count++;
-  size_t *starts = malloc((line_count + 1) * sizeof *starts);
-  size_t line = 0;
-  starts[0] = 0;
-  for (size_t i = 0; i < source.len && line < line_count; i++) {
-    if (source.ptr[i] == '\n') starts[++line] = i + 1;
-  }
-  starts[line_count] = source.len;
-  size_t *ends = module != NULL ? import_end_lines(source, module, line_count) : NULL;
-  bool crlf = false;
-  for (size_t i = 1; i < source.len; i++) crlf |= source.ptr[i] == '\n' && source.ptr[i - 1] == '\r';
-  site.newline = crlf ? "\r\n" : "\n";
-  size_t index = 0;
+  LspImportSite site = {.newline = has_crlf(source) ? "\r\n" : "\n"};
+  SizeList starts = {0}, ends = {0};
+  build_line_starts(source, &starts);
+  const size_t line_count = starts.len > 0 ? starts.len - 1 : 0;
+  if (module != NULL) import_end_lines(source, module, line_count, &ends);
   bool have_last = false;
   size_t last = 0;
-  while (index < line_count) {
-    const MsSpan trimmed = ms_span_trim(ms_span_of(source.ptr + starts[index], starts[index + 1] - starts[index]));
-    if (ends != NULL && ends[index] != (size_t)-1 && ends[index] < line_count) {
-      last = ends[index];
+  for (size_t index = 0; index < line_count;) {
+    const MsSpan trimmed = ms_span_trim(ms_span_of(source.ptr + starts.ptr[index], starts.ptr[index + 1] - starts.ptr[index]));
+    if (ends.len > 0 && ends.ptr[index] != (size_t)-1 && ends.ptr[index] < line_count) {
+      last = ends.ptr[index];
       have_last = true;
       index = last + 1;
     } else if (trimmed.len == 0 || ms_span_starts_with_text(trimmed, "//") || ms_span_starts_with_text(trimmed, "/*")) {
@@ -366,13 +346,12 @@ LspImportSite lsp_import_site(MsSpan source, const MsModule *module) {
     }
   }
   if (have_last) {
-    site.at = lsp_position(source, starts[last + 1]);
-    site.break_first = starts[last + 1] > starts[last] && source.ptr[starts[last + 1] - 1] != '\n';
+    site.at = lsp_position(source, starts.ptr[last + 1]);
+    site.break_first = starts.ptr[last + 1] > starts.ptr[last] && source.ptr[starts.ptr[last + 1] - 1] != '\n';
   } else {
-    /* A file header: comment lines followed by a blank line. */
     size_t offset = 0, comments = 0, header = 0;
     for (size_t i = 0; i < line_count; i++) {
-      const MsSpan row = ms_span_of(source.ptr + starts[i], starts[i + 1] - starts[i]);
+      const MsSpan row = ms_span_of(source.ptr + starts.ptr[i], starts.ptr[i + 1] - starts.ptr[i]);
       const MsSpan bare = ms_span_trim(row);
       size_t lead = 0;
       while (lead < row.len && (row.ptr[lead] == ' ' || row.ptr[lead] == '\t')) lead++;
@@ -388,8 +367,8 @@ LspImportSite lsp_import_site(MsSpan source, const MsModule *module) {
     }
     site.at = lsp_position(source, header);
   }
-  free(ends);
-  free(starts);
+  size_list_free(&ends);
+  size_list_free(&starts);
   return site;
 }
 
@@ -485,7 +464,7 @@ static void project_imports(Actions *actions, MsArena *arena, MsSpan name, bool 
   }
   ms_strbuild_free(&base);
   ms_span_list_free(&files);
-  if (out->len > 1) qsort(out->ptr, out->len, sizeof(MsSpan), compare_span);
+  if (out->len > 1) ms_sort((uint8_t *)out->ptr, out->len, sizeof(MsSpan), ms_sort_compare_spans, NULL);
 }
 
 /* A quick fix per way to import an unresolved name: a project file that exports it, then the standard library. */

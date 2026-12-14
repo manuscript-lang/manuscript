@@ -13,4 +13,12 @@ bool lsp_format_document(const LspDoc *doc, MsStrBuild *out, MsStrBuild *error);
 /* `textDocument/foldingRange`: each indented suite, from its header line to its last code line. */
 void lsp_folding_ranges(const LspDoc *doc, MsStrBuild *out);
 
+
+#define LSP_TOKEN_LEGEND \
+  "\"keyword\",\"variable\",\"number\",\"string\",\"comment\",\"function\",\"type\",\"property\",\"parameter\"," \
+  "\"enumMember\",\"typeParameter\""
+
+/* Writes `{"data": [...]}`: the tokens of a document, classified by the checked index when the document resolves. */
+void lsp_semantic_tokens(const LspDocList *docs, const LspDoc *doc, MsStrBuild *out);
+
 #endif

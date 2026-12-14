@@ -5,6 +5,12 @@
 #include "compiler/syntax/lex.h"
 #include "base/utf8.h"
 #include "lsp/lsp_internal.h"
+#include "base/path.h"
+#include "base/message.h"
+#include "base/cstr.h"
+#include "base/chars.h"
+#include <stdlib.h>
+#include <stdio.h>
 #include "tooling/decl_header.h"
 
 static bool is_identifier(uint8_t b) {
@@ -239,4 +245,320 @@ bool lsp_function_detail(MsArena *arena, MsStrBuild *detail, MsSpan source, size
   const MsSpan signature = ms_declaration_signature(arena, source, at, name, NULL);
   ms_strbuild_append(detail, signature);
   return signature.len > 0;
+}
+
+/* ---- JSON-RPC framing (merged from lsp_frame.c) ---- */
+/* lsp/lsp_frame.c: `Content-Length` framing and JSON text for `ms lsp`. */
+#include <ctype.h>
+
+
+
+enum { MAX_HEADER = 8192, MAX_BODY = 16 << 20 };
+
+/* Reads one header line without its terminator into `line`; false at end of input with nothing read. */
+static LspFrameStatus read_line(FILE *input, MsStrBuild *line, size_t *header_size, const char **error) {
+  size_t read = 0;
+  for (;;) {
+    const int c = fgetc(input);
+    if (c == EOF) {
+      if (read == 0 && *header_size == 0) return LSP_FRAME_EOF;
+      *error = "unexpected EOF";
+      return LSP_FRAME_FAILED;
+    }
+    read++;
+    (*header_size)++;
+    if (*header_size > MAX_HEADER) {
+      *error = "protocol header exceeds 8192 bytes";
+      return LSP_FRAME_FAILED;
+    }
+    if (c == '\n') return LSP_FRAME_OK;
+    ms_strbuild_append_byte(line, (uint8_t)c);
+  }
+}
+
+static bool header_is_length(const uint8_t *key, size_t length) {
+  static const char NAME[] = "content-length";
+  if (length != sizeof NAME - 1) return false;
+  for (size_t i = 0; i < length; i++) {
+    if (tolower(key[i]) != NAME[i]) return false;
+  }
+  return true;
+}
+
+LspFrameStatus lsp_read_frame(FILE *input, MsStrBuild *body, const char **error) {
+  bool have_length = false;
+  size_t length = 0, header_size = 0;
+  for (;;) {
+    MsStrBuild line = ms_strbuild_new();
+    const LspFrameStatus status = read_line(input, &line, &header_size, error);
+    if (status != LSP_FRAME_OK) {
+      ms_strbuild_free(&line);
+      return status;
+    }
+    const MsSpan text = ms_span_trim(ms_strbuild_span(&line));
+    if (text.len == 0) {
+      ms_strbuild_free(&line);
+      break;
+    }
+    const uint8_t *colon = memchr(text.ptr, ':', text.len);
+    if (colon == NULL) {
+      ms_strbuild_free(&line);
+      *error = "malformed protocol header";
+      return LSP_FRAME_FAILED;
+    }
+    const size_t key_len = (size_t)(colon - text.ptr);
+    if (key_len == 14 && header_is_length(text.ptr, key_len)) {
+      if (have_length) {
+        ms_strbuild_free(&line);
+        *error = "duplicate Content-Length";
+        return LSP_FRAME_FAILED;
+      }
+      const MsSpan value = ms_span_trim(ms_span_of(colon + 1, text.len - key_len - 1));
+      size_t number = 0;
+      bool valid = value.len > 0 && value.len < 12;
+      for (size_t i = 0; valid && i < value.len; i++) {
+        if (value.ptr[i] < '0' || value.ptr[i] > '9') valid = false;
+        else number = number * 10 + (size_t)(value.ptr[i] - '0');
+      }
+      if (!valid || number > MAX_BODY) {
+        ms_strbuild_free(&line);
+        *error = "invalid Content-Length";
+        return LSP_FRAME_FAILED;
+      }
+      have_length = true;
+      length = number;
+    }
+    ms_strbuild_free(&line);
+  }
+  if (!have_length) {
+    *error = "invalid Content-Length";
+    return LSP_FRAME_FAILED;
+  }
+  ms_strbuild_clear(body);
+  if (length > 0) {
+    uint8_t *dst = ms_list_extend(&body->bytes, 1, length);
+    size_t got = 0;
+    while (got < length) {
+      const size_t n = fread(dst + got, 1, length - got, input);
+      if (n == 0) {
+        body->bytes.len = got;
+        *error = "unexpected EOF";
+        return LSP_FRAME_FAILED;
+      }
+      got += n;
+    }
+  }
+  return LSP_FRAME_OK;
+}
+
+void lsp_write_frame(FILE *output, MsSpan body) {
+  (void)fprintf(output, "Content-Length: %zu\r\n\r\n", body.len);
+  (void)fwrite(body.ptr, 1, body.len, output);
+  (void)fflush(output);
+}
+
+/* A range as the JSON object LSP carries. */
+void lsp_json_range(MsStrBuild *out, LspRange range) {
+  ms_strbuild_printf(out, "{\"start\":{\"line\":%zu,\"character\":%zu},\"end\":{\"line\":%zu,\"character\":%zu}}",
+                     range.start.line, range.start.character, range.end.line, range.end.character);
+}
+
+void lsp_json_string(MsStrBuild *out, MsSpan text) {
+  ms_strbuild_append_byte(out, '"');
+  for (size_t i = 0; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c == '"' || c == '\\') {
+      ms_strbuild_append_byte(out, '\\');
+      ms_strbuild_append_byte(out, c);
+    } else if (c == '\n') {
+      ms_strbuild_append_text(out, "\\n");
+    } else if (c == '\r') {
+      ms_strbuild_append_text(out, "\\r");
+    } else if (c == '\t') {
+      ms_strbuild_append_text(out, "\\t");
+    } else if (c < 0x20) {
+      ms_strbuild_printf(out, "\\u%04x", (unsigned)c);
+    } else {
+      ms_strbuild_append_byte(out, c);
+    }
+  }
+  ms_strbuild_append_byte(out, '"');
+}
+
+/* ---- URI conversion (merged from lsp_uri.c) ---- */
+/* lsp/lsp_uri.c: `file:` and `manuscript-stdlib:` URIs. */
+#include <ctype.h>
+
+#include "base/utf8.h"
+
+bool lsp_uri_is_standard_library(MsSpan uri) {
+  return ms_span_starts_with_text(uri, "manuscript-stdlib:");
+}
+
+bool lsp_uri_standard_module(MsSpan uri, MsSpan *name) {
+  const MsSpan scheme = ms_span_of_text("manuscript-stdlib:");
+  if (!ms_span_starts_with(uri, scheme)) return false;
+  size_t skip = scheme.len;
+  if (ms_span_starts_with_text(ms_span_of(uri.ptr + skip, uri.len - skip), "///")) {
+    skip += 3;
+  } else if (ms_span_starts_with_text(ms_span_of(uri.ptr + skip, uri.len - skip), "/") &&
+             !ms_span_starts_with_text(ms_span_of(uri.ptr + skip, uri.len - skip), "//")) {
+    skip += 1;
+  } else {
+    return false;
+  }
+  *name = ms_span_of(uri.ptr + skip, uri.len - skip);
+  return true;
+}
+
+void lsp_normalize_uris(MsArena *arena, MsJson *node) {
+  if (node == NULL) return;
+  for (size_t i = 0; i < node->count; i++) {
+    MsJson *child = node->items[i];
+    if (node->kind == MS_JSON_OBJECT && child->kind == MS_JSON_STRING && ms_span_is_text(node->keys[i], "uri")) {
+      MsSpan name = {0};
+      if (!lsp_uri_standard_module(child->text, &name)) continue;
+      MsStrBuild canonical = ms_strbuild_new();
+      ms_strbuild_append_text(&canonical, "manuscript-stdlib:///");
+      ms_strbuild_append(&canonical, name);
+      child->text = ms_arena_copy(arena, ms_strbuild_span(&canonical));
+      ms_strbuild_free(&canonical);
+    } else {
+      lsp_normalize_uris(arena, child);
+    }
+  }
+}
+
+/* Percent-decodes `text` into `out`; false for a bad escape or bytes that are not UTF-8. */
+static bool unescape(MsSpan text, MsStrBuild *out) {
+  for (size_t at = 0; at < text.len;) {
+    if (text.ptr[at] != '%') {
+      ms_strbuild_append_byte(out, text.ptr[at++]);
+      continue;
+    }
+    if (at + 3 > text.len) return false;
+    const int high = ms_hex_value(text.ptr[at + 1]), low = ms_hex_value(text.ptr[at + 2]);
+    if (high < 0 || low < 0) return false;
+    ms_strbuild_append_byte(out, (uint8_t)(high * 16 + low));
+    at += 3;
+  }
+  const MsSpan decoded = ms_strbuild_span(out);
+  return ms_utf8_is_valid(decoded.ptr, decoded.len);
+}
+
+static bool is_file_scheme(const uint8_t *text, size_t length) {
+  if (length != 4) return false;
+  for (size_t i = 0; i < 4; i++) {
+    if (tolower(text[i]) != "file"[i]) return false;
+  }
+  return true;
+}
+
+typedef struct Url {
+  bool scheme_file;
+  MsSpan host;
+  MsStrBuild path;
+} Url;
+
+/* Parses a URI the way Go's url.Parse does for the shapes editors send. False when it is malformed. */
+static bool parse(MsSpan raw, Url *url) {
+  *url = (Url){.path = ms_strbuild_new()};
+  MsSpan rest = raw;
+  const uint8_t *colon = memchr(rest.ptr, ':', rest.len);
+  bool has_scheme = false;
+  if (colon != NULL) {
+    const size_t length = (size_t)(colon - rest.ptr);
+    bool valid = length > 0 && isalpha(rest.ptr[0]);
+    for (size_t i = 0; valid && i < length; i++) {
+      const uint8_t c = rest.ptr[i];
+      valid = isalnum(c) || c == '+' || c == '-' || c == '.';
+    }
+    if (valid) {
+      has_scheme = true;
+      url->scheme_file = is_file_scheme(rest.ptr, length);
+      rest = ms_span_of(colon + 1, rest.len - length - 1);
+    } else if (length == 0) {
+      return false;
+    }
+  }
+  const uint8_t *cut = memchr(rest.ptr, '#', rest.len);
+  if (cut != NULL) rest.len = (size_t)(cut - rest.ptr);
+  cut = memchr(rest.ptr, '?', rest.len);
+  if (cut != NULL) rest.len = (size_t)(cut - rest.ptr);
+  if (rest.len >= 2 && rest.ptr[0] == '/' && rest.ptr[1] == '/') {
+    const MsSpan after = ms_span_of(rest.ptr + 2, rest.len - 2);
+    const uint8_t *slash = memchr(after.ptr, '/', after.len);
+    const size_t end = slash == NULL ? after.len : (size_t)(slash - after.ptr);
+    url->host = ms_span_of(after.ptr, end);
+    rest = ms_span_of(after.ptr + end, after.len - end);
+  } else if (!has_scheme && memchr(rest.ptr, ':', rest.len) != NULL) {
+    const uint8_t *slash = memchr(rest.ptr, '/', rest.len);
+    const size_t first = slash == NULL ? rest.len : (size_t)(slash - rest.ptr);
+    if (memchr(rest.ptr, ':', first) != NULL) return false;
+  }
+  return unescape(rest, &url->path);
+}
+
+bool lsp_uri_is_malformed_file(MsSpan uri) {
+  if (uri.len < 5) return false;
+  for (size_t i = 0; i < 5; i++) {
+    if (tolower(uri.ptr[i]) != "file:"[i]) return false;
+  }
+  Url url;
+  const bool ok = parse(uri, &url);
+  ms_strbuild_free(&url.path);
+  return !ok;
+}
+
+void lsp_uri_filename(MsSpan uri, MsStrBuild *out) {
+  Url url;
+  if (!parse(uri, &url) || !url.scheme_file) {
+    ms_strbuild_append(out, uri);
+    ms_strbuild_free(&url.path);
+    return;
+  }
+  MsSpan path = ms_strbuild_span(&url.path);
+#ifdef _WIN32
+  if (url.host.len > 0) {
+    ms_strbuild_append_text(out, "//");
+    ms_strbuild_append(out, url.host);
+    ms_strbuild_append(out, path);
+  } else {
+    /* `/D:/dir` is the drive path `D:/dir`. */
+    const bool drive = path.len >= 3 && path.ptr[0] == '/' && isalpha(path.ptr[1]) && path.ptr[2] == ':' &&
+                       (path.len == 3 || path.ptr[3] == '/');
+    ms_strbuild_append(out, drive ? ms_span_of(path.ptr + 1, path.len - 1) : path);
+  }
+#else
+  ms_strbuild_append(out, path);
+#endif
+  ms_strbuild_free(&url.path);
+}
+
+static void escape_path(MsStrBuild *out, MsSpan path) {
+  for (size_t i = 0; i < path.len; i++) {
+    const uint8_t b = path.ptr[i];
+    if (isalnum(b) || (b != 0 && memchr("-_.~$&+,/:;=@", b, 13) != NULL)) ms_strbuild_append_byte(out, b);
+    else ms_strbuild_printf(out, "%%%02X", (unsigned)b);
+  }
+}
+
+void lsp_file_uri(MsSpan path, MsStrBuild *out) {
+  ms_strbuild_append_text(out, "file://");
+#ifdef _WIN32
+  MsStrBuild fixed = ms_strbuild_new();
+  for (size_t i = 0; i < path.len; i++) ms_strbuild_append_byte(&fixed, path.ptr[i] == '\\' ? '/' : path.ptr[i]);
+  MsSpan p = ms_strbuild_span(&fixed);
+  if (ms_span_starts_with_text(p, "//?/UNC/")) {
+    escape_path(out, ms_span_of(p.ptr + 8, p.len - 8));
+    ms_strbuild_free(&fixed);
+    return;
+  }
+  if (ms_span_starts_with_text(p, "//?/")) p = ms_span_of(p.ptr + 4, p.len - 4);
+  if (p.len >= 2 && p.ptr[0] != '/' && p.ptr[1] == ':') ms_strbuild_append_byte(out, '/');
+  escape_path(out, p);
+  ms_strbuild_free(&fixed);
+#else
+  escape_path(out, path);
+#endif
 }
