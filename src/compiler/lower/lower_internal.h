@@ -401,6 +401,7 @@ typedef struct StatusGeneric {
 } StatusGeneric;
 bool fn_status_call(LowerFn *fn, MsName name, uint32_t module, const MirValue *args, uint32_t nargs, MirTy ret,
                     const StatusGeneric *generic, MirValue *out);
+MirValue lower_shape(Lower *cx, MirBuilder *b, MirTy ty);
 MirValue fn_shape(LowerFn *fn, MirTy ty);
 bool fn_map_from_entries(LowerFn *fn, const MirValue *args, MirTy ret, MirValue *out);
 MirValue fn_native_default(LowerFn *fn, MsTy owner, MsSpan operation, uint32_t argc, const MirValue *args, MirTy ret);

@@ -27,6 +27,8 @@ bool hl_ty_is_float(MirTy ty);
 bool hl_ty_is_unsigned(const MirModule *m, MirTy ty);
 bool hl_ty_is_int_or_bool(const MirModule *m, MirTy ty);
 MirTy hl_local_mty(Lower *cx, const LowerSubst *subst, const HirLocalInfo *li, MirTy recv_mty);
+bool hl_param_by_addr(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const LowerSubst *subst,
+                      const HirFunc *hfn, MirTy recv_mty, uint32_t pi);
 MirTy hl_place_mty(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, HirPlaceId pid, MirTy recv_mty);
 
 bool hl_conv_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MsNode node);
@@ -48,6 +50,11 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
 
 bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty);
+MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool negate);
+MirValue hl_emit_text(HirLowerCtx *hl, const MsExpr *expr);
+MirValue hl_call_join(HirLowerCtx *hl, const char *name_text, const MirTy *params, uint32_t nparams,
+                      const MirValue *args, MirRole role);
+MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv);
 
 MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNode ast);
 bool hl_collection_ctor_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
@@ -82,8 +89,12 @@ MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
 MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
 bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr,
                      uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out);
-void hl_resolve_iter_locals(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
-                            MirTy *local_tys, uint8_t *needs_slot);
+void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                            const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, MirTy *local_tys,
+                            uint8_t *needs_slot);
+HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out);
+bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                          const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
 
