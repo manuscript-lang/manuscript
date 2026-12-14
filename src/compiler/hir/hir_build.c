@@ -423,9 +423,10 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const uint32_t total = nargs + (has_recv ? 1u : 0u);
   HirOperand *args = total <= 16 ? stack_args : ms_alloc(total * sizeof *args);
   uint32_t at = 0;
+  const bool call_ret_ref = ms_ty_is(&b->prog->types, ty, MS_BUILTIN_Ref);
   if (has_recv) {
     HirPlaceId recv = hb_place_of_expr(b, base_callee->u.member.left);
-    if (nargs > 0) recv = hb_materialize_idx_addr(b, recv, base_callee->u.member.left, hir_call_arg_is_var(call, base_callee->u.member.left->id));
+    if (nargs > 0) recv = hb_materialize_idx_addr(b, recv, base_callee->u.member.left, hir_call_arg_is_var(call, base_callee->u.member.left->id, call_ret_ref));
     HirOperand rop = hb_op(recv, base_callee->u.member.left->id);
     rop.mode = hir_call_arg_mode(b->facts, call, base_callee->u.member.left->id);
     args[at++] = rop;
@@ -435,7 +436,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     const MsExpr *av = expr->u.call.args.ptr[i].value;
     HirPlaceId ap = hb_place_of_expr(b, av);
     const MsTy aty = ms_facts_type(b->facts, av->id);
-    const bool is_var = hir_call_arg_is_var(call, av->id);
+    const bool is_var = hir_call_arg_is_var(call, av->id, call_ret_ref);
     if (i + 1 < nargs && ap != HIR_NO_PLACE && is_var) {
       ap = hb_materialize_idx_addr(b, ap, av, true);
     } else if (i + 1 < nargs && ap != HIR_NO_PLACE && !is_var &&

@@ -681,12 +681,13 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
   return mir_b_emit(hl->b, MOP_ClosureNew, &held, 1, mir_imm_func(slot), to_ty);
 }
 
-/* Resolves the preceding parameters/fields and generic substitution for a default argument expression. */
+/* Resolves the preceding parameters/fields, receiver type, and generic substitution for a default argument expression. */
 static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
                                    const MsCall *call, uint32_t param_idx, MsParams *prev_out, const MsDef **rec_out,
-                                   MsTy vars_out[16], MsTy args_out[16], uint32_t *nvars_out) {
+                                   MsTy *self_out, MsTy vars_out[16], MsTy args_out[16], uint32_t *nvars_out) {
   *prev_out = (MsParams){0};
   *rec_out = NULL;
+  *self_out = MS_TY_NONE;
   *nvars_out = 0;
   MsTyTable *types = &cx->program->types;
   if (call->callee.kind == MS_REF_FUNCTION) {
@@ -697,9 +698,10 @@ static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerS
       *prev_out = (MsParams){.ptr = decl->u.fn.params.ptr, .len = n};
       const uint32_t nt = (uint32_t)decl->u.fn.type_params.len;
       if (nt > 0 && nt <= 16 && nt == call->type_arg_count) {
+        const LowerTarget tgt = lower_symbol_target(cx, sym);
         const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
         for (uint32_t k = 0; k < nt; k++) {
-          vars_out[k] = ms_facts_type(df, decl->u.fn.type_params.ptr[k]->id);
+          vars_out[k] = k < tgt.nvariables ? tgt.variables[k] : ms_facts_type(df, decl->u.fn.type_params.ptr[k]->id);
           args_out[k] = ms_ty_subst(types, call->type_args[k], subst->vars, subst->args, subst->count);
         }
         *nvars_out = nt;
@@ -721,7 +723,8 @@ static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerS
         const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
         const MsTy *targs = ms_ty_args(types, dst_ms);
         for (uint32_t k = 0; k < nt; k++) {
-          vars_out[k] = ms_facts_type(df, decl->u.type.type_params.ptr[k]->id);
+          vars_out[k] = (def != NULL && k < def->variables.len) ? def->variables.ptr[k]
+                                                                : ms_facts_type(df, decl->u.type.type_params.ptr[k]->id);
           args_out[k] = targs[k];
         }
         *nvars_out = nt;
@@ -733,13 +736,14 @@ static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerS
       const uint32_t pi = param_idx - 1;
       const uint32_t n = pi < entry->source->func.params.len ? pi : (uint32_t)entry->source->func.params.len;
       *prev_out = (MsParams){.ptr = entry->source->func.params.ptr, .len = n};
+      *self_out = entry->receiver;
     }
   }
 }
 
 /* Determines whether `hfn` returns `dst_ty` directly or via a fallible Result[dst_ty, err_ty] thunk. */
 static bool hl_default_thunk_ret(Lower *cx, const HirFunc *hfn, const MsFacts *dfacts, const LowerSubst *dsubst,
-                                 MirTy dst_ty, MirTy call_ret_ty, MirTy *thunk_ret_out) {
+                                 MirTy recv_mty, MirTy dst_ty, MirTy call_ret_ty, MirTy *thunk_ret_out) {
   const MirTyData *dd = mir_ty_data(cx->module, dst_ty);
   MirTy fallible_ret = MIR_NONE;
   uint32_t call_ralt = 0;
@@ -747,7 +751,7 @@ static bool hl_default_thunk_ret(Lower *cx, const HirFunc *hfn, const MsFacts *d
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirTerm term = hfn->blocks.ptr[bi].term;
     if (term.kind != HT_RETURN || term.value.place >= hfn->places.len) continue;
-    const MirTy rty = hl_post_conv_mty(cx, dfacts, dsubst, hfn, term.value, MIR_VOID);
+    const MirTy rty = hl_post_conv_mty(cx, dfacts, dsubst, hfn, term.value, recv_mty);
     const bool opt_lift = dd != NULL && dd->is_opt && rty == dd->elem;
     const bool ref_deref = rty != MIR_NONE && mir_ty_data(cx->module, rty)->kind == MK_REF &&
                            mir_ty_data(cx->module, rty)->elem == dst_ty;
@@ -769,12 +773,12 @@ static bool hl_default_thunk_ret(Lower *cx, const HirFunc *hfn, const MsFacts *d
   return true;
 }
 
-static uint32_t hl_default_fill_params(Lower *cx, const HirFunc *hfn, const LowerSubst *dsubst, MirParam *mp,
-                                       uint32_t cap) {
+static uint32_t hl_default_fill_params(Lower *cx, const HirFunc *hfn, const LowerSubst *dsubst, MirTy recv_mty,
+                                       MirParam *mp, uint32_t cap) {
   const uint32_t n = hfn->nparams <= cap ? hfn->nparams : cap;
   for (uint32_t k = 0; k < n; k++) {
     const HirLocalInfo *li = &hfn->locals.ptr[k];
-    const MirTy pty = hl_local_mty(cx, dsubst, li, MIR_VOID);
+    const MirTy pty = hl_local_mty(cx, dsubst, li, recv_mty);
     if (pty == MIR_NONE) return UINT32_MAX;
     const bool is_var = (li->flags & HIR_LF_VAR) != 0;
     mp[k] = (MirParam){is_var ? MIR_PTR : pty, (uint8_t)MM_BORROW};
@@ -790,24 +794,26 @@ bool hl_default_arg_supported(Lower *cx, const MsFacts *facts, const LowerSubst 
   if (def == NULL || expr_mod >= cx->program->modules.len || dst_ty == MIR_NONE) return false;
   MsParams prev = {0};
   const MsDef *rec_def = NULL;
-  MsTy vars[16], targs[16];
+  MsTy self_ty = MS_TY_NONE, vars[16], targs[16];
   uint32_t nvars = 0;
-  hl_default_resolve_ctx(cx, facts, subst, t, call, param_idx, &prev, &rec_def, vars, targs, &nvars);
-  if (prev.len > 16) return false;
+  hl_default_resolve_ctx(cx, facts, subst, t, call, param_idx, &prev, &rec_def, &self_ty, vars, targs, &nvars);
+  if (prev.len + (self_ty != MS_TY_NONE ? 1u : 0u) > 16) return false;
   HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, def);
+  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
   if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return false;
   const HirFunc *hfn = &hir->funcs.ptr[hid];
   const LowerSubst dsubst = {vars, targs, nvars};
+  const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &dsubst, self_ty) : MIR_VOID;
+  if (self_ty != MS_TY_NONE && drecv == MIR_NONE) return false;
   const MirTy call_ret = lower_type(cx, subst, ms_facts_type(facts, t->ast));
   MirTy thunk_ret = MIR_NONE;
-  if (!hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, dst_ty, call_ret, &thunk_ret)) {
+  if (!hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret)) {
     return false;
   }
   MirParam mp[16];
-  if (hl_default_fill_params(cx, hfn, &dsubst, mp, 16) == UINT32_MAX) return false;
+  if (hl_default_fill_params(cx, hfn, &dsubst, drecv, mp, 16) == UINT32_MAX) return false;
   const MirFunc fake_stub = {.params = mp, .nparams = hfn->nparams, .ret = thunk_ret};
-  return hir_func_ineligible(cx, NULL, &fake_stub, &dsubst, hfn, MIR_VOID) == NULL;
+  return hir_func_ineligible(cx, NULL, &fake_stub, &dsubst, hfn, drecv) == NULL;
 }
 
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
@@ -822,33 +828,33 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   Lower *cx = hl->cx;
   MsParams prev = {0};
   const MsDef *rec_def = NULL;
-  MsTy vars[16], targs[16];
+  MsTy self_ty = MS_TY_NONE, vars[16], targs[16];
   uint32_t nvars = 0;
-  hl_default_resolve_ctx(cx, hl->facts, hl->subst, t, call, param_idx, &prev, &rec_def, vars, targs, &nvars);
+  hl_default_resolve_ctx(cx, hl->facts, hl->subst, t, call, param_idx, &prev, &rec_def, &self_ty, vars, targs, &nvars);
   HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, def);
+  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
   const HirFunc *hfn = &hir->funcs.ptr[hid];
   const LowerSubst dsubst = {vars, targs, nvars};
+  const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &dsubst, self_ty) : MIR_VOID;
   const MirTy call_ret = lower_type(cx, hl->subst, ms_facts_type(hl->facts, t->ast));
   MirTy thunk_ret = dst_ty;
-  (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, dst_ty, call_ret, &thunk_ret);
+  (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret);
   MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
-  (void)hl_default_fill_params(cx, hfn, &dsubst, mp, hfn->nparams);
+  (void)hl_default_fill_params(cx, hfn, &dsubst, drecv, mp, hfn->nparams);
   const MsName nm = lower_fmt_name(cx, "default.%u.%u.%u", expr_mod, def->id, (unsigned)cx->module->funcs.len);
   const uint32_t slot = (uint32_t)cx->module->funcs.len;
   mir_func_list_push(&cx->module->funcs,
                      (MirFunc){.name = nm, .display = nm, .loc = {.file = lower_file(cx, expr_mod)},
                                .params = mp, .nparams = hfn->nparams, .ret = thunk_ret, .linkage = ML_INTERNAL});
   const MirFunc stub = cx->module->funcs.ptr[slot];
-  (void)hl_lower_body_into(cx, NULL, &stub, slot, &dsubst, hfn, MIR_VOID, false);
-  const uint32_t arg_off = (call->callee.kind == MS_REF_METHOD && param_idx > 0) ? 1u : 0u;
+  (void)hl_lower_body_into(cx, NULL, &stub, slot, &dsubst, hfn, drecv, false);
   MirValue cargs[16];
   MirValue mut_slots[16];
   MirTy mut_tys[16];
   for (uint32_t k = 0; k < hfn->nparams; k++) {
     mut_slots[k] = MIR_NONE;
     mut_tys[k] = MIR_VOID;
-    MirValue pv = prev_args[arg_off + k];
+    MirValue pv = prev_args[k];
     if (mp[k].ty == MIR_PTR && mir_b_ty(hl->b, pv) != MIR_PTR) {
       mut_tys[k] = mir_b_ty(hl->b, pv);
       mut_slots[k] = mir_b_slot_with(hl->b, mut_tys[k], pv, false);
@@ -889,7 +895,7 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   /* Write back any record field mutated in place by a field default (e.g. `mark(counter, 3)`). */
   for (uint32_t k = 0; k < hfn->nparams; k++) {
     if (mut_slots[k] != MIR_NONE) {
-      ((MirValue *)(uintptr_t)prev_args)[arg_off + k] = mir_b_load(hl->b, mut_slots[k], mut_tys[k]);
+      ((MirValue *)(uintptr_t)prev_args)[k] = mir_b_load(hl->b, mut_slots[k], mut_tys[k]);
     }
   }
   if (thunk_ret != dst_ty && err_out != NULL && err_ty_out != NULL) {
