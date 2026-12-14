@@ -7,45 +7,19 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	* as net_abi from "@std/internal/abi/net.ms",
-	ms_h2_consume, ms_h2_events, ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_recv,
-	ms_h2_session_free, ms_h2_session_new, ms_h2_submit_goaway, ms_h2_submit_head,
-	ms_h2_submit_rst, ms_h2_take_fields, ms_h2_want_write, ms_h2_window_available,
-	ms_h2_write_data from "@std/internal/abi/net.ms",
-	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
+	ms_h2_consume, ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_submit_head,
+	ms_h2_want_write, ms_h2_window_available, ms_h2_write_data,
+	ms_serve_realtime_seconds, ms_serve_rt_conn_end from "@std/internal/abi/net.ms",
+	H2Session, MsH2Field from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ms_free from "@std/internal/c/memory.ms",
+	h1_format_date from "@std/internal/http/h1_parse.ms",
 	* as srv from "@std/internal/http/serve_types.ms",
-	ServeConn, ServeSlots, conn_close from "@std/internal/http/serve_types.ms",
+	ServeConn, ServeSlots from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
-
-// HTTP/2 server session: the calls the connection loop and the stream tasks make. The
-// session is a C object (src/runtime/std/h2_session.c); this module builds the plain
-// values it takes (response fields) and names its calls.
-
-export fn h2_session_new(max_header_bytes Int) Ptr[H2Session]? {
-	return ms_h2_session_new(max_header_bytes)
-}
-
-export fn h2_session_free(st Ptr[H2Session]?) Void {
-	if st != null { ms_h2_session_free(st) }
-}
-
-export fn h2_recv(st Ptr[H2Session], hold data &Bytes) Int {
-	return ms_h2_recv(st, data)
-}
-
-// The events since the last call, in order.
-export fn h2_events(st Ptr[H2Session]) List[MsH2Event] {
-	return ms_h2_events(st).get_or([])
-}
-
-// The request fields of the stream; empty when the stream is gone.
-export fn h2_take_fields(st Ptr[H2Session], stream_id Int) List[MsH2Field] {
-	return ms_h2_take_fields(st, stream_id).get_or([])
-}
 
 // What the response head carries beyond the headers.
 export type H2Head {
@@ -90,22 +64,6 @@ fn h2_submit_head(
 	st Ptr[H2Session], stream_id Int, hdrs &HttpHeaders, head &H2Head
 ) Bool {
 	return ms_h2_submit_head(st, stream_id, head_fields(hdrs, head), head.has_body)
-}
-
-fn h2_write_data(st Ptr[H2Session], stream_id Int, hold data &Bytes) Bool {
-	return ms_h2_write_data(st, stream_id, data)
-}
-
-export fn h2_finish_out(st Ptr[H2Session], stream_id Int) Void {
-	ms_h2_finish(st, stream_id)
-}
-
-export fn h2_submit_rst(st Ptr[H2Session], stream_id, err_code Int) Void {
-	ms_h2_submit_rst(st, stream_id, err_code)
-}
-
-export fn h2_submit_goaway(st Ptr[H2Session], last_stream_id, err_code Int) Void {
-	ms_h2_submit_goaway(st, last_stream_id, err_code)
 }
 
 export H2_NO_ERROR := 0
@@ -238,7 +196,7 @@ export fn h2_writer_loop(cptr Ptr[srv.H2Conn]) Void {
 		)
 
 		if sent < 0 {
-			conn_close(rc)
+			ms_serve_rt_conn_end(rc, true)
 			break
 		}
 
@@ -364,12 +322,12 @@ fn send_h2_window(
 
 	rem := data.length() - sent
 	chunk := if win < rem { win } else { rem }
-	if not h2_write_data(o.ng, o.sid, data.view(sent, sent + chunk)) {
+	if not ms_h2_write_data(o.ng, o.sid, data.view(sent, sent + chunk)) {
 		return error(Error("stream write failed", kind: "EIO"))
 	}
 
 	box.resp_written += chunk
-	if chunk == rem and end_now { h2_finish_out(o.ng, o.sid) }
+	if chunk == rem and end_now { ms_h2_finish(o.ng, o.sid) }
 	h2_flush_writer(o.cptr)
 	return ok(chunk)
 }
@@ -383,7 +341,7 @@ export fn write_h2_body(
 
 	if box.is_head != 0 or data.is_empty() {
 		if end_now {
-			h2_finish_out(out.ng, out.sid)
+			ms_h2_finish(out.ng, out.sid)
 			h2_flush_writer(out.cptr)
 		}
 
@@ -454,23 +412,22 @@ export fn flush_h2_first(
 }
 
 export fn send_h2_error(
-	cptr Ptr[srv.H2Conn], var cache &srv.H2DateCache, stream_id, status Int,
-	reason &String
+	cptr Ptr[srv.H2Conn], stream_id, status Int, reason &String
 ) Void {
 	ng := cptr.read().ng
 	if ng == null { return }
 
 	bb := f"{reason}\n".view_bytes()
 	empty := headers()
+	date := h1_format_date(ms_serve_realtime_seconds()).view(6, 35).decode_utf8() or ""
 	head := H2Head(
-		status: status, content_type: "text/plain; charset=utf-8",
-		date: srv.h2_date_value_str(cache), nosniff: true, has_body: true,
-		content_len: bb.length()
+		status: status, content_type: "text/plain; charset=utf-8", date: date,
+		nosniff: true, has_body: true, content_len: bb.length()
 	)
 	ok_sub := h2_submit_head(ng, stream_id, empty, head)
 	if not ok_sub { return }
 
-	void h2_write_data(ng, stream_id, bb)
-	h2_finish_out(ng, stream_id)
+	void ms_h2_write_data(ng, stream_id, bb)
+	ms_h2_finish(ng, stream_id)
 	h2_flush_writer(cptr)
 }

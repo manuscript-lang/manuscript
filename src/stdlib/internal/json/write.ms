@@ -69,13 +69,9 @@ fn is_plain_alt(
 ) Bool {
 	if kind != SH_ALTERNATIVE or count == 0 { return false }
 
-	var i UInt = 0
-
-	while i < count {
+	for i in 0..count {
 		sh_member(table, first + i, mem_buf)
 		if mem_buf[5].to_int() != 0 { return false }
-
-		i += 1
 	}
 
 	return true
@@ -110,11 +106,13 @@ fn is_keyable(
 // it.
 type EncodeFrame {
 	kind FrameKind
-	index, count, first, stride, key_off, val_off, elem_shape, val_shape UInt
-	k_kind, depth Int
-	k_plain, close_twice Bool
+	count UInt
+	depth Int
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	ptr ConstPtr[Void]
+	index, first, stride, key_off, val_off, elem_shape, val_shape UInt = 0
+	k_kind Int = 0
+	k_plain, close_twice Bool = false
 }
 
 // The encoder state. `sh_buf` holds the shape being written from the start of a step
@@ -130,15 +128,6 @@ type Encoder {
 	cur_depth Int
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	cur_slot ConstPtr[Void]
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn new_frame(kind FrameKind, count UInt, depth Int, ptr ConstPtr[Void]) EncodeFrame {
-	return EncodeFrame(
-		kind: kind, index: 0, count: count, first: 0, stride: 0, key_off: 0, val_off: 0,
-		elem_shape: 0, val_shape: 0, k_kind: 0, depth: depth, k_plain: false,
-		close_twice: false, ptr: ptr
-	)
 }
 
 // Opens a container; true when it has elements and a frame must follow.
@@ -171,10 +160,13 @@ fn open_list(var e &Encoder, list_shape UInt, value ConstPtr[Void]) Step {
 	n := sh_read_u64(sh_at(value, 8), 8)
 	if not begin_nonempty(e.w, 91, 93, ptr == null or n == 0) { return Step.Written }
 
-	var f = new_frame(FrameKind.List, n, e.cur_depth, ptr or value)
-	f.stride = elem_size
-	f.elem_shape = elem_idx
-	return push_frame(e, f)
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.List, count: n, depth: e.cur_depth, ptr: ptr or value,
+			stride: elem_size, elem_shape: elem_idx
+		),
+	)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -188,11 +180,13 @@ fn open_set(var e &Encoder, set_shape UInt, value ConstPtr[Void]) Step {
 		return Step.Written
 	}
 
-	var f = new_frame(FrameKind.Set, used, e.cur_depth, slots or value)
-	f.stride = e.map_buf[1]
-	f.key_off = e.map_buf[2]
-	f.elem_shape = elem_idx
-	return push_frame(e, f)
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.Set, count: used, depth: e.cur_depth, ptr: slots or value,
+			stride: e.map_buf[1], key_off: e.map_buf[2], elem_shape: elem_idx
+		),
+	)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -215,15 +209,14 @@ fn open_map(var e &Encoder, map_shape UInt, value ConstPtr[Void]) Step {
 		return Step.Written
 	}
 
-	var f = new_frame(FrameKind.Map, used, e.cur_depth, slots or value)
-	f.stride = e.map_buf[1]
-	f.key_off = e.map_buf[2]
-	f.val_off = e.map_buf[3]
-	f.elem_shape = elem_idx
-	f.val_shape = val_idx
-	f.k_kind = k_kind
-	f.k_plain = k_plain
-	return push_frame(e, f)
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.Map, count: used, depth: e.cur_depth, ptr: slots or value,
+			stride: e.map_buf[1], key_off: e.map_buf[2], val_off: e.map_buf[3],
+			elem_shape: elem_idx, val_shape: val_idx, k_kind: k_kind, k_plain: k_plain
+		),
+	)
 }
 
 // Lists, sets and maps; Step.Fall for any other kind.
@@ -362,9 +355,13 @@ fn open_record(var e &Encoder, value ConstPtr[Void]) Step {
 	count := e.sh_buf[4].to_uint64()
 	if not begin_nonempty(e.w, 123, 125, count == 0) { return Step.Written }
 
-	var f = new_frame(FrameKind.Members, count, e.cur_depth, value)
-	f.first = first
-	return push_frame(e, f)
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.Members, count: count, depth: e.cur_depth, ptr: value,
+			first: first
+		),
+	)
 }
 
 // An alternative is its case name, or `{"case": {members}}` when the case carries
@@ -390,10 +387,13 @@ fn open_alternative(var e &Encoder, value ConstPtr[Void]) Step {
 	w_open(e.w, 123)
 	if e.w.status != MS_STATUS_OK { return Step.Written }
 
-	var f = new_frame(FrameKind.Members, c_count, e.cur_depth, value)
-	f.first = c_first
-	f.close_twice = true
-	return push_frame(e, f)
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.Members, count: c_count, depth: e.cur_depth, ptr: value,
+			first: c_first, close_twice: true
+		),
+	)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset

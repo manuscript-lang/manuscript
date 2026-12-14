@@ -167,17 +167,10 @@ fn Complex.divide(other &Complex) Complex {
 
 		divisor_exponent := frexp(sd).exponent
 		quotient := smith_divide(
-			Complex(
-				re: ldexp(self.re, -numerator_exponent),
-				im: ldexp(self.im, -numerator_exponent)
-			),
-			Complex(
-				re: ldexp(other.re, -divisor_exponent),
-				im: ldexp(other.im, -divisor_exponent)
-			),
+			ldexp_parts(self, -numerator_exponent),
+			ldexp_parts(other, -divisor_exponent)
 		)
-		shift := numerator_exponent - divisor_exponent
-		return Complex(re: ldexp(quotient.re, shift), im: ldexp(quotient.im, shift))
+		return ldexp_parts(quotient, numerator_exponent - divisor_exponent)
 	}
 
 	return smith_divide(self, other)
@@ -215,10 +208,8 @@ fn Complex.is_nan() Bool {
 
 // Reports whether either part is infinite and neither is NaN.
 fn Complex.is_infinite() Bool {
-	if self.is_nan() { return false }
 	return (
-		not self.re.is_finite() and not self.re.is_nan()
-		or not self.im.is_finite() and not self.im.is_nan()
+		not self.is_nan() and (is_infinite_part(self.re) or is_infinite_part(self.im))
 	)
 }
 
@@ -627,14 +618,18 @@ fn tanh_special(z &Complex) Complex? {
 	return null
 }
 
+fn ldexp_parts(z &Complex, exponent Int) Complex {
+	return Complex(re: ldexp(z.re, exponent), im: ldexp(z.im, exponent))
+}
+
 // Multiplies two factors where one may be an overflowed (infinite) trig or hyperbolic
 // value. An exact zero times such an infinity stays a signed zero, where plain `*`
 // would give NaN.
 fn product(left, right Float) Float {
-	if left == 0.0 and not right.is_finite() and not right.is_nan() {
+	if left == 0.0 and is_infinite_part(right) {
 		return left * copy_sign(1.0, right)
 	}
-	if right == 0.0 and not left.is_finite() and not left.is_nan() {
+	if right == 0.0 and is_infinite_part(left) {
 		return right * copy_sign(1.0, left)
 	}
 

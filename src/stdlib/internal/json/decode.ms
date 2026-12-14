@@ -12,8 +12,7 @@ import (
 	MS_STATUS_LIMIT_EXCEEDED, MS_STATUS_OK from "@std/internal/abi/status.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	memcpy, ms_free from "@std/internal/c/memory.ms",
-	JsonDoc, Why, doc_child, doc_key, empty_doc,
-	scan_into_doc from "@std/internal/json/doc.ms",
+	JsonDoc, Why, doc_child, doc_key, scan_into_doc from "@std/internal/json/doc.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
 	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, jr_desc_valid, jr_zero, sh_cptr_field,
@@ -83,18 +82,15 @@ fn load_shape(var dc &Dec, idx UInt) Shape {
 	)
 }
 
-fn kind_type_name(kind Int) String {
-	if kind == jshape.SH_BOOL { return "Bool" }
-	if kind == jshape.SH_INT { return "Int" }
-	if kind == jshape.SH_UINT { return "UInt" }
-	if kind == jshape.SH_FLOAT { return "Float" }
-	if kind == jshape.SH_STRING { return "String" }
-	if kind == jshape.SH_BYTES { return "Bytes" }
-	if kind == jshape.SH_LIST { return "List" }
-	if kind == jshape.SH_MAP { return "Map" }
-	if kind == jshape.SH_SET { return "Set" }
+KIND_TYPE_NAMES List[String] := [
+	"value", "Bool", "Int", "UInt", "Float", "String", "Bytes", "List", "Map", "Set"
+]
 
-	return "value"
+fn kind_type_name(kind Int) String {
+	at := kind.to_uint64_wrapping()
+	if kind < 0 or at >= KIND_TYPE_NAMES.length() { return "value" }
+
+	return KIND_TYPE_NAMES[at].clone()
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -115,13 +111,9 @@ fn find_member(
 	name &String,
 	var mem_buf &List[UInt32]
 ) UInt? {
-	var i UInt = 0
-
-	while i < cnt {
+	for i in 0..cnt {
 		jshape.sh_member(table, first + i, mem_buf)
 		if jshape.sh_str_at(table, mem_buf[0].to_uint64()) == name { return i }
-
-		i += 1
 	}
 
 	return null
@@ -740,7 +732,7 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	desc := sh_cptr_field(req, READ_DESC)
 	if not jr_desc_valid(desc) { return to_u8(MS_STATUS_FAILED) }
 
-	var doc = empty_doc()
+	var doc = JsonDoc()
 	st := scan_request(req, text, doc)
 	if st != MS_STATUS_OK { return to_u8(st) }
 	if doc.nodes.is_empty() { return to_u8(MS_STATUS_FAILED) }
@@ -759,7 +751,7 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 fn cb_decode(req ConstPtr[Void]) UInt8 {
 	table := sh_cptr_field(req, READ_TABLE)
 	text := msstd_sh_read_str(sh_cptr_field(req, READ_TEXT))
-	var doc = empty_doc()
+	var doc = JsonDoc()
 	st := scan_request(req, text, doc)
 	if st != MS_STATUS_OK { return to_u8(st) }
 

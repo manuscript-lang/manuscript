@@ -6,8 +6,8 @@ import (
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_serve_rt_conn_consume, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr, msstd_net_handle_close,
+	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
+	ms_serve_rt_conn_get, ms_serve_rt_conn_write_ptr, msstd_net_handle_close,
 	msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_NONE, MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -16,9 +16,9 @@ import (
 	h1_write_chunk, h1_write_header_line, h1_write_header_number, h1_write_header_str,
 	h1_write_status_line from "@std/internal/http/h1_parse.ms",
 	CONN_IS_CLOSING, CONN_UNREAD_LEN, DRAIN_LIMIT, ServeConn, ServeEx, ServeSlots,
-	append_cached_date, body_allowed, conn_shutdown_write, error_plan, put_slots,
-	serve_addr_to_int, serve_deadline_after, serve_drain_peer, slot_view,
-	status_to_error, take_slots, write_out from "@std/internal/http/serve_types.ms",
+	append_cached_date, body_allowed, error_plan, put_slots, serve_addr_to_int,
+	serve_deadline_after, serve_drain_peer, slot_view, status_to_error, take_slots,
+	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
@@ -407,7 +407,7 @@ fn finish_started(
 	closing := ms_serve_rt_conn_get(conn, CONN_IS_CLOSING) != 0
 
 	if ex_ptr.read().keep_alive == 0 or closing {
-		conn_shutdown_write(conn)
+		ms_serve_rt_conn_end(conn, false)
 		return false
 	}
 
@@ -421,7 +421,7 @@ fn finish_failed(
 	box := ex_ptr.read()
 
 	if box.response_started != 0 {
-		conn_shutdown_write(conn)
+		ms_serve_rt_conn_end(conn, false)
 		return false
 	}
 
@@ -439,7 +439,7 @@ fn finish_failed(
 	}
 
 	if drained {
-		conn_shutdown_write(conn)
+		ms_serve_rt_conn_end(conn, false)
 	} else {
 		serve_drain_peer(conn)
 	}
@@ -494,7 +494,7 @@ fn finish_completed(
 	if ok_open and drained and keeps_alive and not closing { return true }
 
 	if ok_open and drained {
-		conn_shutdown_write(conn)
+		ms_serve_rt_conn_end(conn, false)
 	} else if ok_open {
 		serve_drain_peer(conn)
 	}
@@ -509,7 +509,7 @@ fn finish_upgrade(conn Ptr[ServeConn], hijacked Bool) Void {
 		return
 	}
 
-	conn_shutdown_write(conn)
+	ms_serve_rt_conn_end(conn, false)
 }
 
 // Finishes a request that neither upgraded nor was rejected.

@@ -493,11 +493,15 @@ fn var JsonReading[T].advance(byte UInt8) T?! {
 	return ok(value)
 }
 
-fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
+fn JsonReading[T].check_open() Void! {
 	if self.finished { return error(invalid_input()) }
 
 	failure := self.failure
 	if failure != null { return error(failure.clone()) }
+}
+
+fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
+	self.check_open()?
 
 	for byte in value.values() {
 		stepped := self.advance(byte)
@@ -511,11 +515,7 @@ fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
 }
 
 fn var JsonReading[T].finish(var out &List[T]) Void! {
-	if self.finished { return error(invalid_input()) }
-
-	failure := self.failure
-	if failure != null { return error(failure.clone()) }
-
+	self.check_open()?
 	self.finished = true
 	if self.mode == ReadMode.Between { return ok() }
 	if self.mode != ReadMode.Scalar {

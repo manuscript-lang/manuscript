@@ -3,7 +3,7 @@ import (
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
 	NONE, Parser, add_doctype, alloc, append_child, imply, oe_pop, oe_push, oe_remove,
-	oe_top_atom, oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
+	oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
 	InsertionMode, is_blank from "@std/internal/html/text.ms",
 	add_comment, add_element, add_implied_element, add_leading_whitespace, add_text,
@@ -87,16 +87,6 @@ export fn before_head_im(var p &Parser) Bool {
 	return imply(p, ht_const.T_START, ht_atom.A_HEAD)
 }
 
-// Whether a start tag after the head belongs to the head.
-fn is_head_content(a Int) Bool {
-	return (
-		a == ht_atom.A_BASE or a == ht_atom.A_BASEFONT or a == ht_atom.A_BGSOUND
-		or a == ht_atom.A_LINK or a == ht_atom.A_META or a == ht_atom.A_NOFRAMES
-		or a == ht_atom.A_SCRIPT or a == ht_atom.A_STYLE or a == ht_atom.A_TEMPLATE
-		or a == ht_atom.A_TITLE
-	)
-}
-
 // Process a head-content start tag by reopening the head element.
 fn after_head_in_head(var p &Parser) Bool {
 	var head = p.head
@@ -134,7 +124,7 @@ fn after_head_start(var p &Parser) Bool {
 		return true
 	}
 
-	if is_head_content(a) { return after_head_in_head(p) }
+	if TEMPLATE_HEAD_TAGS.contains(a) { return after_head_in_head(p) }
 	if a == ht_atom.A_HEAD { return true }
 
 	return after_head_body(p)
@@ -393,44 +383,46 @@ fn frameset_start(var p &Parser) Bool {
 
 // A frameset end tag pops it, unless it is the root, and may finish the frameset.
 fn frameset_end(var p &Parser) Bool {
-	if p.tok_atom != ht_atom.A_FRAMESET or oe_top_atom(p) == ht_atom.A_HTML {
+	if p.tok_atom != ht_atom.A_FRAMESET or top_atom(p) == ht_atom.A_HTML {
 		return true
 	}
 
 	void oe_pop(p)
-	if oe_top_atom(p) != ht_atom.A_FRAMESET { p.im = InsertionMode.AfterFrameset }
+	if top_atom(p) != ht_atom.A_FRAMESET { p.im = InsertionMode.AfterFrameset }
 	return true
 }
 
-export fn in_frameset_im(var p &Parser) Bool {
-	ty := p.tok_ty
-
-	if ty == ht_const.T_COMMENT {
+fn add_ws_or_comment(var p &Parser) Bool {
+	if p.tok_ty == ht_const.T_COMMENT {
 		add_comment(p)
-	} else if ty == ht_const.T_TEXT {
+		return true
+	}
+
+	if p.tok_ty == ht_const.T_TEXT {
 		s := tok_whitespace_only(p)
 		if s != "" { add_text(p, s) }
-	} else if ty == ht_const.T_START {
-		return frameset_start(p)
-	} else if ty == ht_const.T_END {
-		return frameset_end(p)
+		return true
 	}
+
+	return false
+}
+
+export fn in_frameset_im(var p &Parser) Bool {
+	if add_ws_or_comment(p) { return true }
+	if p.tok_ty == ht_const.T_START { return frameset_start(p) }
+	if p.tok_ty == ht_const.T_END { return frameset_end(p) }
 
 	return true
 }
 
 export fn after_frameset_im(var p &Parser) Bool {
-	if p.tok_ty == ht_const.T_COMMENT {
-		add_comment(p)
-	} else if p.tok_ty == ht_const.T_TEXT {
-		s := tok_whitespace_only(p)
-		if s != "" { add_text(p, s) }
-	} else if p.tok_ty == ht_const.T_START {
+	if add_ws_or_comment(p) { return true }
+
+	if p.tok_ty == ht_const.T_START {
 		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
 		if p.tok_atom == ht_atom.A_NOFRAMES { return in_head_im(p) }
 	} else if p.tok_ty == ht_const.T_END and p.tok_atom == ht_atom.A_HTML {
 		p.im = InsertionMode.AfterAfterFrameset
-		return true
 	}
 
 	return true
@@ -439,14 +431,16 @@ export fn after_frameset_im(var p &Parser) Bool {
 export fn after_after_body_im(var p &Parser) Bool {
 	if p.tok_ty == ht_const.T_ERROR { return true }
 
-	if p.tok_ty == ht_const.T_TEXT {
-		if is_blank(p.tok_data) { return in_body_im(p) }
-	} else if p.tok_ty == ht_const.T_START {
-		if p.tok_atom == ht_atom.A_HTML { return in_body_im(p) }
-	} else if p.tok_ty == ht_const.T_COMMENT {
+	if p.tok_ty == ht_const.T_COMMENT {
 		append_doc_comment(p)
 		return true
-	} else if p.tok_ty == ht_const.T_DOCTYPE {
+	}
+
+	if (
+		p.tok_ty == ht_const.T_DOCTYPE
+		or (p.tok_ty == ht_const.T_TEXT and is_blank(p.tok_data))
+		or (p.tok_ty == ht_const.T_START and p.tok_atom == ht_atom.A_HTML)
+	) {
 		return in_body_im(p)
 	}
 

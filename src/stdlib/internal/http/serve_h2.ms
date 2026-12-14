@@ -5,10 +5,12 @@ import (
 	Ptr, c_fn, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_serve_rt_call_handler, ms_serve_rt_conn_consume, ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get, ms_serve_rt_conn_set, ms_serve_rt_conn_set_h2_state,
-	ms_serve_rt_conn_take_h2, ms_serve_rt_spawn, ms_serve_rt_task_join,
-	ms_serve_rt_token_park_at, ms_task_cancel, msrt_shield_enter, msrt_shield_exit,
+	ms_h2_events, ms_h2_finish, ms_h2_recv, ms_h2_session_free, ms_h2_session_new,
+	ms_h2_submit_goaway, ms_h2_submit_rst, ms_h2_take_fields, ms_serve_rt_call_handler,
+	ms_serve_rt_conn_consume, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
+	ms_serve_rt_conn_set_h2_state, ms_serve_rt_conn_slot, ms_serve_rt_conn_take_h2,
+	ms_serve_rt_spawn, ms_serve_rt_task_join, ms_serve_rt_token_park_at, ms_task_cancel,
+	msrt_shield_enter, msrt_shield_exit,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	ms_token_new from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -17,16 +19,13 @@ import (
 	header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
 	H2_CANCEL, H2_INTERNAL_ERROR, H2_NO_ERROR, end_h2_input, flush_h2_first,
-	free_h2_stream, h2_events, h2_finish_out, h2_flush_writer, h2_recv, h2_session_free,
-	h2_session_new, h2_submit_goaway, h2_submit_rst, h2_take_fields, h2_writer_loop,
-	remove_h2_stream, reset_h2_stream, send_h2_error,
-	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
+	free_h2_stream, h2_flush_writer, h2_writer_loop, remove_h2_stream, reset_h2_stream,
+	send_h2_error, wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
-	CONN_SET_IDLE, CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2DateCache, H2Stream,
-	ServeConn, ServeEx, admission_problem, conn_idle_list, conn_idle_unlist,
-	conn_unadmit, error_plan, free_serve_ex, new_serve_ex, put_slots, serve_addr_to_int,
-	serve_deadline_after, serve_token_free, serve_token_post,
-	take_slots from "@std/internal/http/serve_types.ms",
+	CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2Stream, ServeConn, ServeEx,
+	admission_problem, error_plan, free_serve_ex, new_serve_ex, put_slots,
+	serve_addr_to_int, serve_deadline_after, serve_token_free, serve_token_post,
+	take_slots, wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
 	decimal_value from "@std/internal/text/ascii.ms",
 )
@@ -280,7 +279,7 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], req &H2Request) Int {
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), sp.read().deadline_ns, 0
 	).to_int()
-	conn_unadmit(rt_conn)
+	void ms_serve_rt_conn_slot(rt_conn, 0)
 	return failure
 }
 
@@ -289,14 +288,15 @@ fn run_h2_handler(ex_ptr Ptr[ServeEx], sp Ptr[H2Stream], req &H2Request) Int {
 fn finish_h2_stream(
 	ex_ptr Ptr[ServeEx], cptr Ptr[H2Conn], ng Ptr[H2Session], sid, failure Int
 ) Void {
-	var cache = H2DateCache(sec: -1, cached: "")
 	var after = ex_ptr.read()
 
 	if failure != 0 and after.response_started == 0 {
 		plan := error_plan(after, failure == 3)
-		send_h2_error(cptr, cache, sid, plan.status, plan.reason)
+		send_h2_error(cptr, sid, plan.status, plan.reason)
 	} else if failure != 0 {
-		h2_submit_rst(ng, sid, if failure == 3 { H2_CANCEL } else { H2_INTERNAL_ERROR })
+		ms_h2_submit_rst(
+			ng, sid, if failure == 3 { H2_CANCEL } else { H2_INTERNAL_ERROR }
+		)
 		h2_flush_writer(cptr)
 	} else if after.response_started == 0 {
 		var length UInt? = 0
@@ -309,7 +309,7 @@ fn finish_h2_stream(
 
 		void flush_h2_first(ex_ptr, Bytes(), length, true)
 	} else if after.response_closed == 0 {
-		h2_finish_out(ng, sid)
+		ms_h2_finish(ng, sid)
 		h2_flush_writer(cptr)
 	}
 }
@@ -320,18 +320,17 @@ fn start_h2_request(
 	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], sp Ptr[H2Stream],
 	var req &H2Request
 ) Int {
-	var cache = H2DateCache(sec: -1, cached: "")
 	sid := sp.read().stream_id
 
 	if req.status != 0 {
-		send_h2_error(cptr, cache, sid, req.status, req.reason)
+		send_h2_error(cptr, sid, req.status, req.reason)
 		return -1
 	}
 
 	problem := admission_problem(rt_conn)
 
 	if not problem.is_empty() {
-		send_h2_error(cptr, cache, sid, 503, problem)
+		send_h2_error(cptr, sid, 503, problem)
 		return -1
 	}
 
@@ -360,7 +359,9 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 
 	var taken List[MsH2Field] = []
 	ng_fields := cptr.read().ng
-	if ng_fields != null { taken = h2_take_fields(ng_fields, sp.read().stream_id) }
+	if ng_fields != null {
+		taken = ms_h2_take_fields(ng_fields, sp.read().stream_id).get_or([])
+	}
 
 	var head = read_h2_fields(taken, c.max_body)
 	var req = build_h2_request(head)
@@ -400,7 +401,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	if tid == 0 {
 		remove_h2_stream(cptr, sp)
 		free_h2_stream(sp)
-		h2_submit_rst(ng, ev_sid, H2_INTERNAL_ERROR)
+		ms_h2_submit_rst(ng, ev_sid, H2_INTERNAL_ERROR)
 		return
 	}
 
@@ -409,9 +410,9 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 }
 
 // A request head arrived: serve it, or answer that it was too large.
-fn on_h2_head(cptr Ptr[H2Conn], ev &MsH2Event, var cache &H2DateCache) Void {
+fn on_h2_head(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	if ev.oversized != 0 {
-		send_h2_error(cptr, cache, ev.stream_id, 431, "request header fields too large")
+		send_h2_error(cptr, ev.stream_id, 431, "request header fields too large")
 		return
 	}
 
@@ -424,17 +425,15 @@ fn send_goaway(cptr Ptr[H2Conn], ng Ptr[H2Session]) Void {
 	if c.goaway_sent != 0 { return }
 
 	c.goaway_sent = 1
-	h2_submit_goaway(ng, c.last_stream_id, H2_NO_ERROR)
+	ms_h2_submit_goaway(ng, c.last_stream_id, H2_NO_ERROR)
 }
 
 // Handles one session event.
-fn handle_h2_event(
-	cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event, var cache &H2DateCache
-) Void {
+fn handle_h2_event(cptr Ptr[H2Conn], ng Ptr[H2Session], ev &MsH2Event) Void {
 	sid := ev.stream_id
 
 	match ev.kind {
-		1 => on_h2_head(cptr, ev, cache)
+		1 => on_h2_head(cptr, ev)
 		2 => wake_h2_window(cptr, sid)
 		3 => end_h2_input(cptr, sid)
 		4 => reset_h2_stream(cptr, sid)
@@ -446,17 +445,15 @@ fn handle_h2_event(
 
 // Feeds the buffered input to the session and handles the events it produced. Returns
 // false when the session failed.
-fn pump_h2_unread(
-	rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session], var cache &H2DateCache
-) Bool {
+fn pump_h2_unread(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Bool {
 	unread := msstd_serve_rt_conn_unread(rt_conn)
 	ulen := unread.length()
-	got := h2_recv(ng, unread)
+	got := ms_h2_recv(ng, unread)
 	ms_serve_rt_conn_consume(rt_conn, ulen)
 	if got < 0 { return false }
 
-	for ev in h2_events(ng) {
-		handle_h2_event(cptr, ng, ev, cache)
+	for ev in ms_h2_events(ng).get_or([]) {
+		handle_h2_event(cptr, ng, ev)
 	}
 	h2_flush_writer(cptr)
 	return true
@@ -471,7 +468,7 @@ fn open_h2_session(rt_conn Ptr[ServeConn]) Ptr[H2Session]? {
 		return np
 	}
 
-	return h2_session_new(ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER))
+	return ms_h2_session_new(ms_serve_rt_conn_get(rt_conn, CONN_MAX_HEADER))
 }
 
 // Allocates the connection state and starts its writer task, or returns null.
@@ -496,41 +493,16 @@ fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn]? {
 	return cptr
 }
 
-// Waits for input while no stream is open; the server may take an idle connection.
-// Returns false when the connection should stop, setting `taken` when it was taken.
-fn wait_h2_input(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], var taken &Bool) Bool {
-	idle := cptr.read().stream_count == 0
-
-	if idle {
-		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		conn_idle_list(rt_conn)
-	}
-
-	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
-	fst := ms_serve_rt_conn_fill(
-		rt_conn, if idle { serve_deadline_after(timeout_ns) } else { -1 }
-	)
-
-	if idle and conn_idle_unlist(rt_conn) != 0 {
-		taken = true
-		return false
-	}
-
-	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
-	return fst.to_int() == MS_STATUS_OK
-}
-
 // Serves the connection until it closes, goes away, or is taken. Returns whether the
 // server took it.
 fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Bool {
-	var cache = H2DateCache(sec: -1, cached: "")
 	var taken = false
 
 	while true {
 		h2_flush_writer(cptr)
 
 		if ms_serve_rt_conn_get(rt_conn, CONN_UNREAD_LEN) > 0 {
-			if not pump_h2_unread(rt_conn, cptr, ng, cache) { break }
+			if not pump_h2_unread(rt_conn, cptr, ng) { break }
 
 			continue
 		}
@@ -541,7 +513,13 @@ fn run_h2_conn(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) Bool
 			if cptr.read().stream_count == 0 { break }
 		}
 
-		if not wait_h2_input(rt_conn, cptr, taken) { break }
+		idle := cptr.read().stream_count == 0
+		dl := if idle {
+			serve_deadline_after(ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS))
+		} else {
+			-1
+		}
+		if wait_conn_input(rt_conn, idle, dl, taken) != MS_STATUS_OK { break }
 	}
 
 	return taken
@@ -577,7 +555,7 @@ export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
 	cptr := new_h2_conn(rt_conn, ng)
 
 	if cptr == null {
-		h2_session_free(ng)
+		ms_h2_session_free(ng)
 		return
 	}
 
@@ -590,7 +568,7 @@ export fn serve_h2_conn(rt_conn Ptr[ServeConn]) Void {
 
 	if not taken {
 		ms_serve_rt_conn_set_h2_state(rt_conn, null, 0)
-		h2_session_free(ng)
+		ms_h2_session_free(ng)
 	}
 
 	serve_token_free(ce.out_token)
