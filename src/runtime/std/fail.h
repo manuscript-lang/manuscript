@@ -18,5 +18,6 @@ static inline uint8_t ms_std_uv(int code, const char *operation, MsSpan name, Ms
 }
 uint8_t ms_std_uv_text(int code, const char *operation, MsSpan name, MsErr *err);
 uint8_t ms_std_kill(int code, MsErr *err);
+void ms_process_signal_deliver(int sig);
 
 #endif

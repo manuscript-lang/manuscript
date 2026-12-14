@@ -4,20 +4,10 @@
 
 #include "base/safe.h"
 
-typedef struct MsSysSignals MsSysSignals;
-enum { MS_SYS_SIGNAL_MAX = 64, MS_SYS_SIGNALS_FULL = -1 };
-typedef void (*MsSysSignalNotify)(void *context);
+enum { MS_SYS_SIGNAL_MAX = 64 };
 
 bool ms_sys_signal_valid(int64_t signal);
 bool ms_sys_signal_self_by_raise(void);
-void ms_sys_signal_raise(int signal);
-MS_NODISCARD MS_NONNULL_ARGS(5) int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify,
-                                                        void *context, MsSysSignals **out);
-MS_NONNULL size_t ms_sys_signals_take(MsSysSignals *observer, uint8_t *out, size_t capacity);
-MS_NONNULL int ms_sys_signals_fd(const MsSysSignals *observer);
-MS_NONNULL bool ms_sys_signals_pending(const MsSysSignals *observer);
-MS_NONNULL void ms_sys_signals_stop(MsSysSignals *observer);
-MS_NONNULL void ms_sys_signals_destroy(MsSysSignals *observer);
 
 typedef struct MsSysGroup MsSysGroup;
 MS_RETURNS_NONNULL MsSysGroup *ms_sys_group_new(int64_t pid, void *process_handle);

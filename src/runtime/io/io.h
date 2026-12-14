@@ -41,6 +41,24 @@ MS_NODISCARD MS_NONNULL bool ms_io_wait(int64_t timeout_ns, MsIoReady *out, size
 MsIoReactor *ms_io_reactor_current(void);
 MS_NONNULL void *ms_io_reactor_loop(MsIoReactor *reactor);
 
+/* ---- shared libuv service loop ---- */
+typedef struct MsServiceOp MsServiceOp;
+struct MsServiceOp {
+  MsServiceOp *next;
+  void (*start)(MsServiceOp *op);
+  uint64_t token;
+  void *sem;
+  _Atomic uint32_t references;
+  int status;
+};
+
+MS_NODISCARD void *ms_service_op_new(size_t size, void (*start)(MsServiceOp *op));
+void ms_service_post(MsServiceOp *op);
+int ms_service_run_sync(MsServiceOp *op);
+void ms_service_op_done(MsServiceOp *op, int status);
+void *ms_service_loop(void);
+bool ms_service_on_thread(void);
+
 /* ---- stop signals & grace timer ---- */
 enum { MS_STOP_INTERRUPT = 2, MS_STOP_TERMINATE = 15 };
 typedef void (*MsStopFn)(int signal);

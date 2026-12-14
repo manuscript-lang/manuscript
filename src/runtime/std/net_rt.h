@@ -15,24 +15,9 @@
 #include "base/string.h"
 #include "runtime/sys/spin.h"
 
-typedef struct MsNetOp MsNetOp;
-struct MsNetOp {
-  MsNetOp *next;
-  void (*start)(MsNetOp *);
-  uint64_t token;
-  uv_sem_t *sem;
-  atomic_uint references;
-  int status;
-};
 /* Socket results beside libuv's negative error codes. */
 enum { MS_NET_CLOSED = -100000, MS_NET_TIMED_OUT = -100001, MS_NET_CANCELLED = -100002, MS_NET_ROUSED = -100003 };
 
-MS_NODISCARD void *ms_net_op_new(size_t size, void (*start)(MsNetOp *));
-void ms_net_run_sync(MsNetOp *op);
-void ms_net_post(MsNetOp *op);
-void ms_net_op_done(MsNetOp *op, int status);
-uv_loop_t *ms_net_loop(void);
-bool ms_net_on_loop_thread(void);
 int64_t ms_net_timeout(uint8_t has_timeout, int64_t timeout);
 int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses);
 
