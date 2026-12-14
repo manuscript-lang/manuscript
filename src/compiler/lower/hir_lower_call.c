@@ -324,13 +324,49 @@ static HirOperand hl_call_arg_op(const HirTerm *t, const MsCall *call, uint32_t 
   return t->args[param_idx < t->nargs ? param_idx : 0];
 }
 
+void hl_emit_unwind_exit(HirLowerCtx *hl) {
+  if (hl->has_res_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
+    const uint32_t pause_fn = lower_rt_extern(hl->cx, "msrt_unwinding_pause", NULL, 0, MIR_VOID, false);
+    const uint32_t resume_fn = lower_rt_extern(hl->cx, "msrt_unwinding_resume", NULL, 0, MIR_VOID, false);
+    const uint32_t enter_fn = lower_rt_extern(hl->cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false);
+    const uint32_t exit_fn = lower_rt_extern(hl->cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false);
+    (void)mir_b_call_rt(hl->b, pause_fn, NULL, 0);
+    (void)mir_b_call_rt(hl->b, enter_fn, NULL, 0);
+    for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
+      const uint32_t idx = i - 1;
+      if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
+      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+      const MirValue f = mir_b_load(hl->b, hl->res_live[idx], MIR_BOOL);
+      const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
+      mir_b_cond(hl->b, f, run, skip);
+      mir_b_seal_block(hl->b, run);
+      mir_b_switch_to(hl->b, run);
+      mir_b_store(hl->b, hl->res_live[idx], mir_b_bconst(hl->b, false));
+      (void)mir_b_call1(hl->b, hl->res_closer[idx], hl->slots[idx]);
+      mir_b_jmp(hl->b, skip);
+      mir_b_seal_block(hl->b, skip);
+      mir_b_switch_to(hl->b, skip);
+    }
+    (void)mir_b_call_rt(hl->b, exit_fn, NULL, 0);
+    (void)mir_b_call_rt(hl->b, resume_fn, NULL, 0);
+  }
+  lower_ret_undef(hl->b, false);
+}
+
+void hl_emit_fault_site(HirLowerCtx *hl, MirValue checked) {
+  const MirValue faulted = mir_b_emit1(hl->b, MOP_FaultSite, checked, mir_imm_none(), MIR_BOOL);
+  const MirBlock ok_bb = lower_branch_fail(hl->b, faulted, true, true);
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, ok_bb);
+}
+
 void hl_emit_unwind_check(HirLowerCtx *hl) {
   if (hl->cx->unwinding == MIR_NONE) {
     hl->cx->unwinding = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
   }
   const MirValue unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
   const MirBlock ok_bb = lower_branch_fail(hl->b, unw, true, true);
-  lower_ret_undef(hl->b, false);
+  hl_emit_unwind_exit(hl);
   mir_b_switch_to(hl->b, ok_bb);
 }
 
@@ -788,7 +824,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
         (void)mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_panic"), stys, 1, MIR_VOID, false,
                                                   MR_POSTS_FAULT),
                             &msg, 1);
-        lower_ret_undef(hl->b, false);
+        hl_emit_unwind_exit(hl);
         *diverged = true;
         if (args != stack_args) ms_free(args);
         return true;
