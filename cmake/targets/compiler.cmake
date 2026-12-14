@@ -1,7 +1,7 @@
 # L2-L5 targets: compiler layers, tooling, LSP, driver, `ms` CLI, runtime packaging, and `ms_lint`.
 
 ms_library(ms_mir compiler/mir
-  SOURCES mir_analysis.c mir_layout.c mir_module.c mir_data.c mir_cgu.c mir_elab.c mir_elab_emit.c mir_expand.c mir_glue.c
+  SOURCES mir_analysis.c mir_layout.c mir_module.c mir_data.c mir_cgu.c mir_pipeline.c mir_expand.c mir_glue.c
   LINK ms_base)
 ms_library(ms_syntax compiler/syntax SOURCES lex.c parse.c parse_decl.c parse_expr.c LINK ms_base)
 
@@ -41,10 +41,9 @@ ms_library(ms_own compiler/own SOURCES borrows.c look_stores.c moves.c own.c res
 ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c
-    lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c hir_lower.c hir_lower_ops.c
-    hir_lower_call.c hir_lower_native.c hir_lower_text.c hir_lower_util.c hir_lower_c.c hir_lower_iter.c
-    hir_lower_bound.c
+    lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c
+    hir_lower.c hir_lower_ops.c hir_lower_call.c hir_lower_native.c hir_lower_text.c
+    hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c
   LINK ms_base ms_syntax ms_check ms_hir ms_own ms_mir)
 
 # Compiler unit tests.

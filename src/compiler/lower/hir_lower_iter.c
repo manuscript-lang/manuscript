@@ -462,6 +462,52 @@ MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, 
   return res;
 }
 
+MirValue hl_emit_indexed_slot(HirLowerCtx *hl, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc, MirTy *val_out) {
+  MsName slot_name = MS_NAME_EMPTY;
+  const MsTy src = lower_source_type(hl->cx, cont_ty);
+  const uint32_t slot_fn = (src != MS_TY_NONE && ms_names_find(hl->cx->program->names, ms_span_of_text("slot"), &slot_name))
+                               ? lower_operation_method(hl->cx, src, slot_name, NULL, 0, MS_TY_NONE, false)
+                               : MIR_NONE;
+  if (slot_fn != MIR_NONE && hl->cx->module->funcs.ptr[slot_fn].nparams == 2 &&
+      hl->cx->module->funcs.ptr[slot_fn].ret == MIR_PTR) {
+    const MirFunc *sf = &hl->cx->module->funcs.ptr[slot_fn];
+    const MirTy raw_kty = hl->local_tys[key_loc];
+    MirValue key = hl->slots[key_loc] != MIR_NONE ? mir_b_load(hl->b, hl->slots[key_loc], raw_kty)
+                                                  : mir_b_use_var(hl->b, hl->vars[key_loc]);
+    key = hl_coerce_ref(hl, key, sf->params[1].ty, false);
+    const MirValue recv = sf->params[0].ty == MIR_PTR ? cont_addr : mir_b_load(hl->b, cont_addr, cont_ty);
+    const MirValue addr = mir_b_call2(hl->b, slot_fn, recv, key);
+    hl_emit_unwind_check(hl);
+    MirTy vty = MIR_NONE;
+    (void)hl_indexed_at_info(hl->cx, cont_ty, NULL, &vty, NULL, NULL);
+    if (val_out != NULL && vty != MIR_NONE) *val_out = vty;
+    return addr;
+  }
+  MirTy vty = cont_ty;
+  const MirValue v = hl_emit_indexed_at(hl, MIR_NONE, cont_addr, cont_ty, key_loc, &vty);
+  if (val_out != NULL) *val_out = vty;
+  return mir_b_slot_with(hl->b, vty, v, false);
+}
+
+uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
+                            uint32_t index) {
+  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
+      t->expr->u.call.callee->kind != MS_E_MEMBER) {
+    return index;
+  }
+  const MsExpr *callee = t->expr->u.call.callee;
+  const MsTy raw = ms_facts_type(facts, callee->u.member.left->id);
+  const MsTy recv = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count)
+                                      : MS_TY_NONE;
+  if (recv == MS_TY_NONE) return index;
+  const MsTyRow *row = ms_ty_row(&cx->program->types, recv);
+  const MsDef *def = row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
+  for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
+    if (def->operations.ptr[at].name == callee->u.member.name) return at;
+  }
+  return index;
+}
+
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {
   if (op.ast != 0) {
     const MsConversion *rc = ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_REF);

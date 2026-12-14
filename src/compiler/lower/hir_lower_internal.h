@@ -159,6 +159,7 @@ bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out
                         bool *is_iface_out);
 MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc,
                             MirTy *val_out);
+MirValue hl_emit_indexed_slot(HirLowerCtx *hl, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc, MirTy *val_out);
 bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                                MirTy recv_mty, const HirTerm *t, const MsCall *call, MsSymbolId sym);
 uint32_t hl_term_succ_count(const HirTerm *t);
@@ -200,5 +201,9 @@ bool hl_bound_native_supported(Lower *cx, const MsFacts *facts, const LowerSubst
 MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty, MirBuilder *b,
                               MirValue cap0, const MirValue *pvals);
 MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty);
+MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback);
+void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty);
+uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t, uint32_t index);
+void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, MirTy dst_ty);
 
 #endif

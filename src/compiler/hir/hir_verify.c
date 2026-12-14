@@ -599,18 +599,29 @@ static bool hir_expr_is_held_place(const MsCheckProgram *prog, const MsFacts *fa
   return false;
 }
 
+static bool hir_type_ref_is_ref(const MsTypeRef *r) {
+  return r != NULL && (r->is_ref || (r->args.len == 1 && r->args.ptr[0]->is_ref));
+}
+
 bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
   if (expr == NULL || expr->kind != MS_E_CALL) return false;
   const MsCall *c = ms_facts_call(facts, expr->id);
   if (c == NULL || c->callee_ty == MS_TY_NONE) return false;
   bool is_ref = ms_ty_result_ref(&prog->types, c->callee_ty);
-  if (!is_ref && c->callee.kind == MS_REF_OPERATION && c->callee.decl.module < prog->modules.len) {
+  if (!is_ref && c->callee.kind == MS_REF_METHOD) {
+    const MsMethodEntry *me = ms_check_method_at(prog, c->callee.decl.module, c->callee.decl.node);
+    if (me != NULL && me->source != NULL) is_ref = hir_type_ref_is_ref(me->source->func.result);
+  } else if (!is_ref && c->callee.kind == MS_REF_FUNCTION) {
+    const MsSymbolId sym = ms_check_decl_symbol((MsCheckProgram *)(uintptr_t)prog, c->callee.decl.module, c->callee.decl.node);
+    const MsDecl *d = sym != 0 ? prog->symbols.ptr[sym].decl : NULL;
+    if (d != NULL && d->kind == MS_D_FN) is_ref = hir_type_ref_is_ref(d->u.fn.result);
+  } else if (!is_ref && c->callee.kind == MS_REF_OPERATION && c->callee.decl.module < prog->modules.len) {
     const MsModule *tree = prog->modules.ptr[c->callee.decl.module].tree;
     for (uint32_t i = 0; tree != NULL && !is_ref && i < tree->ndecls; i++) {
       const MsDecl *d = tree->decls[i];
       if (d->kind == MS_D_INTERFACE && d->id == c->callee.decl.node && c->callee.index < d->u.iface.methods.len) {
         const MsMethod *m = d->u.iface.methods.ptr[c->callee.index];
-        is_ref = m->func.result != NULL && m->func.result->is_ref;
+        is_ref = hir_type_ref_is_ref(m->func.result);
         break;
       }
     }
@@ -802,9 +813,12 @@ void hir_rvalue_clear_unused(HirRvalue *rv) {
   const HirOperand none = {.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0};
   switch ((HirRvalueKind)rv->kind) {
   case HRV_CONST_INT: case HRV_CONST_BOOL: case HRV_CONST_VOID: case HRV_CONST_TEXT:
-  case HRV_MAKE_LIST: case HRV_MAKE_MAP: case HRV_MAKE_TEXT: case HRV_MAKE_CLOSURE:
+  case HRV_MAKE_LIST: case HRV_MAKE_TEXT: case HRV_MAKE_CLOSURE:
     rv->a = none;
     rv->b = none;
+    break;
+  case HRV_MAKE_MAP:
+    if (!rv->flag) { rv->a = none; rv->b = none; }
     break;
   case HRV_USE: case HRV_UNARY: case HRV_CONVERT: case HRV_ADDR_OF: case HRV_TAG:
   case HRV_LEN: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_REF: case HRV_BENCH_SINK:

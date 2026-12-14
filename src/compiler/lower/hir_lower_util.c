@@ -453,7 +453,8 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len > 0) {
+      if (s.kind == HS_ASSIGN && s.dst < hfn->places.len &&
+          (hfn->places.ptr[s.dst].proj_len > 0 || (s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag))) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
       }
       if (s.kind == HS_ASSIGN && s.rvalue.a.place < hfn->places.len &&

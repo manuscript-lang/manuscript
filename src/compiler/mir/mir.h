@@ -132,11 +132,9 @@ uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, u
 const char *mir_kind_name(MirOp op, uint32_t kind);
 
 enum { MIR_IFACE_TAG_OWNED = 0, MIR_IFACE_TAG_BOX = 1, MIR_IFACE_TAG_VIEW = 2, MIR_IFACE_TAG_MASK = 3 };
-typedef enum MirScopeMark { MSM_CLOSE = 1, MSM_REFILL, MSM_LEND, MSM_DISOWN, MSM_UNPIN } MirScopeMark;
-typedef enum MirScopeOp { MSO_BEGIN, MSO_OWN, MSO_END } MirScopeOp;
 typedef enum MirImmTag {
   MI_NONE, MI_INT, MI_FLOAT, MI_BOOL, MI_STR, MI_FUNC, MI_EXT, MI_TY, MI_TYPE, MI_FIELD, MI_CASE, MI_ALTFIELD,
-  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_SCOPE, MI_KIND
+  MI_ALTMASK, MI_TYPEMASK, MI_VTABLE, MI_METHOD, MI_CC, MI_IDX, MI_KIND
 } MirImmTag;
 typedef struct MirImm { uint8_t tag; uint32_t a, b, c; int64_t i; } MirImm;
 typedef enum MirFault { MF_POSTED } MirFault;
@@ -171,9 +169,6 @@ static inline bool mir_release_alt(const MirInst *i) { return i->op == MOP_Relea
 static inline bool mir_word_is(const MirInst *i, MirWord k) { return i->op == MOP_Leaf && i->imm.tag == MI_KIND && i->imm.a == k; }
 static inline bool mir_lit_str(const MirInst *i) { return i->op == MOP_Lit && i->imm.tag == MI_STR; }
 static inline bool mir_lit_bytes(const MirInst *i) { return i->op == MOP_Lit && i->imm.tag == MI_INT; }
-static inline bool mir_is_scope_op(const MirInst *i, MirScopeOp k) { return i->op == MOP_Scope && i->imm.i == k; }
-static inline bool mir_is_scope_mark(const MirInst *i, MirScopeMark k) { return i->op == MOP_ScopeMark && i->imm.i == (int64_t)k; }
-static inline bool mir_is_scope_release(const MirInst *i) { return mir_is_scope_mark(i, MSM_DISOWN) || mir_is_scope_mark(i, MSM_UNPIN); }
 
 typedef struct MirTarget { MirBlock block; MirValue *args; uint32_t nargs; } MirTarget;
 typedef struct MirCase { int64_t value; MirTarget target; } MirCase;

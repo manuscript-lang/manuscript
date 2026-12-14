@@ -150,19 +150,17 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   }
   case HRV_MAKE_MAP: {
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
-    if (!mir_ty_is_map(cx->module, ty, NULL, NULL) || (rv.nargs & 1u) != 0) return false;
-    if (rv.nargs > 0) {
+    if (!mir_ty_is_map(cx->module, ty, NULL, NULL)) return false;
+    if (rv.flag) {
       const MsTy src = lower_source_type(cx, ty);
       MsName add = MS_NAME_EMPTY;
       if (src == MS_TY_NONE || !ms_names_find(cx->program->names, ms_span_of_text("add"), &add) ||
           lower_operation_method(cx, src, add, NULL, 0, MS_TY_NONE, false) == MIR_NONE) {
         return false;
       }
+      return hl_conv_supported(cx, facts, subst, rv.a.ast) && hl_conv_supported(cx, facts, subst, rv.b.ast);
     }
-    for (uint32_t i = 0; i < rv.nargs; i++) {
-      if (!hl_conv_supported(cx, facts, subst, rv.args[i].ast)) return false;
-    }
-    return true;
+    return rv.nargs == 0;
   }
   case HRV_MAKE_CLOSURE: {
     const MirTy dst_ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
@@ -421,9 +419,14 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   case HRV_ADDR_OF: {
     const MirTyData *dd = dst_ty != MIR_NONE ? mir_ty_data(hl->cx->module, dst_ty) : NULL;
     if (dst_ty == MIR_PTR || (dd != NULL && dd->kind == MK_REF)) {
-      const MirValue addr = hl_place_addr(hl, rv->a.place, NULL);
-      out = dst_ty != MIR_NONE && mir_b_ty(hl->b, addr) != dst_ty ? mir_b_emit1(hl->b, MOP_Conv, addr, mir_imm_none(), dst_ty)
-                                                                  : addr;
+      MirTy pty = MIR_NONE;
+      const MirValue addr = hl_place_addr(hl, rv->a.place, &pty);
+      if (pty == dst_ty && dd != NULL && dd->kind == MK_REF) {
+        out = mir_b_load(hl->b, addr, dst_ty);
+      } else {
+        out = dst_ty != MIR_NONE && mir_b_ty(hl->b, addr) != dst_ty ? mir_b_emit1(hl->b, MOP_Conv, addr, mir_imm_none(), dst_ty)
+                                                                    : addr;
+      }
     } else {
       out = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false), dst_ty, false);
     }
@@ -463,27 +466,6 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     const MirValue tf[6] = {mir_b_opt_none(hl->b, tdef->fields[0].ty), mir_b_opt_none(hl->b, tdef->fields[1].ty), z, z, z, z};
     const MirValue table = mir_b_emit(hl->b, MOP_TypeNew, tf, 6, mir_imm_type(tid), table_ty);
     out = mir_b_emit(hl->b, MOP_TypeNew, &table, 1, mir_imm_type(mid), dst_ty);
-    if (rv->nargs > 0) {
-      const MsTy src = lower_source_type(hl->cx, dst_ty);
-      MsName add = MS_NAME_EMPTY;
-      (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
-      const uint32_t add_fn = lower_operation_method(hl->cx, src, add, NULL, 0, MS_TY_NONE, false);
-      const MirFunc *af = &hl->cx->module->funcs.ptr[add_fn];
-      const MirValue slot = mir_b_slot(hl->b, dst_ty);
-      mir_b_store(hl->b, slot, out);
-      for (uint32_t i = 0; i < rv->nargs; i += 2) {
-        const MirValue k =
-            hl_coerce_ref(hl, hl_apply_conv(hl, rv->args[i].ast, hl_load_operand(hl, rv->args[i], true, NULL), true),
-                          af->params[1].ty, true);
-        const MirValue v =
-            hl_coerce_ref(hl, hl_apply_conv(hl, rv->args[i + 1].ast, hl_load_operand(hl, rv->args[i + 1], true, NULL), true),
-                          af->params[2].ty, true);
-        const MirValue a[3] = {slot, k, v};
-        (void)mir_b_call(hl->b, add_fn, a, 3);
-        hl_emit_unwind_check(hl);
-      }
-      out = mir_b_take(hl->b, slot, dst_ty);
-    }
     break;
   }
   case HRV_MAKE_CLOSURE:
@@ -857,6 +839,22 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   }
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   return true;
+}
+
+void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, MirTy dst_ty) {
+  const MsTy src = lower_source_type(hl->cx, dst_ty);
+  MsName add = MS_NAME_EMPTY;
+  (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
+  const uint32_t add_fn = lower_operation_method(hl->cx, src, add, NULL, 0, MS_TY_NONE, false);
+  const MirFunc *af = &hl->cx->module->funcs.ptr[add_fn];
+  const MirValue slot = hl_place_addr(hl, dst, NULL);
+  const MirValue k = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true),
+                                   af->params[1].ty, true);
+  const MirValue v = hl_coerce_ref(hl, hl_apply_conv(hl, rv->b.ast, hl_load_operand(hl, rv->b, true, NULL), true),
+                                   af->params[2].ty, true);
+  const MirValue a[3] = {slot, k, v};
+  (void)mir_b_call(hl->b, add_fn, a, 3);
+  hl_emit_unwind_check(hl);
 }
 
 void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn) {

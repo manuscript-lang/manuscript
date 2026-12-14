@@ -270,8 +270,8 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         const MirValue cont = mir_b_load(hl->b, addr, cur);
         addr = hl_buf_slot(hl, cont, cur, hl_load_index(hl, pr.idx), &cur);
       } else {
-        const MirValue v = hl_emit_indexed_at(hl, MIR_NONE, addr, cur, pr.idx, &cur);
-        addr = mir_b_slot_with(hl->b, cur, v, false);
+        addr = hl_emit_indexed_slot(hl, addr, cur, pr.idx, &cur);
+        c_view = mir_is_c_struct(hl->cx->module, cur);
       }
     }
   }
@@ -754,6 +754,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
             }
             if (all_borrowed) { rv.flag = true; borrow_prop = true; }
           }
+        }
+        if (rv.kind == HRV_MAKE_MAP && rv.flag) {
+          hl_emit_map_insert(&hl, s.dst, &rv, dty);
+          continue;
         }
         const MirValue val = hl_emit_rvalue(&hl, &rv, dty, s.ast);
         if (val == MIR_NONE) { ok = false; break; }

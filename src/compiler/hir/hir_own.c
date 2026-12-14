@@ -600,7 +600,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           consume_op(prog, fn, pix, s.rvalue.args[i], st, nplaces, &out, flags, sites, cur_borrows, bi, si, live_out_bi, emit, s.pos, stats, diags);
         }
       }
-      if (s.dst < nplaces) {
+      if (s.dst < nplaces && !(s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag)) {
         const HirLocal droot = fn->places.ptr[s.dst].root;
         HirPlaceId replaced_old = HIR_NO_PLACE;
         if (emit) {

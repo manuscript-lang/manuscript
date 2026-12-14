@@ -72,29 +72,27 @@ static uint32_t native_thunk(Lower *cx, MsTy recv, MsName op_name, const MirMeth
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
   params[0] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
   for (uint32_t i = 0; i < sig->nparams; i++) params[i + 1] = (MirParam){sig->params[i], (uint8_t)(mir_owns(sig->owned, i) ? MM_MOVE : MM_BORROW)};
-  const MirFunc stub = {.name = name, .params = params, .nparams = nparams, .ret = sig->ret};
-  LowerFn fn = lower_fn_begin(cx, 0, &stub, MFK_METHOD, 16, false); fn.b.func.linkage = ML_INTERNAL;
-  MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE}; mir_b_params(&fn.b, args, nparams);
-  const MirValue at = args[0]; args[0] = mir_b_load(&fn.b, args[0], data_ty);
+  MirBuilder b;
+  mir_b_init(&b, cx->module, name, params, nparams, sig->ret);
+  b.func.kind = MFK_METHOD;
+  b.func.ret_borrowed = sig->ret_borrowed;
+  b.func.linkage = ML_INTERNAL;
+  MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
+  mir_b_params(&b, args, nparams);
+  args[0] = mir_b_load(&b, args[0], data_ty);
   bool moved[LOWER_THUNK_PARAMS] = {0};
   for (uint32_t i = 1; i < nparams; i++) moved[i] = params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
   const IfaceMismatch owned = {moved, nparams, MIR_NONE, data_ty};
-  for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) require_same_iface(&fn.b, args, i, own, sig->ret, &owned);
-  for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) unwrap_iface_self(&fn.b, args, i, data_ty, moved[i]);
-  MirValue res = MIR_NONE; const MsSpan op = ms_names_span(cx->program->names, op_name);
-  if (sig->ret == MIR_PTR) {
-    if (nparams != 2 || !fn_native_address(&fn, op, args[0], args[1], &res) || fn.failed) {
-      return (void)lower_fail(cx, "the interface operation `%.*s` returns the address of a part, and its receiver type's own form names none", (int)op.len, (const char *)op.ptr), MIR_NONE;
-    }
-    mir_b_ret(&fn.b, res); return lower_b_finish(&fn.b);
+  for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) require_same_iface(&b, args, i, own, sig->ret, &owned);
+  for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) unwrap_iface_self(&b, args, i, data_ty, moved[i]);
+  const MsSpan op = ms_names_span(cx->program->names, op_name);
+  const MirValue res = lower_hir_vtable_native(cx, &b, recv, op_name, sig, data_ty, args);
+  if (res == MIR_NONE || cx->failed) {
+    lower_b_discard(&b);
+    return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len, (const char *)op.ptr), MIR_NONE;
   }
-  fn_native_returns_view(&fn, recv, op, sig->ret_borrowed);
-  const bool done = sig->ret_borrowed ? fn_native_through(&fn, at, recv, op, nparams, args, sig->ret, &res) : fn_native_on(&fn, NULL, recv, op, nparams, args, sig->ret, &res);
-  fn.native_view_of = 0;
-  if (!done || fn.failed) return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len, (const char *)op.ptr), MIR_NONE;
-  if (sig->ret != MIR_VOID && res != MIR_NONE && fn_fresh_owner(&fn, res)) mir_b_disown(&fn.b, res);
-  fn_scope_unwind(&fn, 0); mir_b_ret(&fn.b, res);
-  return lower_b_finish(&fn.b);
+  mir_b_ret(&b, res);
+  return lower_b_finish(&b);
 }
 
 static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy iface, MsName name) {
@@ -138,15 +136,18 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy iface)
   return built;
 }
 
-MirValue lower_place_read(LowerFn *fn, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed) {
-  fn_unwind_site(fn, addr);
-  MirValue part = nullable ? lower_opt_view_at(&fn->b, addr, ret)
-                           : mir_ty_data(fn->cx->module, ret)->kind == MK_VOID ? mir_b_unit(&fn->b) : mir_b_load(&fn->b, addr, ret);
-  if (!ret_borrowed && mir_needs_drop(fn->cx->module, ret)) {
-    const MirTyData *rd = mir_ty_data(fn->cx->module, ret);
-    part = rd->kind == MK_IFACE ? mir_b_emit1(&fn->b, MOP_IfaceOwn, part, mir_imm_none(), ret)
-           : mir_tydata_is_alt(rd) ? mir_b_emit1(&fn->b, MOP_AltBorrow, part, mir_imm_none(), ret) : mir_b_clone(&fn->b, part, ret);
-    mir_b_disown(&fn->b, part);
+MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed) {
+  if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+  const MirBlock ok = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+  lower_ret_undef(b, ret_borrowed);
+  mir_b_switch_to(b, ok);
+  MirValue part = nullable ? lower_opt_view_at(b, addr, ret)
+                           : mir_ty_data(cx->module, ret)->kind == MK_VOID ? mir_b_unit(b) : mir_b_load(b, addr, ret);
+  if (!ret_borrowed && mir_needs_drop(cx->module, ret)) {
+    const MirTyData *rd = mir_ty_data(cx->module, ret);
+    part = rd->kind == MK_IFACE    ? mir_b_emit1(b, MOP_IfaceOwn, part, mir_imm_none(), ret)
+           : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_AltBorrow, part, mir_imm_none(), ret)
+                                   : mir_b_clone(b, part, ret);
   }
   return part;
 }
@@ -164,114 +165,20 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
   if (nparams > LOWER_MAX_ARGS) return (void)lower_fail(cx, "an interface operation takes too many arguments"), MIR_NONE;
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
   for (uint32_t i = 0; i < nparams; i++) mp[i] = (MirParam){params[i], (uint8_t)(i > 0 && mir_owns(sig->owned, i - 1) ? MM_MOVE : MM_BORROW)};
-  const MirFunc stub = {.name = name, .params = mp, .nparams = nparams, .ret = ret, .ret_borrowed = mir_needs_drop(cx->module, ret)};
-  LowerFn fn = lower_fn_begin(cx, 0, &stub, MFK_NORMAL, 0, false); fn.b.func.linkage = ML_INTERNAL; fn.b.func.loc.file = MIR_NONE;
-  MirValue args[LOWER_MAX_ARGS]; mir_b_params(&fn.b, args, nparams);
-  for (uint32_t i = 1; i < nparams; i++) if (i - 1 < sig->nparams && sig->params[i - 1] == MIR_PTR && params[i] != MIR_PTR) args[i] = mir_b_ptr_of(&fn.b, args[i]);
-  const MirValue addr = mir_b_emit(&fn.b, MOP_Call, args, nparams, (MirImm){.tag = MI_METHOD, .a = d->id, .b = index}, MIR_PTR);
-  mir_b_ret(&fn.b, lower_place_read(&fn, addr, ret, nullable, stub.ret_borrowed));
-  const uint32_t built = lower_b_finish(&fn.b);
+  const bool ret_borrowed = mir_needs_drop(cx->module, ret);
+  MirBuilder b;
+  mir_b_init(&b, cx->module, name, mp, nparams, ret);
+  b.func.ret_borrowed = ret_borrowed;
+  b.func.linkage = ML_INTERNAL;
+  b.func.loc.file = MIR_NONE;
+  MirValue args[LOWER_MAX_ARGS];
+  mir_b_params(&b, args, nparams);
+  for (uint32_t i = 1; i < nparams; i++) if (i - 1 < sig->nparams && sig->params[i - 1] == MIR_PTR && params[i] != MIR_PTR) args[i] = mir_b_ptr_of(&b, args[i]);
+  const MirValue addr = mir_b_emit(&b, MOP_Call, args, nparams, (MirImm){.tag = MI_METHOD, .a = d->id, .b = index}, MIR_PTR);
+  mir_b_ret(&b, lower_place_read(cx, &b, addr, ret, nullable, ret_borrowed));
+  const uint32_t built = lower_b_finish(&b);
   cx->vtables.ptr[id] = built;
   return built;
-}
-
-/* ---- expression conversions ---- */
-
-static const MsConversion *find_conversion(const MsFacts *facts, MsNode node) {
-  size_t lo = 0, hi = facts->conversions.len;
-  while (lo < hi) { const size_t mid = lo + (hi - lo) / 2; if (facts->conversions.ptr[mid].node < node) lo = mid + 1; else hi = mid; }
-  return lo < facts->conversions.len && facts->conversions.ptr[lo].node == node ? &facts->conversions.ptr[lo] : NULL;
-}
-
-static MirValue view_as_interface(LowerFn *fn, const MsExpr *expr, const MsConversion *conv, MirValue value) {
-  const uint32_t vt = lower_vtable(fn->cx, &fn->subst, conv->from, conv->to);
-  if (vt == MIR_NONE) return fn_fail_val(fn, "a value cannot be viewed as this interface: a method of the interface has no body for its type");
-  const MirImm imm = {.tag = MI_VTABLE, .a = vt}; const MirTy to = fn_type(fn, conv->to);
-  const bool place = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER;
-  if (!place && fn->temps && fn_temp_closes(fn, conv->from) && fn_owns_result(fn, value) && fn_type(fn, conv->from) == fn_val_ty(fn, value)) {
-    const bool held = fn_val_drops(fn, value); const MirValue owned = fn_own_temporary(fn, conv->from, value);
-    return held ? fn_emit1(fn, MOP_IfaceBorrow, owned, imm, to) : mir_b_emit1(&fn->b, MOP_IfaceNew, owned, imm, to);
-  }
-  const bool shared = place ? ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE || fn_names_borrowed_place(fn, expr) : !fn_fresh_owner(fn, value);
-  if (!((shared && fn_val_drops(fn, value)) || (place && fn->returns_borrow))) {
-    if (fn_fresh_owner(fn, value)) mir_b_disown(&fn->b, value);
-    return fn_emit1(fn, MOP_IfaceNew, value, imm, to);
-  }
-  if (!fn->returns_borrow) return fn_emit1(fn, MOP_IfaceBorrow, value, imm, to);
-  const MirValue view = mir_b_emit1(&fn->b, MOP_IfaceNew, value, (MirImm){.tag = MI_VTABLE, .a = vt, .b = 1}, to);
-  mir_b_disown(&fn->b, view);
-  return view;
-}
-
-static MirValue apply_conversion(LowerFn *fn, const MsExpr *expr, const MsConversion *conv, MirValue value) {
-  switch (conv->kind) {
-  case MS_CONV_INTERFACE_VIEW: return view_as_interface(fn, expr, conv, value);
-  case MS_CONV_OPTIONAL_WRAP: {
-    const MirTy to = fn_type(fn, conv->to);
-    if (fn_val_ty(fn, value) == to) return value;
-    const MsTy payload = ms_ty_args(&fn->cx->program->types, conv->to)[0]; const MsTyTable *t = &fn->cx->program->types;
-    if (payload != conv->from && !(fn_is_c_ptr_builtin(t, payload) && fn_is_c_ptr_builtin(t, conv->from))) {
-      const MsConversion inner = {conv->node, MS_CONV_INTERFACE_VIEW, conv->from, payload};
-      value = view_as_interface(fn, expr, &inner, value);
-      if (value == MIR_NONE) return MIR_NONE;
-      return fn_val_drops(fn, value) && !fn_fresh_owner(fn, value) ? mir_b_opt_view(&fn->b, value, to) : fn_opt_some(fn, value, to);
-    }
-    const MsRef *ref = expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER ? ms_facts_ref(fn->facts, expr->id) : NULL;
-    const bool of_temp = fn->read_moves && expr->kind == MS_E_MEMBER && (expr->u.member.left->kind == MS_E_CALL || expr->u.member.left->kind == MS_E_BINARY);
-    const bool kept = ref != NULL && ref->kind != MS_REF_CASE && ref->kind != MS_REF_TYPE && ref->kind != MS_REF_CONSTANT && ms_facts_use(fn->facts, expr->id) != MS_USE_MOVE && !of_temp;
-    if (!fn_val_drops(fn, value) || (!kept && fn_fresh_owner(fn, value))) return fn_opt_some(fn, value, to);
-    if (!mir_ty_opt_boxed(fn->cx->module, fn_val_ty(fn, value))) return mir_b_opt_view(&fn->b, value, to);
-    const MirValue cell = mir_b_slot_with(&fn->b, fn_val_ty(fn, value), value, false);
-    return mir_b_emit1(&fn->b, MOP_Conv, cell, mir_imm_none(), to);
-  }
-  case MS_CONV_NARROW: {
-    const MirTy payload = fn_type(fn, conv->to); const MsRef *ref = fn_name_fact(fn, expr);
-    const uint32_t pat = ref != NULL ? ref->local + (fn->lambda != NULL ? 1u : 0u) : 0;
-    const bool bparam = ref != NULL && ref->kind == MS_REF_PARAM && pat < fn->b.func.nparams && fn->b.func.params[pat].mode != MM_MOVE;
-    const bool moves = fn->narrow_take == expr || ((ms_facts_use(fn->facts, expr->id) == MS_USE_MOVE || (fn->read_moves && expr->kind == MS_E_NAME && fn_is_last(fn, expr->id))) && fn_fresh_owner(fn, value));
-    if (!bparam && moves) {
-      MirTy taken = payload; MirValue unboxed = value;
-      if (fn_val_ty(fn, value) == payload) mir_b_disown(&fn->b, value); else unboxed = fn_take_payload(fn, value, &taken);
-      MirVar owner = 0;
-      if (expr->kind == MS_E_NAME && fn_owned_local(fn, expr, &owner) && fn->b.vars.ptr[owner].mode == MM_MOVE) mir_b_def_var(&fn->b, owner, mir_b_opt_none(&fn->b, fn_val_ty(fn, value)));
-      if (fn->narrow_take == expr || fn_val_drops(fn, unboxed)) fn_own(fn, fn_scope(fn), unboxed);
-      return unboxed;
-    }
-    return fn_val_ty(fn, value) == payload ? value : mir_b_opt_get(&fn->b, value, payload);
-  }
-  case MS_CONV_FUNCTION_VALUE: return fn_adapt_function(fn, value, fn_type(fn, conv->to), conv->to);
-  case MS_CONV_UINT_INDEX: return mir_b_emit1(&fn->b, MOP_Conv, value, mir_imm_none(), MIR_INT);
-  case MS_CONV_DEREF: return fn_val_kind(fn, value) == MK_REF ? mir_b_load(&fn->b, value, fn_type(fn, conv->to)) : value;
-  case MS_CONV_SHARED_BORROW: {
-    const MirTyData *sd = fn_ty_data(fn, fn_val_ty(fn, value));
-    const MirTy cell_ty = fn->cx->module->type_defs.ptr[sd->id].fields[0].ty;
-    MirValue cell = fn_emit1(fn, MOP_TypeGet, value, mir_imm_field(sd->id, 0), cell_ty);
-    if (fn_ty_data(fn, cell_ty)->is_opt) cell = mir_b_opt_get(&fn->b, cell, MIR_PTR);
-    return mir_b_load(&fn->b, cell, fn_type(fn, conv->to));
-  }
-  default: return fn_fail_val(fn, "this conversion (kind %d) is not lowered yet", (int)conv->kind);
-  }
-}
-
-const MsConversion *fn_conversion(const LowerFn *fn, const MsExpr *expr, MsConversionKind kind) {
-  const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
-  for (; c != NULL && c < end && c->node == expr->id; c++) if (c->kind == kind) return c;
-  return NULL;
-}
-MirValue fn_convert_until(LowerFn *fn, const MsExpr *expr, MirValue value, const MsConversion *stop) {
-  const MsConversion *c = find_conversion(fn->facts, expr->id), *end = fn->facts->conversions.ptr + fn->facts->conversions.len;
-  if (c == NULL || value == MIR_NONE) return value;
-  const bool chain = c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF || c->kind == MS_CONV_SHARED_BORROW;
-  for (const MsConversion *at = c; at < end && at->node == expr->id && at != stop && value != MIR_NONE && (at == c || chain); at++) value = apply_conversion(fn, expr, at, value);
-  return value;
-}
-MsTy fn_read_type(const LowerFn *fn, const MsExpr *expr) {
-  const MsConversion *s = fn_conversion(fn, expr, MS_CONV_SHARED_BORROW);
-  if (s != NULL) return s->to;
-  const MsConversion *c = find_conversion(fn->facts, expr->id);
-  if (c == NULL || c->kind != MS_CONV_NARROW) return ms_facts_type(fn->facts, expr->id);
-  const MsConversion *r = fn_conversion(fn, expr, MS_CONV_DEREF);
-  return r != NULL ? r->to : c->to;
 }
 
 /* ---- static constant collections ---- */
@@ -451,7 +358,6 @@ MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, con
   mir_int64list_free(&r.words);
   return ok ? mir_b_emit0(b, MOP_ConstView, mir_imm_int((int64_t)id), ty) : MIR_NONE;
 }
-MirValue fn_constant_view(LowerFn *fn, const MsExpr *expr) { return lower_constant_view(fn->cx, &fn->b, fn->facts, expr); }
 
 /* ---- vtable type IDs and test/bench entry lowering (formerly lower_file.c) ---- */
 
@@ -546,56 +452,101 @@ static uint32_t lower_sym_inst(Lower *cx, MsSymbolId sym, const MsTy *args, uint
   return lower_instance(cx, &target, args, nargs, NULL);
 }
 
-static LowerFn test_closure_begin(Lower *cx, uint32_t mod, MirTy fn_ty, uint32_t nvars, bool init, uint32_t *slot_out,
-                                  MirValue *params, uint32_t nparams) {
+static void test_closure_begin(Lower *cx, MirBuilder *b, uint32_t mod, MirTy fn_ty, uint32_t *slot_out,
+                               MirValue *params, uint32_t nparams) {
   *slot_out = lower_closure_func(cx, fn_ty, NULL, 0);
   const MirFunc reserved = cx->module->funcs.ptr[*slot_out];
-  LowerFn fn = lower_fn_begin(cx, mod, &reserved, MFK_CLOSURE, nvars, init);
-  mir_b_params(&fn.b, params, nparams);
-  return fn;
+  mir_b_init(b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  b->func.kind = MFK_CLOSURE;
+  b->func.ret_borrowed = reserved.ret_borrowed;
+  b->func.loc.file = lower_file(cx, mod);
+  mir_b_params(b, params, nparams);
 }
 
-static uint32_t test_fn_finish(LowerFn *fn, uint32_t slot, bool ok, MirFuncKind kind, MirLinkage linkage, MirValue ret,
-                               bool unwind, const char *err) {
-  if (unwind) {
-    fn_scope_unwind(fn, 0);
-    mir_b_ret(&fn->b, ret);
+static uint32_t test_fn_finish(Lower *cx, MirBuilder *b, uint32_t slot, MirFuncKind kind, MirLinkage linkage,
+                               MirValue ret, const char *err) {
+  mir_b_ret(b, ret);
+  if (!lower_install_built(cx, slot, b, true, kind, linkage)) {
+    if (err != NULL && !cx->failed) (void)lower_fail(cx, "%s", err);
+    return MIR_NONE;
   }
-  return lower_fn_finish(fn, slot, ok, kind, linkage, err) ? slot : MIR_NONE;
+  return slot;
 }
 
-static MirValue closures_list(LowerFn *fn, const uint32_t *funcs, uint32_t count, MirTy elem_ty, MirTy list_ty) {
+static uint32_t forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
+  const uint32_t slot = lower_closure_func(cx, fn_ty, NULL, 0);
+  const MirFunc reserved = cx->module->funcs.ptr[slot];
+  MirBuilder b;
+  mir_b_init(&b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  b.func.kind = MFK_CLOSURE;
+  b.func.ret_borrowed = reserved.ret_borrowed;
+  MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
+  mir_b_params(&b, values, reserved.nparams);
+  const MirFunc target = cx->module->funcs.ptr[callee];
+  const MirValue res = mir_b_call(&b, callee, values + 1, reserved.nparams - 1);
+  if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+    lower_b_discard(&b);
+    return lower_fail_val(cx, "a function value returns what its function borrows: the result type must say so, or the function must return an owner");
+  }
+  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, res, "a forwarding closure could not be built");
+}
+
+static MirValue build_list_b(Lower *cx, MirBuilder *b, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count) {
+  const MirTyData *d = mir_ty_data(cx->module, list_ty);
+  const MirTy buf_ty = cx->module->type_defs.ptr[d->id].fields[0].ty;
+  const MirTyData *bd = mir_ty_data(cx->module, buf_ty);
+  const MirTypeDef *bdef = &cx->module->type_defs.ptr[bd->id];
+  const MirTy ptr_opt = bdef->fields[0].ty, u64_ty = bdef->fields[1].ty;
+  MirValue buf = MIR_NONE;
+  if (count == 0) {
+    const MirValue zero_u = mir_b_emit0(b, MOP_Const, mir_imm_int(0), u64_ty);
+    const MirValue fields[3] = {mir_b_opt_none(b, ptr_opt), zero_u, zero_u};
+    buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
+  } else {
+    MirLayouts l;
+    mir_layouts_init(&l, cx->module);
+    const uint32_t sz = mir_type_mem(&l, elem).size;
+    mir_layouts_free(&l);
+    const uint32_t stride = sz > 0 ? sz : 1;
+    const MirValue raw = lower_b_rt1(cx, b, "msrt_alloc", mir_b_iconst(b, (int64_t)count * (int64_t)stride), MIR_PTR);
+    const bool drops = mir_needs_drop(cx->module, elem);
+    for (uint32_t i = 0; i < count; i++) {
+      const MirValue slot = i == 0 ? raw : mir_b_emit2(b, MOP_PtrAdd, raw, mir_b_iconst(b, (int64_t)i * (int64_t)sz), mir_imm_none(), MIR_PTR);
+      mir_b_store_or_put(b, slot, items[i], drops);
+    }
+    const MirValue n_u = mir_b_emit0(b, MOP_Const, mir_imm_int((int64_t)count), u64_ty);
+    const MirValue fields[3] = {mir_b_opt_some(b, raw, ptr_opt), n_u, n_u};
+    buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
+  }
+  return mir_b_emit1(b, MOP_TypeNew, buf, mir_imm_type(d->id), list_ty);
+}
+
+static MirValue closures_list(Lower *cx, MirBuilder *b, const uint32_t *funcs, uint32_t count, MirTy elem_ty, MirTy list_ty) {
   MirTy seq_elem = MIR_NONE;
-  (void)mir_ty_is_list(fn->cx->module, list_ty, &seq_elem);
-  if (count == 0) return fn_build_list_new(fn, list_ty, seq_elem, MIR_NONE);
-  MirValue *items = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, count);
-  for (uint32_t i = 0; i < count; i++) items[i] = fn_emit0(fn, MOP_ClosureNew, mir_imm_func(funcs[i]), elem_ty);
-  if (mir_needs_drop(fn->cx->module, seq_elem)) {
-    for (uint32_t i = 0; i < count; i++) mir_b_disown(&fn->b, items[i]);
-  }
-  return fn_build_list_lit(fn, list_ty, seq_elem, items, count);
+  (void)mir_ty_is_list(cx->module, list_ty, &seq_elem);
+  if (count == 0) return build_list_b(cx, b, list_ty, seq_elem, NULL, 0);
+  MirValue *items = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, count);
+  for (uint32_t i = 0; i < count; i++) items[i] = mir_b_emit0(b, MOP_ClosureNew, mir_imm_func(funcs[i]), elem_ty);
+  return build_list_b(cx, b, list_ty, seq_elem, items, count);
 }
 
-static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *decl, MirTy test_fn, MsTy fixture) {
+static MirValue indices_list(Lower *cx, MirBuilder *b, uint32_t count, uint32_t first_index, MirTy indices_ty) {
+  if (count == 0) return build_list_b(cx, b, indices_ty, MIR_INT, NULL, 0);
+  MirValue *idx = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
+  for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(b, (int64_t)first_index + i);
+  return build_list_b(cx, b, indices_ty, MIR_INT, idx, count);
+}
+
+static MirValue ok_void_result(MirBuilder *b, MirTy ret) {
+  uint32_t alt_id = 0;
+  if (lower_result_def(b->module, ret, &alt_id)) return mir_b_emit0(b, MOP_AltNew, mir_imm_case(alt_id, 0), ret);
+  return ret == MIR_VOID ? MIR_NONE : mir_b_unit(b);
+}
+
+static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *decl, MirTy test_fn) {
   Lower *cx = run->cx;
-  if (cx->hir_lower) {
-    const uint32_t hir_slot = lower_hir_try_test(cx, module_index, decl, test_fn);
-    if (hir_slot != MIR_NONE) return hir_slot;
-  }
-  const uint32_t *lc = cx->program->modules.ptr[module_index].facts.local_counts;
-  uint32_t slot = MIR_NONE;
-  MirValue values[2];
-  LowerFn fn = test_closure_begin(cx, module_index, test_fn, lc != NULL ? lc[decl->id] : 0, true, &slot, values, fixture == MS_TY_NONE ? 1 : 2);
-  fn.param_vars = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirVar, 2);
-  if (fixture != MS_TY_NONE) fn_bind_var_param(&fn, &fn.param_vars[0], values[1], fn_type(&fn, fixture));
-  fn_find_shared(&fn, decl->u.test.body);
-  if (decl->u.test.bench && decl->u.test.body.len > 0) fn.sink_stmt = decl->u.test.body.ptr[decl->u.test.body.len - 1];
-  const bool ok = fn_stmts(&fn, decl->u.test.body);
-  const MirValue done = !fn.terminated ? fn_result_wrap(&fn, MIR_NONE) : MIR_NONE;
-  if (test_fn_finish(&fn, slot, ok, MFK_CLOSURE, ML_INTERNAL, done, !fn.terminated, "a test function could not be built") == MIR_NONE) return MIR_NONE;
-  cx->module->funcs.ptr[slot].runs_once = !decl->u.test.bench;
-  cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
-                                                       (int)decl->u.test.name.len, (const char *)decl->u.test.name.ptr);
+  const uint32_t slot = lower_hir_try_test(cx, module_index, decl, test_fn);
+  if (slot == MIR_NONE && !cx->failed) (void)lower_fail(cx, "a test function could not be built");
   return slot;
 }
 
@@ -605,31 +556,23 @@ static uint32_t bench_closure(TestRun *run, uint32_t mod, uint32_t body, MirTy t
   if (driver == MIR_NONE) return MIR_NONE;
   uint32_t slot = MIR_NONE;
   MirValue values[2];
-  LowerFn fn = test_closure_begin(cx, mod, test_fn, 0, false, &slot, values, fixture != MS_TY_NONE ? 2 : 1);
-  const MirValue closure = fn_emit0(&fn, MOP_ClosureNew, mir_imm_func(body), test_fn);
-  if (cx->module->funcs.ptr[driver].params[0].mode == MM_MOVE) mir_b_disown(&fn.b, closure);
-  const MirValue args[3] = {closure, mir_b_iconst(&fn.b, per), fixture != MS_TY_NONE ? values[1] : MIR_NONE};
-  const MirValue result = mir_b_call(&fn.b, driver, args, fixture != MS_TY_NONE ? 3 : 2);
-  fn_own_result(&fn, result);
-  mir_b_disown(&fn.b, result);
-  return test_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, result, true, "a test function could not be built");
+  MirBuilder b;
+  test_closure_begin(cx, &b, mod, test_fn, &slot, values, fixture != MS_TY_NONE ? 2 : 1);
+  const MirValue closure = mir_b_emit0(&b, MOP_ClosureNew, mir_imm_func(body), test_fn);
+  const MirValue args[3] = {closure, mir_b_iconst(&b, per), fixture != MS_TY_NONE ? values[1] : MIR_NONE};
+  const MirValue result = mir_b_call(&b, driver, args, fixture != MS_TY_NONE ? 3 : 2);
+  if (cx->module->funcs.ptr[driver].params[0].mode != MM_MOVE && mir_needs_drop(cx->module, test_fn)) mir_b_drop(&b, closure);
+  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, result, "a test function could not be built");
 }
 
 static uint32_t *lower_test_list(TestRun *run, uint32_t mod, const MsDecl **decls, uint32_t count, MirTy test_fn, MsTy fixture) {
   uint32_t *tests = MS_ARENA_NEW_ARRAY(&run->cx->module->arena, uint32_t, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) {
-    tests[i] = lower_test(run, mod, decls[i], test_fn, fixture);
+    tests[i] = lower_test(run, mod, decls[i], test_fn);
     if (tests[i] != MIR_NONE && run->bench) tests[i] = bench_closure(run, mod, tests[i], test_fn, fixture, decls[i]->u.test.per);
     if (tests[i] == MIR_NONE) return NULL;
   }
   return tests;
-}
-
-static MirValue indices_list(LowerFn *fn, uint32_t count, uint32_t first_index, MirTy indices_ty) {
-  if (count == 0) return fn_build_list_new(fn, indices_ty, MIR_INT, MIR_NONE);
-  MirValue *idx = MS_ARENA_NEW_ARRAY(&fn->cx->module->arena, MirValue, (size_t)count + 1);
-  for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(&fn->b, (int64_t)first_index + i);
-  return fn_build_list_lit(fn, indices_ty, MIR_INT, idx, count);
 }
 
 static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, uint32_t file, const uint32_t *tests,
@@ -637,14 +580,19 @@ static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, u
   Lower *cx = run->cx;
   uint32_t slot = MIR_NONE;
   MirValue params[3], args[5];
-  LowerFn fn = test_closure_begin(cx, mod, run->runner_fn, 0, false, &slot, params, 3);
-  args[0] = mir_b_iconst(&fn.b, file);
-  args[1] = closures_list(&fn, tests, count, test_fn, closures_ty);
-  args[2] = indices_list(&fn, count, first_index, indices_ty);
+  MirBuilder b;
+  test_closure_begin(cx, &b, mod, run->runner_fn, &slot, params, 3);
+  args[0] = mir_b_iconst(&b, file);
+  args[1] = closures_list(cx, &b, tests, count, test_fn, closures_ty);
+  args[2] = indices_list(cx, &b, count, first_index, indices_ty);
   args[3] = params[1];
   args[4] = params[2];
-  fn_own_result(&fn, mir_b_call(&fn.b, driver, args, 5));
-  return test_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, true, "a test function could not be built");
+  const MirValue res = mir_b_call(&b, driver, args, 5);
+  const MirFunc drv = cx->module->funcs.ptr[driver];
+  if (drv.params[1].mode != MM_MOVE && mir_needs_drop(cx->module, closures_ty)) mir_b_drop(&b, args[1]);
+  if (drv.params[2].mode != MM_MOVE && mir_needs_drop(cx->module, indices_ty)) mir_b_drop(&b, args[2]);
+  if (res != MIR_NONE && mir_needs_drop(cx->module, mir_b_ty(&b, res))) mir_b_drop(&b, res);
+  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, "a test function could not be built");
 }
 
 static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, MsSymbolId factory,
@@ -660,11 +608,13 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
    * types, which moves `type_defs`, so the field types are copied out first. */
   MirTy field_ty[6];
   for (uint32_t i = 0; i < 6; i++) field_ty[i] = cx->module->type_defs.ptr[record->id].fields[i].ty;
+  const MirTy fixture_rec_ty = rp[0].ty, indices_ty = rp[2].ty;
+  const uint32_t fixture_rec_id = record->id;
   MirTy test_fn = MIR_NONE;
   (void)mir_ty_is_list(cx->module, field_ty[5], &test_fn);
   const uint32_t *tests = lower_test_list(run, mod, decls, count, test_fn, fixture);
   const uint32_t make_fn = tests != NULL ? lower_sym_inst(cx, factory, NULL, 0) : MIR_NONE;
-  const uint32_t make = make_fn != MIR_NONE ? lower_forwarding_closure(cx, field_ty[0], make_fn) : MIR_NONE;
+  const uint32_t make = make_fn != MIR_NONE ? forwarding_closure(cx, field_ty[0], make_fn) : MIR_NONE;
   if (make == MIR_NONE) return MIR_NONE;
   uint32_t hooks[5];
   hooks[0] = make;
@@ -672,28 +622,34 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
     const uint32_t m = lower_named_method(cx, fixture, HOOKS[i]);
     uint32_t h = MIR_NONE;
     if (m != MIR_NONE) {
-      h = lower_forwarding_closure(cx, field_ty[1 + i], m);
+      h = forwarding_closure(cx, field_ty[1 + i], m);
     } else {
       MirValue p[2];
-      LowerFn hook = test_closure_begin(cx, mod, field_ty[1 + i], 0, false, &h, p, 2);
-      const MirValue done = fn_result_wrap(&hook, MIR_NONE);
-      h = test_fn_finish(&hook, h, true, MFK_CLOSURE, ML_INTERNAL, done, true, "a test function could not be built");
+      MirBuilder hb;
+      test_closure_begin(cx, &hb, mod, field_ty[1 + i], &h, p, 2);
+      const MirValue done = ok_void_result(&hb, hb.func.ret);
+      h = test_fn_finish(cx, &hb, h, MFK_CLOSURE, ML_INTERNAL, done, "a test function could not be built");
     }
     if (h == MIR_NONE) return MIR_NONE;
     hooks[1 + i] = h;
   }
   uint32_t slot = MIR_NONE;
   MirValue params[3], args[5], fields[6];
-  LowerFn fn = test_closure_begin(cx, mod, run->runner_fn, 0, false, &slot, params, 3);
-  for (uint32_t i = 0; i < 5; i++) fields[i] = fn_emit0(&fn, MOP_ClosureNew, mir_imm_func(hooks[i]), field_ty[i]);
-  fields[5] = closures_list(&fn, tests, count, test_fn, field_ty[5]);
-  args[0] = fn_emit(&fn, MOP_TypeNew, fields, 6, mir_imm_type(record->id), rp[0].ty);
-  args[1] = mir_b_iconst(&fn.b, file);
-  args[2] = indices_list(&fn, count, first_index, rp[2].ty);
+  MirBuilder b;
+  test_closure_begin(cx, &b, mod, run->runner_fn, &slot, params, 3);
+  for (uint32_t i = 0; i < 5; i++) fields[i] = mir_b_emit0(&b, MOP_ClosureNew, mir_imm_func(hooks[i]), field_ty[i]);
+  fields[5] = closures_list(cx, &b, tests, count, test_fn, field_ty[5]);
+  args[0] = mir_b_emit(&b, MOP_TypeNew, fields, 6, mir_imm_type(fixture_rec_id), fixture_rec_ty);
+  args[1] = mir_b_iconst(&b, file);
+  args[2] = indices_list(cx, &b, count, first_index, indices_ty);
   args[3] = params[1];
   args[4] = params[2];
-  fn_own_result(&fn, mir_b_call(&fn.b, f_run, args, 5));
-  return test_fn_finish(&fn, slot, true, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, true, "a test function could not be built");
+  const MirValue res = mir_b_call(&b, f_run, args, 5);
+  const MirFunc drv = cx->module->funcs.ptr[f_run];
+  if (drv.params[0].mode != MM_MOVE && mir_needs_drop(cx->module, fixture_rec_ty)) mir_b_drop(&b, args[0]);
+  if (drv.params[2].mode != MM_MOVE && mir_needs_drop(cx->module, indices_ty)) mir_b_drop(&b, args[2]);
+  if (res != MIR_NONE && mir_needs_drop(cx->module, mir_b_ty(&b, res))) mir_b_drop(&b, res);
+  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, "a test function could not be built");
 }
 
 static bool lower_file_tests(TestRun *run, uint32_t mod, uint32_t *runners, uint32_t *nrunners) {
@@ -749,11 +705,12 @@ static bool lower_blocks(MsCheckProgram *program, MirModule *module, MsStrBuild 
       mir_func_init(module, &entry, mir_name(module, ms_span_of_text("main.tests")), &none, 0, files_fn.ret);
       const uint32_t slot = mir_add_func(module, &entry);
       const MirFunc reserved = module->funcs.ptr[slot];
-      LowerFn fn = lower_fn_begin(&cx, 0, &reserved, MFK_NORMAL, 0, false);
-      const MirValue result = mir_b_call1(&fn.b, run.run_files, closures_list(&fn, runners, nrunners, run.runner_fn, files_fn.params[0].ty));
-      fn_own_result(&fn, result);
-      mir_b_disown(&fn.b, result);
-      module->entry = test_fn_finish(&fn, slot, true, MFK_NORMAL, ML_EXPORT, result, true, "the test entry could not be built");
+      MirBuilder b;
+      mir_b_init(&b, module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+      const MirValue list = closures_list(&cx, &b, runners, nrunners, run.runner_fn, files_fn.params[0].ty);
+      const MirValue result = mir_b_call1(&b, run.run_files, list);
+      if (files_fn.params[0].mode != MM_MOVE && mir_needs_drop(module, files_fn.params[0].ty)) mir_b_drop(&b, list);
+      module->entry = test_fn_finish(&cx, &b, slot, MFK_NORMAL, ML_EXPORT, result, "the test entry could not be built");
       ok = module->entry != MIR_NONE && lower_pending(&cx);
     }
   }

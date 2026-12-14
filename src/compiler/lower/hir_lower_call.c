@@ -3,25 +3,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-static uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
-                                   uint32_t index) {
-  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
-      t->expr->u.call.callee->kind != MS_E_MEMBER) {
-    return index;
-  }
-  const MsExpr *callee = t->expr->u.call.callee;
-  const MsTy raw = ms_facts_type(facts, callee->u.member.left->id);
-  const MsTy recv = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count)
-                                      : MS_TY_NONE;
-  if (recv == MS_TY_NONE) return index;
-  const MsTyRow *row = ms_ty_row(&cx->program->types, recv);
-  const MsDef *def = row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
-  for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
-    if (def->operations.ptr[at].name == callee->u.member.name) return at;
-  }
-  return index;
-}
-
 bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                        MirTy recv_mty, const HirTerm *t) {
   if (t->expr == NULL) return false;
@@ -785,7 +766,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);
     callee = lower_method_function(hl->cx, entry, recv_ms, hl_subst_targs(hl->cx, hl->subst, call->type_args, call->type_arg_count, stargs), call->type_arg_count, inst_ty, want_place);
   } else if (call->callee.kind == MS_REF_OPERATION) {
-    const MsName op_name = t->expr->u.call.callee->u.member.name;
+    MsName op_name = t->expr->u.call.callee->u.member.name;
+    if (ms_span_is_text(ms_names_span(hl->cx->program->names, op_name), MS_INDEX_SET)) {
+      (void)ms_names_find(hl->cx->program->names, ms_span_of_text("set"), &op_name);
+    }
     MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
     for (size_t ci = 0; ci < hl->facts->conversions.len; ci++) {
       const MsConversion *c = &hl->facts->conversions.ptr[ci];
@@ -852,9 +836,9 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     if (args != stack_args) ms_free(args);
     return false;
   }
-  MirValue dbslots[16];
+  MirValue dbslots[16], conv_drops[16];
   MirTy dbtys[16];
-  uint32_t dnbox = 0;
+  uint32_t dnbox = 0, nconv_drops = 0;
   for (uint32_t i = 0; i < total; i++) {
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       MirValue err_res = MIR_NONE;
@@ -883,6 +867,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     MirValue val = hl_apply_conv(hl, op.ast, raw, want_owned);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
+    if (!want_owned && val != raw && vd != NULL && vd->kind == MK_FN &&
+        ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_FUNCTION_VALUE) != NULL && nconv_drops < 16) {
+      conv_drops[nconv_drops++] = val;
+    }
     if (vd != NULL && vd->kind == MK_REF && cf->params[i].ty == vd->elem) {
       val = mir_b_load(hl->b, val, vd->elem);
       if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) val = mir_b_clone(hl->b, val, vd->elem);
@@ -913,6 +901,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     return true;
   }
   MirValue res = mir_b_call(hl->b, callee, args, total);
+  for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);
   hl_var_arg_cleanup(hl, dbslots, dbtys, dnbox);
   hl_emit_unwind_check(hl);
   if (dst_ty != MIR_VOID) {
