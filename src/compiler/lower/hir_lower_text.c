@@ -874,3 +874,82 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
   }
   return false;
 }
+
+MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty) {
+  *box_slot = MIR_NONE;
+  *box_ty = MIR_VOID;
+  for (size_t i = 0; i < hl->facts->conversions.len; i++) {
+    const MsConversion *c = &hl->facts->conversions.ptr[i];
+    if (c->node == op.ast && c->kind == MS_CONV_INTERFACE_VIEW) {
+      const MirValue raw = hl_load_operand(hl, op, true, NULL);
+      const MirValue boxed = hl_apply_conv(hl, op.ast, raw, true);
+      *box_ty = mir_b_ty(hl->b, boxed);
+      *box_slot = mir_b_slot(hl->b, *box_ty);
+      mir_b_put(hl->b, *box_slot, boxed);
+      return *box_slot;
+    }
+  }
+  return hl_var_arg_addr(hl, op.place);
+}
+
+void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    if (slots[i] == MIR_NONE) continue;
+    const MirValue taken = mir_b_take(hl->b, slots[i], tys[i]);
+    if (mir_needs_drop(hl->cx->module, tys[i])) mir_b_drop(hl->b, taken);
+  }
+}
+
+bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *parent, MirTy recv_mty,
+                          uint32_t child_id, MirTy fn_ty) {
+  HirProgram *hir = ms_hir_attach(cx->program);
+  if (hir == NULL || child_id >= hir->funcs.len) return false;
+  const HirFunc *child = &hir->funcs.ptr[child_id];
+  if (!child->is_lambda || child->blocks.len == 0) return false;
+  const MirTyData *d = fn_ty != MIR_NONE ? mir_ty_data(cx->module, fn_ty) : NULL;
+  if (d == NULL || d->kind != MK_FN || d->nargs != child->nparams || d->ret_borrowed) return false;
+  for (uint32_t i = 0; i < d->nargs; i++) {
+    if (mir_param_is_var(d->owned, i)) return false;
+    if (hl_local_mty(cx, subst, &child->locals.ptr[i], recv_mty) != d->args[i]) return false;
+  }
+  const MsFacts *cfacts = &cx->program->modules.ptr[child->module].facts;
+  const bool escapes = ms_facts_use(&cx->program->modules.ptr[parent->module].facts, child->node) == MS_USE_MOVE;
+  for (size_t k = 0; k < child->captures.len; k++) {
+    const HirCapture cap = child->captures.ptr[k];
+    if (cap.outer_local >= parent->locals.len || cap.inner_local >= child->locals.len) return false;
+    if ((parent->locals.ptr[cap.outer_local].flags & HIR_LF_VAR) != 0) return false;
+    const MsTy raw_cap = parent->locals.ptr[cap.outer_local].ty;
+    const MsTy cap_ct = raw_cap != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw_cap, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+    if (escapes && !cap.moves && cap_ct != MS_TY_NONE && ms_check_holds_resource(cx->program, cap_ct)) return false;
+    const MirTy oty = hl_local_mty(cx, subst, &parent->locals.ptr[cap.outer_local], recv_mty);
+    const MirTy ity = hl_local_mty(cx, subst, &child->locals.ptr[cap.inner_local], recv_mty);
+    const MirTyData *od = oty != MIR_NONE ? mir_ty_data(cx->module, oty) : NULL;
+    if (oty == MIR_NONE || oty == MIR_VOID || (oty != ity && !(od != NULL && od->kind == MK_REF && od->elem == ity))) return false;
+    for (size_t bi = 0; bi < child->blocks.len; bi++) {
+      const HirBlockData *bb = &child->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt st = bb->stmts.ptr[si];
+        if (st.kind == HS_ASSIGN && st.dst < child->places.len && child->places.ptr[st.dst].root == cap.inner_local) return false;
+        if (st.kind == HS_ASSIGN && st.rvalue.kind == HRV_ADDR_OF && st.rvalue.flag &&
+            st.rvalue.a.place < child->places.len && child->places.ptr[st.rvalue.a.place].root == cap.inner_local) return false;
+      }
+      if (bb->term.kind == HT_CALL) {
+        const MsCall *call = ms_facts_call(cfacts, bb->term.ast);
+        for (uint32_t ai = 0; call != NULL && ai < bb->term.nargs; ai++) {
+          const HirPlaceId pid = bb->term.args[ai].place;
+          if (pid >= child->places.len || child->places.ptr[pid].root != cap.inner_local) continue;
+          if (ai == 0 && call->callee.kind == MS_REF_METHOD) {
+            const MsMethodEntry *me = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
+            if (me != NULL && me->source != NULL && me->source->mutating) return false;
+          }
+          for (uint32_t pi = 0; pi < call->arg_count; pi++) {
+            if (call->args[pi].source == MS_ARG_WRITTEN && call->args[pi].node.node == bb->term.args[ai].ast &&
+                (call->args[pi].flags & MS_PARAM_VAR) != 0) return false;
+          }
+        }
+      }
+    }
+  }
+  MirFunc fake_stub = {.nparams = d->nargs + 1u, .ret = d->elem};
+  return hir_func_ineligible(cx, NULL, &fake_stub, subst, child, recv_mty) == NULL;
+}

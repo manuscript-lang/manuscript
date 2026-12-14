@@ -692,5 +692,39 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 22: escaping closure move capture, chained optional coalesce, var-& interface boxing, and dying Result.get(). */
+  run_hir_lower_case(
+      "interface Counter {\n"
+      "  var fn bump(n Int) Int\n"
+      "}\n"
+      "type Acc {\n"
+      "  total Int\n"
+      "}\n"
+      "fn var Acc.bump(n Int) Int {\n"
+      "  self.total += n\n"
+      "  return self.total\n"
+      "}\n"
+      "fn apply_var(var c &Counter, f fn(var &Counter) Int) Int {\n"
+      "  return f(c)\n"
+      "}\n"
+      "fn make_getter(s &String) fn() String {\n"
+      "  owned := s.clone()\n"
+      "  return () => owned.clone()\n"
+      "}\n"
+      "fn make_res(n Int) String! {\n"
+      "  return ok(f\"v{n}\")\n"
+      "}\n"
+      "fn pick_opt(a Int?, b Int?, c Int) Int {\n"
+      "  return a or b or c\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  r := make_res(7)\n"
+      "  s := r.get()\n"
+      "  g := make_getter(s)\n"
+      "  x := apply_var(Acc(10), (var c) => c.bump(5))\n"
+      "  return x + pick_opt(null, 3, 9) + (g().length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

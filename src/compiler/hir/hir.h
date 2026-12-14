@@ -170,6 +170,7 @@ typedef struct HirCapture {
   HirLocal outer_local;
   HirLocal inner_local;
   MsTy ty;
+  bool moves;
 } HirCapture;
 MS_LIST_DEFINE(HirCaptureList, hir_capture_list, HirCapture)
 
