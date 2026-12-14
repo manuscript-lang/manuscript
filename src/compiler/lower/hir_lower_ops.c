@@ -85,6 +85,9 @@ static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsCo
     const MirTy to = lower_type(cx, subst, c->to);
     return from != MIR_NONE && to != MIR_NONE && lower_vtable(cx, subst, c->from, c->to) != MIR_NONE;
   }
+  if (c->kind == MS_CONV_REF) {
+    return lower_type(cx, subst, c->to) != MIR_NONE;
+  }
   return false;
 }
 
@@ -102,6 +105,22 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
   for (size_t i = 0; i < hl->facts->conversions.len; i++) {
     const MsConversion *c = &hl->facts->conversions.ptr[i];
     if (c->node != node) continue;
+    if (c->kind == MS_CONV_REF) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      const MirTyData *td = mir_ty_data(hl->cx->module, to);
+      if (td != NULL && td->kind == MK_REF) continue;
+      const MirTy vty = mir_b_ty(hl->b, val);
+      const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
+      const bool is_bytes = vd != NULL && vd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[vd->id].bytes;
+      if (vty == MIR_STR || is_bytes) {
+        const MirParam p = {vty, (uint8_t)MM_BORROW};
+        const char *rt = vty == MIR_STR ? "msrt_string_borrow" : "msrt_bytes_borrow";
+        val = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, &p, 1, vty, true), &val, 1);
+      } else if (mir_needs_drop(hl->cx->module, vty)) {
+        val = mir_b_clone(hl->b, val, vty);
+      }
+      continue;
+    }
     if (c->kind != MS_CONV_DEREF) {
       const MirTy from = lower_type(hl->cx, hl->subst, c->from);
       if (from != MIR_NONE) val = hl_coerce_ref(hl, val, from, want_owned);

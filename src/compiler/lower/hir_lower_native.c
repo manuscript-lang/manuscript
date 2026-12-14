@@ -95,6 +95,9 @@ static MsName hl_rt_native_name(Lower *cx, MirTy rty, MsSpan op) {
   if (rd != NULL && rd->kind == MK_TYPE && cx->module->type_defs.ptr[rd->id].bytes) {
     return lower_rt_type_op_name(cx, "msrt_", ms_span_of_text("Bytes"), op);
   }
+  if (rd != NULL && rd->kind == MK_OBJ && rd->obj_class == MIR_OBJ_VALUE) {
+    return lower_rt_type_op_name(cx, "msrt_", ms_names_span(&cx->module->names, rd->name), op);
+  }
   return MS_NAME_EMPTY;
 }
 
@@ -103,6 +106,7 @@ static bool hl_rt_arg_ok(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
   if (d != NULL && d->kind == MK_REF) { ty = d->elem; d = mir_ty_data(m, ty); }
   if (ty == MIR_STR || ty == MIR_PTR || mir_is_scalar(m, ty)) return true;
+  if (d != NULL && d->kind == MK_OBJ && d->obj_class == MIR_OBJ_VALUE) return true;
   return d != NULL && d->kind == MK_TYPE && m->type_defs.ptr[d->id].bytes;
 }
 
@@ -165,7 +169,7 @@ static bool hl_rt_declared_supported(Lower *cx, const MsFacts *facts, const Lowe
   if (dd != NULL && dd->is_opt) return dd->elem != MIR_PTR;
   if (lower_result_def(cx->module, dst_ty, NULL)) return false;
   return dst_ty == MIR_VOID || dst_ty == MIR_STR || mir_is_scalar(cx->module, dst_ty) ||
-         (dd != NULL && dd->kind == MK_TYPE);
+         (dd != NULL && (dd->kind == MK_TYPE || dd->kind == MK_OBJ));
 }
 
 static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
