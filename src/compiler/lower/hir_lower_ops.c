@@ -169,6 +169,10 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     return hl_closure_supported(cx, subst, hfn, recv_mty, rv.ref_id, dst_ty);
   }
   case HRV_REF: {
+    if (rv.expr != NULL && rv.expr->kind == MS_E_NAME &&
+        (lower_name_is(cx, rv.expr->u.sym, "__LINE__") || lower_name_is(cx, rv.expr->u.sym, "__FILE__"))) {
+      return true;
+    }
     const MsRef *ref = ms_facts_ref(facts, rv.ref_id);
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
     if (ref == NULL || ref->kind == MS_REF_NONE) {
@@ -487,7 +491,11 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     break;
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(hl->facts, rv->ref_id);
-    if ((ref == NULL || ref->kind == MS_REF_NONE) && rv->expr != NULL && rv->expr->kind == MS_E_MEMBER &&
+    if (rv->expr != NULL && rv->expr->kind == MS_E_NAME && lower_name_is(hl->cx, rv->expr->u.sym, "__LINE__")) {
+      out = mir_b_iconst(hl->b, (int64_t)rv->expr->pos.line);
+    } else if (rv->expr != NULL && rv->expr->kind == MS_E_NAME && lower_name_is(hl->cx, rv->expr->u.sym, "__FILE__")) {
+      out = mir_b_str_lit(hl->b, ms_names_span(hl->cx->program->names, hl->cx->program->modules.ptr[hl->hfn->module].file));
+    } else if ((ref == NULL || ref->kind == MS_REF_NONE) && rv->expr != NULL && rv->expr->kind == MS_E_MEMBER &&
         rv->a.place != HIR_NO_PLACE) {
       MirValue base = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
       MirTy bty = mir_b_ty(hl->b, base);
