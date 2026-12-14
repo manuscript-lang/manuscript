@@ -1,11 +1,12 @@
-/* Owns the lint entry point of lint.h: runs each rule group, banned-word/Internal-comment scans (MSL159/MSL160),
- * effect reachability checks (MSL116/MSL136), and orders what they found. */
+/* Owns the lint entry point of lint.h: lexical rules (MSL001/002/133/143), banned-word/Internal-comment scans
+ * (MSL159/160), effect reachability checks (MSL116/136), settings/allow filtering (MSL155), and ordering. */
 #include "tooling/lint.h"
 
 #include "base/chars.h"
 #include "base/message.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
+#include "compiler/syntax/lex.h"
 #include "tooling/effects_reach.h"
 
 MsLintFinding *ms_lint_add(MsLintFindingList *findings, const char *code, MsSpan file, MsPos pos, MsSpan message) {
@@ -29,6 +30,115 @@ MsPos ms_lint_pos_at(MsSpan source, size_t offset) {
     }
   }
   return (MsPos){(uint32_t)offset, line, (uint32_t)(offset - line_start + 1)};
+}
+
+/* ---- Lexical rules: MSL001, MSL002, MSL133, MSL143 ---- */
+
+typedef struct LexCache {
+  MsArena *arena;
+  MsSpan source;
+  bool lexed, ok;
+  MsLexed lex;
+} LexCache;
+
+static bool lex_ready(LexCache *t) {
+  if (!t->lexed) {
+    MsDiag diag = {0};
+    t->ok = ms_lex(t->arena, t->source, &t->lex, &diag);
+    t->lexed = true;
+  }
+  return t->ok;
+}
+
+static bool outside_text(LexCache *t, size_t at) {
+  if (!lex_ready(t)) return false;
+  size_t lo = 0, hi = t->lex.ntokens;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (t->lex.tokens[mid].end.offset <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo == t->lex.ntokens || !(t->lex.tokens[lo].kind == MS_T_String && t->lex.tokens[lo].pos.offset <= at);
+}
+
+static size_t trim_end_blanks(MsSpan line, size_t end) {
+  while (end > 0 && ms_ascii_is_blank(line.ptr[end - 1])) end--;
+  return end;
+}
+
+static bool floor_division_shape(MsSpan line, size_t slash) {
+  const size_t before = trim_end_blanks(line, slash);
+  const bool operand_end = before > 0 && (ms_ascii_is_alnum(line.ptr[before - 1]) || line.ptr[before - 1] == ')' ||
+                                          line.ptr[before - 1] == ']' || line.ptr[before - 1] == '_');
+  size_t start = slash + 2, stop = line.len;
+  while (start < stop && (ms_ascii_is_blank(line.ptr[start]) || line.ptr[start] == '\r')) start++;
+  while (stop > start && (ms_ascii_is_blank(line.ptr[stop - 1]) || line.ptr[stop - 1] == '\r')) stop--;
+  while (stop > start && (line.ptr[stop - 1] == ')' || line.ptr[stop - 1] == ']')) stop--;
+  size_t expr = before;
+  while (expr > 0 && line.ptr[expr - 1] != '=' && line.ptr[expr - 1] != ':') expr--;
+  bool names_a_value = false;
+  for (size_t i = expr; i < before; i++) {
+    names_a_value = names_a_value || ms_ascii_is_alpha(line.ptr[i]) || line.ptr[i] == '_';
+  }
+  if (!operand_end || !names_a_value || start >= stop || !ms_ascii_is_digit(line.ptr[start])) return false;
+  for (size_t i = start; i < stop; i++) {
+    if (!ms_ascii_is_digit(line.ptr[i]) && line.ptr[i] != '.') return false;
+  }
+  return true;
+}
+
+static bool tok_is(const MsLexed *lex, size_t at, MsTok kind, const char *text) {
+  const MsToken *tok = &lex->tokens[at];
+  return tok->kind == kind &&
+         (text == NULL ||
+          ms_span_is_text(ms_span_of(lex->source.ptr + tok->pos.offset, tok->end.offset - tok->pos.offset), text));
+}
+
+void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings) {
+  LexCache tokens = {.arena = arena, .source = source};
+  size_t offset = 0;
+  uint32_t line = 0;
+  while (offset < source.len) {
+    size_t end = source.len - offset;
+    (void)ms_span_find_byte(ms_span_of(source.ptr + offset, source.len - offset), '\n', &end);
+    end += offset;
+    const size_t next = end < source.len ? end + 1 : end;
+    line++;
+    MsSpan body = ms_span_of(source.ptr + offset, end - offset);
+    if (body.len > 0 && body.ptr[body.len - 1] == '\r') body.len--;
+    const size_t trimmed = trim_end_blanks(body, body.len);
+    if (trimmed != body.len && outside_text(&tokens, offset + trimmed)) {
+      ms_lint_add(findings, "MSL001", file, (MsPos){(uint32_t)(offset + trimmed), line, (uint32_t)trimmed + 1},
+                  ms_span_of_text("Remove trailing whitespace"));
+    }
+    size_t slash = 0;
+    if (ms_span_find(body, ms_span_of_text("//"), &slash) && floor_division_shape(body, slash) &&
+        outside_text(&tokens, offset + slash)) {
+      ms_lint_add(findings, "MSL133", file, (MsPos){(uint32_t)(offset + slash), line, (uint32_t)slash + 1},
+                  ms_span_of_text("`//` starts a comment, so everything after it is ignored; Int `/` already "
+                                  "truncates, so write `a / 2` for a floor division"));
+    }
+    offset = next;
+  }
+  if (lex_ready(&tokens)) {
+    const MsLexed *lex = &tokens.lex;
+    for (size_t i = 0; i + 3 < lex->ntokens; i++) {
+      const bool constant = tok_is(lex, i, MS_T_Name, "ConstPtr");
+      if ((constant || tok_is(lex, i, MS_T_Name, "Ptr")) && tok_is(lex, i + 1, MS_T_LBracket, NULL) &&
+          tok_is(lex, i + 2, MS_T_Name, "Void") && tok_is(lex, i + 3, MS_T_RBracket, NULL)) {
+        ms_lint_add(findings, "MSL143", file, lex->tokens[i].pos,
+                    ms_span_of_text(constant
+                                        ? "`ConstPtr[Void]` hides what the pointer points at; declare `extern type Name` "
+                                          "and write `ConstPtr[Name]`"
+                                        : "`Ptr[Void]` hides what the pointer points at; declare `extern type Name` and "
+                                          "write `Ptr[Name]`"));
+      }
+    }
+  }
+  if (source.len > 0 && source.ptr[source.len - 1] != '\n') {
+    ms_lint_add(findings, "MSL002", file, ms_lint_pos_at(source, source.len),
+                ms_span_of_text("End the file with a newline"));
+  }
 }
 
 /* ---- MSL159 (banned words) & MSL160 (`// Internal:` comments) ---- */
@@ -134,6 +244,90 @@ static void lint_effects(MsArena *arena, const MsCheckProgram *program, MsLintFi
   }
 }
 
+/* ---- Settings and `// ms: allow <code> <reason>` filtering (MSL155) ---- */
+
+typedef enum Allowance { ALLOW_NONE, ALLOW_NO_REASON, ALLOW_GIVEN } Allowance;
+
+static size_t line_start_offset(MsSpan source, size_t line) {
+  size_t at = 0;
+  for (size_t n = 1; n < line && at < source.len; n++) {
+    while (at < source.len && source.ptr[at] != '\n') at++;
+    at++;
+  }
+  return at < source.len ? at : source.len;
+}
+
+static Allowance allowed_above(MsSpan source, size_t line, MsSpan code, uint32_t *at_line) {
+  static const char ALLOW[] = "// ms: allow ";
+  Allowance found = ALLOW_NONE;
+  size_t end = line_start_offset(source, line);
+  for (size_t above = line; above > 1 && end > 0; above--) {
+    size_t start = end - 1;
+    while (start > 0 && source.ptr[start - 1] != '\n') start--;
+    size_t e = start;
+    while (e < source.len && source.ptr[e] != '\n') e++;
+    while (e > start && source.ptr[e - 1] == '\r') e--;
+    const MsSpan trimmed = ms_span_trim(ms_span_of(source.ptr + start, e - start));
+    if (!ms_span_starts_with_text(trimmed, "//")) break;
+    Allowance one = ALLOW_NONE;
+    if (ms_span_starts_with_text(trimmed, ALLOW)) {
+      const MsSpan rest = ms_span_trim(ms_span_of(trimmed.ptr + sizeof ALLOW - 1, trimmed.len - (sizeof ALLOW - 1)));
+      size_t word = 0;
+      while (word < rest.len && rest.ptr[word] != ' ' && rest.ptr[word] != '\t') word++;
+      if (ms_ascii_equal_fold(ms_span_of(rest.ptr, word), code)) {
+        one = ms_span_trim(ms_span_of(rest.ptr + word, rest.len - word)).len == 0 ? ALLOW_NO_REASON : ALLOW_GIVEN;
+      }
+    }
+    if (one > found) {
+      found = one;
+      *at_line = (uint32_t)(above - 1);
+    }
+    end = start;
+  }
+  return found;
+}
+
+static void apply_settings(MsArena *arena, const MsCheckProgram *program, const MsLintConfig *config, size_t from,
+                           MsLintFindingList *findings) {
+  for (size_t i = 0; i < config->rule_count; i++) {
+    const MsLintSetting *setting = &config->rules[i];
+    if (ms_lint_rule(setting->code) == NULL) {
+      ms_lint_add(findings, "MSL155", ms_span_of_text("ms.toml"), setting->at,
+                  ms_message_format(arena,
+                                    "[lint.rules] sets %S, which is not a known MSL<code> lint rule; remove it or "
+                                    "fix the code",
+                                    setting->code));
+    }
+  }
+  const size_t count = findings->len;
+  size_t kept = from;
+  for (size_t i = from; i < count; i++) {
+    MsLintFinding finding = findings->ptr[i];
+    MsLintLevel level = MS_LEVEL_OFF;
+    const bool listed = ms_lint_config_level(config, ms_span_of_text(finding.code), &level);
+    if (listed && level == MS_LEVEL_OFF) continue;
+    if (listed) finding.severity = level == MS_LEVEL_ERROR ? MS_LINT_ERROR : MS_LINT_WARNING;
+    MsSpan src = {0};
+    for (uint32_t m = 0; m < program->modules.len; m++) {
+      if (ms_span_equal(ms_names_span(program->names, program->modules.ptr[m].file), finding.file)) {
+        src = program->modules.ptr[m].source;
+        break;
+      }
+    }
+    uint32_t at_line = 0;
+    const Allowance allowance = allowed_above(src, finding.pos.line, ms_span_of_text(finding.code), &at_line);
+    if (allowance == ALLOW_GIVEN) continue;
+    findings->ptr[kept++] = finding;
+    if (allowance == ALLOW_NO_REASON) {
+      ms_lint_add(findings, "MSL155", finding.file,
+                  (MsPos){.offset = (uint32_t)line_start_offset(src, at_line), .line = at_line, .column = 1},
+                  ms_message_format(arena, "`// ms: allow %s` needs a reason after the code", finding.code));
+    }
+  }
+  for (size_t i = count; i < findings->len; i++) findings->ptr[kept++] = findings->ptr[i];
+  findings->len = kept;
+}
+
 /* ---- Ordering and entry point ---- */
 
 static int64_t compare_semantic(uint8_t *env, const uint8_t *left, const uint8_t *right) {
@@ -194,6 +388,6 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLint
     }
     findings->len = kept;
   }
-  ms_lint_apply_settings(arena, program, config, first, findings);
+  apply_settings(arena, program, config, first, findings);
   ms_sort((uint8_t *)findings->ptr, findings->len, sizeof(MsLintFinding), compare_position, NULL);
 }
