@@ -358,9 +358,10 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 		found := res.found
 
 		if found != null {
+			next := slot.value.clone()
 			old := self.table.take_slot(found)
 			self.table.put_slot(
-				found, MapSlot(hash: old.hash, key: old.key, value: slot.value.clone())
+				found, MapSlot(hash: old.hash, key: old.key, value: next)
 			)
 		} else {
 			self.table.insert_entry(
