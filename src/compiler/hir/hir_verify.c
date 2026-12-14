@@ -599,6 +599,54 @@ static bool hir_expr_is_held_place(const MsCheckProgram *prog, const MsFacts *fa
   return false;
 }
 
+bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
+  if (expr == NULL || expr->kind != MS_E_CALL) return false;
+  const MsCall *c = ms_facts_call(facts, expr->id);
+  if (c == NULL || c->callee_ty == MS_TY_NONE) return false;
+  bool is_ref = ms_ty_result_ref(&prog->types, c->callee_ty);
+  if (!is_ref && c->callee.kind == MS_REF_OPERATION && c->callee.decl.module < prog->modules.len) {
+    const MsModule *tree = prog->modules.ptr[c->callee.decl.module].tree;
+    for (uint32_t i = 0; tree != NULL && !is_ref && i < tree->ndecls; i++) {
+      const MsDecl *d = tree->decls[i];
+      if (d->kind == MS_D_INTERFACE && d->id == c->callee.decl.node && c->callee.index < d->u.iface.methods.len) {
+        const MsMethod *m = d->u.iface.methods.ptr[c->callee.index];
+        is_ref = m->func.result != NULL && m->func.result->is_ref;
+        break;
+      }
+    }
+  }
+  return is_ref && ms_ty_is(&prog->types, ms_ty_result(&prog->types, c->callee_ty), MS_BUILTIN_Nullable);
+}
+
+void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
+                           bool *is_range_out, bool *is_seq_out) {
+  MsTy iter_ty = ms_facts_type(facts, iter_expr->id);
+  for (size_t ci = 0; ci < facts->conversions.len; ci++) {
+    const MsConversion *c = &facts->conversions.ptr[ci];
+    if (c->node == iter_expr->id && c->kind == MS_CONV_NARROW) iter_ty = c->to;
+  }
+  const MsExpr *rcallee = iter_expr->kind == MS_E_CALL ? iter_expr->u.call.callee : NULL;
+  if (rcallee != NULL && rcallee->kind == MS_E_APPLY) rcallee = rcallee->u.apply.left;
+  const bool is_range =
+      iter_expr->kind == MS_E_CALL && iter_expr->u.call.args.len == 2 && rcallee != NULL &&
+      rcallee->kind == MS_E_NAME &&
+      (ms_span_is_text(ms_names_span(prog->names, rcallee->u.sym), "..") ||
+       ms_span_is_text(ms_names_span(prog->names, rcallee->u.sym), "range")) &&
+      (ms_ty_is(&prog->types, ety, MS_BUILTIN_Int) || ms_ty_is(&prog->types, ety, MS_BUILTIN_UInt) ||
+       ms_ty_is(&prog->types, ety, MS_BUILTIN_UInt64));
+  const bool owned_res_seq = ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE &&
+                             ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, ety);
+  *is_range_out = is_range;
+  *is_seq_out = !is_range && !owned_res_seq &&
+                (ms_ty_is(&prog->types, iter_ty, MS_BUILTIN_List) || ms_ty_is(&prog->types, iter_ty, MS_BUILTIN_Bytes));
+}
+
+HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty) {
+  const bool is_opt = ms_ty_is(&prog->types, inner_ty, MS_BUILTIN_Nullable);
+  const HirPlaceId c = hir_place_extend(fn, inner, (HirProj){.kind = HP_CASE, .idx = is_opt ? 1u : 0u}, MS_TY_NONE);
+  return hir_place_extend(fn, c, (HirProj){.kind = HP_FIELD, .idx = 0}, payload_ty);
+}
+
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty) {
   if (expr == NULL || expr->kind != MS_E_CALL || pty == MS_TY_NONE) return false;
   if (ms_facts_use(facts, expr->id) == MS_USE_MOVE) return false;

@@ -29,6 +29,10 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
                             MsPos pos, MsNode ast, HirOwnStats *stats);
 HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces);
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
+bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
+void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
+                           bool *is_range_out, bool *is_seq_out);
+HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node);
 uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node);

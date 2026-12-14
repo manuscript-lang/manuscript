@@ -26,7 +26,7 @@ static MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSu
     return MIR_NONE;
   }
   if (call->callee_ty != MS_TY_NONE) {
-    const uint32_t pi = call->callee.kind == MS_REF_METHOD && i > 0 ? i - 1 : i;
+    const uint32_t pi = (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) && i > 0 ? i - 1 : i;
     if (pi < ms_ty_param_count(&cx->program->types, call->callee_ty)) {
       const MsTy pty = ms_ty_unref(&cx->program->types, ms_ty_params(&cx->program->types, call->callee_ty)[pi].ty);
       return lower_type(cx, subst, pty);
@@ -243,7 +243,14 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
     }
     return !entry->source->func.deferred && entry->source->func.body.len > 0;
   }
-  if (call->callee.kind == MS_REF_OPERATION && t->nargs >= 1 && call->arg_count == t->nargs) {
+  if (call->callee.kind == MS_REF_OPERATION && t->nargs >= 1) {
+    for (uint32_t i = 1; i < call->arg_count; i++) {
+      if (call->args[i].source == MS_ARG_WRITTEN) continue;
+      if (call->args[i].source != MS_ARG_DEFAULT && call->args[i].source != MS_ARG_OMITTED) return false;
+      const MirTy pty = hl_default_param_mty(cx, facts, subst, call, t, i);
+      const MsExpr *def_e = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(cx, facts, t, call, i) : NULL;
+      if (pty == MIR_NONE || !hl_literal_expr_supported(cx, call->args[i].node.module, def_e, pty)) return false;
+    }
     MirTy rty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
     const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
     if (rd == NULL) return false;
@@ -283,6 +290,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       MsTy stargs[16];
       const uint32_t m = lower_operation_method(cx, recv_ms, op_name, hl_subst_targs(cx, subst, call->type_args, call->type_arg_count, stargs), call->type_arg_count, inst_ty, false);
       if (m != MIR_NONE && cx->module->funcs.ptr[m].nparams == call->arg_count) return true;
+      if (hl_native_supported(cx, facts, subst, hfn, recv_mty, t, call)) return true;
     }
     return false;
   }
@@ -561,6 +569,13 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       const MirTy ret_ty = iface->methods[idx].ret;
       args[0] = recv;
       for (uint32_t i = 1; i < total; i++) {
+        if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
+          const MirTy pty = i - 1 < iface->methods[idx].nparams ? iface->methods[idx].params[i - 1]
+                                                                : hl_default_param_mty(hl->cx, hl->facts, hl->subst, call, t, i);
+          const MsExpr *def_e = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
+          args[i] = hl_emit_literal_expr(hl, call->args[i].node.module, def_e, pty);
+          continue;
+        }
         const HirOperand op = hl_call_arg_op(t, call, i);
         if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
           args[i] = hl_var_arg_addr(hl, op.place);
@@ -784,7 +799,12 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     }
     const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);
     callee = lower_operation_method(hl->cx, recv_ms, op_name, hl_subst_targs(hl->cx, hl->subst, call->type_args, call->type_arg_count, stargs), call->type_arg_count, inst_ty, want_place);
-    if (callee != MIR_NONE && hl->cx->module->funcs.ptr[callee].nparams > 0 &&
+    if (callee == MIR_NONE) {
+      hl_emit_native_call(hl, t, call, dst_ty);
+      if (args != stack_args) ms_free(args);
+      return true;
+    }
+    if (hl->cx->module->funcs.ptr[callee].nparams > 0 &&
         hl->cx->module->funcs.ptr[callee].params[0].ty == MIR_PTR) {
       mutating_recv = true;
     }

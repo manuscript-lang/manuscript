@@ -140,5 +140,9 @@ const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t,
 bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
                            const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure,
                            uint8_t *needs_slot);
+MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms);
+bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out);
+MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
+MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
 
 #endif
