@@ -21,14 +21,11 @@ export extern fn msstd_fs_file_clone(file Ptr[NativeFileRaw]?) Ptr[NativeFileRaw
 
 export extern fn msstd_fs_file_clone_into(output, input Ptr[NativeFileRaw]?) Void!
 
-// Reads up to `cap` bytes into `dst` (a plain C ABI call: Manuscript allocated the
-// buffer and builds the
-// `Bytes`). `positioned` reads at `offset` instead of the stream position; `until_eof` ends the read with `null`
-// when no byte was read.
-export extern fn ms_io_read_into(
-	file Ptr[NativeFileRaw]?, offset Int, positioned, text, until_eof Bool,
-	dst Ptr[UInt8], cap UInt
-) UInt?!
+// Reads up to `cap` bytes: `positioned` reads at `offset` instead of the stream
+// position; `until_eof` ends the read with `null` when no byte was read.
+export extern fn ms_io_read(
+	file Ptr[NativeFileRaw]?, offset Int, positioned, text, until_eof Bool, cap UInt
+) Bytes?!
 
 export extern fn msstd_io_write_bytes(file Ptr[NativeFileRaw]?, data Bytes) Void!
 

@@ -331,17 +331,20 @@ void ms_net_core_rouse_reader(MsNetCore *c) {
     if (w->data) ms_task_wake_fd_remote(w->isolate, w->task, (int)c->sock);
   ms_spin_unlock(&c->lock);
 }
-/* A plain C ABI read into the caller's buffer: Manuscript allocates `dst` and builds the `Bytes`. The status NONE is the
- * end of the stream. */
-uint8_t ms_net_read_into(const void *h, uint8_t has_to, int64_t to, uint8_t *dst, uint64_t cap, uint64_t *got,
-                         MsErr *err) {
+/* Reads up to `cap` bytes into `out`. The status NONE is the end of the stream. */
+uint8_t ms_net_read(const void *h, uint8_t has_to, int64_t to, uint64_t cap, MsBytes *out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
-  *got = 0;
+  *out = (MsBytes){0};
   if (cap == 0) return MS_STATUS_OK;
+  uint8_t *buf = ms_alloc((size_t)cap);
   size_t n = 0;
-  const int r = net_read_into(ms_net_handle_core(h), dst, (size_t)cap, ms_net_timeout(has_to, to), &n);
-  *got = n;
-  return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
+  const int r = net_read_into(ms_net_handle_core(h), buf, (size_t)cap, ms_net_timeout(has_to, to), &n);
+  if (r != 0 || n == 0) {
+    ms_free(buf);
+    return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
+  }
+  *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
+  return MS_STATUS_OK;
 }
 uint8_t ms_net_connection_append(const void *h, int64_t to, MsBytes *out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
