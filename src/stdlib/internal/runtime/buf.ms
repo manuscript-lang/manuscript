@@ -251,16 +251,23 @@ fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
 		ensure_owned(self)
 	}
 
-	var i = start + delete_count
+	sz := buf_elem_size[T]()
+	var deleted = buf_empty[T]()
 
-	while i > start {
-		i -= 1
-
-		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.len, i))
+	if delete_count > 0 {
+		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { delete_count * sz })
+		if sz > 0 {
+			void memcpy(
+				buf_slot_at[T](fresh, delete_count, 0),
+				buf_slot_at[T](self.ptr, self.len, start), delete_count * sz
+			)
+		}
+		deleted.ptr = fresh
+		deleted.len = delete_count
+		deleted.cap = delete_count
 	}
 
 	tail := self.len - start - delete_count
-	sz := buf_elem_size[T]()
 	if tail > 0 and sz > 0 {
 		void memmove(
 			buf_slot_at[T](self.ptr, self.cap, start + rep_len),
