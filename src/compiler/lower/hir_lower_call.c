@@ -759,7 +759,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
     for (size_t ci = 0; ci < hl->facts->conversions.len; ci++) {
       const MsConversion *c = &hl->facts->conversions.ptr[ci];
-      if (c->node == t->args[0].ast && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) raw_recv = c->to;
+      if (c->node == t->args[0].ast &&
+          (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF || c->kind == MS_CONV_SHARED_BORROW)) {
+        raw_recv = c->to;
+      }
     }
     const MsTy recv_ms = ms_ty_subst(&hl->cx->program->types, raw_recv, hl->subst->vars, hl->subst->args, hl->subst->count);
     const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);

@@ -465,7 +465,7 @@ MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, 
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {
   if (op.ast != 0) {
     const MsConversion *rc = ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_REF);
-    if (rc != NULL) {
+    if (rc != NULL && ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_SHARED_BORROW) == NULL) {
       const MirTy to = lower_type(hl->cx, hl->subst, rc->to);
       if (to != MIR_NONE && mir_ty_data(hl->cx->module, to)->kind == MK_REF) {
         const HirPlace rp = hl->hfn->places.ptr[op.place];
@@ -697,6 +697,35 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         needs_slot[sp.root] = 0;
         needs_slot[dp.root] = 0;
       }
+    }
+  }
+  for (size_t bj = 0; bj < hfn->blocks.len; bj++) {
+    const HirTerm t = hfn->blocks.ptr[bj].term;
+    if (t.kind != HT_CALL || t.dst >= hfn->places.len || t.expr == NULL) continue;
+    const HirPlace dp = hfn->places.ptr[t.dst];
+    if (dp.proj_len != 0 || dp.root < hfn->nparams || (hfn->locals.ptr[dp.root].flags & HIR_LF_TEMP) == 0) continue;
+    const MirTy dty = local_tys[dp.root];
+    if (dty == MIR_PTR || dty == MIR_VOID ||
+        (dty != MIR_NONE && (mir_ty_data(cx->module, dty)->is_opt || mir_ty_data(cx->module, dty)->kind == MK_REF))) continue;
+    if (!ms_own_call_is_place(cx->program, facts, t.expr)) continue;
+    bool used_as_var = false;
+    for (size_t bk = 0; bk < hfn->blocks.len && !used_as_var; bk++) {
+      const HirTerm ct = hfn->blocks.ptr[bk].term;
+      if (ct.kind != HT_CALL || ct.expr == NULL) continue;
+      const MsCall *cc = ms_facts_call(facts, ct.ast);
+      if (cc == NULL) continue;
+      for (uint32_t ai = 0; ai < ct.nargs; ai++) {
+        if (ct.args[ai].place >= hfn->places.len || hfn->places.ptr[ct.args[ai].place].root != dp.root) continue;
+        if (ai < cc->arg_count && (cc->args[ai].flags & MS_PARAM_VAR) != 0) { used_as_var = true; break; }
+        if (ai == 0 && cc->callee.kind == MS_REF_METHOD) {
+          const MsMethodEntry *me = ms_check_method_at(cx->program, cc->callee.decl.module, cc->callee.decl.node);
+          if (me != NULL && me->source != NULL && me->source->mutating) { used_as_var = true; break; }
+        }
+      }
+    }
+    if (used_as_var) {
+      local_tys[dp.root] = MIR_PTR;
+      needs_slot[dp.root] = 0;
     }
   }
   uint8_t *ref_flow = ms_alloc_zeroed(hfn->locals.len + 1);

@@ -4,6 +4,13 @@
 #include "compiler/lower/hir_lower_internal.h"
 #include <stdio.h>
 
+static MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx) {
+  const MsTy src = lower_source_type(cx, uty);
+  const MsDef *def = src != MS_TY_NONE ? ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def) : NULL;
+  if (def == NULL || idx >= def->fields.len) return MIR_NONE;
+  return lower_type(cx, NULL, def->fields.ptr[idx].ty);
+}
+
 const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirFunc *stub,
                                 const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty) {
   if (hfn == NULL || hfn->blocks.len == 0) return "no_hir";
@@ -56,9 +63,14 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
         } else {
           if (d->kind == MK_REF) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
           if (d != NULL && d->is_opt) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-          if (d == NULL || d->kind != MK_TYPE || cx->module->type_defs.ptr[d->id].c_union) return "proj_field_type";
-          if (pr.idx >= cx->module->type_defs.ptr[d->id].nfields) return "proj_field_oob";
-          cur = cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
+          if (d == NULL || d->kind != MK_TYPE) return "proj_field_type";
+          if (cx->module->type_defs.ptr[d->id].c_union) {
+            cur = hl_c_union_field_ty(cx, cur, pr.idx);
+            if (cur == MIR_NONE) return "proj_field_oob";
+          } else {
+            if (pr.idx >= cx->module->type_defs.ptr[d->id].nfields) return "proj_field_oob";
+            cur = cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
+          }
         }
       } else if (pr.kind == HP_INDEX) {
         if (d->kind == MK_REF) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
@@ -78,7 +90,8 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
         if (is_map || is_idx) {
           const MirTyData *id = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
           const MirTy eff_k = (id != NULL && id->kind == MK_REF) ? id->elem : ity;
-          if (eff_k != kty) return "proj_idx_key";
+          const MirTyData *kd = kty != MIR_NONE ? mir_ty_data(cx->module, kty) : NULL;
+          if (eff_k != kty && !(kd != NULL && kd->is_opt && kd->elem == eff_k)) return "proj_idx_key";
         } else if (!hl_ty_is_int_or_bool(cx->module, ity) || ity == MIR_BOOL) {
           return "proj_idx_key";
         }
@@ -227,13 +240,18 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         }
         cur_case = UINT32_MAX;
       } else {
-        if (c_view && mir_is_c_struct(hl->cx->module, cur)) {
-          const uint32_t off = hl_c_field_offset(hl->cx->module, cur, pr.idx);
-          if (off != 0) addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_iconst(hl->b, (int64_t)off), mir_imm_none(), MIR_PTR);
+        if (hl->cx->module->type_defs.ptr[d->id].c_union) {
+          /* All fields of a C union share offset 0. */
+          cur = hl_c_union_field_ty(hl->cx, cur, pr.idx);
         } else {
-          addr = mir_b_ptr_field(hl->b, addr, d->id, pr.idx);
+          if (c_view && mir_is_c_struct(hl->cx->module, cur)) {
+            const uint32_t off = hl_c_field_offset(hl->cx->module, cur, pr.idx);
+            if (off != 0) addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_iconst(hl->b, (int64_t)off), mir_imm_none(), MIR_PTR);
+          } else {
+            addr = mir_b_ptr_field(hl->b, addr, d->id, pr.idx);
+          }
+          cur = hl->cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
         }
-        cur = hl->cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
       }
     } else if (pr.kind == HP_INDEX) {
       uint32_t alen = 0;
@@ -317,6 +335,12 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
             val = mir_b_alt_get(hl->b, val, d->id, cur_case, pr.idx, cur);
           }
           cur_case = UINT32_MAX;
+        } else if (hl->cx->module->type_defs.ptr[d->id].c_union) {
+          const MirTy fty = hl_c_union_field_ty(hl->cx, cur, pr.idx);
+          const MirValue slot = mir_b_slot(hl->b, cur);
+          mir_b_store(hl->b, slot, val);
+          cur = fty;
+          val = hl_c_load_val(hl, slot, fty);
         } else {
           cur = hl->cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
           val = mir_b_type_get(hl->b, val, d->id, pr.idx, cur);

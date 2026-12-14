@@ -420,6 +420,10 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
                                                 : mir_b_use_var(hl->b, hl->vars[key_loc]);
   const MirTyData *kd = mir_ty_data(hl->cx->module, raw_kty);
   if (kd != NULL && kd->kind == MK_REF) key = mir_b_load(hl->b, key, kd->elem);
+  const MirTyData *mkd = mir_ty_data(hl->cx->module, kty);
+  if (mkd != NULL && mkd->is_opt && mir_b_ty(hl->b, key) == mkd->elem) {
+    key = mir_b_opt_some(hl->b, key, kty);
+  }
   const MirValue opt_slot = mir_b_call2(hl->b, probe, map, key);
   hl_emit_unwind_check(hl);
   const MirBlock found = mir_b_new_block(hl->b), missing = mir_b_new_block(hl->b);

@@ -308,8 +308,9 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   }
   if (d == NULL) return false;
   const bool is_alt = d->kind == MK_ALT;
+  const bool is_iface = d->kind == MK_IFACE;
   const bool is_lit = hl_ty_is_int_or_bool(cx->module, sty) || sty == MIR_STR;
-  if (!is_alt && !is_lit) return false;
+  if (!is_alt && !is_iface && !is_lit) return false;
   for (uint32_t i = 0; i < t->narms; i++) {
     const MsArm *arm = t->expr->u.match.arms.ptr[i];
     if (!hl_is_wildcard_arm(cx->program, arm)) {
@@ -321,6 +322,9 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
           const MsRef *ref = ms_facts_ref(facts, arm->id);
           if (ref == NULL || ref->kind != MS_REF_CASE) return false;
         }
+      } else if (is_iface) {
+        const MsRef *ref = ms_facts_ref(facts, arm->id);
+        if (ref == NULL || ref->kind != MS_REF_TYPE) return false;
       } else {
         if (arm->bare || !hl_literal_expr_supported(cx, hfn->module, arm->path, sty)) return false;
       }
@@ -368,7 +372,14 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
-    if (vty == MIR_PTR && dst_ty != MIR_PTR && dst_ty != MIR_VOID) {
+    if (rv->flag && vd != NULL && vd->kind == MK_IFACE && dst_ty != vty && dst_ty != MIR_VOID) {
+      const MirValue data = mir_b_emit1(hl->b, MOP_Leaf, val, mir_imm_kind(MWD_DATA), MIR_PTR);
+      if (dd != NULL && dd->kind == MK_REF) {
+        val = mir_b_emit1(hl->b, MOP_Conv, data, mir_imm_none(), dst_ty);
+      } else {
+        val = mir_b_load(hl->b, data, dst_ty);
+      }
+    } else if (vty == MIR_PTR && dst_ty != MIR_PTR && dst_ty != MIR_VOID) {
       if (dd != NULL && dd->kind == MK_REF) val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), dst_ty);
       else if (dd != NULL && dd->is_opt) {
         const MirValue res_slot = mir_b_slot(hl->b, dst_ty);
@@ -512,8 +523,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = hl_emit_number(hl, rv->expr->u.bin.left, dst_ty, true);
       break;
     }
-    const MirValue v = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
-    const MirTy ty = mir_b_ty(hl->b, v);
+    MirValue v = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+    MirTy ty = mir_b_ty(hl->b, v);
+    const MirTyData *vd = mir_ty_data(hl->cx->module, ty);
+    if (vd != NULL && vd->kind == MK_REF) { ty = vd->elem; v = mir_b_load(hl->b, v, ty); }
     if (mir_ty_data(hl->cx->module, ty)->kind == MK_VEC) {
       (void)hl_emit_simd_method(hl, ms_span_of_text(ms_simd_unary_method((MsUnaryOp)rv->op)), &v, 1, &out);
       break;
@@ -527,12 +540,17 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     else if (hl_ty_is_float(ty)) out = mir_b_emit1(hl->b, MOP_FUn, v, mir_imm_kind(MFU_NEG), ty);
     else if (!hl_ty_is_int_or_bool(hl->cx->module, ty)) {
       const MsSymbol *osym = hl_value_op_sym(hl->cx, ty, "negate");
-      if (osym->native == MS_NATIVE_EXTERN) {
-        const MsSpan fn_sp = ms_names_span(hl->cx->program->names, osym->name);
-        out = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, fn_sp, &ty, 1, ty, false, MR_NONE), &v, 1);
+      if (osym != NULL) {
+        if (osym->native == MS_NATIVE_EXTERN) {
+          const MsSpan fn_sp = ms_names_span(hl->cx->program->names, osym->name);
+          out = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, fn_sp, &ty, 1, ty, false, MR_NONE), &v, 1);
+        } else {
+          const LowerTarget tgt = lower_symbol_target(hl->cx, (MsSymbolId)(osym - hl->cx->program->symbols.ptr));
+          out = mir_b_call1(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), v);
+        }
       } else {
-        const LowerTarget tgt = lower_symbol_target(hl->cx, (MsSymbolId)(osym - hl->cx->program->symbols.ptr));
-        out = mir_b_call1(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), v);
+        const uint32_t m = lower_named_method(hl->cx, lower_source_type(hl->cx, ty), MS_HOOK_NEGATE);
+        out = m != MIR_NONE ? mir_b_call1(hl->b, m, v) : MIR_NONE;
       }
       hl_emit_unwind_check(hl);
     } else {
@@ -785,7 +803,13 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
     sd = mir_ty_data(hl->cx->module, sty);
   }
   const bool is_alt = sd->kind == MK_ALT;
+  const bool is_iface = sd->kind == MK_IFACE;
   const bool is_opt = is_alt && sd->is_opt;
+  const MsTy scrut_ms =
+      is_iface && t->expr->u.match.scrutinee != NULL
+          ? ms_ty_subst(&hl->cx->program->types, ms_facts_type(hl->facts, t->expr->u.match.scrutinee->id),
+                        hl->subst->vars, hl->subst->args, hl->subst->count)
+          : MS_TY_NONE;
   const MirValue tag = is_alt ? (is_opt ? mir_b_select(hl->b, mir_b_opt_is_some(hl->b, scrut), mir_b_iconst(hl->b, 1),
                                                        mir_b_iconst(hl->b, 0))
                                         : mir_b_alt_tag(hl->b, scrut))
@@ -803,6 +827,10 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
       if (is_opt) (void)hl_opt_arm_case(hl->cx->program, arm, &kase);
       else kase = ms_facts_ref(hl->facts, arm->id)->index;
       eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
+    } else if (is_iface) {
+      const uint32_t vt = lower_vtable(hl->cx, hl->subst, ms_facts_type(hl->facts, arm->id), scrut_ms);
+      if (vt == MIR_NONE) return false;
+      eq = mir_b_emit1(hl->b, MOP_IfaceIs, scrut, (MirImm){.tag = MI_VTABLE, .a = vt}, MIR_BOOL);
     } else if (sty == MIR_STR) {
       static const MirParam str2[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
       const MirValue lit = hl_emit_literal_expr(hl, hl->hfn->module, arm->path, MIR_STR);

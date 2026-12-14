@@ -650,6 +650,26 @@ HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
   return hir_place_extend(fn, c, (HirProj){.kind = HP_FIELD, .idx = 0}, payload_ty);
 }
 
+bool hir_is_generic_apply(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
+  if (expr->kind != MS_E_APPLY || expr->u.apply.types.len == 0) return false;
+  const MsRef *named = ms_facts_ref(facts, expr->id);
+  if (named == NULL) return false;
+  if (named->kind == MS_REF_FUNCTION) return true;
+  const MsTy left_ty = ms_facts_type(facts, expr->u.apply.left->id);
+  return expr->u.apply.left->kind == MS_E_MEMBER && left_ty != MS_TY_NONE &&
+         ms_ty_kind(&prog->types, left_ty) == MS_TY_FUNCTION &&
+         (named->kind == MS_REF_METHOD || (named->kind == MS_REF_NATIVE && named->owner != MS_TY_NONE) ||
+          named->kind == MS_REF_OPERATION);
+}
+
+bool hir_arm_is_opt_some(const MsCheckProgram *prog, const MsArm *arm) {
+  if (arm->bare) return true;
+  if (arm->path == NULL) return false;
+  if (arm->path->kind == MS_E_NAME) return ms_span_is_text(ms_names_span(prog->names, arm->path->u.sym), "some");
+  if (arm->path->kind == MS_E_MEMBER) return ms_span_is_text(ms_names_span(prog->names, arm->path->u.member.name), "some");
+  return false;
+}
+
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
   if (expr == NULL || expr->kind != MS_E_CALL || expr->u.call.args.len != 0) return false;
   const MsCall *call = ms_facts_call(facts, expr->id);
@@ -723,7 +743,7 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
     }
     for (uint32_t d = 0; mod->tree != NULL && !mod->missing && d < mod->tree->ndecls; d++) {
       const MsDecl *decl = mod->tree->decls[d];
-      if (decl->kind == MS_D_FN && !decl->u.fn.external && !decl->u.fn.bodiless) {
+      if (decl->kind == MS_D_FN && !decl->u.fn.external && !decl->u.fn.deferred) {
         const MsTy fty = ms_facts_type(&mod->facts, decl->id);
         const MsTy ret = ms_ty_kind(&program->types, fty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, fty) : MS_TY_NONE;
         (void)hir_build_top_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body, 0, MS_TY_NONE, 0, decl->pos);

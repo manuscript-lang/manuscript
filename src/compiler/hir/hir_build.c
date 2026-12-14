@@ -57,7 +57,6 @@ static HirLocal hb_add_local(HirBuilder *b, MsName name, MsTy ty, MsPos pos, MsN
 static HirLocal hb_temp(HirBuilder *b, MsTy ty, MsPos pos, MsNode ast) { return hb_add_local(b, 0, ty, pos, ast, UINT32_MAX, HIR_LF_TEMP); }
 static HirPlaceId hb_place_local(HirBuilder *b, HirLocal root, MsTy ty) { return hir_place_intern(b->fn, root, NULL, 0, ty); }
 static HirPlaceId hb_place_extend(HirBuilder *b, HirPlaceId base_id, HirProj proj, MsTy ty) { return hir_place_extend(b->fn, base_id, proj, ty); }
-
 static HirLocal hb_ensure_local(HirBuilder *b, uint32_t check_local, MsName name, MsTy ty, MsPos pos, MsNode ast, uint16_t flags) {
   if (check_local >= b->local_map_cap) {
     const uint32_t new_cap = check_local + 16;
@@ -211,7 +210,7 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
     }
   }
   MsExpr *idx_left = NULL, *idx_at = NULL;
-  if (ms_expr_index(expr, &idx_left, &idx_at)) {
+  if (!hir_is_generic_apply(b->prog, b->facts, expr) && ms_expr_index(expr, &idx_left, &idx_at)) {
     HirPlaceId base = hb_materialize_idx_addr(b, hb_place_of_expr(b, idx_left), idx_left, false);
     const HirPlaceId at = hb_expr(b, idx_at);
     if (base != HIR_NO_PLACE && at != HIR_NO_PLACE) {
@@ -349,11 +348,7 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     hb_switch(b, arms[i].target);
     hb_scope_push(b);
     const MsRef *arm_ref = ms_facts_ref(b->facts, arm->id);
-    const bool opt_some =
-        arm->bare || (arm->path != NULL &&
-                      ((arm->path->kind == MS_E_NAME && ms_span_is_text(ms_names_span(b->prog->names, arm->path->u.sym), "some")) ||
-                       (arm->path->kind == MS_E_MEMBER &&
-                        ms_span_is_text(ms_names_span(b->prog->names, arm->path->u.member.name), "some"))));
+    const bool opt_some = hir_arm_is_opt_some(b->prog, arm);
     const HirPlaceId base =
         scrut != HIR_NO_PLACE && arm_ref != NULL && arm_ref->kind == MS_REF_CASE
             ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = arm_ref->index}, MS_TY_NONE)
@@ -362,13 +357,21 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
                    : scrut);
     const bool bare_case = arm->bare && arm_ref != NULL && arm_ref->kind == MS_REF_CASE &&
                            !ms_ty_is(&b->prog->types, arm_ref->owner, MS_BUILTIN_Nullable);
+    const bool iface_arm = arm_ref != NULL && arm_ref->kind == MS_REF_TYPE;
     for (uint32_t k = 0; k < (bare_case ? 0u : arm->bindings.len); k++) {
       const MsArmBinding ab = arm->bindings.ptr[k];
       if (ab.name == 0 || ms_span_is_text(ms_names_span(b->prog->names, ab.name), "_")) continue;
       const MsTy bty = ms_facts_type(b->facts, ab.id);
       const uint32_t cloc = arm_ref != NULL ? arm_ref->local + k : UINT32_MAX;
       if (cloc != UINT32_MAX) {
-        const HirLocal loc = hb_ensure_local(b, cloc, ab.name, bty, ab.pos, ab.id, 0);
+        const HirLocal loc = hb_ensure_local(b, cloc, ab.name, bty, ab.pos, ab.id, iface_arm ? HIR_LF_ALIAS : 0);
+        if (iface_arm && scrut != HIR_NO_PLACE) {
+          HirOperand sop = hb_op(scrut, arm->id);
+          sop.mode = HIR_BORROW;
+          hb_assign(b, hb_place_local(b, loc, bty),
+                    (HirRvalue){.kind = HRV_USE, .ty = bty, .a = sop, .flag = true}, ab.pos, ab.id);
+          continue;
+        }
         const HirPlaceId field = base != HIR_NO_PLACE
                                      ? hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = k}, bty)
                                      : HIR_NO_PLACE;
@@ -499,7 +502,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   }
   case MS_E_APPLY: {
     MsExpr *left = NULL, *idx = NULL;
-    if (ms_expr_index(expr, &left, &idx)) return hb_place_of_expr(b, expr);
+    if (!hir_is_generic_apply(b->prog, b->facts, expr) && ms_expr_index(expr, &left, &idx)) return hb_place_of_expr(b, expr);
     const MsExpr *src = expr->u.apply.left->kind == MS_E_MEMBER ? expr->u.apply.left->u.member.left : expr->u.apply.left;
     const MsRef *sref = ms_facts_ref(b->facts, expr->u.apply.left->id);
     const bool static_base = sref != NULL && (sref->kind == MS_REF_FUNCTION || sref->kind == MS_REF_TYPE || sref->kind == MS_REF_CASE);
