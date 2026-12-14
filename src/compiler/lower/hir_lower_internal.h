@@ -104,5 +104,6 @@ bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *s
                           const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
+MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
 
 #endif

@@ -73,8 +73,7 @@ static const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, con
   if (stub->nparams != want_nparams) return "nparams";
   if (stub->ret_view) {
     const MirTyData *rk = mir_ty_data(cx->module, stub->ret);
-    if (lower_result_def(cx->module, stub->ret, NULL) ||
-        (rk != NULL && (rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE)))) {
+    if (rk != NULL && (rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE))) {
       return "ret_view";
     }
   }
@@ -255,6 +254,10 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
   const HirPlace p = hl->hfn->places.ptr[pid];
   MirValue addr = hl->slots[p.root];
   MirTy cur = hl->local_tys[p.root];
+  if (cur == MIR_PTR && p.proj_len > 0) {
+    addr = addr != MIR_NONE ? mir_b_load(hl->b, addr, MIR_PTR) : mir_b_use_var(hl->b, hl->vars[p.root]);
+    cur = hl_local_mty(hl->cx, hl->subst, &hl->hfn->locals.ptr[p.root], hl->receiver_mty);
+  }
   uint32_t cur_case = UINT32_MAX;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const HirProj pr = hl->hfn->projs.ptr[p.proj_at + k];
@@ -297,6 +300,12 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
 MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
   const HirPlace p = hl->hfn->places.ptr[pid];
   MirTy cur = hl->local_tys[p.root];
+  if (cur == MIR_PTR && p.proj_len > 0) {
+    MirTy fty = MIR_VOID;
+    const MirValue addr = hl_place_addr(hl, pid, &fty);
+    if (out_ty != NULL) *out_ty = fty;
+    return mir_b_load(hl->b, addr, fty);
+  }
   if (hl->slots[p.root] == MIR_NONE) {
     if (cur == MIR_VOID) {
       if (out_ty != NULL) *out_ty = MIR_VOID;
@@ -351,7 +360,7 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
 MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid) {
   if (pid >= hl->hfn->places.len) return MIR_NONE;
   const HirPlace p = hl->hfn->places.ptr[pid];
-  if (hl->slots[p.root] == MIR_NONE) {
+  if (hl->slots[p.root] == MIR_NONE && hl->local_tys[p.root] != MIR_PTR) {
     const MirTy rty = hl->local_tys[p.root];
     const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
     if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
@@ -532,6 +541,8 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
     const HirTerm t = bb->term;
     if (inst != NULL && inst->target.place && t.kind == HT_RETURN && t.value.place < hfn->places.len) {
       needs_slot[hfn->places.ptr[t.value.place].root] = 1;
+      const HirPlaceId sp = hl_place_ret_src(hfn, bb, t.value.place, NULL);
+      if (sp < hfn->places.len) needs_slot[hfn->places.ptr[sp].root] = 1;
     }
     if (t.kind == HT_CALL) {
       const MsCall *call = ms_facts_call(facts, t.ast);
@@ -769,25 +780,17 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
       break;
     case HT_RETURN:
       if (inst != NULL && inst->target.place) {
-        if (t.value.place == HIR_NO_PLACE) {
-          mir_b_ret(&b, mir_b_ptr_null(&b));
-        } else {
-          bool is_null = false;
-          const HirPlaceId src_pid = hl_place_ret_src(hfn, bb, t.value.place, &is_null);
-          const HirPlace rp = hfn->places.ptr[src_pid];
-          const MirTy pty = rp.proj_len == 0 ? local_tys[rp.root] : hl_place_mty(cx, subst, hfn, src_pid, recv_mty);
-          const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(cx->module, pty) : NULL;
-          if (rp.proj_len == 0 && pty == MIR_PTR) {
-            mir_b_ret(&b, hl_load_place(&hl, src_pid, NULL));
-          } else if (rp.proj_len == 0 && pd != NULL && pd->kind == MK_REF &&
-                     (hfn->locals.ptr[rp.root].flags & HIR_LF_BY_REF) != 0) {
-            mir_b_ret(&b, mir_b_emit1(&b, MOP_Conv, hl_load_place(&hl, src_pid, NULL), mir_imm_none(), MIR_PTR));
-          } else if (is_null && pd != NULL && pd->is_opt) {
-            mir_b_ret(&b, mir_b_ptr_null(&b));
-          } else {
-            mir_b_ret(&b, hl_place_addr(&hl, src_pid, NULL));
-          }
-        }
+        if (t.value.place == HIR_NO_PLACE) { mir_b_ret(&b, mir_b_ptr_null(&b)); break; }
+        bool is_null = false;
+        const HirPlaceId src_pid = hl_place_ret_src(hfn, bb, t.value.place, &is_null);
+        const HirPlace rp = hfn->places.ptr[src_pid];
+        const MirTy pty = rp.proj_len == 0 ? local_tys[rp.root] : hl_place_mty(cx, subst, hfn, src_pid, recv_mty);
+        const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(cx->module, pty) : NULL;
+        if (rp.proj_len == 0 && pty == MIR_PTR) mir_b_ret(&b, hl_load_place(&hl, src_pid, NULL));
+        else if (rp.proj_len == 0 && pd != NULL && pd->kind == MK_REF && (hfn->locals.ptr[rp.root].flags & HIR_LF_BY_REF) != 0) {
+          mir_b_ret(&b, mir_b_emit1(&b, MOP_Conv, hl_load_place(&hl, src_pid, NULL), mir_imm_none(), MIR_PTR));
+        } else if (pty == MIR_VOID || (is_null && pd != NULL && pd->is_opt)) mir_b_ret(&b, mir_b_ptr_null(&b));
+        else mir_b_ret(&b, hl_place_addr(&hl, src_pid, NULL));
         break;
       }
       if (stub->ret == MIR_VOID) {
@@ -812,18 +815,10 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
           const MirTyData *dd = mir_ty_data(cx->module, stub->ret);
           if (sd != NULL && dd != NULL && sd->is_opt && dd->is_opt) {
             rv = mir_b_opt_none(&b, stub->ret);
-          } else if (sd != NULL && dd != NULL && sd->kind == MK_ALT && !sd->is_opt && dd->kind == MK_ALT && !dd->is_opt &&
-                     cx->module->alts.ptr[sd->id].ncases >= 2 && cx->module->alts.ptr[dd->id].ncases >= 2 &&
-                     cx->module->alts.ptr[sd->id].cases[1].nfields == 1 &&
-                     cx->module->alts.ptr[dd->id].cases[1].nfields == 1 &&
-                     cx->module->alts.ptr[sd->id].cases[1].fields[0].ty ==
-                         cx->module->alts.ptr[dd->id].cases[1].fields[0].ty) {
-            const MirTy ety = cx->module->alts.ptr[sd->id].cases[1].fields[0].ty;
-            MirValue err = mir_b_alt_get(&b, rv, sd->id, 1, 0, ety);
-            if (mir_needs_drop(cx->module, ety)) err = mir_b_clone(&b, err, ety);
-            rv = mir_b_emit(&b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), stub->ret);
           } else {
-            ok = false;
+            const MirValue conv = hl_convert_result_alt(&hl, rv, stub->ret);
+            if (conv != MIR_NONE) rv = conv;
+            else ok = false;
           }
         }
         if (ok) mir_b_ret(&b, hl_emit_return_with_close_err(&hl, rv, stub->ret));
@@ -891,7 +886,10 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
     if (cap_ct != MS_TY_NONE && ms_check_holds_resource(cx->program, cap_ct)) return false;
     const MirTy oty = hl_local_mty(cx, subst, &parent->locals.ptr[cap.outer_local], recv_mty);
     const MirTy ity = hl_local_mty(cx, subst, &child->locals.ptr[cap.inner_local], recv_mty);
-    if (oty == MIR_NONE || oty == MIR_VOID || oty != ity) return false;
+    const MirTyData *od = oty != MIR_NONE ? mir_ty_data(cx->module, oty) : NULL;
+    if (oty == MIR_NONE || oty == MIR_VOID || (oty != ity && !(od != NULL && od->kind == MK_REF && od->elem == ity))) {
+      return false;
+    }
     for (size_t bi = 0; bi < child->blocks.len; bi++) {
       const HirBlockData *bb = &child->blocks.ptr[bi];
       for (size_t si = 0; si < bb->stmts.len; si++) {
@@ -940,10 +938,13 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   MirValue *cvals = ncaps <= 16 ? svals : ms_alloc((ncaps + 1u) * sizeof *cvals);
   for (uint32_t k = 0; k < ncaps; k++) {
     const HirLocal ol = child->captures.ptr[k].outer_local;
-    const MirTy cty = hl->local_tys[ol];
-    caps[k] = (LowerCapture){.kind = MS_REF_LOCAL, .ty = cty};
-    MirValue cv = hl->slots[ol] != MIR_NONE ? mir_b_load(hl->b, hl->slots[ol], cty) : mir_b_use_var(hl->b, hl->vars[ol]);
-    if (mir_needs_drop(hl->cx->module, cty)) cv = mir_b_clone(hl->b, cv, cty);
+    const HirLocal il = child->captures.ptr[k].inner_local;
+    const MirTy oty = hl->local_tys[ol];
+    const MirTy ity = hl_local_mty(hl->cx, hl->subst, &child->locals.ptr[il], hl->receiver_mty);
+    caps[k] = (LowerCapture){.kind = MS_REF_LOCAL, .ty = ity};
+    MirValue cv = hl->slots[ol] != MIR_NONE ? mir_b_load(hl->b, hl->slots[ol], oty) : mir_b_use_var(hl->b, hl->vars[ol]);
+    cv = hl_coerce_ref(hl, cv, ity, true);
+    if (oty == ity && mir_needs_drop(hl->cx->module, ity)) cv = mir_b_clone(hl->b, cv, ity);
     cvals[k] = cv;
   }
   const uint32_t slot = lower_closure_func(hl->cx, fn_ty, caps, ncaps);
