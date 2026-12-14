@@ -1,11 +1,11 @@
-/* runtime/std/proc.c: child processes (run, spawn, replace) and signal watchers. */
+/* runtime/std/proc.c: child processes (run, spawn, replace) and signal watchers on the shared ms_service_loop. */
 #define _POSIX_C_SOURCE 200809L
 #include <stdatomic.h>
 #include <uv.h>
 #include "abi/status.h"
-#include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
+#include "base/cstr.h"
 #include "base/desc.h"
 #include "base/file.h"
 #include "base/list.h"
@@ -13,6 +13,7 @@
 #include "base/string.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
+#include "runtime/io/io.h"
 #include "runtime/std/fail.h"
 #include "runtime/std/fs_shared.h"
 #include "runtime/sys/process.h"
@@ -42,23 +43,28 @@ typedef struct MsRun {
 } MsRun;
 typedef struct {
   uv_mutex_t lock;
-  uv_loop_t loop;
+  uv_cond_t done_cond;
   uv_process_t process;
   uv_timer_t sampler;
-  uv_thread_t thread;
   MsSysGroup *group;
   MsRun *run;
   _Atomic(uint64_t) token;
   int64_t pid, code, max_resident;
   int descriptors[3];
-  bool exited, finished, stopped, loop_ready, started;
+  int open_handles;
+  bool exited, finished, stopped, started;
 } MsChild;
-typedef struct {
-  MsSysSignals *observer;
+typedef struct MsSignalWatcher {
+  uv_mutex_t lock;
+  uv_signal_t *handles;
+  size_t nhandles, active_handles;
+  uint64_t mask;
   uint8_t *queue;
   size_t capacity, head, count;
-  bool closed;
+  bool closed, started;
   _Atomic(uint64_t) parked;
+  MsServiceOp *stop_op;
+  struct MsSignalWatcher *next;
 } MsSignalWatcher;
 
 static const MsString *str_at(const MsList *l, size_t i) { return (const MsString *)(const void *)l->ptr + i; }
@@ -93,14 +99,28 @@ static void child_kill_group(MsChild *c) {
 }
 static void child_sig(MsChild *c, bool force) {
   uv_mutex_lock(&c->lock);
-  if (!c->exited && c->started) ms_sys_group_signal(c->group, force);
+  if (!c->exited && c->group != NULL) ms_sys_group_signal(c->group, force);
   uv_mutex_unlock(&c->lock);
 }
-static void child_join(MsChild *c) {
-  if (c->loop_ready && c->started) {
-    uv_thread_join(&c->thread);
-    c->started = false;
+static void child_wait_finished(MsChild *c) {
+  if (!c->started) return;
+  for (;;) {
+    if (ms_sched_can_park()) {
+      const uint64_t tok = ms_wake_slot_arm(&c->token);
+      uv_mutex_lock(&c->lock);
+      const bool fin = c->finished;
+      uv_mutex_unlock(&c->lock);
+      if (!fin) ms_token_park_shielded(tok);
+      ms_wake_slot_disarm(&c->token, tok);
+      if (fin) break;
+    } else {
+      uv_mutex_lock(&c->lock);
+      while (!c->finished) uv_cond_wait(&c->done_cond, &c->lock);
+      uv_mutex_unlock(&c->lock);
+      break;
+    }
   }
+  c->started = false;
 }
 static void close_fd(int fd) {
   if (fd >= 0) (void)ms_file_close_fd(fd);
@@ -118,19 +138,26 @@ void ms_process_subprocess_free(void *obj) {
   MsChild *c = (MsChild *)obj;
   child_kill_group(c);
   child_sig(c, true);
-  child_join(c);
+  child_wait_finished(c);
   for (int i = 0; i < 3; i++) close_fd(c->descriptors[i]);
   free_run(c->run);
-  if (c->loop_ready) {
-    (void)uv_run(&c->loop, UV_RUN_NOWAIT);
-    (void)uv_loop_close(&c->loop);
-  }
+  uv_cond_destroy(&c->done_cond);
   uv_mutex_destroy(&c->lock);
   if (c->group != NULL) ms_sys_group_free(c->group);
   ms_free(c);
 }
+static void on_child_handle_closed(uv_handle_t *h) {
+  MsChild *c = h->data;
+  if (--c->open_handles == 0) {
+    uv_mutex_lock(&c->lock);
+    c->finished = true;
+    uv_cond_broadcast(&c->done_cond);
+    uv_mutex_unlock(&c->lock);
+    ms_wake_slot_wake(&c->token);
+  }
+}
 static void close_once(uv_handle_t *h) {
-  if (!uv_is_closing(h)) uv_close(h, NULL);
+  if (!uv_is_closing(h)) uv_close(h, on_child_handle_closed);
 }
 static void close_pipe(MsRun *r, int s) {
   if (r->open[s]) {
@@ -156,7 +183,7 @@ static void child_progress(MsChild *c) {
   const bool exited = c->exited;
   uv_mutex_unlock(&c->lock);
   if (exited) {
-    if (!uv_is_closing((uv_handle_t *)&c->sampler)) uv_close((uv_handle_t *)&c->sampler, NULL);
+    close_once((uv_handle_t *)&c->sampler);
     MsRun *r = c->run;
     if (r != NULL) {
       if (!r->open[1] && !r->open[2]) {
@@ -211,17 +238,94 @@ static void on_exit(uv_process_t *p, int64_t status, int sig) {
   const int64_t peak = ms_sys_group_peak_resident(c->group, true);
   if (peak > c->max_resident) c->max_resident = peak;
   uv_mutex_unlock(&c->lock);
-  uv_close((uv_handle_t *)p, NULL);
+  close_once((uv_handle_t *)p);
   child_progress(c);
 }
-static void loop_thread(void *p) {
-  MsChild *c = p;
-  (void)uv_run(&c->loop, UV_RUN_DEFAULT);
-  uv_mutex_lock(&c->lock);
-  c->finished = true;
-  uv_mutex_unlock(&c->lock);
-  ms_wake_slot_wake(&c->token);
+
+typedef struct {
+  MsServiceOp op;
+  MsChild *c;
+  const char *prog, *cwd;
+  char **av, **ev;
+  uv_stdio_container_t stdio[3];
+  int parent[3];
+  bool attach_run;
+} ChildSpawnOp;
+
+static void child_spawn_op(MsServiceOp *base) {
+  ChildSpawnOp *o = (ChildSpawnOp *)base;
+  MsChild *c = o->c;
+  uv_loop_t *loop = (uv_loop_t *)ms_service_loop();
+  c->process.data = c;
+  const int rc = uv_spawn(loop, &c->process,
+                          &(uv_process_options_t){.exit_cb = on_exit,
+                                                  .file = o->prog,
+                                                  .args = o->av,
+                                                  .env = o->ev,
+                                                  .cwd = o->cwd,
+                                                  .flags = UV_PROCESS_DETACHED,
+                                                  .stdio_count = 3,
+                                                  .stdio = o->stdio});
+  if (rc != 0) {
+    c->open_handles = 1;
+    c->started = true;
+    uv_close((uv_handle_t *)&c->process, on_child_handle_closed);
+    ms_service_op_done(base, rc);
+    return;
+  }
+  c->open_handles = 1;
+  c->pid = c->process.pid;
+#ifdef _WIN32
+  void *ph = c->process.process_handle;
+#else
+  void *ph = NULL;
+#endif
+  c->group = ms_sys_group_new(c->pid, ph);
+  uv_timer_init(loop, &c->sampler);
+  c->sampler.data = c;
+  c->open_handles++;
+  const int64_t pk = ms_sys_group_peak_resident(c->group, false);
+  if (pk > c->max_resident) c->max_resident = pk;
+  uv_timer_start(&c->sampler, sample_rss, SAMPLE_MS, SAMPLE_MS);
+  if (o->attach_run) {
+    MsRun *r = c->run;
+    bool attached = true;
+    for (int s = 0; s < 3 && attached; s++) {
+      r->pipes[s].data = c;
+      if (uv_pipe_init(loop, &r->pipes[s], 0) == 0) {
+        c->open_handles++;
+        r->open[s] = true;
+        if (uv_pipe_open(&r->pipes[s], o->parent[s]) != 0) attached = false;
+      } else {
+        attached = false;
+      }
+    }
+    uv_timer_init(loop, &r->deadline);
+    uv_timer_init(loop, &r->delay);
+    r->deadline.data = r->delay.data = r->write.data = c;
+    c->open_handles += 2;
+    if (!attached) {
+      close_once((uv_handle_t *)&r->deadline);
+      close_once((uv_handle_t *)&r->delay);
+      for (int s = 0; s < 3; s++) close_pipe(r, s);
+      c->started = true;
+      ms_service_op_done(base, UV_EINVAL);
+      return;
+    }
+    if (r->input_len == 0)
+      close_pipe(r, 0);
+    else {
+      uv_buf_t b = uv_buf_init((char *)r->input, (unsigned)r->input_len);
+      if (uv_write(&r->write, (uv_stream_t *)&r->pipes[0], &b, 1, on_written) != 0) close_pipe(r, 0);
+    }
+    uv_read_start((uv_stream_t *)&r->pipes[1], on_alloc, on_read);
+    uv_read_start((uv_stream_t *)&r->pipes[2], on_alloc, on_read);
+    if (r->timeout_ns >= 0) uv_timer_start(&r->deadline, on_deadline, (uint64_t)(r->timeout_ns / 1000000), 0);
+  }
+  c->started = true;
+  ms_service_op_done(base, 0);
 }
+
 static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t has_cwd, const MsString *cwd,
                             uint8_t has_env, const MsList *env_pairs, const int64_t modes[3], int pipe_flags,
                             int parent[3], MsRun *run, uint8_t *status, MsErr *err) {
@@ -231,15 +335,12 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     c->descriptors[i] = -1;
     parent[i] = -1;
   }
-  const bool locked = uv_mutex_init(&c->lock) == 0;
-  if (!locked || uv_loop_init(&c->loop) != 0) {
-    if (locked) uv_mutex_destroy(&c->lock);
+  if (uv_mutex_init(&c->lock) != 0 || uv_cond_init(&c->done_cond) != 0) {
     free_run(run);
     ms_free(c);
     *status = ms_std_text("cannot start the process", err);
     return NULL;
   }
-  c->loop_ready = true;
   MsStackCStr p_buf, d_buf;
   const char *p = ms_stack_cstr_init(&p_buf, ms_string_span(prog));
   const char *d = has_cwd ? ms_stack_cstr_init(&d_buf, ms_string_span(cwd)) : NULL;
@@ -261,26 +362,24 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
       }
     }
   }
-  if (rc != 0)
+  if (rc != 0) {
     *status = ms_std_text("system call failed", err);
-  else {
-    rc = uv_spawn(&c->loop, &c->process,
-                  &(uv_process_options_t){.exit_cb = on_exit,
-                                          .file = p,
-                                          .args = av,
-                                          .env = ev,
-                                          .cwd = d,
-                                          .flags = UV_PROCESS_DETACHED,
-                                          .stdio_count = 3,
-                                          .stdio = stdio});
-    if (rc != 0) {
-      uv_close((uv_handle_t *)&c->process, NULL);
-      *status = start_fail(rc, "fork/exec ", p, err);
-    }
+  } else {
+    ChildSpawnOp *op = ms_service_op_new(sizeof *op, child_spawn_op);
+    op->c = c;
+    op->prog = p;
+    op->cwd = d;
+    op->av = av;
+    op->ev = ev;
+    __builtin_memcpy(op->stdio, stdio, sizeof stdio);
+    __builtin_memcpy(op->parent, parent, sizeof op->parent);
+    op->attach_run = run != NULL;
+    rc = ms_service_run_sync(&op->op);
+    if (rc != 0) *status = start_fail(rc, "fork/exec ", p, err);
   }
   for (int s = 0; s < 3; s++) {
     close_fd(theirs[s]);
-    if (rc != 0) {
+    if (rc != 0 && (run == NULL || !run->open[s])) {
       close_fd(parent[s]);
       parent[s] = -1;
     }
@@ -294,23 +393,6 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
     return NULL;
   }
   return c;
-}
-static bool start_loop(MsChild *c) {
-  c->pid = c->process.pid;
-  c->process.data = c;
-#ifdef _WIN32
-  void *ph = c->process.process_handle;
-#else
-  void *ph = NULL;
-#endif
-  c->group = ms_sys_group_new(c->pid, ph);
-  uv_timer_init(&c->loop, &c->sampler);
-  c->sampler.data = c;
-  const int64_t pk = ms_sys_group_peak_resident(c->group, false);
-  if (pk > c->max_resident) c->max_resident = pk;
-  uv_timer_start(&c->sampler, sample_rss, SAMPLE_MS, SAMPLE_MS);
-  c->started = uv_thread_create(&c->thread, loop_thread, c) == 0;
-  return c->started;
 }
 uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, int64_t limit,
                                       int64_t timeout_ns, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
@@ -329,66 +411,43 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
   MsChild *c =
       spawn_child(prog, args, has_cwd, cwd, has_env, env_pairs, modes, UV_NONBLOCK_PIPE, parent, r, &status, err);
   if (c == NULL) return status;
-  bool attached = true;
-  for (int s = 0; s < 3 && attached; s++) {
-    r->open[s] = true;
-    r->pipes[s].data = c;
-    attached = uv_pipe_init(&c->loop, &r->pipes[s], 0) == 0 && uv_pipe_open(&r->pipes[s], parent[s]) == 0;
-  }
-  uv_timer_init(&c->loop, &r->deadline);
-  uv_timer_init(&c->loop, &r->delay);
-  r->deadline.data = r->delay.data = r->write.data = c;
-  if (attached) {
-    if (r->input_len == 0)
-      close_pipe(r, 0);
-    else {
-      uv_buf_t b = uv_buf_init((char *)r->input, (unsigned)r->input_len);
-      if (uv_write(&r->write, (uv_stream_t *)&r->pipes[0], &b, 1, on_written) != 0) close_pipe(r, 0);
-    }
-    uv_read_start((uv_stream_t *)&r->pipes[1], on_alloc, on_read);
-    uv_read_start((uv_stream_t *)&r->pipes[2], on_alloc, on_read);
-    if (r->timeout_ns >= 0) uv_timer_start(&r->deadline, on_deadline, (uint64_t)(r->timeout_ns / 1000000), 0);
-  }
-  if (!attached || !start_loop(c))
-    status = ms_std_text("cannot start the process thread", err);
-  else
-    for (;;) {
-      const uint64_t tok = ms_wake_slot_arm(&c->token);
-      uv_mutex_lock(&c->lock);
-      const bool fin = c->finished;
-      uv_mutex_unlock(&c->lock);
-      uint32_t res = 0;
-      if (!fin) res = ms_token_park(tok, -1);
-      ms_wake_slot_disarm(&c->token, tok);
-      if (fin) {
-        child_join(c);
-        if (r->overflow)
-          status = ms_std_status(MS_STATUS_OUTPUT_LIMIT, err);
-        else if (r->timed_out)
-          status = ms_std_status(MS_STATUS_TIMED_OUT, err);
-        else if (r->kept_open && c->code == 0)
-          status = ms_std_text(
-              "the command finished but a background process kept its output open; close or redirect its "
-              "output, or set a timeout",
-              err);
-        else {
-          *out = (MsCommandOut){c->code,
-                                {r->output[0].ptr, r->output[0].len, r->output[0].cap},
-                                {r->output[1].ptr, r->output[1].len, r->output[1].cap},
-                                c->max_resident};
-          r->output[0] = r->output[1] = (ByteBuf){0};
-          status = ms_std_status(MS_STATUS_OK, err);
-        }
-        break;
+  for (;;) {
+    const uint64_t tok = ms_wake_slot_arm(&c->token);
+    uv_mutex_lock(&c->lock);
+    const bool fin = c->finished;
+    uv_mutex_unlock(&c->lock);
+    uint32_t res = 0;
+    if (!fin) res = ms_token_park(tok, -1);
+    ms_wake_slot_disarm(&c->token, tok);
+    if (fin) {
+      c->started = false;
+      if (r->overflow)
+        status = ms_std_status(MS_STATUS_OUTPUT_LIMIT, err);
+      else if (r->timed_out)
+        status = ms_std_status(MS_STATUS_TIMED_OUT, err);
+      else if (r->kept_open && c->code == 0)
+        status = ms_std_text(
+            "the command finished but a background process kept its output open; close or redirect its "
+            "output, or set a timeout",
+            err);
+      else {
+        *out = (MsCommandOut){c->code,
+                              {r->output[0].ptr, r->output[0].len, r->output[0].cap},
+                              {r->output[1].ptr, r->output[1].len, r->output[1].cap},
+                              c->max_resident};
+        r->output[0] = r->output[1] = (ByteBuf){0};
+        status = ms_std_status(MS_STATUS_OK, err);
       }
-      if ((res & MS_WAIT_CANCELLED) != 0) {
-        child_kill_group(c);
-        child_sig(c, true);
-        child_join(c);
-        status = ms_std_text("cancelled", err);
-        break;
-      }
+      break;
     }
+    if ((res & MS_WAIT_CANCELLED) != 0) {
+      child_kill_group(c);
+      child_sig(c, true);
+      child_wait_finished(c);
+      status = ms_std_text("cancelled", err);
+      break;
+    }
+  }
   ms_process_subprocess_free(c);
   return status;
 }
@@ -402,15 +461,9 @@ uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args
   MsChild *c =
       spawn_child(prog, args, has_cwd, cwd, has_env, env_pairs, modes, SPAWN_PIPE_FLAGS, parent, NULL, &status, err);
   if (c == NULL) return status;
-  if (start_loop(c)) {
-    __builtin_memcpy(c->descriptors, parent, sizeof parent);
-    *out = c;
-    return ms_std_status(MS_STATUS_OK, err);
-  }
-  c->started = false;
-  for (int i = 0; i < 3; i++) close_fd(parent[i]);
-  ms_process_subprocess_free(c);
-  return ms_std_text("cannot start the process thread", err);
+  __builtin_memcpy(c->descriptors, parent, sizeof parent);
+  *out = c;
+  return ms_std_status(MS_STATUS_OK, err);
 }
 /* `which`: 0..2 stream id, 3 pid, 4 peak resident bytes. */
 int64_t msstd_process_subprocess_get(void *h, int64_t which) {
@@ -444,7 +497,7 @@ void msstd_process_subprocess_close(void *h) {
   if (c->stopped) return;
   c->stopped = true;
   child_sig(c, true);
-  child_join(c);
+  child_wait_finished(c);
   child_kill_group(c);
   for (int i = 0; i < 3; i++) {
     close_fd(c->descriptors[i]);
@@ -487,33 +540,139 @@ uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, cons
   free_cvec(ev);
   return st;
 }
+
+/* ---- signal watchers (uv_signal_t on shared ms_service_loop) ---- */
+
+static uv_once_t sig_reg_once = UV_ONCE_INIT;
+static uv_mutex_t sig_reg_lock;
+static MsSignalWatcher *sig_watchers;
+static void sig_reg_init(void) { (void)uv_mutex_init(&sig_reg_lock); }
+
+static void sig_push(MsSignalWatcher *w, int sig) {
+  uv_mutex_lock(&w->lock);
+  if (!w->closed && w->count < w->capacity) w->queue[(w->head + w->count++) % w->capacity] = (uint8_t)sig;
+  uv_mutex_unlock(&w->lock);
+  ms_wake_slot_wake(&w->parked);
+}
+static void on_sig_event(uv_signal_t *h, int sig) { sig_push((MsSignalWatcher *)h->data, sig); }
+void ms_process_signal_deliver(int sig) {
+  uv_once(&sig_reg_once, sig_reg_init);
+  const uint64_t bit = sig >= 1 && sig <= MS_SYS_SIGNAL_MAX ? UINT64_C(1) << (sig - 1) : 0;
+  uv_mutex_lock(&sig_reg_lock);
+  for (MsSignalWatcher *w = sig_watchers; w != NULL; w = w->next)
+    if ((w->mask & bit) != 0) sig_push(w, sig);
+  uv_mutex_unlock(&sig_reg_lock);
+}
+static void on_sig_handle_closed(uv_handle_t *h) {
+  MsSignalWatcher *w = (MsSignalWatcher *)h->data;
+  if (--w->active_handles == 0 && w->stop_op != NULL) {
+    MsServiceOp *op = w->stop_op;
+    w->stop_op = NULL;
+    ms_service_op_done(op, 0);
+  }
+}
+typedef struct {
+  MsServiceOp op;
+  MsSignalWatcher *w;
+} SigOp;
+static void sig_start_op(MsServiceOp *base) {
+  MsSignalWatcher *w = ((SigOp *)base)->w;
+  uv_loop_t *loop = (uv_loop_t *)ms_service_loop();
+  size_t k = 0;
+  int rc = 0;
+  for (int s = 1; s <= MS_SYS_SIGNAL_MAX && rc == 0; s++) {
+    if ((w->mask & (UINT64_C(1) << (s - 1))) == 0) continue;
+    uv_signal_t *h = &w->handles[k];
+    h->data = w;
+    rc = uv_signal_init(loop, h);
+    if (rc != 0) break;
+    w->active_handles++;
+    rc = uv_signal_start(h, on_sig_event, s);
+    if (rc != 0) {
+      uv_close((uv_handle_t *)h, on_sig_handle_closed);
+#ifdef _WIN32
+      if (rc == UV_EINVAL) {
+        rc = 0;
+        k++;
+        continue;
+      }
+#endif
+      break;
+    }
+    k++;
+  }
+  w->nhandles = k;
+  ms_service_op_done(base, rc);
+}
+static void sig_stop_op(MsServiceOp *base) {
+  MsSignalWatcher *w = ((SigOp *)base)->w;
+  for (size_t i = 0; i < w->nhandles; i++) {
+    uv_signal_stop(&w->handles[i]);
+    if (!uv_is_closing((uv_handle_t *)&w->handles[i])) uv_close((uv_handle_t *)&w->handles[i], on_sig_handle_closed);
+  }
+  w->nhandles = 0;
+  if (w->active_handles == 0)
+    ms_service_op_done(base, 0);
+  else
+    w->stop_op = base;
+}
+static void sig_stop_watcher(MsSignalWatcher *w) {
+  if (!w->started) return;
+  w->started = false;
+  uv_mutex_lock(&sig_reg_lock);
+  for (MsSignalWatcher **link = &sig_watchers; *link != NULL; link = &(*link)->next) {
+    if (*link == w) {
+      *link = w->next;
+      break;
+    }
+  }
+  uv_mutex_unlock(&sig_reg_lock);
+  SigOp *op = ms_service_op_new(sizeof *op, sig_stop_op);
+  op->w = w;
+  (void)ms_service_run_sync(&op->op);
+}
 void ms_process_signal_free(void *o) {
   if (o == NULL) return;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
-  if (w->observer != NULL) ms_sys_signals_destroy(w->observer);
+  sig_stop_watcher(w);
+  uv_mutex_destroy(&w->lock);
+  ms_free(w->handles);
   ms_free(w->queue);
   ms_free(w);
 }
-static void sig_notify(void *p) { ms_wake_slot_wake(&((MsSignalWatcher *)p)->parked); }
 uint8_t msstd_process_watch_signals(const MsList *signals, uint8_t has_cap, int64_t cap, void **out, MsErr *err) {
   *out = NULL;
   const int64_t sz = has_cap != 0 ? cap : DEF_CAP;
   if (signals->len == 0 || sz < 1 || sz > MAX_CAP) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   uint64_t mask = 0;
+  size_t count = 0;
   const int64_t *p = (const int64_t *)(const void *)signals->ptr;
   for (size_t i = 0; i < signals->len; i++) {
     if (!ms_sys_signal_valid(p[i])) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-    mask |= UINT64_C(1) << (p[i] - 1);
+    const uint64_t bit = UINT64_C(1) << (p[i] - 1);
+    if ((mask & bit) == 0) {
+      mask |= bit;
+      count++;
+    }
   }
+  uv_once(&sig_reg_once, sig_reg_init);
   MsSignalWatcher *w = ms_alloc_zeroed(sizeof *w);
+  (void)uv_mutex_init(&w->lock);
+  w->mask = mask;
   w->capacity = (size_t)sz;
   w->queue = ms_alloc(w->capacity);
-  const int rc = ms_sys_signals_open(mask, w->capacity, sig_notify, w, &w->observer);
+  w->handles = ms_alloc_zeroed(count * sizeof *w->handles);
+  w->started = true;
+  uv_mutex_lock(&sig_reg_lock);
+  w->next = sig_watchers;
+  sig_watchers = w;
+  uv_mutex_unlock(&sig_reg_lock);
+  SigOp *op = ms_service_op_new(sizeof *op, sig_start_op);
+  op->w = w;
+  const int rc = ms_service_run_sync(&op->op);
   if (rc != 0) {
-    w->observer = NULL;
     ms_process_signal_free(w);
-    return rc == MS_SYS_SIGNALS_FULL ? ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err)
-                                     : ms_std_uv(rc, "signal", ms_span_of(NULL, 0), err);
+    return ms_std_uv(rc, "signal", ms_span_of(NULL, 0), err);
   }
   *out = w;
   return ms_std_status(MS_STATUS_OK, err);
@@ -522,37 +681,40 @@ uint8_t msstd_process_signal_next(void *o, int64_t *out, MsErr *err) {
   if (o == NULL) return ms_std_status(MS_STATUS_CLOSED, err);
   MsSignalWatcher *w = (MsSignalWatcher *)o;
   for (;;) {
-    if (w->closed) return ms_std_status(MS_STATUS_CLOSED, err);
-    uint8_t buf[256];
-    size_t n = 0;
-    while ((n = ms_sys_signals_take(w->observer, buf, sizeof buf)) > 0)
-      for (size_t i = 0; i < n && w->count < w->capacity; i++) w->queue[(w->head + w->count++) % w->capacity] = buf[i];
+    uv_mutex_lock(&w->lock);
+    if (w->closed) {
+      uv_mutex_unlock(&w->lock);
+      return ms_std_status(MS_STATUS_CLOSED, err);
+    }
     if (w->count > 0) {
       *out = w->queue[w->head];
       w->head = (w->head + 1) % w->capacity;
       w->count--;
+      uv_mutex_unlock(&w->lock);
       return ms_std_status(MS_STATUS_OK, err);
     }
-    if (ms_std_cancelled()) return ms_std_text("cancelled", err);
-    if (ms_task_read_limit_passed()) return ms_std_status(MS_STATUS_TIMED_OUT, err);
-    const int fd = ms_sys_signals_fd(w->observer);
-    uint32_t res = 0;
-    if (fd >= 0)
-      res = ms_task_wait_fd(fd, MS_WAIT_READ, -1);
-    else {
-      const uint64_t tok = ms_wake_slot_arm(&w->parked);
-      if (!w->closed && !ms_sys_signals_pending(w->observer)) res = ms_token_park(tok, -1);
+    const uint64_t tok = ms_wake_slot_arm(&w->parked);
+    uv_mutex_unlock(&w->lock);
+    if (ms_std_cancelled() || ms_task_read_limit_passed()) {
+      const bool canc = ms_std_cancelled();
       ms_wake_slot_disarm(&w->parked, tok);
+      return canc ? ms_std_text("cancelled", err) : ms_std_status(MS_STATUS_TIMED_OUT, err);
     }
+    const uint32_t res = ms_token_park(tok, -1);
+    ms_wake_slot_disarm(&w->parked, tok);
     if ((res & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
   }
 }
 void msstd_process_signal_close(void *o) {
   if (o == NULL) return;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
-  if (!w->closed) {
-    w->closed = true;
-    ms_sys_signals_stop(w->observer);
+  uv_mutex_lock(&w->lock);
+  const bool was_closed = w->closed;
+  w->closed = true;
+  uv_mutex_unlock(&w->lock);
+  if (!was_closed) {
+    ms_wake_slot_wake(&w->parked);
+    sig_stop_watcher(w);
   }
 }
 static MsString fd_err_text(const char *op, int code) {

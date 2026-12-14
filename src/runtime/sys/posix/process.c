@@ -26,7 +26,7 @@ typedef int MsGroupId;
 typedef gid_t MsGroupId;
 #endif
 
-enum { FIRST_GROUPS = 32, PASSWD_BUFFER = 1024, SLOTS = 32, PIPE_LIMIT = 65536 };
+enum { FIRST_GROUPS = 32, PASSWD_BUFFER = 1024 };
 
 static int last_error(void) { return uv_translate_sys_error(errno); }
 
@@ -150,125 +150,9 @@ int ms_sys_process_exec(const char *file, char *const *argv, char *const *env) {
 }
 bool ms_sys_process_can_exec(void) { return true; }
 
-/* ---- signal observers ---- */
-
-struct MsSysSignals {
-  int read_fd, slot;
-  uint64_t mask;
-  bool stopped;
-};
-
-static atomic_int write_fd[SLOTS], observers[MS_SYS_SIGNAL_MAX + 1];
-static atomic_uint_least64_t slot_mask[SLOTS];
-static struct sigaction previous[MS_SYS_SIGNAL_MAX + 1];
-static atomic_flag slots_ready = ATOMIC_FLAG_INIT;
-
-static void ensure_slots(void) {
-  if (!atomic_flag_test_and_set(&slots_ready))
-    for (int i = 0; i < SLOTS; i++) atomic_store(&write_fd[i], -1);
-}
-
-static void on_signal(int sig, siginfo_t *info, void *ctx) {
-  const int saved = errno;
-  /* Previous handler runs first so SIGINT/SIGTERM stop requests are recorded before the observer wakes. */
-  const struct sigaction *before = &previous[sig];
-  if ((before->sa_flags & SA_SIGINFO) != 0) {
-    if (before->sa_sigaction != NULL) before->sa_sigaction(sig, info, ctx);
-  } else if (before->sa_handler != SIG_DFL && before->sa_handler != SIG_IGN)
-    before->sa_handler(sig);
-  const uint8_t byte = (uint8_t)sig;
-  const uint64_t bit = UINT64_C(1) << (sig - 1);
-  for (int i = 0; i < SLOTS; i++) {
-    const int fd = atomic_load(&write_fd[i]);
-    if (fd >= 0 && (atomic_load(&slot_mask[i]) & bit) != 0) {
-      const ssize_t w = write(fd, &byte, 1);
-      (void)w;
-    }
-  }
-  errno = saved;
-}
-
-static int install(int sig) {
-  struct sigaction action = {.sa_sigaction = on_signal, .sa_flags = SA_SIGINFO | SA_RESTART};
-  sigemptyset(&action.sa_mask);
-  return sigaction(sig, &action, &previous[sig]) == 0 ? 0 : last_error();
-}
-
-static void uninstall_below(uint64_t mask, int before) {
-  for (int s = 1; s < before; s++)
-    if ((mask & (UINT64_C(1) << (s - 1))) != 0 && atomic_fetch_sub(&observers[s], 1) == 1)
-      (void)sigaction(s, &previous[s], NULL);
-}
+/* ---- signals ---- */
 
 bool ms_sys_signal_valid(int64_t sig) {
   return sig >= 1 && sig <= MS_SYS_SIGNAL_MAX && sig != SIGKILL && sig != SIGSTOP;
 }
-
-int ms_sys_signals_open(uint64_t mask, size_t capacity, MsSysSignalNotify notify, void *ctx, MsSysSignals **out) {
-  (void)notify;
-  (void)ctx;
-  ensure_slots();
-  int fds[2];
-  if (!ms_sys_wake_open(fds)) return last_error();
-  int slot = -1;
-  for (int i = 0; i < SLOTS && slot < 0; i++) {
-    int free_slot = -1;
-    if (atomic_compare_exchange_strong(&write_fd[i], &free_slot, fds[1])) slot = i;
-  }
-  if (slot < 0) {
-    close(fds[0]);
-    close(fds[1]);
-    return MS_SYS_SIGNALS_FULL;
-  }
-#ifdef F_SETPIPE_SZ
-  (void)fcntl(fds[1], F_SETPIPE_SZ, (int)(capacity < PIPE_LIMIT ? capacity : PIPE_LIMIT));
-#else
-  (void)capacity;
-#endif
-  for (int s = 1; s <= MS_SYS_SIGNAL_MAX; s++) {
-    if ((mask & (UINT64_C(1) << (s - 1))) == 0) continue;
-    const int err = atomic_fetch_add(&observers[s], 1) == 0 ? install(s) : 0;
-    if (err != 0) {
-      atomic_fetch_sub(&observers[s], 1);
-      uninstall_below(mask, s);
-      atomic_store(&write_fd[slot], -1);
-      close(fds[0]);
-      close(fds[1]);
-      return err;
-    }
-  }
-  MsSysSignals *obs = ms_alloc_zeroed(sizeof *obs);
-  obs->read_fd = fds[0];
-  obs->slot = slot;
-  obs->mask = mask;
-  atomic_store(&slot_mask[slot], mask);
-  *out = obs;
-  return 0;
-}
-
-size_t ms_sys_signals_take(MsSysSignals *obs, uint8_t *out, size_t cap) {
-  const ssize_t n = read(obs->read_fd, out, cap);
-  return n > 0 ? (size_t)n : 0;
-}
-
-int ms_sys_signals_fd(const MsSysSignals *obs) { return obs->read_fd; }
-bool ms_sys_signals_pending(const MsSysSignals *obs) {
-  (void)obs;
-  return false;
-}
-
-void ms_sys_signals_stop(MsSysSignals *obs) {
-  if (obs->stopped) return;
-  obs->stopped = true;
-  atomic_store(&slot_mask[obs->slot], 0);
-  uninstall_below(obs->mask, MS_SYS_SIGNAL_MAX + 1);
-  close(atomic_exchange(&write_fd[obs->slot], -1));
-}
-
-void ms_sys_signals_destroy(MsSysSignals *obs) {
-  ms_sys_signals_stop(obs);
-  close(obs->read_fd);
-  ms_free(obs);
-}
-void ms_sys_signal_raise(int sig) { (void)sig; }
 bool ms_sys_signal_self_by_raise(void) { return false; }

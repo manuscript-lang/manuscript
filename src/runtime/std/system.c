@@ -249,7 +249,7 @@ uint8_t msstd_process_environment_map(MsMap *out, MsErr *err) {
 static bool raise_self(int64_t pid, int sig) {
   if (!ms_sys_signal_self_by_raise() || pid != (int64_t)uv_os_getpid() || (sig != 2 && sig != 15)) return false;
   ms_io_stop_raise(sig);
-  ms_sys_signal_raise(sig);
+  ms_process_signal_deliver(sig);
   return true;
 }
 uint8_t msstd_process_send_signal(int64_t pid, int64_t sig, MsErr *err) {

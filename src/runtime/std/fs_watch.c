@@ -1,9 +1,10 @@
-/* @std/fs file watching: uv_fs_event handles on a dedicated loop thread. */
+/* @std/fs file watching: uv_fs_event handles on the shared ms_service_loop. */
 #define _POSIX_C_SOURCE 200809L
 #include "base/cstr.h"
+#include "runtime/io/io.h"
 #include "runtime/std/fs_shared.h"
 
-/* ---- File watching (uv_fs_event on dedicated loop thread) ---- */
+/* ---- File watching (uv_fs_event on shared service loop) ---- */
 enum { DEFAULT_EVENT_CAPACITY = 128, MAX_EVENT_CAPACITY = 1048576, MAX_DEPTH = 4096 };
 typedef struct WatchEvent {
   MsString path;
@@ -14,7 +15,7 @@ typedef struct WatchRow {
   struct WatchRow *next;
   struct MsFsWatcher *owner;
   MsString path;
-  bool is_directory, rescan;
+  bool is_directory;
 } WatchRow;
 typedef struct MsFsWatcher {
   _Atomic(uint64_t) token;
@@ -22,13 +23,11 @@ typedef struct MsFsWatcher {
   WatchEvent *queue;
   size_t head, count, capacity;
   MsString terminal_text, root;
-  uv_loop_t loop;
-  uv_async_t stop, rescan;
-  uv_thread_t thread;
   WatchRow *rows;
+  size_t active_rows;
+  MsServiceOp *stop_op;
   uint8_t terminal;
-  bool recursive, closed, ended, lock_ready, ignore_overflow, rescan_overflow, loop_ready, stop_ready, rescan_ready,
-      thread_started, ready;
+  bool recursive, closed, ended, lock_ready, ignore_overflow, rescan_overflow, started, ready;
 } MsFsWatcher;
 static void watcher_wake(MsFsWatcher *w) { ms_wake_slot_wake(&w->token); }
 /* Parks on the armed `tok` up to `to`; false when cancelled. */
@@ -72,8 +71,14 @@ static void queue_event(MsFsWatcher *w, MsSpan path, bool rename) {
 }
 static void row_closed(uv_handle_t *h) {
   WatchRow *r = (WatchRow *)h;
+  MsFsWatcher *w = r->owner;
   ms_string_release(&r->path);
   ms_free(r);
+  if (--w->active_rows == 0 && w->stop_op != NULL) {
+    MsServiceOp *op = w->stop_op;
+    w->stop_op = NULL;
+    ms_service_op_done(op, 0);
+  }
 }
 static void row_close(WatchRow *r) {
   uv_fs_event_stop(&r->handle);
@@ -102,13 +107,14 @@ static uint8_t tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsSpan detail
     r->is_directory = is_dir;
     MsStackCStr text;
     const char *text_c = ms_stack_cstr_init(&text, path);
-    int rc = uv_fs_event_init(&w->loop, &r->handle);
+    int rc = uv_fs_event_init((uv_loop_t *)ms_service_loop(), &r->handle);
     if (rc != 0) {
       ms_stack_cstr_free(&text);
       ms_string_release(&r->path);
       ms_free(r);
       return ms_std_uv_at(rc, "watch", path, detail, err);
     }
+    w->active_rows++;
     rc = uv_fs_event_start(&r->handle, watch_event, text_c,
                            (ms_sys_fs_watch_recursive() && w->recursive && is_dir) ? UV_FS_EVENT_RECURSIVE : 0);
     ms_stack_cstr_free(&text);
@@ -173,10 +179,7 @@ static void watch_event(uv_fs_event_t *handle, const char *filename, int events,
   }
   if (dropped) {
     queue_event(w, ms_string_span(&row->path), false);
-    if (w->recursive && row->is_directory) {
-      row->rescan = true;
-      (void)uv_async_send(&w->rescan);
-    }
+    if (w->recursive && row->is_directory) report_existing(w, ms_string_span(&row->path), 0);
     return;
   }
   const char *prefix = ms_sys_fs_watch_ready_prefix();
@@ -248,17 +251,20 @@ static void watch_event(uv_fs_event_t *handle, const char *filename, int events,
   }
   ms_strbuild_free(&full_buf);
 }
-static void stop_closed(uv_handle_t *h) { (void)h; }
-static void rescan_requested(uv_async_t *h) {
-  MsFsWatcher *w = h->data;
-  for (WatchRow *r = w->rows; r != NULL; r = r->next)
-    if (r->rescan) {
-      r->rescan = false;
-      report_existing(w, ms_string_span(&r->path), 0);
-    }
+typedef struct {
+  MsServiceOp op;
+  MsFsWatcher *w;
+  MsSpan root;
+  MsErr *err;
+} WatchOp;
+static void watch_start_op(MsServiceOp *base) {
+  WatchOp *op = (WatchOp *)base;
+  const uint8_t st = tree_add(op->w, op->root, 0, op->root, op->err);
+  ms_service_op_done(base, (int)st);
 }
-static void stop_requested(uv_async_t *h) {
-  MsFsWatcher *w = h->data;
+static void watch_stop_op(MsServiceOp *base) {
+  WatchOp *op = (WatchOp *)base;
+  MsFsWatcher *w = op->w;
   WatchRow *r = w->rows;
   w->rows = NULL;
   while (r != NULL) {
@@ -266,30 +272,17 @@ static void stop_requested(uv_async_t *h) {
     row_close(r);
     r = nx;
   }
-  if (w->stop_ready) {
-    w->stop_ready = false;
-    uv_close((uv_handle_t *)&w->stop, stop_closed);
-  }
-  if (w->rescan_ready) {
-    w->rescan_ready = false;
-    uv_close((uv_handle_t *)&w->rescan, stop_closed);
-  }
+  if (w->active_rows == 0)
+    ms_service_op_done(base, 0);
+  else
+    w->stop_op = base;
 }
-static void watch_thread(void *arg) { (void)uv_run(&((MsFsWatcher *)arg)->loop, UV_RUN_DEFAULT); }
 static void native_shutdown(MsFsWatcher *w) {
-  if (w->thread_started) {
-    (void)uv_async_send(&w->stop);
-    uv_thread_join(&w->thread);
-    w->thread_started = false;
-  } else if (w->loop_ready) {
-    uv_async_t dummy = {.data = w};
-    stop_requested(&dummy);
-    (void)uv_run(&w->loop, UV_RUN_DEFAULT);
-  }
-  if (w->loop_ready) {
-    (void)uv_loop_close(&w->loop);
-    w->loop_ready = false;
-  }
+  if (!w->started) return;
+  w->started = false;
+  WatchOp *op = ms_service_op_new(sizeof *op, watch_stop_op);
+  op->w = w;
+  (void)ms_service_run_sync(&op->op);
 }
 void ms_fs_watch_free(void *handle) {
   if (handle == NULL) return;
@@ -353,29 +346,13 @@ uint8_t msstd_fs_watch_native(const MsString *path, uint8_t recursive, uint8_t h
     w->ignore_overflow = ms_span_is_text(ov, "ignore");
     w->rescan_overflow = ms_span_is_text(ov, "rescan");
     w->queue = ms_alloc_zeroed(w->capacity * sizeof(WatchEvent));
-    if (uv_loop_init(&w->loop) != 0)
-      st = ms_std_text("watch: cannot create an event loop", err);
-    else {
-      w->loop_ready = true;
-      w->stop.data = w;
-      w->rescan.data = w;
-      if (uv_async_init(&w->loop, &w->stop, stop_requested) != 0 ||
-          uv_async_init(&w->loop, &w->rescan, rescan_requested) != 0)
-        st = ms_std_text("watch: cannot create an event loop", err);
-      else {
-        w->stop_ready = true;
-        w->rescan_ready = true;
-        st = tree_add(w, root, 0, root, err);
-        if (st == MS_STATUS_OK) {
-          if (uv_thread_create(&w->thread, watch_thread, w) != 0)
-            st = ms_std_status_at(MS_STATUS_UNSUPPORTED, root, err);
-          else {
-            w->thread_started = true;
-            if (ms_sys_fs_watch_ready_prefix()[0] != '\0') native_wait_ready(w, root);
-          }
-        }
-      }
-    }
+    w->started = true;
+    WatchOp *op = ms_service_op_new(sizeof *op, watch_start_op);
+    op->w = w;
+    op->root = root;
+    op->err = err;
+    st = (uint8_t)ms_service_run_sync(&op->op);
+    if (st == MS_STATUS_OK && ms_sys_fs_watch_ready_prefix()[0] != '\0') native_wait_ready(w, root);
   }
   if (st != MS_STATUS_OK) {
     ms_fs_watch_free(w);

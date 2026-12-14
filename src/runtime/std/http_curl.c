@@ -1,4 +1,4 @@
-/* runtime/std/http_curl.c: libcurl multi/easy bridge running on ms_net_loop(). */
+/* runtime/std/http_curl.c: libcurl multi/easy bridge running on (uv_loop_t *)ms_service_loop(). */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -14,6 +14,7 @@
 #include "base/strbuild.h"
 #include "runtime/core/task.h"
 #include "runtime/std/fail.h"
+#include "runtime/io/io.h"
 #include "runtime/std/net_rt.h"
 #include "runtime/sys/sys.h"
 
@@ -58,7 +59,7 @@ typedef struct SockWatch {
 } SockWatch;
 typedef enum CmdKind { CMD_START, CMD_RESUME, CMD_CANCEL, CMD_CLOSE_CLIENT, CMD_FREE_CLIENT } CmdKind;
 typedef struct CurlOp {
-  MsNetOp op;
+  MsServiceOp op;
   CmdKind kind;
   MsCurlTransfer *transfer;
   MsCurlClient *client;
@@ -161,7 +162,7 @@ static int on_socket(CURL *e, curl_socket_t s, int what, void *user, void *sd) {
   if (w == NULL) {
     w = ms_alloc_zeroed(sizeof *w);
     w->client = c;
-    if (uv_poll_init_socket(ms_net_loop(), &w->poll, s) != 0) {
+    if (uv_poll_init_socket((uv_loop_t *)ms_service_loop(), &w->poll, s) != 0) {
       ms_free(w);
       return -1;
     }
@@ -262,7 +263,7 @@ static void do_start(MsCurlTransfer *t) {
   }
   if (c->timer == NULL) {
     c->timer = ms_alloc_zeroed(sizeof *c->timer);
-    uv_timer_init(ms_net_loop(), c->timer);
+    uv_timer_init((uv_loop_t *)ms_service_loop(), c->timer);
     c->timer->data = c;
     curl_multi_setopt(c->multi, CURLMOPT_SOCKETFUNCTION, on_socket);
     curl_multi_setopt(c->multi, CURLMOPT_SOCKETDATA, c);
@@ -286,11 +287,11 @@ static void do_free_client(MsCurlClient *c) {
   ms_free(c);
 }
 static void on_fence_closed(uv_handle_t *h) {
-  MsNetOp *op = h->data;
+  MsServiceOp *op = h->data;
   ms_free(h);
-  ms_net_op_done(op, 0);
+  ms_service_op_done(op, 0);
 }
-static void curl_op_start(MsNetOp *op) {
+static void curl_op_start(MsServiceOp *op) {
   CurlOp *c = (CurlOp *)op;
   switch (c->kind) {
     case CMD_START: do_start(c->transfer); break;
@@ -316,25 +317,25 @@ static void curl_op_start(MsNetOp *op) {
   }
   if (c->sync) {
     uv_timer_t *f = ms_alloc_zeroed(sizeof *f);
-    uv_timer_init(ms_net_loop(), f);
+    uv_timer_init((uv_loop_t *)ms_service_loop(), f);
     f->data = op;
     uv_close((uv_handle_t *)f, on_fence_closed);
     return;
   }
-  ms_net_op_done(op, 0);
+  ms_service_op_done(op, 0);
 }
 // Runs a command on the curl loop; a transfer command holds a reference to its transfer until it ends.
 static void submit(CmdKind kind, MsCurlTransfer *t, MsCurlClient *client, bool sync) {
   if (t != NULL) atomic_fetch_add(&t->refs, 1);
-  CurlOp *c = ms_net_op_new(sizeof *c, curl_op_start);
+  CurlOp *c = ms_service_op_new(sizeof *c, curl_op_start);
   c->kind = kind;
   c->transfer = t;
   c->client = client;
   c->sync = sync;
   if (sync)
-    ms_net_run_sync(&c->op);
+    ms_service_run_sync(&c->op);
   else
-    ms_net_post(&c->op);
+    ms_service_post(&c->op);
 }
 static void share_lock(CURL *h, curl_lock_data d, curl_lock_access a, void *u) {
   (void)h;
@@ -350,7 +351,7 @@ static MsCurlClient *client_retain(MsCurlClient *c) {
   return c;
 }
 static void client_release(MsCurlClient *c) {
-  if (c != NULL && atomic_fetch_sub(&c->refs, 1) == 1) submit(CMD_FREE_CLIENT, NULL, c, !ms_net_on_loop_thread());
+  if (c != NULL && atomic_fetch_sub(&c->refs, 1) == 1) submit(CMD_FREE_CLIENT, NULL, c, !ms_service_on_thread());
 }
 static ClientHandle *client_cell(void *obj) { return (ClientHandle *)obj; }
 void ms_http_client_free(void *obj) {

@@ -10,6 +10,7 @@
 #include "base/alloc.h"
 #include "base/env.h"
 #include "base/list.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/task.h"
@@ -199,18 +200,149 @@ void ms_pool_release(void) {
   }
 }
 
-/* ---- stop signals & grace timer ---- */
+/* ---- shared libuv service loop ---- */
+static struct {
+  uv_once_t once;
+  uv_loop_t loop;
+  uv_async_t wake;
+  uv_mutex_t lock;
+  MsServiceOp *head, *tail;
+  uv_thread_t thread;
+} svc = {.once = UV_ONCE_INIT};
+static atomic_bool svc_started;
+
+void *ms_service_loop(void) { return &svc.loop; }
+bool ms_service_on_thread(void) {
+  if (!atomic_load(&svc_started)) return false;
+  const uv_thread_t self = uv_thread_self();
+  return uv_thread_equal(&self, &svc.thread) != 0;
+}
+static void svc_op_unref(MsServiceOp *op) {
+  if (atomic_fetch_sub(&op->references, 1) != 1) return;
+  if (op->token != 0) ms_token_free(op->token);
+  ms_free(op);
+}
+void ms_service_op_done(MsServiceOp *op, int status) {
+  op->status = status;
+  const bool heap = atomic_load_explicit(&op->references, memory_order_relaxed) != 0;
+  if (op->token != 0)
+    ms_token_post_remote(op->token);
+  else if (op->sem != NULL)
+    uv_sem_post((uv_sem_t *)op->sem);
+  if (heap) svc_op_unref(op);
+}
+static void svc_drain(uv_async_t *h) {
+  (void)h;
+  for (;;) {
+    uv_mutex_lock(&svc.lock);
+    MsServiceOp *op = svc.head;
+    svc.head = svc.tail = NULL;
+    uv_mutex_unlock(&svc.lock);
+    if (op == NULL) return;
+    while (op != NULL) {
+      MsServiceOp *next = op->next;
+      op->next = NULL;
+      op->start(op);
+      op = next;
+    }
+  }
+}
+static void svc_run_loop(void *arg) {
+  (void)arg;
+  (void)uv_run(&svc.loop, UV_RUN_DEFAULT);
+}
+static void svc_shutdown_start(MsServiceOp *op) {
+  (void)op;
+  ms_sched_teardown();
+  uv_close((uv_handle_t *)&svc.wake, NULL);
+  uv_stop(&svc.loop);
+}
+static void svc_enqueue(MsServiceOp *op);
+static void svc_release_all(void) {
+  if (!atomic_exchange(&svc_started, false)) return;
+  MsServiceOp stop = {.start = svc_shutdown_start};
+  svc_enqueue(&stop);
+  (void)uv_thread_join(&svc.thread);
+  while (uv_run(&svc.loop, UV_RUN_NOWAIT) != 0) {
+  }
+  (void)uv_loop_close(&svc.loop);
+  uv_mutex_destroy(&svc.lock);
+}
+typedef struct {
+  MsServiceOp op;
+  atomic_bool reached;
+} SvcBarrier;
+static void svc_barrier_start(MsServiceOp *op) { atomic_store(&((SvcBarrier *)op)->reached, true); }
+static void svc_quiesce(void) {
+  if (!atomic_load(&svc_started)) return;
+  SvcBarrier b = {.op = {.start = svc_barrier_start}};
+  svc_enqueue(&b.op);
+  while (!atomic_load(&b.reached)) ms_sys_yield();
+}
+static void svc_start_loop(void) {
+  atomic_store(&svc_started, true);
+  ms_quiesce_at_thread_exit(svc_quiesce);
+  ms_release_at_exit(svc_release_all);
+  (void)uv_loop_init(&svc.loop);
+  (void)uv_mutex_init(&svc.lock);
+  (void)uv_async_init(&svc.loop, &svc.wake, svc_drain);
+  (void)uv_thread_create(&svc.thread, svc_run_loop, NULL);
+}
+static void svc_enqueue(MsServiceOp *op) {
+  uv_once(&svc.once, svc_start_loop);
+  op->next = NULL;
+  uv_mutex_lock(&svc.lock);
+  if (svc.tail == NULL)
+    svc.head = op;
+  else
+    svc.tail->next = op;
+  svc.tail = op;
+  uv_mutex_unlock(&svc.lock);
+  (void)uv_async_send(&svc.wake);
+}
+void *ms_service_op_new(size_t size, void (*start)(MsServiceOp *)) {
+  MsServiceOp *op = ms_alloc_zeroed(size);
+  op->start = start;
+  atomic_init(&op->references, 2);
+  return op;
+}
+void ms_service_post(MsServiceOp *op) {
+  atomic_fetch_sub(&op->references, 1);
+  svc_enqueue(op);
+}
+int ms_service_run_sync(MsServiceOp *op) {
+  if (ms_sched_can_park()) {
+    op->token = ms_token_new(MS_TOKEN_REMOTE);
+    if (op->token != 0) {
+      svc_enqueue(op);
+      ms_token_park_shielded(op->token);
+      const int status = op->status;
+      svc_op_unref(op);
+      return status;
+    }
+  }
+  uv_sem_t sem;
+  (void)uv_sem_init(&sem, 0);
+  op->sem = &sem;
+  svc_enqueue(op);
+  uv_sem_wait(&sem);
+  uv_sem_destroy(&sem);
+  const int status = op->status;
+  svc_op_unref(op);
+  return status;
+}
+
+/* ---- stop signals & grace timer (on ms_service_loop) ---- */
 enum { MS_PER_S = 1000, MAX_WATCHED_SIGNALS = 4 };
 static struct {
-  uv_loop_t loop;
   uv_signal_t signals[MAX_WATCHED_SIGNALS];
   size_t signal_count;
   uv_timer_t grace;
-  uv_async_t arm_request, quit_request;
-  uv_thread_t thread;
   MsStopFn on_stop;
   MsStopExpiredFn on_expired;
-  _Atomic uint32_t arm_seconds;
+  MsServiceOp *close_op;
+  int close_status;
+  size_t closing;
   bool running;
 } stop_state;
 
@@ -232,68 +364,91 @@ static void on_grace(uv_timer_t *h) {
   (void)h;
   stop_state.on_expired();
 }
-static void on_arm(uv_async_t *h) {
+static void on_stop_handle_closed(uv_handle_t *h) {
   (void)h;
-  (void)uv_timer_start(&stop_state.grace, on_grace, (uint64_t)atomic_load(&stop_state.arm_seconds) * MS_PER_S, 0);
+  if (--stop_state.closing == 0 && stop_state.close_op != NULL) {
+    MsServiceOp *op = stop_state.close_op;
+    stop_state.close_op = NULL;
+    ms_service_op_done(op, stop_state.close_status);
+  }
 }
-static void close_handles(size_t opened, bool grace, bool arm, bool quit) {
-  for (size_t i = 0; i < opened; i++) uv_close((uv_handle_t *)&stop_state.signals[i], NULL);
-  if (grace) uv_close((uv_handle_t *)&stop_state.grace, NULL);
-  if (arm) uv_close((uv_handle_t *)&stop_state.arm_request, NULL);
-  if (quit) uv_close((uv_handle_t *)&stop_state.quit_request, NULL);
-}
-static void on_quit(uv_async_t *h) {
-  (void)h;
-  close_handles(stop_state.signal_count, true, true, true);
-}
-static void stop_loop(void *arg) {
-  (void)arg;
-  (void)uv_run(&stop_state.loop, UV_RUN_DEFAULT);
-}
-static bool stop_abandon(size_t opened, bool grace, bool arm, bool quit) {
-  close_handles(opened, grace, arm, quit);
-  (void)uv_run(&stop_state.loop, UV_RUN_DEFAULT);
-  (void)uv_loop_close(&stop_state.loop);
-  return false;
-}
-
-bool ms_io_stop_start(MsStopFn on_stop, MsStopExpiredFn on_expired) {
-  if (stop_state.running || uv_loop_init(&stop_state.loop) != 0) return false;
-  stop_state.on_stop = on_stop;
-  stop_state.on_expired = on_expired;
-  atomic_store(&stop_state.arm_seconds, 0);
+static void stop_start_op(MsServiceOp *op) {
 #ifdef _WIN32
   static const int watched[] = {SIGINT, SIGBREAK, SIGHUP, SIGTERM};
 #else
   static const int watched[] = {SIGINT, SIGTERM};
 #endif
+  uv_loop_t *loop = &svc.loop;
   stop_state.signal_count = sizeof watched / sizeof watched[0];
   size_t opened = 0;
-  for (; opened < stop_state.signal_count; opened++) {
-    if (uv_signal_init(&stop_state.loop, &stop_state.signals[opened]) != 0)
-      return stop_abandon(opened, false, false, false);
-    if (uv_signal_start(&stop_state.signals[opened], on_stop_signal, watched[opened]) != 0)
-      return stop_abandon(opened + 1, false, false, false);
+  bool ok = true;
+  for (; opened < stop_state.signal_count && ok; opened++) {
+    if (uv_signal_init(loop, &stop_state.signals[opened]) != 0)
+      ok = false;
+    else if (uv_signal_start(&stop_state.signals[opened], on_stop_signal, watched[opened]) != 0) {
+      opened++;
+      ok = false;
+    }
   }
-  if (uv_timer_init(&stop_state.loop, &stop_state.grace) != 0) return stop_abandon(opened, false, false, false);
-  if (uv_async_init(&stop_state.loop, &stop_state.arm_request, on_arm) != 0)
-    return stop_abandon(opened, true, false, false);
-  if (uv_async_init(&stop_state.loop, &stop_state.quit_request, on_quit) != 0)
-    return stop_abandon(opened, true, true, false);
-  if (uv_thread_create(&stop_state.thread, stop_loop, NULL) != 0) return stop_abandon(opened, true, true, true);
-  stop_state.running = true;
-  return true;
+  const bool grace = ok && uv_timer_init(loop, &stop_state.grace) == 0;
+  if (ok && grace) {
+    ms_service_op_done(op, 0);
+    return;
+  }
+  stop_state.closing = opened + (grace ? 1 : 0);
+  if (stop_state.closing == 0) {
+    ms_service_op_done(op, -1);
+    return;
+  }
+  stop_state.close_op = op;
+  stop_state.close_status = -1;
+  for (size_t i = 0; i < opened; i++) uv_close((uv_handle_t *)&stop_state.signals[i], on_stop_handle_closed);
+  if (grace) uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
+}
+typedef struct {
+  MsServiceOp op;
+  uint32_t seconds;
+} StopArmOp;
+static void stop_arm_op(MsServiceOp *base) {
+  StopArmOp *a = (StopArmOp *)base;
+  if (stop_state.running) (void)uv_timer_start(&stop_state.grace, on_grace, (uint64_t)a->seconds * MS_PER_S, 0);
+  ms_service_op_done(base, 0);
+}
+static void stop_end_op(MsServiceOp *op) {
+  stop_state.closing = stop_state.signal_count + 1;
+  stop_state.close_op = op;
+  stop_state.close_status = 0;
+  for (size_t i = 0; i < stop_state.signal_count; i++)
+    uv_close((uv_handle_t *)&stop_state.signals[i], on_stop_handle_closed);
+  uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
+}
+
+static int svc_run_stack_op(void (*start)(MsServiceOp *)) {
+  uv_sem_t sem;
+  (void)uv_sem_init(&sem, 0);
+  MsServiceOp op = {.start = start, .sem = &sem};
+  svc_enqueue(&op);
+  uv_sem_wait(&sem);
+  uv_sem_destroy(&sem);
+  return op.status;
+}
+
+bool ms_io_stop_start(MsStopFn on_stop, MsStopExpiredFn on_expired) {
+  if (stop_state.running) return false;
+  stop_state.on_stop = on_stop;
+  stop_state.on_expired = on_expired;
+  stop_state.running = svc_run_stack_op(stop_start_op) == 0;
+  return stop_state.running;
 }
 void ms_io_stop_arm(uint32_t seconds) {
-  atomic_store(&stop_state.arm_seconds, seconds);
-  (void)uv_async_send(&stop_state.arm_request);
+  StopArmOp *op = ms_service_op_new(sizeof *op, stop_arm_op);
+  op->seconds = seconds;
+  ms_service_post(&op->op);
 }
 void ms_io_stop_end(void) {
   if (!stop_state.running) return;
-  (void)uv_async_send(&stop_state.quit_request);
-  (void)uv_thread_join(&stop_state.thread);
-  (void)uv_loop_close(&stop_state.loop);
   stop_state.running = false;
+  (void)svc_run_stack_op(stop_end_op);
 }
 
 /* ---- stdout + test captures ---- */
