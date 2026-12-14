@@ -10,8 +10,8 @@ import (
 	ms_net_tls_ctx_release, ms_tls_ctx_build, ms_tls_info, msstd_net_handle_close,
 	msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
 	MsTlsInfo, TlsCtx from "@std/internal/abi/types.ms",
-	msrt_bytes_buffer, msrt_list_into_bytes,
-	text_from_c from "@std/internal/c/memory.ms",
+	bytes_to_text, msrt_bytes_buffer,
+	msrt_list_into_bytes from "@std/internal/c/memory.ms",
 	net_connect, net_listen from "@std/internal/net/rt.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
@@ -32,16 +32,12 @@ fn move NativeHandle.drop() Void {
 
 // ms: allow_effect ffi
 export fn net_handle_address(handle &NativeHandle) String {
-	return text_from_c(
-		(buf) => ms_net_handle_text(handle.raw, 0, buf.pointer(), buf.length())
-	)
+	return bytes_to_text(ms_net_handle_text(handle.raw, 0))
 }
 
 // ms: allow_effect ffi
 export fn net_connection_peer_address(handle &NativeHandle) String {
-	return text_from_c(
-		(buf) => ms_net_handle_text(handle.raw, 1, buf.pointer(), buf.length())
-	)
+	return bytes_to_text(ms_net_handle_text(handle.raw, 1))
 }
 
 // The next chunk of at most `max_bytes` (64 KiB when not given), or null at the end of
