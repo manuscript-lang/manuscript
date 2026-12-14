@@ -18,7 +18,7 @@ import (
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
-	ms_alloc_zeroed, ms_free, text_from_c from "@std/internal/c/memory.ms",
+	bytes_to_text, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder, H1_BODY_NONE, h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
@@ -121,11 +121,7 @@ export fn curl_transfer_close(t &NativeCurlTransfer) Void {
 
 // ms: allow_effect ffi
 export fn serve_rt_address(serving &NativeServing) String {
-	return text_from_c(
-		(
-			buf
-		) => ms_serve_rt_address_text(serving.raw, buf.pointer(), buf.length())
-	)
+	return bytes_to_text(ms_serve_rt_address_text(serving.raw))
 }
 
 // A serving connection owned by the C server runtime, and an opaque handle to a

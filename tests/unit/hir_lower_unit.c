@@ -536,5 +536,84 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 15: Unwind-path resource closing on bounds fault and checked arithmetic fault sites. */
+  run_hir_lower_case(
+      "type Guard {\n"
+      "  id Int\n"
+      "}\n"
+      "fn move Guard.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "fn sum_checked(xs &List[Int], n Int) Int {\n"
+      "  g := Guard(1)\n"
+      "  var acc = 0\n"
+      "  var i = 0\n"
+      "  while i < n {\n"
+      "    acc += xs[i]\n"
+      "    i += 1\n"
+      "  }\n"
+      "  return acc + g.id\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  return sum_checked([1, 2, 3], 3)\n"
+      "}\n",
+      true);
+
+  /* Case 16: iterator for-loops, HP_CASE single-payload move, null compare, and iface ret_borrowed. */
+  run_hir_lower_case(
+      "interface Named {\n"
+      "  hold fn label() &String\n"
+      "}\n"
+      "type Tag { name String }\n"
+      "fn hold Tag.label() &String { return self.name }\n"
+      "fn show(n &Named) Int { return n.label().length().to_int() or 0 }\n"
+      "fn unwrap_ok(res String!) String? {\n"
+      "  if s := res { return s }\n"
+      "  return null\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  m := {\"a\": 10, \"b\": 20}\n"
+      "  var sum = 0\n"
+      "  for e in m { sum += e.value }\n"
+      "  got := unwrap_ok(ok(\"hello\"))\n"
+      "  if got != null { sum += got.length().to_int() or 0 }\n"
+      "  t := Tag(name: \"xyz\")\n"
+      "  return sum + show(t)\n"
+      "}\n",
+      true);
+
+  /* Case 17: interpolated value_text/to_string, default struct constructor arg, and place-returning match/map views. */
+  run_hir_lower_case(
+      "type Opts {\n"
+      "  scale Int = 3\n"
+      "  bias Int? = null\n"
+      "}\n"
+      "type Box { v Int }\n"
+      "fn Box.to_string() String { return f\"B({self.v})\" }\n"
+      "enum Slot {\n"
+      "  Empty\n"
+      "  Full(xs List[Int])\n"
+      "}\n"
+      "fn hold Slot.items() &List[Int]? {\n"
+      "  return match self {\n"
+      "    Full(xs) => xs\n"
+      "    _ => null\n"
+      "  }\n"
+      "}\n"
+      "fn apply(x Int, o &Opts = Opts()) Int { return x * o.scale + (o.bias or 0) }\n"
+      "fn main() Int {\n"
+      "  s := f\"{Box(7)} {1.5} {true}\"\n"
+      "  sl := Slot.Full([10, 20, 30])\n"
+      "  var total = apply(4) + (s.length().to_int() or 0)\n"
+      "  xs := sl.items()\n"
+      "  if xs != null { total += xs[1] }\n"
+      "  m := {\"k\": 5}\n"
+      "  v := m.get(\"k\")\n"
+      "  if v != null { total += v }\n"
+      "  return total\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

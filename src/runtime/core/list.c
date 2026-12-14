@@ -219,28 +219,6 @@ uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_
   return MS_STATUS_OK;
 }
 
-/* A `len`-byte list whose contents are unspecified until a plain C function fills them in place (`list_ptr`); the
- * caller keeps only the bytes C wrote (`truncate`) before the list is read. */
-void msrt_bytes_buffer(int64_t len, MsList *out) {
-  if (len <= 0) {
-    *out = empty_list;
-    return;
-  }
-  const size_t sz = (size_t)len;
-  *out = (MsList){.ptr = ms_alloc(sz), .len = sz, .cap = sz};
-}
-
-/* The list's buffer as `Bytes`, without a copy: the two share one layout. */
-void msrt_list_into_bytes(MsList *list, MsBytes *out) {
-  *out = *list;
-  *list = empty_list;
-}
-
-/* Adopts a native's buffer (abi/abi.h) as `Bytes`: the memory is the list's storage from now on. */
-void msrt_bytes_adopt(int64_t ptr, int64_t len, int64_t cap, MsBytes *out) {
-  *out = (MsBytes){.ptr = (uint8_t *)(uintptr_t)ptr, .len = (size_t)len, .cap = (size_t)cap};
-}
-
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
   if (len <= 0 || src == NULL) {
     *out = empty_list;
@@ -272,4 +250,3 @@ uint8_t msrt_bytes_decode_utf8_take(MsBytes *b, MsString *out) {
   }
   return 1;
 }
-_Static_assert(sizeof(MsBuf) == sizeof(MsBytes), "a native buffer has the three words of a list");

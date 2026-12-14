@@ -269,7 +269,7 @@ fn List[T].map[U](transform fn(&T) U) List[U] {
 fn List[T].flat_map[U](transform fn(&T) List[U]) List[U] {
 	var out = List[U]()
 	for item in self {
-		out.splice(out.length(), 0, transform(item))
+		out.append_all(transform(item))
 	}
 	return out
 }
@@ -319,7 +319,8 @@ fn var List[T].splice(start, delete_count UInt, replacement List[T]) Void {
 		return
 	}
 
-	self.buf.splice_range(start, delete_count, replacement.buf)
+	var removed = List[T]()
+	removed.buf = self.buf.splice_range(start, delete_count, replacement.buf)
 }
 
 // Moves every element of `other` to the end of this list, in order, and consumes

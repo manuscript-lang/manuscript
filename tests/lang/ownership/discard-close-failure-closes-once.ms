@@ -72,6 +72,47 @@ test "splice over an entry whose close fails closes each once" {
 	expect_equal(events(log)?, "1,5,")?
 }
 
+fn list_splice_multi(log String) Void {
+	var items = [
+		Item(1, log.clone(), false), Item(2, log.clone(), true),
+		Item(3, log.clone(), false)
+	]
+	items.splice(0, 2, [Item(4, log, false)])
+}
+
+test "splice over multiple entries whose close fails closes each once" {
+	temp := temporary("w6-")?
+	log := f"{temp.path()}/log"
+	void expect_fault(() => list_splice_multi(log.clone()))?
+	expect_equal(events(log)?, "2,1,3,4,")?
+}
+
+fn map_clear(log String) Void {
+	var m = Map[String, Item]()
+	m.add("a", Item(1, log.clone(), false))
+	m.add("b", Item(2, log, true))
+	m.clear()
+}
+
+test "map clear whose close fails closes each entry once" {
+	temp := temporary("w7-")?
+	log := f"{temp.path()}/log"
+	void expect_fault(() => map_clear(log.clone()))?
+	expect_equal(events(log)?, "2,1,")?
+}
+
+fn list_clear(log String) Void {
+	var items = [Item(1, log.clone(), false), Item(2, log, true)]
+	items.clear()
+}
+
+test "list clear whose close fails closes each entry once" {
+	temp := temporary("w8-")?
+	log := f"{temp.path()}/log"
+	void expect_fault(() => list_clear(log.clone()))?
+	expect_equal(events(log)?, "2,1,")?
+}
+
 fn list_set(log String) Void {
 	var items = [Item(1, log.clone(), true)]
 	items.set(0, Item(2, log, false))
@@ -85,4 +126,4 @@ test "set over an entry whose close fails closes each once" {
 	expect_equal(events(log)?, "1,2,")?
 }
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=8 failed=0

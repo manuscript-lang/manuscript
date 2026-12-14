@@ -528,13 +528,9 @@ fn date_out_of_range() Error {
 // Validates and constructs a Gregorian `CalendarDate` for years 1 through 9999.
 // Invalid dates (such as February 29 in a non-leap year) return `EINVAL`.
 export fn calendar_date(year, month, day Int) CalendarDate! {
-	if year < 1 or year > 9999 or month < 1 or month > 12 {
+	if year > 9999 or not in_calendar(year, month, day) {
 		return error(Error("invalid calendar date", kind: "EINVAL"))
 	}
-	if day < 1 or day > days_in_month(year, month) {
-		return error(Error("invalid calendar date", kind: "EINVAL"))
-	}
-
 	return ok(CalendarDate(year: year, month: month, day: day))
 }
 
@@ -709,13 +705,12 @@ export fn sleep(duration &Duration) Promise[Void] {
 // through 253402300799 (year 9999); anything else returns `ERANGE`. It does not carry
 // extra nanoseconds into the seconds.
 export fn timestamp(seconds, nanoseconds Int) Timestamp! {
-	if nanoseconds < 0 or nanoseconds >= 1000000000 {
+	if (
+		nanoseconds < 0 or nanoseconds >= 1000000000 or seconds < -62135596800
+		or seconds > 253402300799
+	) {
 		return error(out_of_range())
 	}
-	if seconds < -62135596800 or seconds > 253402300799 {
-		return error(out_of_range())
-	}
-
 	return ok(Timestamp(seconds: seconds, nanos: nanoseconds))
 }
 
