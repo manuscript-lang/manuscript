@@ -5,8 +5,10 @@
 
 static HirOperand hl_native_arg_op(const HirTerm *t, const MsCall *call, uint32_t param_idx) {
   const MsNode target = call->args[param_idx].node.node;
-  for (uint32_t j = 0; j < t->nargs; j++) {
-    if (t->args[j].ast == target) return t->args[j];
+  if (target != 0) {
+    for (uint32_t j = 0; j < t->nargs; j++) {
+      if (t->args[j].ast == target) return t->args[j];
+    }
   }
   return t->args[param_idx < t->nargs ? param_idx : 0];
 }
@@ -185,7 +187,7 @@ static bool hl_rt_declared_supported(Lower *cx, const MsFacts *facts, const Lowe
 }
 
 static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
-                                         MirTy recv_mty, const HirTerm *t, const MsCall *call) {
+                                         MirTy recv_mty, const HirTerm *t, const MsCall *call, MirTy dst_ty_override) {
   if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
       t->expr->u.call.callee->kind != MS_E_MEMBER || t->nargs < 1) {
     return HLN_NONE;
@@ -194,7 +196,7 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
   if (rty == MIR_NONE) return HLN_NONE;
   const MirTyData *rd0 = mir_ty_data(cx->module, rty);
   if (rd0 != NULL && rd0->kind == MK_REF) rty = rd0->elem;
-  const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
+  const MirTy dst_ty = dst_ty_override != MIR_NONE ? dst_ty_override : lower_type(cx, subst, ms_facts_type(facts, t->ast));
   if (dst_ty == MIR_NONE) return HLN_NONE;
   const MsSpan nm = ms_names_span(cx->program->names, t->expr->u.call.callee->u.member.name);
   if (t->nargs == 1 && ms_span_is_text(nm, "clone") && dst_ty == rty) return HLN_CLONE;
@@ -307,20 +309,21 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
     if (ms_span_is_text(nm, "is_empty")) return HLN_EMPTY;
   }
   if (hl_c_mem_native_supported(cx, rty, nm, t->nargs)) return HLN_C_MEMORY;
-  if (hl_rt_declared_supported(cx, facts, subst, hfn, recv_mty, t, call, rty, dst_ty, nm)) return HLN_RT_DECLARED;
   if (t->nargs == 1 && ms_span_is_text(nm, "hash") && dst_ty == MIR_INT) return HLN_VALUE_HASH;
   if (t->nargs == 2 && ms_span_is_text(nm, "equals") && dst_ty == MIR_BOOL) return HLN_VALUE_EQUALS;
+  if (hl_rt_declared_supported(cx, facts, subst, hfn, recv_mty, t, call, rty, dst_ty, nm)) return HLN_RT_DECLARED;
   return HLN_NONE;
 }
 
 bool hl_native_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                          MirTy recv_mty, const HirTerm *t, const MsCall *call) {
-  const HlNativeKind nk = classify_native_call(cx, facts, subst, hfn, recv_mty, t, call);
+  const HlNativeKind nk = classify_native_call(cx, facts, subst, hfn, recv_mty, t, call, MIR_NONE);
   return nk != HLN_NONE && (call->arg_count == t->nargs || nk == HLN_STR_SCALAR_AT);
 }
 
 void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty) {
-  const HlNativeKind nk = classify_native_call(hl->cx, hl->facts, hl->subst, hl->hfn, hl->receiver_mty, t, call);
+  const HlNativeKind nk = classify_native_call(hl->cx, hl->facts, hl->subst, hl->hfn, hl->receiver_mty, t, call,
+                                               t->ast != 0 ? MIR_NONE : dst_ty);
   if (nk == HLN_LEN || nk == HLN_EMPTY) {
     hl_emit_len_or_empty(hl, t, dst_ty, nk == HLN_EMPTY);
     return;
@@ -332,7 +335,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     rty = rd0->elem;
     recv = mir_b_load(hl->b, recv, rty);
   }
-  const MirTy ret_ty = lower_type(hl->cx, hl->subst, ms_facts_type(hl->facts, t->ast));
+  const MirTy ret_ty = t->ast != 0 ? lower_type(hl->cx, hl->subst, ms_facts_type(hl->facts, t->ast)) : dst_ty;
   MirValue res = MIR_NONE;
   if (nk == HLN_CLONE) {
     res = mir_needs_drop(hl->cx->module, rty) ? mir_b_clone(hl->b, recv, rty) : recv;
@@ -591,8 +594,15 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     if (t->nargs == 3) {
       const HirOperand op2 = hl_native_arg_op(t, call, 2);
       const MirValue opt = hl_apply_conv(hl, op2.ast, hl_load_operand(hl, op2, false, NULL), false);
-      if (mir_b_ty(hl->b, opt) == MIR_INT) defv = mir_b_opt_some(hl->b, opt, opt_int);
-      else if (mir_b_ty(hl->b, opt) == opt_int) defv = opt;
+      const MirTy oty = mir_b_ty(hl->b, opt);
+      const MirTyData *od = oty != MIR_NONE ? mir_ty_data(hl->cx->module, oty) : NULL;
+      if (oty == MIR_INT) defv = mir_b_opt_some(hl->b, opt, opt_int);
+      else if (oty == opt_int) defv = opt;
+      else if (od != NULL && od->is_opt && od->elem == opt_int) {
+        const LowerPick pk = lower_pick_begin(hl->b, mir_b_opt_is_some(hl->b, opt), opt_int, MM_BORROW);
+        lower_pick_else(hl->b, &pk, mir_b_opt_get(hl->b, opt, opt_int));
+        defv = lower_pick_end(hl->b, &pk, mir_b_opt_none(hl->b, opt_int));
+      }
     }
     const MirTy pt[3] = {MIR_STR, MIR_INT, opt_int};
     const MirValue pa[3] = {recv, off, defv};
@@ -856,3 +866,118 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
   }
   return hl_emit_empty_seq(hl, dst_ty);
 }
+
+/* Builds a synthetic single-call HIR frame for a bound native member (e.g. `"abc".contains` or `3.to_string`). */
+static bool hl_bound_native_frame(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirRvalue *rv,
+                                  const MsRef *ref, MirTy dst_ty, HirLocalInfo locals[17], HirPlace places[17],
+                                  HirOperand args[16], MsCallArg cargs[16], HirFunc *fake_hfn, MsExpr *fake_expr,
+                                  MsCall *fake_call, HirTerm *fake_term) {
+  const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
+  const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
+  if (d == NULL || d->kind != MK_FN || d->nargs > 15 || mem == NULL || mem->kind != MS_E_MEMBER) return false;
+  const MsTy fn_raw = ms_facts_type(facts, rv->ref_id);
+  const MsTy fn_ms = fn_raw != MS_TY_NONE
+                         ? ms_ty_subst(&cx->program->types, fn_raw, subst->vars, subst->args, subst->count)
+                         : MS_TY_NONE;
+  if (fn_ms == MS_TY_NONE || ms_ty_param_count(&cx->program->types, fn_ms) != d->nargs) return false;
+  const MsTyParam *fp = ms_ty_params(&cx->program->types, fn_ms);
+  const MsTy raw_recv = ms_facts_type(facts, mem->u.member.left->id);
+  const uint32_t nargs = d->nargs + 1u;
+  for (uint32_t i = 0; i < nargs; i++) {
+    const MsTy lty = i == 0 ? raw_recv : ms_ty_unref(&cx->program->types, fp[i - 1].ty);
+    locals[i] = (HirLocalInfo){.ty = lty, .flags = i == 0 ? HIR_LF_SELF : 0};
+    places[i] = (HirPlace){.root = i, .ty = lty};
+    args[i] = (HirOperand){.place = i, .mode = HIR_BORROW, .ast = i == 0 ? mem->u.member.left->id : 0};
+    cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN, .flags = i > 0 ? fp[i - 1].flags : 0};
+  }
+  locals[nargs] = (HirLocalInfo){.ty = ms_ty_result(&cx->program->types, fn_ms)};
+  places[nargs] = (HirPlace){.root = nargs, .ty = locals[nargs].ty};
+  *fake_hfn = (HirFunc){.locals = {.ptr = locals, .len = nargs + 1u},
+                        .places = {.ptr = places, .len = nargs + 1u},
+                        .nparams = nargs};
+  *fake_expr = (MsExpr){.kind = MS_E_CALL, .u.call.callee = (MsExpr *)(uintptr_t)mem};
+  *fake_call = (MsCall){.callee = *ref, .callee_ty = fn_ms, .arg_count = nargs, .args = cargs};
+  *fake_term = (HirTerm){.kind = HT_CALL, .expr = fake_expr, .dst = nargs, .args = args, .nargs = nargs};
+  return true;
+}
+
+bool hl_bound_native_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                               MirTy recv_mty, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty) {
+  HirLocalInfo locals[17];
+  HirPlace places[17];
+  HirOperand args[16];
+  MsCallArg cargs[16];
+  HirFunc fake_hfn;
+  MsExpr fake_expr;
+  MsCall fake_call;
+  HirTerm fake_term;
+  if (!hl_bound_native_frame(cx, facts, subst, rv, ref, dst_ty, locals, places, args, cargs, &fake_hfn, &fake_expr,
+                             &fake_call, &fake_term)) {
+    return false;
+  }
+  MirTy rty = hl_post_conv_mty(cx, facts, subst, hfn, rv->a, recv_mty);
+  const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(cx->module, rty) : NULL;
+  if (rd != NULL && rd->kind == MK_REF) rty = rd->elem;
+  const MirTyData *d = mir_ty_data(cx->module, dst_ty);
+  return classify_native_call(cx, facts, subst, &fake_hfn, rty, &fake_term, &fake_call, d->elem) != HLN_NONE;
+}
+
+MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty, MirBuilder *b,
+                              MirValue cap0, const MirValue *pvals) {
+  HirLocalInfo locals[17];
+  HirPlace places[17];
+  HirOperand args[16];
+  MsCallArg cargs[16];
+  HirFunc fake_hfn;
+  MsExpr fake_expr;
+  MsCall fake_call;
+  HirTerm fake_term;
+  (void)hl_bound_native_frame(hl->cx, hl->facts, hl->subst, rv, ref, dst_ty, locals, places, args, cargs, &fake_hfn,
+                              &fake_expr, &fake_call, &fake_term);
+  const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
+  const uint32_t nargs = d->nargs + 1u;
+  MirValue slots[17];
+  MirVar vars[17];
+  MirTy local_tys[17];
+  uint8_t borrowed[17] = {0};
+  for (uint32_t i = 0; i <= nargs; i++) {
+    slots[i] = MIR_NONE;
+    vars[i] = MIR_NONE;
+    local_tys[i] = i == 0 ? mir_b_ty(b, cap0) : (i < nargs ? d->args[i - 1] : d->elem);
+    if (local_tys[i] == MIR_VOID) continue;
+    vars[i] = mir_b_declare_var(b, local_tys[i], MM_BORROW);
+    if (i == 0) {
+      mir_b_def_var(b, vars[0], cap0);
+      borrowed[0] = 1;
+    } else if (i < nargs) {
+      MirValue pv = pvals[i];
+      const MirTy want = hl_local_mty(hl->cx, hl->subst, &locals[i], local_tys[0]);
+      const MirTy pty = mir_b_ty(b, pv);
+      const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(hl->cx->module, pty) : NULL;
+      if (want != MIR_NONE && pty != want && pd != NULL && pd->is_opt && pd->elem == want &&
+          mir_ty_data(hl->cx->module, want)->is_opt) {
+        const LowerPick pk = lower_pick_begin(b, mir_b_opt_is_some(b, pv), want, MM_BORROW);
+        lower_pick_else(b, &pk, mir_b_opt_get(b, pv, want));
+        pv = lower_pick_end(b, &pk, mir_b_opt_none(b, want));
+        local_tys[i] = want;
+        vars[i] = mir_b_declare_var(b, want, MM_BORROW);
+      }
+      mir_b_def_var(b, vars[i], pv);
+      borrowed[i] = 1;
+    }
+  }
+  HirLowerCtx mini = {.cx = hl->cx,
+                      .facts = hl->facts,
+                      .subst = hl->subst,
+                      .hfn = &fake_hfn,
+                      .b = b,
+                      .slots = slots,
+                      .vars = vars,
+                      .local_tys = local_tys,
+                      .borrowed_local = borrowed,
+                      .receiver_mty = local_tys[0],
+                      .unwind_bb = MIR_NONE};
+  hl_emit_native_call(&mini, &fake_term, &fake_call, d->elem);
+  return d->elem == MIR_VOID ? MIR_NONE : mir_b_use_var(b, vars[nargs]);
+}
+

@@ -657,3 +657,101 @@ MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *c
   }
   return mir_b_load(hl->b, slot, dst_ty);
 }
+
+MirValue hl_emit_array_fill_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty) {
+  (void)call;
+  uint32_t alen = 0;
+  MirTy aelem = MIR_NONE;
+  (void)hl_array_info(hl->cx, dst_ty, &alen, &aelem);
+  const HirOperand op = t->args[0];
+  const MirValue orig = hl_coerce_ref(hl, hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, true, NULL), true), aelem, true);
+  const bool drops = mir_needs_drop(hl->cx->module, aelem);
+  const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
+  if (d->kind != MK_ARRAY) {
+    MirValue sbuf[16];
+    MirValue *elems = alen <= 16 ? sbuf : ms_alloc(alen * sizeof *elems);
+    for (uint32_t i = 0; i < alen; i++) {
+      elems[i] = (drops && i + 1 < alen) ? mir_b_clone(hl->b, orig, aelem) : orig;
+    }
+    const MirValue made = mir_b_emit(hl->b, MOP_TypeNew, elems, alen, mir_imm_type(d->id), dst_ty);
+    if (elems != sbuf) ms_free(elems);
+    return made;
+  }
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const int64_t stride = (int64_t)mir_type_mem(&l, aelem).size;
+  mir_layouts_free(&l);
+  const MirValue slot = mir_b_emit0(hl->b, MOP_Slot, mir_imm_int(stride * (int64_t)alen), dst_ty);
+  for (uint32_t i = 0; i < alen; i++) {
+    const MirValue ev = (drops && i + 1 < alen) ? mir_b_clone(hl->b, orig, aelem) : orig;
+    const MirValue p = mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_iconst(hl->b, (int64_t)i * stride), mir_imm_none(), MIR_PTR);
+    mir_b_store_or_put(hl->b, p, ev, drops);
+  }
+  return slot;
+}
+
+/* Resolve a member field by name on a concrete record type (used in type-set methods like `fn Length.double()`). */
+uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name) {
+  const MirTyData *d = base_ty != MIR_NONE ? mir_ty_data(cx->module, base_ty) : NULL;
+  if (d != NULL && d->kind == MK_REF) d = mir_ty_data(cx->module, d->elem);
+  if (d != NULL && d->is_opt) d = mir_ty_data(cx->module, d->elem);
+  if (d == NULL || d->kind != MK_TYPE) return UINT32_MAX;
+  const MirTypeDef *td = &cx->module->type_defs.ptr[d->id];
+  if (td->c_union) return UINT32_MAX;
+  const MsSpan want = ms_names_span(cx->program->names, field_name);
+  for (uint32_t i = 0; i < td->nfields; i++) {
+    if (ms_span_equal(ms_names_span(&cx->module->names, td->fields[i].name), want)) return i;
+  }
+  return UINT32_MAX;
+}
+
+MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty) {
+  MirValue map_v = hl_emit_empty_map(hl, map_ty);
+  const MirTy lty = mir_b_ty(hl->b, entries_list);
+  const uint32_t lid = mir_ty_data(hl->cx->module, lty)->id;
+  const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
+  const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
+  const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
+  const MirValue buf = mir_b_type_get(hl->b, entries_list, lid, 0, buf_ty);
+  const MirValue len = mir_b_emit1(hl->b, MOP_Conv, mir_b_type_get(hl->b, buf, bid, 1, bdef->fields[1].ty),
+                                   mir_imm_none(), MIR_INT);
+  const MsTy src = lower_source_type(hl->cx, map_ty);
+  MsName add = MS_NAME_EMPTY;
+  (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
+  const uint32_t add_fn = lower_operation_method(hl->cx, src, add, NULL, 0, MS_TY_NONE, false);
+  const MirFunc *af = &hl->cx->module->funcs.ptr[add_fn];
+  const MirValue slot = mir_b_slot(hl->b, map_ty);
+  mir_b_store(hl->b, slot, map_v);
+  const MirBlock head = mir_b_new_block(hl->b), body = mir_b_new_block(hl->b), done = mir_b_new_block(hl->b);
+  const MirValue idx = mir_b_add_block_param(hl->b, head, MIR_INT, MM_BORROW);
+  const MirValue z = mir_b_iconst(hl->b, 0);
+  mir_b_br(hl->b, head, &z, 1);
+  mir_b_switch_to(hl->b, head);
+  mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_LT, idx, len), body, done);
+  mir_b_seal_block(hl->b, done);
+  mir_b_enter(hl->b, body);
+  MirTy ety = MIR_NONE;
+  const MirValue ep = hl_buf_slot(hl, entries_list, lty, idx, &ety);
+  const MirValue entry = mir_b_load(hl->b, ep, ety);
+  const uint32_t eid = mir_ty_data(hl->cx->module, ety)->id;
+  const MirTypeDef *edef = &hl->cx->module->type_defs.ptr[eid];
+  MirValue k = mir_b_type_get(hl->b, entry, eid, 0, edef->fields[0].ty);
+  MirValue v = mir_b_type_get(hl->b, entry, eid, 1, edef->fields[1].ty);
+  if (af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[0].ty)) {
+    k = mir_b_clone(hl->b, k, edef->fields[0].ty);
+  }
+  if (af->params[2].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[1].ty)) {
+    v = mir_b_clone(hl->b, v, edef->fields[1].ty);
+  }
+  const MirValue args[3] = {slot, k, v};
+  (void)mir_b_call(hl->b, add_fn, args, 3);
+  hl_emit_unwind_check(hl);
+  const MirValue next = mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1));
+  mir_b_br(hl->b, head, &next, 1);
+  mir_b_seal_block(hl->b, head);
+  mir_b_switch_to(hl->b, done);
+  return mir_b_load(hl->b, slot, map_ty);
+}
+
+
+

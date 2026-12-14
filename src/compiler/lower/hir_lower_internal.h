@@ -195,5 +195,10 @@ void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *o
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
 MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);
 void hl_trace_fallback(Lower *cx, const MirFunc *stub, const char *why);
+bool hl_bound_native_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                               MirTy recv_mty, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
+MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty, MirBuilder *b,
+                              MirValue cap0, const MirValue *pvals);
+MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty);
 
 #endif
