@@ -34,5 +34,17 @@ test "equal_fold treats sharp s and its capital as equal" {
 	expect_true("abcß".equal_fold("ABCSS"))?
 	expect_false("abx".equal_fold("ABCß"))?
 }
+
+test "is_ascii, ascii_lower and ascii_equal_fold act only on ASCII bytes" {
+	expect_true("".is_ascii())?
+	expect_true("Hello, 123!".is_ascii())?
+	expect_false("café".is_ascii())?
+	expect_equal("Content-Type".ascii_lower(), "content-type")?
+	expect_equal("already-lower".ascii_lower(), "already-lower")?
+	expect_equal("ÄÖÜ\u{212a}".ascii_lower(), "ÄÖÜ\u{212a}")?
+	expect_true("Content-Type".ascii_equal_fold("content-type"))?
+	expect_false("k".ascii_equal_fold("\u{212a}"))?
+	expect_false("abc".ascii_equal_fold("abcd"))?
+}
 // expect-exit: 0
-// expect-tests: passed=3 failed=0
+// expect-tests: passed=4 failed=0

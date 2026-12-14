@@ -185,7 +185,7 @@ fn var Scan.number() Int {
 
 	while digits < 3 {
 		b := self.cur.peek()
-		if b == null or not ascii_digit(b.to_int()) { break }
+		if b == null or not ascii_digit(b) { break }
 
 		n = n * 10 + (b - b'0').to_int()
 		self.cur.at += 1
@@ -211,7 +211,7 @@ fn var Scan.name() String {
 
 	while true {
 		b := self.cur.peek()
-		if b == null or not ascii_letter(b.to_int()) { break }
+		if b == null or not ascii_letter(b) { break }
 
 		self.cur.at += 1
 	}

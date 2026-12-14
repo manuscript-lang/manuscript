@@ -4,10 +4,9 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 	Url, parse_url from "@std/net/url.ms",
 
-	to_u8 from "@std/internal/c/int.ms",
 	authority_end from "@std/internal/http/wire.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
-	ascii_lower, ascii_lower_text, ascii_upper,
+	ascii_equal_fold_bytes, ascii_lower, ascii_upper,
 	decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -56,17 +55,11 @@ export fn header_valid_value_range(hold b &Bytes, off, len UInt) Bool {
 
 export fn header_eq_ci_range(hold a &Bytes, aoff, alen UInt, hold b &Bytes) Bool {
 	if alen != b.length() or aoff + alen > a.length() { return false }
-
-	for i in 0..alen {
-		if ascii_lower(a[aoff + i].to_int()) != ascii_lower(b[i].to_int()) {
-			return false
-		}
-	}
-	return true
+	return ascii_equal_fold_bytes(a.view(aoff, aoff + alen), b)
 }
 
 export fn header_eq_ci(hold a &Bytes, b &String) Bool {
-	return header_eq_ci_range(a, 0, a.length(), b.view_bytes())
+	return ascii_equal_fold_bytes(a, b.view_bytes())
 }
 
 // Header values must be free of control bytes and valid UTF-8.
@@ -94,8 +87,7 @@ export fn header_append_canonical(
 
 	for i in off..(off + len) {
 		raw := src[i]
-		bi := raw.to_int()
-		out.append(to_u8(if upper { ascii_upper(bi) } else { ascii_lower(bi) }))
+		out.append(if upper { ascii_upper(raw) } else { ascii_lower(raw) })
 		upper = raw == b'-'
 	}
 }
@@ -303,7 +295,7 @@ export fn http_url_text(url &HttpUrl) String {
 }
 
 export fn http_url_host(url &HttpUrl) String {
-	return ascii_lower_text(url.url.host)
+	return url.url.host.ascii_lower()
 }
 
 export fn http_url_is_https(url &HttpUrl) Bool {

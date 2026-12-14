@@ -1,0 +1,41 @@
+<DIR>/main.ms:2:17: warning MSL173: `.to_int()` converts a value that is already `Int`; drop `.to_int()`
+   |
+ 2 |     same_int := n.to_int()
+   |                 ^
+<DIR>/main.ms:3:17: warning MSL173: `.to_int64()` converts a value that is already `Int`; drop `.to_int64()`
+   |
+ 3 |     same_i64 := n.to_int64()
+   |                 ^
+<DIR>/main.ms:5:11: warning MSL173: `.to_int().to_uint8_wrapping()` widens `UInt8` and converts back to `UInt8`; use the value directly
+   |
+ 5 |     rt := a.to_int().to_uint8_wrapping()
+   |           ^
+<DIR>/main.ms:10:8: warning MSL173: both sides widen `UInt8` just to compare; compare the `UInt8` values directly
+    |
+ 10 |     if a.to_int() == b.to_int() { return true }
+    |        ^
+<DIR>/main.ms:11:8: warning MSL173: both sides widen `Float32` just to compare; compare the `Float32` values directly
+    |
+ 11 |     if f.to_float() < f.to_float() { return true }
+    |        ^
+<DIR>/main.ms:12:8: warning MSL173: `.to_int()` widens `UInt8` just to compare; compare `UInt8` directly
+    |
+ 12 |     if a.to_int() >= 128 { return true }
+    |        ^
+<DIR>/main.ms:13:8: warning MSL173: `.to_uint64()` widens `UInt8` just to compare; compare `UInt8` directly
+    |
+ 13 |     if a.to_uint64() == 255 { return true }
+    |        ^
+<DIR>/main.ms:14:8: warning MSL173: `.to_int()` widens `Int32` just to compare; compare `Int32` directly
+    |
+ 14 |     if s.to_int() != -1 { return true }
+    |        ^
+<DIR>/main.ms:15:9: warning MSL173: `.to_int()` widens `UInt8` just to mask and compare; operate on `UInt8` directly
+    |
+ 15 |     if (a.to_int() & 0xC0) == 0x80 { return true }
+    |         ^
+<DIR>/main.ms:16:16: warning MSL173: `.to_int()` widens `UInt8` only to mask and convert back with `.to_uint8_wrapping()`; operate on `UInt8` directly
+    |
+ 16 |     masked := (a.to_int() | 0x20).to_uint8_wrapping()
+    |                ^
+10 warnings; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

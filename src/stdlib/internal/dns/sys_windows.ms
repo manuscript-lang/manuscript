@@ -29,7 +29,7 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 	out.append_bytes("nameserver ".view_bytes())
 
 	for b in bytes {
-		if b.to_int() == 0 { break }
+		if b == 0 { break }
 
 		out.append(b)
 	}
@@ -40,14 +40,14 @@ fn append_c_ip(var out &BytesBuilder, node &WinIpAddrString) Void {
 fn append_search_list(var out &BytesBuilder, info Ptr[WinFixedInfoHead]) Void {
 	raw := msrt_bytes_from_ptr(info.as_const(), 264)
 
-	if raw.get(132).to_int() != 0 {
+	if raw.get(132) != 0 {
 		out.append_bytes("search ".view_bytes())
 
 		var i UInt = 132
 
 		while i < 264 {
 			b := raw.get(i)
-			if b.to_int() == 0 { break }
+			if b == 0 { break }
 
 			out.append(b)
 			i += 1

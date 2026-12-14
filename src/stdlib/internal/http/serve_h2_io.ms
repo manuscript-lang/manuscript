@@ -17,7 +17,6 @@ import (
 	* as srv from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
-	ascii_lower_text from "@std/internal/text/ascii.ms",
 )
 
 export type H2Head {
@@ -39,7 +38,7 @@ fn head_fields(hdrs &HttpHeaders, head &H2Head) List[MsH2Field] {
 	}
 
 	for name in hdrs.names() {
-		lname := ascii_lower_text(name)
+		lname := name.ascii_lower()
 		for value in hdrs.get_all_bytes(name) or [] {
 			add_field(fields, lname, value)
 		}

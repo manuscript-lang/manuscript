@@ -3,9 +3,9 @@
 import (
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+	is_ascii_alnum, is_ascii_letter, is_digit from "@std/unicode.ms",
 
 	malformed_at from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 )
 
@@ -23,16 +23,16 @@ fn within(code, low, high Int) Bool {
 export fn is_version(text &String) Bool {
 	return (
 		text.starts_with("1.") and text.length() > 2
-		and text.view(2, text.length()).scalar_values().all(c => ascii_digit(c))
+		and text.view(2, text.length()).scalar_values().all(c => is_digit(c))
 	)
 }
 
 export fn is_encoding_name(text &String) Bool {
 	return (
 		not text.is_empty()
-		and ascii_letter(text.scalar_at(0, default: 0))
+		and is_ascii_letter(text.scalar_at(0, default: 0))
 		and text.view(1, text.length()).scalar_values().all(
-			c => ascii_alnum(c) or c == 0x2e or c == 0x5f or c == 0x2d
+			c => is_ascii_alnum(c) or c == 0x2e or c == 0x5f or c == 0x2d
 		)
 	)
 }
@@ -54,7 +54,7 @@ fn is_name_start_high(code Int) Bool {
 }
 
 fn is_ascii_name_extra(code Int) Bool {
-	return code == 0x2d or code == 0x2e or ascii_digit(code)
+	return code == 0x2d or code == 0x2e or is_digit(code)
 }
 
 fn is_non_ascii_start(code Int) Bool {
@@ -64,7 +64,7 @@ fn is_non_ascii_start(code Int) Bool {
 // XML 1.0 (Fifth Edition), productions [4] NameStartChar and [4a] NameChar. Letters are
 // tested first: they are most names.
 export fn is_name_char(code Int, first Bool) Bool {
-	if ascii_letter(code) { return true }
+	if is_ascii_letter(code) { return true }
 
 	if code < 0x80 {
 		if code == 0x5f or code == 0x3a { return true }

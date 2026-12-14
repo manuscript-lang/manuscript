@@ -12,9 +12,9 @@ fn compare_fold(src &Bytes, start, end UInt, name &Bytes) Int {
 	limit := if len < n { len } else { n }
 
 	for i in 0..limit {
-		a := ascii_lower(src.get(start + i).to_int())
-		b := name.get(i).to_int()
-		if a != b { return a - b }
+		a := ascii_lower(src[start + i])
+		b := name[i]
+		if a != b { return a.to_int() - b.to_int() }
 	}
 
 	if len < n { return -1 }

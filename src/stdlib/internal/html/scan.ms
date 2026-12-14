@@ -1,5 +1,6 @@
 import (
 	Bytes from "@std/bytes.ms",
+	is_ascii_letter from "@std/unicode.ms",
 
 	Parser from "@std/internal/html/parser.ms",
 	RAW_NONE, RAW_SCRIPT, RAW_TEXTAREA, RAW_TITLE, SC_DATA, SC_DOUBLE_ESCAPED,
@@ -7,7 +8,7 @@ import (
 	SC_ESCAPED_DASH_DASH, SC_ESCAPED_END_TAG_OPEN, SC_ESCAPED_LESS_THAN,
 	SC_ESCAPE_START, SC_ESCAPE_START_DASH, SC_LESS_THAN, T_COMMENT, T_DOCTYPE, T_TEXT,
 	is_space from "@std/internal/html/text.ms",
-	ascii_letter, ascii_lower, byte_at from "@std/internal/text/ascii.ms",
+	ascii_lower, byte_at from "@std/internal/text/ascii.ms",
 )
 
 export fn read_byte(var p &Parser) Int {
@@ -66,9 +67,9 @@ fn match_word(var p &Parser, word &Bytes, caseless, decl Bool) Bool {
 			return false
 		}
 
-		t := word.get(i).to_int()
+		b := c.to_uint8_wrapping()
 
-		if (if caseless { ascii_lower(c) } else { c }) != t {
+		if (if caseless { ascii_lower(b) } else { b }) != word[i] {
 			if decl { p.raw_end = p.data_start } else { p.raw_end -= 1 }
 
 			return false
@@ -410,7 +411,7 @@ fn sc_byte_escaped(var p &Parser, st, c Int) Int {
 	next := sc_dashes_family(st, SC_ESCAPED, c)
 	if next != null { return next }
 	if c == 47 { return SC_ESCAPED_END_TAG_OPEN }
-	if ascii_letter(c) { return SC_DOUBLE_ESCAPE_START }
+	if is_ascii_letter(c) { return SC_DOUBLE_ESCAPE_START }
 
 	return sc_unread(p, SC_DATA)
 }

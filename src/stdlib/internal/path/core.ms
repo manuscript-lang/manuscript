@@ -60,7 +60,7 @@ fn starts_device(path &Bytes) Bool {
 }
 
 fn starts_disk(path &Bytes) Bool {
-	return path.length() >= 2 and ascii_letter(path[0].to_int()) and path[1] == b':'
+	return path.length() >= 2 and ascii_letter(path[0]) and path[1] == b':'
 }
 
 // Skips the server and share elements of a UNC path that starts at `start`.
@@ -75,9 +75,7 @@ fn is_verbatim_unc(path &Bytes, at, first_end UInt) Bool {
 }
 
 fn is_verbatim_disk(path &Bytes, at, first_end UInt) Bool {
-	return (
-		first_end - at == 2 and ascii_letter(path[at].to_int()) and path[at + 1] == b':'
-	)
+	return (first_end - at == 2 and ascii_letter(path[at]) and path[at + 1] == b':')
 }
 
 fn verbatim_prefix(path &Bytes) ParsedPrefix {
@@ -276,7 +274,7 @@ fn is_same_disk(first, second &Bytes, head, tail &ParsedPrefix) Bool {
 	return (
 		head.kind == PrefixKind.Disk and tail.kind == PrefixKind.Disk
 		and head.length == 2 and tail.length == 2
-		and ascii_lower(first[0].to_int()) == ascii_lower(second[0].to_int())
+		and ascii_lower(first[0]) == ascii_lower(second[0])
 	)
 }
 

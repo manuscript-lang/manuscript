@@ -3,12 +3,12 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_decode from "@std/data/encoding.ms",
+	is_ascii_alnum from "@std/unicode.ms",
 
 	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
 	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
 // PEM certificate blocks and distinguished-name text for `net/tls.ms`.
@@ -87,7 +87,7 @@ fn escape_value(var out &BytesBuilder, value &Bytes) Void {
 }
 
 fn is_printable(c Int) Bool {
-	if ascii_alnum(c) { return true }
+	if is_ascii_alnum(c) { return true }
 	return " '()+,-./:=?".view_bytes().index_of_byte(c.to_uint8_wrapping()) != null
 }
 

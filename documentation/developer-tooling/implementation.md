@@ -187,6 +187,7 @@ Each lint rule is a **warning** or an **error**. `ms check --only lint` returns 
 | MSL162 | warning | A `UInt8` compared or appended as a number where a character is meant: `c == 34`, `c.to_int() == 34`, `out.append(34)`; the fix writes `b'"'` |
 | MSL163 | warning | `shared(x)` wrapping a plain scalar (`Int`, `Bool`, `Float`, etc.); scalars already copy in registers, so use the value directly |
 | MSL161 | warning | A `match` statement whose every arm is `return value` is `return match x { A => value }`; the fix rewrites it |
+| MSL173 | warning | A redundant numeric conversion: converting a value to its own type (`x.to_int()` on an `Int`), widening and converting back (`b.to_int().to_uint8_wrapping()`), or widening just to compare or mask against a literal or a value of the same type (`a.to_int() == b.to_int()`, `b.to_uint64() == 255`) |
 | MSL154 | warning | A project with more than `project_lines` lines of code across its checked modules |
 | MSL155 | error | A `[lint.rules]` entry that names no rule, or a `// ms: allow <code>` comment with no reason |
 

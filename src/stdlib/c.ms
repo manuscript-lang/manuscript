@@ -132,6 +132,7 @@ fn ConstPtr[CChar].to_bytes() Bytes {
 	var out = BytesBuilder()
 	out.reserve(len)
 	for i in 0..len {
+		// ms: allow MSL173 CChar is Int8 on x86_64 and UInt8 on arm64
 		out.append(const_ptr_at(self, i).read().to_int().to_uint8_wrapping())
 	}
 	return out.build()

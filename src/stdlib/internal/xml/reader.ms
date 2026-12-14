@@ -2,11 +2,16 @@
 // comments, processing instructions, the XML declaration and the DOCTYPE, which is
 // skipped and never expanded.
 import (
-	ascii_alnum, ascii_json_space from "@std/internal/text/ascii.ms",
+	is_ascii_alnum from "@std/unicode.ms",
+
 	utf8_width from "@std/internal/text/utf8.ms",
 	invalid_at, is_encoding_name, is_name_char,
 	is_version from "@std/internal/xml/text.ms",
 )
+
+fn is_xml_space(c Int) Bool {
+	return c == 32 or c == 9 or c == 10 or c == 13
+}
 
 // A name and value pair of the XML declaration.
 type Declared {
@@ -15,7 +20,7 @@ type Declared {
 
 fn public_id_char(c &String) Bool {
 	code := c.scalar_at(0)
-	return ascii_alnum(code) or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
+	return is_ascii_alnum(code) or " \r\n-'()+,./:=?;!*#@$_%".contains(c)
 }
 
 fn public_id_valid(text &String) Bool {
@@ -55,9 +60,7 @@ fn Reader.invalid(reason &String) Error {
 
 fn var Reader.skip_space() Void {
 	limit := self.text.length()
-	while (
-		self.at < limit and ascii_json_space(self.text.scalar_at(self.at, default: -1))
-	) {
+	while (self.at < limit and is_xml_space(self.text.scalar_at(self.at, default: -1))) {
 		self.at += 1
 	}
 }
@@ -130,7 +133,7 @@ fn var Reader.instruction() Void! {
 			)
 		)
 	}
-	if not self.looking_at("?>") and not ascii_json_space(self.code()) {
+	if not self.looking_at("?>") and not is_xml_space(self.code()) {
 		return error(
 			self.invalid(
 				"expected whitespace or `?>` after the instruction target"
@@ -195,7 +198,7 @@ fn var Reader.declaration_extra(stage Int) Int! {
 // order.
 fn var Reader.declaration() Void! {
 	self.expect("<?xml")?
-	if not ascii_json_space(self.code()) {
+	if not is_xml_space(self.code()) {
 		return error(self.invalid("expected whitespace after `<?xml`"))
 	}
 
@@ -345,7 +348,7 @@ fn var Reader.doctype() Void! {
 fn Reader.declaration_here(allowed Bool, start UInt) Bool {
 	return (
 		allowed and self.at == start and self.looking_at("<?xml")
-		and ascii_json_space(self.text.scalar_at(self.at + 5, default: -1))
+		and is_xml_space(self.text.scalar_at(self.at + 5, default: -1))
 	)
 }
 

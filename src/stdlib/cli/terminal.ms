@@ -498,7 +498,7 @@ fn incomplete_tail(raw &Bytes) UInt {
 	while back <= limit {
 		byte := raw[n - back]
 
-		if (byte.to_int() & 192) != 128 {
+		if (byte & 192) != 128 {
 			if utf8_sequence_size(byte.to_int()) > back { return back }
 			return 0
 		}

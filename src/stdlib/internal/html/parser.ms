@@ -5,7 +5,6 @@ import (
 	stop_atom from "@std/internal/html/atoms.ms",
 	InsertionMode, K_DOCTYPE, K_DOCUMENT, K_MARKER, NS_HTML, NS_MATH, QUIRKY_IDS,
 	is_space, lower_scalars, valid_boundary from "@std/internal/html/text.ms",
-	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 // A position or id that is absent.
@@ -388,7 +387,7 @@ fn identifiers_quirky(found &List[Attr]) Bool {
 	}
 
 	last := found[found.length() - 1]
-	return last.key == "system" and ascii_equal_fold(last.value, QUIRKY_SYSTEM)
+	return last.key == "system" and last.value.ascii_equal_fold(QUIRKY_SYSTEM)
 }
 
 // Parses the contents of a doctype token into a doctype node under the document,

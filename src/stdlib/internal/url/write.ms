@@ -3,8 +3,9 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
+	is_ascii_alnum from "@std/unicode.ms",
 
-	ascii_alnum, ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
+	ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
 	EscapeMode, dot_count_range, empty, escape, is_star, last_index, starts_with, sub,
 	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
 	lower_host, read_path, read_url from "@std/internal/url/read.ms",
@@ -121,11 +122,11 @@ fn render(url &Url, joined, decoded &Bytes) Bytes {
 }
 
 fn scheme_byte(c Int) Bool {
-	return ascii_alnum(c) or c == 43 or c == 45 or c == 46
+	return is_ascii_alnum(c) or c == 43 or c == 45 or c == 46
 }
 
 export fn name_byte(c Int) Bool {
-	return ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
+	return is_ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
 // Whether every byte of `data` is a scheme byte (`name` false) or a plain host-name
@@ -145,8 +146,7 @@ fn all_bytes(data &Bytes, name Bool) Bool {
 fn reads_back_plain(url &Url, joined, decoded &Bytes) Bool {
 	scheme := url.scheme.view_bytes()
 	scheme_ok := (
-		not scheme.is_empty() and ascii_letter(scheme.get(0).to_int())
-		and all_bytes(scheme, false)
+		not scheme.is_empty() and ascii_letter(scheme[0]) and all_bytes(scheme, false)
 	)
 	plain_host := not url.host.contains(":") and all_bytes(url.host.view_bytes(), true)
 	rereads_path := (
@@ -328,6 +328,6 @@ export fn resolve_url(base, r &Url) Url? {
 
 	url.path = resolved
 	url.host = lower_host(url.host)
-	url.scheme = ascii_lower_bytes(url.scheme.view_bytes()).decode_utf8() or ""
+	url.scheme = url.scheme.ascii_lower()
 	return url
 }

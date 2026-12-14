@@ -8,7 +8,8 @@
  * - MSL149 redundant `= null` default on `T?` parameter or field
  * - MSL161 `match` statement whose every arm returns a value
  * - MSL162 `UInt8` written as decimal where a character is meant
- * - MSL163 `Shared[Scalar]` wrapping a plain register-copy scalar */
+ * - MSL163 `Shared[Scalar]` wrapping a plain register-copy scalar
+ * - MSL173 unnecessary numeric conversion (identity, round-trip, or widened compare/mask) */
 #include "base/message.h"
 #include "base/strbuild.h"
 #include "compiler/syntax/walk.h"
@@ -429,6 +430,280 @@ static void check_shared_call(const Scan *scan, const MsExpr *expr) {
                                 shown, shown));
 }
 
+/* ---- MSL173: unnecessary number conversion ---- */
+
+typedef struct NumConv {
+  const MsExpr *recv;
+  MsBuiltin from;
+  MsBuiltin to;
+  MsSpan method;
+  bool wrapping;
+  bool lossless_order;
+} NumConv;
+
+static const char *num_builtin_name(MsBuiltin b) {
+  switch (b) {
+    case MS_BUILTIN_Int: return "Int";
+    case MS_BUILTIN_Int8: return "Int8";
+    case MS_BUILTIN_Int16: return "Int16";
+    case MS_BUILTIN_Int32: return "Int32";
+    case MS_BUILTIN_UInt8: return "UInt8";
+    case MS_BUILTIN_UInt16: return "UInt16";
+    case MS_BUILTIN_UInt32: return "UInt32";
+    case MS_BUILTIN_UInt64: return "UInt";
+    case MS_BUILTIN_Float: return "Float";
+    case MS_BUILTIN_Float32: return "Float32";
+    default: return NULL;
+  }
+}
+
+static bool is_unsigned_int_builtin(MsBuiltin b) {
+  return b >= MS_BUILTIN_UInt8 && b <= MS_BUILTIN_UInt64;
+}
+
+static bool is_num_conv_method(MsSpan name, bool *wrapping) {
+  *wrapping = ms_span_ends_with_text(name, "_wrapping");
+  const MsSpan base = *wrapping ? ms_span_of(name.ptr, name.len - 9) : name;
+  static const char *const INT_M[] = {"to_int",   "to_int8",  "to_int16", "to_int32", "to_int64",
+                                      "to_uint8", "to_uint16", "to_uint32", "to_uint64"};
+  for (size_t i = 0; i < MS_COUNT_OF(INT_M); i++) {
+    if (ms_span_is_text(base, INT_M[i])) return true;
+  }
+  if (*wrapping) return false;
+  return ms_span_is_text(base, "to_float") || ms_span_is_text(base, "to_float32") ||
+         ms_span_is_text(base, "to_float64");
+}
+
+static bool parse_num_conv(const Scan *scan, const MsExpr *expr, NumConv *out) {
+  if (expr == NULL || expr->kind != MS_E_CALL || expr->u.call.args.len != 0 ||
+      expr->u.call.callee->kind != MS_E_MEMBER) {
+    return false;
+  }
+  const MsExpr *recv = expr->u.call.callee->u.member.left;
+  const MsSpan src = scan->module->source;
+  size_t at = recv->end.offset;
+  while (at < expr->end.offset && expr->end.offset <= src.len && src.ptr[at] == ')') at++;
+  if (at >= expr->end.offset || expr->end.offset > src.len || src.ptr[at] != '.') return false;
+  const MsSpan method = ms_names_span(scan->program->names, expr->u.call.callee->u.member.name);
+  bool wrapping = false;
+  if (!is_num_conv_method(method, &wrapping)) return false;
+  const MsTyTable *types = &scan->program->types;
+  const MsBuiltin from = ms_ty_builtin(types, ms_facts_type(&scan->module->facts, recv->id));
+  const MsBuiltin to = ms_ty_builtin(types, ms_facts_type(&scan->module->facts, expr->id));
+  if (!ms_builtin_is_int(from) && !ms_builtin_is_float(from)) return false;
+  const bool lossless_order =
+      !wrapping && from != to &&
+      ((ms_builtin_is_int(from) && ms_builtin_is_int(to)) || (from == MS_BUILTIN_Float32 && to == MS_BUILTIN_Float));
+  *out = (NumConv){recv, from, to, method, wrapping, lossless_order};
+  return true;
+}
+
+static MsSpan expr_slice(const Scan *scan, const MsExpr *expr) {
+  const size_t from = ms_expr_start(expr).offset, to = expr->end.offset;
+  const MsSpan src = scan->module->source;
+  if (from > to || to > src.len) return (MsSpan){0};
+  return ms_span_of(src.ptr + from, to - from);
+}
+
+static void attach_replace_fix(const Scan *scan, MsLintFinding *found, const MsExpr *whole, const MsExpr *keep) {
+  const MsSpan text = expr_slice(scan, keep);
+  if (text.len == 0) return;
+  const MsSpan src = scan->module->source;
+  const size_t from = ms_expr_start(whole).offset, to = whole->end.offset;
+  if (from >= to || to > src.len) return;
+  set_fix(found, ms_lint_pos_at(src, from), ms_lint_pos_at(src, to), ms_message_format(scan->arena, "%S", text));
+}
+
+static bool parse_int_literal(const Scan *scan, const MsExpr *expr, bool *neg, uint64_t *mag) {
+  *neg = false;
+  if (expr->kind == MS_E_UNARY && expr->op == MS_U_NEG && expr->u.bin.left != NULL) {
+    *neg = true;
+    expr = expr->u.bin.left;
+  }
+  if (expr->kind != MS_E_NUMBER) return false;
+  const MsSpan raw = ms_names_span(scan->program->names, expr->u.sym);
+  if (raw.len == 0 || raw.ptr[0] == 'b' || raw.ptr[0] == '\'') return false;
+  size_t i = 0;
+  uint64_t base = 10;
+  if (raw.len > 2 && raw.ptr[0] == '0') {
+    const uint8_t c = raw.ptr[1];
+    if (c == 'x' || c == 'X') { base = 16; i = 2; }
+    else if (c == 'b' || c == 'B') { base = 2; i = 2; }
+    else if (c == 'o' || c == 'O') { base = 8; i = 2; }
+  }
+  uint64_t val = 0;
+  bool any = false;
+  for (; i < raw.len; i++) {
+    const uint8_t c = raw.ptr[i];
+    if (c == '_') continue;
+    uint64_t d = 16;
+    if (c >= '0' && c <= '9') d = (uint64_t)(c - '0');
+    else if (base == 16 && c >= 'a' && c <= 'f') d = (uint64_t)(c - 'a' + 10);
+    else if (base == 16 && c >= 'A' && c <= 'F') d = (uint64_t)(c - 'A' + 10);
+    else return false;
+    if (d >= base || val > (UINT64_MAX - d) / base) return false;
+    val = val * base + d;
+    any = true;
+  }
+  if (!any) return false;
+  if (val == 0) *neg = false;
+  *mag = val;
+  return true;
+}
+
+static bool int_literal_fits(MsBuiltin b, bool neg, uint64_t mag) {
+  switch (b) {
+    case MS_BUILTIN_UInt8: return !neg && mag <= 255;
+    case MS_BUILTIN_UInt16: return !neg && mag <= 65535;
+    case MS_BUILTIN_UInt32: return !neg && mag <= UINT32_MAX;
+    case MS_BUILTIN_UInt64: return !neg;
+    case MS_BUILTIN_Int8: return neg ? mag <= 128 : mag <= 127;
+    case MS_BUILTIN_Int16: return neg ? mag <= 32768 : mag <= 32767;
+    case MS_BUILTIN_Int32: return neg ? mag <= (uint64_t)INT32_MAX + 1 : mag <= INT32_MAX;
+    case MS_BUILTIN_Int: return neg ? mag <= (uint64_t)INT64_MAX + 1 : mag <= INT64_MAX;
+    default: return false;
+  }
+}
+
+static bool is_msl162_widened_byte(const Scan *scan, const MsExpr *cmp) {
+  const int value = decimal_value(scan, cmp->u.bin.right);
+  if (value < 0 || !is_character_byte(value, cmp->op != MS_B_EQ && cmp->op != MS_B_NE)) return false;
+  const MsExpr *left = cmp->u.bin.left;
+  return left->kind == MS_E_CALL && left->u.call.args.len == 0 && left->u.call.callee->kind == MS_E_MEMBER &&
+         ms_span_is_text(ms_names_span(scan->program->names, left->u.call.callee->u.member.name), "to_int") &&
+         is_uint8(scan, left->u.call.callee->u.member.left);
+}
+
+static bool is_unsigned_zero_order(MsBuiltin from, uint32_t op, bool conv_on_left, bool neg, uint64_t mag) {
+  if (!is_unsigned_int_builtin(from) || neg || mag != 0) return false;
+  return conv_on_left ? (op == MS_B_LT || op == MS_B_GE) : (op == MS_B_GT || op == MS_B_LE);
+}
+
+static void check_redundant_conv_call(const Scan *scan, const MsExpr *call) {
+  NumConv conv;
+  if (!parse_num_conv(scan, call, &conv)) return;
+  const char *from_name = num_builtin_name(conv.from);
+  if (from_name == NULL) return;
+  if (conv.from == conv.to && conv.recv->kind != MS_E_NUMBER) {
+    MsLintFinding *f = ms_lint_add(
+        scan->findings, "MSL173", scan->file, ms_expr_start(call),
+        ms_message_format(scan->arena, "`.%S()` converts a value that is already `%s`; drop `.%S()`",
+                          conv.method, from_name, conv.method));
+    attach_replace_fix(scan, f, call, conv.recv);
+    return;
+  }
+  NumConv inner;
+  if ((ms_builtin_is_int(conv.to) || ms_builtin_is_float(conv.to)) && parse_num_conv(scan, conv.recv, &inner) &&
+      inner.lossless_order && inner.from == conv.to) {
+    const char *orig = num_builtin_name(inner.from);
+    if (orig == NULL) return;
+    MsLintFinding *f = ms_lint_add(
+        scan->findings, "MSL173", scan->file, ms_expr_start(call),
+        ms_message_format(scan->arena, "`.%S().%S()` widens `%s` and converts back to `%s`; use the value directly",
+                          inner.method, conv.method, orig, orig));
+    attach_replace_fix(scan, f, call, inner.recv);
+    return;
+  }
+  if (is_unsigned_int_builtin(conv.to) && conv.recv->kind == MS_E_BINARY &&
+      (conv.recv->op == MS_B_BITAND || conv.recv->op == MS_B_BITOR || conv.recv->op == MS_B_BITXOR)) {
+    const MsExpr *bl = conv.recv->u.bin.left, *br = conv.recv->u.bin.right;
+    bool neg = false;
+    uint64_t mag = 0;
+    const bool left_conv = parse_num_conv(scan, bl, &inner) && inner.lossless_order && inner.from == conv.to &&
+                           parse_int_literal(scan, br, &neg, &mag) && int_literal_fits(conv.to, neg, mag);
+    const bool right_conv = !left_conv && parse_num_conv(scan, br, &inner) && inner.lossless_order &&
+                            inner.from == conv.to && parse_int_literal(scan, bl, &neg, &mag) &&
+                            int_literal_fits(conv.to, neg, mag);
+    if (left_conv || right_conv) {
+      const char *orig = num_builtin_name(conv.to);
+      ms_lint_add(scan->findings, "MSL173", scan->file, ms_expr_start(call),
+                  ms_message_format(scan->arena,
+                                    "`.%S()` widens `%s` only to mask and convert back with `.%S()`; operate on `%s` directly",
+                                    inner.method, orig, conv.method, orig));
+    }
+  }
+}
+
+static void check_widened_mask_cmp(const Scan *scan, const MsExpr *bin, const MsExpr *lit) {
+  if (bin->kind != MS_E_BINARY ||
+      (bin->op != MS_B_BITAND && bin->op != MS_B_BITOR && bin->op != MS_B_BITXOR)) {
+    return;
+  }
+  bool vneg = false, mneg = false;
+  uint64_t vmag = 0, mmag = 0;
+  if (!parse_int_literal(scan, lit, &vneg, &vmag)) return;
+  NumConv c;
+  const MsExpr *conv_expr = NULL;
+  if (parse_num_conv(scan, bin->u.bin.left, &c) && c.lossless_order && is_unsigned_int_builtin(c.from) &&
+      parse_int_literal(scan, bin->u.bin.right, &mneg, &mmag) && int_literal_fits(c.from, mneg, mmag) &&
+      int_literal_fits(c.from, vneg, vmag)) {
+    conv_expr = bin->u.bin.left;
+  } else if (parse_num_conv(scan, bin->u.bin.right, &c) && c.lossless_order && is_unsigned_int_builtin(c.from) &&
+             parse_int_literal(scan, bin->u.bin.left, &mneg, &mmag) && int_literal_fits(c.from, mneg, mmag) &&
+             int_literal_fits(c.from, vneg, vmag)) {
+    conv_expr = bin->u.bin.right;
+  }
+  if (conv_expr == NULL) return;
+  const char *orig = num_builtin_name(c.from);
+  if (orig == NULL) return;
+  MsLintFinding *f = ms_lint_add(
+      scan->findings, "MSL173", scan->file, ms_expr_start(conv_expr),
+      ms_message_format(scan->arena, "`.%S()` widens `%s` just to mask and compare; operate on `%s` directly",
+                        c.method, orig, orig));
+  attach_replace_fix(scan, f, conv_expr, c.recv);
+}
+
+static void check_widened_comparison(const Scan *scan, const MsExpr *cmp) {
+  if (is_msl162_widened_byte(scan, cmp)) return;
+  const MsExpr *left = cmp->u.bin.left, *right = cmp->u.bin.right;
+  NumConv lc, rc;
+  const bool has_l = parse_num_conv(scan, left, &lc) && lc.lossless_order;
+  const bool has_r = parse_num_conv(scan, right, &rc) && rc.lossless_order;
+  if (has_l && has_r && lc.from == rc.from) {
+    const char *orig = num_builtin_name(lc.from);
+    if (orig == NULL) return;
+    ms_lint_add(scan->findings, "MSL173", scan->file, ms_expr_start(cmp),
+                ms_message_format(scan->arena,
+                                  "both sides widen `%s` just to compare; compare the `%s` values directly",
+                                  orig, orig));
+    return;
+  }
+  if (has_l && ms_builtin_is_int(lc.from)) {
+    bool neg = false;
+    uint64_t mag = 0;
+    if (parse_int_literal(scan, right, &neg, &mag) && int_literal_fits(lc.from, neg, mag) &&
+        !is_unsigned_zero_order(lc.from, cmp->op, true, neg, mag)) {
+      const char *orig = num_builtin_name(lc.from);
+      if (orig != NULL) {
+        MsLintFinding *f = ms_lint_add(
+            scan->findings, "MSL173", scan->file, ms_expr_start(left),
+            ms_message_format(scan->arena, "`.%S()` widens `%s` just to compare; compare `%s` directly",
+                              lc.method, orig, orig));
+        attach_replace_fix(scan, f, left, lc.recv);
+      }
+      return;
+    }
+  }
+  if (has_r && ms_builtin_is_int(rc.from)) {
+    bool neg = false;
+    uint64_t mag = 0;
+    if (parse_int_literal(scan, left, &neg, &mag) && int_literal_fits(rc.from, neg, mag) &&
+        !is_unsigned_zero_order(rc.from, cmp->op, false, neg, mag)) {
+      const char *orig = num_builtin_name(rc.from);
+      if (orig != NULL) {
+        MsLintFinding *f = ms_lint_add(
+            scan->findings, "MSL173", scan->file, ms_expr_start(right),
+            ms_message_format(scan->arena, "`.%S()` widens `%s` just to compare; compare `%s` directly",
+                              rc.method, orig, orig));
+        attach_replace_fix(scan, f, right, rc.recv);
+      }
+      return;
+    }
+  }
+  check_widened_mask_cmp(scan, left, right);
+  check_widened_mask_cmp(scan, right, left);
+}
+
 /* ---- Combined single-pass visitor ---- */
 
 static void visit_block(void *ctx, MsStmts body) {
@@ -456,8 +731,10 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     literal_byte_operand(scan, expr->u.bin.left, ordering);
     literal_byte_operand(scan, expr->u.bin.right, ordering);
     widened_byte_operand(scan, expr);
+    check_widened_comparison(scan, expr);
   } else if (expr->kind == MS_E_CALL) {
     check_shared_call(scan, expr);
+    check_redundant_conv_call(scan, expr);
     if (expr->u.call.callee->kind == MS_E_MEMBER && expr->u.call.args.len == 1 &&
         ms_span_is_text(ms_names_span(scan->program->names, expr->u.call.callee->u.member.name), "append")) {
       literal_byte_operand(scan, expr->u.call.args.ptr[0].value, false);

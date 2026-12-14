@@ -142,8 +142,8 @@ export fn is_ascii(s &Bytes) Bool {
 	return true
 }
 
-fn is_pad_byte(c Int) Bool {
-	return c == 32 or c == 0
+fn is_pad_byte(c UInt8) Bool {
+	return c == b' ' or c == 0
 }
 
 // The field `data[start..start + width]` without the spaces and NULs around it, up to
@@ -151,8 +151,8 @@ fn is_pad_byte(c Int) Bool {
 fn trimmed_field(data &Bytes, start, width UInt) Bytes {
 	var from UInt = start
 	var end UInt = start + width
-	while from < end and is_pad_byte(data.get(from).to_int()) { from += 1 }
-	while end > from and is_pad_byte(data.get(end - 1).to_int()) { end -= 1 }
+	while from < end and is_pad_byte(data[from]) { from += 1 }
+	while end > from and is_pad_byte(data[end - 1]) { end -= 1 }
 	return parse_c_string(data, from, end - from)
 }
 
@@ -264,7 +264,7 @@ fn validate_fields(data &Bytes, start UInt, format TarFormat) UInt! {
 }
 
 fn times_ok(data &Bytes, start, width UInt) Bool {
-	if data.get(start).to_int() == 0 { return true }
+	if data.get(start) == 0 { return true }
 	return parse_numeric(data, start, width).is_ok()
 }
 

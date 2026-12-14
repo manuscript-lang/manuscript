@@ -27,7 +27,7 @@ fn bn_ok(ok Bool) Void {
 }
 
 fn bn_neg(p ConstPtr[Bignum]) Bool {
-	return BN_is_negative(p).to_int() != 0
+	return BN_is_negative(p) != 0
 }
 
 fn bn_zero() BigInt {
@@ -95,7 +95,7 @@ fn big_is_pow2(hold a &BigInt) Bool {
 	t := bn_dup_ptr(p)
 	msstd_bn_must(BN_clear_bit(t, (b - 1).to_int32_wrapping()))
 
-	yes := BN_is_zero(t.as_const()).to_int() != 0
+	yes := BN_is_zero(t.as_const()) != 0
 	BN_free(t)
 	return yes
 }
@@ -147,7 +147,7 @@ export fn msstd_big_from_le(neg UInt8, src &Bytes, len UInt) BigInt {
 	bn_ok(bn != null)
 	if bn == null { return msstd_big_wrap(null) }
 
-	if BN_is_zero(bn.as_const()).to_int() != 0 {
+	if BN_is_zero(bn.as_const()) != 0 {
 		BN_free(bn)
 		return msstd_big_wrap(null)
 	}
@@ -265,7 +265,7 @@ export fn msstd_bigint_gcd(a, b &BigInt) BigInt {
 	BN_set_negative(l, 0)
 	BN_set_negative(s, 0)
 
-	while BN_is_zero(s.as_const()).to_int() == 0 {
+	while BN_is_zero(s.as_const()) == 0 {
 		msstd_bn_must(BN_div(null, r, l.as_const(), s.as_const(), ctx))
 
 		tmp := l
@@ -281,10 +281,10 @@ export fn msstd_bigint_gcd(a, b &BigInt) BigInt {
 
 export fn msstd_bigint_pow_mod(a, exp, mod &BigInt) BigInt! {
 	ce := msstd_big_bn(exp)
-	if ce != null and BN_is_negative(ce).to_int() != 0 { return error(invalid_input()) }
+	if ce != null and BN_is_negative(ce) != 0 { return error(invalid_input()) }
 
 	cm := msstd_big_bn(mod)
-	if cm == null or BN_is_negative(cm).to_int() != 0 { return error(invalid_input()) }
+	if cm == null or BN_is_negative(cm) != 0 { return error(invalid_input()) }
 
 	ctx := msstd_bn_ctx()
 	base := bn_new()
@@ -292,9 +292,9 @@ export fn msstd_bigint_pow_mod(a, exp, mod &BigInt) BigInt! {
 	av := bn_dup_val(a)
 	ev := bn_dup_val(exp)
 	bn_ok(
-		BN_nnmod(base, av.as_const(), cm, ctx).to_int() != 0 and BN_mod_exp(
+		BN_nnmod(base, av.as_const(), cm, ctx) != 0 and BN_mod_exp(
 			res, base.as_const(), ev.as_const(), cm, ctx
-		).to_int() != 0
+		) != 0
 	)
 	BN_free(av)
 	BN_free(ev)
@@ -304,8 +304,8 @@ export fn msstd_bigint_pow_mod(a, exp, mod &BigInt) BigInt! {
 
 export fn msstd_bigint_inverse_mod(a, mod &BigInt) BigInt? {
 	cm := msstd_big_bn(mod)
-	if cm == null or BN_is_negative(cm).to_int() != 0 { return null }
-	if BN_is_one(cm).to_int() != 0 { return msstd_big_wrap(null) }
+	if cm == null or BN_is_negative(cm) != 0 { return null }
+	if BN_is_one(cm) != 0 { return msstd_big_wrap(null) }
 
 	ctx := msstd_bn_ctx()
 	base := bn_new()
@@ -557,7 +557,7 @@ fn bitwise_op(hold a, b &BigInt, op Int) BigInt {
 		out[i] = res.to_uint8_wrapping()
 	}
 
-	neg := (out[len - 1].to_int() & 128) != 0
+	neg := (out[len - 1] & 128) != 0
 	if neg { negate_twos(out) }
 
 	bbytes := Bytes(out)

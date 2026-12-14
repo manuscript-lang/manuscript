@@ -12,7 +12,6 @@ import (
 	SCOPE_TABLE_BODY, SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT,
 	is_blank, is_foreign_attribute, svg_attribute, svg_tag,
 	trim_left_len from "@std/internal/html/text.ms",
-	ascii_equal_fold from "@std/internal/text/ascii.ms",
 )
 
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.
@@ -397,7 +396,7 @@ export fn tok_attr_is_hidden_input(p &Parser) Bool {
 	for i in 0..p.tok_n {
 		if (
 			p.tok_attrs[i].key == "type"
-			and ascii_equal_fold(p.tok_attrs[i].value, "hidden")
+			and p.tok_attrs[i].value.ascii_equal_fold("hidden")
 		) {
 			return true
 		}
@@ -523,8 +522,8 @@ fn html_integration_point(p &Parser, n UInt) Bool {
 
 			value := attr.value
 			if (
-				ascii_equal_fold(value, "text/html")
-				or ascii_equal_fold(value, "application/xhtml+xml")
+				value.ascii_equal_fold("text/html")
+				or value.ascii_equal_fold("application/xhtml+xml")
 			) {
 				return true
 			}
@@ -635,7 +634,7 @@ fn foreign_end(var p &Parser) Bool {
 		n := p.oe[i]
 		if p.nodes[n].ns == NS_HTML { return delegate(p, p.im) }
 
-		if ascii_equal_fold(tag_name(p, n), tok_name(p)) {
+		if tag_name(p, n).ascii_equal_fold(tok_name(p)) {
 			oe_truncate(p, i)
 			break
 		}

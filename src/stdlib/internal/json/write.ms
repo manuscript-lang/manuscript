@@ -70,7 +70,7 @@ fn is_plain_alt(
 
 	for i in 0..count {
 		sh_member(table, first + i, mem_buf)
-		if mem_buf[5].to_int() != 0 { return false }
+		if mem_buf[5] != 0 { return false }
 	}
 
 	return true

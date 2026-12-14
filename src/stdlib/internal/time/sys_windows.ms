@@ -33,7 +33,7 @@ fn utf16_list_to_string(units &List[UInt16], offset, max_units UInt) String {
 	var scalars = List[Int](reserve: limit - offset)
 	var i = offset
 
-	while i < limit and units[i].to_int() != 0 {
+	while i < limit and units[i] != 0 {
 		scalar := utf16_scalar(units, i, limit)
 		scalars.append(scalar)
 

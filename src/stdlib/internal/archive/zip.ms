@@ -355,7 +355,7 @@ export fn zip_kind(file &ZipFile) ZipKind {
 	} else if (
 		creator == CREATOR_NTFS or creator == CREATOR_VFAT or creator == CREATOR_FAT
 	) {
-		is_dir = (file.attrs.to_int() & 16) != 0
+		is_dir = (file.attrs & 16) != 0
 	}
 
 	directory := is_dir or is_dir_name(file)

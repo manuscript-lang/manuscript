@@ -138,7 +138,7 @@ fn png_interlaced(data &Bytes, body UInt) Bool! {
 // of the header at `body`.
 fn png_header_modes(var info &PngInfo, data &Bytes, body UInt) Void! {
 	info.color = png_color_at(data, body)?
-	if data.get(body + 10).to_int() != 0 or data.get(body + 11).to_int() != 0 {
+	if data.get(body + 10) != 0 or data.get(body + 11) != 0 {
 		return error(unsupported("PNG compression or filter method"))
 	}
 

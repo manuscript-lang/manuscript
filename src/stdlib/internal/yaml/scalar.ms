@@ -2,8 +2,8 @@ import (
 	YamlValue from "@std/data/yaml.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
+	is_digit, is_hex_digit from "@std/unicode.ms",
 
-	ascii_digit, ascii_hex from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, advance, blank, blank_trim_view, cur, flow_indicator, flow_invalid,
 	flow_position, separates_colon, step, yaml_invalid,
@@ -59,7 +59,7 @@ fn hex_escape(var flow &Flow, letter &String) String! {
 	digits UInt := if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
 	start := flow.pos
 	for ignored in 0..digits {
-		if not ascii_hex(step(flow)) {
+		if not is_hex_digit(step(flow)) {
 			return error(flow_invalid(flow, "invalid Unicode escape"))
 		}
 	}
@@ -148,7 +148,7 @@ export fn quoted(var flow &Flow) String! {
 }
 
 fn digit_text(text &String) Bool {
-	return text != "" and text.scalar_values().all(code => ascii_digit(code))
+	return text != "" and text.scalar_values().all(code => is_digit(code))
 }
 
 // `text` without one leading sign, borrowed from `text`.
@@ -165,7 +165,7 @@ fn based_number(clean, text &String) Bool {
 
 	is_hex := clean.starts_with("0x")
 	return clean.view(2, clean.length()).scalar_values().all(
-		c => if is_hex { ascii_hex(c) } else { c >= 48 and c <= 55 }
+		c => if is_hex { is_hex_digit(c) } else { c >= 48 and c <= 55 }
 	)
 }
 
@@ -197,7 +197,7 @@ fn decimal_number(clean &String) Bool {
 
 fn numeric(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
-	if first != 43 and first != 45 and first != 46 and not ascii_digit(first) {
+	if first != 43 and first != 45 and first != 46 and not is_digit(first) {
 		return false
 	}
 

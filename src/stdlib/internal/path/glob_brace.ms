@@ -176,7 +176,7 @@ fn range_ends(first, second &Bytes) RangeEnds? {
 		return RangeEnds(low: first_int, high: second_int, alphabetic: false)
 	}
 	if first.length() != 1 or second.length() != 1 { return null }
-	if not ascii_letter(first[0].to_int()) or not ascii_letter(second[0].to_int()) {
+	if not ascii_letter(first[0]) or not ascii_letter(second[0]) {
 		return null
 	}
 

@@ -496,7 +496,7 @@ fn accumulate_negative(raw &Bytes, from UInt, base Int, neg Bool) Int! {
 	var acc = 0
 
 	for at in from..raw.length() {
-		d := radix_digit(raw[at].to_int())
+		d := radix_digit(raw[at])
 		if acc < cutoff or (acc == cutoff and d > cutlim) {
 			return error(out_of_range())
 		}
@@ -511,7 +511,7 @@ fn digits_below(raw &Bytes, from UInt, base Int) Bool {
 	if from >= raw.length() { return false }
 
 	for at in from..raw.length() {
-		if radix_digit(raw[at].to_int()) >= base { return false }
+		if radix_digit(raw[at]) >= base { return false }
 	}
 	return true
 }

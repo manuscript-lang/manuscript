@@ -18,41 +18,36 @@ export fn byte_at(data &Bytes, at UInt) Int {
 export esc := "\u{1b}"
 
 // Whether `c` is `0`-`9`.
-export fn ascii_digit(c Int) Bool {
-	return c >= 48 and c <= 57
+export fn ascii_digit(c UInt8) Bool {
+	return c >= b'0' and c <= b'9'
 }
 
 // Whether `c` is `A`-`Z` or `a`-`z`.
-export fn ascii_letter(c Int) Bool {
-	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+export fn ascii_letter(c UInt8) Bool {
+	return (c >= b'A' and c <= b'Z') or (c >= b'a' and c <= b'z')
 }
 
 // Whether `c` is an ASCII digit or letter.
-export fn ascii_alnum(c Int) Bool {
+export fn ascii_alnum(c UInt8) Bool {
 	return ascii_digit(c) or ascii_letter(c)
 }
 
 // Whether `c` is a space, tab, newline, vertical tab, form feed or carriage return.
-export fn ascii_space(c Int) Bool {
-	return c == 32 or (c >= 9 and c <= 13)
+export fn ascii_space(c UInt8) Bool {
+	return c == b' ' or (c >= b'\t' and c <= b'\r')
 }
 
 // Whether `c` is a space, tab, line feed or carriage return: the whitespace JSON and
 // XML allow between tokens.
-export fn ascii_json_space(c Int) Bool {
-	return c == 32 or c == 9 or c == 10 or c == 13
-}
-
-// Whether `c` is a hex digit of either case.
-export fn ascii_hex(c Int) Bool {
-	return hex_value(c) >= 0
+export fn ascii_json_space(c UInt8) Bool {
+	return c == b' ' or c == b'\t' or c == b'\n' or c == b'\r'
 }
 
 // The value of hex digit `c`, or -1 when it is not one.
-export fn hex_value(c Int) Int {
-	if c >= 48 and c <= 57 { return c - 48 }
-	if c >= 65 and c <= 70 { return c - 55 }
-	if c >= 97 and c <= 102 { return c - 87 }
+export fn hex_value(c UInt8) Int {
+	if c >= b'0' and c <= b'9' { return (c - b'0').to_int() }
+	if c >= b'A' and c <= b'F' { return (c - b'A').to_int() + 10 }
+	if c >= b'a' and c <= b'f' { return (c - b'a').to_int() + 10 }
 
 	return -1
 }
@@ -68,36 +63,45 @@ export fn hex_upper_char(v Int) UInt8 {
 }
 
 // `c` with `A`-`Z` lowered.
-export fn ascii_lower(c Int) Int {
-	return if c >= 65 and c <= 90 { c + 32 } else { c }
+export fn ascii_lower(c UInt8) UInt8 {
+	return if c >= b'A' and c <= b'Z' { c + 32 } else { c }
+}
+
+// Whether `data` contains an ASCII uppercase letter (`A`-`Z`).
+export fn has_ascii_upper(data &Bytes) Bool {
+	for i in 0..data.length() {
+		b := data[i]
+		if b >= b'A' and b <= b'Z' { return true }
+	}
+
+	return false
 }
 
 // The bytes with `A`-`Z` lowered; every other byte, UTF-8 sequences included, is
 // unchanged.
 export fn ascii_lower_bytes(data &Bytes) Bytes {
+	if not has_ascii_upper(data) { return data.clone() }
+
 	var out = BytesBuilder()
 	out.reserve(data.length())
 	for i in 0..data.length() {
-		out.append(ascii_lower(data.get(i).to_int()).to_uint8_wrapping())
+		out.append(ascii_lower(data[i]))
 	}
 	return out.build()
 }
 
-// The text with `A`-`Z` lowered; other scalars, such as the Kelvin sign, are unchanged.
-export fn ascii_lower_text(text &String) String {
-	return ascii_lower_bytes(text.view_bytes()).decode_utf8() or ""
-}
-
 // `c` with `a`-`z` raised.
-export fn ascii_upper(c Int) Int {
-	return if c >= 97 and c <= 122 { c - 32 } else { c }
+export fn ascii_upper(c UInt8) UInt8 {
+	return if c >= b'a' and c <= b'z' { c - 32 } else { c }
 }
 
 // The value of `c` as a digit in bases up to 36 (`0`-`9`, then `a`-`z` either case),
 // or 36 when it is not one.
-export fn radix_digit(c Int) Int {
-	if ascii_digit(c) { return c - 48 }
-	if ascii_letter(c) { return ascii_lower(c) - 87 }
+export fn radix_digit(c UInt8) Int {
+	if c >= b'0' and c <= b'9' { return (c - b'0').to_int() }
+
+	low := ascii_lower(c)
+	if low >= b'a' and low <= b'z' { return (low - b'a').to_int() + 10 }
 
 	return 36
 }
@@ -275,16 +279,12 @@ export fn first_html_special(data &Bytes, n, start UInt) UInt {
 	return n
 }
 
-// Equality ignoring ASCII case.
-export fn ascii_equal_fold(a, b &String) Bool {
-	ab := a.view_bytes()
-	bb := b.view_bytes()
-	if ab.length() != bb.length() { return false }
+// Equality of two byte sequences ignoring ASCII case.
+export fn ascii_equal_fold_bytes(a, b &Bytes) Bool {
+	if a.length() != b.length() { return false }
 
-	for i in 0..ab.length() {
-		if ascii_lower(ab.get(i).to_int()) != ascii_lower(bb.get(i).to_int()) {
-			return false
-		}
+	for i in 0..a.length() {
+		if ascii_lower(a[i]) != ascii_lower(b[i]) { return false }
 	}
 	return true
 }

@@ -80,7 +80,7 @@ fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
 fn char_end(raw &Bytes, pos UInt) UInt {
 	len := raw.length()
 	var step UInt = 1
-	while pos + step < len and (raw.get(pos + step).to_int() & 0xC0) == 0x80 {
+	while pos + step < len and (raw.get(pos + step) & 0xC0) == 0x80 {
 		step += 1
 	}
 	return pos + step

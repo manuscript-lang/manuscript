@@ -72,7 +72,7 @@ fn Parser.linear(start, end UInt) BigInt {
 		var scale = 1
 
 		for i in 0..take {
-			word = word * radix + radix_digit(self.raw.get(at + i).to_int())
+			word = word * radix + radix_digit(self.raw[at + i])
 			scale *= radix
 		}
 
@@ -113,7 +113,7 @@ fn parse_pow2(raw &Bytes, start UInt, radix Int, neg Bool) BigInt {
 	var mag List[UInt8] = [0].repeated(nbytes)
 
 	for i in 0..len {
-		v := radix_digit(raw.get(total - 1 - i).to_int())
+		v := radix_digit(raw[total - 1 - i])
 
 		for k in 0..bpd {
 			if ((v >>> (k.to_int_wrapping())) & 1) == 0 { continue }
@@ -158,7 +158,7 @@ fn digit_limit(radix Int, max_digits UInt?) UInt! {
 // Whether every byte of `raw[start..]` is a digit of `radix`.
 fn all_digits(raw &Bytes, start UInt, radix Int) Bool {
 	for i in start..raw.length() {
-		if radix_digit(raw.get(i).to_int()) >= radix { return false }
+		if radix_digit(raw[i]) >= radix { return false }
 	}
 	return true
 }

@@ -122,7 +122,7 @@ fn var JpegDecoder.read_huffman(data &Bytes, body, end UInt) Void! {
 // Checks the frame header at `body` and records the size; returns the component count.
 fn var JpegDecoder.frame_header(data &Bytes, body, length UInt) UInt! {
 	if length < 8 { return error(bad("truncated JPEG frame header")) }
-	if data.get(body).to_uint64() != 8 {
+	if data.get(body) != 8 {
 		return error(unsupported(f"JPEG sample precision {data.get(body)}"))
 	}
 
@@ -450,11 +450,11 @@ fn jpeg_unsupported(marker UInt) Bool {
 fn jpeg_next_marker(data &Bytes, from UInt) List[UInt]! {
 	var at UInt = from
 	if at >= data.length() { return error(bad("truncated JPEG: missing EOI")) }
-	if data.get(at).to_uint64() != 255 {
+	if data.get(at) != 255 {
 		return error(bad(f"expected a JPEG marker at byte {at}"))
 	}
 
-	while at < data.length() and data.get(at).to_uint64() == 255 {
+	while at < data.length() and data.get(at) == 255 {
 		at += 1
 	}
 	if at >= data.length() { return error(bad("truncated JPEG marker")) }
@@ -498,10 +498,7 @@ fn scan_end(data &Bytes, from UInt) UInt {
 
 	while at + 1 < data.length() {
 		b := data.get(at + 1).to_uint64()
-		if (
-			data.get(at).to_uint64() == 255 and b != 0 and b != 255
-			and (b < 208 or b > 215)
-		) {
+		if (data.get(at) == 255 and b != 0 and b != 255 and (b < 208 or b > 215)) {
 			return at
 		}
 

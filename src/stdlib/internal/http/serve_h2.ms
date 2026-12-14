@@ -27,7 +27,7 @@ import (
 	serve_addr_to_int, serve_deadline_after, serve_token_free, serve_token_post,
 	take_ex, wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	decimal_value from "@std/internal/text/ascii.ms",
+	decimal_value, has_ascii_upper from "@std/internal/text/ascii.ms",
 )
 
 CONNECTION_HEADERS List[String] := [
@@ -141,19 +141,17 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 	}
 }
 
-fn has_uppercase(hold nb &Bytes) Bool {
-	for i in 0..nb.length() {
-		b := nb[i]
-		if b >= b'A' and b <= b'Z' { return true }
+fn is_connection_header(hold nb &Bytes) Bool {
+	for name in CONNECTION_HEADERS {
+		if header_eq_ci_range(nb, 0, nb.length(), name.view_bytes()) { return true }
 	}
-
 	return false
 }
 
 fn regular_field_problem(hold nb, vb &Bytes) String {
 	nlen := nb.length()
 	if (
-		has_uppercase(nb) or not header_valid_name_range(nb, 0, nlen)
+		has_ascii_upper(nb) or not header_valid_name_range(nb, 0, nlen)
 		or not header_valid_value_range(vb, 0, vb.length())
 	) {
 		return "invalid HTTP/2 header"

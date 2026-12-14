@@ -4,7 +4,7 @@ import (
 	msrt_ucd_props_bytes from "@std/internal/abi/runtime.ms",
 	to_u8 from "@std/internal/c/int.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_digit from "@std/internal/text/ascii.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
 // The lead byte base and the divisor that leaves the first 6-bit group, by encoded
@@ -112,7 +112,7 @@ fn truncated(data &Bytes, start, stop UInt, lead Int) Int {
 	}
 
 	for at in (start + 2)..stop {
-		if (data[at].to_int() & 0xC0) != 0x80 { return UTF8_INVALID }
+		if (data[at] & 0xC0) != 0x80 { return UTF8_INVALID }
 	}
 	return UTF8_INCOMPLETE
 }
@@ -206,7 +206,7 @@ export fn unicode_props(scalar Int) UInt {
 
 export fn unicode_is_alphanumeric(scalar Int) Bool {
 	if scalar >= 0 and scalar < 128 {
-		return ascii_alnum(scalar)
+		return ascii_alnum(scalar.to_uint8_wrapping())
 	}
 
 	props := unicode_props(scalar)
@@ -232,7 +232,7 @@ fn width_scan_after(bytes &Bytes, at UInt) WidthScan {
 	if at == 0 { return WidthScan() }
 
 	last := bytes.get(at - 1).to_int()
-	keycap := last == 35 or last == 42 or ascii_digit(last)
+	keycap := last == 35 or last == 42 or (last >= 48 and last <= 57)
 	return WidthScan(
 		total: at, head: if keycap { 1 } else { 0 }, previous: last, in_emoji: keycap
 	)
@@ -306,8 +306,8 @@ fn ascii_prefix(bytes &Bytes) UInt {
 	var at UInt = 0
 
 	while at < bytes.length() {
-		b := bytes.get(at).to_int()
-		if b < 0x20 or b >= 0x7F { break }
+		b := bytes[at]
+		if b < b' ' or b >= 0x7F { break }
 
 		at += 1
 	}

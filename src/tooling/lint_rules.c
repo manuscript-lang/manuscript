@@ -115,6 +115,8 @@ const MsLintRule MS_LINT_RULES[] = {
      "bind `v := m.get(k)` and test `if v != null`, or use `if var v = m[k]?` to mutate in place in one lookup"},
     {"MSL172", "`List[String]` built only to call `join(\"\")`", MS_LINT_WARNING,
      "grow a `var text = \"\"` in place with `+=` instead of collecting pieces into a `List[String]` for `join(\"\")`"},
+    {"MSL173", "Unnecessary number conversion", MS_LINT_WARNING,
+     "compare or operate on the original numeric type directly, or drop the redundant conversion"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

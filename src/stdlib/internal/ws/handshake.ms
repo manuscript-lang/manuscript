@@ -4,6 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_encode from "@std/data/encoding.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
+	is_ascii_alnum from "@std/unicode.ms",
 
 	ms_crypto_digest from "@std/internal/abi/crypto.ms",
 	ms_serve_realtime_seconds from "@std/internal/abi/net.ms",
@@ -15,7 +16,6 @@ import (
 	header_eq_ci, header_eq_ci_range, header_token_byte, header_valid_name,
 	header_valid_text, http_url_host, http_url_parse, http_url_part, parse_status_code,
 	skip_blanks, trim_blanks from "@std/internal/http/headers.ms",
-	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
 // Scanning of the header values a WebSocket handshake reads: token lists, the
@@ -31,7 +31,7 @@ fn starts_with_ci(s, prefix &Bytes) Bool {
 }
 
 fn is_authority_byte(b Int) Bool {
-	if ascii_alnum(b) { return true }
+	if is_ascii_alnum(b) { return true }
 	return AUTHORITY_PUNCT.view_bytes().index_of_byte(b.to_uint8_wrapping()) != null
 }
 
@@ -43,7 +43,7 @@ fn valid_authority(value &Bytes) Bool {
 }
 
 fn is_base64_byte(b Int) Bool {
-	return ascii_alnum(b) or b == 43 or b == 47
+	return is_ascii_alnum(b) or b == 43 or b == 47
 }
 
 // Whether `text` is the Base64 text of 16 bytes.
