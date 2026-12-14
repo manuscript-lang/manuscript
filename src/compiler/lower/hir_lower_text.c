@@ -819,6 +819,9 @@ static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsCo
   if (c->kind == MS_CONV_REF) {
     return lower_type(cx, subst, c->to) != MIR_NONE;
   }
+  if (c->kind == MS_CONV_FUNCTION_VALUE) {
+    return hl_adapt_fn_supported(cx, lower_type(cx, subst, c->from), lower_type(cx, subst, c->to));
+  }
   return false;
 }
 
@@ -899,6 +902,9 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
                                                                                                : MOP_IfaceNew;
         val = mir_b_emit1(hl->b, op, val, imm, to);
       }
+    } else if (c->kind == MS_CONV_FUNCTION_VALUE) {
+      const MirTy to = lower_type(hl->cx, hl->subst, c->to);
+      if (mir_b_ty(hl->b, val) != to) val = hl_emit_adapt_fn(hl, val, to);
     }
   }
   return val;

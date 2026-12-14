@@ -435,8 +435,16 @@ bool hl_default_val_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, Mir
   const uint32_t hid = ms_hir_build_expr_func(hir, cx->program, expr_mod, e);
   if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return false;
   const LowerSubst empty_subst = {0};
+  const HirFunc *hfn = &hir->funcs.ptr[hid];
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirTerm t = hfn->blocks.ptr[bi].term;
+    if (t.kind == HT_RETURN && t.value.place < hfn->places.len) {
+      const MirTy rty = hl_place_mty(cx, &empty_subst, hfn, t.value.place, MIR_VOID);
+      if (rty != dst_ty && !(rty == MIR_NONE && dst_ty == MIR_VOID)) return false;
+    }
+  }
   const MirFunc fake_stub = {.ret = dst_ty};
-  return hir_func_ineligible(cx, NULL, &fake_stub, &empty_subst, &hir->funcs.ptr[hid], MIR_VOID) == NULL;
+  return hir_func_ineligible(cx, NULL, &fake_stub, &empty_subst, hfn, MIR_VOID) == NULL;
 }
 
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty) {
@@ -559,4 +567,82 @@ MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *su
     }
   }
   return MIR_NONE;
+}
+
+bool hl_adapt_fn_supported(Lower *cx, MirTy from_ty, MirTy to_ty) {
+  if (from_ty == MIR_NONE || to_ty == MIR_NONE) return false;
+  if (from_ty == to_ty) return true;
+  const MirTyData *from = mir_ty_data(cx->module, from_ty), *to = mir_ty_data(cx->module, to_ty);
+  if (from->kind != MK_FN || to->kind != MK_FN || from->nargs != to->nargs || from->elem != to->elem ||
+      from->ret_borrowed != to->ret_borrowed) {
+    return false;
+  }
+  for (uint32_t i = 0; i < from->nargs; i++) {
+    if (from->args[i] == to->args[i]) continue;
+    const MirTyData *want = mir_ty_data(cx->module, from->args[i]), *have = mir_ty_data(cx->module, to->args[i]);
+    if (want->is_opt && want->elem == to->args[i]) continue;
+    if (have->is_opt && have->elem == from->args[i]) continue;
+    if (to->args[i] == MIR_PTR && from->args[i] != MIR_PTR && !mir_owns(from->owned, i)) continue;
+    return false;
+  }
+  return true;
+}
+
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
+  Lower *cx = hl->cx;
+  const MirTy from_ty = mir_b_ty(hl->b, value);
+  if (from_ty == to_ty) return value;
+  const MirTyData *from = mir_ty_data(cx->module, from_ty), *to = mir_ty_data(cx->module, to_ty);
+  const MirValue held = mir_needs_drop(cx->module, from_ty) ? mir_b_clone(hl->b, value, from_ty) : value;
+  const LowerCapture cap = {.kind = MS_REF_LOCAL, .ty = from_ty};
+  const uint32_t slot = lower_closure_func(cx, to_ty, &cap, 1);
+  const MirFunc stub = cx->module->funcs.ptr[slot];
+  MirBuilder b;
+  mir_b_init(&b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
+  b.func.loc.file = hl->b->func.loc.file;
+  b.func.ret_borrowed = stub.ret_borrowed;
+  MirValue stack_p[17], stack_a[17];
+  MirValue *pvals = stub.nparams <= 17 ? stack_p : ms_alloc(stub.nparams * sizeof *pvals);
+  MirValue *args = stub.nparams <= 17 ? stack_a : ms_alloc(stub.nparams * sizeof *args);
+  mir_b_params(&b, pvals, stub.nparams);
+  args[0] = mir_b_closure_cap(&b, pvals[0], 0, from_ty);
+  MirValue dropped[16];
+  uint32_t ndropped = 0;
+  for (uint32_t i = 0; i < from->nargs; i++) {
+    const bool gives = mir_owns(to->owned, i), takes = mir_owns(from->owned, i);
+    args[i + 1] = pvals[i + 1];
+    if (from->args[i] != to->args[i]) {
+      const MirTyData *want = mir_ty_data(cx->module, from->args[i]), *have = mir_ty_data(cx->module, to->args[i]);
+      if (want->is_opt && want->elem == to->args[i]) {
+        const bool plain = !mir_needs_drop(cx->module, to->args[i]);
+        if (!plain && ((takes && !gives) || (!takes && !gives && mir_ty_opt_boxed(cx->module, to->args[i])))) {
+          args[i + 1] = mir_b_opt_some(&b, mir_b_clone(&b, pvals[i + 1], to->args[i]), from->args[i]);
+          if (!takes && ndropped < 16) dropped[ndropped++] = args[i + 1];
+        } else if (plain || gives) {
+          args[i + 1] = mir_b_opt_some(&b, pvals[i + 1], from->args[i]);
+          if (!takes && !plain && ndropped < 16) dropped[ndropped++] = args[i + 1];
+        } else {
+          args[i + 1] = mir_b_opt_view(&b, pvals[i + 1], from->args[i]);
+        }
+      } else if (to->args[i] == MIR_PTR && from->args[i] != MIR_PTR && !takes) {
+        args[i + 1] = mir_b_load(&b, pvals[i + 1], from->args[i]);
+      } else if (have->is_opt && have->elem == from->args[i]) {
+        args[i + 1] = mir_b_opt_get(&b, pvals[i + 1], from->args[i]);
+        if (takes && mir_needs_drop(cx->module, from->args[i])) args[i + 1] = mir_b_clone(&b, args[i + 1], from->args[i]);
+        if (gives && mir_needs_drop(cx->module, to->args[i]) && ndropped < 16) dropped[ndropped++] = pvals[i + 1];
+      }
+    } else if (gives && !takes && mir_needs_drop(cx->module, to->args[i])) {
+      if (ndropped < 16) dropped[ndropped++] = pvals[i + 1];
+    } else if (!gives && takes && mir_needs_drop(cx->module, from->args[i])) {
+      args[i + 1] = mir_b_clone(&b, pvals[i + 1], from->args[i]);
+    }
+  }
+  const MirValue res = mir_b_emit(&b, MOP_Call, args, from->nargs + 1, (MirImm){0}, from->elem);
+  for (uint32_t i = 0; i < ndropped; i++) mir_b_drop(&b, dropped[i]);
+  if (stub.ret == MIR_VOID) mir_b_ret(&b, MIR_NONE);
+  else mir_b_ret(&b, res);
+  if (args != stack_a) ms_free(args);
+  if (pvals != stack_p) ms_free(pvals);
+  (void)lower_install_built(cx, slot, &b, true, MFK_CLOSURE, ML_INTERNAL);
+  return mir_b_emit(hl->b, MOP_ClosureNew, &held, 1, mir_imm_func(slot), to_ty);
 }

@@ -10,7 +10,7 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
   if (inst != NULL && hfn->is_lambda) return "lambda";
   const bool is_place = inst != NULL && inst->target.place;
   if (is_place && stub->ret != MIR_PTR) return "place_target";
-  const uint32_t want_nparams = (inst == NULL && hfn->is_lambda) ? hfn->nparams + 1u : hfn->nparams;
+  const uint32_t want_nparams = (inst == NULL && (hfn->is_lambda || hfn->is_test)) ? hfn->nparams + 1u : hfn->nparams;
   if (stub->nparams != want_nparams) return "nparams";
   const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
   for (size_t i = 0; i < hfn->locals.len; i++) {

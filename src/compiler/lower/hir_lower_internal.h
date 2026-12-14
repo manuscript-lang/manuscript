@@ -180,5 +180,7 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty);
 MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
                            const HirTerm *t, uint32_t i);
+bool hl_adapt_fn_supported(Lower *cx, MirTy from_ty, MirTy to_ty);
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty);
 
 #endif
