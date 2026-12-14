@@ -346,7 +346,9 @@ static HirPlaceId hb_short_circuit(HirBuilder *b, const MsExpr *expr, MsTy ty) {
                        .target = is_and ? rhs_bb : short_bb, .alt = is_and ? short_bb : rhs_bb,
                        .value = hb_op(cond, coalesce ? 0 : expr->u.bin.left->id)});
   hb_switch(b, short_bb);
-  const HirPlaceId val = coalesce ? hb_unwrap_place(b, lhs, lhs_ty, ty) : lhs;
+  const bool unwrap_lhs = coalesce && !(ms_ty_is(&b->prog->types, lhs_ty, MS_BUILTIN_Nullable) &&
+                                        ms_ty_is(&b->prog->types, ty, MS_BUILTIN_Nullable));
+  const HirPlaceId val = unwrap_lhs ? hb_unwrap_place(b, lhs, lhs_ty, ty) : lhs;
   hb_assign(b, res, (HirRvalue){.kind = HRV_USE, .ty = ty, .a = hb_op(val, coalesce ? 0 : expr->u.bin.left->id)}, expr->pos, 0);
   hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = expr->id, .pos = expr->pos, .target = join_bb});
   hb_switch(b, rhs_bb);
@@ -646,15 +648,14 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   return HIR_NO_PLACE;
 }
 
-static void hb_kill_temps_since(HirBuilder *b, uint32_t t0, MsPos pos, MsNode ast) {
-  if (b->terminated) return;
-  for (uint32_t i = (uint32_t)b->fn->locals.len; i > t0; i--) {
+static void hb_kill_temps_except(HirBuilder *b, uint32_t t0, HirLocal keep, MsPos pos, MsNode ast) {
+  for (uint32_t i = (uint32_t)b->fn->locals.len; !b->terminated && i > t0; i--) {
     const uint16_t fl = b->fn->locals.ptr[i - 1].flags;
-    if ((fl & HIR_LF_TEMP) != 0 && (fl & (HIR_LF_FLAG | HIR_LF_INT)) == 0) {
+    if (i - 1 != keep && (fl & HIR_LF_TEMP) != 0 && (fl & (HIR_LF_FLAG | HIR_LF_INT)) == 0)
       hb_stmt(b, (HirStmt){.kind = HS_STORAGE_DEAD, .ast = ast, .pos = pos, .local = i - 1});
-    }
   }
 }
+static void hb_kill_temps_since(HirBuilder *b, uint32_t t0, MsPos pos, MsNode ast) { hb_kill_temps_except(b, t0, HIR_NO_LOCAL, pos, ast); }
 
 static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
   if (b->terminated || stmt == NULL) return;
@@ -748,15 +749,16 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     return;
   }
   case MS_S_RETURN: {
+    const uint32_t t0 = (uint32_t)b->fn->locals.len;
     HirPlaceId val = stmt->u.expr != NULL ? hb_place_of_expr(b, stmt->u.expr) : HIR_NO_PLACE;
     const MsNode vnode = stmt->u.expr != NULL ? stmt->u.expr->id : stmt->id;
     if (val != HIR_NO_PLACE && (b->fn->locals.ptr[b->fn->places.ptr[val].root].flags & HIR_LF_TEMP) == 0) {
       const MsTy vty = ms_facts_type(b->facts, vnode);
       val = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = vty, .a = hb_op(val, 0)}, vty, stmt->pos, 0);
     }
+    hb_kill_temps_except(b, t0, val != HIR_NO_PLACE ? b->fn->places.ptr[val].root : HIR_NO_LOCAL, stmt->pos, stmt->id);
     hb_emit_dead_down_to(b, 0, stmt->pos, stmt->id);
-    hb_term(b, (HirTerm){.kind = HT_RETURN, .ast = stmt->id, .pos = stmt->pos,
-                         .value = hb_op(val, vnode)});
+    hb_term(b, (HirTerm){.kind = HT_RETURN, .ast = stmt->id, .pos = stmt->pos, .value = hb_op(val, vnode)});
     return;
   }
   case MS_S_BREAK:
@@ -971,8 +973,7 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
   hir->arena = ms_arena_new();
   for (uint32_t m = 0; m < program->modules.len; m++) {
     const MsModuleInfo *mod = &program->modules.ptr[m];
-    if (mod->tree == NULL || mod->missing) continue;
-    for (uint32_t d = 0; d < mod->tree->ndecls; d++) {
+    for (uint32_t d = 0; mod->tree != NULL && !mod->missing && d < mod->tree->ndecls; d++) {
       const MsDecl *decl = mod->tree->decls[d];
       if (decl->kind == MS_D_FN && !decl->u.fn.external && decl->u.fn.body.len > 0) {
         const MsTy fty = ms_facts_type(&mod->facts, decl->id);

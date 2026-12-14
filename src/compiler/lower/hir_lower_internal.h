@@ -112,5 +112,13 @@ void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue 
 bool hl_c_callback_supported(Lower *cx, const MsFacts *facts, const HirTerm *t);
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
+MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty);
+void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n);
+const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const LowerSubst *subst,
+                                const HirFunc *hfn, MirTy recv_mty);
+bool hl_is_int_wrapper(const MirModule *m, MirTy ty);
+bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty);
+bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
+void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
 
 #endif

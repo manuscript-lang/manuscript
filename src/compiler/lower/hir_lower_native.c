@@ -925,3 +925,48 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     ms_free(ret_flow);
   }
 }
+
+bool hl_is_int_wrapper(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  return d != NULL && d->kind == MK_TYPE && m->type_defs.ptr[d->id].nfields == 1 &&
+         m->type_defs.ptr[d->id].fields[0].ty == MIR_INT;
+}
+
+bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d == NULL || d->kind != MK_ALT || d->is_opt) return false;
+  const MirAltDef *ad = &m->alts.ptr[d->id];
+  for (uint32_t i = 0; i < ad->ncases; i++) {
+    if (ad->cases[i].nfields != 0) return false;
+  }
+  return true;
+}
+
+bool hl_is_all_opt_record(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d == NULL || d->kind != MK_TYPE || m->type_defs.ptr[d->id].c_union) return false;
+  const MirTypeDef *td = &m->type_defs.ptr[d->id];
+  if (td->nfields == 0) return false;
+  for (uint32_t f = 0; f < td->nfields; f++) {
+    const MirTyData *fd = mir_ty_data(m, td->fields[f].ty);
+    if (fd == NULL || !fd->is_opt || fd->elem == MIR_PTR) return false;
+  }
+  return true;
+}
+
+void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt) {
+  const MirTyData *vd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, v));
+  const MirValue pres = mir_b_opt_is_some(hl->b, v);
+  vals[*cnt] = pres; modes[*cnt] = (uint8_t)MM_BORROW; tys[(*cnt)++] = MIR_BOOL;
+  if (vd->elem == MIR_STR) {
+    vals[*cnt] = mir_b_slot_with(hl->b, MIR_STR, mir_b_opt_get(hl->b, v, MIR_STR), false);
+    modes[*cnt] = (uint8_t)MM_BORROW; tys[(*cnt)++] = MIR_PTR;
+    return;
+  }
+  MirValue pay = mir_b_opt_get(hl->b, v, vd->elem);
+  MirTy pty = vd->elem;
+  if (hl_is_int_wrapper(hl->cx->module, pty)) { pay = mir_b_type_get(hl->b, pay, mir_ty_data(hl->cx->module, pty)->id, 0, MIR_INT); pty = MIR_INT; }
+  else if (hl_is_plain_enum_ty(hl->cx->module, pty)) { pay = mir_b_alt_tag(hl->b, pay); pty = MIR_INT; }
+  vals[*cnt] = mir_b_select(hl->b, pres, pay, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), pty));
+  modes[*cnt] = (uint8_t)MM_BORROW; tys[(*cnt)++] = pty;
+}
