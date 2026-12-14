@@ -481,7 +481,10 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
     }
     if (t.kind != HT_CALL) continue;
     const MsCall *call = ms_facts_call(facts, t.ast);
-    if (call == NULL) continue;
+    if (call == NULL) {
+      if (t.nargs == 3 && t.args[0].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
+      continue;
+    }
     for (uint32_t i = 0; i < call->arg_count && i < t.nargs; i++) {
       if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
         const MsNode target = call->args[i].node.node;

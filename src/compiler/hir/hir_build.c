@@ -402,15 +402,17 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const MsRef *callee_ref = ms_facts_ref(b->facts, base_callee->id);
   if (callee_ref == NULL) callee_ref = ms_facts_ref(b->facts, callee_expr->id);
   const MsRef *left_ref = base_callee->kind == MS_E_MEMBER ? ms_facts_ref(b->facts, base_callee->u.member.left->id) : NULL;
-  const bool has_recv = base_callee->kind == MS_E_MEMBER && callee_ref != NULL &&
-                        (left_ref == NULL || left_ref->kind != MS_REF_MODULE) &&
-                        callee_ref->kind != MS_REF_MODULE && callee_ref->kind != MS_REF_CASE &&
-                        callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION &&
-                        callee_ref->kind != MS_REF_FIELD;
+  const bool is_array_call = call == NULL && base_callee->kind == MS_E_MEMBER;
+  const bool has_recv = is_array_call ||
+                        (base_callee->kind == MS_E_MEMBER && callee_ref != NULL &&
+                         (left_ref == NULL || left_ref->kind != MS_REF_MODULE) &&
+                         callee_ref->kind != MS_REF_MODULE && callee_ref->kind != MS_REF_CASE &&
+                         callee_ref->kind != MS_REF_TYPE && callee_ref->kind != MS_REF_FUNCTION &&
+                         callee_ref->kind != MS_REF_FIELD);
   const bool is_self_ctor = call == NULL && base_callee->kind == MS_E_NAME &&
                             ms_span_is_text(ms_names_span(b->prog->names, base_callee->u.sym), "Self");
   const bool static_callee =
-      is_self_ctor ||
+      is_self_ctor || is_array_call ||
       (call != NULL && (call->constructor || call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_TYPE ||
                         call->callee.kind == MS_REF_CASE || call->callee.kind == MS_REF_NATIVE ||
                         call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION));

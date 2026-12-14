@@ -1,6 +1,7 @@
 /* compiler/lower/hir_lower_text.c: literal/default expression lowering and interpolated text / value-to-string emission. */
 #include <stdlib.h>
 #include "base/alloc.h"
+#include "base/decimal_parse.h"
 #include "base/float_parse.h"
 #include "compiler/lower/hir_lower_internal.h"
 
@@ -282,6 +283,29 @@ bool hl_literal_expr_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, Mi
 
 MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool negate) {
   const MsSpan text = ms_names_span(hl->cx->program->names, expr->u.sym);
+  if (text.len > 0 && (text.ptr[text.len - 1] == 'd' || text.ptr[text.len - 1] == 'D') &&
+      !mir_is_scalar(hl->cx->module, ty)) {
+    MsStrBuild clean = ms_strbuild_new();
+    if (negate) ms_strbuild_append_byte(&clean, '-');
+    for (size_t i = 0; i + 1 < text.len; i++) {
+      if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
+    }
+    MsDecimal dec = {0};
+    const bool exact = ms_decimal_parse(ms_strbuild_span(&clean), &dec);
+    ms_strbuild_free(&clean);
+    if (!exact) {
+      lower_user_fail(hl->cx, "a Decimal literal is not exact: more than 34 significant digits or an exponent out of range");
+      hl->cx->failed = true;
+      return MIR_NONE;
+    }
+    static const MirParam make_p[] = {
+        {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+    const MirValue slot = mir_b_slot(hl->b, ty);
+    const MirValue args[4] = {mir_b_iconst(hl->b, (int64_t)dec.low), mir_b_iconst(hl->b, dec.high),
+                              mir_b_iconst(hl->b, dec.exponent), slot};
+    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_decimal_make", make_p, 4, MIR_VOID, false), args, 4);
+    return mir_b_load(hl->b, slot, ty);
+  }
   if (hl_ty_is_float(ty)) {
     MsStrBuild clean = ms_strbuild_new();
     for (size_t i = 0; i < text.len; i++) {

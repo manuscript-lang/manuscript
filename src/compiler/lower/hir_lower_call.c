@@ -65,7 +65,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       return d != NULL && d->kind == MK_TYPE && !cx->module->type_defs.ptr[d->id].c_union &&
              cx->module->type_defs.ptr[d->id].nfields == t->nargs;
     }
-    return false;
+    return hl_array_call_supported(cx, facts, subst, hfn, recv_mty, t);
   }
   if (!hl_conv_supported(cx, facts, subst, t->ast)) return false;
   if (call->constructor && call->callee.kind != MS_REF_CASE) {
@@ -133,7 +133,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       if (hl_is_c_fn(cx, sym)) return hl_c_fn_supported(cx, subst, hfn, recv_mty, t, call, sym);
       return false;
     }
-    return decl->u.fn.body.len > 0;
+    return true;
   }
   if (call->callee.kind == MS_REF_NATIVE) {
     const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
@@ -160,7 +160,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       }
       return false;
     }
-    return !entry->source->func.deferred && entry->source->func.body.len > 0;
+    return !entry->source->func.deferred && !entry->source->func.bodiless;
   }
   if (call->callee.kind == MS_REF_OPERATION && t->nargs >= 1) {
     for (uint32_t i = 1; i < call->arg_count; i++) {
@@ -244,6 +244,10 @@ static HirOperand hl_call_arg_op(const HirTerm *t, const MsCall *call, uint32_t 
 static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
   const MsSymbol *s = &hl->cx->program->symbols.ptr[sym];
   const MsSpan nm = ms_names_span(hl->cx->program->names, s->name);
+  if (ms_span_is_text(nm, "msstd_embed_bytes")) {
+    (void)hl_emit_embed_bytes(hl, t, dst_ty);
+    return;
+  }
   const uint32_t n = call->arg_count;
   const bool is_gen_rt = s->decl->u.fn.type_params.len == 1 && call->type_arg_count == 1 && ms_span_starts_with_text(nm, "msrt_");
   const bool is_gen_std = s->decl->u.fn.type_params.len == 1 && call->type_arg_count == 1 && ms_span_starts_with_text(nm, "msstd_");
@@ -426,6 +430,10 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     dst_ty = MIR_PTR;
   }
   if (call == NULL) {
+    if (t->expr->kind == MS_E_CALL && t->expr->u.call.callee != NULL &&
+        t->expr->u.call.callee->kind == MS_E_MEMBER) {
+      return hl_emit_array_call(hl, t, dst_ty);
+    }
     const MirTy self_ty = hl->receiver_mty;
     const MirTyData *d = mir_ty_data(hl->cx->module, self_ty);
     const MirTypeDef *td = &hl->cx->module->type_defs.ptr[d->id];

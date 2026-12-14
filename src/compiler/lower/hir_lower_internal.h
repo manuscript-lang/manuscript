@@ -171,5 +171,10 @@ bool hl_bound_method_supported(Lower *cx, const MsFacts *facts, const LowerSubst
 MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
 bool hl_default_val_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
+bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
+bool hl_array_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                             MirTy recv_mty, const HirTerm *t);
+bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
+MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty);
 
 #endif

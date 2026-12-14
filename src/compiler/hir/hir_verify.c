@@ -636,9 +636,12 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
        ms_ty_is(&prog->types, ety, MS_BUILTIN_UInt64));
   const bool owned_res_seq = ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE &&
                              ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, ety);
+  const MsTy base_iter = ms_ty_unref(&prog->types, iter_ty);
   *is_range_out = is_range;
   *is_seq_out = !is_range && !owned_res_seq &&
-                (ms_ty_is(&prog->types, iter_ty, MS_BUILTIN_List) || ms_ty_is(&prog->types, iter_ty, MS_BUILTIN_Bytes));
+                (ms_ty_is(&prog->types, base_iter, MS_BUILTIN_List) ||
+                 ms_ty_is(&prog->types, base_iter, MS_BUILTIN_Bytes) ||
+                 ms_ty_is(&prog->types, base_iter, MS_BUILTIN_Array));
 }
 
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty) {
@@ -720,7 +723,7 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
     }
     for (uint32_t d = 0; mod->tree != NULL && !mod->missing && d < mod->tree->ndecls; d++) {
       const MsDecl *decl = mod->tree->decls[d];
-      if (decl->kind == MS_D_FN && !decl->u.fn.external && decl->u.fn.body.len > 0) {
+      if (decl->kind == MS_D_FN && !decl->u.fn.external && !decl->u.fn.bodiless) {
         const MsTy fty = ms_facts_type(&mod->facts, decl->id);
         const MsTy ret = ms_ty_kind(&program->types, fty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, fty) : MS_TY_NONE;
         (void)hir_build_top_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body, 0, MS_TY_NONE, 0, decl->pos);
@@ -729,7 +732,7 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
         MsMethod *const *methods = decl->kind == MS_D_IMPL ? decl->u.impl.methods.ptr : decl->u.iface.methods.ptr;
         for (uint32_t i = 0; i < n; i++) {
           const MsMethod *meth = methods[i];
-          if (meth->func.external || meth->func.body.len == 0) continue;
+          if (meth->func.external || meth->func.bodiless || meth->func.deferred) continue;
           const MsTy mty = ms_facts_type(&mod->facts, meth->id);
           const MsTy ret = ms_ty_kind(&program->types, mty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, mty) : MS_TY_NONE;
           const uint8_t mk = meth->consuming ? 3 : (meth->mutating ? 2 : 1);

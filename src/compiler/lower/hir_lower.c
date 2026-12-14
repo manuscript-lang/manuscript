@@ -126,10 +126,12 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
     case HT_GOTO:
     case HT_UNREACHABLE:
       break;
-    case HT_BRANCH:
+    case HT_BRANCH: {
       if (t.expr != NULL) return "branch_if_var";
-      if (hl_place_mty(cx, subst, hfn, t.value.place, recv_mty) != MIR_BOOL) return "branch_non_bool";
+      const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
+      if (cty != MIR_BOOL && cty != MIR_VOID) return "branch_non_bool";
       break;
+    }
     case HT_RETURN:
       if (!hl_conv_supported(cx, facts, subst, t.value.ast)) return "ret_conv";
       if (is_place && t.value.place != HIR_NO_PLACE) {
@@ -237,6 +239,7 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
       uint32_t alen = 0;
       MirTy aelem = MIR_NONE;
       if (hl_array_info(hl->cx, cur, &alen, &aelem)) {
+        if (d->kind == MK_ARRAY) addr = mir_b_load(hl->b, addr, cur);
         const MirValue iv = hl_load_index(hl, pr.idx);
         const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, iv, mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
         hl_emit_fault_site(hl, ok);
@@ -451,6 +454,18 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   MirTy ty = MIR_VOID;
   const MirValue addr = hl_place_addr(hl, pid, &ty);
   if (ty == MIR_VOID || addr == MIR_NONE) return;
+  const MirTyData *td = mir_ty_data(hl->cx->module, ty);
+  if (p.proj_len > 0 && td != NULL && td->kind == MK_ARRAY) {
+    MirLayouts l;
+    mir_layouts_init(&l, hl->cx->module);
+    const uint32_t bytes = mir_type_mem(&l, td->elem).size * td->id;
+    mir_layouts_free(&l);
+    const MirValue dst_arr = mir_b_load(hl->b, addr, ty);
+    const MirValue mc[3] = {dst_arr, val, mir_b_iconst(hl->b, (int64_t)bytes)};
+    (void)mir_b_emit(hl->b, MOP_MemCopy, mc, 3, mir_imm_none(), MIR_NONE);
+    mir_b_forget(hl->b, val);
+    return;
+  }
   if (mir_needs_drop(hl->cx->module, ty)) mir_b_put(hl->b, addr, val);
   else mir_b_store(hl->b, addr, val);
 }
@@ -792,6 +807,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       mir_reachable[t.target] = 1;
       break;
     case HT_BRANCH:
+      if (hl_place_mty(cx, subst, hfn, t.value.place, recv_mty) == MIR_VOID) {
+        mir_b_unreachable(&b);
+        break;
+      }
       mir_b_cond(&b, hl_load_operand(&hl, t.value, false, NULL), mblocks[t.target], mblocks[t.alt]);
       mir_reachable[t.target] = 1;
       mir_reachable[t.alt] = 1;

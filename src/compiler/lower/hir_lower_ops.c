@@ -83,7 +83,12 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     return rv.a.place < hfn->places.len && hl_conv_supported(cx, facts, subst, rv.a.ast);
   case HRV_CONST_INT: {
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
-    return mir_is_scalar(cx->module, ty);
+    if (mir_is_scalar(cx->module, ty)) return true;
+    if (ty != MIR_NONE && ty != MIR_VOID && rv.expr != NULL) {
+      const MsSpan txt = ms_names_span(cx->program->names, rv.expr->u.sym);
+      return txt.len > 0 && (txt.ptr[txt.len - 1] == 'd' || txt.ptr[txt.len - 1] == 'D');
+    }
+    return false;
   }
   case HRV_CONST_BOOL:
     return true;
@@ -234,7 +239,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     if (d != NULL && d->kind == MK_REF) { ity = d->elem; d = mir_ty_data(cx->module, ity); }
     if (d != NULL && d->is_opt) { ity = d->elem; d = mir_ty_data(cx->module, ity); }
     return (d != NULL && d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].bytes) ||
-           mir_ty_is_list(cx->module, ity, NULL);
+           mir_ty_is_list(cx->module, ity, NULL) || hl_array_info(cx, ity, NULL, NULL);
   }
   case HRV_ITER_INIT:
   case HRV_ITER_NEXT:
@@ -540,7 +545,9 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         const MsTy checked = lower_source_type(hl->cx, lty);
         const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(hl->cx, checked, MS_PROPERTY_EQUAL);
         MirValue eq = MIR_NONE;
-        if (method != MIR_NONE && hl->b->func.name != hl->cx->module->funcs.ptr[method].name) {
+        if (ld->kind == MK_ARRAY) {
+          eq = hl_emit_array_equal(hl, lhs, rhs, lty);
+        } else if (method != MIR_NONE && hl->b->func.name != hl->cx->module->funcs.ptr[method].name) {
           eq = mir_b_call2(hl->b, method, lhs, rhs);
         } else {
           const MirValue desc = mir_b_type_desc(hl->b, lty);
@@ -695,6 +702,11 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     const MirTyData *d = mir_ty_data(hl->cx->module, ity);
     if (d->kind == MK_REF) { ity = d->elem; v = mir_b_load(hl->b, v, ity); d = mir_ty_data(hl->cx->module, ity); }
     if (d->is_opt) { ity = d->elem; v = mir_b_opt_get(hl->b, v, ity); d = mir_ty_data(hl->cx->module, ity); }
+    uint32_t alen = 0;
+    if (hl_array_info(hl->cx, ity, &alen, NULL)) {
+      out = mir_b_iconst(hl->b, (int64_t)alen);
+      break;
+    }
     const MirValue buf = mir_b_type_get(hl->b, v, d->id, 0, hl->cx->module->type_defs.ptr[d->id].fields[0].ty);
     const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
     const MirValue raw = mir_b_type_get(hl->b, buf, bd->id, 1, hl->cx->module->type_defs.ptr[bd->id].fields[1].ty);
