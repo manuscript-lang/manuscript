@@ -19,6 +19,7 @@ typedef struct HirParkedClose {
 MS_LIST_DEFINE(HirParkedCloseList, hir_parked_close_list, HirParkedClose)
 
 bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
+bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
 uint32_t hir_term_succ_count(const HirTerm *t);
 HirBlock hir_term_succ_at(const HirTerm *t, uint32_t i);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
@@ -27,6 +28,11 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);
 HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces);
+bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
+HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
+bool hir_call_arg_is_var(const MsCall *call, MsNode node);
+uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node);
+void hir_rvalue_clear_unused(HirRvalue *rv);
 
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, MsPos pos);

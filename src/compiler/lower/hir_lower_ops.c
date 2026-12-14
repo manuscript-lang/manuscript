@@ -108,7 +108,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       }
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
-      if (mir_b_ty(hl->b, val) != to) {
+      if (mir_b_ty(hl->b, val) != to && mir_b_ty(hl->b, val) != MIR_PTR) {
         MirValue inner = mir_b_opt_get(hl->b, val, to);
         if (want_owned && mir_needs_drop(hl->cx->module, to)) inner = mir_b_clone(hl->b, inner, to);
         val = inner;
@@ -415,7 +415,21 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
     if (vty == MIR_PTR && dst_ty != MIR_PTR && dst_ty != MIR_VOID) {
       if (dd != NULL && dd->kind == MK_REF) val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), dst_ty);
-      else {
+      else if (dd != NULL && dd->is_opt) {
+        const MirValue res_slot = mir_b_slot(hl->b, dst_ty);
+        const MirBlock nul = mir_b_new_block(hl->b), ok = mir_b_new_block(hl->b), join = mir_b_new_block(hl->b);
+        mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_EQ, val, mir_b_ptr_null(hl->b)), nul, ok);
+        mir_b_enter(hl->b, nul);
+        mir_b_store(hl->b, res_slot, mir_b_opt_none(hl->b, dst_ty));
+        mir_b_jmp(hl->b, join);
+        mir_b_enter(hl->b, ok);
+        MirValue ld = mir_b_load(hl->b, val, dd->elem);
+        if (want && mir_needs_drop(hl->cx->module, dd->elem)) ld = mir_b_clone(hl->b, ld, dd->elem);
+        mir_b_store(hl->b, res_slot, want ? mir_b_opt_some(hl->b, ld, dst_ty) : mir_b_opt_view(hl->b, ld, dst_ty));
+        mir_b_jmp(hl->b, join);
+        mir_b_enter(hl->b, join);
+        val = mir_b_load(hl->b, res_slot, dst_ty);
+      } else {
         val = mir_b_load(hl->b, val, dst_ty);
         if (want && mir_needs_drop(hl->cx->module, dst_ty)) val = mir_b_clone(hl->b, val, dst_ty);
       }
@@ -698,8 +712,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       const MirValue oa[2] = {lhs, rhs};
       MirValue ores = MIR_NONE;
       if (osym->native == MS_NATIVE_EXTERN) {
-        const MirParam op[2] = {{lty, (uint8_t)MM_BORROW}, {lty, (uint8_t)MM_BORROW}};
-        ores = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, (const char *)ms_names_span(&hl->cx->module->names, fnm).ptr, op, 2, oret, false), oa, 2);
+        const MirTy ot[2] = {lty, lty};
+        ores = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_names_span(&hl->cx->module->names, fnm), ot, 2, oret, false, MR_NONE), oa, 2);
       } else {
         const LowerTarget tgt = lower_symbol_target(hl->cx, (MsSymbolId)(osym - hl->cx->program->symbols.ptr));
         ores = mir_b_call2(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), lhs, rhs);
@@ -772,6 +786,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     out = mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
     break;
   }
+  if (out == MIR_NONE) return MIR_NONE;
   return mir_b_ty(hl->b, out) != dst_ty ? hl_apply_conv(hl, ast, out, true) : out;
 }
 
@@ -843,13 +858,14 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
   }
   (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
   const MirFunc *cf = &cx->module->funcs.ptr[closer];
-  if (hl->close_err_slot != MIR_NONE && cf->has_slot_result) {
+  if (cf->has_slot_result) {
     const MirValue res = mir_b_call1(b, cf->slot_result, addr);
     (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+    hl_emit_unwind_check_dropping(hl, res);
     const MirTy rty = mir_b_ty(b, res);
     uint32_t ralt = 0;
-    if (lower_result_def(cx->module, rty, &ralt) && cx->module->alts.ptr[ralt].cases[1].nfields > 0 &&
-        cx->module->alts.ptr[ralt].cases[1].fields[0].ty == hl->err_ty) {
+    if (hl->close_err_slot != MIR_NONE && lower_result_def(cx->module, rty, &ralt) &&
+        cx->module->alts.ptr[ralt].cases[1].nfields > 0 && cx->module->alts.ptr[ralt].cases[1].fields[0].ty == hl->err_ty) {
       const MirValue is_err = mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, res), mir_b_iconst(b, 0));
       const MirBlock err_bb = mir_b_new_block(b), ok_bb = mir_b_new_block(b), after = mir_b_new_block(b);
       mir_b_cond(b, is_err, err_bb, ok_bb);
@@ -893,12 +909,14 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       mir_b_jmp(b, after);
       mir_b_seal_block(b, after);
       mir_b_switch_to(b, after);
-    } else if (mir_needs_drop(cx->module, rty)) {
-      mir_b_drop(b, res);
+    } else {
+      lower_close_check(b, res);
+      hl_emit_unwind_check(hl);
     }
   } else {
     (void)mir_b_call1(b, closer, addr);
     (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+    hl_emit_unwind_check(hl);
   }
   if (done != MIR_NONE) {
     mir_b_jmp(b, done);
@@ -931,52 +949,6 @@ MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_t
   mir_b_br(b, join, &rv, 1);
   mir_b_switch_to(b, no_ce);
   mir_b_br(b, join, &rv, 1);
-  mir_b_seal_block(b, join);
-  mir_b_switch_to(b, join);
-  return out;
-}
-
-MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
-  MirBuilder *b = hl->b;
-  const MirTy rty = mir_b_ty(b, rv);
-  const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
-  const MirTyData *dd = mir_ty_data(hl->cx->module, ret_ty);
-  if (sd == NULL || dd == NULL || sd->kind != MK_ALT || sd->is_opt || dd->kind != MK_ALT || dd->is_opt) return MIR_NONE;
-  const MirAltDef *sa = &hl->cx->module->alts.ptr[sd->id];
-  const MirAltDef *da = &hl->cx->module->alts.ptr[dd->id];
-  if (sa->ncases < 2 || da->ncases < 2 || sa->cases[1].nfields != 1 || da->cases[1].nfields != 1 ||
-      sa->cases[1].fields[0].ty != da->cases[1].fields[0].ty) {
-    return MIR_NONE;
-  }
-  const MirTy ety = sa->cases[1].fields[0].ty;
-  const bool same_ok = sa->cases[0].nfields == da->cases[0].nfields &&
-                       (sa->cases[0].nfields == 0 || sa->cases[0].fields[0].ty == da->cases[0].fields[0].ty);
-  if (!same_ok) {
-    MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-    if (mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
-    return mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
-  }
-  const MirBlock ok_bb = mir_b_new_block(b), err_bb = mir_b_new_block(b), join = mir_b_new_block(b);
-  const MirValue out = mir_b_add_block_param(b, join, ret_ty, MM_MOVE);
-  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ok_bb, err_bb);
-  mir_b_seal_block(b, ok_bb);
-  mir_b_seal_block(b, err_bb);
-  mir_b_switch_to(b, ok_bb);
-  MirValue ok_res = MIR_NONE;
-  if (sa->cases[0].nfields == 1) {
-    const MirValue v = mir_b_alt_get(b, rv, sd->id, 0, 0, sa->cases[0].fields[0].ty);
-    mir_b_forget(b, rv);
-    ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), ret_ty);
-  } else {
-    mir_b_forget(b, rv);
-    ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), ret_ty);
-  }
-  mir_b_br(b, join, &ok_res, 1);
-  mir_b_switch_to(b, err_bb);
-  const MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-  mir_b_forget(b, rv);
-  const MirValue err_res = mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
-  mir_b_br(b, join, &err_res, 1);
   mir_b_seal_block(b, join);
   mir_b_switch_to(b, join);
   return out;

@@ -290,7 +290,7 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
 void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count) {
   MsStrBuild *out = cx->out;
   uint32_t n = cx->next++, exit = 0;
-  const bool leaves = mir_fault_exit(cx->func, cx->cur_block, cx->cur_index, &exit);
+  const bool leaves = mir_fault_exit(cx->module, cx->func, cx->cur_block, cx->cur_index, &exit);
   cx->cur_part++;
   ms_strbuild_printf(out, "  br i1 %s, label %%f%u, label %%", condition, n);
   emit_label(out, cx->cur_block, cx->cur_part);

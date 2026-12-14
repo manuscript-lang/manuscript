@@ -30,6 +30,7 @@ typedef struct HirLowerCtx {
   const MirFunc *stub;
   uint32_t poff;
   bool is_drop;
+  MirBlock unwind_bb;
 } HirLowerCtx;
 
 void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn);
@@ -72,6 +73,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
 bool hl_collection_ctor_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                                   MirTy recv_mty, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
+void hl_emit_unwind_body(HirLowerCtx *hl);
 void hl_emit_unwind_exit(HirLowerCtx *hl);
 void hl_emit_fault_site(HirLowerCtx *hl, MirValue checked);
 void hl_emit_unwind_check(HirLowerCtx *hl);
@@ -128,5 +130,9 @@ void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *mode
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
                         const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
+const MsTy *hl_subst_targs(Lower *cx, const LowerSubst *subst, const MsTy *targs, uint32_t n, MsTy *buf);
+bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
+void hl_mark_proj_move_slots(const HirFunc *hfn, uint8_t *needs_slot);
+const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t, const MsCall *call, uint32_t param_idx);
 
 #endif

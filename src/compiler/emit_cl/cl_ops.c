@@ -103,7 +103,7 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
 /* ---- checked, pointer, and stack operations ---- */
 
 void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, uint32_t nargs) {
-  cl_fn *f = cx->fb; uint32_t exit = 0; const bool leaves = mir_fault_exit(cx->func, cx->cur_block, cx->cur_index, &exit);
+  cl_fn *f = cx->fb; uint32_t exit = 0; const bool leaves = mir_fault_exit(cx->module, cx->func, cx->cur_block, cx->cur_index, &exit);
   const cl_block fault = cl_block_new(f), next = cl_block_new(f);
   cl_cold(f, fault); cl_br(f, condition, fault, next); cl_enter(f, fault);
   cl_call(f, clx_post_func(cx->mod, post), args, nargs, NULL);

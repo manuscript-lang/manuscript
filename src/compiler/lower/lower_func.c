@@ -637,6 +637,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
   }
   const LowerSubst hir_subst = {vars, instance.args, instance.nargs};
   if (cx->hir_lower && lower_hir_try_body(cx, index, &stub, &hir_subst)) return true;
+  if (cx->failed) return false;
   const MsFacts *facts = &cx->program->modules.ptr[target->module].facts;
   const uint32_t nvars = facts->local_counts != NULL ? facts->local_counts[target->node] : 0;
   LowerFn fn = lower_fn_begin(cx, target->module, &stub, MFK_NORMAL, nvars, true);

@@ -579,6 +579,7 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
     const LuList *preds = &x->blk[stack[--nstack]].preds;
     for (uint32_t k = 0; k < preds->n; k++) {
       const uint32_t p = (uint32_t)preds->v[k];
+      if (p == 0 && db != 0) { ms_arena_free(&ca); return false; }
       if (p != db && x->blk[p].drop_gen != x->gen && x->blk[p].cons_gen != x->gen) lu_enter(&run, stack, &nstack, p);
     }
   }

@@ -291,6 +291,7 @@ bool fn_owns_result(LowerFn *fn, MirValue value);
 bool fn_closer_for(LowerFn *fn, const MsCloser *closer, MsTy checked, bool in_slot);
 uint32_t lower_part_close(Lower *cx, MsTy ty);
 uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty);
+uint32_t lower_resource_parts_closer(Lower *cx, MsTy concrete, MirTy data_ty);
 uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty);
 bool fn_temp_closes(LowerFn *fn, MsTy checked);
 MirValue fn_own_temporary_in(LowerFn *fn, uint32_t scope, MsTy checked, MirValue value);

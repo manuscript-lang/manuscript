@@ -308,6 +308,16 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
 
 bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty) { return ty_needs_drop_depth(prog, ty, 0); }
 
+bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyKind k = ms_ty_kind(&prog->types, ty);
+  if (k == MS_TY_TYPE || k == MS_TY_ALTERNATIVE) {
+    const MsDef *def = ms_check_def_of(prog, ty);
+    if (def != NULL && def_has_cleanup_method(prog, def)) return true;
+  }
+  return ms_check_closeable((MsCheckProgram *)(uintptr_t)prog, ty);
+}
+
 uint32_t hir_term_succ_count(const HirTerm *t) {
   switch ((HirTermKind)t->kind) {
   case HT_GOTO: return t->target != HIR_NO_BLOCK ? 1u : 0u;
@@ -424,13 +434,18 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
     for (uint32_t j = 0; j < nplaces; j++) {
       const HirPlace c = fn->places.ptr[j];
       if (c.root == parent.root && c.proj_len > parent.proj_len && hir_place_is_strict_ancestor(fn, pid, j) &&
-          (st[j] == HSTATE_MOVED || st[j] == HSTATE_MAYBE) &&
-          fn->projs.ptr[c.proj_at + parent.proj_len].kind == HP_CASE) {
+          st[j] == HSTATE_MOVED && fn->projs.ptr[c.proj_at + parent.proj_len].kind == HP_CASE) {
         cidx = fn->projs.ptr[c.proj_at + parent.proj_len].idx;
         break;
       }
     }
-    if (cidx >= def->cases.len) return;
+    if (cidx >= def->cases.len) {
+      const HirLocal fid = (pid < nplaces && st[pid] == HSTATE_MAYBE && flags != NULL) ? hir_ensure_drop_flag(fn, flags, pid, stats) : HIR_NO_LOCAL;
+      hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = pid, .local = fid});
+      if (fid != HIR_NO_LOCAL) hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .ast = ast, .pos = pos, .local = fid, .flag_val = false});
+      if (stats != NULL) stats->drops_inserted++;
+      return;
+    }
     const MsTyCase *mc = &def->cases.ptr[cidx];
     for (uint32_t fi = (uint32_t)mc->fields.len; fi > 0; fi--) {
       const uint32_t idx = fi - 1;
@@ -540,6 +555,9 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
       if (stats != NULL) stats->drops_inserted++;
     }
   }
+  if (pid < nplaces && st[pid] == HSTATE_MAYBE && flags != NULL && flags[pid] != HIR_NO_LOCAL) {
+    hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .ast = ast, .pos = pos, .local = flags[pid], .flag_val = false});
+  }
 }
 
 HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces) {
@@ -562,6 +580,56 @@ HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFu
   return hir_ty_needs_drop(prog, fn->places.ptr[found].ty) ? found : HIR_NO_PLACE;
 }
 
+static bool hir_expr_is_held_place(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *e) {
+  while (e != NULL) {
+    if (e->kind == MS_E_MEMBER) { e = e->u.member.left; continue; }
+    if (e->kind == MS_E_INDEX) { e = e->u.bin.left; continue; }
+    if (e->kind == MS_E_NAME) return ms_facts_use(facts, e->id) != MS_USE_MOVE;
+    if (e->kind == MS_E_CALL) return hir_bind_is_place_call(prog, facts, e, ms_facts_type(facts, e->id));
+    return false;
+  }
+  return false;
+}
+
+bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty) {
+  if (expr == NULL || expr->kind != MS_E_CALL || pty == MS_TY_NONE) return false;
+  if (ms_facts_use(facts, expr->id) == MS_USE_MOVE) return false;
+  const MsCall *c = ms_facts_call(facts, expr->id);
+  if (c == NULL || c->callee_ty == MS_TY_NONE) return false;
+  bool is_ref = ms_ty_result_ref(&prog->types, c->callee_ty);
+  if (!is_ref && c->callee.kind == MS_REF_OPERATION && c->callee.decl.module < prog->modules.len) {
+    const MsModule *tree = prog->modules.ptr[c->callee.decl.module].tree;
+    for (uint32_t i = 0; tree != NULL && !is_ref && i < tree->ndecls; i++) {
+      const MsDecl *d = tree->decls[i];
+      if (d->kind == MS_D_INTERFACE && d->id == c->callee.decl.node && c->callee.index < d->u.iface.methods.len) {
+        const MsMethod *m = d->u.iface.methods.ptr[c->callee.index];
+        is_ref = m->func.result != NULL && m->func.result->is_ref;
+        break;
+      }
+    }
+  }
+  if (!is_ref) return false;
+  const MsTy res = ms_ty_result(&prog->types, c->callee_ty);
+  if (ms_ty_is(&prog->types, res, MS_BUILTIN_Nullable)) return false;
+  const MsTyKind pk = ms_ty_kind(&prog->types, pty);
+  if (pk == MS_TY_CONTRACT || pk == MS_TY_PRIMITIVE) return false;
+  const bool has_recv = expr->u.call.callee != NULL && expr->u.call.callee->kind == MS_E_MEMBER &&
+                        (c->callee.kind == MS_REF_METHOD || c->callee.kind == MS_REF_OPERATION);
+  if (has_recv && (c->arg_count == 0 || (c->args[0].flags & MS_PARAM_HOLD) != 0) &&
+      !hir_expr_is_held_place(prog, facts, expr->u.call.callee->u.member.left)) {
+    return false;
+  }
+  for (uint32_t i = has_recv ? 1u : 0u; i < c->arg_count; i++) {
+    if ((c->args[i].flags & MS_PARAM_HOLD) == 0) continue;
+    const MsExpr *ae = NULL;
+    for (uint32_t k = 0; k < expr->u.call.args.len; k++) {
+      if (expr->u.call.args.ptr[k].value->id == c->args[i].node.node) { ae = expr->u.call.args.ptr[k].value; break; }
+    }
+    if (!hir_expr_is_held_place(prog, facts, ae)) return false;
+  }
+  return true;
+}
+
 HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
   HirProgram *hir = ms_alloc_zeroed(sizeof *hir);
   hir->arena = ms_arena_new();
@@ -581,7 +649,8 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
           if (meth->func.external || meth->func.body.len == 0) continue;
           const MsTy mty = ms_facts_type(&mod->facts, meth->id);
           const MsTy ret = ms_ty_kind(&program->types, mty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, mty) : MS_TY_NONE;
-          (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, meth->mutating ? 2 : 1, false, meth->pos);
+          const uint8_t mk = meth->consuming ? 3 : (meth->mutating ? 2 : 1);
+          (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, mk, false, meth->pos);
         }
       } else if (decl->kind == MS_D_TEST && decl->u.test.body.len > 0) {
         (void)hir_build_top_func(hir, program, m, decl->id, 0, (MsParams){0}, MS_TY_NONE, decl->u.test.body, 0, true, decl->pos);
@@ -589,4 +658,51 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
     }
   }
   return hir;
+}
+
+HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty) {
+  const HirPlace base = fn->places.ptr[base_id];
+  HirProj stack_projs[16];
+  const uint32_t len = base.proj_len + 1;
+  HirProj *buf = len <= 16 ? stack_projs : ms_alloc(len * sizeof *buf);
+  for (uint32_t i = 0; i < base.proj_len; i++) buf[i] = fn->projs.ptr[base.proj_at + i];
+  buf[base.proj_len] = proj;
+  const HirPlaceId id = hir_place_intern(fn, base.root, buf, len, ty);
+  if (buf != stack_projs) ms_free(buf);
+  return id;
+}
+
+bool hir_call_arg_is_var(const MsCall *call, MsNode node) {
+  for (uint32_t i = 0; call != NULL && i < call->arg_count; i++)
+    if (call->args[i].source == MS_ARG_WRITTEN && call->args[i].node.node == node)
+      return (call->args[i].flags & (MS_PARAM_VAR | MS_PARAM_HOLD)) != 0;
+  return false;
+}
+
+uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node) {
+  if (call == NULL) return HIR_COPY;
+  for (uint32_t i = 0; i < call->arg_count; i++) {
+    const MsCallArg *a = &call->args[i];
+    if (a->source == MS_ARG_WRITTEN && a->node.node == node)
+      return (call->constructor || (a->flags & MS_PARAM_MOVE) != 0 || ms_facts_use(facts, node) == MS_USE_MOVE)
+                 ? HIR_MOVE : HIR_BORROW;
+  }
+  return call->constructor ? HIR_MOVE : HIR_BORROW;
+}
+
+void hir_rvalue_clear_unused(HirRvalue *rv) {
+  const HirOperand none = {.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0};
+  switch ((HirRvalueKind)rv->kind) {
+  case HRV_CONST_INT: case HRV_CONST_BOOL: case HRV_CONST_VOID: case HRV_CONST_TEXT:
+  case HRV_MAKE_LIST: case HRV_MAKE_MAP: case HRV_MAKE_TEXT: case HRV_MAKE_CLOSURE:
+    rv->a = none;
+    rv->b = none;
+    break;
+  case HRV_USE: case HRV_UNARY: case HRV_CONVERT: case HRV_ADDR_OF: case HRV_TAG:
+  case HRV_LEN: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_REF:
+    rv->b = none;
+    break;
+  case HRV_BINARY: case HRV_PROBE:
+    break;
+  }
 }
