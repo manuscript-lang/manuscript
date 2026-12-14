@@ -428,20 +428,13 @@ void msstd_curl_client_detach(void *net, void *c) {
     ms_net_network_forget_client(net, a);
   }
 }
-uint8_t msstd_curl_client_is_closed(void *c) {
-  return c == NULL || atomic_load(&client_cell(c)->client->closed) ? 1 : 0;
-}
-int64_t msstd_curl_client_max_redirects(void *c) {
-  if (c == NULL) return -1;
-  const MsCurlClient *cl = client_cell(c)->client;
-  return cl->limit_redirects ? cl->max_redirects : -1;
-}
-uint8_t msstd_curl_client_decompress(void *c) { return c != NULL && client_cell(c)->client->decompress ? 1 : 0; }
-
 /* `which`: 0 closed, 1 decompresses, 2 redirect limit (CLIENT_* in internal/http/http.ms). */
 int64_t msstd_curl_client_get(void *c, int64_t which) {
-  if (which == 0) return msstd_curl_client_is_closed(c);
-  return which == 1 ? msstd_curl_client_decompress(c) : msstd_curl_client_max_redirects(c);
+  if (which == 0) return c == NULL || atomic_load(&client_cell(c)->client->closed) ? 1 : 0;
+  if (c == NULL) return which == 1 ? 0 : -1;
+  const MsCurlClient *cl = client_cell(c)->client;
+  if (which == 1) return cl->decompress ? 1 : 0;
+  return cl->limit_redirects ? cl->max_redirects : -1;
 }
 
 static MsString static_text(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }

@@ -169,24 +169,17 @@ uint8_t ms_host_home_dir(MsString *out, MsErr *err) { return text_out(uv_os_home
 
 /* The temporary directory in `/` form as bytes (the host may give any), or empty when it has none to give. */
 void ms_host_tmp_dir(MsBytes *out) {
-  char buffer[TEXT_START];
-  size_t size = sizeof buffer;
-  *out = ms_bytes_from_span(no_name());
+  char stack_buf[TEXT_START];
+  size_t size = sizeof stack_buf;
+  char *buffer = stack_buf;
   int rc = uv_os_tmpdir(buffer, &size);
   if (rc == UV_ENOBUFS) {
-    char *grown = ms_alloc(size);
-    size_t grown_size = size;
-    rc = uv_os_tmpdir(grown, &grown_size);
-    if (rc == 0) {
-      ms_path_from_os(grown, grown_size);
-      *out = ms_bytes_from_span(ms_span_of((const uint8_t *)grown, grown_size));
-    }
-    ms_free(grown);
-    return;
+    buffer = ms_alloc(size);
+    rc = uv_os_tmpdir(buffer, &size);
   }
-  if (rc != 0) return;
-  ms_path_from_os(buffer, size);
-  *out = ms_bytes_from_span(ms_span_of((const uint8_t *)buffer, size));
+  if (rc == 0) ms_path_from_os(buffer, size);
+  *out = ms_bytes_from_span(rc == 0 ? ms_span_of((const uint8_t *)buffer, size) : no_name());
+  if (buffer != stack_buf) ms_free(buffer);
 }
 
 /* One field of the host's uname: 1 system name, 2 release, 3 version, 4 machine; trailing blanks dropped. */

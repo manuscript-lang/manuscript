@@ -660,22 +660,7 @@ bool ms_cache_mod_store(MsCache *cache, MsSpan key, MsSpan bytes) {
 }
 
 bool ms_cache_mod_verify_bytes(const MsCache *cache, MsSpan key, MsSpan fresh_bytes, MsStrBuild *why) {
-  if (cache->mode != MS_CACHE_VERIFY || ms_string_is_empty(&cache->mod_dir)) return true;
-  MsStrBuild path = ms_strbuild_new();
-  bucket_path(ms_string_span(&cache->mod_dir), key, ".msmod", &path);
-  MsBytes raw = {0};
-  const bool existed = ms_file_read(ms_strbuild_span(&path), &raw);
-  ms_strbuild_free(&path);
-  if (!existed) return true;
-  const MsSpan rspan = ms_bytes_span(&raw);
-  const bool same = ms_span_equal(rspan, fresh_bytes);
-  if (!same) {
-    ms_strbuild_append_text(why, "MS_CACHE=verify mismatch for key ");
-    ms_strbuild_append(why, key);
-    ms_strbuild_printf(why, ": cached %zu bytes != fresh %zu bytes", rspan.len, fresh_bytes.len);
-  }
-  ms_bytes_free(&raw);
-  return same;
+  return bucket_verify_bytes(cache, ms_string_span(&cache->mod_dir), key, ".msmod", fresh_bytes, why);
 }
 
 bool ms_cache_link_lookup(const MsCache *cache, MsSpan key, MsStrBuild *bytes_out) {
