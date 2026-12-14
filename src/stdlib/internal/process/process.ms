@@ -11,14 +11,13 @@ import (
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	ms_alloc_counts, ms_arg_count, ms_arg_text, ms_core_operations, ms_host_chdir,
-	ms_host_cpu_count, ms_host_env_is_set, ms_host_executable, ms_host_pid,
-	ms_host_ppid, ms_host_priority, ms_host_resident_memory, ms_host_set_env,
-	ms_host_set_priority, ms_host_set_title, ms_host_unset_env, ms_os_env_bytes,
-	ms_os_identity, ms_os_set_groups, ms_os_set_identity, ms_os_user_groups,
-	ms_process_heap_stats, ms_process_signal_free, ms_process_subprocess_free,
-	ms_system_constant, ms_system_cpu_rows, msstd_process_command_run_raw,
-	msstd_process_command_spawn_raw, msstd_process_environment_map,
-	msstd_process_replace_raw, msstd_sys_platform_bits,
+	ms_host_cpu_count, ms_host_executable, ms_host_pid, ms_host_ppid, ms_host_priority,
+	ms_host_resident_memory, ms_host_set_env, ms_host_set_priority, ms_host_set_title,
+	ms_host_unset_env, ms_os_env_bytes, ms_os_identity, ms_os_set_groups,
+	ms_os_set_identity, ms_os_user_groups, ms_process_heap_stats,
+	ms_process_signal_free, ms_process_subprocess_free, ms_system_constant,
+	ms_system_cpu_rows, msstd_process_command_run_raw, msstd_process_command_spawn_raw,
+	msstd_process_environment_map, msstd_process_replace_raw, msstd_sys_platform_bits,
 	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
 	bytes_to_text from "@std/internal/c/memory.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
@@ -55,7 +54,7 @@ fn valid_env_name(name &String) Bool {
 
 export fn msstd_process_environment_is_set(name &String) Bool {
 	if name.contains_any("=\u{0}") { return false }
-	return ms_host_env_is_set(name)
+	return ms_os_env_bytes(name).is_ok()
 }
 
 export fn msstd_process_set_env(name, value &String) Void! {

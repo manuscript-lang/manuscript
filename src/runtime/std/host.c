@@ -112,15 +112,6 @@ uint8_t ms_host_chdir(const MsString *path, MsErr *err) {
   return ms_std_uv(rc, "chdir", ms_string_span(path), err);
 }
 
-uint8_t ms_host_env_is_set(const MsString *name) {
-  MsStackCStr key;
-  char probe[TEXT_START];
-  size_t size = sizeof probe;
-  const int rc = uv_os_getenv(ms_stack_cstr_init(&key, ms_string_span(name)), probe, &size);
-  ms_stack_cstr_free(&key);
-  return rc == 0 || rc == UV_ENOBUFS;
-}
-
 uint8_t ms_host_set_env(const MsString *name, const MsString *value, MsErr *err) {
   MsStackCStr key, text;
   const int rc =

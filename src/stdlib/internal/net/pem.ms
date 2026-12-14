@@ -8,85 +8,51 @@ import (
 	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
 	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
-	ascii_alnum, ascii_space from "@std/internal/text/ascii.ms",
-	ByteCursor from "@std/internal/text/cursor.ms",
+	ascii_alnum from "@std/internal/text/ascii.ms",
 )
 
 // PEM certificate blocks and distinguished-name text for `net/tls.ms`.
 
-type PemRange {
-	start, stop UInt
-}
+fn decode_cert_block(body &String, count UInt, max UInt?) Bytes! {
+	if body.is_empty() { return error(invalid_data()) }
 
-fn ascii_trim_range(s &Bytes, from, to UInt) PemRange {
-	var start = from
-	while start < to and ascii_space(s.get(start).to_int()) { start += 1 }
+	der := base64_decode(body, url_safe: false, max_bytes: null)
+		.map_error(e => invalid_data())?
+	if der.is_empty() { return error(invalid_data()) }
+	if max != null and count >= max { return error(limit_exceeded()) }
 
-	var stop = to
-	while stop > start and ascii_space(s.get(stop - 1).to_int()) { stop -= 1 }
-	return PemRange(start: start, stop: stop)
-}
-
-// The next line, trimmed; the cursor moves past its newline.
-fn pem_next_line(var cur &ByteCursor) PemRange {
-	start := cur.skip_until_byte(b'\n')
-	line := ascii_trim_range(cur.raw, start, cur.at)
-	if not cur.done() { cur.at += 1 }
-	return line
-}
-
-// The base64 text up to the END marker, with whitespace removed; empty when the block
-// is unterminated, holds a header line, or has no text.
-fn pem_read_body(var cur &ByteCursor, end_marker &Bytes) String {
-	var body = BytesBuilder()
-
-	while not cur.done() {
-		r := pem_next_line(cur)
-		line := cur.raw.view(r.start, r.stop)
-		if line == end_marker { return body.drain().decode_utf8() or "" }
-		if line.index_of_byte(b':') != null { return "" }
-
-		for i in 0..line.length() {
-			b := line.get(i)
-			if not ascii_space(b.to_int()) { body.append(b) }
-		}
-	}
-
-	return ""
-}
-
-fn decode_certificate(encoded &String) Bytes! {
-	if encoded.is_empty() { return error(invalid_data()) }
-
-	decoded := base64_decode(encoded, url_safe: false, max_bytes: null)
-
-	if der := decoded {
-		if der.is_empty() { return error(invalid_data()) }
-		return ok(der)
-	}
-
-	return error(invalid_data())
+	return ok(der)
 }
 
 export fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
-	raw := pem.view_bytes()
-	var cursor = ByteCursor(raw: raw)
-	begin_marker := "-----BEGIN CERTIFICATE-----".view_bytes()
-	end_marker := "-----END CERTIFICATE-----".view_bytes()
+	var in_block = false
+	var body = ""
 
-	while true {
-		cursor.skip_ascii_space()
-		if cursor.done() { break }
+	for raw_line in pem.lines() {
+		line := raw_line.trim()
 
-		r := pem_next_line(cursor)
-		if raw.view(r.start, r.stop) != begin_marker { return error(invalid_data()) }
+		if not in_block {
+			if line.is_empty() { continue }
+			if line != "-----BEGIN CERTIFICATE-----" { return error(invalid_data()) }
 
-		der := decode_certificate(pem_read_body(cursor, end_marker))?
-		if max != null and ders.length() >= max { return error(limit_exceeded()) }
+			in_block = true
+			body = ""
+			continue
+		}
 
-		ders.append(der)
+		if line == "-----END CERTIFICATE-----" {
+			ders.append(decode_cert_block(body, ders.length(), max)?)
+			in_block = false
+			continue
+		}
+
+		if line.contains(":") { return error(invalid_data()) }
+
+		body += line.replace(" ", "").replace("\t", "")
 	}
+
+	if in_block { return error(invalid_data()) }
 
 	return ok(ders)
 }
