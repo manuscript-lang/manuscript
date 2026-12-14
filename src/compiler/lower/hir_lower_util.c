@@ -208,6 +208,7 @@ bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   (void)lower_user_fail(hl->cx, "%.*s:%u:%u: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, "
                                 "which is a view and not a part of its owner; change the owner itself, or build a value of your own to change",
                         (int)file.len, (const char *)file.ptr, t->pos.line, t->pos.column);
+  hl->cx->failed = true;
   return false;
 }
 

@@ -100,11 +100,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
       if (mir_b_ty(hl->b, val) != to &&
           !(mir_b_ty(hl->b, val) == MIR_PTR && mir_ty_data(hl->cx->module, to)->elem != MIR_PTR)) {
-        MirValue inner = val;
-        if (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, inner))) {
-          inner = mir_b_clone(hl->b, inner, mir_b_ty(hl->b, inner));
-        }
-        val = mir_b_opt_some(hl->b, inner, to);
+        val = want_owned ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
@@ -787,7 +783,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     break;
   }
   if (out == MIR_NONE) return MIR_NONE;
-  return mir_b_ty(hl->b, out) != dst_ty ? hl_apply_conv(hl, ast, out, true) : out;
+  const bool conv_owned = !(rv->kind == HRV_USE && rv->flag);
+  return mir_b_ty(hl->b, out) != dst_ty ? hl_apply_conv(hl, ast, out, conv_owned) : out;
 }
 
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {

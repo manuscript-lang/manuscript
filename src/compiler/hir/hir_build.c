@@ -960,7 +960,8 @@ static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint3
   const MsTyParam *tp = (fpc == params.len || (method_kind != 0 && fpc == params.len + 1)) ? ms_ty_params(&prog->types, fty) : NULL;
   const uint32_t toff = tp != NULL && fpc == params.len + 1 ? 1u : 0u;
   if (method_kind != 0) {
-    const MsTy self_ty = toff == 1 ? tp[0].ty : MS_TY_NONE;
+    const MsMethodEntry *me = ms_check_method_at(prog, module, node);
+    const MsTy self_ty = me != NULL ? me->receiver : (toff == 1 ? tp[0].ty : MS_TY_NONE);
     const bool self_move = method_kind == 3 || (toff == 1 && (tp[0].flags & MS_PARAM_MOVE) != 0);
     (void)hb_add_local(&b, 0, self_ty, pos, node, 0,
                        (uint16_t)(HIR_LF_PARAM | HIR_LF_SELF | (method_kind == 2 ? HIR_LF_VAR : 0) | (self_move ? HIR_LF_MOVE : 0)));

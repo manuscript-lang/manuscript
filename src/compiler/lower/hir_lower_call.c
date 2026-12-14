@@ -942,6 +942,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       const uint32_t k = ms_span_is_text(rmn, "err") ? 1u : 0u;
       res = mir_b_alt_take(hl->b, args[0], res_alt, k, 0, cf->ret);
       mir_b_alt_release(hl->b, args[0], res_alt, k, 1u);
+      is_view = false;
     } else if (!is_view && !promoted_hold && ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret)) {
       res = mir_b_clone(hl->b, res, cf->ret);
     }

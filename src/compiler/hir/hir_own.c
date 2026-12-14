@@ -242,9 +242,11 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
     const MsMethodEntry *me = (call != NULL && call->callee.kind == MS_REF_METHOD)
                                   ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node)
                                   : NULL;
+    const bool dst_by_ref =
+        t->dst < nplaces && (fn->locals.ptr[fn->places.ptr[t->dst].root].flags & HIR_LF_BY_REF) != 0;
     const bool is_ref_res = me != NULL && ms_ty_result_ref(&prog->types, me->ty);
     for (uint32_t i = 0; i < t->nargs; i++) {
-      if (stamp) {
+      if (stamp && !dst_by_ref) {
         if (i == 0 && is_ref_res && t->args[0].mode == HIR_BORROW && t->args[0].place < nplaces &&
             ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result)) {
           t->args[0].mode = HIR_COPY;
@@ -426,16 +428,25 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, HirOperand
     }
     check_borrow_conflict(fn, sites, cur_borrows, bi, si, live_out_bi, nplaces, op.place, false, pos, op.ast, stats, diags);
   }
-  bool whole_case_move = false;
-  if (p.proj_len == 2 && fn->projs.ptr[p.proj_at].kind == HP_CASE &&
-      fn->projs.ptr[p.proj_at + 1].kind == HP_FIELD) {
-    const MsTy rty = fn->locals.ptr[p.root].ty;
-    if (ms_ty_is(&prog->types, rty, MS_BUILTIN_Nullable) || ms_ty_is(&prog->types, rty, MS_BUILTIN_Result)) {
-      whole_case_move = true;
+  /* A chain of single-field case unwraps (e.g. Result[T?].ok.some) consumes the entire root value. */
+  bool whole_case_move = p.proj_len >= 2 && (p.proj_len % 2u) == 0;
+  MsTy cur_ty = fn->locals.ptr[p.root].ty;
+  for (uint32_t k = 0; whole_case_move && k < p.proj_len; k += 2) {
+    const HirProj cp = fn->projs.ptr[p.proj_at + k];
+    const HirProj fp = fn->projs.ptr[p.proj_at + k + 1];
+    if (cp.kind != HP_CASE || fp.kind != HP_FIELD) {
+      whole_case_move = false;
+    } else if (ms_ty_is(&prog->types, cur_ty, MS_BUILTIN_Nullable)) {
+      cur_ty = ms_ty_unwrap_nullable(&prog->types, cur_ty);
+    } else if (ms_ty_is(&prog->types, cur_ty, MS_BUILTIN_Result)) {
+      cur_ty = cp.idx == 0 ? ms_ty_unwrap_result(&prog->types, cur_ty) : MS_TY_NONE;
     } else {
-      const MsDef *def = ms_check_def_of(prog, rty);
-      const uint32_t ci = fn->projs.ptr[p.proj_at].idx;
-      if (def != NULL && ci < def->cases.len && def->cases.ptr[ci].fields.len == 1) whole_case_move = true;
+      const MsDef *def = ms_check_def_of(prog, cur_ty);
+      if (def != NULL && cp.idx < def->cases.len && def->cases.ptr[cp.idx].fields.len == 1) {
+        cur_ty = def->cases.ptr[cp.idx].fields.ptr[0].ty;
+      } else {
+        whole_case_move = false;
+      }
     }
   }
   st[op.place] = HSTATE_MOVED;
@@ -566,11 +577,15 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
             if (st[s.dst] == HSTATE_LIVE) {
               if (can_park) {
                 const HirPlace dp = fn->places.ptr[s.dst];
-                const HirLocal old_loc = (HirLocal)fn->locals.len;
-                hir_local_list_push(&fn->locals, (HirLocalInfo){.ty = dp.ty, .pos = s.pos, .ast = s.ast, .check_local = UINT32_MAX, .flags = HIR_LF_TEMP});
-                replaced_old = hir_place_intern(fn, old_loc, NULL, 0, dp.ty);
-                hir_stmt_list_push(&out, (HirStmt){.kind = HS_ASSIGN, .ast = s.ast, .pos = s.pos, .dst = replaced_old,
-                                                   .rvalue = (HirRvalue){.kind = HRV_USE, .ty = dp.ty, .a = (HirOperand){.place = s.dst, .mode = HIR_MOVE, .ast = s.ast}}});
+                if (dp.proj_len > 0) {
+                  park_place(fn, s.dst, parked, &out, s.pos, s.ast);
+                } else {
+                  const HirLocal old_loc = (HirLocal)fn->locals.len;
+                  hir_local_list_push(&fn->locals, (HirLocalInfo){.ty = dp.ty, .pos = s.pos, .ast = s.ast, .check_local = UINT32_MAX, .flags = HIR_LF_TEMP});
+                  replaced_old = hir_place_intern(fn, old_loc, NULL, 0, dp.ty);
+                  hir_stmt_list_push(&out, (HirStmt){.kind = HS_ASSIGN, .ast = s.ast, .pos = s.pos, .dst = replaced_old,
+                                                     .rvalue = (HirRvalue){.kind = HRV_USE, .ty = dp.ty, .a = (HirOperand){.place = s.dst, .mode = HIR_MOVE, .ast = s.ast}}});
+                }
               } else {
                 hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = s.dst, .local = HIR_NO_LOCAL});
               }
