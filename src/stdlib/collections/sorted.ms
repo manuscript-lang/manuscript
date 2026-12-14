@@ -53,6 +53,41 @@ fn SortedMap[K, V].is_empty() Bool {
 	return self.size == 0
 }
 
+// Reports whether two sorted maps hold equal key-value entries in order.
+fn SortedMap[K Comparable, V Equal].equals(other &SortedMap[K, V]) Bool {
+	if self.size != other.size { return false }
+
+	var ac UInt = 0
+	var ai UInt = 0
+	var bc UInt = 0
+	var bi UInt = 0
+
+	for _i in 0..self.size {
+		if (
+			self.key_chunks[ac][ai].compare(other.key_chunks[bc][bi]) != 0
+			or self.value_chunks[ac][ai] != other.value_chunks[bc][bi]
+		) {
+			return false
+		}
+
+		ai += 1
+
+		if ai == self.key_chunks[ac].length() {
+			ac += 1
+			ai = 0
+		}
+
+		bi += 1
+
+		if bi == other.key_chunks[bc].length() {
+			bc += 1
+			bi = 0
+		}
+	}
+
+	return true
+}
+
 // Reports whether an equal key is present.
 fn SortedMap[K, V].contains(key &K) Bool {
 	return self.get(key) != null
@@ -359,6 +394,11 @@ fn SortedSet[T].length() UInt {
 // Reports whether the set has no members.
 fn SortedSet[T].is_empty() Bool {
 	return self.members.is_empty()
+}
+
+// Reports whether two sorted sets hold equal members.
+fn SortedSet[T].equals(other &SortedSet[T]) Bool {
+	return self.members == other.members
 }
 
 // Reports whether an equal member is present.

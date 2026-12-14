@@ -29,7 +29,7 @@ export extern fn msstd_sh_add(base ConstPtr[Void], off Int) Ptr[Void]
 export extern fn msstd_sh_set_err(dst Ptr[Void], s String) Void
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-export extern fn msstd_sh_set_bytes(dst Ptr[Void], b Bytes) Void
+export extern fn msstd_sh_set_bytes(dst Ptr[Void], move b Bytes) Void
 
 export extern fn msstd_json_read_register(
 	tree_cb,

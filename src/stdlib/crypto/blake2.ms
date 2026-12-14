@@ -91,18 +91,19 @@ fn digest(h &List[Int], length, width UInt) Bytes {
 	return out.build()
 }
 
-// The starting state: the chaining value followed by the initial vector.
-fn start_state(h, iv &List[Int]) List[Int] {
-	var v = h.clone()
-	v.extend(iv)
-	return v
+// Loads the working state `v` from chaining value `h` and initial vector `iv`.
+fn load_state(var v &List[Int], h, iv &List[Int]) Void {
+	for index in 0..STATE_WORDS {
+		v[index] = h[index]
+		v[index + STATE_WORDS] = iv[index]
+	}
 }
 
 // One BLAKE2b compression of message words `m` with `counted` bytes so far.
-fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
-	var v = start_state(h, iv)
-	v.set(12, v[12] ^ (counted.to_int() or 0))
-	if last { v.set(14, v[14] ^ (-1)) }
+fn compress64(var h, v &List[Int], counted UInt, m &List[Int], last Bool) Void {
+	load_state(v, h, IV64)
+	v[12] = v[12] ^ (counted.to_int() or 0)
+	if last { v[14] = v[14] ^ (-1) }
 
 	for round in 0..BLAKE2B_ROUNDS {
 		s := SIGMA[round % SCHEDULE_ROWS]
@@ -115,12 +116,13 @@ fn compress64(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void 
 }
 
 // One BLAKE2s compression.
-fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void {
-	var v = start_state(h, iv)
+fn compress32(var h, v &List[Int], counted UInt, m &List[Int], last Bool) Void {
+	load_state(v, h, IV32)
+
 	signed_count := counted.to_int() or 0
-	v.set(12, v[12] ^ (signed_count & U32_MASK))
-	v.set(13, v[13] ^ (signed_count >>> 32))
-	if last { v.set(14, v[14] ^ U32_MASK) }
+	v[12] = v[12] ^ (signed_count & U32_MASK)
+	v[13] = v[13] ^ (signed_count >>> 32)
+	if last { v[14] = v[14] ^ U32_MASK }
 
 	for round in 0..BLAKE2S_ROUNDS {
 		s := SIGMA[round]
@@ -132,36 +134,79 @@ fn compress32(var h &List[Int], iv, m &List[Int], counted UInt, last Bool) Void 
 	fold(h, v)
 }
 
+// Reads one little-endian `width`-byte word from `src[start..]` with zero padding past
+// `src.length()`.
+fn load_le_word(src &Bytes, start, width UInt) Int {
+	len := src.length()
+	var word = 0
+	var shift = 0
+
+	for i in 0..width {
+		at := start + i
+		if at < len {
+			word = word | (src[at].to_int() << shift)
+		}
+		shift += 8
+	}
+
+	return word
+}
+
+// Fills `m` with `MESSAGE_WORDS` little-endian words of width `width` from
+// `src[base..]`.
+fn fill_words(var m &List[Int], src &Bytes, base, width UInt) Void {
+	for index in 0..MESSAGE_WORDS {
+		m[index] = load_le_word(src, base + index * width, width)
+	}
+}
+
+IV64 List[Int] := [
+	7640891576956012808, -4942790177534073029, 4354685564936845355,
+	-6534734903238641935, 5840696475078001361, -7276294671716946913,
+	2270897969802886507, 6620516959819538809
+]
+IV32 List[Int] := [
+	1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635,
+	1541459225
+]
+
 /*
 Returns the BLAKE2b digest (RFC 7693) of `data`, `length` bytes long (default 64), keyed when `key` is not empty.
 `length` must be 1 through 64 and `key` at most 64 bytes, or the call faults.
 `blake2b("abc".to_bytes())` begins with the bytes ba80a53f981c4d0d.
 */
-export fn blake2b(data &Bytes, key &Bytes = Bytes([]), length UInt = 64) Bytes {
+export fn blake2b(data &Bytes, key &Bytes = Bytes(), length UInt = 64) Bytes {
 	check(length, key, 64)
 
-	iv := [
-		7640891576956012808, -4942790177534073029, 4354685564936845355,
-		-6534734903238641935, 5840696475078001361, -7276294671716946913,
-		2270897969802886507, 6620516959819538809
-	]
-	var h = iv.clone()
-	h.set(0, h[0] ^ parameter_word(key.length(), length))
+	var h = IV64.clone()
+	h[0] = h[0] ^ parameter_word(key.length(), length)
 
-	message := padded(key, data, 128)
-	blocks := message.length() / 128
-	var total = data.length()
-	if not key.is_empty() { total += 128 }
+	var v = [0].repeated(16)
+	var m = [0].repeated(16)
+	var offset UInt = 0
+
+	if not key.is_empty() {
+		fill_words(m, key, 0, 8)
+
+		last := data.is_empty()
+		compress64(h, v, 128, m, last)
+		if last { return digest(h, length, 8) }
+
+		offset = 128
+	}
+
+	if data.is_empty() {
+		compress64(h, v, 0, m, true)
+		return digest(h, length, 8)
+	}
+
+	blocks := (data.length() + 127) / 128
 
 	for block in 0..blocks {
 		last := block == blocks - 1
-		var counted = (block + 1) * 128
-		if last { counted = total }
-
-		m := (0..MESSAGE_WORDS).map(
-			index => message.int64_le(block * 128 + index * 8).get_or(0)
-		)
-		compress64(h, iv, m, counted, last)
+		counted := if last { offset + data.length() } else { offset + (block + 1) * 128 }
+		fill_words(m, data, block * 128, 8)
+		compress64(h, v, counted, m, last)
 	}
 
 	return digest(h, length, 8)
@@ -182,32 +227,38 @@ Returns the BLAKE2s digest (RFC 7693) of `data`, `length` bytes long (default 32
 `length` must be 1 through 32 and `key` at most 32 bytes, or the call faults.
 `blake2s("abc".to_bytes())` begins with the bytes 508c5e8c327c14e2.
 */
-export fn blake2s(data &Bytes, key &Bytes = Bytes([]), length UInt = 32) Bytes {
+export fn blake2s(data &Bytes, key &Bytes = Bytes(), length UInt = 32) Bytes {
 	check(length, key, 32)
 
-	iv := [
-		1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924,
-		528734635, 1541459225
-	]
-	var h = iv.clone()
-	h.set(0, h[0] ^ parameter_word(key.length(), length))
+	var h = IV32.clone()
+	h[0] = h[0] ^ parameter_word(key.length(), length)
 
-	message := padded(key, data, 64)
-	blocks := message.length() / 64
-	var total = data.length()
-	if not key.is_empty() { total += 64 }
+	var v = [0].repeated(16)
+	var m = [0].repeated(16)
+	var offset UInt = 0
+
+	if not key.is_empty() {
+		fill_words(m, key, 0, 4)
+
+		last := data.is_empty()
+		compress32(h, v, 64, m, last)
+		if last { return digest(h, length, 4) }
+
+		offset = 64
+	}
+
+	if data.is_empty() {
+		compress32(h, v, 0, m, true)
+		return digest(h, length, 4)
+	}
+
+	blocks := (data.length() + 63) / 64
 
 	for block in 0..blocks {
 		last := block == blocks - 1
-		var counted = (block + 1) * 64
-		if last { counted = total }
-
-		m := (0..MESSAGE_WORDS).map(
-			index => message.uint32_le(block * 64 + index * 4).get_or(
-				0
-			).to_int()
-		)
-		compress32(h, iv, m, counted, last)
+		counted := if last { offset + data.length() } else { offset + (block + 1) * 64 }
+		fill_words(m, data, block * 64, 4)
+		compress32(h, v, counted, m, last)
 	}
 
 	return digest(h, length, 4)
@@ -227,28 +278,6 @@ SIGMA List[List[UInt]] := [
 	[6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
 	[10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0]
 ]
-
-// The padded input: the key block (if any) followed by the data, zero filled to a whole
-// number of blocks (at least one).
-fn padded(key, data &Bytes, block UInt) Bytes {
-	var out = BytesBuilder()
-
-	if not key.is_empty() {
-		out.append_bytes(key)
-		for fill in key.length()..block {
-			out.append(0)
-		}
-	}
-
-	out.append_bytes(data)
-
-	written := out.length()
-	fill_to := (((written + block - 1) / block) * block).max(block)
-	for fill in written..fill_to {
-		out.append(0)
-	}
-	return out.build()
-}
 
 fn check(length UInt, key &Bytes, max UInt) Void {
 	if length < 1 or length > max {

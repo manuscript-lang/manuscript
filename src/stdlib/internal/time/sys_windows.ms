@@ -27,10 +27,10 @@ fn utf16_scalar(units &List[UInt16], at, limit UInt) Int {
 	return 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
 }
 
-// Decodes up to `max_units` UTF-16LE code units (stopping early at NUL) to UTF-8 Bytes.
-fn utf16_list_to_utf8(units &List[UInt16], offset, max_units UInt) Bytes {
+// Decodes up to `max_units` UTF-16LE code units (stopping early at NUL) to a String.
+fn utf16_list_to_string(units &List[UInt16], offset, max_units UInt) String {
 	limit := if offset + max_units < units.length() { offset + max_units } else { units.length() }
-	var scalars = List[Int]()
+	var scalars = List[Int](reserve: limit - offset)
 	var i = offset
 
 	while i < limit and units[i].to_int() != 0 {
@@ -40,7 +40,7 @@ fn utf16_list_to_utf8(units &List[UInt16], offset, max_units UInt) Bytes {
 		if scalar >= 0x10000 { i += 2 } else { i += 1 }
 	}
 
-	return from_scalars(scalars).get_or("").to_bytes()
+	return from_scalars(scalars).get_or("")
 }
 
 // Current UTC wall clock time via GetSystemTimePreciseAsFileTime.
@@ -70,7 +70,7 @@ export fn sys_env_tz() Bytes? {
 
 	if count == 0 {
 		ms_free(raw)
-		if code == 0 { return Bytes([]) }
+		if code == 0 { return Bytes() }
 
 		return null
 	}
@@ -90,7 +90,7 @@ export fn sys_env_tz() Bytes? {
 
 	units := u16.as_const().copy(count)
 	ms_free(raw)
-	return utf16_list_to_utf8(units, 0, count)
+	return utf16_list_to_string(units, 0, count).to_bytes()
 }
 
 // Raw symlink target of `/etc/localtime` (absent on Windows).
@@ -114,12 +114,10 @@ export fn sys_windows_zone() String {
 	u16 Ptr[UInt16] := raw
 	units := u16.as_const().copy(214)
 	ms_free(raw)
-
-	bytes := utf16_list_to_utf8(units, 86, 128)
-	return bytes.decode_utf8() or ""
+	return utf16_list_to_string(units, 86, 128)
 }
 
 // Contents of `/etc/localtime` (absent on Windows).
 export fn sys_localtime_file() Bytes {
-	return Bytes([])
+	return Bytes()
 }

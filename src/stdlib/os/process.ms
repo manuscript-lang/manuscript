@@ -8,7 +8,7 @@ import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	PathLike from "@std/core.ms",
 	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
-	env_vars from "@std/os/env.ms",
+	env from "@std/os/env.ms",
 	access, stat from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	Os, os from "@std/os/system.ms",
@@ -564,23 +564,11 @@ export fn which(name &String) String? {
 // The entries of the path-list variable `key` (`:`-separated, `;` on Windows), looked
 // up case-insensitively on Windows; empty when it is unset.
 fn env_list(key &String, windows Bool) List[String] {
-	env := env_vars()
-	if env.is_error() { return [] }
+	val := env(key)
+	if val == null { return [] }
 
 	sep := if windows { ";" } else { ":" }
-
-	if not windows {
-		val := env.get().get(key)
-		if val == null { return [] }
-
-		return val.split(sep).clone()
-	}
-
-	var found = List[String]()
-	for entry in env.get() {
-		if entry.key.upper() == key { found = entry.value.split(sep).clone() }
-	}
-	return found
+	return val.split(sep).clone()
 }
 
 // The extensions tried after the bare name: none off Windows, else `PATHEXT` or its

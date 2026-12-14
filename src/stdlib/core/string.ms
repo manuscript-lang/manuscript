@@ -473,7 +473,7 @@ fn String.find_char(predicate fn(&String) Bool) UInt? {
 fn String.replace_each(pairs &Map[String, String]) String {
 	if pairs.is_empty() { return self.clone() }
 
-	keys := pairs.keys().map(key => key.to_bytes())
+	keys := pairs.keys()
 	news := pairs.values()
 	bytes := self.view_bytes()
 	n := bytes.length()
@@ -515,13 +515,13 @@ fn String.replace_each(pairs &Map[String, String]) String {
 }
 
 // The next offset at or after `i` where some key's first byte occurs, or the length.
-fn nearest_key(bytes &Bytes, keys &List[Bytes], var nexts &List[UInt], i UInt) UInt {
+fn nearest_key(bytes &Bytes, keys &List[&String], var nexts &List[UInt], i UInt) UInt {
 	n := bytes.length()
 	var at = n
 
 	for j in 0..keys.length() {
 		if nexts[j] < i or nexts[j] == NOT_LOCATED {
-			nexts[j] = bytes.index_of_byte(keys[j].get(0), i) or n
+			nexts[j] = bytes.index_of_byte(keys[j].view_bytes().get(0), i) or n
 		}
 		if nexts[j] < at { at = nexts[j] }
 	}
@@ -530,12 +530,13 @@ fn nearest_key(bytes &Bytes, keys &List[Bytes], var nexts &List[UInt], i UInt) U
 }
 
 // The earliest key in map order that matches at `i`, or null.
-fn matching_key(bytes &Bytes, keys &List[Bytes], nexts &List[UInt], i UInt) UInt? {
+fn matching_key(bytes &Bytes, keys &List[&String], nexts &List[UInt], i UInt) UInt? {
 	for j in 0..keys.length() {
 		if nexts[j] != i { continue }
 
-		end := i + keys[j].length()
-		if end <= bytes.length() and bytes.view(i, end) == keys[j] { return j }
+		key_bytes := keys[j].view_bytes()
+		end := i + key_bytes.length()
+		if end <= bytes.length() and bytes.view(i, end) == key_bytes { return j }
 	}
 
 	return null

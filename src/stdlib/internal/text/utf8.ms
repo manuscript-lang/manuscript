@@ -189,15 +189,19 @@ export fn has_prop(props, flag UInt) Bool {
 	return (props & flag) != 0
 }
 
-export fn unicode_props(scalar Int) UInt {
+fn unicode_props_in(ucd &Bytes, scalar Int) UInt {
 	if scalar < 0 or scalar > 0x10FFFF { return 0 }
 
-	ucd := msrt_ucd_props_bytes()
 	code := scalar.to_uint64() or 0
 	ti := ucd[code / 512].to_uint64()
 	mi := ucd_u16(ucd, UCD_MID_OFF + (ti * 32 + (code / 16) % 32) * 2)
 	li := ucd[UCD_LEAF_OFF + mi * 16 + code % 16].to_uint64()
 	return ucd_u16(ucd, UCD_PAL_OFF + li * 2)
+}
+
+export fn unicode_props(scalar Int) UInt {
+	if scalar < 0 or scalar > 0x10FFFF { return 0 }
+	return unicode_props_in(msrt_ucd_props_bytes(), scalar)
 }
 
 export fn unicode_is_alphanumeric(scalar Int) Bool {
@@ -251,15 +255,19 @@ fn var WidthScan.widen() Void {
 
 // Whether `rune` turns the emoji cluster after `prev` wide: a variation selector 16
 // after a base with emoji presentation, or a skin tone modifier after a modifier base.
-fn WidthScan.completes(rune, prev Int) Bool {
+fn WidthScan.completes(ucd &Bytes, rune, prev Int) Bool {
 	if not self.in_emoji { return false }
-	if rune == 0xFE0F { return has_prop(unicode_props(prev), PROP_EMOJI_BASE) }
+	if rune == 0xFE0F {
+		return has_prop(unicode_props_in(ucd, prev), PROP_EMOJI_BASE)
+	}
 
-	return is_skin_tone(rune) and has_prop(unicode_props(prev), PROP_MODIFIER_BASE)
+	return (
+		is_skin_tone(rune) and has_prop(unicode_props_in(ucd, prev), PROP_MODIFIER_BASE)
+	)
 }
 
 // Counts the columns of the next scalar.
-fn var WidthScan.add(rune Int) Void {
+fn var WidthScan.add(ucd &Bytes, rune Int) Void {
 	prev := self.previous
 	self.previous = rune
 
@@ -271,7 +279,7 @@ fn var WidthScan.add(rune Int) Void {
 		return
 	}
 
-	props := unicode_props(rune)
+	props := unicode_props_in(ucd, rune)
 	if (
 		joined and self.head == 2
 		and (is_skin_tone(rune) or has_prop(props, PROP_ZWJ_TARGET))
@@ -279,7 +287,7 @@ fn var WidthScan.add(rune Int) Void {
 		return
 	}
 
-	if self.completes(rune, prev) {
+	if self.completes(ucd, rune, prev) {
 		self.widen()
 		return
 	}
@@ -315,6 +323,7 @@ export fn unicode_display_width(text &String) UInt! {
 	var at = ascii_prefix(bytes)
 	if at == n { return ok(n) }
 
+	ucd := msrt_ucd_props_bytes()
 	var scan = width_scan_after(bytes, at)
 
 	while at < n {
@@ -324,7 +333,7 @@ export fn unicode_display_width(text &String) UInt! {
 			return error(invalid_data())
 		}
 
-		scan.add(next.rune)
+		scan.add(ucd, next.rune)
 	}
 
 	return ok(scan.total)

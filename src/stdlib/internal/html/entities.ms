@@ -122,17 +122,17 @@ fn find_entity(data &Bytes, at, stop UInt) UInt {
 
 // The code point of table row `row`: the first, or the second when `second` is set (0
 // when absent).
-fn entity_code(row UInt, second Bool) Int {
-	blob := msrt_html_entities_bytes()
+fn entity_code(blob &Bytes, row UInt, second Bool) Int {
 	var off = ENTITY_META_OFF + row * 12
 	if second { off += 4 }
 	return blob.uint32_le(off).get_or(0).to_int()
 }
 
 fn append_entity(var out &BytesBuilder, row UInt) Void {
-	append_scalar(out, entity_code(row, false))
+	blob := msrt_html_entities_bytes()
+	append_scalar(out, entity_code(blob, row, false))
 
-	second := entity_code(row, true)
+	second := entity_code(blob, row, true)
 	if second != 0 { append_scalar(out, second) }
 }
 
@@ -211,7 +211,7 @@ fn legacy_prefix(data &Bytes, at, stop UInt, var out &BytesBuilder) UInt {
 		row := find_entity(data, at, at + j)
 
 		if row != NO_ROW {
-			append_scalar(out, entity_code(row, false))
+			append_scalar(out, entity_code(msrt_html_entities_bytes(), row, false))
 			return j + 1
 		}
 

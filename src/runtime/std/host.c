@@ -198,13 +198,10 @@ uint8_t ms_host_resident_memory(uint64_t *out, MsErr *err) {
   return ms_std_uv(rc, "resident memory", no_name(), err);
 }
 
-/* The number of logical processors libuv lists, or 1 when it cannot list them. */
+/* The number of logical processors available, or 1 when it cannot be determined. */
 uint64_t ms_host_cpu_count(void) {
-  uv_cpu_info_t *infos = NULL;
-  int count = 0;
-  if (uv_cpu_info(&infos, &count) < 0) return 1;
-  uv_free_cpu_info(infos, count);
-  return count > 0 ? (uint64_t)count : 1;
+  const unsigned n = uv_available_parallelism();
+  return n > 0 ? (uint64_t)n : 1;
 }
 
 /* ---- clock and streams ---- */

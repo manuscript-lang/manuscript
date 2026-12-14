@@ -144,12 +144,20 @@ export fn ws_encode_control(opcode Int, payload &Bytes, masked Bool) Bytes? {
 }
 
 export fn ws_encode_message(opcode Int, payload &Bytes, masked, compress Bool) Bytes? {
-	body := if compress { zlib_ws_deflate(payload) } else { payload.clone() }
 	keyed := frame_key(masked)
 	if keyed.is_error() { return null }
 
 	var out = BytesBuilder()
-	append_frame(out, opcode, compress, body, keyed.get())
+
+	if compress {
+		body := zlib_ws_deflate(payload)
+		out.reserve(body.length() + 14)
+		append_frame(out, opcode, true, body, keyed.get())
+	} else {
+		out.reserve(payload.length() + 14)
+		append_frame(out, opcode, false, payload, keyed.get())
+	}
+
 	return out.build()
 }
 

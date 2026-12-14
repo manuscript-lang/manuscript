@@ -92,6 +92,10 @@ uint8_t msstd_net_lookup_sys(const MsString *name, int64_t fam, uint8_t has_max,
                             ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);
   ms_stack_cstr_free(&host);
   *out = (MsList){0};
+  if (code == 0 && found.len > 0) {
+    const size_t want = has_max != 0 && (size_t)max < found.len ? (size_t)max : found.len;
+    ms_list_reserve(out, sizeof(MsString), want);
+  }
   const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
   for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {
     const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];

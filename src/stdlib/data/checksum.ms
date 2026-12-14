@@ -99,8 +99,8 @@ These hashes spread keys over buckets; they detect nothing adversarial and authe
 */
 export fn fnv1a32(data &Bytes) UInt32 {
 	var hash = 2166136261
-	for byte in data.values() {
-		hash = wrapping_multiply(hash ^ byte.to_int(), 16777619) & 4294967295
+	for i in 0..data.length() {
+		hash = wrapping_multiply(hash ^ data[i].to_int(), 16777619) & 4294967295
 	}
 	return hash.to_uint32_wrapping()
 }
@@ -109,8 +109,8 @@ export fn fnv1a32(data &Bytes) UInt32 {
 // `fnv1_32("a".to_bytes())` returns 84696446 (0x050C5D7E).
 export fn fnv1_32(data &Bytes) UInt32 {
 	var hash = 2166136261
-	for byte in data.values() {
-		hash = (wrapping_multiply(hash, 16777619) & 4294967295) ^ byte.to_int()
+	for i in 0..data.length() {
+		hash = (wrapping_multiply(hash, 16777619) & 4294967295) ^ data[i].to_int()
 	}
 	return hash.to_uint32_wrapping()
 }
@@ -119,8 +119,8 @@ export fn fnv1_32(data &Bytes) UInt32 {
 // `fnv1a64("a".to_bytes())` returns 12638187200555641996 (0xAF63DC4C8601EC8C).
 export fn fnv1a64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
-	for byte in data.values() {
-		hash = wrapping_multiply(hash ^ byte.to_int(), 1099511628211)
+	for i in 0..data.length() {
+		hash = wrapping_multiply(hash ^ data[i].to_int(), 1099511628211)
 	}
 	return hash.to_uint64_wrapping()
 }
@@ -129,8 +129,8 @@ export fn fnv1a64(data &Bytes) UInt64 {
 // `fnv1_64("a".to_bytes())` returns 12638153115695167422 (0xAF63BD4C8601B7BE).
 export fn fnv1_64(data &Bytes) UInt64 {
 	var hash = -3750763034362895579
-	for byte in data.values() {
-		hash = wrapping_multiply(hash, 1099511628211) ^ byte.to_int()
+	for i in 0..data.length() {
+		hash = wrapping_multiply(hash, 1099511628211) ^ data[i].to_int()
 	}
 	return hash.to_uint64_wrapping()
 }
@@ -144,8 +144,8 @@ export enum Crc64Polynomial {
 }
 
 // The reflected polynomial as an Int bit pattern.
-fn Crc64Polynomial.reflected() Int {
-	return match self {
+fn crc64_poly(polynomial Crc64Polynomial) Int {
+	return match polynomial {
 		Ecma => -3932672073523589310
 		Iso => -2882303761517117440
 	}
@@ -219,8 +219,8 @@ fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
 // repay building tables.
 fn crc64_bitwise(crc, poly Int, data &Bytes) Int {
 	var state = crc
-	for byte in data.values() {
-		state = crc64_step(state ^ byte.to_int(), poly)
+	for i in 0..data.length() {
+		state = crc64_step(state ^ data[i].to_int(), poly)
 	}
 	return state
 }
@@ -239,7 +239,7 @@ export type Crc64 {
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
 fn var Crc64.update(data &Bytes) Void {
-	poly := self.polynomial.reflected()
+	poly := crc64_poly(self.polynomial)
 	length := data.length()
 	crc := self.state ^ (-1)
 	next := if length >= 256 {
@@ -280,8 +280,8 @@ fn MapHash.hash[T Writable](value &T) UInt64 {
 	data := value.view_bytes()
 	var state = self.seed ^ (-3750763034362895579)
 
-	for byte in data.values() {
-		state = wrapping_multiply(state ^ byte.to_int(), -7046029254386353131)
+	for i in 0..data.length() {
+		state = wrapping_multiply(state ^ data[i].to_int(), -7046029254386353131)
 		state = state ^ (state >>> 29)
 	}
 

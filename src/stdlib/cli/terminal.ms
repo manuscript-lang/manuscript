@@ -16,14 +16,13 @@ import (
 	ReadStream from "@std/io/io.ms",
 	from_scalars from "@std/string.ms",
 
-	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	NativeRawTerminalRaw, ms_host_tty_bits, ms_terminal_raw_terminal_free,
 	ms_terminal_read_bytes, msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
 	msstd_terminal_raw_terminal_share, msstd_terminal_raw_terminal_size,
 	msstd_terminal_raw_terminal_write,
 	msstd_terminal_size from "@std/internal/abi/runtime.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
-	msstd_process_environment_is_set,
+	msstd_process_env, msstd_process_environment_is_set,
 	msstd_system_is_windows from "@std/internal/process/process.ms",
 	esc from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
@@ -714,8 +713,8 @@ export fn terminal_capabilities() TerminalCapabilities {
 
 	if out_tty and not msstd_process_environment_is_set("NO_COLOR") {
 		win := msstd_system_is_windows()
-		colorterm := env_text("COLORTERM", win)
-		colors = color_depth(win, env_text("TERM", win) or "", colorterm)
+		colorterm := msstd_process_env("COLORTERM")
+		colors = color_depth(win, msstd_process_env("TERM") or "", colorterm)
 	}
 
 	return TerminalCapabilities(
@@ -758,18 +757,6 @@ type NativeRawTerminal {
 
 fn move NativeRawTerminal.drop() Void {
 	ms_terminal_raw_terminal_free(self.raw)
-}
-
-fn env_text(name &String, win Bool) String? {
-	env := msstd_process_environment_map()
-	if env.is_error() { return null }
-
-	for entry in env.get() {
-		key := if win { entry.key.upper() } else { entry.key.clone() }
-		if key == name { return entry.value.clone() }
-	}
-
-	return null
 }
 
 fn color_depth(win Bool, term &String, colorterm &String?) Int {

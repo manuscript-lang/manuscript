@@ -18,6 +18,18 @@ fn Deque[T].is_empty() Bool {
 	return self.size == 0
 }
 
+// Reports whether two deques hold equal values in the same front-to-back order.
+fn Deque[T Equal].equals(other &Deque[T]) Bool {
+	if self.size != other.size { return false }
+
+	for i in 0..self.size {
+		if self.slots[slot_of(self, i)] != other.slots[slot_of(other, i)] {
+			return false
+		}
+	}
+	return true
+}
+
 // Adds a value after the last one.
 fn var Deque[T].push_back(value T) Void {
 	if self.size == self.slots.length() {

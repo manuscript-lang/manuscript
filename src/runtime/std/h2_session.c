@@ -402,7 +402,8 @@ bool ms_h2_want_write(H2Session *s) {
 /* Submits the response head: `fields` in wire order, and a body queue when `has_body`. */
 uint8_t ms_h2_submit_head(H2Session *s, int64_t stream, const MsList *fields, uint8_t has_body) {
   const MsH2Field *items = (const MsH2Field *)(const void *)fields->ptr;
-  nghttp2_nv *nva = ms_alloc(fields->len * sizeof *nva + 1);
+  nghttp2_nv stack_nva[32];
+  nghttp2_nv *nva = fields->len <= 32 ? stack_nva : ms_alloc(fields->len * sizeof *nva);
   static const uint8_t empty = 0;
   for (size_t i = 0; i < fields->len; i++) {
     const MsSpan name = ms_bytes_span(&items[i].name), value = ms_bytes_span(&items[i].value);
@@ -416,7 +417,7 @@ uint8_t ms_h2_submit_head(H2Session *s, int64_t stream, const MsList *fields, ui
   const int rc = nghttp2_submit_response2(s->ng, (int32_t)stream, nva, fields->len, has_body ? &provider : NULL);
   if (rc != 0 && has_body) stream_close(s, (int32_t)stream);
   ms_spin_unlock(&s->lock);
-  ms_free(nva);
+  if (nva != stack_nva) ms_free(nva);
   return rc == 0 ? 1 : 0;
 }
 

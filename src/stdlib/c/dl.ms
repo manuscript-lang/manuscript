@@ -12,7 +12,7 @@ import (
 
 // A loaded shared library. Single-owner and non-`Clonable`: closing it unloads the
 // library, so a `CFn` taken from it must not be called after that.
-export type Library {
+export opaque type Library {
 	// The loader's handle for this library.
 	handle Ptr[DlHandle]
 }

@@ -117,21 +117,11 @@ export type HostTree {
 	root String
 }
 
-// Checks that `full`, once its symbolic links are resolved, is inside the root. A path
-// that does not resolve is left to the read or listing, which reports why.
-fn HostTree.confine(full &String) Void! {
-	real := canonicalize(full)
-	if real.is_error() { return ok() }
-
-	root := canonicalize(self.root)?
-	if not below(root, real.get()) { return error(invalid_input()) }
-}
-
 // Reads a file below the root from the host disk; failures are the host's `Error`.
 fn HostTree.read(path &String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
-	self.confine(full)?
+	confine_host(self.root, full)?
 	return read_file(full, max_bytes).wait()
 }
 
@@ -139,10 +129,18 @@ fn HostTree.read(path &String, max_bytes UInt?) Bytes! {
 fn HostTree.children(path &String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
-	self.confine(full)?
+	confine_host(self.root, full)?
+	return list(full, max_entries)
+}
 
-	entries := list(full, max_entries)?
-	return ok(entries.sorted(by_name))
+// Checks that `full`, once its symbolic links are resolved, is inside `root_dir`. A
+// path that does not resolve is left to the read or listing, which reports why.
+fn confine_host(root_dir, full &String) Void! {
+	real := canonicalize(full)
+	if real.is_error() { return ok() }
+
+	root := canonicalize(root_dir)?
+	if not below(root, real.get()) { return error(invalid_input()) }
 }
 
 // Returns a tree over the directory `root` of the host filesystem.

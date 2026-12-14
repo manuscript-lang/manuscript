@@ -45,6 +45,16 @@ static uint8_t out_bytes(const uint8_t *data, size_t len, MsBytes *out) {
   return MS_STATUS_OK;
 }
 
+static uint8_t take_bytes(uint8_t *buf, size_t len, size_t cap, MsBytes *out) {
+  if (len == 0) {
+    ms_free(buf);
+    *out = (MsBytes){0};
+  } else {
+    *out = (MsBytes){.ptr = buf, .len = len, .cap = cap};
+  }
+  return MS_STATUS_OK;
+}
+
 static uint8_t fail(uint8_t status, MsErr *err) { return ms_std_status(status, err); }
 
 static bool is_ec(Kind k) { return k == K_P256 || k == K_P384 || k == K_P521; }
@@ -80,13 +90,9 @@ static bool pkcs8_equal(EVP_PKEY *pkey, MsSpan der) {
 static Key parse_private(MsSpan v) {
   const Key none = {NULL, K_NONE};
   if (v.len == 0) return none;
-  uint8_t *copy = ms_alloc(v.len);
-  memcpy(copy, v.ptr, v.len);
-  const uint8_t *p = copy;
+  const uint8_t *p = v.ptr;
   PKCS8_PRIV_KEY_INFO *info = d2i_PKCS8_PRIV_KEY_INFO(NULL, &p, (long)v.len);
-  const bool whole = p == copy + v.len;
-  OPENSSL_cleanse(copy, v.len);
-  ms_free(copy);
+  const bool whole = p == v.ptr + v.len;
   if (info == NULL) return none;
   EVP_PKEY *pkey = whole ? EVP_PKCS82PKEY(info) : NULL;
   PKCS8_PRIV_KEY_INFO_free(info);
@@ -233,9 +239,11 @@ static uint8_t digest_sign(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, M
   const bool ok = EVP_DigestSignInit(ctx, &pctx, md, NULL, key) == 1 && set_rsa_sig_params(pctx, md, scheme) &&
                   EVP_DigestSign(ctx, sig, &n, data.ptr, data.len) == 1;
   EVP_MD_CTX_free(ctx);
-  const uint8_t status = ok ? out_bytes(sig, n, out) : fail(MS_STATUS_INVALID_INPUT, err);
-  ms_free(sig);
-  return status;
+  if (!ok) {
+    ms_free(sig);
+    return fail(MS_STATUS_INVALID_INPUT, err);
+  }
+  return take_bytes(sig, n, (size_t)max, out);
 }
 
 static bool digest_verify(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, MsSpan data, MsSpan sig) {
@@ -376,10 +384,13 @@ static uint8_t rsa_oaep(Key key, const EVP_MD *md, bool encrypt, MsSpan in, uint
   const bool ok = (encrypt ? EVP_PKEY_encrypt : EVP_PKEY_decrypt)(ctx, buf, &n, in.ptr, in.len) == 1;
   EVP_PKEY_CTX_free(ctx);
   EVP_PKEY_free(key.pkey);
-  const uint8_t status = ok ? out_bytes(buf, n, out) : fail(fail_status, err);
-  if (!encrypt) OPENSSL_cleanse(buf, (size_t)max);
-  ms_free(buf);
-  return status;
+  if (!ok) {
+    if (!encrypt) OPENSSL_cleanse(buf, (size_t)max);
+    ms_free(buf);
+    return fail(fail_status, err);
+  }
+  if (!encrypt && n < (size_t)max) OPENSSL_cleanse(buf + n, (size_t)max - n);
+  return take_bytes(buf, n, (size_t)max, out);
 }
 
 uint8_t ms_rsa_encrypt(const MsBytes *public_key, int64_t alg, const MsBytes *message, MsBytes *out, MsErr *err) {

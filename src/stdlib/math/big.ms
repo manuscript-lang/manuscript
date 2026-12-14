@@ -148,7 +148,8 @@ fn BigRat.to_float() Float? {
 // Formats in plain decimal notation with exactly `digits` fractional digits, rounding
 // ties to even; a result that rounds to zero has no minus sign.
 fn BigRat.to_fixed(digits UInt) String! {
-	scaled := self.num.abs() * pow10(signed(digits))
+	ten_pow := big_int_of_int(10).pow(signed(digits))?
+	scaled := self.num.abs() * ten_pow
 	var quotient = scaled / self.den
 	twice := (scaled % self.den) * big_int_of_int(2)
 	order := twice.compare(self.den)
@@ -330,6 +331,11 @@ fn BigFloat.precision() Int {
 // Returns an independent copy.
 fn BigFloat.clone() BigFloat {
 	return BigFloat(mant: self.mant.clone(), exp: self.exp, prec: self.prec)
+}
+
+// Reports whether two values are numerically equal, ignoring precision.
+fn BigFloat.equals(other &BigFloat) Bool {
+	return self.compare(other) == 0
 }
 
 // Returns this value rounded to `precision` bits; a precision outside 1 through

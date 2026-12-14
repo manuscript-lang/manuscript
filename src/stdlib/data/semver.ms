@@ -33,6 +33,11 @@ export type Version {
 	build List[String] = []
 }
 
+// Reports whether two versions have equal SemVer precedence (ignoring build metadata).
+fn Version.equals(other &Version) Bool {
+	return self.compare(other) == 0
+}
+
 // Compares two versions by SemVer precedence, returning -1, 0 or 1. Build metadata is
 // ignored, and a pre-release sorts before its release (`1.0.0-rc.1` before `1.0.0`).
 fn Version.compare(other &Version) Int {

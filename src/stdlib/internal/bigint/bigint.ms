@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	ConstPtr, Ptr, bytes_ptr, list_ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
@@ -10,8 +10,8 @@ import (
 	BN_is_zero, BN_lshift, BN_mod_exp, BN_mod_inverse, BN_mul, BN_new, BN_nnmod,
 	BN_num_bits, BN_rshift, BN_sub from "@std/internal/abi/crypto.ms",
 	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
-	msstd_big_wrap, msstd_bn_ctx, msstd_bn_is_no_inverse,
-	msstd_bn_must from "@std/internal/abi/runtime.ms",
+	msstd_big_from_i64, msstd_big_get_u64, msstd_big_wrap, msstd_bn_ctx,
+	msstd_bn_is_no_inverse, msstd_bn_must from "@std/internal/abi/runtime.ms",
 	Bignum from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ldexp, log2 from "@std/internal/c/libm.ms",
@@ -109,7 +109,7 @@ fn big_lshift(a &BigInt, count Int) BigInt {
 	return msstd_big_wrap(r)
 }
 
-fn big_rshift_mag(a &BigInt, count Int) BigInt {
+export fn big_rshift_mag(a &BigInt, count Int) BigInt {
 	p := msstd_big_bn(a)
 	if p == null or count >= BN_num_bits(p).to_int() { return bn_zero() }
 
@@ -157,20 +157,7 @@ export fn msstd_big_from_le(neg UInt8, src &Bytes, len UInt) BigInt {
 }
 
 export fn msstd_bigint_from_int(value Int) BigInt {
-	if value == 0 { return msstd_big_wrap(null) }
-
-	w0 UInt64 := 0
-	w1 UInt64 := 1
-	mag := if value < 0 {
-		((-(value + 1)).to_uint64() or w0) + w1
-	} else {
-		value.to_uint64() or w0
-	}
-	var bb = BytesBuilder()
-	bb.append_uint64_le(mag)
-
-	raw := bb.build()
-	return msstd_big_from_le(if value < 0 { 1 } else { 0 }, raw, 8)
+	return msstd_big_from_i64(value)
 }
 
 export fn msstd_bigint_add(a, b &BigInt) BigInt {
@@ -381,8 +368,7 @@ export fn msstd_bigint_to_int(hold a &BigInt) Int? {
 	bits := msstd_big_bits(a)
 	if bits > 64 { return null }
 
-	buf := big_le_bytes(a, 8)
-	mag := Bytes(buf).uint64_le(0).get_or(0)
+	mag := msstd_big_get_u64(a)
 	w1 UInt64 := 1
 	hi_bit := w1 << 63
 
@@ -411,8 +397,8 @@ fn low_bits_set(raw &List[UInt8], count Int) Bool {
 
 // The 64 bits of `a` from bit `shift` up, as an unsigned word.
 fn word_at(hold a &BigInt, shift Int) UInt64 {
-	buf := big_le_bytes(big_rshift_mag(a, shift), 8)
-	return Bytes(buf).uint64_le(0).get_or(0)
+	if shift == 0 { return msstd_big_get_u64(a) }
+	return msstd_big_get_u64(big_rshift_mag(a, shift))
 }
 
 export fn msstd_bigint_to_float(hold a &BigInt) Float {

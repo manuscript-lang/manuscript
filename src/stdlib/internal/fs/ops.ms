@@ -334,9 +334,19 @@ fn remove_tree_at(path &Bytes, depth UInt) Void! {
 	}
 
 	entries := msstd_fs_scandir_typed(path)?
+
 	for entry in entries {
-		remove_child(bytes_join(path_host_windows(), path, entry.name), depth)?
+		child := bytes_join(path_host_windows(), path, entry.name)
+
+		if entry.kind == 2 {
+			remove_tree_at(child, depth + 1)?
+		} else if entry.kind == 1 or entry.kind == 3 {
+			remove_leaf(child)?
+		} else {
+			remove_child(child, depth)?
+		}
 	}
+
 	return remove_leaf(path)
 }
 

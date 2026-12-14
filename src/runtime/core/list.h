@@ -20,7 +20,6 @@ uint8_t msrt_bytes_index_of_byte(const MsList *b, int64_t value, int64_t start, 
 void msrt_bytes_concat(const MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_concat_grow(MsList *a, const MsList *b, MsList *out);
 void msrt_bytes_from_ints(const MsList *values, MsList *out);
-uint8_t msrt_bytes_read_word(const MsList *b, int64_t at, int64_t width, uint8_t little, int64_t *out);
 uint8_t msrt_bytes_decode_utf8_take(MsList *b, MsString *out);
 
 #endif
