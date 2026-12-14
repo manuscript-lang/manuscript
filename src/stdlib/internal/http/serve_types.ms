@@ -9,9 +9,9 @@ import (
 	ms_http_client_free, ms_serve_int_to_ptr, ms_serve_realtime_seconds,
 	ms_serve_rt_address_text, ms_serve_rt_conn_consume, ms_serve_rt_conn_end,
 	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
-	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
-	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
-	msstd_curl_client_get, msstd_curl_transfer_end,
+	ms_serve_rt_conn_set, ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr,
+	ms_serve_rt_serving_free, ms_serve_rt_spec_free, ms_serve_rt_spec_retain,
+	ms_serve_rt_worker_free, msstd_curl_client_get, msstd_curl_transfer_end,
 	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
@@ -157,34 +157,23 @@ fn slot_data_ptr(slots Ptr[ServeSlots]) Ptr[ServeSlotData]? {
 	return p
 }
 
-// ms: allow_effect ffi
-fn conn_admit(conn Ptr[ServeConn]) UInt8 {
-	return ms_serve_rt_conn_slot(conn, 1)
-}
+export fn wait_conn_input(
+	rt_conn Ptr[ServeConn], idle Bool, deadline Int, var taken &Bool
+) Int {
+	if idle {
+		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
+		void ms_serve_rt_conn_idle(rt_conn, 1)
+	}
 
-// ms: allow_effect ffi
-export fn conn_unadmit(conn Ptr[ServeConn]) Void {
-	void ms_serve_rt_conn_slot(conn, 0)
-}
+	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
 
-// ms: allow_effect ffi
-export fn conn_idle_list(conn Ptr[ServeConn]) Void {
-	void ms_serve_rt_conn_idle(conn, 1)
-}
+	if idle and ms_serve_rt_conn_idle(rt_conn, 0) != 0 {
+		taken = true
+		return MS_STATUS_CLOSED
+	}
 
-// ms: allow_effect ffi
-export fn conn_idle_unlist(conn Ptr[ServeConn]) UInt8 {
-	return ms_serve_rt_conn_idle(conn, 0)
-}
-
-// ms: allow_effect ffi
-export fn conn_shutdown_write(conn Ptr[ServeConn]) Void {
-	ms_serve_rt_conn_end(conn, false)
-}
-
-// ms: allow_effect ffi
-export fn conn_close(conn Ptr[ServeConn]) Void {
-	ms_serve_rt_conn_end(conn, true)
+	if idle { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
+	return fst
 }
 
 export DRAIN_LIMIT UInt := 262144
@@ -256,7 +245,7 @@ export fn serve_deadline_after(t Int) Int {
 export fn serve_drain_peer(c Ptr[ServeConn]) Void {
 	if ms_serve_rt_conn_get(c, CONN_CANCELLED) != 0 { return }
 
-	conn_shutdown_write(c)
+	ms_serve_rt_conn_end(c, false)
 
 	pre := count_of(ms_serve_rt_conn_get(c, CONN_UNREAD_LEN))
 	if pre > 0 { ms_serve_rt_conn_consume(c, pre) }
@@ -325,23 +314,6 @@ export fn date_value_str(var dcache &BytesBuilder, var dcache_sec &Int64) String
 	if dcache.length() == 70 { return dcache.view(23, 52).decode_utf8() or "" }
 
 	return ""
-}
-
-// The HTTP/2 `date` header value of the current second, formatted once.
-export type H2DateCache {
-	sec Int64
-	cached String
-}
-
-export fn h2_date_value_str(var cache &H2DateCache) String {
-	now := ms_serve_realtime_seconds()
-
-	if cache.sec != now or cache.cached.is_empty() {
-		cache.cached = h1_format_date(now).view(6, 35).decode_utf8() or ""
-		cache.sec = now
-	}
-
-	return cache.cached
 }
 
 export fn status_to_error(st Int) Error {
@@ -464,7 +436,7 @@ export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
 // Why the connection cannot take another request, or empty after admitting it.
 export fn admission_problem(rt_conn Ptr[ServeConn]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
-	if conn_admit(rt_conn) == 0 { return "server busy" }
+	if ms_serve_rt_conn_slot(rt_conn, 1) == 0 { return "server busy" }
 
 	return ""
 }

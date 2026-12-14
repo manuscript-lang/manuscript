@@ -18,22 +18,17 @@ export type AttrSpan {
 
 // An attribute: its name, value and namespace (empty for none).
 export type Attr {
-	key, value, ns String
+	key, value String
+	ns String = ""
 }
 
 // A tree node. `parent`, `first`, `last`, `prev` and `next` are node ids or `NONE`.
 export type Node {
-	kind, atom, ns Int
-	data String
-	parent, first, last, prev, next UInt
-	attrs List[Attr]
-}
-
-fn new_node(kind, atom Int, data &String) Node {
-	return Node(
-		kind: kind, atom: atom, ns: 0, data: data.clone(), parent: NONE, first: NONE,
-		last: NONE, prev: NONE, next: NONE, attrs: []
-	)
+	kind Int
+	atom, ns Int = 0
+	data String = ""
+	parent, first, last, prev, next UInt = NONE
+	attrs List[Attr] = []
 }
 
 // The tree is a list of nodes indexed by node id: node 0 is the formatting-list
@@ -60,7 +55,7 @@ export type Parser {
 	tok_attrs List[Attr] = []
 	has_self_closing Bool = false
 	// The tree.
-	nodes List[Node] = [new_node(K_MARKER, 0, ""), new_node(K_DOCUMENT, 0, "")]
+	nodes List[Node] = [Node(kind: K_MARKER), Node(kind: K_DOCUMENT)]
 	// Open elements. For each entry, `oe_p` and `oe_stop` hold the index plus one of
 	// the nearest open `p` and of the nearest button-scope boundary at or below that
 	// entry (0 for none), so "is a `p` open in button scope" needs no stack walk.
@@ -99,7 +94,7 @@ export fn tok_name(p &Parser) String {
 
 export fn alloc(var p &Parser, kind, atom Int, data &String) UInt {
 	id := p.nodes.length()
-	p.nodes.append(new_node(kind, atom, data))
+	p.nodes.append(Node(kind: kind, atom: atom, data: data.clone()))
 	return id
 }
 
@@ -182,13 +177,6 @@ export fn top(p &Parser) UInt {
 
 export fn top_atom(p &Parser) Int {
 	return p.nodes[top(p)].atom
-}
-
-export fn oe_top_atom(p &Parser) Int {
-	n := p.oe.length()
-	if n == 0 { return 0 }
-
-	return p.nodes[p.oe[n - 1]].atom
 }
 
 // Computes the scope marks of open element `i` from the entry below it.

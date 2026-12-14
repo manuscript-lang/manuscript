@@ -5,7 +5,7 @@ import (
 	Ptr, bytes_ptr from "@std/c.ms",
 
 	ms_serve_ptr_to_int, ms_serve_rt_call_handler, ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
+	ms_serve_rt_conn_get, ms_serve_rt_conn_set, ms_serve_rt_conn_slot,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK, MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H1Framing, H1_BODY_LENGTH, H1_BODY_NONE, bad_framing, framed, h1_body_is_done,
@@ -15,10 +15,9 @@ import (
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request, try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_IDLE, CONN_TIMEOUT_NS,
-	CONN_UNREAD_LEN, ServeConn, ServeEx, ServeSlots, admission_problem, conn_idle_list,
-	conn_idle_unlist, conn_unadmit, free_serve_ex, new_serve_ex, put_slots,
-	serve_addr_to_int, serve_deadline_after,
-	take_slots from "@std/internal/http/serve_types.ms",
+	CONN_UNREAD_LEN, ServeConn, ServeEx, ServeSlots, admission_problem, free_serve_ex,
+	new_serve_ex, put_slots, serve_addr_to_int, serve_deadline_after, take_slots,
+	wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
 )
@@ -79,19 +78,12 @@ fn check_h1_head(hold unread &Bytes, pres &H1ParseRawResult) H1Framing {
 
 // Where the request path and query are, or why the target is refused.
 type H1Target {
-	status Int
-	reason String
+	status Int = 0
+	reason String = ""
 	// The authority of an absolute-form target, which replaces the `Host` header.
-	host String
-	use_raw UInt8
-	path_off, path_len, query_off, query_len UInt
-}
-
-fn target_refused(status Int, reason String) H1Target {
-	return H1Target(
-		status: status, reason: reason, host: "", use_raw: 0, path_off: 0, path_len: 0,
-		query_off: 0, query_len: 0
-	)
+	host String = ""
+	use_raw UInt8 = 0
+	path_off, path_len, query_off, query_len UInt = 0
 }
 
 // Resolves the request target after the head is consumed. A clean target is read in
@@ -100,26 +92,29 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 	box := ex_ptr.read()
 	rt_conn := box.rt_conn
 	slots := box.slots
-	if rt_conn == null or slots == null { return target_refused(500, "internal error") }
+	if rt_conn == null or slots == null {
+		return H1Target(status: 500, reason: "internal error")
+	}
 
 	scan := http_target_scan_fast(unread, pres.target_off, pres.target_len)
 
 	if scan.clean {
 		ms_serve_rt_conn_consume(rt_conn, pres.used)
 		return H1Target(
-			status: 0, reason: "", host: "", use_raw: 1, path_off: scan.path_off,
-			path_len: scan.path_len, query_off: scan.query_off,
-			query_len: scan.query_len
+			use_raw: 1, path_off: scan.path_off, path_len: scan.path_len,
+			query_off: scan.query_off, query_len: scan.query_len
 		)
 	}
 
 	var parsed = http_target_parse(unread, pres.target_off, pres.target_len)
 	ms_serve_rt_conn_consume(rt_conn, pres.used)
-	if parsed.is_error() { return target_refused(400, parsed.err().message.clone()) }
+	if parsed.is_error() {
+		return H1Target(status: 400, reason: parsed.err().message.clone())
+	}
 
 	var tres = parsed.get()
 	if tres.path == "*" and pres.method_code != 7 {
-		return target_refused(400, "asterisk-form target needs OPTIONS")
+		return H1Target(status: 400, reason: "asterisk-form target needs OPTIONS")
 	}
 
 	var s = take_slots(slots)
@@ -127,10 +122,8 @@ fn resolve_h1_target(hold unread &Bytes, pres &H1ParseRawResult, ex_ptr Ptr[Serv
 	s.query = tres.query.clone()
 	put_slots(slots, s)
 
-	var accepted = target_refused(0, "")
 	authority := tres.host
-	if authority != null { accepted.host = authority.clone() }
-	return accepted
+	return H1Target(host: authority.clone() or "")
 }
 
 // Resets the exchange for a new request.
@@ -154,43 +147,36 @@ fn reset_exchange(var bx &ServeEx) Void {
 	bx.resp_written = 0
 }
 
-// Points the exchange at the request head's headers. A request whose headers differ
-// from its head gets them built now: `Transfer-Encoding` is dropped once the body is
-// framed, and the authority of an absolute-form target replaces `Host`.
-fn set_exchange_headers(
+// Points the exchange at the request head's headers and sets its body decoder in one
+// slot round-trip. Returns whether the body has nothing left to read.
+fn stage_exchange_slots(
 	var bx &ServeEx, slots Ptr[ServeSlots], hold head &BytesBuilder, host &String,
-	drop_te Bool
-) Void {
+	framing &H1Framing
+) Bool {
 	req_bv := head.view(0, head.length())
 	bx.req_blob_addr = ms_serve_ptr_to_int(bytes_ptr(req_bv))
 	bx.req_blob_len = req_bv.length()
 
-	if not drop_te and host.is_empty() {
-		bx.use_raw_req_hdrs = 1
-		return
-	}
-
-	var staged = headers_from_head(req_bv)
-	if drop_te { staged.remove("Transfer-Encoding") }
-
-	if not host.is_empty() {
-		staged.remove("Host")
-		void staged.append("Host", host)
-	}
-
-	var s = take_slots(slots)
-	s.req_hdrs = staged
-	put_slots(slots, s)
-	bx.use_raw_req_hdrs = 0
-}
-
-// Sets the request body decoder of the exchange. Returns whether the body has nothing
-// left to read.
-fn set_exchange_body(slots Ptr[ServeSlots], head &H1Framing) Bool {
-	dec := h1_body_new(head.kind, head.length)
+	dec := h1_body_new(framing.kind, framing.length)
 	done := h1_body_is_done(dec)
 	var s = take_slots(slots)
 	s.dec = dec
+
+	if not framing.has_te and host.is_empty() {
+		bx.use_raw_req_hdrs = 1
+	} else {
+		var staged = headers_from_head(req_bv)
+		if framing.has_te { staged.remove("Transfer-Encoding") }
+
+		if not host.is_empty() {
+			staged.remove("Host")
+			void staged.append("Host", host)
+		}
+
+		s.req_hdrs = staged
+		bx.use_raw_req_hdrs = 0
+	}
+
 	put_slots(slots, s)
 	return done
 }
@@ -198,10 +184,13 @@ fn set_exchange_body(slots Ptr[ServeSlots], head &H1Framing) Bool {
 // Sets up the exchange for a parsed request. Returns whether the request has no body
 // bytes left to read.
 fn start_exchange(
-	ex_ptr Ptr[ServeEx], slots Ptr[ServeSlots], pres &H1ParseRawResult, head &H1Framing,
-	target &H1Target
+	ex_ptr Ptr[ServeEx], hold head &BytesBuilder, pres &H1ParseRawResult,
+	framing &H1Framing, target &H1Target
 ) Bool {
 	var bx = ex_ptr.read()
+	slots := bx.slots
+	if slots == null { return true }
+
 	reset_exchange(bx)
 	bx.method_code = pres.method_code
 	bx.minor = pres.minor
@@ -215,7 +204,7 @@ fn start_exchange(
 	bx.raw_path_len = target.path_len
 	bx.raw_query_off = target.query_off
 	bx.raw_query_len = target.query_len
-	return set_exchange_body(slots, head)
+	return stage_exchange_slots(bx, slots, head, target.host, framing)
 }
 
 // Checks a request that parsed cleanly against the server's state and limits.
@@ -255,7 +244,7 @@ fn run_h1_handler(
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(ex_ptr.address()), deadline, watch_flag
 	).to_int()
-	conn_unadmit(rt_conn)
+	void ms_serve_rt_conn_slot(rt_conn, 0)
 	return finish_h1_request(ex_ptr, failure)
 }
 
@@ -284,7 +273,6 @@ fn try_h1_unread(ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder) H1T
 
 	store_custom_method(slots, unread, pres)
 
-	has_te := framing.has_te
 	target := resolve_h1_target(unread, pres, ex_ptr)
 	if target.status != 0 {
 		return reject_h1_unread(ex_ptr, 0, target.status, target.reason)
@@ -293,10 +281,7 @@ fn try_h1_unread(ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder) H1T
 	late := late_h1_problem(rt_conn, pres, framing, lim)
 	if late.status != 0 { return reject_h1_unread(ex_ptr, 0, late.status, late.reason) }
 
-	var hx = ex_ptr.read()
-	set_exchange_headers(hx, slots, head, target.host, has_te)
-
-	body_done := start_exchange(ex_ptr, slots, pres, framing, target)
+	body_done := start_exchange(ex_ptr, head, pres, framing, target)
 	var bx = ex_ptr.read()
 	bx.deadline_ns = req_deadline
 	return H1Try.Served(run_h1_handler(
@@ -309,17 +294,8 @@ fn try_h1_unread(ex_ptr Ptr[ServeEx], lim &H1Limits, var head &BytesBuilder) H1T
 fn wait_for_input(
 	ex_ptr Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int
 ) Bool {
-	waiting := ulen == 0
-
-	if waiting {
-		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		conn_idle_list(rt_conn)
-	}
-
-	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
-	if waiting and conn_idle_unlist(rt_conn) != 0 { return false }
-
-	if waiting { ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0) }
+	var taken = false
+	fst := wait_conn_input(rt_conn, ulen == 0, deadline, taken)
 	if fst == MS_STATUS_OK { return true }
 
 	if fst == MS_STATUS_TIMED_OUT and ulen > 0 {

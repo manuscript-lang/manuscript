@@ -3,7 +3,7 @@ import (
 	* as ht_set from "@std/internal/html/atoms.ms",
 	in_body_im from "@std/internal/html/im_body.ms",
 	in_head_im from "@std/internal/html/im_head.ms",
-	NONE, Parser, imply, oe_contains, oe_pop, oe_top_atom,
+	NONE, Parser, imply, oe_contains, oe_pop,
 	top_atom from "@std/internal/html/parser.ms",
 	* as ht_const from "@std/internal/html/text.ms",
 	InsertionMode, is_blank from "@std/internal/html/text.ms",
@@ -114,7 +114,7 @@ fn table_text(var p &Parser) Bool? {
 		p.tok_data = p.tok_data.replace("\u{0}", "")
 	}
 
-	if ht_set.is_table_context(oe_top_atom(p)) and is_blank(p.tok_data) {
+	if ht_set.is_table_context(top_atom(p)) and is_blank(p.tok_data) {
 		add_text(p, p.tok_data.clone())
 		return true
 	}
@@ -299,7 +299,7 @@ fn column_group_end(var p &Parser) Bool? {
 	if a == ht_atom.A_COL { return true }
 	if a != ht_atom.A_COLGROUP { return null }
 
-	if oe_top_atom(p) == ht_atom.A_COLGROUP { pop_to(p, InsertionMode.InTable) }
+	if top_atom(p) == ht_atom.A_COLGROUP { pop_to(p, InsertionMode.InTable) }
 	return true
 }
 
@@ -328,7 +328,7 @@ fn column_group_token(var p &Parser) Bool? {
 export fn in_column_group_im(var p &Parser) Bool {
 	r := column_group_token(p)
 	if r != null { return r }
-	if oe_top_atom(p) != ht_atom.A_COLGROUP { return true }
+	if top_atom(p) != ht_atom.A_COLGROUP { return true }
 
 	pop_to(p, InsertionMode.InTable)
 	return false

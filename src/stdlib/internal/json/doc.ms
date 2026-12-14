@@ -51,24 +51,18 @@ export type Mismatch {
 }
 
 export type JsonDoc {
-	nodes List[JsonNode]
-	items List[UInt]
-	members List[JsonMember]
-	pending List[UInt]
-	open_m List[JsonMember]
-	frames List[JsonFrame]
-	root UInt
+	nodes List[JsonNode] = []
+	items List[UInt] = []
+	members List[JsonMember] = []
+	pending List[UInt] = []
+	open_m List[JsonMember] = []
+	frames List[JsonFrame] = []
+	root UInt = 0
 	mismatch Mismatch?
 }
 
 // Returned by `scan_value` when it opened a non-empty container.
 SCAN_OPENED := -1
-
-export fn empty_doc() JsonDoc {
-	return JsonDoc(
-		nodes: [], items: [], members: [], pending: [], open_m: [], frames: [], root: 0
-	)
-}
 
 fn doc_add(var d &JsonDoc, node JsonNode) Int {
 	if d.nodes.length() >= 2147483647 { return MS_STATUS_LIMIT_EXCEEDED }
@@ -96,33 +90,22 @@ fn doc_add(var d &JsonDoc, node JsonNode) Int {
 }
 
 fn dup_keys_small(d &JsonDoc, start, cnt UInt) Bool {
-	var i UInt = 1
-
-	while i < cnt {
-		var j UInt = 0
-
-		while j < i {
+	for i in 1..cnt {
+		for j in 0..i {
 			if d.open_m[start + i].key == d.open_m[start + j].key { return true }
-
-			j += 1
 		}
-
-		i += 1
 	}
-
 	return false
 }
 
 fn dup_keys_set(d &JsonDoc, start, cnt UInt) Bool {
 	var seen = Set[String]()
-	var i UInt = 0
 
-	while i < cnt {
+	for i in 0..cnt {
 		k := d.open_m[start + i].key
 		if seen.contains(k) { return true }
 
 		seen.add(k.clone())
-		i += 1
 	}
 
 	return false
@@ -141,14 +124,7 @@ fn doc_open(var d &JsonDoc, arr Bool) Void {
 fn close_array(var d &JsonDoc, fr &JsonFrame) Int {
 	n := d.pending.length() - fr.start
 	first := d.items.length()
-	var i UInt = 0
-
-	while i < n {
-		d.items.append(d.pending[fr.start + i])
-		i += 1
-	}
-
-	d.pending.truncate(fr.start)
+	d.items.append_all(d.pending.drain(fr.start, d.pending.length()))
 	return doc_add(d, JsonNode(kind: KIND_ARRAY, first: first, count: n, text: ""))
 }
 
@@ -332,25 +308,18 @@ fn is_continuation(raw &Bytes, i UInt) Bool {
 fn line_column(raw &Bytes, at UInt) String {
 	var nl UInt = 0
 	var ls UInt = 0
-	var i UInt = 0
 
-	while i < at {
+	for i in 0..at {
 		if raw.get(i) == b'\n' {
 			nl += 1
 			ls = i + 1
 		}
-
-		i += 1
 	}
 
 	var col UInt = 1
-	var j = ls
-
-	while j < at {
+	for j in ls..at {
 		if not is_continuation(raw, j) { col += 1 }
-		j += 1
 	}
-
 	return f"line {nl + 1}, column {col}"
 }
 

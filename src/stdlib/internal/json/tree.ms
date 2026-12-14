@@ -8,8 +8,8 @@ import (
 	ms_free from "@std/internal/c/memory.ms",
 	JsonDoc, JsonNode, Mismatch, Why, doc_child,
 	doc_key from "@std/internal/json/doc.ms",
-	KIND_ARRAY, KIND_BOOL, KIND_NULL, KIND_NUMBER, KIND_OBJECT, KIND_STRING, jr_alloc,
-	jr_desc_size, jr_ptr_field, jr_zero from "@std/internal/json/shape.ms",
+	KIND_ARRAY, KIND_OBJECT, KIND_STRING, jr_alloc, jr_desc_size, jr_ptr_field,
+	jr_zero from "@std/internal/json/shape.ms",
 )
 
 // Records where a decode failed and renders the failure as an error message.
@@ -18,15 +18,13 @@ type DfsFrame {
 	nd, next UInt
 }
 
-fn kind_word(k Int) String {
-	if k == KIND_NULL { return "null" }
-	if k == KIND_BOOL { return "boolean" }
-	if k == KIND_NUMBER { return "number" }
-	if k == KIND_STRING { return "string" }
-	if k == KIND_ARRAY { return "array" }
-	if k == KIND_OBJECT { return "object" }
+KIND_WORDS List[String] := ["null", "boolean", "number", "string", "array", "object"]
 
-	return "value"
+fn kind_word(k Int) String {
+	at := k.to_uint64_wrapping()
+	if k < 0 or at >= KIND_WORDS.length() { return "value" }
+
+	return KIND_WORDS[at].clone()
 }
 
 export fn mismatch(var d &JsonDoc, id UInt, why Why) Bool {
