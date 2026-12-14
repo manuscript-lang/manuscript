@@ -78,7 +78,6 @@ static const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, con
       return "ret_view";
     }
   }
-  if (stub->keeps_scoped) return "keeps_scoped";
   if (inst != NULL && inst->target.receiver != MS_TY_NONE && !stub->closer &&
       (inst->target.receiver_flags & MS_PARAM_MOVE) != 0) {
     const MsTy r = ms_ty_subst(&cx->program->types, inst->target.receiver, subst->vars, subst->args, subst->count);
@@ -493,6 +492,7 @@ static bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFu
   b.func.loc = stub->loc;
   b.func.ret_borrowed = stub->ret_borrowed;
   b.func.ret_view = stub->ret_view;
+  b.func.keeps_scoped = stub->keeps_scoped;
   if (b.func.loc.file == MIR_NONE) b.func.loc.file = lower_file(cx, hfn->module);
   if (is_closure) {
     b.func.captures = stub->captures;

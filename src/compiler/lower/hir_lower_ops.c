@@ -282,6 +282,17 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
              rty != MIR_BOOL;
     }
     if (lty != rty) return false;
+    if (lty == rty && ld != NULL && ld->kind == MK_OBJ && ld->obj_class == MIR_OBJ_VALUE) {
+      const char *w = rv.op == MS_B_ADD ? "add" : rv.op == MS_B_SUB ? "subtract" : rv.op == MS_B_MUL ? "multiply"
+                      : rv.op == MS_B_DIV ? "quotient" : rv.op == MS_B_REM ? "modulo"
+                      : (rv.op == MS_B_EQ || rv.op == MS_B_NE) ? "equal" : "compare";
+      const MsName fnm = lower_rt_type_op_name(cx, "msstd_", ms_names_span(&cx->module->names, ld->name), ms_span_of_text(w));
+      if (lower_find_std_fn(cx, ms_names_span(&cx->module->names, fnm), false) != NULL) return true;
+      if (rv.op == MS_B_EQ || rv.op == MS_B_NE) {
+        const MsName cnm = lower_rt_type_op_name(cx, "msstd_", ms_names_span(&cx->module->names, ld->name), ms_span_of_text("compare"));
+        if (lower_find_std_fn(cx, ms_names_span(&cx->module->names, cnm), false) != NULL) return true;
+      }
+    }
     const HirBinOp *bo = find_hir_binop((MsBinaryOp)rv.op);
     if (bo == NULL) return false;
     if (hl_ty_is_float(lty)) return bo->compare || bo->fop != 0;
@@ -644,6 +655,36 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         out = mir_b_select(hl->b, past, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), lty),
                            mir_b_shift(hl->b, MSH_USHR, lhs, sh_amt));
       }
+      break;
+    }
+    const MirTyData *lbd = mir_ty_data(hl->cx->module, lty);
+    if (lty == rty && lbd != NULL && lbd->kind == MK_OBJ && lbd->obj_class == MIR_OBJ_VALUE) {
+      const char *w = rv->op == MS_B_ADD ? "add" : rv->op == MS_B_SUB ? "subtract" : rv->op == MS_B_MUL ? "multiply"
+                      : rv->op == MS_B_DIV ? "quotient" : rv->op == MS_B_REM ? "modulo"
+                      : (rv->op == MS_B_EQ || rv->op == MS_B_NE) ? "equal" : "compare";
+      MsName fnm = lower_rt_type_op_name(hl->cx, "msstd_", ms_names_span(&hl->cx->module->names, lbd->name), ms_span_of_text(w));
+      const MsSymbol *osym = lower_find_std_fn(hl->cx, ms_names_span(&hl->cx->module->names, fnm), false);
+      bool cmp = rv->op != MS_B_ADD && rv->op != MS_B_SUB && rv->op != MS_B_MUL && rv->op != MS_B_DIV &&
+                 rv->op != MS_B_REM && rv->op != MS_B_EQ && rv->op != MS_B_NE;
+      if (osym == NULL && (rv->op == MS_B_EQ || rv->op == MS_B_NE)) {
+        fnm = lower_rt_type_op_name(hl->cx, "msstd_", ms_names_span(&hl->cx->module->names, lbd->name), ms_span_of_text("compare"));
+        osym = lower_find_std_fn(hl->cx, ms_names_span(&hl->cx->module->names, fnm), false);
+        cmp = true;
+      }
+      const MirTy oret = cmp ? MIR_INT : (rv->op == MS_B_EQ || rv->op == MS_B_NE) ? MIR_BOOL : lty;
+      const MirValue oa[2] = {lhs, rhs};
+      MirValue ores = MIR_NONE;
+      if (osym->native == MS_NATIVE_EXTERN) {
+        const MirParam op[2] = {{lty, (uint8_t)MM_BORROW}, {lty, (uint8_t)MM_BORROW}};
+        ores = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, (const char *)ms_names_span(&hl->cx->module->names, fnm).ptr, op, 2, oret, false), oa, 2);
+      } else {
+        const LowerTarget tgt = lower_symbol_target(hl->cx, (MsSymbolId)(osym - hl->cx->program->symbols.ptr));
+        ores = mir_b_call2(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), lhs, rhs);
+      }
+      hl_emit_unwind_check(hl);
+      const HirBinOp *obo = find_hir_binop((MsBinaryOp)rv->op);
+      out = cmp ? mir_b_icmp(hl->b, obo->cc, ores, mir_b_iconst(hl->b, 0))
+                : (rv->op == MS_B_NE ? mir_b_emit1(hl->b, MOP_Not, ores, mir_imm_none(), MIR_BOOL) : ores);
       break;
     }
     const HirBinOp *bo = find_hir_binop((MsBinaryOp)rv->op);
