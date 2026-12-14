@@ -44,6 +44,7 @@ ms_library(ms_lower compiler/lower
     lower_types.c lower_vtable.c lower_scope.c lower_func.c lower_expr.c lower_stmt.c lower_field.c lower_call.c
     lower_native.c lower_c.c lower_for.c lower_close.c lower_list.c lower_closure.c hir_lower.c hir_lower_ops.c
     hir_lower_call.c hir_lower_native.c hir_lower_text.c hir_lower_util.c hir_lower_c.c hir_lower_iter.c
+    hir_lower_bound.c
   LINK ms_base ms_syntax ms_check ms_hir ms_own ms_mir)
 
 # Compiler unit tests.

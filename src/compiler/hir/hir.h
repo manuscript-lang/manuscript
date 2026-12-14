@@ -208,6 +208,9 @@ HirProgram *ms_hir_attach(MsCheckProgram *program);
 /* Finds a built HirFunc by (module, decl/expr node), or returns NULL if absent. */
 const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node);
 
+/* Build (or reuse cached) a 0-param HIR function in `module` evaluating `expr` and returning it. */
+uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr);
+
 /* Releases a built HirProgram and all its arenas/lists. */
 void ms_hir_program_free(HirProgram *hir);
 

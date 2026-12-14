@@ -162,5 +162,14 @@ bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const LowerSubst
 uint32_t hl_term_succ_count(const HirTerm *t);
 HirBlock hl_term_succ_at(const HirTerm *t, uint32_t i);
 uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo);
+uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name);
+bool hl_fn_val_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirRvalue *rv,
+                         const MsRef *ref, MirTy dst_ty);
+MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
+bool hl_bound_method_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                               MirTy recv_mty, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
+MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
+bool hl_default_val_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
+MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 
 #endif

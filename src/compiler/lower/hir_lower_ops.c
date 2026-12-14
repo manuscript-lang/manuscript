@@ -137,39 +137,23 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   }
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(facts, rv.ref_id);
-    if (ref == NULL) return false;
     const MirTy ty = hl_place_mty(cx, subst, hfn, s->dst, recv_mty);
+    if (ref == NULL || ref->kind == MS_REF_NONE) {
+      if (ty == MIR_VOID) return true;
+      if (rv.expr == NULL || rv.expr->kind != MS_E_MEMBER || rv.a.place == HIR_NO_PLACE) return false;
+      const MirTy bty = hl_post_conv_mty(cx, facts, subst, hfn, rv.a, recv_mty);
+      return hl_member_field_index(cx, bty, rv.expr->u.member.name) != UINT32_MAX;
+    }
     if (ref->kind == MS_REF_CASE) {
       const MirTyData *d = mir_ty_data(cx->module, ty);
       return d != NULL && d->kind == MK_ALT;
     }
-    if (ref->kind == MS_REF_CONSTANT) {
-      return hl_const_literal_supported(cx, ref, ty);
+    if (ref->kind == MS_REF_CONSTANT) return hl_const_literal_supported(cx, ref, ty);
+    if (ref->kind == MS_REF_FUNCTION) return hl_fn_val_supported(cx, facts, subst, &rv, ref, ty);
+    if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION) {
+      return hl_bound_method_supported(cx, facts, subst, hfn, recv_mty, &rv, ref, ty);
     }
-    if (ref->kind == MS_REF_FUNCTION) {
-      if (ty == MIR_VOID) return true;
-      const MirTyData *d = mir_ty_data(cx->module, ty);
-      if (d == NULL || d->kind != MK_FN) return false;
-      const MsSymbolId id = fn_symbol_at(cx, ref->decl);
-      if (id == 0) return false;
-      const MsSymbol *named = &cx->program->symbols.ptr[id];
-      if (named->native != MS_NATIVE_SOURCE || named->decl == NULL || named->decl->kind != MS_D_FN ||
-          named->decl->u.fn.bodiless || named->decl->u.fn.type_params.len != 0 || named->decl->u.fn.body.len == 0) {
-        return false;
-      }
-      if (named->decl->u.fn.params.len != d->nargs) return false;
-      const LowerTarget target = lower_symbol_target(cx, id);
-      const uint32_t callee = lower_instance(cx, &target, NULL, 0, subst);
-      if (callee == MIR_NONE) return false;
-      const MirFunc *cf = &cx->module->funcs.ptr[callee];
-      if (cf->nparams != d->nargs || cf->ret != d->elem || (cf->ret_borrowed && !d->ret_borrowed)) return false;
-      for (uint32_t i = 0; i < d->nargs; i++) {
-        if (cf->params[i].ty != d->args[i]) return false;
-      }
-      return true;
-    }
-    return ty == MIR_VOID && (ref->kind == MS_REF_TYPE || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE ||
-                              ref->kind == MS_REF_MODULE);
+    return ty == MIR_VOID && (ref->kind == MS_REF_TYPE || ref->kind == MS_REF_MODULE);
   }
   case HRV_UNARY: {
     if (!hl_conv_supported(cx, facts, subst, rv.a.ast)) return false;
@@ -458,19 +442,27 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     break;
   case HRV_REF: {
     const MsRef *ref = ms_facts_ref(hl->facts, rv->ref_id);
-    if (ref != NULL && ref->kind == MS_REF_CASE) {
+    if ((ref == NULL || ref->kind == MS_REF_NONE) && rv->expr != NULL && rv->expr->kind == MS_E_MEMBER &&
+        rv->a.place != HIR_NO_PLACE) {
+      MirValue base = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+      MirTy bty = mir_b_ty(hl->b, base);
+      const MirTyData *bd = mir_ty_data(hl->cx->module, bty);
+      if (bd != NULL && bd->kind == MK_REF) { bty = bd->elem; base = mir_b_load(hl->b, base, bty); bd = mir_ty_data(hl->cx->module, bty); }
+      if (bd != NULL && bd->is_opt) { bty = bd->elem; base = mir_b_opt_get(hl->b, base, bty); bd = mir_ty_data(hl->cx->module, bty); }
+      const uint32_t fi = hl_member_field_index(hl->cx, bty, rv->expr->u.member.name);
+      const MirTy fty = hl->cx->module->type_defs.ptr[bd->id].fields[fi].ty;
+      out = mir_b_type_get(hl->b, base, bd->id, fi, fty);
+      if (mir_needs_drop(hl->cx->module, fty)) out = mir_b_clone(hl->b, out, fty);
+    } else if (ref != NULL && ref->kind == MS_REF_CASE) {
       const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
       out = d->is_opt ? mir_b_opt_none(hl->b, dst_ty)
                       : mir_b_emit(hl->b, MOP_AltNew, NULL, 0, mir_imm_case(d->id, ref->index), dst_ty);
     } else if (ref != NULL && ref->kind == MS_REF_CONSTANT) {
       out = hl_emit_literal_expr(hl, ref->decl.module, hl_const_expr(hl->cx, ref), dst_ty);
-    } else if (ref != NULL && ref->kind == MS_REF_FUNCTION && dst_ty != MIR_VOID &&
-               mir_ty_data(hl->cx->module, dst_ty)->kind == MK_FN) {
-      const MsSymbolId id = fn_symbol_at(hl->cx, ref->decl);
-      const LowerTarget target = lower_symbol_target(hl->cx, id);
-      const uint32_t callee = lower_instance(hl->cx, &target, NULL, 0, hl->subst);
-      const uint32_t slot = lower_forwarding_closure(hl->cx, dst_ty, callee);
-      out = mir_b_emit0(hl->b, MOP_ClosureNew, mir_imm_func(slot), dst_ty);
+    } else if (ref != NULL && ref->kind == MS_REF_FUNCTION) {
+      out = hl_emit_fn_val(hl, rv, ref, dst_ty);
+    } else if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION)) {
+      out = hl_emit_bound_method(hl, rv, ref, dst_ty);
     } else {
       out = mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
     }

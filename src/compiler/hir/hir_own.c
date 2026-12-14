@@ -809,7 +809,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   }
 }
 
-static bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats,
+bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats,
                             HirDiagList *diags) {
   if (fn == NULL || fn->blocks.len == 0) return true;
   /* Ensure every local has a canonical root place before running place-level dataflow. */

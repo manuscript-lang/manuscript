@@ -727,15 +727,11 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         if (s.rvalue.kind == HRV_REF) {
           const MsRef *ref = ms_facts_ref(hl.facts, s.rvalue.ref_id);
-          const MirTyData *rd = mir_ty_data(cx->module, dty);
           if (ref != NULL && ref->kind == MS_REF_CASE && dty == MIR_PTR) {
             hl_store_place(&hl, s.dst, mir_b_ptr_null(&b));
             break;
           }
-          const bool is_case = ref != NULL && ref->kind == MS_REF_CASE && rd != NULL && rd->kind == MK_ALT;
-          const bool is_const = ref != NULL && ref->kind == MS_REF_CONSTANT;
-          const bool is_fn = ref != NULL && ref->kind == MS_REF_FUNCTION && rd != NULL && rd->kind == MK_FN;
-          if (!is_case && !is_const && !is_fn) break;
+          if (dty == MIR_VOID) break;
         }
         HirRvalue rv = s.rvalue;
         bool borrow_prop = false;

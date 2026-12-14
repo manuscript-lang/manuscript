@@ -826,3 +826,23 @@ const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode n
   }
   return NULL;
 }
+
+uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr) {
+  if (hir == NULL || prog == NULL || expr == NULL || module >= prog->modules.len) return HIR_NO_FUNC;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == expr->id && !hir->funcs.ptr[i].is_lambda) {
+      return hir->funcs.ptr[i].id;
+    }
+  }
+  const size_t before = hir->funcs.len;
+  MsStmt ret_stmt = {.id = expr->id, .pos = expr->pos, .kind = MS_S_RETURN, .u.expr = (MsExpr *)(uintptr_t)expr};
+  MsStmt *stmt_ptr = &ret_stmt;
+  const MsTy ret_ty = ms_facts_type(&prog->modules.ptr[module].facts, expr->id);
+  const uint32_t id = hir_build_top_func(hir, prog, module, expr->id, MS_NAME_EMPTY, (MsParams){0}, ret_ty,
+                                         (MsStmts){.ptr = &stmt_ptr, .len = 1}, 0, MS_TY_NONE, 0, expr->pos);
+  for (size_t i = before; i < hir->funcs.len; i++) {
+    (void)hir_own_func_in(prog, hir, &hir->funcs.ptr[i], NULL, NULL);
+  }
+  return id;
+}
+

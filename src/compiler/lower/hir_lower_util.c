@@ -321,7 +321,7 @@ MirTy hl_local_mty(Lower *cx, const LowerSubst *subst, const HirLocalInfo *li, M
 MirTy hl_place_mty(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, HirPlaceId pid, MirTy recv_mty) {
   if (pid == HIR_NO_PLACE || pid >= hfn->places.len) return MIR_VOID;
   const HirPlace p = hfn->places.ptr[pid];
-  if (p.proj_len == 0 && (hfn->locals.ptr[p.root].flags & HIR_LF_BY_REF) != 0) {
+  if (p.proj_len == 0 && (hfn->locals.ptr[p.root].flags & (HIR_LF_BY_REF | HIR_LF_SELF)) != 0) {
     return hl_local_mty(cx, subst, &hfn->locals.ptr[p.root], recv_mty);
   }
   if (p.ty != MS_TY_NONE) {
@@ -344,52 +344,6 @@ bool hl_param_by_addr(Lower *cx, const LowerInstance *inst, const MirFunc *stub,
   if (inst != NULL && inst->target.place && pi < stub->nparams && stub->params[pi].ty == MIR_PTR) return true;
   return pi < stub->nparams && i < hfn->locals.len && stub->params[pi].ty == MIR_PTR &&
          hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty) != MIR_PTR;
-}
-
-static const MsExpr *hl_find_default_in_params(MsParams params, uint32_t param_idx, MsNode def_node) {
-  if (def_node != 0) {
-    for (size_t i = 0; i < params.len; i++) {
-      if (params.ptr[i]->def != NULL && params.ptr[i]->def->id == def_node) return params.ptr[i]->def;
-    }
-  }
-  return param_idx < params.len ? params.ptr[param_idx]->def : NULL;
-}
-
-const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t, const MsCall *call, uint32_t param_idx) {
-  const MsNode def_node = call->args[param_idx].node.node;
-  if (call->callee.kind == MS_REF_FUNCTION) {
-    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_FN) return hl_find_default_in_params(decl->u.fn.params, param_idx, def_node);
-  } else if (call->constructor && call->callee.kind != MS_REF_CASE) {
-    MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    if (sym == 0 && facts != NULL && t != NULL) {
-      const MsTy ty = ms_facts_type(facts, t->ast);
-      const MsDef *def = ty != MS_TY_NONE ? ms_check_def_of(cx->program, ty) : NULL;
-      if (def != NULL) sym = def->symbol;
-    }
-    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_TYPE) return hl_find_default_in_params(decl->u.type.fields, param_idx, def_node);
-  } else if (call->callee.kind == MS_REF_CASE) {
-    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_ENUM && call->callee.index < decl->u.enumeration.cases.len) {
-      return hl_find_default_in_params(decl->u.enumeration.cases.ptr[call->callee.index]->fields, param_idx, def_node);
-    }
-  } else if (call->callee.kind == MS_REF_METHOD && param_idx > 0) {
-    const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
-    if (entry != NULL && entry->source != NULL) {
-      return hl_find_default_in_params(entry->source->func.params, param_idx - 1, def_node);
-    }
-  } else if (call->callee.kind == MS_REF_OPERATION && param_idx > 0) {
-    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
-    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
-    if (decl != NULL && decl->kind == MS_D_INTERFACE && call->callee.index < decl->u.iface.methods.len) {
-      return hl_find_default_in_params(decl->u.iface.methods.ptr[call->callee.index]->func.params, param_idx - 1,
-                                       def_node);
-    }
-  }
-  return NULL;
 }
 
 MirValue hl_load_index(HirLowerCtx *hl, HirLocal idx_loc) {
@@ -496,8 +450,10 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len > 0) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
       }
-      if (s.kind == HS_ASSIGN && (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT) &&
-          s.rvalue.a.place < hfn->places.len) {
+      if (s.kind == HS_ASSIGN && s.rvalue.a.place < hfn->places.len &&
+          (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT ||
+           (s.rvalue.kind == HRV_REF &&
+            (hfn->locals.ptr[hfn->places.ptr[s.rvalue.a.place].root].flags & HIR_LF_VAR) != 0))) {
         needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
       }
       if (s.kind == HS_ASSIGN && s.rvalue.kind == HRV_MAKE_CLOSURE) {
