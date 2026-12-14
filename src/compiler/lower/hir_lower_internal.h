@@ -61,8 +61,8 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
 bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                          MirTy recv_mty, const HirTerm *t);
 
-bool hl_literal_expr_supported(Lower *cx, const MsExpr *e, MirTy dst_ty);
-MirValue hl_emit_literal_expr(HirLowerCtx *hl, const MsExpr *e, MirTy dst_ty);
+bool hl_literal_expr_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
+MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool negate);
 MirValue hl_emit_text(HirLowerCtx *hl, const MsExpr *expr);
 MirValue hl_call_join(HirLowerCtx *hl, const char *name_text, const MirTy *params, uint32_t nparams,
@@ -137,5 +137,8 @@ const MsTy *hl_subst_targs(Lower *cx, const LowerSubst *subst, const MsTy *targs
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 void hl_mark_proj_move_slots(const HirFunc *hfn, uint8_t *needs_slot);
 const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t, const MsCall *call, uint32_t param_idx);
+bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                           const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure,
+                           uint8_t *needs_slot);
 
 #endif

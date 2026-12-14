@@ -438,10 +438,12 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, val, ret_ty));
       res = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
     } else {
-      const bool views = ret_ty == MIR_STR && ms_own_declared_view_result(hl->cx->program, &call->callee);
+      const bool declared_view = ms_own_declared_view_result(hl->cx->program, &call->callee);
+      const bool views = declared_view && ret_ty == MIR_STR;
+      const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
       uint32_t ext = MIR_NONE;
       const MsSpan rt_span0 = ms_names_span(&hl->cx->module->names, rt_name);
-      if (views) {
+      if (views || view_list) {
         MirParam *mp = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, t->nargs);
         for (uint32_t i = 0; i < t->nargs; i++) mp[i] = (MirParam){tys[i], (uint8_t)MM_BORROW};
         ext = mir_extern_intern(hl->cx->module,

@@ -461,3 +461,98 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   if (val_out != NULL) *val_out = vty;
   return mir_b_ptr_field(hl->b, mir_b_opt_get(hl->b, opt_slot, MIR_PTR), slot_id, 2);
 }
+
+/* Marks locals that must live in a stack slot rather than a pure SSA MirVar
+ * (e.g. projected writes/moves, var-arg aliases, address-of, resources, or move params across calls). */
+bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                           const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure,
+                           uint8_t *needs_slot) {
+  const size_t nblocks = hfn->blocks.len;
+  const size_t nlocals = hfn->locals.len;
+  hl_mark_proj_move_slots(hfn, needs_slot);
+  for (size_t bi = 0; bi < nblocks; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len > 0) {
+        needs_slot[hfn->places.ptr[s.dst].root] = 1;
+      }
+      if (s.kind == HS_ASSIGN && (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT) &&
+          s.rvalue.a.place < hfn->places.len) {
+        needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
+      }
+      if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL && s.dst < hfn->places.len) {
+        needs_slot[hfn->places.ptr[s.dst].root] = 1;
+      }
+      if (s.kind == HS_STORAGE_DEAD && s.flag_val && s.local < nlocals) {
+        needs_slot[s.local] = 1;
+      }
+    }
+    const HirTerm t = bb->term;
+    if (inst != NULL && inst->target.place && t.kind == HT_RETURN && t.value.place < hfn->places.len) {
+      needs_slot[hfn->places.ptr[t.value.place].root] = 1;
+      const HirPlaceId sp = hl_place_ret_src(hfn, bb, t.value.place, NULL);
+      if (sp < hfn->places.len) needs_slot[hfn->places.ptr[sp].root] = 1;
+    }
+    if (t.kind != HT_CALL) continue;
+    const MsCall *call = ms_facts_call(facts, t.ast);
+    if (call == NULL) continue;
+    for (uint32_t i = 0; i < call->arg_count && i < t.nargs; i++) {
+      if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
+        const MsNode target = call->args[i].node.node;
+        HirOperand op = t.args[i];
+        for (uint32_t j = 0; j < t.nargs; j++) {
+          if (t.args[j].ast == target) { op = t.args[j]; break; }
+        }
+        if (op.place < hfn->places.len) needs_slot[hfn->places.ptr[op.place].root] = 1;
+      }
+    }
+    if (t.value.place != HIR_NO_PLACE) {
+      const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
+      const MirTyData *cd = cty != MIR_NONE ? mir_ty_data(cx->module, cty) : NULL;
+      if (cd != NULL && cd->kind == MK_FN) {
+        for (uint32_t i = 0; i < cd->nargs && i < t.nargs; i++) {
+          if (mir_param_is_var(cd->owned, i) && t.args[i].place < hfn->places.len) {
+            needs_slot[hfn->places.ptr[t.args[i].place].root] = 1;
+          }
+        }
+      }
+    }
+    if (call->callee.kind == MS_REF_FUNCTION && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
+      const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
+      if (hl_is_c_fn(cx, sym) &&
+          ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "pointer_to")) {
+        needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
+      }
+    }
+    if (call->callee.kind == MS_REF_METHOD && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
+      const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
+      if (entry != NULL && entry->source != NULL && entry->source->mutating) {
+        needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
+      }
+    }
+    const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
+    const bool is_place_call =
+        (dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
+        ms_own_declared_view_result(cx->program, &call->callee);
+    if (is_place_call) {
+      for (uint32_t j = 0; j < t.nargs; j++) {
+        if (t.args[j].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[j].place].root] = 1;
+      }
+    }
+  }
+  bool fn_has_call = false;
+  for (size_t bi = 0; bi < nblocks && !fn_has_call; bi++) {
+    if (hfn->blocks.ptr[bi].term.kind == HT_CALL) fn_has_call = true;
+  }
+  for (size_t i = 0; i < nlocals; i++) {
+    const MsTy raw = hfn->locals.ptr[i].ty;
+    const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+    if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) needs_slot[i] = 1;
+    if (fn_has_call && i < hfn->nparams && stub->params[i + (is_closure ? 1u : 0u)].mode == MM_MOVE) {
+      const MirTy pty = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
+      if (pty != MIR_NONE && mir_needs_drop(cx->module, pty)) needs_slot[i] = 1;
+    }
+  }
+  return fn_has_call;
+}

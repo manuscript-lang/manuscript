@@ -351,7 +351,7 @@ static HirPlaceId hb_try_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     }
   }
   hb_emit_dead_down_to(b, 0, expr->pos, expr->id);
-  hb_term(b, (HirTerm){.kind = HT_RETURN, .ast = expr->id, .pos = expr->pos, .value = hb_op(err_ret, expr->id)});
+  hb_term(b, (HirTerm){.kind = HT_RETURN, .ast = expr->id, .pos = expr->pos, .value = hb_op(err_ret, 0)});
   hb_switch(b, ok_bb);
   if (ms_ty_is(&b->prog->types, ty, MS_BUILTIN_Void)) {
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_CONST_VOID, .ty = ty}, ty, expr->pos, expr->id);

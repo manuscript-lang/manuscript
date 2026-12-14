@@ -62,7 +62,18 @@ static bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const Low
   const MsSpan nm = ms_names_span(cx->program->names, s->name);
   const bool is_gen_rt = s->decl->u.fn.type_params.len == 1 && call->type_arg_count == 1 && ms_span_starts_with_text(nm, "msrt_");
   const bool is_gen_std = s->decl->u.fn.type_params.len == 1 && call->type_arg_count == 1 && ms_span_starts_with_text(nm, "msstd_");
-  if ((!is_gen_rt && !is_gen_std && (call->type_arg_count != 0 || s->decl->u.fn.type_params.len != 0)) || call->arg_count != t->nargs) {
+  bool is_gen_plain = !is_gen_rt && !is_gen_std && s->decl->u.fn.type_params.len > 0 &&
+                      call->type_arg_count == s->decl->u.fn.type_params.len &&
+                      ms_ty_variable(&cx->program->types, ms_ty_result(&cx->program->types, s->ty)) == NULL;
+  if (is_gen_plain) {
+    const MsTyParam *sp = ms_ty_params(&cx->program->types, s->ty);
+    const size_t sn = ms_ty_param_count(&cx->program->types, s->ty);
+    for (size_t i = 0; i < sn && is_gen_plain; i++) {
+      if (ms_ty_variable(&cx->program->types, sp[i].ty) != NULL) is_gen_plain = false;
+    }
+  }
+  if ((!is_gen_rt && !is_gen_std && !is_gen_plain && (call->type_arg_count != 0 || s->decl->u.fn.type_params.len != 0)) ||
+      call->arg_count != t->nargs) {
     return false;
   }
   if (ms_span_is_text(nm, "msstd_embed_bytes")) return false;
@@ -169,7 +180,7 @@ bool hl_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
       if (call->callee.kind == MS_REF_NATIVE) continue;
       const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(cx, facts, t, call, i) : NULL;
       const MirTy mty = hl_default_param_mty(cx, facts, subst, call, t, i);
-      if (mty == MIR_NONE || !hl_literal_expr_supported(cx, def, mty)) return false;
+      if (mty == MIR_NONE || !hl_literal_expr_supported(cx, call->args[i].node.module, def, mty)) return false;
     } else {
       return false;
     }
@@ -486,7 +497,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       const MirTy fty = hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields[i].ty;
       if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
         const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-        args[i] = hl_emit_literal_expr(hl, def, fty);
+        args[i] = hl_emit_literal_expr(hl, call->args[i].node.module, def, fty);
         continue;
       }
       const HirOperand op = hl_call_arg_op(t, call, i);
@@ -512,7 +523,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
         const MirTy fty = hl->cx->module->type_defs.ptr[d->id].fields[i].ty;
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
           const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-          args[i] = hl_emit_literal_expr(hl, def, fty);
+          args[i] = hl_emit_literal_expr(hl, call->args[i].node.module, def, fty);
           continue;
         }
         const HirOperand op = hl_call_arg_op(t, call, i);
@@ -828,7 +839,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   for (uint32_t i = 0; i < total; i++) {
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-      args[i] = hl_emit_literal_expr(hl, def, cf->params[i].ty);
+      args[i] = hl_emit_literal_expr(hl, call->args[i].node.module, def, cf->params[i].ty);
       continue;
     }
     const HirOperand op = hl_call_arg_op(t, call, i);

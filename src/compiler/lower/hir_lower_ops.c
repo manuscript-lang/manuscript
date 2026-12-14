@@ -47,7 +47,7 @@ static bool hl_is_null_expr(const MsNames *names, const MsExpr *e) {
 }
 
 static bool hl_const_literal_supported(Lower *cx, const MsRef *ref, MirTy dst_ty) {
-  return hl_literal_expr_supported(cx, hl_const_expr(cx, ref), dst_ty);
+  return hl_literal_expr_supported(cx, ref->decl.module, hl_const_expr(cx, ref), dst_ty);
 }
 
 static bool hl_one_conv_supported(Lower *cx, const LowerSubst *subst, const MsConversion *c) {
@@ -308,6 +308,7 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     MirTy ity = hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty);
     const MirTyData *d = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
     if (d != NULL && d->kind == MK_REF) { ity = d->elem; d = mir_ty_data(cx->module, ity); }
+    if (d != NULL && d->is_opt) { ity = d->elem; d = mir_ty_data(cx->module, ity); }
     return (d != NULL && d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].bytes) ||
            mir_ty_is_list(cx->module, ity, NULL);
   }
@@ -361,7 +362,7 @@ bool hl_switch_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
           if (ref == NULL || ref->kind != MS_REF_CASE) return false;
         }
       } else {
-        if (arm->bare || !hl_literal_expr_supported(cx, arm->path, sty)) return false;
+        if (arm->bare || !hl_literal_expr_supported(cx, hfn->module, arm->path, sty)) return false;
       }
     } else if (i + 1 != t->narms) {
       return false;
@@ -545,7 +546,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = d->is_opt ? mir_b_opt_none(hl->b, dst_ty)
                       : mir_b_emit(hl->b, MOP_AltNew, NULL, 0, mir_imm_case(d->id, ref->index), dst_ty);
     } else if (ref != NULL && ref->kind == MS_REF_CONSTANT) {
-      out = hl_emit_literal_expr(hl, hl_const_expr(hl->cx, ref), dst_ty);
+      out = hl_emit_literal_expr(hl, ref->decl.module, hl_const_expr(hl->cx, ref), dst_ty);
     } else if (ref != NULL && ref->kind == MS_REF_FUNCTION && dst_ty != MIR_VOID &&
                mir_ty_data(hl->cx->module, dst_ty)->kind == MK_FN) {
       const MsSymbolId id = fn_symbol_at(hl->cx, ref->decl);
@@ -770,6 +771,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     MirValue v = hl_load_operand(hl, rv->a, false, &ity);
     const MirTyData *d = mir_ty_data(hl->cx->module, ity);
     if (d->kind == MK_REF) { ity = d->elem; v = mir_b_load(hl->b, v, ity); d = mir_ty_data(hl->cx->module, ity); }
+    if (d->is_opt) { ity = d->elem; v = mir_b_opt_get(hl->b, v, ity); d = mir_ty_data(hl->cx->module, ity); }
     const MirValue buf = mir_b_type_get(hl->b, v, d->id, 0, hl->cx->module->type_defs.ptr[d->id].fields[0].ty);
     const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
     const MirValue raw = mir_b_type_get(hl->b, buf, bd->id, 1, hl->cx->module->type_defs.ptr[bd->id].fields[1].ty);
@@ -817,13 +819,13 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
       eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
     } else if (sty == MIR_STR) {
       static const MirParam str2[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
-      const MirValue lit = hl_emit_literal_expr(hl, arm->path, MIR_STR);
+      const MirValue lit = hl_emit_literal_expr(hl, hl->hfn->module, arm->path, MIR_STR);
       const MirValue a[2] = {scrut, lit};
       eq = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_eq", str2, 2, MIR_BOOL, false), a, 2);
     } else if (sty == MIR_BOOL && arm->path->kind == MS_E_BOOL) {
       eq = arm->path->u.flag ? scrut : mir_b_emit1(hl->b, MOP_Not, scrut, mir_imm_none(), MIR_BOOL);
     } else {
-      const MirValue lit = hl_emit_literal_expr(hl, arm->path, sty);
+      const MirValue lit = hl_emit_literal_expr(hl, hl->hfn->module, arm->path, sty);
       eq = mir_b_emit2(hl->b, MOP_ICmp, scrut, lit, mir_imm_cc(MCC_EQ), MIR_BOOL);
     }
     const MirBlock next = mir_b_new_block(hl->b);
