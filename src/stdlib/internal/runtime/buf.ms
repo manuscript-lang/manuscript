@@ -203,28 +203,33 @@ fn var Buf[T].clear_plain() Void {
 	self.len = 0
 }
 
+// Moves `count` elements starting at `start` bitwise into a fresh owning buffer.
+fn take_range[T](buf &Buf[T], start, count UInt) Buf[T] {
+	var out = buf_empty[T]()
+	if count == 0 { return out }
+
+	sz := buf_elem_size[T]()
+	fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { count * sz })
+	if sz > 0 {
+		void memcpy(
+			buf_slot_at[T](fresh, count, 0), buf_slot_at[T](buf.ptr, buf.len, start),
+			count * sz
+		)
+	}
+	out.ptr = fresh
+	out.len = count
+	out.cap = count
+	return out
+}
+
 // Moves `[start, end)` out into a fresh buffer and closes the gap (caller checks
 // bounds).
 fn var Buf[T].drain_range(start, end UInt) Buf[T] {
 	ensure_owned(self)
 
 	removed := end - start
-	var out = buf_empty[T]()
+	out := take_range(self, start, removed)
 	sz := buf_elem_size[T]()
-
-	if removed > 0 {
-		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { removed * sz })
-		if sz > 0 {
-			void memcpy(
-				buf_slot_at[T](fresh, removed, 0),
-				buf_slot_at[T](self.ptr, self.len, start), removed * sz
-			)
-		}
-		out.ptr = fresh
-		out.len = removed
-		out.cap = removed
-	}
-
 	tail := self.len - end
 	if tail > 0 and sz > 0 {
 		void memmove(
@@ -251,22 +256,8 @@ fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
 		ensure_owned(self)
 	}
 
+	deleted := take_range(self, start, delete_count)
 	sz := buf_elem_size[T]()
-	var deleted = buf_empty[T]()
-
-	if delete_count > 0 {
-		fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { delete_count * sz })
-		if sz > 0 {
-			void memcpy(
-				buf_slot_at[T](fresh, delete_count, 0),
-				buf_slot_at[T](self.ptr, self.len, start), delete_count * sz
-			)
-		}
-		deleted.ptr = fresh
-		deleted.len = delete_count
-		deleted.cap = delete_count
-	}
-
 	tail := self.len - start - delete_count
 	if tail > 0 and sz > 0 {
 		void memmove(
