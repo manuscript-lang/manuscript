@@ -4,7 +4,13 @@
 
 #include "base/arena.h"
 #include "base/intern.h"
-#include "cli/build_type.h"
+#include "driver/pipeline.h"
+
+/* "Debug", "Release", "MinSizeRel" or "ReleaseFast". */
+const char *ms_build_type_name(MsBuildType type);
+
+/* The level `name` spells, ignoring case; an empty name is `fallback`. False for any other name. */
+MS_NODISCARD bool ms_build_type_parse(MsSpan name, MsBuildType fallback, MsBuildType *out);
 
 /* The selection options of `ms test` and `ms bench`. */
 enum { MS_TEST_DEFAULT_TIMEOUT_MS = 60000 };

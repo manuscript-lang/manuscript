@@ -17,9 +17,8 @@
 #include "compiler/project/project.h"
 #include "tooling/diag_json.h"
 #include "cli/check_fix.h"
-#include "cli/check_selection.h"
 #include "tooling/checked_input.h"
-#include "cli/display.h"
+#include "cli/files.h"
 #include "tooling/findings.h"
 #include "tooling/snippet.h"
 #include "tooling/lint.h"
@@ -471,7 +470,7 @@ static int check_targets(MsArena *arena, const CheckOptions *options, const MsSt
   }
   if (run.fixes > 0) {
     (void)fprintf(stderr, "ms: applied %zu %s in %zu %s\n", run.fixes, run.fixes == 1 ? "fix" : "fixes",
-                  run.edited_count, run.edited_count == 1 ? "file" : "files");
+                  run.edited.len, run.edited.len == 1 ? "file" : "files");
   }
   ms_strbuild_free(&document);
   ms_strbuild_free(&err);

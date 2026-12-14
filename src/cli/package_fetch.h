@@ -3,8 +3,15 @@
 #ifndef MS_CLI_PACKAGE_FETCH_H
 #define MS_CLI_PACKAGE_FETCH_H
 
+#include "base/arena.h"
+#include "base/string.h"
 #include "cli/package_solve.h"
-#include "cli/package_git.h"
+
+typedef struct MsGit {
+  MsArena *arena;
+  MsString directory; /* owned: holds the log of the child's output */
+  MsSpan log;
+} MsGit;
 
 typedef struct MsGitRemote {
   MsGit git;

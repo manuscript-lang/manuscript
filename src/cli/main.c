@@ -1,91 +1,363 @@
-/* Driver: the `ms` entry point. */
+/* Driver: the `ms` entry point, option routing (`check --only`, `build --emit`, `dev doc`), and lightweight
+ * commands (`clean`, `build --emit`, `dev doc`). */
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #endif
 
+#include "base/arena.h"
+#include "base/cache.h"
 #include "base/cstr.h"
-#include "cli/command_routes.h"
+#include "base/dir.h"
+#include "base/file.h"
+#include "base/message.h"
+#include "base/path.h"
+#include "base/strbuild.h"
+#include "cli/bench_command.h"
+#include "cli/build_command.h"
 #include "cli/check_all_command.h"
+#include "cli/check_command.h"
+#include "cli/files.h"
 #include "cli/fmt_command.h"
 #include "cli/help_command.h"
 #include "cli/init_command.h"
-#include "lsp/lsp_command.h"
+#include "cli/invocation.h"
 #include "cli/package_commands.h"
-#include "cli/search_symbol_command.h"
-#include "cli/bench_command.h"
-#include "cli/clean_command.h"
 #include "cli/run_command.h"
+#include "cli/search_symbol_command.h"
 #include "cli/test_command.h"
+#include "compiler/hir/hir.h"
+#include "driver/pipeline.h"
+#include "lsp/lsp_command.h"
+#include "tooling/checked_input.h"
+#include "tooling/diag_json.h"
+#include "tooling/guide.h"
 
-enum { EXIT_USAGE = 2 };
+enum { EXIT_OK = 0, EXIT_FAILED = 1, EXIT_USAGE = 2, DOC_FORMAT = 2 };
 
-/* Commands the `ms` command line accepts. Borrowed static strings. */
-static const char *const COMMANDS[] = {
-    "check",   "fmt",    "build",  "run",    "test", "bench", "clean",
-    "init",    "install", "add",   "remove", "search", "lsp", "help",  "dev",
-};
+/* ---- `ms build --emit` ---- */
 
-static bool is_command(const char *word) {
-  for (size_t index = 0; index < sizeof COMMANDS / sizeof COMMANDS[0]; index++) {
-    if (ms_cstr_equal(word, COMMANDS[index])) return true;
+static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation, bool ir, bool hir_mode, bool optimize,
+                        bool tests, bool faults, MsSpan only) {
+  MsStrBuild out = ms_strbuild_new(), why = ms_strbuild_new();
+  bool ok = false;
+  if (hir_mode) {
+    HirProgram *hir = ms_hir_attach(&checked->program);
+    ok = hir != NULL && ms_hir_verify_program(hir, &why);
+    if (ok) {
+      for (size_t i = 0; i < hir->funcs.len; i++) ms_hir_print_func(&hir->funcs.ptr[i], checked->program.names, &out);
+    }
+  } else {
+    const MsLinkRequest release = {.build_type = MS_BUILD_RELEASE, .tests = tests};
+    BackendOptions options = optimize ? ms_pipeline_backend_options(&release) : (BackendOptions){.tests = tests};
+    options.verify = true;
+    ok = faults ? ms_backend_faults(&checked->program, checked->entry, tests, only, &out, &why)
+         : ir   ? ms_backend_ir(&checked->program, checked->entry, &options, &out, &why)
+                : ms_backend_mir(&checked->program, checked->entry, optimize, tests, &out, &why);
   }
-  return false;
-}
-
-static int dispatch(int argc, char **argv);
-
-/* Runs the command, then reports a standard output that could not be written (a full disk behind
- * `ms dev doc > file`, a closed descriptor): the buffered write fails only when the buffer is flushed, after the
- * command has succeeded, so without this check the truncated output would come with status 0. */
-int main(int argc, char **argv) {
-  const int status = dispatch(argc, argv);
-  const bool flushed = fflush(stdout) == 0 && !ferror(stdout);
-  if (!flushed) {
-    (void)fprintf(stderr, "ms: cannot write to standard output; the output is incomplete\n");
-    return status == 0 ? 1 : status;
+  int status = EXIT_FAILED;
+  if (ok) {
+    status = ms_cli_write_output(invocation->output, ms_strbuild_span(&out));
+  } else {
+    const MsSpan text = ms_strbuild_span(&why);
+    (void)fwrite(text.ptr, 1, text.len, stderr);
   }
+  ms_strbuild_free(&out);
+  ms_strbuild_free(&why);
   return status;
 }
 
+static int emit_command(int argc, char **argv) {
+  bool ir = false, hir_mode = false, optimize = false, tests = false, faults = false;
+  MsSpan only = {0};
+  int kept = 0;
+  for (int i = 0; i < argc; i++) {
+    if (ms_cstr_equal(argv[i], "--ir")) ir = true;
+    else if (ms_cstr_equal(argv[i], "--hir")) hir_mode = true;
+    else if (ms_cstr_equal(argv[i], "--tests")) tests = true;
+    else if (ms_cstr_equal(argv[i], "--faults")) faults = true;
+    else if (ms_cstr_equal(argv[i], "--opt")) optimize = true;
+    else if (ms_cstr_equal(argv[i], "--in")) {
+      if (i + 1 >= argc) {
+        (void)fprintf(stderr, "ms build: --in needs the text a source path contains\n");
+        return EXIT_USAGE;
+      }
+      only = ms_span_of_text(argv[++i]);
+    } else {
+      argv[kept++] = argv[i];
+    }
+  }
+  MsArena arena = ms_arena_new();
+  MsInvocation invocation = {0};
+  int status = ms_invocation_parse(&arena, "emit", kept, argv, &invocation);
+  if (status == 0) {
+    MsCheckedInput checked = {0};
+    if (ms_checked_input_load(&arena, &checked, invocation.filename, tests ? MS_INPUT_TESTS : MS_INPUT_PROGRAM)) {
+      status = emit_program(&checked, &invocation, ir, hir_mode, optimize, tests, faults, only);
+    } else {
+      status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
+    }
+    ms_checked_input_free(&checked);
+  }
+  ms_invocation_free(&invocation);
+  ms_arena_free(&arena);
+  return status;
+}
+
+/* ---- `ms dev doc` ---- */
+
+static void doc_field(MsStrBuild *out, const char *indent, const char *key, MsSpan value, bool always) {
+  if (value.len == 0 && !always) return;
+  ms_strbuild_append_text(out, ",\n");
+  ms_strbuild_append_text(out, indent);
+  ms_strbuild_append_byte(out, '"');
+  ms_strbuild_append_text(out, key);
+  ms_strbuild_append_text(out, "\": ");
+  ms_json_string(out, value);
+}
+
+static void doc_decl_json(MsStrBuild *out, const MsApiDecl *d) {
+  ms_strbuild_append_text(out, "        {\n          \"name\": ");
+  ms_json_string(out, d->name);
+  doc_field(out, "          ", "kind", d->kind, true);
+  doc_field(out, "          ", "doc", d->doc, false);
+  if (d->opaque) ms_strbuild_append_text(out, ",\n          \"opaque\": true");
+  doc_field(out, "          ", "declaration", d->declaration, true);
+  if (d->effects.len > 0) {
+    ms_strbuild_append_text(out, ",\n          \"effects\": [");
+    for (size_t i = 0; i < d->effects.len; i++) {
+      ms_strbuild_append_text(out, i > 0 ? ", " : "");
+      ms_json_string(out, d->effects.ptr[i]);
+    }
+    ms_strbuild_append_byte(out, ']');
+  }
+  if (d->members.len > 0) {
+    ms_strbuild_append_text(out, ",\n          \"members\": [\n");
+    for (size_t i = 0; i < d->members.len; i++) {
+      const MsApiMember *m = &d->members.ptr[i];
+      ms_strbuild_append_text(out, "          {\n            \"name\": ");
+      ms_json_string(out, m->name);
+      doc_field(out, "            ", "kind", m->kind, true);
+      doc_field(out, "            ", "signature", m->signature, true);
+      doc_field(out, "            ", "doc", m->doc, true);
+      doc_field(out, "            ", "contract", m->contract, false);
+      ms_strbuild_append_text(out, i + 1 < d->members.len ? "\n          },\n" : "\n          }\n");
+    }
+    ms_strbuild_append_text(out, "          ]");
+  }
+  ms_strbuild_append_text(out, "\n        }");
+}
+
+static int doc_command(int argc, char **argv) {
+  MsArena arena = ms_arena_new();
+  if (argc > 0) {
+    const int status = ms_usage_error(&arena, ms_message_format(&arena, "ms dev doc takes no arguments, got %S; run 'ms help dev'",
+                                                                ms_span_of_text(argv[0]), (MsSpan){0}));
+    ms_arena_free(&arena);
+    return status;
+  }
+  MsNames names;
+  ms_names_init(&names);
+  MsGuide guide = {0};
+  ms_guide_build(&arena, &names, &guide);
+  MsStrBuild out = ms_strbuild_new();
+  ms_strbuild_append(&out, ms_message_format(&arena, "{\n  \"format\": %z,\n  \"modules\": [\n", (size_t)DOC_FORMAT));
+  for (size_t m = 0; m < guide.count; m++) {
+    const MsApiModule *module = &guide.modules[m];
+    ms_strbuild_append_text(&out, "    {\n      \"path\": ");
+    ms_json_string(&out, module->path);
+    ms_strbuild_append_text(&out, ",\n      \"declarations\": [\n");
+    for (size_t d = 0; d < module->decls.len; d++) {
+      doc_decl_json(&out, &module->decls.ptr[d]);
+      ms_strbuild_append_text(&out, d + 1 < module->decls.len ? ",\n" : "\n");
+    }
+    ms_strbuild_append_text(&out, m + 1 < guide.count ? "      ]\n    },\n" : "      ]\n    }\n");
+  }
+  ms_strbuild_append_text(&out, "  ]\n}\n");
+  (void)fwrite(out.bytes.ptr, 1, out.bytes.len, stdout);
+  ms_strbuild_free(&out);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+  return EXIT_OK;
+}
+
+/* ---- `ms clean` ---- */
+
+static int clean_command(int argc, char **argv) {
+  bool user_cache = false;
+  MsSpan target = {0};
+  for (int i = 0; i < argc; i++) {
+    if (ms_cstr_equal(argv[i], "--user")) {
+      user_cache = true;
+    } else if (argv[i][0] == '-') {
+      (void)fprintf(stderr, "ms clean: unknown option %s; run 'ms help clean' for its options\n", argv[i]);
+      return EXIT_USAGE;
+    } else if (target.len == 0) {
+      target = ms_span_of_text(argv[i]);
+    } else {
+      (void)fprintf(stderr, "ms clean: expected at most one target path; run 'ms help clean'\n");
+      return EXIT_USAGE;
+    }
+  }
+  if (user_cache && target.len > 0) {
+    (void)fprintf(stderr, "ms clean: --user does not take a target path; remove the path or drop --user\n");
+    return EXIT_USAGE;
+  }
+  if (target.len > 0 && ms_path_kind(target) == MS_PATH_MISSING) {
+    (void)fprintf(stderr, "ms clean: path does not exist: %.*s\n", (int)target.len, (const char *)target.ptr);
+    return EXIT_FAILED;
+  }
+  MsStrBuild root = ms_strbuild_new();
+  if (user_cache) ms_cache_user_dir(&root);
+  else ms_cli_cache_root(target, &root);
+  const MsSpan path = ms_strbuild_span(&root);
+  bool existed = false;
+  const bool ok = ms_cache_clean(path, &existed);
+  if (!ok) (void)fprintf(stderr, "ms clean: cannot remove cache directory %.*s\n", (int)path.len, (const char *)path.ptr);
+  else if (existed) (void)printf("Cleaned %.*s\n", (int)path.len, (const char *)path.ptr);
+  else (void)printf("Cache already clean (%.*s)\n", (int)path.len, (const char *)path.ptr);
+  ms_strbuild_free(&root);
+  return ok ? EXIT_OK : EXIT_FAILED;
+}
+
+/* ---- Option routing (`check --only`, `build --emit`, `dev doc`) ---- */
+
+typedef enum { OPTION_ABSENT, OPTION_FOUND, OPTION_NEEDS_VALUE } OptionState;
+
+static OptionState take_value(int *argc, char **argv, const char *name, char **value) {
+  const MsSpan flag = ms_span_of_text(name);
+  for (int i = 0; i < *argc; i++) {
+    if (ms_cstr_equal(argv[i], "--")) break;
+    const MsSpan arg = ms_span_of_text(argv[i]);
+    const bool joined = arg.len > flag.len && ms_span_starts_with(arg, flag) && arg.ptr[flag.len] == '=';
+    if (!joined && !ms_cstr_equal(argv[i], name)) continue;
+    int used = 1;
+    if (joined) *value = argv[i] + flag.len + 1;
+    else if (i + 1 < *argc) {
+      *value = argv[i + 1];
+      used = 2;
+    } else {
+      return OPTION_NEEDS_VALUE;
+    }
+    for (int j = i + used; j < *argc; j++) argv[j - used] = argv[j];
+    *argc -= used;
+    return OPTION_FOUND;
+  }
+  return OPTION_ABSENT;
+}
+
+static void prepend_arg(int *argc, char **argv, char *text) {
+  memmove(argv + 1, argv, (size_t)*argc * sizeof argv[0]);
+  argv[0] = text;
+  (*argc)++;
+}
+
+static int check_route(int argc, char **argv) {
+  char *only = NULL;
+  const OptionState state = take_value(&argc, argv, "--only", &only);
+  if (state == OPTION_NEEDS_VALUE) {
+    (void)fprintf(stderr, "ms check: --only needs types, lint or fmt; run 'ms help check'\n");
+    return EXIT_USAGE;
+  }
+  if (state == OPTION_ABSENT) return ms_check_all_command(argc, argv);
+  if (ms_cstr_equal(only, "types")) return ms_check_types_command(argc, argv);
+  if (ms_cstr_equal(only, "lint")) return ms_lint_command(argc, argv);
+  if (ms_cstr_equal(only, "fmt")) {
+    prepend_arg(&argc, argv, "--check");
+    return ms_fmt_command(argc, argv);
+  }
+  (void)fprintf(stderr, "ms check: unknown --only %s; use types, lint or fmt, or leave it out to run all three\n", only);
+  return EXIT_USAGE;
+}
+
+static int build_route(int argc, char **argv) {
+  char *emit = NULL;
+  const OptionState state = take_value(&argc, argv, "--emit", &emit);
+  if (state == OPTION_NEEDS_VALUE) {
+    (void)fprintf(stderr, "ms build: --emit needs mir or ir; run 'ms help build'\n");
+    return EXIT_USAGE;
+  }
+  if (state == OPTION_ABSENT) return ms_build_command(argc, argv);
+  if (ms_cstr_equal(emit, "mir")) return emit_command(argc, argv);
+  if (ms_cstr_equal(emit, "hir")) {
+    prepend_arg(&argc, argv, "--hir");
+    return emit_command(argc, argv);
+  }
+  if (ms_cstr_equal(emit, "faults")) {
+    prepend_arg(&argc, argv, "--faults");
+    return emit_command(argc, argv);
+  }
+  if (ms_cstr_equal(emit, "ir")) {
+    prepend_arg(&argc, argv, "--ir");
+    return emit_command(argc, argv);
+  }
+  (void)fprintf(stderr, "ms build: unknown --emit %s; use mir, ir or faults\n", emit);
+  return EXIT_USAGE;
+}
+
+static int dev_route(int argc, char **argv) {
+  if (argc >= 1 && ms_cstr_equal(argv[0], "doc")) return doc_command(argc - 1, argv + 1);
+  (void)fputs(ms_help_page(ms_span_of_text("dev")), argc == 0 ? stdout : stderr);
+  return argc == 0 ? EXIT_OK : EXIT_USAGE;
+}
+
+/* ---- Entry point and command dispatch ---- */
+
+typedef struct CommandEntry {
+  const char *name;
+  int (*fn)(int argc, char **argv);
+} CommandEntry;
+
+static const CommandEntry COMMANDS[] = {
+    {"check", check_route},
+    {"fmt", ms_fmt_command},
+    {"build", build_route},
+    {"run", ms_run_command},
+    {"test", ms_test_command},
+    {"bench", ms_bench_command},
+    {"clean", clean_command},
+    {"init", ms_init_command},
+    {"install", ms_install_command},
+    {"add", ms_add_command},
+    {"remove", ms_remove_command},
+    {"search", ms_search_symbol_command},
+    {"lsp", ms_lsp_command},
+    {"help", ms_help_command},
+    {"dev", dev_route},
+};
+
 static int dispatch(int argc, char **argv) {
 #ifdef _WIN32
-  /* Recorded output is byte exact: no LF to CRLF translation on the standard streams. */
   (void)_setmode(_fileno(stdin), _O_BINARY);
   (void)_setmode(_fileno(stdout), _O_BINARY);
   (void)_setmode(_fileno(stderr), _O_BINARY);
 #endif
   if (argc < 2 || ms_cstr_equal(argv[1], "--help") || ms_cstr_equal(argv[1], "-h")) {
     ms_help_print_top();
-    return 0;
+    return EXIT_OK;
   }
-  if (ms_cstr_equal(argv[1], "--version")) {
-    return ms_version_command(argc - 2, argv + 2);
+  if (ms_cstr_equal(argv[1], "--version")) return ms_version_command(argc - 2, argv + 2);
+  for (size_t i = 0; i < MS_COUNT_OF(COMMANDS); i++) {
+    if (!ms_cstr_equal(argv[1], COMMANDS[i].name)) continue;
+    if (ms_help_requested(argc - 2, argv + 2)) {
+      (void)fputs(ms_help_page(ms_span_of_text(argv[1])), stdout);
+      return EXIT_OK;
+    }
+    return COMMANDS[i].fn(argc - 2, argv + 2);
   }
-  if (!is_command(argv[1])) {
-    ms_help_unknown_command(ms_span_of_text(argv[1]));
-    return EXIT_USAGE;
+  ms_help_unknown_command(ms_span_of_text(argv[1]));
+  return EXIT_USAGE;
+}
+
+int main(int argc, char **argv) {
+  const int status = dispatch(argc, argv);
+  if (fflush(stdout) != 0 || ferror(stdout)) {
+    (void)fprintf(stderr, "ms: cannot write to standard output; the output is incomplete\n");
+    return status == 0 ? EXIT_FAILED : status;
   }
-  if (ms_help_requested(argc - 2, argv + 2)) {
-    (void)fputs(ms_help_page(ms_span_of_text(argv[1])), stdout);
-    return 0;
-  }
-  if (ms_cstr_equal(argv[1], "help")) return ms_help_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "check")) return ms_check_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "fmt")) return ms_fmt_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "build")) return ms_build_route(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "run")) return ms_run_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "test")) return ms_test_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "bench")) return ms_bench_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "clean")) return ms_clean_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "dev")) return ms_dev_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "search")) return ms_search_symbol_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "lsp")) return ms_lsp_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "init")) return ms_init_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "install")) return ms_install_command(argc - 2, argv + 2);
-  if (ms_cstr_equal(argv[1], "add")) return ms_add_command(argc - 2, argv + 2);
-  return ms_remove_command(argc - 2, argv + 2);
+  return status;
 }
