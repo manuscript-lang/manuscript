@@ -376,3 +376,88 @@ const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t,
   }
   return NULL;
 }
+
+MirValue hl_load_index(HirLowerCtx *hl, HirLocal idx_loc) {
+  const MirTy ity = hl->local_tys[idx_loc];
+  MirValue iv = hl->slots[idx_loc] != MIR_NONE ? mir_b_load(hl->b, hl->slots[idx_loc], ity)
+                                               : mir_b_use_var(hl->b, hl->vars[idx_loc]);
+  if (ity != MIR_INT) iv = mir_b_emit1(hl->b, MOP_Conv, iv, mir_imm_none(), MIR_INT);
+  return iv;
+}
+
+MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, MirTy *elem_out) {
+  const MirTyData *d = mir_ty_data(hl->cx->module, seq_ty);
+  MirTy elem = MIR_UINT8;
+  const bool is_bytes = d->kind == MK_TYPE && hl->cx->module->type_defs.ptr[d->id].bytes;
+  if (!is_bytes) (void)mir_ty_is_list(hl->cx->module, seq_ty, &elem);
+  const MirTypeDef *ldef = &hl->cx->module->type_defs.ptr[d->id];
+  const MirValue buf = mir_b_type_get(hl->b, seq, d->id, 0, ldef->fields[0].ty);
+  const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
+  const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bd->id];
+  const MirValue base_opt = mir_b_type_get(hl->b, buf, bd->id, 0, bdef->fields[0].ty);
+  const MirValue len_u = mir_b_type_get(hl->b, buf, bd->id, 1, bdef->fields[1].ty);
+  const MirValue len = mir_b_ty(hl->b, len_u) == MIR_INT ? len_u : mir_b_emit1(hl->b, MOP_Conv, len_u, mir_imm_none(), MIR_INT);
+  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, idx, len, mir_imm_none(), MIR_INT);
+  hl_emit_fault_site(hl, checked);
+  const MirValue base = mir_b_ty(hl->b, base_opt) == MIR_PTR ? base_opt : mir_b_opt_get(hl->b, base_opt, MIR_PTR);
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
+  mir_layouts_free(&l);
+  if (elem_out != NULL) *elem_out = elem;
+  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, stride)),
+                     mir_imm_none(), MIR_PTR);
+}
+
+static uint32_t hl_map_entry_ptr_fn(Lower *cx, MirTy map_ty) {
+  const MsTy src = lower_source_type(cx, map_ty);
+  if (src == MS_TY_NONE || ms_ty_arg_count(&cx->program->types, src) != 2) return MIR_NONE;
+  const MsDef *def = ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def);
+  const uint32_t mod = cx->program->symbols.ptr[def->symbol].module;
+  MsName name = MS_NAME_EMPTY;
+  if (!ms_names_find(cx->program->names, ms_span_of_text("map_entry_ptr"), &name)) return MIR_NONE;
+  for (MsSymbolId i = 1; i < cx->program->symbols.len; i++) {
+    const MsSymbol *sym = &cx->program->symbols.ptr[i];
+    if (sym->module == mod && sym->kind == MS_SYMBOL_FN && sym->name == name && sym->decl != NULL) {
+      const LowerTarget target = lower_symbol_target(cx, i);
+      return lower_instance(cx, &target, ms_ty_args(&cx->program->types, src), 2, NULL);
+    }
+  }
+  return MIR_NONE;
+}
+
+MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_loc, MirTy *val_out) {
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  (void)mir_ty_is_map(hl->cx->module, map_ty, &kty, &vty);
+  const uint32_t probe = hl_map_entry_ptr_fn(hl->cx, map_ty);
+  const MirTy raw_kty = hl->local_tys[key_loc];
+  MirValue key = hl->slots[key_loc] != MIR_NONE ? mir_b_load(hl->b, hl->slots[key_loc], raw_kty)
+                                                : mir_b_use_var(hl->b, hl->vars[key_loc]);
+  const MirTyData *kd = mir_ty_data(hl->cx->module, raw_kty);
+  if (kd != NULL && kd->kind == MK_REF) key = mir_b_load(hl->b, key, kd->elem);
+  const MirValue opt_slot = mir_b_call2(hl->b, probe, map, key);
+  hl_emit_unwind_check(hl);
+  const MirBlock found = mir_b_new_block(hl->b), missing = mir_b_new_block(hl->b);
+  mir_b_cond(hl->b, mir_b_opt_is_some(hl->b, opt_slot), found, missing);
+  mir_b_seal_block(hl->b, found);
+  mir_b_seal_block(hl->b, missing);
+  mir_b_switch_to(hl->b, missing);
+  const MirValue shape = lower_shape(hl->cx, hl->b, kty);
+  const MirValue kslot = mir_b_slot_with(hl->b, kty, key, false);
+  static const MirParam rp[2] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+  const MirValue ra[2] = {shape, kslot};
+  const MirValue ktxt = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_test_repr", rp, 2, MIR_STR, true), ra, 2);
+  static const MirParam cp[2] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
+  const MirValue ca[2] = {mir_b_str_cstr(hl->b, "map key not found: "), ktxt};
+  const MirValue msg = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_concat", cp, 2, MIR_STR, true), ca, 2);
+  mir_b_drop(hl->b, ktxt);
+  static const MirParam pp[1] = {{MIR_STR, (uint8_t)MM_BORROW}};
+  (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_panic", pp, 1, MIR_VOID, false), &msg, 1);
+  mir_b_drop(hl->b, msg);
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, found);
+  const MirTypeDef *mdef = &hl->cx->module->type_defs.ptr[mir_ty_data(hl->cx->module, map_ty)->id];
+  const uint32_t slot_id = mir_ty_data(hl->cx->module, mdef->map_slot1 - 1)->id;
+  if (val_out != NULL) *val_out = vty;
+  return mir_b_ptr_field(hl->b, mir_b_opt_get(hl->b, opt_slot, MIR_PTR), slot_id, 2);
+}

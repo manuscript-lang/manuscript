@@ -124,10 +124,10 @@ static bool hl_is_known_str_rt(MsSpan nm) {
   static const char *const OPS[] = {
       "starts_with", "ends_with", "contains",   "equals",        "compare",     "slice",
       "split",       "split_at",  "split_first","replace",       "repeat",      "parse_int",
-      "parse_float", "trim",      "trim_start", "trim_end",      "scalar_at",   "scalar_length",
-      "scalar_text", "index_of",  "last_index_of", "to_lowercase", "to_uppercase", "upper",
-      "lower",       "quote",     "between",    "to_bytes",      "is_ascii",    "lines",
-      "fields",      "chars"};
+      "parse_float", "trim",      "trim_start", "trim_end",      "trim_by",     "scalar_at",
+      "scalar_length", "scalar_text", "index_of", "last_index_of", "to_lowercase", "to_uppercase",
+      "upper",       "lower",     "quote",      "between",       "to_bytes",    "view_bytes",
+      "is_ascii",    "lines",     "fields",     "chars",         "concat",      "count"};
   for (size_t i = 0; i < MS_COUNT_OF(OPS); i++) {
     if (ms_span_is_text(nm, OPS[i])) return true;
   }

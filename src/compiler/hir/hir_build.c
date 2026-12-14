@@ -241,10 +241,11 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
     const HirPlaceId at = hb_expr(b, idx_at);
     if (base != HIR_NO_PLACE && at != HIR_NO_PLACE) {
       HirLocal idx_loc = b->fn->places.ptr[at].root;
-      if (b->fn->places.ptr[at].proj_len > 0) {
-        const MsTy ity = ms_facts_type(b->facts, idx_at->id);
+      const MsConversion *narrow = ms_facts_conversion_of(b->facts, idx_at->id, MS_CONV_NARROW);
+      if (b->fn->places.ptr[at].proj_len > 0 || narrow != NULL) {
+        const MsTy ity = narrow != NULL ? narrow->to : ms_facts_type(b->facts, idx_at->id);
         const HirPlaceId tmp = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = ity, .a = hb_op(at, idx_at->id)},
-                                              ity, idx_at->pos, idx_at->id);
+                                              ity, idx_at->pos, 0);
         idx_loc = b->fn->places.ptr[tmp].root;
       }
       return hb_place_extend(b, base, (HirProj){.kind = HP_INDEX, .idx = idx_loc}, ty);
@@ -829,10 +830,12 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       MsTy cty = MS_TY_NONE;
       if (is_range) {
         cty = ety;
-        const HirPlaceId start = hb_expr(b, iter_expr->u.call.args.ptr[0].value);
-        end_p = hb_expr(b, iter_expr->u.call.args.ptr[1].value);
-        idx_p = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = cty, .a = hb_op(start, iter_expr->u.call.args.ptr[0].value->id)},
-                               cty, stmt->pos, 0);
+        const MsExpr *lo_expr = iter_expr->u.call.args.ptr[0].value;
+        const MsExpr *hi_expr = iter_expr->u.call.args.ptr[1].value;
+        const HirPlaceId start = hb_expr(b, lo_expr);
+        const HirPlaceId end_raw = hb_expr(b, hi_expr);
+        idx_p = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = cty, .a = hb_op(start, lo_expr->id)}, cty, stmt->pos, 0);
+        end_p = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = cty, .a = hb_op(end_raw, hi_expr->id)}, cty, stmt->pos, 0);
       } else {
         iter_p = hb_place_of_expr(b, iter_expr);
         for (uint32_t loc = t0; loc < b->fn->locals.len; loc++) {
