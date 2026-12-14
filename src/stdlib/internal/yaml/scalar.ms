@@ -314,12 +314,18 @@ fn fold_plain(text String) String {
 	return result
 }
 
+// Consumes characters until end of input or a character in `stop`.
+fn read_until(var flow &Flow, stop &String) String {
+	var out = ""
+	while peek(flow) != "" and not stop.contains(peek(flow)) {
+		out = out.concat(advance(flow))
+	}
+	return out
+}
+
 // The name of an anchor or alias after its `&` or `*`.
 export fn anchor_name(var flow &Flow) String! {
-	var name = ""
-	while peek(flow) != "" and not " \t\n,[]{}".contains(peek(flow)) {
-		name = name.concat(advance(flow))
-	}
+	name := read_until(flow, " \t\n,[]{}")
 	if name == "" { return error(flow_invalid(flow, "empty anchor name")) }
 
 	return ok(name)
@@ -329,10 +335,7 @@ export fn anchor_name(var flow &Flow) String! {
 fn verbatim_tag(var flow &Flow) String! {
 	advance(flow)
 
-	var uri = ""
-	while peek(flow) != "" and peek(flow) != ">" and not " \t\n".contains(peek(flow)) {
-		uri = uri.concat(advance(flow))
-	}
+	uri := read_until(flow, "> \t\n")
 	if peek(flow) != ">" {
 		return error(flow_invalid(flow, "unterminated verbatim tag"))
 	}
@@ -347,9 +350,7 @@ fn verbatim_tag(var flow &Flow) String! {
 fn tag_name(flow &Flow, handles &Map[String, String], name &String) String! {
 	// `!!name` and `!handle!name` expand through the declared prefixes.
 	if name.starts_with("!") {
-		var prefix = "tag:yaml.org,2002:"
-		declared := handles.get("!!")
-		if declared != null { prefix = declared.clone() }
+		prefix := handles.get("!!").clone() or "tag:yaml.org,2002:"
 		return ok(f"{prefix}{name.slice(1, name.length())}")
 	}
 
@@ -381,10 +382,7 @@ export fn tag_token(var flow &Flow, handles &Map[String, String]) String! {
 	advance(flow)
 	if peek(flow) == "<" { return verbatim_tag(flow) }
 
-	var name = ""
-	while peek(flow) != "" and not " \t\n,[]{}".contains(peek(flow)) {
-		name = name.concat(advance(flow))
-	}
+	name := read_until(flow, " \t\n,[]{}")
 	return tag_name(flow, handles, name)
 }
 

@@ -74,8 +74,8 @@ enum TarFormat {
 export type TarItem {
 	name Bytes
 	kind TarType
-	start, length, size UInt
-	truncated Bool
+	start, length, size UInt = 0
+	truncated Bool = false
 }
 
 type TarReader {
@@ -436,6 +436,13 @@ fn is_pax_time_key(key &Bytes) Bool {
 	)
 }
 
+fn parse_dec_uint(s &Bytes) UInt! {
+	n := parse_dec(s)?.to_uint64()
+	if n == null { return error(invalid_data()) }
+
+	return ok(n)
+}
+
 fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 	key := record.key
 	val := record.value
@@ -450,16 +457,14 @@ fn merge_record(var item &TarItem, record &PaxRecord) Bool {
 		return parse_dec(val).is_ok()
 	}
 	if is_pax_time_key(key) { return parse_pax_time(val) }
-	if not (key == "size".view_bytes()) { return true }
+	if key != "size".view_bytes() { return true }
 
-	parsed := parse_dec(val)
-	if parsed.is_error() { return false }
+	if size := parse_dec_uint(val) {
+		item.size = size
+		return true
+	}
 
-	size := parsed.get_or(0).to_uint64()
-	if size == null { return false }
-
-	item.size = size
-	return true
+	return false
 }
 
 fn merge_pax(var item &TarItem, records &List[PaxRecord]) Bool {
@@ -490,13 +495,6 @@ fn place_data(data &Bytes, var r &TarReader, var item &TarItem, body_size UInt) 
 	item.truncated = body_size > available
 	item.length = if item.truncated { available } else { body_size }
 	r.pos += item.length
-}
-
-fn empty_tar_item() TarItem {
-	return TarItem(
-		name: Bytes([]), kind: TarType.OldRegular, start: 0, length: 0, size: 0,
-		truncated: false
-	)
 }
 
 // What the extended headers before an entry say about it.
@@ -535,13 +533,9 @@ fn check_end_marker(data &Bytes, var r &TarReader) Void! {
 fn header_item(data &Bytes, hdr_start UInt, format TarFormat, size UInt) TarItem {
 	prefix := header_prefix(data, hdr_start, format)
 	short_name := parse_c_string(data, hdr_start, NAME_FIELD)
-	var item = empty_tar_item()
-	item.kind = tar_type(data.get(hdr_start + 156).to_int())
-	item.size = size
-
+	kind := tar_type(data.get(hdr_start + 156).to_int())
 	if prefix.is_empty() {
-		item.name = short_name
-		return item
+		return TarItem(name: short_name, kind: kind, size: size)
 	}
 
 	var b = BytesBuilder()
@@ -549,8 +543,7 @@ fn header_item(data &Bytes, hdr_start UInt, format TarFormat, size UInt) TarItem
 	b.append_bytes(prefix)
 	b.append(b'/')
 	b.append_bytes(short_name)
-	item.name = b.build()
-	return item
+	return TarItem(name: b.build(), kind: kind, size: size)
 }
 
 // Takes the `declared` bytes of a special entry's body and returns where they start.
@@ -590,14 +583,17 @@ fn read_long(
 	if item.kind != TarType.GnuLongName { return ok() }
 
 	parsed_long := parse_c_string(data, bstart, declared)
-	if parsed_long.is_empty() { return ok() }
-
-	pending.long_name = parsed_long
+	if not parsed_long.is_empty() { pending.long_name = parsed_long }
 }
 
 // Whether `kind` marks a PAX extended header.
 fn is_pax_header(kind TarType) Bool {
 	return kind == TarType.PaxHeader or kind == TarType.PaxGlobal
+}
+
+// Whether `kind` marks a GNU long name or long link entry.
+fn is_long_header(kind TarType) Bool {
+	return kind == TarType.GnuLongName or kind == TarType.GnuLongLink
 }
 
 // Whether `kind` marks a header whose data informs the header that follows it.
@@ -617,16 +613,9 @@ export fn tar_header_size(block &Bytes) UInt! {
 export fn tar_pax_size(data &Bytes) UInt?! {
 	var found UInt? = null
 	size_key := "size".view_bytes()
-
 	for record in parse_pax(data)? {
-		if record.key != size_key { continue }
-
-		parsed := parse_dec(record.value)?.to_uint64()
-		if parsed == null { return error(invalid_data()) }
-
-		found = parsed
+		if record.key == size_key { found = parse_dec_uint(record.value)? }
 	}
-
 	return ok(found)
 }
 
@@ -674,32 +663,18 @@ fn read_entry(
 	declared := body_size_of(item)
 	r.pad = padding(declared)
 
-	if is_extension_header(item.kind) {
-		if read_extended(data, r, item, declared, pending)? { return ok(item) }
+	if is_long_header(item.kind) {
+		read_long(data, r, item, declared, pending)?
+		return ok(null)
+	}
+
+	if is_pax_header(item.kind) {
+		if read_pax(data, r, item, declared, pending)? { return ok(item) }
 		return ok(null)
 	}
 
 	finish_item(data, r, item, format, pending)?
 	return ok(item)
-}
-
-// Whether `kind` marks a GNU long name or long link entry.
-fn is_long_header(kind TarType) Bool {
-	return kind == TarType.GnuLongName or kind == TarType.GnuLongLink
-}
-
-// Reads a PAX or GNU long entry; returns whether it is a global header, which is an
-// entry of its own.
-fn read_extended(
-	data &Bytes, var r &TarReader, var item &TarItem, declared UInt,
-	var pending &Pending
-) Bool! {
-	if is_long_header(item.kind) {
-		read_long(data, r, item, declared, pending)?
-		return ok(false)
-	}
-
-	return read_pax(data, r, item, declared, pending)
 }
 
 export fn tar_next(data &Bytes, var r &TarReader) TarItem?! {

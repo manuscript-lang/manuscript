@@ -388,17 +388,11 @@ fn shape_text(segment &Segment) String {
 // What the routes say about one request path.
 type Lookup {
 	// Captures of that route.
-	params RouteParams
+	params RouteParams = RouteParams(values: {})
 	// Methods that have a route for the path, for `Allow`.
-	allow List[String]
+	allow List[String] = []
 	// The matching route for the method, if any.
 	found UInt?
-}
-
-// The lookup for a path that is not absolute (such as `*` or an empty path): no route
-// matches it.
-fn unrouted() Lookup {
-	return Lookup(params: RouteParams(values: {}), allow: [], found: null)
 }
 
 fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
@@ -480,7 +474,7 @@ fn dispatch(
 	found := if exchange.path().starts_with("/") {
 		lookup(routes, method, split_path(exchange.path()))
 	} else {
-		unrouted()
+		Lookup()
 	}
 	var every List[String] = []
 	if method == "OPTIONS" and exchange.path() == "*" {
@@ -608,16 +602,10 @@ fn with_request_id(var exchange &HttpExchange, next fn(var &HttpExchange) Void!)
 }
 
 fn usable_id(id &String) Bool {
-	if id.length() < 1 or id.length() > 128 { return false }
-
-	bytes := id.view_bytes()
-
-	for i in 0..bytes.length() {
-		b := bytes.get(i).to_int()
-		if b <= 32 or b >= 127 { return false }
-	}
-
-	return true
+	return (
+		id.length() >= 1 and id.length() <= 128
+		and id.view_bytes().values().all(b => b > b' ' and b < 127)
+	)
 }
 
 // One request as `access_log` writes it.
@@ -657,7 +645,7 @@ fn with_access_log(
 
 	result := next(exchange)
 	sent := snapshot(state)
-	status := answered(sent.status, result.is_ok())
+	status := if sent.status != 0 { sent.status } else if result.is_ok() { 204 } else { 500 }
 	entry := AccessEntry(
 		method: method, path: path, protocol: protocol, status: status,
 		bytes: sent.bytes,
@@ -665,11 +653,4 @@ fn with_access_log(
 	)
 	void logger.info("request", entry)
 	return result
-}
-
-fn answered(status Int, succeeded Bool) Int {
-	if status != 0 { return status }
-	if succeeded { return 204 }
-
-	return 500
 }

@@ -220,6 +220,35 @@ fn var JpegBits.run_length(data &Bytes, r UInt) UInt {
 	return pow2(r) + self.take_bits(data, r)
 }
 
+// Decodes run-length coded AC coefficients across `from..=to`; progressive scans record
+// end-of-band runs in `eobrun`.
+fn var JpegBits.ac_band(
+	data &Bytes, var comp &JpegComponent, base UInt, ac &JpegHuffman, progressive Bool
+) Void {
+	var zi UInt = if progressive { self.scan.ss } else { 1 }
+	end UInt := if progressive { self.scan.se } else { BLOCK_COEFS - 1 }
+
+	while zi <= end {
+		rs := self.symbol(data, ac)
+		if rs == null { return }
+
+		r := rs / 16
+		size := rs % 16
+
+		if size != 0 {
+			self.coefficient(data, comp, base, zi + r, size)
+			if self.failed { return }
+
+			zi += r + 1
+		} else if r == 15 {
+			zi += 16
+		} else {
+			if progressive { self.eobrun = self.run_length(data, r) - 1 }
+			return
+		}
+	}
+}
+
 // A sequential block: the DC difference, then run-length coded AC coefficients.
 fn var JpegBits.baseline(
 	data &Bytes, var comp &JpegComponent, base UInt, dc, ac &JpegHuffman
@@ -228,28 +257,7 @@ fn var JpegBits.baseline(
 	if self.failed { return }
 
 	comp.coef[base] = comp.pred
-
-	var zi UInt = 1
-
-	while zi < BLOCK_COEFS {
-		rs := self.symbol(data, ac)
-		if rs == null { return }
-
-		r := rs / 16
-		size := rs % 16
-
-		if size == 0 {
-			if r != 15 { return }
-
-			zi += 16
-			continue
-		}
-
-		self.coefficient(data, comp, base, zi + r, size)
-		if self.failed { return }
-
-		zi += r + 1
-	}
+	self.ac_band(data, comp, base, ac, false)
 }
 
 // A progressive first DC scan: the difference, scaled by `al`.
@@ -278,27 +286,7 @@ fn var JpegBits.ac_first(
 		return
 	}
 
-	var zi UInt = self.scan.ss
-
-	while zi <= self.scan.se {
-		rs := self.symbol(data, ac)
-		if rs == null { return }
-
-		r := rs / 16
-		size := rs % 16
-
-		if size != 0 {
-			self.coefficient(data, comp, base, zi + r, size)
-			if self.failed { return }
-
-			zi += r + 1
-		} else if r == 15 {
-			zi += 16
-		} else {
-			self.eobrun = self.run_length(data, r) - 1
-			return
-		}
-	}
+	self.ac_band(data, comp, base, ac, true)
 }
 
 // Adds one correction bit to the nonzero coefficient at `at`.
