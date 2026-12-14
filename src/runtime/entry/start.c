@@ -20,7 +20,6 @@
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
-#include "runtime/core/promise.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 #include "runtime/io/io.h"

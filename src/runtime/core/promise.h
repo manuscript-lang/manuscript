@@ -1,4 +1,4 @@
-/* promise.h: promises, wait groups, cancel switches, cross-isolate ops, and promise/group/cancel ABI. */
+/* promise.h: promises, wait groups, cancel switches, and promise/group/cancel ABI. */
 #ifndef MS_RUNTIME_CORE_PROMISE_H
 #define MS_RUNTIME_CORE_PROMISE_H
 
@@ -28,8 +28,6 @@ enum {
 };
 
 #define MS_WAITER_CANCELLED INT64_MIN
-
-typedef bool (*MsPromiseRetry)(MsPromise id, uintptr_t state, uint32_t bits);
 
 /* ---- lifecycle & work ---- */
 
@@ -63,37 +61,13 @@ MsPromise ms_promise_start_here(MsObj *closure, const MsString *site) MS_NONNULL
 MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
 MsPromise ms_promise_start_idle(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
 MsPromise ms_promise_defer(MsObj *closure) MS_NONNULL_ARGS(1);
-
-/* ---- I/O promises & foreign watches ---- */
-
 MsPromise ms_promise_sleep(int64_t ns);
-void ms_promise_io_done_unit(MsPromise id);
-void ms_promise_io_done(MsPromise id);
-void ms_promise_io_done_int(MsPromise id, int64_t value);
-void ms_promise_io_done_block(MsPromise id, void *block, const MsTypeDesc *desc) MS_NONNULL_ARGS(2, 3);
-void ms_promise_on_drop(MsPromise id, MsPromiseRetry cancel, uintptr_t state) MS_NONNULL_ARGS(2);
-void ms_promise_set_remote_wake(MsPromise id);
-void ms_promise_watch(MsPromise id, uint64_t token);
-int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token);
 
-/* ---- remote promise ops (promise_end.c) ---- */
+/* ---- cross-isolate mail opcodes ---- */
 
-#define MS_MAIL_ASK 0x40u
-#define MS_MAIL_WATCH 0x41u
+#define MS_MAIL_SWITCH 0x42u
+#define MS_MAIL_CANCEL_ID 0x43u
 #define MS_MAIL_START 0x44u
-
-int64_t ms_remote_wait(MsPromise id, int64_t timeout_ns);
-bool ms_remote_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out);
-void ms_remote_cancel(MsPromise id);
-void ms_remote_limit(MsPromise id, int64_t timeout_ns);
-bool ms_remote_end(MsPromise id);
-void ms_remote_drop(MsPromise id);
-MsFaultText ms_remote_fault_report(MsPromise id);
-void ms_remote_on_cancel(MsPromise id, int64_t cancel);
-bool ms_remote_run_inline(MsPromise id);
-bool ms_remote_watch_post(MsPromise id, uint64_t token);
-void ms_remote_serve(MsMail *mail);
-void ms_remote_watch(MsMail *mail);
 
 /* ---- wait groups & cancel switches (group.c) ---- */
 
@@ -107,11 +81,8 @@ int64_t ms_group_poll(int64_t group);
 void ms_group_free(int64_t group);
 int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from);
 void ms_group_finished(MsPromise id, bool failed);
-void ms_group_member_remote(MsPromise id);
 void ms_groups_teardown(void);
 
-#define MS_MAIL_SWITCH 0x42u
-#define MS_MAIL_CANCEL_ID 0x43u
 enum { SWITCH_FIRE = 1, SWITCH_REGISTER, SWITCH_UNREGISTER, SWITCH_FREE };
 
 int64_t ms_cancel_new(void);

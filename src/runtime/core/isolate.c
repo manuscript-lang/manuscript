@@ -18,7 +18,6 @@ typedef struct IsoSlot {
   alignas(MS_CACHE_LINE) _Atomic uint32_t state;
   _Atomic uint32_t load;
   _Atomic uint32_t nudged;
-  _Atomic uint32_t want_cancel;
   _Atomic(MsMail *) mail;
   MsWakeFn wake;
   void *wake_argument;
@@ -91,7 +90,6 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     atomic_fetch_and(&iso_looking, ~(UINT64_C(1) << i));
     atomic_store(&iso_slots[i].load, 0);
     atomic_store(&iso_slots[i].nudged, 0);
-    atomic_store(&iso_slots[i].want_cancel, 0);
     atomic_store(&iso_slots[i].mail, NULL); /* opens the list a stopped holder closed */
     /* Publish bound before ISO_SLOT_LIVE so readers iterating up to ms_isolate_bound() see every live slot. */
     uint32_t bound = atomic_load_explicit(&iso_max_isolate, memory_order_relaxed);
@@ -121,7 +119,6 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail)) {
     ms_free(mail);
     mail = next;
   }
-  atomic_store(&iso_slots[index].want_cancel, 0);
   atomic_fetch_sub(&iso_live_count, 1);
   if (iso_self_index == index) {
     iso_self_index = MS_NO_ISOLATE;
@@ -151,7 +148,7 @@ void ms_isolate_set_load(uint32_t load) {
     atomic_store_explicit(&iso_slots[iso_self_index].load, load, memory_order_relaxed);
 }
 
-static bool iso_post_mail(uint32_t target, MsMail *mail, bool quiet) {
+bool ms_isolate_post(uint32_t target, MsMail *mail) {
   if (!ms_isolate_live(target)) return false;
   IsoSlot *const slot = &iso_slots[target];
   mail->from = iso_self_index;
@@ -164,22 +161,10 @@ static bool iso_post_mail(uint32_t target, MsMail *mail, bool quiet) {
     mail->next = head;
   } while (
       !atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release, memory_order_relaxed));
-  /* Pair with iso_asleep / want_cancel so either sender wakes sleeper or sleeper observes mail. */
+  /* Pair with iso_asleep so either sender wakes sleeper or sleeper observes mail. */
   atomic_thread_fence(memory_order_seq_cst);
-  if (quiet && atomic_load_explicit(&slot->want_cancel, memory_order_relaxed) == 0) return true;
   if ((atomic_load(&iso_asleep) >> target & 1) != 0 && slot->wake != NULL) slot->wake(slot->wake_argument);
   return true;
-}
-
-bool ms_isolate_post(uint32_t target, MsMail *mail) { return iso_post_mail(target, mail, false); }
-bool ms_isolate_post_quiet(uint32_t target, MsMail *mail) { return iso_post_mail(target, mail, true); }
-
-void ms_isolate_want_cancel_add(int32_t delta) {
-  if (iso_self_index >= MS_MAX_ISOLATES) return;
-  if (delta > 0)
-    atomic_fetch_add_explicit(&iso_slots[iso_self_index].want_cancel, (uint32_t)delta, memory_order_seq_cst);
-  else if (delta < 0)
-    atomic_fetch_sub_explicit(&iso_slots[iso_self_index].want_cancel, (uint32_t)(-delta), memory_order_seq_cst);
 }
 
 MsMail *ms_isolate_take(void) {

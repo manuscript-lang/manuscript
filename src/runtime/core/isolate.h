@@ -53,9 +53,6 @@ MsMail *ms_mail_alloc(void);
 void ms_mail_free(MsMail *mail);
 
 MS_NODISCARD bool ms_isolate_post(uint32_t target, MsMail *mail) MS_NONNULL;
-/* Like ms_isolate_post, waking `target` only when it has a pending cancel waiting for MAIL_STARTED. */
-MS_NODISCARD bool ms_isolate_post_quiet(uint32_t target, MsMail *mail) MS_NONNULL;
-void ms_isolate_want_cancel_add(int32_t delta);
 MsMail *ms_isolate_take(void);
 bool ms_isolate_has_mail(void);
 MS_NODISCARD bool ms_isolate_idle_enter(void);
