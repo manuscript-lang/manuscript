@@ -3,12 +3,9 @@
  * (PKCS#8 private, SubjectPublicKeyInfo public); this file parses them, accepts only the canonical forms, and never
  * hands an OpenSSL object to Manuscript. Algorithms, schemes and curves cross as the integers of MsHashAlg,
  * MsPkScheme and MsCurve in abi/abi.h. */
-#include <openssl/bn.h>
 #include <openssl/crypto.h>
-#include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/obj_mac.h>
-#include <openssl/param_build.h>
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 #include <string.h>
@@ -19,7 +16,7 @@
 #include "base/cstr.h"
 #include "runtime/std/fail.h"
 
-enum { EC_POINT_MAX = 133, EC_SCALAR_MAX = 66, ECDH_SECRET_MAX = 66, RSA_MIN_BITS = 2048, RSA_MAX_BITS = 8192 };
+enum { ECDH_SECRET_MAX = 66, RSA_MIN_BITS = 2048, RSA_MAX_BITS = 8192 };
 
 typedef enum Kind { K_NONE, K_P256, K_P384, K_P521, K_X25519, K_ED25519, K_RSA } Kind;
 
@@ -52,121 +49,15 @@ static uint8_t fail(uint8_t status, MsErr *err) { return ms_std_status(status, e
 
 static bool is_ec(Kind k) { return k == K_P256 || k == K_P384 || k == K_P521; }
 
-/* ---- DER reading ---- */
-
-typedef struct Tlv {
-  bool ok;
-  int tag;
-  size_t content_start, content_len, next;
-} Tlv;
-
-enum { TAG_INTEGER = 2, TAG_OCTET_STRING = 4, TAG_SEQUENCE = 48 };
-
-static Tlv read_tlv(MsSpan s, size_t start, size_t limit) {
-  const Tlv bad = {0};
-  if (start + 2 > limit) return bad;
-  const int tag = s.ptr[start];
-  if (tag % 32 == 31) return bad;
-  const unsigned b1 = s.ptr[start + 1];
-  size_t len = 0, hdr = 2;
-  if (b1 < 0x80) {
-    len = b1;
-  } else {
-    const unsigned k = b1 % 128;
-    if (k < 1 || k > 4 || start + 2 + k > limit) return bad;
-    for (unsigned i = 0; i < k; i++) len = len * 256 + s.ptr[start + 2 + i];
-    hdr = 2 + k;
-  }
-  const size_t cstart = start + hdr;
-  if (cstart > limit || len > limit - cstart) return bad;
-  return (Tlv){true, tag, cstart, len, cstart + len};
-}
-
-/* The length of the DER SEQUENCE at the start of `s` (header included), or 0 when it is not well formed. */
-static size_t first_element(MsSpan s) {
-  if (s.len < 2 || s.ptr[0] != TAG_SEQUENCE) return 0;
-  const Tlv t = read_tlv(s, 0, s.len);
-  return t.ok ? t.next : 0;
-}
-
-/* The private scalar of an ECPrivateKey DER of exactly `s.len` bytes, or a Tlv that is not ok. */
-static Tlv ec_scalar_tlv(MsSpan s) {
-  const Tlv bad = {0};
-  if (first_element(s) != s.len) return bad;
-  const Tlv seq = read_tlv(s, 0, s.len);
-  if (!seq.ok || seq.tag != TAG_SEQUENCE) return bad;
-  const size_t end = seq.content_start + seq.content_len;
-  const Tlv ver = read_tlv(s, seq.content_start, end);
-  if (!ver.ok || ver.tag != TAG_INTEGER || ver.content_len != 1 || s.ptr[ver.content_start] != 1) return bad;
-  const Tlv scalar = read_tlv(s, ver.next, end);
-  if (!scalar.ok || scalar.tag != TAG_OCTET_STRING || scalar.content_len == 0 || scalar.content_len > EC_SCALAR_MAX)
-    return bad;
-  return scalar;
-}
-
 /* ---- key parsing ---- */
 
-static const char *curve_group(int nid, Kind *kind) {
-  switch (nid) {
-    case NID_X9_62_prime256v1: *kind = K_P256; return "P-256";
-    case NID_secp384r1: *kind = K_P384; return "P-384";
-    case NID_secp521r1: *kind = K_P521; return "P-521";
-    default: return NULL;
-  }
-}
-
-/* The key pair of the private scalar `d` on `nid`'s curve, with its public point computed. */
-static EVP_PKEY *ec_pair(const BIGNUM *d, int nid, const char *group_name) {
-  EC_GROUP *group = EC_GROUP_new_by_curve_name(nid);
-  if (group == NULL) return NULL;
-  EC_POINT *point = EC_POINT_new(group);
-  uint8_t pub[EC_POINT_MAX];
-  size_t pub_len = 0;
-  if (point != NULL && EC_POINT_mul(group, point, d, NULL, NULL, NULL) == 1)
-    pub_len = EC_POINT_point2oct(group, point, POINT_CONVERSION_UNCOMPRESSED, pub, sizeof pub, NULL);
-  EC_POINT_free(point);
-  EC_GROUP_free(group);
-  if (pub_len == 0) return NULL;
-
-  EVP_PKEY *key = NULL;
-  OSSL_PARAM_BLD *bld = OSSL_PARAM_BLD_new();
-  OSSL_PARAM *params = NULL;
-  if (bld != NULL && OSSL_PARAM_BLD_push_utf8_string(bld, "group", group_name, 0) != 0 &&
-      OSSL_PARAM_BLD_push_BN(bld, "priv", d) != 0 && OSSL_PARAM_BLD_push_octet_string(bld, "pub", pub, pub_len) != 0)
-    params = OSSL_PARAM_BLD_to_param(bld);
-  OSSL_PARAM_BLD_free(bld);
-  if (params == NULL) return NULL;
-  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
-  if (ctx != NULL &&
-      (EVP_PKEY_fromdata_init(ctx) != 1 || EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_KEYPAIR, params) != 1)) {
-    EVP_PKEY_free(key);
-    key = NULL;
-  }
-  EVP_PKEY_CTX_free(ctx);
-  OSSL_PARAM_free(params);
-  return key;
-}
-
-static Key parse_ec_private(MsSpan inner, int nid) {
-  Kind kind = K_NONE;
-  const char *group_name = curve_group(nid, &kind);
-  const Key none = {NULL, K_NONE};
-  if (group_name == NULL || inner.len == 0) return none;
-  const Tlv scalar = ec_scalar_tlv(inner);
-  if (!scalar.ok) return none;
-  BIGNUM *d = BN_bin2bn(inner.ptr + scalar.content_start, (int)scalar.content_len, NULL);
-  if (d == NULL) return none;
-  EVP_PKEY *pair = ec_pair(d, nid, group_name);
-  BN_clear_free(d);
-  if (pair == NULL) return none;
-  EVP_PKEY_CTX *check = EVP_PKEY_CTX_new(pair, NULL);
-  const bool valid = check != NULL && EVP_PKEY_private_check(check) == 1;
-  EVP_PKEY_CTX_free(check);
-  if (!valid) {
-    EVP_PKEY_free(pair);
-    return none;
-  }
-  return (Key){pair, kind};
+static Kind ec_kind(EVP_PKEY *key) {
+  char name[32];
+  if (EVP_PKEY_get_group_name(key, name, sizeof name, NULL) != 1) return K_NONE;
+  if (ms_cstr_equal(name, "prime256v1")) return K_P256;
+  if (ms_cstr_equal(name, "secp384r1")) return K_P384;
+  if (ms_cstr_equal(name, "secp521r1")) return K_P521;
+  return K_NONE;
 }
 
 /* True when `pkey` encodes to exactly `der` as PKCS#8. */
@@ -185,8 +76,10 @@ static bool pkcs8_equal(EVP_PKEY *pkey, MsSpan der) {
   return same;
 }
 
-static Key parse_pkcs8_private(MsSpan v) {
+/* The key of a PKCS#8 private key DER (Curve25519, ECDSA or RSA), or no key. */
+static Key parse_private(MsSpan v) {
   const Key none = {NULL, K_NONE};
+  if (v.len == 0) return none;
   uint8_t *copy = ms_alloc(v.len);
   memcpy(copy, v.ptr, v.len);
   const uint8_t *p = copy;
@@ -195,33 +88,17 @@ static Key parse_pkcs8_private(MsSpan v) {
   OPENSSL_cleanse(copy, v.len);
   ms_free(copy);
   if (info == NULL) return none;
-  if (!whole) {
-    PKCS8_PRIV_KEY_INFO_free(info);
-    return none;
-  }
-  const ASN1_OBJECT *alg_oid = NULL;
-  const uint8_t *inner = NULL;
-  int inner_len = 0;
-  const X509_ALGOR *alg = NULL;
-  if (PKCS8_pkey_get0(&alg_oid, &inner, &inner_len, &alg, info) == 0) {
-    PKCS8_PRIV_KEY_INFO_free(info);
-    return none;
-  }
-  if (OBJ_obj2nid(alg_oid) == EVP_PKEY_EC) {
-    int nid = NID_undef, param_type = 0;
-    const void *param = NULL;
-    if (alg != NULL) X509_ALGOR_get0(&alg_oid, &param_type, &param, alg);
-    if (param_type == V_ASN1_OBJECT && param != NULL) nid = OBJ_obj2nid((const ASN1_OBJECT *)param);
-    const Key key =
-        inner == NULL ? none : parse_ec_private(ms_span_of(inner, inner_len > 0 ? (size_t)inner_len : 0), nid);
-    PKCS8_PRIV_KEY_INFO_free(info);
-    return key;
-  }
-  EVP_PKEY *pkey = EVP_PKCS82PKEY(info);
+  EVP_PKEY *pkey = whole ? EVP_PKCS82PKEY(info) : NULL;
   PKCS8_PRIV_KEY_INFO_free(info);
   if (pkey == NULL) return none;
   const int base_id = EVP_PKEY_get_base_id(pkey);
-  if (base_id == EVP_PKEY_X25519 || base_id == EVP_PKEY_ED25519) {
+  if (base_id == EVP_PKEY_EC) {
+    const Kind kind = ec_kind(pkey);
+    EVP_PKEY_CTX *check = kind != K_NONE ? EVP_PKEY_CTX_new(pkey, NULL) : NULL;
+    const bool valid = check != NULL && EVP_PKEY_private_check(check) == 1;
+    EVP_PKEY_CTX_free(check);
+    if (valid) return (Key){pkey, kind};
+  } else if (base_id == EVP_PKEY_X25519 || base_id == EVP_PKEY_ED25519) {
     if (pkcs8_equal(pkey, v)) return (Key){pkey, base_id == EVP_PKEY_X25519 ? K_X25519 : K_ED25519};
   } else if (base_id == EVP_PKEY_RSA) {
     EVP_PKEY_CTX *check = EVP_PKEY_CTX_new(pkey, NULL);
@@ -231,22 +108,6 @@ static Key parse_pkcs8_private(MsSpan v) {
   }
   EVP_PKEY_free(pkey);
   return none;
-}
-
-/* The key of a PKCS#8 private key DER (Curve25519, ECDSA or RSA), or no key. */
-static Key parse_private(MsSpan v) {
-  const size_t len = first_element(v);
-  if (len == 0) return (Key){NULL, K_NONE};
-  return parse_pkcs8_private(ms_span_of(v.ptr, len));
-}
-
-static Kind ec_kind(EVP_PKEY *key) {
-  char name[32];
-  if (EVP_PKEY_get_group_name(key, name, sizeof name, NULL) != 1) return K_NONE;
-  if (ms_cstr_equal(name, "prime256v1")) return K_P256;
-  if (ms_cstr_equal(name, "secp384r1")) return K_P384;
-  if (ms_cstr_equal(name, "secp521r1")) return K_P521;
-  return K_NONE;
 }
 
 /* The key of a canonical SubjectPublicKeyInfo DER (Curve25519, ECDSA or RSA), or no key. */

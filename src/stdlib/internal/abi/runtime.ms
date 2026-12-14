@@ -229,6 +229,8 @@ export extern fn msstd_bn_must(ok CInt) Void
 
 export extern fn msstd_bn_is_no_inverse() Void
 
+export extern fn msstd_big_mod_sqrt(hold value, modulus BigInt) BigInt?!
+
 export extern fn msrt_promise_put[T](id Int, move value T, failed Int) Void
 
 export extern fn msrt_promise_take[T](id Int) T?

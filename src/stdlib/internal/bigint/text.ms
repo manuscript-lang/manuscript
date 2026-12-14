@@ -7,7 +7,7 @@ import (
 	BigInt from "@std/math/math.ms",
 	random_bytes from "@std/random.ms",
 
-	msrt_bigint_to_string from "@std/internal/abi/runtime.ms",
+	msrt_bigint_to_string, msstd_big_mod_sqrt from "@std/internal/abi/runtime.ms",
 	DIGITS, msstd_big_abs, msstd_big_bits, msstd_big_from_le, msstd_big_sign,
 	msstd_big_to_le, msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
@@ -427,116 +427,14 @@ fn random_base(n &BigInt) BigInt {
 	return value % span + msstd_bigint_from_int(2)
 }
 
-fn square_times(value &BigInt, times Int, modulus &BigInt) BigInt {
-	var result = value % modulus
-	for _round in 0..times {
-		result = result * result % modulus
-	}
-	return result
-}
-
 // Returns a square root of `value` modulo the odd prime `modulus`, or null when there
 // is none. A modulus that is below 3, even, or provably composite is EINVAL.
 export fn bigint_mod_sqrt(value, modulus &BigInt) BigInt?! {
-	if modulus.compare(msstd_bigint_from_int(3)) < 0 or is_even(modulus) {
-		return error(invalid_input())
-	}
-
-	target := nonnegative_residue(value, modulus)
-	absent BigInt? := null
-	if target.sign() == 0 { return ok(msstd_bigint_from_int(0)) }
-
-	half := (modulus - msstd_bigint_from_int(1)) / msstd_bigint_from_int(2)
 	if (
-		target.pow_mod(half, modulus).get_or(msstd_bigint_from_int(0)).compare(
-			msstd_bigint_from_int(1)
-		) != 0
+		modulus.compare(msstd_bigint_from_int(3)) < 0 or is_even(modulus)
+		or not bigint_probable_prime(modulus, 13)
 	) {
-		return ok(absent)
-	}
-
-	var root = msstd_bigint_from_int(0)
-
-	if (modulus % msstd_bigint_from_int(4)).compare(msstd_bigint_from_int(3)) == 0 {
-		root = target.pow_mod(
-			(modulus + msstd_bigint_from_int(1)) / msstd_bigint_from_int(4), modulus
-		).get_or(msstd_bigint_from_int(0))
-	} else {
-		root = tonelli_root(target, modulus)?
-	}
-
-	if (root * root % modulus).compare(target) != 0 {
 		return error(invalid_input())
 	}
-
-	return ok(root)
-}
-
-fn nonnegative_residue(value, modulus &BigInt) BigInt {
-	reduced := value % modulus
-	if reduced.sign() < 0 { return reduced + modulus }
-
-	return reduced
-}
-
-// Tonelli-Shanks for a modulus congruent to 1 modulo 4.
-fn tonelli_root(target, modulus &BigInt) BigInt! {
-	one := msstd_bigint_from_int(1)
-	minus_one := modulus - one
-	parts := two_adic(minus_one)
-	non_residue := find_non_residue(modulus, minus_one / msstd_bigint_from_int(2))?
-	var m = parts.twos
-	var c = non_residue.pow_mod(parts.odd, modulus).get_or(msstd_bigint_from_int(0))
-	var t = target.pow_mod(parts.odd, modulus).get_or(msstd_bigint_from_int(0))
-	var root = target.pow_mod(
-		(parts.odd + one) / msstd_bigint_from_int(2), modulus
-	).get_or(msstd_bigint_from_int(0))
-
-	while t.compare(one) != 0 {
-		i := squaring_steps_to_one(t, m, modulus)
-		if i == 0 or i >= m {
-			return error(invalid_input())
-		}
-
-		b := square_times(c, m - i - 1, modulus)
-		m = i
-		c = b * b % modulus
-		t = t * c % modulus
-		root = root * b % modulus
-	}
-
-	return ok(root)
-}
-
-// The smallest count of squarings that takes `t` to one, stopping at `limit`.
-fn squaring_steps_to_one(t &BigInt, limit Int, modulus &BigInt) Int {
-	var i = 0
-	var probe = t.clone()
-
-	while probe.compare(msstd_bigint_from_int(1)) != 0 and i < limit {
-		probe = probe * probe % modulus
-		i += 1
-	}
-
-	return i
-}
-
-fn find_non_residue(modulus, half &BigInt) BigInt! {
-	one := msstd_bigint_from_int(1)
-	minus_one := modulus - one
-	var candidate = msstd_bigint_from_int(2)
-
-	while true {
-		criterion := candidate.pow_mod(half, modulus)?
-		if criterion.compare(minus_one) == 0 { break }
-
-		// A prime gives only +1 or -1 here; any other value proves compositeness.
-		if criterion.compare(one) != 0 {
-			return error(invalid_input())
-		}
-
-		candidate += one
-	}
-
-	return ok(candidate)
+	return msstd_big_mod_sqrt(value, modulus)
 }

@@ -87,6 +87,25 @@ void msstd_bn_is_no_inverse(void) {
   ERR_clear_error();
   bn_must(none);
 }
+uint8_t msstd_big_mod_sqrt(const MsObj *a, const MsObj *p, MsObj **out) {
+  const BIGNUM *bn_a = bn_of(a), *bn_p = bn_of(p);
+  if (bn_p == NULL) return MS_STATUS_INVALID_INPUT;
+  if (bn_a == NULL) {
+    *out = &bn_zero_singleton.header;
+    return MS_STATUS_OK;
+  }
+  BIGNUM *r = BN_mod_sqrt(NULL, bn_a, bn_p, (BN_CTX *)msstd_bn_ctx());
+  if (r != NULL) {
+    *out = msstd_big_wrap(r);
+    return MS_STATUS_OK;
+  }
+  const int reason = ERR_GET_REASON(ERR_peek_last_error());
+  ERR_clear_error();
+  if (reason == BN_R_NOT_A_SQUARE) return MS_STATUS_NONE;
+  if (reason == BN_R_P_IS_NOT_PRIME || reason == BN_R_TOO_MANY_ITERATIONS) return MS_STATUS_INVALID_INPUT;
+  bn_must(0);
+  return MS_STATUS_INVALID_INPUT;
+}
 uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b) {
   const BIGNUM *x = bn_of(a), *y = bn_of(b);
   return (x == NULL || y == NULL) ? x == y : BN_cmp(x, y) == 0;

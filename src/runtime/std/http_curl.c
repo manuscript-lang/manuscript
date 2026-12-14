@@ -27,7 +27,6 @@ typedef struct MsCurlClient {
   MsString roots, cert, key;
   CURLM *multi;
   CURLSH *share;
-  uv_mutex_t share_locks[CURL_LOCK_DATA_LAST];
   uv_timer_t *timer;
   MsList active;
 } MsCurlClient;
@@ -121,6 +120,7 @@ static void retire(MsCurlTransfer *t) {
       break;
     }
   curl_multi_remove_handle(c->multi, t->easy);
+  if (c->share != NULL) curl_easy_setopt(t->easy, CURLOPT_SHARE, NULL);
   transfer_unref(t);
 }
 static void act(MsCurlClient *c, curl_socket_t s, int flags) {
@@ -270,14 +270,14 @@ static void do_start(MsCurlTransfer *t) {
     curl_multi_setopt(c->multi, CURLMOPT_TIMERDATA, c);
   }
   ms_list_push(&c->active, sizeof t, &t);
+  if (c->share != NULL) curl_easy_setopt(t->easy, CURLOPT_SHARE, c->share);
   curl_multi_add_handle(c->multi, t->easy);
   act(c, CURL_SOCKET_TIMEOUT, 0);
 }
 static void do_free_client(MsCurlClient *c) {
   do_close_client(c);
   curl_multi_cleanup(c->multi);
-  curl_share_cleanup(c->share);
-  for (size_t i = 0; i < CURL_LOCK_DATA_LAST; i++) uv_mutex_destroy(&c->share_locks[i]);
+  if (c->share != NULL) curl_share_cleanup(c->share);
   if (c->timer != NULL) uv_close((uv_handle_t *)c->timer, on_handle_freed);
   ms_list_free(&c->active);
   ms_string_release(&c->roots);
@@ -336,15 +336,6 @@ static void submit(CmdKind kind, MsCurlTransfer *t, MsCurlClient *client, bool s
   else
     ms_net_post(&c->op);
 }
-static void share_lock(CURL *h, curl_lock_data d, curl_lock_access a, void *u) {
-  (void)h;
-  (void)a;
-  uv_mutex_lock(&((MsCurlClient *)u)->share_locks[d]);
-}
-static void share_unlock(CURL *h, curl_lock_data d, void *u) {
-  (void)h;
-  uv_mutex_unlock(&((MsCurlClient *)u)->share_locks[d]);
-}
 static MsCurlClient *client_retain(MsCurlClient *c) {
   atomic_fetch_add(&c->refs, 1);
   return c;
@@ -394,14 +385,10 @@ uint8_t msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idl
   c->key = ms_string_clone(key);
   c->multi = curl_multi_init();
   if (lim_idle != 0 && max_idle > 0) curl_multi_setopt(c->multi, CURLMOPT_MAXCONNECTS, (long)max_idle);
-  for (size_t i = 0; i < CURL_LOCK_DATA_LAST; i++) (void)uv_mutex_init(&c->share_locks[i]);
-  c->share = curl_share_init();
-  curl_share_setopt(c->share, CURLSHOPT_LOCKFUNC, share_lock);
-  curl_share_setopt(c->share, CURLSHOPT_UNLOCKFUNC, share_unlock);
-  curl_share_setopt(c->share, CURLSHOPT_USERDATA, c);
-  curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-  curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-  if (c->cookies) curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+  if (c->cookies) {
+    c->share = curl_share_init();
+    curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+  }
   ClientHandle *handle = client_handle_new(c);
   client_release(c);
   *out = handle;
@@ -540,7 +527,6 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   curl_easy_setopt(e, CURLOPT_WRITEFUNCTION, on_body);
   curl_easy_setopt(e, CURLOPT_WRITEDATA, t);
   curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t->error);
-  curl_easy_setopt(e, CURLOPT_SHARE, cl->share);
   curl_easy_setopt(e, CURLOPT_PRIVATE, t);
   if (cl->expire_idle) curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)((cl->idle_timeout_ns + 999999999) / 1000000000));
   if (cl->cookies) curl_easy_setopt(e, CURLOPT_COOKIEFILE, "");
