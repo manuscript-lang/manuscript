@@ -18,4 +18,7 @@ MsSpan ms_cli_absolute(MsArena *arena, MsSpan path);
 /* `left` and `right` joined by one separator, copied into `arena`. */
 MsSpan ms_cli_joined(MsArena *arena, MsSpan left, MsSpan right);
 
+/* Wall-clock time in milliseconds. */
+uint64_t clock_now_ms(void);
+
 #endif

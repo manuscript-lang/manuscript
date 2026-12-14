@@ -14,15 +14,213 @@
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/list.h"
-#include "base/strbuild.h"
+#include "base/message.h"
+#include "base/path.h"
 #include "base/sort.h"
+#include "base/strbuild.h"
+#include "cli/display.h"
+#include "compiler/check/program.h"
 #include "compiler/project/project.h"
+#include "compiler/syntax/walk.h"
+#include "tooling/checked_input.h"
 #include "tooling/diag_json.h"
 #include "tooling/format.h"
-#include "cli/fmt_labels.h"
-#include "cli/fmt_targets.h"
 
-enum { STATUS_FAILED = 1, STATUS_USAGE = 2 };
+enum { STATUS_FAILED = 1, STATUS_USAGE = 2, MAX_LABEL_PARAMS = 64 };
+
+typedef struct FmtFile {
+  MsSpan path, display;
+} FmtFile;
+MS_LIST_DEFINE(FmtFileList, fmt_file_list, FmtFile)
+
+typedef struct FmtProblem {
+  MsSpan display, message;
+  bool manifest;
+  MsPos position;
+  MsCode code;
+} FmtProblem;
+MS_LIST_DEFINE(FmtProblemList, fmt_problem_list, FmtProblem)
+
+static void add_target_problem(MsArena *arena, FmtProblemList *problems, MsSpan target, const MsProjectError *error) {
+  FmtProblem p = {.display = ms_display_of(arena, target)};
+  if (error->kind == MS_PERR_MANIFEST) {
+    p.manifest = true;
+    p.position = error->position;
+    p.code = error->code;
+    p.message = error->message;
+  } else if (error->kind == MS_PERR_PATH) {
+    p.display = ms_display_of(arena, error->path);
+    p.message = ms_display_path_message(arena, error, p.display);
+  } else {
+    p.message = ms_project_error_text(arena, error);
+  }
+  fmt_problem_list_push(problems, p);
+}
+
+static int64_t fmt_file_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  return ms_span_compare(((const FmtFile *)(const void *)a)->display, ((const FmtFile *)(const void *)b)->display);
+}
+
+static void add_target_files(MsArena *arena, MsSpan target, FmtFileList *files, FmtProblemList *problems) {
+  MsSpanList paths = {0};
+  MsProjectError error = {0};
+  if (ms_project_format_files(arena, target, &paths, &error)) {
+    for (size_t i = 0; i < paths.len; i++) {
+      MsSpan canonical = {0};
+      if (!ms_display_physical(arena, paths.ptr[i], &canonical)) {
+        MsProjectError err = {.kind = MS_PERR_PATH, .op = ms_span_of_text("lstat"), .path = paths.ptr[i], .os_error = 2};
+        add_target_problem(arena, problems, paths.ptr[i], &err);
+        continue;
+      }
+      bool seen = false;
+      for (size_t k = 0; k < files->len && !seen; k++) seen = ms_span_equal(files->ptr[k].path, canonical);
+      if (!seen) fmt_file_list_push(files, (FmtFile){.path = canonical, .display = ms_display_of(arena, canonical)});
+    }
+  } else {
+    add_target_problem(arena, problems, target, &error);
+  }
+  ms_span_list_free(&paths);
+}
+
+static void fmt_resolve_targets(MsArena *arena, const MsSpan *targets, size_t count, FmtFileList *files,
+                                FmtProblemList *problems) {
+  for (size_t i = 0; i < count; i++) {
+    MsSpanList members = {0};
+    MsProjectError error = {0};
+    bool root = false;
+    if (!ms_project_workspace_members(arena, targets[i], &members, &root, &error)) {
+      add_target_problem(arena, problems, targets[i], &error);
+    } else if (!root) {
+      add_target_files(arena, targets[i], files, problems);
+    }
+    for (size_t m = 0; root && m < members.len; m++) add_target_files(arena, members.ptr[m], files, problems);
+    ms_span_list_free(&members);
+  }
+  ms_sort((uint8_t *)files->ptr, files->len, sizeof(FmtFile), fmt_file_order, NULL);
+}
+
+typedef struct LabelCut {
+  size_t from, to;
+} LabelCut;
+MS_LIST_DEFINE(CutList, cut_list, LabelCut)
+
+typedef struct LabelScan {
+  const MsCheckProgram *program;
+  const MsFacts *facts;
+  MsSpan source;
+  CutList cuts;
+} LabelScan;
+
+static int64_t cut_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+  (void)env;
+  const LabelCut *x = (const void *)a, *y = (const void *)b;
+  return x->from == y->from ? 0 : (x->from < y->from ? -1 : 1);
+}
+
+static void drop_label(LabelScan *scan, size_t from, size_t to, size_t name_len) {
+  const MsSpan gap = ms_span_of(scan->source.ptr + from, to - from);
+  bool commented = false;
+  for (size_t i = 0; i + 1 < gap.len; i++) {
+    commented = commented || (gap.ptr[i] == '/' && (gap.ptr[i + 1] == '/' || gap.ptr[i + 1] == '*'));
+  }
+  if (!commented) {
+    cut_list_push(&scan->cuts, (LabelCut){from, to});
+    return;
+  }
+  size_t colon = name_len;
+  while (colon < gap.len && gap.ptr[colon] != ':') {
+    if (gap.ptr[colon] == '/' && colon + 1 < gap.len && gap.ptr[colon + 1] == '/') {
+      while (colon < gap.len && gap.ptr[colon] != '\n') colon++;
+    } else if (gap.ptr[colon] == '/' && colon + 1 < gap.len && gap.ptr[colon + 1] == '*') {
+      colon += 2;
+      while (colon + 1 < gap.len && !(gap.ptr[colon] == '*' && gap.ptr[colon + 1] == '/')) colon++;
+      colon += 2;
+    } else {
+      colon++;
+    }
+  }
+  if (colon >= gap.len) return;
+  size_t spaces = colon + 1;
+  while (spaces < gap.len && (gap.ptr[spaces] == ' ' || gap.ptr[spaces] == '\t')) spaces++;
+  cut_list_push(&scan->cuts, (LabelCut){from, from + name_len});
+  cut_list_push(&scan->cuts, (LabelCut){from + colon, from + spaces});
+}
+
+static void label_scan_expr(void *ctx, const MsExpr *expr) {
+  LabelScan *scan = ctx;
+  if (expr->kind != MS_E_CALL) return;
+  const MsCall *call = ms_facts_call(scan->facts, expr->id);
+  if (call == NULL || call->callee.kind == MS_REF_CASE || call->arg_count > MAX_LABEL_PARAMS) return;
+  bool supplied[MAX_LABEL_PARAMS] = {false};
+  for (uint32_t p = 0; p < call->arg_count; p++) {
+    bool written = false;
+    for (uint32_t a = 0; a < expr->u.call.args.len; a++) {
+      written = written || call->args[p].node.node == expr->u.call.args.ptr[a].value->id;
+    }
+    supplied[p] = call->args[p].source == MS_ARG_WRITTEN && !written;
+  }
+  for (uint32_t a = 0; a < expr->u.call.args.len; a++) {
+    const MsArg *arg = &expr->u.call.args.ptr[a];
+    int p = -1;
+    for (uint32_t k = 0; k < call->arg_count; k++) {
+      if (call->args[k].source == MS_ARG_WRITTEN && call->args[k].node.node == arg->value->id) {
+        p = (int)k;
+        break;
+      }
+    }
+    if (p < 0) continue;
+    uint32_t first = 0;
+    while (first < call->arg_count && supplied[first]) first++;
+    const MsSpan label = arg->has_name ? ms_names_span(scan->program->names, arg->name) : (MsSpan){0};
+    if (arg->has_name && first == (uint32_t)p && arg->value->kind == MS_E_NAME && arg->value->u.sym == arg->name &&
+        arg->pos.offset < arg->value->pos.offset && arg->value->pos.offset <= scan->source.len) {
+      drop_label(scan, arg->pos.offset, arg->value->pos.offset, label.len);
+    }
+    supplied[p] = true;
+  }
+}
+
+static bool fmt_drop_labels(MsArena *arena, MsSpan path, MsSpan display, MsSpan source, MsSpan *edited, MsSpan *error) {
+  MsCheckedInput checked = {.eager_std = true};
+  const bool clean = ms_checked_input_load(arena, &checked, path, MS_INPUT_ANALYSIS);
+  *edited = source;
+  if (!clean) {
+    if (checked.findings.len == 0) {
+      *error = ms_message_format(arena, "%S: --drop-labels needs source that checks", display);
+    } else {
+      const Finding *first = &checked.findings.ptr[0];
+      *error = ms_message_format(arena,
+                                 "%S:%u:%u: %s: %S\n--drop-labels needs source that checks (%z error(s)); fix them, "
+                                 "then re-run ms fmt --drop-labels %S",
+                                 display, first->diag.pos.line, first->diag.pos.column, first->phase,
+                                 first->diag.message, checked.findings.len, display);
+    }
+  } else {
+    for (uint32_t i = 0; i < checked.graph.count; i++) {
+      if (!ms_span_equal(checked.graph.modules[i].source, source)) continue;
+      const MsModuleInfo *info = &checked.program.modules.ptr[i];
+      LabelScan scan = {.program = &checked.program, .facts = &info->facts, .source = source};
+      const MsVisitor visitor = {.ctx = &scan, .expr = label_scan_expr};
+      for (uint32_t d = 0; d < info->tree->ndecls; d++) ms_walk_decl(&visitor, info->tree->decls[d]);
+      if (scan.cuts.len > 0) {
+        ms_sort((uint8_t *)scan.cuts.ptr, scan.cuts.len, sizeof(LabelCut), cut_order, NULL);
+        MsStrBuild out = ms_strbuild_new();
+        size_t cursor = 0;
+        for (size_t c = 0; c < scan.cuts.len; c++) {
+          ms_strbuild_append(&out, ms_span_of(source.ptr + cursor, scan.cuts.ptr[c].from - cursor));
+          cursor = scan.cuts.ptr[c].to;
+        }
+        ms_strbuild_append(&out, ms_span_of(source.ptr + cursor, source.len - cursor));
+        *edited = ms_message_take_builder(arena, &out);
+      }
+      cut_list_free(&scan.cuts);
+      break;
+    }
+  }
+  ms_checked_input_free(&checked);
+  return clean;
+}
 
 typedef struct FmtOptions {
   bool check, json, drop_labels;

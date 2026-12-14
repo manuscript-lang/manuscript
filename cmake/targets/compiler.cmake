@@ -82,9 +82,9 @@ ms_library(ms_driver driver SOURCES backend.c pipeline.c
 ms_executable(ms cli
   SOURCES
     command_routes.c emit_command.c search_symbol_command.c doc_command.c search_project.c fault_record.c main.c
-    check_command.c check_all_command.c fmt_command.c check_fix.c check_selection.c display.c files.c fmt_targets.c
-    fmt_labels.c init_command.c invocation.c invocation_rules.c build_type.c build_command.c run_command.c
-    test_command.c test_document.c bench_command.c test_records.c test_run.c clock.c package_cache.c manifest_edit.c
+    check_command.c check_all_command.c fmt_command.c check_fix.c check_selection.c display.c files.c
+    init_command.c invocation.c build_command.c run_command.c
+    test_command.c test_document.c bench_command.c test_records.c test_run.c package_cache.c manifest_edit.c
     package_commands.c package_fetch.c package_solve.c package_git.c package_validate.c help_command.c help_text.c
     clean_command.c
   LINK ms_driver ms_base ms_syntax ms_project ms_check ms_hir ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)

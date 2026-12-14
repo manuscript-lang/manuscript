@@ -8,7 +8,7 @@
 #include "base/utf8.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
-#include "cli/invocation_rules.h"
+#include "cli/invocation.h"
 #include "cli/search_project.h"
 #include "tooling/guide.h"
 #include "tooling/search_text.h"
