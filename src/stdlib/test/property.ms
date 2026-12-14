@@ -347,26 +347,25 @@ export type Settings {
 	seed Int?
 }
 
+fn env_int(env &Map[String, String], key &String) Int? {
+	text := env.get(key)
+	if text == null { return null }
+
+	return text.parse_int()
+}
+
 // Returns the run settings, with `runs` as the default case count, after applying the
 // `ms test` flag overrides (`MS_TEST_RUNS`, `MS_TEST_SEED`, `MS_TEST_FUZZ_MS`).
 export fn settings(runs Int = 100) Settings {
-	var found = Settings(runs, 0, null)
-	environment := env_vars().get_or(Map[String, String]())
-	text := environment.get("MS_TEST_RUNS")
-	if text != null {
-		found.runs = text.parse_int() or runs
-	}
+	env := env_vars().get_or(Map[String, String]())
+	return Settings(
+		env_int(env, "MS_TEST_RUNS") or runs, env_int(env, "MS_TEST_FUZZ_MS") or 0,
+		env_int(env, "MS_TEST_SEED")
+	)
+}
 
-	text := environment.get("MS_TEST_SEED")
-	if text != null {
-		found.seed = text.parse_int()
-	}
-
-	text := environment.get("MS_TEST_FUZZ_MS")
-	if text != null {
-		found.fuzz_milliseconds = text.parse_int() or 0
-	}
-	return found
+fn replay_source(choices List[Int]) Source {
+	return Source(choices, 0, seeded(0), false, false)
 }
 
 // The result of running one case: the replayed source, and the failure when
@@ -394,12 +393,8 @@ fn run_case[T](gen &Gen[T], property fn(&T) Void!, s Source) Outcome {
 		return Outcome(drawn.source, Error(f"fault: {message}"))
 	}
 
-	replayed := Source(
-		drawn.source.choices.take(drawn.source.pos), 0, seeded(0), false, false
-	)
-	drawn2 := gen.make(replayed)
-	again := drawn2.value
-	outcome := property(again)
+	drawn2 := gen.make(replay_source(drawn.source.choices.take(drawn.source.pos)))
+	outcome := property(drawn2.value)
 	return Outcome(drawn.source, outcome.into_err())
 }
 
@@ -423,7 +418,7 @@ fn simpler(candidate, current &List[Int]) Bool {
 }
 
 fn replay[T](gen &Gen[T], property fn(&T) Void!, choices &List[Int]) Outcome {
-	return run_case(gen, property, Source(choices.clone(), 0, seeded(0), false, false))
+	return run_case(gen, property, replay_source(choices.clone()))
 }
 
 // Tries `candidate`; returns the used draws when it still fails and is simpler than
@@ -629,7 +624,7 @@ fn report[T](name &String, gen &Gen[T], property fn(&T) Void!, found &Failure) V
 	used := failing.choices.take(failing.pos)
 	small := shrink(gen, property, used, 2000)
 	final := replay(gen, property, small)
-	drawn := gen.make(Source(small.clone(), 0, seeded(0), false, false))
+	drawn := gen.make(replay_source(small.clone()))
 	shown := drawn.value
 	reason := final.failure.clone() or found.message.clone()
 

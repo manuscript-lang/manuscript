@@ -282,19 +282,22 @@ fn invalid_removal_name(given &Bytes) Bool {
 	return not valid_fs_bytes(given) or base_str == "." or base_str == ".."
 }
 
+fn is_dir_mode(mode UInt) Bool {
+	return mode / 4096 == 4
+}
+
+fn stat_raw_if_exists(path &Bytes) MsFsStatRaw?! {
+	res := msstd_fs_stat_raw(path, false)
+	if res.is_ok() { return ok(res.get()) }
+	if res.err().kind == "ENOENT" { return ok(null) }
+
+	return error(res.into_err())
+}
+
 // Refuses removing a directory that contains the working directory.
 fn check_removal_target(joined, canon_cwd &Bytes) Void! {
-	target_res := msstd_fs_stat_raw(joined, false)
-
-	if target_res.is_ok() {
-		raw := target_res.get()
-		if raw.mode / 4096 == 4 { return refuse_ancestors(raw, canon_cwd) }
-
-		return ok()
-	}
-
-	kind := target_res.err().kind.clone() or ""
-	if kind != "ENOENT" { return error(target_res.into_err()) }
+	raw := stat_raw_if_exists(joined)?
+	if raw != null and is_dir_mode(raw.mode) { return refuse_ancestors(raw, canon_cwd) }
 }
 
 fn removal_target(given &Bytes) Bytes! {
@@ -327,14 +330,14 @@ fn remove_leaf(path &Bytes) Void! {
 
 fn remove_child(child &Bytes, depth UInt) Void! {
 	st := msstd_fs_stat_raw(child, false)
-
 	if st.is_ok() {
-		if st.get().mode / 4096 == 4 { return remove_tree_at(child, depth + 1) }
-		return remove_leaf(child)
+		return if is_dir_mode(st.get().mode) {
+			remove_tree_at(child, depth + 1)
+		} else {
+			remove_leaf(child)
+		}
 	}
-
-	kind := st.err().kind.clone() or ""
-	if kind != "ENOENT" { return remove_leaf(child) }
+	if st.err().kind != "ENOENT" { return remove_leaf(child) }
 }
 
 fn remove_tree_at(path &Bytes, depth UInt) Void! {
@@ -350,18 +353,10 @@ fn remove_tree_at(path &Bytes, depth UInt) Void! {
 }
 
 fn remove_tree(path &Bytes) Void! {
-	st := msstd_fs_stat_raw(path, false)
+	raw := stat_raw_if_exists(path)?
+	if raw == null { return ok() }
 
-	if st.is_error() {
-		kind := st.err().kind.clone() or ""
-		if kind == "ENOENT" { return ok() }
-
-		return error(st.into_err())
-	}
-
-	if st.get().mode / 4096 == 4 { return remove_tree_at(path, 0) }
-
-	return remove_leaf(path)
+	return if is_dir_mode(raw.mode) { remove_tree_at(path, 0) } else { remove_leaf(path) }
 }
 
 export fn fs_remove(path &Bytes, recursive Bool) Void! {

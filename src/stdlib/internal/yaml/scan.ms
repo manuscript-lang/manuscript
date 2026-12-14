@@ -13,16 +13,6 @@ import (
 // Marks a scan step that found nothing to report; no offset equals it.
 KEEP_GOING UInt := 18446744073709551615
 
-// A scan over the UTF-8 bytes of one text, with the state that carries over between
-// consecutive lines of one flow value.
-type Scanner {
-	index UInt = 0
-	quote Int = 0
-	depth UInt = 0
-	node_start Bool = true
-	json_node, tag Bool = false
-}
-
 fn byte_or_zero(data &Bytes, at UInt) Int {
 	if at < data.length() { return data[at].to_int() }
 	return 0
@@ -53,7 +43,7 @@ fn blank_or_end(code Int) Bool {
 }
 
 // Moves past the rest of a tag started by `!<` and reports whether its `>` was found.
-fn finish_tag(data &Bytes, var scan &Scanner) Bool {
+fn finish_tag(data &Bytes, var scan &StructureState) Bool {
 	while scan.index < data.length() and data[scan.index] != b'>' { scan.index += 1 }
 	if scan.index == data.length() { return false }
 
@@ -63,7 +53,7 @@ fn finish_tag(data &Bytes, var scan &Scanner) Bool {
 }
 
 // Moves past one byte of a quoted scalar.
-fn scan_quoted(data &Bytes, var scan &Scanner) Void {
+fn scan_quoted(data &Bytes, var scan &StructureState) Void {
 	c := data[scan.index].to_int()
 	next := byte_or_zero(data, scan.index + 1)
 
@@ -82,7 +72,7 @@ fn scan_quoted(data &Bytes, var scan &Scanner) Void {
 }
 
 // Moves past an anchor, alias or tag at the start of a node.
-fn scan_property(data &Bytes, var scan &Scanner, c, next Int) Void {
+fn scan_property(data &Bytes, var scan &StructureState, c, next Int) Void {
 	scan.index += 1
 
 	if c == 33 and next == 60 {
@@ -108,7 +98,7 @@ fn scan_property(data &Bytes, var scan &Scanner, c, next Int) Void {
 }
 
 // Handles a byte that may open a node: a quote, a bracket or a block indicator.
-fn open_node(var scan &Scanner, c, next Int) Bool {
+fn open_node(var scan &StructureState, c, next Int) Bool {
 	if is_quote(c) {
 		scan.quote = c
 		scan.node_start = false
@@ -131,7 +121,7 @@ fn open_node(var scan &Scanner, c, next Int) Bool {
 }
 
 // Handles a closing bracket or a comma inside a flow collection.
-fn in_collection(var scan &Scanner, c Int) Bool {
+fn in_collection(var scan &StructureState, c Int) Bool {
 	if is_close(c) {
 		scan.depth -= 1
 		scan.node_start = false
@@ -149,7 +139,7 @@ fn in_collection(var scan &Scanner, c Int) Bool {
 }
 
 // Updates the state for any other byte than a comment, property or colon.
-fn scan_structural(var scan &Scanner, c, next Int) Void {
+fn scan_structural(var scan &StructureState, c, next Int) Void {
 	if scan.node_start and open_node(scan, c, next) { return }
 	if scan.depth > 0 and in_collection(scan, c) { return }
 
@@ -161,7 +151,7 @@ fn scan_structural(var scan &Scanner, c, next Int) Void {
 
 // Handles a colon, which is a mapping colon when it follows a JSON-like node or a
 // blank.
-fn scan_colon(var scan &Scanner, next Int, target &String) UInt {
+fn scan_colon(var scan &StructureState, next Int, target &String) UInt {
 	if scan.json_node or separates_colon(next, scan.depth > 0) {
 		if target == ":" and scan.depth == 0 { return scan.index }
 
@@ -177,7 +167,7 @@ fn scan_colon(var scan &Scanner, next Int, target &String) UInt {
 
 // Handles a comment, which ends at the next line feed, or returns its offset when the
 // target is a comment.
-fn scan_comment(data &Bytes, var scan &Scanner, target &String) UInt {
+fn scan_comment(data &Bytes, var scan &StructureState, target &String) UInt {
 	if target == "#" { return scan.index }
 
 	while scan.index < data.length() and data[scan.index] != b'\n' { scan.index += 1 }
@@ -187,7 +177,7 @@ fn scan_comment(data &Bytes, var scan &Scanner, target &String) UInt {
 }
 
 // Whether a `#` at the cursor starts a comment: at the start or after a blank.
-fn comment_start(data &Bytes, scan &Scanner) Bool {
+fn comment_start(data &Bytes, scan &StructureState) Bool {
 	if scan.index == 0 { return true }
 
 	before := data[scan.index - 1]
@@ -196,7 +186,7 @@ fn comment_start(data &Bytes, scan &Scanner) Bool {
 
 // One step outside a quote: returns the byte offset of the requested marker, or
 // `KEEP_GOING`.
-fn scan_token(data &Bytes, var scan &Scanner, target &String) UInt {
+fn scan_token(data &Bytes, var scan &StructureState, target &String) UInt {
 	c := data[scan.index].to_int()
 	next := byte_or_zero(data, scan.index + 1)
 	if c == 35 and comment_start(data, scan) { return scan_comment(data, scan, target) }
@@ -215,7 +205,7 @@ fn scan_token(data &Bytes, var scan &Scanner, target &String) UInt {
 
 // Runs the scan to the first `target` marker (`:` or `#`) outside quotes and flow
 // collections, returning its byte offset or null.
-fn scan_run(data &Bytes, var scan &Scanner, target &String) UInt? {
+fn scan_run(data &Bytes, var scan &StructureState, target &String) UInt? {
 	while scan.index < data.length() {
 		if scan.tag {
 			if not finish_tag(data, scan) { break }
@@ -245,17 +235,12 @@ fn scan_structure(text, target &String) StructureScan {
 export fn scan_structure_part(
 	text, target &String, var state &StructureState
 ) StructureScan {
-	var scan = Scanner(
-		quote: state.quote, depth: state.depth, node_start: state.node_start,
-		json_node: state.json_node, tag: state.tag
-	)
-	marker := scan_run(text.view_bytes(), scan, target)
-	state = StructureState(
-		scan.quote, scan.depth, scan.node_start, scan.json_node, scan.tag
-	)
+	state.index = 0
+
+	marker := scan_run(text.view_bytes(), state, target)
 	if marker != null { return StructureScan(marker: marker, closed: false) }
 
-	return StructureScan(closed: scan.quote == 0 and scan.depth == 0)
+	return StructureScan(closed: state.quote == 0 and state.depth == 0)
 }
 
 fn quoted_or_nested(text &String) Bool {

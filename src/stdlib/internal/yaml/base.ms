@@ -261,6 +261,7 @@ export type StructureScan {
 
 // State shared by consecutive physical lines of a flow value.
 export type StructureState {
+	index UInt = 0
 	quote Int = 0
 	depth UInt = 0
 	node_start Bool = true

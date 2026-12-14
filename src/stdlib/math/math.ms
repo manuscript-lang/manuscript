@@ -481,48 +481,15 @@ export sqrt2 Float := 1.4142135623730951
 // The square root of 1/2.
 export sqrt_half Float := 0.7071067811865476
 
-fn radix_prefix(raw &Bytes, at, n UInt) Int {
-	if at + 1 >= n or raw[at] != b'0' { return 0 }
+fn radix_prefix(raw &Bytes, at UInt) Int {
+	if at + 1 >= raw.length() or raw[at] != b'0' { return 0 }
 
-	p := raw[at + 1].to_int()
-	if p == 120 or p == 88 { return 16 }
-	if p == 111 or p == 79 { return 8 }
-	if p == 98 or p == 66 { return 2 }
-
-	return 0
-}
-
-// Returns 1 when `raw` starts with a `+` or `-` sign, else 0.
-fn sign_width(raw &Bytes) UInt {
-	if raw.length() == 0 { return 0 }
-
-	first := raw[0].to_int()
-	if first == 45 or first == 43 { return 1 }
-
-	return 0
-}
-
-fn digits_below(raw &Bytes, from UInt, base Int) Bool {
-	var at = from
-
-	while at < raw.length() {
-		if radix_digit(raw[at].to_int()) >= base { return false }
-
-		at += 1
+	return match raw[at + 1].to_int() | 32 {
+		120 => 16
+		111 => 8
+		98 => 2
+		_ => 0
 	}
-
-	return true
-}
-
-fn valid_radix(radix Int) Bool {
-	return radix == 0 or (radix >= 2 and radix <= 36)
-}
-
-fn radix_for(radix, prefixed Int) Int {
-	if radix != 0 { return radix }
-	if prefixed != 0 { return prefixed }
-
-	return 10
 }
 
 // Accumulates the digits as a negative value, which holds every Int including
@@ -532,19 +499,35 @@ fn accumulate_negative(raw &Bytes, from UInt, base Int, neg Bool) Int! {
 	cutoff := limit / base
 	cutlim := -(limit % base)
 	var acc = 0
-	var at = from
 
-	while at < raw.length() {
+	for at in from..raw.length() {
 		d := radix_digit(raw[at].to_int())
 		if acc < cutoff or (acc == cutoff and d > cutlim) {
 			return error(out_of_range())
 		}
 
 		acc = acc * base - d
-		at += 1
 	}
 
 	return ok(acc)
+}
+
+fn digits_below(raw &Bytes, from UInt, base Int) Bool {
+	if from >= raw.length() { return false }
+
+	for at in from..raw.length() {
+		if radix_digit(raw[at].to_int()) >= base { return false }
+	}
+	return true
+}
+
+fn sign_width(raw &Bytes) UInt {
+	if not raw.is_empty() and (raw[0] == b'-' or raw[0] == b'+') { return 1 }
+	return 0
+}
+
+fn radix_for(radix, prefixed Int) Int {
+	return if radix != 0 { radix } else if prefixed != 0 { prefixed } else { 10 }
 }
 
 // Parses an integer with an optional sign in a radix from 2 through 36; `_` separators
@@ -552,22 +535,18 @@ fn accumulate_negative(raw &Bytes, from UInt, base Int, neg Bool) Int! {
 // otherwise uses 10. A bad digit is EBADMSG, an overflow ERANGE and an unsupported
 // radix EINVAL.
 export fn parse_int(text &String, radix Int = 10) Int! {
-	if not valid_radix(radix) { return error(invalid_input()) }
+	if radix != 0 and (radix < 2 or radix > 36) { return error(invalid_input()) }
 
 	raw := text.view_bytes()
 	sign := sign_width(raw)
 	neg := sign == 1 and raw[0] == b'-'
-	prefixed := if radix == 0 { radix_prefix(raw, sign, raw.length()) } else { 0 }
+	prefixed := if radix == 0 { radix_prefix(raw, sign) } else { 0 }
 	base := radix_for(radix, prefixed)
 	start := if prefixed != 0 { sign + 2 } else { sign }
-	if start >= raw.length() or not digits_below(raw, start, base) {
-		return error(invalid_data())
-	}
+	if not digits_below(raw, start, base) { return error(invalid_data()) }
 
 	acc := accumulate_negative(raw, start, base, neg)?
-	if neg { return ok(acc) }
-
-	return ok(-acc)
+	return ok(if neg { acc } else { -acc })
 }
 
 /*

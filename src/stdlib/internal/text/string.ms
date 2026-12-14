@@ -417,8 +417,8 @@ type Normalizer {
 	ucd Bytes
 	compose, compat Bool
 	limit UInt
-	out BytesBuilder
-	scalars, infos List[Int]
+	out BytesBuilder = BytesBuilder()
+	scalars, infos List[Int] = []
 }
 
 // Reorders and composes the segment and appends it to the output, failing past `limit`.
@@ -565,16 +565,6 @@ fn within_limit(text &String, max_bytes UInt?) String! {
 	return ok(text.clone())
 }
 
-// A normalizer that composes (NFC, NFKC) and maps compatibility characters (NFKC, NFKD)
-// as asked, whose output may not pass `max_bytes`.
-fn new_normalizer(ucd Bytes, compose, compat Bool, max_bytes UInt?) Normalizer {
-	return Normalizer(
-		ucd: ucd, compose: compose, compat: compat,
-		limit: (max_bytes or 1073741824).min(1073741824), out: BytesBuilder(),
-		scalars: [], infos: []
-	)
-}
-
 // Normalizes `text`: NFC composes, NFD does not, and the K forms (`compat`) also map
 // compatibility characters.
 export fn normalize_text(text &String, compose, compat Bool, max_bytes UInt?) String! {
@@ -585,7 +575,10 @@ export fn normalize_text(text &String, compose, compat Bool, max_bytes UInt?) St
 		return within_limit(text, max_bytes)
 	}
 
-	var nz = new_normalizer(ucd, compose, compat, max_bytes)
+	var nz = Normalizer(
+		ucd: ucd, compose: compose, compat: compat,
+		limit: (max_bytes or 1073741824).min(1073741824)
+	)
 	var at UInt = 0
 	while at < tb.length() {
 		at += nz.consume(tb, at)?

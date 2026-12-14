@@ -289,7 +289,7 @@ fn key_props(text &String) KeyProps {
 type KeyHead {
 	name, anchor String
 	// The name is an alias, not yet resolved to the scalar it stands for.
-	alias, quoted Bool
+	alias, quoted Bool = false
 }
 
 // The decoded text of the quoted key `name`, which sits on the line at `context.index`.
@@ -307,17 +307,19 @@ fn quoted_key(context &Context, name &String, line_indent Int) String! {
 }
 
 fn quoted_head(context &Context, name, anchor &String, indent Int) KeyHead! {
-	text := quoted_key(context, name, indent)?
-	return ok(KeyHead(name: text, anchor: anchor.clone(), alias: false, quoted: true))
+	return ok(KeyHead(
+		name: quoted_key(context, name, indent)?, anchor: anchor.clone(), quoted: true
+	))
 }
 
 // An alias key names the scalar it stands for, which the caller resolves.
 fn alias_head(context &Context, name, anchor &String, had Bool) KeyHead! {
 	if had { return error(invalid(context, "an alias cannot have node properties")) }
-	return ok(KeyHead(
-		name: name.slice(1, name.length()), anchor: anchor.clone(), alias: true,
-		quoted: false
-	))
+	return ok(
+		KeyHead(
+			name: name.slice(1, name.length()), anchor: anchor.clone(), alias: true
+		)
+	)
 }
 
 fn plain_head(context &Context, name, anchor &String) KeyHead! {
@@ -328,11 +330,7 @@ fn plain_head(context &Context, name, anchor &String) KeyHead! {
 		))
 	}
 
-	return ok(
-		KeyHead(
-			name: name.clone(), anchor: anchor.clone(), alias: false, quoted: false
-		)
-	)
+	return ok(KeyHead(name: name.clone(), anchor: anchor.clone()))
 }
 
 // The key `name` with its node properties already removed, and the anchor among them.
@@ -365,6 +363,18 @@ export type ExplicitPart {
 	collection Bool = false
 }
 
+fn explicit_part(row, lead &String) ExplicitPart {
+	rest := blank_trim_start(lead.slice(1, lead.length()))
+	text := uncomment(rest)
+	return ExplicitPart(
+		column: col_of(row.scalar_length() - rest.scalar_length()) + 1,
+		collection: sequence(text) or (
+			text != "" and boundary(text, colon: true) != null
+		),
+		text: text,
+	)
+}
+
 // The key text of an explicit `? key` line at `context.index`, not found for a line
 // that starts with `:`.
 export fn explicit_key_part(context &Context) ExplicitPart?! {
@@ -372,14 +382,12 @@ export fn explicit_key_part(context &Context) ExplicitPart?! {
 	lead := blank_trim_start_view(start)
 	if lead.scalar_at(0, default: 0) != 63 { return ok(null) }
 
-	rest := blank_trim_start(lead.slice(1, lead.length()))
-	column := col_of(start.scalar_length() - rest.scalar_length()) + 1
-	text := uncomment(rest)
-	if sequence(text) or (text != "" and boundary(text, colon: true) != null) {
+	part := explicit_part(start, lead)
+	if part.collection {
 		return error(collection_key(source_line(context, context.index)))
 	}
 
-	return ok(ExplicitPart(text: text, column: column))
+	return ok(part)
 }
 
 // The value text of an explicit `: value` line at column `base`, with whether a
@@ -391,15 +399,7 @@ export fn explicit_value_part(context &Context, base Int) ExplicitPart? {
 	lead := blank_trim_start_view(row)
 	if indent(row) != base or not indicator(lead, 58) { return null }
 
-	rest := blank_trim_start(lead.slice(1, lead.length()))
-	text := uncomment(rest)
-	return ExplicitPart(
-		column: col_of(row.scalar_length() - rest.scalar_length()) + 1,
-		collection: sequence(text) or (
-			text != "" and boundary(text, colon: true) != null
-		),
-		text: text,
-	)
+	return explicit_part(row, lead)
 }
 
 // Rewrites an explicit value line whose collection starts after the indicator as a

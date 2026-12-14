@@ -474,16 +474,17 @@ export fn set_priority(pid, priority Int) Void! {
 
 // The portable number the natives take for `signal`.
 fn signal_code(signal Signal) Int {
-	if signal == Signal.Hangup { return 0 }
-	if signal == Signal.Interrupt { return 1 }
-	if signal == Signal.Quit { return 2 }
-	if signal == Signal.Terminate { return 3 }
-	if signal == Signal.Kill { return 4 }
-	if signal == Signal.Stop { return 5 }
-	if signal == Signal.Continue { return 6 }
-	if signal == Signal.User1 { return 7 }
-
-	return 8
+	return match signal {
+		Hangup => 0
+		Interrupt => 1
+		Quit => 2
+		Terminate => 3
+		Kill => 4
+		Stop => 5
+		Continue => 6
+		User1 => 7
+		User2 => 8
+	}
 }
 
 // Returns the startup arguments the host supplied, excluding the executable path.
@@ -557,15 +558,19 @@ fn env_list(key &String, windows Bool) List[String] {
 	env := env_vars()
 	if env.is_error() { return [] }
 
-	var found = List[String]()
+	sep := if windows { ";" } else { ":" }
 
-	for entry in env.get() {
-		name := if windows { entry.key.upper() } else { entry.key.clone() }
-		if name == key {
-			found = entry.value.split(if windows { ";" } else { ":" }).clone()
-		}
+	if not windows {
+		val := env.get().get(key)
+		if val == null { return [] }
+
+		return val.split(sep).clone()
 	}
 
+	var found = List[String]()
+	for entry in env.get() {
+		if entry.key.upper() == key { found = entry.value.split(sep).clone() }
+	}
 	return found
 }
 
