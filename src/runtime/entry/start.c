@@ -112,7 +112,6 @@ uint8_t msrt_exit_frees(void) {
 
 static void release_process_memory(void) {
   if (msrt_exit_frees() == 0) return;
-  ms_watch_stop();
   ms_release_run();
   ms_frames_release();
   ms_core_heap_report();

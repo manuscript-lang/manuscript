@@ -82,7 +82,6 @@ typedef enum { MS_NET_FOR_READ, MS_NET_FOR_WRITE, MS_NET_FOR_DATA } MsNetWaitFor
 int ms_net_wait(MsNetCore *core, MsNetWaitFor want, bool edge, int64_t deadline);
 bool ms_net_core_enter(MsNetCore *core);
 int ms_net_core_leave(MsNetCore *core, int status);
-bool ms_net_core_steal_read(MsNetCore *core, MsBytes *out);
 void ms_net_core_rouse_reader(MsNetCore *core);
 uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsErr *err);
 uint8_t ms_net_read(const void *handle, uint8_t has_timeout, int64_t timeout_ns, uint64_t cap, MsBytes *out,

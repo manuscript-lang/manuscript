@@ -16,7 +16,6 @@ typedef enum MsMailKind {
   MS_MAIL_TOKEN = 1, /* a = token id, b = value */
   MS_MAIL_PROMISE, /* promise events */
   MS_MAIL_STOP, /* a = signal */
-  MS_MAIL_IDLE, /* idle connections (src/runtime/net): a = op, p = row */
   MS_MAIL_WAKE_FD, /* a = task handle, b = fd */
   MS_MAIL_KIND_COUNT,
 } MsMailKind;
@@ -58,7 +57,6 @@ bool ms_isolate_has_mail(void);
 MS_NODISCARD bool ms_isolate_idle_enter(void);
 void ms_isolate_idle_leave(void);
 
-uint64_t ms_isolate_resting(uint64_t *live);
 bool ms_isolate_wake_one(uint32_t except);
 bool ms_isolate_take_nudge(void);
 void ms_isolate_look_begin(void);
@@ -100,23 +98,5 @@ void ms_workers_spread_release(uint32_t isolate);
 void ms_workers_nudge(void);
 void ms_workers_nudge_next(void);
 void ms_workers_shutdown(void);
-
-/* ---- stall watcher ---- */
-
-#define MS_WATCH_TICK_NS 100000
-
-typedef struct MsWatchLook {
-  uint64_t now;
-  uint64_t last;
-} MsWatchLook;
-
-typedef bool (*MsWatchHook)(MsWatchLook look, uint64_t resting);
-
-uint64_t ms_watch_epoch(void);
-bool ms_watch_add_hook(MsWatchHook hook);
-void ms_watch_turn(void);
-void ms_watch_stir(void);
-bool ms_watch_held_up(MsWatchLook look, uint64_t resting, uint32_t isolate);
-void ms_watch_stop(void);
 
 #endif

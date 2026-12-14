@@ -301,7 +301,6 @@ static void prk_poll_here(void *argument) {
   MsIoReady ready[PRK_READY_BATCH];
   size_t count = 0;
   if (!ms_io_wait(poll->timeout_ns, ready, MS_COUNT_OF(ready), &count)) count = 0;
-  ms_watch_turn();
   for (size_t i = 0; i < count; i++)
     if (ready[i].fd < sched->fd_queues.len) prk_deliver(sched, (int)ready[i].fd, ready[i].bits);
 }

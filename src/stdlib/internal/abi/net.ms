@@ -141,10 +141,6 @@ export extern fn ms_serve_rt_conn_set(conn Ptr[ServeConn], which, val Int) Void
 // connection's place under the server's connection limit.
 export extern fn ms_serve_rt_conn_slot(conn Ptr[ServeConn], on UInt8) UInt8
 
-// Lists (`on` 1) or unlists (`on` 0) the connection as idle; unlisting returns 1 when
-// the server already took it.
-export extern fn ms_serve_rt_conn_idle(conn Ptr[ServeConn], on UInt8) UInt8
-
 export extern fn ms_serve_rt_conn_handshake(conn Ptr[ServeConn]) UInt8
 
 export extern fn msstd_serve_rt_conn_unread(conn Ptr[ServeConn]) Bytes
@@ -163,12 +159,6 @@ export extern fn ms_serve_rt_conn_end(conn Ptr[ServeConn], close Bool) Void
 export extern fn ms_serve_rt_call_handler(
 	conn Ptr[ServeConn], exchange_addr, deadline_ns Int, watch_peer UInt8
 ) Int32
-
-export extern fn ms_serve_rt_conn_take_h2(conn Ptr[ServeConn]) Ptr[H2Session]?
-
-export extern fn ms_serve_rt_conn_set_h2_state(
-	conn Ptr[ServeConn], session Ptr[H2Session]?, writer_token UInt64
-) Void
 
 // Writes the session's next output to the connection: 1 wrote, 0 nothing to send, -1
 // the session failed, -2 the write failed.
