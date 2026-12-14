@@ -4,6 +4,7 @@
 
 #include "compiler/hir/hir.h"
 #include "compiler/lower/lower_internal.h"
+#include "compiler/mir/mir_c_abi.h"
 
 typedef struct HirLowerCtx {
   Lower *cx;
@@ -144,5 +145,11 @@ MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms);
 bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out);
 MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
 MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
+MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty);
+void hl_c_store_val(HirLowerCtx *hl, MirValue ptr, MirValue val, MirTy ty);
+uint32_t hl_c_field_offset(const MirModule *m, MirTy ty, uint32_t field_idx);
+uint32_t hl_term_succ_count(const HirTerm *t);
+HirBlock hl_term_succ_at(const HirTerm *t, uint32_t i);
+uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 
 #endif

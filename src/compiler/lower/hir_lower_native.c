@@ -242,13 +242,15 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
   if (rty == MIR_PTR) {
     const MirTyData *dd = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
     if (t->nargs == 1 && ms_span_is_text(nm, "read") &&
-        (mir_is_scalar(cx->module, dst_ty) || dst_ty == MIR_PTR || (dd != NULL && dd->is_opt && dd->elem == MIR_PTR))) {
+        (mir_is_scalar(cx->module, dst_ty) || dst_ty == MIR_PTR ||
+         (dd != NULL && dd->is_opt && dd->elem == MIR_PTR) || mir_is_c_struct(cx->module, dst_ty))) {
       return HLN_PTR_READ;
     }
     if (t->nargs == 2 && ms_span_is_text(nm, "write") && dst_ty == MIR_VOID) {
       const MirTy vty = hl_place_mty(cx, subst, hfn, t->args[1].place, recv_mty);
       const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(cx->module, vty) : NULL;
-      if (mir_is_scalar(cx->module, vty) || vty == MIR_PTR || (vd != NULL && vd->is_opt && vd->elem == MIR_PTR)) {
+      if (mir_is_scalar(cx->module, vty) || vty == MIR_PTR ||
+          (vd != NULL && vd->is_opt && vd->elem == MIR_PTR) || mir_is_c_struct(cx->module, vty)) {
         return HLN_PTR_WRITE;
       }
     }
@@ -398,11 +400,18 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     res = mir_b_load(hl->b, slot, ret_ty);
   } else if (nk == HLN_PTR_READ) {
     const MirValue p = rty == MIR_PTR ? recv : mir_b_opt_get(hl->b, recv, MIR_PTR);
-    res = mir_b_load(hl->b, p, ret_ty);
+    if (mir_ty_data(hl->cx->module, dst_ty)->kind == MK_REF) {
+      res = mir_b_emit1(hl->b, MOP_Conv, p, mir_imm_none(), dst_ty);
+    } else if (mir_is_c_struct(hl->cx->module, ret_ty)) {
+      res = hl_c_load_val(hl, p, ret_ty);
+    } else {
+      res = mir_b_load(hl->b, p, ret_ty);
+    }
   } else if (nk == HLN_PTR_WRITE) {
     const MirValue p = rty == MIR_PTR ? recv : mir_b_opt_get(hl->b, recv, MIR_PTR);
     const MirValue v = hl_apply_conv(hl, t->args[1].ast, hl_load_operand(hl, t->args[1], true, NULL), true);
-    mir_b_store(hl->b, p, v);
+    if (mir_is_c_struct(hl->cx->module, mir_b_ty(hl->b, v))) hl_c_store_val(hl, p, v, mir_b_ty(hl->b, v));
+    else mir_b_store(hl->b, p, v);
     return;
   } else if (nk == HLN_PTR_IDENTITY) {
     res = recv;

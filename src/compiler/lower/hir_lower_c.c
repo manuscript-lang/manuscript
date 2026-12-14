@@ -1,5 +1,7 @@
 /* compiler/lower/hir_lower_c.c: C FFI callback trampolines and C struct view lowering. */
+#include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
+#include "compiler/mir/mir_c_abi.h"
 
 static MirTy hl_c_entry_word(MirTy ty) {
   return (ty == MIR_BOOL || mir_is_narrow_int(ty)) ? MIR_INT : (ty == MIR_FLOAT32 ? MIR_FLOAT : ty);
@@ -76,4 +78,83 @@ MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
     m->funcs.ptr[entry].linkage = ML_INTERNAL;
   }
   return mir_b_emit0(hl->b, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
+}
+
+/* ---- C struct ABI load, store, and field offset helpers ---- */
+
+static bool hl_c_is_scalar(const MirModule *m, MirTy ty) {
+  const MirTyData *d = ty != MIR_NONE ? mir_ty_data(m, ty) : NULL;
+  if (d != NULL && d->is_opt && d->elem == MIR_PTR) return true;
+  return ty == MIR_PTR || mir_is_scalar(m, ty);
+}
+
+static MirTy hl_c_leaf_ty(MirLeaf leaf) {
+  static const MirTy T[MIR_LEAF_COUNT] = {
+      [MIR_LEAF_I64] = MIR_INT,  [MIR_LEAF_F64] = MIR_FLOAT, [MIR_LEAF_I8] = MIR_BOOL,   [MIR_LEAF_N8] = MIR_INT8,
+      [MIR_LEAF_N16] = MIR_INT16, [MIR_LEAF_N32] = MIR_INT32, [MIR_LEAF_U8] = MIR_UINT8,  [MIR_LEAF_U16] = MIR_UINT16,
+      [MIR_LEAF_U32] = MIR_UINT32, [MIR_LEAF_F32] = MIR_FLOAT32, [MIR_LEAF_PTR] = MIR_PTR,
+  };
+  return leaf < MIR_LEAF_COUNT ? T[leaf] : MIR_INT;
+}
+
+static MirValue hl_c_ptr_add(MirBuilder *b, MirValue base, uint32_t off) {
+  return off == 0 ? base : mir_b_emit2(b, MOP_PtrAdd, base, mir_b_iconst(b, (int64_t)off), mir_imm_none(), MIR_PTR);
+}
+
+static void hl_c_struct_xfer(HirLowerCtx *hl, MirValue ptr, MirValue ms_slot, MirTy ty, bool is_load) {
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const MsSpan leaves = mir_leaves(&l, ty);
+  uint32_t *co = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  uint32_t *mo = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  (void)mir_c_layout(&l, ty, co);
+  (void)mir_type_layout(&l, ty, mo);
+  for (size_t i = 0; i < leaves.len; i++) {
+    const MirTy lty = hl_c_leaf_ty((MirLeaf)leaves.ptr[i]);
+    const MirValue ca = hl_c_ptr_add(hl->b, ptr, co[i]);
+    const MirValue ma = hl_c_ptr_add(hl->b, ms_slot, mo[i]);
+    if (is_load) mir_b_store(hl->b, ma, hl_c_load_val(hl, ca, lty));
+    else (void)mir_b_emit2(hl->b, MOP_Store, ca, mir_b_load(hl->b, ma, lty), (MirImm){.b = 1}, MIR_NONE);
+  }
+  ms_free(co);
+  ms_free(mo);
+  mir_layouts_free(&l);
+}
+
+MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty) {
+  if (ty == MIR_BOOL) {
+    const MirValue byte = mir_b_emit1(hl->b, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
+    return mir_b_emit2(hl->b, MOP_ICmp, byte, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8),
+                       mir_imm_cc(MCC_NE), MIR_BOOL);
+  }
+  if (hl_c_is_scalar(hl->cx->module, ty)) {
+    return mir_b_emit1(hl->b, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = ty, .b = 1}, ty);
+  }
+  const MirValue ms_slot = mir_b_slot(hl->b, ty);
+  hl_c_struct_xfer(hl, ptr, ms_slot, ty, true);
+  return mir_b_load(hl->b, ms_slot, ty);
+}
+
+void hl_c_store_val(HirLowerCtx *hl, MirValue ptr, MirValue val, MirTy ty) {
+  if (hl_c_is_scalar(hl->cx->module, ty)) {
+    (void)mir_b_emit2(hl->b, MOP_Store, ptr, val, (MirImm){.b = 1}, MIR_NONE);
+    return;
+  }
+  hl_c_struct_xfer(hl, ptr, mir_b_slot_with(hl->b, ty, val, false), ty, false);
+}
+
+uint32_t hl_c_field_offset(const MirModule *m, MirTy ty, uint32_t field_idx) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  const MirTypeDef *def = &m->type_defs.ptr[d->id];
+  MirLayouts l;
+  mir_layouts_init(&l, m);
+  const MsSpan leaves = mir_leaves(&l, ty);
+  uint32_t *co = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
+  (void)mir_c_layout(&l, ty, co);
+  size_t leaf = 0;
+  for (uint32_t i = 0; i < field_idx; i++) leaf += mir_leaves(&l, def->fields[i].ty).len;
+  const uint32_t off = leaf < leaves.len ? co[leaf] : 0;
+  ms_free(co);
+  mir_layouts_free(&l);
+  return off;
 }

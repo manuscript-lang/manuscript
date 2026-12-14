@@ -875,3 +875,54 @@ MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) {
   }
   return dst_ty == MIR_PTR ? ptr : mir_b_emit1(hl->b, MOP_Conv, ptr, mir_imm_none(), dst_ty);
 }
+
+uint32_t hl_term_succ_count(const HirTerm *t) {
+  switch ((HirTermKind)t->kind) {
+  case HT_GOTO: return t->target != HIR_NO_BLOCK ? 1u : 0u;
+  case HT_BRANCH: return (t->target != HIR_NO_BLOCK ? 1u : 0u) + (t->alt != HIR_NO_BLOCK ? 1u : 0u);
+  case HT_CALL: return (t->target != HIR_NO_BLOCK ? 1u : 0u) + (t->alt != HIR_NO_BLOCK ? 1u : 0u);
+  case HT_SWITCH: return t->narms + (t->target != HIR_NO_BLOCK ? 1u : 0u);
+  default: return 0u;
+  }
+}
+
+HirBlock hl_term_succ_at(const HirTerm *t, uint32_t i) {
+  switch ((HirTermKind)t->kind) {
+  case HT_GOTO: return t->target;
+  case HT_BRANCH: return i == 0 && t->target != HIR_NO_BLOCK ? t->target : t->alt;
+  case HT_CALL: return i == 0 && t->target != HIR_NO_BLOCK ? t->target : t->alt;
+  case HT_SWITCH: return i < t->narms ? t->arms[i].target : t->target;
+  default: return HIR_NO_BLOCK;
+  }
+}
+
+uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
+  const uint32_t nb = (uint32_t)fn->blocks.len;
+  uint8_t *vis = ms_alloc_zeroed(nb);
+  HirBlock *stk = ms_alloc(nb * sizeof *stk);
+  uint32_t *idx = ms_alloc_zeroed(nb * sizeof *idx);
+  uint32_t sp = 0, out = 0;
+  vis[0] = 1;
+  stk[sp++] = 0;
+  while (sp > 0) {
+    const HirBlock b = stk[sp - 1];
+    const HirTerm *t = &fn->blocks.ptr[b].term;
+    const uint32_t ns = hl_term_succ_count(t);
+    if (idx[b] < ns) {
+      const HirBlock sb = hl_term_succ_at(t, idx[b]++);
+      if (sb < nb && !vis[sb]) { vis[sb] = 1; stk[sp++] = sb; }
+    } else {
+      sp--;
+      rpo[out++] = b;
+    }
+  }
+  for (uint32_t i = 0; i < out / 2; i++) {
+    const HirBlock tmp = rpo[i];
+    rpo[i] = rpo[out - 1 - i];
+    rpo[out - 1 - i] = tmp;
+  }
+  ms_free(vis);
+  ms_free(stk);
+  ms_free(idx);
+  return out;
+}

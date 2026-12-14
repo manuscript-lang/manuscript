@@ -647,6 +647,25 @@ HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
   return hir_place_extend(fn, c, (HirProj){.kind = HP_FIELD, .idx = 0}, payload_ty);
 }
 
+bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
+  if (expr == NULL || expr->kind != MS_E_CALL || expr->u.call.args.len != 0) return false;
+  const MsCall *call = ms_facts_call(facts, expr->id);
+  if (call == NULL || call->callee.kind != MS_REF_NATIVE) return false;
+  const MsExpr *cal = expr->u.call.callee;
+  if (cal == NULL || cal->kind != MS_E_MEMBER ||
+      !ms_span_is_text(ms_names_span(prog->names, cal->u.member.name), "read")) {
+    return false;
+  }
+  MsTy rty = ms_ty_unref(&prog->types, ms_facts_type(facts, cal->u.member.left->id));
+  if (ms_ty_is(&prog->types, rty, MS_BUILTIN_Nullable) && ms_ty_arg_count(&prog->types, rty) == 1) {
+    rty = ms_ty_args(&prog->types, rty)[0];
+  }
+  if (!ms_ty_is(&prog->types, rty, MS_BUILTIN_Ptr) && !ms_ty_is(&prog->types, rty, MS_BUILTIN_ConstPtr)) return false;
+  const MsTy res = ms_facts_type(facts, expr->id);
+  return res != MS_TY_NONE && ms_ty_kind(&prog->types, res) == MS_TY_TYPE &&
+         ms_ty_builtin(&prog->types, res) == MS_BUILTIN_NONE;
+}
+
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty) {
   if (expr == NULL || expr->kind != MS_E_CALL || pty == MS_TY_NONE) return false;
   if (ms_facts_use(facts, expr->id) == MS_USE_MOVE) return false;

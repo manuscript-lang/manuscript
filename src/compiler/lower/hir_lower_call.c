@@ -89,11 +89,9 @@ static bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const Low
   const bool is_status_opt = bundled && !is_status_res && rd != NULL && rd->is_opt &&
                              (rd->elem != MIR_PTR || is_gen_rt);
   if (is_status_res) {
-    if (is_gen_rt || lower_find_std_fn(cx, ms_span_of_text("msstd_status_error"), false) == NULL || call->arg_count + 3 > 14) {
-      return false;
-    }
+    if (is_gen_rt || lower_find_std_fn(cx, ms_span_of_text("msstd_status_error"), false) == NULL) return false;
   } else if (is_status_opt) {
-    if (call->arg_count + 3 > 14) return false;
+    /* Status-returning optional externs are always supported regardless of arity. */
   } else if (!hl_plain_extern_ty(cx->module, ret, true)) {
     return false;
   }

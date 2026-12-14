@@ -88,7 +88,9 @@ static bool place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *f
   const HirPlace p = fn->places.ptr[pid];
   const uint16_t flags = fn->locals.ptr[p.root].flags;
   if ((flags & HIR_LF_ALIAS) != 0) return false;
-  if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0 && !((flags & HIR_LF_VAR) != 0 && p.proj_len > 0)) {
+  if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0 &&
+      !((flags & HIR_LF_VAR) != 0 && p.proj_len > 0 &&
+        ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty))) {
     return false;
   }
   for (uint32_t k = 0; k < p.proj_len; k++) {
