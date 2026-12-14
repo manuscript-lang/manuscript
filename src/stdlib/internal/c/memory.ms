@@ -9,16 +9,6 @@ import (
 // ms: effect ffi
 export extern fn msrt_bytes_from_ptr[T](src ConstPtr[T], len UInt) Bytes
 
-// A `count`-byte list with unspecified contents; `list_ptr` hands the buffer to a plain
-// C function to fill in place, and the caller truncates it to the bytes C wrote before
-// anything reads it.
-// ms: effect ffi
-export extern fn msrt_bytes_buffer(count UInt) List[UInt8]
-
-// The list's buffer as `Bytes`, taken without a copy.
-// ms: effect ffi
-export extern fn msrt_list_into_bytes(move list List[UInt8]) Bytes
-
 // ms: allow MSL143 a fresh block has no C type until the caller names one
 export extern fn ms_alloc(size CSize) Ptr[Void]
 

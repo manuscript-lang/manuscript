@@ -216,11 +216,10 @@ export extern fn ms_net_handle_text(handle Ptr[NativeHandleRaw]?, which CInt) By
 
 export extern fn msstd_net_connection_is_closed(handle Ptr[NativeHandleRaw]?) Bool
 
-// Reads at most `cap` bytes into `dst`; `null` is the end of the stream. A plain C ABI
-// call: Manuscript allocates the buffer and builds the `Bytes`.
-export extern fn ms_net_read_into(
-	handle Ptr[NativeHandleRaw]?, timeout Duration?, dst Ptr[UInt8], cap UInt
-) UInt?!
+// Reads at most `cap` bytes; `null` is the end of the stream.
+export extern fn ms_net_read(
+	handle Ptr[NativeHandleRaw]?, timeout Duration?, cap UInt
+) Bytes?!
 
 export extern fn msstd_net_connection_shutdown_write(handle Ptr[NativeHandleRaw]?) Void!
 
