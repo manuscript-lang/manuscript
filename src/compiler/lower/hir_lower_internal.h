@@ -153,6 +153,12 @@ bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out);
 MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_ty);
 bool hl_c_mem_native_supported(Lower *cx, MirTy rty, MsSpan op, uint32_t argc);
 MirValue hl_c_emit_mem_native(HirLowerCtx *hl, MirValue recv, MirTy rty, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret);
+bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out, uint32_t *fn_or_mid_out,
+                        bool *is_iface_out);
+MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc,
+                            MirTy *val_out);
+bool hl_plain_extern_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                               MirTy recv_mty, const HirTerm *t, const MsCall *call, MsSymbolId sym);
 uint32_t hl_term_succ_count(const HirTerm *t);
 HirBlock hl_term_succ_at(const HirTerm *t, uint32_t i);
 uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo);

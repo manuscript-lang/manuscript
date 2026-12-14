@@ -393,3 +393,70 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
   hl_emit_unwind_check(hl);
   return hl_unwrap_iter_result(hl, res, next_mty);
 }
+
+bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out, uint32_t *fn_or_mid_out,
+                        bool *is_iface_out) {
+  const MirTyData *d = cont_ty != MIR_NONE ? mir_ty_data(cx->module, cont_ty) : NULL;
+  if (d == NULL) return false;
+  if (d->kind == MK_IFACE) {
+    const MirIfaceDef *iface = &cx->module->ifaces.ptr[d->id];
+    for (uint32_t i = 0; i < iface->nmethods; i++) {
+      if (ms_span_is_text(ms_names_span(&cx->module->names, iface->methods[i].name), "at") &&
+          iface->methods[i].nparams == 1 && iface->methods[i].ret != MIR_PTR && iface->methods[i].ret != MIR_VOID) {
+        if (key_out != NULL) *key_out = iface->methods[i].params[0];
+        if (val_out != NULL) *val_out = iface->methods[i].ret;
+        if (fn_or_mid_out != NULL) *fn_or_mid_out = i;
+        if (is_iface_out != NULL) *is_iface_out = true;
+        return true;
+      }
+    }
+    return false;
+  }
+  const MsTy src = lower_source_type(cx, cont_ty);
+  if (src == MS_TY_NONE) return false;
+  MsName at_name = MS_NAME_EMPTY;
+  if (!ms_names_find(cx->program->names, ms_span_of_text("at"), &at_name)) return false;
+  const uint32_t m = lower_operation_method(cx, src, at_name, NULL, 0, MS_TY_NONE, false);
+  if (m == MIR_NONE || cx->module->funcs.ptr[m].nparams != 2 || cx->module->funcs.ptr[m].ret == MIR_VOID) return false;
+  const MirTy rty = cx->module->funcs.ptr[m].ret;
+  const MirTyData *rd = mir_ty_data(cx->module, rty);
+  const MirTy vty = (rd != NULL && rd->kind == MK_REF) ? rd->elem : rty;
+  if (key_out != NULL) *key_out = cx->module->funcs.ptr[m].params[1].ty;
+  if (val_out != NULL) *val_out = vty;
+  if (fn_or_mid_out != NULL) *fn_or_mid_out = m;
+  if (is_iface_out != NULL) *is_iface_out = false;
+  return true;
+}
+
+MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc,
+                            MirTy *val_out) {
+  MirTy kty = MIR_NONE, vty = MIR_NONE;
+  uint32_t target = MIR_NONE;
+  bool is_iface = false;
+  (void)hl_indexed_at_info(hl->cx, cont_ty, &kty, &vty, &target, &is_iface);
+  const MirTy raw_kty = hl->local_tys[key_loc];
+  MirValue key = hl->slots[key_loc] != MIR_NONE ? mir_b_load(hl->b, hl->slots[key_loc], raw_kty)
+                                                : mir_b_use_var(hl->b, hl->vars[key_loc]);
+  key = hl_coerce_ref(hl, key, kty, false);
+  MirValue res = MIR_NONE;
+  if (is_iface) {
+    const MirTyData *d = mir_ty_data(hl->cx->module, cont_ty);
+    const MirValue cv = cont != MIR_NONE ? cont : mir_b_load(hl->b, cont_addr, cont_ty);
+    const MirValue a[2] = {cv, key};
+    res = mir_b_emit(hl->b, MOP_Call, a, 2, (MirImm){.tag = MI_METHOD, .a = d->id, .b = target}, vty);
+  } else {
+    const MirFunc *mf = &hl->cx->module->funcs.ptr[target];
+    MirValue recv = MIR_NONE;
+    if (mf->params[0].ty == MIR_PTR) {
+      recv = cont_addr != MIR_NONE ? cont_addr : mir_b_slot_with(hl->b, cont_ty, cont, false);
+    } else {
+      recv = cont != MIR_NONE ? cont : mir_b_load(hl->b, cont_addr, cont_ty);
+    }
+    res = mir_b_call2(hl->b, target, recv, key);
+    const MirTyData *rd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, res));
+    if (rd != NULL && rd->kind == MK_REF) res = mir_b_load(hl->b, res, vty);
+  }
+  hl_emit_unwind_check(hl);
+  if (val_out != NULL) *val_out = vty;
+  return res;
+}

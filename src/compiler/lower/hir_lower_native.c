@@ -75,7 +75,7 @@ typedef enum HlNativeKind {
   HLN_NONE, HLN_LEN, HLN_EMPTY, HLN_CLONE,
   HLN_INT_CONV, HLN_INT_NARROW, HLN_INT_WRAP, HLN_INT_TO_FLOAT, HLN_F32_WIDEN,
   HLN_INT_COMPARE, HLN_INT_ABS, HLN_INT_SIGN, HLN_INT_RADIX, HLN_TO_STRING,
-  HLN_FLOAT_NAN, HLN_FLOAT_FINITE, HLN_FLOAT_ABS, HLN_FLOAT_SIGN, HLN_FLOAT_COMPARE, HLN_FLOAT_TRUNC_INT,
+  HLN_FLOAT_NAN, HLN_FLOAT_FINITE, HLN_FLOAT_ABS, HLN_FLOAT_SIGN, HLN_FLOAT_COMPARE, HLN_FLOAT_TRUNC_INT, HLN_FLOAT_TO_FIXED,
   HLN_STR_VIEW_BYTES, HLN_PTR_READ, HLN_PTR_WRITE, HLN_PTR_IDENTITY, HLN_PTR_ADDR, HLN_PTR_EQ,
   HLN_RT_DECLARED, HLN_SIMD_METHOD, HLN_SIMD_LOAD, HLN_SIMD_STORE, HLN_STR_SCALAR_AT, HLN_C_MEMORY
 } HlNativeKind;
@@ -161,7 +161,8 @@ static bool hl_rt_declared_supported(Lower *cx, const MsFacts *facts, const Lowe
       if ((params[i].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0) return false;
       if (ms_ty_variable(types, params[i].ty) != NULL) return false;
     }
-  } else if (!(rty == MIR_STR && hl_is_known_str_rt(nm))) {
+  } else if (!(rty == MIR_STR && hl_is_known_str_rt(nm)) &&
+             !(rty == MIR_FLOAT && ms_span_is_text(nm, "to_float32"))) {
     return false;
   }
   for (uint32_t i = 0; i < t->nargs; i++) {
@@ -194,7 +195,10 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
         hl_place_mty(cx, subst, hfn, t->args[1].place, recv_mty) == rty) {
       return HLN_INT_COMPARE;
     }
-    if (t->nargs == 1 && ms_span_is_text(nm, "abs") && dst_ty == rty && rty == MIR_INT) return HLN_INT_ABS;
+    if (t->nargs == 1 && ms_span_is_text(nm, "abs") && dst_ty == rty &&
+        (rty == MIR_INT || rty == MIR_INT8 || rty == MIR_INT16 || rty == MIR_INT32)) {
+      return HLN_INT_ABS;
+    }
     if (t->nargs == 1 && ms_span_is_text(nm, "sign") && rty != MIR_UINT64 &&
         hl_ty_is_int_or_bool(cx->module, dst_ty) && dst_ty != MIR_BOOL) {
       return HLN_INT_SIGN;
@@ -232,6 +236,9 @@ static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const 
     const MirTyData *dd = mir_ty_data(cx->module, dst_ty);
     if (t->nargs == 1 && ms_span_is_text(nm, "truncate_to_int") && dd != NULL && dd->is_opt && dd->elem == MIR_INT) {
       return HLN_FLOAT_TRUNC_INT;
+    }
+    if (t->nargs == 2 && rty == MIR_FLOAT && ms_span_is_text(nm, "to_fixed") && dst_ty == MIR_STR) {
+      return HLN_FLOAT_TO_FIXED;
     }
     if (t->nargs == 2 && ms_span_is_text(nm, "compare") && dst_ty == MIR_INT &&
         hl_place_mty(cx, subst, hfn, t->args[1].place, recv_mty) == rty) {
@@ -337,8 +344,16 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
                        mir_b_emit2(hl->b, MOP_ICmp, recv, arg, mir_imm_cc(uns ? MCC_ULT : MCC_LT), MIR_BOOL));
   } else if (nk == HLN_INT_ABS) {
     const MirValue z = mir_b_iconst(hl->b, 0);
-    res = mir_b_select(hl->b, mir_b_icmp(hl->b, MCC_LT, recv, z),
-                       mir_b_emit2(hl->b, MOP_ISubChk, z, recv, mir_imm_none(), MIR_INT), recv);
+    if (rty == MIR_INT) {
+      const MirValue neg = mir_b_emit2(hl->b, MOP_ISubChk, z, recv, mir_imm_none(), MIR_INT);
+      hl_emit_fault_site(hl, neg);
+      res = mir_b_select(hl->b, mir_b_icmp(hl->b, MCC_LT, recv, z), neg, recv);
+    } else {
+      const MirValue w = mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), MIR_INT);
+      const MirValue mag = mir_b_select(hl->b, mir_b_icmp(hl->b, MCC_LT, w, z), mir_b_binop(hl->b, MOP_ISub, z, w), w);
+      res = mir_b_emit1(hl->b, MOP_NarrowChk, mag, mir_imm_none(), rty);
+      hl_emit_fault_site(hl, res);
+    }
   } else if (nk == HLN_INT_SIGN) {
     const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), rty);
     const bool uns = hl_ty_is_unsigned(hl->cx->module, rty);
@@ -379,6 +394,13 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     res = mir_b_binop(hl->b, MOP_IAdd, a, b);
   } else if (nk == HLN_FLOAT_TRUNC_INT) {
     res = mir_b_emit1(hl->b, MOP_Cast, recv, mir_imm_cast(MCA_F2I_OPT, 0), ret_ty);
+  } else if (nk == HLN_FLOAT_TO_FIXED) {
+    const MirValue digits = hl_apply_conv(hl, t->args[1].ast, hl_load_operand(hl, t->args[1], false, NULL), false);
+    const MirValue slot = mir_b_slot(hl->b, MIR_STR);
+    static const MirParam p[3] = {{MIR_FLOAT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+    const MirValue a[3] = {recv, digits, slot};
+    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_float_to_fixed", p, 3, MIR_VOID, false), a, 3);
+    res = mir_b_take(hl->b, slot, MIR_STR);
   } else if (nk == HLN_STR_VIEW_BYTES) {
     const MirValue str_slot = mir_b_slot(hl->b, MIR_STR);
     mir_b_store(hl->b, str_slot, recv);
@@ -592,95 +614,6 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
     res = mir_b_load(hl->b, a[0], MIR_UINT64);
   } else if (ms_span_is_text(nm, "buf_clone_val")) {
     res = mir_needs_drop(hl->cx->module, elem) ? mir_b_clone(hl->b, a[0], elem) : a[0];
-  }
-  if (dst_ty != MIR_VOID && res != MIR_NONE) {
-    hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, true) : res);
-  }
-}
-
-bool hl_is_c_fn(const Lower *cx, MsSymbolId sym) {
-  if (sym == 0) return false;
-  const MsSpan mod = ms_names_span(cx->program->names, cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].id);
-  return ms_span_is_text(mod, "@std/c.ms");
-}
-
-bool hl_c_fn_supported(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, const HirTerm *t,
-                       const MsCall *call, MsSymbolId sym) {
-  const MsSpan nm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
-  if ((ms_span_is_text(nm, "c_size") || ms_span_is_text(nm, "c_align")) && call->type_arg_count >= 1 && t->nargs == 0) {
-    const MirTy elem = lower_type(cx, subst, call->type_args[0]);
-    if (elem == MIR_NONE) return false;
-    MirLayouts l;
-    mir_layouts_init(&l, cx->module);
-    const uint32_t sz = mir_type_mem(&l, elem).size;
-    mir_layouts_free(&l);
-    return sz > 0;
-  }
-  if ((ms_span_is_text(nm, "bytes_ptr") || ms_span_is_text(nm, "list_ptr")) && t->nargs == 1) {
-    const MirTy aty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
-    const MirTyData *ad = aty != MIR_NONE ? mir_ty_data(cx->module, aty) : NULL;
-    return (ad != NULL && ad->kind == MK_TYPE && cx->module->type_defs.ptr[ad->id].bytes) ||
-           mir_ty_is_list(cx->module, aty, NULL);
-  }
-  if ((ms_span_is_text(nm, "const_ptr_at") || ms_span_is_text(nm, "ptr_at")) && call->type_arg_count >= 1 &&
-      t->nargs == 2) {
-    return lower_type(cx, subst, call->type_args[0]) != MIR_NONE;
-  }
-  if ((ms_span_is_text(nm, "const_pointer_to") || ms_span_is_text(nm, "pointer_to")) && t->nargs == 1) {
-    const MirTy aty = hl_place_mty(cx, subst, hfn, t->args[0].place, recv_mty);
-    return aty != MIR_NONE && aty != MIR_VOID;
-  }
-  if (ms_span_is_text(nm, "c_fn") && t->nargs == 1) {
-    return hl_c_callback_supported(cx, &cx->program->modules.ptr[hfn->module].facts, t);
-  }
-  return false;
-}
-
-void hl_emit_c_fn(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
-  const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
-  MirValue res = MIR_NONE;
-  if (ms_span_is_text(nm, "c_size") || ms_span_is_text(nm, "c_align")) {
-    const MirTy elem = lower_type(hl->cx, hl->subst, call->type_args[0]);
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const MirMemLayout lo = mir_type_mem(&l, elem);
-    mir_layouts_free(&l);
-    const int64_t v = (int64_t)(ms_span_is_text(nm, "c_size") ? lo.size : lo.align);
-    res = dst_ty == MIR_UINT64 ? mir_b_emit0(hl->b, MOP_Const, mir_imm_int(v), MIR_UINT64) : mir_b_iconst(hl->b, v);
-  } else if (ms_span_is_text(nm, "bytes_ptr") || ms_span_is_text(nm, "list_ptr")) {
-    const HirOperand op = hl_native_arg_op(t, call, 0);
-    const MirValue seq = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
-    const MirTyData *d = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, seq));
-    const MirValue buf = mir_b_type_get(hl->b, seq, d->id, 0, hl->cx->module->type_defs.ptr[d->id].fields[0].ty);
-    const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
-    res = mir_b_type_get(hl->b, buf, bd->id, 0, hl->cx->module->type_defs.ptr[bd->id].fields[0].ty);
-    if (mir_b_ty(hl->b, res) != dst_ty && dst_ty == MIR_PTR) res = mir_b_opt_get(hl->b, res, MIR_PTR);
-  } else if (ms_span_is_text(nm, "const_ptr_at") || ms_span_is_text(nm, "ptr_at")) {
-    const HirOperand op0 = hl_native_arg_op(t, call, 0), op1 = hl_native_arg_op(t, call, 1);
-    const MirValue base = hl_apply_conv(hl, op0.ast, hl_load_operand(hl, op0, false, NULL), false);
-    const MirValue idx = hl_as_int(hl, hl_apply_conv(hl, op1.ast, hl_load_operand(hl, op1, false, NULL), false));
-    const MirTy elem = lower_type(hl->cx, hl->subst, call->type_args[0]);
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
-    mir_layouts_free(&l);
-    res = mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)),
-                      mir_imm_none(), MIR_PTR);
-  } else if (ms_span_is_text(nm, "pointer_to")) {
-    const HirOperand op = hl_native_arg_op(t, call, 0);
-    res = hl_var_arg_addr(hl, op.place);
-  } else if (ms_span_is_text(nm, "c_fn")) {
-    res = hl_emit_c_callback_addr(hl, t);
-  } else if (ms_span_is_text(nm, "const_pointer_to")) {
-    const HirOperand op = hl_native_arg_op(t, call, 0);
-    MirValue v = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
-    const MirTyData *vd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, v));
-    if (vd != NULL && vd->is_opt && vd->elem == MIR_PTR) {
-      v = mir_b_select(hl->b, mir_b_opt_is_some(hl->b, v), mir_b_opt_get(hl->b, v, MIR_PTR), mir_b_ptr_null(hl->b));
-    }
-    const MirValue slot = mir_b_slot(hl->b, mir_b_ty(hl->b, v));
-    mir_b_store(hl->b, slot, v);
-    res = slot;
   }
   if (dst_ty != MIR_VOID && res != MIR_NONE) {
     hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, true) : res);

@@ -12,12 +12,6 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
   if (is_place && stub->ret != MIR_PTR) return "place_target";
   const uint32_t want_nparams = inst == NULL ? hfn->nparams + 1u : hfn->nparams;
   if (stub->nparams != want_nparams) return "nparams";
-  if (stub->ret_view) {
-    const MirTyData *rk = mir_ty_data(cx->module, stub->ret);
-    if (rk != NULL && (rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE))) {
-      return "ret_view";
-    }
-  }
   const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
   for (size_t i = 0; i < hfn->locals.len; i++) {
     const HirLocalInfo *li = &hfn->locals.ptr[i];
@@ -76,9 +70,12 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
         const bool is_array = hl_array_info(cx, cur, &alen, &vty);
         const bool is_cmem = !is_array && hl_c_memory_elem(cx, cur, &vty);
         const bool is_map = !is_array && !is_cmem && mir_ty_is_map(cx->module, cur, &kty, &vty);
-        if (!is_bytes && !is_array && !is_cmem && !is_map && !mir_ty_is_list(cx->module, cur, &vty)) return "proj_idx_non_seq";
+        const bool is_list = !is_array && !is_cmem && !is_map && mir_ty_is_list(cx->module, cur, &vty);
+        const bool is_idx = !is_bytes && !is_array && !is_cmem && !is_map && !is_list &&
+                            hl_indexed_at_info(cx, cur, &kty, &vty, NULL, NULL);
+        if (!is_bytes && !is_array && !is_cmem && !is_map && !is_list && !is_idx) return "proj_idx_non_seq";
         const MirTy ity = hl_local_mty(cx, subst, &hfn->locals.ptr[pr.idx], recv_mty);
-        if (is_map) {
+        if (is_map || is_idx) {
           const MirTyData *id = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
           const MirTy eff_k = (id != NULL && id->kind == MK_REF) ? id->elem : ity;
           if (eff_k != kty) return "proj_idx_key";
@@ -253,6 +250,9 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         const MirValue cont = mir_b_load(hl->b, addr, cur);
         addr = hl_c_memory_at(hl, cont, hl_load_index(hl, pr.idx), aelem);
         cur = aelem;
+      } else if (hl_indexed_at_info(hl->cx, cur, NULL, NULL, NULL, NULL)) {
+        const MirValue v = hl_emit_indexed_at(hl, MIR_NONE, addr, cur, pr.idx, &cur);
+        addr = mir_b_slot_with(hl->b, cur, v, false);
       } else {
         const MirValue cont = mir_b_load(hl->b, addr, cur);
         addr = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
@@ -341,6 +341,8 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
           const MirValue slot = hl_c_memory_at(hl, val, hl_load_index(hl, pr.idx), aelem);
           cur = aelem;
           val = hl_c_load_val(hl, slot, cur);
+        } else if (hl_indexed_at_info(hl->cx, cur, NULL, NULL, NULL, NULL)) {
+          val = hl_emit_indexed_at(hl, val, MIR_NONE, cur, pr.idx, &cur);
         } else {
           const MirValue slot = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
                                     ? hl_map_slot(hl, val, cur, pr.idx, &cur)
@@ -981,15 +983,9 @@ uint32_t lower_hir_try_test(Lower *cx, uint32_t module_index, const MsDecl *decl
   const uint32_t slot = lower_closure_func(cx, test_fn, NULL, 0);
   const MirFunc stub = cx->module->funcs.ptr[slot];
   const char *why = hir_func_ineligible(cx, NULL, &stub, &empty, hfn, MIR_VOID);
-  if (why != NULL) {
-    hl_trace_fallback(cx, &stub, why);
-    cx->hir_fallback++;
-    return MIR_NONE;
-  }
+  if (why != NULL) { hl_trace_fallback(cx, &stub, why); cx->hir_fallback++; return MIR_NONE; }
   if (!hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, MIR_VOID, true)) {
-    hl_trace_fallback(cx, &stub, "body_failed");
-    cx->hir_fallback++;
-    return MIR_NONE;
+    hl_trace_fallback(cx, &stub, "body_failed"); cx->hir_fallback++; return MIR_NONE;
   }
   cx->module->funcs.ptr[slot].runs_once = !decl->u.test.bench;
   cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
