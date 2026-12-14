@@ -45,5 +45,6 @@ MS_NONNULL void ms_sys_group_free(MsSysGroup *group);
 
 bool ms_sys_process_can_exec(void);
 MS_NONNULL int ms_sys_process_exec(const char *file, char *const *argv, char *const *env);
+MS_NONNULL int ms_sys_process_user_groups(const char *name, int64_t **out, size_t *count);
 
 #endif

@@ -4,9 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
-	ms_zlib_decode, ms_zlib_decoder_close, ms_zlib_decoder_free, ms_zlib_decoder_new,
-	ms_zlib_encode, ms_zlib_encoder_close, ms_zlib_encoder_free,
-	ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
+	ms_zlib_decode, ms_zlib_decoder_free, ms_zlib_decoder_new, ms_zlib_encode,
+	ms_zlib_encoder_free, ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
 	ZLIB_DEFLATE, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC, ZlibDecoder as NativeDecoder,
 	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 )
@@ -31,13 +30,11 @@ fn move ZlibEncoder.drop() Void {
 }
 
 fn move ZlibEncoder.close() Void! {
-	ms_zlib_encoder_close(self.raw)
+	return ok()
 }
 
 fn var ZlibEncoder.encode(data &Bytes, flush Int, max_bytes UInt?) Bytes! {
-	var out = Bytes([])
-	ms_zlib_encode(self.raw, data, flush, limit_of(max_bytes), out)?
-	return ok(out)
+	return ms_zlib_encode(self.raw, data, flush, limit_of(max_bytes))
 }
 
 fn var ZlibEncoder.push(data &Bytes) Bytes {
@@ -71,13 +68,11 @@ fn move ZlibDecoder.drop() Void {
 }
 
 fn move ZlibDecoder.close() Void! {
-	ms_zlib_decoder_close(self.raw)
+	return ok()
 }
 
 fn var ZlibDecoder.step(data &Bytes, eof Bool) Bytes! {
-	var out = Bytes([])
-	ms_zlib_decode(self.raw, data, eof, out)?
-	return ok(out)
+	return ms_zlib_decode(self.raw, data, eof)
 }
 
 fn var ZlibDecoder.push(data &Bytes) Bytes! {

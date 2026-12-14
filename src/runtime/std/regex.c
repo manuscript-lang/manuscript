@@ -75,9 +75,8 @@ static MsString engine_message(int code) {
                                               : ms_string_static(ms_span_of_text("invalid pattern"));
 }
 
-/* Compiles `pattern` and wraps it with its match limits. On failure `failure` holds PCRE2's code, the byte offset of the
- * cause and its message (or a BUILD_* code), and the status is MS_STATUS_INVALID_DATA. */
-uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void **out, MsErr *err) {
+/* Compiles `pattern` and wraps it with its match limits. On failure fills `failure` and returns NULL. */
+void *ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure) {
   pcre2_general_context *gen = pcre2_general_context_create(re_alloc, re_free, NULL);
   pcre2_compile_context *options = pcre2_compile_context_create(gen);
   pcre2_set_newline(options, PCRE2_NEWLINE_LF);
@@ -89,7 +88,7 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void *
   if (compiled == NULL) {
     pcre2_general_context_free(gen);
     *failure = (MsRegexFailure){.code = code, .offset = (int64_t)offset, .message = engine_message(code)};
-    return ms_std_status(MS_STATUS_INVALID_DATA, err);
+    return NULL;
   }
   uint32_t backrefs = 0, captures = 0;
   (void)pcre2_pattern_info(compiled, PCRE2_INFO_BACKREFMAX, &backrefs);
@@ -98,7 +97,7 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void *
     pcre2_code_free(compiled);
     pcre2_general_context_free(gen);
     *failure = (MsRegexFailure){.code = BUILD_BACKREFERENCE, .offset = 0, .message = ms_string_empty()};
-    return ms_std_status(MS_STATUS_INVALID_DATA, err);
+    return NULL;
   }
   pcre2_match_context *ctx = pcre2_match_context_create(gen);
   pcre2_set_match_limit(ctx, MATCH_LIMIT);
@@ -107,8 +106,7 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void *
   ReState *state = ms_alloc(sizeof *state);
   *state = (ReState){.gen = gen, .code = compiled, .ctx = ctx, .slots = (int64_t)captures + 1, .refs = 1};
   atomic_init(&state->cache, 0);
-  *out = state;
-  return MS_STATUS_OK;
+  return state;
 }
 
 /* The number of capture slots, group 0 included. */
@@ -152,22 +150,23 @@ void ms_regex_scratch_put(void *owner, void *data) {
   }
 }
 
-/* Searches `subject` from byte `start` into `data`: 1 match, 0 none, -1 over the match budget, -2 engine failure. */
-int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t start) {
+/* Searches `subject` from byte `start` into `data`: 1 match (writing group-0 bounds to `match_start`/`match_end`),
+ * 0 none, -1 over the match budget, -2 engine failure. */
+int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t start, uint64_t *match_start,
+                      uint64_t *match_end) {
   const ReState *s = (const ReState *)re;
   const MsSpan text = ms_bytes_span(subject);
   const int rc = pcre2_match(s->code, text.ptr, text.len, start, PCRE2_NO_UTF_CHECK, (pcre2_match_data *)data, s->ctx);
-  if (rc >= 0) return EXEC_MATCH;
+  if (rc >= 0) {
+    const PCRE2_SIZE *v = pcre2_get_ovector_pointer((pcre2_match_data *)data);
+    *match_start = v[0] == PCRE2_UNSET ? UINT64_MAX : (uint64_t)v[0];
+    *match_end = v[1] == PCRE2_UNSET ? UINT64_MAX : (uint64_t)v[1];
+    return EXEC_MATCH;
+  }
   if (rc == PCRE2_ERROR_NOMATCH) return EXEC_NONE;
   const bool budget = rc == PCRE2_ERROR_MATCHLIMIT || rc == PCRE2_ERROR_DEPTHLIMIT || rc == PCRE2_ERROR_HEAPLIMIT ||
                       rc == PCRE2_ERROR_NOMEMORY;
   return budget ? EXEC_BUDGET : EXEC_FAILED;
-}
-
-/* Offset `slot` of the last match (start of group n at 2n, end at 2n+1), or UINT64_MAX when the group did not take part. */
-uint64_t ms_regex_offset(void *data, uint64_t slot) {
-  const PCRE2_SIZE offset = pcre2_get_ovector_pointer((pcre2_match_data *)data)[slot];
-  return offset == PCRE2_UNSET ? UINT64_MAX : (uint64_t)offset;
 }
 
 /* Fills `out` (a list of UInt) with the offsets of the last match, two per group, as many as it has room for. */

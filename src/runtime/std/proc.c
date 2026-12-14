@@ -412,27 +412,21 @@ uint8_t msstd_process_command_spawn_raw(const MsString *prog, const MsList *args
   ms_process_subprocess_free(c);
   return ms_std_text("cannot start the process thread", err);
 }
-int64_t msstd_process_subprocess_stream_id(void *h, int64_t which) {
-  if (h == NULL) return -1;
+/* `which`: 0..2 stream id, 3 pid, 4 peak resident bytes. */
+int64_t msstd_process_subprocess_get(void *h, int64_t which) {
+  if (h == NULL) return which < 3 ? -1 : 0;
   MsChild *c = (MsChild *)h;
-  const int s = which < 0 ? 0 : (which >= 3 ? 2 : (int)which);
+  if (which == 3) return c->pid;
+  if (which == 4) {
+    uv_mutex_lock(&c->lock);
+    const int64_t pk = c->exited ? c->max_resident : 0;
+    uv_mutex_unlock(&c->lock);
+    return pk;
+  }
+  const int s = which < 0 ? 0 : (int)which;
   const int fd = c->descriptors[s];
   c->descriptors[s] = -1;
   return fd;
-}
-int64_t msstd_process_subprocess_max_resident(void *h) {
-  if (h == NULL) return 0;
-  MsChild *c = (MsChild *)h;
-  uv_mutex_lock(&c->lock);
-  const int64_t pk = c->exited ? c->max_resident : 0;
-  uv_mutex_unlock(&c->lock);
-  return pk;
-}
-int64_t msstd_process_subprocess_pid(void *h) { return h == NULL ? 0 : ((MsChild *)h)->pid; }
-/* `which`: 0..2 stream id, 3 pid, 4 peak resident bytes (SUBPROCESS_* in internal/process/process.ms). */
-int64_t msstd_process_subprocess_get(void *h, int64_t which) {
-  if (which == 3) return msstd_process_subprocess_pid(h);
-  return which == 4 ? msstd_process_subprocess_max_resident(h) : msstd_process_subprocess_stream_id(h, which);
 }
 uint8_t msstd_process_subprocess_signal(void *h, int64_t sig, MsErr *err) {
   if (sig < 0 || sig >= MS_SYS_KILL_COUNT) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
@@ -612,4 +606,3 @@ uint8_t ms_fd_write_from(int64_t fd, const uint8_t *src, uint64_t len, uint64_t 
   return MS_STATUS_FAILED;
 }
 void msrt_fd_close(int64_t fd) { close_fd((int)fd); }
-uint8_t msrt_task_reads_whole(void) { return ms_task_reads_whole() ? 1 : 0; }

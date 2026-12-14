@@ -366,11 +366,6 @@ static ClientHandle *client_handle_new(MsCurlClient *client) {
   atomic_fetch_add(&client->handles, 1);
   return cell;
 }
-bool ms_http_client_handle_closed(void *h) {
-  if (h == NULL) return true;
-  MsCurlClient *c = client_cell(h)->client;
-  return atomic_load(&c->closed) || atomic_load(&c->handles) <= 1;
-}
 void msstd_http_client_close(void *c) {
   if (c == NULL) return;
   MsCurlClient *cl = client_cell(c)->client;
@@ -379,8 +374,8 @@ void msstd_http_client_close(void *c) {
 }
 void *msstd_http_client_share(void *c) { return c == NULL ? NULL : client_handle_new(client_cell(c)->client); }
 
-uint8_t msstd_curl_client_open(void *net, uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle,
-                               int64_t max_hdr, uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
+uint8_t msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle, int64_t max_hdr,
+                               uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
                                const MsString *roots, const MsString *cert, const MsString *key, void **out,
                                MsErr *err) {
   *out = NULL;
@@ -407,33 +402,17 @@ uint8_t msstd_curl_client_open(void *net, uint8_t lim_red, int64_t max_red, uint
   curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
   curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
   if (c->cookies) curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
-  ClientHandle *handle = client_handle_new(c), *owned = client_handle_new(c);
+  ClientHandle *handle = client_handle_new(c);
   client_release(c);
-  if (!ms_net_network_adopt_client(net, owned)) {
-    msstd_http_client_close(handle);
-    ms_http_client_free(owned);
-    ms_http_client_free(handle);
-    return MS_STATUS_CLOSED;
-  }
-  handle->adopted = owned;
   *out = handle;
   return MS_STATUS_OK;
 }
-void msstd_curl_client_detach(void *net, void *c) {
-  if (c == NULL) return;
-  ClientHandle *cell = client_cell(c);
-  if (cell->adopted != NULL) {
-    ClientHandle *a = cell->adopted;
-    cell->adopted = NULL;
-    ms_net_network_forget_client(net, a);
-  }
-}
-/* `which`: 0 closed, 1 decompresses, 2 redirect limit (CLIENT_* in internal/http/http.ms). */
+/* `which`: 0 closed, 1 decompresses, 2 redirect limit. */
 int64_t msstd_curl_client_get(void *c, int64_t which) {
   if (which == 0) return c == NULL || atomic_load(&client_cell(c)->client->closed) ? 1 : 0;
-  if (c == NULL) return which == 1 ? 0 : -1;
+  if (which == 1) return c != NULL && client_cell(c)->client->decompress ? 1 : 0;
+  if (c == NULL) return -1;
   const MsCurlClient *cl = client_cell(c)->client;
-  if (which == 1) return cl->decompress ? 1 : 0;
   return cl->limit_redirects ? cl->max_redirects : -1;
 }
 
@@ -522,7 +501,7 @@ static void transfer_close_sync(MsCurlTransfer *t) {
   uv_mutex_unlock(&t->lock);
   if (running) submit(CMD_CANCEL, t, NULL, true);
 }
-void msstd_curl_transfer_close(void *obj) {
+static void msstd_curl_transfer_close(void *obj) {
   if (obj == NULL) return;
   MsCurlTransfer *t = (MsCurlTransfer *)obj;
   uv_mutex_lock(&t->lock);
@@ -612,8 +591,10 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
 }
 uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsString *url, const MsString *host,
                                   const MsList *hdrs, const MsBytes *body, uint8_t send_body, uint8_t has_dl,
-                                  uint64_t dl, void **out, MsErr *err) {
+                                  uint64_t dl, MsBytes *head_out, void **out, MsErr *err) {
   *out = NULL;
+  ms_bytes_free(head_out);
+  *head_out = (MsBytes){0};
   ms_err_set(err, ms_string_empty());
   if (c == NULL) return MS_STATUS_CLOSED;
   const ClientHandle *cell = client_cell(c);
@@ -639,6 +620,10 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   const bool ready = t->head_done;
   MsString text = ms_string_empty();
   const uint8_t status = ready ? MS_STATUS_OK : transfer_outcome(t, &text);
+  if (ready && !t->closed) {
+    *head_out = t->head_raw;
+    t->head_raw = (MsBytes){0};
+  }
   uv_mutex_unlock(&t->lock);
   if (!ready) {
     transfer_close_sync(t);
@@ -648,26 +633,8 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   *out = t;
   return MS_STATUS_OK;
 }
-/* Copies `n` bytes into fresh `ms_alloc` memory that Manuscript adopts as `Bytes`. */
-static MsBuf buf_copy(const uint8_t *src, size_t n) {
-  if (n == 0) return (MsBuf){0};
-  uint8_t *p = ms_alloc(n);
-  __builtin_memcpy(p, src, n);
-  return (MsBuf){.ptr = p, .len = n, .cap = n};
-}
-void ms_curl_transfer_head(void *obj, MsBuf *out) {
-  *out = (MsBuf){0};
-  if (obj == NULL) return;
-  MsCurlTransfer *t = (MsCurlTransfer *)obj;
-  uv_mutex_lock(&t->lock);
-  if (!t->closed) {
-    const MsSpan head = ms_bytes_span(&t->head_raw);
-    *out = buf_copy(head.ptr, head.len);
-  }
-  uv_mutex_unlock(&t->lock);
-}
-uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBuf *out, MsErr *err) {
-  *out = (MsBuf){0};
+uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBytes *out, MsErr *err) {
+  *out = (MsBytes){0};
   ms_err_set(err, ms_string_empty());
   if (max <= 0) return MS_STATUS_INVALID_INPUT;
   if (obj == NULL) return MS_STATUS_CLOSED;
@@ -682,7 +649,7 @@ uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBuf *out, MsErr *err) {
     const size_t avail = t->staged.len - t->staged_pos;
     if (avail > 0) {
       const size_t take = avail < limit ? avail : limit;
-      *out = buf_copy(t->staged.ptr + t->staged_pos, take);
+      *out = ms_bytes_from_span(ms_span_of(t->staged.ptr + t->staged_pos, take));
       t->staged_pos += take;
       if (t->staged_pos == t->staged.len)
         t->staged.len = t->staged_pos = 0;

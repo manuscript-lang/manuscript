@@ -412,7 +412,7 @@ void ms_stdout_release(void) {
   ms_test_release_faults();
 }
 
-void msrt_io_write_stdout(const MsString *text) { out_write(ms_string_span(text), (MsSpan){0}); }
+void ms_stdout_write(MsSpan bytes) { out_write(bytes, (MsSpan){0}); }
 void msrt_io_write_stdout_end(const MsString *text, const MsString *end) {
   out_write(ms_string_span(text), ms_string_span(end));
 }
@@ -420,7 +420,6 @@ void msrt_io_write_stderr(const MsString *text) {
   ms_stdout_flush();
   ms_sys_stderr_write(ms_string_span(text));
 }
-void msrt_io_write_bytes_stdout(const MsList *bytes) { out_write(ms_span_of(bytes->ptr, bytes->len), (MsSpan){0}); }
 void msrt_io_write_bytes_stderr(const MsList *bytes) {
   ms_stdout_flush();
   ms_sys_stderr_write(ms_span_of(bytes->ptr, bytes->len));

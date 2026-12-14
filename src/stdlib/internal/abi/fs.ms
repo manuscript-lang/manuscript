@@ -71,15 +71,12 @@ export extern fn msstd_fs_watch_native(
 	path String, recursive Bool, max_events UInt?, overflow String
 ) Ptr[NativeWatcherRaw]?!
 
-// The text a path resolves to, written into `dst`: `which` is PATH_REALPATH or
-// PATH_READLINK.
-export extern fn ms_fs_path_into(path Bytes, which Int, dst Ptr[UInt8], cap UInt) UInt!
+// Resolves `path`: `which` is PATH_REALPATH or PATH_READLINK.
+export extern fn ms_fs_path_resolve(path Bytes, which Int) Bytes!
 
 export extern fn ms_fs_read_whole(path String, max_bytes UInt?) MsBuf!
 
-export extern fn msstd_fs_write_file(path String, data Bytes, replace Bool) Void!
-
-export extern fn msstd_fs_append_file(path String, data Bytes) Void!
+export extern fn msstd_fs_write_file(path String, data Bytes, mode Int) Void!
 
 // The file-write pool: `take` true asks for room for `bytes` and returns whether it was
 // granted; false gives the room back.

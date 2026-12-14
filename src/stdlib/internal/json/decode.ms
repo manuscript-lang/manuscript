@@ -5,7 +5,7 @@ import (
 	base64_decode from "@std/data/encoding.ms",
 
 	* as data_abi from "@std/internal/abi/data.ms",
-	msstd_json_read_ready, msstd_json_read_register, msstd_sh_read_str,
+	msstd_json_read_register, msstd_sh_read_str,
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
 	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/process.ms",
 	MS_STATUS_FAILED, MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
@@ -772,7 +772,5 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 }
 
 export fn json_read_register() Void {
-	if msstd_json_read_ready() != 0 { return }
-
 	msstd_json_read_register(c_fn(cb_parse_tree), c_fn(cb_decode))
 }

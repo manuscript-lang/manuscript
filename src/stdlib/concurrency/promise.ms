@@ -3,14 +3,12 @@ import (
 	Duration from "@std/time.ms",
 
 	msrt_cancel_fire, msrt_cancel_fired, msrt_cancel_free, msrt_cancel_new,
-	msrt_group_free, msrt_group_new, msrt_group_next, msrt_group_poll,
+	msrt_group_free, msrt_group_join, msrt_group_new, msrt_group_next, msrt_group_poll,
 	msrt_promise_cancel, msrt_promise_close, msrt_promise_defer, msrt_promise_done,
 	msrt_promise_drop, msrt_promise_fault_report, msrt_promise_limit,
-	msrt_promise_on_cancel, msrt_promise_put, msrt_promise_result, msrt_promise_spawn,
-	msrt_promise_take, msrt_promise_wait from "@std/internal/abi/runtime.ms",
-	SPAWN_ANY, SPAWN_HERE, SPAWN_IDLE, SPAWN_SPREAD, Slot, WatchedRun, group_join_all,
-	promise_run_watched,
-	promise_wait_any_untimed from "@std/internal/runtime/promises.ms",
+	msrt_promise_on_cancel, msrt_promise_put, msrt_promise_result,
+	msrt_promise_run_watched, msrt_promise_spawn, msrt_promise_take, msrt_promise_wait,
+	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
 )
 
 // Promises: operations whose results are taken once with `wait()`.
@@ -351,7 +349,7 @@ fn var WaitAll[T].take(at UInt) Void! {
 // Joins the remaining promises to the set (`partial` when one cannot join and is polled
 // instead), then takes whichever finishes first.
 fn var WaitAll[T].join_next(set Int) Void! {
-	self.partial = not group_join_all(set, self.members, self.head)
+	self.partial = msrt_group_join(set, self.members, self.head) != 1
 	if self.partial { return ok(void) }
 
 	at := msrt_group_next(set).to_uint64()
@@ -364,7 +362,7 @@ fn var WaitAll[T].poll_rest() Void! {
 	ids := (self.head..count).filter(at => self.slots[at] == null).map(
 		at => (self.pending[at].id)
 	)
-	promise_wait_any_untimed(ids)
+	void msrt_promise_wait_any(ids, -1)
 	for at in self.head..count {
 		if self.slots[at] == null and self.pending[at].done() { self.take(at)? }
 	}
@@ -449,7 +447,7 @@ export fn wait_first[T](promises List[Promise[T]]) T! {
 	if pending.is_empty() { return error(Error("nothing to wait for")) }
 
 	var ids = pending.map(p => p.id)
-	which := promise_wait_any_untimed(ids)
+	which := msrt_promise_wait_any(ids, -1)
 	return pending[which].wait()
 }
 
@@ -466,4 +464,30 @@ export fn deferred[U](move work fn(Int) Void) Promise[U] {
 // or flush), as a `Promise`.
 export fn adopt[U](id Int) Promise[U] {
 	return Promise[U](id: id)
+}
+
+// A result held in a slot of its own so a `null` result can be told from an empty slot.
+type Slot[T] {
+	value T
+}
+
+SPAWN_ANY Int := 0
+SPAWN_SPREAD Int := 1
+SPAWN_HERE Int := 2
+SPAWN_IDLE Int := 3
+
+enum WatchedRun {
+	Pending
+	Ran
+	Failed
+	Finished
+}
+
+fn promise_run_watched(id, group Int, ids &List[Int], from UInt) WatchedRun {
+	return match msrt_promise_run_watched(id, group, ids, from) {
+		0 => WatchedRun.Pending
+		1 => WatchedRun.Ran
+		2 => WatchedRun.Failed
+		_ => WatchedRun.Finished
+	}
 }

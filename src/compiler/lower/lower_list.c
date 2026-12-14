@@ -444,8 +444,7 @@ MirValue fn_value_operation(LowerFn *fn, MsSpan op, const MirValue *args, uint32
     return fn_runtime_call(fn, lower_fmt_name(fn->cx, "msrt_slot_hash"), slots, 2, ret);
   }
   if (!ms_span_is_text(op, "text") && !ms_span_is_text(op, "to_string")) return MIR_NONE;
-  const MsName name = lower_fmt_name(fn->cx, "msstd_value_%.*s", (int)op.len, (const char *)op.ptr);
-  if (!fn_shape_native(ms_names_span(&fn->cx->module->names, name))) return MIR_NONE;
+  const MsName name = lower_fmt_name(fn->cx, "msstd_value_text");
   MirValue ops[5] = {fn_shape(fn, recv)};
   for (uint32_t i = 0; i < nargs; i++) ops[i + 1] = mir_b_slot_with(&fn->b, recv, args[i], false);
   return fn_runtime_call(fn, name, ops, nargs + 1, ret);

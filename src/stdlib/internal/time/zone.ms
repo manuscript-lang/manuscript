@@ -6,8 +6,9 @@ import (
 	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	ByteCursor from "@std/internal/text/cursor.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
+	sys_localtime_file from "@std/internal/time/sys.ms",
 	date_from_days, days_from_civil, is_leap, parse_hhmm_offset, time_system_zone,
-	time_system_zone_file, time_zone_data from "@std/internal/time/time.ms",
+	time_zone_data from "@std/internal/time/time.ms",
 )
 
 // Time zones for @std/time: UTC, fixed offsets such as `+05:30`, the host's local zone
@@ -470,7 +471,7 @@ fn tz_host_zone(rest &String) Zone? {
 }
 
 fn file_host_zone() Zone? {
-	file := time_system_zone_file().get_or(Bytes())
+	file := sys_localtime_file()
 	if file.is_empty() { return null }
 	if zone := from_tzif("", file, true) { return zone }
 

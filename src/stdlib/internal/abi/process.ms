@@ -2,7 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CChar, CInt, CLastError, CSize, ConstPtr, Ptr from "@std/c.ms",
+	CLastError, ConstPtr, Ptr from "@std/c.ms",
 	CommandOutput, ResourceUsage, Stdio from "@std/os/process.ms",
 	Duration from "@std/time.ms",
 
@@ -32,6 +32,8 @@ export extern fn ms_os_set_identity(which Int, id UInt32) Void!
 export extern fn ms_os_groups() List[UInt]!
 
 export extern fn ms_os_set_groups(ids List[UInt]) Void!
+
+export extern fn ms_os_user_groups(username String) List[UInt]!
 
 // The monotonic clock: the same source the scheduler uses for its deadlines. A reading
 // is an unsigned count of nanoseconds from an arbitrary origin.
@@ -95,8 +97,6 @@ export extern fn ms_host_chdir(path String) Void!
 
 export extern fn ms_host_env_is_set(name String) Bool
 
-export extern fn ms_host_env_text(name String, dst Ptr[UInt8], cap UInt) UInt
-
 export extern fn ms_host_set_env(name, value String) Void!
 
 export extern fn ms_host_unset_env(name String) Void!
@@ -120,10 +120,6 @@ export extern fn ms_host_executable() String!
 export extern fn ms_host_pid() Int
 
 export extern fn ms_host_ppid() Int
-
-export extern fn ms_sys_process_user_groups(
-	name ConstPtr[CChar], out Ptr[Ptr[UInt]?], count Ptr[CSize]
-) CInt
 
 export extern fn msstd_process_command_run_raw(
 	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
@@ -194,16 +190,11 @@ export extern fn ms_host_resident_memory() UInt!
 
 export extern fn ms_host_cpu_count() UInt
 
-// Whether the host error number `rc` has the name `name` (`ENOENT`).
-export extern fn ms_host_error_is(rc Int, name String) Bool
-
 export extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
 
 export extern fn ms_core_operations() UInt
 
 export extern fn ms_alloc_counts(allocs, bytes Ptr[UInt]) Void
-
-export extern fn ms_host_fail(rc Int, op, name String) Void!
 
 // The host's constant number `index` (1 when it has one, written through `value`).
 export extern fn ms_system_constant(index UInt, value Ptr[Int]) UInt8

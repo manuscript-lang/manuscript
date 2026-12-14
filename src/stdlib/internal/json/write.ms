@@ -9,9 +9,8 @@ import (
 	CInt, ConstPtr, c_fn, pointer_to from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 
-	msstd_json_write_ready, msstd_json_write_register, msstd_sh_add, msstd_sh_json_hook,
-	msstd_sh_read_bytes, msstd_sh_read_str,
-	msstd_sh_text_at from "@std/internal/abi/data.ms",
+	msstd_json_write_register, msstd_sh_add, msstd_sh_json_hook, msstd_sh_read_bytes,
+	msstd_sh_read_str, msstd_sh_text_at from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	JsonWriter, w_close, w_fail, w_key, w_number_text, w_open, w_put, w_quoted,
@@ -671,7 +670,5 @@ fn cb_json_write(req ConstPtr[Void]) UInt8 {
 }
 
 export fn json_write_register() Void {
-	if msstd_json_write_ready() != 0 { return }
-
 	msstd_json_write_register(c_fn(cb_json_write))
 }

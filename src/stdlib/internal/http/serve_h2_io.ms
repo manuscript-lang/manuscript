@@ -7,9 +7,9 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	* as net_abi from "@std/internal/abi/net.ms",
-	ms_h2_consume, ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_submit_head,
-	ms_h2_want_write, ms_h2_window_available, ms_h2_write_data,
-	ms_serve_realtime_seconds, ms_serve_rt_conn_end from "@std/internal/abi/net.ms",
+	ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_submit_head, ms_h2_want_write,
+	ms_h2_window_available, ms_h2_write_data, ms_serve_realtime_seconds,
+	ms_serve_rt_conn_end from "@std/internal/abi/net.ms",
 	H2Session, MsH2Field from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ms_free from "@std/internal/c/memory.ms",
@@ -264,12 +264,7 @@ fn pop_h2_chunk(
 
 	out := ms_h2_read(ng, s.stream_id, take)
 	cptr := s.conn
-
-	if cptr != null {
-		ms_h2_consume(ng, s.stream_id, take)
-		h2_flush_writer(cptr)
-	}
-
+	if cptr != null { h2_flush_writer(cptr) }
 	box.body_read += take
 	return ok(out)
 }

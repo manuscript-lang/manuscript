@@ -82,11 +82,10 @@ MsObj *msstd_big_wrap(void *p) {
   *b = (MsBignum){.header = {.clone = bn_clone, .drop = bn_drop}, .bn = bn, .refs = 1};
   return &b->header;
 }
-uint8_t msstd_bn_is_no_inverse(void) {
+void msstd_bn_is_no_inverse(void) {
   const bool none = ERR_GET_REASON(ERR_peek_last_error()) == BN_R_NO_INVERSE;
   ERR_clear_error();
   bn_must(none);
-  return 1;
 }
 uint8_t msstd_bigint_equal(const MsObj *a, const MsObj *b) {
   const BIGNUM *x = bn_of(a), *y = bn_of(b);

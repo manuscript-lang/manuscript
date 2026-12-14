@@ -6,13 +6,12 @@ import (
 	Duration from "@std/time.ms",
 
 	ms_host_available_memory, ms_host_constrained_memory, ms_host_home_dir,
-	ms_host_hostname, msstd_system_user_info from "@std/internal/abi/process.ms",
+	ms_host_hostname, ms_host_metrics, ms_host_uname,
+	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_process_elapsed, msstd_process_memory_usage, msstd_process_runtime_counts,
 	msstd_system_cpus, msstd_system_dev_null, msstd_system_end_of_line,
-	msstd_system_info, msstd_system_is_big_endian, msstd_system_machine,
-	msstd_system_metrics, msstd_system_network_interfaces, msstd_system_os,
-	msstd_system_os_release, msstd_system_os_version,
-	system_constants from "@std/internal/process/process.ms",
+	msstd_system_info, msstd_system_is_big_endian, msstd_system_network_interfaces,
+	msstd_system_os, system_constants from "@std/internal/process/process.ms",
 )
 
 // The operating system family the program was built for. A host outside the three named
@@ -263,7 +262,7 @@ export fn cpus() List[CpuInfo]! {
 // in one snapshot. A host query failure returns an `Error` describing it.
 // ms: effect std.system.read
 export fn metrics() SystemMetrics! {
-	snapshot := msstd_system_metrics()?
+	snapshot := ms_host_metrics()?
 	return ok(SystemMetrics(
 		total_memory: snapshot.total_memory, free_memory: snapshot.free_memory,
 		available_memory: snapshot.available_memory,
@@ -277,21 +276,21 @@ export fn metrics() SystemMetrics! {
 // whitespace removed. Returns ENOTSUP where the host does not expose it.
 // ms: effect std.system.read
 export fn os_release() String! {
-	return msstd_system_os_release()
+	return ms_host_uname(2)
 }
 
 // Returns the kernel build or version string, such as `#1 SMP Debian`, with surrounding
 // whitespace removed. Returns ENOTSUP where the host does not expose it.
 // ms: effect std.system.read
 export fn os_version() String! {
-	return msstd_system_os_version()
+	return ms_host_uname(3)
 }
 
 // Returns the hardware architecture in `uname -m` style, such as `x86_64`, `aarch64`,
 // or `i686`; other architectures use the target's architecture name.
 // ms: effect std.system.read
 export fn machine() String! {
-	return msstd_system_machine()
+	return ms_host_uname(4)
 }
 
 // Returns the current user's home directory path, from the host's environment or

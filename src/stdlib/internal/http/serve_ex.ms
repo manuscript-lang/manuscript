@@ -6,8 +6,8 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_serve_int_to_ptr, ms_serve_rt_conn_consume, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr, msstd_net_handle_close, msstd_serve_copy_str,
-	msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
+	ms_serve_rt_conn_write_ptr, msstd_net_handle_close, msstd_serve_rt_conn_hijack,
+	msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
@@ -82,10 +82,10 @@ export fn serve_exchange_path(addr Int) String {
 	box := box_from_addr(addr).read()
 	if box.use_raw_target != 0 {
 		return if box.raw_path_len > 0 {
-			msstd_serve_copy_str(
+			msrt_bytes_from_ptr(
 				blob_at(box.req_blob_addr + (box.raw_path_off.to_int() or 0)),
 				box.raw_path_len
-			)
+			).decode_utf8() or ""
 		} else {
 			""
 		}
@@ -101,10 +101,10 @@ export fn serve_exchange_query(addr Int) String {
 	box := box_from_addr(addr).read()
 	if box.use_raw_target != 0 {
 		return if box.raw_query_len > 0 {
-			msstd_serve_copy_str(
+			msrt_bytes_from_ptr(
 				blob_at(box.req_blob_addr + (box.raw_query_off.to_int() or 0)),
 				box.raw_query_len
-			)
+			).decode_utf8() or ""
 		} else {
 			""
 		}

@@ -140,7 +140,7 @@ typedef struct MsNetWaiter {
   struct MsNetWaiter *next;
 } Waiter;
 
-MsNetCore *ms_net_core_new(MsNetKind kind, bool is_pipe, uintptr_t sock) {
+static MsNetCore *ms_net_core_new(MsNetKind kind, bool is_pipe, uintptr_t sock) {
   MsNetCore *core = ms_alloc_zeroed(sizeof *core);
   core->kind = kind;
   core->is_pipe = is_pipe;
@@ -637,13 +637,6 @@ uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, void **out, MsEr
   *out = ms_net_handle_new(c);
   ms_net_core_unref(c);
   return MS_STATUS_OK;
-}
-uint8_t msstd_net_listen_ip(const MsString *ip, int64_t port, uint8_t v6, uint8_t any, void **out, MsErr *err) {
-  if (port < 0 || port > 65535) {
-    ms_err_set(err, ms_string_empty());
-    return MS_STATUS_INVALID_INPUT;
-  }
-  return ms_net_bind(ms_string_span(ip), port, (uint8_t)((v6 != 0 ? 1 : 0) | (any != 0 ? 2 : 0)), out, err);
 }
 static int accept_one(MsNetCore *l, int64_t deadline, MsNetCore **out) {
   if (!ms_net_core_enter(l)) return MS_NET_CLOSED;

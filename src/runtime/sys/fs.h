@@ -19,6 +19,7 @@ int ms_sys_fs_unlock(int fd);
 bool ms_sys_fs_waitable(int fd);
 int ms_sys_fs_read_ready(int fd);
 int ms_sys_fs_clone_file(int output, int input);
+int ms_sys_fs_redirect_null(int which);
 
 bool ms_sys_fs_watch_recursive(void);
 bool ms_sys_fs_watch_names_self(void);

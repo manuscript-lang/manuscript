@@ -6,9 +6,8 @@ import (
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	ms_net_handle_free, ms_net_handle_text, ms_net_listener_set_tls,
-	ms_net_network_free, ms_net_read_into, ms_net_tls_ctx_release, ms_tls_ctx_build,
-	ms_tls_info, msstd_net_handle_close, msstd_net_network, msstd_net_network_is_open,
+	ms_net_handle_free, ms_net_handle_text, ms_net_listener_set_tls, ms_net_read_into,
+	ms_net_tls_ctx_release, ms_tls_ctx_build, ms_tls_info, msstd_net_handle_close,
 	msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
 	MsTlsInfo, TlsCtx from "@std/internal/abi/types.ms",
 	msrt_bytes_buffer, msrt_list_into_bytes,
@@ -29,22 +28,6 @@ export type NativeHandle {
 // ms: allow_effect ffi
 fn move NativeHandle.drop() Void {
 	ms_net_handle_free(self.raw)
-}
-
-export extern type NativeNetworkRaw
-
-export type NativeNetwork {
-	raw Ptr[NativeNetworkRaw]?
-}
-
-// ms: allow_effect ffi
-fn move NativeNetwork.drop() Void {
-	ms_net_network_free(self.raw)
-}
-
-// ms: allow_effect ffi
-export fn net_network() NativeNetwork {
-	return NativeNetwork(raw: msstd_net_network())
 }
 
 // ms: allow_effect ffi
@@ -78,10 +61,6 @@ export fn net_connection_read(
 }
 
 READ_CHUNK UInt := 65536
-
-export fn network_is_open(net &NativeNetwork) Bool {
-	return msstd_net_network_is_open(net.raw)
-}
 
 fn usable_name(name &String) Bool {
 	raw := name.view_bytes()
@@ -194,7 +173,7 @@ export fn tls_accept(
 }
 
 export fn tls_connect(
-	net &NativeNetwork, address &String, options &TlsOptions, timeout &Duration?
+	address &String, options &TlsOptions, timeout &Duration?
 ) NativeHandle! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
@@ -204,7 +183,7 @@ export fn tls_connect(
 
 	started := monotonic_ns()
 	var conn_guard = TlsConnGuard(
-		conn: net_connect(net, address, timeout)?, close_on_drop: true
+		conn: net_connect(address, timeout)?, close_on_drop: true
 	)
 	var rem_timeout Duration? = null
 
@@ -226,13 +205,11 @@ export fn tls_connect(
 	return ok(upgraded)
 }
 
-export fn tls_listen(
-	net &NativeNetwork, address &String, options &TlsOptions
-) NativeHandle! {
+export fn tls_listen(address &String, options &TlsOptions) NativeHandle! {
 	var guard = TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	if guard.ctx == null { return error(invalid_input()) }
 
-	listener := net_listen(net, address)?
+	listener := net_listen(address)?
 	ms_net_listener_set_tls(listener.raw, guard.take())
 	return ok(listener)
 }

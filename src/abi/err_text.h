@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include "base/bytes.h"
 #include "base/string.h"
 
 typedef struct MsErr {
@@ -13,10 +14,8 @@ typedef struct MsErr {
   uint64_t len;
 } MsErr;
 
-/* The byte length of the text (0 when there is none). */
-uint64_t ms_err_len(const MsErr *err);
-/* Copies the text into `dst` (`ms_err_len` bytes) and frees it; the text is gone afterwards. */
-void ms_err_take(MsErr *err, uint8_t *dst);
+/* Takes ownership of the failure text as `Bytes` without copying; the text is gone afterwards. */
+void ms_err_take(MsErr *err, MsBytes *out);
 
 /* Runtime side: stores `text` as the failure text of `err` (empty text stores none) and consumes `text`. */
 void ms_err_set(MsErr *err, MsString text);

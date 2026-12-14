@@ -801,7 +801,7 @@ const char *fn_native_repr(MsSpan type) {
   for (size_t i = 0; i < MS_COUNT_OF(R); i++) if (ms_span_is_text(type, R[i].name)) return R[i].val;
   return NULL;
 }
-bool fn_shape_native(MsSpan name) { return ms_span_is_text(name, "msstd_value_text") || ms_span_is_text(name, "msstd_value_to_string"); }
+bool fn_shape_native(MsSpan name) { return ms_span_is_text(name, "msstd_value_text"); }
 
 MirRole fn_native_role(MsSpan name) {
   if (ms_span_is_text(name, "msrt_panic")) return MR_POSTS_FAULT;

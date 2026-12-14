@@ -10,9 +10,8 @@ import (
 	msrt_tzdata_bytes from "@std/internal/abi/process.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
 	ascii_digit from "@std/internal/text/ascii.ms",
-	clamp_int, floor_div, floor_mod, process_nanos from "@std/internal/time/clock.ms",
-	sys_env_tz, sys_localtime_file, sys_localtime_link,
-	sys_windows_zone from "@std/internal/time/sys.ms",
+	floor_div, floor_mod from "@std/internal/time/clock.ms",
+	sys_env_tz, sys_localtime_link, sys_windows_zone from "@std/internal/time/sys.ms",
 )
 
 MIN_SECONDS := -62135596800
@@ -131,10 +130,6 @@ export fn time_instant_difference(left, other &Instant) Int {
 	return checked_subtract(
 		"Instant.difference", "value", "other", left.tick, other.tick
 	)
-}
-
-export fn time_clock_now() Instant {
-	return Instant(tick: clamp_int(process_nanos()))
 }
 
 // ---- civil calendar math (Howard Hinnant) ----
@@ -575,8 +570,4 @@ export fn time_system_zone() String {
 	if after == null { return "" }
 
 	return prefixed_zone("link:", link, after)
-}
-
-export fn time_system_zone_file() Bytes! {
-	return ok(sys_localtime_file())
 }

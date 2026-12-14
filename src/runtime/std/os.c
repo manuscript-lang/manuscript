@@ -22,6 +22,7 @@
 #include "base/list.h"
 #include "base/string.h"
 #include "runtime/std/fail.h"
+#include "runtime/sys/process.h"
 
 /* setgroups takes an int count on macOS and a size_t elsewhere. */
 #ifdef __APPLE__
@@ -179,4 +180,24 @@ uint8_t ms_os_set_groups(const MsList *ids, MsErr *err) {
   ms_free(list);
   return ms_std_uv(rc == 0 ? 0 : -errno, "setgroups", ms_span_of(NULL, 0), err);
 #endif
+}
+
+uint8_t ms_os_user_groups(const MsString *username, MsList *out, MsErr *err) {
+  *out = (MsList){0};
+  MsStackCStr name;
+  const char *name_c = ms_stack_cstr_init(&name, ms_string_span(username));
+  int64_t *raw = NULL;
+  size_t count = 0;
+  const int rc = ms_sys_process_user_groups(name_c, &raw, &count);
+  ms_stack_cstr_free(&name);
+  if (rc != 0) {
+    ms_free(raw);
+    return ms_std_uv(rc, "getgrouplist", ms_span_of(NULL, 0), err);
+  }
+  if (raw != NULL && count > 0) {
+    uint64_t *dst = ms_list_extend(out, sizeof(uint64_t), count);
+    for (size_t i = 0; i < count; i++) dst[i] = (uint64_t)raw[i];
+  }
+  ms_free(raw);
+  return MS_STATUS_OK;
 }

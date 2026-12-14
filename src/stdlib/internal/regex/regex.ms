@@ -6,7 +6,7 @@ import (
 	RegexSpan from "@std/regex.ms",
 
 	ms_regex_compile, ms_regex_copy_slots, ms_regex_exec, ms_regex_group_name,
-	ms_regex_offset, ms_regex_scratch_put, ms_regex_scratch_take,
+	ms_regex_scratch_put, ms_regex_scratch_take,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	MsRegexFailure, RegexOwner, RegexScratch from "@std/internal/abi/types.ms",
 	column_of, duplicate_name, screen_pattern, unclosed_class,
@@ -48,7 +48,7 @@ export fn re_compile(pattern &String) Ptr[RegexOwner]?! {
 
 	var failure = MsRegexFailure(code: 0, offset: 0, message: "")
 	made := ms_regex_compile(pat, failure)
-	if made.is_ok() { return made }
+	if made != null { return ok(made) }
 
 	return error(compile_failure(pat, failure))
 }
@@ -72,7 +72,9 @@ export fn ms_regex_scratch(re Ptr[RegexOwner]?) MatchScratch {
 
 fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
 	scratch := ms_regex_scratch(re)
-	return ms_regex_exec(re, scratch.data, raw, 0)
+	var s UInt = 0
+	var e UInt = 0
+	return ms_regex_exec(re, scratch.data, raw, 0, s, e)
 }
 
 fn char_end(raw &Bytes, pos UInt) UInt {
@@ -98,11 +100,11 @@ fn var Scan.advance(re Ptr[RegexOwner]?, data &MatchScratch, raw &Bytes) Int {
 	len := raw.length()
 
 	while self.pos <= len {
-		rc := ms_regex_exec(re, data.data, raw, self.pos)
+		var s UInt = 0
+		var e UInt = 0
+		rc := ms_regex_exec(re, data.data, raw, self.pos, s, e)
 		if rc != 1 { return rc }
 
-		s := ms_regex_offset(data.data, 0)
-		e := ms_regex_offset(data.data, 1)
 		accept := e != self.pos or s != self.prev_end
 		self.pos = if e == self.pos { char_end(raw, self.pos) } else { e }
 		self.prev_end = e

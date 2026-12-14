@@ -325,8 +325,7 @@ export type DnsOptions {
 // Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
 // ms: effect std.net.listen
 export fn bind_datagram(address &String) DatagramSocket! {
-	net := tls_rt.net_network()
-	return ok(datagram_socket(net_rt.net_bind_datagram(net, address)?))
+	return ok(datagram_socket(net_rt.net_bind_datagram(address)?))
 }
 
 // Resolves `address` (`host:port`) and opens a TCP connection to the first reachable
@@ -350,17 +349,12 @@ export fn connect(
 }
 
 fn connect_now(address &String, tls &TlsOptions?, timeout &Duration?) Connection! {
-	net := tls_rt.net_network()
 	options := tls
-
 	if options != null {
-		if options.server_name.is_empty() {
-			return error(invalid_input())
-		}
-		return ok(connection(tls_rt.tls_connect(net, address, options, timeout)?))
+		return ok(connection(tls_rt.tls_connect(address, options, timeout)?))
 	}
 
-	return ok(connection(net_rt.net_connect(net, address, timeout)?))
+	return ok(connection(net_rt.net_connect(address, timeout)?))
 }
 
 // Connects to the Unix domain socket at `path`. An empty path returns EINVAL. `timeout`
@@ -376,24 +370,21 @@ export fn connect_unix(path &String, timeout &Duration?) Promise[Connection] {
 }
 
 fn connect_unix_now(path &String, timeout &Duration?) Connection! {
-	net := tls_rt.net_network()
-	return ok(connection(net_rt.net_connect_unix(net, path, timeout)?))
+	return ok(connection(net_rt.net_connect_unix(path, timeout)?))
 }
 
 // Creates a reusable HTTP client with connection pooling.
 // Invalid options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
-	net := tls_rt.net_network()
-	return ok(HttpClient(native: http_client_open(net, options)?))
+	return ok(HttpClient(native: http_client_open(options)?))
 }
 
 // Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
 // An address that is not `host:port` returns EINVAL.
 // ms: effect std.net.listen
 export fn listen(address &String) Listener! {
-	net := tls_rt.net_network()
-	return ok(Listener(native: net_rt.net_listen(net, address)?))
+	return ok(Listener(native: net_rt.net_listen(address)?))
 }
 
 // Listens for TCP connections on `address` and completes a TLS handshake for each
@@ -401,16 +392,14 @@ export fn listen(address &String) Listener! {
 // `options` must hold a certificate and key, otherwise EINVAL is returned.
 // ms: effect std.net.listen
 export fn listen_tls(address &String, options &TlsOptions) Listener! {
-	net := tls_rt.net_network()
-	return ok(Listener(native: tls_rt.tls_listen(net, address, options)?))
+	return ok(Listener(native: tls_rt.tls_listen(address, options)?))
 }
 
 // Listens on a Unix domain socket at `path`.
 // An empty path returns EINVAL.
 // ms: effect std.net.listen
 export fn listen_unix(path &String) Listener! {
-	net := tls_rt.net_network()
-	return ok(Listener(native: net_rt.net_listen_unix(net, path)?))
+	return ok(Listener(native: net_rt.net_listen_unix(path)?))
 }
 
 /*
@@ -420,8 +409,7 @@ System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SI
 */
 // ms: effect std.net.connect
 export fn lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
-	net := tls_rt.net_network()
-	return net_rt.net_lookup_family(net, name, 0, options.max_records, options.timeout)
+	return net_rt.net_lookup_family(name, 0, options.max_records, options.timeout)
 }
 
 // Performs one buffered HTTP request and returns the status, headers, and complete
@@ -433,12 +421,11 @@ export fn request(
 	method &HttpMethod, url &String, body &Writable = "",
 	options &RequestOptions = RequestOptions()
 ) ClientResponse! {
-	net := tls_rt.net_network()
 	request := CurlRequest(
 		method: method.to_string(), max_response_bytes: options.max_bytes,
 		timeout: options.timeout.clone()
 	)
-	return http_one_shot_request(net, url, request, options.headers, body.view_bytes())
+	return http_one_shot_request(url, request, options.headers, body.view_bytes())
 }
 
 // Looks up DNS records of one `kind` (default `A`) for `name`; each record carries that
@@ -501,7 +488,6 @@ export fn serve(
 export fn web_socket(
 	url &String, options &WebSocketOptions = WebSocketOptions()
 ) WebSocket! {
-	net := tls_rt.net_network()
 	to := options.timeout
 	var timeout_ns Int? = null
 	if to != null {
@@ -513,6 +499,6 @@ export fn web_socket(
 		tls: options.tls.clone(), compression: options.compression,
 		max_message_bytes: options.max_message_bytes, timeout_ns: timeout_ns
 	)
-	native := ws_dial(net, url, dial)?
+	native := ws_dial(url, dial)?
 	return ok(web_socket_from(native))
 }

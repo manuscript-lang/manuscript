@@ -5,21 +5,20 @@ import (
 	Ptr, bytes_ptr, c_size from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_curl_transfer_free, ms_curl_transfer_head, ms_curl_transfer_read,
-	ms_http_client_free, ms_serve_int_to_ptr, ms_serve_realtime_seconds,
-	ms_serve_rt_address_text, ms_serve_rt_conn_consume, ms_serve_rt_conn_end,
-	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
-	ms_serve_rt_conn_set, ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr,
-	ms_serve_rt_serving_free, ms_serve_rt_spec_free, ms_serve_rt_spec_retain,
-	ms_serve_rt_worker_free, msstd_curl_client_get, msstd_curl_transfer_end,
+	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
+	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_address_text,
+	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
+	ms_serve_rt_conn_get, ms_serve_rt_conn_idle, ms_serve_rt_conn_set,
+	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
+	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
+	msstd_curl_client_get, msstd_curl_transfer_end,
 	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
-	ms_alloc_zeroed, ms_free, msrt_bytes_adopt,
-	text_from_c from "@std/internal/c/memory.ms",
+	ms_alloc_zeroed, ms_free, text_from_c from "@std/internal/c/memory.ms",
 	H1BodyDecoder, H1_BODY_NONE, h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
@@ -106,20 +105,10 @@ export fn client_max_redirects(c &NativeHttpClient) Int {
 	return msstd_curl_client_get(c.raw, CLIENT_MAX_REDIRECTS)
 }
 
-// The raw response head, copied out of the transfer.
-// ms: allow_effect ffi
-export fn curl_transfer_head(t &NativeCurlTransfer) Bytes {
-	raw := ms_curl_transfer_head(t.raw)
-	return msrt_bytes_adopt(raw.ptr, raw.len, raw.cap)
-}
-
 // The next body chunk (up to `max` bytes), or null once the body ends.
 // ms: allow_effect ffi
 export fn curl_transfer_read(t &NativeCurlTransfer, max UInt) Bytes?! {
-	raw := ms_curl_transfer_read(t.raw, max)?
-	if raw == null { return ok(null) }
-
-	return ok(msrt_bytes_adopt(raw.ptr, raw.len, raw.cap))
+	return ms_curl_transfer_read(t.raw, max)
 }
 
 export fn curl_transfer_discard(t &NativeCurlTransfer) Void {
@@ -181,9 +170,8 @@ export CONN_MAX_BODY := 1
 CONN_MAX_RESPONSE := 2
 export CONN_MAX_HEADER := 3
 export CONN_TIMEOUT_NS := 4
-export CONN_HAS_TLS := 6
+CONN_HAS_TLS := 6
 export CONN_IS_H2 := 7
-export CONN_IS_RESUMED := 8
 export CONN_IS_CLOSING := 9
 CONN_EOF := 10
 CONN_CANCELLED := 11

@@ -355,7 +355,7 @@ uint64_t ms_h2_inbox_len(H2Session *s, int64_t stream) {
   return n;
 }
 
-/* Up to `max` bytes from the first request chunk of the stream. A whole chunk moves out without a copy. */
+/* Up to `max` bytes from the first request chunk of the stream, returning consumed bytes to the peer's window. */
 void ms_h2_read(H2Session *s, int64_t stream, uint64_t max, MsBytes *out) {
   *out = (MsBytes){0};
   ms_spin_lock(&s->lock);
@@ -379,15 +379,8 @@ void ms_h2_read(H2Session *s, int64_t stream, uint64_t max, MsBytes *out) {
         chunk_free(c);
       }
     }
+    if (out->len > 0) (void)nghttp2_session_consume(s->ng, (int32_t)stream, out->len);
   }
-  ms_spin_unlock(&s->lock);
-}
-
-/* Returns `n` consumed request bytes to the peer's window. */
-void ms_h2_consume(H2Session *s, int64_t stream, uint64_t n) {
-  if (n == 0) return;
-  ms_spin_lock(&s->lock);
-  (void)nghttp2_session_consume(s->ng, (int32_t)stream, (size_t)n);
   ms_spin_unlock(&s->lock);
 }
 

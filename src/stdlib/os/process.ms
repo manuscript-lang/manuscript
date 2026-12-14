@@ -16,9 +16,8 @@ import (
 
 	* as proc_abi from "@std/internal/abi/process.ms",
 	* as proc_rt from "@std/internal/process/process.ms",
-	arguments_from, msstd_process_change_directory,
-	msstd_process_working_directory from "@std/internal/process/process.ms",
-	sys_groups from "@std/internal/process/sys.ms",
+	arguments_from,
+	msstd_process_change_directory from "@std/internal/process/process.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -124,7 +123,7 @@ fn move Subprocess.close() Void! {
 fn Subprocess.stdin() WriteStream[Bytes] {
 	return WriteStream[Bytes](
 		DescriptorSink(
-			proc_rt.msstd_process_subprocess_stream_id(self.native, 0)
+			proc_abi.msstd_process_subprocess_get(self.native.raw, 0)
 		)
 	)
 }
@@ -134,7 +133,7 @@ fn Subprocess.stdin() WriteStream[Bytes] {
 fn Subprocess.stdout() ReadStream[Bytes] {
 	return ReadStream[Bytes](
 		DescriptorSource(
-			proc_rt.msstd_process_subprocess_stream_id(self.native, 1)
+			proc_abi.msstd_process_subprocess_get(self.native.raw, 1)
 		)
 	)
 }
@@ -144,7 +143,7 @@ fn Subprocess.stdout() ReadStream[Bytes] {
 fn Subprocess.stderr() ReadStream[Bytes] {
 	return ReadStream[Bytes](
 		DescriptorSource(
-			proc_rt.msstd_process_subprocess_stream_id(self.native, 2)
+			proc_abi.msstd_process_subprocess_get(self.native.raw, 2)
 		)
 	)
 }
@@ -159,12 +158,19 @@ fn Subprocess.wait(timeout &Duration?) Int! {
 // The child's peak resident set size in bytes, known once `wait` has returned its
 // exit status; 0 before that or when the host cannot report it.
 fn Subprocess.max_resident_bytes() UInt {
-	return proc_rt.msstd_process_subprocess_max_resident(self.native)
+	return (
+		proc_abi.msstd_process_subprocess_get(
+			self.native.raw, proc_rt.SUBPROCESS_MAX_RESIDENT
+		).to_uint64()
+		or 0
+	)
 }
 
 // The operating system id of the child, which `kill` and `send_signal` accept.
 fn Subprocess.pid() Int {
-	return proc_rt.msstd_process_subprocess_pid(self.native)
+	return proc_abi.msstd_process_subprocess_get(
+		self.native.raw, proc_rt.SUBPROCESS_PID
+	)
 }
 
 // Sends `signal` to the child's process group, or its job object on Windows, and does
@@ -425,7 +431,7 @@ export fn kill(pid Int, signal Signal = Signal.Kill) Void! {
 // Windows returns ENOTSUP.
 // ms: effect std.process.read
 export fn groups() List[UInt]! {
-	return sys_groups()
+	return proc_abi.ms_os_groups()
 }
 
 // Returns kernel resource counters for this process: CPU times, peak resident size,
@@ -499,7 +505,7 @@ export fn args() List[String] {
 // `Error`.
 // ms: effect std.env.read
 export fn working_directory() String! {
-	return msstd_process_working_directory()
+	return proc_abi.ms_host_cwd()
 }
 
 // Changes the working directory of the whole process, affecting relative paths

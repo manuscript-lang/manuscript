@@ -201,24 +201,22 @@ MsNetCore *ms_net_handle_core(const void *h) {
   const MsNetHandle *s = (const MsNetHandle *)h;
   return s->generation == atomic_load(&s->core->generation) ? s->core : consumed_core();
 }
-void *ms_net_handle_upgraded(const void *h) {
+static void *ms_net_handle_upgraded(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->generation, 1);
   return ms_net_handle_new(c);
 }
-static void *handle_share(const void *h) {
+/* One native per operation for every socket handle (connection, datagram socket, listener). */
+void msstd_net_handle_close(const void *h) { ms_net_core_close(ms_net_handle_core(h), true); }
+void msstd_net_handle_close_if_last(const void *h) {
+  MsNetCore *c = ms_net_handle_core(h);
+  if (atomic_fetch_sub(&c->ends, 1) == 1) ms_net_core_close(c, true);
+}
+void *msstd_net_handle_share(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->ends, 1);
   return ms_net_handle_new(c);
 }
-static void handle_close_if_last(const void *h) {
-  MsNetCore *c = ms_net_handle_core(h);
-  if (atomic_fetch_sub(&c->ends, 1) == 1) ms_net_core_close(c, true);
-}
-/* One native per operation for every socket handle (connection, datagram socket, listener). */
-void msstd_net_handle_close(const void *h) { ms_net_core_close(ms_net_handle_core(h), true); }
-void msstd_net_handle_close_if_last(const void *h) { handle_close_if_last(h); }
-void *msstd_net_handle_share(const void *h) { return handle_share(h); }
 void *msstd_net_handle_alias(const void *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
 
 void ms_net_address_text(const struct sockaddr *address, MsString *out) {
@@ -260,24 +258,6 @@ uint8_t ms_net_finish(int status, const char *operation, MsErr *err) {
   }
   return ms_std_uv_text(status, operation, ms_span_of(NULL, 0), err);
 }
-
-struct MsHttpMutex {
-  uv_mutex_t mutex;
-};
-MsHttpMutex *ms_http_mutex_new(void) {
-  MsHttpMutex *m = ms_alloc_zeroed(sizeof *m);
-  (void)uv_mutex_init(&m->mutex);
-  return m;
-}
-void ms_http_mutex_free(MsHttpMutex *m) {
-  if (m != NULL) {
-    uv_mutex_destroy(&m->mutex);
-    ms_free(m);
-  }
-}
-
-void ms_ws_lock(MsHttpMutex *m) { uv_mutex_lock(&m->mutex); }
-void ms_ws_unlock(MsHttpMutex *m) { uv_mutex_unlock(&m->mutex); }
 
 enum { TLS_NAME_BYTES = 256, TLS_ERROR_BYTES = 160, TLS_MAX_IO = 0x7fffffff };
 struct MsNetTlsCtx {

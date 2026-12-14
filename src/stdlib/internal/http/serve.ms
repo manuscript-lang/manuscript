@@ -15,26 +15,17 @@ import (
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
-	CONN_HAS_TLS, CONN_IS_H2, CONN_IS_RESUMED, CONN_TIMEOUT_NS, NativeAccepted,
-	NativeServing, NativeWorker, NativeWorkerSpec, ServeConn,
-	serve_rt_address from "@std/internal/http/serve_types.ms",
+	CONN_IS_H2, NativeAccepted, NativeServing, NativeWorker, NativeWorkerSpec,
+	ServeConn, serve_rt_address from "@std/internal/http/serve_types.ms",
 	TlsCtxGuard, tls_build_ctx from "@std/internal/net/net.ms",
-	net_listen_plain from "@std/internal/net/rt.ms",
+	net_listen from "@std/internal/net/rt.ms",
 	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 DEFAULT_HEADER_BYTES UInt := 1048576
 
 fn serve_conn_entry_cb(rt_conn Ptr[ServeConn]) Void {
-	timeout_ns := ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
-
-	if (
-		ms_serve_rt_conn_get(rt_conn, CONN_HAS_TLS) != 0
-		and ms_serve_rt_conn_get(rt_conn, CONN_IS_RESUMED) == 0
-	) {
-		hst := ms_serve_rt_conn_handshake(rt_conn, timeout_ns).to_int()
-		if hst != MS_STATUS_OK { return }
-	}
+	if ms_serve_rt_conn_handshake(rt_conn).to_int() != MS_STATUS_OK { return }
 
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_H2) != 0 {
 		serve_h2_conn(rt_conn)
@@ -90,7 +81,7 @@ fn http_serving_new(
 	check_config(config)?
 
 	tls_guard := build_tls(config.tls)?
-	listener := net_listen_plain(address)?
+	listener := net_listen(address)?
 	return ok(NativeServing(
 		raw: msstd_serve_rt_new(
 			listener.raw, config.max_requests or NO_POS,

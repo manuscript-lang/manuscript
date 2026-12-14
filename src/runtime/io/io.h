@@ -52,6 +52,7 @@ void ms_io_stop_arm(uint32_t seconds);
 void ms_io_stop_end(void);
 
 /* ---- stdout + test captures ---- */
+void ms_stdout_write(MsSpan bytes);
 void ms_stdout_flush(void);
 void ms_stdout_release(void);
 int32_t ms_stdout_error(void);
