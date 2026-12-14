@@ -240,9 +240,6 @@ void msrt_list_into_bytes(MsList *list, MsBytes *out) {
 void msrt_bytes_adopt(int64_t ptr, int64_t len, int64_t cap, MsBytes *out) {
   *out = (MsBytes){.ptr = (uint8_t *)(uintptr_t)ptr, .len = (size_t)len, .cap = (size_t)cap};
 }
-void msrt_bytes_adopt_ptr(uint8_t *ptr, size_t len, size_t cap, MsBytes *out) {
-  *out = (MsBytes){.ptr = ptr, .len = len, .cap = cap};
-}
 
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {
   if (len <= 0 || src == NULL) {

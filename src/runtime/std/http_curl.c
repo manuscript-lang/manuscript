@@ -458,6 +458,21 @@ static MsString os_text(long eno) {
   ms_strbuild_free(&lo);
   return out;
 }
+static uint8_t finish_with(uint8_t status, MsString *text, MsErr *err) {
+  if (status != MS_STATUS_OK && ms_std_cancelled()) {
+    ms_string_release(text);
+    *err = (MsErr){0};
+    return MS_STATUS_CANCELLED;
+  }
+  if (status == MS_STATUS_FAILED)
+    ms_err_set(err, *text);
+  else {
+    ms_string_release(text);
+    *err = (MsErr){0};
+  }
+  *text = ms_string_empty();
+  return status;
+}
 static uint8_t transfer_outcome(MsCurlTransfer *t, MsString *err) {
   if (t->abort_text != NULL) {
     *err = static_text(t->abort_text);
@@ -635,7 +650,7 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   if (!ready) {
     transfer_close_sync(t);
     transfer_unref(t);
-    return ms_fail_finish_with(status == MS_STATUS_OK ? MS_STATUS_FAILED : status, &text, err);
+    return finish_with(status == MS_STATUS_OK ? MS_STATUS_FAILED : status, &text, err);
   }
   *out = t;
   return MS_STATUS_OK;
@@ -694,7 +709,7 @@ uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBuf *out, MsErr *err) {
       MsString text = ms_string_empty();
       const uint8_t status = transfer_outcome(t, &text);
       uv_mutex_unlock(&t->lock);
-      return status == MS_STATUS_OK ? MS_STATUS_NONE : ms_fail_finish_with(status, &text, err);
+      return status == MS_STATUS_OK ? MS_STATUS_NONE : finish_with(status, &text, err);
     }
     if (wait_change(t)) {
       uv_mutex_unlock(&t->lock);

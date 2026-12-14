@@ -5,47 +5,58 @@
 #include "runtime/std/fs_shared.h"
 
 void ms_fs_job_free(FsJob *j) {
-  ms_fail_free(&j->fail);
+  ms_err_release(&j->err);
   ms_strbuild_free(&j->text);
   ms_bytes_free(&j->data);
 }
 static bool fs_open_path(FsJob *j, MsSpan p, MsStackCStr *out) {
   size_t at = 0;
   if (p.len == 0 || ms_span_find(p, ms_span_of((const uint8_t *)"\0", 1), &at)) {
-    ms_fail_status(&j->fail, MS_STATUS_INVALID_INPUT);
+    j->status = MS_STATUS_INVALID_INPUT;
     return false;
   }
   (void)ms_stack_cstr_init(out, p);
   return true;
 }
 static void fs_job_fail(FsJob *j, int code, const char *op, MsSpan p) {
+  ms_err_release(&j->err);
   if (p.len != 0 && !ms_fs_text_ok(p)) {
     MsStrBuild safe = ms_strbuild_new();
     ms_fs_append_lossy(&safe, p);
-    ms_fail_uv(&j->fail, code, op, ms_strbuild_span(&safe));
+    j->status = ms_std_uv(code, op, ms_strbuild_span(&safe), &j->err);
     ms_strbuild_free(&safe);
     return;
   }
-  ms_fail_uv(&j->fail, code, op, p);
+  j->status = ms_std_uv(code, op, p, &j->err);
 }
 void ms_fs_run(FsJob *j, void (*fn)(void *)) {
   if (ms_pool_on_thread() || ms_task_count() <= 1 || ms_task_others_stalled())
     fn(j);
-  else if (ms_pool_run_shielded(fn, j) != MS_POOL_DONE)
-    ms_fail_text(&j->fail, "cancelled");
+  else if (ms_pool_run_shielded(fn, j) != MS_POOL_DONE) {
+    ms_err_release(&j->err);
+    j->status = ms_std_text("cancelled", &j->err);
+  }
 }
 uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsErr *err) {
-  MsFail fail = j->fail;
-  j->fail = ms_fail_new();
-  MsStrBuild safe = ms_strbuild_new();
-  MsSpan passed = detail;
-  if (detail.len != 0 && !ms_fs_text_ok(detail)) {
-    ms_fs_append_lossy(&safe, detail);
-    passed = ms_strbuild_span(&safe);
-  }
+  const uint8_t st = j->status;
+  *err = j->err;
+  j->err = (MsErr){0};
   ms_fs_job_free(j);
-  const uint8_t st = ms_fail_finish_at(&fail, passed, err);
-  ms_strbuild_free(&safe);
+  if (st != MS_STATUS_OK && ms_std_cancelled()) {
+    ms_err_release(err);
+    return MS_STATUS_CANCELLED;
+  }
+  if (st != MS_STATUS_OK && st != MS_STATUS_FAILED && detail.len != 0) {
+    ms_err_release(err);
+    if (ms_fs_text_ok(detail))
+      ms_err_set_span(err, detail);
+    else {
+      MsStrBuild safe = ms_strbuild_new();
+      ms_fs_append_lossy(&safe, detail);
+      ms_err_set_span(err, ms_strbuild_span(&safe));
+      ms_strbuild_free(&safe);
+    }
+  }
   return st;
 }
 uint8_t msstd_fs_admit(int64_t bytes) {
@@ -65,16 +76,10 @@ uint8_t msstd_fs_pool(uint8_t take, int64_t bytes) {
   return 0;
 }
 uint8_t msstd_fs_wait_tick(int64_t interval_ns, MsErr *err) {
-  MsFail fail = ms_fail_new();
-  if (!ms_fail_poll_cancel(&fail)) {
-    if (ms_task_read_limit_passed())
-      ms_fail_status(&fail, MS_STATUS_TIMED_OUT);
-    else if ((ms_task_sleep(interval_ns) & MS_WAIT_CANCELLED) != 0)
-      ms_fail_text(&fail, "cancelled");
-    else if (ms_task_read_limit_passed())
-      ms_fail_status(&fail, MS_STATUS_TIMED_OUT);
-  }
-  return ms_fail_finish(&fail, err);
+  if (ms_std_cancelled()) return ms_std_text("cancelled", err);
+  if (ms_task_read_limit_passed()) return ms_std_status(MS_STATUS_TIMED_OUT, err);
+  if ((ms_task_sleep(interval_ns) & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
+  return ms_std_status(ms_task_read_limit_passed() ? MS_STATUS_TIMED_OUT : MS_STATUS_OK, err);
 }
 
 void ms_fs_path_job(void *data) {
@@ -218,7 +223,7 @@ void ms_fs_path_job(void *data) {
   }
   ms_stack_cstr_free(&p1);
   if (bad) {
-    ms_fail_status(&j->fail, MS_STATUS_INVALID_INPUT);
+    j->status = MS_STATUS_INVALID_INPUT;
     return;
   }
   if (code == 0) return;
@@ -238,7 +243,7 @@ uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out,
   j.op = J_STAT;
   j.flag = follow;
   ms_fs_run(&j, ms_fs_path_job);
-  if (!ms_fail_failed(&j.fail)) fill_stat_raw(out, &j.stat);
+  if (j.status == MS_STATUS_OK) fill_stat_raw(out, &j.stat);
   return ms_fs_finish(&j, j.path, err);
 }
 uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsErr *err) {
@@ -246,14 +251,14 @@ uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsEr
   j.op = J_EXISTS;
   j.flag = follow;
   ms_fs_run(&j, ms_fs_path_job);
-  if (!ms_fail_failed(&j.fail)) *out = j.found ? 1 : 0;
+  if (j.status == MS_STATUS_OK) *out = j.found ? 1 : 0;
   return ms_fs_finish(&j, j.path, err);
 }
 uint8_t msstd_fs_stat_filesystem(const MsString *path, MsFsFilesystem *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   j.op = J_STATFS;
   ms_fs_run(&j, ms_fs_path_job);
-  if (!ms_fail_failed(&j.fail))
+  if (j.status == MS_STATUS_OK)
     *out = (MsFsFilesystem){(int64_t)j.fs_stat.f_type,  (int64_t)j.fs_stat.f_bsize,  (int64_t)j.fs_stat.f_blocks,
                             (int64_t)j.fs_stat.f_bfree, (int64_t)j.fs_stat.f_bavail, (int64_t)j.fs_stat.f_files,
                             (int64_t)j.fs_stat.f_ffree};
@@ -263,7 +268,7 @@ uint8_t msstd_fs_scandir_typed(const MsBytes *path, MsList *out, MsErr *err) {
   FsJob j = fs_job(ms_bytes_span(path));
   j.op = J_SCANDIR;
   ms_fs_run(&j, ms_fs_path_job);
-  if (!ms_fail_failed(&j.fail)) {
+  if (j.status == MS_STATUS_OK) {
     *out = j.list;
     j.list = (MsList){0};
   }
@@ -291,10 +296,10 @@ uint8_t ms_fs_path_into(const MsBytes *path, int64_t which, uint8_t *dst, uint64
   j.op = op;
   ms_fs_run(&j, ms_fs_path_job);
   *got = 0;
-  if (!ms_fail_failed(&j.fail)) {
+  if (j.status == MS_STATUS_OK) {
     const MsSpan text = ms_strbuild_span(&j.text);
     if (text.len > cap)
-      ms_fail_status(&j.fail, MS_STATUS_NAME_TOO_LONG);
+      j.status = MS_STATUS_NAME_TOO_LONG;
     else {
       if (text.len > 0) memcpy(dst, text.ptr, text.len);
       *got = text.len;
@@ -313,8 +318,9 @@ uint8_t msstd_fs_set_times(const MsBytes *path, const MsFsTimestamp *acc, const 
   return ms_fs_finish(&j, j.path, err);
 }
 
-void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *st, int64_t *at, MsBytes *out,
-                        MsFail *fail) {
+uint8_t ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *st, int64_t *at, MsBytes *out,
+                           MsErr *err) {
+  *err = (MsErr){0};
   const size_t max_sz = max > (int64_t)(SIZE_MAX / 2) ? SIZE_MAX / 2 : (size_t)max;
   size_t cap = st != NULL && is_regular(st)
                    ? ((size_t)(st->st_size > 0 ? st->st_size : 0) < max_sz ? (size_t)(st->st_size > 0 ? st->st_size : 0)
@@ -325,16 +331,20 @@ void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *s
   uint8_t *buf = ms_alloc(cap);
   size_t filled = 0;
   const bool waits = cancel && st != NULL && !is_regular(st);
+  uint8_t status = MS_STATUS_OK;
   for (;;) {
     if (cancel) {
-      if (ms_fail_poll_cancel(fail)) break;
+      if (ms_std_cancelled()) {
+        status = ms_std_text("cancelled", err);
+        break;
+      }
       if (ms_task_read_limit_passed()) {
-        ms_fail_status(fail, MS_STATUS_TIMED_OUT);
+        status = ms_std_status(MS_STATUS_TIMED_OUT, err);
         break;
       }
 #ifndef _WIN32
       if (waits && (ms_task_wait_fd(fd, MS_WAIT_READ, -1) & MS_WAIT_CANCELLED) != 0) {
-        ms_fail_text(fail, "cancelled");
+        status = ms_std_text("cancelled", err);
         break;
       }
 #else
@@ -351,21 +361,22 @@ void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *s
     const size_t want = rem < (int64_t)room ? (size_t)rem + 1 : room;
     const int64_t n = xfer_sync(fd, buf + filled, want, false, at == NULL ? -1 : *at);
     if (n < 0) {
-      ms_fail_status(fail, MS_STATUS_INVALID_DATA);
+      status = ms_std_status(MS_STATUS_INVALID_DATA, err);
       break;
     }
     if (n > rem) {
-      ms_fail_status(fail, MS_STATUS_LIMIT_EXCEEDED);
+      status = ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
       break;
     }
     if (n == 0) {
       *out = (MsBytes){.ptr = buf, .len = filled, .cap = cap};
-      return;
+      return MS_STATUS_OK;
     }
     filled += (size_t)n;
     if (at != NULL) *at += n;
   }
   ms_free(buf);
+  return status;
 }
 static bool open_fd_checked(FsJob *j, int flags, uv_file *fd, uv_stat_t *st, bool *have_st, bool only_regular) {
   MsStackCStr p;
@@ -397,9 +408,9 @@ static void whole_read_exec(void *data) {
   const bool here = j->flag != 0;
   if (!open_fd_checked(j, UV_FS_O_RDONLY, &fd, &st, &have, !here)) return;
   if (here && have && ms_fs_is_directory(&st))
-    ms_fail_status(&j->fail, MS_STATUS_INVALID_INPUT);
+    j->status = MS_STATUS_INVALID_INPUT;
   else
-    ms_fs_read_limited(fd, j->a, here, have ? &st : NULL, NULL, &j->data, &j->fail);
+    j->status = ms_fs_read_limited(fd, j->a, here, have ? &st : NULL, NULL, &j->data, &j->err);
   (void)ms_file_close_fd(fd);
 }
 static void whole_write_exec(void *data) {
@@ -411,7 +422,10 @@ static void whole_write_exec(void *data) {
   if (!open_fd_checked(j, UV_FS_O_WRONLY | UV_FS_O_CREAT | (int)j->a, &fd, &st, &have, !here)) return;
   const size_t step = here ? WRITE_STEP : WRITE_JOB_STEP;
   for (size_t done = 0; done < j->other.len;) {
-    if (here && ms_fail_poll_cancel(&j->fail)) break;
+    if (here && ms_std_cancelled()) {
+      j->status = ms_std_text("cancelled", &j->err);
+      break;
+    }
     const size_t end = j->other.len - done < step ? j->other.len - done : step;
     const int64_t n = xfer_sync(fd, (uint8_t *)(uintptr_t)j->other.ptr + done, end, true, -1);
     if (n < 0) {
@@ -419,18 +433,18 @@ static void whole_write_exec(void *data) {
       break;
     }
     if (n == 0) {
-      ms_fail_text(&j->fail, "short write");
+      j->status = ms_std_text("short write", &j->err);
       break;
     }
     done += (size_t)n;
   }
   const int code = ms_file_close_fd(fd);
-  if (code != 0 && !ms_fail_failed(&j->fail)) fs_job_fail(j, code, "close", j->path);
+  if (code != 0 && j->status == MS_STATUS_OK) fs_job_fail(j, code, "close", j->path);
 }
 static void exec_whole(FsJob *j, void (*fn)(void *)) {
   if (!ms_pool_on_thread()) {
     ms_fs_run(j, fn);
-    if (j->not_regular && !ms_fail_failed(&j->fail)) {
+    if (j->not_regular && j->status == MS_STATUS_OK) {
       j->flag = 1;
       fn(j);
     }
@@ -442,11 +456,11 @@ static void exec_whole(FsJob *j, void (*fn)(void *)) {
 uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsBuf *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   if (!ms_fs_limit(has_max, max, &j.a))
-    ms_fail_status(&j.fail, MS_STATUS_INVALID_INPUT);
+    j.status = MS_STATUS_INVALID_INPUT;
   else
     exec_whole(&j, whole_read_exec);
   *out = (MsBuf){0};
-  if (!ms_fail_failed(&j.fail)) {
+  if (j.status == MS_STATUS_OK) {
     *out = (MsBuf){.ptr = j.data.ptr, .len = j.data.len, .cap = j.data.cap};
     j.data = (MsBytes){0};
   }

@@ -54,7 +54,7 @@ uint8_t ms_os_env_bytes(const MsString *name, MsBytes *out, MsErr *err) {
   ms_stack_cstr_free(&key);
   if (rc == 0) *out = ms_bytes_from_span(ms_span_of((const uint8_t *)buffer, size));
   if (buffer != stack_buf) ms_free(buffer);
-  return ms_fail_uv_finish(rc, "getenv", ms_string_span(name), err);
+  return ms_std_uv(rc, "getenv", ms_string_span(name), err);
 }
 
 /* The target of the symlink at `path`, as raw bytes. */
@@ -68,7 +68,7 @@ uint8_t ms_os_readlink(const MsString *path, MsBytes *out, MsErr *err) {
     *out = ms_bytes_from_span(ms_span_of((const uint8_t *)target, strlen(target)));
   }
   uv_fs_req_cleanup(&req);
-  return ms_fail_uv_finish(rc, "readlink", ms_string_span(path), err);
+  return ms_std_uv(rc, "readlink", ms_string_span(path), err);
 }
 
 /* The whole file at `path`, read straight into the result's own buffer. */
@@ -78,7 +78,7 @@ uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
   const int fd = uv_fs_open(NULL, &req, ms_stack_cstr_init(&text, ms_string_span(path)), UV_FS_O_RDONLY, 0, NULL);
   ms_stack_cstr_free(&text);
   uv_fs_req_cleanup(&req);
-  if (fd < 0) return ms_fail_uv_finish(fd, "open", ms_string_span(path), err);
+  if (fd < 0) return ms_std_uv(fd, "open", ms_string_span(path), err);
   MsBytes bytes = {0};
   int rc = 0;
   for (;;) {
@@ -96,7 +96,7 @@ uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
     *out = bytes;
   else
     ms_bytes_free(&bytes);
-  return ms_fail_uv_finish(rc, "read", ms_string_span(path), err);
+  return ms_std_uv(rc, "read", ms_string_span(path), err);
 }
 
 /* `text` (already checked to be a JSON number) as a double or float. */
@@ -131,7 +131,7 @@ uint8_t ms_os_set_identity(int64_t which, uint32_t id, MsErr *err) {
 #ifdef _WIN32
   (void)which;
   (void)id;
-  return ms_fail_uv_finish(UV_ENOTSUP, "set identity", ms_span_of(NULL, 0), err);
+  return ms_std_uv(UV_ENOTSUP, "set identity", ms_span_of(NULL, 0), err);
 #else
   int rc = 0;
   if (which == 0)
@@ -142,41 +142,41 @@ uint8_t ms_os_set_identity(int64_t which, uint32_t id, MsErr *err) {
     rc = seteuid(id);
   else
     rc = setegid(id);
-  return ms_fail_uv_finish(rc == 0 ? 0 : -errno, "set identity", ms_span_of(NULL, 0), err);
+  return ms_std_uv(rc == 0 ? 0 : -errno, "set identity", ms_span_of(NULL, 0), err);
 #endif
 }
 
 uint8_t ms_os_groups(MsList *out, MsErr *err) {
 #ifdef _WIN32
   (void)out;
-  return ms_fail_uv_finish(UV_ENOTSUP, "getgroups", ms_span_of(NULL, 0), err);
+  return ms_std_uv(UV_ENOTSUP, "getgroups", ms_span_of(NULL, 0), err);
 #else
   const int total = getgroups(0, NULL);
-  if (total < 0) return ms_fail_uv_finish(-errno, "getgroups", ms_span_of(NULL, 0), err);
-  if (total == 0) return ms_fail_uv_finish(0, "getgroups", ms_span_of(NULL, 0), err);
+  if (total < 0) return ms_std_uv(-errno, "getgroups", ms_span_of(NULL, 0), err);
+  if (total == 0) return ms_std_uv(0, "getgroups", ms_span_of(NULL, 0), err);
   gid_t *ids = ms_alloc((size_t)total * sizeof *ids);
   const int got = getgroups(total, ids);
   if (got < 0) {
     ms_free(ids);
-    return ms_fail_uv_finish(-errno, "getgroups", ms_span_of(NULL, 0), err);
+    return ms_std_uv(-errno, "getgroups", ms_span_of(NULL, 0), err);
   }
   uint64_t *dst = ms_list_extend(out, sizeof(uint64_t), (size_t)got);
   for (int i = 0; i < got; i++) dst[i] = ids[i];
   ms_free(ids);
-  return ms_fail_uv_finish(0, "getgroups", ms_span_of(NULL, 0), err);
+  return ms_std_uv(0, "getgroups", ms_span_of(NULL, 0), err);
 #endif
 }
 
 uint8_t ms_os_set_groups(const MsList *ids, MsErr *err) {
 #ifdef _WIN32
   (void)ids;
-  return ms_fail_uv_finish(UV_ENOTSUP, "setgroups", ms_span_of(NULL, 0), err);
+  return ms_std_uv(UV_ENOTSUP, "setgroups", ms_span_of(NULL, 0), err);
 #else
   const uint64_t *src = (const uint64_t *)(const void *)ids->ptr;
   gid_t *list = ms_alloc(ids->len * sizeof *list + 1);
   for (size_t i = 0; i < ids->len; i++) list[i] = (gid_t)src[i];
   const int rc = setgroups((GroupCount)ids->len, list);
   ms_free(list);
-  return ms_fail_uv_finish(rc == 0 ? 0 : -errno, "setgroups", ms_span_of(NULL, 0), err);
+  return ms_std_uv(rc == 0 ? 0 : -errno, "setgroups", ms_span_of(NULL, 0), err);
 #endif
 }

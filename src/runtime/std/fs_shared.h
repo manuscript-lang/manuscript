@@ -126,7 +126,8 @@ static inline void fill_stat_raw(MsFsStatRaw *out, const uv_stat_t *st) {
 
 typedef struct FsJob {
   MsSpan path, other;
-  MsFail fail;
+  uint8_t status;
+  MsErr err;
   MsStrBuild text;
   MsBytes data;
   MsList list;
@@ -169,16 +170,14 @@ enum {
   J_TIMES = 15,
   J_OPEN = 16
 };
-static inline FsJob fs_job(MsSpan path) {
-  return (FsJob){.path = path, .fail = ms_fail_new(), .text = ms_strbuild_new()};
-}
+static inline FsJob fs_job(MsSpan path) { return (FsJob){.path = path, .text = ms_strbuild_new()}; }
 
 /* Defined in fs.c. */
 void ms_fs_run(FsJob *j, void (*fn)(void *));
 uint8_t ms_fs_finish(FsJob *j, MsSpan detail, MsErr *err);
 void ms_fs_job_free(FsJob *j);
 void ms_fs_path_job(void *data);
-void ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *st, int64_t *at, MsBytes *out,
-                        MsFail *fail);
+uint8_t ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t *st, int64_t *at, MsBytes *out,
+                           MsErr *err);
 
 #endif

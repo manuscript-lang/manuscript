@@ -89,7 +89,7 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void *
   if (compiled == NULL) {
     pcre2_general_context_free(gen);
     *failure = (MsRegexFailure){.code = code, .offset = (int64_t)offset, .message = engine_message(code)};
-    return ms_fail_status_finish(MS_STATUS_INVALID_DATA, err);
+    return ms_std_status(MS_STATUS_INVALID_DATA, err);
   }
   uint32_t backrefs = 0, captures = 0;
   (void)pcre2_pattern_info(compiled, PCRE2_INFO_BACKREFMAX, &backrefs);
@@ -98,7 +98,7 @@ uint8_t ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure, void *
     pcre2_code_free(compiled);
     pcre2_general_context_free(gen);
     *failure = (MsRegexFailure){.code = BUILD_BACKREFERENCE, .offset = 0, .message = ms_string_empty()};
-    return ms_fail_status_finish(MS_STATUS_INVALID_DATA, err);
+    return ms_std_status(MS_STATUS_INVALID_DATA, err);
   }
   pcre2_match_context *ctx = pcre2_match_context_create(gen);
   pcre2_set_match_limit(ctx, MATCH_LIMIT);
