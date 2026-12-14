@@ -601,7 +601,14 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   switch ((HirRvalueKind)rv->kind) {
   case HRV_USE: {
     const MirTyData *dd = dst_ty != MIR_NONE ? mir_ty_data(hl->cx->module, dst_ty) : NULL;
-    const bool want = !rv->flag && !(dd != NULL && dd->kind == MK_FN && rv->a.mode != HIR_MOVE);
+    bool res_view = false;
+    if (rv->a.place < hl->hfn->places.len && hl->hfn->places.ptr[rv->a.place].proj_len == 0 &&
+        hl->borrowed_local != NULL && hl->borrowed_local[hl->hfn->places.ptr[rv->a.place].root] != 0) {
+      const MsTy raw = hl->hfn->places.ptr[rv->a.place].ty;
+      const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
+      res_view = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
+    }
+    const bool want = !rv->flag && !res_view && !(dd != NULL && dd->kind == MK_FN && rv->a.mode != HIR_MOVE);
     out = hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want), dst_ty, want);
     break;
   }

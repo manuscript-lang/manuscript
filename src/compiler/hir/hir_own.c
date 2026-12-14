@@ -184,7 +184,7 @@ static bool place_can_implicit_move(const HirFunc *fn, HirPlace p) {
   if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0) return false;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
-    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_CASE || pk == HP_DEREF) return false;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
   }
   return true;
 }
