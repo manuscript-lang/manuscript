@@ -51,30 +51,25 @@ TRACKED_HEADERS List[TrackedName] := [
 
 export type H1ParseRawResult {
 	state HeadParse
-	used UInt
-	minor, method_code Int
-	method_len, target_off, target_len UInt
-	bad_status Int
-	hosts, host_off, host_len UInt
-	has_close, has_keep_alive, expect_continue, has_upgrade, has_cl, has_te, text Bool
-	bad_reason String
-}
-
-fn parse_result(state HeadParse, status Int, reason String) H1ParseRawResult {
-	return H1ParseRawResult(
-		state: state, used: 0, minor: 1, method_code: 0, method_len: 0, target_off: 0,
-		target_len: 0, bad_status: status, hosts: 0, host_off: 0, host_len: 0,
-		has_close: false, has_keep_alive: false, expect_continue: false,
-		has_upgrade: false, has_cl: false, has_te: false, text: true, bad_reason: reason
-	)
+	used UInt = 0
+	minor Int = 1
+	method_code Int = 0
+	method_len, target_off, target_len UInt = 0
+	bad_status Int = 0
+	hosts, host_off, host_len UInt = 0
+	has_close, has_keep_alive, expect_continue, has_upgrade, has_cl, has_te Bool = false
+	text Bool = true
+	bad_reason String = ""
 }
 
 fn partial_raw() H1ParseRawResult {
-	return parse_result(HeadParse.Partial, 0, "")
+	return H1ParseRawResult(state: HeadParse.Partial)
 }
 
 fn bad_raw(status Int, reason String) H1ParseRawResult {
-	return parse_result(HeadParse.Bad, status, reason)
+	return H1ParseRawResult(
+		state: HeadParse.Bad, bad_status: status, bad_reason: reason
+	)
 }
 
 // The code of a well-known method (GET is 1), or 0.
@@ -574,7 +569,7 @@ MONTHS := [
 ]
 
 export fn h1_format_date(unix_sec Int) Bytes {
-	sec := if unix_sec < 0 { 0 } else { unix_sec }
+	sec := unix_sec.max(0)
 	days := sec / 86400
 	rem := sec % 86400
 	hh := rem / 3600

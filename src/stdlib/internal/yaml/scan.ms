@@ -244,10 +244,7 @@ export fn scan_structure_part(
 }
 
 fn quoted_or_nested(text &String) Bool {
-	return (
-		text.contains("\"") or text.contains("'") or text.contains("[")
-		or text.contains("{")
-	)
+	return text.contains_any("\"'[{")
 }
 
 // Whether the colon at offset `at` is part of an anchor or alias name (the word it ends

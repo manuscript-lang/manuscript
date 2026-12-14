@@ -516,12 +516,11 @@ export fn adjust_foreign_attributes(var p &Parser) Void {
 		key := p.tok_attrs[i].key
 		if not key.starts_with("x") or not is_foreign_attribute(key) { continue }
 
-		colon := key.index_of(":")
+		parts := key.split_once(":")
 
-		if colon != null {
-			at := colon
-			p.tok_attrs[i].ns = key.view(0, at).clone()
-			p.tok_attrs[i].key = key.view(at + 1, key.length()).clone()
+		if parts != null {
+			p.tok_attrs[i].ns = parts.before.clone()
+			p.tok_attrs[i].key = parts.after
 		}
 	}
 }

@@ -23,7 +23,7 @@ fn make_zero_block() BytesBuilder {
 
 fn put_string(var blk &BytesBuilder, offset, field_length UInt, s &Bytes) Void {
 	slen := s.length()
-	n := if slen < field_length { slen } else { field_length }
+	n := slen.min(field_length)
 	for i in 0..n {
 		blk.set(offset + i, s.get(i))
 	}
@@ -47,7 +47,7 @@ fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
 
 	while i > 0 {
 		i -= 1
-		blk.set(offset + i, (48 + (x % 8)).to_uint8_wrapping())
+		blk.set(offset + i, b'0' + (x % 8).to_uint8_wrapping())
 		x /= 8
 	}
 
@@ -56,7 +56,7 @@ fn put_octal(var blk &BytesBuilder, offset, field_length, val UInt) Void {
 
 fn finish_block(var blk &BytesBuilder) Void {
 	for i in CHECKSUM_START..CHECKSUM_END {
-		blk.set(i, 32)
+		blk.set(i, b' ')
 	}
 
 	var unsigned_sum UInt = 0
@@ -64,7 +64,7 @@ fn finish_block(var blk &BytesBuilder) Void {
 		unsigned_sum += blk.get(i).to_uint64()
 	}
 	put_octal(blk, 148, 7, unsigned_sum)
-	blk.set(155, 32)
+	blk.set(155, b' ')
 }
 
 type SplitUstar {
@@ -108,20 +108,14 @@ fn split_ustar(name &Bytes) SplitUstar? {
 	)
 }
 
-fn append_uint_decimal(var out &BytesBuilder, value UInt) Void {
-	text := f"{value}".to_bytes()
-	out.append_bytes(text)
-}
-
 fn append_pax_record(var out &BytesBuilder, key, value &Bytes) Void {
 	base := key.length() + value.length() + 3
-	base_digits := f"{base}".view_bytes().length()
-	var size = base + base_digits
+	var size = base + f"{base}".length()
 	var rec = BytesBuilder()
 
 	for ignored in 0..2 {
 		rec.clear()
-		append_uint_decimal(rec, size)
+		rec.append_bytes(f"{size}".view_bytes())
 		rec.append(b' ')
 		rec.append_bytes(key)
 		rec.append(b'=')

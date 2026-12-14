@@ -162,7 +162,12 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 }
 
 fn has_uppercase(hold nb &Bytes) Bool {
-	return nb.values().any(b => b >= b'A' and b <= b'Z')
+	for i in 0..nb.length() {
+		b := nb.get(i)
+		if b >= b'A' and b <= b'Z' { return true }
+	}
+
+	return false
 }
 
 fn is_connection_header(hold nb &Bytes) Bool {

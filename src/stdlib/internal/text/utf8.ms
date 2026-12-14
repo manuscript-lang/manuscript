@@ -225,15 +225,12 @@ fn is_unwidthable(rune Int) Bool {
 // A scan after the ASCII prefix of `at` printable bytes; a digit, `#` or `*` may start
 // a keycap sequence.
 fn width_scan_after(bytes &Bytes, at UInt) WidthScan {
-	if at == 0 {
-		return WidthScan(total: 0, head: 0, previous: 0, in_emoji: false, joiner: false)
-	}
+	if at == 0 { return WidthScan() }
 
 	last := bytes.get(at - 1).to_int()
 	keycap := last == 35 or last == 42 or ascii_digit(last)
 	return WidthScan(
-		total: at, head: if keycap { 1 } else { 0 }, previous: last, in_emoji: keycap,
-		joiner: false
+		total: at, head: if keycap { 1 } else { 0 }, previous: last, in_emoji: keycap
 	)
 }
 
@@ -241,9 +238,9 @@ fn width_scan_after(bytes &Bytes, at UInt) WidthScan {
 // the last cluster is an emoji, how wide its first scalar made it, and whether a joiner
 // just followed.
 type WidthScan {
-	total, head UInt
-	previous Int
-	in_emoji, joiner Bool
+	total, head UInt = 0
+	previous Int = 0
+	in_emoji, joiner Bool = false
 }
 
 // Widens the cluster to two columns.

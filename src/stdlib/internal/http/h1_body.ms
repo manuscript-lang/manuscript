@@ -42,7 +42,7 @@ fn faulted(used UInt) H1BodyFeedResult {
 // The size in a chunk-size line, ignoring extensions and blanks around the digits, or
 // -1.
 fn parse_chunk_size_slice(hold bv &Bytes) Int {
-	stop := bv.index_of_byte(59, 0) or bv.length()
+	stop := bv.index_of_byte(b';') or bv.length()
 	start := skip_blanks(bv, 0, stop)
 	end := trim_blanks_end(bv, start, stop)
 	if end == start or (end - start) > 16 { return -1 }
@@ -60,12 +60,12 @@ fn parse_chunk_size_slice(hold bv &Bytes) Int {
 }
 
 fn has_bare_cr(hold bv &Bytes) Bool {
-	return bv.index_of_byte(13, 0) != null
+	return bv.index_of_byte(b'\r') != null
 }
 
 // Whether a trailer line is `token: value` with a plain value.
 fn valid_trailer_slice(hold bv &Bytes) Bool {
-	colon := bv.index_of_byte(58, 0) or 0
+	colon := bv.index_of_byte(b':') or 0
 	return (
 		header_valid_name_range(bv, 0, colon)
 		and header_valid_value_range(bv, colon + 1, bv.length() - colon - 1)

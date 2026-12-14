@@ -174,10 +174,11 @@ fn invalid_body() Error {
 // and `pending` holds only body bytes so finishing the part moves the body directly.
 // `in_part` is false until the first delimiter has passed; `done` after the closing delimiter.
 type MultipartParts {
-	delimiter, buffer, head_bytes Bytes
-	pending BytesBuilder
-	pending_size UInt
-	in_part, done Bool
+	delimiter, buffer Bytes
+	head_bytes Bytes = Bytes([])
+	pending BytesBuilder = BytesBuilder()
+	pending_size UInt = 0
+	in_part, done Bool = false
 	max_part_bytes UInt?
 }
 
@@ -371,8 +372,7 @@ fn var MultipartParts.finish(var out &List[Part]) Void! {
 // The source that cuts a body delimited by `boundary` into parts.
 export fn multipart_source(boundary &String, max_part_bytes UInt?) MultipartParts {
 	return MultipartParts(
-		delimiter: f"\r\n--{boundary}".to_bytes(), max_part_bytes: max_part_bytes,
-		buffer: "\r\n".to_bytes(), head_bytes: "".to_bytes(), pending: BytesBuilder(),
-		pending_size: 0, in_part: false, done: false
+		delimiter: f"\r\n--{boundary}".to_bytes(), buffer: "\r\n".to_bytes(),
+		max_part_bytes: max_part_bytes
 	)
 }
