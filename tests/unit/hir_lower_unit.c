@@ -651,5 +651,32 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 20: conditional partial field move drop flags and optional resource fields. */
+  run_hir_lower_case(
+      "type Tok { id Int }\n"
+      "fn move Tok.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "type Pair {\n"
+      "  a Tok\n"
+      "  b Tok?\n"
+      "}\n"
+      "fn take_opt(t Tok?) Void! {\n"
+      "  _ := t != null\n"
+      "  return ok()\n"
+      "}\n"
+      "fn pick(flag Bool) Tok! {\n"
+      "  p := Pair(Tok(1), Tok(2))\n"
+      "  if flag { take_opt(p.b)? }\n"
+      "  return ok(p.a)\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  r := pick(true)\n"
+      "  if t := r { return t.id }\n"
+      "  return 0\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }

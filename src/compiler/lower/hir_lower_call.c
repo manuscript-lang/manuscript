@@ -100,7 +100,11 @@ static bool hl_plain_extern_ty(const MirModule *m, MirTy ty, bool allow_void) {
   if (d->kind == MK_FN) return !allow_void;
   if (d->kind == MK_OBJ && d->obj_class != MIR_OBJ_COLLECTION) return true;
   if (d->is_opt && d->elem == MIR_PTR) return true;
-  if (!allow_void && d->is_opt && (d->elem == MIR_STR || d->elem == MIR_INT || d->elem == MIR_UINT64)) return true;
+  if (!allow_void && d->is_opt &&
+      (d->elem == MIR_STR || d->elem == MIR_INT || d->elem == MIR_UINT64 || hl_is_int_wrapper(m, d->elem) ||
+       hl_is_plain_enum_ty(m, d->elem))) {
+    return true;
+  }
   if (d->kind == MK_TYPE && (m->type_defs.ptr[d->id].bytes || mir_ty_is_list(m, ty, NULL))) return true;
   return hl_is_int_wrapper(m, ty) || hl_is_plain_enum_ty(m, ty);
 }
@@ -460,7 +464,9 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
         if (moves && mir_needs_drop(hl->cx->module, vty)) v = mir_b_clone(hl->b, v, vty);
         vd = mir_ty_data(hl->cx->module, vty);
       }
-      if (vd != NULL && vd->is_opt && (vd->elem == MIR_STR || vd->elem == MIR_INT || vd->elem == MIR_UINT64)) {
+      if (vd != NULL && vd->is_opt &&
+          (vd->elem == MIR_STR || vd->elem == MIR_INT || vd->elem == MIR_UINT64 || hl_is_int_wrapper(hl->cx->module, vd->elem) ||
+           hl_is_plain_enum_ty(hl->cx->module, vd->elem))) {
         const MirValue pres = mir_b_opt_is_some(hl->b, v);
         vals[cnt] = pres;
         modes[cnt] = (uint8_t)MM_BORROW;
@@ -470,10 +476,19 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
           modes[cnt] = (uint8_t)MM_BORROW;
           tys[cnt++] = MIR_PTR;
         } else {
-          const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), vd->elem);
-          vals[cnt] = mir_b_select(hl->b, pres, mir_b_opt_get(hl->b, v, vd->elem), z);
+          MirValue pay = mir_b_opt_get(hl->b, v, vd->elem);
+          MirTy pty = vd->elem;
+          if (hl_is_int_wrapper(hl->cx->module, pty)) {
+            pay = mir_b_type_get(hl->b, pay, mir_ty_data(hl->cx->module, pty)->id, 0, MIR_INT);
+            pty = MIR_INT;
+          } else if (hl_is_plain_enum_ty(hl->cx->module, pty)) {
+            pay = mir_b_alt_tag(hl->b, pay);
+            pty = MIR_INT;
+          }
+          const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), pty);
+          vals[cnt] = mir_b_select(hl->b, pres, pay, z);
           modes[cnt] = (uint8_t)MM_BORROW;
-          tys[cnt++] = vd->elem;
+          tys[cnt++] = pty;
         }
         continue;
       }
@@ -954,8 +969,13 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const bool recv_temp = t->nargs > 0 && t->args[0].place < hl->hfn->places.len &&
                            hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
                            (hl->hfn->locals.ptr[hl->hfn->places.ptr[t->args[0].place].root].flags & HIR_LF_TEMP) != 0;
-    const bool is_view = (cf->ret_borrowed || cf->ret_view) && !recv_temp;
-    if (!is_view && (cf->ret_borrowed || cf->ret_view) && mir_needs_drop(hl->cx->module, cf->ret)) {
+    const MirTyData *rd = mir_ty_data(hl->cx->module, cf->ret);
+    const bool ret_is_borrowed =
+        cf->ret_borrowed ||
+        (cf->ret_view && rd != NULL &&
+         (rd->kind == MK_IFACE || (rd->is_opt && mir_ty_data(hl->cx->module, rd->elem)->kind == MK_IFACE)));
+    const bool is_view = ret_is_borrowed && !recv_temp;
+    if (!is_view && ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret)) {
       res = mir_b_clone(hl->b, res, cf->ret);
     }
     hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, !is_view) : res);

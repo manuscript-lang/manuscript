@@ -379,6 +379,10 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, HirOperand
   if (op.place == HIR_NO_PLACE || op.place >= nplaces || op.mode != HIR_MOVE) return;
   const HirPlace p = fn->places.ptr[op.place];
   if (!ty_needs_drop(prog, p.ty)) return;
+  if (p.proj_len > 0 && fn->locals.ptr[p.root].ty != MS_TY_NONE &&
+      ms_check_closeable((MsCheckProgram *)(uintptr_t)prog, fn->locals.ptr[p.root].ty)) {
+    return;
+  }
   if (emit) {
     bool partial = false;
     for (uint32_t i = 0; i < nplaces; i++) {
@@ -442,8 +446,11 @@ static void activate_borrow_at(const ActiveBorrowList *sites, uint64_t *cur_borr
 }
 
 static void emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
-                               uint32_t nplaces, HirStmtList *out, MsPos pos, MsNode ast, HirOwnStats *stats) {
-  const MsTy ty = fn->places.ptr[pid].ty;
+                               HirLocal *flags, uint32_t nplaces, HirStmtList *out, MsPos pos, MsNode ast,
+                               HirOwnStats *stats) {
+  MsTy ty = fn->places.ptr[pid].ty;
+  const MsTy inner = ms_ty_unwrap_nullable(&prog->types, ty);
+  if (inner != MS_TY_NONE) ty = inner;
   const MsDef *def = ms_check_def_of(prog, ty);
   if (def == NULL || ms_ty_kind(&prog->types, ty) != MS_TY_TYPE || def->fields.len == 0) return;
   const MsTy *targs = ms_ty_args(&prog->types, ty);
@@ -451,10 +458,8 @@ static void emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlace
   for (uint32_t fi = (uint32_t)def->fields.len; fi > 0; fi--) {
     const uint32_t idx = fi - 1;
     MsTy fty = def->fields.ptr[idx].ty;
-    if (ntargs > 0 && def->variables.len == ntargs && ms_ty_kind(&prog->types, fty) == MS_TY_VARIABLE) {
-      for (size_t vi = 0; vi < ntargs; vi++) {
-        if (def->variables.ptr[vi] == fty) { fty = targs[vi]; break; }
-      }
+    if (ntargs > 0 && def->variables.len == ntargs) {
+      fty = ms_ty_subst((MsTyTable *)(uintptr_t)&prog->types, fty, def->variables.ptr, targs, ntargs);
     }
     if (!ty_needs_drop(prog, fty)) continue;
     const HirPlace parent = fn->places.ptr[pid];
@@ -478,10 +483,16 @@ static void emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlace
         }
       }
       if (child_partial) {
-        emit_partial_drops(prog, fn, child, st, nplaces, out, pos, ast, stats);
+        emit_partial_drops(prog, fn, child, st, flags, nplaces, out, pos, ast, stats);
         continue;
       }
-      hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = child, .local = HIR_NO_LOCAL});
+      if (st[child] == HSTATE_MAYBE && flags != NULL) {
+        const HirLocal fid = ensure_drop_flag(fn, flags, child, stats);
+        hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = child, .local = fid});
+        hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .ast = ast, .pos = pos, .local = fid, .flag_val = false});
+      } else {
+        hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = child, .local = HIR_NO_LOCAL});
+      }
       if (stats != NULL) stats->drops_inserted++;
     } else {
       const uint32_t at = (uint32_t)fn->projs.len;
@@ -552,6 +563,11 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
           if (flags[s.dst] != HIR_NO_LOCAL) {
             hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .flag_val = true, .ast = s.ast, .pos = s.pos, .local = flags[s.dst]});
           }
+          for (uint32_t i = 0; i < nplaces; i++) {
+            if (hir_place_is_strict_ancestor(fn, s.dst, i) && flags[i] != HIR_NO_LOCAL) {
+              hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .flag_val = true, .ast = s.ast, .pos = s.pos, .local = flags[i]});
+            }
+          }
         }
         continue;
       }
@@ -575,11 +591,14 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
           } else if (st[root_pid] == HSTATE_MAYBE) {
             bool had_partial = false;
             for (uint32_t i = 0; i < nplaces; i++) {
-              if (hir_place_is_strict_ancestor(fn, root_pid, i) && st[i] == HSTATE_MOVED) { had_partial = true; break; }
+              if (hir_place_is_strict_ancestor(fn, root_pid, i) && (st[i] == HSTATE_MOVED || st[i] == HSTATE_MAYBE)) {
+                had_partial = true;
+                break;
+              }
             }
             if (had_partial) {
               partial_dead = true;
-              emit_partial_drops(prog, fn, root_pid, st, nplaces, &out, s.pos, s.ast, stats);
+              emit_partial_drops(prog, fn, root_pid, st, flags, nplaces, &out, s.pos, s.ast, stats);
             } else {
               const HirLocal fid = ensure_drop_flag(fn, flags, root_pid, stats);
               hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = root_pid, .local = fid});
@@ -737,16 +756,16 @@ bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats
     const HirBlock bi = rpo[ri];
     if (!has_in[bi]) continue;
     for (uint32_t p = 0; p < nplaces; p++) {
-      if (fn->places.ptr[p].proj_len == 0 && in_st[(size_t)bi * nplaces + p] == HSTATE_MAYBE &&
-          ty_needs_drop(prog, fn->places.ptr[p].ty)) {
-        bool has_moved_child = false;
+      if (in_st[(size_t)bi * nplaces + p] == HSTATE_MAYBE && ty_needs_drop(prog, fn->places.ptr[p].ty)) {
+        bool has_child_partial = false;
         for (uint32_t c = 0; c < nplaces; c++) {
-          if (hir_place_is_strict_ancestor(fn, p, c) && in_st[(size_t)bi * nplaces + c] == HSTATE_MOVED) {
-            has_moved_child = true;
+          if (hir_place_is_strict_ancestor(fn, p, c) &&
+              (in_st[(size_t)bi * nplaces + c] == HSTATE_MOVED || in_st[(size_t)bi * nplaces + c] == HSTATE_MAYBE)) {
+            has_child_partial = true;
             break;
           }
         }
-        if (!has_moved_child) (void)ensure_drop_flag(fn, flags, p, stats);
+        if (!has_child_partial) (void)ensure_drop_flag(fn, flags, p, stats);
       }
     }
   }

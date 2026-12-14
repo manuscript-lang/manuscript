@@ -911,3 +911,49 @@ MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_t
   mir_b_switch_to(b, join);
   return out;
 }
+
+MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
+  MirBuilder *b = hl->b;
+  const MirTy rty = mir_b_ty(b, rv);
+  const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
+  const MirTyData *dd = mir_ty_data(hl->cx->module, ret_ty);
+  if (sd == NULL || dd == NULL || sd->kind != MK_ALT || sd->is_opt || dd->kind != MK_ALT || dd->is_opt) return MIR_NONE;
+  const MirAltDef *sa = &hl->cx->module->alts.ptr[sd->id];
+  const MirAltDef *da = &hl->cx->module->alts.ptr[dd->id];
+  if (sa->ncases < 2 || da->ncases < 2 || sa->cases[1].nfields != 1 || da->cases[1].nfields != 1 ||
+      sa->cases[1].fields[0].ty != da->cases[1].fields[0].ty) {
+    return MIR_NONE;
+  }
+  const MirTy ety = sa->cases[1].fields[0].ty;
+  const bool same_ok = sa->cases[0].nfields == da->cases[0].nfields &&
+                       (sa->cases[0].nfields == 0 || sa->cases[0].fields[0].ty == da->cases[0].fields[0].ty);
+  if (!same_ok) {
+    MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
+    if (mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
+    return mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
+  }
+  const MirBlock ok_bb = mir_b_new_block(b), err_bb = mir_b_new_block(b), join = mir_b_new_block(b);
+  const MirValue out = mir_b_add_block_param(b, join, ret_ty, MM_MOVE);
+  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ok_bb, err_bb);
+  mir_b_seal_block(b, ok_bb);
+  mir_b_seal_block(b, err_bb);
+  mir_b_switch_to(b, ok_bb);
+  MirValue ok_res = MIR_NONE;
+  if (sa->cases[0].nfields == 1) {
+    const MirValue v = mir_b_alt_get(b, rv, sd->id, 0, 0, sa->cases[0].fields[0].ty);
+    mir_b_forget(b, rv);
+    ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), ret_ty);
+  } else {
+    mir_b_forget(b, rv);
+    ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), ret_ty);
+  }
+  mir_b_br(b, join, &ok_res, 1);
+  mir_b_switch_to(b, err_bb);
+  const MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
+  mir_b_forget(b, rv);
+  const MirValue err_res = mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
+  mir_b_br(b, join, &err_res, 1);
+  mir_b_seal_block(b, join);
+  mir_b_switch_to(b, join);
+  return out;
+}

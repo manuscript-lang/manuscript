@@ -802,12 +802,15 @@ bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, c
   return true;
 }
 
-bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
-                          const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid) {
-  if (pid >= hfn->places.len || hfn->places.ptr[pid].proj_len != 0) return false;
-  const HirLocal root = hfn->places.ptr[pid].root;
-  if ((hfn->locals.ptr[root].flags & HIR_LF_TEMP) == 0) return false;
+static bool hl_local_is_place_ptr(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                                  const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirLocal root,
+                                  int depth, bool *from_view_call_out) {
+  if (from_view_call_out != NULL) *from_view_call_out = false;
+  if (depth > 4 || root < hfn->nparams || root >= hfn->locals.len) return false;
+  const bool is_place = inst != NULL && inst->target.place;
+  if (!is_place && (hfn->locals.ptr[root].flags & HIR_LF_TEMP) == 0) return false;
   uint32_t ndefs = 0;
+  bool has_addr_def = false, has_view_call = false;
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
@@ -815,13 +818,16 @@ bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *s
       if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len || hfn->places.ptr[s.dst].root != root) continue;
       if (hfn->places.ptr[s.dst].proj_len != 0) return false;
       ndefs++;
-      if (s.rvalue.kind == HRV_CONST_VOID || s.rvalue.kind == HRV_REF) continue;
+      if (s.rvalue.kind == HRV_CONST_VOID) continue;
+      if (s.rvalue.kind == HRV_REF) { has_addr_def = true; continue; }
       if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < hfn->places.len) {
         const HirPlace sp = hfn->places.ptr[s.rvalue.a.place];
         const MirTy sty = hl_place_mty(cx, subst, hfn, s.rvalue.a.place, recv_mty);
         const bool from_param = sp.root < hfn->nparams && hl_param_by_addr(cx, inst, stub, subst, hfn, recv_mty, sp.root);
         const bool from_ref = (hfn->locals.ptr[sp.root].flags & HIR_LF_BY_REF) != 0;
-        if (sty == MIR_PTR || from_param || from_ref) continue;
+        const bool from_ptr = sp.root != root &&
+                              hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, sp.root, depth + 1, NULL);
+        if (sty == MIR_PTR || from_param || from_ref || from_ptr) { has_addr_def = true; continue; }
       }
       return false;
     }
@@ -835,18 +841,29 @@ bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *s
       const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
       if (hl_is_raw_buf_fn(cx, sym) &&
           ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "buf_view_at")) {
+        has_addr_def = true;
+        has_view_call = true;
         continue;
       }
-      if (ms_own_declared_view_result(cx->program, &c->callee)) continue;
+      if (ms_own_declared_view_result(cx->program, &c->callee)) { has_addr_def = true; has_view_call = true; continue; }
       return false;
     }
     if ((c->callee.kind == MS_REF_METHOD || c->callee.kind == MS_REF_OPERATION) &&
         ms_own_declared_view_result(cx->program, &c->callee)) {
+      has_addr_def = true;
+      has_view_call = true;
       continue;
     }
     return false;
   }
-  return ndefs > 0;
+  if (from_view_call_out != NULL) *from_view_call_out = has_view_call;
+  return ndefs > 0 && has_addr_def;
+}
+
+bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
+                          const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid) {
+  if (pid >= hfn->places.len) return false;
+  return hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, hfn->places.ptr[pid].root, 0, NULL);
 }
 
 HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out) {
@@ -891,11 +908,37 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         local_tys[root] = next_mty;
       }
     }
-    if (is_place && bb->term.kind == HT_RETURN && bb->term.value.place < hfn->places.len) {
-      if (hl_is_place_ptr_temp(cx, inst, stub, facts, subst, hfn, recv_mty, bb->term.value.place)) {
-        local_tys[hfn->places.ptr[bb->term.value.place].root] = MIR_PTR;
+  }
+  if (is_place) {
+    uint8_t *ret_flow = ms_alloc_zeroed(hfn->locals.len + 1);
+    for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+      const HirTerm t = hfn->blocks.ptr[bi].term;
+      if (t.kind == HT_RETURN && t.value.place < hfn->places.len) {
+        ret_flow[hfn->places.ptr[t.value.place].root] = 1;
       }
     }
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+        const HirBlockData *bb = &hfn->blocks.ptr[bi];
+        for (size_t si = 0; si < bb->stmts.len; si++) {
+          const HirStmt s = bb->stmts.ptr[si];
+          if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && s.rvalue.kind == HRV_USE &&
+              s.rvalue.a.place < hfn->places.len && ret_flow[hfn->places.ptr[s.dst].root] != 0) {
+            const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+            if (sr >= hfn->nparams && ret_flow[sr] == 0) { ret_flow[sr] = 1; changed = true; }
+          }
+        }
+      }
+    }
+    for (HirLocal root = hfn->nparams; root < hfn->locals.len; root++) {
+      bool from_view_call = false;
+      if (hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, root, 0, &from_view_call) &&
+          (from_view_call || ret_flow[root] != 0)) {
+        local_tys[root] = MIR_PTR;
+      }
+    }
+    ms_free(ret_flow);
   }
 }
 
