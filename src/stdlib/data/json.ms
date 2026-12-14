@@ -503,8 +503,8 @@ fn JsonReading[T].check_open() Void! {
 fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
 	self.check_open()?
 
-	for byte in value.values() {
-		stepped := self.advance(byte)
+	for i in 0..value.length() {
+		stepped := self.advance(value[i])
 		if stepped.is_error() {
 			return self.fail(stepped.err())
 		}

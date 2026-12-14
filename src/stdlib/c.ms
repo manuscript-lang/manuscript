@@ -99,7 +99,7 @@ fn ConstPtr[T].read() T { ... }
 // `count`: C does not record how many elements a pointer reaches.
 // ms: effect ffi
 fn ConstPtr[T].copy(count UInt) List[T] {
-	var out List[T] = []
+	var out = List[T](reserve: count)
 	var i UInt = 0
 
 	while i < count {
@@ -124,17 +124,16 @@ fn ConstPtr[T].to_string() String {
 // Copies bytes from a NUL-terminated C string up to (excluding) the first `0` byte.
 // ms: effect ffi
 fn ConstPtr[CChar].to_bytes() Bytes {
-	var out = BytesBuilder()
-	var i UInt = 0
-
-	while true {
-		b := const_ptr_at(self, i).read()
-		if b == 0 { break }
-
-		out.append(((b.to_int() + 256) % 256).to_uint8_wrapping())
-		i += 1
+	var len UInt = 0
+	while const_ptr_at(self, len).read() != 0 {
+		len += 1
 	}
 
+	var out = BytesBuilder()
+	out.reserve(len)
+	for i in 0..len {
+		out.append(const_ptr_at(self, i).read().to_int().to_uint8_wrapping())
+	}
 	return out.build()
 }
 
@@ -237,13 +236,18 @@ fn CStr.pointer() ConstPtr[CChar] { ... }
 
 // Encodes `text` as a NUL-terminated C string, rejecting embedded NUL bytes.
 export fn c_str(text &String) CStr! {
-	raw := text.to_bytes()
+	raw := text.view_bytes()
 	nul := raw.index_of_byte(0)
 	if nul != null {
-		return error(Error(f"c_str: string contains NUL byte at offset {nul}"))
+		return error(
+			Error(
+				f"c_str: string contains NUL byte at offset {nul}", kind: "EINVAL"
+			)
+		)
 	}
 
 	var out = BytesBuilder()
+	out.reserve(raw.length() + 1)
 	out.append_bytes(raw)
 	out.append(0)
 	return ok(CStr(out.build()))
@@ -270,10 +274,14 @@ fn CWStr.pointer() ConstPtr[UInt16] { ... }
 export fn c_wstr(text &String) CWStr! {
 	nul := text.view_bytes().index_of_byte(0)
 	if nul != null {
-		return error(Error(f"c_wstr: string contains NUL byte at offset {nul}"))
+		return error(
+			Error(
+				f"c_wstr: string contains NUL byte at offset {nul}", kind: "EINVAL"
+			)
+		)
 	}
 
-	var units List[UInt16] = []
+	var units = List[UInt16](reserve: text.length() + 1)
 
 	for cp in text.scalar_values() {
 		if cp < 0x10000 {

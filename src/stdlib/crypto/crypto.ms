@@ -313,7 +313,7 @@ export enum HashAlgorithm {
 // print(hex_encode(digest))
 // ```
 fn HashAlgorithm.digest(data &Bytes) Bytes {
-	return ms_crypto_digest(alg_index(self), data).get_or(Bytes([]))
+	return ms_crypto_digest(alg_index(self), data).get_or(Bytes())
 }
 
 // Computes HMAC of `data` under `key` with this algorithm. Any key length, including an
@@ -355,7 +355,7 @@ fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
 
 // Creates an incremental hasher for this algorithm.
 fn HashAlgorithm.hasher() Hasher {
-	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), Bytes([]), false))
+	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), Bytes(), false))
 }
 
 // Creates an incremental HMAC with this algorithm and `key`; its `finish` returns the

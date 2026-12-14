@@ -38,6 +38,7 @@ typedef struct MsRun {
   uv_timer_t deadline, delay;
   uint8_t *input;
   size_t input_len;
+  uint8_t *read_buf;
   ByteBuf output[2];
   int64_t remaining, timeout_ns;
 } MsRun;
@@ -129,7 +130,7 @@ static void free_run(MsRun *r) {
   if (r != NULL) {
     byte_buf_free(&r->output[0]);
     byte_buf_free(&r->output[1]);
-    ms_free(r->input);
+    ms_free(r->read_buf);
     ms_free(r);
   }
 }
@@ -204,9 +205,11 @@ static void sample_rss(uv_timer_t *t) {
   uv_mutex_unlock(&c->lock);
 }
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
-  (void)h;
   (void)n;
-  *b = uv_buf_init(ms_alloc(CHUNK), CHUNK);
+  MsChild *c = h->data;
+  MsRun *r = c->run;
+  if (r->read_buf == NULL) r->read_buf = ms_alloc(CHUNK);
+  *b = uv_buf_init((char *)r->read_buf, CHUNK);
 }
 static void on_written(uv_write_t *w, int st) {
   (void)st;
@@ -227,7 +230,6 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     }
   } else if (n < 0)
     close_pipe(r, which);
-  ms_free(b->base);
   if (n < 0 || r->overflow) child_progress(c);
 }
 static void on_exit(uv_process_t *p, int64_t status, int sig) {
@@ -401,10 +403,7 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
   r->remaining = limit;
   r->timeout_ns = timeout_ns;
   r->input_len = input->len;
-  if (input->len > 0) {
-    r->input = ms_alloc(input->len);
-    __builtin_memcpy(r->input, input->ptr, input->len);
-  }
+  r->input = input->ptr;
   int parent[3];
   const int64_t modes[3] = {0, 0, 0};
   uint8_t status = MS_STATUS_OK;

@@ -81,15 +81,23 @@ uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
   uv_fs_req_cleanup(&req);
   if (fd < 0) return ms_std_uv(fd, "open", ms_string_span(path), err);
   MsBytes bytes = {0};
+  size_t chunk = READ_CHUNK;
+  if (uv_fs_fstat(NULL, &req, fd, NULL) == 0 && (req.statbuf.st_mode & 0170000u) == 0100000u &&
+      req.statbuf.st_size > 0 && req.statbuf.st_size <= (uint64_t)(16u * 1024u * 1024u)) {
+    chunk = (size_t)req.statbuf.st_size + 1;
+    ms_list_reserve(&bytes, 1, chunk);
+  }
+  uv_fs_req_cleanup(&req);
   int rc = 0;
   for (;;) {
-    ms_list_reserve(&bytes, 1, READ_CHUNK);
-    uv_buf_t buf = uv_buf_init((char *)bytes.ptr + bytes.len, READ_CHUNK);
+    ms_list_reserve(&bytes, 1, chunk);
+    uv_buf_t buf = uv_buf_init((char *)bytes.ptr + bytes.len, (unsigned)chunk);
     const int n = uv_fs_read(NULL, &req, fd, &buf, 1, -1, NULL);
     uv_fs_req_cleanup(&req);
     if (n < 0) rc = n;
     if (n <= 0) break;
     bytes.len += (size_t)n;
+    chunk = READ_CHUNK;
   }
   uv_fs_close(NULL, &req, fd, NULL);
   uv_fs_req_cleanup(&req);

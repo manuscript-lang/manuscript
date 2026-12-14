@@ -38,12 +38,12 @@ fn var ZlibEncoder.encode(data &Bytes, flush Int, max_bytes UInt?) Bytes! {
 }
 
 fn var ZlibEncoder.push(data &Bytes) Bytes {
-	if data.is_empty() { return Bytes([]) }
-	return self.encode(data, ZLIB_PUSH, null).get_or(Bytes([]))
+	if data.is_empty() { return Bytes() }
+	return self.encode(data, ZLIB_PUSH, null).get_or(Bytes())
 }
 
 fn var ZlibEncoder.end() Bytes {
-	return self.encode(Bytes([]), ZLIB_FINISH, null).get_or(Bytes([]))
+	return self.encode(Bytes(), ZLIB_FINISH, null).get_or(Bytes())
 }
 
 export fn zlib_encoder_inactive() ZlibEncoder {
@@ -80,7 +80,7 @@ fn var ZlibDecoder.push(data &Bytes) Bytes! {
 }
 
 fn var ZlibDecoder.end() Bytes! {
-	return self.step(Bytes([]), true)
+	return self.step(Bytes(), true)
 }
 
 export fn zlib_decoder_inactive() ZlibDecoder {
@@ -113,13 +113,21 @@ fn zlib_ws_deflate_inner(data &Bytes) Bytes! {
 }
 
 export fn zlib_ws_deflate(data &Bytes) Bytes {
-	return zlib_ws_deflate_inner(data).get_or(Bytes([]))
+	return zlib_ws_deflate_inner(data).get_or(Bytes())
 }
 
+WS_INFLATE_TRAILER Bytes := Bytes([0, 0, 255, 255, 1, 0, 0, 255, 255])
+
 export fn zlib_ws_inflate(data &Bytes, max_bytes UInt?) Bytes! {
-	var padded = BytesBuilder()
-	padded.reserve(data.length() + 9)
-	padded.append_bytes(data)
-	padded.extend([0, 0, 255, 255, 1, 0, 0, 255, 255])
-	return zlib_decompress(padded.build(), COMPRESS_DEFLATE, max_bytes)
+	var dec = zlib_decoder_new(COMPRESS_DEFLATE, max_bytes)?
+	head := dec.step(data, false)?
+	tail := dec.step(WS_INFLATE_TRAILER, true)?
+	if tail.is_empty() { return ok(head) }
+	if head.is_empty() { return ok(tail) }
+
+	var out = BytesBuilder()
+	out.reserve(head.length() + tail.length())
+	out.append_bytes(head)
+	out.append_bytes(tail)
+	return ok(out.build())
 }

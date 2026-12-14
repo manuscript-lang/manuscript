@@ -175,6 +175,7 @@ void ms_fs_path_job(void *data) {
       op = "open";
       code = uv_fs_scandir(NULL, &r, p1.ptr, 0, NULL);
       if (code >= 0) {
+        if (code > 0) ms_list_reserve(&j->list, sizeof(MsFsDirEntry), (size_t)code);
         uv_dirent_t ent;
         while (uv_fs_scandir_next(&r, &ent) != UV_EOF) {
           MsFsDirEntry it = {.name = ms_bytes_from_span(ms_span_of_text(ent.name)),

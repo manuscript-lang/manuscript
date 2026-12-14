@@ -132,7 +132,7 @@ fn move FileTransport.close() Void! {
 	if self.closed { return ok() }
 
 	self.closed = true
-	void self.file.close()
+	return self.file.close()
 }
 
 // Writes to the process standard-output stream. It keeps no handle: every write reaches

@@ -193,7 +193,7 @@ fn var DecompressingSource.inflate(chunk &Bytes) Bytes! {
 		return error(err)
 	}
 
-	return ok(res.get_or(Bytes([])))
+	return ok(res.get_or(Bytes()))
 }
 
 // Ends the stream: the last plain bytes, or the error a truncated or trailing stream
@@ -205,7 +205,7 @@ fn var DecompressingSource.finish() Bytes! {
 	self.retire()
 	if res.is_error() { return error(self.fail(res.into_err())) }
 
-	return ok(res.get_or(Bytes([])))
+	return ok(res.get_or(Bytes()))
 }
 
 fn var DecompressingSource.next() Bytes?! {

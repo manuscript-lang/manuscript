@@ -86,6 +86,14 @@ export extern fn ms_aes_open(key, nonce, data, aad Bytes) Bytes!
 
 export extern fn ms_aes_stream(mode Int, decrypt Bool, key, iv, data Bytes) Bytes!
 
+export extern fn ms_chacha20(key, nonce Bytes, counter Int, data Bytes) Bytes!
+
+export extern fn ms_poly1305(key, data Bytes) Bytes!
+
+export extern fn ms_chacha20poly1305_seal(key, nonce, data, aad Bytes) Bytes!
+
+export extern fn ms_chacha20poly1305_open(key, nonce, data, aad Bytes) Bytes!
+
 export extern fn ms_rsa_generate(bits Int) Bytes!
 
 export extern fn ms_ec_generate(curve Int) Bytes!

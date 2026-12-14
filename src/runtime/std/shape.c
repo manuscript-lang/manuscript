@@ -310,17 +310,17 @@ void msstd_json_read_register(JsonTreeCb tcb, JsonDecodeCb dcb) {
     atomic_store_explicit(&g_dec_cb, (uintptr_t)dcb, memory_order_release);
 }
 void *msstd_sh_add(const void *base, int64_t off) { return (uint8_t *)(uintptr_t)base + off; }
-void msstd_sh_read_str(const void *v, MsString *o) { *o = ms_string_clone(v); }
-void msstd_sh_read_bytes(const void *v, MsBytes *o) { *o = ms_bytes_from_span(ms_bytes_span(v)); }
+void msstd_sh_read_str(const void *v, MsString *o) { *o = ms_string_view(ms_string_span(v)); }
+void msstd_sh_read_bytes(const void *v, MsBytes *o) { *o = ms_bytes_view(ms_bytes_span(v)); }
 void msstd_sh_set_str(void *d, const MsString *s) {
   const MsString c = ms_string_clone(s);
   memcpy(d, &c, sizeof c);
 }
 /* The failure text of a JSON read (an `MsErr` slot, abi/err_text.h), not a string slot. */
 void msstd_sh_set_err(void *d, const MsString *s) { ms_err_set(d, ms_string_clone(s)); }
-void msstd_sh_set_bytes(void *d, const MsBytes *b) {
-  const MsBytes c = ms_bytes_from_span(ms_bytes_span(b));
-  memcpy(d, &c, sizeof c);
+void msstd_sh_set_bytes(void *d, MsBytes *b) {
+  memcpy(d, b, sizeof *b);
+  *b = (MsBytes){0};
 }
 void msstd_sh_text_at(const void *t, int64_t idx, const void *val, MsString *out) {
   *out = ms_string_empty();

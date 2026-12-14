@@ -323,7 +323,7 @@ fn first_failure[T](
 		}
 	}
 
-	return Error("cancelled")
+	return Error("cancelled", kind: "ECANCELED")
 }
 
 // The progress of `wait_all`: the promises, each one's result once taken (null until
@@ -441,7 +441,9 @@ export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 // cancelled and waited for. Errors are those of `wait`, and an empty list is an
 // error.
 export fn wait_first[T](promises List[Promise[T]]) T! {
-	if promises.is_empty() { return error(Error("nothing to wait for")) }
+	if promises.is_empty() {
+		return error(Error("nothing to wait for", kind: "EINVAL"))
+	}
 
 	ids := promises.map(p => p.id)
 	which := msrt_promise_wait_any(ids, -1)

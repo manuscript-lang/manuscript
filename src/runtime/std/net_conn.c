@@ -343,7 +343,12 @@ uint8_t ms_net_read(const void *h, uint8_t has_to, int64_t to, uint64_t cap, MsB
     ms_free(buf);
     return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
   }
-  *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
+  if (n < (size_t)cap / 2) {
+    *out = ms_bytes_from_span(ms_span_of(buf, n));
+    ms_free(buf);
+  } else {
+    *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
+  }
   return MS_STATUS_OK;
 }
 uint8_t ms_net_connection_append(const void *h, int64_t to, MsBytes *out, MsErr *err) {

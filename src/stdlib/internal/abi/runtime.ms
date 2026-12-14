@@ -99,8 +99,6 @@ export extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
 
 export extern fn msrt_bytes_hash(hold bytes Bytes) Int
 
-export extern fn msrt_bytes_read_word(data Bytes, at UInt, width Int, little Bool) Int!
-
 export extern fn msrt_float_from_bits(bits Int) Float
 
 export extern fn msrt_float_to_bits(value Float) Int
@@ -222,6 +220,20 @@ export extern fn msrt_post_fault(kind Int, message String) Void
 export extern fn msstd_big_bn(hold value BigInt) ConstPtr[Bignum]?
 
 export extern fn msstd_big_wrap(bn Ptr[Bignum]?) BigInt
+
+export extern fn msstd_big_from_i64(value Int) BigInt
+
+export extern fn msstd_big_get_u64(hold value BigInt) UInt64
+
+export extern fn msstd_big_is_odd(hold value BigInt) Bool
+
+export extern fn msstd_big_ctz(hold value BigInt) Int
+
+export extern fn msstd_big_from_u128(lo, hi UInt64, neg UInt8) BigInt
+
+export extern fn msstd_big_to_u128(hold value BigInt, var lo &UInt64, var hi &Int) Void
+
+export extern fn msstd_big_parse_dec(text String) BigInt!
 
 export extern fn msstd_bn_ctx() Ptr[BnCtx]
 

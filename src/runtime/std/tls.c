@@ -15,6 +15,7 @@
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
+#include "base/cstr.h"
 #include "base/string.h"
 #include "base/utf8.h"
 #include "runtime/std/net_rt.h"
@@ -270,11 +271,9 @@ static bool set_verify_name(X509_VERIFY_PARAM *param, MsSpan name) {
   if (name.len >= 2 && name.ptr[0] == '[' && name.ptr[name.len - 1] == ']')
     name = ms_span_of(name.ptr + 1, name.len - 2);
   if (name.len == 0 || memchr(name.ptr, 0, name.len) != NULL) return false;
-  char *host = ms_alloc(name.len + 1);
-  memcpy(host, name.ptr, name.len);
-  host[name.len] = '\0';
-  const bool ok = set_verify_host(param, host, name.len);
-  ms_free(host);
+  MsStackCStr host;
+  const bool ok = set_verify_host(param, ms_stack_cstr_init(&host, name), name.len);
+  ms_stack_cstr_free(&host);
   return ok;
 }
 

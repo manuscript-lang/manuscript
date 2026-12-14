@@ -136,7 +136,7 @@ fn Matches.float(name &String) Float {
 
 // Returns a Bool flag value; absent is false.
 fn Matches.bool(name &String) Bool {
-	return self.string(name) == "true"
+	return (self.string_or_null(name) or "") == "true"
 }
 
 // Returns every value of a List flag or rest argument, in order; empty when absent.

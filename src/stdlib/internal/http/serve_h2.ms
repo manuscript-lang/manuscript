@@ -143,7 +143,7 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 
 fn has_uppercase(hold nb &Bytes) Bool {
 	for i in 0..nb.length() {
-		b := nb.get(i)
+		b := nb[i]
 		if b >= b'A' and b <= b'Z' { return true }
 	}
 

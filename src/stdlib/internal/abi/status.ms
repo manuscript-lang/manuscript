@@ -27,66 +27,56 @@ export MS_STATUS_READ_ONLY := 22
 export MS_STATUS_CROSS_DEVICE := 23
 export MS_STATUS_TOO_MANY_OPEN := 24
 export MS_STATUS_CANCELLED := 25
-
-// What a status number stands for: the `Error` kind and the words that lead its message
-// (`-` means the native's own text is the whole message).
-type StatusRow {
-	status Int
-	kind, words String
-}
-
-STATUS_ROWS List[StatusRow] := [
-	StatusRow(1, "EINVAL", "invalid input"),
-	StatusRow(2, "ERANGE", "value out of range"),
-	StatusRow(3, "EOVERFLOW", "limit exceeded"),
-	StatusRow(4, "EBADMSG", "invalid data"),
-	StatusRow(5, "ENOENT", "file or directory not found"),
-	StatusRow(6, "EEXIST", "already exists"),
-	StatusRow(7, "ENOTEMPTY", "directory not empty"),
-	StatusRow(8, "EACCES", "permission denied"),
-	StatusRow(9, "ENOTSUP", "operation not supported"),
-	StatusRow(10, "EBADF", "resource is closed"), StatusRow(11, "EIO", "-"),
-	StatusRow(12, "EAGAIN", "service unavailable"),
-	StatusRow(13, "ETIMEDOUT", "operation timed out"),
-	StatusRow(14, "EOVERFLOW", "output limit exceeded"),
-	StatusRow(15, "ENOTTY", "not a terminal"),
-	StatusRow(17, "EBUSY", "resource is busy"),
-	StatusRow(18, "EAUTH", "authentication failed"),
-	StatusRow(19, "ENAMETOOLONG", "file name too long"),
-	StatusRow(20, "ELOOP", "too many symbolic links"),
-	StatusRow(21, "ENOSPC", "no space left on device"),
-	StatusRow(22, "EROFS", "read-only file system"),
-	StatusRow(23, "EXDEV", "cross-device link"),
-	StatusRow(24, "EMFILE", "too many open files")
+STATUS_KINDS List[String] := [
+	"EAUTH", "EINVAL", "ERANGE", "EOVERFLOW", "EBADMSG", "ENOENT", "EEXIST",
+	"ENOTEMPTY", "EACCES", "ENOTSUP", "EBADF", "EIO", "EAGAIN", "ETIMEDOUT",
+	"EOVERFLOW", "ENOTTY", "EAUTH", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP", "ENOSPC",
+	"EROFS", "EXDEV", "EMFILE"
 ]
-
-fn status_row(status Int) StatusRow? {
-	for row in STATUS_ROWS {
-		if row.status == status { return row.clone() }
-	}
-	return null
+STATUS_WORDS List[String] := [
+	"authentication failed", "invalid input", "value out of range", "limit exceeded",
+	"invalid data", "file or directory not found", "already exists",
+	"directory not empty", "permission denied", "operation not supported",
+	"resource is closed", "-", "service unavailable", "operation timed out",
+	"output limit exceeded", "not a terminal", "authentication failed",
+	"resource is busy", "authentication failed", "file name too long",
+	"too many symbolic links", "no space left on device", "read-only file system",
+	"cross-device link", "too many open files"
+]
+KIND_WORDS Map[String, String] := {
+	"EINVAL": "invalid input", "ERANGE": "value out of range",
+	"EOVERFLOW": "limit exceeded", "EBADMSG": "invalid data",
+	"ENOENT": "file or directory not found", "EEXIST": "already exists",
+	"ENOTEMPTY": "directory not empty", "EACCES": "permission denied",
+	"ENOTSUP": "operation not supported", "EBADF": "resource is closed", "EIO": "-",
+	"EAGAIN": "service unavailable", "ETIMEDOUT": "operation timed out",
+	"ENOTTY": "not a terminal", "EBUSY": "resource is busy",
+	"EAUTH": "authentication failed", "ENAMETOOLONG": "file name too long",
+	"ELOOP": "too many symbolic links", "ENOSPC": "no space left on device",
+	"EROFS": "read-only file system", "EXDEV": "cross-device link",
+	"EMFILE": "too many open files"
 }
 
 // The `Error` kind of a runtime status; an unknown status is `EAUTH`.
 export fn status_kind(status Int) String {
-	row := status_row(status)
-	if row == null { return "EAUTH" }
+	idx := status.to_uint64()
+	if idx == null or idx >= STATUS_KINDS.length() { return "EAUTH" }
 
-	return row.kind
+	return STATUS_KINDS[idx].clone()
 }
 
 // The words of a runtime status; `-` means the native's own text is the whole message.
 export fn status_words(status Int) String {
-	row := status_row(status)
-	if row == null { return "authentication failed" }
+	idx := status.to_uint64()
+	if idx == null or idx >= STATUS_WORDS.length() { return "authentication failed" }
 
-	return row.words
+	return STATUS_WORDS[idx].clone()
 }
 
 // The words that lead a message for an error `kind`, or null for a kind with none.
 export fn kind_words(kind &String) String? {
-	for row in STATUS_ROWS {
-		if row.kind == kind { return row.words.clone() }
-	}
-	return null
+	found := KIND_WORDS.get(kind)
+	if found == null { return null }
+
+	return found.clone()
 }

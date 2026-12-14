@@ -11,8 +11,6 @@
 #include "runtime/core/fault.h"
 #include "runtime/core/string.h"
 
-_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "msrt_bytes_read_word assumes a little-endian host");
-
 #define DISTINCT_HASH_THRESHOLD 16
 
 static const MsList empty_list = {0};
@@ -205,18 +203,6 @@ void msrt_bytes_from_ints(const MsList *vals, MsBytes *out) {
   uint8_t *dst = ms_alloc(vals->len);
   for (size_t i = 0; i < vals->len; i++) dst[i] = (uint8_t)load_i64(vals->ptr, i);
   *out = (MsBytes){.ptr = dst, .len = vals->len, .cap = vals->len};
-}
-
-uint8_t msrt_bytes_read_word(const MsBytes *b, int64_t at, int64_t width, uint8_t little, int64_t *out) {
-  if (at < 0 || (uint64_t)at > b->len || (width != 1 && width != 2 && width != 4 && width != 8))
-    return MS_STATUS_OUT_OF_RANGE;
-  const size_t start = (size_t)at, count = (size_t)width;
-  if (b->len - start < count) return MS_STATUS_OUT_OF_RANGE;
-  uint64_t raw = 0;
-  __builtin_memcpy(&raw, b->ptr + start, count);
-  if (little == 0 && count != 1) raw = __builtin_bswap64(raw) >> (64 - 8 * count);
-  *out = (int64_t)raw;
-  return MS_STATUS_OK;
 }
 
 void msrt_bytes_from_ptr(const uint8_t *src, int64_t len, MsBytes *out) {

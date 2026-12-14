@@ -70,8 +70,13 @@ void *msstd_bn_ctx(void) {
   }
   return ctx;
 }
+static _Atomic bool big_ops_registered;
+
 MsObj *msstd_big_wrap(void *p) {
-  ms_shape_set_bigint(&big_ops);
+  if (!atomic_load_explicit(&big_ops_registered, memory_order_relaxed)) {
+    ms_shape_set_bigint(&big_ops);
+    atomic_store_explicit(&big_ops_registered, true, memory_order_relaxed);
+  }
   BIGNUM *bn = p;
   if (bn != NULL && BN_is_zero(bn)) {
     BN_free(bn);
@@ -81,6 +86,61 @@ MsObj *msstd_big_wrap(void *p) {
   MsBignum *b = ms_alloc(sizeof *b);
   *b = (MsBignum){.header = {.clone = bn_clone, .drop = bn_drop}, .bn = bn, .refs = 1};
   return &b->header;
+}
+
+MsObj *msstd_big_from_i64(int64_t value) {
+  if (value == 0) return msstd_big_wrap(NULL);
+  BIGNUM *bn = BN_new();
+  bn_must(bn != NULL);
+  const uint64_t mag = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+  bn_must(BN_set_word(bn, mag) != 0);
+  if (value < 0) BN_set_negative(bn, 1);
+  return msstd_big_wrap(bn);
+}
+
+uint64_t msstd_big_get_u64(const MsObj *a) {
+  const BIGNUM *bn = bn_of(a);
+  return bn == NULL ? 0 : (uint64_t)BN_get_word(bn);
+}
+
+uint8_t msstd_big_is_odd(const MsObj *a) {
+  const BIGNUM *bn = bn_of(a);
+  return bn != NULL && BN_is_odd(bn) ? 1 : 0;
+}
+
+int64_t msstd_big_ctz(const MsObj *a) {
+  const BIGNUM *bn = bn_of(a);
+  if (bn == NULL || BN_is_zero(bn)) return 0;
+  int64_t count = 0;
+  while (!BN_is_bit_set(bn, (int)count)) count++;
+  return count;
+}
+
+MsObj *msstd_big_from_u128(uint64_t lo, uint64_t hi, uint8_t neg) {
+  if (lo == 0 && hi == 0) return msstd_big_wrap(NULL);
+  uint8_t le[16];
+  memcpy(le, &lo, 8);
+  memcpy(le + 8, &hi, 8);
+  BIGNUM *bn = BN_lebin2bn(le, 16, NULL);
+  bn_must(bn != NULL);
+  if (neg != 0) BN_set_negative(bn, 1);
+  return msstd_big_wrap(bn);
+}
+
+void msstd_big_to_u128(const MsObj *a, uint64_t *lo, int64_t *hi) {
+  const BIGNUM *bn = bn_of(a);
+  if (bn == NULL) {
+    *lo = 0;
+    *hi = 0;
+    return;
+  }
+  uint8_t le[16];
+  bn_must(BN_bn2lebinpad(bn, le, 16) >= 0);
+  uint64_t ulo = 0, uhi = 0;
+  memcpy(&ulo, le, 8);
+  memcpy(&uhi, le + 8, 8);
+  *lo = ulo;
+  *hi = (int64_t)uhi;
 }
 void msstd_bn_is_no_inverse(void) {
   const bool none = ERR_GET_REASON(ERR_peek_last_error()) == BN_R_NO_INVERSE;
@@ -136,6 +196,11 @@ uint8_t msstd_bigint_parse_dec(const MsString *text, MsObj **out) {
   *out = msstd_big_wrap(bn);
   return MS_STATUS_OK;
 }
+uint8_t msstd_big_parse_dec(const MsString *text, MsObj **out, MsErr *err) {
+  (void)err;
+  return msstd_bigint_parse_dec(text, out);
+}
+
 void msstd_decimal_parts(const MsDecimal *d, uint64_t *lo, int64_t *hi, int64_t *exp) {
   *lo = d->low;
   *hi = d->high;

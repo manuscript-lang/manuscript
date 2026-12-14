@@ -7,9 +7,10 @@ import (
 	BigInt from "@std/math/math.ms",
 	random_bytes from "@std/random.ms",
 
-	msrt_bigint_to_string, msstd_big_mod_sqrt from "@std/internal/abi/runtime.ms",
-	DIGITS, msstd_big_abs, msstd_big_bits, msstd_big_from_le, msstd_big_sign,
-	msstd_big_to_le, msstd_bigint_from_int,
+	msrt_bigint_to_string, msstd_big_ctz, msstd_big_is_odd, msstd_big_mod_sqrt,
+	msstd_big_parse_dec from "@std/internal/abi/runtime.ms",
+	DIGITS, big_rshift_mag, msstd_big_abs, msstd_big_bits, msstd_big_from_le,
+	msstd_big_sign, msstd_big_to_le, msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
@@ -162,6 +163,14 @@ fn all_digits(raw &Bytes, start UInt, radix Int) Bool {
 	return true
 }
 
+fn parse_non_decimal(raw &Bytes, start UInt, radix Int, neg Bool) BigInt! {
+	if not all_digits(raw, start, radix) { return error(invalid_data()) }
+	if is_pow2_radix(radix) { return ok(parse_pow2(raw, start, radix, neg)) }
+
+	val := parse_chunked(raw, start, radix)
+	return ok(if neg { -val } else { val })
+}
+
 export fn msstd_bigint_parse(text &String, radix Int, max_digits UInt?) BigInt! {
 	lim := digit_limit(radix, max_digits)?
 	raw := text.view_bytes()
@@ -169,15 +178,11 @@ export fn msstd_bigint_parse(text &String, radix Int, max_digits UInt?) BigInt! 
 	first := if total > 0 { raw.get(0).to_int() } else { 0 }
 	var start UInt = 0
 	if first == 45 or first == 43 { start = 1 }
-
-	neg := first == 45
 	if total - start > lim { return error(limit_exceeded()) }
 	if total == start { return error(invalid_data()) }
-	if not all_digits(raw, start, radix) { return error(invalid_data()) }
-	if is_pow2_radix(radix) { return ok(parse_pow2(raw, start, radix, neg)) }
+	if radix == 10 { return msstd_big_parse_dec(text) }
 
-	val := parse_chunked(raw, start, radix)
-	return ok(if neg { -val } else { val })
+	return parse_non_decimal(raw, start, radix, first == 45)
 }
 
 // The digit `i` of the little-endian magnitude `mag`, `bpd` bits wide.
@@ -318,19 +323,13 @@ type TwoAdic {
 }
 
 fn is_even(value &BigInt) Bool {
-	return (value % msstd_bigint_from_int(2)).sign() == 0
+	return not msstd_big_is_odd(value)
 }
 
 // Splits a positive value into its odd part and the power of two that divides it.
 fn two_adic(value &BigInt) TwoAdic {
-	var odd = value.clone()
-	var twos = 0
-
-	while is_even(odd) {
-		odd /= msstd_bigint_from_int(2)
-		twos += 1
-	}
-
+	twos := msstd_big_ctz(value)
+	odd := if twos > 0 { big_rshift_mag(value, twos) } else { value.clone() }
 	return TwoAdic(odd: odd, twos: twos)
 }
 
@@ -411,18 +410,14 @@ fn strong_probable(n, base, odd_part &BigInt, twos Int) Bool {
 // A base drawn from operating-system entropy in 2 through n - 2, for n above the
 // deterministic bound.
 fn random_base(n &BigInt) BigInt {
-	size := n.to_hex().length() / 2 + 8
+	size := (msstd_big_bits(n).to_uint64() or 0) / 8 + 8
 	data := random_bytes(size)
 	if data.is_error() {
 		panic("is_probable_prime: the operating system entropy source failed")
 	}
 
-	var value = msstd_bigint_from_int(0)
-	base := msstd_bigint_from_int(256)
-	for byte in data.get().values() {
-		value = value * base + msstd_bigint_from_int(byte.to_int())
-	}
-
+	raw := data.get()
+	value := msstd_big_from_le(0, raw, raw.length())
 	span := n - msstd_bigint_from_int(3)
 	return value % span + msstd_bigint_from_int(2)
 }

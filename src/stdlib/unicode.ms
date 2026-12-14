@@ -89,15 +89,32 @@ export fn is_hex_digit(scalar Int) Bool {
 
 // Reports whether the scalar is punctuation (general category P).
 export fn is_punctuation(scalar Int) Bool {
+	if scalar >= 0 and scalar < 128 {
+		return (
+			scalar >= 33 and scalar <= 126 and not ascii_alnum(scalar)
+			and not is_symbol(scalar)
+		)
+	}
 	return has_prop(unicode_props(scalar), PROP_PUNCTUATION)
 }
 
 // Reports whether the scalar is a symbol (general category S).
 export fn is_symbol(scalar Int) Bool {
+	if scalar >= 0 and scalar < 128 {
+		return is_ascii_symbol(scalar)
+	}
 	return has_prop(unicode_props(scalar), PROP_SYMBOL)
 }
 
 // Reports whether the scalar is a combining mark (general category M).
 export fn is_mark(scalar Int) Bool {
+	if scalar >= 0 and scalar < 128 { return false }
 	return has_prop(unicode_props(scalar), PROP_MARK)
+}
+
+fn is_ascii_symbol(scalar Int) Bool {
+	return (
+		scalar == 36 or scalar == 43 or (scalar >= 60 and scalar <= 62) or scalar == 94
+		or scalar == 96 or scalar == 124 or scalar == 126
+	)
 }

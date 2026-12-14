@@ -537,7 +537,7 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   }
   const MsSpan roots = ms_string_span(&cl->roots);
   if (roots.len > 0) {
-    const struct curl_blob b = {(void *)(uintptr_t)roots.ptr, roots.len, CURL_BLOB_COPY};
+    const struct curl_blob b = {(void *)(uintptr_t)roots.ptr, roots.len, CURL_BLOB_NOCOPY};
     curl_easy_setopt(e, CURLOPT_CAINFO_BLOB, &b);
   }
 #ifdef _WIN32
@@ -547,8 +547,8 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   const MsSpan cert = ms_string_span(&cl->cert);
   if (cert.len > 0) {
     const MsSpan key = ms_string_span(&cl->key);
-    const struct curl_blob cb = {(void *)(uintptr_t)cert.ptr, cert.len, CURL_BLOB_COPY},
-                           kb = {(void *)(uintptr_t)key.ptr, key.len, CURL_BLOB_COPY};
+    const struct curl_blob cb = {(void *)(uintptr_t)cert.ptr, cert.len, CURL_BLOB_NOCOPY},
+                           kb = {(void *)(uintptr_t)key.ptr, key.len, CURL_BLOB_NOCOPY};
     curl_easy_setopt(e, CURLOPT_SSLCERT_BLOB, &cb);
     curl_easy_setopt(e, CURLOPT_SSLCERTTYPE, "PEM");
     curl_easy_setopt(e, CURLOPT_SSLKEY_BLOB, &kb);
@@ -635,16 +635,21 @@ uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBytes *out, MsErr *err) 
     }
     const size_t avail = t->staged.len - t->staged_pos;
     if (avail > 0) {
-      const size_t take = avail < limit ? avail : limit;
-      *out = ms_bytes_from_span(ms_span_of(t->staged.ptr + t->staged_pos, take));
-      t->staged_pos += take;
-      if (t->staged_pos == t->staged.len)
-        t->staged.len = t->staged_pos = 0;
-      else if (t->staged_pos >= 65536 && t->staged_pos * 2 >= t->staged.len) {
-        const size_t rem = t->staged.len - t->staged_pos;
-        __builtin_memmove(t->staged.ptr, t->staged.ptr + t->staged_pos, rem);
-        t->staged.len = rem;
-        t->staged_pos = 0;
+      if (t->staged_pos == 0 && avail <= limit) {
+        *out = t->staged;
+        t->staged = (MsBytes){0};
+      } else {
+        const size_t take = avail < limit ? avail : limit;
+        *out = ms_bytes_from_span(ms_span_of(t->staged.ptr + t->staged_pos, take));
+        t->staged_pos += take;
+        if (t->staged_pos == t->staged.len)
+          t->staged.len = t->staged_pos = 0;
+        else if (t->staged_pos >= 65536 && t->staged_pos * 2 >= t->staged.len) {
+          const size_t rem = t->staged.len - t->staged_pos;
+          __builtin_memmove(t->staged.ptr, t->staged.ptr + t->staged_pos, rem);
+          t->staged.len = rem;
+          t->staged_pos = 0;
+        }
       }
       const bool resume = t->paused && (t->staged.len - t->staged_pos) < STAGE_HIGH / 2;
       t->paused = t->paused && !resume;

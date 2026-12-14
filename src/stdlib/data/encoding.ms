@@ -390,7 +390,7 @@ export fn base64_decode(
 ) Bytes! {
 	raw := text.view_bytes()
 	layout := base64_layout(raw, padded, (max_bytes or NO_POS))?
-	if layout.decoded == 0 { return ok(Bytes([])) }
+	if layout.decoded == 0 { return ok(Bytes()) }
 
 	table List[Int] := if url_safe { BASE64_URL_VALUES } else { BASE64_VALUES }
 	var out = builder_with_capacity(layout.decoded)

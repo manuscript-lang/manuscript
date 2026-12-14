@@ -54,8 +54,11 @@ export fn bytes_to_text(raw &Bytes) String {
 fn ascii_only(raw &Bytes) String {
 	var out = BytesBuilder()
 	out.reserve(raw.length())
-	for b in raw.values() {
+
+	for i in 0..raw.length() {
+		b := raw[i]
 		out.append(if b < 128 { b } else { 63 })
 	}
+
 	return out.build().decode_utf8() or ""
 }

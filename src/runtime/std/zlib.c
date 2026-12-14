@@ -107,12 +107,12 @@ uint8_t ms_zlib_encode(void *h, const MsBytes *data, int64_t flush, int64_t max_
       deflate(&e->strm, last ? mode : Z_NO_FLUSH);
       out->len -= e->strm.avail_out;
       total += OUT_CHUNK - e->strm.avail_out;
+      if (max_bytes >= 0 && total > (uint64_t)max_bytes) {
+        ms_bytes_free(out);
+        *out = (MsBytes){0};
+        return ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
+      }
       if (e->strm.avail_out != 0) break;
-    }
-    if (max_bytes >= 0 && total > (uint64_t)max_bytes) {
-      ms_bytes_free(out);
-      *out = (MsBytes){0};
-      return ms_std_status(MS_STATUS_LIMIT_EXCEEDED, err);
     }
     off += take;
     if (last) break;

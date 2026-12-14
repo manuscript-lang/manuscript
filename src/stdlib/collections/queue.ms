@@ -42,6 +42,12 @@ fn Queue[T].length() UInt {
 	return self.items.length()
 }
 
+// Reports whether two queues hold equal values in the same order with the same
+// capacity.
+fn Queue[T Equal].equals(other &Queue[T]) Bool {
+	return self.capacity == other.capacity and self.items == other.items
+}
+
 // Returns the value `index` places after the oldest, or `null` when out of range.
 fn hold Queue[T].get(index UInt) &T? {
 	return self.items.get(index)

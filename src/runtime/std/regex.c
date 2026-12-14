@@ -35,6 +35,9 @@ typedef struct ReState {
   pcre2_code *code;
   pcre2_match_context *ctx;
   int64_t slots;
+  uint32_t name_count;
+  uint32_t name_entry_size;
+  const uint8_t *name_table;
   _Atomic uintptr_t cache;
   _Atomic uint32_t refs;
 } ReState;
@@ -103,8 +106,20 @@ void *ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure) {
   pcre2_set_match_limit(ctx, MATCH_LIMIT);
   pcre2_set_depth_limit(ctx, DEPTH_LIMIT);
   pcre2_set_heap_limit(ctx, HEAP_LIMIT);
+  uint32_t name_count = 0, name_entry_size = 0;
+  const uint8_t *name_table = NULL;
+  (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMECOUNT, &name_count);
+  (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size);
+  (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMETABLE, &name_table);
   ReState *state = ms_alloc(sizeof *state);
-  *state = (ReState){.gen = gen, .code = compiled, .ctx = ctx, .slots = (int64_t)captures + 1, .refs = 1};
+  *state = (ReState){.gen = gen,
+                     .code = compiled,
+                     .ctx = ctx,
+                     .slots = (int64_t)captures + 1,
+                     .name_count = name_count,
+                     .name_entry_size = name_entry_size,
+                     .name_table = name_table,
+                     .refs = 1};
   atomic_init(&state->cache, 0);
   return state;
 }
@@ -115,15 +130,10 @@ uint64_t ms_regex_slots(void *re) { return (uint64_t)((const ReState *)re)->slot
 /* The name of capture group `group`, "" when it has none. */
 void ms_regex_group_name(void *re, uint64_t group, MsString *out) {
   const ReState *s = (const ReState *)re;
-  uint32_t count = 0, size = 0;
-  const uint8_t *table = NULL;
-  (void)pcre2_pattern_info(s->code, PCRE2_INFO_NAMECOUNT, &count);
-  (void)pcre2_pattern_info(s->code, PCRE2_INFO_NAMEENTRYSIZE, &size);
-  (void)pcre2_pattern_info(s->code, PCRE2_INFO_NAMETABLE, &table);
   *out = ms_string_empty();
-  if (count == 0 || size <= 2 || table == NULL) return;
-  for (uint32_t i = 0; i < count; i++) {
-    const uint8_t *entry = table + (size_t)i * size;
+  if (s->name_count == 0 || s->name_entry_size <= 2 || s->name_table == NULL) return;
+  for (uint32_t i = 0; i < s->name_count; i++) {
+    const uint8_t *entry = s->name_table + (size_t)i * s->name_entry_size;
     if ((((uint64_t)entry[0] << 8) | entry[1]) != group) continue;
     const MsSpan name = ms_span_of_text((const char *)entry + 2);
     if (ms_utf8_is_valid(name.ptr, name.len)) *out = ms_string_from_span(name);
@@ -171,9 +181,9 @@ int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t sta
 
 /* Fills `out` (a list of UInt) with the offsets of the last match, two per group, as many as it has room for. */
 void ms_regex_copy_slots(void *data, MsList *out) {
+  _Static_assert(sizeof(PCRE2_SIZE) == sizeof(uint64_t) && PCRE2_UNSET == UINT64_MAX,
+                 "ms_regex_copy_slots assumes 64-bit PCRE2_SIZE");
+  if (out->len == 0) return;
   const PCRE2_SIZE *vector = pcre2_get_ovector_pointer((pcre2_match_data *)data);
-  for (size_t i = 0; i < out->len; i++) {
-    const uint64_t offset = vector[i] == PCRE2_UNSET ? UINT64_MAX : (uint64_t)vector[i];
-    memcpy(out->ptr + i * sizeof offset, &offset, sizeof offset);
-  }
+  memcpy(out->ptr, vector, out->len * sizeof(uint64_t));
 }

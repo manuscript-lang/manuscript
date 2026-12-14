@@ -1,15 +1,13 @@
 // ms: allow_effect ffi
 
 import (
-	BytesBuilder from "@std/bytes.ms",
-	CInt, bytes_ptr, c_memory from "@std/c.ms",
 	Decimal, RoundingMode from "@std/math/decimal.ms",
 	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
 
 	msstd_decimal_from_int, msstd_decimal_make, msstd_decimal_parse,
 	msstd_decimal_parts from "@std/internal/abi/crypto.ms",
-	BN_bn2lebinpad, BN_lebin2bn, BN_set_negative, msrt_post_fault, msstd_big_bn,
-	msstd_big_wrap, msstd_bn_must from "@std/internal/abi/runtime.ms",
+	msrt_post_fault, msstd_big_from_u128,
+	msstd_big_to_u128 from "@std/internal/abi/runtime.ms",
 	invalid_data, invalid_input, out_of_range,
 	signed from "@std/internal/runtime/errors.ms",
 )
@@ -50,37 +48,20 @@ fn decimal_split(value Decimal) Scaled {
 
 	neg := hi < 0
 	mag := if neg { neg128(lo, hi) } else { Pair128(lo, hi) }
-	var le = BytesBuilder()
-	le.append_uint64_le(mag.lo)
-	le.append_int64_le(mag.hi)
-
-	raw := le.build()
-	bn := BN_lebin2bn(bytes_ptr(raw), 16, null)
-	msstd_bn_must(if bn != null { 1 } else { 0 })
-	if neg and bn != null { BN_set_negative(bn, 1) }
-	return Scaled(coeff: msstd_big_wrap(bn), exp: e)
+	return Scaled(
+		coeff: msstd_big_from_u128(
+			mag.lo, mag.hi.to_uint64_wrapping(), if neg { 1 } else { 0 }
+		),
+		exp: e,
+	)
 }
 
 // Encodes the nonnegative `trimmed` coefficient, negated when `neg`, with exponent
-// `exp`, or null when memory for the conversion is unavailable.
+// `exp`.
 fn pack_coeff(hold trimmed &BigInt, neg Bool, exp Int) Decimal? {
-	p := msstd_big_bn(trimmed)
-	buf := c_memory[UInt8](16)
-
-	if buf.is_error() {
-		msstd_bn_must(0)
-		return null
-	}
-
-	mem := buf.get()
-	var ok_n CInt = 0
-	if p != null { ok_n = BN_bn2lebinpad(p, mem.pointer(), 16) }
-	msstd_bn_must(if ok_n >= 0 { 1 } else { 0 })
-
-	b := mem.to_bytes()
-	z64 UInt64 := 0
-	mlo := b.uint64_le(0).get_or(z64)
-	mhi := b.int64_le(8).get_or(0)
+	var mlo UInt64 = 0
+	var mhi = 0
+	msstd_big_to_u128(trimmed, mlo, mhi)
 
 	if neg {
 		n128 := neg128(mlo, mhi)

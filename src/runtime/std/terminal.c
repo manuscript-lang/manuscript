@@ -299,10 +299,12 @@ uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
   if (h == NULL) return MS_STATUS_CLOSED;
   MsTerminal *t = (MsTerminal *)h;
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
-  ReadWait *w = ms_alloc_zeroed(sizeof *w);
+  ReadWait *w = ms_alloc(sizeof *w);
   atomic_fetch_add(&t->refs, 1);
   w->term = t;
   w->quick = quick != 0;
+  w->ended = false;
+  w->len = 0;
   const MsPoolWait outcome = ms_pool_run(read_run, read_free, w, -1);
   if (outcome != MS_POOL_DONE) {
     atomic_store(&t->abandoned, true);
