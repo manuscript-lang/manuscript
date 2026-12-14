@@ -743,7 +743,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = mir_b_emit2(hl->b, MOP_Xor, v, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(mask), ty), mir_imm_none(), ty);
     }
     else if (hl_ty_is_float(ty)) out = mir_b_emit1(hl->b, MOP_FUn, v, mir_imm_kind(MFU_NEG), ty);
-    else out = mir_b_emit2(hl->b, MOP_ISubChk, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), ty), v, mir_imm_none(), ty);
+    else {
+      out = mir_b_emit2(hl->b, MOP_ISubChk, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), ty), v, mir_imm_none(), ty);
+      hl_emit_fault_site(hl, out);
+    }
     break;
   }
   case HRV_BINARY: {
@@ -818,7 +821,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         (void)mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_panic"), stys, 1, MIR_VOID, false,
                                                   MR_POSTS_FAULT),
                             &msg, 1);
-        lower_ret_undef(hl->b, false);
+        hl_emit_unwind_exit(hl);
         mir_b_switch_to(hl->b, ok_bb);
       }
       const MirValue past = r_uns ? mir_b_emit2(hl->b, MOP_ICmp, rhs,
@@ -882,6 +885,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     } else {
       const MirOp op = hl_ty_is_unsigned(hl->cx->module, lty) ? bo->uop : bo->sop;
       out = mir_b_emit2(hl->b, op, lhs, rhs, mir_imm_none(), lty);
+      if (op == MOP_IAddChk || op == MOP_ISubChk || op == MOP_IMulChk || op == MOP_SDivChk || op == MOP_SRemChk ||
+          op == MOP_UAddChk || op == MOP_USubChk || op == MOP_UMulChk || op == MOP_UDivChk || op == MOP_URemChk) {
+        hl_emit_fault_site(hl, out);
+      }
     }
     break;
   }

@@ -536,5 +536,29 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 15: Unwind-path resource closing on bounds fault and checked arithmetic fault sites. */
+  run_hir_lower_case(
+      "type Guard {\n"
+      "  id Int\n"
+      "}\n"
+      "fn move Guard.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "fn sum_checked(xs &List[Int], n Int) Int {\n"
+      "  g := Guard(1)\n"
+      "  var acc = 0\n"
+      "  var i = 0\n"
+      "  while i < n {\n"
+      "    acc += xs[i]\n"
+      "    i += 1\n"
+      "  }\n"
+      "  return acc + g.id\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  return sum_checked([1, 2, 3], 3)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
