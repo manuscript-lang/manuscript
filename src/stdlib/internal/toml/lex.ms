@@ -32,14 +32,7 @@ export RIGHT_BRACE := 125
 // derived from it only when an error is reported.
 export type Lexer {
 	data Bytes
-	pos UInt
-}
-
-// The byte at `pos` as an Int, or -1 past either end of the document.
-
-// The cursor as its own value, which stays valid while the lexer moves.
-export fn cursor(lex &Lexer) UInt {
-	return lex.pos
+	pos UInt = 0
 }
 
 // The byte at the cursor, or -1 at the end of the document.
@@ -82,7 +75,7 @@ export fn slice_text(lex &Lexer, start, end UInt) String {
 
 // Skips blanks, and in multiline mode also newlines and comments.
 export fn space(var lex &Lexer, multiline Bool) Void {
-	var pos = cursor(lex)
+	var pos = lex.pos
 
 	while true {
 		var b = byte_at(lex.data, pos)
@@ -105,11 +98,6 @@ export fn space(var lex &Lexer, multiline Bool) Void {
 // Whether a byte is a control character that a string may not contain unescaped.
 fn string_control(b Int, multiline Bool) Bool {
 	return (b < 32 and b != TAB and not (multiline and b == NEWLINE)) or b == 127
-}
-
-fn quote_char(quote Int) String {
-	if quote == DOUBLE_QUOTE { return "\"" }
-	return "'"
 }
 
 export fn bare_key_byte(b Int) Bool {
@@ -138,7 +126,7 @@ fn open_multiline(var lex &Lexer, quote Int, key Bool) Bool {
 // A single-line string without escapes is one slice of the document; null when the
 // string needs the general scanner.
 fn plain_string(var lex &Lexer, quote Int) String? {
-	var end = cursor(lex)
+	var end = lex.pos
 	var b = byte_at(lex.data, end)
 
 	while (
@@ -165,11 +153,12 @@ fn closing_quotes(var lex &Lexer, quote Int, multiline Bool) String? {
 	advance(lex)
 	advance(lex)
 
+	ch := if quote == DOUBLE_QUOTE { "\"" } else { "'" }
 	var extra = ""
 
 	while peek(lex) == quote and extra.length() < 2 {
 		advance(lex)
-		extra += quote_char(quote)
+		extra += ch
 	}
 
 	return extra
@@ -190,7 +179,7 @@ fn skip_line_continuation(var lex &Lexer) Void! {
 }
 
 fn unicode_escape(var lex &Lexer, count UInt) String! {
-	digits_start := cursor(lex)
+	digits_start := lex.pos
 	for ignored in 0..count {
 		if not ascii_hex(advance(lex)) {
 			return error(invalid(lex, "invalid Unicode escape"))
@@ -239,7 +228,7 @@ fn escape(var lex &Lexer, multiline Bool) String! {
 // quadratic on long strings.
 fn scan_string(var lex &Lexer, quote Int, multiline Bool) String! {
 	var result = ""
-	var run = cursor(lex)
+	var run = lex.pos
 
 	while true {
 		c := advance(lex)
@@ -285,7 +274,7 @@ export fn string_value(var lex &Lexer, key Bool) String! {
 
 // A bare key at the cursor.
 fn bare_key(var lex &Lexer) String! {
-	start := cursor(lex)
+	start := lex.pos
 	var end = start
 	while bare_key_byte(byte_at(lex.data, end)) { end += 1 }
 	if end == start { return error(invalid(lex, "expected key")) }
@@ -321,9 +310,7 @@ export fn digits(text, alphabet &String) Bool {
 	alpha := alphabet.view_bytes()
 	var previous = false
 
-	for i in 0..raw.length() {
-		b := raw[i]
-
+	for b in raw.values() {
 		if b == b'_' {
 			if not previous { return false }
 
@@ -443,11 +430,12 @@ fn radix_of(clean &String) Int {
 }
 
 fn alphabet_of(radix Int) String {
-	if radix == 16 { return "0123456789abcdefABCDEF" }
-	if radix == 8 { return "01234567" }
-	if radix == 2 { return "01" }
-
-	return "0123456789"
+	return match radix {
+		16 => "0123456789abcdefABCDEF"
+		8 => "01234567"
+		2 => "01"
+		_ => "0123456789"
+	}
 }
 
 // A prefixed integer such as `0xFF`; `clean` has no sign, which these may not carry.
@@ -465,11 +453,10 @@ fn prefixed_int(lex &Lexer, clean &String, signed Bool, at UInt) TomlValue! {
 }
 
 fn check_exponent(lex &Lexer, exponent &String, at UInt) Void! {
-	var digits_text = exponent.clone()
-	if digits_text.starts_with("+") or digits_text.starts_with("-") {
-		digits_text = digits_text.slice(1, digits_text.length())
-	}
-	if not decimal_digits(digits_text) {
+	start UInt := if exponent.starts_with(
+		"+"
+	) or exponent.starts_with("-") { 1 } else { 0 }
+	if not decimal_digits(exponent.view(start, exponent.length())) {
 		return error(invalid_at(lex, at, "invalid exponent"))
 	}
 }

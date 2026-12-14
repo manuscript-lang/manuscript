@@ -146,10 +146,10 @@ export extern type ServeConn
 export extern type ServeSlots
 
 type ServeSlotData {
-	out_buf, decoded, dcache_buf, leftover BytesBuilder
-	dec H1BodyDecoder
-	method, path, query String
-	req_hdrs, staged_hdrs HttpHeaders
+	out_buf, decoded, dcache_buf, leftover BytesBuilder = BytesBuilder()
+	dec H1BodyDecoder = h1_body_new(H1_BODY_NONE, 0)
+	method, path, query String = ""
+	req_hdrs, staged_hdrs HttpHeaders = headers()
 }
 
 fn slot_data_ptr(slots Ptr[ServeSlots]) Ptr[ServeSlotData]? {
@@ -367,13 +367,7 @@ export fn new_serve_ex(
 	ex_ptr Ptr[ServeEx] := raw
 	slots Ptr[ServeSlots] := slots_opt
 	buf_put_slot[ServeSlotData](
-		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0),
-		ServeSlotData(
-			out_buf: BytesBuilder(), decoded: BytesBuilder(),
-			dcache_buf: BytesBuilder(), leftover: BytesBuilder(),
-			dec: h1_body_new(H1_BODY_NONE, 0), method: "", path: "", query: "",
-			req_hdrs: headers(), staged_hdrs: headers()
-		),
+		buf_slot_at[ServeSlotData](slot_data_ptr(slots), 1, 0), ServeSlotData()
 	)
 
 	is_h2 := sp != null
@@ -412,25 +406,21 @@ export fn free_serve_ex(ex_ptr Ptr[ServeEx]) Void {
 type ErrorPlan {
 	status Int
 	reason String
-	force_close Bool
+	force_close Bool = false
 }
 
 export fn error_plan(box &ServeEx, timed Bool) ErrorPlan {
-	if timed {
-		return ErrorPlan(status: 504, reason: "request failed", force_close: false)
-	}
+	if timed { return ErrorPlan(status: 504, reason: "request failed") }
 	if box.body_bad != 0 {
 		return ErrorPlan(
 			status: 400, reason: "malformed request body", force_close: true
 		)
 	}
 	if box.body_oversized != 0 {
-		return ErrorPlan(
-			status: 413, reason: "invalid or oversized request body", force_close: false
-		)
+		return ErrorPlan(status: 413, reason: "invalid or oversized request body")
 	}
 
-	return ErrorPlan(status: 500, reason: "request failed", force_close: false)
+	return ErrorPlan(status: 500, reason: "request failed")
 }
 
 // Why the connection cannot take another request, or empty after admitting it.

@@ -15,7 +15,6 @@ import (
 )
 
 RE_PATTERN_MAX UInt := 1048576
-BUILD_BACKREFERENCE := -2
 
 fn data_error(why &String, col UInt) Error {
 	return Error(f"invalid data: {why} at column {col}", kind: "EBADMSG")
@@ -23,24 +22,17 @@ fn data_error(why &String, col UInt) Error {
 
 // Maps a compile failure to the dialect's error, with the column of the cause.
 fn compile_failure(pat &Bytes, built &MsRegexFailure) Error {
-	if built.code == BUILD_BACKREFERENCE {
-		return data_error("back-references and subroutine calls are not supported", 1)
-	}
-	if built.code == 114 {
-		return data_error("unclosed group", column_of(pat, unclosed_group(pat)))
-	}
-	if built.code == 143 {
-		return data_error(
+	return match built.code {
+		-2 => data_error("back-references and subroutine calls are not supported", 1)
+		114 => data_error("unclosed group", column_of(pat, unclosed_group(pat)))
+		143 => data_error(
 			"duplicate capture group name", column_of(pat, duplicate_name(pat))
 		)
-	}
-	if built.code == 106 {
-		return data_error(
+		106 => data_error(
 			"unclosed character class", column_of(pat, unclosed_class(pat))
 		)
+		_ => data_error(built.message, column_of(pat, built.offset.to_uint64() or 0))
 	}
-
-	return data_error(built.message, column_of(pat, built.offset.to_uint64() or 0))
 }
 
 export fn re_compile(pattern &String) Ptr[RegexOwner]?! {
@@ -83,10 +75,6 @@ fn ms_re_has_match(re Ptr[RegexOwner]?, raw &Bytes) Int {
 	return ms_regex_exec(re, scratch.data, raw, 0)
 }
 
-export fn new_scan() Scan {
-	return Scan(pos: 0, prev_end: NO_POS, s: 0, e: 0)
-}
-
 fn char_end(raw &Bytes, pos UInt) UInt {
 	len := raw.length()
 	var step UInt = 1
@@ -99,7 +87,9 @@ fn char_end(raw &Bytes, pos UInt) UInt {
 // The iteration state of one scan over a subject: where the next search starts, where
 // the previous match ended, and the span of the match `step` last returned.
 export type Scan {
-	pos, prev_end, s, e UInt
+	pos UInt = 0
+	prev_end UInt = NO_POS
+	s, e UInt = 0
 }
 
 // Advances to the next accepted match: 1 (span in `s`, `e`), 0 (none left), or a
@@ -140,13 +130,6 @@ fn engine_error[T](rc Int) T! {
 	return error(Error("regex match failed", kind: "EIO"))
 }
 
-export fn budget_of(max UInt?) UInt {
-	v := max
-	if v != null { return v }
-
-	return I64_MAX
-}
-
 // A zero budget accepts only a subject with no match at all.
 fn zero_budget(re Ptr[RegexOwner]?, raw &Bytes) Void! {
 	if ms_re_has_match(re, raw) != 0 { return error(limit_exceeded()) }
@@ -162,7 +145,7 @@ export fn re_matches(re Ptr[RegexOwner]?, text &String) Bool {
 export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
-	var sc = new_scan()
+	var sc = Scan()
 	if sc.advance(re, data, raw) == 1 { return RegexSpan(sc.s, sc.e) }
 
 	return null
@@ -171,7 +154,7 @@ export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 export fn re_find_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[String]! {
-	limit := budget_of(max_matches)
+	limit := max_matches or I64_MAX
 	raw := text.view_bytes()
 
 	if limit == 0 {
@@ -181,7 +164,7 @@ export fn re_find_all(
 
 	data := ms_regex_scratch(re)
 	var out List[String] = []
-	var sc = new_scan()
+	var sc = Scan()
 
 	while true {
 		if not sc.step(re, data, raw)? { break }
@@ -196,7 +179,7 @@ export fn re_find_all(
 export fn re_find_all_spans(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[RegexSpan]! {
-	limit := budget_of(max_matches)
+	limit := max_matches or I64_MAX
 	raw := text.view_bytes()
 
 	if limit == 0 {
@@ -206,7 +189,7 @@ export fn re_find_all_spans(
 
 	data := ms_regex_scratch(re)
 	var out List[RegexSpan] = []
-	var sc = new_scan()
+	var sc = Scan()
 
 	while true {
 		if not sc.step(re, data, raw)? { break }
@@ -220,14 +203,14 @@ export fn re_find_all_spans(
 
 export fn re_split(re Ptr[RegexOwner]?, text &String, max_pieces UInt?) List[String]! {
 	has_max := max_pieces != null
-	raw_limit := budget_of(max_pieces)
+	raw_limit := max_pieces or I64_MAX
 	if has_max and raw_limit == 0 { return error(limit_exceeded()) }
 
 	match_limit := if has_max { raw_limit - 1 } else { I64_MAX }
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
 	var out List[String] = []
-	var sc = new_scan()
+	var sc = Scan()
 	var piece_start UInt = 0
 
 	while true {
@@ -265,7 +248,7 @@ fn group_texts(text &String, slots &List[UInt], first, pair_count UInt) List[Str
 export fn re_captures(re Ptr[RegexOwner]?, text &String) List[String] {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
-	var sc = new_scan()
+	var sc = Scan()
 	if sc.advance(re, data, raw) != 1 { return [] }
 
 	pair_count := ms_regex_slots(re)
@@ -277,7 +260,7 @@ export fn re_captures(re Ptr[RegexOwner]?, text &String) List[String] {
 export fn re_captures_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[List[String]]! {
-	limit := budget_of(max_matches)
+	limit := max_matches or I64_MAX
 	raw := text.view_bytes()
 
 	if limit == 0 {
@@ -289,7 +272,7 @@ export fn re_captures_all(
 	pair_count := ms_regex_slots(re)
 	var slots = zeros(pair_count * 2)
 	var out List[List[String]] = []
-	var sc = new_scan()
+	var sc = Scan()
 
 	while true {
 		if not sc.step(re, data, raw)? { break }
@@ -305,7 +288,7 @@ export fn re_captures_all(
 export fn re_named_captures(re Ptr[RegexOwner]?, text &String) Map[String, String] {
 	raw := text.view_bytes()
 	data := ms_regex_scratch(re)
-	var sc = new_scan()
+	var sc = Scan()
 	if sc.advance(re, data, raw) != 1 { return Map[String, String]() }
 
 	pair_count := ms_regex_slots(re)
@@ -346,7 +329,7 @@ fn span_slots(slots &List[UInt], pair_count UInt) List[RegexSpan?] {
 export fn re_capture_spans(
 	re Ptr[RegexOwner]?, text &String, max_captures UInt?
 ) List[RegexSpan?]?! {
-	limit := budget_of(max_captures)
+	limit := max_captures or I64_MAX
 	pair_count := ms_regex_slots(re)
 	raw := text.view_bytes()
 
@@ -356,7 +339,7 @@ export fn re_capture_spans(
 	}
 
 	data := ms_regex_scratch(re)
-	var sc = new_scan()
+	var sc = Scan()
 	if not sc.step(re, data, raw)? { return ok(null) }
 
 	var slots = zeros(pair_count * 2)
@@ -366,7 +349,8 @@ export fn re_capture_spans(
 
 // The match and capture budgets of `re_capture_all_spans` and what they have used.
 type SpanBudget {
-	max_matches, max_captures, matches, used UInt
+	max_matches, max_captures UInt
+	matches, used UInt = 0
 }
 
 // Charges one match of `pair_count` slots; false when either budget would be exceeded.
@@ -385,8 +369,7 @@ export fn re_capture_all_spans(
 	pair_count := ms_regex_slots(re)
 	raw := text.view_bytes()
 	var budget = SpanBudget(
-		max_matches: budget_of(max_matches), max_captures: budget_of(max_captures),
-		matches: 0, used: 0
+		max_matches: max_matches or I64_MAX, max_captures: max_captures or I64_MAX
 	)
 
 	if budget.max_matches == 0 or pair_count > budget.max_captures {
@@ -405,7 +388,7 @@ fn collect_spans(
 ) List[List[RegexSpan?]]! {
 	var slots = zeros(pair_count * 2)
 	var out List[List[RegexSpan?]] = []
-	var sc = new_scan()
+	var sc = Scan()
 
 	while true {
 		if not sc.step(re, data, raw)? { break }
