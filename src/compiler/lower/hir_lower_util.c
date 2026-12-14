@@ -441,6 +441,22 @@ static uint32_t hl_map_entry_ptr_fn(Lower *cx, MirTy map_ty) {
   return MIR_NONE;
 }
 
+static void hl_panic_with_repr(HirLowerCtx *hl, const char *prefix, MirValue val, MirTy ty) {
+  const MirValue shape = lower_shape(hl->cx, hl->b, ty);
+  const MirValue vslot = mir_b_slot_with(hl->b, ty, val, false);
+  static const MirParam rp[2] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+  const MirValue ra[2] = {shape, vslot};
+  const MirValue vtxt = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_test_repr", rp, 2, MIR_STR, true), ra, 2);
+  static const MirParam cp[2] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
+  const MirValue ca[2] = {mir_b_str_cstr(hl->b, prefix), vtxt};
+  const MirValue msg = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_concat", cp, 2, MIR_STR, true), ca, 2);
+  mir_b_drop(hl->b, vtxt);
+  static const MirParam pp[1] = {{MIR_STR, (uint8_t)MM_BORROW}};
+  (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_panic", pp, 1, MIR_VOID, false), &msg, 1);
+  mir_b_drop(hl->b, msg);
+  hl_emit_unwind_exit(hl);
+}
+
 MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_loc, MirTy *val_out) {
   MirTy kty = MIR_NONE, vty = MIR_NONE;
   (void)mir_ty_is_map(hl->cx->module, map_ty, &kty, &vty);
@@ -457,19 +473,7 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   mir_b_seal_block(hl->b, found);
   mir_b_seal_block(hl->b, missing);
   mir_b_switch_to(hl->b, missing);
-  const MirValue shape = lower_shape(hl->cx, hl->b, kty);
-  const MirValue kslot = mir_b_slot_with(hl->b, kty, key, false);
-  static const MirParam rp[2] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
-  const MirValue ra[2] = {shape, kslot};
-  const MirValue ktxt = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_test_repr", rp, 2, MIR_STR, true), ra, 2);
-  static const MirParam cp[2] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
-  const MirValue ca[2] = {mir_b_str_cstr(hl->b, "map key not found: "), ktxt};
-  const MirValue msg = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_concat", cp, 2, MIR_STR, true), ca, 2);
-  mir_b_drop(hl->b, ktxt);
-  static const MirParam pp[1] = {{MIR_STR, (uint8_t)MM_BORROW}};
-  (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_panic", pp, 1, MIR_VOID, false), &msg, 1);
-  mir_b_drop(hl->b, msg);
-  hl_emit_unwind_exit(hl);
+  hl_panic_with_repr(hl, "map key not found: ", key, kty);
   mir_b_switch_to(hl->b, found);
   const MirTypeDef *mdef = &hl->cx->module->type_defs.ptr[mir_ty_data(hl->cx->module, map_ty)->id];
   const uint32_t slot_id = mir_ty_data(hl->cx->module, mdef->map_slot1 - 1)->id;
@@ -622,7 +626,8 @@ bool hl_simd_method_supported(MsSpan op, uint32_t argc) {
   static const char *const BIN[] = {"add", "subtract", "multiply", "divide", "bit_and", "bit_or", "bit_xor",
                                     "equal_lanes", "not_equal_lanes", "less_lanes", "less_equal_lanes",
                                     "greater_lanes", "greater_equal_lanes", "min", "max", "lane", "rotate_lanes",
-                                    "interleave_low", "interleave_high", "even_lanes", "odd_lanes"};
+                                    "shift_left", "shift_right", "interleave_low", "interleave_high", "even_lanes",
+                                    "odd_lanes"};
   static const char *const UN[] = {"bit_not", "negate", "reverse_lanes", "bitmask", "any", "all"};
   if (argc == 2) {
     for (size_t i = 0; i < MS_COUNT_OF(BIN); i++) {
@@ -683,6 +688,22 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     const MirValue at = mir_b_emit2(hl->b, MOP_BoundsChk, args[1], mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id), mir_imm_none(), MIR_INT);
     hl_emit_fault_site(hl, at);
     return *out = mir_b_emit2(hl->b, MOP_VecLane, args[0], at, mir_imm_none(), mir_ty_data(hl->cx->module, vec)->elem), true;
+  }
+  if (argc == 2 && (ms_span_is_text(op, "shift_left") || ms_span_is_text(op, "shift_right"))) {
+    const bool left = ms_span_is_text(op, "shift_left");
+    const MirTy elem = mir_ty_data(hl->cx->module, vec)->elem;
+    const int64_t last = (lane == MK_INT8 || lane == MK_UINT8 ? 8 : lane == MK_INT16 || lane == MK_UINT16 ? 16 : lane == MK_INT32 || lane == MK_UINT32 ? 32 : 64) - 1;
+    const MirBlock ok = lower_branch_fail(hl->b, mir_b_icmp(hl->b, MCC_LT, args[1], mir_b_iconst(hl->b, 0)), true, true);
+    hl_panic_with_repr(hl, "shift count must not be negative, found ", args[1], MIR_INT);
+    mir_b_switch_to(hl->b, ok);
+    const MirValue past = mir_b_icmp(hl->b, MCC_GT, args[1], mir_b_iconst(hl->b, last));
+    MirValue amt = mir_b_select(hl->b, past, mir_b_iconst(hl->b, last), args[1]);
+    if (elem != MIR_INT) amt = mir_b_emit1(hl->b, MOP_Conv, amt, mir_imm_none(), elem);
+    const MirVBin vop = left ? MVB_SHL : hl_lane_is_unsigned(lane) ? MVB_LSHR : MVB_ASHR;
+    const MirValue shifted = hl_vec_bin(hl, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
+    if (vop == MVB_ASHR) return *out = shifted, true;
+    const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), mir_ty_vec(hl->cx->module, MIR_BOOL, mir_ty_data(hl->cx->module, vec)->id));
+    return *out = mir_b_emit3(hl->b, MOP_VecSelect, mask, hl_splat_const(hl, vec, 0), shifted, mir_imm_none(), vec), true;
   }
   if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {
     const int64_t lanes = (int64_t)mir_ty_data(hl->cx->module, vec)->id;

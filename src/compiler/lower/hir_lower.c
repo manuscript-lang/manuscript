@@ -74,8 +74,9 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
         uint32_t alen = 0;
         const bool is_bytes = d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].bytes;
         const bool is_array = hl_array_info(cx, cur, &alen, &vty);
-        const bool is_map = !is_array && mir_ty_is_map(cx->module, cur, &kty, &vty);
-        if (!is_bytes && !is_array && !is_map && !mir_ty_is_list(cx->module, cur, &vty)) return "proj_idx_non_seq";
+        const bool is_cmem = !is_array && hl_c_memory_elem(cx, cur, &vty);
+        const bool is_map = !is_array && !is_cmem && mir_ty_is_map(cx->module, cur, &kty, &vty);
+        if (!is_bytes && !is_array && !is_cmem && !is_map && !mir_ty_is_list(cx->module, cur, &vty)) return "proj_idx_non_seq";
         const MirTy ity = hl_local_mty(cx, subst, &hfn->locals.ptr[pr.idx], recv_mty);
         if (is_map) {
           const MirTyData *id = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
@@ -241,6 +242,10 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         mir_layouts_free(&l);
         addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
         cur = aelem;
+      } else if (hl_c_memory_elem(hl->cx, cur, &aelem)) {
+        const MirValue cont = mir_b_load(hl->b, addr, cur);
+        addr = hl_c_memory_at(hl, cont, hl_load_index(hl, pr.idx), aelem);
+        cur = aelem;
       } else {
         const MirValue cont = mir_b_load(hl->b, addr, cur);
         addr = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
@@ -325,6 +330,10 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
             cur = aelem;
             val = mir_b_load(hl->b, ep, cur);
           }
+        } else if (hl_c_memory_elem(hl->cx, cur, &aelem)) {
+          const MirValue slot = hl_c_memory_at(hl, val, hl_load_index(hl, pr.idx), aelem);
+          cur = aelem;
+          val = hl_c_load_val(hl, slot, cur);
         } else {
           const MirValue slot = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
                                     ? hl_map_slot(hl, val, cur, pr.idx, &cur)

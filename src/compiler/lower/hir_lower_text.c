@@ -330,7 +330,8 @@ MirValue hl_call_join(HirLowerCtx *hl, const char *name_text, const MirTy *param
   return mir_b_call_rt(hl->b, mir_extern_intern(hl->cx->module, &def), args, nparams);
 }
 
-static MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast) {
+MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast) {
+  if (ty == MIR_STR) return mir_b_clone(hl->b, val, MIR_STR);
   const MsTy raw = ast != 0 ? ms_facts_type(hl->facts, ast) : MS_TY_NONE;
   const MsTy checked = raw != MS_TY_NONE
                            ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
@@ -349,11 +350,12 @@ static MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNo
     return res;
   }
   static const char *const SCALAR_TEXT[MIR_BUILTIN_TYPES] = {
-      [MIR_FLOAT] = "msrt_float_to_string",   [MIR_FLOAT32] = "msrt_float32_to_string",
-      [MIR_BOOL] = "msrt_bool_to_string",     [MIR_UINT64] = "msrt_uint_to_string",
-      [MIR_INT8] = "msrt_int_to_string",      [MIR_INT16] = "msrt_int_to_string",
-      [MIR_INT32] = "msrt_int_to_string",     [MIR_UINT8] = "msrt_int_to_string",
-      [MIR_UINT16] = "msrt_int_to_string",    [MIR_UINT32] = "msrt_int_to_string",
+      [MIR_INT] = "msrt_int_to_string",       [MIR_FLOAT] = "msrt_float_to_string",
+      [MIR_FLOAT32] = "msrt_float32_to_string", [MIR_BOOL] = "msrt_bool_to_string",
+      [MIR_UINT64] = "msrt_uint_to_string",   [MIR_INT8] = "msrt_int_to_string",
+      [MIR_INT16] = "msrt_int_to_string",     [MIR_INT32] = "msrt_int_to_string",
+      [MIR_UINT8] = "msrt_int_to_string",     [MIR_UINT16] = "msrt_int_to_string",
+      [MIR_UINT32] = "msrt_int_to_string",
   };
   const char *scalar = ty < MIR_BUILTIN_TYPES ? SCALAR_TEXT[ty] : NULL;
   if (scalar != NULL) {

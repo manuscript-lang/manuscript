@@ -158,3 +158,100 @@ uint32_t hl_c_field_offset(const MirModule *m, MirTy ty, uint32_t field_idx) {
   mir_layouts_free(&l);
   return off;
 }
+
+static bool hl_c_module_type_name(Lower *cx, MirTy ty, MsSpan *name_out) {
+  const MsTy src = lower_source_type(cx, ty);
+  if (src == MS_TY_NONE) return false;
+  const MsTyRow *row = ms_ty_row(&cx->program->types, src);
+  if (row->def == 0) return false;
+  const MsDef *def = ms_defs_get(&cx->program->defs, row->def);
+  if (def->symbol == 0 || def->symbol >= cx->program->symbols.len) return false;
+  const MsSymbol *sym = &cx->program->symbols.ptr[def->symbol];
+  if (!lower_name_is(cx, cx->program->modules.ptr[sym->module].id, "@std/c.ms")) return false;
+  *name_out = ms_names_span(cx->program->names, sym->name);
+  return true;
+}
+
+bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out) {
+  MsSpan tname;
+  if (!hl_c_module_type_name(cx, ty, &tname) || !ms_span_is_text(tname, "CMemory")) return false;
+  const MsTy src = lower_source_type(cx, ty);
+  if (ms_ty_arg_count(&cx->program->types, src) != 1) return false;
+  const LowerSubst empty = {0};
+  const MirTy elem = lower_type(cx, &empty, ms_ty_args(&cx->program->types, src)[0]);
+  if (elem == MIR_NONE) return false;
+  if (elem_out != NULL) *elem_out = elem;
+  return true;
+}
+
+MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_ty) {
+  const MirTy mty = mir_b_ty(hl->b, mem);
+  const MirTyData *d = mir_ty_data(hl->cx->module, mty);
+  const MirTypeDef *def = &hl->cx->module->type_defs.ptr[d->id];
+  MirValue len = mir_b_type_get(hl->b, mem, d->id, 0, def->fields[0].ty);
+  if (mir_b_ty(hl->b, len) != MIR_INT) len = mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), MIR_INT);
+  const MirValue raw = mir_b_type_get(hl->b, mem, d->id, 1, def->fields[1].ty);
+  MirValue iv = idx;
+  if (mir_b_ty(hl->b, iv) != MIR_INT) iv = mir_b_emit1(hl->b, MOP_Conv, iv, mir_imm_none(), MIR_INT);
+  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, iv, len, mir_imm_none(), MIR_INT);
+  hl_emit_fault_site(hl, checked);
+  MirLayouts l;
+  mir_layouts_init(&l, hl->cx->module);
+  const uint32_t stride = mir_c_layout(&l, elem_ty, NULL).size;
+  mir_layouts_free(&l);
+  const MirValue base = mir_b_opt_get(hl->b, raw, MIR_PTR);
+  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, (int64_t)stride)),
+                     mir_imm_none(), MIR_PTR);
+}
+
+bool hl_c_mem_native_supported(Lower *cx, MirTy rty, MsSpan op, uint32_t argc) {
+  MsSpan tname;
+  if (!hl_c_module_type_name(cx, rty, &tname)) return false;
+  if (ms_span_is_text(tname, "CMemory")) {
+    return (ms_span_is_text(op, "get") && argc == 2) ||
+           ((ms_span_is_text(op, "set") || ms_span_is_text(op, MS_INDEX_SET)) && argc == 3) ||
+           (ms_span_is_text(op, "pointer") && argc == 1);
+  }
+  return (ms_span_is_text(tname, "CStr") || ms_span_is_text(tname, "CWStr")) && ms_span_is_text(op, "pointer") && argc == 1;
+}
+
+MirValue hl_c_emit_mem_native(HirLowerCtx *hl, MirValue recv, MirTy rty, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret) {
+  MsSpan tname;
+  (void)hl_c_module_type_name(hl->cx, rty, &tname);
+  if (ms_span_is_text(tname, "CMemory")) {
+    if (ms_span_is_text(op, "get") && argc == 2) {
+      const MirValue addr = hl_c_memory_at(hl, recv, args[1], ret);
+      return hl_c_load_val(hl, addr, ret);
+    }
+    if ((ms_span_is_text(op, "set") || ms_span_is_text(op, MS_INDEX_SET)) && argc == 3) {
+      const MirTy ety = mir_b_ty(hl->b, args[2]);
+      const MirValue addr = hl_c_memory_at(hl, recv, args[1], ety);
+      hl_c_store_val(hl, addr, args[2], ety);
+      return mir_b_unit(hl->b);
+    }
+  }
+  const bool is_cmem = ms_span_is_text(tname, "CMemory");
+  const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
+  const MirTypeDef *def = &hl->cx->module->type_defs.ptr[sd->id];
+  const uint32_t fidx = is_cmem ? 1u : 0u;
+  const MirValue field = mir_b_type_get(hl->b, recv, sd->id, fidx, def->fields[fidx].ty);
+  if (!is_cmem) {
+    const MirTy fty = mir_b_ty(hl->b, field);
+    const MirTyData *fd = mir_ty_data(hl->cx->module, fty);
+    const MirValue buf = mir_b_type_get(hl->b, field, fd->id, 0, hl->cx->module->type_defs.ptr[fd->id].fields[0].ty);
+    const MirTyData *bd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, buf));
+    return mir_b_type_get(hl->b, buf, bd->id, 0, MIR_PTR);
+  }
+  const MirBlock ok_bb = mir_b_new_block(hl->b);
+  const MirBlock fail_bb = mir_b_new_block(hl->b);
+  mir_b_cond(hl->b, mir_b_opt_is_some(hl->b, field), ok_bb, fail_bb);
+  mir_b_seal_block(hl->b, fail_bb);
+  mir_b_switch_to(hl->b, fail_bb);
+  const MirParam pp = {MIR_STR, (uint8_t)MM_BORROW};
+  const MirValue msg = mir_b_str_lit(hl->b, ms_span_of_text("CMemory has already been freed"));
+  (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_panic", &pp, 1, MIR_VOID, false), &msg, 1);
+  mir_b_unreachable(hl->b);
+  mir_b_seal_block(hl->b, ok_bb);
+  mir_b_switch_to(hl->b, ok_bb);
+  return mir_b_opt_get(hl->b, field, MIR_PTR);
+}
