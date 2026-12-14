@@ -55,25 +55,15 @@ export fn uuid_v7() String! {
 	moment := now()
 	millis := moment.seconds * 1000 + moment.nanos / 1000000
 	noise := random_bytes(10)?
-	stamp := msstd_random_v7_next(
-		millis, noise.get(0).to_int() * 256 + noise.get(1).to_int()
-	)
+	stamp := msstd_random_v7_next(millis, noise.uint16_be(0).get_or(0).to_int())
 	time := stamp >>> 12
 	sequence := stamp & 4095
 	var raw = BytesBuilder()
 	for place in 0..6 {
 		raw.append(((time >>> (8 * (5 - place))) & 255).to_uint8_wrapping())
 	}
-	raw.append((sequence >>> 8).to_uint8_wrapping())
-	raw.append(sequence.to_uint8_wrapping())
-
-	var place UInt = 2
-
-	while place < 10 {
-		raw.append(noise.get(place))
-		place += 1
-	}
-
+	raw.append_uint16_be(sequence.to_uint16_wrapping())
+	raw.append_bytes(noise.view(2, 10))
 	return ok(format_uuid(raw.build(), 7))
 }
 
@@ -97,15 +87,7 @@ fn uuid_to_bytes(text &String) Bytes! {
 	if text.length() != 36 {
 		return error(uuid_invalid())
 	}
-
-	groups := text.split("-")
-	if groups.length() != 5 {
-		return error(uuid_invalid())
-	}
-	if groups[0].length() != 8 or groups[1].length() != 4 or groups[2].length() != 4 {
-		return error(uuid_invalid())
-	}
-	if groups[3].length() != 4 or groups[4].length() != 12 {
+	if text.split("-").map(g => g.length()) != [8, 4, 4, 4, 12] {
 		return error(uuid_invalid())
 	}
 

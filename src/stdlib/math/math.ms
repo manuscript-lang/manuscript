@@ -139,11 +139,7 @@ export fn frexp(value Float) BinaryFloatParts {
 // Multiplies `fraction` by 2^exponent with normal IEEE rounding, overflow and subnormal
 // underflow. Accepts every Int exponent and preserves signed zero, infinity and NaN.
 export fn ldexp(fraction Float, exponent Int) Float {
-	var clamped = exponent
-
-	if clamped > 4096 { clamped = 4096 } else if clamped < -4096 { clamped = -4096 }
-
-	return libm.ldexp(fraction, clamped.to_int32_wrapping())
+	return libm.ldexp(fraction, exponent.clamp(-4096, 4096).to_int32_wrapping())
 }
 
 // Splits `value` into an integer truncated toward zero and its fractional remainder,
@@ -340,8 +336,7 @@ export fn isqrt(value Int) Int? {
 	if value < 2 { return value }
 
 	var low = 1
-	var high = value / 2 + 1
-	if high > 3037000499 { high = 3037000499 }
+	var high = (value / 2 + 1).min(3037000499)
 
 	while low < high {
 		mid := low + (high - low + 1) / 2
@@ -441,8 +436,8 @@ export fn is_integer(value Float) Bool {
 // Float represents integers exactly.
 export fn is_safe_integer(value Float) Bool {
 	return (
-		is_integer(value) and value >= -9007199254740991.0
-		and value <= 9007199254740991.0
+		is_integer(value) and value >= min_safe_integer.to_float()
+		and value <= max_safe_integer.to_float()
 	)
 }
 
@@ -802,7 +797,7 @@ export fn parse_big_int(text &String, radix Int = 10, max_digits UInt?) BigInt! 
 // grow quickly with n.
 export fn factorial(n Int) BigInt! {
 	if n < 0 { return error(invalid_input()) }
-	if n < 2 { return ok(bigint_rt.msstd_bigint_from_int(1)) }
+	if n < 2 { return ok(big_int_of_int(1)) }
 
 	return ok(range_product(2, n))
 }
@@ -811,9 +806,9 @@ export fn factorial(n Int) BigInt! {
 // pairs similar sizes.
 fn range_product(low, high Int) BigInt {
 	if high - low < 16 {
-		var product = bigint_rt.msstd_bigint_from_int(low)
+		var product = big_int_of_int(low)
 		for factor in low + 1..high + 1 {
-			product *= bigint_rt.msstd_bigint_from_int(factor)
+			product *= big_int_of_int(factor)
 		}
 		return product
 	}
@@ -828,15 +823,12 @@ export fn binomial(n, k Int) BigInt! {
 	if n < 0 or k < 0 {
 		return error(invalid_input())
 	}
-	if k > n { return ok(bigint_rt.msstd_bigint_from_int(0)) }
+	if k > n { return ok(big_int_of_int(0)) }
 
-	choose := if n - k < k { n - k } else { k }
-	var result = bigint_rt.msstd_bigint_from_int(1)
+	choose := k.min(n - k)
+	var result = big_int_of_int(1)
 	for step in 0..choose {
-		result = (
-			result * bigint_rt.msstd_bigint_from_int(n - step)
-			/ bigint_rt.msstd_bigint_from_int(step + 1)
-		)
+		result = result * big_int_of_int(n - step) / big_int_of_int(step + 1)
 	}
 	return ok(result)
 }

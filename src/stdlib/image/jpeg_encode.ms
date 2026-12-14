@@ -2,6 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	byte, byte_up, too_big from "@std/image/codec.ms",
 	jpeg_dct_matrix, jpeg_zigzag from "@std/image/jpeg_tables.ms",
+	leading_zeros from "@std/math/bits.ms",
 )
 
 // ---- JPEG encoder ----
@@ -19,12 +20,9 @@ jpeg_base_luma List[UInt] := [
 	55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92,
 	101, 103, 99
 ]
-jpeg_base_chroma List[UInt] := [
-	17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99, 99, 99,
-	99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-	99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-	99
-]
+jpeg_base_chroma List[UInt] := [17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66].concat(
+	[99].repeated(50)
+)
 jpeg_dc_luma_counts List[UInt] := [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
 jpeg_dc_chroma_counts List[UInt] := [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
 jpeg_dc_values List[UInt] := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
@@ -111,15 +109,7 @@ fn var JpegWriter.align() Void {
 }
 
 fn bit_length(value Int) UInt {
-	var v = if value < 0 { 0 - value } else { value }
-	var n UInt = 0
-
-	while v > 0 {
-		n += 1
-		v /= 2
-	}
-
-	return n
+	return (64 - leading_zeros(value.abs())).to_uint64() or 0
 }
 
 // The horizontal DCT of the 8 rows of the block at (x0, y0), row by row into `tmp`.
@@ -408,14 +398,13 @@ fn jpeg_scan_marker(var out &BytesBuilder, color Bool) Void {
 
 // Everything before the entropy-coded data: signature, tables, frame and scan headers.
 fn jpeg_headers(
-	var out &BytesBuilder, planes &JpegPlanes, settings &JpegSettings
+	var out &BytesBuilder, planes &JpegPlanes, settings &JpegSettings, q_luma,
+	q_chroma &List[UInt]
 ) Void {
 	out.extend([255, 216])
 	jpeg_marker(out, 224, Bytes([74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
-	jpeg_table_marker(out, 0, jpeg_scaled(jpeg_base_luma, settings.quality))
-	if planes.color {
-		jpeg_table_marker(out, 1, jpeg_scaled(jpeg_base_chroma, settings.quality))
-	}
+	jpeg_table_marker(out, 0, q_luma)
+	if planes.color { jpeg_table_marker(out, 1, q_chroma) }
 	jpeg_frame_marker(out, planes)
 	jpeg_dht(out, 0, jpeg_dc_luma_counts, jpeg_dc_values)
 	jpeg_dht(out, 16, jpeg_ac_luma_counts, jpeg_ac_luma_values)
@@ -480,12 +469,10 @@ fn var JpegScan.mcu(planes &JpegPlanes, mx, my UInt) Void {
 	self.p_cr = self.emit_chroma(planes.cr, planes.cw, mx, my, self.p_cr)
 }
 
-fn jpeg_scan(out BytesBuilder, quality UInt) JpegScan {
+fn jpeg_scan(out BytesBuilder, q_luma, q_chroma List[UInt]) JpegScan {
 	return JpegScan(
-		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0,
-		q_luma: jpeg_scaled(jpeg_base_luma, quality),
-		q_chroma: jpeg_scaled(jpeg_base_chroma, quality),
-		dc_luma: jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values),
+		w: JpegWriter(out, 0, 0), p_y: 0, p_cb: 0, p_cr: 0, q_luma: q_luma,
+		q_chroma: q_chroma, dc_luma: jpeg_codes(jpeg_dc_luma_counts, jpeg_dc_values),
 		ac_luma: jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
 		dc_chroma: jpeg_codes(jpeg_dc_chroma_counts, jpeg_dc_values),
 		ac_chroma: jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
@@ -503,10 +490,12 @@ export fn jpeg_encode(
 	jpeg_check(width, height, channels, settings)?
 
 	planes := jpeg_planes(width, height, channels, pixels, settings.quarter)
+	q_luma := jpeg_scaled(jpeg_base_luma, settings.quality)
+	q_chroma := jpeg_scaled(jpeg_base_chroma, settings.quality)
 	var out = BytesBuilder()
-	jpeg_headers(out, planes, settings)
+	jpeg_headers(out, planes, settings, q_luma, q_chroma)
 
-	var scan = jpeg_scan(out, settings.quality)
+	var scan = jpeg_scan(out, q_luma, q_chroma)
 	var mcu UInt = 0
 
 	for my in 0..planes.mcus_y {
@@ -521,7 +510,6 @@ export fn jpeg_encode(
 	}
 
 	scan.w.align()
-	scan.w.out.append(byte(255))
-	scan.w.out.append(byte(217))
+	scan.w.out.extend([255, 217])
 	return ok(scan.w.out.build())
 }

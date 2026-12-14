@@ -172,9 +172,8 @@ fn ints_draw(s Source, low, high Int) Drawn[Int] {
 		return Drawn(value, drawn4.source)
 	}
 
-	drawn5 := draw(drawn3.source, 0 - low)
-	value := drawn5.value
-	return Drawn(0 - value, drawn5.source)
+	drawn5 := draw(drawn3.source, -low)
+	return Drawn(-drawn5.value, drawn5.source)
 }
 
 // Generates `true` and `false`, shrinking toward `false`.
@@ -325,9 +324,7 @@ fn list_draw[T](gen &Gen[T], min_length, max_length UInt, s Source) Drawn[List[T
 export fn strings(
 	alphabet &String = "abcdefghijklmnopqrstuvwxyz0123456789 ", max_length UInt = 20
 ) Gen[String] {
-	var letters = List[String]()
-	letters.extend(alphabet.chars())
-	return lists(element_of(letters), 0, max_length).map(cs => cs.join(""))
+	return lists(element_of(alphabet.chars()), 0, max_length).map(cs => cs.join(""))
 }
 
 // Generates a 2-element `Pair`.

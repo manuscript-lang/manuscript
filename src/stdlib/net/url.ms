@@ -3,7 +3,7 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 
-	hex_upper_char, hex_value from "@std/internal/text/ascii.ms",
+	hex_upper_char from "@std/internal/text/ascii.ms",
 	EscapeMode, empty, escape, unescape from "@std/internal/url/escape.ms",
 	read_url from "@std/internal/url/read.ms",
 	name_byte, resolve_url, write_url from "@std/internal/url/write.ms",
@@ -115,7 +115,7 @@ fn text_of(data &Bytes) String! {
 
 // One `key=value` part of a query as a decoded entry, or null when it is malformed.
 fn query_entry(data &Bytes, start, stop UInt) QueryEntry? {
-	found UInt := data.index_of_byte(61, start) or stop
+	found UInt := data.index_of_byte(b'=', start) or stop
 	split := if found < stop { found } else { stop }
 	key := unescape(data.view(start, split), EscapeMode.Query)
 	if key == null { return null }
@@ -138,30 +138,10 @@ fn query_entry(data &Bytes, start, stop UInt) QueryEntry? {
 export fn decode_component(text &String) String! {
 	if not text.contains("%") { return ok(text.clone()) }
 
-	data := text.view_bytes()
-	var out = BytesBuilder()
-	var i UInt = 0
+	decoded := unescape(text.view_bytes(), EscapeMode.Path)
+	if decoded == null { return invalid_data() }
 
-	while i < data.length() {
-		byte := data.get(i)
-
-		if byte != b'%' {
-			out.append(byte)
-			i += 1
-			continue
-		}
-
-		if i + 2 >= data.length() { return invalid_data() }
-
-		high := hex_value(data.get(i + 1).to_int())
-		low := hex_value(data.get(i + 2).to_int())
-		if high < 0 or low < 0 { return invalid_data() }
-
-		out.append((high * 16 + low).to_uint8_wrapping())
-		i += 3
-	}
-
-	return text_of(out.build())
+	return text_of(decoded)
 }
 
 // Percent-encodes one URL component using UTF-8 bytes.
@@ -242,7 +222,7 @@ export fn parse_query(text &String, max_entries UInt?) List[QueryEntry]! {
 	var start UInt = 0
 
 	while start < data.length() {
-		stop UInt := data.index_of_byte(38, start) or data.length()
+		stop UInt := data.index_of_byte(b'&', start) or data.length()
 
 		if stop > start {
 			if limit != null and entries.length() >= limit {
