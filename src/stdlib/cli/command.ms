@@ -388,9 +388,9 @@ fn put_field(
 	items := values.get_or(name, [])
 
 	if as_list {
-		fields[field_name(name)] = stringify(items).get()
+		fields[name.replace("-", "_")] = stringify(items).get()
 	} else if not items.is_empty() {
-		fields[field_name(name)] = literal(kind, items[0])
+		fields[name.replace("-", "_")] = literal(kind, items[0])
 	}
 }
 
@@ -404,11 +404,6 @@ fn collect_fields(
 	}
 	for arg in args { put_field(fields, values, arg.name, arg.kind, arg.rest) }
 	return fields
-}
-
-// Maps a flag or argument name to its record field name.
-fn field_name(name &String) String {
-	return name.replace("-", "_")
 }
 
 // Finds a flag by long name or one-letter alias.
@@ -438,11 +433,6 @@ fn store(var values &Map[String, List[String]], flag &Flag, value &String) Void!
 	}
 
 	values[flag.name.clone()] = [value.clone()]
-}
-
-// The index of the child of `node` called `word`, or null.
-fn child_index(node &Command, word &String) UInt? {
-	return node.children.find_index(child => child.name == word)
 }
 
 // What one token did to the parse.
@@ -544,7 +534,7 @@ fn var Walk.apply_flag(node &Command, token &String) Void! {
 // Reads a token that is not a flag: a subcommand word, `help <path>`, or a positional.
 fn var Walk.positional(node &Command, token &String) Step! {
 	if self.words.is_empty() {
-		next := child_index(node, token)
+		next := node.children.find_index(child => child.name == token)
 		if next != null { return ok(Step.Enter(next)) }
 
 		if token == "help" and not node.children.is_empty() {
@@ -731,14 +721,18 @@ fn render_help(node &Command, path &List[String], inherited &List[Flag]) String 
 	out += table_section(
 		"Arguments", node.args.map(arg => [arg.name.clone(), arg.help.clone()])
 	)
-	out += flag_section("Flags", node.flags.concat([help_flag()]))
+	out += flag_section(
+		"Flags",
+		node.flags.concat(
+			[
+				Flag(
+					name: "help", kind: FlagKind.Bool, short: "h", help: "Show help"
+				)
+			]
+		),
+	)
 	out += flag_section("Global Flags", inherited)
 	return out
-}
-
-// The built-in help flag, shown but handled by the parser.
-fn help_flag() Flag {
-	return Flag(name: "help", kind: FlagKind.Bool, short: "h", help: "Show help")
 }
 
 // Renders a titled flag list, aligned; empty for no flags.

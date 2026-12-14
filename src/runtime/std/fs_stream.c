@@ -1,7 +1,6 @@
 /* @std/fs file handles and @std/io descriptor streams on libuv. */
 #define _POSIX_C_SOURCE 200809L
 #include "abi/abi.h"
-#include "runtime/std/c_text.h"
 #include "runtime/std/fs_shared.h"
 #include "runtime/sys/fs.h"
 
@@ -194,25 +193,31 @@ uint8_t msstd_fs_file_clone_into(void *output, void *input, MsErr *err) {
   ms_fs_job_free(&j);
   return rc != 0 ? ms_std_uv(rc, "ioctl", ms_string_span(&out_s->name), err) : ms_std_status(MS_STATUS_OK, err);
 }
-/* A plain C ABI read into the caller's buffer: `off` is used when `pos` is set (else the stream's offset); `txt` flushes
- * stdout first for the terminal streams; `eof` makes zero bytes the status NONE (end of the stream). `*got` is the
- * byte count. Manuscript allocates `dst` (`cap` bytes) and builds the `Bytes`. */
-uint8_t ms_io_read_into(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint8_t *dst, uint64_t cap,
-                        uint64_t *got, MsErr *err) {
+/* Reads up to `cap` bytes into `out`: `off` is used when `pos` is set (else the stream's offset); `txt` flushes
+ * stdout first for the terminal streams; `eof` makes zero bytes the status NONE (end of the stream). */
+uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint64_t cap, MsBytes *out,
+                   MsErr *err) {
   MsStream *s = stream_of(h);
-  *got = 0;
+  *out = (MsBytes){0};
   uint8_t st = stream_admit(s, MS_ACCESS_READ, err);
   if (st != MS_STATUS_OK) return st;
   if ((pos != 0 && off < 0) || (eof != 0 && cap == 0)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   if (cap == 0) return MS_STATUS_OK;
+  uint8_t *buf = ms_alloc((size_t)cap);
   const int64_t start = pos != 0 ? off : stream_offset(s);
-  IoJob j = {.at = start, .buf = dst, .len = (size_t)cap, .loop_fill = eof == 0 && (pos != 0 || !s->waitable)};
+  IoJob j = {.at = start, .buf = buf, .len = (size_t)cap, .loop_fill = eof == 0 && (pos != 0 || !s->waitable)};
   size_t n = 0;
   st = stream_xfer(s, &j, "read", txt != 0, &n, err);
-  if (st != MS_STATUS_OK) return st;
+  if (st != MS_STATUS_OK) {
+    ms_free(buf);
+    return st;
+  }
   if (pos == 0) stream_advance(s, start, (int64_t)n, false);
-  if (eof != 0 && n == 0) return ms_std_status(MS_STATUS_NONE, err);
-  *got = n;
+  if (n == 0) {
+    ms_free(buf);
+    return eof != 0 ? ms_std_status(MS_STATUS_NONE, err) : MS_STATUS_OK;
+  }
+  *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
   return MS_STATUS_OK;
 }
 static uint8_t stream_write_impl(void *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
@@ -266,9 +271,9 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   j->status = ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->err);
 }
-uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf, MsErr *err) {
+uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
   MsBytes data = {0};
-  *buf = (MsBuf){0};
+  *out = (MsBytes){0};
   MsStream *s = stream_of(h);
   int64_t lim = 0;
   if (!ms_fs_limit(has_max, max, &lim)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
@@ -305,7 +310,7 @@ uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBuf *buf,
     ms_bytes_free(&data);
     return ms_std_status(MS_STATUS_CLOSED, err);
   }
-  *buf = (MsBuf){.ptr = data.ptr, .len = data.len, .cap = data.cap};
+  *out = data;
   return MS_STATUS_OK;
 }
 static uint8_t msstd_fs_file_seek(void *h, int64_t off, int64_t org, int64_t *out, MsErr *err) {
@@ -334,8 +339,8 @@ uint8_t msstd_fs_file_stat_raw(void *h, MsFsStatRaw *out, MsErr *err) {
   fill_stat_raw(out, &stat);
   return MS_STATUS_OK;
 }
-uint64_t ms_fs_file_name_text(void *h, uint8_t *buf, uint64_t cap) {
-  return h == NULL ? 0 : ms_string_copy_out(&((const MsStream *)h)->name, buf, cap);
+void ms_fs_file_name_text(void *h, MsBytes *out) {
+  *out = h == NULL ? (MsBytes){0} : ms_bytes_from_span(ms_string_span(&((const MsStream *)h)->name));
 }
 uint8_t msstd_fs_file_op(void *h, int64_t op, int64_t a, int64_t b, int64_t *out, MsErr *err) {
   if (op == FILE_OP_SEEK) return msstd_fs_file_seek(h, a, b, out, err);

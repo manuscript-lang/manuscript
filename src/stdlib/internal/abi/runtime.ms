@@ -348,14 +348,11 @@ export extern fn msrt_fd_wait(fd, events Int) Int
 
 export extern fn msrt_fd_prep(fd, flags Int, var file_left &UInt) Int
 
-// A plain C ABI read into `dst`: `null` at the end, 0 when the descriptor is not ready,
-// else the byte count.
-export extern fn ms_fd_read_into(
-	fd Int, check_ready Bool, dst Ptr[UInt8], cap UInt
-) UInt?!
+// Reads up to `cap` bytes from `fd`: `null` at EOF, empty `Bytes` when not ready.
+export extern fn ms_fd_read(fd Int, check_ready Bool, cap UInt) Bytes?!
 
 // Writes `data` from `start`: the byte count, 0 when the descriptor is full.
-export extern fn ms_fd_write_from(fd Int, src ConstPtr[UInt8], length, start UInt) UInt!
+export extern fn ms_fd_write(fd Int, data Bytes, start UInt) UInt!
 
 export extern fn msrt_fd_close(fd Int) Void
 

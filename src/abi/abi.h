@@ -18,26 +18,12 @@ _Static_assert(offsetof(MsMap, slots) == 0 && offsetof(MsMap, index) == 8 && off
                    sizeof(MsMap) == 48,
                "MsMap layout");
 
-typedef struct MsBuf {
-  uint8_t *ptr;
-  uint64_t len;
-  uint64_t cap;
-} MsBuf;
-_Static_assert(sizeof(MsBuf) == 24, "MsBuf size");
-_Static_assert(offsetof(MsBuf, ptr) == 0, "MsBuf layout");
-_Static_assert(offsetof(MsBuf, len) == 8, "MsBuf layout");
-_Static_assert(offsetof(MsBuf, cap) == 16, "MsBuf layout");
-
 typedef struct MsFsEvent {
-  uint8_t *path;
-  uint64_t path_len;
-  uint64_t path_cap;
+  MsBytes path;
   int64_t kind;
 } MsFsEvent;
 _Static_assert(sizeof(MsFsEvent) == 32, "MsFsEvent size");
 _Static_assert(offsetof(MsFsEvent, path) == 0, "MsFsEvent layout");
-_Static_assert(offsetof(MsFsEvent, path_len) == 8, "MsFsEvent layout");
-_Static_assert(offsetof(MsFsEvent, path_cap) == 16, "MsFsEvent layout");
 _Static_assert(offsetof(MsFsEvent, kind) == 24, "MsFsEvent layout");
 
 typedef struct MsHostMetrics {

@@ -57,6 +57,10 @@ type JwtHeader {
 	alg, typ String
 }
 
+fn b64url_encode(data &Bytes) String {
+	return base64_encode(data, url_safe: true, padded: false)
+}
+
 /*
 Creates a signed token from `claims`, a record or `JsonValue` object such as `Session(sub: "42", exp: 1900000000)`.
 The result is the compact `header.claims.signature` form, ready for an `Authorization: Bearer` header or a cookie.
@@ -89,15 +93,11 @@ export fn sign_token[T Data](
 		return error(Error("jwt: claims cannot be encoded as JSON", kind: "EINVAL"))
 	}
 
-	head := base64_encode(header.get_or("").view_bytes(), url_safe: true, padded: false)
-	body := base64_encode(
-		payload.get_or("").view_bytes(), url_safe: true, padded: false
-	)
+	head := b64url_encode(header.get_or("").view_bytes())
+	body := b64url_encode(payload.get_or("").view_bytes())
 	signing_input := f"{head}.{body}"
 	signature := sign_bytes(algorithm, key, signing_input.view_bytes())?
-	return ok(
-		f"{signing_input}.{base64_encode(signature, url_safe: true, padded: false)}"
-	)
+	return ok(f"{signing_input}.{b64url_encode(signature)}")
 }
 
 /*
@@ -146,9 +146,8 @@ fn verify_signature(parts &List[&String], key &Bytes, check &JwtCheck) Void! {
 // Rejects a header that names another algorithm, a critical extension or an unencoded
 // payload.
 fn check_header(header &JsonValue, check &JwtCheck) Void! {
-	if not header_algorithm_matches(
-		header.get("alg").clone() or JsonValue.Null, check.algorithm
-	) {
+	alg := header.get("alg")
+	if alg == null or alg.as_string() != algorithm_name(check.algorithm) {
 		return error(rejected("wrong algorithm"))
 	}
 
@@ -160,13 +159,6 @@ fn check_header(header &JsonValue, check &JwtCheck) Void! {
 	encoded := header.get("b64")
 	if encoded != null and not (encoded.as_bool() or false) {
 		return error(rejected("unsupported payload encoding"))
-	}
-}
-
-fn header_algorithm_matches(value &JsonValue, algorithm JwtAlgorithm) Bool {
-	return match value {
-		StringValue(name) => name == algorithm_name(algorithm)
-		_ => false
 	}
 }
 
@@ -287,8 +279,8 @@ fn check_times(claims &JsonValue, moment, leeway Int) Void! {
 
 fn check_issuer(claims &JsonValue, issuer &String?) Void! {
 	if issuer != null {
-		actual := (claims.get("iss").clone() or JsonValue.Null).as_string()
-		if (actual == null) or (actual) != issuer {
+		iss := claims.get("iss")
+		if iss == null or iss.as_string() != issuer {
 			return error(rejected("wrong issuer"))
 		}
 	}
@@ -312,12 +304,7 @@ fn check_audience_shape(aud &JsonValue) Void! {
 fn check_audience(claims &JsonValue, audience &String?) Void! {
 	aud := claims.get("aud")
 	if aud != null { check_audience_shape(aud)? }
-	if (
-		audience != null
-		and not includes_audience(
-			claims.get("aud").clone() or JsonValue.Null, audience
-		)
-	) {
+	if audience != null and (aud == null or not includes_audience(aud, audience)) {
 		return error(rejected("wrong audience"))
 	}
 }
@@ -479,14 +466,14 @@ fn append_der_integer(der &Bytes, at, width UInt, var out &BytesBuilder) UInt! {
 		size -= 1
 	}
 
-	for fill in 0..(width - size) { out.append(0) }
+	out.extend([0].repeated(width - size))
 	out.append_bytes(der.view(start, start + size))
 	return ok(at + 2 + der.get(at + 1).to_uint64())
 }
 
 // Converts an ASN.1 DER ECDSA signature to the fixed-width `r || s` form JWS uses.
 fn der_to_raw(der &Bytes, width UInt) Bytes! {
-	if der.length() < 8 or der.get(0) != b'0' { return error(jwt_invalid_key()) }
+	if der.length() < 8 or der.get(0) != 0x30 { return error(jwt_invalid_key()) }
 
 	var at UInt = if der.get(1).to_int() >= 128 { 3 } else { 2 }
 	var out = BytesBuilder()
@@ -515,7 +502,7 @@ fn raw_to_der(raw &Bytes) Bytes {
 
 	inner := body.build()
 	var out = BytesBuilder()
-	out.append(b'0')
+	out.append(0x30)
 	if inner.length() >= 128 { out.append(129) }
 	out.append(inner.length().to_uint8_wrapping())
 	out.append_bytes(inner)

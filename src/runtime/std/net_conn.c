@@ -22,7 +22,6 @@
 #include <sys/un.h>
 #include <unistd.h>
 #endif
-#include "runtime/std/c_text.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
@@ -332,17 +331,20 @@ void ms_net_core_rouse_reader(MsNetCore *c) {
     if (w->data) ms_task_wake_fd_remote(w->isolate, w->task, (int)c->sock);
   ms_spin_unlock(&c->lock);
 }
-/* A plain C ABI read into the caller's buffer: Manuscript allocates `dst` and builds the `Bytes`. The status NONE is the
- * end of the stream. */
-uint8_t ms_net_read_into(const void *h, uint8_t has_to, int64_t to, uint8_t *dst, uint64_t cap, uint64_t *got,
-                         MsErr *err) {
+/* Reads up to `cap` bytes into `out`. The status NONE is the end of the stream. */
+uint8_t ms_net_read(const void *h, uint8_t has_to, int64_t to, uint64_t cap, MsBytes *out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
-  *got = 0;
+  *out = (MsBytes){0};
   if (cap == 0) return MS_STATUS_OK;
+  uint8_t *buf = ms_alloc((size_t)cap);
   size_t n = 0;
-  const int r = net_read_into(ms_net_handle_core(h), dst, (size_t)cap, ms_net_timeout(has_to, to), &n);
-  *got = n;
-  return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
+  const int r = net_read_into(ms_net_handle_core(h), buf, (size_t)cap, ms_net_timeout(has_to, to), &n);
+  if (r != 0 || n == 0) {
+    ms_free(buf);
+    return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
+  }
+  *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
+  return MS_STATUS_OK;
 }
 uint8_t ms_net_connection_append(const void *h, int64_t to, MsBytes *out, MsErr *err) {
   ms_err_set(err, ms_string_empty());
@@ -455,9 +457,10 @@ uint8_t msstd_net_connection_shutdown_write(const void *h, MsErr *err) {
   return ms_net_finish(write_run(ms_net_handle_core(h), ms_span_of(NULL, 0), true, -1), "shutdown", err);
 }
 uint8_t msstd_net_connection_is_closed(const void *h) { return atomic_load(&ms_net_handle_core(h)->closed) ? 1 : 0; }
-/* Plain C ABI: copies the local (0) or peer (1) address text into `buf` and returns its length. */
-uint64_t ms_net_handle_text(const void *h, int which, uint8_t *buf, uint64_t cap) {
-  return ms_string_copy_out(which == 0 ? &ms_net_handle_core(h)->local : &ms_net_handle_core(h)->peer, buf, cap);
+/* Returns the local (0) or peer (1) address text as raw bytes. */
+void ms_net_handle_text(const void *h, int which, MsBytes *out) {
+  const MsString *s = which == 0 ? &ms_net_handle_core(h)->local : &ms_net_handle_core(h)->peer;
+  *out = ms_bytes_from_span(ms_string_span(s));
 }
 uint8_t msstd_net_connection_adopt(int64_t raw, void **out, MsErr *err) {
   *out = NULL;

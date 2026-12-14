@@ -574,29 +574,37 @@ int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   }
   return res;
 }
-/* Plain C ABI descriptor steps: Manuscript owns the buffers. A read answers OK with `*got` bytes, OK with none when the
- * descriptor is not ready, NONE at the end, or FAILED with text. */
-uint8_t ms_fd_read_into(int64_t fd, uint8_t check_ready, uint8_t *dst, uint64_t cap, uint64_t *got, MsErr *err) {
-  *got = 0;
+/* Descriptor steps: a read answers OK with bytes, OK with empty bytes when not ready, NONE at EOF, or FAILED. */
+uint8_t ms_fd_read(int64_t fd, uint8_t check_ready, uint64_t cap, MsBytes *out, MsErr *err) {
+  *out = (MsBytes){0};
   ms_err_set(err, ms_string_empty());
   if (fd < 0) return MS_STATUS_NONE;
   if (check_ready != 0 && !ms_sys_fd_readable_now((int)fd)) return MS_STATUS_OK;
-  const int64_t r = xfer_sync((uv_file)fd, dst, (size_t)cap, false, -1);
+  if (cap == 0) return MS_STATUS_OK;
+  uint8_t *buf = ms_alloc((size_t)cap);
+  const int64_t r = xfer_sync((uv_file)fd, buf, (size_t)cap, false, -1);
   if (r > 0) {
-    *got = (uint64_t)r;
+    const size_t n = (size_t)r;
+    if (n < (size_t)cap / 2) {
+      *out = ms_bytes_from_span(ms_span_of(buf, n));
+      ms_free(buf);
+    } else
+      *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
     return MS_STATUS_OK;
   }
+  ms_free(buf);
   if (r == 0) return MS_STATUS_NONE;
   if (r == UV_EAGAIN) return MS_STATUS_OK;
   ms_err_set(err, fd_err_text("read", (int)r));
   return MS_STATUS_FAILED;
 }
-/* Writes `src[start..len)`: OK with `*wrote` bytes, OK with none when the descriptor is full, or FAILED with text. */
-uint8_t ms_fd_write_from(int64_t fd, const uint8_t *src, uint64_t len, uint64_t start, uint64_t *wrote, MsErr *err) {
+/* Writes `data[start..]`: OK with `*wrote` bytes, OK with 0 when full, or FAILED with text. */
+uint8_t ms_fd_write(int64_t fd, const MsBytes *data, uint64_t start, uint64_t *wrote, MsErr *err) {
   *wrote = 0;
   ms_err_set(err, ms_string_empty());
-  if (fd < 0 || start >= len) return MS_STATUS_OK;
-  const int64_t r = xfer_sync((uv_file)fd, (uint8_t *)(uintptr_t)src + start, (size_t)(len - start), true, -1);
+  if (fd < 0 || start >= data->len) return MS_STATUS_OK;
+  const int64_t r =
+      xfer_sync((uv_file)fd, (uint8_t *)(uintptr_t)data->ptr + start, (size_t)(data->len - start), true, -1);
   if (r > 0) {
     *wrote = (uint64_t)r;
     return MS_STATUS_OK;

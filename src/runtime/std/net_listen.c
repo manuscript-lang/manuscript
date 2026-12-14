@@ -11,7 +11,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
-#include "runtime/std/c_text.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
 #include "base/bytes.h"

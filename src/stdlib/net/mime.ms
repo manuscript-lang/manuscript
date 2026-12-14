@@ -143,6 +143,10 @@ export fn extension_for_media_type(media_type &String) String? {
 	return f".{found}"
 }
 
+fn invalid_media_type() Error {
+	return Error("MIME: invalid media type", kind: "EBADMSG")
+}
+
 // Parses `type/subtype; name=value; name="quoted value"`. Names and the essence are
 // lower-cased. A missing slash, an empty part, a parameter without `=`, or an
 // unterminated quote returns `EBADMSG`.
@@ -154,7 +158,7 @@ export fn parse_media_type(text &String) MediaType! {
 		parts.length() != 2 or parts[0].is_empty() or parts[1].is_empty()
 		or essence.contains(" ")
 	) {
-		return error(Error("MIME: invalid media type", kind: "EBADMSG"))
+		return error(invalid_media_type())
 	}
 
 	var params = Map[String, String]()
@@ -164,20 +168,14 @@ export fn parse_media_type(text &String) MediaType! {
 		if piece.is_empty() { continue }
 
 		at := piece.index_of("=")
-		if at == null {
-			return error(Error("MIME: invalid media type", kind: "EBADMSG"))
-		}
+		if at == null { return error(invalid_media_type()) }
 
 		name := piece.view(0, at).trim().lower()
 		raw := piece.view((at) + 1, piece.length()).trim()
-		if name.is_empty() {
-			return error(Error("MIME: invalid media type", kind: "EBADMSG"))
-		}
+		if name.is_empty() { return error(invalid_media_type()) }
 
 		value := unquote(raw)
-		if value == null {
-			return error(Error("MIME: invalid media type", kind: "EBADMSG"))
-		}
+		if value == null { return error(invalid_media_type()) }
 
 		params.add(name, value)
 	}
@@ -252,10 +250,10 @@ fn is_token(value &String) Bool {
 // as browsers do for form field and file names. Without this a name carrying a line
 // break would inject header lines into the part.
 fn quote_value(value &String) String {
-	safe := value.replace("\r", "%0D").replace("\n", "%0A")
+	safe := value.replace_each({"\r": "%0D", "\n": "%0A"})
 	if is_token(safe) { return safe }
 
-	escaped := safe.replace("\\", "\\\\").replace("\"", "\\\"")
+	escaped := safe.replace_each({"\\": "\\\\", "\"": "\\\""})
 	return f"\"{escaped}\""
 }
 
@@ -263,7 +261,7 @@ fn quote_value(value &String) String {
 // a quote, CR and LF as
 // `%22`, `%0D` and `%0A`, everything else, a backslash included, as it is. `parse_multipart` reads it back.
 fn form_value(value &String) String {
-	safe := value.replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
+	safe := value.replace_each({"\r": "%0D", "\n": "%0A", "\"": "%22"})
 	return f"\"{safe}\""
 }
 
@@ -312,10 +310,7 @@ export fn multipart_boundary(content_type &String) String? {
 	media := parsed.get()
 	if not media.essence.starts_with("multipart/") { return null }
 
-	found := media.params.get("boundary")
-	if found == null { return null }
-
-	return found.clone()
+	return media.params.get("boundary").clone()
 }
 
 /*
@@ -381,7 +376,7 @@ export fn encode_multipart(parts &List[Part], boundary &String) Bytes! {
 }
 
 fn has_line_break(text &String) Bool {
-	return text.contains("\r") or text.contains("\n") or text.contains("\u{0}")
+	return text.contains_any("\r\n\u{0}")
 }
 
 fn invalid_multipart() Error {

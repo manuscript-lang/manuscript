@@ -35,9 +35,7 @@ export fn caller_site() String {
 }
 
 fn failure(message, site &String) Error {
-	var details = Map[String, String]()
-	details.add("site", site.clone())
-	return Error(message.clone(), kind: "EIO", details: details)
+	return Error(message.clone(), kind: "EIO", details: {"site": site.clone()})
 }
 
 // Returns the debug text of a value, with strings quoted and records and collections
@@ -116,12 +114,7 @@ export fn expect_close(
 		)
 	}
 	if actual == expected { return ok() }
-
-	var spread = actual - expected
-	if spread < 0.0 {
-		spread = 0.0 - spread
-	}
-	if spread <= tolerance { return ok() }
+	if (actual - expected).abs() <= tolerance { return ok() }
 
 	return error(failure(
 		f"expected {repr(expected)} within {repr(tolerance)}, got {repr(actual)}", site
@@ -156,9 +149,7 @@ export fn expect_ok[T](actual T!, site &String = caller_site()) T! {
 	if actual.is_error() {
 		return error(failure(f"expected ok, got {repr(actual)}", site))
 	}
-	if value := actual { return ok(value) }
-
-	return error(failure("expected ok, got an error", site))
+	return actual
 }
 
 // Fails on success; otherwise returns a copy of the error.

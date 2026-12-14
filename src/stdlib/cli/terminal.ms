@@ -14,6 +14,7 @@ import (
 	Ptr from "@std/c.ms",
 	Queue from "@std/collections/queue.ms",
 	ReadStream from "@std/io/io.ms",
+	from_scalars from "@std/string.ms",
 
 	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	NativeRawTerminalRaw, ms_host_tty_bits, ms_terminal_raw_terminal_free,
@@ -186,13 +187,9 @@ fn with_modifiers(event &TerminalEvent, modifier Int) TerminalEvent {
 		Key(name, _, _, _) => {
 			return key(name, bits / 4 % 2 == 1, bits / 2 % 2 == 1, bits % 2 == 1)
 		}
-		Text(_) => return event.clone()
-		Resize(_, _) => return event.clone()
-		Paste(_) => return event.clone()
+		_ => return event.clone()
 	}
 }
-
-ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 
 // The key a Unicode code point reported by `CSI u` or modifyOtherKeys names.
 fn code_key(code Int) TerminalEvent? {
@@ -206,7 +203,7 @@ fn code_key(code Int) TerminalEvent? {
 	// Printable ASCII only; other code points are not reported as keys.
 	if code > 126 { return null }
 
-	return plain(ascii_at(ascii, code - 32, " "))
+	return plain(from_scalars([code]).get_or(" "))
 }
 
 // The first colon-separated sub-parameter of a CSI parameter, as a number.
@@ -522,11 +519,6 @@ type TerminalEvents {
 	carry Bytes = "".to_bytes()
 }
 
-// The next event already decoded, if any.
-fn var TerminalEvents.pop() TerminalEvent? {
-	return self.queue.dequeue()
-}
-
 // Queues decoded events behind those already waiting.
 fn var TerminalEvents.push(events List[TerminalEvent]) Void {
 	for event in events {
@@ -573,7 +565,7 @@ fn var TerminalEvents.fill() Void! {
 
 fn var TerminalEvents.next() TerminalEvent?! {
 	while true {
-		queued := self.pop()
+		queued := self.queue.dequeue()
 		if queued != null { return ok(queued) }
 
 		resized_event := self.resize_event()
@@ -679,15 +671,17 @@ fn RawTerminal.show_cursor(visible Bool) Void! {
 
 // Erases the selected screen region without moving the cursor.
 fn RawTerminal.erase(region EraseRegion) Void! {
-	return match region {
-		Screen => self.write(f"{esc}[2J")
-		Line => self.write(f"{esc}[2K")
-		LineEnd => self.write(f"{esc}[K")
-		LineStart => self.write(f"{esc}[1K")
-		ScreenEnd => self.write(f"{esc}[J")
-		ScreenStart => self.write(f"{esc}[1J")
-		Scrollback => self.write(f"{esc}[3J")
+	code := match region {
+		Screen => "2J"
+		Line => "2K"
+		LineEnd => "K"
+		LineStart => "1K"
+		ScreenEnd => "J"
+		ScreenStart => "1J"
+		Scrollback => "3J"
 	}
+
+	return self.write(f"{esc}[{code}")
 }
 
 // Erases the screen and moves the cursor to the top left.
@@ -698,7 +692,7 @@ fn RawTerminal.clear() Void! {
 // Sets the window title. BEL, ESC, and U+009C are removed first, so the text cannot end
 // the title early or start another escape sequence.
 fn RawTerminal.set_title(title &String) Void! {
-	clean := title.replace("\u{7}", "").replace(esc, "").replace("\u{9c}", "")
+	clean := title.replace_each({"\u{7}": "", esc: "", "\u{9c}": ""})
 	return self.write(f"{esc}]2;{clean}\u{7}")
 }
 
