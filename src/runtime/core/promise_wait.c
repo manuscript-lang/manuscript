@@ -1,18 +1,17 @@
-/* promise_wait.c: waiting on promises, timers, descriptors, work-stealing, and exported promise ABI. */
+/* promise_wait.c: waiting, stopping, ending, teardown, timers, work-stealing, and exported promise ABI. */
 #include "runtime/core/promise_table.h"
 
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
 
-/* ---- waiting ---- */
+/* ---- outcomes & parking ---- */
 
-static int64_t pwait_outcome(size_t row) {
-  const Hot *const hot = promise_hot(row);
-  switch (hot_state(hot)) {
+static int64_t pwait_outcome_meta(uint64_t m) {
+  switch (meta_state(m)) {
     case STATE_OK: return MS_PROMISE_OK;
     case STATE_ERROR: return MS_PROMISE_ERROR;
     case STATE_FAILED: return MS_PROMISE_FAILED;
-    case STATE_CANCELLED: return (hot_flags(hot) & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
+    case STATE_CANCELLED: return (meta_flags(m) & FLAG_TIMED_OUT) != 0 ? MS_PROMISE_TIMEOUT : MS_PROMISE_CANCELLED;
     case STATE_TAKEN: return MS_PROMISE_CLOSED;
     default: return -1;
   }
@@ -20,121 +19,402 @@ static int64_t pwait_outcome(size_t row) {
 
 static int64_t pwait_earliest(int64_t a, int64_t b) { return a < b ? a : b; }
 
-void ms_promise_watch(MsPromise id, uint64_t token) {
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0 || hot_state(promise_hot((size_t)row)) != STATE_PENDING) {
-    ms_token_post_remote(token);
-    return;
-  }
-  Hot *const hot = promise_hot((size_t)row);
-  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, hot_gen(hot), token});
-  hot_or_flags(hot, FLAG_WATCHED);
+static void pwait_disarm_waiter(MsPromiseCell *cell, uint32_t owner, uint64_t my_word, uint64_t earlier) {
+  uint64_t expected = my_word;
+  const uint64_t restore = earlier == my_word ? 0 : earlier;
+  if (!atomic_compare_exchange_strong_explicit(&cell->waiter, &expected, restore, memory_order_acq_rel,
+                                               memory_order_relaxed) &&
+      restore != 0)
+    promise_post_waiter(owner, restore);
 }
 
-int64_t ms_promise_watch_outcome(MsPromise id, uint64_t token) {
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) return MS_PROMISE_CLOSED;
-  const int64_t code = pwait_outcome((size_t)row);
-  if (code >= 0) return code;
-  Hot *const hot = promise_hot((size_t)row);
-  watch_list_push(&promise_table.watches, (Watch){(uint32_t)row, hot_gen(hot), token});
-  hot_or_flags(hot, FLAG_WATCHED);
+/* Parks until `id` wakes or `at_ns` expires. When `for_settled` is true, returns immediately if already settled;
+ * otherwise returns immediately if no longer STATE_PENDING. */
+static uint32_t pwait_park_on(MsPromise id, int64_t at_ns, bool for_settled) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return 0;
+  const uint32_t owner = promise_owner_of(id);
+  const bool foreign = owner != (uint32_t)promise_own_isolate();
+  const uint64_t word = foreign ? ms_token_new(MS_TOKEN_REMOTE) : ms_task_wait_word();
+  if (word == 0) return 0;
+  const uint64_t earlier = atomic_exchange_explicit(&cell->waiter, word, memory_order_seq_cst);
+  const uint64_t check = atomic_load_explicit(&cell->meta, memory_order_seq_cst);
+  const bool ready = meta_gen(check) != promise_id_gen(id) || meta_state(check) == STATE_FREE ||
+                     (for_settled ? promise_cell_settled(cell, check) : meta_state(check) != STATE_PENDING);
+  if (ready) {
+    pwait_disarm_waiter(cell, owner, word, earlier);
+    if (foreign) ms_token_free(word);
+    return 0;
+  }
+  const uint32_t result =
+      foreign ? ms_token_park_at(word, at_ns) : ms_task_park_word(at_ns, (meta_flags(check) & FLAG_REMOTE_WAKE) != 0);
+  pwait_disarm_waiter(cell, owner, word, earlier);
+  if (foreign) ms_token_free(word);
+  return result;
+}
+
+/* ---- stopping, ending, and teardown ---- */
+
+static void pwait_drop_closure_local(MsPromiseCell *cell) {
+  cell_clear_flags(cell, FLAG_DEFERRED);
+  MsObj *const closure = cell->closure;
+  cell->closure = NULL;
+  if (closure != NULL) msrt_obj_drop(closure);
+}
+
+static void pwait_set_cancelled_local(MsPromise id) {
+  const ptrdiff_t found = promise_row_of(id);
+  if (found < 0) return;
+  MsPromiseCell *const cell = promise_at((size_t)found);
+  const uint32_t gen = promise_id_gen(id);
+  uint64_t cur = cell_meta(cell);
+  while (meta_gen(cur) == gen && meta_state(cur) == STATE_PENDING) {
+    const uint64_t next = meta_pack(gen, STATE_CANCELLED, meta_flags(cur));
+    if (atomic_compare_exchange_weak_explicit(&cell->meta, &cur, next, memory_order_seq_cst, memory_order_acquire)) {
+      promise_wake((size_t)found);
+      return;
+    }
+  }
+}
+
+static void pwait_post_owner_cancel(MsPromise id) {
+  MsMail *const mail = ms_mail_alloc();
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)id};
+  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
+}
+
+static void pwait_cancel_runner(MsPromiseCell *cell) {
+  const MsTaskHandle rt = atomic_load_explicit(&cell->runner_task, memory_order_seq_cst);
+  if (rt == 0) return;
+  const uint32_t iso = atomic_load_explicit(&cell->runner_iso, memory_order_acquire);
+  if (iso == MS_NO_ISOLATE) return;
+  if (iso == (uint32_t)promise_own_isolate()) {
+    ms_task_cancel(rt);
+    return;
+  }
+  MsMail *const mail = ms_mail_alloc();
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_CANCEL, .b = rt};
+  if (!ms_isolate_post(iso, mail)) ms_mail_free(mail);
+}
+
+void promise_request_cancel(MsPromise id) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return;
+  const uint32_t gen = promise_id_gen(id);
+  (void)cell_update_flags(cell, gen, FLAG_STOPPED, 0, memory_order_seq_cst);
+  if (!promise_is_foreign(id)) {
+    const size_t row = promise_new_row(id);
+    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0 && promise_claim_queued(row)) {
+      pwait_drop_closure_local(cell);
+      pwait_set_cancelled_local(id);
+      return;
+    }
+  }
+  pwait_cancel_runner(cell);
+}
+
+void promise_stop(MsPromise id, bool in_mail) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL || meta_state(m) != STATE_PENDING) return;
+  const uint32_t gen = promise_id_gen(id);
+  (void)cell_update_flags(cell, gen, FLAG_STOPPED, 0, memory_order_seq_cst);
+  if (promise_is_foreign(id)) {
+    pwait_cancel_runner(cell);
+    const uint16_t fl = meta_flags(cell_meta(cell));
+    if ((fl & (FLAG_QUEUED | FLAG_DEFERRED)) != 0 || (fl & (FLAG_RUNNING | FLAG_REMOTE)) == 0)
+      pwait_post_owner_cancel(id);
+    return;
+  }
+  const size_t row = promise_new_row(id);
+  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
+  const uint16_t fl = meta_flags(cell_meta_relaxed(cell));
+  if ((fl & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
+    pwait_cancel_runner(cell);
+    return;
+  }
+  if ((fl & FLAG_DEFERRED) != 0) {
+    if (in_mail) {
+      if (cell_update_flags(cell, gen, FLAG_RUNNING, FLAG_DEFERRED, memory_order_acq_rel)) {
+        MsObj *const closure = cell->closure;
+        cell->closure = NULL;
+        promise_drop_deferred_async(id, closure);
+      }
+      return;
+    }
+    pwait_drop_closure_local(cell);
+  }
+  pwait_set_cancelled_local(id);
+}
+
+void ms_promise_cancel(MsPromise id) { promise_stop(id, false); }
+
+void ms_promise_on_cancel(MsPromise id, int64_t cancel) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return;
+  const int64_t previous = atomic_exchange_explicit(&cell->cancel, cancel, memory_order_acq_rel);
+  if (previous != 0) ms_cancel_unregister(previous, id);
+  if (ms_cancel_register(cancel, id)) promise_stop(id, false);
+}
+
+void ms_promise_limit(MsPromise id, int64_t timeout_ns) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return;
+  const int64_t at = ms_sched_now() + (timeout_ns > 0 ? timeout_ns : 0);
+  atomic_store_explicit(&cell->limit, at, memory_order_release);
+  if (!promise_is_foreign(id)) {
+    ms_sched_arm((uint64_t)id, at);
+    return;
+  }
+  MsMail *const mail = ms_mail_alloc();
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_LIMIT, .b = (uint64_t)id, .c = (uint64_t)at};
+  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
+}
+
+static bool pwait_has_result_meta(uint64_t m) {
+  return meta_state(m) == STATE_OK && (meta_flags(m) & FLAG_HAS_RESULT) != 0;
+}
+
+bool ms_promise_end(MsPromise id) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return false;
+  if (promise_cell_settled(cell, m)) return pwait_has_result_meta(m);
+  const int64_t cancel = atomic_exchange_explicit(&cell->cancel, 0, memory_order_acq_rel);
+  if (cancel != 0) ms_cancel_unregister(cancel, id);
+  if (!promise_is_foreign(id)) {
+    const size_t row = promise_new_row(id);
+    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
+    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_DEFERRED) != 0) pwait_drop_closure_local(cell);
+    m = cell_meta(cell);
+    if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
+      if (meta_state(m) == STATE_PENDING) promise_request_cancel(id);
+      ms_shield_enter();
+      while (promise_cell_any(id, &m) != NULL && (meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0)
+        (void)pwait_park_on(id, -1, true);
+      ms_shield_exit();
+    }
+  } else {
+    promise_stop(id, false);
+    ms_shield_enter();
+    while (promise_cell_any(id, &m) != NULL && !promise_cell_settled(cell, m)) (void)pwait_park_on(id, -1, true);
+    ms_shield_exit();
+  }
+  return promise_cell_any(id, &m) != NULL && pwait_has_result_meta(m);
+}
+
+void promise_release_result(MsPromiseCell *cell) {
+  uint8_t *const bytes = promise_result_bytes(cell);
+  if (bytes != NULL) {
+    ms_slot_drop_owned(cell->desc, bytes);
+    ms_free(cell->result);
+  }
+  cell->result = NULL;
+  cell->small_result = false;
+  cell->desc = NULL;
+}
+
+MS_ALWAYS_INLINE void promise_free_row(size_t row) {
+  MsPromiseCell *const cell = promise_at(row);
+  if (cell->result != NULL || cell->small_result) promise_release_result(cell);
+  promise_release_started(cell);
+  ms_fault_text_free(&cell->report);
+  const uint32_t gen = meta_gen(cell_meta_relaxed(cell));
+  atomic_store_explicit(&cell->meta, meta_pack(gen, STATE_FREE, 0), memory_order_release);
+  if (gen < GENERATION_MASK) row_list_push(&promise_table.free_rows, (uint32_t)row);
+}
+
+void ms_promise_drop(MsPromise id) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return;
+  if (!promise_cell_settled(cell, m)) {
+    (void)ms_promise_end(id);
+    if (promise_cell_any(id, &m) == NULL) return;
+  }
+  if (!promise_is_foreign(id)) {
+    promise_free_row(promise_new_row(id));
+    return;
+  }
+  /* Claim and drop any untaken result on the caller's own task so mail drain never runs user destructors. */
+  const uint32_t gen = promise_id_gen(id);
+  uint64_t cur = m;
+  while (meta_gen(cur) == gen && (meta_flags(cur) & FLAG_HAS_RESULT) != 0) {
+    const uint64_t next = meta_pack(gen, STATE_TAKEN, (uint16_t)(meta_flags(cur) & ~FLAG_HAS_RESULT));
+    if (atomic_compare_exchange_weak_explicit(&cell->meta, &cur, next, memory_order_acq_rel, memory_order_acquire)) {
+      promise_release_result(cell);
+      break;
+    }
+  }
+  MsMail *const mail = ms_mail_alloc();
+  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_DROP, .b = (uint64_t)id};
+  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
+}
+
+MS_ALWAYS_INLINE bool ms_promise_close(MsPromise id) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL) return false;
+  if (!promise_is_foreign(id) && promise_cell_settled(cell, m) && !pwait_has_result_meta(m)) {
+    promise_free_row(promise_new_row(id));
+    return false;
+  }
+  if (ms_promise_end(id)) return true;
+  ms_promise_drop(id);
+  return false;
+}
+
+MsFaultText ms_promise_fault_report(MsPromise id) {
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL || meta_state(m) != STATE_FAILED || cell->report.bytes == NULL) return (MsFaultText){0};
+  return ms_fault_text_clone(&cell->report);
+}
+
+static ptrdiff_t pwait_next_to_end(MsTaskHandle me, uint64_t base) {
+  for (uint32_t at = ms_task_started_head(me); at != 0; at = promise_at((size_t)(at - 1))->next_started) {
+    const MsPromiseCell *const cell = promise_at((size_t)(at - 1));
+    const uint16_t flags = meta_flags(cell_meta_relaxed(cell));
+    const bool elsewhere = (flags & (FLAG_QUEUED | FLAG_REMOTE)) != 0;
+    const MsTaskHandle rt = atomic_load_explicit(&cell->runner_task, memory_order_relaxed);
+    if (cell->started_at > base && (elsewhere || ((flags & FLAG_RUNNING) != 0 && rt != 0 && rt != me)))
+      return (ptrdiff_t)at - 1;
+  }
   return -1;
 }
 
-static inline MS_ALWAYS_INLINE int64_t pwait_wait_row(MsPromise id, int64_t timeout_ns, ptrdiff_t *settled) {
-  *settled = -1;
-  if (promise_is_foreign(id)) return ms_remote_wait(id, timeout_ns);
-  const ptrdiff_t first = promise_row_of(id);
-  if (first < 0) return MS_PROMISE_CLOSED;
+void promise_end_started(uint64_t base) {
+  const MsTaskHandle me = ms_task_current();
+  ptrdiff_t row = 0;
+  while ((row = pwait_next_to_end(me, base)) >= 0) (void)ms_promise_end(promise_make_id((size_t)row));
+}
+
+void promise_fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
+
+static void pwait_drop_queued_work(void *work) {
+  msrt_obj_drop((MsObj *)__builtin_assume_aligned(work, _Alignof(MsObj)));
+}
+
+void ms_promises_teardown(void) {
+  ms_queue_release(ms_sched()->isolate, pwait_drop_queued_work);
+  ms_groups_teardown();
+  ms_cancel_teardown();
+  for (size_t row = 0; row < promise_table.len; row++) {
+    MsPromiseCell *const cell = promise_at(row);
+    const uint64_t m = cell_meta_relaxed(cell);
+    if (meta_state(m) != STATE_FREE) {
+      promise_release_result(cell);
+      promise_release_started(cell);
+      ms_fault_text_free(&cell->report);
+      atomic_store_explicit(&cell->meta, meta_pack(meta_gen(m), STATE_FREE, 0), memory_order_release);
+    }
+  }
+  ms_free(promise_table.free_rows.ptr);
+  promise_table = (Table){0};
+}
+
+/* ---- waiting ---- */
+
+static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t timeout_ns, MsPromiseCell **settled) {
+  *settled = NULL;
+  uint64_t m = 0;
+  MsPromiseCell *cell = promise_cell_any(id, &m);
+  if (cell == NULL) return MS_PROMISE_CLOSED;
   const int64_t asked = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : NO_TIME;
-  int64_t deadline =
-      pwait_earliest(asked, pwait_earliest(promise_table.cold.ptr[first].limit, ms_task_defer_deadline()));
-  ptrdiff_t row = promise_run_row(id, (size_t)first, deadline);
-  for (;; row = promise_row_of(id)) {
-    if (row < 0) return MS_PROMISE_CLOSED;
-    const int64_t code = pwait_outcome((size_t)row);
+  const int64_t lim0 = atomic_load_explicit(&cell->limit, memory_order_acquire);
+  int64_t deadline = pwait_earliest(asked, pwait_earliest(lim0, ms_task_defer_deadline()));
+  const bool foreign = promise_is_foreign(id);
+  if (!foreign) {
+    const ptrdiff_t after_run = promise_run_row(id, promise_new_row(id), deadline);
+    if (after_run < 0) return MS_PROMISE_CLOSED;
+  }
+  for (;;) {
+    cell = promise_cell_any(id, &m);
+    if (cell == NULL) return MS_PROMISE_CLOSED;
+    const int64_t code = pwait_outcome_meta(m);
     if (code >= 0) {
-      *settled = row;
+      *settled = cell;
       return code;
     }
-    const uint32_t woke = promise_park_on(id, deadline == NO_TIME ? -1 : deadline);
+    const uint32_t woke = pwait_park_on(id, deadline == NO_TIME ? -1 : deadline, false);
     if (woke == MS_WAIT_CANCELLED) {
       (void)ms_promise_end(id);
       return MS_WAITER_CANCELLED;
     }
-    const ptrdiff_t after = promise_row_of(id);
-    if (after < 0) return MS_PROMISE_CLOSED;
-    const int64_t done = pwait_outcome((size_t)after);
+    cell = promise_cell_any(id, &m);
+    if (cell == NULL) return MS_PROMISE_CLOSED;
+    const int64_t done = pwait_outcome_meta(m);
     if (done >= 0) {
-      *settled = after;
+      *settled = cell;
       return done;
     }
     if (woke == MS_WAIT_TIMEOUT) {
-      const int64_t limit = promise_table.cold.ptr[after].limit;
+      const int64_t limit = atomic_load_explicit(&cell->limit, memory_order_acquire);
       if (limit != NO_TIME && limit <= ms_sched_now()) {
-        promise_timer_fire((uint64_t)id, limit);
+        if (!foreign) {
+          promise_timer_fire((uint64_t)id, limit);
+        } else {
+          (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
+          promise_stop(id, false);
+        }
         deadline = asked;
         continue;
       }
-      promise_request_cancel(id);
+      promise_stop(id, false);
       return MS_PROMISE_TIMEOUT;
     }
   }
 }
 
 int64_t ms_promise_wait(MsPromise id, int64_t timeout_ns) {
-  ptrdiff_t settled = -1;
-  return pwait_wait_row(id, timeout_ns, &settled);
+  MsPromiseCell *settled = NULL;
+  return pwait_wait_cell(id, timeout_ns, &settled);
 }
 
 MS_ALWAYS_INLINE int64_t ms_promise_result(MsPromise id, const MsTypeDesc *desc, uint8_t *out, bool *taken) {
-  ptrdiff_t settled = -1;
-  const int64_t code = pwait_wait_row(id, -1, &settled);
+  MsPromiseCell *settled = NULL;
+  const int64_t code = pwait_wait_cell(id, -1, &settled);
   *taken = false;
-  if (code == MS_PROMISE_OK)
-    *taken = settled >= 0 ? promise_take_row((size_t)settled, desc, out) : ms_promise_take(id, desc, out);
+  if (code == MS_PROMISE_OK && settled != NULL) *taken = promise_take_cell(id, settled, desc, out);
   return code;
 }
 
 bool ms_promise_done(MsPromise id) {
-  if (promise_is_foreign(id)) {
-    if (promise_foreign_probe(id) != MS_PROMISE_PENDING) return true;
-    ms_task_yield();
-    return promise_foreign_probe(id) != MS_PROMISE_PENDING;
-  }
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) return true;
-  const Hot *const hot = promise_hot((size_t)row);
-  const bool elsewhere = (hot_flags(hot) & (FLAG_QUEUED | FLAG_REMOTE)) != 0;
-  if (hot_state(hot) == STATE_PENDING && (promise_table.cold.ptr[row].closure != NULL || elsewhere)) ms_task_yield();
-  const ptrdiff_t after = promise_row_of(id);
-  return after < 0 || hot_state(promise_hot((size_t)after)) != STATE_PENDING;
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL || meta_state(m) != STATE_PENDING) return true;
+  const bool foreign = promise_is_foreign(id);
+  const bool active =
+      foreign || (meta_flags(m) & (FLAG_QUEUED | FLAG_REMOTE | FLAG_RUNNING)) != 0 || cell->closure != NULL;
+  if (active) ms_task_yield();
+  return promise_cell_any(id, &m) == NULL || meta_state(m) != STATE_PENDING;
 }
 
 MsPromiseProbe ms_promise_probe(MsPromise id) {
-  if (promise_is_foreign(id)) return promise_foreign_probe(id);
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) return MS_PROMISE_GONE;
-  const uint8_t state = hot_state(promise_hot((size_t)row));
-  if (state == STATE_PENDING) return MS_PROMISE_PENDING;
-  return promise_ended_without_value(state) ? MS_PROMISE_FAILED_PROBE : MS_PROMISE_DONE_PROBE;
+  uint64_t m = 0;
+  if (promise_cell_any(id, &m) == NULL) return MS_PROMISE_GONE;
+  const uint8_t st = meta_state(m);
+  if (st == STATE_PENDING) return MS_PROMISE_PENDING;
+  if (st == STATE_TAKEN) return MS_PROMISE_GONE;
+  return promise_ended_without_value(st) ? MS_PROMISE_FAILED_PROBE : MS_PROMISE_DONE_PROBE;
 }
 
 bool ms_promise_completes_elsewhere(MsPromise id) {
   if (promise_is_foreign(id)) return true;
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) return false;
-  const Hot *const hot = promise_hot((size_t)row);
-  return hot_state(hot) == STATE_PENDING && (hot_flags(hot) & FLAG_REMOTE_WAKE) != 0;
+  uint64_t m = 0;
+  if (promise_cell_any(id, &m) == NULL) return false;
+  return meta_state(m) == STATE_PENDING && (meta_flags(m) & FLAG_REMOTE_WAKE) != 0;
 }
 
 bool ms_promise_run_inline(MsPromise id) {
-  if (promise_is_foreign(id)) return ms_remote_run_inline(id);
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) return false;
-  const Hot *const hot = promise_hot((size_t)row);
-  if (hot_state(hot) != STATE_PENDING || (hot_flags(hot) & FLAG_DEFERRED) == 0) return false;
+  uint64_t m = 0;
+  MsPromiseCell *const cell = promise_cell_any(id, &m);
+  if (cell == NULL || meta_state(m) != STATE_PENDING || (meta_flags(m) & FLAG_DEFERRED) == 0) return false;
+  if (promise_is_foreign(id)) return promise_run_foreign_deferred(id, cell, m);
   return promise_run_deferred(id, NO_TIME, true);
 }
 
@@ -142,35 +422,37 @@ bool ms_promise_run_inline(MsPromise id) {
 
 static ptrdiff_t pwait_first_done(const MsPromise *ids, size_t count) {
   for (size_t at = 0; at < count; at++) {
-    if (promise_is_foreign(ids[at])) {
-      if (promise_foreign_probe(ids[at]) != MS_PROMISE_PENDING) return (ptrdiff_t)at;
-      continue;
-    }
-    const ptrdiff_t row = promise_row_of(ids[at]);
-    if (row < 0 || hot_state(promise_hot((size_t)row)) != STATE_PENDING) return (ptrdiff_t)at;
+    uint64_t m = 0;
+    if (promise_cell_any(ids[at], &m) == NULL || meta_state(m) != STATE_PENDING) return (ptrdiff_t)at;
   }
   return -1;
 }
 
 static bool pwait_set_tokens(const MsPromise *ids, size_t count, uint64_t from, uint64_t to) {
   for (size_t at = 0; at < count; at++) {
-    if (promise_is_foreign(ids[at])) continue;
-    const ptrdiff_t row = promise_row_of(ids[at]);
-    if (row < 0) continue;
-    Hot *const hot = promise_hot((size_t)row);
-    if (to != 0 && hot->token != 0) {
-      (void)pwait_set_tokens(ids, at, to, 0);
-      promise_fail("another task is already waiting on this promise");
-      return false;
+    uint64_t m = 0;
+    MsPromiseCell *const cell = promise_cell_any(ids[at], &m);
+    if (cell == NULL) continue;
+    if (to != 0) {
+      uint64_t expected = 0;
+      if (!atomic_compare_exchange_strong_explicit(&cell->waiter, &expected, to, memory_order_seq_cst,
+                                                   memory_order_relaxed)) {
+        (void)pwait_set_tokens(ids, at, to, 0);
+        promise_fail("another task is already waiting on this promise");
+        return false;
+      }
+    } else {
+      uint64_t expected = from;
+      (void)atomic_compare_exchange_strong_explicit(&cell->waiter, &expected, 0, memory_order_acq_rel,
+                                                    memory_order_relaxed);
     }
-    if (to != 0 || hot->token == from) hot->token = to;
   }
   return true;
 }
 
 static bool pwait_is_queued(MsPromise id) {
   const ptrdiff_t row = promise_row_of(id);
-  return row >= 0 && (hot_flags(promise_hot((size_t)row)) & FLAG_QUEUED) != 0;
+  return row >= 0 && (meta_flags(cell_meta_relaxed(promise_at((size_t)row))) & FLAG_QUEUED) != 0;
 }
 
 static bool pwait_any_foreign(const MsPromise *ids, size_t count) {
@@ -186,7 +468,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
   ptrdiff_t done = pwait_first_done(ids, count);
   if (done < 0) {
     for (size_t at = 0; at < count && done < 0; at++) {
-      const bool ran = mixed ? (promise_is_foreign(ids[at]) ? ms_remote_run_inline(ids[at])
+      const bool ran = mixed ? (promise_is_foreign(ids[at]) ? ms_promise_run_inline(ids[at])
                                                             : promise_run_deferred(ids[at], deadline, false))
                              : (!pwait_is_queued(ids[at]) && promise_run_deferred(ids[at], deadline, false));
       if (ran) done = pwait_first_done(ids, count);
@@ -206,8 +488,12 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
       ms_token_free(token);
       return 0;
     }
-    for (size_t at = 0; mixed && at < count; at++)
-      if (promise_is_foreign(ids[at])) (void)ms_remote_watch_post(ids[at], token);
+    done = pwait_first_done(ids, count);
+    if (done >= 0) {
+      (void)pwait_set_tokens(ids, count, token, 0);
+      ms_token_free(token);
+      return done;
+    }
     const uint32_t result = ms_token_park_at(token, deadline == NO_TIME ? -1 : deadline);
     (void)pwait_set_tokens(ids, count, token, 0);
     ms_token_free(token);
@@ -223,31 +509,36 @@ MsPromise ms_promise_sleep(int64_t ns) {
   const MsPromise id = ms_promise_new();
   const size_t row = promise_new_row(id);
   const int64_t at = ms_sched_now() + (ns > 0 ? ns : 0);
-  promise_table.cold.ptr[row].deadline = at;
+  promise_at(row)->deadline = at;
   ms_sched_arm((uint64_t)id, at);
   return id;
 }
 
 bool promise_timer_live(uint64_t id, int64_t deadline) {
   const ptrdiff_t row = promise_row_of((MsPromise)id);
-  return row >= 0 && hot_state(promise_hot((size_t)row)) == STATE_PENDING &&
-         (promise_table.cold.ptr[row].deadline == deadline || promise_table.cold.ptr[row].limit == deadline);
+  if (row < 0) return false;
+  const MsPromiseCell *const cell = promise_at((size_t)row);
+  return meta_state(cell_meta_relaxed(cell)) == STATE_PENDING &&
+         (cell->deadline == deadline || atomic_load_explicit(&cell->limit, memory_order_relaxed) == deadline);
 }
 
 void promise_timer_fire(uint64_t id, int64_t deadline) {
   const MsPromise promise = (MsPromise)id;
   ptrdiff_t row = promise_row_of(promise);
-  if (row >= 0 && promise_table.cold.ptr[row].limit == deadline) {
-    hot_or_flags(promise_hot((size_t)row), FLAG_TIMED_OUT);
-    promise_table.cold.ptr[row].limit = NO_TIME;
-    promise_stop(promise);
+  if (row >= 0 && atomic_load_explicit(&promise_at((size_t)row)->limit, memory_order_relaxed) == deadline) {
+    MsPromiseCell *const cell = promise_at((size_t)row);
+    (void)cell_update_flags(cell, promise_id_gen(promise), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
+    atomic_store_explicit(&cell->limit, NO_TIME, memory_order_relaxed);
+    promise_stop(promise, false);
     row = promise_row_of(promise);
   }
-  if (row >= 0 && hot_state(promise_hot((size_t)row)) == STATE_PENDING &&
-      promise_table.cold.ptr[row].deadline == deadline) {
-    Cold *const cold = &promise_table.cold.ptr[row];
-    cold->deadline = NO_TIME;
-    ms_promise_io_done_unit(promise);
+  if (row >= 0) {
+    MsPromiseCell *const cell = promise_at((size_t)row);
+    if (meta_state(cell_meta_relaxed(cell)) == STATE_PENDING && cell->deadline == deadline) {
+      cell->deadline = NO_TIME;
+      int64_t zero = 0;
+      ms_promise_put(promise, (uint8_t *)&zero, &ms_desc_int, false);
+    }
   }
 }
 

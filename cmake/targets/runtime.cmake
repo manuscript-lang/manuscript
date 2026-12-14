@@ -36,10 +36,10 @@ ms_library(ms_io runtime/io SOURCES reactor.c io_services.c LINK ms_abi ms_base 
 ms_library(ms_core runtime/core
   SOURCES
     alloc.c context.c queue.c frames.c isolate.c unwind.c fault.c
-    park.c task.c promise.c promise_end.c promise_wait.c group.c shared.c
+    park.c task.c promise.c promise_wait.c group.c shared.c
   LINK ms_sys ms_io ms_base uv)
 # Scheduler hot files compile as one unity group so task/promise/queue calls inline.
-set(ms_core_hot queue.c park.c task.c promise.c promise_end.c promise_wait.c group.c isolate.c unwind.c)
+set(ms_core_hot queue.c park.c task.c promise.c promise_wait.c group.c isolate.c unwind.c)
 list(TRANSFORM ms_core_hot PREPEND "${CMAKE_SOURCE_DIR}/src/runtime/core/")
 set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)

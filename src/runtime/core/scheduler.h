@@ -153,7 +153,6 @@ typedef struct MsTask {
   int32_t wait_fd;
   MsNode wait_node; /* this task's waiter node on wait_fd */
   void *watch; /* see ms_task_set_watch */
-  void *taken; /* stolen promise record while this task runs it (promise.c), or NULL */
   void (*on_park)(void *); /* one-shot hook invoked on the next unshielded park (ms_task_on_park), or NULL */
   void *on_park_arg;
   int64_t defer_at; /* deadline of the deferred promise this task runs, 0 when none */
@@ -195,6 +194,7 @@ typedef struct MsToken {
 } MsToken;
 
 #define MS_TOKEN_GENERATION_MASK 0xfffffu /* 20 bits; the id's top 12 name the isolate */
+#define MS_WAIT_WORD_TASK (UINT64_C(1) << 63)
 
 MS_LIST_DEFINE(MsSlotList, ms_slot_list, MsTaskSlot)
 MS_LIST_DEFINE(MsWaiterList, ms_waiter_list, MsWaiter)

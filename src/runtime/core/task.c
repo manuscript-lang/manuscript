@@ -616,13 +616,6 @@ void *ms_task_set_watch(void *watch) {
   return previous;
 }
 
-void *ms_task_taken(void) { return ms_sched()->current == NULL ? NULL : ms_sched()->current->taken; }
-
-void ms_task_set_taken(void *taken) {
-  MsTask *const task = ms_sched()->current;
-  if (task != NULL) task->taken = taken;
-}
-
 void ms_task_on_park(void (*callback)(void *), void *arg) {
   MsTask *const task = ms_sched()->current;
   if (task != NULL) {

@@ -14,7 +14,7 @@ enum {
   PRK_IDLE_TRIM_WARM = 256,
 };
 
-#define PRK_WORD_TASK (UINT64_C(1) << 63)
+#define PRK_WORD_TASK MS_WAIT_WORD_TASK
 #define PRK_UNPOLLED_RETRY_NS \
   (INT64_C(2) * 1000 * 1000) /* how long a stream waits before retrying an unpolled descriptor */
 

@@ -97,8 +97,6 @@ int64_t ms_task_defer_deadline(void);
 int64_t ms_task_set_defer_deadline(int64_t at_ns);
 void *ms_task_watch(void);
 void *ms_task_set_watch(void *watch);
-void *ms_task_taken(void);
-void ms_task_set_taken(void *taken);
 
 bool ms_task_others_stalled(void);
 void ms_task_unwind_others(void);
