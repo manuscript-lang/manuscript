@@ -7,9 +7,8 @@ import (
 	ms_regex_copy_slots, ms_regex_group_name,
 	ms_regex_slots from "@std/internal/abi/data.ms",
 	RegexOwner from "@std/internal/abi/types.ms",
-	MatchScratch, budget_of, ms_regex_scratch,
-	new_scan from "@std/internal/regex/regex.ms",
-	NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
+	MatchScratch, Scan, ms_regex_scratch from "@std/internal/regex/regex.ms",
+	I64_MAX, NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_alnum, decimal_value from "@std/internal/text/ascii.ms",
 )
 
@@ -27,14 +26,6 @@ fn append_bounded(var out &BytesBuilder, chunk &Bytes, limit UInt) Bool {
 	return true
 }
 
-fn append_dollar(var out &BytesBuilder, limit UInt) Bool {
-	cur := out.length()
-	if 1 > limit - cur or 1 > STRING_MAX_LENGTH - cur { return false }
-
-	out.append(b'$')
-	return true
-}
-
 fn is_name_byte(b Int) Bool {
 	return ascii_alnum(b) or b == 95
 }
@@ -47,13 +38,9 @@ fn parse_group_number(name &Bytes) UInt? {
 // The capture state a template expands against; `group_count` is 0 when the
 // replacement has no template to expand.
 type Expansion {
-	group_count UInt
-	slots List[UInt]
-	names List[String]
-}
-
-fn no_expansion() Expansion {
-	return Expansion(group_count: 0, slots: [], names: [])
+	group_count UInt = 0
+	slots List[UInt] = []
+	names List[String] = []
 }
 
 fn expansion_for(re Ptr[RegexOwner]?) Expansion {
@@ -127,7 +114,7 @@ fn expand_template(
 	var at UInt = 0
 
 	while at < tlen {
-		dollar_at := tmpl.view(at, tlen).index_of_byte(36)
+		dollar_at := tmpl.view(at, tlen).index_of_byte(b'$')
 		if dollar_at == null { return append_bounded(out, tmpl.view(at, tlen), limit) }
 
 		stop := at + dollar_at
@@ -137,7 +124,7 @@ fn expand_template(
 
 		match dollar_key(tmpl, stop + 1) {
 			Plain(next) => {
-				if not append_dollar(out, limit) { return false }
+				if not append_bounded(out, "$".view_bytes(), limit) { return false }
 
 				at = next
 			}
@@ -156,19 +143,22 @@ fn expand_template(
 
 // The output being built: the subject copied so far, the budget, and the expansion.
 type Replacement {
-	out BytesBuilder
-	limit, copied UInt
-	ex Expansion
-	matched Bool
+	limit UInt
+	out BytesBuilder = BytesBuilder()
+	copied UInt = 0
+	ex Expansion = Expansion()
+	matched Bool = false
 }
 
 // Appends the subject text before the match `s..e`; the match itself is then skipped.
 fn var Replacement.copy_before(raw &Bytes, s, e UInt) Bool {
-	if s > self.copied {
-		if not append_bounded(self.out, raw.view(self.copied, s), self.limit) {
-			return false
-		}
+	if (
+		s > self.copied
+		and not append_bounded(self.out, raw.view(self.copied, s), self.limit)
+	) {
+		return false
 	}
+
 	self.copied = e
 	return true
 }
@@ -191,7 +181,7 @@ fn var Replacement.emit(
 fn var Replacement.run(
 	re Ptr[RegexOwner]?, data &MatchScratch, raw, repl &Bytes, use_template Bool
 ) Void! {
-	var sc = new_scan()
+	var sc = Scan()
 
 	while true {
 		if not sc.step(re, data, raw)? { break }
@@ -210,15 +200,13 @@ fn var Replacement.run(
 export fn re_replace(
 	re Ptr[RegexOwner]?, text, with &String, expand Bool, max_bytes UInt?
 ) String! {
-	limit := budget_of(max_bytes)
+	limit := max_bytes or I64_MAX
 	raw := text.view_bytes()
 	len := raw.length()
 	repl := with.view_bytes()
-	use_template := expand and repl.index_of_byte(36) != null
+	use_template := expand and repl.index_of_byte(b'$') != null
 	data := ms_regex_scratch(re)
-	var rep = Replacement(
-		out: BytesBuilder(), limit: limit, copied: 0, ex: no_expansion(), matched: false
-	)
+	var rep = Replacement(limit: limit)
 	rep.run(re, data, raw, repl, use_template)?
 
 	if not rep.matched {
@@ -226,10 +214,12 @@ export fn re_replace(
 		return ok(text.clone())
 	}
 
-	if len > rep.copied {
-		if not append_bounded(rep.out, raw.view(rep.copied, len), limit) {
-			return error(limit_exceeded())
-		}
+	if (
+		len > rep.copied
+		and not append_bounded(rep.out, raw.view(rep.copied, len), limit)
+	) {
+		return error(limit_exceeded())
 	}
+
 	return ok(rep.out.build().decode_utf8() or "")
 }

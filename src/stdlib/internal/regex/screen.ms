@@ -9,12 +9,13 @@ import (
 )
 
 type ScreenRes {
-	why String
-	at, next UInt
+	next UInt
+	why String = ""
+	at UInt = 0
 }
 
 fn clean(next UInt) ScreenRes {
-	return ScreenRes(why: "", at: 0, next: next)
+	return ScreenRes(next: next)
 }
 
 fn flaw(why String, at UInt) ScreenRes {
@@ -23,7 +24,7 @@ fn flaw(why String, at UInt) ScreenRes {
 
 export fn column_of(pat &Bytes, offset UInt) UInt {
 	var col UInt = 1
-	limit := if offset < pat.length() { offset } else { pat.length() }
+	limit := offset.min(pat.length())
 
 	for i in 0..limit {
 		b := pat.get(i)
@@ -267,9 +268,7 @@ export fn unclosed_group(pat &Bytes) UInt {
 		at += 1
 	}
 
-	if stack.is_empty() { return 0 }
-
-	return stack[stack.length() - 1]
+	return stack.last() or 0
 }
 
 export fn unclosed_class(pat &Bytes) UInt {
@@ -279,16 +278,16 @@ export fn unclosed_class(pat &Bytes) UInt {
 	var at UInt = 0
 
 	while at < n {
-		b := pat.get(at).to_int()
+		b := pat.get(at)
 
-		if b == 92 {
+		if b == b'\\' {
 			at += 2
 			continue
-		} else if not in_class and b == 91 {
+		} else if not in_class and b == b'[' {
 			in_class = true
 			open = at
 		} else if (
-			in_class and b == 93 and at > open + 1
+			in_class and b == b']' and at > open + 1
 			and not (at == open + 2 and pat.get(open + 1) == b'^')
 		) {
 			in_class = false

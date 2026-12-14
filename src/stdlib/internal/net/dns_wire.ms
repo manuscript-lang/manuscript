@@ -9,8 +9,8 @@ import (
 )
 
 export type DnsConfig {
-	servers, search List[String]
-	ndots UInt
+	servers, search List[String] = []
+	ndots UInt = 1
 }
 
 fn is_blank(b Int) Bool {
@@ -117,12 +117,12 @@ fn apply_line(var config &DnsConfig, line &Bytes) Void {
 }
 
 export fn parse_resolv_conf(text &Bytes) DnsConfig {
-	var config = DnsConfig(servers: [], search: [], ndots: 1)
+	var config = DnsConfig()
 	n := text.length()
 	var line_start UInt = 0
 
 	while line_start < n {
-		end := text.index_of_byte(10, line_start) or text.length()
+		end := text.index_of_byte(b'\n', line_start) or text.length()
 		apply_line(config, text.view(line_start, end))
 		line_start = end + 1
 	}

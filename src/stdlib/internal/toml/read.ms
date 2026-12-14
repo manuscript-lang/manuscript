@@ -10,8 +10,8 @@ import (
 	place_of from "@std/internal/text/utf8.ms",
 	COMMA, DOUBLE_QUOTE, EQUALS, HASH, LEFT_BRACE, LEFT_BRACKET, Lexer, NEWLINE,
 	RIGHT_BRACE, RIGHT_BRACKET, SINGLE_QUOTE, SPACE, TAB, advance, bare_key_byte,
-	classify, cursor, date_valid, invalid, key_path, peek, slice_text, space,
-	string_value, token_end, toml_invalid from "@std/internal/toml/lex.ms",
+	classify, date_valid, invalid, key_path, peek, slice_text, space, string_value,
+	token_end, toml_invalid from "@std/internal/toml/lex.ms",
 )
 
 // Tables are stored in the reader and referenced by index, so a parent can name a child
@@ -26,51 +26,37 @@ export enum Node {
 // The parsed tree: the entries of table `id` are `entries[id]`, and the tables of a
 // table array are `arrays[slot]`.
 export type Document {
-	entries List[Map[String, Node]]
-	arrays List[List[UInt]]
-	root UInt
+	entries List[Map[String, Node]] = []
+	arrays List[List[UInt]] = []
+	root UInt = 0
 }
 
 // Table flags. A table's entries live at the same index of `Reader.entries`.
 type Table {
-	explicit, dotted, sealed Bool
+	explicit, dotted, sealed Bool = false
 }
 
 type Reader {
 	lex Lexer
 	// The nesting depth of the table that bare `key = value` lines go into.
-	depth, values UInt
-	tables List[Table]
-	doc Document
+	depth UInt = 1
+	values UInt = 0
+	tables List[Table] = []
+	doc Document = Document()
 	max_depth, max_values UInt?
 }
 
 fn new_table(var reader &Reader, explicit, dotted Bool) UInt {
-	reader.tables.append(Table(explicit: explicit, dotted: dotted, sealed: false))
+	reader.tables.append(Table(explicit: explicit, dotted: dotted))
 	reader.doc.entries.append(Map[String, Node]())
 	return reader.tables.length() - 1
 }
 
-fn flags(hold reader &Reader, id UInt) &Table {
-	return reader.tables[id]
-}
-
-fn store_flags(var reader &Reader, id UInt, flags Table) Void {
-	reader.tables.set(id, flags)
-}
-
-fn lookup(hold reader &Reader, id UInt, hold key &String) &Node? {
-	return reader.doc.entries[id].get(key)
-}
-
-// Adds an entry to the table's map in place.
-fn put(var reader &Reader, id UInt, key String, node Node) Void {
-	reader.doc.entries[id].add(key, node)
-}
-
 fn put_array(var reader &Reader, id UInt, key &String, first UInt) Void {
 	reader.doc.arrays.append([first])
-	put(reader, id, key.clone(), Node.TableArray(reader.doc.arrays.length() - 1))
+	reader.doc.entries[id].add(
+		key.clone(), Node.TableArray(reader.doc.arrays.length() - 1)
+	)
 }
 
 fn reject(reader &Reader, reason &String) Error {
@@ -93,17 +79,14 @@ fn budget(reader &Reader, depth UInt) Void! {
 // A dotted-key step into an existing table, honoring the rules for closed and
 // explicitly defined tables.
 fn open_table(var reader &Reader, id UInt, dotted Bool) UInt! {
-	var state = flags(reader, id).clone()
-	if state.sealed { return error(reject(reader, "inline table is closed")) }
-	if dotted and state.explicit {
+	if reader.tables[id].sealed {
+		return error(reject(reader, "inline table is closed"))
+	}
+	if dotted and reader.tables[id].explicit {
 		return error(reject(reader, "dotted key extends an explicit table"))
 	}
 
-	if dotted and not state.dotted {
-		state.dotted = true
-		store_flags(reader, id, state)
-	}
-
+	if dotted { reader.tables[id].dotted = true }
 	return ok(id)
 }
 
@@ -128,23 +111,22 @@ fn existing_child(var reader &Reader, node &Node, dotted Bool) UInt! {
 }
 
 fn child(var reader &Reader, parent UInt, key &String, dotted Bool) UInt! {
-	if flags(reader, parent).sealed {
+	if reader.tables[parent].sealed {
 		return error(reject(reader, "inline table is closed"))
 	}
 
-	existing := lookup(reader, parent, key).clone()
+	existing := reader.doc.entries[parent].get(key).clone()
 	if existing != null { return existing_child(reader, existing, dotted) }
 
 	allocate(reader)?
 
 	created := new_table(reader, explicit: false, dotted)
-	put(reader, parent, key.clone(), Node.TableNode(created))
+	reader.doc.entries[parent].add(key.clone(), Node.TableNode(created))
 	return ok(created)
 }
 
 fn append_table(var reader &Reader, parent UInt, key &String, next UInt) Void! {
-	existing := lookup(reader, parent, key).clone()
-	node := existing
+	node := reader.doc.entries[parent].get(key).clone()
 
 	if node != null {
 		match node {
@@ -160,25 +142,20 @@ fn append_table(var reader &Reader, parent UInt, key &String, next UInt) Void! {
 	put_array(reader, parent, key, next)
 }
 
-fn assign(var reader &Reader, parent UInt, keys &List[String], value Node) Void! {
+// Descends through the intermediate tables of a key or header path.
+fn descend(var reader &Reader, parent UInt, keys &List[String], dotted Bool) UInt! {
 	var current = parent
-	var index UInt = 0
-
-	while index + 1 < keys.length() {
+	for index in 0..keys.length() - 1 {
 		current = child(
-			reader: reader, parent: current, key: (keys[index]), dotted: true
+			reader: reader, parent: current, key: keys[index], dotted: dotted
 		)?
-		index += 1
 	}
-
-	return assign_one(
-		reader: reader, parent: current, key: keys.last().clone() or "", value: value
-	)
+	return ok(current)
 }
 
 // Adds a key that must not exist yet to an open table.
 fn assign_one(var reader &Reader, parent UInt, key String, value Node) Void! {
-	if flags(reader, parent).sealed {
+	if reader.tables[parent].sealed {
 		return error(reject(reader, "duplicate or closed key"))
 	}
 
@@ -194,7 +171,7 @@ fn assign_one(var reader &Reader, parent UInt, key String, value Node) Void! {
 fn simple_key(var reader &Reader) String? {
 	space(reader.lex, multiline: false)
 
-	start := cursor(reader.lex)
+	start := reader.lex.pos
 	var end = start
 	while bare_key_byte(byte_at(reader.lex.data, end)) { end += 1 }
 	if end == start { return null }
@@ -228,17 +205,18 @@ fn key_value(var reader &Reader, table, depth UInt) Void! {
 	}
 
 	value := read_value(reader, depth + keys.length())?
-	return assign(reader: reader, parent: table, keys: keys, value: value)
+	parent := descend(reader, table, keys, dotted: true)?
+	return assign_one(
+		reader: reader, parent: parent, key: keys.last().clone() or "", value: value
+	)
 }
 
 fn seal(var reader &Reader, value &Node) Void {
 	match value {
 		TableNode(id) => {
-			var state = flags(reader, id).clone()
-			if state.sealed { return }
+			if reader.tables[id].sealed { return }
 
-			state.sealed = true
-			store_flags(reader, id, state)
+			reader.tables[id].sealed = true
 			for entry in reader.doc.entries[id].clone() {
 				seal(reader, entry.value)
 			}
@@ -252,7 +230,7 @@ fn seal(var reader &Reader, value &Node) Void {
 
 // The byte offset after `count` scalars from the cursor.
 fn scalar_offset(lex &Lexer, count UInt) UInt {
-	var pos = cursor(lex)
+	var pos = lex.pos
 	var left = count
 
 	while left > 0 and pos < lex.data.length() {
@@ -322,14 +300,12 @@ fn small_decimal(data &Bytes, start, end, sign UInt) Int? {
 	if width > 1 and data.get(start + sign) == b'0' { return null }
 
 	var number = 0
-	var index = start + sign
 
-	while index < end {
+	for index in start + sign..end {
 		digit := data.get(index).to_int() - 48
 		if digit < 0 or digit > 9 { return null }
 
 		number = number * 10 + digit
-		index += 1
 	}
 
 	return number
@@ -344,7 +320,7 @@ fn date_continues(lex &Lexer, text &String) Bool {
 }
 
 fn read_bare(var reader &Reader, c Int) Node! {
-	start := cursor(reader.lex)
+	start := reader.lex.pos
 	var end = start
 	while not token_end(byte_at(reader.lex.data, end)) { end += 1 }
 
@@ -353,9 +329,7 @@ fn read_bare(var reader &Reader, c Int) Node! {
 
 	if number != null {
 		reader.lex.pos = end
-		if c == 45 { return ok(Node.Leaf(TomlValue.IntValue(-number))) }
-
-		return ok(Node.Leaf(TomlValue.IntValue(number)))
+		return ok(Node.Leaf(TomlValue.IntValue(if c == 45 { -number } else { number })))
 	}
 
 	var text = slice_text(reader.lex, start, end)
@@ -412,21 +386,6 @@ fn check_control_bytes(data &Bytes) Void! {
 	return error(toml_invalid(line: place.line, column: place.column, reason: reason))
 }
 
-// Descends through the intermediate tables of a header path.
-fn descend(var reader &Reader, root UInt, keys &List[String]) UInt! {
-	var parent = root
-	var index UInt = 0
-
-	while index + 1 < keys.length() {
-		parent = child(
-			reader: reader, parent: parent, key: (keys[index]), dotted: false
-		)?
-		index += 1
-	}
-
-	return ok(parent)
-}
-
 // The new table that `[[key]]` appends to the table array under `parent`.
 fn array_header(var reader &Reader, parent UInt, key &String) UInt! {
 	allocate(reader)?
@@ -439,13 +398,11 @@ fn array_header(var reader &Reader, parent UInt, key &String) UInt! {
 // The table `[key]` opens under `parent`, which must not have been defined before.
 fn table_header(var reader &Reader, parent UInt, key &String) UInt! {
 	current := child(reader: reader, parent: parent, key: key, dotted: false)?
-	var state = flags(reader, current).clone()
-	if state.explicit or state.dotted {
+	if reader.tables[current].explicit or reader.tables[current].dotted {
 		return error(reject(reader, "table already defined"))
 	}
 
-	state.explicit = true
-	store_flags(reader, current, state)
+	reader.tables[current].explicit = true
 	return ok(current)
 }
 
@@ -459,9 +416,9 @@ fn read_header(var reader &Reader, root UInt) UInt! {
 	keys := key_path(reader.lex)?
 	close_header(reader, array)?
 
-	parent := descend(reader, root, keys)?
+	parent := descend(reader, root, keys, dotted: false)?
 	key := keys.last().clone() or ""
-	if flags(reader, parent).sealed {
+	if reader.tables[parent].sealed {
 		return error(reject(reader, "inline table is closed"))
 	}
 
@@ -504,19 +461,13 @@ fn end_of_line(var reader &Reader) Void! {
 	}
 }
 
-fn finish(reader Reader) Document {
-	return reader.doc
-}
-
 // Reads a whole document whose CRLF line endings are already normalized. A null limit
 // adds no budget.
 export fn read_document(data Bytes, max_depth, max_values UInt?) Document! {
 	check_control_bytes(data)?
 
 	var reader = Reader(
-		lex: Lexer(data: data, pos: 0), depth: 1, values: 0, tables: [],
-		doc: Document(entries: [], arrays: [], root: 0), max_depth: max_depth,
-		max_values: max_values
+		lex: Lexer(data: data), max_depth: max_depth, max_values: max_values
 	)
 	allocate(reader)?
 
@@ -539,4 +490,8 @@ export fn read_document(data Bytes, max_depth, max_values UInt?) Document! {
 	}
 
 	return ok(finish(reader))
+}
+
+fn finish(reader Reader) Document {
+	return reader.doc
 }

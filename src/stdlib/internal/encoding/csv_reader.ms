@@ -18,8 +18,7 @@ export fn csv_reader(hold text, delimiter &String) Reader {
 	total := bytes.length()
 	return Reader(
 		text: text, bytes: bytes, total: total,
-		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping(), at: 0, quote: 0,
-		delimiter_at: 0, line_at: 0
+		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping()
 	)
 }
 
@@ -45,7 +44,7 @@ export type Reader {
 	bytes Bytes
 	total UInt
 	delimiter UInt8
-	at, quote, delimiter_at, line_at UInt
+	at, quote, delimiter_at, line_at UInt = 0
 }
 
 fn var Reader.next_quote(from UInt) UInt {

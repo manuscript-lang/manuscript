@@ -79,10 +79,7 @@ fn Duration.abs() Duration {
 // Returns -1 when this duration is shorter than `other`, 0 when equal and 1 when
 // longer.
 fn Duration.compare(other &Duration) Int {
-	if self.nanos < other.nanos { return -1 }
-	if self.nanos > other.nanos { return 1 }
-
-	return 0
+	return self.nanos.compare(other.nanos)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -171,10 +168,7 @@ fn Instant.difference(other &Instant) Duration {
 // Returns -1 when this instant is earlier than `other`, 0 when equal and 1 when
 // later.
 fn Instant.compare(other &Instant) Int {
-	if self.tick > other.tick { return 1 }
-	if self.tick < other.tick { return -1 }
-
-	return 0
+	return self.tick.compare(other.tick)
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -344,14 +338,8 @@ fn Timestamp.difference(other &Timestamp) Duration! {
 // Returns -1 when this timestamp is earlier than `other`, 0 when equal and 1 when
 // later, across the full calendar range.
 fn Timestamp.compare(other &Timestamp) Int {
-	if self.seconds != other.seconds {
-		return if self.seconds > other.seconds { 1 } else { -1 }
-	}
-	if self.nanos != other.nanos {
-		return if self.nanos > other.nanos { 1 } else { -1 }
-	}
-
-	return 0
+	c := self.seconds.compare(other.seconds)
+	return if c != 0 { c } else { self.nanos.compare(other.nanos) }
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -458,13 +446,11 @@ fn CalendarDate.day_of_year() Int {
 
 // Returns -1 when this date is earlier than `other`, 0 when equal, and 1 when later.
 fn CalendarDate.compare(other &CalendarDate) Int {
-	if self.year != other.year { return if self.year < other.year { -1 } else { 1 } }
-	if self.month != other.month {
-		return if self.month < other.month { -1 } else { 1 }
-	}
-	if self.day != other.day { return if self.day < other.day { -1 } else { 1 } }
+	y := self.year.compare(other.year)
+	if y != 0 { return y }
 
-	return 0
+	m := self.month.compare(other.month)
+	return if m != 0 { m } else { self.day.compare(other.day) }
 }
 
 // Returns the signed number of calendar days from `other` to this date
@@ -607,14 +593,7 @@ fn duration_decimal(whole, frac, width Int) String {
 		places -= 1
 	}
 
-	var digits = ""
-
-	while places > 0 {
-		digits = f"{rest % 10}{digits}"
-		rest /= 10
-		places -= 1
-	}
-
+	digits := f"{rest}".pad_start(places.to_uint64() or 0, "0")
 	return f"{whole}.{digits}"
 }
 
