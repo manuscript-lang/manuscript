@@ -425,8 +425,7 @@ uint8_t ms_poly1305(const MsBytes *key_b, const MsBytes *data_b, MsBytes *out, M
   if (key.len != 32) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   uint8_t tag[GCM_TAG];
   size_t n = 0;
-  if (EVP_Q_mac(NULL, "POLY1305", NULL, NULL, NULL, key.ptr, key.len, data.ptr, data.len, tag, sizeof tag, &n) ==
-      NULL)
+  if (EVP_Q_mac(NULL, "POLY1305", NULL, NULL, NULL, key.ptr, key.len, data.ptr, data.len, tag, sizeof tag, &n) == NULL)
     return ms_std_status(MS_STATUS_FAILED, err);
   return finish_bytes(tag, n, out);
 }
