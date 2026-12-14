@@ -319,7 +319,8 @@ fn var List[T].splice(start, delete_count UInt, replacement List[T]) Void {
 		return
 	}
 
-	self.buf.splice_range(start, delete_count, replacement.buf)
+	var removed = List[T]()
+	removed.buf = self.buf.splice_range(start, delete_count, replacement.buf)
 }
 
 // Moves every element of `other` to the end of this list, in order, and consumes

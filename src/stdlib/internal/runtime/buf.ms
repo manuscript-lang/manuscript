@@ -192,9 +192,9 @@ fn var Buf[T].truncate(length UInt) Void {
 	ensure_owned(self)
 
 	while self.len > length {
+		slot := buf_slot_at[T](self.ptr, self.cap, self.len - 1)
+		gone := buf_take_slot[T](slot)
 		self.len -= 1
-
-		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
 	}
 }
 
@@ -242,10 +242,13 @@ fn var Buf[T].drain_range(start, end UInt) Buf[T] {
 }
 
 // Replaces `delete_count` elements starting at `start` with `replacement` (caller
-// checks bounds).
-fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
+// checks bounds), returning the removed elements in a fresh buffer so the caller closes
+// them only after `self` and `replacement` are in their final state.
+fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Buf[T] {
 	var rep = replacement
-	if try_steal_buf(self, rep, delete_count) { return }
+	if delete_count == self.len and rep.cap != 0 and self.cap < rep.len {
+		return steal_buf(self, rep)
+	}
 
 	rep_len := rep.len
 	new_len := self.len - delete_count + rep_len
@@ -256,7 +259,7 @@ fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
 		ensure_owned(self)
 	}
 
-	deleted := take_range(self, start, delete_count)
+	removed := take_range(self, start, delete_count)
 	sz := buf_elem_size[T]()
 	tail := self.len - start - delete_count
 	if tail > 0 and sz > 0 {
@@ -273,6 +276,7 @@ fn var Buf[T].splice_range(start, delete_count UInt, replacement Buf[T]) Void {
 	}
 	self.len = new_len
 	rep.len = 0
+	return removed
 }
 
 // Returns a non-owning view of `[start, end)` (caller checks
@@ -325,20 +329,19 @@ fn Buf[UInt8].data_ptr() ConstPtr[UInt8] {
 	return buf_slot_at[UInt8](self.ptr, self.len, 0).as_const()
 }
 
-fn try_steal_buf[T](var dst, src &Buf[T], delete_count UInt) Bool {
-	if delete_count != dst.len or src.cap == 0 or dst.cap >= src.len { return false }
-
-	if dst.cap != 0 { dst.truncate(0) }
-
-	old_ptr := dst.ptr
-	old_cap := dst.cap
+fn steal_buf[T](var dst, src &Buf[T]) Buf[T] {
+	old := if dst.cap != 0 {
+		Buf[T](ptr: dst.ptr, len: dst.len, cap: dst.cap)
+	} else {
+		buf_empty[T]()
+	}
 	dst.ptr = src.ptr
 	dst.len = src.len
 	dst.cap = src.cap
-	src.ptr = old_ptr
+	src.ptr = null
 	src.len = 0
-	src.cap = old_cap
-	return true
+	src.cap = 0
+	return old
 }
 
 fn alloc_owned[T](var buf &Buf[T], cap UInt) Void {
