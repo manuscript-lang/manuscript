@@ -218,7 +218,9 @@ static void rvalue_step_backward(const MsCheckProgram *prog, const HirFunc *fn, 
   }
   if (stamp) {
     if (rv->kind == HRV_USE) mark_op_if_dead(prog, fn, &rv->a, live_places, nplaces, stats);
-    for (uint32_t i = 0; i < rv->nargs; i++) mark_op_if_dead(prog, fn, &rv->args[i], live_places, nplaces, stats);
+    if (rv->kind != HRV_MAKE_TEXT) {
+      for (uint32_t i = 0; i < rv->nargs; i++) mark_op_if_dead(prog, fn, &rv->args[i], live_places, nplaces, stats);
+    }
   }
   use_op(fn, rv->a, live_places, nplaces);
   use_op(fn, rv->b, live_places, nplaces);
@@ -418,6 +420,60 @@ static void activate_borrow_at(const ActiveBorrowList *sites, uint64_t *cur_borr
   }
 }
 
+static void emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
+                               uint32_t nplaces, HirStmtList *out, MsPos pos, MsNode ast, HirOwnStats *stats) {
+  const MsTy ty = fn->places.ptr[pid].ty;
+  const MsDef *def = ms_check_def_of(prog, ty);
+  if (def == NULL || ms_ty_kind(&prog->types, ty) != MS_TY_TYPE || def->fields.len == 0) return;
+  const MsTy *targs = ms_ty_args(&prog->types, ty);
+  const size_t ntargs = ms_ty_arg_count(&prog->types, ty);
+  for (uint32_t fi = (uint32_t)def->fields.len; fi > 0; fi--) {
+    const uint32_t idx = fi - 1;
+    MsTy fty = def->fields.ptr[idx].ty;
+    if (ntargs > 0 && def->variables.len == ntargs && ms_ty_kind(&prog->types, fty) == MS_TY_VARIABLE) {
+      for (size_t vi = 0; vi < ntargs; vi++) {
+        if (def->variables.ptr[vi] == fty) { fty = targs[vi]; break; }
+      }
+    }
+    if (!ty_needs_drop(prog, fty)) continue;
+    const HirPlace parent = fn->places.ptr[pid];
+    HirPlaceId child = HIR_NO_PLACE;
+    for (uint32_t j = 0; j < nplaces; j++) {
+      const HirPlace c = fn->places.ptr[j];
+      if (c.root == parent.root && c.proj_len == parent.proj_len + 1 && hir_place_is_strict_ancestor(fn, pid, j) &&
+          fn->projs.ptr[c.proj_at + parent.proj_len].kind == HP_FIELD &&
+          fn->projs.ptr[c.proj_at + parent.proj_len].idx == idx) {
+        child = j;
+        break;
+      }
+    }
+    if (child != HIR_NO_PLACE) {
+      if (st[child] == HSTATE_MOVED || st[child] == HSTATE_UNINIT) continue;
+      bool child_partial = false;
+      for (uint32_t k = 0; k < nplaces; k++) {
+        if (hir_place_is_strict_ancestor(fn, child, k) && (st[k] == HSTATE_MOVED || st[k] == HSTATE_MAYBE)) {
+          child_partial = true;
+          break;
+        }
+      }
+      if (child_partial) {
+        emit_partial_drops(prog, fn, child, st, nplaces, out, pos, ast, stats);
+        continue;
+      }
+      hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = child, .local = HIR_NO_LOCAL});
+      if (stats != NULL) stats->drops_inserted++;
+    } else {
+      const uint32_t at = (uint32_t)fn->projs.len;
+      for (uint32_t k = 0; k < parent.proj_len; k++) hir_proj_list_push(&fn->projs, fn->projs.ptr[parent.proj_at + k]);
+      hir_proj_list_push(&fn->projs, (HirProj){.kind = HP_FIELD, .idx = idx});
+      const HirPlaceId synth = (HirPlaceId)fn->places.len;
+      hir_place_list_push(&fn->places, (HirPlace){.root = parent.root, .proj_at = at, .proj_len = parent.proj_len + 1, .ty = fty});
+      hir_stmt_list_push(out, (HirStmt){.kind = HS_DROP, .ast = ast, .pos = pos, .dst = synth, .local = HIR_NO_LOCAL});
+      if (stats != NULL) stats->drops_inserted++;
+    }
+  }
+}
+
 static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi, uint8_t *st, uint32_t nplaces,
                            HirLocal *flags, const ActiveBorrowList *sites, uint64_t *cur_borrows,
                            const uint64_t *live_out_bi, bool emit, HirOwnStats *stats, HirDiagList *diags) {
@@ -427,7 +483,12 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
     const HirStmt s = bb->stmts.ptr[si];
     if (s.kind == HS_STORAGE_LIVE) {
       for (uint32_t i = 0; i < nplaces; i++) {
-        if (fn->places.ptr[i].root == s.local) st[i] = HSTATE_UNINIT;
+        if (fn->places.ptr[i].root == s.local) {
+          st[i] = HSTATE_UNINIT;
+          if (emit && flags[i] != HIR_NO_LOCAL) {
+            hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = flags[i], .flag_val = false});
+          }
+        }
       }
       if (emit) hir_stmt_list_push(&out, s);
       continue;
@@ -479,6 +540,7 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
     }
     if (s.kind == HS_STORAGE_DEAD) {
       expire_dead_borrows(sites, cur_borrows, s.local);
+      bool partial_dead = false;
       if (emit) {
         HirPlaceId root_pid = HIR_NO_PLACE;
         for (uint32_t i = 0; i < nplaces; i++) {
@@ -495,16 +557,12 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
               if (hir_place_is_strict_ancestor(fn, root_pid, i) && st[i] == HSTATE_MOVED) { had_partial = true; break; }
             }
             if (had_partial) {
-              for (uint32_t i = 0; i < nplaces; i++) {
-                if (hir_place_is_strict_ancestor(fn, root_pid, i) && fn->places.ptr[i].proj_len == 1 &&
-                    st[i] == HSTATE_LIVE && ty_needs_drop(prog, fn->places.ptr[i].ty)) {
-                  hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = i, .local = HIR_NO_LOCAL});
-                  if (stats != NULL) stats->drops_inserted++;
-                }
-              }
+              partial_dead = true;
+              emit_partial_drops(prog, fn, root_pid, st, nplaces, &out, s.pos, s.ast, stats);
             } else {
               const HirLocal fid = ensure_drop_flag(fn, flags, root_pid, stats);
               hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = root_pid, .local = fid});
+              hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = fid, .flag_val = false});
               if (stats != NULL) stats->drops_inserted++;
             }
           }
@@ -513,7 +571,11 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
       for (uint32_t i = 0; i < nplaces; i++) {
         if (fn->places.ptr[i].root == s.local) st[i] = HSTATE_UNINIT;
       }
-      if (emit) hir_stmt_list_push(&out, s);
+      if (emit) {
+        HirStmt dead_s = s;
+        dead_s.flag_val = partial_dead;
+        hir_stmt_list_push(&out, dead_s);
+      }
       continue;
     }
     if (emit) hir_stmt_list_push(&out, s);
@@ -528,6 +590,9 @@ static void transfer_block(const MsCheckProgram *prog, HirFunc *fn, HirBlock bi,
     }
     if (t->dst != HIR_NO_PLACE && t->dst < nplaces) {
       st[t->dst] = HSTATE_LIVE;
+      if (emit && flags[t->dst] != HIR_NO_LOCAL) {
+        hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .pos = t->pos, .local = flags[t->dst], .flag_val = true});
+      }
       for (uint32_t i = 0; i < nplaces; i++) {
         if (hir_place_is_strict_ancestor(fn, t->dst, i)) st[i] = HSTATE_LIVE;
       }
@@ -704,4 +769,40 @@ bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats
     if (!ms_hir_own_func(prog, &hir->funcs.ptr[i], stats, diags)) ok = false;
   }
   return ok;
+}
+
+void ms_hir_program_free(HirProgram *hir) {
+  if (hir == NULL) return;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    HirFunc *fn = &hir->funcs.ptr[i];
+    for (size_t b = 0; b < fn->blocks.len; b++) hir_stmt_list_free(&fn->blocks.ptr[b].stmts);
+    hir_block_list_free(&fn->blocks);
+    hir_place_list_free(&fn->places);
+    hir_proj_list_free(&fn->projs);
+    hir_capture_list_free(&fn->captures);
+    hir_local_list_free(&fn->locals);
+  }
+  hir_func_list_free(&hir->funcs);
+  ms_arena_free(&hir->arena);
+  ms_free(hir);
+}
+
+static void hir_free_cb(void *p) { ms_hir_program_free(p); }
+
+HirProgram *ms_hir_attach(MsCheckProgram *program) {
+  if (program == NULL) return NULL;
+  if (program->hir != NULL) return program->hir;
+  HirProgram *hir = ms_hir_build_program(program);
+  (void)ms_hir_own_program(program, hir, NULL, NULL);
+  program->hir = hir;
+  program->hir_free = hir_free_cb;
+  return hir;
+}
+
+const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node) {
+  if (hir == NULL) return NULL;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    if (hir->funcs.ptr[i].module == module && hir->funcs.ptr[i].node == node) return &hir->funcs.ptr[i];
+  }
+  return NULL;
 }

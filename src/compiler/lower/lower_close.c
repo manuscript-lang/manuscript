@@ -407,6 +407,15 @@ static bool prepare_method(LowerFn *fn, MsTy checked, MirTy ty, bool fields_only
   return true;
 }
 
+uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty) {
+  MsCloser closer;
+  if (!ms_own_closer_of(cx->program, concrete, &closer) || !lowerable(closer.flags, false) ||
+      ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, concrete))) return MIR_NONE;
+  LowerFn fn = {.cx = cx, .facts = &cx->program->modules.ptr[0].facts, .file = lower_file(cx, 0), .ret = MIR_VOID};
+  uint32_t silent = MIR_NONE;
+  return prepare_method(&fn, concrete, data_ty, false, &silent, NULL) ? silent : MIR_NONE;
+}
+
 uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   MsCloser closer;
   if (!ms_own_closer_of(cx->program, receiver, &closer) || !lowerable(closer.flags, false) ||

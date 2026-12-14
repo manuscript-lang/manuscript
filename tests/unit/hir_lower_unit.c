@@ -464,5 +464,43 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 13: Local resource closing, partial field moves, opt<T> status ABI, unit enum defaults, and literal lists. */
+  run_hir_lower_case(
+      "type Door {\n"
+      "  id Int\n"
+      "}\n"
+      "fn move Door.close() Void! {\n"
+      "  _ := self.id\n"
+      "  return ok()\n"
+      "}\n"
+      "type Room {\n"
+      "  a Door\n"
+      "  b Door\n"
+      "}\n"
+      "enum Mode {\n"
+      "  Fast\n"
+      "  Safe\n"
+      "}\n"
+      "type Cfg {\n"
+      "  mode Mode = Mode.Safe\n"
+      "  limit Int? = null\n"
+      "}\n"
+      "TAGS List[String] := [\"a\", \"b\"]\n"
+      "fn take_b() Door {\n"
+      "  r := Room(Door(1), Door(2))\n"
+      "  return r.b\n"
+      "}\n"
+      "fn main() Int {\n"
+      "  d := take_b()\n"
+      "  c := Cfg()\n"
+      "  s := \"hi\".view_bytes().decode_utf8() or \"\"\n"
+      "  m := match c.mode {\n"
+      "    Fast => 1\n"
+      "    Safe => 2\n"
+      "  }\n"
+      "  return d.id + m + (s.length().to_int() or 0) + (TAGS.length().to_int() or 0)\n"
+      "}\n",
+      true);
+
   return failures == 0 ? 0 : 1;
 }
