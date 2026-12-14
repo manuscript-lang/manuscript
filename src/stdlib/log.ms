@@ -72,6 +72,10 @@ fn bad_data(cause &Error) Error {
 	return Error("logging: invalid data", kind: "EBADMSG")
 }
 
+fn log_limit_exceeded() Error {
+	return Error("logging: limit exceeded", kind: "EOVERFLOW")
+}
+
 // Encodes `fields` as JSON text. Anything `stringify` rejects is `EBADMSG`.
 fn encode_fields[F Data](fields &F) String! {
 	return stringify(fields).map_error(bad_data)
@@ -81,8 +85,8 @@ fn encode_fields[F Data](fields &F) String! {
 // child's text alone when either side is not an object. This runs once per child, never
 // per record.
 fn merge_context(child String, parent &String?) String! {
-	base := parent.clone() or ""
-	if base == "" { return ok(child) }
+	base := parent
+	if base == null or base.is_empty() { return ok(child) }
 
 	left := parse(base).map_error(bad_data)?
 	right := parse(child).map_error(bad_data)?
@@ -98,17 +102,15 @@ fn merge_context(child String, parent &String?) String! {
 }
 
 fn encode_error(cause &Error) Error {
-	if cause.kind == "EOVERFLOW" {
-		return Error("logging: limit exceeded", kind: "EOVERFLOW")
-	}
-	return Error("logging: invalid data", kind: "EBADMSG")
+	if cause.kind == "EOVERFLOW" { return log_limit_exceeded() }
+	return bad_data(cause)
 }
 
 // Appends to an open file. Each logger owns its handle (`duplicate` dups it), so
 // loggers on several threads write without sharing state.
 type FileTransport {
 	file FileHandle
-	closed Bool
+	closed Bool = false
 }
 
 fn FileTransport.write(data &Writable) Void! {
@@ -123,7 +125,7 @@ fn FileTransport.flush() Void! {
 
 fn FileTransport.duplicate() Transport! {
 	if self.closed { return error(log_closed()) }
-	return ok(FileTransport(file: self.file.duplicate()?, closed: false))
+	return ok(FileTransport(file: self.file.duplicate()?))
 }
 
 fn move FileTransport.close() Void! {
@@ -136,7 +138,7 @@ fn move FileTransport.close() Void! {
 // Writes to the process standard-output stream. It keeps no handle: every write reaches
 // the process-wide buffer.
 type StdoutTransport {
-	closed Bool
+	closed Bool = false
 }
 
 fn StdoutTransport.write(data &Writable) Void! {
@@ -153,7 +155,7 @@ fn StdoutTransport.flush() Void! {
 
 fn StdoutTransport.duplicate() Transport! {
 	if self.closed { return error(log_closed()) }
-	return ok(StdoutTransport(closed: false))
+	return ok(StdoutTransport())
 }
 
 fn move StdoutTransport.close() Void! {
@@ -293,10 +295,8 @@ fn move Logger.close() Void! {
 
 // Writes one record at `level`. `data` is JSON text attached as is.
 fn emit(logger &Logger, level LogLevel, message &String, data &String?) Void! {
-	msg := stringify(message)
-	if msg.is_error() { return error(encode_error(msg.err())) }
-
-	var line = f"\{\"level\":{level_value(level)},\"msg\":{msg.get()}"
+	msg := stringify(message).map_error(encode_error)?
+	var line = f"\{\"level\":{level_value(level)},\"msg\":{msg}"
 	if logger.timestamp { line += f",\"time\":{now_ms()}" }
 
 	context := logger.context
@@ -307,11 +307,8 @@ fn emit(logger &Logger, level LogLevel, message &String, data &String?) Void! {
 	line += "}\n"
 
 	max := logger.max_bytes
-	if max != null {
-		if line.length() > max {
-			return error(Error("logging: limit exceeded", kind: "EOVERFLOW"))
-		}
-	}
+	if max != null and line.length() > max { return error(log_limit_exceeded()) }
+
 	return logger.transport.write(line)
 }
 
@@ -335,20 +332,23 @@ export fn create(transport Transport, options &LoggerOptions = LoggerOptions()) 
 // Writes log records to the process standard-output stream.
 // ms: effect std.console.write
 export fn stdout_transport() Transport {
-	return StdoutTransport(closed: false)
+	return StdoutTransport()
 }
 
 // Appends log records to an open file. The transport owns `file`; closing the transport
 // closes it.
 export fn handle_transport(file FileHandle) Transport {
-	return FileTransport(file: file, closed: false)
+	return FileTransport(file: file)
+}
+
+fn open_log_file(path &PathLike) FileHandle! {
+	return open(path, OpenMode.Append, OpenOptions(permissions: 420))
 }
 
 // Appends log records to a file at `path`.
 // ms: effect std.fs.write
 export fn file_transport(path &PathLike) Transport! {
-	file := open(path, OpenMode.Append, OpenOptions(permissions: 420))?
-	return ok(handle_transport(file))
+	return ok(handle_transport(open_log_file(path)?))
 }
 
 // Appends to a file like `file_transport`, but moves it aside when a record would
@@ -357,7 +357,7 @@ export fn file_transport(path &PathLike) Transport! {
 type RotatingTransport {
 	path String
 	max_bytes, keep UInt
-	closed Bool
+	closed Bool = false
 }
 
 fn RotatingTransport.write(data &Writable) Void! {
@@ -369,7 +369,7 @@ fn RotatingTransport.write(data &Writable) Void! {
 		rotate(self.path, self.keep)
 	}
 
-	var file = open(self.path, OpenMode.Append, OpenOptions(permissions: 420))?
+	var file = open_log_file(self.path)?
 	written := file.write(data)
 	void file.close()
 	return written
@@ -382,8 +382,7 @@ fn RotatingTransport.flush() Void! {
 fn RotatingTransport.duplicate() Transport! {
 	if self.closed { return error(log_closed()) }
 	return ok(RotatingTransport(
-		path: self.path.clone(), max_bytes: self.max_bytes, keep: self.keep,
-		closed: false
+		path: self.path.clone(), max_bytes: self.max_bytes, keep: self.keep
 	))
 }
 
@@ -425,10 +424,10 @@ export fn rotating_file_transport(path &PathLike, max_bytes, keep UInt) Transpor
 		return error(Error("logging: invalid input", kind: "EINVAL"))
 	}
 
-	var probe = open(path, OpenMode.Append, OpenOptions(permissions: 420))?
+	var probe = open_log_file(path)?
 	void probe.close()
 	return ok(RotatingTransport(
-		path: path.path_text().clone(), max_bytes: max_bytes, keep: keep, closed: false
+		path: path.path_text().clone(), max_bytes: max_bytes, keep: keep
 	))
 }
 

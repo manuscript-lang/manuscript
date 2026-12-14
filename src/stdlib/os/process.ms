@@ -445,11 +445,14 @@ export fn resource_usage() ResourceUsage! {
 // EINVAL. Identity changes require OS permission and are ENOTSUP on Windows.
 // ms: effect std.process.write
 export fn set_identity(kind IdentityKind, id UInt) Void! {
-	if kind == IdentityKind.Uid { return proc_rt.msstd_process_set_identity(0, id) }
-	if kind == IdentityKind.Gid { return proc_rt.msstd_process_set_identity(1, id) }
-	if kind == IdentityKind.Euid { return proc_rt.msstd_process_set_identity(2, id) }
+	code := match kind {
+		Uid => 0
+		Gid => 1
+		Euid => 2
+		Egid => 3
+	}
 
-	return proc_rt.msstd_process_set_identity(3, id)
+	return proc_rt.msstd_process_set_identity(code, id)
 }
 
 // Replaces the supplementary group list with the given numeric ids, each 0 through
@@ -599,9 +602,9 @@ fn runnable_candidate(
 
 	for extension in extensions {
 		if extension == "" { continue }
-		if runnable(f"{candidate}{extension}", windows) {
-			return f"{candidate}{extension}"
-		}
+
+		full := f"{candidate}{extension}"
+		if runnable(full, windows) { return full }
 	}
 
 	return null

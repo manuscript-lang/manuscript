@@ -50,14 +50,16 @@ export type Message {
 	body String
 }
 
+fn mail_error(message &String) Error {
+	return Error(message.clone(), kind: "EBADMSG")
+}
+
 // Parses one mailbox: `addr`, `<addr>`, `Name <addr>` or `"Quoted, Name" <addr>`.
 // Encoded words in the name are decoded. Comments are not supported. Text that is not
 // a valid mailbox returns `EBADMSG`.
 export fn parse_address(text &String) Address! {
 	trimmed := text.trim()
-	if trimmed.is_empty() {
-		return error(Error("mail: invalid address", kind: "EBADMSG"))
-	}
+	if trimmed.is_empty() { return error(mail_error("mail: invalid address")) }
 
 	var name = ""
 	var address = trimmed.clone()
@@ -65,27 +67,27 @@ export fn parse_address(text &String) Address! {
 
 	if open != null {
 		if not trimmed.ends_with(">") {
-			return error(Error("mail: invalid address", kind: "EBADMSG"))
+			return error(mail_error("mail: invalid address"))
 		}
 
 		name = trimmed.view(0, open).trim().clone()
-		address = trimmed.slice(open + 1, trimmed.length() - 1).trim().clone()
+		address = trimmed.view(open + 1, trimmed.length() - 1).trim().clone()
 	} else if trimmed.contains(">") {
-		return error(Error("mail: invalid address", kind: "EBADMSG"))
+		return error(mail_error("mail: invalid address"))
 	}
 
 	if name.starts_with("\"") {
 		if name.length() < 2 or not name.ends_with("\"") {
-			return error(Error("mail: invalid address", kind: "EBADMSG"))
+			return error(mail_error("mail: invalid address"))
 		}
 
-		name = name.slice(1, name.length() - 1).replace("\\\"", "\"").replace(
-			"\\\\", "\\"
-		)
+		name = name.view(
+			1, name.length() - 1
+		).replace_each({"\\\"": "\"", "\\\\": "\\"})
 	}
 
 	if not valid_address(address) {
-		return error(Error("mail: invalid address", kind: "EBADMSG"))
+		return error(mail_error("mail: invalid address"))
 	}
 
 	return ok(Address(
@@ -107,10 +109,10 @@ fn valid_address(address &String) Bool {
 // The comma-separated pieces of an address list, split outside quotes and angle
 // brackets.
 type AddressSplit {
-	pieces List[String]
-	current String
-	quoted, escaped Bool
-	depth Int
+	pieces List[String] = []
+	current String = ""
+	quoted, escaped Bool = false
+	depth Int = 0
 }
 
 // Follows quotes and angle brackets: a comma inside either does not split.
@@ -148,9 +150,7 @@ fn var AddressSplit.step(c &String) Void {
 // Empty items (a trailing comma) are skipped, and empty text gives an empty list. An
 // invalid item returns `EBADMSG`.
 export fn parse_address_list(text &String) List[Address]! {
-	var split = AddressSplit(
-		pieces: List[String](), current: "", quoted: false, escaped: false, depth: 0
-	)
+	var split = AddressSplit()
 	for c in text.chars() {
 		split.step(c)
 	}
@@ -181,7 +181,7 @@ fn header_end(data &Bytes) HeaderEnd {
 	var line UInt = 0
 
 	while line < size {
-		stop := data.index_of_byte(10, line) or size
+		stop := data.index_of_byte(b'\n', line) or size
 		var text_end = stop
 		if text_end > line and data.get(text_end - 1) == b'\r' { text_end -= 1 }
 
@@ -201,9 +201,7 @@ fn header_end(data &Bytes) HeaderEnd {
 // line endings are accepted; a message without a blank line has an empty body. Empty
 // text or an invalid header block returns `EBADMSG`.
 export fn parse_message(raw &String) Message! {
-	if raw.trim().is_empty() {
-		return error(Error("mail: invalid message", kind: "EBADMSG"))
-	}
+	if raw.trim().is_empty() { return error(mail_error("mail: invalid message")) }
 
 	end := header_end(raw.view_bytes())
 	split := end.at
@@ -215,12 +213,10 @@ export fn parse_message(raw &String) Message! {
 		body = raw.view(end.next, raw.length()).clone()
 	}
 
-	headers := parse_headers(head)
-	if headers.is_error() {
-		return error(Error("mail: invalid message", kind: "EBADMSG"))
-	}
-
-	return ok(Message(headers: headers.get(), body: body))
+	headers := parse_headers(head).map_error(
+		(err) => mail_error("mail: invalid message")
+	)?
+	return ok(Message(headers: headers, body: body))
 }
 
 // The decoded word at the fields after `index`, or null when they are not a word.
@@ -233,9 +229,10 @@ fn encoded_word(fields &List[String], index UInt) String? {
 
 // The text decoded so far while scanning the `?`-separated fields of a header.
 type WordScan {
-	out, head, seg String
-	previous_encoded Bool
-	index UInt
+	seg String
+	out, head String = ""
+	previous_encoded Bool = false
+	index UInt = 0
 }
 
 // Whether the segment is plain text: the last field, or one that does not end a word
@@ -294,9 +291,7 @@ export fn decode_words(text &String) String {
 	// `=` and takes the next three fields (charset, encoding, payload); the field after
 	// them must start with the closing `=`.
 	fields := text.split("?")
-	var scan = WordScan(
-		out: "", head: "", seg: fields[0].clone(), previous_encoded: false, index: 0
-	)
+	var scan = WordScan(seg: fields[0].clone())
 
 	while true {
 		if scan.is_plain(fields) {

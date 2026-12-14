@@ -40,15 +40,11 @@ fn RetryPolicy.wait_after(attempt Int) Duration {
 		return Duration(nanos: 0)
 	}
 
-	var wait = Duration(nanos: self.delay.nanos)
+	var wait = self.delay
 
 	for round in 1..attempt {
-		if wait.compare(self.max_delay) >= 0 { break }
-
-		// Doubling would reach the cap: stop before the product can overflow.
-		if wait.nanos > self.max_delay.nanos / 2 {
-			wait = Duration(nanos: self.max_delay.nanos)
-			break
+		if wait.nanos >= self.max_delay.nanos or wait.nanos > self.max_delay.nanos / 2 {
+			return self.max_delay
 		}
 
 		wait = wait.multiply(2)
@@ -72,18 +68,11 @@ export fn retry[T](
 	while true {
 		result := operation(attempt)
 		if attempt >= policy.attempts or not result.is_error() { return result }
-		if not retry_wanted(retryable, result) { return result }
+		if retryable != null and not retryable(result.err()) { return result }
 
 		void sleep(jittered(policy, attempt)).wait()
 		attempt += 1
 	}
-}
-
-fn retry_wanted[T](retryable & (fn(&Error) Bool)?, result &T!) Bool {
-	accepts := retryable
-	if accepts == null { return true }
-
-	return accepts(result.err())
 }
 
 fn jittered(policy &RetryPolicy, attempt Int) Duration {
@@ -265,7 +254,7 @@ export fn map_concurrent[T Clonable, U](
 		start := (stripe * total) / stripes
 		stop := ((stripe + 1) * total) / stripes
 		mine := items.slice(start, stop)?.clone()
-		running.append(promise(() => stripe_results(mine, work), site: site))
+		running.append(promise(() => ok(mine.map(work)), site: site))
 	}
 
 	var parts = wait_all(running)?
@@ -285,14 +274,6 @@ export fn map_concurrent[T Clonable, U](
 
 	results.reverse()
 	return ok(results)
-}
-
-fn stripe_results[T, U](items &List[T], work fn(&T) U) List[U]! {
-	var out = List[U](reserve: items.length())
-	for item in items {
-		out.append(work(item))
-	}
-	return ok(out)
 }
 
 /*

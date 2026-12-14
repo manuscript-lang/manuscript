@@ -6,7 +6,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	base64_encode from "@std/data/encoding.ms",
-	wrapping_add, wrapping_multiply, wrapping_subtract from "@std/math/bits.ms",
+	leading_zeros, wrapping_add, wrapping_multiply,
+	wrapping_subtract from "@std/math/bits.ms",
 	cos, log, max_int, min_int, sqrt from "@std/math/math.ms",
 	now from "@std/time.ms",
 
@@ -116,11 +117,9 @@ export fn sample[T Clonable](values &List[T], count UInt) List[T]! {
 	if count > values.length() {
 		return error(invalid_input())
 	}
+	if count == 0 { return ok([]) }
 
-	var total UInt = 0
-	if count != 0 { total = values.length() }
-
-	var order = positions(total)
+	var order = 0..values.length()
 	var out = List[T](reserve: count)
 
 	for i in 0..count {
@@ -144,10 +143,6 @@ export fn weighted_choice[T](hold values &List[T], weights &List[Float]) &T?! {
 
 	point := float()?
 	return ok(values[weighted_position(weights, point, total)])
-}
-
-fn positions(count UInt) List[UInt] {
-	return 0..count
 }
 
 // A secure position at least `low` and below `high`.
@@ -294,11 +289,9 @@ fn var SeededRandom.sample[T Clonable](values &List[T], count UInt) List[T] {
 	if count > values.length() {
 		panic("random sample: count must be from 0 to the list length")
 	}
+	if count == 0 { return [] }
 
-	var total UInt = 0
-	if count != 0 { total = values.length() }
-
-	var order = positions(total)
+	var order = 0..values.length()
 	var out = List[T](reserve: count)
 
 	for i in 0..count {
@@ -358,15 +351,7 @@ export fn seeded(seed Int) SeededRandom {
 // 64-bit pattern of a positive count. Draws 64-bit words shifted to the width's bit
 // length and redraws those at or past the width.
 fn draw_below(min, width Int) Int! {
-	var bits = 0
-	var rest = width
-
-	while rest != 0 {
-		rest = rest >>> 1
-		bits += 1
-	}
-
-	shift := 64 - bits
+	shift := leading_zeros(width)
 
 	while true {
 		raw := ms_random_u64()?

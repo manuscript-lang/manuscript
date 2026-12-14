@@ -330,12 +330,12 @@ fn first_failure[T](
 // then), and where the in-order walk has reached.
 type WaitAll[T] {
 	pending List[Promise[T]]
-	slots List[Slot[T]?]
-	members List[Int]
+	slots List[Slot[T]?] = []
+	members List[Int] = []
 	// The first promise not yet taken.
-	head UInt
+	head UInt = 0
 	// Whether some promises could not join the set and are polled instead.
-	partial Bool
+	partial Bool = false
 	// The head a run was last tried for.
 	tried UInt?
 }
@@ -408,9 +408,7 @@ fn var WaitAll[T].step(set Int) Void! {
 // cancelled and waited for before `wait_all` returns that error.
 export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 	count := promises.length()
-	var state = WaitAll[T](
-		pending: promises, slots: [], members: [], head: 0, tried: null, partial: false
-	)
+	var state = WaitAll[T](pending: promises)
 	set := WaitSet(id: msrt_group_new())
 
 	for at in 0..count {
@@ -443,12 +441,11 @@ export fn wait_all[T](promises List[Promise[T]]) List[T]! {
 // cancelled and waited for. Errors are those of `wait`, and an empty list is an
 // error.
 export fn wait_first[T](promises List[Promise[T]]) T! {
-	var pending = promises
-	if pending.is_empty() { return error(Error("nothing to wait for")) }
+	if promises.is_empty() { return error(Error("nothing to wait for")) }
 
-	var ids = pending.map(p => p.id)
+	ids := promises.map(p => p.id)
 	which := msrt_promise_wait_any(ids, -1)
-	return pending[which].wait()
+	return promises[which].wait()
 }
 
 // Returns a promise whose work runs in the task that first waits on it, on that task's

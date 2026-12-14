@@ -365,8 +365,8 @@ fn seek_origin(origin Seek) Int {
 export opaque type Directory {
 	dir_path String
 	entries List[DirectoryEntry]
-	index UInt
-	closed Bool
+	index UInt = 0
+	closed Bool = false
 }
 
 // Releases the directory handle. Safe to call repeatedly; later reads return EBADF.
@@ -885,9 +885,7 @@ export fn open(
 // ms: effect std.fs.read
 export fn open_directory(path &PathLike) Directory! {
 	entries := fs_ops.fs_open_directory_entries(path.path_text())?
-	return ok(Directory(
-		dir_path: path.path_text().clone(), entries: entries, index: 0, closed: false
-	))
+	return ok(Directory(dir_path: path.path_text().clone(), entries: entries))
 }
 
 /*

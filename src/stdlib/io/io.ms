@@ -194,13 +194,16 @@ fn remaining(left, got UInt) UInt {
 	return 0
 }
 
+DEFAULT_CHUNK_BYTES UInt := 65536
+MAX_WHOLE_READ_BYTES UInt := 67108864
+
 // The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
 // may read it whole, else 64 KiB.
 fn read_cap(file_left UInt) UInt {
-	if file_left <= 65536 or msrt_task_read_ctl(3, 0) == 0 { return 65536 }
-	if file_left < 67108864 { return file_left }
-
-	return 67108864
+	if file_left <= DEFAULT_CHUNK_BYTES or msrt_task_read_ctl(3, 0) == 0 {
+		return DEFAULT_CHUNK_BYTES
+	}
+	return file_left.min(MAX_WHOLE_READ_BYTES)
 }
 
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
@@ -297,14 +300,15 @@ fn drain_sink_now(var s &DescriptorSink) Bool {
 
 fn flush_sink_pending(var s &DescriptorSink) Void! {
 	if s.id < 0 { return ok() }
-	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
+
+	s.check_error()?
 
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
 		if wait_fd(s.id, 2)? == 0 { break }
 	}
 
-	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
+	return s.check_error()
 }
 
 // Writes to the runtime descriptor `id`; a negative id fails every write
@@ -328,6 +332,10 @@ export type DescriptorSink {
 	err String = ""
 }
 
+fn DescriptorSink.check_error() Void! {
+	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
+}
+
 // Queues the bytes for the descriptor; returns `EBADF` once it is closed. A write
 // that leaves more than `HIGH_WATER` bytes queued waits until the descriptor has taken
 // them, so a slow reader slows the writer. An OS write failure returns `EIO`, and
@@ -336,11 +344,11 @@ fn var DescriptorSink.write(value Bytes) Void! {
 	if self.closed or self.id < 0 {
 		return error(Error("stream: closed", kind: "EBADF"))
 	}
-	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
 
+	self.check_error()?
 	prepare_sink(self)
 
-	if self.out_start >= 65536 {
+	if self.out_start >= DEFAULT_CHUNK_BYTES {
 		rem := self.out.view(self.out_start, self.out.length()).clone()
 		self.out.clear()
 		self.out.append_bytes(rem)
@@ -348,8 +356,10 @@ fn var DescriptorSink.write(value Bytes) Void! {
 	}
 
 	self.out.append_bytes(value)
-	if self.out.length() - self.out_start >= 65536 { void drain_sink_now(self) }
-	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
+	if self.out.length() - self.out_start >= DEFAULT_CHUNK_BYTES {
+		void drain_sink_now(self)
+	}
+	self.check_error()?
 	if self.out.length() - self.out_start > HIGH_WATER {
 		return flush_sink_pending(self)
 	}
@@ -607,8 +617,8 @@ export interface Transform[A, B] {
 type Through[A, B] {
 	input ReadStream[A]
 	transform Transform[A, B]
-	out List[B]
-	finished Bool
+	out List[B] = []
+	finished Bool = false
 }
 
 fn var Through[A, B].next() B?! {
@@ -619,10 +629,9 @@ fn var Through[A, B].next() B?! {
 
 		step := self.input.next()?
 		var wrote Void! = ok()
-		value := step
 
-		if value != null {
-			wrote = self.transform.step(value, self.out)
+		if step != null {
+			wrote = self.transform.step(step, self.out)
 		} else {
 			self.finished = true
 			wrote = self.transform.finish(self.out)
@@ -645,7 +654,7 @@ fn move Through[A, B].close() Void! {
 
 // Returns a stream of `transform`'s output over `input`. Closing it closes `input`.
 export fn through[A, B](input ReadStream[A], transform Transform[A, B]) ReadStream[B] {
-	return ReadStream[B](Through[A, B](input, transform, [], false))
+	return ReadStream[B](Through[A, B](input: input, transform: transform))
 }
 
 // ---- Process streams -----------------------------------------------------------------------------------------------
@@ -679,14 +688,13 @@ enum ReadStep {
 	NotReady
 }
 
-fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
-	room := if cap > 0 { cap } else { 65536 }
-	result := ms_fd_read(fd, check_ready, room)
-	if result.is_error() {
-		return error(Error(result.err().message.clone(), kind: "EIO"))
-	}
+fn io_error(err Error) Error {
+	return Error(err.message.clone(), kind: "EIO")
+}
 
-	got := result.get()
+fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
+	room := if cap > 0 { cap } else { DEFAULT_CHUNK_BYTES }
+	got := ms_fd_read(fd, check_ready, room).map_error(io_error)?
 	if got == null { return ok(ReadStep.End) }
 	if got.is_empty() { return ok(ReadStep.NotReady) }
 
@@ -694,12 +702,7 @@ fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
 }
 
 fn fd_write_step(fd Int, data &Bytes, start UInt) UInt! {
-	result := ms_fd_write(fd, data, start)
-	if result.is_error() {
-		return error(Error(result.err().message.clone(), kind: "EIO"))
-	}
-
-	return ok(result.get())
+	return ms_fd_write(fd, data, start).map_error(io_error)
 }
 
 type TaskReadLimit {

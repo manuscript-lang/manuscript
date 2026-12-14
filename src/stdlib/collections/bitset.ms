@@ -6,6 +6,7 @@ import (
 
 // Words handled per vector step.
 WIDE UInt := 4
+MAX_INDEX UInt := 1073741823
 
 /*
 A set of small non-negative integers stored one bit each: 8 bytes per 64 candidates, with O(1) add, remove and contains.
@@ -22,9 +23,9 @@ export type BitSet {
 // Adds an index. An index above 1073741823 is `EINVAL` and changes
 // nothing.
 fn var BitSet.add(index UInt) Void! {
-	if index > 1073741823 {
+	if index > MAX_INDEX {
 		return error(Error(
-			f"BitSet: index must be between 0 and 1073741823, found {index}",
+			f"BitSet: index must be between 0 and {MAX_INDEX}, found {index}",
 			kind: "EINVAL"
 		))
 	}
@@ -84,11 +85,10 @@ fn var BitSet.clear() Void {
 // Returns the smallest member that is at least `from`, or `null` when there is no
 // such member.
 fn BitSet.next(from UInt = 0) UInt? {
-	start := from
-	var word = start / 64
+	var word = from / 64
 	if word >= self.words.length() { return null }
 
-	var bits = self.words[word] & ((-1) << signed(start % 64))
+	var bits = self.words[word] & ((-1) << signed(from % 64))
 
 	while true {
 		if bits != 0 { return word * 64 + (trailing_zeros(bits).to_uint64() or 0) }
@@ -219,11 +219,12 @@ fn merge_word(mode Merge, left, right Int) Int {
 fn combine(first, second &BitSet, mode Merge) BitSet {
 	count := merged_length(first, second, mode)
 	var out = List[Int](reserve: count)
-
 	for word in 0..count {
-		left := if word < first.words.length() { first.words[word] } else { 0 }
-		right := if word < second.words.length() { second.words[word] } else { 0 }
-		out.append(merge_word(mode, left, right))
+		out.append(
+			merge_word(
+				mode, first.words.get_or(word, 0), second.words.get_or(word, 0)
+			)
+		)
 	}
 
 	var result = BitSet(words: out)

@@ -55,21 +55,17 @@ fn park(at, goal, column UInt) String {
 // one; `drawn` is the number of rows drawn so far.
 fn approach_row(diff, drawn UInt) UInt {
 	if drawn == 0 { return 0 }
-
-	last := drawn - 1
-	if diff > last { return last }
-
-	return diff
+	return diff.min(drawn - 1)
 }
 
 // Rows drawn so far and where the cursor was left, for diffing the next draw.
 export opaque type Screen {
-	// The rows drawn last.
-	previous List[String]
-	// The row, within `previous`, where the cursor was left.
-	cursor_row UInt
 	// Terminal height in rows, used to tell whether a changed row is still in view.
 	height UInt
+	// The rows drawn last.
+	previous List[String] = []
+	// The row, within `previous`, where the cursor was left.
+	cursor_row UInt = 0
 }
 
 // Draws `rows` on `terminal` and leaves the cursor at `cursor_row` (an index into
@@ -127,9 +123,7 @@ fn var Screen.render(rows &List[String], cursor_row, cursor_column UInt) String 
 fn var Screen.reset() Void {
 	self.previous = List[String]()
 	self.cursor_row = 0
-
-	size := terminal_size()
-	if size.is_ok() { self.height = size.get().rows }
+	if size := terminal_size() { self.height = size.rows }
 }
 
 // Updates the terminal height after a `Resize` event.
@@ -141,14 +135,13 @@ fn var Screen.resize(rows UInt) Void {
 // or 24 when unknown.
 // ms: effect std.console.read
 export fn screen() Screen {
-	size := terminal_size()
 	var rows UInt = 24
-	if size.is_ok() { rows = size.get().rows }
-	return Screen(previous: List[String](), cursor_row: 0, height: rows)
+	if size := terminal_size() { rows = size.rows }
+	return Screen(height: rows)
 }
 
 fn first_difference(before, after &List[String]) UInt {
-	limit := if before.length() < after.length() { before.length() } else { after.length() }
+	limit := before.length().min(after.length())
 	var i UInt = 0
 	while i < limit and before[i] == after[i] { i += 1 }
 	return i
