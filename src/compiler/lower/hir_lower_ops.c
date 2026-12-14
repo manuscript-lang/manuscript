@@ -798,3 +798,116 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   return true;
 }
+
+void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn) {
+  MirBuilder *b = hl->b;
+  Lower *cx = hl->cx;
+  const MirValue addr = hl_place_addr(hl, dst, NULL);
+  MirBlock done = MIR_NONE;
+  if (flag_local != HIR_NO_LOCAL) {
+    const MirValue f =
+        hl->slots[flag_local] != MIR_NONE ? mir_b_load(b, hl->slots[flag_local], MIR_BOOL) : mir_b_use_var(b, hl->vars[flag_local]);
+    const MirBlock run = mir_b_new_block(b);
+    done = mir_b_new_block(b);
+    mir_b_cond(b, f, run, done);
+    mir_b_seal_block(b, run);
+    mir_b_switch_to(b, run);
+  }
+  if (dst < hl->hfn->places.len && hl->hfn->places.ptr[dst].proj_len == 0 && hl->res_live != NULL) {
+    const HirLocal root = hl->hfn->places.ptr[dst].root;
+    if (hl->res_live[root] != MIR_NONE) mir_b_store(b, hl->res_live[root], mir_b_bconst(b, false));
+  }
+  (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
+  const MirFunc *cf = &cx->module->funcs.ptr[closer];
+  if (hl->close_err_slot != MIR_NONE && cf->has_slot_result) {
+    const MirValue res = mir_b_call1(b, cf->slot_result, addr);
+    (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+    const MirTy rty = mir_b_ty(b, res);
+    uint32_t ralt = 0;
+    if (lower_result_def(cx->module, rty, &ralt) && cx->module->alts.ptr[ralt].cases[1].nfields > 0 &&
+        cx->module->alts.ptr[ralt].cases[1].fields[0].ty == hl->err_ty) {
+      const MirValue is_err = mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, res), mir_b_iconst(b, 0));
+      const MirBlock err_bb = mir_b_new_block(b), ok_bb = mir_b_new_block(b), after = mir_b_new_block(b);
+      mir_b_cond(b, is_err, err_bb, ok_bb);
+      mir_b_seal_block(b, err_bb);
+      mir_b_seal_block(b, ok_bb);
+      mir_b_switch_to(b, err_bb);
+      const MirValue err = mir_b_alt_get(b, res, ralt, 1, 0, hl->err_ty);
+      if (mir_needs_drop(cx->module, rty)) mir_b_forget(b, res);
+      if (mid_fn) {
+        for (size_t i = hl->hfn->locals.len; i > 0; i--) {
+          const size_t k = i - 1;
+          if (hl->res_closer[k] == MIR_NONE || hl->res_live[k] == MIR_NONE) continue;
+          const MirBlock crun = mir_b_new_block(b), cdone = mir_b_new_block(b);
+          mir_b_cond(b, mir_b_load(b, hl->res_live[k], MIR_BOOL), crun, cdone);
+          mir_b_seal_block(b, crun);
+          mir_b_switch_to(b, crun);
+          mir_b_store(b, hl->res_live[k], mir_b_bconst(b, false));
+          (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
+          (void)mir_b_call1(b, hl->res_closer[k], hl->slots[k]);
+          (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+          mir_b_jmp(b, cdone);
+          mir_b_seal_block(b, cdone);
+          mir_b_switch_to(b, cdone);
+        }
+        mir_b_ret(b, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), b->func.ret));
+      } else {
+        const MirValue prev = mir_b_load(b, hl->close_err_slot, hl->opt_err_ty);
+        const MirBlock keep_bb = mir_b_new_block(b), drop_bb = mir_b_new_block(b);
+        mir_b_cond(b, mir_b_opt_is_some(b, prev), drop_bb, keep_bb);
+        mir_b_seal_block(b, keep_bb);
+        mir_b_seal_block(b, drop_bb);
+        mir_b_switch_to(b, keep_bb);
+        mir_b_store(b, hl->close_err_slot, mir_b_opt_some(b, err, hl->opt_err_ty));
+        mir_b_jmp(b, after);
+        mir_b_switch_to(b, drop_bb);
+        if (mir_needs_drop(cx->module, hl->err_ty)) mir_b_drop(b, err);
+        mir_b_jmp(b, after);
+      }
+      mir_b_switch_to(b, ok_bb);
+      if (mir_needs_drop(cx->module, rty)) mir_b_drop(b, res);
+      mir_b_jmp(b, after);
+      mir_b_seal_block(b, after);
+      mir_b_switch_to(b, after);
+    } else if (mir_needs_drop(cx->module, rty)) {
+      mir_b_drop(b, res);
+    }
+  } else {
+    (void)mir_b_call1(b, closer, addr);
+    (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+  }
+  if (done != MIR_NONE) {
+    mir_b_jmp(b, done);
+    mir_b_seal_block(b, done);
+    mir_b_switch_to(b, done);
+  }
+}
+
+MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
+  if (hl->close_err_slot == MIR_NONE) return rv;
+  MirBuilder *b = hl->b;
+  const MirValue ce = mir_b_load(b, hl->close_err_slot, hl->opt_err_ty);
+  const MirBlock has_ce = mir_b_new_block(b), no_ce = mir_b_new_block(b), join = mir_b_new_block(b);
+  const MirValue out = mir_b_add_block_param(b, join, ret_ty, MM_MOVE);
+  mir_b_cond(b, mir_b_opt_is_some(b, ce), has_ce, no_ce);
+  mir_b_seal_block(b, has_ce);
+  mir_b_seal_block(b, no_ce);
+  mir_b_switch_to(b, has_ce);
+  const MirValue err = mir_b_opt_get(b, ce, hl->err_ty);
+  const MirBlock use_ce = mir_b_new_block(b), keep_rv = mir_b_new_block(b);
+  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), use_ce, keep_rv);
+  mir_b_seal_block(b, use_ce);
+  mir_b_seal_block(b, keep_rv);
+  mir_b_switch_to(b, use_ce);
+  if (mir_needs_drop(hl->cx->module, ret_ty)) mir_b_drop(b, rv);
+  const MirValue wrapped = mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), ret_ty);
+  mir_b_br(b, join, &wrapped, 1);
+  mir_b_switch_to(b, keep_rv);
+  if (mir_needs_drop(hl->cx->module, hl->err_ty)) mir_b_drop(b, err);
+  mir_b_br(b, join, &rv, 1);
+  mir_b_switch_to(b, no_ce);
+  mir_b_br(b, join, &rv, 1);
+  mir_b_seal_block(b, join);
+  mir_b_switch_to(b, join);
+  return out;
+}
