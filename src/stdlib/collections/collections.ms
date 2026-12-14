@@ -269,7 +269,7 @@ fn List[T].map[U](transform fn(&T) U) List[U] {
 fn List[T].flat_map[U](transform fn(&T) List[U]) List[U] {
 	var out = List[U]()
 	for item in self {
-		out.splice(out.length(), 0, transform(item))
+		out.append_all(transform(item))
 	}
 	return out
 }

@@ -2,7 +2,7 @@
 // ms: allow_effect ffi
 
 import (
-	Bytes, BytesBuilder, join from "@std/bytes.ms",
+	Bytes from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
 	ZLIB_DEFLATE, ZLIB_GZIP, ZLIB_ZLIB from "@std/internal/abi/types.ms",
@@ -428,7 +428,7 @@ fn drain_tar(var tar &TarEntries, var out &List[ArchiveEntry], ended Bool) Void!
 	while true {
 		if tar.buffer.length() >= 512 and is_zero_block(tar.buffer, 0) {
 			tar.done = true
-			tar.buffer = join([])
+			tar.buffer = Bytes()
 			return ok(void)
 		}
 
@@ -451,16 +451,12 @@ fn drain_tar(var tar &TarEntries, var out &List[ArchiveEntry], ended Bool) Void!
 export fn tar_entries(
 	input ReadStream[Bytes], options &ArchiveOptions = ArchiveOptions()
 ) ReadStream[ArchiveEntry] {
-	var zeros = BytesBuilder()
-	zeros.reserve(1024)
-	for index in 0..1024 {
-		zeros.append(0)
-	}
+	end_zeros List[UInt8] := [0].repeated(1024)
 	return through[Bytes, ArchiveEntry](
 		input,
 		TarEntries(
-			options: options.clone(), buffer: join([]), count: 0, total: 0, done: false,
-			end: zeros.build(), names: Set[String](), files: Set[String](),
+			options: options.clone(), buffer: Bytes(), count: 0, total: 0, done: false,
+			end: Bytes(end_zeros), names: Set[String](), files: Set[String](),
 			parents: Set[String]()
 		),
 	)

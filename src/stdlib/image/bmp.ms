@@ -3,6 +3,7 @@ import (
 	bad, byte, byte_up, color_mode, pixel_count, too_big,
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
+	trailing_zeros from "@std/math/bits.ms",
 
 	put16, put32 from "@std/internal/bytes/le.ms",
 	signed from "@std/internal/runtime/errors.ms",
@@ -18,9 +19,7 @@ fn bmp_raw_dimension(data &Bytes, old Bool, at16, at32 UInt) Int {
 }
 
 fn mask_shift(mask UInt) Int {
-	var shift = 0
-	while ((mask >>> shift) & 1) == 0 { shift += 1 }
-	return shift
+	return trailing_zeros(mask.to_int_wrapping())
 }
 
 // Extracts a bit-field channel at `shift` with maximum value `peak` and scales it to
@@ -36,12 +35,14 @@ type BmpInfo {
 	// The dimensions as read, signed, with the height's sign dropped (top_down keeps
 	// it).
 	raw_width, raw_height Int
-	top_down, bitfields, alpha Bool
+	top_down Bool
 	// Bytes per palette entry, entries in use, and where the palette starts.
-	entry, palette_size, palette_at UInt
+	entry UInt
+	bitfields, alpha Bool = false
+	palette_size, palette_at UInt = 0
 	// Red, green, blue and alpha masks, and each one's shift and largest value.
-	masks, peaks List[UInt]
-	shifts List[Int]
+	masks, peaks List[UInt] = [0, 0, 0, 0]
+	shifts List[Int] = [0, 0, 0, 0]
 }
 
 // The fields of the info header: the old 12-byte header has 16-bit sizes and no
@@ -50,7 +51,7 @@ fn bmp_fields(data &Bytes, header UInt) BmpInfo {
 	old := header == 12
 	raw_width := bmp_raw_dimension(data, old, 18, 18)
 	raw_height := bmp_raw_dimension(data, old, 20, 22)
-	height := if raw_height < 0 { 0 - raw_height } else { raw_height }
+	height := raw_height.abs()
 	return BmpInfo(
 		width: raw_width.to_uint64() or 0,
 		height: height.to_uint64() or 0,
@@ -70,18 +71,11 @@ fn bmp_fields(data &Bytes, header UInt) BmpInfo {
 		offset: data.uint32_le(10).get_or(0).to_uint64(),
 		header: header,
 		top_down: raw_height < 0,
-		bitfields: false,
-		alpha: false,
 		entry: if old {
 			3
 		} else {
 			4
-		},
-		palette_size: 0,
-		palette_at: 0,
-		masks: [0, 0, 0, 0],
-		shifts: [0, 0, 0, 0],
-		peaks: [0, 0, 0, 0],
+		}
 	)
 }
 
@@ -320,8 +314,7 @@ fn bmp_has_alpha(pixels &List[UInt8], count UInt) Bool {
 
 // The 14-byte file header: signature, file size, and where the pixels start.
 fn bmp_file_header(var out &BytesBuilder, size, header UInt) Void {
-	out.append(byte(66))
-	out.append(byte(77))
+	out.extend([b'B', b'M'])
 	put32(out, size)
 	put32(out, 0)
 	put32(out, 14 + header)
@@ -345,13 +338,11 @@ fn bmp_info_header(var out &BytesBuilder, header, width, height, bytes_per UInt)
 
 // Red, green, blue and alpha masks, then the color space and its unused fields.
 fn bmp_masks_block(var out &BytesBuilder) Void {
-	put32(out, 16711680)
-	put32(out, 65280)
-	put32(out, 255)
-	put32(out, 4278190080)
-	for _field in 0..13 {
-		put32(out, 0)
-	}
+	put32(out, 0x00FF0000)
+	put32(out, 0x0000FF00)
+	put32(out, 0x000000FF)
+	put32(out, 0xFF000000)
+	out.extend([byte(0)].repeated(52))
 }
 
 // Appends the pixel at `at` as blue, green, red and, with alpha, its alpha; gray
@@ -375,13 +366,10 @@ export fn encode_bmp(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	}
 
 	alpha := channels % 2 == 0
-	var bytes_per UInt = 3
-	if alpha { bytes_per = 4 }
+	bytes_per UInt := if alpha { 4 } else { 3 }
 
 	// Alpha uses a 108-byte BITMAPV4HEADER with explicit masks so other readers see it.
-	var header UInt = 40
-	if alpha { header = 108 }
-
+	header UInt := if alpha { 108 } else { 40 }
 	row := ((width * bytes_per * 8 + 31) / 32) * 4
 	size := 14 + header + row * height
 	if size > 4294967295 { return error(too_big("BMP is larger than 4 GiB")) }
@@ -391,15 +379,15 @@ export fn encode_bmp(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 	bmp_info_header(out, header, width, height, bytes_per)
 	if alpha { bmp_masks_block(out) }
 
+	pad List[UInt8] := [0].repeated(row - width * bytes_per)
+
 	for y in 0..height {
 		for x in 0..width {
 			bmp_store_pixel(
 				out, pixels, ((height - 1 - y) * width + x) * channels, channels
 			)
 		}
-		for _pad in 0..row - width * bytes_per {
-			out.append(byte(0))
-		}
+		out.extend(pad)
 	}
 
 	return ok(out.build())
