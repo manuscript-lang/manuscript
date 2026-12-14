@@ -298,17 +298,21 @@ fn drain_sink_now(var s &DescriptorSink) Bool {
 	return true
 }
 
+fn check_sink_error(s &DescriptorSink) Void! {
+	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
+}
+
 fn flush_sink_pending(var s &DescriptorSink) Void! {
 	if s.id < 0 { return ok() }
 
-	s.check_error()?
+	check_sink_error(s)?
 
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
 		if wait_fd(s.id, 2)? == 0 { break }
 	}
 
-	return s.check_error()
+	return check_sink_error(s)
 }
 
 // Writes to the runtime descriptor `id`; a negative id fails every write
@@ -332,10 +336,6 @@ export type DescriptorSink {
 	err String = ""
 }
 
-fn DescriptorSink.check_error() Void! {
-	if not self.err.is_empty() { return error(Error(self.err.clone(), kind: "EIO")) }
-}
-
 // Queues the bytes for the descriptor; returns `EBADF` once it is closed. A write
 // that leaves more than `HIGH_WATER` bytes queued waits until the descriptor has taken
 // them, so a slow reader slows the writer. An OS write failure returns `EIO`, and
@@ -345,7 +345,7 @@ fn var DescriptorSink.write(value Bytes) Void! {
 		return error(Error("stream: closed", kind: "EBADF"))
 	}
 
-	self.check_error()?
+	check_sink_error(self)?
 	prepare_sink(self)
 
 	if self.out_start >= DEFAULT_CHUNK_BYTES {
@@ -359,7 +359,7 @@ fn var DescriptorSink.write(value Bytes) Void! {
 	if self.out.length() - self.out_start >= DEFAULT_CHUNK_BYTES {
 		void drain_sink_now(self)
 	}
-	self.check_error()?
+	check_sink_error(self)?
 	if self.out.length() - self.out_start > HIGH_WATER {
 		return flush_sink_pending(self)
 	}
