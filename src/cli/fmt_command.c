@@ -18,7 +18,7 @@
 #include "base/path.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
-#include "cli/display.h"
+#include "cli/files.h"
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
 #include "compiler/syntax/walk.h"

@@ -4,7 +4,7 @@
 
 #include "base/arena.h"
 #include "base/safe.h"
-#include "cli/build_type.h"
+#include "cli/invocation.h"
 
 /* `argv` holds the arguments after the command. Returns the process status. */
 int ms_build_command(int argc, char **argv);
