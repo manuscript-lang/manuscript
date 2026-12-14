@@ -39,4 +39,15 @@ void lsp_input_done(LspInput *input, bool is_string, MsSpan id);
  * would stop `exit` from flushing the streams. Flushes the output first. */
 _Noreturn void lsp_input_exit(int status);
 
+
+#include "lsp/lsp_analysis.h"
+#include "tooling/json_value.h"
+
+/* The member `key` of an object when it has the kind `kind`, else NULL. */
+const MsJson *lsp_json_member(const MsJson *object, const char *key, MsJsonKind kind);
+bool lsp_json_position(const MsJson *value, LspPosition *position);
+
+/* Stores an opened document, or applies a change transaction to an open one. */
+bool lsp_sync_change(LspDocList *docs, bool open, const MsJson *params);
+
 #endif

@@ -15,7 +15,6 @@
 #include "base/env.h"
 #include "tooling/json_value.h"
 #include "lsp/lsp_input.h"
-#include "lsp/lsp_sync.h"
 
 enum { RESTART_LIMIT = 5, SOURCE_CLIENT = 0 };
 #define RESTART_WINDOW_NS ((uint64_t)30 * 1000000000u)

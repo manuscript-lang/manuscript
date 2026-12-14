@@ -18,10 +18,8 @@
 #include "lsp/lsp_input.h"
 #include "lsp/lsp_internal.h"
 #include "lsp/lsp_nav.h"
-#include "lsp/lsp_semantic.h"
 #include "lsp/lsp_signature.h"
 #include "lsp/lsp_supervisor.h"
-#include "lsp/lsp_sync.h"
 #include "lsp/lsp_workspace.h"
 #include "lsp/lsp_symbols.h"
 
