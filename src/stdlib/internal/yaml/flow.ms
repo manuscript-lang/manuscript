@@ -1,4 +1,6 @@
 import (
+	YamlValue from "@std/data/yaml.ms",
+
 	Flow, advance, blank_before, blank_trim_end, blank_trim_start, blank_trim_view,
 	charge, col_of, collection_key, count, cur, flow_invalid, flow_position, flow_space,
 	invalid, source_column, source_line, step from "@std/internal/yaml/base.ms",
@@ -7,8 +9,9 @@ import (
 	ExplicitPart, MappingHead, block_lead, chain_open, compact_open, explicit_at,
 	explicit_key_part, explicit_rewrite, explicit_value_part, key_head, mapping_head,
 	nested_indent, sequence_head from "@std/internal/yaml/heads.ms",
-	Build, Parser, anchor_name, define_anchor, explicit_start, merge_into, plain_kind,
-	plain_leaf, quoted, string_tag, tag_token from "@std/internal/yaml/scalar.ms",
+	Parser, anchor_name, define_anchor, explicit_start, key_text, merge_into,
+	plain_kind, plain_leaf, quoted, scalar_value, string_tag,
+	tag_token from "@std/internal/yaml/scalar.ms",
 	skip, structured_lead from "@std/internal/yaml/scan.ms",
 )
 
@@ -33,12 +36,12 @@ enum FlowPhase {
 }
 
 // A flow container suspended while its child is read.
-type FlowFrame[V] {
+type FlowFrame {
 	kind FrameKind = FrameKind.Root
 	level UInt = 0
 	anchors List[String] = []
-	items List[V] = []
-	entries Map[String, V] = Map[String, V]()
+	items List[YamlValue] = []
+	entries Map[String, YamlValue] = Map[String, YamlValue]()
 	explicit Set[String] = Set[String]()
 	name String = ""
 	quoted_key, single Bool = false
@@ -47,8 +50,8 @@ type FlowFrame[V] {
 // The state of a flow value read without recursion. `frames` holds the open containers,
 // innermost last, under a root frame. A mapping opened by `key: value` inside a
 // sequence is `single` and holds that one entry.
-type FlowRun[V] {
-	frames List[FlowFrame[V]]
+type FlowRun {
+	frames List[FlowFrame]
 	child_key Bool
 	empty_key, explicit_pair Bool = false
 	leaf_start UInt = 0
@@ -57,8 +60,8 @@ type FlowRun[V] {
 
 // What reading past a finished value leaves: the value to hand on, and whether the
 // innermost container is complete with its closing bracket at the cursor.
-type FlowNext[V] {
-	done V
+type FlowNext {
+	done YamlValue
 	closing Bool
 }
 
@@ -69,15 +72,13 @@ type FlowProps {
 	depth UInt
 }
 
-fn innermost[V](run &FlowRun[V]) UInt {
+fn innermost(run &FlowRun) UInt {
 	return run.frames.length() - 1
 }
 
 // The text of the key of a one-entry mapping inside a flow sequence. An implicit key
 // must stay on one line from offset `from` to the cursor.
-fn pair_key_text[V Clonable, B Build[V]](
-	p &Parser[V, B], flow &Flow, key &V, from UInt, empty Bool
-) String! {
+fn pair_key_text(p &Parser, flow &Flow, key &YamlValue, from UInt, empty Bool) String! {
 	if flow.text.view(from, flow.pos).contains("\n") {
 		return error(
 			flow_invalid(
@@ -87,7 +88,7 @@ fn pair_key_text[V Clonable, B Build[V]](
 	}
 	if empty { return ok("") }
 
-	scalar := p.build.key_text(key)
+	scalar := key_text(key)
 	if scalar == null {
 		return error(collection_key(flow_position(flow, flow.pos).line))
 	}
@@ -96,14 +97,14 @@ fn pair_key_text[V Clonable, B Build[V]](
 }
 
 // A one-entry mapping from `key` to null.
-fn null_pair[V Clonable, B Build[V]](p &Parser[V, B], key &String) V {
-	var only = Map[String, V]()
-	only.add(key.clone(), p.build.null_value())
-	return p.build.object(only)
+fn null_pair(p &Parser, key &String) YamlValue {
+	var only = Map[String, YamlValue]()
+	only.add(key.clone(), YamlValue.Null)
+	return YamlValue.ObjectValue(only)
 }
 
 // The value of the alias at the cursor, which sits on `*`.
-fn flow_alias[V Clonable, B Build[V]](var p &Parser[V, B], var flow &Flow) V! {
+fn flow_alias(var p &Parser, var flow &Flow) YamlValue! {
 	advance(flow)
 
 	name := anchor_name(flow)?
@@ -117,25 +118,23 @@ fn flow_alias[V Clonable, B Build[V]](var p &Parser[V, B], var flow &Flow) V! {
 }
 
 // A scalar, alias or quoted string at the cursor, whose first code is `c`.
-fn flow_leaf[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, c Int, key, pair Bool
-) V! {
+fn flow_leaf(var p &Parser, var flow &Flow, c Int, key, pair Bool) YamlValue! {
 	if c == 42 { return flow_alias(p, flow) }
-	if c == 34 or c == 39 { return ok(p.build.text(quoted(flow)?)) }
+	if c == 34 or c == 39 { return ok(YamlValue.StringValue(quoted(flow)?)) }
 	if c == 35 {
 		return error(flow_invalid(flow, "a comment needs whitespace before its hash"))
 	}
 
 	text := plain_leaf(flow, key, pair)?
-	if key or flow.force_string { return ok(p.build.text(text)) }
+	if key or flow.force_string { return ok(YamlValue.StringValue(text)) }
 
-	return ok(p.build.scalar(plain_kind(text), text))
+	return ok(scalar_value(plain_kind(text), text))
 }
 
 // Reads one tag, anchor or `?` marker before a flow node and reports whether to look
 // for more.
-fn flow_property[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], var props &FlowProps
+fn flow_property(
+	var p &Parser, var flow &Flow, var run &FlowRun, var props &FlowProps
 ) Bool! {
 	if cur(flow) == 33 {
 		tag := tag_token(flow, p.ctx.tag_handles)?
@@ -165,9 +164,7 @@ fn flow_property[V Clonable, B Build[V]](
 }
 
 // Reads the tags, anchors and `? ` markers before a flow node at `depth`.
-fn flow_props[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], depth UInt
-) FlowProps! {
+fn flow_props(var p &Parser, var flow &Flow, var run &FlowRun, depth UInt) FlowProps! {
 	var props = FlowProps(
 		as_string: flow.force_string, is_key: run.child_key, written: [], depth: depth
 	)
@@ -184,7 +181,7 @@ fn flow_props[V Clonable, B Build[V]](
 }
 
 // Opens the flow container `c` (`[` or `{`) with the anchors written before it.
-fn flow_open[V](var flow &Flow, var run &FlowRun[V], c Int, props FlowProps) Void! {
+fn flow_open(var flow &Flow, var run &FlowRun, c Int, props FlowProps) Void! {
 	flow.delimited = true
 	if props.is_key or run.explicit_pair {
 		return error(collection_key(flow_position(flow, flow.pos).line))
@@ -192,19 +189,17 @@ fn flow_open[V](var flow &Flow, var run &FlowRun[V], c Int, props FlowProps) Voi
 
 	advance(flow)
 	flow_space(flow)
-	run.frames.append(
-		FlowFrame[V](
-			kind: if c == 91 { FrameKind.Sequence } else { FrameKind.Mapping },
-			level: props.depth, anchors: props.written
-		)
-	)
+	run.frames.append(FlowFrame(
+		kind: if c == 91 { FrameKind.Sequence } else { FrameKind.Mapping },
+		level: props.depth, anchors: props.written
+	))
 	run.phase = FlowPhase.Open
 }
 
 // Reads a scalar, alias or quoted string after its properties.
-fn flow_scalar[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], c Int, props &FlowProps
-) V! {
+fn flow_scalar(
+	var p &Parser, var flow &Flow, var run &FlowRun, c Int, props &FlowProps
+) YamlValue! {
 	flow.force_string = props.as_string
 	run.leaf_start = flow.pos
 
@@ -219,9 +214,7 @@ fn flow_scalar[V Clonable, B Build[V]](
 
 // Begins a value inside the innermost container: reads its properties, then opens a
 // container or reads a leaf. A container returns null as a placeholder.
-fn flow_begin[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) V! {
+fn flow_begin(var p &Parser, var flow &Flow, var run &FlowRun) YamlValue! {
 	t := innermost(run)
 	level := run.frames[t].level
 	depth := if run.frames[t].kind == FrameKind.Root { level } else { level + 1 }
@@ -233,7 +226,7 @@ fn flow_begin[V Clonable, B Build[V]](
 
 	if c == 91 or c == 123 {
 		flow_open(flow, run, c, props)?
-		return ok(p.build.null_value())
+		return ok(YamlValue.Null)
 	}
 
 	return flow_scalar(p, flow, run, c, props)
@@ -249,9 +242,7 @@ fn merge_failure(flow &Flow, cause Error) Error {
 }
 
 // Stores a finished mapping value under the innermost frame's key.
-fn flow_entry[V Clonable, B Build[V]](
-	p &Parser[V, B], flow &Flow, var run &FlowRun[V], value &V
-) Void! {
+fn flow_entry(p &Parser, flow &Flow, var run &FlowRun, value &YamlValue) Void! {
 	t := innermost(run)
 	name := run.frames[t].name.clone()
 	if run.frames[t].explicit.contains(name) {
@@ -262,7 +253,7 @@ fn flow_entry[V Clonable, B Build[V]](
 
 	if name == "<<" and not run.frames[t].quoted_key {
 		merged := merge_into(
-			p, flow.line, col_of(flow.pos) + 1, run.frames[t].entries, value
+			flow.line, col_of(flow.pos) + 1, run.frames[t].entries, value
 		)
 		if merged.is_error() { return error(merge_failure(flow, merged.into_err())) }
 	} else {
@@ -272,7 +263,7 @@ fn flow_entry[V Clonable, B Build[V]](
 
 // Consumes the comma after an entry, if there is one, and reports whether the closing
 // bracket `closer` is at the cursor instead.
-fn separator[V](var flow &Flow, var run &FlowRun[V], closer Int, reason &String) Bool! {
+fn separator(var flow &Flow, var run &FlowRun, closer Int, reason &String) Bool! {
 	if cur(flow) == closer { return ok(true) }
 	if step(flow) != 44 { return error(flow_invalid(flow, reason)) }
 
@@ -283,8 +274,8 @@ fn separator[V](var flow &Flow, var run &FlowRun[V], closer Int, reason &String)
 
 // Hands a finished `key: value` or `? key` pair inside a sequence on: an explicit key
 // with no colon maps to null, and `key:` opens a one-entry mapping for its value.
-fn flow_pair[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], key &V, colon Bool
+fn flow_pair(
+	var p &Parser, var flow &Flow, var run &FlowRun, key &YamlValue, colon Bool
 ) Void! {
 	t := innermost(run)
 	level := run.frames[t].level
@@ -309,7 +300,7 @@ fn flow_pair[V Clonable, B Build[V]](
 	advance(flow)
 	flow_space(flow)
 	run.frames.append(
-		FlowFrame[V](
+		FlowFrame(
 			kind: FrameKind.Mapping, level: level + 1, name: name, single: true
 		)
 	)
@@ -317,43 +308,43 @@ fn flow_pair[V Clonable, B Build[V]](
 }
 
 // Hands a finished value to the sequence at the top of the stack.
-fn sequence_after[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
-) FlowNext[V]! {
+fn sequence_after(
+	var p &Parser, var flow &Flow, var run &FlowRun, done YamlValue
+) FlowNext! {
 	flow_space(flow)
 
 	colon := cur(flow) == 58
 
 	if colon or run.explicit_pair {
 		flow_pair(p, flow, run, done, colon)?
-		return ok(FlowNext[V](done: p.build.null_value(), closing: false))
+		return ok(FlowNext(done: YamlValue.Null, closing: false))
 	}
 
 	run.frames[innermost(run)].items.append(done)
 
 	closing := separator(flow, run, 93, "expected sequence comma")?
-	return ok(FlowNext[V](done: p.build.null_value(), closing: closing))
+	return ok(FlowNext(done: YamlValue.Null, closing: closing))
 }
 
 // Hands a finished value to the mapping at the top of the stack.
-fn mapping_after[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
-) FlowNext[V]! {
+fn mapping_after(
+	var p &Parser, var flow &Flow, var run &FlowRun, done YamlValue
+) FlowNext! {
 	flow_entry(p, flow, run, done)?
 
 	if run.frames[innermost(run)].single {
-		frame := run.frames.pop() or FlowFrame[V]()
-		return ok(FlowNext[V](done: p.build.object(frame.entries), closing: false))
+		frame := run.frames.pop() or FlowFrame()
+		return ok(FlowNext(done: frame_value(frame), closing: false))
 	}
 
 	flow_space(flow)
 
 	closing := separator(flow, run, 125, "expected mapping comma")?
-	return ok(FlowNext[V](done: p.build.null_value(), closing: closing))
+	return ok(FlowNext(done: YamlValue.Null, closing: closing))
 }
 
 // Reads what follows the opening bracket or a comma of a sequence.
-fn sequence_next[V](flow &Flow, var run &FlowRun[V]) Bool! {
+fn sequence_next(flow &Flow, var run &FlowRun) Bool! {
 	c := cur(flow)
 	if c == 93 { return ok(true) }
 	if c == 0 or c == 44 {
@@ -365,9 +356,7 @@ fn sequence_next[V](flow &Flow, var run &FlowRun[V]) Bool! {
 }
 
 // A `?` key with nothing after it before a delimiter is an empty key with a null value.
-fn flow_empty_key[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) Bool! {
+fn flow_empty_key(var p &Parser, var flow &Flow, var run &FlowRun) Bool! {
 	if not explicit_start(flow) { return ok(false) }
 
 	advance(flow)
@@ -383,12 +372,10 @@ fn flow_empty_key[V Clonable, B Build[V]](
 }
 
 // The text of the mapping key at the cursor, which must be a scalar.
-fn flow_key_name[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, level UInt
-) String! {
+fn flow_key_name(var p &Parser, var flow &Flow, level UInt) String! {
 	start := flow.pos
 	key := flow_value(p, flow, level, true)?
-	name := p.build.key_text(key)
+	name := key_text(key)
 	if name == null { return error(collection_key(flow_position(flow, start).line)) }
 
 	return ok(name)
@@ -396,9 +383,7 @@ fn flow_key_name[V Clonable, B Build[V]](
 
 // Reads a mapping key and its colon. A key with no colon, as in `{a, b: 1}`, maps to
 // null.
-fn mapping_key[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) Void! {
+fn mapping_key(var p &Parser, var flow &Flow, var run &FlowRun) Void! {
 	t := innermost(run)
 	level := run.frames[t].level
 	run.frames[t].quoted_key = cur(flow) == 34 or cur(flow) == 39
@@ -417,9 +402,7 @@ fn mapping_key[V Clonable, B Build[V]](
 }
 
 // Reads what follows the opening bracket or a comma of a mapping: a key and its colon.
-fn mapping_next[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) Bool! {
+fn mapping_next(var p &Parser, var flow &Flow, var run &FlowRun) Bool! {
 	c := cur(flow)
 	if c == 125 { return ok(true) }
 	if c == 0 { return error(flow_invalid(flow, "unterminated flow mapping")) }
@@ -431,21 +414,19 @@ fn mapping_next[V Clonable, B Build[V]](
 }
 
 // The sequence or mapping a closed frame holds.
-fn frame_value[V Clonable, B Build[V]](p &Parser[V, B], frame FlowFrame[V]) V {
-	if frame.kind == FrameKind.Sequence { return p.build.array(frame.items) }
-	return p.build.object(frame.entries)
+fn frame_value(frame FlowFrame) YamlValue {
+	if frame.kind == FrameKind.Sequence { return YamlValue.ArrayValue(frame.items) }
+	return YamlValue.ObjectValue(frame.entries)
 }
 
 // Completes the innermost container, whose closing bracket is at the cursor, and
 // returns its value.
-fn flow_close[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) V {
+fn flow_close(var p &Parser, var flow &Flow, var run &FlowRun) YamlValue {
 	advance(flow)
 
-	frame := run.frames.pop() or FlowFrame[V]()
+	frame := run.frames.pop() or FlowFrame()
 	anchors := frame.anchors.clone()
-	done := frame_value(p, frame)
+	done := frame_value(frame)
 	for anchor in anchors.reversed() { define_anchor(p, anchor, done) }
 	run.empty_key = false
 	run.phase = FlowPhase.Hand
@@ -454,9 +435,7 @@ fn flow_close[V Clonable, B Build[V]](
 
 // Reads what follows the opening bracket or a comma of the innermost container, and
 // reports whether its closing bracket is at the cursor.
-fn flow_next[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V]
-) Bool! {
+fn flow_next(var p &Parser, var flow &Flow, var run &FlowRun) Bool! {
 	if run.frames[innermost(run)].kind == FrameKind.Sequence {
 		return sequence_next(flow, run)
 	}
@@ -464,9 +443,9 @@ fn flow_next[V Clonable, B Build[V]](
 }
 
 // Hands a finished value to the innermost container.
-fn flow_after[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, var run &FlowRun[V], done V
-) FlowNext[V]! {
+fn flow_after(
+	var p &Parser, var flow &Flow, var run &FlowRun, done YamlValue
+) FlowNext! {
 	if run.frames[innermost(run)].kind == FrameKind.Sequence {
 		return sequence_after(p, flow, run, done)
 	}
@@ -475,11 +454,9 @@ fn flow_after[V Clonable, B Build[V]](
 
 // Parses a flow value at `depth`; with `key`, a mapping key, which cannot be a
 // container.
-fn flow_value[V Clonable, B Build[V]](
-	var p &Parser[V, B], var flow &Flow, depth UInt, key Bool
-) V! {
-	var run = FlowRun[V](frames: [FlowFrame[V](level: depth)], child_key: key)
-	var done = p.build.null_value()
+fn flow_value(var p &Parser, var flow &Flow, depth UInt, key Bool) YamlValue! {
+	var run = FlowRun(frames: [FlowFrame(level: depth)], child_key: key)
+	var done = YamlValue.Null
 
 	while true {
 		if run.phase == FlowPhase.Begin {
@@ -505,16 +482,16 @@ fn flow_value[V Clonable, B Build[V]](
 
 // A single-line or flow value. A plain scalar needs no character scan: only its trimmed
 // text and a count.
-fn inline_value[V Clonable, B Build[V]](
-	var p &Parser[V, B], text &String, depth UInt, props &NodeProps, parent Int
-) V! {
+fn inline_value(
+	var p &Parser, text &String, depth UInt, props &NodeProps, parent Int
+) YamlValue! {
 	if plain_only(text) {
 		count(p.ctx, depth)?
 
 		trimmed := blank_trim_view(text).clone()
-		if props.as_string { return ok(p.build.text(trimmed)) }
+		if props.as_string { return ok(YamlValue.StringValue(trimmed)) }
 
-		return ok(p.build.scalar(plain_kind(trimmed), trimmed))
+		return ok(scalar_value(plain_kind(trimmed), trimmed))
 	}
 
 	var flow = flow_source(p.ctx, text, props, parent)?
@@ -527,9 +504,7 @@ fn inline_value[V Clonable, B Build[V]](
 
 // The value of a node with no content on its own line: the block nested under it, or
 // null (an empty string for a `!!str` node).
-fn nested_node[V Clonable, B Build[V]](
-	var p &Parser[V, B], props &NodeProps, slot &Slot
-) V! {
+fn nested_node(var p &Parser, props &NodeProps, slot &Slot) YamlValue! {
 	next := nested_indent(p.ctx, props, slot)?
 	if next >= 0 {
 		return block(
@@ -539,15 +514,13 @@ fn nested_node[V Clonable, B Build[V]](
 	}
 
 	count(p.ctx, slot.depth)?
-	return ok(if props.as_string { p.build.text("") } else { p.build.null_value() })
+	return ok(if props.as_string { YamlValue.StringValue("") } else { YamlValue.Null })
 }
 
 // The value of the node after its properties: a block scalar, an inline value or a
 // nested block. Standalone plain scalars may continue at their header column, but block
 // scalars measure content from their containing collection (column zero at the root).
-fn node_content[V Clonable, B Build[V]](
-	var p &Parser[V, B], props &NodeProps, slot &Slot
-) V! {
+fn node_content(var p &Parser, props &NodeProps, slot &Slot) YamlValue! {
 	if props.lead == 124 or props.lead == 62 {
 		count(p.ctx, slot.depth)?
 
@@ -555,7 +528,7 @@ fn node_content[V Clonable, B Build[V]](
 			p.ctx, blank_trim_end(props.remainder), slot.block_base or slot.base,
 			props.line, props.origin
 		)?
-		return ok(p.build.text(text))
+		return ok(YamlValue.StringValue(text))
 	}
 
 	if props.remainder == "" { return nested_node(p, props, slot) }
@@ -567,9 +540,7 @@ fn node_content[V Clonable, B Build[V]](
 	return inline_value(p, text, slot.depth, props, slot.base)
 }
 
-fn block_value[V Clonable, B Build[V]](
-	var p &Parser[V, B], text &String, slot &Slot
-) V! {
+fn block_value(var p &Parser, text &String, slot &Slot) YamlValue! {
 	props := node_props(p.ctx, text, slot.column)?
 	result := node_content(p, props, slot)?
 	if props.anchor != "" { define_anchor(p, props.anchor, result) }
@@ -577,8 +548,8 @@ fn block_value[V Clonable, B Build[V]](
 }
 
 // Reads the `- ` entries at column `base` into `values`.
-fn sequence_items[V Clonable, B Build[V]](
-	var p &Parser[V, B], var values &List[V], base Int, depth UInt
+fn sequence_items(
+	var p &Parser, var values &List[YamlValue], base Int, depth UInt
 ) Void! {
 	while p.ctx.index < p.ctx.lines.length() {
 		head := sequence_head(p.ctx, base)?
@@ -600,22 +571,20 @@ fn sequence_items[V Clonable, B Build[V]](
 
 // The value of a run of compact sequence indicators (`- - x`): one nested sequence per
 // indicator, each holding the one inside it first.
-fn nested_sequences[V Clonable, B Build[V]](
-	var p &Parser[V, B], chain &List[UInt], depth UInt
-) V! {
+fn nested_sequences(var p &Parser, chain &List[UInt], depth UInt) YamlValue! {
 	chain_open(p.ctx, chain, depth)?
 
 	var level = chain.length()
-	var inner List[V] = []
+	var inner List[YamlValue] = []
 	sequence_items(p, inner, col_of(chain[level - 1]), depth + level)?
 
-	var value = p.build.array(inner)
+	var value = YamlValue.ArrayValue(inner)
 	level -= 1
 
 	while level >= 1 {
-		var nested List[V] = [value]
+		var nested List[YamlValue] = [value]
 		sequence_items(p, nested, col_of(chain[level - 1]), depth + level)?
-		value = p.build.array(nested)
+		value = YamlValue.ArrayValue(nested)
 		level -= 1
 	}
 
@@ -624,30 +593,26 @@ fn nested_sequences[V Clonable, B Build[V]](
 
 // The name an explicit `? key` line gives its entry: the scalar text, or empty when the
 // key is absent. The key must be a scalar.
-fn explicit_name[V Clonable, B Build[V]](
-	var p &Parser[V, B], key &ExplicitPart, base Int, depth UInt
-) String! {
+fn explicit_name(var p &Parser, key &ExplicitPart, base Int, depth UInt) String! {
 	p.ctx.index += 1
 
 	slot := Slot(base: base, depth: depth + 1, column: key.column)
 	node := block_value(p, key.text, slot)?
-	scalar := p.build.key_text(node)
+	scalar := key_text(node)
 	if scalar == null {
 		return error(collection_key(source_line(p.ctx, p.ctx.index - 1)))
 	}
 
 	skip(p.ctx)
-	if key.text != "" or not p.build.is_null(node) { return ok(scalar) }
+	if key.text != "" or not (YamlValue.Null == node) { return ok(scalar) }
 
 	return ok("")
 }
 
 // The value of an explicit `: value` line, or null when the line is not there.
-fn explicit_value[V Clonable, B Build[V]](
-	var p &Parser[V, B], base Int, depth UInt
-) V! {
+fn explicit_value(var p &Parser, base Int, depth UInt) YamlValue! {
 	part := explicit_value_part(p.ctx, base)
-	if part == null { return ok(p.build.null_value()) }
+	if part == null { return ok(YamlValue.Null) }
 
 	// A collection may start on the indicator's line, as in `: - one`.
 	if part.collection {
@@ -663,8 +628,8 @@ fn explicit_value[V Clonable, B Build[V]](
 
 // One `? key` and `: value` pair of a block mapping, either part optional. The key must
 // be a scalar; a missing value is null and a missing key is the empty string.
-fn explicit_entry[V Clonable, B Build[V]](
-	var p &Parser[V, B], var values &Map[String, V], var seen &Set[String], base Int,
+fn explicit_entry(
+	var p &Parser, var values &Map[String, YamlValue], var seen &Set[String], base Int,
 	depth UInt
 ) Void! {
 	var name = ""
@@ -679,19 +644,19 @@ fn explicit_entry[V Clonable, B Build[V]](
 }
 
 // The scalar an alias key stands for.
-fn alias_key[V Clonable, B Build[V]](p &Parser[V, B], name &String) String! {
+fn alias_key(p &Parser, name &String) String! {
 	aliased := p.anchors.get(name)
 	if aliased == null { return error(invalid(p.ctx, "unknown anchor")) }
 
-	text := p.build.key_text(aliased)
+	text := key_text(aliased)
 	if text == null { return error(collection_key(source_line(p.ctx, p.ctx.index))) }
 
 	return ok(text)
 }
 
 // Reads one `key: value` line of a block mapping into `values`.
-fn mapping_entry[V Clonable, B Build[V]](
-	var p &Parser[V, B], var values &Map[String, V], var seen &Set[String],
+fn mapping_entry(
+	var p &Parser, var values &Map[String, YamlValue], var seen &Set[String],
 	head &MappingHead, depth UInt
 ) Void! {
 	key := key_head(p.ctx, head)?
@@ -701,7 +666,7 @@ fn mapping_entry[V Clonable, B Build[V]](
 	if seen.contains(name) { return error(invalid(p.ctx, "duplicate mapping key")) }
 
 	seen.add(name.clone())
-	if anchor != "" { define_anchor(p, anchor, p.build.text(name.clone())) }
+	if anchor != "" { define_anchor(p, anchor, YamlValue.StringValue(name.clone())) }
 
 	key_line := source_line(p.ctx, p.ctx.index)
 	key_column := source_column(p.ctx, p.ctx.index, head.indent + 1)
@@ -712,17 +677,17 @@ fn mapping_entry[V Clonable, B Build[V]](
 	)
 	value := block_value(p, head.text, slot)?
 	if name == "<<" and not quoted {
-		return merge_into(p, key_line, key_column, values, value)
+		return merge_into(key_line, key_column, values, value)
 	}
 
 	values.add(name, value)
 }
 
 // Reads a block mapping whose entries sit at column `base`.
-fn mapping[V Clonable, B Build[V]](var p &Parser[V, B], base Int, depth UInt) V! {
+fn mapping(var p &Parser, base Int, depth UInt) YamlValue! {
 	count(p.ctx, depth)?
 
-	var values = Map[String, V]()
+	var values = Map[String, YamlValue]()
 	var seen = Set[String]()
 
 	while p.ctx.index < p.ctx.lines.length() {
@@ -740,16 +705,15 @@ fn mapping[V Clonable, B Build[V]](var p &Parser[V, B], base Int, depth UInt) V!
 		mapping_entry(p, values, seen, head, depth)?
 	}
 
-	return ok(p.build.object(values))
+	return ok(YamlValue.ObjectValue(values))
 }
 
 // Reads the block node at `context.index`, indented `base`. A scalar on its own line
 // may continue at the same indentation, and measures block scalar content from
 // `scalar_base`.
-export fn block[V Clonable, B Build[V]](
-	var p &Parser[V, B], base Int, depth UInt, scalar_base Int,
-	mapping_value Bool = false
-) V! {
+export fn block(
+	var p &Parser, base Int, depth UInt, scalar_base Int, mapping_value Bool = false
+) YamlValue! {
 	skip(p.ctx)
 
 	lead := block_lead(p.ctx)?
@@ -757,9 +721,9 @@ export fn block[V Clonable, B Build[V]](
 	if lead.sequence {
 		count(p.ctx, depth)?
 
-		var values List[V] = []
+		var values List[YamlValue] = []
 		sequence_items(p, values, base, depth)?
-		return ok(p.build.array(values))
+		return ok(YamlValue.ArrayValue(values))
 	}
 
 	if lead.colon { return mapping(p, base, depth) }

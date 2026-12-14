@@ -236,8 +236,7 @@ fn sniff_signature(hold data &Bytes, len UInt) Int {
 	return -1
 }
 
-// The content type code of the data: 0 text, 1 binary, or a code from CONTENT_TYPES.
-export fn http_detect_content_type_code(hold data &Bytes) Int {
+fn detect_content_type_code(hold data &Bytes) Int {
 	total UInt := data.length()
 	len UInt := if total > SNIFF_LEN { SNIFF_LEN } else { total }
 	if len == 0 { return 0 }
@@ -250,24 +249,10 @@ export fn http_detect_content_type_code(hold data &Bytes) Int {
 	return 0
 }
 
-fn content_type_index(code Int) UInt {
-	idx := code.to_uint64() or 1
-	if idx >= CONTENT_TYPES.length() { return 1 }
-
-	return idx
-}
-
-// Appends the media type of a content type code to `out`.
-export fn http_content_type_append(code Int, var out &BytesBuilder) Void {
-	out.append_bytes(CONTENT_TYPES[content_type_index(code)].view_bytes())
-}
-
-fn http_content_type_str(code Int) String {
-	return CONTENT_TYPES[content_type_index(code)].clone()
-}
-
 export fn http_detect_content_type(data &Bytes) String {
-	return http_content_type_str(http_detect_content_type_code(data))
+	var idx UInt = detect_content_type_code(data).to_uint64() or 1
+	if idx >= CONTENT_TYPES.length() { idx = 1 }
+	return CONTENT_TYPES[idx].clone()
 }
 
 fn valid_port_digits_bytes(hold data &Bytes, start, end UInt) Bool {

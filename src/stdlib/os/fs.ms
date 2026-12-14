@@ -38,6 +38,7 @@ import (
 	* as fs_rt from "@std/internal/fs/fs.ms",
 	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/fs.ms",
 	* as fs_ops from "@std/internal/fs/ops.ms",
+	wrap_fs_error from "@std/internal/fs/path.ms",
 	fs_glob_entries from "@std/internal/fs/tree.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
@@ -236,13 +237,13 @@ fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
 fn FileHandle.write_at(offset UInt, data &Writable) Void! {
-	return fs_ops.fs_file_write_at(self.native, offset, data.view_bytes())
+	return fs_abi.msstd_fs_file_pwrite(self.native.raw, offset, data.view_bytes(), true)
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
 // returns empty Bytes.
 fn FileHandle.read_file(max_bytes UInt?) Bytes! {
-	return fs_rt.file_read_whole(self.native, max_bytes)
+	return fs_abi.ms_fs_file_read_whole(self.native.raw, max_bytes)
 }
 
 // Reads consecutive buffers of the given `sizes` in bytes and returns the bytes
@@ -261,7 +262,9 @@ fn FileHandle.write_vectors(buffers &List[Bytes], offset UInt?) Void! {
 // Moves the position to `offset` bytes from `origin` and returns the new position;
 // the OS validates the resulting offset.
 fn FileHandle.seek(offset Int, origin Seek = Seek.Start) UInt! {
-	position := fs_rt.fs_file_seek(self.native, offset, seek_origin(origin))?
+	position := fs_abi.msstd_fs_file_op(
+		self.native.raw, fs_abi.FILE_OP_SEEK, offset, seek_origin(origin)
+	)?
 	return ok(position.to_uint64() or 0)
 }
 
@@ -273,19 +276,21 @@ fn FileHandle.stat() FileInfo! {
 // Sets the file length to `size` bytes, discarding the excess or extending with
 // zero bytes. The current position is not moved.
 fn FileHandle.truncate(size UInt) Void! {
-	return fs_ops.fs_file_truncate(self.native, size)
+	void fs_abi.msstd_fs_file_op(
+		self.native.raw, fs_abi.FILE_OP_TRUNCATE, size.to_int() or -2, 0
+	)?
 }
 
 // Flushes the file's data and metadata to stable storage.
 fn FileHandle.sync() Void! {
-	return fs_ops.fs_file_sync(self.native)
+	void fs_abi.msstd_fs_file_op(self.native.raw, fs_abi.FILE_OP_SYNC, 0, 0)?
 }
 
 // Flushes the file's data to stable storage, skipping metadata that is not needed
 // to read it back where the host allows. Hosts without a separate data sync perform
 // a full sync.
 fn FileHandle.data_sync() Void! {
-	return fs_ops.fs_file_data_sync(self.native)
+	void fs_abi.msstd_fs_file_op(self.native.raw, fs_abi.FILE_OP_DATA_SYNC, 0, 0)?
 }
 
 /*
@@ -294,7 +299,10 @@ Returns False when another handle holds a conflicting lock. The lock is advisory
 Handles made by `duplicate` share one lock, and locking a handle that already holds one converts it. A closed handle returns EBADF.
 */
 fn FileHandle.try_lock(exclusive Bool) Bool! {
-	return fs_ops.fs_file_try_lock(self.native, exclusive)
+	taken := fs_abi.msstd_fs_file_op(
+		self.native.raw, fs_abi.FILE_OP_TRY_LOCK, if exclusive { 1 } else { 0 }, 0
+	)?
+	return ok(taken == 1)
 }
 
 // Takes an advisory lock like `try_lock`, retrying every few milliseconds for up to
@@ -317,7 +325,7 @@ fn FileHandle.lock(exclusive Bool, timeout &Duration?) Bool! {
 // Releases the advisory lock this handle holds; releasing when null is held
 // succeeds.
 fn FileHandle.unlock() Void! {
-	return fs_ops.fs_file_unlock(self.native)
+	void fs_abi.msstd_fs_file_op(self.native.raw, fs_abi.FILE_OP_UNLOCK, 0, 0)?
 }
 
 // Sets the permission bits of the open file to `mode` (0 through 4095).
@@ -328,7 +336,9 @@ fn FileHandle.chmod(mode UInt) Void! {
 // Sets the owner and group of the open file by numeric id; null leaves that id
 // unchanged. Usually needs privilege.
 fn FileHandle.chown(uid, gid UInt?) Void! {
-	return fs_ops.fs_file_chown(self.native, id_arg(uid)?, id_arg(gid)?)
+	void fs_abi.msstd_fs_file_op(
+		self.native.raw, fs_abi.FILE_OP_CHOWN, id_arg(uid)?, id_arg(gid)?
+	)?
 }
 
 // Sets the access and modification times of the open file. Returns ENOTSUP on hosts
@@ -654,7 +664,7 @@ export fn create_symlink(path &PathLike, target &String) Void! {
 // `glob`, `stat` names and directory cursors.
 // ms: effect std.fs.read
 export fn list(path &PathLike, max_entries UInt?) List[DirectoryEntry]! {
-	return fs_ops.fs_list(path.path_text(), max_entries)
+	return fs_ops.scan_directory_entries(path.path_text(), max_entries, true)
 }
 
 // A slot among the few in-flight copies of large write payloads. The blocking pool has
@@ -701,7 +711,11 @@ export fn remove(path &PathLike, recursive Bool = false) Void! {
 // ms: effect std.fs.write
 // ms: effect std.fs.delete
 export fn rename(source, destination &PathLike) Void! {
-	return fs_ops.fs_rename(source.path_text(), destination.path_text())
+	s := source.path_text()
+	d := destination.path_text()
+	return fs_abi.msstd_fs_path_op(
+		fs_abi.PATH_OP_RENAME, s.view_bytes(), d.view_bytes(), 0, 0, false
+	).map_error(e => wrap_fs_error(e, f"{s} -> {d}"))
 }
 
 // Returns metadata for `path`. `follow_links` True (the default) describes the link
@@ -717,7 +731,7 @@ export fn stat(path &PathLike, follow_links Bool = true) FileInfo! {
 // `false` unless `follow_links` is False.
 // ms: effect std.fs.read
 export fn exists(path &PathLike, follow_links Bool = true) Bool! {
-	return fs_ops.fs_exists(path.path_text(), follow_links)
+	return ok(fs_abi.msstd_fs_exists(path.path_text(), follow_links)? != 0)
 }
 
 // Returns the host's temporary directory path, without creating or checking it.
@@ -787,7 +801,10 @@ export fn write_file(
 // ENOENT.
 // ms: effect std.fs.read
 export fn access(path &PathLike, mode UInt) Void! {
-	return fs_ops.fs_access(path.path_text(), mode)
+	p := path.path_text()
+	return fs_abi.msstd_fs_path_op(
+		fs_abi.PATH_OP_ACCESS, p.view_bytes(), Bytes(), mode.to_int() or -1, 0, false
+	).map_error(e => wrap_fs_error(e, p))
 }
 
 // Starts appending `data` (text or `Bytes`) to the end of the file and returns its
@@ -824,16 +841,21 @@ export fn chmod(path &PathLike, mode UInt, follow_links Bool = true) Void! {
 // Usually needs privilege, and Windows returns ENOTSUP.
 // ms: effect std.fs.write
 export fn chown(path &PathLike, uid, gid UInt?, follow_links Bool = true) Void! {
-	return fs_ops.fs_chown(
-		path.path_text(), id_arg(uid)?, id_arg(gid)?, follow: follow_links
-	)
+	p := path.path_text()
+	return fs_abi.msstd_fs_path_op(
+		fs_abi.PATH_OP_CHOWN, p.view_bytes(), Bytes(), id_arg(uid)?, id_arg(gid)?,
+		follow: follow_links
+	).map_error(e => wrap_fs_error(e, p))
 }
 
 // Sets the length of the file at `path` to `size` bytes, following a final symbolic
 // link.
 // ms: effect std.fs.write
 export fn truncate(path &PathLike, size UInt) Void! {
-	return fs_ops.fs_truncate(path.path_text(), size)
+	p := path.path_text()
+	return fs_abi.msstd_fs_path_op(
+		fs_abi.PATH_OP_TRUNCATE, p.view_bytes(), Bytes(), size.to_int() or -2, 0, false
+	).map_error(e => wrap_fs_error(e, p))
 }
 
 // Sets the access and modification times of `path`. `follow_links` True (the default)
@@ -852,7 +874,10 @@ export fn set_times(
 // destination returns EEXIST; it must be on the same filesystem as `source`.
 // ms: effect std.fs.write
 export fn create_hard_link(source, destination &PathLike) Void! {
-	return fs_ops.fs_hard_link(source.path_text(), destination.path_text())
+	return fs_abi.msstd_fs_path_op(
+		fs_abi.PATH_OP_LINK, source.path_text().view_bytes(),
+		destination.path_text().view_bytes(), 0, 0, false
+	)
 }
 
 /*
@@ -884,7 +909,7 @@ export fn open(
 // returns EINVAL.
 // ms: effect std.fs.read
 export fn open_directory(path &PathLike) Directory! {
-	entries := fs_ops.fs_open_directory_entries(path.path_text())?
+	entries := fs_ops.scan_directory_entries(path.path_text(), null, false)?
 	return ok(Directory(dir_path: path.path_text().clone(), entries: entries))
 }
 

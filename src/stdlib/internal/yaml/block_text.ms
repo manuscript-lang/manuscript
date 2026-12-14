@@ -218,23 +218,6 @@ export fn block_string(
 	return ok(chomp(text, h.mode, has_content(parts)))
 }
 
-// Whether a plain scalar may continue on a following line: false when the next
-// non-blank line is already known to sit at or left of `base`.
-fn may_continue(context &Context, base Int) Bool {
-	var probe UInt = context.index
-
-	while probe < context.lines.length() {
-		if context.facts[probe].blank {
-			probe += 1
-			continue
-		}
-
-		return not (context.facts[probe].simple and context.facts[probe].ind <= base)
-	}
-
-	return false
-}
-
 // Checks that the continuation line `next`, at `context.index`, is not a collection.
 fn check_continuation(context &Context, next &String) Void! {
 	void indentation(context, next)?
@@ -251,7 +234,7 @@ fn join_separator(blanks UInt) String {
 }
 
 // A plain scalar's text with the more-indented lines that continue it, joined by the
-// folding rules. The caller has checked that a continuation is possible.
+// folding rules.
 fn plain_continuation(var context &Context, remainder &String, base Int) String! {
 	var joined = remainder.clone()
 	var probe UInt = context.index
@@ -280,9 +263,7 @@ fn plain_continuation(var context &Context, remainder &String, base Int) String!
 		blanks = 0
 		probe += 1
 		context.index = probe
-		if not context.facts[probe - 1].simple and boundary(line, colon: false) != null {
-			break
-		}
+		if boundary(line, colon: false) != null { break }
 	}
 
 	return ok(joined)
@@ -290,15 +271,12 @@ fn plain_continuation(var context &Context, remainder &String, base Int) String!
 
 // The text of a plain scalar that starts the line before `context.index`, with the
 // lines that continue it. An inline comment ends a nonempty plain scalar, even when the
-// next line would otherwise have continuation indentation. Simple lines contain no
-// comments.
+// next line would otherwise have continuation indentation.
 export fn plain_remainder(var context &Context, text &String, base Int) String! {
 	remainder := blank_trim_end(text)
-	ended := (
-		not context.facts[context.index - 1].simple
-		and boundary(context.lines[context.index - 1], colon: false) != null
-	)
-	if ended or not may_continue(context, base) { return ok(remainder) }
+	if boundary(context.lines[context.index - 1], colon: false) != null {
+		return ok(remainder)
+	}
 
 	return plain_continuation(context, remainder, base)
 }
