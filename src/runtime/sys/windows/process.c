@@ -9,7 +9,7 @@
 #include "base/alloc.h"
 #include "runtime/sys/process.h"
 
-enum { SIGNAL_KILL = 9 };
+enum { SIGNAL_INT = 2, SIGNAL_KILL = 9, SIGNAL_TERM = 15 };
 
 /* ---- groups of a named user ---- */
 

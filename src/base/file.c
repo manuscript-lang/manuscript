@@ -5,17 +5,16 @@
 
 #include "base/file.h"
 #include "base/strbuild.h"
+#include <errno.h>
+#include <string.h>
+#include <uv.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <sys/file.h>
 #endif
 #include "base/ostext.h"
-#include <string.h>
 #include "base/fatal.h"
-
-#include <errno.h>
-#include <uv.h>
 
 #include "base/alloc.h"
 #include "base/cstr.h"
