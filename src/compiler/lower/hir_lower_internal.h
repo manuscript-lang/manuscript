@@ -80,5 +80,11 @@ MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty);
 MirValue hl_emit_empty_buf(HirLowerCtx *hl, MirTy buf_ty);
 MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
 MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
+bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr,
+                     uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out);
+void hl_resolve_iter_locals(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                            MirTy *local_tys, uint8_t *needs_slot);
+MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
+MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
 
 #endif
