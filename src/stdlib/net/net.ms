@@ -241,8 +241,12 @@ fn Listener.accept(timeout &Duration?) Promise[Connection] {
 	native := NativeHandle(raw: net_abi.msstd_net_handle_alias(self.native.raw))
 	owned_timeout := timeout.clone()
 	return promise(
-		() => accepted(native, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here)
+		() => ok(connection(NativeHandle(
+			raw: net_abi.msstd_net_listener_accept(
+				native.raw, owned_timeout
+			)?
+		))),
+		options: PromiseOptions(placement: Placement.Here),
 	)
 }
 
@@ -254,8 +258,12 @@ fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
 	native := NativeHandle(raw: net_abi.msstd_net_handle_alias(self.native.raw))
 	owned_timeout := timeout.clone()
 	return promise(
-		() => accepted_pending(native, owned_timeout),
-		options: PromiseOptions(placement: Placement.Here)
+		() => ok(PendingConnection(
+			raw: net_abi.msstd_net_listener_accept_raw(
+				native.raw, owned_timeout
+			)?
+		)),
+		options: PromiseOptions(placement: Placement.Here),
 	)
 }
 
@@ -263,21 +271,6 @@ fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
 // chosen when listening on port 0.
 fn Listener.address() String {
 	return net_handle_address(self.native)
-}
-
-// The work of `accept`, on its own handle on the listener.
-fn accepted(native &NativeHandle, timeout &Duration?) Connection! {
-	return ok(connection(
-		NativeHandle(
-			raw: net_abi.msstd_net_listener_accept(native.raw, timeout)?
-		)
-	))
-}
-
-fn accepted_pending(native &NativeHandle, timeout &Duration?) PendingConnection! {
-	return ok(PendingConnection(
-		raw: net_abi.msstd_net_listener_accept_raw(native.raw, timeout)?
-	))
 }
 
 // An accepted connection that no thread has taken yet. A connection belongs to the

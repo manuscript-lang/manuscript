@@ -4,7 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream from "@std/io/io.ms",
 
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	limit_exceeded, within from "@std/internal/runtime/errors.ms",
 )
 
 // Steps for streams. Each takes its input first, so a pipeline can be written with
@@ -16,21 +16,20 @@ import (
 // the first unread byte in it, and `pending` buffers earlier unfinished fragments.
 type Lines {
 	input ReadStream[Bytes]
-	data Bytes
-	start UInt
-	ended Bool
-	pending BytesBuilder
-	pending_size UInt
-	pending_cr Bool
 	max_bytes UInt?
+	data Bytes = "".to_bytes()
+	start UInt = 0
+	ended Bool = false
+	pending BytesBuilder = BytesBuilder()
+	pending_cr Bool = false
 }
 
 fn var Lines.next() String?! {
 	while true {
-		end := self.data.index_of_byte(10, self.start)
+		end := self.data.index_of_byte(b'\n', self.start)
 
 		if end != null {
-			if self.pending_size > 0 { return ok(take_line(self, end, true)?) }
+			if self.pending.length() > 0 { return ok(take_line(self, end, true)?) }
 			return ok(take_held_line(self, end, end + 1, true)?)
 		}
 
@@ -45,17 +44,14 @@ fn move Lines.close() Void! {
 }
 
 fn check_line_size(lines &Lines, size UInt) Void! {
-	limit := lines.max_bytes
-	if limit != null {
-		if size > limit { return error(limit_exceeded()) }
-	}
+	if not within(size, lines.max_bytes) { return error(limit_exceeded()) }
 }
 
-// Decodes the held bytes in `[start, stop)` as one line. Bytes that are not
-// UTF-8 fail with `EBADMSG` rather than becoming an empty line. The range is decoded
-// in place, without first copying the line into a `Bytes`.
-fn decode_line(lines &Lines, start, stop UInt) String! {
-	text := lines.data.view(start, stop).decode_utf8()
+// Decodes `bytes[start, stop)` as one line. Bytes that are not UTF-8 fail with
+// `EBADMSG` rather than becoming an empty line. The range is decoded in place, without
+// first copying the line into a `Bytes`.
+fn decode_line(bytes &Bytes, start, stop UInt) String! {
+	text := bytes.view(start, stop).decode_utf8()
 	if text != null { return ok(text) }
 
 	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
@@ -70,16 +66,16 @@ fn take_held_line(var lines &Lines, stop, resume UInt, trim Bool) String! {
 
 	from := lines.start
 	lines.start = resume
-	return decode_line(lines, from, end)
+	return decode_line(lines.data, from, end)
 }
 
 fn take_line(var lines &Lines, stop UInt, terminated Bool) String! {
 	resume := if terminated { stop + 1 } else { stop }
-	if lines.pending_size == 0 {
+	if lines.pending.length() == 0 {
 		return take_held_line(lines, stop, resume, terminated)
 	}
 
-	size := lines.pending_size + stop - lines.start
+	size := lines.pending.length() + stop - lines.start
 	cr := if stop > lines.start {
 		lines.data.get_or(stop - 1, 0) == b'\r'
 	} else {
@@ -92,14 +88,9 @@ fn take_line(var lines &Lines, stop UInt, terminated Bool) String! {
 	}
 
 	all := lines.pending.drain()
-	lines.pending_size = 0
 	lines.pending_cr = false
 	lines.start = resume
-
-	text := all.view(0, trimmed).decode_utf8()
-	if text != null { return ok(text) }
-
-	return error(Error("line is not valid UTF-8", kind: "EBADMSG"))
+	return decode_line(all, 0, trimmed)
 }
 
 fn refill_lines(var lines &Lines) Void! {
@@ -111,7 +102,7 @@ fn refill_lines(var lines &Lines) Void! {
 	} else {
 		lines.pending_cr
 	}
-	var size = lines.pending_size + rest
+	var size = lines.pending.length() + rest
 	if cr { size -= 1 }
 	check_line_size(lines, size)?
 
@@ -124,7 +115,6 @@ fn refill_lines(var lines &Lines) Void! {
 
 	if rest > 0 {
 		lines.pending.append_bytes(lines.data.view(lines.start, lines.data.length()))
-		lines.pending_size += rest
 		lines.pending_cr = cr
 	}
 
@@ -133,7 +123,7 @@ fn refill_lines(var lines &Lines) Void! {
 }
 
 fn last_line(var lines &Lines) String?! {
-	if lines.pending_size == 0 and lines.start >= lines.data.length() {
+	if lines.pending.length() == 0 and lines.start >= lines.data.length() {
 		return ok(null)
 	}
 	return ok(take_line(lines, lines.data.length(), false)?)
@@ -143,11 +133,7 @@ fn last_line(var lines &Lines) String?! {
 // `\n` and removes a trailing `\r`. A line longer than `max_bytes` returns
 // `EOVERFLOW`, and a line that is not valid UTF-8 returns `EBADMSG`.
 export fn lines(input ReadStream[Bytes], max_bytes UInt?) ReadStream[String] {
-	return ReadStream[String](
-		Lines(
-			input, "".to_bytes(), 0, false, BytesBuilder(), 0, false, max_bytes
-		)
-	)
+	return ReadStream[String](Lines(input: input, max_bytes: max_bytes))
 }
 
 type Mapped[T, U] {
@@ -157,8 +143,7 @@ type Mapped[T, U] {
 
 fn var Mapped[T, U].next() U?! {
 	item := self.input.next()?
-	value := item
-	if value != null { return ok(self.f(value)) }
+	if item != null { return ok(self.f(item)) }
 
 	return ok(null)
 }
@@ -181,13 +166,8 @@ type Filtered[T] {
 fn var Filtered[T].next() T?! {
 	while true {
 		item := self.input.next()?
-		value := item
-
-		if value != null {
-			if self.keep(value) { return ok(value) }
-		} else {
-			return ok(null)
-		}
+		if item == null { return ok(null) }
+		if self.keep(item) { return ok(item) }
 	}
 }
 

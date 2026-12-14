@@ -6,7 +6,6 @@
 import (
 	BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
-	panic from "@std/core.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	Logger from "@std/log.ms",
 	HttpExchange, HttpHeaders, HttpMethod, HttpRequest, HttpResponse, headers, reply,
@@ -189,18 +188,17 @@ fn var Router.mount(prefix &String, routes Router) Void! {
 	var mounted = routes
 	base := if prefix == "/" { "" } else { prefix.clone() }
 	offset := self.groups.length()
-	var groups = drain(mounted.groups)
-	while not groups.is_empty() {
-		self.groups.append(groups.pop() or panic("called get() on null"))
-	}
+	self.groups.extend(take_all(mounted.groups))
 
 	own := self.groups.length()
-	self.groups.append(in_order(mounted.middleware))
+	self.groups.append(take_all(mounted.middleware))
+	mounted.routes.reverse()
 
-	var sources = drain(mounted.routes)
+	while true {
+		popped := mounted.routes.pop()
+		if popped == null { break }
 
-	while not sources.is_empty() {
-		var route = sources.pop() or panic("called get() on null")
+		var route = popped
 		remount(route, base, own, offset)?
 		insert(self.routes, route)?
 	}
@@ -253,11 +251,8 @@ fn Router.call(request &HttpRequest) HttpResponse! {
 	)
 	state := owner.slot
 	var exchange = test_exchange(request.clone(), state)
-	ran := dispatch(self.routes, self.middleware, self.groups, exchange)
-	outcome := finished(state)
-	if ran.is_error() { return error(ran.into_err()) }
-
-	return outcome
+	dispatch(self.routes, self.middleware, self.groups, exchange)?
+	return finished(state)
 }
 
 // Adds a route unless one with the same method and shape exists.
@@ -292,20 +287,20 @@ fn remount(var route &Route, base &String, own, offset UInt) Void! {
 	route.around = around
 }
 
-// Empties `from` into a new list, last element first; popping the result walks `from`
-// in order.
-fn drain[T](var from &List[T]) List[T] {
-	var stack List[T] = []
-	while not from.is_empty() {
-		stack.append(from.pop() or panic("called get() on null"))
-	}
-	return stack
-}
+// Moves every element out of `from` into a new list in the same order.
+fn take_all[T](var from &List[T]) List[T] {
+	from.reverse()
 
-// Empties `from` into a new list in the same order.
-fn in_order[T](var from &List[T]) List[T] {
-	var stack = drain(from)
-	return drain(stack)
+	var out = List[T](reserve: from.length())
+
+	while true {
+		item := from.pop()
+		if item == null { break }
+
+		out.append(item)
+	}
+
+	return out
 }
 
 fn invalid_pattern(pattern &String) Error {

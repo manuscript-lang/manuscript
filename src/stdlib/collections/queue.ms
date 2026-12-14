@@ -16,9 +16,8 @@ export type Queue[T] {
 // capacity of zero is always full.
 fn var Queue[T].enqueue(value T) Bool {
 	limit := self.capacity
-	if limit != null {
-		if self.length() >= limit { return false }
-	}
+	if limit != null and self.length() >= limit { return false }
+
 	self.items.push_back(value)
 	return true
 }
@@ -77,9 +76,8 @@ export type PriorityQueue[T Comparable] {
 // capacity of zero is always full.
 fn var PriorityQueue[T].enqueue(value T) Bool {
 	limit := self.capacity
-	if limit != null {
-		if self.heap.length() >= limit { return false }
-	}
+	if limit != null and self.heap.length() >= limit { return false }
+
 	self.heap.append(HeapEntry(value: value, order: self.next_order))
 	self.next_order += 1
 	sift_up(self, self.heap.length() - 1, 0)
@@ -91,7 +89,7 @@ fn var PriorityQueue[T].dequeue() T? {
 	count := self.heap.length()
 	if count == 0 { return null }
 
-	swap_entries(self, 0, count - 1)
+	self.heap.swap(0, count - 1)
 
 	top := self.heap.pop()
 	sift_down(self, 0)
@@ -124,11 +122,6 @@ fn before[T Comparable](queue &PriorityQueue[T], a, b UInt) Bool {
 	return order < 0 or (order == 0 and first.order < second.order)
 }
 
-// Exchanges the heap entries at `a` and `b`.
-fn swap_entries[T Comparable](var queue &PriorityQueue[T], a, b UInt) Void {
-	queue.heap.swap(a, b)
-}
-
 // Moves the entry at `start` up, but no higher than `floor`, while it dequeues
 // before its parent.
 fn sift_up[T Comparable](var queue &PriorityQueue[T], start, floor UInt) Void {
@@ -138,7 +131,7 @@ fn sift_up[T Comparable](var queue &PriorityQueue[T], start, floor UInt) Void {
 		parent := (at - 1) / 2
 		if not before(queue, at, parent) { break }
 
-		swap_entries(queue, at, parent)
+		queue.heap.swap(at, parent)
 		at = parent
 	}
 }
@@ -158,10 +151,10 @@ fn sift_down[T Comparable](var queue &PriorityQueue[T], start UInt) Void {
 		right := left + 1
 
 		if right < size and before(queue, right, left) {
-			swap_entries(queue, right, at)
+			queue.heap.swap(right, at)
 			at = right
 		} else {
-			swap_entries(queue, left, at)
+			queue.heap.swap(left, at)
 			at = left
 		}
 	}

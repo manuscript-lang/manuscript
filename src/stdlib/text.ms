@@ -1,9 +1,8 @@
 import (
-	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 
 	invalid_input from "@std/internal/runtime/errors.ms",
-	ascii_hex from "@std/internal/text/ascii.ms",
+	hex_value from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -30,14 +29,14 @@ fn needs_hex_escape(c Int, ascii_only Bool) Bool {
 
 // The escape written for scalar `c`, or null when it is written as is.
 fn quote_escape(c Int, ascii_only Bool) String? {
-	if c == 34 { return "\\\"" }
-	if c == 92 { return "\\\\" }
-	if c == 10 { return "\\n" }
-	if c == 13 { return "\\r" }
-	if c == 9 { return "\\t" }
-	if needs_hex_escape(c, ascii_only) { return "\\u{" + c.to_hex() + "}" }
-
-	return null
+	return match c {
+		34 => "\\\""
+		92 => "\\\\"
+		10 => "\\n"
+		13 => "\\r"
+		9 => "\\t"
+		_ => if needs_hex_escape(c, ascii_only) { "\\u{" + c.to_hex() + "}" } else { null }
+	}
 }
 
 /*
@@ -74,13 +73,17 @@ export fn quote(text &String, ascii_only Bool = false) String {
 
 // The scalar a `\x` escape of one character stands for, or null when `e` is not one.
 fn simple_escape(e Int) Int? {
-	if e == 110 { return 10 }
-	if e == 114 { return 13 }
-	if e == 116 { return 9 }
-	if e == 48 { return 0 }
-	if e == 34 or e == 92 or e == 123 or e == 125 { return e }
-
-	return null
+	return match e {
+		110 => 10
+		114 => 13
+		116 => 9
+		48 => 0
+		34 => e
+		92 => e
+		123 => e
+		125 => e
+		_ => null
+	}
 }
 
 // The value of a `\u{hex}` escape and where the text continues after it.
@@ -92,23 +95,19 @@ type UnicodeEscape {
 // Reads the 1 to 6 hex digits at `from` up to the closing `}` before `end`.
 fn unicode_escape(cs &List[Int], from, end UInt) UnicodeEscape! {
 	var j = from
-	var hex = List[Int]()
+	var value = 0
 
 	while j < end and cs[j] != 125 {
-		if hex.length() == 6 or not ascii_hex(cs[j]) {
-			return error(invalid_input())
-		}
+		digit := hex_value(cs[j])
+		if j - from == 6 or digit < 0 { return error(invalid_input()) }
 
-		hex.append(cs[j])
+		value = value * 16 + digit
 		j += 1
 	}
 
-	if j >= end or hex.is_empty() { return error(invalid_input()) }
+	if j >= end or j == from { return error(invalid_input()) }
 
-	value := parse_int(from_scalars(hex)?, 16)
-	if value.is_error() { return error(invalid_input()) }
-
-	return ok(UnicodeEscape(value: value.get_or(0), next: j + 1))
+	return ok(UnicodeEscape(value: value, next: j + 1))
 }
 
 // Reads the escape whose backslash is at `at`, before the closing quote at `end`.

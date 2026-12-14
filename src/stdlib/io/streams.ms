@@ -6,7 +6,7 @@ import (
 	ReadStream, WriteStream from "@std/io/io.ms",
 
 	msrt_task_read_ctl from "@std/internal/abi/runtime.ms",
-	limit_exceeded from "@std/internal/runtime/errors.ms",
+	limit_exceeded, within from "@std/internal/runtime/errors.ms",
 )
 
 // Builds streams from values and drains them into values: `from_list`, `from_bytes`,
@@ -82,12 +82,8 @@ export fn collect[T](input ReadStream[T], max_items UInt?) List[T]! {
 
 	for item in source {
 		items.append(item)
-
-		limit := max_items
-		if limit != null {
-			if items.length() > limit {
-				return error(limit_exceeded())
-			}
+		if not within(items.length(), max_items) {
+			return error(limit_exceeded())
 		}
 	}
 
@@ -118,12 +114,8 @@ fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 
 	for chunk in source {
 		total += chunk.length()
-
-		limit := max_bytes
-		if limit != null {
-			if total > limit {
-				return error(limit_exceeded())
-			}
+		if not within(total, max_bytes) {
+			return error(limit_exceeded())
 		}
 
 		// A stream that ends after one chunk (a file read in one piece) hands that
@@ -166,8 +158,8 @@ export fn copy[T](input ReadStream[T], output WriteStream[T]) Int! {
 // Batches small byte writes into a `BytesBuilder` before forwarding them.
 type BufferedSink {
 	output WriteStream[Bytes]
-	buffer BytesBuilder
-	buffered, limit UInt
+	limit UInt
+	buffer BytesBuilder = BytesBuilder()
 }
 
 fn var BufferedSink.write(value Bytes) Void! {
@@ -175,13 +167,12 @@ fn var BufferedSink.write(value Bytes) Void! {
 		return error(Error("buffer size must be positive", kind: "EINVAL"))
 	}
 	if value.is_empty() { return ok() }
-	if self.buffered == 0 and value.length() >= self.limit {
+	if self.buffer.length() == 0 and value.length() >= self.limit {
 		return self.output.write(value)
 	}
 
-	if self.buffered > 0 and self.buffered + value.length() >= self.limit {
+	if self.buffer.length() > 0 and self.buffer.length() + value.length() >= self.limit {
 		chunk := self.buffer.drain()
-		self.buffered = 0
 		self.output.write(chunk)?
 		if value.length() >= self.limit {
 			return self.output.write(value)
@@ -189,7 +180,6 @@ fn var BufferedSink.write(value Bytes) Void! {
 	}
 
 	self.buffer.append_bytes(value)
-	self.buffered += value.length()
 }
 
 fn var BufferedSink.flush() Void! {
@@ -197,9 +187,8 @@ fn var BufferedSink.flush() Void! {
 		return error(Error("buffer size must be positive", kind: "EINVAL"))
 	}
 
-	if self.buffered > 0 {
+	if self.buffer.length() > 0 {
 		chunk := self.buffer.drain()
-		self.buffered = 0
 		self.output.write(chunk)?
 	}
 
@@ -209,7 +198,7 @@ fn var BufferedSink.flush() Void! {
 fn move BufferedSink.close() Void! {
 	var drain_error Error? = null
 
-	if self.buffered > 0 {
+	if self.buffer.length() > 0 {
 		written := self.output.write(self.buffer.build())
 
 		if written.is_error() {
@@ -245,17 +234,15 @@ fn move BufferedSink.close() Void! {
 export fn buffered_writer(
 	output WriteStream[Bytes], buffer_bytes UInt = 65536
 ) WriteStream[Bytes] {
-	return WriteStream[Bytes](BufferedSink(
-		output: output, buffer: BytesBuilder(), buffered: 0, limit: buffer_bytes
-	))
+	return WriteStream[Bytes](BufferedSink(output: output, limit: buffer_bytes))
 }
 
 // Coalesces small incoming byte chunks up to `chunk` bytes.
 type BufferedSource {
 	input ReadStream[Bytes]
-	buffer BytesBuilder
-	buffered, chunk UInt
-	done Bool
+	chunk UInt
+	buffer BytesBuilder = BytesBuilder()
+	done Bool = false
 }
 
 fn var BufferedSource.next() Bytes?! {
@@ -264,29 +251,24 @@ fn var BufferedSource.next() Bytes?! {
 	}
 	if self.done { return ok(null) }
 
-	while self.buffered < self.chunk {
+	while self.buffer.length() < self.chunk {
 		piece := self.input.next()?
 
 		if piece == null {
 			self.done = true
-			if self.buffered == 0 { return ok(null) }
+			if self.buffer.length() == 0 { return ok(null) }
 
-			out := self.buffer.drain()
-			self.buffered = 0
-			return ok(out)
+			return ok(self.buffer.drain())
 		}
 
-		if self.buffered == 0 and piece.length() >= self.chunk {
+		if self.buffer.length() == 0 and piece.length() >= self.chunk {
 			return ok(piece)
 		}
 
 		self.buffer.append_bytes(piece)
-		self.buffered += piece.length()
 	}
 
-	out := self.buffer.drain()
-	self.buffered = 0
-	return ok(out)
+	return ok(self.buffer.drain())
 }
 
 fn move BufferedSource.close() Void! {
@@ -300,8 +282,5 @@ fn move BufferedSource.close() Void! {
 export fn buffered_reader(
 	input ReadStream[Bytes], chunk_bytes UInt = 65536
 ) ReadStream[Bytes] {
-	return ReadStream[Bytes](BufferedSource(
-		input: input, buffer: BytesBuilder(), buffered: 0, chunk: chunk_bytes,
-		done: false
-	))
+	return ReadStream[Bytes](BufferedSource(input: input, chunk: chunk_bytes))
 }

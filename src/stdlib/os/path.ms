@@ -65,13 +65,13 @@ fn Path.stem() String {
 // Replaces the final extension, or adds one when absent.
 fn Path.with_extension(extension &String) Path {
 	name := self.name()
-	if name.is_empty() or name == ".." { return Path(self.text.clone(), self.windows) }
+	if name.is_empty() or name == ".." { return self.clone() }
 
 	dot := if extension.is_empty() or extension.starts_with(".") { "" } else { "." }
 	stem := self.stem()
 	parent := bytes_dirname(self.windows, self.text.view_bytes())
 	joined := bytes_join(self.windows, parent, f"{stem}{dot}{extension}".view_bytes())
-	return Path(native(self.windows, text_of(joined)), self.windows)
+	return self.rebuilt(joined)
 }
 
 // Returns the basename with `suffix` removed when it matches exactly. It is not an
@@ -181,7 +181,8 @@ fn Path.to_namespaced_path() Path {
 // Tests this lexical path against the supported glob syntax; malformed patterns return
 // EINVAL.
 fn Path.matches_glob(pattern &String) Bool! {
-	return glob_in(self.windows, self.text, pattern)
+	compiled := compile_glob_raw(self.windows, pattern)?
+	return match_glob_raw(compiled, self.text)
 }
 
 // Compiles a glob pattern once for matching many paths under these rules; malformed
@@ -222,11 +223,6 @@ fn text_of(data &Bytes) String {
 fn native(windows Bool, text &String) String {
 	if windows { return text.replace("/", "\\") }
 	return text.clone()
-}
-
-fn glob_in(windows Bool, path, pattern &String) Bool! {
-	compiled := compile_glob_raw(windows, pattern)?
-	return match_glob_raw(compiled, path)
 }
 
 // Returns `text` as a path under the running host's rules: backslash and drive roots on

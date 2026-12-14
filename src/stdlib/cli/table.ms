@@ -1,5 +1,3 @@
-import max from "@std/math/math.ms"
-
 // Horizontal placement of a cell within its column's measured display width.
 // Example: `Table(columns: [Align.Left, Align.Right])`.
 export enum Align {
@@ -70,14 +68,15 @@ fn var Table.add(row &List[String]) Void! {
 	for cell in row {
 		measured.append(cell.display_width()?)
 	}
+
 	if self.widths.is_empty() {
-		for _unused in 0..count {
-			self.widths.append(0)
+		self.widths = measured.clone()
+	} else {
+		for col in 0..count {
+			self.widths[col] = self.widths[col].max(measured[col])
 		}
 	}
-	for col in 0..count {
-		self.widths[col] = max(self.widths[col], measured[col])
-	}
+
 	self.cell_widths.append(measured)
 	self.rows.append(row.clone())
 }
@@ -93,9 +92,9 @@ fn Table.render_row(index, last UInt, lead, gap &String) String {
 
 		spare := self.widths[col] - self.cell_widths[index][col]
 		before := self.before(col, spare)
-		out += "".pad_start(before, " ")
+		out += " ".repeat(before)
 		out += row[col]
-		if col < last { out += "".pad_start(spare - before, " ") }
+		if col < last { out += " ".repeat(spare - before) }
 	}
 
 	return out
@@ -104,8 +103,8 @@ fn Table.render_row(index, last UInt, lead, gap &String) String {
 // Lays out the rows added so far; the table is unchanged and can keep growing.
 fn Table.render() String {
 	var out = ""
-	lead := "".pad_start(self.indent, " ")
-	gap := "".pad_start(self.padding, " ")
+	lead := " ".repeat(self.indent)
+	gap := " ".repeat(self.padding)
 
 	for index in 0..self.rows.length() {
 		if index > 0 { out += "\n" }

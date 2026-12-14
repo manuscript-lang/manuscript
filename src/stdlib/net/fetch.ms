@@ -80,10 +80,7 @@ export type FetcherOptions {
 	// Keep an in-memory cookie jar for the fetcher's lifetime.
 	cookies Bool = false
 	// TLS trust and client-certificate settings; add `h2` to `alpn` to allow HTTP/2.
-	tls TlsOptions = TlsOptions(
-		server_name: "", roots_pem: "", certificate_pem: "", private_key_pem: "",
-		alpn: [], require_client_certificate: false
-	)
+	tls TlsOptions = TlsOptions()
 }
 
 // A reusable client with connection pooling. Bind it to a local and its scope closes
@@ -168,12 +165,7 @@ fn expired(started &Instant, timeout &Duration?) Bool {
 
 // Copies the caller's headers and adds a default `Content-Type` for the body.
 fn outgoing(options &FetchOptions) Outgoing {
-	var fields = headers()
-	given := options.headers
-	if given != null {
-		fields = given.clone()
-	}
-
+	var fields = options.headers.clone() or headers()
 	var kind = ""
 	var data = "".to_bytes()
 

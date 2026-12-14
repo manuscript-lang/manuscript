@@ -76,28 +76,18 @@ export type Style {
 }
 
 csi_final := "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
-
-fn clamp(value, low, high Int) Int {
-	if value < low { return low }
-	if value > high { return high }
-
-	return value
-}
+CUBE_LEVELS List[Int] := [0, 95, 135, 175, 215, 255]
 
 // The 256-color index nearest to an RGB color: the 6x6x6 cube or the gray ramp,
 // whichever is closer.
 fn rgb_to_indexed(red, green, blue Int) Int {
-	levels := [0, 95, 135, 175, 215, 255]
-
 	fn nearest(value Int) Int {
 		var best = 0
-		var i = 1
-
-		while i < 6 {
-			if (levels[i] - value).abs() < (levels[best] - value).abs() { best = i }
-			i += 1
+		for i in 1..6 {
+			if (CUBE_LEVELS[i] - value).abs() < (CUBE_LEVELS[best] - value).abs() {
+				best = i
+			}
 		}
-
 		return best
 	}
 
@@ -106,10 +96,11 @@ fn rgb_to_indexed(red, green, blue Int) Int {
 	b := nearest(blue)
 	cube := 16 + 36 * r + 6 * g + b
 	average := (red + green + blue) / 3
-	gray := clamp((average - 8 + 5) / 10, 0, 23)
+	gray := ((average - 8 + 5) / 10).clamp(0, 23)
 	gray_level := 8 + 10 * gray
 	cube_error := (
-		(levels[r] - red).abs() + (levels[g] - green).abs() + (levels[b] - blue).abs()
+		(CUBE_LEVELS[r] - red).abs() + (CUBE_LEVELS[g] - green).abs()
+		+ (CUBE_LEVELS[b] - blue).abs()
 	)
 	gray_error := (
 		(gray_level - red).abs() + (gray_level - green).abs()
@@ -135,14 +126,12 @@ fn indexed_to_ansi(index Int) Int {
 		blue = level
 	} else {
 		cube := index - 16
-		steps := [0, 95, 135, 175, 215, 255]
-		red = steps[cube / 36]
-		green = steps[(cube / 6) % 6]
-		blue = steps[cube % 6]
+		red = CUBE_LEVELS[cube / 36]
+		green = CUBE_LEVELS[(cube / 6) % 6]
+		blue = CUBE_LEVELS[cube % 6]
 	}
 
-	brightest := if red > green { red } else { green }
-	peak := if brightest > blue { brightest } else { blue }
+	peak := red.max(green).max(blue)
 	bright := if peak > 200 { 8 } else { 0 }
 	hi := if red > 127 { 1 } else { 0 }
 	hg := if green > 127 { 2 } else { 0 }
@@ -156,21 +145,21 @@ fn color_codes(color Color, base, colors Int) String {
 	match color {
 		Default => return ""
 		Ansi(index) => {
-			i := clamp(index, 0, 15)
+			i := index.clamp(0, 15)
 			if i < 8 { return f"{base + i}" }
 
 			return f"{base + 60 + i - 8}"
 		}
 		Indexed(index) => {
-			i := clamp(index, 0, 255)
+			i := index.clamp(0, 255)
 			if colors >= 256 { return f"{base + 8};5;{i}" }
 
 			return color_codes(Color.Ansi(indexed_to_ansi(i)), base, colors)
 		}
 		Rgb(red, green, blue) => {
-			r := clamp(red, 0, 255)
-			g := clamp(green, 0, 255)
-			b := clamp(blue, 0, 255)
+			r := red.clamp(0, 255)
+			g := green.clamp(0, 255)
+			b := blue.clamp(0, 255)
 			if colors >= 16777216 { return f"{base + 8};2;{r};{g};{b}" }
 
 			return color_codes(Color.Indexed(rgb_to_indexed(r, g, b)), base, colors)
@@ -371,9 +360,7 @@ reset and the next row repeats the active color and style sequences. Other seque
 and hyperlinks, are kept whole and count for no columns. A `width` below 1 is treated as 1.
 */
 export fn wrap_text(text &String, width UInt) List[String] {
-	var room = width
-	if room == 0 { room = 1 }
-
+	room := width.max(1)
 	var out = List[String]()
 	for line in text.split("\n") {
 		wrap_line(line, room, NO_POS, out)
@@ -384,10 +371,7 @@ export fn wrap_text(text &String, width UInt) List[String] {
 // Cuts the single line `text` to at most `width` visible columns, keeping escape
 // sequences and ending a styled cut with a reset.
 export fn truncate_text(text &String, width UInt) String {
-	var room = width
-	if room == 0 { room = 1 }
-
 	var rows = List[String]()
-	wrap_line(text.split("\n")[0], room, 1, rows)
+	wrap_line(text.split("\n")[0], width.max(1), 1, rows)
 	return rows.pop() or ""
 }
