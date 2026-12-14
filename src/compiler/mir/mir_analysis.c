@@ -544,7 +544,9 @@ static void mv_check_block(Mv *v, const MvDef *defs, const MirDomTree *dom, MirB
     const MirBlockData *dest = &f->blocks.ptr[t->block];
     if (t->nargs != dest->params.len) { mv_err(v, bi, "branch to b%u passes %u args for %u params", t->block, t->nargs, (uint32_t)dest->params.len); continue; }
     for (uint32_t a = 0; a < t->nargs; a++)
-      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value]) mv_err(v, bi, "branch to b%u: arg %%%u type mismatch", t->block, t->args[a]);
+      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value])
+        mv_err(v, bi, "branch to b%u: arg %%%u type mismatch (got %u want %u)", t->block, t->args[a],
+               f->values.ptr[t->args[a]], f->values.ptr[dest->params.ptr[a].value]);
   }
   if (term->kind == MT_CONDBR && f->values.ptr[term->value] != MIR_BOOL) mv_err(v, bi, "condition must be bool");
   else if (term->kind == MT_SWITCH && f->values.ptr[term->value] != MIR_INT) mv_err(v, bi, "switch value must be int");

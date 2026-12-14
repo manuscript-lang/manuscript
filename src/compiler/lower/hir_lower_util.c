@@ -947,3 +947,30 @@ uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
   ms_free(idx);
   return out;
 }
+
+MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid) {
+  if (pid >= hl->hfn->places.len) return MIR_NONE;
+  const HirPlace p = hl->hfn->places.ptr[pid];
+  if (hl->slots[p.root] == MIR_NONE && hl->local_tys[p.root] != MIR_PTR) {
+    const MirTy rty = hl->local_tys[p.root];
+    const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
+    if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
+    return MIR_NONE;
+  }
+  MirTy cur = MIR_VOID;
+  const MirValue addr = hl_place_addr(hl, pid, &cur);
+  const MirTyData *cd = cur != MIR_NONE ? mir_ty_data(hl->cx->module, cur) : NULL;
+  if (cd != NULL && cd->kind == MK_REF) return mir_b_load(hl->b, addr, cur);
+  return addr;
+}
+
+MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want_owned) {
+  const MirTy vty = mir_b_ty(hl->b, v);
+  const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
+  if (vd != NULL && vd->kind == MK_REF && expected_ty == vd->elem) {
+    v = mir_b_load(hl->b, v, vd->elem);
+    if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) v = mir_b_clone(hl->b, v, vd->elem);
+  }
+  return v;
+}
+

@@ -717,14 +717,17 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
       if (pmty == MIR_NONE || pmty == MIR_VOID) return false;
       continue;
     }
-    if (pmty != d->args[i]) return false;
+    const MirTyData *ad = d->args[i] != MIR_NONE ? mir_ty_data(cx->module, d->args[i]) : NULL;
+    const bool lifted_opt = ad != NULL && ad->is_opt && ad->elem == pmty &&
+                            pmty != MIR_NONE && mir_ty_data(cx->module, pmty)->is_opt;
+    if (pmty != d->args[i] && !lifted_opt) return false;
   }
   const MsFacts *cfacts = &cx->program->modules.ptr[child->module].facts;
   const bool escapes = ms_facts_use(&cx->program->modules.ptr[parent->module].facts, child->node) == MS_USE_MOVE;
   for (size_t k = 0; k < child->captures.len; k++) {
     const HirCapture cap = child->captures.ptr[k];
     if (cap.outer_local >= parent->locals.len || cap.inner_local >= child->locals.len) return false;
-    const bool is_var_cap = (parent->locals.ptr[cap.outer_local].flags & HIR_LF_VAR) != 0;
+    const bool is_var_cap = (parent->locals.ptr[cap.outer_local].flags & HIR_LF_VAR) != 0 && !cap.moves;
     if (is_var_cap && escapes) return false;
     const MsTy raw_cap = parent->locals.ptr[cap.outer_local].ty;
     const MsTy cap_ct = raw_cap != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw_cap, subst->vars, subst->args, subst->count) : MS_TY_NONE;
@@ -733,7 +736,7 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
     const MirTy ity = hl_local_mty(cx, subst, &child->locals.ptr[cap.inner_local], recv_mty);
     const MirTyData *od = oty != MIR_NONE ? mir_ty_data(cx->module, oty) : NULL;
     if (oty == MIR_NONE || oty == MIR_VOID || (oty != ity && !(od != NULL && od->kind == MK_REF && od->elem == ity))) return false;
-    if (is_var_cap) continue;
+    if (is_var_cap || (escapes && cap.moves)) continue;
     for (size_t bi = 0; bi < child->blocks.len; bi++) {
       const HirBlockData *bb = &child->blocks.ptr[bi];
       for (size_t si = 0; si < bb->stmts.len; si++) {

@@ -250,14 +250,16 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         const MirValue cont = mir_b_load(hl->b, addr, cur);
         addr = hl_c_memory_at(hl, cont, hl_load_index(hl, pr.idx), aelem);
         cur = aelem;
-      } else if (hl_indexed_at_info(hl->cx, cur, NULL, NULL, NULL, NULL)) {
+      } else if (mir_ty_is_map(hl->cx->module, cur, NULL, NULL)) {
+        const MirValue cont = mir_b_load(hl->b, addr, cur);
+        addr = hl_map_slot(hl, cont, cur, pr.idx, &cur);
+      } else if (mir_ty_is_list(hl->cx->module, cur, NULL) ||
+                 (d->kind == MK_TYPE && hl->cx->module->type_defs.ptr[d->id].bytes)) {
+        const MirValue cont = mir_b_load(hl->b, addr, cur);
+        addr = hl_buf_slot(hl, cont, cur, hl_load_index(hl, pr.idx), &cur);
+      } else {
         const MirValue v = hl_emit_indexed_at(hl, MIR_NONE, addr, cur, pr.idx, &cur);
         addr = mir_b_slot_with(hl->b, cur, v, false);
-      } else {
-        const MirValue cont = mir_b_load(hl->b, addr, cur);
-        addr = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
-                   ? hl_map_slot(hl, cont, cur, pr.idx, &cur)
-                   : hl_buf_slot(hl, cont, cur, hl_load_index(hl, pr.idx), &cur);
       }
     }
   }
@@ -341,13 +343,13 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
           const MirValue slot = hl_c_memory_at(hl, val, hl_load_index(hl, pr.idx), aelem);
           cur = aelem;
           val = hl_c_load_val(hl, slot, cur);
-        } else if (hl_indexed_at_info(hl->cx, cur, NULL, NULL, NULL, NULL)) {
-          val = hl_emit_indexed_at(hl, val, MIR_NONE, cur, pr.idx, &cur);
+        } else if (mir_ty_is_map(hl->cx->module, cur, NULL, NULL)) {
+          val = mir_b_load(hl->b, hl_map_slot(hl, val, cur, pr.idx, &cur), cur);
+        } else if (mir_ty_is_list(hl->cx->module, cur, NULL) ||
+                   (d->kind == MK_TYPE && hl->cx->module->type_defs.ptr[d->id].bytes)) {
+          val = mir_b_load(hl->b, hl_buf_slot(hl, val, cur, hl_load_index(hl, pr.idx), &cur), cur);
         } else {
-          const MirValue slot = mir_ty_is_map(hl->cx->module, cur, NULL, NULL)
-                                    ? hl_map_slot(hl, val, cur, pr.idx, &cur)
-                                    : hl_buf_slot(hl, val, cur, hl_load_index(hl, pr.idx), &cur);
-          val = mir_b_load(hl->b, slot, cur);
+          val = hl_emit_indexed_at(hl, val, MIR_NONE, cur, pr.idx, &cur);
         }
       }
     }
@@ -359,32 +361,6 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
   if (out_ty != NULL) *out_ty = ty;
   if (ty == MIR_VOID || addr == MIR_NONE) return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
   return mir_b_load(hl->b, addr, ty);
-}
-
-MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid) {
-  if (pid >= hl->hfn->places.len) return MIR_NONE;
-  const HirPlace p = hl->hfn->places.ptr[pid];
-  if (hl->slots[p.root] == MIR_NONE && hl->local_tys[p.root] != MIR_PTR) {
-    const MirTy rty = hl->local_tys[p.root];
-    const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
-    if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
-    return MIR_NONE;
-  }
-  MirTy cur = MIR_VOID;
-  const MirValue addr = hl_place_addr(hl, pid, &cur);
-  const MirTyData *cd = cur != MIR_NONE ? mir_ty_data(hl->cx->module, cur) : NULL;
-  if (cd != NULL && cd->kind == MK_REF) return mir_b_load(hl->b, addr, cur);
-  return addr;
-}
-
-MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want_owned) {
-  const MirTy vty = mir_b_ty(hl->b, v);
-  const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
-  if (vd != NULL && vd->kind == MK_REF && expected_ty == vd->elem) {
-    v = mir_b_load(hl->b, v, vd->elem);
-    if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) v = mir_b_clone(hl->b, v, vd->elem);
-  }
-  return v;
 }
 
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {
@@ -466,7 +442,10 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
     return;
   }
   if (hl->slots[p.root] == MIR_NONE) {
-    if (hl->local_tys[p.root] != MIR_VOID) mir_b_def_var(hl->b, hl->vars[p.root], val);
+    if (hl->local_tys[p.root] != MIR_VOID) {
+      if (mir_b_ty(hl->b, val) != hl->local_tys[p.root]) val = hl_coerce_ref(hl, val, hl->local_tys[p.root], false);
+      mir_b_def_var(hl->b, hl->vars[p.root], val);
+    }
     return;
   }
   MirTy ty = MIR_VOID;
@@ -538,23 +517,27 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     if (local_tys[i] == MIR_VOID) continue;
     if (i < np && hl_param_by_addr(cx, inst, stub, subst, hfn, recv_mty, (uint32_t)i)) {
       slots[i] = pvals[i + poff];
-    } else if (needs_slot[i]) {
-      slots[i] = mir_b_slot(&b, local_tys[i]);
-      if (i < np) {
-        if (!is_drop && stub->params[i + poff].mode == MM_MOVE && mir_needs_drop(cx->module, local_tys[i])) {
-          mir_b_put(&b, slots[i], pvals[i + poff]);
-        } else {
-          mir_b_store(&b, slots[i], pvals[i + poff]);
-          if (is_drop && i == 0) mir_b_forget(&b, pvals[i]);
-        }
-      } else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) {
-        mir_b_store(&b, slots[i], mir_b_bconst(&b, false));
-      }
     } else {
-      const MirMode mode = mir_needs_drop(cx->module, local_tys[i]) ? MM_MOVE : MM_BORROW;
-      vars[i] = mir_b_declare_var(&b, local_tys[i], mode);
-      if (i < np) mir_b_def_var(&b, vars[i], pvals[i + poff]);
-      else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) mir_b_def_var(&b, vars[i], mir_b_bconst(&b, false));
+      MirValue pv = i < np ? pvals[i + poff] : MIR_NONE;
+      if (is_closure && pv != MIR_NONE && mir_b_ty(&b, pv) != local_tys[i] &&
+          mir_ty_data(cx->module, mir_b_ty(&b, pv))->is_opt &&
+          mir_ty_data(cx->module, mir_b_ty(&b, pv))->elem == local_tys[i]) {
+        const LowerPick pk = lower_pick_begin(&b, mir_b_opt_is_some(&b, pv), local_tys[i], stub->params[i + poff].mode);
+        lower_pick_else(&b, &pk, stub->params[i + poff].mode == MM_MOVE ? mir_b_opt_unbox(&b, pv, local_tys[i])
+                                                                        : mir_b_opt_get(&b, pv, local_tys[i]));
+        pv = lower_pick_end(&b, &pk, mir_b_opt_none(&b, local_tys[i]));
+      }
+      if (needs_slot[i]) {
+        slots[i] = mir_b_slot(&b, local_tys[i]);
+        if (i < np) {
+          if (!is_drop && stub->params[i + poff].mode == MM_MOVE && mir_needs_drop(cx->module, local_tys[i])) mir_b_put(&b, slots[i], pv);
+          else { mir_b_store(&b, slots[i], pv); if (is_drop && i == 0) mir_b_forget(&b, pv); }
+        } else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) mir_b_store(&b, slots[i], mir_b_bconst(&b, false));
+      } else {
+        vars[i] = mir_b_declare_var(&b, local_tys[i], mir_needs_drop(cx->module, local_tys[i]) ? MM_MOVE : MM_BORROW);
+        if (i < np) mir_b_def_var(&b, vars[i], pv);
+        else if ((hfn->locals.ptr[i].flags & HIR_LF_FLAG) != 0) mir_b_def_var(&b, vars[i], mir_b_bconst(&b, false));
+      }
     }
     if (i < np && hfn->locals.ptr[i].name != 0) {
       const MsSpan nm = ms_names_span(cx->program->names, hfn->locals.ptr[i].name);
@@ -656,7 +639,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                     .close_err_slot = close_err_slot, .ret_alt_id = ret_alt_id, .err_ty = err_ty,
                     .opt_err_ty = opt_err_ty, .stub = stub, .poff = poff, .is_drop = is_drop, .unwind_bb = MIR_NONE};
   uint8_t *mir_reachable = ms_alloc_zeroed(nblocks);
-  mir_reachable[0] = 1;
+  mblocks[rpo[0]] = b.cur; mir_reachable[0] = 1;
   bool ok = true;
   for (uint32_t ri = 0; ri < nrpo && ok; ri++) {
     const HirBlock bi = rpo[ri];
