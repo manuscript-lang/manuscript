@@ -59,7 +59,7 @@ fn hex_escape(var flow &Flow, letter &String) String! {
 	digits UInt := if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
 	start := flow.pos
 	for ignored in 0..digits {
-		if not ascii_hex(step(flow)) {
+		if not is_hex_digit(step(flow)) {
 			return error(flow_invalid(flow, "invalid Unicode escape"))
 		}
 	}
@@ -197,7 +197,7 @@ fn decimal_number(clean &String) Bool {
 
 fn numeric(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
-	if first != 43 and first != 45 and first != 46 and not ascii_digit(first) {
+	if first != 43 and first != 45 and first != 46 and not is_digit(first) {
 		return false
 	}
 
