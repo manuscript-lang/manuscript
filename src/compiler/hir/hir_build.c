@@ -25,6 +25,7 @@ typedef struct HirBuilder {
   bool terminated;
   MsPos stmt_pos;
   uint32_t stmt_t0;
+  const MsStmt *bench_sink;
   HirLocal *local_map;
   uint32_t local_map_cap;
   HirLocalIdList scope_locals;
@@ -59,15 +60,9 @@ static HirLocal hb_add_local(HirBuilder *b, MsName name, MsTy ty, MsPos pos, MsN
   return id;
 }
 
-static HirLocal hb_temp(HirBuilder *b, MsTy ty, MsPos pos, MsNode ast) {
-  return hb_add_local(b, 0, ty, pos, ast, UINT32_MAX, HIR_LF_TEMP);
-}
-static HirPlaceId hb_place_local(HirBuilder *b, HirLocal root, MsTy ty) {
-  return hir_place_intern(b->fn, root, NULL, 0, ty);
-}
-static HirPlaceId hb_place_extend(HirBuilder *b, HirPlaceId base_id, HirProj proj, MsTy ty) {
-  return hir_place_extend(b->fn, base_id, proj, ty);
-}
+static HirLocal hb_temp(HirBuilder *b, MsTy ty, MsPos pos, MsNode ast) { return hb_add_local(b, 0, ty, pos, ast, UINT32_MAX, HIR_LF_TEMP); }
+static HirPlaceId hb_place_local(HirBuilder *b, HirLocal root, MsTy ty) { return hir_place_intern(b->fn, root, NULL, 0, ty); }
+static HirPlaceId hb_place_extend(HirBuilder *b, HirPlaceId base_id, HirProj proj, MsTy ty) { return hir_place_extend(b->fn, base_id, proj, ty); }
 
 static HirLocal hb_ensure_local(HirBuilder *b, uint32_t check_local, MsName name, MsTy ty, MsPos pos, MsNode ast, uint16_t flags) {
   if (check_local >= b->local_map_cap) {
@@ -88,9 +83,7 @@ static HirLocal hb_ensure_local(HirBuilder *b, uint32_t check_local, MsName name
   return b->local_map[check_local];
 }
 
-static void hb_scope_push(HirBuilder *b) {
-  hir_scope_list_push(&b->scopes, (HirScope){.first_local = (uint32_t)b->scope_locals.len});
-}
+static void hb_scope_push(HirBuilder *b) { hir_scope_list_push(&b->scopes, (HirScope){.first_local = (uint32_t)b->scope_locals.len}); }
 
 static void hb_emit_dead_down_to(HirBuilder *b, uint32_t target_depth, MsPos pos, MsNode ast) {
   if (b->terminated || target_depth >= b->scopes.len) return;
@@ -108,13 +101,8 @@ static void hb_scope_pop(HirBuilder *b, MsPos pos, MsNode ast) {
   b->scopes.len = depth;
 }
 
-static HirOperand hb_op(HirPlaceId place, MsNode ast) {
-  return (HirOperand){.place = place, .mode = HIR_COPY, .ast = ast};
-}
-
-static HirOperand hb_no_op(void) {
-  return (HirOperand){.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0};
-}
+static HirOperand hb_op(HirPlaceId place, MsNode ast) { return (HirOperand){.place = place, .mode = HIR_COPY, .ast = ast}; }
+static HirOperand hb_no_op(void) { return (HirOperand){.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0}; }
 
 static HirOperand *hb_copy_ops(HirBuilder *b, const HirOperand *src, uint32_t n) {
   if (n == 0) return NULL;
@@ -149,8 +137,8 @@ static HirPlaceId hb_assign_int(HirBuilder *b, HirRvalue rv, MsPos pos, MsNode a
 static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr);
 static void hb_stmts(HirBuilder *b, MsStmts stmts);
 static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, bool is_lambda,
-                              HirBuilder *parent, MsPos pos);
+                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
+                              uint8_t test_kind, bool is_lambda, HirBuilder *parent, MsPos pos);
 
 static HirLocal hb_capture(HirBuilder *b, uint8_t ref_kind, uint32_t check_local, MsName name, MsTy ty, MsPos pos,
                            MsNode ast) {
@@ -582,7 +570,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   case MS_E_LAMBDA: {
     const MsTy ret = ms_ty_kind(&b->prog->types, ty) == MS_TY_FUNCTION ? ms_ty_result(&b->prog->types, ty) : MS_TY_NONE;
     const uint32_t child = hb_build_func(b->hir, b->prog, b->module, expr->id, 0, expr->u.lambda.params, ret,
-                                         expr->u.lambda.body, false, false, true, b, expr->pos);
+                                         expr->u.lambda.body, 0, MS_TY_NONE, 0, true, b, expr->pos);
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_CLOSURE, .ty = ty, .ref_id = child, .expr = expr}, ty,
                           expr->pos, expr->id);
   }
@@ -711,7 +699,13 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
   }
   case MS_S_CALL: {
     const uint32_t t0 = (uint32_t)b->fn->locals.len;
-    (void)hb_expr(b, stmt->u.expr);
+    const HirPlaceId p = hb_expr(b, stmt->u.expr);
+    if (stmt == b->bench_sink && p != HIR_NO_PLACE) {
+      const MsTy ety = ms_facts_type(b->facts, stmt->u.expr->id);
+      if (ety != MS_TY_NONE && !ms_ty_is(&b->prog->types, ety, MS_BUILTIN_Void)) {
+        (void)hb_assign_temp(b, (HirRvalue){.kind = HRV_BENCH_SINK, .ty = ety, .a = hb_op(p, stmt->u.expr->id)}, MS_TY_NONE, stmt->pos, stmt->id);
+      }
+    }
     hb_kill_temps_since(b, t0, stmt->pos, stmt->id);
     return;
   }
@@ -943,16 +937,17 @@ static void hb_stmts(HirBuilder *b, MsStmts stmts) {
 }
 
 static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, bool is_lambda,
-                              HirBuilder *parent, MsPos pos) {
+                              MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
+                              uint8_t test_kind, bool is_lambda, HirBuilder *parent, MsPos pos) {
   const uint32_t id = (uint32_t)hir->funcs.len;
   const uint32_t parent_func = parent != NULL ? parent->fn->id : HIR_NO_FUNC;
   hir_func_list_push(&hir->funcs, (HirFunc){
       .id = id, .module = module, .node = node, .name = name, .ret = ret,
-      .parent_func = parent_func, .is_method = method_kind != 0, .is_test = is_test, .is_lambda = is_lambda});
+      .parent_func = parent_func, .is_method = method_kind != 0, .is_test = test_kind != 0, .is_lambda = is_lambda});
   /* Note: nested lambdas may grow hir->funcs, so we build into a local HirFunc copy and store back at the end. */
   HirFunc fn = hir->funcs.ptr[id];
-  HirBuilder b = {.hir = hir, .prog = prog, .facts = &prog->modules.ptr[module].facts, .module = module, .fn = &fn, .parent = parent};
+  HirBuilder b = {.hir = hir, .prog = prog, .facts = &prog->modules.ptr[module].facts, .module = module, .fn = &fn,
+                  .parent = parent, .bench_sink = test_kind == 2 && body.len > 0 ? body.ptr[body.len - 1] : NULL};
   const HirBlock entry = hb_new_block(&b);
   hb_switch(&b, entry);
   const MsTy fty = ms_facts_type(b.facts, node);
@@ -965,6 +960,10 @@ static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint3
     const bool self_move = method_kind == 3 || (toff == 1 && (tp[0].flags & MS_PARAM_MOVE) != 0);
     (void)hb_add_local(&b, 0, self_ty, pos, node, 0,
                        (uint16_t)(HIR_LF_PARAM | HIR_LF_SELF | (method_kind == 2 ? HIR_LF_VAR : 0) | (self_move ? HIR_LF_MOVE : 0)));
+  } else if (test_kind != 0 && fixture_ty != MS_TY_NONE) {
+    MsName fix_nm = MS_NAME_EMPTY;
+    (void)ms_names_find(prog->names, ms_span_of_text("fixture"), &fix_nm);
+    (void)hb_add_local(&b, fix_nm, fixture_ty, pos, node, 0, HIR_LF_PARAM | HIR_LF_VAR);
   }
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
@@ -992,6 +991,7 @@ static uint32_t hb_build_func(HirProgram *hir, const MsCheckProgram *prog, uint3
 }
 
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, MsPos pos) {
-  return hb_build_func(hir, prog, module, node, name, params, ret, body, method_kind, is_test, false, NULL, pos);
+                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
+                            uint8_t test_kind, MsPos pos) {
+  return hb_build_func(hir, prog, module, node, name, params, ret, body, method_kind, fixture_ty, test_kind, false, NULL, pos);
 }

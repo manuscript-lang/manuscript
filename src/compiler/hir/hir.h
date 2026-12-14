@@ -92,7 +92,8 @@ typedef enum HirRvalueKind {
   HRV_TAG,         /* discriminant / presence check of operand */
   HRV_LEN,         /* list/bytes element count (MIR_INT) */
   HRV_ITER_INIT,   /* iterator cursor init via iterate() or move */
-  HRV_ITER_NEXT    /* iterator cursor advance via next() */
+  HRV_ITER_NEXT,   /* iterator cursor advance via next() */
+  HRV_BENCH_SINK   /* black-box sink for final bench expression */
 } HirRvalueKind;
 
 typedef struct HirRvalue {

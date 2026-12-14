@@ -40,6 +40,7 @@ uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node)
 void hir_rvalue_clear_unused(HirRvalue *rv);
 
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, MsPos pos);
+                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
+                            uint8_t test_kind, MsPos pos);
 
 #endif

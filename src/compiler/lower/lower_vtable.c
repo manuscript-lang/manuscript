@@ -571,6 +571,10 @@ static MirValue closures_list(LowerFn *fn, const uint32_t *funcs, uint32_t count
 
 static uint32_t lower_test(TestRun *run, uint32_t module_index, const MsDecl *decl, MirTy test_fn, MsTy fixture) {
   Lower *cx = run->cx;
+  if (cx->hir_lower) {
+    const uint32_t hir_slot = lower_hir_try_test(cx, module_index, decl, test_fn);
+    if (hir_slot != MIR_NONE) return hir_slot;
+  }
   const uint32_t *lc = cx->program->modules.ptr[module_index].facts.local_counts;
   uint32_t slot = MIR_NONE;
   MirValue values[2];

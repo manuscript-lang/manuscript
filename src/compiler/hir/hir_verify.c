@@ -710,12 +710,20 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
   hir->arena = ms_arena_new();
   for (uint32_t m = 0; m < program->modules.len; m++) {
     const MsModuleInfo *mod = &program->modules.ptr[m];
+    MsTy fixture_ty = MS_TY_NONE;
+    MsName mf_name = MS_NAME_EMPTY;
+    if (ms_names_find(program->names, ms_span_of_text("make_fixture"), &mf_name)) {
+      const MsSymbolId *mf = ms_scope_get(&mod->scope, mf_name);
+      if (mf != NULL && program->symbols.ptr[*mf].kind == MS_SYMBOL_FN && program->symbols.ptr[*mf].ty != MS_TY_NONE) {
+        fixture_ty = ms_ty_result(&program->types, program->symbols.ptr[*mf].ty);
+      }
+    }
     for (uint32_t d = 0; mod->tree != NULL && !mod->missing && d < mod->tree->ndecls; d++) {
       const MsDecl *decl = mod->tree->decls[d];
       if (decl->kind == MS_D_FN && !decl->u.fn.external && decl->u.fn.body.len > 0) {
         const MsTy fty = ms_facts_type(&mod->facts, decl->id);
         const MsTy ret = ms_ty_kind(&program->types, fty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, fty) : MS_TY_NONE;
-        (void)hir_build_top_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body, 0, false, decl->pos);
+        (void)hir_build_top_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body, 0, MS_TY_NONE, 0, decl->pos);
       } else if (decl->kind == MS_D_IMPL || decl->kind == MS_D_INTERFACE) {
         const uint32_t n = decl->kind == MS_D_IMPL ? decl->u.impl.methods.len : decl->u.iface.methods.len;
         MsMethod *const *methods = decl->kind == MS_D_IMPL ? decl->u.impl.methods.ptr : decl->u.iface.methods.ptr;
@@ -725,10 +733,11 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
           const MsTy mty = ms_facts_type(&mod->facts, meth->id);
           const MsTy ret = ms_ty_kind(&program->types, mty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, mty) : MS_TY_NONE;
           const uint8_t mk = meth->consuming ? 3 : (meth->mutating ? 2 : 1);
-          (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, mk, false, meth->pos);
+          (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, mk, MS_TY_NONE, 0, meth->pos);
         }
-      } else if (decl->kind == MS_D_TEST && decl->u.test.body.len > 0) {
-        (void)hir_build_top_func(hir, program, m, decl->id, 0, (MsParams){0}, MS_TY_NONE, decl->u.test.body, 0, true, decl->pos);
+      } else if (decl->kind == MS_D_TEST) {
+        const uint8_t tk = decl->u.test.bench ? 2u : 1u;
+        (void)hir_build_top_func(hir, program, m, decl->id, 0, (MsParams){0}, MS_TY_NONE, decl->u.test.body, 0, fixture_ty, tk, decl->pos);
       }
     }
   }
@@ -774,7 +783,7 @@ void hir_rvalue_clear_unused(HirRvalue *rv) {
     rv->b = none;
     break;
   case HRV_USE: case HRV_UNARY: case HRV_CONVERT: case HRV_ADDR_OF: case HRV_TAG:
-  case HRV_LEN: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_REF:
+  case HRV_LEN: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_REF: case HRV_BENCH_SINK:
     rv->b = none;
     break;
   case HRV_BINARY: case HRV_PROBE:

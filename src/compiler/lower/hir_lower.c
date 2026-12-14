@@ -8,7 +8,6 @@ const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirF
                                 const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty) {
   if (hfn == NULL || hfn->blocks.len == 0) return "no_hir";
   if (inst != NULL && hfn->is_lambda) return "lambda";
-  if (hfn->is_test) return "test";
   const bool is_place = inst != NULL && inst->target.place;
   if (is_place && stub->ret != MIR_PTR) return "place_target";
   const uint32_t want_nparams = inst == NULL ? hfn->nparams + 1u : hfn->nparams;
@@ -956,4 +955,29 @@ bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const Lo
   cx->instances.ptr[index].lowered = true;
   cx->hir_lowered++;
   return true;
+}
+
+uint32_t lower_hir_try_test(Lower *cx, uint32_t module_index, const MsDecl *decl, MirTy test_fn) {
+  if (!cx->hir_lower) return MIR_NONE;
+  HirProgram *hir = ms_hir_attach(cx->program);
+  const HirFunc *hfn = ms_hir_find_func(hir, module_index, decl->id);
+  const LowerSubst empty = {0};
+  const uint32_t slot = lower_closure_func(cx, test_fn, NULL, 0);
+  const MirFunc stub = cx->module->funcs.ptr[slot];
+  const char *why = hir_func_ineligible(cx, NULL, &stub, &empty, hfn, MIR_VOID);
+  if (why != NULL) {
+    hl_trace_fallback(cx, &stub, why);
+    cx->hir_fallback++;
+    return MIR_NONE;
+  }
+  if (!hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, MIR_VOID, true)) {
+    hl_trace_fallback(cx, &stub, "body_failed");
+    cx->hir_fallback++;
+    return MIR_NONE;
+  }
+  cx->module->funcs.ptr[slot].runs_once = !decl->u.test.bench;
+  cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
+                                                       (int)decl->u.test.name.len, (const char *)decl->u.test.name.ptr);
+  cx->hir_lowered++;
+  return slot;
 }

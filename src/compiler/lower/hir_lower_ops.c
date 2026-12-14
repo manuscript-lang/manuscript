@@ -363,6 +363,8 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   case HRV_ITER_NEXT:
     return hl_conv_supported(cx, facts, subst, rv.a.ast) &&
            hl_iter_resolve(cx, facts, subst, rv.expr, rv.ty, NULL, NULL, NULL, NULL);
+  case HRV_BENCH_SINK:
+    return true;
   default:
     return false;
   }
@@ -811,6 +813,16 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   }
   case HRV_ITER_INIT: out = hl_emit_iter_init(hl, rv); break;
   case HRV_ITER_NEXT: out = hl_emit_iter_next(hl, rv); break;
+  case HRV_BENCH_SINK: {
+    MirTy ity = MIR_VOID;
+    const MirValue v = hl_load_operand(hl, rv->a, false, &ity);
+    if (v != MIR_NONE && ity != MIR_VOID) {
+      const MirParam sp[2] = {{MIR_PTR, MM_BORROW}, {MIR_PTR, MM_BORROW}};
+      const MirValue sa[2] = {lower_shape(hl->cx, hl->b, ity), mir_b_slot_with(hl->b, ity, v, false)};
+      (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_bench_sink", sp, 2, MIR_VOID, false), sa, 2);
+    }
+    return MIR_NONE;
+  }
   default:
     out = mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
     break;
