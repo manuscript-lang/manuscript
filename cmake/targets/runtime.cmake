@@ -2,9 +2,9 @@
 
 ms_library(ms_base base
   SOURCES
-    duration.c alloc.c heap.c heap_large.c heap_os.c sort.c arena.c bytes.c cstr.c desc.c dir.c dylib.c env.c fatal.c file.c file_lock.c intern.c list.c map.c
-    clock.c cache.c message.c ostext.c path.c path_rules.c process.c sha256.c sha256_hw.c float_parse.c decimal_parse.c float_table.c fmt.c fmt_float.c
-    fmt_precision.c fmt_sink.c parallel.c search.c strbuild.c strformat.c string.c table.c utf8.c wide.c
+    alloc.c heap.c heap_large.c heap_os.c sort.c arena.c desc.c dylib.c file.c intern.c list.c map.c
+    cache.c path.c process.c sha256.c sha256_hw.c float_parse.c fmt.c
+    search.c string.c table.c utf8.c wide.c
   LINK uv)
 
 foreach(unit safe alloc heap value map search cache sha256)
