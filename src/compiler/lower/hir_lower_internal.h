@@ -14,6 +14,7 @@ typedef struct HirLowerCtx {
   MirValue *slots;
   MirVar *vars;
   MirTy *local_tys;
+  uint8_t *borrowed_local;
   MirBlock *mblocks;
   MsTy receiver_ty;
   MirTy receiver_mty;
@@ -69,5 +70,10 @@ bool hl_closure_supported(Lower *cx, const LowerSubst *subst, const HirFunc *par
 MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty);
 bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged);
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);
+
+MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty);
+MirValue hl_emit_empty_buf(HirLowerCtx *hl, MirTy buf_ty);
+MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
+MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
 
 #endif
