@@ -14,24 +14,16 @@ typedef enum MsPlaceResult { MS_PLACE_NONE, MS_PLACE_PART, MS_PLACE_NULLABLE } M
 void ms_own_check(MsCheckProgram *program);
 bool ms_own_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out);
 bool ms_own_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars, const MsTy *args, uint32_t count, MsPos *at, MsName *who);
-bool ms_own_call_never(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *expr);
-bool ms_own_entry_read_parts(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place, MsExpr **container, MsExpr **key);
-bool ms_own_probe_parts(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt, MsExpr **container, MsExpr **key);
-bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32_t index);
-bool ms_own_result_is_view(const MsCheckProgram *program, const MsCall *call);
 uint64_t ms_own_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool ms_own_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
 bool ms_own_declared_view_result(const MsCheckProgram *program, const MsRef *callee);
 bool ms_own_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
 bool ms_own_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
-bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position);
 MsNativeGet ms_own_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 const MsFunc *ms_own_find_func(const MsCheckProgram *program, const MsRef *ref);
 MsPlaceResult ms_own_written_place(const MsCheckProgram *program, MsTy declared, const MsTypeRef *result);
 MsPlaceResult ms_own_place_result(const MsCheckProgram *program, uint32_t module, uint32_t node, const MsFunc *func);
 MsPlaceResult ms_own_call_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 static inline bool ms_own_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call) { return ms_own_call_place(program, facts, call) == MS_PLACE_PART; }
-bool ms_own_call_takes_receiver(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
-bool ms_own_call_answers(const MsCheckProgram *program, const MsCall *call, bool *whole, bool *payload, uint32_t *local);
 
 #endif
