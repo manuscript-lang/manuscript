@@ -257,9 +257,7 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
   }
   const MirBlock ok_bb = mir_b_new_block(b), err_bb = mir_b_new_block(b), join = mir_b_new_block(b);
   const MirValue out = mir_b_add_block_param(b, join, ret_ty, MM_MOVE);
-  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ok_bb, err_bb);
-  mir_b_seal_block(b, ok_bb);
-  mir_b_seal_block(b, err_bb);
+  mir_b_cond_seal(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ok_bb, err_bb);
   mir_b_switch_to(b, ok_bb);
   MirValue ok_res = MIR_NONE;
   if (sa->cases[0].nfields == 1) {
@@ -413,9 +411,7 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   const MirValue opt_slot = mir_b_call2(hl->b, probe, map, key);
   hl_emit_unwind_check(hl);
   const MirBlock found = mir_b_new_block(hl->b), missing = mir_b_new_block(hl->b);
-  mir_b_cond(hl->b, mir_b_opt_is_some(hl->b, opt_slot), found, missing);
-  mir_b_seal_block(hl->b, found);
-  mir_b_seal_block(hl->b, missing);
+  mir_b_cond_seal(hl->b, mir_b_opt_is_some(hl->b, opt_slot), found, missing);
   mir_b_switch_to(hl->b, missing);
   hl_panic_with_repr(hl, "map key not found: ", key, kty);
   mir_b_switch_to(hl->b, found);
@@ -423,6 +419,12 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   const uint32_t slot_id = mir_ty_data(hl->cx->module, mdef->map_slot1 - 1)->id;
   if (val_out != NULL) *val_out = vty;
   return mir_b_ptr_field(hl->b, mir_b_opt_get(hl->b, opt_slot, MIR_PTR), slot_id, 2);
+}
+
+static void mark_op_ref_slot(const HirFunc *hfn, const MsFacts *facts, HirOperand op, uint8_t *needs_slot) {
+  if (op.place < hfn->places.len && op.ast != 0 && ms_facts_conversion_of(facts, op.ast, MS_CONV_REF) != NULL) {
+    needs_slot[hfn->places.ptr[op.place].root] = 1;
+  }
 }
 
 /* Marks locals that must live in a stack slot rather than a pure SSA MirVar
@@ -458,17 +460,8 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
         }
       }
       if (s.kind == HS_ASSIGN) {
-        if (s.rvalue.a.place < hfn->places.len && s.rvalue.a.ast != 0 &&
-            ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL) {
-          needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
-        }
-        for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) {
-          const HirOperand aop = s.rvalue.args[ai];
-          if (aop.place < hfn->places.len && aop.ast != 0 &&
-              ms_facts_conversion_of(facts, aop.ast, MS_CONV_REF) != NULL) {
-            needs_slot[hfn->places.ptr[aop.place].root] = 1;
-          }
-        }
+        mark_op_ref_slot(hfn, facts, s.rvalue.a, needs_slot);
+        for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) mark_op_ref_slot(hfn, facts, s.rvalue.args[ai], needs_slot);
       }
       if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL && s.dst < hfn->places.len) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
@@ -523,12 +516,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
         needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
       }
     }
-    for (uint32_t j = 0; j < t.nargs; j++) {
-      if (t.args[j].ast != 0 && t.args[j].place < hfn->places.len &&
-          ms_facts_conversion_of(facts, t.args[j].ast, MS_CONV_REF) != NULL) {
-        needs_slot[hfn->places.ptr[t.args[j].place].root] = 1;
-      }
-    }
+    for (uint32_t j = 0; j < t.nargs; j++) mark_op_ref_slot(hfn, facts, t.args[j], needs_slot);
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
     const bool is_place_call =
         (dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
