@@ -230,15 +230,16 @@ typedef struct BodyCloses { const Lower *cx; const MsFacts *facts; const LowerSu
 
 static void note_body_closes(void *ctx, const MsStmt *stmt) {
   BodyCloses *cl = ctx;
-  const MsCloser *closer = stmt->kind == MS_S_BIND ? ms_facts_closer(cl->facts, stmt->u.bind.pattern->id) : NULL;
-  if (closer == NULL || (closer->flags & MS_CLOSER_DROP) != 0 || cl->found) return;
-  MsCloser inst;
-  if ((closer->flags & MS_CLOSER_GENERIC) != 0) {
-    const MsTy bound = ms_facts_type(cl->facts, stmt->u.bind.pattern->id);
-    const MsTy concrete = bound == MS_TY_NONE ? bound : ms_ty_subst((MsTyTable *)&cl->cx->program->types, bound, cl->subst->vars, cl->subst->args, cl->subst->count);
-    if (concrete != MS_TY_NONE && !ms_own_closer_of(cl->cx->program, concrete, &inst)) return;
+  if (cl->found || stmt->kind != MS_S_BIND || stmt->u.bind.pattern->kind != MS_P_NAME) return;
+  const MsExpr *val = stmt->u.bind.value;
+  if (!stmt->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
+    const MsNativeGet ng = ms_own_native_get(cl->cx->program, cl->facts, val);
+    if (ng == MS_NATIVE_GET_LIST || ng == MS_NATIVE_GET_MAP) return;
   }
-  cl->found = true;
+  const MsTy bound = ms_facts_type(cl->facts, stmt->u.bind.pattern->id);
+  const MsTy concrete = bound == MS_TY_NONE ? bound : ms_ty_subst((MsTyTable *)&cl->cx->program->types, bound, cl->subst->vars, cl->subst->args, cl->subst->count);
+  MsCloser inst;
+  if (concrete != MS_TY_NONE && ms_own_closer_of(cl->cx->program, concrete, &inst)) cl->found = true;
 }
 
 static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret, const MirParam *params, uint32_t count) {

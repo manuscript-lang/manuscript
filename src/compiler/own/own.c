@@ -10,7 +10,7 @@ MS_MAP_DEFINE(DeclaredBorrows, declared_borrows, uint64_t, DeclaredBorrow, ms_ha
 struct MsOwnMemo { MsHeldList look_records; DeclaredBorrows borrows; };
 
 enum { TIER_MIXED, TIER_TAKEN, TIER_USES, TIER_CHANGES, TIER_BORROWS, TIER_STORES, TIER_MOVES, TIER_OVERLAPS, TIER_RELAYS,
-       TIER_CLOSERS, TIER_UNUSED, TIER_COUNT };
+       TIER_UNUSED, TIER_COUNT };
 static const bool tier_gated[TIER_COUNT] = {[TIER_CHANGES] = true, [TIER_BORROWS] = true, [TIER_STORES] = true,
                                             [TIER_OVERLAPS] = true, [TIER_RELAYS] = true, [TIER_UNUSED] = true};
 
@@ -55,7 +55,6 @@ void ms_own_check(MsCheckProgram *program) {
       if (program->diagnostics.len == 0) PASS(TIER_OVERLAPS, ms_own_overlaps(program, cl, m));
       if (program->diagnostics.len == 0) PASS(TIER_RELAYS, ms_own_relays(program, cl, m));
     }
-    PASS(TIER_CLOSERS, ms_own_closers(program, cl, m));
     PASS(TIER_UNUSED, ms_own_unused(program, m));
 #undef PASS
   }

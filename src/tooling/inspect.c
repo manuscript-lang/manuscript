@@ -5,6 +5,7 @@
 #include "base/sort.h"
 #include "tooling/effects_reach.h"
 #include "compiler/check/program.h"
+#include "compiler/own/own.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Collect {
@@ -252,17 +253,35 @@ static void visit_expr(void *context, const MsExpr *e) {
 static void visit_stmt(void *context, const MsStmt *s) {
   Collect *c = context;
   ms_statement_site_list_push(&c->out->statements, (MsStatementSite){.module = c->module, .pos = s->pos});
-  if (s->kind != MS_S_BIND || s->u.bind.pattern->kind != MS_P_NAME) {
+  if (c->module >= c->program->user_modules || s->kind != MS_S_BIND || s->u.bind.pattern->kind != MS_P_NAME) {
     return;
   }
   const MsFacts *facts = &c->program->modules.ptr[c->module].facts;
-  const MsCloser *closer = ms_facts_closer(facts, s->u.bind.pattern->id);
-  if (closer == NULL || closer->method.node == 0) {
+  const MsTy bty = ms_facts_type(facts, s->u.bind.pattern->id);
+  if (bty == MS_TY_NONE || ms_ty_kind(&c->program->types, bty) != MS_TY_TYPE ||
+      !ms_check_closeable((MsCheckProgram *)(uintptr_t)c->program, bty)) {
     return;
   }
-  const MsMethodEntry *entry = method_of_node(c, closer->method.module, closer->method.node);
+  const MsExpr *val = s->u.bind.value;
+  if (!s->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
+    const MsNativeGet ng = ms_own_native_get(c->program, facts, val);
+    if (ng == MS_NATIVE_GET_LIST || ng == MS_NATIVE_GET_MAP) return;
+    if (val->u.call.args.len == 0 && val->u.call.callee->kind == MS_E_MEMBER && ms_facts_call(facts, val->id) != NULL) {
+      const MsSpan mn = ms_names_span(c->program->names, val->u.call.callee->u.member.name);
+      const MsTy lt = ms_facts_type(facts, val->u.call.callee->u.member.left->id);
+      if ((ms_span_is_text(mn, "first") || ms_span_is_text(mn, "last")) && lt != MS_TY_NONE &&
+          ms_ty_is(&c->program->types, lt, MS_BUILTIN_List)) {
+        return;
+      }
+    }
+  }
+  MsCloser closer = {0};
+  if (!ms_own_closer_of((MsCheckProgram *)(uintptr_t)c->program, bty, &closer) || closer.method.node == 0) {
+    return;
+  }
+  const MsMethodEntry *entry = method_of_node(c, closer.method.module, closer.method.node);
   MsSpan target = {0};
-  if (entry != NULL && has_body(entry) && closer->method.module < c->program->user_modules) {
+  if (entry != NULL && has_body(entry) && closer.method.module < c->program->user_modules) {
     target = method_id(c, entry);
   } else {
     target = ms_message_format(c->arena, "%S.close", show_type(c, ms_facts_type(facts, s->u.bind.pattern->id)));
