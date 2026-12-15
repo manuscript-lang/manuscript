@@ -88,6 +88,11 @@ static inline bool ms_own_fn_returns_ref(const MsTyTable *t, MsTy ty) {
 static inline bool ms_own_result_is_direct_ref(const MsCheckProgram *p, const MsTypeRef *r) {
   return r != NULL && (r->is_ref || (ms_own_is_wrap_ref(p, r) && ms_own_written_ok_is_ref(p, r)));
 }
+bool ms_own_entry_read_parts(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *place, MsExpr **container, MsExpr **key);
+bool ms_own_probe_parts(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt, MsExpr **container, MsExpr **key);
+bool ms_own_look_field(const MsCheckProgram *program, const MsCall *call, uint32_t index);
+bool ms_own_call_borrows(const MsCheckProgram *program, const MsCall *call, uint32_t position);
+bool ms_own_call_takes_receiver(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
 bool ms_own_look_record(const MsCheckProgram *program, MsTy ty);
 bool ms_own_look_carrier(const MsCheckProgram *program, const MsCall *call, uint32_t index);
 bool ms_own_look_member(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *member);

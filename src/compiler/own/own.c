@@ -236,7 +236,7 @@ static MsTy own_read_type(const MsFacts *facts, const MsExpr *expr) {
   return conv != NULL && conv->kind == MS_CONV_NARROW ? conv->to : ms_facts_type(facts, expr->id);
 }
 
-bool ms_own_call_never(const MsCheckProgram *p, const MsFacts *facts, const MsExpr *expr) {
+static bool own_call_never(const MsCheckProgram *p, const MsFacts *facts, const MsExpr *expr) {
   if (expr == NULL || expr->kind != MS_E_CALL) return false;
   const MsCall *call = ms_facts_call(facts, expr->id);
   MsTy ty = ms_facts_type(facts, expr->id);
@@ -248,7 +248,7 @@ bool ms_own_entry_read_parts(const MsCheckProgram *p, const MsFacts *facts, cons
   if (place == NULL) return false;
   if (ms_expr_index(place, container, key)) return true;
   const MsExpr *read = place;
-  if (read->kind == MS_E_BINARY && read->op == MS_B_OR && ms_own_call_never(p, facts, read->u.bin.right)) {
+  if (read->kind == MS_E_BINARY && read->op == MS_B_OR && own_call_never(p, facts, read->u.bin.right)) {
     read = read->u.bin.left;
     if (read->kind != MS_E_CALL || ms_own_native_get(p, facts, read) != MS_NATIVE_GET_MAP) return false;
     *container = read->u.call.callee->u.member.left; *key = read->u.call.args.ptr[0].value;
@@ -291,12 +291,14 @@ uint64_t ms_own_result_borrow_mask(const MsCheckProgram *p, uint32_t mod, MsNode
   return f->result_borrows != NULL && node < f->node_count ? f->result_borrows[node] : 0;
 }
 
+static bool own_result_is_view(const MsCheckProgram *p, const MsCall *call);
+
 static bool native_result_is_fresh(const MsCheckProgram *p, const MsCall *call) {
   const MsFunc *fn = ms_own_find_func(p, &call->callee);
   const MsMethodEntry *m = ms_check_method_at(p, call->callee.decl.module, call->callee.decl.node);
   if (m == NULL && fn != NULL && fn->external) return ms_own_result_borrow_mask(p, call->callee.decl.module, call->callee.decl.node) == 0;
   const bool rk = m != NULL || (fn != NULL && call->arg_count > 0 && call->args[0].node.node != 0 && call->args[0].node.module < p->modules.len);
-  return rk && !ms_ty_result_ref(&p->types, call->callee_ty) && !ms_own_result_is_view(p, call);
+  return rk && !ms_ty_result_ref(&p->types, call->callee_ty) && !own_result_is_view(p, call);
 }
 
 static const MsMethod *find_iface_method(const MsCheckProgram *p, const MsRef *ref) {
@@ -357,7 +359,7 @@ static bool declared_borrow(const MsCheckProgram *p, const MsCall *call, const M
   return known->any;
 }
 
-bool ms_own_result_is_view(const MsCheckProgram *p, const MsCall *call) {
+static bool own_result_is_view(const MsCheckProgram *p, const MsCall *call) {
   const MsMethod *m = find_method(p, &call->callee);
   return m != NULL && has_ref(m->func.result);
 }
@@ -760,7 +762,7 @@ static void count_whole_return(void *ctx, const MsExpr *v) {
 }
 static void count_whole_returns(void *ctx, const MsStmt *s) { if (s->kind == MS_S_RETURN) ms_each_returned(s->u.expr, count_whole_return, ctx); }
 
-bool ms_own_call_answers(const MsCheckProgram *p, const MsCall *call, bool *whole, bool *payload, uint32_t *local) {
+static bool own_call_answers(const MsCheckProgram *p, const MsCall *call, bool *whole, bool *payload, uint32_t *local) {
   *whole = *payload = false;
   if (call == NULL || !ms_own_is_fn_or_method(call->callee.kind)) return false;
   const MsFunc *callee = ms_own_find_func(p, &call->callee);
@@ -780,7 +782,7 @@ bool ms_own_call_takes_receiver(const MsCheckProgram *p, const MsFacts *facts, c
   const MsRef *ref = ms_facts_ref(facts, recv->id);
   const bool dies = ms_facts_use(facts, recv->id) == MS_USE_MOVE || ms_own_is_last(facts, recv);
   return ref != NULL && (ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_PARAM) && dies &&
-         ms_own_call_answers(p, ms_facts_call(facts, call->id), &whole, &payload, &local) && payload && !whole;
+         own_call_answers(p, ms_facts_call(facts, call->id), &whole, &payload, &local) && payload && !whole;
 }
 
 const MsExpr *ms_own_through_stored_borrow(const MsFacts *facts, const MsExpr *place, bool whole) {
