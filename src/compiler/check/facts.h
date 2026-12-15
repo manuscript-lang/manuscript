@@ -39,16 +39,13 @@ typedef struct MsConversion { MsNode node; MsConversionKind kind; MsTy from, to;
 typedef enum MsUse { MS_USE_NONE, MS_USE_BORROW, MS_USE_MOVE, MS_USE_CLONE } MsUse;
 
 typedef enum MsCloserFlags {
-  MS_CLOSER_CONSUMES = 2, MS_CLOSER_WRITES_BACK = 4, MS_CLOSER_MOVED = 16, MS_CLOSER_PARTIAL = 32,
-  MS_CLOSER_GENERIC = 64, MS_CLOSER_PARTS = 128, MS_CLOSER_TAKEN = 256, MS_CLOSER_DROP = 1024,
-  MS_CLOSER_MUTATED = 2048, MS_CLOSER_VAR = 8192, MS_CLOSER_FIELDS = 16384
+  MS_CLOSER_CONSUMES = 2, MS_CLOSER_WRITES_BACK = 4, MS_CLOSER_PARTS = 128
 } MsCloserFlags;
 
 typedef struct MsCloser { MsNode node; MsRefKind ref_kind; uint32_t local; MsNodeRef method; uint16_t flags; } MsCloser;
 
 MS_LIST_DEFINE(MsCallList, ms_call_list, MsCall)
 MS_LIST_DEFINE(MsConversionList, ms_conversion_list, MsConversion)
-MS_LIST_DEFINE(MsCloserList, ms_closer_list, MsCloser)
 
 typedef struct MsFacts {
   uint32_t module, node_count;
@@ -61,9 +58,7 @@ typedef struct MsFacts {
   MsConversionList conversions;
   uint64_t *conversion_bits;
   size_t conversions_indexed;
-  MsCloserList closers;
   uint64_t *result_borrows;
-  uint32_t *local_counts;
 } MsFacts;
 
 static inline MsTy ms_facts_type(const MsFacts *f, MsNode n) { return n < f->node_count ? f->types[n] : MS_TY_NONE; }
@@ -73,7 +68,6 @@ static inline MsUse ms_facts_use(const MsFacts *f, MsNode n) { return n < f->nod
 const MsCall *ms_facts_call(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion(const MsFacts *facts, MsNode node);
 const MsConversion *ms_facts_conversion_of(const MsFacts *facts, MsNode node, MsConversionKind kind);
-const MsCloser *ms_facts_closer(const MsFacts *facts, MsNode node);
 
 void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t node_count);
 void ms_facts_add_call(MsFacts *facts, const MsCall *call);

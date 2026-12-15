@@ -471,7 +471,7 @@ MsSymbolId ms_check_decl_symbol(MsCheckProgram *program, uint32_t module, uint32
 
 static void free_facts(MsFacts *facts) {
   ms_call_list_free(&facts->calls); ms_free(facts->call_at); ms_free(facts->conversion_bits);
-  ms_conversion_list_free(&facts->conversions); ms_closer_list_free(&facts->closers);
+  ms_conversion_list_free(&facts->conversions);
 }
 
 MsNameIndex ms_name_index_take(MsCheckProgram *program) { const MsNameIndex idx = program->spare_names; program->spare_names = (MsNameIndex){0}; return idx; }

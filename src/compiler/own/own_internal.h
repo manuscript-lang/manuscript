@@ -208,7 +208,6 @@ void ms_own_changes(MsCheckProgram *program, uint32_t module);
 void ms_own_borrows(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_overlaps(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_look_stores(MsCheckProgram *program, uint32_t module);
-void ms_own_closers(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_moves(MsCheckProgram *program, MsClassifier *classes, const MsTy *written, uint32_t module);
 void ms_own_relays(MsCheckProgram *program, MsClassifier *classes, uint32_t module);
 void ms_own_unused(MsCheckProgram *program, uint32_t module);

@@ -303,11 +303,7 @@ void lower_close_check(MirBuilder *b, MirValue result) {
 }
 
 static bool lowerable(uint16_t flags) {
-  if ((flags & MS_CLOSER_DROP) != 0 && (flags & MS_CLOSER_MOVED) == 0) return false;
-  const bool taken = (flags & MS_CLOSER_PARTS) != 0 && (flags & MS_CLOSER_TAKEN) != 0;
-  const bool changed = (flags & MS_CLOSER_MUTATED) != 0 && (flags & (MS_CLOSER_DROP | MS_CLOSER_VAR)) == 0;
-  return (flags & MS_CLOSER_CONSUMES) != 0 && !taken && !changed &&
-         (flags & (MS_CLOSER_WRITES_BACK | MS_CLOSER_PARTIAL)) == 0;
+  return (flags & MS_CLOSER_CONSUMES) != 0 && (flags & MS_CLOSER_WRITES_BACK) == 0;
 }
 
 static bool prepare_method(Lower *cx, MsTy concrete, MirTy ty, bool fields_only, uint32_t *silent) {

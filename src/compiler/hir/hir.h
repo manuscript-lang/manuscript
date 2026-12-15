@@ -126,7 +126,6 @@ typedef struct HirStmt {
   MsPos pos;
   HirPlaceId dst;
   HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop/close flag_local */
-  uint32_t closer_id;  /* index into MsFacts.closers for HS_CLOSE */
   HirRvalue rvalue;
 } HirStmt;
 MS_LIST_DEFINE(HirStmtList, hir_stmt_list, HirStmt)

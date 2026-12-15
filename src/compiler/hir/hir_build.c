@@ -605,10 +605,9 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
         b->fn->places.ptr[val].ty = pty;
       }
       const MsRef *pat_ref = ms_facts_ref(b->facts, pat->id);
-      const MsCloser *cl = ms_facts_closer(b->facts, pat->id);
       if (stmt->u.bind.is_mutable && pat_ref != NULL && pat_ref->kind == MS_REF_LOCAL && vp.proj_len > 0 &&
           (b->fn->locals.ptr[vp.root].flags & (HIR_LF_VAR | HIR_LF_BY_REF)) != 0 && !hir_ty_is_scalar_copy(b->prog, pty) &&
-          (cl == NULL || (cl->flags & MS_CLOSER_DROP) != 0)) {
+          !ms_ty_has_variable(&b->prog->types, pty) && !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, pty)) {
         bool all_places = true;
         for (uint32_t k = 0; k < vp.proj_len && all_places; k++) {
           all_places = b->fn->projs.ptr[vp.proj_at + k].kind == HP_FIELD || b->fn->projs.ptr[vp.proj_at + k].kind == HP_INDEX;
@@ -925,8 +924,8 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     hir_local_id_list_push(&b->scope_locals, next_loc);
     const MsRef *ref = ms_facts_ref(b->facts, stmt->id);
     if (ref != NULL && ref->kind == MS_REF_LOCAL) {
-      const MsCloser *cl = ms_facts_closer(b->facts, stmt->id);
-      const bool owned_res = move_res_iter || (cl != NULL && (cl->flags & MS_CLOSER_DROP) == 0 && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety));
+      const MsTy st = ms_facts_type(b->facts, iter_expr->id);
+      const bool owned_res = move_res_iter || (st != MS_TY_NONE && !is_seq && ms_ty_kind(&b->prog->types, st) == MS_TY_TYPE && !ms_ty_is(&b->prog->types, st, MS_BUILTIN_Map) && !ms_ty_is(&b->prog->types, st, MS_BUILTIN_Set) && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety));
       const bool by_ref = !hir_ty_is_scalar_copy(b->prog, ety) && !ms_ty_is(&b->prog->types, ety, MS_BUILTIN_Ref) && !owned_res;
       const HirLocal loc = hb_ensure_local(b, ref->local, stmt->u.each.name, ety, stmt->u.each.name_pos, stmt->id, by_ref ? (HIR_LF_ALIAS | HIR_LF_BY_REF) : 0);
       hb_assign(b, hb_place_local(b, loc, ety), (HirRvalue){.kind = HRV_USE, .flag = by_ref, .ty = ety, .a = (HirOperand){.place = next_val, .mode = by_ref ? HIR_BORROW : HIR_MOVE, .ast = 0}}, stmt->u.each.name_pos, 0);

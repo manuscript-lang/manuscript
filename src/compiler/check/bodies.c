@@ -346,7 +346,6 @@ static void function_decl(Body *body, const MsSymbol *sym) {
   body->result = ms_ty_result(&body->program->types, sym->ty);
   declare_params(body, func->params, sym->ty, 0); body_statements(body, func->body);
   body_scope_reset(body, scope); body_narrow_reset(body, narrow);
-  body->facts->local_counts[sym->decl->id] = body->next_local;
   if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, func, sym->decl->pos, body->result);
   resolver_leave(body, mark);
 }
@@ -360,7 +359,6 @@ static void method_decl(Body *body, const MsMethod *method) {
   (void)body_declare(body, ms_check_intern(body->program, "self"), e->receiver, MS_REF_PARAM, method->mutating, method->id, method->pos);
   declare_params(body, method->func.params, e->ty, 1); body_statements(body, method->func.body);
   body_scope_reset(body, scope); body_narrow_reset(body, narrow);
-  body->facts->local_counts[method->id] = body->next_local;
   if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, &method->func, method->pos, body->result);
   body->resolver.self = body->self_ty = MS_TY_NONE; resolver_leave(body, mark);
 }
@@ -399,7 +397,7 @@ static void declaration(Body *body, const MsDecl *decl) {
     if (body->fixture_ty != MS_TY_NONE) (void)body_declare(body, ms_check_intern(body->program, "fixture"), body->fixture_ty, MS_REF_PARAM, true, decl->id, decl->pos);
     body->bench_last = decl->u.test.bench && decl->u.test.body.len > 0 ? decl->u.test.body.ptr[decl->u.test.body.len - 1] : NULL;
     body_block(body, decl->u.test.body); body->bench_last = NULL; body_scope_reset(body, mark);
-    body->result = MS_TY_NONE; body->facts->local_counts[decl->id] = body->next_local;
+    body->result = MS_TY_NONE;
     break;
   }
   case MS_D_CONST: {
