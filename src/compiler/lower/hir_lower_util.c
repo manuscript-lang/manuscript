@@ -355,13 +355,9 @@ MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, 
   if (!is_bytes) (void)mir_ty_is_list(hl->cx->module, seq_ty, &elem);
   MirValue base_opt = MIR_NONE, len = MIR_NONE;
   lower_buf_parts(hl->cx->module, hl->b, seq, seq_ty, &base_opt, &len, NULL);
-  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, idx, len, mir_imm_none(), MIR_INT);
-  hl_emit_fault_site(hl, checked);
   const MirValue base = mir_b_ty(hl->b, base_opt) == MIR_PTR ? base_opt : mir_b_opt_get(hl->b, base_opt, MIR_PTR);
-  const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
   if (elem_out != NULL) *elem_out = elem;
-  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, stride)),
-                     mir_imm_none(), MIR_PTR);
+  return hl_checked_elem_ptr(hl, base, idx, len, (int64_t)lower_type_mem(hl->cx->module, elem).size);
 }
 
 static uint32_t hl_map_entry_ptr_fn(Lower *cx, MirTy map_ty) {

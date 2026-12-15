@@ -221,9 +221,7 @@ static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_
   uint32_t ralt = 0;
   if (!lower_result_def(hl->cx->module, mir_b_ty(hl->b, res), &ralt)) return res;
   const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
-  mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
-  mir_b_seal_block(hl->b, ok_bb);
-  mir_b_seal_block(hl->b, err_bb);
+  mir_b_cond_seal(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
   MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret);
   mir_b_ret(hl->b, hl_emit_return_with_close_err(hl, ret_err, hl->b->func.ret));
