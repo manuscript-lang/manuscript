@@ -454,9 +454,6 @@ static void check_move_receiver(Moves *p, const MsExpr *call) {
 static void visit_expr(void *ctx, const MsExpr *e) {
   Moves *p = ctx; uint32_t b = 0;
   if (e->kind == MS_E_CALL) check_move_receiver(p, e);
-  if (!p->instance && e->kind == MS_E_MEMBER && p->facts->last != NULL && ms_own_is_name(e->u.member.left) && e->id < p->facts->node_count) {
-    p->facts->last[e->id] = owner_at_last_use(p, e->u.member.left, true);
-  }
   const MsCall *call = e->kind == MS_E_CALL ? ms_facts_call(p->facts, e->id) : NULL;
   for (uint32_t i = 0; call != NULL && i < call->arg_count; i++) {
     if ((!call->constructor && (call->args[i].flags & MS_PARAM_MOVE) == 0) || ms_own_look_arg(p->program, call, i) || (p->ref_result && call->callee.kind == MS_REF_CASE)) continue;

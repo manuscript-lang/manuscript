@@ -1,8 +1,6 @@
 /* compiler/lower/hir_lower_text.c: literal/default expression lowering and interpolated text / value-to-string emission. */
-#include <stdlib.h>
 #include "base/alloc.h"
 #include "base/decimal_parse.h"
-#include "base/float_parse.h"
 #include "compiler/lower/hir_lower_internal.h"
 
 static uint32_t hl_find_unit_case(const MirModule *m, const MsNames *names, uint32_t alt_id, MsName name) {
@@ -49,64 +47,6 @@ static bool hl_is_caller_default(const MsNames *names, const MsExpr *e, bool *is
   return false;
 }
 
-static bool hl_const_int_eval(Lower *cx, uint32_t expr_mod, const MsExpr *e, int64_t *out) {
-  e = hl_resolve_const_expr(cx, &expr_mod, e);
-  if (e == NULL) return false;
-  if (e->kind == MS_E_NUMBER) {
-    uint64_t bits = 0;
-    if (!fn_number_bits(ms_names_span(cx->program->names, e->u.sym), &bits)) return false;
-    *out = (int64_t)bits;
-    return true;
-  }
-  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG) {
-    int64_t v = 0;
-    if (!hl_const_int_eval(cx, expr_mod, e->u.bin.left, &v)) return false;
-    *out = (int64_t)(0u - (uint64_t)v);
-    return true;
-  }
-  if (e->kind == MS_E_BINARY && (e->op == MS_B_ADD || e->op == MS_B_SUB || e->op == MS_B_MUL)) {
-    int64_t l = 0, r = 0;
-    if (!hl_const_int_eval(cx, expr_mod, e->u.bin.left, &l) || !hl_const_int_eval(cx, expr_mod, e->u.bin.right, &r)) {
-      return false;
-    }
-    const uint64_t ul = (uint64_t)l, ur = (uint64_t)r;
-    *out = e->op == MS_B_ADD ? (int64_t)(ul + ur) : (e->op == MS_B_SUB ? (int64_t)(ul - ur) : (int64_t)(ul * ur));
-    return true;
-  }
-  return false;
-}
-
-static bool hl_const_float_eval(Lower *cx, uint32_t expr_mod, const MsExpr *e, double *out) {
-  e = hl_resolve_const_expr(cx, &expr_mod, e);
-  if (e == NULL) return false;
-  if (e->kind == MS_E_NUMBER) {
-    const MsSpan text = ms_names_span(cx->program->names, e->u.sym);
-    MsStrBuild clean = ms_strbuild_new();
-    for (size_t i = 0; i < text.len; i++) {
-      if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
-    }
-    const bool ok = ms_parse_float(ms_strbuild_span(&clean), out) == MS_PARSE_FLOAT_OK;
-    ms_strbuild_free(&clean);
-    return ok;
-  }
-  if (e->kind == MS_E_UNARY && (e->op == MS_U_NEG || e->op == MS_U_PLUS)) {
-    double v = 0;
-    if (!hl_const_float_eval(cx, expr_mod, e->u.bin.left, &v)) return false;
-    *out = e->op == MS_U_NEG ? -v : v;
-    return true;
-  }
-  if (e->kind == MS_E_BINARY &&
-      (e->op == MS_B_ADD || e->op == MS_B_SUB || e->op == MS_B_MUL || e->op == MS_B_DIV)) {
-    double l = 0, r = 0;
-    if (!hl_const_float_eval(cx, expr_mod, e->u.bin.left, &l) || !hl_const_float_eval(cx, expr_mod, e->u.bin.right, &r)) {
-      return false;
-    }
-    *out = e->op == MS_B_ADD ? l + r : e->op == MS_B_SUB ? l - r : e->op == MS_B_MUL ? l * r : l / r;
-    return true;
-  }
-  return false;
-}
-
 MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool negate) {
   const MsSpan text = ms_names_span(hl->cx->program->names, expr->u.sym);
   if (text.len > 0 && (text.ptr[text.len - 1] == 'd' || text.ptr[text.len - 1] == 'D') &&
@@ -133,23 +73,8 @@ MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool nega
     return mir_b_load(hl->b, slot, ty);
   }
   if (hl_ty_is_float(ty)) {
-    MsStrBuild clean = ms_strbuild_new();
-    for (size_t i = 0; i < text.len; i++) {
-      if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
-    }
     double val = 0;
-    const MsSpan w = ms_strbuild_span(&clean);
-    if (ty == MIR_FLOAT32 && w.len < 128) {
-      char buf[128];
-      __builtin_memcpy(buf, w.ptr, w.len);
-      buf[w.len] = '\0';
-      val = (double)strtof(buf, NULL);
-    } else {
-      (void)ms_parse_float(w, &val);
-    }
-    ms_strbuild_free(&clean);
-    if (negate) val = -val;
-    if (ty == MIR_FLOAT32) val = (double)(float)val;
+    (void)lower_parse_float_lit(text, ty == MIR_FLOAT32, negate, &val);
     MirImm imm = {.tag = MI_FLOAT};
     __builtin_memcpy(&imm.i, &val, sizeof val);
     return mir_b_emit0(hl->b, MOP_Const, imm, ty);
@@ -292,18 +217,19 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
     return mir_is_scalar(hl->cx->module, dst_ty) ? hl_emit_number(hl, e->u.bin.left, dst_ty, true) : MIR_NONE;
   }
   if ((e->kind == MS_E_UNARY && e->op == MS_U_NEG) || e->kind == MS_E_BINARY) {
+    uint64_t bits = 0;
     if (hl_ty_is_float(dst_ty)) {
+      if (!lower_const_number(hl->cx, expr_mod, e, MIR_FLOAT, &bits)) return MIR_NONE;
       double fval = 0;
-      if (!hl_const_float_eval(hl->cx, expr_mod, e, &fval)) return MIR_NONE;
+      __builtin_memcpy(&fval, &bits, sizeof fval);
       if (dst_ty == MIR_FLOAT32) fval = (double)(float)fval;
       MirImm imm = {.tag = MI_FLOAT};
       __builtin_memcpy(&imm.i, &fval, sizeof fval);
       return mir_b_emit0(hl->b, MOP_Const, imm, dst_ty);
     }
     if (hl_ty_is_int_or_bool(hl->cx->module, dst_ty) && dst_ty != MIR_BOOL) {
-      int64_t val = 0;
-      if (!hl_const_int_eval(hl->cx, expr_mod, e, &val)) return MIR_NONE;
-      return dst_ty == MIR_INT ? mir_b_iconst(hl->b, val) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(val), dst_ty);
+      if (!lower_const_number(hl->cx, expr_mod, e, MIR_INT, &bits)) return MIR_NONE;
+      return dst_ty == MIR_INT ? mir_b_iconst(hl->b, (int64_t)bits) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bits), dst_ty);
     }
     return MIR_NONE;
   }
