@@ -142,15 +142,10 @@ static void emit_optional(Lower *cx, MirBuilder *b, MirValue holder, MsTy inner)
 static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
   const uint32_t close = part_close(cx, elem);
   const MirTy list = mir_b_ty(b, holder);
-  const uint32_t ldef_id = mir_ty_data(cx->module, list)->id;
-  const MirTypeDef *ldef = &cx->module->type_defs.ptr[ldef_id];
-  const MirTy elem_ty = ldef->seq_elem1 - 1;
-  const MirValue buf = mir_b_type_get(b, holder, ldef_id, 0, ldef->fields[0].ty);
-  const uint32_t bdef_id = mir_ty_data(cx->module, ldef->fields[0].ty)->id;
-  const MirTypeDef *bdef = &cx->module->type_defs.ptr[bdef_id];
-  const MirValue ptr = mir_b_opt_get(b, mir_b_type_get(b, buf, bdef_id, 0, bdef->fields[0].ty), MIR_PTR);
-  const MirValue len = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, buf, bdef_id, 1, bdef->fields[1].ty), mir_imm_none(), MIR_INT);
-  const MirValue cap = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, buf, bdef_id, 2, bdef->fields[2].ty), mir_imm_none(), MIR_INT);
+  const MirTy elem_ty = cx->module->type_defs.ptr[mir_ty_data(cx->module, list)->id].seq_elem1 - 1;
+  MirValue ptr_opt = MIR_NONE, len = MIR_NONE, cap = MIR_NONE;
+  lower_buf_parts(cx->module, b, holder, list, &ptr_opt, &len, &cap);
+  const MirValue ptr = mir_b_opt_get(b, ptr_opt, MIR_PTR);
   const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;
   const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
   mir_b_def_var(b, at, len);

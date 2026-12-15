@@ -89,15 +89,6 @@ uint32_t mir_leaf_size(MirLeaf leaf) {
   }
 }
 
-MirMemLayout mir_mem_layout(MsSpan leaves, uint32_t *offsets) {
-  AbiCAgg agg = abi_c_agg(ABI_C_STRUCT);
-  for (size_t i = 0; i < leaves.len; i++) {
-    const uint32_t w = mir_leaf_size(leaves.ptr[i]), off = abi_c_field(&agg, w, w);
-    if (offsets != NULL) offsets[i] = off;
-  }
-  return (MirMemLayout){.size = abi_c_size(&agg), .align = agg.align};
-}
-
 void mir_layouts_init(MirLayouts *layouts, const MirModule *module) {
   *layouts = (MirLayouts){.module = module, .arena = ms_arena_new()};
   mir_boxing_init(&layouts->boxing, module);

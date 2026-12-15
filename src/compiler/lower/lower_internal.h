@@ -341,4 +341,8 @@ static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail
   return pass;
 }
 
+void lower_buf_parts(const MirModule *m, MirBuilder *b, MirValue seq, MirTy seq_ty, MirValue *ptr_opt_out,
+                     MirValue *len_int_out, MirValue *cap_int_out);
+MirValue lower_build_list(Lower *cx, MirBuilder *b, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count);
+
 #endif

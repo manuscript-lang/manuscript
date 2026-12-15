@@ -165,8 +165,6 @@ static uint32_t dom_eval(DomWork *w, uint32_t v) {
   return w->label[v];
 }
 
-bool mir_dominates(const MirBlock *idom, MirBlock a, MirBlock b) { while (b != a && idom[b] != b && idom[b] != MIR_NONE) b = idom[b]; return b == a; }
-
 MirBlock *mir_dominators(MsArena *arena, const MirFunc *func, const MirBlock *order, uint32_t count, const MirPreds *preds) {
   (void)order; (void)count;
   const uint32_t blocks = (uint32_t)func->blocks.len;
