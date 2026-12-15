@@ -497,23 +497,25 @@ MirValue hl_emit_indexed_slot(HirLowerCtx *hl, MirValue cont_addr, MirTy cont_ty
   return mir_b_slot_with(hl->b, vty, v, false);
 }
 
-uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
-                            uint32_t index) {
-  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
-      t->expr->u.call.callee->kind != MS_E_MEMBER) {
-    return index;
-  }
-  const MsExpr *callee = t->expr->u.call.callee;
-  const MsTy raw = ms_facts_type(facts, callee->u.member.left->id);
+uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                            uint32_t fallback) {
+  if (mem == NULL || mem->kind != MS_E_MEMBER) return fallback;
+  const MsTy raw = ms_facts_type(facts, mem->u.member.left->id);
   const MsTy recv = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count)
                                       : MS_TY_NONE;
-  if (recv == MS_TY_NONE) return index;
+  if (recv == MS_TY_NONE) return fallback;
   const MsTyRow *row = ms_ty_row(&cx->program->types, recv);
   const MsDef *def = row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
   for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
-    if (def->operations.ptr[at].name == callee->u.member.name) return at;
+    if (def->operations.ptr[at].name == mem->u.member.name) return at;
   }
-  return index;
+  return fallback;
+}
+
+uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
+                            uint32_t index) {
+  if (t->expr == NULL || t->expr->kind != MS_E_CALL) return index;
+  return hl_member_op_index(cx, facts, subst, t->expr->u.call.callee, index);
 }
 
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {

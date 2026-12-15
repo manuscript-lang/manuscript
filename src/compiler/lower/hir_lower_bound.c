@@ -127,21 +127,6 @@ static bool hl_bound_is_len_or_empty(Lower *cx, const MsExpr *expr, MirTy rty, b
   return true;
 }
 
-static uint32_t hl_bound_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *expr,
-                                  uint32_t fallback) {
-  if (expr == NULL || expr->kind != MS_E_MEMBER) return fallback;
-  const MsTy raw = ms_facts_type(facts, expr->u.member.left->id);
-  const MsTy recv = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count)
-                                      : MS_TY_NONE;
-  if (recv == MS_TY_NONE) return fallback;
-  const MsTyRow *row = ms_ty_row(&cx->program->types, recv);
-  const MsDef *def = row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
-  for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
-    if (def->operations.ptr[at].name == expr->u.member.name) return at;
-  }
-  return fallback;
-}
-
 static bool hl_bound_resolve_method(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirRvalue *rv,
                                     const MsRef *ref, uint32_t *callee_out, bool *mutating_out) {
   const MsMethodEntry *entry = ms_check_method_at(cx->program, ref->decl.module, ref->decl.node);
@@ -290,7 +275,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     }
   } else if (ref->kind == MS_REF_OPERATION) {
     const MirTyData *rd = mir_ty_data(cx->module, cap_ty);
-    const uint32_t mid = hl_bound_op_index(cx, hl->facts, hl->subst, mem, ref->index);
+    const uint32_t mid = hl_member_op_index(cx, hl->facts, hl->subst, mem, ref->index);
     const MirMethodSig *msig = &cx->module->ifaces.ptr[rd->id].methods[mid];
     MirValue stack_a[17];
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
@@ -371,18 +356,9 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
     }
     return mir_b_load(hl->b, slot, dst_ty);
   }
-  Lower *cx = hl->cx;
-  HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = ms_hir_build_expr_func(hir, cx->program, expr_mod, e);
-  const HirFunc *hfn = &hir->funcs.ptr[hid];
-  const MsName nm = lower_fmt_name(cx, "default.%u.%u", expr_mod, e->id);
-  const uint32_t slot = (uint32_t)cx->module->funcs.len;
-  mir_func_list_push(
-      &cx->module->funcs,
-      (MirFunc){.name = nm, .display = nm, .loc = {.file = lower_file(cx, expr_mod)}, .ret = dst_ty, .linkage = ML_INTERNAL});
-  const MirFunc stub = cx->module->funcs.ptr[slot];
   const LowerSubst empty_subst = {0};
-  (void)hl_lower_body_into(cx, NULL, &stub, slot, &empty_subst, hfn, MIR_VOID, false);
+  const uint32_t slot = hl_build_default_thunk(hl->cx, expr_mod, e, (MsParams){0}, NULL, MS_TY_NONE, &empty_subst,
+                                               MIR_VOID, dst_ty, MS_NAME_EMPTY, NULL, NULL, NULL, NULL);
   const MirValue res = mir_b_call(hl->b, slot, NULL, 0);
   hl_emit_unwind_check(hl);
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
@@ -571,17 +547,34 @@ static bool hl_default_thunk_ret(Lower *cx, const HirFunc *hfn, const MsFacts *d
   return true;
 }
 
-static uint32_t hl_default_fill_params(Lower *cx, const HirFunc *hfn, const LowerSubst *dsubst, MirTy recv_mty,
-                                       MirParam *mp, uint32_t cap) {
-  const uint32_t n = hfn->nparams <= cap ? hfn->nparams : cap;
-  for (uint32_t k = 0; k < n; k++) {
+uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
+                                MsTy self_ty, const LowerSubst *dsubst, MirTy drecv, MirTy thunk_ret,
+                                MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
+                                const HirFunc **hfn_out, MirParam **mp_out) {
+  HirProgram *hir = ms_hir_attach(cx->program);
+  const uint32_t hid = (prev.len == 0 && rec_def == NULL && self_ty == MS_TY_NONE)
+                           ? ms_hir_build_expr_func(hir, cx->program, expr_mod, def)
+                           : ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
+  if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return MIR_NONE;
+  const HirFunc *hfn = &hir->funcs.ptr[hid];
+  MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
+  for (uint32_t k = 0; k < hfn->nparams; k++) {
     const HirLocalInfo *li = &hfn->locals.ptr[k];
-    const MirTy pty = hl_local_mty(cx, dsubst, li, recv_mty);
-    if (pty == MIR_NONE) return UINT32_MAX;
-    const bool is_var = (li->flags & HIR_LF_VAR) != 0;
-    mp[k] = (MirParam){is_var ? MIR_PTR : pty, (uint8_t)MM_BORROW};
+    MirTy pty = hl_local_mty(cx, dsubst, li, drecv);
+    if (pty == MIR_NONE && fallback_b != NULL && fallback_args != NULL) pty = mir_b_ty(fallback_b, fallback_args[k]);
+    mp[k] = (MirParam){(li->flags & HIR_LF_VAR) != 0 ? MIR_PTR : pty, (uint8_t)MM_BORROW};
   }
-  return n;
+  const MsName nm = lower_fmt_name(cx, "default.%u.%u.%zu", expr_mod, def->id, (size_t)cx->module->funcs.len);
+  const uint32_t slot = (uint32_t)cx->module->funcs.len;
+  mir_func_list_push(&cx->module->funcs,
+                     (MirFunc){.name = nm, .display = display != MS_NAME_EMPTY ? display : nm,
+                               .loc = {.file = lower_file(cx, expr_mod)}, .params = mp, .nparams = hfn->nparams,
+                               .ret = thunk_ret, .linkage = ML_INTERNAL});
+  const MirFunc stub = cx->module->funcs.ptr[slot];
+  if (!hl_lower_body_into(cx, NULL, &stub, slot, dsubst, hfn, drecv, false)) return MIR_NONE;
+  if (hfn_out != NULL) *hfn_out = hfn;
+  if (mp_out != NULL) *mp_out = mp;
+  return slot;
 }
 
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
@@ -607,16 +600,9 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   const MirTy call_ret = lower_type(cx, hl->subst, ms_facts_type(hl->facts, t->ast));
   MirTy thunk_ret = dst_ty;
   (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret);
-  MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
-  (void)hl_default_fill_params(cx, hfn, &dsubst, drecv, mp, hfn->nparams);
-  const MsName nm = lower_fmt_name(cx, "default.%u.%u.%u", expr_mod, def->id, (unsigned)cx->module->funcs.len);
-  const uint32_t slot = (uint32_t)cx->module->funcs.len;
-  mir_func_list_push(&cx->module->funcs,
-                     (MirFunc){.name = nm, .display = hl_default_callee_display(cx, call, nm),
-                               .loc = {.file = lower_file(cx, expr_mod)}, .params = mp, .nparams = hfn->nparams,
-                               .ret = thunk_ret, .linkage = ML_INTERNAL});
-  const MirFunc stub = cx->module->funcs.ptr[slot];
-  (void)hl_lower_body_into(cx, NULL, &stub, slot, &dsubst, hfn, drecv, false);
+  MirParam *mp = NULL;
+  const uint32_t slot = hl_build_default_thunk(cx, expr_mod, def, prev, rec_def, self_ty, &dsubst, drecv, thunk_ret,
+                                               hl_default_callee_display(cx, call, MS_NAME_EMPTY), NULL, NULL, &hfn, &mp);
   MirValue scargs[16], smut[16];
   MirTy smty[16];
   MirValue *cargs = hfn->nparams <= 16 ? scargs : ms_alloc(hfn->nparams * sizeof *cargs);
@@ -682,23 +668,11 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
 
 static MirValue hl_lifted_default_emit(Lower *cx, MirBuilder *b, MirTy target_ty, uint32_t def_mod, MsParams prev,
                                        MsTy self_ty, const MsExpr *def_expr, const MirValue *prev_args) {
-  HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, def_mod, prev, NULL, self_ty, def_expr);
-  const HirFunc *hfn = &hir->funcs.ptr[hid];
   const LowerSubst empty = {0};
   const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &empty, self_ty) : MIR_VOID;
-  MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
-  (void)hl_default_fill_params(cx, hfn, &empty, drecv, mp, hfn->nparams);
-  for (uint32_t k = 0; k < hfn->nparams; k++) {
-    if (mp[k].ty == MIR_NONE) mp[k].ty = mir_b_ty(b, prev_args[k]);
-  }
-  const MsName nm = lower_fmt_name(cx, "lifted_def.%u.%u.%u", def_mod, def_expr->id, (unsigned)cx->module->funcs.len);
-  const uint32_t slot = (uint32_t)cx->module->funcs.len;
-  mir_func_list_push(&cx->module->funcs,
-                     (MirFunc){.name = nm, .display = nm, .loc = {.file = lower_file(cx, def_mod)},
-                               .params = mp, .nparams = hfn->nparams, .ret = target_ty, .linkage = ML_INTERNAL});
-  const MirFunc stub = cx->module->funcs.ptr[slot];
-  (void)hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, drecv, false);
+  const HirFunc *hfn = NULL;
+  const uint32_t slot = hl_build_default_thunk(cx, def_mod, def_expr, prev, NULL, self_ty, &empty, drecv, target_ty,
+                                               MS_NAME_EMPTY, b, prev_args, &hfn, NULL);
   return mir_b_call(b, slot, prev_args, hfn->nparams);
 }
 

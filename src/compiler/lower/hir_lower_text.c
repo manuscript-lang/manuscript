@@ -237,13 +237,7 @@ MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
     }
     const HirOperand op = rv->args[arg_at++];
     MirTy pty = MIR_VOID;
-    MirValue pv = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, &pty), false);
-    pty = mir_b_ty(hl->b, pv);
-    const MirTyData *pvd = mir_ty_data(hl->cx->module, pty);
-    if (pvd != NULL && pvd->kind == MK_REF) {
-      pty = pvd->elem;
-      pv = mir_b_load(hl->b, pv, pty);
-    }
+    MirValue pv = hl_eval_deref_op(hl, op, &pty);
     if (pty == MIR_STR) {
       if (i == 0) first_borrowed = true;
     } else if (pty == MIR_INT || pty == MIR_UINT64) {
@@ -347,38 +341,38 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
 }
 
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out) {
-  if (n == 1 && hl_ty_is_float(ret_ty)) {
-    if (ms_span_is_text(nm, "msstd_math_ceil")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_CEIL), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msstd_math_floor")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_FLOOR), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msstd_math_sqrt")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_SQRT), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msstd_math_truncate")) { *out = mir_b_emit1(hl->b, MOP_FUn, vals[0], mir_imm_kind(MFU_TRUNC), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_float32_from_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_BITSF, 32), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_float_from_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_BITSF, 64), ret_ty); return true; }
+  static const struct { const char *name; uint8_t n, need_f, tag; MirOp op; uint32_t a, b; } OPS[] = {
+      {"msstd_math_ceil", 1, 1, MI_KIND, MOP_FUn, MFU_CEIL, 0},
+      {"msstd_math_floor", 1, 1, MI_KIND, MOP_FUn, MFU_FLOOR, 0},
+      {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_FUn, MFU_SQRT, 0},
+      {"msstd_math_truncate", 1, 1, MI_KIND, MOP_FUn, MFU_TRUNC, 0},
+      {"msrt_float32_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 32},
+      {"msrt_float_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 64},
+      {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_BitCount, MBC_POPCNT, 0},
+      {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CLZ, 0},
+      {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CTZ, 0},
+      {"msrt_float32_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 32},
+      {"msrt_float_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 64},
+      {"msrt_float_truncate_to_int", 1, 0, MI_KIND, MOP_Cast, MCA_F2I_OPT, 0},
+      {"msrt_bits_rotate_left", 2, 0, MI_KIND, MOP_Shift, MSH_ROTL, 0},
+      {"msrt_bits_rotate_right", 2, 0, MI_KIND, MOP_Shift, MSH_ROTR, 0},
+      {"msrt_bits_wrapping_add", 2, 0, MI_NONE, MOP_IAdd, 0, 0},
+      {"msrt_bits_wrapping_subtract", 2, 0, MI_NONE, MOP_ISub, 0, 0},
+      {"msrt_bits_wrapping_multiply", 2, 0, MI_NONE, MOP_IMul, 0, 0},
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(OPS); i++) {
+    if (n != OPS[i].n || (OPS[i].need_f && !hl_ty_is_float(ret_ty)) || !ms_span_is_text(nm, OPS[i].name)) continue;
+    const MirImm imm = {.tag = OPS[i].tag, .a = OPS[i].a, .b = OPS[i].b};
+    *out = n == 1 ? mir_b_emit1(hl->b, OPS[i].op, vals[0], imm, ret_ty)
+                  : mir_b_emit2(hl->b, OPS[i].op, vals[0], vals[1], imm, ret_ty);
+    return true;
   }
-  if (n == 1) {
-    if (ms_span_is_text(nm, "msrt_bits_count_ones")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_POPCNT), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_leading_zeros")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_CLZ), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_trailing_zeros")) { *out = mir_b_emit1(hl->b, MOP_BitCount, vals[0], mir_imm_kind(MBC_CTZ), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_float32_to_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_FBITS, 32), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_float_to_bits")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_FBITS, 64), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_float_truncate_to_int")) { *out = mir_b_emit1(hl->b, MOP_Cast, vals[0], mir_imm_cast(MCA_F2I_OPT, 0), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_string_length")) {
-      const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
-      *out = ret_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), ret_ty);
-      return true;
-    }
-    if (ms_span_is_text(nm, "msrt_string_is_empty")) {
-      const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
-      *out = mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0));
-      return true;
-    }
-  }
-  if (n == 2) {
-    if (ms_span_is_text(nm, "msrt_bits_rotate_left")) { *out = mir_b_emit2(hl->b, MOP_Shift, vals[0], vals[1], mir_imm_kind(MSH_ROTL), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_rotate_right")) { *out = mir_b_emit2(hl->b, MOP_Shift, vals[0], vals[1], mir_imm_kind(MSH_ROTR), ret_ty); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_wrapping_add")) { *out = mir_b_binop(hl->b, MOP_IAdd, vals[0], vals[1]); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_wrapping_subtract")) { *out = mir_b_binop(hl->b, MOP_ISub, vals[0], vals[1]); return true; }
-    if (ms_span_is_text(nm, "msrt_bits_wrapping_multiply")) { *out = mir_b_binop(hl->b, MOP_IMul, vals[0], vals[1]); return true; }
+  if (n == 1 && (ms_span_is_text(nm, "msrt_string_length") || ms_span_is_text(nm, "msrt_string_is_empty"))) {
+    const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
+    *out = ms_span_is_text(nm, "msrt_string_is_empty")
+               ? mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0))
+               : (ret_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), ret_ty));
+    return true;
   }
   return false;
 }

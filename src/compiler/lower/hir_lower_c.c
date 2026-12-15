@@ -579,25 +579,11 @@ bool lower_hir_default_body(Lower *cx, const LowerDefault *item) {
     const MsParams prev = decl != NULL && decl->kind == MS_D_TYPE && fi > 0
                               ? (MsParams){.ptr = decl->u.type.fields.ptr, .len = fi}
                               : (MsParams){0};
-    HirProgram *hir = ms_hir_attach(cx->program);
-    const uint32_t hid = ms_hir_build_default_func(hir, cx->program, item->module, prev, def, MS_TY_NONE, item->expr);
-    if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) {
-      (void)lower_install_built(cx, item->func, &b, false, MFK_NORMAL, ML_INTERNAL);
-      return lower_fail(cx, "a field default could not be built");
-    }
-    const HirFunc *hfn = &hir->funcs.ptr[hid];
-    MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
-    for (uint32_t k = 0; k < hfn->nparams; k++) {
-      const HirLocalInfo *li = &hfn->locals.ptr[k];
-      mp[k] = (MirParam){(li->flags & HIR_LF_VAR) != 0 ? MIR_PTR : hl_local_mty(cx, &item->subst, li, MIR_VOID), (uint8_t)MM_BORROW};
-    }
-    const MsName hnm = lower_fmt_name(cx, "json_def.%u.%u.%zu", item->module, item->expr->id, (size_t)cx->module->funcs.len);
-    const uint32_t hslot = (uint32_t)cx->module->funcs.len;
-    mir_func_list_push(&cx->module->funcs,
-                       (MirFunc){.name = hnm, .display = hnm, .loc = {.file = lower_file(cx, item->module)},
-                                 .params = mp, .nparams = hfn->nparams, .ret = item->ty, .linkage = ML_INTERNAL});
-    const MirFunc hstub = cx->module->funcs.ptr[hslot];
-    if (!hl_lower_body_into(cx, NULL, &hstub, hslot, &item->subst, hfn, MIR_VOID, false)) {
+    const HirFunc *hfn = NULL;
+    MirParam *mp = NULL;
+    const uint32_t hslot = hl_build_default_thunk(cx, item->module, item->expr, prev, def, MS_TY_NONE, &item->subst,
+                                                  MIR_VOID, item->ty, MS_NAME_EMPTY, NULL, NULL, &hfn, &mp);
+    if (hslot == MIR_NONE) {
       (void)lower_install_built(cx, item->func, &b, false, MFK_NORMAL, ML_INTERNAL);
       return lower_fail(cx, "a field default could not be built");
     }
