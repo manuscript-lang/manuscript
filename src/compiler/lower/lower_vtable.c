@@ -1,4 +1,5 @@
 /* compiler/lower/lower_vtable.c: interface vtables/thunks, expression conversions, and static constant collections. */
+#include <stdlib.h>
 #include "base/float_parse.h"
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
@@ -185,7 +186,7 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
 /* ---- static constant collections ---- */
 
 typedef struct { MirInt64List words; } ConstRecipe;
-typedef struct { Lower *cx; const MsFacts *facts; } ConstEval;
+typedef struct { Lower *cx; const MsFacts *facts; bool check_ty; } ConstEval;
 static bool encode_const(ConstEval *ev, const MsExpr *expr, MirTy ty, ConstRecipe *out);
 static void cpush(ConstRecipe *out, int64_t w) { mir_int64list_push(&out->words, w); }
 static MirTy cnode_ty(const ConstEval *ev, const MsExpr *e) {
@@ -194,7 +195,7 @@ static MirTy cnode_ty(const ConstEval *ev, const MsExpr *e) {
 }
 
 static const MsExpr *constant_init(ConstEval *ev, const MsExpr *expr, const MsFacts **facts) {
-  const MsRef *ref = expr->kind == MS_E_NAME ? ms_facts_ref(ev->facts, expr->id) : NULL;
+  const MsRef *ref = (expr->kind == MS_E_NAME || expr->kind == MS_E_MEMBER) ? ms_facts_ref(ev->facts, expr->id) : NULL;
   if (ref == NULL || ref->kind != MS_REF_CONSTANT) return NULL;
   const MsSymbolId id = fn_symbol_at(ev->cx, ref->decl);
   const MsDecl *d = id == 0 ? NULL : ev->cx->program->symbols.ptr[id].decl;
@@ -202,14 +203,31 @@ static const MsExpr *constant_init(ConstEval *ev, const MsExpr *expr, const MsFa
   *facts = ev->facts; ev->facts = &ev->cx->program->modules.ptr[ref->decl.module].facts;
   return d->u.konst.value;
 }
+bool lower_parse_float_lit(MsSpan text, bool is_f32, bool neg, double *out) {
+  MsStrBuild clean = ms_strbuild_new();
+  for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
+  double v = 0;
+  const MsSpan w = ms_strbuild_span(&clean);
+  bool ok = true;
+  if (is_f32 && w.len < 128) {
+    char buf[128];
+    __builtin_memcpy(buf, w.ptr, w.len);
+    buf[w.len] = '\0';
+    v = (double)strtof(buf, NULL);
+  } else {
+    ok = ms_parse_float(w, &v) == MS_PARSE_FLOAT_OK;
+  }
+  ms_strbuild_free(&clean);
+  if (neg) v = -v;
+  if (is_f32) v = (double)(float)v;
+  *out = v;
+  return ok;
+}
 static bool literal_bits(const ConstEval *ev, const MsExpr *expr, MirTy ty, bool neg, uint64_t *bits) {
   const MsSpan text = ms_names_span(ev->cx->program->names, expr->u.sym);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
-    MsStrBuild d = ms_strbuild_new(); double v = 0;
-    for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&d, text.ptr[i]);
-    const bool ok = ms_parse_float(ms_strbuild_span(&d), &v) == MS_PARSE_FLOAT_OK;
-    ms_strbuild_free(&d);
-    if (neg) v = -v;
+    double v = 0;
+    const bool ok = lower_parse_float_lit(text, false, neg, &v);
     __builtin_memcpy(bits, &v, sizeof *bits);
     return ok;
   }
@@ -255,12 +273,20 @@ static bool eval_operator(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bi
   return true;
 }
 static bool eval_number(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bits) {
+  if (e == NULL) return false;
   const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
   if (init != NULL) { const bool ok = eval_number(ev, init, ty, bits); ev->facts = saved; return ok; }
-  if (cnode_ty(ev, e) != ty) return false;
+  if (ev->check_ty && cnode_ty(ev, e) != ty) return false;
   if (e->kind == MS_E_NUMBER) return literal_bits(ev, e, ty, false, bits);
-  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) return cnode_ty(ev, e->u.bin.left) == ty && literal_bits(ev, e->u.bin.left, ty, true, bits);
+  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) {
+    return (!ev->check_ty || cnode_ty(ev, e->u.bin.left) == ty) && literal_bits(ev, e->u.bin.left, ty, true, bits);
+  }
   return (e->kind == MS_E_UNARY || e->kind == MS_E_BINARY) && (ty == MIR_INT || ty == MIR_FLOAT) && eval_operator(ev, e, ty, bits);
+}
+bool lower_const_number(Lower *cx, uint32_t expr_mod, const MsExpr *expr, MirTy ty, uint64_t *bits) {
+  if (expr == NULL || expr_mod >= cx->program->modules.len) return false;
+  ConstEval ev = {.cx = cx, .facts = &cx->program->modules.ptr[expr_mod].facts, .check_ty = false};
+  return eval_number(&ev, expr, ty, bits);
 }
 static bool eval_text(ConstEval *ev, const MsExpr *e, MsStrBuild *text) {
   const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
@@ -338,7 +364,7 @@ static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *
 
 MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr) {
   if (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP) return MIR_NONE;
-  ConstEval ev = {.cx = cx, .facts = facts};
+  ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};
   const MirTy ty = cnode_ty(&ev, expr);
   if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return MIR_NONE;
   ConstRecipe r = {0};

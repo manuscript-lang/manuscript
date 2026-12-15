@@ -139,6 +139,8 @@ MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bo
 uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params,
                                 uint32_t nparams, MirTy ret);
 MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr);
+bool lower_parse_float_lit(MsSpan text, bool is_f32, bool neg, double *out);
+bool lower_const_number(Lower *cx, uint32_t expr_mod, const MsExpr *expr, MirTy ty, uint64_t *bits);
 
 /* ---- resource closers (lower_close.c) ---- */
 
