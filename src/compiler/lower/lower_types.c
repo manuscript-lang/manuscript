@@ -447,7 +447,7 @@ static MirValue combine_hash(Lower *cx, MirBuilder *b, MirValue seed, MirValue n
 static MirValue hash_value(Lower *cx, MirBuilder *b, MirValue value) {
   const MirTy ty = mir_b_ty(b, value);
   if (mir_ty_data(cx->module, ty)->kind == MK_ARRAY) return lower_array_hash(cx, b, value, ty, hash_value, combine_hash);
-  return lower_b_rt2(cx, b, "msrt_slot_hash", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, value, false), MIR_INT);
+  return lower_slot_hash(cx, b, value, ty);
 }
 
 static MirValue combine_hash(Lower *cx, MirBuilder *b, MirValue seed, MirValue next) {

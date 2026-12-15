@@ -231,7 +231,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     dst_ty = MIR_PTR;
   }
   if (call == NULL) {
-    if (hl_cfn_call_supported(hl->cx, hl->facts, hl->subst, t)) return hl_emit_cfn_call(hl, t, dst_ty);
+    if (hl_emit_cfn_call(hl, t, dst_ty)) return true;
     if (t->expr->kind == MS_E_CALL && t->expr->u.call.callee != NULL &&
         t->expr->u.call.callee->kind == MS_E_MEMBER) {
       return hl_emit_array_call(hl, t, dst_ty);
@@ -412,11 +412,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       if (hm != MIR_NONE && hl->b->func.name != hl->cx->module->funcs.ptr[hm].name) {
         res = mir_b_call1(hl->b, hm, recv);
       } else {
-        const MirValue desc = mir_b_type_desc(hl->b, rty);
-        const MirValue slot = mir_b_slot_with(hl->b, rty, recv, false);
-        static const MirParam hp[] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
-        const MirValue ha[2] = {desc, slot};
-        res = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_slot_hash", hp, 2, MIR_INT, false), ha, 2);
+        res = lower_slot_hash(hl->cx, hl->b, recv, rty);
       }
       hl_emit_unwind_check(hl);
       hl_store_call_result(hl, t, res, dst_ty, true);
@@ -471,11 +467,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
           const MirValue ea[2] = {recv, rv};
           res = mir_b_call(hl->b, eqm, ea, 2);
         } else {
-          const MirValue desc = mir_b_type_desc(hl->b, rty);
-          const MirValue ls = mir_b_slot_with(hl->b, rty, recv, false), rs = mir_b_slot_with(hl->b, rty, rv, false);
-          static const MirParam ep[] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
-          const MirValue ea[3] = {desc, ls, rs};
-          res = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_slot_eq", ep, 3, MIR_BOOL, false), ea, 3);
+          res = lower_slot_eq(hl->cx, hl->b, recv, rv, rty);
         }
       }
       hl_emit_unwind_check(hl);
@@ -485,9 +477,9 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     }
   }
   if (t->value.place != HIR_NO_PLACE) {
-    if (hl_cfn_call_supported(hl->cx, hl->facts, hl->subst, t)) {
+    if (hl_emit_cfn_call(hl, t, dst_ty)) {
       if (args != stack_args) ms_free(args);
-      return hl_emit_cfn_call(hl, t, dst_ty);
+      return true;
     }
     MirTy cty = hl_post_conv_mty(hl->cx, hl->facts, hl->subst, hl->hfn, t->value, hl->receiver_mty);
     const MirTyData *cd = cty != MIR_NONE ? mir_ty_data(hl->cx->module, cty) : NULL;

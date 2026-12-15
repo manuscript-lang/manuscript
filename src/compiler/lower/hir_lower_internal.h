@@ -89,6 +89,7 @@ static inline MirValue hl_deref_val(HirLowerCtx *hl, MirValue v, MirTy *ty_out) 
   if (ty_out != NULL) *ty_out = ty;
   return v;
 }
+MirValue hl_eval_deref_op(HirLowerCtx *hl, HirOperand op, MirTy *ty_out);
 
 MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_number(HirLowerCtx *hl, const MsExpr *expr, MirTy ty, bool negate);
@@ -132,12 +133,11 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
 MirValue hl_load_index(HirLowerCtx *hl, HirLocal idx_loc);
 MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, MirTy *elem_out);
 MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_loc, MirTy *val_out);
-bool hl_simd_method_supported(MsSpan op, uint32_t argc);
+void hl_panic_with_repr(HirLowerCtx *hl, const char *prefix, MirValue val, MirTy ty);
 bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out);
 MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec);
 void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec);
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
-bool hl_cfn_call_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t);
 bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
 MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty);
@@ -167,8 +167,7 @@ uint32_t hl_c_field_offset(const MirModule *m, MirTy ty, uint32_t field_idx);
 bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out);
 bool hl_c_errno_info(Lower *cx, MirTy ty, MirTy *inner_out, bool *is_last_out);
 MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_ty);
-bool hl_c_mem_native_supported(Lower *cx, MirTy rty, MsSpan op, uint32_t argc);
-MirValue hl_c_emit_mem_native(HirLowerCtx *hl, MirValue recv, MirTy rty, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret);
+bool hl_c_emit_mem_native(HirLowerCtx *hl, const HirTerm *t, MirValue recv, MirTy rty, MsSpan op, MirTy ret, MirValue *out);
 bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out, uint32_t *fn_or_mid_out,
                         bool *is_iface_out);
 MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc,

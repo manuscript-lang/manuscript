@@ -6,6 +6,7 @@
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_builder.h"
+#include "compiler/mir/mir_c_abi.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/own/own.h"
@@ -164,10 +165,27 @@ const MsSymbol *lower_find_std_fn(const Lower *cx, MsSpan name, bool require_ext
 const char *fn_native_repr(MsSpan type);
 MirRole fn_native_role(MsSpan name);
 bool fn_number_bits(MsSpan text, uint64_t *out);
+MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy ty);
+MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty);
 MirValue lower_values_equal(Lower *cx, MirBuilder *b, MirValue left, MirValue right);
 MirValue lower_array_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy array,
                           MirValue (*element)(Lower *, MirBuilder *, MirValue),
                           MirValue (*combine)(Lower *, MirBuilder *, MirValue, MirValue));
+
+static inline MirMemLayout lower_type_mem(const MirModule *m, MirTy ty) {
+  MirLayouts l;
+  mir_layouts_init(&l, m);
+  const MirMemLayout mem = mir_type_mem(&l, ty);
+  mir_layouts_free(&l);
+  return mem;
+}
+static inline MirMemLayout lower_c_mem(const MirModule *m, MirTy ty) {
+  MirLayouts l;
+  mir_layouts_init(&l, m);
+  const MirMemLayout mem = mir_c_layout(&l, ty, NULL);
+  mir_layouts_free(&l);
+  return mem;
+}
 
 /* ---- inline helpers ---- */
 

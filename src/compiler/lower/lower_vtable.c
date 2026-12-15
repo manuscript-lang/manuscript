@@ -504,10 +504,7 @@ static MirValue build_list_b(Lower *cx, MirBuilder *b, MirTy list_ty, MirTy elem
     const MirValue fields[3] = {mir_b_opt_none(b, ptr_opt), zero_u, zero_u};
     buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
   } else {
-    MirLayouts l;
-    mir_layouts_init(&l, cx->module);
-    const uint32_t sz = mir_type_mem(&l, elem).size;
-    mir_layouts_free(&l);
+    const uint32_t sz = lower_type_mem(cx->module, elem).size;
     const uint32_t stride = sz > 0 ? sz : 1;
     const MirValue raw = lower_b_rt1(cx, b, "msrt_alloc", mir_b_iconst(b, (int64_t)count * (int64_t)stride), MIR_PTR);
     const bool drops = mir_needs_drop(cx->module, elem);

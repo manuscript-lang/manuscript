@@ -372,10 +372,7 @@ MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, 
   const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, idx, len, mir_imm_none(), MIR_INT);
   hl_emit_fault_site(hl, checked);
   const MirValue base = mir_b_ty(hl->b, base_opt) == MIR_PTR ? base_opt : mir_b_opt_get(hl->b, base_opt, MIR_PTR);
-  MirLayouts l;
-  mir_layouts_init(&l, hl->cx->module);
-  const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
-  mir_layouts_free(&l);
+  const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
   if (elem_out != NULL) *elem_out = elem;
   return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, stride)),
                      mir_imm_none(), MIR_PTR);
@@ -398,7 +395,7 @@ static uint32_t hl_map_entry_ptr_fn(Lower *cx, MirTy map_ty) {
   return MIR_NONE;
 }
 
-static void hl_panic_with_repr(HirLowerCtx *hl, const char *prefix, MirValue val, MirTy ty) {
+void hl_panic_with_repr(HirLowerCtx *hl, const char *prefix, MirValue val, MirTy ty) {
   const MirValue shape = lower_shape(hl->cx, hl->b, ty);
   const MirValue vslot = mir_b_slot_with(hl->b, ty, val, false);
   static const MirParam rp[2] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
@@ -602,27 +599,6 @@ static MirValue hl_vec_truth(HirLowerCtx *hl, MirValue v, MirVRed k) {
   return mir_b_emit1(hl->b, MOP_VecReduce, mask, mir_imm_kind((uint32_t)k), k == MVR_MASK ? MIR_INT : MIR_BOOL);
 }
 
-bool hl_simd_method_supported(MsSpan op, uint32_t argc) {
-  static const char *const BIN[] = {"add", "subtract", "multiply", "divide", "bit_and", "bit_or", "bit_xor",
-                                    "equal_lanes", "not_equal_lanes", "less_lanes", "less_equal_lanes",
-                                    "greater_lanes", "greater_equal_lanes", "min", "max", "lane", "rotate_lanes",
-                                    "shift_left", "shift_right", "interleave_low", "interleave_high", "even_lanes",
-                                    "odd_lanes"};
-  static const char *const UN[] = {"bit_not", "negate", "reverse_lanes", "bitmask", "any", "all"};
-  if (argc == 2) {
-    for (size_t i = 0; i < MS_COUNT_OF(BIN); i++) {
-      if (ms_span_is_text(op, BIN[i])) return true;
-    }
-  } else if (argc == 1) {
-    for (size_t i = 0; i < MS_COUNT_OF(UN); i++) {
-      if (ms_span_is_text(op, UN[i])) return true;
-    }
-  } else if (argc == 3 && ms_span_is_text(op, "select")) {
-    return true;
-  }
-  return false;
-}
-
 bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out) {
   static const struct { const char *name; int kind, cc; } OPS[] = {
       {"add", MVB_ADD, -1}, {"subtract", MVB_SUB, -1}, {"multiply", MVB_MUL, -1}, {"divide", MVB_DIV, -1},
@@ -725,10 +701,7 @@ static MirValue hl_simd_seq_addr(HirLowerCtx *hl, MirValue seq, MirValue index, 
                                     len, mir_imm_none(), MIR_INT);
   hl_emit_fault_site(hl, last);
   const MirValue base = mir_b_opt_get(hl->b, mir_b_type_get(hl->b, buf, bd->id, 0, bdef->fields[0].ty), MIR_PTR);
-  MirLayouts l;
-  mir_layouts_init(&l, hl->cx->module);
-  const int64_t stride = (int64_t)mir_type_mem(&l, mir_ty_data(hl->cx->module, vec)->elem).size;
-  mir_layouts_free(&l);
+  const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, mir_ty_data(hl->cx->module, vec)->elem).size;
   return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, first, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
 }
 
@@ -774,10 +747,7 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
     const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
     MirValue opt_ptr = mir_b_opt_none(hl->b, bdef->fields[0].ty);
     if (rv->nargs > 0) {
-      MirLayouts l;
-      mir_layouts_init(&l, hl->cx->module);
-      const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
-      mir_layouts_free(&l);
+      const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
       const MirParam ap = {MIR_INT, (uint8_t)MM_BORROW};
       const uint32_t alloc_fn = lower_rt_extern(hl->cx, "msrt_alloc", &ap, 1, MIR_PTR, false);
       const MirValue mem =
@@ -804,10 +774,7 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
     if (vals != svals) ms_free(vals);
     return res;
   }
-  MirLayouts l;
-  mir_layouts_init(&l, hl->cx->module);
-  const int64_t stride = (int64_t)mir_type_mem(&l, elem).size;
-  mir_layouts_free(&l);
+  const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
   const MirValue slot = mir_b_emit0(hl->b, MOP_Slot, mir_imm_int(stride * (int64_t)len), dst_ty);
   const bool drops = mir_needs_drop(hl->cx->module, elem);
   for (uint32_t i = 0; i < rv->nargs; i++) {
@@ -854,10 +821,7 @@ MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) {
     const MirValue in_b = mir_b_binop(hl->b, MOP_And, ge0, lt);
     const MirValue base = mir_b_select(hl->b, mir_b_opt_is_some(hl->b, base_opt),
                                        mir_b_opt_get(hl->b, base_opt, MIR_PTR), ptr);
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const int64_t stride = (int64_t)mir_type_mem(&l, vty).size;
-    mir_layouts_free(&l);
+    const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, vty).size;
     const MirValue ep = mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)),
                                     mir_imm_none(), MIR_PTR);
     ptr = mir_b_select(hl->b, in_b, ep, ptr);

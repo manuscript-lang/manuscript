@@ -363,10 +363,7 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
       return mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), dst_ty);
     }
     const MirValue slot = mir_b_slot(hl->b, dst_ty);
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const uint32_t sz = mir_type_mem(&l, dst_ty).size;
-    mir_layouts_free(&l);
+    const uint32_t sz = lower_type_mem(hl->cx->module, dst_ty).size;
     if (sz > 0) {
       static const MirParam zp[3] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}};
       const MirValue za[3] = {slot, mir_b_iconst(hl->b, 0), mir_b_iconst(hl->b, (int64_t)sz)};

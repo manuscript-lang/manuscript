@@ -56,10 +56,7 @@ MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms) {
         mir_b_emit1(&b, MOP_Conv, mir_b_type_get(&b, buf, bid, 1, bdef->fields[1].ty), mir_imm_none(), MIR_INT);
     const MirValue cap =
         mir_b_emit1(&b, MOP_Conv, mir_b_type_get(&b, buf, bid, 2, bdef->fields[2].ty), mir_imm_none(), MIR_INT);
-    MirLayouts l;
-    mir_layouts_init(&l, m);
-    const int64_t stride = (int64_t)mir_type_mem(&l, ety).size;
-    mir_layouts_free(&l);
+    const int64_t stride = (int64_t)lower_type_mem(m, ety).size;
     if (closes || mir_needs_drop(m, ety)) {
       const MirVar at = mir_b_declare_var(&b, MIR_INT, MM_BORROW);
       mir_b_def_var(&b, at, next);
@@ -321,10 +318,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     mir_b_store(hl->b, mir_b_ptr_field(hl->b, hl->slots[cur_loc], cid, 1),
                 mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1)));
     const MirValue ptr = mir_b_opt_get(hl->b, mir_b_type_get(hl->b, buf, bid, 0, bdef->fields[0].ty), MIR_PTR);
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const int64_t stride = (int64_t)mir_type_mem(&l, ety).size;
-    mir_layouts_free(&l);
+    const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, ety).size;
     const MirValue slot =
         mir_b_emit2(hl->b, MOP_PtrAdd, ptr, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)),
                     mir_imm_none(), MIR_PTR);
@@ -341,10 +335,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     const uint32_t mid = mir_ty_data(hl->cx->module, t_mty)->id;
     const MirTy slot_ty = hl->cx->module->type_defs.ptr[mid].map_slot1 - 1;
     const uint32_t sid = mir_ty_data(hl->cx->module, slot_ty)->id;
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const int64_t stride = (int64_t)mir_type_mem(&l, slot_ty).size;
-    mir_layouts_free(&l);
+    const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, slot_ty).size;
     const MirValue idx_ptr = mir_b_ptr_field(hl->b, hl->slots[cur_loc], cid, 2);
     const MirBlock scan = mir_b_new_block(hl->b), chk = mir_b_new_block(hl->b), hit = mir_b_new_block(hl->b);
     const MirBlock done = mir_b_new_block(hl->b);
