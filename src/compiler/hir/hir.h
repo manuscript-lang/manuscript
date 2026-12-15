@@ -232,6 +232,47 @@ bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
 bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty);
 
+static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {
+  if (e == NULL) return false;
+  switch ((MsExprKind)e->kind) {
+  case MS_E_NUMBER: case MS_E_BOOL: case MS_E_VOID: case MS_E_NAME: return false;
+  case MS_E_TEXT:
+    for (uint32_t i = 0; i < e->u.text.len; i++) if (hir_expr_may_mutate(facts, e->u.text.ptr[i].expr)) return true;
+    return false;
+  case MS_E_MEMBER: return hir_expr_may_mutate(facts, e->u.member.left);
+  case MS_E_UNARY: return hir_expr_may_mutate(facts, e->u.bin.left);
+  case MS_E_BINARY: case MS_E_PROBE: case MS_E_INDEX:
+    return hir_expr_may_mutate(facts, e->u.bin.left) || hir_expr_may_mutate(facts, e->u.bin.right);
+  case MS_E_LIST:
+    for (uint32_t i = 0; i < e->u.list.len; i++) if (hir_expr_may_mutate(facts, e->u.list.ptr[i])) return true;
+    return false;
+  case MS_E_MAP:
+    for (uint32_t i = 0; i < e->u.map.len; i++)
+      if (hir_expr_may_mutate(facts, e->u.map.ptr[i].key) || hir_expr_may_mutate(facts, e->u.map.ptr[i].value)) return true;
+    return false;
+  case MS_E_CALL: {
+    const MsCall *c = facts != NULL ? ms_facts_call(facts, e->id) : NULL;
+    if (c == NULL) return true;
+    for (uint32_t i = 0; i < c->arg_count; i++) if ((c->args[i].flags & MS_PARAM_VAR) != 0) return true;
+    if (hir_expr_may_mutate(facts, e->u.call.callee)) return true;
+    for (uint32_t i = 0; i < e->u.call.args.len; i++) if (hir_expr_may_mutate(facts, e->u.call.args.ptr[i].value)) return true;
+    return false;
+  }
+  default: return true;
+  }
+}
+
+static inline bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+  if (ty == MS_TY_NONE || target == NULL) return false;
+  const MsDef *def = ms_check_def_of(prog, ty);
+  if (def == NULL) return false;
+  if (def == target) return true;
+  for (uint32_t i = 0; i < def->fields.len; i++) {
+    if (ms_check_def_of(prog, def->fields.ptr[i].ty) == target) return true;
+  }
+  return false;
+}
+
 typedef enum HirDiagKind {
   HDIAG_USE_AFTER_MOVE,
   HDIAG_PARTIAL_MOVE,

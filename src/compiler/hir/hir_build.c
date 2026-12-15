@@ -272,7 +272,7 @@ static HirPlaceId hb_short_circuit(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const bool rhs_is_never = ms_ty_is(&b->prog->types, ms_facts_type(b->facts, expr->u.bin.right->id), MS_BUILTIN_Never);
   const bool alias_lhs = coalesce && rhs_is_never && hir_if_var_is_place_call(b->prog, b->facts, expr->u.bin.left);
   HirOperand lop = hb_op(val, coalesce ? 0 : expr->u.bin.left->id);
-  if (coalesce && rhs_is_never && ms_facts_use(b->facts, expr->u.bin.left->id) == MS_USE_MOVE) lop.mode = HIR_MOVE;
+  lop.mode = alias_lhs ? HIR_BORROW : (coalesce && rhs_is_never && ms_facts_use(b->facts, expr->u.bin.left->id) == MS_USE_MOVE) ? HIR_MOVE : lop.mode;
   hb_assign(b, res, (HirRvalue){.kind = HRV_USE, .flag = alias_lhs, .ty = ty, .a = lop}, expr->pos, 0);
   hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = expr->id, .pos = expr->pos, .target = join_bb});
   hb_switch(b, rhs_bb);
@@ -457,9 +457,8 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
 static HirPlaceId hb_snapshot_mutable(HirBuilder *b, HirPlaceId p, const MsExpr *e) {
   const MsTy t = ms_facts_type(b->facts, e->id);
   if (p == HIR_NO_PLACE || t == MS_TY_NONE || ms_ty_is(&b->prog->types, t, MS_BUILTIN_Ref) ||
-      ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, t)) return p;
-  const HirPlace hp = b->fn->places.ptr[p];
-  if (hp.proj_len == 0 && (b->fn->locals.ptr[hp.root].flags & HIR_LF_VAR) == 0) return p;
+      ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, t) ||
+      (b->fn->places.ptr[p].proj_len == 0 && (b->fn->locals.ptr[b->fn->places.ptr[p].root].flags & HIR_LF_VAR) == 0)) return p;
   return hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = t, .a = hb_op(p, 0)}, t, e->pos, 0);
 }
 
@@ -529,10 +528,12 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   case MS_E_LIST: {
     const uint32_t n = expr->u.list.len;
     HirOperand *ops = n > 0 ? MS_ARENA_NEW_ARRAY(&b->hir->arena, HirOperand, n) : NULL;
+    uint32_t last_mut = 0;
+    for (uint32_t i = 0; i < n; i++) if (hir_expr_may_mutate(b->facts, expr->u.list.ptr[i])) last_mut = i;
     for (uint32_t i = 0; i < n; i++) {
       const MsExpr *el = expr->u.list.ptr[i];
       HirPlaceId p = hb_place_of_expr(b, el);
-      if (i + 1 < n) p = hb_snapshot_mutable(b, p, el);
+      if (i < last_mut) p = hb_snapshot_mutable(b, p, el);
       ops[i] = hb_op(p, el->id);
     }
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_LIST, .ty = ty, .args = ops, .nargs = n}, ty, expr->pos, expr->id);
@@ -541,9 +542,9 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
     const HirPlaceId mp = hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_MAP, .ty = ty}, ty, expr->pos, expr->id);
     for (uint32_t i = 0; i < expr->u.map.len; i++) {
       const uint32_t t0 = (uint32_t)b->fn->locals.len;
-      const MsExpr *ke = expr->u.map.ptr[i].key;
-      const HirPlaceId kp = hb_snapshot_mutable(b, hb_place_of_expr(b, ke), ke);
-      HirOperand kop = hb_op(kp, ke->id), vop = hb_op(hb_place_of_expr(b, expr->u.map.ptr[i].value), expr->u.map.ptr[i].value->id);
+      const MsExpr *ke = expr->u.map.ptr[i].key, *ve = expr->u.map.ptr[i].value;
+      const HirPlaceId kp = hir_expr_may_mutate(b->facts, ve) ? hb_snapshot_mutable(b, hb_place_of_expr(b, ke), ke) : hb_place_of_expr(b, ke);
+      HirOperand kop = hb_op(kp, ke->id), vop = hb_op(hb_place_of_expr(b, ve), ve->id);
       kop.mode = HIR_MOVE; vop.mode = HIR_MOVE;
       hb_assign(b, mp, (HirRvalue){.kind = HRV_MAKE_MAP, .flag = true, .ty = ty, .a = kop, .b = vop}, ke->pos, expr->id);
       hb_kill_temps_since(b, t0, ke->pos, expr->id);
@@ -557,7 +558,8 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   }
   case MS_E_BINARY: {
     if (expr->op == MS_B_AND || expr->op == MS_B_OR) return hb_short_circuit(b, expr, ty);
-    const HirPlaceId lhs = hb_snapshot_mutable(b, hb_expr(b, expr->u.bin.left), expr->u.bin.left);
+    const HirPlaceId l0 = hb_expr(b, expr->u.bin.left);
+    const HirPlaceId lhs = hir_expr_may_mutate(b->facts, expr->u.bin.right) ? hb_snapshot_mutable(b, l0, expr->u.bin.left) : l0;
     const HirPlaceId rhs = hb_expr(b, expr->u.bin.right);
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_BINARY, .op = expr->op, .ty = ty, .expr = expr,
                                          .a = hb_op(lhs, expr->u.bin.left->id), .b = hb_op(rhs, expr->u.bin.right->id)}, ty, expr->pos, expr->id);

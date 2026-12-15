@@ -849,10 +849,12 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   MirTy dbtys[16];
   uint32_t dnbox = 0, nconv_drops = 0;
   for (uint32_t i = 0; i < total; i++) {
+    cf = &hl->cx->module->funcs.ptr[callee];
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       MirValue err_res = MIR_NONE;
       MirTy err_rty = MIR_NONE;
       MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, &err_res, &err_rty);
+      cf = &hl->cx->module->funcs.ptr[callee];
       if (err_rty != MIR_NONE) {
         dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dnbox);
       }
@@ -874,6 +876,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     MirTy arg_ty = MIR_VOID;
     const MirValue raw = hl_load_operand(hl, op, want_owned, &arg_ty);
     MirValue val = hl_apply_conv(hl, op.ast, raw, want_owned);
+    cf = &hl->cx->module->funcs.ptr[callee];
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
     if (!want_owned && val != raw && vd != NULL && nconv_drops < 16 &&
@@ -901,6 +904,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     }
     args[i] = val;
   }
+  cf = &hl->cx->module->funcs.ptr[callee];
   const MirTyData *cd = call->callee.kind == MS_REF_METHOD && total == 1 && dst_ty == mir_b_ty(hl->b, args[0])
                             ? mir_ty_data(hl->cx->module, dst_ty)
                             : NULL;
@@ -929,6 +933,33 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const bool dst_temp = droot != HIR_NO_LOCAL && (hl->hfn->locals.ptr[droot].flags & HIR_LF_TEMP) != 0;
     const bool dst_res = droot != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[droot] != MIR_NONE;
     bool is_view = ret_is_borrowed && ((!recv_moves && (!recv_temp || dst_temp)) || (!mir_needs_drop(hl->cx->module, cf->ret) && !dst_res));
+    bool promoted_hold = false;
+    if (ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret) && !lower_ty_is_view(hl->cx->module, cf->ret)) {
+      uint32_t hold_k = UINT32_MAX, hold_n = 0;
+      for (uint32_t i = 0; i < total && i < call->arg_count; i++) {
+        if ((call->args[i].flags & MS_PARAM_HOLD) != 0 && (call->args[i].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0) { hold_k = i; hold_n++; }
+      }
+      const MsTy ret_ms = lower_source_type(hl->cx, cf->ret);
+      const MsDef *rdef = ret_ms != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ret_ms) : NULL;
+      bool self_rec = false;
+      for (uint32_t fi = 0; rdef != NULL && fi < rdef->fields.len; fi++)
+        if (hir_ty_references_def(hl->cx->program, rdef->fields.ptr[fi].ty, rdef)) self_rec = true;
+      if (!self_rec && hold_n == 1 && hold_k < total && mir_b_ty(hl->b, args[hold_k]) == cf->ret) {
+        const HirOperand hop = hl_call_arg_op(t, call, hold_k);
+        if (hop.place < hl->hfn->places.len && hl->hfn->places.ptr[hop.place].proj_len == 0) {
+          const HirLocal hroot = hl->hfn->places.ptr[hop.place].root;
+          if (hl->hfn->locals.ptr[hroot].name == 0 && (hl->hfn->locals.ptr[hroot].flags & (HIR_LF_ALIAS | HIR_LF_PARAM)) == 0 &&
+              (hl->borrowed_local == NULL || hl->borrowed_local[hroot] == 0)) {
+            res = mir_b_move_out(hl->b, res, cf->ret);
+            mir_b_forget(hl->b, args[hold_k]);
+            if (hl->borrowed_local != NULL) hl->borrowed_local[hroot] = 1;
+            if (hl->res_live != NULL && hl->res_live[hroot] != MIR_NONE) mir_b_store(hl->b, hl->res_live[hroot], mir_b_bconst(hl->b, false));
+            is_view = false;
+            promoted_hold = true;
+          }
+        }
+      }
+    }
     if (ret_is_borrowed && recv_moves && t->args[0].place < hl->hfn->places.len &&
         hl->hfn->places.ptr[t->args[0].place].proj_len == 0 && hl->res_live != NULL &&
         hl->res_live[hl->hfn->places.ptr[t->args[0].place].root] != MIR_NONE) {
@@ -947,7 +978,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       res = mir_b_alt_take(hl->b, args[0], res_alt, k, 0, cf->ret);
       mir_b_alt_release(hl->b, args[0], res_alt, k, 1u);
       is_view = false;
-    } else if (!is_view && ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret)) {
+    } else if (!is_view && !promoted_hold && ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret)) {
       res = mir_b_clone(hl->b, res, cf->ret);
     }
     if (dst_is_ref && mir_b_ty(hl->b, res) == MIR_PTR) {

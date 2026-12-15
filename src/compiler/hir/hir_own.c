@@ -105,9 +105,18 @@ static bool place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *f
         ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty))) {
     return false;
   }
+  bool has_case = false;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
-    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF || pk == HP_CASE) return false;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
+    if (pk == HP_CASE) has_case = true;
+  }
+  if (has_case && p.ty != MS_TY_NONE) {
+    if (hir_ty_references_def(prog, p.ty, ms_check_def_of(prog, fn->locals.ptr[p.root].ty))) return false;
+    FOR_LOCAL_PLACES(pix, p.root, i) {
+      if (hir_place_is_strict_ancestor(fn, i, pid) &&
+          hir_ty_references_def(prog, p.ty, ms_check_def_of(prog, fn->places.ptr[i].ty))) return false;
+    }
   }
   if (p.proj_len > 0 && !((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_VAR) != 0) &&
       !hir_ty_has_own_cleanup(prog, p.ty)) {
