@@ -22,7 +22,6 @@ MirPreds mir_preds(MsArena *arena, const MirFunc *func);
 uint32_t mir_rpo(MsArena *arena, const MirFunc *func, MirBlock **order);
 bool *mir_depth_breakers(MsArena *arena, const MirModule *module);
 MirBlock *mir_dominators(MsArena *arena, const MirFunc *func, const MirBlock *order, uint32_t count, const MirPreds *preds);
-bool mir_dominates(const MirBlock *idom, MirBlock a, MirBlock b);
 
 typedef struct MirDomTree { const MirBlock *idom; const uint32_t *pre, *size; } MirDomTree;
 MirDomTree mir_dom_tree(MsArena *arena, const MirFunc *func, const MirBlock *order, uint32_t reachable, const MirBlock *idom);

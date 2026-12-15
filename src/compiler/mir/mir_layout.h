@@ -35,7 +35,6 @@ static inline uint32_t mir_word_leaf(MirWord kind) {
 
 uint32_t mir_leaf_size(MirLeaf leaf);
 typedef struct MirMemLayout { uint32_t size, align; } MirMemLayout;
-MirMemLayout mir_mem_layout(MsSpan leaves, uint32_t *offsets);
 
 typedef enum MirAltRepr { MIR_ALT_NONE, MIR_ALT_INLINE, MIR_ALT_BOXED } MirAltRepr;
 enum { MIR_NICHE_NONE, MIR_NICHE_WORD, MIR_NICHE_STR, MIR_NICHE_CELL };

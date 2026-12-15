@@ -181,19 +181,12 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       else if (dd != NULL && dd->is_opt && dd->elem == MIR_PTR && raw_is_ptr_val) {
         val = want ? mir_b_opt_some(hl->b, val, dst_ty) : mir_b_opt_view(hl->b, val, dst_ty);
       } else if (dd != NULL && dd->is_opt) {
-        const MirValue res_slot = mir_b_slot(hl->b, dst_ty);
-        const MirBlock nul = mir_b_new_block(hl->b), ok = mir_b_new_block(hl->b), join = mir_b_new_block(hl->b);
-        mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_EQ, val, mir_b_ptr_null(hl->b)), nul, ok);
-        mir_b_enter(hl->b, nul);
-        mir_b_store(hl->b, res_slot, mir_b_opt_none(hl->b, dst_ty));
-        mir_b_jmp(hl->b, join);
-        mir_b_enter(hl->b, ok);
+        const LowerPick pk = lower_pick_begin(hl->b, mir_b_icmp(hl->b, MCC_EQ, val, mir_b_ptr_null(hl->b)), dst_ty,
+                                              want ? MM_MOVE : MM_BORROW);
+        lower_pick_else(hl->b, &pk, mir_b_opt_none(hl->b, dst_ty));
         MirValue ld = mir_b_load(hl->b, val, dd->elem);
         if (want && mir_needs_drop(hl->cx->module, dd->elem)) ld = mir_b_clone(hl->b, ld, dd->elem);
-        mir_b_store(hl->b, res_slot, want ? mir_b_opt_some(hl->b, ld, dst_ty) : mir_b_opt_view(hl->b, ld, dst_ty));
-        mir_b_jmp(hl->b, join);
-        mir_b_enter(hl->b, join);
-        val = mir_b_load(hl->b, res_slot, dst_ty);
+        val = lower_pick_end(hl->b, &pk, want ? mir_b_opt_some(hl->b, ld, dst_ty) : mir_b_opt_view(hl->b, ld, dst_ty));
       } else {
         val = mir_b_load(hl->b, val, dst_ty);
         if (want && mir_needs_drop(hl->cx->module, dst_ty)) val = mir_b_clone(hl->b, val, dst_ty);

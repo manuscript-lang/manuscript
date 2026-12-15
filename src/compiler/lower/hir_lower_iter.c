@@ -45,17 +45,10 @@ MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms) {
     const MirValue cursor = lower_b_thunk_begin(cx, &b, fname, cty, MM_MOVE, MIR_VOID);
     const MirValue list = mir_b_type_get(&b, cursor, id, 0, list_ty);
     const MirValue next = mir_b_type_get(&b, cursor, id, 1, MIR_INT);
-    const uint32_t lid = mir_ty_data(m, list_ty)->id;
-    const MirTypeDef *ldef = &m->type_defs.ptr[lid];
-    const MirTy ety = ldef->seq_elem1 - 1;
-    const MirValue buf = mir_b_type_get(&b, list, lid, 0, ldef->fields[0].ty);
-    const uint32_t bid = mir_ty_data(m, ldef->fields[0].ty)->id;
-    const MirTypeDef *bdef = &m->type_defs.ptr[bid];
-    const MirValue ptr = mir_b_opt_get(&b, mir_b_type_get(&b, buf, bid, 0, bdef->fields[0].ty), MIR_PTR);
-    const MirValue len =
-        mir_b_emit1(&b, MOP_Conv, mir_b_type_get(&b, buf, bid, 1, bdef->fields[1].ty), mir_imm_none(), MIR_INT);
-    const MirValue cap =
-        mir_b_emit1(&b, MOP_Conv, mir_b_type_get(&b, buf, bid, 2, bdef->fields[2].ty), mir_imm_none(), MIR_INT);
+    const MirTy ety = m->type_defs.ptr[mir_ty_data(m, list_ty)->id].seq_elem1 - 1;
+    MirValue ptr_opt = MIR_NONE, len = MIR_NONE, cap = MIR_NONE;
+    lower_buf_parts(m, &b, list, list_ty, &ptr_opt, &len, &cap);
+    const MirValue ptr = mir_b_opt_get(&b, ptr_opt, MIR_PTR);
     const int64_t stride = (int64_t)lower_type_mem(m, ety).size;
     if (closes || mir_needs_drop(m, ety)) {
       const MirVar at = mir_b_declare_var(&b, MIR_INT, MM_BORROW);
@@ -306,18 +299,13 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     const MirValue cur = mir_b_load(hl->b, hl->slots[cur_loc], cur_mty);
     const MirValue list = mir_b_type_get(hl->b, cur, cid, 0, t_mty);
     const MirValue idx = mir_b_type_get(hl->b, cur, cid, 1, MIR_INT);
-    const uint32_t lid = mir_ty_data(hl->cx->module, t_mty)->id;
-    const MirTypeDef *ldef = &hl->cx->module->type_defs.ptr[lid];
-    const MirTy ety = ldef->seq_elem1 - 1;
-    const MirValue buf = mir_b_type_get(hl->b, list, lid, 0, ldef->fields[0].ty);
-    const uint32_t bid = mir_ty_data(hl->cx->module, ldef->fields[0].ty)->id;
-    const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
-    const MirValue len =
-        mir_b_emit1(hl->b, MOP_Conv, mir_b_type_get(hl->b, buf, bid, 1, bdef->fields[1].ty), mir_imm_none(), MIR_INT);
+    const MirTy ety = hl->cx->module->type_defs.ptr[mir_ty_data(hl->cx->module, t_mty)->id].seq_elem1 - 1;
+    MirValue ptr_opt = MIR_NONE, len = MIR_NONE;
+    lower_buf_parts(hl->cx->module, hl->b, list, t_mty, &ptr_opt, &len, NULL);
     const LowerPick pick = lower_pick_begin(hl->b, mir_b_icmp(hl->b, MCC_LT, idx, len), next_mty, MM_MOVE);
     mir_b_store(hl->b, mir_b_ptr_field(hl->b, hl->slots[cur_loc], cid, 1),
                 mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1)));
-    const MirValue ptr = mir_b_opt_get(hl->b, mir_b_type_get(hl->b, buf, bid, 0, bdef->fields[0].ty), MIR_PTR);
+    const MirValue ptr = mir_b_opt_get(hl->b, ptr_opt, MIR_PTR);
     const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, ety).size;
     const MirValue slot =
         mir_b_emit2(hl->b, MOP_PtrAdd, ptr, mir_b_binop(hl->b, MOP_IMul, idx, mir_b_iconst(hl->b, stride)),

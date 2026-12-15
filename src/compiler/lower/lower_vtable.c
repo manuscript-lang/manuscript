@@ -492,47 +492,20 @@ static uint32_t forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
   return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, res, "a forwarding closure could not be built");
 }
 
-static MirValue build_list_b(Lower *cx, MirBuilder *b, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count) {
-  const MirTyData *d = mir_ty_data(cx->module, list_ty);
-  const MirTy buf_ty = cx->module->type_defs.ptr[d->id].fields[0].ty;
-  const MirTyData *bd = mir_ty_data(cx->module, buf_ty);
-  const MirTypeDef *bdef = &cx->module->type_defs.ptr[bd->id];
-  const MirTy ptr_opt = bdef->fields[0].ty, u64_ty = bdef->fields[1].ty;
-  MirValue buf = MIR_NONE;
-  if (count == 0) {
-    const MirValue zero_u = mir_b_emit0(b, MOP_Const, mir_imm_int(0), u64_ty);
-    const MirValue fields[3] = {mir_b_opt_none(b, ptr_opt), zero_u, zero_u};
-    buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
-  } else {
-    const uint32_t sz = lower_type_mem(cx->module, elem).size;
-    const uint32_t stride = sz > 0 ? sz : 1;
-    const MirValue raw = lower_b_rt1(cx, b, "msrt_alloc", mir_b_iconst(b, (int64_t)count * (int64_t)stride), MIR_PTR);
-    const bool drops = mir_needs_drop(cx->module, elem);
-    for (uint32_t i = 0; i < count; i++) {
-      const MirValue slot = i == 0 ? raw : mir_b_emit2(b, MOP_PtrAdd, raw, mir_b_iconst(b, (int64_t)i * (int64_t)sz), mir_imm_none(), MIR_PTR);
-      mir_b_store_or_put(b, slot, items[i], drops);
-    }
-    const MirValue n_u = mir_b_emit0(b, MOP_Const, mir_imm_int((int64_t)count), u64_ty);
-    const MirValue fields[3] = {mir_b_opt_some(b, raw, ptr_opt), n_u, n_u};
-    buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
-  }
-  return mir_b_emit1(b, MOP_TypeNew, buf, mir_imm_type(d->id), list_ty);
-}
-
 static MirValue closures_list(Lower *cx, MirBuilder *b, const uint32_t *funcs, uint32_t count, MirTy elem_ty, MirTy list_ty) {
   MirTy seq_elem = MIR_NONE;
   (void)mir_ty_is_list(cx->module, list_ty, &seq_elem);
-  if (count == 0) return build_list_b(cx, b, list_ty, seq_elem, NULL, 0);
+  if (count == 0) return lower_build_list(cx, b, list_ty, seq_elem, NULL, 0);
   MirValue *items = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, count);
   for (uint32_t i = 0; i < count; i++) items[i] = mir_b_emit0(b, MOP_ClosureNew, mir_imm_func(funcs[i]), elem_ty);
-  return build_list_b(cx, b, list_ty, seq_elem, items, count);
+  return lower_build_list(cx, b, list_ty, seq_elem, items, count);
 }
 
 static MirValue indices_list(Lower *cx, MirBuilder *b, uint32_t count, uint32_t first_index, MirTy indices_ty) {
-  if (count == 0) return build_list_b(cx, b, indices_ty, MIR_INT, NULL, 0);
+  if (count == 0) return lower_build_list(cx, b, indices_ty, MIR_INT, NULL, 0);
   MirValue *idx = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)count + 1);
   for (uint32_t i = 0; i < count; i++) idx[i] = mir_b_iconst(b, (int64_t)first_index + i);
-  return build_list_b(cx, b, indices_ty, MIR_INT, idx, count);
+  return lower_build_list(cx, b, indices_ty, MIR_INT, idx, count);
 }
 
 static MirValue ok_void_result(MirBuilder *b, MirTy ret) {

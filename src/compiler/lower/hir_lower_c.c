@@ -466,16 +466,11 @@ uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name
   return UINT32_MAX;
 }
 
-MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty) {
+MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty, bool unpack_pair) {
   MirValue map_v = hl_emit_empty_map(hl, map_ty);
   const MirTy lty = mir_b_ty(hl->b, entries_list);
-  const uint32_t lid = mir_ty_data(hl->cx->module, lty)->id;
-  const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
-  const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
-  const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
-  const MirValue buf = mir_b_type_get(hl->b, entries_list, lid, 0, buf_ty);
-  const MirValue len = mir_b_emit1(hl->b, MOP_Conv, mir_b_type_get(hl->b, buf, bid, 1, bdef->fields[1].ty),
-                                   mir_imm_none(), MIR_INT);
+  MirValue len = MIR_NONE;
+  lower_buf_parts(hl->cx->module, hl->b, entries_list, lty, NULL, &len, NULL);
   const MsTy src = lower_source_type(hl->cx, map_ty);
   MsName add = MS_NAME_EMPTY;
   (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
@@ -492,20 +487,20 @@ MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy 
   mir_b_seal_block(hl->b, done);
   mir_b_enter(hl->b, body);
   MirTy ety = MIR_NONE;
-  const MirValue ep = hl_buf_slot(hl, entries_list, lty, idx, &ety);
-  const MirValue entry = mir_b_load(hl->b, ep, ety);
-  const uint32_t eid = mir_ty_data(hl->cx->module, ety)->id;
-  const MirTypeDef *edef = &hl->cx->module->type_defs.ptr[eid];
-  MirValue k = mir_b_type_get(hl->b, entry, eid, 0, edef->fields[0].ty);
-  MirValue v = mir_b_type_get(hl->b, entry, eid, 1, edef->fields[1].ty);
-  if (af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[0].ty)) {
-    k = mir_b_clone(hl->b, k, edef->fields[0].ty);
+  const MirValue entry = mir_b_load(hl->b, hl_buf_slot(hl, entries_list, lty, idx, &ety), ety);
+  if (unpack_pair) {
+    const uint32_t eid = mir_ty_data(hl->cx->module, ety)->id;
+    const MirTypeDef *edef = &hl->cx->module->type_defs.ptr[eid];
+    MirValue k = mir_b_type_get(hl->b, entry, eid, 0, edef->fields[0].ty);
+    MirValue v = mir_b_type_get(hl->b, entry, eid, 1, edef->fields[1].ty);
+    if (af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[0].ty)) k = mir_b_clone(hl->b, k, edef->fields[0].ty);
+    if (af->params[2].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[1].ty)) v = mir_b_clone(hl->b, v, edef->fields[1].ty);
+    const MirValue args[3] = {slot, k, v};
+    (void)mir_b_call(hl->b, add_fn, args, 3);
+  } else {
+    MirValue ev = af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, ety) ? mir_b_clone(hl->b, entry, ety) : entry;
+    (void)mir_b_call2(hl->b, add_fn, slot, ev);
   }
-  if (af->params[2].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[1].ty)) {
-    v = mir_b_clone(hl->b, v, edef->fields[1].ty);
-  }
-  const MirValue args[3] = {slot, k, v};
-  (void)mir_b_call(hl->b, add_fn, args, 3);
   hl_emit_unwind_check(hl);
   const MirValue next = mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1));
   mir_b_br(hl->b, head, &next, 1);

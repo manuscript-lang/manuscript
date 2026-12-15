@@ -335,3 +335,45 @@ MirValue lower_array_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy array,
   mir_b_switch_to(b, done);
   return acc;
 }
+
+void lower_buf_parts(const MirModule *m, MirBuilder *b, MirValue seq, MirTy seq_ty, MirValue *ptr_opt_out,
+                     MirValue *len_int_out, MirValue *cap_int_out) {
+  const uint32_t sid = mir_ty_data(m, seq_ty)->id;
+  const MirTy buf_ty = m->type_defs.ptr[sid].fields[0].ty;
+  const uint32_t bid = mir_ty_data(m, buf_ty)->id;
+  const MirTypeDef *bdef = &m->type_defs.ptr[bid];
+  const MirValue buf = mir_b_type_get(b, seq, sid, 0, buf_ty);
+  if (ptr_opt_out != NULL) *ptr_opt_out = mir_b_type_get(b, buf, bid, 0, bdef->fields[0].ty);
+  if (len_int_out != NULL) {
+    const MirValue len_u = mir_b_type_get(b, buf, bid, 1, bdef->fields[1].ty);
+    *len_int_out = mir_b_ty(b, len_u) == MIR_INT ? len_u : mir_b_emit1(b, MOP_Conv, len_u, mir_imm_none(), MIR_INT);
+  }
+  if (cap_int_out != NULL) {
+    const MirValue cap_u = mir_b_type_get(b, buf, bid, 2, bdef->fields[2].ty);
+    *cap_int_out = mir_b_ty(b, cap_u) == MIR_INT ? cap_u : mir_b_emit1(b, MOP_Conv, cap_u, mir_imm_none(), MIR_INT);
+  }
+}
+
+MirValue lower_build_list(Lower *cx, MirBuilder *b, MirTy list_ty, MirTy elem, const MirValue *items, uint32_t count) {
+  const MirTyData *d = mir_ty_data(cx->module, list_ty);
+  const MirTy buf_ty = cx->module->type_defs.ptr[d->id].fields[0].ty;
+  const MirTyData *bd = mir_ty_data(cx->module, buf_ty);
+  const MirTypeDef *bdef = &cx->module->type_defs.ptr[bd->id];
+  const MirTy ptr_opt = bdef->fields[0].ty, u64_ty = bdef->fields[1].ty;
+  MirValue opt_ptr = mir_b_opt_none(b, ptr_opt);
+  if (count > 0) {
+    const uint32_t sz = lower_type_mem(cx->module, elem).size;
+    const uint32_t stride = sz > 0 ? sz : 1;
+    const MirValue raw = lower_b_rt1(cx, b, "msrt_alloc", mir_b_iconst(b, (int64_t)count * (int64_t)stride), MIR_PTR);
+    const bool drops = mir_needs_drop(cx->module, elem);
+    for (uint32_t i = 0; i < count; i++) {
+      const MirValue slot = i == 0 ? raw : mir_b_emit2(b, MOP_PtrAdd, raw, mir_b_iconst(b, (int64_t)i * (int64_t)sz), mir_imm_none(), MIR_PTR);
+      mir_b_store_or_put(b, slot, items[i], drops);
+    }
+    opt_ptr = mir_b_opt_some(b, raw, ptr_opt);
+  }
+  const MirValue n_u = mir_b_emit0(b, MOP_Const, mir_imm_int((int64_t)count), u64_ty);
+  const MirValue fields[3] = {opt_ptr, n_u, n_u};
+  const MirValue buf = mir_b_emit(b, MOP_TypeNew, fields, 3, mir_imm_type(bd->id), buf_ty);
+  return mir_b_emit1(b, MOP_TypeNew, buf, mir_imm_type(d->id), list_ty);
+}

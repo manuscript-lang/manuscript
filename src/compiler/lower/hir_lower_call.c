@@ -598,7 +598,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       if (hl_is_c_fn(hl->cx, sym)) { hl_emit_c_fn(hl, t, call, sym, dst_ty); if (args != stack_args) ms_free(args); return true; }
       if (ms_span_is_text(nm, "map_from_entries") && t->nargs == 1 && mir_ty_is_map(hl->cx->module, dst_ty, NULL, NULL)) {
         const MirValue entries = hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false);
-        hl_store_place(hl, t->dst, hl_emit_map_from_entries(hl, entries, dst_ty));
+        hl_store_place(hl, t->dst, hl_emit_map_from_entries(hl, entries, dst_ty, true));
         if (args != stack_args) ms_free(args);
         return true;
       }

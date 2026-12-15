@@ -102,7 +102,7 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
     res = mir_b_call_rt(&b, mir_extern_intern(cx->module, &ext), pvals + 1, argc);
   } else if (named->decl != NULL && named->decl->kind == MS_D_FN && named->decl->u.fn.bodiless) {
     HirLowerCtx mini = {.cx = cx, .facts = hl->facts, .subst = hl->subst, .b = &b, .unwind_bb = MIR_NONE};
-    res = hl_emit_map_from_entries(&mini, pvals[1], stub.ret);
+    res = hl_emit_map_from_entries(&mini, pvals[1], stub.ret, true);
   } else {
     uint32_t callee = MIR_NONE;
     (void)hl_resolve_fn_val_callee(cx, hl->facts, hl->subst, rv->ref_id, id, &callee);

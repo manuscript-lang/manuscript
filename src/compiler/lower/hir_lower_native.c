@@ -36,16 +36,8 @@ bool hl_is_len_or_empty_method(const MsCheckProgram *prog, const MsMethodEntry *
 
 MirValue hl_emit_len_or_empty_val(Lower *cx, MirBuilder *b, MirValue recv, MirTy rty, MirTy dst_ty, bool is_empty) {
   MirValue len = MIR_NONE;
-  if (rty == MIR_STR) {
-    len = mir_b_emit1(b, MOP_StrBytes, recv, mir_imm_none(), MIR_INT);
-  } else {
-    const MirTyData *d = mir_ty_data(cx->module, rty);
-    const MirTypeDef *ldef = &cx->module->type_defs.ptr[d->id];
-    const MirValue buf = mir_b_type_get(b, recv, d->id, 0, ldef->fields[0].ty);
-    const MirTyData *bd = mir_ty_data(cx->module, mir_b_ty(b, buf));
-    const MirTypeDef *bdef = &cx->module->type_defs.ptr[bd->id];
-    len = mir_b_type_get(b, buf, bd->id, 1, bdef->fields[1].ty);
-  }
+  if (rty == MIR_STR) len = mir_b_emit1(b, MOP_StrBytes, recv, mir_imm_none(), MIR_INT);
+  else lower_buf_parts(cx->module, b, recv, rty, NULL, &len, NULL);
   if (is_empty) {
     const MirTy lty = mir_b_ty(b, len);
     return mir_b_emit2(b, MOP_ICmp, len, mir_b_emit0(b, MOP_Const, mir_imm_int(0), lty), mir_imm_cc(MCC_EQ), MIR_BOOL);
@@ -558,46 +550,14 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     return mir_b_emit(hl->b, MOP_TypeNew, &buf, 1, mir_imm_type(dd->id), dst_ty);
   }
   if (mir_ty_is_map_or_set(hl->cx->module, dst_ty)) {
-    MirValue set_v = hl_emit_empty_map(hl, dst_ty);
     if (t->nargs == 1 && mir_ty_is_list(hl->cx->module, hl_place_mty(hl->cx, hl->subst, hl->hfn, t->args[0].place, hl->receiver_mty), &elem)) {
       const MirValue list_v = hl_eval_op(hl, t->args[0], MIR_NONE, false);
       const MirTy lty = mir_b_ty(hl->b, list_v);
-      const uint32_t lid = mir_ty_data(hl->cx->module, lty)->id;
-      const MirTy buf_ty = hl->cx->module->type_defs.ptr[lid].fields[0].ty;
-      const uint32_t bid = mir_ty_data(hl->cx->module, buf_ty)->id;
-      const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bid];
-      const MirValue buf = mir_b_type_get(hl->b, list_v, lid, 0, buf_ty);
-      const MirValue len = mir_b_emit1(hl->b, MOP_Conv, mir_b_type_get(hl->b, buf, bid, 1, bdef->fields[1].ty),
-                                       mir_imm_none(), MIR_INT);
-      const MsTy src = lower_source_type(hl->cx, dst_ty);
-      MsName add = MS_NAME_EMPTY;
-      (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
-      const uint32_t add_fn = lower_operation_method(hl->cx, src, add, NULL, 0, MS_TY_NONE, false);
-      const MirFunc *af = &hl->cx->module->funcs.ptr[add_fn];
-      const MirValue slot = mir_b_slot(hl->b, dst_ty);
-      mir_b_store(hl->b, slot, set_v);
-      const MirBlock head = mir_b_new_block(hl->b), body = mir_b_new_block(hl->b), done = mir_b_new_block(hl->b);
-      const MirValue idx = mir_b_add_block_param(hl->b, head, MIR_INT, MM_BORROW);
-      const MirValue z = mir_b_iconst(hl->b, 0);
-      mir_b_br(hl->b, head, &z, 1);
-      mir_b_switch_to(hl->b, head);
-      mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_LT, idx, len), body, done);
-      mir_b_seal_block(hl->b, done);
-      mir_b_enter(hl->b, body);
-      MirTy ety = MIR_NONE;
-      const MirValue ep = hl_buf_slot(hl, list_v, lty, idx, &ety);
-      MirValue ev = mir_b_load(hl->b, ep, ety);
-      if (af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, ety)) ev = mir_b_clone(hl->b, ev, ety);
-      (void)mir_b_call2(hl->b, add_fn, slot, ev);
-      hl_emit_unwind_check(hl);
-      const MirValue next = mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1));
-      mir_b_br(hl->b, head, &next, 1);
-      mir_b_seal_block(hl->b, head);
-      mir_b_switch_to(hl->b, done);
+      const MirValue built = hl_emit_map_from_entries(hl, list_v, dst_ty, false);
       if (t->args[0].mode == HIR_MOVE && mir_needs_drop(hl->cx->module, lty)) mir_b_drop(hl->b, list_v);
-      return mir_b_load(hl->b, slot, dst_ty);
+      return built;
     }
-    return set_v;
+    return hl_emit_empty_map(hl, dst_ty);
   }
   const MsExpr *written = t->expr->u.call.args.len == 1 ? t->expr->u.call.args.ptr[0].value : NULL;
   const bool empty_list = written != NULL && written->kind == MS_E_LIST && written->u.list.len == 0;
