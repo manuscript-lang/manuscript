@@ -357,38 +357,6 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
 }
 
-MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
-                           const HirTerm *t, uint32_t i) {
-  if (call->constructor && call->callee.kind != MS_REF_CASE) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    if (mir_ty_is_list(cx->module, dst_ty, NULL) || mir_ty_is_map_or_set(cx->module, dst_ty)) {
-      return mir_ty_opt(cx->module, MIR_UINT64);
-    }
-    if (d != NULL && d->kind == MK_TYPE && i < cx->module->type_defs.ptr[d->id].nfields) {
-      return cx->module->type_defs.ptr[d->id].fields[i].ty;
-    }
-    return MIR_NONE;
-  }
-  if (call->callee.kind == MS_REF_CASE) {
-    const MirTy dst_ty = lower_type(cx, subst, ms_facts_type(facts, t->ast));
-    const MirTyData *d = dst_ty != MIR_NONE ? mir_ty_data(cx->module, dst_ty) : NULL;
-    if (d != NULL && d->kind == MK_ALT && !d->is_opt && call->callee.index < cx->module->alts.ptr[d->id].ncases &&
-        i < cx->module->alts.ptr[d->id].cases[call->callee.index].nfields) {
-      return cx->module->alts.ptr[d->id].cases[call->callee.index].fields[i].ty;
-    }
-    return MIR_NONE;
-  }
-  if (call->callee_ty != MS_TY_NONE) {
-    const uint32_t pi = (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) && i > 0 ? i - 1 : i;
-    if (pi < ms_ty_param_count(&cx->program->types, call->callee_ty)) {
-      const MsTy pty = ms_ty_unref(&cx->program->types, ms_ty_params(&cx->program->types, call->callee_ty)[pi].ty);
-      return lower_type(cx, subst, pty);
-    }
-  }
-  return MIR_NONE;
-}
-
 MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
   Lower *cx = hl->cx;
   const MirTy from_ty = mir_b_ty(hl->b, value);

@@ -193,8 +193,6 @@ uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *s
                             uint32_t fallback);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
-MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
-                           const HirTerm *t, uint32_t i);
 MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty);
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
@@ -213,5 +211,9 @@ void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, Mi
 
 bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal droot, HirPlace sp, MirTy dty,
                         uint8_t rv_mode);
+MirValue hl_mask_int(HirLowerCtx *hl, MirValue val, MirTy ty);
+MirValue hl_emit_string_cmp(HirLowerCtx *hl, MirValue lhs, MirValue rhs, bool eq_only);
+MirValue hl_emit_compare_val(HirLowerCtx *hl, MirValue lhs, MirValue rhs, MirTy ty);
+MirValue hl_emit_eq_val(HirLowerCtx *hl, MirValue lhs, MirValue rhs, MirTy ty);
 
 #endif
