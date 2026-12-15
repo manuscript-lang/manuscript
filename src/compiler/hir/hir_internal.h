@@ -20,8 +20,6 @@ MS_LIST_DEFINE(HirParkedCloseList, hir_parked_close_list, HirParkedClose)
 
 bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
 bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
-uint32_t hir_term_succ_count(const HirTerm *t);
-HirBlock hir_term_succ_at(const HirTerm *t, uint32_t i);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
 void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, HirStmtList *out, MsPos pos, MsNode ast);
 void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
@@ -47,6 +45,5 @@ uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
                             uint8_t test_kind, MsPos pos);
 bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
-uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 
 #endif

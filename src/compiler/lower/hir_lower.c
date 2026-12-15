@@ -285,7 +285,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   const size_t nblocks = hfn->blocks.len;
   const size_t nlocals = hfn->locals.len;
   HirBlock *rpo = ms_alloc(nblocks * sizeof *rpo);
-  const uint32_t nrpo = hl_compute_rpo(hfn, rpo);
+  const uint32_t nrpo = hir_compute_rpo(hfn, rpo);
   MirBlock *mblocks = ms_alloc(nblocks * sizeof *mblocks);
   uint32_t *pred_rem = ms_alloc_zeroed(nblocks * sizeof *pred_rem);
   for (size_t i = 0; i < nblocks; i++) mblocks[i] = MIR_NONE;
@@ -293,9 +293,9 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   for (uint32_t ri = 1; ri < nrpo; ri++) mblocks[rpo[ri]] = mir_b_new_block(&b);
   for (uint32_t ri = 0; ri < nrpo; ri++) {
     const HirTerm *t = &hfn->blocks.ptr[rpo[ri]].term;
-    const uint32_t ns = hl_term_succ_count(t);
+    const uint32_t ns = hir_term_succ_count(t);
     for (uint32_t s = 0; s < ns; s++) {
-      const HirBlock sb = hl_term_succ_at(t, s);
+      const HirBlock sb = hir_term_succ_at(t, s);
       if (sb < nblocks && mblocks[sb] != MIR_NONE) pred_rem[sb]++;
     }
   }
@@ -477,9 +477,9 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     if (!mir_reachable[bi]) {
       /* All HIR predecessors diverged (e.g. panic/return); skip dead code so SSA reads don't fail. */
       mir_b_unreachable(&b);
-      const uint32_t ns = hl_term_succ_count(&bb->term);
+      const uint32_t ns = hir_term_succ_count(&bb->term);
       for (uint32_t s = 0; s < ns; s++) {
-        const HirBlock sb = hl_term_succ_at(&bb->term, s);
+        const HirBlock sb = hir_term_succ_at(&bb->term, s);
         if (sb < nblocks && mblocks[sb] != MIR_NONE && pred_rem[sb] > 0 && --pred_rem[sb] == 0) {
           mir_b_seal_block(&b, mblocks[sb]);
         }
@@ -733,8 +733,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     }
     case HT_SWITCH:
       if (!hl_emit_switch(&hl, &t)) { ok = false; break; }
-      for (uint32_t s = 0; s < hl_term_succ_count(&t); s++) {
-        const HirBlock sb = hl_term_succ_at(&t, s);
+      for (uint32_t s = 0; s < hir_term_succ_count(&t); s++) {
+        const HirBlock sb = hir_term_succ_at(&t, s);
         if (sb < nblocks) mir_reachable[sb] = 1;
       }
       break;
@@ -745,9 +745,9 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       ok = false;
       break;
     }
-    const uint32_t ns = hl_term_succ_count(&t);
+    const uint32_t ns = hir_term_succ_count(&t);
     for (uint32_t s = 0; s < ns; s++) {
-      const HirBlock sb = hl_term_succ_at(&t, s);
+      const HirBlock sb = hir_term_succ_at(&t, s);
       if (sb < nblocks && mblocks[sb] != MIR_NONE && pred_rem[sb] > 0) {
         if (--pred_rem[sb] == 0) mir_b_seal_block(&b, mblocks[sb]);
       }

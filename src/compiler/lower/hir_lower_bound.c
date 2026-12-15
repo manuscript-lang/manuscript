@@ -50,21 +50,42 @@ static bool hl_resolve_fn_val_callee(Lower *cx, const MsFacts *facts, const Lowe
   return true;
 }
 
+static MirValue *hl_closure_begin(Lower *cx, MirBuilder *b, MirTy fn_ty, const LowerCapture *caps, uint32_t ncaps,
+                                  uint32_t file, uint32_t *slot_out, MirFunc *stub_out, MirValue stack_p[17]) {
+  const uint32_t slot = lower_closure_func(cx, fn_ty, caps, ncaps);
+  const MirFunc stub = cx->module->funcs.ptr[slot];
+  mir_b_init(b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
+  b->func.loc.file = file;
+  b->func.ret_borrowed = stub.ret_borrowed;
+  b->func.captures = stub.captures;
+  b->func.ncaptures = stub.ncaptures;
+  MirValue *pvals = stub.nparams <= 17 ? stack_p : ms_alloc(stub.nparams * sizeof *pvals);
+  mir_b_params(b, pvals, stub.nparams);
+  *slot_out = slot;
+  *stub_out = stub;
+  return pvals;
+}
+
+static MirValue hl_closure_finish(Lower *cx, MirBuilder *parent_b, MirBuilder *b, uint32_t slot, MirTy fn_ty,
+                                  MirValue res, MirValue *pvals, MirValue *stack_p, const MirValue *cap_vals,
+                                  uint32_t ncaps) {
+  mir_b_ret(b, b->func.ret == MIR_VOID ? MIR_NONE : res);
+  if (pvals != stack_p) ms_free(pvals);
+  (void)lower_install_built(cx, slot, b, true, MFK_CLOSURE, ML_INTERNAL);
+  return mir_b_emit(parent_b, MOP_ClosureNew, cap_vals, ncaps, mir_imm_func(slot), fn_ty);
+}
+
 MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty) {
   if (dst_ty == MIR_VOID) return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);
   Lower *cx = hl->cx;
   const MirTyData *d = mir_ty_data(cx->module, dst_ty);
   const MsSymbolId id = fn_symbol_at(cx, ref->decl);
   const MsSymbol *named = &cx->program->symbols.ptr[id];
-  const uint32_t slot = lower_closure_func(cx, dst_ty, NULL, 0);
-  const MirFunc stub = cx->module->funcs.ptr[slot];
   MirBuilder b;
-  mir_b_init(&b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
-  b.func.loc.file = lower_file(cx, named->module);
-  b.func.ret_borrowed = stub.ret_borrowed;
+  uint32_t slot = MIR_NONE;
+  MirFunc stub;
   MirValue stack_p[17];
-  MirValue *pvals = stub.nparams <= 17 ? stack_p : ms_alloc(stub.nparams * sizeof *pvals);
-  mir_b_params(&b, pvals, stub.nparams);
+  MirValue *pvals = hl_closure_begin(cx, &b, dst_ty, NULL, 0, lower_file(cx, named->module), &slot, &stub, stack_p);
 
   MirValue res = MIR_NONE;
   if (named->native == MS_NATIVE_EXTERN) {
@@ -106,23 +127,19 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
     }
     if (args != stack_a) ms_free(args);
   }
-  if (stub.ret == MIR_VOID) mir_b_ret(&b, MIR_NONE);
-  else mir_b_ret(&b, res);
-  if (pvals != stack_p) ms_free(pvals);
-  (void)lower_install_built(cx, slot, &b, true, MFK_CLOSURE, ML_INTERNAL);
-  return mir_b_emit0(hl->b, MOP_ClosureNew, mir_imm_func(slot), dst_ty);
+  return hl_closure_finish(cx, hl->b, &b, slot, dst_ty, res, pvals, stack_p, NULL, 0);
 }
 
 static bool hl_bound_is_len_or_empty(Lower *cx, const MsExpr *expr, MirTy rty, bool *is_empty_out) {
   if (expr == NULL || expr->kind != MS_E_MEMBER) return false;
   const MsSpan nm = ms_names_span(cx->program->names, expr->u.member.name);
-  const bool is_len = ms_span_is_text(nm, "length");
-  const bool is_emp = ms_span_is_text(nm, "is_empty");
+  const bool is_len = ms_span_is_text(nm, "length"), is_emp = ms_span_is_text(nm, "is_empty");
   if (!is_len && !is_emp) return false;
   const MirTyData *rd = mir_ty_data(cx->module, rty);
-  const bool is_seq = rty == MIR_STR || mir_ty_is_list(cx->module, rty, NULL) ||
-                      (rd != NULL && rd->kind == MK_TYPE && cx->module->type_defs.ptr[rd->id].bytes);
-  if (!is_seq) return false;
+  if (rty != MIR_STR && !mir_ty_is_list(cx->module, rty, NULL) &&
+      !(rd != NULL && rd->kind == MK_TYPE && cx->module->type_defs.ptr[rd->id].bytes)) {
+    return false;
+  }
   if (is_empty_out != NULL) *is_empty_out = is_emp;
   return true;
 }
@@ -236,43 +253,23 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   MirCaptureCloser *closers = NULL;
   uint32_t nclosers = 0;
   const MirValue recv = hl_acquire_bound_recv(hl, rv, mutating, &cap_ty, &scoped, &closers, &nclosers);
-  const uint32_t slot = lower_closure_func(cx, dst_ty, &(const LowerCapture){.kind = MS_REF_LOCAL, .ty = cap_ty}, 1);
-  MirFunc stub = cx->module->funcs.ptr[slot];
-  stub.scoped = scoped;
-  stub.capture_closers = closers;
-  stub.ncapture_closers = nclosers;
   MirBuilder b;
-  mir_b_init(&b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
-  b.func.loc.file = ref->kind == MS_REF_METHOD ? lower_file(cx, ref->decl.module) : MIR_NONE;
-  b.func.ret_borrowed = stub.ret_borrowed;
-  b.func.captures = stub.captures;
-  b.func.ncaptures = stub.ncaptures;
+  uint32_t slot = MIR_NONE;
+  MirFunc stub;
+  MirValue stack_p[17];
+  const LowerCapture cap = {.kind = MS_REF_LOCAL, .ty = cap_ty};
+  MirValue *pvals = hl_closure_begin(cx, &b, dst_ty, &cap, 1,
+                                     ref->kind == MS_REF_METHOD ? lower_file(cx, ref->decl.module) : MIR_NONE, &slot,
+                                     &stub, stack_p);
   b.func.capture_closers = closers;
   b.func.ncapture_closers = nclosers;
   b.func.scoped = scoped;
-  MirValue stack_p[17];
-  MirValue *pvals = stub.nparams <= 17 ? stack_p : ms_alloc(stub.nparams * sizeof *pvals);
-  mir_b_params(&b, pvals, stub.nparams);
   MirValue cap0 = mir_b_closure_cap(&b, pvals[0], 0, cap_ty);
 
   MirValue res = MIR_NONE;
   bool is_empty = false;
   if (d->nargs == 0 && !mutating && hl_bound_is_len_or_empty(cx, mem, cap_ty, &is_empty)) {
-    MirValue len = MIR_NONE;
-    if (cap_ty == MIR_STR) {
-      len = mir_b_emit1(&b, MOP_StrBytes, cap0, mir_imm_none(), MIR_INT);
-    } else {
-      const uint32_t lid = mir_ty_data(cx->module, cap_ty)->id;
-      const MirTy buf_ty = cx->module->type_defs.ptr[lid].fields[0].ty;
-      const uint32_t bid = mir_ty_data(cx->module, buf_ty)->id;
-      const MirValue buf = mir_b_type_get(&b, cap0, lid, 0, buf_ty);
-      len = mir_b_type_get(&b, buf, bid, 1, cx->module->type_defs.ptr[bid].fields[1].ty);
-    }
-    if (is_empty) {
-      res = mir_b_icmp(&b, MCC_EQ, len, mir_b_emit0(&b, MOP_Const, mir_imm_int(0), mir_b_ty(&b, len)));
-    } else {
-      res = mir_b_ty(&b, len) == stub.ret ? len : mir_b_emit1(&b, MOP_Conv, len, mir_imm_none(), stub.ret);
-    }
+    res = hl_emit_len_or_empty_val(cx, &b, cap0, cap_ty, stub.ret, is_empty);
   } else if (ref->kind == MS_REF_OPERATION) {
     const MirTyData *rd = mir_ty_data(cx->module, cap_ty);
     const uint32_t mid = hl_member_op_index(cx, hl->facts, hl->subst, mem, ref->index);
@@ -328,11 +325,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     }
     if (args != stack_a) ms_free(args);
   }
-  if (stub.ret == MIR_VOID) mir_b_ret(&b, MIR_NONE);
-  else mir_b_ret(&b, res);
-  if (pvals != stack_p) ms_free(pvals);
-  (void)lower_install_built(cx, slot, &b, true, MFK_CLOSURE, ML_INTERNAL);
-  return mir_b_emit(hl->b, MOP_ClosureNew, &recv, 1, mir_imm_func(slot), dst_ty);
+  return hl_closure_finish(cx, hl->b, &b, slot, dst_ty, res, pvals, stack_p, &recv, 1);
 }
 
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty) {
@@ -403,16 +396,12 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
   const MirTyData *from = mir_ty_data(cx->module, from_ty), *to = mir_ty_data(cx->module, to_ty);
   const MirValue held = mir_needs_drop(cx->module, from_ty) ? mir_b_clone(hl->b, value, from_ty) : value;
   const LowerCapture cap = {.kind = MS_REF_LOCAL, .ty = from_ty};
-  const uint32_t slot = lower_closure_func(cx, to_ty, &cap, 1);
-  const MirFunc stub = cx->module->funcs.ptr[slot];
   MirBuilder b;
-  mir_b_init(&b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
-  b.func.loc.file = hl->b->func.loc.file;
-  b.func.ret_borrowed = stub.ret_borrowed;
+  uint32_t slot = MIR_NONE;
+  MirFunc stub;
   MirValue stack_p[17], stack_a[17];
-  MirValue *pvals = stub.nparams <= 17 ? stack_p : ms_alloc(stub.nparams * sizeof *pvals);
+  MirValue *pvals = hl_closure_begin(cx, &b, to_ty, &cap, 1, hl->b->func.loc.file, &slot, &stub, stack_p);
   MirValue *args = stub.nparams <= 17 ? stack_a : ms_alloc(stub.nparams * sizeof *args);
-  mir_b_params(&b, pvals, stub.nparams);
   args[0] = mir_b_closure_cap(&b, pvals[0], 0, from_ty);
   MirValue dropped[16];
   uint32_t ndropped = 0;
@@ -447,12 +436,8 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
   }
   const MirValue res = mir_b_emit(&b, MOP_Call, args, from->nargs + 1, (MirImm){0}, from->elem);
   for (uint32_t i = 0; i < ndropped; i++) hl_release_moved_param(cx, &b, dropped[i], mir_b_ty(&b, dropped[i]));
-  if (stub.ret == MIR_VOID) mir_b_ret(&b, MIR_NONE);
-  else mir_b_ret(&b, res);
   if (args != stack_a) ms_free(args);
-  if (pvals != stack_p) ms_free(pvals);
-  (void)lower_install_built(cx, slot, &b, true, MFK_CLOSURE, ML_INTERNAL);
-  return mir_b_emit(hl->b, MOP_ClosureNew, &held, 1, mir_imm_func(slot), to_ty);
+  return hl_closure_finish(cx, hl->b, &b, slot, to_ty, res, pvals, stack_p, &held, 1);
 }
 
 /* Resolves the preceding parameters/fields, receiver type, and generic substitution for a default argument expression. */

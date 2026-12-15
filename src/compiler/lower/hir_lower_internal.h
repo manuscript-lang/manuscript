@@ -173,10 +173,8 @@ bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out
 MirValue hl_emit_indexed_at(HirLowerCtx *hl, MirValue cont, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc,
                             MirTy *val_out);
 MirValue hl_emit_indexed_slot(HirLowerCtx *hl, MirValue cont_addr, MirTy cont_ty, HirLocal key_loc, MirTy *val_out);
-uint32_t hl_term_succ_count(const HirTerm *t);
-HirBlock hl_term_succ_at(const HirTerm *t, uint32_t i);
-uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name);
+MirValue hl_emit_len_or_empty_val(Lower *cx, MirBuilder *b, MirValue recv, MirTy rty, MirTy dst_ty, bool is_empty);
 MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
 MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
 uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
@@ -195,13 +193,16 @@ uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *s
                             uint32_t fallback);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
-MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty);
 MirTy hl_default_param_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsCall *call,
                            const HirTerm *t, uint32_t i);
 MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty);
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
 MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);
+MirValue hl_run_synthetic_native(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MirBuilder *b,
+                                 const MsExpr *mem, const MsRef *ref, MsTy callee_ty, MirTy recv_slot,
+                                 const HirLocalInfo *locals, const MsCallArg *cargs, const MirTy *local_tys,
+                                 const MirValue *arg_vals, uint32_t nargs, MirTy ret_mty, bool unit_on_void);
 MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty, MirBuilder *b,
                               MirValue cap0, const MirValue *pvals);
 MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty);

@@ -375,50 +375,6 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   return true;
 }
 
-MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty) {
-  MirBuilder *b = hl->b;
-  const MirTyData *d = mir_ty_data(hl->cx->module, array_ty);
-  const MirTy elem = d->elem;
-  const MirBlock head = mir_b_new_block(b), body = mir_b_new_block(b), step = mir_b_new_block(b);
-  const MirBlock yes = mir_b_new_block(b), no = mir_b_new_block(b), done = mir_b_new_block(b);
-  const MirValue idx = mir_b_add_block_param(b, head, MIR_INT, MM_BORROW);
-  const MirValue res = mir_b_add_block_param(b, done, MIR_BOOL, MM_BORROW);
-  const MirValue z = mir_b_iconst(b, 0);
-  mir_b_br(b, head, &z, 1);
-  mir_b_switch_to(b, head);
-  mir_b_cond(b, mir_b_icmp(b, MCC_LT, idx, mir_b_iconst(b, (int64_t)d->id)), body, yes);
-  mir_b_seal_block(b, yes);
-  mir_b_enter(b, body);
-  const MirValue le = mir_b_array_get(b, left, idx, elem), re = mir_b_array_get(b, right, idx, elem);
-  MirValue same = MIR_NONE;
-  if (elem == MIR_STR) {
-    static const MirParam sp[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
-    const MirValue sa[2] = {le, re};
-    same = mir_b_call_rt(b, lower_rt_extern(hl->cx, "msrt_string_eq", sp, 2, MIR_BOOL, true), sa, 2);
-  } else if (hl_ty_is_int_or_bool(hl->cx->module, elem) || elem == MIR_PTR) {
-    same = mir_b_icmp(b, MCC_EQ, le, re);
-  } else if (hl_ty_is_float(elem)) {
-    same = mir_b_emit2(b, MOP_FCmp, le, re, mir_imm_cc(MCC_EQ), MIR_BOOL);
-  } else if (mir_ty_data(hl->cx->module, elem)->kind == MK_ARRAY) {
-    same = hl_emit_array_equal(hl, le, re, elem);
-  } else {
-    same = lower_slot_eq(hl->cx, b, le, re, elem);
-  }
-  mir_b_cond_seal(b, same, step, no);
-  mir_b_switch_to(b, step);
-  const MirValue next = mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1));
-  mir_b_br(b, head, &next, 1);
-  mir_b_seal_block(b, head);
-  mir_b_switch_to(b, yes);
-  const MirValue t = mir_b_bconst(b, true);
-  mir_b_br(b, done, &t, 1);
-  mir_b_switch_to(b, no);
-  const MirValue f = mir_b_bconst(b, false);
-  mir_b_br(b, done, &f, 1);
-  mir_b_enter(b, done);
-  return res;
-}
-
 bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   if (t->value.place == HIR_NO_PLACE) return false;
   MsTyTable *types = &hl->cx->program->types;
@@ -618,16 +574,9 @@ MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_
     return hl_buf_slot(&mini, args[0], data_ty, idx, NULL);
   }
   HirLocalInfo locals[17];
-  HirPlace places[17];
-  HirOperand hops[16];
   MsCallArg cargs[16];
-  MirValue slots[17];
-  MirVar vars[17];
   MirTy local_tys[17];
-  uint8_t borrowed[17] = {0};
   for (uint32_t i = 0; i <= nargs; i++) {
-    slots[i] = i == 0 ? recv_slot : MIR_NONE;
-    vars[i] = MIR_NONE;
     const MirTy mty = i == 0 ? data_ty : (i < nargs ? mir_b_ty(b, args[i]) : sig->ret);
     local_tys[i] = mty;
     MsTy sty = i == 0 ? recv : lower_source_type(cx, mty);
@@ -637,39 +586,13 @@ MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_
     if (sty == MS_TY_NONE && mty == MIR_BOOL) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_Bool);
     if (sty == MS_TY_NONE && mty == MIR_FLOAT) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_Float);
     locals[i] = (HirLocalInfo){.ty = sty, .flags = i == 0 ? HIR_LF_SELF : 0};
-    places[i] = (HirPlace){.root = i, .ty = locals[i].ty};
-    if (i < nargs) {
-      hops[i] = (HirOperand){.place = i, .mode = HIR_BORROW, .ast = 0};
-      cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN};
-    }
-    if (mty != MIR_VOID && slots[i] == MIR_NONE) {
-      vars[i] = mir_b_declare_var(b, mty, MM_BORROW);
-      if (i < nargs) { mir_b_def_var(b, vars[i], args[i]); borrowed[i] = 1; }
-    } else if (i == 0 && slots[0] != MIR_NONE) {
-      borrowed[0] = 1;
-    }
+    if (i < nargs) cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN};
   }
-  MsExpr fake_mem = {.kind = MS_E_MEMBER, .u.member.name = op_name};
-  MsExpr fake_call_expr = {.kind = MS_E_CALL, .u.call.callee = &fake_mem};
-  MsCall fake_call = {.callee = {.kind = MS_REF_NATIVE, .owner = recv}, .arg_count = nargs, .args = cargs};
-  HirFunc fake_hfn = {.locals = {.ptr = locals, .len = nargs + 1u},
-                      .places = {.ptr = places, .len = nargs + 1u},
-                      .nparams = nargs};
-  HirTerm fake_term = {.kind = HT_CALL, .expr = &fake_call_expr, .dst = nargs, .args = hops, .nargs = nargs};
+  const MsExpr fake_mem = {.kind = MS_E_MEMBER, .u.member.name = op_name};
+  const MsRef fake_ref = {.kind = MS_REF_NATIVE, .owner = recv};
   const LowerSubst empty = {0};
-  HirLowerCtx mini = {.cx = cx,
-                      .facts = &cx->program->modules.ptr[0].facts,
-                      .subst = &empty,
-                      .hfn = &fake_hfn,
-                      .b = b,
-                      .slots = slots,
-                      .vars = vars,
-                      .local_tys = local_tys,
-                      .borrowed_local = borrowed,
-                      .receiver_mty = data_ty,
-                      .unwind_bb = MIR_NONE};
-  hl_emit_native_call(&mini, &fake_term, &fake_call, sig->ret);
-  return sig->ret == MIR_VOID ? mir_b_unit(b) : mir_b_use_var(b, vars[nargs]);
+  return hl_run_synthetic_native(cx, &cx->program->modules.ptr[0].facts, &empty, b, &fake_mem, &fake_ref, MS_TY_NONE,
+                                 recv_slot, locals, cargs, local_tys, args, nargs, sig->ret, true);
 }
 
 MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback) {
