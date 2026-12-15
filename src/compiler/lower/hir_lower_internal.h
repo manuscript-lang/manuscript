@@ -179,6 +179,10 @@ uint32_t hl_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name);
 MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
 MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, MirTy dst_ty);
+uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
+                                MsTy self_ty, const LowerSubst *dsubst, MirTy drecv, MirTy thunk_ret,
+                                MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
+                                const HirFunc **hfn_out, MirParam **mp_out);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
@@ -187,6 +191,8 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
                                          const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox);
 MirValue hl_emit_array_fill_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
+uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                            uint32_t fallback);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 MirValue hl_emit_array_equal(HirLowerCtx *hl, MirValue left, MirValue right, MirTy array_ty);
