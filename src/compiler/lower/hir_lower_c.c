@@ -198,12 +198,8 @@ MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_
   const MirValue raw = mir_b_type_get(hl->b, mem, d->id, 1, def->fields[1].ty);
   MirValue iv = idx;
   if (mir_b_ty(hl->b, iv) != MIR_INT) iv = mir_b_emit1(hl->b, MOP_Conv, iv, mir_imm_none(), MIR_INT);
-  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, iv, len, mir_imm_none(), MIR_INT);
-  hl_emit_fault_site(hl, checked);
-  const uint32_t stride = lower_c_mem(hl->cx->module, elem_ty).size;
-  const MirValue base = mir_b_opt_get(hl->b, raw, MIR_PTR);
-  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, (int64_t)stride)),
-                     mir_imm_none(), MIR_PTR);
+  return hl_checked_elem_ptr(hl, mir_b_opt_get(hl->b, raw, MIR_PTR), iv, len,
+                             (int64_t)lower_c_mem(hl->cx->module, elem_ty).size);
 }
 
 bool hl_c_emit_mem_native(HirLowerCtx *hl, const HirTerm *t, MirValue recv, MirTy rty, MsSpan op, MirTy ret, MirValue *out) {

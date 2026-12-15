@@ -14,6 +14,13 @@ bool hl_place_is_c_view(const HirLowerCtx *hl, HirPlaceId pid) {
   return p.proj_len > 0 && hl_c_memory_elem(hl->cx, rty, NULL);
 }
 
+MirValue hl_checked_elem_ptr(HirLowerCtx *hl, MirValue base, MirValue idx, MirValue len, int64_t stride) {
+  const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, idx, len, mir_imm_none(), MIR_INT);
+  hl_emit_fault_site(hl, ok);
+  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)),
+                     mir_imm_none(), MIR_PTR);
+}
+
 MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
   const HirPlace p = hl->hfn->places.ptr[pid];
   MirValue addr = hl->slots[p.root];
@@ -82,11 +89,8 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
       MirTy aelem = MIR_NONE;
       if (hl_array_info(hl->cx, cur, &alen, &aelem)) {
         if (d->kind == MK_ARRAY && !c_view) addr = mir_b_load(hl->b, addr, cur);
-        const MirValue iv = hl_load_index(hl, pr.idx);
-        const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, iv, mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
-        hl_emit_fault_site(hl, ok);
         const int64_t stride = (int64_t)(c_view ? lower_c_mem(hl->cx->module, aelem).size : lower_type_mem(hl->cx->module, aelem).size);
-        addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
+        addr = hl_checked_elem_ptr(hl, addr, hl_load_index(hl, pr.idx), mir_b_iconst(hl->b, (int64_t)alen), stride);
         cur = aelem;
       } else if (hl_c_memory_elem(hl->cx, cur, &aelem)) {
         const MirValue cont = addr != MIR_NONE ? mir_b_load(hl->b, addr, cur) : mir_b_use_var(hl->b, hl->vars[p.root]);
@@ -172,18 +176,16 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         MirTy aelem = MIR_NONE;
         if (hl_array_info(hl->cx, cur, &alen, &aelem)) {
           const MirValue iv = hl_load_index(hl, pr.idx);
-          const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, iv, mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
-          hl_emit_fault_site(hl, ok);
           if (d->kind == MK_ARRAY) {
+            const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, iv, mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
+            hl_emit_fault_site(hl, ok);
             cur = aelem;
             val = mir_b_array_get(hl->b, val, ok, cur);
           } else {
-            const MirValue slot = mir_b_slot(hl->b, cur);
-            mir_b_store(hl->b, slot, val);
+            const MirValue slot = mir_b_slot_with(hl->b, cur, val, false);
             const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, aelem).size;
-            const MirValue ep = mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
             cur = aelem;
-            val = mir_b_load(hl->b, ep, cur);
+            val = mir_b_load(hl->b, hl_checked_elem_ptr(hl, slot, iv, mir_b_iconst(hl->b, (int64_t)alen), stride), cur);
           }
         } else if (hl_c_memory_elem(hl->cx, cur, &aelem)) {
           const MirValue slot = hl_c_memory_at(hl, val, hl_load_index(hl, pr.idx), aelem);
@@ -262,6 +264,17 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   }
   if (mir_needs_drop(hl->cx->module, ty)) mir_b_put(hl->b, addr, val);
   else mir_b_store(hl->b, addr, val);
+}
+
+static void hl_seal_succs(MirBuilder *b, size_t nblocks, const HirTerm *t, const MirBlock *mblocks,
+                          uint32_t *pred_rem) {
+  const uint32_t ns = hir_term_succ_count(t);
+  for (uint32_t s = 0; s < ns; s++) {
+    const HirBlock sb = hir_term_succ_at(t, s);
+    if (sb < nblocks && mblocks[sb] != MIR_NONE && pred_rem[sb] > 0 && --pred_rem[sb] == 0) {
+      mir_b_seal_block(b, mblocks[sb]);
+    }
+  }
 }
 
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
@@ -477,13 +490,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     if (!mir_reachable[bi]) {
       /* All HIR predecessors diverged (e.g. panic/return); skip dead code so SSA reads don't fail. */
       mir_b_unreachable(&b);
-      const uint32_t ns = hir_term_succ_count(&bb->term);
-      for (uint32_t s = 0; s < ns; s++) {
-        const HirBlock sb = hir_term_succ_at(&bb->term, s);
-        if (sb < nblocks && mblocks[sb] != MIR_NONE && pred_rem[sb] > 0 && --pred_rem[sb] == 0) {
-          mir_b_seal_block(&b, mblocks[sb]);
-        }
-      }
+      hl_seal_succs(&b, nblocks, &bb->term, mblocks, pred_rem);
       continue;
     }
     for (size_t si = 0; si < bb->stmts.len && ok; si++) {
@@ -745,13 +752,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       ok = false;
       break;
     }
-    const uint32_t ns = hir_term_succ_count(&t);
-    for (uint32_t s = 0; s < ns; s++) {
-      const HirBlock sb = hir_term_succ_at(&t, s);
-      if (sb < nblocks && mblocks[sb] != MIR_NONE && pred_rem[sb] > 0) {
-        if (--pred_rem[sb] == 0) mir_b_seal_block(&b, mblocks[sb]);
-      }
-    }
+    hl_seal_succs(&b, nblocks, &t, mblocks, pred_rem);
   }
   for (uint32_t ri = 1; ri < nrpo; ri++) mir_b_seal_block(&b, mblocks[rpo[ri]]);
   if (ok && hl.unwind_bb != MIR_NONE) {

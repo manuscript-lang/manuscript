@@ -405,13 +405,9 @@ bool hl_is_raw_buf_fn(const Lower *cx, MsSymbolId sym) {
 }
 
 static MirValue hl_buf_checked_slot(HirLowerCtx *hl, MirValue ptr, MirValue len, MirValue idx, MirTy elem) {
-  const MirValue iv = hl_as_int(hl, idx), lv = hl_as_int(hl, len);
-  const MirValue checked = mir_b_emit2(hl->b, MOP_BoundsChk, iv, lv, mir_imm_none(), MIR_INT);
-  hl_emit_fault_site(hl, checked);
   const MirValue base = mir_b_ty(hl->b, ptr) == MIR_PTR ? ptr : mir_b_opt_get(hl->b, ptr, MIR_PTR);
-  const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
-  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, checked, mir_b_iconst(hl->b, stride)),
-                     mir_imm_none(), MIR_PTR);
+  return hl_checked_elem_ptr(hl, base, hl_as_int(hl, idx), hl_as_int(hl, len),
+                             (int64_t)lower_type_mem(hl->cx->module, elem).size);
 }
 
 void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
