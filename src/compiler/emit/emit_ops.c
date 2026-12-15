@@ -426,7 +426,7 @@ static bool emit_cast(EmitCx *cx, const MirInst *inst, uint32_t n) {
 
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const char *const IBIN_M[MIB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", NULL, "sdiv", "srem"};
+  static const char *const IBIN_M[MIB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", "sdiv", "srem"};
   static const char *const FBIN_M[MFB_COUNT] = {"fadd", "fsub", "fmul", "fdiv"};
   static const char *const SHIFT_M[MSH_COUNT] = {"shl", "ashr", "lshr", NULL, NULL};
   const char *mn = inst->op == MOP_IBin ? IBIN_M[inst->imm.a] : inst->op == MOP_FBin ? FBIN_M[inst->imm.a] : inst->op == MOP_Shift ? SHIFT_M[inst->imm.a] : NULL;
@@ -451,11 +451,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Shift:
     ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u, i64 %%v%u, i64 %%v%u)\n", inst->res,
                        inst->imm.a == MSH_ROTL ? "fshl" : "fshr", args[0], args[0], args[1]);
-    return true;
-  case MOP_UMulHi:
-    ms_strbuild_printf(cx->out, "  %%w%ua = zext i64 %%v%u to i128\n  %%w%ub = zext i64 %%v%u to i128\n"
-                                "  %%w%uc = mul i128 %%w%ua, %%w%ub\n  %%w%ud = lshr i128 %%w%uc, 64\n  %%v%u = trunc i128 %%w%ud to i64\n",
-                       n, args[0], n, args[1], n, n, n, n, n, inst->res, n);
     return true;
   case MOP_Select: {
     const char *type = emit_value_register_type(cx, inst->res);

@@ -126,8 +126,6 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
                             const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, MirTy *local_tys,
                             uint8_t *needs_slot, uint8_t *borrowed_local);
 HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out);
-bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
-                          const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
@@ -151,7 +149,6 @@ void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *mode
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
                         const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
-const MsTy *hl_subst_targs(Lower *cx, const LowerSubst *subst, const MsTy *targs, uint32_t n, MsTy *buf);
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 void hl_mark_proj_move_slots(const HirFunc *hfn, uint8_t *needs_slot);
 const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t, const MsCall *call, uint32_t param_idx);

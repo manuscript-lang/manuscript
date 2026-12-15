@@ -4,7 +4,6 @@
 
 #include "compiler/mir/mir.h"
 
-MS_NODISCARD MS_NONNULL bool mir_result_borrowed(const MirModule *module, const MirFunc *func, const MirInst *inst);
 MS_NODISCARD MS_NONNULL bool mir_result_mode(const MirModule *module, const MirFunc *func, const MirInst *inst, MirMode *mode);
 void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *inst, MirMode *out);
 bool mir_result_views(const MirModule *module, const MirFunc *func, const MirInst *inst);
@@ -39,7 +38,6 @@ typedef struct MirBits { uint64_t *words; uint32_t nbits; } MirBits;
 MirBits mir_bits_new(MsArena *arena, uint32_t nbits);
 static inline bool mir_bits_test(const MirBits *s, uint32_t i) { return i < s->nbits && ((s->words[i >> 6] >> (i & 63)) & 1) != 0; }
 static inline void mir_bits_set(MirBits *s, uint32_t i) { if (i < s->nbits) s->words[i >> 6] |= UINT64_C(1) << (i & 63); }
-static inline void mir_bits_clear(MirBits *s, uint32_t i) { if (i < s->nbits) s->words[i >> 6] &= ~(UINT64_C(1) << (i & 63)); }
 MirBits mir_owned_values(MsArena *arena, const MirModule *module, const MirFunc *func, bool entry_params);
 
 void mir_narrow_range(const MirModule *module, MirTy from, MirTy to, int64_t *lo, int64_t *hi);

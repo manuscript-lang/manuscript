@@ -310,7 +310,6 @@ typedef struct HirOwnStats {
 } HirOwnStats;
 
 /* Runs backward liveness, forward place-level move/borrow dataflow, and direct drop elaboration on HIR. */
-bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
 bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags);
 
 #endif

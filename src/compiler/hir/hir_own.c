@@ -980,10 +980,6 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   return err_after == err_before && diag_after == diag_before;
 }
 
-bool ms_hir_own_func(const MsCheckProgram *prog, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags) {
-  return hir_own_func_in(prog, NULL, fn, stats, diags);
-}
-
 bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags) {
   if (hir == NULL) return true;
   bool ok = true;

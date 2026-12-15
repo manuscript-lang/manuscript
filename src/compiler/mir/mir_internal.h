@@ -41,7 +41,6 @@ bool mir_expand_owned(MirModule *module);
 void mir_array_results(MirModule *module);
 
 bool mir_glue(MirModule *module, MirGlue *glue);
-uint32_t mir_glue_list_release(MirModule *module, MirTy ty);
 void mir_glue_run_and_expand(MirModule *module, MirGlue *glue);
 
 void mir_lower_ops(MirModule *module, const MirGlue *glue);

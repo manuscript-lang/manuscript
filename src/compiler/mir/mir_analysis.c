@@ -34,7 +34,6 @@ bool mir_result_mode(const MirModule *module, const MirFunc *func, const MirInst
   if (inst->res == MIR_NONE || !mir_needs_drop(module, mir_value_ty(func, inst->res))) return false;
   *mode = result_is_borrow(module, func, inst) ? MM_BORROW : MM_MOVE; return true;
 }
-bool mir_result_borrowed(const MirModule *module, const MirFunc *func, const MirInst *inst) { return result_is_borrow(module, func, inst); }
 
 static void fill_modes(MirMode *out, uint32_t count, MirMode mode) { for (uint32_t i = 0; i < count; i++) out[i] = mode; }
 static void one_moved(MirMode *out, uint32_t count, uint32_t index) { fill_modes(out, count, MM_BORROW); if (index < count) out[index] = MM_MOVE; }
