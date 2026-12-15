@@ -77,8 +77,8 @@ typedef struct Lower {
   MsCheckProgram *program;
   MirModule *module;
   MsStrBuild *error;
-  uint32_t unwinding, hir_lowered, hir_fallback;
-  bool copy_probe, hir_lower, hir_lower_stats, failed;
+  uint32_t unwinding;
+  bool copy_probe, failed;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;

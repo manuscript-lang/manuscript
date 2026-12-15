@@ -2,178 +2,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-const char *hir_func_ineligible(Lower *cx, const LowerInstance *inst, const MirFunc *stub,
-                                const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty) {
-  if (hfn == NULL || hfn->blocks.len == 0) return "no_hir";
-  if (inst != NULL && hfn->is_lambda) return "lambda";
-  const bool is_place = inst != NULL && inst->target.place;
-  if (is_place && stub->ret != MIR_PTR) return "place_target";
-  const uint32_t want_nparams = (inst == NULL && (hfn->is_lambda || hfn->is_test)) ? hfn->nparams + 1u : hfn->nparams;
-  if (stub->nparams != want_nparams) return "nparams";
-  const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
-  for (size_t i = 0; i < hfn->locals.len; i++) {
-    const HirLocalInfo *li = &hfn->locals.ptr[i];
-    const MirTy lmty = hl_local_mty(cx, subst, li, recv_mty);
-    if (lmty == MIR_NONE) return "local_mty";
-    if (li->ty != MS_TY_NONE) {
-      const MsTy ct = ms_ty_subst(&cx->program->types, li->ty, subst->vars, subst->args, subst->count);
-      if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
-        if (lower_resource_closer(cx, ct, lmty) == MIR_NONE) return "local_resource";
-      }
-    }
-  }
-  for (size_t i = 0; i < hfn->places.len; i++) {
-    const HirPlace p = hfn->places.ptr[i];
-    if (hl_place_mty(cx, subst, hfn, (HirPlaceId)i, recv_mty) == MIR_NONE) return "place_mty";
-    MirTy cur = hl_local_mty(cx, subst, &hfn->locals.ptr[p.root], recv_mty);
-    uint32_t cur_case = UINT32_MAX;
-    for (uint32_t k = 0; k < p.proj_len; k++) {
-      const HirProj pr = hfn->projs.ptr[p.proj_at + k];
-      const MirTyData *d = mir_ty_data(cx->module, cur);
-      if (d == NULL) return "proj_ty";
-      if (pr.kind == HP_CASE) {
-        if (d->kind == MK_REF) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-        if (d == NULL || d->kind != MK_ALT) return "proj_case_non_alt";
-        if (d->is_opt) {
-          if (pr.idx != MIR_OPT_SOME) return "proj_case_opt";
-        } else if (pr.idx >= cx->module->alts.ptr[d->id].ncases) {
-          return "proj_case_oob";
-        }
-        cur_case = pr.idx;
-      } else if (pr.kind == HP_FIELD) {
-        if (cur_case != UINT32_MAX) {
-          if (d->is_opt) {
-            if (pr.idx != 0) return "proj_field_opt";
-            cur = d->elem;
-          } else {
-            const MirCaseDef *ac = &cx->module->alts.ptr[d->id].cases[cur_case];
-            if (pr.idx >= ac->nfields) return "proj_field_alt";
-            cur = ac->fields[pr.idx].ty;
-          }
-          cur_case = UINT32_MAX;
-        } else {
-          if (d->kind == MK_REF) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-          if (d != NULL && d->is_opt) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-          if (d == NULL || d->kind != MK_TYPE) return "proj_field_type";
-          if (cx->module->type_defs.ptr[d->id].c_union) {
-            cur = hl_c_union_field_ty(cx, cur, pr.idx);
-            if (cur == MIR_NONE) return "proj_field_oob";
-          } else {
-            if (pr.idx >= cx->module->type_defs.ptr[d->id].nfields) return "proj_field_oob";
-            cur = cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
-          }
-        }
-      } else if (pr.kind == HP_INDEX) {
-        if (d->kind == MK_REF) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-        if (d != NULL && d->is_opt) { cur = d->elem; d = mir_ty_data(cx->module, cur); }
-        if (d == NULL || cur_case != UINT32_MAX || pr.idx >= hfn->locals.len) return "proj_idx_bad";
-        MirTy kty = MIR_NONE, vty = MIR_NONE;
-        uint32_t alen = 0;
-        const bool is_bytes = d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].bytes;
-        const bool is_array = hl_array_info(cx, cur, &alen, &vty);
-        const bool is_cmem = !is_array && hl_c_memory_elem(cx, cur, &vty);
-        const bool is_map = !is_array && !is_cmem && mir_ty_is_map(cx->module, cur, &kty, &vty);
-        const bool is_list = !is_array && !is_cmem && !is_map && mir_ty_is_list(cx->module, cur, &vty);
-        const bool is_idx = !is_bytes && !is_array && !is_cmem && !is_map && !is_list &&
-                            hl_indexed_at_info(cx, cur, &kty, &vty, NULL, NULL);
-        if (!is_bytes && !is_array && !is_cmem && !is_map && !is_list && !is_idx) return "proj_idx_non_seq";
-        const MirTy ity = hl_local_mty(cx, subst, &hfn->locals.ptr[pr.idx], recv_mty);
-        if (is_map || is_idx) {
-          const MirTyData *id = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
-          const MirTy eff_k = (id != NULL && id->kind == MK_REF) ? id->elem : ity;
-          const MirTyData *kd = kty != MIR_NONE ? mir_ty_data(cx->module, kty) : NULL;
-          if (eff_k != kty && !(kd != NULL && kd->is_opt && kd->elem == eff_k)) return "proj_idx_key";
-        } else if (!hl_ty_is_int_or_bool(cx->module, ity) || ity == MIR_BOOL) {
-          return "proj_idx_key";
-        }
-        cur = is_bytes ? MIR_UINT8 : vty;
-      } else {
-        return "proj_other";
-      }
-    }
-  }
-  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
-    const HirBlockData *bb = &hfn->blocks.ptr[bi];
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind == HS_STORAGE_LIVE || s.kind == HS_STORAGE_DEAD || s.kind == HS_NOP || s.kind == HS_SET_FLAG) continue;
-      if (s.kind == HS_DROP) {
-        if (hl_place_mty(cx, subst, hfn, s.dst, recv_mty) == MIR_NONE) return "drop_mty";
-        continue;
-      }
-      if (s.kind != HS_ASSIGN) return "stmt_other";
-      if (!hl_rvalue_supported(cx, facts, subst, hfn, recv_mty, &s)) {
-        switch ((HirRvalueKind)s.rvalue.kind) {
-        case HRV_USE: return "rv_use";
-        case HRV_CONST_INT: return "rv_int";
-        case HRV_MAKE_TEXT: return "rv_text";
-        case HRV_MAKE_LIST: return "rv_list";
-        case HRV_MAKE_MAP: return "rv_map";
-        case HRV_MAKE_CLOSURE: return "rv_mkclos";
-        case HRV_REF: return "rv_ref";
-        case HRV_UNARY: return "rv_un";
-        case HRV_BINARY: return "rv_bin";
-        case HRV_PROBE: return "rv_probe";
-        case HRV_ADDR_OF: return "rv_addr";
-        case HRV_TAG: return "rv_tag";
-        case HRV_LEN: return "rv_len";
-        case HRV_ITER_INIT: return "rv_iter_init";
-        case HRV_ITER_NEXT: return "rv_iter_next";
-        case HRV_CONST_VOID: return "rv_void";
-        case HRV_CONST_TEXT: return "rv_str";
-        default: return "rv_other";
-        }
-      }
-    }
-    const HirTerm t = bb->term;
-    switch ((HirTermKind)t.kind) {
-    case HT_GOTO:
-    case HT_UNREACHABLE:
-      break;
-    case HT_BRANCH: {
-      if (t.expr != NULL) break;
-      const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
-      if (cty != MIR_BOOL && cty != MIR_VOID) return "branch_non_bool";
-      break;
-    }
-    case HT_RETURN:
-      if (!hl_conv_supported(cx, facts, subst, t.value.ast)) return "ret_conv";
-      if (is_place && t.value.place != HIR_NO_PLACE) {
-        bool is_null = false;
-        const HirPlaceId src_pid = hl_place_ret_src(hfn, bb, t.value.place, &is_null);
-        const HirPlace rp = hfn->places.ptr[src_pid];
-        const MirTy pty = hl_place_mty(cx, subst, hfn, src_pid, recv_mty);
-        const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(cx->module, pty) : NULL;
-        const bool is_addr = (rp.proj_len == 0 && pty == MIR_PTR) ||
-                             hl_is_place_ptr_temp(cx, inst, stub, facts, subst, hfn, recv_mty, src_pid);
-        const bool null_ok = is_null && pd != NULL && pd->is_opt;
-        const bool from_param = rp.root < hfn->nparams && hl_param_by_addr(cx, inst, stub, subst, hfn, recv_mty, rp.root);
-        const bool from_ref = (hfn->locals.ptr[rp.root].flags & HIR_LF_BY_REF) != 0;
-        if (!is_addr && !null_ok && !from_param && !from_ref) return "place_target";
-      }
-      break;
-    case HT_CALL:
-      if (!hl_call_supported(cx, facts, subst, hfn, recv_mty, &t)) {
-        const MsCall *c = ms_facts_call(facts, t.ast);
-        if (c == NULL) return "call_null";
-        if (c->constructor) return "call_ctor";
-        if (c->callee.kind == MS_REF_FUNCTION) return "call_fn";
-        if (c->callee.kind == MS_REF_NATIVE) return "call_native";
-        if (c->callee.kind == MS_REF_METHOD) return "call_method";
-        if (c->callee.kind == MS_REF_OPERATION) return "call_op";
-        return "call_other";
-      }
-      break;
-    case HT_SWITCH:
-      if (!hl_switch_supported(cx, facts, subst, hfn, recv_mty, &t)) return "switch";
-      break;
-    default:
-      return "term_other";
-    }
-  }
-  return NULL;
-}
-
 bool hl_place_is_c_view(const HirLowerCtx *hl, HirPlaceId pid) {
   const HirPlace p = hl->hfn->places.ptr[pid];
   if (hl->c_view_local != NULL && hl->c_view_local[p.root] != 0) return true;
@@ -961,39 +789,26 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
 }
 
 bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const LowerSubst *subst) {
-  if (!cx->hir_lower) return false;
   const LowerInstance instance = cx->instances.ptr[index];
   HirProgram *hir = ms_hir_attach(cx->program);
   const HirFunc *hfn = ms_hir_find_func(hir, instance.target.module, instance.target.node);
   const MirTy recv_mty = instance.target.receiver != MS_TY_NONE ? lower_type(cx, subst, instance.target.receiver) : MIR_VOID;
-  if (instance.target.receiver != MS_TY_NONE && recv_mty == MIR_NONE) {
-    hl_trace_fallback(cx, stub, "recv_mty"); cx->hir_fallback++; return false;
-  }
-  const char *why = hir_func_ineligible(cx, &instance, stub, subst, hfn, recv_mty);
-  if (why != NULL) { hl_trace_fallback(cx, stub, why); cx->hir_fallback++; return false; }
-  if (!hl_lower_body_into(cx, &instance, stub, instance.func, subst, hfn, recv_mty, false)) {
-    hl_trace_fallback(cx, stub, "body_failed"); cx->hir_fallback++; return false;
-  }
+  if (hfn == NULL || hfn->blocks.len == 0 || (instance.target.receiver != MS_TY_NONE && recv_mty == MIR_NONE)) return false;
+  if (!hl_lower_body_into(cx, &instance, stub, instance.func, subst, hfn, recv_mty, false)) return false;
   cx->instances.ptr[index].lowered = true;
-  cx->hir_lowered++;
   return true;
 }
 
 uint32_t lower_hir_try_test(Lower *cx, uint32_t module_index, const MsDecl *decl, MirTy test_fn) {
-  if (!cx->hir_lower) return MIR_NONE;
   HirProgram *hir = ms_hir_attach(cx->program);
   const HirFunc *hfn = ms_hir_find_func(hir, module_index, decl->id);
+  if (hfn == NULL || hfn->blocks.len == 0) return MIR_NONE;
   const LowerSubst empty = {0};
   const uint32_t slot = lower_closure_func(cx, test_fn, NULL, 0);
   const MirFunc stub = cx->module->funcs.ptr[slot];
-  const char *why = hir_func_ineligible(cx, NULL, &stub, &empty, hfn, MIR_VOID);
-  if (why != NULL) { hl_trace_fallback(cx, &stub, why); cx->hir_fallback++; return MIR_NONE; }
-  if (!hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, MIR_VOID, true)) {
-    hl_trace_fallback(cx, &stub, "body_failed"); cx->hir_fallback++; return MIR_NONE;
-  }
+  if (!hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, MIR_VOID, true)) return MIR_NONE;
   cx->module->funcs.ptr[slot].runs_once = !decl->u.test.bench;
   cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
                                                        (int)decl->u.test.name.len, (const char *)decl->u.test.name.ptr);
-  cx->hir_lowered++;
   return slot;
 }

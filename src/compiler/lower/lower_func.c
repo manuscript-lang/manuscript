@@ -417,13 +417,10 @@ bool lower_pending(Lower *cx) {
 }
 
 void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuild *error) {
-  *cx = (Lower){.program = program, .module = module, .error = error, .unwinding = MIR_NONE, .hir_lower = true};
+  *cx = (Lower){.program = program, .module = module, .error = error, .unwinding = MIR_NONE};
   MsString probe = ms_string_empty();
   cx->copy_probe = ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0;
   ms_string_release(&probe);
-  MsString hls = ms_string_empty();
-  cx->hir_lower_stats = ms_env_get("MS_HIR_LOWER_STATS", &hls) && ms_string_span(&hls).len != 0;
-  ms_string_release(&hls);
   ms_names_init(&cx->instance_keys);
   ms_names_init(&cx->vtable_keys);
   (void)ms_names_intern(&cx->vtable_keys, ms_span_of_text(""));
@@ -433,9 +430,6 @@ void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuil
 }
 
 void lower_release(Lower *cx) {
-  if (cx->hir_lower_stats) {
-    (void)fprintf(stderr, "hir_lower: lowered=%u fallback=%u\n", cx->hir_lowered, cx->hir_fallback);
-  }
   lower_ty_map_free(&cx->types); lower_ty_map_free(&cx->views);
   ms_names_free(&cx->instance_keys); ms_names_free(&cx->vtable_keys);
   mir_idlist_free(&cx->vtables); mir_idlist_free(&cx->hooked); mir_idlist_free(&cx->files);
@@ -485,10 +479,9 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   return id;
 }
 
-static bool lower_program_impl(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error, bool force_hir) {
+bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
   Lower cx;
   lower_init(&cx, program, module, error);
-  if (force_hir) cx.hir_lower = true;
   MsName main_name = MS_NAME_EMPTY;
   const MsSymbolId *found = ms_names_find(program->names, ms_span_of_text("main"), &main_name)
                             ? ms_scope_get(&program->modules.ptr[entry_module].scope, main_name) : NULL;
@@ -508,12 +501,4 @@ static bool lower_program_impl(MsCheckProgram *program, uint32_t entry_module, M
   }
   lower_release(&cx);
   return ok && !cx.failed;
-}
-
-bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
-  return lower_program_impl(program, entry_module, module, error, false);
-}
-
-bool ms_lower_program_hir(MsCheckProgram *program, uint32_t entry_module, MirModule *module, MsStrBuild *error) {
-  return lower_program_impl(program, entry_module, module, error, true);
 }

@@ -250,15 +250,13 @@ MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
   const MsTy type = hl_iter_ms_type(hl->cx, hl->facts, hl->subst, rv->expr);
   const MirTy t_mty = lower_type(hl->cx, hl->subst, type);
   if (hl_is_owned_res_list_iter(hl->cx, hl->facts, hl->subst, rv->expr, type, rv->ty)) {
-    const MirValue list =
-        hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), t_mty, true);
+    const MirValue list = hl_eval_op(hl, rv->a, t_mty, true);
     const MirValue f[2] = {list, mir_b_iconst(hl->b, 0)};
     return mir_b_emit(hl->b, MOP_TypeNew, f, 2, mir_imm_type(mir_ty_data(hl->cx->module, cur_mty)->id), cur_mty);
   }
   MirTy mk = MIR_NONE, mv = MIR_NONE;
   if (hl_ty_is_map_or_set(hl->cx->module, t_mty, &mk, &mv)) {
-    const MirValue map =
-        hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false), t_mty, false);
+    const MirValue map = hl_eval_op(hl, rv->a, t_mty, false);
     const uint32_t mid = mir_ty_data(hl->cx->module, t_mty)->id;
     const MirTypeDef *mdef = &hl->cx->module->type_defs.ptr[mid];
     const MirValue tbl = mir_b_type_get(hl->b, map, mid, 0, mdef->fields[0].ty);
@@ -279,15 +277,12 @@ MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
     if (pty == MIR_PTR && hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->a.place, hl->receiver_mty) != MIR_PTR) {
       recv = hl_var_arg_addr(hl, rv->a.place);
       if (recv == MIR_NONE) {
-        const MirValue tmp = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
+        const MirValue tmp = hl_eval_op(hl, rv->a, MIR_NONE, false);
         recv = mir_b_slot(hl->b, mir_b_ty(hl->b, tmp));
         mir_b_store(hl->b, recv, tmp);
       }
     } else {
-      recv = hl_coerce_ref(hl,
-                           hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, itf->params[0].mode == MM_MOVE, NULL),
-                                         itf->params[0].mode == MM_MOVE),
-                           pty, itf->params[0].mode == MM_MOVE);
+      recv = hl_eval_op(hl, rv->a, pty, itf->params[0].mode == MM_MOVE);
     }
     const MirValue cur = mir_b_call1(hl->b, iter_fn, recv);
     hl_emit_unwind_check(hl);
@@ -296,11 +291,10 @@ MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
   if (cur_mty == MIR_PTR) {
     const MirValue addr = hl_var_arg_addr(hl, rv->a.place);
     if (addr != MIR_NONE) return addr;
-    const MirValue tmp =
-        hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), t_mty, true);
+    const MirValue tmp = hl_eval_op(hl, rv->a, t_mty, true);
     return mir_b_slot_with(hl->b, t_mty, tmp, mir_needs_drop(hl->cx->module, t_mty));
   }
-  return hl_coerce_ref(hl, hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, true, NULL), true), cur_mty, true);
+  return hl_eval_op(hl, rv->a, cur_mty, true);
 }
 
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
@@ -750,6 +744,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       if (hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, root, 0, &from_view_call) &&
           (from_view_call || ret_flow[root] != 0)) {
         local_tys[root] = MIR_PTR;
+        borrowed_local[root] = 1;
       }
     }
     ms_free(ret_flow);
@@ -779,6 +774,8 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         local_tys[dp.root] = MIR_PTR;
         needs_slot[sp.root] = 0;
         needs_slot[dp.root] = 0;
+        borrowed_local[sp.root] = 1;
+        borrowed_local[dp.root] = 1;
       }
     }
   }
@@ -809,6 +806,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     if (used_as_var) {
       local_tys[dp.root] = MIR_PTR;
       needs_slot[dp.root] = 0;
+      borrowed_local[dp.root] = 1;
     }
   }
   uint8_t *ref_flow = ms_alloc_zeroed(hfn->locals.len + 1);
