@@ -8,12 +8,6 @@ static MirValue hl_as_int(HirLowerCtx *hl, MirValue v) {
   return ty == MIR_INT ? v : mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), MIR_INT);
 }
 
-static MirValue hl_order_val(MirBuilder *b, MirValue gt, MirValue lt) {
-  const MirValue g = mir_b_select(b, gt, mir_b_iconst(b, 1), mir_b_iconst(b, 0));
-  const MirValue l = mir_b_select(b, lt, mir_b_iconst(b, 1), mir_b_iconst(b, 0));
-  return mir_b_binop(b, MOP_ISub, g, l);
-}
-
 static MirValue hl_float_const(MirBuilder *b, double v, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &v, sizeof v);
@@ -88,10 +82,7 @@ MirTy hl_post_conv_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
 static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm, MirValue recv, MirTy rty, MirTy ret_ty,
                                    MirValue *out) {
   if (t->nargs == 2 && ms_span_is_text(nm, "compare") && ret_ty == MIR_INT) {
-    const MirValue arg = hl_eval_op(hl, t->args[1], MIR_NONE, false);
-    const bool uns = hl_ty_is_unsigned(hl->cx->module, rty);
-    *out = hl_order_val(hl->b, mir_b_emit2(hl->b, MOP_ICmp, recv, arg, mir_imm_cc(uns ? MCC_UGT : MCC_GT), MIR_BOOL),
-                        mir_b_emit2(hl->b, MOP_ICmp, recv, arg, mir_imm_cc(uns ? MCC_ULT : MCC_LT), MIR_BOOL));
+    *out = hl_emit_compare_val(hl, recv, hl_eval_op(hl, t->args[1], MIR_NONE, false), rty);
     return true;
   }
   if (t->nargs == 1 && ms_span_is_text(nm, "abs") && ret_ty == rty) {
@@ -109,29 +100,16 @@ static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm,
     return true;
   }
   if (t->nargs == 1 && ms_span_is_text(nm, "sign") && rty != MIR_UINT64) {
-    const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), rty);
-    const bool uns = hl_ty_is_unsigned(hl->cx->module, rty);
-    const MirValue ord = hl_order_val(hl->b, mir_b_emit2(hl->b, MOP_ICmp, recv, z, mir_imm_cc(uns ? MCC_UGT : MCC_GT), MIR_BOOL),
-                                      mir_b_emit2(hl->b, MOP_ICmp, recv, z, mir_imm_cc(uns ? MCC_ULT : MCC_LT), MIR_BOOL));
+    const MirValue ord = hl_emit_compare_val(hl, recv, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), rty), rty);
     *out = ret_ty == MIR_INT ? ord : mir_b_emit1(hl->b, MOP_Conv, ord, mir_imm_none(), ret_ty);
     return true;
   }
-  if (t->nargs == 1 && ret_ty == MIR_STR && (ms_span_is_text(nm, "to_hex") || ms_span_is_text(nm, "to_binary"))) {
+  const bool fixed_radix = t->nargs == 1 && ret_ty == MIR_STR && (ms_span_is_text(nm, "to_hex") || ms_span_is_text(nm, "to_binary"));
+  if (fixed_radix || (t->nargs == 2 && ms_span_is_text(nm, "to_string_radix"))) {
     const MirTy ity = rty == MIR_UINT64 ? MIR_UINT64 : MIR_INT;
     const MirValue val = rty == ity ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ity);
-    const MirValue slot = mir_b_slot(hl->b, MIR_STR);
-    const MirParam p[3] = {{ity, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
-    const MirValue a[3] = {val, mir_b_iconst(hl->b, ms_span_is_text(nm, "to_hex") ? 16 : 2), slot};
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, ity == MIR_UINT64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix",
-                                               p, 3, MIR_UINT8, false),
-                        a, 3);
-    *out = mir_b_take(hl->b, slot, MIR_STR);
-    return true;
-  }
-  if (t->nargs == 2 && ms_span_is_text(nm, "to_string_radix")) {
-    const MirValue radix = hl_eval_op(hl, t->args[1], MIR_NONE, false);
-    const MirTy ity = rty == MIR_UINT64 ? MIR_UINT64 : MIR_INT;
-    const MirValue val = rty == ity ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ity);
+    const MirValue radix = fixed_radix ? mir_b_iconst(hl->b, ms_span_is_text(nm, "to_hex") ? 16 : 2)
+                                       : hl_eval_op(hl, t->args[1], MIR_NONE, false);
     const MirValue slot = mir_b_slot(hl->b, MIR_STR);
     const MirParam p[3] = {{ity, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
     const MirValue a[3] = {val, radix, slot};
@@ -139,10 +117,14 @@ static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm,
         hl->b, lower_rt_extern(hl->cx, ity == MIR_UINT64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix",
                                p, 3, MIR_UINT8, false),
         a, 3);
-    const MirValue ok = mir_b_icmp(hl->b, MCC_NE, st, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8));
-    LowerPick pick = lower_pick_begin(hl->b, ok, ret_ty, MM_MOVE);
-    lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, mir_b_take(hl->b, slot, MIR_STR), ret_ty));
-    *out = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
+    if (fixed_radix) {
+      *out = mir_b_take(hl->b, slot, MIR_STR);
+    } else {
+      const MirValue ok = mir_b_icmp(hl->b, MCC_NE, st, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8));
+      LowerPick pick = lower_pick_begin(hl->b, ok, ret_ty, MM_MOVE);
+      lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, mir_b_take(hl->b, slot, MIR_STR), ret_ty));
+      *out = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
+    }
     return true;
   }
   if (t->nargs == 1 && (ms_span_is_text(nm, "to_float") || ms_span_is_text(nm, "to_float32")) && hl_ty_is_float(ret_ty)) {
@@ -151,19 +133,8 @@ static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm,
   }
   if (t->nargs == 1 && hl_ty_is_int_or_bool(hl->cx->module, ret_ty) && ret_ty != MIR_BOOL &&
       ms_span_ends_with_text(nm, "_wrapping")) {
-    MirValue w = rty == ret_ty ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ret_ty);
-    const uint32_t dbits = (ret_ty == MIR_INT8 || ret_ty == MIR_UINT8) ? 8u
-                           : (ret_ty == MIR_INT16 || ret_ty == MIR_UINT16) ? 16u
-                           : (ret_ty == MIR_INT32 || ret_ty == MIR_UINT32) ? 32u : 64u;
-    if (dbits < 64u) {
-      if (hl_ty_is_unsigned(hl->cx->module, ret_ty)) {
-        w = mir_b_binop(hl->b, MOP_And, w, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)((UINT64_C(1) << dbits) - 1)), ret_ty));
-      } else {
-        const MirValue up = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(64 - (int64_t)dbits), ret_ty);
-        w = mir_b_shift(hl->b, MSH_SSHR, mir_b_shift(hl->b, MSH_SHL, w, up), up);
-      }
-    }
-    *out = w;
+    const MirValue w = rty == ret_ty ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ret_ty);
+    *out = hl_mask_int(hl, w, ret_ty);
     return true;
   }
   if (t->nargs == 1 && (ms_span_starts_with_text(nm, "to_int") || ms_span_starts_with_text(nm, "to_uint"))) {
@@ -224,12 +195,7 @@ static bool hl_try_emit_float_native(HirLowerCtx *hl, const HirTerm *t, MsSpan n
     return true;
   }
   if (t->nargs == 2 && ms_span_is_text(nm, "compare") && ret_ty == MIR_INT) {
-    const MirValue arg = hl_eval_op(hl, t->args[1], MIR_NONE, false);
-    const MirValue a = hl_order_val(hl->b, mir_b_emit2(hl->b, MOP_FCmp, recv, arg, mir_imm_cc(MCC_GT), MIR_BOOL),
-                                    mir_b_emit2(hl->b, MOP_FCmp, recv, arg, mir_imm_cc(MCC_LT), MIR_BOOL));
-    const MirValue b = hl_order_val(hl->b, mir_b_emit2(hl->b, MOP_FCmp, recv, recv, mir_imm_cc(MCC_NE), MIR_BOOL),
-                                    mir_b_emit2(hl->b, MOP_FCmp, arg, arg, mir_imm_cc(MCC_NE), MIR_BOOL));
-    *out = mir_b_binop(hl->b, MOP_IAdd, a, b);
+    *out = hl_emit_compare_val(hl, recv, hl_eval_op(hl, t->args[1], MIR_NONE, false), rty);
     return true;
   }
   return false;
