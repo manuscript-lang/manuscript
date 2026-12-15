@@ -341,7 +341,7 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
 }
 
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out) {
-  static const struct { const char *name; uint8_t n, need_f, tag; MirOp op; uint32_t a, b; } OPS[] = {
+  static const struct { const char *name; uint8_t n, need_f, tag; MirOp op; uint32_t a; int64_t w; } OPS[] = {
       {"msstd_math_ceil", 1, 1, MI_KIND, MOP_FUn, MFU_CEIL, 0},
       {"msstd_math_floor", 1, 1, MI_KIND, MOP_FUn, MFU_FLOOR, 0},
       {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_FUn, MFU_SQRT, 0},
@@ -362,7 +362,7 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
   };
   for (size_t i = 0; i < MS_COUNT_OF(OPS); i++) {
     if (n != OPS[i].n || (OPS[i].need_f && !hl_ty_is_float(ret_ty)) || !ms_span_is_text(nm, OPS[i].name)) continue;
-    const MirImm imm = {.tag = OPS[i].tag, .a = OPS[i].a, .b = OPS[i].b};
+    const MirImm imm = {.tag = OPS[i].tag, .a = OPS[i].a, .i = OPS[i].w};
     *out = n == 1 ? mir_b_emit1(hl->b, OPS[i].op, vals[0], imm, ret_ty)
                   : mir_b_emit2(hl->b, OPS[i].op, vals[0], vals[1], imm, ret_ty);
     return true;
