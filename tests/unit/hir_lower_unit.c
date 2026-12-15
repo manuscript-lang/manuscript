@@ -42,7 +42,7 @@ static void run_hir_lower_case(const char *source, bool expect_no_scope_ops) {
   MirModule mod = {0};
   mir_module_init(&mod);
   MsStrBuild err = ms_strbuild_new();
-  const bool lowered = ms_lower_program_hir(&prog, 0, &mod, &err);
+  const bool lowered = ms_lower_program(&prog, 0, &mod, &err);
   if (!lowered) {
     const MsSpan es = ms_strbuild_span(&err);
     (void)fprintf(stderr, "lower failed: %.*s\n", (int)es.len, (const char *)es.ptr);

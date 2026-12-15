@@ -791,8 +791,7 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
           mir_b_call_rt1(hl->b, alloc_fn, mir_b_iconst(hl->b, stride > 0 ? stride * (int64_t)rv->nargs : 1));
       const bool drops = mir_needs_drop(hl->cx->module, elem);
       for (uint32_t i = 0; i < rv->nargs; i++) {
-        const MirValue item =
-            hl_coerce_ref(hl, hl_apply_conv(hl, rv->args[i].ast, hl_load_operand(hl, rv->args[i], true, NULL), true), elem, true);
+        const MirValue item = hl_eval_op(hl, rv->args[i], elem, true);
         const MirValue slot =
             i == 0 ? mem : mir_b_emit2(hl->b, MOP_PtrAdd, mem, mir_b_iconst(hl->b, stride * (int64_t)i), mir_imm_none(), MIR_PTR);
         mir_b_store_or_put(hl->b, slot, item, drops);
@@ -807,9 +806,7 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
   const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
   if (d->kind != MK_ARRAY) {
     MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc(len * sizeof *vals);
-    for (uint32_t i = 0; i < rv->nargs; i++) {
-      vals[i] = hl_coerce_ref(hl, hl_apply_conv(hl, rv->args[i].ast, hl_load_operand(hl, rv->args[i], false, NULL), false), elem, false);
-    }
+    for (uint32_t i = 0; i < rv->nargs; i++) vals[i] = hl_eval_op(hl, rv->args[i], elem, false);
     const MirValue res = mir_b_emit(hl->b, MOP_TypeNew, vals, len, mir_imm_type(d->id), dst_ty);
     if (vals != svals) ms_free(vals);
     return res;
@@ -821,7 +818,7 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
   const MirValue slot = mir_b_emit0(hl->b, MOP_Slot, mir_imm_int(stride * (int64_t)len), dst_ty);
   const bool drops = mir_needs_drop(hl->cx->module, elem);
   for (uint32_t i = 0; i < rv->nargs; i++) {
-    const MirValue ev = hl_coerce_ref(hl, hl_apply_conv(hl, rv->args[i].ast, hl_load_operand(hl, rv->args[i], true, NULL), true), elem, true);
+    const MirValue ev = hl_eval_op(hl, rv->args[i], elem, true);
     const MirValue p = mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_iconst(hl->b, (int64_t)i * stride), mir_imm_none(), MIR_PTR);
     mir_b_store_or_put(hl->b, p, ev, drops);
   }
@@ -830,15 +827,8 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) 
 
 MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) {
   MirTy cty = MIR_NONE;
-  MirValue cont = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, &cty), false);
-  const MirTyData *cd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, cont));
-  if (cd != NULL && cd->kind == MK_REF) {
-    cont = mir_b_load(hl->b, cont, cd->elem);
-    cty = cd->elem;
-    cd = mir_ty_data(hl->cx->module, cty);
-  } else {
-    cty = mir_b_ty(hl->b, cont);
-  }
+  MirValue cont = hl_deref_val(hl, hl_eval_op(hl, rv->a, MIR_NONE, false), &cty);
+  const MirTyData *cd = mir_ty_data(hl->cx->module, cty);
   if (cd != NULL && cd->is_opt) {
     cont = mir_b_opt_get(hl->b, cont, cd->elem);
     cty = cd->elem;
@@ -848,9 +838,7 @@ MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) {
   MirTy kty = MIR_NONE, vty = MIR_NONE;
   if (mir_ty_is_map(hl->cx->module, cty, &kty, &vty)) {
     const uint32_t probe = hl_map_entry_ptr_fn(hl->cx, cty);
-    MirValue key = hl_apply_conv(hl, rv->b.ast, hl_load_operand(hl, rv->b, false, NULL), false);
-    const MirTyData *kd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, key));
-    if (kd != NULL && kd->kind == MK_REF) key = mir_b_load(hl->b, key, kd->elem);
+    const MirValue key = hl_deref_val(hl, hl_eval_op(hl, rv->b, MIR_NONE, false), NULL);
     const MirValue opt_slot = mir_b_call2(hl->b, probe, cont, key);
     hl_emit_unwind_check(hl);
     const MirTypeDef *mdef = &hl->cx->module->type_defs.ptr[mir_ty_data(hl->cx->module, cty)->id];
@@ -859,7 +847,7 @@ MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty) {
                                            mir_b_opt_get(hl->b, opt_slot, MIR_PTR), ptr);
     ptr = mir_b_select(hl->b, mir_b_opt_is_some(hl->b, opt_slot), mir_b_ptr_field(hl->b, raw_slot, slot_id, 2), ptr);
   } else if (mir_ty_is_list(hl->cx->module, cty, &vty)) {
-    MirValue idx = hl_apply_conv(hl, rv->b.ast, hl_load_operand(hl, rv->b, false, NULL), false);
+    MirValue idx = hl_eval_op(hl, rv->b, MIR_NONE, false);
     if (mir_b_ty(hl->b, idx) != MIR_INT) idx = mir_b_emit1(hl->b, MOP_Conv, idx, mir_imm_none(), MIR_INT);
     const MirTypeDef *ldef = &hl->cx->module->type_defs.ptr[cd->id];
     const MirValue buf = mir_b_type_get(hl->b, cont, cd->id, 0, ldef->fields[0].ty);
@@ -977,16 +965,6 @@ MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx) {
   const MsDef *def = src != MS_TY_NONE ? ms_defs_get(&cx->program->defs, ms_ty_row(&cx->program->types, src)->def) : NULL;
   if (def == NULL || idx >= def->fields.len) return MIR_NONE;
   return lower_type(cx, NULL, def->fields.ptr[idx].ty);
-}
-
-void hl_trace_fallback(Lower *cx, const MirFunc *stub, const char *why) {
-  if (!cx->hir_lower_stats) return;
-  MsString tr = ms_string_empty();
-  if (ms_env_get("MS_HIR_LOWER_TRACE", &tr) && ms_string_span(&tr).len != 0) {
-    const MsSpan fnm = ms_names_span(&cx->module->names, stub->name);
-    fprintf(stderr, "hir_fallback: %s %.*s\n", why, (int)fnm.len, fnm.ptr);
-  }
-  ms_string_release(&tr);
 }
 
 
