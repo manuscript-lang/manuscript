@@ -368,7 +368,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(hl->cx, checked, MS_PROPERTY_EQUAL);
         MirValue eq = MIR_NONE;
         if (ld->kind == MK_ARRAY) {
-          eq = hl_emit_array_equal(hl, lhs, rhs, lty);
+          eq = lower_values_equal(hl->cx, hl->b, lhs, rhs);
         } else if (method != MIR_NONE && hl->b->func.name != hl->cx->module->funcs.ptr[method].name) {
           eq = mir_b_call2(hl->b, method, lhs, rhs);
         } else {

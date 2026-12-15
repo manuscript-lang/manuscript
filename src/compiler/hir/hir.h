@@ -230,6 +230,11 @@ HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, ui
 /* Place overlap query (true if places share a root and agree on their common projection prefix). */
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
+
+/* CFG traversal helpers shared by HIR verification, ownership, and lowering. */
+uint32_t hir_term_succ_count(const HirTerm *t);
+HirBlock hir_term_succ_at(const HirTerm *t, uint32_t i);
+uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 static inline bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
   if (prog == NULL || ty == MS_TY_NONE) return false;
   const MsTyTable *t = &prog->types;
