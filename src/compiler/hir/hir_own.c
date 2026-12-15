@@ -107,7 +107,7 @@ static bool place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *f
   }
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
-    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF || pk == HP_CASE) return false;
   }
   if (p.proj_len > 0 && !((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_VAR) != 0) &&
       !hir_ty_has_own_cleanup(prog, p.ty)) {

@@ -25,7 +25,9 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
   const MirValue some_v = want_mode == MM_MOVE ? mir_b_opt_unbox(b, arg, want_ty) : mir_b_opt_get(b, arg, want_ty);
   lower_pick_else(b, &pk, some_v);
   MirValue def_v = MIR_NONE;
-  if (self_ty == MS_TY_NONE && prev.len == 0 && hl_default_val_supported(cx, def_mod, def_expr, want_ty)) {
+  if ((def_expr == NULL || hl_literal_expr_supported(cx, def_mod, def_expr, want_ty) ||
+       (self_ty == MS_TY_NONE && prev.len == 0)) &&
+      hl_default_val_supported(cx, def_mod, def_expr, want_ty)) {
     const LowerSubst empty_subst = {0};
     HirLowerCtx mini = {.cx = cx,
                         .facts = def_mod < cx->program->modules.len ? &cx->program->modules.ptr[def_mod].facts : NULL,
@@ -902,6 +904,9 @@ static MirValue hl_lifted_default_emit(Lower *cx, MirBuilder *b, MirTy target_ty
   const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &empty, self_ty) : MIR_VOID;
   MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
   (void)hl_default_fill_params(cx, hfn, &empty, drecv, mp, hfn->nparams);
+  for (uint32_t k = 0; k < hfn->nparams; k++) {
+    if (mp[k].ty == MIR_NONE) mp[k].ty = mir_b_ty(b, prev_args[k]);
+  }
   const MsName nm = lower_fmt_name(cx, "lifted_def.%u.%u.%u", def_mod, def_expr->id, (unsigned)cx->module->funcs.len);
   const uint32_t slot = (uint32_t)cx->module->funcs.len;
   mir_func_list_push(&cx->module->funcs,

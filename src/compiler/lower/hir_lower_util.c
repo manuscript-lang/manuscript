@@ -217,7 +217,9 @@ const MsTy *hl_subst_targs(Lower *cx, const LowerSubst *subst, const MsTy *targs
 }
 
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
-  const MirTyData *dd = dst_ty != MIR_NONE ? mir_ty_data(hl->cx->module, dst_ty) : NULL;
+  MirTy check_ty = dst_ty;
+  if (check_ty == MIR_PTR) check_ty = hl_place_mty(hl->cx, hl->subst, hl->hfn, t->dst, hl->receiver_mty);
+  const MirTyData *dd = check_ty != MIR_NONE ? mir_ty_data(hl->cx->module, check_ty) : NULL;
   if (dd == NULL || dd->kind != MK_REF || !lower_ty_is_view(hl->cx->module, dd->elem)) return true;
   const MsSpan file = hl->cx->module->files.ptr[hl->b->func.loc.file != MIR_NONE ? hl->b->func.loc.file : 0];
   (void)lower_user_fail(hl->cx, "%.*s:%u:%u: cannot change this `var` in place: with the types used here the call gives text, bytes or an interface value, "
@@ -958,6 +960,14 @@ MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want
   if (vd != NULL && vd->kind == MK_REF && expected_ty == vd->elem) {
     v = mir_b_load(hl->b, v, vd->elem);
     if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) v = mir_b_clone(hl->b, v, vd->elem);
+  } else if (vty == MIR_PTR && expected_ty != MIR_PTR && expected_ty != MIR_NONE) {
+    const MirTyData *ed = mir_ty_data(hl->cx->module, expected_ty);
+    if (ed != NULL && ed->kind == MK_REF) {
+      v = mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), expected_ty);
+    } else if (ed == NULL || !ed->is_opt) {
+      v = mir_b_load(hl->b, v, expected_ty);
+      if (want_owned && mir_needs_drop(hl->cx->module, expected_ty)) v = mir_b_clone(hl->b, v, expected_ty);
+    }
   }
   return v;
 }

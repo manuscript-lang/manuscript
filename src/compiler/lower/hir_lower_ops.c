@@ -184,7 +184,9 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
       return d != NULL && d->kind == MK_ALT;
     }
     if (ref->kind == MS_REF_CONSTANT) return hl_const_literal_supported(cx, ref, ty);
-    if (ref->kind == MS_REF_FUNCTION) return hl_fn_val_supported(cx, facts, subst, &rv, ref, ty);
+    if (ref->kind == MS_REF_FUNCTION || (ref->kind == MS_REF_NATIVE && rv.a.place == HIR_NO_PLACE)) {
+      return hl_fn_val_supported(cx, facts, subst, &rv, ref, ty);
+    }
     if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION) {
       return hl_bound_method_supported(cx, facts, subst, hfn, recv_mty, &rv, ref, ty);
     }
@@ -370,7 +372,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     const bool iter_opt_move = !rv->flag && rv->a.mode == HIR_MOVE && rv->a.place < hl->hfn->places.len &&
                                hl->hfn->places.ptr[rv->a.place].proj_len == 0 &&
                                hl->hfn->places.ptr[rv->a.place].ty == MS_TY_NONE;
-    const bool want = !rv->flag && !res_view && !iter_opt_move;
+    const bool dst_is_ref_ty = rv->ty != MS_TY_NONE && ms_ty_is(&hl->cx->program->types, rv->ty, MS_BUILTIN_Ref);
+    const bool want = !rv->flag && !res_view && !iter_opt_move && !dst_is_ref_ty;
     MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
@@ -498,7 +501,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
           ce != NULL ? lower_constant_view(hl->cx, hl->b, &hl->cx->program->modules.ptr[ref->decl.module].facts, ce)
                      : MIR_NONE;
       out = view != MIR_NONE ? view : hl_emit_default_val(hl, ref->decl.module, ce, dst_ty);
-    } else if (ref != NULL && ref->kind == MS_REF_FUNCTION) {
+    } else if (ref != NULL && (ref->kind == MS_REF_FUNCTION || (ref->kind == MS_REF_NATIVE && rv->a.place == HIR_NO_PLACE))) {
       out = hl_emit_fn_val(hl, rv, ref, dst_ty);
     } else if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION)) {
       out = hl_emit_bound_method(hl, rv, ref, dst_ty);
@@ -784,7 +787,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       const MirValue sa[2] = {lower_shape(hl->cx, hl->b, ity), mir_b_slot_with(hl->b, ity, v, false)};
       (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msstd_bench_sink", sp, 2, MIR_VOID, false), sa, 2);
     }
-    return MIR_NONE;
+    return mir_b_unit(hl->b);
   }
   default:
     out = mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), MIR_VOID);

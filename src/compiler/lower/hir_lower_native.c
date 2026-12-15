@@ -188,17 +188,16 @@ static bool hl_rt_declared_supported(Lower *cx, const MsFacts *facts, const Lowe
 
 static HlNativeKind classify_native_call(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
                                          MirTy recv_mty, const HirTerm *t, const MsCall *call, MirTy dst_ty_override) {
-  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL ||
-      t->expr->u.call.callee->kind != MS_E_MEMBER || t->nargs < 1) {
-    return HLN_NONE;
-  }
+  if (t->expr == NULL || t->expr->kind != MS_E_CALL || t->expr->u.call.callee == NULL || t->nargs < 1) return HLN_NONE;
+  const MsExpr *cal = t->expr->u.call.callee->kind == MS_E_APPLY ? t->expr->u.call.callee->u.apply.left : t->expr->u.call.callee;
+  if (cal == NULL || cal->kind != MS_E_MEMBER) return HLN_NONE;
   MirTy rty = hl_post_conv_mty(cx, facts, subst, hfn, t->args[0], recv_mty);
   if (rty == MIR_NONE) return HLN_NONE;
   const MirTyData *rd0 = mir_ty_data(cx->module, rty);
   if (rd0 != NULL && rd0->kind == MK_REF) rty = rd0->elem;
   const MirTy dst_ty = dst_ty_override != MIR_NONE ? dst_ty_override : lower_type(cx, subst, ms_facts_type(facts, t->ast));
   if (dst_ty == MIR_NONE) return HLN_NONE;
-  const MsSpan nm = ms_names_span(cx->program->names, t->expr->u.call.callee->u.member.name);
+  const MsSpan nm = ms_names_span(cx->program->names, cal->u.member.name);
   if (t->nargs == 1 && ms_span_is_text(nm, "clone") && dst_ty == rty) return HLN_CLONE;
   if (t->nargs == 1 && ms_span_is_text(nm, "to_string") && dst_ty == MIR_STR) return HLN_TO_STRING;
   if (hl_ty_is_int_or_bool(cx->module, rty) && rty != MIR_BOOL) {
@@ -860,6 +859,7 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
       mir_b_br(hl->b, head, &next, 1);
       mir_b_seal_block(hl->b, head);
       mir_b_switch_to(hl->b, done);
+      if (t->args[0].mode == HIR_MOVE && mir_needs_drop(hl->cx->module, lty)) mir_b_drop(hl->b, list_v);
       return mir_b_load(hl->b, slot, dst_ty);
     }
     return set_v;

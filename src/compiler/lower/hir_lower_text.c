@@ -855,7 +855,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       }
       continue;
     }
-    if (c->kind != MS_CONV_DEREF) {
+    if (c->kind != MS_CONV_DEREF && !(c->kind == MS_CONV_OPTIONAL_WRAP && mir_b_ty(hl->b, val) == MIR_PTR)) {
       const MirTy from = lower_type(hl->cx, hl->subst, c->from);
       if (from != MIR_NONE) val = hl_coerce_ref(hl, val, from, want_owned);
     }
