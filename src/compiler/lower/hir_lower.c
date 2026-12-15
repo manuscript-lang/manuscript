@@ -85,10 +85,7 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         const MirValue iv = hl_load_index(hl, pr.idx);
         const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, iv, mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
         hl_emit_fault_site(hl, ok);
-        MirLayouts l;
-        mir_layouts_init(&l, hl->cx->module);
-        const int64_t stride = (int64_t)(c_view ? mir_c_layout(&l, aelem, NULL).size : mir_type_mem(&l, aelem).size);
-        mir_layouts_free(&l);
+        const int64_t stride = (int64_t)(c_view ? lower_c_mem(hl->cx->module, aelem).size : lower_type_mem(hl->cx->module, aelem).size);
         addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
         cur = aelem;
       } else if (hl_c_memory_elem(hl->cx, cur, &aelem)) {
@@ -183,10 +180,7 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
           } else {
             const MirValue slot = mir_b_slot(hl->b, cur);
             mir_b_store(hl->b, slot, val);
-            MirLayouts l;
-            mir_layouts_init(&l, hl->cx->module);
-            const int64_t stride = (int64_t)mir_type_mem(&l, aelem).size;
-            mir_layouts_free(&l);
+            const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, aelem).size;
             const MirValue ep = mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)), mir_imm_none(), MIR_PTR);
             cur = aelem;
             val = mir_b_load(hl->b, ep, cur);
@@ -259,10 +253,7 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   if (ty == MIR_VOID || addr == MIR_NONE) return;
   const MirTyData *td = mir_ty_data(hl->cx->module, ty);
   if (p.proj_len > 0 && td != NULL && td->kind == MK_ARRAY) {
-    MirLayouts l;
-    mir_layouts_init(&l, hl->cx->module);
-    const uint32_t bytes = mir_type_mem(&l, td->elem).size * td->id;
-    mir_layouts_free(&l);
+    const uint32_t bytes = lower_type_mem(hl->cx->module, td->elem).size * td->id;
     const MirValue dst_arr = mir_b_load(hl->b, addr, ty);
     const MirValue mc[3] = {dst_arr, val, mir_b_iconst(hl->b, (int64_t)bytes)};
     (void)mir_b_emit(hl->b, MOP_MemCopy, mc, 3, mir_imm_none(), MIR_NONE);

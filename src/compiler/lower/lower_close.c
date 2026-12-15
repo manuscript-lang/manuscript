@@ -151,9 +151,7 @@ static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
   const MirValue ptr = mir_b_opt_get(b, mir_b_type_get(b, buf, bdef_id, 0, bdef->fields[0].ty), MIR_PTR);
   const MirValue len = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, buf, bdef_id, 1, bdef->fields[1].ty), mir_imm_none(), MIR_INT);
   const MirValue cap = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, buf, bdef_id, 2, bdef->fields[2].ty), mir_imm_none(), MIR_INT);
-  MirLayouts layouts; mir_layouts_init(&layouts, cx->module);
-  const int64_t stride = (int64_t)mir_type_mem(&layouts, elem_ty).size;
-  mir_layouts_free(&layouts);
+  const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;
   const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
   mir_b_def_var(b, at, len);
   const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
@@ -195,9 +193,7 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   const MirValue index_ptr = mir_b_opt_get(b, mir_b_type_get(b, tbl, tdef_id, 1, tdef->fields[1].ty), MIR_PTR);
   const MirValue used = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, tbl, tdef_id, 3, tdef->fields[3].ty), mir_imm_none(), MIR_INT);
   const MirValue cap = mir_b_emit1(b, MOP_Conv, mir_b_type_get(b, tbl, tdef_id, 4, tdef->fields[4].ty), mir_imm_none(), MIR_INT);
-  MirLayouts layouts; mir_layouts_init(&layouts, cx->module);
-  const int64_t stride = (int64_t)mir_type_mem(&layouts, slot_ty).size;
-  mir_layouts_free(&layouts);
+  const int64_t stride = (int64_t)lower_type_mem(cx->module, slot_ty).size;
   const MirVar index = mir_b_declare_var(b, MIR_INT, MM_BORROW);
   mir_b_def_var(b, index, used);
   const MirBlock header = mir_b_new_block(b), probe = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
