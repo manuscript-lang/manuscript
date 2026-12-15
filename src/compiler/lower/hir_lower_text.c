@@ -235,6 +235,7 @@ bool hl_literal_expr_supported(Lower *cx, uint32_t expr_mod, const MsExpr *e, Mi
       }
       return false;
     }
+    if (call == NULL || !call->constructor) return false;
     if (e->u.call.args.len == 1 && d != NULL && d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].bytes &&
         e->u.call.args.ptr[0].value != NULL && e->u.call.args.ptr[0].value->kind == MS_E_LIST) {
       const MsExpr *ls = e->u.call.args.ptr[0].value;

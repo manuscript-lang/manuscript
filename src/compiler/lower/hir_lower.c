@@ -503,7 +503,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
     if (local_tys[i] == MIR_NONE && i < np && i + poff < stub->nparams) local_tys[i] = stub->params[i + poff].ty;
   }
-  hl_resolve_iter_locals(cx, inst, stub, facts, subst, hfn, recv_mty, local_tys, needs_slot);
+  uint8_t *borrowed_local = ms_alloc_zeroed(nlocals + 1);
+  hl_resolve_iter_locals(cx, inst, stub, facts, subst, hfn, recv_mty, local_tys, needs_slot, borrowed_local);
   MirValue opt_params_buf[32], def_drop_buf[32];
   MirValue *opt_params = is_closure && np > 0 ? (np <= 32 ? opt_params_buf : ms_alloc(np * sizeof *opt_params)) : NULL;
   MirValue *def_drop_flags = is_closure && np > 0 ? (np <= 32 ? def_drop_buf : ms_alloc(np * sizeof *def_drop_flags)) : NULL;
@@ -551,7 +552,6 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       }
     }
   }
-  uint8_t *borrowed_local = ms_alloc_zeroed(nlocals + 1);
   uint8_t *c_view_local = ms_alloc_zeroed(nlocals + 1);
   for (uint32_t i = 0; i < np; i++) {
     if (stub->params[i + poff].mode != MM_MOVE && (hfn->locals.ptr[i].flags & HIR_LF_VAR) == 0) {

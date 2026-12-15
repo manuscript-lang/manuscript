@@ -230,7 +230,18 @@ HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, ui
 /* Place overlap query (true if places share a root and agree on their common projection prefix). */
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
-bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty);
+static inline bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyTable *t = &prog->types;
+  if (ms_ty_kind(t, ty) == MS_TY_PRIMITIVE) {
+    const MsBuiltin bi = ms_ty_builtin(t, ty);
+    return bi != MS_BUILTIN_String && bi != MS_BUILTIN_Bytes;
+  }
+  if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) == 1) {
+    return hir_ty_is_scalar_copy(prog, ms_ty_args(t, ty)[0]);
+  }
+  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
+}
 
 static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {
   if (e == NULL) return false;

@@ -258,14 +258,8 @@ bool hl_rvalue_supported(Lower *cx, const MsFacts *facts, const LowerSubst *subs
     if (cd == NULL) return false;
     return mir_ty_is_map(cx->module, cty, NULL, NULL) || mir_ty_is_list(cx->module, cty, NULL);
   }
-  case HRV_TAG: {
-    MirTy ity = hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty);
-    if (ity == MIR_PTR || ity == MIR_VOID) return true;
-    const MirTyData *d = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
-    if (rv.flag && d != NULL && d->kind == MK_REF) return true;
-    if (d != NULL && d->kind == MK_REF) { ity = d->elem; d = mir_ty_data(cx->module, ity); }
-    return d != NULL && d->kind == MK_ALT;
-  }
+  case HRV_TAG:
+    return true;
   case HRV_LEN: {
     MirTy ity = hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty);
     const MirTyData *d = ity != MIR_NONE ? mir_ty_data(cx->module, ity) : NULL;
@@ -374,7 +368,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
                                hl->hfn->places.ptr[rv->a.place].ty == MS_TY_NONE;
     const bool dst_is_ref_ty = rv->ty != MS_TY_NONE && ms_ty_is(&hl->cx->program->types, rv->ty, MS_BUILTIN_Ref);
     const bool want = !rv->flag && !res_view && !iter_opt_move && !dst_is_ref_ty;
-    MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want);
+    MirTy raw_ty = MIR_VOID;
+    MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, &raw_ty), want);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
     if (rv->flag && vd != NULL && vd->kind == MK_IFACE && dst_ty != vty && dst_ty != MIR_VOID) {
@@ -385,8 +380,13 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         val = mir_b_load(hl->b, data, dst_ty);
       }
     } else if (vty == MIR_PTR && dst_ty != MIR_PTR && dst_ty != MIR_VOID) {
+      const MsTy sty = rv->a.place < hl->hfn->places.len ? hl->hfn->places.ptr[rv->a.place].ty : MS_TY_NONE;
+      const bool raw_is_ptr_val = raw_ty != MIR_PTR || ms_ty_is(&hl->cx->program->types, sty, MS_BUILTIN_Ptr) ||
+                                  ms_ty_is(&hl->cx->program->types, sty, MS_BUILTIN_ConstPtr);
       if (dd != NULL && dd->kind == MK_REF) val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), dst_ty);
-      else if (dd != NULL && dd->is_opt) {
+      else if (dd != NULL && dd->is_opt && dd->elem == MIR_PTR && raw_is_ptr_val) {
+        val = want ? mir_b_opt_some(hl->b, val, dst_ty) : mir_b_opt_view(hl->b, val, dst_ty);
+      } else if (dd != NULL && dd->is_opt) {
         const MirValue res_slot = mir_b_slot(hl->b, dst_ty);
         const MirBlock nul = mir_b_new_block(hl->b), ok = mir_b_new_block(hl->b), join = mir_b_new_block(hl->b);
         mir_b_cond(hl->b, mir_b_icmp(hl->b, MCC_EQ, val, mir_b_ptr_null(hl->b)), nul, ok);

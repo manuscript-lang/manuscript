@@ -249,16 +249,6 @@ bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId anc, HirPlaceId 
   return true;
 }
 
-bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
-  if (prog == NULL || ty == MS_TY_NONE) return false;
-  const MsTyTable *t = &prog->types;
-  if (ms_ty_kind(t, ty) == MS_TY_PRIMITIVE) {
-    const MsBuiltin bi = ms_ty_builtin(t, ty);
-    return bi != MS_BUILTIN_String && bi != MS_BUILTIN_Bytes;
-  }
-  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
-}
-
 static bool def_has_cleanup_method(const MsCheckProgram *prog, const MsDef *def) {
   for (size_t i = 0; i < prog->methods.len; i++) {
     const MsMethodEntry *e = &prog->methods.ptr[i];

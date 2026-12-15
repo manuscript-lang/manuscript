@@ -564,6 +564,7 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
         return mir_b_ty(hl->b, addr) == to ? addr : mir_b_emit1(hl->b, MOP_Conv, addr, mir_imm_none(), to);
       }
     }
+    if (rc != NULL) want_owned = false;
   }
   const HirPlace p = hl->hfn->places.ptr[op.place];
   const uint16_t rfl = hl->hfn->locals.ptr[p.root].flags;
@@ -694,7 +695,7 @@ HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlace
 
 void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
                             const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, MirTy *local_tys,
-                            uint8_t *needs_slot) {
+                            uint8_t *needs_slot, uint8_t *borrowed_local) {
   const bool is_place = inst != NULL && inst->target.place;
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
@@ -702,14 +703,23 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len) continue;
       if (s.rvalue.kind != HRV_ITER_INIT && s.rvalue.kind != HRV_ITER_NEXT) continue;
+      uint32_t next_fn = MIR_NONE;
       MirTy cur_mty = MIR_NONE, next_mty = MIR_NONE;
-      if (!hl_iter_resolve(cx, facts, subst, s.rvalue.expr, s.rvalue.ty, NULL, NULL, &cur_mty, &next_mty)) continue;
+      if (!hl_iter_resolve(cx, facts, subst, s.rvalue.expr, s.rvalue.ty, NULL, &next_fn, &cur_mty, &next_mty)) continue;
       const HirLocal root = hfn->places.ptr[s.dst].root;
       if (s.rvalue.kind == HRV_ITER_INIT) {
         local_tys[root] = cur_mty;
         needs_slot[root] = 1;
       } else {
         local_tys[root] = next_mty;
+        const MirTyData *cd = mir_ty_data(cx->module, cur_mty);
+        const bool is_iface_cur = cd != NULL && cd->kind == MK_IFACE;
+        const bool iface_borrowed = is_iface_cur && next_fn != MIR_NONE &&
+                                    cx->module->ifaces.ptr[cd->id].methods[next_fn].ret_borrowed;
+        const bool fn_borrowed = next_fn != MIR_NONE && !is_iface_cur && next_fn < cx->module->funcs.len &&
+                                 (cx->module->funcs.ptr[next_fn].ret_borrowed ||
+                                  cx->module->funcs.ptr[next_fn].ret_view);
+        if (next_mty == MIR_PTR || iface_borrowed || fn_borrowed) borrowed_local[root] = 1;
       }
     }
   }

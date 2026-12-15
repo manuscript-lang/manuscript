@@ -851,12 +851,14 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   for (uint32_t i = 0; i < total; i++) {
     cf = &hl->cx->module->funcs.ptr[callee];
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-      MirValue err_res = MIR_NONE;
-      MirTy err_rty = MIR_NONE;
+      MirValue err_res = MIR_NONE; MirTy err_rty = MIR_NONE;
       MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, &err_res, &err_rty);
       cf = &hl->cx->module->funcs.ptr[callee];
       if (err_rty != MIR_NONE) {
         dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dnbox);
+      }
+      if (cf->params[i].mode != MM_MOVE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < 16) {
+        conv_drops[nconv_drops++] = dv;
       }
       args[i] = dv;
       continue;
