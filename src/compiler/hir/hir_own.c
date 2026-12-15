@@ -16,9 +16,10 @@
 
 /* Per-local singly-linked index of places sharing the same root local. */
 typedef struct HirPlaceIndex {
-  uint32_t *first; /* [nlocals] head place id or HIR_NO_PLACE */
-  uint32_t *root;  /* [nlocals] canonical proj_len == 0 place id or HIR_NO_PLACE */
-  uint32_t *next;  /* [nplaces] next place id with same root local */
+  uint32_t *first;    /* [nlocals] head place id or HIR_NO_PLACE */
+  uint32_t *root;     /* [nlocals] canonical proj_len == 0 place id or HIR_NO_PLACE */
+  uint32_t *next;     /* [nplaces] next place id with same root local */
+  uint8_t *proj_moved; /* [nlocals] 1 if any projected sub-place was moved */
   uint32_t nlocals;
 } HirPlaceIndex;
 
@@ -31,6 +32,7 @@ static HirPlaceIndex place_index_build(const HirFunc *fn, uint32_t nplaces) {
       .first = ms_alloc((nlocals + 1) * sizeof(uint32_t)),
       .root = ms_alloc((nlocals + 1) * sizeof(uint32_t)),
       .next = ms_alloc((nplaces + 1) * sizeof(uint32_t)),
+      .proj_moved = ms_alloc_zeroed(nlocals + 1),
       .nlocals = nlocals,
   };
   for (uint32_t l = 0; l < nlocals; l++) pix.first[l] = pix.root[l] = HIR_NO_PLACE;
@@ -52,6 +54,7 @@ static void place_index_free(HirPlaceIndex *pix) {
   ms_free(pix->first);
   ms_free(pix->root);
   ms_free(pix->next);
+  ms_free(pix->proj_moved);
 }
 
 /* ---- bitset helpers for place-level & local-level liveness ---- */
@@ -505,6 +508,7 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, const HirP
         }
       } else if (st[i] == HSTATE_LIVE) {
         st[i] = HSTATE_MAYBE;
+        if (p.root < pix->nlocals) pix->proj_moved[p.root] = 1;
       }
     }
   }
@@ -718,16 +722,19 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         }
         const HirPlaceId root_pid = s.local < pix->nlocals ? pix->root[s.local] : HIR_NO_PLACE;
         if (root_pid != HIR_NO_PLACE && (fn->locals.ptr[s.local].flags & HIR_LF_ALIAS) == 0 &&
-            ty_needs_drop(prog, fn->locals.ptr[s.local].ty)) {
+            (ty_needs_drop(prog, fn->locals.ptr[s.local].ty) ||
+             (fn->locals.ptr[s.local].ty == MS_TY_NONE && (fn->locals.ptr[s.local].flags & HIR_LF_VAR) != 0))) {
           if (st[root_pid] == HSTATE_LIVE) {
             hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = root_pid, .local = HIR_NO_LOCAL});
             if (stats != NULL) stats->drops_inserted++;
           } else if (st[root_pid] == HSTATE_MAYBE) {
             bool had_partial = false;
-            FOR_LOCAL_PLACES(pix, s.local, i) {
-              if (hir_place_is_strict_ancestor(fn, root_pid, i) && (st[i] == HSTATE_MOVED || st[i] == HSTATE_MAYBE)) {
-                had_partial = true;
-                break;
+            if (s.local < pix->nlocals && pix->proj_moved[s.local] != 0) {
+              FOR_LOCAL_PLACES(pix, s.local, i) {
+                if (hir_place_is_strict_ancestor(fn, root_pid, i) && (st[i] == HSTATE_MOVED || st[i] == HSTATE_MAYBE)) {
+                  had_partial = true;
+                  break;
+                }
               }
             }
             if (had_partial) {

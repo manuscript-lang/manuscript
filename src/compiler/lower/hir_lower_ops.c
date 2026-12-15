@@ -370,7 +370,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     const bool iter_opt_move = !rv->flag && rv->a.mode == HIR_MOVE && rv->a.place < hl->hfn->places.len &&
                                hl->hfn->places.ptr[rv->a.place].proj_len == 0 &&
                                hl->hfn->places.ptr[rv->a.place].ty == MS_TY_NONE;
-    const bool want = !rv->flag && !res_view && !iter_opt_move && !(dd != NULL && dd->kind == MK_FN && rv->a.mode != HIR_MOVE);
+    const bool want = !rv->flag && !res_view && !iter_opt_move;
     MirValue val = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, want, NULL), want);
     const MirTy vty = mir_b_ty(hl->b, val);
     const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
@@ -515,6 +515,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     }
     MirValue v = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
     MirTy ty = mir_b_ty(hl->b, v);
+    if (ty == MIR_PTR && rv->a.place < hl->hfn->places.len) {
+      const MirTy pty = hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->a.place, hl->receiver_mty);
+      if (pty != MIR_NONE && pty != MIR_PTR && !mir_ty_data(hl->cx->module, pty)->is_opt) { ty = pty; v = mir_b_load(hl->b, v, ty); }
+    }
     const MirTyData *vd = mir_ty_data(hl->cx->module, ty);
     if (vd != NULL && vd->kind == MK_REF) { ty = vd->elem; v = mir_b_load(hl->b, v, ty); }
     if (mir_ty_data(hl->cx->module, ty)->kind == MK_VEC) {
@@ -552,10 +556,18 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   case HRV_BINARY: {
     MirValue lhs = hl_apply_conv(hl, rv->a.ast, hl_load_operand(hl, rv->a, false, NULL), false);
     MirTy lty = mir_b_ty(hl->b, lhs);
+    if (lty == MIR_PTR && rv->a.place < hl->hfn->places.len) {
+      const MirTy pty = hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->a.place, hl->receiver_mty);
+      if (pty != MIR_NONE && pty != MIR_PTR && !mir_ty_data(hl->cx->module, pty)->is_opt) { lty = pty; lhs = mir_b_load(hl->b, lhs, lty); }
+    }
     const MirTyData *lrd = mir_ty_data(hl->cx->module, lty);
     if (lrd != NULL && lrd->kind == MK_REF) { lty = lrd->elem; lhs = mir_b_load(hl->b, lhs, lty); }
     MirValue rhs = hl_apply_conv(hl, rv->b.ast, hl_load_operand(hl, rv->b, false, NULL), false);
     MirTy rty = mir_b_ty(hl->b, rhs);
+    if (rty == MIR_PTR && rv->b.place < hl->hfn->places.len) {
+      const MirTy pty = hl_place_mty(hl->cx, hl->subst, hl->hfn, rv->b.place, hl->receiver_mty);
+      if (pty != MIR_NONE && pty != MIR_PTR && !mir_ty_data(hl->cx->module, pty)->is_opt) { rty = pty; rhs = mir_b_load(hl->b, rhs, rty); }
+    }
     const MirTyData *rrd = mir_ty_data(hl->cx->module, rty);
     if (rrd != NULL && rrd->kind == MK_REF) { rty = rrd->elem; rhs = mir_b_load(hl->b, rhs, rty); }
     if (mir_ty_data(hl->cx->module, lty)->kind == MK_VEC) {
@@ -883,7 +895,9 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
     hl_emit_unwind_check_dropping(hl, res);
     const MirTy rty = mir_b_ty(b, res);
     uint32_t ralt = 0;
-    if (hl->close_err_slot != MIR_NONE && lower_result_def(cx->module, rty, &ralt) &&
+    const bool is_temp = dst < hl->hfn->places.len &&
+                         (hl->hfn->locals.ptr[hl->hfn->places.ptr[dst].root].flags & HIR_LF_TEMP) != 0;
+    if (!is_temp && hl->close_err_slot != MIR_NONE && lower_result_def(cx->module, rty, &ralt) &&
         cx->module->alts.ptr[ralt].cases[1].nfields > 0 && cx->module->alts.ptr[ralt].cases[1].fields[0].ty == hl->err_ty) {
       const MirValue is_err = mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, res), mir_b_iconst(b, 0));
       const MirBlock err_bb = mir_b_new_block(b), ok_bb = mir_b_new_block(b), after = mir_b_new_block(b);

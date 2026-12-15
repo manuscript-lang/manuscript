@@ -79,6 +79,7 @@ static uint32_t native_thunk(Lower *cx, MsTy recv, MsName op_name, const MirMeth
   b.func.linkage = ML_INTERNAL;
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
   mir_b_params(&b, args, nparams);
+  const MirValue recv_ptr = args[0];
   args[0] = mir_b_load(&b, args[0], data_ty);
   bool moved[LOWER_THUNK_PARAMS] = {0};
   for (uint32_t i = 1; i < nparams; i++) moved[i] = params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
@@ -86,7 +87,7 @@ static uint32_t native_thunk(Lower *cx, MsTy recv, MsName op_name, const MirMeth
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) require_same_iface(&b, args, i, own, sig->ret, &owned);
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) unwrap_iface_self(&b, args, i, data_ty, moved[i]);
   const MsSpan op = ms_names_span(cx->program->names, op_name);
-  const MirValue res = lower_hir_vtable_native(cx, &b, recv, op_name, sig, data_ty, args);
+  const MirValue res = lower_hir_vtable_native(cx, &b, recv, op_name, sig, data_ty, args, sig->ret_borrowed ? recv_ptr : MIR_NONE);
   if (res == MIR_NONE || cx->failed) {
     lower_b_discard(&b);
     return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len, (const char *)op.ptr), MIR_NONE;

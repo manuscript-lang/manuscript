@@ -361,7 +361,7 @@ MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast)
                            ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
                            : lower_source_type(hl->cx, ty);
   const uint32_t own = checked != MS_TY_NONE ? lower_named_method(hl->cx, checked, MS_HOOK_TO_STRING) : MIR_NONE;
-  if (own != MIR_NONE && hl->cx->module->funcs.ptr[own].ret == MIR_STR) {
+  if (own != MIR_NONE && hl->cx->module->funcs.ptr[own].nparams == 1 && hl->cx->module->funcs.ptr[own].ret == MIR_STR) {
     const MirValue res = mir_b_call1(hl->b, own, val);
     hl_emit_unwind_check(hl);
     return res;
@@ -880,6 +880,12 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
         val = want_owned ? mir_b_opt_unbox(hl->b, val, to) : mir_b_opt_get(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_DEREF) {
+      const MsConversion *rc = ms_facts_conversion_of(hl->facts, node, MS_CONV_REF);
+      const MirTy rto = rc != NULL ? lower_type(hl->cx, hl->subst, rc->to) : MIR_NONE;
+      if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF &&
+          ms_facts_conversion_of(hl->facts, node, MS_CONV_SHARED_BORROW) == NULL) {
+        continue;
+      }
       const MirTy to = lower_type(hl->cx, hl->subst, c->to);
       if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
         val = mir_b_load(hl->b, val, to);

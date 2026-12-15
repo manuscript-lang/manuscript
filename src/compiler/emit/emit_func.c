@@ -386,11 +386,16 @@ void emit_debug_free(EmitDebug *debug) {
   ms_strbuild_free(&debug->nodes);
 }
 
+static uint32_t dbg_next(EmitDebug *d) {
+  if (d->next == 900000) d->next = 900020;
+  return d->next++;
+}
+
 static uint32_t file_node(const EmitCx *cx, uint32_t file) {
   EmitDebug *d = cx->debug;
   if (file >= d->nfiles) return MD_FILE;
   if (d->file_nodes[file] == 0) {
-    d->file_nodes[file] = d->next++;
+    d->file_nodes[file] = dbg_next(d);
     ms_strbuild_printf(&d->nodes, "!%u = !DIFile(filename: \"", d->file_nodes[file]);
     emit_append_escaped(&d->nodes, cx->module->files.ptr[file]);
     ms_strbuild_append_text(&d->nodes, "\", directory: \"\")\n");
@@ -402,7 +407,7 @@ static uint32_t scope_node(const EmitCx *cx, uint32_t file) {
   EmitDebug *d = cx->debug;
   if (file >= d->nfiles || file == d->func_file) return d->subprogram;
   if (d->block_nodes[file] == 0) {
-    d->block_nodes[file] = d->next++;
+    d->block_nodes[file] = dbg_next(d);
     ms_strbuild_printf(&d->nodes, "!%u = !DILexicalBlockFile(scope: !%u, file: !%u, discriminator: 0)\n",
                        d->block_nodes[file], d->subprogram, file_node(cx, file));
   }
@@ -417,7 +422,7 @@ uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
     d->file_nodes = ms_alloc_zeroed((d->nfiles + 1) * sizeof(uint32_t));
     d->block_nodes = ms_alloc_zeroed((d->nfiles + 1) * sizeof(uint32_t));
   } else memset(d->block_nodes, 0, (d->nfiles + 1) * sizeof(uint32_t));
-  d->subprogram = d->next++;
+  d->subprogram = dbg_next(d);
   d->cached = 0;
   d->func_file = func->loc.file;
   const uint32_t file = file_node(cx, func->loc.file);
@@ -431,7 +436,7 @@ uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
 static uint32_t location_node(EmitDebug *d, uint32_t line, uint32_t column, uint32_t scope) {
   if (column > UINT16_MAX) column = 0;
   if (d->cached != 0 && d->cached_line == line && d->cached_column == column && d->cached_scope == scope) return d->cached;
-  d->cached = d->next++; d->cached_line = line; d->cached_column = column; d->cached_scope = scope;
+  d->cached = dbg_next(d); d->cached_line = line; d->cached_column = column; d->cached_scope = scope;
   ms_strbuild_printf(&d->nodes, "!%u = !DILocation(line: %u, column: %u, scope: !%u)\n", d->cached, line, column, scope);
   return d->cached;
 }
@@ -472,7 +477,7 @@ static uint32_t basic_type(EmitCx *cx, MirTy ty) {
   const uint32_t kind = mir_ty_data(cx->module, ty)->kind;
   EmitDebug *d = cx->debug;
   if (d->basic_types[kind] == 0) {
-    d->basic_types[kind] = d->next++;
+    d->basic_types[kind] = dbg_next(d);
     ms_strbuild_printf(&d->nodes, "!%u = !DIBasicType(name: \"%s\", size: %u, encoding: %u)\n", d->basic_types[kind], name, bits, encoding);
   }
   return d->basic_types[kind];
@@ -492,7 +497,7 @@ void emit_debug_params(EmitCx *cx) {
     const MsSpan leaves = emit_leaves(cx, ty);
     const uint32_t type = leaves.len == 1 ? basic_type(cx, ty) : 0;
     if (type == 0) continue;
-    const uint32_t var = d->next++, line = func->loc.line;
+    const uint32_t var = dbg_next(d), line = func->loc.line;
     ms_strbuild_printf(&d->nodes, "!%u = !DILocalVariable(name: \"", var);
     emit_append_escaped(&d->nodes, ms_names_span(&cx->module->names, named->name));
     ms_strbuild_printf(&d->nodes, "\", arg: %u, scope: !%u, file: !%u, line: %u, type: !%u)\n",

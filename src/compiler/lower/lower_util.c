@@ -244,16 +244,16 @@ static MirValue lower_eq_rec(Lower *cx, MirBuilder *b, MirValue left, MirValue r
   if (d->kind == MK_REF) {
     return lower_eq_rec(cx, b, mir_b_load(b, left, d->elem), mir_b_load(b, right, d->elem), seen, nseen);
   }
-  if (d->kind == MK_OBJ) {
-    if (d->obj_class == MIR_OBJ_COLLECTION) return lower_slot_eq(cx, b, left, right, ty);
-    return lower_b_rt2(cx, b, "msstd_bigint_eq", left, right, MIR_BOOL);
-  }
-  if (d->kind == MK_ARRAY) return lower_array_eq(cx, b, left, right, ty, seen, nseen);
   const MsTy checked = lower_source_type(cx, ty);
   const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
   if (method != MIR_NONE && (*nseen > 0 || b->func.name != cx->module->funcs.ptr[method].name)) {
     return mir_b_call2(b, method, left, right);
   }
+  if (d->kind == MK_OBJ) {
+    if (d->obj_class == MIR_OBJ_COLLECTION) return lower_slot_eq(cx, b, left, right, ty);
+    return lower_b_rt2(cx, b, "msstd_bigint_equal", left, right, MIR_BOOL);
+  }
+  if (d->kind == MK_ARRAY) return lower_array_eq(cx, b, left, right, ty, seen, nseen);
   if (d->is_opt) {
     const MirValue ls = mir_b_opt_is_some(b, left), rs = mir_b_opt_is_some(b, right);
     const LowerPick match = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ls, rs), MIR_BOOL, MM_BORROW);

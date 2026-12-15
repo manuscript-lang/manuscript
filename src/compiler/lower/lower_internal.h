@@ -128,7 +128,7 @@ bool lower_hir_try_body(Lower *cx, uint32_t index, const MirFunc *stub, const Lo
 uint32_t lower_hir_try_test(Lower *cx, uint32_t module_index, const MsDecl *decl, MirTy test_fn);
 bool lower_hir_default_body(Lower *cx, const LowerDefault *item);
 MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_name, const MirMethodSig *sig,
-                                 MirTy data_ty, const MirValue *args);
+                                 MirTy data_ty, const MirValue *args, MirValue recv_slot);
 
 /* ---- vtables, readers & static constants (lower_vtable.c) ---- */
 

@@ -25,7 +25,7 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
   const MirValue some_v = want_mode == MM_MOVE ? mir_b_opt_unbox(b, arg, want_ty) : mir_b_opt_get(b, arg, want_ty);
   lower_pick_else(b, &pk, some_v);
   MirValue def_v = MIR_NONE;
-  if (hl_default_val_supported(cx, def_mod, def_expr, want_ty)) {
+  if (self_ty == MS_TY_NONE && prev.len == 0 && hl_default_val_supported(cx, def_mod, def_expr, want_ty)) {
     const LowerSubst empty_subst = {0};
     HirLowerCtx mini = {.cx = cx,
                         .facts = def_mod < cx->program->modules.len ? &cx->program->modules.ptr[def_mod].facts : NULL,
@@ -181,7 +181,8 @@ static uint32_t hl_bound_op_index(Lower *cx, const MsFacts *facts, const LowerSu
   const MsTy recv = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count)
                                       : MS_TY_NONE;
   if (recv == MS_TY_NONE) return fallback;
-  const MsDef *def = ms_check_def_of(cx->program, recv);
+  const MsTyRow *row = ms_ty_row(&cx->program->types, recv);
+  const MsDef *def = row->def != 0 ? ms_defs_get(&cx->program->defs, row->def) : NULL;
   for (uint32_t at = 0; def != NULL && at < def->operations.len; at++) {
     if (def->operations.ptr[at].name == expr->u.member.name) return at;
   }
@@ -361,7 +362,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   stub.ncapture_closers = nclosers;
   MirBuilder b;
   mir_b_init(&b, cx->module, stub.name, stub.params, stub.nparams, stub.ret);
-  b.func.loc.file = lower_file(cx, hl->hfn->module);
+  b.func.loc.file = ref->kind == MS_REF_METHOD ? lower_file(cx, ref->decl.module) : MIR_NONE;
   b.func.ret_borrowed = stub.ret_borrowed;
   b.func.captures = stub.captures;
   b.func.ncaptures = stub.ncaptures;

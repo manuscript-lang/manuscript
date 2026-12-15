@@ -364,18 +364,29 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
       }
       mp[i] = (MirParam){pty, modes[i]};
     }
+    MirTy errno_inner = MIR_NONE;
+    bool errno_last = false;
+    const bool is_errno = hl_c_errno_info(hl->cx, ret_ty, &errno_inner, &errno_last);
+    const MirTy call_ret = is_errno ? errno_inner : ret_ty;
     const uint32_t ext = mir_extern_intern(
         hl->cx->module, &(const MirExtern){.name = mir_name(hl->cx->module, nm),
                                            .params = mp,
                                            .nparams = cnt,
-                                           .ret = ret_ty,
-                                           .fresh = !views && mir_needs_drop(hl->cx->module, ret_ty),
+                                           .ret = call_ret,
+                                           .fresh = !views && mir_needs_drop(hl->cx->module, call_ret),
                                            .views = views,
                                            .variadic = is_var,
                                            .nfixed = nfixed,
                                            .role = (uint8_t)role,
                                            .c_abi = c_abi});
     res = mir_b_call_rt(hl->b, ext, vals, cnt);
+    if (is_errno) {
+      const MirTy ety = errno_last ? MIR_UINT32 : MIR_INT32;
+      const uint32_t eext = mir_extern_get(
+          hl->cx->module, ms_span_of_text(errno_last ? "msrt_c_last_error" : "msrt_c_errno"), NULL, 0, ety, false, MR_NONE);
+      res = mir_b_emit2(hl->b, MOP_TypeNew, res, mir_b_call_rt(hl->b, eext, NULL, 0),
+                        mir_imm_type(mir_ty_data(hl->cx->module, ret_ty)->id), ret_ty);
+    }
     hl_emit_unwind_check(hl);
     const bool views_val = views && !mir_ty_is_list(hl->cx->module, ret_ty, NULL);
     const bool recv_temp = t->nargs > 0 && t->args[0].place < hl->hfn->places.len &&
@@ -812,13 +823,12 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
         if (args != stack_args) ms_free(args);
         return true;
       }
-      if (hl_is_raw_buf_fn(hl->cx, sym)) {
-        hl_emit_raw_buf(hl, t, call, sym, dst_ty);
-        if (args != stack_args) ms_free(args);
-        return true;
-      }
-      if (hl_is_c_fn(hl->cx, sym)) {
-        hl_emit_c_fn(hl, t, call, sym, dst_ty);
+      if (hl_is_raw_buf_fn(hl->cx, sym)) { hl_emit_raw_buf(hl, t, call, sym, dst_ty); if (args != stack_args) ms_free(args); return true; }
+      if (hl_is_c_fn(hl->cx, sym)) { hl_emit_c_fn(hl, t, call, sym, dst_ty); if (args != stack_args) ms_free(args); return true; }
+      if (ms_span_is_text(nm, "map_from_entries") && t->nargs == 1 && mir_ty_is_map(hl->cx->module, dst_ty, NULL, NULL)) {
+        const HirOperand op = hl_call_arg_op(t, call, 0);
+        const MirValue entries = hl_apply_conv(hl, op.ast, hl_load_operand(hl, op, false, NULL), false);
+        hl_store_place(hl, t->dst, hl_emit_map_from_entries(hl, entries, dst_ty));
         if (args != stack_args) ms_free(args);
         return true;
       }

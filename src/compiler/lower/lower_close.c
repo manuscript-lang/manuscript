@@ -1,5 +1,7 @@
 /* compiler/lower/lower_close.c: scope-end resource closers, part-close helpers, close thunks/exits, and cell slots. */
 #include <stdio.h>
+#include "base/alloc.h"
+#include "compiler/lower/hir_lower_internal.h"
 #include "compiler/lower/lower_internal.h"
 
 enum { MAX_PARTS = 32, OK_CASE = 0, ERR_CASE = 1 };
@@ -371,4 +373,105 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
+}
+
+static void hl_mark_field_move_op(const HirFunc *hfn, HirOperand op, uint8_t *has_move) {
+  if (op.mode != HIR_MOVE || op.place >= hfn->places.len) return;
+  const HirPlace p = hfn->places.ptr[op.place];
+  if (p.proj_len == 1 && hfn->projs.ptr[p.proj_at].kind == HP_FIELD) has_move[p.root] = 1;
+}
+
+/* Allocates a per-field 64-bit liveness bitmask for resource-holding record locals
+ * that have projected field moves, so unwinding closes only still-live fields. */
+void hl_res_field_mask_init(HirLowerCtx *hl) {
+  const HirFunc *hfn = hl->hfn;
+  const uint32_t nlocals = (uint32_t)hfn->locals.len;
+  uint8_t *has_move = ms_alloc_zeroed(nlocals + 1);
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN) continue;
+      hl_mark_field_move_op(hfn, s.rvalue.a, has_move);
+      hl_mark_field_move_op(hfn, s.rvalue.b, has_move);
+      for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) hl_mark_field_move_op(hfn, s.rvalue.args[ai], has_move);
+    }
+    const HirTerm t = bb->term;
+    if (t.kind == HT_CALL) {
+      for (uint32_t ai = 0; ai < t.nargs; ai++) hl_mark_field_move_op(hfn, t.args[ai], has_move);
+    } else if (t.kind == HT_RETURN) {
+      hl_mark_field_move_op(hfn, t.value, has_move);
+    }
+  }
+  for (uint32_t i = 0; i < nlocals; i++) {
+    if (has_move[i] == 0 || hl->res_closer[i] == MIR_NONE || hl->res_live[i] == MIR_NONE) continue;
+    const MirTyData *td = mir_ty_data(hl->cx->module, hl->local_tys[i]);
+    if (td == NULL || td->kind != MK_TYPE) continue;
+    if (hl->cx->module->type_defs.ptr[td->id].nfields > 64) continue;
+    const MsTy raw = hfn->locals.ptr[i].ty;
+    const MsTy ct = raw != MS_TY_NONE
+                        ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
+                        : MS_TY_NONE;
+    if (ct == MS_TY_NONE || ms_check_closeable(hl->cx->program, ct)) continue;
+    hl->res_field_mask[i] = mir_b_slot(hl->b, MIR_UINT64);
+    mir_b_store(hl->b, hl->res_field_mask[i],
+                mir_b_emit0(hl->b, MOP_Const, mir_imm_int(i < hfn->nparams ? -1 : 0), MIR_UINT64));
+  }
+  ms_free(has_move);
+}
+
+void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live) {
+  if (hl->res_field_mask == NULL || pid >= hl->hfn->places.len) return;
+  const HirPlace p = hl->hfn->places.ptr[pid];
+  const MirValue slot = hl->res_field_mask[p.root];
+  if (slot == MIR_NONE) return;
+  if (p.proj_len == 0) {
+    mir_b_store(hl->b, slot, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(live ? -1 : 0), MIR_UINT64));
+    return;
+  }
+  if (p.proj_len == 1 && hl->hfn->projs.ptr[p.proj_at].kind == HP_FIELD) {
+    const uint32_t f = hl->hfn->projs.ptr[p.proj_at].idx;
+    if (f >= 64) return;
+    const MirValue cur = mir_b_load(hl->b, slot, MIR_UINT64);
+    const uint64_t bit = UINT64_C(1) << f;
+    const MirValue mask = mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)(live ? bit : ~bit)), MIR_UINT64);
+    mir_b_store(hl->b, slot, mir_b_emit2(hl->b, live ? MOP_Or : MOP_And, cur, mask, mir_imm_none(), MIR_UINT64));
+  }
+}
+
+bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx) {
+  if (hl->res_field_mask == NULL || hl->res_field_mask[idx] == MIR_NONE) return false;
+  const MsTy raw = hl->hfn->locals.ptr[idx].ty;
+  const MsTy ct = raw != MS_TY_NONE
+                      ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
+                      : MS_TY_NONE;
+  const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
+  const MirTyData *td = mir_ty_data(hl->cx->module, hl->local_tys[idx]);
+  if (def == NULL || td == NULL || td->kind != MK_TYPE) return false;
+  const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[td->id];
+  for (uint32_t f = tdef->nfields; f > 0; f--) {
+    const uint32_t fi = f - 1;
+    if (fi >= def->fields.len || fi >= 64) continue;
+    const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
+    if (!ms_check_holds_resource(hl->cx->program, fct)) continue;
+    const uint32_t cl = lower_resource_closer(hl->cx, fct, tdef->fields[fi].ty);
+    if (cl == MIR_NONE) continue;
+    const MirValue cur = mir_b_load(hl->b, hl->res_field_mask[idx], MIR_UINT64);
+    const uint64_t bit = UINT64_C(1) << fi;
+    const MirValue masked = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bit), MIR_UINT64),
+                                        mir_imm_none(), MIR_UINT64);
+    const MirValue live = mir_b_icmp(hl->b, MCC_NE, masked, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+    const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
+    mir_b_cond(hl->b, live, run, skip);
+    mir_b_seal_block(hl->b, run);
+    mir_b_switch_to(hl->b, run);
+    const MirValue cleared = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)~bit), MIR_UINT64),
+                                         mir_imm_none(), MIR_UINT64);
+    mir_b_store(hl->b, hl->res_field_mask[idx], cleared);
+    (void)mir_b_call1(hl->b, cl, mir_b_ptr_field(hl->b, hl->slots[idx], td->id, fi));
+    mir_b_jmp(hl->b, skip);
+    mir_b_seal_block(hl->b, skip);
+    mir_b_switch_to(hl->b, skip);
+  }
+  return true;
 }

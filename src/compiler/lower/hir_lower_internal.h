@@ -16,8 +16,10 @@ typedef struct HirLowerCtx {
   MirVar *vars;
   MirTy *local_tys;
   uint8_t *borrowed_local;
+  uint8_t *c_view_local;
   uint32_t *res_closer;
   MirValue *res_live;
+  MirValue *res_field_mask;
   bool has_res_unwind;
   bool has_drop_unwind;
   MirBlock *mblocks;
@@ -34,6 +36,9 @@ typedef struct HirLowerCtx {
   MirBlock unwind_bb;
 } HirLowerCtx;
 
+void hl_res_field_mask_init(HirLowerCtx *hl);
+void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live);
+bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx);
 void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local, uint32_t closer, bool mid_fn);
 MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
 
@@ -149,9 +154,11 @@ MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
 MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
 MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast);
 MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty);
+bool hl_place_is_c_view(const HirLowerCtx *hl, HirPlaceId pid);
 void hl_c_store_val(HirLowerCtx *hl, MirValue ptr, MirValue val, MirTy ty);
 uint32_t hl_c_field_offset(const MirModule *m, MirTy ty, uint32_t field_idx);
 bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out);
+bool hl_c_errno_info(Lower *cx, MirTy ty, MirTy *inner_out, bool *is_last_out);
 MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_ty);
 bool hl_c_mem_native_supported(Lower *cx, MirTy rty, MsSpan op, uint32_t argc);
 MirValue hl_c_emit_mem_native(HirLowerCtx *hl, MirValue recv, MirTy rty, MsSpan op, const MirValue *args, uint32_t argc, MirTy ret);
@@ -205,5 +212,8 @@ MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback)
 void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty);
 uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t, uint32_t index);
 void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, MirTy dst_ty);
+
+bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal droot, HirPlace sp, MirTy dty,
+                        uint8_t rv_mode);
 
 #endif

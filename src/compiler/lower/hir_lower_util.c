@@ -16,6 +16,7 @@ void hl_emit_unwind_body(HirLowerCtx *hl) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+      if (hl_emit_res_field_unwind(hl, idx)) continue;
       const MirValue f = mir_b_load(hl->b, hl->res_live[idx], MIR_BOOL);
       const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
       mir_b_cond(hl->b, f, run, skip);
@@ -120,7 +121,12 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
     }
     caps[k] = (LowerCapture){.kind = MS_REF_LOCAL, .ty = ity};
     MirValue cv = hl->slots[ol] != MIR_NONE ? mir_b_load(hl->b, hl->slots[ol], oty) : mir_b_use_var(hl->b, hl->vars[ol]);
-    cv = hl_coerce_ref(hl, cv, ity, escapes);
+    if (oty == MIR_PTR && ity != MIR_PTR) {
+      cv = mir_b_load(hl->b, cv, ity);
+      if (escapes && mir_needs_drop(hl->cx->module, ity)) cv = mir_b_clone(hl->b, cv, ity);
+    } else {
+      cv = hl_coerce_ref(hl, cv, ity, escapes);
+    }
     const MsTy raw_cap = hl->hfn->locals.ptr[ol].ty;
     const MsTy cap_ct = raw_cap != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw_cap, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
     const bool is_res = cap_ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, cap_ct);

@@ -458,8 +458,15 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, p, 3, MIR_VOID, false), a, 3);
     res = mir_b_take(hl->b, slot, MIR_STR);
   } else if (nk == HLN_STR_VIEW_BYTES) {
-    const MirValue str_slot = mir_b_slot(hl->b, MIR_STR);
-    mir_b_store(hl->b, str_slot, recv);
+    MirValue str_slot = MIR_NONE;
+    if (hl->slots != NULL && t->args[0].place < hl->hfn->places.len &&
+        hl->hfn->places.ptr[t->args[0].place].proj_len == 0) {
+      str_slot = hl->slots[hl->hfn->places.ptr[t->args[0].place].root];
+    }
+    if (str_slot == MIR_NONE) {
+      str_slot = mir_b_slot(hl->b, MIR_STR);
+      mir_b_store(hl->b, str_slot, recv);
+    }
     const MirValue slot = mir_b_slot(hl->b, ret_ty);
     static const MirParam p[] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
     const MirValue a[2] = {str_slot, slot};
@@ -534,9 +541,16 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, val, ret_ty));
       res = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
     } else {
-      const bool declared_view = ms_own_declared_view_result(hl->cx->program, &call->callee);
-      const bool views = declared_view && ret_ty == MIR_STR;
+      const bool declared_view = ms_own_declared_view_result(hl->cx->program, &call->callee) || hl->b->func.ret_borrowed;
+      const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
+      const bool views = declared_view && (ret_ty == MIR_STR || is_bytes_ret);
       const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
+      if (declared_view && hl->b->func.ret_borrowed && rty == MIR_STR && hl->slots != NULL &&
+          t->args[0].place < hl->hfn->places.len && hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
+          hl->slots[hl->hfn->places.ptr[t->args[0].place].root] != MIR_NONE) {
+        vals[0] = hl->slots[hl->hfn->places.ptr[t->args[0].place].root];
+        tys[0] = MIR_PTR;
+      }
       uint32_t ext = MIR_NONE;
       const MsSpan rt_span0 = ms_names_span(&hl->cx->module->names, rt_name);
       if (views || view_list) {
@@ -609,7 +623,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     res = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_string_scalar_at"), pt, 3, MIR_INT, false, MR_NONE), pa, 3);
     hl_emit_unwind_check(hl);
   }
-  if (ret_ty != MIR_VOID && dst_ty != MIR_VOID) {
+  if (res != MIR_NONE && ret_ty != MIR_VOID && dst_ty != MIR_VOID) {
     const bool is_view = nk == HLN_STR_VIEW_BYTES;
     hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, !is_view) : res);
     if (is_view && t->dst < hl->hfn->places.len && hl->hfn->places.ptr[t->dst].proj_len == 0 &&
