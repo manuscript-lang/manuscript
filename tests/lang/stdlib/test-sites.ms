@@ -88,4 +88,4 @@ test "source location constants name their use site" {
 	)?
 }
 // expect-exit: 1
-// expect-tests: passed=4 failed=4
+// expect-tests: passed=5 failed=3

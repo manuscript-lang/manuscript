@@ -30,8 +30,9 @@ enum {
   HIR_LF_FLAG  = 1u << 5,
   HIR_LF_SELF   = 1u << 6,
   HIR_LF_INT    = 1u << 7,
-  HIR_LF_ALIAS  = 1u << 8,
-  HIR_LF_BY_REF = 1u << 9
+  HIR_LF_ALIAS     = 1u << 8,
+  HIR_LF_BY_REF    = 1u << 9,
+  HIR_LF_DEFAULTED = 1u << 10
 };
 
 typedef struct HirLocalInfo {
@@ -92,7 +93,8 @@ typedef enum HirRvalueKind {
   HRV_TAG,         /* discriminant / presence check of operand */
   HRV_LEN,         /* list/bytes element count (MIR_INT) */
   HRV_ITER_INIT,   /* iterator cursor init via iterate() or move */
-  HRV_ITER_NEXT    /* iterator cursor advance via next() */
+  HRV_ITER_NEXT,   /* iterator cursor advance via next() */
+  HRV_BENCH_SINK   /* black-box sink for final bench expression */
 } HirRvalueKind;
 
 typedef struct HirRvalue {
@@ -207,6 +209,11 @@ HirProgram *ms_hir_attach(MsCheckProgram *program);
 /* Finds a built HirFunc by (module, decl/expr node), or returns NULL if absent. */
 const HirFunc *ms_hir_find_func(const HirProgram *hir, uint32_t module, MsNode node);
 
+/* Build (or reuse cached) a 0-param HIR function in `module` evaluating `expr` and returning it. */
+uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, const MsExpr *expr);
+uint32_t ms_hir_build_default_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module,
+                                   MsParams prev_params, const MsDef *rec_def, MsTy self_ty, const MsExpr *expr);
+
 /* Releases a built HirProgram and all its arenas/lists. */
 void ms_hir_program_free(HirProgram *hir);
 
@@ -223,7 +230,59 @@ HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, ui
 /* Place overlap query (true if places share a root and agree on their common projection prefix). */
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId a, HirPlaceId b);
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId ancestor, HirPlaceId descendant);
-bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty);
+static inline bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyTable *t = &prog->types;
+  if (ms_ty_kind(t, ty) == MS_TY_PRIMITIVE) {
+    const MsBuiltin bi = ms_ty_builtin(t, ty);
+    return bi != MS_BUILTIN_String && bi != MS_BUILTIN_Bytes;
+  }
+  if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) == 1) {
+    return hir_ty_is_scalar_copy(prog, ms_ty_args(t, ty)[0]);
+  }
+  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
+}
+
+static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {
+  if (e == NULL) return false;
+  switch ((MsExprKind)e->kind) {
+  case MS_E_NUMBER: case MS_E_BOOL: case MS_E_VOID: case MS_E_NAME: return false;
+  case MS_E_TEXT:
+    for (uint32_t i = 0; i < e->u.text.len; i++) if (hir_expr_may_mutate(facts, e->u.text.ptr[i].expr)) return true;
+    return false;
+  case MS_E_MEMBER: return hir_expr_may_mutate(facts, e->u.member.left);
+  case MS_E_UNARY: return hir_expr_may_mutate(facts, e->u.bin.left);
+  case MS_E_BINARY: case MS_E_PROBE: case MS_E_INDEX:
+    return hir_expr_may_mutate(facts, e->u.bin.left) || hir_expr_may_mutate(facts, e->u.bin.right);
+  case MS_E_LIST:
+    for (uint32_t i = 0; i < e->u.list.len; i++) if (hir_expr_may_mutate(facts, e->u.list.ptr[i])) return true;
+    return false;
+  case MS_E_MAP:
+    for (uint32_t i = 0; i < e->u.map.len; i++)
+      if (hir_expr_may_mutate(facts, e->u.map.ptr[i].key) || hir_expr_may_mutate(facts, e->u.map.ptr[i].value)) return true;
+    return false;
+  case MS_E_CALL: {
+    const MsCall *c = facts != NULL ? ms_facts_call(facts, e->id) : NULL;
+    if (c == NULL) return true;
+    for (uint32_t i = 0; i < c->arg_count; i++) if ((c->args[i].flags & MS_PARAM_VAR) != 0) return true;
+    if (hir_expr_may_mutate(facts, e->u.call.callee)) return true;
+    for (uint32_t i = 0; i < e->u.call.args.len; i++) if (hir_expr_may_mutate(facts, e->u.call.args.ptr[i].value)) return true;
+    return false;
+  }
+  default: return true;
+  }
+}
+
+static inline bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+  if (ty == MS_TY_NONE || target == NULL) return false;
+  const MsDef *def = ms_check_def_of(prog, ty);
+  if (def == NULL) return false;
+  if (def == target) return true;
+  for (uint32_t i = 0; i < def->fields.len; i++) {
+    if (ms_check_def_of(prog, def->fields.ptr[i].ty) == target) return true;
+  }
+  return false;
+}
 
 typedef enum HirDiagKind {
   HDIAG_USE_AFTER_MOVE,

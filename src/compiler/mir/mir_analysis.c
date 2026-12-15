@@ -366,21 +366,6 @@ void mir_block_remove(MirBlockData *block, const uint32_t *dead, uint32_t ndead)
 
 uint32_t mir_entry_insert_at(const MirFunc *func) { const MirInstList *e = &func->blocks.ptr[0].insts; return e->len > 0 && e->ptr[0].op == MOP_DepthEnter ? 1u : 0u; }
 
-bool mir_func_is_raw(const MirFunc *func, bool *closes) {
-  bool raw = false;
-  for (size_t b = 0; b < func->blocks.len; b++)
-    for (size_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
-      const MirInst *in = &func->blocks.ptr[b].insts.ptr[i];
-      if (in->op == MOP_Scope || in->op == MOP_ScopeMark) {
-        raw = true;
-        if (closes == NULL) return true;
-        if (mir_is_scope_op(in, MSO_OWN) && in->imm.b >= 2) *closes = true;
-        if (*closes) return true;
-      }
-    }
-  return raw;
-}
-
 static void free_block_lists(MirBlockData *block) { mir_block_param_list_free(&block->params); mir_inst_list_free(&block->insts); }
 
 void mir_func_release(MirFunc *func) {
@@ -544,7 +529,9 @@ static void mv_check_block(Mv *v, const MvDef *defs, const MirDomTree *dom, MirB
     const MirBlockData *dest = &f->blocks.ptr[t->block];
     if (t->nargs != dest->params.len) { mv_err(v, bi, "branch to b%u passes %u args for %u params", t->block, t->nargs, (uint32_t)dest->params.len); continue; }
     for (uint32_t a = 0; a < t->nargs; a++)
-      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value]) mv_err(v, bi, "branch to b%u: arg %%%u type mismatch", t->block, t->args[a]);
+      if (f->values.ptr[t->args[a]] != f->values.ptr[dest->params.ptr[a].value])
+        mv_err(v, bi, "branch to b%u: arg %%%u type mismatch (got %u want %u)", t->block, t->args[a],
+               f->values.ptr[t->args[a]], f->values.ptr[dest->params.ptr[a].value]);
   }
   if (term->kind == MT_CONDBR && f->values.ptr[term->value] != MIR_BOOL) mv_err(v, bi, "condition must be bool");
   else if (term->kind == MT_SWITCH && f->values.ptr[term->value] != MIR_INT) mv_err(v, bi, "switch value must be int");
@@ -671,7 +658,6 @@ static void put_imm(PrintCx *c, const MirImm *im) {
   case MI_STR: put_quoted(c->out, ms_names_span(&m->strings, im->a)); break;
   case MI_TY: mir_print_ty(m, im->a, c->out); break;
   case MI_IDX: case MI_KIND: ms_strbuild_append_u64(c->out, im->a); break;
-  case MI_SCOPE: ms_strbuild_printf(c->out, "%u %u", im->a, im->b); break;
   case MI_FUNC: put_fn(m, c->out, im->a); break;
   case MI_EXT: put(c->out, "@"); put_name(m, c->out, m->externs.ptr[im->a].name); break;
   case MI_TYPE: case MI_TYPEMASK: put_name(m, c->out, m->type_defs.ptr[im->a].name); break;
@@ -686,7 +672,6 @@ static void put_imm(PrintCx *c, const MirImm *im) {
 
 static void put_block(PrintCx *c, size_t bi) {
   static const char *const cc_names[] = {"eq", "ne", "lt", "le", "gt", "ge", "ult", "ule", "ugt", "uge"};
-  static const char *const scope_ops[] = {".begin", ".own", ".end"};
   const MirBlockData *blk = &c->f->blocks.ptr[bi];
   ms_strbuild_printf(c->out, "b%zu", bi);
   if (bi > 0) {
@@ -703,7 +688,6 @@ static void put_block(PrintCx *c, size_t bi) {
     const MirInst *in = &blk->insts.ptr[i]; put(c->out, "  ");
     if (in->res != MIR_NONE) { put_v(c, in->res); put(c->out, ": "); mir_print_ty(c->m, mir_value_ty(c->f, in->res), c->out); put(c->out, " = "); }
     put(c->out, mir_op_info[in->op].name);
-    if (in->op == MOP_Scope) put(c->out, scope_ops[in->imm.i]);
     if (in->imm.tag == MI_KIND) { put(c->out, "."); put(c->out, mir_kind_name((MirOp)in->op, in->imm.a)); }
     else if (in->imm.tag == MI_CC) { put(c->out, "."); put(c->out, cc_names[in->imm.a]); }
     else if (in->imm.tag != MI_NONE) { put(c->out, " "); put_imm(c, &in->imm); }

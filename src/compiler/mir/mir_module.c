@@ -578,12 +578,6 @@ MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_
     while (builder->def_block.len <= inst.res) { mir_idlist_push(&builder->def_block, MIR_NONE); mir_idlist_push(&builder->def_inst, MIR_NONE); }
     builder->def_block.ptr[inst.res] = builder->cur; builder->def_inst.ptr[inst.res] = inst_idx;
   }
-  if (mir_is_scope_op(&inst, MSO_OWN) && nargs == 1) {
-    const MirValue owned = args[0];
-    while (builder->own_block.len <= owned) mir_idlist_push(&builder->own_block, MIR_NONE);
-    const MirBlock prev = builder->own_block.ptr[owned];
-    if (prev == MIR_NONE || builder->func.blocks.ptr[prev].term.kind == MT_RET) builder->own_block.ptr[owned] = builder->cur;
-  }
   return inst.res;
 }
 
@@ -773,7 +767,7 @@ bool mir_b_into_func(MirBuilder *b, MirFunc *out) {
   const bool ok = !b->failed; *out = b->func;
   for (size_t i = 0; i < b->links.len; i++) { mir_idlist_free(&b->links.ptr[i].preds); mir_var_list_free(&b->links.ptr[i].waiting_var); mir_idlist_free(&b->links.ptr[i].waiting_param); }
   mir_block_links_list_free(&b->links); mir_var_info_list_free(&b->vars); mir_def_map_free(&b->defs);
-  mir_idlist_free(&b->forward); mir_idlist_free(&b->def_block); mir_idlist_free(&b->def_inst); mir_idlist_free(&b->own_block);
+  mir_idlist_free(&b->forward); mir_idlist_free(&b->def_block); mir_idlist_free(&b->def_inst);
   return ok;
 }
 

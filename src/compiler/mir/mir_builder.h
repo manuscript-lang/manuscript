@@ -21,7 +21,7 @@ MS_LIST_DEFINE(MirBlockLinksList, mir_block_links_list, MirBlockLinks)
 typedef struct MirBuilder {
   MirModule *module; MirFunc func; MirBlock cur; MirLoc loc;
   MirVarInfoList vars; MirDefMap defs; MirBlockLinksList links;
-  MirIdList forward, def_block, def_inst, own_block;
+  MirIdList forward, def_block, def_inst;
   uint32_t depth; bool failed;
 } MirBuilder;
 
@@ -94,7 +94,6 @@ static inline void mir_b_store_or_put(MirBuilder *b, MirValue addr, MirValue v, 
 static inline MirValue mir_b_slot_with(MirBuilder *b, MirTy ty, MirValue v, bool owns) { const MirValue s = mir_b_slot(b, ty); mir_b_store_or_put(b, s, v, owns); return s; }
 static inline void mir_b_drop(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Drop, v, mir_imm_none(), MIR_NONE); }
 static inline void mir_b_drop_if_owned(MirBuilder *b, MirValue v) { if (v != MIR_NONE && mir_needs_drop(b->module, mir_b_ty(b, v))) mir_b_drop(b, v); }
-static inline void mir_b_disown(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_ScopeMark, v, mir_imm_int(MSM_DISOWN), MIR_NONE); }
 static inline void mir_b_forget(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Forget, v, mir_imm_none(), MIR_NONE); }
 static inline MirValue mir_b_clone(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue mir_b_move_out(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_MoveOut, v, mir_imm_none(), ty); }

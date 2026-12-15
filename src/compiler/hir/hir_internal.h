@@ -29,12 +29,24 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
                             MsPos pos, MsNode ast, HirOwnStats *stats);
 HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces);
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
+bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
+bool hir_is_generic_apply(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
+bool hir_arm_is_opt_some(const MsCheckProgram *prog, const MsArm *arm);
+bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
+void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
+                           bool *is_range_out, bool *is_seq_out);
+HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
-bool hir_call_arg_is_var(const MsCall *call, MsNode node);
+bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);
 uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node);
 void hir_rvalue_clear_unused(HirRvalue *rv);
 
+void hir_build_init_params(HirFunc *fn, const MsCheckProgram *prog, uint32_t module, MsNode node, MsParams params,
+                           uint8_t method_kind, MsTy fixture_ty, uint8_t test_kind, bool is_lambda, MsPos pos);
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,
-                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, bool is_test, MsPos pos);
+                            MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
+                            uint8_t test_kind, MsPos pos);
+bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
+uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo);
 
 #endif

@@ -428,66 +428,67 @@ static bool ensure(Lower *cx, MirTy ty) {
   return true;
 }
 
-static LowerFn synth_begin(Lower *cx, uint32_t slot, MirValue *args, uint32_t nargs) {
+static void synth_begin(Lower *cx, uint32_t slot, MirBuilder *b, MirValue *args, uint32_t nargs) {
   const MirFunc reserved = cx->module->funcs.ptr[slot];
-  LowerFn fn = fn_begin_reserved(cx, &reserved);
-  mir_b_params(&fn.b, args, nargs);
-  return fn;
+  mir_b_init(b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
+  b->func.display = reserved.display;
+  b->func.ret_borrowed = reserved.ret_borrowed;
+  mir_b_params(b, args, nargs);
 }
 
-static bool synth_finish(LowerFn *fn, uint32_t slot, MirValue result, const char *err) {
-  fn_scope_unwind(fn, 0);
-  mir_b_ret(&fn->b, result);
-  return lower_fn_finish(fn, slot, fn->ret == MIR_VOID || result != MIR_NONE, MFK_NORMAL, ML_INTERNAL, err);
+static bool synth_finish(Lower *cx, MirBuilder *b, uint32_t slot, MirValue result, const char *err) {
+  const bool ok = b->func.ret == MIR_VOID || result != MIR_NONE;
+  if (ok) mir_b_ret(b, result);
+  return lower_install_built(cx, slot, b, ok, MFK_NORMAL, ML_INTERNAL) || lower_fail(cx, "%s", err);
 }
 
-static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next);
+static MirValue combine_hash(Lower *cx, MirBuilder *b, MirValue seed, MirValue next);
 
-static MirValue hash_value(LowerFn *fn, MirValue value) {
-  const MirTy ty = fn_val_ty(fn, value);
-  if (fn_ty_data(fn, ty)->kind == MK_ARRAY) return fn_array_hash(fn, value, ty, hash_value, combine_hash);
-  return fn_rt_cstr2(fn, "msrt_slot_hash", mir_b_type_desc(&fn->b, ty), mir_b_slot_with(&fn->b, ty, value, false),
-                     MIR_INT);
+static MirValue hash_value(Lower *cx, MirBuilder *b, MirValue value) {
+  const MirTy ty = mir_b_ty(b, value);
+  if (mir_ty_data(cx->module, ty)->kind == MK_ARRAY) return lower_array_hash(cx, b, value, ty, hash_value, combine_hash);
+  return lower_b_rt2(cx, b, "msrt_slot_hash", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, value, false), MIR_INT);
 }
 
-static MirValue combine_hash(LowerFn *fn, MirValue seed, MirValue next) {
-  return fn_rt_cstr2(fn, "msrt_hash_combine", seed, next, MIR_INT);
+static MirValue combine_hash(Lower *cx, MirBuilder *b, MirValue seed, MirValue next) {
+  return lower_b_rt2(cx, b, "msrt_hash_combine", seed, next, MIR_INT);
 }
 
-static MirValue hash_composite(LowerFn *fn, MirValue value, MirTy ty) {
-  const MirTyData *d = fn_ty_data(fn, ty);
-  if (d->kind == MK_REF) return hash_value(fn, mir_b_load(&fn->b, value, d->elem));
-  if (d->kind == MK_OBJ) return fn_rt_cstr1(fn, "msstd_bigint_hash", value, MIR_INT);
+static MirValue hash_composite(Lower *cx, MirBuilder *b, MirValue value, MirTy ty) {
+  const MirTyData *d = mir_ty_data(cx->module, ty);
+  if (d->kind == MK_REF) return hash_value(cx, b, mir_b_load(b, value, d->elem));
+  if (d->kind == MK_OBJ) return lower_b_rt1(cx, b, "msstd_bigint_hash", value, MIR_INT);
   if (d->is_opt) {
-    LowerPick pick = lower_pick_begin(&fn->b, mir_b_opt_is_some(&fn->b, value), MIR_INT, MM_BORROW);
-    lower_pick_else(&fn->b, &pick,
-                    combine_hash(fn, mir_b_iconst(&fn->b, 1), hash_value(fn, mir_b_opt_get(&fn->b, value, d->elem))));
-    return lower_pick_end(&fn->b, &pick, mir_b_iconst(&fn->b, 0));
+    LowerPick pick = lower_pick_begin(b, mir_b_opt_is_some(b, value), MIR_INT, MM_BORROW);
+    lower_pick_else(b, &pick,
+                    combine_hash(cx, b, mir_b_iconst(b, 1), hash_value(cx, b, mir_b_opt_get(b, value, d->elem))));
+    return lower_pick_end(b, &pick, mir_b_iconst(b, 0));
   }
   if (d->kind != MK_ALT) {
-    const MirTypeDef *def = &fn->cx->module->type_defs.ptr[d->id];
-    MirValue h = mir_b_iconst(&fn->b, 0);
-    for (uint32_t f = 0; f < def->nfields; f++)
-      h = combine_hash(fn, h, hash_value(fn, mir_b_type_get(&fn->b, value, d->id, f, def->fields[f].ty)));
+    const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
+    MirValue h = mir_b_iconst(b, 0);
+    for (uint32_t f = 0; f < def->nfields; f++) {
+      h = combine_hash(cx, b, h, hash_value(cx, b, mir_b_type_get(b, value, d->id, f, def->fields[f].ty)));
+    }
     return h;
   }
-  const MirAltDef *alt = &fn->cx->module->alts.ptr[d->id];
-  const MirValue tag = mir_b_alt_tag(&fn->b, value), start = hash_value(fn, tag);
-  const MirBlock join = mir_b_new_block(&fn->b);
-  const MirValue result = mir_b_add_block_param(&fn->b, join, MIR_INT, MM_BORROW);
+  const MirAltDef *alt = &cx->module->alts.ptr[d->id];
+  const MirValue tag = mir_b_alt_tag(b, value), start = hash_value(cx, b, tag);
+  const MirBlock join = mir_b_new_block(b);
+  const MirValue result = mir_b_add_block_param(b, join, MIR_INT, MM_BORROW);
   for (uint32_t k = 0; k < alt->ncases; k++) {
-    const MirBlock here = mir_b_new_block(&fn->b), next = mir_b_new_block(&fn->b);
-    mir_b_cond_enter(&fn->b, mir_b_icmp(&fn->b, MCC_EQ, tag, mir_b_iconst(&fn->b, k)), here, next);
+    const MirBlock here = mir_b_new_block(b), next = mir_b_new_block(b);
+    mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, k)), here, next);
     MirValue h = start;
     for (uint32_t at = 0; at < alt->cases[k].nfields; at++) {
       const MirTy fty = alt->cases[k].fields[at].ty;
-      if (fty != MIR_VOID) h = combine_hash(fn, h, hash_value(fn, mir_b_alt_get(&fn->b, value, d->id, k, at, fty)));
+      if (fty != MIR_VOID) h = combine_hash(cx, b, h, hash_value(cx, b, mir_b_alt_get(b, value, d->id, k, at, fty)));
     }
-    mir_b_br(&fn->b, join, &h, 1);
-    mir_b_switch_to(&fn->b, next);
+    mir_b_br(b, join, &h, 1);
+    mir_b_switch_to(b, next);
   }
-  mir_b_br(&fn->b, join, &start, 1);
-  mir_b_enter(&fn->b, join);
+  mir_b_br(b, join, &start, 1);
+  mir_b_enter(b, join);
   return result;
 }
 
@@ -508,19 +509,23 @@ bool lower_glue_bodies(Lower *cx, bool *progressed) {
     const LowerGlue glue = cx->glues.ptr[i];
     const MsTy checked = lower_source_type(cx, glue.ty);
     MirValue args[2];
-    LowerFn eq = synth_begin(cx, glue.eq, args, 2);
+    MirBuilder eq;
+    synth_begin(cx, glue.eq, &eq, args, 2);
     const uint32_t own_eq = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
-    const MirValue l = mir_b_load(&eq.b, args[0], glue.ty), r = mir_b_load(&eq.b, args[1], glue.ty);
-    const MirValue same = own_eq != MIR_NONE ? mir_b_call2(&eq.b, own_eq, l, r) : fn_compare_values(&eq, MS_B_EQ, l, r);
-    if (!synth_finish(&eq, glue.eq, same, ERR))
+    const MirValue l = mir_b_load(&eq, args[0], glue.ty), r = mir_b_load(&eq, args[1], glue.ty);
+    const MirValue same = own_eq != MIR_NONE ? mir_b_call2(&eq, own_eq, l, r) : lower_values_equal(cx, &eq, l, r);
+    if (!synth_finish(cx, &eq, glue.eq, same, ERR)) {
       return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
-    LowerFn hash = synth_begin(cx, glue.hash, args, 1);
+    }
+    MirBuilder hash;
+    synth_begin(cx, glue.hash, &hash, args, 1);
     const uint32_t own_hash = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_HASHABLE);
-    const MirValue v = mir_b_load(&hash.b, args[0], glue.ty);
-    const MirValue h = own_hash != MIR_NONE ? mir_b_call1(&hash.b, own_hash, v) : hash_composite(&hash, v, glue.ty);
+    const MirValue v = mir_b_load(&hash, args[0], glue.ty);
+    const MirValue h = own_hash != MIR_NONE ? mir_b_call1(&hash, own_hash, v) : hash_composite(cx, &hash, v, glue.ty);
     cx->glues.ptr[i].lowered = true;
-    if (!synth_finish(&hash, glue.hash, h, ERR))
+    if (!synth_finish(cx, &hash, glue.hash, h, ERR)) {
       return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
+    }
   }
   return true;
 }
@@ -530,25 +535,7 @@ bool lower_default_bodies(Lower *cx, bool *progressed) {
     if (cx->defaults.ptr[i].lowered) continue;
     *progressed = true;
     const LowerDefault item = cx->defaults.ptr[i];
-    const MirFunc reserved = cx->module->funcs.ptr[item.func];
-    LowerFn fn = lower_fn_begin(cx, item.module, &reserved, MFK_NORMAL, 16, false);
-    fn.subst = item.subst;
-    fn.hint = item.ty;
-    fn.default_record_ty = item.record;
-    MirValue params[2];
-    mir_b_params(&fn.b, params, 2);
-    fn.default_base = params[1];
-    mir_b_set_loc(&fn.b, fn_loc(&fn, item.expr->pos));
-    const MirValue value = fn_expr(&fn, item.expr, LW_MOVE);
-    const bool ok = value != MIR_NONE && !fn.failed;
-    if (ok) {
-      const bool owns = fn_val_drops(&fn, value);
-      if (owns) mir_b_disown(&fn.b, value);
-      mir_b_store_or_put(&fn.b, params[0], value, owns);
-      fn_scope_unwind(&fn, 0);
-      mir_b_ret(&fn.b, MIR_NONE);
-    }
-    if (!lower_fn_finish(&fn, item.func, ok, MFK_NORMAL, ML_INTERNAL, "a field default could not be built")) {
+    if (!lower_hir_default_body(cx, &item)) {
       return lower_user_fail(cx, "  while lowering a field default at %u:%u", item.expr->pos.line,
                              item.expr->pos.column);
     }
@@ -557,54 +544,28 @@ bool lower_default_bodies(Lower *cx, bool *progressed) {
   return true;
 }
 
-bool fn_record_operator(LowerFn *fn, MsBinaryOp op, MirValue left, MirValue right, MirCc cc, MirValue *answer) {
-  static const MsHook ARITH[] = {
-      [MS_B_ADD] = MS_HOOK_ADD,    [MS_B_SUB] = MS_HOOK_SUBTRACT,  [MS_B_MUL] = MS_HOOK_MULTIPLY,
-      [MS_B_DIV] = MS_HOOK_DIVIDE, [MS_B_REM] = MS_HOOK_REMAINDER,
-  };
-  const MirTy operand = fn_val_ty(fn, left);
-  if (fn_ty_data(fn, operand)->kind != MK_TYPE) return false;
-  const MsTy checked = lower_source_type(fn->cx, operand);
-  if (checked == MS_TY_NONE) return false;
-  if ((size_t)op < MS_COUNT_OF(ARITH) && ARITH[op] != 0) {
-    const uint32_t method = lower_named_method(fn->cx, checked, ARITH[op]);
-    const MirFunc *funcs = fn->cx->module->funcs.ptr;
-    if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].params[1].ty != fn_val_ty(fn, right))
-      return false;
-    *answer = mir_b_call2(&fn->b, method, left, right);
-    fn_own_result(fn, *answer);
-    return true;
-  }
-  if ((op != MS_B_LT && op != MS_B_GT && op != MS_B_LE && op != MS_B_GE) || operand != fn_val_ty(fn, right))
-    return false;
-  const uint32_t method = lower_named_method(fn->cx, checked, MS_HOOK_COMPARE);
-  const MirFunc *funcs = fn->cx->module->funcs.ptr;
-  if (method == MIR_NONE || funcs[method].nparams != 2 || funcs[method].ret != MIR_INT) return false;
-  const MirValue order = mir_b_call2(&fn->b, method, left, right);
-  *answer = order == MIR_NONE ? order : mir_b_icmp(&fn->b, cc, order, mir_b_iconst(&fn->b, 0));
-  return true;
-}
-
 /* ---- shape hooks for `to_string` and `to_json` ---- */
 
 static uint32_t text_hook(Lower *cx, MirTy ty, uint32_t method) {
   const uint32_t slot = lower_ptr_reserve(cx, "shape.text", 2, MIR_VOID);
   MirValue args[2];
-  LowerFn fn = synth_begin(cx, slot, args, 2);
-  mir_b_put(&fn.b, args[1], mir_b_call1(&fn.b, method, mir_b_load(&fn.b, args[0], ty)));
-  return synth_finish(&fn, slot, MIR_NONE, "a shape hook could not be built") ? slot : MIR_NONE;
+  MirBuilder b;
+  synth_begin(cx, slot, &b, args, 2);
+  mir_b_put(&b, args[1], mir_b_call1(&b, method, mir_b_load(&b, args[0], ty)));
+  return synth_finish(cx, &b, slot, MIR_NONE, "a shape hook could not be built") ? slot : MIR_NONE;
 }
 
 static uint32_t json_hook(Lower *cx, MirTy ty, MirTy tree_ty, uint32_t method) {
   const uint32_t slot = lower_ptr_reserve(cx, "shape.json", 2, MIR_UINT8);
   MirValue args[2];
-  LowerFn fn = synth_begin(cx, slot, args, 2);
-  const MirValue tree = mir_b_call1(&fn.b, method, mir_b_load(&fn.b, args[0], ty));
-  const MirValue holder = mir_b_slot_with(&fn.b, tree_ty, tree, true);
-  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1],
-                                      mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR), holder, MIR_UINT8);
-  mir_b_drop(&fn.b, mir_b_take(&fn.b, holder, tree_ty));
-  return synth_finish(&fn, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
+  MirBuilder b;
+  synth_begin(cx, slot, &b, args, 2);
+  const MirValue tree = mir_b_call1(&b, method, mir_b_load(&b, args[0], ty));
+  const MirValue holder = mir_b_slot_with(&b, tree_ty, tree, true);
+  const MirValue status = lower_b_rt3(cx, &b, "msstd_json_w_value", args[1],
+                                      mir_b_emit0(&b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR), holder, MIR_UINT8);
+  mir_b_drop(&b, mir_b_take(&b, holder, tree_ty));
+  return synth_finish(cx, &b, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
 }
 
 static uint32_t own_hook_method(Lower *cx, MirTy ty, MsHook hook, MirTy *json_tree) {
@@ -623,12 +584,13 @@ static uint32_t own_hook_method(Lower *cx, MirTy ty, MsHook hook, MirTy *json_tr
 static uint32_t shared_json_hook(Lower *cx, MirTy inner_ty) {
   const uint32_t slot = lower_ptr_reserve(cx, "shape.json", 2, MIR_UINT8);
   MirValue args[2];
-  LowerFn fn = synth_begin(cx, slot, args, 2);
+  MirBuilder b;
+  synth_begin(cx, slot, &b, args, 2);
   /* Shared[T]'s single field `cell` points directly to the inner `T` in the shared block. */
-  const MirValue cell = mir_b_load(&fn.b, args[0], MIR_PTR);
-  const MirValue status = fn_rt_cstr3(&fn, "msstd_json_w_value", args[1],
-                                      mir_b_emit0(&fn.b, MOP_Shape, mir_imm_ty(inner_ty), MIR_PTR), cell, MIR_UINT8);
-  return synth_finish(&fn, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
+  const MirValue cell = mir_b_load(&b, args[0], MIR_PTR);
+  const MirValue status = lower_b_rt3(cx, &b, "msstd_json_w_value", args[1],
+                                      mir_b_emit0(&b, MOP_Shape, mir_imm_ty(inner_ty), MIR_PTR), cell, MIR_UINT8);
+  return synth_finish(cx, &b, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
 }
 
 static bool build_shape_hooks(Lower *cx, MirTy ty, uint32_t *text_slot, uint32_t *json_slot) {
@@ -712,8 +674,6 @@ MirValue lower_shape(Lower *cx, MirBuilder *b, MirTy ty) {
   walk_hooks(cx, ty);
   return mir_b_emit0(b, MOP_Shape, mir_imm_ty(ty), MIR_PTR);
 }
-
-MirValue fn_shape(LowerFn *fn, MirTy ty) { return lower_shape(fn->cx, &fn->b, ty); }
 
 /* ---- interface vtables, thunks, and conversions ---- */
 
