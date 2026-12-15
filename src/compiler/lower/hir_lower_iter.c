@@ -659,12 +659,6 @@ static bool hl_local_is_place_ptr(Lower *cx, const LowerInstance *inst, const Mi
   return ndefs > 0 && has_addr_def;
 }
 
-bool hl_is_place_ptr_temp(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
-                          const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, HirPlaceId pid) {
-  if (pid >= hfn->places.len) return false;
-  return hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, hfn->places.ptr[pid].root, 0, NULL);
-}
-
 HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out) {
   if (is_null_out != NULL) *is_null_out = false;
   for (int hop = 0; hop < 4 && pid < hfn->places.len && hfn->places.ptr[pid].proj_len == 0; hop++) {

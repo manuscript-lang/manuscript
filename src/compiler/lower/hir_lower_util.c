@@ -209,13 +209,6 @@ void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *mode
   modes[*cnt] = (uint8_t)MM_BORROW; tys[(*cnt)++] = pty;
 }
 
-const MsTy *hl_subst_targs(Lower *cx, const LowerSubst *subst, const MsTy *targs, uint32_t n, MsTy *buf) {
-  if (n == 0 || subst == NULL || subst->count == 0) return targs;
-  const uint32_t m = n < 16 ? n : 16;
-  for (uint32_t i = 0; i < m; i++) buf[i] = ms_ty_subst(&cx->program->types, targs[i], subst->vars, subst->args, subst->count);
-  return buf;
-}
-
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   MirTy check_ty = dst_ty;
   if (check_ty == MIR_PTR) check_ty = hl_place_mty(hl->cx, hl->subst, hl->hfn, t->dst, hl->receiver_mty);

@@ -184,7 +184,7 @@ static bool clx_cast(ClCx *cx, const MirInst *inst) {
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const cl_binop IBIN_OPS[MIB_COUNT] = {CL_IADD, CL_ISUB, CL_IMUL, CL_BAND, CL_BOR, CL_BXOR, CL_UMULHI, CL_SDIV, CL_SREM};
+  static const cl_binop IBIN_OPS[MIB_COUNT] = {CL_IADD, CL_ISUB, CL_IMUL, CL_BAND, CL_BOR, CL_BXOR, CL_SDIV, CL_SREM};
   static const cl_binop FBIN_OPS[MFB_COUNT] = {CL_FADD, CL_FSUB, CL_FMUL, CL_FDIV};
   static const cl_binop SHIFT_OPS[MSH_COUNT] = {CL_ISHL, CL_SSHR, CL_USHR, CL_ROTL, CL_ROTR};
   if (inst->op == MOP_IBin || inst->op == MOP_FBin || inst->op == MOP_Shift) {

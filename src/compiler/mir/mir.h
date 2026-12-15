@@ -64,7 +64,7 @@ typedef enum MirOp {
 #include "compiler/mir/mir_ops.def"
 #undef MIR_OP
   MOP_COUNT,
-  MOP_IAdd = MOP_COUNT, MOP_ISub, MOP_IMul, MOP_And, MOP_Or, MOP_Xor, MOP_UMulHi, MOP_SDiv, MOP_SRem,
+  MOP_IAdd = MOP_COUNT, MOP_ISub, MOP_IMul, MOP_And, MOP_Or, MOP_Xor, MOP_SDiv, MOP_SRem,
   MOP_IAddChk, MOP_ISubChk, MOP_IMulChk, MOP_UAddChk, MOP_USubChk, MOP_UMulChk, MOP_SDivChk, MOP_SRemChk, MOP_UDivChk, MOP_URemChk
 } MirOp;
 
@@ -101,7 +101,7 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
 #define MIR_SHIFT_LIST(X) X(SHL, "shl") X(SSHR, "sshr") X(USHR, "ushr") X(ROTL, "rotl") X(ROTR, "rotr")
 #define MIR_CAST_LIST(X) X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
 #define MIR_WORD_LIST(X) X(LEN, "len") X(CAP, "cap") X(DATA, "data") X(TABLE, "table")
-#define MIR_IBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(UMULHI, "umulhi") X(SDIV, "sdiv") X(SREM, "srem")
+#define MIR_IBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SDIV, "sdiv") X(SREM, "srem")
 #define MIR_ICHK_LIST(X) X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") X(UDIV, "udiv") X(UREM, "urem")
 #define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
 #define MIR_VBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr")
@@ -288,7 +288,6 @@ void mir_module_init(MirModule *module);
 void mir_module_free(MirModule *module);
 bool mir_type_mask_has(const MirModule *module, const MirImm *imm, uint32_t field);
 MirImm mir_type_mask_make(MirModule *module, uint32_t type, const uint32_t *words, uint32_t nwords);
-MirImm mir_type_mask_one(MirModule *module, uint32_t type, uint32_t low_mask, uint32_t field);
 
 MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
@@ -347,7 +346,6 @@ static inline bool mir_owns(uint64_t owned, uint32_t i) { return i < 32 && ((own
 static inline bool mir_param_is_var(uint64_t owned, uint32_t i) { return i < 32 && ((owned >> (MIR_FN_VAR_SHIFT + i)) & 1) != 0; }
 
 MsName mir_name(MirModule *module, MsSpan text);
-bool mir_name_is(const MirModule *module, MsName name, const char *text);
 uint32_t mir_add_string(MirModule *module, MsSpan text);
 uint32_t mir_add_file(MirModule *module, MsSpan path);
 uint32_t mir_add_func(MirModule *module, const MirFunc *func);
@@ -358,7 +356,6 @@ uint32_t mir_add_vtable(MirModule *module, const MirVtable *vtable);
 uint32_t mir_add_extern(MirModule *module, const MirExtern *external);
 void mir_add_desc_glue(MirModule *module, MirTy type, uint32_t eq, uint32_t hash);
 void mir_funcs_reindex(MirModule *module);
-void mir_decls_reindex(MirModule *module);
 uint32_t mir_func_by_name(const MirModule *module, MsName name);
 uint32_t mir_type_by_name(const MirModule *module, MsName name);
 uint32_t mir_extern_by_name(const MirModule *module, MsName name);

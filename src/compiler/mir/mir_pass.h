@@ -6,12 +6,10 @@
 
 uint32_t mir_extern_get(MirModule *module, MsSpan name, const MirTy *params, uint32_t nparams, MirTy ret, bool leaf, MirRole role);
 bool mir_is_plain_memory(const MirModule *module, MirTy ty, bool allow_ptr);
-bool mir_drops_plain_memory(const MirModule *module, MirTy ty);
 MirValue *mir_args_copy(MirModule *module, const MirValue *args, uint32_t count);
 MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args, uint32_t count);
 MirValue mir_block_emit(MirModule *module, MirFunc *func, MirBlockData *block, MirOp op, const MirValue *args, uint32_t count, MirImm imm, MirTy ty, MirLoc loc);
 void mir_block_set_insts(MirBlockData *block, MirInstList *insts);
-MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func);
 bool *mir_parking_funcs(MsArena *arena, const MirModule *module);
 bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst);
 

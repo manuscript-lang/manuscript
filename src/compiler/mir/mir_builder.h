@@ -6,7 +6,7 @@
 #include "compiler/mir/mir.h"
 
 typedef uint32_t MirVar;
-typedef struct MirVarInfo { MirTy ty; uint8_t mode; bool single; MirValue only_def; } MirVarInfo;
+typedef struct MirVarInfo { MirTy ty; uint8_t mode; } MirVarInfo;
 MS_LIST_DEFINE(MirVarInfoList, mir_var_info_list, MirVarInfo)
 MS_LIST_DEFINE(MirVarList, mir_var_list, MirVar)
 
@@ -26,7 +26,6 @@ typedef struct MirBuilder {
 } MirBuilder;
 
 void mir_b_init(MirBuilder *builder, MirModule *module, MsName name, const MirParam *params, uint32_t count, MirTy ret);
-void mir_b_init_fast_path(MirBuilder *builder, MirModule *module, MsName name, const MirParam *params, uint32_t count, MirTy ret);
 MS_NODISCARD bool mir_b_into_func(MirBuilder *builder, MirFunc *out);
 MS_NODISCARD bool mir_b_finish(MirBuilder *builder, uint32_t *id);
 
@@ -41,8 +40,6 @@ static inline const MirInst *mir_b_def_inst(const MirBuilder *b, MirValue v, Mir
 static inline void mir_b_set_loc(MirBuilder *b, MirLoc loc) { b->loc = loc; }
 static inline void mir_b_switch_to(MirBuilder *b, MirBlock blk) { b->cur = blk; }
 
-uint32_t mir_b_open_scope(MirBuilder *builder, MsName name, uint32_t file, uint32_t call_line);
-void mir_b_close_scope(MirBuilder *builder, uint32_t outer);
 void mir_b_params(const MirBuilder *builder, MirValue *out, uint32_t count);
 MirBlock mir_b_new_block(MirBuilder *builder);
 MirValue mir_b_add_block_param(MirBuilder *builder, MirBlock block, MirTy ty, MirMode mode);
@@ -66,7 +63,6 @@ void mir_b_fault(MirBuilder *builder, MirFault kind);
 void mir_b_unreachable(MirBuilder *builder);
 
 MirVar mir_b_declare_var(MirBuilder *builder, MirTy ty, MirMode mode);
-MirVar mir_b_declare_single(MirBuilder *builder, MirTy ty, MirMode mode);
 void mir_b_def_var(MirBuilder *builder, MirVar var, MirValue value);
 MirValue mir_b_use_var(MirBuilder *builder, MirVar var);
 void mir_b_seal_block(MirBuilder *builder, MirBlock block);
@@ -117,16 +113,10 @@ static inline MirValue mir_b_opt_unbox(MirBuilder *b, MirValue opt, MirTy elem) 
 static inline void mir_b_alt_release(MirBuilder *b, MirValue v, uint32_t alt, uint32_t k, uint32_t mask) { (void)mir_b_emit1(b, MOP_Release, v, mir_imm_altmask(alt, k, mask), MIR_NONE); }
 static inline MirValue mir_b_str_lit(MirBuilder *b, MsSpan text) { return mir_b_emit0(b, MOP_Lit, mir_imm_str(mir_add_string(b->module, text)), MIR_STR); }
 static inline MirValue mir_b_str_cstr(MirBuilder *b, const char *text) { return mir_b_str_lit(b, ms_span_of_text(text)); }
-static inline MirValue mir_b_not(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_Not, v, mir_imm_none(), MIR_BOOL); }
 static inline MirValue mir_b_ptr_field(MirBuilder *b, MirValue a, uint32_t def, uint32_t f) { return mir_b_emit1(b, MOP_PtrField, a, mir_imm_field(def, f), MIR_PTR); }
-static inline MirValue mir_b_ptr_alt(MirBuilder *b, MirValue a, uint32_t alt, uint32_t k, uint32_t f) { return mir_b_emit1(b, MOP_PtrAlt, a, mir_imm_altfield(alt, k, f), MIR_PTR); }
 static inline MirValue mir_b_ptr_of(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_PtrOf, v, mir_imm_none(), MIR_PTR); }
 static inline MirValue mir_b_ptr_null(MirBuilder *b) { return mir_b_emit0(b, MOP_Const, mir_imm_int(0), MIR_PTR); }
 static inline MirValue mir_b_ptr_is_null(MirBuilder *b, MirValue a) { return mir_b_icmp(b, MCC_EQ, a, mir_b_ptr_null(b)); }
-static inline MirValue mir_b_str_byte(MirBuilder *b, MirValue s, MirValue at) {
-  const MirValue data = mir_b_emit1(b, MOP_StrData, s, mir_imm_none(), MIR_PTR);
-  return mir_b_emit1(b, MOP_PtrLoadU, mir_b_emit2(b, MOP_PtrAdd, data, at, mir_imm_none(), MIR_PTR), mir_imm_int(1), MIR_INT);
-}
 static inline MirValue mir_b_closure_cap(MirBuilder *b, MirValue env, uint32_t i, MirTy ty) { return mir_b_emit1(b, MOP_ClosureCap, env, mir_imm_idx(i), ty); }
 MirValue mir_b_array_get(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem);
 void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, MirTy elem);

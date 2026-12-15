@@ -92,16 +92,7 @@ MirImm mir_type_mask_make(MirModule *module, uint32_t type, const uint32_t *word
   return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = start, .c = nwords};
 }
 
-MirImm mir_type_mask_one(MirModule *module, uint32_t type, uint32_t low_mask, uint32_t field) {
-  if (field < 32) return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = low_mask | (UINT32_C(1) << field), .c = 0};
-  const uint32_t nwords = field / 32 + 1, start = (uint32_t)module->field_masks.len;
-  mir_idlist_push(&module->field_masks, low_mask);
-  for (uint32_t w = 1; w < nwords; w++) mir_idlist_push(&module->field_masks, w == field / 32 ? UINT32_C(1) << (field % 32) : 0);
-  return (MirImm){.tag = MI_TYPEMASK, .a = type, .b = start, .c = nwords};
-}
-
 MsName mir_name(MirModule *module, MsSpan text) { return ms_names_intern(&module->names, text); }
-bool mir_name_is(const MirModule *module, MsName name, const char *text) { return ms_span_is_text(ms_names_span(&module->names, name), text); }
 uint32_t mir_add_string(MirModule *module, MsSpan text) { return ms_names_intern(&module->strings, text); }
 uint32_t mir_add_file(MirModule *module, MsSpan path) { ms_span_list_push(&module->files, ms_arena_copy(&module->arena, path)); return (uint32_t)(module->files.len - 1); }
 
@@ -123,12 +114,6 @@ static void mir_opt_index(MirModule *module, MirTy elem, uint32_t alt) {
   const MsName key = ms_names_intern(&module->opt_keys, opt_key(&elem));
   while (module->opt_alts.len <= key) mir_idlist_push(&module->opt_alts, MIR_NONE);
   module->opt_alts.ptr[key] = alt;
-}
-
-void mir_decls_reindex(MirModule *module) {
-  mir_funcs_reindex(module);
-  mir_idlist_clear(&module->by_type); for (size_t i = 0; i < module->type_defs.len; i++) index_add(&module->by_type, module->type_defs.ptr[i].name, (uint32_t)i);
-  mir_idlist_clear(&module->by_extern); for (size_t i = 0; i < module->externs.len; i++) index_add(&module->by_extern, module->externs.ptr[i].name, (uint32_t)i);
 }
 
 uint32_t mir_add_type(MirModule *module, MsName name) { mir_type_def_list_push(&module->type_defs, (MirTypeDef){.name = name}); const uint32_t id = (uint32_t)(module->type_defs.len - 1); index_add(&module->by_type, name, id); return id; }
@@ -383,7 +368,6 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
 }
 
 bool mir_is_plain_memory(const MirModule *module, MirTy ty, bool allow_ptr) { MirTyList path = {0}; const bool plain = plain_in(module, ty, &path, allow_ptr); mir_tylist_free(&path); return plain; }
-bool mir_drops_plain_memory(const MirModule *module, MirTy ty) { return mir_is_plain_memory(module, ty, true); }
 
 MirValue *mir_args_copy(MirModule *module, const MirValue *args, uint32_t count) {
   MirValue *copy = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, count);
@@ -394,11 +378,6 @@ MirValue *mir_args_copy(MirModule *module, const MirValue *args, uint32_t count)
 MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args, uint32_t count) {
   MirInst inst = {.res = res, .loc = loc, .args = args, .nargs = count};
   mir_set_op(&inst, op, imm); return inst;
-}
-
-MirFunc mir_func_stand_in(MirModule *module, const MirFunc *func) {
-  MirFunc stand_in; mir_func_init(module, &stand_in, MS_NAME_EMPTY, func->params, func->nparams, func->ret);
-  stand_in.ret_borrowed = func->ret_borrowed; stand_in.ret_view = func->ret_view; return stand_in;
 }
 
 static bool parks_directly(const MirModule *module, const MirInst *inst) {
@@ -549,15 +528,6 @@ void mir_b_init(MirBuilder *builder, MirModule *module, MsName name, const MirPa
   links_of(builder, 0)->sealed = true;
 }
 
-void mir_b_init_fast_path(MirBuilder *builder, MirModule *module, MsName name, const MirParam *params, uint32_t count, MirTy ret) {
-  MsStrBuild unique = ms_strbuild_new();
-  ms_strbuild_append_text(&unique, "__ms_fast_"); ms_strbuild_append(&unique, ms_names_span(&module->names, name));
-  ms_strbuild_printf(&unique, ".%u", (unsigned)module->funcs.len);
-  const MsName unique_name = mir_name(module, ms_strbuild_span(&unique)); ms_strbuild_free(&unique);
-  mir_b_init(builder, module, unique_name, params, count, ret);
-  builder->func.linkage = ML_INTERNAL; builder->func.inline_hint = MINL_ALWAYS;
-}
-
 void mir_b_params(const MirBuilder *builder, MirValue *out, uint32_t count) {
   const MirBlockParamList *entry = &builder->func.blocks.ptr[0].params;
   for (uint32_t i = 0; i < count; i++) out[i] = i < entry->len ? entry->ptr[i].value : MIR_NONE;
@@ -642,11 +612,9 @@ void mir_b_unreachable(MirBuilder *b) { (void)end_term(b, MT_UNREACHABLE); recor
 
 /* ---- variables ---- */
 
-static MirVar declare(MirBuilder *b, MirTy ty, MirMode mode, bool single) { mir_var_info_list_push(&b->vars, (MirVarInfo){ty, (uint8_t)mode, single, MIR_NONE}); return (MirVar)(b->vars.len - 1); }
-MirVar mir_b_declare_var(MirBuilder *b, MirTy ty, MirMode mode) { return declare(b, ty, mode, false); }
-MirVar mir_b_declare_single(MirBuilder *b, MirTy ty, MirMode mode) { return declare(b, ty, mode, true); }
+MirVar mir_b_declare_var(MirBuilder *b, MirTy ty, MirMode mode) { mir_var_info_list_push(&b->vars, (MirVarInfo){ty, (uint8_t)mode}); return (MirVar)(b->vars.len - 1); }
 static void set_def(MirBuilder *b, MirVar var, MirBlock block, MirValue value) { mir_def_map_put(&b->defs, (MirVarBlock){var, block}, value); }
-void mir_b_def_var(MirBuilder *b, MirVar var, MirValue value) { if (b->vars.ptr[var].single) b->vars.ptr[var].only_def = value; else set_def(b, var, b->cur, value); }
+void mir_b_def_var(MirBuilder *b, MirVar var, MirValue value) { set_def(b, var, b->cur, value); }
 
 static uint32_t param_index(const MirBuilder *b, MirBlock block, MirValue param) {
   const MirBlockParamList *p = &b->func.blocks.ptr[block].params;
@@ -729,11 +697,9 @@ static MirValue read_var_slow(MirBuilder *b, MirVar var, MirBlock block) {
 }
 
 static MirValue read_var(MirBuilder *b, MirVar var, MirBlock block) {
-  const MirVarInfo info = b->vars.ptr[var];
-  if (info.single) return resolve(b, info.only_def);
   const MirValue *known = mir_def_map_get(&b->defs, (MirVarBlock){var, block});
   if (known != NULL) return resolve(b, *known);
-  if (++b->depth > MAX_READ_DEPTH) { b->failed = true; b->depth--; return info.only_def; }
+  if (++b->depth > MAX_READ_DEPTH) { b->failed = true; b->depth--; return MIR_NONE; }
   const MirValue value = read_var_slow(b, var, block);
   set_def(b, var, block, value); b->depth--; return value;
 }
@@ -776,13 +742,6 @@ bool mir_b_finish(MirBuilder *builder, uint32_t *id) {
   if (!mir_b_into_func(builder, &func)) return false;
   *id = mir_add_func(module, &func); return true;
 }
-
-uint32_t mir_b_open_scope(MirBuilder *builder, MsName name, uint32_t file, uint32_t call_line) {
-  const uint32_t outer = builder->loc.scope;
-  mir_scope_list_push(&builder->func.scopes, (MirScope){.name = name, .file = file, .parent = outer, .call_line = call_line});
-  builder->loc.scope = (uint32_t)builder->func.scopes.len; return outer;
-}
-void mir_b_close_scope(MirBuilder *builder, uint32_t outer) { builder->loc.scope = outer; }
 
 static MirValue array_elem_ptr(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem) {
   MirLayouts l; mir_layouts_init(&l, b->module); const uint32_t stride = mir_type_mem(&l, elem).size; mir_layouts_free(&l);
