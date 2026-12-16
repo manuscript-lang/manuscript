@@ -274,31 +274,9 @@ export fn fs_file_writer(native NativeFile) WriteStream[Bytes] {
 	return WriteStream[Bytes](FileSink(native))
 }
 
-// The number of lines in `raw`: one per `\n`, plus an unterminated last line.
-export fn fs_line_total(raw &Bytes) UInt {
-	var total UInt = 0
-	var at UInt = 0
-
-	while at < raw.length() {
-		total += 1
-
-		nl := raw.index_of_byte(10, at)
-		if nl == null { break }
-
-		at = nl + 1
-	}
-
-	return total
-}
-
-// Whether the last line of `raw` has its `\n` (an empty `raw` counts as terminated).
-export fn fs_ends_with_newline(raw &Bytes) Bool {
-	return raw.is_empty() or raw[raw.length() - 1] == b'\n'
-}
-
 // The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
 // trailing `\r`.
-export fn fs_split_lines(text &String, terminated Bool) List[String] {
+export fn fs_split_lines(text &String) List[String] {
 	raw := text.view_bytes()
 	var out = List[String]()
 	var start UInt = 0
@@ -307,7 +285,7 @@ export fn fs_split_lines(text &String, terminated Bool) List[String] {
 		nl := raw.index_of_byte(10, start)
 		i := nl or raw.length()
 		var end = i
-		if (nl != null or terminated) and end > start and raw[end - 1] == b'\r' {
+		if nl != null and end > start and raw[end - 1] == b'\r' {
 			end -= 1
 		}
 		out.append(text.view(start, end).clone())
