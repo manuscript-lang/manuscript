@@ -400,6 +400,10 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   return mir_b_ptr_field(hl->b, mir_b_opt_get(hl->b, opt_slot, MIR_PTR), slot_id, 2);
 }
 
+static void mark_place_slot(const HirFunc *hfn, HirPlaceId p, uint8_t *needs_slot) {
+  if (p < hfn->places.len) needs_slot[hfn->places.ptr[p].root] = 1;
+}
+
 static void mark_op_slot(const HirFunc *hfn, const MsFacts *facts, HirOperand op, uint8_t *needs_slot, bool check_ref) {
   if (op.place >= hfn->places.len) return;
   if ((op.mode == HIR_MOVE && hfn->places.ptr[op.place].proj_len > 0) ||
@@ -413,25 +417,24 @@ static void mark_op_slot(const HirFunc *hfn, const MsFacts *facts, HirOperand op
 bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
                            const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure,
                            uint8_t *needs_slot) {
-  const size_t nblocks = hfn->blocks.len;
-  const size_t nlocals = hfn->locals.len;
+  const size_t nblocks = hfn->blocks.len, nlocals = hfn->locals.len;
   bool fn_has_call = false;
   for (size_t bi = 0; bi < nblocks; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind == HS_ASSIGN && s.dst < hfn->places.len &&
-          (hfn->places.ptr[s.dst].proj_len > 0 || (s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag))) {
-        needs_slot[hfn->places.ptr[s.dst].root] = 1;
-      }
-      if (s.kind == HS_ASSIGN && s.rvalue.a.place < hfn->places.len &&
-          (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT ||
-           (s.rvalue.kind == HRV_REF &&
-            (hfn->locals.ptr[hfn->places.ptr[s.rvalue.a.place].root].flags & HIR_LF_VAR) != 0))) {
-        needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
-      }
-      if (s.kind == HS_ASSIGN && s.rvalue.kind == HRV_MAKE_CLOSURE) {
-        const HirProgram *hir = cx->program->hir;
+      if (s.kind == HS_ASSIGN) {
+        if (s.dst < hfn->places.len &&
+            (hfn->places.ptr[s.dst].proj_len > 0 || (s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag))) {
+          needs_slot[hfn->places.ptr[s.dst].root] = 1;
+        }
+        if (s.rvalue.a.place < hfn->places.len &&
+            (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT ||
+             (s.rvalue.kind == HRV_REF &&
+              (hfn->locals.ptr[hfn->places.ptr[s.rvalue.a.place].root].flags & HIR_LF_VAR) != 0))) {
+          needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
+        }
+        const HirProgram *hir = s.rvalue.kind == HRV_MAKE_CLOSURE ? cx->program->hir : NULL;
         if (hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
           const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
           for (size_t k = 0; k < child->captures.len; k++) {
@@ -439,76 +442,56 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
             if (ol < nlocals && (hfn->locals.ptr[ol].flags & HIR_LF_VAR) != 0) needs_slot[ol] = 1;
           }
         }
-      }
-      if (s.kind == HS_ASSIGN) {
         mark_op_slot(hfn, facts, s.rvalue.a, needs_slot, true);
         mark_op_slot(hfn, facts, s.rvalue.b, needs_slot, false);
         for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) mark_op_slot(hfn, facts, s.rvalue.args[ai], needs_slot, true);
-      }
-      if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL && s.dst < hfn->places.len) {
-        needs_slot[hfn->places.ptr[s.dst].root] = 1;
-      }
-      if (s.kind == HS_STORAGE_DEAD && s.flag_val && s.local < nlocals) {
+      } else if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL) {
+        mark_place_slot(hfn, s.dst, needs_slot);
+      } else if (s.kind == HS_STORAGE_DEAD && s.flag_val && s.local < nlocals) {
         needs_slot[s.local] = 1;
       }
     }
     const HirTerm t = bb->term;
     mark_op_slot(hfn, facts, t.value, needs_slot, false);
     for (uint32_t j = 0; j < t.nargs; j++) mark_op_slot(hfn, facts, t.args[j], needs_slot, t.kind == HT_CALL);
-    if (inst != NULL && inst->target.place && t.kind == HT_RETURN && t.value.place < hfn->places.len) {
-      needs_slot[hfn->places.ptr[t.value.place].root] = 1;
-      const HirPlaceId sp = hl_place_ret_src(hfn, bb, t.value.place, NULL);
-      if (sp < hfn->places.len) needs_slot[hfn->places.ptr[sp].root] = 1;
+    if (inst != NULL && inst->target.place && t.kind == HT_RETURN) {
+      mark_place_slot(hfn, t.value.place, needs_slot);
+      mark_place_slot(hfn, hl_place_ret_src(hfn, bb, t.value.place, NULL), needs_slot);
     }
     if (t.kind != HT_CALL) continue;
     fn_has_call = true;
     const MsCall *call = ms_facts_call(facts, t.ast);
     if (call == NULL) {
-      if (t.nargs == 3 && t.args[0].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
+      if (t.nargs == 3) mark_place_slot(hfn, t.args[0].place, needs_slot);
       continue;
     }
     for (uint32_t i = 0; i < call->arg_count && i < t.nargs; i++) {
       if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
-        const MsNode target = call->args[i].node.node;
-        HirOperand op = t.args[i];
-        for (uint32_t j = 0; j < t.nargs; j++) {
-          if (t.args[j].ast == target) { op = t.args[j]; break; }
-        }
-        if (op.place < hfn->places.len) needs_slot[hfn->places.ptr[op.place].root] = 1;
+        mark_place_slot(hfn, hl_call_arg_op(&t, call, i).place, needs_slot);
       }
     }
     if (t.value.place != HIR_NO_PLACE) {
       const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
       const MirTyData *cd = cty != MIR_NONE ? mir_ty_data(cx->module, cty) : NULL;
-      if (cd != NULL && cd->kind == MK_FN) {
-        for (uint32_t i = 0; i < cd->nargs && i < t.nargs; i++) {
-          if (mir_param_is_var(cd->owned, i) && t.args[i].place < hfn->places.len) {
-            needs_slot[hfn->places.ptr[t.args[i].place].root] = 1;
-          }
-        }
+      for (uint32_t i = 0; cd != NULL && cd->kind == MK_FN && i < cd->nargs && i < t.nargs; i++) {
+        if (mir_param_is_var(cd->owned, i)) mark_place_slot(hfn, t.args[i].place, needs_slot);
       }
     }
-    if (call->callee.kind == MS_REF_FUNCTION && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
+    if (call->callee.kind == MS_REF_FUNCTION && t.nargs >= 1) {
       const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
       if (hl_is_c_fn(cx, sym) &&
           ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "pointer_to")) {
-        needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
+        mark_place_slot(hfn, t.args[0].place, needs_slot);
       }
     }
-    if (call->callee.kind == MS_REF_METHOD && t.nargs >= 1 && t.args[0].place < hfn->places.len) {
+    if (call->callee.kind == MS_REF_METHOD && t.nargs >= 1) {
       const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
-      if (entry != NULL && entry->source != NULL && entry->source->mutating) {
-        needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
-      }
+      if (entry != NULL && entry->source != NULL && entry->source->mutating) mark_place_slot(hfn, t.args[0].place, needs_slot);
     }
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
-    const bool is_place_call =
-        (dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
-        hir_declared_view_result(cx->program, &call->callee);
-    if (is_place_call) {
-      for (uint32_t j = 0; j < t.nargs; j++) {
-        if (t.args[j].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[j].place].root] = 1;
-      }
+    if ((dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
+        hir_declared_view_result(cx->program, &call->callee)) {
+      for (uint32_t j = 0; j < t.nargs; j++) mark_place_slot(hfn, t.args[j].place, needs_slot);
     }
   }
   for (size_t i = 0; i < nlocals; i++) {
@@ -523,16 +506,11 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
   return fn_has_call;
 }
 
-static MirTyKind hl_lane_kind(const HirLowerCtx *hl, MirTy vec) {
-  return (MirTyKind)mir_ty_data(hl->cx->module, mir_ty_data(hl->cx->module, vec)->elem)->kind;
-}
-static bool hl_lane_is_float(MirTyKind k) { return k == MK_FLOAT || k == MK_FLOAT32; }
-static bool hl_lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
-static MirTy hl_mask_type(HirLowerCtx *hl, MirTy vec) {
-  return mir_ty_vec(hl->cx->module, MIR_BOOL, mir_ty_data(hl->cx->module, vec)->id);
-}
+static MirTy hl_lane_ty(const HirLowerCtx *hl, MirTy vec) { return mir_ty_data(hl->cx->module, vec)->elem; }
+static MirTyKind hl_lane_kind(const HirLowerCtx *hl, MirTy vec) { return (MirTyKind)mir_ty_data(hl->cx->module, hl_lane_ty(hl, vec))->kind; }
+static MirTy hl_mask_type(HirLowerCtx *hl, MirTy vec) { return mir_ty_vec(hl->cx->module, MIR_BOOL, mir_ty_data(hl->cx->module, vec)->id); }
 static MirValue hl_splat_const(HirLowerCtx *hl, MirTy vec, int64_t bits) {
-  const MirTy elem = mir_ty_data(hl->cx->module, vec)->elem;
+  const MirTy elem = hl_lane_ty(hl, vec);
   const MirValue lane = elem == MIR_BOOL ? mir_b_bconst(hl->b, bits != 0) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bits), elem);
   return mir_b_emit1(hl->b, MOP_VecSplat, lane, mir_imm_none(), vec);
 }
@@ -560,19 +538,17 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
       {"equal_lanes", -1, MCC_EQ}, {"not_equal_lanes", -1, MCC_NE}, {"less_lanes", -1, MCC_LT},
       {"less_equal_lanes", -1, MCC_LE}, {"greater_lanes", -1, MCC_GT}, {"greater_equal_lanes", -1, MCC_GE},
   };
-  const MirTy vec = mir_b_ty(hl->b, args[0]);
-  const MirTyKind lane = hl_lane_kind(hl, vec);
+  const MirTy vec = mir_b_ty(hl->b, args[0]), elem = hl_lane_ty(hl, vec);
+  const MirTyKind lane = (MirTyKind)mir_ty_data(hl->cx->module, elem)->kind;
+  const bool is_flt = hl_ty_is_float(elem), is_uns = hl_ty_is_unsigned(hl->cx->module, elem);
   for (size_t i = 0; argc == 2 && i < MS_COUNT_OF(OPS); i++) {
     if (!ms_span_is_text(op, OPS[i].name)) continue;
     if (OPS[i].kind >= 0) return *out = hl_vec_bin(hl, (MirVBin)OPS[i].kind, args[0], args[1]), true;
-    const MirCc cc = hl_lane_is_unsigned(lane) ? mir_cc_unsigned((MirCc)OPS[i].cc) : (MirCc)OPS[i].cc;
-    return *out = hl_vec_cmp(hl, cc, args[0], args[1]), true;
+    return *out = hl_vec_cmp(hl, is_uns ? mir_cc_unsigned((MirCc)OPS[i].cc) : (MirCc)OPS[i].cc, args[0], args[1]), true;
   }
   if (argc == 2 && (ms_span_is_text(op, "min") || ms_span_is_text(op, "max"))) {
     const bool lo = ms_span_is_text(op, "min");
-    const MirVBin k = hl_lane_is_float(lane) ? (lo ? MVB_FMIN : MVB_FMAX)
-                                             : hl_lane_is_unsigned(lane) ? (lo ? MVB_UMIN : MVB_UMAX)
-                                                                         : (lo ? MVB_SMIN : MVB_SMAX);
+    const MirVBin k = is_flt ? (lo ? MVB_FMIN : MVB_FMAX) : is_uns ? (lo ? MVB_UMIN : MVB_UMAX) : (lo ? MVB_SMIN : MVB_SMAX);
     return *out = hl_vec_bin(hl, k, args[0], args[1]), true;
   }
   if (argc == 1 && ms_span_is_text(op, "bit_not")) {
@@ -581,11 +557,11 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
   }
   if (argc == 1 && ms_span_is_text(op, "negate")) {
     MirValue zero;
-    if (hl_lane_is_float(lane)) {
+    if (is_flt) {
       const double mz = -0.0;
       MirImm imm = {.tag = MI_FLOAT};
       __builtin_memcpy(&imm.i, &mz, sizeof mz);
-      zero = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_emit0(hl->b, MOP_Const, imm, mir_ty_data(hl->cx->module, vec)->elem), mir_imm_none(), vec);
+      zero = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_emit0(hl->b, MOP_Const, imm, elem), mir_imm_none(), vec);
     } else {
       zero = hl_splat_const(hl, vec, 0);
     }
@@ -601,7 +577,6 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
   }
   if (argc == 2 && (ms_span_is_text(op, "shift_left") || ms_span_is_text(op, "shift_right"))) {
     const bool left = ms_span_is_text(op, "shift_left");
-    const MirTy elem = mir_ty_data(hl->cx->module, vec)->elem;
     const int64_t last = (lane == MK_INT8 || lane == MK_UINT8 ? 8 : lane == MK_INT16 || lane == MK_UINT16 ? 16 : lane == MK_INT32 || lane == MK_UINT32 ? 32 : 64) - 1;
     const MirBlock ok = lower_branch_fail(hl->b, mir_b_icmp(hl->b, MCC_LT, args[1], mir_b_iconst(hl->b, 0)), true, true);
     hl_panic_with_repr(hl, "shift count must not be negative, found ", args[1], MIR_INT);
@@ -609,10 +584,10 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     const MirValue past = mir_b_icmp(hl->b, MCC_GT, args[1], mir_b_iconst(hl->b, last));
     MirValue amt = mir_b_select(hl->b, past, mir_b_iconst(hl->b, last), args[1]);
     if (elem != MIR_INT) amt = mir_b_emit1(hl->b, MOP_Conv, amt, mir_imm_none(), elem);
-    const MirVBin vop = left ? MVB_SHL : hl_lane_is_unsigned(lane) ? MVB_LSHR : MVB_ASHR;
+    const MirVBin vop = left ? MVB_SHL : is_uns ? MVB_LSHR : MVB_ASHR;
     const MirValue shifted = hl_vec_bin(hl, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
     if (vop == MVB_ASHR) return *out = shifted, true;
-    const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), mir_ty_vec(hl->cx->module, MIR_BOOL, mir_ty_data(hl->cx->module, vec)->id));
+    const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), hl_mask_type(hl, vec));
     return *out = mir_b_emit3(hl->b, MOP_VecSelect, mask, hl_splat_const(hl, vec, 0), shifted, mir_imm_none(), vec), true;
   }
   if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {

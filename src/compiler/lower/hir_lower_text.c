@@ -419,18 +419,12 @@ void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *o
   const MirValue pv = opt_params[root];
   const MirTy lty = hl->local_tys[root];
   const MirBlock some_bb = mir_b_new_block(hl->b);
-  mir_b_cond(hl->b, mir_b_opt_is_some(hl->b, pv), some_bb, hl->mblocks[t->alt]);
+  mir_b_cond_enter(hl->b, mir_b_opt_is_some(hl->b, pv), some_bb, hl->mblocks[t->alt]);
   mir_reachable[t->alt] = 1;
-  mir_b_seal_block(hl->b, some_bb);
-  mir_b_switch_to(hl->b, some_bb);
   const bool moves = hl->stub->params[root + hl->poff].mode == MM_MOVE;
   const MirValue unwrapped = moves ? mir_b_opt_unbox(hl->b, pv, lty) : mir_b_opt_get(hl->b, pv, lty);
-  if (hl->slots[root] != MIR_NONE) {
-    if (moves && mir_needs_drop(hl->cx->module, lty)) mir_b_put(hl->b, hl->slots[root], unwrapped);
-    else mir_b_store(hl->b, hl->slots[root], unwrapped);
-  } else {
-    mir_b_def_var(hl->b, hl->vars[root], unwrapped);
-  }
+  if (hl->slots[root] != MIR_NONE) mir_b_store_or_put(hl->b, hl->slots[root], unwrapped, moves && mir_needs_drop(hl->cx->module, lty));
+  else mir_b_def_var(hl->b, hl->vars[root], unwrapped);
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   mir_reachable[t->target] = 1;
 }
@@ -439,17 +433,13 @@ void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags) {
   if (def_drop_flags == NULL) return;
   for (uint32_t i = 0; i < hl->hfn->nparams; i++) {
     if (def_drop_flags[i] == MIR_NONE) continue;
-    const MirValue flag = mir_b_load(hl->b, def_drop_flags[i], MIR_BOOL);
     const MirBlock drop_bb = mir_b_new_block(hl->b), done_bb = mir_b_new_block(hl->b);
-    mir_b_cond(hl->b, flag, drop_bb, done_bb);
-    mir_b_seal_block(hl->b, drop_bb);
-    mir_b_switch_to(hl->b, drop_bb);
+    mir_b_cond_enter(hl->b, mir_b_load(hl->b, def_drop_flags[i], MIR_BOOL), drop_bb, done_bb);
     const MirValue v = hl->slots[i] != MIR_NONE ? mir_b_load(hl->b, hl->slots[i], hl->local_tys[i])
                                                 : mir_b_use_var(hl->b, hl->vars[i]);
     mir_b_drop(hl->b, v);
     mir_b_jmp(hl->b, done_bb);
-    mir_b_seal_block(hl->b, done_bb);
-    mir_b_switch_to(hl->b, done_bb);
+    mir_b_enter(hl->b, done_bb);
   }
 }
 

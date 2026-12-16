@@ -635,9 +635,7 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
         hl->slots[flag_local] != MIR_NONE ? mir_b_load(b, hl->slots[flag_local], MIR_BOOL) : mir_b_use_var(b, hl->vars[flag_local]);
     const MirBlock run = mir_b_new_block(b);
     done = mir_b_new_block(b);
-    mir_b_cond(b, f, run, done);
-    mir_b_seal_block(b, run);
-    mir_b_switch_to(b, run);
+    mir_b_cond_enter(b, f, run, done);
   }
   if (dst < hl->hfn->places.len && hl->hfn->places.ptr[dst].proj_len == 0 && hl->res_live != NULL) {
     const HirLocal root = hl->hfn->places.ptr[dst].root;
@@ -666,16 +664,13 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
           const size_t k = i - 1;
           if (hl->res_closer[k] == MIR_NONE || hl->res_live[k] == MIR_NONE) continue;
           const MirBlock crun = mir_b_new_block(b), cdone = mir_b_new_block(b);
-          mir_b_cond(b, mir_b_load(b, hl->res_live[k], MIR_BOOL), crun, cdone);
-          mir_b_seal_block(b, crun);
-          mir_b_switch_to(b, crun);
+          mir_b_cond_enter(b, mir_b_load(b, hl->res_live[k], MIR_BOOL), crun, cdone);
           mir_b_store(b, hl->res_live[k], mir_b_bconst(b, false));
           hl_call_void_rt(hl, "msrt_shield_enter");
           (void)mir_b_call1(b, hl->res_closer[k], hl->slots[k]);
           hl_call_void_rt(hl, "msrt_shield_exit");
           mir_b_jmp(b, cdone);
-          mir_b_seal_block(b, cdone);
-          mir_b_switch_to(b, cdone);
+          mir_b_enter(b, cdone);
         }
         mir_b_ret(b, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), b->func.ret));
       } else {
@@ -692,8 +687,7 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       mir_b_switch_to(b, ok_bb);
       if (mir_needs_drop(cx->module, rty)) mir_b_drop(b, res);
       mir_b_jmp(b, after);
-      mir_b_seal_block(b, after);
-      mir_b_switch_to(b, after);
+      mir_b_enter(b, after);
     } else {
       lower_close_check(b, res);
       hl_emit_unwind_check(hl);
@@ -705,8 +699,7 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
   }
   if (done != MIR_NONE) {
     mir_b_jmp(b, done);
-    mir_b_seal_block(b, done);
-    mir_b_switch_to(b, done);
+    mir_b_enter(b, done);
   }
 }
 
@@ -714,27 +707,12 @@ MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_t
   if (hl->close_err_slot == MIR_NONE) return rv;
   MirBuilder *b = hl->b;
   const MirValue ce = mir_b_load(b, hl->close_err_slot, hl->opt_err_ty);
-  const MirBlock has_ce = mir_b_new_block(b), no_ce = mir_b_new_block(b), join = mir_b_new_block(b);
-  const MirValue out = mir_b_add_block_param(b, join, ret_ty, MM_MOVE);
-  mir_b_cond(b, mir_b_opt_is_some(b, ce), has_ce, no_ce);
-  mir_b_seal_block(b, has_ce);
-  mir_b_seal_block(b, no_ce);
-  mir_b_switch_to(b, has_ce);
+  const LowerPick outer = lower_pick_begin(b, mir_b_opt_is_some(b, ce), ret_ty, MM_MOVE);
   const MirValue err = mir_b_opt_get(b, ce, hl->err_ty);
-  const MirBlock use_ce = mir_b_new_block(b), keep_rv = mir_b_new_block(b);
-  mir_b_cond(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), use_ce, keep_rv);
-  mir_b_seal_block(b, use_ce);
-  mir_b_seal_block(b, keep_rv);
-  mir_b_switch_to(b, use_ce);
+  const LowerPick inner = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ret_ty, MM_MOVE);
   if (mir_needs_drop(hl->cx->module, ret_ty)) mir_b_drop(b, rv);
-  const MirValue wrapped = mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), ret_ty);
-  mir_b_br(b, join, &wrapped, 1);
-  mir_b_switch_to(b, keep_rv);
+  lower_pick_else(b, &inner, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), ret_ty));
   if (mir_needs_drop(hl->cx->module, hl->err_ty)) mir_b_drop(b, err);
-  mir_b_br(b, join, &rv, 1);
-  mir_b_switch_to(b, no_ce);
-  mir_b_br(b, join, &rv, 1);
-  mir_b_seal_block(b, join);
-  mir_b_switch_to(b, join);
-  return out;
+  lower_pick_else(b, &outer, lower_pick_end(b, &inner, rv));
+  return lower_pick_end(b, &outer, rv);
 }
