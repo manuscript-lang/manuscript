@@ -482,6 +482,7 @@ uint8_t msrt_string_parse_float(const MsString *s, double *out) {
 static void put_ascii(bool fitted, const uint8_t *buf, size_t len, MsString *out) {
   if (!fitted) {
     ms_fault_post_text(MS_FAULT_KIND_FAULT, "to_string: the text does not fit its buffer");
+    *out = ms_string_empty();
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));
@@ -536,12 +537,14 @@ static void precision_out(double v, uint8_t format, int64_t digits, int64_t mini
   if (digits < minimum || digits > 100) {
     ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: digits must be at least %lld and at most 100, found %lld", name,
                    (long long)minimum, (long long)digits);
+    *out = ms_string_empty();
     return;
   }
   uint8_t buf[MS_FMT_PRECISION_CAPACITY];
   size_t len = 0;
   if (!ms_fmt_float_precision(v, format, digits, buf, sizeof buf, &len)) {
     ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: formatting buffer too small", name);
+    *out = ms_string_empty();
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));
