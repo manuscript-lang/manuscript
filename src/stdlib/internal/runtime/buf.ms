@@ -16,9 +16,6 @@ import (
 // The byte size of one `T` slot in memory.
 export fn buf_elem_size[T]() UInt { ... }
 
-// Reports whether `T` needs no drop glue (plain bitwise copyable).
-export fn buf_is_plain[T]() Bool { ... }
-
 // Bounds-checked slot address: faults unless `index < bound`.
 // ms: effect ffi
 export fn buf_slot_at[T](base &Ptr[T]?, bound, index UInt) Ptr[T] { ... }
@@ -56,6 +53,10 @@ export opaque type Buf[T] {
 export fn buf_empty[T]() Buf[T] {
 	return Buf[T](ptr: null, len: 0, cap: 0)
 }
+
+// Reports whether `T` needs neither drop glue nor resource closing (plain bitwise
+// copyable).
+export fn buf_is_plain[T]() Bool { ... }
 
 // Releases every live element (last first) and frees the backing allocation when owned.
 fn move Buf[T].drop() Void {
@@ -126,17 +127,21 @@ fn var Buf[T].reserve(extra UInt, min_cap UInt = 4) Void {
 fn var Buf[T].set_at(index UInt, value T) Void {
 	len := self.len
 
-	if self.cap != 0 {
-		slot := buf_slot_at[T](self.ptr, len, index)
-		if not buf_is_plain[T]() { old := buf_take_slot[T](slot) }
-		buf_put_slot[T](slot, value)
+	if buf_is_plain[T]() {
+		if self.cap != 0 {
+			buf_put_slot[T](buf_slot_at[T](self.ptr, len, index), value)
+			return
+		}
+
+		if len != 0 { alloc_owned(self, len) }
+		buf_put_slot[T](buf_slot_at[T](self.ptr, len, index), value)
 		return
 	}
 
-	if len != 0 { alloc_owned(self, len) }
+	if self.cap == 0 and len != 0 { alloc_owned(self, len) }
 
 	slot := buf_slot_at[T](self.ptr, len, index)
-	if not buf_is_plain[T]() { old := buf_take_slot[T](slot) }
+	old := buf_take_slot[T](slot)
 	buf_put_slot[T](slot, value)
 }
 

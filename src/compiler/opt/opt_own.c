@@ -192,7 +192,9 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
   for (uint32_t b = 0; b < f->blocks.len; b++)
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
-      if (inst->op == MOP_Clone && inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE) opt_subst_set(&alias, inst->res, inst->args[0]);
+      if (inst->op == MOP_Clone && inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE &&
+          mir_is_plain_memory(m, mir_value_ty(f, inst->res), false))
+        opt_subst_set(&alias, inst->res, inst->args[0]);
     }
   if (alias.count == 0) return false;
   for (uint32_t b = 0; b < f->blocks.len; b++) {

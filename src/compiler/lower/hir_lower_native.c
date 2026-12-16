@@ -385,7 +385,10 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
     const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, elem).size;
     res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
   } else if (ms_span_is_text(nm, "buf_is_plain")) {
-    res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, elem));
+    const MsTy elem_ty = hl->subst != NULL
+                             ? ms_ty_subst(&hl->cx->program->types, call->type_args[0], hl->subst->vars, hl->subst->args, hl->subst->count)
+                             : call->type_args[0];
+    res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, elem) && !ms_check_holds_resource(hl->cx->program, elem_ty));
   } else if (ms_span_is_text(nm, "buf_slot_at")) {
     res = hl_buf_checked_slot(hl, a[0], a[1], a[2], elem);
   } else if (ms_span_is_text(nm, "buf_view_at")) {
