@@ -105,11 +105,7 @@ bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_closure_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled);
 
-/* ---- cells, branches, options, and function lowering (cl_func.c) ---- */
-#define CLX_IF_WORDS 8u
-typedef struct ClIf { cl_block then, join; uint32_t words; } ClIf;
-ClIf clx_if_begin(ClCx *cx, cl_val condition, uint32_t words);
-void clx_if_end(ClCx *cx, const ClIf *branch, const cl_val *values, cl_val *joined);
+/* ---- options and function lowering ---- */
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
 bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled);

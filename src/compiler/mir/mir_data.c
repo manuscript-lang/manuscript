@@ -229,14 +229,10 @@ static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape
   s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0 && def->map_key1 == 0) ? MS_SHAPE_NAME_ONLY : 0) |
               (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
   s->name = add_type_name(b, def->name);
-  uint32_t *offsets = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *kids = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *counts = NULL;
-  MsSpan leaves = {0};
-  if (def->indirect) {
-    const MirRecordBlock block = mir_record_block(layouts, data->id);
-    s->flags |= MS_SHAPE_BOXED; s->size = 8; s->align = 8; s->value = block.size; leaves = block.leaves;
-    counts = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1);
-    for (uint32_t i = 0; i < def->nfields; i++) counts[i] = block.boxed[i] ? 1 : (uint32_t)mir_leaves(layouts, def->fields[i].ty).len;
-  } else { fill_slot(b, s, ty); leaves = mir_leaves(layouts, ty); counts = inline_counts(b, def); }
+  uint32_t *offsets = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *kids = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1);
+  fill_slot(b, s, ty);
+  const MsSpan leaves = mir_leaves(layouts, ty);
+  uint32_t *counts = inline_counts(b, def);
   if (def->decimal || def->bytes || def->seq_elem1 != 0 || def->map_key1 != 0) {
     if (def->seq_elem1 != 0) s->elem = shape_of(b, def->seq_elem1 - 1);
     if (def->map_key1 != 0) {
@@ -255,8 +251,7 @@ static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape
     return;
   }
   uint32_t *abs = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, leaves.len + 1);
-  if (def->indirect) __builtin_memcpy(abs, mir_record_block(layouts, data->id).offsets, leaves.len * sizeof *abs);
-  else (void)mir_type_layout(layouts, ty, abs);
+  (void)mir_type_layout(layouts, ty, abs);
   bool changed = false; (void)embed_fields(b, def, MS_SHAPE_NONE, abs, leaves.len, counts, offsets, kids, &changed);
   s->first = (uint32_t)b->members.len; s->count = def->nfields; push_fields(b, def, MS_SHAPE_NONE, offsets, kids);
 }

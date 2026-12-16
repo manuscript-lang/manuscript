@@ -355,7 +355,7 @@ static Capture *captures_of(MirModule *module, MirLayouts *layouts, uint32_t clo
     Capture *c = &captures[idx]; c->ty = layout.captures[idx].ty; c->offset = layout.captures[idx].offset;
     for (uint32_t i = 0; i < func->ncapture_closers && !c->has_closer; i++)
       if (func->capture_closers[i].capture == idx) { c->has_closer = true; c->closer = func->capture_closers[i].func; }
-    c->dropped = !func->scoped && mir_needs_drop(module, c->ty) && (!c->has_closer || module->funcs.ptr[c->closer].has_slot_close);
+    c->dropped = !func->scoped && mir_needs_drop(module, c->ty) && !c->has_closer;
   }
   *count = layout.ncaptures; *size = layout.size; return captures;
 }

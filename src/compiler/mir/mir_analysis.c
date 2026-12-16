@@ -50,7 +50,7 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     for (uint32_t f = 0; inst->imm.tag == MI_TYPE && f < count && f < module->type_defs.ptr[inst->imm.a].nfields; f++)
       if (module->type_defs.ptr[inst->imm.a].fields[f].borrowed) out[f] = MM_BORROW;
     return;
-  case MOP_AltNew: case MOP_TypeSet: fill_modes(out, count, MM_MOVE); return;
+  case MOP_AltNew: fill_modes(out, count, MM_MOVE); return;
   case MOP_IfaceNew: if (inst->imm.tag == MI_VTABLE && inst->imm.b != 0) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Drop: case MOP_Forget: case MOP_AltUnbox: case MOP_Release: one_moved(out, count, 0); return;
   case MOP_Put: case MOP_DropIf: one_moved(out, count, 1); return;
