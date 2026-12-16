@@ -318,32 +318,31 @@ static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
   for (size_t i = 0; def != NULL && i < def->operations.len; i++) ms_span_list_push(out, ms_check_span(p, def->operations.ptr[i].name));
   ms_check_native_names(p, receiver, out);
   for (size_t i = 0; i < p->methods.len; i++) {
-    const MsMethodEntry *e = &p->methods.ptr[i]; MsTyList bound = {0};
-    for (uint32_t at = 0; at < e->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (ms_check_unify_receiver(&p->types, e->receiver, receiver, e->variables.ptr, e->shared, bound.ptr) &&
-        ms_check_bounds_satisfied(p, e->variables.ptr, e->shared, bound.ptr))
+    const MsMethodEntry *e = &p->methods.ptr[i];
+    if (e->shared > 16) continue;
+    MsTy bound[16] = {0};
+    if (ms_check_unify_receiver(&p->types, e->receiver, receiver, e->variables.ptr, e->shared, bound) &&
+        ms_check_bounds_satisfied(p, e->variables.ptr, e->shared, bound))
       ms_span_list_push(out, ms_check_span(p, e->name));
-    ms_ty_list_free(&bound);
   }
 }
 
 static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuild *out) {
   MsCheckProgram *p = body->program; MsTyTable *t = &p->types;
   for (size_t i = 0; i < p->methods.len; i++) {
-    const MsMethodEntry *e = &p->methods.ptr[i]; if (e->name != name) continue;
-    MsTyList bound = {0}; for (uint32_t at = 0; at < e->shared; at++) ms_ty_list_push(&bound, MS_TY_NONE);
-    if (ms_check_unify_receiver(t, e->receiver, receiver, e->variables.ptr, e->shared, bound.ptr)) {
-      for (uint32_t at = 0; at < e->shared; at++) {
-        const MsTy actual = bound.ptr[at]; const MsTyVariable *rec = ms_ty_variable(t, e->variables.ptr[at]);
-        for (size_t k = 0; actual != MS_TY_NONE && rec != NULL && k < rec->bounds.len; k++) {
-          const MsTy wanted = ms_ty_subst(t, rec->bounds.ptr[k], e->variables.ptr, bound.ptr, e->shared);
-          if (ms_check_implements(p, actual, wanted)) continue;
-          ms_check_appendf(p, out, "; %N requires %T to be %T", name, actual, wanted);
-          ms_ty_list_free(&bound); return true;
-        }
+    const MsMethodEntry *e = &p->methods.ptr[i];
+    if (e->name != name || e->shared > 16) continue;
+    MsTy bound[16] = {0};
+    if (!ms_check_unify_receiver(t, e->receiver, receiver, e->variables.ptr, e->shared, bound)) continue;
+    for (uint32_t at = 0; at < e->shared; at++) {
+      const MsTy actual = bound[at]; const MsTyVariable *rec = ms_ty_variable(t, e->variables.ptr[at]);
+      for (size_t k = 0; actual != MS_TY_NONE && rec != NULL && k < rec->bounds.len; k++) {
+        const MsTy wanted = ms_ty_subst(t, rec->bounds.ptr[k], e->variables.ptr, bound, e->shared);
+        if (ms_check_implements(p, actual, wanted)) continue;
+        ms_check_appendf(p, out, "; %N requires %T to be %T", name, actual, wanted);
+        return true;
       }
     }
-    ms_ty_list_free(&bound);
   }
   return false;
 }
@@ -694,13 +693,8 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
   if (target->sig != MS_TY_NONE && !ms_ty_is_invalid(t, target->sig) && ms_ty_kind(t, target->sig) != MS_TY_FUNCTION) {
     check_ignored_args(body, call);
     if (!body->quiet) {
-      MsTy owner = MS_TY_NONE; uint32_t index = 0;
-      if (callee->kind == MS_E_NAME && body_find_local(body, callee->u.sym) != NULL && body_find_case(body, callee->u.sym, MS_TY_NONE, NULL, &owner, &index)) {
-        body_reportf(body, call->pos, MS_CHECK_TYPE, "%N is not a function (it has type %T); the local `%N` hides the case %N(...), so rename the local", callee->u.sym, target->sig, callee->u.sym, callee->u.sym);
-      } else {
-        body_reportf(body, call->pos, MS_CHECK_TYPE, "%S is not a function (it has type %T); only functions and methods can be called, so remove the (...) or call a function instead",
-                     target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);
-      }
+      body_reportf(body, call->pos, MS_CHECK_TYPE, "%S is not a function (it has type %T); remove the (...) or call a function instead",
+                   target->name.len != 0 ? target->name : ms_span_of_text("callee"), target->sig);
     }
     return true;
   }
@@ -708,8 +702,9 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
     check_ignored_args(body, call);
     if (!body->quiet) {
       const MsDef *def = body_def(body, target->nominal); MsTy shown = target->nominal;
-      if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0) shown = ms_ty_subst(t, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
-      body_reportf(body, call->pos, MS_CODE(3000, 9), "%T is an interface and cannot be constructed; a type whose methods match %T passes wherever %T is expected, so pass the value directly", shown, shown, shown);
+      if (def != NULL && target->explicit_args.len == def->variables.len && def->variables.len != 0)
+        shown = ms_ty_subst(t, target->nominal, def->variables.ptr, target->explicit_args.ptr, def->variables.len);
+      body_reportf(body, call->pos, MS_CODE(3000, 9), "%T is an interface and cannot be constructed; pass a concrete value implementing %T directly", shown, shown);
     }
     return true;
   }
@@ -720,20 +715,8 @@ bool body_report_call_fallback(Body *body, const MsExpr *call, const Target *tar
     return true;
   }
   if (callee->kind == MS_E_NAME && body_find_local(body, callee->u.sym) == NULL && sym == NULL && ms_builtin_primitive(ms_check_span(body->program, callee->u.sym)) != MS_BUILTIN_NONE) {
-    const MsSpan name = ms_check_span(body->program, callee->u.sym);
-    MsStrBuild reused = ms_strbuild_new(); ms_check_appendf(body->program, &reused, "duplicate or intrinsic name %S;", name);
-    bool dup = false;
-    for (size_t i = 0; i < body->program->diagnostics.len && !dup; i++) {
-      const MsCheckDiag *d = &body->program->diagnostics.ptr[i];
-      dup = d->module == body->module && ms_span_starts_with(ms_string_span(&d->message), ms_strbuild_span(&reused));
-    }
-    ms_strbuild_free(&reused);
-    if (dup) return true;
     if (!body->quiet) {
-      const char *extra = ms_span_is_text(name, "String") ? "; make text with interpolation f\"{value}\" or value.to_string()"
-                        : ms_span_is_text(name, "Int") ? "; parse text with text.parse_int() (Int?); Float has truncate_to_int()"
-                        : ms_span_is_text(name, "Float") ? "; convert an Int with value.to_float(); parse text with text.parse_float() (Float?)" : "";
-      body_reportf(body, call->pos, MS_CHECK_TYPE, "this type has no source constructor: %S is built in; write a literal or call a standard function that returns it%s", name, extra);
+      body_reportf(body, call->pos, MS_CHECK_TYPE, "%N is a built-in type with no constructor; write a literal or call a conversion function", callee->u.sym);
     }
     return true;
   }

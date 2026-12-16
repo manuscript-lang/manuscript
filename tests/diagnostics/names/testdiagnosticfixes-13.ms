@@ -10,3 +10,4 @@ fn f() Int {
 	return 0
 }
 // expect-error: MS2001 4:1 duplicate or intrinsic name Int; this name is already declared, imported, or built in, so rename one of them
+// expect-error: MS3000 9:10 Int is a built-in type with no constructor; write a literal or call a conversion function
