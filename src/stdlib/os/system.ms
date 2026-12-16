@@ -63,7 +63,7 @@ export type SystemInfo {
 	os String
 	// The processor architecture in common naming, such as `amd64`, `arm64`, or `386`.
 	architecture String
-	// Number of logical CPUs the operating system reports as present for this process.
+	// Usable logical-processor count for this process, respecting host affinity rules.
 	cpu_count UInt
 }
 
@@ -133,11 +133,10 @@ export type CpuInfo {
 export type SystemMetrics {
 	// Installed physical memory in bytes.
 	total_memory UInt
-	// Physical memory in bytes that is completely unused; caches count as used, so it
-	// is usually smaller than `available_memory`.
+	// Host free-memory estimate in bytes. Some platforms include reclaimable caches.
 	free_memory UInt
-	// Estimated physical memory in bytes that new work can use without swapping,
-	// including reclaimable caches.
+	// Host memory estimate in bytes, currently equal to `free_memory`. Use
+	// `available_memory()` for the platform's process-availability query.
 	available_memory UInt
 	// Host boot uptime as a Duration with whole-second native resolution; not process
 	// uptime.
@@ -145,8 +144,7 @@ export type SystemMetrics {
 	// Three Floats for the 1, 5, and 15 minute system load averages; all 0.0 on
 	// Windows.
 	load_average List[Float]
-	// Logical processors this process may run on, which can be fewer than
-	// `SystemInfo.cpu_count` under CPU affinity limits.
+	// Usable logical-processor count, also reported by `SystemInfo.cpu_count`.
 	available_parallelism UInt
 }
 

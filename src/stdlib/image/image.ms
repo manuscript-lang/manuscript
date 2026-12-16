@@ -423,7 +423,7 @@ fn format_of_magic(a, b UInt8) ImageFormat? {
 
 // Decodes any supported format, detected from the leading bytes with
 // `detect_image_format`; an unrecognized format returns ENOTSUP. `max_pixels` rejects
-// larger images with EOVERFLOW before any allocation.
+// larger images with EOVERFLOW before allocating the decoded pixel buffer.
 export fn decode_image(data &Bytes, max_pixels UInt?) Image! {
 	format := detect_image_format(data)
 	if format != null {
