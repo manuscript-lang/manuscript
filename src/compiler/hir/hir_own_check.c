@@ -4,14 +4,7 @@
 #include "compiler/check/properties.h"
 #include <string.h>
 
-static void own_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, const char *fmt, ...) {
-  MsStrBuild text = ms_strbuild_new();
-  va_list ap;
-  va_start(ap, fmt);
-  ms_check_appendf_va(prog, &text, NULL, fmt, &ap);
-  va_end(ap);
-  ms_check_report(prog, mod, pos, MS_CHECK_TYPE, ms_strbuild_finish(&text));
-}
+#define own_reportf(prog, mod, pos, ...) hir_reportf((prog), (mod), (pos), MS_CHECK_TYPE, __VA_ARGS__)
 #define is_look_or_ref hir_is_look_or_ref
 #define is_copy_ty hir_is_copy_ty
 typedef struct OwnState {
@@ -24,6 +17,17 @@ static void own_state_free(OwnState *st) {
   ms_free(st->borrowed); ms_free(st->carries); ms_free(st->orig_temp); ms_free(st->orig_imm); ms_free(st->is_const_lit);
   ms_free(st->orig_params); ms_free(st->orig_local); ms_free(st->orig_imm_loc); ms_free(st->scope_depth); ms_free(st->orig_scope);
 }
+static bool set_imm(OwnState *st, HirLocal dst, HirLocal loc) {
+  if (st->orig_imm[dst]) return false;
+  st->orig_imm[dst] = 1;
+  if (st->orig_imm_loc[dst] == HIR_NO_LOCAL) st->orig_imm_loc[dst] = loc;
+  return true;
+}
+static bool set_orig_loc(OwnState *st, HirLocal dst, HirLocal loc, uint32_t depth) {
+  if (loc == HIR_NO_LOCAL || (st->orig_local[dst] != HIR_NO_LOCAL && depth <= st->orig_scope[dst])) return false;
+  st->orig_local[dst] = loc; st->orig_scope[dst] = depth;
+  return true;
+}
 static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, HirLocal dst, HirLocal src,
                          bool include_src_as_origin) {
   bool chg = false;
@@ -31,51 +35,24 @@ static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, 
     if (!st->carries[dst]) { st->carries[dst] = 1; chg = true; }
     const uint16_t sf = fn->locals.ptr[src].flags;
     if (src < fn->nparams) {
-      if (src < 60 && (st->orig_params[dst] & (UINT64_C(1) << src)) == 0) {
-        st->orig_params[dst] |= UINT64_C(1) << src;
-        chg = true;
-      }
-      if ((sf & HIR_LF_VAR) == 0 && !st->orig_imm[dst]) {
-        st->orig_imm[dst] = 1;
-        if (st->orig_imm_loc[dst] == HIR_NO_LOCAL) st->orig_imm_loc[dst] = src;
-        chg = true;
-      }
+      if (src < 60 && (st->orig_params[dst] & (UINT64_C(1) << src)) == 0) { st->orig_params[dst] |= UINT64_C(1) << src; chg = true; }
+      if ((sf & HIR_LF_VAR) == 0) chg |= set_imm(st, dst, src);
     } else if ((sf & HIR_LF_TEMP) != 0 && !st->carries[src]) {
       if (!is_copy_ty(prog, fn->locals.ptr[src].ty) && !st->is_const_lit[src]) {
         if (!st->orig_temp[dst]) { st->orig_temp[dst] = 1; chg = true; }
-        if (!st->orig_imm[dst]) { st->orig_imm[dst] = 1; chg = true; }
+        chg |= set_imm(st, dst, HIR_NO_LOCAL);
       }
     } else if ((sf & (HIR_LF_TEMP | HIR_LF_ALIAS)) == 0 && !st->is_const_lit[src]) {
-      if (st->orig_local[dst] == HIR_NO_LOCAL || st->scope_depth[src] > st->orig_scope[dst]) {
-        st->orig_local[dst] = src;
-        st->orig_scope[dst] = st->scope_depth[src];
-        chg = true;
-      }
-      if ((sf & HIR_LF_VAR) == 0 && !st->orig_imm[dst]) {
-        st->orig_imm[dst] = 1;
-        if (st->orig_imm_loc[dst] == HIR_NO_LOCAL) st->orig_imm_loc[dst] = src;
-        chg = true;
-      }
+      chg |= set_orig_loc(st, dst, src, st->scope_depth[src]);
+      if ((sf & HIR_LF_VAR) == 0) chg |= set_imm(st, dst, src);
     }
   }
   if (st->carries[src]) {
     if (!st->carries[dst]) { st->carries[dst] = 1; chg = true; }
-    if ((st->orig_params[dst] | st->orig_params[src]) != st->orig_params[dst]) {
-      st->orig_params[dst] |= st->orig_params[src];
-      chg = true;
-    }
+    if ((st->orig_params[dst] | st->orig_params[src]) != st->orig_params[dst]) { st->orig_params[dst] |= st->orig_params[src]; chg = true; }
     if (st->orig_temp[src] && !st->orig_temp[dst]) { st->orig_temp[dst] = 1; chg = true; }
-    if (st->orig_imm[src] && !st->orig_imm[dst]) {
-      st->orig_imm[dst] = 1;
-      if (st->orig_imm_loc[dst] == HIR_NO_LOCAL) st->orig_imm_loc[dst] = st->orig_imm_loc[src];
-      chg = true;
-    }
-    if (st->orig_local[src] != HIR_NO_LOCAL &&
-        (st->orig_local[dst] == HIR_NO_LOCAL || st->orig_scope[src] > st->orig_scope[dst])) {
-      st->orig_local[dst] = st->orig_local[src];
-      st->orig_scope[dst] = st->orig_scope[src];
-      chg = true;
-    }
+    if (st->orig_imm[src]) chg |= set_imm(st, dst, st->orig_imm_loc[src]);
+    chg |= set_orig_loc(st, dst, st->orig_local[src], st->orig_scope[src]);
   }
   return chg;
 }

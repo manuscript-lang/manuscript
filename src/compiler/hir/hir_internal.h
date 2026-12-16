@@ -57,5 +57,7 @@ void hir_check_if_var(MsCheckProgram *prog, uint32_t mod);
 bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
 bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);
+bool hir_type_ref_has_ref(const MsTypeRef *t);
+void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 
 #endif
