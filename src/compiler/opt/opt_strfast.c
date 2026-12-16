@@ -78,7 +78,6 @@ static MirValue sf_slot_of(MirBuilder *b, MirValue v, MirTy ty) {
 
 static void sf_init(MirBuilder *b, MirModule *m, const char *name, const MirParam *params, uint32_t nparams, MirTy ret) {
   mir_b_init(b, m, mir_name(m, ms_span_of_text(name)), params, nparams, ret);
-  b->func.inline_hint = MINL_ALWAYS;
 }
 
 static uint32_t sf_finish(MirBuilder *b) {
@@ -335,6 +334,7 @@ static uint32_t sf_build_view(MirModule *m, uint32_t slow_ext, bool borrowed) {
   const MirParam params[3] = {{s0, MM_BORROW}, {bty, MM_BORROW}, {bty, MM_BORROW}};
   MirBuilder b;
   sf_init(&b, m, borrowed ? "string_view_fast" : "string_slice_fast", params, 3, MIR_STR);
+  if (borrowed) b.func.inline_hint = MINL_ALWAYS;
   b.func.ret_borrowed = borrowed;
   b.func.ret_view = borrowed;
   MirValue ps[3];
@@ -513,6 +513,7 @@ static uint32_t sf_build_for(MirModule *m, uint32_t ext, SfKind kind) {
   };
   MirBuilder b;
   sf_init(&b, m, names[kind], ps, e->nparams, e->ret);
+  if (kind == SF_COMPARE) b.func.inline_hint = MINL_ALWAYS;
   switch (kind) {
   case SF_EQ: sf_eq(&b, ext); break;
   case SF_COMPARE: sf_compare(&b, ext); break;
