@@ -40,7 +40,7 @@ static void children_of(const MirModule *module, MirTy ty, MirTyList *out) {
     for (uint32_t i = 0; i < d->nfields; i++) mir_tylist_push(out, d->fields[i].ty);
     return;
   }
-  case MK_ALT: {
+  case MK_ALTERNATIVE: {
     const MirAltDef *d = &module->alts.ptr[data->id];
     for (uint32_t i = 0; i < d->ncases; i++) if (!mir_owns(d->borrowed, i)) for (uint32_t f = 0; f < d->cases[i].nfields; f++) mir_tylist_push(out, d->cases[i].fields[f].ty);
     return;
@@ -63,7 +63,7 @@ static bool eligible(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty); bool kind = false;
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: case MK_IFACE: case MK_ARRAY: kind = true; break;
-  case MK_ALT: kind = !data->is_opt || ((mir_layouts_opt_boxed(layouts, mir_opt_elem(module, ty)) || !mir_opt_is_nullable(layouts, mir_opt_elem(module, ty))) && !mir_is_str_like(layouts, ty)); break;
+  case MK_ALTERNATIVE: kind = !data->is_opt || ((mir_layouts_opt_boxed(layouts, mir_opt_elem(module, ty)) || !mir_opt_is_nullable(layouts, mir_opt_elem(module, ty))) && !mir_is_str_like(layouts, ty)); break;
   case MK_OBJ: kind = mir_ty_is_map_or_set(module, ty); break;
   default: break;
   }
@@ -207,7 +207,7 @@ static uint32_t mirgl_make_drop(MirModule *module, MirLayouts *layouts, MirTy ty
   const GlCx cx = {.module = module, .layouts = layouts, .name = name, .param = {ty, MM_MOVE}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return drop_type(&cx);
-  case MK_ALT: return drop_alt(&cx);
+  case MK_ALTERNATIVE: return drop_alt(&cx);
   case MK_ARRAY: return array_glue(&cx, false);
   case MK_OBJ: return drop_obj(&cx);
   case MK_IFACE: return drop_iface(&cx);
@@ -281,7 +281,7 @@ static uint32_t mirgl_make_clone(MirModule *module, MirGlue *glue, MirLayouts *l
                    .param = {ty, MM_BORROW}, .ty = ty, .data = data};
   switch ((MirTyKind)data->kind) {
   case MK_TYPE: return clone_type(&cx);
-  case MK_ALT: return clone_alt(&cx);
+  case MK_ALTERNATIVE: return clone_alt(&cx);
   case MK_ARRAY: return array_glue(&cx, true);
   case MK_OBJ: return clone_obj(&cx);
   default: return MIR_NONE;
@@ -494,7 +494,7 @@ void mir_glue_run_and_expand(MirModule *module, MirGlue *glue) { while (mir_glue
 
 bool mir_json_tree_shape(const MirModule *module, MirTy ty) {
   const MirTyData *data = mir_ty_data(module, ty);
-  if (data->kind != MK_ALT || module->alts.ptr[data->id].std != MSTD_JSON_VALUE) return false;
+  if (data->kind != MK_ALTERNATIVE || module->alts.ptr[data->id].std != MSTD_JSON_VALUE) return false;
   const MirAltDef *alt = &module->alts.ptr[data->id];
   if (alt->ncases != TREE_CASES) return false;
   for (uint32_t i = 0; i < TREE_CASES; i++) if (alt->cases[i].nfields != (i == 0 ? 0u : 1u)) return false;

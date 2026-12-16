@@ -412,7 +412,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       }
       const MirTyData *ld = mir_ty_data(hl->cx->module, lty);
       if (lty == rty && ld != NULL &&
-          (ld->kind == MK_TYPE || ld->kind == MK_ALT || ld->kind == MK_ARRAY ||
+          (ld->kind == MK_TYPE || ld->kind == MK_ALTERNATIVE || ld->kind == MK_ARRAY ||
            (ld->kind == MK_OBJ && ld->obj_class == MIR_OBJ_COLLECTION))) {
         const MirValue eq = hl_emit_eq_val(hl, lhs, rhs, lty);
         hl_emit_unwind_check(hl);
@@ -569,7 +569,7 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   MirTy sty = MIR_VOID;
   const MirValue scrut = hl_deref_val(hl, hl_load_operand(hl, t->value, false, &sty), &sty);
   const MirTyData *sd = mir_ty_data(hl->cx->module, sty);
-  const bool is_alt = sd->kind == MK_ALT, is_iface = sd->kind == MK_IFACE, is_opt = is_alt && sd->is_opt;
+  const bool is_alt = sd->kind == MK_ALTERNATIVE, is_iface = sd->kind == MK_IFACE, is_opt = is_alt && sd->is_opt;
   const MsTy scrut_ms =
       is_iface && t->expr->u.match.scrutinee != NULL
           ? ms_ty_subst(&hl->cx->program->types, ms_facts_type(hl->facts, t->expr->u.match.scrutinee->id),

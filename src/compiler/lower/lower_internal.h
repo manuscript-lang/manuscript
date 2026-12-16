@@ -254,7 +254,7 @@ static inline bool lower_name_is(const Lower *cx, MsName n, const char *t) {
 
 static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_out) {
   const MirTyData *d = mir_ty_data(m, ty);
-  if (d->kind != MK_ALT || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
+  if (d->kind != MK_ALTERNATIVE || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
   if (id_out != NULL) *id_out = d->id;
   return true;
 }

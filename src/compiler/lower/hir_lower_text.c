@@ -234,7 +234,7 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
     return MIR_NONE;
   }
   if (e->kind == MS_E_BOOL) return dst_ty == MIR_BOOL ? mir_b_bconst(hl->b, e->u.flag) : MIR_NONE;
-  if (e->kind == MS_E_MEMBER && d != NULL && d->kind == MK_ALT && !d->is_opt) {
+  if (e->kind == MS_E_MEMBER && d != NULL && d->kind == MK_ALTERNATIVE && !d->is_opt) {
     const uint32_t ci = hl_find_unit_case(hl->cx->module, hl->cx->program->names, d->id, e->u.member.name);
     return ci != MIR_NONE ? mir_b_emit(hl->b, MOP_AltNew, NULL, 0, mir_imm_case(d->id, ci), dst_ty) : MIR_NONE;
   }

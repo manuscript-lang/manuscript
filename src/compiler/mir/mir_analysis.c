@@ -15,7 +15,7 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
   case MOP_IfaceNew: return inst->imm.tag == MI_VTABLE && inst->imm.b != 0;
   case MOP_AltBorrow: case MOP_AltView: {
     const MirTyData *d = mir_ty_data(module, mir_value_ty(func, inst->res));
-    return !(d->kind == MK_ALT && module->alts.ptr[d->id].borrowed != 0);
+    return !(d->kind == MK_ALTERNATIVE && module->alts.ptr[d->id].borrowed != 0);
   }
   case MOP_Call:
     if (mir_call_fn(inst)) return module->funcs.ptr[inst->imm.a].ret_borrowed;
@@ -86,7 +86,7 @@ bool mir_result_views(const MirModule *module, const MirFunc *func, const MirIns
   }
   if (inst->res == MIR_NONE) return false;
   const MirTyData *d = mir_ty_data(module, mir_value_ty(func, inst->res));
-  return d->kind == MK_ALT && module->alts.ptr[d->id].borrowed != 0;
+  return d->kind == MK_ALTERNATIVE && module->alts.ptr[d->id].borrowed != 0;
 }
 
 /* ---- terminators ---- */
@@ -592,7 +592,7 @@ static void print_unscoped(const MirModule *m, MirTy type, MsStrBuild *out) {
   if (d->kind <= MK_PTR && scalar_names[d->kind] != NULL) { put(out, scalar_names[d->kind]); return; }
   switch ((MirTyKind)d->kind) {
   case MK_TYPE: put_name(m, out, m->type_defs.ptr[d->id].name); break;
-  case MK_ALT: put_name(m, out, m->alts.ptr[d->id].name); break;
+  case MK_ALTERNATIVE: put_name(m, out, m->alts.ptr[d->id].name); break;
   case MK_REF: put(out, "ref<"); mir_print_ty(m, d->elem, out); ms_strbuild_append_byte(out, '>'); break;
   case MK_VEC: put(out, "simd<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;
   case MK_ARRAY: put(out, "array<"); mir_print_ty(m, d->elem, out); ms_strbuild_printf(out, ", %u>", d->id); break;

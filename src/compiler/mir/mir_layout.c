@@ -36,7 +36,7 @@ static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, MirTyL
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == child) return false;
   mir_tylist_push(seen, child);
   const MirTyData *data = mir_ty_data(boxing->module, child);
-  return !(data->kind == MK_ALT && mir_boxing_alt(boxing, data->id)) && reaches_by_value(boxing, child, target, seen);
+  return !(data->kind == MK_ALTERNATIVE && mir_boxing_alt(boxing, data->id)) && reaches_by_value(boxing, child, target, seen);
 }
 
 static bool reaches_in_fields(MirBoxing *boxing, const MirField *fields, uint32_t count, MirTy target, MirTyList *seen) {
@@ -49,7 +49,7 @@ static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyL
   boxing->depth++;
   const MirModule *module = boxing->module; const MirTyData *data = mir_ty_data(module, from); bool found = false;
   if (data->kind == MK_TYPE) found = reaches_in_fields(boxing, module->type_defs.ptr[data->id].fields, module->type_defs.ptr[data->id].nfields, target, seen);
-  else if (data->kind == MK_ALT) {
+  else if (data->kind == MK_ALTERNATIVE) {
     const MirAltDef *def = &module->alts.ptr[data->id];
     for (uint32_t i = 0; i < def->ncases && !found; i++) found = reaches_in_fields(boxing, def->cases[i].fields, def->cases[i].nfields, target, seen);
   }
@@ -269,7 +269,7 @@ static MirShape compute_shape(MirLayouts *layouts, MirTy ty) {
   case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_PTR: return plain_shape(ms_span_of(&SCALAR_LEAF[data->kind], 1));
   case MK_TYPE: { const MirTypeDef *def = &module->type_defs.ptr[data->id]; return def->indirect ? plain_shape(one_word_span()) : record_shape(layouts, def->fields, def->nfields); }
-  case MK_ALT: return alt_shape(layouts, data->id);
+  case MK_ALTERNATIVE: return alt_shape(layouts, data->id);
   }
   return empty_shape;
 }
@@ -279,7 +279,7 @@ const MirShape *mir_shape(MirLayouts *layouts, MirTy ty) {
   if (layouts->state[ty] != 0) return &layouts->shapes[ty];
   layouts->depth++;
   const MirTyData *data = mir_ty_data(layouts->module, ty);
-  if (data->kind == MK_ALT && mir_boxing_alt(&layouts->boxing, data->id)) {
+  if (data->kind == MK_ALTERNATIVE && mir_boxing_alt(&layouts->boxing, data->id)) {
     layouts->shapes[ty] = plain_shape(one_word_span()); shape_natural(layouts, &layouts->shapes[ty]); layouts->state[ty] = 1;
   }
   MirShape made = compute_shape(layouts, ty); shape_natural(layouts, &made);
@@ -328,7 +328,7 @@ bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32
 
 bool mir_alt_is_zero_unit(MirLayouts *layouts, MirTy ty, uint32_t case_index) {
   const MirTyData *data = mir_ty_data(layouts->module, ty);
-  if (data->kind != MK_ALT || case_index != 0 || layouts->module->alts.ptr[data->id].cases[0].nfields != 0) return false;
+  if (data->kind != MK_ALTERNATIVE || case_index != 0 || layouts->module->alts.ptr[data->id].cases[0].nfields != 0) return false;
   const MirShape *shape = mir_shape(layouts, ty);
   return shape->alt == MIR_ALT_INLINE && shape->niche == MIR_NICHE_NONE && shape->leaves.ptr[0] == MIR_LEAF_I8;
 }
@@ -390,7 +390,7 @@ bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32: case MK_UINT8:
   case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32: case MK_PTR: case MK_REF: case MK_FN: case MK_IFACE: return true;
   case MK_OBJ: return data->obj_class != MIR_OBJ_COLLECTION;
-  case MK_ALT: { if (!data->is_opt) return false; const MirTy elem = mir_opt_elem(module, ty); return mir_opt_is_nullable(layouts, elem) || mir_is_scalar(module, elem); }
+  case MK_ALTERNATIVE: { if (!data->is_opt) return false; const MirTy elem = mir_opt_elem(module, ty); return mir_opt_is_nullable(layouts, elem) || mir_is_scalar(module, elem); }
   default: return false;
   }
 }

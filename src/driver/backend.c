@@ -608,7 +608,7 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
   hash_name(h->ctx, &h->module->names, td->name); hash_u64(h->ctx, td->owned);
   switch ((MirTyKind)td->kind) {
   case MK_TYPE: hash_type_def_canon(h, td->id); break;
-  case MK_ALT: hash_alt_def_canon(h, td->id); break;
+  case MK_ALTERNATIVE: hash_alt_def_canon(h, td->id); break;
   case MK_IFACE: hash_iface_def_canon(h, td->id); break;
   case MK_REF: hash_ty_canon(h, td->elem); break;
   case MK_ARRAY: case MK_VEC: hash_ty_canon(h, td->elem); hash_u32(h->ctx, td->id); break;

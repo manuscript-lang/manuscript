@@ -416,7 +416,7 @@ static bool ensure(Lower *cx, MirTy ty) {
     if (mir_ty_data(cx->module, ty)->obj_class != MIR_OBJ_VALUE) return added;
   } else if (data->kind == MK_REF) {
     added = ensure(cx, data->elem); /* a stored borrow compares and hashes as the value behind it */
-  } else if (data->kind != MK_TYPE && data->kind != MK_ALT) {
+  } else if (data->kind != MK_TYPE && data->kind != MK_ALTERNATIVE) {
     return added;
   }
   if (has_glue(cx, ty)) return added;
@@ -463,7 +463,7 @@ static MirValue hash_composite(Lower *cx, MirBuilder *b, MirValue value, MirTy t
                     combine_hash(cx, b, mir_b_iconst(b, 1), hash_value(cx, b, mir_b_opt_get(b, value, d->elem))));
     return lower_pick_end(b, &pick, mir_b_iconst(b, 0));
   }
-  if (d->kind != MK_ALT) {
+  if (d->kind != MK_ALTERNATIVE) {
     const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
     MirValue h = mir_b_iconst(b, 0);
     for (uint32_t f = 0; f < def->nfields; f++) {
@@ -575,7 +575,7 @@ static uint32_t own_hook_method(Lower *cx, MirTy ty, MsHook hook, MirTy *json_tr
   if (func->nparams != 1 || func->params[0].mode == MM_MOVE) return MIR_NONE;
   if (json_tree == NULL) return func->ret == MIR_STR ? method : MIR_NONE;
   const MirTyData *rd = mir_ty_data(cx->module, func->ret);
-  if (rd->kind != MK_ALT || cx->module->alts.ptr[rd->id].std != MSTD_JSON_VALUE) return MIR_NONE;
+  if (rd->kind != MK_ALTERNATIVE || cx->module->alts.ptr[rd->id].std != MSTD_JSON_VALUE) return MIR_NONE;
   *json_tree = func->ret;
   return method;
 }
@@ -646,7 +646,7 @@ static void walk_hooks(Lower *cx, MirTy ty) {
     }
     return;
   }
-  if ((data->kind != MK_TYPE && data->kind != MK_ALT) || visited_hook(cx, ty)) return;
+  if ((data->kind != MK_TYPE && data->kind != MK_ALTERNATIVE) || visited_hook(cx, ty)) return;
   const uint32_t id = data->id;
   uint32_t text_slot = 0, json_slot = 0;
   (void)build_shape_hooks(cx, ty, &text_slot, &json_slot);
