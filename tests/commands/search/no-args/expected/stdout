@@ -30,6 +30,7 @@ checksum     Adler32, Crc32, Crc64 +10
 config       parse_dotenv +1
 csv          CsvOptions, csv_rows +4
 diff         CloseMatchesOptions +5
+dotenv       load_dotenv
 encoding     Base32Options +14
 encoding_stream base64_decoded +3
 histogram    Histogram, histogram
@@ -76,7 +77,6 @@ sse          SseEvent, SseLimits +1
 tls          CertificateInfo +4
 url          QueryEntry, Url +5
 websocket    WebSocket +3
-dotenv       load_dotenv
 env          env, env_vars, set_env +1
 fs           CloneMode, CopyOptions +45
 path         Glob, Path, path +2
