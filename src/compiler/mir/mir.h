@@ -191,12 +191,11 @@ typedef struct MirFunc {
   MirParam *params;
   uint32_t nparams;
   MirTy ret;
-  bool ret_borrowed, ret_view, raw_scratch, closer, has_slot_result, has_close_exit, has_slot_close;
-  uint32_t slot_result, close_exit[2];
+  bool ret_borrowed, ret_view, closer, has_slot_result;
+  uint32_t slot_result;
   MirCaptureCloser *capture_closers;
   uint32_t ncapture_closers;
-  MirTy slot_close;
-  bool scoped, keeps_scoped, runs_once, glue;
+  bool scoped, keeps_scoped, glue;
   uint8_t linkage, kind, inline_hint;
   MirTy *captures;
   uint32_t ncaptures;
@@ -213,7 +212,7 @@ MS_LIST_DEFINE(MirFuncList, mir_func_list, MirFunc)
 typedef struct MirField { MsName name; MirTy ty; uint32_t default_fn1; bool borrowed; } MirField;
 typedef struct MirTypeDef {
   MsName name; MirField *fields; uint32_t nfields;
-  bool indirect, opaque, native, decimal, bytes, c_struct, c_packed, c_union;
+  bool opaque, native, decimal, bytes, c_struct, c_packed, c_union;
   uint32_t seq_elem1, map_key1, map_val1, map_slot1, text_fn1, json_fn1, drop_fn1, clone_fn1;
 } MirTypeDef;
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)

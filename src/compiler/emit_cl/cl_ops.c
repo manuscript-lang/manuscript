@@ -72,7 +72,6 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Load: case MOP_Take: clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true); return true;
   case MOP_Store: case MOP_Put: clx_leaves_at(cx, inst->args[1], clx_arg(cx, inst, 0), false); return true;
   case MOP_PtrField: {
-    if (cx->module->type_defs.ptr[inst->imm.a].indirect) { cx->why = "record behind a pointer"; return false; }
     const uint32_t off = inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b) : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1);
     clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off))); return true;
   }
@@ -130,7 +129,7 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled) {
     cl_val cell = cl_iadd(f, region, clx_const(cx, (int64_t)(MS_STACK_REGION - MS_STACK_CELL_LIMIT)));
     clx_set(cx, inst->res, 0, cl_icmp(f, CL_ULT, sp, cl_iadd(f, cl_load(f, CL_I64, CL_NOTRAP, cell, 0), clx_const(cx, inst->imm.i)))); return true;
   }
-  case MOP_Free: if (inst->imm.tag != MI_NONE) { *handled = false; return true; } cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), (cl_val[]){clx_arg(cx, inst, 0)}, 1, NULL); return true;
+  case MOP_Free: cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), (cl_val[]){clx_arg(cx, inst, 0)}, 1, NULL); return true;
   case MOP_PtrAdd: clx_set(cx, inst->res, 0, cl_iadd(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1))); return true;
   default: *handled = false; return true;
   }

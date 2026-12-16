@@ -25,7 +25,7 @@ static bool hold_array_fields(LowerCx *cx, MirEmit *e, MirInst *inst) {
   MirValue *args = NULL;
   for (uint32_t a = 0; a < inst->nargs; a++) {
     const MirTy array = mir_value_ty(e->f, inst->args[a]); if (mir_ty_data(cx->module, array)->kind != MK_ARRAY) continue;
-    const uint32_t field = a; if (field >= def->nfields || def->fields[field].ty != array || def->fields[field].borrowed) continue;
+    if (a >= def->nfields || def->fields[a].ty != array || def->fields[a].borrowed) continue;
     if (args == NULL) args = mir_args_copy(cx->module, inst->args, inst->nargs);
     const MirValue size = me_int(e, array_bytes(&cx->layouts, array)); const MirTy int_p = MIR_INT;
     const MirValue block = me_call_ext(e, rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR), &size, 1, array);

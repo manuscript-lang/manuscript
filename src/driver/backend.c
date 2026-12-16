@@ -570,7 +570,7 @@ static void hash_type_def_canon(CanonHash *h, uint32_t id) {
   if (!canon_first(h, MS_CANON_TYPE_DEF, id, h->module->type_defs.len)) return;
   const MirTypeDef *td = &h->module->type_defs.ptr[id];
   hash_name(h->ctx, &h->module->names, td->name);
-  hash_bool(h->ctx, td->indirect); hash_bool(h->ctx, td->opaque); hash_bool(h->ctx, td->native);
+  hash_bool(h->ctx, td->opaque); hash_bool(h->ctx, td->native);
   hash_bool(h->ctx, td->decimal); hash_bool(h->ctx, td->c_struct); hash_bool(h->ctx, td->c_packed); hash_bool(h->ctx, td->c_union);
   hash_fields_canon(h, td->fields, td->nfields);
 }
@@ -709,14 +709,11 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   hash_u32(h->ctx, fn->nparams);
   for (uint32_t i = 0; i < fn->nparams; i++) { hash_ty_canon(h, fn->params[i].ty); hash_u8(h->ctx, fn->params[i].mode); }
   hash_ty_canon(h, fn->ret); hash_bool(h->ctx, fn->ret_borrowed); hash_bool(h->ctx, fn->ret_view);
-  hash_bool(h->ctx, fn->raw_scratch); hash_bool(h->ctx, fn->closer);
+  hash_bool(h->ctx, fn->closer);
   hash_bool(h->ctx, fn->has_slot_result); if (fn->has_slot_result) hash_func_id_canon(h, fn->slot_result);
-  hash_bool(h->ctx, fn->has_close_exit);
-  if (fn->has_close_exit) { hash_func_id_canon(h, fn->close_exit[0]); hash_func_id_canon(h, fn->close_exit[1]); }
   hash_u32(h->ctx, fn->ncapture_closers);
   for (uint32_t i = 0; i < fn->ncapture_closers; i++) { hash_u32(h->ctx, fn->capture_closers[i].capture); hash_func_id_canon(h, fn->capture_closers[i].func); }
-  hash_bool(h->ctx, fn->has_slot_close); if (fn->has_slot_close) hash_ty_canon(h, fn->slot_close);
-  hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->runs_once); hash_bool(h->ctx, fn->glue);
+  hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->glue);
   hash_u8(h->ctx, fn->linkage); hash_u8(h->ctx, fn->kind); hash_u8(h->ctx, fn->inline_hint);
   hash_u32(h->ctx, fn->ncaptures);
   for (uint32_t i = 0; i < fn->ncaptures; i++) hash_ty_canon(h, fn->captures[i]);

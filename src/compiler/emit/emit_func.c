@@ -263,7 +263,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       if (mir_call_ext(inst) && cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) cx->unwind_byte = true;
     }
   }
-  cx->unwind_entry = cx->unwind_byte && !func->glue && !func->raw_scratch && cx->parks[index] ? mir_unwind_entries(&scratch, cx->module, cx->parks, func) : NULL;
+  cx->unwind_entry = cx->unwind_byte && !func->glue && cx->parks[index] ? mir_unwind_entries(&scratch, cx->module, cx->parks, func) : NULL;
   cx->flag_tested = cx->unwind_entry ? flag_tested_blocks(&scratch, cx, func) : NULL;
   cx->is_iconst = is_iconst; cx->is_opt_none = is_opt_none; cx->iconst = iconst;
   const uint32_t *uses = mir_use_counts(&scratch, func);

@@ -77,14 +77,6 @@ const MirAltFields *mir_alt_fields(MirLayouts *layouts, uint32_t alt);
 MS_NODISCARD MS_NONNULL bool mir_alt_slot_source(const MirAltFields *fields, uint32_t case_index, uint32_t slot, uint32_t *operand, uint32_t *leaf);
 uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field);
 uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner);
-bool mir_type_field_boxed(const MirLayouts *layouts, MirTy field_ty);
-
-typedef struct MirRecordBlock {
-  const MirTypeDef *def; MsSpan leaves;
-  const uint32_t *offsets, *starts; const bool *boxed; uint32_t size;
-} MirRecordBlock;
-
-MirRecordBlock mir_record_block(MirLayouts *layouts, uint32_t type_id);
 bool mir_rt_direct(const MirModule *module, MirLayouts *layouts, MirTy ty);
 bool mir_ty_is_map_or_set(const MirModule *module, MirTy ty);
 MS_NODISCARD MS_NONNULL bool mir_boxed_block_size(MirLayouts *layouts, MirTy ty, uint32_t *size);
@@ -101,10 +93,6 @@ uint32_t *mir_block_offsets(MsArena *arena, const MirShape *shape);
 uint32_t mir_block_size(const MirShape *shape);
 bool mir_alt_field_place(MirLayouts *layouts, uint32_t alt, uint32_t kase, uint32_t field, uint32_t *offset, bool *boxed);
 
-static inline bool mir_is_indirect_record(const MirModule *m, MirTy type) {
-  const MirTyData *d = mir_ty_data(m, type);
-  return d->kind == MK_TYPE && m->type_defs.ptr[d->id].indirect;
-}
 static inline bool mir_is_float32(MirLayouts *layouts, MirTy type) {
   const MsSpan leaves = mir_leaves(layouts, type);
   return leaves.len == 1 && leaves.ptr[0] == MIR_LEAF_F32;

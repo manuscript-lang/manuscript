@@ -255,61 +255,17 @@ bool clx_emit_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild
   ms_free(relocs); ms_free(blob); ms_strbuild_free(&text); cl_free(c); return ok;
 }
 
-/* ---- records (inline and indirect) ---- */
-
-static void store_field(ClCx *cx, const MirRecordBlock *block, cl_val base, uint32_t field, MirValue value) {
-  const uint32_t count = (uint32_t)clx_value_leaves(cx, value).len;
-  for (uint32_t l = 0; l < count; l++) { const uint32_t slot = block->starts[field] + l; clx_store_leaf(cx, (MirLeaf)block->leaves.ptr[slot], value, l, base, (int32_t)block->offsets[slot]); }
-}
-
-static cl_val header_store(ClCx *cx, MirValue value) {
-  cl_fn *f = cx->fb; cl_val either = cl_bor(f, clx_get(cx, value, 0), clx_get(cx, value, 1));
-  const ClIf branch = clx_if_begin(cx, cl_icmp(f, CL_NE, either, clx_const(cx, 0)), 1);
-  cl_val header = clx_alloc(cx, MIR_MAP_WORDS * 8), joined[CLX_IF_WORDS];
-  for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) cl_store(f, CL_NOTRAP, clx_get(cx, value, w), header, (int32_t)(w * 8));
-  clx_if_end(cx, &branch, &header, joined); return joined[0];
-}
-
-static void free_header(ClCx *cx, cl_val base, int32_t offset) {
-  cl_fn *f = cx->fb; cl_val header = cl_load(f, CL_I64, CL_NOTRAP, base, offset), joined[CLX_IF_WORDS];
-  const ClIf branch = clx_if_begin(cx, cl_icmp(f, CL_NE, header, clx_const(cx, 0)), 0);
-  cl_call(f, clx_runtime_func(cx->mod, "msrt_free", 1, false), &header, 1, NULL); clx_if_end(cx, &branch, NULL, joined);
-}
+/* ---- records ---- */
 
 bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  switch ((MirOp)inst->op) {
-  case MOP_TypeNew:
-    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->res))) {
-      const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->res))->id);
-      const cl_val base = clx_alloc(cx, block.size); clx_set(cx, inst->res, 0, base);
-      for (uint32_t f = 0; f < inst->nargs; f++) {
-        if (!block.boxed[f]) store_field(cx, &block, base, f, inst->args[f]);
-        else cl_store(cx->fb, CL_NOTRAP, header_store(cx, inst->args[f]), base, (int32_t)block.offsets[block.starts[f]]);
-      }
-      return true;
-    }
+  if (inst->op == MOP_TypeNew) {
     for (uint32_t arg = 0, at = 0; arg < inst->nargs; arg++) { const uint32_t c = (uint32_t)clx_value_leaves(cx, inst->args[arg]).len; clx_copy_run(cx, inst->res, at, inst->args[arg], 0, c); at += c; }
     return true;
-  case MOP_TypeGet:
-    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->args[0]))) {
-      const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
-      const cl_val base = clx_arg(cx, inst, 0); const uint32_t f = inst->imm.b;
-      if (block.boxed[f]) {
-        cl_fn *fn = cx->fb; cl_val hdr = cl_load(fn, CL_I64, CL_NOTRAP, base, (int32_t)block.offsets[block.starts[f]]), words[MIR_MAP_WORDS], joined[CLX_IF_WORDS];
-        const ClIf branch = clx_if_begin(cx, cl_icmp(fn, CL_NE, hdr, clx_const(cx, 0)), MIR_MAP_WORDS);
-        for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) words[w] = cl_load(fn, CL_I64, CL_NOTRAP, hdr, (int32_t)(w * 8));
-        clx_if_end(cx, &branch, words, joined); for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) clx_set(cx, inst->res, w, joined[w]); return true;
-      }
-      const uint32_t count = (uint32_t)clx_leaves(cx, block.def->fields[f].ty).len;
-      for (uint32_t l = 0; l < count; l++) { const uint32_t s = block.starts[f] + l; clx_load_leaf(cx, (MirLeaf)block.leaves.ptr[s], inst->res, l, base, (int32_t)block.offsets[s]); }
-      return true;
-    }
-    { uint32_t start = 0, count = 0; (void)mir_record_field_span(cx->layouts, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count); clx_copy_run(cx, inst->res, 0, inst->args[0], start, count); return true; }
-  case MOP_Free:
-    if (inst->imm.tag != MI_NONE) { const MirRecordBlock block = mir_record_block(cx->layouts, inst->imm.a); free_header(cx, clx_arg(cx, inst, 0), (int32_t)block.offsets[block.starts[inst->imm.b]]); return true; }
-    break;
-  default: break;
+  }
+  if (inst->op == MOP_TypeGet) {
+    uint32_t start = 0, count = 0; (void)mir_record_field_span(cx->layouts, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
+    clx_copy_run(cx, inst->res, 0, inst->args[0], start, count); return true;
   }
   *handled = false; return true;
 }
@@ -326,21 +282,7 @@ bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
   return true;
 }
 
-/* ---- one-sided branches, wide cells, function lowering (formerly cl_func.c) ---- */
-
-ClIf clx_if_begin(ClCx *cx, cl_val condition, uint32_t words) {
-  cl_fn *f = cx->fb; ClIf branch = {.then = cl_block_new(f), .join = cl_block_new(f), .words = words};
-  cl_val fixed[CLX_IF_WORDS], *zeros = words <= CLX_IF_WORDS ? fixed : ms_alloc(words * sizeof *zeros);
-  for (uint32_t w = 0; w < words; w++) { (void)cl_block_param_add(f, branch.join, CL_I64); zeros[w] = clx_const(cx, 0); }
-  cl_brif(f, condition, branch.then, NULL, 0, branch.join, zeros, words);
-  if (zeros != fixed) ms_free(zeros);
-  cl_enter(f, branch.then); cx->cur = branch.then; return branch;
-}
-
-void clx_if_end(ClCx *cx, const ClIf *branch, const cl_val *values, cl_val *joined) {
-  cl_fn *f = cx->fb; cl_jump(f, branch->join, values, branch->words); cl_enter(f, branch->join); cx->cur = branch->join;
-  for (uint32_t w = 0; w < branch->words; w++) joined[w] = cl_block_param(f, branch->join, w);
-}
+/* ---- options and function lowering ---- */
 
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) clx_copy_leaf(cx, dst, to + i, src, from + i);

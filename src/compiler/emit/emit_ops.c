@@ -234,7 +234,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
   case MOP_PtrField:
-    if (cx->module->type_defs.ptr[inst->imm.a].indirect) { cx->why = "record behind a pointer"; return false; }
     snprintf(base, sizeof base, "%u", inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);
@@ -331,10 +330,12 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, n, n, n, n, n, (long long)inst->imm.i, inst->res, n, n);
     return true;
   }
-  case MOP_Free:
-    if (inst->imm.tag != MI_NONE) { *handled = false; return true; }
-    { char block[40]; emit_pointer(cx, inst->args[0], block, sizeof block); ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block); }
+  case MOP_Free: {
+    char block[40];
+    emit_pointer(cx, inst->args[0], block, sizeof block);
+    ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block);
     return true;
+  }
   case MOP_PtrAdd: {
     char by[40];
     emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, by, sizeof by);
