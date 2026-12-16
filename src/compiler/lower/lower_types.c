@@ -733,7 +733,7 @@ const MsMethodEntry *lower_resolve_operation(Lower *cx, MsTy receiver, MsName na
 }
 
 uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs,
-                                MsTy instantiated, bool place) {
+                               MsTy instantiated, const MsTy *targs, uint32_t ntargs, bool place) {
   MsTy bound[16] = {0};
   const size_t count = entry->variables.len;
   if (count > 16 || !ms_check_unify(&cx->program->types, entry->receiver, receiver, entry->variables.ptr, count, bound))
@@ -747,6 +747,12 @@ uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy recei
     (void)ms_check_unify(&cx->program->types, params[at].ty, args[at], entry->variables.ptr, count, bound);
   if (instantiated != MS_TY_NONE)
     (void)ms_check_unify(&cx->program->types, entry->ty, instantiated, entry->variables.ptr, count, bound);
+  if (ntargs > 0 && ntargs <= count) {
+    const size_t base = count - ntargs;
+    for (uint32_t k = 0; k < ntargs; k++) {
+      if (bound[base + k] == MS_TY_NONE && targs[k] != MS_TY_NONE) bound[base + k] = targs[k];
+    }
+  }
   LowerTarget target = lower_method_target(entry);
   target.place = place && lower_target_place(cx, &target) != HIR_PLACE_NONE;
   return lower_instance(cx, &target, bound, (uint32_t)count, NULL);
@@ -756,7 +762,7 @@ uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsT
                                 MsTy instantiated, bool place) {
   const MsMethodEntry *entry = lower_resolve_operation(cx, receiver, name);
   return entry != NULL && ms_func_has_body(&entry->source->func)
-             ? lower_method_function(cx, entry, receiver, args, nargs, instantiated, place)
+             ? lower_method_function(cx, entry, receiver, args, nargs, instantiated, NULL, 0, place)
              : MIR_NONE;
 }
 

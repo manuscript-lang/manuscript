@@ -479,7 +479,12 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     MsTy recv_ms = ms_ty_subst(&hl->cx->program->types, raw_recv, hl->subst->vars, hl->subst->args, hl->subst->count);
     const MsTy inst_ty = ms_ty_subst(&hl->cx->program->types, call->callee_ty, hl->subst->vars, hl->subst->args, hl->subst->count);
     if (is_method) {
-      callee = lower_method_function(hl->cx, entry, recv_ms, NULL, 0, inst_ty, want_place);
+      MsTy targs[16];
+      const uint32_t ntargs = call->type_arg_count <= 16 ? call->type_arg_count : 16;
+      for (uint32_t ti = 0; ti < ntargs; ti++) {
+        targs[ti] = ms_ty_subst(&hl->cx->program->types, call->type_args[ti], hl->subst->vars, hl->subst->args, hl->subst->count);
+      }
+      callee = lower_method_function(hl->cx, entry, recv_ms, NULL, 0, inst_ty, targs, ntargs, want_place);
     } else {
       MsName op_name = t->expr->u.call.callee->u.member.name;
       if (ms_span_is_text(ms_names_span(hl->cx->program->names, op_name), MS_INDEX_SET)) {

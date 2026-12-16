@@ -745,5 +745,60 @@ int main(void) {
       "}\n",
       true);
 
+  /* Case 24: unused/reordered generic type params (#8714) and MR_TAKES_DYING on Bytes.decode_utf8 (#8802). */
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    const MsSpan file = test_overlay_path(&arena, "hir_lower_8714_8802.ms");
+    const char *src =
+        "import BytesBuilder from \"@std/bytes.ms\"\n"
+        "type Box { value Int }\n"
+        "fn Box.tag[T]() Int => return self.value + 10\n"
+        "fn size_of[T]() Int => return 8\n"
+        "fn reversed[A, B](b B, a A) Int => return 42\n"
+        "fn mk() String {\n"
+        "  var out = BytesBuilder()\n"
+        "  out.append(104)\n"
+        "  return out.drain().decode_utf8() or \"\"\n"
+        "}\n"
+        "fn main() Int {\n"
+        "  b := Box(5)\n"
+        "  s := mk()\n"
+        "  return size_of[Int]() + b.tag[String]() + reversed[String, Int](1, s)\n"
+        "}\n";
+    const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
+    const MsOverlay overlay = {.files = &entry, .count = 1};
+    const MsLoadOptions load_opts = {.overlay = &overlay};
+    MsGraph graph = {0};
+    ms_project_load(&arena, &names, file, &load_opts, &graph);
+    CHECK(graph.diagnostic_count == 0);
+    MsCheckProgram prog = {0};
+    const MsCheckOptions chk_opts = {0};
+    ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+    ms_hir_check(&prog);
+    CHECK(prog.diagnostics.len == 0);
+    MirModule mod = {0};
+    mir_module_init(&mod);
+    MsStrBuild err = ms_strbuild_new();
+    CHECK(ms_lower_program(&prog, 0, &mod, &err));
+    MirVerifyErrors verrs = {0};
+    CHECK(mir_verify_module(&mod, false, &verrs));
+    mir_verify_errors_free(&verrs);
+    bool decode_takes_dying = false;
+    for (size_t ei = 0; ei < mod.externs.len; ei++) {
+      if (ms_span_is_text(ms_names_span(&mod.names, mod.externs.ptr[ei].name), "msrt_bytes_decode_utf8") &&
+          mod.externs.ptr[ei].role == MR_TAKES_DYING) {
+        decode_takes_dying = true;
+      }
+    }
+    CHECK(decode_takes_dying);
+    ms_strbuild_free(&err);
+    mir_module_free(&mod);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
   return failures == 0 ? 0 : 1;
 }
