@@ -138,10 +138,12 @@ fn var Map[T, U].add_default(key T, value U) Void {
 // Inserts `create(key)` only when the key is absent, calling `create` once. An
 // existing key keeps its value and position, and `create` is not called.
 fn var Map[T, U].add_default_from(key T, create fn(&T) U) Void {
-	if self.contains(key) { return }
+	h := table_live_hash(key.hash())
+	res := map_probe(self.table, key, h)
+	if res.found != null { return }
 
 	value := create(key)
-	self.add(key, value)
+	self.table.insert_entry(h, MapSlot(hash: h, key: key, value: value), res.insert_at)
 }
 
 // Removes every entry in place.
