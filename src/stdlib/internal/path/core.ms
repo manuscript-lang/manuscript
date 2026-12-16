@@ -142,8 +142,12 @@ export fn bytes_is_absolute(windows Bool, path &Bytes) Bool {
 	return prefix_is_absolute(parse_prefix(path, windows), windows)
 }
 
-fn collect_raw_elements(path &Bytes, start UInt, windows, verbatim Bool) List[Bytes] {
-	var elems = List[Bytes]()
+type PathRange { start, end UInt }
+
+fn collect_raw_elements(
+	path &Bytes, start UInt, windows, verbatim Bool
+) List[PathRange] {
+	var elems = List[PathRange]()
 	var i = start
 	n := path.length()
 
@@ -160,7 +164,7 @@ fn collect_raw_elements(path &Bytes, start UInt, windows, verbatim Bool) List[By
 		seg_len := i - seg_start
 		if seg_len == 0 or (seg_len == 1 and path[seg_start] == b'.') { continue }
 
-		elems.append(path.view(seg_start, i).clone())
+		elems.append(PathRange(seg_start, i))
 	}
 
 	return elems
@@ -177,8 +181,10 @@ fn is_parent_element(elem &Bytes) Bool {
 
 // Resolves `..` against the preceding elements, keeping leading ones unless the
 // path is rooted.
-fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
-	var kept = List[Bytes]()
+fn fold_elements(
+	path &Bytes, elems &List[PathRange], keep UInt, rooted Bool
+) List[PathRange] {
+	var kept = List[PathRange]()
 	var depth UInt = 0
 	var idx UInt = 0
 
@@ -186,7 +192,7 @@ fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 		elem := elems[idx]
 		idx += 1
 
-		is_parent := is_parent_element(elem)
+		is_parent := is_parent_element(path.view(elem.start, elem.end))
 
 		if is_parent and depth > 0 {
 			void kept.pop()
@@ -204,7 +210,8 @@ fn fold_elements(elems &List[Bytes], keep UInt, rooted Bool) List[Bytes] {
 }
 
 fn append_kept(
-	var out &BytesBuilder, kept &List[Bytes], p &ParsedPrefix, sep UInt8
+	var out &BytesBuilder, path &Bytes, kept &List[PathRange], p &ParsedPrefix,
+	sep UInt8
 ) Void {
 	for elem in kept {
 		cur_len := out.length()
@@ -212,7 +219,7 @@ fn append_kept(
 		if cur_len > 0 and out.get(cur_len - 1) != sep and not bare_disk {
 			out.append(sep)
 		}
-		out.append_bytes(elem)
+		out.append_bytes(path.view(elem.start, elem.end))
 	}
 }
 
@@ -221,11 +228,11 @@ export fn clean_elements(windows Bool, path &Bytes, drop UInt) Bytes {
 	sep UInt8 := if p.verbatim { 92 } else { 47 }
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
 	keep := kept_count(elems.length(), drop)
-	kept := fold_elements(elems, keep, p.physical_root or p.implicit_root)
+	kept := fold_elements(path, elems, keep, p.physical_root or p.implicit_root)
 	var out = BytesBuilder()
 	out.append_bytes(bytes_to_slashes(not p.verbatim, path.view(0, p.length)))
 	if p.physical_root { out.append(sep) }
-	append_kept(out, kept, p, sep)
+	append_kept(out, path, kept, p, sep)
 	if out.length() == 0 { out.append(b'.') }
 	return out.build()
 }
@@ -241,7 +248,12 @@ export fn bytes_dirname(windows Bool, path &Bytes) Bytes {
 export fn bytes_basename(windows Bool, path &Bytes) Bytes {
 	p := parse_prefix(path, windows)
 	elems := collect_raw_elements(path, p.body, windows, p.verbatim)
-	if not elems.is_empty() { return elems[elems.length() - 1].clone() }
+
+	if not elems.is_empty() {
+		last := elems[elems.length() - 1]
+		return path.view(last.start, last.end).clone()
+	}
+
 	if p.physical_root {
 		return Bytes([if p.verbatim { 92 } else { 47 }])
 	}
@@ -348,7 +360,7 @@ fn split_fs_byte_elements(windows Bool, raw &Bytes) List[Bytes] {
 	}
 
 	for part in collect_raw_elements(raw, start, windows, false) {
-		if part != ".".view_bytes() { elems.append(part) }
+		elems.append(raw.view(part.start, part.end).clone())
 	}
 	return elems
 }
