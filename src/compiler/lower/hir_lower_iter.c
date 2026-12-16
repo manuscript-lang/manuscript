@@ -288,7 +288,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     const MirValue res = mir_b_emit(hl->b, MOP_Call, &self_arg, 1, (MirImm){.tag = MI_METHOD, .a = cd->id, .b = p.next_fn},
                                     hl->cx->module->ifaces.ptr[cd->id].methods[p.next_fn].ret);
     hl_emit_unwind_check(hl);
-    return hl_unwrap_iter_result(hl, res, p.next_mty);
+    return rv->flag ? res : hl_unwrap_iter_result(hl, res, p.next_mty);
   }
   const MirFunc *nf = &hl->cx->module->funcs.ptr[p.next_fn];
   MirValue args[8];
@@ -300,7 +300,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
   }
   const MirValue res = mir_b_call(hl->b, p.next_fn, args, nf->nparams);
   hl_emit_unwind_check(hl);
-  return hl_unwrap_iter_result(hl, res, p.next_mty);
+  return rv->flag ? res : hl_unwrap_iter_result(hl, res, p.next_mty);
 }
 
 bool hl_indexed_at_info(Lower *cx, MirTy cont_ty, MirTy *key_out, MirTy *val_out, uint32_t *fn_or_mid_out,
@@ -559,6 +559,10 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
           if (s.rvalue.kind == HRV_ITER_INIT) {
             local_tys[dp.root] = p.cur_mty;
             needs_slot[dp.root] = 1;
+          } else if (s.rvalue.flag) {
+            const MirTyData *cd = mir_ty_data(cx->module, p.cur_mty);
+            if (p.kind == HIT_IFACE && cd != NULL) local_tys[dp.root] = cx->module->ifaces.ptr[cd->id].methods[p.next_fn].ret;
+            else if (p.next_fn != MIR_NONE && p.next_fn < cx->module->funcs.len) local_tys[dp.root] = cx->module->funcs.ptr[p.next_fn].ret;
           } else {
             local_tys[dp.root] = p.next_mty;
             const MirTyData *cd = mir_ty_data(cx->module, p.cur_mty);
