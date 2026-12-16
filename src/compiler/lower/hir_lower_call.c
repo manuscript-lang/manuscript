@@ -170,7 +170,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     hl_emit_unwind_check(hl);
     res = lower_pick_end(hl->b, &pk, mir_b_opt_none(hl->b, ret_ty));
   } else {
-    const bool views = ms_own_declared_view_result(hl->cx->program, &call->callee);
+    const bool views = hir_declared_view_result(hl->cx->program, &call->callee);
     const MirRole role = views ? MR_VIEW_RESULT : fn_native_role(nm);
     const bool c_abi = !ms_span_starts_with_text(nm, "msrt_") && !ms_span_starts_with_text(nm, "msstd_");
     const bool is_var = s->decl->u.fn.variadic;
@@ -369,9 +369,9 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
       if (ret_ty == MIR_PTR && dst_ty != MIR_PTR && !dst_is_ref) {
         MirTy given[16], *gtys = total <= 16 ? given : ms_alloc(total * sizeof *gtys);
         for (uint32_t i = 0; i < total; i++) gtys[i] = mir_b_ty(hl->b, args[i]);
-        const MsPlaceResult place = ms_own_call_place(hl->cx->program, hl->facts, t->expr);
+        const HirPlaceResult place = hir_call_place(hl->cx->program, hl->facts, t->expr);
         const uint32_t reader =
-            lower_operation_reader(hl->cx, rty, idx, place == MS_PLACE_NULLABLE, gtys, total, dst_ty);
+            lower_operation_reader(hl->cx, rty, idx, place == HIR_PLACE_NULLABLE, gtys, total, dst_ty);
         if (gtys != given) ms_free(gtys);
         if (reader == MIR_NONE) { if (args != stack_args) ms_free(args); return false; }
         res = mir_b_call(hl->b, reader, args, total);
@@ -485,7 +485,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
   bool mutating_recv = false;
   const bool dst_is_ref = dst_ty != MIR_NONE && mir_ty_data(hl->cx->module, dst_ty)->kind == MK_REF;
   if ((dst_is_ref || dst_ty == MIR_PTR) && !hl_check_place_ref_view(hl, t, dst_ty)) { if (args != stack_args) ms_free(args); return false; }
-  const bool want_place = (dst_ty == MIR_PTR || dst_is_ref) && ms_own_declared_view_result(hl->cx->program, &call->callee);
+  const bool want_place = (dst_ty == MIR_PTR || dst_is_ref) && hir_declared_view_result(hl->cx->program, &call->callee);
   if (call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) {
     const bool is_method = call->callee.kind == MS_REF_METHOD;
     const MsMethodEntry *entry = is_method ? ms_check_method_at(hl->cx->program, call->callee.decl.module, call->callee.decl.node) : NULL;
@@ -579,6 +579,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       MirValue err_res = MIR_NONE; MirTy err_rty = MIR_NONE;
       MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, &err_res, &err_rty);
+      if (dv == MIR_NONE) return false;
       cf = &hl->cx->module->funcs.ptr[callee];
       if (err_rty != MIR_NONE) {
         dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dnbox);
@@ -652,8 +653,8 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const bool recv_temp = hl_local_is_temp(hl, rroot);
     const bool ret_is_borrowed =
         cf->ret_borrowed ||
-        (!lower_ty_is_view(hl->cx->module, cf->ret) &&
-         ms_own_declared_view_result(hl->cx->program, &call->callee) && !mir_ty_is_list(hl->cx->module, cf->ret, NULL));
+        (!lower_ty_is_view(hl->cx->module, cf->ret) && !lower_result_def(hl->cx->module, cf->ret, NULL) &&
+         hir_declared_view_result(hl->cx->program, &call->callee) && !mir_ty_is_list(hl->cx->module, cf->ret, NULL));
     const HirLocal droot = hl_root_local(hl, t->dst);
     const bool dst_temp = hl_local_is_temp(hl, droot);
     const bool dst_res = droot != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[droot] != MIR_NONE;

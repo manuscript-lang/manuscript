@@ -17,4 +17,4 @@ fn run() Void {
 	var taken = holder.marker
 	void taken.id
 }
-// expect-error: MS3000 17:24 `var taken` cannot take the resource `holder.marker`: it would leave `holder` with a hole; use it in place, or take it with `part := holder.marker` and refill `holder.marker = ...` in the next statement
+// expect-error: MS3000 17:9 cannot bind `var` to resource field of `holder`; take it with `part := owner.field` and refill `owner.field = ...`

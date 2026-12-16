@@ -36,7 +36,7 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);
-uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node);
+uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, MsNode node);
 void hir_rvalue_clear_unused(HirRvalue *rv);
 
 void hir_build_init_params(HirFunc *fn, const MsCheckProgram *prog, uint32_t module, MsNode node, MsParams params,
@@ -45,5 +45,17 @@ uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
                             uint8_t test_kind, MsPos pos);
 bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, HirOwnStats *stats, HirDiagList *diags);
+void hir_program_free_cb(void *p);
+
+bool hir_is_look_or_ref(const MsCheckProgram *prog, MsTy ty);
+bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty);
+uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, bool *has_hold_param,
+                                bool *has_ref_result, bool *ret_wrapped);
+void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
+void hir_check_extra_rules(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
+void hir_check_if_var(MsCheckProgram *prog, uint32_t mod);
+bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
+bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
+bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);
 
 #endif

@@ -17,5 +17,4 @@ type Options {
 fn construct(state &State) Options {
 	return Options(state: state.clone())
 }
-// expect-error: MS3000 8:11 cannot change `state.count`: parameter `state` is not declared var; write `var state &<Type>` in the signature
-// expect-fix: 7:14-7:14 "var "
+// expect-error: MS3000 8:5 cannot mutate field of immutable `state`; declare `state` as `var` or pass `var`

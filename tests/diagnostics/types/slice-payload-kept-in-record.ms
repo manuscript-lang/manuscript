@@ -11,4 +11,4 @@ export fn main() UInt {
 	boxed := Box(xs.slice(0, 2).get_or([]))
 	return boxed.items.length()
 }
-// expect-error: MS3000 11:33 `get_or` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 11:33 cannot move a borrowed value into a new owner; call `.clone()` to copy it

@@ -5,7 +5,7 @@
 #include "base/sort.h"
 #include "tooling/effects_reach.h"
 #include "compiler/check/program.h"
-#include "compiler/own/own.h"
+#include "compiler/hir/hir.h"
 #include "compiler/syntax/walk.h"
 
 typedef struct Collect {
@@ -264,8 +264,8 @@ static void visit_stmt(void *context, const MsStmt *s) {
   }
   const MsExpr *val = s->u.bind.value;
   if (!s->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
-    const MsNativeGet ng = ms_own_native_get(c->program, facts, val);
-    if (ng == MS_NATIVE_GET_LIST || ng == MS_NATIVE_GET_MAP) return;
+    const HirNativeGet ng = hir_native_get(c->program, facts, val);
+    if (ng == HIR_NATIVE_GET_LIST || ng == HIR_NATIVE_GET_MAP) return;
     if (val->u.call.args.len == 0 && val->u.call.callee->kind == MS_E_MEMBER && ms_facts_call(facts, val->id) != NULL) {
       const MsSpan mn = ms_names_span(c->program->names, val->u.call.callee->u.member.name);
       const MsTy lt = ms_facts_type(facts, val->u.call.callee->u.member.left->id);
@@ -276,7 +276,7 @@ static void visit_stmt(void *context, const MsStmt *s) {
     }
   }
   MsCloser closer = {0};
-  if (!ms_own_closer_of((MsCheckProgram *)(uintptr_t)c->program, bty, &closer) || closer.method.node == 0) {
+  if (!hir_closer_of((MsCheckProgram *)(uintptr_t)c->program, bty, &closer) || closer.method.node == 0) {
     return;
   }
   const MsMethodEntry *entry = method_of_node(c, closer.method.module, closer.method.node);

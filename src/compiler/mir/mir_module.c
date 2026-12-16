@@ -307,6 +307,7 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
 }
 
 bool mir_needs_drop(const MirModule *module, MirTy type) {
+  if (type == MIR_NONE) return false;
   MirTyData *data = module->types.kinds.ptr[mir_ty_unscoped(type)];
   const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
   if (cached != 0) return cached == 2;

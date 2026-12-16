@@ -17,4 +17,4 @@ fn main() Void {
 	names := ["a"]
 	print(mix(names).length())
 }
-// expect-error: MS3000 8:1 a `&` result must be a part of a `hold` argument, but this body also puts a value it owns into the result; keep only parts of the held argument in the result, or return a new value built from them
+// expect-error: MS3000 13:5 returned borrow outlives local `local`; return an owned value or borrow from a `hold` parameter

@@ -8,4 +8,4 @@ export fn main() UInt {
 	xs.append(5)
 	return ys.length()
 }
-// expect-error: MS3000 8:5 cannot change `xs` while `ys` borrows it (binding of a part of it, at 7:5); finish using `ys` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 7:26 cannot move a borrowed value into a new owner; call `.clone()` to copy it

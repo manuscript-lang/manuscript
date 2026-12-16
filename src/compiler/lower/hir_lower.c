@@ -661,8 +661,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           MirTy aty = MIR_VOID;
           MirValue addr = hl_place_addr(&hl, src_pid, &aty);
           const MirTyData *ad = aty != MIR_NONE ? mir_ty_data(cx->module, aty) : NULL;
-          const MsPlaceResult pr = lower_target_place(cx, &inst->target);
-          if (pr == MS_PLACE_NULLABLE && ad != NULL && ad->is_opt) {
+          const HirPlaceResult pr = lower_target_place(cx, &inst->target);
+          if (pr == HIR_PLACE_NULLABLE && ad != NULL && ad->is_opt) {
             const MirValue some_p = mir_b_emit1(&b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(&b, aty), MIR_OPT_SOME, 0), MIR_PTR);
             addr = mir_b_select(&b, mir_b_opt_is_some(&b, mir_b_load(&b, addr, aty)), some_p, mir_b_ptr_null(&b));
           }

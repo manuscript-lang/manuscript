@@ -316,4 +316,34 @@ typedef struct HirOwnStats {
 /* Runs backward liveness, forward place-level move/borrow dataflow, and direct drop elaboration on HIR. */
 bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags);
 
+#define HIR_RESULT_BORROWED UINT64_C(0x8000000000000000)
+
+typedef enum HirNativeGet {
+  HIR_NATIVE_GET_NONE,
+  HIR_NATIVE_GET_LIST,
+  HIR_NATIVE_GET_MAP,
+  HIR_NATIVE_GET_PAYLOAD
+} HirNativeGet;
+
+typedef enum HirPlaceResult { HIR_PLACE_NONE, HIR_PLACE_PART, HIR_PLACE_NULLABLE } HirPlaceResult;
+
+bool hir_closer_of(MsCheckProgram *program, MsTy ty, MsCloser *out);
+const MsFunc *hir_find_func(const MsCheckProgram *program, const MsRef *ref);
+uint64_t hir_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
+bool hir_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
+bool hir_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
+bool hir_declared_view_result(const MsCheckProgram *program, const MsRef *callee);
+bool hir_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
+HirNativeGet hir_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
+HirPlaceResult hir_written_place(const MsCheckProgram *program, MsTy declared, const MsTypeRef *result);
+HirPlaceResult hir_place_result(const MsCheckProgram *program, uint32_t module, uint32_t node, const MsFunc *func);
+HirPlaceResult hir_call_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);
+static inline bool hir_call_is_place(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call) {
+  return hir_call_place(program, facts, call) == HIR_PLACE_PART;
+}
+
+void ms_hir_check(MsCheckProgram *program);
+bool hir_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
+                        const MsTy *args, uint32_t count, MsPos *at, MsName *who);
+
 #endif

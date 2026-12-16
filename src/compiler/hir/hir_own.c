@@ -51,10 +51,7 @@ static HirPlaceIndex place_index_build(const HirFunc *fn, uint32_t nplaces) {
 }
 
 static void place_index_free(HirPlaceIndex *pix) {
-  ms_free(pix->first);
-  ms_free(pix->root);
-  ms_free(pix->next);
-  ms_free(pix->proj_moved);
+  ms_free(pix->first); ms_free(pix->root); ms_free(pix->next); ms_free(pix->proj_moved);
 }
 
 /* ---- bitset helpers for place-level & local-level liveness ---- */
@@ -111,7 +108,7 @@ static bool place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *f
     if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
     if (pk == HP_CASE) has_case = true;
   }
-  if (has_case && p.ty != MS_TY_NONE) {
+  if (has_case && p.ty != MS_TY_NONE && !ms_ty_is(&prog->types, fn->locals.ptr[p.root].ty, MS_BUILTIN_Nullable)) {
     if (hir_ty_references_def(prog, p.ty, ms_check_def_of(prog, fn->locals.ptr[p.root].ty))) return false;
     FOR_LOCAL_PLACES(pix, p.root, i) {
       if (hir_place_is_strict_ancestor(fn, i, pid) &&
@@ -186,19 +183,19 @@ static void rvalue_step_backward(const MsCheckProgram *prog, HirProgram *hir, co
   }
   if (stamp) {
     if (rv->kind == HRV_USE) mark_op_if_dead(prog, fn, pix, &rv->a, live_places, killed, nplaces, stats);
+    if (rv->kind == HRV_REF && rv->a.place < nplaces && rv->ref_id != 0 &&
+        ms_facts_use(&prog->modules.ptr[fn->module].facts, rv->ref_id) == MS_USE_MOVE) {
+      if (rv->a.mode == HIR_BORROW) rv->a.mode = HIR_COPY;
+      mark_op_if_dead(prog, fn, pix, &rv->a, live_places, killed, nplaces, stats);
+    }
     if (rv->kind != HRV_MAKE_TEXT) {
-      for (uint32_t i = 0; i < rv->nargs; i++) {
-        mark_op_if_dead(prog, fn, pix, &rv->args[i], live_places, killed, nplaces, stats);
-      }
+      for (uint32_t i = 0; i < rv->nargs; i++) mark_op_if_dead(prog, fn, pix, &rv->args[i], live_places, killed, nplaces, stats);
     }
   }
-  use_op(fn, pix, rv->a, live_places, nplaces);
-  clear_killed_overlap(fn, pix, rv->a.place, killed, nplaces);
-  use_op(fn, pix, rv->b, live_places, nplaces);
-  clear_killed_overlap(fn, pix, rv->b.place, killed, nplaces);
+  use_op(fn, pix, rv->a, live_places, nplaces); clear_killed_overlap(fn, pix, rv->a.place, killed, nplaces);
+  use_op(fn, pix, rv->b, live_places, nplaces); clear_killed_overlap(fn, pix, rv->b.place, killed, nplaces);
   for (uint32_t i = 0; i < rv->nargs; i++) {
-    use_op(fn, pix, rv->args[i], live_places, nplaces);
-    clear_killed_overlap(fn, pix, rv->args[i].place, killed, nplaces);
+    use_op(fn, pix, rv->args[i], live_places, nplaces); clear_killed_overlap(fn, pix, rv->args[i].place, killed, nplaces);
   }
 }
 
@@ -259,21 +256,29 @@ static void promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t n
   const HirLocal tmp = fn->places.ptr[t->dst].root;
   fn->locals.ptr[tmp].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
   if (t->target >= fn->blocks.len) return;
-
   HirBlockData *tb = &fn->blocks.ptr[t->target];
   for (size_t k = 0; k < tb->stmts.len; k++) {
-    HirStmt *next_st = &tb->stmts.ptr[k];
-    if (next_st->kind != HS_ASSIGN || next_st->rvalue.kind != HRV_USE || next_st->rvalue.a.place != t->dst ||
-        next_st->dst >= nplaces) {
-      continue;
+    HirStmt *ns = &tb->stmts.ptr[k];
+    if (ns->kind == HS_ASSIGN && ns->rvalue.kind == HRV_USE && ns->rvalue.a.place == t->dst && ns->dst < nplaces) {
+      const HirLocal al = fn->places.ptr[ns->dst].root;
+      if ((fn->locals.ptr[al].flags & HIR_LF_BY_REF) != 0) {
+        fn->locals.ptr[al].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+        ns->rvalue.flag = false; ns->rvalue.a.mode = HIR_MOVE;
+      }
+      return;
     }
-    const HirLocal alias = fn->places.ptr[next_st->dst].root;
-    if ((fn->locals.ptr[alias].flags & HIR_LF_BY_REF) != 0) {
-      fn->locals.ptr[alias].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
-      next_st->rvalue.flag = false;
-      next_st->rvalue.a.mode = HIR_MOVE;
+  }
+  if (tb->term.kind == HT_BRANCH && tb->term.target < fn->blocks.len) {
+    HirBlockData *sb = &fn->blocks.ptr[tb->term.target];
+    for (size_t k = 0; k < sb->stmts.len; k++) {
+      HirStmt *ns = &sb->stmts.ptr[k];
+      if (ns->kind == HS_ASSIGN && ns->rvalue.kind == HRV_USE && ns->rvalue.a.place < nplaces &&
+          fn->places.ptr[ns->rvalue.a.place].root == tmp && ns->dst < nplaces) {
+        fn->locals.ptr[fn->places.ptr[ns->dst].root].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+        ns->rvalue.flag = false; ns->rvalue.a.mode = HIR_MOVE;
+        return;
+      }
     }
-    return;
   }
 }
 
@@ -296,11 +301,9 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
     if (t->dst != HIR_NO_PLACE && t->dst < nplaces) mark_killed_tree(fn, pix, t->dst, killed);
     const MsCall *call = ms_facts_call(&prog->modules.ptr[fn->module].facts, t->ast);
     const MsMethodEntry *me = (call != NULL && call->callee.kind == MS_REF_METHOD)
-                                  ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node)
-                                  : NULL;
+                                  ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node) : NULL;
     const bool is_ref_res = me != NULL && ms_ty_result_ref(&prog->types, me->ty);
-    const bool dst_by_ref =
-        t->dst < nplaces && (fn->locals.ptr[fn->places.ptr[t->dst].root].flags & HIR_LF_BY_REF) != 0;
+    const bool dst_by_ref = t->dst < nplaces && (fn->locals.ptr[fn->places.ptr[t->dst].root].flags & HIR_LF_BY_REF) != 0;
     const bool res_take_ok = is_ref_res && t->nargs >= 1 && t->args[0].place < nplaces &&
                              ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result);
     for (uint32_t i = 0; i < t->nargs; i++) {
@@ -311,7 +314,7 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
       use_op(fn, pix, t->args[i], live_places, nplaces);
       clear_killed_overlap(fn, pix, t->args[i].place, killed, nplaces);
     }
-    if (stamp && dst_by_ref && res_take_ok && t->args[0].mode == HIR_MOVE) promote_dying_result_alias(fn, t, nplaces);
+    if (stamp && res_take_ok && t->args[0].mode == HIR_MOVE) promote_dying_result_alias(fn, t, nplaces);
   }
   for (size_t si = bb->stmts.len; si > 0; si--) {
     HirStmt *st = &bb->stmts.ptr[si - 1];
@@ -460,7 +463,14 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, const HirP
                        uint8_t *st, uint32_t nplaces, HirStmtList *out, HirLocal *flags, const ActiveBorrowList *sites,
                        const uint64_t *cur_borrows, HirBlock bi, uint32_t si, const uint64_t *live_out_bi, bool emit,
                        MsPos pos, HirOwnStats *stats, HirDiagList *diags) {
-  if (op.place == HIR_NO_PLACE || op.place >= nplaces || op.mode != HIR_MOVE) return;
+  if (op.place == HIR_NO_PLACE || op.place >= nplaces) return;
+  if (op.mode != HIR_MOVE) {
+    if (emit && st[op.place] == HSTATE_MOVED) {
+      if (stats != NULL) stats->move_errors++;
+      record_diag(diags, HDIAG_USE_AFTER_MOVE, fn->module, pos, op.ast, op.place, (MsPos){0}, 0);
+    }
+    return;
+  }
   const HirPlace p = fn->places.ptr[op.place];
   if (!ty_needs_drop(prog, p.ty)) return;
   if (emit) {

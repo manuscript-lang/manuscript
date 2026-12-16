@@ -9,7 +9,7 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "base/sort.h"
-#include "compiler/own/own.h"
+#include "compiler/hir/hir.h"
 #include "tooling/diag_json.h"
 #include "tooling/partial.h"
 
@@ -165,7 +165,7 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   };
   ms_check_graph_with(&checked->program, input_names(checked), graph, &check_options);
   ms_build_time_step(report, "  check", &mark);
-  ms_own_check(&checked->program);
+  ms_hir_check(&checked->program);
   ms_build_time_step(report, "  own", &mark);
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;

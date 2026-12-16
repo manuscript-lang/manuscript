@@ -10,7 +10,5 @@ fn f(counts &Map[String, Int], names &List[String], found Int?) Void {
 		}
 	}
 }
-// expect-error: MS3000 6:13 cannot change `counts`: parameter `counts` is not declared var; write `var counts &<Type>` in the signature
-// expect-fix: 3:6-3:6 "var "
-// expect-error: MS3000 9:13 cannot change `names`: parameter `names` is not declared var; write `var names &<Type>` in the signature
-// expect-fix: 3:32-3:32 "var "
+// expect-error: MS3000 6:20 cannot pass borrow of immutable `counts` to a `var` parameter; declare `counts` as `var` or pass `var`
+// expect-error: MS3000 9:19 cannot pass borrow of immutable `names` to a `var` parameter; declare `names` as `var` or pass `var`

@@ -24,4 +24,4 @@ fn main() Int {
 	cell := Cell(v: Res(name: "x"))
 	return keep(cell.get())
 }
-// expect-error: MS3000 25:22 `get` returns a reference into `cell`, which this position would keep; use it in place, or `move` the owner instead
+// expect-error: MS3000 25:12 cannot move value borrowed from `cell` into a new owner; call `.clone()` to copy it

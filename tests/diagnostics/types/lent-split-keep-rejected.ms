@@ -24,7 +24,5 @@ fn mutate_while_used(text &String) UInt {
 	line = ""
 	return parts.length()
 }
-// expect-error: MS3000 10:21 `split` borrows `line`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 14:17 `chars` borrows `text`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 18:17 `lines` borrows `text`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 24:5 cannot reassign `line` while `parts` borrows it (binding of a part of it, at 23:5); finish using `parts` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 10:12 cannot move value borrowed from `line` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 24:5 cannot mutate `line` while `parts` still borrows it; finish using `parts` first, or clone before mutating

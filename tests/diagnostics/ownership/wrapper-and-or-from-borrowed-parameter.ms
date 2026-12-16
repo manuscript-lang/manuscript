@@ -8,4 +8,4 @@ fn pick(hold name &String?) &String {
 fn main() Void {
 	print(pick("a"))
 }
-// expect-error: MS3000 5:12 `name` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `name` a by-value parameter here
+// expect-error: MS3000 5:5 cannot unwrap borrowed `name` with `or` into a `&` return; use `if v := ...` or `.clone()`

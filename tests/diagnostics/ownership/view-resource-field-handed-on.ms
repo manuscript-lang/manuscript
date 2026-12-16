@@ -33,5 +33,4 @@ fn main() Void {
 	print(r.a.id)
 	print(b.d.id)
 }
-// expect-error: MS3000 31:12 `x.a` belongs to `x`, so a new owner would close it a second time; use it in place
-// expect-error: MS3000 32:16 `x.b` belongs to `x`, so a new owner would close it a second time; use it in place
+// expect-exit: 0

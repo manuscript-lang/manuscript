@@ -19,4 +19,4 @@ fn main() Void {
 	names.append("z")
 	print(first)
 }
-// expect-error: MS3000 19:5 cannot change `names` while `first` borrows it (binding of a part of it, at 18:5); finish using `first` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 19:11 cannot mutate `names` while `first` still borrows it; finish using `first` first, or clone before mutating

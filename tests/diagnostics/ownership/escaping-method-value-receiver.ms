@@ -28,5 +28,7 @@ fn bad_iface_uaf() fn() String {
 	print(g.greet())
 	return f
 }
-// expect-error: MS3000 20:10 `xs` is moved here but used again at 21:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
-// expect-error: MS3000 27:10 `g` is moved here but used again at 28:11; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 20:5 escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure
+// expect-error: MS3000 22:5 returned borrow outlives local `xs`; return an owned `.clone()` instead
+// expect-error: MS3000 27:5 escaping method value cannot borrow `g`; move `g` at its last use or wrap in a closure
+// expect-error: MS3000 29:5 returned borrow outlives local `g`; return an owned `.clone()` instead

@@ -13,6 +13,5 @@ fn probe() Int {
 	text := lookup[String]("one", "two")
 	return number
 }
-// expect-error: MS3060 7:5 cannot change `values`: `values` is an immutable binding, immutable including its contents; declare it `var values` to change it
-// expect-fix: 6:5-6:14 "var values ="
-// expect-error: MS3000 7:16 `key` is moved here but used again at 8:23; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 8:19 `key` was already moved; clone it before moving, borrow it instead, or stop using it after the move
+// expect-error: MS3000 7:12 cannot mutate immutable `values` via a `var` parameter; declare `values` as `var`

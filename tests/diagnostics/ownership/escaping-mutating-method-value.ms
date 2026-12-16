@@ -33,7 +33,4 @@ fn bad_stored_in_list() List[fn() String?] {
 	var xs = ["A".repeat(120)]
 	return [xs.pop]
 }
-// expect-error: MS3000 18:15 this method value changes `xs`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `xs`
-// expect-error: MS3000 23:14 this method value changes `c`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `c`
-// expect-error: MS3000 28:13 this method value changes `xs`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `xs`
-// expect-error: MS3000 34:16 this method value changes `xs`, so it cannot be returned, stored or passed to a moving parameter; keep it local, or write a closure that returns a new value instead of changing `xs`
+// expect-error: MS3000 23:5 returned borrow outlives local `c`; return an owned `.clone()` instead

@@ -623,11 +623,11 @@ static bool hl_local_is_place_ptr(Lower *cx, const LowerInstance *inst, const Mi
         has_view_call = true;
         continue;
       }
-      if (ms_own_declared_view_result(cx->program, &c->callee)) { has_addr_def = true; has_view_call = true; continue; }
+      if (hir_declared_view_result(cx->program, &c->callee)) { has_addr_def = true; has_view_call = true; continue; }
       return false;
     }
     if ((c->callee.kind == MS_REF_METHOD || c->callee.kind == MS_REF_OPERATION) &&
-        ms_own_declared_view_result(cx->program, &c->callee)) {
+        hir_declared_view_result(cx->program, &c->callee)) {
       has_addr_def = true;
       has_view_call = true;
       continue;
@@ -737,7 +737,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       for (size_t bj = 0; bj < hfn->blocks.len && !is_view_call; bj++) {
         const HirTerm t = hfn->blocks.ptr[bj].term;
         if (t.kind != HT_CALL || t.dst >= hfn->places.len || hfn->places.ptr[t.dst].root != sp.root) continue;
-        if (t.expr != NULL && ms_own_call_is_place(cx->program, facts, t.expr) && t.nargs > 0 &&
+        if (t.expr != NULL && hir_call_is_place(cx->program, facts, t.expr) && t.nargs > 0 &&
             t.args[0].place < hfn->places.len && (hfn->locals.ptr[hfn->places.ptr[t.args[0].place].root].flags & HIR_LF_VAR) != 0) {
           is_view_call = true;
         }
@@ -760,7 +760,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     const MirTy dty = local_tys[dp.root];
     if (dty == MIR_PTR || dty == MIR_VOID ||
         (dty != MIR_NONE && (mir_ty_data(cx->module, dty)->is_opt || mir_ty_data(cx->module, dty)->kind == MK_REF))) continue;
-    if (!ms_own_call_is_place(cx->program, facts, t.expr)) continue;
+    if (!hir_call_is_place(cx->program, facts, t.expr)) continue;
     bool used_as_var = false;
     for (size_t bk = 0; bk < hfn->blocks.len && !used_as_var; bk++) {
       const HirTerm ct = hfn->blocks.ptr[bk].term;
@@ -848,7 +848,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         local_tys[root] == MIR_PTR) {
       continue;
     }
-    if (t.expr != NULL && ms_own_call_place(cx->program, facts, t.expr) != MS_PLACE_NONE) {
+    if (t.expr != NULL && hir_call_place(cx->program, facts, t.expr) != HIR_PLACE_NONE) {
       local_tys[root] = MIR_PTR;
       needs_slot[root] = 0;
     }

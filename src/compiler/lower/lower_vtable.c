@@ -4,7 +4,6 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
-#include "compiler/own/own.h"
 #include "compiler/check/methods.h"
 #include "base/sha256.h"
 

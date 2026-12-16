@@ -20,4 +20,4 @@ fn run() Void {
 	m := Holder(Marker(1)).inner()
 	void m.id
 }
-// expect-error: MS3000 20:28 `Holder(..).inner(..)` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it
+// expect-error: MS3000 20:5 cannot keep a borrow of a temporary value in `m`; bind the owner to a local variable first or call `.clone()`

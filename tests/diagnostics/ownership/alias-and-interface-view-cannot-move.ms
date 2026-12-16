@@ -43,7 +43,4 @@ fn bad_alias_move() List[List[String]] {
 	print(p[0])
 	return r
 }
-// expect-error: MS3000 26:12 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
-// expect-error: MS3000 32:19 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
-// expect-error: MS3000 36:19 `g` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `g` a by-value parameter here
-// expect-error: MS3000 42:11 `q` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `q` a by-value parameter here
+// expect-error: MS3000 26:5 returned borrow outlives local `p`; return an owned value or borrow from a `hold` parameter

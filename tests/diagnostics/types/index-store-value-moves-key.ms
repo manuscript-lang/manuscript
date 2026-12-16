@@ -11,4 +11,4 @@ fn run(w &String) Map[String, Int] {
 	m[k] = Pair(k, 1).n
 	return m
 }
-// expect-error: MS3000 11:17 `k` is moved here but used again at 11:7; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 11:5 `k` was already moved; clone it before moving, borrow it instead, or stop using it after the move

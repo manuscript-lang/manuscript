@@ -9,19 +9,19 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "`b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place",
+        "message": "cannot move owned Array field out of `b`; clone it or move the whole owner",
         "position": {
           "file": "owned-array-field-move.ms",
           "line": 9,
-          "column": 25,
-          "offset": 180
+          "column": 10,
+          "offset": 165
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/owned-array-field-move.ms:9:25: type: `b.cells` belongs to `b`, so a new owner would get a hidden copy; use it in place\n   |\n 9 |     c := Board(cells: b.cells)\n   |                         ^\n1 error; fix them and re-run\n"
+      "stderr": "<DIR>/owned-array-field-move.ms:9:10: type: cannot move owned Array field out of `b`; clone it or move the whole owner\n   |\n 9 |     c := Board(cells: b.cells)\n   |          ^\n1 error; fix them and re-run\n"
     }
   }
 }

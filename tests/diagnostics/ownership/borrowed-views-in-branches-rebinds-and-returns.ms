@@ -62,13 +62,16 @@ fn return_view(xs &List[String]) String {
 	v := xs.first() or "d"
 	return v
 }
-// expect-error: MS3000 56:16 `first` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 14:53 `fallback` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `fallback` a by-value parameter here
-// expect-error: MS3000 16:57 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
-// expect-error: MS3000 20:14 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
-// expect-error: MS3000 27:21 `a` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `a` a by-value parameter here
-// expect-error: MS3000 33:16 `v` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `v` a by-value parameter here
-// expect-error: MS3000 38:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
-// expect-error: MS3000 43:13 `var y` cannot take `x`: it is borrowed, and a `var` is a value of its own; use `x` in place
-// expect-error: MS3000 50:25 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here
-// expect-error: MS3000 63:12 `v` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `v` a by-value parameter here
+// expect-error: MS3000 14:38 cannot move value borrowed from `fallback` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 16:43 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 18:42 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 27:5 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 28:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 33:12 cannot move borrowed value `v` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 38:12 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 43:9 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 45:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 50:21 cannot move borrowed value `s` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 56:9 cannot move value borrowed from `xs` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 58:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 63:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`

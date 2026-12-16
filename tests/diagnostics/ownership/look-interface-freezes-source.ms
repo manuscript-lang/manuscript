@@ -22,4 +22,4 @@ fn main() Void {
 	b.names.append("z")
 	print(s)
 }
-// expect-error: MS3000 22:5 cannot change `b.names` while `s` borrows it (binding of a part of it, at 21:5); finish using `s` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 22:13 cannot mutate `b` while `s` still borrows it; finish using `s` first, or clone before mutating

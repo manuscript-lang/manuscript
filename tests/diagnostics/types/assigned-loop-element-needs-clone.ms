@@ -25,5 +25,6 @@ fn main() Void {
 	print(last(["a"]) or "-")
 	print(boxes(["a"]).length())
 }
-// expect-error: MS3000 11:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
-// expect-error: MS3000 19:24 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
+// expect-error: MS3000 11:9 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 13:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 19:20 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

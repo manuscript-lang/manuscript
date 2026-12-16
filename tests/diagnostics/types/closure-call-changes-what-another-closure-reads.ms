@@ -13,4 +13,4 @@ fn main() Void {
 	grow()
 	print(f"{size()}")
 }
-// expect-error: MS3000 13:5 cannot change `xs` while `size` captures it (closure, at 12:5); finish using `size` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 13:5 cannot invoke mutating callable while `size` still borrows the mutated value; finish using `size` first

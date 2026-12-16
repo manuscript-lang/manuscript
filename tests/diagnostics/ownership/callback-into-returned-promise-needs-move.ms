@@ -28,5 +28,6 @@ fn main() Void! {
 	print(local(() => ok(s.length().to_int() or 0))?)
 	print(s)
 }
-// expect-error: MS3000 8:7 the body keeps `entry`, so the signature must say so: write `move entry fn(...) Type`
-// expect-error: MS3000 12:8 the body keeps `entry`, so the signature must say so: write `move entry fn(...) Type`
+// expect-error: MS3000 9:5 function parameter `entry` is captured by an escaping closure; mark it `move entry`
+// expect-error: MS3000 13:12 cannot move borrowed value `entry` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 13:12 function parameter `entry` is moved here; mark it `move entry` in the signature

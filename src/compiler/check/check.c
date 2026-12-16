@@ -20,7 +20,6 @@ void ms_facts_init(MsFacts *facts, MsArena *arena, uint32_t module, uint32_t nod
   facts->types = MS_ARENA_NEW_ARRAY(arena, MsTy, node_count);
   facts->refs = MS_ARENA_NEW_ARRAY(arena, MsRef, node_count);
   facts->uses = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
-  facts->last = MS_ARENA_NEW_ARRAY(arena, uint8_t, node_count);
   facts->result_borrows = MS_ARENA_NEW_ARRAY(arena, uint64_t, node_count);
 }
 

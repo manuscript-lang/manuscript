@@ -64,7 +64,10 @@ fn main() Void {
 	allowed(b)
 	print(b.items)
 }
-// expect-error: MS3000 37:5 cannot change `m` in place: it borrows a part of `bx` through `bx.pick()`, and parameter `bx` is not declared var; write `var bx &<Type>` in the signature
-// expect-error: MS3000 43:5 cannot change `xs` in place: it borrows a part of `b` through `b.list()`, and `b` is an immutable binding; declare it `var b`
-// expect-error: MS3000 49:5 cannot change `xs` in place: it borrows a part of `self` through `self.list()`, and this method does not change its receiver; write `fn var` in its declaration
-// expect-error: MS3000 54:10 cannot change `xs` in place: it borrows a part of `b` through `items_of(b)`, and parameter `b` is not declared var; write `var b &<Type>` in the signature
+// expect-error: MS3000 36:5 cannot bind `var` to a borrow of immutable `bx`; declare `bx` as `var` or pass `var`
+// expect-error: MS3000 37:5 cannot mutate through a borrow of immutable `bx`; declare `bx` as `var` or pass `var`
+// expect-error: MS3000 42:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`
+// expect-error: MS3000 43:8 cannot pass borrow of immutable `b` to a `var` parameter; declare `b` as `var` or pass `var`
+// expect-error: MS3000 48:5 cannot bind `var` to an immutable borrow; declare the owner as `var`
+// expect-error: MS3000 53:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`
+// expect-error: MS3000 54:5 cannot pass borrow of immutable `b` to a `var` parameter; declare `b` as `var` or pass `var`

@@ -41,6 +41,6 @@ fn mixed_match_expr(flag Bool) String {
 
 	return res
 }
-// expect-error: MS3000 38:20 `first` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 19:25 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here
-// expect-error: MS3000 28:16 `s` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `s` a by-value parameter here
+// expect-error: MS3000 19:16 cannot move borrowed value `s` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 28:9 returned borrow outlives local `xs`; return an owned `.clone()` instead
+// expect-error: MS3000 42:5 returned borrow outlives local `xs`; return an owned `.clone()` instead

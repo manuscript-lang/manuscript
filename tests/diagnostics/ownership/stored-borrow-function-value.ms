@@ -44,5 +44,4 @@ fn main() Void {
 	add(out, bigs[1])
 	print(out[0].name)
 }
-// expect-error: MS3000 32:16 `bag.add` stores a borrow of a `hold` argument in `bag`, and a function value cannot say that to its caller; call it directly
-// expect-error: MS3000 42:10 `add` stores a borrow of a `hold` argument in a `var` argument, and a function value cannot say that to its caller; call it directly
+// expect-error: MS3000 42:5 cannot take a function value of a function/method that stores a `hold` borrow; call it directly

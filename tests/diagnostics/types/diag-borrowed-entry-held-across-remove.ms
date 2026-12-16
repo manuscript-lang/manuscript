@@ -9,4 +9,4 @@ fn held() UInt {
 	m.remove("a")
 	return (x or []).length()
 }
-// expect-error: MS3000 9:5 cannot change `m` while `x` borrows it (binding of a part of it, at 8:5); finish using `x` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 9:7 cannot mutate `m` while `x` still borrows it; finish using `x` first, or clone before mutating

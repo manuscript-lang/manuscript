@@ -11,4 +11,4 @@ export fn main() Int {
 	rewrap(xs)
 	return xs[0] - 1
 }
-// expect-error: MS3000 5:12 cannot move `xs` out of the function: the caller keeps ownership of a var parameter; change the value in place, or return a new value built from it
+// expect-error: MS3000 6:5 cannot alias `var` parameter `xs` before reassigning it; clone it or mutate `xs` in place

@@ -21,5 +21,5 @@ fn main() Void {
 	refs.append(bigs[1])
 	print(refs[0].name)
 }
-// expect-error: MS3000 17:14 this call stores a borrow of `inner`, and a function value cannot say what keeps it; call the function or method by name
-// expect-error: MS3000 20:10 this call stores a borrow of `bigs[..]`, and a function value cannot say what keeps it; call the function or method by name
+// expect-error: MS3000 20:5 cannot store a borrow of `bigs` through a function value; call the function or method by name
+// expect-error: MS3000 17:9 cannot store a borrow of `inner` through a function value; call the function or method by name

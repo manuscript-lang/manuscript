@@ -110,14 +110,19 @@ fn bound_element() Box {
 fn first_or(h &Holder) Box {
 	return Box(h.items.first() or "none")
 }
-// expect-error: MS3000 111:24 `first` returns a reference into `h.items`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 14:18 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place
-// expect-error: MS3000 21:19 `p.name` belongs to `p`, so a new owner would get a hidden copy; use it in place
-// expect-error: MS3000 29:17 `ps[0]` belongs to `ps`, so a new owner would get a hidden copy; use it in place
-// expect-error: MS3000 35:11 `q.name` belongs to `q`, so a new owner would get a hidden copy; use it in place
-// expect-error: MS3000 47:16 `var mine` cannot take `ps`: the caller keeps it, and a `var` is a value of its own; use `ps` in place, change it in place through `ps`
-// expect-error: MS3000 54:20 `var mine` cannot take `p`: it is borrowed, and a `var` is a value of its own; use `p` in place
-// expect-error: MS3000 84:24 `var mine` cannot take `label`: it is borrowed, and a `var` is a value of its own; use `label` in place
-// expect-error: MS3000 86:24 `label` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `label` a by-value parameter here
-// expect-error: MS3000 99:36 `label` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `label` a by-value parameter here
-// expect-error: MS3000 107:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
+// expect-error: MS3000 14:9 cannot move borrowed value `p` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 16:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 21:9 cannot mutate through a borrow of immutable `ps`; declare `ps` as `var` or pass `var`
+// expect-error: MS3000 22:9 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 29:9 cannot move borrowed value `ps` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 30:5 cannot mutate through a borrow of immutable `ps`; declare `ps` as `var` or pass `var`
+// expect-error: MS3000 35:5 cannot move borrowed value `q` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 36:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 47:9 cannot move borrowed value `ps` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 48:10 cannot pass borrow of immutable `ps` to a `var` parameter; declare `ps` as `var` or pass `var`
+// expect-error: MS3000 54:13 cannot move borrowed value `p` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 55:9 cannot mutate through a borrow of immutable `ps`; declare `ps` as `var` or pass `var`
+// expect-error: MS3000 84:17 cannot move borrowed value `label` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 99:32 cannot move borrowed value `label` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 107:12 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 111:12 cannot move value borrowed from `h` into a new owner; call `.clone()` to copy it

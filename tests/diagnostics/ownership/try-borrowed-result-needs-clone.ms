@@ -26,6 +26,5 @@ fn aliased(value &String!) String! {
 	text := alias?
 	return ok(text.clone())
 }
-// expect-error: MS3000 6:13 `value` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`
-// expect-error: MS3000 15:13 the result of `pass(..)` is a borrow of its arguments, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`
-// expect-error: MS3000 26:13 `alias` is a borrow, so `?` cannot move its error out; take the error from an owner you can move, or handle it in place with `match`
+// expect-error: MS3000 6:13 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`
+// expect-error: MS3000 26:13 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`

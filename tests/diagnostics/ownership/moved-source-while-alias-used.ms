@@ -14,4 +14,4 @@ export fn main() UInt {
 	print(view)
 	return count
 }
-// expect-error: MS3000 13:18 cannot move `source` while `view` borrows it (binding of a part of it, at 12:5); finish using `view` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 13:14 cannot mutate or move `source` while it is borrowed (at 12:5); finish using the borrow first, or clone before mutating

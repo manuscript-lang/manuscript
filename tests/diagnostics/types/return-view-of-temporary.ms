@@ -16,4 +16,4 @@ fn header(source &String) String {
 export fn main() UInt {
 	return header("// removed: a long long long long value here").length()
 }
-// expect-error: MS3000 10:49 `line.slice(..).trim(..)` borrows a temporary value that is gone when this function returns; return the owner itself or build the result directly, or declare the result `&` with a `hold` parameter so the caller keeps the owner
+// expect-error: MS3000 10:13 returned borrow outlives temporary value; return an owned `.clone()` instead

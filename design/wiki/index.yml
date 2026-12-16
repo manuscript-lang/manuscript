@@ -15,7 +15,7 @@ domains:
       - "src/base/**"
       - "src/compiler/project/**"
       - "src/compiler/check/**"
-      - "src/compiler/own/**"
+      - "src/compiler/hir/**"
       - "src/compiler/lower/**"
       - "src/compiler/mir/**"
       - "src/compiler/opt/**"
