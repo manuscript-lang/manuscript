@@ -911,13 +911,16 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
         }
       }
+      const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
       for (HirLocal h = 0; call_mut != 0 && t.target < fn->blocks.len && h < nl; h++) {
-        if ((fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || !bit_get(live_in + (size_t)t.target * nw, h)) continue;
-        for (uint32_t o = 0; o < 60 && o < nl; o++) {
+        if (h == callee_r || (fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY ||
+            !bit_get(live_in + (size_t)t.target * nw, h)) continue;
+        bool self_arg = false;
+        for (uint32_t k = 0; mut_mask[h] != 0 && k < t.nargs; k++) self_arg |= t.args[k].place < np && fn->places.ptr[t.args[k].place].root == h;
+        for (uint32_t o = 0; !self_arg && o < 60 && o < nl; o++) {
           if (((call_mut >> o) & 1u) != 0 && borrows_from(&st, h, o)) {
             own_reportf(prog, fn->module, t.pos, "cannot invoke mutating callable while `%N` still borrows the mutated value; finish using `%N` first", fn->locals.ptr[h].name, fn->locals.ptr[h].name);
-            h = nl;
-            break;
+            h = nl; break;
           }
         }
       }
