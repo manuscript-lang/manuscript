@@ -345,9 +345,7 @@ bool mir_expand_owned(MirModule *module) {
               const MirValue held = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
               (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &held, 1, mir_imm_none(), MIR_NONE, loc);
             }
-            if (def->indirect && mir_type_field_boxed(&layouts, ty)) (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, imm, MIR_NONE, loc);
           }
-          if (def->indirect) (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &value, 1, mir_imm_none(), MIR_NONE, loc);
         }
       }
       mir_block_set_insts(block, &rebuilt.insts);
@@ -459,7 +457,7 @@ static void dp_split(MirModule *m, uint32_t fi, int64_t bound, const DpRuntime *
   const uint32_t body_id = mir_add_func(m, &body);
   MirFunc *f = &m->funcs.ptr[fi]; MirFunc fresh; mir_func_init(m, &fresh, f->name, f->params, f->nparams, f->ret);
   f->blocks = fresh.blocks; f->values = fresh.values; f->names = fresh.names; f->scopes = fresh.scopes;
-  f->has_slot_result = f->has_close_exit = f->has_slot_close = f->raw_scratch = false;
+  f->has_slot_result = false;
   const MirBlock grow = mir_new_block(f), run = mir_new_block(f); const MirBlockParam *params = f->blocks.ptr[0].params.ptr;
   dp_attach_check(m, f, bound, MIR_LOC_NONE, grow, run, rt, shim_id, cells, params);
   MirEmit e = {m, f, &f->blocks.ptr[run].insts, MIR_LOC_NONE};

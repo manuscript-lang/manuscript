@@ -6,163 +6,26 @@
 #include "base/fatal.h"
 #include <stdio.h>
 
-typedef struct EmitIf { uint32_t id, head, join; } EmitIf;
-
-static EmitIf emit_if_begin(EmitCx *cx, const char *condition) {
-  EmitIf b = {cx->next++, cx->cur_part, ++cx->cur_part};
-  ms_strbuild_printf(cx->out, "  br i1 %s, label %%i%u, label %%", condition, b.id);
-  emit_label(cx->out, cx->cur_block, b.join);
-  ms_strbuild_printf(cx->out, "\ni%u:\n", b.id);
-  return b;
-}
-
-static void emit_if_end(EmitCx *cx, const EmitIf *b) {
-  ms_strbuild_append_text(cx->out, "  br label %");
-  emit_label(cx->out, cx->cur_block, b->join);
-  ms_strbuild_append_byte(cx->out, '\n');
-  emit_label(cx->out, cx->cur_block, b->join);
-  ms_strbuild_append_text(cx->out, ":\n");
-}
-
-static void emit_if_phi(EmitCx *cx, const EmitIf *b, const char *dst, const char *value) {
-  ms_strbuild_printf(cx->out, "  %s = phi i64 [0, %%", dst);
-  emit_label(cx->out, cx->cur_block, b->head);
-  ms_strbuild_printf(cx->out, "], [%s, %%i%u]\n", value, b->id);
-}
-
-/* ---- records (inline and indirect) ---- */
-
-static void store_field(EmitCx *cx, const MirRecordBlock *block, const char *base, uint32_t field, MirValue value) {
-  uint32_t count = (uint32_t)emit_value_leaves(cx, value).len;
-  for (uint32_t leaf = 0; leaf < count; leaf++) {
-    uint32_t slot = block->starts[field] + leaf;
-    emit_store_leaf(cx, block->leaves.ptr[slot], value, leaf, emit_address(cx, base, block->offsets[slot]));
-  }
-}
-
-static uint32_t header_store(EmitCx *cx, MirValue value) {
-  MsStrBuild *out = cx->out;
-  uint32_t n = cx->next++;
-  ms_strbuild_printf(out, "  %%u%u = or i64 %%v%u, %%v%u.1\n  %%u%ub = icmp ne i64 %%u%u, 0\n",
-                     n, value, value, n, n);
-  char cond[24], base[24], hdr[24], made[24];
-  emit_text_name(cond, sizeof cond, "u", n, "b", MIR_NONE);
-  EmitIf branch = emit_if_begin(cx, cond);
-  ms_strbuild_printf(out, "  %%p%u = call ptr @msrt_alloc(i64 %u)\n  %%q%u = ptrtoint ptr %%p%u to i64\n",
-                     branch.id, MIR_MAP_WORDS * 8, branch.id, branch.id);
-  emit_register_name(base, sizeof base, "p", branch.id);
-  for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) {
-    const EmitAddr at = emit_address(cx, base, w * 8);
-    ms_strbuild_append_text(out, "  store i64 ");
-    emit_name(cx, out, value, w);
-    ms_strbuild_printf(out, ", ptr %s\n", at.text);
-  }
-  emit_if_end(cx, &branch);
-  emit_register_name(hdr, sizeof hdr, "h", branch.id);
-  emit_register_name(made, sizeof made, "q", branch.id);
-  emit_if_phi(cx, &branch, hdr, made);
-  return branch.id;
-}
-
-static void free_header(EmitCx *cx, EmitAddr slot) {
-  uint32_t n = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%g%u = load i64, ptr %s\n  %%g%ub = icmp ne i64 %%g%u, 0\n", n, slot.text, n, n);
-  char cond[24];
-  emit_text_name(cond, sizeof cond, "g", n, "b", MIR_NONE);
-  EmitIf branch = emit_if_begin(cx, cond);
-  ms_strbuild_printf(cx->out, "  %%gf%u = inttoptr i64 %%g%u to ptr\n  call void @msrt_free(ptr %%gf%u)\n", n, n, n);
-  emit_if_end(cx, &branch);
-}
+/* ---- records ---- */
 
 bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char base[40], bytes[24];
-  switch ((MirOp)inst->op) {
-  case MOP_TypeNew:
-    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->res))) {
-      MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->res))->id);
-      snprintf(bytes, sizeof bytes, "%u", block.size > 0 ? block.size : 1);
-      emit_alloc(cx, inst->res, bytes, base, sizeof base);
-      for (uint32_t f = 0; f < inst->nargs; f++) {
-        if (!block.boxed[f]) store_field(cx, &block, base, f, inst->args[f]);
-        else ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header_store(cx, inst->args[f]),
-                                emit_address(cx, base, block.offsets[block.starts[f]]).text);
-      }
-      return true;
-    }
+  if (inst->op == MOP_TypeNew) {
     uint32_t at = 0;
     for (uint32_t arg = 0; arg < inst->nargs; arg++) {
       uint32_t count = (uint32_t)emit_value_leaves(cx, inst->args[arg]).len;
       for (uint32_t leaf = 0; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, at++, inst->args[arg], leaf);
     }
     return true;
-  case MOP_TypeGet:
-    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->args[0]))) {
-      MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
-      emit_pointer(cx, inst->args[0], base, sizeof base);
-      uint32_t f = inst->imm.b;
-      if (block.boxed[f]) {
-        uint32_t n = cx->next++;
-        ms_strbuild_printf(cx->out, "  %%g%u = load i64, ptr %s\n  %%g%ub = icmp ne i64 %%g%u, 0\n",
-                           n, emit_address(cx, base, block.offsets[block.starts[f]]).text, n, n);
-        char cond[24], hdr[24], dst[24], loaded[24];
-        emit_text_name(cond, sizeof cond, "g", n, "b", MIR_NONE);
-        EmitIf branch = emit_if_begin(cx, cond);
-        ms_strbuild_printf(cx->out, "  %%gp%u = inttoptr i64 %%g%u to ptr\n", n, n);
-        emit_register_name(hdr, sizeof hdr, "gp", n);
-        for (uint32_t w = 0; w < MIR_MAP_WORDS; w++)
-          ms_strbuild_printf(cx->out, "  %%w%u_%u = load i64, ptr %s\n", branch.id, w, emit_address(cx, hdr, w * 8).text);
-        emit_if_end(cx, &branch);
-        for (uint32_t w = 0; w < MIR_MAP_WORDS; w++) {
-          emit_text_name(dst, sizeof dst, "v", inst->res, w == 0 ? NULL : ".", w == 0 ? MIR_NONE : w);
-          emit_text_name(loaded, sizeof loaded, "w", branch.id, "_", w);
-          emit_if_phi(cx, &branch, dst, loaded);
-        }
-        return true;
-      }
-      uint32_t count = (uint32_t)emit_leaves(cx, block.def->fields[f].ty).len;
-      for (uint32_t leaf = 0; leaf < count; leaf++) {
-        uint32_t slot = block.starts[f] + leaf;
-        emit_load_leaf(cx, block.leaves.ptr[slot], inst->res, leaf, emit_address(cx, base, block.offsets[slot]));
-      }
-      return true;
+  }
+  if (inst->op == MOP_TypeGet) {
+    uint32_t start = 0, count = 0;
+    if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) {
+      cx->why = "record behind a pointer";
+      return false;
     }
-    {
-      uint32_t start = 0, count = 0;
-      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
-      for (uint32_t leaf = 0; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
-      return true;
-    }
-  case MOP_TypeSet:
-    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->args[0]))) {
-      MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
-      emit_pointer(cx, inst->args[0], base, sizeof base);
-      uint32_t f = inst->imm.b;
-      if (block.boxed[f]) {
-        const EmitAddr slot = emit_address(cx, base, block.offsets[block.starts[f]]);
-        free_header(cx, slot);
-        ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header_store(cx, inst->args[1]), slot.text);
-      } else store_field(cx, &block, base, f, inst->args[1]);
-      emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-      return true;
-    }
-    {
-      uint32_t total = (uint32_t)emit_value_leaves(cx, inst->args[0]).len, start = 0, count = 0;
-      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
-      for (uint32_t leaf = 0; leaf < total; leaf++)
-        emit_copy_leaf(cx, inst->res, leaf, (leaf >= start && leaf < start + count) ? inst->args[1] : inst->args[0],
-                       (leaf >= start && leaf < start + count) ? leaf - start : leaf);
-      return true;
-    }
-  case MOP_Free:
-    if (inst->imm.tag != MI_NONE) {
-      MirRecordBlock block = mir_record_block(cx->layouts, inst->imm.a);
-      emit_pointer(cx, inst->args[0], base, sizeof base);
-      free_header(cx, emit_address(cx, base, block.offsets[block.starts[inst->imm.b]]));
-      return true;
-    }
-    break;
-  default: break;
+    for (uint32_t leaf = 0; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
+    return true;
   }
   *handled = false;
   return true;

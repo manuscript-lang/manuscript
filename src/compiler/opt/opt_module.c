@@ -259,7 +259,7 @@ static bool blocks_disturb(const MirBlockData *blk, uint32_t from, uint32_t to, 
 }
 
 static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
-  if (inst->op == MOP_Put || inst->op == MOP_Store || inst->op == MOP_Take || inst->op == MOP_PtrStoreU) return true;
+  if (inst->op == MOP_Put || inst->op == MOP_Store || inst->op == MOP_Take) return true;
   if (inst->op != MOP_Call) return false;
   if (!mir_call_ext(inst) || !m->externs.ptr[inst->imm.a].leaf) return true;
   for (uint32_t i = 0; i < inst->nargs; i++) if (mir_value_ty(f, inst->args[i]) == MIR_PTR) return true;

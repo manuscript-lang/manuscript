@@ -234,7 +234,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
   case MOP_PtrField:
-    if (cx->module->type_defs.ptr[inst->imm.a].indirect) { cx->why = "record behind a pointer"; return false; }
     snprintf(base, sizeof base, "%u", inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
                                                        : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
     emit_define_offset(cx, inst->res, inst->args[0], base);
@@ -288,10 +287,6 @@ void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const M
   ms_strbuild_append_text(out, ":\n");
 }
 
-static const char *word_type(int64_t bytes) {
-  return bytes == 1 ? "i8" : bytes == 2 ? "i16" : bytes == 4 ? "i32" : "i64";
-}
-
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   static const struct { const char *intrinsic, *fault; MirOp op; } OVERFLOWS[] = {
@@ -335,29 +330,16 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, n, n, n, n, n, (long long)inst->imm.i, inst->res, n, n);
     return true;
   }
-  case MOP_Free:
-    if (inst->imm.tag != MI_NONE) { *handled = false; return true; }
-    { char block[40]; emit_pointer(cx, inst->args[0], block, sizeof block); ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block); }
+  case MOP_Free: {
+    char block[40];
+    emit_pointer(cx, inst->args[0], block, sizeof block);
+    ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block);
     return true;
+  }
   case MOP_PtrAdd: {
     char by[40];
     emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, by, sizeof by);
     emit_define_offset(cx, inst->res, inst->args[0], by);
-    return true;
-  }
-  case MOP_PtrLoadU:
-  case MOP_PtrStoreU: {
-    const char *type = word_type(inst->imm.tag == MI_INT ? inst->imm.i : 8);
-    bool word = type[1] == '6';
-    char base[40];
-    emit_pointer(cx, inst->args[0], base, sizeof base);
-    uint32_t n = cx->next++;
-    if (inst->op == MOP_PtrLoadU) {
-      if (word) ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s" MEMORY_TBAA "\n", inst->res, emit_value_register_type(cx, inst->res), base);
-      else ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s" MEMORY_TBAA "\n  %%v%u = zext %s %%l%u to i64\n", n, type, base, inst->res, type, n);
-    } else if (word) ms_strbuild_printf(cx->out, "  store %s %%v%u, ptr %s" MEMORY_TBAA "\n", emit_value_register_type(cx, inst->args[1]), inst->args[1], base);
-    else ms_strbuild_printf(cx->out, "  %%t%u = trunc i64 %%v%u to %s\n  store %s %%t%u, ptr %s%s\n",
-                            n, inst->args[1], type, type, n, base, type[1] == '8' && type[2] == 0 ? ", !tbaa !900002" : MEMORY_TBAA);
     return true;
   }
   default: *handled = false; return true;
