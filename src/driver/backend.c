@@ -314,7 +314,7 @@ static bool emit_objects(MirModule *module, const MirData *data, BackendProgram 
       emit_compute_purity(module, b->purity);
     }
   } else {
-    b->cl = (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .wide_leaves = options->wide_leaves, .tables = &kept->tables};
+    b->cl = (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .tables = &kept->tables};
   }
   const ObjectBackend be = llvm ? (ObjectBackend){.ctx = b, .key = plan_key, .begin = llvm_begin, .steps = {llvm_ir, llvm_generate, llvm_finish, llvm_tables}, .writes_files = true}
                                 : (ObjectBackend){.ctx = b, .key = plan_key, .begin = cl_begin, .steps = {cl_emit}};
@@ -797,8 +797,8 @@ void ms_cli_cl_cgu_key(MsSpan compiler_id, MsSpan cranelift_id, MsSpan triple, c
                        const MirCgu *cgu, bool multi, const ClOptions *options, MsCanonKeyScratch *scratch, uint8_t out_key[MS_CACHE_KEY_LEN]) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-cl-cgu-v1"); hash_span(&ctx, compiler_id); hash_span(&ctx, cranelift_id); hash_span(&ctx, triple);
-  hash_bool(&ctx, multi); hash_bool(&ctx, options->export_all); hash_bool(&ctx, options->places); hash_u32(&ctx, options->wide_leaves);
+  hash_text(&ctx, "ms-cl-cgu-v2"); hash_span(&ctx, compiler_id); hash_span(&ctx, cranelift_id); hash_span(&ctx, triple);
+  hash_bool(&ctx, multi); hash_bool(&ctx, options->export_all); hash_bool(&ctx, options->places);
   hash_span(&ctx, cgu->table_symbol); hash_bool(&ctx, cgu->defines_data); hash_bool(&ctx, cgu->defines_main);
   hash_cgu_table_inputs(&ctx, module, cgu);
   hash_mir_cgu_canon(&ctx, module, data, cgu, multi, NULL, scratch);
