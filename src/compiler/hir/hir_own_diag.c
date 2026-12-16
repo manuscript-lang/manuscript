@@ -5,10 +5,6 @@
 #include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"
 
-#define is_copy_ty hir_is_copy_ty
-#define type_ref_has_ref_rec hir_type_ref_has_ref
-#define reportf hir_reportf
-
 static void set_use_move(MsCheckProgram *prog, uint32_t mod, MsNode ast) {
   if (mod >= prog->modules.len || ast == 0) return;
   MsFacts *f = &prog->modules.ptr[mod].facts;
@@ -46,7 +42,8 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
   const uint32_t np = (uint32_t)fn->places.len;
   if (nl == 0 || fn->blocks.len == 0) return;
   const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
-  uint8_t *esc = ms_alloc_zeroed(nl + 1);
+  uint8_t stack_esc[64] = {0};
+  uint8_t *esc = nl < 64 ? stack_esc : ms_alloc_zeroed(nl + 1);
   for (size_t bi = 0; bi < fn->blocks.len; bi++) {
     const HirBlockData *bb = &fn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
@@ -119,7 +116,7 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
       }
     }
   }
-  ms_free(esc);
+  if (esc != stack_esc) ms_free(esc);
 }
 
 static void hir_mark_escaping_values(MsCheckProgram *prog, HirProgram *hir) {
@@ -131,7 +128,7 @@ static void hir_mark_escaping_values(MsCheckProgram *prog, HirProgram *hir) {
 
 static uint64_t declared_result_mask(const MsCheckProgram *prog, const MsFunc *fn, const MsMethod *meth) {
   uint64_t mask = 0;
-  const bool ref_res = type_ref_has_ref_rec(fn->result);
+  const bool ref_res = hir_type_ref_has_ref(fn->result);
   if (ref_res) {
     mask |= HIR_RESULT_BORROWED;
     if (meth != NULL && meth->holding) mask |= UINT64_C(1);
@@ -184,7 +181,7 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
       if (fn->is_lambda || fn->blocks.len == 0) continue;
       MsFacts *facts = &prog->modules.ptr[fn->module].facts;
       if (facts->result_borrows == NULL || fn->node >= facts->node_count) continue;
-      if (fn->ret == MS_TY_NONE || is_copy_ty(prog, fn->ret)) continue;
+      if (fn->ret == MS_TY_NONE || hir_is_copy_ty(prog, fn->ret)) continue;
       const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
       __builtin_memset(orig, 0, ((size_t)nl + 1) * sizeof *orig);
       for (uint32_t p = 0; p < fn->nparams && p < 63; p++) {
@@ -354,14 +351,14 @@ static void check_plain_params(MsCheckProgram *prog, uint32_t mod, MsParams para
       }
     }
     const bool plain_ty = ty != MS_TY_NONE && !ms_ty_has_variable(&prog->types, ty) &&
-                          (tk == MS_TY_PRIMITIVE || tag_enum) && is_copy_ty(prog, ty);
+                          (tk == MS_TY_PRIMITIVE || tag_enum) && hir_is_copy_ty(prog, ty);
     if (p->borrowing && !p->is_mutable && plain_ty) {
       const MsSpan nm = ms_names_span(prog->names, p->name);
       if (nm.len == 0 || (nm.len > 1 && nm.ptr[0] == '_' && nm.ptr[1] >= '0' && nm.ptr[1] <= '9')) {
-        reportf(prog, mod, p->ty->pos, MS_CHECK_TYPE,
+        hir_reportf(prog, mod, p->ty->pos, MS_CHECK_TYPE,
                 "a plain value copies, so there is nothing to borrow; delete the `&`");
       } else {
-        reportf(prog, mod, p->ty->pos, MS_CHECK_TYPE,
+        hir_reportf(prog, mod, p->ty->pos, MS_CHECK_TYPE,
                 "`%N` is a plain value that copies, so there is nothing to borrow; delete the `&`", p->name);
       }
     }
@@ -539,15 +536,15 @@ static void report_unused(MsCheckProgram *program, uint32_t m) {
       }
     }
     if (plain != NULL) {
-      reportf(program, m, c->pos, MS_CODE(3000, 1),
+      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
               "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" string interpolates",
               c->name, plain->pos.line, c->name);
     } else if (c->fed) {
-      reportf(program, m, c->pos, MS_CODE(3000, 1),
+      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
               "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; remove it, use it elsewhere, or write '_' to ignore it",
               c->name);
     } else {
-      reportf(program, m, c->pos, MS_CODE(3000, 1),
+      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
               "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
     }
   }
@@ -565,25 +562,30 @@ static void emit_hir_diags(MsCheckProgram *prog, const HirFunc *fn, const HirDia
     const HirDiag d = diags->ptr[i];
     if (d.module >= prog->user_modules) continue;
     const MsName nm = d.place < fn->places.len ? fn->locals.ptr[fn->places.ptr[d.place].root].name : MS_NAME_EMPTY;
-    if (d.kind == HDIAG_USE_AFTER_MOVE) {
+    switch (d.kind) {
+    case HDIAG_USE_AFTER_MOVE:
       if (nm != MS_NAME_EMPTY) {
-        reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
-                "`%N` was already moved; clone it before moving, borrow it instead, or stop using it after the move", nm);
+        hir_reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
+                    "`%N` was already moved; clone it before moving, borrow it instead, or stop using it after the move", nm);
       } else {
-        reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
-                "value was already moved; clone it before moving or borrow it instead");
+        hir_reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
+                    "value was already moved; clone it before moving or borrow it instead");
       }
-    } else if (d.kind == HDIAG_PARTIAL_MOVE) {
-      reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
-              "`%N` was partially moved; use remaining fields individually or clone before moving a field", nm);
-    } else if (d.kind == HDIAG_MUTATE_WHILE_BORROWED) {
-      reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
-              "cannot mutate or move `%N` while it is borrowed (at %u:%u); finish using the borrow first, or clone before mutating",
-              nm, d.conflict_pos.line, d.conflict_pos.column);
-    } else if (d.kind == HDIAG_BORROW_CONFLICT) {
-      reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
-              "cannot borrow `%N` mutably while another borrow is active (at %u:%u); finish using the earlier borrow first",
-              nm, d.conflict_pos.line, d.conflict_pos.column);
+      break;
+    case HDIAG_PARTIAL_MOVE:
+      hir_reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
+                  "`%N` was partially moved; use remaining fields individually or clone before moving a field", nm);
+      break;
+    case HDIAG_MUTATE_WHILE_BORROWED:
+      hir_reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
+                  "cannot mutate or move `%N` while it is borrowed (at %u:%u); finish using the borrow first, or clone before mutating",
+                  nm, d.conflict_pos.line, d.conflict_pos.column);
+      break;
+    case HDIAG_BORROW_CONFLICT:
+      hir_reportf(prog, d.module, d.pos, MS_CHECK_TYPE,
+                  "cannot borrow `%N` mutably while another borrow is active (at %u:%u); finish using the earlier borrow first",
+                  nm, d.conflict_pos.line, d.conflict_pos.column);
+      break;
     }
   }
 }
