@@ -2,27 +2,23 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	Ptr, pointer_to from "@std/c.ms",
-	IpFamily from "@std/net/ip.ms",
+	Ptr from "@std/c.ms",
 	CommandOutput, ProcessInfo, Stdio from "@std/os/process.ms",
-	CpuInfo, MemoryUsage, NetworkInterface, RuntimeCounts,
 	SystemInfo from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
-	ms_alloc_counts, ms_arg_count, ms_arg_text, ms_core_operations, ms_host_chdir,
-	ms_host_cpu_count, ms_host_executable, ms_host_pid, ms_host_ppid, ms_host_priority,
-	ms_host_resident_memory, ms_host_set_env, ms_host_set_priority, ms_host_set_title,
-	ms_host_unset_env, ms_os_env_bytes, ms_os_identity, ms_os_set_groups,
-	ms_os_set_identity, ms_os_user_groups, ms_process_heap_stats,
-	ms_process_signal_free, ms_process_subprocess_free, ms_system_constant,
-	ms_system_cpu_rows, msstd_process_command_run_raw, msstd_process_command_spawn_raw,
-	msstd_process_environment_map, msstd_process_replace_raw, msstd_sys_platform_bits,
-	msstd_system_network_interfaces_raw from "@std/internal/abi/process.ms",
+	ms_arg_count, ms_arg_text, ms_host_chdir, ms_host_cpu_count, ms_host_executable,
+	ms_host_pid, ms_host_ppid, ms_host_priority, ms_host_set_env, ms_host_set_priority,
+	ms_host_set_title, ms_host_unset_env, ms_os_env_bytes, ms_os_identity,
+	ms_os_set_groups, ms_os_set_identity, ms_os_user_groups, ms_process_signal_free,
+	ms_process_subprocess_free, msstd_process_command_run_raw,
+	msstd_process_command_spawn_raw, msstd_process_environment_map,
+	msstd_process_replace_raw,
+	msstd_sys_platform_bits from "@std/internal/abi/process.ms",
 	bytes_to_text from "@std/internal/c/memory.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
-	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
 // The startup arguments from `first` on (0 includes the executable path), each a new
@@ -77,61 +73,6 @@ export fn msstd_process_env(name &String) String? {
 	return null
 }
 
-// The host's signal and priority constants, named in the order the runtime lists them.
-CONSTANT_NAMES := [
-	"SIGHUP", "SIGINT", "SIGQUIT", "SIGABRT", "SIGKILL", "SIGUSR1", "SIGSEGV",
-	"SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGCHLD", "SIGCONT", "SIGSTOP",
-	"PRIORITY_LOW", "PRIORITY_HIGH"
-]
-
-// ms: allow_effect ffi
-export fn system_constants() Map[String, Int] {
-	var out = Map[String, Int]()
-	var index UInt = 0
-
-	for name in CONSTANT_NAMES {
-		var value = 0
-		if ms_system_constant(index, pointer_to(value)) != 0 {
-			out.add(name.clone(), value)
-		}
-		index += 1
-	}
-
-	return out
-}
-
-export fn msstd_system_cpus() List[CpuInfo]! {
-	rows := ms_system_cpu_rows()?
-	out := rows.map(
-		row => CpuInfo(
-			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64_wrapping(),
-			user: row.user.to_uint64_wrapping(), nice: row.nice.to_uint64_wrapping(),
-			system: row.system.to_uint64_wrapping(),
-			idle: row.idle.to_uint64_wrapping(), irq: row.irq.to_uint64_wrapping()
-		)
-	)
-	return ok(out)
-}
-
-// The interface addresses ordered by scope id, so an address with a scope follows the
-// unscoped ones.
-export fn msstd_system_network_interfaces() List[NetworkInterface]! {
-	rows := msstd_system_network_interfaces_raw()?
-	var out = List[NetworkInterface](reserve: rows.length())
-
-	for row in rows {
-		family := if row.family == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 }
-		out.append(NetworkInterface(
-			name: row.name.clone(), address: row.address.clone(),
-			netmask: row.netmask.clone(), family: family, mac: row.mac.clone(),
-			internal: row.internal, scope_id: row.scope_id.to_uint64_wrapping()
-		))
-	}
-
-	out.sort((a, b) => a.scope_id.compare(b.scope_id))
-	return ok(out)
-}
-
 export fn msstd_system_os() Int {
 	return msstd_sys_platform_bits() & 3
 }
@@ -142,16 +83,6 @@ export fn msstd_system_is_big_endian() Bool {
 
 export fn msstd_system_is_windows() Bool {
 	return msstd_system_os() == 2
-}
-
-export fn msstd_system_end_of_line() String {
-	if msstd_system_is_windows() { return "\r\n" }
-	return "\n"
-}
-
-export fn msstd_system_dev_null() String {
-	if msstd_system_is_windows() { return "\\\\.\\nul" }
-	return "/dev/null"
 }
 
 fn os_name_of(code Int) String {
@@ -168,33 +99,6 @@ export fn msstd_system_info() SystemInfo {
 	return SystemInfo(
 		os: os_name_of(bits & 3), architecture: arch, cpu_count: ms_host_cpu_count()
 	)
-}
-
-export fn msstd_process_elapsed() Duration! {
-	return ok(Duration(nanos: clamp_int(process_nanos())))
-}
-
-export fn msstd_process_memory_usage() MemoryUsage! {
-	resident := ms_host_resident_memory()?
-	var used UInt = 0
-	var committed UInt = 0
-	ms_process_heap_stats(pointer_to(used), pointer_to(committed))
-
-	total := resident
-	ext := if total > committed { total - committed } else { 0 }
-	return ok(MemoryUsage(
-		heap_used: used, heap_total: committed, heap_system: committed, external: ext,
-		resident: total
-	))
-}
-
-export fn msstd_process_runtime_counts() RuntimeCounts! {
-	var allocs UInt = 0
-	var bytes UInt = 0
-	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
-	return ok(RuntimeCounts(
-		allocations: allocs, allocated_bytes: bytes, operations: ms_core_operations()
-	))
 }
 
 // The runtime handle behind a `Subprocess`.
