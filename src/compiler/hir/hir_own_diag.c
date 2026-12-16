@@ -172,6 +172,11 @@ static void seed_declared_result_borrows(MsCheckProgram *prog) {
 static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
   seed_declared_result_borrows(prog);
   if (hir == NULL) return;
+  uint32_t max_nl = 0;
+  for (size_t fi = 0; fi < hir->funcs.len; fi++) {
+    if (hir->funcs.ptr[fi].locals.len > max_nl) max_nl = (uint32_t)hir->funcs.ptr[fi].locals.len;
+  }
+  uint64_t *orig = ms_alloc(((size_t)max_nl + 1) * sizeof *orig);
   for (bool changed = true; changed;) {
     changed = false;
     for (size_t fi = 0; fi < hir->funcs.len; fi++) {
@@ -180,9 +185,8 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
       MsFacts *facts = &prog->modules.ptr[fn->module].facts;
       if (facts->result_borrows == NULL || fn->node >= facts->node_count) continue;
       if (fn->ret == MS_TY_NONE || is_copy_ty(prog, fn->ret)) continue;
-      const uint32_t nl = (uint32_t)fn->locals.len;
-      const uint32_t np = (uint32_t)fn->places.len;
-      uint64_t *orig = ms_alloc_zeroed((nl + 1) * sizeof *orig);
+      const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
+      __builtin_memset(orig, 0, ((size_t)nl + 1) * sizeof *orig);
       for (uint32_t p = 0; p < fn->nparams && p < 63; p++) {
         if ((fn->locals.ptr[p].flags & HIR_LF_MOVE) == 0) orig[p] = HIR_RESULT_BORROWED | (UINT64_C(1) << p);
       }
@@ -241,18 +245,16 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
         const HirTerm t = fn->blocks.ptr[bi].term;
         if (t.kind == HT_RETURN && t.value.place < np) {
           const uint64_t om = orig[fn->places.ptr[t.value.place].root];
-          if ((om & HIR_RESULT_BORROWED) != 0 && (declared_ref || ms_check_look_record(prog, fn->ret))) {
-            rmask |= om;
-          }
+          if ((om & HIR_RESULT_BORROWED) != 0 && (declared_ref || ms_check_look_record(prog, fn->ret))) rmask |= om;
         }
       }
       if (rmask != facts->result_borrows[fn->node]) {
         facts->result_borrows[fn->node] = rmask;
         changed = true;
       }
-      ms_free(orig);
     }
   }
+  ms_free(orig);
 }
 
 /* ---- 3. Sync HIR_MOVE operands to facts->uses ---- */
