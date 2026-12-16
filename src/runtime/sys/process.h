@@ -9,8 +9,16 @@ enum { MS_SYS_SIGNAL_MAX = 64 };
 bool ms_sys_signal_valid(int64_t signal);
 bool ms_sys_signal_self_by_raise(void);
 
-typedef struct MsSysGroup MsSysGroup;
-MS_RETURNS_NONNULL MsSysGroup *ms_sys_group_new(int64_t pid, void *process_handle);
+typedef struct MsSysChild MsSysChild;
+typedef void (*MsSysChildExitFn)(void *ctx, int64_t exit_code, int64_t max_resident_bytes);
+
+typedef struct MsSysSpawnOpts {
+  const char *prog;
+  const char *cwd;
+  char **argv;
+  char **envp;
+  int stdio_fd[3];
+} MsSysSpawnOpts;
 
 typedef enum MsSysKill {
   MS_SYS_KILL_HANGUP,
@@ -26,12 +34,12 @@ typedef enum MsSysKill {
 } MsSysKill;
 
 MS_NODISCARD int ms_sys_kill_send(int64_t pid, MsSysKill signal);
-MS_NODISCARD MS_NONNULL int ms_sys_group_kill_send(MsSysGroup *group, MsSysKill signal);
-MS_NONNULL void ms_sys_group_signal(MsSysGroup *group, bool force);
-MS_NONNULL void ms_sys_group_kill(MsSysGroup *group);
-MS_NONNULL int64_t ms_sys_group_exit_code(const MsSysGroup *group, int64_t status, int signal);
-MS_NONNULL int64_t ms_sys_group_peak_resident(const MsSysGroup *group, bool exited);
-MS_NONNULL void ms_sys_group_free(MsSysGroup *group);
+MS_NODISCARD MS_NONNULL int ms_sys_child_spawn(void *uv_loop, const MsSysSpawnOpts *opts, MsSysChildExitFn on_exit,
+                                               void *ctx, MsSysChild **out_child, int64_t *out_pid);
+MS_NODISCARD MS_NONNULL int ms_sys_child_kill_send(MsSysChild *child, MsSysKill signal);
+MS_NONNULL void ms_sys_child_signal(MsSysChild *child, bool force);
+MS_NONNULL void ms_sys_child_kill(MsSysChild *child);
+MS_NONNULL void ms_sys_child_free(MsSysChild *child);
 
 bool ms_sys_process_can_exec(void);
 MS_NONNULL int ms_sys_process_exec(const char *file, char *const *argv, char *const *env);
