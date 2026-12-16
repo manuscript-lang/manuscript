@@ -46,7 +46,6 @@ MsName mir_name_suffixed(MirModule *module, MsName base, MsSpan suffix);
 uint32_t mir_extern_intern(MirModule *module, const MirExtern *def);
 void mir_block_insert(MirBlockData *block, uint32_t at, const MirInst *inst);
 void mir_block_remove(MirBlockData *block, const uint32_t *dead, uint32_t ndead);
-void mir_func_clone(const MirFunc *func, MirFunc *out);
 void mir_func_release(MirFunc *func);
 void mir_func_compact_blocks(MirFunc *func);
 uint32_t mir_entry_insert_at(const MirFunc *func);

@@ -83,19 +83,6 @@ void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n) {
   mir_block_set_insts(b, &list);
 }
 
-bool opt_imm_eq(const MirImm *a, const MirImm *b) {
-  return a->tag == b->tag && a->a == b->a && a->b == b->b && a->c == b->c && a->i == b->i;
-}
-
-bool opt_op_commutative(const MirInst *inst) {
-  switch (mir_key(inst)) {
-  case MOP_IAdd: case MOP_IMul: case MOP_IAddChk: case MOP_IMulChk:
-  case MOP_And: case MOP_Or: case MOP_Xor: return true;
-  case MOP_ICmp: return inst->imm.tag == MI_CC && (inst->imm.a == MCC_EQ || inst->imm.a == MCC_NE);
-  default: return false;
-  }
-}
-
 MirTarget opt_target_clone(MirModule *m, const MirTarget *t) {
   MirTarget c = *t;
   c.args = mir_args_copy(m, t->args, t->nargs);
@@ -106,27 +93,6 @@ void opt_term_set_br(MirTerm *t, MirTarget target) { *t = (MirTerm){.kind = MT_B
 
 MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res, MirLoc loc) {
   return mir_inst(op, imm, res, loc, mir_args_copy(m, args, nargs), nargs);
-}
-
-static void clone_term(MirModule *m, MirTerm *t) {
-  t->a.args = mir_args_copy(m, t->a.args, t->a.nargs);
-  t->b.args = mir_args_copy(m, t->b.args, t->b.nargs);
-  if (t->ncases == 0) { t->cases = NULL; return; }
-  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases);
-  for (uint32_t i = 0; i < t->ncases; i++) {
-    cases[i] = t->cases[i];
-    cases[i].target.args = mir_args_copy(m, cases[i].target.args, cases[i].target.nargs);
-  }
-  t->cases = cases;
-}
-
-void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out) {
-  mir_func_clone(f, out);
-  for (uint32_t bi = 0; bi < out->blocks.len; bi++) {
-    MirBlockData *b = &out->blocks.ptr[bi];
-    for (uint32_t ii = 0; ii < b->insts.len; ii++) b->insts.ptr[ii].args = mir_args_copy(m, b->insts.ptr[ii].args, b->insts.ptr[ii].nargs);
-    clone_term(m, &b->term);
-  }
 }
 
 typedef struct TermFind { MirValue v; bool found; } TermFind;
@@ -251,28 +217,6 @@ void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const
   }
 }
 
-OptDom opt_dom_build(MsArena *arena, const MirFunc *f) {
-  OptDom d = {.preds = mir_preds(arena, f)};
-  d.reachable = mir_rpo(arena, f, &d.order);
-  d.idom = mir_dominators(arena, f, d.order, d.reachable, &d.preds);
-  return d;
-}
-
-uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk) {
-  for (uint32_t i = 0; i < c->n; i++) {
-    bool eq = true;
-    for (uint32_t j = 0; j < nk && eq; j++) eq = c->v[i].k[j] == k[j];
-    if (eq) return c->v[i].val;
-  }
-  return MIR_NONE;
-}
-
-void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val) {
-  OptCacheEntry e = {.val = val};
-  for (uint32_t j = 0; j < nk; j++) e.k[j] = k[j];
-  OPT_PUSH(a, c->v, c->n, c->cap, OptCacheEntry, e);
-}
-
 static void mark_term_flag_cb(void *ctx, MirValue v) { ((bool *)ctx)[v] = true; }
 void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t, mark_term_flag_cb, flags); }
 
@@ -382,7 +326,7 @@ typedef struct OptStep { const char *name; bool (*run)(MirModule *m); bool (*fn)
 
 static const OptStep early_steps[] = {
     STEP(opt_unwind_sites), STEP_FN("opt_simplify", opt_simplify_func), STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_closure_spec), STEP(opt_leafinline), STEP(opt_strip_depth), STEP(opt_remove_dead),
+    STEP(opt_leafinline), STEP(opt_strip_depth), STEP(opt_remove_dead),
     STEP(opt_unwind_sites), STEP(opt_strfuse),
 };
 
