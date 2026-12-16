@@ -16,4 +16,5 @@ fn main() Void {
 	}
 	take(gate)
 }
-// expect-error: MS3000 15:14 `gate` is moved here but used again on the next loop iteration; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 17:5 `gate` was already moved; clone it before moving, borrow it instead, or stop using it after the move
+// expect-error: MS3000 15:9 `gate` was already moved; clone it before moving, borrow it instead, or stop using it after the move

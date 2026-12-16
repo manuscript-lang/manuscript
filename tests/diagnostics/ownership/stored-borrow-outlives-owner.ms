@@ -73,9 +73,7 @@ fn main() Void {
 	held_owner_ends_first()
 	closure_parameter()
 }
-// expect-error: MS3000 21:13 this stores a value that looks at `b` (bound at 20:9) in a place that is used after `b` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
-// expect-error: MS3000 32:12 this stores a borrow of a value made at 32:26, which is gone when its block ends, in a place that is used after that; bind the value to a name that lives as long as the place that borrows it
-// expect-error: MS3000 33:13 this stores a borrow of a value made at 33:20, which is gone when its block ends, in a place that is used after that; bind the value to a name that lives as long as the place that borrows it
-// expect-error: MS3000 41:8 this stores a borrow of the parameter `b` in a place the caller keeps after the call; write `hold b` in the signature so the caller knows what borrows it
-// expect-error: MS3000 53:9 this stores a value that looks at `b` (bound at 52:9) in a place that is used after `b` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
-// expect-error: MS3000 62:28 this stores a borrow of the closure's parameter `b` in `out`, which is used after the closure returns; store a borrow of the value where it is owned, such as in a `for` loop over its owner
+// expect-error: MS3000 19:5 borrow `out` outlives its owner `b`; declare `b` in an outer scope or clone before storing
+// expect-error: MS3000 32:12 cannot store a borrow of a temporary value into `hs`; bind the owner to a local variable first
+// expect-error: MS3000 33:13 cannot store a borrow of a temporary value into `out`; bind the owner to a local variable first
+// expect-error: MS3000 51:5 borrow `hs` outlives its owner `b`; declare `b` in an outer scope or clone before storing

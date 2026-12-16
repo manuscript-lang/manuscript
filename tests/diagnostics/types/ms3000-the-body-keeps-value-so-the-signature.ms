@@ -9,4 +9,4 @@ fn extract[T](hold value &T?) &T {
 export fn main() Int {
 	return extract[Int](null)
 }
-// expect-error: MS3000 5:20 the body keeps `value`, so the signature must say so: write `move value Type` so the caller hands it over at its last use
+// expect-error: MS3000 6:5 cannot unwrap borrowed `value` with `or` into a `&` return; use `if v := ...` or `.clone()`

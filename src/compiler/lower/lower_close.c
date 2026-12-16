@@ -17,7 +17,7 @@ static void fault_return(MirBuilder *b) {
 
 static bool has_supported_closer(MsCheckProgram *p, MsTy ty) {
   MsCloser c;
-  return ms_check_closeable(p, ty) && ms_own_closer_of(p, ty, &c) && (c.flags & MS_CLOSER_CONSUMES) != 0 && (c.flags & MS_CLOSER_WRITES_BACK) == 0;
+  return ms_check_closeable(p, ty) && hir_closer_of(p, ty, &c) && (c.flags & MS_CLOSER_CONSUMES) != 0 && (c.flags & MS_CLOSER_WRITES_BACK) == 0;
 }
 
 static bool is_builtin_arity(const MsCheckProgram *p, MsTy ty, MsBuiltin b, size_t n) {
@@ -308,7 +308,7 @@ static bool lowerable(uint16_t flags) {
 
 static bool prepare_method(Lower *cx, MsTy concrete, MirTy ty, bool fields_only, uint32_t *silent) {
   MsCloser plain;
-  if (!ms_own_closer_of(cx->program, concrete, &plain)) {
+  if (!hir_closer_of(cx->program, concrete, &plain)) {
     return (*silent = lower_drop_thunk(cx, "close.drop", ty)) != MIR_NONE;
   }
   const bool iface = ms_ty_kind(&cx->program->types, concrete) == MS_TY_CONTRACT;
@@ -320,7 +320,7 @@ static bool prepare_method(Lower *cx, MsTy concrete, MirTy ty, bool fields_only,
 
 uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty) {
   MsCloser closer;
-  if (!ms_own_closer_of(cx->program, concrete, &closer) || !lowerable(closer.flags) ||
+  if (!hir_closer_of(cx->program, concrete, &closer) || !lowerable(closer.flags) ||
       ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, concrete))) {
     return MIR_NONE;
   }
@@ -345,7 +345,7 @@ uint32_t lower_resource_parts_closer(Lower *cx, MsTy concrete, MirTy data_ty) {
 
 uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   MsCloser closer;
-  if (!ms_own_closer_of(cx->program, receiver, &closer) || !lowerable(closer.flags) ||
+  if (!hir_closer_of(cx->program, receiver, &closer) || !lowerable(closer.flags) ||
       ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, receiver))) {
     return MIR_NONE;
   }

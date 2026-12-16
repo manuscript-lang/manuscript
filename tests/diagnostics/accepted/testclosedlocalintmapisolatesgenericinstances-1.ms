@@ -14,4 +14,4 @@ fn probe() Int {
 	text := lookup[String]("one", "two")
 	return number
 }
-// expect-error: MS3000 8:16 `key` is moved here but used again at 9:23; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 9:19 `key` was already moved; clone it before moving, borrow it instead, or stop using it after the move

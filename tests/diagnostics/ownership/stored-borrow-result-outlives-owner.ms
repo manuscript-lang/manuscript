@@ -44,7 +44,7 @@ fn main() Void {
 	print(own_value_in_record().big.name)
 	print(result_without_hold([big]).length())
 }
-// expect-error: MS3000 17:22 the closure's result is a part of `b`, but a closure returns a new value; build one from the part, or use the part in place
-// expect-error: MS3000 21:1 the result keeps a borrow of a value this function owns, and that value is gone when the function returns; borrow from a `hold` parameter, or return values the result owns
-// expect-error: MS3000 28:1 the result keeps a borrow of a value this function owns, and that value is gone when the function returns; borrow from a `hold` parameter, or return values the result owns
-// expect-error: MS3000 33:1 a `&` result points into an argument; mark that argument `hold`, or return an owned value
+// expect-error: MS3000 17:27 returned value borrows from `b`, which is not marked `hold`; mark `b` as `hold` or return `.clone()`
+// expect-error: MS3000 25:5 returned borrow outlives local `b`; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 30:5 returned borrow outlives local `b`; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 36:5 returned value borrows from `xs`, which is not marked `hold`; mark `xs` as `hold` or return `.clone()`

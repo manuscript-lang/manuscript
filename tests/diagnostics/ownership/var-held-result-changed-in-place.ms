@@ -62,5 +62,5 @@ fn reassign(a, b &Box) UInt {
 fn main() Void {
 	print(reassign(Box(Item(1, "a"), [1]), Box(Item(1, "b"), [1, 2])))
 }
-// expect-error: MS3000 38:5 cannot change `xs` in place: `f(b)` is not a call of a function or method by name, so its result is a value with no place behind it; call the function by name, or change the part through its owner
-// expect-error: MS3000 52:9 cannot change `l` in place: `grid.first()` hands back the part it borrows inside a nullable or a result, and `l` is a value read out of that; change the part through its owner
+// expect-error: MS3000 57:5 cannot bind `var` to a borrow of immutable `a`; declare `a` as `var` or pass `var`
+// expect-error: MS3000 58:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`

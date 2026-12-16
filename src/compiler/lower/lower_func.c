@@ -158,7 +158,7 @@ static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
   const MsCall *call = ms_facts_call(c->facts, value->id);
   if (call == NULL) return false;
   if (call->callee.kind == MS_REF_NATIVE) {
-    return ms_own_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
+    return hir_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
   }
   const MsTyTable *types = &c->cx->program->types;
   if (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) {
@@ -166,12 +166,12 @@ static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
            ms_ty_result_ref(types, call->callee_ty) && !call_source_check(c, call, value, true);
   }
   if (c->depth >= 4) return false;
-  const MsFunc *callee = ms_own_find_func(c->cx->program, &call->callee);
+  const MsFunc *callee = hir_find_func(c->cx->program, &call->callee);
   if (callee == c->func) return true;
   if (callee != NULL && (callee->bodiless || callee->external)) {
-    return ms_own_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
+    return hir_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
   }
-  if (callee == NULL || !ms_own_result_is_borrowed(c->cx->program, call->callee.decl.module, call->callee.decl.node) ||
+  if (callee == NULL || !hir_result_is_borrowed(c->cx->program, call->callee.decl.module, call->callee.decl.node) ||
       (call->callee.kind == MS_REF_METHOD && ms_method_of_func(callee)->consuming)) return false;
   const MsTy sig = ms_facts_type(&c->cx->program->modules.ptr[call->callee.decl.module].facts, call->callee.decl.node);
   if (takes_owned_param(types, call->callee_ty, callee)) return false;
@@ -188,7 +188,7 @@ static bool returns_a_place(const PlaceReturns *c, const MsExpr *value) {
   if (value->kind == MS_E_BINARY && value->op == MS_B_OR &&
       ms_ty_is(&c->cx->program->types, ms_facts_type(c->facts, value->u.bin.left->id), MS_BUILTIN_Nullable)) {
     const MsExpr *left = value->u.bin.left;
-    const bool held = left->kind == MS_E_CALL && ms_own_native_get(c->cx->program, c->facts, left) != MS_NATIVE_GET_NONE;
+    const bool held = left->kind == MS_E_CALL && hir_native_get(c->cx->program, c->facts, left) != HIR_NATIVE_GET_NONE;
     return (held || returns_a_place(c, left)) && returns_a_place(c, value->u.bin.right);
   }
   return value->kind == MS_E_MEMBER || value->kind == MS_E_INDEX || value->kind == MS_E_APPLY;
@@ -233,13 +233,13 @@ static void note_body_closes(void *ctx, const MsStmt *stmt) {
   if (cl->found || stmt->kind != MS_S_BIND || stmt->u.bind.pattern->kind != MS_P_NAME) return;
   const MsExpr *val = stmt->u.bind.value;
   if (!stmt->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
-    const MsNativeGet ng = ms_own_native_get(cl->cx->program, cl->facts, val);
-    if (ng == MS_NATIVE_GET_LIST || ng == MS_NATIVE_GET_MAP) return;
+    const HirNativeGet ng = hir_native_get(cl->cx->program, cl->facts, val);
+    if (ng == HIR_NATIVE_GET_LIST || ng == HIR_NATIVE_GET_MAP) return;
   }
   const MsTy bound = ms_facts_type(cl->facts, stmt->u.bind.pattern->id);
   const MsTy concrete = bound == MS_TY_NONE ? bound : ms_ty_subst((MsTyTable *)&cl->cx->program->types, bound, cl->subst->vars, cl->subst->args, cl->subst->count);
   MsCloser inst;
-  if (concrete != MS_TY_NONE && ms_own_closer_of(cl->cx->program, concrete, &inst)) cl->found = true;
+  if (concrete != MS_TY_NONE && hir_closer_of(cl->cx->program, concrete, &inst)) cl->found = true;
 }
 
 static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret, const MirParam *params, uint32_t count) {
@@ -249,7 +249,7 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
   BodyCloses cl = {cx, &cx->program->modules.ptr[target->module].facts, subst, false};
   ms_walk_block(&(const MsVisitor){.ctx = &cl, .stmt = note_body_closes}, target->func->body);
   const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
-  if (cl.found || !ms_own_result_is_borrowed(cx->program, target->module, target->node) ||
+  if (cl.found || !hir_result_is_borrowed(cx->program, target->module, target->node) ||
       !(mir_needs_drop(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
   for (uint32_t i = 0; i < count; i++) if (params[i].mode == MM_MOVE) return false;
   return returns_places(cx, target->module, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
@@ -299,8 +299,8 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   }
   const MsTypeRef *wr = target->func != NULL ? target->func->result : NULL;
   const MirTy plain_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));
-  const MirTy view_ret = wr != NULL && target->func->body.len != 0 && ms_own_written_ok_is_ref(cx->program, wr) &&
-                         ms_own_result_is_borrowed(cx->program, target->module, target->node)
+  const MirTy view_ret = wr != NULL && target->func->body.len != 0 && hir_written_ok_is_ref(cx->program, wr) &&
+                         hir_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
   const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
   MirFunc func;
@@ -309,7 +309,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
   func.ret_borrowed = !target->place && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
   if (func.ret_borrowed && lower_is_iface_or_opt(cx->module, ret)) { func.ret_borrowed = false; func.ret_view = true; }
-  else if (!target->place && !func.ret_borrowed && ms_own_result_borrow_mask(cx->program, target->module, target->node) != 0) {
+  else if (!target->place && !func.ret_borrowed && hir_result_borrow_mask(cx->program, target->module, target->node) != 0) {
     /* A returned record/collection holding `&` views of `hold` arguments keeps those arguments alive in callers. */
     func.ret_view = true;
   }
@@ -368,7 +368,7 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
     if (real->params[i].ty == MIR_PTR && !param_by_address(false, keeps, flags)) args[i] = mir_b_ptr_of(&b, args[i]);
   }
   const MirValue addr = mir_b_call(&b, callee, args, stub->nparams);
-  mir_b_ret(&b, lower_place_read(cx, &b, addr, stub->ret, lower_target_place(cx, &instance->target) == MS_PLACE_NULLABLE,
+  mir_b_ret(&b, lower_place_read(cx, &b, addr, stub->ret, lower_target_place(cx, &instance->target) == HIR_PLACE_NULLABLE,
                                  stub->ret_borrowed));
   return lower_install_built(cx, instance->func, &b, true, MFK_NORMAL,
                              (MirLinkage)cx->module->funcs.ptr[instance->func].linkage) ||
@@ -384,7 +384,7 @@ static bool lower_body(Lower *cx, uint32_t index) {
   const uint32_t file_id = lower_file(cx, target->module);
   MsPos moved_at = {0};
   MsName moved_name = 0;
-  if (instance.nargs > 0 && ms_own_moves_instance(cx->program, target->module, target->node, target->func, vars, instance.args, instance.nargs, &moved_at, &moved_name)) {
+  if (instance.nargs > 0 && hir_moves_instance(cx->program, target->module, target->node, target->func, vars, instance.args, instance.nargs, &moved_at, &moved_name)) {
     const MsSpan name = ms_names_span(cx->program->names, moved_name), file = cx->module->files.ptr[file_id];
     return lower_user_fail(cx, "%.*s:%u:%u: `%.*s` is moved here, but its parameter only borrows it, and a resource cannot be moved out of a borrow; declare the parameter `move`",
                            (int)file.len, (const char *)file.ptr, moved_at.line, moved_at.column, (int)name.len, (const char *)name.ptr);

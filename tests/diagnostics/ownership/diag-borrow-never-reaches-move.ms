@@ -40,6 +40,5 @@ fn main() Void {
 	print(through_field(View(item)))
 	print(through_local(item))
 }
-// expect-error: MS3000 25:22 `text` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `text` a by-value parameter here
-// expect-error: MS3000 29:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner would need a copy; use it in place, or make the field owned by dropping the `&`
-// expect-error: MS3000 34:27 `view.item` looks at a value its record does not own (the field is written `&`), so a new owner would need a copy; use it in place, or make the field owned by dropping the `&`
+// expect-error: MS3000 25:12 cannot move borrowed value `text` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 29:12 cannot move borrowed value `view` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

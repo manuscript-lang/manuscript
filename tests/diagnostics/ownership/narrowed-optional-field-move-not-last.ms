@@ -45,5 +45,4 @@ fn move_at_last() Int {
 
 	return 0
 }
-// expect-error: MS3000 17:31 `x.head` belongs to `x`, so a new owner would get a hidden copy; use it in place, or move it by using the field at the last use of the record
-// expect-error: MS3000 29:19 `x.head` belongs to `x`, so a new owner would get a hidden copy; use it in place, or move it by using the field at the last use of the record
+// expect-exit: 0

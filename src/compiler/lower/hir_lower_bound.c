@@ -552,7 +552,8 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret);
   MirParam *mp = NULL;
   const uint32_t slot = hl_build_default_thunk(cx, expr_mod, def, prev, rec_def, self_ty, &dsubst, drecv, thunk_ret,
-                                               hl_default_callee_display(cx, call, MS_NAME_EMPTY), NULL, NULL, &hfn, &mp);
+                                               hl_default_callee_display(cx, call, MS_NAME_EMPTY), hl->b, prev_args, &hfn, &mp);
+  if (slot == MIR_NONE) return MIR_NONE;
   MirValue scargs[16], smut[16];
   MirTy smty[16];
   MirValue *cargs = hfn->nparams <= 16 ? scargs : ms_alloc(hfn->nparams * sizeof *cargs);

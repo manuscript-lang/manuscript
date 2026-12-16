@@ -267,7 +267,7 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
     const MsBuiltin b = ms_ty_builtin(t, ty);
     return b == MS_BUILTIN_String || b == MS_BUILTIN_Bytes;
   }
-  if (k == MS_TY_INVALID) return false;
+  if (k == MS_TY_INVALID || ms_ty_is_plain_scalar(t, ty)) return false;
   if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_Simd)) return false;
   if (depth > 8) return true;
   if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) > 0) return ty_needs_drop_depth(prog, ms_ty_args(t, ty)[0], depth + 1);
@@ -277,18 +277,20 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
       if (def_has_cleanup_method(prog, def)) return true;
       for (size_t i = 0; i < def->cases.len; i++) {
         for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
-          if (ty_needs_drop_depth(prog, def->cases.ptr[i].fields.ptr[f].ty, depth + 1)) return true;
+          const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty);
+          if (ty_needs_drop_depth(prog, ft, depth + 1)) return true;
         }
       }
       return false;
     }
   }
-  if (k == MS_TY_TYPE && ms_ty_builtin(t, ty) == MS_BUILTIN_NONE) {
+  if (k == MS_TY_TYPE) {
     const MsDef *def = ms_check_def_of(prog, ty);
-    if (def != NULL) {
+    if (def != NULL && (ms_ty_builtin(t, ty) == MS_BUILTIN_NONE || def->fields.len > 0)) {
       if (def_has_cleanup_method(prog, def)) return true;
       for (size_t i = 0; i < def->fields.len; i++) {
-        if (ty_needs_drop_depth(prog, def->fields.ptr[i].ty, depth + 1)) return true;
+        const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty);
+        if (ty_needs_drop_depth(prog, ft, depth + 1)) return true;
       }
       return false;
     }
@@ -788,17 +790,6 @@ bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref)
   return false;
 }
 
-uint8_t hir_call_arg_mode(const MsFacts *facts, const MsCall *call, MsNode node) {
-  if (call == NULL) return HIR_COPY;
-  for (uint32_t i = 0; i < call->arg_count; i++) {
-    const MsCallArg *a = &call->args[i];
-    if (a->source == MS_ARG_WRITTEN && a->node.node == node)
-      return (call->constructor || (a->flags & MS_PARAM_MOVE) != 0 || ms_facts_use(facts, node) == MS_USE_MOVE)
-                 ? HIR_MOVE : HIR_BORROW;
-  }
-  return call->constructor ? HIR_MOVE : HIR_BORROW;
-}
-
 void hir_rvalue_clear_unused(HirRvalue *rv) {
   const HirOperand none = {.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0};
   switch ((HirRvalueKind)rv->kind) {
@@ -835,7 +826,7 @@ void ms_hir_program_free(HirProgram *hir) {
   ms_free(hir);
 }
 
-static void hir_free_cb(void *p) { ms_hir_program_free(p); }
+void hir_program_free_cb(void *p) { ms_hir_program_free(p); }
 
 HirProgram *ms_hir_attach(MsCheckProgram *program) {
   if (program == NULL) return NULL;
@@ -843,7 +834,7 @@ HirProgram *ms_hir_attach(MsCheckProgram *program) {
   HirProgram *hir = ms_hir_build_program(program);
   (void)ms_hir_own_program(program, hir, NULL, NULL);
   program->hir = hir;
-  program->hir_free = hir_free_cb;
+  program->hir_free = hir_program_free_cb;
   return hir;
 }
 

@@ -418,7 +418,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     HirPlaceId recv = hb_place_of_expr(b, base_callee->u.member.left);
     if (nargs > 0) recv = hb_materialize_idx_addr(b, recv, base_callee->u.member.left, hir_call_arg_is_var(call, base_callee->u.member.left->id, call_ret_ref));
     HirOperand rop = hb_op(recv, base_callee->u.member.left->id);
-    rop.mode = hir_call_arg_mode(b->facts, call, base_callee->u.member.left->id);
+    rop.mode = hir_call_arg_mode(b->prog, b->facts, call, base_callee->u.member.left->id);
     args[at++] = rop;
   }
   if (!static_callee) callee_place = hb_expr(b, callee_expr);
@@ -435,7 +435,7 @@ static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
       ap = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = aty, .a = hb_op(ap, av->id)}, aty, av->pos, av->id);
     }
     HirOperand aop = hb_op(ap, av->id);
-    aop.mode = hir_call_arg_mode(b->facts, call, av->id);
+    aop.mode = hir_call_arg_mode(b->prog, b->facts, call, av->id);
     args[at++] = aop;
   }
   const HirLocal dst_loc = hb_temp(b, ty, expr->pos, expr->id);

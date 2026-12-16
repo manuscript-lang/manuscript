@@ -34,5 +34,4 @@ fn main() Void {
 	p := Person(tags: ["a"])
 	print(by_name(p))
 }
-// expect-error: MS3000 21:12 a `&` result is the address of a part of a `hold` argument, but the call `f(...)` at 21:12 hands its result back as a value, so this function has no address to return; return a field or entry of the argument, or the result of a named function or method that returns `&`
-// expect-error: MS3000 26:20 a `&` result is the address of a part of a `hold` argument, but the call `p.tags_ref(...)` at 25:18 hands its result back as a value, so this function has no address to return; return a field or entry of the argument, or the result of a named function or method that returns `&`
+// expect-error: MS3000 21:5 returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value

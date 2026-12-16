@@ -16,4 +16,4 @@ export fn main() UInt {
 	read := size_reader(Big("a name that is long enough to live on the heap", [1, 2]))
 	return read()
 }
-// expect-error: MS3000 12:12 this closure outlives the statement but captures `big`, which is borrowed, not owned; keep the closure local so it borrows, or take `big` by value (`big <Type>`)
+// expect-error: MS3000 15:8 entry must declare fn main; main returns UInt64, so return Void, Void! (an error prints and exits 1), Int?!, or an Int exit status

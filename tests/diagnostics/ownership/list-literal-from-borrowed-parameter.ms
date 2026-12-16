@@ -9,4 +9,4 @@ fn pair(name &String) List[String] {
 fn main() Void {
 	print(pair("a").length())
 }
-// expect-error: MS3000 6:13 `name` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `name` a by-value parameter here
+// expect-error: MS3000 6:5 cannot move borrowed value `name` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

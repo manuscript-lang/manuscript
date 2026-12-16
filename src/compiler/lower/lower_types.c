@@ -2,7 +2,6 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
-#include "compiler/own/own.h"
 #include "compiler/check/methods.h"
 
 MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty) {
@@ -255,7 +254,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
                               mir_needs_drop(cx->module, methods[i].ret);
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
-    if (!lower_ty_is_view(cx->module, methods[i].ret) && ms_own_written_place(cx->program, fn, written) != MS_PLACE_NONE) {
+    if (!lower_ty_is_view(cx->module, methods[i].ret) && hir_written_place(cx->program, fn, written) != HIR_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
        * not consume by address. */
       methods[i].ret = MIR_PTR;
@@ -266,7 +265,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
       }
       continue;
     }
-    if (ms_own_written_ok_is_ref(cx->program, written)) {
+    if (hir_written_ok_is_ref(cx->program, written)) {
       const MirTy variant = lower_result_view(cx, &subst, ms_ty_result(&cx->program->types, fn));
       if (variant != methods[i].ret) {
         methods[i].ret = variant;
@@ -701,7 +700,7 @@ uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy recei
   if (instantiated != MS_TY_NONE)
     (void)ms_check_unify(&cx->program->types, entry->ty, instantiated, entry->variables.ptr, count, bound);
   LowerTarget target = lower_method_target(entry);
-  target.place = place && lower_target_place(cx, &target) != MS_PLACE_NONE;
+  target.place = place && lower_target_place(cx, &target) != HIR_PLACE_NONE;
   return lower_instance(cx, &target, bound, (uint32_t)count, NULL);
 }
 

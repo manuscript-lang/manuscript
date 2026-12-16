@@ -24,4 +24,4 @@ fn main() Void {
 	print(last(["a"]) or "-")
 	print(largest([1, 2]))
 }
-// expect-error: MS3000 10:16 `x` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `x` a by-value parameter here
+// expect-error: MS3000 12:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`

@@ -34,7 +34,7 @@ hello /orders
 - **Deterministic cleanup.** Any `Closeable` closes on every exit: `return`, `?`, a fault, or cancellation.
 - **Checked arithmetic and isolated faults.** Integer overflow traps instead of wrapping. A fault inside a `promise` ends only that promise (`wait` returns `EIO` and the fault report); the process keeps running.
 
-<!-- manuscript-example: {"mode":"error","contains":"is moved here but used again"} -->
+<!-- manuscript-example: {"mode":"error","contains":"was already moved"} -->
 ```manuscript
 fn main() Void {
     name := "ada"

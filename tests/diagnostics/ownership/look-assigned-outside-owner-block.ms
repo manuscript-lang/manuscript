@@ -21,4 +21,5 @@ fn main() Void {
 	}
 	print(held.items[0])
 }
-// expect-error: MS3000 20:9 this stores a value that looks at `inner` (bound at 19:9) in a place that is used after `inner` ends; declare the owner before the place that holds the view, or end the holder's use before the owner ends
+// expect-error: MS3000 20:9 borrowed value cannot be stored in `held` because `inner` lives in a shorter scope; clone it or move `inner` to an outer scope
+// expect-error: MS3000 18:5 borrow `held` outlives its owner `inner`; declare `inner` in an outer scope or clone before storing

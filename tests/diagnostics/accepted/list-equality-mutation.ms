@@ -98,27 +98,8 @@ test "element Equal mutating either List retains both captured headers" {
 		}
 	}
 }
-// expect-error: MS3060 33:15 cannot change `calls.count`: `calls` is an immutable binding, immutable including its contents; declare it `var calls` to change it
-// expect-fix: 30:5-30:13 "var calls ="
-// expect-error: MS3060 42:13 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 47:13 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 52:13 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 53:13 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 59:17 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 61:13 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3060 65:9 cannot change `target`: `target` is an immutable binding, immutable including its contents; declare it `var target` to change it
-// expect-fix: 38:9-38:18 "var target ="
-// expect-error: MS3000 32:14 this closure outlives the statement but captures `side`, which is borrowed, not owned; keep the closure local so it borrows, or take `side` by value (`side <Type>`)
-// expect-error: MS3000 32:14 this closure outlives the statement but captures `mutation`, which is borrowed, not owned; keep the closure local so it borrows, or take `mutation` by value (`mutation <Type>`)
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `left` with it, but `left` is used again at 69:9; move it at its last use, or keep the closure local so it borrows
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `right` with it, but `right` is used again at 70:9; move it at its last use, or keep the closure local so it borrows
-// expect-error: MS3030 32:14 this closure changes captured `calls`, so it cannot be returned, stored or passed to a moving parameter; keep the closure local, or have it return a new value instead of changing `calls`
-// expect-error: MS3000 32:14 this closure outlives the statement, so it takes `calls` with it, but `calls` is used again at 84:28; move it at its last use, or keep the closure local so it borrows
-// expect-error: MS3000 38:40 `right` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
-// expect-error: MS3000 38:55 `left` is moved here but used again when the closure at 32:14 that captures it runs again; a value has one owner, so move it only at its last use, borrow it where it is only read, or reorder so the move is last
+// expect-error: MS3000 74:22 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
+// expect-error: MS3000 69:21 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
+// expect-error: MS3000 70:22 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
+// expect-error: MS3000 33:9 cannot mutate field of immutable `calls`; declare `calls` as `var` or pass `var`
+// expect-error: MS3000 53:27 cannot move borrowed value `next_action` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

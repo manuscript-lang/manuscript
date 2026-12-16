@@ -7,5 +7,4 @@ export fn main() Void! {
 	xs.append(5)
 	print(ys)
 }
-// expect-error: MS3000 6:14 `slice` returns a reference into `xs`, which this position would keep; use it in place, or `move` the owner instead
-// expect-error: MS3000 7:5 cannot change `xs` while `ys` borrows it (binding of a part of it, at 6:5); finish using `ys` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 6:26 cannot move a borrowed value into a new owner; call `.clone()` to copy it

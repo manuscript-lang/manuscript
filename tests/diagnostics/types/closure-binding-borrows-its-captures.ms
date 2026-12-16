@@ -20,5 +20,5 @@ fn read_after_assign() Int {
 export fn main() Int {
 	return (count_after_append().to_int() or 0) + read_after_assign()
 }
-// expect-error: MS3000 9:5 cannot change `xs` while `size` captures it (closure, at 8:5); finish using `size` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 16:5 cannot reassign `n` while `read` captures it (closure, at 15:5); finish using `read` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 9:8 cannot mutate `xs` while `size` still borrows it; finish using `size` first, or clone before mutating
+// expect-error: MS3000 16:5 cannot mutate `n` while `read` still borrows it; finish using `read` first, or clone before mutating

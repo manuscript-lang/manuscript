@@ -26,5 +26,5 @@ fn main() Void {
 	names.append("c")
 	print(out[0].name)
 }
-// expect-error: MS3000 8:1 a `&` result points into an argument; mark that argument `hold`, or return an owned value
-// expect-error: MS3000 16:1 the result keeps a borrow of a value this function owns, and that value is gone when the function returns; borrow from a `hold` parameter, or return values the result owns
+// expect-error: MS3000 13:5 returned value borrows from `names`, which is not marked `hold`; mark `names` as `hold` or return `.clone()`
+// expect-error: MS3000 20:5 returned borrow outlives local `local`; return an owned value or borrow from a `hold` parameter

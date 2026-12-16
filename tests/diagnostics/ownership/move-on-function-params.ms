@@ -44,7 +44,7 @@ fn main() Void {
 	void bad_hold(global_fn)
 	void indirect_escape(good_identity)
 }
-// expect-error: MS3000 3:17 the body keeps `f`, so the signature must say so: write `move f fn(...) Type`
-// expect-error: MS3000 7:13 the body keeps `f`, so the signature must say so: write `move f fn(...) Type`
-// expect-error: MS3000 11:18 `&fn` does not exist, so `f` takes no `hold`; write `f fn(...) Type` (or `move` if the body keeps it)
-// expect-error: MS3000 30:18 this closure outlives the statement, so it takes `s` with it, but `s` is used again at 31:11; move it at its last use, or keep the closure local so it borrows
+// expect-error: MS3000 4:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 8:5 function parameter `f` is captured by an escaping closure; mark it `move f`
+// expect-error: MS3000 32:5 returned borrow outlives local `s`; return an owned `.clone()` instead
+// expect-error: MS3000 30:5 escaping closure cannot borrow `s`; clone `s` first or move it at its last use

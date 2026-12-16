@@ -21,4 +21,4 @@ fn node_at(hold node &Command, path &List[String], from UInt) Command? {
 
 	return null
 }
-// expect-error: MS3000 16:1 the result is a part of a `hold` argument but its type is an owned value; write `&` before the result type to return the part as a borrow, or build a new value
+// expect-error: MS3000 17:32 function returns a borrow of a `hold` parameter but the return type is owned; write `&` on the return type or `.clone()`

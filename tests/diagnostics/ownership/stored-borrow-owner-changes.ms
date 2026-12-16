@@ -76,8 +76,8 @@ fn main() Void {
 	next_turn_of_the_loop()
 	change_then_store()
 }
-// expect-error: MS3000 21:5 cannot change `bigs` while `out` borrows it (binding of a part of it, at 19:13); finish using `out` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 29:5 cannot reassign `b` while `hs` borrows it (binding of a part of it, at 28:8); finish using `hs` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 37:5 cannot reassign `x` while `xs` borrows it (binding of a part of it, at 36:8); finish using `xs` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 46:5 cannot change `m` while `h` borrows it (binding of a part of it, at 45:5); finish using `h` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 55:9 cannot change `bigs` while `out` borrows it (binding of a part of it, at 56:13); finish using `out` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 21:10 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating
+// expect-error: MS3000 29:5 cannot mutate `b` while `hs` still borrows it; finish using `hs` first, or clone before mutating
+// expect-error: MS3000 46:5 cannot mutate `m` while `h` still borrows it; finish using `h` first, or clone before mutating
+// expect-error: MS3000 55:14 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating
+// expect-error: MS3000 66:10 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating

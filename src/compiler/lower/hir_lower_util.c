@@ -504,7 +504,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
     const bool is_place_call =
         (dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
-        ms_own_declared_view_result(cx->program, &call->callee);
+        hir_declared_view_result(cx->program, &call->callee);
     if (is_place_call) {
       for (uint32_t j = 0; j < t.nargs; j++) {
         if (t.args[j].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[j].place].root] = 1;

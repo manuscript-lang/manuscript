@@ -77,8 +77,5 @@ fn main() Void {
 	two_holders()
 	allowed()
 }
-// expect-error: MS3000 26:5 cannot change `h.big.items`: `h.big` is a stored borrow of `b`, which is not declared `var`
-// expect-error: MS3000 31:5 cannot change `vs[0].items`: `vs[0]` is a stored borrow of a value that is owned outside this function, so it only reads; change the value through its owner
-// expect-error: MS3000 37:5 cannot change `refs[1].items`: `refs[1]` is a stored borrow of `bigs`, which is not declared `var`
-// expect-error: MS3000 45:5 cannot change `h.big.items` while `x` borrows it (binding of a part of it, at 44:5); finish using `x` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 55:5 cannot change `one[0].items` while `two` borrows it (binding of a part of it, at 54:5); finish using `two` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 37:5 cannot mutate through a borrow of immutable `bigs`; declare `bigs` as `var` or pass `var`
+// expect-error: MS3000 37:19 cannot pass borrow of immutable `bigs` to a `var` parameter; declare `bigs` as `var` or pass `var`

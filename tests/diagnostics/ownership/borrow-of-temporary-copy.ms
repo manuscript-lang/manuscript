@@ -9,4 +9,4 @@ fn main() Void {
 	s.add("a")
 	print(first_of(s))
 }
-// expect-error: MS3000 3:1 a `&` result must be a part of a `hold` argument, but this body returns a new value; remove the `&` or return a part of the held argument
+// expect-error: MS3000 4:5 returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value

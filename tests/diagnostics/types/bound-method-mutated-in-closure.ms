@@ -20,5 +20,4 @@ export fn main() Int {
 
 	return 0
 }
-// expect-error: MS3000 14:13 cannot change `values` while `any_of` borrows it (method value, at 9:22); finish using `any_of` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 12:9 cannot change `values` while `any_of` borrows it (method value, at 9:22); finish using `any_of` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 13:18 cannot move borrowed value `key` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

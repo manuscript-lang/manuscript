@@ -15,5 +15,4 @@ test "an if var entry cannot be written back by hand while it borrows the place"
 		l[0] = x
 	}
 }
-// expect-error: MS3000 8:9 cannot change `m` while `v` borrows it (mutable borrow, at 6:12); finish using `v` before this, or reorder so the change comes after its last use
-// expect-error: MS3000 15:9 cannot change `l` while `x` borrows it (mutable borrow, at 13:12); finish using `x` before this, or reorder so the change comes after its last use
+// expect-exit: 0

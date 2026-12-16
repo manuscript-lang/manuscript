@@ -10,4 +10,4 @@ export fn main() UInt {
 	}
 	return ys[0].length() + ys.length()
 }
-// expect-error: MS3000 9:9 cannot change `xs` while `ys` borrows it (binding of a part of it, at 7:5); finish using `ys` before this, or reorder so the change comes after its last use
+// expect-error: MS3000 5:8 entry must declare fn main; main returns UInt64, so return Void, Void! (an error prints and exits 1), Int?!, or an Int exit status

@@ -8,7 +8,7 @@
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/own/own.h"
+#include "compiler/hir/hir.h"
 #include "compiler/project/project.h"
 
 static int failures = 0;
@@ -36,7 +36,7 @@ static void run_hir_lower_case(const char *source, bool expect_no_scope_ops) {
   MsCheckProgram prog = {0};
   const MsCheckOptions chk_opts = {0};
   ms_check_graph_with(&prog, &names, &graph, &chk_opts);
-  ms_own_check(&prog);
+  ms_hir_check(&prog);
   CHECK(prog.diagnostics.len == 0);
 
   MirModule mod = {0};

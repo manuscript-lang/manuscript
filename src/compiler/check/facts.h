@@ -51,7 +51,7 @@ typedef struct MsFacts {
   uint32_t module, node_count;
   MsTy *types;
   MsRef *refs;
-  uint8_t *uses, *last;
+  uint8_t *uses;
   MsCallList calls;
   uint32_t *call_at;
   size_t calls_indexed;

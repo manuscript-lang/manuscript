@@ -13,4 +13,4 @@ export fn main() Int {
 	}
 	return n.to_int() or 0
 }
-// expect-error: MS3000 6:12 `if var` borrows an entry written as `place[key]?` or `map.get(key)`, but `o` is not one; read the payload by testing `if value != null { ... }`, then write the changed value back with `place[key] = value`
+// expect-error: MS3000 6:16 `if var` borrows an entry from `place[key]?` or `map.get(key)`; test `if value != null` and write back instead

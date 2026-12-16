@@ -18,4 +18,4 @@ fn main() Void {
 	h := Holder([[1, 2]])
 	print(h.first().items.length())
 }
-// expect-error: MS3000 14:21 `self.rows[0]` belongs to `self`, so a new owner would get a hidden copy; use it in place
+// expect-error: MS3000 14:12 cannot move a borrowed value into a new owner; call `.clone()` to copy it

@@ -9,7 +9,7 @@
 #include "compiler/mir/mir_c_abi.h"
 #include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
-#include "compiler/own/own.h"
+#include "compiler/hir/hir.h"
 
 MS_MAP_DEFINE(LowerTyMap, lower_ty_map, uint32_t, uint32_t, ms_hash_u32_key, ms_equal_u32_key)
 
@@ -216,8 +216,8 @@ static inline const MsExpr *fn_written_arg(const MsExpr *call, MsNode node) {
  * each `hold` parameter arrives as an address and the result is an address. Its body is lowered once, in that
  * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
  * argument in a slot, calls the function and loads the part. */
-static inline MsPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
-  return t->func == NULL || t->entry ? MS_PLACE_NONE : ms_own_place_result(cx->program, t->module, t->node, t->func);
+static inline HirPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
+  return t->func == NULL || t->entry ? HIR_PLACE_NONE : hir_place_result(cx->program, t->module, t->node, t->func);
 }
 
 static inline MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef d) { return ms_check_decl_symbol(cx->program, d.module, d.node); }

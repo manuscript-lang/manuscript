@@ -17,5 +17,4 @@ fn move Res.close() Void! {
 fn consume(res &Res) Void! {
 	res.close()?
 }
-// expect-error: MS3000 17:12 the body keeps `res`, so the signature must say so: write `move res Type` so the caller hands it over at its last use
-// expect-error: MS3000 18:5 cannot pass `res` as a `move` receiver: it is borrowed (`&`), so the caller keeps it; drop `&` to take it by value (`res <Type>`)
+// expect-error: MS3000 18:9 cannot move borrowed value `res` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

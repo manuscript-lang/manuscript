@@ -44,7 +44,6 @@ fn use_before_exit() Void {
 		}
 	}
 }
-// expect-error: MS3000 9:9 cannot change `xs` while the loop at 8:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`)
-// expect-error: MS3000 18:9 cannot reassign `xs` while the loop at 17:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`)
-// expect-error: MS3000 29:17 cannot change `xs` while the loop at 26:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`)
-// expect-error: MS3000 41:13 cannot change `xs` while the loop at 39:5 iterates it; apply the change after the loop, or loop over indexes (`for i in 0..xs.length()`)
+// expect-error: MS3000 18:9 cannot mutate or move `xs` while it is borrowed (at 17:9); finish using the borrow first, or clone before mutating
+// expect-error: MS3000 18:9 cannot mutate `xs` while `x` still borrows it; finish using `x` first, or clone before mutating
+// expect-error: MS3000 41:16 cannot mutate `xs` while `x` still borrows it; finish using `x` first, or clone before mutating

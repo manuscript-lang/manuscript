@@ -21,4 +21,4 @@ fn kept(text &String) List[String] {
 fn main() Void {
 	print(pieces("a.b").length() + kept("a\nb").length())
 }
-// expect-error: MS3000 8:20 `piece` is a borrow, not an owner, so it cannot be passed where the callee takes its argument; write that parameter `&T` to read it in place, or make `piece` a by-value parameter here
+// expect-error: MS3000 8:13 cannot move borrowed value `piece` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
