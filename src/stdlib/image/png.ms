@@ -1,6 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	crc32 from "@std/data/checksum.ms",
+	Crc32, crc32 from "@std/data/checksum.ms",
 	bad, byte, byte_up, color_mode, pixel_count, too_big,
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
@@ -483,10 +483,14 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
 	out.append_uint32_be(body.length().to_uint32_wrapping())
 
-	tag := kind.to_bytes()
+	tag := kind.view_bytes()
 	out.append_bytes(tag)
 	out.append_bytes(body)
-	out.append_uint32_be(crc32(tag.concat(body)))
+
+	var sum = Crc32()
+	sum.update(tag)
+	sum.update(body)
+	out.append_uint32_be(sum.value())
 }
 
 // The cost of a residual in the filter choice: its distance from zero modulo 256.
