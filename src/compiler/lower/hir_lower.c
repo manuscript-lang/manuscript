@@ -297,10 +297,11 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
 
   const size_t nblocks = hfn->blocks.len;
   const size_t nlocals = hfn->locals.len;
-  HirBlock *rpo = ms_alloc(nblocks * sizeof *rpo);
+  MsArena scratch = ms_arena_new();
+  HirBlock *rpo = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, HirBlock, nblocks + 1);
   const uint32_t nrpo = hir_compute_rpo(hfn, rpo);
-  MirBlock *mblocks = ms_alloc(nblocks * sizeof *mblocks);
-  uint32_t *pred_rem = ms_alloc_zeroed(nblocks * sizeof *pred_rem);
+  MirBlock *mblocks = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirBlock, nblocks + 1);
+  uint32_t *pred_rem = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, nblocks + 1);
   for (size_t i = 0; i < nblocks; i++) mblocks[i] = MIR_NONE;
   mblocks[0] = b.cur;
   for (uint32_t ri = 1; ri < nrpo; ri++) mblocks[rpo[ri]] = mir_b_new_block(&b);
@@ -314,15 +315,14 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   }
 
   const MsFacts *facts = &cx->program->modules.ptr[hfn->module].facts;
-  uint8_t *needs_slot = ms_alloc_zeroed(nlocals + 1);
+  uint8_t *needs_slot = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
   const bool fn_has_call =
       hl_compute_needs_slot(cx, inst, stub, facts, subst, hfn, recv_mty, is_closure, needs_slot);
 
-  MirValue *slots = ms_alloc((nlocals + 1) * sizeof *slots);
-  MirVar *vars = ms_alloc((nlocals + 1) * sizeof *vars);
-  MirTy *local_tys = ms_alloc((nlocals + 1) * sizeof *local_tys);
-  MirValue stack_params[33];
-  MirValue *pvals = stub->nparams <= 33 ? stack_params : ms_alloc(stub->nparams * sizeof *pvals);
+  MirValue *slots = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, nlocals + 1);
+  MirVar *vars = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirVar, nlocals + 1);
+  MirTy *local_tys = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirTy, nlocals + 1);
+  MirValue *pvals = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, stub->nparams + 1);
   mir_b_params(&b, pvals, stub->nparams);
 
   const bool is_drop = stub->closer || (inst != NULL && inst->target.receiver != MS_TY_NONE &&
@@ -335,11 +335,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
     if (local_tys[i] == MIR_NONE && i < np && i + poff < stub->nparams) local_tys[i] = stub->params[i + poff].ty;
   }
-  uint8_t *borrowed_local = ms_alloc_zeroed(nlocals + 1);
+  uint8_t *borrowed_local = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
   hl_resolve_iter_locals(cx, inst, stub, facts, subst, hfn, recv_mty, local_tys, needs_slot, borrowed_local);
-  MirValue opt_params_buf[32], def_drop_buf[32];
-  MirValue *opt_params = is_closure && np > 0 ? (np <= 32 ? opt_params_buf : ms_alloc(np * sizeof *opt_params)) : NULL;
-  MirValue *def_drop_flags = is_closure && np > 0 ? (np <= 32 ? def_drop_buf : ms_alloc(np * sizeof *def_drop_flags)) : NULL;
+  MirValue *opt_params = is_closure && np > 0 ? MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, np) : NULL;
+  MirValue *def_drop_flags = is_closure && np > 0 ? MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, np) : NULL;
   for (uint32_t i = 0; is_closure && i < np; i++) { opt_params[i] = MIR_NONE; def_drop_flags[i] = MIR_NONE; }
   for (size_t i = 0; i < nlocals; i++) {
     slots[i] = MIR_NONE;
@@ -384,7 +383,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       }
     }
   }
-  uint8_t *c_view_local = ms_alloc_zeroed(nlocals + 1);
+  uint8_t *c_view_local = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
   for (uint32_t i = 0; i < np; i++) {
     if (stub->params[i + poff].mode != MM_MOVE && (hfn->locals.ptr[i].flags & HIR_LF_VAR) == 0) {
       borrowed_local[i] = 1;
@@ -405,12 +404,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       }
     }
   }
-  if (pvals != stack_params) ms_free(pvals);
-  ms_free(needs_slot);
 
-  uint32_t *res_closer = ms_alloc((nlocals + 1) * sizeof *res_closer);
-  MirValue *res_live = ms_alloc((nlocals + 1) * sizeof *res_live);
-  MirValue *res_field_mask = ms_alloc((nlocals + 1) * sizeof *res_field_mask);
+  uint32_t *res_closer = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, uint32_t, nlocals + 1);
+  MirValue *res_live = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, nlocals + 1);
+  MirValue *res_field_mask = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, nlocals + 1);
   bool has_res_unwind = false;
   bool has_drop_unwind = false;
   for (uint32_t i = 0; i < nlocals; i++) {
@@ -480,7 +477,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                     .close_err_slot = close_err_slot, .ret_alt_id = ret_alt_id, .err_ty = err_ty,
                     .opt_err_ty = opt_err_ty, .stub = stub, .poff = poff, .is_drop = is_drop, .unwind_bb = MIR_NONE};
   if (has_res_unwind) hl_res_field_mask_init(&hl);
-  uint8_t *mir_reachable = ms_alloc_zeroed(nblocks);
+  uint8_t *mir_reachable = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nblocks + 1);
   mblocks[rpo[0]] = b.cur; mir_reachable[0] = 1;
   bool ok = true;
   for (uint32_t ri = 0; ri < nrpo && ok; ri++) {
@@ -761,20 +758,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     hl_emit_unwind_body(&hl);
   }
 
-  if (opt_params != NULL && opt_params != opt_params_buf) ms_free(opt_params);
-  if (def_drop_flags != NULL && def_drop_flags != def_drop_buf) ms_free(def_drop_flags);
-  ms_free(mir_reachable);
-  ms_free(res_field_mask);
-  ms_free(res_live);
-  ms_free(res_closer);
-  ms_free(borrowed_local);
-  ms_free(c_view_local);
-  ms_free(local_tys);
-  ms_free(vars);
-  ms_free(slots);
-  ms_free(pred_rem);
-  ms_free(mblocks);
-  ms_free(rpo);
+  ms_arena_free(&scratch);
   const MirFuncKind fk = is_closure ? MFK_CLOSURE : MFK_NORMAL;
   const MirLinkage lk = is_closure ? ML_INTERNAL : (MirLinkage)cx->module->funcs.ptr[func_slot].linkage;
   return lower_install_built(cx, func_slot, &b, ok, fk, lk);

@@ -33,7 +33,7 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
       const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &empty_subst, self_ty) : MIR_VOID;
       const HirFunc *hfn = NULL;
       const uint32_t slot = hl_build_default_thunk(cx, def_mod, def_expr, prev, NULL, self_ty, &empty_subst, drecv,
-                                                   want_ty, MS_NAME_EMPTY, b, prev_args, &hfn, NULL);
+                                                   want_ty, MS_NAME_EMPTY, b, prev_args, NULL, &hfn, NULL);
       def_v = mir_b_call(b, slot, prev_args, hfn->nparams);
     }
   }
@@ -348,7 +348,7 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
   }
   const LowerSubst empty_subst = {0};
   const uint32_t slot = hl_build_default_thunk(hl->cx, expr_mod, e, (MsParams){0}, NULL, MS_TY_NONE, &empty_subst,
-                                               MIR_VOID, dst_ty, MS_NAME_EMPTY, NULL, NULL, NULL, NULL);
+                                               MIR_VOID, dst_ty, MS_NAME_EMPTY, NULL, NULL, NULL, NULL, NULL);
   const MirValue res = mir_b_call(hl->b, slot, NULL, 0);
   hl_emit_unwind_check(hl);
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
@@ -500,13 +500,16 @@ static bool hl_default_thunk_ret(Lower *cx, const HirFunc *hfn, const MsFacts *d
 uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
                                 MsTy self_ty, const LowerSubst *dsubst, MirTy drecv, MirTy thunk_ret,
                                 MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
-                                const HirFunc **hfn_out, MirParam **mp_out) {
-  HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = (prev.len == 0 && rec_def == NULL && self_ty == MS_TY_NONE)
-                           ? ms_hir_build_expr_func(hir, cx->program, expr_mod, def)
-                           : ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
-  if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return MIR_NONE;
-  const HirFunc *hfn = &hir->funcs.ptr[hid];
+                                const HirFunc *pre_hfn, const HirFunc **hfn_out, MirParam **mp_out) {
+  const HirFunc *hfn = pre_hfn;
+  if (hfn == NULL) {
+    HirProgram *hir = ms_hir_attach(cx->program);
+    const uint32_t hid = (prev.len == 0 && rec_def == NULL && self_ty == MS_TY_NONE)
+                             ? ms_hir_build_expr_func(hir, cx->program, expr_mod, def)
+                             : ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
+    if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return MIR_NONE;
+    hfn = &hir->funcs.ptr[hid];
+  }
   MirParam *mp = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, hfn->nparams) : NULL;
   for (uint32_t k = 0; k < hfn->nparams; k++) {
     const HirLocalInfo *li = &hfn->locals.ptr[k];
@@ -552,7 +555,7 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret);
   MirParam *mp = NULL;
   const uint32_t slot = hl_build_default_thunk(cx, expr_mod, def, prev, rec_def, self_ty, &dsubst, drecv, thunk_ret,
-                                               hl_default_callee_display(cx, call, MS_NAME_EMPTY), hl->b, prev_args, &hfn, &mp);
+                                               hl_default_callee_display(cx, call, MS_NAME_EMPTY), hl->b, prev_args, hfn, &hfn, &mp);
   if (slot == MIR_NONE) return MIR_NONE;
   MirValue scargs[16], smut[16];
   MirTy smty[16];

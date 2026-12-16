@@ -180,7 +180,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
 uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
                                 MsTy self_ty, const LowerSubst *dsubst, MirTy drecv, MirTy thunk_ret,
                                 MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
-                                const HirFunc **hfn_out, MirParam **mp_out);
+                                const HirFunc *pre_hfn, const HirFunc **hfn_out, MirParam **mp_out);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
