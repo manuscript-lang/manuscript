@@ -9,4 +9,4 @@ fn main() Void {
 	s.add("a")
 	print(first_of(s))
 }
-// expect-error: MS3000 4:5 returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value
+// expect-error: MS3000 4:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter

@@ -5,4 +5,4 @@ export fn main() UInt {
 	items.sort()
 	return items.length()
 }
-// expect-error: MS3000 5:11 cannot mutate immutable `items` via a `var` parameter; declare `items` as `var`
+// expect-error: MS3000 5:11 cannot mutate immutable `items`; declare `items` as `var` or pass `var`

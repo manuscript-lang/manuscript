@@ -62,16 +62,16 @@ fn return_view(xs &List[String]) String {
 	v := xs.first() or "d"
 	return v
 }
-// expect-error: MS3000 14:38 cannot move value borrowed from `fallback` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 16:43 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 18:42 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 27:5 cannot move value borrowed from `a` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 28:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 14:38 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 16:43 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 18:42 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 27:5 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 28:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
 // expect-error: MS3000 33:12 cannot move borrowed value `v` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
 // expect-error: MS3000 38:12 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
 // expect-error: MS3000 43:9 cannot move borrowed value `x` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
-// expect-error: MS3000 45:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 45:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
 // expect-error: MS3000 50:21 cannot move borrowed value `s` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
-// expect-error: MS3000 56:9 cannot move value borrowed from `xs` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 58:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 63:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 56:9 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 58:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 63:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

@@ -17,4 +17,4 @@ type Options {
 fn construct(state &State) Options {
 	return Options(state: state.clone())
 }
-// expect-error: MS3000 8:5 cannot mutate field of immutable `state`; declare `state` as `var` or pass `var`
+// expect-error: MS3000 8:5 cannot mutate immutable `state`; declare `state` as `var` or pass `var`

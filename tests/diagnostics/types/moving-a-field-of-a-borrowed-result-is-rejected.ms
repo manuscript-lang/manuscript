@@ -14,4 +14,4 @@ fn main() Void {
 	p := Pair(left: [1], right: [2])
 	print(keep(id(p).left))
 }
-// expect-error: MS3000 15:11 cannot move value borrowed from `p` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 15:11 cannot move a borrowed value into a new owner; call `.clone()` to copy it

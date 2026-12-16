@@ -10,5 +10,5 @@ fn f(counts &Map[String, Int], names &List[String], found Int?) Void {
 		}
 	}
 }
-// expect-error: MS3000 6:20 cannot pass borrow of immutable `counts` to a `var` parameter; declare `counts` as `var` or pass `var`
-// expect-error: MS3000 9:19 cannot pass borrow of immutable `names` to a `var` parameter; declare `names` as `var` or pass `var`
+// expect-error: MS3000 6:20 cannot mutate or bind `var` to immutable borrow `counts`; declare `counts` as `var` or pass `var`
+// expect-error: MS3000 9:19 cannot mutate or bind `var` to immutable borrow `names`; declare `names` as `var` or pass `var`

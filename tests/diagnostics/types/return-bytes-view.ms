@@ -12,4 +12,4 @@ fn result() Bytes {
 export fn main() UInt {
 	return result().length()
 }
-// expect-error: MS3000 9:5 returned borrow outlives local `bytes`; return an owned `.clone()` instead
+// expect-error: MS3000 9:5 returned borrow outlives its owner; return an owned `.clone()` instead

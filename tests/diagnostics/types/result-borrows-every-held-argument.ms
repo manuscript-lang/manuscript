@@ -15,4 +15,4 @@ fn main() Void {
 	t = "changed"
 	print(r)
 }
-// expect-error: MS3000 15:5 cannot mutate `t` while `r` still borrows it; finish using `r` first, or clone before mutating
+// expect-error: MS3000 15:5 cannot mutate `t` while a borrow of it is still live; finish using the borrow first, or clone before mutating

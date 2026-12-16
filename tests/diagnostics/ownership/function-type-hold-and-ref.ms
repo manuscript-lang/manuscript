@@ -14,4 +14,4 @@ fn captured_borrow(p &Person) String {
 	f := fn(hold q &Person) &String => outer.name
 	return f(p).clone()
 }
-// expect-error: MS3000 8:35 returned value borrows from `q`, which is not marked `hold`; mark `q` as `hold` or return `.clone()`
+// expect-error: MS3000 8:35 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`

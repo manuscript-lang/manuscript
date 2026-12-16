@@ -24,4 +24,4 @@ fn main() Void {
 	print(last(["a"]) or "-")
 	print(largest([1, 2]))
 }
-// expect-error: MS3000 12:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 12:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

@@ -25,5 +25,5 @@ fn main() Void {
 	p := Person(name: "x")
 	print(ok_pick(p, p))
 }
-// expect-error: MS3000 9:5 returned value borrows from `b`, which is not marked `hold`; mark `b` as `hold` or return `.clone()`
-// expect-error: MS3000 17:5 returned value borrows from `p`, which is not marked `hold`; mark `p` as `hold` or return `.clone()`
+// expect-error: MS3000 9:5 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`
+// expect-error: MS3000 17:5 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`

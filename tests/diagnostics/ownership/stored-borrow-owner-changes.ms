@@ -76,8 +76,8 @@ fn main() Void {
 	next_turn_of_the_loop()
 	change_then_store()
 }
-// expect-error: MS3000 21:10 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating
-// expect-error: MS3000 29:5 cannot mutate `b` while `hs` still borrows it; finish using `hs` first, or clone before mutating
-// expect-error: MS3000 46:5 cannot mutate `m` while `h` still borrows it; finish using `h` first, or clone before mutating
-// expect-error: MS3000 55:14 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating
-// expect-error: MS3000 66:10 cannot mutate `bigs` while `out` still borrows it; finish using `out` first, or clone before mutating
+// expect-error: MS3000 21:10 cannot mutate `bigs` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 29:5 cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 46:5 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 55:14 cannot mutate `bigs` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 66:10 cannot mutate `bigs` while a borrow of it is still live; finish using the borrow first, or clone before mutating

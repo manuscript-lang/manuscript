@@ -26,5 +26,5 @@ fn main() Void {
 	names.append("c")
 	print(out[0].name)
 }
-// expect-error: MS3000 13:5 returned value borrows from `names`, which is not marked `hold`; mark `names` as `hold` or return `.clone()`
-// expect-error: MS3000 20:5 returned borrow outlives local `local`; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 13:5 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`
+// expect-error: MS3000 20:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter

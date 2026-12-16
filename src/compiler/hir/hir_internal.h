@@ -52,8 +52,6 @@ bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty);
 uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, bool *has_hold_param,
                                 bool *has_ref_result, bool *ret_wrapped);
 void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
-void hir_check_extra_rules(MsArena *scratch, MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn,
-                           const uint64_t *live_in, const uint64_t *live_out, uint32_t nw);
 bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
 bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);

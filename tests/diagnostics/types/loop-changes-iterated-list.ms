@@ -45,5 +45,5 @@ fn use_before_exit() Void {
 	}
 }
 // expect-error: MS3000 18:9 cannot mutate or move `xs` while it is borrowed (at 17:9); finish using the borrow first, or clone before mutating
-// expect-error: MS3000 18:9 cannot mutate `xs` while `x` still borrows it; finish using `x` first, or clone before mutating
-// expect-error: MS3000 41:16 cannot mutate `xs` while `x` still borrows it; finish using `x` first, or clone before mutating
+// expect-error: MS3000 18:9 cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 41:16 cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating

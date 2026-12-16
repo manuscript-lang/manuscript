@@ -34,4 +34,4 @@ fn main() Void {
 	p := Person(tags: ["a"])
 	print(by_name(p))
 }
-// expect-error: MS3000 21:5 returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value
+// expect-error: MS3000 21:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter

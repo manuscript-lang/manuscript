@@ -14,4 +14,4 @@ fn work(value &Val) Void {
 	list := [copy]
 	list.clone().append(value.clone())
 }
-// expect-error: MS3000 9:9 cannot mutate field of immutable `value`; declare `value` as `var` or pass `var`
+// expect-error: MS3000 9:9 cannot mutate immutable `value`; declare `value` as `var` or pass `var`

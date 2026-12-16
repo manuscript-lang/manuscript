@@ -101,5 +101,5 @@ test "element Equal mutating either List retains both captured headers" {
 // expect-error: MS3000 74:22 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
 // expect-error: MS3000 69:21 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
 // expect-error: MS3000 70:22 `visit` was already moved; clone it before moving, borrow it instead, or stop using it after the move
-// expect-error: MS3000 33:9 cannot mutate field of immutable `calls`; declare `calls` as `var` or pass `var`
+// expect-error: MS3000 33:9 cannot mutate immutable `calls`; declare `calls` as `var` or pass `var`
 // expect-error: MS3000 53:27 cannot move borrowed value `next_action` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
