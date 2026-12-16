@@ -21,9 +21,8 @@ typedef struct OwnState {
   uint32_t *scope_depth, *orig_scope;
 } OwnState;
 static void own_state_free(OwnState *st) {
-  ms_free(st->borrowed); ms_free(st->carries); ms_free(st->orig_temp); ms_free(st->orig_imm);
-  ms_free(st->is_const_lit); ms_free(st->orig_params); ms_free(st->orig_local);
-  ms_free(st->orig_imm_loc); ms_free(st->scope_depth); ms_free(st->orig_scope);
+  ms_free(st->borrowed); ms_free(st->carries); ms_free(st->orig_temp); ms_free(st->orig_imm); ms_free(st->is_const_lit);
+  ms_free(st->orig_params); ms_free(st->orig_local); ms_free(st->orig_imm_loc); ms_free(st->scope_depth); ms_free(st->orig_scope);
 }
 static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, HirLocal dst, HirLocal src,
                          bool include_src_as_origin) {
@@ -881,19 +880,19 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       if (t.value.ast == 0) {
         if (!ret_allows_borrow) {
           HirLocal br = fn->places.ptr[t.value.place].root;
-          if (!st.borrowed[br]) {
-            br = HIR_NO_LOCAL;
-            for (size_t si = 0; si < bb->stmts.len && br == HIR_NO_LOCAL; si++) {
-              const HirStmt s = bb->stmts.ptr[si];
-              if (s.kind == HS_ASSIGN && s.rvalue.a.place < np && st.borrowed[fn->places.ptr[s.rvalue.a.place].root])
-                br = fn->places.ptr[s.rvalue.a.place].root;
-            }
+          for (size_t si = 0; !st.borrowed[br] && si < bb->stmts.len; si++) {
+            const HirStmt s = bb->stmts.ptr[si];
+            if (s.kind == HS_ASSIGN && s.rvalue.a.place < np && st.borrowed[fn->places.ptr[s.rvalue.a.place].root])
+              br = fn->places.ptr[s.rvalue.a.place].root;
           }
-          if (br != HIR_NO_LOCAL && !reported_move[br] &&
-              ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[br].ty), MS_BUILTIN_Result)) {
+          const MsTy bty = st.borrowed[br] ? ms_ty_unref(&prog->types, fn->locals.ptr[br].ty) : MS_TY_NONE;
+          const uint32_t op0 = st.borrowed[br] && st.orig_params[br] != 0 ? (uint32_t)__builtin_ctzll(st.orig_params[br]) : UINT32_MAX;
+          const bool err_bor = br < fn->nparams ||
+              (op0 < fn->nparams && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[op0].ty), MS_BUILTIN_Result)) ||
+              (ms_ty_arg_count(&prog->types, bty) > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, ms_ty_args(&prog->types, bty)[0]), MS_BUILTIN_Error));
+          if (st.borrowed[br] && !reported_move[br] && err_bor && ms_ty_is(&prog->types, bty, MS_BUILTIN_Result)) {
             reported_move[br] = true;
-            own_reportf(prog, fn->module, t.pos,
-                        "`?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`");
+            own_reportf(prog, fn->module, t.pos, "`?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`");
           }
         }
         continue;
