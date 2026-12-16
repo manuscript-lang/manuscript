@@ -653,7 +653,7 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
     const bool recv_temp = hl_local_is_temp(hl, rroot);
     const bool ret_is_borrowed =
         cf->ret_borrowed ||
-        (!lower_ty_is_view(hl->cx->module, cf->ret) && !lower_result_def(hl->cx->module, cf->ret, NULL) &&
+        (!lower_ty_is_view(hl->cx->module, cf->ret) &&
          hir_declared_view_result(hl->cx->program, &call->callee) && !mir_ty_is_list(hl->cx->module, cf->ret, NULL));
     const HirLocal droot = hl_root_local(hl, t->dst);
     const bool dst_temp = hl_local_is_temp(hl, droot);

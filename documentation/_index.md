@@ -34,7 +34,7 @@ fn main() Void! {
 
 Use-after-move names both lines at compile time:
 
-<!-- manuscript-example: {"mode":"error","contains":"is moved here but used again"} -->
+<!-- manuscript-example: {"mode":"error","contains":"was already moved"} -->
 ```manuscript
 fn main() Void {
     name := "ada"
