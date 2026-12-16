@@ -38,11 +38,6 @@ export extern fn msrt_string_scalar_length(hold s String) UInt
 // Whether `v` occurs in `a`.
 export extern fn msrt_string_contains(hold a, v String) Bool
 
-// The scalar at byte `offset`, or `default` when it is not the start of one; without a
-// default, a bad offset faults. Lowering reads an ASCII byte in line and calls this for
-// the rest.
-export extern fn msrt_string_scalar_at(hold s String, offset Int, default Int?) Int
-
 // The `_take` twins of `to_bytes`, `upper`, `lower` and `replace`: a receiver that dies
 // at the call gives them its storage.
 export extern fn msrt_string_to_bytes_take(move s String) Bytes
@@ -68,20 +63,11 @@ export extern fn msrt_string_lines(hold s String) List[&String]
 // The bytes of `s` as a copy.
 export extern fn msrt_string_to_bytes(hold s String) Bytes
 
-// The bytes of `s`, borrowed from `s`.
-export extern fn msrt_string_view_bytes(hold s String) &Bytes
-
 // The bytes as text, or none when they are not valid UTF-8.
 export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
 // The `_take` twin of `decode_utf8`: the bytes are consumed either way.
 export extern fn msrt_bytes_decode_utf8_take(move bytes Bytes) String?
-
-// `value` as text in base `radix` (2 to 36), or null when `radix` is outside that range.
-export extern fn msrt_int_to_string_radix(value, radix Int) String?
-
-// `value` read as unsigned, as text in base `radix`; passed like `msrt_int_to_string_radix`.
-export extern fn msrt_uint_to_string_radix(value UInt64, radix Int) String?
 
 export extern fn msrt_bytes_hash(hold bytes Bytes) Int
 
