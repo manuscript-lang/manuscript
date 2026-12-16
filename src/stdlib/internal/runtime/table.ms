@@ -76,15 +76,19 @@ export fn table_probe[E, K](
 	hash UInt64,
 	eq fn(&E, &K) Bool
 ) ProbeResult {
-	if not t.has_index() { return ProbeResult(found: null, insert_at: null) }
+	idx_ptr := t.index
+	if idx_ptr == null { return ProbeResult(found: null, insert_at: null) }
 
-	mask := t.index_mask()
+	mask := t.mask
+	nbuckets := mask + 1
+	slots_ptr := t.slots
+	used := t.used
 	tag := hash & TABLE_TAG_MASK
 	var pos = table_home(hash, mask)
 	var first_removed UInt? = null
 
 	while true {
-		word := t.bucket_at(pos)
+		word := buf_view_at[UInt64](idx_ptr, nbuckets, pos)
 		if word == 0 {
 			return ProbeResult(found: null, insert_at: first_removed or pos)
 		}
@@ -94,7 +98,7 @@ export fn table_probe[E, K](
 		} else if (word & TABLE_TAG_MASK) == tag {
 			slot_num := (word & TABLE_SLOT_MASK) - 1
 			if (
-				buf_slot_hash[E](t.slot_ptr(slot_num)) == hash
+				buf_slot_hash[E](buf_slot_at[E](slots_ptr, used, slot_num)) == hash
 				and eq(t.slot_view(slot_num), key)
 			) {
 				return ProbeResult(found: slot_num, insert_at: null)

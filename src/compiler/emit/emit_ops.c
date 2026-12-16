@@ -199,8 +199,13 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
 
 static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
   if (inst->imm.b == 2) return ", !tbaa !900004";
-  const MirTyData *d = mir_ty_data(cx->module, emit_value_type(cx, value));
-  return d->kind == MK_TYPE && (cx->module->type_defs.ptr[d->id].bytes || cx->module->type_defs.ptr[d->id].seq_elem1 != 0) ? ", !tbaa !900004" : MEMORY_TBAA;
+  const MirTy vty = emit_value_type(cx, value);
+  const MirTyData *d = mir_ty_data(cx->module, vty);
+  if (d->kind == MK_TYPE && emit_is_buf_header_def(cx->module, d->id)) return ", !tbaa !900004";
+  const uint8_t pt = cx->ptr_tbaa != NULL && inst->nargs > 0 ? cx->ptr_tbaa[inst->args[0]] : 0;
+  if (pt == 1) return ", !tbaa !900004";
+  if ((pt == 2 || pt == 3) && mir_is_scalar(cx->module, vty)) return ", !tbaa !900002";
+  return MEMORY_TBAA;
 }
 
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
@@ -564,26 +569,32 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     emit_name(cx, cx->out, inst->args[2], 0);
     ms_strbuild_append_byte(cx->out, '\n');
     return true;
-  case MOP_VecLoad:
+  case MOP_VecLoad: {
+    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
+    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
     emit_pointer(cx, inst->args[0], buf, sizeof buf);
     if (s.kind == MK_BOOL) {
       const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s, align 1" MEMORY_TBAA "\n  %%v%u = trunc %s %%l%u to %s\n", n, s.mem, buf, inst->res, s.mem, n, s.vec);
-    } else ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s, align 1" MEMORY_TBAA "\n", inst->res, s.vec, buf);
+      ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s, align 1%s\n  %%v%u = trunc %s %%l%u to %s\n", n, s.mem, buf, tbaa, inst->res, s.mem, n, s.vec);
+    } else ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s, align 1%s\n", inst->res, s.vec, buf, tbaa);
     return true;
-  case MOP_VecStore:
+  }
+  case MOP_VecStore: {
+    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
+    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
     emit_pointer(cx, inst->args[0], buf, sizeof buf);
     if (s.kind == MK_BOOL) {
       const uint32_t n = cx->next++;
       ms_strbuild_printf(cx->out, "  %%t%u = zext %s ", n, s.vec);
       emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, " to %s\n  store %s %%t%u, ptr %s, align 1" MEMORY_TBAA "\n", s.mem, s.mem, n, buf);
+      ms_strbuild_printf(cx->out, " to %s\n  store %s %%t%u, ptr %s, align 1%s\n", s.mem, s.mem, n, buf, tbaa);
     } else {
       ms_strbuild_printf(cx->out, "  store %s ", s.vec);
       emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, ", ptr %s, align 1" MEMORY_TBAA "\n", buf);
+      ms_strbuild_printf(cx->out, ", ptr %s, align 1%s\n", buf, tbaa);
     }
     return true;
+  }
   case MOP_VecLane: {
     const uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out, "  %%e%u = extractelement %s ", n, s.vec);

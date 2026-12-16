@@ -253,11 +253,109 @@ static void test_specializes_closure_call(void) {
   mir_module_free(&m);
 }
 
+static bool func_has_op(const MirModule *m, uint32_t fi, MirOp op) {
+  const MirFunc *f = &m->funcs.ptr[fi];
+  for (size_t b = 0; b < f->blocks.len; b++)
+    for (size_t i = 0; i < f->blocks.ptr[b].insts.len; i++)
+      if (mir_key(&f->blocks.ptr[b].insts.ptr[i]) == op) return true;
+  return false;
+}
+
+static void test_folds_safe_checked_div_rem(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const MirParam params[2] = {{MIR_INT, MM_BORROW}, {MIR_UINT64, MM_BORROW}};
+  MirBuilder b;
+  MirValue ps[2];
+  mir_b_init(&b, &m, mir_name(&m, ms_span_of_text("divrem")), params, 2, MIR_INT);
+  mir_b_params(&b, ps, 2);
+  /* Signed rem by 7: safe, folds to MOP_SRem and FaultSite folds away. */
+  const MirValue sr = mir_b_emit2(&b, MOP_SRemChk, ps[0], mir_b_iconst(&b, 7), mir_imm_none(), MIR_INT);
+  const MirValue sf1 = mir_b_emit1(&b, MOP_FaultSite, sr, mir_imm_none(), MIR_BOOL);
+  /* Unsigned div by 8: power-of-2, folds to MOP_Shift(MSH_USHR) and FaultSite folds away. */
+  const MirValue ud = mir_b_emit2(&b, MOP_UDivChk, ps[1], mir_b_emit0(&b, MOP_Const, mir_imm_int(8), MIR_UINT64),
+                                  mir_imm_none(), MIR_UINT64);
+  const MirValue sf2 = mir_b_emit1(&b, MOP_FaultSite, ud, mir_imm_none(), MIR_BOOL);
+  const MirValue bad = mir_b_binop(&b, MOP_Or, sf1, sf2);
+  const MirValue ud_i = mir_b_emit1(&b, MOP_Conv, ud, mir_imm_none(), MIR_INT);
+  mir_b_ret(&b, mir_b_select(&b, bad, mir_b_iconst(&b, -1), mir_b_binop(&b, MOP_IAdd, sr, ud_i)));
+  uint32_t fi = MIR_NONE;
+  CHECK(mir_b_finish(&b, &fi));
+  CHECK(verifies(&m));
+  CHECK(opt_simplify_func(&m, &m.funcs.ptr[fi]));
+  CHECK(verifies(&m));
+  CHECK(!func_has_op(&m, fi, MOP_SRemChk));
+  CHECK(!func_has_op(&m, fi, MOP_UDivChk));
+  CHECK(!func_has_op(&m, fi, MOP_FaultSite));
+  CHECK(func_has_op(&m, fi, MOP_SRem));
+  CHECK(func_has_op(&m, fi, MOP_Shift));
+  mir_module_free(&m);
+}
+
+static void test_elides_clone_from_immutable_local(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t box_id = mir_add_type(&m, mir_name(&m, ms_span_of_text("Box")));
+  MirField *fields = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  fields[0] = (MirField){.name = mir_name(&m, ms_span_of_text("s")), .ty = MIR_STR};
+  m.type_defs.ptr[box_id].fields = fields;
+  m.type_defs.ptr[box_id].nfields = 1;
+  const MirTy box_ty = mir_ty_type(&m, box_id);
+  MirParam str_param = {MIR_STR, MM_BORROW};
+  const uint32_t use_ext = mir_add_extern(&m, &(const MirExtern){.name = mir_name(&m, ms_span_of_text("use_str")),
+                                                                 .params = &str_param, .nparams = 1, .ret = MIR_INT});
+  /* Safe case: local `box` is dropped AFTER `c` is used and dropped. */
+  MirBuilder b1;
+  MirValue s1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("safe_local")), &str_param, 1, MIR_INT);
+  mir_b_params(&b1, &s1, 1);
+  const MirValue sc1 = mir_b_clone(&b1, s1, MIR_STR);
+  const MirValue box1 = mir_b_emit(&b1, MOP_TypeNew, &sc1, 1, mir_imm_type(box_id), box_ty);
+  const MirValue f1 = mir_b_type_get(&b1, box1, box_id, 0, MIR_STR);
+  const MirValue c1 = mir_b_clone(&b1, f1, MIR_STR);
+  const MirValue r1 = mir_b_call_rt(&b1, use_ext, &c1, 1);
+  mir_b_drop(&b1, c1);
+  mir_b_drop(&b1, box1);
+  mir_b_ret(&b1, r1);
+  uint32_t fi1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &fi1));
+  /* Unsafe case: local `box` is dropped BEFORE `c` is used -> clone must stay! */
+  MirBuilder b2;
+  MirValue s2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("unsafe_local")), &str_param, 1, MIR_INT);
+  mir_b_params(&b2, &s2, 1);
+  const MirValue sc2 = mir_b_clone(&b2, s2, MIR_STR);
+  const MirValue box2 = mir_b_emit(&b2, MOP_TypeNew, &sc2, 1, mir_imm_type(box_id), box_ty);
+  const MirValue f2 = mir_b_type_get(&b2, box2, box_id, 0, MIR_STR);
+  const MirValue c2 = mir_b_clone(&b2, f2, MIR_STR);
+  mir_b_drop(&b2, box2);
+  const MirValue r2 = mir_b_call_rt(&b2, use_ext, &c2, 1);
+  mir_b_drop(&b2, c2);
+  mir_b_ret(&b2, r2);
+  uint32_t fi2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &fi2));
+  CHECK(verifies(&m));
+  CHECK(opt_copyelim_func(&m, &m.funcs.ptr[fi1]));
+  (void)opt_copyelim_func(&m, &m.funcs.ptr[fi2]);
+  CHECK(verifies(&m));
+  /* fi1 should have only 1 MOP_Clone (sc1); fi2 must keep both (sc2 and c2). */
+  uint32_t clones1 = 0, clones2 = 0;
+  for (size_t i = 0; i < m.funcs.ptr[fi1].blocks.ptr[0].insts.len; i++)
+    clones1 += m.funcs.ptr[fi1].blocks.ptr[0].insts.ptr[i].op == MOP_Clone;
+  for (size_t i = 0; i < m.funcs.ptr[fi2].blocks.ptr[0].insts.len; i++)
+    clones2 += m.funcs.ptr[fi2].blocks.ptr[0].insts.ptr[i].op == MOP_Clone;
+  CHECK(clones1 == 1);
+  CHECK(clones2 == 2);
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_copies_a_leaf_with_its_scope();
   test_leaves_other_bodies_as_calls();
   test_copies_an_adapter_around_a_leaf();
   test_strips_non_parking_shields();
   test_specializes_closure_call();
+  test_folds_safe_checked_div_rem();
+  test_elides_clone_from_immutable_local();
   return failures == 0 ? 0 : 1;
 }

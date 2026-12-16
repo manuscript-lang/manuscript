@@ -253,19 +253,40 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   bool *is_iconst = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   bool *is_opt_none = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   int64_t *iconst = MS_ARENA_NEW_ARRAY(&scratch, int64_t, func->values.len + 1);
-  for (uint32_t block = 0; block < blocks; block++) {
-    const MirBlockData *data = &func->blocks.ptr[block];
+  uint8_t *ptr_tbaa = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, func->values.len + 1);
+  MirBlock *rpo = NULL;
+  const uint32_t nrpo = mir_rpo(&scratch, func, &rpo);
+  for (uint32_t ri = 0; ri < nrpo; ri++) {
+    const MirBlockData *data = &func->blocks.ptr[rpo[ri]];
     for (uint32_t at = 0; at < data->insts.len; at++) {
       const MirInst *inst = &data->insts.ptr[at];
       if (inst->res == MIR_NONE) continue;
       if (mir_const_int(inst)) { is_iconst[inst->res] = true; iconst[inst->res] = inst->imm.i; }
       if (inst->op == MOP_AltNew && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) is_opt_none[inst->res] = true;
       if (mir_call_ext(inst) && cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) cx->unwind_byte = true;
+      if (inst->op == MOP_PtrField) {
+        const MirTypeDef *td = &cx->module->type_defs.ptr[inst->imm.a];
+        bool hdr = emit_is_buf_header_def(cx->module, inst->imm.a);
+        if (!hdr && inst->imm.c > 0 && inst->imm.b < td->nfields) {
+          const MirTyData *fd = mir_ty_data(cx->module, td->fields[inst->imm.b].ty);
+          hdr = fd->kind == MK_TYPE && emit_is_buf_header_def(cx->module, fd->id);
+        }
+        if (hdr) ptr_tbaa[inst->res] = 1;
+      } else if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.b == 0 && emit_is_buf_def(cx->module, inst->imm.a)) {
+        ptr_tbaa[inst->res] = 3;
+      } else if ((inst->op == MOP_Load || inst->op == MOP_Take) && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 1) {
+        const MirTyData *rd = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
+        if (rd->is_opt && rd->elem == MIR_PTR) ptr_tbaa[inst->res] = 3;
+      } else if (inst->op == MOP_AltGet && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 3) {
+        ptr_tbaa[inst->res] = 3;
+      } else if (inst->op == MOP_PtrAdd && inst->nargs > 0 && (ptr_tbaa[inst->args[0]] == 2 || ptr_tbaa[inst->args[0]] == 3)) {
+        ptr_tbaa[inst->res] = 2;
+      }
     }
   }
   cx->unwind_entry = cx->unwind_byte && !func->glue && cx->parks[index] ? mir_unwind_entries(&scratch, cx->module, cx->parks, func) : NULL;
   cx->flag_tested = cx->unwind_entry ? flag_tested_blocks(&scratch, cx, func) : NULL;
-  cx->is_iconst = is_iconst; cx->is_opt_none = is_opt_none; cx->iconst = iconst;
+  cx->is_iconst = is_iconst; cx->is_opt_none = is_opt_none; cx->iconst = iconst; cx->ptr_tbaa = ptr_tbaa;
   const uint32_t *uses = mir_use_counts(&scratch, func);
   MirBlock *forward = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirBlock, blocks + 1);
   for (uint32_t b = 0; b < blocks; b++) forward[b] = writes_nothing(func, uses, b) ? func->blocks.ptr[b].term.a.block : MIR_NONE;
@@ -321,6 +342,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   ms_arena_free(&scratch);
   cx->arena = NULL;
   cx->borrowed = cx->is_iconst = cx->is_opt_none = cx->unwind_entry = cx->flag_tested = NULL;
+  cx->ptr_tbaa = NULL;
   cx->forward = NULL;
   cx->into_start = cx->into_from = cx->into_edge = NULL;
   cx->iconst = NULL;

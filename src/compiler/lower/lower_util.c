@@ -1,6 +1,7 @@
 /* compiler/lower/lower_util.c: pure MIR/symbol/runtime helpers shared across lowering modules. */
 #include "base/alloc.h"
 #include "base/decimal_parse.h"
+#include "base/hash.h"
 #include "compiler/lower/lower_internal.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -208,12 +209,23 @@ bool fn_number_bits(MsSpan text, uint64_t *out) {
 
 /* ---- structural equality and array hashing for generated descriptor glue ---- */
 
+static MirValue emit_hash_mix(MirBuilder *b, MirValue h) {
+  h = mir_b_binop(b, MOP_Xor, h, mir_b_shift(b, MSH_USHR, h, mir_b_iconst(b, 32)));
+  h = mir_b_binop(b, MOP_IMul, h, mir_b_iconst(b, (int64_t)MS_HASH_K0));
+  return mir_b_binop(b, MOP_Xor, h, mir_b_shift(b, MSH_USHR, h, mir_b_iconst(b, 29)));
+}
+
 MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy ty) {
+  if (ty == MIR_INT || ty == MIR_UINT64 || ty == MIR_BOOL || ty == MIR_PTR || mir_is_narrow_int(ty)) {
+    return mir_b_icmp(b, MCC_EQ, left, right);
+  }
   return lower_b_rt3(cx, b, "msrt_slot_eq", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, left, false),
                      mir_b_slot_with(b, ty, right, false), MIR_BOOL);
 }
 
 MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty) {
+  if (ty == MIR_INT) return emit_hash_mix(b, mir_b_binop(b, MOP_Xor, value, mir_b_iconst(b, (int64_t)MS_HASH_K0)));
+  if (ty == MIR_BOOL) return emit_hash_mix(b, mir_b_select(b, value, mir_b_iconst(b, 2), mir_b_iconst(b, 1)));
   return lower_b_rt2(cx, b, "msrt_slot_hash", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, value, false), MIR_INT);
 }
 

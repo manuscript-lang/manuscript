@@ -16,6 +16,9 @@ import (
 // The byte size of one `T` slot in memory.
 export fn buf_elem_size[T]() UInt { ... }
 
+// Reports whether `T` needs no drop glue (plain bitwise copyable).
+export fn buf_is_plain[T]() Bool { ... }
+
 // Bounds-checked slot address: faults unless `index < bound`.
 // ms: effect ffi
 export fn buf_slot_at[T](base &Ptr[T]?, bound, index UInt) Ptr[T] { ... }
@@ -86,17 +89,27 @@ fn hold Buf[T].at(index UInt) &T {
 // Returns the mutable address of element `index`, copying a view to owned storage
 // first.
 fn var Buf[T].slot(index UInt) Ptr[T] {
-	ensure_owned(self)
-	return buf_slot_at[T](self.ptr, self.len, index)
+	len := self.len
+	if self.cap != 0 { return buf_slot_at[T](self.ptr, len, index) }
+
+	if len != 0 { alloc_owned(self, len) }
+	return buf_slot_at[T](self.ptr, len, index)
 }
 
 // Appends `value`, growing the buffer (initial capacity `min_cap`, then doubling).
 fn var Buf[T].push(value T, min_cap UInt = 4) Void {
-	if self.len >= self.cap { grow(self, 1, min_cap) }
+	len := self.len
+	cap := self.cap
 
-	slot := buf_slot_at[T](self.ptr, self.cap, self.len)
-	buf_put_slot[T](slot, value)
-	self.len += 1
+	if len < cap {
+		buf_put_slot[T](buf_slot_at[T](self.ptr, cap, len), value)
+		self.len = len + 1
+		return
+	}
+
+	grow(self, 1, min_cap)
+	buf_put_slot[T](buf_slot_at[T](self.ptr, self.cap, len), value)
+	self.len = len + 1
 }
 
 // Ensures capacity for at least `extra` additional elements without changing `len`.
@@ -111,18 +124,36 @@ fn var Buf[T].reserve(extra UInt, min_cap UInt = 4) Void {
 
 // Overwrites the element at `index` in place, dropping the previous value.
 fn var Buf[T].set_at(index UInt, value T) Void {
-	ensure_owned(self)
+	len := self.len
 
-	slot := buf_slot_at[T](self.ptr, self.len, index)
-	old := buf_take_slot[T](slot)
+	if self.cap != 0 {
+		slot := buf_slot_at[T](self.ptr, len, index)
+		if not buf_is_plain[T]() { old := buf_take_slot[T](slot) }
+		buf_put_slot[T](slot, value)
+		return
+	}
+
+	if len != 0 { alloc_owned(self, len) }
+
+	slot := buf_slot_at[T](self.ptr, len, index)
+	if not buf_is_plain[T]() { old := buf_take_slot[T](slot) }
 	buf_put_slot[T](slot, value)
 }
 
 // Replaces the element at `index` in place and returns the previous value.
 fn var Buf[T].replace_at(index UInt, value T) T {
-	ensure_owned(self)
+	len := self.len
 
-	slot := buf_slot_at[T](self.ptr, self.len, index)
+	if self.cap != 0 {
+		slot := buf_slot_at[T](self.ptr, len, index)
+		old := buf_take_slot[T](slot)
+		buf_put_slot[T](slot, value)
+		return old
+	}
+
+	if len != 0 { alloc_owned(self, len) }
+
+	slot := buf_slot_at[T](self.ptr, len, index)
 	old := buf_take_slot[T](slot)
 	buf_put_slot[T](slot, value)
 	return old
@@ -132,10 +163,12 @@ fn var Buf[T].replace_at(index UInt, value T) T {
 fn var Buf[T].swap_at(i, j UInt) Void {
 	if i == j { return }
 
-	ensure_owned(self)
+	if self.cap == 0 { ensure_owned(self) }
 
-	slot_a := buf_slot_at[T](self.ptr, self.len, i)
-	slot_b := buf_slot_at[T](self.ptr, self.len, j)
+	len := self.len
+	ptr := self.ptr
+	slot_a := buf_slot_at[T](ptr, len, i)
+	slot_b := buf_slot_at[T](ptr, len, j)
 	a := buf_take_slot[T](slot_a)
 	b := buf_take_slot[T](slot_b)
 	buf_put_slot[T](slot_a, b)
@@ -144,11 +177,28 @@ fn var Buf[T].swap_at(i, j UInt) Void {
 
 // Removes and returns the last element, or `null` when empty.
 fn var Buf[T].pop() T? {
-	if self.len == 0 { return null }
+	len := self.len
+	if len == 0 { return null }
 
-	ensure_owned(self)
-	self.len -= 1
-	return buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
+	if buf_is_plain[T]() {
+		next := len - 1
+		self.len = next
+		return buf_take_slot[T](buf_slot_at[T](self.ptr, len, next))
+	}
+
+	cap := self.cap
+
+	if cap >= len {
+		next := len - 1
+		self.len = next
+		return buf_take_slot[T](buf_slot_at[T](self.ptr, cap, next))
+	}
+
+	alloc_owned(self, len)
+
+	next := len - 1
+	self.len = next
+	return buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, next))
 }
 
 // Inserts `value` before `index` (caller checks `index <= self.len`).
@@ -312,14 +362,20 @@ fn var Buf[UInt8].append_bytes_buf(src &Buf[UInt8]) Void {
 
 // Returns an independent byte copy of `self`.
 fn Buf[UInt8].clone_bytes() Buf[UInt8] {
-	if self.len == 0 { return buf_empty[UInt8]() }
+	return self.clone_plain()
+}
 
-	fresh Ptr[UInt8]? := msrt_realloc(null, self.len)
-	void memcpy(
-		buf_slot_at[UInt8](fresh, self.len, 0),
-		buf_slot_at[UInt8](self.ptr, self.len, 0), self.len
-	)
-	return Buf[UInt8](ptr: fresh, len: self.len, cap: self.len)
+// Returns an independent bitwise copy of `self` (caller checks `buf_is_plain[T]()`).
+fn Buf[T].clone_plain() Buf[T] {
+	n := self.len
+	if n == 0 { return buf_empty[T]() }
+
+	sz := buf_elem_size[T]()
+	fresh Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { n * sz })
+	if sz > 0 {
+		void memcpy(buf_slot_at[T](fresh, n, 0), buf_slot_at[T](self.ptr, n, 0), n * sz)
+	}
+	return Buf[T](ptr: fresh, len: n, cap: n)
 }
 
 // Returns a non-null read-only pointer to the first byte (or a non-null sentinel if
