@@ -10,4 +10,4 @@ fn main() Void {
 	t = lap(t)
 	print("done")
 }
-// expect-error: MS3000 9:9 local binding t is never read: it is only read to compute its own next value, so nothing observes it; remove it, use it elsewhere, or write '_' to ignore it
+// expect-error: MS3000 9:9 local binding t is never read; remove it, use it, or write '_' to ignore it

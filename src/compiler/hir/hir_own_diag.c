@@ -369,69 +369,60 @@ static void check_plain_params(MsCheckProgram *prog, uint32_t mod, MsParams para
   }
 }
 
-static void report_plain_borrows(MsCheckProgram *prog, uint32_t m) {
-  const MsModule *tree = prog->modules.ptr[m].tree;
-  const MsFacts *facts = &prog->modules.ptr[m].facts;
-  if (tree == NULL || facts->types == NULL) return;
-  for (uint32_t i = 0; i < tree->ndecls; i++) {
-    const MsDecl *d = tree->decls[i];
-    const MsSymbolId sid = ms_check_decl_symbol(prog, m, d->id);
-    const MsTy sty = sid < prog->symbols.len ? prog->symbols.ptr[sid].ty : MS_TY_NONE;
-    if (d->kind == MS_D_FN) {
-      const bool fn = sty != MS_TY_NONE && ms_ty_kind(&prog->types, sty) == MS_TY_FUNCTION;
-      check_plain_params(prog, m, d->u.fn.params, fn ? ms_ty_params(&prog->types, sty) : NULL,
-                         fn ? (uint32_t)ms_ty_param_count(&prog->types, sty) : 0, facts->types, facts->node_count);
-    } else if (d->kind == MS_D_ALIAS && d->u.alias.targets.len == 1 &&
-               d->u.alias.targets.ptr[0]->kind == MS_TYPE_FN && sty != MS_TY_NONE &&
-               ms_ty_kind(&prog->types, sty) == MS_TY_FUNCTION) {
-      check_plain_params(prog, m, d->u.alias.targets.ptr[0]->params, ms_ty_params(&prog->types, sty),
-                         (uint32_t)ms_ty_param_count(&prog->types, sty), facts->types, facts->node_count);
-    } else if (d->kind == MS_D_TYPE) {
-      const MsDef *def = sty != MS_TY_NONE ? ms_check_def_of(prog, sty) : NULL;
-      check_plain_params(prog, m, d->u.type.fields, def != NULL ? def->fields.ptr : NULL,
-                         def != NULL ? (uint32_t)def->fields.len : 0, facts->types, facts->node_count);
-    } else if (d->kind == MS_D_ENUM) {
-      const MsDef *def = sty != MS_TY_NONE ? ms_check_def_of(prog, sty) : NULL;
-      for (uint32_t k = 0; k < d->u.enumeration.cases.len; k++) {
-        const MsTyParam *rf = (def != NULL && k < def->cases.len) ? def->cases.ptr[k].fields.ptr : NULL;
-        const uint32_t rl = (def != NULL && k < def->cases.len) ? (uint32_t)def->cases.ptr[k].fields.len : 0;
-        check_plain_params(prog, m, d->u.enumeration.cases.ptr[k]->fields, rf, rl, facts->types, facts->node_count);
-      }
-    } else if (d->kind == MS_D_IMPL || d->kind == MS_D_INTERFACE) {
-      MsMethod *const *ms = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
-      const uint32_t len = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
-      const MsDef *def = (d->kind == MS_D_INTERFACE && sty != MS_TY_NONE) ? ms_check_def_of(prog, sty) : NULL;
-      for (uint32_t k = 0; k < len; k++) {
-        MsTy mty = ms[k]->id < facts->node_count ? facts->types[ms[k]->id] : MS_TY_NONE;
-        if (mty == MS_TY_NONE && def != NULL && k < def->operations.len) mty = def->operations.ptr[k].ty;
-        const bool fn = mty != MS_TY_NONE && ms_ty_kind(&prog->types, mty) == MS_TY_FUNCTION;
-        const uint32_t off = (fn && ms_ty_param_count(&prog->types, mty) == ms[k]->func.params.len + 1) ? 1u : 0u;
-        check_plain_params(prog, m, ms[k]->func.params, fn ? ms_ty_params(&prog->types, mty) + off : NULL,
-                           fn ? (uint32_t)ms_ty_param_count(&prog->types, mty) - off : 0, facts->types,
-                           facts->node_count);
-      }
+static void check_decl_plain_borrows(MsCheckProgram *prog, uint32_t m, const MsFacts *facts, const MsDecl *d) {
+  const MsSymbolId sid = ms_check_decl_symbol(prog, m, d->id);
+  const MsTy sty = sid < prog->symbols.len ? prog->symbols.ptr[sid].ty : MS_TY_NONE;
+  if (d->kind == MS_D_FN) {
+    const bool fn = sty != MS_TY_NONE && ms_ty_kind(&prog->types, sty) == MS_TY_FUNCTION;
+    check_plain_params(prog, m, d->u.fn.params, fn ? ms_ty_params(&prog->types, sty) : NULL,
+                       fn ? (uint32_t)ms_ty_param_count(&prog->types, sty) : 0, facts->types, facts->node_count);
+  } else if (d->kind == MS_D_ALIAS && d->u.alias.targets.len == 1 &&
+             d->u.alias.targets.ptr[0]->kind == MS_TYPE_FN && sty != MS_TY_NONE &&
+             ms_ty_kind(&prog->types, sty) == MS_TY_FUNCTION) {
+    check_plain_params(prog, m, d->u.alias.targets.ptr[0]->params, ms_ty_params(&prog->types, sty),
+                       (uint32_t)ms_ty_param_count(&prog->types, sty), facts->types, facts->node_count);
+  } else if (d->kind == MS_D_TYPE) {
+    const MsDef *def = sty != MS_TY_NONE ? ms_check_def_of(prog, sty) : NULL;
+    check_plain_params(prog, m, d->u.type.fields, def != NULL ? def->fields.ptr : NULL,
+                       def != NULL ? (uint32_t)def->fields.len : 0, facts->types, facts->node_count);
+  } else if (d->kind == MS_D_ENUM) {
+    const MsDef *def = sty != MS_TY_NONE ? ms_check_def_of(prog, sty) : NULL;
+    for (uint32_t k = 0; k < d->u.enumeration.cases.len; k++) {
+      const MsTyParam *rf = (def != NULL && k < def->cases.len) ? def->cases.ptr[k].fields.ptr : NULL;
+      const uint32_t rl = (def != NULL && k < def->cases.len) ? (uint32_t)def->cases.ptr[k].fields.len : 0;
+      check_plain_params(prog, m, d->u.enumeration.cases.ptr[k]->fields, rf, rl, facts->types, facts->node_count);
+    }
+  } else if (d->kind == MS_D_IMPL || d->kind == MS_D_INTERFACE) {
+    MsMethod *const *ms = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
+    const uint32_t len = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
+    const MsDef *def = (d->kind == MS_D_INTERFACE && sty != MS_TY_NONE) ? ms_check_def_of(prog, sty) : NULL;
+    for (uint32_t k = 0; k < len; k++) {
+      MsTy mty = ms[k]->id < facts->node_count ? facts->types[ms[k]->id] : MS_TY_NONE;
+      if (mty == MS_TY_NONE && def != NULL && k < def->operations.len) mty = def->operations.ptr[k].ty;
+      const bool fn = mty != MS_TY_NONE && ms_ty_kind(&prog->types, mty) == MS_TY_FUNCTION;
+      const uint32_t off = (fn && ms_ty_param_count(&prog->types, mty) == ms[k]->func.params.len + 1) ? 1u : 0u;
+      check_plain_params(prog, m, ms[k]->func.params, fn ? ms_ty_params(&prog->types, mty) + off : NULL,
+                         fn ? (uint32_t)ms_ty_param_count(&prog->types, mty) - off : 0, facts->types,
+                         facts->node_count);
     }
   }
 }
 
-/* ---- 6. Unused local bindings ---- */
+/* ---- 6. Single-pass per-module AST checks (if-var, plain borrows, unused locals) ---- */
 
-typedef struct UnCand { MsName name; MsPos pos; int64_t reads; bool fed; uint32_t open_feed; } UnCand;
-typedef struct UnFeed { uint32_t end, below; } UnFeed;
-typedef struct UnPlain { MsSpan lit; MsPos pos; } UnPlain;
+typedef struct UnCand { MsName name; MsPos pos; uint32_t reads; uint32_t feed_end; } UnCand;
 MS_LIST_DEFINE(UnCandList, un_cand_list, UnCand)
-MS_LIST_DEFINE(UnFeedList, un_feed_list, UnFeed)
-MS_LIST_DEFINE(UnPlainList, un_plain_list, UnPlain)
-typedef struct Unused {
+typedef struct ModAudit {
   MsCheckProgram *program;
   uint32_t module;
   const MsFacts *facts;
   uint32_t *by_node;
   UnCandList cands;
-  UnFeedList feeds;
-  UnPlainList plains;
   bool check_res;
-} Unused;
+  bool check_unused;
+  uint32_t iv_base;
+  MsName iv_name;
+} ModAudit;
 
 static bool is_case_name(const MsCheckProgram *p, MsName name) {
   for (size_t m = 0; m < p->modules.len; m++) {
@@ -445,20 +436,21 @@ static bool is_case_name(const MsCheckProgram *p, MsName name) {
   return false;
 }
 
-static void un_add(Unused *p, MsNode node, MsName name, MsPos pos) {
-  if (node >= p->facts->node_count || ms_span_is_text(ms_names_span(p->program->names, name), "_")) return;
+static void un_add(ModAudit *p, MsNode node, MsName name, MsPos pos) {
+  if (!p->check_unused || node >= p->facts->node_count ||
+      ms_span_is_text(ms_names_span(p->program->names, name), "_")) return;
   un_cand_list_push(&p->cands, (UnCand){.name = name, .pos = pos});
   p->by_node[node] = (uint32_t)p->cands.len;
 }
 
 static void un_pat_name(void *ctx, const MsPattern *pat) {
-  Unused *p = ctx;
+  ModAudit *p = ctx;
   if (!p->check_res || !ms_check_holds_resource(p->program, ms_facts_type(p->facts, pat->id))) {
     un_add(p, pat->id, pat->u.name, pat->pos);
   }
 }
 
-static UnCand *cand_of_ref(Unused *p, const MsRef *ref) {
+static UnCand *cand_of_ref(ModAudit *p, const MsRef *ref) {
   if (ref == NULL || ref->kind != MS_REF_LOCAL || ref->decl.module != p->module ||
       ref->decl.node >= p->facts->node_count) {
     return NULL;
@@ -466,31 +458,52 @@ static UnCand *cand_of_ref(Unused *p, const MsRef *ref) {
   return p->by_node[ref->decl.node] != 0 ? &p->cands.ptr[p->by_node[ref->decl.node] - 1] : NULL;
 }
 
-static void un_stmt(void *ctx, const MsStmt *s) {
-  Unused *p = ctx;
+static bool audit_if_var_write(void *ctx, const MsStmt *stmt) {
+  ModAudit *p = ctx;
+  if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.target != NULL && stmt->u.assign.target->kind == MS_E_INDEX &&
+      stmt->u.assign.target->u.bin.left != NULL && stmt->u.assign.target->u.bin.left->kind == MS_E_NAME) {
+    const MsRef *r = ms_facts_ref(p->facts, stmt->u.assign.target->u.bin.left->id);
+    if (r != NULL && r->kind == MS_REF_LOCAL && r->local == p->iv_base) {
+      hir_reportf(p->program, p->module, stmt->pos, MS_CHECK_TYPE,
+                  "cannot write back into `%N` inside `if var`; mutate the `if var` alias in place", p->iv_name);
+    }
+  }
+  return false;
+}
+
+static void audit_stmt(void *ctx, const MsStmt *s) {
+  ModAudit *p = ctx;
+  if (s->kind == MS_S_IF && s->u.branch.is_mutable && s->u.branch.cond != NULL) {
+    const MsExpr *c = s->u.branch.cond;
+    if (c->kind != MS_E_PROBE && c->kind != MS_E_CALL) {
+      hir_reportf(p->program, p->module, c->pos, MS_CHECK_TYPE,
+                  "`if var` borrows an entry from `place[key]?` or `map.get(key)`; test `if value != null` and write back instead");
+    } else if (c->kind == MS_E_PROBE && c->u.bin.left != NULL && c->u.bin.left->kind == MS_E_NAME) {
+      const MsRef *r = ms_facts_ref(p->facts, c->u.bin.left->id);
+      if (r != NULL && r->kind == MS_REF_LOCAL) {
+        p->iv_base = r->local;
+        p->iv_name = c->u.bin.left->u.sym;
+        ms_walk_block(&(MsVisitor){.ctx = p, .enter_stmt = audit_if_var_write}, s->u.branch.body);
+      }
+    }
+  }
+  if (!p->check_unused) return;
   if (s->kind == MS_S_BIND) { p->check_res = true; ms_walk_pattern(s->u.bind.pattern, un_pat_name, p); }
   else if (s->kind == MS_S_IF && s->u.branch.binding != NULL && !s->u.branch.is_mutable) {
     p->check_res = false;
     ms_walk_pattern(s->u.branch.binding, un_pat_name, p);
   } else if (s->kind == MS_S_ASSIGN && s->u.assign.target == NULL) {
     UnCand *c = cand_of_ref(p, ms_facts_ref(p->facts, s->id));
-    if (c != NULL) {
-      un_feed_list_push(&p->feeds, (UnFeed){s->u.assign.value->end.offset, c->open_feed});
-      c->open_feed = (uint32_t)p->feeds.len;
-    }
+    if (c != NULL && s->u.assign.value->end.offset > c->feed_end) c->feed_end = s->u.assign.value->end.offset;
   }
 }
 
-static void un_expr(void *ctx, const MsExpr *e) {
-  Unused *p = ctx;
+static void audit_expr(void *ctx, const MsExpr *e) {
+  ModAudit *p = ctx;
+  if (!p->check_unused) return;
   if (e->kind == MS_E_NAME) {
     UnCand *c = cand_of_ref(p, ms_facts_ref(p->facts, e->id));
-    if (c == NULL) return;
-    while (c->open_feed != 0 && p->feeds.ptr[c->open_feed - 1].end <= e->pos.offset) {
-      c->open_feed = p->feeds.ptr[c->open_feed - 1].below;
-    }
-    if (c->open_feed != 0) c->fed = true;
-    else c->reads++;
+    if (c != NULL && e->pos.offset >= c->feed_end) c->reads++;
   } else if (e->kind == MS_E_MATCH) {
     for (uint32_t i = 0; i < e->u.match.arms.len; i++) {
       for (uint32_t at = 0; at < e->u.match.arms.ptr[i]->bindings.len; at++) {
@@ -501,57 +514,36 @@ static void un_expr(void *ctx, const MsExpr *e) {
         }
       }
     }
-  } else if (e->kind == MS_E_TEXT) {
-    const MsSpan src = p->program->modules.ptr[p->module].source;
-    if (e->pos.offset < src.len && src.ptr[e->pos.offset] == '"') {
-      for (uint32_t at = 0; at < e->u.text.len; at++) {
-        un_plain_list_push(&p->plains, (UnPlain){e->u.text.ptr[at].lit, e->pos});
-      }
-    }
   }
 }
 
-static void report_unused(MsCheckProgram *program, uint32_t m) {
-  if (program->diagnostics.len != 0 || m >= program->user_modules || !ms_check_is_user_module(program, m)) return;
-  const MsFacts *facts = &program->modules.ptr[m].facts;
-  Unused p = {.program = program, .module = m, .facts = facts,
-              .by_node = ms_alloc_zeroed(((size_t)facts->node_count + 1) * sizeof *p.by_node)};
+static void check_module_ast(MsCheckProgram *program, uint32_t m) {
   const MsModule *tree = program->modules.ptr[m].tree;
-  for (uint32_t i = 0; tree != NULL && i < tree->ndecls; i++) {
-    ms_walk_decl(&(MsVisitor){.ctx = &p, .stmt = un_stmt, .expr = un_expr}, tree->decls[i]);
+  const MsFacts *facts = &program->modules.ptr[m].facts;
+  if (tree == NULL) return;
+  const bool do_unused = program->diagnostics.len == 0 && m < program->user_modules && ms_check_is_user_module(program, m);
+  ModAudit p = {
+      .program = program,
+      .module = m,
+      .facts = facts,
+      .by_node = do_unused ? ms_alloc_zeroed(((size_t)facts->node_count + 1) * sizeof *p.by_node) : NULL,
+      .check_unused = do_unused,
+  };
+  for (uint32_t i = 0; i < tree->ndecls; i++) {
+    if (facts->types != NULL) check_decl_plain_borrows(program, m, facts, tree->decls[i]);
+    ms_walk_decl(&(MsVisitor){.ctx = &p, .stmt = audit_stmt, .expr = audit_expr}, tree->decls[i]);
   }
-  for (size_t i = 0; i < p.cands.len; i++) {
-    const UnCand *c = &p.cands.ptr[i];
-    if (c->reads != 0) continue;
-    const MsSpan name = ms_names_span(program->names, c->name);
-    const UnPlain *plain = NULL;
-    for (size_t j = 0; plain == NULL && j < p.plains.len; j++) {
-      const UnPlain *pl = &p.plains.ptr[j];
-      for (size_t at = 0; pl->pos.offset > c->pos.offset && at + name.len + 2 <= pl->lit.len; at++) {
-        if (pl->lit.ptr[at] == '{' && pl->lit.ptr[at + name.len + 1] == '}' &&
-            ms_span_equal(ms_span_of(pl->lit.ptr + at + 1, name.len), name)) {
-          plain = pl;
-          break;
-        }
+  if (do_unused && program->diagnostics.len == 0) {
+    for (size_t i = 0; i < p.cands.len; i++) {
+      if (p.cands.ptr[i].reads == 0) {
+        hir_reportf(program, m, p.cands.ptr[i].pos, MS_CODE(3000, 1),
+                    "local binding %N is never read; remove it, use it, or write '_' to ignore it",
+                    p.cands.ptr[i].name);
       }
-    }
-    if (plain != NULL) {
-      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
-              "local binding %N is never read: the string on line %u writes {%N} as text, but only an f\"...\" string interpolates",
-              c->name, plain->pos.line, c->name);
-    } else if (c->fed) {
-      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
-              "local binding %N is never read: it is only read to compute its own next value, so nothing observes it; remove it, use it elsewhere, or write '_' to ignore it",
-              c->name);
-    } else {
-      hir_reportf(program, m, c->pos, MS_CODE(3000, 1),
-              "local binding %N is never read; remove it, use it, or write '_' to ignore it", c->name);
     }
   }
   ms_free(p.by_node);
   un_cand_list_free(&p.cands);
-  un_feed_list_free(&p.feeds);
-  un_plain_list_free(&p.plains);
 }
 
 /* ---- 7. Translate HIR ownership diagnostics ---- */
@@ -679,7 +671,6 @@ void ms_hir_check(MsCheckProgram *program) {
       if (checked_clean && diags.len > 0) emit_hir_diags(program, &hir->funcs.ptr[i], &diags);
       if (checked_clean && hir->funcs.ptr[i].module < program->user_modules) {
         hir_check_func_ownership(program, hir, &hir->funcs.ptr[i]);
-        hir_check_extra_rules(program, hir, &hir->funcs.ptr[i]);
       }
       hir_diag_list_free(&diags);
     }
@@ -688,10 +679,6 @@ void ms_hir_check(MsCheckProgram *program) {
     program->hir_free = hir_program_free_cb;
   }
   if (checked_clean) {
-    for (uint32_t m = 0; m < program->user_modules; m++) {
-      hir_check_if_var(program, m);
-      report_plain_borrows(program, m);
-      report_unused(program, m);
-    }
+    for (uint32_t m = 0; m < program->user_modules; m++) check_module_ast(program, m);
   }
 }
