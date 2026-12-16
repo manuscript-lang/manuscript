@@ -35,6 +35,7 @@ export STD_EXPORT_ROWS String := r"""
 @std/data/config.ms	V:parse_dotenv	V:parse_ini
 @std/data/csv.ms	T:CsvOptions	V:parse	V:each_cell	V:csv_rows	V:stringify	V:csv_writer
 @std/data/diff.ms	V:edit_distance	V:similarity_ratio	T:CloseMatchesOptions	V:close_matches	T:UnifiedDiffOptions	V:unified_diff
+@std/data/dotenv.ms	V:load_dotenv
 @std/data/encoding.ms	V:ascii85_encode	V:ascii85_decode	T:Base32Options	V:base32_encode	V:base32_decode	V:base64_decode	V:base64_encode	V:hex_decode	V:hex_encode	V:utf16_encode	V:utf16_decode	V:latin1_encode	V:latin1_decode	V:ascii_encode	V:ascii_decode
 @std/data/encoding_stream.ms	V:base64_encoded	V:base64_decoded	V:hex_encoded	V:hex_decoded
 @std/data/histogram.ms	T:Histogram	V:histogram
@@ -80,7 +81,6 @@ export STD_EXPORT_ROWS String := r"""
 @std/net/tls.ms	T:CertificateInfo	T:TlsInfo	T:TlsOptions	V:parse_certificates	V:verify_certificates
 @std/net/url.ms	T:QueryEntry	T:Url	V:decode_component	V:encode_component	V:format_query	V:parse_url	V:parse_query
 @std/net/websocket.ms	T:WebSocketKind	T:WebSocketMessage	T:WebSocket	T:WebSocketOptions
-@std/os/dotenv.ms	V:load_dotenv
 @std/os/env.ms	V:env	V:set_env	V:unset_env	V:env_vars
 @std/os/fs.ms	T:DirectoryEntry	T:FileKind	T:OpenMode	T:OpenOptions	T:Seek	T:FileInfo	T:FileHandle	T:Directory	T:TemporaryDirectory	T:FileEventKind	T:WatchOverflow	T:FileEvent	T:FileSystemInfo	T:CloneMode	T:CopyOptions	T:WatchOptions	T:PathEntry	T:GlobOptions	V:glob	V:copy	V:canonicalize	V:create_directory	V:create_symlink	V:list	V:read_file	V:read_symlink	V:remove	V:rename	V:stat	V:exists	V:temporary_root	V:temporary_directory	V:write_file	V:access	V:append_file	V:chmod	V:chown	V:truncate	V:set_times	V:create_hard_link	V:open	V:open_directory	V:write_atomic	V:watch	V:temporary	V:stat_filesystem
 @std/os/path.ms	T:Path	V:path	V:posix	V:windows	T:Glob

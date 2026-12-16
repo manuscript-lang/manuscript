@@ -26,6 +26,7 @@ Every public `@std/` module and its exported names (generated from `ms dev doc`)
 - `@std/data/config.ms`: parse_dotenv, parse_ini
 - `@std/data/csv.ms`: CsvOptions, csv_rows, csv_writer, each_cell, parse, stringify
 - `@std/data/diff.ms`: CloseMatchesOptions, UnifiedDiffOptions, close_matches, edit_distance, similarity_ratio, unified_diff
+- `@std/data/dotenv.ms`: load_dotenv
 - `@std/data/encoding.ms`: Base32Options, ascii85_decode, ascii85_encode, ascii_decode, ascii_encode, base32_decode, base32_encode, base64_decode, base64_encode, hex_decode, hex_encode, latin1_decode, latin1_encode, utf16_decode, utf16_encode
 - `@std/data/encoding_stream.ms`: base64_decoded, base64_encoded, hex_decoded, hex_encoded
 - `@std/data/histogram.ms`: Histogram, histogram
@@ -71,7 +72,6 @@ Every public `@std/` module and its exported names (generated from `ms dev doc`)
 - `@std/net/tls.ms`: CertificateInfo, TlsInfo, TlsOptions, parse_certificates, verify_certificates
 - `@std/net/url.ms`: QueryEntry, Url, decode_component, encode_component, format_query, parse_query, parse_url
 - `@std/net/websocket.ms`: WebSocket, WebSocketKind, WebSocketMessage, WebSocketOptions
-- `@std/os/dotenv.ms`: load_dotenv
 - `@std/os/env.ms`: env, env_vars, set_env, unset_env
 - `@std/os/fs.ms`: CloneMode, CopyOptions, Directory, DirectoryEntry, FileEvent, FileEventKind, FileHandle, FileInfo, FileKind, FileSystemInfo, GlobOptions, OpenMode, OpenOptions, PathEntry, Seek, TemporaryDirectory, WatchOptions, WatchOverflow, access, append_file, canonicalize, chmod, chown, copy, create_directory, create_hard_link, create_symlink, exists, glob, list, move, open, open_directory, read_file, read_symlink, remove, rename, set_times, stat, stat_filesystem, temporary, temporary_directory, temporary_root, truncate, watch, write_atomic, write_file
 - `@std/os/path.ms`: Glob, Path, path, posix, windows
