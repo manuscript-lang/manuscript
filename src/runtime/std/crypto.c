@@ -13,41 +13,12 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "runtime/std/fail.h"
+#include "runtime/std/crypto_shared.h"
 
 enum { MAX_RANDOM = 16777216, MAX_PBKDF2_LENGTH = 1048576, GCM_TAG = 16, GCM_NONCE = 12, AES_BLOCK = 16 };
 
 static const char *const hash_names[MS_HASH_COUNT] = {"MD5",    "SHA1",     "SHA224",   "SHA256",  "SHA384",
                                                       "SHA512", "SHA3-256", "SHA3-384", "SHA3-512"};
-
-static const EVP_MD *md_of(int64_t alg) {
-  switch (alg) {
-    case MS_HASH_MD5: return EVP_md5();
-    case MS_HASH_SHA1: return EVP_sha1();
-    case MS_HASH_SHA224: return EVP_sha224();
-    case MS_HASH_SHA256: return EVP_sha256();
-    case MS_HASH_SHA384: return EVP_sha384();
-    case MS_HASH_SHA512: return EVP_sha512();
-    case MS_HASH_SHA3_256: return EVP_sha3_256();
-    case MS_HASH_SHA3_384: return EVP_sha3_384();
-    case MS_HASH_SHA3_512: return EVP_sha3_512();
-    default: return NULL;
-  }
-}
-
-static uint8_t finish_bytes(const uint8_t *data, size_t len, MsBytes *out) {
-  *out = ms_bytes_from_span(ms_span_of(data, len));
-  return MS_STATUS_OK;
-}
-
-static uint8_t take_bytes(uint8_t *buf, size_t len, size_t cap, MsBytes *out) {
-  if (len == 0) {
-    ms_free(buf);
-    *out = (MsBytes){0};
-  } else {
-    *out = (MsBytes){.ptr = buf, .len = len, .cap = cap};
-  }
-  return MS_STATUS_OK;
-}
 
 /* ---- random ---- */
 
