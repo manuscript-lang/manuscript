@@ -279,18 +279,15 @@ static int64_t aes_update(EVP_CIPHER_CTX *ctx, uint8_t *buf, MsSpan data, bool d
   return total;
 }
 
-uint8_t ms_aes_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
-                    MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (!aes_key_ok(key) || nonce.len != GCM_NONCE || data.len > 68719476704ull)
-    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+/* Shared AEAD execution; entry points retain their algorithm-specific validation. */
+static uint8_t aead_seal(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsSpan data, MsSpan aad, MsBytes *out,
+                         MsErr *err) {
   EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
   const size_t cap = data.len + GCM_TAG;
   uint8_t *buf = ms_alloc(cap);
   int64_t n = -1;
   int tail = 0;
-  bool ok = ctx != NULL && EVP_EncryptInit_ex(ctx, aes_cipher(MS_AES_GCM, key.len), NULL, key.ptr, nonce.ptr) != 0;
+  bool ok = ctx != NULL && EVP_EncryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
   int scratch_len = 0;
   if (ok && aad.len != 0) ok = EVP_EncryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
   if (ok) ok = (n = aes_update(ctx, buf, data, false)) >= 0;
@@ -305,12 +302,8 @@ uint8_t ms_aes_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes 
   return take_bytes(buf, (size_t)(n + tail + GCM_TAG), cap, out);
 }
 
-uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
-                    MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (!aes_key_ok(key) || nonce.len != GCM_NONCE) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  if (data.len < GCM_TAG) return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
+static uint8_t aead_open(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsSpan data, MsSpan aad, MsBytes *out,
+                         MsErr *err) {
   const size_t len = data.len - GCM_TAG;
   EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
   uint8_t *buf = len == 0 ? NULL : ms_alloc(len);
@@ -318,7 +311,7 @@ uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes 
   memcpy(tag, data.ptr + len, GCM_TAG);
   int64_t n = -1;
   int tail = 0;
-  bool ok = ctx != NULL && EVP_DecryptInit_ex(ctx, aes_cipher(MS_AES_GCM, key.len), NULL, key.ptr, nonce.ptr) != 0;
+  bool ok = ctx != NULL && EVP_DecryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
   int scratch_len = 0;
   if (ok && aad.len != 0) ok = EVP_DecryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
   if (ok) ok = (n = aes_update(ctx, buf, ms_span_of(data.ptr, len), true)) >= 0;
@@ -333,6 +326,24 @@ uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes 
     return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
   }
   return take_bytes(buf, (size_t)n, len, out);
+}
+
+uint8_t ms_aes_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
+                    MsBytes *out, MsErr *err) {
+  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
+               aad = ms_bytes_span(aad_b);
+  if (!aes_key_ok(key) || nonce.len != GCM_NONCE || data.len > 68719476704ull)
+    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  return aead_seal(aes_cipher(MS_AES_GCM, key.len), key, nonce, data, aad, out, err);
+}
+
+uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
+                    MsBytes *out, MsErr *err) {
+  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
+               aad = ms_bytes_span(aad_b);
+  if (!aes_key_ok(key) || nonce.len != GCM_NONCE) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  if (data.len < GCM_TAG) return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
+  return aead_open(aes_cipher(MS_AES_GCM, key.len), key, nonce, data, aad, out, err);
 }
 
 /* CTR, and CBC with PKCS#7 padding added when encrypting and checked and removed when decrypting. */
@@ -436,24 +447,7 @@ uint8_t ms_chacha20poly1305_seal(const MsBytes *key_b, const MsBytes *nonce_b, c
                aad = ms_bytes_span(aad_b);
   if (key.len != 32 || nonce.len != 12 || !chacha_fits_counter(1, data.len))
     return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-  const size_t cap = data.len + GCM_TAG;
-  uint8_t *buf = ms_alloc(cap);
-  int64_t n = -1;
-  int tail = 0;
-  bool ok = ctx != NULL && EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key.ptr, nonce.ptr) != 0;
-  int scratch_len = 0;
-  if (ok && aad.len != 0) ok = EVP_EncryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
-  if (ok) ok = (n = aes_update(ctx, buf, data, false)) >= 0;
-  if (ok) ok = EVP_EncryptFinal_ex(ctx, buf + n, &tail) != 0;
-  if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, GCM_TAG, buf + n + tail) != 0;
-  EVP_CIPHER_CTX_free(ctx);
-  if (!ok) {
-    OPENSSL_cleanse(buf, cap);
-    ms_free(buf);
-    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  }
-  return take_bytes(buf, (size_t)(n + tail + GCM_TAG), cap, out);
+  return aead_seal(EVP_chacha20_poly1305(), key, nonce, data, aad, out, err);
 }
 
 uint8_t ms_chacha20poly1305_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b,
@@ -462,26 +456,5 @@ uint8_t ms_chacha20poly1305_open(const MsBytes *key_b, const MsBytes *nonce_b, c
                aad = ms_bytes_span(aad_b);
   if (key.len != 32 || nonce.len != 12 || data.len < GCM_TAG || !chacha_fits_counter(1, data.len - GCM_TAG))
     return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  const size_t len = data.len - GCM_TAG;
-  EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-  uint8_t *buf = len == 0 ? NULL : ms_alloc(len);
-  uint8_t tag[GCM_TAG];
-  memcpy(tag, data.ptr + len, GCM_TAG);
-  int64_t n = -1;
-  int tail = 0;
-  bool ok = ctx != NULL && EVP_DecryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, key.ptr, nonce.ptr) != 0;
-  int scratch_len = 0;
-  if (ok && aad.len != 0) ok = EVP_DecryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
-  if (ok) ok = (n = aes_update(ctx, buf, ms_span_of(data.ptr, len), true)) >= 0;
-  if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, GCM_TAG, tag) != 0;
-  if (ok) ok = EVP_DecryptFinal_ex(ctx, tag, &tail) > 0;
-  EVP_CIPHER_CTX_free(ctx);
-  if (!ok) {
-    if (buf != NULL) {
-      OPENSSL_cleanse(buf, len);
-      ms_free(buf);
-    }
-    return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
-  }
-  return take_bytes(buf, (size_t)n, len, out);
+  return aead_open(EVP_chacha20_poly1305(), key, nonce, data, aad, out, err);
 }
