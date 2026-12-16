@@ -3,6 +3,7 @@
 #include "base/env.h"
 #include "base/fatal.h"
 #include "compiler/lower/lower_internal.h"
+#include "compiler/syntax/walk.h"
 
 uint32_t lower_file(Lower *cx, uint32_t module) {
   while (cx->files.len <= module) mir_idlist_push(&cx->files, MIR_NONE);
@@ -109,158 +110,150 @@ static uint32_t target_params(const Lower *cx, const LowerTarget *target, const 
   return count;
 }
 
-static bool hir_returns_places(Lower *cx, uint32_t module, MsNode node, const MsFunc *func, MsTy result,
-                               uint32_t depth, bool boxed);
+typedef struct PlaceReturns {
+  Lower *cx;
+  const MsFacts *facts;
+  const MsFunc *func;
+  MsTy result;
+  uint32_t depth, returns, places;
+  bool boxed;
+} PlaceReturns;
 
-static bool hir_call_source_check(Lower *cx, const MsFacts *facts, const MsCall *call, const MsExpr *value,
-                                  bool check_built) {
-  const MsTyTable *types = &cx->program->types;
-  const MsTy res = value != NULL ? ms_facts_type(facts, value->id) : MS_TY_NONE;
+static bool returns_places(Lower *cx, uint32_t module, const MsFunc *func, MsTy result, uint32_t depth, bool boxed);
+
+/* Checks if a call result borrows from a freshly built argument (kind != NONE -> false when any borrowing arg is built) or returns an element. */
+static bool call_source_check(const PlaceReturns *c, const MsCall *call, const MsExpr *value, bool check_built) {
+  const MsTyTable *types = &c->cx->program->types;
+  const MsTy res = ms_facts_type(c->facts, value->id);
   for (uint32_t i = 0; i < call->arg_count; i++) {
     if (call->args[i].node.node == 0) continue;
-    const MsFacts *af = &cx->program->modules.ptr[call->args[i].node.module].facts;
-    if (check_built && af != facts) continue;
+    const MsFacts *af = &c->cx->program->modules.ptr[call->args[i].node.module].facts;
+    if (check_built && af != c->facts) continue;
     const MsTy arg = ms_facts_type(af, call->args[i].node.node);
     bool match = false;
-    for (size_t a = 0; arg != MS_TY_NONE && a < ms_ty_arg_count(types, arg); a++) {
-      match |= ms_ty_args(types, arg)[a] == res;
-    }
+    for (size_t a = 0; arg != MS_TY_NONE && a < ms_ty_arg_count(types, arg); a++) match |= ms_ty_args(types, arg)[a] == res;
     if (!check_built) { if (match) return true; continue; }
     if (!((arg == res && i > 0) || match)) continue;
-    const MsExpr *w = value != NULL ? fn_written_arg(value, call->args[i].node.node) : NULL;
-    if (w != NULL && w->kind != MS_E_NAME && w->kind != MS_E_MEMBER && w->kind != MS_E_INDEX && w->kind != MS_E_APPLY) {
-      return true;
-    }
+    const MsExpr *w = fn_written_arg(value, call->args[i].node.node);
+    if (w != NULL && w->kind != MS_E_NAME && w->kind != MS_E_MEMBER && w->kind != MS_E_INDEX && w->kind != MS_E_APPLY) return true;
   }
   return false;
 }
 
-static bool hir_call_borrows(Lower *cx, const MsFacts *facts, const MsFunc *self, const MsExpr *value, uint32_t depth,
-                             bool boxed) {
-  const MsCall *call = value != NULL ? ms_facts_call(facts, value->id) : NULL;
+static bool native_returns_element(const PlaceReturns *c, const MsCall *call, const MsExpr *v) {
+  return !call_source_check(c, call, v, true) && call_source_check(c, call, v, false);
+}
+
+/* A parameter taken by value could be the very value the callee returns, so it ends the borrow. A plain scalar (an
+ * index, a count) owns nothing a result could borrow, so `self.items.get(index)` still returns a borrow. */
+static bool takes_owned_param(const MsTyTable *types, MsTy at_call, const MsFunc *callee) {
+  if (at_call == MS_TY_NONE || ms_ty_kind(types, at_call) != MS_TY_FUNCTION || ms_ty_param_count(types, at_call) != callee->params.len) return true;
+  for (uint32_t i = 0; i < callee->params.len; i++) {
+    if (callee->params.ptr[i]->moving && !ms_ty_is_plain_scalar(types, ms_ty_params(types, at_call)[i].ty)) return true;
+  }
+  return false;
+}
+
+static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
+  const MsCall *call = ms_facts_call(c->facts, value->id);
   if (call == NULL) return false;
   if (call->callee.kind == MS_REF_NATIVE) {
-    return hir_declared_ref_result(cx->program, &call->callee) ||
-           (!hir_call_source_check(cx, facts, call, value, true) && hir_call_source_check(cx, facts, call, value, false));
+    return hir_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
   }
-  const MsTyTable *types = &cx->program->types;
+  const MsTyTable *types = &c->cx->program->types;
   if (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) {
     return call->callee_ty != MS_TY_NONE && ms_ty_kind(types, call->callee_ty) == MS_TY_FUNCTION &&
-           ms_ty_result_ref(types, call->callee_ty) && !hir_call_source_check(cx, facts, call, value, true);
+           ms_ty_result_ref(types, call->callee_ty) && !call_source_check(c, call, value, true);
   }
-  if (depth >= 4) return false;
-  const MsFunc *callee = hir_find_func(cx->program, &call->callee);
-  if (callee == self) return true;
+  if (c->depth >= 4) return false;
+  const MsFunc *callee = hir_find_func(c->cx->program, &call->callee);
+  if (callee == c->func) return true;
   if (callee != NULL && (callee->bodiless || callee->external)) {
-    return hir_declared_ref_result(cx->program, &call->callee) ||
-           (!hir_call_source_check(cx, facts, call, value, true) && hir_call_source_check(cx, facts, call, value, false));
+    return hir_declared_ref_result(c->cx->program, &call->callee) || native_returns_element(c, call, value);
   }
-  if (callee == NULL || !hir_result_is_borrowed(cx->program, call->callee.decl.module, call->callee.decl.node) ||
+  if (callee == NULL || !hir_result_is_borrowed(c->cx->program, call->callee.decl.module, call->callee.decl.node) ||
       (call->callee.kind == MS_REF_METHOD && ms_method_of_func(callee)->consuming)) return false;
-  if (call->callee_ty == MS_TY_NONE || ms_ty_kind(types, call->callee_ty) != MS_TY_FUNCTION ||
-      ms_ty_param_count(types, call->callee_ty) != callee->params.len) return false;
-  for (uint32_t i = 0; i < callee->params.len; i++) {
-    if (callee->params.ptr[i]->moving && !ms_ty_is_plain_scalar(types, ms_ty_params(types, call->callee_ty)[i].ty)) {
-      return false;
-    }
-  }
-  const MsTy sig = ms_facts_type(&cx->program->modules.ptr[call->callee.decl.module].facts, call->callee.decl.node);
+  const MsTy sig = ms_facts_type(&c->cx->program->modules.ptr[call->callee.decl.module].facts, call->callee.decl.node);
+  if (takes_owned_param(types, call->callee_ty, callee)) return false;
   const MsTy res = sig != MS_TY_NONE && ms_ty_kind(types, sig) == MS_TY_FUNCTION ? ms_ty_result(types, sig) : MS_TY_NONE;
-  return !hir_call_source_check(cx, facts, call, value, true) &&
-         hir_returns_places(cx, call->callee.decl.module, call->callee.decl.node, callee, res, depth + 1, boxed);
+  return !call_source_check(c, call, value, true) && returns_places(c->cx, call->callee.decl.module, callee, res, c->depth + 1, c->boxed);
 }
 
-static bool hir_place_conv_ok(Lower *cx, const MsFacts *facts, const HirFunc *hfn, HirPlaceId pid, MsNode ast,
-                              MsTy result, bool boxed) {
-  if (ast == 0 || result == MS_TY_NONE || ms_facts_type(facts, ast) == result) return true;
-  const MsConversion *conv = ms_facts_conversion(facts, ast);
-  if (conv == NULL || (conv->kind != MS_CONV_OPTIONAL_WRAP && conv->kind != MS_CONV_INTERFACE_VIEW && conv->kind != MS_CONV_NARROW)) {
-    return false;
+static bool returns_a_place(const PlaceReturns *c, const MsExpr *value) {
+  if (value->kind == MS_E_NAME) {
+    const MsRef *ref = ms_facts_ref(c->facts, value->id);
+    return ref != NULL && (ref->kind == MS_REF_PARAM || ref->kind == MS_REF_LOCAL);
   }
-  if (boxed && conv->kind == MS_CONV_OPTIONAL_WRAP) {
-    const HirPlace p = hfn->places.ptr[pid];
-    if (p.proj_len == 0 || hfn->projs.ptr[p.proj_at + p.proj_len - 1].kind != HP_INDEX ||
-        !ms_ty_is(&cx->program->types, hfn->locals.ptr[p.root].ty, MS_BUILTIN_List)) return false;
+  if (value->kind == MS_E_CALL) return call_borrows(c, value);
+  if (value->kind == MS_E_BINARY && value->op == MS_B_OR &&
+      ms_ty_is(&c->cx->program->types, ms_facts_type(c->facts, value->u.bin.left->id), MS_BUILTIN_Nullable)) {
+    const MsExpr *left = value->u.bin.left;
+    const bool held = left->kind == MS_E_CALL && hir_native_get(c->cx->program, c->facts, left) != HIR_NATIVE_GET_NONE;
+    return (held || returns_a_place(c, left)) && returns_a_place(c, value->u.bin.right);
   }
-  if (conv->kind == MS_CONV_INTERFACE_VIEW) {
-    const LowerSubst none = {0};
-    if (ms_ty_has_variable(&cx->program->types, conv->from) || !mir_needs_drop(cx->module, lower_type(cx, &none, conv->from))) {
-      return false;
+  return value->kind == MS_E_MEMBER || value->kind == MS_E_INDEX || value->kind == MS_E_APPLY;
+}
+
+/* One returned value (see `ms_each_returned`). */
+static void count_place_value(void *ctx, const MsExpr *v) {
+  PlaceReturns *c = ctx;
+  if (v->kind == MS_E_NAME && ms_span_is_text(ms_names_span(c->cx->program->names, v->u.sym), "null")) {
+    const MsRef *ref = ms_facts_ref(c->facts, v->id);
+    if (ref == NULL || (ref->kind != MS_REF_PARAM && ref->kind != MS_REF_LOCAL)) return;
+  }
+  c->returns++;
+  if (c->result != MS_TY_NONE && ms_facts_type(c->facts, v->id) != c->result) {
+    const MsConversion *conv = ms_facts_conversion(c->facts, v->id);
+    if (conv == NULL || (conv->kind != MS_CONV_OPTIONAL_WRAP && conv->kind != MS_CONV_INTERFACE_VIEW && conv->kind != MS_CONV_NARROW)) return;
+    MsExpr *ctr = NULL, *key = NULL;
+    if (c->boxed && conv->kind == MS_CONV_OPTIONAL_WRAP &&
+        !(ms_expr_index(v, &ctr, &key) && ms_ty_is(&c->cx->program->types, ms_facts_type(c->facts, ctr->id), MS_BUILTIN_List))) return;
+    if (conv->kind == MS_CONV_INTERFACE_VIEW) {
+      const LowerSubst none = {0};
+      if (ms_ty_has_variable(&c->cx->program->types, conv->from) || !mir_needs_drop(c->cx->module, lower_type(c->cx, &none, conv->from))) return;
     }
   }
-  return true;
+  c->places += returns_a_place(c, v) ? 1u : 0u;
 }
 
-static bool hir_val_is_place(Lower *cx, const MsFacts *facts, const HirFunc *hfn, const MsFunc *self, HirPlaceId pid,
-                             MsNode ast, MsTy result, uint32_t depth, bool boxed, bool *non_null) {
-  if (pid >= hfn->places.len || depth > 8) return false;
-  if (!hir_place_conv_ok(cx, facts, hfn, pid, ast, result, boxed)) { *non_null = true; return false; }
-  const HirPlace p = hfn->places.ptr[pid];
-  if (p.proj_len > 0 || (hfn->locals.ptr[p.root].flags & HIR_LF_TEMP) == 0) { *non_null = true; return true; }
-  uint32_t defs = 0;
-  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
-    const HirBlockData *bb = &hfn->blocks.ptr[bi];
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len || hfn->places.ptr[s.dst].root != p.root) continue;
-      defs++;
-      if (s.rvalue.kind == HRV_CONST_VOID) continue;
-      if (s.rvalue.kind == HRV_USE) {
-        if (!hir_val_is_place(cx, facts, hfn, self, s.rvalue.a.place, s.rvalue.a.ast, result, depth + 1, boxed, non_null)) {
-          return false;
-        }
-        continue;
-      }
-      *non_null = true;
-      return false;
-    }
-    const HirTerm t = bb->term;
-    if (t.kind == HT_CALL && t.dst < hfn->places.len && hfn->places.ptr[t.dst].root == p.root) {
-      defs++;
-      *non_null = true;
-      if (t.expr != NULL && hir_native_get(cx->program, facts, t.expr) != HIR_NATIVE_GET_NONE &&
-          ms_ty_is(&cx->program->types, ms_facts_type(facts, t.expr->id), MS_BUILTIN_Nullable)) continue;
-      if (!hir_call_borrows(cx, facts, self, t.expr, depth, boxed)) return false;
-    }
+static void count_place_returns(void *ctx, const MsStmt *stmt) {
+  if (stmt->kind == MS_S_RETURN) ms_each_returned(stmt->u.expr, count_place_value, ctx);
+}
+
+static bool returns_places(Lower *cx, uint32_t module, const MsFunc *func, MsTy result, uint32_t depth, bool boxed) {
+  PlaceReturns counts = {cx, &cx->program->modules.ptr[module].facts, func, result, depth, 0, 0, boxed};
+  ms_walk_block(&(const MsVisitor){.ctx = &counts, .stmt = count_place_returns}, func->body);
+  return counts.returns != 0 && counts.returns == counts.places;
+}
+
+typedef struct BodyCloses { const Lower *cx; const MsFacts *facts; const LowerSubst *subst; bool found; } BodyCloses;
+
+static void note_body_closes(void *ctx, const MsStmt *stmt) {
+  BodyCloses *cl = ctx;
+  if (cl->found || stmt->kind != MS_S_BIND || stmt->u.bind.pattern->kind != MS_P_NAME) return;
+  const MsExpr *val = stmt->u.bind.value;
+  if (!stmt->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
+    const HirNativeGet ng = hir_native_get(cl->cx->program, cl->facts, val);
+    if (ng == HIR_NATIVE_GET_LIST || ng == HIR_NATIVE_GET_MAP) return;
   }
-  return defs > 0;
+  const MsTy bound = ms_facts_type(cl->facts, stmt->u.bind.pattern->id);
+  const MsTy concrete = bound == MS_TY_NONE ? bound : ms_ty_subst((MsTyTable *)&cl->cx->program->types, bound, cl->subst->vars, cl->subst->args, cl->subst->count);
+  MsCloser inst;
+  if (concrete != MS_TY_NONE && hir_closer_of(cl->cx->program, concrete, &inst)) cl->found = true;
 }
 
-static bool hir_returns_places(Lower *cx, uint32_t module, MsNode node, const MsFunc *func, MsTy result,
-                               uint32_t depth, bool boxed) {
-  const HirFunc *hfn = ms_hir_find_func(ms_hir_attach(cx->program), module, node);
-  if (hfn == NULL) return false;
-  const MsFacts *facts = &cx->program->modules.ptr[module].facts;
-  bool any_non_null = false;
-  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
-    const HirTerm t = hfn->blocks.ptr[bi].term;
-    if (t.kind != HT_RETURN || t.value.place >= hfn->places.len) continue;
-    bool nn = false;
-    if (!hir_val_is_place(cx, facts, hfn, func, t.value.place, t.value.ast, result, depth, boxed, &nn)) return false;
-    any_non_null |= nn;
-  }
-  return any_non_null;
-}
-
-static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret,
-                           const MirParam *params, uint32_t count) {
+static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret, const MirParam *params, uint32_t count) {
   const MirTyData *rd = mir_ty_data(cx->module, ret);
   const MsTypeRef *written = target->func != NULL ? target->func->result : NULL;
   if (target->entry || (mir_ty_is_list(cx->module, ret, NULL) && written != NULL && !written->is_ref)) return false;
+  BodyCloses cl = {cx, &cx->program->modules.ptr[target->module].facts, subst, false};
+  ms_walk_block(&(const MsVisitor){.ctx = &cl, .stmt = note_body_closes}, target->func->body);
   const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
-  if (!hir_result_is_borrowed(cx->program, target->module, target->node) ||
+  if (cl.found || !hir_result_is_borrowed(cx->program, target->module, target->node) ||
       !(mir_needs_drop(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
   for (uint32_t i = 0; i < count; i++) if (params[i].mode == MM_MOVE) return false;
-  const HirFunc *hfn = ms_hir_find_func(ms_hir_attach(cx->program), target->module, target->node);
-  if (hfn == NULL) return false;
-  for (size_t i = hfn->nparams; i < hfn->locals.len; i++) {
-    if ((hfn->locals.ptr[i].flags & (HIR_LF_TEMP | HIR_LF_ALIAS)) != 0 || hfn->locals.ptr[i].ty == MS_TY_NONE) continue;
-    const MsTy ct = ms_ty_subst(&cx->program->types, hfn->locals.ptr[i].ty, subst->vars, subst->args, subst->count);
-    MsCloser inst;
-    if (ct != MS_TY_NONE && hir_closer_of(cx->program, ct, &inst)) return false;
-  }
-  return hir_returns_places(cx, target->module, target->node, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
-                            rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
+  return returns_places(cx, target->module, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
+                        rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
 static bool target_keeps_ref(Lower *cx, const LowerTarget *target, const LowerSubst *subst, const MsTyParam *params, uint32_t count) {

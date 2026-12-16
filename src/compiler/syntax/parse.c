@@ -623,6 +623,12 @@ void ms_walk_callable(const MsVisitor *v, MsParams params, MsStmts body) {
   ms_walk_block(v, body);
 }
 
+void ms_each_returned(const MsExpr *value, void (*each)(void *ctx, const MsExpr *value), void *ctx) {
+  if (value == NULL) return;
+  if (value->kind != MS_E_MATCH) { each(ctx, value); return; }
+  for (uint32_t arm = 0; arm < value->u.match.arms.len; arm++) ms_each_returned(value->u.match.arms.ptr[arm]->value, each, ctx);
+}
+
 void ms_walk_block(const MsVisitor *v, MsStmts body) {
   if (body.len == 0) return;
   if (v->block != NULL) v->block(v->ctx, body);
