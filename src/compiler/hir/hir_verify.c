@@ -70,9 +70,8 @@ bool ms_hir_verify_func(const HirFunc *fn, MsStrBuild *err) {
         if (!check_local(fn, st->local, err, "storage/flag")) return false;
         break;
       case HS_DROP:
-      case HS_CLOSE:
-        if (!check_place(fn, st->dst, false, err, "drop/close")) return false;
-        if (st->local != HIR_NO_LOCAL && !check_local(fn, st->local, err, "drop/close.flag")) return false;
+        if (!check_place(fn, st->dst, false, err, "drop")) return false;
+        if (st->local != HIR_NO_LOCAL && !check_local(fn, st->local, err, "drop.flag")) return false;
         break;
       case HS_NOP:
         break;
@@ -110,7 +109,6 @@ bool ms_hir_verify_func(const HirFunc *fn, MsStrBuild *err) {
     case HT_RETURN:
       if (!check_place(fn, t->value.place, true, err, "return.value")) return false;
       break;
-    case HT_FAULT:
     case HT_UNREACHABLE:
       break;
     }
@@ -173,7 +171,6 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
       case HS_STORAGE_LIVE: ms_strbuild_printf(out, "live l%u\n", st->local); break;
       case HS_STORAGE_DEAD: ms_strbuild_printf(out, "dead l%u\n", st->local); break;
       case HS_DROP: ms_strbuild_append_text(out, "drop "); print_place(fn, st->dst, out); ms_strbuild_append_byte(out, '\n'); break;
-      case HS_CLOSE: ms_strbuild_append_text(out, "close "); print_place(fn, st->dst, out); ms_strbuild_append_byte(out, '\n'); break;
       case HS_SET_FLAG: ms_strbuild_printf(out, "flag l%u = %d\n", st->local, st->flag_val ? 1 : 0); break;
       case HS_NOP: ms_strbuild_append_text(out, "nop\n"); break;
       }
@@ -198,7 +195,6 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
     case HT_RETURN:
       ms_strbuild_append_text(out, "return "); print_op(fn, t->value, out); ms_strbuild_append_byte(out, '\n');
       break;
-    case HT_FAULT: ms_strbuild_append_text(out, "fault\n"); break;
     case HT_UNREACHABLE: ms_strbuild_append_text(out, "unreachable\n"); break;
     }
   }
@@ -318,7 +314,6 @@ uint32_t hir_term_succ_count(const HirTerm *t) {
   case HT_CALL: return (t->target != HIR_NO_BLOCK ? 1u : 0u) + (t->alt != HIR_NO_BLOCK ? 1u : 0u);
   case HT_UNSET:
   case HT_RETURN:
-  case HT_FAULT:
   case HT_UNREACHABLE: return 0u;
   }
   return 0u;
@@ -332,7 +327,6 @@ HirBlock hir_term_succ_at(const HirTerm *t, uint32_t i) {
   case HT_CALL: return i == 0 && t->target != HIR_NO_BLOCK ? t->target : t->alt;
   case HT_UNSET:
   case HT_RETURN:
-  case HT_FAULT:
   case HT_UNREACHABLE: return HIR_NO_BLOCK;
   }
   return HIR_NO_BLOCK;
@@ -834,9 +828,12 @@ uint32_t ms_hir_build_expr_func(HirProgram *hir, const MsCheckProgram *prog, uin
 
 uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
   const uint32_t nb = (uint32_t)fn->blocks.len;
-  uint8_t *seen = ms_alloc_zeroed(nb);
-  HirBlock *stack_bb = ms_alloc(nb * sizeof *stack_bb);
-  uint32_t *stack_it = ms_alloc_zeroed(nb * sizeof *stack_it);
+  uint8_t s_seen[64] = {0};
+  HirBlock s_bb[64];
+  uint32_t s_it[64] = {0};
+  uint8_t *seen = nb <= 64 ? s_seen : ms_alloc_zeroed(nb);
+  HirBlock *stack_bb = nb <= 64 ? s_bb : ms_alloc(nb * sizeof *stack_bb);
+  uint32_t *stack_it = nb <= 64 ? s_it : ms_alloc_zeroed(nb * sizeof *stack_it);
   uint32_t sp = 0, out_len = 0;
   seen[0] = 1;
   stack_bb[sp++] = 0;
@@ -862,9 +859,9 @@ uint32_t hir_compute_rpo(const HirFunc *fn, HirBlock *rpo) {
     rpo[i] = rpo[out_len - 1 - i];
     rpo[out_len - 1 - i] = tmp;
   }
-  ms_free(stack_it);
-  ms_free(stack_bb);
-  ms_free(seen);
+  if (stack_it != s_it) ms_free(stack_it);
+  if (stack_bb != s_bb) ms_free(stack_bb);
+  if (seen != s_seen) ms_free(seen);
   return out_len;
 }
 

@@ -619,9 +619,6 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         break;
       }
-      case HS_CLOSE:
-        ok = false;
-        break;
       }
     }
     if (!ok) break;
