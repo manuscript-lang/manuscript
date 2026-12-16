@@ -367,7 +367,10 @@ static uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, 
   for (uint32_t i = 0; i < count; i++) {
     const MirValue at = mirgl_ptr_at(&b, object, captures[i].offset);
     if (captures[i].has_closer) {
-      if (shield_in == MIR_NONE) { shield_in = mirgl_extern(module, "msrt_shield_enter", NULL, 0, MIR_VOID, false); shield_out = mirgl_extern(module, "msrt_shield_exit", NULL, 0, MIR_VOID, false); }
+      if (shield_in == MIR_NONE) {
+        shield_in = mir_extern_get(module, ms_span_of_text("msrt_shield_enter"), NULL, 0, MIR_VOID, false, MR_SHIELD_ENTER);
+        shield_out = mir_extern_get(module, ms_span_of_text("msrt_shield_exit"), NULL, 0, MIR_VOID, false, MR_SHIELD_EXIT);
+      }
       (void)mir_b_call_rt(&b, shield_in, NULL, 0); (void)mir_b_emit1(&b, MOP_Call, at, mir_imm_func(captures[i].closer), MIR_NONE); (void)mir_b_call_rt(&b, shield_out, NULL, 0);
     }
     if (captures[i].dropped) mir_b_drop(&b, mir_b_take(&b, at, captures[i].ty));

@@ -147,9 +147,117 @@ static void test_copies_an_adapter_around_a_leaf(void) {
   mir_module_free(&m);
 }
 
+static void test_strips_non_parking_shields(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t quiet = add_one(&m, "quiet_close", 3, MFK_NORMAL, false);
+  const uint32_t sh_in = mir_extern_get(&m, ms_span_of_text("msrt_shield_enter"), NULL, 0, MIR_VOID, false, MR_SHIELD_ENTER);
+  const uint32_t sh_out = mir_extern_get(&m, ms_span_of_text("msrt_shield_exit"), NULL, 0, MIR_VOID, false, MR_SHIELD_EXIT);
+  const uint32_t unw = mir_extern_get(&m, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  const uint32_t park_ext = mir_extern_get(&m, ms_span_of_text("msrt_park"), NULL, 0, MIR_VOID, false, MR_NONE);
+  /* Parking closer: calls a non-leaf extern, so its shield must survive. */
+  MirBuilder pb;
+  MirValue px;
+  mir_b_init(&pb, &m, mir_name(&m, ms_span_of_text("park_close")), &int_param, 1, MIR_INT);
+  mir_b_params(&pb, &px, 1);
+  (void)mir_b_call_rt(&pb, park_ext, NULL, 0);
+  mir_b_ret(&pb, px);
+  uint32_t parking = MIR_NONE;
+  CHECK(mir_b_finish(&pb, &parking));
+  /* Caller 1: shields around non-parking closer -> stripped, unwinding folded. */
+  MirBuilder b1;
+  MirValue x1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("call_quiet")), &int_param, 1, MIR_BOOL);
+  mir_b_params(&b1, &x1, 1);
+  (void)mir_b_call_rt(&b1, sh_in, NULL, 0);
+  (void)mir_b_call1(&b1, quiet, x1);
+  (void)mir_b_call_rt(&b1, sh_out, NULL, 0);
+  const MirValue u1 = mir_b_call_rt(&b1, unw, NULL, 0);
+  mir_b_ret(&b1, u1);
+  uint32_t c1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &c1));
+  /* Caller 2: shields around parking closer -> kept. */
+  MirBuilder b2;
+  MirValue x2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("call_park")), &int_param, 1, MIR_BOOL);
+  mir_b_params(&b2, &x2, 1);
+  (void)mir_b_call_rt(&b2, sh_in, NULL, 0);
+  (void)mir_b_call1(&b2, parking, x2);
+  (void)mir_b_call_rt(&b2, sh_out, NULL, 0);
+  const MirValue u2 = mir_b_call_rt(&b2, unw, NULL, 0);
+  mir_b_ret(&b2, u2);
+  uint32_t c2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &c2));
+  CHECK(verifies(&m));
+  CHECK(opt_unwind_sites(&m));
+  CHECK(verifies(&m));
+  CHECK(calls_in(&m, c1) == 1); /* only quiet_close remains; enter, exit, unwinding removed/folded */
+  CHECK(calls_in(&m, c2) == 4); /* enter, park_close, exit, unwinding all remain */
+  mir_module_free(&m);
+}
+
+static void test_specializes_closure_call(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const MirTy farg = MIR_INT;
+  const MirTy fn_ty = mir_ty_fn(&m, &farg, 1, MIR_INT, 0, false);
+  const MirParam cl_params[2] = {{MIR_PTR, MM_BORROW}, {MIR_INT, MM_BORROW}};
+  MirBuilder cb;
+  MirValue cps[2];
+  mir_b_init(&cb, &m, mir_name(&m, ms_span_of_text("cl_body")), cl_params, 2, MIR_INT);
+  cb.func.kind = MFK_CLOSURE;
+  mir_b_params(&cb, cps, 2);
+  mir_b_ret(&cb, mir_b_binop(&cb, MOP_IAdd, cps[1], mir_b_iconst(&cb, 7)));
+  uint32_t cl_id = MIR_NONE;
+  CHECK(mir_b_finish(&cb, &cl_id));
+  /* Higher-order function: fn apply(f fn(Int) Int, x Int) Int { return f(x) } */
+  const MirParam ap_params[2] = {{fn_ty, MM_BORROW}, {MIR_INT, MM_BORROW}};
+  MirBuilder ab;
+  MirValue aps[2];
+  mir_b_init(&ab, &m, mir_name(&m, ms_span_of_text("apply")), ap_params, 2, MIR_INT);
+  mir_b_params(&ab, aps, 2);
+  const MirValue iargs[2] = {aps[0], aps[1]};
+  mir_b_ret(&ab, mir_b_emit(&ab, MOP_Call, iargs, 2, mir_imm_none(), MIR_INT));
+  uint32_t apply_id = MIR_NONE;
+  CHECK(mir_b_finish(&ab, &apply_id));
+  /* Caller: constructs closure and calls apply(cl, x). */
+  MirBuilder mb;
+  MirValue mx;
+  mir_b_init(&mb, &m, mir_name(&m, ms_span_of_text("caller")), &int_param, 1, MIR_INT);
+  mir_b_params(&mb, &mx, 1);
+  const MirValue cl = mir_b_emit(&mb, MOP_ClosureNew, NULL, 0, mir_imm_func(cl_id), fn_ty);
+  const MirValue res = mir_b_call2(&mb, apply_id, cl, mx);
+  mir_b_drop(&mb, cl);
+  mir_b_ret(&mb, res);
+  uint32_t caller_id = MIR_NONE;
+  CHECK(mir_b_finish(&mb, &caller_id));
+  CHECK(verifies(&m));
+  CHECK(opt_closure_spec(&m));
+  CHECK(verifies(&m));
+  CHECK(m.funcs.ptr[cl_id].inline_hint == MINL_ALWAYS);
+  /* Caller now calls a specialized clone of apply whose call instruction is direct to cl_id. */
+  uint32_t spec_id = MIR_NONE;
+  const MirBlockData *mb0 = &m.funcs.ptr[caller_id].blocks.ptr[0];
+  for (size_t i = 0; i < mb0->insts.len; i++) {
+    if (mir_call_fn(&mb0->insts.ptr[i])) spec_id = mb0->insts.ptr[i].imm.a;
+  }
+  CHECK(spec_id != MIR_NONE && spec_id != apply_id);
+  if (spec_id != MIR_NONE) {
+    bool direct_to_cl = false;
+    const MirBlockData *sb0 = &m.funcs.ptr[spec_id].blocks.ptr[0];
+    for (size_t i = 0; i < sb0->insts.len; i++) {
+      if (mir_call_fn(&sb0->insts.ptr[i]) && sb0->insts.ptr[i].imm.a == cl_id) direct_to_cl = true;
+    }
+    CHECK(direct_to_cl);
+  }
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_copies_a_leaf_with_its_scope();
   test_leaves_other_bodies_as_calls();
   test_copies_an_adapter_around_a_leaf();
+  test_strips_non_parking_shields();
+  test_specializes_closure_call();
   return failures == 0 ? 0 : 1;
 }

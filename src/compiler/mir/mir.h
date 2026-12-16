@@ -178,7 +178,7 @@ typedef struct MirBlockData { MirBlockParamList params; MirInstList insts; MirTe
 MS_LIST_DEFINE(MirBlockList, mir_block_list, MirBlockData)
 
 typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT, ML_IMPORT } MirLinkage;
-typedef enum MirInline { MINL_AUTO, MINL_NEVER } MirInline;
+typedef enum MirInline { MINL_AUTO, MINL_ALWAYS, MINL_NEVER } MirInline;
 typedef enum MirFuncKind { MFK_NORMAL, MFK_CLOSURE, MFK_METHOD } MirFuncKind;
 typedef struct MirCaptureCloser { uint32_t capture, func; } MirCaptureCloser;
 typedef struct MirScope { MsName name; uint32_t file, parent, call_line; } MirScope;

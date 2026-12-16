@@ -95,6 +95,27 @@ MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nar
   return mir_inst(op, imm, res, loc, mir_args_copy(m, args, nargs), nargs);
 }
 
+static void clone_term(MirModule *m, MirTerm *t) {
+  t->a.args = mir_args_copy(m, t->a.args, t->a.nargs);
+  t->b.args = mir_args_copy(m, t->b.args, t->b.nargs);
+  if (t->ncases == 0) { t->cases = NULL; return; }
+  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases);
+  for (uint32_t i = 0; i < t->ncases; i++) {
+    cases[i] = t->cases[i];
+    cases[i].target.args = mir_args_copy(m, cases[i].target.args, cases[i].target.nargs);
+  }
+  t->cases = cases;
+}
+
+void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out) {
+  mir_func_clone(f, out);
+  for (uint32_t bi = 0; bi < out->blocks.len; bi++) {
+    MirBlockData *b = &out->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) b->insts.ptr[ii].args = mir_args_copy(m, b->insts.ptr[ii].args, b->insts.ptr[ii].nargs);
+    clone_term(m, &b->term);
+  }
+}
+
 typedef struct TermFind { MirValue v; bool found; } TermFind;
 static void term_find_cb(void *ctx, MirValue value) { TermFind *f = ctx; if (value == f->v) f->found = true; }
 bool opt_term_uses(const MirTerm *term, MirValue v) { TermFind f = {.v = v}; mir_term_each_value(term, term_find_cb, &f); return f.found; }
@@ -217,18 +238,31 @@ void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const
   }
 }
 
+uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk) {
+  for (uint32_t i = 0; i < c->n; i++) {
+    bool eq = true;
+    for (uint32_t j = 0; j < nk && eq; j++) eq = c->v[i].k[j] == k[j];
+    if (eq) return c->v[i].val;
+  }
+  return MIR_NONE;
+}
+
+void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val) {
+  OptCacheEntry e = {.val = val};
+  for (uint32_t j = 0; j < nk; j++) e.k[j] = k[j];
+  OPT_PUSH(a, c->v, c->n, c->cap, OptCacheEntry, e);
+}
+
 static void mark_term_flag_cb(void *ctx, MirValue v) { ((bool *)ctx)[v] = true; }
 void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t, mark_term_flag_cb, flags); }
 
-/* ---- unwind check pruning (merged from opt_unwind.c) ---- */
+/* ---- unwind check pruning & non-parking shield elision ---- */
 
-bool opt_unwind_sites(MirModule *m) {
-  MsArena arena = ms_arena_new();
-  const bool *parks = mir_parking_funcs(&arena, m);
+static bool fold_unwind_checks(MsArena *arena, MirModule *m, const bool *parks) {
   bool changed = false;
   for (size_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    const bool *entry = mir_unwind_entries(&arena, m, parks, f);
+    const bool *entry = mir_unwind_entries(arena, m, parks, f);
     for (size_t bi = 0; bi < f->blocks.len; bi++) {
       MirInstList *insts = &f->blocks.ptr[bi].insts;
       MirUnwindState state = {.pending = entry[bi], .site = MIR_NONE};
@@ -240,6 +274,44 @@ bool opt_unwind_sites(MirModule *m) {
         changed = true;
       }
     }
+  }
+  return changed;
+}
+
+static bool strip_non_parking_shields(MsArena *arena, MirModule *m, const bool *parks) {
+  bool stripped = false;
+  for (size_t fi = 0; fi < m->funcs.len; fi++) {
+    MirFunc *f = &m->funcs.ptr[fi];
+    for (size_t bi = 0; bi < f->blocks.len; bi++) {
+      MirBlockData *b = &f->blocks.ptr[bi];
+      uint32_t *dead = NULL, at = 0, count = 0;
+      bool is_open = false;
+      for (uint32_t i = 0; i < b->insts.len; i++) {
+        const MirInst *in = &b->insts.ptr[i];
+        const MirExtern *d = opt_extern_of(m, in);
+        const uint8_t role = d != NULL ? d->role : (uint8_t)MR_NONE;
+        if (role == MR_SHIELD_ENTER) { is_open = true; at = i; }
+        else if (role == MR_SHIELD_EXIT && is_open) {
+          if (dead == NULL) dead = MS_ARENA_NEW_ARRAY(arena, uint32_t, b->insts.len + 1);
+          dead[count++] = at; dead[count++] = i; is_open = false; stripped = true;
+        } else if (is_open && (mir_inst_parks(m, parks, in) || (d != NULL && (!d->leaf || role == MR_UNWINDING)))) {
+          is_open = false;
+        }
+      }
+      if (count > 0) mir_block_remove(b, dead, count);
+    }
+  }
+  return stripped;
+}
+
+bool opt_unwind_sites(MirModule *m) {
+  MsArena arena = ms_arena_new();
+  const bool *parks = mir_parking_funcs(&arena, m);
+  bool changed = fold_unwind_checks(&arena, m, parks);
+  if (strip_non_parking_shields(&arena, m, parks)) {
+    changed = true;
+    parks = mir_parking_funcs(&arena, m);
+    changed |= fold_unwind_checks(&arena, m, parks);
   }
   ms_arena_free(&arena);
   return changed;
@@ -326,7 +398,7 @@ typedef struct OptStep { const char *name; bool (*run)(MirModule *m); bool (*fn)
 
 static const OptStep early_steps[] = {
     STEP(opt_unwind_sites), STEP_FN("opt_simplify", opt_simplify_func), STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_leafinline), STEP(opt_strip_depth), STEP(opt_remove_dead),
+    STEP(opt_closure_spec), STEP(opt_leafinline), STEP(opt_strip_depth), STEP(opt_remove_dead),
     STEP(opt_unwind_sites), STEP(opt_strfuse),
 };
 

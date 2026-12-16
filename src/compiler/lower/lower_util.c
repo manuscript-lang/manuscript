@@ -35,9 +35,18 @@ uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, ui
   MirParam small[8];
   MirParam *copy = count == 0 ? NULL : count <= 8 ? small : MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, count);
   for (uint32_t i = 0; i < count; i++) copy[i] = params[i];
-  return mir_extern_intern(
-      cx->module, &(const MirExtern){.name = mir_name(cx->module, ms_span_of_text(name)),
-                                     .params = copy, .nparams = count, .ret = ret, .leaf = leaf});
+  const MsSpan sp = ms_span_of_text(name);
+  MirRole role = MR_NONE;
+  if (ms_span_is_text(sp, "msrt_shield_enter")) role = MR_SHIELD_ENTER;
+  else if (ms_span_is_text(sp, "msrt_shield_exit")) role = MR_SHIELD_EXIT;
+  else if (ms_span_is_text(sp, "msrt_unwinding")) { role = MR_UNWINDING; leaf = true; }
+  else if (ms_span_is_text(sp, "msrt_panic")) role = MR_POSTS_FAULT;
+  return mir_extern_intern(cx->module, &(const MirExtern){.name = mir_name(cx->module, sp),
+                                                          .params = copy,
+                                                          .nparams = count,
+                                                          .ret = ret,
+                                                          .leaf = leaf,
+                                                          .role = (uint8_t)role});
 }
 
 MirValue lower_b_rt1(Lower *cx, MirBuilder *b, const char *name, MirValue a, MirTy ret) {
