@@ -7,7 +7,7 @@ import (
 )
 
 fn run() Void! {
-	path := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
+	path := ok_or(args().first().clone(), Error("invalid input", kind: "EINVAL"))?
 	return write_file(path, "saved notes\n", replace: false).wait()
 }
 
