@@ -76,20 +76,6 @@ static bool held_record_new(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-static bool held_record_set(EmitCx *cx, const MirInst *inst, uint32_t start, uint32_t count) {
-  char from[24], to[24];
-  if (!emit_wide_address(cx, inst->args[0], from, sizeof from) || emit_wide_held(cx, inst->args[1]) ||
-      !emit_wide_result(cx, inst->res, to, sizeof to)) return false;
-  if (!emit_wide_same_cell(cx, inst->args[0], inst->res))
-    emit_memxfer(cx, to, from, mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->res)), false);
-  MsSpan leaves = emit_value_leaves(cx, inst->res);
-  uint32_t *offsets = emit_leaf_offsets(cx, inst->res);
-  for (uint32_t leaf = 0; leaf < count; leaf++)
-    emit_store_leaf(cx, leaves.ptr[start + leaf], inst->args[1], leaf, emit_address(cx, to, offsets[start + leaf]));
-  ms_free(offsets);
-  return true;
-}
-
 static bool held_record_get(EmitCx *cx, const MirInst *inst, uint32_t start, uint32_t count) {
   char from[24], to[24];
   if (count == 0 || !emit_wide_held(cx, inst->res) || !emit_wide_address(cx, inst->args[0], from, sizeof from)) return false;
@@ -210,28 +196,6 @@ bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
       if (!held_record_get(cx, inst, start, count))
         for (uint32_t leaf = 0; leaf < count; leaf++) emit_copy_leaf(cx, inst->res, leaf, inst->args[0], start + leaf);
-      return true;
-    }
-  case MOP_TypeSet:
-    if (mir_is_indirect_record(cx->module, emit_value_type(cx, inst->args[0]))) {
-      MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]))->id);
-      emit_pointer(cx, inst->args[0], base, sizeof base);
-      uint32_t f = inst->imm.b;
-      if (block.boxed[f]) {
-        const EmitAddr slot = emit_address(cx, base, block.offsets[block.starts[f]]);
-        free_header(cx, slot);
-        ms_strbuild_printf(cx->out, "  store i64 %%h%u, ptr %s\n", header_store(cx, inst->args[1]), slot.text);
-      } else store_field(cx, &block, base, f, inst->args[1]);
-      emit_copy_leaf(cx, inst->res, 0, inst->args[0], 0);
-      return true;
-    }
-    {
-      uint32_t total = (uint32_t)emit_value_leaves(cx, inst->args[0]).len, start = 0, count = 0;
-      if (!mir_record_field_span(cx->layouts, emit_value_type(cx, inst->args[0]), inst->imm.b, &start, &count)) { cx->why = "record behind a pointer"; return false; }
-      if (!held_record_set(cx, inst, start, count))
-        for (uint32_t leaf = 0; leaf < total; leaf++)
-          emit_copy_leaf(cx, inst->res, leaf, (leaf >= start && leaf < start + count) ? inst->args[1] : inst->args[0],
-                         (leaf >= start && leaf < start + count) ? leaf - start : leaf);
       return true;
     }
   case MOP_Free:

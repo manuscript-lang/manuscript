@@ -20,20 +20,6 @@ export extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 export extern fn msrt_native_failed(status UInt8) Void
 
-// Reads the lanes of a vector from the elements of `list` at `index`; the compiler
-// checks the range first.
-export extern fn msrt_list_load[T, N](list List[T], index UInt) Simd[T, N]
-
-// Reads the lanes of a vector from the bytes at `index`; the compiler checks the range
-// first.
-export extern fn msrt_bytes_load[N](bytes Bytes, index UInt) Simd[UInt8, N]
-
-// Writes the lanes of a vector over the elements of `list` at `index`; the compiler
-// checks the range first.
-export extern fn msrt_list_store[T, N](
-	var list &List[T], index UInt, lanes Simd[T, N]
-) Void
-
 // Whether `a` and `b` hold the same text.
 export extern fn msrt_string_eq(hold a, b String) Bool
 

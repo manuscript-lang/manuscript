@@ -306,20 +306,6 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     { uint32_t start = 0, count = 0; (void)mir_record_field_span(cx->layouts, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count); clx_copy_run(cx, inst->res, 0, inst->args[0], start, count); return true; }
-  case MOP_TypeSet:
-    if (mir_is_indirect_record(cx->module, clx_value_type(cx, inst->args[0]))) {
-      const MirRecordBlock block = mir_record_block(cx->layouts, mir_ty_data(cx->module, clx_value_type(cx, inst->args[0]))->id);
-      const cl_val base = clx_arg(cx, inst, 0); const uint32_t f = inst->imm.b;
-      if (block.boxed[f]) { const int32_t slot = (int32_t)block.offsets[block.starts[f]]; free_header(cx, base, slot); cl_store(cx->fb, CL_NOTRAP, header_store(cx, inst->args[1]), base, slot); }
-      else store_field(cx, &block, base, f, inst->args[1]);
-      clx_set(cx, inst->res, 0, base); return true;
-    }
-    {
-      const uint32_t total = (uint32_t)clx_value_leaves(cx, inst->args[0]).len; uint32_t start = 0, count = 0;
-      (void)mir_record_field_span(cx->layouts, clx_value_type(cx, inst->args[0]), inst->imm.b, &start, &count);
-      clx_copy_run(cx, inst->res, 0, inst->args[0], 0, start); clx_copy_run(cx, inst->res, start, inst->args[1], 0, count);
-      clx_copy_run(cx, inst->res, start + count, inst->args[0], start + count, total - start - count); return true;
-    }
   case MOP_Free:
     if (inst->imm.tag != MI_NONE) { const MirRecordBlock block = mir_record_block(cx->layouts, inst->imm.a); free_header(cx, clx_arg(cx, inst, 0), (int32_t)block.offsets[block.starts[inst->imm.b]]); return true; }
     break;
