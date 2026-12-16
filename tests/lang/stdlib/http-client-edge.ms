@@ -299,6 +299,16 @@ test "client rejects closed client/network, invalid options, forbidden headers, 
 	)
 	hdr_err := expect_error(send_raw_and_request(client, bad_hdr))?
 	expect_equal(hdr_err.kind, "EBADMSG")?
+
+	var closed_listener = expect_ok(listen("127.0.0.1:0"))?
+	closed_addr := closed_listener.address().to_string()
+	closed_listener.close()?
+	refused_err := expect_error(client.request(
+		HttpMethod.Get, f"http://{closed_addr}/",
+		options: RequestOptions(timeout: 5.seconds())
+	))?
+	expect_equal(refused_err.kind, "EIO")?
+	expect_true(refused_err.message.contains("connection refused"))?
 	client.close()?
 }
 // expect-exit: 0
