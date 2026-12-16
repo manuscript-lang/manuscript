@@ -175,7 +175,8 @@ static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnStat
   }
 }
 
-static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirFunc *fn, const OwnState *st) {
+static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirProgram *hir,
+                                        const HirFunc *fn, const OwnState *st) {
   const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
   const uint32_t nw = (nl + 63u) / 64u;
   if (nl == 0 || nb == 0 || nw == 0) return;
@@ -298,6 +299,7 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
       }
     }
   }
+  hir_check_extra_rules(scratch, prog, hir, fn, live_in, live_out, nw);
 }
 
 void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn) {
@@ -848,6 +850,6 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
     const MsPos fpos = fn->locals.len > 0 ? fn->locals.ptr[0].pos : (MsPos){0};
     own_reportf(prog, fn->module, fpos, "function declares a borrowed return (`hold`/`&`) but returns an owned value; remove `hold`/`&`");
   }
-  check_active_borrow_freezes(&scratch, prog, fn, &st);
+  check_active_borrow_freezes(&scratch, prog, hir, fn, &st);
   ms_arena_free(&scratch);
 }
