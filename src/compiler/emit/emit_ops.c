@@ -101,16 +101,11 @@ void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
     ms_strbuild_printf(cx->out, "  store i8 0, ptr %s%s\n", base, tbaa_text(cx));
     return;
   }
-  char cell[24];
-  if (emit_value_leaves(cx, value).len >= 4 && emit_wide_address(cx, value, cell, sizeof cell)) {
-    emit_memxfer(cx, base, cell, mir_type_mem(cx->layouts, emit_value_type(cx, value)).size, false);
-    return;
-  }
   emit_leaves_at(cx, value, base, false);
 }
 
 void emit_load_value(EmitCx *cx, MirValue value, const char *base) {
-  if (!emit_wide_fill(cx, value, base, NULL)) emit_leaves_at(cx, value, base, true);
+  emit_leaves_at(cx, value, base, true);
 }
 
 void emit_leaf_as(EmitCx *cx, MirLeaf want, MirValue value, uint32_t leaf, char *name, size_t capacity) {
@@ -210,21 +205,16 @@ static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue v
 
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char base[40], cell[24];
+  char base[40];
   switch ((MirOp)inst->op) {
   case MOP_Slot:
-    if (cx->pool != NULL && inst->imm.tag != MI_INT && cx->pool[inst->res] != UINT32_MAX) emit_register_name(base, sizeof base, "cell", cx->pool[inst->res]);
-    else emit_register_name(base, sizeof base, "s", inst->res);
+    emit_register_name(base, sizeof base, "s", inst->res);
     if (inst->imm.tag != MI_INT) emit_memset0(cx, base, mir_slot_bytes(cx->layouts, inst->imm.a));
     emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     return true;
   case MOP_Load:
   case MOP_Take:
     emit_pointer(cx, inst->args[0], base, sizeof base);
-    if (emit_wide_result(cx, inst->res, cell, sizeof cell)) {
-      emit_memxfer(cx, cell, base, mir_type_mem(cx->layouts, emit_value_type(cx, inst->res)).size, false);
-      return true;
-    }
     cx->tbaa = header_tbaa(cx, inst, inst->res);
     cx->unaligned = inst->imm.b == 1;
     emit_load_value(cx, inst->res, base);
@@ -233,10 +223,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Store:
   case MOP_Put:
     emit_pointer(cx, inst->args[0], base, sizeof base);
-    if (emit_wide_address(cx, inst->args[1], cell, sizeof cell)) {
-      emit_memxfer(cx, base, cell, mir_type_mem(cx->layouts, emit_value_type(cx, inst->args[1])).size, false);
-      return true;
-    }
     cx->tbaa = header_tbaa(cx, inst, inst->args[1]);
     cx->unaligned = inst->imm.b == 1;
     if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
@@ -484,12 +470,11 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     } else for (uint32_t leaf = 0; leaf < out.len; leaf++) emit_copy_leaf(cx, inst->res, leaf, args[0], leaf);
     return true;
   }
-  case MOP_Undef:
-    if (!emit_wide_zero(cx, inst->res)) {
-      MsSpan leaves = emit_value_leaves(cx, inst->res);
-      for (uint32_t leaf = 0; leaf < leaves.len; leaf++) emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
-    }
+  case MOP_Undef: {
+    MsSpan leaves = emit_value_leaves(cx, inst->res);
+    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
     return true;
+  }
   default: *handled = false; return true;
   }
 }

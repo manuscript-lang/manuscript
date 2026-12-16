@@ -22,4 +22,4 @@ fn entries() Void {
 		print(entry.value)
 	}
 }
-// expect-error: MS3000 13:9 cannot mutate `m` while a borrow of it is still live; finish using the borrow first
+// expect-error: MS3000 13:9 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating

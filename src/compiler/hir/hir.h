@@ -114,7 +114,6 @@ typedef enum HirStmtKind {
   HS_STORAGE_LIVE, /* local enters scope */
   HS_STORAGE_DEAD, /* local leaves scope */
   HS_DROP,         /* drop place (optional flag_local != HIR_NO_LOCAL) */
-  HS_CLOSE,        /* close place via closer (optional flag_local != HIR_NO_LOCAL) */
   HS_SET_FLAG,     /* flag_local = flag_val */
   HS_NOP
 } HirStmtKind;
@@ -125,7 +124,7 @@ typedef struct HirStmt {
   MsNode ast;
   MsPos pos;
   HirPlaceId dst;
-  HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop/close flag_local */
+  HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop flag_local */
   HirRvalue rvalue;
 } HirStmt;
 MS_LIST_DEFINE(HirStmtList, hir_stmt_list, HirStmt)
@@ -137,7 +136,6 @@ typedef enum HirTermKind {
   HT_SWITCH,      /* match / multi-way switch on discr */
   HT_CALL,        /* dst = callee(args...) -> target (normal), unwind (cleanup) */
   HT_RETURN,      /* return operand (place == HIR_NO_PLACE for void) */
-  HT_FAULT,       /* explicit panic / fault */
   HT_UNREACHABLE
 } HirTermKind;
 

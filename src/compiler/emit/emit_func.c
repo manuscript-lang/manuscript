@@ -24,14 +24,14 @@ uint32_t emit_block_target(const EmitCx *cx, uint32_t block) {
   return block;
 }
 
-static bool edge_split(const EmitCx *cx, const MirTerm *term, uint32_t index) {
+static bool edge_split(const MirTerm *term, uint32_t index) {
   for (uint32_t earlier = 0; earlier < index; earlier++)
     if (mir_term_target_const(term, earlier)->block == mir_term_target_const(term, index)->block) return true;
-  return term->kind != MT_BR && emit_wide_edge_copies(cx, term, index);
+  return false;
 }
 
 static void edge_label(const EmitCx *cx, MsStrBuild *out, const MirTerm *term, uint32_t from, uint32_t index) {
-  if (edge_split(cx, term, index)) ms_strbuild_printf(out, "%%t%u_%u", from, index);
+  if (edge_split(term, index)) ms_strbuild_printf(out, "%%t%u_%u", from, index);
   else ms_strbuild_printf(out, "%%b%u", emit_block_target(cx, mir_term_target_const(term, index)->block));
 }
 
@@ -39,7 +39,6 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
   MsStrBuild *out = cx->out;
   switch ((MirTermKind)term->kind) {
   case MT_BR:
-    if (emit_wide_edge_copies(cx, term, 0)) emit_wide_copy_edge(cx, term, 0);
     ms_strbuild_printf(out, "  br label %%b%u\n", emit_block_target(cx, term->a.block));
     return true;
   case MT_CONDBR:
@@ -65,7 +64,7 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
     uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, term->value).len;
     if (leaves == 1) ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_value_register_type(cx, term->value), term->value);
     else {
-      if (leaves > 1 && !emit_wide_return(cx, term->value)) emit_leaves_at(cx, term->value, "%sret", false);
+      if (leaves > 1) emit_leaves_at(cx, term->value, "%sret", false);
       ms_strbuild_append_text(out, "  ret void\n");
     }
     return true;
@@ -85,7 +84,6 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
   MsStrBuild *out = cx->out;
   for (uint32_t index = 0; index < data->params.len; index++) {
     MirValue param = data->params.ptr[index].value;
-    if (emit_wide_held(cx, param)) continue;
     MsSpan leaves = emit_value_leaves(cx, param);
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
       ms_strbuild_append_text(out, "  ");
@@ -97,7 +95,7 @@ static void emit_phis(EmitCx *cx, uint32_t block, const uint32_t *last) {
         ms_strbuild_printf(out, "%s[ ", at == cx->into_start[block] ? "" : ", ");
         emit_name(cx, out, mir_term_target_const(term, edge)->args[index], leaf);
         ms_strbuild_append_text(out, ", %");
-        if (edge_split(cx, term, edge)) ms_strbuild_printf(out, "t%u_%u", src, edge);
+        if (edge_split(term, edge)) ms_strbuild_printf(out, "t%u_%u", src, edge);
         else emit_label(out, src, last[src]);
         ms_strbuild_append_text(out, " ]");
       }
@@ -162,14 +160,12 @@ static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
 
 static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *last) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
-  MsStrBuild *module_out = cx->out;
   ms_strbuild_printf(cx->out, "b%u:\n", block);
-  emit_wide_start(cx, MIR_NONE);
   if (block == 0) {
     emit_frame_slots(cx);
     for (uint32_t p = 0; p < cx->func->nparams; p++) {
       MirValue val = cx->func->blocks.ptr[0].params.ptr[p].value;
-      if (!emit_is_indirect(cx, cx->func->params[p].ty) || emit_wide_held(cx, val)) continue;
+      if (!emit_is_indirect(cx, cx->func->params[p].ty)) continue;
       char from[24];
       emit_register_name(from, sizeof from, "in", val);
       emit_leaves_at(cx, val, from, true);
@@ -177,7 +173,6 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     if (cx->unwind_byte) emit_unwinding_address(cx);
     emit_debug_params(cx);
   } else phi_pos[block] = data->params.len > 0 ? ms_strbuild_length(cx->out) : SIZE_MAX;
-  MsStrBuild text = ms_strbuild_new(), piece = ms_strbuild_new();
   bool ok = true, seen = cx->unwind_entry != NULL && cx->flag_tested[block];
   cx->cur_block = block;
   cx->cur_part = 0;
@@ -185,39 +180,24 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
   for (uint32_t index = 0; ok && index <= data->insts.len; index++) {
     const bool last_one = index == data->insts.len;
     const MirInst *inst = last_one ? NULL : &data->insts.ptr[index];
-    emit_wide_start(cx, last_one ? MIR_NONE : inst->res);
-    ms_strbuild_clear(&piece);
-    cx->out = &piece;
+    const size_t from = ms_strbuild_length(cx->out);
     cx->cur_index = index;
     if (last_one) {
-      if (data->term.kind == MT_RET && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
+      if (data->term.kind == MT_RET && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, cx->out);
       ok = emit_terminator(cx, &data->term, block);
       for (uint32_t i = 0; ok && i < mir_term_ntargets(&data->term); i++) {
-        if (!edge_split(cx, &data->term, i)) continue;
-        ms_strbuild_printf(&piece, "t%u_%u:\n", block, i);
-        if (emit_wide_edge_copies(cx, &data->term, i)) emit_wide_copy_edge(cx, &data->term, i);
-        ms_strbuild_printf(&piece, "  br label %%b%u\n", emit_block_target(cx, mir_term_target_const(&data->term, i)->block));
+        if (!edge_split(&data->term, i)) continue;
+        ms_strbuild_printf(cx->out, "t%u_%u:\n  br label %%b%u\n", block, i, emit_block_target(cx, mir_term_target_const(&data->term, i)->block));
       }
     } else {
-      if (mir_call_fn(inst) && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, &piece);
+      if (mir_call_fn(inst) && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, cx->out);
       if (mir_op_is_call(inst->op)) seen = false;
       (void)mir_unwind_step(cx->module, cx->parks, inst, &flag);
       ok = emit_instruction(cx, inst);
-      if (ok) emit_wide_store(cx, inst->res);
     }
-    cx->out = &text;
-    const size_t from = ms_strbuild_length(&text);
-    if (ok) {
-      emit_wide_loads(cx);
-      ms_strbuild_append(&text, ms_strbuild_span(&piece));
-      emit_debug_place(cx, from, last_one ? data->term_loc : inst->loc);
-    }
+    if (ok) emit_debug_place(cx, from, last_one ? data->term_loc : inst->loc);
   }
   last[block] = cx->cur_part;
-  cx->out = module_out;
-  if (ok) ms_strbuild_append(module_out, ms_strbuild_span(&text));
-  ms_strbuild_free(&text);
-  ms_strbuild_free(&piece);
   return ok;
 }
 
@@ -251,7 +231,7 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
     return;
   }
   ms_strbuild_printf(out, ") nounwind%s%s \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\"%s",
-                     func->inline_hint == MINL_NEVER ? " noinline" : func->inline_hint == MINL_ALWAYS ? " alwaysinline" : "",
+                     func->inline_hint == MINL_NEVER ? " noinline" : "",
                      emit_host_windows() ? " uwtable" : "",
                      cx->pure ? " willreturn nofree nosync memory(none)" : "");
   if (cx->debug != NULL) ms_strbuild_printf(out, " !dbg !%u", subprogram);
@@ -307,8 +287,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
     }
   }
   cx->into_start = start; cx->into_from = from; cx->into_edge = which;
-  cx->pool = emit_slot_pool(&scratch, cx, emit_wide_plan(cx, &scratch));
-  emit_wide_alias(cx);
   cx->body_line = cx->debug != NULL ? mir_func_body_line(func) : 0;
   uint32_t subprogram = cx->debug != NULL ? emit_debug_subprogram(cx, index) : 0;
   MsStrBuild *module_out = cx->out, body = ms_strbuild_new();
@@ -344,11 +322,9 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->arena = NULL;
   cx->borrowed = cx->is_iconst = cx->is_opt_none = cx->unwind_entry = cx->flag_tested = NULL;
   cx->forward = NULL;
-  cx->into_start = cx->into_from = cx->into_edge = cx->pool = cx->cell_bytes = NULL;
+  cx->into_start = cx->into_from = cx->into_edge = NULL;
   cx->iconst = NULL;
   cx->unwind_byte = false;
-  cx->ncells = 0;
-  emit_wide_end(cx);
   return ok;
 }
 

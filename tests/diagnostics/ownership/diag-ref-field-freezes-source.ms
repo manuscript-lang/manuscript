@@ -12,4 +12,4 @@ fn main() Void {
 	names.append("c")
 	print(c.items.length())
 }
-// expect-error: MS3000 12:11 cannot mutate `names` while `c` still borrows it; finish using `c` first, or clone before mutating
+// expect-error: MS3000 12:11 cannot mutate `names` while a borrow of it is still live; finish using the borrow first, or clone before mutating

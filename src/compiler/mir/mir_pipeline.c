@@ -9,7 +9,7 @@ typedef enum LowerKind { LK_PLAIN, LK_STR, LK_OBJ, LK_GLUE } LowerKind;
 typedef struct LowerCx {
   MirModule *module; const MirGlue *glue; MirLayouts layouts;
   uint32_t string_clone, string_free, obj_clone, obj_drop, alloc;
-  MirTyList release_tys; MirIdList release_fns; const bool *str_literal;
+  const bool *str_literal;
 } LowerCx;
 
 static uint32_t rt_extern(LowerCx *cx, uint32_t *cache, const char *name, const MirTy *params, uint32_t count, MirTy ret) {
@@ -206,8 +206,7 @@ void mir_lower_ops(MirModule *module, const MirGlue *glue) {
   const size_t nfuncs = module->funcs.len;
   mir_layouts_init(&cx.layouts, module);
   for (size_t i = 0; i < nfuncs; i++) lower_function(&cx, &module->funcs.ptr[i]);
-  for (size_t i = 0; i < cx.release_fns.len; i++) lower_function(&cx, &module->funcs.ptr[cx.release_fns.ptr[i]]);
-  mir_layouts_free(&cx.layouts); mir_tylist_free(&cx.release_tys); mir_idlist_free(&cx.release_fns);
+  mir_layouts_free(&cx.layouts);
 }
 
 /* ---- pipeline driver ---- */

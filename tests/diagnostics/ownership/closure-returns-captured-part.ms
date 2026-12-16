@@ -20,5 +20,5 @@ fn copied(q &Q) String {
 	f := () => q.items[0].clone()
 	return f()
 }
-// expect-error: MS3000 10:16 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 15:24 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 10:16 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 15:24 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

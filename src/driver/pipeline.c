@@ -41,7 +41,7 @@
 #endif
 #endif
 
-enum { MAX_ANCESTOR_STEPS = 64, DEBUG_WIDE_LEAVES = 4, RELEASE_WIDE_LEAVES = 8, MIN_WIDE_LEAVES = 2, UNIT_BYTES = 64 << 10 };
+enum { MAX_ANCESTOR_STEPS = 64, UNIT_BYTES = 64 << 10 };
 
 typedef uint8_t CacheKeyBytes[MS_CACHE_KEY_LEN];
 
@@ -186,12 +186,6 @@ static bool ops_from_env(void) {
   return set;
 }
 
-static uint32_t wide_leaves(bool debug) {
-  uint32_t n = debug ? DEBUG_WIDE_LEAVES : RELEASE_WIDE_LEAVES;
-  (void)env_number("MS_WIDE_LEAVES", &n);
-  return n != 0 && n < MIN_WIDE_LEAVES ? MIN_WIDE_LEAVES : n;
-}
-
 static void unit_limits(BackendOptions *b) {
   uint32_t forced = 0;
   bool set = env_number("MS_UNITS", &forced);
@@ -235,8 +229,7 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *req) {
   (void)env_number("MS_CL_THREADS", &cl_threads);
   return (BackendOptions){.optimize = true, .unchecked = req->build_type == MS_BUILD_RELEASEFAST,
                           .verify_final = req->build_type == MS_BUILD_DEBUG, .tests = req->tests, .bench = req->bench,
-                          .count_ops = req->count_ops || ops_from_env(),
-                          .wide_leaves = wide_leaves(req->build_type == MS_BUILD_DEBUG), .cl_threads = cl_threads,
+                          .count_ops = req->count_ops || ops_from_env(), .cl_threads = cl_threads,
                           .cranelift = req->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
@@ -276,7 +269,7 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   if (!debug) (void)resolve_cpu(job->cpu, tools->llvm, &limits.cpu, &limits.features);
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-c-link-manifest-v3");
+  hash_text(&ctx, "ms-c-link-manifest-v4");
   hash_span(&ctx, ms_string_span(&cache->compiler_id));
   hash_bool(&ctx, debug);
   hash_span(&ctx, ms_cli_backend_binary_id(debug, debug ? cranelift_library() : tools->llvm));
@@ -284,7 +277,6 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   hash_u32(&ctx, (uint32_t)job->build_type);
   hash_bool(&ctx, job->tests); hash_bool(&ctx, job->bench);
   hash_bool(&ctx, job->count_ops || ops_from_env());
-  hash_u32(&ctx, wide_leaves(debug));
   hash_u32(&ctx, limits.units); hash_u64(&ctx, (uint64_t)limits.unit_bytes);
   hash_span(&ctx, limits.cpu); hash_span(&ctx, limits.features);
   MsStrBuild opt_cfg = ms_strbuild_new();

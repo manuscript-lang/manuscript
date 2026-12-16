@@ -313,7 +313,7 @@ static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *
     if (e->kind == MS_E_NAME && lower_name_is(ev->cx, e->u.sym, "null")) { cpush(out, 0); return true; }
     cpush(out, 1); return encode_const(ev, e, in, out);
   }
-  if (d->kind == MK_ALT) {
+  if (d->kind == MK_ALTERNATIVE) {
     const MsRef *ref = (e->kind == MS_E_NAME || e->kind == MS_E_MEMBER) ? ms_facts_ref(ev->facts, e->id) : NULL;
     const MsTy chk = ms_facts_type(ev->facts, e->id); const MirAltDef *def = &ev->cx->module->alts.ptr[d->id];
     const LowerSubst empty = {0};

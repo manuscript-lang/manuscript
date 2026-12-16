@@ -8,4 +8,4 @@ export fn main() UInt {
 	text = "other"
 	return word.length()
 }
-// expect-error: MS3000 8:5 cannot mutate `text` while `word` still borrows it; finish using `word` first, or clone before mutating
+// expect-error: MS3000 8:5 cannot mutate `text` while a borrow of it is still live; finish using the borrow first, or clone before mutating

@@ -24,5 +24,5 @@ fn mutate_while_used(text &String) UInt {
 	line = ""
 	return parts.length()
 }
-// expect-error: MS3000 10:12 cannot move value borrowed from `line` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 24:5 cannot mutate `line` while `parts` still borrows it; finish using `parts` first, or clone before mutating
+// expect-error: MS3000 10:12 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 24:5 cannot mutate `line` while a borrow of it is still live; finish using the borrow first, or clone before mutating

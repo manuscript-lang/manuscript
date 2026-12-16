@@ -318,10 +318,10 @@ static void alternative_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, Ms
 static void hook_functions(const ShapeBuild *b, size_t index, uint32_t *text, uint32_t *json) {
   const MirTyData *d = mir_ty_data(b->module, b->types.ptr[index]); *text = *json = 0;
   if (d->kind == MK_TYPE) { *text = b->module->type_defs.ptr[d->id].text_fn1; *json = b->module->type_defs.ptr[d->id].json_fn1; }
-  else if (d->kind == MK_ALT) { *text = b->module->alts.ptr[d->id].text_fn1; *json = b->module->alts.ptr[d->id].json_fn1; }
+  else if (d->kind == MK_ALTERNATIVE) { *text = b->module->alts.ptr[d->id].text_fn1; *json = b->module->alts.ptr[d->id].json_fn1; }
   else if (d->kind == MK_OBJ) for (size_t at = 0; at < b->module->obj_hooks.len; at++) if (b->module->obj_hooks.ptr[at].ty == b->types.ptr[index]) { *text = b->module->obj_hooks.ptr[at].text_fn1; *json = b->module->obj_hooks.ptr[at].json_fn1; }
 }
-static uint32_t tree_function(const ShapeBuild *b, size_t index) { const MirTyData *d = mir_ty_data(b->module, b->types.ptr[index]); return d->kind == MK_ALT ? b->module->alts.ptr[d->id].tree_fn1 : 0; }
+static uint32_t tree_function(const ShapeBuild *b, size_t index) { const MirTyData *d = mir_ty_data(b->module, b->types.ptr[index]); return d->kind == MK_ALTERNATIVE ? b->module->alts.ptr[d->id].tree_fn1 : 0; }
 
 static uint32_t build_shape(ShapeBuild *b, MirTy ty, uint32_t index) {
   const MirTyData *d = mir_ty_data(b->module, ty); MsShape s = scalar_shape(MS_SHAPE_OPAQUE, 8);
@@ -329,7 +329,7 @@ static uint32_t build_shape(ShapeBuild *b, MirTy ty, uint32_t index) {
   if (d->kind == MK_REF) { s.kind = MS_SHAPE_BORROW; s.elem = shape_of(b, d->elem); }
   else if (d->is_opt) optional_shape(b, ty, &s);
   else if (d->kind == MK_TYPE) record_shape(b, ty, d, &s);
-  else if (d->kind == MK_ALT) alternative_shape(b, ty, d, &s);
+  else if (d->kind == MK_ALTERNATIVE) alternative_shape(b, ty, d, &s);
   else if (d->kind == MK_OBJ && d->obj_class == MIR_OBJ_COLLECTION) {
     fill_slot(b, &s, ty); s.kind = d->nargs > 1 ? MS_SHAPE_MAP : MS_SHAPE_SET; s.size = MIR_MAP_WORDS * 8; s.align = 8;
     s.elem = d->nargs > 0 ? shape_of(b, d->args[0]) : MS_SHAPE_NONE; s.value = d->nargs > 1 ? shape_of(b, d->args[1]) : MS_SHAPE_NONE;
@@ -593,7 +593,7 @@ static void const_leaves(DataCx *cx, MirTy ty, const int64_t **w, ConstLeafList 
     if (word != 0) { if (mir_opt_has_flag(cx->layouts, ty)) push_bits(out, 1); const_leaves(cx, mir_opt_elem(cx->module, ty), w, out); }
     else if (mir_is_str_like(cx->layouts, ty)) { push_bits(out, 0); push_bits(out, (uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT); }
     while (out->len - first < width) push_bits(out, 0);
-  } else if (d->kind == MK_ALT) {
+  } else if (d->kind == MK_ALTERNATIVE) {
     const MirShape *shape = mir_shape(cx->layouts, ty);
     if (shape->alt == MIR_ALT_BOXED) { push_data(out, mird_unit_sym(cx, ty, d->id, (uint32_t)word)); return; }
     push_bits(out, (uint64_t)word); for (size_t i = 1; i < shape->leaves.len; i++) push_bits(out, 0);

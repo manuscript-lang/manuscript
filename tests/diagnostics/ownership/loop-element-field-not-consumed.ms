@@ -38,4 +38,4 @@ fn inside_outer_loop(taken List[Slot], cond Bool) String {
 
 	return ""
 }
-// expect-error: MS3000 22:9 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 22:9 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

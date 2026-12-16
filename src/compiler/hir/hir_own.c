@@ -2,18 +2,6 @@
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
 
-#define ty_needs_drop hir_ty_needs_drop
-#define term_succ_count hir_term_succ_count
-#define term_succ_at hir_term_succ_at
-#define ensure_drop_flag hir_ensure_drop_flag
-#define park_place hir_park_place
-#define emit_partial_drops hir_emit_partial_drops
-#define find_switch_arm_scrutinee hir_find_switch_arm_scrutinee
-#define ParkedClose HirParkedClose
-#define ParkedCloseList HirParkedCloseList
-#define parked_close_list_free hir_parked_close_list_free
-#define compute_rpo hir_compute_rpo
-
 /* Per-local singly-linked index of places sharing the same root local. */
 typedef struct HirPlaceIndex {
   uint32_t *first;    /* [nlocals] head place id or HIR_NO_PLACE */
@@ -26,13 +14,13 @@ typedef struct HirPlaceIndex {
 #define FOR_LOCAL_PLACES(pix, loc, var) \
   for (uint32_t var = (loc) < (pix)->nlocals ? (pix)->first[(loc)] : HIR_NO_PLACE; var != HIR_NO_PLACE; var = (pix)->next[var])
 
-static HirPlaceIndex place_index_build(const HirFunc *fn, uint32_t nplaces) {
+static HirPlaceIndex place_index_build(MsArena *arena, const HirFunc *fn, uint32_t nplaces) {
   const uint32_t nlocals = (uint32_t)fn->locals.len;
   HirPlaceIndex pix = {
-      .first = ms_alloc((nlocals + 1) * sizeof(uint32_t)),
-      .root = ms_alloc((nlocals + 1) * sizeof(uint32_t)),
-      .next = ms_alloc((nplaces + 1) * sizeof(uint32_t)),
-      .proj_moved = ms_alloc_zeroed(nlocals + 1),
+      .first = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nlocals + 1),
+      .root = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nlocals + 1),
+      .next = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nplaces + 1),
+      .proj_moved = MS_ARENA_NEW_ARRAY(arena, uint8_t, nlocals + 1),
       .nlocals = nlocals,
   };
   for (uint32_t l = 0; l < nlocals; l++) pix.first[l] = pix.root[l] = HIR_NO_PLACE;
@@ -48,10 +36,6 @@ static HirPlaceIndex place_index_build(const HirFunc *fn, uint32_t nplaces) {
     }
   }
   return pix;
-}
-
-static void place_index_free(HirPlaceIndex *pix) {
-  ms_free(pix->first); ms_free(pix->root); ms_free(pix->next); ms_free(pix->proj_moved);
 }
 
 /* ---- bitset helpers for place-level & local-level liveness ---- */
@@ -156,7 +140,7 @@ static void mark_op_if_dead(const MsCheckProgram *prog, const HirFunc *fn, const
     if (stats != NULL) stats->moves_marked++;
     return;
   }
-  if (!ty_needs_drop(prog, p.ty)) {
+  if (!hir_ty_needs_drop(prog, p.ty)) {
     op->mode = HIR_COPY;
     return;
   }
@@ -229,7 +213,7 @@ static void seed_killed_from_succ(const HirFunc *fn, const HirPlaceIndex *pix, H
         set_overlap(fn, pix, s.rvalue.b.place, read, nplaces, true);
         for (uint32_t k = 0; k < s.rvalue.nargs; k++) set_overlap(fn, pix, s.rvalue.args[k].place, read, nplaces, true);
         if (s.dst != HIR_NO_PLACE && s.dst < nplaces && !bs_get(read, s.dst)) set_place_tree(fn, pix, s.dst, killed, nplaces, true);
-      } else if (s.kind == HS_DROP || s.kind == HS_CLOSE) {
+      } else if (s.kind == HS_DROP) {
         set_overlap(fn, pix, s.dst, read, nplaces, true);
       }
     }
@@ -247,6 +231,24 @@ static void seed_killed_from_succ(const HirFunc *fn, const HirPlaceIndex *pix, H
   if (read != sr) ms_free(read);
 }
 
+static bool promote_alias_in_block(HirFunc *fn, HirBlockData *blk, HirPlaceId match_dst, HirLocal match_root,
+                                   uint32_t nplaces, bool require_by_ref) {
+  for (size_t k = 0; k < blk->stmts.len; k++) {
+    HirStmt *ns = &blk->stmts.ptr[k];
+    if (ns->kind != HS_ASSIGN || ns->rvalue.kind != HRV_USE || ns->rvalue.a.place >= nplaces || ns->dst >= nplaces) continue;
+    const bool hit = match_dst != HIR_NO_PLACE ? ns->rvalue.a.place == match_dst : fn->places.ptr[ns->rvalue.a.place].root == match_root;
+    if (!hit) continue;
+    const HirLocal al = fn->places.ptr[ns->dst].root;
+    if (!require_by_ref || (fn->locals.ptr[al].flags & HIR_LF_BY_REF) != 0) {
+      fn->locals.ptr[al].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+      ns->rvalue.flag = false;
+      ns->rvalue.a.mode = HIR_MOVE;
+    }
+    return true;
+  }
+  return false;
+}
+
 /* When a dying Result owner is moved into .get()/.err(), promote the destination
  * and its direct `var` alias from by-ref alias to owned so the payload is dropped once. */
 static void promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces) {
@@ -254,28 +256,9 @@ static void promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t n
   fn->locals.ptr[tmp].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
   if (t->target >= fn->blocks.len) return;
   HirBlockData *tb = &fn->blocks.ptr[t->target];
-  for (size_t k = 0; k < tb->stmts.len; k++) {
-    HirStmt *ns = &tb->stmts.ptr[k];
-    if (ns->kind == HS_ASSIGN && ns->rvalue.kind == HRV_USE && ns->rvalue.a.place == t->dst && ns->dst < nplaces) {
-      const HirLocal al = fn->places.ptr[ns->dst].root;
-      if ((fn->locals.ptr[al].flags & HIR_LF_BY_REF) != 0) {
-        fn->locals.ptr[al].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
-        ns->rvalue.flag = false; ns->rvalue.a.mode = HIR_MOVE;
-      }
-      return;
-    }
-  }
+  if (promote_alias_in_block(fn, tb, t->dst, tmp, nplaces, true)) return;
   if (tb->term.kind == HT_BRANCH && tb->term.target < fn->blocks.len) {
-    HirBlockData *sb = &fn->blocks.ptr[tb->term.target];
-    for (size_t k = 0; k < sb->stmts.len; k++) {
-      HirStmt *ns = &sb->stmts.ptr[k];
-      if (ns->kind == HS_ASSIGN && ns->rvalue.kind == HRV_USE && ns->rvalue.a.place < nplaces &&
-          fn->places.ptr[ns->rvalue.a.place].root == tmp && ns->dst < nplaces) {
-        fn->locals.ptr[fn->places.ptr[ns->dst].root].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
-        ns->rvalue.flag = false; ns->rvalue.a.mode = HIR_MOVE;
-        return;
-      }
-    }
+    (void)promote_alias_in_block(fn, &fn->blocks.ptr[tb->term.target], HIR_NO_PLACE, tmp, nplaces, false);
   }
 }
 
@@ -319,7 +302,7 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
       rvalue_step_backward(prog, hir, fn, pix, &st->rvalue, live_places, killed, nplaces, stamp, stats);
     } else if (st->kind == HS_STORAGE_LIVE || st->kind == HS_STORAGE_DEAD) {
       FOR_LOCAL_PLACES(pix, st->local, i) { bs_clr(live_places, i); bs_clr(killed, i); }
-    } else if (st->kind == HS_DROP || st->kind == HS_CLOSE) {
+    } else if (st->kind == HS_DROP) {
       if (st->dst != HIR_NO_PLACE && st->dst < nplaces) {
         bs_set(live_places, st->dst);
         set_overlap(fn, pix, st->dst, killed, nplaces, false);
@@ -330,7 +313,6 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
 }
 
 /* ---- forward 2-bit place move-state lattice, NLL borrows, & direct drop elaboration ---- */
-
 
 typedef struct ActiveBorrow {
   HirLocal holder;
@@ -374,7 +356,7 @@ static void collect_borrow_sites(const MsCheckProgram *prog, const HirFunc *fn, 
             .is_var = s.rvalue.flag, .pos = s.pos, .ast = s.ast});
       } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < nplaces && s.rvalue.a.mode != HIR_MOVE &&
                  place_can_implicit_move(prog, fn, pix, s.rvalue.a.place) &&
-                 fn->places.ptr[s.dst].proj_len == 0 && ty_needs_drop(prog, fn->places.ptr[s.rvalue.a.place].ty) &&
+                 fn->places.ptr[s.dst].proj_len == 0 && hir_ty_needs_drop(prog, fn->places.ptr[s.rvalue.a.place].ty) &&
                  (fn->locals.ptr[fn->places.ptr[s.dst].root].flags & (HIR_LF_TEMP | HIR_LF_VAR)) == 0) {
         active_borrow_list_push(sites, (ActiveBorrow){
             .holder = fn->places.ptr[s.dst].root, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si,
@@ -467,7 +449,7 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, const HirP
     return;
   }
   const HirPlace p = fn->places.ptr[op.place];
-  if (!ty_needs_drop(prog, p.ty)) return;
+  if (!hir_ty_needs_drop(prog, p.ty)) return;
   if (emit) {
     if (has_partial_child(fn, pix, p.root, op.place, st)) {
       if (stats != NULL) stats->move_errors++;
@@ -525,15 +507,15 @@ static bool place_needs_unwind_drop(const MsCheckProgram *prog, const HirFunc *f
   const HirPlace p = fn->places.ptr[i];
   return p.proj_len == 0 && st[i] == HSTATE_LIVE &&
          (fn->locals.ptr[p.root].flags & (HIR_LF_ALIAS | HIR_LF_FLAG | HIR_LF_INT)) == 0 &&
-         ty_needs_drop(prog, p.ty) && !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty);
+         hir_ty_needs_drop(prog, p.ty) && !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty);
 }
 
 static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, const HirPlaceIndex *pix,
                            HirBlock bi, uint8_t *st, uint32_t nplaces, HirLocal *flags, const ActiveBorrowList *sites,
-                           uint64_t *cur_borrows, const uint64_t *live_out_bi, ParkedCloseList *parked, bool emit,
+                           uint64_t *cur_borrows, const uint64_t *live_out_bi, HirParkedCloseList *parked, bool emit,
                            HirOwnStats *stats, HirDiagList *diags) {
   HirBlockData *bb = &fn->blocks.ptr[bi];
-  const HirPlaceId sw_scrut = find_switch_arm_scrutinee(prog, fn, bi, nplaces);
+  const HirPlaceId sw_scrut = hir_find_switch_arm_scrutinee(prog, fn, bi, nplaces);
   const HirLocal sw_root = sw_scrut < nplaces ? fn->places.ptr[sw_scrut].root : HIR_NO_LOCAL;
   uint32_t sw_bind_end = 0;
   if (sw_scrut != HIR_NO_PLACE) {
@@ -597,7 +579,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         if (emit) {
           check_borrow_conflict(fn, pix, sites, cur_borrows, bi, si, live_out_bi, nplaces,
                                 s.dst, false, s.pos, s.ast, stats, diags);
-          if (ty_needs_drop(prog, fn->places.ptr[s.dst].ty)) {
+          if (hir_ty_needs_drop(prog, fn->places.ptr[s.dst].ty)) {
             const bool can_park = parked != NULL &&
                                   (fn->locals.ptr[droot].flags & (HIR_LF_TEMP | HIR_LF_PARAM)) == 0 &&
                                   ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, fn->places.ptr[s.dst].ty);
@@ -605,7 +587,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
               if (can_park) {
                 const HirPlace dp = fn->places.ptr[s.dst];
                 if (dp.proj_len > 0) {
-                  park_place(fn, s.dst, parked, &out, s.pos, s.ast);
+                  hir_park_place(fn, s.dst, parked, &out, s.pos, s.ast);
                 } else {
                   const HirLocal old_loc = (HirLocal)fn->locals.len;
                   hir_local_list_push(&fn->locals, (HirLocalInfo){.ty = dp.ty, .pos = s.pos, .ast = s.ast, .check_local = UINT32_MAX, .flags = HIR_LF_TEMP});
@@ -619,9 +601,9 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
               if (stats != NULL) stats->drops_inserted++;
             } else if (st[s.dst] == HSTATE_MAYBE) {
               if (has_partial_child(fn, pix, droot, s.dst, st)) {
-                emit_partial_drops(prog, fn, s.dst, st, flags, nplaces, can_park ? parked : NULL, &out, s.pos, s.ast, stats);
+                hir_emit_partial_drops(prog, fn, s.dst, st, flags, nplaces, can_park ? parked : NULL, &out, s.pos, s.ast, stats);
               } else {
-                emit_drop(&out, s.dst, ensure_drop_flag(fn, flags, s.dst, stats), s.pos, s.ast);
+                emit_drop(&out, s.dst, hir_ensure_drop_flag(fn, flags, s.dst, stats), s.pos, s.ast);
                 if (stats != NULL) stats->drops_inserted++;
               }
             }
@@ -658,7 +640,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
               !local_used_or_written_from(fn, pix, bi, si + 1, mp.root, live_out_bi, nplaces)) {
             const HirPlaceId rp = mp.root < pix->nlocals ? pix->root[mp.root] : HIR_NO_PLACE;
             if (rp != HIR_NO_PLACE && st[rp] == HSTATE_MAYBE) {
-              if (emit) emit_partial_drops(prog, fn, rp, st, flags, nplaces, NULL, &out, s.pos, s.ast, stats);
+              if (emit) hir_emit_partial_drops(prog, fn, rp, st, flags, nplaces, NULL, &out, s.pos, s.ast, stats);
               FOR_LOCAL_PLACES(pix, mp.root, j) { st[j] = HSTATE_MOVED; if (emit) emit_flag(&out, flags[j], false, s.pos, s.ast); }
             }
           }
@@ -674,14 +656,14 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
       bool partial_dead = false;
       if (emit) {
         for (size_t pk = parked != NULL ? parked->len : 0; pk > 0; pk--) {
-          const ParkedClose pc = parked->ptr[pk - 1];
+          const HirParkedClose pc = parked->ptr[pk - 1];
           if (pc.owner != s.local) continue;
           emit_drop(&out, pc.place, pc.flag, s.pos, s.ast);
           emit_flag(&out, pc.flag, false, s.pos, s.ast);
         }
         const HirPlaceId root_pid = s.local < pix->nlocals ? pix->root[s.local] : HIR_NO_PLACE;
         if (root_pid != HIR_NO_PLACE && (fn->locals.ptr[s.local].flags & HIR_LF_ALIAS) == 0 &&
-            (ty_needs_drop(prog, fn->locals.ptr[s.local].ty) ||
+            (hir_ty_needs_drop(prog, fn->locals.ptr[s.local].ty) ||
              (fn->locals.ptr[s.local].ty == MS_TY_NONE && (fn->locals.ptr[s.local].flags & HIR_LF_VAR) != 0))) {
           if (st[root_pid] == HSTATE_LIVE) {
             emit_drop(&out, root_pid, HIR_NO_LOCAL, s.pos, s.ast);
@@ -689,9 +671,9 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           } else if (st[root_pid] == HSTATE_MAYBE) {
             if (s.local < pix->nlocals && pix->proj_moved[s.local] != 0 && has_partial_child(fn, pix, s.local, root_pid, st)) {
               partial_dead = true;
-              emit_partial_drops(prog, fn, root_pid, st, flags, nplaces, NULL, &out, s.pos, s.ast, stats);
+              hir_emit_partial_drops(prog, fn, root_pid, st, flags, nplaces, NULL, &out, s.pos, s.ast, stats);
             } else {
-              const HirLocal fid = ensure_drop_flag(fn, flags, root_pid, stats);
+              const HirLocal fid = hir_ensure_drop_flag(fn, flags, root_pid, stats);
               emit_drop(&out, root_pid, fid, s.pos, s.ast);
               emit_flag(&out, fid, false, s.pos, s.ast);
               if (stats != NULL) stats->drops_inserted++;
@@ -749,15 +731,16 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   const uint32_t nb = (uint32_t)fn->blocks.len;
   const uint32_t nplaces = (uint32_t)fn->places.len;
   const uint32_t nwords = (nplaces + 63u) / 64u + 1u;
-  HirPlaceIndex pix = place_index_build(fn, nplaces);
+  MsArena arena = ms_arena_new();
+  HirPlaceIndex pix = place_index_build(&arena, fn, nplaces);
 
-  HirBlock *rpo = ms_alloc(nb * sizeof *rpo);
-  const uint32_t nrpo = compute_rpo(fn, rpo);
+  HirBlock *rpo = MS_ARENA_NEW_ARRAY_UNINIT(&arena, HirBlock, nb + 1);
+  const uint32_t nrpo = hir_compute_rpo(fn, rpo);
 
   /* Pass 1: Place-level backward liveness fixpoint. */
-  uint64_t *live_in = ms_alloc_zeroed((size_t)nb * nwords * sizeof *live_in);
-  uint64_t *live_out = ms_alloc_zeroed((size_t)nb * nwords * sizeof *live_out);
-  uint64_t *scratch = ms_alloc_zeroed((size_t)nwords * sizeof *scratch);
+  uint64_t *live_in = MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * nwords);
+  uint64_t *live_out = MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * nwords);
+  uint64_t *scratch = MS_ARENA_NEW_ARRAY(&arena, uint64_t, nwords);
   bool changed = true;
   while (changed) {
     changed = false;
@@ -765,15 +748,14 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
       const HirBlock bi = rpo[ri - 1];
       uint64_t *lo = live_out + (size_t)bi * nwords;
       uint64_t *li = live_in + (size_t)bi * nwords;
-      for (uint32_t w = 0; w < nwords; w++) lo[w] = 0;
+      __builtin_memset(lo, 0, (size_t)nwords * sizeof *lo);
       const HirTerm *term = &fn->blocks.ptr[bi].term;
-      const uint32_t ns = term_succ_count(term);
+      const uint32_t ns = hir_term_succ_count(term);
       for (uint32_t s = 0; s < ns; s++) {
-        const HirBlock sb = term_succ_at(term, s);
-        const uint64_t *s_in = live_in + (size_t)sb * nwords;
+        const uint64_t *s_in = live_in + (size_t)hir_term_succ_at(term, s) * nwords;
         for (uint32_t w = 0; w < nwords; w++) lo[w] |= s_in[w];
       }
-      for (uint32_t w = 0; w < nwords; w++) scratch[w] = lo[w];
+      __builtin_memcpy(scratch, lo, (size_t)nwords * sizeof *scratch);
       block_liveness_backward(prog, hir, fn, &pix, bi, scratch, nplaces, false, NULL);
       for (uint32_t w = 0; w < nwords; w++) {
         if (scratch[w] != li[w]) { li[w] = scratch[w]; changed = true; }
@@ -782,21 +764,20 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   }
   for (uint32_t ri = 0; ri < nrpo; ri++) {
     const HirBlock bi = rpo[ri];
-    for (uint32_t w = 0; w < nwords; w++) scratch[w] = live_out[(size_t)bi * nwords + w];
+    __builtin_memcpy(scratch, live_out + (size_t)bi * nwords, (size_t)nwords * sizeof *scratch);
     block_liveness_backward(prog, hir, fn, &pix, bi, scratch, nplaces, true, stats);
   }
-  ms_free(scratch);
 
   /* Pass 2: Forward 2-bit place move-state + active borrow-set CFG fixpoint. */
   ActiveBorrowList borrow_sites = {0};
   collect_borrow_sites(prog, fn, &pix, &borrow_sites);
   const uint32_t bwords = borrow_sites.len > 0 ? (uint32_t)((borrow_sites.len + 63) / 64) : 0u;
-  uint64_t *in_borrows = bwords > 0 ? ms_alloc_zeroed((size_t)nb * bwords * sizeof *in_borrows) : NULL;
-  uint64_t *cur_borrows = bwords > 0 ? ms_alloc_zeroed((size_t)bwords * sizeof *cur_borrows) : NULL;
-  uint8_t *in_st = ms_alloc_zeroed((size_t)nb * (nplaces + 1));
-  uint8_t *has_in = ms_alloc_zeroed(nb);
-  uint8_t *cur_st = ms_alloc_zeroed(nplaces + 1);
-  HirLocal *flags = ms_alloc((nplaces + 1) * sizeof *flags);
+  uint64_t *in_borrows = bwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * bwords) : NULL;
+  uint64_t *cur_borrows = bwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, bwords) : NULL;
+  uint8_t *in_st = MS_ARENA_NEW_ARRAY(&arena, uint8_t, (size_t)nb * (nplaces + 1));
+  uint8_t *has_in = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nb);
+  uint8_t *cur_st = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nplaces + 1);
+  HirLocal *flags = MS_ARENA_NEW_ARRAY_UNINIT(&arena, HirLocal, nplaces + 1);
   for (uint32_t i = 0; i <= nplaces; i++) flags[i] = HIR_NO_LOCAL;
 
   has_in[0] = 1;
@@ -810,19 +791,19 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
     for (uint32_t ri = 0; ri < nrpo; ri++) {
       const HirBlock bi = rpo[ri];
       if (!has_in[bi]) continue;
-      for (uint32_t p = 0; p < nplaces; p++) cur_st[p] = in_st[(size_t)bi * nplaces + p];
-      for (uint32_t w = 0; w < bwords; w++) cur_borrows[w] = in_borrows[(size_t)bi * bwords + w];
+      __builtin_memcpy(cur_st, in_st + (size_t)bi * nplaces, nplaces);
+      if (bwords > 0) __builtin_memcpy(cur_borrows, in_borrows + (size_t)bi * bwords, (size_t)bwords * sizeof *cur_borrows);
       transfer_block(prog, hir, fn, &pix, bi, cur_st, nplaces, flags, &borrow_sites, cur_borrows,
                      live_out + (size_t)bi * nwords, NULL, false, NULL, NULL);
       const HirTerm *term = &fn->blocks.ptr[bi].term;
-      const uint32_t ns = term_succ_count(term);
+      const uint32_t ns = hir_term_succ_count(term);
       for (uint32_t s = 0; s < ns; s++) {
-        const HirBlock sb = term_succ_at(term, s);
+        const HirBlock sb = hir_term_succ_at(term, s);
         uint8_t *dst_in = in_st + (size_t)sb * nplaces;
         if (!has_in[sb]) {
           has_in[sb] = 1;
-          for (uint32_t p = 0; p < nplaces; p++) dst_in[p] = cur_st[p];
-          for (uint32_t w = 0; w < bwords; w++) in_borrows[(size_t)sb * bwords + w] = cur_borrows[w];
+          __builtin_memcpy(dst_in, cur_st, nplaces);
+          if (bwords > 0) __builtin_memcpy(in_borrows + (size_t)sb * bwords, cur_borrows, (size_t)bwords * sizeof *cur_borrows);
           changed = true;
         } else {
           for (uint32_t p = 0; p < nplaces; p++) {
@@ -846,19 +827,19 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
     const HirBlock bi = rpo[ri];
     if (!has_in[bi]) continue;
     for (uint32_t p = 0; p < nplaces; p++) {
-      if (in_st[(size_t)bi * nplaces + p] == HSTATE_MAYBE && ty_needs_drop(prog, fn->places.ptr[p].ty)) {
-        (void)ensure_drop_flag(fn, flags, p, stats);
+      if (in_st[(size_t)bi * nplaces + p] == HSTATE_MAYBE && hir_ty_needs_drop(prog, fn->places.ptr[p].ty)) {
+        (void)hir_ensure_drop_flag(fn, flags, p, stats);
       }
     }
   }
-  ParkedCloseList parked = {0};
+  HirParkedCloseList parked = {0};
   const uint32_t err_before = (stats != NULL ? stats->move_errors + stats->borrow_errors : 0u);
   const size_t diag_before = diags != NULL ? diags->len : 0u;
   for (uint32_t ri = 0; ri < nrpo; ri++) {
     const HirBlock bi = rpo[ri];
     if (!has_in[bi]) continue;
-    for (uint32_t p = 0; p < nplaces; p++) cur_st[p] = in_st[(size_t)bi * nplaces + p];
-    for (uint32_t w = 0; w < bwords; w++) cur_borrows[w] = in_borrows[(size_t)bi * bwords + w];
+    __builtin_memcpy(cur_st, in_st + (size_t)bi * nplaces, nplaces);
+    if (bwords > 0) __builtin_memcpy(cur_borrows, in_borrows + (size_t)bi * bwords, (size_t)bwords * sizeof *cur_borrows);
     transfer_block(prog, hir, fn, &pix, bi, cur_st, nplaces, flags, &borrow_sites, cur_borrows,
                    live_out + (size_t)bi * nwords, &parked, true, stats, diags);
   }
@@ -874,7 +855,7 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   for (size_t pk = 0; pk < parked.len; pk++) {
     hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .local = parked.ptr[pk].flag});
   }
-  parked_close_list_free(&parked);
+  hir_parked_close_list_free(&parked);
   if (init_flags.len > 0) {
     HirBlockData *entry = &fn->blocks.ptr[0];
     for (size_t i = 0; i < entry->stmts.len; i++) hir_stmt_list_push(&init_flags, entry->stmts.ptr[i]);
@@ -883,17 +864,8 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   }
 
   if (stats != NULL) stats->funcs++;
-  ms_free(flags);
-  ms_free(cur_st);
-  ms_free(has_in);
-  ms_free(in_st);
-  ms_free(cur_borrows);
-  ms_free(in_borrows);
   active_borrow_list_free(&borrow_sites);
-  ms_free(live_out);
-  ms_free(live_in);
-  ms_free(rpo);
-  place_index_free(&pix);
+  ms_arena_free(&arena);
   return err_after == err_before && diag_after == diag_before;
 }
 

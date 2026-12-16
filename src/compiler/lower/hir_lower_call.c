@@ -274,12 +274,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
     for (uint32_t i = 0; i < total; i++) {
       const MirTy fty = hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields[i].ty;
-      if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-        const MsExpr *def = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-        args[i] = hl_emit_default_val(hl, call->args[i].node.module, def, fty);
-      } else {
-        args[i] = hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
-      }
+      args[i] = (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED)
+                    ? hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL)
+                    : hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
     }
     const MirValue made = mir_b_emit(hl->b, MOP_AltNew, args, total, mir_imm_case(d->id, call->callee.index), dst_ty);
     hl_store_call_result(hl, t, made, dst_ty, true);
@@ -300,11 +297,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     } else {
       for (uint32_t i = 0; i < total; i++) {
         const MirTy fty = hl->cx->module->type_defs.ptr[d->id].fields[i].ty;
-        if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-          args[i] = hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL);
-        } else {
-          args[i] = hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
-        }
+        args[i] = (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED)
+                      ? hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL)
+                      : hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
       }
       made = mir_b_emit(hl->b, MOP_TypeNew, args, total, mir_imm_type(d->id), dst_ty);
     }
@@ -355,9 +350,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       args[0] = recv;
       for (uint32_t i = 1; i < total; i++) {
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
-          const MirTy pty = iface->methods[idx].params[i - 1];
-          const MsExpr *def_e = call->args[i].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, i) : NULL;
-          args[i] = hl_emit_default_val(hl, call->args[i].node.module, def_e, pty);
+          args[i] = hl_emit_default_arg(hl, t, call, i, iface->methods[idx].params[i - 1], args, NULL, NULL);
           continue;
         }
         const HirOperand op = hl_call_arg_op(t, call, i);

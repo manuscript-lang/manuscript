@@ -33,4 +33,4 @@ fn bad_stored_in_list() List[fn() String?] {
 	var xs = ["A".repeat(120)]
 	return [xs.pop]
 }
-// expect-error: MS3000 23:5 returned borrow outlives local `c`; return an owned `.clone()` instead
+// expect-error: MS3000 23:5 returned borrow outlives its owner; return an owned `.clone()` instead

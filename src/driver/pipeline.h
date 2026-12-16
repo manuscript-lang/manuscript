@@ -23,7 +23,7 @@ typedef struct ObjectScratch {
 
 typedef struct BackendOptions {
   bool optimize, verify, verify_final, tests, bench, unchecked, count_ops, llvm_vectorize;
-  uint32_t cl_threads, wide_leaves, units;
+  uint32_t cl_threads, units;
   size_t unit_bytes;
   MsSpan cranelift, llvm, cpu, features, output;
   MsCache *cache;

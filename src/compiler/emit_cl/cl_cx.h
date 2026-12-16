@@ -42,14 +42,6 @@ typedef enum ClPost {
   CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
-typedef struct ClCell {
-  bool wide, made, is_slot, has_incoming, local;
-  cl_slot slot;
-  cl_val addr, incoming;
-  uint32_t *offsets;
-  uint32_t bytes, def_block, last_use;
-} ClCell;
-
 typedef struct ClCx {
   ClModule *mod;
   const MirModule *module;
@@ -59,12 +51,6 @@ typedef struct ClCx {
   MsArena *arena;
   cl_fn *fb;
   const char *why;
-  uint32_t wide_leaves;
-  ClCell *cells;
-  struct ClTemp { cl_slot slot; uint32_t bytes; } *temps;
-  uint32_t ntemps, cap_temps, temps_used;
-  struct ClPooled { cl_slot slot; uint32_t bytes; bool busy; } *pool;
-  uint32_t npool, cap_pool;
   cl_val *regs;
   uint32_t *first;
   cl_block *blocks;
@@ -84,7 +70,6 @@ static inline MirTy clx_value_type(const ClCx *cx, MirValue value) { return mir_
 static inline MsSpan clx_value_leaves(ClCx *cx, MirValue value) { return clx_leaves(cx, clx_value_type(cx, value)); }
 static inline bool clx_is_indirect(ClCx *cx, MirTy type) { return mir_type_mem(cx->layouts, type).size > CLX_DIRECT_BYTES; }
 static inline cl_val clx_const(ClCx *cx, int64_t k) { return cl_i64const(cx->fb, k); }
-static inline bool clx_is_wide(const ClCx *cx, MirValue value) { return cx->cells != NULL && cx->cells[value].wide; }
 
 static inline cl_type clx_reg_type(MirLeaf leaf) {
   return leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_F32 ? CL_F64 : (leaf == MIR_LEAF_I8 ? CL_I8 : CL_I64);
@@ -125,8 +110,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled);
 typedef struct ClIf { cl_block then, join; uint32_t words; } ClIf;
 ClIf clx_if_begin(ClCx *cx, cl_val condition, uint32_t words);
 void clx_if_end(ClCx *cx, const ClIf *branch, const cl_val *values, cl_val *joined);
-cl_val clx_cell(ClCx *cx, MirValue value);
-void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load);
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
 bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled);

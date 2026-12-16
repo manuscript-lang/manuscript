@@ -15,5 +15,5 @@ fn main() Void {
 	print(of_local(1))
 	print(of_closure([" a "])[0])
 }
-// expect-error: MS3000 6:30 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 11:5 returned borrow outlives local `text`; return an owned `.clone()` instead
+// expect-error: MS3000 6:30 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 11:5 returned borrow outlives its owner; return an owned `.clone()` instead

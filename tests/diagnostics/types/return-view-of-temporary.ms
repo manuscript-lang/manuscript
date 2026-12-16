@@ -16,4 +16,4 @@ fn header(source &String) String {
 export fn main() UInt {
 	return header("// removed: a long long long long value here").length()
 }
-// expect-error: MS3000 10:13 returned borrow outlives temporary value; return an owned `.clone()` instead
+// expect-error: MS3000 10:13 returned borrow outlives its owner; return an owned `.clone()` instead

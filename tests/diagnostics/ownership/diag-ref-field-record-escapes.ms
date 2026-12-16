@@ -22,5 +22,5 @@ fn copy(hold names &List[String]) Cursor {
 	c := Cursor(names, 0)
 	return c.clone()
 }
-// expect-error: MS3000 14:5 returned value borrows from `names`, which is not marked `hold`; mark `names` as `hold` or return `.clone()`
+// expect-error: MS3000 14:5 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`
 // expect-error: MS3000 23:14 a type with a `&` field borrows from another owner and cannot be cloned; clone the specific field you need

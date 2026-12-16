@@ -15,5 +15,5 @@ fn f(xs &List[Int], o Int?) Void {
 
 	xs.append(n)
 }
-// expect-error: MS3000 16:8 cannot pass borrow of immutable `xs` to a `var` parameter; declare `xs` as `var` or pass `var`
-// expect-error: MS3000 9:16 cannot pass borrow of immutable `xs` to a `var` parameter; declare `xs` as `var` or pass `var`
+// expect-error: MS3000 16:8 cannot mutate or bind `var` to immutable borrow `xs`; declare `xs` as `var` or pass `var`
+// expect-error: MS3000 9:16 cannot mutate or bind `var` to immutable borrow `xs`; declare `xs` as `var` or pass `var`

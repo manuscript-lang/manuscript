@@ -412,7 +412,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       }
       const MirTyData *ld = mir_ty_data(hl->cx->module, lty);
       if (lty == rty && ld != NULL &&
-          (ld->kind == MK_TYPE || ld->kind == MK_ALT || ld->kind == MK_ARRAY ||
+          (ld->kind == MK_TYPE || ld->kind == MK_ALTERNATIVE || ld->kind == MK_ARRAY ||
            (ld->kind == MK_OBJ && ld->obj_class == MIR_OBJ_COLLECTION))) {
         const MirValue eq = hl_emit_eq_val(hl, lhs, rhs, lty);
         hl_emit_unwind_check(hl);
@@ -569,7 +569,7 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   MirTy sty = MIR_VOID;
   const MirValue scrut = hl_deref_val(hl, hl_load_operand(hl, t->value, false, &sty), &sty);
   const MirTyData *sd = mir_ty_data(hl->cx->module, sty);
-  const bool is_alt = sd->kind == MK_ALT, is_iface = sd->kind == MK_IFACE, is_opt = is_alt && sd->is_opt;
+  const bool is_alt = sd->kind == MK_ALTERNATIVE, is_iface = sd->kind == MK_IFACE, is_opt = is_alt && sd->is_opt;
   const MsTy scrut_ms =
       is_iface && t->expr->u.match.scrutinee != NULL
           ? ms_ty_subst(&hl->cx->program->types, ms_facts_type(hl->facts, t->expr->u.match.scrutinee->id),
@@ -661,16 +661,8 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       if (mir_needs_drop(cx->module, rty)) mir_b_forget(b, res);
       if (mid_fn) {
         for (size_t i = hl->hfn->locals.len; i > 0; i--) {
-          const size_t k = i - 1;
-          if (hl->res_closer[k] == MIR_NONE || hl->res_live[k] == MIR_NONE) continue;
-          const MirBlock crun = mir_b_new_block(b), cdone = mir_b_new_block(b);
-          mir_b_cond_enter(b, mir_b_load(b, hl->res_live[k], MIR_BOOL), crun, cdone);
-          mir_b_store(b, hl->res_live[k], mir_b_bconst(b, false));
-          hl_call_void_rt(hl, "msrt_shield_enter");
-          (void)mir_b_call1(b, hl->res_closer[k], hl->slots[k]);
-          hl_call_void_rt(hl, "msrt_shield_exit");
-          mir_b_jmp(b, cdone);
-          mir_b_enter(b, cdone);
+          const uint32_t k = (uint32_t)(i - 1);
+          if (hl->res_closer[k] != MIR_NONE && hl->res_live[k] != MIR_NONE) hl_emit_guarded_cleanup(hl, k, true, true);
         }
         mir_b_ret(b, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), b->func.ret));
       } else {

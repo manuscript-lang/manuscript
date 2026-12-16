@@ -21,4 +21,4 @@ fn copy(var o &Outer) Inner {
 	inner.tags.append("taken")
 	return inner
 }
-// expect-error: MS3000 16:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 16:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

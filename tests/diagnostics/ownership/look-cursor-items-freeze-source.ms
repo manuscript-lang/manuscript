@@ -21,4 +21,4 @@ fn main() Void {
 	print(first)
 	print(second)
 }
-// expect-error: MS3000 20:11 cannot mutate `names` while `first` still borrows it; finish using `first` first, or clone before mutating
+// expect-error: MS3000 20:11 cannot mutate `names` while a borrow of it is still live; finish using the borrow first, or clone before mutating

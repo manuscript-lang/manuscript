@@ -28,7 +28,7 @@ static inline uint32_t mir_ty_scope(MirTy type) { return type >> MIR_SCOPE_SHIFT
 typedef enum MirTyKind {
   MK_VOID, MK_BOOL, MK_INT, MK_FLOAT, MK_INT8, MK_INT16, MK_INT32, MK_FLOAT32, MK_UINT8, MK_UINT16,
   MK_UINT32, MK_UINT64, MK_STR, MK_PTR,
-  MK_TYPE, MK_ALT, MK_OBJ, MK_FN, MK_IFACE, MK_ARRAY, MK_REF, MK_VEC
+  MK_TYPE, MK_ALTERNATIVE, MK_OBJ, MK_FN, MK_IFACE, MK_ARRAY, MK_REF, MK_VEC
 } MirTyKind;
 
 typedef enum MirObjClass { MIR_OBJ_HANDLE = 0, MIR_OBJ_COLLECTION, MIR_OBJ_VALUE } MirObjClass;
@@ -178,7 +178,7 @@ typedef struct MirBlockData { MirBlockParamList params; MirInstList insts; MirTe
 MS_LIST_DEFINE(MirBlockList, mir_block_list, MirBlockData)
 
 typedef enum MirLinkage { ML_INTERNAL, ML_EXPORT, ML_IMPORT } MirLinkage;
-typedef enum MirInline { MINL_AUTO, MINL_ALWAYS, MINL_NEVER } MirInline;
+typedef enum MirInline { MINL_AUTO, MINL_NEVER } MirInline;
 typedef enum MirFuncKind { MFK_NORMAL, MFK_CLOSURE, MFK_METHOD } MirFuncKind;
 typedef struct MirCaptureCloser { uint32_t capture, func; } MirCaptureCloser;
 typedef struct MirScope { MsName name; uint32_t file, parent, call_line; } MirScope;
@@ -337,7 +337,7 @@ static inline bool mir_ty_is_set(const MirModule *m, MirTy type, MirTy *key_out)
   if (key_out != NULL) *key_out = td->map_key1 - 1;
   return true;
 }
-static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALT && !d->is_opt; }
+static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALTERNATIVE && !d->is_opt; }
 static inline MirTy mir_opt_elem(const MirModule *m, MirTy opt) { return mir_ty_data(m, opt)->elem; }
 bool mir_needs_drop(const MirModule *module, MirTy type);
 

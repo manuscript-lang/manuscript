@@ -30,5 +30,5 @@ fn main() Void {
 	read_only(l)
 	print(l.list())
 }
-// expect-error: MS3000 18:5 cannot bind `var` to a borrow of immutable `l`; declare `l` as `var` or pass `var`
-// expect-error: MS3000 19:8 cannot pass borrow of immutable `l` to a `var` parameter; declare `l` as `var` or pass `var`
+// expect-error: MS3000 18:5 cannot mutate or bind `var` to immutable borrow `l`; declare `l` as `var` or pass `var`
+// expect-error: MS3000 19:8 cannot mutate or bind `var` to immutable borrow `l`; declare `l` as `var` or pass `var`

@@ -92,11 +92,11 @@ fn poll_nested(log &List[Int], start Int) Void {
 		outer += 1
 	}
 }
-// expect-error: MS3000 7:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 16:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 28:17 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 40:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 49:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 64:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 73:13 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
-// expect-error: MS3000 88:17 cannot pass borrow of immutable `log` to a `var` parameter; declare `log` as `var` or pass `var`
+// expect-error: MS3000 7:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 16:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 28:17 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 40:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 49:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 64:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 73:13 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`
+// expect-error: MS3000 88:17 cannot mutate or bind `var` to immutable borrow `log`; declare `log` as `var` or pass `var`

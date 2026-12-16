@@ -14,4 +14,4 @@ fn probe() Int {
 	return number
 }
 // expect-error: MS3000 8:19 `key` was already moved; clone it before moving, borrow it instead, or stop using it after the move
-// expect-error: MS3000 7:12 cannot mutate immutable `values` via a `var` parameter; declare `values` as `var`
+// expect-error: MS3000 7:12 cannot mutate immutable `values`; declare `values` as `var` or pass `var`

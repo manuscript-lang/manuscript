@@ -222,7 +222,7 @@ bool clx_emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cg
     tables_data = cl_declare_data(mod.cl, clx_c_name(&text, cgu->table_symbol), CL_EXPORT, 0, 0);
     main_tables = multi && cgu->defines_main ? cl_declare_data(mod.cl, "ms_tables", CL_IMPORT, 0, 0) : tables_data;
   }
-  bool ok = true; cl_fn *fb = cl_fn_new(mod.cl); cx.fb = fb; cx.places = options->places; cx.wide_leaves = options->wide_leaves;
+  bool ok = true; cl_fn *fb = cl_fn_new(mod.cl); cx.fb = fb; cx.places = options->places;
   for (uint32_t li = 0; li < nfuncs; li++) {
     const uint32_t gfi = cgu->funcs[li]; cx.func = &module->funcs.ptr[gfi]; cx.index = gfi; cx.why = NULL; cx.scope_base = scope_base[li]; cx.body_scope = total_scopes + li + 1;
     if (clx_lower_function(&cx)) continue;
@@ -342,100 +342,13 @@ void clx_if_end(ClCx *cx, const ClIf *branch, const cl_val *values, cl_val *join
   for (uint32_t w = 0; w < branch->words; w++) joined[w] = cl_block_param(f, branch->join, w);
 }
 
-/* ---- stack cells for wide values ---- */
-
-static void note_use(ClCx *cx, MirValue value, uint32_t block, uint32_t at) {
-  ClCell *cell = &cx->cells[value]; if (!cell->wide) return;
-  if (cell->def_block != block + 1) cell->local = false; else if (at > cell->last_use) cell->last_use = at;
-}
-
-static void clx_cell_define(ClCx *cx, MirValue value) {
-  ClCell *cell = &cx->cells[value]; const uint32_t bytes = cell->bytes < 8 ? 8 : cell->bytes; uint32_t at = 0;
-  while (at < cx->npool && (cx->pool[at].busy || cx->pool[at].bytes != bytes)) at++;
-  if (at == cx->npool) {
-    if (cx->npool == cx->cap_pool) { cx->cap_pool = cx->cap_pool == 0 ? 8 : cx->cap_pool * 2; cx->pool = ms_realloc(cx->pool, cx->cap_pool * sizeof *cx->pool); }
-    cx->pool[cx->npool++] = (struct ClPooled){.slot = cl_stack_slot(cx->fb, bytes, 3), .bytes = bytes};
-  }
-  cx->pool[at].busy = true; cell->slot = cx->pool[at].slot; cell->is_slot = cell->made = true;
-}
-
-static void clx_plan_cells(ClCx *cx) {
-  cx->cells = NULL; if (cx->wide_leaves == 0) return;
-  const MirFunc *func = cx->func; ClCell *cells = MS_ARENA_NEW_ARRAY(cx->arena, ClCell, func->values.len + 1);
-  for (uint32_t v = 0; v < func->values.len; v++) {
-    const MsSpan leaves = clx_value_leaves(cx, v); if (leaves.len <= cx->wide_leaves) continue;
-    cells[v].offsets = MS_ARENA_NEW_ARRAY(cx->arena, uint32_t, leaves.len + 1);
-    cells[v].bytes = mir_type_layout(cx->layouts, clx_value_type(cx, v), cells[v].offsets).size; cells[v].wide = true;
-  }
-  cx->cells = cells;
-  for (uint32_t b = 0; b < func->blocks.len; b++)
-    for (uint32_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
-      const MirValue res = func->blocks.ptr[b].insts.ptr[i].res;
-      if (res != MIR_NONE && cx->cells[res].wide) { cx->cells[res].local = true; cx->cells[res].def_block = b + 1; cx->cells[res].last_use = i; }
-    }
-  for (uint32_t b = 0; b < func->blocks.len; b++) {
-    const MirBlockData *data = &func->blocks.ptr[b];
-    for (uint32_t i = 0; i < data->insts.len; i++) {
-      const MirInst *inst = &data->insts.ptr[i];
-      for (uint32_t arg = 0; arg < inst->nargs; arg++) note_use(cx, inst->args[arg], b, i);
-      if (inst->op == MOP_PtrOf && cx->cells[inst->args[0]].wide) cx->cells[inst->args[0]].local = false;
-    }
-    const MirTerm *term = &data->term; const uint32_t end = (uint32_t)data->insts.len;
-    if (term->value != MIR_NONE) note_use(cx, term->value, b, end);
-    for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
-      const MirTarget *edge = mir_term_target_const(term, t);
-      for (uint32_t arg = 0; arg < edge->nargs; arg++) note_use(cx, edge->args[arg], b, end);
-    }
-  }
-}
-
-cl_val clx_cell(ClCx *cx, MirValue value) {
-  ClCell *cell = &cx->cells[value];
-  if (!cell->made) { cell->slot = cl_stack_slot(cx->fb, cell->bytes < 8 ? 8 : cell->bytes, 3); cell->is_slot = cell->made = true; }
-  return cell->is_slot ? cl_stack_addr(cx->fb, cell->slot, 0) : cell->addr;
-}
-
-static cl_val plus(ClCx *cx, cl_val base, uint32_t offset) { return offset == 0 ? base : cl_iadd(cx->fb, base, clx_const(cx, offset)); }
-static uint32_t run_end(const uint32_t *offsets, MsSpan leaves, uint32_t at, uint32_t end) {
-  uint32_t next = at + 1; while (next < end && offsets[next] == offsets[next - 1] + mir_leaf_size((MirLeaf)leaves.ptr[next - 1])) next++; return next;
-}
-static uint32_t run_bytes(const uint32_t *offsets, MsSpan leaves, uint32_t at, uint32_t next) { return offsets[next - 1] + mir_leaf_size((MirLeaf)leaves.ptr[next - 1]) - offsets[at]; }
-
-void clx_copy_cell_bytes(ClCx *cx, MirValue value, cl_val base, bool load) {
-  const MsSpan leaves = clx_value_leaves(cx, value); const uint32_t *offsets = cx->cells[value].offsets; const cl_val cell = clx_cell(cx, value);
-  for (uint32_t at = 0; at < leaves.len;) {
-    const uint32_t next = run_end(offsets, leaves, at, (uint32_t)leaves.len), bytes = run_bytes(offsets, leaves, at, next);
-    const cl_val a = plus(cx, cell, offsets[at]), b = plus(cx, base, offsets[at]);
-    if (load) cl_copy(cx->fb, a, b, bytes); else cl_copy(cx->fb, b, a, bytes);
-    at = next;
-  }
-}
-
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count) {
-  if (count == 0) return;
-  bool same = clx_is_wide(cx, dst) && clx_is_wide(cx, src);
-  if (same) {
-    const MsSpan dl = clx_value_leaves(cx, dst), sl = clx_value_leaves(cx, src);
-    const uint32_t *doff = cx->cells[dst].offsets, *soff = cx->cells[src].offsets;
-    for (uint32_t i = 0; i < count && same; i++) same = dl.ptr[to + i] == sl.ptr[from + i] && doff[to + i] - doff[to] == soff[from + i] - soff[from];
-  }
-  if (!same) { for (uint32_t i = 0; i < count; i++) clx_copy_leaf(cx, dst, to + i, src, from + i); return; }
-  const MsSpan leaves = clx_value_leaves(cx, dst); const uint32_t *doff = cx->cells[dst].offsets, *soff = cx->cells[src].offsets;
-  const cl_val dcell = clx_cell(cx, dst), scell = clx_cell(cx, src);
-  for (uint32_t at = to; at < to + count;) {
-    const uint32_t next = run_end(doff, leaves, at, to + count);
-    cl_copy(cx->fb, plus(cx, dcell, doff[at]), plus(cx, scell, soff[from + (at - to)]), run_bytes(doff, leaves, at, next)); at = next;
-  }
+  for (uint32_t i = 0; i < count; i++) clx_copy_leaf(cx, dst, to + i, src, from + i);
 }
 
 void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count) {
   const MsSpan leaves = clx_value_leaves(cx, dst);
-  if (!clx_is_wide(cx, dst)) { for (uint32_t i = 0; i < count; i++) clx_zero_leaf(cx, dst, from + i, (MirLeaf)leaves.ptr[from + i]); return; }
-  const uint32_t *offsets = cx->cells[dst].offsets; const cl_val cell = clx_cell(cx, dst);
-  for (uint32_t at = from; at < from + count;) {
-    const uint32_t next = run_end(offsets, leaves, at, from + count);
-    cl_fill(cx->fb, plus(cx, cell, offsets[at]), 0, run_bytes(offsets, leaves, at, next)); at = next;
-  }
+  for (uint32_t i = 0; i < count; i++) clx_zero_leaf(cx, dst, from + i, (MirLeaf)leaves.ptr[from + i]);
 }
 
 /* ---- alternatives and optionals ---- */
@@ -503,7 +416,7 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_AltPlain: {
     const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])), *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
-    if (from->kind == MK_ALT && to->kind == MK_ALT && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
+    if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
     return true;
   }
@@ -514,28 +427,13 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- block edges, terminators, instructions, function driver ---- */
 
-static uint32_t arg_words(ClCx *cx, MirValue arg) { return clx_is_wide(cx, arg) ? 1 : (uint32_t)clx_value_leaves(cx, arg).len; }
+static uint32_t arg_words(ClCx *cx, MirValue arg) { return (uint32_t)clx_value_leaves(cx, arg).len; }
 
 static uint32_t edge_values(ClCx *cx, const MirTarget *target, cl_val **out) {
   uint32_t count = 0, at = 0; for (uint32_t arg = 0; arg < target->nargs; arg++) count += arg_words(cx, target->args[arg]);
-  cl_val *values = ms_alloc((count + 1) * sizeof(cl_val)); const MirBlockData *dst = &cx->func->blocks.ptr[target->block];
+  cl_val *values = ms_alloc((count + 1) * sizeof(cl_val));
   for (uint32_t arg = 0; arg < target->nargs; arg++) {
     const MirValue value = target->args[arg];
-    if (clx_is_wide(cx, value)) {
-      cl_val addr = clx_cell(cx, value); bool is_param = false;
-      for (uint32_t p = 0; p < dst->params.len && !is_param; p++) is_param = dst->params.ptr[p].value == value;
-      if (is_param) {
-        const uint32_t tat = cx->temps_used++;
-        if (tat == cx->ntemps) {
-          if (cx->ntemps == cx->cap_temps) { cx->cap_temps = cx->cap_temps == 0 ? 4 : cx->cap_temps * 2; cx->temps = ms_realloc(cx->temps, cx->cap_temps * sizeof *cx->temps); }
-          cx->temps[cx->ntemps++] = (struct ClTemp){.bytes = 0};
-        }
-        const uint32_t bytes = cx->cells[value].bytes;
-        if (cx->temps[tat].bytes < bytes) { cx->temps[tat].slot = cl_stack_slot(cx->fb, bytes < 8 ? 8 : bytes, 3); cx->temps[tat].bytes = bytes; }
-        const cl_val copy = cl_stack_addr(cx->fb, cx->temps[tat].slot, 0); cl_copy(cx->fb, copy, addr, bytes); addr = copy;
-      }
-      values[at++] = addr; continue;
-    }
     const uint32_t leaves = (uint32_t)clx_value_leaves(cx, value).len;
     for (uint32_t l = 0; l < leaves; l++) values[at++] = clx_get(cx, value, l);
   }
@@ -551,7 +449,7 @@ static cl_block switch_edge(ClCx *cx, const MirTarget *target) {
 }
 
 static bool lower_terminator(ClCx *cx, const MirTerm *term) {
-  cl_fn *f = cx->fb; cx->temps_used = 0;
+  cl_fn *f = cx->fb;
   switch ((MirTermKind)term->kind) {
   case MT_BR: jump_to(cx, &term->a); return true;
   case MT_CONDBR: {
@@ -598,19 +496,10 @@ static bool lower_instruction(ClCx *cx, const MirInst *inst) {
 
 static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
   const MirBlockData *data = &cx->func->blocks.ptr[block]; cx->cur = cx->blocks[block]; cl_enter(cx->fb, cx->cur);
-  if (cx->cells != NULL) for (uint32_t at = 0; at < cx->npool; at++) cx->pool[at].busy = false;
-  for (uint32_t p = 0; p < data->params.len && block != 0; p++) { const MirValue v = data->params.ptr[p].value; if (clx_is_wide(cx, v)) cl_copy(cx->fb, clx_cell(cx, v), cx->cells[v].incoming, cx->cells[v].bytes); }
   for (uint32_t i = 0; i < data->insts.len; i++) {
     const MirInst *inst = &data->insts.ptr[i]; cx->cur_block = block; cx->cur_index = i;
     if (cx->places) set_place(cx, inst->loc, body);
-    if (cx->cells != NULL && inst->res != MIR_NONE && cx->cells[inst->res].local) clx_cell_define(cx, inst->res);
     if (!lower_instruction(cx, inst)) return false;
-    if (cx->cells != NULL)
-      for (uint32_t arg = 0; arg <= inst->nargs; arg++) {
-        const MirValue v = arg < inst->nargs ? inst->args[arg] : inst->res;
-        if (v == MIR_NONE || !cx->cells[v].wide || !cx->cells[v].local || cx->cells[v].last_use != i) continue;
-        for (uint32_t at = 0; at < cx->npool; at++) if (cx->pool[at].slot.id == cx->cells[v].slot.id) cx->pool[at].busy = false;
-      }
   }
   cx->cur_block = block; cx->cur_index = (uint32_t)data->insts.len;
   if (cx->places) set_place(cx, data->term_loc, body);
@@ -623,7 +512,7 @@ bool clx_lower_function(ClCx *cx) {
   const uint32_t nvalues = (uint32_t)func->values.len, nblocks = (uint32_t)func->blocks.len;
   uint32_t *first = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, nvalues + 1), total = 0;
   for (uint32_t v = 0; v < nvalues; v++) { first[v] = total; total += (uint32_t)clx_value_leaves(cx, v).len; }
-  cx->first = first; clx_plan_cells(cx);
+  cx->first = first;
   cx->regs = MS_ARENA_NEW_ARRAY(&scratch, cl_val, total + 1); cx->blocks = MS_ARENA_NEW_ARRAY(&scratch, cl_block, nblocks + 1);
   MirBlock *order = NULL; const uint32_t reachable = mir_rpo(&scratch, func, &order);
   cx->has_result_area = false; clx_frame_areas(cx); cl_fn_begin(cx->fb, cx->mod->funcs[cx->index]);
@@ -631,11 +520,7 @@ bool clx_lower_function(ClCx *cx) {
   if (clx_leaves(cx, func->ret).len > 1) { cx->has_result_area = true; cx->result_area = cl_block_param(cx->fb, entry, param_at++); }
   for (uint32_t p = 0; p < func->nparams; p++) {
     const MirValue v = func->blocks.ptr[0].params.ptr[p].value;
-    if (clx_is_indirect(cx, func->params[p].ty)) {
-      const cl_val addr = cl_block_param(cx->fb, entry, param_at++);
-      if (clx_is_wide(cx, v)) { cx->cells[v].addr = addr; cx->cells[v].is_slot = false; cx->cells[v].made = true; } else clx_leaves_at(cx, v, addr, true);
-      continue;
-    }
+    if (clx_is_indirect(cx, func->params[p].ty)) { clx_leaves_at(cx, v, cl_block_param(cx->fb, entry, param_at++), true); continue; }
     const uint32_t leaves = (uint32_t)clx_value_leaves(cx, v).len;
     for (uint32_t l = 0; l < leaves; l++) clx_set(cx, v, l, cl_block_param(cx->fb, entry, param_at++));
   }
@@ -654,8 +539,8 @@ bool clx_lower_function(ClCx *cx) {
     const uint32_t blk = order[at]; const MirBlockData *data = &func->blocks.ptr[blk]; cx->blocks[blk] = cl_block_new(cx->fb);
     for (uint32_t idx = 0; idx < data->params.len; idx++) {
       const MirValue param = data->params.ptr[idx].value;
-      if (clx_is_wide(cx, param)) { cx->cells[param].incoming = cl_block_param_add(cx->fb, cx->blocks[blk], CL_I64); cx->cells[param].has_incoming = true; }
-      else { MsSpan leaves = clx_value_leaves(cx, param); for (uint32_t l = 0; l < leaves.len; l++) clx_set(cx, param, l, cl_block_param_add(cx->fb, cx->blocks[blk], clx_reg_type(leaves.ptr[l]))); }
+      const MsSpan leaves = clx_value_leaves(cx, param);
+      for (uint32_t l = 0; l < leaves.len; l++) clx_set(cx, param, l, cl_block_param_add(cx->fb, cx->blocks[blk], clx_reg_type(leaves.ptr[l])));
     }
     if (data->cold) cl_cold(cx->fb, cx->blocks[blk]);
   }
@@ -663,8 +548,6 @@ bool clx_lower_function(ClCx *cx) {
   const uint32_t body = mir_func_body_line(func); bool ok = true;
   for (uint32_t at = 0; ok && at < reachable; at++) ok = lower_block(cx, order[at], body);
   if (ok) { cl_seal_all(cx->fb); if (cl_fn_end(cx->fb) != 0) { cx->why = "Cranelift refused the function"; ok = false; } }
-  ms_arena_free(&scratch); cx->arena = NULL; cx->borrowed = NULL; cx->cells = NULL; cx->blocks = NULL; cx->regs = NULL; cx->first = NULL;
-  ms_free(cx->pool); cx->pool = NULL; cx->npool = cx->cap_pool = 0;
-  ms_free(cx->temps); cx->temps = NULL; cx->ntemps = cx->cap_temps = cx->temps_used = 0;
+  ms_arena_free(&scratch); cx->arena = NULL; cx->borrowed = NULL; cx->blocks = NULL; cx->regs = NULL; cx->first = NULL;
   return ok;
 }

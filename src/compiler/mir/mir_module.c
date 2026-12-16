@@ -163,7 +163,7 @@ static uint8_t initial_drop_cache(uint8_t kind) {
   case MK_VOID: case MK_BOOL: case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32: case MK_UINT8:
   case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_FLOAT: case MK_FLOAT32: case MK_PTR: case MK_REF: case MK_VEC: return 1;
   case MK_STR: case MK_OBJ: case MK_FN: case MK_IFACE: return 2;
-  case MK_TYPE: case MK_ALT: case MK_ARRAY: return 0;
+  case MK_TYPE: case MK_ALTERNATIVE: case MK_ARRAY: return 0;
   default: return 2;
   }
 }
@@ -216,7 +216,7 @@ static bool holds_ref_in(const MirModule *module, MirTy ty, MirTyList *path) {
     for (uint32_t i = 0; i < def->nfields && !found; i++) found = holds_ref_in(module, def->fields[i].ty, path);
     break;
   }
-  case MK_ALT:
+  case MK_ALTERNATIVE:
     for (uint32_t c = 0; c < module->alts.ptr[data->id].ncases && !found; c++)
       for (uint32_t f = 0; f < module->alts.ptr[data->id].cases[c].nfields && !found; f++) found = holds_ref_in(module, module->alts.ptr[data->id].cases[c].fields[f].ty, path);
     break;
@@ -256,7 +256,7 @@ MirTy mir_ty_opt(MirModule *module, MirTy elem) {
 MirTy mir_ty_type(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_TYPE, .id = id}); }
 MirTyData mir_ty_alt_key(const MirModule *module, uint32_t id) {
   const MirAltDef *def = &module->alts.ptr[id]; const bool opt = def->std == MSTD_OPTION;
-  return (MirTyData){.kind = MK_ALT, .id = id, .is_opt = opt, .elem = opt ? def->cases[1].fields[0].ty : 0};
+  return (MirTyData){.kind = MK_ALTERNATIVE, .id = id, .is_opt = opt, .elem = opt ? def->cases[1].fields[0].ty : 0};
 }
 MirTy mir_ty_alt(MirModule *module, uint32_t id) { const MirTyData key = mir_ty_alt_key(module, id); return mir_ty_intern(module, &key); }
 MirTy mir_ty_iface(MirModule *module, uint32_t id) { return mir_ty_intern(module, &(MirTyData){.kind = MK_IFACE, .id = id}); }
@@ -360,7 +360,7 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
     }
     return def->drop_fn1 == 0 && plain_items(module, ty, def->fields, offsetof(MirField, ty), sizeof(MirField), def->nfields, path, allow_ptr);
   }
-  case MK_ALT:
+  case MK_ALTERNATIVE:
     for (uint32_t i = 0; i < module->alts.ptr[data->id].ncases; i++)
       if (!plain_items(module, ty, module->alts.ptr[data->id].cases[i].fields, offsetof(MirField, ty), sizeof(MirField), module->alts.ptr[data->id].cases[i].nfields, path, allow_ptr)) return false;
     return true;
@@ -565,7 +565,7 @@ MirValue mir_b_call_rt(MirBuilder *b, uint32_t ext, const MirValue *args, uint32
 
 static bool is_variant_of(const MirModule *module, MirTy have, MirTy want) {
   const MirTyData *hd = mir_ty_data(module, have), *wd = mir_ty_data(module, want);
-  if (hd->kind != MK_ALT || wd->kind != MK_ALT) return false;
+  if (hd->kind != MK_ALTERNATIVE || wd->kind != MK_ALTERNATIVE) return false;
   const MirAltDef *ha = &module->alts.ptr[hd->id], *wa = &module->alts.ptr[wd->id];
   if (ha->borrowed == 0 || wa->borrowed != 0 || ha->name != wa->name || ha->ncases < wa->ncases) return false;
   for (uint32_t i = 0; i < wa->ncases; i++) {

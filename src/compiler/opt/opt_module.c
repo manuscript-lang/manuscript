@@ -1,128 +1,5 @@
-/* compiler/opt/opt_module.c: module-level passes — closure specialization, leaf inlining, depth stripping, and dead-function elimination. */
+/* compiler/opt/opt_module.c: module-level passes — leaf inlining, depth stripping, dead-function elimination, string/bytes reuse. */
 #include "compiler/opt/opt_internal.h"
-
-/* ---- closure specialization ---- */
-
-enum { CS_MAX_SPECS = 256, CS_MAX_INSTS = 2000, CS_MAX_ROUNDS = 6, CS_MAX_PARAMS = 4 };
-typedef struct CsSpecInfo { uint32_t count, param[CS_MAX_PARAMS], closure[CS_MAX_PARAMS]; } CsSpecInfo;
-
-static bool cs_safe_always_inline(const MirModule *m, uint32_t closure_id, uint32_t callee_id) {
-  const MirFunc *f = &m->funcs.ptr[closure_id];
-  if (f->inline_hint != MINL_AUTO || mir_inst_count(f) > 120) return false;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (mir_call_ind(in) || mir_call_method(in)) return false;
-      if (mir_call_fn(in) && (in->imm.a == closure_id || in->imm.a == callee_id)) return false;
-    }
-  }
-  return true;
-}
-
-static bool cs_param_used_as_call(const MirFunc *f, uint32_t param_idx) {
-  if (f->blocks.len == 0 || param_idx >= f->blocks.ptr[0].params.len) return false;
-  const MirValue pv = f->blocks.ptr[0].params.ptr[param_idx].value;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (mir_call_ind(in) && in->nargs > 0 && in->args[0] == pv) return true;
-      if (mir_call_fn(in) && opt_inst_uses(in, pv)) return true;
-    }
-  }
-  return false;
-}
-
-static uint32_t cs_specialize(MirModule *m, uint32_t callee_id, uint32_t param_idx, uint32_t closure_id) {
-  MirFunc spec;
-  opt_func_deep_clone(m, &m->funcs.ptr[callee_id], &spec);
-  spec.linkage = ML_INTERNAL;
-  if (cs_safe_always_inline(m, closure_id, callee_id)) m->funcs.ptr[closure_id].inline_hint = MINL_ALWAYS;
-  MsStrBuild full = ms_strbuild_new();
-  ms_strbuild_append(&full, ms_names_span(&m->names, m->funcs.ptr[callee_id].name));
-  ms_strbuild_printf(&full, ".cs%u.", param_idx);
-  ms_strbuild_append(&full, ms_names_span(&m->names, m->funcs.ptr[closure_id].name));
-  spec.name = mir_name(m, ms_strbuild_span(&full));
-  ms_strbuild_free(&full);
-  const MirValue pv = spec.blocks.ptr[0].params.ptr[param_idx].value;
-  for (uint32_t b = 0; b < spec.blocks.len; b++) {
-    MirBlockData *blk = &spec.blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      MirInst *in = &blk->insts.ptr[i];
-      if (mir_call_ind(in) && in->nargs > 0 && in->args[0] == pv) in->imm = (MirImm){.tag = MI_FUNC, .a = closure_id};
-    }
-  }
-  return mir_add_func(m, &spec);
-}
-
-bool opt_closure_spec(MirModule *m) {
-  MsArena arena = ms_arena_new();
-  OptCache made = {0};
-  bool changed = false;
-  uint32_t spec_count = 0;
-  const size_t info_cap = m->funcs.len + CS_MAX_SPECS + 16;
-  CsSpecInfo *info = MS_ARENA_NEW_ARRAY(&arena, CsSpecInfo, info_cap);
-  for (uint32_t round = 0; round < CS_MAX_ROUNDS && spec_count < CS_MAX_SPECS; round++) {
-    bool round_changed = false;
-    const uint32_t nfuncs = (uint32_t)m->funcs.len;
-    for (uint32_t fi = 0; fi < nfuncs && spec_count < CS_MAX_SPECS; fi++) {
-      const uint32_t nblocks = (uint32_t)m->funcs.ptr[fi].blocks.len, nvals = (uint32_t)m->funcs.ptr[fi].values.len;
-      if (nblocks == 0 || nvals == 0) continue;
-      uint32_t *known = opt_new_u32_none(&arena, nvals);
-      bool any = false;
-      for (uint32_t k = 0; fi < info_cap && k < info[fi].count; k++) {
-        const uint32_t p = info[fi].param[k];
-        if (p < m->funcs.ptr[fi].blocks.ptr[0].params.len) { known[m->funcs.ptr[fi].blocks.ptr[0].params.ptr[p].value] = info[fi].closure[k]; any = true; }
-      }
-      for (uint32_t b = 0; b < nblocks; b++) {
-        const MirBlockData *blk = &m->funcs.ptr[fi].blocks.ptr[b];
-        for (uint32_t i = 0; i < blk->insts.len; i++) {
-          const MirInst *in = &blk->insts.ptr[i];
-          if (in->op == MOP_ClosureNew && in->res != MIR_NONE && in->imm.tag == MI_FUNC &&
-              m->funcs.ptr[in->imm.a].kind == MFK_CLOSURE && m->funcs.ptr[in->imm.a].inline_hint != MINL_NEVER) {
-            known[in->res] = in->imm.a; any = true;
-          }
-        }
-      }
-      if (!any) continue;
-      for (uint32_t b = 0; b < nblocks && spec_count < CS_MAX_SPECS; b++) {
-        const uint32_t ninsts = (uint32_t)m->funcs.ptr[fi].blocks.ptr[b].insts.len;
-        for (uint32_t i = 0; i < ninsts && spec_count < CS_MAX_SPECS; i++) {
-          const MirInst *in = &m->funcs.ptr[fi].blocks.ptr[b].insts.ptr[i];
-          if (!mir_call_fn(in) || in->imm.a >= m->funcs.len) continue;
-          const uint32_t callee_id = in->imm.a;
-          const MirFunc *callee = &m->funcs.ptr[callee_id];
-          if (callee->blocks.len == 0 || callee->inline_hint == MINL_NEVER || callee_id == fi || mir_inst_count(callee) > CS_MAX_INSTS) continue;
-          for (uint32_t a = 0; a < in->nargs && a < callee->nparams; a++) {
-            const uint32_t g = known[in->args[a]];
-            if (g == MIR_NONE) continue;
-            bool dup = false;
-            for (uint32_t k = 0; callee_id < info_cap && k < info[callee_id].count; k++) dup |= info[callee_id].param[k] == a && info[callee_id].closure[k] == g;
-            if (dup || mir_ty_data(m, callee->params[a].ty)->kind != MK_FN || callee->params[a].mode != MM_BORROW || !cs_param_used_as_call(callee, a)) continue;
-            const uint64_t key[3] = {callee_id, a, g};
-            uint32_t spec = opt_cache_get(&made, key, 3);
-            if (spec == MIR_NONE) {
-              spec = cs_specialize(m, callee_id, a, g);
-              if (spec < info_cap) {
-                if (callee_id < info_cap) info[spec] = info[callee_id];
-                if (info[spec].count < CS_MAX_PARAMS) { info[spec].param[info[spec].count] = a; info[spec].closure[info[spec].count++] = g; }
-              }
-              opt_cache_put(&arena, &made, key, 3, spec);
-              spec_count++;
-            }
-            m->funcs.ptr[fi].blocks.ptr[b].insts.ptr[i].imm.a = spec;
-            round_changed = changed = true;
-            break;
-          }
-        }
-      }
-    }
-    if (!round_changed) break;
-  }
-  ms_arena_free(&arena);
-  return changed;
-}
 
 /* ---- leaf inlining (Debug Cranelift fast path) ---- */
 
@@ -589,8 +466,10 @@ bool opt_bytetake(MirModule *m) {
     if (!has) continue;
     MsArena arena = ms_arena_new();
     const MirBits owned = mir_owned_values(&arena, m, f, true);
-    const OptDom dom = opt_dom_build(&arena, f);
-    const MirDomTree tree = mir_dom_tree(&arena, f, dom.order, dom.reachable, dom.idom);
+    const MirPreds preds = mir_preds(&arena, f);
+    MirBlock *order = NULL;
+    const uint32_t reachable = mir_rpo(&arena, f, &order);
+    const MirDomTree tree = mir_dom_tree(&arena, f, order, reachable, mir_dominators(&arena, f, order, reachable, &preds));
     const uint32_t tot = opt_total_insts(f);
     TakeSite *sites = MS_ARENA_NEW_ARRAY(&arena, TakeSite, tot + 1);
     DropAt *drops = MS_ARENA_NEW_ARRAY(&arena, DropAt, tot + 1);
