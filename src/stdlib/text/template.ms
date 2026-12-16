@@ -51,8 +51,6 @@ call functions or run code. `max_output` bounds the size of the result.
 export opaque type Template {
 	// The parsed nodes in source order.
 	nodes List[Node]
-	// True when printed values are HTML-escaped by default.
-	html Bool
 }
 
 // Renders the template with `data` and the settings in `options`. When `data` is an
@@ -61,8 +59,7 @@ fn Template.render(data &JsonValue, options &RenderOptions = RenderOptions()) St
 	root := data.as_map().clone() or Map[String, JsonValue]()
 	var run = Run(
 		frames: [root], partials: partial_nodes(options.partials),
-		strict: options.strict, html: self.html, limit: options.max_output,
-		max_depth: options.max_depth
+		strict: options.strict, limit: options.max_output, max_depth: options.max_depth
 	)
 	run.nodes(self.nodes, 0)?
 	return ok(run.out.clone())
@@ -82,7 +79,7 @@ fn Template.render_to(
 // Compiles template source. With `html: true`, printed values are HTML-escaped unless
 // the action ends in `| raw`.
 export fn compile(source &String, html Bool = false) Template! {
-	return ok(Template(nodes: template_compile(source, html)?, html: html))
+	return ok(Template(nodes: template_compile(source, html)?))
 }
 
 // Compiles and renders in one call, with default `RenderOptions`. Use `compile` when

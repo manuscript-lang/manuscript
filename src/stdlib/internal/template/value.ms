@@ -279,13 +279,13 @@ fn arg_text(name &String, args &List[JsonValue], at UInt) String! {
 }
 
 // The text-to-text filters, or null when `name` is not one.
-fn text_filter(name, text &String) String? {
+fn text_filter(name &String, input &JsonValue) String? {
 	return match name.view(0, name.length()) {
-		"upper" => text.upper()
-		"lower" => text.lower()
-		"trim" => text.trim().clone()
-		"title" => text.title()
-		"escape" => escape(text)
+		"upper" => to_text(input).upper()
+		"lower" => to_text(input).lower()
+		"trim" => to_text(input).trim().clone()
+		"title" => to_text(input).title()
+		"escape" => escape(to_text(input))
 		_ => null
 	}
 }
@@ -330,8 +330,7 @@ fn filter_truncate(name, text &String, args &List[JsonValue]) JsonValue! {
 export fn apply_filter(
 	name &String, input JsonValue, args &List[JsonValue]
 ) JsonValue! {
-	text := to_text(input)
-	plain := text_filter(name, text)
+	plain := text_filter(name, input)
 	if plain != null { return ok(text_value(plain)) }
 
 	shaped := shape_filter(name, input)
@@ -344,8 +343,8 @@ export fn apply_filter(
 		} else {
 			ok(JsonValue.BoolValue(contains_value(input, args[0])))
 		}
-		"replace" => filter_replace(name, text, args)
-		"truncate" => filter_truncate(name, text, args)
+		"replace" => filter_replace(name, to_text(input), args)
+		"truncate" => filter_truncate(name, to_text(input), args)
 		// `raw` and any other registered name pass through; unknown names fail at compile time.
 		_ => ok(input)
 	}
