@@ -75,7 +75,6 @@ void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *o
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out);
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
 
-uint8_t msrt_numbers_parse_float(const MsString *text, double *out);
 uint8_t msrt_string_parse_int(const MsString *s, int64_t *out);
 void msrt_int_to_string(int64_t v, MsString *out);
 void msrt_uint_to_string(int64_t v, MsString *out);

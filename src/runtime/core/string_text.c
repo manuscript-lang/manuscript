@@ -466,17 +466,8 @@ uint8_t msrt_string_parse_int(const MsString *s, int64_t *out) {
   return 1;
 }
 
-uint8_t msrt_numbers_parse_float(const MsString *text, double *out) {
-  switch (ms_parse_float(msrt_text(text), out)) {
-    case MS_PARSE_FLOAT_OK: return MS_STATUS_OK;
-    case MS_PARSE_FLOAT_INVALID: return MS_STATUS_INVALID_DATA;
-    case MS_PARSE_FLOAT_OUT_OF_RANGE: return MS_STATUS_OUT_OF_RANGE;
-  }
-  return MS_STATUS_INVALID_DATA;
-}
-
 uint8_t msrt_string_parse_float(const MsString *s, double *out) {
-  return msrt_numbers_parse_float(s, out) == MS_STATUS_OK;
+  return ms_parse_float(msrt_text(s), out) == MS_PARSE_FLOAT_OK;
 }
 
 static void put_ascii(bool fitted, const uint8_t *buf, size_t len, MsString *out) {
