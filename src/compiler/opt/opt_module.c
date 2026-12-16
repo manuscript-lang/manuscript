@@ -321,6 +321,63 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
   return false;
 }
 
+static bool *strfuse_stable_values(MsArena *arena, const MirFunc *f) {
+  bool *stable = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->values.len + 1);
+  for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
+    const MirBlockParam bp = f->blocks.ptr[0].params.ptr[p];
+    if (bp.mode == MM_BORROW && mir_value_ty(f, bp.value) != MIR_PTR) stable[bp.value] = true;
+  }
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      if (in->op == MOP_Const && in->res != MIR_NONE) stable[in->res] = true;
+    }
+  }
+  return stable;
+}
+
+static bool strfuse_arg_in(const MirInst *src, MirValue v) {
+  for (uint32_t k = 0; k < src->nargs; k++) if (src->args[k] == v) return true;
+  return false;
+}
+
+static bool strfuse_can_fold(const MirModule *m, const MirFunc *f, const MirBlockData *blk, uint32_t def_i, uint32_t i,
+                             const MirInst *src, const MirInst *app, const MirBits *owned, const bool *stable,
+                             MirMode *modes, bool *has_intervening_drop) {
+  *has_intervening_drop = false;
+  if (strfuse_arg_in(src, app->args[0])) return false;
+  bool has_unstable_borrow = false;
+  for (uint32_t k = 0; k < src->nargs; k++) {
+    const MirValue v = src->args[k];
+    if (!mir_bits_test(owned, v) && !stable[v]) { has_unstable_borrow = true; break; }
+  }
+  for (uint32_t m_i = def_i + 1; m_i < i; m_i++) {
+    const MirInst *mid = &blk->insts.ptr[m_i];
+    if (mid->op == MOP_Drop && mid->nargs == 1 && strfuse_arg_in(src, mid->args[0])) {
+      if (has_unstable_borrow) return false;
+      *has_intervening_drop = true;
+      continue;
+    }
+    if (has_unstable_borrow &&
+        (may_write_field(m, f, mid) || mid->op == MOP_Drop || mid->op == MOP_DropIf || mid->op == MOP_Release)) {
+      return false;
+    }
+    if (mid->nargs > 0) {
+      mir_arg_modes(m, f, mid, modes);
+      const bool consumes = mid->op == MOP_DropIf || mid->op == MOP_Release || mid->op == MOP_MoveOut;
+      for (uint32_t p = 0; p < mid->nargs; p++) {
+        if ((consumes || modes[p] != MM_BORROW) && strfuse_arg_in(src, mid->args[p])) return false;
+      }
+    }
+    if (*has_intervening_drop && (mir_op_info[mid->op].effects & MIR_E_FAULTS) != 0 &&
+        !(mir_call_ext(mid) && m->externs.ptr[mid->imm.a].leaf)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool opt_strfuse(MirModule *m) {
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
@@ -366,6 +423,8 @@ bool opt_strfuse(MirModule *m) {
     }
     /* Fold msrt_string_append(a, tmp) + drop tmp where tmp = msrt_string_join/concat(x...) into msrt_string_join_grow(a, x...). */
     const uint32_t *uses2 = mir_use_counts(&arena, f);
+    const bool *stable = strfuse_stable_values(&arena, f);
+    MirMode *modes = MS_ARENA_NEW_ARRAY(&arena, MirMode, (size_t)opt_max_nargs(f) + 1);
     bool **dead2 = opt_dead_flags(&arena, f);
     bool folded = false;
     for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -388,16 +447,8 @@ bool opt_strfuse(MirModule *m) {
         const MirInst *src = &blk->insts.ptr[def_i];
         const MirRole srole = opt_ext_role(m, src);
         if ((srole != MR_STRING_JOIN && srole != MR_STRING_CONCAT) || src->nargs == 0) continue;
-        bool alias = false;
-        for (uint32_t k = 0; k < src->nargs; k++) if (src->args[k] == app->args[0]) { alias = true; break; }
-        if (alias) continue;
         bool has_intervening_drop = false;
-        for (uint32_t m_i = def_i + 1; m_i < i; m_i++) {
-          if (blk->insts.ptr[m_i].op != MOP_Drop) continue;
-          for (uint32_t k = 0; k < src->nargs; k++) {
-            if (blk->insts.ptr[m_i].args[0] == src->args[k]) { has_intervening_drop = true; break; }
-          }
-        }
+        if (!strfuse_can_fold(m, f, blk, def_i, i, src, app, &owned, stable, modes, &has_intervening_drop)) continue;
         const uint32_t nnew = 1u + src->nargs;
         MirValue *nargs = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, nnew);
         MirParam *params = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, nnew);
