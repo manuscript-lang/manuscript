@@ -17,8 +17,7 @@ bool hl_place_is_c_view(const HirLowerCtx *hl, HirPlaceId pid) {
 MirValue hl_checked_elem_ptr(HirLowerCtx *hl, MirValue base, MirValue idx, MirValue len, int64_t stride) {
   const MirValue ok = mir_b_emit2(hl->b, MOP_BoundsChk, idx, len, mir_imm_none(), MIR_INT);
   hl_emit_fault_site(hl, ok);
-  return mir_b_emit2(hl->b, MOP_PtrAdd, base, mir_b_binop(hl->b, MOP_IMul, ok, mir_b_iconst(hl->b, stride)),
-                     mir_imm_none(), MIR_PTR);
+  return hl_strided_ptr(hl->b, base, ok, stride);
 }
 
 /* Computes the element address for an HP_INDEX projection on `cur` (using `cont_val` if non-NONE, else loading `addr`). */

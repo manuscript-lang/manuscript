@@ -171,7 +171,7 @@ MirRole fn_native_role(MsSpan name);
 bool fn_number_bits(MsSpan text, uint64_t *out);
 MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy ty);
 MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty);
-MirValue lower_values_equal(Lower *cx, MirBuilder *b, MirValue left, MirValue right);
+MirValue lower_array_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy array);
 MirValue lower_array_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy array,
                           MirValue (*element)(Lower *, MirBuilder *, MirValue),
                           MirValue (*combine)(Lower *, MirBuilder *, MirValue, MirValue));
@@ -199,19 +199,6 @@ static inline MirMemLayout lower_c_mem(const MirModule *m, MirTy ty) {
  * the caller and the callee agree. */
 static inline bool lower_held_by_address(bool keeps, uint8_t flags) {
   return keeps && (flags & MS_PARAM_HOLD) != 0 && (flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) == 0;
-}
-
-static inline const MsExpr *fn_call_callee(const MsExpr *call) {
-  const MsExpr *c = call->u.call.callee;
-  return c->kind == MS_E_APPLY && c->u.apply.types.len != 0 && c->u.apply.left->kind == MS_E_MEMBER ? c->u.apply.left : c;
-}
-
-static inline const MsExpr *fn_written_arg(const MsExpr *call, MsNode node) {
-  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
-    if (call->u.call.args.ptr[i].value->id == node) return call->u.call.args.ptr[i].value;
-  }
-  const MsExpr *callee = fn_call_callee(call);
-  return callee->kind == MS_E_MEMBER && callee->u.member.left->id == node ? callee->u.member.left : NULL;
 }
 
 /* A function written with a plain `&T` result and a body returns the address of a part of a `hold` parameter:

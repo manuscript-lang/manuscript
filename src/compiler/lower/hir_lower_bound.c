@@ -423,6 +423,19 @@ static const MsExpr *hl_find_default_in_params(MsParams params, uint32_t idx, Ms
   return idx < params.len ? params.ptr[idx]->def : NULL;
 }
 
+static void hl_bind_default_tparams(Lower *cx, const LowerSubst *subst, MsSymbolId sym, MsTypeParams tparams,
+                                    const MsTy *vars, size_t nvars_src, const MsTy *src_args, bool do_subst,
+                                    HlDefaultInfo *out) {
+  const uint32_t nt = (uint32_t)tparams.len;
+  if (nt == 0 || nt > 16) return;
+  const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
+  for (uint32_t k = 0; k < nt; k++) {
+    out->vars[k] = (vars != NULL && k < nvars_src) ? vars[k] : ms_facts_type(df, tparams.ptr[k]->id);
+    out->args[k] = do_subst ? ms_ty_subst(&cx->program->types, src_args[k], subst->vars, subst->args, subst->count) : src_args[k];
+  }
+  out->nvars = nt;
+}
+
 /* Resolves the default expression, preceding parameters/fields, receiver type, and generic substitution in one pass. */
 static void hl_resolve_default_param(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
                                      const MsCall *call, uint32_t param_idx, HlDefaultInfo *out) {
@@ -437,15 +450,9 @@ static void hl_resolve_default_param(Lower *cx, const MsFacts *facts, const Lowe
     const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
     if (decl != NULL && decl->kind == MS_D_FN) {
       all = decl->u.fn.params;
-      const uint32_t nt = (uint32_t)decl->u.fn.type_params.len;
-      if (nt > 0 && nt <= 16 && nt == call->type_arg_count) {
+      if (decl->u.fn.type_params.len == call->type_arg_count) {
         const LowerTarget tgt = lower_symbol_target(cx, sym);
-        const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
-        for (uint32_t k = 0; k < nt; k++) {
-          out->vars[k] = k < tgt.nvariables ? tgt.variables[k] : ms_facts_type(df, decl->u.fn.type_params.ptr[k]->id);
-          out->args[k] = ms_ty_subst(types, call->type_args[k], subst->vars, subst->args, subst->count);
-        }
-        out->nvars = nt;
+        hl_bind_default_tparams(cx, subst, sym, decl->u.fn.type_params, tgt.variables, tgt.nvariables, call->type_args, true, out);
       }
     }
   } else if (call->constructor && call->callee.kind != MS_REF_CASE) {
@@ -458,16 +465,9 @@ static void hl_resolve_default_param(Lower *cx, const MsFacts *facts, const Lowe
     if (decl != NULL && decl->kind == MS_D_TYPE) {
       all = decl->u.type.fields;
       out->rec_def = def;
-      const uint32_t nt = (uint32_t)decl->u.type.type_params.len;
-      if (nt > 0 && nt <= 16 && dst_ms != MS_TY_NONE && ms_ty_arg_count(types, dst_ms) == nt) {
-        const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
-        const MsTy *targs = ms_ty_args(types, dst_ms);
-        for (uint32_t k = 0; k < nt; k++) {
-          out->vars[k] = (def != NULL && k < def->variables.len) ? def->variables.ptr[k]
-                                                                 : ms_facts_type(df, decl->u.type.type_params.ptr[k]->id);
-          out->args[k] = targs[k];
-        }
-        out->nvars = nt;
+      if (dst_ms != MS_TY_NONE && ms_ty_arg_count(types, dst_ms) == decl->u.type.type_params.len) {
+        hl_bind_default_tparams(cx, subst, sym, decl->u.type.type_params, def != NULL ? def->variables.ptr : NULL,
+                                def != NULL ? def->variables.len : 0, ms_ty_args(types, dst_ms), false, out);
       }
     }
   } else if (call->callee.kind == MS_REF_CASE) {

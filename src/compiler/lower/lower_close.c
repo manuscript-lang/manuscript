@@ -9,12 +9,6 @@ static const char *const NO_ERROR_MESSAGE = "a resource could not be closed: its
 
 typedef struct Part { MirValue value; uint32_t close; } Part;
 
-static void fault_return(MirBuilder *b) {
-  const uint32_t post = mir_extern_get(b->module, ms_span_of_text("msrt_panic"), &(const MirTy){MIR_STR}, 1, MIR_VOID, false, MR_POSTS_FAULT);
-  (void)mir_b_call_rt1(b, post, mir_b_str_cstr(b, NO_ERROR_MESSAGE));
-  lower_ret_undef(b, false);
-}
-
 static bool has_supported_closer(MsCheckProgram *p, MsTy ty) {
   MsCloser c;
   return ms_check_closeable(p, ty) && hir_closer_of(p, ty, &c) && (c.flags & MS_CLOSER_CONSUMES) != 0 && (c.flags & MS_CLOSER_WRITES_BACK) == 0;
@@ -267,23 +261,15 @@ uint32_t lower_part_close(Lower *cx, MsTy ty) {
 
 /* ---- close thunks & exits ---- */
 
-enum { THUNK_SILENT = 0, THUNK_RESULT = 1, THUNK_FAULT = 2 };
-
-static uint32_t build_slot_thunk(Lower *cx, const char *kind, uint32_t method, MirTy ty, int mode) {
+static uint32_t build_slot_thunk(Lower *cx, const char *kind, uint32_t method, MirTy ty, bool returns_result) {
   const MsName name = lower_fmt_name(cx, "%s.%u.0", kind, method);
   const uint32_t found = mir_func_by_name(cx->module, name);
   if (found != MIR_NONE) return found;
   const MirTy mret = cx->module->funcs.ptr[method].ret;
   MirBuilder b;
-  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, mode == THUNK_RESULT ? mret : MIR_VOID);
+  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, returns_result ? mret : MIR_VOID);
   const MirValue closed = mir_b_call1(&b, method, mir_b_load_or_take(&b, slot, ty, mir_needs_drop(cx->module, ty)));
-  if (mode == THUNK_RESULT) { mir_b_ret(&b, closed); return lower_b_finish(&b); }
-  if (mode == THUNK_FAULT && closed != MIR_NONE && lower_result_def(cx->module, mret, NULL)) {
-    const MirBlock good = lower_branch_fail(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, closed), mir_b_iconst(&b, OK_CASE)), true, false);
-    mir_b_drop(&b, closed);
-    fault_return(&b);
-    mir_b_switch_to(&b, good);
-  }
+  if (returns_result) { mir_b_ret(&b, closed); return lower_b_finish(&b); }
   if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) mir_b_drop(&b, closed);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
@@ -293,9 +279,9 @@ static bool close_thunks(Lower *cx, uint32_t method, MirTy ty, uint32_t *silent)
   const MsName name = lower_fmt_name(cx, "close.slot.%u.0", method);
   if ((*silent = mir_func_by_name(cx->module, name)) != MIR_NONE) return true;
   const bool fallible = lower_result_def(cx->module, cx->module->funcs.ptr[method].ret, NULL);
-  const uint32_t result = fallible ? build_slot_thunk(cx, "close.result", method, ty, THUNK_RESULT) : MIR_NONE;
+  const uint32_t result = fallible ? build_slot_thunk(cx, "close.result", method, ty, true) : MIR_NONE;
   if (fallible && result == MIR_NONE) return false;
-  *silent = build_slot_thunk(cx, "close.slot", method, ty, THUNK_SILENT);
+  *silent = build_slot_thunk(cx, "close.slot", method, ty, false);
   if (*silent == MIR_NONE) return false;
   if (fallible) { cx->module->funcs.ptr[*silent].has_slot_result = true; cx->module->funcs.ptr[*silent].slot_result = result; }
   return true;

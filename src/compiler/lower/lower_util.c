@@ -208,10 +208,7 @@ MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty) {
   return lower_b_rt2(cx, b, "msrt_slot_hash", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, value, false), MIR_INT);
 }
 
-static MirValue lower_eq_rec(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy *seen, uint32_t *nseen);
-
-static MirValue lower_array_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy array,
-                               MirTy *seen, uint32_t *nseen) {
+MirValue lower_array_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy array) {
   const MirTyData *d = mir_ty_data(cx->module, array);
   const MirBlock head = mir_b_new_block(b), body = mir_b_new_block(b), step = mir_b_new_block(b);
   const MirBlock yes = mir_b_new_block(b), no = mir_b_new_block(b), done = mir_b_new_block(b);
@@ -223,8 +220,9 @@ static MirValue lower_array_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue
   mir_b_cond(b, mir_b_icmp(b, MCC_LT, idx, mir_b_iconst(b, d->id)), body, yes);
   mir_b_seal_block(b, yes);
   mir_b_enter(b, body);
-  const MirValue eq = lower_eq_rec(cx, b, mir_b_array_get(b, left, idx, d->elem),
-                                   mir_b_array_get(b, right, idx, d->elem), seen, nseen);
+  const MirValue le = mir_b_array_get(b, left, idx, d->elem), re = mir_b_array_get(b, right, idx, d->elem);
+  const MirValue eq = mir_ty_data(cx->module, d->elem)->kind == MK_ARRAY ? lower_array_eq(cx, b, le, re, d->elem)
+                                                                         : lower_slot_eq(cx, b, le, re, d->elem);
   mir_b_cond_seal(b, eq, step, no);
   mir_b_switch_to(b, step);
   const MirValue next = mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1));
@@ -238,81 +236,6 @@ static MirValue lower_array_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue
   mir_b_br(b, done, &f, 1);
   mir_b_enter(b, done);
   return res;
-}
-
-static MirValue lower_eq_rec(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy *seen, uint32_t *nseen) {
-  const MirTy ty = mir_b_ty(b, left);
-  if (ty == MIR_VOID) return mir_b_bconst(b, true);
-  if (ty == MIR_STR) return lower_b_rt2(cx, b, "msrt_string_eq", left, right, MIR_BOOL);
-  const MirTyData *d = mir_ty_data(cx->module, ty);
-  if (d->kind == MK_REF) {
-    return lower_eq_rec(cx, b, mir_b_load(b, left, d->elem), mir_b_load(b, right, d->elem), seen, nseen);
-  }
-  const MsTy checked = lower_source_type(cx, ty);
-  const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
-  if (method != MIR_NONE && (*nseen > 0 || b->func.name != cx->module->funcs.ptr[method].name)) {
-    return mir_b_call2(b, method, left, right);
-  }
-  if (d->kind == MK_OBJ) {
-    if (d->obj_class == MIR_OBJ_COLLECTION) return lower_slot_eq(cx, b, left, right, ty);
-    return lower_b_rt2(cx, b, "msstd_bigint_equal", left, right, MIR_BOOL);
-  }
-  if (d->kind == MK_ARRAY) return lower_array_eq(cx, b, left, right, ty, seen, nseen);
-  if (d->is_opt) {
-    const MirValue ls = mir_b_opt_is_some(b, left), rs = mir_b_opt_is_some(b, right);
-    const LowerPick match = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ls, rs), MIR_BOOL, MM_BORROW);
-    lower_pick_else(b, &match, mir_b_bconst(b, false));
-    const LowerPick pres = lower_pick_begin(b, ls, MIR_BOOL, MM_BORROW);
-    lower_pick_else(b, &pres, lower_eq_rec(cx, b, mir_b_opt_get(b, left, d->elem), mir_b_opt_get(b, right, d->elem), seen, nseen));
-    return lower_pick_end(b, &match, lower_pick_end(b, &pres, mir_b_bconst(b, true)));
-  }
-  if (d->kind == MK_TYPE || d->kind == MK_ALTERNATIVE) {
-    for (uint32_t i = 0; i < *nseen; i++) if (seen[i] == ty) return lower_slot_eq(cx, b, left, right, ty);
-    if (*nseen >= 16) return lower_slot_eq(cx, b, left, right, ty);
-    seen[(*nseen)++] = ty;
-    MirValue res = MIR_NONE;
-    if (d->kind == MK_TYPE) {
-      const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
-      res = mir_b_bconst(b, true);
-      for (uint32_t f = 0; f < def->nfields; f++) {
-        const MirValue feq = lower_eq_rec(cx, b, mir_b_type_get(b, left, d->id, f, def->fields[f].ty),
-                                          mir_b_type_get(b, right, d->id, f, def->fields[f].ty), seen, nseen);
-        res = mir_b_emit2(b, MOP_And, res, feq, mir_imm_none(), MIR_BOOL);
-      }
-    } else {
-      const MirAltDef *alt = &cx->module->alts.ptr[d->id];
-      const MirValue ltag = mir_b_alt_tag(b, left);
-      const LowerPick same_tag = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ltag, mir_b_alt_tag(b, right)), MIR_BOOL, MM_BORROW);
-      lower_pick_else(b, &same_tag, mir_b_bconst(b, false));
-      for (uint32_t k = 0; k < alt->ncases; k++) {
-        const MirBlock here = mir_b_new_block(b), next = mir_b_new_block(b);
-        mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, ltag, mir_b_iconst(b, k)), here, next);
-        MirValue all = mir_b_bconst(b, true);
-        for (uint32_t at = 0; at < alt->cases[k].nfields; at++) {
-          const MirTy fty = alt->cases[k].fields[at].ty;
-          if (fty == MIR_VOID) continue;
-          const MirValue feq = lower_eq_rec(cx, b, mir_b_alt_get(b, left, d->id, k, at, fty),
-                                            mir_b_alt_get(b, right, d->id, k, at, fty), seen, nseen);
-          all = mir_b_emit2(b, MOP_And, all, feq, mir_imm_none(), MIR_BOOL);
-        }
-        mir_b_br(b, same_tag.join, &all, 1);
-        mir_b_switch_to(b, next);
-      }
-      res = lower_pick_end(b, &same_tag, mir_b_bconst(b, true));
-    }
-    (*nseen)--;
-    return res;
-  }
-  if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
-    return mir_b_emit2(b, MOP_FCmp, left, right, mir_imm_cc(MCC_EQ), MIR_BOOL);
-  }
-  return mir_b_icmp(b, MCC_EQ, left, right);
-}
-
-MirValue lower_values_equal(Lower *cx, MirBuilder *b, MirValue left, MirValue right) {
-  MirTy seen[16];
-  uint32_t nseen = 0;
-  return lower_eq_rec(cx, b, left, right, seen, &nseen);
 }
 
 MirValue lower_array_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy array,

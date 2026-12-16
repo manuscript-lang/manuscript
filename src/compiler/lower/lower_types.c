@@ -491,6 +491,54 @@ static MirValue hash_composite(Lower *cx, MirBuilder *b, MirValue value, MirTy t
   return result;
 }
 
+static MirValue eq_value(Lower *cx, MirBuilder *b, MirValue l, MirValue r) {
+  const MirTy ty = mir_b_ty(b, l);
+  return mir_ty_data(cx->module, ty)->kind == MK_ARRAY ? lower_array_eq(cx, b, l, r, ty) : lower_slot_eq(cx, b, l, r, ty);
+}
+
+static MirValue eq_composite(Lower *cx, MirBuilder *b, MirValue l, MirValue r, MirTy ty) {
+  const MirTyData *d = mir_ty_data(cx->module, ty);
+  if (d->kind == MK_REF) return eq_value(cx, b, mir_b_load(b, l, d->elem), mir_b_load(b, r, d->elem));
+  if (d->kind == MK_OBJ) return lower_b_rt2(cx, b, "msstd_bigint_equal", l, r, MIR_BOOL);
+  if (d->is_opt) {
+    const MirValue ls = mir_b_opt_is_some(b, l);
+    const LowerPick same = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ls, mir_b_opt_is_some(b, r)), MIR_BOOL, MM_BORROW);
+    lower_pick_else(b, &same, mir_b_bconst(b, false));
+    const LowerPick pres = lower_pick_begin(b, ls, MIR_BOOL, MM_BORROW);
+    lower_pick_else(b, &pres, eq_value(cx, b, mir_b_opt_get(b, l, d->elem), mir_b_opt_get(b, r, d->elem)));
+    return lower_pick_end(b, &same, lower_pick_end(b, &pres, mir_b_bconst(b, true)));
+  }
+  if (d->kind != MK_ALTERNATIVE) {
+    const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
+    MirValue all = mir_b_bconst(b, true);
+    for (uint32_t f = 0; f < def->nfields; f++) {
+      const MirValue feq = eq_value(cx, b, mir_b_type_get(b, l, d->id, f, def->fields[f].ty),
+                                    mir_b_type_get(b, r, d->id, f, def->fields[f].ty));
+      all = mir_b_emit2(b, MOP_And, all, feq, mir_imm_none(), MIR_BOOL);
+    }
+    return all;
+  }
+  const MirAltDef *alt = &cx->module->alts.ptr[d->id];
+  const MirValue ltag = mir_b_alt_tag(b, l);
+  const LowerPick same = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ltag, mir_b_alt_tag(b, r)), MIR_BOOL, MM_BORROW);
+  lower_pick_else(b, &same, mir_b_bconst(b, false));
+  for (uint32_t k = 0; k < alt->ncases; k++) {
+    const MirBlock here = mir_b_new_block(b), next = mir_b_new_block(b);
+    mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, ltag, mir_b_iconst(b, k)), here, next);
+    MirValue all = mir_b_bconst(b, true);
+    for (uint32_t at = 0; at < alt->cases[k].nfields; at++) {
+      const MirTy fty = alt->cases[k].fields[at].ty;
+      if (fty == MIR_VOID) continue;
+      const MirValue feq = eq_value(cx, b, mir_b_alt_get(b, l, d->id, k, at, fty),
+                                    mir_b_alt_get(b, r, d->id, k, at, fty));
+      all = mir_b_emit2(b, MOP_And, all, feq, mir_imm_none(), MIR_BOOL);
+    }
+    mir_b_br(b, same.join, &all, 1);
+    mir_b_switch_to(b, next);
+  }
+  return lower_pick_end(b, &same, mir_b_bconst(b, true));
+}
+
 bool lower_glue_bodies(Lower *cx, bool *progressed) {
   static const char *const ERR = "a comparison or hash function could not be built";
   for (size_t fi = 0; fi < cx->module->funcs.len; fi++) {
@@ -512,7 +560,7 @@ bool lower_glue_bodies(Lower *cx, bool *progressed) {
     synth_begin(cx, glue.eq, &eq, args, 2);
     const uint32_t own_eq = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(cx, checked, MS_PROPERTY_EQUAL);
     const MirValue l = mir_b_load(&eq, args[0], glue.ty), r = mir_b_load(&eq, args[1], glue.ty);
-    const MirValue same = own_eq != MIR_NONE ? mir_b_call2(&eq, own_eq, l, r) : lower_values_equal(cx, &eq, l, r);
+    const MirValue same = own_eq != MIR_NONE ? mir_b_call2(&eq, own_eq, l, r) : eq_composite(cx, &eq, l, r, glue.ty);
     if (!synth_finish(cx, &eq, glue.eq, same, ERR)) {
       return lower_user_fail(cx, "  while building the comparison of a type used through its descriptor");
     }

@@ -179,7 +179,7 @@ MirValue hl_emit_eq_val(HirLowerCtx *hl, MirValue lhs, MirValue rhs, MirTy ty) {
   if (hl_ty_is_int_or_bool(hl->cx->module, ty) || ty == MIR_PTR) {
     return mir_b_emit2(hl->b, MOP_ICmp, lhs, rhs, mir_imm_cc(MCC_EQ), MIR_BOOL);
   }
-  if (mir_ty_data(hl->cx->module, ty)->kind == MK_ARRAY) return lower_values_equal(hl->cx, hl->b, lhs, rhs);
+  if (mir_ty_data(hl->cx->module, ty)->kind == MK_ARRAY) return lower_array_eq(hl->cx, hl->b, lhs, rhs, ty);
   const MsTy checked = lower_source_type(hl->cx, ty);
   const uint32_t method = checked == MS_TY_NONE ? MIR_NONE : lower_own_method(hl->cx, checked, MS_PROPERTY_EQUAL);
   if (method != MIR_NONE && hl->b->func.name != hl->cx->module->funcs.ptr[method].name) {
@@ -306,7 +306,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
     out = hl_emit_make_text(hl, rv);
     break;
   case HRV_MAKE_LIST:
-    out = hl_emit_make_array(hl, rv, dst_ty);
+    out = hl_emit_array_init(hl, dst_ty, rv->args, rv->nargs, false);
     break;
   case HRV_MAKE_MAP:
     out = hl_emit_empty_map(hl, dst_ty);
