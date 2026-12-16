@@ -10,11 +10,20 @@
 enum { OS_BORROWED = 1u << 0, OS_CARRIES = 1u << 1, OS_ORIG_TEMP = 1u << 2, OS_ORIG_IMM = 1u << 3, OS_CONST_LIT = 1u << 4 };
 typedef struct OwnState {
   uint8_t *f;
-  uint64_t *orig_params;
+  uint64_t *orig_params, *orig_locals;
   HirLocal *orig_local, *orig_imm_loc;
   uint32_t *scope_depth, *orig_scope;
+  uint32_t nw;
 } OwnState;
 
+static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
+static void bit_clr(uint64_t *bits, HirLocal l) { bits[l / 64] &= ~(UINT64_C(1) << (l % 64)); }
+static bool bit_set(uint64_t *bits, HirLocal l) {
+  const uint64_t m = UINT64_C(1) << (l % 64);
+  if ((bits[l / 64] & m) != 0) return false;
+  bits[l / 64] |= m;
+  return true;
+}
 static bool os_has(const OwnState *st, HirLocal l, uint8_t bit) { return (st->f[l] & bit) != 0; }
 static bool os_set(OwnState *st, HirLocal l, uint8_t bit) {
   if ((st->f[l] & bit) != 0) return false;
@@ -27,14 +36,18 @@ static bool set_imm(OwnState *st, HirLocal dst, HirLocal loc) {
   return true;
 }
 static bool set_orig_loc(OwnState *st, HirLocal dst, HirLocal loc, uint32_t depth) {
-  if (loc == HIR_NO_LOCAL || (st->orig_local[dst] != HIR_NO_LOCAL && depth <= st->orig_scope[dst])) return false;
-  st->orig_local[dst] = loc;
-  st->orig_scope[dst] = depth;
-  return true;
+  if (loc == HIR_NO_LOCAL) return false;
+  bool chg = bit_set(st->orig_locals + (size_t)dst * st->nw, loc);
+  if (st->orig_local[dst] == HIR_NO_LOCAL || depth > st->orig_scope[dst]) {
+    st->orig_local[dst] = loc;
+    st->orig_scope[dst] = depth;
+    chg = true;
+  }
+  return chg;
 }
 static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, HirLocal dst, HirLocal src,
-                         bool include_src_as_origin) {
-  bool chg = false;
+                         bool include_src_as_origin, bool *loc_chg_out) {
+  bool chg = false, lchg = false;
   if (include_src_as_origin) {
     chg |= os_set(st, dst, OS_CARRIES);
     const uint16_t sf = fn->locals.ptr[src].flags;
@@ -50,7 +63,7 @@ static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, 
         chg |= set_imm(st, dst, HIR_NO_LOCAL);
       }
     } else if ((sf & (HIR_LF_TEMP | HIR_LF_ALIAS)) == 0 && !os_has(st, src, OS_CONST_LIT)) {
-      chg |= set_orig_loc(st, dst, src, st->scope_depth[src]);
+      lchg |= set_orig_loc(st, dst, src, st->scope_depth[src]);
       if ((sf & HIR_LF_VAR) == 0) chg |= set_imm(st, dst, src);
     }
   }
@@ -62,9 +75,15 @@ static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, 
     }
     if (os_has(st, src, OS_ORIG_TEMP)) chg |= os_set(st, dst, OS_ORIG_TEMP);
     if (os_has(st, src, OS_ORIG_IMM)) chg |= set_imm(st, dst, st->orig_imm_loc[src]);
-    chg |= set_orig_loc(st, dst, st->orig_local[src], st->orig_scope[src]);
+    uint64_t *dl = st->orig_locals + (size_t)dst * st->nw;
+    const uint64_t *sl = st->orig_locals + (size_t)src * st->nw;
+    for (uint32_t w = 0; w < st->nw; w++) {
+      if ((dl[w] | sl[w]) != dl[w]) { dl[w] |= sl[w]; lchg = true; }
+    }
+    lchg |= set_orig_loc(st, dst, st->orig_local[src], st->orig_scope[src]);
   }
-  return chg;
+  if (loc_chg_out != NULL) *loc_chg_out = lchg;
+  return chg || lchg;
 }
 
 static bool call_is_clone(const MsCheckProgram *prog, const MsExpr *expr) {
@@ -126,29 +145,7 @@ static void check_move_of_borrowed(MsCheckProgram *prog, const HirFunc *fn, cons
 
 static bool borrows_from(const OwnState *st, HirLocal h, HirLocal o) {
   return h != o && os_has(st, h, OS_CARRIES) &&
-         (st->orig_local[h] == o || (o < 60 && ((st->orig_params[h] >> o) & 1u) != 0));
-}
-static void add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits) {
-  if (op.place != HIR_NO_PLACE && op.place < fn->places.len) {
-    const HirLocal r = fn->places.ptr[op.place].root;
-    bits[r / 64] |= UINT64_C(1) << (r % 64);
-  }
-}
-static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
-static void bit_clr(uint64_t *bits, HirLocal l) { bits[l / 64] &= ~(UINT64_C(1) << (l % 64)); }
-
-static void live_assign_step(const HirFunc *fn, HirStmt s, uint64_t *cur) {
-  if (s.dst < fn->places.len && fn->places.ptr[s.dst].proj_len == 0) {
-    const HirLocal dr = fn->places.ptr[s.dst].root;
-    if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
-      cur[dr / 64] |= UINT64_C(1) << (dr % 64);
-    } else {
-      bit_clr(cur, dr);
-    }
-  }
-  add_op_live(fn, s.rvalue.a, cur);
-  add_op_live(fn, s.rvalue.b, cur);
-  for (uint32_t k = 0; k < s.rvalue.nargs; k++) add_op_live(fn, s.rvalue.args[k], cur);
+         (bit_get(st->orig_locals + (size_t)h * st->nw, o) || (o < 60 && ((st->orig_params[h] >> o) & 1u) != 0));
 }
 
 static bool closure_mutates_local(const MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn,
@@ -219,45 +216,6 @@ static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnStat
   }
 }
 
-static void compute_liveness(MsArena *scratch, const HirFunc *fn, uint64_t **live_in_out, uint64_t **live_out_out,
-                             uint32_t *nw_out) {
-  const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
-  const uint32_t nw = (nl + 63u) / 64u;
-  uint64_t *live_in = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
-  uint64_t *live_out = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
-  uint64_t *cur = MS_ARENA_NEW_ARRAY(scratch, uint64_t, nw);
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (uint32_t bi = nb; bi-- > 0;) {
-      const HirBlockData *bb = &fn->blocks.ptr[bi];
-      uint64_t *lo = live_out + (size_t)bi * nw;
-      memset(lo, 0, nw * sizeof *lo);
-      const HirTerm t = bb->term;
-      for (uint32_t si = 0, nsucc = hir_term_succ_count(&t); si < nsucc; si++) {
-        const HirBlock sb = hir_term_succ_at(&t, si);
-        if (sb < nb) {
-          const uint64_t *a = live_in + (size_t)sb * nw;
-          for (uint32_t w = 0; w < nw; w++) lo[w] |= a[w];
-        }
-      }
-      memcpy(cur, lo, nw * sizeof *cur);
-      if (t.kind == HT_CALL && t.dst < np && fn->places.ptr[t.dst].proj_len == 0) bit_clr(cur, fn->places.ptr[t.dst].root);
-      add_op_live(fn, t.value, cur);
-      for (uint32_t k = 0; k < t.nargs; k++) add_op_live(fn, t.args[k], cur);
-      for (size_t si = bb->stmts.len; si-- > 0;) {
-        if (bb->stmts.ptr[si].kind == HS_ASSIGN) live_assign_step(fn, bb->stmts.ptr[si], cur);
-      }
-      uint64_t *li = live_in + (size_t)bi * nw;
-      for (uint32_t w = 0; w < nw; w++) {
-        if (li[w] != cur[w]) { li[w] = cur[w]; changed = true; }
-      }
-    }
-  }
-  *live_in_out = live_in;
-  *live_out_out = live_out;
-  *nw_out = nw;
-}
-
 static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirFunc *fn, const OwnState *st,
                                         const uint64_t *live_out, uint32_t nw) {
   const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
@@ -315,8 +273,8 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
         }
       }
     }
-    add_op_live(fn, t.value, cur);
-    for (uint32_t k = 0; k < t.nargs; k++) add_op_live(fn, t.args[k], cur);
+    hir_add_op_live(fn, t.value, cur);
+    for (uint32_t k = 0; k < t.nargs; k++) hir_add_op_live(fn, t.args[k], cur);
     for (size_t si = bb->stmts.len; si-- > 0;) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind == HS_STORAGE_DEAD && s.local < nl && s.local >= fn->nparams) {
@@ -345,7 +303,7 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
                         local_display_name(fn, dr));
           }
         }
-        live_assign_step(fn, s, cur);
+        hir_live_assign_step(fn, s, cur);
       }
     }
   }
@@ -353,16 +311,18 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
 
 void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn) {
   if (fn == NULL || fn->module >= prog->user_modules || fn->blocks.len == 0 || fn->locals.len == 0) return;
-  const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
+  const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len, st_nw = (nl + 63u) / 64u;
   const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
   MsArena scratch = ms_arena_new();
   OwnState st = {
       .f = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, (size_t)nl + 1),
       .orig_params = MS_ARENA_NEW_ARRAY(&scratch, uint64_t, (size_t)nl + 1),
+      .orig_locals = MS_ARENA_NEW_ARRAY(&scratch, uint64_t, (size_t)(nl + 1) * st_nw),
       .orig_local = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .orig_imm_loc = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .scope_depth = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
       .orig_scope = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
+      .nw = st_nw,
   };
   for (uint32_t i = 0; i <= nl; i++) {
     st.orig_local[i] = HIR_NO_LOCAL;
@@ -405,7 +365,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         } else if (s.rvalue.kind == HRV_ADDR_OF && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           if (!(s.rvalue.a.ast == 0 && !os_has(&st, sr, OS_BORROWED))) changed |= os_set(&st, dr, OS_BORROWED);
-          changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
+          changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
         } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < np) {
           const HirPlace sp = fn->places.ptr[s.rvalue.a.place];
           const HirLocal sr = sp.root;
@@ -426,7 +386,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const bool src_borrowed = (os_has(&st, sr, OS_BORROWED) && !field_take) || iface_view || field_view || idx_view;
           if (src_borrowed && !dcopy && !owned_var) changed |= os_set(&st, dr, OS_BORROWED);
           if (!owned_var && !field_take && !dcopy && (src_borrowed || os_has(&st, sr, OS_CARRIES))) {
-            changed |= merge_origin(prog, &st, fn, dr, sr, src_borrowed && !os_has(&st, sr, OS_CARRIES));
+            changed |= merge_origin(prog, &st, fn, dr, sr, src_borrowed && !os_has(&st, sr, OS_CARRIES), NULL);
           }
         } else if ((s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -436,7 +396,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                  (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE));
           if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
           if (!dcopy && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
-            changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !os_has(&st, sr, OS_CARRIES));
+            changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !os_has(&st, sr, OS_CARRIES), NULL);
           }
         } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -447,19 +407,19 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
           if (is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) {
             changed |= os_set(&st, dr, OS_BORROWED);
-            changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
+            changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
           }
         } else if (s.rvalue.kind == HRV_ITER_NEXT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           if (os_has(&st, sr, OS_BORROWED) && !dcopy) {
             changed |= os_set(&st, dr, OS_BORROWED);
-            changed |= merge_origin(prog, &st, fn, dr, sr, false);
+            changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
           }
         } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
           for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
             if (s.rvalue.args[k].place >= np) continue;
             const HirLocal sr = fn->places.ptr[s.rvalue.args[k].place].root;
-            if (os_has(&st, sr, OS_CARRIES) && is_look_or_ref(prog, dty)) changed |= merge_origin(prog, &st, fn, dr, sr, false);
+            if (os_has(&st, sr, OS_CARRIES) && is_look_or_ref(prog, dty)) changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
           }
         } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
           const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
@@ -467,14 +427,14 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           for (size_t ci = 0; ci < child->captures.len; ci++) {
             const HirLocal ol = child->captures.ptr[ci].outer_local;
             if (ol < nl && !child->captures.ptr[ci].moves && (!escapes || is_look_or_ref(prog, fn->locals.ptr[ol].ty))) {
-              changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES));
+              changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES), NULL);
             }
           }
         } else if (s.rvalue.kind == HRV_REF) {
           if (s.rvalue.a.place < np) {
             const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
             if ((fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 && s.rvalue.a.mode != HIR_MOVE) {
-              changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
+              changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
             }
           } else {
             changed |= os_set(&st, dr, OS_CONST_LIT);
@@ -496,11 +456,12 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             const HirLocal ar = fn->places.ptr[t.args[k].place].root;
             if (os_has(&st, ar, OS_CARRIES) || (!is_copy_ty(prog, aty) && !os_has(&st, ar, OS_CONST_LIT))) {
               const uint8_t pf = st.f[rr];
-              const HirLocal pil = st.orig_imm_loc[rr], pl = st.orig_local[rr];
+              const HirLocal pil = st.orig_imm_loc[rr];
               const uint64_t pp = st.orig_params[rr];
-              (void)merge_origin(prog, &st, fn, rr, ar, !os_has(&st, ar, OS_CARRIES));
+              bool lchg = false;
+              (void)merge_origin(prog, &st, fn, rr, ar, !os_has(&st, ar, OS_CARRIES), &lchg);
               if (recv_var) { st.f[rr] = (uint8_t)((st.f[rr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM)); st.orig_imm_loc[rr] = pil; }
-              if (st.f[rr] != pf || st.orig_params[rr] != pp || st.orig_local[rr] != pl) changed = true;
+              if (st.f[rr] != pf || st.orig_params[rr] != pp || lchg) changed = true;
             }
           }
         }
@@ -512,7 +473,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               if (t.args[k].place >= np) continue;
               const HirLocal sr = fn->places.ptr[t.args[k].place].root;
               if (t.args[k].mode == HIR_BORROW || os_has(&st, sr, OS_CARRIES)) {
-                changed |= merge_origin(prog, &st, fn, dr, sr, t.args[k].mode == HIR_BORROW && !os_has(&st, sr, OS_CARRIES));
+                changed |= merge_origin(prog, &st, fn, dr, sr, t.args[k].mode == HIR_BORROW && !os_has(&st, sr, OS_CARRIES), NULL);
               }
             }
           } else {
@@ -553,14 +514,14 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 const HirLocal sr = fn->places.ptr[t.args[k].place].root;
                 const uint8_t pf = st.f[dr];
                 const uint64_t pp = st.orig_params[dr];
-                const HirLocal pl = st.orig_local[dr];
-                (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
+                bool lchg = false;
+                (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), &lchg);
                 if (pk == HIR_PLACE_NULLABLE && !has_ref_result) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_TEMP) | (pf & OS_ORIG_TEMP));
                 if (list_ref_res && !ms_ty_is(&prog->types, ms_ty_args(&prog->types, dty)[0], MS_BUILTIN_Ref)) {
                   st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM));
                 }
                 if (t.value.place < np && !ms_ty_ref_is_itself(&prog->types, dty)) st.f[dr] |= OS_ORIG_TEMP;
-                if (st.f[dr] != pf || st.orig_params[dr] != pp || st.orig_local[dr] != pl) changed = true;
+                if (st.f[dr] != pf || st.orig_params[dr] != pp || lchg) changed = true;
                 any_arg = true;
                 if ((cm & HIR_RESULT_BORROWED) == 0) break;
               }
@@ -570,7 +531,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               if ((call->args[k].flags & MS_PARAM_MOVE) == 0 || t.args[k].place >= np) continue;
               const HirPlace ap = fn->places.ptr[t.args[k].place];
               if (ap.ty == MS_TY_NONE || ms_ty_kind(&prog->types, ap.ty) != MS_TY_FUNCTION) continue;
-              if (os_has(&st, ap.root, OS_CARRIES)) changed |= merge_origin(prog, &st, fn, dr, ap.root, false);
+              if (os_has(&st, ap.root, OS_CARRIES)) changed |= merge_origin(prog, &st, fn, dr, ap.root, false, NULL);
               for (size_t sbi = 0; sbi < bb->stmts.len; sbi++) {
                 const HirStmt cs = bb->stmts.ptr[sbi];
                 if (cs.kind != HS_ASSIGN || cs.rvalue.kind != HRV_MAKE_CLOSURE || cs.dst >= np ||
@@ -579,7 +540,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 for (size_t ci = 0; ci < ch->captures.len; ci++) {
                   const HirLocal ol = ch->captures.ptr[ci].outer_local;
                   if (ol < nl && !ch->captures.ptr[ci].moves && !is_copy_ty(prog, fn->locals.ptr[ol].ty)) {
-                    changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES));
+                    changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES), NULL);
                   }
                 }
               }
@@ -589,18 +550,24 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       }
     }
   }
+  uint64_t *carries_mask = MS_ARENA_NEW_ARRAY(&scratch, uint64_t, st.nw);
+  for (uint32_t i = 0; i < nl; i++) {
+    if (os_has(&st, i, OS_CARRIES)) bit_set(carries_mask, i);
+  }
   for (uint32_t i = 0; i < nl; i++) {
     for (int hop = 0; hop < 8 && st.orig_local[i] != HIR_NO_LOCAL && os_has(&st, st.orig_local[i], OS_CARRIES); hop++) {
       const HirLocal next = st.orig_local[st.orig_local[i]];
       if (next == st.orig_local[i]) { st.orig_local[i] = HIR_NO_LOCAL; break; }
       st.orig_local[i] = next;
     }
+    uint64_t *olb = st.orig_locals + (size_t)i * st.nw;
+    for (uint32_t w = 0; w < st.nw; w++) olb[w] &= ~carries_mask[w];
   }
 
   /* ---- Single-pass diagnostic checks (sharing live_in / live_out with freeze check) ---- */
   uint64_t *live_in = NULL, *live_out = NULL;
   uint32_t nw = 0;
-  compute_liveness(&scratch, fn, &live_in, &live_out, &nw);
+  hir_compute_liveness(&scratch, fn, &live_in, &live_out, &nw);
   const bool decl_ret_borrow = has_hold_param || has_ref_result;
   const bool ret_allows_borrow = has_ref_result || is_look_or_ref(prog, fn->ret);
   bool saw_return = false, any_return_borrows = false, fn_returns_fn = fn->is_lambda;
