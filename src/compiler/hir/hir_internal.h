@@ -33,6 +33,8 @@ bool hir_arm_is_opt_some(const MsCheckProgram *prog, const MsArm *arm);
 bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
 void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
                            bool *is_range_out, bool *is_seq_out);
+void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy *cur_ty_out,
+                        MsTy *stream_res_out);
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);

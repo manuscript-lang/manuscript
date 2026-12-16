@@ -394,3 +394,52 @@ void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, uint64_t **live_i
   *live_out_out = live_out;
   *nw_out = nw;
 }
+
+void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy *cur_ty_out,
+                        MsTy *stream_res_out) {
+  *cur_ty_out = MS_TY_NONE;
+  *stream_res_out = MS_TY_NONE;
+  if (iter_expr == NULL) return;
+  MsTy raw = ms_facts_type(facts, iter_expr->id);
+  const MsConversion *narrow = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_NARROW);
+  if (narrow != NULL) raw = narrow->to;
+  if (raw == MS_TY_NONE) return;
+  const MsTyTable *t = &prog->types;
+  const MsTy ty = ms_ty_unref(t, raw);
+  if (ms_ty_is(t, ty, MS_BUILTIN_List) || ms_ty_is(t, ty, MS_BUILTIN_Set) || ms_ty_is(t, ty, MS_BUILTIN_Map) ||
+      ms_ty_is(t, ty, MS_BUILTIN_Array)) {
+    return;
+  }
+  MsName next_nm = MS_NAME_EMPTY, iter_nm = MS_NAME_EMPTY;
+  const bool has_next_nm = ms_names_find(prog->names, ms_span_of_text("next"), &next_nm);
+  bool found_next = false;
+  if (has_next_nm) {
+    MsMethodMatchList found = {0};
+    ms_check_find_method((MsCheckProgram *)(uintptr_t)prog, ty, next_nm, &found);
+    if (found.len != 0) {
+      found_next = true;
+      const MsTy res = ms_ty_result(t, found.ptr[0].ty);
+      if (ms_ty_unwrap_result(t, res) != MS_TY_NONE) *stream_res_out = res;
+    }
+    ms_method_match_list_free(&found);
+  }
+  if (!found_next && ms_names_find(prog->names, ms_span_of_text("iterate"), &iter_nm)) {
+    MsMethodMatchList iters = {0};
+    ms_check_find_method((MsCheckProgram *)(uintptr_t)prog, ty, iter_nm, &iters);
+    if (iters.len != 0 && ms_ty_kind(t, iters.ptr[0].ty) == MS_TY_FUNCTION &&
+        ms_ty_param_count(t, iters.ptr[0].ty) == 0) {
+      const MsTy cursor = ms_ty_unref(t, ms_ty_result(t, iters.ptr[0].ty));
+      *cur_ty_out = cursor;
+      if (has_next_nm) {
+        MsMethodMatchList found = {0};
+        ms_check_find_method((MsCheckProgram *)(uintptr_t)prog, cursor, next_nm, &found);
+        if (found.len != 0) {
+          const MsTy res = ms_ty_result(t, found.ptr[0].ty);
+          if (ms_ty_unwrap_result(t, res) != MS_TY_NONE) *stream_res_out = res;
+        }
+        ms_method_match_list_free(&found);
+      }
+    }
+    ms_method_match_list_free(&iters);
+  }
+}
