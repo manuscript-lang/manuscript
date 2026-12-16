@@ -18,18 +18,22 @@ static void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close
   mir_b_switch_to(hl->b, skip);
 }
 
+void hl_call_void_rt(HirLowerCtx *hl, const char *name) {
+  (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, name, NULL, 0, MIR_VOID, false), NULL, 0);
+}
+
 void hl_emit_unwind_body(HirLowerCtx *hl) {
   if (hl->has_res_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_unwinding_pause", NULL, 0, MIR_VOID, false), NULL, 0);
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
+    hl_call_void_rt(hl, "msrt_unwinding_pause");
+    hl_call_void_rt(hl, "msrt_shield_enter");
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
       if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true);
     }
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_unwinding_resume", NULL, 0, MIR_VOID, false), NULL, 0);
+    hl_call_void_rt(hl, "msrt_shield_exit");
+    hl_call_void_rt(hl, "msrt_unwinding_resume");
   }
   if (hl->has_drop_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
@@ -211,27 +215,6 @@ bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
                         (int)file.len, (const char *)file.ptr, t->pos.line, t->pos.column);
   hl->cx->failed = true;
   return false;
-}
-
-static void mark_op_proj_move(const HirFunc *hfn, HirOperand op, uint8_t *needs_slot) {
-  if (op.mode == HIR_MOVE && op.place < hfn->places.len && hfn->places.ptr[op.place].proj_len > 0) {
-    needs_slot[hfn->places.ptr[op.place].root] = 1;
-  }
-}
-
-void hl_mark_proj_move_slots(const HirFunc *hfn, uint8_t *needs_slot) {
-  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
-    const HirBlockData *bb = &hfn->blocks.ptr[bi];
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind != HS_ASSIGN) continue;
-      mark_op_proj_move(hfn, s.rvalue.a, needs_slot);
-      mark_op_proj_move(hfn, s.rvalue.b, needs_slot);
-      for (uint32_t i = 0; i < s.rvalue.nargs; i++) mark_op_proj_move(hfn, s.rvalue.args[i], needs_slot);
-    }
-    mark_op_proj_move(hfn, bb->term.value, needs_slot);
-    for (uint32_t i = 0; i < bb->term.nargs; i++) mark_op_proj_move(hfn, bb->term.args[i], needs_slot);
-  }
 }
 
 MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
@@ -417,8 +400,10 @@ MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_l
   return mir_b_ptr_field(hl->b, mir_b_opt_get(hl->b, opt_slot, MIR_PTR), slot_id, 2);
 }
 
-static void mark_op_ref_slot(const HirFunc *hfn, const MsFacts *facts, HirOperand op, uint8_t *needs_slot) {
-  if (op.place < hfn->places.len && op.ast != 0 && ms_facts_conversion_of(facts, op.ast, MS_CONV_REF) != NULL) {
+static void mark_op_slot(const HirFunc *hfn, const MsFacts *facts, HirOperand op, uint8_t *needs_slot, bool check_ref) {
+  if (op.place >= hfn->places.len) return;
+  if ((op.mode == HIR_MOVE && hfn->places.ptr[op.place].proj_len > 0) ||
+      (check_ref && op.ast != 0 && ms_facts_conversion_of(facts, op.ast, MS_CONV_REF) != NULL)) {
     needs_slot[hfn->places.ptr[op.place].root] = 1;
   }
 }
@@ -430,7 +415,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
                            uint8_t *needs_slot) {
   const size_t nblocks = hfn->blocks.len;
   const size_t nlocals = hfn->locals.len;
-  hl_mark_proj_move_slots(hfn, needs_slot);
+  bool fn_has_call = false;
   for (size_t bi = 0; bi < nblocks; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
@@ -456,8 +441,9 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
         }
       }
       if (s.kind == HS_ASSIGN) {
-        mark_op_ref_slot(hfn, facts, s.rvalue.a, needs_slot);
-        for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) mark_op_ref_slot(hfn, facts, s.rvalue.args[ai], needs_slot);
+        mark_op_slot(hfn, facts, s.rvalue.a, needs_slot, true);
+        mark_op_slot(hfn, facts, s.rvalue.b, needs_slot, false);
+        for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) mark_op_slot(hfn, facts, s.rvalue.args[ai], needs_slot, true);
       }
       if (s.kind == HS_DROP && s.local != HIR_NO_LOCAL && s.dst < hfn->places.len) {
         needs_slot[hfn->places.ptr[s.dst].root] = 1;
@@ -467,12 +453,15 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       }
     }
     const HirTerm t = bb->term;
+    mark_op_slot(hfn, facts, t.value, needs_slot, false);
+    for (uint32_t j = 0; j < t.nargs; j++) mark_op_slot(hfn, facts, t.args[j], needs_slot, t.kind == HT_CALL);
     if (inst != NULL && inst->target.place && t.kind == HT_RETURN && t.value.place < hfn->places.len) {
       needs_slot[hfn->places.ptr[t.value.place].root] = 1;
       const HirPlaceId sp = hl_place_ret_src(hfn, bb, t.value.place, NULL);
       if (sp < hfn->places.len) needs_slot[hfn->places.ptr[sp].root] = 1;
     }
     if (t.kind != HT_CALL) continue;
+    fn_has_call = true;
     const MsCall *call = ms_facts_call(facts, t.ast);
     if (call == NULL) {
       if (t.nargs == 3 && t.args[0].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
@@ -512,7 +501,6 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
         needs_slot[hfn->places.ptr[t.args[0].place].root] = 1;
       }
     }
-    for (uint32_t j = 0; j < t.nargs; j++) mark_op_ref_slot(hfn, facts, t.args[j], needs_slot);
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
     const bool is_place_call =
         (dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
@@ -522,10 +510,6 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
         if (t.args[j].place < hfn->places.len) needs_slot[hfn->places.ptr[t.args[j].place].root] = 1;
       }
     }
-  }
-  bool fn_has_call = false;
-  for (size_t bi = 0; bi < nblocks && !fn_has_call; bi++) {
-    if (hfn->blocks.ptr[bi].term.kind == HT_CALL) fn_has_call = true;
   }
   for (size_t i = 0; i < nlocals; i++) {
     const MsTy raw = hfn->locals.ptr[i].ty;
