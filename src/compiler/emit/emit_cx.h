@@ -17,7 +17,6 @@
 #define EMIT_TBAA_MEMORY_TAG 900009
 #define EMIT_TBAA_FLAG_TAG 900011
 
-typedef struct EmitWide EmitWide;
 typedef struct EmitDebug EmitDebug;
 typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT, EMIT_VBOOL } EmitWiden;
 typedef struct EmitLeafKind { const char *reg, *mem; EmitWiden widen; } EmitLeafKind;
@@ -32,13 +31,12 @@ typedef struct EmitCx {
   const MirData *data;
   const MirCgu *cgu;
   bool multi, unwind_byte, unaligned, pure, avail;
-  uint32_t next, cur_block, cur_index, cur_part, wide_leaves, ncells, scope_base, body_scope, body_line;
+  uint32_t next, cur_block, cur_index, cur_part, scope_base, body_scope, body_line;
   const char *why, *tbaa;
-  const uint32_t *pool, *into_start, *into_from, *into_edge, *cell_bytes;
+  const uint32_t *into_start, *into_from, *into_edge;
   const bool *borrowed, *is_iconst, *is_opt_none, *parks, *unwind_entry, *flag_tested;
   const MirBlock *forward;
   const int64_t *iconst;
-  EmitWide *wide;
   EmitDebug *debug;
 } EmitCx;
 
@@ -55,10 +53,6 @@ static inline bool emit_is_indirect(EmitCx *cx, MirTy type) { return mir_type_me
 static inline bool emit_rt_direct(EmitCx *cx, MirTy type) { return mir_rt_direct(cx->module, cx->layouts, type); }
 static inline bool emit_rt_scalar_option(EmitCx *cx, MirTy type) { return mir_rt_scalar_option(cx->layouts, type); }
 static inline bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def) { return mir_extern_is_c(cx->module, def); }
-static inline void emit_memxfer(EmitCx *cx, const char *dst, const char *src, uint32_t bytes, bool move) {
-  ms_strbuild_printf(cx->out, "  call void @llvm.%s.p0.p0.i64(ptr %s, ptr %s, i64 %u, i1 false)\n",
-                     move ? "memmove" : "memcpy", dst, src, bytes);
-}
 static inline void emit_memset0(EmitCx *cx, const char *dst, uint32_t bytes) {
   ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %u, i1 false)\n", dst, bytes);
 }
@@ -103,38 +97,15 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* ---- emit_call.c ---- */
 const char *emit_c_scalar_param_type(MirLeaf leaf);
 bool emit_c_declare(EmitCx *cx, const MirExtern *def);
-const uint32_t *emit_slot_pool(MsArena *arena, EmitCx *cx, const bool *held);
 void emit_frame_slots(EmitCx *cx);
 void emit_unwinding_address(EmitCx *cx);
 void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead);
 bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- emit_values.c ---- */
-void emit_alt_payload_run(EmitCx *cx, const MirInst *inst, uint32_t *first, uint32_t *end, uint32_t *operand, uint32_t *source);
 bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled);
-
-/* ---- emit_wide.c ---- */
-const bool *emit_wide_plan(EmitCx *cx, MsArena *arena);
-void emit_wide_end(EmitCx *cx);
-bool emit_wide_held(const EmitCx *cx, MirValue value);
-bool emit_wide_name(EmitWide *plan, MsStrBuild *out, MirValue value, uint32_t leaf);
-void emit_wide_start(EmitCx *cx, MirValue defining);
-void emit_wide_store(EmitCx *cx, MirValue value);
-bool emit_wide_zero(EmitCx *cx, MirValue value);
-bool emit_wide_alt_inline(EmitCx *cx, const MirInst *inst, const MirAltFields *fields);
-bool emit_wide_fill(EmitCx *cx, MirValue value, const char *from, const uint32_t *at);
-bool emit_wide_move_leaves(EmitCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
-void emit_wide_loads(EmitCx *cx);
-void emit_wide_alias(EmitCx *cx);
-bool emit_wide_is_ret_cell(const EmitCx *cx, uint32_t cell);
-bool emit_wide_edge_copies(const EmitCx *cx, const MirTerm *term, uint32_t index);
-void emit_wide_copy_edge(EmitCx *cx, const MirTerm *term, uint32_t index);
-bool emit_wide_return(EmitCx *cx, MirValue value);
-bool emit_wide_address(const EmitCx *cx, MirValue value, char *out, size_t capacity);
-bool emit_wide_same_cell(const EmitCx *cx, MirValue first, MirValue second);
-bool emit_wide_result(EmitCx *cx, MirValue value, char *out, size_t capacity);
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);

@@ -301,8 +301,7 @@ static bool llvm_tables(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *wh
 
 static bool emit_objects(MirModule *module, const MirData *data, BackendProgram *kept, const BackendOptions *options, MsStrBuild *why) {
   bool llvm = options->cranelift.len == 0;
-  EmitOptions emit = {.places = true, .wide_leaves = options->wide_leaves,
-                      .units = options->units, .unit_bytes = options->unit_bytes};
+  EmitOptions emit = {.places = true, .units = options->units, .unit_bytes = options->unit_bytes};
   MsCache *cache = options->cache != NULL && options->cache->mode != MS_CACHE_OFF && (!llvm || options->llvm.len != 0) ? options->cache : NULL;
   bool single = llvm ? !emit_should_split_llvm(module, &emit) : options->units == 1;
   PlanBuild *b = plan_build_new(module, data, kept, options, single, llvm, cache);
@@ -312,7 +311,7 @@ static bool emit_objects(MirModule *module, const MirData *data, BackendProgram 
     if (cache != NULL) {
       b->module_src = kept->plan.multi ? (MsSpan){0} : emit_module_source_name(module);
       b->purity = ms_alloc((module->funcs.len + 1) * sizeof *b->purity);
-      emit_compute_purity(module, emit.wide_leaves, b->purity);
+      emit_compute_purity(module, b->purity);
     }
   } else {
     b->cl = (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .wide_leaves = options->wide_leaves, .tables = &kept->tables};
@@ -342,7 +341,7 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
       mir_name_symbols(module);
       mir_data_name_symbols(module, &data);
       if (kept == NULL) {
-        EmitOptions e = {.places = false, .wide_leaves = options->wide_leaves, .units = 1};
+        EmitOptions e = {.places = false, .units = 1};
         ok = emit_module(module, &data, &e, single_ir, &d);
         if (ok) emit_entry_main(module, false, single_ir);
       }
@@ -814,7 +813,7 @@ void ms_cli_llvm_mir_cgu_key(MsSpan compiler_id, MsSpan llvm_id, MsSpan triple, 
   ms_sha256_init(&ctx);
   hash_text(&ctx, "ms-llvm-mir-cgu-v1"); hash_span(&ctx, compiler_id); hash_span(&ctx, llvm_id); hash_span(&ctx, triple);
   hash_bool(&ctx, emit_host_windows()); hash_bool(&ctx, multi); hash_bool(&ctx, emit_opts->places);
-  hash_u32(&ctx, emit_opts->wide_leaves); hash_bool(&ctx, opt_vectorize);
+  hash_bool(&ctx, opt_vectorize);
   hash_span(&ctx, cpu); hash_span(&ctx, features); hash_span(&ctx, cgu->table_symbol); hash_span(&ctx, cgu->tag);
   if (!multi) hash_span(&ctx, module_source_name);
   hash_bool(&ctx, cgu->defines_data); hash_bool(&ctx, cgu->defines_main);

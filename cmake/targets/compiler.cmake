@@ -23,7 +23,7 @@ add_custom_command(
 ms_library(ms_project compiler/project SOURCES load.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
-ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c emit_wide.c LINK ms_mir ms_llvm ms_base)
+ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c LINK ms_mir ms_llvm ms_base)
 ms_library(ms_emit_cl compiler/emit_cl SOURCES cranelift_inproc.c cl_module.c cl_ops.c LINK ms_mir ms_base)
 ms_library(ms_link compiler/link SOURCES link.c LINK ms_base)
 
