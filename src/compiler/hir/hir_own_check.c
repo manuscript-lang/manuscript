@@ -7,51 +7,61 @@
 #define own_reportf(prog, mod, pos, ...) hir_reportf((prog), (mod), (pos), MS_CHECK_TYPE, __VA_ARGS__)
 #define is_look_or_ref hir_is_look_or_ref
 #define is_copy_ty hir_is_copy_ty
+enum { OS_BORROWED = 1u << 0, OS_CARRIES = 1u << 1, OS_ORIG_TEMP = 1u << 2, OS_ORIG_IMM = 1u << 3, OS_CONST_LIT = 1u << 4 };
 typedef struct OwnState {
-  uint8_t *borrowed, *carries, *orig_temp, *orig_imm, *is_const_lit;
+  uint8_t *f;
   uint64_t *orig_params;
   HirLocal *orig_local, *orig_imm_loc;
   uint32_t *scope_depth, *orig_scope;
 } OwnState;
-static void own_state_free(OwnState *st) {
-  ms_free(st->borrowed); ms_free(st->carries); ms_free(st->orig_temp); ms_free(st->orig_imm); ms_free(st->is_const_lit);
-  ms_free(st->orig_params); ms_free(st->orig_local); ms_free(st->orig_imm_loc); ms_free(st->scope_depth); ms_free(st->orig_scope);
+
+static bool os_has(const OwnState *st, HirLocal l, uint8_t bit) { return (st->f[l] & bit) != 0; }
+static bool os_set(OwnState *st, HirLocal l, uint8_t bit) {
+  if ((st->f[l] & bit) != 0) return false;
+  st->f[l] |= bit;
+  return true;
 }
 static bool set_imm(OwnState *st, HirLocal dst, HirLocal loc) {
-  if (st->orig_imm[dst]) return false;
-  st->orig_imm[dst] = 1;
+  if (!os_set(st, dst, OS_ORIG_IMM)) return false;
   if (st->orig_imm_loc[dst] == HIR_NO_LOCAL) st->orig_imm_loc[dst] = loc;
   return true;
 }
 static bool set_orig_loc(OwnState *st, HirLocal dst, HirLocal loc, uint32_t depth) {
   if (loc == HIR_NO_LOCAL || (st->orig_local[dst] != HIR_NO_LOCAL && depth <= st->orig_scope[dst])) return false;
-  st->orig_local[dst] = loc; st->orig_scope[dst] = depth;
+  st->orig_local[dst] = loc;
+  st->orig_scope[dst] = depth;
   return true;
 }
 static bool merge_origin(MsCheckProgram *prog, OwnState *st, const HirFunc *fn, HirLocal dst, HirLocal src,
                          bool include_src_as_origin) {
   bool chg = false;
   if (include_src_as_origin) {
-    if (!st->carries[dst]) { st->carries[dst] = 1; chg = true; }
+    chg |= os_set(st, dst, OS_CARRIES);
     const uint16_t sf = fn->locals.ptr[src].flags;
     if (src < fn->nparams) {
-      if (src < 60 && (st->orig_params[dst] & (UINT64_C(1) << src)) == 0) { st->orig_params[dst] |= UINT64_C(1) << src; chg = true; }
+      if (src < 60 && (st->orig_params[dst] & (UINT64_C(1) << src)) == 0) {
+        st->orig_params[dst] |= UINT64_C(1) << src;
+        chg = true;
+      }
       if ((sf & HIR_LF_VAR) == 0) chg |= set_imm(st, dst, src);
-    } else if ((sf & HIR_LF_TEMP) != 0 && !st->carries[src]) {
-      if (!is_copy_ty(prog, fn->locals.ptr[src].ty) && !st->is_const_lit[src]) {
-        if (!st->orig_temp[dst]) { st->orig_temp[dst] = 1; chg = true; }
+    } else if ((sf & HIR_LF_TEMP) != 0 && !os_has(st, src, OS_CARRIES)) {
+      if (!hir_is_copy_ty(prog, fn->locals.ptr[src].ty) && !os_has(st, src, OS_CONST_LIT)) {
+        chg |= os_set(st, dst, OS_ORIG_TEMP);
         chg |= set_imm(st, dst, HIR_NO_LOCAL);
       }
-    } else if ((sf & (HIR_LF_TEMP | HIR_LF_ALIAS)) == 0 && !st->is_const_lit[src]) {
+    } else if ((sf & (HIR_LF_TEMP | HIR_LF_ALIAS)) == 0 && !os_has(st, src, OS_CONST_LIT)) {
       chg |= set_orig_loc(st, dst, src, st->scope_depth[src]);
       if ((sf & HIR_LF_VAR) == 0) chg |= set_imm(st, dst, src);
     }
   }
-  if (st->carries[src]) {
-    if (!st->carries[dst]) { st->carries[dst] = 1; chg = true; }
-    if ((st->orig_params[dst] | st->orig_params[src]) != st->orig_params[dst]) { st->orig_params[dst] |= st->orig_params[src]; chg = true; }
-    if (st->orig_temp[src] && !st->orig_temp[dst]) { st->orig_temp[dst] = 1; chg = true; }
-    if (st->orig_imm[src]) chg |= set_imm(st, dst, st->orig_imm_loc[src]);
+  if (os_has(st, src, OS_CARRIES)) {
+    chg |= os_set(st, dst, OS_CARRIES);
+    if ((st->orig_params[dst] | st->orig_params[src]) != st->orig_params[dst]) {
+      st->orig_params[dst] |= st->orig_params[src];
+      chg = true;
+    }
+    if (os_has(st, src, OS_ORIG_TEMP)) chg |= os_set(st, dst, OS_ORIG_TEMP);
+    if (os_has(st, src, OS_ORIG_IMM)) chg |= set_imm(st, dst, st->orig_imm_loc[src]);
     chg |= set_orig_loc(st, dst, st->orig_local[src], st->orig_scope[src]);
   }
   return chg;
@@ -65,9 +75,6 @@ static bool call_is_clone(const MsCheckProgram *prog, const MsExpr *expr) {
 static bool call_mutates_recv(const MsCall *call) {
   return call != NULL && call->arg_count > 0 && (call->args[0].flags & MS_PARAM_VAR) != 0;
 }
-static void compute_scope_ranks(const HirFunc *fn, uint32_t *ranks) {
-  for (uint32_t i = 0; i < fn->locals.len; i++) ranks[i] = i < fn->nparams ? 0u : fn->locals.ptr[i].pos.offset;
-}
 static MsName local_display_name(const HirFunc *fn, HirLocal loc) {
   return loc < fn->locals.len ? fn->locals.ptr[loc].name : MS_NAME_EMPTY;
 }
@@ -75,11 +82,35 @@ static bool place_has_non_temp_name(const HirFunc *fn, HirLocal loc) {
   return loc < fn->locals.len && (fn->locals.ptr[loc].flags & HIR_LF_TEMP) == 0 && fn->locals.ptr[loc].name != MS_NAME_EMPTY;
 }
 
+static void check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal loc, MsPos pos, const char *how,
+                                  const char *tail, bool *reported) {
+  if (loc >= fn->nparams || fn->locals.ptr[loc].ty == MS_TY_NONE ||
+      ms_ty_kind(&prog->types, fn->locals.ptr[loc].ty) != MS_TY_FUNCTION ||
+      (fn->locals.ptr[loc].flags & HIR_LF_MOVE) != 0 || reported[loc]) {
+    return;
+  }
+  reported[loc] = true;
+  own_reportf(prog, fn->module, pos, "function parameter `%N` is %s; mark it `move %N`%s",
+              fn->locals.ptr[loc].name, how, fn->locals.ptr[loc].name, tail);
+}
+
+static void report_imm_borrow(MsCheckProgram *prog, const HirFunc *fn, const OwnState *st, HirLocal loc, MsPos pos,
+                              const char *prefix, const char *suffix, bool fallback_anon) {
+  const HirLocal imm = st->orig_imm_loc[loc];
+  if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
+    own_reportf(prog, fn->module, pos, "cannot %s borrow of immutable `%N`%s; declare `%N` as `var` or pass `var`",
+                prefix, local_display_name(fn, imm), suffix, local_display_name(fn, imm));
+  } else if (fallback_anon) {
+    own_reportf(prog, fn->module, pos, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
+  }
+}
+
 static void check_move_of_borrowed(MsCheckProgram *prog, const HirFunc *fn, const OwnState *st, HirOperand op,
                                    MsPos pos, bool *reported) {
   if (op.place == HIR_NO_PLACE || op.place >= fn->places.len) return;
   const HirPlace pl = fn->places.ptr[op.place];
-  if (pl.root >= fn->locals.len || is_copy_ty(prog, pl.ty) || is_look_or_ref(prog, pl.ty) || !st->borrowed[pl.root] ||
+  if (pl.root >= fn->locals.len || hir_is_copy_ty(prog, pl.ty) || hir_is_look_or_ref(prog, pl.ty) ||
+      !os_has(st, pl.root, OS_BORROWED) ||
       (pl.proj_len == 0 && ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, pl.ty)) == MS_TY_VARIABLE) ||
       reported[pl.root]) {
     return;
@@ -96,11 +127,9 @@ static void check_move_of_borrowed(MsCheckProgram *prog, const HirFunc *fn, cons
   }
 }
 
-static bool param_is_fn_type(const MsCheckProgram *prog, const HirFunc *fn, HirLocal loc) {
-  return loc < fn->nparams && fn->locals.ptr[loc].ty != MS_TY_NONE && ms_ty_kind(&prog->types, fn->locals.ptr[loc].ty) == MS_TY_FUNCTION;
-}
 static bool borrows_from(const OwnState *st, HirLocal h, HirLocal o) {
-  return h != o && st->carries[h] && (st->orig_local[h] == o || (o < 60 && ((st->orig_params[h] >> o) & 1u) != 0));
+  return h != o && os_has(st, h, OS_CARRIES) &&
+         (st->orig_local[h] == o || (o < 60 && ((st->orig_params[h] >> o) & 1u) != 0));
 }
 static void add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits) {
   if (op.place != HIR_NO_PLACE && op.place < fn->places.len) {
@@ -111,6 +140,20 @@ static void add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits) {
 static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
 static void bit_clr(uint64_t *bits, HirLocal l) { bits[l / 64] &= ~(UINT64_C(1) << (l % 64)); }
 
+static void live_assign_step(const HirFunc *fn, HirStmt s, uint64_t *cur) {
+  if (s.dst < fn->places.len && fn->places.ptr[s.dst].proj_len == 0) {
+    const HirLocal dr = fn->places.ptr[s.dst].root;
+    if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
+      cur[dr / 64] |= UINT64_C(1) << (dr % 64);
+    } else {
+      bit_clr(cur, dr);
+    }
+  }
+  add_op_live(fn, s.rvalue.a, cur);
+  add_op_live(fn, s.rvalue.b, cur);
+  for (uint32_t k = 0; k < s.rvalue.nargs; k++) add_op_live(fn, s.rvalue.args[k], cur);
+}
+
 static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnState *st, const uint64_t *live,
                           HirLocal owner, HirLocal skip_holder, MsPos pos, bool *reported) {
   if (owner >= fn->locals.len || reported[owner]) return;
@@ -120,36 +163,27 @@ static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnStat
     /* Plain `var` field aliases are checked at field-precise granularity by hir_own.c. */
     if ((fn->locals.ptr[h].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) continue;
     reported[owner] = true;
-    const MsName onm = local_display_name(fn, owner);
-    const MsName hnm = local_display_name(fn, h);
+    const MsName onm = local_display_name(fn, owner), hnm = local_display_name(fn, h);
     if (onm != MS_NAME_EMPTY && hnm != MS_NAME_EMPTY) {
-      own_reportf(prog, fn->module, pos,
-                  "cannot mutate `%N` while `%N` still borrows it; finish using `%N` first, or clone before mutating",
-                  onm, hnm, hnm);
+      own_reportf(prog, fn->module, pos, "cannot mutate `%N` while `%N` still borrows it; finish using `%N` first, or clone before mutating", onm, hnm, hnm);
     } else if (onm != MS_NAME_EMPTY) {
-      own_reportf(prog, fn->module, pos,
-                  "cannot mutate `%N` while a borrow of it is still live; finish using the borrow first", onm);
+      own_reportf(prog, fn->module, pos, "cannot mutate `%N` while a borrow of it is still live; finish using the borrow first", onm);
     } else {
-      own_reportf(prog, fn->module, pos,
-                  "cannot mutate a value while a borrow of it is still live; finish using the borrow first");
+      own_reportf(prog, fn->module, pos, "cannot mutate a value while a borrow of it is still live; finish using the borrow first");
     }
     return;
   }
 }
 
-static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn, const OwnState *st) {
-  const uint32_t nl = (uint32_t)fn->locals.len;
-  const uint32_t nb = (uint32_t)fn->blocks.len;
-  const uint32_t np = (uint32_t)fn->places.len;
+static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirFunc *fn, const OwnState *st) {
+  const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
   const uint32_t nw = (nl + 63u) / 64u;
   if (nl == 0 || nb == 0 || nw == 0) return;
   const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
+  uint64_t *live_in = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  uint64_t *live_out = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  uint64_t *cur = MS_ARENA_NEW_ARRAY(scratch, uint64_t, nw);
 
-  uint64_t *live_in = ms_alloc_zeroed((size_t)nb * nw * sizeof *live_in);
-  uint64_t *live_out = ms_alloc_zeroed((size_t)nb * nw * sizeof *live_out);
-  uint64_t *cur = ms_alloc_zeroed(nw * sizeof *cur);
-
-  /* Backward local liveness fixpoint. */
   for (bool changed = true; changed;) {
     changed = false;
     for (uint32_t bi = nb; bi-- > 0;) {
@@ -157,8 +191,7 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
       uint64_t *lo = live_out + (size_t)bi * nw;
       memset(lo, 0, nw * sizeof *lo);
       const HirTerm t = bb->term;
-      const uint32_t nsucc = hir_term_succ_count(&t);
-      for (uint32_t si = 0; si < nsucc; si++) {
+      for (uint32_t si = 0, nsucc = hir_term_succ_count(&t); si < nsucc; si++) {
         const HirBlock sb = hir_term_succ_at(&t, si);
         if (sb < nb) {
           const uint64_t *a = live_in + (size_t)sb * nw;
@@ -170,20 +203,7 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
       add_op_live(fn, t.value, cur);
       for (uint32_t k = 0; k < t.nargs; k++) add_op_live(fn, t.args[k], cur);
       for (size_t si = bb->stmts.len; si-- > 0;) {
-        const HirStmt s = bb->stmts.ptr[si];
-        if (s.kind == HS_ASSIGN) {
-          if (s.dst < np && fn->places.ptr[s.dst].proj_len == 0) {
-            const HirLocal dr = fn->places.ptr[s.dst].root;
-            if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
-              cur[dr / 64] |= UINT64_C(1) << (dr % 64);
-            } else {
-              bit_clr(cur, dr);
-            }
-          }
-          add_op_live(fn, s.rvalue.a, cur);
-          add_op_live(fn, s.rvalue.b, cur);
-          for (uint32_t k = 0; k < s.rvalue.nargs; k++) add_op_live(fn, s.rvalue.args[k], cur);
-        }
+        if (bb->stmts.ptr[si].kind == HS_ASSIGN) live_assign_step(fn, bb->stmts.ptr[si], cur);
       }
       uint64_t *li = live_in + (size_t)bi * nw;
       for (uint32_t w = 0; w < nw; w++) {
@@ -192,8 +212,7 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
     }
   }
 
-  /* Check mutations, field moves while root live, overlapping callable args, and dangling borrows. */
-  bool *reported = ms_alloc_zeroed(nl + 1);
+  bool *reported = MS_ARENA_NEW_ARRAY(scratch, bool, (size_t)nl + 1);
   for (uint32_t bi = 0; bi < nb; bi++) {
     const HirBlockData *bb = &fn->blocks.ptr[bi];
     memcpy(cur, live_out + (size_t)bi * nw, nw * sizeof *cur);
@@ -206,9 +225,9 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
         if (t.args[k].place >= np) continue;
         const HirPlace ap = fn->places.ptr[t.args[k].place];
         const HirLocal ar = ap.root;
-        bool mutates = call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 &&
-                       (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 &&
-                       !(ap.proj_len > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map));
+        const bool mutates = call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 &&
+                             (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 &&
+                             !(ap.proj_len > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map));
         if (mutates) report_freeze(prog, fn, st, cur, ar, dst_r, t.pos, reported);
         if (mutates && ap.proj_len == 0 && local_display_name(fn, ar) != MS_NAME_EMPTY) {
           for (uint32_t j = 0; j < t.nargs; j++) {
@@ -221,7 +240,6 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
           }
         }
       }
-      /* Indirect call (closure/bound-method): check callee overlap with var arg or stored-borrow param. */
       if (t.value.place < np) {
         const HirLocal cal_r = fn->places.ptr[t.value.place].root;
         for (uint32_t k = 0; k < t.nargs; k++) {
@@ -251,16 +269,15 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
     for (size_t si = bb->stmts.len; si-- > 0;) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind == HS_STORAGE_DEAD && s.local < nl && s.local >= fn->nparams) {
-        /* If any named live local borrows from `s.local` after `s.local` ends, the borrow outlives its owner. */
         for (HirLocal h = 0; h < nl; h++) {
-          if (h == s.local || !bit_get(cur, h) || !borrows_from(st, h, s.local)) continue;
-          if ((fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY) continue;
-          if (!reported[h]) {
-            reported[h] = true;
-            own_reportf(prog, fn->module, s.pos,
-                        "borrow `%N` outlives its owner `%N`; declare `%N` in an outer scope or clone before storing",
-                        local_display_name(fn, h), local_display_name(fn, s.local), local_display_name(fn, s.local));
+          if (h == s.local || !bit_get(cur, h) || !borrows_from(st, h, s.local) ||
+              (fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY || reported[h]) {
+            continue;
           }
+          reported[h] = true;
+          own_reportf(prog, fn->module, s.pos,
+                      "borrow `%N` outlives its owner `%N`; declare `%N` in an outer scope or clone before storing",
+                      local_display_name(fn, h), local_display_name(fn, s.local), local_display_name(fn, s.local));
         }
       } else if (s.kind == HS_ASSIGN && s.dst < np) {
         const HirPlace dp = fn->places.ptr[s.dst];
@@ -277,69 +294,50 @@ static void check_active_borrow_freezes(MsCheckProgram *prog, const HirFunc *fn,
                         local_display_name(fn, dr));
           }
         }
-        if (dp.proj_len == 0) {
-          if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
-            cur[dr / 64] |= UINT64_C(1) << (dr % 64);
-          } else {
-            bit_clr(cur, dr);
-          }
-        }
-        add_op_live(fn, s.rvalue.a, cur);
-        add_op_live(fn, s.rvalue.b, cur);
-        for (uint32_t k = 0; k < s.rvalue.nargs; k++) add_op_live(fn, s.rvalue.args[k], cur);
+        live_assign_step(fn, s, cur);
       }
     }
   }
-
-  ms_free(reported);
-  ms_free(cur);
-  ms_free(live_out);
-  ms_free(live_in);
 }
 
 void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn) {
   if (fn == NULL || fn->module >= prog->user_modules || fn->blocks.len == 0 || fn->locals.len == 0) return;
-  const uint32_t nl = (uint32_t)fn->locals.len;
-  const uint32_t np = (uint32_t)fn->places.len;
+  const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
   const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
-
+  MsArena scratch = ms_arena_new();
   OwnState st = {
-      .borrowed = ms_alloc_zeroed(nl + 1), .carries = ms_alloc_zeroed(nl + 1),
-      .orig_temp = ms_alloc_zeroed(nl + 1), .orig_imm = ms_alloc_zeroed(nl + 1),
-      .is_const_lit = ms_alloc_zeroed(nl + 1), .orig_params = ms_alloc_zeroed((nl + 1) * sizeof *st.orig_params),
-      .orig_local = ms_alloc((nl + 1) * sizeof *st.orig_local), .orig_imm_loc = ms_alloc((nl + 1) * sizeof *st.orig_imm_loc),
-      .scope_depth = ms_alloc_zeroed((nl + 1) * sizeof *st.scope_depth),
-      .orig_scope = ms_alloc_zeroed((nl + 1) * sizeof *st.orig_scope),
+      .f = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, (size_t)nl + 1),
+      .orig_params = MS_ARENA_NEW_ARRAY(&scratch, uint64_t, (size_t)nl + 1),
+      .orig_local = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
+      .orig_imm_loc = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
+      .scope_depth = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
+      .orig_scope = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
   };
-  for (uint32_t i = 0; i <= nl; i++) { st.orig_local[i] = HIR_NO_LOCAL; st.orig_imm_loc[i] = HIR_NO_LOCAL; }
-  compute_scope_ranks(fn, st.scope_depth);
+  for (uint32_t i = 0; i <= nl; i++) {
+    st.orig_local[i] = HIR_NO_LOCAL;
+    st.orig_imm_loc[i] = HIR_NO_LOCAL;
+    if (i < nl) st.scope_depth[i] = i < fn->nparams ? 0u : fn->locals.ptr[i].pos.offset;
+  }
 
-  /* Seed initial borrowed state on params, aliases, and closure captures (a closure may run more than once). */
   for (uint32_t i = 0; i < nl; i++) {
     const HirLocalInfo l = fn->locals.ptr[i];
-    if (i < fn->nparams && (l.flags & HIR_LF_MOVE) == 0 && !is_copy_ty(prog, l.ty)) {
-      st.borrowed[i] = 1;
-      st.carries[i] = 1;
+    if (i < fn->nparams && (l.flags & HIR_LF_MOVE) == 0 && !hir_is_copy_ty(prog, l.ty)) {
+      st.f[i] |= OS_BORROWED | OS_CARRIES;
       if (i < 60) st.orig_params[i] |= UINT64_C(1) << i;
-      if ((l.flags & HIR_LF_VAR) == 0) { st.orig_imm[i] = 1; st.orig_imm_loc[i] = i; }
+      if ((l.flags & HIR_LF_VAR) == 0) set_imm(&st, i, i);
     }
   }
   for (size_t ci = 0; ci < fn->captures.len; ci++) {
     const HirLocal il = fn->captures.ptr[ci].inner_local;
-    if (il < nl && !is_copy_ty(prog, fn->locals.ptr[il].ty)) {
-      st.borrowed[il] = 1;
-      st.carries[il] = 1;
+    if (il < nl && !hir_is_copy_ty(prog, fn->locals.ptr[il].ty)) {
+      st.f[il] |= OS_BORROWED | OS_CARRIES;
       st.orig_local[il] = il;
-      if (!fn->captures.ptr[ci].moves && (fn->locals.ptr[il].flags & HIR_LF_VAR) == 0) {
-        st.orig_imm[il] = 1;
-        st.orig_imm_loc[il] = il;
-      }
+      if (!fn->captures.ptr[ci].moves && (fn->locals.ptr[il].flags & HIR_LF_VAR) == 0) set_imm(&st, il, il);
     }
   }
 
   bool has_hold_param = false, has_ref_result = false, ret_wrapped = false;
   const uint64_t hold_mask = hir_declared_hold_mask(prog, fn, &has_hold_param, &has_ref_result, &ret_wrapped);
-  /* Fixpoint propagation of borrowedness & borrow origins. */
   for (bool changed = true; changed;) {
     changed = false;
     for (size_t bi = 0; bi < fn->blocks.len; bi++) {
@@ -350,52 +348,44 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         const HirLocal dr = fn->places.ptr[s.dst].root;
         const uint16_t df = fn->locals.ptr[dr].flags;
         const MsTy dty = fn->places.ptr[s.dst].ty;
-        const bool dcopy = (is_copy_ty(prog, dty) || ms_ty_is(&prog->types, dty, MS_BUILTIN_Error)) &&
-                           !is_look_or_ref(prog, dty);
+        const bool dcopy = (is_copy_ty(prog, dty) || ms_ty_is(&prog->types, dty, MS_BUILTIN_Error)) && !is_look_or_ref(prog, dty);
         if (s.rvalue.kind == HRV_CONST_TEXT && (df & HIR_LF_VAR) == 0) {
-          if (!st.is_const_lit[dr]) { st.is_const_lit[dr] = 1; changed = true; }
+          changed |= os_set(&st, dr, OS_CONST_LIT);
         } else if (s.rvalue.kind == HRV_ADDR_OF && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          const bool owned_for_elem = s.rvalue.a.ast == 0 && !st.borrowed[sr];
-          if (!owned_for_elem && !st.borrowed[dr]) { st.borrowed[dr] = 1; changed = true; }
-          if (merge_origin(prog, &st, fn, dr, sr, !st.carries[sr])) changed = true;
+          if (!(s.rvalue.a.ast == 0 && !os_has(&st, sr, OS_BORROWED))) changed |= os_set(&st, dr, OS_BORROWED);
+          changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
         } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < np) {
           const HirPlace sp = fn->places.ptr[s.rvalue.a.place];
           const HirLocal sr = sp.root;
-          if (st.is_const_lit[sr] && (df & HIR_LF_VAR) == 0 && !st.is_const_lit[dr]) { st.is_const_lit[dr] = 1; changed = true; }
-          /* Field/payload move from owned temp, or take-and-refill from a `var` owner (including `var &Self`). */
+          if (os_has(&st, sr, OS_CONST_LIT) && (df & HIR_LF_VAR) == 0) changed |= os_set(&st, dr, OS_CONST_LIT);
           const bool field_take =
               sp.proj_len > 0 &&
-              ((!st.borrowed[sr] && s.rvalue.a.mode == HIR_MOVE &&
+              ((!os_has(&st, sr, OS_BORROWED) && s.rvalue.a.mode == HIR_MOVE &&
                 ((df & HIR_LF_TEMP) != 0 || fn->projs.ptr[sp.proj_at].kind != HP_FIELD)) ||
                (!has_ref_result && !fn->is_lambda && (df & HIR_LF_TEMP) != 0 && sr >= fn->nparams &&
                 st.orig_params[sr] == 0 && fn->projs.ptr[sp.proj_at].kind == HP_FIELD &&
                 !ms_check_holds_resource(prog, dty)) ||
                ((fn->locals.ptr[sr].flags & HIR_LF_VAR) != 0 && (df & (HIR_LF_VAR | HIR_LF_ALIAS)) == 0 && !s.rvalue.flag));
-          const bool owned_var = (df & HIR_LF_VAR) != 0 && (df & HIR_LF_ALIAS) == 0 && !is_look_or_ref(prog, dty) &&
-                                 !st.borrowed[sr];
+          const bool owned_var = (df & HIR_LF_VAR) != 0 && (df & HIR_LF_ALIAS) == 0 && !is_look_or_ref(prog, dty) && !os_has(&st, sr, OS_BORROWED);
           const bool iface_view = (fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 &&
                                   ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL;
           const bool field_view = sp.proj_len > 0 && !field_take && ms_check_holds_resource(prog, dty);
           const bool idx_view = sp.proj_len > 0 && fn->projs.ptr[sp.proj_at].kind == HP_INDEX && !owned_var;
-          const bool src_borrowed = (st.borrowed[sr] && !field_take) || iface_view || field_view || idx_view;
-          if (src_borrowed && !dcopy && !owned_var && !st.borrowed[dr]) { st.borrowed[dr] = 1; changed = true; }
-          if (!owned_var && !field_take && !dcopy && (src_borrowed || st.carries[sr])) {
-            if (merge_origin(prog, &st, fn, dr, sr, src_borrowed && !st.carries[sr])) changed = true;
+          const bool src_borrowed = (os_has(&st, sr, OS_BORROWED) && !field_take) || iface_view || field_view || idx_view;
+          if (src_borrowed && !dcopy && !owned_var) changed |= os_set(&st, dr, OS_BORROWED);
+          if (!owned_var && !field_take && !dcopy && (src_borrowed || os_has(&st, sr, OS_CARRIES))) {
+            changed |= merge_origin(prog, &st, fn, dr, sr, src_borrowed && !os_has(&st, sr, OS_CARRIES));
           }
         } else if ((s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           const bool ref_conv = s.rvalue.kind == HRV_CONVERT &&
                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL ||
                                  ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_SHARED_BORROW) != NULL ||
-                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL &&
-                                  s.rvalue.a.mode != HIR_MOVE));
-          if ((st.borrowed[sr] || ref_conv) && !dcopy && !st.borrowed[dr]) {
-            st.borrowed[dr] = 1;
-            changed = true;
-          }
-          if (!dcopy && (st.borrowed[sr] || st.carries[sr] || ref_conv)) {
-            if (merge_origin(prog, &st, fn, dr, sr, ref_conv && !st.carries[sr])) changed = true;
+                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE));
+          if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
+          if (!dcopy && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
+            changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !os_has(&st, sr, OS_CARRIES));
           }
         } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -404,49 +394,45 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const bool is_coll = is_map || (isty != MS_TY_NONE && (ms_ty_is(&prog->types, isty, MS_BUILTIN_List) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Set) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
-          if (is_coll && (st.borrowed[sr] || (s.rvalue.a.mode != HIR_MOVE && is_map))) {
-            if (!st.borrowed[dr]) { st.borrowed[dr] = 1; changed = true; }
-            if (merge_origin(prog, &st, fn, dr, sr, !st.carries[sr])) changed = true;
+          if (is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) {
+            changed |= os_set(&st, dr, OS_BORROWED);
+            changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
           }
         } else if (s.rvalue.kind == HRV_ITER_NEXT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          if (st.borrowed[sr] && !dcopy) {
-            if (!st.borrowed[dr]) { st.borrowed[dr] = 1; changed = true; }
-            if (merge_origin(prog, &st, fn, dr, sr, false)) changed = true;
+          if (os_has(&st, sr, OS_BORROWED) && !dcopy) {
+            changed |= os_set(&st, dr, OS_BORROWED);
+            changed |= merge_origin(prog, &st, fn, dr, sr, false);
           }
         } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
           for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
             if (s.rvalue.args[k].place >= np) continue;
             const HirLocal sr = fn->places.ptr[s.rvalue.args[k].place].root;
-            if (st.carries[sr] && is_look_or_ref(prog, dty)) {
-              if (merge_origin(prog, &st, fn, dr, sr, false)) changed = true;
-            }
+            if (os_has(&st, sr, OS_CARRIES) && is_look_or_ref(prog, dty)) changed |= merge_origin(prog, &st, fn, dr, sr, false);
           }
         } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
           const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
           const bool escapes = ms_facts_use(facts, child->node) == MS_USE_MOVE;
           for (size_t ci = 0; ci < child->captures.len; ci++) {
             const HirLocal ol = child->captures.ptr[ci].outer_local;
-            if (ol >= nl || child->captures.ptr[ci].moves) continue;
-            if (!escapes || is_look_or_ref(prog, fn->locals.ptr[ol].ty)) {
-              if (merge_origin(prog, &st, fn, dr, ol, !st.carries[ol])) changed = true;
+            if (ol < nl && !child->captures.ptr[ci].moves && (!escapes || is_look_or_ref(prog, fn->locals.ptr[ol].ty))) {
+              changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES));
             }
           }
         } else if (s.rvalue.kind == HRV_REF) {
           if (s.rvalue.a.place < np) {
             const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
             if ((fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 && s.rvalue.a.mode != HIR_MOVE) {
-              if (merge_origin(prog, &st, fn, dr, sr, !st.carries[sr])) changed = true;
+              changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
             }
-          } else if (!st.is_const_lit[dr]) {
-            st.is_const_lit[dr] = 1; changed = true;
+          } else {
+            changed |= os_set(&st, dr, OS_CONST_LIT);
           }
         }
       }
       const HirTerm t = bb->term;
       if (t.kind == HT_CALL) {
         const MsCall *call = ms_facts_call(facts, t.ast);
-        /* Propagate borrow origins into mutating look-containers (not interfaces). */
         if (call != NULL && call_mutates_recv(call) && t.nargs > 1 && t.args[0].place < np &&
             is_look_or_ref(prog, fn->places.ptr[t.args[0].place].ty) &&
             ms_ty_kind(&prog->types, fn->places.ptr[t.args[0].place].ty) != MS_TY_CONTRACT) {
@@ -457,15 +443,13 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             const MsTy aty = fn->places.ptr[t.args[k].place].ty;
             if (aty != MS_TY_NONE && ms_ty_kind(&prog->types, aty) == MS_TY_FUNCTION) continue;
             const HirLocal ar = fn->places.ptr[t.args[k].place].root;
-            if (st.carries[ar] || (!is_copy_ty(prog, aty) && !st.is_const_lit[ar])) {
-              const uint8_t pi = st.orig_imm[rr];
-              const HirLocal pil = st.orig_imm_loc[rr];
-              const uint8_t pc = st.carries[rr];
+            if (os_has(&st, ar, OS_CARRIES) || (!is_copy_ty(prog, aty) && !os_has(&st, ar, OS_CONST_LIT))) {
+              const uint8_t pf = st.f[rr];
+              const HirLocal pil = st.orig_imm_loc[rr], pl = st.orig_local[rr];
               const uint64_t pp = st.orig_params[rr];
-              const HirLocal pl = st.orig_local[rr];
-              (void)merge_origin(prog, &st, fn, rr, ar, !st.carries[ar]);
-              if (recv_var) { st.orig_imm[rr] = pi; st.orig_imm_loc[rr] = pil; }
-              if (st.carries[rr] != pc || st.orig_params[rr] != pp || st.orig_local[rr] != pl) changed = true;
+              (void)merge_origin(prog, &st, fn, rr, ar, !os_has(&st, ar, OS_CARRIES));
+              if (recv_var) { st.f[rr] = (uint8_t)((st.f[rr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM)); st.orig_imm_loc[rr] = pil; }
+              if (st.f[rr] != pf || st.orig_params[rr] != pp || st.orig_local[rr] != pl) changed = true;
             }
           }
         }
@@ -476,8 +460,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             for (uint32_t k = 0; k < t.nargs; k++) {
               if (t.args[k].place >= np) continue;
               const HirLocal sr = fn->places.ptr[t.args[k].place].root;
-              if (t.args[k].mode == HIR_BORROW || st.carries[sr]) {
-                if (merge_origin(prog, &st, fn, dr, sr, t.args[k].mode == HIR_BORROW && !st.carries[sr])) changed = true;
+              if (t.args[k].mode == HIR_BORROW || os_has(&st, sr, OS_CARRIES)) {
+                changed |= merge_origin(prog, &st, fn, dr, sr, t.args[k].mode == HIR_BORROW && !os_has(&st, sr, OS_CARRIES));
               }
             }
           } else {
@@ -506,35 +490,36 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               const bool is_wrap = is_res_opt || ms_ty_is(&prog->types, r0ty, MS_BUILTIN_List);
               const bool is_anon = (fn->locals.ptr[r0].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[r0].name == MS_NAME_EMPTY;
               const bool fluent = !ms_ty_ref_is_itself(&prog->types, r0ty) && ms_ty_unref(&prog->types, dty) == r0ty;
-              owned_take = !st.borrowed[r0] &&
-                           ((is_res_opt && t.args[0].mode == HIR_MOVE) || (st.is_const_lit[r0] && is_anon) ||
+              owned_take = !os_has(&st, r0, OS_BORROWED) &&
+                           ((is_res_opt && t.args[0].mode == HIR_MOVE) || (os_has(&st, r0, OS_CONST_LIT) && is_anon) ||
                             (!has_ref_result && is_anon && (is_wrap || pk == HIR_PLACE_NULLABLE || fluent)));
             }
             if (ret_place && !owned_take && !is_copy_ty(prog, dty)) {
-              if (!st.borrowed[dr]) { st.borrowed[dr] = 1; changed = true; }
+              changed |= os_set(&st, dr, OS_BORROWED);
               bool any_arg = false;
               for (uint32_t k = 0; k < t.nargs && k < 63; k++) {
                 if (t.args[k].place >= np || ((cm & HIR_RESULT_BORROWED) != 0 && ((cm >> k) & 1u) == 0)) continue;
                 const HirLocal sr = fn->places.ptr[t.args[k].place].root;
-                const uint8_t pt = st.orig_temp[dr], pc = st.carries[dr], pi = st.orig_imm[dr];
+                const uint8_t pf = st.f[dr];
                 const uint64_t pp = st.orig_params[dr];
                 const HirLocal pl = st.orig_local[dr];
-                (void)merge_origin(prog, &st, fn, dr, sr, !st.carries[sr]);
-                if (pk == HIR_PLACE_NULLABLE && !has_ref_result) st.orig_temp[dr] = pt;
-                if (list_ref_res && !ms_ty_is(&prog->types, ms_ty_args(&prog->types, dty)[0], MS_BUILTIN_Ref)) st.orig_imm[dr] = pi;
-                if (t.value.place < np && !ms_ty_ref_is_itself(&prog->types, dty)) st.orig_temp[dr] = 1;
-                if (st.orig_temp[dr] != pt || st.carries[dr] != pc || st.orig_imm[dr] != pi || st.orig_params[dr] != pp ||
-                    st.orig_local[dr] != pl) changed = true;
+                (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES));
+                if (pk == HIR_PLACE_NULLABLE && !has_ref_result) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_TEMP) | (pf & OS_ORIG_TEMP));
+                if (list_ref_res && !ms_ty_is(&prog->types, ms_ty_args(&prog->types, dty)[0], MS_BUILTIN_Ref)) {
+                  st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM));
+                }
+                if (t.value.place < np && !ms_ty_ref_is_itself(&prog->types, dty)) st.f[dr] |= OS_ORIG_TEMP;
+                if (st.f[dr] != pf || st.orig_params[dr] != pp || st.orig_local[dr] != pl) changed = true;
                 any_arg = true;
-                if ((cm & HIR_RESULT_BORROWED) == 0) break; /* default: receiver / arg 0 */
+                if ((cm & HIR_RESULT_BORROWED) == 0) break;
               }
-              if (!any_arg && !st.carries[dr]) { st.carries[dr] = 1; changed = true; }
+              if (!any_arg) changed |= os_set(&st, dr, OS_CARRIES);
             }
             for (uint32_t k = 0; !is_copy_ty(prog, dty) && k < t.nargs && k < call->arg_count; k++) {
               if ((call->args[k].flags & MS_PARAM_MOVE) == 0 || t.args[k].place >= np) continue;
               const HirPlace ap = fn->places.ptr[t.args[k].place];
               if (ap.ty == MS_TY_NONE || ms_ty_kind(&prog->types, ap.ty) != MS_TY_FUNCTION) continue;
-              if (st.carries[ap.root] && merge_origin(prog, &st, fn, dr, ap.root, false)) changed = true;
+              if (os_has(&st, ap.root, OS_CARRIES)) changed |= merge_origin(prog, &st, fn, dr, ap.root, false);
               for (size_t sbi = 0; sbi < bb->stmts.len; sbi++) {
                 const HirStmt cs = bb->stmts.ptr[sbi];
                 if (cs.kind != HS_ASSIGN || cs.rvalue.kind != HRV_MAKE_CLOSURE || cs.dst >= np ||
@@ -542,8 +527,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 const HirFunc *ch = &hir->funcs.ptr[cs.rvalue.ref_id];
                 for (size_t ci = 0; ci < ch->captures.len; ci++) {
                   const HirLocal ol = ch->captures.ptr[ci].outer_local;
-                  if (ol < nl && !ch->captures.ptr[ci].moves && !is_copy_ty(prog, fn->locals.ptr[ol].ty) &&
-                      merge_origin(prog, &st, fn, dr, ol, !st.carries[ol])) changed = true;
+                  if (ol < nl && !ch->captures.ptr[ci].moves && !is_copy_ty(prog, fn->locals.ptr[ol].ty)) {
+                    changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES));
+                  }
                 }
               }
             }
@@ -552,9 +538,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       }
     }
   }
-  /* Resolve any intermediate borrow-carrier recorded as orig_local on iteration 1. */
   for (uint32_t i = 0; i < nl; i++) {
-    for (int hop = 0; hop < 8 && st.orig_local[i] != HIR_NO_LOCAL && st.carries[st.orig_local[i]]; hop++) {
+    for (int hop = 0; hop < 8 && st.orig_local[i] != HIR_NO_LOCAL && os_has(&st, st.orig_local[i], OS_CARRIES); hop++) {
       const HirLocal next = st.orig_local[st.orig_local[i]];
       if (next == st.orig_local[i]) { st.orig_local[i] = HIR_NO_LOCAL; break; }
       st.orig_local[i] = next;
@@ -564,10 +549,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   /* ---- Diagnostic checks ---- */
   const bool decl_ret_borrow = has_hold_param || has_ref_result;
   const bool ret_allows_borrow = has_ref_result || is_look_or_ref(prog, fn->ret);
-  bool saw_return = false;
-  bool any_return_borrows = false;
-  bool *reported_move = ms_alloc_zeroed(nl + 1);
-  bool *reported_fn_param = ms_alloc_zeroed(nl + 1);
+  bool saw_return = false, any_return_borrows = false;
+  bool *reported_move = MS_ARENA_NEW_ARRAY(&scratch, bool, (size_t)nl + 1);
+  bool *reported_fn_param = MS_ARENA_NEW_ARRAY(&scratch, bool, (size_t)nl + 1);
 
   for (size_t bi = 0; bi < fn->blocks.len; bi++) {
     const HirBlockData *bb = &fn->blocks.ptr[bi];
@@ -578,7 +562,6 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       const HirLocal dr = dp.root;
       const uint16_t df = fn->locals.ptr[dr].flags;
 
-      /* Rule B: Moving borrowed value into list/map literal, field, or var local. */
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
         const bool is_look_list = is_look_or_ref(prog, dp.ty);
         for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
@@ -586,111 +569,73 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           if (s.rvalue.args[k].place < np) {
             const HirPlace ap = fn->places.ptr[s.rvalue.args[k].place];
             const HirLocal sr = ap.root;
-            if (!is_look_list && s.rvalue.args[k].mode != HIR_MOVE && ms_check_holds_resource(prog, ap.ty) &&
-                !reported_move[sr]) {
+            if (!is_look_list && s.rvalue.args[k].mode != HIR_MOVE && ms_check_holds_resource(prog, ap.ty) && !reported_move[sr]) {
               reported_move[sr] = true;
-              own_reportf(prog, fn->module, s.pos,
-                          "resource `%N` is moved here but used again later; move it only at its last use",
-                          local_display_name(fn, sr));
+              own_reportf(prog, fn->module, s.pos, "resource `%N` is moved here but used again later; move it only at its last use", local_display_name(fn, sr));
             }
-            if (param_is_fn_type(prog, fn, sr) && (fn->locals.ptr[sr].flags & HIR_LF_MOVE) == 0 && !reported_fn_param[sr]) {
-              reported_fn_param[sr] = true;
-              own_reportf(prog, fn->module, s.pos,
-                          "function parameter `%N` is stored here; mark it `move %N` in the signature",
-                          fn->locals.ptr[sr].name, fn->locals.ptr[sr].name);
-            }
+            check_fn_param_escape(prog, fn, sr, s.pos, "stored here", " in the signature", reported_fn_param);
           }
         }
       } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < np) {
         const HirPlace sp = fn->places.ptr[s.rvalue.a.place];
         const HirLocal sr = sp.root;
-        /* Moving into field or non-alias var local from a borrowed param/field/view. */
         const bool var_view_only = dp.proj_len == 0 && (df & HIR_LF_VAR) != 0 &&
-                                   ms_ty_ref_is_itself(&prog->types, dp.ty) &&
-                                   hir_var_is_view_only(fn, dr, st.borrowed);
+                                   ms_ty_ref_is_itself(&prog->types, dp.ty) && hir_var_is_view_only(fn, dr, st.f);
         const bool dst_takes_owner =
             dp.proj_len > 0 ||
             (!var_view_only && (df & HIR_LF_VAR) != 0 && (df & (HIR_LF_ALIAS | HIR_LF_BY_REF)) == 0 &&
-             !is_look_or_ref(prog, dp.ty) && (st.orig_imm[sr] || ms_ty_ref_is_itself(&prog->types, dp.ty)) &&
-             (sp.proj_len > 0 || (fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 || st.carries[sr]));
-        if (dst_takes_owner && !is_copy_ty(prog, dp.ty) && st.borrowed[sr] &&
+             !is_look_or_ref(prog, dp.ty) && (os_has(&st, sr, OS_ORIG_IMM) || ms_ty_ref_is_itself(&prog->types, dp.ty)) &&
+             (sp.proj_len > 0 || (fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 || os_has(&st, sr, OS_CARRIES)));
+        if (dst_takes_owner && !is_copy_ty(prog, dp.ty) && os_has(&st, sr, OS_BORROWED) &&
             !(dp.proj_len == 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, dp.ty), MS_BUILTIN_List) &&
               hir_is_non_escaping_text_dst(prog, fn, dr, dp.ty))) {
           check_move_of_borrowed(prog, fn, &st, s.rvalue.a, s.pos, reported_move);
         }
         if (has_ref_result && !ret_wrapped && sp.proj_len >= 2 &&
-            fn->projs.ptr[sp.proj_at + sp.proj_len - 2].kind == HP_CASE && st.borrowed[sr] &&
+            fn->projs.ptr[sp.proj_at + sp.proj_len - 2].kind == HP_CASE && os_has(&st, sr, OS_BORROWED) &&
             local_display_name(fn, sr) != MS_NAME_EMPTY && !s.rvalue.flag && (df & HIR_LF_TEMP) != 0 &&
             !is_copy_ty(prog, dp.ty) && !reported_move[sr]) {
           reported_move[sr] = true;
-          own_reportf(prog, fn->module, s.pos,
-                      "cannot unwrap borrowed `%N` with `or` into a `&` return; use `if v := ...` or `.clone()`",
-                      local_display_name(fn, sr));
+          own_reportf(prog, fn->module, s.pos, "cannot unwrap borrowed `%N` with `or` into a `&` return; use `if v := ...` or `.clone()`", local_display_name(fn, sr));
         }
-        /* Rule C2: Storing a borrow into an outer-scope variable (var or field). */
-        if ((dp.proj_len > 0 || (df & HIR_LF_VAR) != 0) && st.carries[sr] && st.orig_local[sr] != HIR_NO_LOCAL &&
+        if ((dp.proj_len > 0 || (df & HIR_LF_VAR) != 0) && os_has(&st, sr, OS_CARRIES) && st.orig_local[sr] != HIR_NO_LOCAL &&
             st.orig_scope[sr] > st.scope_depth[dr] && (df & HIR_LF_TEMP) == 0) {
           own_reportf(prog, fn->module, s.pos,
                       "borrowed value cannot be stored in `%N` because `%N` lives in a shorter scope; clone it or move `%N` to an outer scope",
-                      local_display_name(fn, dr), local_display_name(fn, st.orig_local[sr]),
-                      local_display_name(fn, st.orig_local[sr]));
+                      local_display_name(fn, dr), local_display_name(fn, st.orig_local[sr]), local_display_name(fn, st.orig_local[sr]));
         }
-        /* Rule C3: Binding a borrow of a temporary to a named alias or resource view. */
         const HirLocal ol = st.orig_local[sr];
         const bool closing_temp = ol != HIR_NO_LOCAL && local_display_name(fn, ol) == MS_NAME_EMPTY &&
                                   ms_check_holds_resource(prog, fn->locals.ptr[ol].ty) &&
                                   ms_ty_unref(&prog->types, fn->locals.ptr[ol].ty) != ms_ty_unref(&prog->types, dp.ty);
-        if ((((df & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || ms_check_holds_resource(prog, dp.ty)) && st.carries[sr] &&
-             (st.orig_temp[sr] || closing_temp) && place_has_non_temp_name(fn, dr) &&
+        if ((((df & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || ms_check_holds_resource(prog, dp.ty)) && os_has(&st, sr, OS_CARRIES) &&
+             (os_has(&st, sr, OS_ORIG_TEMP) || closing_temp) && place_has_non_temp_name(fn, dr) &&
              (ol == HIR_NO_LOCAL || closing_temp) && st.orig_params[sr] == 0 && !is_look_or_ref(prog, dp.ty))) {
           own_reportf(prog, fn->module, s.pos,
                       "cannot keep a borrow of a temporary value in `%N`; bind the owner to a local variable first or call `.clone()`",
                       local_display_name(fn, dr));
         }
-        /* Rule E: `var` alias of an immutable borrowed place. */
-        if ((df & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS) && st.orig_imm[sr] &&
-            !is_copy_ty(prog, dp.ty)) {
-          const HirLocal imm = st.orig_imm_loc[sr];
-          if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot bind `var` to a borrow of immutable `%N`; declare `%N` as `var` or pass `var`",
-                        local_display_name(fn, imm), local_display_name(fn, imm));
-          } else {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot bind `var` to an immutable borrow; declare the owner as `var`");
-          }
+        if ((df & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS) && os_has(&st, sr, OS_ORIG_IMM) && !is_copy_ty(prog, dp.ty)) {
+          report_imm_borrow(prog, fn, &st, sr, s.pos, "bind `var` to a", "", true);
         }
       } else if (s.rvalue.kind == HRV_ADDR_OF && s.rvalue.flag && s.rvalue.a.place < np) {
-        /* Mutable address of an immutable borrowed value. */
         const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-        if (st.borrowed[sr] && st.orig_imm[sr]) {
-          const HirLocal imm = st.orig_imm_loc[sr];
-          if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot mutate through a borrow of immutable `%N`; declare `%N` as `var` or pass `var`",
-                        local_display_name(fn, imm), local_display_name(fn, imm));
-          }
-        }
+        if (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)) report_imm_borrow(prog, fn, &st, sr, s.pos, "mutate through a", "", false);
       } else if (s.rvalue.kind == HRV_PROBE && s.rvalue.a.place < np) {
-        /* `?` on a borrowed Result cannot move its Error out unless the function returns a borrow. */
         const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
         const MsTy sty = ms_ty_unref(&prog->types, fn->places.ptr[s.rvalue.a.place].ty);
-        if (st.borrowed[sr] && !ret_allows_borrow && ms_ty_is(&prog->types, sty, MS_BUILTIN_Result) &&
-            !reported_move[sr]) {
+        if (os_has(&st, sr, OS_BORROWED) && !ret_allows_borrow && ms_ty_is(&prog->types, sty, MS_BUILTIN_Result) && !reported_move[sr]) {
           reported_move[sr] = true;
-          own_reportf(prog, fn->module, s.pos,
-                      "`?` cannot move the error out of borrowed Result `%N`; clone it first or handle it with `match`",
-                      local_display_name(fn, sr));
+          own_reportf(prog, fn->module, s.pos, "`?` cannot move the error out of borrowed Result `%N`; clone it first or handle it with `match`", local_display_name(fn, sr));
         }
       } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
         const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
-        const bool escapes = ms_facts_use(facts, child->node) == MS_USE_MOVE;
-        if (escapes) {
+        if (ms_facts_use(facts, child->node) == MS_USE_MOVE) {
           for (size_t ci = 0; ci < child->captures.len; ci++) {
             const HirLocal ol = child->captures.ptr[ci].outer_local;
             if (ol >= nl || child->captures.ptr[ci].moves) continue;
             const MsTy oty = fn->locals.ptr[ol].ty;
-            if (is_look_or_ref(prog, oty) || (st.carries[ol] && !is_copy_ty(prog, oty) && !ms_check_property(prog, oty, MS_PROPERTY_CLONABLE))) {
+            if (is_look_or_ref(prog, oty) || (os_has(&st, ol, OS_CARRIES) && !is_copy_ty(prog, oty) && !ms_check_property(prog, oty, MS_PROPERTY_CLONABLE))) {
               own_reportf(prog, fn->module, s.pos,
                           "escaping closure cannot capture borrowed value `%N`; clone it before the closure or keep the closure local",
                           local_display_name(fn, ol));
@@ -698,12 +643,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               own_reportf(prog, fn->module, s.pos,
                           "escaping closure cannot borrow resource `%N`; move it into the closure or keep the closure local",
                           local_display_name(fn, ol));
-            } else if (param_is_fn_type(prog, fn, ol) && (fn->locals.ptr[ol].flags & HIR_LF_MOVE) == 0 &&
-                       !reported_fn_param[ol]) {
-              reported_fn_param[ol] = true;
-              own_reportf(prog, fn->module, s.pos,
-                          "function parameter `%N` is captured by an escaping closure; mark it `move %N`",
-                          fn->locals.ptr[ol].name, fn->locals.ptr[ol].name);
+            } else {
+              check_fn_param_escape(prog, fn, ol, s.pos, "captured by an escaping closure", "", reported_fn_param);
             }
           }
         }
@@ -711,40 +652,27 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                  ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE && s.rvalue.a.place < np) {
         const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
         const MsTy sty = fn->places.ptr[s.rvalue.a.place].ty;
-        if ((s.rvalue.a.mode != HIR_MOVE && !is_copy_ty(prog, sty)) || st.borrowed[sr] ||
+        if ((s.rvalue.a.mode != HIR_MOVE && !is_copy_ty(prog, sty)) || os_has(&st, sr, OS_BORROWED) ||
             (is_look_or_ref(prog, sty) && ms_ty_kind(&prog->types, sty) != MS_TY_CONTRACT)) {
           own_reportf(prog, fn->module, s.pos,
                       "escaping method value cannot borrow `%N`; move `%N` at its last use or wrap in a closure",
                       local_display_name(fn, sr), local_display_name(fn, sr));
         }
       }
-      /* Direct field mutation on an immutable value (borrowed or owned non-var). */
       if (dp.proj_len > 0) {
-        if (st.borrowed[dr] && st.orig_imm[dr]) {
-          const HirLocal imm = st.orig_imm_loc[dr];
-          if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot mutate through a borrow of immutable `%N`; declare `%N` as `var` or pass `var`",
-                        local_display_name(fn, imm), local_display_name(fn, imm));
-          }
+        if (os_has(&st, dr, OS_BORROWED) && os_has(&st, dr, OS_ORIG_IMM)) {
+          report_imm_borrow(prog, fn, &st, dr, s.pos, "mutate through a", "", false);
         } else if ((df & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0) {
           const MsName nm = local_display_name(fn, dr);
-          if (nm != MS_NAME_EMPTY) {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot mutate field of immutable `%N`; declare `%N` as `var` or pass `var`", nm, nm);
-          } else if (fn->is_method && dr == 0) {
-            own_reportf(prog, fn->module, s.pos,
-                        "cannot mutate field of immutable `self`; write `fn var` in the method declaration");
-          }
+          if (nm != MS_NAME_EMPTY) own_reportf(prog, fn->module, s.pos, "cannot mutate field of immutable `%N`; declare `%N` as `var` or pass `var`", nm, nm);
+          else if (fn->is_method && dr == 0) own_reportf(prog, fn->module, s.pos, "cannot mutate field of immutable `self`; write `fn var` in the method declaration");
         }
       }
     }
 
-    /* Terminator checks: HT_CALL and HT_RETURN. */
     const HirTerm t = bb->term;
     if (t.kind == HT_CALL) {
       const MsCall *call = ms_facts_call(facts, t.ast);
-      /* Cloning a user-defined look-record (`&` field) is rejected (List[&T].clone() is allowed). */
       if (call_is_clone(prog, t.expr) && t.nargs > 0 && t.args[0].place < np) {
         const MsTy rty = ms_ty_unref(&prog->types, fn->places.ptr[t.args[0].place].ty);
         if (ms_ty_kind(&prog->types, rty) == MS_TY_TYPE && !ms_ty_is(&prog->types, rty, MS_BUILTIN_List) &&
@@ -755,21 +683,16 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         }
       }
       const bool mut_recv = call_mutates_recv(call);
-      const HirLocal recv_root = (mut_recv && t.nargs > 0 && t.args[0].place < np)
-                                     ? fn->places.ptr[t.args[0].place].root
-                                     : HIR_NO_LOCAL;
+      const HirLocal recv_root = (mut_recv && t.nargs > 0 && t.args[0].place < np) ? fn->places.ptr[t.args[0].place].root : HIR_NO_LOCAL;
       const MsTy dst_ty = t.dst < np ? fn->places.ptr[t.dst].ty : MS_TY_NONE;
-      const bool is_ok_in_borrow = decl_ret_borrow && call != NULL && call->constructor &&
-                                   dst_ty != MS_TY_NONE &&
-                                   (ms_ty_is(&prog->types, dst_ty, MS_BUILTIN_Result) ||
-                                    ms_ty_is(&prog->types, dst_ty, MS_BUILTIN_Nullable));
+      const bool is_ok_in_borrow = decl_ret_borrow && call != NULL && call->constructor && dst_ty != MS_TY_NONE &&
+                                   (ms_ty_is(&prog->types, dst_ty, MS_BUILTIN_Result) || ms_ty_is(&prog->types, dst_ty, MS_BUILTIN_Nullable));
       const MsTy cty = call != NULL ? call->callee_ty : MS_TY_NONE;
       const bool cfn = cty != MS_TY_NONE && ms_ty_kind(&prog->types, cty) == MS_TY_FUNCTION;
       for (uint32_t k = 0; k < t.nargs; k++) {
         if (t.args[k].place >= np) continue;
         const HirPlace ap = fn->places.ptr[t.args[k].place];
         const HirLocal ar = ap.root;
-        /* Rule B: Passing borrowed value to explicit `move` param or non-ref constructor field. */
         bool callee_takes = false;
         if (call != NULL && !is_ok_in_borrow) {
           for (uint32_t ci = 0; ci < call->arg_count; ci++) {
@@ -783,29 +706,26 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                         ms_check_property(prog, uap, MS_PROPERTY_CLONABLE);
               const bool copy_res_recv = k == 0 && ms_ty_is(&prog->types, uap, MS_BUILTIN_Result) &&
                                          dst_ty != MS_TY_NONE && is_copy_ty(prog, dst_ty);
-              if (!is_ref_arg && !clonable_var && !copy_res_recv) {
-                if ((call->args[ci].flags & MS_PARAM_MOVE) != 0) callee_takes = true;
-                else if (call->constructor && !is_look_or_ref(prog, dst_ty)) callee_takes = true;
+              if (!is_ref_arg && !clonable_var && !copy_res_recv &&
+                  ((call->args[ci].flags & MS_PARAM_MOVE) != 0 || (call->constructor && !is_look_or_ref(prog, dst_ty)))) {
+                callee_takes = true;
               }
               break;
             }
           }
         }
         if (callee_takes && !(mut_recv && k > 0 && recv_root != HIR_NO_LOCAL &&
-                              st.orig_local[ar] == HIR_NO_LOCAL && !st.orig_temp[ar] && st.orig_params[ar] != 0 &&
+                              st.orig_local[ar] == HIR_NO_LOCAL && !os_has(&st, ar, OS_ORIG_TEMP) && st.orig_params[ar] != 0 &&
                               hir_is_non_escaping_text_dst(prog, fn, recv_root, ap.ty))) {
-          /* Allow var-param self-refill (`exchange = wrap(exchange, ...)`): target block stores t.dst back into ar. */
-          bool var_refill = (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 && t.dst < np && t.target < fn->blocks.len;
-          if (var_refill) {
-            var_refill = false;
+          bool var_refill = false;
+          if ((fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 && t.dst < np && t.target < fn->blocks.len) {
             HirBlock cur_b = t.target;
             HirLocal cur_r = fn->places.ptr[t.dst].root;
             for (int hop = 0; hop < 2 && cur_b < fn->blocks.len && !var_refill; hop++) {
               const HirBlockData *tb = &fn->blocks.ptr[cur_b];
               for (size_t tsi = 0; tsi < tb->stmts.len; tsi++) {
                 const HirStmt ts = tb->stmts.ptr[tsi];
-                if (ts.kind == HS_ASSIGN && ts.dst < np && ts.rvalue.a.place < np &&
-                    fn->places.ptr[ts.rvalue.a.place].root == cur_r) {
+                if (ts.kind == HS_ASSIGN && ts.dst < np && ts.rvalue.a.place < np && fn->places.ptr[ts.rvalue.a.place].root == cur_r) {
                   if (fn->places.ptr[ts.dst].root == ar) { var_refill = true; break; }
                   cur_r = fn->places.ptr[ts.dst].root;
                 }
@@ -814,64 +734,49 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             }
           }
           if (!var_refill) check_move_of_borrowed(prog, fn, &st, t.args[k], t.pos, reported_move);
-          if (param_is_fn_type(prog, fn, ar) && (fn->locals.ptr[ar].flags & HIR_LF_MOVE) == 0 && !reported_fn_param[ar]) {
-            reported_fn_param[ar] = true;
-            own_reportf(prog, fn->module, t.pos,
-                        "function parameter `%N` is moved here; mark it `move %N` in the signature",
-                        fn->locals.ptr[ar].name, fn->locals.ptr[ar].name);
-          }
+          check_fn_param_escape(prog, fn, ar, t.pos, "moved here", " in the signature", reported_fn_param);
         }
-        /* Rule C2: Storing a borrow of a temp or shorter-lived local into a look-container. */
         if (k > 0 && recv_root != HIR_NO_LOCAL && is_look_or_ref(prog, fn->places.ptr[t.args[0].place].ty) &&
             ms_ty_kind(&prog->types, fn->places.ptr[t.args[0].place].ty) != MS_TY_CONTRACT) {
-          if (!is_copy_ty(prog, ap.ty) && !st.is_const_lit[ar] &&
-              (st.orig_temp[ar] || ((fn->locals.ptr[ar].flags & HIR_LF_TEMP) != 0 && !st.carries[ar]))) {
+          if (!is_copy_ty(prog, ap.ty) && !os_has(&st, ar, OS_CONST_LIT) &&
+              (os_has(&st, ar, OS_ORIG_TEMP) || ((fn->locals.ptr[ar].flags & HIR_LF_TEMP) != 0 && !os_has(&st, ar, OS_CARRIES)))) {
             own_reportf(prog, fn->module, t.pos,
                         "cannot store a borrow of a temporary value into `%N`; bind the owner to a local variable first",
                         local_display_name(fn, recv_root));
-          } else if (st.carries[ar] && st.orig_local[ar] != HIR_NO_LOCAL &&
+          } else if (os_has(&st, ar, OS_CARRIES) && st.orig_local[ar] != HIR_NO_LOCAL &&
                      st.orig_scope[ar] > st.scope_depth[recv_root] &&
                      (recv_root < fn->nparams || hir_local_has_inner_drop(fn, st.orig_local[ar]))) {
             own_reportf(prog, fn->module, t.pos,
                         "borrowed value stored into `%N` outlives `%N`; declare `%N` in an outer scope or clone it",
-                        local_display_name(fn, recv_root), local_display_name(fn, st.orig_local[ar]),
-                        local_display_name(fn, st.orig_local[ar]));
+                        local_display_name(fn, recv_root), local_display_name(fn, st.orig_local[ar]), local_display_name(fn, st.orig_local[ar]));
           }
         }
-        /* Rule E: Passing an immutable value (owned or borrowed) to a `var` parameter. */
         if (call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0) {
           const bool var_look = (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 && is_look_or_ref(prog, ap.ty);
-          if (!var_look && st.borrowed[ar] && st.orig_imm[ar]) {
-            const HirLocal imm = st.orig_imm_loc[ar];
-            if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
-              own_reportf(prog, fn->module, t.pos,
-                          "cannot pass borrow of immutable `%N` to a `var` parameter; declare `%N` as `var` or pass `var`",
-                          local_display_name(fn, imm), local_display_name(fn, imm));
-            }
-          } else if (!var_look && !st.borrowed[ar] && (fn->locals.ptr[ar].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 &&
+          if (!var_look && os_has(&st, ar, OS_BORROWED) && os_has(&st, ar, OS_ORIG_IMM)) {
+            report_imm_borrow(prog, fn, &st, ar, t.pos, "pass", " to a `var` parameter", false);
+          } else if (!var_look && !os_has(&st, ar, OS_BORROWED) && (fn->locals.ptr[ar].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 &&
                      local_display_name(fn, ar) != MS_NAME_EMPTY && !is_copy_ty(prog, ap.ty)) {
-            own_reportf(prog, fn->module, t.pos,
-                        "cannot mutate immutable `%N` via a `var` parameter; declare `%N` as `var`",
+            own_reportf(prog, fn->module, t.pos, "cannot mutate immutable `%N` via a `var` parameter; declare `%N` as `var`",
                         local_display_name(fn, ar), local_display_name(fn, ar));
           }
         }
       }
     } else if (t.kind == HT_RETURN && t.value.place < np) {
-      /* `?` error-propagation returns emit t.value.ast == 0: check if the probed Result was borrowed. */
       if (t.value.ast == 0) {
         if (!ret_allows_borrow) {
           HirLocal br = fn->places.ptr[t.value.place].root;
-          for (size_t si = 0; !st.borrowed[br] && si < bb->stmts.len; si++) {
+          for (size_t si = 0; !os_has(&st, br, OS_BORROWED) && si < bb->stmts.len; si++) {
             const HirStmt s = bb->stmts.ptr[si];
-            if (s.kind == HS_ASSIGN && s.rvalue.a.place < np && st.borrowed[fn->places.ptr[s.rvalue.a.place].root])
+            if (s.kind == HS_ASSIGN && s.rvalue.a.place < np && os_has(&st, fn->places.ptr[s.rvalue.a.place].root, OS_BORROWED))
               br = fn->places.ptr[s.rvalue.a.place].root;
           }
-          const MsTy bty = st.borrowed[br] ? ms_ty_unref(&prog->types, fn->locals.ptr[br].ty) : MS_TY_NONE;
-          const uint32_t op0 = st.borrowed[br] && st.orig_params[br] != 0 ? (uint32_t)__builtin_ctzll(st.orig_params[br]) : UINT32_MAX;
+          const MsTy bty = os_has(&st, br, OS_BORROWED) ? ms_ty_unref(&prog->types, fn->locals.ptr[br].ty) : MS_TY_NONE;
+          const uint32_t op0 = os_has(&st, br, OS_BORROWED) && st.orig_params[br] != 0 ? (uint32_t)__builtin_ctzll(st.orig_params[br]) : UINT32_MAX;
           const bool err_bor = br < fn->nparams ||
               (op0 < fn->nparams && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[op0].ty), MS_BUILTIN_Result)) ||
               (ms_ty_arg_count(&prog->types, bty) > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, ms_ty_args(&prog->types, bty)[0]), MS_BUILTIN_Error));
-          if (st.borrowed[br] && !reported_move[br] && err_bor && ms_ty_is(&prog->types, bty, MS_BUILTIN_Result)) {
+          if (os_has(&st, br, OS_BORROWED) && !reported_move[br] && err_bor && ms_ty_is(&prog->types, bty, MS_BUILTIN_Result)) {
             reported_move[br] = true;
             own_reportf(prog, fn->module, t.pos, "`?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`");
           }
@@ -881,11 +786,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       saw_return = true;
       const HirPlace rp = fn->places.ptr[t.value.place];
       const HirLocal rr = rp.root;
-      const MsTy rty = rp.ty;
-      const MsTy uret = ms_ty_unref(&prog->types, fn->ret);
-      if (st.carries[rr]) any_return_borrows = true;
+      const MsTy rty = rp.ty, uret = ms_ty_unref(&prog->types, fn->ret), urty = ms_ty_unref(&prog->types, rty);
+      if (os_has(&st, rr, OS_CARRIES)) any_return_borrows = true;
       const bool ret_ok = ret_allows_borrow || is_look_or_ref(prog, rty);
-      const MsTy urty = ms_ty_unref(&prog->types, rty);
       bool ret_tyvar = ms_ty_kind(&prog->types, urty) == MS_TY_VARIABLE;
       if (ret_tyvar) {
         const MsTyVariable *tv = ms_ty_variable(&prog->types, urty);
@@ -894,82 +797,57 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         }
       }
       if (!is_copy_ty(prog, rty) || (has_ref_result && !ret_wrapped)) {
-        const bool ret_text_list = ms_ty_is(&prog->types, urty, MS_BUILTIN_List) &&
-                                   ms_ty_arg_count(&prog->types, urty) == 1 &&
+        const bool ret_text_list = ms_ty_is(&prog->types, urty, MS_BUILTIN_List) && ms_ty_arg_count(&prog->types, urty) == 1 &&
                                    ms_ty_ref_is_itself(&prog->types, ms_ty_args(&prog->types, urty)[0]) &&
-                                   st.orig_local[rr] == HIR_NO_LOCAL && !st.orig_temp[rr];
-        if (!ret_ok && (st.borrowed[rr] || (st.carries[rr] && st.orig_local[rr] != HIR_NO_LOCAL)) && !ret_tyvar &&
-            !ret_text_list) {
-          /* Rule B / C1: Returning a borrowed value without `&` on the result type. */
+                                   st.orig_local[rr] == HIR_NO_LOCAL && !os_has(&st, rr, OS_ORIG_TEMP);
+        if (!ret_ok && (os_has(&st, rr, OS_BORROWED) || (os_has(&st, rr, OS_CARRIES) && st.orig_local[rr] != HIR_NO_LOCAL)) && !ret_tyvar && !ret_text_list) {
           if (has_hold_param && !has_ref_result) {
-            own_reportf(prog, fn->module, t.pos,
-                        "function returns a borrow of a `hold` parameter but the return type is owned; write `&` on the return type or `.clone()`");
+            own_reportf(prog, fn->module, t.pos, "function returns a borrow of a `hold` parameter but the return type is owned; write `&` on the return type or `.clone()`");
           } else if (st.orig_local[rr] != HIR_NO_LOCAL) {
-            own_reportf(prog, fn->module, t.pos,
-                        "returned borrow outlives local `%N`; return an owned `.clone()` instead",
-                        local_display_name(fn, st.orig_local[rr]));
-          } else if (st.orig_temp[rr]) {
-            own_reportf(prog, fn->module, t.pos,
-                        "returned borrow outlives temporary value; return an owned `.clone()` instead");
+            own_reportf(prog, fn->module, t.pos, "returned borrow outlives local `%N`; return an owned `.clone()` instead", local_display_name(fn, st.orig_local[rr]));
+          } else if (os_has(&st, rr, OS_ORIG_TEMP)) {
+            own_reportf(prog, fn->module, t.pos, "returned borrow outlives temporary value; return an owned `.clone()` instead");
+          } else if (local_display_name(fn, rr) != MS_NAME_EMPTY) {
+            own_reportf(prog, fn->module, t.pos, "cannot return borrowed value `%N`; call `.clone()` to return an owned copy, or mark the source parameter `hold`", local_display_name(fn, rr));
           } else {
-            const MsName nm = local_display_name(fn, rr);
-            if (nm != MS_NAME_EMPTY) {
-              own_reportf(prog, fn->module, t.pos,
-                          "cannot return borrowed value `%N`; call `.clone()` to return an owned copy, or mark the source parameter `hold`",
-                          nm);
-            } else {
-              own_reportf(prog, fn->module, t.pos,
-                          "cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`");
-            }
+            own_reportf(prog, fn->module, t.pos, "cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`");
           }
         } else if (ret_ok) {
-          /* Rule C1: Returning a declared `&` borrow or look-record: cannot borrow local/temp or non-hold param. */
           if (st.orig_local[rr] != HIR_NO_LOCAL) {
-            own_reportf(prog, fn->module, t.pos,
-                        "returned borrow outlives local `%N`; return an owned value or borrow from a `hold` parameter",
-                        local_display_name(fn, st.orig_local[rr]));
-          } else if (st.orig_temp[rr]) {
-            own_reportf(prog, fn->module, t.pos,
-                        "returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value");
-          } else if (st.carries[rr] && (st.orig_params[rr] & ~hold_mask) != 0 &&
+            own_reportf(prog, fn->module, t.pos, "returned borrow outlives local `%N`; return an owned value or borrow from a `hold` parameter", local_display_name(fn, st.orig_local[rr]));
+          } else if (os_has(&st, rr, OS_ORIG_TEMP)) {
+            own_reportf(prog, fn->module, t.pos, "returned borrow outlives temporary value; bind the owner to a `hold` parameter or return an owned value");
+          } else if (os_has(&st, rr, OS_CARRIES) && (st.orig_params[rr] & ~hold_mask) != 0 &&
                      ((hir_ty_needs_drop(prog, urty) &&
-                       (ms_ty_kind(&prog->types, urty) != MS_TY_VARIABLE ||
-                        ms_ty_variable(&prog->types, urty)->bounds.len == 0)) ||
+                       (ms_ty_kind(&prog->types, urty) != MS_TY_VARIABLE || ms_ty_variable(&prog->types, urty)->bounds.len == 0)) ||
                       is_look_or_ref(prog, urty))) {
-            uint64_t bad = st.orig_params[rr] & ~hold_mask;
+            const uint64_t bad = st.orig_params[rr] & ~hold_mask;
             for (uint32_t p = 0; p < fn->nparams && p < 60; p++) {
               if (((bad >> p) & 1u) != 0) {
-                own_reportf(prog, fn->module, t.pos,
-                            "returned value borrows from `%N`, which is not marked `hold`; mark `%N` as `hold` or return `.clone()`",
+                own_reportf(prog, fn->module, t.pos, "returned value borrows from `%N`, which is not marked `hold`; mark `%N` as `hold` or return `.clone()`",
                             fn->locals.ptr[p].name, fn->locals.ptr[p].name);
                 break;
               }
             }
-          } else if (has_ref_result && !ret_wrapped && !st.carries[rr] && !st.borrowed[rr] &&
+          } else if (has_ref_result && !ret_wrapped && !os_has(&st, rr, OS_CARRIES) && !os_has(&st, rr, OS_BORROWED) &&
                      !ms_ty_ref_is_itself(&prog->types, uret) && !ms_ty_ref_is_itself(&prog->types, rty) &&
                      !ms_ty_is(&prog->types, uret, MS_BUILTIN_Result) && !ms_ty_is(&prog->types, uret, MS_BUILTIN_Nullable) &&
                      !ms_check_look_record(prog, rty) && ms_ty_kind(&prog->types, rty) != MS_TY_CONTRACT &&
                      !ms_ty_is(&prog->types, urty, MS_BUILTIN_Result) && !ms_ty_is(&prog->types, urty, MS_BUILTIN_Nullable) &&
                      !ms_ty_is(&prog->types, urty, MS_BUILTIN_Error) && ms_ty_kind(&prog->types, urty) != MS_TY_VARIABLE &&
                      !(rr < fn->nparams && rr < 60 && ((hold_mask >> rr) & 1u) != 0)) {
-            own_reportf(prog, fn->module, t.pos,
-                        "a `&` result must borrow from a `hold` parameter, not a new or local value; remove `&` or return a part of a `hold` argument");
+            own_reportf(prog, fn->module, t.pos, "a `&` result must borrow from a `hold` parameter, not a new or local value; remove `&` or return a part of a `hold` argument");
           }
         }
       }
-      if (param_is_fn_type(prog, fn, rr) && (fn->locals.ptr[rr].flags & HIR_LF_MOVE) == 0 && !reported_fn_param[rr]) {
-        reported_fn_param[rr] = true;
-        own_reportf(prog, fn->module, t.pos, "function parameter `%N` is returned here; mark it `move %N` in the signature",
-                    fn->locals.ptr[rr].name, fn->locals.ptr[rr].name);
-      }
+      check_fn_param_escape(prog, fn, rr, t.pos, "returned here", " in the signature", reported_fn_param);
     }
   }
 
   if (!fn->is_lambda && decl_ret_borrow && saw_return && !any_return_borrows && !is_copy_ty(prog, fn->ret)) {
     const MsPos fpos = fn->locals.len > 0 ? fn->locals.ptr[0].pos : (MsPos){0};
-    own_reportf(prog, fn->module, fpos,
-                "function declares a borrowed return (`hold`/`&`) but returns an owned value; remove `hold`/`&`");
+    own_reportf(prog, fn->module, fpos, "function declares a borrowed return (`hold`/`&`) but returns an owned value; remove `hold`/`&`");
   }
-  check_active_borrow_freezes(prog, fn, &st);
-  ms_free(reported_move); ms_free(reported_fn_param); own_state_free(&st);
+  check_active_borrow_freezes(&scratch, prog, fn, &st);
+  ms_arena_free(&scratch);
 }
