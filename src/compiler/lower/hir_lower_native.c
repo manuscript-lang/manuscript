@@ -79,6 +79,20 @@ MirTy hl_post_conv_mty(Lower *cx, const MsFacts *facts, const LowerSubst *subst,
   return ty;
 }
 
+static MirValue hl_status_opt(HirLowerCtx *hl, MirValue st, MirValue slot, MirTy elem_ty, MirTy ret_ty) {
+  const MirValue ok = mir_b_icmp(hl->b, MCC_NE, st, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8));
+  LowerPick pick = lower_pick_begin(hl->b, ok, ret_ty, MM_MOVE);
+  const MirValue val = mir_b_load_or_take(hl->b, slot, elem_ty, mir_needs_drop(hl->cx->module, elem_ty));
+  lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, val, ret_ty));
+  return lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
+}
+
+static MirValue hl_flatten_opt(MirBuilder *b, MirValue opt, MirTy want_opt) {
+  const LowerPick pk = lower_pick_begin(b, mir_b_opt_is_some(b, opt), want_opt, MM_BORROW);
+  lower_pick_else(b, &pk, mir_b_opt_get(b, opt, want_opt));
+  return lower_pick_end(b, &pk, mir_b_opt_none(b, want_opt));
+}
+
 static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm, MirValue recv, MirTy rty, MirTy ret_ty,
                                    MirValue *out) {
   if (t->nargs == 2 && ms_span_is_text(nm, "compare") && ret_ty == MIR_INT) {
@@ -117,14 +131,7 @@ static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm,
         hl->b, lower_rt_extern(hl->cx, ity == MIR_UINT64 ? "msrt_uint_to_string_radix" : "msrt_int_to_string_radix",
                                p, 3, MIR_UINT8, false),
         a, 3);
-    if (fixed_radix) {
-      *out = mir_b_take(hl->b, slot, MIR_STR);
-    } else {
-      const MirValue ok = mir_b_icmp(hl->b, MCC_NE, st, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8));
-      LowerPick pick = lower_pick_begin(hl->b, ok, ret_ty, MM_MOVE);
-      lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, mir_b_take(hl->b, slot, MIR_STR), ret_ty));
-      *out = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
-    }
+    *out = fixed_radix ? mir_b_take(hl->b, slot, MIR_STR) : hl_status_opt(hl, st, slot, MIR_STR, ret_ty);
     return true;
   }
   if (t->nargs == 1 && (ms_span_is_text(nm, "to_float") || ms_span_is_text(nm, "to_float32")) && hl_ty_is_float(ret_ty)) {
@@ -279,11 +286,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const MirTyData *od = oty != MIR_NONE ? mir_ty_data(hl->cx->module, oty) : NULL;
       if (oty == MIR_INT) defv = mir_b_opt_some(hl->b, opt, opt_int);
       else if (oty == opt_int) defv = opt;
-      else if (od != NULL && od->is_opt && od->elem == opt_int) {
-        const LowerPick pk = lower_pick_begin(hl->b, mir_b_opt_is_some(hl->b, opt), opt_int, MM_BORROW);
-        lower_pick_else(hl->b, &pk, mir_b_opt_get(hl->b, opt, opt_int));
-        defv = lower_pick_end(hl->b, &pk, mir_b_opt_none(hl->b, opt_int));
-      }
+      else if (od != NULL && od->is_opt && od->elem == opt_int) defv = hl_flatten_opt(hl->b, opt, opt_int);
     }
     const MirTy pt[3] = {MIR_STR, MIR_INT, opt_int};
     const MirValue pa[3] = {recv, off, defv};
@@ -342,12 +345,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       vals[t->nargs] = slot;
       tys[t->nargs] = MIR_PTR;
       const uint32_t ext = mir_extern_get(hl->cx->module, rt_span, tys, t->nargs + 1, MIR_UINT8, false, fn_native_role(rt_span));
-      const MirValue st = mir_b_call_rt(hl->b, ext, vals, t->nargs + 1);
-      const MirValue ok = mir_b_icmp(hl->b, MCC_NE, st, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8));
-      LowerPick pick = lower_pick_begin(hl->b, ok, ret_ty, MM_MOVE);
-      const MirValue val = mir_b_load_or_take(hl->b, slot, rd->elem, mir_needs_drop(hl->cx->module, rd->elem));
-      lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, val, ret_ty));
-      res = lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, ret_ty));
+      res = hl_status_opt(hl, mir_b_call_rt(hl->b, ext, vals, t->nargs + 1), slot, rd->elem, ret_ty);
     } else {
       const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee) || hl->b->func.ret_borrowed;
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
@@ -611,9 +609,7 @@ MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
       const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(hl->cx->module, pty) : NULL;
       if (want != MIR_NONE && pty != want && pd != NULL && pd->is_opt && pd->elem == want &&
           mir_ty_data(hl->cx->module, want)->is_opt) {
-        const LowerPick pk = lower_pick_begin(b, mir_b_opt_is_some(b, pv), want, MM_BORROW);
-        lower_pick_else(b, &pk, mir_b_opt_get(b, pv, want));
-        pv = lower_pick_end(b, &pk, mir_b_opt_none(b, want));
+        pv = hl_flatten_opt(b, pv, want);
         local_tys[i] = want;
       }
       arg_vals[i] = pv;

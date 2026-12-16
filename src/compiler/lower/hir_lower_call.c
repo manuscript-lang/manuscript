@@ -606,23 +606,13 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
          vd->kind == MK_IFACE)) {
       conv_drops[nconv_drops++] = val;
     }
-    if (vd != NULL && vd->kind == MK_REF && cf->params[i].ty == vd->elem) {
-      val = mir_b_load(hl->b, val, vd->elem);
-      if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) val = mir_b_clone(hl->b, val, vd->elem);
-    } else if (cf->params[i].ty == MIR_PTR && vd != NULL && vd->kind == MK_REF) {
+    if (cf->params[i].ty == MIR_PTR && vd != NULL && vd->kind == MK_REF) {
       val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_PTR);
     } else if (cf->params[i].ty == MIR_PTR && vty != MIR_PTR) {
       const MirValue va = hl_var_arg_addr(hl, op.place);
-      if (va != MIR_NONE) {
-        val = va;
-      } else {
-        const MirValue tmp = mir_b_slot(hl->b, vty);
-        mir_b_store(hl->b, tmp, val);
-        val = tmp;
-      }
-    } else if (vty == MIR_PTR && cf->params[i].ty != MIR_PTR) {
-      val = mir_b_load(hl->b, val, cf->params[i].ty);
-      if (want_owned && mir_needs_drop(hl->cx->module, cf->params[i].ty)) val = mir_b_clone(hl->b, val, cf->params[i].ty);
+      val = va != MIR_NONE ? va : mir_b_slot_with(hl->b, vty, val, false);
+    } else {
+      val = hl_coerce_ref(hl, val, cf->params[i].ty, want_owned);
     }
     args[i] = val;
   }
