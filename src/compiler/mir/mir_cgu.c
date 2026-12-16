@@ -76,13 +76,9 @@ static void build_table_info(MsArena *arena, const MirModule *module, const uint
   ms_free(bodies);
 }
 
-enum { AVAIL_MAX_INSTS = 160, AVAIL_CLOSURE_MAX_INSTS = 500, AVAIL_BUDGET = 5000 };
+enum { AVAIL_MAX_INSTS = 60, AVAIL_CLOSURE_MAX_INSTS = 500, AVAIL_BUDGET = 2000 };
 static bool fn_takes_closure(const MirModule *m, const MirFunc *fn) { for (uint32_t i = 0; i < fn->nparams; i++) if (mir_ty_data(m, fn->params[i].ty)->kind == MK_FN) return true; return false; }
-static uint32_t func_inst_count(const MirFunc *fn) {
-  uint32_t n = 0;
-  for (size_t bi = 0; bi < fn->blocks.len; bi++) if (!fn->blocks.ptr[bi].cold) n += (uint32_t)fn->blocks.ptr[bi].insts.len;
-  return n;
-}
+static uint32_t func_inst_count(const MirFunc *fn) { uint32_t n = 0; for (size_t bi = 0; bi < fn->blocks.len; bi++) n += (uint32_t)fn->blocks.ptr[bi].insts.len; return n; }
 
 static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen, CguScratch *sc) {
   sparse_mark(&sc->ref_file, fn->loc.file, gen);
