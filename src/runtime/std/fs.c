@@ -350,6 +350,7 @@ uint8_t ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t
     const size_t room = (cap - filled) < READ_LARGEST ? (cap - filled) : READ_LARGEST;
     const size_t want = rem < (int64_t)room ? (size_t)rem + 1 : room;
     const int64_t n = xfer_sync(fd, buf + filled, want, false, at == NULL ? -1 : *at);
+    if (n == UV_EAGAIN && waits) continue;
     if (n < 0) {
       status = ms_std_status(MS_STATUS_INVALID_DATA, err);
       break;
