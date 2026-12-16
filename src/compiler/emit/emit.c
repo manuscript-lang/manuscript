@@ -41,11 +41,12 @@ const char *emit_value_register_type(EmitCx *cx, MirValue value) {
 }
 
 void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf) {
-  if (!emit_wide_name(cx->wide, out, value, leaf)) ms_strbuild_printf(out, leaf == 0 ? "%%v%u" : "%%v%u.%u", value, leaf);
+  (void)cx;
+  ms_strbuild_printf(out, leaf == 0 ? "%%v%u" : "%%v%u.%u", value, leaf);
 }
 
 void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value) {
-  if (emit_value_leaves(cx, value).len != 1 || emit_wide_held(cx, value)) ms_fatal(MS_FATAL_INVARIANT, "emit_scalar_name on a value with no single register");
+  if (emit_value_leaves(cx, value).len != 1) ms_fatal(MS_FATAL_INVARIANT, "emit_scalar_name on a value with no single register");
   ms_strbuild_printf(out, "%%v%u", value);
 }
 
@@ -322,11 +323,8 @@ static const char INTRINSICS[] =
     "declare ptr @llvm.frameaddress.p0(i32)\n"
     "declare void @llvm.assume(i1)\n"
     "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n"
-    "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)\n"
     "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n"
     "declare void @llvm.dbg.value(metadata, metadata, metadata)\n"
-    "declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)\n"
-    "declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)\n"
     "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\n"
     "declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)\n"
     "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n"
@@ -530,8 +528,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
 #endif
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
-  EmitCx cx = {.module = module, .out = out, .layouts = &layouts, .data = data, .cgu = multi ? cgu : NULL,
-               .multi = multi, .wide_leaves = options->wide_leaves};
+  EmitCx cx = {.module = module, .out = out, .layouts = &layouts, .data = data, .cgu = multi ? cgu : NULL, .multi = multi};
   const uint32_t count = cgu != NULL ? cgu->nfuncs : (uint32_t)module->funcs.len;
   const uint32_t navail = cgu != NULL && multi ? cgu->navail_funcs : 0;
   uint32_t total_scopes = 0, scope_base = 0;
@@ -589,10 +586,10 @@ bool emit_should_split_llvm(const MirModule *module, const EmitOptions *options)
   return false;
 }
 
-void emit_compute_purity(const MirModule *module, uint32_t wide_leaves, uint8_t *out_pure) {
+void emit_compute_purity(const MirModule *module, uint8_t *out_pure) {
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
-  EmitCx cx = {.module = module, .layouts = &layouts, .wide_leaves = wide_leaves};
+  EmitCx cx = {.module = module, .layouts = &layouts};
   EmitHints hints = {.arena = ms_arena_new()};
   hints.purity = MS_ARENA_NEW_ARRAY(&hints.arena, uint8_t, module->funcs.len);
   for (uint32_t fi = 0; fi < module->funcs.len; fi++) out_pure[fi] = emit_hint_pure(&cx, &hints, fi) ? 1 : 0;

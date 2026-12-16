@@ -8,7 +8,7 @@
 #include "compiler/mir/mir_cgu.h"
 #include "compiler/mir/mir_data.h"
 
-typedef struct EmitOptions { bool places; uint32_t wide_leaves, units; size_t unit_bytes; } EmitOptions;
+typedef struct EmitOptions { bool places; uint32_t units; size_t unit_bytes; } EmitOptions;
 
 MsSpan emit_host_triple(void);
 bool emit_host_windows(void);
@@ -16,7 +16,7 @@ bool emit_module(const MirModule *module, const MirData *data, const EmitOptions
 bool emit_should_split_llvm(const MirModule *module, const EmitOptions *options);
 bool emit_cgu(const MirModule *module, const MirData *data, const MirCgu *cgu, bool multi, const EmitOptions *options, MsStrBuild *out, MsStrBuild *why);
 void emit_entry_main(const MirModule *module, bool tables, MsStrBuild *out);
-void emit_compute_purity(const MirModule *module, uint32_t wide_leaves, uint8_t *out_pure);
+void emit_compute_purity(const MirModule *module, uint8_t *out_pure);
 MsSpan emit_module_source_name(const MirModule *module);
 
 typedef struct ObjectOptions {
