@@ -3,14 +3,11 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <curl/curl.h>
-#include <errno.h>
 #include <stdatomic.h>
 #include <string.h>
 #include "abi/abi.h"
 #include "base/cstr.h"
 #include "base/alloc.h"
-#include "base/chars.h"
-#include "base/ostext.h"
 #include "base/strbuild.h"
 #include "runtime/core/task.h"
 #include "runtime/std/fail.h"
@@ -405,19 +402,6 @@ int64_t msstd_curl_client_get(void *c, int64_t which) {
 }
 
 static MsString static_text(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
-static MsString os_text(long eno) {
-  MsStrBuild t = ms_strbuild_new(), lo = ms_strbuild_new();
-  ms_os_error_text((int)eno, &t);
-  MsString raw = ms_strbuild_finish(&t);
-  ms_strbuild_free(&t);
-  MsSpan s = ms_string_span(&raw);
-  ms_strbuild_append_byte(&lo, s.len > 0 ? ms_ascii_to_lower(s.ptr[0]) : 0);
-  if (s.len > 1) ms_strbuild_append(&lo, ms_span_of(s.ptr + 1, s.len - 1));
-  ms_string_release(&raw);
-  MsString out = ms_strbuild_finish(&lo);
-  ms_strbuild_free(&lo);
-  return out;
-}
 static uint8_t finish_with(uint8_t status, MsString *text, MsErr *err) {
   if (status != MS_STATUS_OK && ms_std_cancelled()) {
     ms_string_release(text);
@@ -450,15 +434,16 @@ static uint8_t transfer_outcome(MsCurlTransfer *t, MsString *err) {
     ms_strbuild_free(&text);
     return MS_STATUS_FAILED;
   }
+  const int uv_err = t->os_errno != 0 ? uv_translate_sys_error((int)t->os_errno) : 0;
   if (t->result == CURLE_COULDNT_CONNECT) {
-    *err = (t->os_errno == ECONNREFUSED || t->os_errno == 0) ? static_text("connection refused") : os_text(t->os_errno);
+    *err = static_text(uv_err == 0 ? "connection refused" : uv_strerror(uv_err));
     return MS_STATUS_FAILED;
   }
   if (t->result == CURLE_GOT_NOTHING || t->result == CURLE_PARTIAL_FILE) {
     *err = static_text("connection closed before the exchange completed");
     return MS_STATUS_FAILED;
   }
-  if ((t->result == CURLE_SEND_ERROR || t->result == CURLE_RECV_ERROR) && t->os_errno == ECONNRESET) {
+  if ((t->result == CURLE_SEND_ERROR || t->result == CURLE_RECV_ERROR) && uv_err == UV_ECONNRESET) {
     *err = static_text("connection reset by peer");
     return MS_STATUS_FAILED;
   }
@@ -602,7 +587,7 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
       uv_mutex_unlock(&t->lock);
       transfer_close_sync(t);
       transfer_unref(t);
-      return MS_STATUS_CLOSED;
+      return MS_STATUS_CANCELLED;
     }
   const bool ready = t->head_done;
   MsString text = ms_string_empty();
@@ -666,7 +651,7 @@ uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBytes *out, MsErr *err) 
     if (wait_change(t)) {
       uv_mutex_unlock(&t->lock);
       msstd_curl_transfer_close(obj);
-      return MS_STATUS_CLOSED;
+      return MS_STATUS_CANCELLED;
     }
   }
 }
