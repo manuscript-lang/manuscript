@@ -648,7 +648,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         mir_b_ret(&b, MIR_NONE);
       } else if (t.value.place == HIR_NO_PLACE) {
         const MirTyData *dd = mir_ty_data(cx->module, stub->ret);
-        if (dd != NULL && dd->kind == MK_ALT && !dd->is_opt && cx->module->alts.ptr[dd->id].ncases >= 1) {
+        if (dd != NULL && dd->kind == MK_ALTERNATIVE && !dd->is_opt && cx->module->alts.ptr[dd->id].ncases >= 1) {
           const MirCaseDef *okc = &cx->module->alts.ptr[dd->id].cases[0];
           const bool ok_void = okc->nfields == 1 && okc->fields[0].ty == MIR_VOID;
           if (okc->nfields == 0 || ok_void) {

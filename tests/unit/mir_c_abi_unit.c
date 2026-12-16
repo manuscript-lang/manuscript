@@ -1,8 +1,12 @@
 /* Unit tests for mir_c_abi: C struct layout and classification across SysV x86-64, AAPCS64, Apple arm64 and Win64. */
+/* Windows SDK headers define this keyboard modifier before MIR headers in some translation units. */
+#define MK_ALT (0x20)
 #include <stdio.h>
 
 #include "base/alloc.h"
 #include "compiler/mir/mir_c_abi.h"
+
+_Static_assert(MK_ALT == 0x20, "MIR headers must preserve external SDK macros");
 
 static int failures = 0;
 

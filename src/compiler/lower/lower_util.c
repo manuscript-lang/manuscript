@@ -266,7 +266,7 @@ static MirValue lower_eq_rec(Lower *cx, MirBuilder *b, MirValue left, MirValue r
     lower_pick_else(b, &pres, lower_eq_rec(cx, b, mir_b_opt_get(b, left, d->elem), mir_b_opt_get(b, right, d->elem), seen, nseen));
     return lower_pick_end(b, &match, lower_pick_end(b, &pres, mir_b_bconst(b, true)));
   }
-  if (d->kind == MK_TYPE || d->kind == MK_ALT) {
+  if (d->kind == MK_TYPE || d->kind == MK_ALTERNATIVE) {
     for (uint32_t i = 0; i < *nseen; i++) if (seen[i] == ty) return lower_slot_eq(cx, b, left, right, ty);
     if (*nseen >= 16) return lower_slot_eq(cx, b, left, right, ty);
     seen[(*nseen)++] = ty;

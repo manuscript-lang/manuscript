@@ -163,7 +163,7 @@ bool hl_is_int_wrapper(const MirModule *m, MirTy ty) {
 
 bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty) {
   const MirTyData *d = mir_ty_data(m, ty);
-  if (d == NULL || d->kind != MK_ALT || d->is_opt) return false;
+  if (d == NULL || d->kind != MK_ALTERNATIVE || d->is_opt) return false;
   const MirAltDef *ad = &m->alts.ptr[d->id];
   for (uint32_t i = 0; i < ad->ncases; i++) {
     if (ad->cases[i].nfields != 0) return false;
@@ -218,7 +218,7 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
   const MirTy rty = mir_b_ty(b, rv);
   const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
   const MirTyData *dd = mir_ty_data(hl->cx->module, ret_ty);
-  if (sd == NULL || dd == NULL || sd->kind != MK_ALT || sd->is_opt || dd->kind != MK_ALT || dd->is_opt) return MIR_NONE;
+  if (sd == NULL || dd == NULL || sd->kind != MK_ALTERNATIVE || sd->is_opt || dd->kind != MK_ALTERNATIVE || dd->is_opt) return MIR_NONE;
   const MirAltDef *sa = &hl->cx->module->alts.ptr[sd->id];
   const MirAltDef *da = &hl->cx->module->alts.ptr[dd->id];
   if (sa->ncases < 2 || da->ncases < 2 || sa->cases[1].nfields != 1 || da->cases[1].nfields != 1 ||

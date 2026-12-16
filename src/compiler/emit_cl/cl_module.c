@@ -517,7 +517,7 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_AltPlain: {
     const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])), *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
-    if (from->kind == MK_ALT && to->kind == MK_ALT && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
+    if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
     return true;
   }
