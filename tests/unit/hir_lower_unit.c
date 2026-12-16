@@ -1,6 +1,7 @@
 /* Unit tests for compiler/lower/hir_lower.c: direct HIR -> pure SSA MIR lowering + mir_verify_module. */
 #include <stdio.h>
 #include <stdlib.h>
+#include "overlay_source.h"
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/strbuild.h"
@@ -25,7 +26,8 @@ static void run_hir_lower_case(const char *source, bool expect_no_scope_ops) {
   MsArena arena = ms_arena_new();
   MsNames names = {0};
   ms_names_init(&names);
-  const MsSpan file = ms_span_of_text("/hir_lower_test.ms");
+  const MsSpan file = test_overlay_path(&arena, "hir_lower_test.ms");
+  CHECK(file.len != 0);
   const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(source)};
   const MsOverlay overlay = {.files = &entry, .count = 1};
   const MsLoadOptions load_opts = {.overlay = &overlay};
