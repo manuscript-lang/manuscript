@@ -6,24 +6,8 @@
 #include "compiler/syntax/walk.h"
 
 #define is_copy_ty hir_is_copy_ty
-
-static bool type_ref_has_ref_rec(const MsTypeRef *t) {
-  if (t == NULL) return false;
-  if (t->is_ref) return true;
-  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) {
-    if (type_ref_has_ref_rec(t->args.ptr[i])) return true;
-  }
-  return false;
-}
-
-static void reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
-  MsStrBuild text = ms_strbuild_new();
-  va_list ap;
-  va_start(ap, fmt);
-  ms_check_appendf_va(prog, &text, NULL, fmt, &ap);
-  va_end(ap);
-  ms_check_report(prog, mod, pos, code, ms_strbuild_finish(&text));
-}
+#define type_ref_has_ref_rec hir_type_ref_has_ref
+#define reportf hir_reportf
 
 static void set_use_move(MsCheckProgram *prog, uint32_t mod, MsNode ast) {
   if (mod >= prog->modules.len || ast == 0) return;
@@ -301,6 +285,17 @@ static void hir_sync_move_uses(MsCheckProgram *prog, const HirProgram *hir) {
 
 /* ---- 4. Generic monomorphization resource-move check (replaces ms_own_moves_instance) ---- */
 
+static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *fn, HirOperand op, const MsTy *vars,
+                               const MsTy *args, uint32_t count, MsPos pos, MsPos *at, MsName *who) {
+  if (op.mode != HIR_MOVE || op.place >= fn->places.len) return false;
+  const HirLocal root = fn->places.ptr[op.place].root;
+  if (root >= fn->nparams || (fn->locals.ptr[root].flags & (HIR_LF_MOVE | HIR_LF_VAR)) != 0) return false;
+  const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
+  if (pt == MS_TY_NONE || !ms_check_holds_resource(prog, pt)) return false;
+  *at = pos; *who = fn->locals.ptr[root].name;
+  return true;
+}
+
 bool hir_moves_instance(MsCheckProgram *prog, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
                         const MsTy *args, uint32_t count, MsPos *at, MsName *who) {
   (void)func;
@@ -313,25 +308,10 @@ bool hir_moves_instance(MsCheckProgram *prog, uint32_t module, MsNode node, cons
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
-      const HirOperand ops[2] = {s.rvalue.a, s.rvalue.b};
-      for (uint32_t k = 0; k < 2; k++) {
-        if (ops[k].mode != HIR_MOVE || ops[k].place >= np) continue;
-        const HirLocal root = fn->places.ptr[ops[k].place].root;
-        if (root >= fn->nparams || (fn->locals.ptr[root].flags & (HIR_LF_MOVE | HIR_LF_VAR)) != 0) continue;
-        const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[ops[k].place].ty, vars, args, count);
-        if (pt != MS_TY_NONE && ms_check_holds_resource(prog, pt)) {
-          *at = s.pos; *who = fn->locals.ptr[root].name; return true;
-        }
-      }
+      if (op_moves_param_res(prog, fn, s.rvalue.a, vars, args, count, s.pos, at, who) ||
+          op_moves_param_res(prog, fn, s.rvalue.b, vars, args, count, s.pos, at, who)) return true;
       for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
-        const HirOperand op = s.rvalue.args[k];
-        if (op.mode != HIR_MOVE || op.place >= np) continue;
-        const HirLocal root = fn->places.ptr[op.place].root;
-        if (root >= fn->nparams || (fn->locals.ptr[root].flags & (HIR_LF_MOVE | HIR_LF_VAR)) != 0) continue;
-        const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
-        if (pt != MS_TY_NONE && ms_check_holds_resource(prog, pt)) {
-          *at = s.pos; *who = fn->locals.ptr[root].name; return true;
-        }
+        if (op_moves_param_res(prog, fn, s.rvalue.args[k], vars, args, count, s.pos, at, who)) return true;
       }
     }
     const HirTerm t = bb->term;
@@ -345,14 +325,7 @@ bool hir_moves_instance(MsCheckProgram *prog, uint32_t module, MsNode node, cons
       }
     } else if (t.kind == HT_CALL) {
       for (uint32_t k = 0; k < t.nargs; k++) {
-        const HirOperand op = t.args[k];
-        if (op.mode != HIR_MOVE || op.place >= np) continue;
-        const HirLocal root = fn->places.ptr[op.place].root;
-        if (root >= fn->nparams || (fn->locals.ptr[root].flags & (HIR_LF_MOVE | HIR_LF_VAR)) != 0) continue;
-        const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
-        if (pt != MS_TY_NONE && ms_check_holds_resource(prog, pt)) {
-          *at = t.pos; *who = fn->locals.ptr[root].name; return true;
-        }
+        if (op_moves_param_res(prog, fn, t.args[k], vars, args, count, t.pos, at, who)) return true;
       }
     }
   }

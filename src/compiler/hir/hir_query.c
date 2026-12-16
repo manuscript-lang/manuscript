@@ -2,20 +2,19 @@
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
 #include "compiler/check/methods.h"
+#include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"
 #include <stdarg.h>
-#include "compiler/check/methods.h"
-#include "compiler/check/properties.h"
 
 static bool type_ref_named(const MsCheckProgram *p, const MsTypeRef *t, const char *name) {
   return t != NULL && t->kind == MS_TYPE_NAMED && ms_span_is_text(ms_names_span(p->names, t->name), name);
 }
 
-static bool type_ref_has_ref(const MsTypeRef *t) {
+bool hir_type_ref_has_ref(const MsTypeRef *t) {
   if (t == NULL) return false;
   if (t->is_ref) return true;
   for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) {
-    if (type_ref_has_ref(t->args.ptr[i])) return true;
+    if (hir_type_ref_has_ref(t->args.ptr[i])) return true;
   }
   return false;
 }
@@ -104,7 +103,7 @@ bool hir_declared_ref_result(const MsCheckProgram *p, const MsRef *callee) {
 
 bool hir_declared_view_result(const MsCheckProgram *p, const MsRef *callee) {
   const MsFunc *d = hir_find_func(p, callee);
-  return d != NULL && type_ref_has_ref(d->result);
+  return d != NULL && hir_type_ref_has_ref(d->result);
 }
 
 bool hir_written_ok_is_ref(const MsCheckProgram *p, const MsTypeRef *res) {
@@ -203,15 +202,6 @@ uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, cons
   return call->constructor ? HIR_MOVE : HIR_BORROW;
 }
 
-static bool ty_has_ref_rec(const MsTypeRef *t) {
-  if (t == NULL) return false;
-  if (t->is_ref) return true;
-  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) {
-    if (ty_has_ref_rec(t->args.ptr[i])) return true;
-  }
-  return false;
-}
-
 uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, bool *has_hold_param,
                                 bool *has_ref_result, bool *ret_wrapped) {
   *has_hold_param = false;
@@ -227,27 +217,14 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
     for (size_t i = 0; i < pc && i < 60; i++) {
       if ((ps[i].flags & MS_PARAM_HOLD) != 0) { *has_hold_param = true; mask |= UINT64_C(1) << i; }
     }
-    if (ms_ty_result_ref(&prog->types, fty)) {
-      *has_ref_result = true;
-    }
+    if (ms_ty_result_ref(&prog->types, fty)) *has_ref_result = true;
     return mask;
   }
-  const MsModule *tree = prog->modules.ptr[fn->module].tree;
-  if (tree == NULL) return 0;
-  const MsFunc *f = NULL;
-  const MsMethod *me = NULL;
-  for (uint32_t i = 0; i < tree->ndecls && f == NULL; i++) {
-    const MsDecl *d = tree->decls[i];
-    if (d->kind == MS_D_FN && d->id == fn->node) {
-      f = &d->u.fn;
-    } else if (d->kind == MS_D_IMPL || d->kind == MS_D_INTERFACE) {
-      MsMethod *const *ms = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
-      const uint32_t n = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
-      for (uint32_t k = 0; k < n; k++) {
-        if (ms[k]->id == fn->node) { f = &ms[k]->func; me = ms[k]; break; }
-      }
-    }
-  }
+  const MsMethodEntry *m = ms_check_method_at(prog, fn->module, fn->node);
+  const MsMethod *me = m != NULL ? m->source : NULL;
+  const MsRef ref = {.kind = me != NULL ? MS_REF_METHOD : MS_REF_FUNCTION, .decl = {fn->module, fn->node}};
+  if (me == NULL) me = find_iface_method(prog, &ref);
+  const MsFunc *f = me != NULL ? &me->func : hir_find_func(prog, &ref);
   if (f == NULL) return 0;
   uint64_t mask = 0;
   if (me != NULL && me->holding) { mask |= UINT64_C(1); *has_hold_param = true; }
@@ -259,7 +236,7 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
     }
   }
   if (f->result != NULL && !f->result->is_ref) *ret_wrapped = true;
-  if (ty_has_ref_rec(f->result)) {
+  if (hir_type_ref_has_ref(f->result)) {
     *has_ref_result = true;
     if (me != NULL && mask == 0) mask |= UINT64_C(1);
   }
@@ -285,7 +262,7 @@ bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty) {
   return !hir_ty_needs_drop(prog, ty);
 }
 
-static void q_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
+void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
   MsStrBuild text = ms_strbuild_new();
   va_list ap;
   va_start(ap, fmt);
@@ -293,6 +270,7 @@ static void q_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code
   va_end(ap);
   ms_check_report(prog, mod, pos, code, ms_strbuild_finish(&text));
 }
+#define q_reportf hir_reportf
 
 typedef struct IfVarScan { MsCheckProgram *prog; uint32_t mod; const MsFacts *facts; uint32_t base_local; MsName base_name; } IfVarScan;
 
