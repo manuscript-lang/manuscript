@@ -1,5 +1,6 @@
 /* Unit tests for compiler/hir: polymorphic Place-CFG construction, verifier, and CFG ownership/drop elaboration. */
 #include <stdio.h>
+#include "overlay_source.h"
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/strbuild.h"
@@ -21,7 +22,8 @@ static void run_hir_case(const char *source, uint32_t min_funcs, bool expect_fla
   MsArena arena = ms_arena_new();
   MsNames names = {0};
   ms_names_init(&names);
-  const MsSpan file = ms_span_of_text("/hir_test.ms");
+  const MsSpan file = test_overlay_path(&arena, "hir_test.ms");
+  CHECK(file.len != 0);
   const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(source)};
   const MsOverlay overlay = {.files = &entry, .count = 1};
   const MsLoadOptions load_opts = {.overlay = &overlay};
@@ -86,7 +88,8 @@ static void run_hir_diag_case(const char *source, HirDiagKind expected_kind) {
   MsArena arena = ms_arena_new();
   MsNames names = {0};
   ms_names_init(&names);
-  const MsSpan file = ms_span_of_text("/hir_diag.ms");
+  const MsSpan file = test_overlay_path(&arena, "hir_diag.ms");
+  CHECK(file.len != 0);
   const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(source)};
   const MsOverlay overlay = {.files = &entry, .count = 1};
   const MsLoadOptions load_opts = {.overlay = &overlay};
@@ -234,7 +237,8 @@ int main(void) {
         "  nums := [1, 2, 3]\n"
         "  _ := sum_items(nums)\n"
         "}\n";
-    const MsSpan file = ms_span_of_text("/hir_attach.ms");
+    const MsSpan file = test_overlay_path(&arena, "hir_attach.ms");
+    CHECK(file.len != 0);
     const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
     const MsOverlay overlay = {.files = &entry, .count = 1};
     const MsLoadOptions load_opts = {.overlay = &overlay};
