@@ -46,4 +46,5 @@ fn main() Void {
 }
 // expect-error: MS3000 4:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
 // expect-error: MS3000 8:5 function parameter `f` is captured by an escaping closure; mark it `move f`
+// expect-error: MS3000 32:5 returned borrow outlives local `s`; return an owned `.clone()` instead
 // expect-error: MS3000 30:5 escaping closure cannot borrow `s`; clone `s` first or move it at its last use

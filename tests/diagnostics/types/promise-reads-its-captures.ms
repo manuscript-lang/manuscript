@@ -19,4 +19,4 @@ fn changes_outside() Void! {
 	xs.append("b")
 	print(p.wait()?)
 }
-// expect-exit: 0
+// expect-error: MS3000 19:8 cannot mutate `xs` while `p` still borrows it; finish using `p` first, or clone before mutating

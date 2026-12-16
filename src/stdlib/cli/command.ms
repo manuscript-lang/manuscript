@@ -20,7 +20,7 @@ type Greeting {
     shout Bool
 }
 
-fn greet(options Greeting) Int! {
+fn greet(options &Greeting) Int! {
     return ok(0)
 }
 

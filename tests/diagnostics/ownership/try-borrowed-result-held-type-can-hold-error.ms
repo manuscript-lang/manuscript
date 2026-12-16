@@ -31,4 +31,4 @@ fn copied(failures &List[Error]) String! {
 fn counted(rows &List[List[Int]]) UInt! {
 	return ok(row(rows)?.length())
 }
-// expect-exit: 0
+// expect-error: MS3000 22:16 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`

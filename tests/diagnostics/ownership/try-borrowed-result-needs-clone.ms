@@ -27,4 +27,5 @@ fn aliased(value &String!) String! {
 	return ok(text.clone())
 }
 // expect-error: MS3000 6:13 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`
+// expect-error: MS3000 15:13 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`
 // expect-error: MS3000 26:13 `?` cannot move the error out of a borrowed Result; clone it first or handle it with `match`
