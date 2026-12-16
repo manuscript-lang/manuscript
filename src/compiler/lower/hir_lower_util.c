@@ -4,12 +4,14 @@
 #include "base/env.h"
 #include <stdio.h>
 
-static void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close) {
+void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close, bool shield) {
   const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
   mir_b_cond_enter(hl->b, mir_b_load(hl->b, hl->res_live[idx], MIR_BOOL), run, skip);
   mir_b_store(hl->b, hl->res_live[idx], mir_b_bconst(hl->b, false));
+  if (shield) hl_call_void_rt(hl, "msrt_shield_enter");
   if (is_close) (void)mir_b_call1(hl->b, hl->res_closer[idx], hl->slots[idx]);
   else mir_b_drop(hl->b, mir_b_load(hl->b, hl->slots[idx], hl->local_tys[idx]));
+  if (shield) hl_call_void_rt(hl, "msrt_shield_exit");
   mir_b_jmp(hl->b, skip);
   mir_b_enter(hl->b, skip);
 }
@@ -26,7 +28,7 @@ void hl_emit_unwind_body(HirLowerCtx *hl) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
-      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true);
+      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, false);
     }
     hl_call_void_rt(hl, "msrt_shield_exit");
     hl_call_void_rt(hl, "msrt_unwinding_resume");
@@ -36,7 +38,7 @@ void hl_emit_unwind_body(HirLowerCtx *hl) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] != MIR_NONE || hl->res_live[idx] == MIR_NONE || hl->slots[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
-      hl_emit_guarded_cleanup(hl, idx, false);
+      hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
   lower_ret_undef(hl->b, false);

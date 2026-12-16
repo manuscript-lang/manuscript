@@ -139,29 +139,34 @@ static void emit_optional(Lower *cx, MirBuilder *b, MirValue holder, MsTy inner)
   close_taken(b, &(const Part){mir_b_opt_unbox(b, holder, payload), part_close(cx, inner)}, 1);
 }
 
-static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
-  const uint32_t close = part_close(cx, elem);
-  const MirTy list = mir_b_ty(b, holder);
-  const MirTy elem_ty = cx->module->type_defs.ptr[mir_ty_data(cx->module, list)->id].seq_elem1 - 1;
+void lower_emit_list_close_body(Lower *cx, MirBuilder *b, MirValue list, MirValue start, bool reverse,
+                                uint32_t part_close) {
+  const MirTy list_ty = mir_b_ty(b, list);
+  const MirTy elem_ty = cx->module->type_defs.ptr[mir_ty_data(cx->module, list_ty)->id].seq_elem1 - 1;
   MirValue ptr_opt = MIR_NONE, len = MIR_NONE, cap = MIR_NONE;
-  lower_buf_parts(cx->module, b, holder, list, &ptr_opt, &len, &cap);
+  lower_buf_parts(cx->module, b, list, list_ty, &ptr_opt, &len, &cap);
   const MirValue ptr = mir_b_opt_get(b, ptr_opt, MIR_PTR);
   const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;
-  const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
-  mir_b_def_var(b, at, len);
-  const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
-  mir_b_jmp(b, header);
-  mir_b_switch_to(b, header);
-  mir_b_cond(b, mir_b_icmp(b, MCC_GT, mir_b_use_var(b, at), mir_b_iconst(b, 0)), body, exit);
-  mir_b_seal_block(b, exit);
-  mir_b_enter(b, body);
-  const MirValue next = mir_b_binop(b, MOP_ISub, mir_b_use_var(b, at), mir_b_iconst(b, 1));
-  mir_b_def_var(b, at, next);
-  const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, ptr, mir_b_binop(b, MOP_IMul, next, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
-  lower_close_check(b, mir_b_call1(b, close, mir_b_take(b, slot, elem_ty)));
-  mir_b_jmp(b, header);
-  mir_b_seal_block(b, header);
-  mir_b_switch_to(b, exit);
+  if (part_close != MIR_NONE || mir_needs_drop(cx->module, elem_ty)) {
+    const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
+    mir_b_def_var(b, at, reverse ? len : start);
+    const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
+    mir_b_jmp(b, header);
+    mir_b_switch_to(b, header);
+    const MirValue cur = mir_b_use_var(b, at);
+    mir_b_cond(b, reverse ? mir_b_icmp(b, MCC_GT, cur, mir_b_iconst(b, 0)) : mir_b_icmp(b, MCC_LT, cur, len), body, exit);
+    mir_b_seal_block(b, exit);
+    mir_b_enter(b, body);
+    const MirValue idx = reverse ? mir_b_binop(b, MOP_ISub, mir_b_use_var(b, at), mir_b_iconst(b, 1)) : mir_b_use_var(b, at);
+    mir_b_def_var(b, at, reverse ? idx : mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1)));
+    const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, ptr, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+    const MirValue item = mir_b_take(b, slot, elem_ty);
+    if (part_close != MIR_NONE) lower_close_check(b, mir_b_call1(b, part_close, item));
+    else mir_b_drop(b, item);
+    mir_b_jmp(b, header);
+    mir_b_seal_block(b, header);
+    mir_b_switch_to(b, exit);
+  }
   const MirBlock free_blk = mir_b_new_block(b), done_blk = mir_b_new_block(b);
   mir_b_cond(b, mir_b_icmp(b, MCC_NE, cap, mir_b_iconst(b, 0)), free_blk, done_blk);
   mir_b_seal_block(b, done_blk);
@@ -170,8 +175,12 @@ static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
   (void)mir_b_call_rt1(b, lower_rt_extern(cx, "msrt_free", &fp, 1, MIR_VOID, false), ptr);
   mir_b_jmp(b, done_blk);
   mir_b_switch_to(b, done_blk);
-  mir_b_forget(b, holder);
+  mir_b_forget(b, list);
   mir_b_ret(b, mir_b_unit(b));
+}
+
+static void emit_list(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
+  lower_emit_list_close_body(cx, b, holder, MIR_NONE, true, part_close(cx, elem));
 }
 
 static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
