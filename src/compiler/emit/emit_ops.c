@@ -197,6 +197,38 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
                                                     : " = add i64 0, 0\n");
 }
 
+typedef struct TyWalk { MirTy ty; const struct TyWalk *prev; } TyWalk;
+
+static bool type_has_buf_header(const MirModule *m, MirTy ty, const TyWalk *prev) {
+  for (const TyWalk *w = prev; w != NULL; w = w->prev) if (w->ty == ty) return false;
+  const MirTyData *d = mir_ty_data(m, ty);
+  switch ((MirTyKind)d->kind) {
+  case MK_VOID: case MK_BOOL: case MK_INT: case MK_FLOAT: case MK_INT8: case MK_INT16: case MK_INT32:
+  case MK_FLOAT32: case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64: case MK_STR: case MK_PTR:
+  case MK_REF: case MK_VEC: return false;
+  case MK_ARRAY: { const TyWalk cur = {ty, prev}; return type_has_buf_header(m, d->elem, &cur); }
+  case MK_TYPE: {
+    if (d->id >= m->type_defs.len) return true;
+    if (emit_is_buf_header_def(m, d->id)) return true;
+    const TyWalk cur = {ty, prev};
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    for (uint32_t i = 0; i < td->nfields; i++) if (type_has_buf_header(m, td->fields[i].ty, &cur)) return true;
+    return false;
+  }
+  case MK_ALTERNATIVE: {
+    const TyWalk cur = {ty, prev};
+    if (d->is_opt) return type_has_buf_header(m, d->elem, &cur);
+    if (d->id >= m->alts.len) return true;
+    const MirAltDef *ad = &m->alts.ptr[d->id];
+    for (uint32_t c = 0; c < ad->ncases; c++)
+      for (uint32_t i = 0; i < ad->cases[c].nfields; i++)
+        if (type_has_buf_header(m, ad->cases[c].fields[i].ty, &cur)) return true;
+    return false;
+  }
+  default: return true;
+  }
+}
+
 static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue value) {
   if (inst->imm.b == 2) return ", !tbaa !900004";
   const MirTy vty = emit_value_type(cx, value);
@@ -204,7 +236,7 @@ static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue v
   if (d->kind == MK_TYPE && emit_is_buf_header_def(cx->module, d->id)) return ", !tbaa !900004";
   const uint8_t pt = cx->ptr_tbaa != NULL && inst->nargs > 0 ? cx->ptr_tbaa[inst->args[0]] : 0;
   if (pt == 1) return ", !tbaa !900004";
-  if ((pt == 2 || pt == 3) && mir_is_scalar(cx->module, vty)) return ", !tbaa !900002";
+  if ((pt == 2 || pt == 3) && !type_has_buf_header(cx->module, vty, NULL)) return ", !tbaa !900002";
   return MEMORY_TBAA;
 }
 
@@ -286,8 +318,11 @@ void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const M
   emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_printf(out, "\nf%u:\n  call void @%s(", n, fault);
   for (uint32_t arg = 0; arg < arg_count; arg++) ms_strbuild_printf(out, "%si64 %%v%u", arg == 0 ? "" : ", ", args[arg]);
-  if (leaves) ms_strbuild_printf(out, ") nomerge\n  br label %%b%u\n", emit_block_target(cx, exit));
-  else ms_strbuild_append_text(out, ") nomerge\n  call void @msrt_fault_posted() noreturn\n  unreachable\n");
+  if (leaves) {
+    ms_strbuild_append_text(out, ") nomerge\n");
+    emit_assume_unwinding(cx);
+    ms_strbuild_printf(out, "  br label %%b%u\n", emit_block_target(cx, exit));
+  } else ms_strbuild_append_text(out, ") nomerge\n  call void @msrt_fault_posted() noreturn\n  unreachable\n");
   emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_append_text(out, ":\n");
 }

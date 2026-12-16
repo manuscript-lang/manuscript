@@ -172,6 +172,44 @@ void msrt_string_lower(const MsString *s, MsString *out) { *out = map_case(s, fa
 void msrt_string_upper_take(MsString *s, MsString *out) { map_case_take(s, true, out); }
 void msrt_string_lower_take(MsString *s, MsString *out) { map_case_take(s, false, out); }
 
+void msrt_string_ascii_lower(const MsString *s, MsString *out) {
+  const MsSpan text = msrt_text(s);
+  if (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len)) {
+    if (!has_flip(text, false)) {
+      MsString c = ms_string_clone(s);
+      msrt_string_mark_ascii(&c);
+      *out = c;
+      return;
+    }
+    uint8_t small[MS_STRING_INLINE_MAX + 1];
+    MsString res;
+    uint8_t *dst = msrt_string_out_buf(text.len, small, &res, true);
+    if (dst == NULL) {
+      *out = res;
+      return;
+    }
+    flip_ascii(dst, text.ptr, text.len, false);
+    *out = msrt_string_out_finish(text.len, small, res, true);
+    return;
+  }
+  size_t first = 0;
+  while (first < text.len && !(text.ptr[first] >= 'A' && text.ptr[first] <= 'Z')) first++;
+  if (first == text.len) {
+    *out = ms_string_clone(s);
+    return;
+  }
+  uint8_t small[MS_STRING_INLINE_MAX + 1];
+  MsString res;
+  uint8_t *dst = msrt_string_out_buf(text.len, small, &res, false);
+  if (dst == NULL) {
+    *out = res;
+    return;
+  }
+  if (first > 0) __builtin_memcpy(dst, text.ptr, first);
+  for (size_t i = first; i < text.len; i++) dst[i] = ms_ascii_to_lower(text.ptr[i]);
+  *out = msrt_string_out_finish(text.len, small, res, false);
+}
+
 /* ---- split & replace ---- */
 
 static MS_ALWAYS_INLINE MsString make_piece(MsSpan bytes) {

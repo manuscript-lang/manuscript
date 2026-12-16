@@ -526,27 +526,80 @@ static uint32_t sf_build_for(MirModule *m, uint32_t ext, SfKind kind) {
   return sf_finish(&b);
 }
 
+static uint32_t sf_build_affix_lit(MirModule *m, SfKind kind, uint32_t lit_len) {
+  const MirParam ps[2] = {{MIR_STR, MM_BORROW}, {MIR_STR, MM_BORROW}};
+  const bool equal = kind == SF_EQ, end = kind == SF_ENDS_WITH;
+  MirBuilder b;
+  sf_init(&b, m, equal ? "string_eq_lit" : end ? "string_ends_with_lit" : "string_starts_with_lit", ps, 2, MIR_BOOL);
+  MirValue args[2];
+  mir_b_params(&b, args, 2);
+  const MirBlock check = mir_b_new_block(&b), no = mir_b_new_block(&b);
+  if (equal) {
+    const MirValue ts = mir_b_slot_with(&b, MIR_STR, args[0], false), qs = mir_b_slot_with(&b, MIR_STR, args[1], false);
+    const MirBlock inl = mir_b_new_block(&b), other = mir_b_new_block(&b);
+    const MirValue tw1 = sf_load(&b, ts, SF_WORD, MIR_INT), qw1 = sf_load(&b, qs, SF_WORD, MIR_INT);
+    mir_b_cond_enter(&b, sf_str_is_inline(&b, tw1), inl, other);
+    const MirValue eq0 = mir_b_icmp(&b, MCC_EQ, sf_load(&b, ts, 0, MIR_INT), sf_load(&b, qs, 0, MIR_INT));
+    mir_b_ret(&b, sf_and(&b, eq0, mir_b_icmp(&b, MCC_EQ, tw1, qw1)));
+    mir_b_switch_to(&b, other);
+  }
+  const SfBytes t = sf_str_bytes(&b, mir_b_slot_with(&b, MIR_STR, args[0], false));
+  const MirValue pslot = mir_b_slot_with(&b, MIR_STR, args[1], false);
+  const MirValue plen = mir_b_iconst(&b, (int64_t)lit_len);
+  mir_b_cond_seal(&b, mir_b_icmp(&b, equal ? MCC_NE : MCC_LT, t.len, plen), no, check);
+  mir_b_switch_to(&b, check);
+  const MirValue win = end ? sf_past(&b, t.data, mir_b_binop(&b, MOP_ISub, t.len, plen)) : t.data;
+  if (lit_len >= 8) {
+    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, sf_diff_overlap(&b, win, pslot, plen, 8), 0));
+  } else if (lit_len >= 4) {
+    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, sf_diff_overlap(&b, win, pslot, plen, 4), 0));
+  } else {
+    MirValue diff = mir_b_iconst(&b, 0);
+    for (uint32_t k = 0; k < lit_len; k++) {
+      const MirValue off = mir_b_iconst(&b, (int64_t)k);
+      diff = sf_or(&b, diff, mir_b_binop(&b, MOP_Xor, sf_byte(&b, win, off), sf_byte(&b, pslot, off)));
+    }
+    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, diff, 0));
+  }
+  mir_b_switch_to(&b, no);
+  mir_b_ret(&b, mir_b_bconst(&b, false));
+  return sf_finish(&b);
+}
+
 bool opt_strfast(MirModule *m) {
   const uint32_t original = (uint32_t)m->funcs.len;
   OptCache cache = {0};
   bool changed = false;
+  MsArena scratch = ms_arena_new();
   for (uint32_t fi = 0; fi < original; fi++) {
-    for (uint32_t bi = 0; bi < m->funcs.ptr[fi].blocks.len; bi++) {
-      for (uint32_t ii = 0; ii < m->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
-        MirInst *inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
+    const MirFunc *f = &m->funcs.ptr[fi];
+    const MirInst **defs = NULL;
+    opt_defs(&scratch, f, &defs, NULL);
+    for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+      for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
+        MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
         if (!mir_call_ext(inst)) continue;
         const uint32_t ext = inst->imm.a;
         const SfKind kind = sf_classify(m, &m->externs.ptr[ext]);
         if (kind == SF_NONE) continue;
         const MirExtern *e = &m->externs.ptr[ext];
-        const uint64_t key[3] = {(uint64_t)kind, ((uint64_t)e->params[0].ty << 32) | e->ret,
+        uint32_t lit_len = 0;
+        if ((kind == SF_EQ || kind == SF_STARTS_WITH || kind == SF_ENDS_WITH) && inst->nargs == 2) {
+          const MirInst *d1 = defs[inst->args[1]];
+          if (d1 != NULL && d1->op == MOP_Lit && d1->imm.tag == MI_STR) {
+            const size_t n = ms_names_span(&m->strings, d1->imm.a).len;
+            if (n >= 1 && n <= MS_STRING_INLINE_MAX) lit_len = (uint32_t)n;
+          }
+        }
+        const uint64_t key[3] = {((uint64_t)kind << 8) | lit_len, ((uint64_t)e->params[0].ty << 32) | e->ret,
                                  e->nparams > 1 ? e->params[1].ty : 0};
         uint32_t helper = opt_cache_get(&cache, key, 3);
         if (helper == MIR_NONE) {
-          helper = sf_build_for(m, ext, kind);
+          helper = lit_len > 0 ? sf_build_affix_lit(m, kind, lit_len) : sf_build_for(m, ext, kind);
           if (helper == MIR_NONE) continue;
           opt_cache_put(&m->arena, &cache, key, 3, helper);
-          inst = &m->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
+          f = &m->funcs.ptr[fi];
+          inst = &f->blocks.ptr[bi].insts.ptr[ii];
         }
         inst->op = MOP_Call;
         inst->imm = (MirImm){.tag = MI_FUNC, .a = helper};
@@ -554,6 +607,7 @@ bool opt_strfast(MirModule *m) {
       }
     }
   }
+  ms_arena_free(&scratch);
   return changed;
 }
 

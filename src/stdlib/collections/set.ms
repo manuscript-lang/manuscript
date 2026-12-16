@@ -2,7 +2,7 @@
 
 import (
 	buf_clone_val from "@std/internal/runtime/buf.ms",
-	ProbeResult, SetSlot, Table, table_empty, table_live_hash,
+	ProbeResult, SetSlot, Table, table_empty, table_find, table_live_hash,
 	table_probe from "@std/internal/runtime/table.ms",
 )
 
@@ -14,8 +14,12 @@ export opaque type Set[T Hashable] {
 	table Table[SetSlot[T]] = table_empty[SetSlot[T]]()
 }
 
+fn set_find[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) UInt? {
+	return table_find(t, key, hash, (s, h, k) => s.hash == h and s.key == k)
+}
+
 fn set_probe[T Hashable](t &Table[SetSlot[T]], key &T, hash UInt64) ProbeResult {
-	return table_probe(t, key, hash, (s, k) => s.key == k)
+	return table_probe(t, key, hash, (s, h, k) => s.hash == h and s.key == k)
 }
 
 fn append_slot[T Hashable](var out &Set[T], slot &SetSlot[T], bucket UInt?) Void {
@@ -28,7 +32,7 @@ fn copy_matching[T Hashable](
 	var out &Set[T], src, other &Set[T], want_present Bool
 ) Void {
 	for slot in src.table {
-		present := set_probe(other.table, slot.key, slot.hash).found != null
+		present := set_find(other.table, slot.key, slot.hash) != null
 		if present == want_present { append_slot(out, slot) }
 	}
 }
@@ -38,7 +42,7 @@ fn Set[T Hashable].equals(other &Set[T]) Bool {
 	if self.length() != other.length() { return false }
 
 	for slot in self.table {
-		if set_probe(other.table, slot.key, slot.hash).found == null { return false }
+		if set_find(other.table, slot.key, slot.hash) == null { return false }
 	}
 	return true
 }
@@ -238,7 +242,7 @@ fn Set[T].for_each(operation fn(&T) Void) Void {
 // implementation.
 fn Set[T].contains(value &T) Bool {
 	if self.table.length() == 0 { return false }
-	return set_probe(self.table, value, table_live_hash(value.hash())).found != null
+	return set_find(self.table, value, table_live_hash(value.hash())) != null
 }
 
 // Returns the number of distinct values currently stored.

@@ -3,8 +3,8 @@
 import (
 	Ptr from "@std/c.ms",
 
-	buf_clone_val from "@std/internal/runtime/buf.ms",
-	MapSlot, ProbeResult, Table, table_empty, table_live_hash,
+	buf_clone_val, buf_put_slot, buf_take_slot from "@std/internal/runtime/buf.ms",
+	MapSlot, ProbeResult, Table, table_empty, table_find, table_live_hash,
 	table_probe from "@std/internal/runtime/table.ms",
 )
 
@@ -24,13 +24,16 @@ export opaque type Map[T Hashable, U] {
 	table Table[MapSlot[T, U]] = table_empty[MapSlot[T, U]]()
 }
 
+fn map_find[T Hashable, U](t &Table[MapSlot[T, U]], key &T, hash UInt64) UInt? {
+	return table_find(t, key, hash, (s, h, k) => s.hash == h and s.key == k)
+}
+
 fn map_probe[T Hashable, U](t &Table[MapSlot[T, U]], key &T, hash UInt64) ProbeResult {
-	return table_probe(t, key, hash, (s, k) => s.key == k)
+	return table_probe(t, key, hash, (s, h, k) => s.hash == h and s.key == k)
 }
 
 fn map_entry_ptr[T Hashable, U](m &Map[T, U], key &T) Ptr[MapSlot[T, U]]? {
-	res := map_probe(m.table, key, table_live_hash(key.hash()))
-	found := res.found
+	found := map_find(m.table, key, table_live_hash(key.hash()))
 	if found == null { return null }
 
 	return m.table.slot_ptr(found)
@@ -53,7 +56,7 @@ fn Map[T Hashable, U Equal].equals(other &Map[T, U]) Bool {
 	if self.length() != other.length() { return false }
 
 	for slot in self.table {
-		found := map_probe(other.table, slot.key, slot.hash).found
+		found := map_find(other.table, slot.key, slot.hash)
 		if found == null or slot.value != other.table.slot_view(found).value {
 			return false
 		}
@@ -182,15 +185,14 @@ fn Map[T Hashable, U].for_each(operation fn(&T, var &U) Void) Void {
 // implementation.
 fn Map[T, U].contains(key &T) Bool {
 	if self.table.length() == 0 { return false }
-	return map_probe(self.table, key, table_live_hash(key.hash())).found != null
+	return map_find(self.table, key, table_live_hash(key.hash())) != null
 }
 
 // Returns the value stored for an equal key, or `null` when the key is absent.
 fn hold Map[T, U].get(key &T) &U? {
 	if self.table.length() == 0 { return null }
 
-	res := map_probe(self.table, key, table_live_hash(key.hash()))
-	found := res.found
+	found := map_find(self.table, key, table_live_hash(key.hash()))
 	if found == null { return null }
 
 	slot := self.table.slot_view(found)
@@ -210,8 +212,11 @@ fn var Map[T, U].add(key T, value U) Void {
 	found := res.found
 
 	if found != null {
-		old := self.table.take_slot(found)
-		self.table.put_slot(found, MapSlot(hash: old.hash, key: old.key, value: value))
+		slot := self.table.slot_ptr(found)
+		old := buf_take_slot[MapSlot[T, U]](slot)
+		buf_put_slot[MapSlot[T, U]](
+			slot, MapSlot(hash: old.hash, key: old.key, value: value)
+		)
 		return
 	}
 
@@ -224,8 +229,7 @@ fn var Map[T, U].remove(key &T) Void {
 	if self.table.length() == 0 { return }
 
 	h := table_live_hash(key.hash())
-	res := map_probe(self.table, key, h)
-	found := res.found
+	found := map_find(self.table, key, h)
 	if found == null { return }
 
 	self.table.remove_slot(h, found)
