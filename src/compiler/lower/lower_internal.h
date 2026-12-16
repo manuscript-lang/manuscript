@@ -145,6 +145,8 @@ bool lower_const_number(Lower *cx, uint32_t expr_mod, const MsExpr *expr, MirTy 
 /* ---- resource closers (lower_close.c) ---- */
 
 uint32_t lower_part_close(Lower *cx, MsTy ty);
+void lower_emit_list_close_body(Lower *cx, MirBuilder *b, MirValue list, MirValue start, bool reverse,
+                                uint32_t part_close);
 uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty);
 uint32_t lower_resource_parts_closer(Lower *cx, MsTy concrete, MirTy data_ty);
 uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty);

@@ -122,12 +122,8 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty);
 bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged);
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);
 
-MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty);
-MirValue hl_emit_empty_buf(HirLowerCtx *hl, MirTy buf_ty);
+void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close, bool shield);
 MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
-MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty);
-bool hl_iter_resolve(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr, MsTy elem_ms,
-                     uint32_t *iter_fn_out, uint32_t *next_fn_out, MirTy *cur_mty_out, MirTy *next_mty_out);
 void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *inst, const MirFunc *stub,
                             const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                             MirTy *local_tys, uint8_t *needs_slot, uint8_t *borrowed_local);
