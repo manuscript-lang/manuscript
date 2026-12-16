@@ -170,7 +170,7 @@ static bool hl_bound_resolve_method(Lower *cx, const MsFacts *facts, const Lower
   const MsTy fn_ms = raw_fn != MS_TY_NONE
                          ? ms_ty_subst(&cx->program->types, raw_fn, subst->vars, subst->args, subst->count)
                          : MS_TY_NONE;
-  const uint32_t callee = lower_method_function(cx, entry, recv_ms, NULL, 0, fn_ms, false);
+  const uint32_t callee = lower_method_function(cx, entry, recv_ms, NULL, 0, fn_ms, NULL, 0, false);
   if (callee == MIR_NONE) return false;
   if (callee_out != NULL) *callee_out = callee;
   if (mutating_out != NULL) *mutating_out = entry->source->mutating;

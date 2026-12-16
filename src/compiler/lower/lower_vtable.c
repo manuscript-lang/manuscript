@@ -113,7 +113,7 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy
     if (entry == NULL || !ms_func_has_body(&entry->source->func)) {
       const MsSpan base = ms_names_span(&cx->module->names, name);
       methods[i] = native_thunk(cx, recv, op, sig, recv_ty, lower_fmt_name(cx, "%.*s.native.%zu", (int)base.len, (const char *)base.ptr, i), iface_ty, own);
-    } else if ((methods[i] = lower_method_function(cx, entry, recv, NULL, 0, MS_TY_NONE, sig->ret == MIR_PTR)) != MIR_NONE) {
+    } else if ((methods[i] = lower_method_function(cx, entry, recv, NULL, 0, MS_TY_NONE, NULL, 0, sig->ret == MIR_PTR)) != MIR_NONE) {
       const MsSpan mn = ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[i]].name);
       methods[i] = method_thunk(cx, methods[i], recv_ty, lower_fmt_name(cx, "%.*s.vt", (int)mn.len, (const char *)mn.ptr), entry->source->mutating, sig, own);
     }
