@@ -33,7 +33,7 @@ fn compare_op(op Operator, left, right &JsonValue) Bool {
 export type Run {
 	frames List[Map[String, JsonValue]]
 	partials Map[String, List[Node]]
-	strict, html Bool
+	strict Bool
 	limit, max_depth UInt?
 	out String = ""
 }
