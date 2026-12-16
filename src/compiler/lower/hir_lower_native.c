@@ -3,11 +3,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-static MirValue hl_as_int(HirLowerCtx *hl, MirValue v) {
-  const MirTy ty = mir_b_ty(hl->b, v);
-  return ty == MIR_INT ? v : mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), MIR_INT);
-}
-
 static MirValue hl_float_const(MirBuilder *b, double v, MirTy ty) {
   MirImm imm = {.tag = MI_FLOAT};
   __builtin_memcpy(&imm.i, &v, sizeof v);
@@ -353,23 +348,15 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
                              takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       }
       res = mir_b_call_rt(hl->b, ext, vals, t->nargs);
-      const bool recv_temp = t->nargs > 0 && t->args[0].place < hl->hfn->places.len &&
-                             hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
-                             (hl->hfn->locals.ptr[hl->hfn->places.ptr[t->args[0].place].root].flags & HIR_LF_TEMP) != 0;
+      const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
       if (views && !keep_view && mir_needs_drop(hl->cx->module, ret_ty)) res = mir_b_clone(hl->b, res, ret_ty);
-      if (keep_view && t->dst < hl->hfn->places.len && hl->hfn->places.ptr[t->dst].proj_len == 0 &&
-          hl->borrowed_local != NULL) {
-        hl->borrowed_local[hl->hfn->places.ptr[t->dst].root] = 1;
-      }
+      if (keep_view) hl_mark_borrowed(hl, t->dst, 1);
     }
   }
   if (ret_ty != MIR_VOID) {
     hl_store_call_result(hl, t, res, dst_ty, !is_view);
-    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view && t->dst < hl->hfn->places.len &&
-        hl->hfn->places.ptr[t->dst].proj_len == 0 && hl->borrowed_local != NULL) {
-      hl->borrowed_local[hl->hfn->places.ptr[t->dst].root] = 1;
-    }
+    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view) hl_mark_borrowed(hl, t->dst, 1);
   }
 }
 
@@ -428,25 +415,10 @@ static MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty) {
   return mir_b_emit(hl->b, MOP_TypeNew, tf, 6, mir_imm_type(tid), table_ty);
 }
 
-static MirValue hl_emit_empty_buf(HirLowerCtx *hl, MirTy buf_ty) {
-  const MirTyData *bd = mir_ty_data(hl->cx->module, buf_ty);
-  const MirTypeDef *bdef = &hl->cx->module->type_defs.ptr[bd->id];
-  const MirValue z[3] = {mir_b_opt_none(hl->b, bdef->fields[0].ty),
-                         mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), bdef->fields[1].ty),
-                         mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), bdef->fields[2].ty)};
-  return mir_b_emit(hl->b, MOP_TypeNew, z, 3, mir_imm_type(bd->id), buf_ty);
-}
-
 MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty) {
   const uint32_t mid = mir_ty_data(hl->cx->module, ty)->id;
   const MirValue table = hl_emit_empty_table(hl, hl->cx->module->type_defs.ptr[mid].fields[0].ty);
   return mir_b_emit(hl->b, MOP_TypeNew, &table, 1, mir_imm_type(mid), ty);
-}
-
-static MirValue hl_emit_empty_seq(HirLowerCtx *hl, MirTy seq_ty) {
-  const uint32_t sid = mir_ty_data(hl->cx->module, seq_ty)->id;
-  const MirValue buf = hl_emit_empty_buf(hl, hl->cx->module->type_defs.ptr[sid].fields[0].ty);
-  return mir_b_emit(hl->b, MOP_TypeNew, &buf, 1, mir_imm_type(sid), seq_ty);
 }
 
 MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty) {
@@ -459,7 +431,7 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     return mir_b_emit(hl->b, MOP_TypeNew, &f0, 1, mir_imm_type(dd->id), dst_ty);
   }
   if (mir_ty_is_list(hl->cx->module, dst_ty, &elem)) {
-    if (call->arg_count == 0 || t->nargs == 0) return hl_emit_empty_seq(hl, dst_ty);
+    if (call->arg_count == 0 || t->nargs == 0) return lower_build_list(hl->cx, hl->b, dst_ty, MIR_VOID, NULL, 0);
     const MirValue opt_cap = hl_eval_op(hl, t->args[0], MIR_NONE, false);
     const bool is_opt = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, opt_cap))->is_opt;
     const MirValue asked = is_opt ? mir_b_opt_get(hl->b, opt_cap, MIR_UINT64) : opt_cap;
@@ -510,7 +482,7 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, bp, 2, MIR_VOID, false), ba, 2);
     return mir_b_take(hl->b, slot, dst_ty);
   }
-  return hl_emit_empty_seq(hl, dst_ty);
+  return lower_build_list(hl->cx, hl->b, dst_ty, MIR_VOID, NULL, 0);
 }
 
 /* Runs a single native call through hl_emit_native_call using a synthetic stack-allocated HIR frame. */

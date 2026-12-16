@@ -3,20 +3,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-static HirLocal hl_root_local(const HirLowerCtx *hl, HirPlaceId pid) {
-  return pid < hl->hfn->places.len && hl->hfn->places.ptr[pid].proj_len == 0 ? hl->hfn->places.ptr[pid].root : HIR_NO_LOCAL;
-}
-
-static bool hl_local_is_temp(const HirLowerCtx *hl, HirLocal loc) {
-  return loc != HIR_NO_LOCAL && (hl->hfn->locals.ptr[loc].flags & HIR_LF_TEMP) != 0;
-}
-
-static void hl_clear_res_live(HirLowerCtx *hl, HirLocal loc) {
-  if (loc != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[loc] != MIR_NONE) {
-    mir_b_store(hl->b, hl->res_live[loc], mir_b_bconst(hl->b, false));
-  }
-}
-
 static bool hl_call_recv_moves(const HirLowerCtx *hl, const HirTerm *t) {
   return t->nargs > 0 && (t->args[0].mode == HIR_MOVE || ms_facts_use(hl->facts, t->args[0].ast) == MS_USE_MOVE ||
                           ms_facts_use(hl->facts, t->ast) == MS_USE_MOVE);
@@ -270,38 +256,30 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
 static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty,
                                    MirValue *args, bool *diverged) {
   const uint32_t total = call->arg_count;
-  if (call->callee.kind == MS_REF_CASE) {
-    const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
-    for (uint32_t i = 0; i < total; i++) {
-      const MirTy fty = hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields[i].ty;
-      args[i] = (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED)
-                    ? hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL)
-                    : hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
-    }
-    const MirValue made = mir_b_emit(hl->b, MOP_AltNew, args, total, mir_imm_case(d->id, call->callee.index), dst_ty);
-    hl_store_call_result(hl, t, made, dst_ty, true);
-    return true;
-  }
-  if (call->constructor) {
+  if (call->callee.kind == MS_REF_CASE || call->constructor) {
     const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
     MirValue made = MIR_NONE;
-    if (d->kind == MK_VEC) {
+    if (call->callee.kind != MS_REF_CASE && d->kind == MK_VEC) {
       made = mir_b_emit1(hl->b, MOP_VecSplat, hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false), mir_imm_none(), dst_ty);
-    } else if (hl_array_info(hl->cx, dst_ty, NULL, NULL) && total == 1) {
-      made = hl_emit_array_fill_ctor(hl, t, call, dst_ty);
-    } else if (hl->cx->module->type_defs.ptr[d->id].c_union) {
+    } else if (call->callee.kind != MS_REF_CASE && hl_array_info(hl->cx, dst_ty, NULL, NULL) && total == 1) {
+      made = hl_emit_array_init(hl, dst_ty, t->args, 1, true);
+    } else if (call->callee.kind != MS_REF_CASE && hl->cx->module->type_defs.ptr[d->id].c_union) {
       made = hl_emit_c_union_ctor(hl, t, call, dst_ty);
-    } else if (hl->cx->module->type_defs.ptr[d->id].bytes || mir_ty_is_list(hl->cx->module, dst_ty, NULL) ||
-        mir_ty_is_map_or_set(hl->cx->module, dst_ty)) {
+    } else if (call->callee.kind != MS_REF_CASE &&
+               (hl->cx->module->type_defs.ptr[d->id].bytes || mir_ty_is_list(hl->cx->module, dst_ty, NULL) ||
+                mir_ty_is_map_or_set(hl->cx->module, dst_ty))) {
       made = hl_emit_collection_ctor(hl, t, call, dst_ty);
     } else {
+      const bool is_case = call->callee.kind == MS_REF_CASE;
+      const MirField *fields = is_case ? hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields
+                                       : hl->cx->module->type_defs.ptr[d->id].fields;
       for (uint32_t i = 0; i < total; i++) {
-        const MirTy fty = hl->cx->module->type_defs.ptr[d->id].fields[i].ty;
         args[i] = (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED)
-                      ? hl_emit_default_arg(hl, t, call, i, fty, args, NULL, NULL)
-                      : hl_eval_op(hl, hl_call_arg_op(t, call, i), fty, true);
+                      ? hl_emit_default_arg(hl, t, call, i, fields[i].ty, args, NULL, NULL)
+                      : hl_eval_op(hl, hl_call_arg_op(t, call, i), fields[i].ty, true);
       }
-      made = mir_b_emit(hl->b, MOP_TypeNew, args, total, mir_imm_type(d->id), dst_ty);
+      made = mir_b_emit(hl->b, is_case ? MOP_AltNew : MOP_TypeNew, args, total,
+                        is_case ? mir_imm_case(d->id, call->callee.index) : mir_imm_type(d->id), dst_ty);
     }
     hl_store_call_result(hl, t, made, dst_ty, true);
     return true;

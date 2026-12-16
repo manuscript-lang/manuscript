@@ -94,6 +94,14 @@ static inline MirValue hl_deref_val(HirLowerCtx *hl, MirValue v, MirTy *ty_out) 
   if (ty_out != NULL) *ty_out = ty;
   return v;
 }
+static inline MirValue hl_as_int(HirLowerCtx *hl, MirValue v) {
+  return mir_b_ty(hl->b, v) == MIR_INT ? v : mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), MIR_INT);
+}
+
+static inline MirValue hl_strided_ptr(MirBuilder *b, MirValue base, MirValue idx, int64_t stride) {
+  return mir_b_emit2(b, MOP_PtrAdd, base, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+}
+
 MirValue hl_eval_deref_op(HirLowerCtx *hl, HirOperand op, MirTy *ty_out);
 
 MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
@@ -157,7 +165,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
                            uint8_t *needs_slot);
 MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms);
 bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out);
-MirValue hl_emit_make_array(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
+MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops, uint32_t nops, bool fill);
 MirValue hl_emit_probe(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty);
 MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast);
 MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty);
@@ -187,7 +195,6 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
                                          const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox);
-MirValue hl_emit_array_fill_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
                             uint32_t fallback);
@@ -216,5 +223,24 @@ MirValue hl_emit_string_cmp(HirLowerCtx *hl, MirValue lhs, MirValue rhs, bool eq
 MirValue hl_emit_compare_val(HirLowerCtx *hl, MirValue lhs, MirValue rhs, MirTy ty);
 MirValue hl_emit_eq_val(HirLowerCtx *hl, MirValue lhs, MirValue rhs, MirTy ty);
 MirValue hl_checked_elem_ptr(HirLowerCtx *hl, MirValue base, MirValue idx, MirValue len, int64_t stride);
+
+static inline HirLocal hl_root_local(const HirLowerCtx *hl, HirPlaceId pid) {
+  return pid < hl->hfn->places.len && hl->hfn->places.ptr[pid].proj_len == 0 ? hl->hfn->places.ptr[pid].root : HIR_NO_LOCAL;
+}
+
+static inline bool hl_local_is_temp(const HirLowerCtx *hl, HirLocal loc) {
+  return loc != HIR_NO_LOCAL && (hl->hfn->locals.ptr[loc].flags & HIR_LF_TEMP) != 0;
+}
+
+static inline void hl_clear_res_live(HirLowerCtx *hl, HirLocal loc) {
+  if (loc != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[loc] != MIR_NONE) {
+    mir_b_store(hl->b, hl->res_live[loc], mir_b_bconst(hl->b, false));
+  }
+}
+
+static inline void hl_mark_borrowed(HirLowerCtx *hl, HirPlaceId pid, uint8_t tag) {
+  const HirLocal loc = hl_root_local(hl, pid);
+  if (loc != HIR_NO_LOCAL && hl->borrowed_local != NULL) hl->borrowed_local[loc] = tag;
+}
 
 #endif

@@ -2,10 +2,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-static MirValue hl_strided_ptr(MirBuilder *b, MirValue base, MirValue idx, int64_t stride) {
-  return mir_b_emit2(b, MOP_PtrAdd, base, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
-}
-
 static MirTy hl_map_iter_ty(Lower *cx) {
   MirModule *m = cx->module;
   const MsName nm = mir_name(m, ms_span_of_text("hir.map_iter"));

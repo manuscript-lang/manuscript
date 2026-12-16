@@ -121,6 +121,14 @@ typedef struct PlaceReturns {
 
 static bool returns_places(Lower *cx, uint32_t module, const MsFunc *func, MsTy result, uint32_t depth, bool boxed);
 
+static const MsExpr *fn_written_arg(const MsExpr *call, MsNode node) {
+  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+    if (call->u.call.args.ptr[i].value->id == node) return call->u.call.args.ptr[i].value;
+  }
+  const MsExpr *callee = call->u.call.callee->kind == MS_E_APPLY ? call->u.call.callee->u.apply.left : call->u.call.callee;
+  return callee->kind == MS_E_MEMBER && callee->u.member.left->id == node ? callee->u.member.left : NULL;
+}
+
 /* Checks if a call result borrows from a freshly built argument (kind != NONE -> false when any borrowing arg is built) or returns an element. */
 static bool call_source_check(const PlaceReturns *c, const MsCall *call, const MsExpr *value, bool check_built) {
   const MsTyTable *types = &c->cx->program->types;

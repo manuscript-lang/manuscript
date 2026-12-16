@@ -485,7 +485,7 @@ static void test_closure_begin(Lower *cx, MirBuilder *b, uint32_t mod, MirTy fn_
   mir_b_init(b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
   b->func.kind = MFK_CLOSURE;
   b->func.ret_borrowed = reserved.ret_borrowed;
-  b->func.loc.file = lower_file(cx, mod);
+  b->func.loc.file = mod != MIR_NONE ? lower_file(cx, mod) : MIR_NONE;
   mir_b_params(b, params, nparams);
 }
 
@@ -500,16 +500,13 @@ static uint32_t test_fn_finish(Lower *cx, MirBuilder *b, uint32_t slot, MirFuncK
 }
 
 static uint32_t forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
-  const uint32_t slot = lower_closure_func(cx, fn_ty, NULL, 0);
-  const MirFunc reserved = cx->module->funcs.ptr[slot];
+  uint32_t slot = MIR_NONE;
+  const uint32_t nparams = mir_ty_data(cx->module, fn_ty)->nargs + 1;
+  MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)nparams + 1);
   MirBuilder b;
-  mir_b_init(&b, cx->module, reserved.name, reserved.params, reserved.nparams, reserved.ret);
-  b.func.kind = MFK_CLOSURE;
-  b.func.ret_borrowed = reserved.ret_borrowed;
-  MirValue *values = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, (size_t)reserved.nparams + 1);
-  mir_b_params(&b, values, reserved.nparams);
-  const MirFunc target = cx->module->funcs.ptr[callee];
-  const MirValue res = mir_b_call(&b, callee, values + 1, reserved.nparams - 1);
+  test_closure_begin(cx, &b, MIR_NONE, fn_ty, &slot, values, nparams);
+  const MirFunc reserved = cx->module->funcs.ptr[slot], target = cx->module->funcs.ptr[callee];
+  const MirValue res = mir_b_call(&b, callee, values + 1, nparams - 1);
   if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
     lower_b_discard(&b);
     return lower_fail_val(cx, "a function value returns what its function borrows: the result type must say so, or the function must return an owner");
@@ -571,6 +568,17 @@ static uint32_t *lower_test_list(TestRun *run, uint32_t mod, const MsDecl **decl
   return tests;
 }
 
+static uint32_t finish_runner_call(Lower *cx, MirBuilder *b, uint32_t slot, uint32_t driver, const MirValue *args) {
+  const MirValue res = mir_b_call(b, driver, args, 5);
+  const MirFunc drv = cx->module->funcs.ptr[driver];
+  for (uint32_t i = 0; i < 3; i++) {
+    const MirTy ty = mir_b_ty(b, args[i]);
+    if (drv.params[i].mode != MM_MOVE && mir_needs_drop(cx->module, ty)) mir_b_drop(b, args[i]);
+  }
+  if (res != MIR_NONE && mir_needs_drop(cx->module, mir_b_ty(b, res))) mir_b_drop(b, res);
+  return test_fn_finish(cx, b, slot, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, "a test function could not be built");
+}
+
 static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, uint32_t file, const uint32_t *tests,
                                   uint32_t count, uint32_t first_index, MirTy test_fn, MirTy closures_ty, MirTy indices_ty) {
   Lower *cx = run->cx;
@@ -583,12 +591,7 @@ static uint32_t lower_runner_call(TestRun *run, uint32_t mod, uint32_t driver, u
   args[2] = indices_list(cx, &b, count, first_index, indices_ty);
   args[3] = params[1];
   args[4] = params[2];
-  const MirValue res = mir_b_call(&b, driver, args, 5);
-  const MirFunc drv = cx->module->funcs.ptr[driver];
-  if (drv.params[1].mode != MM_MOVE && mir_needs_drop(cx->module, closures_ty)) mir_b_drop(&b, args[1]);
-  if (drv.params[2].mode != MM_MOVE && mir_needs_drop(cx->module, indices_ty)) mir_b_drop(&b, args[2]);
-  if (res != MIR_NONE && mir_needs_drop(cx->module, mir_b_ty(&b, res))) mir_b_drop(&b, res);
-  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, "a test function could not be built");
+  return finish_runner_call(cx, &b, slot, driver, args);
 }
 
 static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, MsSymbolId factory,
@@ -623,8 +626,7 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
       MirValue p[2];
       MirBuilder hb;
       test_closure_begin(cx, &hb, mod, field_ty[1 + i], &h, p, 2);
-      const MirValue done = ok_void_result(&hb, hb.func.ret);
-      h = test_fn_finish(cx, &hb, h, MFK_CLOSURE, ML_INTERNAL, done, "a test function could not be built");
+      h = test_fn_finish(cx, &hb, h, MFK_CLOSURE, ML_INTERNAL, ok_void_result(&hb, hb.func.ret), "a test function could not be built");
     }
     if (h == MIR_NONE) return MIR_NONE;
     hooks[1 + i] = h;
@@ -640,12 +642,7 @@ static uint32_t lower_fixture_runner(TestRun *run, uint32_t mod, uint32_t file, 
   args[2] = indices_list(cx, &b, count, first_index, indices_ty);
   args[3] = params[1];
   args[4] = params[2];
-  const MirValue res = mir_b_call(&b, f_run, args, 5);
-  const MirFunc drv = cx->module->funcs.ptr[f_run];
-  if (drv.params[0].mode != MM_MOVE && mir_needs_drop(cx->module, fixture_rec_ty)) mir_b_drop(&b, args[0]);
-  if (drv.params[2].mode != MM_MOVE && mir_needs_drop(cx->module, indices_ty)) mir_b_drop(&b, args[2]);
-  if (res != MIR_NONE && mir_needs_drop(cx->module, mir_b_ty(&b, res))) mir_b_drop(&b, res);
-  return test_fn_finish(cx, &b, slot, MFK_CLOSURE, ML_INTERNAL, MIR_NONE, "a test function could not be built");
+  return finish_runner_call(cx, &b, slot, f_run, args);
 }
 
 static bool lower_file_tests(TestRun *run, uint32_t mod, uint32_t *runners, uint32_t *nrunners) {
