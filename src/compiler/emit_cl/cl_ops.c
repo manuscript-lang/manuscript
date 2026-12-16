@@ -34,20 +34,13 @@ static void clx_store_at(ClCx *cx, MirLeaf leaf, cl_val v, cl_val base, int32_t 
   }
 }
 
-cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf) {
-  if (cx->cells != NULL && cx->cells[value].wide) return clx_load_at(cx, clx_value_leaves(cx, value).ptr[leaf], clx_cell(cx, value), (int32_t)cx->cells[value].offsets[leaf]);
-  return cx->regs[cx->first[value] + leaf];
-}
-void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg) {
-  if (cx->cells != NULL && cx->cells[value].wide) { clx_store_at(cx, clx_value_leaves(cx, value).ptr[leaf], reg, clx_cell(cx, value), (int32_t)cx->cells[value].offsets[leaf]); return; }
-  cx->regs[cx->first[value] + leaf] = reg;
-}
+cl_val clx_get(ClCx *cx, MirValue value, uint32_t leaf) { return cx->regs[cx->first[value] + leaf]; }
+void clx_set(ClCx *cx, MirValue value, uint32_t leaf, cl_val reg) { cx->regs[cx->first[value] + leaf] = reg; }
 void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val base, int32_t offset) { clx_set(cx, dst, index, clx_load_at(cx, leaf, base, offset)); }
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) { clx_store_at(cx, leaf, clx_get(cx, src, index), base, offset); }
 
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
   MsSpan leaves = clx_value_leaves(cx, value);
-  if (clx_is_wide(cx, value)) { clx_copy_cell_bytes(cx, value, base, load); return; }
   size_t bytes = 0; if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
   uint32_t *offsets = ms_alloc_zeroed(bytes); (void)mir_type_layout(cx->layouts, clx_value_type(cx, value), offsets);
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
@@ -85,7 +78,6 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_PtrOf: {
     const MirValue value = inst->args[0];
-    if (clx_is_wide(cx, value)) { clx_set(cx, inst->res, 0, clx_cell(cx, value)); return true; }
     const uint32_t bytes = mir_type_mem(cx->layouts, clx_value_type(cx, value)).size;
     const cl_val addr = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, bytes == 0 ? 8 : bytes, 3), 0);
     clx_leaves_at(cx, value, addr, false); clx_set(cx, inst->res, 0, addr); return true;
