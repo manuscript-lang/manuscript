@@ -1,6 +1,6 @@
 <DIR>/main.ms:4:12: warning MSL157: `lines()` splits fixed text every time it runs; write the pieces as a List or Map `const` so nothing is parsed at run time
    |
- 4 |     return LINES.lines().first() or ""
+ 4 |     return LINES.lines().first().clone() or ""
    |            ^
 <DIR>/main.ms:8:12: warning MSL156: `2172649472.to_uint32()` converts a literal at run time; give the binding or parameter the type (`x UInt8 := 2172649472`) so the literal takes it and is range-checked at compile time
    |
