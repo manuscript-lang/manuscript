@@ -435,9 +435,11 @@ bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx) {
     const uint32_t fi = f - 1;
     if (fi >= def->fields.len || fi >= 64) continue;
     const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
-    if (!ms_check_holds_resource(hl->cx->program, fct)) continue;
-    const uint32_t cl = lower_resource_closer(hl->cx, fct, tdef->fields[fi].ty);
-    if (cl == MIR_NONE) continue;
+    const MirTy fty = tdef->fields[fi].ty;
+    const bool is_res = ms_check_holds_resource(hl->cx->program, fct);
+    const uint32_t cl = is_res ? lower_resource_closer(hl->cx, fct, fty) : MIR_NONE;
+    const bool is_drop = !is_res && mir_needs_drop(hl->cx->module, fty);
+    if (cl == MIR_NONE && !is_drop) continue;
     const MirValue cur = mir_b_load(hl->b, hl->res_field_mask[idx], MIR_UINT64);
     const uint64_t bit = UINT64_C(1) << fi;
     const MirValue masked = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bit), MIR_UINT64),
@@ -450,7 +452,9 @@ bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx) {
     const MirValue cleared = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)~bit), MIR_UINT64),
                                          mir_imm_none(), MIR_UINT64);
     mir_b_store(hl->b, hl->res_field_mask[idx], cleared);
-    (void)mir_b_call1(hl->b, cl, mir_b_ptr_field(hl->b, hl->slots[idx], td->id, fi));
+    const MirValue fp = mir_b_ptr_field(hl->b, hl->slots[idx], td->id, fi);
+    if (cl != MIR_NONE) (void)mir_b_call1(hl->b, cl, fp);
+    else mir_b_drop(hl->b, mir_b_take(hl->b, fp, fty));
     mir_b_jmp(hl->b, skip);
     mir_b_seal_block(hl->b, skip);
     mir_b_switch_to(hl->b, skip);
