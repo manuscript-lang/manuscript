@@ -231,7 +231,7 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
     return;
   }
   ms_strbuild_printf(out, ") nounwind%s%s \"frame-pointer\"=\"non-leaf\" \"disable-tail-calls\"=\"true\"%s",
-                     func->inline_hint == MINL_NEVER ? " noinline" : "",
+                     func->inline_hint == MINL_NEVER ? " noinline" : func->inline_hint == MINL_ALWAYS ? " alwaysinline" : "",
                      emit_host_windows() ? " uwtable" : "",
                      cx->pure ? " willreturn nofree nosync memory(none)" : "");
   if (cx->debug != NULL) ms_strbuild_printf(out, " !dbg !%u", subprogram);

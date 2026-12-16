@@ -370,6 +370,19 @@ void mir_func_release(MirFunc *func) {
   mir_block_list_free(&func->blocks); mir_scope_list_free(&func->scopes); mir_named_value_list_free(&func->names); mir_tylist_free(&func->values);
 }
 
+#define CLONE_LIST(dst, src, T) do { if ((src).len > 0) __builtin_memcpy(ms_list_extend((MsList *)&(dst), sizeof(T), (src).len), (src).ptr, (src).len * sizeof(T)); } while (0)
+
+void mir_func_clone(const MirFunc *func, MirFunc *out) {
+  *out = *func;
+  out->scopes = (MirScopeList){0}; out->names = (MirNamedValueList){0}; out->values = (MirTyList){0}; out->blocks = (MirBlockList){0};
+  CLONE_LIST(out->scopes, func->scopes, MirScope); CLONE_LIST(out->names, func->names, MirNamedValue); CLONE_LIST(out->values, func->values, MirTy);
+  for (size_t i = 0; i < func->blocks.len; i++) {
+    MirBlockData copy = func->blocks.ptr[i]; copy.params = (MirBlockParamList){0}; copy.insts = (MirInstList){0};
+    CLONE_LIST(copy.params, func->blocks.ptr[i].params, MirBlockParam); CLONE_LIST(copy.insts, func->blocks.ptr[i].insts, MirInst);
+    mir_block_list_push(&out->blocks, copy);
+  }
+}
+
 void mir_func_compact_blocks(MirFunc *func) {
   if (func->blocks.len <= 1) return;
   MsArena arena = ms_arena_new(); MirBlock *order = NULL;

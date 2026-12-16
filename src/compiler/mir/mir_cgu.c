@@ -133,9 +133,11 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
       while (fn_cursor < sc->ref_fn.count) {
         const uint32_t fi = sc->ref_fn.list[fn_cursor++]; if (sc->owned_stamp[fi] == gen || sc->avail_stamp[fi] == gen) continue;
         const MirFunc *fn = &module->funcs.ptr[fi]; if (fn->blocks.len == 0 || fn->inline_hint == MINL_NEVER) continue;
-        const uint32_t insts = func_inst_count(fn), limit = fn_takes_closure(module, fn) ? AVAIL_CLOSURE_MAX_INSTS : AVAIL_MAX_INSTS;
-        if (insts > limit || budget + insts > AVAIL_BUDGET) continue;
-        budget += insts;
+        if (fn->inline_hint != MINL_ALWAYS) {
+          const uint32_t insts = func_inst_count(fn), limit = fn_takes_closure(module, fn) ? AVAIL_CLOSURE_MAX_INSTS : AVAIL_MAX_INSTS;
+          if (insts > limit || budget + insts > AVAIL_BUDGET) continue;
+          budget += insts;
+        }
         sc->avail_stamp[fi] = gen; sc->avail_buf[avail_count++] = fi; scan_func_refs(data, fn, gen, sc);
       }
     }
