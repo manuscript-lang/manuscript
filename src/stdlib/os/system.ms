@@ -2,16 +2,18 @@
 // ms: allow_effect std.env.read
 
 import (
+	pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
-	ms_host_available_memory, ms_host_constrained_memory, ms_host_home_dir,
-	ms_host_hostname, ms_host_metrics, ms_host_uname,
+	ms_alloc_counts, ms_core_operations, ms_host_available_memory,
+	ms_host_constrained_memory, ms_host_home_dir, ms_host_hostname, ms_host_metrics,
+	ms_host_resident_memory, ms_host_uname, ms_process_heap_stats, ms_system_constant,
+	ms_system_cpu_rows, msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
-	msstd_process_elapsed, msstd_process_memory_usage, msstd_process_runtime_counts,
-	msstd_system_cpus, msstd_system_dev_null, msstd_system_end_of_line,
-	msstd_system_info, msstd_system_is_big_endian, msstd_system_network_interfaces,
-	msstd_system_os, system_constants from "@std/internal/process/process.ms",
+	msstd_system_info, msstd_system_is_big_endian,
+	msstd_system_os from "@std/internal/process/process.ms",
+	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
 // The operating system family the program was built for. A host outside the three named
@@ -161,12 +163,14 @@ export fn endianness() Endianness {
 
 // Returns the host's line-ending sequence.
 export fn end_of_line() String {
-	return msstd_system_end_of_line()
+	if msstd_system_os() == 2 { return "\r\n" }
+	return "\n"
 }
 
 // Returns the conventional null-device path for the host.
 export fn dev_null() String {
-	return msstd_system_dev_null()
+	if msstd_system_os() == 2 { return "\\\\.\\nul" }
+	return "/dev/null"
 }
 
 // Returns the operating system family this program runs on.
@@ -182,7 +186,18 @@ export fn os() Os {
 // Returns native signal/error/loader/priority constants by name. Names and values vary
 // by host; missing entries do not imply a portable numeric default.
 export fn constants() Map[String, Int] {
-	return system_constants()
+	var out = Map[String, Int]()
+	var index UInt = 0
+
+	for name in CONSTANT_NAMES {
+		var value = 0
+		if ms_system_constant(index, pointer_to(value)) != 0 {
+			out.add(name.clone(), value)
+		}
+		index += 1
+	}
+
+	return out
 }
 
 // Returns the memory limit in bytes imposed on this process by its Linux cgroup, or 0
@@ -202,20 +217,35 @@ export fn available_memory() UInt! {
 // Returns heap and resident memory statistics for this process, in bytes.
 // ms: effect std.system.read
 export fn memory_usage() MemoryUsage! {
-	return msstd_process_memory_usage()
+	resident := ms_host_resident_memory()?
+	var used UInt = 0
+	var committed UInt = 0
+	ms_process_heap_stats(pointer_to(used), pointer_to(committed))
+
+	total := resident
+	ext := if total > committed { total - committed } else { 0 }
+	return ok(MemoryUsage(
+		heap_used: used, heap_total: committed, heap_system: committed, external: ext,
+		resident: total
+	))
 }
 
 // Returns the runtime's work counters: allocations, bytes allocated, and list and
 // string copies.
 // ms: effect std.system.read
 export fn runtime_counts() RuntimeCounts! {
-	return msstd_process_runtime_counts()
+	var allocs UInt = 0
+	var bytes UInt = 0
+	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
+	return ok(RuntimeCounts(
+		allocations: allocs, allocated_bytes: bytes, operations: ms_core_operations()
+	))
 }
 
 // Returns elapsed Duration since runtime initialization, rather than host boot.
 // ms: effect std.system.read
 export fn uptime() Duration! {
-	return msstd_process_elapsed()
+	return ok(Duration(nanos: clamp_int(process_nanos())))
 }
 
 // Returns the operating system name, processor architecture, and logical CPU count for
@@ -245,17 +275,40 @@ export fn user_info() UserInfo! {
 }
 
 // Returns one NetworkInterface for every address on every interface, including
-// loopback. An interface name that is not valid UTF-8 returns ENOTSUP.
+// loopback, ordered by scope id with unscoped addresses first. An interface name
+// that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.system.read
 export fn network_interfaces() List[NetworkInterface]! {
-	return msstd_system_network_interfaces()
+	rows := msstd_system_network_interfaces_raw()?
+	var out = List[NetworkInterface](reserve: rows.length())
+
+	for row in rows {
+		family := if row.family == 1 { IpFamily.IPv6 } else { IpFamily.IPv4 }
+		out.append(NetworkInterface(
+			name: row.name.clone(), address: row.address.clone(),
+			netmask: row.netmask.clone(), family: family, mac: row.mac.clone(),
+			internal: row.internal, scope_id: row.scope_id.to_uint64_wrapping()
+		))
+	}
+
+	out.sort((a, b) => a.scope_id.compare(b.scope_id))
+	return ok(out)
 }
 
 // Returns one CpuInfo per logical CPU with its model, clock speed, and cumulative time
 // counters.
 // ms: effect std.system.read
 export fn cpus() List[CpuInfo]! {
-	return msstd_system_cpus()
+	rows := ms_system_cpu_rows()?
+	out := rows.map(
+		row => CpuInfo(
+			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64_wrapping(),
+			user: row.user.to_uint64_wrapping(), nice: row.nice.to_uint64_wrapping(),
+			system: row.system.to_uint64_wrapping(),
+			idle: row.idle.to_uint64_wrapping(), irq: row.irq.to_uint64_wrapping()
+		)
+	)
+	return ok(out)
 }
 
 // Returns memory sizes in bytes, host uptime, load averages, and available parallelism
@@ -299,3 +352,10 @@ export fn machine() String! {
 export fn home_directory() String! {
 	return ms_host_home_dir()
 }
+
+// The host's signal and priority constants, named in the order the runtime lists them.
+CONSTANT_NAMES := [
+	"SIGHUP", "SIGINT", "SIGQUIT", "SIGABRT", "SIGKILL", "SIGUSR1", "SIGSEGV",
+	"SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGCHLD", "SIGCONT", "SIGSTOP",
+	"PRIORITY_LOW", "PRIORITY_HIGH"
+]
