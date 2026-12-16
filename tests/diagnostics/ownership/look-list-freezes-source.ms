@@ -19,4 +19,4 @@ fn main() Void {
 	names.append("c")
 	print(out[0].name)
 }
-// expect-error: MS3000 19:11 cannot mutate `names` while `out` still borrows it; finish using `out` first, or clone before mutating
+// expect-error: MS3000 19:11 cannot mutate `names` while a borrow of it is still live; finish using the borrow first, or clone before mutating

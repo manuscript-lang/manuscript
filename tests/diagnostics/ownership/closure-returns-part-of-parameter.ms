@@ -10,4 +10,4 @@ export fn main() UInt {
 	names := people.map(p => p.name)
 	return names.length()
 }
-// expect-error: MS3000 10:30 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 10:30 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

@@ -77,5 +77,5 @@ fn main() Void {
 	two_holders()
 	allowed()
 }
-// expect-error: MS3000 37:5 cannot mutate through a borrow of immutable `bigs`; declare `bigs` as `var` or pass `var`
-// expect-error: MS3000 37:19 cannot pass borrow of immutable `bigs` to a `var` parameter; declare `bigs` as `var` or pass `var`
+// expect-error: MS3000 37:5 cannot mutate or bind `var` to immutable borrow `bigs`; declare `bigs` as `var` or pass `var`
+// expect-error: MS3000 37:19 cannot mutate or bind `var` to immutable borrow `bigs`; declare `bigs` as `var` or pass `var`

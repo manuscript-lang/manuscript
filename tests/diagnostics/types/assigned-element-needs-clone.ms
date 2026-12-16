@@ -22,7 +22,7 @@ fn main() Void {
 	print(boxed(["a"]).s)
 }
 // expect-error: MS3000 10:5 cannot move borrowed value `xs` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
-// expect-error: MS3000 11:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 11:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
 // expect-error: MS3000 16:5 cannot move borrowed value `xs` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
-// expect-error: MS3000 16:5 cannot mutate through a borrow of immutable `xs`; declare `xs` as `var` or pass `var`
-// expect-error: MS3000 17:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 16:5 cannot mutate or bind `var` to immutable borrow `xs`; declare `xs` as `var` or pass `var`
+// expect-error: MS3000 17:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

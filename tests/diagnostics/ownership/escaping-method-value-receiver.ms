@@ -29,6 +29,6 @@ fn bad_iface_uaf() fn() String {
 	return f
 }
 // expect-error: MS3000 20:5 escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure
-// expect-error: MS3000 22:5 returned borrow outlives local `xs`; return an owned `.clone()` instead
+// expect-error: MS3000 22:5 returned borrow outlives its owner; return an owned `.clone()` instead
 // expect-error: MS3000 27:5 escaping method value cannot borrow `g`; move `g` at its last use or wrap in a closure
-// expect-error: MS3000 29:5 returned borrow outlives local `g`; return an owned `.clone()` instead
+// expect-error: MS3000 29:5 returned borrow outlives its owner; return an owned `.clone()` instead

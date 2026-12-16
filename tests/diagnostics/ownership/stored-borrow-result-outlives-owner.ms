@@ -44,7 +44,7 @@ fn main() Void {
 	print(own_value_in_record().big.name)
 	print(result_without_hold([big]).length())
 }
-// expect-error: MS3000 17:27 returned value borrows from `b`, which is not marked `hold`; mark `b` as `hold` or return `.clone()`
-// expect-error: MS3000 25:5 returned borrow outlives local `b`; return an owned value or borrow from a `hold` parameter
-// expect-error: MS3000 30:5 returned borrow outlives local `b`; return an owned value or borrow from a `hold` parameter
-// expect-error: MS3000 36:5 returned value borrows from `xs`, which is not marked `hold`; mark `xs` as `hold` or return `.clone()`
+// expect-error: MS3000 17:27 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`
+// expect-error: MS3000 25:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 30:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 36:5 returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`

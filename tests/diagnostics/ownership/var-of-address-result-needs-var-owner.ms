@@ -64,10 +64,10 @@ fn main() Void {
 	allowed(b)
 	print(b.items)
 }
-// expect-error: MS3000 36:5 cannot bind `var` to a borrow of immutable `bx`; declare `bx` as `var` or pass `var`
-// expect-error: MS3000 37:5 cannot mutate through a borrow of immutable `bx`; declare `bx` as `var` or pass `var`
-// expect-error: MS3000 42:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`
-// expect-error: MS3000 43:8 cannot pass borrow of immutable `b` to a `var` parameter; declare `b` as `var` or pass `var`
+// expect-error: MS3000 36:5 cannot mutate or bind `var` to immutable borrow `bx`; declare `bx` as `var` or pass `var`
+// expect-error: MS3000 37:5 cannot mutate or bind `var` to immutable borrow `bx`; declare `bx` as `var` or pass `var`
+// expect-error: MS3000 42:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
+// expect-error: MS3000 43:8 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
 // expect-error: MS3000 48:5 cannot bind `var` to an immutable borrow; declare the owner as `var`
-// expect-error: MS3000 53:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`
-// expect-error: MS3000 54:5 cannot pass borrow of immutable `b` to a `var` parameter; declare `b` as `var` or pass `var`
+// expect-error: MS3000 53:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
+// expect-error: MS3000 54:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`

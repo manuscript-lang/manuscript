@@ -43,4 +43,4 @@ fn bad_alias_move() List[List[String]] {
 	print(p[0])
 	return r
 }
-// expect-error: MS3000 26:5 returned borrow outlives local `p`; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 26:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter

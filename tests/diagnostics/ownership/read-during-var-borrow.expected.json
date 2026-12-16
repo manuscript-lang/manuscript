@@ -9,7 +9,7 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate `b` while `count` still borrows it; finish using `count` first, or clone before mutating",
+        "message": "cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
         "position": {
           "file": "read-during-var-borrow.ms",
           "line": 60,
@@ -21,7 +21,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/read-during-var-borrow.ms:60:5: type: cannot mutate `b` while `count` still borrows it; finish using `count` first, or clone before mutating\n    |\n 60 |     var xs = b.items\n    |     ^\n1 error; fix them and re-run\n"
+      "stderr": "<DIR>/read-during-var-borrow.ms:60:5: type: cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 60 |     var xs = b.items\n    |     ^\n1 error; fix them and re-run\n"
     }
   }
 }

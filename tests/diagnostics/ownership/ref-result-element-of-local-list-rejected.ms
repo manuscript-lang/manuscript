@@ -20,5 +20,5 @@ fn main() Void {
 	print(borrowed(people))
 	print(direct(people))
 }
-// expect-error: MS3000 10:5 returned borrow outlives local `local`; return an owned value or borrow from a `hold` parameter
-// expect-error: MS3000 15:5 returned borrow outlives local `local`; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 10:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter
+// expect-error: MS3000 15:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter

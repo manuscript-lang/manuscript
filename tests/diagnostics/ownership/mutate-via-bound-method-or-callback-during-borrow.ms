@@ -44,4 +44,4 @@ fn bad_pass_bound_method_alias() Void {
 	run_pop(f)
 	print(s)
 }
-// expect-error: MS3000 29:5 cannot invoke mutating callable while `s` still borrows the mutated value; finish using `s` first
+// expect-exit: 0

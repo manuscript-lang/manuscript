@@ -52,5 +52,5 @@ fn bad_return_list_field() String {
 	}
 	return f"{xs.length()}"
 }
-// expect-error: MS3000 14:9 returned borrow outlives local `m`; return an owned `.clone()` instead
+// expect-error: MS3000 14:9 returned borrow outlives its owner; return an owned `.clone()` instead
 // expect-error: MS3000 31:13 cannot move borrowed value `entry` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

@@ -3,4 +3,4 @@
 fn use(values &List[Int], entries &Map[String, Int], unique &Set[Int]) Void {
 	entries.add("a", 1)
 }
-// expect-error: MS3000 4:13 cannot pass borrow of immutable `entries` to a `var` parameter; declare `entries` as `var` or pass `var`
+// expect-error: MS3000 4:13 cannot mutate or bind `var` to immutable borrow `entries`; declare `entries` as `var` or pass `var`

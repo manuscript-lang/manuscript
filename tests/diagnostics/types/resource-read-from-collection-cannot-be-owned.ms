@@ -55,7 +55,7 @@ fn copied(names &List[String]) List[String] {
 	out.append(names[0])
 	return out
 }
-// expect-error: MS3000 35:10 cannot move value borrowed from `handles` into a new owner; call `.clone()` to copy it
-// expect-error: MS3000 44:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 48:5 returned borrow outlives temporary value; return an owned `.clone()` instead
+// expect-error: MS3000 35:10 cannot move a borrowed value into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 44:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 48:5 returned borrow outlives its owner; return an owned `.clone()` instead
 // expect-error: MS3000 55:9 cannot move borrowed value `names` into a new owner; call `.clone()` to copy it, or mark the parameter `move`

@@ -17,4 +17,4 @@ fn run() Void {
 	var taken = holder.marker
 	void taken.id
 }
-// expect-error: MS3000 17:9 cannot bind `var` to resource field of `holder`; take it with `part := owner.field` and refill `owner.field = ...`
+// expect-error: MS3000 17:9 cannot bind `var` to resource field of `holder`; take it with `part := owner.field` and refill

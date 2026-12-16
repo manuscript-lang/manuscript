@@ -8,4 +8,4 @@ test "the map cannot change while a var borrows its entry" {
 	m.add("b", [2])
 	entry.append(2)
 }
-// expect-error: MS3000 8:7 cannot mutate `m` while `entry` still borrows it; finish using `entry` first, or clone before mutating
+// expect-error: MS3000 8:7 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating

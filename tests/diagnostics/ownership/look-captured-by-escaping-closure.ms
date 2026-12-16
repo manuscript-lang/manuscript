@@ -24,4 +24,4 @@ fn main() Void {
 	next := counter()
 	print(next())
 }
-// expect-error: MS3000 19:9 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 19:9 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

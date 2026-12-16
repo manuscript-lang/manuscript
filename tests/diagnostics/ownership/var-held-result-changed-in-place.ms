@@ -62,5 +62,5 @@ fn reassign(a, b &Box) UInt {
 fn main() Void {
 	print(reassign(Box(Item(1, "a"), [1]), Box(Item(1, "b"), [1, 2])))
 }
-// expect-error: MS3000 57:5 cannot bind `var` to a borrow of immutable `a`; declare `a` as `var` or pass `var`
-// expect-error: MS3000 58:5 cannot bind `var` to a borrow of immutable `b`; declare `b` as `var` or pass `var`
+// expect-error: MS3000 57:5 cannot mutate or bind `var` to immutable borrow `a`; declare `a` as `var` or pass `var`
+// expect-error: MS3000 58:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`

@@ -18,6 +18,6 @@ fn of_piece(text &String) String {
 fn main() Void {
 	print(direct(" a "))
 }
-// expect-error: MS3000 6:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 10:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
-// expect-error: MS3000 15:5 cannot return a borrowed value; call `.clone()` to return an owned copy, or mark the source parameter `hold`
+// expect-error: MS3000 6:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 10:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`
+// expect-error: MS3000 15:5 cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`

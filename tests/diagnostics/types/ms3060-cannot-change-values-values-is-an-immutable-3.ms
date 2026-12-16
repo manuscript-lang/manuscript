@@ -5,4 +5,4 @@ export fn main() UInt {
 	values.insert(3, 9)
 	return values.length()
 }
-// expect-error: MS3000 5:12 cannot mutate immutable `values` via a `var` parameter; declare `values` as `var`
+// expect-error: MS3000 5:12 cannot mutate immutable `values`; declare `values` as `var` or pass `var`

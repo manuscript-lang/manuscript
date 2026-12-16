@@ -10,4 +10,4 @@ test "a function returning Map.get borrows the map" {
 	m.add("b", [2])
 	print(found != null)
 }
-// expect-error: MS3000 10:7 cannot mutate `m` while `found` still borrows it; finish using `found` first, or clone before mutating
+// expect-error: MS3000 10:7 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating

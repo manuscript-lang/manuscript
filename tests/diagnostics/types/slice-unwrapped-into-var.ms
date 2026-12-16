@@ -7,4 +7,4 @@ export fn main() UInt {
 	a.append(9)
 	return a.length()
 }
-// expect-error: MS3000 6:28 cannot move value borrowed from `xs` into a new owner; call `.clone()` to copy it
+// expect-error: MS3000 6:28 cannot move a borrowed value into a new owner; call `.clone()` to copy it
