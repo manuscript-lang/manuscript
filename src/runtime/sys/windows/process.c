@@ -29,25 +29,71 @@ bool ms_sys_process_can_exec(void) { return false; }
 
 /* ---- child job-object groups ---- */
 
-struct MsSysGroup {
+struct MsSysChild {
+  uv_process_t uv_proc;
   int64_t pid;
   HANDLE job;
   HANDLE process;
-  bool terminated;
+  MsSysChildExitFn on_exit;
+  void *ctx;
+  int64_t exit_code;
+  int64_t peak_rss;
+  _Atomic(bool) terminated;
 };
 
-MsSysGroup *ms_sys_group_new(int64_t pid, void *process_handle) {
-  MsSysGroup *g = ms_alloc(sizeof *g);
-  g->pid = pid;
-  g->process = NULL;
-  if (!DuplicateHandle(GetCurrentProcess(), process_handle, GetCurrentProcess(), &g->process, 0, FALSE,
-                       DUPLICATE_SAME_ACCESS)) {
-    g->process = NULL;
+static void on_win_closed(uv_handle_t *h) {
+  MsSysChild *c = (MsSysChild *)h->data;
+  c->on_exit(c->ctx, c->exit_code, c->peak_rss);
+}
+
+static void on_win_failed_closed(uv_handle_t *h) { ms_free(h->data); }
+
+static void on_win_exit(uv_process_t *p, int64_t status, int sig) {
+  MsSysChild *c = (MsSysChild *)p->data;
+  c->exit_code = sig != 0 || atomic_load(&c->terminated) ? -1 : status;
+  PROCESS_MEMORY_COUNTERS counters = {.cb = sizeof counters};
+  c->peak_rss = (c->process != NULL && GetProcessMemoryInfo(c->process, &counters, sizeof counters))
+                    ? (int64_t)counters.PeakWorkingSetSize
+                    : 0;
+  uv_close((uv_handle_t *)p, on_win_closed);
+}
+
+int ms_sys_child_spawn(void *uv_loop, const MsSysSpawnOpts *opts, MsSysChildExitFn on_exit, void *ctx,
+                       MsSysChild **out_child, int64_t *out_pid) {
+  uv_loop_t *loop = (uv_loop_t *)uv_loop;
+  MsSysChild *c = ms_alloc_zeroed(sizeof *c);
+  c->on_exit = on_exit;
+  c->ctx = ctx;
+  c->uv_proc.data = c;
+
+  uv_stdio_container_t stdio[3];
+  for (int s = 0; s < 3; s++) {
+    stdio[s] = (uv_stdio_container_t){.flags = opts->stdio_fd[s] >= 0 ? UV_INHERIT_FD : UV_IGNORE,
+                                      .data.fd = opts->stdio_fd[s] >= 0 ? opts->stdio_fd[s] : 0};
   }
-  g->terminated = false;
-  g->job = CreateJobObjectW(NULL, NULL);
-  if (g->job != NULL) (void)AssignProcessToJobObject(g->job, process_handle);
-  return g;
+  const int rc = uv_spawn(loop, &c->uv_proc,
+                          &(uv_process_options_t){.exit_cb = on_win_exit,
+                                                  .file = opts->prog,
+                                                  .args = opts->argv,
+                                                  .env = opts->envp,
+                                                  .cwd = opts->cwd,
+                                                  .flags = UV_PROCESS_DETACHED,
+                                                  .stdio_count = 3,
+                                                  .stdio = stdio});
+  if (rc != 0) {
+    uv_close((uv_handle_t *)&c->uv_proc, on_win_failed_closed);
+    return rc;
+  }
+  c->pid = c->uv_proc.pid;
+  if (!DuplicateHandle(GetCurrentProcess(), c->uv_proc.process_handle, GetCurrentProcess(), &c->process, 0, FALSE,
+                       DUPLICATE_SAME_ACCESS)) {
+    c->process = NULL;
+  }
+  c->job = CreateJobObjectW(NULL, NULL);
+  if (c->job != NULL) (void)AssignProcessToJobObject(c->job, c->uv_proc.process_handle);
+  *out_child = c;
+  *out_pid = c->pid;
+  return 0;
 }
 
 typedef LONG(NTAPI *ProcessControl)(HANDLE);
@@ -76,41 +122,29 @@ int ms_sys_kill_send(int64_t pid, MsSysKill signal) {
   }
 }
 
-int ms_sys_group_kill_send(MsSysGroup *g, MsSysKill signal) {
+int ms_sys_child_kill_send(MsSysChild *c, MsSysKill signal) {
   if (signal == MS_SYS_KILL_KILL || signal == MS_SYS_KILL_TERMINATE || signal == MS_SYS_KILL_INTERRUPT) {
-    ms_sys_group_signal(g, true);
+    ms_sys_child_signal(c, true);
     return 0;
   }
-  return ms_sys_kill_send(g->pid, signal);
+  return ms_sys_kill_send(c->pid, signal);
 }
 
-void ms_sys_group_kill(MsSysGroup *g) {
-  if (g->job != NULL) (void)TerminateJobObject(g->job, 1);
+void ms_sys_child_kill(MsSysChild *c) {
+  if (c->job != NULL) (void)TerminateJobObject(c->job, 1);
 }
 
-void ms_sys_group_signal(MsSysGroup *g, bool force) {
+void ms_sys_child_signal(MsSysChild *c, bool force) {
   (void)force;
-  g->terminated = true;
-  ms_sys_group_kill(g);
-  if (g->process != NULL) (void)TerminateProcess(g->process, 1);
+  atomic_store(&c->terminated, true);
+  ms_sys_child_kill(c);
+  if (c->process != NULL) (void)TerminateProcess(c->process, 1);
 }
 
-int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) {
-  return signal != 0 || g->terminated ? -1 : status;
-}
-
-int64_t ms_sys_group_peak_resident(const MsSysGroup *g, bool exited) {
-  (void)exited;
-  PROCESS_MEMORY_COUNTERS counters = {.cb = sizeof counters};
-  if (g->process != NULL && GetProcessMemoryInfo(g->process, &counters, sizeof counters))
-    return (int64_t)counters.PeakWorkingSetSize;
-  return 0;
-}
-
-void ms_sys_group_free(MsSysGroup *g) {
-  if (g->process != NULL) (void)CloseHandle(g->process);
-  if (g->job != NULL) (void)CloseHandle(g->job);
-  ms_free(g);
+void ms_sys_child_free(MsSysChild *c) {
+  if (c->process != NULL) (void)CloseHandle(c->process);
+  if (c->job != NULL) (void)CloseHandle(c->job);
+  ms_free(c);
 }
 
 /* ---- signals ---- */
