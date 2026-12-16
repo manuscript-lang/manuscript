@@ -344,14 +344,7 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
     if (mir_is_scalar(hl->cx->module, dst_ty)) {
       return mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), dst_ty);
     }
-    const MirValue slot = mir_b_slot(hl->b, dst_ty);
-    const uint32_t sz = lower_type_mem(hl->cx->module, dst_ty).size;
-    if (sz > 0) {
-      static const MirParam zp[3] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}};
-      const MirValue za[3] = {slot, mir_b_iconst(hl->b, 0), mir_b_iconst(hl->b, (int64_t)sz)};
-      (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "memset", zp, 3, MIR_PTR, false), za, 3);
-    }
-    return mir_b_load(hl->b, slot, dst_ty);
+    return mir_b_load(hl->b, mir_b_slot(hl->b, dst_ty), dst_ty);
   }
   const LowerSubst empty_subst = {0};
   const uint32_t slot = hl_build_default_thunk(hl->cx, expr_mod, e, (MsParams){0}, NULL, MS_TY_NONE, &empty_subst,
@@ -593,9 +586,9 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
         const uint32_t closer = lower_resource_closer(cx, fms, fty);
         if (closer != MIR_NONE) {
           const MirValue fslot = mir_b_slot_with(hl->b, fty, prev_args[fi], false);
-          (void)mir_b_call_rt(hl->b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
+          hl_call_void_rt(hl, "msrt_shield_enter");
           (void)mir_b_call1(hl->b, closer, fslot);
-          (void)mir_b_call_rt(hl->b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
+          hl_call_void_rt(hl, "msrt_shield_exit");
         }
       }
     }

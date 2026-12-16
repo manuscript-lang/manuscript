@@ -162,31 +162,27 @@ static bool hl_c_module_type_name(Lower *cx, MirTy ty, MsSpan *name_out) {
   return true;
 }
 
-bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out) {
-  MsSpan tname;
-  if (!hl_c_module_type_name(cx, ty, &tname) || !ms_span_is_text(tname, "CMemory")) return false;
-  const MsTy src = lower_source_type(cx, ty);
-  if (ms_ty_arg_count(&cx->program->types, src) != 1) return false;
-  const LowerSubst empty = {0};
-  const MirTy elem = lower_type(cx, &empty, ms_ty_args(&cx->program->types, src)[0]);
-  if (elem == MIR_NONE) return false;
-  if (elem_out != NULL) *elem_out = elem;
-  return true;
-}
-
-bool hl_c_errno_info(Lower *cx, MirTy ty, MirTy *inner_out, bool *is_last_out) {
+static bool hl_c_wrapper_arg(Lower *cx, MirTy ty, const char *n1, const char *n2, MirTy *arg_out, bool *is_n2_out) {
   MsSpan tname;
   if (!hl_c_module_type_name(cx, ty, &tname)) return false;
-  const bool is_errno = ms_span_is_text(tname, "CErrno"), is_last = ms_span_is_text(tname, "CLastError");
-  if (!is_errno && !is_last) return false;
+  const bool m1 = ms_span_is_text(tname, n1), m2 = n2 != NULL && ms_span_is_text(tname, n2);
+  if (!m1 && !m2) return false;
   const MsTy src = lower_source_type(cx, ty);
   if (ms_ty_arg_count(&cx->program->types, src) != 1) return false;
   const LowerSubst empty = {0};
   const MirTy inner = lower_type(cx, &empty, ms_ty_args(&cx->program->types, src)[0]);
   if (inner == MIR_NONE) return false;
-  if (inner_out != NULL) *inner_out = inner;
-  if (is_last_out != NULL) *is_last_out = is_last;
+  if (arg_out != NULL) *arg_out = inner;
+  if (is_n2_out != NULL) *is_n2_out = m2;
   return true;
+}
+
+bool hl_c_memory_elem(Lower *cx, MirTy ty, MirTy *elem_out) {
+  return hl_c_wrapper_arg(cx, ty, "CMemory", NULL, elem_out, NULL);
+}
+
+bool hl_c_errno_info(Lower *cx, MirTy ty, MirTy *inner_out, bool *is_last_out) {
+  return hl_c_wrapper_arg(cx, ty, "CErrno", "CLastError", inner_out, is_last_out);
 }
 
 MirValue hl_c_memory_at(HirLowerCtx *hl, MirValue mem, MirValue idx, MirTy elem_ty) {
@@ -404,12 +400,6 @@ bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
 
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty) {
   const MirValue slot = mir_b_slot(hl->b, dst_ty);
-  const uint32_t sz = lower_type_mem(hl->cx->module, dst_ty).size;
-  if (sz > 0) {
-    static const MirParam zp[3] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}};
-    const MirValue za[3] = {slot, mir_b_iconst(hl->b, 0), mir_b_iconst(hl->b, (int64_t)sz)};
-    (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "memset", zp, 3, MIR_PTR, false), za, 3);
-  }
   for (uint32_t i = 0; i < call->arg_count; i++) {
     if (call->args[i].source != MS_ARG_WRITTEN) continue;
     const MirValue v = hl_eval_op(hl, t->args[0], MIR_NONE, true);
@@ -660,24 +650,15 @@ const MsExpr *hl_default_expr(Lower *cx, const MsFacts *facts, const HirTerm *t,
       const MsDecl *decl = cx->program->symbols.ptr[id].decl;
       if (decl == NULL) continue;
       if (decl->kind == MS_D_FN) {
-        for (uint32_t i = 0; i < decl->u.fn.params.len; i++) {
-          if (decl->u.fn.params.ptr[i]->def != NULL && decl->u.fn.params.ptr[i]->def->id == def_node) {
-            return decl->u.fn.params.ptr[i]->def;
-          }
-        }
+        const MsExpr *f = hl_find_default_in_params(decl->u.fn.params, UINT32_MAX, def_node);
+        if (f != NULL) return f;
       } else if (decl->kind == MS_D_INTERFACE) {
         for (uint32_t m = 0; m < decl->u.iface.methods.len; m++) {
-          const MsParams ps = decl->u.iface.methods.ptr[m]->func.params;
-          for (uint32_t i = 0; i < ps.len; i++) {
-            if (ps.ptr[i]->def != NULL && ps.ptr[i]->def->id == def_node) return ps.ptr[i]->def;
-          }
+          const MsExpr *f = hl_find_default_in_params(decl->u.iface.methods.ptr[m]->func.params, UINT32_MAX, def_node);
+          if (f != NULL) return f;
         }
       }
     }
   }
   return NULL;
 }
-
-
-
-
