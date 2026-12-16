@@ -286,7 +286,8 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
      * returns another parameter, issue 8761), and those must keep an address to return. */
     const bool by_address = param_by_address(target->place, keeps, params[i].flags);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
-                       (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
+                       (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE
+                                 : (params[i].flags & MS_PARAM_VAR) != 0 ? MM_VAR : MM_BORROW)};
   }
   const MsTypeRef *wr = target->func != NULL ? target->func->result : NULL;
   const MirTy plain_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));

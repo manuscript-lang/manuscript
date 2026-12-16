@@ -5,12 +5,12 @@ import (
 	unsupported from "@std/image/codec.ms",
 	Image from "@std/image/image.ms",
 	CompressionFormat, compress, decompress from "@std/io/archive.ms",
+	wrapping_add, wrapping_subtract from "@std/math/bits.ms",
 )
 
 // ---- PNG ----
 
 RGB_CHANNELS UInt := 3
-FILTER_TYPES UInt := 5
 CHUNK_IHDR UInt := 1229472850
 CHUNK_PLTE UInt := 1347179589
 CHUNK_TRNS UInt := 1951551059
@@ -82,17 +82,21 @@ fn png_raw_size(width, height, bits_per_pixel UInt, interlaced Bool) UInt {
 }
 
 fn paeth(a, b, c UInt) UInt {
-	pa := abs_diff(b, c)
-	pb := abs_diff(a, c)
-	pc := abs_diff(a + b, 2 * c)
+	ia := a.to_int_wrapping()
+	ib := b.to_int_wrapping()
+	ic := c.to_int_wrapping()
+	pa := abs_diff_int(ib, ic)
+	pb := abs_diff_int(ia, ic)
+	pc := abs_diff_int(wrapping_add(ia, ib), ic << 1)
 	if pa <= pb and pa <= pc { return a }
 	if pb <= pc { return b }
 
 	return c
 }
 
-fn abs_diff(a, b UInt) UInt {
-	return if a > b { a - b } else { b - a }
+fn abs_diff_int(a, b Int) Int {
+	d := wrapping_subtract(a, b)
+	return if d < 0 { wrapping_subtract(0, d) } else { d }
 }
 
 // What the chunks of a PNG say: the header fields, the palette and transparency
@@ -285,32 +289,73 @@ fn png_out_channels(color PngColor, keyed Bool) UInt {
 	}
 }
 
+fn unfilter_sub(raw &Bytes, base, n, step UInt, var cur &List[UInt]) Void {
+	first := if step < n { step } else { n }
+	for i in 0..first { cur.append(raw.get(base + i).to_uint64()) }
+	for i in first..n {
+		cur.append((raw.get(base + i).to_uint64() + cur[i - step]) & 255)
+	}
+}
+
+fn unfilter_avg(
+	raw &Bytes, base UInt, prev &List[UInt], step UInt, var cur &List[UInt]
+) Void {
+	n := prev.length()
+	first := if step < n { step } else { n }
+	for i in 0..first {
+		cur.append((raw.get(base + i).to_uint64() + (prev[i] >> 1)) & 255)
+	}
+	for i in first..n {
+		cur.append(
+			(
+				raw.get(base + i).to_uint64() + ((cur[i - step] + prev[i]) >> 1)
+			) & 255
+		)
+	}
+}
+
+fn unfilter_paeth(
+	raw &Bytes, base UInt, prev &List[UInt], step UInt, var cur &List[UInt]
+) Void {
+	n := prev.length()
+	first := if step < n { step } else { n }
+	for i in 0..first {
+		cur.append((raw.get(base + i).to_uint64() + prev[i]) & 255)
+	}
+	for i in first..n {
+		cur.append(
+			(
+				raw.get(base + i).to_uint64()
+				+ paeth(cur[i - step], prev[i], prev[i - step])
+			) & 255
+		)
+	}
+}
+
 // Undoes the row filter: `raw` holds the filtered row after its filter byte at `pos`.
 fn png_unfilter(raw &Bytes, pos UInt, prev &List[UInt], step UInt) List[UInt]! {
 	filter := raw.get(pos).to_uint64()
 	if filter > 4 { return error(bad(f"PNG filter type {filter}")) }
 
-	var cur List[UInt] = [0].repeated(prev.length())
+	n := prev.length()
+	var cur = List[UInt](reserve: n)
+	base := pos + 1
 
-	for i in 0..prev.length() {
-		x := raw.get(pos + 1 + i).to_uint64()
-		a := if i >= step { cur[i - step] } else { 0 }
-		c := if i >= step { prev[i - step] } else { 0 }
-		cur[i] = (x + png_predict(filter, a, prev[i], c)) % 256
+	if filter == 0 {
+		for i in 0..n { cur.append(raw.get(base + i).to_uint64()) }
+	} else if filter == 1 {
+		unfilter_sub(raw, base, n, step, cur)
+	} else if filter == 2 {
+		for i in 0..n {
+			cur.append((raw.get(base + i).to_uint64() + prev[i]) & 255)
+		}
+	} else if filter == 3 {
+		unfilter_avg(raw, base, prev, step, cur)
+	} else {
+		unfilter_paeth(raw, base, prev, step, cur)
 	}
 
 	return ok(cur)
-}
-
-// What filter type `filter` predicts from the left, above and upper-left bytes.
-fn png_predict(filter, a, b, c UInt) UInt {
-	return match filter.to_int_wrapping() {
-		1 => a
-		2 => b
-		3 => (a + b) / 2
-		4 => paeth(a, b, c)
-		_ => 0
-	}
 }
 
 // The largest sample value of `depth` bits.
@@ -409,6 +454,13 @@ fn png_pixel(
 	png_color_pixel(info, cur, px, out, pixels)
 }
 
+fn is_direct_png_pass(info &PngInfo, pass &List[UInt]) Bool {
+	return (
+		pass[2] == 1 and info.depth == 8 and info.color != PngColor.Indexed
+		and info.transparency.is_empty()
+	)
+}
+
 // The unfiltered output being built: the inflated rows, how far they are read, and the
 // pixels written so far.
 type PngOutput {
@@ -425,9 +477,8 @@ fn var PngOutput.pass(info &PngInfo, pass &List[UInt]) Void! {
 
 	bits_per_pixel := png_channels(info.color) * info.depth
 	row_bytes := (pw * bits_per_pixel + 7) / 8
-	var step UInt = 1
-	if bits_per_pixel >= 8 { step = bits_per_pixel / 8 }
-
+	step := if bits_per_pixel >= 8 { bits_per_pixel / 8 } else { 1 }
+	direct := is_direct_png_pass(info, pass)
 	var prev List[UInt] = [0].repeated(row_bytes)
 
 	for row in 0..ph {
@@ -436,9 +487,16 @@ fn var PngOutput.pass(info &PngInfo, pass &List[UInt]) Void! {
 
 		y := pass[1] + row * pass[3]
 
-		for px in 0..pw {
-			at := (y * info.width + pass[0] + px * pass[2]) * self.channels
-			png_pixel(info, cur, px, at, self.pixels)?
+		if direct {
+			row_out := (y * info.width + pass[0]) * self.channels
+			for i in 0..row_bytes {
+				self.pixels[row_out + i] = cur[i].to_uint8_wrapping()
+			}
+		} else {
+			for px in 0..pw {
+				at := (y * info.width + pass[0] + px * pass[2]) * self.channels
+				png_pixel(info, cur, px, at, self.pixels)?
+			}
 		}
 
 		prev = cur
@@ -494,51 +552,137 @@ fn png_chunk(var out &BytesBuilder, kind &String, body &Bytes) Void {
 }
 
 // The cost of a residual in the filter choice: its distance from zero modulo 256.
-fn residual_cost(residual UInt) UInt {
-	return if residual < 128 { residual } else { 256 - residual }
+fn delta_cost(x, pred Int) Int {
+	r := wrapping_subtract(x, pred).to_uint64_wrapping() & 255
+	return (if r < 128 { r } else { 256 - r }).to_int_wrapping()
 }
 
-// Appends the row filtered with type `filter` to `out` and returns the sum of its
-// residuals' costs. The first `step` bytes have no left neighbour.
-fn filter_with(row, prev &List[UInt], step, filter UInt, var out &List[UInt]) UInt {
-	var cost UInt = 0
-
-	for i in 0..row.length() {
-		var left UInt = 0
-		var corner UInt = 0
-
-		if i >= step {
-			left = row[i - step]
-			corner = prev[i - step]
-		}
-
-		r := (row[i] + 256 - png_predict(filter, left, prev[i], corner)) % 256
-		out.append(r)
-		cost += residual_cost(r)
-	}
-
-	return cost
+// Byte offsets and geometry of one scanline being filtered against its predecessor.
+type PngRow {
+	row_base, prev_base, n, step UInt
 }
 
-// Filters one row with the type whose residuals have the smallest absolute sum (the
-// usual heuristic).
-fn filter_row(row, prev &List[UInt], step UInt) List[UInt] {
-	var best = List[UInt]()
-	var best_cost UInt = 18446744073709551615
+// Picks the PNG filter type (0..4) whose residuals have the smallest absolute sum
+// in a single pass over the row.
+fn best_png_filter(row, prev &List[UInt8], span PngRow) UInt {
+	var c0 = 0
+	var c1 = 0
+	var c2 = 0
+	var c3 = 0
+	var c4 = 0
+	first := if span.step < span.n { span.step } else { span.n }
 
-	for filter in 0..FILTER_TYPES {
-		var out = List[UInt](reserve: row.length() + 1)
-		out.append(filter)
-
-		cost := filter_with(row, prev, step, filter, out)
-
-		if cost < best_cost {
-			best = out
-			best_cost = cost
-		}
+	for i in 0..first {
+		x := row[span.row_base + i].to_int()
+		u := prev[span.prev_base + i].to_int()
+		k0 := delta_cost(x, 0)
+		k2 := delta_cost(x, u)
+		c0 = wrapping_add(c0, k0)
+		c1 = wrapping_add(c1, k0)
+		c2 = wrapping_add(c2, k2)
+		c3 = wrapping_add(c3, delta_cost(x, u >> 1))
+		c4 = wrapping_add(c4, k2)
 	}
 
+	for i in first..span.n {
+		x := row[span.row_base + i].to_int()
+		a := row[span.row_base + i - span.step].to_int()
+		b := prev[span.prev_base + i].to_int()
+		c := prev[span.prev_base + i - span.step].to_int()
+		p := paeth(
+			a.to_uint64_wrapping(), b.to_uint64_wrapping(), c.to_uint64_wrapping()
+		)
+		c0 = wrapping_add(c0, delta_cost(x, 0))
+		c1 = wrapping_add(c1, delta_cost(x, a))
+		c2 = wrapping_add(c2, delta_cost(x, b))
+		c3 = wrapping_add(c3, delta_cost(x, wrapping_add(a, b) >> 1))
+		c4 = wrapping_add(c4, delta_cost(x, p.to_int_wrapping()))
+	}
+
+	var best UInt = 0
+	var best_cost = c0
+
+	if c1 < best_cost {
+		best_cost = c1
+		best = 1
+	}
+
+	if c2 < best_cost {
+		best_cost = c2
+		best = 2
+	}
+
+	if c3 < best_cost {
+		best_cost = c3
+		best = 3
+	}
+
+	if c4 < best_cost { best = 4 }
 	return best
+}
+
+fn sub_byte(x UInt8, pred UInt) UInt8 {
+	return wrapping_subtract(x.to_int(), pred.to_int_wrapping()).to_uint8_wrapping()
+}
+
+fn write_filtered_sub(row &List[UInt8], s PngRow, var out &BytesBuilder) Void {
+	first := if s.step < s.n { s.step } else { s.n }
+	mid := s.row_base + first
+	for i in s.row_base..mid { out.append(row[i]) }
+	for i in mid..(s.row_base + s.n) {
+		out.append(sub_byte(row[i], row[i - s.step].to_uint64()))
+	}
+}
+
+fn write_filtered_avg(row, prev &List[UInt8], s PngRow, var out &BytesBuilder) Void {
+	first := if s.step < s.n { s.step } else { s.n }
+	rb := s.row_base
+	pb := s.prev_base
+	for i in 0..first {
+		out.append(sub_byte(row[rb + i], prev[pb + i].to_uint64() >> 1))
+	}
+
+	for i in first..s.n {
+		pred := (row[rb + i - s.step].to_uint64() + prev[pb + i].to_uint64()) >> 1
+		out.append(sub_byte(row[rb + i], pred))
+	}
+}
+
+fn write_filtered_paeth(row, prev &List[UInt8], s PngRow, var out &BytesBuilder) Void {
+	first := if s.step < s.n { s.step } else { s.n }
+	rb := s.row_base
+	pb := s.prev_base
+	for i in 0..first { out.append(sub_byte(row[rb + i], prev[pb + i].to_uint64())) }
+
+	for i in first..s.n {
+		p := paeth(
+			row[rb + i - s.step].to_uint64(), prev[pb + i].to_uint64(),
+			prev[pb + i - s.step].to_uint64()
+		)
+		out.append(sub_byte(row[rb + i], p))
+	}
+}
+
+// Appends the filter byte and filtered bytes for the chosen `filter` directly into
+// `out`.
+fn write_filtered_row(
+	row, prev &List[UInt8], s PngRow, filter UInt, var out &BytesBuilder
+) Void {
+	out.append(filter.to_uint8_wrapping())
+
+	if filter == 0 {
+		for i in s.row_base..(s.row_base + s.n) { out.append(row[i]) }
+	} else if filter == 1 {
+		write_filtered_sub(row, s, out)
+	} else if filter == 2 {
+		for i in 0..s.n {
+			out.append(sub_byte(row[s.row_base + i], prev[s.prev_base + i].to_uint64()))
+		}
+	} else if filter == 3 {
+		write_filtered_avg(row, prev, s, out)
+	} else {
+		write_filtered_paeth(row, prev, s, out)
+	}
 }
 
 // Encodes pixels as an 8-bit PNG, choosing a filter for each row. `channels` 1, 2, 3
@@ -556,14 +700,26 @@ export fn encode_png(width, height, channels UInt, pixels &List[UInt8]) Bytes! {
 		_ => 6
 	}
 
-	var raw = BytesBuilder()
 	row_bytes := width * channels
-	var prev List[UInt] = [0].repeated(row_bytes)
+	var raw = BytesBuilder()
+	raw.reserve(height * (row_bytes + 1))
+
+	zero_row List[UInt8] := [0].repeated(row_bytes)
 
 	for y in 0..height {
-		row := (0..row_bytes).map(i => pixels[y * row_bytes + i].to_uint64())
-		raw.extend(filter_row(row, prev, channels).map(v => byte_up(v)))
-		prev = row
+		rb := y * row_bytes
+
+		if y == 0 {
+			s := PngRow(rb, 0, row_bytes, channels)
+			write_filtered_row(
+				pixels, zero_row, s, best_png_filter(pixels, zero_row, s), raw
+			)
+		} else {
+			s := PngRow(rb, rb - row_bytes, row_bytes, channels)
+			write_filtered_row(
+				pixels, pixels, s, best_png_filter(pixels, pixels, s), raw
+			)
+		}
 	}
 
 	var header = BytesBuilder()

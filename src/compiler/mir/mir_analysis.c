@@ -292,8 +292,8 @@ bool mir_sized_result_range(const MirModule *module, const MirFunc *func, const 
 }
 
 static bool borrows_argument(const MirModule *module, const MirInst *inst, uint32_t index) {
-  if (mir_call_fn(inst)) { const MirFunc *c = &module->funcs.ptr[inst->imm.a]; return index < c->nparams && c->params[index].mode == MM_BORROW; }
-  if (mir_call_ext(inst)) { const MirExtern *e = &module->externs.ptr[inst->imm.a]; return index < e->nparams && e->params[index].mode == MM_BORROW; }
+  if (mir_call_fn(inst)) { const MirFunc *c = &module->funcs.ptr[inst->imm.a]; return index < c->nparams && c->params[index].mode != MM_MOVE; }
+  if (mir_call_ext(inst)) { const MirExtern *e = &module->externs.ptr[inst->imm.a]; return index < e->nparams && e->params[index].mode != MM_MOVE; }
   return mir_call_ind(inst) && index == 0;
 }
 

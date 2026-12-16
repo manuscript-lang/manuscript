@@ -49,6 +49,8 @@ export extern fn msrt_string_upper_take(move s String) String
 
 export extern fn msrt_string_lower_take(move s String) String
 
+export extern fn msrt_string_ascii_lower(hold s String) String
+
 export extern fn msrt_string_replace_take(
 	move s String, hold old, replacement String
 ) String
