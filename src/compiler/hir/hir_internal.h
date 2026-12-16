@@ -55,6 +55,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
 bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);
+void hir_add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits);
+void hir_live_assign_step(const HirFunc *fn, HirStmt s, uint64_t *cur);
+void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, uint64_t **live_in_out, uint64_t **live_out_out,
+                          uint32_t *nw_out);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 

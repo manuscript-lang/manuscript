@@ -4,6 +4,7 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include <stdarg.h>
+#include <string.h>
 
 static bool type_ref_named(const MsCheckProgram *p, const MsTypeRef *t, const char *name) {
   return t != NULL && t->kind == MS_TYPE_NAMED && ms_span_is_text(ms_names_span(p->names, t->name), name);
@@ -329,4 +330,67 @@ bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc) {
     }
   }
   return false;
+}
+
+void hir_add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits) {
+  if (op.place != HIR_NO_PLACE && op.place < fn->places.len) {
+    const HirLocal r = fn->places.ptr[op.place].root;
+    bits[r / 64] |= UINT64_C(1) << (r % 64);
+  }
+}
+
+void hir_live_assign_step(const HirFunc *fn, HirStmt s, uint64_t *cur) {
+  if (s.dst < fn->places.len && fn->places.ptr[s.dst].proj_len == 0) {
+    const HirLocal dr = fn->places.ptr[s.dst].root;
+    if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
+      cur[dr / 64] |= UINT64_C(1) << (dr % 64);
+    } else {
+      cur[dr / 64] &= ~(UINT64_C(1) << (dr % 64));
+    }
+  }
+  hir_add_op_live(fn, s.rvalue.a, cur);
+  hir_add_op_live(fn, s.rvalue.b, cur);
+  for (uint32_t k = 0; k < s.rvalue.nargs; k++) hir_add_op_live(fn, s.rvalue.args[k], cur);
+}
+
+void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, uint64_t **live_in_out, uint64_t **live_out_out,
+                          uint32_t *nw_out) {
+  const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
+  const uint32_t nw = (nl + 63u) / 64u;
+  uint64_t *live_in = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  uint64_t *live_out = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  uint64_t *cur = MS_ARENA_NEW_ARRAY(scratch, uint64_t, nw);
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (uint32_t bi = nb; bi-- > 0;) {
+      const HirBlockData *bb = &fn->blocks.ptr[bi];
+      uint64_t *lo = live_out + (size_t)bi * nw;
+      memset(lo, 0, nw * sizeof *lo);
+      const HirTerm t = bb->term;
+      for (uint32_t si = 0, nsucc = hir_term_succ_count(&t); si < nsucc; si++) {
+        const HirBlock sb = hir_term_succ_at(&t, si);
+        if (sb < nb) {
+          const uint64_t *a = live_in + (size_t)sb * nw;
+          for (uint32_t w = 0; w < nw; w++) lo[w] |= a[w];
+        }
+      }
+      memcpy(cur, lo, nw * sizeof *cur);
+      if (t.kind == HT_CALL && t.dst < np && fn->places.ptr[t.dst].proj_len == 0) {
+        const HirLocal dr = fn->places.ptr[t.dst].root;
+        cur[dr / 64] &= ~(UINT64_C(1) << (dr % 64));
+      }
+      hir_add_op_live(fn, t.value, cur);
+      for (uint32_t k = 0; k < t.nargs; k++) hir_add_op_live(fn, t.args[k], cur);
+      for (size_t si = bb->stmts.len; si-- > 0;) {
+        if (bb->stmts.ptr[si].kind == HS_ASSIGN) hir_live_assign_step(fn, bb->stmts.ptr[si], cur);
+      }
+      uint64_t *li = live_in + (size_t)bi * nw;
+      for (uint32_t w = 0; w < nw; w++) {
+        if (li[w] != cur[w]) { li[w] = cur[w]; changed = true; }
+      }
+    }
+  }
+  *live_in_out = live_in;
+  *live_out_out = live_out;
+  *nw_out = nw;
 }
