@@ -405,30 +405,47 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
   return hl_closure_finish(cx, hl->b, &b, slot, to_ty, res, pvals, stack_p, &held, 1);
 }
 
-/* Resolves the preceding parameters/fields, receiver type, and generic substitution for a default argument expression. */
-static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
-                                   const MsCall *call, uint32_t param_idx, MsParams *prev_out, const MsDef **rec_out,
-                                   MsTy *self_out, MsTy vars_out[16], MsTy args_out[16], uint32_t *nvars_out) {
-  *prev_out = (MsParams){0};
-  *rec_out = NULL;
-  *self_out = MS_TY_NONE;
-  *nvars_out = 0;
+typedef struct HlDefaultInfo {
+  const MsExpr *expr;
+  MsParams prev;
+  const MsDef *rec_def;
+  MsTy self_ty;
+  MsTy vars[16], args[16];
+  uint32_t nvars;
+} HlDefaultInfo;
+
+static const MsExpr *hl_find_default_in_params(MsParams params, uint32_t idx, MsNode def_node) {
+  if (def_node != 0) {
+    for (size_t i = 0; i < params.len; i++) {
+      if (params.ptr[i]->def != NULL && params.ptr[i]->def->id == def_node) return params.ptr[i]->def;
+    }
+  }
+  return idx < params.len ? params.ptr[idx]->def : NULL;
+}
+
+/* Resolves the default expression, preceding parameters/fields, receiver type, and generic substitution in one pass. */
+static void hl_resolve_default_param(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t,
+                                     const MsCall *call, uint32_t param_idx, HlDefaultInfo *out) {
+  *out = (HlDefaultInfo){.self_ty = MS_TY_NONE};
   MsTyTable *types = &cx->program->types;
+  const MsNode def_node = call->args[param_idx].node.node;
+  const bool want_expr = call->args[param_idx].source == MS_ARG_DEFAULT;
+  MsParams all = {0};
+  uint32_t idx = param_idx;
   if (call->callee.kind == MS_REF_FUNCTION) {
     const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
     const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
     if (decl != NULL && decl->kind == MS_D_FN) {
-      const uint32_t n = param_idx < decl->u.fn.params.len ? param_idx : (uint32_t)decl->u.fn.params.len;
-      *prev_out = (MsParams){.ptr = decl->u.fn.params.ptr, .len = n};
+      all = decl->u.fn.params;
       const uint32_t nt = (uint32_t)decl->u.fn.type_params.len;
       if (nt > 0 && nt <= 16 && nt == call->type_arg_count) {
         const LowerTarget tgt = lower_symbol_target(cx, sym);
         const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
         for (uint32_t k = 0; k < nt; k++) {
-          vars_out[k] = k < tgt.nvariables ? tgt.variables[k] : ms_facts_type(df, decl->u.fn.type_params.ptr[k]->id);
-          args_out[k] = ms_ty_subst(types, call->type_args[k], subst->vars, subst->args, subst->count);
+          out->vars[k] = k < tgt.nvariables ? tgt.variables[k] : ms_facts_type(df, decl->u.fn.type_params.ptr[k]->id);
+          out->args[k] = ms_ty_subst(types, call->type_args[k], subst->vars, subst->args, subst->count);
         }
-        *nvars_out = nt;
+        out->nvars = nt;
       }
     }
   } else if (call->constructor && call->callee.kind != MS_REF_CASE) {
@@ -439,28 +456,57 @@ static void hl_default_resolve_ctx(Lower *cx, const MsFacts *facts, const LowerS
     if (sym == 0 && def != NULL) sym = def->symbol;
     const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
     if (decl != NULL && decl->kind == MS_D_TYPE) {
-      const uint32_t n = param_idx < decl->u.type.fields.len ? param_idx : (uint32_t)decl->u.type.fields.len;
-      *prev_out = (MsParams){.ptr = decl->u.type.fields.ptr, .len = n};
-      *rec_out = def;
+      all = decl->u.type.fields;
+      out->rec_def = def;
       const uint32_t nt = (uint32_t)decl->u.type.type_params.len;
       if (nt > 0 && nt <= 16 && dst_ms != MS_TY_NONE && ms_ty_arg_count(types, dst_ms) == nt) {
         const MsFacts *df = &cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].facts;
         const MsTy *targs = ms_ty_args(types, dst_ms);
         for (uint32_t k = 0; k < nt; k++) {
-          vars_out[k] = (def != NULL && k < def->variables.len) ? def->variables.ptr[k]
-                                                                : ms_facts_type(df, decl->u.type.type_params.ptr[k]->id);
-          args_out[k] = targs[k];
+          out->vars[k] = (def != NULL && k < def->variables.len) ? def->variables.ptr[k]
+                                                                 : ms_facts_type(df, decl->u.type.type_params.ptr[k]->id);
+          out->args[k] = targs[k];
         }
-        *nvars_out = nt;
+        out->nvars = nt;
       }
+    }
+  } else if (call->callee.kind == MS_REF_CASE) {
+    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
+    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
+    if (decl != NULL && decl->kind == MS_D_ENUM && call->callee.index < decl->u.enumeration.cases.len) {
+      if (want_expr) out->expr = hl_find_default_in_params(decl->u.enumeration.cases.ptr[call->callee.index]->fields, idx, def_node);
+      return;
     }
   } else if (call->callee.kind == MS_REF_METHOD && param_idx > 0) {
     const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
     if (entry != NULL && entry->source != NULL) {
-      const uint32_t pi = param_idx - 1;
-      const uint32_t n = pi < entry->source->func.params.len ? pi : (uint32_t)entry->source->func.params.len;
-      *prev_out = (MsParams){.ptr = entry->source->func.params.ptr, .len = n};
-      *self_out = entry->receiver;
+      all = entry->source->func.params;
+      idx = param_idx - 1;
+      out->self_ty = entry->receiver;
+    }
+  } else if (call->callee.kind == MS_REF_OPERATION && param_idx > 0) {
+    const MsSymbolId sym = fn_symbol_at(cx, call->callee.decl);
+    const MsDecl *decl = sym != 0 ? cx->program->symbols.ptr[sym].decl : NULL;
+    if (decl != NULL && decl->kind == MS_D_INTERFACE && call->callee.index < decl->u.iface.methods.len) {
+      if (want_expr) out->expr = hl_find_default_in_params(decl->u.iface.methods.ptr[call->callee.index]->func.params, param_idx - 1, def_node);
+      if (out->expr != NULL) return;
+    }
+  }
+  if (all.len > 0) {
+    out->prev = (MsParams){.ptr = all.ptr, .len = idx < all.len ? idx : all.len};
+    if (want_expr) out->expr = hl_find_default_in_params(all, idx, def_node);
+  }
+  const uint32_t mod = call->args[param_idx].node.module;
+  if (want_expr && out->expr == NULL && def_node != 0 && mod < cx->program->modules.len) {
+    const MsModuleInfo *info = &cx->program->modules.ptr[mod];
+    for (MsSymbolId id = info->symbols_from; id < info->symbols_to && out->expr == NULL; id++) {
+      const MsDecl *decl = cx->program->symbols.ptr[id].decl;
+      if (decl != NULL && decl->kind == MS_D_FN) out->expr = hl_find_default_in_params(decl->u.fn.params, UINT32_MAX, def_node);
+      else if (decl != NULL && decl->kind == MS_D_INTERFACE) {
+        for (uint32_t m = 0; m < decl->u.iface.methods.len && out->expr == NULL; m++) {
+          out->expr = hl_find_default_in_params(decl->u.iface.methods.ptr[m]->func.params, UINT32_MAX, def_node);
+        }
+      }
     }
   }
 }
@@ -534,29 +580,26 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out) {
   if (err_out != NULL) *err_out = MIR_NONE;
   if (err_ty_out != NULL) *err_ty_out = MIR_NONE;
-  const uint32_t expr_mod = call->args[param_idx].node.module;
-  const MsExpr *def = call->args[param_idx].source == MS_ARG_DEFAULT ? hl_default_expr(hl->cx, hl->facts, t, call, param_idx) : NULL;
-  const MirValue lit = hl_emit_literal_expr(hl, expr_mod, def, dst_ty);
-  if (lit != MIR_NONE) return lit;
-  if (def == NULL) return hl_emit_default_val(hl, expr_mod, NULL, dst_ty);
   Lower *cx = hl->cx;
-  MsParams prev = {0};
-  const MsDef *rec_def = NULL;
-  MsTy self_ty = MS_TY_NONE, vars[16], targs[16];
-  uint32_t nvars = 0;
-  hl_default_resolve_ctx(cx, hl->facts, hl->subst, t, call, param_idx, &prev, &rec_def, &self_ty, vars, targs, &nvars);
+  const uint32_t expr_mod = call->args[param_idx].node.module;
+  HlDefaultInfo di;
+  hl_resolve_default_param(cx, hl->facts, hl->subst, t, call, param_idx, &di);
+  const MirValue lit = hl_emit_literal_expr(hl, expr_mod, di.expr, dst_ty);
+  if (lit != MIR_NONE) return lit;
+  if (di.expr == NULL) return hl_emit_default_val(hl, expr_mod, NULL, dst_ty);
   HirProgram *hir = ms_hir_attach(cx->program);
-  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, prev, rec_def, self_ty, def);
+  const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, di.prev, di.rec_def, di.self_ty, di.expr);
   const HirFunc *hfn = &hir->funcs.ptr[hid];
-  const LowerSubst dsubst = {vars, targs, nvars};
-  const MirTy drecv = self_ty != MS_TY_NONE ? lower_type(cx, &dsubst, self_ty) : MIR_VOID;
+  const LowerSubst dsubst = {di.vars, di.args, di.nvars};
+  const MirTy drecv = di.self_ty != MS_TY_NONE ? lower_type(cx, &dsubst, di.self_ty) : MIR_VOID;
   const MirTy call_ret = lower_type(cx, hl->subst, ms_facts_type(hl->facts, t->ast));
   MirTy thunk_ret = dst_ty;
   (void)hl_default_thunk_ret(cx, hfn, &cx->program->modules.ptr[expr_mod].facts, &dsubst, drecv, dst_ty, call_ret, &thunk_ret);
   MirParam *mp = NULL;
-  const uint32_t slot = hl_build_default_thunk(cx, expr_mod, def, prev, rec_def, self_ty, &dsubst, drecv, thunk_ret,
+  const uint32_t slot = hl_build_default_thunk(cx, expr_mod, di.expr, di.prev, di.rec_def, di.self_ty, &dsubst, drecv, thunk_ret,
                                                hl_default_callee_display(cx, call, MS_NAME_EMPTY), hl->b, prev_args, hfn, &hfn, &mp);
   if (slot == MIR_NONE) return MIR_NONE;
+  const MsDef *rec_def = di.rec_def;
   MirValue scargs[16], smut[16];
   MirTy smty[16];
   MirValue *cargs = hfn->nparams <= 16 ? scargs : ms_alloc(hfn->nparams * sizeof *cargs);
