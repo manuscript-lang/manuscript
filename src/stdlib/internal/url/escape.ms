@@ -236,14 +236,6 @@ export fn valid_encoded(text &Bytes, mode EscapeMode) Bool {
 	return true
 }
 
-export fn count_byte(data &Bytes, byte Int) UInt {
-	var count UInt = 0
-	for i in 0..data.length() {
-		if data.get(i).to_int() == byte { count += 1 }
-	}
-	return count
-}
-
 export fn is_star(data &Bytes) Bool {
 	return data.length() == 1 and data.get(0) == b'*'
 }

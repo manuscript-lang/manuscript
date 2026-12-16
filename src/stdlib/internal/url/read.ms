@@ -8,8 +8,8 @@ import (
 
 	ascii_lower, ascii_lower_bytes from "@std/internal/text/ascii.ms",
 	utf8_sequence_size from "@std/internal/text/utf8.ms",
-	EscapeMode, count_byte, empty, escape, has_control, is_canonical, is_star,
-	last_index, starts_with, sub, unescape, valid_encoded, valid_optional_port,
+	EscapeMode, escape, has_control, is_canonical, is_star, last_index, starts_with,
+	sub, unescape, valid_encoded, valid_optional_port,
 	valid_query from "@std/internal/url/escape.ms",
 )
 
@@ -220,12 +220,6 @@ type QuerySplit {
 
 fn split_query(raw &Bytes, start UInt) QuerySplit {
 	stop := raw.length()
-	lone_mark := (
-		stop > start and raw.get(stop - 1) == b'?'
-		and count_byte(raw.view(start, stop), 63) == 1
-	)
-	if lone_mark { return QuerySplit(stop - 1, empty()) }
-
 	mark := raw.view(start, stop).index_of_byte(b'?', 0)
 	if mark == null { return QuerySplit(stop, null) }
 
