@@ -610,17 +610,13 @@ static bool hl_local_is_place_ptr(Lower *cx, const LowerInstance *inst, const Mi
       const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
       if (hl_is_raw_buf_fn(cx, sym) &&
           ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "buf_view_at")) {
-        has_addr_def = true;
-        has_view_call = true;
+        has_addr_def = has_view_call = true;
         continue;
       }
-      if (hir_declared_view_result(cx->program, &c->callee)) { has_addr_def = true; has_view_call = true; continue; }
-      return false;
     }
-    if ((c->callee.kind == MS_REF_METHOD || c->callee.kind == MS_REF_OPERATION) &&
+    if ((c->callee.kind == MS_REF_FUNCTION || c->callee.kind == MS_REF_METHOD || c->callee.kind == MS_REF_OPERATION) &&
         hir_declared_view_result(cx->program, &c->callee)) {
-      has_addr_def = true;
-      has_view_call = true;
+      has_addr_def = has_view_call = true;
       continue;
     }
     return false;
@@ -657,6 +653,17 @@ static void hl_mark_ref_op(const HirFunc *hfn, const MsFacts *facts, HirOperand 
   }
 }
 
+static bool hl_is_plain_val_ty(const MirModule *m, MirTy ty) {
+  return ty != MIR_PTR && ty != MIR_VOID &&
+         !(ty != MIR_NONE && (mir_ty_data(m, ty)->is_opt || mir_ty_data(m, ty)->kind == MK_REF));
+}
+
+static void hl_mark_ptr_local(MirTy *local_tys, uint8_t *needs_slot, uint8_t *borrowed_local, HirLocal loc) {
+  local_tys[loc] = MIR_PTR;
+  needs_slot[loc] = 0;
+  borrowed_local[loc] = 1;
+}
+
 void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc *stub, const MsFacts *facts,
                             const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, MirTy *local_tys,
                             uint8_t *needs_slot, uint8_t *borrowed_local) {
@@ -681,19 +688,16 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         const bool iface_borrowed = is_iface_cur && next_fn != MIR_NONE &&
                                     cx->module->ifaces.ptr[cd->id].methods[next_fn].ret_borrowed;
         const bool fn_borrowed = next_fn != MIR_NONE && !is_iface_cur && next_fn < cx->module->funcs.len &&
-                                 (cx->module->funcs.ptr[next_fn].ret_borrowed ||
-                                  cx->module->funcs.ptr[next_fn].ret_view);
+                                 (cx->module->funcs.ptr[next_fn].ret_borrowed || cx->module->funcs.ptr[next_fn].ret_view);
         if (next_mty == MIR_PTR || iface_borrowed || fn_borrowed) borrowed_local[root] = 1;
       }
     }
   }
+  uint8_t *flow = ms_alloc_zeroed(hfn->locals.len + 1);
   if (is_place) {
-    uint8_t *ret_flow = ms_alloc_zeroed(hfn->locals.len + 1);
     for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
       const HirTerm t = hfn->blocks.ptr[bi].term;
-      if (t.kind == HT_RETURN && t.value.place < hfn->places.len) {
-        ret_flow[hfn->places.ptr[t.value.place].root] = 1;
-      }
+      if (t.kind == HT_RETURN && t.value.place < hfn->places.len) flow[hfn->places.ptr[t.value.place].root] = 1;
     }
     for (bool changed = true; changed;) {
       changed = false;
@@ -702,9 +706,9 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         for (size_t si = 0; si < bb->stmts.len; si++) {
           const HirStmt s = bb->stmts.ptr[si];
           if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && s.rvalue.kind == HRV_USE &&
-              s.rvalue.a.place < hfn->places.len && ret_flow[hfn->places.ptr[s.dst].root] != 0) {
+              s.rvalue.a.place < hfn->places.len && flow[hfn->places.ptr[s.dst].root] != 0) {
             const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
-            if (sr >= hfn->nparams && ret_flow[sr] == 0) { ret_flow[sr] = 1; changed = true; }
+            if (sr >= hfn->nparams && flow[sr] == 0) { flow[sr] = 1; changed = true; }
           }
         }
       }
@@ -712,52 +716,43 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     for (HirLocal root = hfn->nparams; root < hfn->locals.len; root++) {
       bool from_view_call = false;
       if (hl_local_is_place_ptr(cx, inst, stub, facts, subst, hfn, recv_mty, root, 0, &from_view_call) &&
-          (from_view_call || ret_flow[root] != 0)) {
+          (from_view_call || flow[root] != 0)) {
         local_tys[root] = MIR_PTR;
         borrowed_local[root] = 1;
       }
     }
-    ms_free(ret_flow);
+    __builtin_memset(flow, 0, hfn->locals.len + 1);
   }
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind != HS_ASSIGN || s.rvalue.kind != HRV_USE || s.dst >= hfn->places.len || s.rvalue.a.place >= hfn->places.len) continue;
+      if (s.kind != HS_ASSIGN) continue;
+      hl_mark_ref_op(hfn, facts, s.rvalue.a, flow);
+      for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) hl_mark_ref_op(hfn, facts, s.rvalue.args[ai], flow);
+      if (s.rvalue.kind != HRV_USE || s.dst >= hfn->places.len || s.rvalue.a.place >= hfn->places.len) continue;
       const HirPlace dp = hfn->places.ptr[s.dst], sp = hfn->places.ptr[s.rvalue.a.place];
-      if (dp.proj_len != 0 || sp.proj_len != 0 || dp.root < hfn->nparams || sp.root < hfn->nparams) continue;
-      if ((hfn->locals.ptr[dp.root].flags & HIR_LF_ALIAS) == 0 || (hfn->locals.ptr[sp.root].flags & HIR_LF_TEMP) == 0) continue;
-      const MirTy dty = local_tys[dp.root];
-      if (dty == MIR_PTR || dty == MIR_VOID ||
-          (dty != MIR_NONE && (mir_ty_data(cx->module, dty)->is_opt || mir_ty_data(cx->module, dty)->kind == MK_REF))) continue;
-      bool is_view_call = false;
-      for (size_t bj = 0; bj < hfn->blocks.len && !is_view_call; bj++) {
+      if (dp.proj_len != 0 || sp.proj_len != 0 || dp.root < hfn->nparams || sp.root < hfn->nparams ||
+          (hfn->locals.ptr[dp.root].flags & HIR_LF_ALIAS) == 0 || (hfn->locals.ptr[sp.root].flags & HIR_LF_TEMP) == 0 ||
+          !hl_is_plain_val_ty(cx->module, local_tys[dp.root])) continue;
+      for (size_t bj = 0; bj < hfn->blocks.len; bj++) {
         const HirTerm t = hfn->blocks.ptr[bj].term;
-        if (t.kind != HT_CALL || t.dst >= hfn->places.len || hfn->places.ptr[t.dst].root != sp.root) continue;
-        if (t.expr != NULL && hir_call_is_place(cx->program, facts, t.expr) && t.nargs > 0 &&
+        if (t.kind == HT_CALL && t.dst < hfn->places.len && hfn->places.ptr[t.dst].root == sp.root &&
+            t.expr != NULL && hir_call_is_place(cx->program, facts, t.expr) && t.nargs > 0 &&
             t.args[0].place < hfn->places.len && (hfn->locals.ptr[hfn->places.ptr[t.args[0].place].root].flags & HIR_LF_VAR) != 0) {
-          is_view_call = true;
+          hl_mark_ptr_local(local_tys, needs_slot, borrowed_local, sp.root);
+          hl_mark_ptr_local(local_tys, needs_slot, borrowed_local, dp.root);
+          break;
         }
       }
-      if (is_view_call) {
-        local_tys[sp.root] = MIR_PTR;
-        local_tys[dp.root] = MIR_PTR;
-        needs_slot[sp.root] = 0;
-        needs_slot[dp.root] = 0;
-        borrowed_local[sp.root] = 1;
-        borrowed_local[dp.root] = 1;
-      }
     }
-  }
-  for (size_t bj = 0; bj < hfn->blocks.len; bj++) {
-    const HirTerm t = hfn->blocks.ptr[bj].term;
-    if (t.kind != HT_CALL || t.dst >= hfn->places.len || t.expr == NULL) continue;
+    const HirTerm t = bb->term;
+    if (t.kind != HT_CALL) continue;
+    for (uint32_t ai = 0; ai < t.nargs; ai++) hl_mark_ref_op(hfn, facts, t.args[ai], flow);
+    if (t.dst >= hfn->places.len || t.expr == NULL) continue;
     const HirPlace dp = hfn->places.ptr[t.dst];
-    if (dp.proj_len != 0 || dp.root < hfn->nparams || (hfn->locals.ptr[dp.root].flags & HIR_LF_TEMP) == 0) continue;
-    const MirTy dty = local_tys[dp.root];
-    if (dty == MIR_PTR || dty == MIR_VOID ||
-        (dty != MIR_NONE && (mir_ty_data(cx->module, dty)->is_opt || mir_ty_data(cx->module, dty)->kind == MK_REF))) continue;
-    if (!hir_call_is_place(cx->program, facts, t.expr)) continue;
+    if (dp.proj_len != 0 || dp.root < hfn->nparams || (hfn->locals.ptr[dp.root].flags & HIR_LF_TEMP) == 0 ||
+        !hl_is_plain_val_ty(cx->module, local_tys[dp.root]) || !hir_call_is_place(cx->program, facts, t.expr)) continue;
     bool used_as_var = false;
     for (size_t bk = 0; bk < hfn->blocks.len && !used_as_var; bk++) {
       const HirTerm ct = hfn->blocks.ptr[bk].term;
@@ -773,24 +768,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
         }
       }
     }
-    if (used_as_var) {
-      local_tys[dp.root] = MIR_PTR;
-      needs_slot[dp.root] = 0;
-      borrowed_local[dp.root] = 1;
-    }
-  }
-  uint8_t *ref_flow = ms_alloc_zeroed(hfn->locals.len + 1);
-  for (size_t bj = 0; bj < hfn->blocks.len; bj++) {
-    const HirBlockData *bbj = &hfn->blocks.ptr[bj];
-    for (size_t sj = 0; sj < bbj->stmts.len; sj++) {
-      const HirStmt st = bbj->stmts.ptr[sj];
-      if (st.kind != HS_ASSIGN) continue;
-      hl_mark_ref_op(hfn, facts, st.rvalue.a, ref_flow);
-      for (uint32_t ai = 0; ai < st.rvalue.nargs; ai++) hl_mark_ref_op(hfn, facts, st.rvalue.args[ai], ref_flow);
-    }
-    if (bbj->term.kind == HT_CALL) {
-      for (uint32_t ai = 0; ai < bbj->term.nargs; ai++) hl_mark_ref_op(hfn, facts, bbj->term.args[ai], ref_flow);
-    }
+    if (used_as_var) hl_mark_ptr_local(local_tys, needs_slot, borrowed_local, dp.root);
   }
   for (bool changed = true; changed;) {
     changed = false;
@@ -799,24 +777,16 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       for (size_t si = 0; si < bb->stmts.len; si++) {
         const HirStmt st = bb->stmts.ptr[si];
         if (st.kind != HS_ASSIGN || st.rvalue.kind != HRV_USE || st.dst >= hfn->places.len ||
-            st.rvalue.a.place >= hfn->places.len) {
-          continue;
-        }
-        const HirLocal dr = hfn->places.ptr[st.dst].root;
-        const HirLocal sr = hfn->places.ptr[st.rvalue.a.place].root;
-        const bool is_var_place_bind =
-            (hfn->locals.ptr[dr].flags & HIR_LF_VAR) != 0 && (hfn->locals.ptr[sr].flags & HIR_LF_ALIAS) != 0 &&
-            (hfn->locals.ptr[sr].flags & HIR_LF_TEMP) != 0;
-        if (is_var_place_bind && ref_flow[dr] == 0) {
-          ref_flow[dr] = 1;
-          changed = true;
-        }
-        const bool is_borrow_bind =
-            (hfn->locals.ptr[dr].flags & HIR_LF_VAR) == 0 &&
-            (hfn->places.ptr[st.rvalue.a.place].proj_len > 0 || (hfn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0);
-        if (ref_flow[dr] != 0 && ((hfn->locals.ptr[dr].flags & HIR_LF_ALIAS) != 0 || is_borrow_bind || is_var_place_bind) &&
-            sr >= hfn->nparams && ref_flow[sr] == 0) {
-          ref_flow[sr] = 1;
+            st.rvalue.a.place >= hfn->places.len) continue;
+        const HirLocal dr = hfn->places.ptr[st.dst].root, sr = hfn->places.ptr[st.rvalue.a.place].root;
+        const bool is_var_place_bind = (hfn->locals.ptr[dr].flags & HIR_LF_VAR) != 0 &&
+                                       (hfn->locals.ptr[sr].flags & (HIR_LF_ALIAS | HIR_LF_TEMP)) == (HIR_LF_ALIAS | HIR_LF_TEMP);
+        if (is_var_place_bind && flow[dr] == 0) { flow[dr] = 1; changed = true; }
+        const bool is_borrow_bind = (hfn->locals.ptr[dr].flags & HIR_LF_VAR) == 0 &&
+                                    (hfn->places.ptr[st.rvalue.a.place].proj_len > 0 || (hfn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0);
+        if (flow[dr] != 0 && ((hfn->locals.ptr[dr].flags & HIR_LF_ALIAS) != 0 || is_borrow_bind || is_var_place_bind) &&
+            sr >= hfn->nparams && flow[sr] == 0) {
+          flow[sr] = 1;
           changed = true;
         }
       }
@@ -826,11 +796,8 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
     const HirTerm t = hfn->blocks.ptr[bi].term;
     if (t.kind != HT_CALL || t.dst >= hfn->places.len || hfn->places.ptr[t.dst].proj_len != 0) continue;
     const HirLocal root = hfn->places.ptr[t.dst].root;
-    if (root < hfn->nparams || ref_flow[root] == 0 || (hfn->locals.ptr[root].flags & HIR_LF_TEMP) == 0 ||
-        local_tys[root] == MIR_PTR) {
-      continue;
-    }
-    if (t.expr != NULL && hir_call_place(cx->program, facts, t.expr) != HIR_PLACE_NONE) {
+    if (root >= hfn->nparams && flow[root] != 0 && (hfn->locals.ptr[root].flags & HIR_LF_TEMP) != 0 &&
+        local_tys[root] != MIR_PTR && t.expr != NULL && hir_call_place(cx->program, facts, t.expr) != HIR_PLACE_NONE) {
       local_tys[root] = MIR_PTR;
       needs_slot[root] = 0;
     }
@@ -842,20 +809,15 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       for (size_t si = 0; si < bb->stmts.len; si++) {
         const HirStmt st = bb->stmts.ptr[si];
         if (st.kind != HS_ASSIGN || st.rvalue.kind != HRV_USE || st.dst >= hfn->places.len ||
-            hfn->places.ptr[st.dst].proj_len != 0 || st.rvalue.a.place >= hfn->places.len) {
-          continue;
-        }
+            hfn->places.ptr[st.dst].proj_len != 0 || st.rvalue.a.place >= hfn->places.len) continue;
         const HirLocal dr = hfn->places.ptr[st.dst].root;
         const HirPlace sp = hfn->places.ptr[st.rvalue.a.place];
         const bool src_is_ref = (hfn->locals.ptr[dr].flags & HIR_LF_ALIAS) != 0 ||
                                 (sp.proj_len > 0 && st.rvalue.a.mode != HIR_MOVE) || local_tys[sp.root] == MIR_PTR;
         const bool var_place_borrow = (hfn->locals.ptr[dr].flags & HIR_LF_VAR) != 0 &&
-                                      local_tys[sp.root] == MIR_PTR &&
-                                      (hfn->locals.ptr[sp.root].flags & HIR_LF_ALIAS) != 0;
-        if (dr < hfn->nparams || (!var_place_borrow && (ref_flow[dr] == 0 || (hfn->locals.ptr[dr].flags & HIR_LF_VAR) != 0)) ||
-            !src_is_ref || local_tys[dr] == MIR_PTR) {
-          continue;
-        }
+                                      local_tys[sp.root] == MIR_PTR && (hfn->locals.ptr[sp.root].flags & HIR_LF_ALIAS) != 0;
+        if (dr < hfn->nparams || (!var_place_borrow && (flow[dr] == 0 || (hfn->locals.ptr[dr].flags & HIR_LF_VAR) != 0)) ||
+            !src_is_ref || local_tys[dr] == MIR_PTR) continue;
         const MirTy dty = local_tys[dr];
         if (dty == MIR_VOID || (dty != MIR_NONE && mir_ty_data(cx->module, dty)->kind == MK_REF)) continue;
         local_tys[dr] = MIR_PTR;
@@ -865,7 +827,7 @@ void hl_resolve_iter_locals(Lower *cx, const LowerInstance *inst, const MirFunc 
       }
     }
   }
-  ms_free(ref_flow);
+  ms_free(flow);
 }
 
 /* Returns true when an HS_ASSIGN `droot = sp` (HRV_USE) can safely borrow `sp` without cloning

@@ -519,7 +519,7 @@ bool lower_hir_default_body(Lower *cx, const LowerDefault *item) {
     const HirFunc *hfn = NULL;
     MirParam *mp = NULL;
     const uint32_t hslot = hl_build_default_thunk(cx, item->module, item->expr, prev, def, MS_TY_NONE, &item->subst,
-                                                  MIR_VOID, item->ty, MS_NAME_EMPTY, NULL, NULL, &hfn, &mp);
+                                                  MIR_VOID, item->ty, MS_NAME_EMPTY, NULL, NULL, NULL, &hfn, &mp);
     if (hslot == MIR_NONE) {
       (void)lower_install_built(cx, item->func, &b, false, MFK_NORMAL, ML_INTERNAL);
       return lower_fail(cx, "a field default could not be built");
