@@ -1,7 +1,7 @@
 LINES := "one\ntwo\nthree"
 
 fn first_line() String {
-    return LINES.lines().first() or ""
+    return LINES.lines().first().clone() or ""
 }
 
 fn attrs() UInt32 {

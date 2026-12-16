@@ -499,12 +499,12 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               const HirLocal r0 = fn->places.ptr[t.args[0].place].root;
               const MsTy r0ty = ms_ty_unref(&prog->types, fn->places.ptr[t.args[0].place].ty);
               const bool is_res_opt = ms_ty_is(&prog->types, r0ty, MS_BUILTIN_Result) || ms_ty_is(&prog->types, r0ty, MS_BUILTIN_Nullable);
-              const bool is_wrap = is_res_opt || ms_ty_is(&prog->types, r0ty, MS_BUILTIN_List);
               const bool is_anon = (fn->locals.ptr[r0].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[r0].name == MS_NAME_EMPTY;
-              const bool fluent = !ms_ty_ref_is_itself(&prog->types, r0ty) && ms_ty_unref(&prog->types, dty) == r0ty;
+              const bool fluent = !ms_ty_ref_is_itself(&prog->types, r0ty) && ms_ty_unref(&prog->types, dty) == r0ty &&
+                                  !hir_def_is_self_recursive(prog, ms_check_def_of(prog, r0ty));
               owned_take = !os_has(&st, r0, OS_BORROWED) &&
                            ((is_res_opt && t.args[0].mode == HIR_MOVE) || (os_has(&st, r0, OS_CONST_LIT) && is_anon) ||
-                            (!has_ref_result && is_anon && (is_wrap || pk == HIR_PLACE_NULLABLE || fluent)));
+                            (!has_ref_result && is_anon && (is_res_opt || fluent)));
             }
             if (ret_place && !owned_take && !is_copy_ty(prog, dty)) {
               changed |= os_set(&st, dr, OS_BORROWED);
@@ -659,9 +659,11 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                       local_display_name(fn, dr), local_display_name(fn, st.orig_local[sr]), local_display_name(fn, st.orig_local[sr]));
         }
         const HirLocal ol = st.orig_local[sr];
+        const MsTy olty = ol != HIR_NO_LOCAL ? ms_ty_unref(&prog->types, fn->locals.ptr[ol].ty) : MS_TY_NONE;
+        const bool ol_same_nonrec = olty != MS_TY_NONE && olty == ms_ty_unref(&prog->types, dp.ty) &&
+                                    !hir_def_is_self_recursive(prog, ms_check_def_of(prog, olty));
         const bool closing_temp = ol != HIR_NO_LOCAL && local_display_name(fn, ol) == MS_NAME_EMPTY &&
-                                  ms_check_holds_resource(prog, fn->locals.ptr[ol].ty) &&
-                                  ms_ty_unref(&prog->types, fn->locals.ptr[ol].ty) != ms_ty_unref(&prog->types, dp.ty);
+                                  ms_check_holds_resource(prog, fn->locals.ptr[ol].ty) && !ol_same_nonrec;
         if ((((df & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || ms_check_holds_resource(prog, dp.ty)) && os_has(&st, sr, OS_CARRIES) &&
              (os_has(&st, sr, OS_ORIG_TEMP) || closing_temp) && place_has_non_temp_name(fn, dr) &&
              (ol == HIR_NO_LOCAL || closing_temp) && st.orig_params[sr] == 0 && !is_look_or_ref(prog, dp.ty))) {

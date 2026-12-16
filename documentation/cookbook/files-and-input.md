@@ -20,7 +20,7 @@ import (
 )
 
 fn run() Void! {
-    path := ok_or(args().first(), Error("missing path", kind: "EINVAL"))?
+    path := ok_or(args().first().clone(), Error("missing path", kind: "EINVAL"))?
     text := (
         ok_or(read_file(path, max_bytes: 1048576).wait()?.decode_utf8(), Error("not UTF-8", kind: "EBADMSG"))?
     )
@@ -56,7 +56,7 @@ import (
 )
 
 fn run() Void! {
-    path := ok_or(args().first(), Error("missing path", kind: "EINVAL"))?
+    path := ok_or(args().first().clone(), Error("missing path", kind: "EINVAL"))?
     return write_file(path, "saved notes\n", replace: false).wait()
 }
 

@@ -86,8 +86,8 @@ fn unit() Void! {
 	return ok()
 }
 
-fn slices(xs &List[Int]) List[Int] {
-	return xs.clone().slice(1, 3).get_or([])
+fn slices(b &Bytes) Bytes {
+	return b.slice(1, 3).get_or(Bytes())
 }
 
 fn run() Void! {
@@ -107,5 +107,5 @@ fn negate(var xs &List[Int]) Void {
 
 fn main() Void {
 	print(empties([], {}, ""))
-	print(slices([1]))
+	print(slices(Bytes()))
 }
