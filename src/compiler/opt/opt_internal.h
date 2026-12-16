@@ -101,6 +101,8 @@ void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint
 bool opt_unwind_sites(MirModule *m);
 bool opt_bytetake(MirModule *m);
 bool opt_strfuse(MirModule *m);
+bool opt_splitview(MirModule *m);
+bool opt_strfast(MirModule *m);
 bool opt_copyelim_func(MirModule *m, MirFunc *f);
 bool opt_copyelim_takes(MirModule *m);
 bool opt_lastuse_func(MirModule *m, MirFunc *f);

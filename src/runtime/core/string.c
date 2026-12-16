@@ -380,6 +380,7 @@ void msrt_string_view(const MsString *s, int64_t start, int64_t end, MsString *o
       (!ascii && (!is_boundary(text, (size_t)first) || !is_boundary(text, (size_t)last)))) {
     ms_fault_postf(MS_FAULT_KIND_FAULT, "String.view: bounds %lld..%lld are outside the text or inside a scalar",
                    (long long)start, (long long)end);
+    *out = ms_string_empty();
     return;
   }
   *out =
@@ -527,6 +528,7 @@ void msrt_string_quote(const MsString *s, MsString *out) {
   if (ms_strbuild_length(&q) > MSRT_STRING_LIMIT) {
     ms_strbuild_free(&q);
     msrt_string_limit_post();
+    *out = ms_string_empty();
     return;
   }
   *out = ms_strbuild_finish(&q);
