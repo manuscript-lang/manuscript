@@ -337,8 +337,8 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
     ok = ms_backend_passes(module, options, &data, &d);
     ms_build_time_step(report, "  opt", &mark);
     if (ok) {
-      if (kept != NULL) mir_table_info(&kept->arena, module, &kept->tables);
       mir_name_symbols(module);
+      if (kept != NULL) mir_table_info(&kept->arena, module, &kept->tables);
       mir_data_name_symbols(module, &data);
       if (kept == NULL) {
         EmitOptions e = {.places = false, .units = 1};
@@ -620,7 +620,8 @@ static void hash_ty_canon(CanonHash *h, MirTy ty) {
 
 static void hash_extern_fields(CanonHash *h, const MirExtern *ext) {
   hash_name(h->ctx, &h->module->names, ext->name); hash_ty_canon(h, ext->ret);
-  hash_bool(h->ctx, ext->noreturn); hash_bool(h->ctx, ext->pure); hash_bool(h->ctx, ext->fresh);
+  /* The optimizer consumes fresh before this point. Only its resulting MIR reaches either emitter. */
+  hash_bool(h->ctx, ext->noreturn); hash_bool(h->ctx, ext->pure);
   hash_bool(h->ctx, ext->leaf); hash_bool(h->ctx, ext->reads); hash_bool(h->ctx, ext->views);
   hash_bool(h->ctx, ext->variadic); hash_u32(h->ctx, ext->nfixed); hash_bool(h->ctx, ext->indirect);
   hash_bool(h->ctx, ext->c_abi); hash_u8(h->ctx, ext->role); hash_u32(h->ctx, ext->nparams);
@@ -707,8 +708,8 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   hash_u32(h->ctx, fn->nparams);
   for (uint32_t i = 0; i < fn->nparams; i++) { hash_ty_canon(h, fn->params[i].ty); hash_u8(h->ctx, fn->params[i].mode); }
   hash_ty_canon(h, fn->ret); hash_bool(h->ctx, fn->ret_borrowed); hash_bool(h->ctx, fn->ret_view);
+  /* slot_result is a lowering-only index. Any generated call already names its callee in the body. */
   hash_bool(h->ctx, fn->closer);
-  hash_bool(h->ctx, fn->has_slot_result); if (fn->has_slot_result) hash_func_id_canon(h, fn->slot_result);
   hash_u32(h->ctx, fn->ncapture_closers);
   for (uint32_t i = 0; i < fn->ncapture_closers; i++) { hash_u32(h->ctx, fn->capture_closers[i].capture); hash_func_id_canon(h, fn->capture_closers[i].func); }
   hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->glue);
