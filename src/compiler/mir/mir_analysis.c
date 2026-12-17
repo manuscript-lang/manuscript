@@ -684,6 +684,8 @@ static void put_block(PrintCx *c, size_t bi) {
   for (size_t i = 0; i < blk->insts.len; i++) {
     const MirInst *in = &blk->insts.ptr[i]; put(c->out, "  ");
     if (in->res != MIR_NONE) { put_v(c, in->res); put(c->out, ": "); mir_print_ty(c->m, mir_value_ty(c->f, in->res), c->out); put(c->out, " = "); }
+    if (in->op == MOP_Cmp) put(c->out, mir_value_ty(c->f, in->res) != MIR_BOOL ? "vec." : mir_cmp_is_float(c->m, c->f, in) ? "f" : "i");
+    if (in->op == MOP_Select && mir_value_ty(c->f, in->args[0]) != MIR_BOOL) put(c->out, "vec.");
     put(c->out, mir_op_info[in->op].name);
     if (in->imm.tag == MI_KIND) { put(c->out, "."); put(c->out, mir_kind_name((MirOp)in->op, in->imm.a)); }
     else if (in->imm.tag == MI_CC) { put(c->out, "."); put(c->out, cc_names[in->imm.a]); }

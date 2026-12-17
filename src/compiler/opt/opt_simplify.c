@@ -106,8 +106,9 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   }
   case MOP_Conv:
     return inst->nargs == 1 && inst->res != MIR_NONE && e->f->values.ptr[inst->args[0]] == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, inst->args[0]) : true;
-  case MOP_ICmp:
-    if (inst->imm.tag != MI_CC) return true;
+  case MOP_Cmp:
+    /* A mask is not a scalar constant, and NaN need not equal itself. */
+    if (inst->imm.tag != MI_CC || mir_value_ty(e->f, inst->res) != MIR_BOOL || mir_cmp_is_float(e->m, e->f, inst)) return true;
     if (sf_ci(e, inst->args[0], &p) && sf_ci(e, inst->args[1], &q)) return sf_set_const(fold, inst, true, mir_cc_holds((MirCc)inst->imm.a, p, q));
     if (inst->args[0] == inst->args[1]) {
       const uint32_t cc = inst->imm.a;
@@ -115,6 +116,8 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     }
     return true;
   case MOP_Select:
+    /* Keep scalar folds, including identical arms, out of lane-wise selects. */
+    if (mir_value_ty(e->f, inst->args[0]) != MIR_BOOL) return true;
     if (sf_ci(e, inst->args[0], &p)) return sf_alias_to(fold, inst, p != 0 ? inst->args[1] : inst->args[2]);
     return inst->args[1] == inst->args[2] ? sf_alias_to(fold, inst, inst->args[1]) : true;
   case MOP_Load:

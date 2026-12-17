@@ -72,7 +72,6 @@ void mir_b_seal_block(MirBuilder *builder, MirBlock block);
 static inline MirValue mir_b_emit0(MirBuilder *b, MirOp op, MirImm imm, MirTy ty) { return mir_b_emit(b, op, NULL, 0, imm, ty); }
 static inline MirValue mir_b_emit1(MirBuilder *b, MirOp op, MirValue a, MirImm imm, MirTy ty) { return mir_b_emit(b, op, &a, 1, imm, ty); }
 static inline MirValue mir_b_emit2(MirBuilder *b, MirOp op, MirValue a, MirValue c, MirImm imm, MirTy ty) { const MirValue args[2] = {a, c}; return mir_b_emit(b, op, args, 2, imm, ty); }
-static inline MirValue mir_b_emit3(MirBuilder *b, MirOp op, MirValue a, MirValue c, MirValue d, MirImm imm, MirTy ty) { const MirValue args[3] = {a, c, d}; return mir_b_emit(b, op, args, 3, imm, ty); }
 static inline MirValue mir_b_call1(MirBuilder *b, uint32_t fn, MirValue a) { return mir_b_call(b, fn, &a, 1); }
 static inline MirValue mir_b_call2(MirBuilder *b, uint32_t fn, MirValue a, MirValue c) { const MirValue args[2] = {a, c}; return mir_b_call(b, fn, args, 2); }
 static inline MirValue mir_b_call_rt1(MirBuilder *b, uint32_t ext, MirValue a) { return mir_b_call_rt(b, ext, &a, 1); }

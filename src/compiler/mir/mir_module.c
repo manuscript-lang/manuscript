@@ -559,7 +559,7 @@ MirValue mir_b_unit(MirBuilder *builder) { return mir_b_emit(builder, MOP_Const,
 MirValue mir_b_shift(MirBuilder *b, MirShift kind, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_Shift, args, 2, mir_imm_kind(kind), mir_b_ty(b, l)); }
 MirValue mir_b_binop(MirBuilder *b, MirOp op, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, op, args, 2, (MirImm){0}, mir_b_ty(b, l)); }
 MirValue mir_b_icmp(MirBuilder *b, MirCc cc, MirValue l, MirValue r) {
-  const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_ICmp, args, 2, mir_imm_cc(mir_b_ty(b, l) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc), MIR_BOOL);
+  const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_Cmp, args, 2, mir_imm_cc(mir_b_ty(b, l) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc), MIR_BOOL);
 }
 MirValue mir_b_select(MirBuilder *b, MirValue c, MirValue y, MirValue n) { const MirValue args[3] = {c, y, n}; return mir_b_emit(b, MOP_Select, args, 3, (MirImm){0}, mir_b_ty(b, y)); }
 MirValue mir_b_call_rt(MirBuilder *b, uint32_t ext, const MirValue *args, uint32_t nargs) { return mir_b_emit(b, MOP_Call, args, nargs, (MirImm){.tag = MI_EXT, .a = ext}, b->module->externs.ptr[ext].ret); }

@@ -369,6 +369,12 @@ MirValue mir_new_value(MirFunc *func, MirTy type);
 MirBlock mir_new_block(MirFunc *func);
 MirBlockData mir_block_empty(void);
 static inline MirTy mir_value_ty(const MirFunc *func, MirValue value) { return func->values.ptr[value]; }
+static inline bool mir_cmp_is_float(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  const MirTy ty = mir_value_ty(f, inst->args[0]);
+  const MirTyData *d = mir_ty_data(m, ty);
+  const MirTy lane = d->kind == MK_VEC ? d->elem : ty;
+  return lane == MIR_FLOAT || lane == MIR_FLOAT32;
+}
 
 static inline MirImm mir_imm_none(void) { return (MirImm){0}; }
 static inline MirImm mir_imm_int(int64_t v) { return (MirImm){.tag = MI_INT, .i = v}; }
