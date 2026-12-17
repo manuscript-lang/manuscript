@@ -151,7 +151,7 @@ void promise_stop(MsPromise id, bool in_mail) {
 
 void ms_promise_cancel(MsPromise id) { promise_stop(id, false); }
 
-void ms_promise_on_cancel(MsPromise id, int64_t cancel) {
+void msrt_promise_on_cancel(MsPromise id, int64_t cancel) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL) return;
@@ -160,7 +160,7 @@ void ms_promise_on_cancel(MsPromise id, int64_t cancel) {
   if (ms_cancel_register(cancel, id)) promise_stop(id, false);
 }
 
-void ms_promise_limit(MsPromise id, int64_t timeout_ns) {
+void msrt_promise_limit(MsPromise id, int64_t timeout_ns) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL) return;
@@ -255,7 +255,7 @@ void ms_promise_drop(MsPromise id) {
   if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
 }
 
-MS_ALWAYS_INLINE bool ms_promise_close(MsPromise id) {
+static inline MS_ALWAYS_INLINE bool pwait_close(MsPromise id) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL) return false;
@@ -268,7 +268,7 @@ MS_ALWAYS_INLINE bool ms_promise_close(MsPromise id) {
   return false;
 }
 
-MsFaultText ms_promise_fault_report(MsPromise id) {
+static MsFaultText pwait_fault_report(MsPromise id) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL || meta_state(m) != STATE_FAILED || cell->report.bytes == NULL) return (MsFaultText){0};
@@ -375,7 +375,7 @@ int64_t ms_promise_wait(MsPromise id, int64_t timeout_ns) {
   return pwait_wait_cell(id, timeout_ns, &settled);
 }
 
-MS_ALWAYS_INLINE int64_t ms_promise_result(MsPromise id, const MsTypeDesc *desc, uint8_t *out, bool *taken) {
+static inline MS_ALWAYS_INLINE int64_t pwait_result(MsPromise id, const MsTypeDesc *desc, uint8_t *out, bool *taken) {
   MsPromiseCell *settled = NULL;
   const int64_t code = pwait_wait_cell(id, -1, &settled);
   *taken = false;
@@ -505,7 +505,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
 
 /* ---- sleeps & limits ---- */
 
-MsPromise ms_promise_sleep(int64_t ns) {
+MsPromise msrt_promise_sleep(int64_t ns) {
   const MsPromise id = ms_promise_new();
   const size_t row = promise_new_row(id);
   const int64_t at = ms_sched_now() + (ns > 0 ? ns : 0);
@@ -687,15 +687,7 @@ static int64_t pabi_end_wait(int64_t answer) {
   return -1;
 }
 
-void msrt_cancel_fire(int64_t id) { ms_cancel_fire(id); }
-uint8_t msrt_cancel_fired(int64_t id) { return ms_cancel_fired(id) ? 1 : 0; }
-void msrt_cancel_free(int64_t id) { ms_cancel_free(id); }
-int64_t msrt_cancel_new(void) { return ms_cancel_new(); }
-
-void msrt_group_free(int64_t group) { ms_group_free(group); }
-int64_t msrt_group_new(void) { return ms_group_new(); }
 int64_t msrt_group_next(int64_t group) { return pabi_end_wait(ms_group_next(group)); }
-int64_t msrt_group_poll(int64_t group) { return ms_group_poll(group); }
 
 int64_t msrt_group_join(int64_t group, const MsList *ids, int64_t from) {
   return ms_group_join(group, (const MsPromise *)(const void *)ids->ptr, ids->len, (size_t)from);
@@ -705,16 +697,13 @@ void msrt_promise_cancel(int64_t id) { ms_promise_cancel(id); }
 int64_t msrt_promise_defer(MsObj *work) { return ms_promise_defer(work); }
 uint8_t msrt_promise_done(int64_t id) { return ms_promise_done(id) ? 1 : 0; }
 void msrt_promise_drop(int64_t id) { ms_promise_drop(id); }
-uint8_t msrt_promise_close(int64_t id) { return ms_promise_close(id) ? 1 : 0; }
+uint8_t msrt_promise_close(int64_t id) { return pwait_close(id) ? 1 : 0; }
 
 void msrt_promise_fault_report(int64_t id, MsString *out) {
-  MsFaultText report = ms_promise_fault_report(id);
+  MsFaultText report = pwait_fault_report(id);
   *out = ms_string_from_span(ms_span_of(report.bytes, report.length));
   ms_fault_text_free(&report);
 }
-
-void msrt_promise_limit(int64_t id, int64_t timeout_ns) { ms_promise_limit(id, timeout_ns); }
-void msrt_promise_on_cancel(int64_t id, int64_t cancel) { ms_promise_on_cancel(id, cancel); }
 
 void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t failed) {
   ms_promise_put(id, value, d, failed != 0);
@@ -724,7 +713,6 @@ int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, i
   return ms_promise_run_watched(id, group, (const MsPromise *)(const void *)ids->ptr, ids->len, (size_t)from);
 }
 
-int64_t msrt_promise_sleep(int64_t ns) { return ms_promise_sleep(ns); }
 int64_t msrt_promise_spawn(MsObj *work, const MsString *site, int64_t how) {
   switch (how) {
     case 1: return ms_promise_start_spread(work, site);
@@ -738,7 +726,7 @@ int64_t msrt_promise_wait(int64_t id, int64_t timeout_ns) { return pabi_end_wait
 
 uint8_t msrt_promise_result(int64_t id, const MsTypeDesc *d, uint8_t *out) {
   bool taken = false;
-  (void)pabi_end_wait(ms_promise_result(id, d, out, &taken));
+  (void)pabi_end_wait(pwait_result(id, d, out, &taken));
   return taken ? 1 : 0;
 }
 

@@ -23,8 +23,11 @@ static MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
   char buf[64]; const int len = snprintf(buf, sizeof buf, "ms.%s.%u", kind, n);
   return ms_arena_copy(&cx->module->arena, ms_span_of((const uint8_t *)buf, len > 0 ? ((size_t)len < sizeof buf ? (size_t)len : sizeof buf - 1) : 0));
 }
-MirRef mir_data_desc(const MirData *d, MirTy key) { const MirRef *f = mir_desc_map_get(&d->descs, key); return f != NULL ? *f : (MirRef){.kind = MREF_RUNTIME}; }
-MirRef mir_data_shape(const MirData *d, MirTy ty) { const MirRef *f = mir_desc_map_get(&d->shapes, ty); return f != NULL ? *f : (MirRef){.kind = MREF_RUNTIME}; }
+MirRef mir_static_ref(const MirData *d, const MirInst *inst) {
+  if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_FUNC) return (MirRef){.kind = MREF_FUNC, .index = inst->imm.a};
+  const MirRef *ref = d == NULL ? NULL : mir_desc_map_get(inst->op == MOP_Shape ? &d->shapes : &d->descs, inst->imm.a);
+  return ref != NULL ? *ref : (MirRef){.kind = MREF_RUNTIME};
+}
 uint32_t mir_data_unit(const MirData *d, uint32_t alt, uint32_t ci) {
   for (size_t i = 0; i < d->units.len; i++) if (d->units.ptr[i].alt == alt && d->units.ptr[i].case_index == ci) return d->units.ptr[i].sym;
   return MIR_NONE;
@@ -441,7 +444,7 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
           const MirInst *inst = &module->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
           if (pass == 0) visit_constant(&cx, &module->funcs.ptr[fi], inst);
           else if (pass == 1) visit_unit(&cx, &module->funcs.ptr[fi], inst);
-          else if (pass == 2) { if (inst->op == MOP_TypeDesc && inst->imm.tag == MI_TY) (void)mird_descriptor(&cx, inst->imm.a); }
+          else if (pass == 2) { if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY) (void)mird_descriptor(&cx, inst->imm.a); }
           else visit_shape(&cx, inst);
         }
   mir_layouts_free(&layouts);

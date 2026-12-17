@@ -2,7 +2,6 @@
 #include "compiler/emit_cl/cl_cx.h"
 #include "abi/layout.h"
 #include "base/alloc.h"
-#include "base/fatal.h"
 #include "compiler/mir/mir_c_abi.h"
 
 /* ---- leaf memory and slot operations ---- */
@@ -40,19 +39,26 @@ void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val 
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) { clx_store_at(cx, leaf, clx_get(cx, src, index), base, offset); }
 
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
-  MsSpan leaves = clx_value_leaves(cx, value);
-  size_t bytes = 0; if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
-  uint32_t *offsets = ms_alloc_zeroed(bytes); (void)mir_type_layout(cx->layouts, clx_value_type(cx, value), offsets);
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    if (load) clx_load_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
-    else clx_store_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
+  const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, value));
+  for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
+    if (load) clx_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, base, (int32_t)shape->offsets[leaf]);
+    else clx_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, base, (int32_t)shape->offsets[leaf]);
   }
-  ms_free(offsets);
 }
 
 void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
   cl_fn *f = cx->fb; cl_type t = clx_reg_type(leaf);
   clx_set(cx, dst, index, t == CL_F64 ? cl_f64const(f, 0.0) : (t == CL_I8 ? cl_iconst(f, CL_I8, 0) : cl_i64const(f, 0)));
+}
+
+/* Each zero dominates the following leaves of the same register type in this operation. */
+static void zero_value(ClCx *cx, MirValue dst) {
+  const MsSpan leaves = clx_value_leaves(cx, dst);
+  for (uint32_t i = 0; i < leaves.len; i++) {
+    if (i != 0 && clx_reg_type(leaves.ptr[i]) == clx_reg_type(leaves.ptr[i - 1]))
+      clx_set(cx, dst, i, clx_get(cx, dst, i - 1));
+    else clx_zero_leaf(cx, dst, i, (MirLeaf)leaves.ptr[i]);
+  }
 }
 
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from) {
@@ -172,36 +178,32 @@ static bool clx_cast(ClCx *cx, const MirInst *inst) {
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const cl_binop IBIN_OPS[MIB_COUNT] = {CL_IADD, CL_ISUB, CL_IMUL, CL_BAND, CL_BOR, CL_BXOR, CL_SDIV, CL_SREM};
-  static const cl_binop FBIN_OPS[MFB_COUNT] = {CL_FADD, CL_FSUB, CL_FMUL, CL_FDIV};
-  static const cl_binop SHIFT_OPS[MSH_COUNT] = {CL_ISHL, CL_SSHR, CL_USHR, CL_ROTL, CL_ROTR};
-  if (inst->op == MOP_IBin || inst->op == MOP_FBin || inst->op == MOP_Shift) {
-    const cl_binop op = inst->op == MOP_IBin ? IBIN_OPS[inst->imm.a] : inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : SHIFT_OPS[inst->imm.a];
-    cl_val v = cl_binary(cx->fb, op, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-    if (inst->op == MOP_FBin && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res))) v = round_to_float32(cx, v);
-    clx_set(cx, inst->res, 0, v); return true;
-  }
   cl_fn *f = cx->fb; cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
   switch ((MirOp)inst->op) {
   case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
-  case MOP_BitCount: clx_set(cx, inst->res, 0, inst->imm.a == MBC_CLZ ? cl_clz(f, x) : inst->imm.a == MBC_CTZ ? cl_ctz(f, x) : cl_popcnt(f, x)); return true;
   case MOP_Cast: return clx_cast(cx, inst);
-  case MOP_FUn: {
-    static const cl_unop UNARIES[MFU_COUNT] = {0, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC};
-    if (inst->imm.a == MFU_NEG) { clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true; }
+  case MOP_Unary: {
+    static const cl_unop UNARIES[MU_COUNT] = {CL_FNEG, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC, CL_CLZ, CL_CTZ, CL_POPCNT};
     cl_val v = cl_unary(f, UNARIES[inst->imm.a], x);
-    clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v); return true;
+    clx_set(cx, inst->res, 0, inst->imm.a == MU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v); return true;
   }
-  case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;
+  case MOP_Select:
+    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
+      clx_set(cx, inst->res, i, cl_select(f, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i), clx_get(cx, inst->args[2], i)));
+    return true;
   case MOP_Const:
     if (inst->imm.tag == MI_BOOL) clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
     else if (inst->imm.tag == MI_FLOAT) { double val; const int64_t bits = inst->imm.i; __builtin_memcpy(&val, &bits, sizeof val); clx_set(cx, inst->res, 0, cl_f64const(f, val)); }
     else if (inst->imm.tag == MI_INT) clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
     return true;
-  case MOP_ICmp: case MOP_FCmp: {
+  case MOP_Cmp: {
     static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
     static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-    clx_set(cx, inst->res, 0, inst->op == MOP_FCmp ? cl_fcmp(f, FC[inst->imm.a], x, clx_arg(cx, inst, 1)) : cl_icmp(f, IC[inst->imm.a], x, clx_arg(cx, inst, 1))); return true;
+    const bool fp = mir_operand_is_float(cx->module, cx->func, inst);
+    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
+      clx_set(cx, inst->res, i, fp ? cl_fcmp(f, FC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i))
+                                   : cl_icmp(f, IC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
+    return true;
   }
   case MOP_Conv: {
     MsSpan out = clx_value_leaves(cx, inst->res);
@@ -209,7 +211,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
     return true;
   }
-  case MOP_Undef: clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len); return true;
+  case MOP_Undef: zero_value(cx, inst->res); return true;
   default: *handled = false; return true;
   }
 }
@@ -217,16 +219,21 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
 bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true; cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
-  case MOP_StrBytes: {
-    cl_val w1 = clx_get(cx, inst->args[0], 1);
-    cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
-    clx_set(cx, inst->res, 0, cl_select(f, is_inline, cl_band(f, cl_ushr(f, w1, clx_const(cx, MS_STRING_INLINE_SHIFT)), clx_const(cx, MS_STRING_INLINE_MAX)), cl_band(f, w1, clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK))));
-    return true;
-  }
-  case MOP_StrData: {
-    MirValue text = inst->args[0]; cl_val cell = cl_stack_addr(f, cl_stack_slot(f, 16, 3), 0), w1 = clx_get(cx, text, 1);
-    cl_store(f, CL_NOTRAP, clx_get(cx, text, 0), cell, 0); cl_store(f, CL_NOTRAP, w1, cell, 8);
-    clx_set(cx, inst->res, 0, cl_select(f, cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE)), cell, clx_get(cx, text, 0)));
+  case MOP_Leaf: {
+    const MirValue src = inst->args[0];
+    if (clx_value_type(cx, src) != MIR_STR) {
+      clx_copy_leaf(cx, inst->res, 0, src, mir_word_leaf((MirWord)inst->imm.a));
+      return true;
+    }
+    const cl_val w1 = clx_get(cx, src, 1);
+    const cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
+    if (inst->imm.a == MWD_LEN) {
+      clx_set(cx, inst->res, 0, cl_select(f, is_inline, cl_band(f, cl_ushr(f, w1, clx_const(cx, MS_STRING_INLINE_SHIFT)), clx_const(cx, MS_STRING_INLINE_MAX)), cl_band(f, w1, clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK))));
+      return true;
+    }
+    const cl_val cell = cl_stack_addr(f, cl_stack_slot(f, 16, 3), 0);
+    cl_store(f, CL_NOTRAP, clx_get(cx, src, 0), cell, 0); cl_store(f, CL_NOTRAP, w1, cell, 8);
+    clx_set(cx, inst->res, 0, cl_select(f, is_inline, cell, clx_get(cx, src, 0)));
     return true;
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
@@ -234,8 +241,7 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
-    const bool is_map = !is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res));
-    if (count == 0) { for (uint32_t l = 0; l < (is_map ? MIR_MAP_WORDS : 3u); l++) clx_set(cx, inst->res, l, clx_const(cx, 0)); return true; }
+    if (count == 0) { zero_value(cx, inst->res); return true; }
     const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
     const cl_val image = cl_data_addr(f, cx->mod->syms[sym]);
@@ -251,8 +257,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- SIMD vector operations ---- */
 
-static MirTyKind lane_kind(const ClCx *cx, MirValue vec) { return (MirTyKind)mir_ty_data(cx->module, mir_ty_data(cx->module, clx_value_type(cx, vec))->elem)->kind; }
-static bool lane_is_float(MirTyKind k) { return k == MK_FLOAT32 || k == MK_FLOAT; }
 static bool lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
 
 static cl_val wrap_lane(ClCx *cx, MirTyKind kind, cl_val v) {
@@ -261,26 +265,34 @@ static cl_val wrap_lane(ClCx *cx, MirTyKind kind, cl_val v) {
   return cl_cast(cx->fb, lane_is_unsigned(kind) ? CL_UEXTEND : CL_SEXTEND, CL_I64, cl_cast(cx->fb, CL_IREDUCE, width, v));
 }
 
-static cl_val lane_bin(ClCx *cx, MirVBin kind, MirTyKind lane, cl_val a, cl_val b) {
-  cl_fn *f = cx->fb; const bool fp = lane_is_float(lane);
+static cl_val lane_bin(ClCx *cx, MirBin kind, MirTyKind lane, cl_val a, cl_val b) {
+  cl_fn *f = cx->fb;
   switch (kind) {
-  case MVB_ADD: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fadd(f, a, b)) : cl_fadd(f, a, b)) : wrap_lane(cx, lane, cl_iadd(f, a, b));
-  case MVB_SUB: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fsub(f, a, b)) : cl_fsub(f, a, b)) : wrap_lane(cx, lane, cl_isub(f, a, b));
-  case MVB_MUL: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fmul(f, a, b)) : cl_fmul(f, a, b)) : wrap_lane(cx, lane, cl_imul(f, a, b));
-  case MVB_DIV: return lane == MK_FLOAT32 ? round_to_float32(cx, cl_fdiv(f, a, b)) : cl_fdiv(f, a, b);
-  case MVB_AND: return cl_band(f, a, b);
-  case MVB_OR: return cl_bor(f, a, b);
-  case MVB_XOR: return cl_bxor(f, a, b);
-  case MVB_SHL: return wrap_lane(cx, lane, cl_ishl(f, a, b));
-  case MVB_LSHR: return cl_ushr(f, a, b);
-  case MVB_ASHR: return cl_sshr(f, a, b);
-  case MVB_SMIN: return cl_select(f, cl_icmp(f, CL_SLT, a, b), a, b);
-  case MVB_SMAX: return cl_select(f, cl_icmp(f, CL_SGT, a, b), a, b);
-  case MVB_UMIN: return cl_select(f, cl_icmp(f, CL_ULT, a, b), a, b);
-  case MVB_UMAX: return cl_select(f, cl_icmp(f, CL_UGT, a, b), a, b);
-  case MVB_FMIN: return cl_select(f, cl_fcmp(f, CL_FLT, a, b), a, b);
-  case MVB_FMAX: return cl_select(f, cl_fcmp(f, CL_FGT, a, b), a, b);
-  case MVB_COUNT: break;
+  case MB_FDIV: return lane == MK_FLOAT32 ? round_to_float32(cx, cl_fdiv(f, a, b)) : cl_fdiv(f, a, b);
+  case MB_ADD: case MB_SUB: case MB_MUL: {
+    if (lane == MK_FLOAT32 || lane == MK_FLOAT) {
+      const cl_val v = cl_binary(f, kind == MB_ADD ? CL_FADD : kind == MB_SUB ? CL_FSUB : CL_FMUL, a, b);
+      return lane == MK_FLOAT32 ? round_to_float32(cx, v) : v;
+    }
+    return wrap_lane(cx, lane, cl_binary(f, kind == MB_ADD ? CL_IADD : kind == MB_SUB ? CL_ISUB : CL_IMUL, a, b));
+  }
+  case MB_SDIV: return cl_binary(f, CL_SDIV, a, b);
+  case MB_SREM: return cl_binary(f, CL_SREM, a, b);
+  case MB_AND: return cl_band(f, a, b);
+  case MB_OR: return cl_bor(f, a, b);
+  case MB_XOR: return cl_bxor(f, a, b);
+  case MB_ROTL: return cl_binary(f, CL_ROTL, a, b);
+  case MB_ROTR: return cl_binary(f, CL_ROTR, a, b);
+  case MB_SHL: return wrap_lane(cx, lane, cl_ishl(f, a, b));
+  case MB_LSHR: return cl_ushr(f, a, b);
+  case MB_ASHR: return cl_sshr(f, a, b);
+  case MB_SMIN: return cl_select(f, cl_icmp(f, CL_SLT, a, b), a, b);
+  case MB_SMAX: return cl_select(f, cl_icmp(f, CL_SGT, a, b), a, b);
+  case MB_UMIN: return cl_select(f, cl_icmp(f, CL_ULT, a, b), a, b);
+  case MB_UMAX: return cl_select(f, cl_icmp(f, CL_UGT, a, b), a, b);
+  case MB_FMIN: return cl_select(f, cl_fcmp(f, CL_FLT, a, b), a, b);
+  case MB_FMAX: return cl_select(f, cl_fcmp(f, CL_FGT, a, b), a, b);
+  case MB_COUNT: break;
   }
   return a;
 }
@@ -289,32 +301,13 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true; cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
   case MOP_VecSplat: for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++) clx_set(cx, inst->res, i, clx_arg(cx, inst, 0)); return true;
-  case MOP_VecBin: {
-    const MirTyKind lane = lane_kind(cx, inst->res);
+  case MOP_Bin: {
+    const MirTyData *d = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
+    /* Scalar integers stay widened. Vector arithmetic wraps at the lane width. */
+    const MirTyKind lane = d->kind == MK_VEC ? (MirTyKind)mir_ty_data(cx->module, d->elem)->kind
+                                             : d->kind == MK_FLOAT32 || d->kind == MK_FLOAT ? (MirTyKind)d->kind : MK_INT;
     for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, lane_bin(cx, (MirVBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
-    return true;
-  }
-  case MOP_VecCmp: {
-    static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
-    static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-    const bool fp = lane_is_float(lane_kind(cx, inst->args[0]));
-    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, fp ? cl_fcmp(f, FC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i))
-                                   : cl_icmp(f, IC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
-    return true;
-  }
-  case MOP_VecSelect:
-    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, cl_select(f, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i), clx_get(cx, inst->args[2], i)));
-    return true;
-  case MOP_VecLoad: case MOP_VecStore: {
-    const bool load = inst->op == MOP_VecLoad; const MirValue vec = load ? inst->res : inst->args[1];
-    const MsSpan leaves = clx_value_leaves(cx, vec); const cl_val base = clx_arg(cx, inst, 0);
-    for (uint32_t i = 0; i < leaves.len; i++) {
-      const int32_t at = (int32_t)(i * mir_leaf_size(leaves.ptr[i]));
-      if (load) clx_load_leaf(cx, leaves.ptr[i], vec, i, base, at); else clx_store_leaf(cx, leaves.ptr[i], vec, i, base, at);
-    }
+      clx_set(cx, inst->res, i, lane_bin(cx, (MirBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
     return true;
   }
   case MOP_VecLane: {
@@ -585,7 +578,6 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
 
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_FuncAddr) { clx_set(cx, inst->res, 0, cl_func_addr(cx->fb, cx->mod->funcs[inst->imm.a])); return true; }
   if (inst->op != MOP_Call) { *handled = false; return true; }
   if (mir_call_ext(inst)) return call_runtime(cx, inst);
   if (mir_call_ind(inst)) { const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 16); call_function(cx, inst, &code, NULL); return true; }

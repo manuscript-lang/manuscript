@@ -545,11 +545,8 @@ static MirValue hl_splat_const(HirLowerCtx *hl, MirTy vec, int64_t bits) {
   const MirValue lane = elem == MIR_BOOL ? mir_b_bconst(hl->b, bits != 0) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bits), elem);
   return mir_b_emit1(hl->b, MOP_VecSplat, lane, mir_imm_none(), vec);
 }
-static MirValue hl_vec_bin(HirLowerCtx *hl, MirVBin k, MirValue a, MirValue b) {
-  return mir_b_emit2(hl->b, MOP_VecBin, a, b, mir_imm_kind((uint32_t)k), mir_b_ty(hl->b, a));
-}
 static MirValue hl_vec_cmp(HirLowerCtx *hl, MirCc cc, MirValue a, MirValue b) {
-  return mir_b_emit2(hl->b, MOP_VecCmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
+  return mir_b_emit2(hl->b, MOP_Cmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
 }
 static MirValue hl_vec_shuf(HirLowerCtx *hl, MirVShuf k, int64_t amt, MirValue a, MirValue b) {
   MirImm imm = mir_imm_kind((uint32_t)k);
@@ -564,8 +561,8 @@ static MirValue hl_vec_truth(HirLowerCtx *hl, MirValue v, MirVRed k) {
 
 bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out) {
   static const struct { const char *name; int kind, cc; } OPS[] = {
-      {"add", MVB_ADD, -1}, {"subtract", MVB_SUB, -1}, {"multiply", MVB_MUL, -1}, {"divide", MVB_DIV, -1},
-      {"bit_and", MVB_AND, -1}, {"bit_or", MVB_OR, -1}, {"bit_xor", MVB_XOR, -1},
+      {"add", MB_ADD, -1}, {"subtract", MB_SUB, -1}, {"multiply", MB_MUL, -1}, {"divide", MB_FDIV, -1},
+      {"bit_and", MB_AND, -1}, {"bit_or", MB_OR, -1}, {"bit_xor", MB_XOR, -1},
       {"equal_lanes", -1, MCC_EQ}, {"not_equal_lanes", -1, MCC_NE}, {"less_lanes", -1, MCC_LT},
       {"less_equal_lanes", -1, MCC_LE}, {"greater_lanes", -1, MCC_GT}, {"greater_equal_lanes", -1, MCC_GE},
   };
@@ -574,17 +571,17 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
   const bool is_flt = hl_ty_is_float(elem), is_uns = hl_ty_is_unsigned(hl->cx->module, elem);
   for (size_t i = 0; argc == 2 && i < MS_COUNT_OF(OPS); i++) {
     if (!ms_span_is_text(op, OPS[i].name)) continue;
-    if (OPS[i].kind >= 0) return *out = hl_vec_bin(hl, (MirVBin)OPS[i].kind, args[0], args[1]), true;
+    if (OPS[i].kind >= 0) return *out = mir_b_binary(hl->b, (MirBin)OPS[i].kind, args[0], args[1]), true;
     return *out = hl_vec_cmp(hl, is_uns ? mir_cc_unsigned((MirCc)OPS[i].cc) : (MirCc)OPS[i].cc, args[0], args[1]), true;
   }
   if (argc == 2 && (ms_span_is_text(op, "min") || ms_span_is_text(op, "max"))) {
     const bool lo = ms_span_is_text(op, "min");
-    const MirVBin k = is_flt ? (lo ? MVB_FMIN : MVB_FMAX) : is_uns ? (lo ? MVB_UMIN : MVB_UMAX) : (lo ? MVB_SMIN : MVB_SMAX);
-    return *out = hl_vec_bin(hl, k, args[0], args[1]), true;
+    const MirBin k = is_flt ? (lo ? MB_FMIN : MB_FMAX) : is_uns ? (lo ? MB_UMIN : MB_UMAX) : (lo ? MB_SMIN : MB_SMAX);
+    return *out = mir_b_binary(hl->b, k, args[0], args[1]), true;
   }
   if (argc == 1 && ms_span_is_text(op, "bit_not")) {
     const int64_t ones = lane == MK_BOOL ? 1 : lane == MK_UINT8 ? 0xff : lane == MK_UINT16 ? 0xffff : lane == MK_UINT32 ? INT64_C(0xffffffff) : INT64_C(-1);
-    return *out = hl_vec_bin(hl, MVB_XOR, args[0], hl_splat_const(hl, vec, ones)), true;
+    return *out = mir_b_binary(hl->b, MB_XOR, args[0], hl_splat_const(hl, vec, ones)), true;
   }
   if (argc == 1 && ms_span_is_text(op, "negate")) {
     MirValue zero;
@@ -596,10 +593,10 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     } else {
       zero = hl_splat_const(hl, vec, 0);
     }
-    return *out = hl_vec_bin(hl, MVB_SUB, zero, args[0]), true;
+    return *out = mir_b_binary(hl->b, MB_SUB, zero, args[0]), true;
   }
   if (argc == 3 && ms_span_is_text(op, "select")) {
-    return *out = mir_b_emit3(hl->b, MOP_VecSelect, args[1], args[0], args[2], mir_imm_none(), vec), true;
+    return *out = mir_b_select(hl->b, args[1], args[0], args[2]), true;
   }
   if (argc == 2 && ms_span_is_text(op, "lane")) {
     const MirValue at = mir_b_emit2(hl->b, MOP_BoundsChk, args[1], mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id), mir_imm_none(), MIR_INT);
@@ -615,11 +612,11 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     const MirValue past = mir_b_icmp(hl->b, MCC_GT, args[1], mir_b_iconst(hl->b, last));
     MirValue amt = mir_b_select(hl->b, past, mir_b_iconst(hl->b, last), args[1]);
     if (elem != MIR_INT) amt = mir_b_emit1(hl->b, MOP_Conv, amt, mir_imm_none(), elem);
-    const MirVBin vop = left ? MVB_SHL : is_uns ? MVB_LSHR : MVB_ASHR;
-    const MirValue shifted = hl_vec_bin(hl, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
-    if (vop == MVB_ASHR) return *out = shifted, true;
+    const MirBin vop = left ? MB_SHL : is_uns ? MB_LSHR : MB_ASHR;
+    const MirValue shifted = mir_b_binary(hl->b, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
+    if (vop == MB_ASHR) return *out = shifted, true;
     const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), hl_mask_type(hl, vec));
-    return *out = mir_b_emit3(hl->b, MOP_VecSelect, mask, hl_splat_const(hl, vec, 0), shifted, mir_imm_none(), vec), true;
+    return *out = mir_b_select(hl->b, mask, hl_splat_const(hl, vec, 0), shifted), true;
   }
   if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {
     const int64_t lanes = (int64_t)mir_ty_data(hl->cx->module, vec)->id;
@@ -627,7 +624,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     MirValue res = args[0];
     for (int64_t k = 1; k < lanes; k++) {
       const MirValue here = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_icmp(hl->b, MCC_EQ, low, mir_b_iconst(hl->b, k)), mir_imm_none(), hl_mask_type(hl, vec));
-      res = mir_b_emit3(hl->b, MOP_VecSelect, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res, mir_imm_none(), vec);
+      res = mir_b_select(hl->b, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res);
     }
     return *out = res, true;
   }
@@ -659,12 +656,12 @@ static MirValue hl_simd_seq_addr(HirLowerCtx *hl, MirValue seq, MirValue index, 
 }
 
 MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec) {
-  return mir_b_emit1(hl->b, MOP_VecLoad, hl_simd_seq_addr(hl, seq, index, vec), mir_imm_none(), vec);
+  return mir_b_emit1(hl->b, MOP_Load, hl_simd_seq_addr(hl, seq, index, vec), (MirImm){.b = 1}, vec);
 }
 
 void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec) {
   const MirValue a[2] = {hl_simd_seq_addr(hl, seq, index, mir_b_ty(hl->b, vec)), vec};
-  (void)mir_b_emit(hl->b, MOP_VecStore, a, 2, mir_imm_none(), MIR_NONE);
+  (void)mir_b_emit(hl->b, MOP_Store, a, 2, (MirImm){.b = 1}, MIR_NONE);
 }
 
 bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out) {

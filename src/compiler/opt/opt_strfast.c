@@ -40,7 +40,7 @@ static void sf_store_pair(MirBuilder *b, MirValue p, MirValue w0, MirValue w1) {
 }
 static MirValue sf_byte(MirBuilder *b, MirValue p, MirValue i) { return sf_loadu(b, sf_past(b, p, i), 1); }
 static MirValue sf_int(MirBuilder *b, MirOp op, MirValue x, int64_t k) { return mir_b_binop(b, op, x, mir_b_iconst(b, k)); }
-static MirValue sf_shift(MirBuilder *b, MirShift s, MirValue x, int64_t k) { return mir_b_shift(b, s, x, mir_b_iconst(b, k)); }
+static MirValue sf_shift(MirBuilder *b, MirBin s, MirValue x, int64_t k) { return mir_b_binary(b, s, x, mir_b_iconst(b, k)); }
 static MirValue sf_icmp_k(MirBuilder *b, MirCc cc, MirValue x, int64_t k) { return mir_b_icmp(b, cc, x, mir_b_iconst(b, k)); }
 static MirValue sf_and(MirBuilder *b, MirValue a, MirValue c) { return mir_b_binop(b, MOP_And, a, c); }
 static MirValue sf_or(MirBuilder *b, MirValue a, MirValue c) { return mir_b_binop(b, MOP_Or, a, c); }
@@ -54,10 +54,10 @@ static MirVar sf_ivar(MirBuilder *b, MirValue init) {
   mir_b_def_var(b, v, init);
   return v;
 }
-static MirValue sf_str_tag(MirBuilder *b, MirValue w1) { return sf_shift(b, MSH_USHR, w1, MS_STRING_TAG_SHIFT); }
+static MirValue sf_str_tag(MirBuilder *b, MirValue w1) { return sf_shift(b, MB_LSHR, w1, MS_STRING_TAG_SHIFT); }
 static MirValue sf_str_is_inline(MirBuilder *b, MirValue w1) { return sf_icmp_k(b, MCC_EQ, sf_str_tag(b, w1), SF_TAG_INLINE); }
 static MirValue sf_str_inline_len(MirBuilder *b, MirValue w1) {
-  return sf_int(b, MOP_And, sf_shift(b, MSH_USHR, w1, MS_STRING_INLINE_SHIFT), MS_STRING_INLINE_MAX);
+  return sf_int(b, MOP_And, sf_shift(b, MB_LSHR, w1, MS_STRING_INLINE_SHIFT), MS_STRING_INLINE_MAX);
 }
 static MirValue sf_str_flat_len(MirBuilder *b, MirValue w1) { return sf_int(b, MOP_And, w1, (int64_t)MS_STRING_LENGTH_MASK); }
 
@@ -129,7 +129,7 @@ static void sf_affix(MirBuilder *b, uint32_t slow_ext, bool end, bool equal) {
   mir_b_switch_to(b, four);
   mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 4), 0));
   mir_b_switch_to(b, tiny);
-  const MirValue ks[3] = {zero, sf_shift(b, MSH_USHR, p.len, 1), sf_int(b, MOP_ISub, p.len, 1)};
+  const MirValue ks[3] = {zero, sf_shift(b, MB_LSHR, p.len, 1), sf_int(b, MOP_ISub, p.len, 1)};
   MirValue diff = zero;
   for (uint32_t k = 0; k < 3; k++) diff = sf_or(b, diff, mir_b_binop(b, MOP_Xor, sf_byte(b, win, ks[k]), sf_byte(b, p.data, ks[k])));
   mir_b_ret(b, sf_icmp_k(b, MCC_EQ, diff, 0));
@@ -175,9 +175,9 @@ static void sf_compare(MirBuilder *b, uint32_t slow_ext) {
   const MirValue lx = sf_str_inline_len(b, x1), ly = sf_str_inline_len(b, y1);
   mir_b_ret(b, mir_b_select(b, mir_b_icmp(b, MCC_LT, lx, ly), minus, mir_b_select(b, mir_b_icmp(b, MCC_GT, lx, ly), plus, zero)));
   mir_b_switch_to(b, wdiff);
-  const MirValue sh = sf_int(b, MOP_And, mir_b_emit1(b, MOP_BitCount, dd, mir_imm_kind(MBC_CTZ), MIR_INT), -8);
-  const MirValue xb = sf_int(b, MOP_And, mir_b_shift(b, MSH_USHR, dx, sh), 255);
-  const MirValue yb = sf_int(b, MOP_And, mir_b_shift(b, MSH_USHR, dy, sh), 255);
+  const MirValue sh = sf_int(b, MOP_And, mir_b_emit1(b, MOP_Unary, dd, mir_imm_kind(MU_CTZ), MIR_INT), -8);
+  const MirValue xb = sf_int(b, MOP_And, mir_b_binary(b, MB_LSHR, dx, sh), 255);
+  const MirValue yb = sf_int(b, MOP_And, mir_b_binary(b, MB_LSHR, dy, sh), 255);
   mir_b_ret(b, mir_b_select(b, mir_b_icmp(b, MCC_LT, xb, yb), minus, plus));
   mir_b_switch_to(b, general);
   const SfBytes xs = sf_str_bytes(b, sx), ys = sf_str_bytes(b, sy);
@@ -303,24 +303,24 @@ static void sf_pack_inline(MirBuilder *b, MirValue out, MirValue p, MirValue n) 
   const MirVar low = sf_ivar(b, zero), high = sf_ivar(b, zero);
   mir_b_cond_enter(b, sf_icmp_k(b, MCC_GE, n, 8), big, rest);
   const MirValue tail8 = sf_loadu(b, sf_past(b, p, sf_int(b, MOP_ISub, n, 8)), 8);
-  const MirValue by8 = sf_shift(b, MSH_SHL, mir_b_binop(b, MOP_ISub, mir_b_iconst(b, 15), n), 3);
+  const MirValue by8 = sf_shift(b, MB_SHL, mir_b_binop(b, MOP_ISub, mir_b_iconst(b, 15), n), 3);
   mir_b_def_var(b, low, sf_loadu(b, p, 8));
-  mir_b_def_var(b, high, mir_b_shift(b, MSH_USHR, sf_shift(b, MSH_USHR, tail8, 8), by8));
+  mir_b_def_var(b, high, mir_b_binary(b, MB_LSHR, sf_shift(b, MB_LSHR, tail8, 8), by8));
   mir_b_jmp(b, join);
   mir_b_switch_to(b, rest);
   mir_b_cond_enter(b, sf_icmp_k(b, MCC_GE, n, 4), mid, tiny);
   const MirValue back4 = sf_int(b, MOP_ISub, n, 4), tail4 = sf_loadu(b, sf_past(b, p, back4), 4);
-  mir_b_def_var(b, low, sf_or(b, sf_loadu(b, p, 4), mir_b_shift(b, MSH_SHL, tail4, sf_shift(b, MSH_SHL, back4, 3))));
+  mir_b_def_var(b, low, sf_or(b, sf_loadu(b, p, 4), mir_b_binary(b, MB_SHL, tail4, sf_shift(b, MB_SHL, back4, 3))));
   mir_b_jmp(b, join);
   mir_b_switch_to(b, tiny);
   mir_b_cond_enter(b, mir_b_icmp(b, MCC_GT, n, zero), small, join);
-  const MirValue half = sf_shift(b, MSH_USHR, n, 1), last = sf_int(b, MOP_ISub, n, 1);
-  const MirValue mid_up = mir_b_shift(b, MSH_SHL, sf_byte(b, p, half), sf_shift(b, MSH_SHL, half, 3));
-  const MirValue last_up = mir_b_shift(b, MSH_SHL, sf_byte(b, p, last), sf_shift(b, MSH_SHL, last, 3));
+  const MirValue half = sf_shift(b, MB_LSHR, n, 1), last = sf_int(b, MOP_ISub, n, 1);
+  const MirValue mid_up = mir_b_binary(b, MB_SHL, sf_byte(b, p, half), sf_shift(b, MB_SHL, half, 3));
+  const MirValue last_up = mir_b_binary(b, MB_SHL, sf_byte(b, p, last), sf_shift(b, MB_SHL, last, 3));
   mir_b_def_var(b, low, sf_or(b, sf_or(b, sf_loadu(b, p, 1), mid_up), last_up));
   mir_b_jmp(b, join);
   mir_b_enter(b, join);
-  const MirValue tagged = sf_int(b, MOP_Or, sf_shift(b, MSH_SHL, n, MS_STRING_INLINE_SHIFT), (int64_t)(UINT64_C(1) << MS_STRING_TAG_SHIFT));
+  const MirValue tagged = sf_int(b, MOP_Or, sf_shift(b, MB_SHL, n, MS_STRING_INLINE_SHIFT), (int64_t)(UINT64_C(1) << MS_STRING_TAG_SHIFT));
   sf_store_pair(b, out, mir_b_use_var(b, low), sf_or(b, tagged, mir_b_use_var(b, high)));
 }
 
@@ -420,7 +420,7 @@ static void sf_copy_short(MirBuilder *b, MirValue src, MirValue dst, MirValue n)
   sf_storeu(b, sf_past(b, dst, b4), sf_loadu(b, sf_past(b, src, b4), 4), 4);
   mir_b_jmp(b, done);
   mir_b_switch_to(b, small);
-  const MirValue half = sf_shift(b, MSH_USHR, n, 1), last = sf_int(b, MOP_ISub, n, 1);
+  const MirValue half = sf_shift(b, MB_LSHR, n, 1), last = sf_int(b, MOP_ISub, n, 1);
   sf_storeu(b, dst, sf_loadu(b, src, 1), 1);
   sf_storeu(b, sf_past(b, dst, half), sf_loadu(b, sf_past(b, src, half), 1), 1);
   sf_storeu(b, sf_past(b, dst, last), sf_loadu(b, sf_past(b, src, last), 1), 1);
@@ -440,7 +440,7 @@ static uint32_t sf_build_append(MirModule *m, uint32_t slow_ext) {
   const MirValue bw0 = sf_load(&b, sb, 0, MIR_INT), bw1 = sf_load(&b, sb, SF_WORD, MIR_INT);
   const MirValue zero = mir_b_iconst(&b, 0), la = sf_str_flat_len(&b, aw1), inl_b = sf_str_is_inline(&b, bw1);
   const MirValue lb = mir_b_select(&b, inl_b, sf_str_inline_len(&b, bw1), sf_str_flat_len(&b, bw1));
-  const MirValue spare = sf_int(&b, MOP_And, sf_shift(&b, MSH_USHR, aw1, SF_SPARE_SHIFT), (int64_t)SF_SPARE_MASK);
+  const MirValue spare = sf_int(&b, MOP_And, sf_shift(&b, MB_LSHR, aw1, SF_SPARE_SHIFT), (int64_t)SF_SPARE_MASK);
   const MirValue end = mir_b_binop(&b, MOP_IAdd, aw0, la);
   const MirValue apart = sf_or(&b, inl_b, sf_or(&b, mir_b_icmp(&b, MCC_ULT, bw0, aw0), mir_b_icmp(&b, MCC_UGT, bw0, end)));
   const MirValue b_ascii_inl = mir_b_icmp(
@@ -457,7 +457,7 @@ static uint32_t sf_build_append(MirModule *m, uint32_t slow_ext) {
   mir_b_cond_enter(&b, sf_all(&b, conds, 7), fast, slow);
   const MirValue from = mir_b_select(&b, inl_b, sb, sf_load(&b, sb, 0, MIR_PTR));
   sf_copy_short(&b, from, sf_past(&b, sf_load(&b, sa, 0, MIR_PTR), la), lb);
-  const MirValue tagged = mir_b_binop(&b, MOP_ISub, mir_b_binop(&b, MOP_IAdd, aw1, lb), sf_shift(&b, MSH_SHL, lb, SF_SPARE_SHIFT));
+  const MirValue tagged = mir_b_binop(&b, MOP_ISub, mir_b_binop(&b, MOP_IAdd, aw1, lb), sf_shift(&b, MB_SHL, lb, SF_SPARE_SHIFT));
   mir_b_store(&b, sf_add(&b, sa, SF_WORD), tagged);
   mir_b_ret(&b, mir_b_take(&b, sa, MIR_STR));
   mir_b_switch_to(&b, slow);
@@ -809,7 +809,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
       MirValue mul_v = MIR_NONE, addr_v = MIR_NONE, load_v = MIR_NONE;
       for (uint32_t i = 0; i < lbd->insts.len; i++) {
         const MirInst *in = &lbd->insts.ptr[i];
-        if (in->op == MOP_IBin && in->imm.a == MIB_MUL && in->args[0] == chk_v && sv_is_const_int(defs, in->args[1], 16))
+        if (in->op == MOP_Bin && in->imm.a == MB_MUL && in->args[0] == chk_v && sv_is_const_int(defs, in->args[1], 16))
           mul_v = in->res;
         else if (in->op == MOP_PtrAdd && in->args[0] == ptr_v &&
                  ((mul_v != MIR_NONE && in->args[1] == mul_v) || sv_is_const_int(defs, in->args[1], 0)))

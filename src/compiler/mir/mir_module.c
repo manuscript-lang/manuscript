@@ -16,19 +16,19 @@ const MirOpInfo mir_op_info[MOP_COUNT] = {
 
 #define MIR_KIND_TABLE(name, list) static const char *const name[] = { list(MIR_KNAME) };
 #define MIR_KNAME(id, s) s,
-MIR_KIND_TABLE(fbin_names, MIR_FBIN_LIST)     MIR_KIND_TABLE(fun_names, MIR_FUN_LIST)
-MIR_KIND_TABLE(shift_names, MIR_SHIFT_LIST)   MIR_KIND_TABLE(cast_names, MIR_CAST_LIST)
-MIR_KIND_TABLE(bitcount_names, MIR_BITCOUNT_LIST) MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
-MIR_KIND_TABLE(ibin_names, MIR_IBIN_LIST)     MIR_KIND_TABLE(ichk_names, MIR_ICHK_LIST)
-MIR_KIND_TABLE(vbin_names, MIR_VBIN_LIST)     MIR_KIND_TABLE(vshuf_names, MIR_VSHUF_LIST)
+MIR_KIND_TABLE(unary_names, MIR_UNARY_LIST)
+MIR_KIND_TABLE(cast_names, MIR_CAST_LIST)
+MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
+MIR_KIND_TABLE(bin_names, MIR_BIN_LIST)     MIR_KIND_TABLE(ichk_names, MIR_ICHK_LIST)
+MIR_KIND_TABLE(vshuf_names, MIR_VSHUF_LIST)
 MIR_KIND_TABLE(vred_names, MIR_VRED_LIST)
 #undef MIR_KNAME
 #undef MIR_KIND_TABLE
 
 static const struct { const char *const *names; uint32_t count; } kind_table[MOP_COUNT] = {
-    [MOP_FBin] = {fbin_names, MFB_COUNT}, [MOP_FUn] = {fun_names, MFU_COUNT}, [MOP_Shift] = {shift_names, MSH_COUNT},
-    [MOP_Cast] = {cast_names, MCA_COUNT}, [MOP_BitCount] = {bitcount_names, MBC_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
-    [MOP_IBin] = {ibin_names, MIB_COUNT}, [MOP_IBinChk] = {ichk_names, MIC_COUNT}, [MOP_VecBin] = {vbin_names, MVB_COUNT},
+    [MOP_Unary] = {unary_names, MU_COUNT},
+    [MOP_Cast] = {cast_names, MCA_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
+    [MOP_Bin] = {bin_names, MB_COUNT}, [MOP_IBinChk] = {ichk_names, MIC_COUNT},
     [MOP_VecReduce] = {vred_names, MVR_COUNT}, [MOP_VecShuffle] = {vshuf_names, MVS_COUNT},
 };
 
@@ -556,10 +556,10 @@ MirValue mir_b_emit(MirBuilder *builder, MirOp op, const MirValue *args, uint32_
 MirValue mir_b_iconst(MirBuilder *builder, int64_t v) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){.tag = MI_INT, .i = v}, MIR_INT); }
 MirValue mir_b_bconst(MirBuilder *builder, bool v) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = v ? 1u : 0u}, MIR_BOOL); }
 MirValue mir_b_unit(MirBuilder *builder) { return mir_b_emit(builder, MOP_Const, NULL, 0, (MirImm){0}, MIR_VOID); }
-MirValue mir_b_shift(MirBuilder *b, MirShift kind, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_Shift, args, 2, mir_imm_kind(kind), mir_b_ty(b, l)); }
-MirValue mir_b_binop(MirBuilder *b, MirOp op, MirValue l, MirValue r) { const MirValue args[2] = {l, r}; return mir_b_emit(b, op, args, 2, (MirImm){0}, mir_b_ty(b, l)); }
+MirValue mir_b_binary(MirBuilder *b, MirBin kind, MirValue l, MirValue r) { return mir_b_emit2(b, MOP_Bin, l, r, mir_imm_kind(kind), mir_b_ty(b, l)); }
+MirValue mir_b_binop(MirBuilder *b, MirOp op, MirValue l, MirValue r) { return mir_b_emit2(b, op, l, r, mir_imm_none(), mir_b_ty(b, l)); }
 MirValue mir_b_icmp(MirBuilder *b, MirCc cc, MirValue l, MirValue r) {
-  const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_ICmp, args, 2, mir_imm_cc(mir_b_ty(b, l) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc), MIR_BOOL);
+  const MirValue args[2] = {l, r}; return mir_b_emit(b, MOP_Cmp, args, 2, mir_imm_cc(mir_b_ty(b, l) == MIR_UINT64 ? mir_cc_unsigned(cc) : cc), MIR_BOOL);
 }
 MirValue mir_b_select(MirBuilder *b, MirValue c, MirValue y, MirValue n) { const MirValue args[3] = {c, y, n}; return mir_b_emit(b, MOP_Select, args, 3, (MirImm){0}, mir_b_ty(b, y)); }
 MirValue mir_b_call_rt(MirBuilder *b, uint32_t ext, const MirValue *args, uint32_t nargs) { return mir_b_emit(b, MOP_Call, args, nargs, (MirImm){.tag = MI_EXT, .a = ext}, b->module->externs.ptr[ext].ret); }

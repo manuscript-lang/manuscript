@@ -210,9 +210,9 @@ bool fn_number_bits(MsSpan text, uint64_t *out) {
 /* ---- structural equality and array hashing for generated descriptor glue ---- */
 
 static MirValue emit_hash_mix(MirBuilder *b, MirValue h) {
-  h = mir_b_binop(b, MOP_Xor, h, mir_b_shift(b, MSH_USHR, h, mir_b_iconst(b, 32)));
+  h = mir_b_binop(b, MOP_Xor, h, mir_b_binary(b, MB_LSHR, h, mir_b_iconst(b, 32)));
   h = mir_b_binop(b, MOP_IMul, h, mir_b_iconst(b, (int64_t)MS_HASH_K0));
-  return mir_b_binop(b, MOP_Xor, h, mir_b_shift(b, MSH_USHR, h, mir_b_iconst(b, 29)));
+  return mir_b_binop(b, MOP_Xor, h, mir_b_binary(b, MB_LSHR, h, mir_b_iconst(b, 29)));
 }
 
 MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy ty) {

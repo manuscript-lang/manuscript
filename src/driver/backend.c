@@ -678,8 +678,6 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     }
     return;
   }
-  case MOP_TypeDesc: hash_ty_canon(h, (MirTy)inst->imm.a); hash_mir_ref_canon(h, mir_data_desc(h->data, (MirTy)inst->imm.a)); return;
-  case MOP_Shape: hash_ty_canon(h, (MirTy)inst->imm.a); hash_mir_ref_canon(h, mir_data_shape(h->data, (MirTy)inst->imm.a)); return;
   default: break;
   }
   switch ((MirImmTag)inst->imm.tag) {
@@ -687,7 +685,7 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   case MI_STR: hash_span(h->ctx, ms_names_span(&h->module->strings, inst->imm.a)); break;
   case MI_FUNC: hash_func_id_canon(h, inst->imm.a); break;
   case MI_EXT: hash_extern_canon(h, inst->imm.a); break;
-  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); break;
+  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); if (mir_has_static_ref(inst)) hash_mir_ref_canon(h, mir_static_ref(h->data, inst)); break;
   case MI_TYPE: case MI_FIELD: hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); break;
   case MI_TYPEMASK:
     hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.c);

@@ -152,33 +152,12 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
 }
 
-/* ---- word leaves ---- */
-
-bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled) {
-  if ((MirOp)inst->op == MOP_Leaf) {
-    *handled = true;
-    emit_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a));
-    return true;
-  }
-  *handled = false;
-  return true;
-}
-
 /* ---- closures, interfaces, string/bytes ---- */
 
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   char env[40], at[24], callee[24], lead[48];
   switch ((MirOp)inst->op) {
-  case MOP_FuncAddr: {
-    MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
-    cx->out = &symbol;
-    emit_function_symbol(cx, inst->imm.a);
-    cx->out = out;
-    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_strbuild_span(&symbol));
-    ms_strbuild_free(&symbol);
-    return true;
-  }
   case MOP_ClosureCap:
   case MOP_ClosureCapAddr: {
     MirClosureLayout layout = mir_closure_layout(cx->layouts, cx->func);
@@ -254,11 +233,11 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out,
                        "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load i64, ptr %%p%u\n"
                        "  %%z%u = icmp eq i64 %%k%u, 0\n  %%m%u = select i1 %%z%u, i64 1, i64 %%k%u\n"
-                       "  %%d%u = call ptr @msrt_alloc(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
+                       "  %%d%u = call ptr @%s(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
                        "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
                        "  %%v%u.1 = add i64 %s, %u\n",
                        n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
-                       n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
+                       n, emit_builtin(cx, EMIT_ALLOC), n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
     return true;
   }
   case MOP_Call:
@@ -309,16 +288,21 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   uint32_t n = cx->next++;
   switch ((MirOp)inst->op) {
-  case MOP_StrBytes:
-    ms_strbuild_printf(cx->out,
+  case MOP_Leaf: {
+    if (emit_value_type(cx, inst->args[0]) != MIR_STR) {
+      emit_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a));
+      return true;
+    }
+    if (inst->imm.a == MWD_LEN) {
+      ms_strbuild_printf(cx->out,
                        "  %%o%uk = lshr i64 %%v%u.1, %d\n  %%o%ui = icmp eq i64 %%o%uk, %u\n"
                        "  %%o%us = lshr i64 %%v%u.1, %d\n  %%o%ush = and i64 %%o%us, %d\n"
                        "  %%o%ul = and i64 %%v%u.1, %llu\n  %%v%u = select i1 %%o%ui, i64 %%o%ush, i64 %%o%ul\n",
                        n, inst->args[0], MS_STRING_TAG_SHIFT, n, n, MS_STRING_TAG_INLINE,
                        n, inst->args[0], MS_STRING_INLINE_SHIFT, n, n, MS_STRING_INLINE_MAX,
                        n, inst->args[0], (unsigned long long)MS_STRING_LENGTH_MASK, inst->res, n, n, n);
-    return true;
-  case MOP_StrData: {
+      return true;
+    }
     char base[32];
     emit_text_name(base, sizeof base, "y", cx->cur_block, "_", cx->cur_index);
     ms_strbuild_printf(cx->out,

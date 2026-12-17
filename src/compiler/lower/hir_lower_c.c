@@ -10,7 +10,7 @@ static MirTy hl_c_entry_word(MirTy ty) {
 static MirValue hl_c_entry_low_bits(MirBuilder *b, MirValue w, uint32_t bits, bool is_signed) {
   if (!is_signed) return mir_b_binop(b, MOP_And, w, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
   const MirValue sh = mir_b_iconst(b, (int64_t)(64 - bits));
-  return mir_b_shift(b, MSH_SSHR, mir_b_shift(b, MSH_SHL, w, sh), sh);
+  return mir_b_binary(b, MB_ASHR, mir_b_binary(b, MB_SHL, w, sh), sh);
 }
 
 static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {
@@ -67,7 +67,7 @@ MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
     entry = lower_b_finish(&b);
     m->funcs.ptr[entry].linkage = ML_INTERNAL;
   }
-  return mir_b_emit0(hl->b, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
+  return mir_b_emit0(hl->b, MOP_StaticAddr, mir_imm_func(entry), MIR_PTR);
 }
 
 /* ---- C struct ABI load, store, and field offset helpers ---- */
@@ -114,7 +114,7 @@ static void hl_c_struct_xfer(HirLowerCtx *hl, MirValue ptr, MirValue ms_slot, Mi
 MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty) {
   if (ty == MIR_BOOL) {
     const MirValue byte = mir_b_emit1(hl->b, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
-    return mir_b_emit2(hl->b, MOP_ICmp, byte, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8),
+    return mir_b_emit2(hl->b, MOP_Cmp, byte, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8),
                        mir_imm_cc(MCC_NE), MIR_BOOL);
   }
   if (hl_c_is_scalar(hl->cx->module, ty)) {

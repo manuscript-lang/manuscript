@@ -22,6 +22,12 @@ typedef enum EmitWiden { EMIT_SAME, EMIT_SEXT, EMIT_ZEXT, EMIT_BOOL, EMIT_FPEXT,
 typedef struct EmitLeafKind { const char *reg, *mem; EmitWiden widen; } EmitLeafKind;
 typedef struct EmitAddr { char text[40]; } EmitAddr;
 
+typedef enum EmitBuiltin {
+  EMIT_ALLOC, EMIT_REALLOC, EMIT_FREE, EMIT_STRING_FREE,
+  EMIT_POST_INT_OVERFLOW, EMIT_POST_INT_RANGE, EMIT_POST_DIV_ZERO, EMIT_POST_REM_ZERO,
+  EMIT_POST_DIV_OVERFLOW, EMIT_POST_INDEX, EMIT_FAULT_POSTED, EMIT_BUILTIN_COUNT
+} EmitBuiltin;
+
 typedef struct EmitCx {
   const MirModule *module;
   const MirFunc *func;
@@ -30,6 +36,8 @@ typedef struct EmitCx {
   MsArena *arena;
   const MirData *data;
   const MirCgu *cgu;
+  MsSpanList runtime_data;
+  bool builtins[EMIT_BUILTIN_COUNT];
   bool multi, unwind_byte, unaligned, pure, avail;
   uint32_t next, cur_block, cur_index, cur_part, scope_base, body_scope, body_line;
   const char *why, *tbaa;
@@ -38,10 +46,13 @@ typedef struct EmitCx {
   const uint8_t *ptr_tbaa;
   const MirBlock *forward;
   const int64_t *iconst;
+  bool standalone;
+  bool **param_reads;
   EmitDebug *debug;
 } EmitCx;
 
 struct EmitDebug {
+  struct EmitLocationMap *locations;
   MsStrBuild nodes;
   uint32_t next, subprogram, cached, cached_line, cached_column, cached_scope, nfiles, func_file;
   uint32_t *file_nodes, *block_nodes, basic_types[16];
@@ -82,13 +93,12 @@ void emit_register_name(char *out, size_t capacity, const char *prefix, uint32_t
 void emit_text_name(char *out, size_t capacity, const char *prefix, uint32_t number, const char *suffix, uint32_t second);
 bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled);
-void emit_define_data(EmitCx *cx, bool define);
 
 /* ---- emit_ops.c ---- */
 EmitAddr emit_address(EmitCx *cx, const char *base, uint32_t offset);
 void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, EmitAddr address);
 void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, EmitAddr address);
-uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value);
+void emit_mark_param_read(EmitCx *cx, const MirInst *inst, uint32_t *uses);
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
@@ -99,8 +109,12 @@ void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t 
 void emit_pointer(EmitCx *cx, MirValue value, char *name, size_t capacity);
 void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, uint32_t src_index);
 void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
-void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count);
+const char *emit_builtin(EmitCx *cx, EmitBuiltin builtin);
+void emit_fault_if(EmitCx *cx, const char *condition, EmitBuiltin fault);
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled);
+static inline bool emit_scalar_shift(EmitCx *cx, const MirInst *inst) {
+  return mir_scalar_shift(cx->module, cx->func, inst) && inst->imm.a <= MB_ASHR;
+}
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);
@@ -117,7 +131,6 @@ bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* ---- emit_values.c ---- */
 bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
-bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);

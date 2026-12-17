@@ -1,29 +1,20 @@
-/* The MIR ops: id, text name, has a result, effects. Family ops (fbin, fun, shift, bitcount, cast) name their member in a MI_KIND immediate. */
+/* The MIR ops: id, text name, has a result, effects. Family ops (bin, unary, cast) name their member in a MI_KIND immediate. */
 MIR_OP(Const, "const", 1, 0) /* imm: MI_INT an integer or null, MI_FLOAT a float (its bits), MI_BOOL a bool, MI_NONE the void value */
 MIR_OP(Lit, "lit", 1, 0) /* imm: MI_STR a string literal, MI_INT a bytes literal (the blob index) */
 MIR_OP(Undef, "undef", 1, 0)
 MIR_OP(FaultSite, "fault.site", 1, MIR_E_FAULTS)
-MIR_OP(IBin, "ibin", 1, 0) /* imm: a MirIBin; `a`, `b` of one integer type (And, Or, Xor also bools): wrapping add, sub, mul, bit logic, high half of the unsigned product, and division and remainder whose operands the pass has proven safe */
+MIR_OP(Bin, "bin", 1, 0) /* MI_KIND MirBin on scalars or matching vectors. Scalar shift and rotate counts are modulo 64. Lane shifts take in-range counts. Integer arithmetic wraps. Signed division and remainder require proven-safe operands. */
 MIR_OP(IBinChk, "ibin.chk", 1, MIR_E_FAULTS) /* imm: a MirIChk; `a`, `b` of one integer type: faults on signed or unsigned overflow, division by zero or INT_MIN / -1 */
 MIR_OP(NarrowChk, "narrow.chk", 1, MIR_E_FAULTS)
 MIR_OP(BoundsChk, "bounds.chk", 1, MIR_E_FAULTS) /* `index`, `length`: faults unless 0 <= index < length; yields the index */
 MIR_OP(Conv, "conv", 1, 0)
-MIR_OP(Shift, "shift", 1, 0) /* imm: a MirShift; `value`, `count`: Int shifts and rotates, the count taken modulo 64 */
 MIR_OP(Not, "not", 1, 0)
-MIR_OP(ICmp, "icmp", 1, 0)
-MIR_OP(FCmp, "fcmp", 1, 0)
-MIR_OP(FBin, "fbin", 1, 0) /* imm: a MirFBin; `a`, `b` floats of one type */
-MIR_OP(FUn, "fun", 1, 0) /* imm: a MirFUn; one float */
-MIR_OP(BitCount, "bitcount", 1, 0) /* imm: a MirBitCount; one Int */
+MIR_OP(Cmp, "cmp", 1, 0) /* MI_CC on two values of one type. A scalar yields Bool, a vector yields a matching Bool mask. */
+MIR_OP(Unary, "unary", 1, 0) /* MI_KIND MirUnary on one scalar, preserving its type. Bit counts take Int. */
 MIR_OP(Cast, "cast", 1, 0) /* imm: a MirCast, `i` the float width (32 or 64) for f.bits and bits.f; one operand */
-MIR_OP(Leaf, "leaf", 1, 0) /* imm: a MirWord; one list, bytes or interface operand: its length, capacity, data pointer or table word */
-MIR_OP(Select, "select", 1, 0)
+MIR_OP(Leaf, "leaf", 1, 0) /* imm: a MirWord; length, capacity, data pointer or table word. Strings decode byte length or materialize inline data. */
+MIR_OP(Select, "select", 1, 0) /* Bool and two scalars, or a Bool mask and two vectors of matching lane count. Both choices have the result type. */
 MIR_OP(VecSplat, "vec.splat", 1, 0) /* a scalar of the lane type: every lane of the vector result holds it */
-MIR_OP(VecBin, "vec.bin", 1, 0) /* imm: a MirVBin; two vectors of one type: lane-wise, wrapping (min, max by signedness) */
-MIR_OP(VecCmp, "vec.cmp", 1, 0) /* imm: a MirCc; two vectors of one type: a bool vector of the same lane count */
-MIR_OP(VecSelect, "vec.select", 1, 0) /* a bool vector, then two vectors of one type: each lane from the first where the mask holds */
-MIR_OP(VecLoad, "vec.load", 1, MIR_E_READS) /* `ptr`: the lanes at that address, unaligned, in the memory layout of the lane type */
-MIR_OP(VecStore, "vec.store", 0, MIR_E_WRITES) /* `ptr`, vector: writes the lanes, unaligned */
 MIR_OP(VecLane, "vec.lane", 1, 0) /* vector, lane `index` (already checked): the lane */
 MIR_OP(VecShuffle, "vec.shuffle", 1, 0) /* imm: a MirVShuf (`i` the rotation); two vectors of one type: lanes of both chosen by a fixed pattern */
 MIR_OP(VecReduce, "vec.reduce", 1, 0) /* imm: a MirVRed; one bool vector folded to a bool */
@@ -40,8 +31,6 @@ MIR_OP(AltTake, "alt.take", 1, MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(Release, "release", 0, MIR_E_WRITES|MIR_E_OWNERSHIP) /* imm: a type mask (drops the marked fields of a type) or an alt mask (drops the marked payload of an alt case) */
 MIR_OP(Free, "free", 0, MIR_E_WRITES)
 MIR_OP(ConstView, "const.view", 1, 0)
-MIR_OP(StrBytes, "str.bytes", 1, 0)
-MIR_OP(StrData, "str.data", 1, 0)
 MIR_OP(MemCopy, "mem.copy", 0, MIR_E_READS|MIR_E_WRITES)
 MIR_OP(ClosureNew, "closure.new", 1, MIR_E_ALLOC)
 MIR_OP(ClosureCap, "closure.cap", 1, MIR_E_READS)
@@ -57,17 +46,16 @@ MIR_OP(DropIf, "drop.if", 0, MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(MoveOut, "move.out", 1, MIR_E_WRITES)
 MIR_OP(Forget, "forget", 0, MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(Slot, "slot", 1, 0)
-MIR_OP(Load, "load", 1, MIR_E_READS)
+MIR_OP(Load, "load", 1, MIR_E_READS) /* imm.b == 1 for unaligned reads, including SIMD lanes */
 MIR_OP(Take, "take", 1, MIR_E_READS|MIR_E_WRITES)
-MIR_OP(Store, "store", 0, MIR_E_WRITES)
+MIR_OP(Store, "store", 0, MIR_E_WRITES) /* imm.b == 1 for unaligned writes, including SIMD lanes */
 MIR_OP(Put, "put", 0, MIR_E_WRITES)
 MIR_OP(PtrField, "ptr.field", 1, 0)
 MIR_OP(PtrAlt, "ptr.alt", 1, MIR_E_READS) /* `ptr` to an alternative in memory: the address of one field of one case */
 MIR_OP(PtrAdd, "ptr.add", 1, 0)
 MIR_OP(PtrOf, "ptr.of", 1, MIR_E_READS) /* a read-only address of the borrowed value: where a by-value parameter already lives behind a pointer, that pointer; else a copy in the frame */
 MIR_OP(Call, "call", 1, MIR_E_READS|MIR_E_WRITES|MIR_E_FAULTS|MIR_E_OWNERSHIP|MIR_E_ALLOC|MIR_E_IO)
-MIR_OP(TypeDesc, "typedesc", 1, 0)
+MIR_OP(StaticAddr, "static.addr", 1, 0) /* MI_FUNC entry or MI_TY descriptor address, resolved after data placement */
 MIR_OP(Shape, "shape", 1, 0)
-MIR_OP(FuncAddr, "func.addr", 1, 0)
 MIR_OP(DepthEnter, "depth.enter", 0, MIR_E_FAULTS|MIR_E_IO)
 MIR_OP(StackNear, "stack.near", 1, MIR_E_IO)

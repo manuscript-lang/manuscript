@@ -107,7 +107,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- options and function lowering ---- */
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
-void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count);
 bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_lower_function(ClCx *cx);
 
@@ -119,6 +118,5 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
 cl_func clx_post_func(ClModule *mod, ClPost post);
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled);
-bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 #endif

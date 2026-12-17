@@ -64,7 +64,7 @@ typedef struct MsPromiseCell {
   _Atomic uint64_t waiter; /* 0, local MS_WAIT_WORD_TASK | handle, or cross-isolate MsToken */
   _Atomic uint64_t runner_task; /* executing MsTaskHandle on runner_iso, or 0 */
   _Atomic uint32_t runner_iso; /* isolate running runner_task, or MS_NO_ISOLATE */
-  _Atomic int64_t limit; /* absolute deadline from ms_promise_limit, or NO_TIME */
+  _Atomic int64_t limit; /* absolute deadline from msrt_promise_limit, or NO_TIME */
   _Atomic int64_t cancel; /* registered cancel-switch id, or 0 */
   uint64_t small[PROMISE_SMALL_WORDS];
   uint8_t *result;

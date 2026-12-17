@@ -96,35 +96,28 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
   return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;
 }
 
-#define MIR_FBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div")
-#define MIR_FUN_LIST(X) X(NEG, "neg") X(SQRT, "sqrt") X(ABS, "abs") X(FLOOR, "floor") X(CEIL, "ceil") X(TRUNC, "trunc")
-#define MIR_SHIFT_LIST(X) X(SHL, "shl") X(SSHR, "sshr") X(USHR, "ushr") X(ROTL, "rotl") X(ROTR, "rotr")
+#define MIR_UNARY_LIST(X) X(NEG, "neg") X(SQRT, "sqrt") X(ABS, "abs") X(FLOOR, "floor") X(CEIL, "ceil") X(TRUNC, "trunc") X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
 #define MIR_CAST_LIST(X) X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
 #define MIR_WORD_LIST(X) X(LEN, "len") X(CAP, "cap") X(DATA, "data") X(TABLE, "table")
-#define MIR_IBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SDIV, "sdiv") X(SREM, "srem")
+#define MIR_BIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SDIV, "sdiv") X(SREM, "srem") \
+  X(FDIV, "div") X(SMIN, "smin") X(SMAX, "smax") X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr") X(ROTL, "rotl") X(ROTR, "rotr")
 #define MIR_ICHK_LIST(X) X(IADD, "iadd") X(ISUB, "isub") X(IMUL, "imul") X(UADD, "uadd") X(USUB, "usub") X(UMUL, "umul") X(SDIV, "sdiv") X(SREM, "srem") X(UDIV, "udiv") X(UREM, "urem")
-#define MIR_BITCOUNT_LIST(X) X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt")
-#define MIR_VBIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(DIV, "div") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SMIN, "smin") X(SMAX, "smax") X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr")
 #define MIR_VSHUF_LIST(X) X(ROT, "rot") X(ZIP_LO, "zip_lo") X(ZIP_HI, "zip_hi") X(EVEN, "even") X(ODD, "odd") X(REVERSE, "reverse")
 #define MIR_VRED_LIST(X) X(ANY, "any") X(ALL, "all") X(MASK, "mask")
 
 #define MIR_KIND_ENUM(Type, Pfx, List) typedef enum Type { List(MIR_KE_##Pfx) Pfx##_COUNT } Type;
-#define MIR_KE_MFB(id, s) MFB_##id,
-#define MIR_KE_MFU(id, s) MFU_##id,
-#define MIR_KE_MSH(id, s) MSH_##id,
+#define MIR_KE_MU(id, s) MU_##id,
 #define MIR_KE_MCA(id, s) MCA_##id,
 #define MIR_KE_MWD(id, s) MWD_##id,
-#define MIR_KE_MIB(id, s) MIB_##id,
+#define MIR_KE_MB(id, s) MB_##id,
 #define MIR_KE_MIC(id, s) MIC_##id,
-#define MIR_KE_MBC(id, s) MBC_##id,
-#define MIR_KE_MVB(id, s) MVB_##id,
 #define MIR_KE_MVS(id, s) MVS_##id,
 #define MIR_KE_MVR(id, s) MVR_##id,
-MIR_KIND_ENUM(MirFBin, MFB, MIR_FBIN_LIST)     MIR_KIND_ENUM(MirFUn, MFU, MIR_FUN_LIST)
-MIR_KIND_ENUM(MirShift, MSH, MIR_SHIFT_LIST)   MIR_KIND_ENUM(MirCast, MCA, MIR_CAST_LIST)
-MIR_KIND_ENUM(MirWord, MWD, MIR_WORD_LIST)     MIR_KIND_ENUM(MirIBin, MIB, MIR_IBIN_LIST)
-MIR_KIND_ENUM(MirIChk, MIC, MIR_ICHK_LIST)     MIR_KIND_ENUM(MirBitCount, MBC, MIR_BITCOUNT_LIST)
-MIR_KIND_ENUM(MirVBin, MVB, MIR_VBIN_LIST)     MIR_KIND_ENUM(MirVShuf, MVS, MIR_VSHUF_LIST)
+MIR_KIND_ENUM(MirUnary, MU, MIR_UNARY_LIST)
+MIR_KIND_ENUM(MirCast, MCA, MIR_CAST_LIST)
+MIR_KIND_ENUM(MirWord, MWD, MIR_WORD_LIST)     MIR_KIND_ENUM(MirBin, MB, MIR_BIN_LIST)
+MIR_KIND_ENUM(MirIChk, MIC, MIR_ICHK_LIST)
+MIR_KIND_ENUM(MirVShuf, MVS, MIR_VSHUF_LIST)
 MIR_KIND_ENUM(MirVRed, MVR, MIR_VRED_LIST)
 #undef MIR_KIND_ENUM
 
@@ -151,11 +144,13 @@ typedef struct MirInst { MirValue *args; MirImm imm; MirValue res; uint32_t narg
 MS_LIST_DEFINE(MirInstList, mir_inst_list, MirInst)
 
 static inline MirOp mir_key(const MirInst *inst) {
-  return inst->op == MOP_IBin ? (MirOp)(MOP_IAdd + inst->imm.a) : inst->op == MOP_IBinChk ? (MirOp)(MOP_IAddChk + inst->imm.a) : (MirOp)inst->op;
+  /* Only the first eight operators have builder aliases. Later members must never map into checked keys. */
+  if (inst->op == MOP_Bin && inst->imm.a <= MB_SREM) return (MirOp)(MOP_IAdd + inst->imm.a);
+  return inst->op == MOP_IBinChk ? (MirOp)(MOP_IAddChk + inst->imm.a) : (MirOp)inst->op;
 }
 static inline void mir_set_op(MirInst *inst, MirOp op, MirImm imm) {
   if (op >= MOP_IAddChk) { inst->op = MOP_IBinChk; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAddChk)}; }
-  else if (op >= MOP_IAdd) { inst->op = MOP_IBin; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAdd)}; }
+  else if (op >= MOP_IAdd) { inst->op = MOP_Bin; imm = (MirImm){.tag = MI_KIND, .a = (uint32_t)(op - MOP_IAdd)}; }
   else inst->op = (uint8_t)op;
   inst->imm = imm;
 }
@@ -369,6 +364,15 @@ MirValue mir_new_value(MirFunc *func, MirTy type);
 MirBlock mir_new_block(MirFunc *func);
 MirBlockData mir_block_empty(void);
 static inline MirTy mir_value_ty(const MirFunc *func, MirValue value) { return func->values.ptr[value]; }
+static inline bool mir_scalar_shift(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  return inst->op == MOP_Bin && inst->imm.a >= MB_SHL && inst->imm.a <= MB_ROTR && mir_ty_data(m, mir_value_ty(f, inst->res))->kind != MK_VEC;
+}
+static inline bool mir_operand_is_float(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  const MirTy ty = mir_value_ty(f, inst->args[0]);
+  const MirTyData *d = mir_ty_data(m, ty);
+  const MirTy lane = d->kind == MK_VEC ? d->elem : ty;
+  return lane == MIR_FLOAT || lane == MIR_FLOAT32;
+}
 
 static inline MirImm mir_imm_none(void) { return (MirImm){0}; }
 static inline MirImm mir_imm_int(int64_t v) { return (MirImm){.tag = MI_INT, .i = v}; }

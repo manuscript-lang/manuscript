@@ -268,20 +268,20 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
 
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out) {
   static const struct { const char *name; uint8_t n, need_f, tag; MirOp op; uint32_t a; int64_t w; } OPS[] = {
-      {"msstd_math_ceil", 1, 1, MI_KIND, MOP_FUn, MFU_CEIL, 0},
-      {"msstd_math_floor", 1, 1, MI_KIND, MOP_FUn, MFU_FLOOR, 0},
-      {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_FUn, MFU_SQRT, 0},
-      {"msstd_math_truncate", 1, 1, MI_KIND, MOP_FUn, MFU_TRUNC, 0},
+      {"msstd_math_ceil", 1, 1, MI_KIND, MOP_Unary, MU_CEIL, 0},
+      {"msstd_math_floor", 1, 1, MI_KIND, MOP_Unary, MU_FLOOR, 0},
+      {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_Unary, MU_SQRT, 0},
+      {"msstd_math_truncate", 1, 1, MI_KIND, MOP_Unary, MU_TRUNC, 0},
       {"msrt_float32_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 32},
       {"msrt_float_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 64},
-      {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_BitCount, MBC_POPCNT, 0},
-      {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CLZ, 0},
-      {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CTZ, 0},
+      {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_Unary, MU_POPCNT, 0},
+      {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CLZ, 0},
+      {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CTZ, 0},
       {"msrt_float32_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 32},
       {"msrt_float_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 64},
       {"msrt_float_truncate_to_int", 1, 0, MI_KIND, MOP_Cast, MCA_F2I_OPT, 0},
-      {"msrt_bits_rotate_left", 2, 0, MI_KIND, MOP_Shift, MSH_ROTL, 0},
-      {"msrt_bits_rotate_right", 2, 0, MI_KIND, MOP_Shift, MSH_ROTR, 0},
+      {"msrt_bits_rotate_left", 2, 0, MI_KIND, MOP_Bin, MB_ROTL, 0},
+      {"msrt_bits_rotate_right", 2, 0, MI_KIND, MOP_Bin, MB_ROTR, 0},
       {"msrt_bits_wrapping_add", 2, 0, MI_NONE, MOP_IAdd, 0, 0},
       {"msrt_bits_wrapping_subtract", 2, 0, MI_NONE, MOP_ISub, 0, 0},
       {"msrt_bits_wrapping_multiply", 2, 0, MI_NONE, MOP_IMul, 0, 0},
@@ -294,7 +294,7 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
     return true;
   }
   if (n == 1 && (ms_span_is_text(nm, "msrt_string_length") || ms_span_is_text(nm, "msrt_string_is_empty"))) {
-    const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
+    const MirValue len = mir_b_emit1(hl->b, MOP_Leaf, vals[0], mir_imm_kind(MWD_LEN), MIR_INT);
     *out = ms_span_is_text(nm, "msrt_string_is_empty")
                ? mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0))
                : (ret_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), ret_ty));

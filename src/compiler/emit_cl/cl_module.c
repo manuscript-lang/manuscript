@@ -134,14 +134,9 @@ static cl_val clx_ref_address(ClCx *cx, MirRef ref) {
 
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_TypeDesc) {
-    const MirRef ref = mir_data_desc(cx->mod->data, (MirTy)inst->imm.a);
-    if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) { cx->why = "typedesc of a type the data table did not see"; return false; }
-    clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
-  }
-  if (inst->op == MOP_Shape) {
-    const MirRef ref = mir_data_shape(cx->mod->data, (MirTy)inst->imm.a);
-    if (ref.kind == MREF_RUNTIME) { cx->why = "shape of a type the data table did not see"; return false; }
+  if (mir_has_static_ref(inst)) {
+    const MirRef ref = mir_static_ref(cx->mod->data, inst);
+    if (ref.kind == MREF_RUNTIME && (inst->op == MOP_Shape || ref.runtime.len == 0)) { cx->why = mir_missing_static_ref(inst); return false; }
     clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
   }
   if (mir_lit_str(inst)) {
@@ -270,27 +265,10 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = false; return true;
 }
 
-/* ---- unchecked lists ---- */
-
-bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
-  *handled = true;
-  if ((MirOp)inst->op == MOP_Leaf) {
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a));
-    return true;
-  }
-  *handled = false;
-  return true;
-}
-
 /* ---- options and function lowering ---- */
 
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) clx_copy_leaf(cx, dst, to + i, src, from + i);
-}
-
-void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count) {
-  const MsSpan leaves = clx_value_leaves(cx, dst);
-  for (uint32_t i = 0; i < count; i++) clx_zero_leaf(cx, dst, from + i, (MirLeaf)leaves.ptr[from + i]);
 }
 
 /* ---- alternatives and optionals ---- */
@@ -425,7 +403,7 @@ static void set_place(ClCx *cx, MirLoc loc, uint32_t body) {
 static bool lower_instruction(ClCx *cx, const MirInst *inst) {
   typedef bool (*OpFn)(ClCx *, const MirInst *, bool *);
   static const OpFn ops[] = {clx_scalar_op, clx_vector_op, clx_checked_op, clx_record_op, clx_data_op, clx_alt_op,
-                             clx_list_op, clx_closure_op, clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
+                             clx_closure_op, clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
   bool handled = false, ok = true;
   for (size_t i = 0; i < MS_COUNT_OF(ops) && !handled; i++) ok = ops[i](cx, inst, &handled);
   if (!handled) { cx->why = mir_op_info[inst->op].name; return false; }

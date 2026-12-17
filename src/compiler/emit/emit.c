@@ -94,8 +94,13 @@ static void write_ref(const EmitCx *cx, MirRef ref) {
   else emit_symbol(cx->out, ref.runtime);
 }
 
+static void reference_runtime_data(EmitCx *cx, MsSpan name) {
+  if (!ms_span_list_contains(&cx->runtime_data, name)) ms_span_list_push(&cx->runtime_data, name);
+}
+
 static bool write_ptr_word(EmitCx *cx, MirValue res, MirRef ref, const char *err) {
   if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) { cx->why = err; return false; }
+  if (ref.kind == MREF_RUNTIME) reference_runtime_data(cx, ref.runtime);
   MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
   cx->out = &symbol;
   write_ref(cx, ref);
@@ -107,13 +112,9 @@ static bool write_ptr_word(EmitCx *cx, MirValue res, MirRef ref, const char *err
 
 bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_TypeDesc) {
-    if (cx->data == NULL) { cx->why = "no static data"; return false; }
-    return write_ptr_word(cx, inst->res, mir_data_desc(cx->data, (MirTy)inst->imm.a), "typedesc of a type the data table did not see");
-  }
-  if (inst->op == MOP_Shape) {
-    const MirRef ref = cx->data != NULL ? mir_data_shape(cx->data, (MirTy)inst->imm.a) : (MirRef){.kind = MREF_RUNTIME};
-    return write_ptr_word(cx, inst->res, ref, "shape of a type the data table did not see");
+  if (mir_has_static_ref(inst)) {
+    if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY && cx->data == NULL) { cx->why = "no static data"; return false; }
+    return write_ptr_word(cx, inst->res, mir_static_ref(cx->data, inst), mir_missing_static_ref(inst));
   }
   if (mir_lit_str(inst)) {
     bool is_static = false;
@@ -132,22 +133,6 @@ bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 static const char *const RUNTIME_DESCS[] = {
     "msrt_desc_int", "msrt_desc_float", "msrt_desc_float32", "msrt_desc_bool", "msrt_desc_string", "msrt_desc_bytes"};
-
-static bool is_runtime_desc(MsSpan name) {
-  for (size_t i = 0; i < MS_COUNT_OF(RUNTIME_DESCS); i++) if (ms_span_is_text(name, RUNTIME_DESCS[i])) return true;
-  return false;
-}
-
-static bool runtime_seen(const MirData *data, uint32_t sym, uint32_t reloc, MsSpan name) {
-  for (uint32_t i = 0; i <= sym; i++) {
-    uint32_t end = i < sym ? data->syms.ptr[i].nrelocs : reloc;
-    for (uint32_t at = 0; at < end; at++) {
-      MirRef other = data->syms.ptr[i].relocs[at].to;
-      if (other.kind == MREF_RUNTIME && ms_span_equal(other.runtime, name)) return true;
-    }
-  }
-  return false;
-}
 
 static void write_words(const EmitCx *cx, const MirDataSym *sym) {
   if (sym->bytes.len == 0 && sym->nrelocs == 0) {
@@ -179,11 +164,22 @@ static void emit_ext_data(const EmitCx *cx, const MirDataSym *sym) {
                      sym->size, sym->align);
 }
 
-void emit_define_data(EmitCx *cx, bool define) {
+static void emit_define_data(EmitCx *cx, bool define) {
   const MirData *data = cx->data;
   if (data == NULL) return;
-  for (size_t i = 0; i < MS_COUNT_OF(RUNTIME_DESCS); i++) {
-    emit_symbol(cx->out, ms_span_of_text(RUNTIME_DESCS[i]));
+  /* Only the data owner emits relocations. Other units can still reference
+   * descriptors directly from their own or imported function bodies. */
+  if (define || cx->cgu == NULL) {
+    for (size_t i = 0; i < data->syms.len; i++) {
+      const MirDataSym *sym = &data->syms.ptr[i];
+      for (uint32_t r = 0; r < sym->nrelocs; r++) {
+        const MirRef ref = sym->relocs[r].to;
+        if (ref.kind == MREF_RUNTIME) reference_runtime_data(cx, ref.runtime);
+      }
+    }
+  }
+  for (size_t i = 0; i < cx->runtime_data.len; i++) {
+    emit_symbol(cx->out, cx->runtime_data.ptr[i]);
     ms_strbuild_append_text(cx->out, " = external global i8\n");
   }
   if (cx->cgu != NULL && !define) {
@@ -199,15 +195,6 @@ void emit_define_data(EmitCx *cx, bool define) {
       } else emit_ext_data(cx, sym);
     }
     return;
-  }
-  for (uint32_t sym = 0; sym < data->syms.len; sym++) {
-    for (uint32_t r = 0; r < data->syms.ptr[sym].nrelocs; r++) {
-      MirRef ref = data->syms.ptr[sym].relocs[r].to;
-      if (ref.kind == MREF_RUNTIME && !is_runtime_desc(ref.runtime) && !runtime_seen(data, sym, r, ref.runtime)) {
-        emit_symbol(cx->out, ref.runtime);
-        ms_strbuild_append_text(cx->out, " = external global i8\n");
-      }
-    }
   }
   for (uint32_t i = 0; i < data->syms.len; i++) {
     const MirDataSym *sym = &data->syms.ptr[i];
@@ -342,7 +329,28 @@ static const char INTRINSICS[] =
     "declare double @llvm.ceil.f64(double)\n"
     "declare double @llvm.trunc.f64(double)\n";
 
-static void emit_declarations(EmitCx *cx) {
+/* Synthesized calls do not necessarily have MIR externs. Record them as we emit
+ * each body so a native unit only gets fallback declarations it actually uses. */
+static const struct { const char *name, *decl; } BUILTINS[EMIT_BUILTIN_COUNT] = {
+    [EMIT_ALLOC] = {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
+    [EMIT_REALLOC] = {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
+    [EMIT_FREE] = {"msrt_free", "declare void @msrt_free(ptr)\n"},
+    [EMIT_STRING_FREE] = {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},
+    [EMIT_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", "declare void @msrt_post_int_overflow() cold nounwind\n"},
+    [EMIT_POST_INT_RANGE] = {"msrt_post_int_range", "declare void @msrt_post_int_range() cold nounwind\n"},
+    [EMIT_POST_DIV_ZERO] = {"msrt_post_div_zero", "declare void @msrt_post_div_zero() cold nounwind\n"},
+    [EMIT_POST_REM_ZERO] = {"msrt_post_rem_zero", "declare void @msrt_post_rem_zero() cold nounwind\n"},
+    [EMIT_POST_DIV_OVERFLOW] = {"msrt_post_div_overflow", "declare void @msrt_post_div_overflow(i64, i64) cold nounwind\n"},
+    [EMIT_POST_INDEX] = {"msrt_post_index", "declare void @msrt_post_index(i64, i64) cold nounwind\n"},
+    [EMIT_FAULT_POSTED] = {"msrt_fault_posted", "declare void @msrt_fault_posted() cold noreturn nounwind\n"},
+};
+
+const char *emit_builtin(EmitCx *cx, EmitBuiltin builtin) {
+  cx->builtins[builtin] = true;
+  return BUILTINS[builtin].name;
+}
+
+static void emit_declarations(EmitCx *cx, bool standalone) {
   const MirModule *m = cx->module;
   const uint32_t n = cx->cgu != NULL ? cx->cgu->nref_externs : (uint32_t)m->externs.len;
   for (uint32_t i = 0; i < n; i++) {
@@ -352,22 +360,9 @@ static void emit_declarations(EmitCx *cx) {
       listed = m->externs.ptr[cx->cgu != NULL ? cx->cgu->ref_externs[j] : j].name == def->name;
     if (!listed) declare_extern(cx, def);
   }
-  static const struct { const char *name, *decl; } BUILTINS[] = {
-      {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
-      {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
-      {"msrt_free", "declare void @msrt_free(ptr)\n"},
-      {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},
-      {"msrt_post_int_overflow", "declare void @msrt_post_int_overflow() cold nounwind\n"},
-      {"msrt_post_int_range", "declare void @msrt_post_int_range() cold nounwind\n"},
-      {"msrt_post_div_zero", "declare void @msrt_post_div_zero() cold nounwind\n"},
-      {"msrt_post_rem_zero", "declare void @msrt_post_rem_zero() cold nounwind\n"},
-      {"msrt_post_div_overflow", "declare void @msrt_post_div_overflow(i64, i64) cold nounwind\n"},
-      {"msrt_post_index", "declare void @msrt_post_index(i64, i64) cold nounwind\n"},
-      {"msrt_fault_posted", "declare void @msrt_fault_posted() cold noreturn nounwind\n"},
-  };
   for (size_t i = 0; i < MS_COUNT_OF(BUILTINS); i++)
-    if (!has_extern(cx, BUILTINS[i].name)) ms_strbuild_append_text(cx->out, BUILTINS[i].decl);
-  ms_strbuild_append_text(cx->out, INTRINSICS);
+    if ((standalone || cx->builtins[i]) && !has_extern(cx, BUILTINS[i].name)) ms_strbuild_append_text(cx->out, BUILTINS[i].decl);
+  if (standalone || !llvm_infers_intrinsics()) ms_strbuild_append_text(cx->out, INTRINSICS);
 }
 
 /* ---- LLVM in-process object generation ---- */
@@ -529,11 +524,16 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   MirLayouts layouts;
   mir_layouts_init(&layouts, module);
   EmitCx cx = {.module = module, .out = out, .layouts = &layouts, .data = data, .cgu = multi ? cgu : NULL, .multi = multi};
+  /* Keep standalone --emit ir self-contained and its declaration order stable. */
+  if (cgu == NULL)
+    for (size_t i = 0; i < MS_COUNT_OF(RUNTIME_DESCS); i++) reference_runtime_data(&cx, ms_span_of_text(RUNTIME_DESCS[i]));
   const uint32_t count = cgu != NULL ? cgu->nfuncs : (uint32_t)module->funcs.len;
   const uint32_t navail = cgu != NULL && multi ? cgu->navail_funcs : 0;
   uint32_t total_scopes = 0, scope_base = 0;
   for (uint32_t i = 0; i < count; i++) total_scopes += (uint32_t)module->funcs.ptr[cgu != NULL ? cgu->funcs[i] : i].scopes.len;
   for (uint32_t i = 0; i < navail; i++) total_scopes += (uint32_t)module->funcs.ptr[cgu->avail_funcs[i]].scopes.len;
+  /* Keep the standalone IR printer independent of native-only reductions. */
+  cx.standalone = cgu == NULL;
   EmitDebug debug;
   if (options->places) { emit_debug_init(&debug); cx.debug = &debug; }
   EmitHints hints = {.arena = ms_arena_new()};
@@ -553,7 +553,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   ms_arena_free(&hints.arena);
   if (cgu == NULL || ok) {
     emit_define_data(&cx, cgu == NULL || cgu->defines_data);
-    emit_declarations(&cx);
+    emit_declarations(&cx, cgu == NULL);
     write_tbaa(cx.out);
     if (options->places) {
       MsSpan src = cgu != NULL && multi
@@ -563,6 +563,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
     }
     if (cgu != NULL && cgu->defines_main) emit_entry_main(module, options->places, out);
   }
+  ms_span_list_free(&cx.runtime_data);
   mir_layouts_free(&layouts);
   if (options->places) emit_debug_free(&debug);
   return ok;

@@ -74,7 +74,7 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
       MirEmit e = {cx->module, func, &out, held.loc}; const MirValue value = held.args[0];
       (void)me_op2(&e, MOP_Store, slot, value, mir_imm_none(), MIR_NONE);
       const MirValue word = me_op1(&e, MOP_Load, me_ptr_add(&e, slot, 8), mir_imm_ty(MIR_INT), MIR_INT);
-      const MirValue owns = me_op2(&e, MOP_ICmp, me_op2(&e, MOP_Shift, word, me_int(&e, 62), mir_imm_kind(MSH_USHR), MIR_INT), me_int(&e, 0), mir_imm_cc(MCC_EQ), MIR_BOOL);
+      const MirValue owns = me_op2(&e, MOP_Cmp, me_op2(&e, MOP_Bin, word, me_int(&e, 62), mir_imm_kind(MB_LSHR), MIR_INT), me_int(&e, 0), mir_imm_cc(MCC_EQ), MIR_BOOL);
       (void)me_op2(&e, MOP_DropIf, owns, value, mir_imm_none(), MIR_NONE);
     }
     commit_block(&func->blocks.ptr[bi], &out, changed);
@@ -165,7 +165,7 @@ static void lower_closures(LowerCx *cx, MirFunc *func) {
       MirEmit e = {cx->module, func, &out, loc}; const MirTy int_p = MIR_INT; const MirValue sz = is_framed ? MIR_NONE : me_int(&e, (int64_t)layout.size);
       const MirValue obj = is_framed ? me_op(&e, MOP_Slot, NULL, 0, mir_imm_int((int64_t)layout.size), MIR_PTR)
                                      : me_call_ext(&e, rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR), &sz, 1, MIR_PTR);
-      for (uint32_t h = 0; h < 3; h++) (void)me_op2(&e, MOP_Put, me_ptr_add(&e, obj, (int64_t)(h * 8)), me_op(&e, MOP_FuncAddr, NULL, 0, mir_imm_func(header[h]), MIR_PTR), mir_imm_none(), MIR_NONE);
+      for (uint32_t h = 0; h < 3; h++) (void)me_op2(&e, MOP_Put, me_ptr_add(&e, obj, (int64_t)(h * 8)), me_op(&e, MOP_StaticAddr, NULL, 0, mir_imm_func(header[h]), MIR_PTR), mir_imm_none(), MIR_NONE);
       for (uint32_t c = 0; c < layout.ncaptures && c < inst->nargs; c++)
         if (layout.captures[c].leaves.len != 0) (void)me_op2(&e, MOP_Put, me_ptr_add(&e, obj, layout.captures[c].offset), inst->args[c], mir_imm_none(), MIR_NONE);
       mir_inst_list_push(&out, mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(cx->module, &obj, 1), 1));

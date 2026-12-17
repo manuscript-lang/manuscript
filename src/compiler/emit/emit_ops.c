@@ -2,7 +2,6 @@
 #include "compiler/emit/emit_cx.h"
 
 #include "abi/layout.h"
-#include "base/alloc.h"
 #include "base/fatal.h"
 #include "compiler/mir/mir_analysis.h"
 #include <stdio.h>
@@ -76,24 +75,28 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s%s\n", kind->mem, kind->mem, n, address.text, align_text(cx), tbaa_text(cx));
 }
 
-uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value) {
-  MsSpan leaves = emit_value_leaves(cx, value);
-  size_t bytes = 0;
-  if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
-  uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_type_layout(cx->layouts, emit_value_type(cx, value), offsets);
-  return offsets;
+/* Only projections with a known span may be removed from the count of
+ * whole-value consumers. Every other use requires all incoming fields. */
+void emit_mark_param_read(EmitCx *cx, const MirInst *inst, uint32_t *uses) {
+  MirValue value = inst->args[0];
+  bool *read = cx->param_reads[value];
+  /* Inline string data needs both words, including the tag. */
+  if (read == NULL || emit_value_type(cx, value) == MIR_STR) return;
+  uint32_t start = 0, count = 1;
+  if (inst->op == MOP_Leaf) start = mir_word_leaf((MirWord)inst->imm.a);
+  else if (inst->op != MOP_TypeGet || !mir_record_field_span(cx->layouts, emit_value_type(cx, value), inst->imm.b, &start, &count)) return;
+  for (uint32_t i = 0; i < count; i++) read[start + i] = true;
+  uses[value]--;
 }
 
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load) {
-  MsSpan leaves = emit_value_leaves(cx, value);
-  uint32_t *offsets = emit_leaf_offsets(cx, value);
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    EmitAddr address = emit_address(cx, base, offsets[leaf]);
-    if (load) emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, address);
-    else emit_store_leaf(cx, leaves.ptr[leaf], value, leaf, address);
+  const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, value));
+  for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
+    if (load && cx->param_reads != NULL && cx->param_reads[value] != NULL && !cx->param_reads[value][leaf]) continue;
+    EmitAddr address = emit_address(cx, base, shape->offsets[leaf]);
+    if (load) emit_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
+    else emit_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
   }
-  ms_free(offsets);
 }
 
 void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
@@ -147,7 +150,7 @@ void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *off
 
 void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t capacity) {
   const uint32_t n = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%q%u = call ptr @msrt_alloc(i64 %s)\n", n, bytes);
+  ms_strbuild_printf(cx->out, "  %%q%u = call ptr @%s(i64 %s)\n", n, emit_builtin(cx, EMIT_ALLOC), bytes);
   emit_register_name(name, capacity, "q", n);
   if (res != MIR_NONE) emit_define_leaf(cx, res, 0, MIR_LEAF_PTR, ms_span_of_text(name));
 }
@@ -235,7 +238,8 @@ static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue v
   const MirTyData *d = mir_ty_data(cx->module, vty);
   if (d->kind == MK_TYPE && emit_is_buf_header_def(cx->module, d->id)) return ", !tbaa !900004";
   const uint8_t pt = cx->ptr_tbaa != NULL && inst->nargs > 0 ? cx->ptr_tbaa[inst->args[0]] : 0;
-  if (pt == 1) return ", !tbaa !900004";
+  /* An unaligned SIMD transfer accesses element bytes, never a buffer header. */
+  if (pt == 1 && !(inst->imm.b == 1 && d->kind == MK_VEC)) return ", !tbaa !900004";
   if ((pt == 2 || pt == 3) && !type_has_buf_header(cx->module, vty, NULL)) return ", !tbaa !900002";
   return MEMORY_TBAA;
 }
@@ -263,10 +267,9 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->tbaa = header_tbaa(cx, inst, inst->args[1]);
     cx->unaligned = inst->imm.b == 1;
     if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
-      uint32_t *offsets = emit_leaf_offsets(cx, inst->args[1]);
+      const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->args[1]));
       const uint32_t leaf = (uint32_t)inst->imm.i;
-      emit_store_leaf(cx, emit_value_leaves(cx, inst->args[1]).ptr[leaf], inst->args[1], leaf, emit_address(cx, base, offsets[leaf]));
-      ms_free(offsets);
+      emit_store_leaf(cx, shape->leaves.ptr[leaf], inst->args[1], leaf, emit_address(cx, base, shape->offsets[leaf]));
     } else emit_store_value(cx, inst->args[1], base);
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
@@ -309,30 +312,29 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- checked, pointer, stack, and scalar operations ---- */
 
-void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count) {
+void emit_fault_if(EmitCx *cx, const char *condition, EmitBuiltin fault) {
   MsStrBuild *out = cx->out;
   uint32_t n = cx->next++, exit = 0;
   const bool leaves = mir_fault_exit(cx->module, cx->func, cx->cur_block, cx->cur_index, &exit);
   cx->cur_part++;
   ms_strbuild_printf(out, "  br i1 %s, label %%f%u, label %%", condition, n);
   emit_label(out, cx->cur_block, cx->cur_part);
-  ms_strbuild_printf(out, "\nf%u:\n  call void @%s(", n, fault);
-  for (uint32_t arg = 0; arg < arg_count; arg++) ms_strbuild_printf(out, "%si64 %%v%u", arg == 0 ? "" : ", ", args[arg]);
+  ms_strbuild_printf(out, "\nf%u:\n  call void @%s()", n, emit_builtin(cx, fault));
   if (leaves) {
-    ms_strbuild_append_text(out, ") nomerge\n");
+    ms_strbuild_append_text(out, " nomerge\n");
     emit_assume_unwinding(cx);
     ms_strbuild_printf(out, "  br label %%b%u\n", emit_block_target(cx, exit));
-  } else ms_strbuild_append_text(out, ") nomerge\n  call void @msrt_fault_posted() noreturn\n  unreachable\n");
+  } else ms_strbuild_printf(out, " nomerge\n  call void @%s() noreturn\n  unreachable\n", emit_builtin(cx, EMIT_FAULT_POSTED));
   emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_append_text(out, ":\n");
 }
 
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const struct { const char *intrinsic, *fault; MirOp op; } OVERFLOWS[] = {
-      {"sadd", "msrt_post_int_overflow", MOP_IAddChk}, {"ssub", "msrt_post_int_overflow", MOP_ISubChk},
-      {"smul", "msrt_post_int_overflow", MOP_IMulChk}, {"uadd", "msrt_post_int_range", MOP_UAddChk},
-      {"usub", "msrt_post_int_range", MOP_USubChk},    {"umul", "msrt_post_int_range", MOP_UMulChk},
+  static const struct { const char *intrinsic; EmitBuiltin fault; MirOp op; } OVERFLOWS[] = {
+      {"sadd", EMIT_POST_INT_OVERFLOW, MOP_IAddChk}, {"ssub", EMIT_POST_INT_OVERFLOW, MOP_ISubChk},
+      {"smul", EMIT_POST_INT_OVERFLOW, MOP_IMulChk}, {"uadd", EMIT_POST_INT_RANGE, MOP_UAddChk},
+      {"usub", EMIT_POST_INT_RANGE, MOP_USubChk},    {"umul", EMIT_POST_INT_RANGE, MOP_UMulChk},
   };
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
     if (OVERFLOWS[i].op != mir_key(inst)) continue;
@@ -343,7 +345,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     char flag[24];
     emit_register_name(flag, sizeof flag, "o", n);
     int64_t lo = 0, hi = 0;
-    emit_fault_if(cx, flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? "msrt_post_int_range" : OVERFLOWS[i].fault, NULL, 0);
+    emit_fault_if(cx, flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? EMIT_POST_INT_RANGE : OVERFLOWS[i].fault);
     return true;
   }
   switch (mir_key(inst)) {
@@ -355,7 +357,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  %%z%u = icmp eq i64 %%v%u, 0\n  %%d%u = select i1 %%z%u, i64 1, i64 %%v%u\n  %%v%u = %s i64 %%v%u, %%d%u\n",
                        n, inst->args[1], n, n, inst->args[1], inst->res, is_div ? "udiv" : "urem", inst->args[0], n);
     emit_register_name(name, sizeof name, "z", n);
-    emit_fault_if(cx, name, is_div ? "msrt_post_div_zero" : "msrt_post_rem_zero", NULL, 0);
+    emit_fault_if(cx, name, is_div ? EMIT_POST_DIV_ZERO : EMIT_POST_REM_ZERO);
     return true;
   }
   case MOP_FaultSite: ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i1 0, 0\n", inst->res); return true;
@@ -373,7 +375,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Free: {
     char block[40];
     emit_pointer(cx, inst->args[0], block, sizeof block);
-    ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block);
+    ms_strbuild_printf(cx->out, "  call void @%s(ptr %s)\n", emit_builtin(cx, EMIT_FREE), block);
     return true;
   }
   case MOP_PtrAdd: {
@@ -434,16 +436,17 @@ static bool emit_cast(EmitCx *cx, const MirInst *inst, uint32_t n) {
 
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const char *const IBIN_M[MIB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", "sdiv", "srem"};
-  static const char *const FBIN_M[MFB_COUNT] = {"fadd", "fsub", "fmul", "fdiv"};
-  static const char *const SHIFT_M[MSH_COUNT] = {"shl", "ashr", "lshr", NULL, NULL};
-  const char *mn = inst->op == MOP_IBin ? IBIN_M[inst->imm.a] : inst->op == MOP_FBin ? FBIN_M[inst->imm.a] : inst->op == MOP_Shift ? SHIFT_M[inst->imm.a] : NULL;
+  static const char *const INT_OP[MB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", "sdiv", "srem",
+                                              [MB_SHL] = "shl", [MB_LSHR] = "lshr", [MB_ASHR] = "ashr"};
+  static const char *const FLOAT_OP[MB_COUNT] = {[MB_ADD] = "fadd", [MB_SUB] = "fsub", [MB_MUL] = "fmul", [MB_FDIV] = "fdiv"};
+  const char *mn = inst->op == MOP_Bin ? (mir_operand_is_float(cx->module, cx->func, inst) ? FLOAT_OP : INT_OP)[inst->imm.a] : NULL;
   if (mn != NULL) {
     const char *type = emit_value_register_type(cx, inst->res);
     uint32_t n = cx->next++;
-    if (inst->op == MOP_Shift && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]])
+    const bool shift = emit_scalar_shift(cx, inst);
+    if (shift && cx->is_iconst != NULL && cx->is_iconst[inst->args[1]])
       ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%u, %lld\n", inst->res, mn, type, inst->args[0], (long long)(cx->iconst[inst->args[1]] & 63));
-    else if (inst->op == MOP_Shift)
+    else if (shift)
       ms_strbuild_printf(cx->out, "  %%m%u = and %s %%v%u, 63\n  %%v%u = %s %s %%v%u, %%m%u\n", n, type, inst->args[1], inst->res, mn, type, inst->args[0], n);
     else if (type[0] == 'd' && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res))) {
       char src[24];
@@ -456,13 +459,27 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   const MirValue *args = inst->args;
   uint32_t n = cx->next++;
   switch (mir_key(inst)) {
-  case MOP_Shift:
-    ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u, i64 %%v%u, i64 %%v%u)\n", inst->res,
-                       inst->imm.a == MSH_ROTL ? "fshl" : "fshr", args[0], args[0], args[1]);
+  case MOP_Bin: {
+    if (inst->imm.a == MB_ROTL || inst->imm.a == MB_ROTR) {
+      ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u, i64 %%v%u, i64 %%v%u)\n", inst->res,
+                         inst->imm.a == MB_ROTL ? "fshl" : "fshr", args[0], args[0], args[1]);
+      return true;
+    }
+    /* Only vector min and max require a compare and select. */
+    static const char *const CC[MB_COUNT] = {[MB_SMIN] = "slt", [MB_SMAX] = "sgt", [MB_UMIN] = "ult",
+                                             [MB_UMAX] = "ugt", [MB_FMIN] = "olt", [MB_FMAX] = "ogt"};
+    const MirTyData *vec = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
+    const char *type = emit_value_register_type(cx, inst->res);
+    const uint32_t cmp = cx->next++;
+    ms_strbuild_printf(cx->out, "  %%c%u = %s %s %s %%v%u, %%v%u\n", cmp, mir_operand_is_float(cx->module, cx->func, inst) ? "fcmp" : "icmp",
+                       CC[inst->imm.a], type, args[0], args[1]);
+    ms_strbuild_printf(cx->out, "  %%v%u = select <%u x i1> %%c%u, %s %%v%u, %s %%v%u\n", inst->res, vec->id, cmp, type, args[0], type, args[1]);
     return true;
+  }
   case MOP_Select: {
     const char *type = emit_value_register_type(cx, inst->res);
-    ms_strbuild_printf(cx->out, "  %%v%u = select i1 %%v%u, %s %%v%u, %s %%v%u\n", inst->res, args[0], type, args[1], type, args[2]);
+    ms_strbuild_printf(cx->out, "  %%v%u = select %s %%v%u, %s %%v%u, %s %%v%u\n",
+                       inst->res, emit_value_register_type(cx, args[0]), args[0], type, args[1], type, args[2]);
     return true;
   }
   case MOP_Not: {
@@ -471,21 +488,19 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Cast: return emit_cast(cx, inst, n);
-  case MOP_BitCount: {
-    static const char *const INTR[MBC_COUNT] = {"ctlz", "cttz", "ctpop"};
-    ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u%s)\n", inst->res, INTR[inst->imm.a], args[0],
-                       inst->imm.a == MBC_POPCNT ? "" : ", i1 false");
-    return true;
-  }
-  case MOP_FUn: {
-    if (inst->imm.a == MFU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
-    static const char *const FNS[MFU_COUNT] = {NULL, "sqrt", "fabs", "floor", "ceil", "trunc"};
-    if (inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res))) {
+  case MOP_Unary: {
+    if (inst->imm.a == MU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
+    static const char *const INTR[MU_COUNT] = {NULL, "sqrt.f64", "fabs.f64", "floor.f64", "ceil.f64", "trunc.f64", "ctlz.i64", "cttz.i64", "ctpop.i64"};
+    const char *type = emit_value_register_type(cx, inst->res);
+    const bool round = inst->imm.a == MU_SQRT && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res));
+    const bool defined_zero = inst->imm.a == MU_CLZ || inst->imm.a == MU_CTZ;
+    ms_strbuild_printf(cx->out, "  %%%s%u = call %s @llvm.%s(%s %%v%u%s)\n", round ? "t" : "v", round ? n : inst->res,
+                       type, INTR[inst->imm.a], type, args[0], defined_zero ? ", i1 false" : "");
+    if (round) {
       char src[24];
-      ms_strbuild_printf(cx->out, "  %%t%u = call double @llvm.sqrt.f64(double %%v%u)\n", n, args[0]);
       emit_register_name(src, sizeof src, "t", n);
       round_to_float32(cx, inst->res, src);
-    } else ms_strbuild_printf(cx->out, "  %%v%u = call double @llvm.%s.f64(double %%v%u)\n", inst->res, FNS[inst->imm.a], args[0]);
+    }
     return true;
   }
   case MOP_Const:
@@ -495,11 +510,10 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     if (emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR) { emit_zero_leaf(cx, inst->res, 0, MIR_LEAF_PTR); return true; }
     ms_strbuild_printf(cx->out, "  %%v%u = add %s 0, %lld\n", inst->res, emit_value_register_type(cx, inst->res), (long long)inst->imm.i);
     return true;
-  case MOP_ICmp:
-  case MOP_FCmp: {
-    bool flt = inst->op == MOP_FCmp;
+  case MOP_Cmp: {
+    const bool flt = mir_operand_is_float(cx->module, cx->func, inst);
     ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s %%v%u, %%v%u\n", inst->res, flt ? "fcmp" : "icmp",
-                       flt ? FLOAT_CC[inst->imm.a] : INT_CC[inst->imm.a], flt ? "double" : emit_value_register_type(cx, args[0]), args[0], args[1]);
+                       flt ? FLOAT_CC[inst->imm.a] : INT_CC[inst->imm.a], emit_value_register_type(cx, args[0]), args[0], args[1]);
     return true;
   }
   case MOP_Conv: {
@@ -522,9 +536,8 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- SIMD vector operations ---- */
 
-typedef struct VecShape { const char *vec, *mem, *lane; uint32_t lanes; MirTyKind kind; } VecShape;
+typedef struct VecShape { const char *vec, *lane; uint32_t lanes; MirTyKind kind; } VecShape;
 
-static bool lane_is_float(MirTyKind k) { return k == MK_FLOAT32 || k == MK_FLOAT; }
 static bool lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
 static bool lane_is_whole(MirTyKind k) { return k == MK_BOOL || k == MK_INT || k == MK_UINT64 || k == MK_FLOAT; }
 
@@ -534,21 +547,14 @@ static VecShape vec_shape(EmitCx *cx, MirTy type) {
   const MirTyKind k = (MirTyKind)mir_ty_data(cx->module, data->elem)->kind;
   const char *lane = k == MK_BOOL ? "i1" : (k == MK_INT8 || k == MK_UINT8) ? "i8" : (k == MK_INT16 || k == MK_UINT16) ? "i16"
                    : (k == MK_INT32 || k == MK_UINT32) ? "i32" : k == MK_FLOAT32 ? "float" : k == MK_FLOAT ? "double" : "i64";
-  return (VecShape){leaf->reg, leaf->mem, lane, data->id, k};
-}
-
-static void emit_vec_pair(EmitCx *cx, MirValue a, MirValue b, const char *mid) {
-  emit_name(cx, cx->out, a, 0);
-  ms_strbuild_append_text(cx->out, mid);
-  emit_name(cx, cx->out, b, 0);
+  return (VecShape){leaf->reg, lane, data->id, k};
 }
 
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   const MirOp op = (MirOp)inst->op;
   if (op < MOP_VecSplat || op > MOP_VecReduce) { *handled = false; return true; }
-  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecCmp || op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : op == MOP_VecStore ? inst->args[1] : inst->res));
-  const bool fp = lane_is_float(s.kind);
+  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : inst->res));
   char buf[40];
   switch (op) {
   case MOP_VecSplat: {
@@ -562,72 +568,6 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     const uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out, "  %%i%u = insertelement %s poison, %s %s, i64 0\n  %%v%u = shufflevector %s %%i%u, %s poison, <%u x i32> zeroinitializer\n",
                        n, s.vec, s.lane, buf, inst->res, s.vec, n, s.vec, s.lanes);
-    return true;
-  }
-  case MOP_VecBin: {
-    static const char *const MINMAX[MVB_COUNT] = {[MVB_SMIN] = "slt", [MVB_SMAX] = "sgt", [MVB_UMIN] = "ult",
-                                                  [MVB_UMAX] = "ugt", [MVB_FMIN] = "olt", [MVB_FMAX] = "ogt"};
-    if (MINMAX[inst->imm.a] != NULL) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%c%u = %s %s %s ", n, fp ? "fcmp" : "icmp", MINMAX[inst->imm.a], s.vec);
-      emit_vec_pair(cx, inst->args[0], inst->args[1], ", ");
-      ms_strbuild_printf(cx->out, "\n  %%v%u = select <%u x i1> %%c%u, %s ", inst->res, s.lanes, n, s.vec);
-      emit_name(cx, cx->out, inst->args[0], 0);
-      ms_strbuild_printf(cx->out, ", %s ", s.vec);
-      emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_append_byte(cx->out, '\n');
-      return true;
-    }
-    static const char *const IOPS[MVB_COUNT] = {[MVB_ADD] = "add", [MVB_SUB] = "sub", [MVB_MUL] = "mul", [MVB_DIV] = "sdiv",
-                                                [MVB_AND] = "and", [MVB_OR] = "or", [MVB_XOR] = "xor", [MVB_SHL] = "shl", [MVB_LSHR] = "lshr", [MVB_ASHR] = "ashr"};
-    static const char *const FOPS[MVB_COUNT] = {[MVB_ADD] = "fadd", [MVB_SUB] = "fsub", [MVB_MUL] = "fmul", [MVB_DIV] = "fdiv"};
-    const char *mn = fp ? FOPS[inst->imm.a] : IOPS[inst->imm.a];
-    ms_strbuild_printf(cx->out, "  %%v%u = %s %s ", inst->res, mn != NULL ? mn : "add", s.vec);
-    emit_vec_pair(cx, inst->args[0], inst->args[1], ", ");
-    ms_strbuild_append_byte(cx->out, '\n');
-    return true;
-  }
-  case MOP_VecCmp: {
-    MirCc cc = (MirCc)inst->imm.a;
-    if (!fp && lane_is_unsigned(s.kind)) cc = mir_cc_unsigned(cc);
-    ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s ", inst->res, fp ? "fcmp" : "icmp", fp ? FLOAT_CC[cc] : INT_CC[cc], s.vec);
-    emit_vec_pair(cx, inst->args[0], inst->args[1], ", ");
-    ms_strbuild_append_byte(cx->out, '\n');
-    return true;
-  }
-  case MOP_VecSelect:
-    ms_strbuild_printf(cx->out, "  %%v%u = select <%u x i1> ", inst->res, s.lanes);
-    emit_name(cx, cx->out, inst->args[0], 0);
-    ms_strbuild_printf(cx->out, ", %s ", s.vec);
-    emit_name(cx, cx->out, inst->args[1], 0);
-    ms_strbuild_printf(cx->out, ", %s ", s.vec);
-    emit_name(cx, cx->out, inst->args[2], 0);
-    ms_strbuild_append_byte(cx->out, '\n');
-    return true;
-  case MOP_VecLoad: {
-    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
-    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
-    emit_pointer(cx, inst->args[0], buf, sizeof buf);
-    if (s.kind == MK_BOOL) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s, align 1%s\n  %%v%u = trunc %s %%l%u to %s\n", n, s.mem, buf, tbaa, inst->res, s.mem, n, s.vec);
-    } else ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s, align 1%s\n", inst->res, s.vec, buf, tbaa);
-    return true;
-  }
-  case MOP_VecStore: {
-    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
-    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
-    emit_pointer(cx, inst->args[0], buf, sizeof buf);
-    if (s.kind == MK_BOOL) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%t%u = zext %s ", n, s.vec);
-      emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, " to %s\n  store %s %%t%u, ptr %s, align 1%s\n", s.mem, s.mem, n, buf, tbaa);
-    } else {
-      ms_strbuild_printf(cx->out, "  store %s ", s.vec);
-      emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, ", ptr %s, align 1%s\n", buf, tbaa);
-    }
     return true;
   }
   case MOP_VecLane: {

@@ -49,7 +49,7 @@ MirValue mir_b_iconst(MirBuilder *builder, int64_t value);
 MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right);
-MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right);
+MirValue mir_b_binary(MirBuilder *builder, MirBin kind, MirValue left, MirValue right);
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
 MirValue mir_b_select(MirBuilder *builder, MirValue cond, MirValue then, MirValue otherwise);
 MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, uint32_t nargs);
@@ -72,7 +72,6 @@ void mir_b_seal_block(MirBuilder *builder, MirBlock block);
 static inline MirValue mir_b_emit0(MirBuilder *b, MirOp op, MirImm imm, MirTy ty) { return mir_b_emit(b, op, NULL, 0, imm, ty); }
 static inline MirValue mir_b_emit1(MirBuilder *b, MirOp op, MirValue a, MirImm imm, MirTy ty) { return mir_b_emit(b, op, &a, 1, imm, ty); }
 static inline MirValue mir_b_emit2(MirBuilder *b, MirOp op, MirValue a, MirValue c, MirImm imm, MirTy ty) { const MirValue args[2] = {a, c}; return mir_b_emit(b, op, args, 2, imm, ty); }
-static inline MirValue mir_b_emit3(MirBuilder *b, MirOp op, MirValue a, MirValue c, MirValue d, MirImm imm, MirTy ty) { const MirValue args[3] = {a, c, d}; return mir_b_emit(b, op, args, 3, imm, ty); }
 static inline MirValue mir_b_call1(MirBuilder *b, uint32_t fn, MirValue a) { return mir_b_call(b, fn, &a, 1); }
 static inline MirValue mir_b_call2(MirBuilder *b, uint32_t fn, MirValue a, MirValue c) { const MirValue args[2] = {a, c}; return mir_b_call(b, fn, args, 2); }
 static inline MirValue mir_b_call_rt1(MirBuilder *b, uint32_t ext, MirValue a) { return mir_b_call_rt(b, ext, &a, 1); }
@@ -93,7 +92,7 @@ static inline void mir_b_drop_if_owned(MirBuilder *b, MirValue v) { if (v != MIR
 static inline void mir_b_forget(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Forget, v, mir_imm_none(), MIR_NONE); }
 static inline MirValue mir_b_clone(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_Clone, v, mir_imm_none(), ty); }
 static inline MirValue mir_b_move_out(MirBuilder *b, MirValue v, MirTy ty) { return mir_b_emit1(b, MOP_MoveOut, v, mir_imm_none(), ty); }
-static inline MirValue mir_b_type_desc(MirBuilder *b, MirTy ty) { return mir_b_emit0(b, MOP_TypeDesc, mir_imm_ty(ty), MIR_PTR); }
+static inline MirValue mir_b_type_desc(MirBuilder *b, MirTy ty) { return mir_b_emit0(b, MOP_StaticAddr, mir_imm_ty(ty), MIR_PTR); }
 static inline MirValue mir_b_type_get(MirBuilder *b, MirValue v, uint32_t def, uint32_t f, MirTy ty) { return mir_b_emit1(b, MOP_TypeGet, v, mir_imm_field(def, f), ty); }
 static inline void mir_b_type_release(MirBuilder *b, MirValue v, uint32_t def, uint32_t mask) { (void)mir_b_emit1(b, MOP_Release, v, mir_imm_typemask(def, mask), MIR_NONE); }
 static inline MirValue mir_b_alt_tag(MirBuilder *b, MirValue v) { return mir_b_emit1(b, MOP_AltTag, v, mir_imm_none(), MIR_INT); }

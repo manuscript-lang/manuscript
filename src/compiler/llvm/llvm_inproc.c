@@ -63,6 +63,7 @@ typedef struct Api {
   LLVM_FUNCTIONS(X)
 #undef X
   void (*init[5])(void); /* the host target's TargetInfo, Target, TargetMC, AsmPrinter and AsmParser */
+  bool implicit_intrinsics;
   atomic_bool ready;
 } Api;
 
@@ -118,6 +119,12 @@ static bool load(MsSpan path, MsStrBuild *why) {
     ms_strbuild_append_text(why, missing);
     return false;
   }
+  /* Older MS_LLVM overrides require declarations even for known intrinsics. */
+  typedef void (*GetVersion)(unsigned *, unsigned *, unsigned *);
+  GetVersion version = (GetVersion)ms_dylib_symbol(&library, "LLVMGetVersion");
+  unsigned major = 0, minor = 0, patch = 0;
+  if (version != NULL) version(&major, &minor, &patch);
+  api.implicit_intrinsics = major >= 19;
   api.LLVMInstallFatalErrorHandler(fatal_error);
   for (int index = 0; index < 5; index++) {
     api.init[index]();
@@ -141,6 +148,10 @@ static bool message_failure(char *message, const char *what, MsStrBuild *why) {
 }
 
 bool llvm_load(MsSpan path, MsStrBuild *why) { return load(path, why); }
+
+bool llvm_infers_intrinsics(void) {
+  return atomic_load_explicit(&api.ready, memory_order_acquire) && api.implicit_intrinsics;
+}
 
 /* LLVM's code generator reads its choices from process-wide options, and compiles of several modules may run at once:
  * active compiles share the current option set concurrently, and a change waits until no compile is in flight. */
