@@ -273,9 +273,14 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     } else emit_store_value(cx, inst->args[1], base);
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
+  case MOP_PtrAdd:
   case MOP_PtrField:
-    snprintf(base, sizeof base, "%u", inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b)
-                                                       : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1));
+    if (inst->op == MOP_PtrAdd) emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, base, sizeof base);
+    else {
+      uint32_t offset;
+      if (!mir_ptr_field_offset(cx->layouts, cx->func, &inst->imm, &offset)) { cx->why = "capture out of range"; return false; }
+      snprintf(base, sizeof base, "%u", offset);
+    }
     emit_define_offset(cx, inst->res, inst->args[0], base);
     return true;
   case MOP_PtrOf: {
@@ -376,12 +381,6 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     char block[40];
     emit_pointer(cx, inst->args[0], block, sizeof block);
     ms_strbuild_printf(cx->out, "  call void @%s(ptr %s)\n", emit_builtin(cx, EMIT_FREE), block);
-    return true;
-  }
-  case MOP_PtrAdd: {
-    char by[40];
-    emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, by, sizeof by);
-    emit_define_offset(cx, inst->res, inst->args[0], by);
     return true;
   }
   default: *handled = false; return true;

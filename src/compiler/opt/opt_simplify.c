@@ -31,7 +31,7 @@ static void sf_note_def(SfEnv *e, const MirInst *i) {
   sv->has_def = true; sv->op = (uint8_t)mir_key(i); sv->a0 = i->nargs > 0 ? i->args[0] : MIR_NONE;
   if (mir_const_int(i)) { sv->has_const = true; sv->bits = i->imm.i; }
   else if (mir_const_bool(i)) { sv->has_const = true; sv->bits = i->imm.a != 0; }
-  else if (i->op == MOP_PtrField) sv->bits = (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b);
+  else if (i->op == MOP_PtrField) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b) : -1;
   else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)e->m->list_consts.ptr[i->imm.i].count : -1;
   else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
   else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
@@ -63,7 +63,7 @@ static MirTy sf_type_at(const SfEnv *e, MirValue addr) {
   const SfVal *d = sf_def(e, addr);
   if (d == NULL) return MIR_NONE;
   if (d->op == MOP_PtrOf) return e->f->values.ptr[d->a0];
-  if (d->op != MOP_PtrField) return MIR_NONE;
+  if (d->op != MOP_PtrField || d->bits == -1) return MIR_NONE;
   const uint32_t def = (uint32_t)((uint64_t)d->bits >> 32), field = (uint32_t)d->bits;
   const MirTy base = sf_type_at(e, d->a0);
   if (base == MIR_NONE) return MIR_NONE;
@@ -240,7 +240,7 @@ static bool sm_fold(MirModule *m, MirFunc *f) {
       MirInst inst = blk->insts.ptr[ii];
       if (subst.count > 0) for (uint32_t k = 0; k < inst.nargs; k++) inst.args[k] = opt_subst_resolve(&subst, inst.args[k]);
       MirValue pf_hit = MIR_NONE;
-      if (inst.op == MOP_PtrField && inst.res != MIR_NONE && inst.nargs == 1 && inst.imm.c == 0) {
+      if (inst.op == MOP_PtrField && inst.res != MIR_NONE && inst.nargs == 1 && inst.imm.tag == MI_FIELD) {
         const int64_t bits = (int64_t)(((uint64_t)inst.imm.a << 32) | inst.imm.b);
         for (uint32_t p = 0; p < npfs; p++) {
           const SfVal *d = sf_def(&env, pfs[p]);

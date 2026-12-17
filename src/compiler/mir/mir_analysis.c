@@ -692,6 +692,7 @@ static void put_block(PrintCx *c, size_t bi) {
         mir_ty_data(c->m, mir_value_ty(c->f, in->op == MOP_Load ? in->res : in->args[1]))->kind == MK_VEC) put(c->out, "vec.");
     const bool text = in->op == MOP_Leaf && mir_value_ty(c->f, in->args[0]) == MIR_STR;
     if (in->op == MOP_Unary) put(c->out, mir_operand_is_float(c->m, c->f, in) ? "fun" : "bitcount");
+    else if (in->op == MOP_PtrField && in->imm.tag == MI_IDX) put(c->out, "closure.cap_addr");
     else if (in->op == MOP_StaticAddr) put(c->out, in->imm.tag == MI_FUNC ? "func.addr" : "typedesc");
     else put(c->out, text ? "str" : shift ? "shift" : mir_op_info[in->op].name);
     if (text) put(c->out, in->imm.a == MWD_LEN ? ".bytes" : ".data");

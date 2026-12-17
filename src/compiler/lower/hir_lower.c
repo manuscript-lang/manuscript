@@ -385,7 +385,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         slots[il] = mir_b_closure_cap(&b, pvals[0], k, MIR_PTR);
         vars[il] = MIR_NONE;
       } else if (slots[il] != MIR_NONE) {
-        slots[il] = mir_b_emit1(&b, MOP_ClosureCapAddr, pvals[0], mir_imm_idx(k), MIR_PTR);
+        slots[il] = mir_b_emit1(&b, MOP_PtrField, pvals[0], mir_imm_idx(k), MIR_PTR);
       } else if (vars[il] != MIR_NONE) {
         mir_b_def_var(&b, vars[il], mir_b_closure_cap(&b, pvals[0], k, local_tys[il]));
       }
