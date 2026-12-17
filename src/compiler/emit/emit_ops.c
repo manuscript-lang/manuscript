@@ -75,9 +75,24 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s%s\n", kind->mem, kind->mem, n, address.text, align_text(cx), tbaa_text(cx));
 }
 
+/* Only projections with a known span may be removed from the count of
+ * whole-value consumers. Every other use requires all incoming fields. */
+void emit_mark_param_read(EmitCx *cx, const MirInst *inst, uint32_t *uses) {
+  MirValue value = inst->args[0];
+  bool *read = cx->param_reads[value];
+  /* Inline string data needs both words, including the tag. */
+  if (read == NULL || emit_value_type(cx, value) == MIR_STR) return;
+  uint32_t start = 0, count = 1;
+  if (inst->op == MOP_Leaf) start = mir_word_leaf((MirWord)inst->imm.a);
+  else if (inst->op != MOP_TypeGet || !mir_record_field_span(cx->layouts, emit_value_type(cx, value), inst->imm.b, &start, &count)) return;
+  for (uint32_t i = 0; i < count; i++) read[start + i] = true;
+  uses[value]--;
+}
+
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load) {
   const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, value));
   for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
+    if (load && cx->param_reads != NULL && cx->param_reads[value] != NULL && !cx->param_reads[value][leaf]) continue;
     EmitAddr address = emit_address(cx, base, shape->offsets[leaf]);
     if (load) emit_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
     else emit_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
@@ -419,12 +434,16 @@ static bool emit_cast(EmitCx *cx, const MirInst *inst, uint32_t n) {
   }
 }
 
+const char *emit_shift_mnemonic(uint32_t shift) {
+  static const char *const SHIFT_M[MSH_COUNT] = {"shl", "ashr", "lshr", NULL, NULL};
+  return SHIFT_M[shift];
+}
+
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   static const char *const IBIN_M[MIB_COUNT] = {"add", "sub", "mul", "and", "or", "xor", "sdiv", "srem"};
   static const char *const FBIN_M[MFB_COUNT] = {"fadd", "fsub", "fmul", "fdiv"};
-  static const char *const SHIFT_M[MSH_COUNT] = {"shl", "ashr", "lshr", NULL, NULL};
-  const char *mn = inst->op == MOP_IBin ? IBIN_M[inst->imm.a] : inst->op == MOP_FBin ? FBIN_M[inst->imm.a] : inst->op == MOP_Shift ? SHIFT_M[inst->imm.a] : NULL;
+  const char *mn = inst->op == MOP_IBin ? IBIN_M[inst->imm.a] : inst->op == MOP_FBin ? FBIN_M[inst->imm.a] : inst->op == MOP_Shift ? emit_shift_mnemonic(inst->imm.a) : NULL;
   if (mn != NULL) {
     const char *type = emit_value_register_type(cx, inst->res);
     uint32_t n = cx->next++;
