@@ -1,6 +1,7 @@
 /* compiler/hir/hir_verify.c: structural HIR verifier, place utilities, and ownership drop helpers. */
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
+#include "compiler/check/methods.h"
 
 static bool check_local(const HirFunc *fn, HirLocal l, MsStrBuild *err, const char *ctx) {
   if (l < fn->locals.len) return true;
@@ -201,18 +202,44 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
 }
 
 HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, uint32_t proj_len, MsTy ty) {
-  for (size_t i = 0; i < fn->places.len; i++) {
-    const HirPlace p = fn->places.ptr[i];
-    if (p.root != root || p.proj_len != proj_len) continue;
-    bool eq = true;
-    for (uint32_t k = 0; k < proj_len && eq; k++) {
-      const HirProj e = fn->projs.ptr[p.proj_at + k];
-      eq = e.kind == projs[k].kind && e.idx == projs[k].idx;
+  if (root < fn->locals.len) {
+    if (proj_len == 0) {
+      const uint32_t r1 = fn->locals.ptr[root].root_place1;
+      if (r1 != 0) {
+        const HirPlaceId id = r1 - 1;
+        if (fn->places.ptr[id].ty == MS_TY_NONE && ty != MS_TY_NONE) fn->places.ptr[id].ty = ty;
+        return id;
+      }
+      const HirPlaceId id = (HirPlaceId)fn->places.len;
+      hir_place_list_push(&fn->places, (HirPlace){.root = root, .ty = ty});
+      fn->locals.ptr[root].root_place1 = id + 1;
+      return id;
     }
-    if (eq) {
-      if (fn->places.ptr[i].ty == MS_TY_NONE && ty != MS_TY_NONE) fn->places.ptr[i].ty = ty;
-      return (HirPlaceId)i;
+    for (uint32_t p1 = fn->locals.ptr[root].first_proj1; p1 != 0;) {
+      const HirPlace p = fn->places.ptr[p1 - 1];
+      if (p.proj_len == proj_len) {
+        bool eq = true;
+        for (uint32_t k = 0; k < proj_len && eq; k++) {
+          const HirProj e = fn->projs.ptr[p.proj_at + k];
+          eq = e.kind == projs[k].kind && e.idx == projs[k].idx;
+        }
+        if (eq) {
+          if (fn->places.ptr[p1 - 1].ty == MS_TY_NONE && ty != MS_TY_NONE) fn->places.ptr[p1 - 1].ty = ty;
+          return p1 - 1;
+        }
+      }
+      p1 = p.next_proj1;
     }
+    const uint32_t at = (uint32_t)fn->projs.len;
+    for (uint32_t k = 0; k < proj_len; k++) hir_proj_list_push(&fn->projs, projs[k]);
+    const HirPlaceId id = (HirPlaceId)fn->places.len;
+    hir_place_list_push(&fn->places, (HirPlace){.root = root,
+                                                .proj_at = at,
+                                                .proj_len = proj_len,
+                                                .next_proj1 = fn->locals.ptr[root].first_proj1,
+                                                .ty = ty});
+    fn->locals.ptr[root].first_proj1 = id + 1;
+    return id;
   }
   const uint32_t at = (uint32_t)fn->projs.len;
   for (uint32_t k = 0; k < proj_len; k++) hir_proj_list_push(&fn->projs, projs[k]);
@@ -245,12 +272,29 @@ bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId anc, HirPlaceId 
   return true;
 }
 
-static bool def_has_cleanup_method(const MsCheckProgram *prog, const MsDef *def) {
-  for (size_t i = 0; i < prog->methods.len; i++) {
-    const MsMethodEntry *e = &prog->methods.ptr[i];
-    if (ms_check_def_of(prog, e->receiver) != def) continue;
-    const MsSpan name = ms_names_span(prog->names, e->name);
-    if (ms_span_equal(name, ms_span_of_text("drop")) || ms_span_equal(name, ms_span_of_text("close"))) return true;
+typedef struct CleanupProbe {
+  const MsCheckProgram *prog;
+  const MsDef *def;
+  bool found;
+} CleanupProbe;
+
+static void cleanup_method_visit(void *ctx, const MsMethodEntry *e) {
+  CleanupProbe *p = ctx;
+  if (!p->found && ms_check_def_of(p->prog, e->receiver) == p->def) p->found = true;
+}
+
+static bool def_has_cleanup_method(const MsCheckProgram *prog, const MsDef *def, MsTy ty) {
+  if (def == NULL) return false;
+  const uint32_t head = ms_check_method_head(prog, ty);
+  CleanupProbe probe = {.prog = prog, .def = def, .found = false};
+  MsName nm = MS_NAME_EMPTY;
+  if (ms_names_find(prog->names, ms_span_of_text("drop"), &nm)) {
+    ms_check_head_methods(prog, nm, head, false, cleanup_method_visit, &probe);
+    if (probe.found) return true;
+  }
+  if (ms_names_find(prog->names, ms_span_of_text("close"), &nm)) {
+    ms_check_head_methods(prog, nm, head, false, cleanup_method_visit, &probe);
+    if (probe.found) return true;
   }
   return false;
 }
@@ -270,7 +314,7 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
   if (k == MS_TY_ALTERNATIVE) {
     const MsDef *def = ms_check_def_of(prog, ty);
     if (def != NULL) {
-      if (def_has_cleanup_method(prog, def)) return true;
+      if (def_has_cleanup_method(prog, def, ty)) return true;
       for (size_t i = 0; i < def->cases.len; i++) {
         for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
           const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty);
@@ -283,7 +327,7 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
   if (k == MS_TY_TYPE) {
     const MsDef *def = ms_check_def_of(prog, ty);
     if (def != NULL && (ms_ty_builtin(t, ty) == MS_BUILTIN_NONE || def->fields.len > 0)) {
-      if (def_has_cleanup_method(prog, def)) return true;
+      if (def_has_cleanup_method(prog, def, ty)) return true;
       for (size_t i = 0; i < def->fields.len; i++) {
         const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty);
         if (ty_needs_drop_depth(prog, ft, depth + 1)) return true;
@@ -301,7 +345,7 @@ bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty) {
   const MsTyKind k = ms_ty_kind(&prog->types, ty);
   if (k == MS_TY_TYPE || k == MS_TY_ALTERNATIVE) {
     const MsDef *def = ms_check_def_of(prog, ty);
-    if (def != NULL && def_has_cleanup_method(prog, def)) return true;
+    if (def != NULL && def_has_cleanup_method(prog, def, ty)) return true;
   }
   return ms_check_closeable((MsCheckProgram *)(uintptr_t)prog, ty);
 }
@@ -497,24 +541,41 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
   }
 }
 
-HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces) {
-  HirPlaceId found = HIR_NO_PLACE;
-  uint32_t npreds = 0;
-  for (uint32_t b = 0; b < (uint32_t)fn->blocks.len; b++) {
+HirPlaceId *hir_build_switch_arm_scrutinees(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn,
+                                            uint32_t nplaces) {
+  const uint32_t nb = (uint32_t)fn->blocks.len;
+  HirPlaceId *out = MS_ARENA_NEW_ARRAY_UNINIT(arena, HirPlaceId, nb + 1);
+  uint8_t *npreds = MS_ARENA_NEW_ARRAY(arena, uint8_t, nb + 1);
+  for (uint32_t b = 0; b < nb; b++) out[b] = HIR_NO_PLACE;
+  for (uint32_t b = 0; b < nb; b++) {
     const HirTerm *pt = &fn->blocks.ptr[b].term;
     const uint32_t ns = hir_term_succ_count(pt);
-    bool hits = false;
-    for (uint32_t s = 0; s < ns; s++) if (hir_term_succ_at(pt, s) == bi) { hits = true; break; }
-    if (!hits) continue;
-    npreds++;
-    if (npreds > 1 || pt->kind != HT_SWITCH) return HIR_NO_PLACE;
-    found = pt->value.place;
+    for (uint32_t s = 0; s < ns; s++) {
+      const HirBlock sb = hir_term_succ_at(pt, s);
+      if (sb >= nb) continue;
+      bool dup = false;
+      for (uint32_t k = 0; k < s; k++) {
+        if (hir_term_succ_at(pt, k) == sb) { dup = true; break; }
+      }
+      if (dup) continue;
+      if (npreds[sb] < 2) npreds[sb]++;
+      if (npreds[sb] == 1 && pt->kind == HT_SWITCH) out[sb] = pt->value.place;
+      else out[sb] = HIR_NO_PLACE;
+    }
   }
-  if (npreds != 1 || found >= nplaces || fn->places.ptr[found].proj_len != 0) return HIR_NO_PLACE;
-  const uint16_t fl = fn->locals.ptr[fn->places.ptr[found].root].flags;
-  if ((fl & (HIR_LF_TEMP | HIR_LF_ALIAS)) != 0) return HIR_NO_PLACE;
-  if ((fl & HIR_LF_PARAM) != 0 && (fl & HIR_LF_MOVE) == 0) return HIR_NO_PLACE;
-  return hir_ty_needs_drop(prog, fn->places.ptr[found].ty) ? found : HIR_NO_PLACE;
+  for (uint32_t b = 0; b < nb; b++) {
+    const HirPlaceId found = out[b];
+    if (found == HIR_NO_PLACE || npreds[b] != 1 || found >= nplaces || fn->places.ptr[found].proj_len != 0) {
+      out[b] = HIR_NO_PLACE;
+      continue;
+    }
+    const uint16_t fl = fn->locals.ptr[fn->places.ptr[found].root].flags;
+    if ((fl & (HIR_LF_TEMP | HIR_LF_ALIAS)) != 0 || ((fl & HIR_LF_PARAM) != 0 && (fl & HIR_LF_MOVE) == 0) ||
+        !hir_ty_needs_drop(prog, fn->places.ptr[found].ty)) {
+      out[b] = HIR_NO_PLACE;
+    }
+  }
+  return out;
 }
 
 static bool hir_expr_is_held_place(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *e) {

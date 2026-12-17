@@ -41,6 +41,7 @@ typedef struct HirLocalInfo {
   MsPos pos;
   MsNode ast;
   uint32_t check_local; /* MsRef.local for user locals/params, UINT32_MAX for temps/flags */
+  uint32_t root_place1, first_proj1; /* 1-based place index cache for O(1) hir_place_intern */
   uint16_t flags;
 } HirLocalInfo;
 MS_LIST_DEFINE(HirLocalList, hir_local_list, HirLocalInfo)
@@ -62,6 +63,7 @@ MS_LIST_DEFINE(HirProjList, hir_proj_list, HirProj)
 typedef struct HirPlace {
   HirLocal root;
   uint32_t proj_at, proj_len;
+  uint32_t next_proj1;
   MsTy ty;
 } HirPlace;
 MS_LIST_DEFINE(HirPlaceList, hir_place_list, HirPlace)
