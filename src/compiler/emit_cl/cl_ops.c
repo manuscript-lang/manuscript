@@ -46,19 +46,20 @@ void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
   }
 }
 
-void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
-  cl_fn *f = cx->fb; cl_type t = clx_reg_type(leaf);
-  clx_set(cx, dst, index, t == CL_F64 ? cl_f64const(f, 0.0) : (t == CL_I8 ? cl_iconst(f, CL_I8, 0) : cl_i64const(f, 0)));
+/* A zero is shared only within one construction, where its definition dominates every use. */
+cl_val clx_zero(ClCx *cx, ClZero *zero, MirLeaf leaf) {
+  const cl_type type = clx_reg_type(leaf);
+  if (zero->made && zero->type == type) return zero->value;
+  zero->made = true;
+  zero->type = type;
+  zero->value = type == CL_F64 ? cl_f64const(cx->fb, 0.0) : cl_iconst(cx->fb, type, 0);
+  return zero->value;
 }
 
-/* Each zero dominates the following leaves of the same register type in this operation. */
 static void zero_value(ClCx *cx, MirValue dst) {
   const MsSpan leaves = clx_value_leaves(cx, dst);
-  for (uint32_t i = 0; i < leaves.len; i++) {
-    if (i != 0 && clx_reg_type(leaves.ptr[i]) == clx_reg_type(leaves.ptr[i - 1]))
-      clx_set(cx, dst, i, clx_get(cx, dst, i - 1));
-    else clx_zero_leaf(cx, dst, i, (MirLeaf)leaves.ptr[i]);
-  }
+  ClZero zero = {0};
+  for (uint32_t i = 0; i < leaves.len; i++) clx_set(cx, dst, i, clx_zero(cx, &zero, leaves.ptr[i]));
 }
 
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from) {
