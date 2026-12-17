@@ -53,16 +53,25 @@ endif()
 if(MS_CCACHE)
   list(APPEND CURL_ARGS -DCMAKE_C_COMPILER_LAUNCHER=${MS_CCACHE})
 endif()
-ExternalProject_Add(curl_build
-  PREFIX ${MS_TP_BIN}/curl_build-prefix
-  SOURCE_DIR ${CURL_DIR}
-  BINARY_DIR ${CURL_BUILD}
-  DEPENDS openssl_build zlibstatic nghttp2_static psl_static
-  CMAKE_ARGS ${CURL_ARGS}
-  BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target libcurl_static
-  INSTALL_COMMAND ""
-  BUILD_BYPRODUCTS ${CURL_LIB}
-  USES_TERMINAL_BUILD OFF)
+if(ms_tls_hit)
+  add_custom_target(curl_build DEPENDS ${CURL_LIB})
+else()
+  ExternalProject_Add(curl_build
+    PREFIX ${MS_TP_BIN}/curl_build-prefix
+    SOURCE_DIR ${CURL_DIR}
+    BINARY_DIR ${CURL_BUILD}
+    DEPENDS openssl_build zlibstatic nghttp2_static psl_static
+    CMAKE_ARGS ${CURL_ARGS}
+    BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target libcurl_static
+    INSTALL_COMMAND ""
+    BUILD_BYPRODUCTS ${CURL_LIB}
+    USES_TERMINAL_BUILD OFF)
+  if(ms_tls_cache AND "$ENV{MS_SAVE_TLS}" STREQUAL "true" AND NOT EXISTS "${ms_tls_cache}")
+    ExternalProject_Add_Step(curl_build stage_products DEPENDEES install
+      COMMAND ${CMAKE_COMMAND} "-Dsource=${MS_TP_BIN}" "-Dcache=${ms_tls_cache}" "-Didentity=${ms_tls_id}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/MsTlsProducts.cmake")
+  endif()
+endif()
 
 add_library(curl STATIC IMPORTED GLOBAL)
 set_target_properties(curl PROPERTIES IMPORTED_LOCATION ${CURL_LIB}
