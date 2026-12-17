@@ -114,7 +114,10 @@ fn Image.crop(area &Rect) Image! {
 	if area.width == 0 or area.height == 0 {
 		return error(Error("image: crop area is empty", kind: "ERANGE"))
 	}
-	if area.x > self.width - area.width or area.y > self.height - area.height {
+	if (
+		area.width > self.width or area.x > self.width - area.width
+		or area.height > self.height or area.y > self.height - area.height
+	) {
 		return error(Error("image: crop area leaves the image", kind: "ERANGE"))
 	}
 
@@ -312,7 +315,10 @@ fn transform_image(img &Image, swap Bool, start, dx, dy Int) Image {
 }
 
 fn write_rgba(var pixels &List[UInt8], at UInt, mode ColorMode, color &Rgba) Void {
-	luma := (color.red * 299 + color.green * 587 + color.blue * 114) / 1000
+	r := color.red.max(0).min(255)
+	g := color.green.max(0).min(255)
+	b := color.blue.max(0).min(255)
+	luma := (r * 299 + g * 587 + b * 114) / 1000
 
 	match mode {
 		Gray => { pixels[at] = byte(luma) }

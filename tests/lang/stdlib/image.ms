@@ -7,11 +7,12 @@ import (
 	ColorMode,
 	ImageFormat,
 	JpegOptions,
+	Rect,
 	Rgba,
 	decode_image,
 	new_image from "@std/image/image.ms",
 	decode_ppm from "@std/image/ppm.ms",
-	expect_equal, fail from "@std/test/test.ms",
+	expect_equal, expect_error, fail from "@std/test/test.ms",
 
 	jpeg_vectors from "./support/image-jpeg-vectors.ms",
 	vectors from "./support/image-png-vectors.ms",
@@ -267,5 +268,19 @@ test "jpeg gray round trip and alpha rejection" {
 	expect_equal(back.mode.channels(), 1)?
 	expect_equal(new_image(2, 2, ColorMode.Rgba).get().encode_jpeg().is_ok(), false)?
 }
+
+test "crop rejects areas wider or taller than image and gray set_pixel clamps channels" {
+	img := new_image(4, 4, ColorMode.Rgb).get()
+	wide_err := expect_error(img.crop(Rect(0, 0, 10, 2)))?
+	expect_equal(wide_err.kind, "ERANGE")?
+	tall_err := expect_error(img.crop(Rect(0, 0, 2, 10)))?
+	expect_equal(tall_err.kind, "ERANGE")?
+
+	var gray = new_image(2, 1, ColorMode.Gray).get()
+	gray.set_pixel(0, 0, Rgba(-100, 300, 0))
+	gray.set_pixel(1, 0, Rgba(1000000000000000000, -1000000000000000000, 300))
+	expect_equal(gray.pixel(0, 0), Rgba(149, 149, 149, 255))?
+	expect_equal(gray.pixel(1, 0), Rgba(105, 105, 105, 255))?
+}
 // expect-exit: 0
-// expect-tests: passed=14 failed=0
+// expect-tests: passed=15 failed=0
