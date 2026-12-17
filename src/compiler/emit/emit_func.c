@@ -145,7 +145,7 @@ static bool *flag_tested_blocks(MsArena *arena, const EmitCx *cx, const MirFunc 
 typedef bool (*EmitOpFn)(EmitCx *, const MirInst *, bool *);
 static const EmitOpFn OP_HANDLERS[] = {
     emit_scalar_op, emit_vector_op, emit_checked_op, emit_memory_inst, emit_closure_op, emit_iface_op,
-    emit_string_op, emit_list_op,   emit_alt_op,     emit_record_op,   emit_data_op,    emit_call_op};
+    emit_string_op, emit_alt_op,     emit_record_op,   emit_data_op,    emit_call_op};
 
 static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   bool handled = false, ok = true;

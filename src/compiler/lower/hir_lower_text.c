@@ -294,7 +294,7 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
     return true;
   }
   if (n == 1 && (ms_span_is_text(nm, "msrt_string_length") || ms_span_is_text(nm, "msrt_string_is_empty"))) {
-    const MirValue len = mir_b_emit1(hl->b, MOP_StrBytes, vals[0], mir_imm_none(), MIR_INT);
+    const MirValue len = mir_b_emit1(hl->b, MOP_Leaf, vals[0], mir_imm_kind(MWD_LEN), MIR_INT);
     *out = ms_span_is_text(nm, "msrt_string_is_empty")
                ? mir_b_icmp(hl->b, MCC_EQ, len, mir_b_iconst(hl->b, 0))
                : (ret_ty == MIR_INT ? len : mir_b_emit1(hl->b, MOP_Conv, len, mir_imm_none(), ret_ty));

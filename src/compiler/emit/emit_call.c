@@ -299,8 +299,9 @@ void emit_frame_slots(EmitCx *cx) {
         if (cx->borrowed != NULL && cx->borrowed[inst->res])
           ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index, mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
         break;
-      case MOP_StrData:
-        ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
+      case MOP_Leaf:
+        if (inst->imm.a == MWD_DATA && emit_value_type(cx, inst->args[0]) == MIR_STR)
+          ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
         break;
       default: break;
       }

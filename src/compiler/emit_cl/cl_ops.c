@@ -230,16 +230,21 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
 bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true; cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
-  case MOP_StrBytes: {
-    cl_val w1 = clx_get(cx, inst->args[0], 1);
-    cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
-    clx_set(cx, inst->res, 0, cl_select(f, is_inline, cl_band(f, cl_ushr(f, w1, clx_const(cx, MS_STRING_INLINE_SHIFT)), clx_const(cx, MS_STRING_INLINE_MAX)), cl_band(f, w1, clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK))));
-    return true;
-  }
-  case MOP_StrData: {
-    MirValue text = inst->args[0]; cl_val cell = cl_stack_addr(f, cl_stack_slot(f, 16, 3), 0), w1 = clx_get(cx, text, 1);
-    cl_store(f, CL_NOTRAP, clx_get(cx, text, 0), cell, 0); cl_store(f, CL_NOTRAP, w1, cell, 8);
-    clx_set(cx, inst->res, 0, cl_select(f, cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE)), cell, clx_get(cx, text, 0)));
+  case MOP_Leaf: {
+    const MirValue src = inst->args[0];
+    if (clx_value_type(cx, src) != MIR_STR) {
+      clx_copy_leaf(cx, inst->res, 0, src, mir_word_leaf((MirWord)inst->imm.a));
+      return true;
+    }
+    const cl_val w1 = clx_get(cx, src, 1);
+    const cl_val is_inline = cl_icmp(f, CL_EQ, cl_ushr(f, w1, clx_const(cx, MS_STRING_TAG_SHIFT)), clx_const(cx, MS_STRING_TAG_INLINE));
+    if (inst->imm.a == MWD_LEN) {
+      clx_set(cx, inst->res, 0, cl_select(f, is_inline, cl_band(f, cl_ushr(f, w1, clx_const(cx, MS_STRING_INLINE_SHIFT)), clx_const(cx, MS_STRING_INLINE_MAX)), cl_band(f, w1, clx_const(cx, (int64_t)MS_STRING_LENGTH_MASK))));
+      return true;
+    }
+    const cl_val cell = cl_stack_addr(f, cl_stack_slot(f, 16, 3), 0);
+    cl_store(f, CL_NOTRAP, clx_get(cx, src, 0), cell, 0); cl_store(f, CL_NOTRAP, w1, cell, 8);
+    clx_set(cx, inst->res, 0, cl_select(f, is_inline, cell, clx_get(cx, src, 0)));
     return true;
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;

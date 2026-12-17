@@ -124,7 +124,6 @@ bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 /* ---- emit_values.c ---- */
 bool emit_record_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
-bool emit_list_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
