@@ -5,19 +5,19 @@
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
 
-// Plain test fixtures observed together: one `ms test a.ms b.ms ...` builds
-// the runner and the shared standard-library modules once for a whole group. Only a
-// fixture whose recording is a clean pass takes part, and only a batch observation that
-// equals the recording counts; every other fixture is observed alone, so a fixture is
-// never judged by a batch that disagrees with its recording.
+// Check fixtures share a standard library parse via --each in separate directories.
+// Plain tests with a clean recording share a test runner. Any fixture whose batch
+// observation differs from its recording runs again on its own.
 import (
-	JsonValue, stringify from "@std/data/json.ms",
-	canonicalize, create_directory, temporary from "@std/os/fs.ms",
+	JsonValue, parse, stringify from "@std/data/json.ms",
+	access, canonicalize, copy, create_directory, temporary from "@std/os/fs.ms",
+	CommandOutput, RunOptions, run from "@std/os/process.ms",
+	seconds from "@std/time.ms",
 
 	Fixture, materialize, parent_length, read_text, string_member from "./corpus.ms",
 	render_phase from "./expect.ms",
-	invoke, number, read_report, same, shape, text_value,
-	without_member from "./observe.ms",
+	Process, check_result, invoke, normalized, number, read_report, same, shape,
+	text_value, without_member from "./observe.ms",
 )
 
 // The most fixtures one `ms test` builds.
@@ -158,7 +158,7 @@ fn observation(report &JsonValue) JsonValue {
 // Whether the observation of one fixture is its expectation.
 fn matches(fx &Fixture, observed &JsonValue) Bool {
 	if fx.inline.is_empty() { return same(fx.expected, observed) }
-	return render_phase("test", observed) == fx.inline
+	return render_phase(fx.phase, observed) == fx.inline
 }
 
 // The ids of the fixtures of `group` whose observation inside one batch equals their
@@ -198,8 +198,146 @@ fn matched(ms &String, group &List[Fixture], build_type &String) List[String] {
 	return ids
 }
 
+// Require the full report before comparing a row with its recording.
+fn valid_report(report, text &JsonValue) Bool {
+	return (
+		(report.get("format") or JsonValue.Null).as_int() == 1
+		and (report.get("diagnostics") or JsonValue.Null).as_list() != null
+		and (text.get("stdout") or JsonValue.Null).as_string() != null
+		and (text.get("stderr") or JsonValue.Null).as_string() != null
+	)
+}
+
+// The outer command succeeds even when an individual check reports errors.
+fn check_matches(fx &Fixture, row &JsonValue, work &String) Bool? {
+	if (row.get("stderr") or JsonValue.Null).as_string() != "" { return null }
+
+	code := (row.get("exit_code") or JsonValue.Null).as_int()
+	if code == null or (code != 0 and code != 1) { return null }
+
+	report := normalized(row.get("document") or JsonValue.Null, work)
+	text := report.get("text")
+	if text == null or not valid_report(report, text) { return null }
+
+	completed := Process(
+		code: code, stdout: "", stderr: "", timed_out: false, spawn_error: ""
+	)
+	observed := check_result(
+		completed, report, code, string_member(text, "stdout"),
+		string_member(text, "stderr")
+	)
+	return matches(fx, observed)
+}
+
+// Give each single-file check its own directory, with one shared standard library
+// parse. A missing, malformed or differing observation is replayed individually.
+fn check_group(ms &String, group &List[Fixture]) List[String]? {
+	created := temporary("ms-conform-")
+	if created.is_error() { return null }
+
+	scratch := created.get()
+	resolved := canonicalize(scratch.path())
+	if resolved.is_error() { return null }
+
+	root := resolved.get()
+	var args = ["check", "--only", "types", "--json", "--with-text", "--each"]
+	var paths = List[String](reserve: group.length())
+
+	for i in 0..group.length() {
+		work := f"{root}/w{i}"
+		if create_directory(work).is_error() { return null }
+		if copy(group[i].path, f"{work}/{group[i].entry}").is_error() { return null }
+
+		paths.append(work.clone())
+		args.append(f"{work}/{group[i].entry}")
+	}
+
+	// This deadline only bounds speculation. On any process error, leave every
+	// fixture for the ordinary checker and its own unchanged watchdog.
+	options := RunOptions(
+		cwd: root.clone(), env: {"MS_UNDER_TEST": ms.clone()}, timeout: seconds(8)
+	)
+	return check_proofs(run(ms, args, options).wait(), group, paths)
+}
+
+// An interrupted command proves nothing, even if it had already written output.
+export fn check_proofs(
+	completed CommandOutput!, group &List[Fixture], paths &List[String]
+) List[String]? {
+	if out := completed {
+		if out.exit_code != 0 or out.stderr.length() != 0 { return null }
+		return matched_checks(group, out.stdout.decode_utf8() or "", paths)
+	}
+
+	return null
+}
+
+// Each reply must identify its input in the expected position.
+fn matched_checks(
+	group &List[Fixture], output &String, paths &List[String]
+) List[String]? {
+	var ids = List[String]()
+	data := parse(output).get_or(JsonValue.Null)
+	rows := (data.get("results") or JsonValue.Null).as_list() or []
+	if rows.length() != group.length() or paths.length() != group.length() {
+		return null
+	}
+
+	for i in 0..group.length() {
+		row := rows[i]
+		if string_member(row, "target") != f"{paths[i]}/{group[i].entry}" {
+			return null
+		}
+
+		matches_row := check_matches(group[i], row, paths[i])
+		if matches_row == null { return null }
+
+		if matches_row == true { ids.append(group[i].id.clone()) }
+	}
+
+	return ids
+}
+
+// Leave projects, custom inputs and fixtures needing a surrounding tree alone.
+fn plain_check(fx &Fixture) Bool {
+	if fx.is_dir or fx.secondary or fx.timeout != 0 { return false }
+	if not fx.args.is_empty() or fx.stdin.length() != 0 { return false }
+
+	parent := parent_length(fx.path)
+	if fx.entry != fx.path.slice(parent + 1, fx.path.length()) { return false }
+	if access(f"{fx.path.slice(0, parent)}/support", 0).is_ok() { return false }
+
+	source := read_text(fx.path)
+	return not source.contains("../") and not source.contains("..\\")
+}
+
+// Amortize startup while bounding each process's accumulated analysis state.
+check_size UInt := 24
+
+fn checked(ms &String, chunk &List[Fixture]) List[String] {
+	chosen := chunk.filter(fx => plain_check(fx))
+	var ids = List[String]()
+	var at UInt = 0
+
+	while at + 1 < chosen.length() {
+		end := (at + check_size).min(chosen.length())
+
+		// Stop on the first unavailable batch so a stalled tool costs one extra
+		// deadline per worker at most.
+		result := check_group(ms, chosen.slice(at, end).get())
+		if result == null { break }
+
+		ids.extend(result)
+		at = end
+	}
+
+	return ids
+}
+
 // The ids of the fixtures of `chunk` that a batch of their directory neighbors proved.
 export fn proven(ms &String, chunk &List[Fixture], build_type &String) List[String] {
+	if not chunk.is_empty() and chunk[0].phase == "check" { return checked(ms, chunk) }
+
 	var directories = Map[String, List[Fixture]]()
 
 	for fx in chunk {
