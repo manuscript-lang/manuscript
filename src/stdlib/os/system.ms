@@ -6,10 +6,10 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
-	ms_alloc_counts, ms_core_operations, ms_host_available_memory,
-	ms_host_constrained_memory, ms_host_home_dir, ms_host_hostname, ms_host_metrics,
-	ms_host_resident_memory, ms_host_uname, ms_process_heap_stats, ms_system_constant,
-	ms_system_cpu_rows, msstd_system_network_interfaces_raw,
+	ms_core_runtime_counts, ms_host_available_memory, ms_host_constrained_memory,
+	ms_host_home_dir, ms_host_hostname, ms_host_metrics, ms_host_resident_memory,
+	ms_host_uname, ms_process_heap_stats, ms_system_constant, ms_system_cpu_rows,
+	msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_system_info, msstd_system_is_big_endian,
 	msstd_system_os from "@std/internal/process/process.ms",
@@ -234,10 +234,12 @@ export fn memory_usage() MemoryUsage! {
 export fn runtime_counts() RuntimeCounts! {
 	var allocs UInt = 0
 	var bytes UInt = 0
-	ms_alloc_counts(pointer_to(allocs), pointer_to(bytes))
-	return ok(RuntimeCounts(
-		allocations: allocs, allocated_bytes: bytes, operations: ms_core_operations()
-	))
+	ops := ms_core_runtime_counts(pointer_to(allocs), pointer_to(bytes))
+	return ok(
+		RuntimeCounts(
+			allocations: allocs, allocated_bytes: bytes, operations: ops
+		)
+	)
 }
 
 // Returns elapsed Duration since runtime initialization, rather than host boot.

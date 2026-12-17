@@ -190,9 +190,8 @@ export extern fn ms_host_cpu_count() UInt
 
 export extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
 
-export extern fn ms_core_operations() UInt
-
-export extern fn ms_alloc_counts(allocs, bytes Ptr[UInt]) Void
+// Writes the allocation counts and returns the number of MIR operations.
+export extern fn ms_core_runtime_counts(allocs, bytes Ptr[UInt]) UInt
 
 // The host's constant number `index` (1 when it has one, written through `value`).
 export extern fn ms_system_constant(index UInt, value Ptr[Int]) UInt8
