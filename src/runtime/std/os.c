@@ -123,16 +123,15 @@ float ms_os_parse_f32(const MsString *text) {
 }
 
 /* ---- identity and groups (POSIX; Windows has none) ---- */
-/* The user id (0), group id (1), effective user id (2) or effective group id (3); -1 where the host has none. */
-int64_t ms_os_identity(int64_t which) {
+/* Read the real and effective ids in ProcessInfo order. Windows has no numeric ids. */
+void ms_os_credentials(int64_t *uid, int64_t *gid, int64_t *effective_uid, int64_t *effective_gid) {
 #ifdef _WIN32
-  (void)which;
-  return -1;
+  *uid = *gid = *effective_uid = *effective_gid = -1;
 #else
-  if (which == 0) return (int64_t)getuid();
-  if (which == 1) return (int64_t)getgid();
-  if (which == 2) return (int64_t)geteuid();
-  return (int64_t)getegid();
+  *uid = (int64_t)getuid();
+  *gid = (int64_t)getgid();
+  *effective_uid = (int64_t)geteuid();
+  *effective_gid = (int64_t)getegid();
 #endif
 }
 
