@@ -35,6 +35,8 @@ env:
   # The corpus runner prints expected and observed for each failure.
   CONFORM_DIFF: '1'
   PR: ${{ github.event_name == 'pull_request' }}
+  # Bash's time builtin includes child CPU without adding a process or changing command status.
+  TIMEFORMAT: 'ci-time wall=%3R user=%3U sys=%3S cpu=%P%%'
 
 jobs:
   build:
@@ -57,6 +59,9 @@ jobs:
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP
       - uses: actions/checkout@v7
+      - name: Runner CPU and quota before build
+        if: runner.os == 'Linux'
+        run: cmake -P cmake/RunnerTelemetry.cmake
       - uses: ./.github/actions/toolchain
       # ccache is optional: Intel macOS has none (no Homebrew bottles).
       - run: command -v ccache >/dev/null && ccache --zero-stats || true
@@ -64,7 +69,7 @@ jobs:
       # Intel macOS has no Homebrew lld either, so ms links with the pinned lld the configure step just downloaded.
       - if: runner.os == 'macOS' && runner.arch == 'X64'
         run: echo "MS_LLD=$PWD/.artifacts/build/ci/lld/ld64.lld" >> "$GITHUB_ENV"
-      - run: cmake --build --preset ci
+      - run: time cmake --build --preset ci
       # What the compiler cache saved on this build: the log shows whether a platform really hit it.
       - run: command -v ccache >/dev/null && ccache --show-stats || true
       - run: ctest --preset ci
@@ -86,20 +91,20 @@ jobs:
           retention-days: 7
       - name: E2E verification
         if: ${{ !cancelled() }}
-        run: .artifacts/build/ci/src/cli/ms run tools/e2e-check.ms
+        run: time .artifacts/build/ci/src/cli/ms run tools/e2e-check.ms
       - name: Repository checks
         if: ${{ !cancelled() }}
         run: |
-          .artifacts/build/ci/src/cli/ms run tools/repo-check.ms
-          .artifacts/build/ci/src/cli/ms run tools/repo-check.ms -- licenses --check
+          time .artifacts/build/ci/src/cli/ms run tools/repo-check.ms
+          time .artifacts/build/ci/src/cli/ms run tools/repo-check.ms -- licenses --check
       - name: Documentation checks
         if: ${{ !cancelled() }}
         run: |
-          .artifacts/build/ci/src/cli/ms run tools/docgen.ms -- --check
-          .artifacts/build/ci/src/cli/ms run tools/example-check.ms
+          time .artifacts/build/ci/src/cli/ms run tools/docgen.ms -- --check
+          time .artifacts/build/ci/src/cli/ms run tools/example-check.ms
       - name: Conformance suite
         if: ${{ !cancelled() }}
-        run: .artifacts/build/ci/src/cli/ms run tools/conform.ms -- suite --enforce
+        run: time .artifacts/build/ci/src/cli/ms run tools/conform.ms -- suite --enforce
       # Held (wide) values are decided per leaf count, so the corpus replays at thresholds that make small values wide
       # and catch a backend reading a held value as a register. Main and manual runs only: each replay costs minutes.
       - if: ${{ !cancelled() && env.PR != 'true' && runner.os == 'Linux' && runner.arch == 'X64' }}
@@ -111,6 +116,9 @@ jobs:
         run: |
           .artifacts/build/ci/src/cli/ms run tools/count-check.ms
           .artifacts/build/ci/src/cli/ms run tools/count-check-selftest.ms
+      - name: Runner CPU and quota after verification
+        if: ${{ always() && runner.os == 'Linux' }}
+        run: cmake -P cmake/RunnerTelemetry.cmake
       - if: always()
         uses: ./.github/actions/save-caches
 
