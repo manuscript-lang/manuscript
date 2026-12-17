@@ -366,7 +366,7 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       const int64_t mask = ty == MIR_UINT8 ? 0xff : ty == MIR_UINT16 ? 0xffff : ty == MIR_UINT32 ? 0xffffffffLL : -1;
       out = mir_b_emit2(hl->b, MOP_Xor, v, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(mask), ty), mir_imm_none(), ty);
     }
-    else if (hl_ty_is_float(ty)) out = mir_b_emit1(hl->b, MOP_FUn, v, mir_imm_kind(MFU_NEG), ty);
+    else if (hl_ty_is_float(ty)) out = mir_b_emit1(hl->b, MOP_Unary, v, mir_imm_kind(MU_NEG), ty);
     else if (!hl_ty_is_int_or_bool(hl->cx->module, ty)) {
       const MsSymbol *osym = hl_value_op_sym(hl->cx, ty, "negate");
       if (osym != NULL) {

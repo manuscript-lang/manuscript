@@ -1,4 +1,4 @@
-/* The MIR ops: id, text name, has a result, effects. Family ops (bin, fun, bitcount, cast) name their member in a MI_KIND immediate. */
+/* The MIR ops: id, text name, has a result, effects. Family ops (bin, unary, cast) name their member in a MI_KIND immediate. */
 MIR_OP(Const, "const", 1, 0) /* imm: MI_INT an integer or null, MI_FLOAT a float (its bits), MI_BOOL a bool, MI_NONE the void value */
 MIR_OP(Lit, "lit", 1, 0) /* imm: MI_STR a string literal, MI_INT a bytes literal (the blob index) */
 MIR_OP(Undef, "undef", 1, 0)
@@ -10,8 +10,7 @@ MIR_OP(BoundsChk, "bounds.chk", 1, MIR_E_FAULTS) /* `index`, `length`: faults un
 MIR_OP(Conv, "conv", 1, 0)
 MIR_OP(Not, "not", 1, 0)
 MIR_OP(Cmp, "cmp", 1, 0) /* MI_CC on two values of one type. A scalar yields Bool, a vector yields a matching Bool mask. */
-MIR_OP(FUn, "fun", 1, 0) /* imm: a MirFUn; one float */
-MIR_OP(BitCount, "bitcount", 1, 0) /* imm: a MirBitCount; one Int */
+MIR_OP(Unary, "unary", 1, 0) /* MI_KIND MirUnary on one scalar, preserving its type. Bit counts take Int. */
 MIR_OP(Cast, "cast", 1, 0) /* imm: a MirCast, `i` the float width (32 or 64) for f.bits and bits.f; one operand */
 MIR_OP(Leaf, "leaf", 1, 0) /* imm: a MirWord; length, capacity, data pointer or table word. Strings decode byte length or materialize inline data. */
 MIR_OP(Select, "select", 1, 0) /* Bool and two scalars, or a Bool mask and two vectors of matching lane count. Both choices have the result type. */

@@ -16,9 +16,9 @@ const MirOpInfo mir_op_info[MOP_COUNT] = {
 
 #define MIR_KIND_TABLE(name, list) static const char *const name[] = { list(MIR_KNAME) };
 #define MIR_KNAME(id, s) s,
-MIR_KIND_TABLE(fun_names, MIR_FUN_LIST)
+MIR_KIND_TABLE(unary_names, MIR_UNARY_LIST)
 MIR_KIND_TABLE(cast_names, MIR_CAST_LIST)
-MIR_KIND_TABLE(bitcount_names, MIR_BITCOUNT_LIST) MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
+MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
 MIR_KIND_TABLE(bin_names, MIR_BIN_LIST)     MIR_KIND_TABLE(ichk_names, MIR_ICHK_LIST)
 MIR_KIND_TABLE(vshuf_names, MIR_VSHUF_LIST)
 MIR_KIND_TABLE(vred_names, MIR_VRED_LIST)
@@ -26,8 +26,8 @@ MIR_KIND_TABLE(vred_names, MIR_VRED_LIST)
 #undef MIR_KIND_TABLE
 
 static const struct { const char *const *names; uint32_t count; } kind_table[MOP_COUNT] = {
-    [MOP_FUn] = {fun_names, MFU_COUNT},
-    [MOP_Cast] = {cast_names, MCA_COUNT}, [MOP_BitCount] = {bitcount_names, MBC_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
+    [MOP_Unary] = {unary_names, MU_COUNT},
+    [MOP_Cast] = {cast_names, MCA_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
     [MOP_Bin] = {bin_names, MB_COUNT}, [MOP_IBinChk] = {ichk_names, MIC_COUNT},
     [MOP_VecReduce] = {vred_names, MVR_COUNT}, [MOP_VecShuffle] = {vshuf_names, MVS_COUNT},
 };
