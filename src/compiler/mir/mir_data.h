@@ -27,7 +27,7 @@ typedef struct MirData {
 void mir_data_free(MirData *data);
 void mir_data_name_symbols(MirModule *module, MirData *data);
 uint32_t mir_data_unit(const MirData *data, uint32_t alt, uint32_t case_index);
-MirRef mir_data_desc(const MirData *data, MirTy key);
+MirRef mir_static_ref(const MirData *data, const MirInst *inst);
 MirRef mir_data_shape(const MirData *data, MirTy ty);
 void mir_str_lit_words(MsSpan text, bool *is_static, uint64_t *lo, uint64_t *hi);
 

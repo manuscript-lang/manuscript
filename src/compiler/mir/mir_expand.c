@@ -393,7 +393,7 @@ static void dp_grow_path(MirModule *m, MirFunc *f, const DpRuntime *rt, uint32_t
   const MirValue size = me_int(&e, cells->size > 8 ? cells->size : 8), blk = me_call_ext(&e, rt->alloc, &size, 1, MIR_PTR);
   for (uint32_t i = 0; i < nparams; i++)
     (void)me_op2(&e, f->params[i].mode != MM_MOVE ? MOP_Store : MOP_Put, me_ptr_add(&e, blk, cells->params[i]), entry_params[i].value, mir_imm_none(), MIR_NONE);
-  const MirValue call[2] = {me_op(&e, MOP_FuncAddr, NULL, 0, mir_imm_func(shim_id), MIR_PTR), blk};
+  const MirValue call[2] = {me_op(&e, MOP_StaticAddr, NULL, 0, mir_imm_func(shim_id), MIR_PTR), blk};
   (void)me_call_ext(&e, rt->grow, call, 2, MIR_VOID);
   const MirValue out = ret == MIR_VOID ? me_op(&e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID)
                                        : me_op1(&e, ret_borrowed ? MOP_Load : MOP_Take, me_ptr_add(&e, blk, cells->result), mir_imm_ty(ret), ret);

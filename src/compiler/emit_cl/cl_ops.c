@@ -578,7 +578,6 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
 
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_FuncAddr) { clx_set(cx, inst->res, 0, cl_func_addr(cx->fb, cx->mod->funcs[inst->imm.a])); return true; }
   if (inst->op != MOP_Call) { *handled = false; return true; }
   if (mir_call_ext(inst)) return call_runtime(cx, inst);
   if (mir_call_ind(inst)) { const cl_val code = cl_load(cx->fb, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 16); call_function(cx, inst, &code, NULL); return true; }

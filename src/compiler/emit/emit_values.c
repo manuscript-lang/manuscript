@@ -158,15 +158,6 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   char env[40], at[24], callee[24], lead[48];
   switch ((MirOp)inst->op) {
-  case MOP_FuncAddr: {
-    MsStrBuild *out = cx->out, symbol = ms_strbuild_new();
-    cx->out = &symbol;
-    emit_function_symbol(cx, inst->imm.a);
-    cx->out = out;
-    emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_strbuild_span(&symbol));
-    ms_strbuild_free(&symbol);
-    return true;
-  }
   case MOP_ClosureCap:
   case MOP_ClosureCapAddr: {
     MirClosureLayout layout = mir_closure_layout(cx->layouts, cx->func);

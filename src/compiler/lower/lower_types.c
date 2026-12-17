@@ -546,7 +546,7 @@ bool lower_glue_bodies(Lower *cx, bool *progressed) {
     for (size_t bi = 0; bi < cx->module->funcs.ptr[fi].blocks.len; bi++) {
       for (size_t ii = 0; ii < cx->module->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
         const MirInst inst = cx->module->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
-        if (inst.op == MOP_TypeDesc && inst.imm.tag == MI_TY && ensure(cx, inst.imm.a)) *progressed = true;
+        if (inst.op == MOP_StaticAddr && inst.imm.tag == MI_TY && ensure(cx, inst.imm.a)) *progressed = true;
       }
     }
   }

@@ -329,7 +329,7 @@ static uint32_t mirgl_wrap_deep_drop(MirModule *module, MirGlue *glue, MirLayout
   mir_b_cond(&b, deep, enter_block, run);
   mir_b_switch_to(&b, enter_block); mir_b_cond(&b, mir_b_icmp(&b, MCC_NE, mir_b_call_rt(&b, enter, NULL, 0), mir_b_iconst(&b, 0)), park, run);
   mir_b_switch_to(&b, park); const MirValue block = gl_alloc(&b, alloc, mir_type_mem(layouts, ty).size); mir_b_put(&b, block, value);
-  (void)mir_b_call_rt2(&b, defer, mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_drop), MIR_PTR), block); mir_b_ret(&b, MIR_NONE);
+  (void)mir_b_call_rt2(&b, defer, mir_b_emit0(&b, MOP_StaticAddr, mir_imm_func(slot_drop), MIR_PTR), block); mir_b_ret(&b, MIR_NONE);
   mir_b_switch_to(&b, run); (void)mir_b_emit1(&b, MOP_Call, value, mir_imm_func(body), MIR_NONE); mir_b_cond(&b, deep, leave_block, done);
   mir_b_switch_to(&b, leave_block); (void)mir_b_call_rt(&b, leave, NULL, 0); mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done); return gl_ret(&b, MIR_NONE);
@@ -342,7 +342,7 @@ static uint32_t mirgl_wrap_deep_clone(MirModule *module, MirGlue *glue, MirTy ty
   gl_begin(&b, module, mirgl_name(module, module->funcs.len, "clone_deep"), &param, 1, ty, &value);
   const MirBlock grow = mir_b_new_block(&b), run = mir_b_new_block(&b);
   mir_b_cond(&b, mir_b_emit0(&b, MOP_StackNear, mir_imm_int(0), MIR_BOOL), grow, run);
-  mir_b_switch_to(&b, grow); mir_b_ret(&b, emit_slot_copy_call(&b, ty, value, grown, mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(slot_copy), MIR_PTR)));
+  mir_b_switch_to(&b, grow); mir_b_ret(&b, emit_slot_copy_call(&b, ty, value, grown, mir_b_emit0(&b, MOP_StaticAddr, mir_imm_func(slot_copy), MIR_PTR)));
   mir_b_switch_to(&b, run); return gl_ret(&b, mir_b_emit1(&b, MOP_Call, value, mir_imm_func(body), ty));
 }
 
@@ -389,7 +389,7 @@ static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLa
   const MirValue object = gl_alloc(&b, alloc, size);
   const int64_t words[2] = {0, GL_CLOSURE_CODE_OFFSET};
   for (uint32_t i = 0; i < 2; i++) mir_b_put(&b, mirgl_ptr_at(&b, object, words[i]), mir_b_load(&b, mirgl_ptr_at(&b, src, words[i]), MIR_PTR));
-  mir_b_put(&b, mirgl_ptr_at(&b, object, 8), mir_b_emit0(&b, MOP_FuncAddr, mir_imm_func(drop), MIR_PTR));
+  mir_b_put(&b, mirgl_ptr_at(&b, object, 8), mir_b_emit0(&b, MOP_StaticAddr, mir_imm_func(drop), MIR_PTR));
   for (uint32_t i = 0; i < count; i++) mir_b_put(&b, mirgl_ptr_at(&b, object, captures[i].offset), copies[i]);
   return gl_ret(&b, object);
 }
@@ -418,7 +418,7 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
   case MOP_Drop: case MOP_Release: case MOP_AltUnbox: case MOP_AltTake: want(drops, first); return;
   case MOP_DropIf: want(drops, arg_type(func, inst, 1)); return;
   case MOP_Clone: want(clones, first); return;
-  case MOP_TypeDesc: if (inst->imm.tag == MI_TY) { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); } return;
+  case MOP_StaticAddr: if (inst->imm.tag == MI_TY) { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); } return;
   case MOP_Shape: if (inst->imm.tag == MI_TY) mir_shape_desc_types(module, layouts, inst->imm.a, keys); return;
   case MOP_ClosureNew: if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) mir_bits_set(&demand->closures, inst->imm.a); return;
   default: return;
