@@ -24,7 +24,7 @@ fn var Base64Encoding.step(value Bytes, var out &List[String]) Void! {
 	self.tail = data.slice(whole, data.length())?
 	if whole == 0 { return ok() }
 
-	out.append(base64_encode(data.slice(0, whole)?, self.url_safe))
+	out.append(base64_encode(data.view(0, whole), self.url_safe))
 }
 
 fn var Base64Encoding.finish(var out &List[String]) Void! {

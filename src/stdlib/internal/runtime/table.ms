@@ -8,7 +8,8 @@
 import (
 	Ptr from "@std/c.ms",
 
-	msrt_post_fault, msrt_realloc from "@std/internal/abi/runtime.ms",
+	msrt_bits_wrapping_add, msrt_bits_wrapping_subtract, msrt_post_fault,
+	msrt_realloc from "@std/internal/abi/runtime.ms",
 	memmove, memset, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_slot_hash, buf_take_slot,
 	buf_view_at from "@std/internal/runtime/buf.ms",
@@ -64,9 +65,47 @@ fn table_home(hash UInt64, mask UInt) UInt {
 	return (hash ^ (hash >> 32)) & mask
 }
 
+fn uadd_wrap(a, b UInt) UInt {
+	return msrt_bits_wrapping_add(a.to_int_wrapping(), b.to_int_wrapping()).to_uint64_wrapping()
+}
+
+fn usub_wrap(a, b UInt) UInt {
+	return msrt_bits_wrapping_subtract(a.to_int_wrapping(), b.to_int_wrapping()).to_uint64_wrapping()
+}
+
 // Result of probing a hash table for a key.
 export type ProbeResult {
 	found, insert_at UInt?
+}
+
+// Finds the live slot matching `key` and live-tagged `hash`, or `null` when absent.
+export fn table_find[E, K](
+	t &Table[E],
+	key &K,
+	hash UInt64,
+	eq fn(&E, UInt64, &K) Bool
+) UInt? {
+	idx_ptr := t.index
+	if idx_ptr == null { return null }
+
+	mask := t.mask
+	nbuckets := uadd_wrap(mask, 1)
+	tag := hash & TABLE_TAG_MASK
+	var pos = table_home(hash, mask)
+
+	while true {
+		word := buf_view_at[UInt64](idx_ptr, nbuckets, pos)
+		if word == 0 { return null }
+
+		if (word & TABLE_TAG_MASK) == tag {
+			slot_num := usub_wrap(word & TABLE_SLOT_MASK, 1)
+			if eq(t.slot_view(slot_num), hash, key) {
+				return slot_num
+			}
+		}
+
+		pos = uadd_wrap(pos, 1) & mask
+	}
 }
 
 // Probes `t` for `key` with live-tagged `hash`, comparing matching-hash slots via `eq`.
@@ -74,17 +113,19 @@ export fn table_probe[E, K](
 	t &Table[E],
 	key &K,
 	hash UInt64,
-	eq fn(&E, &K) Bool
+	eq fn(&E, UInt64, &K) Bool
 ) ProbeResult {
-	if not t.has_index() { return ProbeResult(found: null, insert_at: null) }
+	idx_ptr := t.index
+	if idx_ptr == null { return ProbeResult(found: null, insert_at: null) }
 
-	mask := t.index_mask()
+	mask := t.mask
+	nbuckets := uadd_wrap(mask, 1)
 	tag := hash & TABLE_TAG_MASK
 	var pos = table_home(hash, mask)
 	var first_removed UInt? = null
 
 	while true {
-		word := t.bucket_at(pos)
+		word := buf_view_at[UInt64](idx_ptr, nbuckets, pos)
 		if word == 0 {
 			return ProbeResult(found: null, insert_at: first_removed or pos)
 		}
@@ -92,16 +133,13 @@ export fn table_probe[E, K](
 		if word == TABLE_INDEX_REMOVED {
 			if first_removed == null { first_removed = pos }
 		} else if (word & TABLE_TAG_MASK) == tag {
-			slot_num := (word & TABLE_SLOT_MASK) - 1
-			if (
-				buf_slot_hash[E](t.slot_ptr(slot_num)) == hash
-				and eq(t.slot_view(slot_num), key)
-			) {
+			slot_num := usub_wrap(word & TABLE_SLOT_MASK, 1)
+			if eq(t.slot_view(slot_num), hash, key) {
 				return ProbeResult(found: slot_num, insert_at: null)
 			}
 		}
 
-		pos = (pos + 1) & mask
+		pos = uadd_wrap(pos, 1) & mask
 	}
 }
 

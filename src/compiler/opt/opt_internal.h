@@ -42,6 +42,7 @@ void opt_sweep_dead(MirFunc *f, bool *const *dead);
 MirTarget opt_target_clone(MirModule *m, const MirTarget *t);
 void opt_term_set_br(MirTerm *t, MirTarget target);
 MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res, MirLoc loc);
+void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out);
 bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f));
 int64_t opt_cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b);
 uint32_t opt_max_nargs(const MirFunc *f);
@@ -89,15 +90,24 @@ bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const
 uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n);
 void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop);
 
+enum { OPT_CACHE_KEYS = 3 };
+typedef struct OptCacheEntry { uint64_t k[OPT_CACHE_KEYS]; uint32_t val; } OptCacheEntry;
+typedef struct OptCache { OptCacheEntry *v; uint32_t n, cap; } OptCache;
+uint32_t opt_cache_get(const OptCache *c, const uint64_t *k, uint32_t nk);
+void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint32_t val);
+
 /* ---- passes ---- */
 
 bool opt_unwind_sites(MirModule *m);
 bool opt_bytetake(MirModule *m);
 bool opt_strfuse(MirModule *m);
+bool opt_splitview(MirModule *m);
+bool opt_strfast(MirModule *m);
 bool opt_copyelim_func(MirModule *m, MirFunc *f);
 bool opt_copyelim_takes(MirModule *m);
 bool opt_lastuse_func(MirModule *m, MirFunc *f);
 bool opt_simplify_func(MirModule *m, MirFunc *f);
+bool opt_closure_spec(MirModule *m);
 bool opt_leafinline(MirModule *m);
 bool opt_strip_depth(MirModule *m);
 bool opt_remove_dead(MirModule *m);

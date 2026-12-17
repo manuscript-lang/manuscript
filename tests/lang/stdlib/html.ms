@@ -1,11 +1,7 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
 import (
-	HtmlAttribute,
-	HtmlNode,
-	HtmlOptions,
-	escape,
-	parse,
+	HtmlAttribute, HtmlNode, HtmlOptions, escape, parse,
 	unescape from "@std/data/html.ms",
 	expect_equal, expect_false, expect_not_equal, fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
@@ -227,5 +223,19 @@ test "unescape maps the HTML5 nGt and nLt references to two scalars" {
 	expect_equal(unescape("&nLt;"), "\u{226a}\u{20d2}")?
 	expect_equal(unescape("&nGtv;"), "\u{226b}\u{338}")?
 }
+
+test "HTML nodes retain heap strings after tokenizer advances" {
+	comment := "comment é🙂 ".repeat(20)
+	text := "text é🙂 ".repeat(20)
+	tag := "custom-element-with-a-long-name"
+	doc := parse(f"<!--{comment}--><{tag}>{text}</{tag}><!--{comment}-->")?
+	expect_equal(children(doc)[0], HtmlNode.Comment(comment.clone()))?
+
+	body := children(children(children(doc)[1])[1])
+	expect_equal(
+		body[0], HtmlNode.Element(tag.clone(), "", [], [HtmlNode.Text(text.clone())])
+	)?
+	expect_equal(body[1], HtmlNode.Comment(comment.clone()))?
+}
 // expect-exit: 0
-// expect-tests: passed=12 failed=0
+// expect-tests: passed=13 failed=0

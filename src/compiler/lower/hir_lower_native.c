@@ -309,14 +309,20 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     }
     const MirTyData *rd = mir_ty_data(hl->cx->module, ret_ty);
     const MsSpan rt_span = ms_names_span(&hl->cx->module->names, rt_name);
-    const MsSymbol *decl_sym = lower_find_std_fn(hl->cx, rt_span, true);
+    const MsName twin = lower_fmt_name(hl->cx, "%.*s_take", (int)rt_span.len, (const char *)rt_span.ptr);
+    const MsSpan rt_span2 = ms_names_span(&hl->cx->module->names, rt_name);
+    const MsSymbol *decl_sym = lower_find_std_fn(hl->cx, rt_span2, true);
     const bool decl_opt = decl_sym != NULL &&
                           ms_ty_unwrap_nullable(&hl->cx->program->types, ms_ty_result(&hl->cx->program->types, decl_sym->ty)) != MS_TY_NONE;
+    const bool changes = decl_sym != NULL && ms_ty_param_count(&hl->cx->program->types, decl_sym->ty) > 0 &&
+                         (ms_ty_params(&hl->cx->program->types, decl_sym->ty)[0].flags & MS_PARAM_VAR) != 0;
+    const bool takes_dying = !changes && lower_find_std_fn(hl->cx, ms_names_span(&hl->cx->module->names, twin), true) != NULL;
     if (rd != NULL && rd->is_opt && (!mir_is_scalar(hl->cx->module, rd->elem) || decl_opt)) {
       const MirValue slot = mir_b_slot(hl->b, rd->elem);
       vals[t->nargs] = slot;
       tys[t->nargs] = MIR_PTR;
-      const uint32_t ext = mir_extern_get(hl->cx->module, rt_span, tys, t->nargs + 1, MIR_UINT8, false, fn_native_role(rt_span));
+      const uint32_t ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs + 1, MIR_UINT8, false,
+                                          takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       res = hl_status_opt(hl, mir_b_call_rt(hl->b, ext, vals, t->nargs + 1), slot, rd->elem, ret_ty);
     } else {
       const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee) || hl->b->func.ret_borrowed;
@@ -334,16 +340,10 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
         MirParam *mp = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirParam, t->nargs);
         for (uint32_t i = 0; i < t->nargs; i++) mp[i] = (MirParam){tys[i], (uint8_t)MM_BORROW};
         ext = mir_extern_intern(hl->cx->module,
-                                &(const MirExtern){.name = mir_name(hl->cx->module, rt_span),
+                                &(const MirExtern){.name = mir_name(hl->cx->module, rt_span2),
                                                    .params = mp, .nparams = t->nargs, .ret = ret_ty,
                                                    .fresh = false, .views = true, .role = (uint8_t)MR_VIEW_RESULT});
       } else {
-        const MsName twin = lower_fmt_name(hl->cx, "%.*s_take", (int)rt_span.len, (const char *)rt_span.ptr);
-        const MsSpan rt_span2 = ms_names_span(&hl->cx->module->names, rt_name);
-        const MsSymbol *decl = lower_find_std_fn(hl->cx, rt_span2, true);
-        const bool changes = decl != NULL && ms_ty_param_count(&hl->cx->program->types, decl->ty) > 0 &&
-                             (ms_ty_params(&hl->cx->program->types, decl->ty)[0].flags & MS_PARAM_VAR) != 0;
-        const bool takes_dying = !changes && lower_find_std_fn(hl->cx, ms_names_span(&hl->cx->module->names, twin), true) != NULL;
         ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs, ret_ty, false,
                              takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       }
@@ -384,6 +384,11 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
   if (ms_span_is_text(nm, "buf_elem_size")) {
     const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, elem).size;
     res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
+  } else if (ms_span_is_text(nm, "buf_is_plain")) {
+    const MsTy elem_ty = hl->subst != NULL
+                             ? ms_ty_subst(&hl->cx->program->types, call->type_args[0], hl->subst->vars, hl->subst->args, hl->subst->count)
+                             : call->type_args[0];
+    res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, elem) && !ms_check_holds_resource(hl->cx->program, elem_ty));
   } else if (ms_span_is_text(nm, "buf_slot_at")) {
     res = hl_buf_checked_slot(hl, a[0], a[1], a[2], elem);
   } else if (ms_span_is_text(nm, "buf_view_at")) {

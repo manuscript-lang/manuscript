@@ -40,7 +40,7 @@ fn many_locals(n Int) String {
 fn long_interpolation(n Int) String {
 	var out = "export fn main() Int {\n    x := 1\n    s := f\""
 	for i in 0..n { out += "{x}a" }
-	return out + "\"\n    return s.length() % 256\n}\n"
+	return out + "\"\n    return s.length().to_int_wrapping() % 256\n}\n"
 }
 
 fn many_impls(n Int) String {
@@ -86,7 +86,7 @@ fn test_branches(n Int) String {
 // A long loop-free function built with LLVM: its instruction selection must stay off
 // the cubic path (#3928).
 fn release_loopfree(n Int) String {
-	var out = "fn id[T](move x T) T {\n    return x\n}\n\nfn opaque_text(a Int) String {\n    if a > 1000000 { return opaque_text(a - 1) }\n    return \"x\"\n}\n\nexport fn main() Int {\n    var t = 0\n"
+	var out = "fn id[T](x T) T {\n    return x\n}\n\nfn opaque_text(a Int) String {\n    if a > 1000000 { return opaque_text(a - 1) }\n    return \"x\"\n}\n\nexport fn main() Int {\n    var t = 0\n"
 	for i in 0..n {
 		out += f"    t += id({i})\n    if id(opaque_text({i})).length() > 100 \{ t += 1 \}\n"
 	}
@@ -98,13 +98,13 @@ fn release_loopfree(n Int) String {
 fn map_adds(n Int) String {
 	var out = "export fn main() Int {\n    var m = Map[String, Int]()\n"
 	for i in 0..n { out += f"    m.add(\"k{i}\", {i})\n" }
-	return out + "    return m.length() % 256\n}\n"
+	return out + "    return m.length().to_int_wrapping() % 256\n}\n"
 }
 
 fn big_literal(n Int) String {
 	var out = "export fn main() Int {\n    xs := [0"
 	for i in 1..n { out += f", {i}" }
-	return out + "]\n    return xs.length() % 256\n}\n"
+	return out + "]\n    return xs.length().to_int_wrapping() % 256\n}\n"
 }
 
 // The generator of each shape.
@@ -128,7 +128,7 @@ fn generate(shape &String, n Int) String {
 }
 
 // The program every test shape starts with.
-TEST_PRELUDE := "fn sink(n Int) Void {\n    if n > 1000000 { sink(n - 1) }\n}\n\nfn opaque(a Int) Int {\n    if a > 1000000 { return opaque(a - 1) }\n    return a % 7\n}\n\nfn run(g fn() Void) Void {\n    g()\n}\n\ntest \"scaling\" {\n"
+TEST_PRELUDE := "fn sink(n UInt) Void {\n    if n > 1000000 { sink(n - 1) }\n}\n\nfn opaque(a Int) Int {\n    if a > 1000000 { return opaque(a - 1) }\n    return a % 7\n}\n\nfn run(g fn() Void) Void {\n    g()\n}\n\ntest \"scaling\" {\n"
 // Extra measurements of a shape whose ratio is over the bound.
 RETRIES := 2
 SHAPES := [

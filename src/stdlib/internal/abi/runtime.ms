@@ -12,6 +12,9 @@ import (
 	Bignum, BnCtx from "@std/internal/abi/types.ms",
 )
 
+// Non-overlapping byte matches; an empty needle has no byte matches.
+export extern fn msrt_bytes_count(hold hay, needle Bytes) UInt
+
 // The process-wide output buffer; standard output is flushed at exit
 // (`msrt_io_*` / `msstd_io_*` natives).
 export extern fn msrt_io_write_stdout_end(text, end String) Void
@@ -46,6 +49,8 @@ export extern fn msrt_string_upper_take(move s String) String
 
 export extern fn msrt_string_lower_take(move s String) String
 
+export extern fn msrt_string_ascii_lower(hold s String) String
+
 export extern fn msrt_string_replace_take(
 	move s String, hold old, replacement String
 ) String
@@ -62,9 +67,6 @@ export extern fn msrt_string_lines(hold s String) List[&String]
 
 // The bytes of `s` as a copy.
 export extern fn msrt_string_to_bytes(hold s String) Bytes
-
-// The bytes as text, or none when they are not valid UTF-8.
-export extern fn msrt_bytes_decode_utf8(hold bytes Bytes) String?
 
 // The `_take` twin of `decode_utf8`: the bytes are consumed either way.
 export extern fn msrt_bytes_decode_utf8_take(move bytes Bytes) String?

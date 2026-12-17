@@ -91,9 +91,9 @@ export fn tok_name(p &Parser) String {
 	return p.tok_data.clone()
 }
 
-export fn alloc(var p &Parser, kind, atom Int, data &String) UInt {
+export fn alloc(var p &Parser, kind, atom Int, data String) UInt {
 	id := p.nodes.length()
-	p.nodes.append(Node(kind: kind, atom: atom, data: data.clone()))
+	p.nodes.append(Node(kind: kind, atom: atom, data: data))
 	return id
 }
 

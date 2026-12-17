@@ -13,29 +13,12 @@ uint32_t lower_file(Lower *cx, uint32_t module) {
   return cx->files.ptr[module];
 }
 
-static void collect_variables(const MsTyTable *types, MsTy ty, MsTy *out, uint32_t *count, uint32_t cap) {
-  if (ty == MS_TY_NONE || !ms_ty_has_variable(types, ty)) return;
-  if (ms_ty_kind(types, ty) == MS_TY_VARIABLE) {
-    for (uint32_t i = 0; i < *count; i++) if (out[i] == ty) return;
-    if (*count < cap) out[(*count)++] = ty;
-    return;
-  }
-  for (size_t i = 0; i < ms_ty_arg_count(types, ty); i++) collect_variables(types, ms_ty_args(types, ty)[i], out, count, cap);
-  for (size_t i = 0; i < ms_ty_param_count(types, ty); i++) collect_variables(types, ms_ty_params(types, ty)[i].ty, out, count, cap);
-  collect_variables(types, ms_ty_result(types, ty), out, count, cap);
-}
-
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol) {
   const MsSymbol *entry = &cx->program->symbols.ptr[symbol];
   LowerTarget target = {.module = entry->module, .node = entry->decl->id, .func = &entry->decl->u.fn, .name = entry->name, .ty = entry->ty, .receiver = MS_TY_NONE};
-  MsTy found[16];
-  uint32_t count = 0;
-  collect_variables(&cx->program->types, entry->ty, found, &count, 16);
-  if (count > 0) {
-    MsTy *vars = MS_ARENA_NEW_ARRAY(&cx->program->arena, MsTy, count);
-    __builtin_memcpy(vars, found, count * sizeof(MsTy));
-    target.variables = vars;
-    target.nvariables = count;
+  if (entry->var_count > 0) {
+    target.variables = cx->program->symbol_vars.ptr + entry->var_at;
+    target.nvariables = entry->var_count;
   }
   return target;
 }
@@ -303,7 +286,8 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
      * returns another parameter, issue 8761), and those must keep an address to return. */
     const bool by_address = param_by_address(target->place, keeps, params[i].flags);
     mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
-                       (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE : MM_BORROW)};
+                       (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE
+                                 : (params[i].flags & MS_PARAM_VAR) != 0 ? MM_VAR : MM_BORROW)};
   }
   const MsTypeRef *wr = target->func != NULL ? target->func->result : NULL;
   const MirTy plain_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));

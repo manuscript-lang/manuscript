@@ -143,6 +143,12 @@ uint8_t msrt_bytes_index_of_byte(const MsBytes *b, int64_t val, int64_t start, i
 int64_t msrt_bytes_rare(const MsBytes *needle) {
   return needle->len < 2 ? -1 : (int64_t)ms_rare_index(needle->ptr, needle->len);
 }
+/* The same prepared-needle scan used by native text operations. */
+uint64_t msrt_bytes_count(const MsBytes *hay, const MsBytes *needle) {
+  const MsSpan h = ms_bytes_span(hay), n = ms_bytes_span(needle);
+  return (uint64_t)ms_count(h.ptr, h.len, n.ptr, n.len);
+}
+
 int64_t msrt_bytes_find_from(const MsBytes *b, const MsBytes *v, int64_t start, int64_t rare) {
   if (start < 0 || (uint64_t)start > b->len) return -1;
   const uint8_t *hay = b->ptr + start;

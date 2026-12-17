@@ -15,6 +15,7 @@
 #include "base/bytes.h"
 #include "base/cstr.h"
 #include "runtime/std/fail.h"
+#include "runtime/std/crypto_shared.h"
 
 enum { ECDH_SECRET_MAX = 66, RSA_MIN_BITS = 2048, RSA_MAX_BITS = 8192 };
 
@@ -24,36 +25,6 @@ typedef struct Key {
   EVP_PKEY *pkey; /* NULL when kind is K_NONE */
   Kind kind;
 } Key;
-
-static const EVP_MD *md_of(int64_t alg) {
-  switch (alg) {
-    case MS_HASH_MD5: return EVP_md5();
-    case MS_HASH_SHA1: return EVP_sha1();
-    case MS_HASH_SHA224: return EVP_sha224();
-    case MS_HASH_SHA256: return EVP_sha256();
-    case MS_HASH_SHA384: return EVP_sha384();
-    case MS_HASH_SHA512: return EVP_sha512();
-    case MS_HASH_SHA3_256: return EVP_sha3_256();
-    case MS_HASH_SHA3_384: return EVP_sha3_384();
-    case MS_HASH_SHA3_512: return EVP_sha3_512();
-    default: return NULL;
-  }
-}
-
-static uint8_t out_bytes(const uint8_t *data, size_t len, MsBytes *out) {
-  *out = ms_bytes_from_span(ms_span_of(data, len));
-  return MS_STATUS_OK;
-}
-
-static uint8_t take_bytes(uint8_t *buf, size_t len, size_t cap, MsBytes *out) {
-  if (len == 0) {
-    ms_free(buf);
-    *out = (MsBytes){0};
-  } else {
-    *out = (MsBytes){.ptr = buf, .len = len, .cap = cap};
-  }
-  return MS_STATUS_OK;
-}
 
 static uint8_t fail(uint8_t status, MsErr *err) { return ms_std_status(status, err); }
 
@@ -157,7 +128,7 @@ static uint8_t export_pkcs8(EVP_PKEY *key, MsBytes *out, MsErr *err) {
     if (der != NULL) OPENSSL_clear_free(der, n > 0 ? (size_t)n : 0);
     return fail(MS_STATUS_INVALID_INPUT, err);
   }
-  const uint8_t status = out_bytes(der, (size_t)n, out);
+  const uint8_t status = finish_bytes(der, (size_t)n, out);
   OPENSSL_clear_free(der, (size_t)n);
   return status;
 }
@@ -208,7 +179,7 @@ uint8_t ms_pk_public_der(const MsBytes *private_key, MsBytes *out, MsErr *err) {
     OPENSSL_free(der);
     return fail(MS_STATUS_INVALID_INPUT, err);
   }
-  const uint8_t status = out_bytes(der, (size_t)n, out);
+  const uint8_t status = finish_bytes(der, (size_t)n, out);
   OPENSSL_free(der);
   return status;
 }
@@ -321,7 +292,7 @@ uint8_t ms_ed25519_public(const MsBytes *seed, MsBytes *out, MsErr *err) {
   size_t n = sizeof pub;
   const bool ok = EVP_PKEY_get_raw_public_key(key, pub, &n) != 0;
   EVP_PKEY_free(key);
-  return ok ? out_bytes(pub, n, out) : fail(MS_STATUS_INVALID_INPUT, err);
+  return ok ? finish_bytes(pub, n, out) : fail(MS_STATUS_INVALID_INPUT, err);
 }
 
 uint8_t ms_ed25519_verify(const MsBytes *key_b, const MsBytes *data, const MsBytes *sig) {
@@ -360,7 +331,7 @@ uint8_t ms_ecdh(const MsBytes *private_key, const MsBytes *peer_public_key, MsBy
     for (size_t i = 0; i < n; i++) any |= secret[i];
     if (any == 0) status = fail(MS_STATUS_INVALID_INPUT, err);
   }
-  if (status == MS_STATUS_OK) status = out_bytes(secret, n, out);
+  if (status == MS_STATUS_OK) status = finish_bytes(secret, n, out);
   OPENSSL_cleanse(secret, sizeof secret);
   return status;
 }

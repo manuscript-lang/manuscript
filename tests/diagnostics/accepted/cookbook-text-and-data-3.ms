@@ -9,7 +9,7 @@ import (
 )
 
 fn run() Void! {
-	url := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
+	url := ok_or(args().first().clone(), Error("invalid input", kind: "EINVAL"))?
 	response := request(
 		HttpMethod.Get, url,
 		options: RequestOptions(headers: headers(), max_bytes: 1048576)

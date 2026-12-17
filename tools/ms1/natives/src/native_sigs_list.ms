@@ -248,10 +248,6 @@ export fn native_sigs_list() List[NativeSig] {
 			false, "", ""
 		),
 		NativeSig(
-			"msrt_numbers_parse_float", [NS_STR_IN, NS_OUT_SCALAR], true, "", "number",
-			"", false, false, false, "", ""
-		),
-		NativeSig(
 			"msrt_numbers_parse_int", [NS_STR_IN, NS_VALUE, NS_OUT_SCALAR], true, "",
 			"number", "", false, false, false, "", ""
 		),

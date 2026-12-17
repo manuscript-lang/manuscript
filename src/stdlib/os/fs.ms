@@ -355,12 +355,13 @@ fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 	text := data.decode_utf8()
 	if text == null { return error(invalid_data()) }
 
-	raw := text.view_bytes()
-	if max_lines != null and fs_rt.fs_line_total(raw) > max_lines {
-		return error(limit_exceeded())
+	if max_lines != null {
+		var total = text.count("\n")
+		if not text.is_empty() and not text.ends_with("\n") { total += 1 }
+		if total > max_lines { return error(limit_exceeded()) }
 	}
 
-	return ok(fs_rt.fs_split_lines(text, fs_rt.fs_ends_with_newline(raw)))
+	return ok(fs_rt.fs_split_lines(text))
 }
 
 fn seek_origin(origin Seek) Int {

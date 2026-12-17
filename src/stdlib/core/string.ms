@@ -1,10 +1,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	msrt_bytes_find_from, msrt_bytes_rare, msrt_bytes_rfind, msrt_string_fields,
-	msrt_string_reserve, msrt_string_trim_by from "@std/internal/abi/runtime.ms",
-	ascii_alnum, ascii_equal_fold_bytes, ascii_letter, ascii_lower, ascii_lower_bytes,
-	first_non_ascii, has_ascii_upper from "@std/internal/text/ascii.ms",
+	msrt_bytes_count, msrt_bytes_find_from, msrt_bytes_rfind, msrt_string_ascii_lower,
+	msrt_string_fields, msrt_string_reserve,
+	msrt_string_trim_by from "@std/internal/abi/runtime.ms",
+	ascii_alnum, ascii_equal_fold_bytes, ascii_letter, ascii_lower,
+	first_non_ascii from "@std/internal/text/ascii.ms",
 	msrt_string_from_scalars, msrt_string_index_any, msrt_string_trim_chars,
 	normalize_text, string_replace_first_impl, string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
@@ -233,10 +234,7 @@ fn String.is_ascii() Bool {
 // Lowercases ASCII capitals (`A`-`Z`); other scalars, such as the Kelvin sign, are
 // unchanged.
 fn String.ascii_lower() String {
-	bytes := self.view_bytes()
-	if not has_ascii_upper(bytes) { return self.clone() }
-
-	return ascii_lower_bytes(bytes).decode_utf8() or ""
+	return msrt_string_ascii_lower(self)
 }
 
 // Compares text ignoring ASCII case (`A`-`Z` equals `a`-`z`); non-ASCII scalars are
@@ -599,21 +597,7 @@ fn hold String.trim_end() &String {
 // Counts non-overlapping occurrences; an empty part counts the scalars plus one.
 fn String.count(part &String) UInt {
 	if part.is_empty() { return self.scalar_length() + 1 }
-
-	hay := self.view_bytes()
-	needle := part.view_bytes()
-	size := needle.length().to_int() or 0
-	rare := msrt_bytes_rare(needle)
-	var found UInt = 0
-	var from = 0
-
-	while true {
-		at := msrt_bytes_find_from(hay, needle, from, rare)
-		if at < 0 { return found }
-
-		found += 1
-		from = at + size
-	}
+	return msrt_bytes_count(self.view_bytes(), part.view_bytes())
 }
 
 // Returns the byte offset of the first match, or `null`. An empty `value` matches at

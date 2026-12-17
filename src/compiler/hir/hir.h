@@ -41,6 +41,7 @@ typedef struct HirLocalInfo {
   MsPos pos;
   MsNode ast;
   uint32_t check_local; /* MsRef.local for user locals/params, UINT32_MAX for temps/flags */
+  uint32_t root_place1, first_proj1; /* 1-based place index cache for O(1) hir_place_intern */
   uint16_t flags;
 } HirLocalInfo;
 MS_LIST_DEFINE(HirLocalList, hir_local_list, HirLocalInfo)
@@ -62,6 +63,7 @@ MS_LIST_DEFINE(HirProjList, hir_proj_list, HirProj)
 typedef struct HirPlace {
   HirLocal root;
   uint32_t proj_at, proj_len;
+  uint32_t next_proj1;
   MsTy ty;
 } HirPlace;
 MS_LIST_DEFINE(HirPlaceList, hir_place_list, HirPlace)
@@ -275,13 +277,30 @@ static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {
   }
 }
 
-static inline bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+static inline bool hir_ty_contains_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+  ty = ms_ty_unref(&prog->types, ty);
   if (ty == MS_TY_NONE || target == NULL) return false;
-  const MsDef *def = ms_check_def_of(prog, ty);
-  if (def == NULL) return false;
-  if (def == target) return true;
-  for (uint32_t i = 0; i < def->fields.len; i++) {
-    if (ms_check_def_of(prog, def->fields.ptr[i].ty) == target) return true;
+  if (ms_check_def_of(prog, ty) == target) return true;
+  const size_t argc = ms_ty_arg_count(&prog->types, ty);
+  const MsTy *args = argc > 0 ? ms_ty_args(&prog->types, ty) : NULL;
+  for (size_t i = 0; i < argc; i++) {
+    if (hir_ty_contains_def(prog, args[i], target)) return true;
+  }
+  return false;
+}
+
+static inline bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+  if (hir_ty_contains_def(prog, ty, target)) return true;
+  const MsDef *def = ty != MS_TY_NONE ? ms_check_def_of(prog, ms_ty_unref(&prog->types, ty)) : NULL;
+  for (uint32_t i = 0; def != NULL && i < def->fields.len; i++) {
+    if (hir_ty_contains_def(prog, def->fields.ptr[i].ty, target)) return true;
+  }
+  return false;
+}
+
+static inline bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def) {
+  for (uint32_t i = 0; def != NULL && i < def->fields.len; i++) {
+    if (hir_ty_references_def(prog, def->fields.ptr[i].ty, def)) return true;
   }
   return false;
 }

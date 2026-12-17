@@ -111,7 +111,7 @@ uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, 
 uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
 MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty);
 const MsMethodEntry *lower_resolve_operation(Lower *cx, MsTy receiver, MsName name);
-uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
+uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs, MsTy instantiated, const MsTy *targs, uint32_t ntargs, bool place);
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook);
 uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property);
 MsTy lower_source_type(const Lower *cx, MirTy ty);

@@ -554,7 +554,13 @@ void lsp_file_uri(MsSpan path, MsStrBuild *out) {
     ms_strbuild_free(&fixed);
     return;
   }
-  if (ms_span_starts_with_text(p, "//?/")) p = ms_span_of(p.ptr + 4, p.len - 4);
+  if (ms_span_starts_with_text(p, "//?/")) {
+    p = ms_span_of(p.ptr + 4, p.len - 4);
+  } else if (ms_span_starts_with_text(p, "//")) {
+    escape_path(out, ms_span_of(p.ptr + 2, p.len - 2));
+    ms_strbuild_free(&fixed);
+    return;
+  }
   if (p.len >= 2 && p.ptr[0] != '/' && p.ptr[1] == ':') ms_strbuild_append_byte(out, '/');
   escape_path(out, p);
   ms_strbuild_free(&fixed);

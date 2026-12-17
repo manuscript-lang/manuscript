@@ -17,15 +17,15 @@ static inline uint64_t ms_hash_fold(uint64_t a, uint64_t b) {
   return (uint64_t)product ^ (uint64_t)(product >> 64);
 }
 
-/* The hash of an integer key. */
-static inline uint64_t ms_hash_int(uint64_t value) { return ms_hash_fold(value ^ MS_HASH_K0, MS_HASH_K1); }
-
 /* Avalanche of a 64-bit word: the finishing step of every composite hash. */
 static inline uint64_t ms_hash_mix(uint64_t hash) {
   hash ^= hash >> 32;
   hash *= MS_HASH_K0;
   return hash ^ (hash >> 29);
 }
+
+/* The hash of an integer key (matches inline MIR lowering in lower_slot_hash). */
+static inline uint64_t ms_hash_int(uint64_t value) { return ms_hash_mix(value ^ MS_HASH_K0); }
 
 /* Folds the hash `next` of one more part into the running hash. */
 static inline uint64_t ms_hash_combine(uint64_t hash, uint64_t next) {

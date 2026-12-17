@@ -8,7 +8,7 @@ import (
 )
 
 fn run() Void! {
-	path := ok_or(args().first(), Error("invalid input", kind: "EINVAL"))?
+	path := ok_or(args().first().clone(), Error("invalid input", kind: "EINVAL"))?
 	text := ok_or(
 		read_file(path, max_bytes: 1048576).wait()?.decode_utf8(),
 		Error("invalid data", kind: "EBADMSG")

@@ -35,6 +35,7 @@ typedef struct EmitCx {
   const char *why, *tbaa;
   const uint32_t *into_start, *into_from, *into_edge;
   const bool *borrowed, *is_iconst, *is_opt_none, *parks, *unwind_entry, *flag_tested;
+  const uint8_t *ptr_tbaa;
   const MirBlock *forward;
   const int64_t *iconst;
   EmitDebug *debug;
@@ -53,6 +54,16 @@ static inline bool emit_is_indirect(EmitCx *cx, MirTy type) { return mir_type_me
 static inline bool emit_rt_direct(EmitCx *cx, MirTy type) { return mir_rt_direct(cx->module, cx->layouts, type); }
 static inline bool emit_rt_scalar_option(EmitCx *cx, MirTy type) { return mir_rt_scalar_option(cx->layouts, type); }
 static inline bool emit_extern_is_c(const EmitCx *cx, const MirExtern *def) { return mir_extern_is_c(cx->module, def); }
+static inline bool emit_is_buf_def(const MirModule *m, uint32_t id) {
+  const MirTypeDef *td = &m->type_defs.ptr[id];
+  if (!td->opaque || td->nfields != 3) return false;
+  const MirTyData *f0 = mir_ty_data(m, td->fields[0].ty);
+  return f0->is_opt && f0->elem == MIR_PTR && td->fields[1].ty == MIR_UINT64 && td->fields[2].ty == MIR_UINT64;
+}
+static inline bool emit_is_buf_header_def(const MirModule *m, uint32_t id) {
+  const MirTypeDef *td = &m->type_defs.ptr[id];
+  return td->bytes || td->seq_elem1 != 0 || emit_is_buf_def(m, id);
+}
 static inline void emit_memset0(EmitCx *cx, const char *dst, uint32_t bytes) {
   ms_strbuild_printf(cx->out, "  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %u, i1 false)\n", dst, bytes);
 }
@@ -99,6 +110,7 @@ const char *emit_c_scalar_param_type(MirLeaf leaf);
 bool emit_c_declare(EmitCx *cx, const MirExtern *def);
 void emit_frame_slots(EmitCx *cx);
 void emit_unwinding_address(EmitCx *cx);
+void emit_assume_unwinding(EmitCx *cx);
 void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead);
 bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 

@@ -89,5 +89,39 @@ test "an interface var parameter refilled from a call, in one branch, or under a
 	expect_equal(shape.sides(), 1)?
 	expect_true(promise[Int](() => shaped(0)).wait().is_error())?
 }
+
+type Page {
+	lines List[String]
+}
+
+fn longer_page(page Page, at UInt) Page {
+	head := page.lines[at].clone()
+	var more = page.lines
+	more.append(head)
+	return Page(lines: more)
+}
+
+fn extend_page(var page &Page, at UInt) Void {
+	page = longer_page(page, at)
+}
+
+fn attempt_page(at UInt) UInt! {
+	var page = Page(lines: ["y".repeat(1000000)])
+	extend_page(page, at)
+	return ok(page.lines.length())
+}
+
+test "a refilled var record parameter keeps the new value and releases once on fault" {
+	expect_equal(expect_ok(attempt_page(0))?, 2)?
+
+	before := (expect_ok(memory_usage())?).resident
+	for i in 0..40 {
+		void promise[UInt](() => attempt_page(5)).wait()
+	}
+
+	now := (expect_ok(memory_usage())?).resident
+	grown := if now > before { now - before } else { 0 }
+	expect_true(grown < 20000000)?
+}
 // expect-exit: 0
-// expect-tests: passed=3 failed=0
+// expect-tests: passed=4 failed=0

@@ -13,6 +13,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -21,6 +22,7 @@
 #include "runtime/sys/sys.h"
 
 #ifdef __APPLE__
+extern char **environ;
 typedef int MsGroupId;
 #else
 typedef gid_t MsGroupId;
@@ -70,11 +72,19 @@ int ms_sys_process_user_groups(const char *name, int64_t **list, size_t *count) 
   }
 }
 
-/* ---- child groups & exec ---- */
+/* ---- child processes & wait4 per-child rusage ---- */
 
-struct MsSysGroup {
+struct MsSysChild {
   pid_t pid;
+  MsSysChildExitFn on_exit;
+  void *ctx;
+  struct MsSysChild *prev, *next;
 };
+
+static uv_signal_t g_sigchld;
+static bool g_sigchld_init = false;
+static MsSysChild *g_children = NULL;
+static int g_active_children = 0;
 
 static int host_signal(MsSysKill sig) {
   static const int numbers[MS_SYS_KILL_COUNT] = {
@@ -86,63 +96,198 @@ static int host_signal(MsSysKill sig) {
 }
 
 int ms_sys_kill_send(int64_t pid, MsSysKill signal) { return uv_kill((int)pid, host_signal(signal)); }
-int ms_sys_group_kill_send(MsSysGroup *g, MsSysKill signal) { return uv_kill(-(int)g->pid, host_signal(signal)); }
+int ms_sys_child_kill_send(MsSysChild *c, MsSysKill signal) { return uv_kill(-(int)c->pid, host_signal(signal)); }
 
-MsSysGroup *ms_sys_group_new(int64_t pid, void *process_handle) {
-  (void)process_handle;
-  MsSysGroup *g = ms_alloc(sizeof *g);
-  g->pid = (pid_t)pid;
-  return g;
+void ms_sys_child_signal(MsSysChild *c, bool force) {
+  if (force || uv_kill(-(int)c->pid, SIGTERM) != 0) (void)uv_kill(-(int)c->pid, SIGKILL);
 }
 
-void ms_sys_group_signal(MsSysGroup *g, bool force) {
-  if (force || uv_kill(-(int)g->pid, SIGTERM) != 0) (void)uv_kill(-(int)g->pid, SIGKILL);
+void ms_sys_child_kill(MsSysChild *c) { (void)uv_kill(-(int)c->pid, SIGKILL); }
+void ms_sys_child_free(MsSysChild *c) { ms_free(c); }
+
+static void unlink_child(MsSysChild *c) {
+  if (c->prev != NULL)
+    c->prev->next = c->next;
+  else
+    g_children = c->next;
+  if (c->next != NULL) c->next->prev = c->prev;
+  c->prev = c->next = NULL;
+  if (--g_active_children == 0) (void)uv_signal_stop(&g_sigchld);
 }
 
-void ms_sys_group_kill(MsSysGroup *g) { (void)uv_kill(-(int)g->pid, SIGKILL); }
-int64_t ms_sys_group_exit_code(const MsSysGroup *g, int64_t status, int signal) {
-  (void)g;
-  return signal != 0 ? -1 : status;
+static void on_sigchld(uv_signal_t *h, int signum) {
+  (void)h;
+  (void)signum;
+  for (;;) {
+    bool reaped_any = false;
+    for (MsSysChild *cur = g_children; cur != NULL;) {
+      MsSysChild *next = cur->next;
+      int status = 0;
+      struct rusage ru;
+      pid_t r;
+      do {
+        r = wait4(cur->pid, &status, WNOHANG, &ru);
+      } while (r < 0 && errno == EINTR);
+      if (r == cur->pid) {
+        unlink_child(cur);
+        const int64_t code = WIFEXITED(status) ? (int64_t)WEXITSTATUS(status) : -1;
+#ifdef __APPLE__
+        const int64_t rss = (int64_t)ru.ru_maxrss;
+#else
+        const int64_t rss = (int64_t)ru.ru_maxrss * 1024;
+#endif
+        cur->on_exit(cur->ctx, code, rss);
+        reaped_any = true;
+        break;
+      }
+      cur = next;
+    }
+    if (!reaped_any) break;
+  }
 }
 
-#ifdef __linux__
-static int64_t high_water_mark(pid_t pid) {
-  char path[64], line[256];
-  (void)snprintf(path, sizeof path, "/proc/%lld/status", (long long)pid);
-  FILE *file = fopen(path, "re");
-  if (file == NULL) return 0;
-  int64_t kb = 0;
-  while (fgets(line, sizeof line, file) != NULL) {
-    if (ms_span_starts_with_text(ms_span_of_text(line), "VmHWM:")) {
-      kb = strtoll(line + 6, NULL, 10);
-      break;
+static void child_fail(int err_fd, int err) {
+  ssize_t n;
+  do {
+    n = write(err_fd, &err, sizeof err);
+  } while (n < 0 && errno == EINTR);
+  _exit(127);
+}
+
+static void child_exec(const MsSysSpawnOpts *opts, int err_fd) {
+  for (int sig = 1; sig < 32; sig++) {
+    if (sig == SIGKILL || sig == SIGSTOP) continue;
+    (void)signal(sig, SIG_DFL);
+  }
+  sigset_t empty;
+  sigemptyset(&empty);
+  (void)sigprocmask(SIG_SETMASK, &empty, NULL);
+  (void)setsid();
+
+  if (err_fd < 3) {
+    const int moved = fcntl(err_fd, F_DUPFD_CLOEXEC, 3);
+    if (moved < 0) child_fail(err_fd, errno);
+    (void)close(err_fd);
+    err_fd = moved;
+  }
+
+  int fds[3] = {opts->stdio_fd[0], opts->stdio_fd[1], opts->stdio_fd[2]};
+  for (int s = 0; s < 3; s++) {
+    if (fds[s] >= 0 && fds[s] < s) {
+      const int duped = fcntl(fds[s], F_DUPFD_CLOEXEC, 3);
+      if (duped < 0) child_fail(err_fd, errno);
+      fds[s] = duped;
     }
   }
-  (void)fclose(file);
-  return kb * 1024;
-}
-#endif
+  for (int s = 0; s < 3; s++) {
+    int src = fds[s];
+    int close_src = -1;
+    if (src < 0) {
+      (void)close(s);
+      src = open("/dev/null", s == 0 ? O_RDONLY : O_RDWR);
+      if (src < 0) child_fail(err_fd, errno);
+      close_src = src;
+    }
+    if (src == s) {
+      if (close_src < 0 && fcntl(s, F_SETFD, 0) < 0) child_fail(err_fd, errno);
+    } else if (dup2(src, s) < 0) {
+      child_fail(err_fd, errno);
+    }
+    if (close_src < 0) {
+      const int fl = fcntl(s, F_GETFL, 0);
+      if (fl >= 0 && (fl & O_NONBLOCK) != 0 && fcntl(s, F_SETFL, fl & ~O_NONBLOCK) < 0) child_fail(err_fd, errno);
+    }
+    if (close_src >= 3) (void)close(close_src);
+  }
 
-static int64_t reaped_peak(void) {
-  struct rusage usage;
-  if (getrusage(RUSAGE_CHILDREN, &usage) != 0) return 0;
-#ifdef __APPLE__
-  return (int64_t)usage.ru_maxrss;
-#else
-  return (int64_t)usage.ru_maxrss * 1024;
-#endif
+  if (opts->cwd != NULL && chdir(opts->cwd) != 0) child_fail(err_fd, errno);
+  if (opts->envp != NULL) environ = opts->envp;
+  (void)execvp(opts->prog, opts->argv);
+  child_fail(err_fd, errno);
 }
 
-int64_t ms_sys_group_peak_resident(const MsSysGroup *g, bool exited) {
-#ifdef __linux__
-  if (!exited) return high_water_mark(g->pid);
-#else
-  (void)g;
-#endif
-  return exited ? reaped_peak() : 0;
+static int set_cloexec(int fd) {
+  const int fl = fcntl(fd, F_GETFD, 0);
+  return fl < 0 ? -1 : fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
 }
 
-void ms_sys_group_free(MsSysGroup *g) { ms_free(g); }
+int ms_sys_child_spawn(void *uv_loop, const MsSysSpawnOpts *opts, MsSysChildExitFn on_exit, void *ctx,
+                       MsSysChild **out_child, int64_t *out_pid) {
+  uv_loop_t *loop = (uv_loop_t *)uv_loop;
+  if (!g_sigchld_init) {
+    const int init_rc = uv_signal_init(loop, &g_sigchld);
+    if (init_rc != 0) return init_rc;
+    g_sigchld_init = true;
+  }
+  const bool started_sig = g_active_children == 0;
+  if (started_sig) {
+    const int sig_rc = uv_signal_start(&g_sigchld, on_sigchld, SIGCHLD);
+    if (sig_rc != 0) return sig_rc;
+  }
+
+  int errpipe[2];
+  if (pipe(errpipe) != 0) {
+    const int rc = last_error();
+    if (started_sig) (void)uv_signal_stop(&g_sigchld);
+    return rc;
+  }
+  if (set_cloexec(errpipe[0]) != 0 || set_cloexec(errpipe[1]) != 0) {
+    const int rc = last_error();
+    (void)close(errpipe[0]);
+    (void)close(errpipe[1]);
+    if (started_sig) (void)uv_signal_stop(&g_sigchld);
+    return rc;
+  }
+
+  const pid_t pid = fork();
+  if (pid < 0) {
+    const int rc = last_error();
+    (void)close(errpipe[0]);
+    (void)close(errpipe[1]);
+    if (started_sig) (void)uv_signal_stop(&g_sigchld);
+    return rc;
+  }
+  if (pid == 0) {
+    (void)close(errpipe[0]);
+    child_exec(opts, errpipe[1]);
+  }
+
+  (void)close(errpipe[1]);
+  int child_err = 0;
+  size_t got = 0;
+  while (got < sizeof child_err) {
+    const ssize_t n = read(errpipe[0], (char *)&child_err + got, sizeof child_err - got);
+    if (n == 0) break;
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      child_err = errno;
+      got = sizeof child_err;
+      break;
+    }
+    got += (size_t)n;
+  }
+  (void)close(errpipe[0]);
+
+  if (got == sizeof child_err) {
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+    }
+    if (started_sig) (void)uv_signal_stop(&g_sigchld);
+    return uv_translate_sys_error(child_err);
+  }
+
+  MsSysChild *c = ms_alloc_zeroed(sizeof *c);
+  c->pid = pid;
+  c->on_exit = on_exit;
+  c->ctx = ctx;
+  c->next = g_children;
+  if (g_children != NULL) g_children->prev = c;
+  g_children = c;
+  g_active_children++;
+  *out_child = c;
+  *out_pid = (int64_t)pid;
+  return 0;
+}
 
 int ms_sys_process_exec(const char *file, char *const *argv, char *const *env) {
   (void)execve(file, argv, env);

@@ -198,7 +198,7 @@ export fn add_text(var p &Parser, text &String) Void {
 	if text == "" { return }
 
 	if should_foster_parent(p) {
-		n := alloc(p, K_TEXT, 0, text)
+		n := alloc(p, K_TEXT, 0, text.clone())
 		foster_parent(p, n)
 		return
 	}
@@ -211,7 +211,7 @@ export fn add_text(var p &Parser, text &String) Void {
 		return
 	}
 
-	n := alloc(p, K_TEXT, 0, text)
+	n := alloc(p, K_TEXT, 0, text.clone())
 	add_child(p, n)
 }
 
