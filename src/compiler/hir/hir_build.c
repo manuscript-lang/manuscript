@@ -73,9 +73,7 @@ static void hb_emit_dead_down_to(HirBuilder *b, uint32_t target_depth, MsPos pos
 static void hb_scope_pop(HirBuilder *b, MsPos pos, MsNode ast) {
   if (b->scopes.len == 0) return;
   const uint32_t depth = (uint32_t)(b->scopes.len - 1);
-  hb_emit_dead_down_to(b, depth, pos, ast);
-  b->scope_locals.len = b->scopes.ptr[depth].first_local;
-  b->scopes.len = depth;
+  hb_emit_dead_down_to(b, depth, pos, ast); b->scope_locals.len = b->scopes.ptr[depth].first_local; b->scopes.len = depth;
 }
 static HirOperand hb_op(HirPlaceId place, MsNode ast) { return (HirOperand){.place = place, .mode = HIR_COPY, .ast = ast}; }
 static HirOperand hb_no_op(void) { return (HirOperand){.place = HIR_NO_PLACE, .mode = HIR_COPY, .ast = 0}; }
@@ -910,7 +908,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const HirLocal cur_loc = b->fn->places.ptr[cur].root;
     b->fn->locals.ptr[cur_loc].flags = (uint16_t)((b->fn->locals.ptr[cur_loc].flags & ~HIR_LF_TEMP) | HIR_LF_VAR);
     hir_local_id_list_push(&b->scope_locals, cur_loc);
-    const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), exit_bb = hb_new_block(b);
+    const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), end_bb = hb_new_block(b), exit_bb = hb_new_block(b);
     hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
     hb_switch(b, head_bb);
     HirPlaceId next_val = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_NEXT, .flag = stream_res != MS_TY_NONE, .ty = ety, .a = hb_op(cur, iter_expr->id), .expr = iter_expr}, stream_res != MS_TY_NONE ? stream_res : ety, stmt->pos, stmt->id);
@@ -918,7 +916,9 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     b->fn->locals.ptr[next_loc].flags &= (uint16_t)~HIR_LF_TEMP;
     if (stream_res != MS_TY_NONE) next_val = hb_try_branch(b, next_val, stream_res, ms_ty_unwrap_result(&b->prog->types, stream_res), 0, stmt->pos, stmt->id);
     const HirPlaceId has_next = hb_assign_flag(b, (HirRvalue){.kind = HRV_TAG, .ty = MS_TY_NONE, .a = hb_op(next_val, 0)}, stmt->pos, 0);
-    hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos, .target = body_bb, .alt = exit_bb, .value = hb_op(has_next, 0)});
+    hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos, .target = body_bb, .alt = end_bb, .value = hb_op(has_next, 0)});
+    hb_switch(b, end_bb); hb_stmt(b, (HirStmt){.kind = HS_STORAGE_DEAD, .ast = stmt->id, .pos = stmt->pos, .local = next_loc});
+    hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = exit_bb});
     hb_switch(b, body_bb);
     hir_loop_list_push(&b->loops, (HirLoop){.break_bb = exit_bb, .continue_bb = head_bb, .scope_depth = (uint32_t)b->scopes.len});
     hb_scope_push(b);
