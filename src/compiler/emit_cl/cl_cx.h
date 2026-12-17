@@ -88,7 +88,8 @@ void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val 
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset);
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load);
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from);
-void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
+typedef struct ClZero { bool made; cl_type type; cl_val value; } ClZero;
+cl_val clx_zero(ClCx *cx, ClZero *zero, MirLeaf leaf);
 void clx_fault_if(ClCx *cx, cl_val condition, ClPost post, const cl_val *args, uint32_t nargs);
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled);

@@ -349,7 +349,7 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
     }
   }
   ms_strbuild_append_text(out, ")\n");
-  if (result_leaves > 1) emit_leaves_at(cx, inst->res, "%R", true);
+  if (result_leaves > 1) emit_leaves_at(cx, inst->res, "%R", EMIT_LOAD);
 }
 
 void emit_unwinding_address(EmitCx *cx) {
@@ -441,7 +441,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   const bool ends_block = (index + 1 == home->insts.len && home->term.kind == MT_UNREACHABLE) || def->role == MR_POSTS_FAULT;
   ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&args), (const char *)ms_strbuild_span(&args).ptr, ends_block ? " nomerge" : "");
   if (narrow) widen_rt_result(cx, inst->res, result.ptr[0]);
-  if (!direct && inst->res != MIR_NONE) emit_leaves_at(cx, inst->res, "%R", true);
+  if (!direct && inst->res != MIR_NONE) emit_leaves_at(cx, inst->res, "%R", EMIT_LOAD);
   ms_strbuild_free(&args);
   return true;
 }

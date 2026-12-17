@@ -35,7 +35,7 @@ static void edge_label(const EmitCx *cx, MsStrBuild *out, const MirTerm *term, u
   else ms_strbuild_printf(out, "%%b%u", emit_block_target(cx, mir_term_target_const(term, index)->block));
 }
 
-static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
+static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from, bool zero_result) {
   MsStrBuild *out = cx->out;
   switch ((MirTermKind)term->kind) {
   case MT_BR:
@@ -64,7 +64,7 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
     uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, term->value).len;
     if (leaves == 1) ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_value_register_type(cx, term->value), term->value);
     else {
-      if (leaves > 1) emit_leaves_at(cx, term->value, "%sret", false);
+      if (leaves > 1) emit_leaves_at(cx, term->value, "%sret", zero_result ? EMIT_STORE_ZERO : EMIT_STORE);
       ms_strbuild_append_text(out, "  ret void\n");
     }
     return true;
@@ -174,16 +174,18 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
       char from[24];
       emit_register_name(from, sizeof from, "in", val);
       if (cx->param_reads != NULL && uses[val] != 0) cx->param_reads[val] = NULL;
-      emit_leaves_at(cx, val, from, true);
+      emit_leaves_at(cx, val, from, EMIT_LOAD);
     }
     if (cx->unwind_byte) emit_unwinding_address(cx);
     emit_debug_params(cx);
   } else phi_pos[block] = data->params.len > 0 ? ms_strbuild_length(cx->out) : SIZE_MAX;
+  const bool zero_result = emit_zero_result(cx, data, uses);
   bool ok = true, seen = cx->unwind_entry != NULL && cx->flag_tested[block];
   cx->cur_block = block;
   cx->cur_part = 0;
   MirUnwindState flag = {.pending = cx->unwind_entry == NULL || cx->unwind_entry[block], .site = MIR_NONE};
   for (uint32_t index = 0; ok && index <= data->insts.len; index++) {
+    if (zero_result && index + 1 == data->insts.len) continue;
     const bool last_one = index == data->insts.len;
     const MirInst *inst = last_one ? NULL : &data->insts.ptr[index];
     if (!last_one && mir_const_int(inst) && inst->res != MIR_NONE && uses[inst->res] == 0 && !cx->standalone) continue;
@@ -191,7 +193,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     cx->cur_index = index;
     if (last_one) {
       if (data->term.kind == MT_RET && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, cx->out);
-      ok = emit_terminator(cx, &data->term, block);
+      ok = emit_terminator(cx, &data->term, block, zero_result);
       for (uint32_t i = 0; ok && i < mir_term_ntargets(&data->term); i++) {
         if (!edge_split(&data->term, i)) continue;
         ms_strbuild_printf(cx->out, "t%u_%u:\n  br label %%b%u\n", block, i, emit_block_target(cx, mir_term_target_const(&data->term, i)->block));

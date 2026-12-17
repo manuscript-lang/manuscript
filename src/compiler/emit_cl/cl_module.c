@@ -308,12 +308,17 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     const MsSpan leaves = clx_value_leaves(cx, inst->res); uint32_t l = 0;
-    if (shape->niche == MIR_NICHE_NONE) { clx_set(cx, inst->res, 0, clx_reg_type((MirLeaf)leaves.ptr[0]) == CL_I8 ? cl_iconst(cx->fb, CL_I8, ci) : clx_const(cx, ci)); l = 1; }
+    ClZero zero = {0};
+    if (shape->niche == MIR_NICHE_NONE) {
+      const MirLeaf tag = (MirLeaf)leaves.ptr[0];
+      clx_set(cx, inst->res, 0, ci == 0 ? clx_zero(cx, &zero, tag) : cl_iconst(cx->fb, clx_reg_type(tag), ci));
+      l = 1;
+    }
     for (; l < leaves.len; l++) {
       uint32_t operand = 0, source = 0;
       if (mir_alt_slot_source(fields, ci, l, &operand, &source)) clx_copy_leaf(cx, inst->res, l, inst->args[operand], source);
       else if (shape->niche == MIR_NICHE_STR && l == 1) clx_set(cx, inst->res, 1, clx_const(cx, (int64_t)NONE_STRING_WORD));
-      else clx_zero_leaf(cx, inst->res, l, (MirLeaf)leaves.ptr[l]);
+      else clx_set(cx, inst->res, l, clx_zero(cx, &zero, leaves.ptr[l]));
     }
     return true;
   }

@@ -89,13 +89,31 @@ void emit_mark_param_read(EmitCx *cx, const MirInst *inst, uint32_t *uses) {
   uses[value]--;
 }
 
-void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load) {
+/* Undef and inline zero-tagged unit cases already zero every result leaf.
+ * Fold them into the existing stores only for a sole return use at the same
+ * source location. Preserve scalar returns and the gaps between fields. */
+bool emit_zero_result(EmitCx *cx, const MirBlockData *block, const uint32_t *uses) {
+  if (cx->standalone || block->term.kind != MT_RET || block->insts.len == 0) return false;
+  const MirValue value = block->term.value;
+  const MirInst *last = &block->insts.ptr[block->insts.len - 1];
+  if (value == MIR_NONE || last->res != value || uses[value] != 1) return false;
+  if (last->op != MOP_Undef && !cx->is_opt_none[value]) return false;
+  if (emit_value_leaves(cx, value).len <= 1) return false;
+  const MirLoc a = last->loc, b = block->term_loc;
+  return a.file == b.file && a.line == b.line && a.col == b.col && a.scope == b.scope;
+}
+
+void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, EmitTransfer transfer) {
   const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, value));
   for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
-    if (load && cx->param_reads != NULL && cx->param_reads[value] != NULL && !cx->param_reads[value][leaf]) continue;
+    if (transfer == EMIT_LOAD && cx->param_reads != NULL && cx->param_reads[value] != NULL && !cx->param_reads[value][leaf]) continue;
     EmitAddr address = emit_address(cx, base, shape->offsets[leaf]);
-    if (load) emit_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
-    else emit_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
+    const MirLeaf kind = shape->leaves.ptr[leaf];
+    if (transfer == EMIT_LOAD) emit_load_leaf(cx, kind, value, leaf, address);
+    else if (transfer == EMIT_STORE_ZERO)
+      ms_strbuild_printf(cx->out, "  store %s zeroinitializer, ptr %s%s%s\n", emit_leaf_kind(kind)->mem, address.text,
+                         leaf_align_text(cx, kind), tbaa_text(cx));
+    else emit_store_leaf(cx, kind, value, leaf, address);
   }
 }
 
@@ -104,11 +122,11 @@ void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
     ms_strbuild_printf(cx->out, "  store i8 0, ptr %s%s\n", base, tbaa_text(cx));
     return;
   }
-  emit_leaves_at(cx, value, base, false);
+  emit_leaves_at(cx, value, base, EMIT_STORE);
 }
 
 void emit_load_value(EmitCx *cx, MirValue value, const char *base) {
-  emit_leaves_at(cx, value, base, true);
+  emit_leaves_at(cx, value, base, EMIT_LOAD);
 }
 
 void emit_leaf_as(EmitCx *cx, MirLeaf want, MirValue value, uint32_t leaf, char *name, size_t capacity) {
