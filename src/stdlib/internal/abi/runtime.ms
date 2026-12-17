@@ -23,24 +23,6 @@ export extern fn msrt_io_write_stdout_end(text, end String) Void
 // asked to stop.
 export extern fn msrt_native_failed(status UInt8) Void
 
-// Whether `a` and `b` hold the same text.
-export extern fn msrt_string_eq(hold a, b String) Bool
-
-// The order of `a` against `b` by bytes: negative, zero or positive.
-export extern fn msrt_string_compare(hold a, b String) Int
-
-// Whether `a` begins with `v`.
-export extern fn msrt_string_starts_with(hold a, v String) Bool
-
-// Whether `a` ends with `v`.
-export extern fn msrt_string_ends_with(hold a, v String) Bool
-
-// The number of Unicode scalars in `s`.
-export extern fn msrt_string_scalar_length(hold s String) UInt
-
-// Whether `v` occurs in `a`.
-export extern fn msrt_string_contains(hold a, v String) Bool
-
 // The `_take` twins of `to_bytes`, `upper`, `lower` and `replace`: a receiver that dies
 // at the call gives them its storage.
 export extern fn msrt_string_to_bytes_take(move s String) Bytes
@@ -54,19 +36,6 @@ export extern fn msrt_string_ascii_lower(hold s String) String
 export extern fn msrt_string_replace_take(
 	move s String, hold old, replacement String
 ) String
-
-// The bytes of `s` from `start` up to `end`, borrowed from `s`; a bound outside the
-// text or inside a scalar faults.
-export extern fn msrt_string_view(hold s String, start, end UInt) &String
-
-// The scalar at byte offset `at` of `s`, which is the start of a scalar of the text.
-export extern fn msrt_string_scalar_text(hold s String, at UInt) String
-
-// The lines of `s`, each borrowed from `s`.
-export extern fn msrt_string_lines(hold s String) List[&String]
-
-// The bytes of `s` as a copy.
-export extern fn msrt_string_to_bytes(hold s String) Bytes
 
 // The `_take` twin of `decode_utf8`: the bytes are consumed either way.
 export extern fn msrt_bytes_decode_utf8_take(move bytes Bytes) String?
