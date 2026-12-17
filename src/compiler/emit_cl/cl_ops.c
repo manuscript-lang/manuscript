@@ -2,7 +2,6 @@
 #include "compiler/emit_cl/cl_cx.h"
 #include "abi/layout.h"
 #include "base/alloc.h"
-#include "base/fatal.h"
 #include "compiler/mir/mir_c_abi.h"
 
 /* ---- leaf memory and slot operations ---- */
@@ -40,14 +39,11 @@ void clx_load_leaf(ClCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, cl_val 
 void clx_store_leaf(ClCx *cx, MirLeaf leaf, MirValue src, uint32_t index, cl_val base, int32_t offset) { clx_store_at(cx, leaf, clx_get(cx, src, index), base, offset); }
 
 void clx_leaves_at(ClCx *cx, MirValue value, cl_val base, bool load) {
-  MsSpan leaves = clx_value_leaves(cx, value);
-  size_t bytes = 0; if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
-  uint32_t *offsets = ms_alloc_zeroed(bytes); (void)mir_type_layout(cx->layouts, clx_value_type(cx, value), offsets);
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    if (load) clx_load_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
-    else clx_store_leaf(cx, leaves.ptr[leaf], value, leaf, base, (int32_t)offsets[leaf]);
+  const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, value));
+  for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
+    if (load) clx_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, base, (int32_t)shape->offsets[leaf]);
+    else clx_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, base, (int32_t)shape->offsets[leaf]);
   }
-  ms_free(offsets);
 }
 
 void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
@@ -309,15 +305,6 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const MirTyKind lane = lane_kind(cx, inst->res);
     for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
       clx_set(cx, inst->res, i, lane_bin(cx, (MirVBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
-    return true;
-  }
-  case MOP_VecLoad: case MOP_VecStore: {
-    const bool load = inst->op == MOP_VecLoad; const MirValue vec = load ? inst->res : inst->args[1];
-    const MsSpan leaves = clx_value_leaves(cx, vec); const cl_val base = clx_arg(cx, inst, 0);
-    for (uint32_t i = 0; i < leaves.len; i++) {
-      const int32_t at = (int32_t)(i * mir_leaf_size(leaves.ptr[i]));
-      if (load) clx_load_leaf(cx, leaves.ptr[i], vec, i, base, at); else clx_store_leaf(cx, leaves.ptr[i], vec, i, base, at);
-    }
     return true;
   }
   case MOP_VecLane: {

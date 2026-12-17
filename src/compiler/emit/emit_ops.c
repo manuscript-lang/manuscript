@@ -2,7 +2,6 @@
 #include "compiler/emit/emit_cx.h"
 
 #include "abi/layout.h"
-#include "base/alloc.h"
 #include "base/fatal.h"
 #include "compiler/mir/mir_analysis.h"
 #include <stdio.h>
@@ -76,24 +75,13 @@ void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, Emi
   ms_strbuild_printf(out, " to %s\n  store %s %%t%u, ptr %s%s%s\n", kind->mem, kind->mem, n, address.text, align_text(cx), tbaa_text(cx));
 }
 
-uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value) {
-  MsSpan leaves = emit_value_leaves(cx, value);
-  size_t bytes = 0;
-  if (!ms_size_mul(leaves.len + 1, sizeof(uint32_t), &bytes)) ms_fatal(MS_FATAL_OVERFLOW, "leaf count");
-  uint32_t *offsets = ms_alloc_zeroed(bytes);
-  (void)mir_type_layout(cx->layouts, emit_value_type(cx, value), offsets);
-  return offsets;
-}
-
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load) {
-  MsSpan leaves = emit_value_leaves(cx, value);
-  uint32_t *offsets = emit_leaf_offsets(cx, value);
-  for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
-    EmitAddr address = emit_address(cx, base, offsets[leaf]);
-    if (load) emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, address);
-    else emit_store_leaf(cx, leaves.ptr[leaf], value, leaf, address);
+  const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, value));
+  for (uint32_t leaf = 0; leaf < shape->leaves.len; leaf++) {
+    EmitAddr address = emit_address(cx, base, shape->offsets[leaf]);
+    if (load) emit_load_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
+    else emit_store_leaf(cx, shape->leaves.ptr[leaf], value, leaf, address);
   }
-  ms_free(offsets);
 }
 
 void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
@@ -235,7 +223,8 @@ static const char *header_tbaa(const EmitCx *cx, const MirInst *inst, MirValue v
   const MirTyData *d = mir_ty_data(cx->module, vty);
   if (d->kind == MK_TYPE && emit_is_buf_header_def(cx->module, d->id)) return ", !tbaa !900004";
   const uint8_t pt = cx->ptr_tbaa != NULL && inst->nargs > 0 ? cx->ptr_tbaa[inst->args[0]] : 0;
-  if (pt == 1) return ", !tbaa !900004";
+  /* An unaligned SIMD transfer accesses element bytes, never a buffer header. */
+  if (pt == 1 && !(inst->imm.b == 1 && d->kind == MK_VEC)) return ", !tbaa !900004";
   if ((pt == 2 || pt == 3) && !type_has_buf_header(cx->module, vty, NULL)) return ", !tbaa !900002";
   return MEMORY_TBAA;
 }
@@ -263,10 +252,9 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->tbaa = header_tbaa(cx, inst, inst->args[1]);
     cx->unaligned = inst->imm.b == 1;
     if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
-      uint32_t *offsets = emit_leaf_offsets(cx, inst->args[1]);
+      const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->args[1]));
       const uint32_t leaf = (uint32_t)inst->imm.i;
-      emit_store_leaf(cx, emit_value_leaves(cx, inst->args[1]).ptr[leaf], inst->args[1], leaf, emit_address(cx, base, offsets[leaf]));
-      ms_free(offsets);
+      emit_store_leaf(cx, shape->leaves.ptr[leaf], inst->args[1], leaf, emit_address(cx, base, shape->offsets[leaf]));
     } else emit_store_value(cx, inst->args[1], base);
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
@@ -521,7 +509,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- SIMD vector operations ---- */
 
-typedef struct VecShape { const char *vec, *mem, *lane; uint32_t lanes; MirTyKind kind; } VecShape;
+typedef struct VecShape { const char *vec, *lane; uint32_t lanes; MirTyKind kind; } VecShape;
 
 static bool lane_is_float(MirTyKind k) { return k == MK_FLOAT32 || k == MK_FLOAT; }
 static bool lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
@@ -533,7 +521,7 @@ static VecShape vec_shape(EmitCx *cx, MirTy type) {
   const MirTyKind k = (MirTyKind)mir_ty_data(cx->module, data->elem)->kind;
   const char *lane = k == MK_BOOL ? "i1" : (k == MK_INT8 || k == MK_UINT8) ? "i8" : (k == MK_INT16 || k == MK_UINT16) ? "i16"
                    : (k == MK_INT32 || k == MK_UINT32) ? "i32" : k == MK_FLOAT32 ? "float" : k == MK_FLOAT ? "double" : "i64";
-  return (VecShape){leaf->reg, leaf->mem, lane, data->id, k};
+  return (VecShape){leaf->reg, lane, data->id, k};
 }
 
 static void emit_vec_pair(EmitCx *cx, MirValue a, MirValue b, const char *mid) {
@@ -546,7 +534,7 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   const MirOp op = (MirOp)inst->op;
   if (op < MOP_VecSplat || op > MOP_VecReduce) { *handled = false; return true; }
-  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : op == MOP_VecStore ? inst->args[1] : inst->res));
+  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : inst->res));
   const bool fp = lane_is_float(s.kind);
   char buf[40];
   switch (op) {
@@ -584,32 +572,6 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  %%v%u = %s %s ", inst->res, mn != NULL ? mn : "add", s.vec);
     emit_vec_pair(cx, inst->args[0], inst->args[1], ", ");
     ms_strbuild_append_byte(cx->out, '\n');
-    return true;
-  }
-  case MOP_VecLoad: {
-    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
-    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
-    emit_pointer(cx, inst->args[0], buf, sizeof buf);
-    if (s.kind == MK_BOOL) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%l%u = load %s, ptr %s, align 1%s\n  %%v%u = trunc %s %%l%u to %s\n", n, s.mem, buf, tbaa, inst->res, s.mem, n, s.vec);
-    } else ms_strbuild_printf(cx->out, "  %%v%u = load %s, ptr %s, align 1%s\n", inst->res, s.vec, buf, tbaa);
-    return true;
-  }
-  case MOP_VecStore: {
-    const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
-    const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;
-    emit_pointer(cx, inst->args[0], buf, sizeof buf);
-    if (s.kind == MK_BOOL) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%t%u = zext %s ", n, s.vec);
-      emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, " to %s\n  store %s %%t%u, ptr %s, align 1%s\n", s.mem, s.mem, n, buf, tbaa);
-    } else {
-      ms_strbuild_printf(cx->out, "  store %s ", s.vec);
-      emit_name(cx, cx->out, inst->args[1], 0);
-      ms_strbuild_printf(cx->out, ", ptr %s, align 1%s\n", buf, tbaa);
-    }
     return true;
   }
   case MOP_VecLane: {

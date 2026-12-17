@@ -659,12 +659,12 @@ static MirValue hl_simd_seq_addr(HirLowerCtx *hl, MirValue seq, MirValue index, 
 }
 
 MirValue hl_emit_simd_load(HirLowerCtx *hl, MirValue seq, MirValue index, MirTy vec) {
-  return mir_b_emit1(hl->b, MOP_VecLoad, hl_simd_seq_addr(hl, seq, index, vec), mir_imm_none(), vec);
+  return mir_b_emit1(hl->b, MOP_Load, hl_simd_seq_addr(hl, seq, index, vec), (MirImm){.b = 1}, vec);
 }
 
 void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue vec) {
   const MirValue a[2] = {hl_simd_seq_addr(hl, seq, index, mir_b_ty(hl->b, vec)), vec};
-  (void)mir_b_emit(hl->b, MOP_VecStore, a, 2, mir_imm_none(), MIR_NONE);
+  (void)mir_b_emit(hl->b, MOP_Store, a, 2, (MirImm){.b = 1}, MIR_NONE);
 }
 
 bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out) {

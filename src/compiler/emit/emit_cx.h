@@ -95,7 +95,6 @@ bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled);
 EmitAddr emit_address(EmitCx *cx, const char *base, uint32_t offset);
 void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, EmitAddr address);
 void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, EmitAddr address);
-uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value);
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);

@@ -19,8 +19,6 @@ MIR_OP(Leaf, "leaf", 1, 0) /* imm: a MirWord; one list, bytes or interface opera
 MIR_OP(Select, "select", 1, 0) /* Bool and two scalars, or a Bool mask and two vectors of matching lane count. Both choices have the result type. */
 MIR_OP(VecSplat, "vec.splat", 1, 0) /* a scalar of the lane type: every lane of the vector result holds it */
 MIR_OP(VecBin, "vec.bin", 1, 0) /* imm: a MirVBin; two vectors of one type: lane-wise, wrapping (min, max by signedness) */
-MIR_OP(VecLoad, "vec.load", 1, MIR_E_READS) /* `ptr`: the lanes at that address, unaligned, in the memory layout of the lane type */
-MIR_OP(VecStore, "vec.store", 0, MIR_E_WRITES) /* `ptr`, vector: writes the lanes, unaligned */
 MIR_OP(VecLane, "vec.lane", 1, 0) /* vector, lane `index` (already checked): the lane */
 MIR_OP(VecShuffle, "vec.shuffle", 1, 0) /* imm: a MirVShuf (`i` the rotation); two vectors of one type: lanes of both chosen by a fixed pattern */
 MIR_OP(VecReduce, "vec.reduce", 1, 0) /* imm: a MirVRed; one bool vector folded to a bool */
@@ -54,9 +52,9 @@ MIR_OP(DropIf, "drop.if", 0, MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(MoveOut, "move.out", 1, MIR_E_WRITES)
 MIR_OP(Forget, "forget", 0, MIR_E_WRITES|MIR_E_OWNERSHIP)
 MIR_OP(Slot, "slot", 1, 0)
-MIR_OP(Load, "load", 1, MIR_E_READS)
+MIR_OP(Load, "load", 1, MIR_E_READS) /* imm.b == 1 for unaligned reads, including SIMD lanes */
 MIR_OP(Take, "take", 1, MIR_E_READS|MIR_E_WRITES)
-MIR_OP(Store, "store", 0, MIR_E_WRITES)
+MIR_OP(Store, "store", 0, MIR_E_WRITES) /* imm.b == 1 for unaligned writes, including SIMD lanes */
 MIR_OP(Put, "put", 0, MIR_E_WRITES)
 MIR_OP(PtrField, "ptr.field", 1, 0)
 MIR_OP(PtrAlt, "ptr.alt", 1, MIR_E_READS) /* `ptr` to an alternative in memory: the address of one field of one case */
