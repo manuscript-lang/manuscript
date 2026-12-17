@@ -1,5 +1,5 @@
 name: Toolchain
-description: Install the build tools for this platform and restore the compiler and OpenSSL caches.
+description: Install the build tools for this platform and restore the compiler and dependency caches.
 
 runs:
   using: composite
@@ -58,8 +58,32 @@ runs:
         path: .artifacts/ccache
         key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
-    # The finished OpenSSL build: the longest step of a cold build, and the pinned source changes a few times a year.
-    - uses: actions/cache/restore@v6
+    # Only regular PR CI and the main-branch warmer use these products. Release workflows build from source.
+    - if: >-
+        runner.os == 'Linux' &&
+        ((github.workflow == 'CI' && github.event_name == 'pull_request') ||
+         (github.workflow == 'Warm C caches' && github.event_name == 'push' && github.ref == 'refs/heads/main'))
+      shell: bash
+      run: |
+        key=$({
+          git ls-tree HEAD -- CMakeLists.txt CMakePresets.json cmake src/third_party toolchain .github/actions/toolchain
+          printf '%s\n' "$GITHUB_WORKSPACE" "$RUNNER_OS" "$RUNNER_ARCH" "$ImageOS" "$ImageVersion"
+          clang --version
+          cmake --version
+          printf '%s\n' "$CC" "$CFLAGS" "$CPPFLAGS" "$LDFLAGS" "$AR" "$RANLIB" "$SOURCE_DATE_EPOCH"
+        } | sha256sum)
+        echo "MS_CI_TLS_KEY=ci-tls-$RUNNER_ARCH-${key%% *}" >> "$GITHUB_ENV"
+    - if: env.MS_CI_TLS_KEY != ''
+      id: tls
+      uses: actions/cache/restore@v6
+      with:
+        path: .artifacts/ci-tls
+        key: ${{ env.MS_CI_TLS_KEY }}
+    - if: env.MS_CI_TLS_KEY != '' && github.event_name == 'push' && steps.tls.outputs.cache-hit != 'true'
+      shell: bash
+      run: echo "MS_SAVE_TLS=true" >> "$GITHUB_ENV"
+    - if: env.MS_CI_TLS_KEY == ''
+      uses: actions/cache/restore@v6
       with:
         path: |
           .artifacts/build/ci/src/third_party/openssl_build*

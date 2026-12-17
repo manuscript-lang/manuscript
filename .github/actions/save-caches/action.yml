@@ -1,5 +1,5 @@
 name: Save caches
-description: Save the compiler and OpenSSL caches, even after a failed run, so the next run starts warm.
+description: Save the compiler cache and completed dependency products.
 
 runs:
   using: composite
@@ -8,7 +8,16 @@ runs:
       with:
         path: .artifacts/ccache
         key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-    - if: hashFiles('.artifacts/build/ci/src/third_party/openssl_build/libcrypto.a') != ''
+    - if: >-
+        github.workflow == 'Warm C caches' && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        env.MS_SAVE_TLS == 'true' && hashFiles('.artifacts/ci-tls/glibc/sha256') != '' &&
+        hashFiles('.artifacts/ci-tls/musl/sha256') != ''
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: .artifacts/ci-tls
+        key: ${{ env.MS_CI_TLS_KEY }}
+    - if: env.MS_CI_TLS_KEY == '' && hashFiles('.artifacts/build/ci/src/third_party/openssl_build/libcrypto.a') != ''
       uses: actions/cache/save@v6
       continue-on-error: true
       with:

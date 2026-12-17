@@ -76,9 +76,14 @@ target_compile_definitions(psl_static PUBLIC PSL_STATIC PRIVATE ENABLE_BUILTIN "
 set_target_properties(psl_static PROPERTIES SYSTEM ON POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET default)
 add_library(psl ALIAS psl_static)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND DEFINED ENV{MS_CI_TLS_KEY})
+  include(MsTlsProducts)
+endif()
+
 include(${CMAKE_SOURCE_DIR}/cmake/targets/openssl.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/targets/curl.cmake)
 
-# The vendored files must match the lock (offline).
+# Check cached products and the vendored source lock offline.
+add_test(NAME tls_products COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/tests/TlsProducts.cmake")
 add_test(NAME third_party_lock
   COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DMODE=verify -P ${CMAKE_SOURCE_DIR}/cmake/FetchCLibs.cmake)

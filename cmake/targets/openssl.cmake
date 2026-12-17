@@ -40,16 +40,20 @@ endif()
 set(OPENSSL_CRYPTO ${OPENSSL_BUILD}/${OPENSSL_LIB_PREFIX}crypto${OPENSSL_LIB_SUFFIX})
 set(OPENSSL_SSL ${OPENSSL_BUILD}/${OPENSSL_LIB_PREFIX}ssl${OPENSSL_LIB_SUFFIX})
 file(MAKE_DIRECTORY ${OPENSSL_BUILD}/include)
-ExternalProject_Add(openssl_build
-  SOURCE_DIR ${OPENSSL_DIR}
-  PREFIX ${MS_TP_BIN}/openssl_build-prefix
-  BINARY_DIR ${OPENSSL_BUILD}
-  CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=${OPENSSL_CC} ${OPENSSL_TOOLS}
-    ${MS_PERL} ${OPENSSL_DIR}/Configure ${OPENSSL_TARGET} ${OPENSSL_OPTIONS} -fPIC ${MS_LIBC_FLAGS} ${MS_ATOMIC_FLAGS}
-  BUILD_COMMAND ${OPENSSL_MAKE} build_libs
-  INSTALL_COMMAND ""
-  BUILD_BYPRODUCTS ${OPENSSL_CRYPTO} ${OPENSSL_SSL}
-  USES_TERMINAL_BUILD OFF)
+if(ms_tls_hit)
+  add_custom_target(openssl_build DEPENDS ${OPENSSL_SSL} ${OPENSSL_CRYPTO})
+else()
+  ExternalProject_Add(openssl_build
+    SOURCE_DIR ${OPENSSL_DIR}
+    PREFIX ${MS_TP_BIN}/openssl_build-prefix
+    BINARY_DIR ${OPENSSL_BUILD}
+    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=${OPENSSL_CC} ${OPENSSL_TOOLS}
+      ${MS_PERL} ${OPENSSL_DIR}/Configure ${OPENSSL_TARGET} ${OPENSSL_OPTIONS} -fPIC ${MS_LIBC_FLAGS} ${MS_ATOMIC_FLAGS}
+    BUILD_COMMAND ${OPENSSL_MAKE} build_libs
+    INSTALL_COMMAND ""
+    BUILD_BYPRODUCTS ${OPENSSL_CRYPTO} ${OPENSSL_SSL}
+    USES_TERMINAL_BUILD OFF)
+endif()
 
 # Plain -I, not -isystem: macOS clang searches /usr/local/include (Homebrew's openssl headers) before any -isystem directory, so the
 # vendored headers would lose to a different OpenSSL (curl then compiles its ENGINE code and fails to link against our no-engine build).
