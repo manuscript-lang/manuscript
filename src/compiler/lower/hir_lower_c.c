@@ -114,7 +114,7 @@ static void hl_c_struct_xfer(HirLowerCtx *hl, MirValue ptr, MirValue ms_slot, Mi
 MirValue hl_c_load_val(HirLowerCtx *hl, MirValue ptr, MirTy ty) {
   if (ty == MIR_BOOL) {
     const MirValue byte = mir_b_emit1(hl->b, MOP_Load, ptr, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
-    return mir_b_emit2(hl->b, MOP_ICmp, byte, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8),
+    return mir_b_emit2(hl->b, MOP_Cmp, byte, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT8),
                        mir_imm_cc(MCC_NE), MIR_BOOL);
   }
   if (hl_c_is_scalar(hl->cx->module, ty)) {

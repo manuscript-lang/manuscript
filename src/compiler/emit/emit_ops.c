@@ -461,7 +461,8 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_Select: {
     const char *type = emit_value_register_type(cx, inst->res);
-    ms_strbuild_printf(cx->out, "  %%v%u = select i1 %%v%u, %s %%v%u, %s %%v%u\n", inst->res, args[0], type, args[1], type, args[2]);
+    ms_strbuild_printf(cx->out, "  %%v%u = select %s %%v%u, %s %%v%u, %s %%v%u\n",
+                       inst->res, emit_value_register_type(cx, args[0]), args[0], type, args[1], type, args[2]);
     return true;
   }
   case MOP_Not: {
@@ -494,11 +495,10 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     if (emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR) { emit_zero_leaf(cx, inst->res, 0, MIR_LEAF_PTR); return true; }
     ms_strbuild_printf(cx->out, "  %%v%u = add %s 0, %lld\n", inst->res, emit_value_register_type(cx, inst->res), (long long)inst->imm.i);
     return true;
-  case MOP_ICmp:
-  case MOP_FCmp: {
-    bool flt = inst->op == MOP_FCmp;
+  case MOP_Cmp: {
+    const bool flt = mir_cmp_is_float(cx->module, cx->func, inst);
     ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s %%v%u, %%v%u\n", inst->res, flt ? "fcmp" : "icmp",
-                       flt ? FLOAT_CC[inst->imm.a] : INT_CC[inst->imm.a], flt ? "double" : emit_value_register_type(cx, args[0]), args[0], args[1]);
+                       flt ? FLOAT_CC[inst->imm.a] : INT_CC[inst->imm.a], emit_value_register_type(cx, args[0]), args[0], args[1]);
     return true;
   }
   case MOP_Conv: {
@@ -546,7 +546,7 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   const MirOp op = (MirOp)inst->op;
   if (op < MOP_VecSplat || op > MOP_VecReduce) { *handled = false; return true; }
-  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecCmp || op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : op == MOP_VecStore ? inst->args[1] : inst->res));
+  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : op == MOP_VecStore ? inst->args[1] : inst->res));
   const bool fp = lane_is_float(s.kind);
   char buf[40];
   switch (op) {
@@ -586,23 +586,6 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_append_byte(cx->out, '\n');
     return true;
   }
-  case MOP_VecCmp: {
-    MirCc cc = (MirCc)inst->imm.a;
-    if (!fp && lane_is_unsigned(s.kind)) cc = mir_cc_unsigned(cc);
-    ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s ", inst->res, fp ? "fcmp" : "icmp", fp ? FLOAT_CC[cc] : INT_CC[cc], s.vec);
-    emit_vec_pair(cx, inst->args[0], inst->args[1], ", ");
-    ms_strbuild_append_byte(cx->out, '\n');
-    return true;
-  }
-  case MOP_VecSelect:
-    ms_strbuild_printf(cx->out, "  %%v%u = select <%u x i1> ", inst->res, s.lanes);
-    emit_name(cx, cx->out, inst->args[0], 0);
-    ms_strbuild_printf(cx->out, ", %s ", s.vec);
-    emit_name(cx, cx->out, inst->args[1], 0);
-    ms_strbuild_printf(cx->out, ", %s ", s.vec);
-    emit_name(cx, cx->out, inst->args[2], 0);
-    ms_strbuild_append_byte(cx->out, '\n');
-    return true;
   case MOP_VecLoad: {
     const uint8_t pt = cx->ptr_tbaa != NULL ? cx->ptr_tbaa[inst->args[0]] : 0;
     const char *tbaa = (pt == 2 || pt == 3) ? ", !tbaa !900002" : MEMORY_TBAA;

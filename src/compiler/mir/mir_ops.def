@@ -10,18 +10,15 @@ MIR_OP(BoundsChk, "bounds.chk", 1, MIR_E_FAULTS) /* `index`, `length`: faults un
 MIR_OP(Conv, "conv", 1, 0)
 MIR_OP(Shift, "shift", 1, 0) /* imm: a MirShift; `value`, `count`: Int shifts and rotates, the count taken modulo 64 */
 MIR_OP(Not, "not", 1, 0)
-MIR_OP(ICmp, "icmp", 1, 0)
-MIR_OP(FCmp, "fcmp", 1, 0)
+MIR_OP(Cmp, "cmp", 1, 0) /* MI_CC on two values of one type. A scalar yields Bool, a vector yields a matching Bool mask. */
 MIR_OP(FBin, "fbin", 1, 0) /* imm: a MirFBin; `a`, `b` floats of one type */
 MIR_OP(FUn, "fun", 1, 0) /* imm: a MirFUn; one float */
 MIR_OP(BitCount, "bitcount", 1, 0) /* imm: a MirBitCount; one Int */
 MIR_OP(Cast, "cast", 1, 0) /* imm: a MirCast, `i` the float width (32 or 64) for f.bits and bits.f; one operand */
 MIR_OP(Leaf, "leaf", 1, 0) /* imm: a MirWord; one list, bytes or interface operand: its length, capacity, data pointer or table word */
-MIR_OP(Select, "select", 1, 0)
+MIR_OP(Select, "select", 1, 0) /* Bool and two scalars, or a Bool mask and two vectors of matching lane count. Both choices have the result type. */
 MIR_OP(VecSplat, "vec.splat", 1, 0) /* a scalar of the lane type: every lane of the vector result holds it */
 MIR_OP(VecBin, "vec.bin", 1, 0) /* imm: a MirVBin; two vectors of one type: lane-wise, wrapping (min, max by signedness) */
-MIR_OP(VecCmp, "vec.cmp", 1, 0) /* imm: a MirCc; two vectors of one type: a bool vector of the same lane count */
-MIR_OP(VecSelect, "vec.select", 1, 0) /* a bool vector, then two vectors of one type: each lane from the first where the mask holds */
 MIR_OP(VecLoad, "vec.load", 1, MIR_E_READS) /* `ptr`: the lanes at that address, unaligned, in the memory layout of the lane type */
 MIR_OP(VecStore, "vec.store", 0, MIR_E_WRITES) /* `ptr`, vector: writes the lanes, unaligned */
 MIR_OP(VecLane, "vec.lane", 1, 0) /* vector, lane `index` (already checked): the lane */

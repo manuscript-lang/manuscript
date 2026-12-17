@@ -202,16 +202,23 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     cl_val v = cl_unary(f, UNARIES[inst->imm.a], x);
     clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v); return true;
   }
-  case MOP_Select: clx_set(cx, inst->res, 0, cl_select(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2))); return true;
+  case MOP_Select:
+    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
+      clx_set(cx, inst->res, i, cl_select(f, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i), clx_get(cx, inst->args[2], i)));
+    return true;
   case MOP_Const:
     if (inst->imm.tag == MI_BOOL) clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
     else if (inst->imm.tag == MI_FLOAT) { double val; const int64_t bits = inst->imm.i; __builtin_memcpy(&val, &bits, sizeof val); clx_set(cx, inst->res, 0, cl_f64const(f, val)); }
     else if (inst->imm.tag == MI_INT) clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
     return true;
-  case MOP_ICmp: case MOP_FCmp: {
+  case MOP_Cmp: {
     static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
     static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-    clx_set(cx, inst->res, 0, inst->op == MOP_FCmp ? cl_fcmp(f, FC[inst->imm.a], x, clx_arg(cx, inst, 1)) : cl_icmp(f, IC[inst->imm.a], x, clx_arg(cx, inst, 1))); return true;
+    const bool fp = mir_cmp_is_float(cx->module, cx->func, inst);
+    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
+      clx_set(cx, inst->res, i, fp ? cl_fcmp(f, FC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i))
+                                   : cl_icmp(f, IC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
+    return true;
   }
   case MOP_Conv: {
     MsSpan out = clx_value_leaves(cx, inst->res);
@@ -304,19 +311,6 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
       clx_set(cx, inst->res, i, lane_bin(cx, (MirVBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
     return true;
   }
-  case MOP_VecCmp: {
-    static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
-    static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-    const bool fp = lane_is_float(lane_kind(cx, inst->args[0]));
-    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, fp ? cl_fcmp(f, FC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i))
-                                   : cl_icmp(f, IC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
-    return true;
-  }
-  case MOP_VecSelect:
-    for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, cl_select(f, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i), clx_get(cx, inst->args[2], i)));
-    return true;
   case MOP_VecLoad: case MOP_VecStore: {
     const bool load = inst->op == MOP_VecLoad; const MirValue vec = load ? inst->res : inst->args[1];
     const MsSpan leaves = clx_value_leaves(cx, vec); const cl_val base = clx_arg(cx, inst, 0);

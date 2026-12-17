@@ -258,7 +258,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     const MirValue ep = hl_strided_ptr(hl->b, slots, idx, stride);
     const MirValue h = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 0), MIR_UINT64);
     const MirValue live =
-        mir_b_emit2(hl->b, MOP_ICmp, mir_b_emit2(hl->b, MOP_And, h, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)INT64_MIN), MIR_UINT64), mir_imm_none(), MIR_UINT64),
+        mir_b_emit2(hl->b, MOP_Cmp, mir_b_emit2(hl->b, MOP_And, h, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)INT64_MIN), MIR_UINT64), mir_imm_none(), MIR_UINT64),
                     mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64), mir_imm_cc(MCC_NE), MIR_BOOL);
     mir_b_cond(hl->b, live, hit, scan);
     mir_b_seal_block(hl->b, scan);

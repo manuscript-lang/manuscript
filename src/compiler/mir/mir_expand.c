@@ -23,7 +23,7 @@ typedef struct Expander {
 static MirValue emit(Expander *e, MirBlockData *b, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty, MirLoc loc) { return mir_block_emit(e->module, e->func, b, op, args, nargs, imm, ty, loc); }
 static MirValue emit_int_ty(Expander *e, MirBlockData *b, int64_t v, MirTy ty, MirLoc loc) { return emit(e, b, MOP_Const, NULL, 0, mir_imm_int(v), ty, loc); }
 static MirValue emit_int(Expander *e, MirBlockData *b, int64_t v, MirLoc loc) { return emit_int_ty(e, b, v, MIR_INT, loc); }
-static MirValue emit_cmp(Expander *e, MirBlockData *b, MirOp op, MirCc cc, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, op, a, 2, mir_imm_cc(cc), MIR_BOOL, loc); }
+static MirValue emit_cmp(Expander *e, MirBlockData *b, MirCc cc, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, MOP_Cmp, a, 2, mir_imm_cc(cc), MIR_BOOL, loc); }
 static MirValue emit_pure2(Expander *e, MirBlockData *b, MirOp op, MirValue x, MirValue y, MirLoc loc) { const MirValue a[2] = {x, y}; return emit(e, b, op, a, 2, mir_imm_none(), MIR_INT, loc); }
 
 static void guard(Expander *e, MirBlockData *cur, MirValue ok, MirBlockData fault) {
@@ -93,7 +93,7 @@ static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirLoc loc = inst->loc; const MirValue index = inst->args[0], len = inst->args[1];
   const MirInst plain = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, &index, 1), 1);
   if (e->checks) {
-    const MirValue ok = emit_cmp(e, cur, MOP_ICmp, MCC_ULT, index, len, loc), report[2] = {index, len};
+    const MirValue ok = emit_cmp(e, cur, MCC_ULT, index, len, loc), report[2] = {index, len};
     const MirTy ints[2] = {MIR_INT, MIR_INT}; const uint32_t post = post_fn(e, &e->post_index, "msrt_post_index", ints, 2);
     const MirInst *site = site_of(e, inst);
     if (site != NULL) { push_exit_check(e, inst, site, cur, ok, post, report, 2, plain); return; }
@@ -105,8 +105,8 @@ static void expand_bounds(Expander *e, const MirInst *inst, MirBlockData *cur) {
 static void expand_narrow(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirLoc loc = inst->loc; const MirValue x = inst->args[0]; int64_t lo = 0, hi = 0;
   mir_narrow_range(e->module, MIR_INT, mir_value_ty(e->func, inst->res), &lo, &hi);
-  const MirValue ok = lo == 0 ? emit_cmp(e, cur, MOP_ICmp, MCC_ULE, x, emit_int(e, cur, hi, loc), loc)
-                              : emit_cmp(e, cur, MOP_ICmp, MCC_ULE, emit_pure2(e, cur, MOP_ISub, x, emit_int(e, cur, lo, loc), loc),
+  const MirValue ok = lo == 0 ? emit_cmp(e, cur, MCC_ULE, x, emit_int(e, cur, hi, loc), loc)
+                              : emit_cmp(e, cur, MCC_ULE, emit_pure2(e, cur, MOP_ISub, x, emit_int(e, cur, lo, loc), loc),
                                          emit_int(e, cur, (int64_t)((uint64_t)hi - (uint64_t)lo), loc), loc);
   const MirInst pass = mir_inst(MOP_Conv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, &x, 1), 1);
   const uint32_t post = post_fn(e, &e->post_int_range, "msrt_post_int_range", NULL, 0);
@@ -116,7 +116,7 @@ static void expand_narrow(Expander *e, const MirInst *inst, MirBlockData *cur) {
 }
 
 static MirValue emit_srem_body(Expander *e, MirBlockData *blk, MirValue a, MirValue b, MirTy ty, MirValue dst_res, MirLoc loc) {
-  const MirValue is_m1 = emit_cmp(e, blk, MOP_ICmp, MCC_EQ, b, emit_int_ty(e, blk, -1, ty, loc), loc);
+  const MirValue is_m1 = emit_cmp(e, blk, MCC_EQ, b, emit_int_ty(e, blk, -1, ty, loc), loc);
   const MirValue d_args[3] = {is_m1, emit_int_ty(e, blk, 1, ty, loc), b};
   const MirValue r_args[2] = {a, emit(e, blk, MOP_Select, d_args, 3, mir_imm_none(), ty, loc)};
   const MirValue r = emit(e, blk, MOP_SRem, r_args, 2, mir_imm_none(), ty, loc);
@@ -127,7 +127,7 @@ static MirValue emit_srem_body(Expander *e, MirBlockData *blk, MirValue a, MirVa
 
 static void expand_srem(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const MirLoc loc = inst->loc; const MirValue a = inst->args[0], b = inst->args[1]; const MirTy ty = mir_value_ty(e->func, inst->res);
-  const MirValue nz = emit_cmp(e, cur, MOP_ICmp, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
+  const MirValue nz = emit_cmp(e, cur, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
   const uint32_t post = post_fn(e, &e->post_rem_zero, "msrt_post_rem_zero", NULL, 0);
   const MirInst *site = site_of(e, inst); cur->term_loc = loc;
   if (site != NULL) {
@@ -141,8 +141,8 @@ static void expand_srem(Expander *e, const MirInst *inst, MirBlockData *cur) {
 }
 
 static MirValue emit_div_ovf_cond(Expander *e, MirBlockData *blk, MirValue a, MirValue b, MirTy ty, int64_t min_val, MirLoc loc) {
-  const MirValue and_args[2] = {emit_cmp(e, blk, MOP_ICmp, MCC_EQ, b, emit_int_ty(e, blk, -1, ty, loc), loc),
-                                emit_cmp(e, blk, MOP_ICmp, MCC_EQ, a, emit_int_ty(e, blk, min_val, ty, loc), loc)};
+  const MirValue and_args[2] = {emit_cmp(e, blk, MCC_EQ, b, emit_int_ty(e, blk, -1, ty, loc), loc),
+                                emit_cmp(e, blk, MCC_EQ, a, emit_int_ty(e, blk, min_val, ty, loc), loc)};
   return emit(e, blk, MOP_And, and_args, 2, mir_imm_none(), MIR_BOOL, loc);
 }
 
@@ -159,7 +159,7 @@ static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
   const int64_t min_val = sized_signed ? lo : INT64_MIN; const MirTy ints[2] = {MIR_INT, MIR_INT};
   const uint32_t post_z = post_fn(e, &e->post_div_zero, "msrt_post_div_zero", NULL, 0);
   const uint32_t post_o = sized_signed ? post_fn(e, &e->post_int_range, "msrt_post_int_range", NULL, 0) : post_fn(e, &e->post_div_ovf, "msrt_post_div_overflow", ints, 2);
-  const MirValue nz = emit_cmp(e, cur, MOP_ICmp, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
+  const MirValue nz = emit_cmp(e, cur, MCC_NE, b, emit_int_ty(e, cur, 0, ty, loc), loc);
   const MirInst sdiv_inst = mir_inst(MOP_SDiv, mir_imm_none(), inst->res, loc, mir_args_copy(e->module, inst->args, 2), 2);
   const MirInst *site = site_of(e, inst); cur->term_loc = loc;
   if (site != NULL) {

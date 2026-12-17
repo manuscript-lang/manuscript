@@ -549,7 +549,7 @@ static MirValue hl_vec_bin(HirLowerCtx *hl, MirVBin k, MirValue a, MirValue b) {
   return mir_b_emit2(hl->b, MOP_VecBin, a, b, mir_imm_kind((uint32_t)k), mir_b_ty(hl->b, a));
 }
 static MirValue hl_vec_cmp(HirLowerCtx *hl, MirCc cc, MirValue a, MirValue b) {
-  return mir_b_emit2(hl->b, MOP_VecCmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
+  return mir_b_emit2(hl->b, MOP_Cmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
 }
 static MirValue hl_vec_shuf(HirLowerCtx *hl, MirVShuf k, int64_t amt, MirValue a, MirValue b) {
   MirImm imm = mir_imm_kind((uint32_t)k);
@@ -599,7 +599,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     return *out = hl_vec_bin(hl, MVB_SUB, zero, args[0]), true;
   }
   if (argc == 3 && ms_span_is_text(op, "select")) {
-    return *out = mir_b_emit3(hl->b, MOP_VecSelect, args[1], args[0], args[2], mir_imm_none(), vec), true;
+    return *out = mir_b_select(hl->b, args[1], args[0], args[2]), true;
   }
   if (argc == 2 && ms_span_is_text(op, "lane")) {
     const MirValue at = mir_b_emit2(hl->b, MOP_BoundsChk, args[1], mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id), mir_imm_none(), MIR_INT);
@@ -619,7 +619,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     const MirValue shifted = hl_vec_bin(hl, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
     if (vop == MVB_ASHR) return *out = shifted, true;
     const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), hl_mask_type(hl, vec));
-    return *out = mir_b_emit3(hl->b, MOP_VecSelect, mask, hl_splat_const(hl, vec, 0), shifted, mir_imm_none(), vec), true;
+    return *out = mir_b_select(hl->b, mask, hl_splat_const(hl, vec, 0), shifted), true;
   }
   if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {
     const int64_t lanes = (int64_t)mir_ty_data(hl->cx->module, vec)->id;
@@ -627,7 +627,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     MirValue res = args[0];
     for (int64_t k = 1; k < lanes; k++) {
       const MirValue here = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_icmp(hl->b, MCC_EQ, low, mir_b_iconst(hl->b, k)), mir_imm_none(), hl_mask_type(hl, vec));
-      res = mir_b_emit3(hl->b, MOP_VecSelect, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res, mir_imm_none(), vec);
+      res = mir_b_select(hl->b, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res);
     }
     return *out = res, true;
   }
