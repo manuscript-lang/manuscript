@@ -20,7 +20,7 @@ import (
 )
 
 fn run() Void! {
-    url := ok_or(args().first(), Error("missing URL", kind: "EINVAL"))?
+    url := ok_or(args().first().clone(), Error("missing URL", kind: "EINVAL"))?
     response := fetch(url, FetchOptions(max_response_bytes: 1048576)).wait()?
     response.check_status()?
 

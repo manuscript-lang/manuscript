@@ -389,6 +389,15 @@ static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst 
   return false;
 }
 
+static bool is_flag_noise(const MirFunc *f, const MirInst *const *def_inst, const MirInst *in, MirValue slot) {
+  if (in->op == MOP_Const && in->res != MIR_NONE && mir_value_ty(f, in->res) == MIR_BOOL) return true;
+  if (in->op == MOP_Store && in->nargs == 2 && in->args[0] != slot && mir_value_ty(f, in->args[1]) == MIR_BOOL) {
+    const MirInst *sd = def_inst[in->args[0]];
+    return sd != NULL && sd->op == MOP_Slot && sd->imm.tag == MI_TYPE && sd->imm.a == MIR_BOOL;
+  }
+  return false;
+}
+
 static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirBlock b, const uint32_t *uses, MsArena *arena) {
   MirBlockData *blk = &f->blocks.ptr[b];
   const MirInst **def_inst = NULL; MirBlock *def_blk = NULL;
@@ -405,18 +414,22 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     const MirValue slot = def->args[0];
     if (opt_inst_uses(&blk->insts.ptr[j], slot)) continue;
     uint32_t k = j + 1;
-    while (k < blk->insts.len && blk->insts.ptr[k].op == MOP_Drop) k++;
+    while (k < blk->insts.len && (blk->insts.ptr[k].op == MOP_Drop || is_flag_noise(f, def_inst, &blk->insts.ptr[k], slot))) k++;
     const bool slot_take = k + 1 < blk->insts.len && blk->insts.ptr[k].op == MOP_Take && blk->insts.ptr[k].nargs == 1 &&
                            blk->insts.ptr[k].args[0] == slot && blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res;
-    const bool direct_take = !slot_take && lb == b && k + 2 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+    uint32_t dp = k + 2;
+    while (dp < blk->insts.len && is_flag_noise(f, def_inst, &blk->insts.ptr[dp], slot)) dp++;
+    const bool direct_take = !slot_take && lb == b && dp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
                              blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
                              blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
-                             blk->insts.ptr[k + 2].op == MOP_Put && blk->insts.ptr[k + 2].nargs == 2 && blk->insts.ptr[k + 2].args[0] == slot && blk->insts.ptr[k + 2].args[1] == blk->insts.ptr[j].res;
-    const bool field_take = !slot_take && !direct_take && lb == b && k + 3 < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+                             blk->insts.ptr[dp].op == MOP_Put && blk->insts.ptr[dp].nargs == 2 && blk->insts.ptr[dp].args[0] == slot && blk->insts.ptr[dp].args[1] == blk->insts.ptr[j].res;
+    uint32_t fp = k + 3;
+    while (fp < blk->insts.len && is_flag_noise(f, def_inst, &blk->insts.ptr[fp], slot)) fp++;
+    const bool field_take = !slot_take && !direct_take && lb == b && fp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
                             blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
                             blk->insts.ptr[k + 1].op == MOP_MoveOut && blk->insts.ptr[k + 1].nargs == 1 && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
                             uses[blk->insts.ptr[k + 1].res] == 1 && blk->insts.ptr[k + 2].op == MOP_Drop && blk->insts.ptr[k + 2].args[0] == blk->insts.ptr[k + 1].res &&
-                            blk->insts.ptr[k + 3].op == MOP_Put && blk->insts.ptr[k + 3].nargs == 2 && blk->insts.ptr[k + 3].args[0] == slot && blk->insts.ptr[k + 3].args[1] == blk->insts.ptr[j].res;
+                            blk->insts.ptr[fp].op == MOP_Put && blk->insts.ptr[fp].nargs == 2 && blk->insts.ptr[fp].args[0] == slot && blk->insts.ptr[fp].args[1] == blk->insts.ptr[j].res;
     if (!slot_take && !direct_take && !field_take) continue;
     if (lb == b) {
       bool clear = true;

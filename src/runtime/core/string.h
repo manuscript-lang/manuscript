@@ -67,6 +67,7 @@ int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_def
 
 void msrt_string_upper(const MsString *s, MsString *out);
 void msrt_string_upper_take(MsString *s, MsString *out);
+void msrt_string_ascii_lower(const MsString *s, MsString *out);
 void msrt_string_quote(const MsString *s, MsString *out);
 
 void msrt_string_split(const MsString *s, const MsString *sep, MsList *out);

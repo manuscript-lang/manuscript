@@ -220,20 +220,48 @@ static bool verified(const MirModule *module, const char *pass, MsStrBuild *erro
   mir_verify_errors_free(&errors); return ok;
 }
 
+typedef struct RetCallSite {
+  uint32_t fi;
+  const MirInst *inst;
+} RetCallSite;
+MS_LIST_DEFINE(RetCallList, ret_call_list, RetCallSite)
+
 bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, MsStrBuild *error) {
   module->drops_cached = true; mir_array_results(module);
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (size_t fi = 0; fi < module->funcs.len; fi++) {
-      MirFunc *f = &module->funcs.ptr[fi]; if (f->ret_view || f->blocks.len == 0) continue;
-      for (size_t bi = 0; bi < f->blocks.len && !f->ret_view; bi++) {
-        const MirBlockData *blk = &f->blocks.ptr[bi]; if (blk->term.kind != MT_RET || blk->term.value == MIR_NONE) continue;
-        for (size_t b2 = 0; b2 < f->blocks.len && !f->ret_view; b2++)
-          for (size_t ii = 0; ii < f->blocks.ptr[b2].insts.len; ii++)
-            if (f->blocks.ptr[b2].insts.ptr[ii].res == blk->term.value) { if (mir_result_views(module, f, &f->blocks.ptr[b2].insts.ptr[ii])) { f->ret_view = true; changed = true; } break; }
+  RetCallList ret_calls = {0};
+  MsArena scratch = ms_arena_new();
+  for (size_t fi = 0; fi < module->funcs.len; fi++) {
+    MirFunc *f = &module->funcs.ptr[fi];
+    if (f->ret_view || f->blocks.len == 0) continue;
+    bool any_ret = false;
+    for (size_t bi = 0; bi < f->blocks.len; bi++) {
+      if (f->blocks.ptr[bi].term.kind == MT_RET && f->blocks.ptr[bi].term.value != MIR_NONE) { any_ret = true; break; }
+    }
+    if (!any_ret) continue;
+    uint8_t *is_ret = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, f->values.len + 1);
+    for (size_t bi = 0; bi < f->blocks.len; bi++) {
+      const MirTerm t = f->blocks.ptr[bi].term;
+      if (t.kind == MT_RET && t.value != MIR_NONE && t.value <= f->values.len) is_ret[t.value] = 1;
+    }
+    for (size_t bi = 0; bi < f->blocks.len && !f->ret_view; bi++) {
+      const MirInstList insts = f->blocks.ptr[bi].insts;
+      for (size_t ii = 0; ii < insts.len; ii++) {
+        const MirInst *inst = &insts.ptr[ii];
+        if (inst->res == MIR_NONE || inst->res > f->values.len || !is_ret[inst->res]) continue;
+        if (mir_result_views(module, f, inst)) { f->ret_view = true; break; }
+        if (inst->op == MOP_Call && inst->imm.tag == MI_FUNC) ret_call_list_push(&ret_calls, (RetCallSite){(uint32_t)fi, inst});
       }
     }
   }
+  ms_arena_free(&scratch);
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (size_t i = 0; i < ret_calls.len; i++) {
+      MirFunc *f = &module->funcs.ptr[ret_calls.ptr[i].fi];
+      if (!f->ret_view && mir_result_views(module, f, ret_calls.ptr[i].inst)) { f->ret_view = true; changed = true; }
+    }
+  }
+  ret_call_list_free(&ret_calls);
   (void)mir_depth_mark(module);
   return !options->verify || verified(module, "prepare", error);
 }

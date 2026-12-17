@@ -40,7 +40,8 @@ export fn default_timeout(phase &String) Int {
 export fn invoke(
 	ms &String, fx &Fixture, args &List[String], work &String, input &Bytes
 ) Process {
-	limit := if fx.timeout > 0 { fx.timeout } else { default_timeout(fx.phase) }
+	base := default_timeout(fx.phase)
+	limit := if fx.timeout > base { fx.timeout } else { base }
 	job := Job(
 		program: ms.clone(), arguments: args.clone(), cwd: work.clone(),
 		env: {"MS_UNDER_TEST": ms.clone()}, input: input.clone()

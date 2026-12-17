@@ -110,6 +110,7 @@ const char *emit_c_scalar_param_type(MirLeaf leaf);
 bool emit_c_declare(EmitCx *cx, const MirExtern *def);
 void emit_frame_slots(EmitCx *cx);
 void emit_unwinding_address(EmitCx *cx);
+void emit_assume_unwinding(EmitCx *cx);
 void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const char *lead);
 bool emit_call_op(EmitCx *cx, const MirInst *inst, bool *handled);
 

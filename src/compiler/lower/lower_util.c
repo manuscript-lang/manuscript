@@ -41,7 +41,7 @@ uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, ui
   if (ms_span_is_text(sp, "msrt_shield_enter")) role = MR_SHIELD_ENTER;
   else if (ms_span_is_text(sp, "msrt_shield_exit")) role = MR_SHIELD_EXIT;
   else if (ms_span_is_text(sp, "msrt_unwinding")) { role = MR_UNWINDING; leaf = true; }
-  else if (ms_span_is_text(sp, "msrt_panic")) role = MR_POSTS_FAULT;
+  else if (ms_span_is_text(sp, "msrt_panic") || ms_span_is_text(sp, "msrt_post_fault")) role = MR_POSTS_FAULT;
   return mir_extern_intern(cx->module, &(const MirExtern){.name = mir_name(cx->module, sp),
                                                           .params = copy,
                                                           .nparams = count,
@@ -176,7 +176,7 @@ const char *fn_native_repr(MsSpan type) {
 }
 
 MirRole fn_native_role(MsSpan name) {
-  if (ms_span_is_text(name, "msrt_panic")) return MR_POSTS_FAULT;
+  if (ms_span_is_text(name, "msrt_panic") || ms_span_is_text(name, "msrt_post_fault")) return MR_POSTS_FAULT;
   if (ms_span_is_text(name, "msrt_bytes_concat")) return MR_BYTES_CONCAT;
   return MR_NONE;
 }
