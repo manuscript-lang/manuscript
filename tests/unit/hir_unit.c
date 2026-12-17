@@ -322,5 +322,60 @@ int main(void) {
       "}\n",
       HDIAG_MUTATE_WHILE_BORROWED);
 
+  /* Case 8: HS_STORAGE_DEAD on a statically LIVE local with an allocated drop flag must clear its flag to false. */
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    const char *src =
+        "fn take(s String) UInt64 {\n"
+        "  return s.length()\n"
+        "}\n"
+        "fn dead_clears_flag(cond Bool) UInt64 {\n"
+        "  var s = \"hello\"\n"
+        "  if cond {\n"
+        "    _ := take(s)\n"
+        "  }\n"
+        "  s = \"world\"\n"
+        "  return s.length()\n"
+        "}\n";
+    const MsSpan file = test_overlay_path(&arena, "hir_dead_flag.ms");
+    CHECK(file.len != 0);
+    const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
+    const MsOverlay overlay = {.files = &entry, .count = 1};
+    const MsLoadOptions load_opts = {.overlay = &overlay};
+    MsGraph graph = {0};
+    ms_project_load(&arena, &names, file, &load_opts, &graph);
+    CHECK(graph.diagnostic_count == 0);
+    MsCheckProgram prog = {0};
+    const MsCheckOptions chk_opts = {0};
+    ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+    CHECK(prog.diagnostics.len == 0);
+    HirProgram *hir = ms_hir_build_program(&prog);
+    CHECK(hir != NULL);
+    HirOwnStats stats = {0};
+    HirDiagList diags = {0};
+    CHECK(ms_hir_own_program(&prog, hir, &stats, &diags));
+    CHECK(diags.len == 0 && stats.flags_allocated > 0);
+    bool saw_dead_clear = false;
+    for (size_t fi = 0; fi < hir->funcs.len; fi++) {
+      const HirFunc *fn = &hir->funcs.ptr[fi];
+      for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+        const HirBlockData *bb = &fn->blocks.ptr[bi];
+        for (size_t si = 1; si < bb->stmts.len; si++) {
+          const HirStmt prev = bb->stmts.ptr[si - 1];
+          const HirStmt cur = bb->stmts.ptr[si];
+          if (cur.kind == HS_STORAGE_DEAD && prev.kind == HS_SET_FLAG && !prev.flag_val) saw_dead_clear = true;
+        }
+      }
+    }
+    CHECK(saw_dead_clear);
+    hir_diag_list_free(&diags);
+    ms_hir_program_free(hir);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
   return failures == 0 ? 0 : 1;
 }

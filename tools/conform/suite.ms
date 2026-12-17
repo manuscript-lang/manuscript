@@ -77,6 +77,12 @@ fn replay(
 
 	trimmed := stdout.trim()
 	if trimmed != "" { print(trimmed) }
+
+	if not found.ok {
+		err := stderr.trim()
+		if err != "" { note(err) }
+	}
+
 	return found
 }
 

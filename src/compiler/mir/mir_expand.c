@@ -379,7 +379,7 @@ static uint32_t dp_shim(MirModule *m, uint32_t fi, const DpCells *cells) {
   const MirValue block = shim.blocks.ptr[0].params.ptr[0].value;
   MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, f->nparams ? f->nparams : 1);
   for (uint32_t i = 0; i < f->nparams; i++)
-    args[i] = me_op1(&e, f->params[i].mode == MM_BORROW ? MOP_Load : MOP_Take, me_ptr_add(&e, block, cells->params[i]), mir_imm_ty(f->params[i].ty), f->params[i].ty);
+    args[i] = me_op1(&e, f->params[i].mode != MM_MOVE ? MOP_Load : MOP_Take, me_ptr_add(&e, block, cells->params[i]), mir_imm_ty(f->params[i].ty), f->params[i].ty);
   const MirValue result = me_op(&e, MOP_Call, args, f->nparams, mir_imm_func(fi), f->ret);
   if (f->ret != MIR_VOID) (void)me_op2(&e, f->ret_borrowed ? MOP_Store : MOP_Put, me_ptr_add(&e, block, cells->result), result, mir_imm_none(), MIR_NONE);
   shim.blocks.ptr[0].term = (MirTerm){.kind = MT_RET, .value = me_op(&e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID)};
@@ -392,7 +392,7 @@ static void dp_grow_path(MirModule *m, MirFunc *f, const DpRuntime *rt, uint32_t
   MirEmit e = {m, f, &f->blocks.ptr[grow].insts, MIR_LOC_NONE};
   const MirValue size = me_int(&e, cells->size > 8 ? cells->size : 8), blk = me_call_ext(&e, rt->alloc, &size, 1, MIR_PTR);
   for (uint32_t i = 0; i < nparams; i++)
-    (void)me_op2(&e, f->params[i].mode == MM_BORROW ? MOP_Store : MOP_Put, me_ptr_add(&e, blk, cells->params[i]), entry_params[i].value, mir_imm_none(), MIR_NONE);
+    (void)me_op2(&e, f->params[i].mode != MM_MOVE ? MOP_Store : MOP_Put, me_ptr_add(&e, blk, cells->params[i]), entry_params[i].value, mir_imm_none(), MIR_NONE);
   const MirValue call[2] = {me_op(&e, MOP_FuncAddr, NULL, 0, mir_imm_func(shim_id), MIR_PTR), blk};
   (void)me_call_ext(&e, rt->grow, call, 2, MIR_VOID);
   const MirValue out = ret == MIR_VOID ? me_op(&e, MOP_Const, NULL, 0, mir_imm_none(), MIR_VOID)
@@ -414,16 +414,19 @@ static bool dp_insert_enter(MirFunc *func) {
 static int64_t dp_by_address(MirLayouts *lay, MirTy ty) { const uint32_t sz = mir_type_mem(lay, ty).size; return sz > 16 ? (int64_t)sz : 0; }
 
 static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
-  int64_t bytes = 8 * (int64_t)f->values.len;
-  for (size_t b = 0; b < f->blocks.len; b++)
+  int64_t bytes = 0;
+  for (size_t b = 0; b < f->blocks.len; b++) {
+    bytes += 8 * (int64_t)f->blocks.ptr[b].params.len;
     for (size_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+      if (inst->res != MIR_NONE) bytes += 8;
       if (inst->op == MOP_Slot) bytes += inst->imm.tag == MI_INT ? inst->imm.i : (int64_t)mir_type_mem(lay, inst->imm.a).size;
       else if (mir_op_is_call((MirOp)inst->op)) {
         for (uint32_t a = 0; a < inst->nargs; a++) bytes += dp_by_address(lay, mir_value_ty(f, inst->args[a]));
         bytes += inst->res != MIR_NONE ? dp_by_address(lay, mir_value_ty(f, inst->res)) : 0;
       }
     }
+  }
   return bytes;
 }
 

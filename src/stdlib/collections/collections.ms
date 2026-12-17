@@ -9,7 +9,7 @@ import (
 	list_join_fallback, list_repeated, list_retain, list_rotate, list_take,
 	list_windows from "@std/internal/collections/list_ops.ms",
 	group_by_list, sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
-	Buf, buf_empty from "@std/internal/runtime/buf.ms",
+	Buf, buf_empty, buf_is_plain from "@std/internal/runtime/buf.ms",
 )
 
 // An ordered mutable collection with indexing, iteration and transformations. Start
@@ -390,6 +390,12 @@ fn List[T Numeric].sum() T {
 
 // Returns a deep copy with independent list and nested value storage.
 fn List[T Clonable].clone() List[T] {
+	if buf_is_plain[T]() {
+		var out = List[T]()
+		out.buf = self.buf.clone_plain()
+		return out
+	}
+
 	n := self.length()
 	var out = List[T](reserve: n)
 	var at UInt = 0

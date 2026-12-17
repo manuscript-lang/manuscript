@@ -1,10 +1,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	msrt_bytes_count, msrt_bytes_find_from, msrt_bytes_rfind, msrt_string_fields,
-	msrt_string_reserve, msrt_string_trim_by from "@std/internal/abi/runtime.ms",
-	ascii_alnum, ascii_equal_fold_bytes, ascii_letter, ascii_lower, ascii_lower_bytes,
-	first_non_ascii, has_ascii_upper from "@std/internal/text/ascii.ms",
+	msrt_bytes_count, msrt_bytes_find_from, msrt_bytes_rfind, msrt_string_ascii_lower,
+	msrt_string_fields, msrt_string_reserve,
+	msrt_string_trim_by from "@std/internal/abi/runtime.ms",
+	ascii_alnum, ascii_equal_fold_bytes, ascii_letter, ascii_lower,
+	first_non_ascii from "@std/internal/text/ascii.ms",
 	msrt_string_from_scalars, msrt_string_index_any, msrt_string_trim_chars,
 	normalize_text, string_replace_first_impl, string_reverse_impl,
 	string_scalar_values_impl from "@std/internal/text/string.ms",
@@ -233,10 +234,7 @@ fn String.is_ascii() Bool {
 // Lowercases ASCII capitals (`A`-`Z`); other scalars, such as the Kelvin sign, are
 // unchanged.
 fn String.ascii_lower() String {
-	bytes := self.view_bytes()
-	if not has_ascii_upper(bytes) { return self.clone() }
-
-	return ascii_lower_bytes(bytes).decode_utf8() or ""
+	return msrt_string_ascii_lower(self)
 }
 
 // Compares text ignoring ASCII case (`A`-`Z` equals `a`-`z`); non-ASCII scalars are

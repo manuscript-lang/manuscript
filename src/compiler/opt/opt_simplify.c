@@ -119,6 +119,54 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return inst->args[1] == inst->args[2] ? sf_alias_to(fold, inst, inst->args[1]) : true;
   case MOP_Load:
     return inst->res != MIR_NONE && sf_type_at(e, inst->args[0]) == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc)) : true;
+  case MOP_IAddChk: case MOP_UAddChk:
+    if ((sf_ci(e, inst->args[1], &q) && q == 0) || (sf_ci(e, inst->args[0], &p) && p == 0)) {
+      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_ADD}; fold->changed = true;
+    }
+    return true;
+  case MOP_ISubChk: case MOP_USubChk:
+    if (sf_ci(e, inst->args[1], &q) && q == 0) {
+      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_SUB}; fold->changed = true;
+    }
+    return true;
+  case MOP_IMulChk: case MOP_UMulChk:
+    if ((sf_ci(e, inst->args[1], &q) && (q == 0 || q == 1)) || (sf_ci(e, inst->args[0], &p) && (p == 0 || p == 1))) {
+      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_MUL}; fold->changed = true;
+    }
+    return true;
+  case MOP_SDivChk: case MOP_SRemChk: {
+    const MirOp k = mir_key(inst);
+    if (sf_ci(e, inst->args[1], &q) && q != 0 && q != -1) {
+      if (sf_ci(e, inst->args[0], &p)) return sf_set_const(fold, inst, false, k == MOP_SDivChk ? p / q : p % q);
+      inst->op = MOP_IBin;
+      inst->imm = (MirImm){.tag = MI_KIND, .a = k == MOP_SDivChk ? MIB_SDIV : MIB_SREM};
+      fold->changed = true;
+    }
+    return true;
+  }
+  case MOP_UDivChk: case MOP_URemChk: {
+    const MirOp k = mir_key(inst);
+    if (sf_ci(e, inst->args[1], &q) && q != 0) {
+      const uint64_t uq = (uint64_t)q;
+      if (sf_ci(e, inst->args[0], &p)) {
+        const uint64_t up = (uint64_t)p;
+        return sf_set_const(fold, inst, false, (int64_t)(k == MOP_UDivChk ? up / uq : up % uq));
+      }
+      if ((uq & (uq - 1)) == 0 && inst->res != MIR_NONE) {
+        const MirTy rty = e->f->values.ptr[inst->res];
+        const int64_t cv = k == MOP_UDivChk ? (int64_t)__builtin_ctzll(uq) : (int64_t)(uq - 1);
+        const MirValue cval = mir_new_value(e->f, rty);
+        const MirInst cinst = opt_inst_make(e->m, MOP_Const, NULL, 0, mir_imm_int(cv), cval, inst->loc);
+        opt_inst_vec_push(e->arena, out, &cinst); sf_note_def(e, &cinst);
+        const MirValue args[2] = {inst->args[0], cval};
+        inst->args = mir_args_copy(e->m, args, 2);
+        if (k == MOP_UDivChk) { inst->op = MOP_Shift; inst->imm = (MirImm){.tag = MI_KIND, .a = MSH_USHR}; }
+        else { inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_AND}; }
+        fold->changed = true;
+      }
+    }
+    return true;
+  }
   case MOP_FaultSite: {
     const SfVal *d = sf_def(e, inst->args[0]);
     if (d == NULL) return true;

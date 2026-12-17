@@ -172,6 +172,44 @@ void msrt_string_lower(const MsString *s, MsString *out) { *out = map_case(s, fa
 void msrt_string_upper_take(MsString *s, MsString *out) { map_case_take(s, true, out); }
 void msrt_string_lower_take(MsString *s, MsString *out) { map_case_take(s, false, out); }
 
+void msrt_string_ascii_lower(const MsString *s, MsString *out) {
+  const MsSpan text = msrt_text(s);
+  if (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len)) {
+    if (!has_flip(text, false)) {
+      MsString c = ms_string_clone(s);
+      msrt_string_mark_ascii(&c);
+      *out = c;
+      return;
+    }
+    uint8_t small[MS_STRING_INLINE_MAX + 1];
+    MsString res;
+    uint8_t *dst = msrt_string_out_buf(text.len, small, &res, true);
+    if (dst == NULL) {
+      *out = res;
+      return;
+    }
+    flip_ascii(dst, text.ptr, text.len, false);
+    *out = msrt_string_out_finish(text.len, small, res, true);
+    return;
+  }
+  size_t first = 0;
+  while (first < text.len && !(text.ptr[first] >= 'A' && text.ptr[first] <= 'Z')) first++;
+  if (first == text.len) {
+    *out = ms_string_clone(s);
+    return;
+  }
+  uint8_t small[MS_STRING_INLINE_MAX + 1];
+  MsString res;
+  uint8_t *dst = msrt_string_out_buf(text.len, small, &res, false);
+  if (dst == NULL) {
+    *out = res;
+    return;
+  }
+  if (first > 0) __builtin_memcpy(dst, text.ptr, first);
+  for (size_t i = first; i < text.len; i++) dst[i] = ms_ascii_to_lower(text.ptr[i]);
+  *out = msrt_string_out_finish(text.len, small, res, false);
+}
+
 /* ---- split & replace ---- */
 
 static MS_ALWAYS_INLINE MsString make_piece(MsSpan bytes) {
@@ -466,22 +504,14 @@ uint8_t msrt_string_parse_int(const MsString *s, int64_t *out) {
   return 1;
 }
 
-uint8_t msrt_numbers_parse_float(const MsString *text, double *out) {
-  switch (ms_parse_float(msrt_text(text), out)) {
-    case MS_PARSE_FLOAT_OK: return MS_STATUS_OK;
-    case MS_PARSE_FLOAT_INVALID: return MS_STATUS_INVALID_DATA;
-    case MS_PARSE_FLOAT_OUT_OF_RANGE: return MS_STATUS_OUT_OF_RANGE;
-  }
-  return MS_STATUS_INVALID_DATA;
-}
-
 uint8_t msrt_string_parse_float(const MsString *s, double *out) {
-  return msrt_numbers_parse_float(s, out) == MS_STATUS_OK;
+  return ms_parse_float(msrt_text(s), out) == MS_PARSE_FLOAT_OK;
 }
 
 static void put_ascii(bool fitted, const uint8_t *buf, size_t len, MsString *out) {
   if (!fitted) {
     ms_fault_post_text(MS_FAULT_KIND_FAULT, "to_string: the text does not fit its buffer");
+    *out = ms_string_empty();
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));
@@ -536,12 +566,14 @@ static void precision_out(double v, uint8_t format, int64_t digits, int64_t mini
   if (digits < minimum || digits > 100) {
     ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: digits must be at least %lld and at most 100, found %lld", name,
                    (long long)minimum, (long long)digits);
+    *out = ms_string_empty();
     return;
   }
   uint8_t buf[MS_FMT_PRECISION_CAPACITY];
   size_t len = 0;
   if (!ms_fmt_float_precision(v, format, digits, buf, sizeof buf, &len)) {
     ms_fault_postf(MS_FAULT_KIND_FAULT, "%s: formatting buffer too small", name);
+    *out = ms_string_empty();
     return;
   }
   *out = msrt_string_make(ms_span_of(buf, len));

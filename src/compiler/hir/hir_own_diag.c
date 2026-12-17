@@ -1,5 +1,6 @@
 /* compiler/hir/hir_own_diag.c: HIR-based ownership analysis, result-borrow inference, diagnostics, and unused check. */
 #include "compiler/hir/hir_internal.h"
+#include <stdlib.h>
 #include "base/alloc.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
@@ -681,4 +682,81 @@ void ms_hir_check(MsCheckProgram *program) {
   if (checked_clean) {
     for (uint32_t m = 0; m < program->user_modules; m++) check_module_ast(program, m);
   }
+}
+
+static bool promote_alias_in_block(HirFunc *fn, HirBlockData *blk, HirPlaceId match_dst, HirLocal match_root,
+                                   uint32_t nplaces, bool require_by_ref) {
+  for (size_t k = 0; k < blk->stmts.len; k++) {
+    HirStmt *ns = &blk->stmts.ptr[k];
+    if (ns->kind != HS_ASSIGN || ns->rvalue.kind != HRV_USE || ns->rvalue.a.place >= nplaces || ns->dst >= nplaces) continue;
+    const bool hit = match_dst != HIR_NO_PLACE ? ns->rvalue.a.place == match_dst : fn->places.ptr[ns->rvalue.a.place].root == match_root;
+    if (!hit) continue;
+    const HirLocal al = fn->places.ptr[ns->dst].root;
+    if (!require_by_ref || (fn->locals.ptr[al].flags & HIR_LF_BY_REF) != 0) {
+      fn->locals.ptr[al].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+      ns->rvalue.flag = false;
+      ns->rvalue.a.mode = HIR_MOVE;
+    }
+    return true;
+  }
+  return false;
+}
+
+/* When a dying Result owner is moved into .get()/.err(), promote the destination
+ * and its direct `var` alias from by-ref alias to owned so the payload is dropped once. */
+void hir_promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces) {
+  const HirLocal tmp = fn->places.ptr[t->dst].root;
+  fn->locals.ptr[tmp].flags &= (uint16_t)~(HIR_LF_ALIAS | HIR_LF_BY_REF);
+  if (t->target >= fn->blocks.len) return;
+  HirBlockData *tb = &fn->blocks.ptr[t->target];
+  if (promote_alias_in_block(fn, tb, t->dst, tmp, nplaces, true)) return;
+  if (tb->term.kind == HT_BRANCH && tb->term.target < fn->blocks.len) {
+    (void)promote_alias_in_block(fn, &fn->blocks.ptr[tb->term.target], HIR_NO_PLACE, tmp, nplaces, false);
+  }
+}
+
+static int cmp_u32_desc(const void *a, const void *b) {
+  const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+  return x < y ? 1 : (x > y ? -1 : 0);
+}
+
+void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
+                                const uint32_t *active, uint32_t n_active, HirBlockData *bb) {
+  uint32_t stack_buf[32];
+  uint32_t nd = 0;
+  for (uint32_t i = 0; i < n_active; i++) {
+    const uint32_t p = active[i];
+    if (st[p] == HSTATE_LIVE && unwind_cand[p]) nd++;
+  }
+  if (nd == 0) return;
+  uint32_t *pids = nd <= 32 ? stack_buf : ms_alloc(nd * sizeof *pids);
+  uint32_t at = 0;
+  for (uint32_t i = 0; i < n_active; i++) {
+    const uint32_t p = active[i];
+    if (st[p] == HSTATE_LIVE && unwind_cand[p]) pids[at++] = p;
+  }
+  if (nd <= 32) {
+    for (uint32_t i = 1; i < nd; i++) {
+      const uint32_t v = pids[i];
+      uint32_t j = i;
+      while (j > 0 && pids[j - 1] < v) { pids[j] = pids[j - 1]; j--; }
+      pids[j] = v;
+    }
+  } else {
+    qsort(pids, nd, sizeof *pids, cmp_u32_desc);
+  }
+  HirLocal *ud = MS_ARENA_NEW_ARRAY(&hir->arena, HirLocal, nd);
+  for (uint32_t i = 0; i < nd; i++) ud[i] = fn->places.ptr[pids[i]].root;
+  if (pids != stack_buf) ms_free(pids);
+  bb->term.unwind_drops = ud;
+  bb->term.nunwind_drops = nd;
+}
+
+bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags) {
+  if (hir == NULL) return true;
+  bool ok = true;
+  for (size_t i = 0; i < hir->funcs.len; i++) {
+    if (!hir_own_func_in(prog, hir, &hir->funcs.ptr[i], stats, diags)) ok = false;
+  }
+  return ok;
 }
