@@ -74,7 +74,82 @@ static void check_generated_names(void) {
   ms_arena_free(&arena);
 }
 
+typedef enum EntryCase {
+  DIRECT, WRAPPED, AMBIGUOUS_WRAPPER, BACK_EDGE, VIA_CALLBACK, ALSO_ADDRESSED, ALWAYS_INLINE, SMALL_REMAINDER
+} EntryCase;
+
+static void check_partition(EntryCase scenario) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t a = mir_add_file(&m, ms_span_of_text("a.ms"));
+  const uint32_t b = mir_add_file(&m, ms_span_of_text("b.ms"));
+  const uint32_t root = add(&m, a, "start");
+  const uint32_t small = add(&m, a, "small");
+  const uint32_t address = add(&m, a, "address");
+  const uint32_t big = add(&m, a, "large");
+  const uint32_t external = add(&m, b, "external");
+  m.entry = root;
+  if (scenario == WRAPPED || scenario == AMBIGUOUS_WRAPPER) {
+    m.entry = add(&m, MIR_NONE, "wrapper");
+    edge(&m, m.entry, root, MOP_Call);
+    if (scenario == AMBIGUOUS_WRAPPER) edge(&m, m.entry, external, MOP_Call);
+  }
+  edge(&m, root, big, MOP_Call);
+  edge(&m, root, small, MOP_Call);
+  edge(&m, small, address, MOP_StaticAddr);
+  /* Exceed the 2,000-instruction import budget except in the small-file control. */
+  const size_t calls = scenario == SMALL_REMAINDER ? 1 : 2048;
+  for (size_t i = 0; i < calls; i++) edge(&m, big, external, MOP_Call);
+  if (scenario == SMALL_REMAINDER) m.funcs.ptr[big].inline_hint = MINL_NEVER;
+  if (scenario == ALWAYS_INLINE) m.funcs.ptr[big].inline_hint = MINL_ALWAYS;
+  if (scenario == BACK_EDGE) edge(&m, big, small, MOP_Call);
+  if (scenario == VIA_CALLBACK) edge(&m, address, big, MOP_Call);
+  if (scenario == ALSO_ADDRESSED) edge(&m, root, big, MOP_StaticAddr);
+
+  MirData data = {0};
+  MirTableInfo info;
+  mir_name_symbols(&m);
+  mir_table_info(&m.arena, &m, &info);
+  for (int llvm = 0; llvm < 2; llvm++) {
+    MirCguPlan plan = {0};
+    mir_cgu_plan_build(&m, &data, &info, false, llvm != 0, &plan);
+    const bool split = llvm && (scenario == DIRECT || scenario == WRAPPED);
+    CHECK(plan.ncgus == (split ? 4u : 3u));
+    const MirCgu *home[6] = {0};
+    for (uint32_t j = 0; j < plan.ncgus; j++) {
+      const MirCgu *g = &plan.cgus[j];
+      for (uint32_t i = 0; i < g->nfuncs; i++) {
+        const uint32_t id = g->funcs[i];
+        CHECK(id < MS_COUNT_OF(home));
+        if (id >= MS_COUNT_OF(home)) continue;
+        CHECK(home[id] == NULL);
+        home[id] = g;
+      }
+    }
+    for (size_t i = 0; i < m.funcs.len; i++) CHECK(home[i] != NULL);
+    CHECK(home[root] == home[small] && home[small] == home[address]);
+    CHECK(home[root] != home[external]);
+    CHECK((home[root] != home[big]) == split);
+    if (split && home[root]) {
+      const MirCgu *part = home[root];
+      CHECK(ms_span_is_text(part->tag, "__ms_entry_group"));
+      CHECK(part->nref_funcs == 1 && part->ref_funcs[0] == big);
+      CHECK(part->navail_funcs == 0);
+    }
+    mir_cgu_plan_free(&plan);
+  }
+  mir_module_free(&m);
+}
+
 int main(void) {
+  check_partition(DIRECT);
+  check_partition(WRAPPED);
+  check_partition(AMBIGUOUS_WRAPPER);
+  check_partition(BACK_EDGE);
+  check_partition(VIA_CALLBACK);
+  check_partition(ALSO_ADDRESSED);
+  check_partition(ALWAYS_INLINE);
+  check_partition(SMALL_REMAINDER);
   check_generated_names();
   MirModule m;
   mir_module_init(&m);

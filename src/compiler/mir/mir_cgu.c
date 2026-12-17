@@ -79,6 +79,10 @@ enum { AVAIL_MAX_INSTS = 60, AVAIL_CLOSURE_MAX_INSTS = 500, AVAIL_BUDGET = 2000 
 static bool fn_takes_closure(const MirModule *m, const MirFunc *fn) { for (uint32_t i = 0; i < fn->nparams; i++) if (mir_ty_data(m, fn->params[i].ty)->kind == MK_FN) return true; return false; }
 static uint32_t func_inst_count(const MirFunc *fn) { uint32_t n = 0; for (size_t bi = 0; bi < fn->blocks.len; bi++) n += (uint32_t)fn->blocks.ptr[bi].insts.len; return n; }
 
+static uint32_t import_limit(const MirModule *module, const MirFunc *fn) {
+  return fn_takes_closure(module, fn) ? AVAIL_CLOSURE_MAX_INSTS : AVAIL_MAX_INSTS;
+}
+
 static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen, CguScratch *sc) {
   sparse_mark(&sc->ref_file, fn->loc.file, gen);
   for (size_t s = 0; s < fn->scopes.len; s++) sparse_mark(&sc->ref_file, fn->scopes.ptr[s].file, gen);
@@ -162,7 +166,7 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
         const uint32_t fi = sc->ref_fn.list[fn_cursor++]; if (sc->owned_stamp[fi] == gen || sc->avail_stamp[fi] == gen) continue;
         const MirFunc *fn = &module->funcs.ptr[fi]; if (fn->blocks.len == 0 || fn->inline_hint == MINL_NEVER) continue;
         if (fn->inline_hint != MINL_ALWAYS) {
-          const uint32_t insts = func_inst_count(fn), limit = fn_takes_closure(module, fn) ? AVAIL_CLOSURE_MAX_INSTS : AVAIL_MAX_INSTS;
+          const uint32_t insts = func_inst_count(fn), limit = import_limit(module, fn);
           if (insts > limit || budget + insts > AVAIL_BUDGET) continue;
           budget += insts;
         }
@@ -194,6 +198,102 @@ typedef struct CguFinalizePool {
 static void finalize_cgu_worker(void *ctx, size_t worker, size_t u) {
   CguFinalizePool *p = ctx; CguScratch *sc = &p->scratch[worker];
   cgu_scratch_ensure(sc, p->module, p->data); finalize_cgu(&sc->arena, p->module, p->data, p->full_tables, &p->cgus[u], true, p->with_avail, sc);
+}
+
+/* A synthetic entry can wrap a source function. Leave ambiguous wrappers intact. */
+static uint32_t source_entry(const MirModule *module) {
+  if (module->entry >= module->funcs.len) return MIR_NONE;
+  const MirFunc *entry = &module->funcs.ptr[module->entry];
+  if (entry->loc.file < module->files.len) return module->entry;
+  uint32_t root = MIR_NONE;
+  for (size_t b = 0; b < entry->blocks.len; b++) {
+    const MirInstList list = entry->blocks.ptr[b].insts;
+    for (size_t i = 0; i < list.len; i++) {
+      const MirInst *inst = &list.ptr[i];
+      if (!mir_call_fn(inst) || inst->imm.a >= module->funcs.len) continue;
+      if (module->funcs.ptr[inst->imm.a].loc.file >= module->files.len) continue;
+      if (root != MIR_NONE && root != inst->imm.a) return MIR_NONE;
+      root = inst->imm.a;
+    }
+  }
+  return root;
+}
+
+/* Cut only direct calls from the entry to bodies outside the import policy.
+ * Follow every local reference from retained helpers and callbacks. Cutting
+ * deeper can separate a callback from code LLVM would inline into it. */
+static void collect_entry_group(const MirModule *module, uint32_t root, SparseSet *group) {
+  const uint32_t file = module->funcs.ptr[root].loc.file;
+  sparse_init(group, (uint32_t)module->funcs.len);
+  sparse_mark(group, root, 1);
+  /* Count a large callee only once, even if called at many sites. An address
+   * or a transitive reference can still pull it back into the group. */
+  bool *deferred = ms_alloc_zeroed(module->funcs.len * sizeof *deferred);
+  for (uint32_t j = 0; j < group->count; j++) {
+    const MirFunc *fn = &module->funcs.ptr[group->list[j]];
+    for (size_t b = 0; b < fn->blocks.len; b++) {
+      const MirInstList list = fn->blocks.ptr[b].insts;
+      for (size_t i = 0; i < list.len; i++) {
+        const MirInst *inst = &list.ptr[i];
+        if (inst->imm.tag != MI_FUNC) continue;
+        const uint32_t id = inst->imm.a;
+        if (id >= group->limit || group->stamp[id]) continue;
+        const MirFunc *target = &module->funcs.ptr[id];
+        if (target->loc.file != file) continue;
+        if (group->list[j] == root && mir_call_fn(inst) && target->inline_hint != MINL_ALWAYS) {
+          if (deferred[id]) continue;
+          if (target->inline_hint == MINL_NEVER || func_inst_count(target) > import_limit(module, target)) {
+            deferred[id] = true;
+            continue;
+          }
+        }
+        sparse_mark(group, id, 1);
+      }
+    }
+  }
+  ms_free(deferred);
+}
+
+/* A reverse reference can make the remainder depend on the entry again.
+ * Also require more local work than one extra unit's import budget.
+ * As in finalize_cgu, always-inline bodies do not count against it. */
+static bool can_split_entry(const MirModule *module, const MirCgu *unit, const SparseSet *group) {
+  uint64_t avoided = 0;
+  for (uint32_t j = 0; j < unit->nfuncs; j++) {
+    if (group->stamp[unit->funcs[j]]) continue;
+    const MirFunc *fn = &module->funcs.ptr[unit->funcs[j]];
+    if (fn->inline_hint != MINL_ALWAYS) avoided += func_inst_count(fn);
+    for (size_t b = 0; b < fn->blocks.len; b++) {
+      const MirInstList list = fn->blocks.ptr[b].insts;
+      for (size_t i = 0; i < list.len; i++) {
+        const MirInst *inst = &list.ptr[i];
+        if (inst->imm.tag == MI_FUNC && inst->imm.a < group->limit && group->stamp[inst->imm.a]) return false;
+      }
+    }
+  }
+  return avoided > AVAIL_BUDGET;
+}
+
+static void partition_entry(const MirModule *module, const uint32_t *file_slot, MirCguPlan *out) {
+  const uint32_t root = source_entry(module);
+  if (root == MIR_NONE) return;
+  MirCgu *unit = &out->cgus[file_slot[module->funcs.ptr[root].loc.file]];
+  if (unit->nfuncs < 2) return;
+  SparseSet group;
+  collect_entry_group(module, root, &group);
+  if (group.count < unit->nfuncs && can_split_entry(module, unit, &group)) {
+    MirCgu *part = &out->cgus[out->ncgus++];
+    part->tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_entry_group"));
+    part->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, group.count);
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < unit->nfuncs; i++) {
+      const uint32_t id = unit->funcs[i];
+      if (group.stamp[id]) part->funcs[part->nfuncs++] = id;
+      else unit->funcs[kept++] = id;
+    }
+    unit->nfuncs = kept;
+  }
+  sparse_free(&group);
 }
 
 void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit, bool with_avail, MirCguPlan *out) {
@@ -228,7 +328,7 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
   uint32_t *file_slot = ms_alloc(((size_t)nfiles + 1) * sizeof *file_slot);
   for (uint32_t f = 0; f < nfiles; f++) file_slot[f] = UINT32_MAX;
   for (uint32_t i = 0; i < af; i++) file_slot[active_files[i].id] = next_cgu++;
-  out->multi = true; out->ncgus = next_cgu; out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, out->ncgus);
+  out->multi = true; out->ncgus = next_cgu; out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, (size_t)out->ncgus + 1);
   out->cgus[0].tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_common")); out->cgus[0].defines_data = true;
   out->cgus[0].defines_main = module->entry != MIR_NONE; out->cgus[0].funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)common_count + 1);
   for (uint32_t g = 0; g < GLUE_SHARDS; g++) {
@@ -246,6 +346,7 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     const uint32_t slot = fn->loc.file < nfiles ? file_slot[fn->loc.file] : fn->glue ? glue_slot[ms_hash_span(ms_names_span(&module->names, fn->name)) % GLUE_SHARDS] : 0;
     out->cgus[slot].funcs[out->cgus[slot].nfuncs++] = fi;
   }
+  if (with_avail) partition_entry(module, file_slot, out);
   sparse_free(&live);
   CguFinalizePool *pool = ms_alloc_zeroed(sizeof *pool);
   pool->module = module; pool->data = data; pool->full_tables = full_tables; pool->cgus = out->cgus; pool->with_avail = with_avail;
