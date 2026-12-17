@@ -78,7 +78,8 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Load: case MOP_Take: clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true); return true;
   case MOP_Store: case MOP_Put: clx_leaves_at(cx, inst->args[1], clx_arg(cx, inst, 0), false); return true;
   case MOP_PtrField: {
-    const uint32_t off = inst->imm.c == 0 ? mir_field_offset(cx->layouts, inst->imm.a, inst->imm.b) : mir_nested_field_offset(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c - 1);
+    uint32_t off;
+    if (!mir_ptr_field_offset(cx->layouts, cx->func, &inst->imm, &off)) { cx->why = "capture out of range"; return false; }
     clx_set(cx, inst->res, 0, cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, off))); return true;
   }
   case MOP_PtrOf: {
@@ -603,11 +604,11 @@ static cl_val call_word(ClCx *cx, cl_val code, cl_val argument, bool result) {
 }
 
 bool clx_closure_op(ClCx *cx, const MirInst *inst, bool *handled) {
-  *handled = true; if (inst->op != MOP_ClosureCap && inst->op != MOP_ClosureCapAddr) { *handled = false; return true; }
-  const MirClosureLayout layout = mir_closure_layout(cx->layouts, cx->func);
-  if (inst->imm.a >= layout.ncaptures) { cx->why = "capture out of range"; return false; }
-  const cl_val at = cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, layout.captures[inst->imm.a].offset));
-  if (inst->op == MOP_ClosureCapAddr) clx_set(cx, inst->res, 0, at); else if (layout.captures[inst->imm.a].leaves.len != 0) clx_leaves_at(cx, inst->res, at, true);
+  *handled = true; if (inst->op != MOP_ClosureCap) { *handled = false; return true; }
+  const MirCaptureSlot *slot = mir_capture_slot(cx->layouts, cx->func, inst->imm.a);
+  if (slot == NULL) { cx->why = "capture out of range"; return false; }
+  const cl_val at = cl_iadd(cx->fb, clx_arg(cx, inst, 0), clx_const(cx, slot->offset));
+  if (slot->leaves.len != 0) clx_leaves_at(cx, inst->res, at, true);
   return true;
 }
 

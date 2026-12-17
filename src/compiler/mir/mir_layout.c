@@ -339,19 +339,27 @@ static uint32_t field_leaf_start(MirLayouts *layouts, const MirTypeDef *def, uin
   uint32_t start = 0; for (uint32_t i = 0; i < field; i++) start += (uint32_t)mir_leaves(layouts, def->fields[i].ty).len; return start;
 }
 
-static uint32_t field_offset_at(MirLayouts *layouts, uint32_t type_id, uint32_t field, bool has_inner, uint32_t inner) {
+uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field) {
   const MirTypeDef *def = &layouts->module->type_defs.ptr[type_id];
-  const MirTypeDef *inner_def = has_inner ? &layouts->module->type_defs.ptr[mir_ty_data(layouts->module, def->fields[field].ty)->id] : NULL;
   MirTy ty = 0;
   const MirShape *cached = mir_ty_find(layouts->module, &(MirTyData){.kind = MK_TYPE, .id = type_id}, &ty) ? mir_shape(layouts, ty) : NULL;
   const MirShape fallback = cached != NULL ? empty_shape : record_shape(layouts, def->fields, def->nfields);
   const MirShape *shape = cached != NULL ? cached : &fallback;
-  uint32_t start = field_leaf_start(layouts, def, field) + (has_inner ? field_leaf_start(layouts, inner_def, inner) : 0);
+  const uint32_t start = field_leaf_start(layouts, def, field);
   return start < shape->leaves.len ? shape->offsets[start] : 0;
 }
 
-uint32_t mir_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field) { return field_offset_at(layouts, type_id, field, false, 0); }
-uint32_t mir_nested_field_offset(MirLayouts *layouts, uint32_t type_id, uint32_t field, uint32_t inner) { return field_offset_at(layouts, type_id, field, true, inner); }
+const MirCaptureSlot *mir_capture_slot(MirLayouts *layouts, const MirFunc *func, uint32_t index) {
+  const MirClosureLayout layout = mir_closure_layout(layouts, func);
+  return index < layout.ncaptures ? &layout.captures[index] : NULL;
+}
+
+bool mir_ptr_field_offset(MirLayouts *layouts, const MirFunc *func, const MirImm *field, uint32_t *offset) {
+  if (field->tag == MI_FIELD) { *offset = mir_field_offset(layouts, field->a, field->b); return true; }
+  const MirCaptureSlot *slot = field->tag == MI_IDX ? mir_capture_slot(layouts, func, field->a) : NULL;
+  if (slot == NULL) return false;
+  *offset = slot->offset; return true;
+}
 
 MirClosureLayout mir_closure_layout(MirLayouts *layouts, const MirFunc *func) {
   const uint32_t count = func->kind == MFK_CLOSURE ? func->ncaptures : 0;

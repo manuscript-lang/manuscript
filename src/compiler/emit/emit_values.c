@@ -156,18 +156,14 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  char env[40], at[24], callee[24], lead[48];
+  char env[40], callee[24], lead[48];
   switch ((MirOp)inst->op) {
-  case MOP_ClosureCap:
-  case MOP_ClosureCapAddr: {
-    MirClosureLayout layout = mir_closure_layout(cx->layouts, cx->func);
-    uint32_t index = inst->imm.a;
-    if (index >= layout.ncaptures) { cx->why = "capture out of range"; return false; }
-    uint32_t offset = layout.captures[index].offset;
-    if (inst->op == MOP_ClosureCapAddr) { snprintf(at, sizeof at, "%u", offset); emit_define_offset(cx, inst->res, inst->args[0], at); }
-    else if (layout.captures[index].leaves.len != 0) {
+  case MOP_ClosureCap: {
+    const MirCaptureSlot *slot = mir_capture_slot(cx->layouts, cx->func, inst->imm.a);
+    if (slot == NULL) { cx->why = "capture out of range"; return false; }
+    if (slot->leaves.len != 0) {
       emit_pointer(cx, inst->args[0], env, sizeof env);
-      emit_load_value(cx, inst->res, emit_address(cx, env, offset).text);
+      emit_load_value(cx, inst->res, emit_address(cx, env, slot->offset).text);
     }
     return true;
   }

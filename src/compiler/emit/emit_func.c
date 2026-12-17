@@ -422,16 +422,9 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       if (mir_const_int(inst)) { is_iconst[inst->res] = true; iconst[inst->res] = inst->imm.i; }
       if (inst->op == MOP_AltNew && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) is_opt_none[inst->res] = true;
       if (mir_call_ext(inst) && cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) cx->unwind_byte = true;
-      if (inst->op == MOP_PtrField) {
-        const MirTypeDef *td = &cx->module->type_defs.ptr[inst->imm.a];
-        bool hdr = emit_is_buf_header_def(cx->module, inst->imm.a);
-        if (!hdr && inst->imm.c > 0 && inst->imm.b < td->nfields) {
-          const MirTyData *fd = mir_ty_data(cx->module, td->fields[inst->imm.b].ty);
-          hdr = fd->kind == MK_TYPE && emit_is_buf_header_def(cx->module, fd->id);
-        }
-        if (hdr) ptr_tbaa[inst->res] = 1;
-        else if (inst->nargs > 0 && (ptr_tbaa[inst->args[0]] == 2 || ptr_tbaa[inst->args[0]] == 3))
-          ptr_tbaa[inst->res] = 2;
+      const bool record_field = inst->op == MOP_PtrField && inst->imm.tag == MI_FIELD;
+      if (record_field && emit_is_buf_header_def(cx->module, inst->imm.a)) {
+        ptr_tbaa[inst->res] = 1;
       } else if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.b == 0 && emit_is_buf_def(cx->module, inst->imm.a)) {
         ptr_tbaa[inst->res] = 3;
       } else if ((inst->op == MOP_Load || inst->op == MOP_Take) && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 1) {
@@ -439,7 +432,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
         if (rd->is_opt && rd->elem == MIR_PTR) ptr_tbaa[inst->res] = 3;
       } else if (inst->op == MOP_AltGet && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 3) {
         ptr_tbaa[inst->res] = 3;
-      } else if (inst->op == MOP_PtrAdd && inst->nargs > 0 && (ptr_tbaa[inst->args[0]] == 2 || ptr_tbaa[inst->args[0]] == 3)) {
+      } else if ((record_field || inst->op == MOP_PtrAdd) && inst->nargs > 0 && (ptr_tbaa[inst->args[0]] == 2 || ptr_tbaa[inst->args[0]] == 3)) {
         ptr_tbaa[inst->res] = 2;
       }
     }

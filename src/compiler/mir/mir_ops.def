@@ -34,7 +34,6 @@ MIR_OP(ConstView, "const.view", 1, 0)
 MIR_OP(MemCopy, "mem.copy", 0, MIR_E_READS|MIR_E_WRITES)
 MIR_OP(ClosureNew, "closure.new", 1, MIR_E_ALLOC)
 MIR_OP(ClosureCap, "closure.cap", 1, MIR_E_READS)
-MIR_OP(ClosureCapAddr, "closure.cap_addr", 1, 0)
 MIR_OP(IfaceNew, "iface.new", 1, 0)
 MIR_OP(IfaceBorrow, "iface.borrow", 1, MIR_E_ALLOC)
 MIR_OP(IfaceOwn, "iface.own", 1, MIR_E_ALLOC|MIR_E_READS)
@@ -50,7 +49,7 @@ MIR_OP(Load, "load", 1, MIR_E_READS) /* imm.b == 1 for unaligned reads, includin
 MIR_OP(Take, "take", 1, MIR_E_READS|MIR_E_WRITES)
 MIR_OP(Store, "store", 0, MIR_E_WRITES) /* imm.b == 1 for unaligned writes, including SIMD lanes */
 MIR_OP(Put, "put", 0, MIR_E_WRITES)
-MIR_OP(PtrField, "ptr.field", 1, 0)
+MIR_OP(PtrField, "ptr.field", 1, 0) /* Base pointer plus a layout offset. MI_FIELD selects a record field, MI_IDX a capture in the current closure. */
 MIR_OP(PtrAlt, "ptr.alt", 1, MIR_E_READS) /* `ptr` to an alternative in memory: the address of one field of one case */
 MIR_OP(PtrAdd, "ptr.add", 1, 0)
 MIR_OP(PtrOf, "ptr.of", 1, MIR_E_READS) /* a read-only address of the borrowed value: where a by-value parameter already lives behind a pointer, that pointer; else a copy in the frame */
