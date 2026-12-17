@@ -137,6 +137,7 @@ function(ms_add_musl_runtime)
     "${CMAKE_SOURCE_DIR}/CMakeLists.txt" "${CMAKE_SOURCE_DIR}/toolchain/lld.lock"
     "${CMAKE_SOURCE_DIR}/src/third_party/c-libs.lock" "${CMAKE_SOURCE_DIR}/cmake/MsTarget.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/MsBundle.cmake" "${CMAKE_SOURCE_DIR}/cmake/MsSysroot.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/MsTlsProducts.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/MsLld.cmake" "${CMAKE_SOURCE_DIR}/cmake/EmbedBlob.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/targets/runtime.cmake" "${CMAKE_SOURCE_DIR}/cmake/targets/third_party.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/targets/openssl.cmake" "${CMAKE_SOURCE_DIR}/cmake/targets/curl.cmake"
