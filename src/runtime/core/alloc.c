@@ -1,4 +1,4 @@
-/* alloc.c: heap stats and report, stats counters, bounded MsObj/deep drop, exit/quiesce hooks, and C ABI helpers. */
+/* alloc.c: heap report, stats counters, bounded MsObj/deep drop, exit/quiesce hooks, and C ABI helpers. */
 #include "runtime/core/alloc.h"
 
 #include <errno.h>
@@ -10,7 +10,6 @@
 #endif
 
 #include "base/fatal.h"
-#include "base/heap.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/scheduler.h"
 #include "runtime/core/task.h"
@@ -20,11 +19,6 @@
 /* ---- heap & ops counters ---- */
 
 static _Atomic int64_t ops_count;
-
-void ms_core_heap_stats(int64_t *used, int64_t *committed) {
-  *used = ms_alloc_live_bytes();
-  *committed = ms_heap_committed();
-}
 
 /* MS_HEAP_STATS=1: the live bytes at exit, as `allocated: <bytes>` on standard error (tools/e2e/cli.ms reads it).
  * The count starts before main so it covers every block the program makes. */
@@ -44,7 +38,10 @@ void *msrt_alloc(size_t size) { return ms_alloc(size); }
 void *msrt_realloc(void *block, size_t size) { return ms_realloc(block, size); }
 void msrt_free(void *block) { ms_free(block); }
 void msrt_ops_add(int64_t count) { atomic_fetch_add_explicit(&ops_count, count, memory_order_relaxed); }
-int64_t ms_core_operations(void) { return atomic_load_explicit(&ops_count, memory_order_relaxed); }
+int64_t ms_core_runtime_counts(int64_t *allocations, int64_t *bytes) {
+  ms_alloc_counts(allocations, bytes);
+  return atomic_load_explicit(&ops_count, memory_order_relaxed);
+}
 
 /* ---- MS_STATS counters ---- */
 
