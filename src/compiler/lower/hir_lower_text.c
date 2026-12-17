@@ -268,15 +268,15 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
 
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out) {
   static const struct { const char *name; uint8_t n, need_f, tag; MirOp op; uint32_t a; int64_t w; } OPS[] = {
-      {"msstd_math_ceil", 1, 1, MI_KIND, MOP_FUn, MFU_CEIL, 0},
-      {"msstd_math_floor", 1, 1, MI_KIND, MOP_FUn, MFU_FLOOR, 0},
-      {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_FUn, MFU_SQRT, 0},
-      {"msstd_math_truncate", 1, 1, MI_KIND, MOP_FUn, MFU_TRUNC, 0},
+      {"msstd_math_ceil", 1, 1, MI_KIND, MOP_Unary, MU_CEIL, 0},
+      {"msstd_math_floor", 1, 1, MI_KIND, MOP_Unary, MU_FLOOR, 0},
+      {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_Unary, MU_SQRT, 0},
+      {"msstd_math_truncate", 1, 1, MI_KIND, MOP_Unary, MU_TRUNC, 0},
       {"msrt_float32_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 32},
       {"msrt_float_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 64},
-      {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_BitCount, MBC_POPCNT, 0},
-      {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CLZ, 0},
-      {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_BitCount, MBC_CTZ, 0},
+      {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_Unary, MU_POPCNT, 0},
+      {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CLZ, 0},
+      {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CTZ, 0},
       {"msrt_float32_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 32},
       {"msrt_float_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 64},
       {"msrt_float_truncate_to_int", 1, 0, MI_KIND, MOP_Cast, MCA_F2I_OPT, 0},

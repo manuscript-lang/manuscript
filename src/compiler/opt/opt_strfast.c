@@ -175,7 +175,7 @@ static void sf_compare(MirBuilder *b, uint32_t slow_ext) {
   const MirValue lx = sf_str_inline_len(b, x1), ly = sf_str_inline_len(b, y1);
   mir_b_ret(b, mir_b_select(b, mir_b_icmp(b, MCC_LT, lx, ly), minus, mir_b_select(b, mir_b_icmp(b, MCC_GT, lx, ly), plus, zero)));
   mir_b_switch_to(b, wdiff);
-  const MirValue sh = sf_int(b, MOP_And, mir_b_emit1(b, MOP_BitCount, dd, mir_imm_kind(MBC_CTZ), MIR_INT), -8);
+  const MirValue sh = sf_int(b, MOP_And, mir_b_emit1(b, MOP_Unary, dd, mir_imm_kind(MU_CTZ), MIR_INT), -8);
   const MirValue xb = sf_int(b, MOP_And, mir_b_binary(b, MB_LSHR, dx, sh), 255);
   const MirValue yb = sf_int(b, MOP_And, mir_b_binary(b, MB_LSHR, dy, sh), 255);
   mir_b_ret(b, mir_b_select(b, mir_b_icmp(b, MCC_LT, xb, yb), minus, plus));

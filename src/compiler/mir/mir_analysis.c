@@ -691,7 +691,8 @@ static void put_block(PrintCx *c, size_t bi) {
     if ((in->op == MOP_Load || in->op == MOP_Store) && in->imm.b == 1 &&
         mir_ty_data(c->m, mir_value_ty(c->f, in->op == MOP_Load ? in->res : in->args[1]))->kind == MK_VEC) put(c->out, "vec.");
     const bool text = in->op == MOP_Leaf && mir_value_ty(c->f, in->args[0]) == MIR_STR;
-    put(c->out, text ? "str" : shift ? "shift" : mir_op_info[in->op].name);
+    if (in->op == MOP_Unary) put(c->out, mir_operand_is_float(c->m, c->f, in) ? "fun" : "bitcount");
+    else put(c->out, text ? "str" : shift ? "shift" : mir_op_info[in->op].name);
     if (text) put(c->out, in->imm.a == MWD_LEN ? ".bytes" : ".data");
     else if (shift && (in->imm.a == MB_LSHR || in->imm.a == MB_ASHR)) put(c->out, in->imm.a == MB_LSHR ? ".ushr" : ".sshr");
     else if (in->imm.tag == MI_KIND) { put(c->out, "."); put(c->out, mir_kind_name((MirOp)in->op, in->imm.a)); }

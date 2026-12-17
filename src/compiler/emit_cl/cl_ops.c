@@ -181,13 +181,11 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   cl_fn *f = cx->fb; cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
   switch ((MirOp)inst->op) {
   case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
-  case MOP_BitCount: clx_set(cx, inst->res, 0, inst->imm.a == MBC_CLZ ? cl_clz(f, x) : inst->imm.a == MBC_CTZ ? cl_ctz(f, x) : cl_popcnt(f, x)); return true;
   case MOP_Cast: return clx_cast(cx, inst);
-  case MOP_FUn: {
-    static const cl_unop UNARIES[MFU_COUNT] = {0, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC};
-    if (inst->imm.a == MFU_NEG) { clx_set(cx, inst->res, 0, cl_fneg(f, x)); return true; }
+  case MOP_Unary: {
+    static const cl_unop UNARIES[MU_COUNT] = {CL_FNEG, CL_SQRT, CL_FABS, CL_FLOOR, CL_CEIL, CL_TRUNC, CL_CLZ, CL_CTZ, CL_POPCNT};
     cl_val v = cl_unary(f, UNARIES[inst->imm.a], x);
-    clx_set(cx, inst->res, 0, inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v); return true;
+    clx_set(cx, inst->res, 0, inst->imm.a == MU_SQRT && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res)) ? round_to_float32(cx, v) : v); return true;
   }
   case MOP_Select:
     for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)

@@ -488,21 +488,19 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Cast: return emit_cast(cx, inst, n);
-  case MOP_BitCount: {
-    static const char *const INTR[MBC_COUNT] = {"ctlz", "cttz", "ctpop"};
-    ms_strbuild_printf(cx->out, "  %%v%u = call i64 @llvm.%s.i64(i64 %%v%u%s)\n", inst->res, INTR[inst->imm.a], args[0],
-                       inst->imm.a == MBC_POPCNT ? "" : ", i1 false");
-    return true;
-  }
-  case MOP_FUn: {
-    if (inst->imm.a == MFU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
-    static const char *const FNS[MFU_COUNT] = {NULL, "sqrt", "fabs", "floor", "ceil", "trunc"};
-    if (inst->imm.a == MFU_SQRT && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res))) {
+  case MOP_Unary: {
+    if (inst->imm.a == MU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
+    static const char *const INTR[MU_COUNT] = {NULL, "sqrt.f64", "fabs.f64", "floor.f64", "ceil.f64", "trunc.f64", "ctlz.i64", "cttz.i64", "ctpop.i64"};
+    const char *type = emit_value_register_type(cx, inst->res);
+    const bool round = inst->imm.a == MU_SQRT && mir_is_float32(cx->layouts, emit_value_type(cx, inst->res));
+    const bool defined_zero = inst->imm.a == MU_CLZ || inst->imm.a == MU_CTZ;
+    ms_strbuild_printf(cx->out, "  %%%s%u = call %s @llvm.%s(%s %%v%u%s)\n", round ? "t" : "v", round ? n : inst->res,
+                       type, INTR[inst->imm.a], type, args[0], defined_zero ? ", i1 false" : "");
+    if (round) {
       char src[24];
-      ms_strbuild_printf(cx->out, "  %%t%u = call double @llvm.sqrt.f64(double %%v%u)\n", n, args[0]);
       emit_register_name(src, sizeof src, "t", n);
       round_to_float32(cx, inst->res, src);
-    } else ms_strbuild_printf(cx->out, "  %%v%u = call double @llvm.%s.f64(double %%v%u)\n", inst->res, FNS[inst->imm.a], args[0]);
+    }
     return true;
   }
   case MOP_Const:
