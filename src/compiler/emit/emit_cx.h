@@ -38,10 +38,13 @@ typedef struct EmitCx {
   const uint8_t *ptr_tbaa;
   const MirBlock *forward;
   const int64_t *iconst;
+  bool standalone;
+  bool **param_reads;
   EmitDebug *debug;
 } EmitCx;
 
 struct EmitDebug {
+  struct EmitLocationMap *locations;
   MsStrBuild nodes;
   uint32_t next, subprogram, cached, cached_line, cached_column, cached_scope, nfiles, func_file;
   uint32_t *file_nodes, *block_nodes, basic_types[16];
@@ -89,6 +92,7 @@ EmitAddr emit_address(EmitCx *cx, const char *base, uint32_t offset);
 void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, EmitAddr address);
 void emit_store_leaf(EmitCx *cx, MirLeaf leaf, MirValue src, uint32_t index, EmitAddr address);
 uint32_t *emit_leaf_offsets(EmitCx *cx, MirValue value);
+void emit_mark_param_read(EmitCx *cx, const MirInst *inst, uint32_t *uses);
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, bool load);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
 void emit_load_value(EmitCx *cx, MirValue value, const char *base);
@@ -101,6 +105,7 @@ void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, 
 void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
 void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count);
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled);
+const char *emit_shift_mnemonic(uint32_t shift);
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);

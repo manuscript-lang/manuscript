@@ -160,7 +160,7 @@ static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
   return true;
 }
 
-static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *last) {
+static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *last, const uint32_t *uses) {
   const MirBlockData *data = &cx->func->blocks.ptr[block];
   ms_strbuild_printf(cx->out, "b%u:\n", block);
   if (block == 0) {
@@ -170,6 +170,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
       if (!emit_is_indirect(cx, cx->func->params[p].ty)) continue;
       char from[24];
       emit_register_name(from, sizeof from, "in", val);
+      if (cx->param_reads != NULL && uses[val] != 0) cx->param_reads[val] = NULL;
       emit_leaves_at(cx, val, from, true);
     }
     if (cx->unwind_byte) emit_unwinding_address(cx);
@@ -182,6 +183,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
   for (uint32_t index = 0; ok && index <= data->insts.len; index++) {
     const bool last_one = index == data->insts.len;
     const MirInst *inst = last_one ? NULL : &data->insts.ptr[index];
+    if (!last_one && mir_const_int(inst) && inst->res != MIR_NONE && uses[inst->res] == 0 && !cx->standalone) continue;
     const size_t from = ms_strbuild_length(cx->out);
     cx->cur_index = index;
     if (last_one) {
@@ -369,6 +371,17 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
 
 void emit_function_decl(EmitCx *cx, uint32_t index) { write_sig(cx, index, false, 0); }
 
+/* A location is local to a distinct subprogram. Include the lexical scope
+ * and normalized column so file changes and inlined scopes remain distinct. */
+typedef struct EmitLocation { uint32_t line, column, scope; } EmitLocation;
+static uint64_t location_hash(const EmitLocation *k) {
+  return ms_hash_combine(ms_hash_int(k->line), ms_hash_combine(ms_hash_int(k->column), ms_hash_int(k->scope)));
+}
+static bool location_equal(const EmitLocation *a, const EmitLocation *b) {
+  return a->line == b->line && a->column == b->column && a->scope == b->scope;
+}
+MS_MAP_DEFINE(EmitLocationMap, emit_location_map, EmitLocation, uint32_t, location_hash, location_equal)
+
 bool emit_function(EmitCx *cx, uint32_t index) {
   const MirFunc *func = cx->func;
   if (!mir_func_emit_ok(cx->layouts, func, &cx->why)) return false;
@@ -379,6 +392,15 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   for (size_t b = 0; b <= blocks; b++) phi_pos[b] = SIZE_MAX;
   uint32_t *last = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, blocks + 1);
   cx->borrowed = mir_framed_iface_borrows(&scratch, cx->module, func);
+  uint32_t *uses = mir_use_counts(&scratch, func);
+  /* Count whole-value uses separately from field reads. Indirect parameters
+   * have no dbg.value record and keep their original ABI signature. */
+  for (uint32_t p = 0; !cx->standalone && p < func->nparams; p++) {
+    if (!emit_is_indirect(cx, func->params[p].ty)) continue;
+    const MirValue v = func->blocks.ptr[0].params.ptr[p].value;
+    if (cx->param_reads == NULL) cx->param_reads = MS_ARENA_NEW_ARRAY(&scratch, bool *, func->values.len);
+    cx->param_reads[v] = MS_ARENA_NEW_ARRAY(&scratch, bool, emit_value_leaves(cx, v).len);
+  }
   bool *is_iconst = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   bool *is_opt_none = MS_ARENA_NEW_ARRAY(&scratch, bool, func->values.len + 1);
   int64_t *iconst = MS_ARENA_NEW_ARRAY(&scratch, int64_t, func->values.len + 1);
@@ -390,6 +412,10 @@ bool emit_function(EmitCx *cx, uint32_t index) {
     for (uint32_t at = 0; at < data->insts.len; at++) {
       const MirInst *inst = &data->insts.ptr[at];
       if (inst->res == MIR_NONE) continue;
+      if (cx->param_reads != NULL && (inst->op == MOP_Leaf || inst->op == MOP_TypeGet)) emit_mark_param_read(cx, inst, uses);
+      /* Constant shift amounts are already printed as immediates. Rotates
+       * still consume their register operand through llvm.fshl/fshr. */
+      if (inst->op == MOP_Shift && is_iconst[inst->args[1]] && emit_shift_mnemonic(inst->imm.a) != NULL) uses[inst->args[1]]--;
       if (mir_const_int(inst)) { is_iconst[inst->res] = true; iconst[inst->res] = inst->imm.i; }
       if (inst->op == MOP_AltNew && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) is_opt_none[inst->res] = true;
       if (mir_call_ext(inst) && cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) cx->unwind_byte = true;
@@ -418,7 +444,6 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->unwind_entry = cx->unwind_byte && !func->glue && cx->parks[index] ? mir_unwind_entries(&scratch, cx->module, cx->parks, func) : NULL;
   cx->flag_tested = cx->unwind_entry ? flag_tested_blocks(&scratch, cx, func) : NULL;
   cx->is_iconst = is_iconst; cx->is_opt_none = is_opt_none; cx->iconst = iconst; cx->ptr_tbaa = ptr_tbaa;
-  const uint32_t *uses = mir_use_counts(&scratch, func);
   MirBlock *forward = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirBlock, blocks + 1);
   for (uint32_t b = 0; b < blocks; b++) forward[b] = writes_nothing(func, uses, b) ? func->blocks.ptr[b].term.a.block : MIR_NONE;
   cx->forward = forward;
@@ -440,12 +465,14 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   }
   cx->into_start = start; cx->into_from = from; cx->into_edge = which;
   cx->body_line = cx->debug != NULL ? mir_func_body_line(func) : 0;
+  EmitLocationMap locations = {0};
+  if (cx->debug != NULL && !cx->standalone) cx->debug->locations = &locations;
   uint32_t subprogram = cx->debug != NULL ? emit_debug_subprogram(cx, index) : 0;
   MsStrBuild *module_out = cx->out, body = ms_strbuild_new();
   cx->out = &body;
   bool ok = true;
   for (uint32_t block = 0; ok && block < blocks; block++)
-    ok = cx->forward[block] != MIR_NONE || emit_block(cx, block, phi_pos, last);
+    ok = cx->forward[block] != MIR_NONE || emit_block(cx, block, phi_pos, last, uses);
   if (ok) {
     bool any_phi = false;
     for (uint32_t b = 1; b < blocks && !any_phi; b++) any_phi = phi_pos[b] != SIZE_MAX;
@@ -469,10 +496,13 @@ bool emit_function(EmitCx *cx, uint32_t index) {
     ms_strbuild_append(module_out, ms_strbuild_span(&body));
     ms_strbuild_append_text(module_out, "}\n\n");
   } else cx->out = module_out;
+  if (cx->debug != NULL) cx->debug->locations = NULL;
+  emit_location_map_free(&locations);
   ms_strbuild_free(&body);
   ms_arena_free(&scratch);
   cx->arena = NULL;
   cx->borrowed = cx->is_iconst = cx->is_opt_none = cx->unwind_entry = cx->flag_tested = NULL;
+  cx->param_reads = NULL;
   cx->ptr_tbaa = NULL;
   cx->forward = NULL;
   cx->into_start = cx->into_from = cx->into_edge = NULL;
@@ -565,7 +595,14 @@ uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
 static uint32_t location_node(EmitDebug *d, uint32_t line, uint32_t column, uint32_t scope) {
   if (column > UINT16_MAX) column = 0;
   if (d->cached != 0 && d->cached_line == line && d->cached_column == column && d->cached_scope == scope) return d->cached;
-  d->cached = dbg_next(d); d->cached_line = line; d->cached_column = column; d->cached_scope = scope;
+  d->cached_line = line; d->cached_column = column; d->cached_scope = scope;
+  const EmitLocation key = {line, column, scope};
+  if (d->locations != NULL) {
+    const uint32_t *node = emit_location_map_get(d->locations, key);
+    if (node != NULL) { d->cached = *node; return *node; }
+  }
+  d->cached = dbg_next(d);
+  if (d->locations != NULL) emit_location_map_put(d->locations, key, d->cached);
   ms_strbuild_printf(&d->nodes, "!%u = !DILocation(line: %u, column: %u, scope: !%u)\n", d->cached, line, column, scope);
   return d->cached;
 }

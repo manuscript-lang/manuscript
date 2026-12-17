@@ -534,6 +534,8 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   uint32_t total_scopes = 0, scope_base = 0;
   for (uint32_t i = 0; i < count; i++) total_scopes += (uint32_t)module->funcs.ptr[cgu != NULL ? cgu->funcs[i] : i].scopes.len;
   for (uint32_t i = 0; i < navail; i++) total_scopes += (uint32_t)module->funcs.ptr[cgu->avail_funcs[i]].scopes.len;
+  /* Keep the standalone IR printer independent of native-only reductions. */
+  cx.standalone = cgu == NULL;
   EmitDebug debug;
   if (options->places) { emit_debug_init(&debug); cx.debug = &debug; }
   EmitHints hints = {.arena = ms_arena_new()};
