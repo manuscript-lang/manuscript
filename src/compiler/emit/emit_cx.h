@@ -112,7 +112,9 @@ void emit_zero_leaf(EmitCx *cx, MirValue dst, uint32_t index, MirLeaf leaf);
 const char *emit_builtin(EmitCx *cx, EmitBuiltin builtin);
 void emit_fault_if(EmitCx *cx, const char *condition, EmitBuiltin fault);
 bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled);
-const char *emit_shift_mnemonic(uint32_t shift);
+static inline bool emit_scalar_shift(EmitCx *cx, const MirInst *inst) {
+  return mir_scalar_shift(cx->module, cx->func, inst) && inst->imm.a <= MB_ASHR;
+}
 bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);

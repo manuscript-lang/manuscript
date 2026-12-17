@@ -418,7 +418,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       if (cx->param_reads != NULL && (inst->op == MOP_Leaf || inst->op == MOP_TypeGet)) emit_mark_param_read(cx, inst, uses);
       /* Constant shift amounts are already printed as immediates. Rotates
        * still consume their register operand through llvm.fshl/fshr. */
-      if (inst->op == MOP_Shift && is_iconst[inst->args[1]] && emit_shift_mnemonic(inst->imm.a) != NULL) uses[inst->args[1]]--;
+      if (emit_scalar_shift(cx, inst) && is_iconst[inst->args[1]]) uses[inst->args[1]]--;
       if (mir_const_int(inst)) { is_iconst[inst->res] = true; iconst[inst->res] = inst->imm.i; }
       if (inst->op == MOP_AltNew && mir_alt_is_zero_unit(cx->layouts, emit_value_type(cx, inst->res), inst->imm.b)) is_opt_none[inst->res] = true;
       if (mir_call_ext(inst) && cx->module->externs.ptr[inst->imm.a].role == MR_UNWINDING) cx->unwind_byte = true;

@@ -178,15 +178,6 @@ static bool clx_cast(ClCx *cx, const MirInst *inst) {
 
 bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const cl_binop IBIN_OPS[MIB_COUNT] = {CL_IADD, CL_ISUB, CL_IMUL, CL_BAND, CL_BOR, CL_BXOR, CL_SDIV, CL_SREM};
-  static const cl_binop FBIN_OPS[MFB_COUNT] = {CL_FADD, CL_FSUB, CL_FMUL, CL_FDIV};
-  static const cl_binop SHIFT_OPS[MSH_COUNT] = {CL_ISHL, CL_SSHR, CL_USHR, CL_ROTL, CL_ROTR};
-  if (inst->op == MOP_IBin || inst->op == MOP_FBin || inst->op == MOP_Shift) {
-    const cl_binop op = inst->op == MOP_IBin ? IBIN_OPS[inst->imm.a] : inst->op == MOP_FBin ? FBIN_OPS[inst->imm.a] : SHIFT_OPS[inst->imm.a];
-    cl_val v = cl_binary(cx->fb, op, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1));
-    if (inst->op == MOP_FBin && mir_is_float32(cx->layouts, clx_value_type(cx, inst->res))) v = round_to_float32(cx, v);
-    clx_set(cx, inst->res, 0, v); return true;
-  }
   cl_fn *f = cx->fb; cl_val x = inst->nargs > 0 ? clx_arg(cx, inst, 0) : (cl_val){0};
   switch ((MirOp)inst->op) {
   case MOP_Not: clx_set(cx, inst->res, 0, cl_bxor(f, x, cl_iconst(f, clx_value_reg_type(cx, inst->res), 1))); return true;
@@ -210,7 +201,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Cmp: {
     static const cl_icmp_cc IC[] = {CL_EQ, CL_NE, CL_SLT, CL_SLE, CL_SGT, CL_SGE, CL_ULT, CL_ULE, CL_UGT, CL_UGE};
     static const cl_fcmp_cc FC[] = {CL_FEQ, CL_FNE, CL_FLT, CL_FLE, CL_FGT, CL_FGE};
-    const bool fp = mir_cmp_is_float(cx->module, cx->func, inst);
+    const bool fp = mir_operand_is_float(cx->module, cx->func, inst);
     for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
       clx_set(cx, inst->res, i, fp ? cl_fcmp(f, FC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i))
                                    : cl_icmp(f, IC[inst->imm.a], clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
@@ -268,8 +259,6 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- SIMD vector operations ---- */
 
-static MirTyKind lane_kind(const ClCx *cx, MirValue vec) { return (MirTyKind)mir_ty_data(cx->module, mir_ty_data(cx->module, clx_value_type(cx, vec))->elem)->kind; }
-static bool lane_is_float(MirTyKind k) { return k == MK_FLOAT32 || k == MK_FLOAT; }
 static bool lane_is_unsigned(MirTyKind k) { return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64; }
 
 static cl_val wrap_lane(ClCx *cx, MirTyKind kind, cl_val v) {
@@ -278,26 +267,34 @@ static cl_val wrap_lane(ClCx *cx, MirTyKind kind, cl_val v) {
   return cl_cast(cx->fb, lane_is_unsigned(kind) ? CL_UEXTEND : CL_SEXTEND, CL_I64, cl_cast(cx->fb, CL_IREDUCE, width, v));
 }
 
-static cl_val lane_bin(ClCx *cx, MirVBin kind, MirTyKind lane, cl_val a, cl_val b) {
-  cl_fn *f = cx->fb; const bool fp = lane_is_float(lane);
+static cl_val lane_bin(ClCx *cx, MirBin kind, MirTyKind lane, cl_val a, cl_val b) {
+  cl_fn *f = cx->fb;
   switch (kind) {
-  case MVB_ADD: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fadd(f, a, b)) : cl_fadd(f, a, b)) : wrap_lane(cx, lane, cl_iadd(f, a, b));
-  case MVB_SUB: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fsub(f, a, b)) : cl_fsub(f, a, b)) : wrap_lane(cx, lane, cl_isub(f, a, b));
-  case MVB_MUL: return fp ? (lane == MK_FLOAT32 ? round_to_float32(cx, cl_fmul(f, a, b)) : cl_fmul(f, a, b)) : wrap_lane(cx, lane, cl_imul(f, a, b));
-  case MVB_DIV: return lane == MK_FLOAT32 ? round_to_float32(cx, cl_fdiv(f, a, b)) : cl_fdiv(f, a, b);
-  case MVB_AND: return cl_band(f, a, b);
-  case MVB_OR: return cl_bor(f, a, b);
-  case MVB_XOR: return cl_bxor(f, a, b);
-  case MVB_SHL: return wrap_lane(cx, lane, cl_ishl(f, a, b));
-  case MVB_LSHR: return cl_ushr(f, a, b);
-  case MVB_ASHR: return cl_sshr(f, a, b);
-  case MVB_SMIN: return cl_select(f, cl_icmp(f, CL_SLT, a, b), a, b);
-  case MVB_SMAX: return cl_select(f, cl_icmp(f, CL_SGT, a, b), a, b);
-  case MVB_UMIN: return cl_select(f, cl_icmp(f, CL_ULT, a, b), a, b);
-  case MVB_UMAX: return cl_select(f, cl_icmp(f, CL_UGT, a, b), a, b);
-  case MVB_FMIN: return cl_select(f, cl_fcmp(f, CL_FLT, a, b), a, b);
-  case MVB_FMAX: return cl_select(f, cl_fcmp(f, CL_FGT, a, b), a, b);
-  case MVB_COUNT: break;
+  case MB_FDIV: return lane == MK_FLOAT32 ? round_to_float32(cx, cl_fdiv(f, a, b)) : cl_fdiv(f, a, b);
+  case MB_ADD: case MB_SUB: case MB_MUL: {
+    if (lane == MK_FLOAT32 || lane == MK_FLOAT) {
+      const cl_val v = cl_binary(f, kind == MB_ADD ? CL_FADD : kind == MB_SUB ? CL_FSUB : CL_FMUL, a, b);
+      return lane == MK_FLOAT32 ? round_to_float32(cx, v) : v;
+    }
+    return wrap_lane(cx, lane, cl_binary(f, kind == MB_ADD ? CL_IADD : kind == MB_SUB ? CL_ISUB : CL_IMUL, a, b));
+  }
+  case MB_SDIV: return cl_binary(f, CL_SDIV, a, b);
+  case MB_SREM: return cl_binary(f, CL_SREM, a, b);
+  case MB_AND: return cl_band(f, a, b);
+  case MB_OR: return cl_bor(f, a, b);
+  case MB_XOR: return cl_bxor(f, a, b);
+  case MB_ROTL: return cl_binary(f, CL_ROTL, a, b);
+  case MB_ROTR: return cl_binary(f, CL_ROTR, a, b);
+  case MB_SHL: return wrap_lane(cx, lane, cl_ishl(f, a, b));
+  case MB_LSHR: return cl_ushr(f, a, b);
+  case MB_ASHR: return cl_sshr(f, a, b);
+  case MB_SMIN: return cl_select(f, cl_icmp(f, CL_SLT, a, b), a, b);
+  case MB_SMAX: return cl_select(f, cl_icmp(f, CL_SGT, a, b), a, b);
+  case MB_UMIN: return cl_select(f, cl_icmp(f, CL_ULT, a, b), a, b);
+  case MB_UMAX: return cl_select(f, cl_icmp(f, CL_UGT, a, b), a, b);
+  case MB_FMIN: return cl_select(f, cl_fcmp(f, CL_FLT, a, b), a, b);
+  case MB_FMAX: return cl_select(f, cl_fcmp(f, CL_FGT, a, b), a, b);
+  case MB_COUNT: break;
   }
   return a;
 }
@@ -306,10 +303,13 @@ bool clx_vector_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true; cl_fn *f = cx->fb;
   switch ((MirOp)inst->op) {
   case MOP_VecSplat: for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++) clx_set(cx, inst->res, i, clx_arg(cx, inst, 0)); return true;
-  case MOP_VecBin: {
-    const MirTyKind lane = lane_kind(cx, inst->res);
+  case MOP_Bin: {
+    const MirTyData *d = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
+    /* Scalar integers stay widened. Vector arithmetic wraps at the lane width. */
+    const MirTyKind lane = d->kind == MK_VEC ? (MirTyKind)mir_ty_data(cx->module, d->elem)->kind
+                                             : d->kind == MK_FLOAT32 || d->kind == MK_FLOAT ? (MirTyKind)d->kind : MK_INT;
     for (uint32_t i = 0, n = (uint32_t)clx_value_leaves(cx, inst->res).len; i < n; i++)
-      clx_set(cx, inst->res, i, lane_bin(cx, (MirVBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
+      clx_set(cx, inst->res, i, lane_bin(cx, (MirBin)inst->imm.a, lane, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i)));
     return true;
   }
   case MOP_VecLane: {
