@@ -242,8 +242,10 @@ typedef struct MirExtern {
 } MirExtern;
 MS_LIST_DEFINE(MirExternList, mir_extern_list, MirExtern)
 
-typedef struct MirListConst { uint32_t start, words, count; MirTy ty; } MirListConst;
+/* Immutable arena recipe. The first word is always the element count. */
+typedef struct MirListConst { const int64_t *recipe; uint32_t words; MirTy ty; } MirListConst;
 MS_LIST_DEFINE(MirListConstList, mir_list_const_list, MirListConst)
+static inline uint32_t mir_const_view_count(const MirListConst *view) { return (uint32_t)view->recipe[0]; }
 
 typedef struct MirDescGlue { MirTy ty; uint32_t eq, hash; } MirDescGlue;
 MS_LIST_DEFINE(MirDescGlueList, mir_desc_glue_list, MirDescGlue)
@@ -267,7 +269,6 @@ typedef struct MirModule {
   MirDescGlueList desc_glue;
   MsSpanList blobs;
   MirListConstList list_consts;
-  MirInt64List list_const_values;
   MirIdList field_masks;
   MirExternList externs;
   MirFuncList funcs;

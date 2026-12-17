@@ -32,7 +32,7 @@ static void sf_note_def(SfEnv *e, const MirInst *i) {
   if (mir_const_int(i)) { sv->has_const = true; sv->bits = i->imm.i; }
   else if (mir_const_bool(i)) { sv->has_const = true; sv->bits = i->imm.a != 0; }
   else if (i->op == MOP_PtrField) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b) : -1;
-  else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)e->m->list_consts.ptr[i->imm.i].count : -1;
+  else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)mir_const_view_count(&e->m->list_consts.ptr[i->imm.i]) : -1;
   else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
   else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
   else if ((i->op == MOP_AltNew || i->op == MOP_AltView) && i->imm.tag == MI_CASE) {

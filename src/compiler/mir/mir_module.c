@@ -70,7 +70,7 @@ void mir_module_free(MirModule *module) {
   mir_func_list_free(&module->funcs); mir_type_def_list_free(&module->type_defs); mir_alt_def_list_free(&module->alts);
   mir_obj_hook_list_free(&module->obj_hooks); mir_iface_def_list_free(&module->ifaces); mir_vtable_list_free(&module->vtables);
   mir_desc_glue_list_free(&module->desc_glue); ms_span_list_free(&module->files); ms_span_list_free(&module->blobs);
-  mir_list_const_list_free(&module->list_consts); mir_int64list_free(&module->list_const_values); mir_idlist_free(&module->field_masks);
+  mir_list_const_list_free(&module->list_consts); mir_idlist_free(&module->field_masks);
   mir_extern_list_free(&module->externs); mir_idlist_free(&module->by_func); mir_idlist_free(&module->by_type);
   mir_idlist_free(&module->by_extern); mir_idlist_free(&module->opt_alts); ms_names_free(&module->opt_keys);
   mir_tydata_list_free(&module->types.kinds); ms_names_free(&module->types.keys); ms_names_free(&module->names);

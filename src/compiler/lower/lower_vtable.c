@@ -370,15 +370,15 @@ MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, con
   const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
   uint32_t id = 0;
   if (ok) {
-    MirModule *m = cx->module; const uint32_t words = (uint32_t)r.words.len, count = (uint32_t)r.words.ptr[0];
+    MirModule *m = cx->module; const uint32_t words = (uint32_t)r.words.len;
     for (id = 0; id < m->list_consts.len; id++) {
       const MirListConst *k = &m->list_consts.ptr[id];
-      if (k->ty == ty && k->words == words && k->count == count && __builtin_memcmp(&m->list_const_values.ptr[k->start], r.words.ptr, words * sizeof(int64_t)) == 0) break;
+      if (k->ty == ty && k->words == words && __builtin_memcmp(k->recipe, r.words.ptr, words * sizeof(int64_t)) == 0) break;
     }
     if (id == m->list_consts.len) {
-      const MirListConst added = {.start = (uint32_t)m->list_const_values.len, .words = words, .count = count, .ty = ty};
-      for (uint32_t i = 0; i < words; i++) mir_int64list_push(&m->list_const_values, r.words.ptr[i]);
-      mir_list_const_list_push(&m->list_consts, added);
+      int64_t *recipe = MS_ARENA_NEW_ARRAY_UNINIT(&m->arena, int64_t, words);
+      __builtin_memcpy(recipe, r.words.ptr, words * sizeof(int64_t));
+      mir_list_const_list_push(&m->list_consts, (MirListConst){.recipe = recipe, .words = words, .ty = ty});
     }
   }
   mir_int64list_free(&r.words);
