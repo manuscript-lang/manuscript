@@ -24,7 +24,58 @@ static void edge(MirModule *m, uint32_t a, uint32_t b, MirOp op) {
   mir_inst_list_push(&m->funcs.ptr[a].blocks.ptr[0].insts, i);
 }
 
+/* Two identical callbacks, each referencing its own unlocated helper in a cycle.
+ * Changing discovery order must not swap either pair between library files. */
+typedef enum Sites { NO_SITE, SAME_SITE, SAME_FILE, DIFFERENT_FILES } Sites;
+
+static void generated_names(MsArena *arena, MsSpan result[4], bool reversed, Sites sites) {
+  MirModule m;
+  mir_module_init(&m);
+  if (reversed) (void)mir_add_file(&m, ms_span_of_text("unrelated.ms"));
+  uint32_t source[2];
+  source[reversed ? 1 : 0] = mir_add_file(&m, ms_span_of_text(reversed ? "b.ms" : "a.ms"));
+  source[reversed ? 0 : 1] = mir_add_file(&m, ms_span_of_text(reversed ? "a.ms" : "b.ms"));
+  m.entry = add(&m, source[0], "entry");
+  uint32_t ids[4];
+  for (uint32_t i = 0; i < 2; i++) {
+    const uint32_t k = reversed ? 1 - i : i;
+    ids[k] = add(&m, MIR_NONE, i ? "default.23" : "default.94");
+    ids[k + 2] = add(&m, MIR_NONE, i ? "ms.glue.mir.5.drop" : "ms.glue.mir.19.drop");
+    m.funcs.ptr[ids[k + 2]].glue = true;
+    edge(&m, ids[k], ids[k + 2], MOP_StaticAddr);
+    edge(&m, ids[k + 2], ids[k], MOP_Call);
+    edge(&m, m.entry, ids[k], MOP_Call);
+    if (sites != NO_SITE) {
+      MirInst *call = &m.funcs.ptr[m.entry].blocks.ptr[0].insts.ptr[i];
+      call->loc = (MirLoc){.file = source[sites == DIFFERENT_FILES ? k : 0],
+                           .line = sites == SAME_FILE ? 10 + k : 10, .col = 1};
+    }
+  }
+  mir_name_symbols(&m);
+  for (uint32_t i = 0; i < 4; i++) {
+    result[i] = ms_arena_copy(arena, ms_names_span(&m.names, m.funcs.ptr[ids[i]].name));
+    for (uint32_t j = 0; j < i; j++) CHECK(!ms_span_equal(result[i], result[j]));
+  }
+  mir_module_free(&m);
+}
+
+static void check_generated_names(void) {
+  MsArena arena = ms_arena_new();
+  MsSpan first[4], second[4];
+  generated_names(&arena, first, false, DIFFERENT_FILES);
+  generated_names(&arena, second, true, DIFFERENT_FILES);
+  for (size_t i = 0; i < 4; i++) CHECK(ms_span_equal(first[i], second[i]));
+  /* Preserve ordinary suffixes when the tie is local or no site can be recovered. */
+  generated_names(&arena, first, false, NO_SITE);
+  generated_names(&arena, second, false, SAME_SITE);
+  for (size_t i = 0; i < 4; i++) CHECK(ms_span_equal(first[i], second[i]));
+  generated_names(&arena, second, false, SAME_FILE);
+  for (size_t i = 0; i < 4; i++) CHECK(ms_span_equal(first[i], second[i]));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
+  check_generated_names();
   MirModule m;
   mir_module_init(&m);
   const uint32_t a = mir_add_file(&m, ms_span_of_text("a.ms"));

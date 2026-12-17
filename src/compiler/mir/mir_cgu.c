@@ -454,6 +454,111 @@ static void name_sym_worker(void *ctx, size_t worker, size_t pos) {
   p->cands[pos] = c;
 }
 
+/* Equal generated bodies still need distinct addresses. Allocation order changes between
+ * clients of the same library, so give cross-file ties a source discriminator before
+ * intern_unique_sym assigns numeric suffixes. This never makes two symbols aliases. */
+typedef struct FuncOrigin {
+  uint8_t digest[FUNC_HASH_HEX];
+  uint32_t file, depth;
+  bool repeated;
+} FuncOrigin;
+
+static void record_origin(FuncOrigin *origins, uint32_t *queue, uint32_t *tail, uint32_t id, uint32_t file,
+                          uint32_t depth, MsSha256 *ctx) {
+  FuncOrigin *origin = &origins[id];
+  uint8_t hash[MS_SHA256_HEX_LEN];
+  ms_sha256_finish_hex(ctx, hash);
+  if (origin->depth == 0) queue[(*tail)++] = id;
+  else if (__builtin_memcmp(hash, origin->digest, FUNC_HASH_HEX) >= 0) return;
+  origin->file = file;
+  origin->depth = depth;
+  __builtin_memcpy(origin->digest, hash, FUNC_HASH_HEX);
+}
+
+static void find_origins(const MirModule *module, FuncOrigin *origins, uint32_t *queue) {
+  const size_t n = module->funcs.len;
+  uint32_t tail = 0;
+  for (size_t fi = 0; fi < n; fi++) {
+    const MirFunc *fn = &module->funcs.ptr[fi];
+    for (size_t b = 0; b < fn->blocks.len; b++) {
+      const MirInstList insts = fn->blocks.ptr[b].insts;
+      for (size_t i = 0; i < insts.len; i++) {
+        const MirInst *inst = &insts.ptr[i];
+        if (inst->imm.tag != MI_FUNC || inst->imm.a >= n || !origins[inst->imm.a].repeated) continue;
+        const MirLoc loc = inst->loc;
+        if (loc.file >= module->files.len) continue;
+        MsSha256 ctx;
+        ms_sha256_init(&ctx);
+        sym_hspan(&ctx, module->files.ptr[loc.file]);
+        sym_h32(&ctx, loc.line);
+        sym_h32(&ctx, loc.col);
+        record_origin(origins, queue, &tail, inst->imm.a, loc.file, 1, &ctx);
+      }
+    }
+  }
+  /* Some generated bodies refer to other helpers with no source location. Visit
+   * each candidate once, resolving equal-length paths before expanding a level. */
+  for (uint32_t head = 0; head < tail; head++) {
+    const FuncOrigin *parent = &origins[queue[head]];
+    const MirFunc *fn = &module->funcs.ptr[queue[head]];
+    for (size_t b = 0; b < fn->blocks.len; b++) {
+      const MirInstList insts = fn->blocks.ptr[b].insts;
+      for (size_t i = 0; i < insts.len; i++) {
+        const MirInst *inst = &insts.ptr[i];
+        if (inst->imm.tag != MI_FUNC || inst->imm.a >= n) continue;
+        const FuncOrigin *child = &origins[inst->imm.a];
+        if (!child->repeated || (child->depth && child->depth <= parent->depth)) continue;
+        MsSha256 ctx;
+        ms_sha256_init(&ctx);
+        sym_hspan(&ctx, ms_span_of(parent->digest, FUNC_HASH_HEX));
+        sym_h64(&ctx, b);
+        sym_h64(&ctx, i);
+        record_origin(origins, queue, &tail, inst->imm.a, parent->file, parent->depth + 1, &ctx);
+      }
+    }
+  }
+}
+
+static bool distinguish_cross_file_bodies(const MirModule *module, FuncCand *cands, uint32_t count) {
+  FuncOrigin *origins = NULL;
+  for (uint32_t i = 1; i < count; i++) {
+    if (__builtin_memcmp(cands[i - 1].digest, cands[i].digest, FUNC_HASH_HEX) != 0) continue;
+    if (origins == NULL) origins = ms_alloc_zeroed(module->funcs.len * sizeof *origins);
+    origins[cands[i - 1].index].repeated = origins[cands[i].index].repeated = true;
+  }
+  if (origins == NULL) return false;
+  uint32_t *queue = ms_alloc((size_t)count * sizeof *queue);
+  find_origins(module, origins, queue);
+  ms_free(queue);
+  bool changed = false;
+  for (uint32_t i = 0; i < count;) {
+    uint32_t end = i, file = MIR_NONE;
+    bool cross = false;
+    while (end < count && __builtin_memcmp(cands[i].digest, cands[end].digest, FUNC_HASH_HEX) == 0) {
+      const FuncOrigin *o = &origins[cands[end++].index];
+      if (!o->depth) continue;
+      if (file != MIR_NONE && file != o->file) cross = true;
+      file = o->file;
+    }
+    /* Preserve local order and glue placement for collisions confined to one file. */
+    for (uint32_t k = i; cross && k < end; k++) {
+      const FuncOrigin *o = &origins[cands[k].index];
+      if (!o->depth) continue;
+      MsSha256 ctx;
+      ms_sha256_init(&ctx);
+      sym_hspan(&ctx, ms_span_of(cands[k].digest, FUNC_HASH_HEX));
+      sym_hspan(&ctx, ms_span_of(o->digest, FUNC_HASH_HEX));
+      uint8_t hash[MS_SHA256_HEX_LEN];
+      ms_sha256_finish_hex(&ctx, hash);
+      __builtin_memcpy(cands[k].digest, hash, FUNC_HASH_HEX);
+      changed = true;
+    }
+    i = end;
+  }
+  ms_free(origins);
+  return changed;
+}
+
 void mir_name_symbols(MirModule *module) {
   const uint32_t nfuncs = (uint32_t)module->funcs.len;
   TyNameCache tc = {.arena = ms_arena_new(), .len = module->types.kinds.len}; tc.names = ms_alloc((tc.len + 1) * sizeof *tc.names);
@@ -485,6 +590,8 @@ void mir_name_symbols(MirModule *module) {
       i = j;
     }
     if (rehashed) ms_sort((uint8_t *)cands, ninternal, sizeof *cands, cmp_func_cand, NULL);
+    if (distinguish_cross_file_bodies(module, cands, ninternal))
+      ms_sort((uint8_t *)cands, ninternal, sizeof *cands, cmp_func_cand, NULL);
   }
   for (uint32_t k = 0; k < ninternal; k++) {
     const uint32_t fi = cands[k].index;
