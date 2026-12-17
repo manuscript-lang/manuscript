@@ -39,6 +39,41 @@ test "a child that finishes reports its status and output" {
 	expect_true(done.stdout.length() > 0)?
 }
 
+test "missing replay counts identify the build and child exit" {
+	root := working_directory().get()
+	ms := tool_ms(f"{root}/../..")
+	scratch := temporary("ms-replay-test-")?
+	dir := scratch.path() + "/tools"
+	create_directory(dir)?
+	write_file(f"{dir}/conform-run.ms", """
+	// ms: allow_effect std.console.write
+	// ms: allow_effect std.env.read
+	import (
+		env_vars from "@std/os/env.ms",
+		args from "@std/os/process.ms",
+	)
+	fn main() Int {
+		env := env_vars().get()
+		if env.get("CONFORM_BUILD_TYPE") == "Release" { return 17 }
+		print(f"{args()[1]}: 1/1")
+		return 0
+	}
+	""").wait()?
+
+	var env = Map[String, String]()
+	env.add("MS", ms.clone())
+
+	out := run(
+		ms, ["run", f"{root}/../conform.ms", "--", "suite", "--enforce"],
+		RunOptions(cwd: scratch.path().clone(), env: env)
+	).wait()?
+	expect_equal(out.exit_code, 1)?
+
+	message := out.stderr.decode_utf8() or ""
+	expect_true(message.contains("conform: no run counts (Release, child exit 17,"))?
+	expect_true(message.contains("stdout 0 bytes, stderr 0 bytes"))?
+}
+
 test "a child that hangs keeps its output and gets a dump of its processes" {
 	root := working_directory().get_or(".")
 	ms := tool_ms(f"{root}/../..")

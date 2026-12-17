@@ -71,7 +71,11 @@ fn replay(
 	found := find_count(stdout, name)
 
 	if found.missing {
-		note(f"conform: no {name} counts\n{stderr}\n{stdout}")
+		note(
+			f"conform: no {name} counts ({build_type}, child exit {out.exit_code}, "
+			+ f"stdout {out.stdout.length()} bytes, stderr {out.stderr.length()} bytes)\n"
+			+ f"ms {argv.join(" ")}\n{stderr}\n{stdout}"
+		)
 		return found
 	}
 
