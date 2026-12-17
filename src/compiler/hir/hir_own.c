@@ -740,7 +740,6 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
             } else {
               const HirLocal fid = hir_ensure_drop_flag(fn, flags, root_pid, stats);
               emit_drop(&out, root_pid, fid, s.pos, s.ast);
-              emit_flag(&out, fid, false, s.pos, s.ast);
               if (stats != NULL) stats->drops_inserted++;
             }
           } else if (ms->st[root_pid] == HSTATE_MOVED) {
@@ -750,7 +749,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           }
         }
       }
-      FOR_LOCAL_PLACES(pix, s.local, i) ms_set(ms, i, HSTATE_UNINIT);
+      FOR_LOCAL_PLACES(pix, s.local, i) { ms_set(ms, i, HSTATE_UNINIT); if (emit) emit_flag(&out, flags[i], false, s.pos, s.ast); }
       if (emit) { HirStmt dead_s = s; dead_s.flag_val = partial_dead; hir_stmt_list_push(&out, dead_s); }
       continue;
     }
@@ -771,7 +770,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
       ms_set(ms, t->dst, HSTATE_LIVE);
       if (emit) emit_flag(&out, flags[t->dst], true, t->pos, 0);
       FOR_LOCAL_PLACES(pix, fn->places.ptr[t->dst].root, i) {
-        if (hir_place_is_strict_ancestor(fn, t->dst, i)) ms_set(ms, i, HSTATE_LIVE);
+        if (hir_place_is_strict_ancestor(fn, t->dst, i)) { ms_set(ms, i, HSTATE_LIVE); if (emit) emit_flag(&out, flags[i], true, t->pos, 0); }
       }
     }
   }
@@ -954,7 +953,9 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
     const SparseSt *ist = &in_st[bi];
     for (uint32_t k = 0; k < ist->len; k++) {
       const uint32_t p = ist->places[k];
-      if (ist->vals[k] == HSTATE_MAYBE && pix.needs_drop[p]) (void)hir_ensure_drop_flag(fn, flags, p, stats);
+      if (ist->vals[k] == HSTATE_MAYBE && (pix.needs_drop[p] || (fn->places.ptr[p].proj_len == 0 && pix.track_move[p]))) {
+        (void)hir_ensure_drop_flag(fn, flags, p, stats);
+      }
     }
   }
   HirParkedCloseList parked = {0};
