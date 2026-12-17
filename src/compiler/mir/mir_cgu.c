@@ -104,8 +104,34 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
   }
 }
 
+static void mark_data_funcs(const MirData *data, SparseSet *set, uint32_t gen) {
+  for (size_t i = 0; i < data->syms.len; i++) {
+    const MirDataSym *sym = &data->syms.ptr[i];
+    for (uint32_t r = 0; r < sym->nrelocs; r++)
+      if (sym->relocs[r].to.kind == MREF_FUNC) sparse_mark(set, sym->relocs[r].to.index, gen);
+  }
+}
+
+/* After lowering, only calls, function addresses and static relocations can reach a private body.
+ * Earlier MIR passes also need hooks and field defaults that may never reach the executable. */
+static void mark_live_funcs(const MirModule *module, const MirData *data, SparseSet *live) {
+  sparse_init(live, (uint32_t)module->funcs.len);
+  sparse_mark(live, module->entry, 1);
+  for (uint32_t fi = 0; fi < module->funcs.len; fi++)
+    if (module->funcs.ptr[fi].linkage == ML_EXPORT) sparse_mark(live, fi, 1);
+  mark_data_funcs(data, live, 1);
+  for (uint32_t i = 0; i < live->count; i++) {
+    const MirFunc *fn = &module->funcs.ptr[live->list[i]];
+    for (size_t b = 0; b < fn->blocks.len; b++) {
+      const MirInstList insts = fn->blocks.ptr[b].insts;
+      for (size_t k = 0; k < insts.len; k++)
+        if (insts.ptr[k].imm.tag == MI_FUNC) sparse_mark(live, insts.ptr[k].imm.a, 1);
+    }
+  }
+}
+
 static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData *data, const MirTableInfo *full_tables, MirCgu *cgu, bool multi, bool with_avail, CguScratch *sc) {
-  const uint32_t nfuncs = (uint32_t)module->funcs.len, ndata = (uint32_t)data->syms.len, nfiles = (uint32_t)module->files.len;
+  const uint32_t nfuncs = (uint32_t)module->funcs.len, nfiles = (uint32_t)module->files.len;
   cgu->table_symbol = multi ? mir_cgu_table_symbol(arena, cgu->tag) : ms_arena_copy(arena, ms_span_of_text("ms_tables"));
   cgu->avail_funcs = NULL; cgu->navail_funcs = 0;
   if (!multi) {
@@ -118,10 +144,7 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
   const uint32_t gen = ++sc->gen; sc->ref_fn.count = sc->ref_ext.count = sc->ref_dat.count = sc->ref_file.count = 0;
   for (uint32_t i = 0; i < cgu->nfuncs; i++) sc->owned_stamp[cgu->funcs[i]] = gen;
   if (cgu->defines_main && module->entry < nfuncs) sparse_mark(&sc->ref_fn, module->entry, gen);
-  if (cgu->defines_data)
-    for (uint32_t si = 0; si < ndata; si++)
-      for (uint32_t r = 0; r < data->syms.ptr[si].nrelocs; r++)
-        if (data->syms.ptr[si].relocs[r].to.kind == MREF_FUNC) sparse_mark(&sc->ref_fn, data->syms.ptr[si].relocs[r].to.index, gen);
+  if (cgu->defines_data) mark_data_funcs(data, &sc->ref_fn, gen);
   for (uint32_t li = 0; li < cgu->nfuncs; li++) scan_func_refs(data, &module->funcs.ptr[cgu->funcs[li]], gen, sc);
   uint32_t avail_count = 0;
   if (with_avail) {
@@ -183,9 +206,16 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     for (uint32_t fi = 0; fi < nfuncs; fi++) cgu->funcs[fi] = fi;
     finalize_cgu(&out->arena, module, data, full_tables, cgu, false, false, NULL); return;
   }
+  SparseSet live;
+  mark_live_funcs(module, data, &live);
   uint32_t common_count = 0, glue_counts[GLUE_SHARDS] = {0}, glue_slot[GLUE_SHARDS], next_cgu = 1;
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
-    const MirFunc *fn = &module->funcs.ptr[fi]; if (fn->loc.file < nfiles) continue;
+    const MirFunc *fn = &module->funcs.ptr[fi];
+    if (!live.stamp[fi]) {
+      if (fn->loc.file < nfiles && --file_counts[fn->loc.file] == 0) distinct_files--;
+      continue;
+    }
+    if (fn->loc.file < nfiles) continue;
     if (fn->glue) glue_counts[ms_hash_span(ms_names_span(&module->names, fn->name)) % GLUE_SHARDS]++; else common_count++;
   }
   for (uint32_t g = 0; g < GLUE_SHARDS; g++) glue_slot[g] = glue_counts[g] > 0 ? next_cgu++ : UINT32_MAX;
@@ -208,10 +238,12 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     cgu->tag = ms_arena_copy(&out->arena, module->files.ptr[f]); cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)file_counts[f] + 1);
   }
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
+    if (!live.stamp[fi]) continue;
     const MirFunc *fn = &module->funcs.ptr[fi];
     const uint32_t slot = fn->loc.file < nfiles ? file_slot[fn->loc.file] : fn->glue ? glue_slot[ms_hash_span(ms_names_span(&module->names, fn->name)) % GLUE_SHARDS] : 0;
     out->cgus[slot].funcs[out->cgus[slot].nfuncs++] = fi;
   }
+  sparse_free(&live);
   CguFinalizePool *pool = ms_alloc_zeroed(sizeof *pool);
   pool->module = module; pool->data = data; pool->full_tables = full_tables; pool->cgus = out->cgus; pool->with_avail = with_avail;
   (void)ms_parallel_for(out->ncgus, 4, finalize_cgu_worker, pool);
@@ -295,10 +327,14 @@ static void canonical_stem(MsSpan raw, bool synthesized, MsStrBuild *out, bool *
     ms_strbuild_append_text(out, "ms.glue"); if (at < raw.len) ms_strbuild_append(out, ms_span_of(raw.ptr + at, raw.len - at));
     *generated = true; return;
   }
-  static const char *const close_prefixes[] = {"close.exit.pending.", "close.exit.", "close.drop.", "vtable.close."};
-  for (size_t p = 0; p < MS_COUNT_OF(close_prefixes); p++) {
-    const MsSpan pref = ms_span_of_text(close_prefixes[p]);
-    if (ms_span_starts_with(raw, pref)) { ms_strbuild_append(out, ms_span_of(pref.ptr, pref.len - 1)); *generated = true; return; }
+  /* These thunks have more than one module-local ordinal. Their signature and body identify them. */
+  static const char *const numbered_prefixes[] = {
+      "close.exit.pending.", "close.exit.", "close.drop.", "vtable.close.", "close.slot.", "close.result.", "default."};
+  for (size_t p = 0; p < MS_COUNT_OF(numbered_prefixes); p++) {
+    const MsSpan pref = ms_span_of_text(numbered_prefixes[p]);
+    if (ms_span_starts_with(raw, pref) && raw.len > pref.len && raw.ptr[pref.len] >= '0' && raw.ptr[pref.len] <= '9') {
+      ms_strbuild_append(out, ms_span_of(pref.ptr, pref.len - 1)); *generated = true; return;
+    }
   }
   for (size_t pos = 0; pos < raw.len;) {
     size_t seg_end = pos; while (seg_end < raw.len && raw.ptr[seg_end] != '.') seg_end++;
@@ -446,7 +482,16 @@ void mir_name_symbols(MirModule *module) {
     }
     if (rehashed) ms_sort((uint8_t *)cands, ninternal, sizeof *cands, cmp_func_cand, NULL);
   }
-  for (uint32_t k = 0; k < ninternal; k++) { const uint32_t fi = cands[k].index; module->funcs.ptr[fi].name = mir_name(module, intern_unique_sym(&used, &candidate, ms_strbuild_span(&stems[fi]), '.', ms_span_of(cands[k].digest, FUNC_HASH_HEX))); }
+  for (uint32_t k = 0; k < ninternal; k++) {
+    const uint32_t fi = cands[k].index;
+    MirFunc *fn = &module->funcs.ptr[fi];
+    const MsSpan stem = ms_strbuild_span(&stems[fi]);
+    /* A generated fallback display is also stored in fault tables and imported scopes.
+     * Keep explicit source displays, but never put the lowering order in a reusable object. */
+    if (fn->display == fn->name && !ms_span_equal(stem, ms_names_span(&module->names, fn->name)))
+      fn->display = mir_name(module, stem);
+    fn->name = mir_name(module, intern_unique_sym(&used, &candidate, stem, '.', ms_span_of(cands[k].digest, FUNC_HASH_HEX)));
+  }
   for (uint32_t i = 0; i < nfuncs; i++) ms_strbuild_free(&stems[i]);
   ms_free(stems); ms_free(internal_ids); ms_free(cands); ms_names_free(&used); ms_strbuild_free(&candidate); ms_strbuild_free(&rehash_scratch); ms_free(tc.names); ms_arena_free(&tc.arena);
 }
