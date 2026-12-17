@@ -52,15 +52,20 @@ export fn invoke(
 		if out.timed_out {
 			report_timeout(fx, limit, out)
 		}
-		return Process(
-			code: out.code, stdout: text_of(out.stdout), stderr: text_of(out.stderr),
-			timed_out: out.timed_out, spawn_error: ""
-		)
+		return process_result(out)
 	}
 
 	return Process(
 		code: 127, stdout: "", stderr: "", timed_out: false,
 		spawn_error: result.err().message.clone()
+	)
+}
+
+// Preserve the watcher's status and partial output, including on timeout.
+export fn process_result(out &Watched) Process {
+	return Process(
+		code: out.code, stdout: text_of(out.stdout), stderr: text_of(out.stderr),
+		timed_out: out.timed_out, spawn_error: ""
 	)
 }
 
@@ -188,7 +193,7 @@ fn path_name(name &String) Bool {
 
 // Every string of `value` normalized, and the `subcode` members the frozen corpus never
 // recorded dropped.
-fn normalized(value &JsonValue, work &String) JsonValue {
+export fn normalized(value &JsonValue, work &String) JsonValue {
 	match value {
 		StringValue(text) => return JsonValue.StringValue(normalize_text(text, work))
 		ArrayValue(items) => {
@@ -340,6 +345,12 @@ fn check_phase(ms &String, fx &Fixture, work &String) JsonValue {
 		stderr = normalize_text(plain.stderr, work)
 	}
 
+	return check_result(json_run, report, text_code, stdout, stderr)
+}
+
+export fn check_result(
+	json_run &Process, report JsonValue, text_code Int, stdout, stderr &String
+) JsonValue {
 	var fields = Map[String, JsonValue]()
 	process_fields(fields, json_run)
 
