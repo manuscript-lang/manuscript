@@ -10,7 +10,7 @@ static MirTy hl_c_entry_word(MirTy ty) {
 static MirValue hl_c_entry_low_bits(MirBuilder *b, MirValue w, uint32_t bits, bool is_signed) {
   if (!is_signed) return mir_b_binop(b, MOP_And, w, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
   const MirValue sh = mir_b_iconst(b, (int64_t)(64 - bits));
-  return mir_b_shift(b, MSH_SSHR, mir_b_shift(b, MSH_SHL, w, sh), sh);
+  return mir_b_binary(b, MB_ASHR, mir_b_binary(b, MB_SHL, w, sh), sh);
 }
 
 static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {

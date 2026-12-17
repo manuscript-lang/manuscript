@@ -49,7 +49,7 @@ MirValue mir_b_iconst(MirBuilder *builder, int64_t value);
 MirValue mir_b_bconst(MirBuilder *builder, bool value);
 MirValue mir_b_unit(MirBuilder *builder);
 MirValue mir_b_binop(MirBuilder *builder, MirOp op, MirValue left, MirValue right);
-MirValue mir_b_shift(MirBuilder *builder, MirShift kind, MirValue left, MirValue right);
+MirValue mir_b_binary(MirBuilder *builder, MirBin kind, MirValue left, MirValue right);
 MirValue mir_b_icmp(MirBuilder *builder, MirCc cc, MirValue left, MirValue right);
 MirValue mir_b_select(MirBuilder *builder, MirValue cond, MirValue then, MirValue otherwise);
 MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, uint32_t nargs);

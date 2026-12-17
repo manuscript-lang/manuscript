@@ -88,6 +88,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     if (sf_ci(e, inst->args[0], &p)) return sf_set_const(fold, inst, true, p == 0);
     { const SfVal *d = sf_def(e, inst->args[0]); return d != NULL && d->op == MOP_Not ? sf_alias_to(fold, inst, d->a0) : true; }
   case MOP_And: case MOP_Or: case MOP_Xor: {
+    if (mir_ty_data(e->m, mir_value_ty(e->f, inst->res))->kind == MK_VEC) return true;
     const MirValue x = inst->args[0], y = inst->args[1];
     const bool is_bool = inst->res != MIR_NONE && e->f->values.ptr[inst->res] == MIR_BOOL;
     const MirOp k = mir_key(inst);
@@ -108,7 +109,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return inst->nargs == 1 && inst->res != MIR_NONE && e->f->values.ptr[inst->args[0]] == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, inst->args[0]) : true;
   case MOP_Cmp:
     /* A mask is not a scalar constant, and NaN need not equal itself. */
-    if (inst->imm.tag != MI_CC || mir_value_ty(e->f, inst->res) != MIR_BOOL || mir_cmp_is_float(e->m, e->f, inst)) return true;
+    if (inst->imm.tag != MI_CC || mir_value_ty(e->f, inst->res) != MIR_BOOL || mir_operand_is_float(e->m, e->f, inst)) return true;
     if (sf_ci(e, inst->args[0], &p) && sf_ci(e, inst->args[1], &q)) return sf_set_const(fold, inst, true, mir_cc_holds((MirCc)inst->imm.a, p, q));
     if (inst->args[0] == inst->args[1]) {
       const uint32_t cc = inst->imm.a;
@@ -124,25 +125,25 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return inst->res != MIR_NONE && sf_type_at(e, inst->args[0]) == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc)) : true;
   case MOP_IAddChk: case MOP_UAddChk:
     if ((sf_ci(e, inst->args[1], &q) && q == 0) || (sf_ci(e, inst->args[0], &p) && p == 0)) {
-      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_ADD}; fold->changed = true;
+      inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_ADD}; fold->changed = true;
     }
     return true;
   case MOP_ISubChk: case MOP_USubChk:
     if (sf_ci(e, inst->args[1], &q) && q == 0) {
-      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_SUB}; fold->changed = true;
+      inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_SUB}; fold->changed = true;
     }
     return true;
   case MOP_IMulChk: case MOP_UMulChk:
     if ((sf_ci(e, inst->args[1], &q) && (q == 0 || q == 1)) || (sf_ci(e, inst->args[0], &p) && (p == 0 || p == 1))) {
-      inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_MUL}; fold->changed = true;
+      inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_MUL}; fold->changed = true;
     }
     return true;
   case MOP_SDivChk: case MOP_SRemChk: {
     const MirOp k = mir_key(inst);
     if (sf_ci(e, inst->args[1], &q) && q != 0 && q != -1) {
       if (sf_ci(e, inst->args[0], &p)) return sf_set_const(fold, inst, false, k == MOP_SDivChk ? p / q : p % q);
-      inst->op = MOP_IBin;
-      inst->imm = (MirImm){.tag = MI_KIND, .a = k == MOP_SDivChk ? MIB_SDIV : MIB_SREM};
+      inst->op = MOP_Bin;
+      inst->imm = (MirImm){.tag = MI_KIND, .a = k == MOP_SDivChk ? MB_SDIV : MB_SREM};
       fold->changed = true;
     }
     return true;
@@ -163,8 +164,8 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
         opt_inst_vec_push(e->arena, out, &cinst); sf_note_def(e, &cinst);
         const MirValue args[2] = {inst->args[0], cval};
         inst->args = mir_args_copy(e->m, args, 2);
-        if (k == MOP_UDivChk) { inst->op = MOP_Shift; inst->imm = (MirImm){.tag = MI_KIND, .a = MSH_USHR}; }
-        else { inst->op = MOP_IBin; inst->imm = (MirImm){.tag = MI_KIND, .a = MIB_AND}; }
+        if (k == MOP_UDivChk) { inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_LSHR}; }
+        else { inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_AND}; }
         fold->changed = true;
       }
     }

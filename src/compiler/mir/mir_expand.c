@@ -263,8 +263,8 @@ static void wrap_sized_result(MirModule *module, MirFunc *func, MirBlockData *bl
   } else {
     const int64_t bits = hi == INT8_MAX ? 8 : hi == INT16_MAX ? 16 : 32; const MirValue up = mir_new_value(func, ty);
     steps[n++] = mir_inst(MOP_Const, mir_imm_int(64 - bits), operand, loc, mir_args_copy(module, NULL, 0), 0);
-    steps[n++] = mir_inst(MOP_Shift, mir_imm_kind(MSH_SHL), up, loc, mir_args_copy(module, (MirValue[2]){wide, operand}, 2), 2);
-    steps[n++] = mir_inst(MOP_Shift, mir_imm_kind(MSH_SSHR), res, loc, mir_args_copy(module, (MirValue[2]){up, operand}, 2), 2);
+    steps[n++] = mir_inst(MOP_Bin, mir_imm_kind(MB_SHL), up, loc, mir_args_copy(module, (MirValue[2]){wide, operand}, 2), 2);
+    steps[n++] = mir_inst(MOP_Bin, mir_imm_kind(MB_ASHR), res, loc, mir_args_copy(module, (MirValue[2]){up, operand}, 2), 2);
   }
   for (uint32_t k = 0; k < n; k++) mir_block_insert(block, at + 1 + k, &steps[k]);
 }

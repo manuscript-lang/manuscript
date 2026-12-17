@@ -272,7 +272,7 @@ static void test_folds_safe_checked_div_rem(void) {
   /* Signed rem by 7: safe, folds to MOP_SRem and FaultSite folds away. */
   const MirValue sr = mir_b_emit2(&b, MOP_SRemChk, ps[0], mir_b_iconst(&b, 7), mir_imm_none(), MIR_INT);
   const MirValue sf1 = mir_b_emit1(&b, MOP_FaultSite, sr, mir_imm_none(), MIR_BOOL);
-  /* Unsigned div by 8: power-of-2, folds to MOP_Shift(MSH_USHR) and FaultSite folds away. */
+  /* Unsigned div by 8: power-of-2, folds to MOP_Bin(MB_LSHR) and FaultSite folds away. */
   const MirValue ud = mir_b_emit2(&b, MOP_UDivChk, ps[1], mir_b_emit0(&b, MOP_Const, mir_imm_int(8), MIR_UINT64),
                                   mir_imm_none(), MIR_UINT64);
   const MirValue sf2 = mir_b_emit1(&b, MOP_FaultSite, ud, mir_imm_none(), MIR_BOOL);
@@ -288,7 +288,13 @@ static void test_folds_safe_checked_div_rem(void) {
   CHECK(!func_has_op(&m, fi, MOP_UDivChk));
   CHECK(!func_has_op(&m, fi, MOP_FaultSite));
   CHECK(func_has_op(&m, fi, MOP_SRem));
-  CHECK(func_has_op(&m, fi, MOP_Shift));
+  bool shifted = false;
+  const MirBlockData *block = &m.funcs.ptr[fi].blocks.ptr[0];
+  for (size_t i = 0; i < block->insts.len; i++) {
+    const MirInst *in = &block->insts.ptr[i];
+    if (in->res == ud && in->op == MOP_Bin && in->imm.a == MB_LSHR) shifted = true;
+  }
+  CHECK(shifted);
   mir_module_free(&m);
 }
 

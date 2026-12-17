@@ -149,7 +149,7 @@ static bool hl_try_emit_float_native(HirLowerCtx *hl, const HirTerm *t, MsSpan n
     }
     if (ms_span_is_text(nm, "is_nan")) return *out = mir_b_emit2(hl->b, MOP_Cmp, recv, recv, mir_imm_cc(MCC_NE), MIR_BOOL), true;
     if (ms_span_is_text(nm, "is_finite")) {
-      const MirValue diff = mir_b_emit2(hl->b, MOP_FBin, recv, recv, mir_imm_kind(MFB_SUB), rty);
+      const MirValue diff = mir_b_binary(hl->b, MB_SUB, recv, recv);
       return *out = mir_b_emit2(hl->b, MOP_Cmp, diff, hl_float_const(hl->b, 0.0, rty), mir_imm_cc(MCC_EQ), MIR_BOOL), true;
     }
     if (ms_span_is_text(nm, "abs")) return *out = mir_b_emit1(hl->b, MOP_FUn, recv, mir_imm_kind(MFU_ABS), rty), true;
