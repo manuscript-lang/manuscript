@@ -560,6 +560,8 @@ bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out) {
 
 static bool bucket_store(MsCache *cache, MsSpan dir, MsSpan key, const char *ext, MsSpan bytes, MsStrBuild *path_out) {
   if (cache->mode == MS_CACHE_OFF || !cache->writable || bytes.len == 0 || dir.len == 0) return false;
+  /* Publication renames the private temporary; only a pin can outlive that rename. */
+  if (path_out != NULL && ms_string_is_empty(&cache->pin_dir)) return false;
   static atomic_uint_fast64_t seq;
   const uint64_t id = atomic_fetch_add(&seq, 1);
   const size_t shard_len = key.len >= HEX_SHARD ? HEX_SHARD : key.len;
