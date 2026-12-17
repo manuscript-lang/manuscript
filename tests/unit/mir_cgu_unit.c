@@ -1,4 +1,4 @@
-/* Check the roots of multi-unit code generation and stable generated frame names. */
+/* Check the roots of single- and multi-unit code generation and stable generated frame names. */
 #include <stdio.h>
 #include "compiler/mir/mir_cgu.h"
 
@@ -31,6 +31,7 @@ int main(void) {
   const uint32_t b = mir_add_file(&m, ms_span_of_text("b.ms"));
   const uint32_t c = mir_add_file(&m, ms_span_of_text("dead.ms"));
   m.entry = add(&m, a, "start");
+  const uint32_t dead = add(&m, c, "dead");
   const uint32_t fn = add(&m, b, "callee");
   const uint32_t address = add(&m, b, "address");
   const uint32_t exported = add(&m, a, "exported");
@@ -39,11 +40,13 @@ int main(void) {
   const uint32_t helper = add(&m, MIR_NONE, "ms.glue.mir.123.drop");
   m.funcs.ptr[helper].glue = true;
   m.funcs.ptr[fn].display = mir_name(&m, ms_span_of_text("original"));
-  const uint32_t dead = add(&m, c, "dead");
   edge(&m, m.entry, fn, MOP_Call);
   edge(&m, fn, address, MOP_StaticAddr);
   edge(&m, callback, helper, MOP_Call);
   edge(&m, dead, dead, MOP_Call);
+  /* Removing a body must also remove its inlined scopes and reindex later frames. */
+  mir_scope_list_push(&m.funcs.ptr[dead].scopes, (MirScope){.file = c});
+  mir_scope_list_push(&m.funcs.ptr[fn].scopes, (MirScope){.file = b, .call_line = 42});
   MirData data = {0};
   MirReloc r = {.to = {.kind = MREF_FUNC, .index = callback}};
   mir_data_sym_list_push(&data.syms, (MirDataSym){.relocs = &r, .nrelocs = 1});
@@ -53,23 +56,31 @@ int main(void) {
   CHECK(ms_span_is_text(info.display[helper], "ms.glue.drop"));
   CHECK(ms_span_is_text(info.display[m.entry], "start"));
   CHECK(ms_span_is_text(info.display[fn], "original"));
-  for (int llvm = 0; llvm < 2; llvm++) {
+  for (int single = 0; single < 2; single++) for (int llvm = 0; llvm < 2; llvm++) {
     MirCguPlan plan = {0};
-    mir_cgu_plan_build(&m, &data, &info, false, llvm != 0, &plan);
-    bool seen[8] = {0}; /* Seven live functions and one unreachable cycle. */
-    CHECK(plan.multi && plan.ncgus == 4);
+    mir_cgu_plan_build(&m, &data, &info, single != 0, llvm != 0, &plan);
+    bool seen[7] = {0};
+    CHECK(plan.multi == (single == 0));
+    CHECK(plan.ncgus == (single ? 1u : 4u));
+    if (single) {
+      const MirCgu *cg = &plan.cgus[0];
+      CHECK(cg->nfuncs == 6);
+      CHECK(cg->tables.nscopes == 7 && cg->tables.first_body == 2);
+      CHECK(cg->tables.scopes[0].call_line == 42);
+      CHECK(cg->tables.scopes[2].name == m.funcs.ptr[fn].display);
+      CHECK(ms_span_is_text(cg->tables.display[1], "original"));
+    }
     for (uint32_t u = 0; u < plan.ncgus; u++) {
       const MirCgu *cg = &plan.cgus[u];
       CHECK(!ms_span_is_text(cg->tag, "dead.ms"));
       for (uint32_t i = 0; i < cg->nfuncs; i++) {
-        CHECK(cg->funcs[i] <= dead);
-        if (cg->funcs[i] > dead) continue;
+        CHECK(cg->funcs[i] < MS_COUNT_OF(seen));
+        if (cg->funcs[i] >= MS_COUNT_OF(seen)) continue;
         CHECK(!seen[cg->funcs[i]]);
         seen[cg->funcs[i]] = true;
       }
     }
-    for (uint32_t i = 0; i < dead; i++) CHECK(seen[i]);
-    CHECK(!seen[dead]);
+    for (uint32_t i = 0; i < MS_COUNT_OF(seen); i++) CHECK(seen[i] == (i != dead));
     mir_cgu_plan_free(&plan);
   }
   mir_data_sym_list_free(&data.syms);

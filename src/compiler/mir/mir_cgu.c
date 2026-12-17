@@ -138,7 +138,10 @@ static void finalize_cgu(MsArena *arena, const MirModule *module, const MirData 
     cgu->files = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)nfiles + 1); cgu->nfiles = nfiles;
     cgu->file_map = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nfiles + 1);
     for (uint32_t f = 0; f < nfiles; f++) { cgu->files[f] = module->files.ptr[f]; cgu->file_map[f] = f; }
-    cgu->tables = *full_tables; return;
+    /* Body and inlined scope numbers follow the emitted list, even in a single unit. */
+    if (cgu->nfuncs == nfuncs) cgu->tables = *full_tables;
+    else build_table_info(arena, module, cgu->funcs, cgu->nfuncs, NULL, 0, NULL, full_tables, &cgu->tables);
+    return;
   }
   cgu->funcs = sort_ids_by_name(arena, module, data, SORT_FUNC, cgu->funcs, cgu->nfuncs);
   const uint32_t gen = ++sc->gen; sc->ref_fn.count = sc->ref_ext.count = sc->ref_dat.count = sc->ref_file.count = 0;
@@ -198,16 +201,17 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
   out->arena = ms_arena_new(); const uint32_t nfuncs = (uint32_t)module->funcs.len, nfiles = (uint32_t)module->files.len;
   uint32_t *file_counts = ms_alloc_zeroed(((size_t)nfiles + 1) * sizeof *file_counts), distinct_files = 0;
   for (uint32_t fi = 0; fi < nfuncs; fi++) { const uint32_t f = module->funcs.ptr[fi].loc.file; if (f < nfiles) { if (file_counts[f] == 0) distinct_files++; file_counts[f]++; } }
+  SparseSet live;
+  mark_live_funcs(module, data, &live);
   if (single_unit || distinct_files <= 1) {
     ms_free(file_counts); out->multi = false; out->ncgus = 1; out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, 1);
     MirCgu *cgu = &out->cgus[0]; cgu->tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_single"));
     cgu->defines_data = true; cgu->defines_main = module->entry != MIR_NONE;
-    cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)nfuncs + 1); cgu->nfuncs = nfuncs;
-    for (uint32_t fi = 0; fi < nfuncs; fi++) cgu->funcs[fi] = fi;
+    cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)live.count + 1);
+    for (uint32_t fi = 0; fi < nfuncs; fi++) if (live.stamp[fi]) cgu->funcs[cgu->nfuncs++] = fi;
+    sparse_free(&live);
     finalize_cgu(&out->arena, module, data, full_tables, cgu, false, false, NULL); return;
   }
-  SparseSet live;
-  mark_live_funcs(module, data, &live);
   uint32_t common_count = 0, glue_counts[GLUE_SHARDS] = {0}, glue_slot[GLUE_SHARDS], next_cgu = 1;
   for (uint32_t fi = 0; fi < nfuncs; fi++) {
     const MirFunc *fn = &module->funcs.ptr[fi];
