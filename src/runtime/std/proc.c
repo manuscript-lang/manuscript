@@ -19,7 +19,7 @@
 #include "runtime/sys/process.h"
 #include "runtime/sys/sys.h"
 
-enum { SAMPLE_MS = 20, CHUNK = 64 * 1024, DELAY_MS = 1000, MAX_CAP = 1048576, DEF_CAP = 128 };
+enum { CHUNK = 64 * 1024, DELAY_MS = 1000, MAX_CAP = 1048576, DEF_CAP = 128 };
 #ifdef _WIN32
 enum { SPAWN_PIPE_FLAGS = 0 };
 #else
@@ -45,9 +45,7 @@ typedef struct MsRun {
 typedef struct {
   uv_mutex_t lock;
   uv_cond_t done_cond;
-  uv_process_t process;
-  uv_timer_t sampler;
-  MsSysGroup *group;
+  MsSysChild *sys;
   MsRun *run;
   _Atomic(uint64_t) token;
   int64_t pid, code, max_resident;
@@ -96,11 +94,11 @@ static uint8_t start_fail(int rc, const char *verb, const char *prog, MsErr *err
   return MS_STATUS_FAILED;
 }
 static void child_kill_group(MsChild *c) {
-  if (c->group != NULL) ms_sys_group_kill(c->group);
+  if (c->sys != NULL) ms_sys_child_kill(c->sys);
 }
 static void child_sig(MsChild *c, bool force) {
   uv_mutex_lock(&c->lock);
-  if (!c->exited && c->group != NULL) ms_sys_group_signal(c->group, force);
+  if (!c->exited && c->sys != NULL) ms_sys_child_signal(c->sys, force);
   uv_mutex_unlock(&c->lock);
 }
 static void child_wait_finished(MsChild *c) {
@@ -144,11 +142,10 @@ void ms_process_subprocess_free(void *obj) {
   free_run(c->run);
   uv_cond_destroy(&c->done_cond);
   uv_mutex_destroy(&c->lock);
-  if (c->group != NULL) ms_sys_group_free(c->group);
+  if (c->sys != NULL) ms_sys_child_free(c->sys);
   ms_free(c);
 }
-static void on_child_handle_closed(uv_handle_t *h) {
-  MsChild *c = h->data;
+static void child_handle_done(MsChild *c) {
   if (--c->open_handles == 0) {
     uv_mutex_lock(&c->lock);
     c->finished = true;
@@ -157,6 +154,7 @@ static void on_child_handle_closed(uv_handle_t *h) {
     ms_wake_slot_wake(&c->token);
   }
 }
+static void on_child_handle_closed(uv_handle_t *h) { child_handle_done((MsChild *)h->data); }
 static void close_once(uv_handle_t *h) {
   if (!uv_is_closing(h)) uv_close(h, on_child_handle_closed);
 }
@@ -184,7 +182,6 @@ static void child_progress(MsChild *c) {
   const bool exited = c->exited;
   uv_mutex_unlock(&c->lock);
   if (exited) {
-    close_once((uv_handle_t *)&c->sampler);
     MsRun *r = c->run;
     if (r != NULL) {
       if (!r->open[1] && !r->open[2]) {
@@ -196,13 +193,6 @@ static void child_progress(MsChild *c) {
     }
   }
   ms_wake_slot_wake(&c->token);
-}
-static void sample_rss(uv_timer_t *t) {
-  MsChild *c = t->data;
-  const int64_t p = ms_sys_group_peak_resident(c->group, false);
-  uv_mutex_lock(&c->lock);
-  if (p > c->max_resident) c->max_resident = p;
-  uv_mutex_unlock(&c->lock);
 }
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
   (void)n;
@@ -232,24 +222,21 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     close_pipe(r, which);
   if (n < 0 || r->overflow) child_progress(c);
 }
-static void on_exit(uv_process_t *p, int64_t status, int sig) {
-  MsChild *c = p->data;
+static void on_child_exit(void *ctx, int64_t code, int64_t peak_rss) {
+  MsChild *c = (MsChild *)ctx;
   uv_mutex_lock(&c->lock);
   c->exited = true;
-  c->code = ms_sys_group_exit_code(c->group, status, sig);
-  const int64_t peak = ms_sys_group_peak_resident(c->group, true);
-  if (peak > c->max_resident) c->max_resident = peak;
+  c->code = code;
+  if (peak_rss > c->max_resident) c->max_resident = peak_rss;
   uv_mutex_unlock(&c->lock);
-  close_once((uv_handle_t *)p);
   child_progress(c);
+  child_handle_done(c);
 }
 
 typedef struct {
   MsServiceOp op;
   MsChild *c;
-  const char *prog, *cwd;
-  char **av, **ev;
-  uv_stdio_container_t stdio[3];
+  MsSysSpawnOpts opts;
   int parent[3];
   bool attach_run;
 } ChildSpawnOp;
@@ -258,37 +245,13 @@ static void child_spawn_op(MsServiceOp *base) {
   ChildSpawnOp *o = (ChildSpawnOp *)base;
   MsChild *c = o->c;
   uv_loop_t *loop = (uv_loop_t *)ms_service_loop();
-  c->process.data = c;
-  const int rc = uv_spawn(loop, &c->process,
-                          &(uv_process_options_t){.exit_cb = on_exit,
-                                                  .file = o->prog,
-                                                  .args = o->av,
-                                                  .env = o->ev,
-                                                  .cwd = o->cwd,
-                                                  .flags = UV_PROCESS_DETACHED,
-                                                  .stdio_count = 3,
-                                                  .stdio = o->stdio});
+  const int rc = ms_sys_child_spawn(loop, &o->opts, on_child_exit, c, &c->sys, &c->pid);
   if (rc != 0) {
-    c->open_handles = 1;
-    c->started = true;
-    uv_close((uv_handle_t *)&c->process, on_child_handle_closed);
+    c->finished = true;
     ms_service_op_done(base, rc);
     return;
   }
   c->open_handles = 1;
-  c->pid = c->process.pid;
-#ifdef _WIN32
-  void *ph = c->process.process_handle;
-#else
-  void *ph = NULL;
-#endif
-  c->group = ms_sys_group_new(c->pid, ph);
-  uv_timer_init(loop, &c->sampler);
-  c->sampler.data = c;
-  c->open_handles++;
-  const int64_t pk = ms_sys_group_peak_resident(c->group, false);
-  if (pk > c->max_resident) c->max_resident = pk;
-  uv_timer_start(&c->sampler, sample_rss, SAMPLE_MS, SAMPLE_MS);
   if (o->attach_run) {
     MsRun *r = c->run;
     bool attached = true;
@@ -347,12 +310,11 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   const char *p = ms_stack_cstr_init(&p_buf, ms_string_span(prog));
   const char *d = has_cwd ? ms_stack_cstr_init(&d_buf, ms_string_span(cwd)) : NULL;
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
-  uv_stdio_container_t stdio[3];
+  int stdio_fd[3];
   int theirs[3] = {-1, -1, -1};
   int rc = 0;
   for (int s = 0; s < 3 && rc == 0; s++) {
-    stdio[s] =
-        (uv_stdio_container_t){.flags = modes[s] == 1 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = modes[s] == 1 ? s : 0};
+    stdio_fd[s] = modes[s] == 1 ? s : -1;
     if (modes[s] == 0) {
       int ends[2];
       if (uv_pipe(ends, s == 0 ? 0 : pipe_flags, s == 0 ? pipe_flags : 0) != 0)
@@ -360,7 +322,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
       else {
         parent[s] = ends[s == 0 ? 1 : 0];
         theirs[s] = ends[s == 0 ? 0 : 1];
-        stdio[s] = (uv_stdio_container_t){.flags = UV_INHERIT_FD, .data.fd = theirs[s]};
+        stdio_fd[s] = theirs[s];
       }
     }
   }
@@ -369,11 +331,8 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   } else {
     ChildSpawnOp *op = ms_service_op_new(sizeof *op, child_spawn_op);
     op->c = c;
-    op->prog = p;
-    op->cwd = d;
-    op->av = av;
-    op->ev = ev;
-    __builtin_memcpy(op->stdio, stdio, sizeof stdio);
+    op->opts = (MsSysSpawnOpts){
+        .prog = p, .cwd = d, .argv = av, .envp = ev, .stdio_fd = {stdio_fd[0], stdio_fd[1], stdio_fd[2]}};
     __builtin_memcpy(op->parent, parent, sizeof op->parent);
     op->attach_run = run != NULL;
     rc = ms_service_run_sync(&op->op);
@@ -486,7 +445,7 @@ uint8_t msstd_process_subprocess_signal(void *h, int64_t sig, MsErr *err) {
   MsChild *c = (MsChild *)h;
   int rc = 0;
   uv_mutex_lock(&c->lock);
-  if (!c->exited && c->started) rc = ms_sys_group_kill_send(c->group, (MsSysKill)sig);
+  if (!c->exited && c->started && c->sys != NULL) rc = ms_sys_child_kill_send(c->sys, (MsSysKill)sig);
   uv_mutex_unlock(&c->lock);
   return ms_std_kill(rc, err);
 }

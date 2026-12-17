@@ -86,7 +86,7 @@ fn var PriorityQueue[T].enqueue(value T) Bool {
 
 	self.heap.append(HeapEntry(value: value, order: self.next_order))
 	self.next_order += 1
-	sift_up(self, self.heap.length() - 1, 0)
+	sift_up(self.heap, self.heap.length() - 1)
 	return true
 }
 
@@ -95,12 +95,12 @@ fn var PriorityQueue[T].dequeue() T? {
 	count := self.heap.length()
 	if count == 0 { return null }
 
-	self.heap.swap(0, count - 1)
+	if count > 1 { self.heap.swap(0, count - 1) }
 
 	top := self.heap.pop()
-	sift_down(self, 0)
 	if top == null { return null }
 
+	if count > 2 { sift_down(self.heap) }
 	return top.value
 }
 
@@ -121,49 +121,54 @@ fn PriorityQueue[T].length() UInt {
 }
 
 // Reports whether the entry at `a` dequeues before the entry at `b`.
-fn before[T Comparable](queue &PriorityQueue[T], a, b UInt) Bool {
-	first := queue.heap[a]
-	second := queue.heap[b]
+fn before[T Comparable](heap &List[HeapEntry[T]], a, b UInt) Bool {
+	first := heap[a]
+	second := heap[b]
 	order := first.value.compare(second.value)
-	return order < 0 or (order == 0 and first.order < second.order)
+	if order != 0 { return order < 0 }
+
+	return first.order < second.order
 }
 
-// Moves the entry at `start` up, but no higher than `floor`, while it dequeues
-// before its parent.
-fn sift_up[T Comparable](var queue &PriorityQueue[T], start, floor UInt) Void {
+// Moves the entry at `start` up while it dequeues before its parent.
+fn sift_up[T Comparable](var heap &List[HeapEntry[T]], start UInt) Void {
+	if start >= heap.length() { return }
+
 	var at = start
 
-	while at > floor {
-		parent := (at - 1) / 2
-		if not before(queue, at, parent) { break }
+	while at > 0 {
+		parent := (at - 1) >> 1
+		if not before(heap, at, parent) { break }
 
-		queue.heap.swap(at, parent)
+		heap.swap(at, parent)
 		at = parent
 	}
 }
 
 /*
-Moves the entry at `start` down the path of earlier children to the bottom, then back up to where it belongs:
+Moves the root entry down the path of earlier children to the bottom, then back up to where it belongs:
 one comparison per level on the way down instead of two, since a displaced last entry usually belongs near the bottom.
-The loop runs while the entry has a left child, and the guards on `at` let the compiler prove every index in range.
+The loop runs while the entry has a left child, and the direct branch checks let the compiler prove every index in range.
 */
-fn sift_down[T Comparable](var queue &PriorityQueue[T], start UInt) Void {
-	size := queue.heap.length()
-	parents := size / 2
-	var at = start
+fn sift_down[T Comparable](var heap &List[HeapEntry[T]]) Void {
+	size := heap.length()
+	if size < 2 { return }
+
+	parents := size >> 1
+	var at UInt = 0
 
 	while at < parents {
-		left := at * 2 + 1
+		left := (at << 1) | 1
 		right := left + 1
 
-		if right < size and before(queue, right, left) {
-			queue.heap.swap(right, at)
+		if right < size and before(heap, right, left) {
+			heap.swap(right, at)
 			at = right
 		} else {
-			queue.heap.swap(left, at)
+			heap.swap(left, at)
 			at = left
 		}
 	}
 
-	sift_up(queue, at, start)
+	sift_up(heap, at)
 }

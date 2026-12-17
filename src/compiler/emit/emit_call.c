@@ -362,6 +362,24 @@ void emit_unwinding_address(EmitCx *cx) {
                      EMIT_METADATA_EMPTY, MS_HDR_UNWINDING);
 }
 
+void emit_assume_unwinding(EmitCx *cx) {
+  const uint32_t n = cx->next++;
+  if (cx->unwind_byte) {
+    ms_strbuild_printf(cx->out, "  %%us%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uw%u = icmp ne i8 %%us%u, 0\n  call void @llvm.assume(i1 %%uw%u)\n",
+                       n, EMIT_TBAA_FLAG_TAG, n, n, n);
+    return;
+  }
+  ms_strbuild_printf(cx->out,
+                     "  %%usf%u = call ptr @llvm.frameaddress.p0(i32 0)\n  %%uss%u = ptrtoint ptr %%usf%u to i64\n"
+                     "  %%uso%u = call i64 asm \"\", \"=r,0\"(i64 %%uss%u) nounwind memory(none)\n"
+                     "  %%usm%u = and i64 %%uso%u, %lld\n  %%usc%u = add i64 %%usm%u, %lld\n"
+                     "  %%ushp%u = inttoptr i64 %%usc%u to ptr\n  %%ush%u = load ptr, ptr %%ushp%u, !invariant.load !%d\n"
+                     "  %%usp%u = getelementptr i8, ptr %%ush%u, i64 %d\n"
+                     "  %%us%u = load i8, ptr %%usp%u, !tbaa !%d\n  %%uw%u = icmp ne i8 %%us%u, 0\n  call void @llvm.assume(i1 %%uw%u)\n",
+                     n, n, n, n, n, n, n, -(long long)MS_STACK_REGION, n, n, (long long)(MS_STACK_REGION - MS_STACK_CELL_HDR),
+                     n, n, n, n, EMIT_METADATA_EMPTY, n, n, MS_HDR_UNWINDING, n, n, EMIT_TBAA_FLAG_TAG, n, n, n);
+}
+
 static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index) {
   const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
   if (def->role == MR_UNWINDING && inst->res != MIR_NONE) {
