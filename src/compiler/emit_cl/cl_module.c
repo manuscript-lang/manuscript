@@ -134,14 +134,9 @@ static cl_val clx_ref_address(ClCx *cx, MirRef ref) {
 
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_StaticAddr) {
+  if (mir_has_static_ref(inst)) {
     const MirRef ref = mir_static_ref(cx->mod->data, inst);
-    if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) { cx->why = "typedesc of a type the data table did not see"; return false; }
-    clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
-  }
-  if (inst->op == MOP_Shape) {
-    const MirRef ref = mir_data_shape(cx->mod->data, (MirTy)inst->imm.a);
-    if (ref.kind == MREF_RUNTIME) { cx->why = "shape of a type the data table did not see"; return false; }
+    if (ref.kind == MREF_RUNTIME && (inst->op == MOP_Shape || ref.runtime.len == 0)) { cx->why = mir_missing_static_ref(inst); return false; }
     clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
   }
   if (mir_lit_str(inst)) {

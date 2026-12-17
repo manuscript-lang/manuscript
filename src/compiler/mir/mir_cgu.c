@@ -93,12 +93,11 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
       case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
       case MOP_AltNew: case MOP_AltView: { const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b); if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen); break; }
       case MOP_IfaceNew: case MOP_IfaceBorrow: case MOP_IfaceIs: mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen); break;
-      case MOP_StaticAddr: {
+      case MOP_StaticAddr: case MOP_Shape: {
         const MirRef r = mir_static_ref(data, inst);
         if (r.kind != MREF_RUNTIME) sparse_mark(r.kind == MREF_FUNC ? &sc->ref_fn : &sc->ref_dat, r.index, gen);
         break;
       }
-      case MOP_Shape: { const MirRef r = mir_data_shape(data, (MirTy)inst->imm.a); if (r.kind == MREF_DATA) sparse_mark(&sc->ref_dat, r.index, gen); break; }
       default: break;
       }
     }

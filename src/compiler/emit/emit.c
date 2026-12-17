@@ -112,13 +112,9 @@ static bool write_ptr_word(EmitCx *cx, MirValue res, MirRef ref, const char *err
 
 bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_StaticAddr) {
-    if (inst->imm.tag == MI_TY && cx->data == NULL) { cx->why = "no static data"; return false; }
-    return write_ptr_word(cx, inst->res, mir_static_ref(cx->data, inst), "typedesc of a type the data table did not see");
-  }
-  if (inst->op == MOP_Shape) {
-    const MirRef ref = cx->data != NULL ? mir_data_shape(cx->data, (MirTy)inst->imm.a) : (MirRef){.kind = MREF_RUNTIME};
-    return write_ptr_word(cx, inst->res, ref, "shape of a type the data table did not see");
+  if (mir_has_static_ref(inst)) {
+    if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY && cx->data == NULL) { cx->why = "no static data"; return false; }
+    return write_ptr_word(cx, inst->res, mir_static_ref(cx->data, inst), mir_missing_static_ref(inst));
   }
   if (mir_lit_str(inst)) {
     bool is_static = false;
