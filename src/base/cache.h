@@ -87,7 +87,8 @@ void ms_cache_link_path(const MsCache *cache, MsSpan key, MsStrBuild *out);
  * appends the entry path itself. */
 MS_NODISCARD bool ms_cache_lookup(const MsCache *cache, MsSpan key, MsStrBuild *path_out);
 
-/* Atomically stores `bytes` for `key`; appends the path of its pin to `path_out`. Returns false if unwritable. */
+/* Atomically stores `bytes` for `key`; appends the path of its pin to `path_out` when non-NULL.
+ * Returns false if unwritable or a requested path cannot be pinned; callers retain their compiled object. */
 MS_NODISCARD bool ms_cache_store(MsCache *cache, MsSpan key, MsSpan bytes, MsStrBuild *path_out);
 
 /* In VERIFY mode: if an entry already exists for `key`, checks byte equality against `fresh_bytes`.
