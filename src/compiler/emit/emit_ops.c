@@ -147,7 +147,7 @@ void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *off
 
 void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t capacity) {
   const uint32_t n = cx->next++;
-  ms_strbuild_printf(cx->out, "  %%q%u = call ptr @msrt_alloc(i64 %s)\n", n, bytes);
+  ms_strbuild_printf(cx->out, "  %%q%u = call ptr @%s(i64 %s)\n", n, emit_builtin(cx, EMIT_ALLOC), bytes);
   emit_register_name(name, capacity, "q", n);
   if (res != MIR_NONE) emit_define_leaf(cx, res, 0, MIR_LEAF_PTR, ms_span_of_text(name));
 }
@@ -309,30 +309,29 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
 
 /* ---- checked, pointer, stack, and scalar operations ---- */
 
-void emit_fault_if(EmitCx *cx, const char *condition, const char *fault, const MirValue *args, uint32_t arg_count) {
+void emit_fault_if(EmitCx *cx, const char *condition, EmitBuiltin fault) {
   MsStrBuild *out = cx->out;
   uint32_t n = cx->next++, exit = 0;
   const bool leaves = mir_fault_exit(cx->module, cx->func, cx->cur_block, cx->cur_index, &exit);
   cx->cur_part++;
   ms_strbuild_printf(out, "  br i1 %s, label %%f%u, label %%", condition, n);
   emit_label(out, cx->cur_block, cx->cur_part);
-  ms_strbuild_printf(out, "\nf%u:\n  call void @%s(", n, fault);
-  for (uint32_t arg = 0; arg < arg_count; arg++) ms_strbuild_printf(out, "%si64 %%v%u", arg == 0 ? "" : ", ", args[arg]);
+  ms_strbuild_printf(out, "\nf%u:\n  call void @%s()", n, emit_builtin(cx, fault));
   if (leaves) {
-    ms_strbuild_append_text(out, ") nomerge\n");
+    ms_strbuild_append_text(out, " nomerge\n");
     emit_assume_unwinding(cx);
     ms_strbuild_printf(out, "  br label %%b%u\n", emit_block_target(cx, exit));
-  } else ms_strbuild_append_text(out, ") nomerge\n  call void @msrt_fault_posted() noreturn\n  unreachable\n");
+  } else ms_strbuild_printf(out, " nomerge\n  call void @%s() noreturn\n  unreachable\n", emit_builtin(cx, EMIT_FAULT_POSTED));
   emit_label(out, cx->cur_block, cx->cur_part);
   ms_strbuild_append_text(out, ":\n");
 }
 
 bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  static const struct { const char *intrinsic, *fault; MirOp op; } OVERFLOWS[] = {
-      {"sadd", "msrt_post_int_overflow", MOP_IAddChk}, {"ssub", "msrt_post_int_overflow", MOP_ISubChk},
-      {"smul", "msrt_post_int_overflow", MOP_IMulChk}, {"uadd", "msrt_post_int_range", MOP_UAddChk},
-      {"usub", "msrt_post_int_range", MOP_USubChk},    {"umul", "msrt_post_int_range", MOP_UMulChk},
+  static const struct { const char *intrinsic; EmitBuiltin fault; MirOp op; } OVERFLOWS[] = {
+      {"sadd", EMIT_POST_INT_OVERFLOW, MOP_IAddChk}, {"ssub", EMIT_POST_INT_OVERFLOW, MOP_ISubChk},
+      {"smul", EMIT_POST_INT_OVERFLOW, MOP_IMulChk}, {"uadd", EMIT_POST_INT_RANGE, MOP_UAddChk},
+      {"usub", EMIT_POST_INT_RANGE, MOP_USubChk},    {"umul", EMIT_POST_INT_RANGE, MOP_UMulChk},
   };
   for (size_t i = 0; i < MS_COUNT_OF(OVERFLOWS); i++) {
     if (OVERFLOWS[i].op != mir_key(inst)) continue;
@@ -343,7 +342,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     char flag[24];
     emit_register_name(flag, sizeof flag, "o", n);
     int64_t lo = 0, hi = 0;
-    emit_fault_if(cx, flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? "msrt_post_int_range" : OVERFLOWS[i].fault, NULL, 0);
+    emit_fault_if(cx, flag, mir_sized_result_range(cx->module, cx->func, inst, &lo, &hi) ? EMIT_POST_INT_RANGE : OVERFLOWS[i].fault);
     return true;
   }
   switch (mir_key(inst)) {
@@ -355,7 +354,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  %%z%u = icmp eq i64 %%v%u, 0\n  %%d%u = select i1 %%z%u, i64 1, i64 %%v%u\n  %%v%u = %s i64 %%v%u, %%d%u\n",
                        n, inst->args[1], n, n, inst->args[1], inst->res, is_div ? "udiv" : "urem", inst->args[0], n);
     emit_register_name(name, sizeof name, "z", n);
-    emit_fault_if(cx, name, is_div ? "msrt_post_div_zero" : "msrt_post_rem_zero", NULL, 0);
+    emit_fault_if(cx, name, is_div ? EMIT_POST_DIV_ZERO : EMIT_POST_REM_ZERO);
     return true;
   }
   case MOP_FaultSite: ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i1 0, 0\n", inst->res); return true;
@@ -373,7 +372,7 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Free: {
     char block[40];
     emit_pointer(cx, inst->args[0], block, sizeof block);
-    ms_strbuild_printf(cx->out, "  call void @msrt_free(ptr %s)\n", block);
+    ms_strbuild_printf(cx->out, "  call void @%s(ptr %s)\n", emit_builtin(cx, EMIT_FREE), block);
     return true;
   }
   case MOP_PtrAdd: {

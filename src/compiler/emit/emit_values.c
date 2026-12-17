@@ -254,11 +254,11 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out,
                        "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load i64, ptr %%p%u\n"
                        "  %%z%u = icmp eq i64 %%k%u, 0\n  %%m%u = select i1 %%z%u, i64 1, i64 %%k%u\n"
-                       "  %%d%u = call ptr @msrt_alloc(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
+                       "  %%d%u = call ptr @%s(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
                        "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
                        "  %%v%u.1 = add i64 %s, %u\n",
                        n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
-                       n, n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
+                       n, emit_builtin(cx, EMIT_ALLOC), n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
     return true;
   }
   case MOP_Call:

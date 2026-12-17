@@ -71,7 +71,10 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from) {
   }
   case MT_UNREACHABLE: ms_strbuild_append_text(out, "  unreachable\n"); return true;
   case MT_FAULT:
-    if (term->fault == MF_POSTED) { ms_strbuild_append_text(out, "  call void @msrt_fault_posted() nomerge\n  unreachable\n"); return true; }
+    if (term->fault == MF_POSTED) {
+      ms_strbuild_printf(out, "  call void @%s() nomerge\n  unreachable\n", emit_builtin(cx, EMIT_FAULT_POSTED));
+      return true;
+    }
     cx->why = "fault with a message";
     return false;
   default: cx->why = "terminator"; return false;
@@ -156,7 +159,7 @@ static bool emit_instruction(EmitCx *cx, const MirInst *inst) {
                      n, inst->res, (long long)lo, n, inst->res, (long long)hi, n, n, n);
   char bad[24];
   emit_text_name(bad, sizeof bad, "l", n, "s", MIR_NONE);
-  emit_fault_if(cx, bad, "msrt_post_int_range", NULL, 0);
+  emit_fault_if(cx, bad, EMIT_POST_INT_RANGE);
   return true;
 }
 

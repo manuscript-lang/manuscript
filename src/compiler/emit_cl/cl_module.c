@@ -288,11 +288,6 @@ void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t fr
   for (uint32_t i = 0; i < count; i++) clx_copy_leaf(cx, dst, to + i, src, from + i);
 }
 
-void clx_zero_run(ClCx *cx, MirValue dst, uint32_t from, uint32_t count) {
-  const MsSpan leaves = clx_value_leaves(cx, dst);
-  for (uint32_t i = 0; i < count; i++) clx_zero_leaf(cx, dst, from + i, (MirLeaf)leaves.ptr[from + i]);
-}
-
 /* ---- alternatives and optionals ---- */
 
 #define NONE_STRING_WORD ((uint64_t)MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT)

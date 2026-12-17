@@ -45,6 +45,9 @@ MS_NODISCARD MS_NONNULL bool llvm_compile(const LlvmSettings *settings, MsSpan i
 /* Loads the library at `path` (once); on failure `why` holds the reason. Call it before compiling from several threads. */
 MS_NODISCARD MS_NONNULL bool llvm_load(MsSpan path, MsStrBuild *why);
 
+/* Whether the loaded parser can infer intrinsic declarations from calls. */
+bool llvm_infers_intrinsics(void);
+
 /* Appends the name and the feature list of the CPU this process runs on, which `--cpu native` compiles for. */
 MS_NODISCARD MS_NONNULL bool llvm_host_cpu(MsSpan library, MsStrBuild *cpu, MsStrBuild *features, MsStrBuild *why);
 

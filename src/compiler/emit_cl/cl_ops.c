@@ -55,6 +55,16 @@ void clx_zero_leaf(ClCx *cx, MirValue dst, uint32_t index, MirLeaf leaf) {
   clx_set(cx, dst, index, t == CL_F64 ? cl_f64const(f, 0.0) : (t == CL_I8 ? cl_iconst(f, CL_I8, 0) : cl_i64const(f, 0)));
 }
 
+/* Each zero dominates the following leaves of the same register type in this operation. */
+static void zero_value(ClCx *cx, MirValue dst) {
+  const MsSpan leaves = clx_value_leaves(cx, dst);
+  for (uint32_t i = 0; i < leaves.len; i++) {
+    if (i != 0 && clx_reg_type(leaves.ptr[i]) == clx_reg_type(leaves.ptr[i - 1]))
+      clx_set(cx, dst, i, clx_get(cx, dst, i - 1));
+    else clx_zero_leaf(cx, dst, i, (MirLeaf)leaves.ptr[i]);
+  }
+}
+
 void clx_copy_leaf(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from) {
   cl_fn *f = cx->fb; const cl_type want = clx_reg_type(clx_value_leaves(cx, dst).ptr[to]), have = clx_reg_type(clx_value_leaves(cx, src).ptr[from]);
   cl_val v = clx_get(cx, src, from);
@@ -209,7 +219,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
     return true;
   }
-  case MOP_Undef: clx_zero_run(cx, inst->res, 0, (uint32_t)clx_value_leaves(cx, inst->res).len); return true;
+  case MOP_Undef: zero_value(cx, inst->res); return true;
   default: *handled = false; return true;
   }
 }
@@ -234,8 +244,7 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
-    const bool is_map = !is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res));
-    if (count == 0) { for (uint32_t l = 0; l < (is_map ? MIR_MAP_WORDS : 3u); l++) clx_set(cx, inst->res, l, clx_const(cx, 0)); return true; }
+    if (count == 0) { zero_value(cx, inst->res); return true; }
     const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }
     const cl_val image = cl_data_addr(f, cx->mod->syms[sym]);
