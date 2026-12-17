@@ -1,4 +1,4 @@
-/* runtime/core/alloc.h: heap stats, stats-variant counters, bounded MsObj/deep drop, scratch slot, release hooks, C ABI. */
+/* runtime/core/alloc.h: heap report, stats-variant counters, bounded MsObj/deep drop, scratch slot, release hooks, C ABI. */
 #ifndef MS_CORE_ALLOC_H
 #define MS_CORE_ALLOC_H
 
@@ -9,7 +9,6 @@
 #include "base/alloc.h"
 #include "base/desc.h"
 
-void ms_core_heap_stats(int64_t *used, int64_t *committed);
 void ms_core_heap_report(void);
 void *msrt_alloc(size_t size);
 void *msrt_realloc(void *block, size_t size);
