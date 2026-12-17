@@ -232,7 +232,7 @@ fn resolve_path(from, path &String) String {
 		if p == ".." and not parts.is_empty() and parts[parts.length() - 1] != ".." {
 			parts.pop()
 		} else {
-			parts.append(p)
+			parts.append(p.clone())
 		}
 	}
 

@@ -1064,9 +1064,9 @@ fn var LowerFn.emit_drops_for(
 	if not self.drops_enabled { return }
 
 	sites := if is_overwrite {
-		self.overwrite_drops.get(node)
+		self.overwrite_drops.get(node).clone()
 	} else {
-		self.exit_drops.get(node)
+		self.exit_drops.get(node).clone()
 	}
 	if sites == null { return }
 

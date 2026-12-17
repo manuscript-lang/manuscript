@@ -406,8 +406,9 @@ fn solve(f &MirFunc, cfg &Cfg, fr &Frame, caps &List[List[Cap]]) Solved {
 
 // Rewrites each checked operation whose operands cannot make it overflow.
 fn rewrite(var f &MirFunc, vals &List[Interval]) Void {
-	for blk in f.blocks {
-		for id in blk.insts {
+	for bi in 0..f.blocks.length().to_int_wrapping() {
+		for at in 0..f.blocks[bi].insts.length().to_int_wrapping() {
+			id := f.blocks[bi].insts[at]
 			ii := id.to_int()
 			if f.tys[ii] != MIR_TY_INT { continue }
 

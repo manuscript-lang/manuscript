@@ -320,7 +320,7 @@ fn var Server.publish(var out &Outcome) Void {
 	var updated = List[Doc]()
 
 	for uri in uris {
-		doc := self.docs.get(uri)
+		doc := self.docs.get(uri).clone()
 		if doc == null { continue }
 		if not doc.dirty and is_standard_library(doc.uri) { continue }
 		if (
@@ -531,7 +531,7 @@ fn var Server.document_reply(id, kind &String, params &JsonValue) String? {
 		return reply_error(id, ERROR_INVALID_PARAMS, "invalid parameters")
 	}
 
-	doc := self.docs.get(uri)
+	doc := self.docs.get(uri).clone()
 	if doc == null {
 		return reply_result(id, if kind == "documentSymbol" { "[]" } else { "null" })
 	}

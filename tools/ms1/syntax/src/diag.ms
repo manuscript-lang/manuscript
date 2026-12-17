@@ -310,7 +310,7 @@ export fn classify_subcode(family, message &String) String? {
 export fn explain_diag_code(code &String) DiagCodeInfo? {
 	want := code.lower()
 	for info in diag_code_table() {
-		if info.code.lower() == want { return info }
+		if info.code.lower() == want { return info.clone() }
 	}
 	for rule in subcode_rules() {
 		if rule.code.lower() == want {

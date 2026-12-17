@@ -173,17 +173,12 @@ fn is_binary_check_tag(tag UInt8) Bool {
 	)
 }
 
-fn var OwnChecker.err(node UInt32, msg String) Void {
-	self.diags.append(Diagnostic(
-		phase: "ownership", span: self.hir.span(node).clone(), message: msg,
-		code: "MS3000"
-	))
-}
-
-fn var OwnChecker.move_err(node UInt32, msg String) Void {
-	self.move_diags.append(Diagnostic(
-		phase: "ownership", span: self.hir.span(node).clone(), message: msg,
-		code: "MS3000"
+// Only the diagnostic list changes; the analysis context stays borrowed read-only.
+fn record_error(
+	hir &HirModule, var diags &List[Diagnostic], node UInt32, msg String
+) Void {
+	diags.append(Diagnostic(
+		phase: "ownership", span: hir.span(node).clone(), message: msg, code: "MS3000"
 	))
 }
 
@@ -286,7 +281,7 @@ fn var OwnChecker.use_local(node, local_id UInt32, is_move Bool) Void {
 	if not self.in_field and not self.closing {
 		self.whole_seen[idx.to_uint64_wrapping()] = self.clock
 
-		var uses = self.whole_uses.get(idx) or List[Int]()
+		var uses = (self.whole_uses.get(idx) or List[Int]()).clone()
 		uses.append(self.clock)
 		self.whole_uses[idx] = uses
 	}
@@ -550,7 +545,9 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 			osp := self.func.local_spans.get(owner.to_uint32() or 0)
 			var at = where(self.hir, self.tables, self.def_at[owner])
 			if osp != null { at = where_span(self.tables, osp) }
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				node,
 				f"this stores a value that looks at `{name}` (bound at {at}) in a `Closeable` value declared earlier in the same block, so `{name}` would drop before `close()` runs; declare `{name}` before the `Closeable` holder, or store `.clone()` of the part you need",
 			)
@@ -578,7 +575,9 @@ fn var OwnChecker.stores_look(place, value, node UInt32) Void {
 	osp := self.func.local_spans.get(owner.to_uint32() or 0)
 	var at = where(self.hir, self.tables, self.def_at[owner])
 	if osp != null { at = where_span(self.tables, osp) }
-	self.err(
+	record_error(
+		self.hir,
+		self.diags,
 		node,
 		f"this stores a value that looks at `{name}` (bound at {at}) in a place that is used after `{name}` ends; declare the owner before the place that holds the view, or store `.clone()` of the part you need",
 	)
@@ -898,7 +897,9 @@ fn var OwnChecker.check_loop_mutate(
 			}
 		}
 
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			at_node,
 			f"cannot {verb} `{name}` while the loop at {at} iterates it; apply the change after the loop, or loop over a `.clone()` of it",
 		)
@@ -1077,7 +1078,9 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if path.is_empty() { return }
 
 	if self.hir.tag(id) == HK_FIELD_GET and self.looks_at(id) {
-		self.move_err(
+		record_error(
+			self.hir,
+			self.move_diags,
 			id,
 			f"`{path}` looks at a value its record does not own (the field is written `&`), so a new owner needs a copy; write `{path}.clone()` to copy it",
 		)
@@ -1116,7 +1119,9 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	}
 
 	if resource and element {
-		self.move_err(
+		record_error(
+			self.hir,
+			self.move_diags,
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or take it out with `pop`",
 		)
@@ -1140,7 +1145,9 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 			and self.field_read_after(f"{root}:{path}")
 		)
 		if (is_var_owner and later) or same_field_later {
-			self.move_err(
+			record_error(
+				self.hir,
+				self.move_diags,
 				id,
 				f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place, or use the field at the last use of the record to move it",
 			)
@@ -1149,7 +1156,9 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	}
 
 	if not viewed and later and owner == root {
-		self.move_err(
+		record_error(
+			self.hir,
+			self.move_diags,
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it, or use the field at the last use of the record to move it",
 		)
@@ -1159,14 +1168,18 @@ fn var OwnChecker.field_handed_on(id UInt32) Void {
 	if not viewed { return }
 
 	if resource {
-		self.move_err(
+		record_error(
+			self.hir,
+			self.move_diags,
 			id,
 			f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would close it a second time; use it in place",
 		)
 		return
 	}
 
-	self.move_err(
+	record_error(
+		self.hir,
+		self.move_diags,
 		id,
 		f"`{path}` belongs to `{self.func.local_names[root]}`, so a new owner would get a hidden copy; write `{path}.clone()` to copy it",
 	)
@@ -1206,7 +1219,9 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	if root >= self.captured.length().to_int_wrapping() { return }
 
 	if self.captured[root] {
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			report,
 			"the closure's result is a part of a value it captures, but a closure returns a new value; return a `.clone()` of the part",
 		)
@@ -1223,7 +1238,9 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	name := self.func.local_names[root]
 
 	if trimmed and not self.func.ret_borrow {
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			value,
 			f"cannot return a view of `{name}`: a returned `String` is owned and a view only borrows `{name}`; copy it with `.clone()` after the view",
 		)
@@ -1240,14 +1257,18 @@ fn var OwnChecker.closure_result(value, report, item UInt32) Void {
 	if self.func.ret_borrow {
 		if self.holds_param(root) { return }
 
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			report,
 			f"the closure's result is a part of `{name}`, which is not marked `hold`; mark the parameter `hold` or return a `.clone()` of the part",
 		)
 		return
 	}
 
-	self.err(
+	record_error(
+		self.hir,
+		self.diags,
 		report,
 		f"the closure's result is a part of `{name}`, but a closure returns a new value; return a `.clone()` of the part",
 	)
@@ -1286,7 +1307,9 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 		if not (self.views[self.root[lo]] or self.views[lo]) { return }
 
 		name := self.func.local_names[lo]
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			operand,
 			f"`{name}` is a borrow, so `?` cannot move its error out; write `{name}.clone()?` to relay a copy, or take it from an owner",
 		)
@@ -1341,7 +1364,9 @@ fn var OwnChecker.check_try(id UInt32, move_target Bool) Void {
 	if not borrows_place { return }
 
 	shown := declared_name(self.hir.funcs[callee].name)
-	self.err(
+	record_error(
+		self.hir,
+		self.diags,
 		operand,
 		f"the result of `{shown}(..)` is a borrow of its arguments, so `?` cannot move its error out; write `{shown}(..).clone()?` to relay a copy, or take it from an owner",
 	)
@@ -1374,7 +1399,9 @@ fn var OwnChecker.trim_of_temporary(id UInt32) Void {
 	text := self.chain_text(id)
 	if text.is_empty() { return }
 
-	self.err(
+	record_error(
+		self.hir,
+		self.diags,
 		id,
 		f"`{text}` borrows a temporary value that is gone when this statement ends; store `.clone()` of it",
 	)
@@ -1440,7 +1467,9 @@ fn var OwnChecker.note_part_of_closing_temporary(
 	text := self.call_short_text(call)
 	if text.is_empty() { return }
 
-	self.err(
+	record_error(
+		self.hir,
+		self.diags,
 		call,
 		f"`{text}` borrows a part of a temporary that closes when this statement ends; bind the owner first and borrow from it",
 	)
@@ -1580,7 +1609,9 @@ fn var OwnChecker.check_promise_mutations(id UInt32) Void {
 		reported.add(lo)
 
 		name := self.func.local_names[lo]
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			ch.node,
 			f"this closure is kept by the runtime (a promise), so it only reads what it captures, but it changes `{name}`; clone the value inside the closure, or send changes through a pipe to one owner",
 		)
@@ -1645,8 +1676,8 @@ fn var OwnChecker.check_bound_method_callback(id UInt32) Void {
 			if self.root[lo] != recv_root { continue }
 
 			msg := f"cannot change `{recv_name}` while `{callee_name}` borrows it (method value, at {at}); finish using `{callee_name}` before this, or build `{callee_name}` from a clone: bind `.clone()` of the captured value first and capture that binding"
-			self.err(ch.node, msg.clone())
-			self.err(arg, msg)
+			record_error(self.hir, self.diags, ch.node, msg.clone())
+			record_error(self.hir, self.diags, arg, msg)
 			break
 		}
 	}
@@ -1806,13 +1837,16 @@ fn var OwnChecker.check_call_overlaps(id UInt32, is_indirect Bool) Void {
 		}
 	}
 
-	self.check_ops_overlaps(id, ops, callee_name, is_indirect, is_method)
+	diag := self.check_ops_overlaps(id, ops, callee_name, is_indirect, is_method)
+	if diag != null {
+		self.diags.append(diag)
+	}
 }
 
-fn var OwnChecker.check_ops_overlaps(
+fn OwnChecker.check_ops_overlaps(
 	id UInt32, ops &List[UInt32], callee_name &String, is_indirect, is_method Bool
-) Void {
-	if ops.length() < 2 { return }
+) Diagnostic? {
+	if ops.length() < 2 { return null }
 
 	cmap := self.closure_map()
 	var held_writes = List[List[Int]]()
@@ -1980,13 +2014,16 @@ fn var OwnChecker.check_ops_overlaps(
 			} else {
 				f"argument `{raw_j}`"
 			}
-			self.err(
-				id,
-				f"{i_disp} of `{callee_name}` is moved or changed in place but overlaps {j_disp}; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
+			return Diagnostic(
+				phase: "ownership",
+				span: self.hir.span(id).clone(),
+				message: f"{i_disp} of `{callee_name}` is moved or changed in place but overlaps {j_disp}; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
+				code: "MS3000",
 			)
-			return
 		}
 	}
+
+	return null
 }
 
 // A closure reads what it captures; one that outlives the statement (passed to a
@@ -2497,7 +2534,9 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 				} else {
 					"get"
 				}
-				self.err(
+				record_error(
+					self.hir,
+					self.diags,
 					cur,
 					f"`{shown}` returns a reference into `{self.path_text(recv)}`, which this position would keep; store `.clone()` of it, or use it in place",
 				)
@@ -2527,7 +2566,9 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 					}
 
 					shown := callee_short_name(cf)
-					self.err(
+					record_error(
+						self.hir,
+						self.diags,
 						cur,
 						f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
 					)
@@ -2555,7 +2596,9 @@ fn var OwnChecker.check_view_kept(rhs UInt32, include_ret_borrow Bool = true) Bo
 		src_text := self.expr_text(src)
 
 		if not src_text.is_empty() {
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				rhs,
 				f"`{op}` borrows `{src_text}`, which this position would keep; store `.clone()` of it, or use it in place",
 			)
@@ -2596,7 +2639,9 @@ fn var OwnChecker.result_part(value UInt32) Void {
 
 			if not text.is_empty() {
 				self.reported_result = true
-				self.err(
+				record_error(
+					self.hir,
+					self.diags,
 					vbase,
 					f"`{text}` borrows a temporary value that is gone when this function returns; return `.clone()` of it",
 				)
@@ -2611,7 +2656,9 @@ fn var OwnChecker.result_part(value UInt32) Void {
 				name := self.func.local_names[rroot]
 				kind := if self.hir.ty(vbase) == TY_BYTES { "Bytes" } else { "String" }
 				self.reported_result = true
-				self.err(
+				record_error(
+					self.hir,
+					self.diags,
 					vbase,
 					f"cannot return a view of `{name}`: a returned `{kind}` is owned and a view only borrows `{name}`; copy it with `.clone()` after the view",
 				)
@@ -2690,7 +2737,9 @@ fn var OwnChecker.result_part(value UInt32) Void {
 	if top == HK_STR_TRIM and root >= self.func.param_names.length().to_int_wrapping() {
 		name := self.func.local_names[root]
 		self.reported_result = true
-		self.err(
+		record_error(
+			self.hir,
+			self.diags,
 			value,
 			f"cannot return a view of `{name}`: a returned `String` is owned and a view only borrows `{name}`; copy it with `.clone()` after the view",
 		)
@@ -2847,12 +2896,16 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 				and not is_fn_ty(self.func.param_types[src])
 			) {
 				if no_clone {
-					self.move_err(
+					record_error(
+						self.hir,
+						self.move_diags,
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: the caller keeps it, and a `var` is a value of its own; it has no `.clone()`, so use `{sname}` in place, or take it with a `move` parameter",
 					)
 				} else {
-					self.move_err(
+					record_error(
+						self.hir,
+						self.move_diags,
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: the caller keeps it, and a `var` is a value of its own; copy it with `{sname}.clone()`, or change it in place through `{sname}`",
 					)
@@ -2866,12 +2919,16 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 				or (self.root[src] != src and not self.synthetic(self.root[src]))
 			) {
 				if no_clone {
-					self.move_err(
+					record_error(
+						self.hir,
+						self.move_diags,
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: it is borrowed, and a `var` is a value of its own; it has no `.clone()`, so use `{sname}` in place",
 					)
 				} else {
-					self.move_err(
+					record_error(
+						self.hir,
+						self.move_diags,
 						check_rhs,
 						f"`var {vname}` cannot take `{sname}`: it is borrowed, and a `var` is a value of its own; copy it with `{sname}.clone()`",
 					)
@@ -2897,7 +2954,9 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		recv := self.hir.lhs(check_rhs)
 
 		if self.path_root(recv) >= 0 and not self.copies(self.hir.ty(recv)) {
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				check_rhs,
 				f"`first` returns a reference into `{self.path_text(recv)}`, which this position would keep; store `.clone()` of it, or use it in place",
 			)
@@ -2936,7 +2995,9 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 			if self.path_root(arg) < 0 or self.copies(self.hir.ty(arg)) { continue }
 
 			shown := declared_name(self.hir.funcs[callee].name)
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				check_rhs,
 				f"`{shown}` returns a reference into `{self.path_text(arg)}`, which this position would keep; store `.clone()` of it, or use it in place",
 			)
@@ -2958,7 +3019,9 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		root >= self.func.param_names.length().to_int_wrapping()
 		and self.func.local_mut[root] and self.holds_resource(self.hir.ty(rhs))
 	) {
-		self.move_err(
+		record_error(
+			self.hir,
+			self.move_diags,
 			rhs,
 			f"`var {self.func.local_names[lid.to_int()]}` cannot take the resource `{path}`: it would leave `{self.func.local_names[root]}` with a hole; use it in place, or take it with `part := {path}` and refill `{path} = ...` in the next statement",
 		)
@@ -2975,7 +3038,9 @@ fn var OwnChecker.var_takes(lid, rhs UInt32, is_def Bool = false) Bool {
 		return false
 	}
 
-	self.move_err(
+	record_error(
+		self.hir,
+		self.move_diags,
 		rhs,
 		f"`var {self.func.local_names[lid.to_int()]}` cannot take `{path}`: the caller keeps it, and a `var` is a value of its own; copy it with `{path}.clone()`, or change it in place through `{self.func.local_names[root]}`",
 	)
@@ -3006,7 +3071,7 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 
 		if named {
 			key := f"{self.path_root(id)}:{path}"
-			var uses = self.field_uses.get(key) or List[Int]()
+			var uses = (self.field_uses.get(key) or List[Int]()).clone()
 			uses.append(self.clock)
 			self.field_uses[key.clone()] = uses
 			self.field_seen[key] = self.clock
@@ -3094,7 +3159,9 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 	if tag == HK_VALUE_CLONE {
 		recv := self.hir.lhs(id)
 		if self.holds_look(self.hir.ty(recv)) {
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				id,
 				"a value with a `&` field looks at another value, so it has no copy of its own; clone the part you need, such as its items",
 			)
@@ -3393,7 +3460,10 @@ fn var OwnChecker.check_expr(id UInt32, move_target Bool) Void {
 		ex := self.hir.rhs(id).to_int()
 		key := self.hir.extra[ex]
 		put := self.hir.extra[ex + 1]
-		self.check_ops_overlaps(id, [key, put], "[]=", false, false)
+		diag := self.check_ops_overlaps(id, [key, put], "[]=", false, false)
+		if diag != null {
+			self.diags.append(diag)
+		}
 
 		// An element assignment is its own statement wherever it is nested.
 		outer := self.stmt
@@ -3724,7 +3794,9 @@ fn var OwnChecker.check_block(block_id UInt32, move_last Bool = false) Void {
 							visited
 						)
 						if hw.contains(self.root[recv_root]) {
-							self.err(
+							record_error(
+								self.hir,
+								self.diags,
 								block_id,
 								f"the receiver `{self.path_text(recv_val)}` of `for_each` is moved or changed in place but overlaps the closure at {where(self.hir, self.tables, fn_h)}; a moved or changed value cannot also be read or changed through another operand, so pass distinct variables or clone one first",
 							)
@@ -3897,7 +3969,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 					and self.hir.tag(self.hir.lhs(last)) == HK_LIST_GET_OPT
 				) {
 					recv_text := self.path_text(self.hir.lhs(self.hir.lhs(last)))
-					self.err(
+					record_error(
+						self.hir,
+						self.diags,
 						rhs,
 						f"`{recv_text}.get_or(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
 					)
@@ -3978,7 +4052,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and self.holds_resource(vty)
 		) {
 			recv_text := self.path_text(self.hir.lhs(value))
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				value,
 				f"`{recv_text}.get(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
 			)
@@ -4000,7 +4076,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 				and self.hir.tag(self.hir.lhs(last)) == HK_LIST_GET_OPT
 			) {
 				recv_text := self.path_text(self.hir.lhs(self.hir.lhs(last)))
-				self.err(
+				record_error(
+					self.hir,
+					self.diags,
 					value,
 					f"`{recv_text}.get_or(..)` reads an element that `{recv_text}` keeps, and this position would close it a second time; use it in place",
 				)
@@ -4013,7 +4091,9 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 			and (self.holds_resource(vty) or self.is_iface(vty))
 		) {
 			path := self.path_text(self.hir.lhs(value))
-			self.err(
+			record_error(
+				self.hir,
+				self.diags,
 				value,
 				f"cannot move `{path} or ..` out: it is read in place from `{path}`, which keeps it; it has one owner and no `clone`, so use it in place or move `{path}` itself",
 			)
@@ -4161,56 +4241,6 @@ fn var OwnChecker.check_stmt(id UInt32) Void {
 	self.check_expr(id, false)
 }
 
-fn own_checker_new(
-	hold hir &HirModule, hold cloned, resources &List[Bool],
-	hold tables &List[LineTable], hold sources &List[String], hold func &HirFunc,
-	hold cf &ClosureFacts, last_use, last_by List[Int], field_last Map[String, Int],
-	whole_last List[Int], loop_end Map[UInt32, Int], closure_at UInt32
-) OwnChecker {
-	var state = func.local_types.map(t => OWN_UNINIT)
-	var views = func.local_types.map(t => false)
-	var root = (0..func.local_types.length().to_int_wrapping()).map(i => i)
-
-	for i in 0..func.param_names.length().to_int_wrapping() {
-		is_var := (
-			i < func.param_is_var.length().to_int_wrapping() and func.param_is_var[i]
-		)
-		mode := if i < func.param_modes.length().to_int_wrapping() {
-			func.param_modes[i]
-		} else {
-			0
-		}
-		views[i.to_uint64_wrapping()] = (
-			not func.param_modes.is_empty() and not is_var and mode != 1
-			and not is_fn_ty(func.param_types[i])
-		)
-		state[i.to_uint64_wrapping()] = OWN_LIVE
-	}
-
-	return OwnChecker(
-		hir: hir, cloned: cloned, resources: resources, tables: tables,
-		sources: sources, func: func, cf: cf, state: state, diags: List[Diagnostic](),
-		moved_at: func.local_types.map(t => HIR_NONE), views: views, root: root,
-		bound_at: func.local_types.map(t => HIR_NONE),
-		broken: func.local_types.map(t => HIR_NONE),
-		broke_by_move: func.local_types.map(t => false),
-		seen: func.local_types.map(t => 0), last_use: last_use,
-		seen_by: func.local_types.map(t => 0), last_by: last_by, field_last: field_last,
-		whole_seen: func.local_types.map(t => 0), whole_last: whole_last,
-		loop_end: loop_end, ends: Map[UInt32, Int](),
-		captured: func.local_types.map(t => false), scope: func.local_types.map(t => 0),
-		def_at: func.local_types.map(t => HIR_NONE),
-		item_of_local: func.local_types.map(t => false),
-		mutable: func.local_types.map(t => false),
-		item_src: func.local_types.map(t => -1),
-		env_field: func.local_types.map(t => -1),
-		closure_of: func.local_types.map(t => HIR_NONE),
-		probe_of: func.local_types.map(t => -1), closure_at: closure_at,
-		list_has_held: func.local_types.map(t => false),
-		list_has_owned: func.local_types.map(t => false)
-	)
-}
-
 fn check_func_ownership(
 	hir &HirModule, func &HirFunc, var diags, move_diags &List[Diagnostic],
 	tables &List[LineTable], sources &List[String], cloned &List[Bool],
@@ -4286,10 +4316,50 @@ fn check_func_ownership(
 	var reported_loop_mut = Set[UInt32]()
 
 	for pass in 0..2 {
-		var checker = own_checker_new(
-			hir, cloned, resources, tables, sources, func, cf, last_use.clone(),
-			last_by.clone(), field_last.clone(), whole_last.clone(), loop_end.clone(),
-			closures.get(func.id) or HIR_NONE
+		var state = func.local_types.map(t => OWN_UNINIT)
+		var views = func.local_types.map(t => false)
+		var root = (0..func.local_types.length().to_int_wrapping()).map(i => i)
+
+		for i in 0..func.param_names.length().to_int_wrapping() {
+			is_var := (
+				i < func.param_is_var.length().to_int_wrapping()
+				and func.param_is_var[i]
+			)
+			mode := if i < func.param_modes.length().to_int_wrapping() {
+				func.param_modes[i]
+			} else {
+				0
+			}
+			views[i.to_uint64_wrapping()] = (
+				not func.param_modes.is_empty() and not is_var and mode != 1
+				and not is_fn_ty(func.param_types[i])
+			)
+			state[i.to_uint64_wrapping()] = OWN_LIVE
+		}
+
+		var checker = OwnChecker(
+			hir: hir, cloned: cloned, resources: resources, tables: tables,
+			sources: sources, func: func, cf: cf, state: state,
+			diags: List[Diagnostic](), moved_at: func.local_types.map(t => HIR_NONE),
+			views: views, root: root, bound_at: func.local_types.map(t => HIR_NONE),
+			broken: func.local_types.map(t => HIR_NONE),
+			broke_by_move: func.local_types.map(t => false),
+			seen: func.local_types.map(t => 0), last_use: last_use.clone(),
+			seen_by: func.local_types.map(t => 0), last_by: last_by.clone(),
+			field_last: field_last.clone(), whole_seen: func.local_types.map(t => 0),
+			whole_last: whole_last.clone(), loop_end: loop_end.clone(),
+			ends: Map[UInt32, Int](), captured: func.local_types.map(t => false),
+			scope: func.local_types.map(t => 0),
+			def_at: func.local_types.map(t => HIR_NONE),
+			item_of_local: func.local_types.map(t => false),
+			mutable: func.local_types.map(t => false),
+			item_src: func.local_types.map(t => -1),
+			env_field: func.local_types.map(t => -1),
+			closure_of: func.local_types.map(t => HIR_NONE),
+			probe_of: func.local_types.map(t => -1),
+			closure_at: closures.get(func.id) or HIR_NONE,
+			list_has_held: func.local_types.map(t => false),
+			list_has_owned: func.local_types.map(t => false)
 		)
 		checker.field_uses_prev = field_uses.clone()
 		checker.whole_uses_prev = whole_uses.clone()
@@ -4372,7 +4442,9 @@ fn check_func_ownership(
 		if checker.borrowed_return_node != HIR_NONE {
 			if checker.owned_return_node != HIR_NONE {
 				at := where(hir, tables, checker.borrowed_return_node)
-				checker.err(
+				record_error(
+					checker.hir,
+					checker.diags,
 					checker.owned_return_node,
 					f"this function returns a reference into its arguments at {at} but a new value here; return `.clone()` of the part there, or build a new value on every path",
 				)
