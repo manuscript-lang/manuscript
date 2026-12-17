@@ -1,7 +1,7 @@
 // conform: tags=stdlib-testing,strings,testing,tier-stdlib,try-result
 // conform: phase=test
 import (
-	load_dotenv from "@std/os/dotenv.ms",
+	load_dotenv from "@std/data/dotenv.ms",
 	env_vars, set_env, unset_env from "@std/os/env.ms",
 	temporary, write_file from "@std/os/fs.ms",
 	path from "@std/os/path.ms",
