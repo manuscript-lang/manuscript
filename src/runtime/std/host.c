@@ -50,9 +50,6 @@ static uint8_t text_out(FillText fill, const char *operation, bool path, MsStrin
 
 /* ---- process ---- */
 
-int64_t ms_host_pid(void) { return uv_os_getpid(); }
-int64_t ms_host_ppid(void) { return uv_os_getppid(); }
-
 uint8_t ms_host_priority(int64_t pid, int64_t *out, MsErr *err) {
   int priority = 0;
   const int rc = uv_os_getpriority((uv_pid_t)pid, &priority);
@@ -82,7 +79,7 @@ uint8_t ms_host_set_title(const MsString *title, MsErr *err) {
 
 /* The executable path: uv_exepath truncates silently when the buffer is short, so a result that fills it is read again with
  * a larger one. */
-uint8_t ms_host_executable(MsString *out, MsErr *err) {
+uint8_t ms_host_executable_and_pids(int64_t *pid, int64_t *parent_pid, MsString *out, MsErr *err) {
   char stack_buf[TEXT_START];
   size_t capacity = sizeof stack_buf, size = 0;
   char *buffer = stack_buf;
@@ -98,6 +95,10 @@ uint8_t ms_host_executable(MsString *out, MsErr *err) {
   uint8_t status = ms_std_uv(rc, "executable", no_name(), err);
   if (rc == 0 && !take_text(buffer, size, false, out)) status = ms_std_status(MS_STATUS_UNSUPPORTED, err);
   if (buffer != stack_buf) ms_free(buffer);
+  if (status == MS_STATUS_OK) {
+    *pid = uv_os_getpid();
+    *parent_pid = uv_os_getppid();
+  }
   return status;
 }
 

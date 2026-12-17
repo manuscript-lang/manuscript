@@ -3,20 +3,9 @@
 import (
 	lines from "@std/io/steps.ms",
 	env, env_vars, set_env, unset_env from "@std/os/env.ms",
-	CommandOutput,
-	RunOptions,
-	SpawnOptions,
-	Stdio,
-	args,
-	process_info,
-	run,
+	CommandOutput, RunOptions, SpawnOptions, Stdio, args, process_info, run,
 	spawn from "@std/os/process.ms",
-	Endianness,
-	Os,
-	dev_null,
-	end_of_line,
-	endianness,
-	os,
+	Endianness, Os, dev_null, end_of_line, endianness, os,
 	system_info from "@std/os/system.ms",
 	expect_equal, expect_false, expect_not_equal, expect_true from "@std/test/test.ms",
 )
@@ -39,6 +28,12 @@ test "CLI test roots have empty arguments and host metadata agrees" {
 			or process.architecture != info.architecture
 		)
 	)?
+
+	no_ids := os() == Os.Windows
+	expect_equal(process.uid == null, no_ids)?
+	expect_equal(process.gid == null, no_ids)?
+	expect_equal(process.effective_uid == null, no_ids)?
+	expect_equal(process.effective_gid == null, no_ids)?
 	expect_true(endianness() == Endianness.Little or endianness() == Endianness.Big)?
 	expect_false(end_of_line() != "\n" and end_of_line() != "\r\n")?
 	expect_not_equal(os(), Os.Other)?

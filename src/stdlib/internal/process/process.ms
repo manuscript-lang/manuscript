@@ -8,11 +8,11 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
-	ms_arg_count, ms_arg_text, ms_host_chdir, ms_host_cpu_count, ms_host_executable,
-	ms_host_pid, ms_host_ppid, ms_host_priority, ms_host_set_env, ms_host_set_priority,
-	ms_host_set_title, ms_host_unset_env, ms_os_env_bytes, ms_os_identity,
-	ms_os_set_groups, ms_os_set_identity, ms_os_user_groups, ms_process_signal_free,
-	ms_process_subprocess_free, msstd_process_command_run_raw,
+	ms_arg_count, ms_arg_text, ms_host_chdir, ms_host_cpu_count,
+	ms_host_executable_and_pids, ms_host_priority, ms_host_set_env,
+	ms_host_set_priority, ms_host_set_title, ms_host_unset_env, ms_os_credentials,
+	ms_os_env_bytes, ms_os_set_groups, ms_os_set_identity, ms_os_user_groups,
+	ms_process_signal_free, ms_process_subprocess_free, msstd_process_command_run_raw,
 	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw,
 	msstd_sys_platform_bits from "@std/internal/abi/process.ms",
@@ -85,19 +85,23 @@ export fn msstd_system_is_windows() Bool {
 	return msstd_system_os() == 2
 }
 
-fn os_name_of(code Int) String {
-	return match code {
+fn os_name_of(bits Int) String {
+	return match bits & 3 {
 		2 => "windows"
 		1 => "darwin"
 		_ => "linux"
 	}
 }
 
+fn architecture_of(bits Int) String {
+	return if (bits & 4) != 0 { "arm64" } else { "amd64" }
+}
+
 export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
-	arch := if (bits & 4) != 0 { "arm64".clone() } else { "amd64".clone() }
 	return SystemInfo(
-		os: os_name_of(bits & 3), architecture: arch, cpu_count: ms_host_cpu_count()
+		os: os_name_of(bits), architecture: architecture_of(bits),
+		cpu_count: ms_host_cpu_count()
 	)
 }
 
@@ -330,20 +334,21 @@ export fn msstd_process_replace(
 	)
 }
 
-fn host_identity(which Int) UInt? {
-	raw := ms_os_identity(which)
-	if raw < 0 { return null }
-
-	return raw.to_uint64()
-}
-
 export fn msstd_process_info() ProcessInfo! {
-	exe := ms_host_executable()?
-	sys := msstd_system_info()
+	var pid = 0
+	var parent_pid = 0
+	exe := ms_host_executable_and_pids(pid, parent_pid)?
+	bits := msstd_sys_platform_bits()
+	arguments := arguments_from(0)
+	var uid = 0
+	var gid = 0
+	var effective_uid = 0
+	var effective_gid = 0
+	ms_os_credentials(uid, gid, effective_uid, effective_gid)
 	return ok(ProcessInfo(
-		pid: ms_host_pid(), parent_pid: ms_host_ppid(), executable: exe,
-		arguments: arguments_from(0), os: sys.os.clone(),
-		architecture: sys.architecture, uid: host_identity(0), gid: host_identity(1),
-		effective_uid: host_identity(2), effective_gid: host_identity(3)
+		pid: pid, parent_pid: parent_pid, executable: exe, arguments: arguments,
+		os: os_name_of(bits), architecture: architecture_of(bits), uid: uid.to_uint64(),
+		gid: gid.to_uint64(), effective_uid: effective_uid.to_uint64(),
+		effective_gid: effective_gid.to_uint64()
 	))
 }

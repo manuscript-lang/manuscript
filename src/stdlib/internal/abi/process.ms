@@ -25,7 +25,8 @@ export extern fn ms_os_parse_f64(text String) Float
 
 export extern fn ms_os_parse_f32(text String) Float32
 
-export extern fn ms_os_identity(which Int) Int
+// The host writes -1 for every unavailable numeric id.
+export extern fn ms_os_credentials(var uid, gid, effective_uid, effective_gid &Int) Void
 
 export extern fn ms_os_set_identity(which Int, id UInt32) Void!
 
@@ -113,11 +114,7 @@ export extern fn ms_host_title() String!
 
 export extern fn ms_host_set_title(title String) Void!
 
-export extern fn ms_host_executable() String!
-
-export extern fn ms_host_pid() Int
-
-export extern fn ms_host_ppid() Int
+export extern fn ms_host_executable_and_pids(var pid, parent_pid &Int) String!
 
 export extern fn msstd_process_command_run_raw(
 	program String, arguments List[String], input Bytes, limit UInt, timeout_ns Int,
