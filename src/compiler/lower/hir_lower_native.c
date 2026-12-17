@@ -25,7 +25,7 @@ bool hl_is_len_or_empty_method(const MsCheckProgram *prog, const MsMethodEntry *
 
 MirValue hl_emit_len_or_empty_val(Lower *cx, MirBuilder *b, MirValue recv, MirTy rty, MirTy dst_ty, bool is_empty) {
   MirValue len = MIR_NONE;
-  if (rty == MIR_STR) len = mir_b_emit1(b, MOP_StrBytes, recv, mir_imm_none(), MIR_INT);
+  if (rty == MIR_STR) len = mir_b_emit1(b, MOP_Leaf, recv, mir_imm_kind(MWD_LEN), MIR_INT);
   else lower_buf_parts(cx->module, b, recv, rty, NULL, &len, NULL);
   if (is_empty) {
     const MirTy lty = mir_b_ty(b, len);

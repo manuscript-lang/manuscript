@@ -186,7 +186,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
            inst->res != MIR_NONE && inst->imm.c < d->alt_nargs ? sf_alias_to(fold, inst, d->alt_args[inst->imm.c]) : true;
   }
   case MOP_Leaf:
-    if (mir_word_is(inst, MWD_LEN) && inst->nargs > 0) {
+    if (mir_word_is(inst, MWD_LEN) && inst->nargs > 0 && mir_value_ty(e->f, inst->args[0]) != MIR_STR) {
       MirValue v = inst->args[0];
       for (int hop = 0; hop < 8; hop++) {
         const SfVal *d = sf_def(e, v);

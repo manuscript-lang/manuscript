@@ -199,7 +199,7 @@ static void expand_join(Expander *e, const MirInst *inst, MirBlockData *cur) {
   for (uint32_t at = first; at < inst->nargs; at++) {
     const MirValue piece = inst->args[at]; const MirTy pty = mir_value_ty(e->func, piece);
     if (pty == MIR_INT || pty == MIR_UINT64) { data[at] = emit_slot_bytes(e, cur, 24, loc); const MirValue wr[2] = {piece, data[at]}; lens[at] = emit_call(e, cur, pty == MIR_INT ? format : uformat, wr, 2, MIR_INT, loc); }
-    else { lens[at] = emit(e, cur, MOP_StrBytes, &piece, 1, mir_imm_none(), MIR_INT, loc); data[at] = emit(e, cur, MOP_StrData, &piece, 1, mir_imm_none(), MIR_PTR, loc); }
+    else { lens[at] = emit(e, cur, MOP_Leaf, &piece, 1, mir_imm_kind(MWD_LEN), MIR_INT, loc); data[at] = emit(e, cur, MOP_Leaf, &piece, 1, mir_imm_kind(MWD_DATA), MIR_PTR, loc); }
     total = total == MIR_NONE ? lens[at] : emit_pure2(e, cur, MOP_IAdd, total, lens[at], loc);
   }
   MirValue text = frame, cursor = MIR_NONE;

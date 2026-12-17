@@ -270,18 +270,6 @@ bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = false; return true;
 }
 
-/* ---- unchecked lists ---- */
-
-bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled) {
-  *handled = true;
-  if ((MirOp)inst->op == MOP_Leaf) {
-    clx_copy_leaf(cx, inst->res, 0, inst->args[0], mir_word_leaf((MirWord)inst->imm.a));
-    return true;
-  }
-  *handled = false;
-  return true;
-}
-
 /* ---- options and function lowering ---- */
 
 void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count) {
@@ -420,7 +408,7 @@ static void set_place(ClCx *cx, MirLoc loc, uint32_t body) {
 static bool lower_instruction(ClCx *cx, const MirInst *inst) {
   typedef bool (*OpFn)(ClCx *, const MirInst *, bool *);
   static const OpFn ops[] = {clx_scalar_op, clx_vector_op, clx_checked_op, clx_record_op, clx_data_op, clx_alt_op,
-                             clx_list_op, clx_closure_op, clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
+                             clx_closure_op, clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
   bool handled = false, ok = true;
   for (size_t i = 0; i < MS_COUNT_OF(ops) && !handled; i++) ok = ops[i](cx, inst, &handled);
   if (!handled) { cx->why = mir_op_info[inst->op].name; return false; }

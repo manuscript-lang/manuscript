@@ -118,6 +118,5 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
 cl_func clx_post_func(ClModule *mod, ClPost post);
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled);
-bool clx_list_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 #endif
