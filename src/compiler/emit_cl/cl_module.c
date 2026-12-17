@@ -134,8 +134,8 @@ static cl_val clx_ref_address(ClCx *cx, MirRef ref) {
 
 bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  if (inst->op == MOP_TypeDesc) {
-    const MirRef ref = mir_data_desc(cx->mod->data, (MirTy)inst->imm.a);
+  if (inst->op == MOP_StaticAddr) {
+    const MirRef ref = mir_static_ref(cx->mod->data, inst);
     if (ref.kind == MREF_RUNTIME && ref.runtime.len == 0) { cx->why = "typedesc of a type the data table did not see"; return false; }
     clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
   }

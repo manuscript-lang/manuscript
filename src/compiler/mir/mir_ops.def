@@ -55,8 +55,7 @@ MIR_OP(PtrAlt, "ptr.alt", 1, MIR_E_READS) /* `ptr` to an alternative in memory: 
 MIR_OP(PtrAdd, "ptr.add", 1, 0)
 MIR_OP(PtrOf, "ptr.of", 1, MIR_E_READS) /* a read-only address of the borrowed value: where a by-value parameter already lives behind a pointer, that pointer; else a copy in the frame */
 MIR_OP(Call, "call", 1, MIR_E_READS|MIR_E_WRITES|MIR_E_FAULTS|MIR_E_OWNERSHIP|MIR_E_ALLOC|MIR_E_IO)
-MIR_OP(TypeDesc, "typedesc", 1, 0)
+MIR_OP(StaticAddr, "static.addr", 1, 0) /* MI_FUNC entry or MI_TY descriptor address, resolved after data placement */
 MIR_OP(Shape, "shape", 1, 0)
-MIR_OP(FuncAddr, "func.addr", 1, 0)
 MIR_OP(DepthEnter, "depth.enter", 0, MIR_E_FAULTS|MIR_E_IO)
 MIR_OP(StackNear, "stack.near", 1, MIR_E_IO)

@@ -67,7 +67,7 @@ MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
     entry = lower_b_finish(&b);
     m->funcs.ptr[entry].linkage = ML_INTERNAL;
   }
-  return mir_b_emit0(hl->b, MOP_FuncAddr, mir_imm_func(entry), MIR_PTR);
+  return mir_b_emit0(hl->b, MOP_StaticAddr, mir_imm_func(entry), MIR_PTR);
 }
 
 /* ---- C struct ABI load, store, and field offset helpers ---- */

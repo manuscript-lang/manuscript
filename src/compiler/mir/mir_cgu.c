@@ -89,12 +89,16 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
       const MirInst *inst = &blk->insts.ptr[ii]; sparse_mark(&sc->ref_file, inst->loc.file, gen);
       switch ((MirOp)inst->op) {
       case MOP_Call: if (mir_call_fn(inst)) sparse_mark(&sc->ref_fn, inst->imm.a, gen); else if (mir_call_ext(inst)) sparse_mark(&sc->ref_ext, inst->imm.a, gen); break;
-      case MOP_FuncAddr: sparse_mark(&sc->ref_fn, inst->imm.a, gen); break;
       case MOP_Lit: if (mir_lit_str(inst)) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); else mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
       case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
       case MOP_AltNew: case MOP_AltView: { const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b); if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen); break; }
       case MOP_IfaceNew: case MOP_IfaceBorrow: case MOP_IfaceIs: mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen); break;
-      case MOP_TypeDesc: case MOP_Shape: { const MirRef r = inst->op == MOP_TypeDesc ? mir_data_desc(data, (MirTy)inst->imm.a) : mir_data_shape(data, (MirTy)inst->imm.a); if (r.kind == MREF_DATA) sparse_mark(&sc->ref_dat, r.index, gen); break; }
+      case MOP_StaticAddr: {
+        const MirRef r = mir_static_ref(data, inst);
+        if (r.kind != MREF_RUNTIME) sparse_mark(r.kind == MREF_FUNC ? &sc->ref_fn : &sc->ref_dat, r.index, gen);
+        break;
+      }
+      case MOP_Shape: { const MirRef r = mir_data_shape(data, (MirTy)inst->imm.a); if (r.kind == MREF_DATA) sparse_mark(&sc->ref_dat, r.index, gen); break; }
       default: break;
       }
     }
