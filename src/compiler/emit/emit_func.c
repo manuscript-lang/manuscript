@@ -354,7 +354,9 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
     ms_strbuild_printf(out, ")%s nounwind%s\n", cold ? " cold noinline" : "", cx->pure ? " willreturn nofree nosync memory(none)" : "");
     return;
   }
-  const char *inl = cold ? " cold noinline"
+  const bool big_loopfree = func->blocks.len >= 700 && !func_has_loop(func);
+  const char *inl = big_loopfree ? " noinline optnone"
+                         : cold ? " cold noinline"
                          : func->inline_hint == MINL_NEVER ? " noinline"
                          : func->inline_hint == MINL_ALWAYS ? " alwaysinline"
                          : func_unwind_hint(cx, func) ? " inlinehint" : "";

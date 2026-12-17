@@ -414,16 +414,19 @@ static bool dp_insert_enter(MirFunc *func) {
 static int64_t dp_by_address(MirLayouts *lay, MirTy ty) { const uint32_t sz = mir_type_mem(lay, ty).size; return sz > 16 ? (int64_t)sz : 0; }
 
 static int64_t dp_frame_bound(MirLayouts *lay, const MirFunc *f) {
-  int64_t bytes = 8 * (int64_t)f->values.len;
-  for (size_t b = 0; b < f->blocks.len; b++)
+  int64_t bytes = 0;
+  for (size_t b = 0; b < f->blocks.len; b++) {
+    bytes += 8 * (int64_t)f->blocks.ptr[b].params.len;
     for (size_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
+      if (inst->res != MIR_NONE) bytes += 8;
       if (inst->op == MOP_Slot) bytes += inst->imm.tag == MI_INT ? inst->imm.i : (int64_t)mir_type_mem(lay, inst->imm.a).size;
       else if (mir_op_is_call((MirOp)inst->op)) {
         for (uint32_t a = 0; a < inst->nargs; a++) bytes += dp_by_address(lay, mir_value_ty(f, inst->args[a]));
         bytes += inst->res != MIR_NONE ? dp_by_address(lay, mir_value_ty(f, inst->res)) : 0;
       }
     }
+  }
   return bytes;
 }
 

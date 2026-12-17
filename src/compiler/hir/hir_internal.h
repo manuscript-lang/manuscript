@@ -25,7 +25,10 @@ void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, Hir
 void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);
-HirPlaceId hir_find_switch_arm_scrutinee(const MsCheckProgram *prog, const HirFunc *fn, HirBlock bi, uint32_t nplaces);
+void hir_promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces);
+void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
+                                const uint32_t *active, uint32_t n_active, HirBlockData *bb);
+HirPlaceId *hir_build_switch_arm_scrutinees(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces);
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
 bool hir_is_generic_apply(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
@@ -57,10 +60,17 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
 bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);
-void hir_add_op_live(const HirFunc *fn, HirOperand op, uint64_t *bits);
-void hir_live_assign_step(const HirFunc *fn, HirStmt s, uint64_t *cur);
-void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, uint64_t **live_in_out, uint64_t **live_out_out,
-                          uint32_t *nw_out);
+typedef struct HirLiveSet {
+  uint64_t *live_in, *live_out;
+  uint32_t *slot;
+  uint32_t nw, nslots;
+} HirLiveSet;
+static inline bool hir_live_bit(const uint64_t *bits, uint32_t slot) {
+  return ((bits[slot / 64] >> (slot % 64)) & 1u) != 0;
+}
+void hir_add_op_live(const HirFunc *fn, HirOperand op, const uint32_t *slot, uint64_t *bits);
+void hir_live_assign_step(const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur);
+void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *extra_track, HirLiveSet *out);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 

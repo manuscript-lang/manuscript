@@ -6,6 +6,13 @@
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_c_abi.h"
 
+typedef struct HlUnwindPad {
+  HirLocal local;
+  MirBlock next;
+  MirBlock bb;
+  uint32_t next_bucket;
+} HlUnwindPad;
+
 typedef struct HirLowerCtx {
   Lower *cx;
   const MsFacts *facts;
@@ -34,8 +41,15 @@ typedef struct HirLowerCtx {
   uint32_t poff;
   bool is_drop;
   MirBlock unwind_bb;
+  MsArena *scratch;
+  uint8_t *single_def_ok;
+  MirValue *single_def_val;
+  HlUnwindPad *unwind_pads;
+  uint32_t unwind_pad_len, unwind_pad_cap;
+  uint32_t *unwind_pad_head;
 } HirLowerCtx;
 
+void hl_emit_unwind_pads(HirLowerCtx *hl);
 void hl_res_field_mask_init(HirLowerCtx *hl);
 void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live);
 bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx);
