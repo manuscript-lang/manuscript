@@ -58,7 +58,7 @@ static GrpGroup *grp_of(int64_t id) {
   return group;
 }
 
-int64_t ms_group_new(void) {
+int64_t msrt_group_new(void) {
   size_t index = 0;
   if (grp_groups.free_ids.len != 0) {
     index = grp_groups.free_ids.ptr[--grp_groups.free_ids.len];
@@ -181,13 +181,13 @@ int64_t ms_group_next(int64_t group_id) {
   }
 }
 
-int64_t ms_group_poll(int64_t group_id) {
+int64_t msrt_group_poll(int64_t group_id) {
   GrpGroup *const group = grp_of(group_id);
   uint32_t tag = 0;
   return group != NULL && grp_pop_done(group, &tag) ? (int64_t)tag : -1;
 }
 
-void ms_group_free(int64_t group_id) {
+void msrt_group_free(int64_t group_id) {
   GrpGroup *const group = grp_of(group_id);
   if (group == NULL) return;
   for (size_t i = 0; i < group->members.len; i++) {
@@ -351,7 +351,7 @@ static void can_post_cancel(MsPromise promise) {
   if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_mail_free(mail);
 }
 
-int64_t ms_cancel_new(void) {
+int64_t msrt_cancel_new(void) {
   size_t slot = 0;
   if (can_switches.free_slots.len != 0) {
     slot = can_switches.free_slots.ptr[--can_switches.free_slots.len];
@@ -481,7 +481,7 @@ void ms_cancel_unregister(int64_t id, MsPromise promise) {
   if (item != NULL) can_remove_listener(item, promise);
 }
 
-void ms_cancel_fire(int64_t id) {
+void msrt_cancel_fire(int64_t id) {
   _Atomic uint32_t *const state = can_state_of(id);
   if (state == NULL) return;
   uint32_t value = atomic_load_explicit(state, memory_order_acquire);
@@ -495,9 +495,9 @@ void ms_cancel_fire(int64_t id) {
     can_post_switch(can_isolate_of(id), SWITCH_FIRE, id, 0);
 }
 
-bool ms_cancel_fired(int64_t id) { return can_is_fired(id); }
+uint8_t msrt_cancel_fired(int64_t id) { return can_is_fired(id) ? 1 : 0; }
 
-void ms_cancel_free(int64_t id) {
+void msrt_cancel_free(int64_t id) {
   if (can_isolate_of(id) != can_own_isolate()) {
     can_post_switch(can_isolate_of(id), SWITCH_FREE, id, 0);
     return;
