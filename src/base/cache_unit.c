@@ -99,6 +99,44 @@ static void test_store_lookup_verify_corrupt(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+/* A borrowed view injects the state where creating pins failed. The owner retains its
+ * ordinary generation and pin locks; only the owner is closed. */
+static void test_store_without_pins(MsSpan tmp) {
+  MsStrBuild root = ms_strbuild_new();
+  ms_path_append_joined(&root, tmp, ms_span_of_text("no-pin-test"));
+  MsCache owner;
+  ms_cache_open(&owner, ms_strbuild_span(&root), ms_span_of_text("1010101010101010"), MS_CACHE_ON, 1024 * 1024);
+  check(owner.writable, "no-pin owner writable");
+  MsCache no_pin = owner;
+  no_pin.pin_dir = ms_string_empty();
+
+  uint8_t key[MS_CACHE_KEY_LEN];
+  ms_cache_key_hex(ms_span_of_text("no-pin-object"), key);
+  const MsSpan key_span = ms_span_of(key, MS_CACHE_KEY_LEN);
+  const MsSpan bytes = ms_span_of_text("NO-PIN-OBJECT");
+  MsStrBuild returned = ms_strbuild_new();
+  for (unsigned mode = MS_CACHE_ON; mode <= MS_CACHE_VERIFY; mode++) {
+    no_pin.mode = (MsCacheMode)mode;
+    const bool stored = ms_cache_store(&no_pin, key_span, bytes, &returned);
+    check(!stored || ms_file_is_regular(ms_strbuild_span(&returned)),
+          "successful no-pin store returns an existing file");
+    check(!stored, "no-pin object store requests caller fallback");
+    check(ms_strbuild_length(&returned) == 0, "no-pin fallback leaves returned path empty");
+  }
+  /* A store that hands no path to a linker does not need a private pin. */
+  check(ms_cache_store(&no_pin, key_span, bytes, NULL), "pathless store still works without pins");
+  MsStrBuild found = ms_strbuild_new();
+  check(ms_cache_lookup(&owner, key_span, &found), "owner can look up the pathless store");
+  MsBytes read = {0};
+  check(ms_file_read(ms_strbuild_span(&found), &read) && ms_span_equal(ms_bytes_span(&read), bytes),
+        "pathless bytes unchanged");
+  ms_bytes_free(&read);
+  ms_strbuild_free(&found);
+  ms_strbuild_free(&returned);
+  ms_cache_close(&owner);
+  ms_strbuild_free(&root);
+}
+
 /* Replaces `path` with the cache entry of `key`. */
 static void entry_path(const MsCache *cache, const uint8_t key[MS_CACHE_KEY_LEN], MsStrBuild *path) {
   ms_strbuild_clear(path);
@@ -505,6 +543,7 @@ int main(void) {
 
   test_binary_id_and_keys(ms_string_span(&tmp));
   test_store_lookup_verify_corrupt(ms_string_span(&tmp));
+  test_store_without_pins(ms_string_span(&tmp));
   test_generation_and_lru_prune(ms_string_span(&tmp));
   test_pin_outlives_concurrent_prune(ms_string_span(&tmp));
   test_live_generation_survives_prune(ms_string_span(&tmp));
