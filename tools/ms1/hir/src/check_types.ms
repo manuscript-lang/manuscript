@@ -767,7 +767,8 @@ export fn coerce_expr(var cx &Checker, node, expected UInt32, span Span) UInt32 
 		ety == TY_FLOAT64 and expected == TY_FLOAT32
 		and cx.hir.tag(node) == HK_FLOAT_LIT
 	) {
-		check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span.clone())
+		literal := cx.hir.strings.get(cx.hir.lhs(node)).clone()
+		check_float32_lit_range(cx, literal, span.clone())
 		return cx.hir.add_node(HK_FLOAT_LIT, TY_FLOAT32, cx.hir.lhs(node), 0, span)
 	}
 
@@ -918,8 +919,10 @@ export fn coerce_expr(var cx &Checker, node, expected UInt32, span Span) UInt32 
 
 	if cx.hir.tag(node) == HK_FLOAT_LIT and is_float_type(expected) {
 		if expected == TY_FLOAT32 {
-			check_float32_lit_range(cx, cx.hir.strings.get(cx.hir.lhs(node)), span)
+			literal := cx.hir.strings.get(cx.hir.lhs(node)).clone()
+			check_float32_lit_range(cx, literal, span)
 		}
+
 		return cx.hir.add_node(HK_FLOAT_LIT, expected, cx.hir.lhs(node), 0, span)
 	}
 

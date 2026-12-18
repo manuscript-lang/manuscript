@@ -685,7 +685,8 @@ export fn drop_redundant_labels(hir &HirModule, src &String) String {
 			walker.walk_fn(hir, decl)
 		} else if tag == NK_CONST_DECL {
 			ex := walker.trees[walker.tree].rhs(decl).to_int()
-			walker.walk_expr(hir, walker.trees[walker.tree].extra[ex + 2])
+			value := walker.trees[walker.tree].extra[ex + 2]
+			walker.walk_expr(hir, value)
 		} else if tag == NK_TEST_DECL {
 			walker.walk_block(hir, walker.trees[walker.tree].rhs(decl))
 		} else if tag == NK_TYPE_DECL {
@@ -694,9 +695,8 @@ export fn drop_redundant_labels(hir &HirModule, src &String) String {
 			var fi = 0
 
 			while fi < fc {
-				walker.walk_expr(
-					hir, walker.trees[walker.tree].extra[ex + 2 + fi * 3 + 2]
-				)
+				value := walker.trees[walker.tree].extra[ex + 2 + fi * 3 + 2]
+				walker.walk_expr(hir, value)
 				fi += 1
 			}
 		}

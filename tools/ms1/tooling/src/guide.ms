@@ -72,7 +72,7 @@ fn primitive_documentation(name &String) String {
 		"Void": "The single value void, used when an operation returns no useful payload.",
 		"Never": "The return type of computations that cannot return a value, such as panic."
 	}
-	return docs.get(name) or ""
+	return (docs.get(name) or "").clone()
 }
 
 // ---- reading declarations ----

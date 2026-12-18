@@ -172,8 +172,9 @@ export fn view_splits(var f &MirFunc) Bool {
 	u := count_uses(f)
 	var changed = false
 
-	for blk in f.blocks {
-		for id in blk.insts {
+	for bi in 0..f.blocks.length().to_int_wrapping() {
+		for at in 0..f.blocks[bi].insts.length().to_int_wrapping() {
+			id := f.blocks[bi].insts[at]
 			i := id.to_int()
 			if f.ops[i] != MOP_STR_SPLIT or u.others[i] != 0 { continue }
 			if not source_outlives_split(f, u, f.a[i]) { continue }

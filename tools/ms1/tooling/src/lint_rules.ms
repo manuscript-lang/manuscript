@@ -187,7 +187,7 @@ export fn lint_rules() List[LintRule] {
 export fn lint_rule(code &String) LintRule? {
 	want := code.upper()
 	for rule in lint_rules() {
-		if rule.code == want { return rule }
+		if rule.code == want { return rule.clone() }
 	}
 	return null
 }
