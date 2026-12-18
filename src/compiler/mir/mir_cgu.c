@@ -328,10 +328,6 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     finalize_cgu(&out->arena, module, data, full_tables, cgu, false, false, NULL);
     return;
   }
-  /* Home identities stay fixed while occupied units receive their ordered slots. */
-  const uint32_t common_home = file_count;
-  const uint32_t glue_home = common_home + 1;
-  uint32_t *function_homes = ms_alloc(((size_t)function_count + 1) * sizeof *function_homes);
   uint32_t common_count = 0;
   uint32_t glue_counts[GLUE_SHARDS] = {0};
   uint32_t glue_slots[GLUE_SHARDS];
@@ -344,16 +340,14 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
       continue;
     }
     if (definition->loc.file < file_count) {
-      function_homes[function] = definition->loc.file;
       continue;
     }
     if (!definition->glue) {
-      function_homes[function] = common_home;
       common_count++;
       continue;
     }
-    const uint32_t shard = ms_hash_span(ms_names_span(&module->names, definition->name)) % GLUE_SHARDS;
-    function_homes[function] = glue_home + shard;
+    const MsSpan name = ms_names_span(&module->names, definition->name);
+    const uint32_t shard = ms_hash_span(name) % GLUE_SHARDS;
     glue_counts[shard]++;
   }
   for (uint32_t shard = 0; shard < GLUE_SHARDS; shard++) {
@@ -366,11 +360,9 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     active_files[active_file_count++] = (MirIdSpan){.id = file, .name = module->files.ptr[file]};
   }
   ms_sort((uint8_t *)active_files, active_file_count, sizeof *active_files, mir_cmp_id_span, NULL);
-  uint32_t *home_slots = ms_alloc(((size_t)glue_home + GLUE_SHARDS) * sizeof *home_slots);
-  for (uint32_t file = 0; file < file_count; file++) home_slots[file] = UINT32_MAX;
-  for (uint32_t i = 0; i < active_file_count; i++) home_slots[active_files[i].id] = next_cgu++;
-  home_slots[common_home] = 0;
-  for (uint32_t shard = 0; shard < GLUE_SHARDS; shard++) home_slots[glue_home + shard] = glue_slots[shard];
+  uint32_t *file_slots = ms_alloc(((size_t)file_count + 1) * sizeof *file_slots);
+  for (uint32_t file = 0; file < file_count; file++) file_slots[file] = UINT32_MAX;
+  for (uint32_t i = 0; i < active_file_count; i++) file_slots[active_files[i].id] = next_cgu++;
   out->multi = true;
   out->ncgus = next_cgu;
   out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, (size_t)out->ncgus + 1);
@@ -388,18 +380,25 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
   }
   for (uint32_t i = 0; i < active_file_count; i++) {
     const uint32_t file = active_files[i].id;
-    MirCgu *cgu = &out->cgus[home_slots[file]];
+    MirCgu *cgu = &out->cgus[file_slots[file]];
     cgu->tag = ms_arena_copy(&out->arena, module->files.ptr[file]);
     cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)file_counts[file] + 1);
   }
   for (uint32_t function = 0; function < function_count; function++) {
     if (!live.stamp[function]) continue;
-    const uint32_t slot = home_slots[function_homes[function]];
+    const MirFunc *definition = &module->funcs.ptr[function];
+    uint32_t slot = 0;
+    if (definition->loc.file < file_count) {
+      slot = file_slots[definition->loc.file];
+    } else if (definition->glue) {
+      const MsSpan name = ms_names_span(&module->names, definition->name);
+      const uint32_t shard = ms_hash_span(name) % GLUE_SHARDS;
+      slot = glue_slots[shard];
+    }
     MirCgu *unit = &out->cgus[slot];
     unit->funcs[unit->nfuncs++] = function;
   }
-  if (with_avail) partition_entry(module, home_slots, out);
-  ms_free(function_homes);
+  if (with_avail) partition_entry(module, file_slots, out);
   sparse_free(&live);
   CguFinalizePool *pool = ms_alloc_zeroed(sizeof *pool);
   pool->module = module;
@@ -415,7 +414,7 @@ void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirT
     cgu_scratch_free(scratch);
   }
   ms_free(pool);
-  ms_free(home_slots);
+  ms_free(file_slots);
   ms_free(active_files);
   ms_free(file_counts);
 }
