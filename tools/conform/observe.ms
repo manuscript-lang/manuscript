@@ -261,14 +261,65 @@ fn without_header(source &String) String {
 	return source.slice(skip, source.length())
 }
 
-// `{"clean": true}` when a program parses and `fmt` leaves it as it is: the observation
-// of a fixture that names `parse` as a later phase.
-fn clean_parse(fields &Map[String, JsonValue], before &String) JsonValue {
+// Keep the report within the runner's 2500-character failure-detail budget, including
+// the truncation marker. Bound individual excerpts too so one stream cannot hide the
+// other process or the source comparison.
+fn limited(text &String, limit UInt) String {
+	if text.length() <= limit { return text.clone() }
+	return text.slice(0, limit - 3) + "..."
+}
+
+fn excerpt(text &String, limit UInt) String {
+	return limited(stringify(text_value(text)).get(), limit)
+}
+
+fn process_summary(out &Process) String {
+	return f"exit={out.code}, timed_out={out.timed_out}, spawn_error={excerpt(out.spawn_error, 160)}"
+}
+
+fn source_comparison(before, after &String) String {
+	var at UInt = 0
+	while (
+		at < before.length() and at < after.length()
+		and before.slice(at, at + 1) == after.slice(at, at + 1)
+	) {
+		at += 1
+	}
+
+	start := if at > 80 { at - 80 } else { 0 }
+	before_end := if before.length() - start > 240 { start + 240 } else { before.length() }
+	after_end := if after.length() - start > 240 { start + 240 } else { after.length() }
+	return f"source equal: {before == after}; common prefix: {at}\nbefore ({before.length()} characters, from {start}): {excerpt(before.slice(start, before_end), 300)}\nafter ({after.length()} characters, from {start}): {excerpt(after.slice(start, after_end), 300)}\n"
+}
+
+fn format_failure(
+	fields &Map[String, JsonValue], before, after &String, checked, formatted &Process
+) String {
+	diagnostics := fields.get("diagnostics") or JsonValue.Null
+	var detail = f"check: {process_summary(checked)}\nformatter: {process_summary(formatted)}\n"
+	detail += f"parse diagnostics: {limited(stringify(diagnostics).get(), 200)}\n"
+	detail += source_comparison(before, after)
+	detail += f"check stdout: {excerpt(checked.stdout, 200)}\ncheck stderr: {excerpt(checked.stderr, 200)}\n"
+	detail += f"formatter stdout: {excerpt(formatted.stdout, 200)}\nformatter stderr: {excerpt(formatted.stderr, 200)}"
+	return limited(detail, 2500)
+}
+
+// Preserve the exact secondary-phase success shape and predicate. Failed observations
+// retain bounded process and source evidence instead of becoming only `clean:false`.
+export fn secondary_parse(
+	fields &Map[String, JsonValue], before, after &String, checked, formatted &Process
+) JsonValue {
 	diagnostics := (fields.get("diagnostics") or JsonValue.Null).as_list() or []
-	after := (fields.get("fmt") or JsonValue.Null).as_string()
-	clean := diagnostics.is_empty() and after != null and after == before
+	result := (fields.get("fmt") or JsonValue.Null).as_string()
+	clean := diagnostics.is_empty() and result != null and result == before
 	var out = Map[String, JsonValue]()
 	out.add("clean", JsonValue.BoolValue(clean))
+	if not clean {
+		out.add(
+			"detail",
+			text_value(format_failure(fields, before, after, checked, formatted))
+		)
+	}
 	return JsonValue.ObjectValue(out)
 }
 
@@ -303,9 +354,13 @@ fn parse_phase(ms &String, fx &Fixture, work &String) JsonValue {
 
 	before := without_header(stripped(read_text(f"{work}/{fx.entry}")))
 	formatted := invoke(ms, fx, ["fmt", fx.entry.clone()], work, "".view_bytes())
+	after := if formatted.code == 0 or fx.secondary {
+		without_header(stripped(read_text(f"{work}/{fx.entry}")))
+	} else {
+		""
+	}
 
 	if formatted.code == 0 {
-		after := without_header(stripped(read_text(f"{work}/{fx.entry}")))
 		fields.add("fmt", text_value(after))
 		fields.add("unchanged", JsonValue.BoolValue(after == before))
 	} else {
@@ -313,7 +368,9 @@ fn parse_phase(ms &String, fx &Fixture, work &String) JsonValue {
 		fields.add("fmt_exit_code", number(formatted.code))
 	}
 
-	if fx.secondary { return clean_parse(fields, before) }
+	if fx.secondary {
+		return secondary_parse(fields, before, after, checked, formatted)
+	}
 
 	return JsonValue.ObjectValue(fields)
 }
