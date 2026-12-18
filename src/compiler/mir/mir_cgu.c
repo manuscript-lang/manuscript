@@ -296,63 +296,127 @@ static void partition_entry(const MirModule *module, const uint32_t *file_slot, 
   sparse_free(&group);
 }
 
-void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables, bool single_unit, bool with_avail, MirCguPlan *out) {
-  out->arena = ms_arena_new(); const uint32_t nfuncs = (uint32_t)module->funcs.len, nfiles = (uint32_t)module->files.len;
-  uint32_t *file_counts = ms_alloc_zeroed(((size_t)nfiles + 1) * sizeof *file_counts), distinct_files = 0;
-  for (uint32_t fi = 0; fi < nfuncs; fi++) { const uint32_t f = module->funcs.ptr[fi].loc.file; if (f < nfiles) { if (file_counts[f] == 0) distinct_files++; file_counts[f]++; } }
+void mir_cgu_plan_build(const MirModule *module, const MirData *data, const MirTableInfo *full_tables,
+                        bool single_unit, bool with_avail, MirCguPlan *out) {
+  out->arena = ms_arena_new();
+  const uint32_t function_count = (uint32_t)module->funcs.len;
+  const uint32_t file_count = (uint32_t)module->files.len;
+  uint32_t *file_counts = ms_alloc_zeroed(((size_t)file_count + 1) * sizeof *file_counts);
+  uint32_t distinct_files = 0;
+  for (uint32_t function = 0; function < function_count; function++) {
+    const uint32_t file = module->funcs.ptr[function].loc.file;
+    if (file >= file_count) continue;
+    if (file_counts[file] == 0) distinct_files++;
+    file_counts[file]++;
+  }
   SparseSet live;
   mark_live_funcs(module, data, &live);
   if (single_unit || distinct_files <= 1) {
-    ms_free(file_counts); out->multi = false; out->ncgus = 1; out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, 1);
-    MirCgu *cgu = &out->cgus[0]; cgu->tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_single"));
-    cgu->defines_data = true; cgu->defines_main = module->entry != MIR_NONE;
+    ms_free(file_counts);
+    out->multi = false;
+    out->ncgus = 1;
+    out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, 1);
+    MirCgu *cgu = &out->cgus[0];
+    cgu->tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_single"));
+    cgu->defines_data = true;
+    cgu->defines_main = module->entry != MIR_NONE;
     cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)live.count + 1);
-    for (uint32_t fi = 0; fi < nfuncs; fi++) if (live.stamp[fi]) cgu->funcs[cgu->nfuncs++] = fi;
+    for (uint32_t function = 0; function < function_count; function++) {
+      if (live.stamp[function]) cgu->funcs[cgu->nfuncs++] = function;
+    }
     sparse_free(&live);
-    finalize_cgu(&out->arena, module, data, full_tables, cgu, false, false, NULL); return;
+    finalize_cgu(&out->arena, module, data, full_tables, cgu, false, false, NULL);
+    return;
   }
-  uint32_t common_count = 0, glue_counts[GLUE_SHARDS] = {0}, glue_slot[GLUE_SHARDS], next_cgu = 1;
-  for (uint32_t fi = 0; fi < nfuncs; fi++) {
-    const MirFunc *fn = &module->funcs.ptr[fi];
-    if (!live.stamp[fi]) {
-      if (fn->loc.file < nfiles && --file_counts[fn->loc.file] == 0) distinct_files--;
+  uint32_t common_count = 0;
+  uint32_t glue_counts[GLUE_SHARDS] = {0};
+  uint32_t glue_slots[GLUE_SHARDS];
+  uint32_t next_cgu = 1;
+  for (uint32_t function = 0; function < function_count; function++) {
+    const MirFunc *definition = &module->funcs.ptr[function];
+    if (!live.stamp[function]) {
+      const uint32_t file = definition->loc.file;
+      if (file < file_count && --file_counts[file] == 0) distinct_files--;
       continue;
     }
-    if (fn->loc.file < nfiles) continue;
-    if (fn->glue) glue_counts[ms_hash_span(ms_names_span(&module->names, fn->name)) % GLUE_SHARDS]++; else common_count++;
+    if (definition->loc.file < file_count) {
+      continue;
+    }
+    if (!definition->glue) {
+      common_count++;
+      continue;
+    }
+    const MsSpan name = ms_names_span(&module->names, definition->name);
+    const uint32_t shard = ms_hash_span(name) % GLUE_SHARDS;
+    glue_counts[shard]++;
   }
-  for (uint32_t g = 0; g < GLUE_SHARDS; g++) glue_slot[g] = glue_counts[g] > 0 ? next_cgu++ : UINT32_MAX;
-  MirIdSpan *active_files = ms_alloc(((size_t)distinct_files + 1) * sizeof *active_files); uint32_t af = 0;
-  for (uint32_t f = 0; f < nfiles; f++) if (file_counts[f] > 0) active_files[af++] = (MirIdSpan){.id = f, .name = module->files.ptr[f]};
-  ms_sort((uint8_t *)active_files, af, sizeof *active_files, mir_cmp_id_span, NULL);
-  uint32_t *file_slot = ms_alloc(((size_t)nfiles + 1) * sizeof *file_slot);
-  for (uint32_t f = 0; f < nfiles; f++) file_slot[f] = UINT32_MAX;
-  for (uint32_t i = 0; i < af; i++) file_slot[active_files[i].id] = next_cgu++;
-  out->multi = true; out->ncgus = next_cgu; out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, (size_t)out->ncgus + 1);
-  out->cgus[0].tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_common")); out->cgus[0].defines_data = true;
-  out->cgus[0].defines_main = module->entry != MIR_NONE; out->cgus[0].funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)common_count + 1);
-  for (uint32_t g = 0; g < GLUE_SHARDS; g++) {
-    if (glue_slot[g] == UINT32_MAX) continue;
-    char tag_buf[32]; const int n = snprintf(tag_buf, sizeof tag_buf, "__ms_glue_%u", g); MirCgu *cgu = &out->cgus[glue_slot[g]];
-    cgu->tag = ms_arena_copy(&out->arena, ms_span_of((const uint8_t *)tag_buf, (size_t)n)); cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)glue_counts[g] + 1);
+  for (uint32_t shard = 0; shard < GLUE_SHARDS; shard++) {
+    glue_slots[shard] = glue_counts[shard] > 0 ? next_cgu++ : UINT32_MAX;
   }
-  for (uint32_t i = 0; i < af; i++) {
-    const uint32_t f = active_files[i].id; MirCgu *cgu = &out->cgus[file_slot[f]];
-    cgu->tag = ms_arena_copy(&out->arena, module->files.ptr[f]); cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)file_counts[f] + 1);
+  MirIdSpan *active_files = ms_alloc(((size_t)distinct_files + 1) * sizeof *active_files);
+  uint32_t active_file_count = 0;
+  for (uint32_t file = 0; file < file_count; file++) {
+    if (file_counts[file] == 0) continue;
+    active_files[active_file_count++] = (MirIdSpan){.id = file, .name = module->files.ptr[file]};
   }
-  for (uint32_t fi = 0; fi < nfuncs; fi++) {
-    if (!live.stamp[fi]) continue;
-    const MirFunc *fn = &module->funcs.ptr[fi];
-    const uint32_t slot = fn->loc.file < nfiles ? file_slot[fn->loc.file] : fn->glue ? glue_slot[ms_hash_span(ms_names_span(&module->names, fn->name)) % GLUE_SHARDS] : 0;
-    out->cgus[slot].funcs[out->cgus[slot].nfuncs++] = fi;
+  ms_sort((uint8_t *)active_files, active_file_count, sizeof *active_files, mir_cmp_id_span, NULL);
+  uint32_t *file_slots = ms_alloc(((size_t)file_count + 1) * sizeof *file_slots);
+  for (uint32_t file = 0; file < file_count; file++) file_slots[file] = UINT32_MAX;
+  for (uint32_t i = 0; i < active_file_count; i++) file_slots[active_files[i].id] = next_cgu++;
+  out->multi = true;
+  out->ncgus = next_cgu;
+  out->cgus = MS_ARENA_NEW_ARRAY(&out->arena, MirCgu, (size_t)out->ncgus + 1);
+  out->cgus[0].tag = ms_arena_copy(&out->arena, ms_span_of_text("__ms_common"));
+  out->cgus[0].defines_data = true;
+  out->cgus[0].defines_main = module->entry != MIR_NONE;
+  out->cgus[0].funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)common_count + 1);
+  for (uint32_t shard = 0; shard < GLUE_SHARDS; shard++) {
+    if (glue_slots[shard] == UINT32_MAX) continue;
+    char tag_buf[32];
+    const int n = snprintf(tag_buf, sizeof tag_buf, "__ms_glue_%u", shard);
+    MirCgu *cgu = &out->cgus[glue_slots[shard]];
+    cgu->tag = ms_arena_copy(&out->arena, ms_span_of((const uint8_t *)tag_buf, (size_t)n));
+    cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)glue_counts[shard] + 1);
   }
-  if (with_avail) partition_entry(module, file_slot, out);
+  for (uint32_t i = 0; i < active_file_count; i++) {
+    const uint32_t file = active_files[i].id;
+    MirCgu *cgu = &out->cgus[file_slots[file]];
+    cgu->tag = ms_arena_copy(&out->arena, module->files.ptr[file]);
+    cgu->funcs = MS_ARENA_NEW_ARRAY(&out->arena, uint32_t, (size_t)file_counts[file] + 1);
+  }
+  for (uint32_t function = 0; function < function_count; function++) {
+    if (!live.stamp[function]) continue;
+    const MirFunc *definition = &module->funcs.ptr[function];
+    uint32_t slot = 0;
+    if (definition->loc.file < file_count) {
+      slot = file_slots[definition->loc.file];
+    } else if (definition->glue) {
+      const MsSpan name = ms_names_span(&module->names, definition->name);
+      const uint32_t shard = ms_hash_span(name) % GLUE_SHARDS;
+      slot = glue_slots[shard];
+    }
+    MirCgu *unit = &out->cgus[slot];
+    unit->funcs[unit->nfuncs++] = function;
+  }
+  if (with_avail) partition_entry(module, file_slots, out);
   sparse_free(&live);
   CguFinalizePool *pool = ms_alloc_zeroed(sizeof *pool);
-  pool->module = module; pool->data = data; pool->full_tables = full_tables; pool->cgus = out->cgus; pool->with_avail = with_avail;
+  pool->module = module;
+  pool->data = data;
+  pool->full_tables = full_tables;
+  pool->cgus = out->cgus;
+  pool->with_avail = with_avail;
   (void)ms_parallel_for(out->ncgus, 4, finalize_cgu_worker, pool);
-  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) if (pool->scratch[w].ready) { ms_arena_absorb(&out->arena, &pool->scratch[w].arena); cgu_scratch_free(&pool->scratch[w]); }
-  ms_free(pool); ms_free(file_slot); ms_free(active_files); ms_free(file_counts);
+  for (size_t worker = 0; worker < MS_PARALLEL_MAX_WORKERS; worker++) {
+    CguScratch *scratch = &pool->scratch[worker];
+    if (!scratch->ready) continue;
+    ms_arena_absorb(&out->arena, &scratch->arena);
+    cgu_scratch_free(scratch);
+  }
+  ms_free(pool);
+  ms_free(file_slots);
+  ms_free(active_files);
+  ms_free(file_counts);
 }
 
 void mir_cgu_plan_free(MirCguPlan *plan) { ms_arena_free(&plan->arena); plan->cgus = NULL; plan->ncgus = 0; plan->multi = false; }
