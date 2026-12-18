@@ -8,7 +8,7 @@
 #include "compiler/mir/mir_data.h"
 
 typedef struct DataCx { MirModule *module; const MirGlue *glue; MirLayouts *layouts; MirData *data; } DataCx;
-static void mird_const_view(DataCx *cx, const MirFunc *func, const MirInst *inst);
+static void visit_constant(DataCx *cx, const MirInst *inst);
 static uint32_t mird_string_sym(DataCx *cx, uint32_t id);
 static uint32_t mird_unit_sym(DataCx *cx, MirTy ty, uint32_t alt, uint32_t case_index);
 
@@ -53,17 +53,6 @@ static uint32_t mird_string_sym(DataCx *cx, uint32_t id) {
   uint8_t *bytes = MS_ARENA_NEW_ARRAY(&cx->module->arena, uint8_t, text.len + 1); __builtin_memcpy(bytes, text.ptr, text.len);
   const MirDataSym sym = {.name = mird_name(cx, "lit", id), .size = (uint32_t)text.len + 1, .align = 1, .bytes = ms_span_of(bytes, text.len + 1)};
   return cx->data->strings.ptr[id] = mird_add_sym(cx, &sym);
-}
-
-static void visit_constant(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  MirModule *module = cx->module;
-  if (mir_lit_str(inst)) (void)mird_string_sym(cx, inst->imm.a);
-  else if (mir_lit_bytes(inst)) {
-    const size_t id = (size_t)inst->imm.i;
-    if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
-    const MirDataSym sym = {.name = mird_name(cx, "blob", (uint32_t)id), .size = (uint32_t)module->blobs.ptr[id].len, .align = 1, .bytes = module->blobs.ptr[id]};
-    cx->data->blobs.ptr[id] = mird_add_sym(cx, &sym);
-  } else if (inst->op == MOP_ConstView) mird_const_view(cx, func, inst);
 }
 
 static MirReloc func_reloc(uint32_t offset, uint32_t func) { return (MirReloc){offset, {.kind = MREF_FUNC, .index = func}}; }
@@ -442,7 +431,7 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
       for (size_t bi = 0; bi < module->funcs.ptr[fi].blocks.len; bi++)
         for (size_t ii = 0; ii < module->funcs.ptr[fi].blocks.ptr[bi].insts.len; ii++) {
           const MirInst *inst = &module->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
-          if (pass == 0) visit_constant(&cx, &module->funcs.ptr[fi], inst);
+          if (pass == 0) visit_constant(&cx, inst);
           else if (pass == 1) visit_unit(&cx, &module->funcs.ptr[fi], inst);
           else if (pass == 2) { if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY) (void)mird_descriptor(&cx, inst->imm.a); }
           else visit_shape(&cx, inst);
@@ -598,12 +587,23 @@ static void const_leaves(DataCx *cx, MirTy ty, const int64_t **w, ConstLeafList 
   } else push_bits(out, (uint64_t)word);
 }
 
-static void mird_const_view(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  MirModule *m = cx->module; const size_t id = (size_t)inst->imm.i;
-  if (id >= m->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE || m->list_consts.ptr[id].count == 0) return;
-  const MirTy ty = mir_value_ty(func, inst->res);
-  const int64_t *w = &m->list_const_values.ptr[m->list_consts.ptr[id].start]; const uint32_t count = (uint32_t)*w++;
-  MirTy seq_elem = MIR_NONE;
-  (void)mir_ty_is_list(m, ty, &seq_elem);
-  cx->data->list_consts.ptr[id] = mir_ty_is_map_or_set(m, ty) ? const_map(cx, ty, count, &w) : const_elements(cx, seq_elem, count, &w);
+static void visit_constant(DataCx *cx, const MirInst *inst) {
+  MirModule *module = cx->module;
+  if (mir_lit_str(inst)) (void)mird_string_sym(cx, inst->imm.a);
+  else if (mir_lit_bytes(inst)) {
+    const size_t id = (size_t)inst->imm.i;
+    if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
+    const MirDataSym sym = {.name = mird_name(cx, "blob", (uint32_t)id), .size = (uint32_t)module->blobs.ptr[id].len, .align = 1, .bytes = module->blobs.ptr[id]};
+    cx->data->blobs.ptr[id] = mird_add_sym(cx, &sym);
+  } else if (inst->op == MOP_ConstView) {
+    const size_t id = (size_t)inst->imm.i;
+    if (id >= module->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE) return;
+    const MirListConst *view = &module->list_consts.ptr[id];
+    const uint32_t count = mir_const_view_count(view);
+    if (count == 0) return;
+    const int64_t *w = view->recipe + 1;
+    MirTy elem = MIR_NONE;
+    (void)mir_ty_is_list(module, view->ty, &elem);
+    cx->data->list_consts.ptr[id] = mir_ty_is_map_or_set(module, view->ty) ? const_map(cx, view->ty, count, &w) : const_elements(cx, elem, count, &w);
+  }
 }

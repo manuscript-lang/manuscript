@@ -5,7 +5,6 @@
 #include "base/alloc.h"
 #include "base/hash.h"
 #include "base/parallel.h"
-#include "base/sha256.h"
 #include "base/sort.h"
 
 enum { GLUE_SHARDS = 8, TABLE_ID_HEX = 16, SORT_FUNC = 0, SORT_EXTERN = 1, SORT_DATA = 2 };
@@ -366,6 +365,11 @@ static void hash_func_sig(MsSha256 *ctx, const MirFunc *fn, const TyNameCache *t
 }
 static void hash_target_shape(MsSha256 *ctx, const MirTarget *t) { sym_h32(ctx, t->block); sym_h32(ctx, t->nargs); for (uint32_t i = 0; i < t->nargs; i++) sym_h32(ctx, t->args[i]); }
 
+void mir_hash_const_view(MsSha256 *ctx, const MirListConst *view) {
+  sym_h32(ctx, view->words);
+  for (uint32_t k = 0; k < view->words; k++) sym_h64(ctx, (uint64_t)view->recipe[k]);
+}
+
 static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const MirFunc *fn, const TyNameCache *tc, MsStrBuild *callee_stem) {
   sym_h32(ctx, fn->loc.line); sym_h32(ctx, fn->loc.col); sym_h64(ctx, (uint64_t)fn->blocks.len);
   for (size_t b = 0; b < fn->blocks.len; b++) {
@@ -380,10 +384,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       if (mir_lit_bytes(inst)) { const uint32_t id = (uint32_t)inst->imm.i; if (id < module->blobs.len) sym_hspan(ctx, module->blobs.ptr[id]); continue; }
       if (inst->op == MOP_ConstView) {
         const uint32_t id = (uint32_t)inst->imm.i;
-        if (id < module->list_consts.len) {
-          const uint32_t st = module->list_consts.ptr[id].start, w = module->list_consts.ptr[id].words; sym_h32(ctx, w);
-          for (uint32_t k = 0; k < w && (size_t)st + k < module->list_const_values.len; k++) sym_h64(ctx, (uint64_t)module->list_const_values.ptr[st + k]);
-        }
+        if (id < module->list_consts.len) mir_hash_const_view(ctx, &module->list_consts.ptr[id]);
         continue;
       }
       switch ((MirImmTag)inst->imm.tag) {

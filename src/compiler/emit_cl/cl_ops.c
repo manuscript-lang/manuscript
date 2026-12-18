@@ -242,7 +242,7 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
   case MOP_Lit: case MOP_ConstView: {
     if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
-    const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : cx->module->list_consts.ptr[id].count;
+    const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : mir_const_view_count(&cx->module->list_consts.ptr[id]);
     if (count == 0) { zero_value(cx, inst->res); return true; }
     const uint32_t sym = is_bytes ? cx->mod->data->blobs.ptr[id] : cx->mod->data->list_consts.ptr[id];
     if (sym == MIR_NONE) { cx->why = "constant data without a symbol"; return false; }

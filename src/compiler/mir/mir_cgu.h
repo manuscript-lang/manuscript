@@ -3,6 +3,7 @@
 #define MS_COMPILER_MIR_MIR_CGU_H
 
 #include "base/arena.h"
+#include "base/sha256.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_data.h"
 
@@ -21,6 +22,7 @@ void mir_fault_tables_files(MsArena *arena, const MirModule *module, const MsSpa
 typedef struct MirTableInfo { MsSpan *display; MirScope *scopes; uint32_t nscopes, first_body; } MirTableInfo;
 void mir_table_info(MsArena *arena, const MirModule *module, MirTableInfo *out);
 void mir_name_symbols(MirModule *module);
+void mir_hash_const_view(MsSha256 *ctx, const MirListConst *view);
 bool mir_debug_scalar(const MirModule *module, MirTy ty, const char **name, uint32_t *bits, uint32_t *encoding);
 
 typedef struct MirCgu {
