@@ -79,6 +79,8 @@ target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 # Driver and `ms` CLI.
 ms_library(ms_driver driver SOURCES backend.c pipeline.c
   LINK ms_base ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+ms_executable(objects_unit driver SOURCES objects_unit.c LINK ms_driver)
+add_test(NAME driver_objects COMMAND objects_unit)
 ms_executable(ms cli
   SOURCES
     search_symbol_command.c search_project.c fault_record.c main.c

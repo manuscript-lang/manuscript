@@ -20,17 +20,21 @@
 
 /* ---- object cache loop (formerly objects.c) ---- */
 
-static bool scratch_path(ObjectScratch *scratch, uint32_t u, uint32_t count, MsStrBuild *path, MsStrBuild *why) {
+static bool scratch_path(ObjectScratch *scratch, uint32_t unit_index, uint32_t count, MsStrBuild *path,
+                         MsStrBuild *why) {
   if (ms_string_span(&scratch->dir).len == 0) {
     MsSpan parent = ms_path_parent(scratch->output);
-    if (!ms_dir_make_temp(parent.len == 0 ? ms_span_of_text(".") : parent, ms_span_of_text(".ms-build-"), &scratch->dir)) {
+    if (!ms_dir_make_temp(parent.len == 0 ? ms_span_of_text(".") : parent, ms_span_of_text(".ms-build-"),
+                          &scratch->dir)) {
       ms_strbuild_append_text(why, "cannot make a scratch directory beside the output");
       return false;
     }
   }
   MsStrBuild name = ms_strbuild_new();
-  if (count > 1) ms_strbuild_printf(&name, "cgu.%u.o", u);
-  else ms_strbuild_append_text(&name, "program.o");
+  if (count > 1)
+    ms_strbuild_printf(&name, "cgu.%u.o", unit_index);
+  else
+    ms_strbuild_append_text(&name, "program.o");
   ms_path_append_joined(path, ms_string_span(&scratch->dir), ms_strbuild_span(&name));
   ms_strbuild_free(&name);
   return true;
@@ -42,40 +46,48 @@ void ms_objects_scratch_free(ObjectScratch *scratch) {
   scratch->dir = ms_string_empty();
 }
 
-typedef struct Lookup { const ObjectBackend *backend; const MsCache *cache; BackendUnit *units; } Lookup;
+typedef struct ObjectLookup {
+  const ObjectBackend *backend;
+  const MsCache *cache;
+  BackendUnit *units;
+} ObjectLookup;
 
-static void look_up(void *ctx, size_t worker, size_t u) {
-  const Lookup *look = ctx;
-  BackendUnit *unit = &look->units[u];
+static void look_up_object(void *context, size_t worker, size_t unit_index) {
+  const ObjectLookup *lookup = context;
+  const ObjectBackend *backend = lookup->backend;
+  BackendUnit *unit = &lookup->units[unit_index];
   if (unit->keyed) return;
-  look->backend->key(look->backend->ctx, worker, (uint32_t)u, unit->cache_key);
+  backend->key(backend->ctx, worker, (uint32_t)unit_index, unit->cache_key);
   unit->has_key = true;
-  unit->cache_hit = look->cache->mode == MS_CACHE_ON &&
-                    ms_cache_lookup(look->cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &unit->path);
+  unit->cache_hit = lookup->cache->mode == MS_CACHE_ON &&
+                    ms_cache_lookup(lookup->cache, ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN), &unit->path);
 }
 
-typedef struct Round {
+typedef struct ObjectRound {
   const ObjectBackend *backend;
   ObjectStep *step;
   BackendUnit *units;
   const uint32_t *misses;
-  MsStrBuild *whys;
-  bool *oks;
+  MsStrBuild *diagnostics;
+  bool *succeeded;
   uint32_t count;
   atomic_uint_fast32_t next;
-} Round;
+} ObjectRound;
 
-static void run_round_worker(void *arg) {
-  Round *round = arg;
+static void run_round_worker(void *argument) {
+  ObjectRound *round = argument;
   for (;;) {
-    uint32_t at = (uint32_t)atomic_fetch_add_explicit(&round->next, 1, memory_order_relaxed);
-    if (at >= round->count) return;
-    uint32_t u = round->misses[at];
-    round->oks[at] = round->step(round->backend->ctx, u, &round->units[u], &round->whys[at]);
+    uint32_t miss_index = (uint32_t)atomic_fetch_add_explicit(&round->next, 1, memory_order_relaxed);
+    if (miss_index >= round->count) return;
+    uint32_t unit_index = round->misses[miss_index];
+    const ObjectBackend *backend = round->backend;
+    BackendUnit *unit = &round->units[unit_index];
+    MsStrBuild *diagnostic = &round->diagnostics[miss_index];
+    round->succeeded[miss_index] = round->step(backend->ctx, unit_index, unit, diagnostic);
   }
 }
 
-static bool run_round(Round *round, MsStrBuild *why) {
+static bool run_round(ObjectRound *round, MsStrBuild *why) {
   enum { THREAD_STACK_BYTES = 8 << 20 };
   unsigned cores = uv_available_parallelism();
   if (cores < 1) cores = 1;
@@ -84,43 +96,76 @@ static bool run_round(Round *round, MsStrBuild *why) {
   uv_thread_t *threads = workers > 1 ? ms_alloc((size_t)(workers - 1) * sizeof *threads) : NULL;
   bool *started = workers > 1 ? ms_alloc_zeroed((size_t)(workers - 1) * sizeof *started) : NULL;
   const uv_thread_options_t stack = {.flags = UV_THREAD_HAS_STACK_SIZE, .stack_size = THREAD_STACK_BYTES};
-  for (uint32_t w = 1; w < workers; w++) started[w - 1] = uv_thread_create_ex(&threads[w - 1], &stack, run_round_worker, round) == 0;
+  for (uint32_t worker = 1; worker < workers; worker++)
+    started[worker - 1] = uv_thread_create_ex(&threads[worker - 1], &stack, run_round_worker, round) == 0;
   run_round_worker(round);
-  for (uint32_t w = 1; w < workers; w++) if (started[w - 1]) (void)uv_thread_join(&threads[w - 1]);
-  ms_free(started); ms_free(threads);
-  for (uint32_t at = 0; at < round->count; at++) {
-    if (!round->oks[at]) { ms_strbuild_append(why, ms_strbuild_span(&round->whys[at])); return false; }
+  for (uint32_t worker = 1; worker < workers; worker++)
+    if (started[worker - 1]) (void)uv_thread_join(&threads[worker - 1]);
+  ms_free(started);
+  ms_free(threads);
+  /* Report the first failed unit in plan order, regardless of worker completion order. */
+  for (uint32_t miss_index = 0; miss_index < round->count; miss_index++) {
+    if (round->succeeded[miss_index]) continue;
+    ms_strbuild_append(why, ms_strbuild_span(&round->diagnostics[miss_index]));
+    return false;
   }
   return true;
 }
 
-static bool settle_unit(const ObjectBackend *backend, MsCache *cache, ObjectScratch *scratch, BackendUnit *unit,
-                        uint32_t u, uint32_t count, MsStrBuild *why) {
-  MsBytes file = {0};
-  MsSpan bytes = ms_strbuild_span(&unit->object);
-  bool ok = true, have = unit->has_key;
-  if (have && backend->writes_files) {
-    have = ms_file_read(ms_strbuild_span(&unit->path), &file);
-    bytes = ms_bytes_span(&file);
-    if (!have && cache->mode == MS_CACHE_VERIFY) {
+static bool emit_missing_units(const ObjectBackend *backend, BackendUnit *units, const uint32_t *misses,
+                               uint32_t miss_count, MsStrBuild *why) {
+  ObjectRound round = {
+      .backend = backend,
+      .units = units,
+      .misses = misses,
+      .count = miss_count,
+      .diagnostics = ms_alloc((size_t)miss_count * sizeof *round.diagnostics),
+      .succeeded = ms_alloc_zeroed((size_t)miss_count * sizeof *round.succeeded),
+  };
+  for (uint32_t index = 0; index < miss_count; index++) round.diagnostics[index] = ms_strbuild_new();
+  bool ok = true;
+  /* Each step finishes for all misses before the next backend step starts. */
+  for (size_t step = 0; ok && step < MS_COUNT_OF(backend->steps) && backend->steps[step] != NULL; step++) {
+    round.step = backend->steps[step];
+    ok = run_round(&round, why);
+  }
+  for (uint32_t index = 0; index < miss_count; index++) ms_strbuild_free(&round.diagnostics[index]);
+  ms_free(round.succeeded);
+  ms_free(round.diagnostics);
+  return ok;
+}
+
+static bool materialize_object(const ObjectBackend *backend, MsCache *cache, ObjectScratch *scratch, BackendUnit *unit,
+                               uint32_t unit_index, uint32_t unit_count, MsStrBuild *why) {
+  MsBytes file_contents = {0};
+  MsSpan object_bytes = ms_strbuild_span(&unit->object);
+  bool ok = true;
+  bool can_cache = unit->has_key;
+  if (can_cache && backend->writes_files) {
+    can_cache = ms_file_read(ms_strbuild_span(&unit->path), &file_contents);
+    object_bytes = ms_bytes_span(&file_contents);
+    if (!can_cache && cache->mode == MS_CACHE_VERIFY) {
       ms_strbuild_append_text(why, "MS_CACHE=verify: cannot read freshly compiled object ");
       ms_strbuild_append(why, ms_strbuild_span(&unit->path));
       ok = false;
     }
   }
-  if (have) {
+  if (can_cache) {
     MsSpan key = ms_span_of(unit->cache_key, MS_CACHE_KEY_LEN);
-    ok = cache->mode != MS_CACHE_VERIFY || ms_cache_verify_bytes(cache, key, bytes, why);
-    MsStrBuild stored = ms_strbuild_new();
-    if (ok && cache->writable && ms_cache_store(cache, key, bytes, &stored)) {
-      ms_strbuild_clear(&unit->path); ms_strbuild_append(&unit->path, ms_strbuild_span(&stored));
-      ms_strbuild_clear(&unit->object); unit->cache_stored = true;
+    ok = cache->mode != MS_CACHE_VERIFY || ms_cache_verify_bytes(cache, key, object_bytes, why);
+    MsStrBuild stored_path = ms_strbuild_new();
+    if (ok && cache->writable && ms_cache_store(cache, key, object_bytes, &stored_path)) {
+      ms_strbuild_clear(&unit->path);
+      ms_strbuild_append(&unit->path, ms_strbuild_span(&stored_path));
+      ms_strbuild_clear(&unit->object);
+      unit->cache_stored = true;
     }
-    ms_strbuild_free(&stored);
+    ms_strbuild_free(&stored_path);
   }
-  ms_bytes_free(&file);
+  ms_bytes_free(&file_contents);
+  /* A file backend already has a path. An in-memory object needs a stored or scratch file for the linker. */
   if (ok && ms_strbuild_span(&unit->path).len == 0) {
-    ok = scratch_path(scratch, u, count, &unit->path, why);
+    ok = scratch_path(scratch, unit_index, unit_count, &unit->path, why);
     if (ok && !ms_file_write(ms_strbuild_span(&unit->path), ms_strbuild_span(&unit->object))) {
       ms_strbuild_append_text(why, "cannot write the object file");
       ok = false;
@@ -132,25 +177,25 @@ static bool settle_unit(const ObjectBackend *backend, MsCache *cache, ObjectScra
 bool ms_objects_make(const ObjectBackend *backend, MsCache *cache, ObjectScratch *scratch, BackendUnit *units,
                      uint32_t count, MsStrBuild *why) {
   if (cache != NULL && cache->mode != MS_CACHE_OFF) {
-    Lookup look = {backend, cache, units};
-    (void)ms_parallel_for(count, 4, look_up, &look);
+    ObjectLookup lookup = {backend, cache, units};
+    (void)ms_parallel_for(count, 4, look_up_object, &lookup);
   }
-  uint32_t *misses = ms_alloc((size_t)count * sizeof *misses), nmisses = 0;
-  for (uint32_t u = 0; u < count; u++) if (!units[u].cache_hit) misses[nmisses++] = u;
-  bool ok = nmisses == 0 || backend->begin(backend->ctx, why);
-  for (uint32_t at = 0; ok && backend->writes_files && at < nmisses; at++)
-    ok = scratch_path(scratch, misses[at], count, &units[misses[at]].path, why);
-  if (ok && nmisses > 0) {
-    Round round = {.backend = backend, .units = units, .misses = misses, .count = nmisses,
-                   .whys = ms_alloc((size_t)nmisses * sizeof(MsStrBuild)), .oks = ms_alloc_zeroed((size_t)nmisses * sizeof(bool))};
-    for (uint32_t at = 0; at < nmisses; at++) round.whys[at] = ms_strbuild_new();
-    for (size_t s = 0; ok && s < MS_COUNT_OF(backend->steps) && backend->steps[s] != NULL; s++) {
-      round.step = backend->steps[s]; ok = run_round(&round, why);
-    }
-    for (uint32_t at = 0; at < nmisses; at++) ms_strbuild_free(&round.whys[at]);
-    ms_free(round.oks); ms_free(round.whys);
+
+  uint32_t *misses = ms_alloc((size_t)count * sizeof *misses);
+  uint32_t miss_count = 0;
+  for (uint32_t unit_index = 0; unit_index < count; unit_index++)
+    if (!units[unit_index].cache_hit) misses[miss_count++] = unit_index;
+  bool ok = miss_count == 0 || backend->begin(backend->ctx, why);
+  /* File backends need destinations before emission. In-memory backends get paths when materialized. */
+  for (uint32_t index = 0; ok && backend->writes_files && index < miss_count; index++) {
+    uint32_t unit_index = misses[index];
+    ok = scratch_path(scratch, unit_index, count, &units[unit_index].path, why);
   }
-  for (uint32_t at = 0; ok && at < nmisses; at++) ok = settle_unit(backend, cache, scratch, &units[misses[at]], misses[at], count, why);
+  if (ok && miss_count > 0) ok = emit_missing_units(backend, units, misses, miss_count, why);
+  for (uint32_t index = 0; ok && index < miss_count; index++) {
+    uint32_t unit_index = misses[index];
+    ok = materialize_object(backend, cache, scratch, &units[unit_index], unit_index, count, why);
+  }
   ms_free(misses);
   return ok;
 }
