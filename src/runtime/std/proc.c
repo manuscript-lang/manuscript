@@ -15,6 +15,7 @@
 #include "runtime/core/task.h"
 #include "runtime/io/io.h"
 #include "runtime/std/fail.h"
+#include "runtime/std/proc_internal.h"
 #include "runtime/std/fs_shared.h"
 #include "runtime/sys/process.h"
 #include "runtime/sys/sys.h"
@@ -42,17 +43,6 @@ typedef struct MsRun {
   ByteBuf output[2];
   int64_t remaining, timeout_ns;
 } MsRun;
-typedef struct {
-  uv_mutex_t lock;
-  uv_cond_t done_cond;
-  MsSysChild *sys;
-  MsRun *run;
-  _Atomic(uint64_t) token;
-  int64_t pid, code, max_resident;
-  int descriptors[3];
-  int open_handles;
-  bool exited, finished, stopped, started;
-} MsChild;
 typedef struct MsSignalWatcher {
   uv_mutex_t lock;
   uv_signal_t *handles;
@@ -430,7 +420,7 @@ int64_t msstd_process_subprocess_get(void *h, int64_t which) {
   if (which == 3) return c->pid;
   if (which == 4) {
     uv_mutex_lock(&c->lock);
-    const int64_t pk = c->exited ? c->max_resident : 0;
+    const int64_t pk = c->waited ? c->max_resident : 0;
     uv_mutex_unlock(&c->lock);
     return pk;
   }
@@ -472,6 +462,7 @@ uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t time
     uv_mutex_lock(&c->lock);
     const bool exited = c->exited;
     const int64_t code = c->code;
+    if (exited) c->waited = true;
     uv_mutex_unlock(&c->lock);
     const int64_t left = dl >= 0 ? dl - (int64_t)uv_hrtime() : -1;
     uint32_t res = 0;

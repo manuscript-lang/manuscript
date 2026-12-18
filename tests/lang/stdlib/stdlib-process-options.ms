@@ -5,6 +5,7 @@ import (
 	CommandOutput, RunOptions, SpawnOptions, run, spawn from "@std/os/process.ms",
 	Os, os from "@std/os/system.ms",
 	expect_contains, expect_equal, expect_true from "@std/test/test.ms",
+	seconds from "@std/time.ms",
 )
 
 fn print_cwd() List[String] {
@@ -47,9 +48,13 @@ test "spawn accepts cwd and env and reports the peak resident set after wait" {
 		print_probe(),
 		SpawnOptions(env: {"MS_PROBE": "spawned"}, cwd: root()),
 	)?
+	expect_equal(child.wait(seconds(-1)).err().kind, "EINVAL")?
 	expect_equal(child.max_resident_bytes(), 0)?
 	expect_equal((child.wait()?), 0)?
-	expect_true(child.max_resident_bytes() > 0)?
+	peak := child.max_resident_bytes()
+	expect_true(peak > 0)?
+	expect_equal(child.wait()?, 0)?
+	expect_equal(child.max_resident_bytes(), peak)?
 }
 
 test "bad cwd and variable names are rejected" {
