@@ -7,6 +7,19 @@ weight = 2
 
 Run commands from the repository root. `.node-version` pins Node. `ms` is built with CMake, Ninja and clang (`cmake --preset ci`, see [src/README.md](https://github.com/manuscript-lang/manuscript/blob/main/src/README.md)); repository tools in `tools/` then run with that `ms`. Book work needs Hugo Extended 0.146.7 or newer. Application builds use [cached or locally configured linking tools](../developer-tooling/how-it-works.md#build-tools-and-local-setup).
 
+C/C++ editors using clangd read the repository's `.clangd`, which selects
+`.artifacts/build/ci/compile_commands.json`. Run `cmake --preset ci` in this
+checkout before opening C files, and build that preset for generated headers.
+Reconfigure `ci` after changing compiler flags or CMake settings. Configuring
+`release` or `stats` does not switch the editor's flags.
+
+To use another preset in clangd, configure it and set `CompileFlags.CompilationDatabase`
+to its absolute build directory in your [user clangd configuration](https://clangd.llvm.org/config#files).
+User configuration takes precedence over the repository default. For other C/C++
+language servers, select the intended preset's `compile_commands.json` explicitly.
+Check the language-server log for the loaded database and compile command if
+headers appear missing.
+
 The debugger display helpers in `tools/debugger/` are Python (gdb and lldb embed it). Their layout-decoding C test needs Python 3 as `python3` or `python`. It fails, not skips, without Python, and `make doctor` reports it. Every CI runner image (Linux, macOS and Windows, both architectures) has it.
 
 ```sh

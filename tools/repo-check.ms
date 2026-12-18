@@ -177,9 +177,9 @@ fn sources(files, extensions &List[String]) List[String] {
 // The only files that belong at the repository root. A stray file there is
 // usually a test or script that wrote into its working directory.
 root_files := [
-	".gitattributes", ".gitignore", ".msversion", ".node-version", "AGENTS.md",
-	"CHANGELOG.md", "CLAUDE.md", "CMakeLists.txt", "CMakePresets.json", "LICENSE",
-	"Makefile", "README.md", "VISION.md"
+	".clangd", ".gitattributes", ".gitignore", ".msversion", ".node-version",
+	"AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "CMakeLists.txt", "CMakePresets.json",
+	"LICENSE", "Makefile", "README.md", "VISION.md"
 ]
 
 fn root_file_issues(files &List[String]) List[String] {
