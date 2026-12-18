@@ -3,7 +3,7 @@
 import (
 	Ptr from "@std/c.ms",
 
-	buf_clone_val, buf_put_slot, buf_take_slot from "@std/internal/runtime/buf.ms",
+	buf_clone_val from "@std/internal/runtime/buf.ms",
 	MapSlot, ProbeResult, Table, table_empty, table_find, table_live_hash,
 	table_probe from "@std/internal/runtime/table.ms",
 )
@@ -212,11 +212,7 @@ fn var Map[T, U].add(key T, value U) Void {
 	found := res.found
 
 	if found != null {
-		slot := self.table.slot_ptr(found)
-		old := buf_take_slot[MapSlot[T, U]](slot)
-		buf_put_slot[MapSlot[T, U]](
-			slot, MapSlot(hash: old.hash, key: old.key, value: value)
-		)
+		map_replace_value(self.table.slot_view(found).value, value)
 		return
 	}
 
@@ -365,10 +361,7 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 
 		if found != null {
 			next := slot.value.clone()
-			old := self.table.take_slot(found)
-			self.table.put_slot(
-				found, MapSlot(hash: old.hash, key: old.key, value: next)
-			)
+			map_replace_value(self.table.slot_view(found).value, next)
 		} else {
 			self.table.insert_entry(
 				slot.hash,
@@ -392,9 +385,7 @@ fn var Map[T Hashable & Clonable, U].update(key &T, initial U, change fn(&U) U) 
 	found := res.found
 
 	if found != null {
-		next := change(self.table.slot_view(found).value)
-		old := self.table.take_slot(found)
-		self.table.put_slot(found, MapSlot(hash: old.hash, key: old.key, value: next))
+		map_update_value(self.table.slot_view(found).value, change)
 		return
 	}
 
@@ -422,4 +413,16 @@ export type MapEntry[T Hashable, U] {
 	key T
 	// The value stored for `key`. Reading this field borrows from the entry.
 	value U
+}
+
+// Replace only the value projected from a live slot. The var argument keeps the
+// projection tied to its owning table; ordinary assignment drops the old value.
+fn map_replace_value[U](var target &U, value U) Void {
+	target = value
+}
+
+// Evaluate the callback while the live value is borrowed, then replace that value.
+fn map_update_value[U](var target &U, change fn(&U) U) Void {
+	next := change(target)
+	target = next
 }
