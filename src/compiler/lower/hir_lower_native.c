@@ -363,9 +363,11 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
 bool hl_is_raw_buf_fn(const Lower *cx, MsSymbolId sym) {
   if (sym == 0) return false;
   const MsCheckProgram *program = cx->program;
+  MsNames *names = program->names;
+  const MsModuleInfo *modules = program->modules.ptr;
   const MsSymbol *symbol = &program->symbols.ptr[sym];
-  const MsModuleInfo *module = &program->modules.ptr[symbol->module];
-  const MsSpan module_name = ms_names_span(program->names, module->id);
+  const MsModuleInfo *module = &modules[symbol->module];
+  const MsSpan module_name = ms_names_span(names, module->id);
   return ms_span_is_text(module_name, "@std/internal/runtime/buf.ms");
 }
 
@@ -376,9 +378,10 @@ static MirValue hl_buf_checked_slot(HirLowerCtx *hl, MirValue ptr, MirValue len,
 }
 
 void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
-  MsCheckProgram *program = hl->cx->program;
+  const MsCheckProgram *program = hl->cx->program;
+  MsNames *names = program->names;
   const MsSymbol *symbol = &program->symbols.ptr[sym];
-  const MsSpan function_name = ms_names_span(program->names, symbol->name);
+  const MsSpan function_name = ms_names_span(names, symbol->name);
   const MirTy element_type = lower_type(hl->cx, hl->subst, call->type_args[0]);
   const bool put = ms_span_is_text(function_name, "buf_put_slot");
   MirValue a[4] = {MIR_NONE, MIR_NONE, MIR_NONE, MIR_NONE};
@@ -389,14 +392,17 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
     const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, element_type).size;
     res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
   } else if (ms_span_is_text(function_name, "buf_is_plain")) {
-    MsTy checked_element_type = call->type_args[0];
+    MsTy checked_element_type;
     const LowerSubst *substitution = hl->subst;
     if (substitution != NULL) {
-      checked_element_type = ms_ty_subst(&program->types, checked_element_type, substitution->vars, substitution->args,
-                                         substitution->count);
+      MsTyTable *types = &hl->cx->program->types;
+      checked_element_type =
+          ms_ty_subst(types, call->type_args[0], substitution->vars, substitution->args, substitution->count);
+    } else {
+      checked_element_type = call->type_args[0];
     }
     res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, element_type) &&
-                                  !ms_check_holds_resource(program, checked_element_type));
+                                  !ms_check_holds_resource(hl->cx->program, checked_element_type));
   } else if (ms_span_is_text(function_name, "buf_slot_at")) {
     res = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
   } else if (ms_span_is_text(function_name, "buf_view_at")) {
