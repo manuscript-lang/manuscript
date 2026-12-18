@@ -11,6 +11,9 @@
       "end": "\\*/"
     },
     {
+      "include": "#byte-literal"
+    },
+    {
       "include": "#raw-multiline-string"
     },
     {
@@ -239,6 +242,31 @@
         {
           "name": "constant.character.escape.manuscript",
           "match": "\\\\(?:u\\{[0-9A-Fa-f]{1,6}\\}|[\"\\\\nrt])"
+        }
+      ]
+    },
+    "byte-literal": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.byte.manuscript",
+          "match": "\\bb'(?:[\\x20-\\x26\\x28-\\x5B\\x5D-\\x7E]|(\\\\(?:['\\\\nrt0]|x[0-9A-Fa-f]{2})))'",
+          "captures": {
+            "1": {
+              "name": "constant.character.escape.manuscript"
+            },
+            "0": {
+              "name": "constant.character.byte.manuscript"
+            }
+          }
+        },
+        {
+          "name": "string.quoted.single.byte.manuscript",
+          "match": "\\bb'(?:\\\\[^\\r\\n]|[^'\\\\\\r\\n])*(?:'|\\\\?(?=\\r?$))",
+          "captures": {
+            "0": {
+              "name": "invalid.illegal.byte.manuscript"
+            }
+          }
         }
       ]
     }
