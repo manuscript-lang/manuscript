@@ -362,8 +362,13 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
 
 bool hl_is_raw_buf_fn(const Lower *cx, MsSymbolId sym) {
   if (sym == 0) return false;
-  const MsSpan mod = ms_names_span(cx->program->names, cx->program->modules.ptr[cx->program->symbols.ptr[sym].module].id);
-  return ms_span_is_text(mod, "@std/internal/runtime/buf.ms");
+  const MsCheckProgram *program = cx->program;
+  MsNames *names = program->names;
+  const MsModuleInfo *modules = program->modules.ptr;
+  const MsSymbol *symbol = &program->symbols.ptr[sym];
+  const MsModuleInfo *module = &modules[symbol->module];
+  const MsSpan module_name = ms_names_span(names, module->id);
+  return ms_span_is_text(module_name, "@std/internal/runtime/buf.ms");
 }
 
 static MirValue hl_buf_checked_slot(HirLowerCtx *hl, MirValue ptr, MirValue len, MirValue idx, MirTy elem) {
@@ -373,41 +378,50 @@ static MirValue hl_buf_checked_slot(HirLowerCtx *hl, MirValue ptr, MirValue len,
 }
 
 void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbolId sym, MirTy dst_ty) {
-  const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
-  const MirTy elem = lower_type(hl->cx, hl->subst, call->type_args[0]);
-  const bool put = ms_span_is_text(nm, "buf_put_slot");
+  const MsCheckProgram *program = hl->cx->program;
+  MsNames *names = program->names;
+  const MsSymbol *symbol = &program->symbols.ptr[sym];
+  const MsSpan function_name = ms_names_span(names, symbol->name);
+  const MirTy element_type = lower_type(hl->cx, hl->subst, call->type_args[0]);
+  const bool put = ms_span_is_text(function_name, "buf_put_slot");
   MirValue a[4] = {MIR_NONE, MIR_NONE, MIR_NONE, MIR_NONE};
-  for (uint32_t i = 0; i < call->arg_count && i < 4; i++) {
+  for (uint32_t i = 0; i < call->arg_count && i < 4; i++)
     a[i] = hl_eval_op(hl, hl_call_arg_op(t, call, i), MIR_NONE, put && i == 1);
-  }
   MirValue res = MIR_NONE;
-  if (ms_span_is_text(nm, "buf_elem_size")) {
-    const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, elem).size;
+  if (ms_span_is_text(function_name, "buf_elem_size")) {
+    const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, element_type).size;
     res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
-  } else if (ms_span_is_text(nm, "buf_is_plain")) {
-    const MsTy elem_ty = hl->subst != NULL
-                             ? ms_ty_subst(&hl->cx->program->types, call->type_args[0], hl->subst->vars, hl->subst->args, hl->subst->count)
-                             : call->type_args[0];
-    res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, elem) && !ms_check_holds_resource(hl->cx->program, elem_ty));
-  } else if (ms_span_is_text(nm, "buf_slot_at")) {
-    res = hl_buf_checked_slot(hl, a[0], a[1], a[2], elem);
-  } else if (ms_span_is_text(nm, "buf_view_at")) {
-    const MirValue slot = hl_buf_checked_slot(hl, a[0], a[1], a[2], elem);
+  } else if (ms_span_is_text(function_name, "buf_is_plain")) {
+    MsTy checked_element_type;
+    const LowerSubst *substitution = hl->subst;
+    if (substitution != NULL) {
+      MsTyTable *types = &hl->cx->program->types;
+      checked_element_type =
+          ms_ty_subst(types, call->type_args[0], substitution->vars, substitution->args, substitution->count);
+    } else {
+      checked_element_type = call->type_args[0];
+    }
+    res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, element_type) &&
+                                  !ms_check_holds_resource(hl->cx->program, checked_element_type));
+  } else if (ms_span_is_text(function_name, "buf_slot_at")) {
+    res = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
+  } else if (ms_span_is_text(function_name, "buf_view_at")) {
+    const MirValue slot = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
     if (dst_ty == MIR_PTR) {
       res = slot;
     } else {
-      res = mir_b_load(hl->b, slot, elem);
-      if (mir_needs_drop(hl->cx->module, elem)) res = mir_b_clone(hl->b, res, elem);
+      res = mir_b_load(hl->b, slot, element_type);
+      if (mir_needs_drop(hl->cx->module, element_type)) res = mir_b_clone(hl->b, res, element_type);
     }
-  } else if (ms_span_is_text(nm, "buf_take_slot")) {
-    res = mir_b_take(hl->b, a[0], elem);
+  } else if (ms_span_is_text(function_name, "buf_take_slot")) {
+    res = mir_b_take(hl->b, a[0], element_type);
   } else if (put) {
-    mir_b_store_or_put(hl->b, a[0], a[1], mir_needs_drop(hl->cx->module, elem));
+    mir_b_store_or_put(hl->b, a[0], a[1], mir_needs_drop(hl->cx->module, element_type));
     return;
-  } else if (ms_span_is_text(nm, "buf_slot_hash")) {
+  } else if (ms_span_is_text(function_name, "buf_slot_hash")) {
     res = mir_b_load(hl->b, a[0], MIR_UINT64);
-  } else if (ms_span_is_text(nm, "buf_clone_val")) {
-    res = mir_needs_drop(hl->cx->module, elem) ? mir_b_clone(hl->b, a[0], elem) : a[0];
+  } else if (ms_span_is_text(function_name, "buf_clone_val")) {
+    res = mir_needs_drop(hl->cx->module, element_type) ? mir_b_clone(hl->b, a[0], element_type) : a[0];
   }
   hl_store_call_result(hl, t, res, dst_ty, true);
 }

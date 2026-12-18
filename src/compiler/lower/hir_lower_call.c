@@ -519,14 +519,21 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
                             &msg, 1);
         hl_emit_unwind_exit(hl);
         *diverged = true;
-            return true;
+        return true;
       }
-      if (hl_is_raw_buf_fn(hl->cx, sym)) { hl_emit_raw_buf(hl, t, call, sym, dst_ty); return true; }
-      if (hl_is_c_fn(hl->cx, sym)) { hl_emit_c_fn(hl, t, call, sym, dst_ty); return true; }
-      if (ms_span_is_text(nm, "map_from_entries") && t->nargs == 1 && mir_ty_is_map(hl->cx->module, dst_ty, NULL, NULL)) {
+      if (hl_is_raw_buf_fn(hl->cx, sym)) {
+        hl_emit_raw_buf(hl, t, call, sym, dst_ty);
+        return true;
+      }
+      if (hl_is_c_fn(hl->cx, sym)) {
+        hl_emit_c_fn(hl, t, call, sym, dst_ty);
+        return true;
+      }
+      if (ms_span_is_text(nm, "map_from_entries") && t->nargs == 1 &&
+          mir_ty_is_map(hl->cx->module, dst_ty, NULL, NULL)) {
         const MirValue entries = hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false);
         hl_store_place(hl, t->dst, hl_emit_map_from_entries(hl, entries, dst_ty, true));
-            return true;
+        return true;
       }
     }
     LowerTarget target = lower_symbol_target(hl->cx, sym);
