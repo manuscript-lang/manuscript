@@ -79,11 +79,19 @@ fn matches(fx &Fixture, observed &JsonValue) Bool {
 }
 
 fn wanted(fx &Fixture) String {
+	if fx.secondary and fx.phase == "parse" { return "{\"clean\":true}" }
 	if fx.inline.is_empty() { return clipped(fx.expected) }
+
 	return fx.inline.join("\n          ")
 }
 
 fn seen(fx &Fixture, observed &JsonValue) String {
+	if fx.secondary and fx.phase == "parse" {
+		return (
+			(observed.get("detail") or JsonValue.Null).as_string().clone()
+			or clipped(observed)
+		)
+	}
 	if fx.inline.is_empty() { return clipped(observed) }
 
 	var lines = render_phase(fx.phase, observed)
