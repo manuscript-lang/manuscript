@@ -259,23 +259,33 @@ typedef struct PlanBuild {
 static PlanBuild *plan_build_new(MirModule *module, const MirData *data, BackendProgram *kept,
                                  const BackendOptions *options, bool single_unit, bool llvm, const MsCache *cache) {
   mir_cgu_plan_build(module, data, &kept->tables, single_unit, llvm, &kept->plan);
-  uint32_t ncgus = kept->plan.ncgus;
-  ms_backend_units_new(kept, ncgus + (kept->plan.multi ? 1u : 0u));
-  PlanBuild *b = ms_alloc_zeroed(sizeof *b);
-  b->module = module; b->data = data; b->plan = &kept->plan; b->options = options; b->llvm = llvm;
-  b->table_symbols = ms_alloc((size_t)ncgus * sizeof *b->table_symbols);
-  for (uint32_t u = 0; u < ncgus; u++) b->table_symbols[u] = kept->plan.cgus[u].table_symbol;
+  uint32_t unit_count = kept->plan.ncgus;
+  ms_backend_units_new(kept, unit_count + (kept->plan.multi ? 1u : 0u));
+  /* BackendProgram owns the plan and units. PlanBuild borrows them for emission. */
+  PlanBuild *build = ms_alloc_zeroed(sizeof *build);
+  build->module = module;
+  build->data = data;
+  build->plan = &kept->plan;
+  build->options = options;
+  build->llvm = llvm;
+  build->table_symbols = ms_alloc((size_t)unit_count * sizeof *build->table_symbols);
+  for (uint32_t unit_index = 0; unit_index < unit_count; unit_index++)
+    build->table_symbols[unit_index] = kept->plan.cgus[unit_index].table_symbol;
   if (cache != NULL) {
-    b->compiler_id = ms_string_span(&cache->compiler_id);
-    b->backend_id = ms_cli_backend_binary_id(!llvm, llvm ? options->llvm : options->cranelift);
-    b->triple = emit_host_triple();
+    build->compiler_id = ms_string_span(&cache->compiler_id);
+    build->backend_id = ms_cli_backend_binary_id(!llvm, llvm ? options->llvm : options->cranelift);
+    build->triple = emit_host_triple();
   }
-  return b;
+  return build;
 }
 
-static void plan_build_free(PlanBuild *b) {
-  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) ms_cli_canon_scratch_free(&b->scratch[w]);
-  ms_free(b->purity); ms_free(b->codes); ms_free(b->table_symbols); ms_free(b);
+static void plan_build_free(PlanBuild *build) {
+  for (size_t worker = 0; worker < MS_PARALLEL_MAX_WORKERS; worker++)
+    ms_cli_canon_scratch_free(&build->scratch[worker]);
+  ms_free(build->purity);
+  ms_free(build->codes);
+  ms_free(build->table_symbols);
+  ms_free(build);
 }
 
 static void plan_key(void *ctx, size_t worker, uint32_t u, uint8_t out_key[MS_CACHE_KEY_LEN]) {
@@ -344,28 +354,40 @@ static bool llvm_tables(void *ctx, uint32_t u, BackendUnit *unit, MsStrBuild *wh
   return u != b->plan->ncgus || link_emit_tables_set(b->options->llvm, b->table_symbols, u, ms_strbuild_span(&unit->path), why);
 }
 
-static bool emit_objects(MirModule *module, const MirData *data, BackendProgram *kept, const BackendOptions *options, MsStrBuild *why) {
-  bool llvm = options->cranelift.len == 0;
-  EmitOptions emit = {.places = true, .units = options->units, .unit_bytes = options->unit_bytes};
-  MsCache *cache = options->cache != NULL && options->cache->mode != MS_CACHE_OFF && (!llvm || options->llvm.len != 0) ? options->cache : NULL;
-  bool single = llvm ? !emit_should_split_llvm(module, &emit) : options->units == 1;
-  PlanBuild *b = plan_build_new(module, data, kept, options, single, llvm, cache);
-  if (llvm) {
-    b->emit = emit;
-    b->codes = ms_alloc_zeroed((size_t)kept->nunits * sizeof *b->codes);
+static bool emit_objects(MirModule *module, const MirData *data, BackendProgram *kept, const BackendOptions *options,
+                         MsStrBuild *why) {
+  bool use_llvm = options->cranelift.len == 0;
+  EmitOptions emit_options = {.places = true, .units = options->units, .unit_bytes = options->unit_bytes};
+  MsCache *cache =
+      options->cache != NULL && options->cache->mode != MS_CACHE_OFF && (!use_llvm || options->llvm.len != 0)
+          ? options->cache
+          : NULL;
+  bool single_unit = use_llvm ? !emit_should_split_llvm(module, &emit_options) : options->units == 1;
+  PlanBuild *build = plan_build_new(module, data, kept, options, single_unit, use_llvm, cache);
+  if (use_llvm) {
+    build->emit = emit_options;
+    build->codes = ms_alloc_zeroed((size_t)kept->nunits * sizeof *build->codes);
     if (cache != NULL) {
-      b->module_src = kept->plan.multi ? (MsSpan){0} : emit_module_source_name(module);
-      b->purity = ms_alloc((module->funcs.len + 1) * sizeof *b->purity);
-      emit_compute_purity(module, b->purity);
+      build->module_src = kept->plan.multi ? (MsSpan){0} : emit_module_source_name(module);
+      build->purity = ms_alloc((module->funcs.len + 1) * sizeof *build->purity);
+      emit_compute_purity(module, build->purity);
     }
   } else {
-    b->cl = (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .tables = &kept->tables};
+    build->cl =
+        (ClOptions){.export_all = true, .places = true, .threads = options->cl_threads, .tables = &kept->tables};
   }
-  const ObjectBackend be = llvm ? (ObjectBackend){.ctx = b, .key = plan_key, .begin = llvm_begin, .steps = {llvm_ir, llvm_generate, llvm_finish, llvm_tables}, .writes_files = true}
-                                : (ObjectBackend){.ctx = b, .key = plan_key, .begin = cl_begin, .steps = {cl_emit}};
-  bool ok = ms_objects_make(&be, cache, &kept->scratch, kept->units, kept->nunits, why);
-  if (llvm) for (uint32_t u = 0; u < kept->nunits; u++) link_discard(&b->codes[u]);
-  plan_build_free(b);
+  const ObjectBackend backend =
+      use_llvm ? (ObjectBackend){.ctx = build,
+                                 .key = plan_key,
+                                 .begin = llvm_begin,
+                                 .steps = {llvm_ir, llvm_generate, llvm_finish, llvm_tables},
+                                 .writes_files = true}
+               : (ObjectBackend){.ctx = build, .key = plan_key, .begin = cl_begin, .steps = {cl_emit}};
+  bool ok = ms_objects_make(&backend, cache, &kept->scratch, kept->units, kept->nunits, why);
+  /* Release LLVM's per-unit products before freeing the array that owns them. */
+  if (use_llvm)
+    for (uint32_t unit_index = 0; unit_index < kept->nunits; unit_index++) link_discard(&build->codes[unit_index]);
+  plan_build_free(build);
   return ok;
 }
 
