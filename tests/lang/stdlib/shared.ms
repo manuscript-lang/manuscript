@@ -327,5 +327,88 @@ test "inner field named cell is not shadowed by Shared's private representation"
 	g := shared(Grid(cell: 42))
 	expect_equal(g.cell, 42)?
 }
+
+enum Expr {
+	Lit(value Int)
+	Add(left, right Shared[Expr])
+}
+
+fn eval_expr(e &Shared[Expr]) Int {
+	return match e {
+		Lit(v) => v
+		Add(l, r) => eval_expr(l) + eval_expr(r)
+	}
+}
+
+test "Comparable orders and sorts Shared values" {
+	a := shared("alpha")
+	b := shared("beta")
+	expect_true(a < b)?
+	expect_false(b < a)?
+	expect_true(a <= a.clone())?
+
+	var xs List[Shared[String]] = [shared("cherry"), shared("apple"), shared("banana")]
+	xs.sort()
+	expect_equal(xs[0], shared("apple"))?
+	expect_equal(xs[1], shared("banana"))?
+	expect_equal(xs[2], shared("cherry"))?
+}
+
+test "transparent indexing works directly on Shared List and Map" {
+	xs := shared(["a", "b", "c"])
+	expect_equal(xs[0], "a")?
+	expect_equal(xs[2], "c")?
+	expect_equal(shared(["x", "y"])[1], "y")?
+
+	m := shared({"one": 1, "two": 2})
+	expect_equal(m["one"], 1)?
+	expect_equal(m["two"], 2)?
+}
+
+test "transparent for loops work directly on Shared List, Map, and Set" {
+	xs := shared(["a", "b", "c"])
+	var joined = ""
+	for x in xs {
+		joined = f"{joined}{x}"
+	}
+	expect_equal(joined, "abc")?
+
+	var tmp_joined = ""
+	for x in shared(["p", "q"]) {
+		tmp_joined = f"{tmp_joined}{x}"
+	}
+	expect_equal(tmp_joined, "pq")?
+
+	m := shared({"a": 1, "b": 2})
+	var sum = 0
+	for entry in m {
+		sum += entry.value
+	}
+	expect_equal(sum, 3)?
+
+	var raw Set[String] = Set()
+	raw.add("x")
+	raw.add("y")
+
+	s := shared(raw)
+	var count = 0
+	for k in s {
+		if k.length() > 0 { count += 1 }
+	}
+	expect_equal(count, 2)?
+}
+
+test "Shared functions can be called directly" {
+	add := shared(fn(x Int) Int => x + 1)
+	again := add.clone()
+	expect_equal(again(41), 42)?
+	expect_equal(shared(fn(x Int) Int => x * 2)(21), 42)?
+}
+
+test "transparent match works directly on Shared enum DAGs" {
+	leaf := shared(Expr.Lit(value: 10))
+	tree := shared(Expr.Add(left: leaf.clone(), right: leaf))
+	expect_equal(eval_expr(tree), 20)?
+}
 // expect-exit: 0
-// expect-tests: passed=15 failed=0
+// expect-tests: passed=20 failed=0

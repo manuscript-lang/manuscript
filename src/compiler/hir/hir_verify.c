@@ -610,7 +610,7 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
   MsTy iter_ty = ms_facts_type(facts, iter_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
     const MsConversion *c = &facts->conversions.ptr[ci];
-    if (c->node == iter_expr->id && c->kind == MS_CONV_NARROW) iter_ty = c->to;
+    if (c->node == iter_expr->id && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_SHARED_BORROW)) iter_ty = c->to;
   }
   const MsExpr *rcallee = iter_expr->kind == MS_E_CALL ? iter_expr->u.call.callee : NULL;
   if (rcallee != NULL && rcallee->kind == MS_E_APPLY) rcallee = rcallee->u.apply.left;

@@ -2,12 +2,13 @@
 
 // One value with many owners. `shared(value)` moves a `Clonable` value into a
 // counted block; `clone()` adds an owner without copying the value; fields,
-// read-only methods, and `&T` parameters borrow transparently; `edit(s)` copies
-// on write; `take(s)` moves out in O(1) when unique on any thread; `is_unique(s)`
-// checks whether `s` is the sole owner; the last owner to drop it drops the value
-// immediately. Container operations are free-standing functions so they never
-// shadow methods on `T` (such as `Map.get`). `Closeable` resources stay
-// single-owner with lexical `close()`. Design: design/proposals/shared-values.md.
+// read-only methods, indexing, `for` loops, calls, `match`, and `&T` parameters
+// borrow transparently; `edit(s)` copies on write; `take(s)` moves out in O(1)
+// when unique on any thread; `is_unique(s)` checks whether `s` is the sole owner;
+// the last owner to drop it drops the value immediately. Container operations are
+// free-standing functions so they never shadow methods on `T` (such as `Map.get`).
+// `Closeable` resources stay single-owner with lexical `close()`. Design:
+// design/proposals/shared-values.md.
 import (
 	Ptr from "@std/c.ms",
 
@@ -16,9 +17,10 @@ import (
 	buf_slot_at, buf_take_slot, buf_view_at from "@std/internal/runtime/buf.ms",
 )
 
-// A value with many owners. Fields, read-only methods, and `&T` parameters borrow
-// transparently (or explicitly with `borrow(s)`); change it with `edit(s)` (copies
-// on write when shared), or unwrap it with `take(s)` (moves out in O(1) when unique).
+// A value with many owners. Fields, read-only methods, indexing, `for` loops,
+// calls, `match`, and `&T` parameters borrow transparently (or explicitly with
+// `borrow(s)`); change it with `edit(s)` (copies on write when shared), or unwrap
+// it with `take(s)` (moves out in O(1) when unique).
 //
 // <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 // ```manuscript
@@ -99,6 +101,11 @@ fn move Shared[T].drop() Void {
 // Reports whether two shared values are equal by comparing their underlying values.
 fn Shared[T Equal & Clonable].equals(other &Shared[T]) Bool {
 	return borrow(self) == borrow(other)
+}
+
+// Orders two shared values by comparing their underlying values.
+fn Shared[T Comparable & Clonable].compare(other &Shared[T]) Int {
+	return borrow(self).compare(borrow(other))
 }
 
 // Hashes the underlying value so `Shared[T]` can be used as a `Map` key or `Set`

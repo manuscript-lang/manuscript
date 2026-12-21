@@ -41,3 +41,21 @@ fn pass_to_move_param() Int {
 	cfg := shared(Config(port: 8080, hosts: ["a"]))
 	return consume_cfg(cfg)
 }
+
+type Counter {
+	n Int
+}
+
+fn var Counter.next() Int? {
+	if self.n >= 3 { return null }
+
+	self.n += 1
+	return self.n
+}
+
+fn direct_for_mutating_iterator() Void {
+	var it = shared(Counter(n: 0))
+	for x in it {
+		print(x)
+	}
+}

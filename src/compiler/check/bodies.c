@@ -250,8 +250,18 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
 
 static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy iterable = body_expr(body, stmt->u.each.iter, MS_TY_NONE); MsTy stream_result = MS_TY_NONE;
-  const MsTy element = element_type(body, iterable, &stream_result);
-  if (element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) && ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
+  MsTy element = element_type(body, iterable, &stream_result);
+  const MsTy shared_inner = element == MS_TY_NONE ? body_shared_inner(&body->program->types, iterable) : MS_TY_NONE;
+  bool shared_mut_iter = false;
+  if (shared_inner != MS_TY_NONE) {
+    if (next_element_type(body, shared_inner, &stream_result) != MS_TY_NONE) {
+      shared_mut_iter = true;
+      if (!body->quiet) body_reportf(body, stmt->pos, MS_CHECK_TYPE, "cannot iterate mutating %T directly through %T; call `edit(...)` first", shared_inner, iterable);
+    } else if ((element = element_type(body, shared_inner, &stream_result)) != MS_TY_NONE) {
+      body_add_shared_borrow(body, stmt->u.each.iter, iterable, shared_inner);
+    }
+  }
+  if (!shared_mut_iter && element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) && ms_ty_kind(&body->program->types, iterable) != MS_TY_VARIABLE && !body->quiet) {
     body_reportf(body, stmt->pos, MS_CHECK_TYPE, "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'fn var Type.next() T?!' and 'fn var Type.close() Void!', or Iterator with 'fn var Type.next() T?'", iterable);
   } else if (element != MS_TY_NONE && stream_result != MS_TY_NONE) body_check_for_stream(body, stmt->pos, stream_result);
   const size_t mark = body_scope_mark(body); body->depth++;

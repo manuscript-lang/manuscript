@@ -65,3 +65,32 @@ fn direct_plain_record_field_assign() Void {
 	var p = shared(Point(x: 1, y: 2))
 	p.x = 3
 }
+
+enum Boxed {
+	Hold(hosts List[String])
+}
+
+fn direct_index_field_assign() Void {
+	var xs = shared([Config(port: 80, hosts: ["a"])])
+	xs[0].port = 90
+}
+
+fn direct_index_method_mutate() Void {
+	var xs = shared([Config(port: 80, hosts: ["a"])])
+	xs[0].hosts.append("b")
+}
+
+fn edit_during_for_loop() Void {
+	var xs = shared(["a", "b"])
+	for s in xs {
+		edit(xs).append(s.clone())
+	}
+}
+
+fn direct_match_payload_mutate() Void {
+	var b = shared(Boxed.Hold(hosts: ["a"]))
+
+	match b {
+		Hold(h) => h.append("b")
+	}
+}

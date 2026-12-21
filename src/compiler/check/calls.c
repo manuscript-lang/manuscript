@@ -122,11 +122,16 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
   return res;
 }
 
-static MsTy call_signature(Body *body, MsPos pos, MsTy ty, bool *c_fn) {
+static MsTy call_signature(Body *body, const MsExpr *callee, MsTy ty, bool *c_fn) {
   const MsTyTable *t = &body->program->types;
+  const MsTy inner = body_shared_inner(t, ty);
+  if (inner != MS_TY_NONE && ms_ty_kind(t, inner) == MS_TY_FUNCTION) {
+    body_add_shared_borrow(body, callee, ty, inner);
+    return inner;
+  }
   if (ty == MS_TY_NONE || !ms_ty_is(t, ty, MS_BUILTIN_CFn) || ms_ty_arg_count(t, ty) != 1) return ty;
   const MsTy sig = ms_ty_args(t, ty)[0]; *c_fn = true;
-  if (ms_ty_kind(t, sig) == MS_TY_FUNCTION) body_check_c_signature(body, pos, "CFn", sig);
+  if (ms_ty_kind(t, sig) == MS_TY_FUNCTION) body_check_c_signature(body, callee->pos, "CFn", sig);
   return sig;
 }
 
@@ -136,7 +141,7 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
     t->ref = body_local_ref(body, local); body_set_ref(body, callee->id, t->ref);
     const MsTy shown = local->narrowed != MS_TY_NONE ? local->narrowed : local->ty;
     body_set_type(body, callee->id, shown); body_note_narrowing(body, callee, shown);
-    t->sig = call_signature(body, callee->pos, shown, &t->c_fn);
+    t->sig = call_signature(body, callee, shown, &t->c_fn);
     t->ast = local->fn_params; t->names = local->fn_names; t->ast_module = local->fn_module;
     return t->sig != MS_TY_NONE && ms_ty_kind(&body->program->types, t->sig) == MS_TY_FUNCTION;
   }
@@ -303,7 +308,7 @@ static bool resolve_target(Body *body, const MsExpr *callee, MsTy expected, Targ
   }
   if (callee->kind == MS_E_NAME) return name_target(body, callee, expected, t);
   if (callee->kind == MS_E_MEMBER) return member_target(body, callee, expected, t);
-  t->sig = call_signature(body, callee->pos, body_expr(body, callee, MS_TY_NONE), &t->c_fn); t->ref = (MsRef){0};
+  t->sig = call_signature(body, callee, body_expr(body, callee, MS_TY_NONE), &t->c_fn); t->ref = (MsRef){0};
   return t->sig != MS_TY_NONE && ms_ty_kind(&body->program->types, t->sig) == MS_TY_FUNCTION;
 }
 
