@@ -178,4 +178,56 @@ theorem unbounded_list_index_safe (xs : List Int) :
       simp only [chkBounds, h0, h1, and_self, ↓reduceIte, Except.map])
   exact ⟨cnt, hInv⟩
 
+-- 11. Unbounded counted-loop induction families (sub, descending, non-linear triangular)
+theorem drain_loop_exact (budget steps : Int)
+    (hs0 : 0 ≤ steps) (hsHi : steps ≤ 1000000)
+    (hb0 : budget ≥ steps * 2) (hbHi : budget ≤ 1000000000) :
+    (do
+      let (_, rem) ← runLoop (fun p : Int × Int => decide (p.1 < steps))
+        (fun p : Int × Int => do
+          let rem' ← chkSub .int p.2 2
+          let i' ← chkAdd .int p.1 1
+          return (i', rem'))
+        ((steps - 0 + 1).toNat + 1) (0, budget)
+      return rem) = .ok (budget - steps * 2) := by
+  ms_prove
+
+theorem countdown_loop_exact (start : Int) (hs0 : 0 ≤ start) (hsHi : start ≤ 1000000) :
+    (do
+      let (_, acc) ← runLoop (fun p : Int × Int => decide (p.1 > 0))
+        (fun p : Int × Int => do
+          let acc' ← chkAdd .int p.2 5
+          let i' ← chkSub .int p.1 1
+          return (i', acc'))
+        ((start + 1).toNat + 1) (start, 0)
+      return acc) = .ok (start * 5) := by
+  ms_prove
+
+theorem triangular_loop_exact (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
+    (do
+      let (_, total) ← runLoop (fun p : Int × Int => decide (p.1 < n))
+        (fun p : Int × Int => do
+          let total' ← chkAdd .int p.2 p.1
+          let i' ← chkAdd .int p.1 1
+          return (i', total'))
+        ((n - 0 + 1).toNat + 1) (0, 0)
+      return total) = .ok (n * (n - 1) / 2) := by
+  ms_prove
+
+-- 12. Expanded stdlib runtime contracts (alloc_zeroed, memcpy, free, decode_utf8, spin_lock)
+private def isAssumedOk : RuntimeResult → Bool
+  | .ok _ _ .assumed => true
+  | _ => false
+
+theorem runtime_expanded_contracts :
+    let m0 := Mem.empty
+    let a0 : Addr := .loc 0 []
+    let r1 := Runtime.evalExtern "ms_alloc_zeroed" [.int .int 16] m0
+    let r2 := Runtime.evalExtern "memcpy" [.addr a0, .addr a0, .int .int 0] m0
+    let r3 := Runtime.evalExtern "ms_free" [.addr a0] m0
+    let r4 := Runtime.evalExtern "msrt_bytes_decode_utf8" [.str [72, 105]] m0
+    let r5 := Runtime.evalExtern "msrt_spin_lock" [.addr a0] m0
+    isAssumedOk r1 && isAssumedOk r2 && isAssumedOk r3 && isAssumedOk r4 && isAssumedOk r5 = true := by
+  decide
+
 end VerificationSuite

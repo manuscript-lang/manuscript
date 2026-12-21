@@ -4,6 +4,9 @@
 -/
 import Manuscript
 
+set_option linter.unusedVariables false
+set_option linter.unusedSimpArgs false
+
 open Manuscript
 
 namespace ManuscriptGen

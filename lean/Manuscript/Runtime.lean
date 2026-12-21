@@ -295,8 +295,67 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   | "msrt_shared_release" | "msrt_shared_free_shell" => .ok .void mem .assumed
   | "msrt_shared_unique" => .ok (.bool true) mem .assumed
 
-  -- === Stdout / Stderr logging (never faults in pure model, marks `assumed`) ===
-  | "msrt_io_write_stdout_end" | "msrt_io_write_stderr" =>
+  -- === Low-level C memory & Manuscript allocator primitives ===
+  | "memcpy" | "memmove" =>
+    match args[0]?.bind Val.asAddr?, args[1]?.bind Val.asAddr? with
+    | some dst, some src =>
+      match mem.memCopy dst src with
+      | some m' => .ok (.addr dst) m' .assumed
+      | none => .ok (.addr dst) mem .assumed
+    | _, _ => .ok (args[0]?.getD (.addr .null)) mem .assumed
+  | "memset" =>
+    .ok (args[0]?.getD (.addr .null)) mem .assumed
+  | "memcmp" =>
+    match args[0]?.bind Val.asAddr?, args[1]?.bind Val.asAddr? with
+    | some a, some b =>
+      match mem.load a, mem.load b with
+      | some (.str xs), some (.str ys) =>
+        .ok (.int .int (if xs == ys then 0 else 1)) mem .assumed
+      | some x, some y => .ok (.int .int (if x == y then 0 else 1)) mem .assumed
+      | _, _ => .ok (.int .int 0) mem .assumed
+    | _, _ => .ok (.int .int 0) mem .assumed
+  | "ms_alloc" | "ms_alloc_zeroed" =>
+    let sz := (args[0]?.bind Val.asIntVal? |>.getD 0).toNat
+    let (a, m') := mem.allocHeap (.int .int 0) sz
+    .ok (.addr a) m' .assumed
+  | "ms_realloc" =>
+    match args[0]?.bind Val.asAddr? with
+    | some a => .ok (.addr a) mem .assumed
+    | none =>
+      let sz := (args[1]?.bind Val.asIntVal? |>.getD 0).toNat
+      let (a, m') := mem.allocHeap (.int .int 0) sz
+      .ok (.addr a) m' .assumed
+  | "ms_free" => .ok .void mem .assumed
+  | "ms_err_take" => .ok (.str []) mem .assumed
+  | "msrt_native_failed" => .ok (.bool false) mem .assumed
+
+  -- === Strings, bytes, UTF-8 decoding, and formatting ===
+  | "msstd_value_text" | "msstd_test_repr" =>
+    .ok (.str []) mem .assumed
+  | "msrt_bytes_decode_utf8" | "msrt_bytes_decode_utf8_take"
+  | "msrt_string_to_bytes" | "msrt_bytes_from_ptr" | "msrt_string_replace" =>
+    let bs := match args with | Val.str b :: _ => b | _ => []
+    .ok (.str bs) mem .assumed
+
+  -- === Synchronization, tasks, and monotonic clocks ===
+  | "msrt_spin_lock" | "msrt_spin_unlock" | "msrt_spin_free" =>
+    .ok .void mem .assumed
+  | "msrt_task_read_ctl" | "msrt_start_nanos" | "ms_host_hrtime" =>
+    .ok (.int .int 0) mem .assumed
+  | "msrt_promise_take" =>
+    .ok (args[0]?.getD .undef) mem .assumed
+
+  -- === BigInt helpers ===
+  | "msstd_big_wrap" | "msstd_big_bn" =>
+    .ok (args[0]?.getD (.addr .null)) mem .assumed
+  | "msstd_bigint_equal" =>
+    .ok (.bool (args[0]? == args[1]?)) mem .assumed
+  | "msstd_bigint_hash" =>
+    .ok (.int .int 0) mem .assumed
+
+  -- === Stdout / Stderr / IO non-faulting primitives ===
+  | "msrt_io_write_stdout_end" | "msrt_io_write_stderr"
+  | "msstd_io_write_bytes_stdout" | "msstd_io_flush_stdout" | "msstd_io_close" =>
     .ok .void { mem with ioLog := mem.ioLog ++ [name] } .assumed
 
   -- === Unknown external/FFI call ===

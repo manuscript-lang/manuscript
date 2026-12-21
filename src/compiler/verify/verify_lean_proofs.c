@@ -4,6 +4,192 @@
 
 #include <stdio.h>
 
+static bool is_liftable_ty_rec(const MirModule *m, MirTy ty, uint8_t *vis_rec, uint8_t *vis_alt);
+
+static bool is_liftable_record_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uint8_t *vis_alt) {
+  if (tid >= m->type_defs.len || vis_rec[tid] != 0) return false;
+  const MirTypeDef *td = &m->type_defs.ptr[tid];
+  if (td->opaque || td->native || td->c_struct || td->c_union || td->seq_elem1 ||
+      td->map_key1 || td->bytes || td->shared_elem1) {
+    return false;
+  }
+  vis_rec[tid] = 1;
+  bool ok = true;
+  for (uint32_t i = 0; i < td->nfields; i++) {
+    if (!is_liftable_ty_rec(m, td->fields[i].ty, vis_rec, vis_alt)) {
+      ok = false;
+      break;
+    }
+  }
+  vis_rec[tid] = 0;
+  return ok;
+}
+
+static bool is_liftable_alt_rec(const MirModule *m, uint32_t aid, uint8_t *vis_rec, uint8_t *vis_alt) {
+  if (aid >= m->alts.len || vis_alt[aid] != 0) return false;
+  const MirAltDef *ad = &m->alts.ptr[aid];
+  if (ad->opaque) return false;
+  vis_alt[aid] = 1;
+  bool ok = true;
+  for (uint32_t c = 0; ok && c < ad->ncases; c++) {
+    for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
+      if (ad->std == MSTD_RESULT && c == 1) continue;
+      if (!is_liftable_ty_rec(m, ad->cases[c].fields[f].ty, vis_rec, vis_alt)) {
+        ok = false;
+        break;
+      }
+    }
+  }
+  vis_alt[aid] = 0;
+  return ok;
+}
+
+static bool is_liftable_ty_rec(const MirModule *m, MirTy ty, uint8_t *vis_rec, uint8_t *vis_alt) {
+  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
+  switch ((MirTyKind)d->kind) {
+  case MK_VOID:
+  case MK_BOOL:
+  case MK_INT:
+  case MK_INT8:
+  case MK_INT16:
+  case MK_INT32:
+  case MK_UINT8:
+  case MK_UINT16:
+  case MK_UINT32:
+  case MK_UINT64:
+  case MK_STR:
+    return true;
+  case MK_TYPE:
+    return is_liftable_record_rec(m, d->id, vis_rec, vis_alt);
+  case MK_ALTERNATIVE:
+    return is_liftable_alt_rec(m, d->id, vis_rec, vis_alt);
+  default:
+    return false;
+  }
+}
+
+bool ms_verify_is_liftable_record(const MirModule *m, uint32_t tid) {
+  MsArena tmp = ms_arena_new();
+  uint8_t *vis_rec = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->type_defs.len + 1);
+  uint8_t *vis_alt = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->alts.len + 1);
+  const bool ok = is_liftable_record_rec(m, tid, vis_rec, vis_alt);
+  ms_arena_free(&tmp);
+  return ok;
+}
+
+bool ms_verify_is_liftable_alt(const MirModule *m, uint32_t aid) {
+  MsArena tmp = ms_arena_new();
+  uint8_t *vis_rec = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->type_defs.len + 1);
+  uint8_t *vis_alt = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->alts.len + 1);
+  const bool ok = is_liftable_alt_rec(m, aid, vis_rec, vis_alt);
+  ms_arena_free(&tmp);
+  return ok;
+}
+
+bool ms_verify_is_liftable_ty(const MirModule *m, MirTy ty) {
+  MsArena tmp = ms_arena_new();
+  uint8_t *vis_rec = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->type_defs.len + 1);
+  uint8_t *vis_alt = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, m->alts.len + 1);
+  const bool ok = is_liftable_ty_rec(m, ty, vis_rec, vis_alt);
+  ms_arena_free(&tmp);
+  return ok;
+}
+
+static bool is_int_ty_proof(const MirModule *m, MirTy ty) {
+  const MirTyKind k = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind;
+  return k == MK_INT || k == MK_INT8 || k == MK_INT16 || k == MK_INT32 ||
+         k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64;
+}
+
+void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out) {
+  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
+  switch ((MirTyKind)d->kind) {
+  case MK_VOID: ms_strbuild_append_text(out, "Unit"); return;
+  case MK_BOOL: ms_strbuild_append_text(out, "Bool"); return;
+  case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
+  case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64:
+    ms_strbuild_append_text(out, "Int"); return;
+  case MK_STR: ms_strbuild_append_text(out, "List UInt8"); return;
+  case MK_TYPE: ms_strbuild_printf(out, "MsRec_%u", d->id); return;
+  case MK_ALTERNATIVE: ms_strbuild_printf(out, "MsAlt_%u", d->id); return;
+  default: ms_strbuild_append_text(out, "Unit"); return;
+  }
+}
+
+static bool emit_range_prop_rec(const MirModule *m, MirTy ty, MsSpan expr, bool *any, MsStrBuild *out) {
+  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
+  if (is_int_ty_proof(m, ty)) {
+    if (*any) ms_strbuild_append_text(out, " ∧ ");
+    ms_strbuild_printf(out, "MirTyKind.inRange %s (%.*s)", ms_lean_ty_kind(m, ty), (int)expr.len, expr.ptr);
+    *any = true;
+    return true;
+  }
+  if (d->kind == MK_TYPE && ms_verify_is_liftable_record(m, d->id)) {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    for (uint32_t i = 0; i < td->nfields; i++) {
+      MsStrBuild sub = ms_strbuild_new();
+      ms_strbuild_printf(&sub, "(%.*s).f_%u", (int)expr.len, expr.ptr, i);
+      (void)emit_range_prop_rec(m, td->fields[i].ty, ms_strbuild_span(&sub), any, out);
+      ms_strbuild_free(&sub);
+    }
+    return *any;
+  }
+  return false;
+}
+
+void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out) {
+  bool any = false;
+  (void)emit_range_prop_rec(m, ty, ms_span_of_text(expr), &any, out);
+  if (!any) ms_strbuild_append_text(out, "True");
+}
+
+void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out) {
+  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
+  switch ((MirTyKind)d->kind) {
+  case MK_VOID: ms_strbuild_append_text(out, "()"); return;
+  case MK_BOOL: ms_strbuild_append_text(out, "false"); return;
+  case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
+  case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64:
+    ms_strbuild_append_text(out, "(0 : Int)"); return;
+  case MK_STR: ms_strbuild_append_text(out, "([] : List UInt8)"); return;
+  case MK_TYPE: {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    ms_strbuild_printf(out, "(MsRec_%u.mk", d->id);
+    for (uint32_t i = 0; i < td->nfields; i++) {
+      ms_strbuild_append_byte(out, ' ');
+      ms_verify_emit_default_val(m, td->fields[i].ty, out);
+    }
+    ms_strbuild_append_byte(out, ')');
+    return;
+  }
+  case MK_ALTERNATIVE: {
+    const MirAltDef *ad = &m->alts.ptr[d->id];
+    ms_strbuild_printf(out, "(MsAlt_%u.c_0", d->id);
+    if (ad->ncases > 0) {
+      for (uint32_t i = 0; i < ad->cases[0].nfields; i++) {
+        ms_strbuild_append_byte(out, ' ');
+        ms_verify_emit_default_val(m, ad->cases[0].fields[i].ty, out);
+      }
+    }
+    ms_strbuild_append_byte(out, ')');
+    return;
+  }
+  default: ms_strbuild_append_text(out, "()"); return;
+  }
+}
+
+uint32_t ms_verify_func_line(const MirFunc *fn) {
+  if (fn->loc.line > 0) return fn->loc.line;
+  for (size_t b = 0; b < fn->blocks.len; b++) {
+    const MirBlockData *blk = &fn->blocks.ptr[b];
+    for (size_t i = 0; i < blk->insts.len; i++) {
+      if (blk->insts.ptr[i].loc.line > 0) return blk->insts.ptr[i].loc.line;
+    }
+    if (blk->term_loc.line > 0) return blk->term_loc.line;
+  }
+  return 1;
+}
+
 static bool matches_filter(const MirModule *m, const MirFunc *fn, MsSpan filter) {
   if (filter.len == 0) return true;
   if (fn->loc.file >= m->files.len) return false;
@@ -28,60 +214,82 @@ static void topo_dfs(const MirModule *m, uint32_t fi, uint8_t *vis, uint32_t *or
   order[(*count)++] = fi;
 }
 
-static void emit_lean_types(const MirModule *m, MsStrBuild *out) {
-  for (uint32_t tid = 0; tid < m->type_defs.len; tid++) {
-    if (!ms_verify_is_liftable_record(m, tid)) continue;
-    const MirTypeDef *td = &m->type_defs.ptr[tid];
-    ms_strbuild_printf(out, "structure MsRec_%u where\n", tid);
-    for (uint32_t f = 0; f < td->nfields; f++) {
-      ms_strbuild_printf(out, "  f_%u : ", f);
-      ms_verify_emit_lean_type(m, td->fields[f].ty, out);
-      ms_strbuild_append_byte(out, '\n');
-    }
-    ms_strbuild_append_text(out, "  deriving Repr, DecidableEq\n\n");
+static void emit_one_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uint8_t *vis_alt, MsStrBuild *out);
+static void emit_one_alt(const MirModule *m, uint32_t aid, uint8_t *vis_rec, uint8_t *vis_alt, MsStrBuild *out);
+
+static void emit_type_deps(const MirModule *m, MirTy ty, uint8_t *vis_rec, uint8_t *vis_alt, MsStrBuild *out) {
+  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
+  if (d->kind == MK_TYPE) emit_one_rec(m, d->id, vis_rec, vis_alt, out);
+  else if (d->kind == MK_ALTERNATIVE) emit_one_alt(m, d->id, vis_rec, vis_alt, out);
+}
+
+static void emit_one_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uint8_t *vis_alt, MsStrBuild *out) {
+  if (tid >= m->type_defs.len || vis_rec[tid] != 0 || !ms_verify_is_liftable_record(m, tid)) return;
+  vis_rec[tid] = 1;
+  const MirTypeDef *td = &m->type_defs.ptr[tid];
+  for (uint32_t f = 0; f < td->nfields; f++) emit_type_deps(m, td->fields[f].ty, vis_rec, vis_alt, out);
+  ms_strbuild_printf(out, "structure MsRec_%u where\n", tid);
+  for (uint32_t f = 0; f < td->nfields; f++) {
+    ms_strbuild_printf(out, "  f_%u : ", f);
+    ms_verify_emit_lean_type(m, td->fields[f].ty, out);
+    ms_strbuild_append_byte(out, '\n');
   }
-  for (uint32_t aid = 0; aid < m->alts.len; aid++) {
-    if (!ms_verify_is_liftable_alt(m, aid)) continue;
-    const MirAltDef *ad = &m->alts.ptr[aid];
-    ms_strbuild_printf(out, "inductive MsAlt_%u where\n", aid);
-    for (uint32_t c = 0; c < ad->ncases; c++) {
-      ms_strbuild_printf(out, "  | c_%u", c);
-      if (!(ad->std == MSTD_RESULT && c == 1)) {
-        for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
-          ms_strbuild_printf(out, " (f_%u : ", f);
-          ms_verify_emit_lean_type(m, ad->cases[c].fields[f].ty, out);
-          ms_strbuild_append_byte(out, ')');
-        }
+  ms_strbuild_append_text(out, "  deriving Repr, DecidableEq\n\n");
+}
+
+static void emit_one_alt(const MirModule *m, uint32_t aid, uint8_t *vis_rec, uint8_t *vis_alt, MsStrBuild *out) {
+  if (aid >= m->alts.len || vis_alt[aid] != 0 || !ms_verify_is_liftable_alt(m, aid)) return;
+  vis_alt[aid] = 1;
+  const MirAltDef *ad = &m->alts.ptr[aid];
+  for (uint32_t c = 0; c < ad->ncases; c++) {
+    if (ad->std == MSTD_RESULT && c == 1) continue;
+    for (uint32_t f = 0; f < ad->cases[c].nfields; f++) emit_type_deps(m, ad->cases[c].fields[f].ty, vis_rec, vis_alt, out);
+  }
+  ms_strbuild_printf(out, "inductive MsAlt_%u where\n", aid);
+  for (uint32_t c = 0; c < ad->ncases; c++) {
+    ms_strbuild_printf(out, "  | c_%u", c);
+    if (!(ad->std == MSTD_RESULT && c == 1)) {
+      for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
+        ms_strbuild_printf(out, " (f_%u : ", f);
+        ms_verify_emit_lean_type(m, ad->cases[c].fields[f].ty, out);
+        ms_strbuild_append_byte(out, ')');
       }
-      ms_strbuild_append_byte(out, '\n');
-    }
-    ms_strbuild_append_text(out, "  deriving Repr, DecidableEq\n\n");
-    ms_strbuild_printf(out, "@[simp] def MsAlt_%u.tag : MsAlt_%u → Int\n", aid, aid);
-    for (uint32_t c = 0; c < ad->ncases; c++) {
-      ms_strbuild_printf(out, "  | .c_%u", c);
-      if (!(ad->std == MSTD_RESULT && c == 1)) {
-        for (uint32_t f = 0; f < ad->cases[c].nfields; f++) ms_strbuild_append_text(out, " _");
-      }
-      ms_strbuild_printf(out, " => %u\n", c);
     }
     ms_strbuild_append_byte(out, '\n');
-    for (uint32_t c = 0; c < ad->ncases; c++) {
-      if (ad->std == MSTD_RESULT && c == 1) continue;
-      for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
-        ms_strbuild_printf(out, "@[simp] def MsAlt_%u.get_%u_%u : MsAlt_%u → ", aid, c, f, aid);
-        ms_verify_emit_lean_type(m, ad->cases[c].fields[f].ty, out);
-        ms_strbuild_printf(out, "\n  | .c_%u", c);
-        for (uint32_t k = 0; k < ad->cases[c].nfields; k++) ms_strbuild_append_text(out, k == f ? " x" : " _");
-        ms_strbuild_append_text(out, " => x\n");
-        if (ad->ncases > 1) {
-          ms_strbuild_append_text(out, "  | _ => ");
-          ms_verify_emit_default_val(m, ad->cases[c].fields[f].ty, out);
-          ms_strbuild_append_byte(out, '\n');
-        }
+  }
+  ms_strbuild_append_text(out, "  deriving Repr, DecidableEq\n\n");
+  ms_strbuild_printf(out, "@[simp] def MsAlt_%u.tag : MsAlt_%u → Int\n", aid, aid);
+  for (uint32_t c = 0; c < ad->ncases; c++) {
+    ms_strbuild_printf(out, "  | .c_%u", c);
+    if (!(ad->std == MSTD_RESULT && c == 1)) {
+      for (uint32_t f = 0; f < ad->cases[c].nfields; f++) ms_strbuild_append_text(out, " _");
+    }
+    ms_strbuild_printf(out, " => %u\n", c);
+  }
+  ms_strbuild_append_byte(out, '\n');
+  for (uint32_t c = 0; c < ad->ncases; c++) {
+    if (ad->std == MSTD_RESULT && c == 1) continue;
+    for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
+      ms_strbuild_printf(out, "@[simp] def MsAlt_%u.get_%u_%u : MsAlt_%u → ", aid, c, f, aid);
+      ms_verify_emit_lean_type(m, ad->cases[c].fields[f].ty, out);
+      ms_strbuild_printf(out, "\n  | .c_%u", c);
+      for (uint32_t k = 0; k < ad->cases[c].nfields; k++) ms_strbuild_append_text(out, k == f ? " x" : " _");
+      ms_strbuild_append_text(out, " => x\n");
+      if (ad->ncases > 1) {
+        ms_strbuild_append_text(out, "  | _ => ");
+        ms_verify_emit_default_val(m, ad->cases[c].fields[f].ty, out);
         ms_strbuild_append_byte(out, '\n');
       }
+      ms_strbuild_append_byte(out, '\n');
     }
   }
+}
+
+static void emit_lean_types(const MirModule *m, MsArena *scratch, MsStrBuild *out) {
+  uint8_t *vis_rec = MS_ARENA_NEW_ARRAY(scratch, uint8_t, m->type_defs.len + 1);
+  uint8_t *vis_alt = MS_ARENA_NEW_ARRAY(scratch, uint8_t, m->alts.len + 1);
+  for (uint32_t tid = 0; tid < m->type_defs.len; tid++) emit_one_rec(m, tid, vis_rec, vis_alt, out);
+  for (uint32_t aid = 0; aid < m->alts.len; aid++) emit_one_alt(m, aid, vis_rec, vis_alt, out);
 }
 
 static void emit_method_params_and_ranges(const MirModule *m, const MirFunc *mf, MirTy self_ty, MsStrBuild *out) {
@@ -204,7 +412,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
   const MsVerifyLowered *low = meta->lowered;
   MsArena scratch = ms_arena_new();
 
-  emit_lean_types(m, out);
+  emit_lean_types(m, &scratch, out);
 
   const size_t nf = m->funcs.len;
   bool *lifted_fn = MS_ARENA_NEW_ARRAY(&scratch, bool, nf + 1);
