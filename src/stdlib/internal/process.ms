@@ -11,11 +11,11 @@ import (
 	ms_host_args, ms_host_chdir, ms_host_cpu_count, ms_host_executable_and_pids,
 	ms_host_priority, ms_host_set_env, ms_host_set_priority, ms_host_set_title,
 	ms_host_unset_env, ms_os_credentials, ms_os_env_bytes, ms_os_set_groups,
-	ms_os_set_identity, ms_os_user_groups, ms_process_signal_free,
-	ms_process_subprocess_free, msstd_process_command_run_raw,
+	ms_os_set_identity, ms_os_user_groups, msstd_process_command_run_raw,
 	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw,
 	msstd_sys_platform_bits from "@std/internal/abi/process.ms",
+	SubprocessHandle from "@std/internal/abi/types.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 )
@@ -90,28 +90,6 @@ export fn msstd_system_info() SystemInfo {
 		os: os_name_of(bits), architecture: architecture_of(bits),
 		cpu_count: ms_host_cpu_count()
 	)
-}
-
-// The runtime handle behind a `Subprocess`.
-export extern type NativeSubprocessRaw
-
-export type NativeSubprocess {
-	raw Ptr[NativeSubprocessRaw]?
-}
-
-fn move NativeSubprocess.drop() Void {
-	ms_process_subprocess_free(self.raw)
-}
-
-// The runtime handle behind a signal watcher.
-export extern type NativeSignalsRaw
-
-export type NativeSignals {
-	raw Ptr[NativeSignalsRaw]?
-}
-
-fn move NativeSignals.drop() Void {
-	ms_process_signal_free(self.raw)
 }
 
 fn einval[T]() T! {
@@ -237,18 +215,16 @@ export fn msstd_process_command_run(
 
 export fn msstd_process_command_spawn(
 	spec &CommandSpec, stdin, stdout, stderr Stdio
-) NativeSubprocess! {
+) Ptr[SubprocessHandle]?! {
 	if not spec_valid(spec) { return einval() }
-
-	raw := enrich_start_error(
+	return enrich_start_error(
 		msstd_process_command_spawn_raw(
 			spec.program, spec.arguments, stdin, stdout, stderr, spec.cwd,
 			not spec.env.is_empty(), spec_env(spec)
 		),
 		spec.program,
 		spec.cwd,
-	)?
-	return ok(NativeSubprocess(raw: raw))
+	)
 }
 
 export SUBPROCESS_PID Int := 3

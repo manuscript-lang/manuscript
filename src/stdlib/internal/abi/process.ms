@@ -7,8 +7,8 @@ import (
 	CpuInfo, RuntimeCounts from "@std/os/system.ms",
 	Duration, Timestamp from "@std/time.ms",
 
-	MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
-	NativeSignalsRaw, NativeSubprocessRaw from "@std/internal/process/process.ms",
+	MsHostMetrics, MsIfRow, MsUserRow, SignalWatcher,
+	SubprocessHandle from "@std/internal/abi/types.ms",
 )
 
 // The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups and
@@ -114,9 +114,9 @@ export extern fn msstd_process_command_run_raw(
 export extern fn msstd_process_command_spawn_raw(
 	program String, arguments List[String], stdin, stdout, stderr Stdio, cwd String?,
 	has_env Bool, env_pairs List[String]
-) Ptr[NativeSubprocessRaw]?!
+) Ptr[SubprocessHandle]?!
 
-export extern fn ms_process_subprocess_free(handle Ptr[NativeSubprocessRaw]?) Void
+export extern fn ms_process_subprocess_free(handle Ptr[SubprocessHandle]?) Void
 
 export extern fn msstd_process_replace_raw(
 	program String, arguments, env_pairs List[String]
@@ -126,18 +126,16 @@ export extern fn msstd_process_replace_raw(
 // so ask once), SUBPROCESS_PID, or SUBPROCESS_MAX_RESIDENT (0 until the child has
 // exited).
 export extern fn msstd_process_subprocess_get(
-	handle Ptr[NativeSubprocessRaw]?, which Int
+	handle Ptr[SubprocessHandle]?, which Int
 ) Int
 
 export extern fn msstd_process_subprocess_wait(
-	handle Ptr[NativeSubprocessRaw]?, timeout Duration?
+	handle Ptr[SubprocessHandle]?, timeout Duration?
 ) Int!
 
 export extern fn msstd_process_subprocess_signal(
-	handle Ptr[NativeSubprocessRaw]?, signal Int
+	handle Ptr[SubprocessHandle]?, signal Int
 ) Void!
-
-export extern fn msstd_process_subprocess_close(handle Ptr[NativeSubprocessRaw]?) Void
 
 export extern fn msstd_process_resource_usage() ResourceUsage!
 
@@ -147,13 +145,11 @@ export extern fn msstd_process_kill(pid, signal Int) Void!
 
 export extern fn msstd_process_watch_signals(
 	signals List[Int], capacity Int?
-) Ptr[NativeSignalsRaw]?!
+) Ptr[SignalWatcher]?!
 
-export extern fn ms_process_signal_free(signals Ptr[NativeSignalsRaw]?) Void
+export extern fn ms_process_signal_free(signals Ptr[SignalWatcher]?) Void
 
-export extern fn msstd_process_signal_next(signals Ptr[NativeSignalsRaw]?) Int!
-
-export extern fn msstd_process_signal_close(signals Ptr[NativeSignalsRaw]?) Void
+export extern fn msstd_process_signal_next(signals Ptr[SignalWatcher]?) Int!
 
 export extern fn msstd_sys_platform_bits() Int
 

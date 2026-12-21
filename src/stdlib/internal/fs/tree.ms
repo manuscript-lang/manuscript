@@ -4,10 +4,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	DirectoryEntry, FileInfo, GlobOptions, PathEntry from "@std/os/fs.ms",
 
-	fs_canonicalize from "@std/internal/fs/fs.ms",
+	FS_MAX_DEPTH, compare_bytes, fs_absolute_bytes, fs_canonicalize, lossy_utf8,
+	wrap_fs_error from "@std/internal/fs/fs.ms",
 	fs_scandir_names, fs_stat from "@std/internal/fs/ops.ms",
-	FS_MAX_DEPTH, compare_bytes, fs_absolute_bytes, lossy_utf8,
-	wrap_fs_error from "@std/internal/fs/path.ms",
 	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute, bytes_join,
 	bytes_relative, bytes_to_slashes, bytes_within_path, clean_elements,
 	parse_prefix from "@std/internal/path/core.ms",

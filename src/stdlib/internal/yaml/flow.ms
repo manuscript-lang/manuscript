@@ -1,9 +1,6 @@
 import (
 	YamlValue from "@std/data/yaml.ms",
 
-	Flow, advance, blank_before, blank_trim_end, blank_trim_start, blank_trim_view,
-	charge, col_of, collection_key, count, cur, flow_invalid, flow_position, flow_space,
-	invalid, source_column, source_line, step from "@std/internal/yaml/base.ms",
 	NodeProps, Slot, block_string, flow_source, node_props, plain_only,
 	plain_remainder from "@std/internal/yaml/block_text.ms",
 	ExplicitPart, MappingHead, block_lead, chain_open, compact_open, explicit_at,
@@ -12,7 +9,10 @@ import (
 	Parser, anchor_name, define_anchor, explicit_start, key_text, merge_into,
 	plain_kind, plain_leaf, quoted, scalar_value, string_tag,
 	tag_token from "@std/internal/yaml/scalar.ms",
-	skip, structured_lead from "@std/internal/yaml/scan.ms",
+	Flow, advance, blank_before, blank_trim_end, blank_trim_start, blank_trim_view,
+	charge, col_of, collection_key, count, cur, flow_invalid, flow_position, flow_space,
+	invalid, skip, source_column, source_line, step,
+	structured_lead from "@std/internal/yaml/scan.ms",
 )
 
 // The flow-style YAML parser: `[...]` sequences, `{...}` mappings, quoted scalars and

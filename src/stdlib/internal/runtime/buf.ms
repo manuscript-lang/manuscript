@@ -9,8 +9,8 @@
 import (
 	ConstPtr, Ptr from "@std/c.ms",
 
+	memcpy, memmove from "@std/internal/abi/c.ms",
 	msrt_free, msrt_realloc from "@std/internal/abi/runtime.ms",
-	memcpy, memmove from "@std/internal/c/memory.ms",
 )
 
 // The byte size of one `T` slot in memory.

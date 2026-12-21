@@ -2,9 +2,9 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
+	NativeErr, err_said from "@std/internal/abi/c.ms",
 	msrt_io_write_stdout_end, msrt_native_failed from "@std/internal/abi/runtime.ms",
 	status_kind, status_words from "@std/internal/abi/status.ms",
-	NativeErr, err_said from "@std/internal/c/memory.ms",
 )
 
 // An expected failure as a plain value: a message, a short code callers can branch on,

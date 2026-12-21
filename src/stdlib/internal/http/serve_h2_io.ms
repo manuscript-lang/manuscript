@@ -6,17 +6,16 @@ import (
 	Error from "@std/core.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
+	count_of, ms_free from "@std/internal/abi/c.ms",
 	* as net_abi from "@std/internal/abi/net.ms",
 	ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_submit_head, ms_h2_want_write,
 	ms_h2_window_available, ms_h2_write_data,
 	ms_serve_rt_conn_end from "@std/internal/abi/net.ms",
 	MS_WAIT_CANCELLED, MS_WAIT_TIMEOUT, ms_task_cancel, ms_token_park,
 	ms_token_park_at from "@std/internal/abi/runtime.ms",
-	H2Session, MsH2Field from "@std/internal/abi/types.ms",
-	count_of from "@std/internal/c/int.ms",
-	ms_free from "@std/internal/c/memory.ms",
+	H2Session, MsH2Field, ServeConn from "@std/internal/abi/types.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
-	* as srv from "@std/internal/http/serve_types.ms",
+	* as srv from "@std/internal/http/serve.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	wall_clock_seconds from "@std/internal/time/clock.ms",
@@ -163,7 +162,7 @@ export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
 	if ng != null and ms_h2_want_write(ng) { srv.serve_token_post(c.out_token) }
 }
 
-fn writer_stopped(rc Ptr[srv.ServeConn], c &srv.H2Conn) Bool {
+fn writer_stopped(rc Ptr[ServeConn], c &srv.H2Conn) Bool {
 	return net_abi.ms_serve_rt_conn_get(rc, srv.CONN_H2_HANDED) != 0 or c.pump_dead != 0
 }
 

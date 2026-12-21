@@ -1,18 +1,18 @@
+import (
+	count_of from "@std/internal/abi/c.ms",
+	place_of, utf8_width from "@std/internal/text/utf8.ms",
+	NodeProps, Slot from "@std/internal/yaml/block_text.ms",
+	plain_key_may_start, quoted from "@std/internal/yaml/scalar.ms",
+	Context, Flow, NO_ROW, blank_trim_start, blank_trim_start_view, blank_trim_view,
+	boundary, col_of, collection_key, count, document_marker, explicit_key, indent,
+	indentation, indicator, inline_start, invalid, sequence, skip, source_column,
+	source_line, uncomment, yaml_invalid,
+	yaml_unsupported from "@std/internal/yaml/scan.ms",
+)
+
 // Line heads for the YAML parser: how a block line splits into an entry, a key and a
 // value, how compact `- ` and `? ` entries are rewritten into virtual lines, and how a
 // stream and its documents open and close. Nothing here builds values.
-
-import (
-	count_of from "@std/internal/c/int.ms",
-	place_of, utf8_width from "@std/internal/text/utf8.ms",
-	Context, Flow, NO_ROW, blank_trim_start, blank_trim_start_view, blank_trim_view,
-	col_of, collection_key, count, invalid, source_column, source_line, yaml_invalid,
-	yaml_unsupported from "@std/internal/yaml/base.ms",
-	NodeProps, Slot from "@std/internal/yaml/block_text.ms",
-	plain_key_may_start, quoted from "@std/internal/yaml/scalar.ms",
-	boundary, document_marker, explicit_key, indent, indentation, indicator,
-	inline_start, sequence, skip, uncomment from "@std/internal/yaml/scan.ms",
-)
 
 export fn pad(width Int) String {
 	return "".pad_start(count_of(width), " ")

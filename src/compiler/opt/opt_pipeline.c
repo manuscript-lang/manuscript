@@ -268,7 +268,7 @@ static bool fold_unwind_checks(MsArena *arena, MirModule *m, const bool *parks) 
       MirUnwindState state = {.pending = entry[bi], .site = MIR_NONE};
       for (size_t k = 0; k < insts->len; k++) {
         const MirUnwindState before = state;
-        if (!mir_unwind_step(m, parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
+        if (!mir_unwind_step(m, f, parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
         insts->ptr[k].op = MOP_Const;
         insts->ptr[k].imm = (MirImm){.tag = MI_BOOL, .a = 0};
         changed = true;
@@ -294,7 +294,7 @@ static bool strip_non_parking_shields(MsArena *arena, MirModule *m, const bool *
         else if (role == MR_SHIELD_EXIT && is_open) {
           if (dead == NULL) dead = MS_ARENA_NEW_ARRAY(arena, uint32_t, b->insts.len + 1);
           dead[count++] = at; dead[count++] = i; is_open = false; stripped = true;
-        } else if (is_open && (mir_inst_parks(m, parks, in) || (d != NULL && (!d->leaf || role == MR_UNWINDING)))) {
+        } else if (is_open && (mir_inst_parks(m, f, parks, in) || (d != NULL && (!d->leaf || role == MR_UNWINDING)))) {
           is_open = false;
         }
       }

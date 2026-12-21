@@ -6,6 +6,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	Data from "@std/core.ms",
 	stringify from "@std/data/json.ms",
@@ -15,9 +16,9 @@ import (
 	TlsOptions from "@std/net/tls.ms",
 	Duration, seconds from "@std/time.ms",
 
-	msstd_http_client_share from "@std/internal/abi/net.ms",
+	ms_http_client_free, msstd_http_client_share from "@std/internal/abi/net.ms",
+	HttpClientHandle from "@std/internal/abi/types.ms",
 	CurlBody, CurlRequest, http_client_send from "@std/internal/http/client.ms",
-	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	limit_exceeded, timed_out, within from "@std/internal/runtime/errors.ms",
 	monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
@@ -96,11 +97,11 @@ export opaque type Fetcher {
 fn Fetcher.fetch(
 	url &String, options &FetchOptions = FetchOptions()
 ) Promise[ClientResponse] {
-	native := NativeHttpClient(raw: msstd_http_client_share(self.client.native.raw))
+	shared := SharedHttpClient(raw: msstd_http_client_share(self.client.raw))
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(
-		() => sent(native, owned_url, owned_options),
+		() => sent(shared.raw, owned_url, owned_options),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
@@ -230,19 +231,29 @@ export fn fetch(
 	)
 }
 
-fn fetched(url &String, options &FetchOptions) ClientResponse! {
-	client := fetcher()?
-	return sent(client.client.native, url, options)
+type SharedHttpClient {
+	raw Ptr[HttpClientHandle]?
 }
 
-// Sends the request on the pooled client behind `native` and buffers the response body.
-fn sent(native &NativeHttpClient, url &String, options &FetchOptions) ClientResponse! {
+fn move SharedHttpClient.drop() Void {
+	ms_http_client_free(self.raw)
+}
+
+fn fetched(url &String, options &FetchOptions) ClientResponse! {
+	client := fetcher()?
+	return sent(client.client.raw, url, options)
+}
+
+// Sends the request on the pooled client behind `raw` and buffers the response body.
+fn sent(
+	raw Ptr[HttpClientHandle]?, url &String, options &FetchOptions
+) ClientResponse! {
 	started := monotonic_ns()
 	outbound := outgoing(options)
 	request := CurlRequest(
 		method: options.method.to_string(),
 		max_response_bytes: options.max_response_bytes, timeout: options.timeout.clone()
 	)
-	body := http_client_send(native, url, request, outbound.headers, outbound.body)?
+	body := http_client_send(raw, url, request, outbound.headers, outbound.body)?
 	return drain(body, options, started)
 }

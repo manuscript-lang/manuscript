@@ -7,7 +7,7 @@ import (
 	set_env from "@std/os/env.ms",
 
 	ms_fs_read_whole from "@std/internal/abi/fs.ms",
-	msstd_process_environment_is_set from "@std/internal/process/process.ms",
+	msstd_process_environment_is_set from "@std/internal/process.ms",
 )
 
 // Reads `KEY=value` lines from the file at `path` and sets each variable that is not

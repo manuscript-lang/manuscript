@@ -4,6 +4,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	PathLike from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
@@ -14,10 +15,11 @@ import (
 	Duration from "@std/time.ms",
 
 	* as proc_abi from "@std/internal/abi/process.ms",
+	SignalWatcher, SubprocessHandle from "@std/internal/abi/types.ms",
 	descriptor_read_stream,
 	descriptor_write_stream from "@std/internal/io/descriptor.ms",
-	* as proc_rt from "@std/internal/process/process.ms",
-	msstd_process_change_directory from "@std/internal/process/process.ms",
+	* as proc_rt from "@std/internal/process.ms",
+	msstd_process_change_directory from "@std/internal/process.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -109,44 +111,38 @@ A stream spawned as Stdio.Inherit or Stdio.Null has no pipe: it is already close
 */
 export opaque type Subprocess {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native proc_rt.NativeSubprocess
+	raw Ptr[SubprocessHandle]?
 }
 
 // Kills the process group, joins the child, kills leftover group members, and
 // closes all three streams. Idempotent; scope exit calls it.
 fn move Subprocess.close() Void! {
-	proc_abi.msstd_process_subprocess_close(self.native.raw)
+	proc_abi.ms_process_subprocess_free(self.raw)
 }
 
 // The child's standard input as a WriteStream; writes block when the pipe is full.
 // Closing the stream delivers end-of-input to the child.
 fn Subprocess.stdin() WriteStream[Bytes] {
-	return descriptor_write_stream(
-		proc_abi.msstd_process_subprocess_get(self.native.raw, 0)
-	)
+	return descriptor_write_stream(proc_abi.msstd_process_subprocess_get(self.raw, 0))
 }
 
 // The child's standard output as a ReadStream over the OS pipe; reads block until
 // output or end-of-file, and nothing is buffered without bound.
 fn Subprocess.stdout() ReadStream[Bytes] {
-	return descriptor_read_stream(
-		proc_abi.msstd_process_subprocess_get(self.native.raw, 1)
-	)
+	return descriptor_read_stream(proc_abi.msstd_process_subprocess_get(self.raw, 1))
 }
 
 // The child's standard error as a ReadStream over the OS pipe, with the same
 // blocking and backpressure behavior as stdout.
 fn Subprocess.stderr() ReadStream[Bytes] {
-	return descriptor_read_stream(
-		proc_abi.msstd_process_subprocess_get(self.native.raw, 2)
-	)
+	return descriptor_read_stream(proc_abi.msstd_process_subprocess_get(self.raw, 2))
 }
 
 // Waits for the child to exit and returns its exit status, or -1 for a child ended by a
 // signal on Unix. Returns ETIMEDOUT if `timeout` elapses first, leaving the child
 // running.
 fn Subprocess.wait(timeout &Duration?) Int! {
-	return proc_abi.msstd_process_subprocess_wait(self.native.raw, timeout)
+	return proc_abi.msstd_process_subprocess_wait(self.raw, timeout)
 }
 
 // The child's peak resident set size in bytes, known once `wait` has returned its
@@ -154,7 +150,7 @@ fn Subprocess.wait(timeout &Duration?) Int! {
 fn Subprocess.max_resident_bytes() UInt {
 	return (
 		proc_abi.msstd_process_subprocess_get(
-			self.native.raw, proc_rt.SUBPROCESS_MAX_RESIDENT
+			self.raw, proc_rt.SUBPROCESS_MAX_RESIDENT
 		).to_uint64()
 		or 0
 	)
@@ -162,9 +158,7 @@ fn Subprocess.max_resident_bytes() UInt {
 
 // The operating system id of the child, which `kill` and `send_signal` accept.
 fn Subprocess.pid() Int {
-	return proc_abi.msstd_process_subprocess_get(
-		self.native.raw, proc_rt.SUBPROCESS_PID
-	)
+	return proc_abi.msstd_process_subprocess_get(self.raw, proc_rt.SUBPROCESS_PID)
 }
 
 // Sends `signal` to the child's process group, or its job object on Windows, and does
@@ -172,9 +166,7 @@ fn Subprocess.pid() Int {
 // exited it does nothing. A signal the host has no equivalent for returns ENOTSUP;
 // see `Signal` for what each one does on each platform.
 fn Subprocess.kill(signal Signal = Signal.Kill) Void! {
-	return proc_abi.msstd_process_subprocess_signal(
-		self.native.raw, signal_code(signal)
-	)
+	return proc_abi.msstd_process_subprocess_signal(self.raw, signal_code(signal))
 }
 
 /*
@@ -273,16 +265,16 @@ export type ResourceUsage {
 }
 
 type SignalSource {
-	signals proc_rt.NativeSignals
+	raw Ptr[SignalWatcher]?
 }
 
 fn var SignalSource.next() Int?! {
-	return ok(proc_abi.msstd_process_signal_next(self.signals.raw)?)
+	return ok(proc_abi.msstd_process_signal_next(self.raw)?)
 }
 
 // Stops observing signals and wakes a pending read with EBADF.
 fn move SignalSource.close() Void! {
-	proc_abi.msstd_process_signal_close(self.signals.raw)
+	proc_abi.ms_process_signal_free(self.raw)
 }
 
 /*
@@ -334,7 +326,7 @@ export fn spawn(
 		cwd: options.cwd.clone(), env: options.env.clone()
 	)
 	return ok(Subprocess(
-		native: proc_rt.msstd_process_command_spawn(
+		raw: proc_rt.msstd_process_command_spawn(
 			spec, options.stdin, options.stdout, options.stderr
 		)?
 	))
@@ -350,10 +342,15 @@ Use scope-owned `Closeable` resources for shutdown cleanup, since cancellation m
 */
 // ms: effect std.process.signal
 export fn watch_signals(signals &List[Int], capacity Int?) ReadStream[Int]! {
-	native := proc_rt.NativeSignals(
-		raw: proc_abi.msstd_process_watch_signals(signals, capacity)?
+	return ok(
+		ReadStream[Int](
+			SignalSource(
+				raw: proc_abi.msstd_process_watch_signals(
+					signals, capacity
+				)?
+			)
+		)
 	)
-	return ok(ReadStream[Int](SignalSource(native)))
 }
 
 // Returns the current process title.

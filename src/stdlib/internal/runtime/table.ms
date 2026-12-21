@@ -8,9 +8,9 @@
 import (
 	Ptr from "@std/c.ms",
 
+	memmove, memset, ms_alloc_zeroed, ms_free from "@std/internal/abi/c.ms",
 	msrt_bits_wrapping_add, msrt_bits_wrapping_subtract, msrt_post_fault,
 	msrt_realloc from "@std/internal/abi/runtime.ms",
-	memmove, memset, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_slot_hash, buf_take_slot,
 	buf_view_at from "@std/internal/runtime/buf.ms",
 )

@@ -61,3 +61,12 @@ fn ascii_only(raw &Bytes) String {
 
 	return out.build().decode_utf8() or ""
 }
+
+// A count returned by a C call as a signed int: a negative value (failure) reads as 0.
+export fn count_of(value Int) UInt {
+	return value.to_uint64() or 0
+}
+
+export fn to_u8(value Int) UInt8 {
+	return value.to_uint8_wrapping()
+}

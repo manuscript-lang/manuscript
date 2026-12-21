@@ -8,9 +8,10 @@ import (
 	Deque from "@std/collections/deque.ms",
 	panic from "@std/core.ms",
 
-	MsSpin, ms_token_free, ms_token_new, ms_token_park, ms_token_post_remote,
+	ms_token_free, ms_token_new, ms_token_park, ms_token_post_remote,
 	msrt_cancel_deliver, msrt_cancel_point, msrt_free, msrt_spin_free, msrt_spin_lock,
 	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
+	MsSpin from "@std/internal/abi/types.ms",
 	buf_alloc_slot, buf_put_slot, buf_slot_ref,
 	buf_take_slot from "@std/internal/runtime/buf.ms",
 	timed_out from "@std/internal/runtime/errors.ms",

@@ -15,7 +15,7 @@ typedef struct {
   int64_t pid, code, max_resident;
   int descriptors[3];
   int open_handles;
-  bool exited, finished, stopped, started;
+  bool exited, finished, started;
   bool waited; /* Peak RSS becomes public only after wait observes an exit status. */
 } MsChild;
 

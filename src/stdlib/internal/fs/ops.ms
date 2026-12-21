@@ -2,19 +2,20 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	BigInt, big_int_of_int from "@std/math/math.ms",
 	DirectoryEntry, FileInfo, FileKind, OpenMode from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	FILE_OP_CHMOD, FILE_OP_SYNC, PATH_OP_CHMOD, PATH_OP_MKDIR, PATH_OP_REMOVE,
-	PATH_OP_SYMLINK, ms_fs_file_name_text, ms_host_tmp_dir, msstd_fs_file_op,
-	msstd_fs_file_stat_raw, msstd_fs_file_write, msstd_fs_open, msstd_fs_path_op,
-	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	entropy_bytes from "@std/internal/abi/crypto.ms",
+	FILE_OP_CHMOD, PATH_OP_CHMOD, PATH_OP_MKDIR, PATH_OP_REMOVE, PATH_OP_SYMLINK,
+	ms_fs_file_name_text, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_stat_raw,
+	msstd_fs_file_write, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
+	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	ms_host_cwd from "@std/internal/abi/process.ms",
-	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
-	NativeFile, file_pread, fs_canonicalize from "@std/internal/fs/fs.ms",
-	lossy_utf8, valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
+	FsFile, MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
+	file_pread, fs_canonicalize, lossy_utf8, valid_fs_bytes,
+	wrap_fs_error from "@std/internal/fs/fs.ms",
 	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
 	bytes_join from "@std/internal/path/core.ms",
 	path_host_windows from "@std/internal/path/host.ms",
@@ -51,14 +52,8 @@ fn bigint_from_seconds_nanos(seconds, nanoseconds Int) BigInt {
 
 export fn fs_open_raw(
 	path &Bytes, mode OpenMode, exclusive Bool, permissions UInt
-) NativeFile! {
-	return ok(
-		NativeFile(
-			raw: msstd_fs_open(
-				path, open_code(mode, exclusive), permissions
-			)?
-		)
-	)
+) Ptr[FsFile]?! {
+	return msstd_fs_open(path, open_code(mode, exclusive), permissions)
 }
 
 fn split_time(sec, ns Int) Timestamp {
@@ -125,9 +120,9 @@ export fn fs_stat(path &Bytes, follow Bool) FileInfo! {
 	)
 }
 
-export fn fs_file_stat(file &NativeFile) FileInfo! {
-	raw := msstd_fs_file_stat_raw(file.raw)?
-	base := bytes_basename(path_host_windows(), ms_fs_file_name_text(file.raw))
+export fn fs_file_stat(file Ptr[FsFile]?) FileInfo! {
+	raw := msstd_fs_file_stat_raw(file)?
+	base := bytes_basename(path_host_windows(), ms_fs_file_name_text(file))
 	text := base.decode_utf8()
 	if text == null { return error(unsupported()) }
 
@@ -451,15 +446,11 @@ export fn fs_temporary_directory(pattern &String) String! {
 	return error(Error(f"already exists: {pattern}", kind: "EEXIST"))
 }
 
-export fn fs_file_chmod(file &NativeFile, mode UInt) Void! {
-	void msstd_fs_file_op(file.raw, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
+export fn fs_file_chmod(file Ptr[FsFile]?, mode UInt) Void! {
+	void msstd_fs_file_op(file, FILE_OP_CHMOD, mode.to_int() or -1, 0)?
 }
 
-export fn fs_file_sync(file &NativeFile) Void! {
-	void msstd_fs_file_op(file.raw, FILE_OP_SYNC, 0, 0)?
-}
-
-export fn fs_file_read_at(file &NativeFile, offset UInt, max_bytes UInt?) Bytes! {
+export fn fs_file_read_at(file Ptr[FsFile]?, offset UInt, max_bytes UInt?) Bytes! {
 	if max_bytes != null and max_bytes == 0 { return error(invalid_input()) }
 	return file_pread(
 		file, offset, (max_bytes or FS_READ_CHUNK).min(FS_READ_CHUNK), true
@@ -479,7 +470,7 @@ fn vectors_invalid(sizes &List[UInt]) Bool {
 	return false
 }
 
-fn read_each(file &NativeFile, sizes &List[UInt], offset UInt?) List[Bytes]! {
+fn read_each(file Ptr[FsFile]?, sizes &List[UInt], offset UInt?) List[Bytes]! {
 	var cur = offset
 	var out = List[Bytes](reserve: sizes.length())
 
@@ -495,7 +486,7 @@ fn read_each(file &NativeFile, sizes &List[UInt], offset UInt?) List[Bytes]! {
 
 // Reads consecutive buffers; a null `offset` reads from the current position.
 export fn fs_file_read_vectors(
-	file &NativeFile, sizes &List[UInt], offset UInt?
+	file Ptr[FsFile]?, sizes &List[UInt], offset UInt?
 ) List[Bytes]! {
 	bad := vectors_invalid(sizes)
 
@@ -511,18 +502,18 @@ export fn fs_file_read_vectors(
 
 // Writes every buffer; a null `offset` uses the current position.
 export fn fs_file_write_vectors(
-	file &NativeFile, buffers &List[Bytes], offset UInt?
+	file Ptr[FsFile]?, buffers &List[Bytes], offset UInt?
 ) Void! {
 	if buffers.is_empty() {
 		at := offset or 0
-		return msstd_fs_file_write(file.raw, at, empty_bytes(), offset != null)
+		return msstd_fs_file_write(file, at, empty_bytes(), offset != null)
 	}
 
 	var cur = offset
 
 	for buf in buffers {
 		at := cur or 0
-		msstd_fs_file_write(file.raw, at, buf, cur != null)?
+		msstd_fs_file_write(file, at, buf, cur != null)?
 		if cur != null { cur = at + buf.length() }
 	}
 }

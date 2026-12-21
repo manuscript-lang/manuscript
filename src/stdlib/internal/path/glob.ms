@@ -2,9 +2,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	BitSet from "@std/collections/bitset.ms",
 
-	expand_braces, slash_bytes, slice_bytes from "@std/internal/path/glob_brace.ms",
-	AtomKind, GlobAtom, GlobSeq, GroupKind, decode_chars,
-	parse_sequence from "@std/internal/path/glob_syntax.ms",
+	AtomKind, GlobAtom, GlobSeq, GroupKind, decode_chars, expand_braces, parse_sequence,
+	slash_bytes, slice_bytes from "@std/internal/path/glob_syntax.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 )

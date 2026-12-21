@@ -1,5 +1,25 @@
 // ms: allow_effect ffi
 
+import (
+	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
+	Queue from "@std/collections/queue.ms",
+	ReadStream from "@std/io/io.ms",
+	from_scalars from "@std/string.ms",
+
+	ms_host_tty_bits, ms_terminal_raw_terminal_free, ms_terminal_read_bytes,
+	msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
+	msstd_terminal_raw_terminal_share, msstd_terminal_raw_terminal_size,
+	msstd_terminal_raw_terminal_write,
+	msstd_terminal_size from "@std/internal/abi/runtime.ms",
+	TerminalHandle from "@std/internal/abi/types.ms",
+	lossy_utf8 from "@std/internal/fs/fs.ms",
+	msstd_process_env, msstd_process_environment_is_set,
+	msstd_system_is_windows from "@std/internal/process.ms",
+	esc from "@std/internal/text/ascii.ms",
+	utf8_sequence_size from "@std/internal/text/utf8.ms",
+)
+
 /*
 Terminal detection, size, and raw input with cursor and screen control, on Linux, macOS and Windows.
 
@@ -9,24 +29,6 @@ Bracketed paste and the extended keyboard protocols are on while the `RawTermina
 
 Styling and width helpers are in `@std/cli/style.ms`; the diffed redraw is in `@std/cli/screen.ms`.
 */
-import (
-	Bytes from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
-	Queue from "@std/collections/queue.ms",
-	ReadStream from "@std/io/io.ms",
-	from_scalars from "@std/string.ms",
-
-	NativeRawTerminalRaw, ms_host_tty_bits, ms_terminal_raw_terminal_free,
-	ms_terminal_read_bytes, msstd_terminal_raw_mode, msstd_terminal_raw_terminal_close,
-	msstd_terminal_raw_terminal_share, msstd_terminal_raw_terminal_size,
-	msstd_terminal_raw_terminal_write,
-	msstd_terminal_size from "@std/internal/abi/runtime.ms",
-	lossy_utf8 from "@std/internal/fs/path.ms",
-	msstd_process_env, msstd_process_environment_is_set,
-	msstd_system_is_windows from "@std/internal/process/process.ms",
-	esc from "@std/internal/text/ascii.ms",
-	utf8_sequence_size from "@std/internal/text/utf8.ms",
-)
 
 // Character columns and rows of a terminal window.
 export type TerminalSize {
@@ -478,8 +480,8 @@ export fn terminal_decoder() TerminalDecoder {
 	)
 }
 
-fn read_size(handle &NativeRawTerminal) TerminalSize? {
-	if raw := msstd_terminal_raw_terminal_size(handle.raw) { return raw }
+fn read_size(raw Ptr[TerminalHandle]?) TerminalSize? {
+	if size := msstd_terminal_raw_terminal_size(raw) { return size }
 	return null
 }
 
@@ -528,7 +530,7 @@ fn var TerminalEvents.push(events List[TerminalEvent]) Void {
 // A resize wakes the read without input (SIGWINCH on Unix, a console record on
 // Windows), so the size is compared on every wake.
 fn var TerminalEvents.resize_event() TerminalEvent? {
-	current := read_size(self.handle.native)
+	current := read_size(self.handle.raw)
 	if current == null { return null }
 
 	changed := resized(current, self.size)
@@ -542,7 +544,7 @@ fn var TerminalEvents.resize_event() TerminalEvent? {
 // into the Escape key.
 fn var TerminalEvents.fill() Void! {
 	waiting := self.decoder.partial()
-	raw := ms_terminal_read_bytes(self.handle.native.raw, waiting)?
+	raw := ms_terminal_read_bytes(self.handle.raw, waiting)?
 
 	if raw == null {
 		if waiting { self.push(self.decoder.flush()) }
@@ -594,7 +596,7 @@ export opaque type RawTerminal {
 
 // Restores the terminal; closing again does nothing.
 fn move RawTerminal.close() Void! {
-	msstd_terminal_raw_terminal_close(self.handle.native.raw)
+	msstd_terminal_raw_terminal_close(self.handle.raw)
 }
 
 // Input events as a stream: keys, text and resizes, one per read. Waits honor
@@ -602,25 +604,21 @@ fn move RawTerminal.close() Void! {
 // terminal is closed; closing the stream leaves the terminal open.
 fn RawTerminal.events() ReadStream[TerminalEvent] {
 	return ReadStream[TerminalEvent](TerminalEvents(
-		RawHandle(NativeRawTerminal(
-			raw: msstd_terminal_raw_terminal_share(self.handle.native.raw)
-		)),
-		terminal_decoder(),
-		Queue[TerminalEvent](),
-		read_size(self.handle.native),
-		"".to_bytes(),
+		RawHandle(raw: msstd_terminal_raw_terminal_share(self.handle.raw)),
+		terminal_decoder(), Queue[TerminalEvent](), read_size(self.handle.raw),
+		"".to_bytes()
 	))
 }
 
 // Returns the current terminal size, or `EBADF` after close.
 fn RawTerminal.size() TerminalSize! {
-	return msstd_terminal_raw_terminal_size(self.handle.native.raw)
+	return msstd_terminal_raw_terminal_size(self.handle.raw)
 }
 
 // Writes text or escape sequences to the terminal, after any buffered program
 // output. Fails with `EBADF` after close.
 fn RawTerminal.write(text &String) Void! {
-	return msstd_terminal_raw_terminal_write(self.handle.native.raw, text)
+	return msstd_terminal_raw_terminal_write(self.handle.raw, text)
 }
 
 // Moves the cursor to a zero-based row and column; negative or very large values
@@ -698,7 +696,12 @@ fn RawTerminal.set_title(title &String) Void! {
 // What the native `raw_mode` returns: the runtime handle itself.
 export opaque type RawHandle {
 	// The runtime terminal handle.
-	native NativeRawTerminal
+	raw Ptr[TerminalHandle]?
+}
+
+// Releases this handle to the raw terminal state, restoring the terminal when dropped.
+fn move RawHandle.drop() Void {
+	ms_terminal_raw_terminal_free(self.raw)
 }
 
 // Reports terminal availability and color support without changing terminal state.
@@ -740,23 +743,15 @@ export fn raw_mode(alternate_screen Bool = false) RawTerminal! {
 
 	// The restore text runs on close, at scope exit and at process exit: cursor, key
 	// protocols, paste, screen.
-	native := NativeRawTerminal(
+	handle := RawHandle(
 		raw: msstd_terminal_raw_mode(
 			f"{esc}[?25h{esc}[<u{esc}[>4;0m{esc}[?2004l{leave}"
 		)?
 	)
 	msstd_terminal_raw_terminal_write(
-		native.raw, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
+		handle.raw, f"{enter}{esc}[?2004h{esc}[>4;2m{esc}[>1u"
 	)?
-	return ok(RawTerminal(handle: RawHandle(native)))
-}
-
-type NativeRawTerminal {
-	raw Ptr[NativeRawTerminalRaw]?
-}
-
-fn move NativeRawTerminal.drop() Void {
-	ms_terminal_raw_terminal_free(self.raw)
+	return ok(RawTerminal(handle: handle))
 }
 
 fn color_depth(win Bool, term &String, colorterm &String?) Int {

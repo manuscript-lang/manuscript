@@ -1,7 +1,5 @@
 // ms: allow_effect ffi
 
-// The in-process exchanges and shared state behind `Router.call` and the middleware in
-// router.ms: slots, the test exchange, and the tap that counts what an exchange sends.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
@@ -10,10 +8,13 @@ import (
 	read_body from "@std/net/http.ms",
 	WebSocket from "@std/net/websocket.ms",
 
-	body_allowed from "@std/internal/http/serve_types.ms",
+	body_allowed from "@std/internal/http/serve.ms",
 	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
 )
+
+// The in-process exchanges and shared state behind `Router.call` and the middleware in
+// router.ms: slots, the test exchange, and the tap that counts what an exchange sends.
 
 // What an in-process handler has sent so far.
 export type TestState {

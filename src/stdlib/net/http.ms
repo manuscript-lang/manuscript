@@ -2,6 +2,7 @@
 
 import (
 	Bytes, join from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Promise, PromiseOptions, set_options from "@std/concurrency/promise.ms",
 	Data, Writable from "@std/core.ms",
 	JsonOptions, parse, stringify from "@std/data/json.ms",
@@ -11,7 +12,8 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
-	msstd_http_client_close from "@std/internal/abi/net.ms",
+	ms_http_client_free, msstd_http_client_close from "@std/internal/abi/net.ms",
+	HttpClientHandle from "@std/internal/abi/types.ms",
 	CurlBody, CurlBodyReader, CurlRequest, curl_body_reader,
 	http_client_send from "@std/internal/http/client.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
@@ -19,7 +21,6 @@ import (
 	serve_exchange_path, serve_exchange_protocol, serve_exchange_query,
 	serve_exchange_read, serve_exchange_send, serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
-	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	invalid_input, limit_exceeded, within from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
 	ws_server_upgrade from "@std/internal/ws/ws.ms",
@@ -236,13 +237,14 @@ fn common_token(method &HttpMethod) String? {
 // Outbound headers retain separate values in their stored order.
 export type HttpClient {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeHttpClient
+	raw Ptr[HttpClientHandle]?
 }
 
 // Cancels in-flight requests, closes open response bodies, and drops idle pooled
 // connections. Safe to call repeatedly; later requests return EBADF.
 fn move HttpClient.close() Void! {
-	msstd_http_client_close(self.native.raw)
+	msstd_http_client_close(self.raw)
+	ms_http_client_free(self.raw)
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
@@ -266,7 +268,7 @@ fn HttpClient.request_raw(
 		method: method.to_string(), max_response_bytes: options.max_bytes,
 		timeout: options.timeout.clone()
 	)
-	got := http_client_send(self.native, url, request, options.headers, body)?
+	got := http_client_send(self.raw, url, request, options.headers, body)?
 	return ok(RawResponse(native: got))
 }
 

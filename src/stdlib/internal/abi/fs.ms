@@ -9,33 +9,33 @@ import (
 	FileSystemInfo from "@std/os/fs.ms",
 	Timestamp from "@std/time.ms",
 
-	MsFsDirEntry, MsFsEvent, MsFsStatRaw from "@std/internal/abi/types.ms",
-	NativeFileRaw, NativeWatcherRaw from "@std/internal/fs/fs.ms",
+	FsFile, FsWatcher, MsFsDirEntry, MsFsEvent,
+	MsFsStatRaw from "@std/internal/abi/types.ms",
 )
 
-export extern fn ms_fs_file_free(file Ptr[NativeFileRaw]?) Void
+export extern fn ms_fs_file_free(file Ptr[FsFile]?) Void
 
-export extern fn msstd_io_close(file Ptr[NativeFileRaw]?) Void!
+export extern fn msstd_io_close(file Ptr[FsFile]?) Void!
 
-export extern fn msstd_fs_file_clone(file Ptr[NativeFileRaw]?) Ptr[NativeFileRaw]?!
+export extern fn msstd_fs_file_clone(file Ptr[FsFile]?) Ptr[FsFile]?!
 
-export extern fn msstd_fs_file_clone_into(output, input Ptr[NativeFileRaw]?) Void!
+export extern fn msstd_fs_file_clone_into(output, input Ptr[FsFile]?) Void!
 
 // Reads up to `cap` bytes: `positioned` reads at `offset` instead of the stream
 // position; `until_eof` ends the read with `null` when no byte was read.
 export extern fn ms_io_read(
-	file Ptr[NativeFileRaw]?, offset Int, positioned, until_eof Bool, cap UInt
+	file Ptr[FsFile]?, offset Int, positioned, until_eof Bool, cap UInt
 ) Bytes?!
 
 export extern fn msstd_fs_file_write(
-	file Ptr[NativeFileRaw]?, offset UInt, data Bytes, positioned Bool
+	file Ptr[FsFile]?, offset UInt, data Bytes, positioned Bool
 ) Void!
 
-export extern fn ms_fs_file_read_whole(file Ptr[NativeFileRaw]?, max_bytes UInt?) Bytes!
+export extern fn ms_fs_file_read_whole(file Ptr[FsFile]?, max_bytes UInt?) Bytes!
 
-export extern fn msstd_fs_file_stat_raw(file Ptr[NativeFileRaw]?) MsFsStatRaw!
+export extern fn msstd_fs_file_stat_raw(file Ptr[FsFile]?) MsFsStatRaw!
 
-export extern fn ms_fs_file_name_text(file Ptr[NativeFileRaw]?) Bytes
+export extern fn ms_fs_file_name_text(file Ptr[FsFile]?) Bytes
 
 // The `op` of `msstd_fs_file_op`; the runtime's `FILE_OP_*` in runtime/std/fs_shared.h.
 export FILE_OP_TRUNCATE Int := 0
@@ -47,21 +47,19 @@ export FILE_OP_CHMOD Int := 5
 export FILE_OP_CHOWN Int := 6
 export FILE_OP_SEEK Int := 7
 
-export extern fn msstd_fs_file_op(file Ptr[NativeFileRaw]?, op, a, b Int) Int!
+export extern fn msstd_fs_file_op(file Ptr[FsFile]?, op, a, b Int) Int!
 
 export extern fn msstd_fs_file_set_times(
-	file Ptr[NativeFileRaw]?, accessed, modified Timestamp
+	file Ptr[FsFile]?, accessed, modified Timestamp
 ) Void!
 
-export extern fn ms_fs_watch_next(watcher Ptr[NativeWatcherRaw]?) MsFsEvent?!
+export extern fn ms_fs_watch_next(watcher Ptr[FsWatcher]?) MsFsEvent?!
 
-export extern fn msstd_fs_watch_close(watcher Ptr[NativeWatcherRaw]?) Void
-
-export extern fn ms_fs_watch_free(watcher Ptr[NativeWatcherRaw]?) Void
+export extern fn ms_fs_watch_free(watcher Ptr[FsWatcher]?) Void
 
 export extern fn msstd_fs_watch_native(
 	path String, recursive Bool, max_events UInt?, overflow String
-) Ptr[NativeWatcherRaw]?!
+) Ptr[FsWatcher]?!
 
 // Resolves `path`: `which` is PATH_REALPATH or PATH_READLINK.
 export PATH_REALPATH Int := 0
@@ -77,9 +75,7 @@ export extern fn msstd_fs_write_file(path String, data Bytes, mode Int) Void!
 // granted; false gives the room back.
 export extern fn msstd_fs_pool(take Bool, bytes Int) Bool
 
-export extern fn msstd_fs_open(
-	path Bytes, mode_code Int, mode UInt
-) Ptr[NativeFileRaw]?!
+export extern fn msstd_fs_open(path Bytes, mode_code Int, mode UInt) Ptr[FsFile]?!
 
 export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
 

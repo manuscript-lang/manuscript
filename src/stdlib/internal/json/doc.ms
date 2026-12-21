@@ -12,9 +12,8 @@ import (
 	Scanner, number_scan, read_string, scan_number, skip_space, starts_with_bytes,
 	unicode_valid from "@std/internal/json/lex.ms",
 	JSON_DEPTH_CEILING from "@std/internal/json/shape.ms",
-	byte_at, first_escape_candidate, hex4,
-	hex_lower_char from "@std/internal/text/ascii.ms",
-	is_line_separator, short_escape from "@std/internal/text/escape.ms",
+	byte_at, first_escape_candidate, hex4, hex_lower_char, is_line_separator,
+	short_escape from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 )
 

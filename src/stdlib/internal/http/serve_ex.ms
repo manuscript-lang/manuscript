@@ -5,24 +5,23 @@ import (
 	ConstPtr, Ptr, bytes_ptr from "@std/c.ms",
 	HttpHeaders, headers from "@std/net/http.ms",
 
-	ms_serve_int_to_ptr, ms_serve_rt_conn_consume, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_write_ptr, msstd_net_handle_close, msstd_serve_rt_conn_hijack,
-	msstd_serve_rt_conn_take_hijacked,
+	msrt_bytes_from_ptr from "@std/internal/abi/c.ms",
+	ms_net_handle_free, ms_serve_int_to_ptr, ms_serve_rt_conn_consume,
+	ms_serve_rt_conn_get, ms_serve_rt_conn_write_ptr, msstd_net_handle_close,
+	msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
+	NetHandle from "@std/internal/abi/types.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
 	h1_method_name from "@std/internal/http/h1_parse.ms",
 	head_first_line, head_line, header_canonical_name, header_eq_ci_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
-	flush_h1_first, read_h1_body,
-	write_h1_body from "@std/internal/http/serve_h1_io.ms",
+	CONN_UNREAD_LEN, ServeEx, body_allowed, ex_slot_from_addr, ex_view,
+	status_to_error from "@std/internal/http/serve.ms",
+	flush_h1_first, read_h1_body, write_h1_body from "@std/internal/http/serve_h1.ms",
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
-	CONN_UNREAD_LEN, ServeEx, body_allowed, ex_slot_from_addr, ex_view,
-	status_to_error from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
-	NativeHandle from "@std/internal/net/net.ms",
 	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	NO_POS, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
@@ -147,8 +146,8 @@ export fn serve_exchange_close(addr Int) Void {
 	hc := msstd_serve_rt_conn_take_hijacked(rc)
 
 	if hc != null {
-		nh := NativeHandle(raw: hc)
-		msstd_net_handle_close(nh.raw)
+		msstd_net_handle_close(hc)
+		ms_net_handle_free(hc)
 	}
 }
 
@@ -188,7 +187,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response &Bytes) Void {
 	}
 }
 
-export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
+export fn serve_exchange_hijack(addr Int, response &Bytes) Ptr[NetHandle]?! {
 	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
 	rc := ex.rt_conn
 	if (ex.is_h2 or ex.upgraded or ex.response_closed or ex.headers_sent or rc == null) {
@@ -215,17 +214,14 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	ex.headers_sent = true
 	ex.response_complete = true
 	ex.deadline_ns = -1
-	return ok(NativeHandle(raw: msstd_serve_rt_conn_hijack(rc)))
+	return ok(msstd_serve_rt_conn_hijack(rc))
 }
 
-export fn serve_exchange_hijacked(addr Int) NativeHandle? {
+export fn serve_exchange_hijacked(addr Int) Ptr[NetHandle]? {
 	rc := ex_view(addr).rt_conn
 	if rc == null { return null }
 
-	hc := msstd_serve_rt_conn_take_hijacked(rc)
-	if hc == null { return null }
-
-	return NativeHandle(raw: hc)
+	return msstd_serve_rt_conn_take_hijacked(rc)
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {

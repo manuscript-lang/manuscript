@@ -6,9 +6,8 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 	is_ascii_alnum from "@std/unicode.ms",
 
-	ms_crypto_digest from "@std/internal/abi/crypto.ms",
+	entropy_bytes, ms_crypto_digest from "@std/internal/abi/crypto.ms",
 	HASH_SHA1 from "@std/internal/abi/types.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
 	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, find_crlf, header_canonical_name,

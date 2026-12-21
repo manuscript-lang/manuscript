@@ -5,11 +5,18 @@ import (
 	Image from "@std/image/image.ms",
 	trailing_zeros from "@std/math/bits.ms",
 
-	put16, put32 from "@std/internal/bytes/le.ms",
 	signed from "@std/internal/runtime/errors.ms",
 )
 
 // ---- BMP ----
+
+fn put16(var out &BytesBuilder, value UInt) Void {
+	out.append_uint16_le(value.to_uint16_wrapping())
+}
+
+fn put32(var out &BytesBuilder, value UInt) Void {
+	out.append_uint32_le(value.to_uint32_wrapping())
+}
 
 // A dimension at `at16` as a 16-bit field of the old header, or at `at32` as a signed
 // 32-bit field of the newer ones.

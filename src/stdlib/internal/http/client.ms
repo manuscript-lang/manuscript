@@ -2,13 +2,15 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	ClientResponse, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
+	Ptr from "@std/c.ms",
+	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
 	headers from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
-	msstd_curl_client_open, msstd_curl_transfer_start,
-	msstd_http_client_close from "@std/internal/abi/net.ms",
-	ZLIB_GZIP from "@std/internal/abi/types.ms",
+	ms_curl_transfer_free, ms_curl_transfer_read, msstd_curl_client_get,
+	msstd_curl_client_open, msstd_curl_transfer_end,
+	msstd_curl_transfer_start from "@std/internal/abi/net.ms",
+	HttpClientHandle, HttpTransfer, ZLIB_GZIP from "@std/internal/abi/types.ms",
 	ZlibDecoder, zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
 	HttpUrl, ParsedHead, content_lengths_valid, decode_head, find_first_field,
@@ -16,9 +18,6 @@ import (
 	http_url_host, http_url_is_https, http_url_parse, http_url_resolve,
 	http_url_same_origin, http_url_text, is_decodes_gzip,
 	trim_blanks from "@std/internal/http/headers.ms",
-	NativeCurlTransfer, NativeHttpClient, client_decompress, client_is_closed,
-	client_max_redirects, curl_transfer_close, curl_transfer_discard,
-	curl_transfer_read from "@std/internal/http/serve_types.ms",
 	ip_parse from "@std/internal/net/ip.ms",
 	invalid_input, limit_exceeded, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
@@ -29,12 +28,23 @@ import (
 // reader, both undoing gzip when the client asked for it.
 
 BODY_CHUNK UInt := 65536
+CLIENT_CLOSED Int := 0
+CLIENT_DECOMPRESS Int := 1
+CLIENT_MAX_REDIRECTS Int := 2
 
-fn open_gzip_decoder(transfer &NativeCurlTransfer, max UInt?) ZlibDecoder! {
+type Transfer {
+	raw Ptr[HttpTransfer]?
+}
+
+fn move Transfer.drop() Void {
+	ms_curl_transfer_free(self.raw)
+}
+
+fn open_gzip_decoder(transfer Ptr[HttpTransfer]?, max UInt?) ZlibDecoder! {
 	made := zlib_decoder_new(ZLIB_GZIP, max)
 
 	if made.is_error() {
-		curl_transfer_close(transfer)
+		msstd_curl_transfer_end(transfer, false)
 		return error(made.into_err())
 	}
 
@@ -42,7 +52,7 @@ fn open_gzip_decoder(transfer &NativeCurlTransfer, max UInt?) ZlibDecoder! {
 }
 
 export type CurlBody {
-	transfer NativeCurlTransfer
+	transfer Transfer
 	head HttpResponseMetadata
 	gzip, closed Bool
 	max_response_bytes UInt?
@@ -50,7 +60,7 @@ export type CurlBody {
 
 fn move CurlBody.close() Void! {
 	self.closed = true
-	curl_transfer_close(self.transfer)
+	msstd_curl_transfer_end(self.transfer.raw, false)
 }
 
 fn CurlBody.metadata() HttpResponseMetadata {
@@ -61,9 +71,9 @@ fn CurlBody.read_all() Bytes! {
 	if self.closed { return error(resource_closed()) }
 
 	if self.gzip {
-		var dec = open_gzip_decoder(self.transfer, self.max_response_bytes)?
+		var dec = open_gzip_decoder(self.transfer.raw, self.max_response_bytes)?
 		res := self.read_all_gzip(dec)
-		if res.is_error() { curl_transfer_close(self.transfer) }
+		if res.is_error() { msstd_curl_transfer_end(self.transfer.raw, false) }
 		return res
 	}
 
@@ -74,7 +84,7 @@ fn CurlBody.read_all_gzip(var dec &ZlibDecoder) Bytes! {
 	var out = BytesBuilder()
 
 	while true {
-		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
+		chunk := ms_curl_transfer_read(self.transfer.raw, BODY_CHUNK)?
 
 		if chunk == null {
 			out.append_bytes(dec.end()?)
@@ -91,11 +101,11 @@ fn CurlBody.read_all_plain() Bytes! {
 	var total UInt = 0
 
 	while true {
-		chunk := curl_transfer_read(self.transfer, BODY_CHUNK)?
+		chunk := ms_curl_transfer_read(self.transfer.raw, BODY_CHUNK)?
 		if chunk == null { return ok(out.build()) }
 
 		if max != null and chunk.length() > max - total {
-			curl_transfer_close(self.transfer)
+			msstd_curl_transfer_end(self.transfer.raw, false)
 			return error(limit_exceeded())
 		}
 
@@ -130,7 +140,9 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 fn var CurlBodyReader.ensure_decoder() Void! {
 	if not self.body.gzip or self.decoder_init { return ok() }
 
-	self.decoder = open_gzip_decoder(self.body.transfer, self.body.max_response_bytes)?
+	self.decoder = open_gzip_decoder(
+		self.body.transfer.raw, self.body.max_response_bytes
+	)?
 	self.decoder_init = true
 }
 
@@ -149,7 +161,7 @@ fn var CurlBodyReader.next_chunk() Bytes?! {
 // Reads from the transfer until there is a chunk to hand out or the stream ends.
 fn var CurlBodyReader.read_chunk() Bytes?! {
 	while true {
-		chunk := curl_transfer_read(self.body.transfer, BODY_CHUNK)?
+		chunk := ms_curl_transfer_read(self.body.transfer.raw, BODY_CHUNK)?
 		if chunk == null { return self.finish_stream() }
 		if not self.body.gzip {
 			return self.plain_chunk(chunk)
@@ -162,7 +174,7 @@ fn var CurlBodyReader.read_chunk() Bytes?! {
 
 fn var CurlBodyReader.take_decoded(res Bytes!) Bytes?! {
 	if res.is_error() {
-		curl_transfer_close(self.body.transfer)
+		msstd_curl_transfer_end(self.body.transfer.raw, false)
 		return error(res.into_err())
 	}
 
@@ -188,7 +200,7 @@ fn var CurlBodyReader.plain_chunk(chunk Bytes) Bytes?! {
 		keep := max - self.total
 		self.total = max
 		self.overflow = true
-		curl_transfer_close(self.body.transfer)
+		msstd_curl_transfer_end(self.body.transfer.raw, false)
 		if keep > 0 { return ok(chunk.slice(0, keep)?) }
 
 		return error(limit_exceeded())
@@ -388,7 +400,7 @@ export type CurlRequest {
 	timeout Duration?
 }
 
-export fn http_client_open(options &HttpClientOptions) NativeHttpClient! {
+export fn http_client_open(options &HttpClientOptions) Ptr[HttpClientHandle]?! {
 	if not client_limits_valid(options) { return error(invalid_input()) }
 
 	cert_empty := options.tls.certificate_pem.is_empty()
@@ -401,21 +413,20 @@ export fn http_client_open(options &HttpClientOptions) NativeHttpClient! {
 	mi := options.max_idle_connections
 	it := options.idle_timeout
 	idle_ns := (it or Duration(nanos: 0)).nanos
-	return ok(NativeHttpClient(
-		raw: msstd_curl_client_open(
-			mr != null, mr or 0, mi != null, mi or 0, options.max_header_bytes or 0,
-			it != null, idle_ns, options.decompress, options.cookies,
-			options.tls.roots_pem, options.tls.certificate_pem,
-			options.tls.private_key_pem
-		)
+	return ok(msstd_curl_client_open(
+		mr != null, mr or 0, mi != null, mi or 0, options.max_header_bytes or 0,
+		it != null, idle_ns, options.decompress, options.cookies, options.tls.roots_pem,
+		options.tls.certificate_pem, options.tls.private_key_pem
 	))
 }
 
 export fn http_client_send(
-	client &NativeHttpClient, url &String, request &CurlRequest, fields &HttpHeaders,
-	body &Bytes
+	client Ptr[HttpClientHandle]?, url &String, request &CurlRequest,
+	fields &HttpHeaders, body &Bytes
 ) CurlBody! {
-	if client_is_closed(client) { return error(resource_closed()) }
+	if msstd_curl_client_get(client, CLIENT_CLOSED) != 0 {
+		return error(resource_closed())
+	}
 	if not request_valid(request, fields) { return error(invalid_input()) }
 
 	first_url := http_url_parse(url)
@@ -438,24 +449,15 @@ export fn http_client_send(
 	}
 }
 
-type OneShotGuard {
-	client NativeHttpClient
-}
-
-fn move OneShotGuard.close() Void! {
-	msstd_http_client_close(self.client.raw)
-}
-
 export fn http_one_shot_request(
 	url &String, request &CurlRequest, fields &HttpHeaders, body &Bytes
 ) ClientResponse! {
-	client := NativeHttpClient(
+	client := HttpClient(
 		raw: msstd_curl_client_open(
 			true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 		)
 	)
-	guard := OneShotGuard(client: client)
-	return one_shot_exchange(guard.client, url, request, fields, body)
+	return one_shot_exchange(client.raw, url, request, fields, body)
 }
 
 // Where a request stands between hops: the URL being fetched, the method and headers it
@@ -471,7 +473,7 @@ type HopState {
 // One answered hop: its transfer, the decoded head, and the header lines that were
 // sent.
 type SentHop {
-	transfer NativeCurlTransfer
+	transfer Transfer
 	head ParsedHead
 	plan CurlHeaderPlan
 }
@@ -523,16 +525,16 @@ fn hop_sends_body(hop &HopState, body &Bytes) Bool {
 
 // Starts the transfer for the current hop and reads its head.
 fn send_hop(
-	client &NativeHttpClient, hop &HopState, body &Bytes, deadline UInt?
+	client Ptr[HttpClientHandle]?, hop &HopState, body &Bytes, deadline UInt?
 ) SentHop! {
 	send_body := hop_sends_body(hop, body)
-	plan := build_curl_header_lines(hop.headers, client_decompress(client), send_body)
+	decompress := msstd_curl_client_get(client, CLIENT_DECOMPRESS) != 0
+	plan := build_curl_header_lines(hop.headers, decompress, send_body)
 	var head_raw = Bytes()
-	transfer := NativeCurlTransfer(
+	transfer := Transfer(
 		raw: msstd_curl_transfer_start(
-			client.raw, hop.method, http_url_text(hop.current),
-			http_url_host(hop.current), plan.lines, body, send_body, deadline != null,
-			deadline or 0, head_raw
+			client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
+			plan.lines, body, send_body, deadline != null, deadline or 0, head_raw
 		)?
 	)
 	head := decode_head(head_raw)?
@@ -587,10 +589,10 @@ fn redirect_of(sent &SentHop, method &String) Redirect? {
 // Moves `hop` to the redirect the answered hop asked for. False, with `hop` unchanged,
 // when it is a final answer.
 fn follow_redirect(
-	client &NativeHttpClient, var hop &HopState, first_url &HttpUrl,
+	client Ptr[HttpClientHandle]?, var hop &HopState, first_url &HttpUrl,
 	fields &HttpHeaders, sent &SentHop
 ) Bool! {
-	max_redirects := client_max_redirects(client).to_uint64()
+	max_redirects := msstd_curl_client_get(client, CLIENT_MAX_REDIRECTS).to_uint64()
 	if max_redirects == 0 { return ok(false) }
 
 	redirect := redirect_of(sent, hop.method)
@@ -599,7 +601,7 @@ fn follow_redirect(
 	hop.keep_body = hop.keep_body and redirect.keep_body
 
 	target := redirect_target(hop, redirect.location, max_redirects)?
-	curl_transfer_discard(sent.transfer)
+	msstd_curl_transfer_end(sent.transfer.raw, true)
 
 	var next_headers = redirect_hop_headers(
 		hop.headers, first_url, hop.current, target, hop.keep_body
@@ -627,8 +629,8 @@ fn open_body(sent SentHop, method &String, max_response_bytes UInt?) CurlBody! {
 }
 
 fn one_shot_exchange(
-	client &NativeHttpClient, url &String, request &CurlRequest, fields &HttpHeaders,
-	body &Bytes
+	client Ptr[HttpClientHandle]?, url &String, request &CurlRequest,
+	fields &HttpHeaders, body &Bytes
 ) ClientResponse! {
 	response := http_client_send(client, url, request, fields, body)?
 	meta := response.metadata()

@@ -287,6 +287,15 @@ static void native_shutdown(MsFsWatcher *w) {
 void ms_fs_watch_free(void *handle) {
   if (handle == NULL) return;
   MsFsWatcher *w = (MsFsWatcher *)handle;
+  if (!w->closed) {
+    if (w->lock_ready) {
+      uv_mutex_lock(&w->lock);
+      w->closed = true;
+      uv_mutex_unlock(&w->lock);
+    } else
+      w->closed = true;
+    watcher_wake(w);
+  }
   native_shutdown(w);
   for (size_t i = 0; w->queue != NULL && i < w->count; i++)
     ms_string_release(&w->queue[(w->head + i) % w->capacity].path);
@@ -417,17 +426,4 @@ uint8_t ms_fs_watch_next(void *handle, MsFsEvent *out, MsErr *err) {
     }
     if (!watcher_wait(w, tok, -1)) return ms_std_text("cancelled", err);
   }
-}
-void msstd_fs_watch_close(void *handle) {
-  if (handle == NULL) return;
-  MsFsWatcher *w = (MsFsWatcher *)handle;
-  if (w->closed) return;
-  if (w->lock_ready) {
-    uv_mutex_lock(&w->lock);
-    w->closed = true;
-    uv_mutex_unlock(&w->lock);
-  } else
-    w->closed = true;
-  watcher_wake(w);
-  native_shutdown(w);
 }

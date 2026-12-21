@@ -558,15 +558,12 @@ fn compiler_bound(name, path &String) Bool {
 	return name.starts_with("msrt_") and path.starts_with("src/stdlib/internal/abi/")
 }
 
-// Whether `path` may declare natives: the abi files, the C interop modules (`@std/c`,
-// the `c/` bindings and
-// `internal/c`).
+// Whether `path` may declare natives: the abi files and the C interop modules
+// (`@std/c` and the `c/` bindings).
 fn declares_natives(path &String) Bool {
 	if path == "src/stdlib/c.ms" { return true }
 	if path.starts_with("src/stdlib/internal/abi/") { return true }
-	if path.starts_with("src/stdlib/c/") or path.starts_with("src/stdlib/internal/c/") {
-		return true
-	}
+	if path.starts_with("src/stdlib/c/") { return true }
 
 	return false
 }

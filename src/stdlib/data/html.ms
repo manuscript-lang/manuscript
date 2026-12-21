@@ -1,7 +1,7 @@
 import (
-	html_build_tree, html_limit_error from "@std/internal/html/driver.ms",
 	decode_references, escape_text from "@std/internal/html/entities.ms",
-	NONE, Parser, tag_name from "@std/internal/html/parser.ms",
+	NONE, Parser, html_build_tree, html_limit_error,
+	tag_name from "@std/internal/html/parser.ms",
 	K_COMMENT, K_DOCTYPE, K_ELEMENT, K_TEXT, NS_MATH,
 	NS_SVG from "@std/internal/html/text.ms",
 	I64_MAX, within from "@std/internal/runtime/errors.ms",

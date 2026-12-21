@@ -112,3 +112,29 @@ export extern type H2Session
 export extern type RegexOwner
 
 export extern type RegexScratch
+
+export extern type FsFile
+
+export extern type FsWatcher
+
+export extern type NetHandle
+
+export extern type SubprocessHandle
+
+export extern type SignalWatcher
+
+export extern type TerminalHandle
+
+export extern type HttpClientHandle
+
+export extern type HttpTransfer
+
+export extern type HttpServing
+
+export extern type HttpWorkerSpec
+
+export extern type HttpWorker
+
+export extern type ServeConn
+
+export extern type MsSpin

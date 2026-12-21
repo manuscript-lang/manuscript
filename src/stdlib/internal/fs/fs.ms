@@ -4,20 +4,101 @@
 // ms: allow_effect std.fs.write
 
 import (
-	Bytes from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
-	ReadStream, WriteStream from "@std/io/io.ms",
-	CopyOptions, FileEvent, FileEventKind, FileHandle, OpenMode, OpenOptions,
+	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr, bytes_ptr from "@std/c.ms",
+	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	Writable from "@std/core.ms",
+	decode_first from "@std/data/utf8.ms",
+	ReadStream from "@std/io/io.ms",
+	CopyOptions, FileEvent, FileEventKind, FileHandle, FileInfo, OpenMode, OpenOptions,
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
+	path as lexical_path from "@std/os/path.ms",
 
-	PATH_READLINK, PATH_REALPATH, ms_fs_file_free, ms_fs_path_resolve, ms_fs_watch_free,
-	ms_fs_watch_next, ms_io_read, msstd_fs_file_write,
-	msstd_io_close from "@std/internal/abi/fs.ms",
-	fs_file_sync from "@std/internal/fs/ops.ms",
-	lossy_utf8 from "@std/internal/fs/path.ms",
+	memcmp from "@std/internal/abi/c.ms",
+	PATH_READLINK, PATH_REALPATH, ms_fs_path_resolve, ms_fs_watch_free,
+	ms_fs_watch_next, ms_io_read, msstd_fs_pool,
+	msstd_fs_write_file from "@std/internal/abi/fs.ms",
+	ms_host_cwd from "@std/internal/abi/process.ms",
+	kind_words from "@std/internal/abi/status.ms",
+	FsFile, FsWatcher from "@std/internal/abi/types.ms",
+	bytes_clean, bytes_is_absolute, bytes_join,
+	bytes_to_slashes from "@std/internal/path/core.ms",
+	path_host_windows from "@std/internal/path/host.ms",
 	already_exists, invalid_input from "@std/internal/runtime/errors.ms",
 	monotonic_ns from "@std/internal/time/clock.ms",
 )
+
+export FS_MAX_DEPTH UInt := 1024
+
+export fn wrap_fs_error(cause &Error, detail &String) Error {
+	kind := cause.kind.clone() or ""
+	if kind == "EIO" or kind.is_empty() or detail.is_empty() { return cause.clone() }
+
+	words := kind_words(kind)
+	if words == null { return cause.clone() }
+
+	return Error(f"{words}: {detail}", kind: kind)
+}
+
+export fn lossy_utf8(raw &Bytes) String {
+	valid := raw.decode_utf8()
+	if valid != null { return valid }
+
+	var out = BytesBuilder()
+	var at UInt = 0
+	n := raw.length()
+
+	while at < n {
+		scalar := decode_first(raw, at).scalar()
+
+		if scalar != null {
+			out.append_bytes(raw.view(at, at + scalar.width))
+			at += scalar.width
+		} else {
+			out.append(239)
+			out.append(191)
+			out.append(189)
+			at += 1
+		}
+	}
+
+	return out.drain().decode_utf8() or ""
+}
+
+export fn valid_fs_bytes(raw &Bytes) Bool {
+	return not raw.is_empty() and raw.index_of_byte(b'\0') == null
+}
+
+export fn fs_absolute_bytes(path Bytes) Bytes {
+	windows := path_host_windows()
+	if bytes_is_absolute(windows, path) { return bytes_clean(windows, path) }
+
+	cwd := ms_host_cwd()
+	if cwd_path := cwd {
+		return bytes_join(
+			windows, bytes_to_slashes(windows, cwd_path.view_bytes()), path
+		)
+	}
+
+	return path
+}
+
+export fn compare_bytes(a, b &Bytes) Int {
+	la := a.length()
+	lb := b.length()
+	n := la.min(lb)
+
+	if n > 0 {
+		cmp := memcmp(bytes_ptr(a), bytes_ptr(b), n).to_int()
+		if cmp != 0 { return cmp }
+	}
+
+	return if la < lb { -1 } else if la > lb { 1 } else { 0 }
+}
+
+export fn same_file(a, b &FileInfo) Bool {
+	return a.device == b.device and a.inode == b.inode
+}
 
 // Replacing a file atomically and moving a tree across filesystems, built on the public
 // file operations of `@std/os/fs.ms`.
@@ -136,49 +217,23 @@ export fn fs_move_by_copy(source, destination &String, cause &Error) Void! {
 	return remove(source, recursive: true)
 }
 
-// The runtime handle behind a `FileHandle`.
-export extern type NativeFileRaw
-
-export type NativeFile {
-	raw Ptr[NativeFileRaw]?
-}
-
-// ms: allow_effect ffi
-fn move NativeFile.drop() Void {
-	ms_fs_file_free(self.raw)
-}
-
-// The runtime handle behind a `RawWatcher`.
-export extern type NativeWatcherRaw
-
-// The native watcher a watch operation returns; `watch` wraps it into a stream.
-export type RawWatcher {
-	// The runtime handle for the watch; `drop` releases it.
-	raw Ptr[NativeWatcherRaw]?
-}
-
-// ms: allow_effect ffi
-fn move RawWatcher.drop() Void {
-	ms_fs_watch_free(self.raw)
-}
-
 // The next chunk of at most `max_bytes` (and never more than 64 KiB), or null at the
 // end.
 // ms: allow_effect ffi
-export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
+export fn io_read(file Ptr[FsFile]?, max_bytes UInt?) Bytes?! {
 	limit := max_bytes or IO_CHUNK
 	return ms_io_read(
-		file.raw, 0, false, true, if limit < IO_CHUNK { limit } else { IO_CHUNK }
+		file, 0, false, true, if limit < IO_CHUNK { limit } else { IO_CHUNK }
 	)
 }
 
 // Reads `size` bytes at `offset` (or at the stream position when not `positioned`).
 // ms: allow_effect ffi
-export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes! {
+export fn file_pread(file Ptr[FsFile]?, offset, size UInt, positioned Bool) Bytes! {
 	if size.to_int() == null { return error(invalid_input()) }
 	return ok(
 		ms_io_read(
-			file.raw, offset.to_int() or -1, positioned, false, size
+			file, offset.to_int() or -1, positioned, false, size
 		)? or Bytes()
 	)
 }
@@ -187,8 +242,8 @@ IO_CHUNK UInt := 65536
 
 // The next event, or null once the watcher ends.
 // ms: allow_effect ffi
-export fn msstd_fs_watch_next(watcher &RawWatcher) FileEvent?! {
-	raw := ms_fs_watch_next(watcher.raw)?
+fn msstd_fs_watch_next(watcher Ptr[FsWatcher]?) FileEvent?! {
+	raw := ms_fs_watch_next(watcher)?
 	if raw == null { return ok(null) }
 
 	path := lossy_utf8(raw.path)
@@ -212,44 +267,6 @@ export fn fs_read_link(path &Bytes) Bytes! {
 	return ms_fs_path_resolve(path, PATH_READLINK)
 }
 
-type FileSource {
-	native NativeFile
-}
-
-fn var FileSource.next() Bytes?! {
-	return io_read(self.native, null)
-}
-
-fn move FileSource.close() Void! {
-	return msstd_io_close(self.native.raw)
-}
-
-type FileSink {
-	native NativeFile
-}
-
-fn var FileSink.write(value Bytes) Void! {
-	return msstd_fs_file_write(self.native.raw, 0, value, false)
-}
-
-fn var FileSink.flush() Void! {
-	return fs_file_sync(self.native)
-}
-
-fn move FileSink.close() Void! {
-	return msstd_io_close(self.native.raw)
-}
-
-// A stream of chunks read from the open file `native`; closing it closes the file.
-export fn fs_file_reader(native NativeFile) ReadStream[Bytes] {
-	return ReadStream[Bytes](FileSource(native))
-}
-
-// A stream that writes to the open file `native`; flushing it syncs the file.
-export fn fs_file_writer(native NativeFile) WriteStream[Bytes] {
-	return WriteStream[Bytes](FileSink(native))
-}
-
 // The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
 // trailing `\r`.
 export fn fs_split_lines(text &String) List[String] {
@@ -269,4 +286,81 @@ export fn fs_split_lines(text &String) List[String] {
 	}
 
 	return out
+}
+
+type WatchSource {
+	raw Ptr[FsWatcher]?
+}
+
+// Waits for the next change. null once the watched path itself has been removed (its
+// removal event comes first). A stream closed by the caller ends (`null`); a native
+// watcher that overflowed with policy `error` is `EOVERFLOW`; with the default `Rescan`
+// it delivers one `Rescan` event instead.
+fn var WatchSource.next() FileEvent?! {
+	event := msstd_fs_watch_next(self.raw)?
+	if event == null { return ok(null) }
+
+	// Paths are spelled as `join` spells them on this host (Windows: backslashes).
+	return ok(FileEvent(lexical_path(event.path).normalize().text.clone(), event.kind))
+}
+
+// Stops the watcher and waits for its worker to stop.
+fn move WatchSource.close() Void! {
+	ms_fs_watch_free(self.raw)
+}
+
+export fn fs_watch_stream(watcher Ptr[FsWatcher]?) ReadStream[FileEvent] {
+	return ReadStream[FileEvent](WatchSource(watcher))
+}
+
+// A slot among the few in-flight copies of large write payloads. The blocking pool has
+// a few threads, so a caller that would copy a large payload parks until a slot is free
+// instead of piling copies up; dropping it frees the slot.
+type WritePermit {
+	held Bool
+}
+
+fn move WritePermit.drop() Void {
+	if self.held {
+		void msstd_fs_pool(false, 0)
+	}
+}
+
+// Copies `data` and the path, takes a slot in the write pool, and starts the write. The
+// task runs at once, so the slot frees the moment the write ends, not when the promise
+// is dropped: `permit` is a local that drops at the end of the call.
+export fn fs_start_write(path &String, data &Writable, mode Int) Promise[Void] {
+	payload := data.view_bytes().clone()
+	held := msstd_fs_pool(true, payload.length().to_int() or 0)
+	owned := path.clone()
+	return promise(
+		() => write_held(owned, payload, mode, held),
+		options: PromiseOptions(placement: Placement.Here)
+	)
+}
+
+fn write_held(path &String, data &Bytes, mode Int, held Bool) Void! {
+	permit := WritePermit(held: held)
+	return msstd_fs_write_file(path, data, mode)
+}
+
+// Reads a path returned by the OS as text; bytes that are not UTF-8 return ENOTSUP.
+export fn utf8_path(raw &Bytes, path &String) String! {
+	text := raw.decode_utf8()
+	if text == null {
+		return error(Error(f"operation not supported: {path}", kind: "ENOTSUP"))
+	}
+
+	return ok(text)
+}
+
+// The native id argument for `id`: -1 leaves the id unchanged. An id too large for the
+// native's signed argument is invalid input.
+export fn id_arg(id UInt?) Int! {
+	if id == null { return ok(-1) }
+
+	value := id.to_int()
+	if value == null { return error(invalid_input()) }
+
+	return ok(value)
 }

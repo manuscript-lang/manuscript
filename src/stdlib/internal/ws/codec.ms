@@ -4,8 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 
+	entropy_bytes from "@std/internal/abi/crypto.ms",
 	zlib_ws_deflate, zlib_ws_inflate from "@std/internal/archive/compress.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",
 )
 

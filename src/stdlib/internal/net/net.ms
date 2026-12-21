@@ -6,51 +6,134 @@ import (
 	TlsInfo, TlsOptions from "@std/net/tls.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	ms_net_handle_free, ms_net_handle_text, ms_net_listener_set_tls, ms_net_read,
-	ms_net_tls_ctx_release, ms_tls_ctx_build, ms_tls_info, msstd_net_handle_close,
+	ms_net_handle_free, ms_net_listener_set_tls, ms_net_read, ms_net_tls_ctx_release,
+	ms_tls_ctx_build, ms_tls_info, msstd_net_bind, msstd_net_datagram_send_ip,
+	msstd_net_dial, msstd_net_handle_close, msstd_net_lookup_sys,
 	msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
-	TlsCtx from "@std/internal/abi/types.ms",
-	net_connect, net_listen from "@std/internal/net/rt.ms",
+	NetHandle, TlsCtx from "@std/internal/abi/types.ms",
+	HostPort, ip_parse, ip_text, parse_port,
+	split_host_port from "@std/internal/net/ip.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
 
-// A socket handle: one native type for a connection, a datagram socket and a listener,
-// so each handle operation (`msstd_net_handle_*`) is one native.
-export extern type NativeHandleRaw
+READ_CHUNK UInt := 65536
 
-export type NativeHandle {
-	raw Ptr[NativeHandleRaw]?
+// RAII drop owner for a `NetHandle` stored inside a multi-field struct or closure.
+export type NetSocket {
+	raw Ptr[NetHandle]?
 }
 
-// ms: allow_effect ffi
-fn move NativeHandle.drop() Void {
+fn move NetSocket.drop() Void {
 	ms_net_handle_free(self.raw)
-}
-
-// ms: allow_effect ffi
-export fn net_handle_address(handle &NativeHandle) String {
-	return ms_net_handle_text(handle.raw, 0)
-}
-
-// ms: allow_effect ffi
-export fn net_connection_peer_address(handle &NativeHandle) String {
-	return ms_net_handle_text(handle.raw, 1)
 }
 
 // The next chunk of at most `max_bytes` (64 KiB when not given), or null at the end of
 // the stream.
 // ms: allow_effect ffi
 export fn net_connection_read(
-	handle &NativeHandle, max_bytes UInt?, timeout Duration?
+	raw Ptr[NetHandle]?, max_bytes UInt?, timeout Duration?
 ) Bytes?! {
 	cap := max_bytes or READ_CHUNK
-	return ms_net_read(
-		handle.raw, timeout, if cap < READ_CHUNK { cap } else { READ_CHUNK }
-	)
+	return ms_net_read(raw, timeout, if cap < READ_CHUNK { cap } else { READ_CHUNK })
 }
 
-READ_CHUNK UInt := 65536
+export fn net_datagram_send(
+	raw Ptr[NetHandle]?, data &Bytes, address &String, timeout &Duration?
+) Void! {
+	hp := split_host_port(address)
+	if hp == null or hp.host.is_empty() { return error(invalid_input()) }
+
+	ip := ip_parse(hp.host.view_bytes())
+	port := parse_port(hp.port)
+	if ip == null or port == null { return error(invalid_input()) }
+
+	return msstd_net_datagram_send_ip(raw, data, ip_text(ip), port, ip.v6, timeout)
+}
+
+export fn net_connect(address &String, timeout &Duration?) Ptr[NetHandle]?! {
+	hp := split_host_port(address)
+	if hp == null or hp.host.is_empty() or hp.host.view_bytes().index_of_byte(
+		0
+	) != null {
+		return error(invalid_input())
+	}
+
+	port := parse_port(hp.port)
+	if port == null { return error(invalid_input()) }
+
+	return msstd_net_dial(hp.host, port, timeout)
+}
+
+export fn net_connect_unix(path &String, timeout &Duration?) Ptr[NetHandle]?! {
+	return msstd_net_dial(path, -1, timeout)
+}
+
+type BindSpec {
+	ip String
+	port Int
+	v6, any_host Bool
+}
+
+// The bind target: an empty host listens on every address.
+fn bind_target(hp &HostPort, port Int?) BindSpec! {
+	if port == null { return error(invalid_input()) }
+	if hp.host.is_empty() {
+		return ok(BindSpec(ip: "::", port: port, v6: true, any_host: true))
+	}
+
+	ip := ip_parse(hp.host.view_bytes())
+	if ip == null { return error(invalid_input()) }
+
+	return ok(BindSpec(ip: ip_text(ip), port: port, v6: ip.v6, any_host: false))
+}
+
+fn parse_bind_target(address &String) BindSpec! {
+	hp := split_host_port(address)
+	if hp == null { return error(invalid_input()) }
+
+	port := parse_port(hp.port)
+	return bind_target(hp, port)
+}
+
+fn bind_flags(v6, any_host, datagram Bool) UInt8 {
+	val := (
+		(if v6 { 1 } else { 0 }) + (if any_host { 2 } else { 0 })
+		+ (if datagram { 4 } else { 0 })
+	)
+	return val.to_uint8_wrapping()
+}
+
+export fn net_listen(address &String) Ptr[NetHandle]?! {
+	spec := parse_bind_target(address)?
+	return msstd_net_bind(spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, false))
+}
+
+export fn net_bind_datagram(address &String) Ptr[NetHandle]?! {
+	spec := parse_bind_target(address)?
+	return msstd_net_bind(spec.ip, spec.port, bind_flags(spec.v6, spec.any_host, true))
+}
+
+export fn net_listen_unix(path &String) Ptr[NetHandle]?! {
+	return msstd_net_bind(path, -1, 0)
+}
+
+export fn net_lookup_family(
+	name &String, family Int, max_records UInt?, timeout &Duration?
+) List[String]! {
+	if name.is_empty() or name.view_bytes().index_of_byte(0) != null {
+		return error(invalid_input())
+	}
+	return msstd_net_lookup_sys(name, family, max_records, timeout)
+}
+
+// Whether `address` is an IP literal with a port, the form of a DNS server address.
+export fn dns_server_valid(address &String) Bool {
+	hp := split_host_port(address)
+	if hp == null { return false }
+
+	return ip_parse(hp.host.view_bytes()) != null and parse_port(hp.port) != null
+}
 
 fn usable_name(name &String) Bool {
 	raw := name.view_bytes()
@@ -72,14 +155,13 @@ fn var TlsCtxGuard.take() Ptr[TlsCtx]? {
 }
 
 type TlsConnGuard {
-	conn NativeHandle
 	close_on_drop Bool
+	raw Ptr[NetHandle]?
 }
 
-fn move TlsConnGuard.close() Void! {
-	if self.close_on_drop {
-		msstd_net_handle_close(self.conn.raw)
-	}
+fn move TlsConnGuard.drop() Void {
+	if self.close_on_drop { msstd_net_handle_close(self.raw) }
+	ms_net_handle_free(self.raw)
 }
 
 fn encode_alpn(names &List[String]) Bytes? {
@@ -115,9 +197,9 @@ export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
 	)
 }
 
-// The TLS details of `handle`; null for a plain connection.
-export fn tls_info_of(handle &NativeHandle) TlsInfo? {
-	info := ms_tls_info(handle.raw)
+// The TLS details of `raw`; null for a plain connection.
+export fn tls_info_of(raw Ptr[NetHandle]?) TlsInfo? {
+	info := ms_tls_info(raw)
 	if info == null { return null }
 
 	return TlsInfo(
@@ -128,38 +210,30 @@ export fn tls_info_of(handle &NativeHandle) TlsInfo? {
 }
 
 export fn tls_start(
-	handle &NativeHandle, options &TlsOptions, timeout &Duration?
-) NativeHandle! {
+	raw Ptr[NetHandle]?, options &TlsOptions, timeout &Duration?
+) Ptr[NetHandle]?! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
 	guard := TlsCtxGuard(ctx: tls_build_ctx(false, options))
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	return ok(NativeHandle(
-		raw: msstd_net_tls_upgrade(
-			handle.raw, ctx, options.server_name, true, timeout
-		)?
-	))
+	return msstd_net_tls_upgrade(raw, ctx, options.server_name, true, timeout)
 }
 
 export fn tls_accept(
-	handle &NativeHandle, options &TlsOptions, timeout &Duration?
-) NativeHandle! {
+	raw Ptr[NetHandle]?, options &TlsOptions, timeout &Duration?
+) Ptr[NetHandle]?! {
 	guard := TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	return ok(
-		NativeHandle(
-			raw: msstd_net_tls_upgrade(handle.raw, ctx, "", true, timeout)?
-		)
-	)
+	return msstd_net_tls_upgrade(raw, ctx, "", true, timeout)
 }
 
 export fn tls_connect(
 	address &String, options &TlsOptions, timeout &Duration?
-) NativeHandle! {
+) Ptr[NetHandle]?! {
 	if not usable_name(options.server_name) { return error(invalid_input()) }
 
 	guard := TlsCtxGuard(ctx: tls_build_ctx(false, options))
@@ -168,7 +242,7 @@ export fn tls_connect(
 
 	started := monotonic_ns()
 	var conn_guard = TlsConnGuard(
-		conn: net_connect(address, timeout)?, close_on_drop: true
+		raw: net_connect(address, timeout)?, close_on_drop: true
 	)
 	var rem_timeout Duration? = null
 
@@ -181,20 +255,18 @@ export fn tls_connect(
 		}
 	}
 
-	upgraded := NativeHandle(
-		raw: msstd_net_tls_upgrade(
-			conn_guard.conn.raw, ctx, options.server_name, false, rem_timeout
-		)?
-	)
+	upgraded := msstd_net_tls_upgrade(
+		conn_guard.raw, ctx, options.server_name, false, rem_timeout
+	)?
 	conn_guard.close_on_drop = false
 	return ok(upgraded)
 }
 
-export fn tls_listen(address &String, options &TlsOptions) NativeHandle! {
+export fn tls_listen(address &String, options &TlsOptions) Ptr[NetHandle]?! {
 	var guard = TlsCtxGuard(ctx: tls_build_ctx(true, options))
 	if guard.ctx == null { return error(invalid_input()) }
 
 	listener := net_listen(address)?
-	ms_net_listener_set_tls(listener.raw, guard.take())
+	ms_net_listener_set_tls(listener, guard.take())
 	return ok(listener)
 }

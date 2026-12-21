@@ -7,9 +7,16 @@ import (
 
 	COMPRESS_DEFLATE, zlib_compress,
 	zlib_decompress from "@std/internal/archive/compress.ms",
-	put16, put32 from "@std/internal/bytes/le.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 )
+
+fn put16(var out &BytesBuilder, value UInt) Void {
+	out.append_uint16_le(value.to_uint16_wrapping())
+}
+
+fn put32(var out &BytesBuilder, value UInt) Void {
+	out.append_uint32_le(value.to_uint32_wrapping())
+}
 
 FILE_HEADER_SIG UInt := 67324752
 DIR_HEADER_SIG UInt := 33639248
