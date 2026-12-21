@@ -181,16 +181,27 @@ static void unused_imports(Actions *actions, LspAnalysis *analysis) {
   ms_lint_modules(analysis->arena, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
-    if (!item->has_fix || !ms_span_is_text(ms_span_of_text(item->code), "MSL102")) continue;
+    const MsSpan code = ms_span_of_text(item->code);
+    const bool unused = ms_span_is_text(code, "MSL102");
+    const bool effect = ms_span_is_text(code, "MSL116");
+    if (!item->has_fix || (!unused && !effect)) continue;
     const MsSpan file = lsp_absolute_file(analysis->arena, analysis->checked.graph.source_root, item->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
     const LspPosition at = lsp_position(actions->source, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
+    MsSpan title = ms_span_of_text("Remove unused import");
+    if (effect) {
+      const MsSpan directive = ms_span_trim(item->replacement);
+      size_t dummy = 0;
+      const bool header = ms_span_find(item->message, ms_span_of_text("in the file header"), &dummy);
+      title = header ? ms_message_format(analysis->arena, "Add `%S` to file header", directive)
+                     : ms_message_format(analysis->arena, "Add `%S`", directive);
+    }
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
     append_edit(&edits, (LspRange){lsp_position(actions->source, item->fix_pos.offset), lsp_position(actions->source, item->fix_end.offset)},
                 item->replacement);
-    append_diagnostic(&diagnostic, (LspRange){at, at}, item->message, ms_span_of_text(item->code), "manuscript-lint");
-    emit(actions, ms_span_of_text("Remove unused import"), "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic));
+    append_diagnostic(&diagnostic, (LspRange){at, at}, item->message, code, "manuscript-lint");
+    emit(actions, title, "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic));
     ms_strbuild_free(&edits);
     ms_strbuild_free(&diagnostic);
   }

@@ -198,12 +198,31 @@ static void lint_banned(MsArena *arena, const MsCheckProgram *program, uint32_t 
 
 /* ---- MSL116 & MSL136: effects ---- */
 
+/* Byte offset directly after the last `// ms: allow_effect` line in the file's leading comment block. */
+static size_t file_header_insert_offset(MsSpan source) {
+  size_t at = 0;
+  size_t last_allow_end = 0;
+  while (at < source.len) {
+    size_t line_end = at;
+    while (line_end < source.len && source.ptr[line_end] != '\n') line_end++;
+    const size_t next = line_end < source.len ? line_end + 1 : line_end;
+    size_t trim = at;
+    while (trim < line_end && (source.ptr[trim] == ' ' || source.ptr[trim] == '\t')) trim++;
+    size_t content_end = line_end;
+    if (content_end > trim && source.ptr[content_end - 1] == '\r') content_end--;
+    if (trim == content_end) break; /* blank line ends the file header */
+    const MsSpan line = ms_span_of(source.ptr + trim, content_end - trim);
+    if (!ms_span_starts_with_text(line, "//")) break;
+    if (ms_span_starts_with_text(line, "// ms: allow_effect ") || ms_span_starts_with_text(line, "// ms: allow_effect\t")) {
+      last_allow_end = next;
+    }
+    at = next;
+  }
+  return last_allow_end;
+}
+
 static void attach_allow_fix(MsArena *arena, MsLintFinding *finding, MsSpan source, const MsReachViolation *violation) {
   if (violation->package_cap || source.len == 0 || violation->decl_pos.offset > source.len) return;
-  size_t line_start = violation->decl_pos.offset;
-  while (line_start > 0 && source.ptr[line_start - 1] != '\n') line_start--;
-  size_t indent_end = line_start;
-  while (indent_end < source.len && (source.ptr[indent_end] == ' ' || source.ptr[indent_end] == '\t')) indent_end++;
   bool crlf = false;
   for (size_t i = 0; i + 1 < source.len && source.ptr[i] != '\n'; i++) {
     if (source.ptr[i] == '\r' && source.ptr[i + 1] == '\n') {
@@ -211,13 +230,25 @@ static void attach_allow_fix(MsArena *arena, MsLintFinding *finding, MsSpan sour
       break;
     }
   }
+  size_t insert_at = 0;
+  MsSpan indent = ms_span_of_text("");
+  if (violation->file_header) {
+    insert_at = file_header_insert_offset(source);
+  } else {
+    size_t line_start = violation->decl_pos.offset;
+    while (line_start > 0 && source.ptr[line_start - 1] != '\n') line_start--;
+    size_t indent_end = line_start;
+    while (indent_end < source.len && (source.ptr[indent_end] == ' ' || source.ptr[indent_end] == '\t')) indent_end++;
+    insert_at = line_start;
+    indent = ms_span_of(source.ptr + line_start, indent_end - line_start);
+  }
   MsStrBuild text = ms_strbuild_new();
-  ms_strbuild_append(&text, ms_span_of(source.ptr + line_start, indent_end - line_start));
+  ms_strbuild_append(&text, indent);
   ms_strbuild_append_text(&text, "// ms: allow_effect ");
   ms_strbuild_append(&text, violation->effect);
   ms_strbuild_append_text(&text, crlf ? "\r\n" : "\n");
   finding->has_fix = true;
-  finding->fix_pos = finding->fix_end = ms_lint_pos_at(source, line_start);
+  finding->fix_pos = finding->fix_end = ms_lint_pos_at(source, insert_at);
   finding->replacement = ms_message_take_builder(arena, &text);
 }
 

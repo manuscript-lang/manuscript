@@ -32,6 +32,7 @@ typedef struct MsReachViolation {
   const MsSpan *path; /* labels from the violating callable down to the one that declares the effect */
   uint32_t path_count;
   bool package_cap; /* true when the fetched package's ms.toml cap blocked this effect */
+  bool file_header; /* true when the file's leading allow_effect header blocked this effect */
 } MsReachViolation;
 
 /* A malformed, reserved, or widening `// ms:` directive in user source. */

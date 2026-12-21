@@ -458,8 +458,10 @@ static void resolve_effects(Effects *e, MsReach *reach) {
         const uint32_t first = len > 1 ? path[1] : node;
         MsPos pos = c->pos;
         for (uint32_t edge = 0; edge < c->edge_count; edge++) if (c->edges[edge].callee == first) { pos = c->edges[edge].pos; break; }
+        const bool by_file = !by_cap && c->allow_file.present && !permitted(&c->allow_file, e->names[bit]);
         found[vcount++] = (MsReachViolation){.file = c->file, .pos = pos, .decl_pos = c->pos, .effect = e->names[bit],
-                                             .path = labels, .path_count = len, .package_cap = by_cap};
+                                             .path = labels, .path_count = len, .package_cap = by_cap,
+                                             .file_header = by_file};
       }
     }
     reach->violations = found; reach->violation_count = vcount;
@@ -527,6 +529,8 @@ void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *v)
     ms_strbuild_append_text(out, ", so add it under [effects] in the package manifest or remove the call");
     return;
   }
-  ms_strbuild_append_text(out, "; permit it with `// ms: allow_effect "); ms_strbuild_append(out, v->effect);
+  ms_strbuild_append_text(out, v->file_header ? "; permit it in the file header with `// ms: allow_effect "
+                                              : "; permit it with `// ms: allow_effect ");
+  ms_strbuild_append(out, v->effect);
   ms_strbuild_append_text(out, "`, move the call to the caller, or take a capability parameter");
 }
