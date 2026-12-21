@@ -108,7 +108,8 @@ static bool is_symbolic_given_ty_rec(MsCheckProgram *p, MsTy ty, uint8_t *vis_de
     if (row->kind == MS_TY_ALTERNATIVE) {
       for (size_t i = 0; ok && i < def->cases.len; i++) {
         for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
-          if (!is_symbolic_given_ty_rec(p, def->cases.ptr[i].fields.ptr[f].ty, vis_def)) {
+          const MsTy fty = ms_check_part_type(p, ty, def, def->cases.ptr[i].fields.ptr[f].ty);
+          if (!is_symbolic_given_ty_rec(p, fty, vis_def)) {
             ok = false;
             break;
           }
@@ -116,7 +117,8 @@ static bool is_symbolic_given_ty_rec(MsCheckProgram *p, MsTy ty, uint8_t *vis_de
       }
     } else {
       for (size_t i = 0; i < def->fields.len; i++) {
-        if (!is_symbolic_given_ty_rec(p, def->fields.ptr[i].ty, vis_def)) {
+        const MsTy fty = ms_check_part_type(p, ty, def, def->fields.ptr[i].ty);
+        if (!is_symbolic_given_ty_rec(p, fty, vis_def)) {
           ok = false;
           break;
         }
@@ -204,7 +206,19 @@ static bool is_require_stmt(const BodyWalk *w, const MsStmt *stmt) {
 static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
   if (w->ctx->laws.len == 0) return;
   const MsExpr *target = stmt->u.assign.target;
-  if (target == NULL) return;
+  if (target == NULL) {
+    if (stmt->u.assign.value == NULL) return;
+    const TypeLaw *law = law_for_ty(w->ctx, ms_facts_type(w->facts, stmt->u.assign.value->id));
+    if (law != NULL && law->has_transition) {
+      const bool is_self = ms_span_is_text(ms_names_span(w->ctx->program->names, stmt->u.assign.name), "self");
+      const bool allowed = w->in_verify || (w->in_mut_method && w->owner_type_def == law->def && is_self);
+      if (!allowed) {
+        add_finding(w->ctx, "MSV005", w->module_index, stmt->pos,
+                    ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
+      }
+    }
+    return;
+  }
   /* Walk every prefix of the assignment target (`a.b[i].c`) and check if any prefix is a law-bearing type. */
   const MsExpr *cur = target;
   while (cur != NULL) {
@@ -228,10 +242,14 @@ static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
   }
 }
 
+static void check_body_stmts(BodyWalk *w, MsStmts body);
+
 static void walk_stmt(void *vctx, const MsStmt *stmt) {
   BodyWalk *w = (BodyWalk *)vctx;
   if (stmt->kind == MS_S_ASSIGN) check_assign_encapsulation(w, stmt);
 }
+
+static bool enter_expr(void *vctx, const MsExpr *expr);
 
 static void walk_expr(void *vctx, const MsExpr *expr) {
   BodyWalk *w = (BodyWalk *)vctx;
@@ -296,8 +314,28 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
   }
 }
 
+static bool enter_expr(void *vctx, const MsExpr *expr) {
+  BodyWalk *w = (BodyWalk *)vctx;
+  if (expr->kind != MS_E_LAMBDA) return false;
+  BodyWalk inner = {
+      .ctx = w->ctx,
+      .module_index = w->module_index,
+      .facts = w->facts,
+      .in_verify = w->in_verify,
+      .in_law = w->in_law,
+  };
+  const MsVisitor iv = {.ctx = &inner, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+  for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
+    if (expr->u.lambda.params.ptr[i]->def != NULL) {
+      ms_walk_expr(&iv, expr->u.lambda.params.ptr[i]->def);
+    }
+  }
+  check_body_stmts(&inner, expr->u.lambda.body);
+  return true;
+}
+
 static void check_body_stmts(BodyWalk *w, MsStmts body) {
-  const MsVisitor v = {.ctx = w, .stmt = walk_stmt, .expr = walk_expr};
+  const MsVisitor v = {.ctx = w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
   w->past_preconditions = false;
   for (uint32_t i = 0; i < body.len; i++) {
     const MsStmt *s = body.ptr[i];
@@ -341,10 +379,11 @@ bool ms_verify_check_rules(MsCheckProgram *program, MsArena *arena, MsVerifyResu
         for (uint32_t k = 0; k < d->u.impl.methods.len; k++) {
           const MsMethod *meth = d->u.impl.methods.ptr[k];
           if (meth->func.external || meth->func.body.len == 0) continue;
-          const MsTy mty = ms_facts_type(&mod->facts, meth->id);
+          MsTy mty = ms_facts_type(&mod->facts, meth->id);
           uint32_t owner_def = 0;
           for (size_t mi = 0; mi < program->methods.len; mi++) {
             if (program->methods.ptr[mi].module == m && program->methods.ptr[mi].source == meth) {
+              if (mty == MS_TY_NONE) mty = program->methods.ptr[mi].ty;
               const MsTyRow *r = ms_ty_row(&program->types, program->methods.ptr[mi].receiver);
               if (r->kind == MS_TY_TYPE) owner_def = r->def;
               break;
@@ -366,6 +405,10 @@ bool ms_verify_check_rules(MsCheckProgram *program, MsArena *arena, MsVerifyResu
       } else if (d->kind == MS_D_TEST) {
         BodyWalk w = {.ctx = &ctx, .module_index = m, .facts = &mod->facts, .in_verify = d->u.test.verify};
         check_body_stmts(&w, d->u.test.body);
+      } else if (d->kind == MS_D_CONST && d->u.konst.value != NULL) {
+        BodyWalk w = {.ctx = &ctx, .module_index = m, .facts = &mod->facts, .past_preconditions = true};
+        const MsVisitor v = {.ctx = &w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+        ms_walk_expr(&v, d->u.konst.value);
       }
     }
   }

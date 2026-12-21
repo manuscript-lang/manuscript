@@ -448,12 +448,223 @@ static void test_collections_set_map_list_bytes(void) {
   ms_arena_free(&arena);
 }
 
+static void test_soundness_and_edge_case_regressions(void) {
+  /* 1. Float.ofBits, UInt64 >= 2^63, wrapping int conv, Result error payload, transitive faults,
+   *    require-without-faults, non-invariant loop bound, generic given[Pair[Int]], factory method
+   *    constructor theorem, and newline sanitization in verify block name. */
+  static const char SRC_EMIT[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "\n"
+      "type Pair[T] {\n"
+      "  a T\n"
+      "  b T\n"
+      "}\n"
+      "\n"
+      "type Guarded {\n"
+      "  n Int\n"
+      "}\n"
+      "\n"
+      "fn Guarded.invariant() Bool {\n"
+      "  return self.n >= 0\n"
+      "}\n"
+      "\n"
+      "type Factory {\n"
+      "  base Int\n"
+      "}\n"
+      "\n"
+      "fn Factory.make_guarded(x Int) Guarded? {\n"
+      "  if x < 0 { return null }\n"
+      "  return Guarded(n: x)\n"
+      "}\n"
+      "\n"
+      "fn float_consts() Float {\n"
+      "  x := 0.0\n"
+      "  y := 1.0\n"
+      "  z := -0.0\n"
+      "  return x + y + z\n"
+      "}\n"
+      "\n"
+      "fn big_u64() UInt64 {\n"
+      "  return 18446744073709551615\n"
+      "}\n"
+      "\n"
+      "fn bad_u64_add() UInt64 {\n"
+      "  x UInt64 := 18446744073709551615\n"
+      "  return x + 1\n"
+      "}\n"
+      "\n"
+      "fn wrap_i_to_u(x Int) UInt64 {\n"
+      "  return x.to_uint64_wrapping()\n"
+      "}\n"
+      "\n"
+      "fn div10(x Int) Int {\n"
+      "  return 10 / x\n"
+      "}\n"
+      "\n"
+      "fn calls_div10(x Int) Int {\n"
+      "  return div10(x)\n"
+      "}\n"
+      "\n"
+      "fn only_require(x Int) Int {\n"
+      "  require(x > 0)\n"
+      "  return x\n"
+      "}\n"
+      "\n"
+      "fn shrink_loop(n Int) Int {\n"
+      "  var i = 0\n"
+      "  var j = n\n"
+      "  while i < j {\n"
+      "    i = i + 1\n"
+      "    j = j - 1\n"
+      "  }\n"
+      "  return i\n"
+      "}\n"
+      "\n"
+      "verify \"line1\\nline2\" {\n"
+      "  p := given[Pair[Int]]()\n"
+      "  prove(p.a == p.a)\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC_EMIT, &arena, &names, &graph, &prog);
+
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+
+  MsStrBuild lean = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, "(Float.ofBits 0)"));
+  CHECK(span_contains(out, "(Float.ofBits 4607182418800017408)"));
+  CHECK(span_contains(out, "(Float.ofBits 9223372036854775808)"));
+  CHECK(span_contains(out, "18446744073709551615"));
+  CHECK(!span_contains(out, "theorem faultFree_bad_u64_add_"));
+  CHECK(span_contains(out, "MirTyKind.wrap .uint64"));
+  CHECK(!span_contains(out, "theorem faultFree_calls_div10_"));
+  CHECK(!span_contains(out, "theorem faultFree_only_require_"));
+  CHECK(span_contains(out, "theorem precondSafe_only_require_"));
+  CHECK(span_contains(out, "theorem constructor_Guarded_make_guarded_"));
+  CHECK(span_contains(out, "verify \"line1 line2\"\n"));
+  CHECK(!span_contains(out, "verify \"line1\nline2\""));
+  CHECK(!span_contains(out, "(((p."));
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+
+  /* 2. MSTD_RESULT error payload extraction must not lift an undefined `).get_1_0` projection. */
+  static const char SRC_RESULT_ERR[] =
+      "fn extract_err(r Int!) String {\n"
+      "  return match r {\n"
+      "    ok(_) => \"ok\"\n"
+      "    error(e) => e.message\n"
+      "  }\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena_res = ms_arena_new();
+  MsNames names_res = {0};
+  ms_names_init(&names_res);
+  MsGraph graph_res = {0};
+  MsCheckProgram prog_res = {0};
+  load_and_check(SRC_RESULT_ERR, &arena_res, &names_res, &graph_res, &prog_res);
+
+  MsStrBuild lean_res = ms_strbuild_new();
+  MsStrBuild why_res = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog_res, 0, (MsSpan){0}, &lean_res, &why_res));
+  const MsSpan out_res = ms_strbuild_span(&lean_res);
+  CHECK(!span_contains(out_res, "theorem faultFree_extract_err_"));
+  CHECK(!span_contains(out_res, ").get_1_0"));
+
+  ms_strbuild_free(&lean_res);
+  ms_strbuild_free(&why_res);
+  ms_check_program_free(&prog_res);
+  ms_names_free(&names_res);
+  ms_arena_free(&arena_res);
+
+  /* 3. Rule checks: plain transition reassignment MSV005, lambda escapes (MSV010 and MSV005). */
+  static const char SRC_RULES[] =
+      "type Counter {\n"
+      "  n Int\n"
+      "}\n"
+      "\n"
+      "fn Counter.invariant() Bool {\n"
+      "  return self.n >= 0\n"
+      "}\n"
+      "\n"
+      "fn Counter.transition(next Counter) Bool {\n"
+      "  return next.n >= self.n\n"
+      "}\n"
+      "\n"
+      "fn make_counter(n Int) Counter {\n"
+      "  f := () => Counter(n: -1)\n"
+      "  void f\n"
+      "  return Counter(n: if n >= 0 { n } else { 0 })\n"
+      "}\n"
+      "\n"
+      "fn var Counter.bad_cb() Void {\n"
+      "  f := fn() Void {\n"
+      "    var other = make_counter(1)\n"
+      "    other.n = -1\n"
+      "  }\n"
+      "  void f\n"
+      "}\n"
+      "\n"
+      "fn bypass_transition(a Counter) Void {\n"
+      "  var c = make_counter(10)\n"
+      "  c = a\n"
+      "  void c\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena2 = ms_arena_new();
+  MsNames names2 = {0};
+  ms_names_init(&names2);
+  MsGraph graph2 = {0};
+  MsCheckProgram prog2 = {0};
+  load_and_check(SRC_RULES, &arena2, &names2, &graph2, &prog2);
+
+  MsVerifyResult rules2 = {0};
+  CHECK(!ms_verify_check_rules(&prog2, &arena2, &rules2));
+  uint32_t msv005_count = 0;
+  uint32_t msv010_count = 0;
+  for (uint32_t i = 0; i < rules2.finding_count; i++) {
+    if (rules2.findings[i].code != NULL && strcmp(rules2.findings[i].code, "MSV005") == 0) msv005_count++;
+    if (rules2.findings[i].code != NULL && strcmp(rules2.findings[i].code, "MSV010") == 0) msv010_count++;
+  }
+  CHECK(msv005_count == 2);
+  CHECK(msv010_count == 1);
+
+  ms_check_program_free(&prog2);
+  ms_names_free(&names2);
+  ms_arena_free(&arena2);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
   test_malformed_law_signature();
   test_nested_records_strings_and_loop_families();
   test_collections_set_map_list_bytes();
+  test_soundness_and_edge_case_regressions();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;
