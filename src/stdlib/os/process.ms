@@ -16,8 +16,7 @@ import (
 
 	* as proc_abi from "@std/internal/abi/process.ms",
 	SignalWatcher, SubprocessHandle from "@std/internal/abi/types.ms",
-	descriptor_read_stream,
-	descriptor_write_stream from "@std/internal/io/descriptor.ms",
+	descriptor_read_stream, descriptor_write_stream from "@std/internal/io.ms",
 	* as proc_rt from "@std/internal/process.ms",
 	msstd_process_change_directory from "@std/internal/process.ms",
 )
