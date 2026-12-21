@@ -1,0 +1,4 @@
+check
+--only
+verify
+src/main.ms

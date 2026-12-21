@@ -64,3 +64,6 @@ __pycache__/
 # Debug dump written by MS_KEEP_LL=1
 /*.ll
 src/third_party/llhttp/libllhttp.pc
+
+# Lean 4 Lake build cache
+/lean/.lake/

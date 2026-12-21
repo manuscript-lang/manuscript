@@ -1,4 +1,4 @@
-Usage: ms check [target...] [--only types|lint|fmt] [--json] [--deny-warnings] [--test]
+Usage: ms check [target...] [--only types|lint|fmt|verify] [--json] [--deny-warnings] [--test]
 
 Check a program without running it. With no --only, run three steps on one target and report them together:
 types (parse, resolve imports, type-check), fmt (is the source formatted), and lint (hygiene and semantic rules).
@@ -6,7 +6,7 @@ The target defaults to ms.toml. Lint is skipped when types fail; fmt always runs
 With --json the document holds one entry per step with its status, exit code, and that step's own --json result.
 
 Options:
-  --only <step>    Run one step with its own options and output: types, lint or fmt (fmt is ms fmt --check)
+  --only <step>    Run one step with its own options and output: types, lint, fmt (ms fmt --check), or verify (Lean 4 formal verification)
   --json           Emit versioned JSON instead of terminal messages
   --test           With no --only, also run the tests (one target; it builds a native executable)
   --deny-warnings  Treat lint warnings as errors (CI)
@@ -35,9 +35,15 @@ ms check --only lint <file.ms|directory|ms.toml>... [--json] [--fix] [--deny-war
   --syntax  Run only the rules that need a parse (nested matches) on each file, and on the code fences of a .md file;
             code that does not type-check is still linted, code that does not parse is skipped
 
+ms check --only verify <file.ms|ms.toml> [--in <text>]
+  Check formal verification rules (`verify` blocks, `invariant()`, `transition(next)`, `require()`, `prove()`),
+  lower the program to Lean 4, and verify all generated proof obligations with `lake env lean` when Lean 4 is installed.
+  --in <text>  Verify only declarations whose source path contains text
+
 Examples:
   ms check
   ms check ms.toml --json
   ms check --test --deny-warnings
   ms check --only types src utilities.ms --json
   ms check --only lint ms.toml --fix
+  ms check --only verify main.ms

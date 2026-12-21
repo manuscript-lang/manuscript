@@ -739,8 +739,9 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
           (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, mk, MS_TY_NONE, 0, meth->pos);
         }
       } else if (decl->kind == MS_D_TEST) {
-        const uint8_t tk = decl->u.test.bench ? 2u : 1u;
-        (void)hir_build_top_func(hir, program, m, decl->id, 0, (MsParams){0}, MS_TY_NONE, decl->u.test.body, 0, fixture_ty, tk, decl->pos);
+        const uint8_t tk = decl->u.test.verify ? 3u : decl->u.test.bench ? 2u : 1u;
+        (void)hir_build_top_func(hir, program, m, decl->id, 0, (MsParams){0}, MS_TY_NONE, decl->u.test.body, 0,
+                                 decl->u.test.verify ? MS_TY_NONE : fixture_ty, tk, decl->pos);
       }
     }
   }

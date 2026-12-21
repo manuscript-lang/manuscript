@@ -1,0 +1,5 @@
+main.ms:12:5: error[MSV005]: cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods
+main.ms:13:5: error[MSV001]: `prove(...)` may only be called inside a `verify` block
+main.ms:18:5: error[MSV002]: `require(...)` in a function must appear at the top of the body before other statements
+main.ms:23:10: error[MSV006]: `given[T]()` requires a symbolic data type without `Closeable` resources or opaque handles
+main.ms:28:10: error[MSV010]: type with `invariant()` may only be constructed in `verify` blocks, its own methods, or constructor functions returning it

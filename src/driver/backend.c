@@ -17,6 +17,7 @@
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir_pipeline.h"
 #include "compiler/opt/opt.h"
+#include "compiler/verify/verify.h"
 
 /* ---- object cache loop (formerly objects.c) ---- */
 
@@ -493,6 +494,10 @@ bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool test
   if (ok) ms_strbuild_printf(out, "%u unproved fault sites; %u functions with none\n", unproved, clean);
   mir_module_free(&module);
   return ok;
+}
+
+bool ms_backend_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan only, MsStrBuild *out, MsStrBuild *why) {
+  return ms_verify_emit_lean(program, entry_module, only, out, why);
 }
 
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir, MsStrBuild *why) {

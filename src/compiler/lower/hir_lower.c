@@ -811,7 +811,7 @@ uint32_t lower_hir_try_test(Lower *cx, uint32_t module_index, const MsDecl *decl
   const uint32_t slot = lower_closure_func(cx, test_fn, NULL, 0);
   const MirFunc stub = cx->module->funcs.ptr[slot];
   if (!hl_lower_body_into(cx, NULL, &stub, slot, &empty, hfn, MIR_VOID, true)) return MIR_NONE;
-  cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.bench ? "bench %.*s" : "test %.*s",
+  cx->module->funcs.ptr[slot].display = lower_fmt_name(cx, decl->u.test.verify ? "verify %.*s" : decl->u.test.bench ? "bench %.*s" : "test %.*s",
                                                        (int)decl->u.test.name.len, (const char *)decl->u.test.name.ptr);
   return slot;
 }

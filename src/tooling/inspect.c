@@ -49,7 +49,7 @@ static const char *entity_kind(const MsDecl *decl) {
   case MS_D_ALIAS: return "alias";
   case MS_D_INTERFACE: return "interface";
   case MS_D_IMPL: return "impl";
-  case MS_D_TEST: return decl->u.test.bench ? "bench" : "test";
+  case MS_D_TEST: return decl->u.test.verify ? "verify" : decl->u.test.bench ? "bench" : "test";
   }
   return "fn";
 }

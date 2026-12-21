@@ -58,7 +58,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.\n"
     "MANUSCRIPT_CACHE_DIR overrides the build cache directory for all projects and standalone files.\n"},
     {"check",
-    "Usage: ms check [target...] [--only types|lint|fmt] [--json] [--deny-warnings] [--test]\n"
+    "Usage: ms check [target...] [--only types|lint|fmt|verify] [--json] [--deny-warnings] [--test]\n"
     "\n"
     "Check a program without running it. With no --only, run three steps on one target and report them together:\n"
     "types (parse, resolve imports, type-check), fmt (is the source formatted), and lint (hygiene and semantic rules).\n"
@@ -66,7 +66,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "With --json the document holds one entry per step with its status, exit code, and that step's own --json result.\n"
     "\n"
     "Options:\n"
-    "  --only <step>    Run one step with its own options and output: types, lint or fmt (fmt is ms fmt --check)\n"
+    "  --only <step>    Run one step with its own options and output: types, lint, fmt (ms fmt --check), or verify (Lean 4 formal verification)\n"
     "  --json           Emit versioned JSON instead of terminal messages\n"
     "  --test           With no --only, also run the tests (one target; it builds a native executable)\n"
     "  --deny-warnings  Treat lint warnings as errors (CI)\n"
@@ -95,12 +95,18 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  --syntax  Run only the rules that need a parse (nested matches) on each file, and on the code fences of a .md file;\n"
     "            code that does not type-check is still linted, code that does not parse is skipped\n"
     "\n"
+    "ms check --only verify <file.ms|ms.toml> [--in <text>]\n"
+    "  Check formal verification rules (`verify` blocks, `invariant()`, `transition(next)`, `require()`, `prove()`),\n"
+    "  lower the program to Lean 4, and verify all generated proof obligations with `lake env lean` when Lean 4 is installed.\n"
+    "  --in <text>  Verify only declarations whose source path contains text\n"
+    "\n"
     "Examples:\n"
     "  ms check\n"
     "  ms check ms.toml --json\n"
     "  ms check --test --deny-warnings\n"
     "  ms check --only types src utilities.ms --json\n"
-    "  ms check --only lint ms.toml --fix\n"},
+    "  ms check --only lint ms.toml --fix\n"
+    "  ms check --only verify main.ms\n"},
     {"fmt",
     "Usage: ms fmt <file.ms|directory|ms.toml>... [--check [--json]] [--drop-labels]\n"
     "\n"
@@ -120,7 +126,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  ms fmt src test.ms\n"
     "  ms fmt src/*.ms --check\n"},
     {"build",
-    "Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--cpu name] [--emit mir|ir|faults [--opt] [--tests]]\n"
+    "Usage: ms build <file.ms|ms.toml> [--json] [-o output] [--build-type level] [--cpu name] [--emit mir|ir|faults|lean [--opt] [--tests]]\n"
     "\n"
     "Build an application exporting main() Int as a native executable.\n"
     "Builds link with the linker bundled in ms on every platform; no C compiler or SDK is needed.\n"
@@ -132,7 +138,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  --link <file>         Link an object or static library that defines `extern fn` symbols (repeatable)\n"
     "  --static              Linux: link a static musl executable instead of the system glibc\n"
     "  --cpu <name>          Optimized builds: compile for this CPU (native, haswell, ...); the program may not run on older CPUs\n"
-    "  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code), ir (the LLVM IR of the back end) or faults (the fault sites the optimizer cannot prove unreachable, then a count; `--in <text>` keeps the functions whose source path contains it)\n"
+    "  --emit <form>        Print the lowered program as text instead of building: mir (the intermediate code), ir (the LLVM IR of the back end), faults (the fault sites the optimizer cannot prove unreachable, then a count; `--in <text>` keeps the functions whose source path contains it), or lean (Lean 4 MIR semantics and formal verification obligations; `--in <text>` filters obligations)\n"
     "  --opt                With --emit, run the optimization passes first, so the output is what LLVM receives (a Debug build also inlines small leaves)\n"
     "  --tests              With --emit, emit the test executable (the program's test blocks) instead of main\n"
     "                       With --emit, -o writes the text to a file (default: stdout) and --json reports a failure as JSON\n"
@@ -144,7 +150,8 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  ms build main.ms --build-type MinSizeRel\n"
     "  ms build main.ms --emit mir\n"
     "  ms build ms.toml --emit mir -o main.mir\n"
-    "  ms build main.ms --emit ir --opt\n"},
+    "  ms build main.ms --emit ir --opt\n"
+    "  ms build main.ms --emit lean -o Verify.lean\n"},
     {"run",
     "Usage: ms run <file.ms|ms.toml> [--json] [options] [-- program arguments]\n"
     "\n"

@@ -1,0 +1,6 @@
+build
+--emit
+lean
+--in
+main.ms
+src/main.ms
