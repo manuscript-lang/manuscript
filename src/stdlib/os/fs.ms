@@ -1,6 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
-// ms: allow_effect std.clock.sleep
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -25,15 +23,16 @@ print(data.length())
 */
 import (
 	Bytes from "@std/bytes.ms",
-	Placement, Promise, PromiseOptions, promise,
+	Placement, Promise, PromiseOptions, adopt, promise,
 	promise_when_idle from "@std/concurrency/promise.ms",
 	PathLike, Writable from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
 	BigInt from "@std/math/math.ms",
 	path as lexical_path from "@std/os/path.ms",
-	Duration, Timestamp, milliseconds, monotonic, sleep from "@std/time.ms",
+	Duration, Timestamp from "@std/time.ms",
 
 	* as fs_abi from "@std/internal/abi/fs.ms",
+	msrt_promise_sleep from "@std/internal/abi/runtime.ms",
 	fs_copy, fs_watch_native_checked, fs_watch_poll from "@std/internal/fs/copy.ms",
 	* as fs_rt from "@std/internal/fs/fs.ms",
 	fs_move_by_copy, fs_replace_atomically from "@std/internal/fs/fs.ms",
@@ -42,6 +41,7 @@ import (
 	fs_glob_entries from "@std/internal/fs/tree.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
+	monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
 
 // The name and kind flags for one child returned by a directory listing.
@@ -309,16 +309,21 @@ fn FileHandle.try_lock(exclusive Bool) Bool! {
 // `timeout`; null waits until it is granted. Returns False when the timeout passes
 // first. The wait is a cancellable sleep, so task cancellation ends it.
 fn FileHandle.lock(exclusive Bool, timeout &Duration?) Bool! {
-	started := monotonic()
+	started := monotonic_ns()
 
 	while true {
 		if self.try_lock(exclusive)? { return ok(true) }
 
 		limit := timeout
 		if limit != null {
-			if monotonic().difference(started).compare(limit) >= 0 { return ok(false) }
+			if (
+				limit.nanos <= 0
+				or nanos_left(started, limit.nanos.to_uint64() or 0) == 0
+			) {
+				return ok(false)
+			}
 		}
-		sleep(milliseconds(5)).wait()?
+		adopt[Void](msrt_promise_sleep(5000000)).wait()?
 	}
 }
 

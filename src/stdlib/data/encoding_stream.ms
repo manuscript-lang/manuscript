@@ -1,5 +1,3 @@
-// ms: allow_effect std.clock.read
-
 import (
 	Bytes, join from "@std/bytes.ms",
 	base64_decode, base64_encode, hex_decode, hex_encode from "@std/data/encoding.ms",

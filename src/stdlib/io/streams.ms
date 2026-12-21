@@ -1,5 +1,3 @@
-// ms: allow_effect std.clock.read
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	join_errors from "@std/core.ms",

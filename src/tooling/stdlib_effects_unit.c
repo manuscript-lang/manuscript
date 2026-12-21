@@ -1,0 +1,351 @@
+/* Unit test of standard-library effect invariants:
+ * - Every public `@std/` function and exported method reaching an effect declares it explicitly with `// ms: effect`.
+ * - Every declared `std.*` effect belongs to the canonical vocabulary.
+ * - Pure stream/handle operations do not leak ambient effects; capability constructors and value-type methods declare theirs.
+ * - `ms search` / `MsGuide` surfaces method-level effects consistently with `ms_check_effects`. */
+#include <stdio.h>
+#include <string.h>
+
+#include "base/arena.h"
+#include "base/file.h"
+#include "base/intern.h"
+#include "base/path.h"
+#include "tooling/checked_input.h"
+#include "tooling/doc_comment.h"
+#include "tooling/effects_reach.h"
+#include "tooling/guide.h"
+
+static int failures = 0;
+
+#define CHECK(condition)                                                                                     \
+  do {                                                                                                       \
+    if (!(condition)) {                                                                                      \
+      (void)fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition);                                  \
+      failures++;                                                                                            \
+    }                                                                                                        \
+  } while (0)
+
+static bool is_public_std_module(MsSpan name) {
+  if (!ms_span_starts_with_text(name, "@std/")) {
+    return false;
+  }
+  if (ms_span_starts_with_text(name, "@std/internal/")) {
+    return false;
+  }
+  if (ms_span_is_text(name, "@std/c.ms") || ms_span_starts_with_text(name, "@std/c/")) {
+    return false;
+  }
+  return true;
+}
+
+static bool is_canonical_effect(MsSpan effect) {
+  static const char *const CANONICAL[] = {
+      "ffi",
+      "std.clock.read",
+      "std.clock.sleep",
+      "std.console.read",
+      "std.console.write",
+      "std.env.read",
+      "std.env.write",
+      "std.fs.delete",
+      "std.fs.read",
+      "std.fs.write",
+      "std.net.connect",
+      "std.net.listen",
+      "std.process.read",
+      "std.process.run",
+      "std.process.signal",
+      "std.process.write",
+      "std.random.read",
+      "std.system.read",
+  };
+  for (size_t i = 0; i < sizeof CANONICAL / sizeof CANONICAL[0]; i++) {
+    if (ms_span_is_text(effect, CANONICAL[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool effect_names_has(const MsEffectNames *set, MsSpan target) {
+  for (uint32_t i = 0; i < set->count; i++) {
+    if (ms_span_equal(set->names[i], target)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool spans_has(const MsSpans *list, MsSpan target) {
+  for (size_t i = 0; i < list->len; i++) {
+    if (ms_span_equal(list->ptr[i], target)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void check_explicit_matches(MsSpan mod_name, MsSpan label, const MsEffectNames *computed, const MsSpans *declared) {
+  for (size_t i = 0; i < declared->len; i++) {
+    if (!is_canonical_effect(declared->ptr[i])) {
+      (void)fprintf(stderr, "non-canonical declared effect %.*s on %.*s::%.*s\n", (int)declared->ptr[i].len,
+                    declared->ptr[i].ptr, (int)mod_name.len, mod_name.ptr, (int)label.len, label.ptr);
+      failures++;
+    }
+  }
+  for (uint32_t i = 0; i < computed->count; i++) {
+    if (!is_canonical_effect(computed->names[i])) {
+      (void)fprintf(stderr, "non-canonical computed effect %.*s on %.*s::%.*s\n", (int)computed->names[i].len,
+                    computed->names[i].ptr, (int)mod_name.len, mod_name.ptr, (int)label.len, label.ptr);
+      failures++;
+    }
+    if (!spans_has(declared, computed->names[i])) {
+      (void)fprintf(stderr, "undeclared propagated effect %.*s on exported %.*s::%.*s\n", (int)computed->names[i].len,
+                    computed->names[i].ptr, (int)mod_name.len, mod_name.ptr, (int)label.len, label.ptr);
+      failures++;
+    }
+  }
+  for (size_t i = 0; i < declared->len; i++) {
+    if (!effect_names_has(computed, declared->ptr[i])) {
+      (void)fprintf(stderr, "declared effect %.*s missing from computed set on %.*s::%.*s\n", (int)declared->ptr[i].len,
+                    declared->ptr[i].ptr, (int)mod_name.len, mod_name.ptr, (int)label.len, label.ptr);
+      failures++;
+    }
+  }
+}
+
+static uint32_t find_module(const MsCheckProgram *program, const char *name) {
+  for (uint32_t m = 0; m < (uint32_t)program->modules.len; m++) {
+    if (ms_span_is_text(ms_names_span(program->names, program->modules.ptr[m].id), name)) {
+      return m;
+    }
+  }
+  return UINT32_MAX;
+}
+
+static uint32_t find_callable_node(const MsCheckProgram *program, const MsReach *reach, const char *mod_name,
+                                   const char *type_name, const char *fn_name) {
+  const uint32_t m = find_module(program, mod_name);
+  if (m == UINT32_MAX) {
+    return UINT32_MAX;
+  }
+  const MsModuleInfo *mod = &program->modules.ptr[m];
+  for (uint32_t d = 0; d < mod->tree->ndecls; d++) {
+    const MsDecl *decl = mod->tree->decls[d];
+    if (type_name == NULL) {
+      if (decl->kind == MS_D_FN && ms_span_is_text(ms_names_span(program->names, decl->u.fn.name), fn_name)) {
+        return ms_reach_find(reach, m, decl->id);
+      }
+      continue;
+    }
+    if (decl->kind != MS_D_IMPL || decl->u.impl.receiver == NULL || decl->u.impl.receiver->kind != MS_TYPE_NAMED) {
+      continue;
+    }
+    if (!ms_span_is_text(ms_names_span(program->names, decl->u.impl.receiver->name), type_name)) {
+      continue;
+    }
+    for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {
+      const MsMethod *method = decl->u.impl.methods.ptr[i];
+      if (ms_span_is_text(ms_names_span(program->names, method->func.name), fn_name)) {
+        return ms_reach_find(reach, m, method->id);
+      }
+    }
+  }
+  return UINT32_MAX;
+}
+
+static void expect_effects(const MsCheckProgram *program, const MsReach *reach, const char *mod_name,
+                           const char *type_name, const char *fn_name, const char *const *expected, size_t count) {
+  const uint32_t node = find_callable_node(program, reach, mod_name, type_name, fn_name);
+  if (node == UINT32_MAX) {
+    (void)fprintf(stderr, "missing stdlib callable %s::%s%s%s\n", mod_name, type_name ? type_name : "",
+                  type_name ? "." : "", fn_name);
+    failures++;
+    return;
+  }
+  const MsEffectNames *actual = &reach->declared[node];
+  if (actual->count != count) {
+    (void)fprintf(stderr, "effect count mismatch on %s::%s%s%s: expected %zu, got %u\n", mod_name,
+                  type_name ? type_name : "", type_name ? "." : "", fn_name, count, actual->count);
+    failures++;
+    return;
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (!effect_names_has(actual, ms_span_of_text(expected[i]))) {
+      (void)fprintf(stderr, "missing expected effect %s on %s::%s%s%s\n", expected[i], mod_name,
+                    type_name ? type_name : "", type_name ? "." : "", fn_name);
+      failures++;
+    }
+  }
+}
+
+static void expect_pure(const MsCheckProgram *program, const MsReach *reach, const char *mod_name,
+                        const char *type_name, const char *fn_name) {
+  expect_effects(program, reach, mod_name, type_name, fn_name, NULL, 0);
+}
+
+static bool span_contains_text(MsSpan haystack, const char *needle) {
+  size_t at = 0;
+  return ms_span_find(haystack, ms_span_of_text(needle), &at);
+}
+
+static void test_stdlib_effects(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_entry.ms"), &entry_path);
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path),
+                               .text = ms_span_of_text("fn main() Int {\n\treturn 0\n}\n")};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {.all_std = true};
+  const bool loaded = ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts);
+  if (!loaded || checked.findings.len > 0) {
+    (void)ms_checked_input_report(&checked);
+  }
+  CHECK(loaded);
+  CHECK(checked.findings.len == 0);
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  if (!checked.checked) {
+    ms_checked_input_free(&checked);
+    ms_arena_free(&arena);
+    return;
+  }
+
+  const MsReach reach = ms_check_effects(&checked.program, &arena);
+  CHECK(reach.directive_issue_count == 0);
+
+  size_t public_modules = 0;
+  for (uint32_t m = 0; m < (uint32_t)checked.program.modules.len; m++) {
+    const MsModuleInfo *mod = &checked.program.modules.ptr[m];
+    const MsSpan mod_name = ms_names_span(checked.program.names, mod->id);
+    if (!is_public_std_module(mod_name)) {
+      continue;
+    }
+    public_modules++;
+    for (uint32_t d = 0; d < mod->tree->ndecls; d++) {
+      const MsDecl *decl = mod->tree->decls[d];
+      if (!decl->is_exported) {
+        continue;
+      }
+      if (decl->kind == MS_D_FN) {
+        const uint32_t node = ms_reach_find(&reach, m, decl->id);
+        CHECK(node != UINT32_MAX);
+        if (node == UINT32_MAX) {
+          continue;
+        }
+        MsSpans explicit_fx = {0};
+        ms_declared_effects(&arena, mod->source, decl->pos.offset, &explicit_fx);
+        check_explicit_matches(mod_name, ms_names_span(checked.program.names, decl->u.fn.name), &reach.declared[node],
+                               &explicit_fx);
+      } else if (decl->kind == MS_D_IMPL) {
+        for (uint32_t i = 0; i < decl->u.impl.methods.len; i++) {
+          const MsMethod *method = decl->u.impl.methods.ptr[i];
+          const uint32_t node = ms_reach_find(&reach, m, method->id);
+          CHECK(node != UINT32_MAX);
+          if (node == UINT32_MAX) {
+            continue;
+          }
+          MsSpans explicit_fx = {0};
+          ms_declared_effects(&arena, mod->source, method->pos.offset, &explicit_fx);
+          check_explicit_matches(mod_name, ms_names_span(checked.program.names, method->func.name),
+                                 &reach.declared[node], &explicit_fx);
+        }
+      }
+    }
+  }
+  CHECK(public_modules >= 30);
+
+  /* Pure stream, data, handle, and numeric operations must not leak ambient effects. */
+  expect_pure(&checked.program, &reach, "@std/io/io.ms", "ReadStream", "next");
+  expect_pure(&checked.program, &reach, "@std/io/streams.ms", NULL, "collect");
+  expect_pure(&checked.program, &reach, "@std/io/streams.ms", NULL, "fold");
+  expect_pure(&checked.program, &reach, "@std/io/streams.ms", NULL, "read_all");
+  expect_pure(&checked.program, &reach, "@std/io/streams.ms", NULL, "copy");
+  expect_pure(&checked.program, &reach, "@std/io/steps.ms", NULL, "filter");
+  expect_pure(&checked.program, &reach, "@std/io/steps.ms", NULL, "map");
+  expect_pure(&checked.program, &reach, "@std/io/steps.ms", NULL, "take");
+  expect_pure(&checked.program, &reach, "@std/io/steps.ms", NULL, "lines");
+  expect_pure(&checked.program, &reach, "@std/data/json.ms", NULL, "json_reader");
+  expect_pure(&checked.program, &reach, "@std/data/csv.ms", NULL, "csv_rows");
+  expect_pure(&checked.program, &reach, "@std/io/archive.ms", NULL, "compressed");
+  expect_pure(&checked.program, &reach, "@std/io/archive.ms", NULL, "decompressed");
+  expect_pure(&checked.program, &reach, "@std/io/archive.ms", NULL, "tar_entries");
+  expect_pure(&checked.program, &reach, "@std/crypto/crypto.ms", NULL, "digest");
+  expect_pure(&checked.program, &reach, "@std/os/fs.ms", "FileHandle", "lock");
+  expect_pure(&checked.program, &reach, "@std/net/fetch.ms", "Fetcher", "fetch");
+  expect_pure(&checked.program, &reach, "@std/net/http.ms", "HttpClient", "request_stream");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "log");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "trace");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "debug");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "info");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "warn");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "error");
+  expect_pure(&checked.program, &reach, "@std/log.ms", "Logger", "fatal");
+  expect_pure(&checked.program, &reach, "@std/cli/screen.ms", "Screen", "reset");
+  expect_pure(&checked.program, &reach, "@std/math/math.ms", "BigInt", "is_probable_prime");
+  expect_pure(&checked.program, &reach, "@std/math/math.ms", "BigInt", "mod_sqrt");
+
+  /* Capability constructors and value-type methods must declare their exact effects. */
+  const char *clock_read[] = {"std.clock.read"};
+  const char *clock_sleep[] = {"std.clock.sleep"};
+  const char *random_read[] = {"std.random.read"};
+  const char *fs_read[] = {"std.fs.read"};
+  const char *console_write[] = {"std.console.write"};
+  const char *fs_write_delete[] = {"std.fs.delete", "std.fs.write"};
+  const char *uuid_v7_fx[] = {"std.clock.read", "std.random.read"};
+
+  expect_effects(&checked.program, &reach, "@std/log.ms", NULL, "create", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/log.ms", NULL, "rotating_file_transport", fs_write_delete, 2);
+  expect_effects(&checked.program, &reach, "@std/crypto/crypto.ms", NULL, "ec_generate", random_read, 1);
+  expect_effects(&checked.program, &reach, "@std/crypto/crypto.ms", NULL, "rsa_generate", random_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/tree.ms", NULL, "host_tree", fs_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/tree.ms", "HostTree", "read", fs_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/tree.ms", "HostTree", "children", fs_read, 1);
+  expect_effects(&checked.program, &reach, "@std/concurrency/resilience.ms", NULL, "retry", clock_sleep, 1);
+  expect_effects(&checked.program, &reach, "@std/concurrency/resilience.ms", "RateLimiter", "acquire", clock_sleep, 1);
+  expect_effects(&checked.program, &reach, "@std/concurrency/resilience.ms", "RateLimiter", "try_acquire", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/concurrency/resilience.ms", "Throttle", "wait", clock_sleep, 1);
+  expect_effects(&checked.program, &reach, "@std/concurrency/resilience.ms", "CircuitBreaker", "call", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/time.ms", "Deadline", "remaining", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/time.ms", "Deadline", "is_expired", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/time.ms", "Deadline", "wait", clock_sleep, 1);
+  expect_effects(&checked.program, &reach, "@std/data/uuid.ms", NULL, "uuid_v7", uuid_v7_fx, 2);
+  expect_effects(&checked.program, &reach, "@std/data/jwt.ms", NULL, "verify_token", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/data/histogram.ms", "Histogram", "time", clock_read, 1);
+  expect_effects(&checked.program, &reach, "@std/cli/command.ms", "Command", "execute", console_write, 1);
+  expect_effects(&checked.program, &reach, "@std/net/router.ms", NULL, "request_id", random_read, 1);
+  expect_effects(&checked.program, &reach, "@std/net/router.ms", NULL, "access_log", clock_read, 1);
+
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
+static void test_guide_surfaces_method_effects(void) {
+  MsArena arena = ms_arena_new();
+  MsNames names;
+  ms_names_init(&names);
+  MsGuide guide = {0};
+  ms_guide_build(&arena, &names, &guide);
+
+  MsSpan page = {0};
+  MsSpan error = {0};
+  CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("time.Deadline.wait"), &page, &error));
+  CHECK(span_contains_text(page, "effects: std.clock.sleep"));
+
+  CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("tree.HostTree.read"), &page, &error));
+  CHECK(span_contains_text(page, "effects: std.fs.read"));
+
+  CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("io.ReadStream.next"), &page, &error));
+  CHECK(!span_contains_text(page, "effects:"));
+
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
+int main(void) {
+  test_stdlib_effects();
+  test_guide_surfaces_method_effects();
+  return failures == 0 ? 0 : 1;
+}

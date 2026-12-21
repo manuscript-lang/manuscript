@@ -218,7 +218,6 @@ fn build_dns_reply(req &Bytes, via_tcp Bool) Bytes {
 	return out.build()
 }
 
-// ms: allow_effect std.clock.read
 fn serve_udp_until_quit(var udp &DatagramSocket) Void! {
 	while true {
 		dgram := udp.input.next()?
@@ -231,7 +230,6 @@ fn serve_udp_until_quit(var udp &DatagramSocket) Void! {
 	}
 }
 
-// ms: allow_effect std.clock.read
 fn read_exact_tcp(var conn &Connection, var buf &BytesBuilder, need UInt) Bytes?! {
 	while buf.length() < need {
 		chunk := conn.input.next()?
@@ -248,7 +246,6 @@ fn read_exact_tcp(var conn &Connection, var buf &BytesBuilder, need UInt) Bytes?
 	return ok(head)
 }
 
-// ms: allow_effect std.clock.read
 fn serve_tcp_loop(listener &Listener) Void! {
 	while true {
 		var conn = listener.accept(null).wait()?
@@ -319,9 +316,7 @@ test "TLS certificate parsing and verification edge cases" {
 	expect_equal(bad_der_v.kind, "EAUTH")?
 }
 
-// ms: allow_effect std.net.resolve
 // ms: allow_effect std.net.connect
-// ms: allow_effect std.clock.read
 fn run_dns_queries_inner(server_addr &String) Void! {
 	// A, AAAA, CNAME, NS, MX, TXT, PTR (v4 + v6), SRV
 	a_recs := resolve_dns(
@@ -419,9 +414,7 @@ fn run_dns_queries_inner(server_addr &String) Void! {
 	expect_equal(e_nul.kind, "EINVAL")?
 }
 
-// ms: allow_effect std.net.resolve
 // ms: allow_effect std.net.connect
-// ms: allow_effect std.clock.read
 fn run_dns_queries(server_addr &String) Void! {
 	res := run_dns_queries_inner(server_addr)
 	void resolve_dns(

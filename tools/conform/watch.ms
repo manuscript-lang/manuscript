@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.process.run
 
 // One child run under a deadline that keeps its evidence. `run` with a timeout kills

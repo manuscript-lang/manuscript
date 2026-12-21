@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.random.read
 
 // Non-cryptographic checksums and hashes: CRC-32, Adler-32, CRC-64, FNV and a seeded
@@ -291,6 +290,7 @@ fn MapHash.hash[T Writable](value &T) UInt64 {
 }
 
 // Returns an unpredictable seed from the operating system.
+// ms: effect std.random.read
 export fn random_seed() Int {
 	return secure_int(-9223372036854775807).get_or(0)
 }

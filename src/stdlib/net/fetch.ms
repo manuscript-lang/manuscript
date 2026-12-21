@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.net.connect
 // ms: allow_effect ffi
 
@@ -14,12 +13,13 @@ import (
 	RequestOptions, StreamingResponse, headers from "@std/net/http.ms",
 	http_client from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
-	Duration, Instant, monotonic, seconds from "@std/time.ms",
+	Duration, seconds from "@std/time.ms",
 
 	msstd_http_client_share from "@std/internal/abi/net.ms",
 	CurlBody, CurlRequest, http_client_send from "@std/internal/http/client.ms",
 	NativeHttpClient from "@std/internal/http/serve_types.ms",
 	limit_exceeded, timed_out, within from "@std/internal/runtime/errors.ms",
+	monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
 
 // The request body: empty, text, raw bytes, or JSON text; `fetch` derives a default
@@ -129,7 +129,7 @@ fn move Fetcher.close() Void! {
 }
 
 // Reads the body to its end within the options' size limit, then closes it.
-fn drain(body CurlBody, options &FetchOptions, started &Instant) ClientResponse! {
+fn drain(body CurlBody, options &FetchOptions, started UInt) ClientResponse! {
 	open := body
 	metadata := open.metadata()
 	whole := open.read_all().map_error(cause => read_failure(cause, options, started))?
@@ -142,7 +142,7 @@ fn drain(body CurlBody, options &FetchOptions, started &Instant) ClientResponse!
 
 // Maps a body read failure to a fetch error, reporting ETIMEDOUT once the deadline has
 // passed.
-fn read_failure(cause Error, options &FetchOptions, started &Instant) Error {
+fn read_failure(cause Error, options &FetchOptions, started UInt) Error {
 	if expired(started, options.timeout) {
 		return timed_out()
 	}
@@ -154,10 +154,12 @@ type Outgoing {
 	body Bytes
 }
 
-fn expired(started &Instant, timeout &Duration?) Bool {
+fn expired(started UInt, timeout &Duration?) Bool {
 	limit := timeout
+
 	if limit != null {
-		return monotonic().difference(started).compare(limit) >= 0
+		if limit.nanos <= 0 { return true }
+		return nanos_left(started, limit.nanos.to_uint64() or 0) == 0
 	}
 
 	return false
@@ -235,7 +237,7 @@ fn fetched(url &String, options &FetchOptions) ClientResponse! {
 
 // Sends the request on the pooled client behind `native` and buffers the response body.
 fn sent(native &NativeHttpClient, url &String, options &FetchOptions) ClientResponse! {
-	started := monotonic()
+	started := monotonic_ns()
 	outbound := outgoing(options)
 	request := CurlRequest(
 		method: options.method.to_string(),

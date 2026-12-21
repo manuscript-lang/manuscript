@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.read
 // ms: allow_effect ffi
 
 /*
@@ -204,6 +203,7 @@ export fn aes_cbc_decrypt(key, iv, ciphertext &Bytes) Bytes! {
 
 // Generates an elliptic-curve private key on `curve` (usable for ECDSA and ECDH) and
 // returns it as PKCS#8 DER bytes.
+// ms: effect std.random.read
 export fn ec_generate(curve Curve) Bytes! {
 	return ms_ec_generate(curve_index(curve))
 }
@@ -239,6 +239,7 @@ export fn ecdh_shared_secret(private_key, peer_public_key &Bytes) Bytes! {
 
 // Generates an RSA private key of `bits` (2048 through 8192) as PKCS#8 DER bytes. Other
 // sizes return EINVAL.
+// ms: effect std.random.read
 export fn rsa_generate(bits Int) Bytes! {
 	return ms_rsa_generate(bits)
 }

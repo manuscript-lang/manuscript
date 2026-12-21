@@ -110,6 +110,7 @@ When present, `exp` and `nbf` (seconds since the Unix epoch, fractions allowed) 
 `key` is the secret for the HMAC algorithms and the public key for the others, in the form `JwtAlgorithm` describes.
 A failure returns an `Error` that says which check failed. Show callers one generic message, because the specific cause helps an attacker.
 */
+// ms: effect std.clock.read
 export fn verify_token[T Data = JsonValue](
 	token &String, key &Bytes, check &JwtCheck = JwtCheck()
 ) T! {

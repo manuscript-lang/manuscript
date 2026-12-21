@@ -51,6 +51,8 @@ Creates a version-7 UUID: the current Unix time in milliseconds, a 12-bit sequen
 Ids made later sort after ids made earlier as strings, which keeps database indexes and logs in creation order.
 Ids made in the same millisecond, even by different tasks, are ordered by the sequence, which counts up from a random start; if the sequence fills up or the clock steps back, the timestamp field keeps counting forward instead. Entropy failures return an `Error`.
 */
+// ms: effect std.clock.read
+// ms: effect std.random.read
 export fn uuid_v7() String! {
 	moment := now()
 	millis := moment.seconds * 1000 + moment.nanos / 1000000

@@ -510,8 +510,10 @@ static void method_member(Guide *g, Symbol *symbol, MsApiMembers *members, const
   }
   const MsSpan signature = ms_arena_copy(g->arena, trim_span(ms_strbuild_span(&sig)));
   ms_strbuild_free(&sig);
-  add_member(g, members, (MsApiMember){.name = operation_name(g, method), .kind = ms_span_of_text("operation"),
-                                       .signature = signature, .doc = comment_at(g, file, method->pos.offset)});
+  MsApiMember member = {.name = operation_name(g, method), .kind = ms_span_of_text("operation"),
+                        .signature = signature, .doc = comment_at(g, file, method->pos.offset)};
+  ms_declared_effects(g->arena, file->source, method->pos.offset, &member.effects);
+  add_member(g, members, member);
   (void)symbol;
 }
 
@@ -582,9 +584,11 @@ static void implementation_members(Guide *g, Symbol *symbol, MsApiMembers *membe
                    m->method->consuming, m->method->holding);
     const MsSpan signature = ms_arena_copy(g->arena, trim_span(ms_strbuild_span(&sig)));
     ms_strbuild_free(&sig);
-    add_member(g, members, (MsApiMember){.name = name_text(g, m->method->func.name), .kind = ms_span_of_text("operation"),
-                                         .signature = signature, .doc = comment_at(g, file, m->method->pos.offset),
-                                         .contract = contract});
+    MsApiMember member = {.name = name_text(g, m->method->func.name), .kind = ms_span_of_text("operation"),
+                          .signature = signature, .doc = comment_at(g, file, m->method->pos.offset),
+                          .contract = contract};
+    ms_declared_effects(g->arena, file->source, m->method->pos.offset, &member.effects);
+    add_member(g, members, member);
   }
 }
 

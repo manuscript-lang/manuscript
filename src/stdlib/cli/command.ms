@@ -216,6 +216,7 @@ fn Command.parse(argv &List[String]) Parsed! {
 // Parses `argv`, writes help to stdout or the error plus a usage hint to stderr,
 // and runs the handler. Returns the handler's status, 0 after help, 1 when the
 // handler fails and 2 for a usage error.
+// ms: effect std.console.write
 fn Command.execute(argv &List[String]) Int {
 	parsed := self.parse(argv)
 

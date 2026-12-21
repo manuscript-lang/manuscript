@@ -1,5 +1,3 @@
-// ms: allow_effect std.clock.read
-
 import (
 	Bytes from "@std/bytes.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",

@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.random.read
 
 import (
 	Bytes from "@std/bytes.ms",

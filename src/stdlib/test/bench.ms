@@ -1,7 +1,6 @@
 // ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
-// ms: allow_effect std.env.write
 // ms: allow_effect std.process.read
 // ms: allow_effect std.system.read
 
@@ -137,6 +136,11 @@ fn measure[F](operations Int, work fn(var &F) Void!, var state &F) Void! {
 
 // Called by the entry that `ms bench` builds, with each block's body; programs do not
 // call it. The body is one iteration to repeat and time.
+// ms: effect std.clock.read
+// ms: effect std.console.write
+// ms: effect std.env.read
+// ms: effect std.process.read
+// ms: effect std.system.read
 export fn run_bench_block(body fn() Void!, operations Int) Void! {
 	var unused = 0
 	return measure(operations, (var state) => body(), unused)
@@ -146,6 +150,11 @@ export fn run_bench_block(body fn() Void!, operations Int) Void! {
 // each block's body, which takes the file's fixture; programs do not call it. The
 // fixture is made, and `before_all` and `before_each` have run, before the timing
 // starts, and `after_each` and `after_all` run after it.
+// ms: effect std.clock.read
+// ms: effect std.console.write
+// ms: effect std.env.read
+// ms: effect std.process.read
+// ms: effect std.system.read
 export fn run_bench_fixture[F](
 	body fn(var &F) Void!,
 	operations Int,

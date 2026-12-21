@@ -353,6 +353,7 @@ fn env_int(env &Map[String, String], key &String) Int? {
 
 // Returns the run settings, with `runs` as the default case count, after applying the
 // `ms test` flag overrides (`MS_TEST_RUNS`, `MS_TEST_SEED`, `MS_TEST_FUZZ_MS`).
+// ms: effect std.env.read
 export fn settings(runs Int = 100) Settings {
 	env := env_vars().get_or(Map[String, String]())
 	return Settings(
@@ -545,6 +546,10 @@ Runs `property` on generated values and fails, naming a shrunk counterexample, w
 A property returns a `Result`, like a test assertion; write it with `expect_*` calls and `?`.
 A fault (`panic`) inside a property counts as a failing case and shrinks like an error.
 */
+// ms: effect std.clock.read
+// ms: effect std.console.write
+// ms: effect std.env.read
+// ms: effect std.random.read
 export fn check[T](
 	name &String,
 	gen &Gen[T],

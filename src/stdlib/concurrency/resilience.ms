@@ -58,6 +58,7 @@ Runs `operation` until it succeeds, `retryable` rejects its error, or `policy.at
 `operation` receives the attempt number, starting at 1. `retryable` defaults to retrying every error.
 Waiting uses `sleep`, so cancelling the task ends the wait. The operation always runs once, so a policy with fewer than one attempt still runs it once.
 */
+// ms: effect std.clock.sleep
 export fn retry[T](
 	policy &RetryPolicy,
 	operation fn(Int) T!,
@@ -110,6 +111,7 @@ export type RateLimiter {
 }
 
 // Takes a token if one is available and reports whether it did. It never waits.
+// ms: effect std.clock.read
 fn var RateLimiter.try_acquire() Bool {
 	refill_tokens(self)
 	if self.tokens < 1 { return false }
@@ -120,6 +122,7 @@ fn var RateLimiter.try_acquire() Bool {
 
 // Waits until a token is available, then takes it. Cancelling the task ends the
 // wait.
+// ms: effect std.clock.sleep
 fn var RateLimiter.acquire() Void {
 	while not self.try_acquire() {
 		ready := self.stamp.shift(self.interval)
@@ -145,6 +148,7 @@ fn refill_tokens(var limiter &RateLimiter) Void {
 
 // Returns a rate limiter that allows `count` uses per second, with room for `burst`
 // uses at once. It starts full. A `count` or `burst` below 1 returns `EINVAL`.
+// ms: effect std.clock.read
 export fn rate_limiter(count, burst Int) RateLimiter! {
 	if count < 1 or burst < 1 {
 		return error(Error(
@@ -190,6 +194,7 @@ export type CircuitBreaker {
 // Reports whether the circuit is open and still cooling down, so a call fails at
 // once. It is false while the circuit is closed, and once the cooldown has passed,
 // which lets the trial call through.
+// ms: effect std.clock.read
 fn CircuitBreaker.is_open() Bool {
 	since := self.opened
 	if since != null {
@@ -202,6 +207,7 @@ fn CircuitBreaker.is_open() Bool {
 // Runs `operation` unless the circuit is open, and records the outcome. An open
 // circuit returns an error of kind `CIRCUIT_OPEN` without calling it; a failed call
 // returns the operation's own error unchanged.
+// ms: effect std.clock.read
 fn var CircuitBreaker.call[T](operation fn() T!) T! {
 	if self.is_open() {
 		return error(Error("circuit breaker is open", kind: CIRCUIT_OPEN))
@@ -298,6 +304,7 @@ export type Throttle {
 }
 
 // Reports whether an action may happen now, and if so counts it. It never waits.
+// ms: effect std.clock.read
 fn var Throttle.allow() Bool {
 	now := monotonic()
 	previous := self.last
@@ -310,6 +317,7 @@ fn var Throttle.allow() Bool {
 
 // Waits until an action may happen, then counts it. Cancelling the task ends the
 // wait.
+// ms: effect std.clock.sleep
 fn var Throttle.wait() Void {
 	previous := self.last
 

@@ -732,17 +732,20 @@ export type Deadline {
 }
 
 // Returns the time left, or zero once the deadline has passed.
+// ms: effect std.clock.read
 fn Deadline.remaining() Duration {
 	return self.at.difference(monotonic()).max(nanoseconds(0))
 }
 
 // Reports whether the deadline has passed.
+// ms: effect std.clock.read
 fn Deadline.is_expired() Bool {
 	return self.at.compare(monotonic()) <= 0
 }
 
 // Suspends the current task until the deadline passes. Returns at once if it
 // already has.
+// ms: effect std.clock.sleep
 fn Deadline.wait() Void {
 	void sleep(self.remaining()).wait()
 }

@@ -68,6 +68,8 @@ ms_library(ms_tooling tooling
 target_compile_definitions(ms_tooling PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 ms_executable(findings_unit tooling SOURCES findings_unit.c LINK ms_tooling)
 add_test(NAME findings_unit COMMAND findings_unit)
+ms_executable(stdlib_effects_unit tooling SOURCES stdlib_effects_unit.c LINK ms_tooling)
+add_test(NAME stdlib_effects_unit COMMAND stdlib_effects_unit)
 
 ms_library(ms_lsp lsp
   SOURCES

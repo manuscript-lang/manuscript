@@ -1,5 +1,3 @@
-// ms: allow_effect std.clock.read
-
 import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	ReadStream, WriteStream, pipe from "@std/io/io.ms",

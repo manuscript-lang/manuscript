@@ -1,17 +1,16 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.random.read
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
-	random_bytes from "@std/random.ms",
 
 	msrt_bigint_to_string, msstd_big_ctz, msstd_big_is_odd, msstd_big_mod_sqrt,
 	msstd_big_parse_dec from "@std/internal/abi/runtime.ms",
 	DIGITS, big_rshift_mag, msstd_big_abs, msstd_big_bits, msstd_big_from_le,
 	msstd_big_sign, msstd_big_to_le, msstd_bigint_from_int,
 	msstd_bigint_to_int from "@std/internal/bigint/bigint.ms",
+	entropy_bytes from "@std/internal/crypto/random.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	radix_digit from "@std/internal/text/ascii.ms",
 )
@@ -411,7 +410,7 @@ fn strong_probable(n, base, odd_part &BigInt, twos Int) Bool {
 // deterministic bound.
 fn random_base(n &BigInt) BigInt {
 	size := (msstd_big_bits(n).to_uint64() or 0) / 8 + 8
-	data := random_bytes(size)
+	data := entropy_bytes(size)
 	if data.is_error() {
 		panic("is_probable_prime: the operating system entropy source failed")
 	}

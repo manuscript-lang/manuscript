@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.env.read
 
 import (
 	IpFamily from "@std/net/ip.ms",
