@@ -15,6 +15,7 @@ These chapters define how Manuscript programs behave. New readers should start w
 6. [Modules](modules/_index.md): imports, exports, and public boundaries.
 7. [Managing resources](cleanup/_index.md): closing files and connections when their scope ends.
 8. [Concurrent tasks](concurrency/_index.md): running work at once with promises.
+9. [Formal verification](verification.md): `verify` blocks, type laws, and Lean 4 proofs.
 
 One short page covers change: [what is frozen](stability.md).
 

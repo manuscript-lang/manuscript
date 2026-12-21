@@ -139,7 +139,7 @@ typedef struct MsDecl {
     struct { MsName name; MsTypeParams type_params; MsTypeRefs targets; } alias;
     struct { MsName name; MsTypeParams type_params; MS_SLICE(MsMethod *) methods; } iface;
     struct { MsTypeRef *receiver; MsTypeParams bounds; MS_SLICE(MsMethod *) methods; } impl;
-    struct { MsSpan name; MsStmts body; bool bench; int64_t per; } test;
+    struct { MsSpan name; MsStmts body; bool bench, verify; int64_t per; } test;
   } u;
 } MsDecl;
 

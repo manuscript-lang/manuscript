@@ -508,6 +508,26 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       hl_emit_plain_extern(hl, t, call, sym, dst_ty);
         return true;
     }
+    if (hl->cx->verify_mode && sym != 0 && decl != NULL && decl->kind == MS_D_FN) {
+      const MsModuleInfo *cmod = &hl->cx->program->modules.ptr[hl->cx->program->symbols.ptr[sym].module];
+      const MsSpan cfile = ms_names_span(hl->cx->program->names, cmod->id != MS_NAME_EMPTY ? cmod->id : cmod->file);
+      if (ms_span_is_text(cfile, "@std/test/verify.ms")) {
+        const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
+        if (ms_span_is_text(nm, "given")) {
+          const uint32_t ext = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_verify_given"), NULL, 0, dst_ty, true, MR_NONE);
+          hl_store_place(hl, t->dst, mir_b_call_rt(hl->b, ext, NULL, 0));
+          return true;
+        }
+        if (ms_span_is_text(nm, "require") || ms_span_is_text(nm, "prove")) {
+          const MirValue cond = hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_BOOL, false);
+          const MirTy btys[1] = {MIR_BOOL};
+          const char *ename = ms_span_is_text(nm, "require") ? "msrt_verify_require" : "msrt_verify_prove";
+          const uint32_t ext = mir_extern_get(hl->cx->module, ms_span_of_text(ename), btys, 1, MIR_VOID, false, MR_NONE);
+          (void)mir_b_call_rt(hl->b, ext, &cond, 1);
+          return true;
+        }
+      }
+    }
     if (decl != NULL && decl->kind == MS_D_FN && (decl->u.fn.deferred || decl->u.fn.bodiless)) {
       const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
       if (ms_span_is_text(nm, "panic")) {

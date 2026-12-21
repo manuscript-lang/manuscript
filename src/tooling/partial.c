@@ -131,7 +131,8 @@ static bool root_start(MsSpan source) {
   }
   if (constant_start(source) || function_start(source) || opaque_start(source))
     return true;
-  return after_keyword(source, "bench", &rest) && (rest = trim_start(rest)).len != 0 && rest.ptr[0] == '"';
+  if (after_keyword(source, "bench", &rest) && (rest = trim_start(rest)).len != 0 && rest.ptr[0] == '"') return true;
+  return after_keyword(source, "verify", &rest) && (rest = trim_start(rest)).len != 0 && rest.ptr[0] == '"';
 }
 
 static bool is_declaration_line(MsSpan line) { return is_candidate_line(line) && root_start(ms_span_trim(line)); }

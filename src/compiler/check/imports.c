@@ -106,7 +106,7 @@ static void scan_test_needs(const MsCheckProgram *program, bool *tests, bool *be
     const MsModule *tree = program->modules.ptr[m].tree;
     for (uint32_t i = 0; i < tree->ndecls; i++) {
       const MsDecl *d = tree->decls[i];
-      if (d->kind == MS_D_TEST) { *tests = true; *bench = *bench || d->u.test.bench; }
+      if (d->kind == MS_D_TEST && !d->u.test.verify) { *tests = true; *bench = *bench || d->u.test.bench; }
       else if (d->kind == MS_D_FN && ms_check_name_is(program, d->u.fn.name, "make_fixture")) *fixture = true;
     }
   }

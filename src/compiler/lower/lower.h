@@ -27,4 +27,36 @@ bool ms_lower_tests(MsCheckProgram *program, MirModule *module, MsStrBuild *erro
  * of src/stdlib/test/bench.ms, which repeats and times it. Needs the runner and the bench driver modules in `program`. */
 bool ms_lower_benches(MsCheckProgram *program, MirModule *module, MsStrBuild *error);
 
+typedef struct MsVerifyBlockMir {
+  uint32_t func, module;
+  MsSpan name;
+  MsPos pos;
+} MsVerifyBlockMir;
+
+typedef struct MsVerifyLawMir {
+  uint32_t def, module;
+  MirTy mir_ty;
+  MsName type_name;
+  uint32_t invariant_fn;  /* MIR_NONE when absent */
+  uint32_t transition_fn; /* MIR_NONE when absent */
+  uint32_t *mut_methods;
+  uint32_t nmut_methods;
+  uint32_t *constructors;
+  uint32_t nconstructors;
+} MsVerifyLawMir;
+
+typedef struct MsVerifyLowered {
+  MsVerifyBlockMir *blocks;
+  uint32_t nblocks;
+  MsVerifyLawMir *laws;
+  uint32_t nlaws;
+  uint32_t *user_funcs;
+  uint32_t nuser_funcs;
+} MsVerifyLowered;
+
+/* Lowers user functions, methods, `verify` blocks, type `invariant()` / `transition(next)` laws,
+ * and `fn var T.*` methods into `module` for Lean 4 formal verification. Does not require `main`. */
+bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *module,
+                     MsVerifyLowered *out, MsStrBuild *error);
+
 #endif

@@ -79,7 +79,7 @@ typedef struct Lower {
   MirModule *module;
   MsStrBuild *error;
   uint32_t unwinding;
-  bool copy_probe, failed;
+  bool copy_probe, failed, verify_mode;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;

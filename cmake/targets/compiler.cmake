@@ -40,10 +40,13 @@ ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_verify.c hir_own.c hir_qu
 ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfast.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES
-    lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c
+    lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c lower_verify.c
     hir_lower.c hir_lower_ops.c hir_lower_call.c hir_lower_native.c hir_lower_text.c
     hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c
   LINK ms_base ms_syntax ms_check ms_hir ms_mir)
+ms_library(ms_verify compiler/verify
+  SOURCES verify_rules.c verify_lean.c verify_lean_lift.c verify_lean_proofs.c verify_run.c
+  LINK ms_base ms_syntax ms_project ms_check ms_hir ms_lower ms_mir ms_opt)
 
 # Compiler unit tests.
 ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
@@ -56,6 +59,8 @@ ms_executable(hir_unit compiler/hir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_u
 add_test(NAME hir_unit COMMAND hir_unit)
 ms_executable(hir_lower_unit compiler/lower SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_lower_unit.c LINK ms_lower ms_hir ms_mir ms_check ms_project ms_syntax ms_base)
 add_test(NAME hir_lower_unit COMMAND hir_lower_unit)
+ms_executable(verify_unit compiler/verify SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/verify_unit.c LINK ms_verify ms_opt ms_lower ms_hir ms_mir ms_check ms_project ms_syntax ms_base)
+add_test(NAME verify_unit COMMAND verify_unit)
 
 # Tooling and LSP.
 ms_library(ms_tooling tooling
@@ -80,7 +85,7 @@ target_compile_definitions(ms_lsp PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 # Driver and `ms` CLI.
 ms_library(ms_driver driver SOURCES backend.c pipeline.c
-  LINK ms_base ms_project ms_check ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link)
+  LINK ms_base ms_project ms_check ms_lower ms_mir ms_opt ms_verify ms_llvm ms_emit ms_emit_cl ms_link)
 ms_executable(objects_unit driver SOURCES objects_unit.c LINK ms_driver)
 add_test(NAME driver_objects COMMAND objects_unit)
 ms_executable(ms cli
@@ -90,7 +95,7 @@ ms_executable(ms cli
     init_command.c invocation.c build_command.c run_command.c
     test_command.c test_document.c bench_command.c test_records.c test_run.c manifest_edit.c
     package_commands.c package_fetch.c package_solve.c help_command.c
-  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_hir ms_lower ms_mir ms_opt ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
+  LINK ms_driver ms_base ms_syntax ms_project ms_check ms_hir ms_lower ms_mir ms_opt ms_verify ms_llvm ms_emit ms_emit_cl ms_link ms_tooling ms_lsp pcre2)
 target_compile_definitions(ms PRIVATE MS_VERSION="${MS_VERSION_TEXT}")
 
 set(MS_MINGW_DIR "" CACHE PATH "llvm-mingw root for Windows links (default: the compiler's own prefix)")

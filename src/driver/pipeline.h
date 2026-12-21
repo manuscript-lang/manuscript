@@ -85,6 +85,7 @@ void ms_backend_program_free(BackendProgram *program);
 bool ms_backend_ir(MsCheckProgram *program, uint32_t entry_module, const BackendOptions *options, MsStrBuild *ir, MsStrBuild *why);
 bool ms_backend_mir(MsCheckProgram *program, uint32_t entry_module, bool optimize, bool tests, MsStrBuild *out, MsStrBuild *why);
 bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool tests, MsSpan only, MsStrBuild *out, MsStrBuild *why);
+bool ms_backend_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan only, MsStrBuild *out, MsStrBuild *why);
 
 #ifdef _WIN32
 #define MS_TEMP_PROGRAM "%S/program.exe"

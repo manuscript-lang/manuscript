@@ -31,6 +31,7 @@
 #include "cli/search_symbol_command.h"
 #include "cli/test_command.h"
 #include "compiler/hir/hir.h"
+#include "compiler/verify/verify.h"
 #include "driver/pipeline.h"
 #include "lsp/lsp_command.h"
 #include "tooling/checked_input.h"
@@ -42,7 +43,7 @@ enum { EXIT_OK = 0, EXIT_FAILED = 1, EXIT_USAGE = 2, DOC_FORMAT = 2 };
 /* ---- `ms build --emit` ---- */
 
 static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation, bool ir, bool hir_mode, bool optimize,
-                        bool tests, bool faults, MsSpan only) {
+                        bool tests, bool faults, bool lean_mode, MsSpan only) {
   MsStrBuild out = ms_strbuild_new(), why = ms_strbuild_new();
   bool ok = false;
   if (hir_mode) {
@@ -51,6 +52,8 @@ static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation,
     if (ok) {
       for (size_t i = 0; i < hir->funcs.len; i++) ms_hir_print_func(&hir->funcs.ptr[i], checked->program.names, &out);
     }
+  } else if (lean_mode) {
+    ok = ms_backend_lean(&checked->program, checked->entry, only, &out, &why);
   } else {
     const MsLinkRequest release = {.build_type = MS_BUILD_RELEASE, .tests = tests};
     BackendOptions options = optimize ? ms_pipeline_backend_options(&release) : (BackendOptions){.tests = tests};
@@ -72,7 +75,7 @@ static int emit_program(MsCheckedInput *checked, const MsInvocation *invocation,
 }
 
 static int emit_command(int argc, char **argv) {
-  bool ir = false, hir_mode = false, optimize = false, tests = false, faults = false;
+  bool ir = false, hir_mode = false, optimize = false, tests = false, faults = false, lean_mode = false;
   MsSpan only = {0};
   int kept = 0;
   for (int i = 0; i < argc; i++) {
@@ -80,6 +83,7 @@ static int emit_command(int argc, char **argv) {
     else if (ms_cstr_equal(argv[i], "--hir")) hir_mode = true;
     else if (ms_cstr_equal(argv[i], "--tests")) tests = true;
     else if (ms_cstr_equal(argv[i], "--faults")) faults = true;
+    else if (ms_cstr_equal(argv[i], "--lean")) lean_mode = true;
     else if (ms_cstr_equal(argv[i], "--opt")) optimize = true;
     else if (ms_cstr_equal(argv[i], "--in")) {
       if (i + 1 >= argc) {
@@ -96,8 +100,56 @@ static int emit_command(int argc, char **argv) {
   int status = ms_invocation_parse(&arena, "emit", kept, argv, &invocation);
   if (status == 0) {
     MsCheckedInput checked = {0};
-    if (ms_checked_input_load(&arena, &checked, invocation.filename, tests ? MS_INPUT_TESTS : MS_INPUT_PROGRAM)) {
-      status = emit_program(&checked, &invocation, ir, hir_mode, optimize, tests, faults, only);
+    const MsInputTarget target = lean_mode ? MS_INPUT_ANALYSIS : tests ? MS_INPUT_TESTS : MS_INPUT_PROGRAM;
+    if (ms_checked_input_load(&arena, &checked, invocation.filename, target)) {
+      status = emit_program(&checked, &invocation, ir, hir_mode, optimize, tests, faults, lean_mode, only);
+    } else {
+      status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
+    }
+    ms_checked_input_free(&checked);
+  }
+  ms_invocation_free(&invocation);
+  ms_arena_free(&arena);
+  return status;
+}
+
+static int verify_command(int argc, char **argv) {
+  MsSpan only = {0};
+  int kept = 0;
+  for (int i = 0; i < argc; i++) {
+    if (ms_cstr_equal(argv[i], "--in")) {
+      if (i + 1 >= argc) {
+        (void)fprintf(stderr, "ms check --only verify: --in needs the text a source path contains\n");
+        return EXIT_USAGE;
+      }
+      only = ms_span_of_text(argv[++i]);
+    } else {
+      argv[kept++] = argv[i];
+    }
+  }
+  MsArena arena = ms_arena_new();
+  MsInvocation invocation = {0};
+  int status = ms_invocation_parse(&arena, "emit", kept, argv, &invocation);
+  if (status == 0) {
+    MsCheckedInput checked = {0};
+    if (ms_checked_input_load(&arena, &checked, invocation.filename, MS_INPUT_ANALYSIS)) {
+      MsVerifyResult res = {0};
+      MsStrBuild report = ms_strbuild_new(), why = ms_strbuild_new();
+      const bool ok = ms_verify_run_lean(&checked.program, checked.entry, only, &arena, &res, &report, &why);
+      for (uint32_t i = 0; i < res.finding_count; i++) {
+        const MsVerifyFinding *f = &res.findings[i];
+        if (f->file.len > 0) {
+          (void)fprintf(stderr, "%.*s:%u:%u: error[%s]: %.*s\n", (int)f->file.len, (const char *)f->file.ptr,
+                        f->pos.line, f->pos.column, f->code, (int)f->message.len, (const char *)f->message.ptr);
+        } else {
+          (void)fprintf(stderr, "error[%s]: %.*s\n", f->code, (int)f->message.len, (const char *)f->message.ptr);
+        }
+      }
+      if (why.bytes.len > 0) (void)fwrite(why.bytes.ptr, 1, why.bytes.len, stderr);
+      if (report.bytes.len > 0) (void)fwrite(report.bytes.ptr, 1, report.bytes.len, stdout);
+      status = ok ? EXIT_OK : EXIT_FAILED;
+      ms_strbuild_free(&report);
+      ms_strbuild_free(&why);
     } else {
       status = invocation.json ? ms_checked_input_report_json(&checked) : ms_checked_input_report(&checked);
     }
@@ -274,11 +326,12 @@ static int check_route(int argc, char **argv) {
   if (state == OPTION_ABSENT) return ms_check_all_command(argc, argv);
   if (ms_cstr_equal(only, "types")) return ms_check_types_command(argc, argv);
   if (ms_cstr_equal(only, "lint")) return ms_lint_command(argc, argv);
+  if (ms_cstr_equal(only, "verify")) return verify_command(argc, argv);
   if (ms_cstr_equal(only, "fmt")) {
     prepend_arg(&argc, argv, "--check");
     return ms_fmt_command(argc, argv);
   }
-  (void)fprintf(stderr, "ms check: unknown --only %s; use types, lint or fmt, or leave it out to run all three\n", only);
+  (void)fprintf(stderr, "ms check: unknown --only %s; use types, lint, fmt or verify, or leave it out to run types, fmt and lint\n", only);
   return EXIT_USAGE;
 }
 
@@ -286,7 +339,7 @@ static int build_route(int argc, char **argv) {
   char *emit = NULL;
   const OptionState state = take_value(&argc, argv, "--emit", &emit);
   if (state == OPTION_NEEDS_VALUE) {
-    (void)fprintf(stderr, "ms build: --emit needs mir or ir; run 'ms help build'\n");
+    (void)fprintf(stderr, "ms build: --emit needs mir, ir, faults or lean; run 'ms help build'\n");
     return EXIT_USAGE;
   }
   if (state == OPTION_ABSENT) return ms_build_command(argc, argv);
@@ -299,11 +352,15 @@ static int build_route(int argc, char **argv) {
     prepend_arg(&argc, argv, "--faults");
     return emit_command(argc, argv);
   }
+  if (ms_cstr_equal(emit, "lean")) {
+    prepend_arg(&argc, argv, "--lean");
+    return emit_command(argc, argv);
+  }
   if (ms_cstr_equal(emit, "ir")) {
     prepend_arg(&argc, argv, "--ir");
     return emit_command(argc, argv);
   }
-  (void)fprintf(stderr, "ms build: unknown --emit %s; use mir, ir or faults\n", emit);
+  (void)fprintf(stderr, "ms build: unknown --emit %s; use mir, ir, faults or lean\n", emit);
   return EXIT_USAGE;
 }
 

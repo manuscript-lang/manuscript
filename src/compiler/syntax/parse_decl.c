@@ -356,12 +356,13 @@ MS_NODISCARD static bool method_signature(Parser *p, MsToken name, bool generics
   *out = m; return true;
 }
 
-MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, MsDecl **out) {
+MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, bool verify, MsDecl **out) {
   p->at++; MsToken name = {0}; MsSpan plain = {0};
-  if (!parse_need_token(p, MS_T_String, &name) ||
-      !parse_plain_string(p, name, bench ? "bench names" : "test names",
-                          bench ? "bench names cannot interpolate; use plain text, e.g. bench \"sums a list\":"
-                                : "test names cannot interpolate; use plain text, e.g. test \"adds numbers\":", &plain))
+  const char *what = verify ? "verify names" : bench ? "bench names" : "test names";
+  const char *hint = verify ? "verify names cannot interpolate; use plain text, e.g. verify \"non-negative\":"
+                            : bench ? "bench names cannot interpolate; use plain text, e.g. bench \"sums a list\":"
+                                    : "test names cannot interpolate; use plain text, e.g. test \"adds numbers\":";
+  if (!parse_need_token(p, MS_T_String, &name) || !parse_plain_string(p, name, what, hint, &plain))
     return false;
   int64_t per = 1;
   if (bench && parse_kind(p) == MS_T_Name && parse_text_is(p, parse_peek(p), "per")) {
@@ -372,7 +373,7 @@ MS_NODISCARD static bool test_declaration(Parser *p, MsToken token, bool bench, 
   MsStmts body = {0}; p->bench_suite = bench;
   if (!parse_statement_suite(p, false, false, &body)) return false;
   MsDecl *d = new_decl(p, token.pos, MS_D_TEST);
-  d->u.test.name = plain; d->u.test.body = body; d->u.test.bench = bench; d->u.test.per = per; *out = d; return true;
+  d->u.test.name = plain; d->u.test.body = body; d->u.test.bench = bench; d->u.test.verify = verify; d->u.test.per = per; *out = d; return true;
 }
 
 static bool receiver_method_ahead(const Parser *p) {
@@ -645,7 +646,9 @@ MS_NODISCARD bool parse_declaration(Parser *p, MsDecl **out) {
                         (next_kind == MS_T_Name && parse_text_is(p, next_tok, "packed") && parse_ahead(p, 2).kind == MS_T_Type);
     return is_type_like ? extern_type_declaration(p, token, out) : extern_fn_declaration(p, token, out);
   }
-  if (k == MS_T_Test || (k == MS_T_Name && parse_text_is(p, token, "bench") && next_kind == MS_T_String)) return test_declaration(p, token, k != MS_T_Test, out);
+  if (k == MS_T_Test) return test_declaration(p, token, false, false, out);
+  if (k == MS_T_Name && parse_text_is(p, token, "bench") && next_kind == MS_T_String) return test_declaration(p, token, true, false, out);
+  if (k == MS_T_Name && parse_text_is(p, token, "verify") && next_kind == MS_T_String) return test_declaration(p, token, false, true, out);
   if (k == MS_T_Type || k == MS_T_Enum || k == MS_T_Interface) return type_declaration(p, token, out);
   if (k == MS_T_Name && parse_text_is(p, token, "opaque") && (next_kind == MS_T_Type || next_kind == MS_T_Enum)) {
     p->at++; MsDecl *decl = NULL; if (!type_declaration(p, parse_peek(p), &decl)) return false;

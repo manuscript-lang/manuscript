@@ -1,0 +1,87 @@
+/* compiler/verify/verify_internal.h: internal types shared across compiler/verify/. */
+#ifndef MS_COMPILER_VERIFY_INTERNAL_H
+#define MS_COMPILER_VERIFY_INTERNAL_H
+
+#include "compiler/lower/lower.h"
+#include "compiler/mir/mir.h"
+#include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_pass.h"
+#include "compiler/mir/mir_pipeline.h"
+#include "compiler/opt/opt.h"
+#include "compiler/verify/verify.h"
+
+typedef enum MsVerifyIntrinsic {
+  MS_VI_NONE = 0,
+  MS_VI_GIVEN,
+  MS_VI_REQUIRE,
+  MS_VI_PROVE
+} MsVerifyIntrinsic;
+
+typedef enum MsVerifyTrust {
+  MS_VT_PROVEN = 0,
+  MS_VT_ASSUMED = 1,
+  MS_VT_UNVERIFIED = 2
+} MsVerifyTrust;
+
+typedef struct MsVerifyFuncInfo {
+  uint8_t trust;        /* MsVerifyTrust */
+  bool has_loops;       /* CFG contains a back-edge */
+  bool counted_loop;    /* natural loop matches counted induction pattern */
+  bool has_indirect;    /* calls indirect closure or dynamic interface method */
+  bool has_fault_sites; /* contains MOP_Chk or MT_FAULT */
+  uint32_t chk_count;
+  uint32_t fault_term_count;
+  uint32_t extern_count;
+  uint32_t unmodeled_extern_count;
+  uint32_t loop_header; /* first detected loop header block, or MIR_NONE */
+} MsVerifyFuncInfo;
+
+typedef struct MsVerifyLeanMeta {
+  const MirModule *module;
+  const MsVerifyLowered *lowered;
+  const MsVerifyFuncInfo *finfo; /* length module->funcs.len */
+  MsSpan only_filter;
+  uint32_t proven_count;
+  uint32_t assumed_count;
+  uint32_t unverified_count;
+} MsVerifyLeanMeta;
+
+/* Classifies an extern name against the Lean `Manuscript.Runtime` contract table. */
+MsVerifyTrust ms_verify_extern_trust(MsSpan name);
+
+/* Emits Lean-safe identifier from a MIR/source name. */
+void ms_lean_ident(MsStrBuild *out, MsSpan raw);
+
+/* Emits a Lean string literal `"..."` with exact escaping. */
+void ms_lean_string(MsStrBuild *out, MsSpan text);
+
+/* Emits a `MirTyKind` constructor name (`.int`, `.bool`, ...). */
+const char *ms_lean_ty_kind(const MirModule *m, MirTy ty);
+
+/* Analyzes every function in `module` (trust propagation, loop detection, fault sites) and
+ * emits the `MirModule` Lean definition plus all proof obligations into `out`. */
+void ms_verify_emit_lean_ir(const MirModule *module, const MsVerifyLowered *lowered,
+                            MsSpan only_filter, MsArena *arena, MsVerifyLeanMeta *meta_out,
+                            MsStrBuild *out);
+
+/* Emits functional specifications, `verify` block theorems, type-law theorems, loop-induction
+ * theorems, and `verifyReport` metadata after `def module : MirModule`. */
+void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out);
+
+/* Shared lifting helpers (`verify_lean_lift.c` -> `verify_lean_proofs.c`). */
+bool ms_verify_is_liftable_record(const MirModule *m, uint32_t tid);
+bool ms_verify_is_liftable_alt(const MirModule *m, uint32_t aid);
+bool ms_verify_is_liftable_ty(const MirModule *m, MirTy ty);
+void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out);
+void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out);
+void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out);
+uint32_t ms_verify_func_line(const MirFunc *fn);
+bool ms_verify_lift_func(const MsVerifyLeanMeta *meta, uint32_t fid, bool is_mut_method, MirTy mut_self_ty,
+                         const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out);
+bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
+                                 const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out);
+
+/* Utility: checks if a callee reference refers to `@std/test/verify.ms` given/require/prove. */
+MsVerifyIntrinsic ms_verify_intrinsic(const MsCheckProgram *program, const MsRef *callee);
+
+#endif

@@ -651,7 +651,7 @@ static bool lower_file_tests(TestRun *run, uint32_t mod, uint32_t *runners, uint
   const MsModule *tree = run->cx->program->modules.ptr[mod].tree;
   const MsDecl **decls = MS_ARENA_NEW_ARRAY(&run->cx->module->arena, const MsDecl *, (size_t)tree->ndecls + 1);
   uint32_t count = 0;
-  for (uint32_t i = 0; i < tree->ndecls; i++) if (tree->decls[i]->kind == MS_D_TEST && tree->decls[i]->u.test.bench == run->bench) decls[count++] = tree->decls[i];
+  for (uint32_t i = 0; i < tree->ndecls; i++) if (tree->decls[i]->kind == MS_D_TEST && !tree->decls[i]->u.test.verify && tree->decls[i]->u.test.bench == run->bench) decls[count++] = tree->decls[i];
   if (count == 0) return true;
   const uint32_t first = run->next_index;
   run->next_index += count;
