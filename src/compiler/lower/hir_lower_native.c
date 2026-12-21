@@ -495,14 +495,16 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
   const bool empty_list = written != NULL && written->kind == MS_E_LIST && written->u.list.len == 0;
   if (t->nargs == 1 && !empty_list) {
     const MirValue vals = hl_eval_op(hl, t->args[0], MIR_NONE, false);
+    const MirTy vty = mir_b_ty(hl->b, vals);
     const MirValue slot = mir_b_slot(hl->b, dst_ty);
     MirTy v_elem = MIR_NONE;
-    const char *rt = mir_ty_is_list(hl->cx->module, mir_b_ty(hl->b, vals), &v_elem) && v_elem == MIR_UINT8
+    const char *rt = mir_ty_is_list(hl->cx->module, vty, &v_elem) && v_elem == MIR_UINT8
                          ? "msrt_bytes_copy"
                          : "msrt_bytes_from_ints";
-    const MirParam bp[2] = {{mir_b_ty(hl->b, vals), (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
+    const MirParam bp[2] = {{vty, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
     const MirValue ba[2] = {vals, slot};
     (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, bp, 2, MIR_VOID, false), ba, 2);
+    if (t->args[0].mode == HIR_MOVE && mir_needs_drop(hl->cx->module, vty)) mir_b_drop(hl->b, vals);
     return mir_b_take(hl->b, slot, dst_ty);
   }
   return lower_build_list(hl->cx, hl->b, dst_ty, MIR_VOID, NULL, 0);
