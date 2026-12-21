@@ -733,9 +733,10 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     return;
   }
   case MS_S_IF: {
-    const uint32_t t0 = (uint32_t)b->fn->locals.len;
     const MsExpr *cond_e = stmt->u.branch.cond;
     const MsPattern *pat = stmt->u.branch.binding;
+    if (pat != NULL) hb_scope_push(b);
+    const uint32_t t0 = (uint32_t)b->fn->locals.len;
     const bool is_probe = cond_e->kind == MS_E_PROBE;
     const bool is_place_if =
         pat != NULL && pat->kind == MS_P_NAME &&
@@ -755,6 +756,12 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     } else {
       const HirLocal keep = cond < b->fn->places.len ? b->fn->places.ptr[cond].root : HIR_NO_LOCAL;
       hb_kill_temps_except(b, t0, keep, stmt->pos, stmt->id);
+    }
+    if (pat != NULL) {
+      for (uint32_t i = t0; i < (uint32_t)b->fn->locals.len; i++) {
+        const uint16_t fl = b->fn->locals.ptr[i].flags;
+        if ((fl & HIR_LF_TEMP) != 0 && (fl & (HIR_LF_FLAG | HIR_LF_INT)) == 0) hir_local_id_list_push(&b->scope_locals, i);
+      }
     }
     const HirBlock then_bb = hb_new_block(b);
     const HirBlock else_bb = stmt->u.branch.else_body.len > 0 ? hb_new_block(b) : HIR_NO_BLOCK;
@@ -789,13 +796,17 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       if (!b->terminated) hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = join_bb});
     }
     hb_switch(b, join_bb);
+    if (pat != NULL) hb_scope_pop(b, stmt->pos, stmt->id);
     return;
   }
   case MS_S_WHILE: {
     const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), exit_bb = hb_new_block(b);
     hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
     hb_switch(b, head_bb);
+    const uint32_t t0 = (uint32_t)b->fn->locals.len;
     const HirPlaceId cond = hb_expr(b, stmt->u.loop.cond);
+    const HirLocal keep = cond < b->fn->places.len ? b->fn->places.ptr[cond].root : HIR_NO_LOCAL;
+    hb_kill_temps_except(b, t0, keep, stmt->pos, stmt->id);
     hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos,
                          .target = body_bb, .alt = exit_bb, .value = hb_op(cond, stmt->u.loop.cond->id)});
     hb_switch(b, body_bb);

@@ -2,7 +2,6 @@
 
 import (
 	Bytes, join from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
 	Promise, PromiseOptions, set_options from "@std/concurrency/promise.ms",
 	Data, Writable from "@std/core.ms",
 	JsonOptions, parse, stringify from "@std/data/json.ms",
@@ -12,9 +11,8 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
-	ms_http_client_free, msstd_http_client_close from "@std/internal/abi/net.ms",
-	HttpClientHandle from "@std/internal/abi/types.ms",
-	CurlBody, CurlBodyReader, CurlRequest, curl_body_reader,
+	CurlBody, CurlBodyReader, CurlRequest, HttpClientCore, curl_body_reader,
+	http_client_core_close, http_client_core_raw,
 	http_client_send from "@std/internal/http/client.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
 	serve_exchange_close, serve_exchange_headers, serve_exchange_method,
@@ -236,15 +234,14 @@ fn common_token(method &HttpMethod) String? {
 // Reusable HTTP client with connection pooling and explicit response limits.
 // Outbound headers retain separate values in their stored order.
 export type HttpClient {
-	// The runtime handle; it is released by `close` and owned by this value.
-	raw Ptr[HttpClientHandle]?
+	// The opaque runtime handle; released by `close` or when dropped.
+	core HttpClientCore
 }
 
 // Cancels in-flight requests, closes open response bodies, and drops idle pooled
 // connections. Safe to call repeatedly; later requests return EBADF.
 fn move HttpClient.close() Void! {
-	msstd_http_client_close(self.raw)
-	ms_http_client_free(self.raw)
+	http_client_core_close(self.core)
 }
 
 // Sends the request, with `body` as text or `Bytes`, and returns the response with its
@@ -268,7 +265,9 @@ fn HttpClient.request_raw(
 		method: method.to_string(), max_response_bytes: options.max_bytes,
 		timeout: options.timeout.clone()
 	)
-	got := http_client_send(self.raw, url, request, options.headers, body)?
+	got := http_client_send(
+		http_client_core_raw(self.core), url, request, options.headers, body
+	)?
 	return ok(RawResponse(native: got))
 }
 

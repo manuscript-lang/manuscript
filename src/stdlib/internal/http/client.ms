@@ -3,13 +3,13 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
-	ClientResponse, HttpClient, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
+	ClientResponse, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
 	headers from "@std/net/http.ms",
 	Duration from "@std/time.ms",
 
-	ms_curl_transfer_free, ms_curl_transfer_read, msstd_curl_client_get,
-	msstd_curl_client_open, msstd_curl_transfer_end,
-	msstd_curl_transfer_start from "@std/internal/abi/net.ms",
+	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
+	msstd_curl_client_get, msstd_curl_client_open, msstd_curl_transfer_end,
+	msstd_curl_transfer_start, msstd_http_client_close from "@std/internal/abi/net.ms",
 	HttpClientHandle, HttpTransfer, ZLIB_GZIP from "@std/internal/abi/types.ms",
 	ZlibDecoder, zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
@@ -31,6 +31,28 @@ BODY_CHUNK UInt := 65536
 CLIENT_CLOSED Int := 0
 CLIENT_DECOMPRESS Int := 1
 CLIENT_MAX_REDIRECTS Int := 2
+
+// Opaque RAII owner for an `HttpClientHandle`, stored inside `HttpClient`.
+export opaque type HttpClientCore {
+	raw Ptr[HttpClientHandle]?
+}
+
+fn move HttpClientCore.drop() Void {
+	msstd_http_client_close(self.raw)
+	ms_http_client_free(self.raw)
+}
+
+export fn http_client_core(raw Ptr[HttpClientHandle]?) HttpClientCore {
+	return HttpClientCore(raw: raw)
+}
+
+export fn http_client_core_raw(core &HttpClientCore) Ptr[HttpClientHandle]? {
+	return core.raw
+}
+
+export fn http_client_core_close(core &HttpClientCore) Void {
+	msstd_http_client_close(core.raw)
+}
 
 type Transfer {
 	raw Ptr[HttpTransfer]?
@@ -452,7 +474,7 @@ export fn http_client_send(
 export fn http_one_shot_request(
 	url &String, request &CurlRequest, fields &HttpHeaders, body &Bytes
 ) ClientResponse! {
-	client := HttpClient(
+	client := HttpClientCore(
 		raw: msstd_curl_client_open(
 			true, 10, false, 0, 0, false, 0, false, false, "", "", ""
 		)

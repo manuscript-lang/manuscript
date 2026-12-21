@@ -20,9 +20,9 @@ void hl_call_void_rt(HirLowerCtx *hl, const char *name) {
   (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, name, NULL, 0, MIR_VOID, false), NULL, 0);
 }
 
-void hl_emit_unwind_body(HirLowerCtx *hl) {
+void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
   if (hl->has_res_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
-    hl_call_void_rt(hl, "msrt_unwinding_pause");
+    if (unwind_pause) hl_call_void_rt(hl, "msrt_unwinding_pause");
     hl_call_void_rt(hl, "msrt_shield_enter");
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
       const uint32_t idx = i - 1;
@@ -31,7 +31,7 @@ void hl_emit_unwind_body(HirLowerCtx *hl) {
       if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, false);
     }
     hl_call_void_rt(hl, "msrt_shield_exit");
-    hl_call_void_rt(hl, "msrt_unwinding_resume");
+    if (unwind_pause) hl_call_void_rt(hl, "msrt_unwinding_resume");
   }
   if (hl->has_drop_unwind && hl->res_closer != NULL && hl->res_live != NULL) {
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
@@ -41,6 +41,10 @@ void hl_emit_unwind_body(HirLowerCtx *hl) {
       hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
+}
+
+void hl_emit_unwind_body(HirLowerCtx *hl) {
+  hl_emit_live_cleanup(hl, true);
   lower_ret_undef(hl->b, false);
 }
 
@@ -182,6 +186,9 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
     } else if (cap.moves) {
       if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
         mir_b_store(hl->b, hl->res_live[ol], mir_b_bconst(hl->b, false));
+      }
+      if (hl->res_field_mask != NULL && hl->res_field_mask[ol] != MIR_NONE) {
+        mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_iconst(hl->b, 0));
       }
       if (is_res) {
         const uint32_t cl = lower_resource_closer(hl->cx, cap_ct, ity);

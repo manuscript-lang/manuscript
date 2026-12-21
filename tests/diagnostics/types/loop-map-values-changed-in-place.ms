@@ -23,3 +23,4 @@ fn entries() Void {
 	}
 }
 // expect-error: MS3000 13:9 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 21:9 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating

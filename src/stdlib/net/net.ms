@@ -15,12 +15,13 @@ import (
 
 	* as net_abi from "@std/internal/abi/net.ms",
 	NetHandle from "@std/internal/abi/types.ms",
-	CurlRequest, http_client_open,
+	CurlRequest, http_client_core, http_client_open,
 	http_one_shot_request from "@std/internal/http/client.ms",
 	http_serve from "@std/internal/http/serve.ms",
 	net_resolve_dns from "@std/internal/net/dns.ms",
 	* as net_rt from "@std/internal/net/net.ms",
-	NetSocket, net_connection_read from "@std/internal/net/net.ms",
+	NetSocket, net_connection_read, net_socket,
+	net_socket_raw from "@std/internal/net/net.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, web_socket_from, ws_dial from "@std/internal/ws/ws.ms",
 )
@@ -109,7 +110,7 @@ fn connection(raw Ptr[NetHandle]?) Connection {
 	peer := net_abi.ms_net_handle_text(raw, 1)
 	tls := net_rt.tls_info_of(raw)
 	other := net_abi.msstd_net_handle_share(raw)
-	upgradable := NetSocket(raw: net_abi.msstd_net_handle_alias(raw))
+	upgradable := net_socket(net_abi.msstd_net_handle_alias(raw))
 	return Connection(
 		input: ReadStream[Bytes](ConnectionSource(raw: raw)),
 		output: WriteStream[Bytes](ConnectionSink(raw: other)),
@@ -137,7 +138,7 @@ export fn start_tls(
 		return error(invalid_input())
 	}
 
-	upgraded := net_rt.tls_start(plain.native.raw, options, timeout)?
+	upgraded := net_rt.tls_start(net_socket_raw(plain.native), options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -148,7 +149,7 @@ export fn start_tls(
 export fn accept_tls(
 	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration?
 ) Connection! {
-	upgraded := net_rt.tls_accept(plain.native.raw, options, timeout)?
+	upgraded := net_rt.tls_accept(net_socket_raw(plain.native), options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -242,16 +243,14 @@ fn move Listener.close() Void! {
 // listener the handshake completes before the connection is returned; a failed
 // handshake drops that connection and gives EIO.
 fn Listener.accept(timeout &Duration?) Promise[Connection] {
-	sock := NetSocket(raw: net_abi.msstd_net_handle_alias(self.raw))
+	sock := net_socket(net_abi.msstd_net_handle_alias(self.raw))
 	owned_timeout := timeout.clone()
 	return promise(
-		() => ok(
-			connection(
-				net_abi.msstd_net_listener_accept(
-					sock.raw, owned_timeout
-				)?
-			)
-		),
+		() => ok(connection(
+			net_abi.msstd_net_listener_accept(
+				net_socket_raw(sock), owned_timeout
+			)?
+		)),
 		options: PromiseOptions(placement: Placement.Here),
 	)
 }
@@ -261,12 +260,12 @@ fn Listener.accept(timeout &Duration?) Promise[Connection] {
 // `wait`, as for `accept`. A TLS listener gives EINVAL: its handshake belongs to the
 // accepting thread.
 fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
-	sock := NetSocket(raw: net_abi.msstd_net_handle_alias(self.raw))
+	sock := net_socket(net_abi.msstd_net_handle_alias(self.raw))
 	owned_timeout := timeout.clone()
 	return promise(
 		() => ok(PendingConnection(
 			raw: net_abi.msstd_net_listener_accept_raw(
-				sock.raw, owned_timeout
+				net_socket_raw(sock), owned_timeout
 			)?
 		)),
 		options: PromiseOptions(placement: Placement.Here),
@@ -377,7 +376,7 @@ fn connect_unix_now(path &String, timeout &Duration?) Connection! {
 // Invalid options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
-	return ok(HttpClient(raw: http_client_open(options)?))
+	return ok(HttpClient(core: http_client_core(http_client_open(options)?)))
 }
 
 // Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).

@@ -49,6 +49,7 @@ typedef struct HirLowerCtx {
   uint32_t *unwind_pad_head;
 } HirLowerCtx;
 
+void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause);
 void hl_emit_unwind_pads(HirLowerCtx *hl);
 void hl_res_field_mask_init(HirLowerCtx *hl);
 void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live);

@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS2001",
+        "phase": "resolution",
+        "message": "unknown or ambiguous member raw on HttpClient; members: close, core, request, request_raw, request_stream",
+        "position": {
+          "file": "raw-handles-hidden.ms",
+          "line": 11,
+          "column": 12,
+          "offset": 309
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "NetSocket is opaque outside @std/internal/net/net.ms: field raw is hidden; use the functions @std/internal/net/net.ms exports",
+        "position": {
+          "file": "raw-handles-hidden.ms",
+          "line": 12,
+          "column": 22,
+          "offset": 331
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/raw-handles-hidden.ms:11:12: resolution: unknown or ambiguous member raw on HttpClient; members: close, core, request, request_raw, request_stream\n    |\n 11 |     void c.raw\n    |            ^\n<DIR>/raw-handles-hidden.ms:12:22: type: NetSocket is opaque outside @std/internal/net/net.ms: field raw is hidden; use the functions @std/internal/net/net.ms exports\n    |\n 12 |     void conn.native.raw\n    |                      ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}
