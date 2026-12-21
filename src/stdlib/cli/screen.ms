@@ -132,7 +132,7 @@ fn var Screen.resize(rows UInt) Void {
 
 // A screen that starts drawing at the current cursor row; the height is the terminal's,
 // or 24 when unknown.
-// ms: effect std.console.read
+// ms: effect std.console.info
 export fn screen() Screen {
 	var rows UInt = 24
 	if size := msstd_terminal_size() { rows = size.rows }

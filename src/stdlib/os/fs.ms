@@ -909,6 +909,29 @@ export fn open(
 	return ok(FileHandle(native: native))
 }
 
+// Opens an existing file at `path` for reading only; writing through the returned
+// handle returns `EINVAL`.
+// ms: effect std.fs.read
+export fn open_read(path &PathLike) FileHandle! {
+	native := fs_ops.fs_open_raw(
+		path.path_text().view_bytes(), OpenMode.Read, false, 438
+	)?
+	return ok(FileHandle(native: native))
+}
+
+// Opens `path` for writing only, creating it when absent and truncating it unless
+// `append` is true; reading through the returned handle returns `EINVAL`.
+// ms: effect std.fs.write
+export fn open_write(
+	path &PathLike, append Bool = false, options &OpenOptions = OpenOptions()
+) FileHandle! {
+	mode := if append { OpenMode.Append } else { OpenMode.Write }
+	native := fs_ops.fs_open_raw(
+		path.path_text().view_bytes(), mode, options.exclusive, options.permissions
+	)?
+	return ok(FileHandle(native: native))
+}
+
 // Opens `path` as a directory cursor that yields one child per `read` in native order;
 // close it when done. It is also a stream source:
 // `stream[DirectoryEntry](open_directory(path)?)`. A path that is not a directory

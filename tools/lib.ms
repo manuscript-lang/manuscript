@@ -1,10 +1,3 @@
-// ms: allow_effect std.console.write
-// ms: allow_effect std.env.read
-// ms: allow_effect std.env.write
-// ms: allow_effect std.fs.read
-// ms: allow_effect std.process.run
-// ms: allow_effect std.system.read
-
 // Shared helpers for the repository tools in this directory. Run a tool from the
 // repository root with `ms run tools/<name>.ms [-- arguments]`.
 import (
@@ -16,7 +9,7 @@ import (
 	env_vars, set_env from "@std/os/env.ms",
 	read_file from "@std/os/fs.ms",
 	SpawnOptions, Stdio, run, spawn, working_directory from "@std/os/process.ms",
-	Os, os, system_info from "@std/os/system.ms",
+	Os, architecture, os, system_info from "@std/os/system.ms",
 )
 
 // `linux`, `macos` or `windows`.
@@ -44,16 +37,18 @@ export fn dist_os() String {
 // architecture ms was built for; `uname -m` in an MSYS2 shell on Windows arm64 runs as
 // an emulated x86-64 process and says `x86_64`.
 export fn dist_arch() String {
-	if system_info().architecture == "arm64" { return "arm64" }
+	if architecture() == "arm64" { return "arm64" }
 	return "amd64"
 }
 
 // Prints `message` and a newline to standard error.
+// ms: allow_effect std.console.write
 export fn note(message &String) Void {
 	void stderr().write(f"{message}\n").get()
 }
 
 // The value of environment variable `name`, or `fallback`.
+// ms: allow_effect std.env.read
 export fn env(name, fallback &String) String {
 	all := env_vars().get_or(Map[String, String]())
 	value := all.get(name)
@@ -71,6 +66,8 @@ export fn status(code Int) Int {
 // Runs `program` with the parent's streams and returns its exit status; the PATH is
 // searched. A program that cannot start, or one that ends with a status above 125,
 // reports 125.
+// ms: allow_effect std.console.write
+// ms: allow_effect std.process.run
 export fn run_program(program &String, arguments &List[String]) Int {
 	return run_program_in(program, arguments, null)
 }
@@ -78,6 +75,8 @@ export fn run_program(program &String, arguments &List[String]) Int {
 // `run_program` in the directory `cwd` (the caller's when none). A path with a drive
 // letter in an argument reads as `host:file` to GNU tar, so a caller on Windows names
 // files relative to `cwd` instead.
+// ms: allow_effect std.console.write
+// ms: allow_effect std.process.run
 export fn run_program_in(program &String, arguments &List[String], cwd &String?) Int {
 	if child := spawn(
 		program,
@@ -95,6 +94,7 @@ export fn run_program_in(program &String, arguments &List[String], cwd &String?)
 }
 
 // Runs `program` and returns its standard output; empty when it cannot run or fails.
+// ms: allow_effect std.process.run
 export fn capture(program &String, arguments &List[String]) String {
 	if out := run(program, arguments).wait() {
 		if out.exit_code == 0 { return (out.stdout.decode_utf8() or "").clone() }
@@ -103,12 +103,14 @@ export fn capture(program &String, arguments &List[String]) String {
 }
 
 // Whether `program` runs and exits zero with `arguments`.
+// ms: allow_effect std.process.run
 export fn works(program &String, arguments &List[String]) Bool {
 	if out := run(program, arguments).wait() { return out.exit_code == 0 }
 	return false
 }
 
 // The SHA-256 of the file at `path` as lowercase hex.
+// ms: allow_effect std.fs.read
 export fn file_sha256(path &String) String {
 	data := read_file(path, max_bytes: 134217728).wait().get()
 	return hex_encode(HashAlgorithm.Sha256.digest(data))
@@ -120,6 +122,11 @@ export fn file_sha256(path &String) String {
 // linked against the counting archives. Only the project's own runtime archives are
 // rebuilt: the vendored libraries come from the ci tree. Returns a nonzero status when
 // a build fails.
+// ms: allow_effect std.console.write
+// ms: allow_effect std.env.write
+// ms: allow_effect std.fs.read
+// ms: allow_effect std.process.read
+// ms: allow_effect std.process.run
 export fn use_stats_runtime() Int {
 	if build_stats() != 0 { return 1 }
 
@@ -132,6 +139,8 @@ export fn use_stats_runtime() Int {
 }
 
 // Configures and builds the counting runtime; nonzero when a step fails.
+// ms: allow_effect std.console.write
+// ms: allow_effect std.process.run
 fn build_stats() Int {
 	for step in [
 		["--preset", "stats"],
@@ -156,6 +165,7 @@ fn build_stats() Int {
 
 // The runtime archives the stats build names: its own `libms_*` ones, and the ci tree's
 // copies of the vendored libraries.
+// ms: allow_effect std.fs.read
 fn stats_archives(root, stats, separator &String) List[String] {
 	paths := (
 		read_file(f"{stats}/generated/ms_runtime_paths.h").wait().get().decode_utf8()
@@ -193,6 +203,7 @@ fn stats_archives(root, stats, separator &String) List[String] {
 // The ms that runs the programs under test: `MS` (resolved against `root` when
 // relative), else the CMake build's ms (`cmake --preset ci`), which the Makefile also
 // names.
+// ms: allow_effect std.env.read
 export fn tool_ms(root &String) String {
 	named := env("MS", "")
 	if named == "" { return f"{root}/.artifacts/build/ci/src/cli/ms{exe()}" }
@@ -203,6 +214,8 @@ export fn tool_ms(root &String) String {
 
 // `git` for repository tools: `GIT` env var if set, else Git for Windows on Windows
 // (the MSYS2 shell PATH omits it), else `git`.
+// ms: allow_effect std.env.read
+// ms: allow_effect std.process.run
 export fn tool_git() String {
 	named := env("GIT", "")
 	if named != "" { return named }
@@ -252,6 +265,7 @@ export fn json_frames(output &Bytes) List[JsonValue] {
 }
 
 // The logical processors of this host, as a signed count for job arithmetic.
+// ms: allow_effect std.system.read
 export fn cpu_jobs() Int {
 	return system_info().cpu_count.to_int() or 1
 }

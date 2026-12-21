@@ -1,8 +1,8 @@
-// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
+// ms: allow_effect std.process.read
 
 // Ownership count gate (`make count-check`): runs the programs of
 // tests/checks/ownership-counts in Debug and Release against the counting runtime

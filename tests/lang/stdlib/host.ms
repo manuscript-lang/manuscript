@@ -5,15 +5,20 @@ import (
 	env, env_vars, set_env, unset_env from "@std/os/env.ms",
 	CommandOutput, RunOptions, SpawnOptions, Stdio, args, process_info, run,
 	spawn from "@std/os/process.ms",
-	Endianness, Os, dev_null, end_of_line, endianness, os,
+	Endianness, Os, architecture, dev_null, end_of_line, endianness, os,
 	system_info from "@std/os/system.ms",
 	expect_equal, expect_false, expect_not_equal, expect_true from "@std/test/test.ms",
 )
+
+fn target_arch() String {
+	return architecture()
+}
 
 test "CLI test roots have empty arguments and host metadata agrees" {
 	expect_false(not args().is_empty())?
 
 	info := system_info()
+	expect_equal(target_arch(), info.architecture)?
 	expect_false(
 		(
 			info.cpu_count <= 0 or info.os.length() == 0

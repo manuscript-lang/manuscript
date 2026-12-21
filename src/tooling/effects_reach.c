@@ -371,6 +371,40 @@ static uint32_t slot_of_name(const Effects *e, MsSpan name) {
   return REACH_NONE;
 }
 
+static bool pattern_covers_pattern(MsSpan broad, MsSpan narrow) {
+  if (ms_span_is_text(broad, "*") || ms_span_equal(broad, narrow)) return true;
+  if (ms_span_ends_with_text(broad, ".*")) {
+    const MsSpan prefix = ms_span_of(broad.ptr, broad.len - 2);
+    return ms_span_starts_with(narrow, prefix) && narrow.len > prefix.len && narrow.ptr[prefix.len] == '.';
+  }
+  return ms_span_starts_with_text(broad, "*.") && !ms_span_has_byte(narrow, '*') && effect_matches(broad, narrow);
+}
+
+static bool scope_covers_pattern(const EffectScope *s, MsSpan pattern) {
+  for (uint32_t i = 0; i < s->count; i++) if (pattern_covers_pattern(s->patterns[i], pattern)) return true;
+  return false;
+}
+
+static bool spans_contain(const MsSpan *items, uint32_t count, MsSpan item) {
+  for (uint32_t i = 0; i < count; i++) if (ms_span_equal(items[i], item)) return true;
+  return false;
+}
+
+static MsEffectNames effective_permits(MsArena *arena, const EffectScope *fn, const EffectScope *file) {
+  if (!fn->present && !file->present) return (MsEffectNames){0};
+  if (!fn->present) return (MsEffectNames){.names = file->patterns, .count = file->count};
+  if (!file->present) return (MsEffectNames){.names = fn->patterns, .count = fn->count};
+  MsSpan *out = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)fn->count + file->count + 1);
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < fn->count; i++) {
+    if (scope_covers_pattern(file, fn->patterns[i]) && !spans_contain(out, count, fn->patterns[i])) out[count++] = fn->patterns[i];
+  }
+  for (uint32_t i = 0; i < file->count; i++) {
+    if (scope_covers_pattern(fn, file->patterns[i]) && !spans_contain(out, count, file->patterns[i])) out[count++] = file->patterns[i];
+  }
+  return (MsEffectNames){.names = out, .count = count};
+}
+
 static void resolve_effects(Effects *e, MsReach *reach) {
   const uint32_t n = (uint32_t)e->nodes.len;
   uint32_t *node_mods = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1), *node_decls = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, (size_t)n + 1);
@@ -382,8 +416,7 @@ static void resolve_effects(Effects *e, MsReach *reach) {
   for (uint32_t node = 0; node < n; node++) {
     const ReachNode *r = &e->nodes.ptr[node];
     node_mods[node] = r->module; node_decls[node] = r->decl_node; total += r->declared_count;
-    const EffectScope *s = r->allow_fn.present ? &r->allow_fn : r->allow_file.present ? &r->allow_file : NULL;
-    if (r->project && s != NULL) reach->permits[node] = (MsEffectNames){.names = s->patterns, .count = s->count};
+    if (r->project) reach->permits[node] = effective_permits(e->arena, &r->allow_fn, &r->allow_file);
   }
   MsSpan *all = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, total + 1);
   size_t filled = 0, distinct = 0;

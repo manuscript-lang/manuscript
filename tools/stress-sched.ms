@@ -2,6 +2,7 @@
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.system.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.process.read
 
 // Scheduler stress run (`make stress-sched`): runs the tests of the e2e stdlib fixtures
 // with

@@ -129,14 +129,16 @@ Standard-library functions declare what they let a caller do. Calls through a ha
 
 | Effect | Covers |
 | --- | --- |
-| `std.fs.read`, `std.fs.write`, `std.fs.delete` | files and directories |
-| `std.net.connect`, `std.net.listen` | network clients and servers |
-| `std.process.run`, `std.process.signal`, `std.process.read`, `std.process.write` | starting, signalling and inspecting processes |
-| `std.env.read`, `std.env.write` | environment variables and the working directory |
+| `std.fs.read`, `std.fs.write`, `std.fs.delete` | files and directories (`open_read` and `open_write` grant one direction only) |
+| `std.net.dns`, `std.net.connect`, `std.net.listen` | DNS lookups, outbound clients and inbound servers |
+| `std.process.run`, `std.process.signal`, `std.process.read`, `std.process.write` | starting, signalling, inspecting (`args`, `working_directory`) and mutating (`change_directory`) processes |
+| `std.env.read`, `std.env.write` | environment variables |
 | `std.clock.read`, `std.clock.sleep` | the current time and waiting |
 | `std.random.read` | random values |
-| `std.console.read`, `std.console.write` | standard input, output and error |
-| `std.system.read` | host facts such as the hostname and system roots |
+| `std.console.info`, `std.console.read`, `std.console.write` | terminal probing/styling, standard input, and standard output/error |
+| `std.system.read` | host facts such as the hostname, CPU count and system roots |
+
+Pure alternatives exist where an ambient lookup is optional: use `architecture()`, `paint`, `parse_dotenv`, `verify_certificates_with_roots`, and `verify_token_at` to stay pure, and prefer per-function `// ms: allow_effect` lines over broad file headers so pure helpers stay pure.
 
 `ms search read_file` prints `effects: std.fs.read`, and hovering a function in the editor shows its effects, its permissions, or that it is pure.
 
