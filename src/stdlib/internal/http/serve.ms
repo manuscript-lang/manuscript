@@ -1,18 +1,18 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.sleep
 
 import (
 	Ptr, c_fn from "@std/c.ms",
-	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
+	Placement, Promise, PromiseOptions, adopt,
+	promise from "@std/concurrency/promise.ms",
 	Pipe, WriteStream, pipe from "@std/io/io.ms",
 	HttpExchange, HttpServer, HttpServerOptions, native_handler from "@std/net/http.ms",
 	TlsOptions from "@std/net/tls.ms",
-	Duration, nanoseconds, sleep from "@std/time.ms",
+	Duration from "@std/time.ms",
 
 	* as net_abi from "@std/internal/abi/net.ms",
 	ms_serve_rt_conn_get, ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/abi/net.ms",
-	msrt_runtime_limit from "@std/internal/abi/runtime.ms",
+	msrt_promise_sleep, msrt_runtime_limit from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
@@ -172,7 +172,7 @@ fn accept_loop(listening &ServingHandle, count Int) Void! {
 			// The runtime already retried the errors of a single connection. What is
 			// left (out of descriptors or memory) waits for something to close, longer
 			// each time.
-			void sleep(nanoseconds(pause)).wait()
+			void adopt[Void](msrt_promise_sleep(pause)).wait()
 			pause = if pause < 500000000 { pause * 2 } else { 1000000000 }
 			continue
 		}

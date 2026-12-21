@@ -6,7 +6,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	PathLike from "@std/core.ms",
-	DescriptorSink, DescriptorSource, ReadStream, WriteStream from "@std/io/io.ms",
+	ReadStream, WriteStream from "@std/io/io.ms",
 	env from "@std/os/env.ms",
 	access, stat from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
@@ -14,6 +14,8 @@ import (
 	Duration from "@std/time.ms",
 
 	* as proc_abi from "@std/internal/abi/process.ms",
+	descriptor_read_stream,
+	descriptor_write_stream from "@std/internal/io/descriptor.ms",
 	* as proc_rt from "@std/internal/process/process.ms",
 	msstd_process_change_directory from "@std/internal/process/process.ms",
 )
@@ -119,30 +121,24 @@ fn move Subprocess.close() Void! {
 // The child's standard input as a WriteStream; writes block when the pipe is full.
 // Closing the stream delivers end-of-input to the child.
 fn Subprocess.stdin() WriteStream[Bytes] {
-	return WriteStream[Bytes](
-		DescriptorSink(
-			proc_abi.msstd_process_subprocess_get(self.native.raw, 0)
-		)
+	return descriptor_write_stream(
+		proc_abi.msstd_process_subprocess_get(self.native.raw, 0)
 	)
 }
 
 // The child's standard output as a ReadStream over the OS pipe; reads block until
 // output or end-of-file, and nothing is buffered without bound.
 fn Subprocess.stdout() ReadStream[Bytes] {
-	return ReadStream[Bytes](
-		DescriptorSource(
-			proc_abi.msstd_process_subprocess_get(self.native.raw, 1)
-		)
+	return descriptor_read_stream(
+		proc_abi.msstd_process_subprocess_get(self.native.raw, 1)
 	)
 }
 
 // The child's standard error as a ReadStream over the OS pipe, with the same
 // blocking and backpressure behavior as stdout.
 fn Subprocess.stderr() ReadStream[Bytes] {
-	return ReadStream[Bytes](
-		DescriptorSource(
-			proc_abi.msstd_process_subprocess_get(self.native.raw, 2)
-		)
+	return descriptor_read_stream(
+		proc_abi.msstd_process_subprocess_get(self.native.raw, 2)
 	)
 }
 

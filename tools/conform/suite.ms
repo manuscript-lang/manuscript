@@ -1,8 +1,6 @@
 // ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
-// ms: allow_effect std.fs.read
 // ms: allow_effect std.process.run
-// ms: allow_effect std.system.read
 
 // `conform suite`: replays the conformance corpus (Debug, Release, three-module fault
 // traces), the command fixtures, the corpus lint, and the runner self-tests. Replaces

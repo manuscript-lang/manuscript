@@ -479,6 +479,7 @@ fn method_of(text String) HttpMethod {
 // `HttpExchange` to the program's handler and answers 1 when the handler failed, 0
 // otherwise. The runtime reads only that flag, so the handler's result (and the `Error`
 // it may hold) is released here, by this function's own scope.
+// ms: effect ffi
 export fn native_handler(move handler fn(var &HttpExchange) Void!) fn(Int) Int {
 	return fn(exchange_addr Int) {
 		guard := ws_guard_new(exchange_addr)

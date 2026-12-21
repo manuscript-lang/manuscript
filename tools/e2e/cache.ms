@@ -1,10 +1,8 @@
-// ms: allow_effect std.console.write
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
-// ms: allow_effect std.system.read
 
 // End-to-end check of the per-file `.o`/`.msmod`/`.mslink` build caches and `ms clean`
 // across Debug (Cranelift) and Release (LLVM).

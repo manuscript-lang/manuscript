@@ -24,12 +24,14 @@ import (
 type Member {
 	name, kind, signature String
 	doc, contract String = ""
+	effects List[String] = []
 }
 
 type Declaration {
 	name, kind, declaration String
 	doc String = ""
 	opaque Bool = false
+	effects List[String] = []
 	members List[Member] = []
 }
 
@@ -62,6 +64,13 @@ fn kind_label(d &Declaration) String {
 
 fn quote(text &String) String {
 	return stringify(text).get_or("\"\"")
+}
+
+fn effects_line(effects &List[String]) String {
+	if effects.is_empty() { return "" }
+
+	parts := effects.map(name => f"`{name}`")
+	return f"**Effects:** {parts.join(", ")}\n\n"
 }
 
 fn introduction(path &String) String {
@@ -107,12 +116,13 @@ fn render(module &Module, site Bool) String {
 		}
 
 		if d.doc != "" { b += f"{d.doc}\n\n" }
+		b += effects_line(d.effects)
 		b += f"```manuscript\n{d.declaration}```\n\n"
 
 		for m in d.members {
 			if m.doc.trim() == "" { continue }
 
-			b += f"### {member_title(d, m)}\n\n{m.doc}\n\n```manuscript\n{m.signature}\n```\n\n"
+			b += f"### {member_title(d, m)}\n\n{m.doc}\n\n{effects_line(m.effects)}```manuscript\n{m.signature}\n```\n\n"
 		}
 	}
 

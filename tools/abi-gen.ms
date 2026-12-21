@@ -1,5 +1,4 @@
 // ms: allow_effect std.fs.read
-// ms: allow_effect std.fs.write
 
 // Generates `src/abi/abi.h` and `src/stdlib/internal/abi/types.ms` from
 // `src/abi/abi.def`. Run `ms run tools/abi-gen.ms` to rewrite both files, or `--check`
