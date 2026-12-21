@@ -9,6 +9,9 @@
 #include "base/file.h"
 #include "base/intern.h"
 #include "base/path.h"
+#include "compiler/project/effects.h"
+#include "compiler/project/manifest.h"
+#include "compiler/project/project.h"
 #include "tooling/checked_input.h"
 #include "tooling/doc_comment.h"
 #include "tooling/effects_reach.h"
@@ -38,36 +41,7 @@ static bool is_public_std_module(MsSpan name) {
   return true;
 }
 
-static bool is_canonical_effect(MsSpan effect) {
-  static const char *const CANONICAL[] = {
-      "ffi",
-      "std.clock.read",
-      "std.clock.sleep",
-      "std.console.info",
-      "std.console.read",
-      "std.console.write",
-      "std.env.read",
-      "std.env.write",
-      "std.fs.delete",
-      "std.fs.read",
-      "std.fs.write",
-      "std.net.connect",
-      "std.net.dns",
-      "std.net.listen",
-      "std.process.read",
-      "std.process.run",
-      "std.process.signal",
-      "std.process.write",
-      "std.random.read",
-      "std.system.read",
-  };
-  for (size_t i = 0; i < sizeof CANONICAL / sizeof CANONICAL[0]; i++) {
-    if (ms_span_is_text(effect, CANONICAL[i])) {
-      return true;
-    }
-  }
-  return false;
-}
+static bool is_canonical_effect(MsSpan effect) { return ms_effect_is_canonical(effect); }
 
 static bool effect_names_has(const MsEffectNames *set, MsSpan target) {
   for (uint32_t i = 0; i < set->count; i++) {
@@ -636,10 +610,204 @@ static void test_file_header_allow_fix_spacing(void) {
   ms_arena_free(&arena);
 }
 
+static bool has_violation_for(const MsReach *reach, const char *fn_name, const char *effect) {
+  for (uint32_t i = 0; i < reach->violation_count; i++) {
+    const MsReachViolation *v = &reach->violations[i];
+    if (v->path_count > 0 && ms_span_is_text(v->path[0], fn_name) && ms_span_is_text(v->effect, effect)) return true;
+  }
+  return false;
+}
+
+static void test_implicit_hooks_and_match_cleanup(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_hooks.ms"), &entry_path);
+  const char *src =
+      "type Spy { n Int }\n"
+      "// ms: effect audit.drop\n"
+      "fn move Spy.drop() Void { return }\n"
+      "enum SpyEnum {\n\tNone\n\tSome(s Spy)\n}\n"
+      "fn via_match_temp() Int {\n\treturn match SpyEnum.Some(Spy(1)) {\n\t\tSpyEnum.Some(s) => s.n\n\t\tSpyEnum.None => 0\n\t}\n}\n"
+      "type Iter { done Bool = false }\n"
+      "// ms: effect audit.next\n"
+      "fn var Iter.next() Int? {\n\tif self.done { return null }\n\tself.done = true\n\treturn 1\n}\n"
+      "// ms: effect audit.iter_drop\n"
+      "fn move Iter.drop() Void { return }\n"
+      "type Bag { x Int }\n"
+      "// ms: effect audit.iter\n"
+      "fn Bag.iterate() Iter { return Iter() }\n"
+      "fn loop_bag(b &Bag) Int {\n\tvar sum = 0\n\tfor v in b { sum += v }\n\treturn sum\n}\n"
+      "type SpyGen { done Bool = false }\n"
+      "fn var SpyGen.next() Spy? {\n\tif self.done { return null }\n\tself.done = true\n\treturn Spy(1)\n}\n"
+      "fn loop_spy_gen() Int {\n\tvar sum = 0\n\tfor s in SpyGen() { sum += s.n }\n\treturn sum\n}\n"
+      "type Key { id Int }\n"
+      "// ms: effect audit.hash\n"
+      "fn Key.hash() Int { return self.id }\n"
+      "// ms: effect audit.eq\n"
+      "fn Key.equals(other &Key) Bool { return self.id == other.id }\n"
+      "fn map_lit() UInt {\n\tm := { Key(1): 2 }\n\treturn m.length()\n}\n"
+      "fn map_idx(m &Map[Key, Int]) Int? { return m[Key(1)] }\n"
+      "fn main() Int { return 0 }\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    CHECK(has_violation_for(&reach, "via_match_temp", "audit.drop"));
+    CHECK(has_violation_for(&reach, "loop_bag", "audit.iter"));
+    CHECK(has_violation_for(&reach, "loop_bag", "audit.next"));
+    CHECK(has_violation_for(&reach, "loop_bag", "audit.iter_drop"));
+    CHECK(has_violation_for(&reach, "loop_spy_gen", "audit.drop"));
+    CHECK(has_violation_for(&reach, "map_lit", "audit.hash"));
+    CHECK(has_violation_for(&reach, "map_lit", "audit.eq"));
+    CHECK(has_violation_for(&reach, "map_idx", "audit.hash"));
+    CHECK(has_violation_for(&reach, "map_idx", "audit.eq"));
+  }
+  ms_checked_input_free(&checked);
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_arena_free(&arena);
+}
+
+static void test_recursive_declared_effect(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_recursive.ms"), &entry_path);
+  const char *src = "// ms: effect db.write\n"
+                    "fn write_n(n Int) Void {\n\tif n > 0 { write_n(n - 1) }\n}\n"
+                    "// ms: effect db.write\n"
+                    "fn write_and_log(n Int) Void {\n\tif n > 0 { write_and_log(n - 1) }\n\tprint(\"x\")\n}\n"
+                    "fn main() Int {\n\twrite_n(1)\n\twrite_and_log(1)\n\treturn 0\n}\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    CHECK(!has_violation_for(&reach, "write_n", "db.write"));
+    CHECK(!has_violation_for(&reach, "write_and_log", "db.write"));
+    CHECK(has_violation_for(&reach, "write_and_log", "std.console.write"));
+    CHECK(reach.violation_count == 1);
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
+static void test_directive_and_pattern_validation(void) {
+  CHECK(ms_effect_valid_name(ms_span_of_text("db.write")));
+  CHECK(ms_effect_valid_name(ms_span_of_text("ffi")));
+  CHECK(!ms_effect_valid_name(ms_span_of_text("db.*")));
+  CHECK(!ms_effect_valid_name(ms_span_of_text("a b")));
+  CHECK(!ms_effect_valid_name(ms_span_of_text("std..read")));
+  CHECK(!ms_effect_valid_name(ms_span_of_text(".read")));
+  CHECK(ms_effect_valid_pattern(ms_span_of_text("*")));
+  CHECK(ms_effect_valid_pattern(ms_span_of_text("std.net.*")));
+  CHECK(ms_effect_valid_pattern(ms_span_of_text("*.read")));
+  CHECK(!ms_effect_valid_pattern(ms_span_of_text("std.*.read")));
+  CHECK(!ms_effect_valid_pattern(ms_span_of_text("*.fs.read")));
+  CHECK(!ms_effect_valid_pattern(ms_span_of_text("std.fs.read std.fs.write")));
+  CHECK(ms_effect_std_pattern_known(ms_span_of_text("std.net.dns")));
+  CHECK(ms_effect_std_pattern_known(ms_span_of_text("std.net.*")));
+  CHECK(ms_effect_std_pattern_known(ms_span_of_text("std.*")));
+  CHECK(ms_effect_std_pattern_known(ms_span_of_text("db.write")));
+  CHECK(!ms_effect_std_pattern_known(ms_span_of_text("std.fs.reed")));
+  CHECK(!ms_effect_std_pattern_known(ms_span_of_text("std.network.*")));
+
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild bad_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_bad_dirs.ms"), &bad_path);
+  const char *bad_src = "// ms: allow_effect std.fs.reed\n"
+                        "// ms: allow_effect std.*.read\n"
+                        "// ms: allow_effect std.fs.read std.fs.write\n"
+                        "// ms: effect db.write\n\n"
+                        "// ms: effect db.*\n"
+                        "fn f() Void {\n\treturn\n}\n"
+                        "fn main() Int {\n\treturn 0\n}\n";
+  const MsOverlayFile bad_entry = {.path = ms_strbuild_span(&bad_path), .text = ms_span_of_text(bad_src)};
+  const MsOverlay bad_overlay = {.files = &bad_entry, .count = 1};
+  const MsLoadOptions bad_opts = {.overlay = &bad_overlay};
+  MsCheckedInput bad_checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &bad_checked, bad_entry.path, MS_INPUT_ANALYSIS, &bad_opts));
+  CHECK(bad_checked.findings.len == 0);
+  if (bad_checked.checked) {
+    const MsReach reach = ms_check_effects(&bad_checked.program, &arena);
+    CHECK(reach.directive_issue_count == 5);
+  }
+  ms_checked_input_free(&bad_checked);
+
+  MsStrBuild tab_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_tab_dir.ms"), &tab_path);
+  const char *tab_src = "// ms: allow_effect\tstd.console.write\n"
+                        "fn hi() Void {\n\tprint(\"hi\")\n}\n"
+                        "fn main() Int {\n\thi()\n\treturn 0\n}\n";
+  const MsOverlayFile tab_entry = {.path = ms_strbuild_span(&tab_path), .text = ms_span_of_text(tab_src)};
+  const MsOverlay tab_overlay = {.files = &tab_entry, .count = 1};
+  const MsLoadOptions tab_opts = {.overlay = &tab_overlay};
+  MsCheckedInput tab_checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &tab_checked, tab_entry.path, MS_INPUT_ANALYSIS, &tab_opts));
+  CHECK(tab_checked.findings.len == 0);
+  if (tab_checked.checked) {
+    const MsReach reach = ms_check_effects(&tab_checked.program, &arena);
+    CHECK(reach.directive_issue_count == 0);
+    CHECK(reach.violation_count == 0);
+  }
+  ms_checked_input_free(&tab_checked);
+  ms_strbuild_free(&bad_path);
+  ms_strbuild_free(&tab_path);
+  ms_string_release(&tmp);
+  ms_arena_free(&arena);
+}
+
+static void test_manifest_effect_validation(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild man_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_ms.toml"), &man_path);
+  const MsSpan path = ms_strbuild_span(&man_path);
+
+  const char *cases[] = {
+      "[project]\nname = \"a\"\nsource = \".\"\neffects = [\"std.*.read\"]\n",
+      "[project]\nname = \"a\"\nsource = \".\"\neffects = [\"std.fs.reed\"]\n",
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    CHECK(ms_file_write(path, ms_span_of_text(cases[i])));
+    MsManifest manifest = {0};
+    MsProjectError err = {0};
+    CHECK(!ms_manifest_read(&arena, path, &manifest, &err));
+    ms_manifest_free(&manifest);
+  }
+
+  const char *good = "[project]\nname = \"a\"\nsource = \".\"\neffects = [\"std.net.*\", \"std.net.dns\", \"*.read\", \"db.write\"]\n";
+  CHECK(ms_file_write(path, ms_span_of_text(good)));
+  MsManifest ok_manifest = {0};
+  MsProjectError ok_err = {0};
+  CHECK(ms_manifest_read(&arena, path, &ok_manifest, &ok_err));
+  CHECK(ok_manifest.neffects == 4);
+  ms_manifest_free(&ok_manifest);
+  ms_path_remove(path);
+  ms_strbuild_free(&man_path);
+  ms_string_release(&tmp);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
   test_implicit_cleanup_wrappers_and_drop();
+  test_implicit_hooks_and_match_cleanup();
+  test_recursive_declared_effect();
+  test_directive_and_pattern_validation();
+  test_manifest_effect_validation();
   test_file_header_allow_fix();
   test_file_header_allow_fix_spacing();
   test_effective_permits_intersection();

@@ -6,6 +6,7 @@
 #include "compiler/check/check_internal.h"
 #include "compiler/check/program.h"
 #include "compiler/check/properties.h"
+#include "compiler/project/effects.h"
 #include "compiler/project/project.h"
 
 /* ---- types and interning ---- */
@@ -598,17 +599,25 @@ void ms_directives_free(MsDirectives *d) { ms_span_list_free(&d->declared); ms_s
 static MsSpan after_prefix(MsSpan text, const char *prefix) { const size_t len = ms_span_of_text(prefix).len; return ms_span_of(text.ptr + len, text.len - len); }
 static void push_bad(MsDirectives *d, size_t offset, uint32_t line_no, MsSpan rest) { ms_directive_bad_list_push(&d->bad, (MsDirectiveBad){.pos = {(uint32_t)offset, line_no, 1}, .text = rest}); }
 
+static bool match_keyword(MsSpan rest, const char *keyword, MsSpan *arg) {
+  const MsSpan kw = ms_span_of_text(keyword);
+  if (rest.len <= kw.len || !ms_span_starts_with(rest, kw)) return false;
+  const uint8_t sep = rest.ptr[kw.len];
+  if (sep != ' ' && sep != '\t') return false;
+  *arg = ms_span_trim(ms_span_of(rest.ptr + kw.len + 1, rest.len - kw.len - 1));
+  return true;
+}
+
 static void read_line(MsDirectives *d, MsSpan line, size_t offset, uint32_t line_no) {
   const MsSpan text = ms_span_trim(line);
   if (!ms_span_starts_with_text(text, "// ms:")) return;
   const MsSpan rest = ms_span_trim(after_prefix(text, "// ms:"));
-  if (ms_span_starts_with_text(rest, "allow_effect ")) {
-    const MsSpan arg = ms_span_trim(after_prefix(rest, "allow_effect "));
-    if (arg.len == 0) push_bad(d, offset, line_no, rest); else { ms_span_list_push(&d->allow, arg); d->has_allow = true; }
-  } else if (ms_span_starts_with_text(rest, "effect ")) {
-    const MsSpan arg = ms_span_trim(after_prefix(rest, "effect "));
-    if (arg.len == 0) push_bad(d, offset, line_no, rest); else ms_span_list_push(&d->declared, arg);
-  } else if (!ms_span_starts_with_text(rest, "allow ")) push_bad(d, offset, line_no, rest);
+  MsSpan arg = {0};
+  if (match_keyword(rest, "allow_effect", &arg)) {
+    if (!ms_effect_valid_pattern(arg)) push_bad(d, offset, line_no, rest); else { ms_span_list_push(&d->allow, arg); d->has_allow = true; }
+  } else if (match_keyword(rest, "effect", &arg)) {
+    if (!ms_effect_valid_name(arg)) push_bad(d, offset, line_no, rest); else ms_span_list_push(&d->declared, arg);
+  } else if (!match_keyword(rest, "allow", &arg)) push_bad(d, offset, line_no, rest);
 }
 
 static MsSpan line_at(MsSpan source, size_t at, size_t *next) {

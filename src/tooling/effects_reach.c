@@ -7,6 +7,7 @@
 #include "compiler/check/program.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
+#include "compiler/project/effects.h"
 #include "compiler/syntax/walk.h"
 
 #define REACH_NONE UINT32_MAX
@@ -40,7 +41,8 @@ typedef struct Effects {
   MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
   const MsSpan *names;
   BitRows declared, inner, out;
-  MsName equals, compare, to_string, next; /* the methods syntax calls; MS_NAME_EMPTY when no source names one */
+  MsName equals, compare, to_string, next, hash;
+  MsName add, subtract, multiply, divide, remainder, negate; /* methods syntax calls; MS_NAME_EMPTY when absent */
 } Effects;
 
 static uint64_t decl_key(uint32_t module, uint32_t node) { return ((uint64_t)module << 32) | node; }
@@ -60,12 +62,31 @@ static void record_bad_directives(Effects *e, MsName file, const MsDirectives *d
   }
 }
 
+static void record_unknown_std_allows(Effects *e, MsName file, MsPos pos, const MsDirectives *d) {
+  for (size_t i = 0; i < d->allow.len; i++) {
+    if (!ms_effect_std_pattern_known(d->allow.ptr[i])) {
+      const MsSpan msg = ms_message_format(e->arena, "unknown standard-library effect pattern `%S`; check the spelling under `std.`",
+                                           d->allow.ptr[i]);
+      issue_list_push(&e->issues, (MsEffectDirectiveIssue){.file = file, .pos = pos, .message = msg});
+    }
+  }
+}
+
 static const MsDirectives *module_header(Effects *e, uint32_t module) {
   if (!e->headers_loaded[module]) {
     const MsModuleInfo *info = &e->program->modules.ptr[module];
     e->headers[module] = ms_directives_header(info->source);
     e->headers_loaded[module] = true;
-    if (ms_check_is_user_module(e->program, module)) record_bad_directives(e, info->file, &e->headers[module]);
+    if (ms_check_is_user_module(e->program, module)) {
+      record_bad_directives(e, info->file, &e->headers[module]);
+      const MsPos top = {.offset = 0, .line = 1, .column = 1};
+      record_unknown_std_allows(e, info->file, top, &e->headers[module]);
+      for (size_t i = 0; i < e->headers[module].declared.len; i++) {
+        const MsSpan msg = ms_message_format(e->arena, "`// ms: effect %S` belongs above a function, not in a file header",
+                                             e->headers[module].declared.ptr[i]);
+        issue_list_push(&e->issues, (MsEffectDirectiveIssue){.file = info->file, .pos = top, .message = msg});
+      }
+    }
   }
   return &e->headers[module];
 }
@@ -94,6 +115,7 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   const MsDirectives *header = module_header(e, module);
   if (user_mod) {
     record_bad_directives(e, info->file, &above);
+    record_unknown_std_allows(e, info->file, at, &above);
     for (size_t i = 0; i < above.declared.len; i++) {
       if (ms_span_starts_with_text(above.declared.ptr[i], "std.")) {
         const MsSpan msg = ms_message_format(e->arena, "effect `%S` uses the reserved `std.` prefix; choose a project-specific name such as `db.write`",
@@ -175,7 +197,9 @@ typedef struct Target { Effects *e; MsPos pos; bool implicit; } Target;
 static void note_target(void *ctx, uint32_t module, uint32_t node) {
   Target *t = ctx;
   const uint32_t *found = node_index_get(&t->e->by_decl, decl_key(module, node));
-  if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
+  if (found != NULL && (!t->implicit || *found != t->e->holder)) {
+    edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
+  }
 }
 static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
@@ -193,6 +217,27 @@ static bool is_owned_temp(const MsExpr *expr) {
   if (expr == NULL) return false;
   return expr->kind == MS_E_CALL || expr->kind == MS_E_LIST || expr->kind == MS_E_MAP || expr->kind == MS_E_MATCH ||
          (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY);
+}
+static MsName binary_hook_name(const Effects *e, MsBinaryOp op) {
+  switch (op) {
+    case MS_B_EQ: case MS_B_NE: return e->equals;
+    case MS_B_LT: case MS_B_LE: case MS_B_GT: case MS_B_GE: return e->compare;
+    case MS_B_ADD: return e->add;
+    case MS_B_SUB: return e->subtract;
+    case MS_B_MUL: return e->multiply;
+    case MS_B_DIV: return e->divide;
+    case MS_B_REM: return e->remainder;
+    default: return MS_NAME_EMPTY;
+  }
+}
+static void note_map_key_hooks(Effects *e, MsTy map_ty, MsPos pos) {
+  if (map_ty == MS_TY_NONE) return;
+  const MsTy raw = ms_ty_unref(&e->program->types, map_ty);
+  if (ms_ty_is(&e->program->types, raw, MS_BUILTIN_Map) && ms_ty_arg_count(&e->program->types, raw) >= 1) {
+    const MsTy key_ty = ms_ty_args(&e->program->types, raw)[0];
+    note_implicit_method(e, key_ty, e->hash, pos);
+    note_implicit_method(e, key_ty, e->equals, pos);
+  }
 }
 
 static void visit_expr(void *ctx, const MsExpr *expr);
@@ -230,6 +275,10 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM || cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
         e->nodes.ptr[e->holder].indirect_call = true;
       }
+      if (cr->kind == MS_REF_METHOD && expr->u.call.callee->kind == MS_E_MEMBER && is_owned_temp(expr->u.call.callee->u.member.left)) {
+        const MsMethodEntry *me = ms_check_method_at(e->program, cr->decl.module, cr->decl.node);
+        if (me == NULL || !me->source->consuming) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.call.callee->u.member.left->id), expr->pos);
+      }
       for (uint32_t a = 0; a < call->arg_count; a++) {
         if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
         else if (call->args[a].source == MS_ARG_WRITTEN && !call->constructor && (call->args[a].flags & MS_PARAM_MOVE) == 0 &&
@@ -244,18 +293,44 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
         }
       }
     }
-  } else if (expr->kind == MS_E_MEMBER && is_owned_temp(expr->u.member.left)) {
-    note_implicit_cleanup(e, ms_facts_type(facts, expr->u.member.left->id), expr->pos);
-  } else if (expr->kind == MS_E_INDEX && is_owned_temp(expr->u.bin.left)) {
-    note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
-  } else if (expr->kind == MS_E_BINARY) {
-    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->equals, expr->pos);
-    else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
-      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->compare, expr->pos);
+  } else if (expr->kind == MS_E_MEMBER) {
+    const MsRef *mref = ms_facts_ref(facts, expr->id);
+    if ((mref == NULL || mref->kind != MS_REF_METHOD) && is_owned_temp(expr->u.member.left)) {
+      note_implicit_cleanup(e, ms_facts_type(facts, expr->u.member.left->id), expr->pos);
     }
+  } else if (expr->kind == MS_E_MATCH) {
+    if (is_owned_temp(expr->u.match.scrutinee)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.match.scrutinee->id), expr->pos);
+  } else if (expr->kind == MS_E_LAMBDA) {
+    for (uint32_t p = 0; p < expr->u.lambda.params.len; p++) {
+      const MsParam *param = expr->u.lambda.params.ptr[p];
+      if (param->moving && param->id < facts->node_count) note_implicit_cleanup(e, ms_facts_type(facts, param->id), param->pos);
+    }
+  } else if (expr->kind == MS_E_MAP) {
+    note_map_key_hooks(e, ms_facts_type(facts, expr->id), expr->pos);
+  } else if (expr->kind == MS_E_UNARY) {
+    if (expr->op == MS_U_NEG && expr->u.bin.left->id < facts->node_count) {
+      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->negate, expr->pos);
+    }
+    if (expr->op != MS_U_TRY && is_owned_temp(expr->u.bin.left)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
+  } else if (expr->kind == MS_E_BINARY) {
+    if (expr->u.bin.left->id < facts->node_count) {
+      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), binary_hook_name(e, (MsBinaryOp)expr->op), expr->pos);
+    }
+    if (is_owned_temp(expr->u.bin.left)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
+    if (is_owned_temp(expr->u.bin.right)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.right->id), expr->pos);
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
-      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos);
+      if (expr->u.text.ptr[i].expr != NULL) {
+        note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos);
+        if (is_owned_temp(expr->u.text.ptr[i].expr)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), expr->u.text.ptr[i].expr->pos);
+      }
+    }
+  } else {
+    MsExpr *idx_left = NULL, *idx_key = NULL;
+    if (ms_expr_index(expr, &idx_left, &idx_key)) {
+      if (idx_left != NULL && idx_left->id < facts->node_count) note_map_key_hooks(e, ms_facts_type(facts, idx_left->id), expr->pos);
+      if (is_owned_temp(idx_left)) note_implicit_cleanup(e, ms_facts_type(facts, idx_left->id), expr->pos);
+      if (is_owned_temp(idx_key)) note_implicit_cleanup(e, ms_facts_type(facts, idx_key->id), expr->pos);
     }
   }
   const MsRef *ref = ms_facts_ref(facts, expr->id);
@@ -272,6 +347,8 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
     const MsTy iter_ty = ms_facts_type(facts, stmt->u.each.iter->id);
     note_implicit_method(e, iter_ty, e->next, stmt->pos);
+    ms_check_iter_targets(e->program, iter_ty, note_target, &(Target){e, stmt->pos, false}, note_target, &(Target){e, stmt->pos, true});
+    if (stmt->id < facts->node_count) note_implicit_cleanup(e, ms_facts_type(facts, stmt->id), stmt->pos);
     if (is_owned_temp(stmt->u.each.iter)) note_implicit_cleanup(e, iter_ty, stmt->pos);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
     note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.bind.value->id), stmt->pos);
@@ -279,8 +356,17 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
     note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.expr->id), stmt->pos);
   } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond != NULL && stmt->u.branch.cond->id < facts->node_count) {
     note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.branch.cond->id), stmt->pos);
-  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && stmt->u.assign.value->id < facts->node_count) {
-    note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.assign.value->id), stmt->pos);
+  } else if (stmt->kind == MS_S_ASSIGN) {
+    if (stmt->u.assign.target != NULL && stmt->u.assign.target->id < facts->node_count) {
+      if (stmt->u.assign.has_compound) {
+        note_implicit_method(e, ms_facts_type(facts, stmt->u.assign.target->id),
+                             binary_hook_name(e, (MsBinaryOp)stmt->u.assign.compound), stmt->pos);
+      }
+      note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.assign.target->id), stmt->pos);
+    }
+    if (stmt->u.assign.value != NULL && stmt->u.assign.value->id < facts->node_count) {
+      note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.assign.value->id), stmt->pos);
+    }
   }
 }
 
@@ -362,24 +448,9 @@ static bool pass_up(Effects *e, uint32_t callee, uint32_t caller) {
   return grew;
 }
 
-static bool effect_matches(MsSpan pattern, MsSpan effect) {
-  if (ms_span_is_text(pattern, "*")) return true;
-  if (ms_span_ends_with_text(pattern, ".*")) {
-    const MsSpan prefix = ms_span_of(pattern.ptr, pattern.len - 2);
-    return ms_span_starts_with(effect, prefix) && effect.len > prefix.len && effect.ptr[prefix.len] == '.';
-  }
-  if (ms_span_starts_with_text(pattern, "*.")) {
-    const MsSpan suffix = ms_span_of(pattern.ptr + 2, pattern.len - 2);
-    size_t dot = effect.len;
-    while (dot > 0 && effect.ptr[dot - 1] != '.') dot--;
-    return dot > 0 && ms_span_equal(ms_span_of(effect.ptr + dot, effect.len - dot), suffix);
-  }
-  return ms_span_equal(pattern, effect);
-}
-
 static bool permitted(const EffectScope *s, MsSpan effect) {
   if (!s->present) return true;
-  for (uint32_t i = 0; i < s->count; i++) if (effect_matches(s->patterns[i], effect)) return true;
+  for (uint32_t i = 0; i < s->count; i++) if (ms_effect_matches(s->patterns[i], effect)) return true;
   return false;
 }
 
@@ -409,17 +480,8 @@ static uint32_t slot_of_name(const Effects *e, MsSpan name) {
   return REACH_NONE;
 }
 
-static bool pattern_covers_pattern(MsSpan broad, MsSpan narrow) {
-  if (ms_span_is_text(broad, "*") || ms_span_equal(broad, narrow)) return true;
-  if (ms_span_ends_with_text(broad, ".*")) {
-    const MsSpan prefix = ms_span_of(broad.ptr, broad.len - 2);
-    return ms_span_starts_with(narrow, prefix) && narrow.len > prefix.len && narrow.ptr[prefix.len] == '.';
-  }
-  return ms_span_starts_with_text(broad, "*.") && !ms_span_has_byte(narrow, '*') && effect_matches(broad, narrow);
-}
-
 static bool scope_covers_pattern(const EffectScope *s, MsSpan pattern) {
-  for (uint32_t i = 0; i < s->count; i++) if (pattern_covers_pattern(s->patterns[i], pattern)) return true;
+  for (uint32_t i = 0; i < s->count; i++) if (ms_effect_pattern_covers(s->patterns[i], pattern)) return true;
   return false;
 }
 
@@ -517,6 +579,7 @@ static void resolve_effects(Effects *e, MsReach *reach) {
         bool by_cap = false;
         if ((c->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) ||
             !bits_has(&e->inner, node, bit) || !unpermitted(c, e->names[bit], &by_cap)) continue;
+        if (!by_cap && bits_has(&e->declared, node, bit)) continue;
         if (vcount == vcap) {
           const uint32_t next_cap = vcap == 0 ? 8 : vcap * 2;
           MsReachViolation *grown = MS_ARENA_NEW_ARRAY(e->arena, MsReachViolation, next_cap);
@@ -561,7 +624,9 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   Effects e = {.program = program, .arena = arena};
   add_nodes(&e);
   e.equals = implicit_name(&e, "equals"); e.compare = implicit_name(&e, "compare"); e.to_string = implicit_name(&e, "to_string");
-  e.next = implicit_name(&e, "next");
+  e.next = implicit_name(&e, "next"); e.hash = implicit_name(&e, "hash");
+  e.add = implicit_name(&e, "add"); e.subtract = implicit_name(&e, "subtract"); e.multiply = implicit_name(&e, "multiply");
+  e.divide = implicit_name(&e, "divide"); e.remainder = implicit_name(&e, "remainder"); e.negate = implicit_name(&e, "negate");
   const MsVisitor visitor = {.ctx = &e, .expr = visit_expr, .stmt = visit_stmt};
   for (uint32_t node = 0; node < e.nodes.len; node++) {
     e.holder = node; e.module = e.nodes.ptr[node].module;
@@ -639,7 +704,7 @@ void ms_effect_message(MsStrBuild *out, MsSpan label, const MsReachViolation *v)
   }
   if (v->package_cap) {
     ms_strbuild_append_text(out, "; this package's ms.toml does not declare "); ms_strbuild_append(out, v->effect);
-    ms_strbuild_append_text(out, ", so add it under [effects] in the package manifest or remove the call");
+    ms_strbuild_append_text(out, ", so add it to effects under [project] in the package manifest or remove the call");
     return;
   }
   ms_strbuild_append_text(out, v->file_header ? "; permit it in the file header with `// ms: allow_effect "
