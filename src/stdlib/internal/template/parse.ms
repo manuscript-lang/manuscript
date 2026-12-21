@@ -734,15 +734,28 @@ fn var Builder.for_block(header &String, line, depth UInt) Node! {
 	return ok(Node.Each(first, second, source, body.nodes, otherwise))
 }
 
-fn first_word(body &String) String {
-	space := body.index_of(" ")
-	if space == null { return body.trim().clone() }
+fn word_end(text &String) UInt {
+	bytes := text.view_bytes()
+	var i UInt = 0
 
-	return body.view(0, space).trim().clone()
+	while i < bytes.length() {
+		ch := bytes.get(i)
+		if ch == b' ' or ch == b'\t' or ch == b'\n' or ch == b'\r' { return i }
+
+		i += 1
+	}
+
+	return bytes.length()
+}
+
+fn first_word(body &String) String {
+	trimmed := body.trim()
+	return trimmed.view(0, word_end(trimmed)).clone()
 }
 
 fn after_word(body &String) String {
-	return body.view(first_word(body).length(), body.length()).trim().clone()
+	trimmed := body.trim()
+	return trimmed.view(word_end(trimmed), trimmed.length()).trim().clone()
 }
 
 // The nodes of template `source`; a block left open or closed too early is a syntax

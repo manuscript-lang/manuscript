@@ -160,24 +160,30 @@ fn int_fits(kind Int, size UInt, v Int) Bool {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_int(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
-	text := number_text(val)
-	if text == null { return expected_kind(dc, "number", val) }
-
+fn write_int_text(sp &Shape, text &String, slot Ptr[Void]) Bool {
 	if sp.kind == jshape.SH_UINT and sp.size == 8 {
-		if text.starts_with("-") { return misfit(dc, sp, val) }
+		if text.starts_with("-") { return false }
 
 		ur := parse_u64_span(text)
-		if ur == null { return misfit(dc, sp, val) }
+		if ur == null { return false }
 
 		jshape.jr_write_u64(slot, ur.mag)
 		return true
 	}
 
 	ir := parse_i64_span(text)
-	if ir == null or not int_fits(sp.kind, sp.size, ir) { return misfit(dc, sp, val) }
+	if ir == null or not int_fits(sp.kind, sp.size, ir) { return false }
 
 	jshape.jr_write_int(slot, sp.size, ir)
+	return true
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn decode_int(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
+	text := number_text(val)
+	if text == null { return expected_kind(dc, "number", val) }
+	if not write_int_text(sp, text, slot) { return misfit(dc, sp, val) }
+
 	return true
 }
 
@@ -307,15 +313,6 @@ fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn fill_int_key(key &Shape, k_sl Ptr[Void], kn &String) Bool {
-	ir := parse_i64_span(kn)
-	if ir == null { return false }
-
-	jshape.jr_write_int(k_sl, key.size, ir)
-	return true
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
 	idx := find_member(dc.table, key.first, key.count, kn, dc.mem)
 	if idx == null { return false }
@@ -336,7 +333,9 @@ fn fill_key(var dc &Dec, mc &MapCtx, kn &String) Bool {
 		return true
 	}
 
-	if kind == jshape.SH_INT { return fill_int_key(mc.key, mc.k_sl, kn) }
+	if kind == jshape.SH_INT or kind == jshape.SH_UINT {
+		return write_int_text(mc.key, kn, mc.k_sl)
+	}
 	if kind == jshape.SH_BOOL { return fill_bool_key(mc.k_sl, kn) }
 	if kind == jshape.SH_ALTERNATIVE { return fill_alt_key(dc, mc.key, mc.k_sl, kn) }
 

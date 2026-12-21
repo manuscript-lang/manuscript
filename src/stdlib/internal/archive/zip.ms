@@ -264,7 +264,11 @@ fn directory_base(data &Bytes, end_offset UInt, end &EndRecord) Int? {
 	at := end_offset - end.size
 	if at >= data.length() { return null }
 
-	var base = (at.to_int() or 0) - (end.offset.to_int() or 0)
+	at_i := at.to_int()
+	off_i := end.offset.to_int()
+	if at_i == null or off_i == null { return null }
+
+	var base = at_i - off_i
 	if base > 0 and end.offset <= data.length() {
 		if is_entry(read_dir_header(data, end.offset, data.length())) { base = 0 }
 	}
@@ -279,10 +283,17 @@ fn end_record(data &Bytes, b UInt) EndRecord {
 	)
 }
 
-// An offset moved by the signed `base`; an offset moved below zero becomes the largest
-// word, which no read accepts.
+// An offset moved by the signed `base`; an offset moved outside UInt range becomes the
+// largest word, which no read accepts.
 fn shifted(offset UInt, base Int) UInt {
-	if base >= 0 { return offset + (base.to_uint64() or 0) }
+	if base >= 0 {
+		add := base.to_uint64() or 0
+		if offset > 18446744073709551615 - add { return 18446744073709551615 }
+
+		return offset + add
+	}
+
+	if base == -9223372036854775807 - 1 { return 18446744073709551615 }
 
 	back := (0 - base).to_uint64() or 0
 	if offset < back { return 18446744073709551615 }
