@@ -213,8 +213,11 @@ static size_t file_header_insert_offset(MsSpan source) {
     if (trim == content_end) break; /* blank line ends the file header */
     const MsSpan line = ms_span_of(source.ptr + trim, content_end - trim);
     if (!ms_span_starts_with_text(line, "//")) break;
-    if (ms_span_starts_with_text(line, "// ms: allow_effect ") || ms_span_starts_with_text(line, "// ms: allow_effect\t")) {
-      last_allow_end = next;
+    if (ms_span_starts_with_text(line, "// ms:")) {
+      const MsSpan rest = ms_span_trim(ms_span_of(line.ptr + 6, line.len - 6));
+      if (ms_span_starts_with_text(rest, "allow_effect ") || ms_span_starts_with_text(rest, "allow_effect\t")) {
+        last_allow_end = next;
+      }
     }
     at = next;
   }

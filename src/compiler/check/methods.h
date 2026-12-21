@@ -60,6 +60,7 @@ typedef struct MsConversion MsConversion;
 typedef struct MsCall MsCall;
 typedef void (*MsTargetFn)(void *ctx, uint32_t module, uint32_t node);
 void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx);
+void ms_check_cleanup_targets(const MsCheckProgram *program, MsTy ty, MsTargetFn visit, void *ctx);
 void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx);
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx);
 

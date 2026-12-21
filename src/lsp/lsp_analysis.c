@@ -151,7 +151,7 @@ LspDoc *lsp_doc_find(const LspDocList *docs, MsSpan uri) {
  * temporary directory is a symlink to `/private/var`), the loader by its real path, and a document is found again
  * from the loader's paths by equality. A file that does not exist yet (the stand-in of a bundled module) keeps its
  * name under its real directory. */
-static void canonicalize_path(MsStrBuild *path) {
+void lsp_canonicalize_path(MsStrBuild *path) {
   const MsSpan text = ms_strbuild_span(path);
   MsString real = ms_string_empty();
   MsStrBuild result = ms_strbuild_new();
@@ -186,7 +186,7 @@ void lsp_doc_set(LspDocList *docs, MsSpan uri, int64_t version, MsSpan text) {
     } else {
       lsp_uri_filename(uri, &path);
     }
-    canonicalize_path(&path);
+    lsp_canonicalize_path(&path);
     doc_push(docs, (LspDoc){.uri = ms_string_from_span(uri), .path = ms_strbuild_finish(&path)});
     doc = &docs->ptr[docs->len - 1];
   }
@@ -365,6 +365,11 @@ bool lsp_rename_stays_checked(const LspDocList *docs, const LspDoc *doc, const M
 
 void lsp_analysis_release(LspAnalysis *analysis) {
   if (analysis->cached) return;
+  if (analysis->inspections != NULL) {
+    for (size_t i = 0; i < 2; i++) {
+      if (analysis->inspections->done[i]) ms_inspection_free(&analysis->inspections->value[i]);
+    }
+  }
   ms_checked_input_free(&analysis->checked);
   ms_arena_free(analysis->arena);
   free(analysis->arena);

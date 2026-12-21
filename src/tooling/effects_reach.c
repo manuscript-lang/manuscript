@@ -14,7 +14,7 @@
 /* ---- callable graph scan ---- */
 
 typedef struct EffectScope { bool present; const MsSpan *patterns; uint32_t count; } EffectScope;
-typedef struct ReachEdge { uint32_t callee; MsPos pos; } ReachEdge;
+typedef struct ReachEdge { uint32_t callee; MsPos pos; bool implicit; } ReachEdge;
 typedef struct ReachNode {
   MsName file; MsSpan label; MsPos pos;
   uint32_t module, decl_node, declared_count, edge_count;
@@ -24,7 +24,7 @@ typedef struct ReachNode {
   EffectScope allow_fn, allow_file, cap;
   const ReachEdge *edges;
 } ReachNode;
-typedef struct ScanEdge { uint32_t node, callee; MsPos pos; } ScanEdge;
+typedef struct ScanEdge { uint32_t node, callee; MsPos pos; bool implicit; } ScanEdge;
 typedef struct BitRows { uint64_t *data; uint32_t words; } BitRows;
 
 MS_LIST_DEFINE(NodeList, node_list, ReachNode)
@@ -40,7 +40,7 @@ typedef struct Effects {
   MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
   const MsSpan *names;
   BitRows declared, inner, out;
-  MsName equals, compare, to_string, next, close; /* the methods syntax calls; MS_NAME_EMPTY when no source names one */
+  MsName equals, compare, to_string, next; /* the methods syntax calls; MS_NAME_EMPTY when no source names one */
 } Effects;
 
 static uint64_t decl_key(uint32_t module, uint32_t node) { return ((uint64_t)module << 32) | node; }
@@ -119,7 +119,7 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   const bool lit_ffi = (!above.has_allow || allows_literal_ffi(&above)) && (!header->has_allow || allows_literal_ffi(header)) &&
                        (allows_literal_ffi(&above) || allows_literal_ffi(header));
   const bool shields_ffi = !user_mod && !external_fn && !declares_ffi && ms_span_starts_with_text(mod_id, "@std/") && !unshielded && lit_ffi;
-  const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name : decl->kind == MS_D_TYPE ? decl->u.type.name : decl->kind == MS_D_CONST ? decl->u.konst.name : MS_NAME_EMPTY;
+  const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name : decl->kind == MS_D_TYPE ? decl->u.type.name : decl->kind == MS_D_ENUM ? decl->u.enumeration.name : decl->kind == MS_D_CONST ? decl->u.konst.name : MS_NAME_EMPTY;
   MsSpan label = ms_names_span(e->program->names, func != NULL ? func->name : own_name);
   if (method != NULL) {
     MsStrBuild text = ms_strbuild_new();
@@ -161,7 +161,7 @@ static void add_nodes(Effects *e) {
           else if (d->kind == MS_D_INTERFACE) for (uint32_t at = 0; at < d->u.iface.methods.len; at++) register_param_defaults(e, m, d->u.iface.methods.ptr[at]->func.params);
           continue;
         }
-        if ((d->kind == MS_D_FN && d->u.fn.external) || d->kind == MS_D_TYPE || d->kind == MS_D_CONST) add_node(e, m, d, NULL);
+        if ((d->kind == MS_D_FN && d->u.fn.external) || d->kind == MS_D_TYPE || d->kind == MS_D_ENUM || d->kind == MS_D_CONST) add_node(e, m, d, NULL);
         for (uint32_t at = 0; d->kind == MS_D_IMPL && at < d->u.impl.methods.len; at++) {
           register_param_defaults(e, m, d->u.impl.methods.ptr[at]->func.params);
           if (!d->u.impl.methods.ptr[at]->func.external) add_node(e, m, d, d->u.impl.methods.ptr[at]);
@@ -171,11 +171,11 @@ static void add_nodes(Effects *e) {
   }
 }
 
-typedef struct Target { Effects *e; MsPos pos; } Target;
+typedef struct Target { Effects *e; MsPos pos; bool implicit; } Target;
 static void note_target(void *ctx, uint32_t module, uint32_t node) {
   Target *t = ctx;
   const uint32_t *found = node_index_get(&t->e->by_decl, decl_key(module, node));
-  if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos});
+  if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
 }
 static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
@@ -183,8 +183,16 @@ static MsName implicit_name(const Effects *e, const char *method_name) {
 }
 static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
   if (ty != MS_TY_NONE && name != MS_NAME_EMPTY) {
-    ms_check_method_targets(e->program, ty, name, note_target, &(Target){e, pos});
+    ms_check_method_targets(e->program, ty, name, note_target, &(Target){e, pos, false});
   }
+}
+static void note_implicit_cleanup(Effects *e, MsTy ty, MsPos pos) {
+  if (ty != MS_TY_NONE) ms_check_cleanup_targets(e->program, ty, note_target, &(Target){e, pos, true});
+}
+static bool is_owned_temp(const MsExpr *expr) {
+  if (expr == NULL) return false;
+  return expr->kind == MS_E_CALL || expr->kind == MS_E_LIST || expr->kind == MS_E_MAP || expr->kind == MS_E_MATCH ||
+         (expr->kind == MS_E_UNARY && expr->op == MS_U_TRY);
 }
 
 static void visit_expr(void *ctx, const MsExpr *expr);
@@ -216,14 +224,30 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     if (call != NULL) {
       const MsRef *cr = &call->callee;
       if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD || cr->kind == MS_REF_TYPE || cr->kind == MS_REF_CONSTANT || cr->kind == MS_REF_NATIVE) {
-        note_target(&(Target){e, expr->pos}, cr->decl.module, cr->decl.node);
+        note_target(&(Target){e, expr->pos, false}, cr->decl.module, cr->decl.node);
       }
-      ms_check_instantiation_targets(e->program, call, note_target, &(Target){e, expr->pos});
+      ms_check_instantiation_targets(e->program, call, note_target, &(Target){e, expr->pos, false});
       if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM || cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
         e->nodes.ptr[e->holder].indirect_call = true;
       }
-      for (uint32_t a = 0; a < call->arg_count; a++) if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
+      for (uint32_t a = 0; a < call->arg_count; a++) {
+        if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
+        else if (call->args[a].source == MS_ARG_WRITTEN && !call->constructor && (call->args[a].flags & MS_PARAM_MOVE) == 0 &&
+                 call->args[a].node.module == e->module) {
+          for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
+            const MsExpr *arg_val = expr->u.call.args.ptr[i].value;
+            if (arg_val != NULL && arg_val->id == call->args[a].node.node && is_owned_temp(arg_val)) {
+              note_implicit_cleanup(e, ms_facts_type(facts, arg_val->id), expr->pos);
+              break;
+            }
+          }
+        }
+      }
     }
+  } else if (expr->kind == MS_E_MEMBER && is_owned_temp(expr->u.member.left)) {
+    note_implicit_cleanup(e, ms_facts_type(facts, expr->u.member.left->id), expr->pos);
+  } else if (expr->kind == MS_E_INDEX && is_owned_temp(expr->u.bin.left)) {
+    note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
   } else if (expr->kind == MS_E_BINARY) {
     if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->equals, expr->pos);
     else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
@@ -236,19 +260,27 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   }
   const MsRef *ref = ms_facts_ref(facts, expr->id);
   if (ref != NULL && (ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_METHOD || ref->kind == MS_REF_TYPE || ref->kind == MS_REF_CONSTANT || ref->kind == MS_REF_NATIVE)) {
-    note_target(&(Target){e, expr->pos}, ref->decl.module, ref->decl.node);
+    note_target(&(Target){e, expr->pos, false}, ref->decl.module, ref->decl.node);
   }
   const MsConversion *conv = ms_facts_conversion(facts, expr->id);
-  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_target, &(Target){e, expr->pos});
+  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_target, &(Target){e, expr->pos, false});
 }
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Effects *e = ctx;
   const MsFacts *facts = &e->program->modules.ptr[e->module].facts;
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), e->next, stmt->pos);
+    const MsTy iter_ty = ms_facts_type(facts, stmt->u.each.iter->id);
+    note_implicit_method(e, iter_ty, e->next, stmt->pos);
+    if (is_owned_temp(stmt->u.each.iter)) note_implicit_cleanup(e, iter_ty, stmt->pos);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.bind.value->id), e->close, stmt->pos);
+    note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.bind.value->id), stmt->pos);
+  } else if (stmt->kind == MS_S_CALL && stmt->u.expr != NULL && stmt->u.expr->id < facts->node_count) {
+    note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.expr->id), stmt->pos);
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.cond != NULL && stmt->u.branch.cond->id < facts->node_count) {
+    note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.branch.cond->id), stmt->pos);
+  } else if (stmt->kind == MS_S_ASSIGN && stmt->u.assign.value != NULL && stmt->u.assign.value->id < facts->node_count) {
+    note_implicit_cleanup(e, ms_facts_type(facts, stmt->u.assign.value->id), stmt->pos);
   }
 }
 
@@ -262,18 +294,22 @@ static bool row_any(const BitRows *r, uint32_t row) {
   return false;
 }
 
+typedef struct NextCand { uint32_t callee; bool implicit; } NextCand;
+
 static int64_t compare_by_label(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   const Effects *e = (const Effects *)(void *)env;
-  uint32_t l = 0, r = 0;
+  NextCand l = {0}, r = {0};
   __builtin_memcpy(&l, a, sizeof l);
   __builtin_memcpy(&r, b, sizeof r);
-  return ms_span_compare(e->nodes.ptr[l].label, e->nodes.ptr[r].label);
+  if (l.implicit != r.implicit) return l.implicit ? 1 : -1;
+  return ms_span_compare(e->nodes.ptr[l.callee].label, e->nodes.ptr[r.callee].label);
 }
 
 static uint32_t reach_path(Effects *e, uint32_t start, uint32_t bit, const uint32_t **path) {
   const uint32_t n = (uint32_t)e->nodes.len;
   uint32_t *parent = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n), *queue = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n),
-           *next = MS_ARENA_NEW_ARRAY(e->arena, uint32_t, n), head = 0, tail = 0;
+           head = 0, tail = 0;
+  NextCand *next = MS_ARENA_NEW_ARRAY(e->arena, NextCand, n);
   for (uint32_t i = 0; i < n; i++) parent[i] = REACH_NONE;
   queue[tail++] = start;
   while (head < tail) {
@@ -282,11 +318,13 @@ static uint32_t reach_path(Effects *e, uint32_t start, uint32_t bit, const uint3
     uint32_t count = 0;
     for (uint32_t edge = 0; edge < node->edge_count; edge++) {
       const uint32_t callee = node->edges[edge].callee;
-      if (bits_has(&e->out, callee, bit) && callee != start && parent[callee] == REACH_NONE) next[count++] = callee;
+      if (bits_has(&e->out, callee, bit) && callee != start && parent[callee] == REACH_NONE) {
+        next[count++] = (NextCand){.callee = callee, .implicit = node->edges[edge].implicit};
+      }
     }
-    ms_sort((uint8_t *)next, count, sizeof(uint32_t), compare_by_label, (uint8_t *)(void *)e);
+    ms_sort((uint8_t *)next, count, sizeof(NextCand), compare_by_label, (uint8_t *)(void *)e);
     for (uint32_t i = 0; i < count; i++) {
-      const uint32_t callee = next[i];
+      const uint32_t callee = next[i].callee;
       if (parent[callee] != REACH_NONE) continue;
       parent[callee] = at;
       if (bits_has(&e->declared, callee, bit)) {
@@ -474,7 +512,7 @@ static void resolve_effects(Effects *e, MsReach *reach) {
       for (uint32_t bit = 0; bit < e->name_count; bit++) if (bits_has(&e->out, node, bit)) nnames[nfill++] = e->names[bit];
       reach->declared[node] = (MsEffectNames){.names = nnames, .count = ntotal};
       const ReachNode *c = &e->nodes.ptr[node];
-      if (!c->project) continue;
+      if (!c->project || (c->func == NULL && c->decl->kind != MS_D_CONST)) continue;
       for (uint32_t bit = 0; bit < e->name_count; bit++) {
         bool by_cap = false;
         if ((c->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) ||
@@ -504,20 +542,54 @@ static void resolve_effects(Effects *e, MsReach *reach) {
   }
 }
 
+static void link_type_cleanup(Effects *e, uint32_t module, const MsDecl *decl) {
+  const MsModuleInfo *info = &e->program->modules.ptr[module];
+  for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
+    const MsSymbol *sym = &e->program->symbols.ptr[id];
+    if (sym->decl != decl || sym->def == 0) continue;
+    const MsDef *def = ms_defs_get(&e->program->defs, sym->def);
+    if (def == NULL) return;
+    for (size_t i = 0; i < def->fields.len; i++) note_implicit_cleanup(e, def->fields.ptr[i].ty, decl->pos);
+    for (size_t c = 0; c < def->cases.len; c++) {
+      for (size_t f = 0; f < def->cases.ptr[c].fields.len; f++) note_implicit_cleanup(e, def->cases.ptr[c].fields.ptr[f].ty, decl->pos);
+    }
+    return;
+  }
+}
+
 MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   Effects e = {.program = program, .arena = arena};
   add_nodes(&e);
   e.equals = implicit_name(&e, "equals"); e.compare = implicit_name(&e, "compare"); e.to_string = implicit_name(&e, "to_string");
-  e.next = implicit_name(&e, "next"); e.close = implicit_name(&e, "close");
+  e.next = implicit_name(&e, "next");
   const MsVisitor visitor = {.ctx = &e, .expr = visit_expr, .stmt = visit_stmt};
   for (uint32_t node = 0; node < e.nodes.len; node++) {
     e.holder = node; e.module = e.nodes.ptr[node].module;
     const MsFunc *func = e.nodes.ptr[node].func;
-    if (func != NULL) ms_walk_block(&visitor, func->body);
-    else if (e.nodes.ptr[node].decl->kind == MS_D_CONST) ms_walk_expr(&visitor, e.nodes.ptr[node].decl->u.konst.value);
+    const MsDecl *decl = e.nodes.ptr[node].decl;
+    if (func != NULL) {
+      const MsFacts *facts = &e.program->modules.ptr[e.module].facts;
+      for (uint32_t p = 0; p < func->params.len; p++) {
+        const MsParam *param = func->params.ptr[p];
+        if (param->moving) note_implicit_cleanup(&e, ms_facts_type(facts, param->id), param->pos);
+      }
+      if (decl->kind == MS_D_IMPL) {
+        const MsMethod *method = ms_method_of_func(func);
+        if (method->consuming) {
+          const MsMethodEntry *entry = ms_check_method_at(e.program, e.module, method->id);
+          if (entry != NULL) note_implicit_cleanup(&e, entry->receiver, method->pos);
+        }
+      }
+      ms_walk_block(&visitor, func->body);
+    } else if (decl->kind == MS_D_CONST) {
+      ms_walk_expr(&visitor, decl->u.konst.value);
+    } else if (decl->kind == MS_D_TYPE || decl->kind == MS_D_ENUM) {
+      link_type_cleanup(&e, e.module, decl);
+    }
   }
-  /* `last_holder[callee]` is the holder + 1 that last took an edge to it, so each holder keeps one edge per callee */
+  /* `last_holder[callee]` is the holder + 1 that last took an edge to it; `last_slot[callee]` is its slot in `edges`. */
   uint32_t *last_holder = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, e.nodes.len + 1);
+  uint32_t *last_slot = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, e.nodes.len + 1);
   for (size_t i = 0; i < e.edges.len;) {
     const uint32_t node = e.edges.ptr[i].node;
     size_t end = i;
@@ -526,9 +598,17 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
     uint32_t count = 0;
     for (size_t at = i; at < end; at++) {
       const uint32_t callee = e.edges.ptr[at].callee;
-      if (last_holder[callee] == node + 1) continue;
+      if (last_holder[callee] == node + 1) {
+        ReachEdge *prev = &edges[last_slot[callee]];
+        if (prev->implicit && !e.edges.ptr[at].implicit) {
+          prev->pos = e.edges.ptr[at].pos;
+          prev->implicit = false;
+        }
+        continue;
+      }
       last_holder[callee] = node + 1;
-      edges[count++] = (ReachEdge){.callee = callee, .pos = e.edges.ptr[at].pos};
+      last_slot[callee] = count;
+      edges[count++] = (ReachEdge){.callee = callee, .pos = e.edges.ptr[at].pos, .implicit = e.edges.ptr[at].implicit};
     }
     e.nodes.ptr[node].edges = edges; e.nodes.ptr[node].edge_count = count;
     i = end;

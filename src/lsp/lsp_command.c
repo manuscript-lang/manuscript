@@ -98,6 +98,7 @@ static void handle_initialize(Session *session, const MsJson *id, const MsJson *
   if (root != NULL && root->text.len > 0 && !lsp_uri_is_malformed_file(root->text)) {
     MsStrBuild path = ms_strbuild_new();
     lsp_uri_filename(root->text, &path);
+    lsp_canonicalize_path(&path);
     root_list_push(&session->roots, ms_string_from_span(ms_strbuild_span(&path)));
     ms_strbuild_free(&path);
   }
@@ -107,6 +108,7 @@ static void handle_initialize(Session *session, const MsJson *id, const MsJson *
     if (uri == NULL || lsp_uri_is_malformed_file(uri->text)) continue;
     MsStrBuild path = ms_strbuild_new();
     lsp_uri_filename(uri->text, &path);
+    lsp_canonicalize_path(&path);
     root_list_push(&session->roots, ms_string_from_span(ms_strbuild_span(&path)));
     ms_strbuild_free(&path);
   }
