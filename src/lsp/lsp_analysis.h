@@ -91,6 +91,9 @@ MsSpan lsp_absolute_file(MsArena *arena, MsSpan source_root, MsSpan file);
 /* The URI an editor opened `path` under, else its `file:` URI; copied into `arena`. */
 MsSpan lsp_path_uri(const LspDocList *docs, MsArena *arena, MsSpan path);
 
+/* Canonicalizes `path` (or its parent directory if it does not yet exist) to its real path. */
+void lsp_canonicalize_path(MsStrBuild *path);
+
 LspDoc *lsp_doc_find(const LspDocList *docs, MsSpan uri);
 /* Stores the document, replacing an earlier version. */
 void lsp_doc_set(LspDocList *docs, MsSpan uri, int64_t version, MsSpan text);

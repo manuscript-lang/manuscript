@@ -52,10 +52,10 @@ static int compare_path(const void *left, const void *right) {
 MsSpan lsp_project_root(MsArena *arena, MsSpan dir) {
   MsSpan at = dir;
   while (at.len > 0) {
-    if (ms_path_kind(ms_message_format(arena, "%S/ms.toml", at, (MsSpan){0})) == MS_PATH_FILE) return at;
-    size_t cut = at.len;
-    while (cut > 0 && at.ptr[cut - 1] != '/') cut--;
-    at = ms_span_of(at.ptr, cut > 1 ? cut - 1 : 0);
+    const bool has_sep = ms_path_is_separator(at.ptr[at.len - 1]);
+    const MsSpan manifest = ms_message_format(arena, has_sep ? "%Sms.toml" : "%S/ms.toml", at, (MsSpan){0});
+    if (ms_path_kind(manifest) == MS_PATH_FILE) return at;
+    at = ms_path_parent(at);
   }
   return dir;
 }

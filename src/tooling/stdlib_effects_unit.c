@@ -540,10 +540,108 @@ static void test_overlay_noncanonical_path(void) {
   ms_arena_free(&arena);
 }
 
+static void test_implicit_cleanup_wrappers_and_drop(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_cleanup.ms"), &entry_path);
+  const char *src =
+      "import DescriptorSource from \"@std/io/io.ms\"\n\n"
+      "type FdBox {\n\tsrc DescriptorSource\n}\n\n"
+      "enum FdHolder {\n\tHeld(src DescriptorSource)\n\tEmpty\n}\n\n"
+      "type CustomDrop {\n\tid Int\n}\n\n"
+      "// ms: effect custom.cleanup\n"
+      "fn move CustomDrop.drop() Void {\n\tvoid self.id\n}\n\n"
+      "fn peek(s &DescriptorSource) Int {\n\treturn s.id\n}\n\n"
+      "fn via_struct() Void {\n\tb := FdBox(DescriptorSource(0))\n\tvoid b.src.id\n}\n\n"
+      "fn via_enum() Void {\n\th := FdHolder.Held(DescriptorSource(0))\n\tvoid h\n}\n\n"
+      "fn via_list() Void {\n\txs := [DescriptorSource(0)]\n\tvoid xs.length()\n}\n\n"
+      "fn via_temp() Void {\n\tvoid DescriptorSource(0).id\n}\n\n"
+      "fn via_move_param(s DescriptorSource) Void {\n\tvoid s.id\n}\n\n"
+      "fn via_drop() Void {\n\td := CustomDrop(1)\n\tvoid d.id\n}\n\n"
+      "fn main() Int {\n\treturn 0\n}\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  const bool loaded = ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts);
+  if (!loaded || checked.findings.len > 0) (void)ms_checked_input_report(&checked);
+  CHECK(loaded);
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    const MsModuleInfo *mod = &checked.program.modules.ptr[0];
+    size_t checked_fns = 0;
+    for (uint32_t d = 0; d < mod->tree->ndecls; d++) {
+      const MsDecl *decl = mod->tree->decls[d];
+      if (decl->kind != MS_D_FN) continue;
+      const MsSpan name = ms_names_span(checked.program.names, decl->u.fn.name);
+      const uint32_t node = ms_reach_find(&reach, 0, decl->id);
+      CHECK(node != UINT32_MAX);
+      if (node == UINT32_MAX) continue;
+      if (ms_span_is_text(name, "peek")) {
+        CHECK(reach.declared[node].count == 0);
+        checked_fns++;
+      } else if (ms_span_is_text(name, "via_drop")) {
+        CHECK(effect_names_has(&reach.declared[node], ms_span_of_text("custom.cleanup")));
+        checked_fns++;
+      } else if (!ms_span_is_text(name, "main")) {
+        CHECK(effect_names_has(&reach.declared[node], ms_span_of_text("ffi")));
+        checked_fns++;
+      }
+    }
+    CHECK(checked_fns == 7);
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
+static void test_file_header_allow_fix_spacing(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_header_space.ms"), &entry_path);
+  const char *src = "// ms:allow_effect std.fs.read\n\n"
+                    "import (\n\tread_file, write_file from \"@std/os/fs.ms\",\n)\n\n"
+                    "fn update(path &String) Void! {\n"
+                    "\told := read_file(path).wait()?\n"
+                    "\treturn write_file(path, old).wait()\n"
+                    "}\n\n"
+                    "fn main() Int {\n\treturn 0\n}\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    MsLintFindingList lint = {0};
+    ms_lint_modules(&arena, &checked.program, &checked.graph.lint, &lint);
+    bool checked_fix = false;
+    for (size_t i = 0; i < lint.len; i++) {
+      if (!ms_span_is_text(ms_span_of_text(lint.ptr[i].code), "MSL116")) continue;
+      checked_fix = true;
+      CHECK(lint.ptr[i].has_fix);
+      CHECK(lint.ptr[i].fix_pos.line == 2);
+      CHECK(ms_span_is_text(lint.ptr[i].replacement, "// ms: allow_effect std.fs.write\n"));
+    }
+    CHECK(checked_fix);
+    ms_lint_finding_list_free(&lint);
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
+  test_implicit_cleanup_wrappers_and_drop();
   test_file_header_allow_fix();
+  test_file_header_allow_fix_spacing();
   test_effective_permits_intersection();
   test_guide_surfaces_method_effects();
   test_overlay_noncanonical_path();

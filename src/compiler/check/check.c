@@ -449,14 +449,36 @@ static void target_implementors(const MsCheckProgram *program, const MsDef *cont
   for (size_t i = 0; contract != NULL && i < contract->operations.len; i++) ms_check_method_targets(program, concrete, contract->operations.ptr[i].name, visit, ctx);
 }
 
-void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx) {
-  target_implementors(program, target_contract_def(program, conversion->to), conversion->from, visit, ctx);
+static void cleanup_targets_walk(const MsCheckProgram *program, MsTy ty, MsName close, MsName drop, MsTargetFn visit, void *ctx) {
+  if (ty == MS_TY_NONE) return;
+  const MsTyTable *types = &program->types;
+  const MsTyRow *row = ms_ty_row(types, ty);
+  if (row->kind == MS_TY_PRIMITIVE || row->kind == MS_TY_INVALID || row->kind == MS_TY_VARIABLE || row->kind == MS_TY_FUNCTION) return;
+  if (row->builtin == (uint8_t)MS_BUILTIN_Ref || row->builtin == (uint8_t)MS_BUILTIN_Ptr ||
+      row->builtin == (uint8_t)MS_BUILTIN_ConstPtr || row->builtin == (uint8_t)MS_BUILTIN_CFn) return;
+  if (close != MS_NAME_EMPTY) ms_check_method_targets(program, ty, close, visit, ctx);
+  if (drop != MS_NAME_EMPTY) ms_check_method_targets(program, ty, drop, visit, ctx);
+  if ((row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0) {
+    const MsDef *def = ms_defs_get(&program->defs, row->def);
+    if (def != NULL && def->symbol < program->symbols.len) {
+      const MsSymbol *sym = &program->symbols.ptr[def->symbol];
+      if (sym->decl != NULL) visit(ctx, sym->module, sym->decl->id);
+    }
+  }
+  for (size_t i = 0; i < row->arg_count; i++) cleanup_targets_walk(program, types->args_pool.ptr[row->args_at + i], close, drop, visit, ctx);
 }
 
-static void target_closes(const MsCheckProgram *program, MsTy ty, uint32_t depth, MsTargetFn visit, void *ctx) {
-  MsName close = MS_NAME_EMPTY;
-  if (ms_names_find(program->names, ms_span_of_text("close"), &close)) ms_check_method_targets(program, ty, close, visit, ctx);
-  for (size_t i = 0; depth < 4 && i < ms_ty_arg_count(&program->types, ty); i++) target_closes(program, ms_ty_args(&program->types, ty)[i], depth + 1, visit, ctx);
+void ms_check_cleanup_targets(const MsCheckProgram *program, MsTy ty, MsTargetFn visit, void *ctx) {
+  MsName close = MS_NAME_EMPTY, drop = MS_NAME_EMPTY;
+  (void)ms_names_find(program->names, ms_span_of_text("close"), &close);
+  (void)ms_names_find(program->names, ms_span_of_text("drop"), &drop);
+  if (close == MS_NAME_EMPTY && drop == MS_NAME_EMPTY) return;
+  cleanup_targets_walk(program, ty, close, drop, visit, ctx);
+}
+
+void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx) {
+  target_implementors(program, target_contract_def(program, conversion->to), conversion->from, visit, ctx);
+  ms_check_cleanup_targets(program, conversion->from, visit, ctx);
 }
 
 static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars, size_t var_count, MsTargetFn visit, void *ctx) {
@@ -470,7 +492,7 @@ static void visit_bound_implementors(const MsCheckProgram *program, const MsCall
 
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
   if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) return;
-  for (uint32_t i = 0; i < call->type_arg_count; i++) target_closes(program, call->type_args[i], 0, visit, ctx);
+  for (uint32_t i = 0; i < call->type_arg_count; i++) ms_check_cleanup_targets(program, call->type_args[i], visit, ctx);
   if (call->callee.kind == MS_REF_FUNCTION) {
     if (call->callee.decl.module < program->modules.len) {
       const MsModuleInfo *info = &program->modules.ptr[call->callee.decl.module];
