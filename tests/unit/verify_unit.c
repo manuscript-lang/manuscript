@@ -233,10 +233,129 @@ static void test_malformed_law_signature(void) {
   ms_arena_free(&arena);
 }
 
+static void test_nested_records_strings_and_loop_families(void) {
+  static const char SRC[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "\n"
+      "type Wallet {\n"
+      "  owner String\n"
+      "  bal Balance\n"
+      "}\n"
+      "\n"
+      "type Balance {\n"
+      "  available Int\n"
+      "  held Int\n"
+      "}\n"
+      "\n"
+      "fn Wallet.invariant() Bool {\n"
+      "  return self.owner.length() > 0 and self.bal.available >= 0 and self.bal.held >= 0 and self.bal.available + self.bal.held <= 1000000\n"
+      "}\n"
+      "\n"
+      "fn Wallet.transition(next Wallet) Bool {\n"
+      "  return next.owner == self.owner and next.bal.available + next.bal.held == self.bal.available + self.bal.held\n"
+      "}\n"
+      "\n"
+      "fn new_wallet(owner String, initial Int) Wallet? {\n"
+      "  if owner.length() == 0 or initial < 0 or initial > 1000000 {\n"
+      "    return null\n"
+      "  }\n"
+      "  return Wallet(owner: owner, bal: Balance(available: initial, held: 0))\n"
+      "}\n"
+      "\n"
+      "fn var Wallet.reserve(amt Int) Bool {\n"
+      "  if amt < 0 or amt > self.bal.available {\n"
+      "    return false\n"
+      "  }\n"
+      "  self.bal.available = self.bal.available - amt\n"
+      "  self.bal.held = self.bal.held + amt\n"
+      "  return true\n"
+      "}\n"
+      "\n"
+      "fn drain(budget, steps Int) Int {\n"
+      "  require(steps >= 0 and steps <= 1000 and budget >= steps * 2 and budget <= 1000000)\n"
+      "  var rem = budget\n"
+      "  for i in 0..steps {\n"
+      "    rem = rem - 2\n"
+      "  }\n"
+      "  return rem\n"
+      "}\n"
+      "\n"
+      "fn countdown(start Int) Int {\n"
+      "  require(start >= 0 and start <= 1000)\n"
+      "  var i = start\n"
+      "  var acc = 0\n"
+      "  while i > 0 {\n"
+      "    acc = acc + 3\n"
+      "    i = i - 1\n"
+      "  }\n"
+      "  return acc\n"
+      "}\n"
+      "\n"
+      "fn triangular(n Int) Int {\n"
+      "  require(n >= 0 and n <= 1000)\n"
+      "  var total = 0\n"
+      "  for i in 0..n {\n"
+      "    total = total + i\n"
+      "  }\n"
+      "  return total\n"
+      "}\n"
+      "\n"
+      "verify \"string concat length\" {\n"
+      "  a := given[String]()\n"
+      "  b := given[String]()\n"
+      "  require(a.length() <= 1000 and b.length() <= 1000)\n"
+      "  c := a + b\n"
+      "  prove(c.length() == a.length() + b.length())\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+
+  MsStrBuild lean = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, "set_option linter.unusedVariables false"));
+  CHECK(span_contains(out, "List UInt8"));
+  CHECK(span_contains(out, "theorem invariant_Wallet_reserve_"));
+  CHECK(span_contains(out, "theorem transition_Wallet_reserve_"));
+  CHECK(span_contains(out, "theorem constructor_Wallet_new_wallet_"));
+  CHECK(span_contains(out, "theorem precondSafe_drain_"));
+  CHECK(span_contains(out, "theorem precondSafe_countdown_"));
+  CHECK(span_contains(out, "theorem precondSafe_triangular_"));
+  CHECK(span_contains(out, "theorem verify_0_"));
+
+  /* Topological type emission: inner Balance (f_0 : Int) must precede outer Wallet (f_0 : List UInt8). */
+  size_t bal_pos = 0;
+  size_t wal_pos = 0;
+  CHECK(ms_span_find(out, ms_span_of_text("f_0 : Int"), &bal_pos));
+  CHECK(ms_span_find(out, ms_span_of_text("f_0 : List UInt8"), &wal_pos));
+  CHECK(bal_pos < wal_pos);
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
   test_malformed_law_signature();
+  test_nested_records_strings_and_loop_families();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;
