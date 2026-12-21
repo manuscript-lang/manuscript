@@ -4,7 +4,6 @@
  * - Pure stream/handle operations do not leak ambient effects; capability constructors and value-type methods declare theirs.
  * - `ms search` / `MsGuide` surfaces method-level effects consistently with `ms_check_effects`. */
 #include <stdio.h>
-#include <string.h>
 
 #include "base/arena.h"
 #include "base/file.h"
@@ -14,6 +13,7 @@
 #include "tooling/doc_comment.h"
 #include "tooling/effects_reach.h"
 #include "tooling/guide.h"
+#include "tooling/lint.h"
 
 static int failures = 0;
 
@@ -402,9 +402,55 @@ static void test_guide_surfaces_method_effects(void) {
   ms_arena_free(&arena);
 }
 
+static void test_file_header_allow_fix(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_header.ms"), &entry_path);
+  const char *src = "// ms: allow_effect std.fs.read\n\n"
+                    "import (\n\tread_file, write_file from \"@std/os/fs.ms\",\n)\n\n"
+                    "fn update(path &String) Void! {\n"
+                    "\told := read_file(path).wait()?\n"
+                    "\treturn write_file(path, old).wait()\n"
+                    "}\n\n"
+                    "fn main() Int {\n\treturn 0\n}\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    CHECK(reach.violation_count == 1);
+    if (reach.violation_count == 1) {
+      CHECK(reach.violations[0].file_header);
+      CHECK(ms_span_is_text(reach.violations[0].effect, "std.fs.write"));
+    }
+    MsLintFindingList lint = {0};
+    ms_lint_modules(&arena, &checked.program, &checked.graph.lint, &lint);
+    bool checked_fix = false;
+    for (size_t i = 0; i < lint.len; i++) {
+      if (!ms_span_is_text(ms_span_of_text(lint.ptr[i].code), "MSL116")) continue;
+      checked_fix = true;
+      CHECK(span_contains_text(lint.ptr[i].message, "in the file header"));
+      CHECK(lint.ptr[i].has_fix);
+      CHECK(lint.ptr[i].fix_pos.line == 2);
+      CHECK(ms_span_is_text(lint.ptr[i].replacement, "// ms: allow_effect std.fs.write\n"));
+    }
+    CHECK(checked_fix);
+    ms_lint_finding_list_free(&lint);
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
+  test_file_header_allow_fix();
   test_guide_surfaces_method_effects();
   return failures == 0 ? 0 : 1;
 }
