@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.console.write
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
@@ -9,7 +8,8 @@ import (
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	stdout, stdout_bytes from "@std/io/io.ms",
 	FileHandle, OpenMode, OpenOptions, open, remove, rename, stat from "@std/os/fs.ms",
-	now from "@std/time.ms",
+
+	msstd_os_wall_clock from "@std/internal/abi/process.ms",
 )
 
 // Severity levels accepted by a logger, ordered from Trace through Fatal.
@@ -64,8 +64,8 @@ fn level_value(level LogLevel) Int {
 
 // Milliseconds since the Unix epoch, the unit of the `time` field.
 fn now_ms() Int {
-	now := now()
-	return now.seconds * 1000 + now.nanos / 1000000
+	moment := msstd_os_wall_clock()
+	return moment.seconds * 1000 + moment.nanos / 1000000
 }
 
 fn bad_data(cause &Error) Error {
@@ -325,6 +325,7 @@ export type LoggerOptions {
 
 // Creates a logger that owns `transport`, with the level, timestamp and record-size
 // settings in `options`.
+// ms: effect std.clock.read
 export fn create(transport Transport, options &LoggerOptions = LoggerOptions()) Logger {
 	return Logger(options.level, options.timestamp, transport, options.max_bytes, null)
 }
@@ -419,6 +420,7 @@ An existing file is appended to, and its current size counts toward `max_bytes`.
 Example: `create(rotating_file_transport("app.log", max_bytes: 1048576, keep: 5))`.
 */
 // ms: effect std.fs.write
+// ms: effect std.fs.delete
 export fn rotating_file_transport(path &PathLike, max_bytes, keep UInt) Transport! {
 	if max_bytes == 0 {
 		return error(Error("logging: invalid input", kind: "EINVAL"))

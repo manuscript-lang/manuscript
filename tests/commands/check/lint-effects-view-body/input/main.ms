@@ -1,12 +1,9 @@
 import (
-	Bytes from "@std/bytes.ms",
-	ReadStream from "@std/io/io.ms",
-	lines from "@std/io/steps.ms",
-	collect from "@std/io/streams.ms",
+	HostTree, WalkEntry, walk from "@std/os/tree.ms",
 )
 
-fn gather(input ReadStream[Bytes]) List[String]! {
-	return collect(lines(input, null), null)
+fn list_paths(tree HostTree) List[WalkEntry]! {
+	return walk(tree)
 }
 
 fn main() Int {

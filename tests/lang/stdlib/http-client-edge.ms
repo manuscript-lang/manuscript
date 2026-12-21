@@ -184,7 +184,6 @@ test "cross-origin redirect drops credentials" {
 	res.close()?
 }
 
-// ms: allow_effect std.clock.read
 fn raw_reply_once(var listener &Listener, raw Bytes) Void! {
 	var conn = listener.accept(5.seconds()).wait()?
 	void recv(conn, 2.seconds())?
@@ -193,7 +192,6 @@ fn raw_reply_once(var listener &Listener, raw Bytes) Void! {
 	return conn.close()
 }
 
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.net.listen
 fn send_raw_and_request(
 	client &HttpClient, raw &Bytes, method &HttpMethod = HttpMethod.Get,

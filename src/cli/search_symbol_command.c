@@ -91,6 +91,21 @@ static int64_t compare_rank(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return (int64_t)((const Described *)(const void *)a)->rank - (int64_t)((const Described *)(const void *)b)->rank;
 }
 
+static MsSpan format_effects(MsArena *arena, const MsGuideMatch *m) {
+  if ((!ms_span_is_text(m->kind, "fn") && !ms_span_is_text(m->kind, "operation")) || m->effects.len == 0) {
+    return ms_span_of_text("");
+  }
+  MsStrBuild effects = ms_strbuild_new();
+  ms_strbuild_append_text(&effects, "effects: ");
+  for (size_t e = 0; e < m->effects.len; e++) {
+    ms_strbuild_append_text(&effects, e > 0 ? ", " : "");
+    ms_strbuild_append(&effects, m->effects.ptr[e]);
+  }
+  const MsSpan result = ms_arena_copy(arena, ms_strbuild_span(&effects));
+  ms_strbuild_free(&effects);
+  return result;
+}
+
 static DescribedList library_matches(MsArena *arena, const MsGuide *guide, MsSpan query, size_t words, size_t limit, size_t project) {
   const MsGuideMatches concept = ms_guide_search(arena, guide, query, 50);
   DescribedList library = {0};
@@ -102,19 +117,10 @@ static DescribedList library_matches(MsArena *arena, const MsGuide *guide, MsSpa
     if (rank < 0) {
       continue;
     }
-    MsStrBuild effects = ms_strbuild_new();
-    if (ms_span_is_text(m->kind, "fn") && m->effects.len > 0) {
-      ms_strbuild_append_text(&effects, "effects: ");
-      for (size_t e = 0; e < m->effects.len; e++) {
-        ms_strbuild_append_text(&effects, e > 0 ? ", " : "");
-        ms_strbuild_append(&effects, m->effects.ptr[e]);
-      }
-    }
     described_list_push(arena, &library,
                         (Described){.name = m->path, .kind = m->kind, .definition = ms_message_format(arena, "std:%S", m->module, (MsSpan){0}),
                                     .type = ms_text_one_spaced(arena, m->signature), .doc = m->doc,
-                                    .effects = ms_arena_copy(arena, ms_strbuild_span(&effects)), .rank = (size_t)rank});
-    ms_strbuild_free(&effects);
+                                    .effects = format_effects(arena, m), .rank = (size_t)rank});
   }
   if (words > 1 || (library.len == 0 && project == 0)) {
     /* Words rather than a name: top up with the meaning-based ranking. */
@@ -128,19 +134,10 @@ static DescribedList library_matches(MsArena *arena, const MsGuide *guide, MsSpa
         continue;
       }
       const MsGuideMatch *m = &concept.ptr[i];
-      MsStrBuild effects = ms_strbuild_new();
-      if (ms_span_is_text(m->kind, "fn") && m->effects.len > 0) {
-        ms_strbuild_append_text(&effects, "effects: ");
-        for (size_t e = 0; e < m->effects.len; e++) {
-          ms_strbuild_append_text(&effects, e > 0 ? ", " : "");
-          ms_strbuild_append(&effects, m->effects.ptr[e]);
-        }
-      }
       described_list_push(arena, &library,
                           (Described){.name = m->path, .kind = m->kind, .definition = ms_message_format(arena, "std:%S", m->module, (MsSpan){0}),
                                       .type = ms_text_one_spaced(arena, m->signature), .doc = m->doc,
-                                      .effects = ms_arena_copy(arena, ms_strbuild_span(&effects)), .rank = 5});
-      ms_strbuild_free(&effects);
+                                      .effects = format_effects(arena, m), .rank = 5});
     }
   }
   if (library.len > 1) {

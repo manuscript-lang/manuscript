@@ -1,9 +1,8 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	Duration, monotonic from "@std/time.ms",
+	Duration from "@std/time.ms",
 
 	ms_fd_read, ms_fd_write, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
 	msrt_io_write_bytes_stderr, msrt_task_read_ctl, msstd_io_flush_stdout,
@@ -12,6 +11,7 @@ import (
 	resource_closed from "@std/internal/runtime/errors.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
+	monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
 
 // ---- Streams ------------------------------------------------------------------------------------------------------
@@ -94,9 +94,9 @@ fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 	var nanos = bound.nanos
 	if nanos < 0 { nanos = 0 }
 
-	started := monotonic()
+	started := monotonic_ns()
 	got := next_within(source, nanos)
-	if got.is_error() and monotonic().difference(started).compare(bound) >= 0 {
+	if got.is_error() and nanos_left(started, nanos.to_uint64() or 0) == 0 {
 		return error(Error("read timed out", kind: "ETIMEDOUT"))
 	}
 

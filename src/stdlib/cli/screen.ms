@@ -1,5 +1,3 @@
-// ms: allow_effect std.console.read
-
 /*
 Diffed redraw of a block of terminal rows.
 
@@ -24,8 +22,9 @@ fn main() Void! {
 ```
 */
 import (
-	RawTerminal, terminal_size from "@std/cli/terminal.ms",
+	RawTerminal from "@std/cli/terminal.ms",
 
+	msstd_terminal_size from "@std/internal/abi/runtime.ms",
 	esc from "@std/internal/text/ascii.ms",
 )
 
@@ -123,7 +122,7 @@ fn var Screen.render(rows &List[String], cursor_row, cursor_column UInt) String 
 fn var Screen.reset() Void {
 	self.previous = List[String]()
 	self.cursor_row = 0
-	if size := terminal_size() { self.height = size.rows }
+	if size := msstd_terminal_size() { self.height = size.rows }
 }
 
 // Updates the terminal height after a `Resize` event.
@@ -136,7 +135,7 @@ fn var Screen.resize(rows UInt) Void {
 // ms: effect std.console.read
 export fn screen() Screen {
 	var rows UInt = 24
-	if size := terminal_size() { rows = size.rows }
+	if size := msstd_terminal_size() { rows = size.rows }
 	return Screen(height: rows)
 }
 

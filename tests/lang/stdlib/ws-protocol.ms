@@ -1,6 +1,5 @@
 // conform: tags=testing,tier-io
 // conform: phase=test
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.net.connect
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",

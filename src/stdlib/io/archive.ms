@@ -1,4 +1,3 @@
-// ms: allow_effect std.clock.read
 // ms: allow_effect ffi
 
 import (

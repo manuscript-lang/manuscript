@@ -145,6 +145,14 @@ static void doc_decl_json(MsStrBuild *out, const MsApiDecl *d) {
       doc_field(out, "            ", "signature", m->signature, true);
       doc_field(out, "            ", "doc", m->doc, true);
       doc_field(out, "            ", "contract", m->contract, false);
+      if (m->effects.len > 0) {
+        ms_strbuild_append_text(out, ",\n            \"effects\": [");
+        for (size_t e = 0; e < m->effects.len; e++) {
+          ms_strbuild_append_text(out, e > 0 ? ", " : "");
+          ms_json_string(out, m->effects.ptr[e]);
+        }
+        ms_strbuild_append_byte(out, ']');
+      }
       ms_strbuild_append_text(out, i + 1 < d->members.len ? "\n          },\n" : "\n          }\n");
     }
     ms_strbuild_append_text(out, "          ]");

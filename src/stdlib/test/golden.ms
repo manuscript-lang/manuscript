@@ -47,6 +47,9 @@ fn first_difference(expected, actual &String) String {
 // Compares `actual`, text or bytes, with the golden file at `path`. Under
 // `MS_UPDATE_GOLDEN=1` it rewrites the file instead. A mismatch names the file and the
 // first differing line, or the first differing byte when either side is not UTF-8.
+// ms: effect std.env.read
+// ms: effect std.fs.read
+// ms: effect std.fs.write
 export fn expect_golden(
 	path &PathLike, actual &Writable, site &String = caller_site()
 ) Void! {

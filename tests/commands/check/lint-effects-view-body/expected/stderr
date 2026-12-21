@@ -1,5 +1,5 @@
-<DIR>/main.ms:9:12: warning MSL116: `gather` reaches std.clock.read: gather -> collect -> ReadStream.next -> read_bounded -> monotonic; permit it with `// ms: allow_effect std.clock.read`, move the call to the caller, or take a capability parameter
+<DIR>/main.ms:6:17: warning MSL116: `list_paths` reaches std.fs.read: list_paths -> HostTree.children; permit it with `// ms: allow_effect std.fs.read`, move the call to the caller, or take a capability parameter
    |
- 9 |     return collect(lines(input, null), null)
-   |            ^
+ 6 |     return walk(tree)
+   |                 ^
 1 warning; warnings do not fail ms check --only lint; pass --deny-warnings to fail on them

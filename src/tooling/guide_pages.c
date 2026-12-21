@@ -343,6 +343,14 @@ static bool member_page(MsArena *arena, const MsApiModule *m, const MsApiDecl *d
     }
     ms_strbuild_append(&b, ms_message_format(arena, "%S.%S (%S)\n%S\n", d->name, member->name, m->path,
                                              clip_lines(arena, trim_newlines_end(member->signature), 6)));
+    if (member->effects.len > 0) {
+      ms_strbuild_append_text(&b, "effects: ");
+      for (size_t e = 0; e < member->effects.len; e++) {
+        ms_strbuild_append_text(&b, e > 0 ? ", " : "");
+        ms_strbuild_append(&b, member->effects.ptr[e]);
+      }
+      ms_strbuild_append_byte(&b, '\n');
+    }
     const MsSpan doc = cap_doc(arena, member->doc, 800);
     if (doc.len > 0) {
       ms_strbuild_append(&b, doc);
@@ -525,9 +533,10 @@ static Entries standard_index(MsArena *arena, const MsGuide *guide) {
       entries_push(arena, &index, entry);
       for (size_t k = 0; k < d->members.len; k++) {
         const MsApiMember *member = &d->members.ptr[k];
-        entries_push(arena, &index,
-                     new_entry(arena, module->path, short_module, ms_message_format(arena, "%S.%S", d->name, member->name),
-                               member->kind, member->signature, member->doc));
+        Entry mentry = new_entry(arena, module->path, short_module, ms_message_format(arena, "%S.%S", d->name, member->name),
+                                 member->kind, member->signature, member->doc);
+        mentry.effects = &member->effects;
+        entries_push(arena, &index, mentry);
       }
     }
   }

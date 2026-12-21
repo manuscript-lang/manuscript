@@ -573,6 +573,7 @@ export fn with_request_headers(var exchange &HttpExchange, request HttpHeaders) 
 // is 1 to 128 visible ASCII characters (no spaces), otherwise a new UUID. The id is set
 // on the request headers the wrapped exchange reports, where handlers and later
 // middleware read it, and added to the response as `X-Request-Id`.
+// ms: effect std.random.read
 export fn request_id() fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void! {
 	return fn(
 		var exchange &HttpExchange,
@@ -615,6 +616,7 @@ type AccessEntry {
 // request, with the method, path, protocol, response status, body bytes written and
 // duration in milliseconds. A handler that sends nothing is logged as 204 and one that
 // fails before sending as 500. A logging failure never fails the request.
+// ms: effect std.clock.read
 export fn access_log(
 	logger Logger
 ) fn(var &HttpExchange, fn(var &HttpExchange) Void!) Void! {

@@ -70,6 +70,7 @@ fn var Histogram.record_duration(elapsed &Duration) Void {
 // Runs `work`, records how long it took in nanoseconds on the monotonic clock, and
 // returns its result. A normal return, including an error Result, is recorded; a
 // fault or cancellation that prevents returning is not.
+// ms: effect std.clock.read
 fn var Histogram.time[T](work fn() T) T {
 	started := monotonic()
 	result := work()

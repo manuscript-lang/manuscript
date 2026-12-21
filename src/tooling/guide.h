@@ -10,6 +10,7 @@
 /* A field, case or operation with its source description. */
 typedef struct MsApiMember {
   MsSpan name, kind, signature, doc, contract;
+  MsSpans effects;
 } MsApiMember;
 MS_AVEC(MsApiMembers, ms_api_members, MsApiMember)
 

@@ -1,5 +1,3 @@
-// ms: allow_effect std.clock.read
-
 // Server-Sent Events decoder implemented in Manuscript.
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",

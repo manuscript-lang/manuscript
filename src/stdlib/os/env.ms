@@ -1,6 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.env.read
-// ms: allow_effect std.env.write
 
 import (
 	msstd_process_environment_map from "@std/internal/abi/process.ms",

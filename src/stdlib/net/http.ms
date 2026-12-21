@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
 
 import (
 	Bytes, join from "@std/bytes.ms",

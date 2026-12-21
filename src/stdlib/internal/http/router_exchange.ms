@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
 
 // The in-process exchanges and shared state behind `Router.call` and the middleware in
 // router.ms: slots, the test exchange, and the tap that counts what an exchange sends.

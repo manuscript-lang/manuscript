@@ -118,6 +118,7 @@ export type HostTree {
 }
 
 // Reads a file below the root from the host disk; failures are the host's `Error`.
+// ms: effect std.fs.read
 fn HostTree.read(path &String, max_bytes UInt?) Bytes! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
@@ -126,6 +127,7 @@ fn HostTree.read(path &String, max_bytes UInt?) Bytes! {
 }
 
 // Lists a directory below the root from the host disk, sorted by name.
+// ms: effect std.fs.read
 fn HostTree.children(path &String, max_entries UInt?) List[DirectoryEntry]! {
 	inside := clean(path)?
 	full := child_path(self.root, inside)
@@ -144,6 +146,7 @@ fn confine_host(root_dir, full &String) Void! {
 }
 
 // Returns a tree over the directory `root` of the host filesystem.
+// ms: effect std.fs.read
 export fn host_tree(root &String) HostTree {
 	return HostTree(root.clone())
 }

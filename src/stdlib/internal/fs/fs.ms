@@ -1,5 +1,4 @@
 // ms: allow_effect ffi
-// ms: allow_effect std.clock.read
 // ms: allow_effect std.fs.delete
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
@@ -10,7 +9,6 @@ import (
 	ReadStream, WriteStream from "@std/io/io.ms",
 	CopyOptions, FileEvent, FileEventKind, FileHandle, OpenMode, OpenOptions,
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
-	now from "@std/time.ms",
 
 	PATH_READLINK, PATH_REALPATH, ms_fs_file_free, ms_fs_path_resolve, ms_fs_watch_free,
 	ms_fs_watch_next, ms_io_read, msstd_fs_file_write,
@@ -18,6 +16,7 @@ import (
 	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
 	already_exists, invalid_input from "@std/internal/runtime/errors.ms",
+	monotonic_ns from "@std/internal/time/clock.ms",
 )
 
 // Replacing a file atomically and moving a tree across filesystems, built on the public
@@ -71,11 +70,11 @@ export fn fs_replace_atomically(link &String, data &Bytes) Void! {
 	var mode UInt = 420
 	if info := existing { mode = info.permissions }
 
-	stamp := now()
+	stamp := monotonic_ns()
 	var attempt UInt = 0
 
 	while attempt < 16 {
-		temporary := temporary_name(path, f"{stamp.seconds}.{stamp.nanos}.{attempt}")
+		temporary := temporary_name(path, f"{stamp}.{attempt}")
 		attempt += 1
 
 		opened := open(

@@ -1,6 +1,5 @@
 // ms: allow_effect ffi
 // ms: allow_effect std.env.read
-// ms: allow_effect std.env.write
 // ms: allow_effect std.fs.read
 
 import (
