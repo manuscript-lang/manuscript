@@ -193,6 +193,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_Const:
     if (mir_lit_str(inst) || mir_lit_bytes(inst) || mir_lit_view(inst)) { *handled = false; return true; }
+    if (mir_const_is_undef(inst)) { zero_value(cx, inst->res); return true; }
     if (inst->imm.tag == MI_BOOL) clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
     else if (inst->imm.tag == MI_FLOAT) { double val; const int64_t bits = inst->imm.i; __builtin_memcpy(&val, &bits, sizeof val); clx_set(cx, inst->res, 0, cl_f64const(f, val)); }
     else if (inst->imm.tag == MI_INT) clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
@@ -214,7 +215,6 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)out.len);
     return true;
   }
-  case MOP_Undef: zero_value(cx, inst->res); return true;
   default: *handled = false; return true;
   }
 }
@@ -619,6 +619,16 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
       cl_copy_dyn(f, block, clx_get(cx, inst->args[0], 0), size);
       clx_set(cx, inst->res, 0, block); clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, MIR_IFACE_TAG_BOX))); return true;
     }
+    if (mir_iface_is_is(inst)) {
+      if (inst->imm.a >= cx->module->vtables.len) { cx->why = "vtable out of range"; return false; }
+      const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
+      if (vt->type_id != 0) {
+        const cl_val actual = cl_load(cx->fb, CL_I64, CL_NOTRAP, untag(cx, inst->args[0]), (int32_t)((vt->nmethods + 3) * 8));
+        clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, actual, cl_iconst(cx->fb, CL_I64, (int64_t)vt->type_id))); return true;
+      }
+      cl_val want = {0}; if (!vtable_word(cx, inst->imm.a, &want)) return false;
+      clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, untag(cx, inst->args[0]), want)); return true;
+    }
     const MirTy type = clx_value_type(cx, inst->args[0]); const bool borrow = mir_iface_is_borrow(inst);
     const bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     cl_val table = {0}; if (!vtable_word(cx, inst->imm.a, &table)) return false;
@@ -632,17 +642,9 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     const cl_val table = untag(cx, inst->args[0]), copier = cl_load(cx->fb, CL_I64, CL_NOTRAP, table, (int32_t)(8 * (1 + cx->module->ifaces.ptr[data->id].nmethods)));
     clx_set(cx, inst->res, 0, call_word(cx, copier, clx_get(cx, inst->args[0], 0), true)); clx_set(cx, inst->res, 1, table); return true;
   }
-  case MOP_IfaceIs: {
-    if (inst->imm.a >= cx->module->vtables.len) { cx->why = "vtable out of range"; return false; }
-    const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
-    if (vt->type_id != 0) {
-      const cl_val actual = cl_load(cx->fb, CL_I64, CL_NOTRAP, untag(cx, inst->args[0]), (int32_t)((vt->nmethods + 3) * 8));
-      clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, actual, cl_iconst(cx->fb, CL_I64, (int64_t)vt->type_id))); return true;
-    }
-    cl_val want = {0}; if (!vtable_word(cx, inst->imm.a, &want)) return false;
-    clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, untag(cx, inst->args[0]), want)); return true;
-  }
-  case MOP_IfaceDestroy: (void)call_word(cx, cl_load(cx->fb, CL_I64, CL_NOTRAP, untag(cx, inst->args[0]), 0), clx_get(cx, inst->args[0], 0), false); return true;
+  case MOP_Release:
+    if (!mir_release_is_iface_destroy(inst)) break;
+    (void)call_word(cx, cl_load(cx->fb, CL_I64, CL_NOTRAP, untag(cx, inst->args[0]), 0), clx_get(cx, inst->args[0], 0), false); return true;
   default: break;
   }
   *handled = false; return true;

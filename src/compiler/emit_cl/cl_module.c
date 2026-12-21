@@ -323,6 +323,14 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_AltGet: {
+    if (mir_alt_is_tag(inst)) {
+      cl_fn *f = cx->fb; const MirValue src = inst->args[0]; const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, src)); cl_val tag;
+      if (shape->niche == MIR_NICHE_STR) tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, cl_bor(f, clx_get(cx, src, 0), cl_bxor(f, clx_get(cx, src, 1), clx_const(cx, (int64_t)NONE_STRING_WORD))), clx_const(cx, 0)));
+      else if (shape->niche != MIR_NICHE_NONE) tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, clx_get(cx, src, 0), clx_const(cx, 0)));
+      else if (shape->alt == MIR_ALT_BOXED) tag = cl_load(f, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 0);
+      else { tag = clx_get(cx, src, 0); if (clx_reg_type((MirLeaf)shape->leaves.ptr[0]) == CL_I8) tag = cl_cast(f, CL_UEXTEND, CL_I64, tag); }
+      clx_set(cx, inst->res, 0, tag); return true;
+    }
     const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->args[0]));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     const MirAltField *field = &fields->fields[fields->case_start[inst->imm.b] + inst->imm.c];
@@ -330,14 +338,6 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
     uint32_t *offsets = mir_block_offsets(cx->arena, shape); const cl_val base = clx_arg(cx, inst, 0);
     for (uint32_t l = 0; l < field->nleaves; l++) { const uint32_t s = field->leaves[l]; clx_load_leaf(cx, (MirLeaf)shape->block.ptr[s], inst->res, l, base, (int32_t)offsets[s]); }
     return true;
-  }
-  case MOP_AltTag: {
-    cl_fn *f = cx->fb; const MirValue src = inst->args[0]; const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, src)); cl_val tag;
-    if (shape->niche == MIR_NICHE_STR) tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, cl_bor(f, clx_get(cx, src, 0), cl_bxor(f, clx_get(cx, src, 1), clx_const(cx, (int64_t)NONE_STRING_WORD))), clx_const(cx, 0)));
-    else if (shape->niche != MIR_NICHE_NONE) tag = cl_cast(f, CL_UEXTEND, CL_I64, cl_icmp(f, CL_NE, clx_get(cx, src, 0), clx_const(cx, 0)));
-    else if (shape->alt == MIR_ALT_BOXED) tag = cl_load(f, CL_I64, CL_NOTRAP, clx_arg(cx, inst, 0), 0);
-    else { tag = clx_get(cx, src, 0); if (clx_reg_type((MirLeaf)shape->leaves.ptr[0]) == CL_I8) tag = cl_cast(f, CL_UEXTEND, CL_I64, tag); }
-    clx_set(cx, inst->res, 0, tag); return true;
   }
   case MOP_Conv: {
     if (!mir_conv_alt_plain(inst) && !mir_conv_alt_borrow(inst)) { *handled = false; return true; }

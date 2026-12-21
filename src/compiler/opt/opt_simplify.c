@@ -183,12 +183,9 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     const uint32_t eff = d->op >= MOP_IAddChk ? MIR_E_FAULTS : d->op >= MOP_IAdd ? 0u : (uint32_t)mir_op_info[d->op].effects;
     return (eff & MIR_E_FAULTS) == 0 ? sf_set_const(fold, inst, true, 0) : true;
   }
-  case MOP_AltTag: {
-    const SfVal *d = inst->nargs > 0 ? sf_def(e, inst->args[0]) : NULL;
-    return d != NULL && d->is_alt ? sf_set_const(fold, inst, false, (int64_t)d->alt_case) : true;
-  }
   case MOP_AltGet: {
     const SfVal *d = inst->nargs > 0 ? sf_def(e, inst->args[0]) : NULL;
+    if (mir_alt_is_tag(inst)) return d != NULL && d->is_alt ? sf_set_const(fold, inst, false, (int64_t)d->alt_case) : true;
     return !mir_alt_is_take(inst) && d != NULL && d->is_alt && d->alt_plain && inst->imm.tag == MI_ALTFIELD && inst->imm.b == d->alt_case &&
            inst->res != MIR_NONE && inst->imm.c < d->alt_nargs ? sf_alias_to(fold, inst, d->alt_args[inst->imm.c]) : true;
   }

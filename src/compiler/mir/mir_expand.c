@@ -48,7 +48,7 @@ static uint32_t post_fn(Expander *e, uint32_t *cached, const char *name, const M
 static MirBlock push_exit_bad_block(Expander *e, const MirInst *inst, MirBlock join_at, MirBlockData bad) {
   const MirLoc loc = inst->loc; MirMode mode = MM_BORROW; (void)mir_result_mode(e->module, e->func, inst, &mode);
   bad.cold = true; bad.term_loc = loc;
-  const MirValue to_join[2] = {emit(e, &bad, MOP_Undef, NULL, 0, mode == MM_BORROW ? mir_imm_int(1) : mir_imm_none(), mir_value_ty(e->func, inst->res), loc),
+  const MirValue to_join[2] = {emit(e, &bad, MOP_Const, NULL, 0, (MirImm){.tag = MI_NONE, .a = mode == MM_BORROW ? 2u : 1u}, mir_value_ty(e->func, inst->res), loc),
                                emit(e, &bad, MOP_Const, NULL, 0, (MirImm){.tag = MI_BOOL, .a = 1}, MIR_BOOL, loc)};
   bad.term = (MirTerm){.kind = MT_BR, .value = MIR_NONE, .a = {.block = join_at, .args = mir_args_copy(e->module, to_join, 2), .nargs = 2}};
   const MirBlock at = e->fault_base + (MirBlock)e->faults.len; mir_block_list_push(&e->faults, bad); return at;
@@ -302,7 +302,7 @@ bool mir_expand(MirModule *module, bool checks) {
 
 /* ---- ownership shorthands ---- */
 
-static bool owned_expands(MirOp op) { return op == MOP_Release; }
+static bool owned_expands(const MirInst *inst) { return mir_release_is_mask(inst); }
 
 static void emit_free_call(MirModule *module, MirFunc *func, MirBlockData *out, MirLoc loc, MirValue ptr) {
   const MirTy p = MIR_PTR;
@@ -325,14 +325,14 @@ bool mir_expand_owned(MirModule *module) {
   for (size_t fi = 0; fi < module->funcs.len; fi++) {
     MirFunc *func = &module->funcs.ptr[fi]; bool has = false;
     for (size_t bi = 0; bi < func->blocks.len && !has; bi++)
-      for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len && !has; ii++) has = owned_expands((MirOp)func->blocks.ptr[bi].insts.ptr[ii].op);
+      for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len && !has; ii++) has = owned_expands(&func->blocks.ptr[bi].insts.ptr[ii]);
     if (!has) continue;
     if (!initialized) { mir_layouts_init(&layouts, module); initialized = true; }
     for (size_t bi = 0; bi < func->blocks.len; bi++) {
       MirBlockData *block = &func->blocks.ptr[bi], rebuilt = {0};
       for (size_t ii = 0; ii < block->insts.len; ii++) {
         const MirInst *inst = &block->insts.ptr[ii];
-        if (!owned_expands((MirOp)inst->op)) { mir_inst_list_push(&rebuilt.insts, *inst); continue; }
+        if (!owned_expands(inst)) { mir_inst_list_push(&rebuilt.insts, *inst); continue; }
         const MirLoc loc = inst->loc; const MirValue value = inst->args[0];
         if (mir_release_alt(inst)) release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b, inst->imm.c);
         else {

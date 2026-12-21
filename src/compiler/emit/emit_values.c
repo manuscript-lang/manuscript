@@ -103,6 +103,23 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_AltGet: {
+    if (mir_alt_is_tag(inst)) {
+      const MirValue src = inst->args[0];
+      const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, src));
+      if (shape->niche == MIR_NICHE_STR) {
+        uint32_t n = cx->next++;
+        ms_strbuild_printf(cx->out, "  %%t%u = xor i64 %%v%u.1, %lld\n  %%o%u = or i64 %%v%u, %%t%u\n  %%c%u = icmp ne i64 %%o%u, 0\n  %%v%u = zext i1 %%c%u to i64\n",
+                           n, src, (long long)NONE_STRING_WORD, n, src, n, n, n, inst->res, n);
+      } else if (shape->niche != MIR_NICHE_NONE) {
+        uint32_t n = cx->next++;
+        ms_strbuild_printf(cx->out, "  %%c%u = icmp ne i64 %%v%u, 0\n  %%v%u = zext i1 %%c%u to i64\n", n, src, inst->res, n);
+      } else if (shape->alt == MIR_ALT_BOXED) {
+        char base[24];
+        emit_pointer(cx, src, base, sizeof base);
+        ms_strbuild_printf(cx->out, "  %%v%u = load i64, ptr %s\n", inst->res, base);
+      } else emit_copy_leaf(cx, inst->res, 0, src, 0);
+      return true;
+    }
     const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->args[0]));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     const MirAltField *field = &fields->fields[fields->case_start[inst->imm.b] + inst->imm.c];
@@ -115,23 +132,6 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     emit_pointer(cx, inst->args[0], base, sizeof base);
     for (uint32_t l = 0; l < field->nleaves; l++)
       emit_load_leaf(cx, shape->block.ptr[field->leaves[l]], inst->res, l, emit_address(cx, base, offsets[field->leaves[l]]));
-    return true;
-  }
-  case MOP_AltTag: {
-    const MirValue src = inst->args[0];
-    const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, src));
-    if (shape->niche == MIR_NICHE_STR) {
-      uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%t%u = xor i64 %%v%u.1, %lld\n  %%o%u = or i64 %%v%u, %%t%u\n  %%c%u = icmp ne i64 %%o%u, 0\n  %%v%u = zext i1 %%c%u to i64\n",
-                         n, src, (long long)NONE_STRING_WORD, n, src, n, n, n, inst->res, n);
-    } else if (shape->niche != MIR_NICHE_NONE) {
-      uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%c%u = icmp ne i64 %%v%u, 0\n  %%v%u = zext i1 %%c%u to i64\n", n, src, inst->res, n);
-    } else if (shape->alt == MIR_ALT_BOXED) {
-      char base[24];
-      emit_pointer(cx, src, base, sizeof base);
-      ms_strbuild_printf(cx->out, "  %%v%u = load i64, ptr %s\n", inst->res, base);
-    } else emit_copy_leaf(cx, inst->res, 0, src, 0);
     return true;
   }
   case MOP_Conv: {
@@ -209,6 +209,22 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                          n, emit_builtin(cx, EMIT_ALLOC), n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
       return true;
     }
+    if (mir_iface_is_is(inst)) {
+      if (inst->imm.a >= cx->module->vtables.len) return false;
+      const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
+      untag(cx, inst->args[0], table, sizeof table);
+      if (vt->type_id != 0) {
+        const uint32_t n = cx->next++;
+        ms_strbuild_printf(cx->out, "  %%t%uid = add i64 %s, %u\n  %%p%uid = inttoptr i64 %%t%uid to ptr\n"
+                                    "  %%k%uid = load i64, ptr %%p%uid, align 8\n  %%v%u = icmp eq i64 %%k%uid, %lld\n",
+                           n, table, (vt->nmethods + 3) * 8, n, n, n, n, inst->res, n, (long long)vt->type_id);
+        return true;
+      }
+      char want[24];
+      if (!vtable_word(cx, inst->imm.a, want, sizeof want)) return false;
+      ms_strbuild_printf(cx->out, "  %%v%u = icmp eq i64 %s, %s\n", inst->res, table, want);
+      return true;
+    }
     MirTy type = emit_value_type(cx, inst->args[0]);
     bool borrow = mir_iface_is_borrow(inst);
     bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
@@ -245,23 +261,8 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, table, 8 * (1 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, lead, inst->res, n, inst->res, table);
     return true;
   }
-  case MOP_IfaceIs: {
-    if (inst->imm.a >= cx->module->vtables.len) return false;
-    const MirVtable *vt = &cx->module->vtables.ptr[inst->imm.a];
-    untag(cx, inst->args[0], table, sizeof table);
-    if (vt->type_id != 0) {
-      const uint32_t n = cx->next++;
-      ms_strbuild_printf(cx->out, "  %%t%uid = add i64 %s, %u\n  %%p%uid = inttoptr i64 %%t%uid to ptr\n"
-                                  "  %%k%uid = load i64, ptr %%p%uid, align 8\n  %%v%u = icmp eq i64 %%k%uid, %lld\n",
-                         n, table, (vt->nmethods + 3) * 8, n, n, n, n, inst->res, n, (long long)vt->type_id);
-      return true;
-    }
-    char want[24];
-    if (!vtable_word(cx, inst->imm.a, want, sizeof want)) return false;
-    ms_strbuild_printf(cx->out, "  %%v%u = icmp eq i64 %s, %s\n", inst->res, table, want);
-    return true;
-  }
-  case MOP_IfaceDestroy:
+  case MOP_Release:
+    if (!mir_release_is_iface_destroy(inst)) { *handled = false; return true; }
     untag(cx, inst->args[0], table, sizeof table);
     data_argument(cx, inst->args[0], lead, sizeof lead);
     { uint32_t n = cx->next++; ms_strbuild_printf(cx->out, "  %%p%u = inttoptr i64 %s to ptr\n  %%k%u = load ptr, ptr %%p%u\n  call void %%k%u(%s)\n", n, table, n, n, n, lead); }

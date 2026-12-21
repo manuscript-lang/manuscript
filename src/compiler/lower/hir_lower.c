@@ -619,7 +619,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const MirInst *last_inst = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? &cur_il->ptr[cur_il->len - 1] : NULL;
         const MirOp last_op = last_inst != NULL ? (MirOp)last_inst->op : MOP_Const;
         const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL && mir_lit_view(last_inst);
-        const bool is_fresh_box = last_op == MOP_Clone || last_op == MOP_IfaceNew;
+        const bool is_fresh_box = last_op == MOP_Clone || (last_op == MOP_IfaceNew && !mir_iface_is_is(last_inst));
         hl_store_place(&hl, s.dst, val);
         if (rv.kind == HRV_ADDR_OF && rv.a.place < hfn->places.len && s.dst < hfn->places.len &&
             hfn->places.ptr[s.dst].proj_len == 0 && hl_place_is_c_view(&hl, rv.a.place)) {

@@ -490,12 +490,12 @@ static bool strfuse_can_fold(const MirModule *m, const MirFunc *f, const MirBloc
       continue;
     }
     if (has_unstable_borrow &&
-        (may_write_field(m, f, mid) || mid->op == MOP_Drop || mid->op == MOP_Release)) {
+        (may_write_field(m, f, mid) || mid->op == MOP_Drop || mir_release_is_mask(mid))) {
       return false;
     }
     if (mid->nargs > 0) {
       mir_arg_modes(m, f, mid, modes);
-      const bool consumes = mir_drop_cond(mid) || mid->op == MOP_Release || mid->op == MOP_MoveOut;
+      const bool consumes = mir_drop_cond(mid) || mir_release_is_mask(mid) || mid->op == MOP_MoveOut;
       for (uint32_t p = 0; p < mid->nargs; p++) {
         if ((consumes || modes[p] != MM_BORROW) && strfuse_arg_in(src, mid->args[p])) return false;
       }

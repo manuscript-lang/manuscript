@@ -31,7 +31,7 @@ static bool hold_array_fields(LowerCx *cx, MirEmit *e, MirInst *inst) {
     const MirValue block = me_call_ext(e, rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR), &size, 1, array);
     const MirValue copy[3] = {block, inst->args[a], size};
     (void)me_op(e, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE);
-    (void)me_op1(e, MOP_Forget, inst->args[a], mir_imm_none(), MIR_NONE);
+    (void)me_op1(e, MOP_Release, inst->args[a], mir_imm_none(), MIR_NONE);
     args[a] = block;
   }
   if (args != NULL) inst->args = args;
@@ -122,7 +122,7 @@ static void lower_rc_op(LowerCx *cx, MirInst *inst, LowerKind kind, MirTy ty, bo
 
 static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *remap, bool *any_remap) {
   if (inst->op == MOP_MoveOut) { remap[inst->res] = resolve_remap(remap, inst->args[0]); *any_remap = true; return true; }
-  if (inst->op == MOP_Forget) return true;
+  if (mir_release_is_forget(inst)) return true;
   if (inst->op == MOP_Clone) {
     const MirValue src = resolve_remap(remap, inst->args[0]); const MirTy ty = mir_value_ty(func, src); const LowerKind k = kind_of(cx, ty);
     if (k == LK_PLAIN || (k == LK_STR && cx->str_literal[src])) { remap[inst->res] = src; *any_remap = true; return true; }
@@ -322,7 +322,7 @@ void mir_array_results(MirModule *module) {
       MirEmit e = {module, f, &block->insts, block->term_loc}; const MirValue value = block->term.value;
       const MirValue copy[3] = {ret_ptr, value, me_int(&e, array_bytes(&layouts, arrays[i]))};
       (void)me_op(&e, MOP_MemCopy, copy, 3, mir_imm_none(), MIR_NONE);
-      (void)me_op1(&e, MOP_Forget, value, mir_imm_none(), MIR_NONE); block->term.value = MIR_NONE;
+      (void)me_op1(&e, MOP_Release, value, mir_imm_none(), MIR_NONE); block->term.value = MIR_NONE;
     }
   }
   for (size_t i = 0; i < nfuncs; i++) {

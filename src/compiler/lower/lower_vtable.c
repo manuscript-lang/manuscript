@@ -13,7 +13,7 @@ enum { LOWER_THUNK_PARAMS = 33 };
 typedef struct { const bool *moved; uint32_t count; MirValue recv_block; MirTy recv_ty; } IfaceMismatch;
 
 static void require_same_iface(MirBuilder *b, const MirValue *args, uint32_t at, uint32_t own, MirTy ret, const IfaceMismatch *owned) {
-  const MirBlock yes = lower_branch_fail(b, mir_b_emit1(b, MOP_IfaceIs, args[at], (MirImm){.tag = MI_VTABLE, .a = own}, MIR_BOOL), false, false);
+  const MirBlock yes = lower_branch_fail(b, mir_b_emit1(b, MOP_IfaceNew, args[at], (MirImm){.tag = MI_VTABLE, .a = own, .b = 2}, MIR_BOOL), false, false);
   for (uint32_t j = 1; j < owned->count; j++) if (owned->moved[j]) mir_b_drop(b, args[j]);
   if (owned->recv_block != MIR_NONE) {
     mir_b_drop(b, mir_b_load_or_take(b, owned->recv_block, owned->recv_ty, true));

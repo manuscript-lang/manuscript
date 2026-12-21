@@ -7,7 +7,8 @@
 
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_TypeGet: case MOP_Const: return true;
+  case MOP_TypeGet: return true;
+  case MOP_Const: return !mir_const_is_undef_owned(inst);
   case MOP_Load: return !mir_load_is_take(inst);
   case MOP_AltGet: return !mir_alt_is_take(inst);
   case MOP_AltNew:
@@ -23,7 +24,6 @@ static bool result_is_borrow(const MirModule *module, const MirFunc *func, const
       return !(d->kind == MK_ALTERNATIVE && module->alts.ptr[d->id].borrowed != 0);
     }
     return inst->imm.tag == MI_NONE && mir_ty_is_opt(module, mir_value_ty(func, inst->res));
-  case MOP_Undef: return inst->imm.tag == MI_INT && inst->imm.i == 1;
   case MOP_Call:
     if (mir_call_fn(inst)) return module->funcs.ptr[inst->imm.a].ret_borrowed;
     if (mir_call_ext(inst)) {
@@ -58,9 +58,9 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
       if (module->type_defs.ptr[inst->imm.a].fields[f].borrowed) out[f] = MM_BORROW;
     return;
   case MOP_AltNew: fill_modes(out, count, mir_alt_is_view(inst) ? MM_BORROW : MM_MOVE); return;
-  case MOP_IfaceNew: if (mir_iface_is_borrow(inst) || mir_iface_is_own(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
+  case MOP_IfaceNew: if (mir_iface_is_borrow(inst) || mir_iface_is_own(inst) || mir_iface_is_is(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Drop: one_moved(out, count, count > 1 ? 1u : 0u); return;
-  case MOP_Forget: case MOP_Release: one_moved(out, count, 0); return;
+  case MOP_Release: if (mir_release_is_iface_destroy(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Store: if (mir_store_is_put(inst)) one_moved(out, count, 1); else fill_modes(out, count, MM_BORROW); return;
   case MOP_Call: {
     if (mir_call_fn(inst)) { param_modes(module->funcs.ptr[inst->imm.a].params, module->funcs.ptr[inst->imm.a].nparams, out, count); return; }
@@ -705,10 +705,15 @@ static void put_block(PrintCx *c, size_t bi) {
     else if (in->op == MOP_PtrField && in->imm.tag == MI_ALTFIELD) put(c->out, "ptr.alt");
     else if (in->op == MOP_StaticAddr) put(c->out, in->imm.tag == MI_FUNC ? "func.addr" : in->imm.b != 0 ? "shape" : "typedesc");
     else if (mir_lit_view(in)) put(c->out, "const.view");
+    else if (mir_const_is_undef(in)) put(c->out, "undef");
     else if (mir_alt_is_view(in)) put(c->out, "alt.view");
+    else if (mir_alt_is_tag(in)) put(c->out, "alt.tag");
     else if (mir_alt_is_take(in)) put(c->out, "alt.take");
     else if (mir_iface_is_borrow(in)) put(c->out, "iface.borrow");
+    else if (mir_iface_is_is(in)) put(c->out, "iface.is");
     else if (mir_iface_is_own(in)) put(c->out, "iface.own");
+    else if (mir_release_is_forget(in)) put(c->out, "forget");
+    else if (mir_release_is_iface_destroy(in)) put(c->out, "iface.destroy");
     else if (mir_load_is_take(in)) put(c->out, "take");
     else if (mir_store_is_put(in)) put(c->out, "put");
     else if (mir_drop_cond(in)) put(c->out, "drop.if");
