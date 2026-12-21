@@ -42,6 +42,13 @@ static void destroy(ShHead *head) {
   msrt_drop_leave();
 }
 
+uint8_t *msrt_shared_alloc(const MsTypeDesc *desc) {
+  ShHead *const head = ms_alloc_zeroed(sizeof(ShHead) + desc->size);
+  head->desc = desc;
+  atomic_init(&head->count, 1);
+  return value_of(head);
+}
+
 uint8_t *msrt_shared_new(uint8_t *value, const MsTypeDesc *desc) {
   ShHead *const head = ms_alloc(sizeof(ShHead) + desc->size);
   head->desc = desc;

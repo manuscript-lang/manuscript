@@ -180,6 +180,7 @@ void body_check_try(Body *body, const MsExpr *expr, MsTy operand);
 void body_check_for_stream(Body *body, MsPos pos, MsTy next_result);
 void body_check_pending_try(Body *body, size_t start, MsTy result);
 void body_check_call_statement(Body *body, const MsStmt *stmt, MsTy value);
+bool body_is_opaque_here(const Body *body, MsTy ty);
 bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, MsCode code, const char *fmt, ...);
 size_t body_narrow_mark(const Body *body);
 void body_narrow_reset(Body *body, size_t mark);

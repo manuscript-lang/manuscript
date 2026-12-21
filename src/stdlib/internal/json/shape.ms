@@ -7,6 +7,7 @@ import (
 	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
 
 	msstd_sh_add, msstd_sh_set_str from "@std/internal/abi/data.ms",
+	msrt_shared_free_shell from "@std/internal/abi/runtime.ms",
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/c/memory.ms",
 )
 
@@ -31,6 +32,7 @@ export SH_ALTERNATIVE := 12
 export SH_BIGINT := 13
 export SH_DECIMAL := 14
 SH_OBJECT := 17
+export SH_SHARED := 19
 export SH_FLAG_BOXED := 1
 export SH_FLAG_NULLABLE := 2
 SH_FLAG_BYTE_TAG := 2
@@ -400,4 +402,16 @@ export fn jr_ptr_field(slot Ptr[Void], elem_size, index UInt) Ptr[Void] {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn jr_list_set_len(slot Ptr[Void], n UInt) Void {
 	jr_write_u64(sh_at(slot.as_const(), 8), n)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn jr_shared_finish(slot, cell Ptr[Void], ok Bool) Bool {
+	if not ok {
+		raw Ptr[UInt8]? := cell
+		msrt_shared_free_shell(raw)
+		return false
+	}
+
+	jr_write_ptr(slot, cell)
+	return true
 }

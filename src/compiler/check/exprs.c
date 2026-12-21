@@ -262,7 +262,8 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy receiver = body_expr(body, expr->u.member.left, MS_TY_NONE);
   const MsTyTable *t = &body->program->types;
   uint32_t index = 0;
-  if (body_field(body, receiver, expr->u.member.name, &ty, &index)) {
+  if ((body_shared_inner(t, receiver) == MS_TY_NONE || !body_is_opaque_here(body, receiver)) &&
+      body_field(body, receiver, expr->u.member.name, &ty, &index)) {
     if (ms_ty_kind(t, receiver) == MS_TY_TYPE) (void)body_opaque_deniedf(body, expr->pos, receiver, MS_CHECK_TYPE, "field %N is hidden", expr->u.member.name);
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = receiver});
     return ty;

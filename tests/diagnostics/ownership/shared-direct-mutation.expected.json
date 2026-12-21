@@ -7,32 +7,120 @@
     "format": 1,
     "diagnostics": [
       {
-        "code": "MS2001",
-        "phase": "resolution",
-        "message": "unknown or ambiguous member edit on Shared[Config]; members: cell, clone, drop, equals",
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
-          "line": 56,
-          "column": 9,
-          "offset": 1406
+          "line": 20,
+          "column": 5,
+          "offset": 620
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 25,
+          "column": 15,
+          "offset": 741
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 31,
+          "column": 8,
+          "offset": 862
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 36,
+          "column": 5,
+          "offset": 965
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 37,
+          "column": 8,
+          "offset": 994
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 42,
+          "column": 5,
+          "offset": 1093
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 43,
+          "column": 8,
+          "offset": 1124
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 48,
+          "column": 5,
+          "offset": 1242
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `cfg` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 56,
-          "column": 16,
-          "offset": 1413
+          "column": 5,
+          "offset": 1408
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate through shared borrow `p`; call `edit(p)` first to modify a copy-on-write borrow",
+        "position": {
+          "file": "shared-direct-mutation.ms",
+          "line": 67,
+          "column": 5,
+          "offset": 1564
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/shared-direct-mutation.ms:56:9: resolution: unknown or ambiguous member edit on Shared[Config]; members: cell, clone, drop, equals\n    |\n 56 |     cfg.edit().port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:56:16: type: assignment requires a type field; only fields of a type value can be assigned with 'x.field = ...'\n    |\n 56 |     cfg.edit().port = 9000\n    |                ^\n2 errors; fix them and re-run\n"
+      "stderr": "<DIR>/shared-direct-mutation.ms:20:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 20 |     cfg.port = 9000\n    |     ^\n<DIR>/shared-direct-mutation.ms:25:15: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 25 |     cfg.hosts.append(\"b\")\n    |               ^\n<DIR>/shared-direct-mutation.ms:31:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 31 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:36:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 36 |     var hs = cfg.host_list()\n    |     ^\n<DIR>/shared-direct-mutation.ms:37:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 37 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:42:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 42 |     var hs = borrow_hosts(cfg)\n    |     ^\n<DIR>/shared-direct-mutation.ms:43:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 43 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:48:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 48 |     if var v = cfg.meta[\"k\"]? {\n    |     ^\n<DIR>/shared-direct-mutation.ms:56:5: type: cannot mutate `cfg` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 56 |     edit(cfg).port = 9000\n    |     ^\n<DIR>/shared-direct-mutation.ms:67:5: type: cannot mutate through shared borrow `p`; call `edit(p)` first to modify a copy-on-write borrow\n    |\n 67 |     p.x = 3\n    |     ^\n10 errors; fix them and re-run\n"
     }
   }
 }

@@ -2,7 +2,7 @@
 // conform: phase=check
 // Calling a mutating/consuming method directly on Shared[T], or passing Shared[T] to a
 // var or move T parameter, is rejected by the type checker with hints pointing to
-// .edit() / .take().
+// edit(...) / take(...).
 import Shared, shared from "@std/shared.ms"
 
 type Config {

@@ -63,6 +63,11 @@ export extern fn msstd_jr_list_op(
 	elem_size_out Ptr[UInt]
 ) Void
 
+// Allocates a zeroed Shared[T] block with count=1 for shape `elem_idx` and returns the
+// address of the inner value slot.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export extern fn msstd_jr_shared_alloc(table ConstPtr[Void], elem_idx UInt) Ptr[Void]
+
 export extern fn msstd_jr_map_op(
 	op CInt,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset

@@ -671,14 +671,6 @@ fn decode_bigint(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, val)
 }
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_ext(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
-	if sp.kind == jshape.SH_DECIMAL { return decode_decimal(dc, sp, val, slot) }
-	if sp.kind == jshape.SH_BIGINT { return decode_bigint(dc, sp, val, slot) }
-
-	return misfit(dc, sp, val)
-}
-
 // Decodes `val` into `slot` as shape `idx`; on failure `dc.err` records where.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int) Bool {
@@ -699,8 +691,17 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 	if sp.kind <= jshape.SH_ALTERNATIVE {
 		return decode_aggregate(dc, sp, val, slot, depth)
 	}
+	if sp.kind == jshape.SH_DECIMAL { return decode_decimal(dc, sp, val, slot) }
+	if sp.kind == jshape.SH_BIGINT { return decode_bigint(dc, sp, val, slot) }
 
-	return decode_ext(dc, sp, val, slot)
+	if sp.kind == jshape.SH_SHARED {
+		cell := data_abi.msstd_jr_shared_alloc(dc.table, sp.elem)
+		return jshape.jr_shared_finish(
+			slot, cell, decode_with(dc, sp.elem, val, cell, depth)
+		)
+	}
+
+	return misfit(dc, sp, val)
 }
 
 type LimitsResult {

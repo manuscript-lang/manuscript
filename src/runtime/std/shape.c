@@ -82,7 +82,8 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
   const MsShape *shape = ms_shape_at(t->table, shape_idx);
   const MsShapeHook *hook = ms_shape_hook(t->table, shape_idx);
   switch (shape->kind) {
-    case MS_SHAPE_BORROW: emit(t, shape->elem, *(const uint8_t *const *)(const void *)slot, depth, nested); return;
+    case MS_SHAPE_BORROW:
+    case MS_SHAPE_SHARED: emit(t, shape->elem, *(const uint8_t *const *)(const void *)slot, depth, nested); return;
     case MS_SHAPE_VOID: ms_strbuild_append_text(&t->out, "void"); return;
     case MS_SHAPE_BOOL: ms_strbuild_append_text(&t->out, *slot != 0 ? "true" : "false"); return;
     case MS_SHAPE_INT:
@@ -357,6 +358,10 @@ void msstd_jr_drop_slot(const void *t, int64_t idx, void *slot) {
   MsOwnSlot own;
   ms_slot_drop(desc_of(t, (uint32_t)idx), (uint8_t *)(uintptr_t)ms_own_gather(&own, t, s, slot));
   ms_own_done(&own);
+}
+extern uint8_t *msrt_shared_alloc(const MsTypeDesc *desc);
+void *msstd_jr_shared_alloc(const void *t, int64_t elem_idx) {
+  return msrt_shared_alloc(desc_of(t, (uint32_t)elem_idx));
 }
 void msstd_jr_list_op(int32_t op, void *slot, const void *t, int64_t elem_idx, int64_t count, int64_t *elem_sz_out) {
   const MsTypeDesc *el = desc_of(t, (uint32_t)elem_idx);

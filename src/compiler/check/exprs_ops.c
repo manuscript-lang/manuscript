@@ -778,11 +778,16 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
   return result;
 }
 
-bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, MsCode code, const char *fmt, ...) {
+bool body_is_opaque_here(const Body *body, MsTy ty) {
   const MsDef *def = body_def(body, ty);
-  if (body->quiet || def == NULL || !ms_check_def_opaque(body->program, def)) return false;
+  return def != NULL && ms_check_def_opaque(body->program, def) &&
+         body->program->symbols.ptr[def->symbol].module != body->module;
+}
+
+bool body_opaque_deniedf(Body *body, MsPos pos, MsTy ty, MsCode code, const char *fmt, ...) {
+  if (body->quiet || !body_is_opaque_here(body, ty)) return false;
+  const MsDef *def = body_def(body, ty);
   const MsSymbol *home = &body->program->symbols.ptr[def->symbol];
-  if (home->module == body->module) return false;
   MsStrBuild what = ms_strbuild_new(); va_list ap; va_start(ap, fmt); ms_check_appendf_va(body->program, &what, NULL, fmt, &ap); va_end(ap);
   const MsSpan file = ms_check_span(body->program, body->program->modules.ptr[home->module].id);
   body_reportf(body, pos, code, "%T is opaque outside %S: %S; use the functions %S exports", ty, file, ms_strbuild_span(&what), file);
