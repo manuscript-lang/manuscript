@@ -498,7 +498,11 @@ fn skip_whitespace(b &Bytes, size, pos UInt) UInt {
 // Reads one quoted identifier for the current keyword; false when none follows.
 fn read_identifier(b &Bytes, size UInt, var ids &DoctypeIds) Bool {
 	ids.pos = skip_whitespace(b, size, ids.pos)
-	if ids.pos >= size { return false }
+
+	if ids.pos >= size {
+		if ids.key == "system" and not ids.found.is_empty() { ids.key = "" }
+		return false
+	}
 
 	quote := b.get(ids.pos)
 	if quote != b'"' and quote != b'\'' { return false }
@@ -565,16 +569,18 @@ export fn add_doctype(var p &Parser, text &String) Bool {
 		space += 1
 	}
 
-	name := b.view(0, space).decode_utf8() or ""
-	node := alloc(p, K_DOCTYPE, 0, lower_scalars(name))
+	low_name := lower_scalars(b.view(0, space).decode_utf8() or "")
+	node := alloc(p, K_DOCTYPE, 0, low_name.clone())
 	append_child(p, 1, node)
 
 	pos := skip_whitespace(b, size, space)
-	if size - pos < 6 { return name != "html" or pos < size }
+	if size - pos < 6 { return low_name != "html" or pos < size }
 
 	ids := read_identifiers(b, size, pos)
 	p.nodes[node].attrs = ids.found.clone()
-	if ids.key != "" or ids.pos < size { return true }
 
-	return name != "html" or identifiers_quirky(ids.found)
+	tail := skip_whitespace(b, size, ids.pos)
+	if ids.key != "" or tail < size { return true }
+
+	return low_name != "html" or identifiers_quirky(ids.found)
 }

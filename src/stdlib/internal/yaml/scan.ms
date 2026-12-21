@@ -550,8 +550,7 @@ export fn boundary(text &String, colon Bool) UInt? {
 
 	// The first candidate also decides when no quote or bracket precedes it.
 	first := plain_boundary(text, colon)
-	if first == null { return null }
-	if not quoted_or_nested(text.slice(0, first)) { return first }
+	if first != null and not quoted_or_nested(text.slice(0, first)) { return first }
 
 	return scan_structure(text, if colon { ":" } else { "#" }).marker
 }

@@ -142,6 +142,11 @@ fn var JpegDecoder.frame_header(data &Bytes, body, length UInt) UInt! {
 
 // Adds the component whose frame header entry starts at `q`.
 fn var JpegDecoder.add_component(data &Bytes, q UInt) Void! {
+	id := data.get(q).to_uint64()
+	if self.component_index(id) != NO_CODE {
+		return error(bad("duplicate JPEG component id"))
+	}
+
 	h := data.get(q + 1).to_uint64() / 16
 	v := data.get(q + 1).to_uint64() % 16
 	tq := data.get(q + 2).to_uint64()
@@ -149,9 +154,7 @@ fn var JpegDecoder.add_component(data &Bytes, q UInt) Void! {
 		return error(bad("bad JPEG component"))
 	}
 
-	self.comps.append(JpegComponent(
-		data.get(q).to_uint64(), h, v, tq, 0, 0, List[Int](), List[Int](), 0
-	))
+	self.comps.append(JpegComponent(id, h, v, tq, 0, 0, List[Int](), List[Int](), 0))
 	self.hmax = self.hmax.max(h)
 	self.vmax = self.vmax.max(v)
 }
@@ -273,6 +276,9 @@ fn var JpegDecoder.read_spectral(
 // The SOS header at `body`, with its length checked.
 fn var JpegDecoder.scan_header(data &Bytes, body, length UInt) JpegScanHeader! {
 	if not self.have_frame { return error(bad("JPEG scan before frame header")) }
+	if length < 6 or body >= data.length() {
+		return error(bad("bad JPEG scan header"))
+	}
 
 	ns := data.get(body).to_uint64()
 	if ns < 1 or ns > 4 or length != 6 + ns * 2 {
@@ -461,6 +467,13 @@ fn jpeg_next_marker(data &Bytes, from UInt) List[UInt]! {
 	return ok([data.get(at).to_uint64(), at + 1])
 }
 
+fn components_ready(comps &List[JpegComponent]) Bool {
+	for comp in comps {
+		if comp.coef.is_empty() or comp.quant.is_empty() { return false }
+	}
+	return true
+}
+
 // Decodes a baseline or progressive Huffman-coded JPEG with 8-bit samples into a raster
 // of 1 channel (gray) or 3 (RGB); CMYK and YCCK images are converted to RGB. Malformed
 // data returns EBADMSG. An unsupported feature, such as arithmetic coding or another
@@ -483,6 +496,9 @@ export fn decode_jpeg(data &Bytes, max_pixels UInt?) Image! {
 
 	if not decoder.have_frame or not decoder.have_scan {
 		return error(bad("JPEG has no image data"))
+	}
+	if not components_ready(decoder.comps) {
+		return error(bad("JPEG missing component scan data"))
 	}
 
 	return ok(jpeg_raster(

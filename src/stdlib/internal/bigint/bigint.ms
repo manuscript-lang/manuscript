@@ -428,6 +428,7 @@ export fn msstd_bigint_to_float(hold a &BigInt) Float {
 
 fn exceeds_log2_limit(hold a &BigInt, bits, exponent Int) Bool {
 	if bits <= 1 { return false }
+	if exponent > MAX_BITS { return true }
 	if bits - 1 >= (MAX_BITS + exponent - 1) / exponent { return true }
 
 	shift := if bits > 64 { bits - 64 } else { 0 }

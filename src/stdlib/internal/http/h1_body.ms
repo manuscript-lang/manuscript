@@ -51,7 +51,7 @@ fn parse_chunk_size_slice(hold bv &Bytes) Int {
 
 	for i in start..end {
 		d := hex_value(bv[i])
-		if d < 0 { return -1 }
+		if d < 0 or val > (9223372036854775807 - d) / 16 { return -1 }
 
 		val = (val * 16) + d
 	}
