@@ -4,15 +4,16 @@ import (
 	Bytes from "@std/bytes.ms",
 	CLastError, ConstPtr, Ptr from "@std/c.ms",
 	CommandOutput, ResourceUsage, Stdio from "@std/os/process.ms",
-	Duration from "@std/time.ms",
+	CpuInfo, RuntimeCounts from "@std/os/system.ms",
+	Duration, Timestamp from "@std/time.ms",
 
-	MsCpuRow, MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
+	MsHostMetrics, MsIfRow, MsUserRow from "@std/internal/abi/types.ms",
 	NativeSignalsRaw, NativeSubprocessRaw from "@std/internal/process/process.ms",
 )
 
 // The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups and
 // environment text. Declared once here, so no other module names a libc function.
-export extern fn ms_os_wall_clock(sec, nsec Ptr[Int]) Void
+export extern fn msstd_os_wall_clock() Timestamp
 
 export extern fn ms_os_env_bytes(name String) Bytes!
 
@@ -91,7 +92,7 @@ export extern fn ms_host_set_env(name, value String) Void!
 
 export extern fn ms_host_unset_env(name String) Void!
 
-export extern fn ms_host_args(first UInt) List[Bytes]
+export extern fn ms_host_args(first UInt) List[String]
 
 export extern fn msstd_process_environment_map() Map[String, String]!
 
@@ -176,8 +177,8 @@ export extern fn ms_host_cpu_count() UInt
 
 export extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
 
-// Writes the allocation counts and returns the number of MIR operations.
-export extern fn ms_core_runtime_counts(allocs, bytes Ptr[UInt]) UInt
+// The runtime's allocation counts and MIR operation count.
+export extern fn msstd_core_runtime_counts() RuntimeCounts
 
 // The host's signal and priority constants in `CONSTANT_NAMES` order (empty on
 // Windows).
@@ -185,4 +186,4 @@ export extern fn ms_system_constants() List[Int]
 
 export extern fn msstd_system_user_info() MsUserRow!
 
-export extern fn ms_system_cpu_rows() List[MsCpuRow]!
+export extern fn ms_system_cpu_rows() List[CpuInfo]!

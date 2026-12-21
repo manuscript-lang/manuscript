@@ -32,11 +32,15 @@ typedef size_t GroupCount;
 
 enum { ENV_START = 256 };
 
-void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
+typedef struct {
+  int64_t seconds, nanos;
+} MsWallClock;
+_Static_assert(sizeof(MsWallClock) == 16, "Timestamp layout");
+
+void msstd_os_wall_clock(MsWallClock *out) {
   uv_timespec64_t ts = {0, 0};
   (void)uv_clock_gettime(UV_CLOCK_REALTIME, &ts);
-  *sec = ts.tv_sec;
-  *nsec = ts.tv_nsec;
+  *out = (MsWallClock){.seconds = ts.tv_sec, .nanos = ts.tv_nsec};
 }
 
 /* The value of environment variable `name` as raw bytes; a missing variable is a failure. */

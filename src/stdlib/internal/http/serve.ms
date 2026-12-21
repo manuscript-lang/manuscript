@@ -17,7 +17,7 @@ import (
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
 	CONN_IS_H2, NativeAccepted, NativeServing, NativeWorker, NativeWorkerSpec,
-	ServeConn, serve_rt_address from "@std/internal/http/serve_types.ms",
+	ServeConn from "@std/internal/http/serve_types.ms",
 	TlsCtxGuard, tls_build_ctx from "@std/internal/net/net.ms",
 	net_listen from "@std/internal/net/rt.ms",
 	NO_POS, invalid_input from "@std/internal/runtime/errors.ms",
@@ -226,7 +226,7 @@ export fn http_serve(
 	options &HttpServerOptions
 ) HttpServer! {
 	serving := http_serving_new(address, options, native_handler(handler))?
-	bound := serve_rt_address(serving)
+	bound := net_abi.ms_serve_rt_address_text(serving.raw)
 	listening := ServingHandle(serving: serving)
 	workers := msrt_runtime_limit()
 	accepting := promise(() => accept_loop(listening, workers))

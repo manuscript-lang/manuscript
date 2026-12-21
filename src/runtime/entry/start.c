@@ -18,6 +18,7 @@
 #include "base/file.h"
 #include "base/fatal.h"
 #include "base/map.h"
+#include "base/utf8.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/isolate.h"
@@ -44,14 +45,25 @@ static int64_t main_result, start_nanos;
 static _Atomic uint8_t pending_signal, bench_sink;
 static _Atomic int64_t test_timeout_ns = -1;
 
-/* Startup arguments from `first` on (0 is the executable) as raw bytes. */
+static MsString arg_string(const char *text) {
+  const MsSpan raw = ms_span_of_text(text);
+  if (raw.len == 0) return ms_string_empty();
+  if (ms_utf8_is_valid(raw.ptr, raw.len)) return ms_string_from_span(raw);
+  uint8_t *buf = ms_alloc(raw.len);
+  for (size_t i = 0; i < raw.len; i++) buf[i] = raw.ptr[i] < 128 ? raw.ptr[i] : '?';
+  const MsString out = ms_string_from_span(ms_span_of(buf, raw.len));
+  ms_free(buf);
+  return out;
+}
+
+/* Startup arguments from `first` on (0 is the executable) as Strings. */
 void ms_host_args(uint64_t first, MsList *out) {
   *out = (MsList){0};
   const uint64_t count = argument_values != NULL && argument_count > 0 ? (uint64_t)argument_count : 0;
   if (first >= count) return;
   const size_t n = (size_t)(count - first);
-  MsBytes *dst = ms_list_extend(out, sizeof *dst, n);
-  for (size_t i = 0; i < n; i++) dst[i] = ms_bytes_from_span(ms_span_of_text(argument_values[first + i]));
+  MsString *dst = ms_list_extend(out, sizeof *dst, n);
+  for (size_t i = 0; i < n; i++) dst[i] = arg_string(argument_values[first + i]);
 }
 int64_t msrt_start_nanos(void) { return start_nanos; }
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }

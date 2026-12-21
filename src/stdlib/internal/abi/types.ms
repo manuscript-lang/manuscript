@@ -14,11 +14,6 @@ export type MsHostMetrics {
 	available_parallelism UInt
 }
 
-export type MsCpuRow {
-	model String
-	speed_mhz, user, nice, system, idle, irq Int
-}
-
 export type MsIfRow {
 	name, address, netmask String
 	family Int

@@ -38,9 +38,17 @@ void *msrt_alloc(size_t size) { return ms_alloc(size); }
 void *msrt_realloc(void *block, size_t size) { return ms_realloc(block, size); }
 void msrt_free(void *block) { ms_free(block); }
 void msrt_ops_add(int64_t count) { atomic_fetch_add_explicit(&ops_count, count, memory_order_relaxed); }
-int64_t ms_core_runtime_counts(int64_t *allocations, int64_t *bytes) {
-  ms_alloc_counts(allocations, bytes);
-  return atomic_load_explicit(&ops_count, memory_order_relaxed);
+typedef struct {
+  int64_t allocations, allocated_bytes, operations;
+} MsRuntimeCounts;
+_Static_assert(sizeof(MsRuntimeCounts) == 24, "RuntimeCounts layout");
+
+void msstd_core_runtime_counts(MsRuntimeCounts *out) {
+  int64_t allocations = 0, bytes = 0;
+  ms_alloc_counts(&allocations, &bytes);
+  *out = (MsRuntimeCounts){.allocations = allocations,
+                           .allocated_bytes = bytes,
+                           .operations = atomic_load_explicit(&ops_count, memory_order_relaxed)};
 }
 
 /* ---- MS_STATS counters ---- */

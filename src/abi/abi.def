@@ -20,16 +20,6 @@ struct MsHostMetrics
   available_parallelism u64
 end
 
-struct MsCpuRow
-  model string
-  speed_mhz i64
-  user i64
-  nice i64
-  system i64
-  idle i64
-  irq i64
-end
-
 struct MsIfRow
   name string
   address string

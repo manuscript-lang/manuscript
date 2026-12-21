@@ -462,10 +462,10 @@ uint8_t msstd_net_connection_shutdown_write(const void *h, MsErr *err) {
   return ms_net_finish(write_run(ms_net_handle_core(h), ms_span_of(NULL, 0), true, -1), "shutdown", err);
 }
 uint8_t msstd_net_connection_is_closed(const void *h) { return atomic_load(&ms_net_handle_core(h)->closed) ? 1 : 0; }
-/* Returns the local (0) or peer (1) address text as raw bytes. */
-void ms_net_handle_text(const void *h, int which, MsBytes *out) {
+/* Returns the local (0) or peer (1) address text. */
+void ms_net_handle_text(const void *h, int which, MsString *out) {
   const MsString *s = which == 0 ? &ms_net_handle_core(h)->local : &ms_net_handle_core(h)->peer;
-  *out = ms_bytes_from_span(ms_string_span(s));
+  *out = ms_string_clone(s);
 }
 uint8_t msstd_net_connection_adopt(int64_t raw, void **out, MsErr *err) {
   *out = NULL;

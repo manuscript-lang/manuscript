@@ -46,24 +46,6 @@ _Static_assert(offsetof(MsHostMetrics, load_5) == 40, "MsHostMetrics layout");
 _Static_assert(offsetof(MsHostMetrics, load_15) == 48, "MsHostMetrics layout");
 _Static_assert(offsetof(MsHostMetrics, available_parallelism) == 56, "MsHostMetrics layout");
 
-typedef struct MsCpuRow {
-  MsString model;
-  int64_t speed_mhz;
-  int64_t user;
-  int64_t nice;
-  int64_t system;
-  int64_t idle;
-  int64_t irq;
-} MsCpuRow;
-_Static_assert(sizeof(MsCpuRow) == 64, "MsCpuRow size");
-_Static_assert(offsetof(MsCpuRow, model) == 0, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, speed_mhz) == 16, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, user) == 24, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, nice) == 32, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, system) == 40, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, idle) == 48, "MsCpuRow layout");
-_Static_assert(offsetof(MsCpuRow, irq) == 56, "MsCpuRow layout");
-
 typedef struct MsIfRow {
   MsString name;
   MsString address;

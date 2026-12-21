@@ -9,8 +9,7 @@ import (
 	ms_net_handle_free, ms_net_handle_text, ms_net_listener_set_tls, ms_net_read,
 	ms_net_tls_ctx_release, ms_tls_ctx_build, ms_tls_info, msstd_net_handle_close,
 	msstd_net_tls_upgrade from "@std/internal/abi/net.ms",
-	MsTlsInfo, TlsCtx from "@std/internal/abi/types.ms",
-	bytes_to_text from "@std/internal/c/memory.ms",
+	TlsCtx from "@std/internal/abi/types.ms",
 	net_connect, net_listen from "@std/internal/net/rt.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
@@ -31,12 +30,12 @@ fn move NativeHandle.drop() Void {
 
 // ms: allow_effect ffi
 export fn net_handle_address(handle &NativeHandle) String {
-	return bytes_to_text(ms_net_handle_text(handle.raw, 0))
+	return ms_net_handle_text(handle.raw, 0)
 }
 
 // ms: allow_effect ffi
 export fn net_connection_peer_address(handle &NativeHandle) String {
-	return bytes_to_text(ms_net_handle_text(handle.raw, 1))
+	return ms_net_handle_text(handle.raw, 1)
 }
 
 // The next chunk of at most `max_bytes` (64 KiB when not given), or null at the end of
@@ -120,16 +119,13 @@ export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
 
 // The TLS details of `handle`; null for a plain connection.
 export fn tls_info_of(handle &NativeHandle) TlsInfo? {
-	var info = MsTlsInfo(version: 0, cipher_suite: 0, alpn: "", certs: [], verified: 0)
-	if not ms_tls_info(handle.raw, info) { return null }
+	info := ms_tls_info(handle.raw)
+	if info == null { return null }
 
-	version := info.version
-	cipher_suite := info.cipher_suite
-	verified := info.verified != 0
 	return TlsInfo(
-		version: version, cipher_suite: cipher_suite,
+		version: info.version, cipher_suite: info.cipher_suite,
 		alpn: if info.alpn.is_empty() { null } else { info.alpn.clone() },
-		peer_certificates: info.certs.clone(), verified: verified
+		peer_certificates: info.certs.clone(), verified: info.verified != 0
 	)
 }
 

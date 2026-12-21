@@ -2,19 +2,15 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	pointer_to from "@std/c.ms",
 	Timestamp from "@std/time.ms",
 
 	PATH_READLINK, ms_fs_path_resolve, ms_fs_read_whole from "@std/internal/abi/fs.ms",
-	ms_os_env_bytes, ms_os_wall_clock from "@std/internal/abi/process.ms",
+	ms_os_env_bytes, msstd_os_wall_clock from "@std/internal/abi/process.ms",
 )
 
 // Current UTC wall clock time.
 export fn sys_wall_clock_now() Timestamp {
-	var sec = 0
-	var nsec = 0
-	ms_os_wall_clock(pointer_to(sec), pointer_to(nsec))
-	return Timestamp(seconds: sec, nanos: nsec)
+	return msstd_os_wall_clock()
 }
 
 // Raw bytes of the `TZ` environment variable, or null when unset.
