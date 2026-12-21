@@ -646,7 +646,7 @@ fn decode_aggregate(
 fn decode_decimal(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	text := number_text(val)
 	if text == null { return expected_kind(dc, "number", val) }
-	if data_abi.msstd_decimal_parse_slot(text, slot) == 0 { return true }
+	if data_abi.msstd_decimal_parse_slot(text, slot) { return true }
 
 	return misfit(dc, sp, val)
 }

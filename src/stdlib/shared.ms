@@ -48,7 +48,7 @@ export fn borrow[T Clonable](hold value &Shared[T]) &T {
 
 // Reports whether `value` is the only owner of its shared block.
 export fn is_unique[T Clonable](value &Shared[T]) Bool {
-	return msrt_shared_unique(value.cell) == 1
+	return msrt_shared_unique(value.cell)
 }
 
 // Borrows the underlying value to change it. When other owners share it, this

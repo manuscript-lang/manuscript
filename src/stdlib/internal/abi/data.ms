@@ -21,7 +21,7 @@ export extern fn ms_os_parse_f32(text String) Float32
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 
 // ms: allow MSL143 the decimal is written into a slot of the decoded value's own type
-export extern fn msstd_decimal_parse_slot(text String, slot Ptr[Void]) UInt8
+export extern fn msstd_decimal_parse_slot(text String, slot Ptr[Void]) Bool
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export extern fn msstd_sh_add(base ConstPtr[Void], off Int) Ptr[Void]

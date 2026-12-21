@@ -221,12 +221,12 @@ export fn wait_conn_input(
 ) Int {
 	if idle {
 		ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 1)
-		void ms_serve_rt_conn_idle(rt_conn, 1)
+		void ms_serve_rt_conn_idle(rt_conn, true)
 	}
 
 	fst := ms_serve_rt_conn_fill(rt_conn, deadline).to_int()
 
-	if idle and ms_serve_rt_conn_idle(rt_conn, 0) != 0 {
+	if idle and ms_serve_rt_conn_idle(rt_conn, false) {
 		taken = true
 		return MS_STATUS_CLOSED
 	}
@@ -343,7 +343,7 @@ export fn error_plan(ex &ServeEx, timed Bool) ErrorPlan {
 // Why the connection cannot take another request, or empty after admitting it.
 export fn admission_problem(rt_conn Ptr[ServeConn]) String {
 	if ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) != 0 { return "server closed" }
-	if ms_serve_rt_conn_slot(rt_conn, 1) == 0 { return "server busy" }
+	if not ms_serve_rt_conn_slot(rt_conn, true) { return "server busy" }
 
 	return ""
 }

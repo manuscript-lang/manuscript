@@ -197,7 +197,7 @@ fn run_h1_staged(
 		rt_conn, serve_addr_to_int(slot.address()), deadline, watch_flag
 	).to_int()
 	var done = take_ex(slot)
-	void ms_serve_rt_conn_slot(rt_conn, 0)
+	void ms_serve_rt_conn_slot(rt_conn, false)
 
 	stay := finish_h1_request(done, failure)
 	put_ex(slot, done)
