@@ -15,9 +15,8 @@ type CMemGuard {
 	raw Ptr[WinFixedInfoHead]?
 }
 
-fn move CMemGuard.close() Void! {
+fn move CMemGuard.drop() Void {
 	p := self.raw
-	self.raw = null
 	if p != null { ms_free(p) }
 }
 

@@ -90,7 +90,7 @@ static void build_vtables(DataCx *cx) {
                       .bytes = ms_span_of(words, (size_t)(nslots + 2) * 8), .relocs = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirReloc, nslots)};
     sym.relocs[sym.nrelocs++] = func_reloc(0, vt->close_drop != 0 ? vt->close_drop - 1 : mir_glue_find(cx->glue, MG_BLOCK_DROP, data_ty, 0));
     for (uint32_t m = 0; m < vt->nmethods; m++) sym.relocs[sym.nrelocs++] = func_reloc((m + 1) * 8, vt->methods[m]);
-    sym.relocs[sym.nrelocs++] = func_reloc((vt->nmethods + 1) * 8, vt->close_drop != 0 ? mir_glue_find(cx->glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0) : mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0));
+    sym.relocs[sym.nrelocs++] = func_reloc((vt->nmethods + 1) * 8, (vt->close_drop != 0 || vt->deny_clone) ? mir_glue_find(cx->glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0) : mir_glue_find(cx->glue, MG_BLOCK_CLONE, data_ty, 0));
     mir_idlist_push(&cx->data->vtables, mird_add_sym(cx, &sym));
   }
 }

@@ -128,9 +128,7 @@ fn var CompressingSource.next() Bytes?! {
 			self.finished = true
 
 			tail := self.encoder.end()
-			enc := self.encoder
 			self.encoder = zlib_encoder_inactive()
-			void enc.close()
 			if not tail.is_empty() { return ok(tail) }
 
 			return ok(null)
@@ -139,7 +137,6 @@ fn var CompressingSource.next() Bytes?! {
 }
 
 fn move CompressingSource.close() Void! {
-	void self.encoder.close()
 	return self.input.close()
 }
 
@@ -169,11 +166,9 @@ type DecompressingSource {
 	failure Error?
 }
 
-// Closes the decoder and leaves an inactive one behind.
+// Releases the decoder and leaves an inactive one behind.
 fn var DecompressingSource.retire() Void {
-	dec := self.decoder
 	self.decoder = zlib_decoder_inactive()
-	void dec.close()
 }
 
 // Records `err` as the failure every later read repeats; returns it.
@@ -229,7 +224,6 @@ fn var DecompressingSource.next() Bytes?! {
 }
 
 fn move DecompressingSource.close() Void! {
-	void self.decoder.close()
 	return self.input.close()
 }
 

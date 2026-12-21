@@ -314,8 +314,11 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   MirValue *pvals = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, stub->nparams + 1);
   mir_b_params(&b, pvals, stub->nparams);
 
-  const bool is_drop = stub->closer || (inst != NULL && inst->target.receiver != MS_TY_NONE &&
-                       ms_span_is_text(ms_names_span(cx->program->names, hfn->name), ms_hook_name(MS_HOOK_DROP)));
+  const bool is_drop_hook = !stub->closer && inst != NULL && inst->target.receiver != MS_TY_NONE &&
+                            ms_check_drops(cx->program, inst->target.receiver) &&
+                            ms_span_is_text(ms_names_span(cx->program->names, hfn->name), ms_hook_name(MS_HOOK_DROP)) &&
+                            stub->nparams == 1 && stub->params[0].mode == MM_MOVE && stub->ret == MIR_VOID;
+  const bool is_drop = stub->closer || is_drop_hook;
   if (is_drop && nlocals > 0) needs_slot[0] = 1;
 
   const uint32_t poff = is_closure ? 1u : 0u;

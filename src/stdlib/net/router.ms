@@ -5,7 +5,6 @@
 // Request routing and middleware over `HttpExchange`, implemented in Manuscript.
 import (
 	BytesBuilder from "@std/bytes.ms",
-	Ptr from "@std/c.ms",
 	uuid_v4 from "@std/data/uuid.ms",
 	Logger from "@std/log.ms",
 	HttpExchange, HttpHeaders, HttpMethod, HttpRequest, HttpResponse, headers, reply,
@@ -14,17 +13,8 @@ import (
 
 	TapState, TestState, finished, new_tap, snapshot,
 	test_exchange from "@std/internal/http/router_exchange.ms",
-	buf_alloc_slot, buf_free_slot from "@std/internal/runtime/buf.ms",
+	SlotOwner, buf_alloc_slot from "@std/internal/runtime/buf.ms",
 )
-
-// Owns a slot: the scope that holds it releases the slot however the scope ends.
-type SlotOwner[T] {
-	slot Ptr[T]
-}
-
-fn move SlotOwner[T].close() Void! {
-	buf_free_slot[T](self.slot)
-}
 
 // The values a matched pattern captured, by name.
 export type RouteParams {

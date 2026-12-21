@@ -187,6 +187,9 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   td->fields = fields;
   td->nfields = (uint32_t)def->fields.len;
   if (ms_check_drops(cx->program, ty)) {
+    if (ms_check_closeable(cx->program, ty))
+      return (void)lower_fail(cx, "a standard type cannot define both `drop` and `close`; use `drop` for infallible value cleanup or `close` for a Closeable resource"),
+             result;
     /* A field that needs a release could be moved out of the record, and `drop` would then run on half a value. */
     for (uint32_t i = 0; i < (uint32_t)def->fields.len; i++)
       if (mir_needs_drop(cx->module, fields[i].ty))

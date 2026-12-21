@@ -95,7 +95,7 @@ typedef struct LowerPick {
 } LowerPick;
 
 #define lower_fail(cx, ...) (ms_strbuild_append_text((cx)->error, "internal compiler error: "), lower_user_fail(cx, __VA_ARGS__))
-#define lower_user_fail(cx, ...) (ms_strbuild_printf((cx)->error, __VA_ARGS__), ms_strbuild_append_byte((cx)->error, '\n'), false)
+#define lower_user_fail(cx, ...) ((cx)->failed = true, ms_strbuild_printf((cx)->error, __VA_ARGS__), ms_strbuild_append_byte((cx)->error, '\n'), false)
 #define lower_fail_val(cx, ...) (lower_fail((cx), __VA_ARGS__), MIR_NONE)
 
 /* ---- driver, instances & types (lower_func.c, lower_types.c) ---- */

@@ -104,7 +104,7 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy
   if (!ms_names_find(cx->program->names, ms_span_of_text("to_string"), &text_name)) return (void)lower_fail(cx, "the text of an interface value needs `to_string`"), MIR_NONE;
   const MirTy iface_ty = lower_type(cx, subst, iface), recv_ty = lower_type(cx, subst, recv);
   const uint32_t iface_id = mir_ty_data(cx->module, iface_ty)->id;
-  const MirVtable vt = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0, lower_vtable_type_id(cx, iface, recv)};
+  const MirVtable vt = {name, iface_id, methods, (uint32_t)def->operations.len + 1, recv_ty, 0, lower_vtable_type_id(cx, iface, recv), false};
   const uint32_t own = mir_add_vtable(cx->module, &vt);
   for (size_t i = 0; i <= def->operations.len; i++) {
     const MsName op = i < def->operations.len ? def->operations.ptr[i].name : text_name;
@@ -121,6 +121,8 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy
   }
   const uint32_t closer = lower_vtable_close_drop(cx, recv, recv_ty);
   if (closer != MIR_NONE) cx->module->vtables.ptr[own].close_drop = closer + 1;
+  if (closer != MIR_NONE || !ms_check_property(cx->program, recv, MS_PROPERTY_CLONABLE))
+    cx->module->vtables.ptr[own].deny_clone = true;
   return own;
 }
 

@@ -78,6 +78,20 @@ export fn buf_free_slot[T](slot Ptr[T]) Void {
 	msrt_free(block)
 }
 
+// Owns a single heap slot from `buf_alloc_slot`; drops the value and frees the slot
+// when this owner is dropped.
+export type SlotOwner[T] {
+	slot Ptr[T]
+}
+
+fn move SlotOwner[T].drop() Void {
+	gone := buf_take_slot[T](self.slot)
+	void gone
+
+	block Ptr[UInt8]? := self.slot
+	msrt_free(block)
+}
+
 // Reports whether `T` needs neither drop glue nor resource closing (plain bitwise
 // copyable).
 export fn buf_is_plain[T]() Bool { ... }
