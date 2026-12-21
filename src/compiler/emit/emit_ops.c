@@ -97,7 +97,7 @@ bool emit_zero_result(EmitCx *cx, const MirBlockData *block, const uint32_t *use
   const MirValue value = block->term.value;
   const MirInst *last = &block->insts.ptr[block->insts.len - 1];
   if (value == MIR_NONE || last->res != value || uses[value] != 1) return false;
-  if (last->op != MOP_Undef && !cx->is_opt_none[value]) return false;
+  if (!mir_const_is_undef(last) && !cx->is_opt_none[value]) return false;
   if (emit_value_leaves(cx, value).len <= 1) return false;
   const MirLoc a = last->loc, b = block->term_loc;
   return a.file == b.file && a.line == b.line && a.col == b.col && a.scope == b.scope;
@@ -512,6 +512,11 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   }
   case MOP_Const:
     if (mir_lit_str(inst) || mir_lit_bytes(inst) || mir_lit_view(inst)) { *handled = false; return true; }
+    if (mir_const_is_undef(inst)) {
+      MsSpan leaves = emit_value_leaves(cx, inst->res);
+      for (uint32_t leaf = 0; leaf < leaves.len; leaf++) emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
+      return true;
+    }
     if (inst->imm.tag == MI_BOOL) { ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, %s\n", inst->res, inst->imm.a != 0 ? "true" : "false"); return true; }
     if (inst->imm.tag == MI_FLOAT) { ms_strbuild_printf(cx->out, "  %%v%u = bitcast i64 %lld to double\n", inst->res, (long long)inst->imm.i); return true; }
     if (inst->imm.tag == MI_NONE) return true;
@@ -533,11 +538,6 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       emit_register_name(src, sizeof src, "v", args[0]);
       round_to_float32(cx, inst->res, src);
     } else for (uint32_t leaf = 0; leaf < out.len; leaf++) emit_copy_leaf(cx, inst->res, leaf, args[0], leaf);
-    return true;
-  }
-  case MOP_Undef: {
-    MsSpan leaves = emit_value_leaves(cx, inst->res);
-    for (uint32_t leaf = 0; leaf < leaves.len; leaf++) emit_zero_leaf(cx, inst->res, leaf, leaves.ptr[leaf]);
     return true;
   }
   default: *handled = false; return true;

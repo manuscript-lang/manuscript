@@ -13,7 +13,7 @@ static bool writes_nothing(const MirFunc *f, const uint32_t *uses, uint32_t bloc
       f->blocks.ptr[b->term.a.block].params.len != 0) return false;
   for (uint32_t k = 0; k < b->insts.len; k++) {
     const MirInst *inst = &b->insts.ptr[k];
-    if (inst->op != MOP_Undef || inst->res == MIR_NONE || uses[inst->res] != 0) return false;
+    if (!mir_const_is_undef(inst) || inst->res == MIR_NONE || uses[inst->res] != 0) return false;
   }
   return true;
 }
@@ -432,7 +432,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
       } else if (inst->op == MOP_Load && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 1) {
         const MirTyData *rd = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
         if (rd->is_opt && rd->elem == MIR_PTR) ptr_tbaa[inst->res] = 3;
-      } else if (inst->op == MOP_AltGet && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 3) {
+      } else if (inst->op == MOP_AltGet && !mir_alt_is_tag(inst) && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 3) {
         ptr_tbaa[inst->res] = 3;
       } else if ((record_field || inst->op == MOP_PtrAdd) && inst->nargs > 0 && (ptr_tbaa[inst->args[0]] == 2 || ptr_tbaa[inst->args[0]] == 3)) {
         ptr_tbaa[inst->res] = 2;

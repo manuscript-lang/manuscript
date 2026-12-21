@@ -267,7 +267,7 @@ static inline uint32_t *lower_mask_words(Lower *cx, uint32_t nfields, uint32_t *
 }
 static inline void lower_mask_set(uint32_t *words, uint32_t i) { words[i / 32u] |= UINT32_C(1) << (i % 32u); }
 static inline void lower_ret_undef(MirBuilder *b, bool borrowed) {
-  const MirValue u = b->func.ret != MIR_VOID ? mir_b_emit0(b, MOP_Undef, borrowed ? mir_imm_int(1) : mir_imm_none(), b->func.ret) : MIR_NONE;
+  const MirValue u = b->func.ret != MIR_VOID ? mir_b_emit0(b, MOP_Const, (MirImm){.tag = MI_NONE, .a = borrowed ? 2u : 1u}, b->func.ret) : MIR_NONE;
   mir_b_ret(b, u);
 }
 

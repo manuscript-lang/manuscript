@@ -182,7 +182,7 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
     const MirBlockData *b = &f->blocks.ptr[order[k]];
     for (uint32_t i = 0; i < b->insts.len; i++) {
       const MirInst *inst = &b->insts.ptr[i];
-      if ((inst->op == MOP_TypeGet || (inst->op == MOP_AltGet && !mir_alt_is_take(inst)) || inst->op == MOP_PtrAdd || (inst->op == MOP_Load && !mir_load_is_take(inst))) &&
+      if ((inst->op == MOP_TypeGet || (inst->op == MOP_AltGet && !mir_alt_is_tag(inst) && !mir_alt_is_take(inst)) || inst->op == MOP_PtrAdd || (inst->op == MOP_Load && !mir_load_is_take(inst))) &&
           inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE) {
         root[inst->res] = root[inst->args[0]];
       }
@@ -315,7 +315,7 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
       again = false;
       for (uint32_t gi = 0; gi < b->insts.len && !again; gi++) {
         const MirInst *get = &b->insts.ptr[gi];
-        if (get->op != MOP_AltGet || mir_alt_is_take(get) || get->res == MIR_NONE) continue;
+        if (get->op != MOP_AltGet || mir_alt_is_tag(get) || mir_alt_is_take(get) || get->res == MIR_NONE) continue;
         const MirValue p = get->res, v = get->args[0];
         uint32_t ci = 0, di = 0;
         if (uses[p] != 1 || !nd[p] || tainted[v] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) || !cpe_first_after(b, v, ci, MOP_Drop, &di)) continue;
@@ -325,7 +325,7 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
           if (k > di) { ok = false; break; }
           if (k == ci || k == di) continue;
           const MirInst *n = &b->insts.ptr[k];
-          if (n->op == MOP_AltGet && !mir_alt_is_take(n) && n->res != MIR_NONE && !nd[n->res]) opt_id_push(arena, &hoist, k);
+          if (n->op == MOP_AltGet && !mir_alt_is_tag(n) && !mir_alt_is_take(n) && n->res != MIR_NONE && !nd[n->res]) opt_id_push(arena, &hoist, k);
           else ok = false;
         }
         if (!ok) continue;
@@ -633,7 +633,7 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
       if (!lu_live(x, bi, ii)) continue;
       const MirInst *i = &x->f->blocks.ptr[bi].insts.ptr[ii];
       if (i->op == MOP_Store && (w == v || !lu_store_view(x, i, w)) && i->nargs > 1 && i->args[1] == w && (w != v || !mir_store_is_put(i))) { leaks = true; break; }
-      if (mir_drop_cond(i) || i->op == MOP_ClosureNew || (i->op == MOP_IfaceNew && !mir_iface_is_borrow(i) && !mir_iface_is_own(i))) { leaks = true; break; }
+      if (mir_drop_cond(i) || i->op == MOP_ClosureNew || (i->op == MOP_IfaceNew && !mir_iface_is_borrow(i) && !mir_iface_is_own(i) && !mir_iface_is_is(i))) { leaks = true; break; }
     }
   }
   if (!leaks) {

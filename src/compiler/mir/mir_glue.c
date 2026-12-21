@@ -159,7 +159,7 @@ static uint32_t drop_iface(const GlCx *cx) {
   const MirValue tag = mir_b_binop(&b, MOP_And, table, mir_b_iconst(&b, MIR_IFACE_TAG_MASK));
   mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, tag, zero), owned, rest);
   mir_b_switch_to(&b, owned); mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, table, zero), done, live);
-  mir_b_switch_to(&b, live); (void)mir_b_emit1(&b, MOP_IfaceDestroy, value, mir_imm_none(), MIR_NONE); mir_b_jmp(&b, done);
+  mir_b_switch_to(&b, live); (void)mir_b_emit1(&b, MOP_Release, value, (MirImm){.tag = MI_NONE, .a = 1}, MIR_NONE); mir_b_jmp(&b, done);
   mir_b_switch_to(&b, rest); mir_b_cond(&b, mir_b_icmp(&b, MCC_EQ, tag, mir_b_iconst(&b, 1)), boxed, done);
   mir_b_switch_to(&b, boxed); gl_free(&b, mir_b_emit1(&b, MOP_Leaf, value, mir_imm_kind(MWD_DATA), MIR_PTR)); mir_b_jmp(&b, done);
   mir_b_switch_to(&b, done); return gl_ret(&b, MIR_NONE);
@@ -416,7 +416,7 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
   const MirTy first = arg_type(func, inst, 0);
   switch ((MirOp)inst->op) {
   case MOP_Drop: want(drops, arg_type(func, inst, inst->nargs > 1 ? 1u : 0u)); return;
-  case MOP_Release: want(drops, first); return;
+  case MOP_Release: if (mir_release_is_mask(inst)) want(drops, first); return;
   case MOP_AltGet: if (mir_alt_is_take(inst)) want(drops, first); return;
   case MOP_Clone: want(clones, first); return;
   case MOP_StaticAddr:

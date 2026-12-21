@@ -593,7 +593,7 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
     } else if (is_iface) {
       const uint32_t vt = lower_vtable(hl->cx, hl->subst, ms_facts_type(hl->facts, arm->id), scrut_ms);
       if (vt == MIR_NONE) return false;
-      eq = mir_b_emit1(hl->b, MOP_IfaceIs, scrut, (MirImm){.tag = MI_VTABLE, .a = vt}, MIR_BOOL);
+      eq = mir_b_emit1(hl->b, MOP_IfaceNew, scrut, (MirImm){.tag = MI_VTABLE, .a = vt, .b = 2}, MIR_BOOL);
     } else if (sty == MIR_STR) {
       eq = hl_emit_string_cmp(hl, scrut, hl_emit_literal_expr(hl, hl->hfn->module, arm->path, MIR_STR), true);
     } else if (sty == MIR_BOOL && arm->path->kind == MS_E_BOOL) {

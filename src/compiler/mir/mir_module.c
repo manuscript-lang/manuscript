@@ -382,7 +382,7 @@ MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args,
 
 static bool parks_directly(const MirModule *module, const MirInst *inst) {
   return mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite ||
-         inst->op == MOP_IfaceDestroy ||
+         mir_release_is_iface_destroy(inst) ||
          (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf);
 }
 bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst) { return parks_directly(module, inst) || (mir_call_fn(inst) && parks[inst->imm.a]); }
