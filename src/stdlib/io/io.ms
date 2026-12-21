@@ -4,11 +4,12 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Duration from "@std/time.ms",
 
-	msrt_fd_close, msrt_fd_prep, msrt_io_write_bytes_stderr, msrt_task_read_ctl,
-	msstd_io_flush_stdout, msstd_io_redirect_null,
+	msrt_io_write_bytes_stderr, msrt_task_read_ctl, msstd_io_flush_stdout,
+	msstd_io_redirect_null,
 	msstd_io_write_bytes_stdout from "@std/internal/abi/runtime.ms",
-	DEFAULT_CHUNK_BYTES, FdReadStep, HIGH_WATER, fd_read_cap, fd_read_step,
-	fd_remaining, fd_wait, fd_write_step from "@std/internal/io/fd.ms",
+	FdReadStep, fd_sink_close, fd_sink_flush, fd_sink_prep, fd_sink_write,
+	fd_source_close, fd_source_next, fd_source_prep,
+	fd_source_read_step from "@std/internal/io.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
@@ -165,19 +166,6 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
-fn prepare_source(var s &DescriptorSource) Void {
-	if s.prepared or s.id < 0 { return }
-
-	s.prepared = true
-
-	var left UInt = 0
-	flags := 1 | (if s.nonblock { 8 } else { 0 })
-	mask := msrt_fd_prep(s.id, flags, left)
-	s.nonblock = (mask & 1) != 0
-	s.regular = (mask & 2) != 0
-	s.file_left = left
-}
-
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
 // until the end; a negative id is already at its end. Wrap it as
 // `ReadStream(DescriptorSource(id))` to get a stream.
@@ -201,8 +189,7 @@ export type DescriptorSource {
 // One read of the descriptor: a chunk, the end, or nothing ready yet; `EIO` on failure.
 // ms: effect ffi
 fn DescriptorSource.read_step() FdReadStep! {
-	check_ready := not self.regular and not self.nonblock
-	return fd_read_step(self.id, fd_read_cap(self.file_left), check_ready)
+	return fd_source_read_step(self.id, self.nonblock, self.regular, self.file_left)
 }
 
 // Waits for the next chunk of the descriptor. Returns `null` at its end and `EIO`
@@ -212,79 +199,14 @@ fn DescriptorSource.read_step() FdReadStep! {
 fn var DescriptorSource.next() Bytes?! {
 	if self.closed or self.id < 0 { return ok(null) }
 
-	prepare_source(self)
-
-	while true {
-		match self.read_step()? {
-			Chunk(chunk) => {
-				self.file_left = fd_remaining(self.file_left, chunk.length())
-				return ok(chunk)
-			}
-			End => return ok(null)
-			NotReady => {
-				if fd_wait(self.id, 1)? == 0 { return ok(null) }
-			}
-		}
-	}
+	fd_source_prep(self.id, self.nonblock, self.prepared, self.regular, self.file_left)
+	return fd_source_next(self.id, self.nonblock, self.regular, self.file_left)
 }
 
 // Releases the descriptor without waiting.
 // ms: effect ffi
 fn move DescriptorSource.close() Void! {
-	if self.closed { return ok() }
-
-	self.closed = true
-	if self.owns and self.id >= 0 { msrt_fd_close(self.id) }
-}
-
-fn prepare_sink(var s &DescriptorSink) Void {
-	if s.prepared or s.id < 0 { return }
-
-	s.prepared = true
-
-	var left UInt = 0
-	flags := 2 | (if s.nonblock { 8 } else { 0 })
-	mask := msrt_fd_prep(s.id, flags, left)
-	s.nonblock = (mask & 1) != 0
-}
-
-fn drain_sink_now(var s &DescriptorSink) Bool {
-	while s.out_start < s.out.length() {
-		step := fd_write_step(s.id, s.out.view(0, s.out.length()), s.out_start)
-
-		if step.is_error() {
-			s.err = step.err().message.clone()
-			s.out.clear()
-			s.out_start = 0
-			return true
-		}
-
-		written := step.get()
-		if written == 0 { return false }
-
-		s.out_start += written
-	}
-
-	s.out.clear()
-	s.out_start = 0
-	return true
-}
-
-fn check_sink_error(s &DescriptorSink) Void! {
-	if not s.err.is_empty() { return error(Error(s.err.clone(), kind: "EIO")) }
-}
-
-fn flush_sink_pending(var s &DescriptorSink) Void! {
-	if s.id < 0 { return ok() }
-
-	check_sink_error(s)?
-
-	while s.out_start < s.out.length() {
-		if drain_sink_now(s) { break }
-		if fd_wait(s.id, 2)? == 0 { break }
-	}
-
-	return check_sink_error(s)
+	return fd_source_close(self.id, self.owns, self.closed)
 }
 
 // Writes to the runtime descriptor `id`; a negative id fails every write
@@ -318,24 +240,8 @@ fn var DescriptorSink.write(value Bytes) Void! {
 		return error(Error("stream: closed", kind: "EBADF"))
 	}
 
-	check_sink_error(self)?
-	prepare_sink(self)
-
-	if self.out_start >= DEFAULT_CHUNK_BYTES {
-		rem := self.out.view(self.out_start, self.out.length()).clone()
-		self.out.clear()
-		self.out.append_bytes(rem)
-		self.out_start = 0
-	}
-
-	self.out.append_bytes(value)
-	if self.out.length() - self.out_start >= DEFAULT_CHUNK_BYTES {
-		void drain_sink_now(self)
-	}
-	check_sink_error(self)?
-	if self.out.length() - self.out_start > HIGH_WATER {
-		return flush_sink_pending(self)
-	}
+	fd_sink_prep(self.id, self.nonblock, self.prepared)
+	return fd_sink_write(self.id, self.out, self.out_start, self.err, value)
 }
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
@@ -343,7 +249,7 @@ fn var DescriptorSink.write(value Bytes) Void! {
 // ms: effect ffi
 fn var DescriptorSink.flush() Void! {
 	if self.closed { return ok() }
-	return flush_sink_pending(self)
+	return fd_sink_flush(self.id, self.out, self.out_start, self.err)
 }
 
 // Waits until the queued bytes have been handed to the descriptor, then releases it.
@@ -354,12 +260,7 @@ fn move DescriptorSink.close() Void! {
 	if self.closed { return ok() }
 
 	self.closed = true
-
-	drained := flush_sink_pending(self)
-	if self.owns and self.id >= 0 { msrt_fd_close(self.id) }
-	self.out.clear()
-	self.out_start = 0
-	return drained
+	return fd_sink_close(self.id, self.owns, self.out, self.out_start, self.err)
 }
 
 // Returns the process standard-input stream.
