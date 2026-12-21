@@ -12,6 +12,7 @@ import (
 	* as net_abi from "@std/internal/abi/net.ms",
 	ms_serve_rt_conn_get, ms_serve_rt_conn_handshake,
 	msstd_serve_rt_new from "@std/internal/abi/net.ms",
+	msrt_runtime_limit from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
@@ -196,7 +197,7 @@ fn start_worker(spec NativeWorkerSpec, input Pipe[NativeAccepted]) Promise[Void]
 // connection it is dealt, and the poller drives them from there.
 fn serve_worker(spec &NativeWorkerSpec, input &Pipe[NativeAccepted]) Void! {
 	engine := WorkerHandle(
-		worker: NativeWorker(raw: net_abi.msstd_serve_rt_worker_new(spec.raw)?)
+		worker: NativeWorker(raw: net_abi.msstd_serve_rt_worker_new(spec.raw))
 	)
 
 	while true {
@@ -227,7 +228,7 @@ export fn http_serve(
 	serving := http_serving_new(address, options, native_handler(handler))?
 	bound := serve_rt_address(serving)
 	listening := ServingHandle(serving: serving)
-	workers := net_abi.msrt_runtime_limit()
+	workers := msrt_runtime_limit()
 	accepting := promise(() => accept_loop(listening, workers))
 	return ok(HttpServer(accepting: accepting, bound: bound, stopped: false))
 }

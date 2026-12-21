@@ -224,7 +224,7 @@ fn FileHandle.read(max_bytes UInt?) Bytes?! {
 // prefix. Does not truncate or reposition this handle. Writes at the end only when
 // the handle was opened in an append mode.
 fn FileHandle.write(data &Writable) Void! {
-	return fs_abi.msstd_io_write_bytes(self.native.raw, data.view_bytes())
+	return fs_abi.msstd_fs_file_write(self.native.raw, 0, data.view_bytes(), false)
 }
 
 // Reads up to `max_bytes` at a byte `offset` without moving the position.
@@ -237,7 +237,7 @@ fn FileHandle.read_at(offset UInt, max_bytes UInt?) Bytes! {
 // position; a handle opened for append returns EINVAL because the host would ignore
 // the offset; errors can leave a prefix.
 fn FileHandle.write_at(offset UInt, data &Writable) Void! {
-	return fs_abi.msstd_fs_file_pwrite(self.native.raw, offset, data.view_bytes(), true)
+	return fs_abi.msstd_fs_file_write(self.native.raw, offset, data.view_bytes(), true)
 }
 
 // Reads the remaining bytes from the current position; at the end of the file it
@@ -678,7 +678,7 @@ type WritePermit {
 fn move WritePermit.close() Void! {
 	if self.held {
 		self.held = false
-		fs_rt.fs_pool_release()
+		void fs_abi.msstd_fs_pool(false, 0)
 	}
 }
 
@@ -687,7 +687,7 @@ fn move WritePermit.close() Void! {
 // ms: effect std.fs.read
 export fn read_file(path &PathLike, max_bytes UInt?) Promise[Bytes] {
 	owned := path.path_text().clone()
-	return promise_when_idle(() => fs_rt.fs_read_whole(owned, max_bytes))
+	return promise_when_idle(() => fs_abi.ms_fs_read_whole(owned, max_bytes))
 }
 
 // Returns the target text stored in the symbolic link at `path`, without resolving it.
@@ -763,7 +763,7 @@ enum WriteMode {
 // is dropped: `permit` is a local that closes at the end of the call.
 fn start_write(path &PathLike, data &Writable, mode WriteMode) Promise[Void] {
 	payload := data.view_bytes().clone()
-	held := fs_rt.fs_pool_admit(payload.length().to_int() or 0)
+	held := fs_abi.msstd_fs_pool(true, payload.length().to_int() or 0)
 	owned := path.path_text().clone()
 	return promise(
 		() => write_held(owned, payload, mode, held),

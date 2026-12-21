@@ -363,12 +363,9 @@ void msstd_http_client_close(void *c) {
 }
 void *msstd_http_client_share(void *c) { return c == NULL ? NULL : client_handle_new(client_cell(c)->client); }
 
-uint8_t msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle, int64_t max_hdr,
-                               uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies,
-                               const MsString *roots, const MsString *cert, const MsString *key, void **out,
-                               MsErr *err) {
-  *out = NULL;
-  ms_err_set(err, ms_string_empty());
+void *msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle, int64_t max_hdr,
+                             uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies, const MsString *roots,
+                             const MsString *cert, const MsString *key) {
   MsCurlClient *c = ms_alloc_zeroed(sizeof *c);
   atomic_init(&c->refs, 1);
   c->limit_redirects = lim_red != 0;
@@ -389,8 +386,7 @@ uint8_t msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idl
   }
   ClientHandle *handle = client_handle_new(c);
   client_release(c);
-  *out = handle;
-  return MS_STATUS_OK;
+  return handle;
 }
 /* `which`: 0 closed, 1 decompresses, 2 redirect limit. */
 int64_t msstd_curl_client_get(void *c, int64_t which) {

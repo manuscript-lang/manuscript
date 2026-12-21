@@ -44,12 +44,14 @@ static int64_t main_result, start_nanos;
 static _Atomic uint8_t pending_signal, bench_sink;
 static _Atomic int64_t test_timeout_ns = -1;
 
-/* Startup arguments: `ms_arg_text` returns argument `index` (0 is the executable) as raw bytes. */
-uint64_t ms_arg_count(void) { return argument_values != NULL && argument_count > 0 ? (uint64_t)argument_count : 0; }
-void ms_arg_text(uint64_t index, MsBytes *out) {
-  *out = (MsBytes){0};
-  if (index >= ms_arg_count()) return;
-  *out = ms_bytes_from_span(ms_span_of_text(argument_values[index]));
+/* Startup arguments from `first` on (0 is the executable) as raw bytes. */
+void ms_host_args(uint64_t first, MsList *out) {
+  *out = (MsList){0};
+  const uint64_t count = argument_values != NULL && argument_count > 0 ? (uint64_t)argument_count : 0;
+  if (first >= count) return;
+  const size_t n = (size_t)(count - first);
+  MsBytes *dst = ms_list_extend(out, sizeof *dst, n);
+  for (size_t i = 0; i < n; i++) dst[i] = ms_bytes_from_span(ms_span_of_text(argument_values[first + i]));
 }
 int64_t msrt_start_nanos(void) { return start_nanos; }
 int64_t msrt_runtime_limit(void) { return ms_workers_limit(); }

@@ -193,10 +193,9 @@ uint8_t msstd_fs_file_clone_into(void *output, void *input, MsErr *err) {
   ms_fs_job_free(&j);
   return rc != 0 ? ms_std_uv(rc, "ioctl", ms_string_span(&out_s->name), err) : ms_std_status(MS_STATUS_OK, err);
 }
-/* Reads up to `cap` bytes into `out`: `off` is used when `pos` is set (else the stream's offset); `txt` flushes
- * stdout first for the terminal streams; `eof` makes zero bytes the status NONE (end of the stream). */
-uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, uint64_t cap, MsBytes *out,
-                   MsErr *err) {
+/* Reads up to `cap` bytes into `out`: `off` is used when `pos` is set (else the stream's offset);
+ * `eof` makes zero bytes the status NONE (end of the stream). */
+uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t eof, uint64_t cap, MsBytes *out, MsErr *err) {
   MsStream *s = stream_of(h);
   *out = (MsBytes){0};
   uint8_t st = stream_admit(s, MS_ACCESS_READ, err);
@@ -207,7 +206,7 @@ uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, 
   const int64_t start = pos != 0 ? off : stream_offset(s);
   IoJob j = {.at = start, .buf = buf, .len = (size_t)cap, .loop_fill = eof == 0 && (pos != 0 || !s->waitable)};
   size_t n = 0;
-  st = stream_xfer(s, &j, "read", txt != 0, &n, err);
+  st = stream_xfer(s, &j, "read", eof != 0, &n, err);
   if (st != MS_STATUS_OK) {
     ms_free(buf);
     return st;
@@ -220,23 +219,22 @@ uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t txt, uint8_t eof, 
   *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
   return MS_STATUS_OK;
 }
-static uint8_t stream_write_impl(void *h, int64_t offset, const MsBytes *data, bool pos, bool txt, MsErr *err) {
+uint8_t msstd_fs_file_write(void *h, int64_t offset, const MsBytes *data, uint8_t positioned, MsErr *err) {
   MsStream *s = stream_of(h);
+  const bool pos = positioned != 0;
   uint8_t st = stream_admit(s, MS_ACCESS_WRITE, err);
   if (st != MS_STATUS_OK) return st;
-  if ((pos && (offset < 0 || s->append)) || (!pos && offset >= 0)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  if (pos && (offset < 0 || s->append)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   if (data->len == 0) return MS_STATUS_OK;
-  if (txt && s->fd >= 1 && s->fd <= 2) ms_stdout_flush();
-  if (!pos && (txt || s->waitable)) {
+  if (!pos && s->waitable) {
     for (size_t done = 0; done < data->len;) {
       const size_t step = data->len - done < STREAM_CHUNK ? data->len - done : STREAM_CHUNK;
       const int64_t off = stream_offset(s);
       IoJob j = {.at = s->append ? -1 : off, .data = data->ptr + done, .len = step, .write = true};
       size_t n = 0;
-      st = stream_xfer(s, &j, "write", txt, &n, err);
+      st = stream_xfer(s, &j, "write", false, &n, err);
       if (st != MS_STATUS_OK) return st;
-      if (n == 0)
-        return txt ? ms_std_text("short write", err) : ms_std_uv(UV_EIO, "write", ms_string_span(&s->name), err);
+      if (n == 0) return ms_std_uv(UV_EIO, "write", ms_string_span(&s->name), err);
       stream_advance(s, off, (int64_t)n, true);
       done += n;
     }
@@ -246,15 +244,9 @@ static uint8_t stream_write_impl(void *h, int64_t offset, const MsBytes *data, b
   IoJob j = {
       .at = (!pos && s->append) ? -1 : start, .data = data->ptr, .len = data->len, .write = true, .loop_fill = true};
   size_t n = 0;
-  st = stream_xfer(s, &j, "write", txt, &n, err);
+  st = stream_xfer(s, &j, "write", false, &n, err);
   if (st == MS_STATUS_OK && !pos) stream_advance(s, start, s->append ? 0 : (int64_t)n, true);
   return st;
-}
-uint8_t msstd_io_write_bytes(void *h, const MsBytes *d, MsErr *err) {
-  return stream_write_impl(h, -1, d, false, true, err);
-}
-uint8_t msstd_fs_file_pwrite(void *h, int64_t off, const MsBytes *d, uint8_t pos, MsErr *err) {
-  return stream_write_impl(h, off, d, pos != 0, false, err);
 }
 uint8_t msstd_io_close(void *h, MsErr *err) { return stream_close(stream_of(h), err); }
 
@@ -400,10 +392,6 @@ uint8_t msstd_fs_file_set_times(void *h, const MsFsTimestamp *acc, const MsFsTim
 static uint8_t stdout_status(MsErr *err) {
   const int32_t code = ms_stdout_error();
   return code != 0 ? ms_std_text(strerror(code), err) : ms_std_status(MS_STATUS_OK, err);
-}
-uint8_t msstd_io_write_stdout(const MsString *text, MsErr *err) {
-  ms_stdout_write(ms_string_span(text));
-  return stdout_status(err);
 }
 uint8_t msstd_io_write_bytes_stdout(const MsList *bytes, MsErr *err) {
   ms_stdout_write(ms_span_of(bytes->ptr, bytes->len));

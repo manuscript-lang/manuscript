@@ -5,8 +5,8 @@ import (
 	pointer_to from "@std/c.ms",
 	Timestamp from "@std/time.ms",
 
-	ms_os_env_bytes, ms_os_read_file, ms_os_readlink,
-	ms_os_wall_clock from "@std/internal/abi/process.ms",
+	PATH_READLINK, ms_fs_path_resolve, ms_fs_read_whole from "@std/internal/abi/fs.ms",
+	ms_os_env_bytes, ms_os_wall_clock from "@std/internal/abi/process.ms",
 )
 
 // Current UTC wall clock time.
@@ -27,7 +27,7 @@ export fn sys_env_tz() Bytes? {
 
 // Raw symlink target of `/etc/localtime`, or null if missing/unreadable.
 export fn sys_localtime_link() Bytes? {
-	raw := ms_os_readlink("/etc/localtime")
+	raw := ms_fs_path_resolve("/etc/localtime".view_bytes(), PATH_READLINK)
 	if raw.is_error() { return null }
 
 	return raw.get()
@@ -40,7 +40,7 @@ export fn sys_windows_zone() String {
 
 // Contents of `/etc/localtime`, or empty `Bytes` on missing/unreadable files.
 export fn sys_localtime_file() Bytes {
-	raw := ms_os_read_file("/etc/localtime")
+	raw := ms_fs_read_whole("/etc/localtime", null)
 	if raw.is_error() { return Bytes() }
 
 	return raw.get()

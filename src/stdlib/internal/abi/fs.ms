@@ -24,12 +24,10 @@ export extern fn msstd_fs_file_clone_into(output, input Ptr[NativeFileRaw]?) Voi
 // Reads up to `cap` bytes: `positioned` reads at `offset` instead of the stream
 // position; `until_eof` ends the read with `null` when no byte was read.
 export extern fn ms_io_read(
-	file Ptr[NativeFileRaw]?, offset Int, positioned, text, until_eof Bool, cap UInt
+	file Ptr[NativeFileRaw]?, offset Int, positioned, until_eof Bool, cap UInt
 ) Bytes?!
 
-export extern fn msstd_io_write_bytes(file Ptr[NativeFileRaw]?, data Bytes) Void!
-
-export extern fn msstd_fs_file_pwrite(
+export extern fn msstd_fs_file_write(
 	file Ptr[NativeFileRaw]?, offset UInt, data Bytes, positioned Bool
 ) Void!
 
@@ -66,6 +64,9 @@ export extern fn msstd_fs_watch_native(
 ) Ptr[NativeWatcherRaw]?!
 
 // Resolves `path`: `which` is PATH_REALPATH or PATH_READLINK.
+export PATH_REALPATH Int := 0
+export PATH_READLINK Int := 1
+
 export extern fn ms_fs_path_resolve(path Bytes, which Int) Bytes!
 
 export extern fn ms_fs_read_whole(path String, max_bytes UInt?) Bytes!

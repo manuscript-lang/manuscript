@@ -78,10 +78,6 @@ struct ServeRtConn {
   atomic_int_fast64_t h2_active_streams;
   bool h2, resumed, idle, idle_swept, listed, taken, eof, cancelled;
 };
-int64_t ms_serve_realtime_seconds(void) {
-  uv_timeval64_t tv;
-  return uv_gettimeofday(&tv) == 0 ? (int64_t)tv.tv_sec : 0;
-}
 int64_t ms_serve_ptr_to_int(const void *p) { return (int64_t)(intptr_t)p; }
 void *ms_serve_int_to_ptr(int64_t v) { return (void *)(intptr_t)v; }
 static ServeRtShared *shared_retain(ServeRtShared *s) {
@@ -445,14 +441,11 @@ uint8_t msstd_serve_rt_accept(void *o, int64_t *out, MsErr *err) {
   if (o == NULL) return MS_STATUS_CLOSED;
   return msstd_net_listener_accept_raw(((const ServeServing *)o)->listener, 0, 0, out, err);
 }
-uint8_t msstd_serve_rt_worker_new(void *spec, void **out, MsErr *err) {
-  *out = NULL;
-  ms_err_set(err, ms_string_empty());
+void *msstd_serve_rt_worker_new(void *spec) {
   ServeWorker *w = ms_alloc_zeroed(sizeof *w);
   w->shared = shared_retain((ServeRtShared *)spec);
   w->idle = idle_open(w);
-  *out = w;
-  return MS_STATUS_OK;
+  return w;
 }
 void msstd_serve_rt_worker_adopt(void *w_o, int64_t raw) {
   if (raw == 0) return;
@@ -619,8 +612,8 @@ void ms_serve_rt_conn_end(void *p, uint8_t close) {
   else
     conn_shutdown_write(p);
 }
-void *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
-  ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
+void *msstd_serve_rt_conn_hijack(void *p) {
+  ServeRtConn *c = p;
   void *sock = c->net_conn;
   c->net_conn = NULL;
   if (c->hijacked != NULL) ms_net_handle_free(c->hijacked);
@@ -628,14 +621,11 @@ void *msstd_serve_rt_conn_hijack(int64_t conn_addr) {
   ms_task_limit_current_at(MS_NO_DEADLINE);
   return sock;
 }
-uint8_t msstd_serve_rt_conn_take_hijacked(int64_t conn_addr, void **out, MsErr *err) {
-  *out = NULL;
-  ms_err_set(err, ms_string_empty());
-  ServeRtConn *c = (ServeRtConn *)(intptr_t)conn_addr;
-  if (c->hijacked == NULL) return MS_STATUS_NONE;
-  *out = c->hijacked;
+void *msstd_serve_rt_conn_take_hijacked(void *p) {
+  ServeRtConn *c = p;
+  void *hij = c->hijacked;
   c->hijacked = NULL;
-  return MS_STATUS_OK;
+  return hij;
 }
 
 typedef struct {
@@ -710,9 +700,4 @@ void ms_serve_rt_conn_set_h2_state(void *p, H2Session *session, uint64_t wtok) {
 }
 uint64_t ms_serve_rt_spawn(void (*entry)(void *), void *arg, uint8_t detached) {
   return ms_task_spawn(entry, arg, detached != 0 ? (MS_SPAWN_DETACHED | MS_SPAWN_FRONT) : 0u, 0);
-}
-int32_t ms_serve_rt_token_park_at(uint64_t token, int64_t deadline_ns) {
-  const uint32_t r = ms_token_park_at(token, deadline_ns < 0 ? MS_NO_DEADLINE : deadline_ns);
-  if ((r & MS_WAIT_CANCELLED) != 0) return 2;
-  return (r & MS_WAIT_TIMEOUT) != 0 ? 1 : 0;
 }

@@ -1,6 +1,6 @@
 /* runtime/std/os.c: the small POSIX and libc queries of the standard library (wall clock, identity, groups, environment
- * text, symlink targets, whole-file reads, float parsing). The standard library calls these `ms_os_*` natives and never
- * a libc function. Results land in the caller's final `Bytes`/`List` with no staging copy. */
+ * text, float parsing). The standard library calls these `ms_os_*` natives and never a libc function. Results land in
+ * the caller's final `Bytes`/`List` with no staging copy. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE 1
@@ -8,7 +8,6 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 #include <uv.h>
 #ifndef _WIN32
 #include <grp.h>
@@ -31,7 +30,7 @@ typedef int GroupCount;
 typedef size_t GroupCount;
 #endif
 
-enum { ENV_START = 256, READ_CHUNK = 65536 };
+enum { ENV_START = 256 };
 
 void ms_os_wall_clock(int64_t *sec, int64_t *nsec) {
   uv_timespec64_t ts = {0, 0};
@@ -58,63 +57,7 @@ uint8_t ms_os_env_bytes(const MsString *name, MsBytes *out, MsErr *err) {
   return ms_std_uv(rc, "getenv", ms_string_span(name), err);
 }
 
-/* The target of the symlink at `path`, as raw bytes. */
-uint8_t ms_os_readlink(const MsString *path, MsBytes *out, MsErr *err) {
-  MsStackCStr text;
-  uv_fs_t req;
-  const int rc = uv_fs_readlink(NULL, &req, ms_stack_cstr_init(&text, ms_string_span(path)), NULL);
-  ms_stack_cstr_free(&text);
-  if (rc == 0) {
-    const char *target = (const char *)req.ptr;
-    *out = ms_bytes_from_span(ms_span_of((const uint8_t *)target, strlen(target)));
-  }
-  uv_fs_req_cleanup(&req);
-  return ms_std_uv(rc, "readlink", ms_string_span(path), err);
-}
-
-/* The whole file at `path`, read straight into the result's own buffer. */
-uint8_t ms_os_read_file(const MsString *path, MsBytes *out, MsErr *err) {
-  MsStackCStr text;
-  uv_fs_t req;
-  const int fd = uv_fs_open(NULL, &req, ms_stack_cstr_init(&text, ms_string_span(path)), UV_FS_O_RDONLY, 0, NULL);
-  ms_stack_cstr_free(&text);
-  uv_fs_req_cleanup(&req);
-  if (fd < 0) return ms_std_uv(fd, "open", ms_string_span(path), err);
-  MsBytes bytes = {0};
-  size_t chunk = READ_CHUNK;
-  if (uv_fs_fstat(NULL, &req, fd, NULL) == 0 && (req.statbuf.st_mode & 0170000u) == 0100000u &&
-      req.statbuf.st_size > 0 && req.statbuf.st_size <= (uint64_t)(16u * 1024u * 1024u)) {
-    chunk = (size_t)req.statbuf.st_size + 1;
-    ms_list_reserve(&bytes, 1, chunk);
-  }
-  uv_fs_req_cleanup(&req);
-  int rc = 0;
-  for (;;) {
-    ms_list_reserve(&bytes, 1, chunk);
-    uv_buf_t buf = uv_buf_init((char *)bytes.ptr + bytes.len, (unsigned)chunk);
-    const int n = uv_fs_read(NULL, &req, fd, &buf, 1, -1, NULL);
-    uv_fs_req_cleanup(&req);
-    if (n < 0) rc = n;
-    if (n <= 0) break;
-    bytes.len += (size_t)n;
-    chunk = READ_CHUNK;
-  }
-  uv_fs_close(NULL, &req, fd, NULL);
-  uv_fs_req_cleanup(&req);
-  if (rc == 0)
-    *out = bytes;
-  else
-    ms_bytes_free(&bytes);
-  return ms_std_uv(rc, "read", ms_string_span(path), err);
-}
-
-/* `text` (already checked to be a JSON number) as a double or float. */
-double ms_os_parse_f64(const MsString *text) {
-  MsStackCStr copy;
-  const double v = strtod(ms_stack_cstr_init(&copy, ms_string_span(text)), NULL);
-  ms_stack_cstr_free(&copy);
-  return v;
-}
+/* `text` (already checked to be a JSON number) as a 32-bit float. */
 float ms_os_parse_f32(const MsString *text) {
   MsStackCStr copy;
   const float v = strtof(ms_stack_cstr_init(&copy, ms_string_span(text)), NULL);

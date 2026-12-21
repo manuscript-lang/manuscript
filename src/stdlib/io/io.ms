@@ -6,9 +6,9 @@ import (
 	Duration, monotonic from "@std/time.ms",
 
 	ms_fd_read, ms_fd_write, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
-	msrt_io_write_bytes_stderr, msrt_io_write_stderr, msrt_task_read_ctl,
-	msstd_io_flush_stdout, msstd_io_redirect_null, msstd_io_write_bytes_stdout,
-	msstd_io_write_stdout from "@std/internal/abi/runtime.ms",
+	msrt_io_write_bytes_stderr, msrt_task_read_ctl, msstd_io_flush_stdout,
+	msstd_io_redirect_null,
+	msstd_io_write_bytes_stdout from "@std/internal/abi/runtime.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
@@ -405,7 +405,7 @@ export fn stdin() ReadStream[Bytes] {
 type StdoutText { }
 
 fn var StdoutText.write(value String) Void! {
-	return msstd_io_write_stdout(value)
+	return msstd_io_write_bytes_stdout(value.view_bytes())
 }
 
 fn var StdoutText.flush() Void! {
@@ -434,7 +434,7 @@ fn move StdoutBytes.close() Void! {
 type StderrText { }
 
 fn var StderrText.write(value String) Void! {
-	msrt_io_write_stderr(value)
+	msrt_io_write_bytes_stderr(value.view_bytes())
 }
 
 fn var StderrText.flush() Void! {

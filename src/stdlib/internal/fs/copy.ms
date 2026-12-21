@@ -8,9 +8,9 @@ import (
 	path as lexical_path from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	msstd_fs_file_clone_into, msstd_fs_scandir_typed, msstd_fs_set_times,
-	msstd_fs_stat_raw, msstd_fs_wait_tick, msstd_fs_watch_native, msstd_io_close,
-	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
+	msstd_fs_file_clone_into, msstd_fs_file_write, msstd_fs_scandir_typed,
+	msstd_fs_set_times, msstd_fs_stat_raw, msstd_fs_wait_tick, msstd_fs_watch_native,
+	msstd_io_close from "@std/internal/abi/fs.ms",
 	MsFsStatRaw from "@std/internal/abi/types.ms",
 	NativeFile, RawWatcher, fs_canonicalize, fs_read_link,
 	io_read from "@std/internal/fs/fs.ms",
@@ -440,7 +440,7 @@ fn var Copier.copy_stream(output, input &NativeFile) Void! {
 			return error(limit_exceeded())
 		}
 
-		msstd_io_write_bytes(output.raw, chunk)?
+		msstd_fs_file_write(output.raw, 0, chunk, false)?
 		self.bytes -= chunk.length()
 	}
 }

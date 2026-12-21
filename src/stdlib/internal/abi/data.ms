@@ -15,6 +15,8 @@ export type JsonLimits {
 	max_bytes, max_depth, max_values UInt?
 }
 
+export extern fn ms_os_parse_f32(text String) Float32
+
 // ms: allow MSL143 the BIGNUM is stored through a slot of the decoded value's own type
 export extern fn msstd_bigint_parse_dec(s String, out Ptr[Ptr[Void]?]) UInt8
 

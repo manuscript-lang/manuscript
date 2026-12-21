@@ -8,7 +8,7 @@ import (
 
 	ms_core_runtime_counts, ms_host_available_memory, ms_host_constrained_memory,
 	ms_host_home_dir, ms_host_hostname, ms_host_metrics, ms_host_resident_memory,
-	ms_host_uname, ms_process_heap_stats, ms_system_constant, ms_system_cpu_rows,
+	ms_host_uname, ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
 	msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_system_info, msstd_system_is_big_endian,
@@ -184,14 +184,14 @@ export fn os() Os {
 // Returns native signal/error/loader/priority constants by name. Names and values vary
 // by host; missing entries do not imply a portable numeric default.
 export fn constants() Map[String, Int] {
+	values := ms_system_constants()
 	var out = Map[String, Int]()
+	out.reserve(values.length())
+
 	var index UInt = 0
 
-	for name in CONSTANT_NAMES {
-		var value = 0
-		if ms_system_constant(index, pointer_to(value)) != 0 {
-			out.add(name.clone(), value)
-		}
+	while index < values.length() and index < CONSTANT_NAMES.length() {
+		out.add(CONSTANT_NAMES[index].clone(), values[index])
 		index += 1
 	}
 

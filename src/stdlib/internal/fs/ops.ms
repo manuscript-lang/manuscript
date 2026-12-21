@@ -7,13 +7,13 @@ import (
 	Timestamp from "@std/time.ms",
 
 	FILE_OP_CHMOD, FILE_OP_SYNC, PATH_OP_CHMOD, PATH_OP_MKDIR, PATH_OP_REMOVE,
-	PATH_OP_SYMLINK, ms_host_tmp_dir, msstd_fs_file_op, msstd_fs_file_pwrite,
-	msstd_fs_file_stat_raw, msstd_fs_open, msstd_fs_path_op, msstd_fs_scandir_typed,
-	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
+	PATH_OP_SYMLINK, ms_fs_file_name_text, ms_host_tmp_dir, msstd_fs_file_op,
+	msstd_fs_file_stat_raw, msstd_fs_file_write, msstd_fs_open, msstd_fs_path_op,
+	msstd_fs_scandir_typed, msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	ms_host_cwd from "@std/internal/abi/process.ms",
 	MsFsDirEntry, MsFsStatRaw from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
-	NativeFile, file_pread, fs_canonicalize, fs_file_name from "@std/internal/fs/fs.ms",
+	NativeFile, file_pread, fs_canonicalize from "@std/internal/fs/fs.ms",
 	lossy_utf8, valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
 	bytes_basename, bytes_clean, bytes_dirname, bytes_is_absolute,
 	bytes_join from "@std/internal/path/core.ms",
@@ -127,7 +127,7 @@ export fn fs_stat(path &Bytes, follow Bool) FileInfo! {
 
 export fn fs_file_stat(file &NativeFile) FileInfo! {
 	raw := msstd_fs_file_stat_raw(file.raw)?
-	base := bytes_basename(path_host_windows(), fs_file_name(file))
+	base := bytes_basename(path_host_windows(), ms_fs_file_name_text(file.raw))
 	text := base.decode_utf8()
 	if text == null { return error(unsupported()) }
 
@@ -515,14 +515,14 @@ export fn fs_file_write_vectors(
 ) Void! {
 	if buffers.is_empty() {
 		at := offset or 0
-		return msstd_fs_file_pwrite(file.raw, at, empty_bytes(), offset != null)
+		return msstd_fs_file_write(file.raw, at, empty_bytes(), offset != null)
 	}
 
 	var cur = offset
 
 	for buf in buffers {
 		at := cur or 0
-		msstd_fs_file_pwrite(file.raw, at, buf, cur != null)?
+		msstd_fs_file_write(file.raw, at, buf, cur != null)?
 		if cur != null { cur = at + buf.length() }
 	}
 }

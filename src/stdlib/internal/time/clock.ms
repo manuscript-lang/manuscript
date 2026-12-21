@@ -1,10 +1,23 @@
 // ms: allow_effect ffi
 
-import ms_host_hrtime, msrt_start_nanos from "@std/internal/abi/process.ms"
+import (
+	pointer_to from "@std/c.ms",
+
+	ms_host_hrtime, ms_os_wall_clock,
+	msrt_start_nanos from "@std/internal/abi/process.ms",
+)
 
 // Nanoseconds on the monotonic clock; only differences mean anything.
 export fn monotonic_ns() UInt {
 	return ms_host_hrtime()
+}
+
+// Whole seconds on the UTC wall clock.
+export fn wall_clock_seconds() Int {
+	var sec = 0
+	var nsec = 0
+	ms_os_wall_clock(pointer_to(sec), pointer_to(nsec))
+	return sec
 }
 
 // Nanoseconds since the process started.

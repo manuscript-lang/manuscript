@@ -8,7 +8,6 @@ import (
 	* as data_abi from "@std/internal/abi/data.ms",
 	msstd_json_read_register, msstd_sh_read_str,
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
-	ms_os_parse_f32, ms_os_parse_f64 from "@std/internal/abi/process.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT, MS_STATUS_LIMIT_EXCEEDED,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	to_u8 from "@std/internal/c/int.ms",
@@ -190,7 +189,7 @@ fn decode_float(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	if not valid_float_text(text) { return misfit(dc, sp, val) }
 
 	if sp.size == 4 {
-		fv := ms_os_parse_f32(text)
+		fv := data_abi.ms_os_parse_f32(text)
 		if not fv.is_finite() { return misfit(dc, sp, val) }
 
 		var x = fv
@@ -198,8 +197,8 @@ fn decode_float(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 		return true
 	}
 
-	dv := ms_os_parse_f64(text)
-	if not dv.is_finite() { return misfit(dc, sp, val) }
+	dv := text.parse_float()
+	if dv == null or not dv.is_finite() { return misfit(dc, sp, val) }
 
 	var x = dv
 	void memcpy(slot, const_pointer_to(x), 8)

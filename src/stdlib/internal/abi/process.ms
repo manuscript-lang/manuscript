@@ -10,20 +10,11 @@ import (
 	NativeSignalsRaw, NativeSubprocessRaw from "@std/internal/process/process.ms",
 )
 
-// The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups, environment
-// text, symlinks, whole-file reads and float parsing. Declared once here, so no other
-// module names a libc function.
+// The `ms_os_*` natives (runtime/std/os.c): wall clock, identity, groups and
+// environment text. Declared once here, so no other module names a libc function.
 export extern fn ms_os_wall_clock(sec, nsec Ptr[Int]) Void
 
 export extern fn ms_os_env_bytes(name String) Bytes!
-
-export extern fn ms_os_readlink(path String) Bytes!
-
-export extern fn ms_os_read_file(path String) Bytes!
-
-export extern fn ms_os_parse_f64(text String) Float
-
-export extern fn ms_os_parse_f32(text String) Float32
 
 // The host writes -1 for every unavailable numeric id.
 export extern fn ms_os_credentials(var uid, gid, effective_uid, effective_gid &Int) Void
@@ -100,9 +91,7 @@ export extern fn ms_host_set_env(name, value String) Void!
 
 export extern fn ms_host_unset_env(name String) Void!
 
-export extern fn ms_arg_count() UInt
-
-export extern fn ms_arg_text(index UInt) Bytes
+export extern fn ms_host_args(first UInt) List[Bytes]
 
 export extern fn msstd_process_environment_map() Map[String, String]!
 
@@ -190,8 +179,9 @@ export extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
 // Writes the allocation counts and returns the number of MIR operations.
 export extern fn ms_core_runtime_counts(allocs, bytes Ptr[UInt]) UInt
 
-// The host's constant number `index` (1 when it has one, written through `value`).
-export extern fn ms_system_constant(index UInt, value Ptr[Int]) UInt8
+// The host's signal and priority constants in `CONSTANT_NAMES` order (empty on
+// Windows).
+export extern fn ms_system_constants() List[Int]
 
 export extern fn msstd_system_user_info() MsUserRow!
 
