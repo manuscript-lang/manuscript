@@ -12,8 +12,9 @@ import (
 	text from "@std/net/http.ms",
 	monotonic from "@std/time.ms",
 
-	TapState, TestState, finished, new_slot, new_tap, release_slot, snapshot,
+	TapState, TestState, finished, new_tap, snapshot,
 	test_exchange from "@std/internal/http/router_exchange.ms",
+	buf_alloc_slot, buf_free_slot from "@std/internal/runtime/buf.ms",
 )
 
 // Owns a slot: the scope that holds it releases the slot however the scope ends.
@@ -22,7 +23,7 @@ type SlotOwner[T] {
 }
 
 fn move SlotOwner[T].close() Void! {
-	release_slot[T](self.slot)
+	buf_free_slot[T](self.slot)
 }
 
 // The values a matched pattern captured, by name.
@@ -244,7 +245,7 @@ fn move Router.handler() fn(var &HttpExchange) Void! {
 // 500. A handler that sends nothing answers 204.
 fn Router.call(request &HttpRequest) HttpResponse! {
 	owner := SlotOwner(
-		slot: new_slot(TestState(
+		slot: buf_alloc_slot(TestState(
 			status: 0, sent: false, complete: false, closed: false, head: headers(),
 			body: BytesBuilder(), unread: request.body.clone()
 		))
@@ -634,7 +635,7 @@ fn with_access_log(
 	path := exchange.path()
 	protocol := exchange.protocol()
 	request := exchange.headers()
-	owner := SlotOwner(slot: new_slot(TapState(status: 0, bytes: 0)))
+	owner := SlotOwner(slot: buf_alloc_slot(TapState(status: 0, bytes: 0)))
 	state := owner.slot
 	exchange = new_tap(exchange, headers(), request, state)
 

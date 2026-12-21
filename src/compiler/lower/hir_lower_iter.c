@@ -633,8 +633,9 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
                         c->callee.kind == MS_REF_OPERATION) && hir_declared_view_result(cx->program, &c->callee);
         if (!is_view && c->callee.kind == MS_REF_FUNCTION) {
           const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
+          const MsSpan fnm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
           is_view = hl_is_raw_buf_fn(cx, sym) &&
-                    ms_span_is_text(ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name), "buf_view_at");
+                    (ms_span_is_text(fnm, "buf_view_at") || ms_span_is_text(fnm, "buf_slot_ref"));
         }
         pst[dp.root] |= is_view ? (PS_ADDR | PS_VIEW) : PS_BAD;
       }

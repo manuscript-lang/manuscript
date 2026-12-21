@@ -759,8 +759,11 @@ MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid) {
     if (hl->local_tys[p.root] != MIR_PTR) {
       const MirTy rty = hl->local_tys[p.root];
       const MirTyData *rd = rty != MIR_NONE ? mir_ty_data(hl->cx->module, rty) : NULL;
-      if (p.proj_len == 0 && rd != NULL && rd->kind == MK_REF) return mir_b_use_var(hl->b, hl->vars[p.root]);
-      return MIR_NONE;
+      if (rd != NULL && rd->kind == MK_REF) {
+        if (p.proj_len == 0) return mir_b_use_var(hl->b, hl->vars[p.root]);
+      } else {
+        return MIR_NONE;
+      }
     }
   }
   MirTy cur = MIR_VOID;

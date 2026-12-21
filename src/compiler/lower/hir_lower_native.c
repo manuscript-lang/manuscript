@@ -405,10 +405,14 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
                                   !ms_check_holds_resource(hl->cx->program, checked_element_type));
   } else if (ms_span_is_text(function_name, "buf_slot_at")) {
     res = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
-  } else if (ms_span_is_text(function_name, "buf_view_at")) {
-    const MirValue slot = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
+  } else if (ms_span_is_text(function_name, "buf_view_at") || ms_span_is_text(function_name, "buf_slot_ref")) {
+    const MirValue slot = ms_span_is_text(function_name, "buf_slot_ref")
+                              ? a[0]
+                              : hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
     if (dst_ty == MIR_PTR) {
       res = slot;
+    } else if (dst_ty != MIR_NONE && mir_ty_data(hl->cx->module, dst_ty)->kind == MK_REF) {
+      res = mir_b_emit1(hl->b, MOP_Conv, slot, mir_imm_none(), dst_ty);
     } else {
       res = mir_b_load(hl->b, slot, element_type);
       if (mir_needs_drop(hl->cx->module, element_type)) res = mir_b_clone(hl->b, res, element_type);

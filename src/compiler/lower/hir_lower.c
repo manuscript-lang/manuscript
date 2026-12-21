@@ -69,6 +69,7 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
     addr = addr != MIR_NONE ? mir_b_load(hl->b, addr, MIR_PTR) : mir_b_use_var(hl->b, hl->vars[p.root]);
     cur = hl_local_mty(hl->cx, hl->subst, &hl->hfn->locals.ptr[p.root], hl->receiver_mty);
     const MirTyData *cd = mir_ty_data(hl->cx->module, cur);
+    if (cd != NULL && cd->kind == MK_REF) { cur = cd->elem; cd = mir_ty_data(hl->cx->module, cur); }
     ptr_is_opt_elem = cd != NULL && cd->is_opt;
   }
   uint32_t cur_case = UINT32_MAX;
@@ -539,7 +540,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         bool self_closer = false;
         if (s.dst < hfn->places.len) {
           const HirLocal root = hfn->places.ptr[s.dst].root;
-          if (local_tys[root] == MIR_PTR || borrowed_local[root] != 0) break;
+          if ((hfn->places.ptr[s.dst].proj_len == 0 || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0) &&
+              (local_tys[root] == MIR_PTR || borrowed_local[root] != 0)) break;
           if (hfn->places.ptr[s.dst].proj_len == 0) {
             if (is_drop && root == 0) {
               if (!stub->closer) break;

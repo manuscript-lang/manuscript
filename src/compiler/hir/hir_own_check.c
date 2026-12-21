@@ -527,6 +527,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
               bool any_arg = false;
               for (uint32_t k = 0; k < t.nargs && k < 63; k++) {
                 if (t.args[k].place >= np || ((cm & HIR_RESULT_BORROWED) != 0 && ((cm >> k) & 1u) == 0)) continue;
+                if ((cm & HIR_RESULT_BORROWED) == 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->places.ptr[t.args[k].place].ty), MS_BUILTIN_Ptr)) { any_arg = true; break; }
                 const HirLocal sr = fn->places.ptr[t.args[k].place].root;
                 const uint8_t pf = st.f[dr]; const uint64_t pp = st.orig_params[dr]; bool lchg = false;
                 (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), &lchg);

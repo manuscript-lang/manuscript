@@ -688,7 +688,8 @@ static bool promote_alias_in_block(HirFunc *fn, HirBlockData *blk, HirPlaceId ma
                                    uint32_t nplaces, bool require_by_ref) {
   for (size_t k = 0; k < blk->stmts.len; k++) {
     HirStmt *ns = &blk->stmts.ptr[k];
-    if (ns->kind != HS_ASSIGN || ns->rvalue.kind != HRV_USE || ns->rvalue.a.place >= nplaces || ns->dst >= nplaces) continue;
+    if (ns->kind != HS_ASSIGN || ns->rvalue.kind != HRV_USE || ns->rvalue.a.place >= nplaces || ns->dst >= nplaces ||
+        fn->places.ptr[ns->dst].proj_len != 0) continue;
     const bool hit = match_dst != HIR_NO_PLACE ? ns->rvalue.a.place == match_dst : fn->places.ptr[ns->rvalue.a.place].root == match_root;
     if (!hit) continue;
     const HirLocal al = fn->places.ptr[ns->dst].root;

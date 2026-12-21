@@ -3,7 +3,7 @@
 import (
 	Ptr from "@std/c.ms",
 
-	buf_clone_val, buf_put_slot, buf_take_slot from "@std/internal/runtime/buf.ms",
+	buf_clone_val from "@std/internal/runtime/buf.ms",
 	MapSlot, ProbeResult, Table, table_empty, table_find, table_live_hash,
 	table_probe from "@std/internal/runtime/table.ms",
 )
@@ -212,11 +212,8 @@ fn var Map[T, U].add(key T, value U) Void {
 	found := res.found
 
 	if found != null {
-		slot := self.table.slot_ptr(found)
-		old := buf_take_slot[MapSlot[T, U]](slot)
-		buf_put_slot[MapSlot[T, U]](
-			slot, MapSlot(hash: old.hash, key: old.key, value: value)
-		)
+		var slot = self.table.slot_mut(found)
+		slot.value = value
 		return
 	}
 
@@ -364,11 +361,8 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 		found := res.found
 
 		if found != null {
-			next := slot.value.clone()
-			old := self.table.take_slot(found)
-			self.table.put_slot(
-				found, MapSlot(hash: old.hash, key: old.key, value: next)
-			)
+			var dst = self.table.slot_mut(found)
+			dst.value = slot.value.clone()
 		} else {
 			self.table.insert_entry(
 				slot.hash,
@@ -393,8 +387,8 @@ fn var Map[T Hashable & Clonable, U].update(key &T, initial U, change fn(&U) U) 
 
 	if found != null {
 		next := change(self.table.slot_view(found).value)
-		old := self.table.take_slot(found)
-		self.table.put_slot(found, MapSlot(hash: old.hash, key: old.key, value: next))
+		var slot = self.table.slot_mut(found)
+		slot.value = next
 		return
 	}
 
