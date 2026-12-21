@@ -337,12 +337,109 @@ static void test_nested_records_strings_and_loop_families(void) {
   CHECK(span_contains(out, "theorem precondSafe_triangular_"));
   CHECK(span_contains(out, "theorem verify_0_"));
 
-  /* Topological type emission: inner Balance (f_0 : Int) must precede outer Wallet (f_0 : List UInt8). */
+  /* Topological type emission: inner Balance (f_0 : Int) must precede outer Wallet (f_0 : (List UInt8)). */
   size_t bal_pos = 0;
   size_t wal_pos = 0;
   CHECK(ms_span_find(out, ms_span_of_text("f_0 : Int"), &bal_pos));
-  CHECK(ms_span_find(out, ms_span_of_text("f_0 : List UInt8"), &wal_pos));
+  CHECK(ms_span_find(out, ms_span_of_text("f_0 : (List UInt8)"), &wal_pos));
   CHECK(bal_pos < wal_pos);
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
+static void test_collections_set_map_list_bytes(void) {
+  static const char SRC[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "import Bytes from \"@std/bytes.ms\"\n"
+      "\n"
+      "type Registry {\n"
+      "  ids Set[Int]\n"
+      "  max_size UInt\n"
+      "}\n"
+      "\n"
+      "fn Registry.invariant() Bool {\n"
+      "  return self.ids.length() <= self.max_size\n"
+      "}\n"
+      "\n"
+      "fn new_registry(max_size UInt) Registry {\n"
+      "  return Registry(ids: Set(), max_size: max_size)\n"
+      "}\n"
+      "\n"
+      "fn var Registry.register(id Int) Bool {\n"
+      "  if self.ids.contains(id) { return true }\n"
+      "  if self.ids.length() >= self.max_size { return false }\n"
+      "  self.ids.add(id)\n"
+      "  return true\n"
+      "}\n"
+      "\n"
+      "fn var Registry.unregister(id Int) Void {\n"
+      "  self.ids.remove(id)\n"
+      "}\n"
+      "\n"
+      "fn count_items(xs List[Int]) Int {\n"
+      "  require(xs.length() <= 1000000)\n"
+      "  var total = 0\n"
+      "  for x in xs { total = total + 1 }\n"
+      "  return total\n"
+      "}\n"
+      "\n"
+      "fn safe_byte_at(b Bytes, i UInt) UInt8 {\n"
+      "  if i < b.length() { return b.get(i) }\n"
+      "  return 0\n"
+      "}\n"
+      "\n"
+      "verify \"set map list bytes symbolic laws\" {\n"
+      "  var s = given[Set[Int]]()\n"
+      "  var m = given[Map[Int, Int]]()\n"
+      "  var xs = given[List[Int]]()\n"
+      "  a := given[Bytes]()\n"
+      "  b := given[Bytes]()\n"
+      "  k := given[Int]()\n"
+      "  require(xs.length() <= 1000 and a.length() <= 1000 and b.length() <= 1000)\n"
+      "  s.add(k)\n"
+      "  prove(s.contains(k))\n"
+      "  m.add(k, 42)\n"
+      "  prove(m.contains(k))\n"
+      "  n := xs.length()\n"
+      "  xs.append(k)\n"
+      "  prove(xs.length() == n + 1)\n"
+      "  c := a.concat(b)\n"
+      "  prove(c.length() == a.length() + b.length())\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+
+  MsStrBuild lean = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, "(MsSet Int)"));
+  CHECK(span_contains(out, "(MsMap Int Int)"));
+  CHECK(span_contains(out, "(List Int)"));
+  CHECK(span_contains(out, "(List UInt8)"));
+  CHECK(span_contains(out, "theorem invariant_Registry_register_"));
+  CHECK(span_contains(out, "theorem invariant_Registry_unregister_"));
+  CHECK(span_contains(out, "theorem constructor_Registry_new_registry_"));
+  CHECK(span_contains(out, "theorem precondSafe_count_items_"));
+  CHECK(span_contains(out, "theorem faultFree_safe_byte_at_"));
+  CHECK(span_contains(out, "theorem verify_0_"));
 
   ms_strbuild_free(&lean);
   ms_strbuild_free(&why);
@@ -356,6 +453,7 @@ int main(void) {
   test_structural_rule_diagnostics();
   test_malformed_law_signature();
   test_nested_records_strings_and_loop_families();
+  test_collections_set_map_list_bytes();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

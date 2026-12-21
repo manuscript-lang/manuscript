@@ -230,4 +230,65 @@ theorem runtime_expanded_contracts :
     isAssumedOk r1 && isAssumedOk r2 && isAssumedOk r3 && isAssumedOk r4 && isAssumedOk r5 = true := by
   decide
 
+-- 13. Collection algebra: Set[Int] Registry capacity invariant and Map[Int, Int] laws
+structure Registry where
+  ids : MsSet Int
+  max_size : Int
+
+theorem registry_register_preserves_inv (r : Registry) (id : Int)
+    (hInv : MsSet.length r.ids ≤ r.max_size) :
+    (if MsSet.contains r.ids id then MsSet.length r.ids ≤ r.max_size
+     else if MsSet.length r.ids ≥ r.max_size then MsSet.length r.ids ≤ r.max_size
+     else MsSet.length (MsSet.add r.ids id) ≤ r.max_size) := by
+  ms_prove
+
+theorem registry_unregister_preserves_inv (r : Registry) (id : Int)
+    (hInv : MsSet.length r.ids ≤ r.max_size) :
+    MsSet.length (MsSet.remove r.ids id) ≤ r.max_size := by
+  ms_prove
+
+theorem map_add_remove_get_laws (m : MsMap Int Int) (k other v : Int) (hne : k ≠ other) :
+    MsMap.get? (MsMap.add m k v) k = some v ∧
+    MsMap.get? (MsMap.add m k v) other = MsMap.get? m other ∧
+    MsMap.get? (MsMap.remove (MsMap.add m k v) k) k = none ∧
+    MsMap.contains (MsMap.remove (MsMap.add m k v) k) other = MsMap.contains m other := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> ms_prove
+
+-- 14. List append length & symbolic `for x in xs` exact count induction
+theorem list_append_length_uint64 (xs : List Int) (x : Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let n1 ← chkAdd .uint64 (xs.length : Int) 1
+      if !decide (((xs ++ [x]).length : Int) = n1) then .error "fail" else return ()) = .ok () := by
+  ms_prove
+
+theorem list_for_each_exact_count (xs : List Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let (_, total) ← runLoop (fun p : Int × Int => decide (p.1 < (xs.length : Int)))
+        (fun p : Int × Int => do
+          let _ ← chkBounds p.1 (xs.length : Int)
+          let acc' ← chkAdd .int p.2 1
+          let i' ← chkAdd .int p.1 1
+          return (i', acc'))
+        (((xs.length : Int) - 0 + 1).toNat + 1) (0, 0)
+      return total) = .ok (xs.length : Int) := by
+  ms_prove
+
+-- 15. Bounded non-linear product + truncDiv equivalence
+theorem triangular_truncDiv_eq (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
+    (do
+      let v1 ← chkSub .int n 1
+      let v2 ← chkMul .int n v1
+      if !decide (n * (n - 1) / 2 = truncDiv v2 2) then .error "fail" else return ()) = .ok () := by
+  ms_prove
+
+-- 16. Pure libm and stdlib runtime contracts
+theorem runtime_libm_and_stdlib_contracts :
+    let m0 := Mem.empty
+    let r1 := Runtime.evalExtern "sin" [.float false 0.0] m0
+    let r2 := Runtime.evalExtern "sqrt" [.float false 4.0] m0
+    let r3 := Runtime.evalExtern "msrt_string_parse_int" [.str [49, 50]] m0
+    let r4 := Runtime.evalExtern "ms_zlib_crc32" [.int .int 0] m0
+    isAssumedOk r1 && isAssumedOk r2 && isAssumedOk r3 && isAssumedOk r4 = true := by
+  decide
+
 end VerificationSuite

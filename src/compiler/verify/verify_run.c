@@ -197,7 +197,7 @@ static bool lower_and_emit(MsCheckProgram *program, uint32_t entry_module, MsSpa
   MirPipelineOptions p = {.verify = true, .checks = true};
   bool ok = ms_lower_verify(program, entry_module, &module, &lowered, why) &&
             mir_pipeline_prepare(&module, &p, why) &&
-            mir_optimize(&module, true, why);
+            mir_optimize_local(&module, true, why);
   if (ok) {
     ms_verify_emit_lean_ir(&module, &lowered, only_filter, arena, meta_out, lean_out);
     ms_verify_emit_lean_proofs(meta_out, lean_out);

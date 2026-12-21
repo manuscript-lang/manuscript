@@ -60,9 +60,9 @@ def mirFunc_2 : MirFunc := {
   blocks := [
     { id := 0, cold := false, params := [0],
       insts := [
-        { res := some 1, op := .call (.ext "msrt_verify_given") .int, args := [], line := 14 },
-        { res := some 2, op := .call (.ext "msrt_verify_given") .int, args := [], line := 15 },
-        { res := some 3, op := .call (.ext "msrt_verify_given") .int, args := [], line := 16 },
+        { res := some 1, op := .call (.ext "msrt_verify_given_2") .int, args := [], line := 14 },
+        { res := some 2, op := .call (.ext "msrt_verify_given_2") .int, args := [], line := 15 },
+        { res := some 3, op := .call (.ext "msrt_verify_given_2") .int, args := [], line := 16 },
         { res := some 4, op := .cmp .le, args := [2, 3], line := 17 },
         { res := some 5, op := .call (.ext "msrt_verify_require") .void, args := [4], line := 17 },
         { res := some 6, op := .call (.direct 0) .int, args := [1, 2, 3], line := 18 },
@@ -131,7 +131,7 @@ theorem verify_0_clamp_stays_in_bounds (g_0 : Int) (g_1 : Int) (g_2 : Int) (hg_0
   ms_prove
 
 -- @ms-verify-site main.ms:4 fault_free clamp
-theorem faultFree_clamp_0 (p_0 : Int) (p_1 : Int) (p_2 : Int) : (ms_fn_0 p_0 p_1 p_2).isOk = true := by
+theorem faultFree_clamp_0 (p_0 : Int) (p_1 : Int) (p_2 : Int) (hp_0 : MirTyKind.inRange .int (p_0)) (hp_1 : MirTyKind.inRange .int (p_1)) (hp_2 : MirTyKind.inRange .int (p_2)) : (ms_fn_0 p_0 p_1 p_2).isOk = true := by
   simp only [ms_fn_0]
   ms_prove
 

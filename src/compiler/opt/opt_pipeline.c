@@ -460,3 +460,18 @@ bool mir_optimize(MirModule *m, bool verify, MsStrBuild *error) {
   mir_verify_errors_free(&errors);
   return ok;
 }
+
+bool mir_optimize_local(MirModule *m, bool verify, MsStrBuild *error) {
+  if (!m->single_thread) mir_optimize_prepare_env();
+  m->drops_cached = true;
+  (void)opt_for_each_func(m, function_step);
+  if (!verify) return true;
+  MirVerifyErrors errors = {0};
+  const bool ok = mir_verify_module(m, false, &errors);
+  if (!ok) {
+    ms_strbuild_append_text(error, "module does not verify after local optimising:\n");
+    format_verify_errors(&errors, error);
+  }
+  mir_verify_errors_free(&errors);
+  return ok;
+}
