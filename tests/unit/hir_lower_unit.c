@@ -920,6 +920,59 @@ int main(void) {
     ms_names_free(&names);
     ms_arena_free(&arena);
   }
+  {
+    /* Bytes([1, 2, 3]) and Bytes(xs) must drop their moved list arguments after copying into Bytes. */
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    const MsSpan file = test_overlay_path(&arena, "hir_lower_bytes_ctor_drop.ms");
+    const char *src =
+        "import Bytes from \"@std/bytes.ms\"\n"
+        "fn main() Int {\n"
+        "  a := Bytes([1, 2, 3])\n"
+        "  xs List[UInt8] := [4, 5, 6]\n"
+        "  b := Bytes(xs)\n"
+        "  return (a.length() + b.length()).to_int() or 0\n"
+        "}\n";
+    const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
+    const MsOverlay overlay = {.files = &entry, .count = 1};
+    const MsLoadOptions load_opts = {.overlay = &overlay};
+    MsGraph graph = {0};
+    ms_project_load(&arena, &names, file, &load_opts, &graph);
+    CHECK(graph.diagnostic_count == 0);
+    MsCheckProgram prog = {0};
+    const MsCheckOptions chk_opts = {0};
+    ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+    ms_hir_check(&prog);
+    CHECK(prog.diagnostics.len == 0);
+    MirModule mod = {0};
+    mir_module_init(&mod);
+    MsStrBuild err = ms_strbuild_new();
+    CHECK(ms_lower_program(&prog, 0, &mod, &err));
+    MirVerifyErrors verrs = {0};
+    CHECK(mir_verify_module(&mod, false, &verrs));
+    mir_verify_errors_free(&verrs);
+    /* Both `[1, 2, 3]` and `xs` are moved into Bytes(...); main must emit MOP_Drop for both lists. */
+    uint32_t list_drops = 0;
+    for (size_t fi = 0; fi < mod.funcs.len; fi++) {
+      const MirFunc *fn = &mod.funcs.ptr[fi];
+      if (!ms_span_is_text(ms_names_span(&mod.names, fn->name), "main")) continue;
+      for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+        for (size_t ii = 0; ii < fn->blocks.ptr[bi].insts.len; ii++) {
+          const MirInst *in = &fn->blocks.ptr[bi].insts.ptr[ii];
+          if (in->op != MOP_Drop || in->nargs == 0) continue;
+          const MirValue v = in->args[in->nargs > 1 ? 1u : 0u];
+          if (v < fn->values.len && mir_ty_is_list(&mod, fn->values.ptr[v], NULL)) list_drops++;
+        }
+      }
+    }
+    CHECK(list_drops >= 2);
+    ms_strbuild_free(&err);
+    mir_module_free(&mod);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
 
   return failures == 0 ? 0 : 1;
 }
