@@ -3,11 +3,11 @@
 import (
 	ConstPtr, bytes_ptr from "@std/c.ms",
 
+	memcmp from "@std/internal/abi/c.ms",
 	msrt_bytes_concat, msrt_bytes_copy, msrt_bytes_find_from, msrt_bytes_hash,
 	msrt_bytes_index_of_byte, msrt_bytes_rare, msrt_bytes_rfind, msrt_float32_from_bits,
 	msrt_float32_to_bits, msrt_float_from_bits, msrt_float_to_bits,
 	msrt_post_fault from "@std/internal/abi/runtime.ms",
-	memcmp from "@std/internal/c/memory.ms",
 	Buf, buf_empty from "@std/internal/runtime/buf.ms",
 	out_of_range from "@std/internal/runtime/errors.ms",
 )

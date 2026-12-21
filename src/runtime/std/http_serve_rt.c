@@ -359,7 +359,7 @@ void ms_serve_rt_spec_free(void *o) {
   if (o != NULL) shared_release((ServeRtShared *)o);
 }
 void *ms_serve_rt_spec_retain(void *o) { return o != NULL ? shared_retain((ServeRtShared *)o) : NULL; }
-void msstd_serve_rt_worker_close(void *w_o) {
+static void worker_close(void *w_o) {
   if (w_o == NULL) return;
   ServeWorker *w = (ServeWorker *)w_o;
   if (w->shared == NULL) return;
@@ -402,7 +402,7 @@ void msstd_serve_rt_worker_close(void *w_o) {
 }
 void ms_serve_rt_worker_free(void *o) {
   if (o == NULL) return;
-  msstd_serve_rt_worker_close(o);
+  worker_close(o);
   ms_free(o);
 }
 
@@ -466,9 +466,6 @@ void msstd_serve_rt_worker_adopt(void *w_o, int64_t raw) {
     msstd_net_handle_close(nc);
     ms_net_handle_free(nc);
   }
-}
-void msstd_serve_rt_release(void *o) {
-  if (o != NULL) msstd_net_handle_close(((const ServeServing *)o)->listener);
 }
 
 int64_t ms_serve_rt_conn_get(const void *p, int64_t which) {

@@ -456,7 +456,9 @@ static bool sm_shields(const MirModule *m, MirFunc *f) {
       const MirInst *in = &b->insts.ptr[i];
       const MirExtern *d = opt_extern_of(m, in);
       const uint8_t role = d != NULL ? d->role : (uint8_t)MR_NONE;
-      const bool quiet = mir_call_ext(in) ? (d == NULL || d->leaf || d->noreturn) : (!mir_call_ind(in) && !mir_call_method(in) && !mir_call_fn(in));
+      const bool quiet = mir_call_ext(in) ? (d == NULL || d->leaf || d->noreturn)
+                                          : (!mir_call_ind(in) && !mir_call_method(in) && !mir_call_fn(in) &&
+                                             in->op != MOP_Drop && in->op != MOP_Release);
       if (role == MR_SHIELD_ENTER) { is_open = true; at = i; }
       else if (role == MR_SHIELD_EXIT && is_open) { list[count++] = at; list[count++] = i; is_open = false; changed = true; }
       else if (is_open && !quiet) is_open = false;

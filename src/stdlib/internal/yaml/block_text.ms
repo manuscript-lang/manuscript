@@ -1,17 +1,17 @@
+import (
+	count_of from "@std/internal/abi/c.ms",
+	anchor_name, plain_may_start, string_tag,
+	tag_token from "@std/internal/yaml/scalar.ms",
+	Context, Flow, StructureState, advance, blank_trim, blank_trim_end,
+	blank_trim_start, blank_trim_start_view, blank_trim_view, boundary, col_of,
+	document_marker, indent, indentation, invalid, scan_structure_part, source_column,
+	source_line, structured_lead, uncomment,
+	yaml_invalid from "@std/internal/yaml/scan.ms",
+)
+
 // Block-level text handling for the YAML parser: block scalars, plain scalar
 // continuation lines, multi-line flow text and node properties. Everything here works
 // on lines and returns text, so the value-building parser stays small.
-
-import (
-	count_of from "@std/internal/c/int.ms",
-	Context, Flow, StructureState, advance, blank_trim, blank_trim_end,
-	blank_trim_start, blank_trim_start_view, blank_trim_view, col_of, invalid,
-	source_column, source_line, yaml_invalid from "@std/internal/yaml/base.ms",
-	anchor_name, plain_may_start, string_tag,
-	tag_token from "@std/internal/yaml/scalar.ms",
-	boundary, document_marker, indent, indentation, scan_structure_part,
-	structured_lead, uncomment from "@std/internal/yaml/scan.ms",
-)
 
 // Where a node's content sits: the parent's column and depth, the column the node's
 // text starts at, whether a sequence may sit at the parent's own column, and the base

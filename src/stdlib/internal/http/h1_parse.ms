@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	to_u8 from "@std/internal/c/int.ms",
+	to_u8 from "@std/internal/abi/c.ms",
 	CANON_LOWER, header_append_canonical, header_eq_ci_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",

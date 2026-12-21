@@ -1,15 +1,15 @@
-// Writing a `Url` as text, and resolving a reference against a base.
-
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Url from "@std/net/url.ms",
 	is_ascii_alnum from "@std/unicode.ms",
 
 	ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
-	EscapeMode, dot_count_range, empty, escape, is_star, last_index, starts_with, sub,
-	unescape, valid_encoded, valid_query from "@std/internal/url/escape.ms",
-	lower_host, read_path, read_url from "@std/internal/url/read.ms",
+	EscapeMode, dot_count_range, empty, escape, is_star, last_index, lower_host,
+	read_path, read_url, starts_with, sub, unescape, valid_encoded,
+	valid_query from "@std/internal/url/read.ms",
 )
+
+// Writing a `Url` as text, and resolving a reference against a base.
 
 // The host and port of `url` joined: the host in brackets when it holds a colon, then
 // the port.

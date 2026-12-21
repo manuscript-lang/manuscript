@@ -5,8 +5,7 @@ import (
 	jpeg_zigzag from "@std/image/jpeg_tables.ms",
 
 	BLOCK_COEFS, HUFFMAN_LENGTHS, JpegBits, JpegComponent, JpegHuffman, JpegScan,
-	NO_CODE, build_huffman, empty_huffman from "@std/internal/jpeg/entropy.ms",
-	jpeg_raster from "@std/internal/jpeg/raster.ms",
+	NO_CODE, build_huffman, empty_huffman, jpeg_raster from "@std/internal/jpeg.ms",
 )
 
 // A scan header: the scan and the Huffman table selectors of each member component.

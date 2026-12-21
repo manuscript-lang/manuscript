@@ -7,7 +7,7 @@ import (
 	utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, advance, blank, blank_trim_view, cur, flow_indicator, flow_invalid,
 	flow_position, separates_colon, step, yaml_invalid,
-	yaml_unsupported from "@std/internal/yaml/base.ms",
+	yaml_unsupported from "@std/internal/yaml/scan.ms",
 )
 
 // Scalar syntax for the YAML parser: quoted strings, plain scalar classification, tags

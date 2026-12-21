@@ -8,8 +8,9 @@ import (
 	Ptr from "@std/c.ms",
 	Deque from "@std/collections/deque.ms",
 
-	MsSpin, msrt_shield_enter, msrt_shield_exit, msrt_spin_free, msrt_spin_lock,
-	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
+	msrt_shield_enter, msrt_shield_exit, msrt_spin_free, msrt_spin_lock, msrt_spin_new,
+	msrt_spin_unlock from "@std/internal/abi/runtime.ms",
+	MsSpin from "@std/internal/abi/types.ms",
 	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 )

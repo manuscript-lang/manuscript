@@ -1,17 +1,16 @@
 import (
-	A_ANNOTATION_XML, A_BODY, A_BUTTON, A_CAPTION, A_COLGROUP, A_FONT, A_FRAMESET,
-	A_HEAD, A_HTML, A_MALIGNMARK, A_MGLYPH, A_OL, A_OPTGROUP, A_OPTION, A_P, A_SELECT,
-	A_SVG, A_TABLE, A_TBODY, A_TD, A_TEMPLATE, A_TFOOT, A_TH, A_THEAD, A_TR, A_UL,
-	atom_of_text, is_breakout_atom, is_implied_end, is_math_text_atom, is_svg_stop,
-	is_table_context, stop_atom, tag_matches from "@std/internal/html/atoms.ms",
 	NONE, Parser, afe_remove, afe_truncate_pop, alloc, append_child, clone_node,
 	delegate, insert_before, oe_contains, oe_index, oe_pop, oe_push, oe_top,
 	oe_truncate, tag_name, tok_name, top, top_atom from "@std/internal/html/parser.ms",
+	A_ANNOTATION_XML, A_BODY, A_BUTTON, A_CAPTION, A_COLGROUP, A_FONT, A_FRAMESET,
+	A_HEAD, A_HTML, A_MALIGNMARK, A_MGLYPH, A_OL, A_OPTGROUP, A_OPTION, A_P, A_SELECT,
+	A_SVG, A_TABLE, A_TBODY, A_TD, A_TEMPLATE, A_TFOOT, A_TH, A_THEAD, A_TR, A_UL,
 	InsertionMode, K_COMMENT, K_ELEMENT, K_MARKER, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
 	RAW_NONE, SCOPE_BUTTON, SCOPE_LIST_ITEM, SCOPE_SELECT, SCOPE_TABLE,
 	SCOPE_TABLE_BODY, SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT,
-	is_blank, is_foreign_attribute, svg_attribute, svg_tag,
-	trim_left_len from "@std/internal/html/text.ms",
+	atom_of_text, is_blank, is_breakout_atom, is_foreign_attribute, is_implied_end,
+	is_math_text_atom, is_svg_stop, is_table_context, stop_atom, svg_attribute, svg_tag,
+	tag_matches, trim_left_len from "@std/internal/html/text.ms",
 )
 
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.

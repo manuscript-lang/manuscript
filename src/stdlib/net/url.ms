@@ -4,8 +4,7 @@ import (
 	JsonValue from "@std/data/json.ms",
 
 	hex_upper_char from "@std/internal/text/ascii.ms",
-	EscapeMode, empty, escape, unescape from "@std/internal/url/escape.ms",
-	read_url from "@std/internal/url/read.ms",
+	EscapeMode, empty, escape, read_url, unescape from "@std/internal/url/read.ms",
 	name_byte, resolve_url, write_url from "@std/internal/url/write.ms",
 )
 

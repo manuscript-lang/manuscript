@@ -1,4 +1,4 @@
-import xml_parse_root from "@std/internal/xml/tree.ms"
+import xml_parse_root from "@std/internal/xml.ms"
 
 /*
 XML documents as a tree of elements, text and comments, parsed and written in Manuscript.

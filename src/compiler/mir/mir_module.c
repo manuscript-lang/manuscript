@@ -380,19 +380,85 @@ MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args,
   mir_set_op(&inst, op, imm); return inst;
 }
 
-static bool parks_directly(const MirModule *module, const MirInst *inst) {
+static bool drop_fields_park(const MirModule *module, const MirField *fields, uint32_t n, const bool *known, DropSeen *seen);
+
+static bool drop_ty_parks(const MirModule *module, MirTy ty, const bool *known, DropSeen *seen) {
+  if (ty == MIR_NONE) return false;
+  ty = mir_ty_unscoped(ty);
+  const MirTyData *data = module->types.kinds.ptr[ty];
+  switch ((MirTyKind)data->kind) {
+  case MK_IFACE:
+  case MK_FN:
+  case MK_OBJ: return true;
+  case MK_ARRAY: return drop_ty_parks(module, data->elem, known, seen);
+  case MK_TYPE:
+  case MK_ALTERNATIVE: {
+    if (seen_contains(seen, ty)) return false;
+    if (seen->len < DROP_SEEN_INLINE) seen->inline_buf[seen->len++] = ty;
+    else { mir_tylist_push(&seen->spill, ty); seen->len++; }
+    bool res = false;
+    if (data->kind == MK_TYPE) {
+      const MirTypeDef *td = &module->type_defs.ptr[data->id];
+      if (td->drop_fn1 != 0) res = known != NULL && known[td->drop_fn1 - 1];
+      else res = drop_fields_park(module, td->fields, td->nfields, known, seen);
+    } else {
+      const MirAltDef *alt = &module->alts.ptr[data->id];
+      for (uint32_t i = 0; i < alt->ncases && !res; i++)
+        if (!mir_owns(alt->borrowed, i)) res = drop_fields_park(module, alt->cases[i].fields, alt->cases[i].nfields, known, seen);
+    }
+    if (--seen->len >= DROP_SEEN_INLINE) mir_tylist_truncate(&seen->spill, seen->spill.len - 1);
+    return res;
+  }
+  default: return false;
+  }
+}
+
+static bool drop_fields_park(const MirModule *module, const MirField *fields, uint32_t n, const bool *known, DropSeen *seen) {
+  for (uint32_t i = 0; i < n; i++)
+    if (!fields[i].borrowed && drop_ty_parks(module, fields[i].ty, known, seen)) return true;
+  return false;
+}
+
+static bool drop_inst_parks(const MirModule *module, const MirFunc *func, const bool *known, const MirInst *inst) {
+  DropSeen seen = {0};
+  bool res = false;
+  if (inst->op == MOP_Drop) {
+    const uint32_t idx = inst->nargs > 1 ? 1u : 0u;
+    if (func != NULL && idx < inst->nargs && inst->args[idx] < func->values.len)
+      res = drop_ty_parks(module, func->values.ptr[inst->args[idx]], known, &seen);
+  } else if (mir_release_alt(inst)) {
+    const MirCaseDef *def = &module->alts.ptr[inst->imm.a].cases[inst->imm.b];
+    for (uint32_t f = 0; f < def->nfields && !res; f++)
+      if (!(f < 32 && ((inst->imm.c >> f) & 1) != 0) && !def->fields[f].borrowed)
+        res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
+  } else if (inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK) {
+    const MirTypeDef *def = &module->type_defs.ptr[inst->imm.a];
+    for (uint32_t f = 0; f < def->nfields && !res; f++)
+      if (!mir_type_mask_has(module, &inst->imm, f) && !def->fields[f].borrowed)
+        res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
+  }
+  mir_tylist_free(&seen.spill);
+  return res;
+}
+
+static bool parks_directly(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   return mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite ||
-         mir_release_is_iface_destroy(inst) ||
+         mir_release_is_iface_destroy(inst) || drop_inst_parks(module, func, NULL, inst) ||
          (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf);
 }
-bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst) { return parks_directly(module, inst) || (mir_call_fn(inst) && parks[inst->imm.a]); }
+bool mir_inst_parks(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst) {
+  return parks_directly(module, func, inst) || (mir_call_fn(inst) && parks[inst->imm.a]) ||
+         drop_inst_parks(module, func, parks, inst);
+}
 
 static bool func_parks(const MirModule *module, const MirFunc *func, const bool *known) {
   if (known == NULL && func->depth_check) return true;
   for (size_t b = 0; b < func->blocks.len; b++)
     for (size_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &func->blocks.ptr[b].insts.ptr[i];
-      if (known != NULL ? (mir_call_fn(in) && known[in->imm.a]) : parks_directly(module, in)) return true;
+      if (known != NULL ? ((mir_call_fn(in) && known[in->imm.a]) || drop_inst_parks(module, func, known, in))
+                        : parks_directly(module, func, in))
+        return true;
     }
   return false;
 }
@@ -407,10 +473,10 @@ bool *mir_parking_funcs(MsArena *arena, const MirModule *module) {
   return parks;
 }
 
-bool mir_unwind_step(const MirModule *module, const bool *parks, const MirInst *inst, MirUnwindState *state) {
+bool mir_unwind_step(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst, MirUnwindState *state) {
   if (mir_call_ext(inst) && module->externs.ptr[inst->imm.a].role == MR_UNWINDING) { *state = (MirUnwindState){.site = MIR_NONE}; return true; }
   if (inst->op == MOP_FaultSite) *state = (MirUnwindState){.pending = state->pending, .faulted = true, .site = inst->res};
-  else if (mir_inst_parks(module, parks, inst)) state->pending = true;
+  else if (mir_inst_parks(module, func, parks, inst)) state->pending = true;
   return false;
 }
 
@@ -433,7 +499,7 @@ bool *mir_unwind_entries(MsArena *arena, const MirModule *module, const bool *pa
     for (size_t b = 0; b < n; b++) {
       const MirBlockData *block = &func->blocks.ptr[b];
       MirUnwindState state = {.pending = entry[b], .site = MIR_NONE}; MirValue test = MIR_NONE;
-      for (size_t i = 0; i < block->insts.len; i++) if (mir_unwind_step(module, parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
+      for (size_t i = 0; i < block->insts.len; i++) if (mir_unwind_step(module, func, parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
       const MirTerm *term = &block->term;
       const bool branches = term->kind == MT_CONDBR, on_site = branches && state.site != MIR_NONE && term->value == state.site, tested = test != MIR_NONE && term->value == test;
       for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {

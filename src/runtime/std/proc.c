@@ -128,6 +128,7 @@ void ms_process_subprocess_free(void *obj) {
   child_kill_group(c);
   child_sig(c, true);
   child_wait_finished(c);
+  child_kill_group(c);
   for (int i = 0; i < 3; i++) close_fd(c->descriptors[i]);
   free_run(c->run);
   uv_cond_destroy(&c->done_cond);
@@ -439,19 +440,7 @@ uint8_t msstd_process_subprocess_signal(void *h, int64_t sig, MsErr *err) {
   uv_mutex_unlock(&c->lock);
   return ms_std_kill(rc, err);
 }
-void msstd_process_subprocess_close(void *h) {
-  if (h == NULL) return;
-  MsChild *c = (MsChild *)h;
-  if (c->stopped) return;
-  c->stopped = true;
-  child_sig(c, true);
-  child_wait_finished(c);
-  child_kill_group(c);
-  for (int i = 0; i < 3; i++) {
-    close_fd(c->descriptors[i]);
-    c->descriptors[i] = -1;
-  }
-}
+
 uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t timeout_ns, int64_t *out, MsErr *err) {
   if (h == NULL) return ms_std_status(MS_STATUS_CLOSED, err);
   MsChild *c = (MsChild *)h;
@@ -583,6 +572,11 @@ static void sig_stop_watcher(MsSignalWatcher *w) {
 void ms_process_signal_free(void *o) {
   if (o == NULL) return;
   MsSignalWatcher *w = (MsSignalWatcher *)o;
+  uv_mutex_lock(&w->lock);
+  const bool was_closed = w->closed;
+  w->closed = true;
+  uv_mutex_unlock(&w->lock);
+  if (!was_closed) ms_wake_slot_wake(&w->parked);
   sig_stop_watcher(w);
   uv_mutex_destroy(&w->lock);
   ms_free(w->handles);
@@ -654,18 +648,7 @@ uint8_t msstd_process_signal_next(void *o, int64_t *out, MsErr *err) {
     if ((res & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
   }
 }
-void msstd_process_signal_close(void *o) {
-  if (o == NULL) return;
-  MsSignalWatcher *w = (MsSignalWatcher *)o;
-  uv_mutex_lock(&w->lock);
-  const bool was_closed = w->closed;
-  w->closed = true;
-  uv_mutex_unlock(&w->lock);
-  if (!was_closed) {
-    ms_wake_slot_wake(&w->parked);
-    sig_stop_watcher(w);
-  }
-}
+
 static MsString fd_err_text(const char *op, int code) {
   MsStrBuild b = ms_strbuild_new();
   ms_strbuild_printf(&b, "%s: %s", op, code != 0 ? uv_strerror(code) : "accepted no bytes");

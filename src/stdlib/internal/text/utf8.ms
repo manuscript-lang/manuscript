@@ -1,8 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
+	to_u8 from "@std/internal/abi/c.ms",
 	msrt_ucd_props_bytes from "@std/internal/abi/runtime.ms",
-	to_u8 from "@std/internal/c/int.ms",
 	invalid_data from "@std/internal/runtime/errors.ms",
 	ascii_alnum from "@std/internal/text/ascii.ms",
 )

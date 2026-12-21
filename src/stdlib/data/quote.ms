@@ -1,8 +1,8 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	first_escape_candidate, hex4 from "@std/internal/text/ascii.ms",
-	is_line_separator, short_escape from "@std/internal/text/escape.ms",
+	first_escape_candidate, hex4, is_line_separator,
+	short_escape from "@std/internal/text/ascii.ms",
 )
 
 // Wraps text in double quotes and escapes it the way JSON does. A control character

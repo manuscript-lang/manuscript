@@ -4,8 +4,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr, pointer_to from "@std/c.ms",
 
+	ms_alloc, ms_free, msrt_bytes_from_ptr from "@std/internal/abi/c.ms",
 	GetNetworkParams, WinFixedInfoHead, WinIpAddrString from "@std/internal/abi/net.ms",
-	ms_alloc, ms_free, msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
 )
 
 ERROR_BUFFER_OVERFLOW := 111

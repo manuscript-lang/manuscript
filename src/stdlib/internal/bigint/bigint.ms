@@ -6,6 +6,8 @@ import (
 	panic from "@std/core.ms",
 	BigInt from "@std/math/math.ms",
 
+	count_of, memset from "@std/internal/abi/c.ms",
+	ldexp, log2 from "@std/internal/abi/libm.ms",
 	BN_add, BN_bn2lebinpad, BN_clear_bit, BN_cmp, BN_div, BN_dup, BN_free,
 	BN_is_negative, BN_is_one, BN_is_zero, BN_lebin2bn, BN_lshift, BN_mod_exp,
 	BN_mod_inverse, BN_mul, BN_new, BN_nnmod, BN_num_bits, BN_rshift, BN_set_negative,
@@ -13,9 +15,6 @@ import (
 	msstd_big_wrap, msstd_bn_ctx, msstd_bn_is_no_inverse,
 	msstd_bn_must from "@std/internal/abi/runtime.ms",
 	Bignum from "@std/internal/abi/types.ms",
-	count_of from "@std/internal/c/int.ms",
-	ldexp, log2 from "@std/internal/c/libm.ms",
-	memset from "@std/internal/c/memory.ms",
 	invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 )
 

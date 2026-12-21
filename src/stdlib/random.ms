@@ -11,8 +11,7 @@ import (
 	cos, log, max_int, min_int, sqrt from "@std/math/math.ms",
 	now from "@std/time.ms",
 
-	ms_random_u64 from "@std/internal/abi/crypto.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
+	entropy_bytes, ms_random_u64 from "@std/internal/abi/crypto.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 

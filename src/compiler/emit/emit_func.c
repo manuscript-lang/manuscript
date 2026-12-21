@@ -133,7 +133,7 @@ static bool *flag_tested_blocks(MsArena *arena, const EmitCx *cx, const MirFunc 
     MirUnwindState state = {.site = MIR_NONE};
     MirValue test = MIR_NONE;
     for (size_t i = 0; i < block->insts.len; i++)
-      if (mir_unwind_step(cx->module, cx->parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
+      if (mir_unwind_step(cx->module, func, cx->parks, &block->insts.ptr[i], &state)) test = block->insts.ptr[i].res;
     for (uint32_t k = 0; k < mir_term_ntargets(&block->term); k++) preds[mir_term_target_const(&block->term, k)->block]++;
     if (block->term.kind == MT_CONDBR && test != MIR_NONE && block->term.value == test)
       tested[mir_term_target_const(&block->term, 1)->block] = true;
@@ -201,7 +201,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     } else {
       if (mir_call_fn(inst) && cx->parks[inst->imm.a] && !flag.pending && !flag.faulted && !seen) flag_is_clear(cx, cx->out);
       if (mir_op_is_call(inst->op)) seen = false;
-      (void)mir_unwind_step(cx->module, cx->parks, inst, &flag);
+      (void)mir_unwind_step(cx->module, cx->func, cx->parks, inst, &flag);
       ok = emit_instruction(cx, inst);
       if (ok) {
         const bool posts = (mir_call_ext(inst) && inst->imm.a < cx->module->externs.len &&

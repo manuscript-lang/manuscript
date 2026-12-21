@@ -6,9 +6,9 @@
 import (
 	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
 
+	memcpy, memset, ms_alloc_zeroed from "@std/internal/abi/c.ms",
 	msstd_sh_add, msstd_sh_set_str from "@std/internal/abi/data.ms",
 	msrt_shared_free_shell from "@std/internal/abi/runtime.ms",
-	memcpy, memset, ms_alloc_zeroed from "@std/internal/c/memory.ms",
 )
 
 // A shape index that is absent; the native side reads it as -1.

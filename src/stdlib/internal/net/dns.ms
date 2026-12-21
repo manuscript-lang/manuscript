@@ -2,20 +2,21 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 	Duration, nanoseconds from "@std/time.ms",
 
-	msstd_net_connection_write_bytes, msstd_net_datagram_receive,
+	entropy_bytes from "@std/internal/abi/crypto.ms",
+	ms_net_handle_free, msstd_net_connection_write_bytes, msstd_net_datagram_receive,
 	msstd_net_handle_close from "@std/internal/abi/net.ms",
-	entropy_bytes from "@std/internal/crypto/random.ms",
-	dns_host_config_text from "@std/internal/dns/sys.ms",
+	NetHandle from "@std/internal/abi/types.ms",
+	dns_host_config_text from "@std/internal/net/dns_sys.ms",
 	DNS_RCODE_NAME_ERROR, DNS_UDP_MAX, DnsAnswer, DnsConfig, append_u16, build_query,
 	dns_type_of_kind, parse_resolv_conf, parse_response,
 	reverse_name from "@std/internal/net/dns_wire.ms",
 	ip_parse, parse_port, split_host_port from "@std/internal/net/ip.ms",
-	NativeHandle, net_connection_read from "@std/internal/net/net.ms",
-	dns_server_valid, net_bind_datagram, net_connect, net_datagram_send,
-	net_lookup_family from "@std/internal/net/rt.ms",
+	dns_server_valid, net_bind_datagram, net_connect, net_connection_read,
+	net_datagram_send, net_lookup_family from "@std/internal/net/net.ms",
 	invalid_input, resource_closed, timed_out,
 	unsupported from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
@@ -25,11 +26,12 @@ DNS_ATTEMPT_NS := 2000000000
 DNS_DEFAULT_TIMEOUT_NS UInt := 5000000000
 
 type DnsHandleGuard {
-	handle NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 fn move DnsHandleGuard.close() Void! {
-	msstd_net_handle_close(self.handle.raw)
+	msstd_net_handle_close(self.raw)
+	ms_net_handle_free(self.raw)
 }
 
 fn io_error(msg String) Error {
@@ -85,18 +87,18 @@ fn exchange_udp(server &String, query &Bytes, id, deadline UInt) Bytes! {
 	if ip == null { return error(invalid_input()) }
 
 	bind_addr := if ip.v6 { "[::]:0" } else { "0.0.0.0:0" }
-	udp := DnsHandleGuard(handle: net_bind_datagram(bind_addr)?)
-	net_datagram_send(udp.handle, query, server, nanoseconds(turn_ns(deadline)))?
+	udp := DnsHandleGuard(raw: net_bind_datagram(bind_addr)?)
+	net_datagram_send(udp.raw, query, server, nanoseconds(turn_ns(deadline)))?
 
 	while true {
 		wire := msstd_net_datagram_receive(
-			udp.handle.raw, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
+			udp.raw, DNS_UDP_MAX, nanoseconds(turn_ns(deadline))
 		)?
 		if is_reply(wire.data, wire.address, server, id) { return ok(wire.data) }
 	}
 }
 
-fn read_exact(conn &NativeHandle, count, deadline UInt) Bytes! {
+fn read_exact(conn Ptr[NetHandle]?, count, deadline UInt) Bytes! {
 	var out = BytesBuilder()
 
 	while out.length() < count {
@@ -112,18 +114,18 @@ fn read_exact(conn &NativeHandle, count, deadline UInt) Bytes! {
 
 fn exchange_tcp(server &String, query &Bytes, deadline UInt) Bytes! {
 	tcp := DnsHandleGuard(
-		handle: net_connect(server, nanoseconds(remaining_ns(deadline)))?
+		raw: net_connect(server, nanoseconds(remaining_ns(deadline)))?
 	)
 	var framed = BytesBuilder()
 	append_u16(framed, query.length())
 	framed.append_bytes(query)
 	msstd_net_connection_write_bytes(
-		tcp.handle.raw, framed.build(), nanoseconds(remaining_ns(deadline))
+		tcp.raw, framed.build(), nanoseconds(remaining_ns(deadline))
 	)?
 
-	head := read_exact(tcp.handle, 2, deadline)?
+	head := read_exact(tcp.raw, 2, deadline)?
 	rlen := head.uint16_be(0)?.to_uint64()
-	return read_exact(tcp.handle, rlen, deadline)
+	return read_exact(tcp.raw, rlen, deadline)
 }
 
 type DnsQuestion {

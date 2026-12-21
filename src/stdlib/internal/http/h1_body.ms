@@ -1,7 +1,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	to_u8 from "@std/internal/c/int.ms",
+	to_u8 from "@std/internal/abi/c.ms",
 	head_first_line, head_line, header_eq_ci_range, header_valid_name_range,
 	header_valid_value_range, skip_blanks,
 	trim_blanks_end from "@std/internal/http/headers.ms",

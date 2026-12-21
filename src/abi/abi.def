@@ -157,3 +157,16 @@ opaque TlsCtx
 opaque H2Session c_fwd
 opaque RegexOwner
 opaque RegexScratch
+opaque FsFile
+opaque FsWatcher
+opaque NetHandle
+opaque SubprocessHandle
+opaque SignalWatcher
+opaque TerminalHandle
+opaque HttpClientHandle
+opaque HttpTransfer
+opaque HttpServing
+opaque HttpWorkerSpec
+opaque HttpWorker
+opaque ServeConn
+opaque MsSpin

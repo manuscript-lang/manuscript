@@ -20,10 +20,10 @@ import (
 	ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify,
 	ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
 	ms_rsa_generate from "@std/internal/abi/crypto.ms",
-	AES_CBC, AES_CTR, CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519,
-	CryptoHasher as NativeHasher, HASH_MD5, HASH_SHA1, HASH_SHA224, HASH_SHA256,
-	HASH_SHA384, HASH_SHA3_256, HASH_SHA3_384, HASH_SHA3_512, HASH_SHA512, PK_ECDSA,
-	PK_RSA_PKCS1, PK_RSA_PSS from "@std/internal/abi/types.ms",
+	AES_CBC, AES_CTR, CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519, CryptoHasher,
+	HASH_MD5, HASH_SHA1, HASH_SHA224, HASH_SHA256, HASH_SHA384, HASH_SHA3_256,
+	HASH_SHA3_384, HASH_SHA3_512, HASH_SHA512, PK_ECDSA, PK_RSA_PKCS1,
+	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
@@ -52,19 +52,19 @@ fn curve_index(curve Curve) Int {
 
 // A streaming digest or HMAC; `finish` returns the digest so far and starts over.
 type DigestHasher {
-	native Ptr[NativeHasher]?
+	raw Ptr[CryptoHasher]?
 }
 
 fn move DigestHasher.drop() Void {
-	ms_crypto_hasher_free(self.native)
+	ms_crypto_hasher_free(self.raw)
 }
 
 fn var DigestHasher.update(data &Bytes) Void {
-	ms_crypto_hasher_update(self.native, data)
+	ms_crypto_hasher_update(self.raw, data)
 }
 
 fn var DigestHasher.finish() Bytes {
-	return ms_crypto_hasher_finish(self.native)
+	return ms_crypto_hasher_finish(self.raw)
 }
 
 // Reports whether two byte strings are equal, without making the comparison time depend
@@ -352,11 +352,11 @@ fn HashAlgorithm.hkdf(secret, salt, info &Bytes, length UInt) Bytes! {
 
 // Creates an incremental hasher for this algorithm.
 fn HashAlgorithm.hasher() Hasher {
-	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), Bytes(), false))
+	return DigestHasher(raw: ms_crypto_hasher_new(alg_index(self), Bytes(), false))
 }
 
 // Creates an incremental HMAC with this algorithm and `key`; its `finish` returns the
 // same bytes as `hmac` over all the data.
 fn HashAlgorithm.hmac_hasher(key &Bytes) Hasher {
-	return DigestHasher(native: ms_crypto_hasher_new(alg_index(self), key, true))
+	return DigestHasher(raw: ms_crypto_hasher_new(alg_index(self), key, true))
 }

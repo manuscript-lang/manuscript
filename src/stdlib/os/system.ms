@@ -10,7 +10,7 @@ import (
 	msstd_core_runtime_counts, msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_system_architecture, msstd_system_info, msstd_system_is_big_endian,
-	msstd_system_os from "@std/internal/process/process.ms",
+	msstd_system_os from "@std/internal/process.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 

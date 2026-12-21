@@ -11,10 +11,10 @@ MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args,
 MirValue mir_block_emit(MirModule *module, MirFunc *func, MirBlockData *block, MirOp op, const MirValue *args, uint32_t count, MirImm imm, MirTy ty, MirLoc loc);
 void mir_block_set_insts(MirBlockData *block, MirInstList *insts);
 bool *mir_parking_funcs(MsArena *arena, const MirModule *module);
-bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst);
+bool mir_inst_parks(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst);
 
 typedef struct MirUnwindState { bool pending, faulted; MirValue site; } MirUnwindState;
-bool mir_unwind_step(const MirModule *module, const bool *parks, const MirInst *inst, MirUnwindState *state);
+bool mir_unwind_step(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst, MirUnwindState *state);
 bool *mir_unwind_entries(MsArena *arena, const MirModule *module, const bool *parks, const MirFunc *func);
 bool *mir_framed_iface_borrows(MsArena *arena, const MirModule *module, const MirFunc *func);
 bool *mir_framed_closures(MsArena *arena, const MirModule *module, const MirFunc *func);

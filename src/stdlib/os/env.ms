@@ -3,7 +3,7 @@
 import (
 	msstd_process_environment_map from "@std/internal/abi/process.ms",
 	msstd_process_env, msstd_process_set_env,
-	msstd_process_unset_env from "@std/internal/process/process.ms",
+	msstd_process_unset_env from "@std/internal/process.ms",
 )
 
 /*

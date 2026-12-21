@@ -8,7 +8,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
-	msrt_bytes_from_ptr from "@std/internal/c/memory.ms",
+	msrt_bytes_from_ptr from "@std/internal/abi/c.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 

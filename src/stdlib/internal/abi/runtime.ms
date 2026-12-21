@@ -10,7 +10,7 @@ import (
 	Decimal from "@std/math/decimal.ms",
 	BigInt from "@std/math/math.ms",
 
-	Bignum, BnCtx from "@std/internal/abi/types.ms",
+	Bignum, BnCtx, MsSpin, TerminalHandle from "@std/internal/abi/types.ms",
 )
 
 // Non-overlapping byte matches; an empty needle has no byte matches.
@@ -88,33 +88,26 @@ export extern fn msstd_io_flush_stdout() Void!
 
 export extern fn msstd_io_redirect_null(which Int) Void!
 
-// The runtime handle behind a `RawTerminal`.
-export extern type NativeRawTerminalRaw
-
-export extern fn msstd_terminal_raw_mode(restore String) Ptr[NativeRawTerminalRaw]?!
+export extern fn msstd_terminal_raw_mode(restore String) Ptr[TerminalHandle]?!
 
 export extern fn msstd_terminal_size() TerminalSize!
 
-export extern fn ms_terminal_raw_terminal_free(handle Ptr[NativeRawTerminalRaw]?) Void
+export extern fn ms_terminal_raw_terminal_free(handle Ptr[TerminalHandle]?) Void
 
-export extern fn msstd_terminal_raw_terminal_close(
-	handle Ptr[NativeRawTerminalRaw]?
-) Void
+export extern fn msstd_terminal_raw_terminal_close(handle Ptr[TerminalHandle]?) Void
 
 export extern fn msstd_terminal_raw_terminal_share(
-	handle Ptr[NativeRawTerminalRaw]?
-) Ptr[NativeRawTerminalRaw]?
+	handle Ptr[TerminalHandle]?
+) Ptr[TerminalHandle]?
 
-export extern fn ms_terminal_read_bytes(
-	handle Ptr[NativeRawTerminalRaw]?, quick Bool
-) Bytes?!
+export extern fn ms_terminal_read_bytes(handle Ptr[TerminalHandle]?, quick Bool) Bytes?!
 
 export extern fn msstd_terminal_raw_terminal_size(
-	handle Ptr[NativeRawTerminalRaw]?
+	handle Ptr[TerminalHandle]?
 ) TerminalSize!
 
 export extern fn msstd_terminal_raw_terminal_write(
-	handle Ptr[NativeRawTerminalRaw]?, text String
+	handle Ptr[TerminalHandle]?, text String
 ) Void!
 
 export extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?
@@ -325,8 +318,6 @@ export extern fn msrt_promise_close(id Int) Bool
 export extern fn msrt_promise_sleep(ns Int) Int
 
 // Core spinlock and token wait/wake primitives for stdlib concurrency structures.
-export extern type MsSpin
-
 export extern fn msrt_spin_new() Ptr[MsSpin]
 
 export extern fn msrt_spin_lock(s Ptr[MsSpin]) Void

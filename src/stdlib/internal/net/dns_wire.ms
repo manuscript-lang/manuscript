@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	DnsKind, DnsRecord from "@std/net/ip.ms",
 
-	lossy_utf8 from "@std/internal/fs/path.ms",
+	lossy_utf8 from "@std/internal/fs/fs.ms",
 	ParsedIp, ip_normalize, ip_parse, ip_text,
 	join_host_port from "@std/internal/net/ip.ms",
 	hex_lower_char from "@std/internal/text/ascii.ms",

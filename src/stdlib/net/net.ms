@@ -2,6 +2,7 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
 	Writable from "@std/core.ms",
 	ReadStream, WriteStream from "@std/io/io.ms",
@@ -13,38 +14,38 @@ import (
 	Duration from "@std/time.ms",
 
 	* as net_abi from "@std/internal/abi/net.ms",
+	NetHandle from "@std/internal/abi/types.ms",
 	CurlRequest, http_client_open,
 	http_one_shot_request from "@std/internal/http/client.ms",
 	http_serve from "@std/internal/http/serve.ms",
 	net_resolve_dns from "@std/internal/net/dns.ms",
-	* as tls_rt from "@std/internal/net/net.ms",
-	NativeHandle, net_connection_peer_address, net_connection_read,
-	net_handle_address from "@std/internal/net/net.ms",
-	* as net_rt from "@std/internal/net/rt.ms",
+	* as net_rt from "@std/internal/net/net.ms",
+	NetSocket, net_connection_read from "@std/internal/net/net.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	WsDialOptions, web_socket_from, ws_dial from "@std/internal/ws/ws.ms",
 )
 
 type ConnectionSource {
-	native NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 // Waits for the next chunk; null at the end of the stream.
 fn var ConnectionSource.next() Bytes?! {
-	return net_connection_read(self.native, null, null)
+	return net_connection_read(self.raw, null, null)
 }
 
 // Closes the socket when the output end is already closed.
 fn move ConnectionSource.close() Void! {
-	net_abi.msstd_net_handle_close_if_last(self.native.raw)
+	net_abi.msstd_net_handle_close_if_last(self.raw)
+	net_abi.ms_net_handle_free(self.raw)
 }
 
 type ConnectionSink {
-	native NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 fn var ConnectionSink.write(value Bytes) Void! {
-	return net_abi.msstd_net_connection_write_bytes(self.native.raw, value, null)
+	return net_abi.msstd_net_connection_write_bytes(self.raw, value, null)
 }
 
 fn var ConnectionSink.flush() Void! {
@@ -54,8 +55,9 @@ fn var ConnectionSink.flush() Void! {
 // Half-closes the connection so the peer sees the end of the stream; the socket
 // closes once the input is closed too.
 fn move ConnectionSink.close() Void! {
-	void net_abi.msstd_net_connection_shutdown_write(self.native.raw)
-	net_abi.msstd_net_handle_close_if_last(self.native.raw)
+	void net_abi.msstd_net_connection_shutdown_write(self.raw)
+	net_abi.msstd_net_handle_close_if_last(self.raw)
+	net_abi.ms_net_handle_free(self.raw)
 }
 
 // What is known about a connection, available after its streams are moved elsewhere.
@@ -92,7 +94,7 @@ export type Connection {
 	// Addresses and TLS details.
 	info ConnectionInfo
 	// The runtime handle that `start_tls` and `accept_tls` upgrade.
-	native NativeHandle
+	native NetSocket
 }
 
 // Closes both streams, and with them the socket.
@@ -102,15 +104,15 @@ fn move Connection.close() Void! {
 }
 
 // Wraps a native socket into a `Connection`.
-fn connection(native NativeHandle) Connection {
-	local := net_handle_address(native)
-	peer := net_connection_peer_address(native)
-	tls := tls_rt.tls_info_of(native)
-	other := NativeHandle(raw: net_abi.msstd_net_handle_share(native.raw))
-	upgradable := NativeHandle(raw: net_abi.msstd_net_handle_alias(native.raw))
+fn connection(raw Ptr[NetHandle]?) Connection {
+	local := net_abi.ms_net_handle_text(raw, 0)
+	peer := net_abi.ms_net_handle_text(raw, 1)
+	tls := net_rt.tls_info_of(raw)
+	other := net_abi.msstd_net_handle_share(raw)
+	upgradable := NetSocket(raw: net_abi.msstd_net_handle_alias(raw))
 	return Connection(
-		input: ReadStream[Bytes](ConnectionSource(native)),
-		output: WriteStream[Bytes](ConnectionSink(other)),
+		input: ReadStream[Bytes](ConnectionSource(raw: raw)),
+		output: WriteStream[Bytes](ConnectionSink(raw: other)),
 		info: ConnectionInfo(local, peer, tls), native: upgradable
 	)
 }
@@ -135,7 +137,7 @@ export fn start_tls(
 		return error(invalid_input())
 	}
 
-	upgraded := tls_rt.tls_start(plain.native, options, timeout)?
+	upgraded := net_rt.tls_start(plain.native.raw, options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -146,7 +148,7 @@ export fn start_tls(
 export fn accept_tls(
 	var plain &Connection, options &TlsOptions = TlsOptions(), timeout &Duration?
 ) Connection! {
-	upgraded := tls_rt.tls_accept(plain.native, options, timeout)?
+	upgraded := net_rt.tls_accept(plain.native.raw, options, timeout)?
 	return ok(connection(upgraded))
 }
 
@@ -160,27 +162,28 @@ export type Datagram {
 }
 
 type DatagramSource {
-	native NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 // Waits for one datagram, at most 65535 bytes; a larger one is an error of kind
 // `EOVERFLOW` and is discarded.
 fn var DatagramSource.next() Datagram?! {
-	return ok(net_abi.msstd_net_datagram_receive(self.native.raw, null, null)?)
+	return ok(net_abi.msstd_net_datagram_receive(self.raw, null, null)?)
 }
 
 fn move DatagramSource.close() Void! {
-	net_abi.msstd_net_handle_close_if_last(self.native.raw)
+	net_abi.msstd_net_handle_close_if_last(self.raw)
+	net_abi.ms_net_handle_free(self.raw)
 }
 
 type DatagramSink {
-	native NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 // Sends `value.data` as one datagram to `value.address`, resolving a host name with
 // the network's resolver.
 fn var DatagramSink.write(value Datagram) Void! {
-	return net_rt.net_datagram_send(self.native, value.data, value.address, null)
+	return net_rt.net_datagram_send(self.raw, value.data, value.address, null)
 }
 
 fn var DatagramSink.flush() Void! {
@@ -188,7 +191,8 @@ fn var DatagramSink.flush() Void! {
 }
 
 fn move DatagramSink.close() Void! {
-	net_abi.msstd_net_handle_close_if_last(self.native.raw)
+	net_abi.msstd_net_handle_close_if_last(self.raw)
+	net_abi.ms_net_handle_free(self.raw)
 }
 
 // A connectionless socket for sending and receiving datagrams. Closing it closes both
@@ -209,12 +213,12 @@ fn move DatagramSocket.close() Void! {
 	return self.output.close()
 }
 
-fn datagram_socket(native NativeHandle) DatagramSocket {
-	address := net_handle_address(native)
-	other := NativeHandle(raw: net_abi.msstd_net_handle_share(native.raw))
+fn datagram_socket(raw Ptr[NetHandle]?) DatagramSocket {
+	address := net_abi.ms_net_handle_text(raw, 0)
+	other := net_abi.msstd_net_handle_share(raw)
 	return DatagramSocket(
-		input: ReadStream[Datagram](DatagramSource(native)),
-		output: WriteStream[Datagram](DatagramSink(other)), address: address
+		input: ReadStream[Datagram](DatagramSource(raw: raw)),
+		output: WriteStream[Datagram](DatagramSink(raw: other)), address: address
 	)
 }
 
@@ -223,13 +227,14 @@ fn datagram_socket(native NativeHandle) DatagramSocket {
 // them.
 export opaque type Listener {
 	// The runtime handle; it is released by `close` and owned by this value.
-	native NativeHandle
+	raw Ptr[NetHandle]?
 }
 
 // Stops accepting, interrupts a pending `accept`, and waits for it to stop.
 // Safe to call repeatedly; connections already accepted stay open.
 fn move Listener.close() Void! {
-	net_abi.msstd_net_handle_close(self.native.raw)
+	net_abi.msstd_net_handle_close(self.raw)
+	net_abi.ms_net_handle_free(self.raw)
 }
 
 // Starts waiting for the next incoming connection and returns its promise. A
@@ -237,14 +242,16 @@ fn move Listener.close() Void! {
 // listener the handshake completes before the connection is returned; a failed
 // handshake drops that connection and gives EIO.
 fn Listener.accept(timeout &Duration?) Promise[Connection] {
-	native := NativeHandle(raw: net_abi.msstd_net_handle_alias(self.native.raw))
+	sock := NetSocket(raw: net_abi.msstd_net_handle_alias(self.raw))
 	owned_timeout := timeout.clone()
 	return promise(
-		() => ok(connection(NativeHandle(
-			raw: net_abi.msstd_net_listener_accept(
-				native.raw, owned_timeout
-			)?
-		))),
+		() => ok(
+			connection(
+				net_abi.msstd_net_listener_accept(
+					sock.raw, owned_timeout
+				)?
+			)
+		),
 		options: PromiseOptions(placement: Placement.Here),
 	)
 }
@@ -254,12 +261,12 @@ fn Listener.accept(timeout &Duration?) Promise[Connection] {
 // `wait`, as for `accept`. A TLS listener gives EINVAL: its handshake belongs to the
 // accepting thread.
 fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
-	native := NativeHandle(raw: net_abi.msstd_net_handle_alias(self.native.raw))
+	sock := NetSocket(raw: net_abi.msstd_net_handle_alias(self.raw))
 	owned_timeout := timeout.clone()
 	return promise(
 		() => ok(PendingConnection(
 			raw: net_abi.msstd_net_listener_accept_raw(
-				native.raw, owned_timeout
+				sock.raw, owned_timeout
 			)?
 		)),
 		options: PromiseOptions(placement: Placement.Here),
@@ -269,7 +276,7 @@ fn Listener.accept_pending(timeout &Duration?) Promise[PendingConnection] {
 // Returns the bound local address as `host:port` text, which reveals the port
 // chosen when listening on port 0.
 fn Listener.address() String {
-	return net_handle_address(self.native)
+	return net_abi.ms_net_handle_text(self.raw, 0)
 }
 
 // An accepted connection that no thread has taken yet. A connection belongs to the
@@ -299,7 +306,7 @@ fn var PendingConnection.adopt() Connection! {
 	if raw == null { return error(Error("closed", kind: "EBADF")) }
 
 	self.raw = null
-	return ok(connection(NativeHandle(raw: net_abi.msstd_net_connection_adopt(raw)?)))
+	return ok(connection(net_abi.msstd_net_connection_adopt(raw)?))
 }
 
 // Per-call settings of a DNS query: how many records to accept, a time budget and an
@@ -344,7 +351,7 @@ export fn connect(
 fn connect_now(address &String, tls &TlsOptions?, timeout &Duration?) Connection! {
 	options := tls
 	if options != null {
-		return ok(connection(tls_rt.tls_connect(address, options, timeout)?))
+		return ok(connection(net_rt.tls_connect(address, options, timeout)?))
 	}
 
 	return ok(connection(net_rt.net_connect(address, timeout)?))
@@ -370,14 +377,14 @@ fn connect_unix_now(path &String, timeout &Duration?) Connection! {
 // Invalid options return EINVAL.
 // ms: effect std.net.connect
 export fn http_client(options &HttpClientOptions = HttpClientOptions()) HttpClient! {
-	return ok(HttpClient(native: http_client_open(options)?))
+	return ok(HttpClient(raw: http_client_open(options)?))
 }
 
 // Listens for TCP connections on `address` (`host:port`; port 0 picks a free port).
 // An address that is not `host:port` returns EINVAL.
 // ms: effect std.net.listen
 export fn listen(address &String) Listener! {
-	return ok(Listener(native: net_rt.net_listen(address)?))
+	return ok(Listener(raw: net_rt.net_listen(address)?))
 }
 
 // Listens for TCP connections on `address` and completes a TLS handshake for each
@@ -385,14 +392,14 @@ export fn listen(address &String) Listener! {
 // `options` must hold a certificate and key, otherwise EINVAL is returned.
 // ms: effect std.net.listen
 export fn listen_tls(address &String, options &TlsOptions) Listener! {
-	return ok(Listener(native: tls_rt.tls_listen(address, options)?))
+	return ok(Listener(raw: net_rt.tls_listen(address, options)?))
 }
 
 // Listens on a Unix domain socket at `path`.
 // An empty path returns EINVAL.
 // ms: effect std.net.listen
 export fn listen_unix(path &String) Listener! {
-	return ok(Listener(native: net_rt.net_listen_unix(path)?))
+	return ok(Listener(raw: net_rt.net_listen_unix(path)?))
 }
 
 /*

@@ -6,8 +6,8 @@ import (
 
 	ms_zlib_decode, ms_zlib_decoder_free, ms_zlib_decoder_new, ms_zlib_encode,
 	ms_zlib_encoder_free, ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
-	ZLIB_DEFLATE, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC, ZlibDecoder as NativeDecoder,
-	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
+	ZLIB_DEFLATE, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC, ZlibDecoder as AbiZlibDecoder,
+	ZlibEncoder as AbiZlibEncoder from "@std/internal/abi/types.ms",
 )
 
 export COMPRESS_DEFLATE := ZLIB_DEFLATE
@@ -20,7 +20,7 @@ fn limit_of(max_bytes UInt?) Int {
 }
 
 export type ZlibEncoder {
-	raw Ptr[NativeEncoder]?
+	raw Ptr[AbiZlibEncoder]?
 }
 
 fn move ZlibEncoder.drop() Void {
@@ -54,7 +54,7 @@ export fn zlib_compress(data &Bytes, format, level Int, max_bytes UInt?) Bytes! 
 }
 
 export type ZlibDecoder {
-	raw Ptr[NativeDecoder]?
+	raw Ptr[AbiZlibDecoder]?
 }
 
 fn move ZlibDecoder.drop() Void {

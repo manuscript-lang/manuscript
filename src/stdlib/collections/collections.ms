@@ -4,11 +4,10 @@ import (
 	Ptr from "@std/c.ms",
 
 	msrt_post_fault from "@std/internal/abi/runtime.ms",
-	list_binary_search, list_chunks, list_compact, list_copy_within, list_counts,
-	list_drop, list_extremum_by_index, list_extremum_index, list_fill,
+	group_by_list, list_binary_search, list_chunks, list_compact, list_copy_within,
+	list_counts, list_drop, list_extremum_by_index, list_extremum_index, list_fill,
 	list_join_fallback, list_repeated, list_retain, list_rotate, list_take,
-	list_windows from "@std/internal/collections/list_ops.ms",
-	group_by_list, sort_copy, sort_in_place from "@std/internal/collections/sort.ms",
+	list_windows, sort_copy, sort_in_place from "@std/internal/collections.ms",
 	Buf, buf_empty, buf_is_plain from "@std/internal/runtime/buf.ms",
 )
 

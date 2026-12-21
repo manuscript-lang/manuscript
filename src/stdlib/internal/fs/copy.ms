@@ -2,23 +2,23 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	Ptr from "@std/c.ms",
 	ReadStream from "@std/io/io.ms",
 	CloneMode, CopyOptions, FileEvent, FileEventKind, FileInfo, OpenMode,
 	WatchOverflow from "@std/os/fs.ms",
 	path as lexical_path from "@std/os/path.ms",
 	Duration from "@std/time.ms",
 
-	msstd_fs_file_clone_into, msstd_fs_file_write, msstd_fs_scandir_typed,
-	msstd_fs_set_times, msstd_fs_stat_raw, msstd_fs_wait_tick, msstd_fs_watch_native,
-	msstd_io_close from "@std/internal/abi/fs.ms",
-	MsFsStatRaw from "@std/internal/abi/types.ms",
-	NativeFile, RawWatcher, fs_canonicalize, fs_read_link,
-	io_read from "@std/internal/fs/fs.ms",
+	ms_fs_file_free, msstd_fs_file_clone_into, msstd_fs_file_write,
+	msstd_fs_scandir_typed, msstd_fs_set_times, msstd_fs_stat_raw, msstd_fs_wait_tick,
+	msstd_fs_watch_native, msstd_io_close from "@std/internal/abi/fs.ms",
+	FsFile, FsWatcher, MsFsStatRaw from "@std/internal/abi/types.ms",
+	FS_MAX_DEPTH, compare_bytes, fs_absolute_bytes, fs_canonicalize, fs_read_link,
+	io_read, lossy_utf8, same_file, valid_fs_bytes,
+	wrap_fs_error from "@std/internal/fs/fs.ms",
 	FS_OPS_MAX_DEPTH, fs_chmod, fs_create_directory, fs_create_link, fs_file_chmod,
 	fs_file_stat, fs_open_raw, fs_remove, fs_scandir_names,
 	fs_stat from "@std/internal/fs/ops.ms",
-	FS_MAX_DEPTH, compare_bytes, fs_absolute_bytes, lossy_utf8, same_file,
-	valid_fs_bytes, wrap_fs_error from "@std/internal/fs/path.ms",
 	bytes_basename, bytes_dirname, bytes_is_absolute, bytes_join,
 	bytes_within_path from "@std/internal/path/core.ms",
 	path_host_windows from "@std/internal/path/host.ms",
@@ -224,7 +224,7 @@ fn watch_limits_valid(max_entries, max_events UInt?) Bool {
 
 export fn fs_watch_native_checked(
 	path &String, recursive Bool, max_entries, max_events UInt?, overflow WatchOverflow
-) RawWatcher! {
+) Ptr[FsWatcher]?! {
 	if (
 		not watch_limits_valid(max_entries, max_events)
 		or not valid_fs_bytes(path.view_bytes())
@@ -241,9 +241,7 @@ export fn fs_watch_native_checked(
 		WatchOverflow.Ignore => "ignore"
 	}
 
-	return ok(RawWatcher(
-		raw: msstd_fs_watch_native(path, recursive, max_events, overflow_name)?
-	))
+	return msstd_fs_watch_native(path, recursive, max_events, overflow_name)
 }
 
 COPY_CHUNK_BYTES UInt := 65536
@@ -360,9 +358,17 @@ type CopyStat {
 	previous FileInfo?
 }
 
-fn open_source(source &Bytes, info &FileInfo) NativeFile! {
-	input := fs_open_raw(source, OpenMode.Read, false, 0)?
-	acquired := fs_file_stat(input)?
+type CopyFile {
+	raw Ptr[FsFile]?
+}
+
+fn move CopyFile.drop() Void {
+	ms_fs_file_free(self.raw)
+}
+
+fn open_source(source &Bytes, info &FileInfo) CopyFile! {
+	input := CopyFile(raw: fs_open_raw(source, OpenMode.Read, false, 0)?)
+	acquired := fs_file_stat(input.raw)?
 
 	if not same_file(info, acquired) {
 		void msstd_io_close(input.raw)
@@ -399,16 +405,16 @@ type Copier {
 // Clones `input` into `output` when the file system supports it. Returns false
 // after closing and removing `output` when the copy should fall back to reading.
 fn var Copier.try_clone(
-	output, input &NativeFile, destination &Bytes, info &FileInfo, require Bool
+	output, input Ptr[FsFile]?, destination &Bytes, info &FileInfo, require Bool
 ) Bool! {
-	cl_res := msstd_fs_file_clone_into(output.raw, input.raw)
+	cl_res := msstd_fs_file_clone_into(output, input)
 
 	if cl_res.is_ok() {
 		made := fs_file_stat(output)?
 
 		if made.size > self.bytes {
-			void msstd_io_close(output.raw)
-			void msstd_io_close(input.raw)
+			void msstd_io_close(output)
+			void msstd_io_close(input)
 			return error(limit_exceeded())
 		}
 
@@ -416,18 +422,18 @@ fn var Copier.try_clone(
 		return ok(true)
 	}
 
-	void msstd_io_close(output.raw)
+	void msstd_io_close(output)
 	void fs_remove(destination, false)
 
 	if require {
-		void msstd_io_close(input.raw)
+		void msstd_io_close(input)
 		return error(cl_res.into_err())
 	}
 
 	return ok(false)
 }
 
-fn var Copier.copy_stream(output, input &NativeFile) Void! {
+fn var Copier.copy_stream(output, input Ptr[FsFile]?) Void! {
 	while true {
 		room := self.bytes
 		want := if room < COPY_CHUNK_BYTES { room + 1 } else { COPY_CHUNK_BYTES }
@@ -435,34 +441,38 @@ fn var Copier.copy_stream(output, input &NativeFile) Void! {
 		if chunk == null { break }
 
 		if chunk.length() > room {
-			void msstd_io_close(output.raw)
-			void msstd_io_close(input.raw)
+			void msstd_io_close(output)
+			void msstd_io_close(input)
 			return error(limit_exceeded())
 		}
 
-		msstd_fs_file_write(output.raw, 0, chunk, false)?
+		msstd_fs_file_write(output, 0, chunk, false)?
 		self.bytes -= chunk.length()
 	}
 }
 
 fn var Copier.fill_output(
-	output NativeFile, input &NativeFile, destination &Bytes, info &FileInfo,
+	output CopyFile, input Ptr[FsFile]?, destination &Bytes, info &FileInfo,
 	clone CloneMode
-) NativeFile! {
+) CopyFile! {
 	var target = output
 
 	if clone != CloneMode.Off {
 		if self.try_clone(
-			target, input, destination, info, clone == CloneMode.Require
+			target.raw, input, destination, info, clone == CloneMode.Require
 		)? {
 			return ok(target)
 		}
 
-		target = fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
+		target = CopyFile(
+			raw: fs_open_raw(
+				destination, OpenMode.Write, true, info.permissions
+			)?
+		)
 	}
 
-	self.copy_stream(target, input)?
-	fs_file_chmod(target, info.permissions)?
+	self.copy_stream(target.raw, input)?
+	fs_file_chmod(target.raw, info.permissions)?
 	return ok(target)
 }
 
@@ -472,8 +482,10 @@ fn var Copier.copy_file_bytes(
 	input := open_source(source, info)?
 	if exists { remove_ignoring_missing(destination)? }
 
-	output := fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
-	finished := self.fill_output(output, input, destination, info, options.clone)?
+	output := CopyFile(
+		raw: fs_open_raw(destination, OpenMode.Write, true, info.permissions)?
+	)
+	finished := self.fill_output(output, input.raw, destination, info, options.clone)?
 	msstd_io_close(finished.raw)?
 	void msstd_io_close(input.raw)
 	fs_chmod(destination, info.permissions, true)?

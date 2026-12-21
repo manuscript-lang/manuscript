@@ -1,3 +1,15 @@
+import (
+	quote_text from "@std/data/quote.ms",
+	is_ascii_alnum, is_ascii_letter, is_digit from "@std/unicode.ms",
+
+	within from "@std/internal/runtime/errors.ms",
+	block from "@std/internal/yaml/flow.ms",
+	close_document, has_body, next_starts, open_document,
+	open_text from "@std/internal/yaml/heads.ms",
+	Parser from "@std/internal/yaml/scalar.ms",
+	Context, count, exceeded, indentation, invalid from "@std/internal/yaml/scan.ms",
+)
+
 // Configuration-oriented YAML 1.2 parser and writer implemented in Manuscript. Use
 // `parse` for one document and `parse_all` for a stream.
 //
@@ -8,19 +20,6 @@
 //
 // Tags other than `!` and `!!str` are read and ignored. Those two make a scalar a
 // string, whatever its spelling.
-
-import (
-	quote_text from "@std/data/quote.ms",
-	is_ascii_alnum, is_ascii_letter, is_digit from "@std/unicode.ms",
-
-	within from "@std/internal/runtime/errors.ms",
-	Context, count, exceeded, invalid from "@std/internal/yaml/base.ms",
-	block from "@std/internal/yaml/flow.ms",
-	close_document, has_body, next_starts, open_document,
-	open_text from "@std/internal/yaml/heads.ms",
-	Parser from "@std/internal/yaml/scalar.ms",
-	indentation from "@std/internal/yaml/scan.ms",
-)
 
 // A YAML value represented as null, boolean, number text, string, array, or object.
 export enum YamlValue {

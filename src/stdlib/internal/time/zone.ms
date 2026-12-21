@@ -3,8 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
-	ByteCursor from "@std/internal/text/cursor.ms",
+	ByteCursor, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	sys_localtime_file from "@std/internal/time/sys.ms",
 	date_from_days, days_from_civil, is_leap, parse_hhmm_offset, time_system_zone,

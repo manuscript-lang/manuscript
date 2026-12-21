@@ -5,7 +5,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	is_valid from "@std/data/utf8.ms",
 
-	to_u8 from "@std/internal/c/int.ms",
+	to_u8 from "@std/internal/abi/c.ms",
 	bytes_clean from "@std/internal/path/core.ms",
 	ascii_equal_fold_bytes, hex_value from "@std/internal/text/ascii.ms",
 )
