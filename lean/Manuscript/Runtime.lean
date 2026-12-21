@@ -358,6 +358,29 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   | "msstd_io_write_bytes_stdout" | "msstd_io_flush_stdout" | "msstd_io_close" =>
     .ok .void { mem with ioLog := mem.ioLog ++ [name] } .assumed
 
+  -- === Additional pure stdlib string, bytes, math, crypto, zlib, regex runtime contracts ===
+  | "msrt_float_to_string" | "msrt_list_join_fast" | "msrt_string_replace_take"
+  | "msrt_string_trim_by" =>
+    .ok (.str []) mem .assumed
+  | "msrt_bytes_rfind" | "msrt_string_parse_int" | "msrt_string_scalar_at"
+  | "msrt_string_scalar_length" | "ms_zlib_crc32" | "msstd_os_wall_clock" =>
+    .ok (.int .int 0) mem .assumed
+  | "msrt_string_chars" | "ms_zlib_decoder_new" | "ms_zlib_encoder_new"
+  | "ms_zlib_encode" | "ms_zlib_decode" =>
+    .ok (.addr .null) mem .assumed
+  | "ms_zlib_decoder_free" | "ms_zlib_encoder_free" | "ms_crypto_hasher_update"
+  | "ms_crypto_hasher_finish" | "ms_regex_scratch_put" =>
+    .ok .void mem .assumed
+  | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2"
+  | "sinh" | "cosh" | "tanh" | "exp" | "exp2" | "expm1"
+  | "log" | "log2" | "log10" | "log1p" | "pow" | "sqrt" | "cbrt"
+  | "hypot" | "floor" | "ceil" | "round" | "trunc" | "fabs" | "fmod"
+  | "copysign" | "ldexp" | "frexp" | "fma" =>
+    .ok (.float false 0.0) mem .assumed
+  | "sinf" | "cosf" | "tanf" | "sqrtf" | "floorf" | "ceilf" | "roundf"
+  | "truncf" | "fabsf" | "fmodf" | "powf" | "expf" | "logf" =>
+    .ok (.float true 0.0) mem .assumed
+
   -- === Unknown external/FFI call ===
   | _ => .ok .undef mem .unverified
 

@@ -4,13 +4,34 @@
 
 #include <stdio.h>
 
+MsVerifyCollKind ms_verify_coll_kind(const MirModule *m, uint32_t tid) {
+  if (tid >= m->type_defs.len) return MS_VC_NONE;
+  const MirTypeDef *td = &m->type_defs.ptr[tid];
+  if (td->bytes) return MS_VC_BYTES;
+  if (td->seq_elem1 != 0) return MS_VC_LIST;
+  if (td->map_key1 != 0) return td->map_val1 != 0 ? MS_VC_MAP : MS_VC_SET;
+  return MS_VC_NONE;
+}
+
 static bool is_liftable_ty_rec(const MirModule *m, MirTy ty, uint8_t *vis_rec, uint8_t *vis_alt);
 
 static bool is_liftable_record_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uint8_t *vis_alt) {
   if (tid >= m->type_defs.len || vis_rec[tid] != 0) return false;
   const MirTypeDef *td = &m->type_defs.ptr[tid];
-  if (td->opaque || td->native || td->c_struct || td->c_union || td->seq_elem1 ||
-      td->map_key1 || td->bytes || td->shared_elem1) {
+  const MsVerifyCollKind ck = ms_verify_coll_kind(m, tid);
+  if (ck != MS_VC_NONE) {
+    vis_rec[tid] = 1;
+    bool ok = true;
+    if (ck == MS_VC_LIST) ok = is_liftable_ty_rec(m, (MirTy)(td->seq_elem1 - 1), vis_rec, vis_alt);
+    else if (ck == MS_VC_SET) ok = is_liftable_ty_rec(m, (MirTy)(td->map_key1 - 1), vis_rec, vis_alt);
+    else if (ck == MS_VC_MAP) {
+      ok = is_liftable_ty_rec(m, (MirTy)(td->map_key1 - 1), vis_rec, vis_alt) &&
+           is_liftable_ty_rec(m, (MirTy)(td->map_val1 - 1), vis_rec, vis_alt);
+    }
+    vis_rec[tid] = 0;
+    return ok;
+  }
+  if (td->opaque || td->native || td->c_struct || td->c_union || td->shared_elem1) {
     return false;
   }
   vis_rec[tid] = 1;
@@ -109,8 +130,31 @@ void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out) {
   case MK_INT: case MK_INT8: case MK_INT16: case MK_INT32:
   case MK_UINT8: case MK_UINT16: case MK_UINT32: case MK_UINT64:
     ms_strbuild_append_text(out, "Int"); return;
-  case MK_STR: ms_strbuild_append_text(out, "List UInt8"); return;
-  case MK_TYPE: ms_strbuild_printf(out, "MsRec_%u", d->id); return;
+  case MK_STR: ms_strbuild_append_text(out, "(List UInt8)"); return;
+  case MK_TYPE: {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    const MsVerifyCollKind ck = ms_verify_coll_kind(m, d->id);
+    if (ck == MS_VC_BYTES) {
+      ms_strbuild_append_text(out, "(List UInt8)");
+    } else if (ck == MS_VC_LIST) {
+      ms_strbuild_append_text(out, "(List ");
+      ms_verify_emit_lean_type(m, (MirTy)(td->seq_elem1 - 1), out);
+      ms_strbuild_append_byte(out, ')');
+    } else if (ck == MS_VC_SET) {
+      ms_strbuild_append_text(out, "(MsSet ");
+      ms_verify_emit_lean_type(m, (MirTy)(td->map_key1 - 1), out);
+      ms_strbuild_append_byte(out, ')');
+    } else if (ck == MS_VC_MAP) {
+      ms_strbuild_append_text(out, "(MsMap ");
+      ms_verify_emit_lean_type(m, (MirTy)(td->map_key1 - 1), out);
+      ms_strbuild_append_byte(out, ' ');
+      ms_verify_emit_lean_type(m, (MirTy)(td->map_val1 - 1), out);
+      ms_strbuild_append_byte(out, ')');
+    } else {
+      ms_strbuild_printf(out, "MsRec_%u", d->id);
+    }
+    return;
+  }
   case MK_ALTERNATIVE: ms_strbuild_printf(out, "MsAlt_%u", d->id); return;
   default: ms_strbuild_append_text(out, "Unit"); return;
   }
@@ -124,7 +168,7 @@ static bool emit_range_prop_rec(const MirModule *m, MirTy ty, MsSpan expr, bool 
     *any = true;
     return true;
   }
-  if (d->kind == MK_TYPE && ms_verify_is_liftable_record(m, d->id)) {
+  if (d->kind == MK_TYPE && ms_verify_coll_kind(m, d->id) == MS_VC_NONE && ms_verify_is_liftable_record(m, d->id)) {
     const MirTypeDef *td = &m->type_defs.ptr[d->id];
     for (uint32_t i = 0; i < td->nfields; i++) {
       MsStrBuild sub = ms_strbuild_new();
@@ -154,6 +198,25 @@ void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out) {
   case MK_STR: ms_strbuild_append_text(out, "([] : List UInt8)"); return;
   case MK_TYPE: {
     const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    const MsVerifyCollKind ck = ms_verify_coll_kind(m, d->id);
+    if (ck == MS_VC_SET) {
+      ms_strbuild_append_text(out, "(MsSet.empty : ");
+      ms_verify_emit_lean_type(m, ty, out);
+      ms_strbuild_append_byte(out, ')');
+      return;
+    }
+    if (ck == MS_VC_MAP) {
+      ms_strbuild_append_text(out, "(MsMap.empty : ");
+      ms_verify_emit_lean_type(m, ty, out);
+      ms_strbuild_append_byte(out, ')');
+      return;
+    }
+    if (ck != MS_VC_NONE) {
+      ms_strbuild_append_text(out, "([] : ");
+      ms_verify_emit_lean_type(m, ty, out);
+      ms_strbuild_append_byte(out, ')');
+      return;
+    }
     ms_strbuild_printf(out, "(MsRec_%u.mk", d->id);
     for (uint32_t i = 0; i < td->nfields; i++) {
       ms_strbuild_append_byte(out, ' ');
@@ -227,6 +290,16 @@ static void emit_one_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uin
   if (tid >= m->type_defs.len || vis_rec[tid] != 0 || !ms_verify_is_liftable_record(m, tid)) return;
   vis_rec[tid] = 1;
   const MirTypeDef *td = &m->type_defs.ptr[tid];
+  const MsVerifyCollKind ck = ms_verify_coll_kind(m, tid);
+  if (ck != MS_VC_NONE) {
+    if (ck == MS_VC_LIST) emit_type_deps(m, (MirTy)(td->seq_elem1 - 1), vis_rec, vis_alt, out);
+    else if (ck == MS_VC_SET) emit_type_deps(m, (MirTy)(td->map_key1 - 1), vis_rec, vis_alt, out);
+    else if (ck == MS_VC_MAP) {
+      emit_type_deps(m, (MirTy)(td->map_key1 - 1), vis_rec, vis_alt, out);
+      emit_type_deps(m, (MirTy)(td->map_val1 - 1), vis_rec, vis_alt, out);
+    }
+    return;
+  }
   for (uint32_t f = 0; f < td->nfields; f++) emit_type_deps(m, td->fields[f].ty, vis_rec, vis_alt, out);
   ms_strbuild_printf(out, "structure MsRec_%u where\n", tid);
   for (uint32_t f = 0; f < td->nfields; f++) {
@@ -492,6 +565,13 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
       for (uint32_t p = 0; p < fn->nparams; p++) {
         ms_strbuild_printf(out, " (p_%u : ", p);
         ms_verify_emit_lean_type(m, (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty, out);
+        ms_strbuild_append_byte(out, ')');
+      }
+      for (uint32_t p = 0; p < fn->nparams; p++) {
+        char pn[32];
+        snprintf(pn, sizeof pn, "p_%u", p);
+        ms_strbuild_printf(out, " (hp_%u : ", p);
+        ms_verify_emit_range_prop(m, (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty, pn, out);
         ms_strbuild_append_byte(out, ')');
       }
       ms_strbuild_printf(out, " : (ms_fn_%u", fid);

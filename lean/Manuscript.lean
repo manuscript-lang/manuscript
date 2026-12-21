@@ -7,4 +7,5 @@ import Manuscript.Ops
 import Manuscript.Runtime
 import Manuscript.Exec
 import Manuscript.Loop
+import Manuscript.Collections
 import Manuscript.Verify

@@ -11,45 +11,13 @@ static bool is_int_ty(const MirModule *m, MirTy ty) {
          k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64;
 }
 
-typedef struct SymVal {
-  bool valid;
-  MirTy ty;
-  MsSpan expr;
-  bool is_slot;
-  uint32_t slot_id;
-  uint32_t *field_path;
-  uint32_t path_len;
-  bool is_const_bool;
-  bool const_bool;
-} SymVal;
-
-typedef struct GivenSym {
-  uint32_t id;
-  MirTy ty;
-} GivenSym;
-
-typedef struct LiftCx {
-  const MirModule *m;
-  const MirFunc *fn;
-  const bool *lifted_fn;
-  const bool *mut_recv_fn;
-  MsArena scratch;
-  SymVal *vals;
-  MsSpan *slot_exprs;
-  uint32_t nslots, cap_slots, tmp_counter;
-  GivenSym *givens;
-  uint32_t ngivens, cap_givens;
-  uint8_t *in_stack;
-  uint32_t loop_hdr;
-  bool in_loop_body, slot_mutated_in_loop;
-  bool is_verify_block, is_mut_method, failed;
-} LiftCx;
-
-static MsSpan copy_sb(LiftCx *c, MsStrBuild *sb) {
+MsSpan ms_verify_lift_copy_sb(LiftCx *c, MsStrBuild *sb) {
   const MsSpan res = ms_arena_copy(&c->scratch, ms_strbuild_span(sb));
   ms_strbuild_free(sb);
   return res;
 }
+
+static MsSpan copy_sb(LiftCx *c, MsStrBuild *sb) { return ms_verify_lift_copy_sb(c, sb); }
 
 static uint32_t alloc_sym_slot(LiftCx *c, MsSpan init_expr) {
   if (c->nslots >= c->cap_slots) {
@@ -77,14 +45,18 @@ static uint32_t alloc_given(LiftCx *c, MirTy ty) {
   return gid;
 }
 
-static void emit_indent(MsStrBuild *out, uint32_t n) {
+void ms_verify_lift_indent(MsStrBuild *out, uint32_t n) {
   for (uint32_t i = 0; i < n; i++) ms_strbuild_append_text(out, "  ");
 }
 
-static MsSpan val_expr(LiftCx *c, MirValue v) {
+static void emit_indent(MsStrBuild *out, uint32_t n) { ms_verify_lift_indent(out, n); }
+
+MsSpan ms_verify_lift_val_expr(LiftCx *c, MirValue v) {
   if (v >= c->fn->values.len || !c->vals[v].valid) { c->failed = true; return ms_span_of_text("()"); }
   return c->vals[v].expr;
 }
+
+static MsSpan val_expr(LiftCx *c, MirValue v) { return ms_verify_lift_val_expr(c, v); }
 
 static void lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *expr) {
   const MsSpan a = val_expr(c, in->args[0]), b = val_expr(c, in->args[1]);
@@ -145,7 +117,7 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
                       bool *out_const_bool, bool *out_bool_val) {
   if (mir_call_ext(in)) {
     const MsSpan ename = ms_names_span(&c->m->names, c->m->externs.ptr[in->imm.a].name);
-    if (ms_span_is_text(ename, "msrt_verify_given") && c->is_verify_block) {
+    if (ms_span_starts_with(ename, ms_span_of_text("msrt_verify_given")) && c->is_verify_block) {
       if (!ms_verify_is_liftable_ty(c->m, rty)) { c->failed = true; return false; }
       const uint32_t gid = alloc_given(c, rty);
       ms_strbuild_printf(expr, "g_%u", gid);
@@ -180,7 +152,7 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
     }
     if (ms_span_is_text(ename, "msrt_string_length") && in->nargs >= 1) {
       const MsSpan a = val_expr(c, in->args[0]);
-      ms_strbuild_printf(expr, "(Int.ofNat ((%.*s).length))", (int)a.len, a.ptr);
+      ms_strbuild_printf(expr, "(((%.*s).length : Int))", (int)a.len, a.ptr);
       return in->res != MIR_NONE;
     }
     if (ms_span_is_text(ename, "msrt_string_is_empty") && in->nargs >= 1) {
@@ -202,8 +174,14 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
       ms_strbuild_append(expr, val_expr(c, in->args[0]));
       return in->res != MIR_NONE;
     }
+    bool coll_set = false;
+    if (ms_verify_lift_coll_ext(c, in, ename, expr, &coll_set)) return coll_set;
     c->failed = true;
     return false;
+  }
+  {
+    bool coll_set = false;
+    if (ms_verify_lift_coll_call(c, in, rty, indent, out, expr, &coll_set)) return coll_set;
   }
   if (mir_call_fn(in) && in->imm.a < c->m->funcs.len) {
     const MirFunc *cf = &c->m->funcs.ptr[in->imm.a];
@@ -482,7 +460,7 @@ static void lift_edge(LiftCx *c, const MirTarget *edge, uint32_t indent, MsStrBu
   lift_block(c, edge->block, indent, out);
 }
 
-static void emit_nested_field_read(MsSpan base, const uint32_t *path, uint32_t n, MsStrBuild *out) {
+void ms_verify_lift_emit_field_read(MsSpan base, const uint32_t *path, uint32_t n, MsStrBuild *out) {
   for (uint32_t i = 0; i < n; i++) ms_strbuild_append_byte(out, '(');
   ms_strbuild_append_byte(out, '(');
   ms_strbuild_append(out, base);
@@ -490,8 +468,8 @@ static void emit_nested_field_read(MsSpan base, const uint32_t *path, uint32_t n
   for (uint32_t i = 0; i < n; i++) ms_strbuild_printf(out, ".f_%u)", path[i]);
 }
 
-static void emit_nested_field_update(MsSpan base, const uint32_t *path, uint32_t idx, uint32_t n,
-                                     MsSpan nv, MsStrBuild *out) {
+void ms_verify_lift_emit_field_update(MsSpan base, const uint32_t *path, uint32_t idx, uint32_t n,
+                                      MsSpan nv, MsStrBuild *out) {
   if (idx + 1 == n) {
     ms_strbuild_printf(out, "{ (%.*s) with f_%u := (%.*s) }",
                        (int)base.len, base.ptr, path[idx], (int)nv.len, nv.ptr);
@@ -500,7 +478,7 @@ static void emit_nested_field_update(MsSpan base, const uint32_t *path, uint32_t
   MsStrBuild sub_base = ms_strbuild_new();
   ms_strbuild_printf(&sub_base, "((%.*s).f_%u)", (int)base.len, base.ptr, path[idx]);
   ms_strbuild_printf(out, "{ (%.*s) with f_%u := ", (int)base.len, base.ptr, path[idx]);
-  emit_nested_field_update(ms_strbuild_span(&sub_base), path, idx + 1, n, nv, out);
+  ms_verify_lift_emit_field_update(ms_strbuild_span(&sub_base), path, idx + 1, n, nv, out);
   ms_strbuild_append_text(out, " }");
   ms_strbuild_free(&sub_base);
 }
@@ -519,6 +497,13 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
     MsStrBuild expr = ms_strbuild_new();
     bool set_res = in->res != MIR_NONE;
     bool is_cbool = false, cbool_val = false;
+    bool is_cint = false;
+    int64_t cint_val = 0;
+    bool has_mul_lhs = false;
+    MirValue mul_lhs = MIR_NONE;
+    bool has_src_slot = false;
+    uint32_t src_slot_id = 0, src_path_len = 0;
+    uint32_t *src_field_path = NULL;
 
     switch ((MirOp)in->op) {
     case MOP_Const:
@@ -526,6 +511,8 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
         ms_strbuild_append_byte(&expr, '(');
         ms_strbuild_append_i64(&expr, in->imm.i);
         ms_strbuild_append_text(&expr, " : Int)");
+        is_cint = true;
+        cint_val = in->imm.i;
       } else if (in->imm.tag == MI_BOOL) {
         ms_strbuild_append_text(&expr, in->imm.a ? "true" : "false");
         is_cbool = true;
@@ -544,7 +531,20 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
         c->failed = true;
       }
       break;
-    case MOP_Bin: lift_bin(c, in, rty, &expr); break;
+    case MOP_Bin:
+      lift_bin(c, in, rty, &expr);
+      if ((MirBin)in->imm.a == MB_MUL && in->nargs >= 2) {
+        const SymVal s0 = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
+        const SymVal s1 = in->args[1] < c->fn->values.len ? c->vals[in->args[1]] : (SymVal){0};
+        if (s1.valid && s1.is_const_int && s1.const_int > 0) {
+          has_mul_lhs = true;
+          mul_lhs = in->args[0];
+        } else if (s0.valid && s0.is_const_int && s0.const_int > 0) {
+          has_mul_lhs = true;
+          mul_lhs = in->args[1];
+        }
+      }
+      break;
     case MOP_Cmp: lift_cmp(c, in, &expr); break;
     case MOP_Chk: {
       const MsSpan a = val_expr(c, in->args[0]);
@@ -570,7 +570,7 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       const MsSpan a = val_expr(c, in->args[0]);
       if (in->imm.a == MU_NOT && rty == MIR_BOOL) ms_strbuild_printf(&expr, "(!(%.*s))", (int)a.len, a.ptr);
       else if (in->imm.a == MU_NEG && is_int_ty(c->m, rty)) ms_strbuild_printf(&expr, "(-(%.*s))", (int)a.len, a.ptr);
-      else if (in->imm.a == MU_ABS && is_int_ty(c->m, rty)) ms_strbuild_printf(&expr, "(Int.ofNat (Int.natAbs (%.*s)))", (int)a.len, a.ptr);
+      else if (in->imm.a == MU_ABS && is_int_ty(c->m, rty)) ms_strbuild_printf(&expr, "((Int.natAbs (%.*s) : Int))", (int)a.len, a.ptr);
       else c->failed = true;
       break;
     }
@@ -578,7 +578,7 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       if (in->imm.a == MWD_LEN && in->nargs >= 1 &&
           mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[0])))->kind == MK_STR) {
         const MsSpan a = val_expr(c, in->args[0]);
-        ms_strbuild_printf(&expr, "(Int.ofNat ((%.*s).length))", (int)a.len, a.ptr);
+        ms_strbuild_printf(&expr, "(((%.*s).length : Int))", (int)a.len, a.ptr);
       } else {
         c->failed = true;
       }
@@ -598,6 +598,7 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       break;
     }
     case MOP_TypeNew:
+      if (ms_verify_lift_coll_type_new(c, in, rty, &expr, &set_res)) break;
       if (!ms_verify_is_liftable_record(c->m, in->imm.a)) { c->failed = true; break; }
       ms_strbuild_printf(&expr, "(MsRec_%u.mk", in->imm.a);
       for (uint32_t k = 0; k < in->nargs; k++) {
@@ -607,11 +608,13 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       ms_strbuild_append_byte(&expr, ')');
       break;
     case MOP_TypeGet: {
+      if (ms_verify_lift_coll_type_get(c, in, rty, &expr, &set_res)) break;
       const MsSpan a = val_expr(c, in->args[0]);
       ms_strbuild_printf(&expr, "((%.*s).f_%u)", (int)a.len, a.ptr, in->imm.b);
       break;
     }
     case MOP_AltNew: {
+      if (ms_verify_lift_coll_alt_new(c, in, &set_res)) break;
       if (!ms_verify_is_liftable_alt(c->m, in->imm.a)) { c->failed = true; break; }
       const MirAltDef *ad = &c->m->alts.ptr[in->imm.a];
       ms_strbuild_printf(&expr, "(MsAlt_%u.c_%u", in->imm.a, in->imm.b);
@@ -625,6 +628,7 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       break;
     }
     case MOP_AltGet: {
+      if (ms_verify_lift_coll_alt_get(c, in, &set_res)) break;
       const MsSpan a = val_expr(c, in->args[0]);
       const MirTyData *sd = mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[0])));
       if (sd->kind != MK_ALTERNATIVE || !ms_verify_is_liftable_alt(c->m, sd->id)) { c->failed = true; break; }
@@ -661,16 +665,25 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       set_res = false;
       break;
     }
+    case MOP_PtrAdd:
+      if (!ms_verify_lift_coll_ptr_add(c, in, &set_res)) c->failed = true;
+      break;
     case MOP_Load:
     case MOP_MoveOut: {
+      if (ms_verify_lift_coll_load(c, in, &expr, &set_res)) break;
       const SymVal ptr = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
       if (!ptr.valid || !ptr.is_slot) { c->failed = true; break; }
       const MsSpan sval = c->slot_exprs[ptr.slot_id];
-      if (ptr.path_len > 0) emit_nested_field_read(sval, ptr.field_path, ptr.path_len, &expr);
+      if (ptr.path_len > 0) ms_verify_lift_emit_field_read(sval, ptr.field_path, ptr.path_len, &expr);
       else ms_strbuild_append(&expr, sval);
+      has_src_slot = true;
+      src_slot_id = ptr.slot_id;
+      src_field_path = ptr.field_path;
+      src_path_len = ptr.path_len;
       break;
     }
     case MOP_Store: {
+      if (ms_verify_lift_coll_store(c, in, &set_res)) break;
       const SymVal ptr = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
       if (!ptr.valid || !ptr.is_slot) { c->failed = true; break; }
       if (c->in_loop_body) { c->slot_mutated_in_loop = true; c->failed = true; break; }
@@ -678,7 +691,7 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
       if (ptr.path_len > 0) {
         const MsSpan old_rec = c->slot_exprs[ptr.slot_id];
         MsStrBuild upd = ms_strbuild_new();
-        emit_nested_field_update(old_rec, ptr.field_path, 0, ptr.path_len, nv, &upd);
+        ms_verify_lift_emit_field_update(old_rec, ptr.field_path, 0, ptr.path_len, nv, &upd);
         c->slot_exprs[ptr.slot_id] = copy_sb(c, &upd);
       } else {
         c->slot_exprs[ptr.slot_id] = nv;
@@ -700,7 +713,11 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
 
     if (!c->failed && set_res) {
       c->vals[in->res] = (SymVal){.valid = true, .ty = rty, .expr = copy_sb(c, &expr),
-                                  .is_const_bool = is_cbool, .const_bool = cbool_val};
+                                  .is_const_bool = is_cbool, .const_bool = cbool_val,
+                                  .is_const_int = is_cint, .const_int = cint_val,
+                                  .has_src_slot = has_src_slot, .src_slot_id = src_slot_id,
+                                  .src_field_path = src_field_path, .src_path_len = src_path_len,
+                                  .has_mul_lhs = has_mul_lhs, .mul_lhs = mul_lhs};
     } else {
       ms_strbuild_free(&expr);
     }
@@ -718,10 +735,20 @@ static void lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out
         const MsSpan cond = val_expr(c, t->value);
         emit_indent(out, indent);
         ms_strbuild_printf(out, "if (%.*s) then do\n", (int)cond.len, cond.ptr);
+        const bool track = t->value < c->fn->values.len;
+        if (track) {
+          c->vals[t->value].is_const_bool = true;
+          c->vals[t->value].const_bool = true;
+        }
         lift_edge(c, &t->a, indent + 1, out);
         emit_indent(out, indent);
         ms_strbuild_append_text(out, "else do\n");
+        if (track) {
+          c->vals[t->value].is_const_bool = true;
+          c->vals[t->value].const_bool = false;
+        }
         lift_edge(c, &t->b, indent + 1, out);
+        if (track) c->vals[t->value] = cv;
       }
     } else if (t->kind == MT_SWITCH) {
       const MsSpan scrut = val_expr(c, t->value);

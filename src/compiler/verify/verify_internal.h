@@ -68,7 +68,16 @@ void ms_verify_emit_lean_ir(const MirModule *module, const MsVerifyLowered *lowe
  * theorems, and `verifyReport` metadata after `def module : MirModule`. */
 void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out);
 
-/* Shared lifting helpers (`verify_lean_lift.c` -> `verify_lean_proofs.c`). */
+/* Shared lifting helpers (`verify_lean_proofs.c` <-> `verify_lean_lift.c` <-> `verify_lean_coll.c`). */
+typedef enum MsVerifyCollKind {
+  MS_VC_NONE = 0,
+  MS_VC_BYTES,
+  MS_VC_LIST,
+  MS_VC_SET,
+  MS_VC_MAP
+} MsVerifyCollKind;
+
+MsVerifyCollKind ms_verify_coll_kind(const MirModule *m, uint32_t tid);
 bool ms_verify_is_liftable_record(const MirModule *m, uint32_t tid);
 bool ms_verify_is_liftable_alt(const MirModule *m, uint32_t aid);
 bool ms_verify_is_liftable_ty(const MirModule *m, MirTy ty);
@@ -76,6 +85,78 @@ void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out);
 void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out);
 void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out);
 uint32_t ms_verify_func_line(const MirFunc *fn);
+
+typedef struct LitBuf {
+  MsSpan *elems;
+  int64_t *offs;
+  uint32_t len, cap;
+} LitBuf;
+
+typedef struct SymVal {
+  bool valid;
+  MirTy ty;
+  MsSpan expr;
+  bool is_slot;
+  uint32_t slot_id;
+  uint32_t *field_path;
+  uint32_t path_len;
+  bool is_const_bool;
+  bool const_bool;
+  bool is_const_int;
+  int64_t const_int;
+  bool is_empty_coll;
+  uint8_t list_tag; /* 0=none, 1=Buf[T], 2=data ptr, 3=elem ptr, 4=alloc literal buf */
+  MirTy elem_ty;
+  MsSpan idx_expr;
+  bool has_src_slot;
+  uint32_t src_slot_id;
+  uint32_t *src_field_path;
+  uint32_t src_path_len;
+  bool has_mul_lhs;
+  MirValue mul_lhs;
+  LitBuf *lit_buf;
+  int64_t lit_off;
+} SymVal;
+
+typedef struct GivenSym {
+  uint32_t id;
+  MirTy ty;
+} GivenSym;
+
+typedef struct LiftCx {
+  const MirModule *m;
+  const MirFunc *fn;
+  const bool *lifted_fn;
+  const bool *mut_recv_fn;
+  MsArena scratch;
+  SymVal *vals;
+  MsSpan *slot_exprs;
+  uint32_t nslots, cap_slots, tmp_counter;
+  GivenSym *givens;
+  uint32_t ngivens, cap_givens;
+  uint8_t *in_stack;
+  uint32_t loop_hdr;
+  bool in_loop_body, slot_mutated_in_loop;
+  bool is_verify_block, is_mut_method, failed;
+} LiftCx;
+
+MsSpan ms_verify_lift_copy_sb(LiftCx *c, MsStrBuild *sb);
+MsSpan ms_verify_lift_val_expr(LiftCx *c, MirValue v);
+void ms_verify_lift_indent(MsStrBuild *out, uint32_t n);
+void ms_verify_lift_emit_field_read(MsSpan base, const uint32_t *path, uint32_t n, MsStrBuild *out);
+void ms_verify_lift_emit_field_update(MsSpan base, const uint32_t *path, uint32_t idx, uint32_t n,
+                                      MsSpan nv, MsStrBuild *out);
+bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
+                              MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_coll_type_new(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_coll_type_get(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_coll_alt_new(LiftCx *c, const MirInst *in, bool *out_set_res);
+bool ms_verify_lift_coll_alt_get(LiftCx *c, const MirInst *in, bool *out_set_res);
+bool ms_verify_lift_coll_ptr_add(LiftCx *c, const MirInst *in, bool *out_set_res);
+bool ms_verify_lift_coll_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res);
+
 bool ms_verify_lift_func(const MsVerifyLeanMeta *meta, uint32_t fid, bool is_mut_method, MirTy mut_self_ty,
                          const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out);
 bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,

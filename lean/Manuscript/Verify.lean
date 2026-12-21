@@ -3,6 +3,7 @@
   and automated proof tactics (`ms_prove`, `ms_mir_simp`) for Manuscript Lean verification.
 -/
 import Manuscript.Loop
+import Manuscript.Collections
 
 namespace Manuscript
 
@@ -393,6 +394,167 @@ theorem triangular_in_range (n acc0 : Int)
   simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax]
   omega
 
+/-- Closed-form induction for `for x in xs { acc = acc + delta }` where the MIR loop body checks
+    `chkBounds p.1 (Int.ofNat xs.length)` on each iteration. Proves both bounds-check safety and
+    exact final result `(Int.ofNat xs.length, acc0 + Int.ofNat xs.length * delta)`. -/
+theorem runLoop_list_count_add {α : Type} (xs : List α) (acc0 delta : Int)
+    (hnMax : (xs.length : Int) ≤ MirTyKind.intMax .int)
+    (hStart : MirTyKind.inRange .int acc0)
+    (hEnd : MirTyKind.inRange .int (acc0 + (xs.length : Int) * delta))
+    (fuel : Nat) (hFuel : xs.length < fuel) :
+    runLoop (fun p : Int × Int => decide (p.1 < (xs.length : Int)))
+            (fun p : Int × Int =>
+              Except.bind (chkBounds p.1 (xs.length : Int)) fun _ =>
+              Except.bind (chkAdd .int p.2 delta) fun acc' =>
+              Except.bind (chkAdd .int p.1 1) fun i' =>
+              Except.ok (i', acc'))
+            fuel (0, acc0) = .ok ((xs.length : Int), acc0 + (xs.length : Int) * delta) := by
+  let n : Int := (xs.length : Int)
+  let Inv : Int × Int → Prop := fun p => 0 ≤ p.1 ∧ p.1 ≤ n ∧ p.2 = acc0 + p.1 * delta
+  let meas : Int × Int → Nat := fun p => (n - p.1).toNat
+  have hStep : ∀ s, Inv s → decide (s.1 < n) = true →
+      ∃ s', (Except.bind (chkBounds s.1 n) fun _ =>
+             Except.bind (chkAdd .int s.2 delta) fun acc' =>
+             Except.bind (chkAdd .int s.1 1) fun i' =>
+             Except.ok (i', acc')) = .ok s' ∧ Inv s' ∧ meas s' < meas s := by
+    intro ⟨i, acc⟩ ⟨hi0, hin, hacc⟩ hCond
+    dsimp only at hi0 hin hacc hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hBnd : chkBounds i n = .ok i := by
+      simp only [chkBounds, hi0, hlt, and_self, ↓reduceIte]
+    have hAccRange : MirTyKind.inRange .int (acc + delta) := by
+      have hNext : acc + delta = acc0 + (i + 1) * delta := by
+        rw [hacc, Int.add_mul, Int.one_mul]; omega
+      rw [hNext]
+      exact linear_in_range acc0 delta (i + 1) n _ _ (by omega) (by omega) hStart hEnd
+    have hIRange : MirTyKind.inRange .int (i + 1) := by
+      simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+    refine ⟨(i + 1, acc + delta), ?_, ⟨by omega, by omega, ?_⟩, ?_⟩
+    · simp only [hBnd, chkAdd_ok hAccRange, chkAdd_ok hIRange, Except.bind]
+    · dsimp only; rw [hacc, Int.add_mul, Int.one_mul]; omega
+    · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  obtain ⟨⟨iFin, accFin⟩, hRun, ⟨_, hinFin, hAccFin⟩, hNotCond⟩ :=
+    runLoop_ind Inv meas _ _ hStep k (0, acc0) ⟨Int.le_refl 0, Int.natCast_nonneg _, by simp⟩ (by dsimp [meas, n]; omega)
+  dsimp only at hinFin hAccFin hNotCond
+  have hEq : iFin = n := by
+    have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+    omega
+  subst hEq
+  rw [hRun, hAccFin]
+
+/-- Closed-form induction for `for i in 0..xs.length()` that accesses `xs[i]` via `chkBounds`
+    and accumulates `acc = acc + xs[i]` (where elements satisfy `lo ≤ x ≤ hi`). -/
+theorem runLoop_list_sum_bounded (xs : List Int) (acc0 lo hi : Int)
+    (hnMax : (xs.length : Int) ≤ MirTyKind.intMax .int)
+    (hElem : ∀ x ∈ xs, lo ≤ x ∧ x ≤ hi)
+    (hLo : MirTyKind.intMin .int ≤ acc0 + (xs.length : Int) * lo)
+    (hHi : acc0 + (xs.length : Int) * hi ≤ MirTyKind.intMax .int)
+    (hLoLe : lo ≤ 0) (hHiGe : 0 ≤ hi)
+    (fuel : Nat) (hFuel : xs.length < fuel) :
+    runLoop (fun p : Int × Int => decide (p.1 < (xs.length : Int)))
+            (fun p : Int × Int =>
+              Except.bind (chkBounds p.1 (xs.length : Int)) fun idx =>
+              Except.bind (chkAdd .int p.2 (xs.getD idx.toNat 0)) fun acc' =>
+              Except.bind (chkAdd .int p.1 1) fun i' =>
+              Except.ok (i', acc'))
+            fuel (0, acc0) = .ok ((xs.length : Int), xs.foldl (· + ·) acc0) := by
+  let n : Int := (xs.length : Int)
+  let Inv : Int × Int → Prop := fun p =>
+    0 ≤ p.1 ∧ p.1 ≤ n ∧
+    p.2 = (xs.take p.1.toNat).foldl (· + ·) acc0 ∧
+    acc0 + p.1 * lo ≤ p.2 ∧ p.2 ≤ acc0 + p.1 * hi
+  let meas : Int × Int → Nat := fun p => (n - p.1).toNat
+  have hStep : ∀ s, Inv s → decide (s.1 < n) = true →
+      ∃ s', (Except.bind (chkBounds s.1 n) fun idx =>
+             Except.bind (chkAdd .int s.2 (xs.getD idx.toNat 0)) fun acc' =>
+             Except.bind (chkAdd .int s.1 1) fun i' =>
+             Except.ok (i', acc')) = .ok s' ∧ Inv s' ∧ meas s' < meas s := by
+    intro ⟨i, acc⟩ ⟨hi0, hin, hfold, haccLo, haccHi⟩ hCond
+    dsimp only at hi0 hin hfold haccLo haccHi hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hiNat : i.toNat < xs.length := by dsimp [n] at hlt; omega
+    have hMem : xs[i.toNat]'hiNat ∈ xs := List.getElem_mem hiNat
+    have hBndElem := hElem _ hMem
+    have hGetD : xs.getD i.toNat 0 = xs[i.toNat]'hiNat := by
+      simp [List.getD_eq_getElem?_getD, hiNat]
+    have hBnd : chkBounds i n = .ok i := by
+      simp only [chkBounds, hi0, hlt, and_self, ↓reduceIte]
+    have hMulLo : n * lo ≤ (i + 1) * lo := by
+      have h1 : (i + 1) * (-lo) ≤ n * (-lo) := Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
+      rw [Int.mul_neg, Int.mul_neg] at h1; omega
+    have hMulHi : (i + 1) * hi ≤ n * hi := Int.mul_le_mul_of_nonneg_right (by omega) hHiGe
+    have hNextLo : acc0 + (i + 1) * lo ≤ acc + xs.getD i.toNat 0 := by
+      rw [hGetD, Int.add_mul, Int.one_mul]; omega
+    have hNextHi : acc + xs.getD i.toNat 0 ≤ acc0 + (i + 1) * hi := by
+      rw [hGetD, Int.add_mul, Int.one_mul]; omega
+    have hAccRange : MirTyKind.inRange .int (acc + xs.getD i.toNat 0) := by
+      simp only [MirTyKind.inRange, n] at hLo hHi hMulLo hMulHi ⊢
+      omega
+    have hIRange : MirTyKind.inRange .int (i + 1) := by
+      simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+    have hTake : xs.take (i + 1).toNat = xs.take i.toNat ++ [xs[i.toNat]'hiNat] := by
+      have hEqNat : (i + 1).toNat = i.toNat + 1 := by omega
+      rw [hEqNat, List.take_succ_eq_append_getElem hiNat]
+    refine ⟨(i + 1, acc + xs.getD i.toNat 0), ?_, ⟨by omega, by omega, ?_, hNextLo, hNextHi⟩, ?_⟩
+    · simp only [hBnd, chkAdd_ok hAccRange, chkAdd_ok hIRange, Except.bind]
+    · dsimp only
+      rw [hTake, List.foldl_append, List.foldl_cons, List.foldl_nil, ← hfold, hGetD]
+    · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  obtain ⟨⟨iFin, accFin⟩, hRun, ⟨_, hinFin, hfoldFin, _, _⟩, hNotCond⟩ :=
+    runLoop_ind Inv meas _ _ hStep k (0, acc0)
+      ⟨Int.le_refl 0, Int.natCast_nonneg _, by simp, by simp, by simp⟩
+      (by dsimp [meas, n]; omega)
+  dsimp only at hinFin hfoldFin hNotCond
+  have hEq : iFin = n := by
+    have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+    omega
+  subst hEq
+  have hTakeAll : xs.take n.toNat = xs := by
+    have hLen : n.toNat = xs.length := by dsimp [n]
+    simp [hLen]
+  rw [hRun, hfoldFin, hTakeAll]
+
+/-- Rewrite `(ty.inRangeBool x = true)` directly to a `Prop` conjunction so rewriting `intMin`/`intMax`
+    never leaves stale `Decidable` instances inside `decide (...)`. -/
+theorem inRangeBool_eq_true (ty : MirTyKind) (x : Int) :
+    (ty.inRangeBool x = true) ↔ (ty.intMin ≤ x ∧ x ≤ ty.intMax) := by
+  simp [MirTyKind.inRangeBool]
+
+/-- Distribute `Except.bind` over `if-then-else` so checked-op unfolding produces flat `if` trees
+    rather than `match` hypotheses that trigger kernel WHNF on 64-bit integer bounds. -/
+theorem except_bind_ite {ε α β : Type} (c : Prop) [Decidable c]
+    (t e : Except ε α) (f : α → Except ε β) :
+    Except.bind (if c then t else e) f = if c then Except.bind t f else Except.bind e f := by
+  split <;> rfl
+
+/-- Non-negative `n` implies `0 ≤ n * (n - 1)`. -/
+theorem mul_sub_one_nonneg {n : Int} (hn : 0 ≤ n) : 0 ≤ n * (n - 1) := by
+  by_cases hz : n = 0
+  · subst hz; simp
+  · exact Int.mul_nonneg hn (by omega)
+
+/-- For non-negative dividend `a`, truncating division coincides with Euclidean division (`a / b`). -/
+theorem truncDiv_eq_ediv_of_nonneg {a b : Int} (ha : 0 ≤ a) :
+    truncDiv a b = a / b := by
+  unfold truncDiv
+  exact Int.tdiv_eq_ediv_of_nonneg ha
+
+/-- Any two integers in `[-3_000_000_000, 3_000_000_000]` multiply within signed 64-bit `Int` range. -/
+theorem int_mul_inRange_of_abs_le (a b : Int)
+    (ha0 : -3000000000 ≤ a) (ha1 : a ≤ 3000000000)
+    (hb0 : -3000000000 ≤ b) (hb1 : b ≤ 3000000000) :
+    -9223372036854775808 ≤ a * b ∧ a * b ≤ 9223372036854775807 := by
+  have haNat : a.natAbs ≤ 3000000000 := by omega
+  have hbNat : b.natAbs ≤ 3000000000 := by omega
+  have hProd : a.natAbs * b.natAbs ≤ 3000000000 * 3000000000 := Nat.mul_le_mul haNat hbNat
+  have hAbs : (a * b).natAbs ≤ 9000000000000000000 := by
+    rw [Int.natAbs_mul]; exact Nat.le_trans hProd (by decide)
+  omega
+
+grind_pattern int_mul_inRange_of_abs_le => a * b
+
 /-- Helper tactic discharging the arithmetic side-goals of counted-loop induction rewrites. -/
 macro "ms_loop_side" : tactic =>
   `(tactic| (
@@ -400,6 +562,8 @@ macro "ms_loop_side" : tactic =>
     | omega
     | (simp only [MirTyKind.intMax] <;> omega)
     | (apply triangular_in_range <;> omega)
+    | (apply mul_sub_one_nonneg; omega)
+    | (apply Int.mul_nonneg <;> omega)
     | (simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] <;> (first | omega | grind))
   ))
 
@@ -408,16 +572,21 @@ syntax "ms_tree_acyclic" : tactic
 macro_rules
   | `(tactic| ms_tree_acyclic) => `(tactic| (
       first
-      | rfl
-      | trivial
+      | (with_reducible rfl)
+      | (exact True.intro)
       | assumption
       | (symm; assumption)
       | contradiction
       | omega
+      | (rw [truncDiv_eq_ediv_of_nonneg] at * <;>
+           first
+           | ms_loop_side
+           | all_goals ms_tree_acyclic)
       | (split at * <;> (
            try simp only [Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                          reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
-                          Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true] at *
+                          Prod.mk.injEq, reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
+                          Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
+                          MsSet.length_add] at *
            all_goals ms_tree_acyclic))
       | grind
     ))
@@ -436,16 +605,17 @@ syntax "ms_tree_loop" : tactic
 macro_rules
   | `(tactic| ms_tree_loop) => `(tactic| (
       first
-      | rfl
-      | trivial
+      | (with_reducible rfl)
+      | (exact True.intro)
       | assumption
       | (symm; assumption)
       | contradiction
       | omega
       | (split at * <;> (
            try simp only [Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                          reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
-                          Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true] at *
+                          Prod.mk.injEq, reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
+                          Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
+                          MsSet.length_add] at *
            all_goals ms_tree_loop))
       | (rw [runLoop_counted_up_linear] at * <;>
            first
@@ -471,45 +641,93 @@ macro_rules
            | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
                              Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
               all_goals ms_tree_loop))
+      | (rw [runLoop_list_count_add] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
       | (rw [chkMul_ok] at * <;>
            first
            | ms_loop_side
            | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
                              Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
               all_goals ms_tree_loop))
-      | (try simp only [MirTyKind.inRange, MirTyKind.inRangeBool, MirTyKind.intMin, MirTyKind.intMax,
-                        chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
+      | (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
+                        inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
                         evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
                         Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
-                        RuntimeTrust.combine, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure,
-                        Except.error.injEq, Except.ok.injEq, reduceCtorEq,
+                        RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
+                        except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
+                        Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
                         decide_eq_true_eq, decide_eq_false_iff_not,
                         Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-                        List.find?, List.zip, List.map, List.foldl, List.length_append, beq_iff_eq] at *
+                        Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
+                        Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
+                        Bool.not_true, Bool.not_false, Bool.false_eq_true, beq_self_eq_true,
+                        List.find?, List.zip, List.map, List.foldl, List.length_append,
+                        List.length_cons, List.length_nil, List.length_set, List.length_reverse,
+                        List.isEmpty_iff, List.contains_append, List.contains_cons, List.contains_nil,
+                        MsSet.contains_empty, MsSet.contains_add, MsSet.contains_add_self,
+                        MsSet.contains_remove, MsSet.contains_remove_self,
+                        MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
+                        MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
+                        MsMap.contains_remove, MsMap.contains_remove_self,
+                        MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
+                        MsMap.get?_remove, MsMap.get?_remove_self,
+                        MsMap.length_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
+                        beq_iff_eq] at *
          all_goals ms_tree_acyclic)
     ))
 
 /-- Automated Manuscript verification tactic: discharges acyclic/branching goals, counted loops
-    via closed-form induction, checked arithmetic, and congruence. -/
+    via closed-form induction, collection algebra, checked arithmetic, and congruence. -/
 macro "ms_prove" : tactic =>
   `(tactic| (
     first
     | (try simp only [bind, pure, Except.pure, Except.isOk, Except.toBool,
-                      Except.error.injEq, Except.ok.injEq, reduceCtorEq,
-                      MirTyKind.inRange, MirTyKind.inRangeBool, MirTyKind.intMin, MirTyKind.intMax,
+                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
+                      MirTyKind.inRange, inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
                       decide_eq_true_eq, decide_eq_false_iff_not,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-                      List.length_append] at *
+                      Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
+                      Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
+                      Bool.not_true, Bool.not_false, Bool.false_eq_true, beq_self_eq_true,
+                      List.length_append, List.length_cons, List.length_nil,
+                      List.length_set, List.length_reverse,
+                      MsSet.contains_empty, MsSet.contains_add, MsSet.contains_add_self,
+                      MsSet.contains_remove, MsSet.contains_remove_self,
+                      MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
+                      MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
+                      MsMap.contains_remove, MsMap.contains_remove_self,
+                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
+                      MsMap.get?_remove, MsMap.get?_remove_self,
+                      MsMap.length_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero] at *
        all_goals ms_tree_loop)
-    | (try simp only [MirTyKind.inRange, MirTyKind.inRangeBool, MirTyKind.intMin, MirTyKind.intMax,
-                      chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
+    | (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
+                      inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
                       evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
                       Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
-                      RuntimeTrust.combine, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure,
-                      Except.error.injEq, Except.ok.injEq, reduceCtorEq,
+                      RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
+                      except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
+                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
                       decide_eq_true_eq, decide_eq_false_iff_not,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-                      List.find?, List.zip, List.map, List.foldl, List.length_append, beq_iff_eq] at *
+                      Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
+                      Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
+                      Bool.not_true, Bool.not_false, Bool.false_eq_true, beq_self_eq_true,
+                      List.find?, List.zip, List.map, List.foldl, List.length_append,
+                      List.length_cons, List.length_nil, List.length_set, List.length_reverse,
+                      List.isEmpty_iff, List.contains_append, List.contains_cons, List.contains_nil,
+                      MsSet.contains_empty, MsSet.contains_add, MsSet.contains_add_self,
+                      MsSet.contains_remove, MsSet.contains_remove_self,
+                      MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
+                      MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
+                      MsMap.contains_remove, MsMap.contains_remove_self,
+                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
+                      MsMap.get?_remove, MsMap.get?_remove_self,
+                      MsMap.length_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
+                      beq_iff_eq] at *
        all_goals ms_tree_acyclic)
     | omega
     | grind

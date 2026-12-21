@@ -514,7 +514,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       if (ms_span_is_text(cfile, "@std/test/verify.ms")) {
         const MsSpan nm = ms_names_span(hl->cx->program->names, hl->cx->program->symbols.ptr[sym].name);
         if (ms_span_is_text(nm, "given")) {
-          const uint32_t ext = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_verify_given"), NULL, 0, dst_ty, true, MR_NONE);
+          MsStrBuild gname = ms_strbuild_new();
+          ms_strbuild_printf(&gname, "msrt_verify_given_%u", (unsigned)dst_ty);
+          const uint32_t ext = mir_extern_get(hl->cx->module, ms_strbuild_span(&gname), NULL, 0, dst_ty, true, MR_NONE);
+          ms_strbuild_free(&gname);
           hl_store_place(hl, t->dst, mir_b_call_rt(hl->b, ext, NULL, 0));
           return true;
         }

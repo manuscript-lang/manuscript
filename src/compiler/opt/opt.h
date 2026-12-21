@@ -12,5 +12,7 @@
 void mir_optimize_prepare_env(void);
 void mir_optimize_config(MsStrBuild *out);
 bool mir_optimize(MirModule *module, bool verify, MsStrBuild *error);
+/* Runs only intra-function simplification and copy elimination, preserving all functions and call boundaries. */
+bool mir_optimize_local(MirModule *module, bool verify, MsStrBuild *error);
 
 #endif
