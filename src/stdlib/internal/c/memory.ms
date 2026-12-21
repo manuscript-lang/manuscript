@@ -44,9 +44,8 @@ export fn err_said(err Ptr[NativeErr]) String {
 	return bytes_to_text(ms_err_take(err))
 }
 
-// Decodes UTF-8 bytes from C, replacing non-ASCII bytes with `?` when invalid (a Unix
-// socket path or raw argv may hold arbitrary bytes).
-export fn bytes_to_text(raw &Bytes) String {
+// Decodes UTF-8 bytes from C, replacing non-ASCII bytes with `?` when invalid.
+fn bytes_to_text(raw &Bytes) String {
 	if raw.is_empty() { return "" }
 	return raw.decode_utf8() or ascii_only(raw)
 }

@@ -20,6 +20,7 @@
 #endif
 #include "base/alloc.h"
 #include "base/cstr.h"
+#include "base/utf8.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
@@ -94,7 +95,15 @@ void *msstd_net_handle_alias(const void *h) { return ms_net_handle_new(ms_net_ha
 void ms_net_address_text(const struct sockaddr *address, MsString *out) {
   if (address->sa_family == AF_UNIX) {
     const char *path = ((const struct sockaddr_un *)(const void *)address)->sun_path;
-    *out = ms_string_from_span(ms_span_of((const uint8_t *)path, strnlen(path, sizeof(struct sockaddr_un) - 2)));
+    const MsSpan raw = ms_span_of((const uint8_t *)path, strnlen(path, sizeof(struct sockaddr_un) - 2));
+    if (ms_utf8_is_valid(raw.ptr, raw.len)) {
+      *out = ms_string_from_span(raw);
+      return;
+    }
+    uint8_t *buf = ms_alloc(raw.len);
+    for (size_t i = 0; i < raw.len; i++) buf[i] = raw.ptr[i] < 128 ? raw.ptr[i] : '?';
+    *out = ms_string_from_span(ms_span_of(buf, raw.len));
+    ms_free(buf);
     return;
   }
   char host[INET6_ADDRSTRLEN + 1], buf[128];

@@ -6,10 +6,10 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
-	ms_core_runtime_counts, ms_host_available_memory, ms_host_constrained_memory,
-	ms_host_home_dir, ms_host_hostname, ms_host_metrics, ms_host_resident_memory,
-	ms_host_uname, ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
-	msstd_system_network_interfaces_raw,
+	ms_host_available_memory, ms_host_constrained_memory, ms_host_home_dir,
+	ms_host_hostname, ms_host_metrics, ms_host_resident_memory, ms_host_uname,
+	ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
+	msstd_core_runtime_counts, msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
 	msstd_system_info, msstd_system_is_big_endian,
 	msstd_system_os from "@std/internal/process/process.ms",
@@ -232,14 +232,7 @@ export fn memory_usage() MemoryUsage! {
 // string copies.
 // ms: effect std.system.read
 export fn runtime_counts() RuntimeCounts! {
-	var allocs UInt = 0
-	var bytes UInt = 0
-	ops := ms_core_runtime_counts(pointer_to(allocs), pointer_to(bytes))
-	return ok(
-		RuntimeCounts(
-			allocations: allocs, allocated_bytes: bytes, operations: ops
-		)
-	)
+	return ok(msstd_core_runtime_counts())
 }
 
 // Returns elapsed Duration since runtime initialization, rather than host boot.
@@ -299,16 +292,7 @@ export fn network_interfaces() List[NetworkInterface]! {
 // counters.
 // ms: effect std.system.read
 export fn cpus() List[CpuInfo]! {
-	rows := ms_system_cpu_rows()?
-	out := rows.map(
-		row => CpuInfo(
-			model: row.model.clone(), speed_mhz: row.speed_mhz.to_uint64_wrapping(),
-			user: row.user.to_uint64_wrapping(), nice: row.nice.to_uint64_wrapping(),
-			system: row.system.to_uint64_wrapping(),
-			idle: row.idle.to_uint64_wrapping(), irq: row.irq.to_uint64_wrapping()
-		)
-	)
-	return ok(out)
+	return ms_system_cpu_rows()
 }
 
 // Returns memory sizes in bytes, host uptime, load averages, and available parallelism

@@ -16,22 +16,9 @@ import (
 	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw,
 	msstd_sys_platform_bits from "@std/internal/abi/process.ms",
-	bytes_to_text from "@std/internal/c/memory.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 	has_nul from "@std/internal/text/ascii.ms",
 )
-
-// The startup arguments from `first` on (0 includes the executable path), each a new
-// `String`.
-// ms: allow_effect ffi
-export fn arguments_from(first UInt) List[String] {
-	raw := ms_host_args(first)
-	var out = List[String](reserve: raw.length())
-	for item in raw {
-		out.append(bytes_to_text(item))
-	}
-	return out
-}
 
 export fn msstd_process_change_directory(path &String) Void! {
 	if path.is_empty() or path.contains("\u{0}") {
@@ -335,7 +322,7 @@ export fn msstd_process_info() ProcessInfo! {
 	var parent_pid = 0
 	exe := ms_host_executable_and_pids(pid, parent_pid)?
 	bits := msstd_sys_platform_bits()
-	arguments := arguments_from(0)
+	arguments := ms_host_args(0)
 	var uid = 0
 	var gid = 0
 	var effective_uid = 0

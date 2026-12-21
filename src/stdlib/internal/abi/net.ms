@@ -105,7 +105,7 @@ export extern fn ms_serve_rt_spec_retain(
 	spec Ptr[NativeWorkerSpecRaw]?
 ) Ptr[NativeWorkerSpecRaw]?
 
-export extern fn ms_serve_rt_address_text(serving Ptr[NativeServingRaw]?) Bytes
+export extern fn ms_serve_rt_address_text(serving Ptr[NativeServingRaw]?) String
 
 export extern fn msstd_serve_rt_accept(serving Ptr[NativeServingRaw]?) Int!
 
@@ -200,8 +200,8 @@ export extern fn msstd_net_handle_close(handle Ptr[NativeHandleRaw]?) Void
 
 export extern fn msstd_net_handle_close_if_last(handle Ptr[NativeHandleRaw]?) Void
 
-// The handle's local (`which` 0) or peer (1) address bytes.
-export extern fn ms_net_handle_text(handle Ptr[NativeHandleRaw]?, which CInt) Bytes
+// The handle's local (`which` 0) or peer (1) address text.
+export extern fn ms_net_handle_text(handle Ptr[NativeHandleRaw]?, which CInt) String
 
 export extern fn msstd_net_connection_is_closed(handle Ptr[NativeHandleRaw]?) Bool
 
@@ -265,7 +265,7 @@ export extern fn ms_tls_ctx_build(
 	require_client_certificate Bool, alpn Bytes
 ) Ptr[TlsCtx]?
 
-export extern fn ms_tls_info(conn Ptr[NativeHandleRaw]?, var info &MsTlsInfo) Bool
+export extern fn ms_tls_info(conn Ptr[NativeHandleRaw]?) MsTlsInfo?
 
 export extern fn ms_net_tls_ctx_release(ctx Ptr[TlsCtx]?) Void
 
@@ -273,7 +273,7 @@ export extern fn ms_net_listener_set_tls(
 	listener Ptr[NativeHandleRaw]?, ctx Ptr[TlsCtx]?
 ) Void
 
-export extern fn ms_cert_describe(der Bytes, var info &MsCertInfo) Bool
+export extern fn ms_cert_describe(der Bytes) MsCertInfo?
 
 export extern fn ms_cert_verify(
 	chain, roots List[Bytes], server_name String, now Int

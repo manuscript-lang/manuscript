@@ -16,7 +16,6 @@ import (
 
 	* as proc_abi from "@std/internal/abi/process.ms",
 	* as proc_rt from "@std/internal/process/process.ms",
-	arguments_from,
 	msstd_process_change_directory from "@std/internal/process/process.ms",
 )
 
@@ -501,7 +500,7 @@ fn signal_code(signal Signal) Int {
 // native argv.
 // ms: effect std.env.read
 export fn args() List[String] {
-	return arguments_from(1)
+	return proc_abi.ms_host_args(1)
 }
 
 // Returns the process's current working directory. An OS failure is returned as an

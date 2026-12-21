@@ -6,18 +6,18 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
-	ms_serve_int_to_ptr, ms_serve_rt_address_text, ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_end, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
-	ms_serve_rt_conn_idle, ms_serve_rt_conn_set, ms_serve_rt_conn_slot,
-	ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free, ms_serve_rt_spec_free,
-	ms_serve_rt_spec_retain, ms_serve_rt_worker_free, msstd_curl_client_get,
-	msstd_curl_transfer_end, msstd_net_pending_release from "@std/internal/abi/net.ms",
+	ms_serve_int_to_ptr, ms_serve_rt_conn_consume, ms_serve_rt_conn_end,
+	ms_serve_rt_conn_fill, ms_serve_rt_conn_get, ms_serve_rt_conn_idle,
+	ms_serve_rt_conn_set, ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr,
+	ms_serve_rt_serving_free, ms_serve_rt_spec_free, ms_serve_rt_spec_retain,
+	ms_serve_rt_worker_free, msstd_curl_client_get, msstd_curl_transfer_end,
+	msstd_net_pending_release from "@std/internal/abi/net.ms",
 	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
-	bytes_to_text, ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
+	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder, H1_BODY_NONE, h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
@@ -116,11 +116,6 @@ export fn curl_transfer_discard(t &NativeCurlTransfer) Void {
 
 export fn curl_transfer_close(t &NativeCurlTransfer) Void {
 	msstd_curl_transfer_end(t.raw, false)
-}
-
-// ms: allow_effect ffi
-export fn serve_rt_address(serving &NativeServing) String {
-	return bytes_to_text(ms_serve_rt_address_text(serving.raw))
 }
 
 // A serving connection owned by the C server runtime.

@@ -156,6 +156,12 @@ uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_os_free_passwd(&p);
   return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
 }
+typedef struct {
+  MsString model;
+  uint64_t speed_mhz, user, nice, system, idle, irq;
+} MsCpuInfo;
+_Static_assert(sizeof(MsCpuInfo) == 64, "CpuInfo layout");
+
 uint8_t ms_system_cpu_rows(MsBytes *out, MsErr *err) {
   uv_cpu_info_t *cpus = NULL;
   int n = 0;
@@ -167,12 +173,11 @@ uint8_t ms_system_cpu_rows(MsBytes *out, MsErr *err) {
       return ret_status(MS_STATUS_UNSUPPORTED, err);
     }
   *out = (MsBytes){0};
-  ms_list_reserve(out, sizeof(MsCpuRow), (size_t)n);
+  ms_list_reserve(out, sizeof(MsCpuInfo), (size_t)n);
   for (int i = 0; i < n; i++) {
-    MsCpuRow r = {text_str(cpus[i].model),         cpus[i].speed,
-                  (int64_t)cpus[i].cpu_times.user, (int64_t)cpus[i].cpu_times.nice,
-                  (int64_t)cpus[i].cpu_times.sys,  (int64_t)cpus[i].cpu_times.idle,
-                  (int64_t)cpus[i].cpu_times.irq};
+    MsCpuInfo r = {text_str(cpus[i].model),          (uint64_t)(int64_t)cpus[i].speed, (uint64_t)cpus[i].cpu_times.user,
+                   (uint64_t)cpus[i].cpu_times.nice, (uint64_t)cpus[i].cpu_times.sys,  (uint64_t)cpus[i].cpu_times.idle,
+                   (uint64_t)cpus[i].cpu_times.irq};
     ms_list_push(out, sizeof r, &r);
   }
   uv_free_cpu_info(cpus, n);

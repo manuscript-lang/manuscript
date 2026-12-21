@@ -6,7 +6,7 @@ import (
 	is_ascii_alnum from "@std/unicode.ms",
 
 	ms_cert_describe, ms_cert_verify from "@std/internal/abi/net.ms",
-	MsCertInfo, MsDnEntry from "@std/internal/abi/types.ms",
+	MsDnEntry from "@std/internal/abi/types.ms",
 	auth_failed, invalid_data, invalid_input,
 	limit_exceeded from "@std/internal/runtime/errors.ms",
 )
@@ -231,10 +231,8 @@ type CertParts {
 
 // The parsed fields of the DER certificate `der`; null when it is not one.
 export fn cert_describe(der &Bytes) CertParts? {
-	var info = MsCertInfo(
-		subject: [], issuer: [], dns_names: [], not_before: 0, not_after: 0
-	)
-	if not ms_cert_describe(der, info) { return null }
+	info := ms_cert_describe(der)
+	if info == null { return null }
 
 	return CertParts(
 		subject: dn_text(info.subject), issuer: dn_text(info.issuer),

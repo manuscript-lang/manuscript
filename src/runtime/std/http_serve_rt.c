@@ -429,9 +429,9 @@ uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, 
   return MS_STATUS_OK;
 }
 void *msstd_serve_rt_spec(void *o) { return shared_retain(((const ServeServing *)o)->shared); }
-void ms_serve_rt_address_text(void *o, MsBytes *out) {
+void ms_serve_rt_address_text(void *o, MsString *out) {
   if (o == NULL) {
-    *out = (MsBytes){0};
+    *out = ms_string_empty();
     return;
   }
   ms_net_handle_text(((const ServeServing *)o)->listener, 0, out);
