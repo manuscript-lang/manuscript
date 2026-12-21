@@ -9,89 +9,89 @@
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 20,
           "column": 5,
-          "offset": 620
+          "offset": 592
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 25,
-          "column": 15,
-          "offset": 741
+          "column": 21,
+          "offset": 725
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 31,
           "column": 8,
-          "offset": 862
+          "offset": 852
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 36,
           "column": 5,
-          "offset": 965
+          "offset": 955
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 37,
           "column": 8,
-          "offset": 994
+          "offset": 990
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 42,
           "column": 5,
-          "offset": 1093
+          "offset": 1089
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 43,
           "column": 8,
-          "offset": 1124
+          "offset": 1126
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 48,
           "column": 5,
-          "offset": 1242
+          "offset": 1244
         }
       },
       {
@@ -101,52 +101,52 @@
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 56,
-          "column": 5,
-          "offset": 1408
+          "column": 9,
+          "offset": 1412
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `p`; call `edit(p)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `p`; call `p.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 66,
           "column": 5,
-          "offset": 1560
+          "offset": 1561
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 75,
           "column": 5,
-          "offset": 1703
+          "offset": 1710
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 80,
           "column": 5,
-          "offset": 1813
+          "offset": 1826
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 80,
-          "column": 17,
-          "offset": 1825
+          "column": 23,
+          "offset": 1844
         }
       },
       {
@@ -156,26 +156,26 @@
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 86,
-          "column": 9,
-          "offset": 1919
+          "column": 12,
+          "offset": 1947
         }
       },
       {
         "code": "MS3000",
         "phase": "type",
-        "message": "cannot mutate through shared borrow `b`; call `edit(b)` first to modify a copy-on-write borrow",
+        "message": "cannot mutate through shared borrow `b`; call `b.edit()` first to modify a copy-on-write borrow",
         "position": {
           "file": "shared-direct-mutation.ms",
           "line": 94,
           "column": 22,
-          "offset": 2061
+          "offset": 2093
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/shared-direct-mutation.ms:20:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 20 |     cfg.port = 9000\n    |     ^\n<DIR>/shared-direct-mutation.ms:25:15: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 25 |     cfg.hosts.append(\"b\")\n    |               ^\n<DIR>/shared-direct-mutation.ms:31:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 31 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:36:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 36 |     var hs = cfg.host_list()\n    |     ^\n<DIR>/shared-direct-mutation.ms:37:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 37 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:42:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 42 |     var hs = borrow_hosts(cfg)\n    |     ^\n<DIR>/shared-direct-mutation.ms:43:8: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 43 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:48:5: type: cannot mutate through shared borrow `cfg`; call `edit(cfg)` first to modify a copy-on-write borrow\n    |\n 48 |     if var v = cfg.meta[\"k\"]? {\n    |     ^\n<DIR>/shared-direct-mutation.ms:56:5: type: cannot mutate `cfg` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 56 |     edit(cfg).port = 9000\n    |     ^\n<DIR>/shared-direct-mutation.ms:66:5: type: cannot mutate through shared borrow `p`; call `edit(p)` first to modify a copy-on-write borrow\n    |\n 66 |     p.x = 3\n    |     ^\n<DIR>/shared-direct-mutation.ms:75:5: type: cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow\n    |\n 75 |     xs[0].port = 90\n    |     ^\n<DIR>/shared-direct-mutation.ms:80:5: type: cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow\n    |\n 80 |     xs[0].hosts.append(\"b\")\n    |     ^\n<DIR>/shared-direct-mutation.ms:80:17: type: cannot mutate through shared borrow `xs`; call `edit(xs)` first to modify a copy-on-write borrow\n    |\n 80 |     xs[0].hosts.append(\"b\")\n    |                 ^\n<DIR>/shared-direct-mutation.ms:86:9: type: cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 86 |         edit(xs).append(s.clone())\n    |         ^\n<DIR>/shared-direct-mutation.ms:94:22: type: cannot mutate through shared borrow `b`; call `edit(b)` first to modify a copy-on-write borrow\n    |\n 94 |         Hold(h) => h.append(\"b\")\n    |                      ^\n15 errors; fix them and re-run\n"
+      "stderr": "<DIR>/shared-direct-mutation.ms:20:5: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 20 |     cfg.get().port = 9000\n    |     ^\n<DIR>/shared-direct-mutation.ms:25:21: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 25 |     cfg.get().hosts.append(\"b\")\n    |                     ^\n<DIR>/shared-direct-mutation.ms:31:8: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 31 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:36:5: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 36 |     var hs = cfg.get().host_list()\n    |     ^\n<DIR>/shared-direct-mutation.ms:37:8: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 37 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:42:5: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 42 |     var hs = borrow_hosts(cfg.get())\n    |     ^\n<DIR>/shared-direct-mutation.ms:43:8: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 43 |     hs.append(\"b\")\n    |        ^\n<DIR>/shared-direct-mutation.ms:48:5: type: cannot mutate through shared borrow `cfg`; call `cfg.edit()` first to modify a copy-on-write borrow\n    |\n 48 |     if var v = cfg.get().meta[\"k\"]? {\n    |     ^\n<DIR>/shared-direct-mutation.ms:56:9: type: cannot mutate `cfg` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 56 |     cfg.edit().port = 9000\n    |         ^\n<DIR>/shared-direct-mutation.ms:66:5: type: cannot mutate through shared borrow `p`; call `p.edit()` first to modify a copy-on-write borrow\n    |\n 66 |     p.get().x = 3\n    |     ^\n<DIR>/shared-direct-mutation.ms:75:5: type: cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow\n    |\n 75 |     xs.get()[0].port = 90\n    |     ^\n<DIR>/shared-direct-mutation.ms:80:5: type: cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow\n    |\n 80 |     xs.get()[0].hosts.append(\"b\")\n    |     ^\n<DIR>/shared-direct-mutation.ms:80:23: type: cannot mutate through shared borrow `xs`; call `xs.edit()` first to modify a copy-on-write borrow\n    |\n 80 |     xs.get()[0].hosts.append(\"b\")\n    |                       ^\n<DIR>/shared-direct-mutation.ms:86:12: type: cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 86 |         xs.edit().append(s.clone())\n    |            ^\n<DIR>/shared-direct-mutation.ms:94:22: type: cannot mutate through shared borrow `b`; call `b.edit()` first to modify a copy-on-write borrow\n    |\n 94 |         Hold(h) => h.append(\"b\")\n    |                      ^\n15 errors; fix them and re-run\n"
     }
   }
 }

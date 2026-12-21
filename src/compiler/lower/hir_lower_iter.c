@@ -75,9 +75,7 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
   if (iter_expr == NULL) return p;
   MsTy raw = ms_facts_type(facts, iter_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    if (facts->conversions.ptr[ci].node == iter_expr->id &&
-        (facts->conversions.ptr[ci].kind == MS_CONV_NARROW ||
-         facts->conversions.ptr[ci].kind == MS_CONV_SHARED_BORROW)) {
+    if (facts->conversions.ptr[ci].node == iter_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
       raw = facts->conversions.ptr[ci].to;
     }
   }
@@ -418,7 +416,7 @@ uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *s
 MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy *out_ty) {
   if (op.ast != 0) {
     const MsConversion *rc = ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_REF);
-    if (rc != NULL && ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_SHARED_BORROW) == NULL) {
+    if (rc != NULL) {
       const MirTy to = lower_type(hl->cx, hl->subst, rc->to);
       if (to != MIR_NONE && mir_ty_data(hl->cx->module, to)->kind == MK_REF) {
         const HirPlace rp = hl->hfn->places.ptr[op.place];

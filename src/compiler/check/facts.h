@@ -32,7 +32,7 @@ typedef struct MsCall {
 
 typedef enum MsConversionKind {
   MS_CONV_INTERFACE_VIEW, MS_CONV_OPTIONAL_WRAP, MS_CONV_FUNCTION_VALUE, MS_CONV_NARROW,
-  MS_CONV_UINT_INDEX, MS_CONV_DEREF, MS_CONV_REF, MS_CONV_SHARED_BORROW
+  MS_CONV_UINT_INDEX, MS_CONV_DEREF, MS_CONV_REF
 } MsConversionKind;
 typedef struct MsConversion { MsNode node; MsConversionKind kind; MsTy from, to; } MsConversion;
 

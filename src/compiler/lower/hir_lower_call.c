@@ -471,8 +471,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     MsTy raw_recv = ms_facts_type(hl->facts, t->args[0].ast);
     for (size_t ci = 0; ci < hl->facts->conversions.len; ci++) {
       const MsConversion *c = &hl->facts->conversions.ptr[ci];
-      if (c->node == t->args[0].ast &&
-          (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF || (is_method && c->kind == MS_CONV_SHARED_BORROW))) {
+      if (c->node == t->args[0].ast && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) {
         raw_recv = c->to;
       }
     }

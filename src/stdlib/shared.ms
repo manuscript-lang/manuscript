@@ -1,14 +1,12 @@
 // ms: allow_effect ffi
 
 // One value with many owners. `shared(value)` moves a `Clonable` value into a
-// counted block; `clone()` adds an owner without copying the value; fields,
-// read-only methods, indexing, `for` loops, calls, `match`, and `&T` parameters
-// borrow transparently; `edit(s)` copies on write; `take(s)` moves out in O(1)
-// when unique on any thread; `is_unique(s)` checks whether `s` is the sole owner;
-// the last owner to drop it drops the value immediately. Container operations are
-// free-standing functions so they never shadow methods on `T` (such as `Map.get`).
-// `Closeable` resources stay single-owner with lexical `close()`. Design:
-// design/proposals/shared-values.md.
+// counted block; `clone()` adds an owner without copying the value; `get()`
+// borrows the value read-only; `edit()` copies on write; `take()` moves out in
+// O(1) when unique on any thread; `is_unique()` checks whether this is the sole
+// owner; the last owner to drop it drops the value immediately. `Closeable`
+// resources stay single-owner with lexical `close()`.
+// Design: design/proposals/shared-values.md.
 import (
 	Ptr from "@std/c.ms",
 
@@ -17,19 +15,18 @@ import (
 	buf_slot_at, buf_take_slot, buf_view_at from "@std/internal/runtime/buf.ms",
 )
 
-// A value with many owners. Fields, read-only methods, indexing, `for` loops,
-// calls, `match`, and `&T` parameters borrow transparently (or explicitly with
-// `borrow(s)`); change it with `edit(s)` (copies on write when shared), or unwrap
-// it with `take(s)` (moves out in O(1) when unique).
+// A value with many owners. Read it with `get()`, change it with `edit()`
+// (copies on write when shared), or unwrap it with `take()` (moves out in O(1)
+// when unique).
 //
 // <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 // ```manuscript
-// import Shared, edit, shared from "@std/shared.ms"
+// import Shared, shared from "@std/shared.ms"
 //
 // cfg := shared(["a", "b"])
 // var mine = cfg.clone()
-// edit(mine).append("c")
-// // cfg.length() is still 2; mine.length() is 3
+// mine.edit().append("c")
+// // cfg.get().length() is still 2; mine.get().length() is 3
 // ```
 export opaque type Shared[T Clonable] {
 	cell Ptr[UInt8]?
@@ -40,39 +37,37 @@ export fn shared[T Clonable](value T) Shared[T] {
 	return Shared[T](msrt_shared_new(value))
 }
 
-// Explicitly borrows the underlying value. Prefer transparent reads (`s.field`,
-// `s.method()`); use `borrow(s)` when a generic parameter would otherwise infer
-// `Shared[T]` instead of `T`.
-export fn borrow[T Clonable](hold value &Shared[T]) &T {
-	slot Ptr[T]? := value.cell
+// Borrows the underlying value read-only.
+fn hold Shared[T].get() &T {
+	slot Ptr[T]? := self.cell
 	return buf_view_at[T](slot, 1, 0)
 }
 
-// Reports whether `value` is the only owner of its shared block.
-export fn is_unique[T Clonable](value &Shared[T]) Bool {
-	return msrt_shared_unique(value.cell)
+// Reports whether this is the only owner of its shared block.
+fn Shared[T].is_unique() Bool {
+	return msrt_shared_unique(self.cell)
 }
 
 // Borrows the underlying value to change it. When other owners share it, this
 // owner first takes its own copy, so the change is never seen through another owner.
-export fn edit[T Clonable](var hold value &Shared[T]) &T {
-	if not is_unique(value) {
-		copy := msrt_shared_new(borrow(value).clone())
-		old := value.cell
-		value.cell = copy
+fn var hold Shared[T].edit() &T {
+	if not self.is_unique() {
+		copy := msrt_shared_new(self.get().clone())
+		old := self.cell
+		self.cell = copy
 		msrt_shared_release(old)
 	}
 
-	slot Ptr[T]? := value.cell
+	slot Ptr[T]? := self.cell
 	return buf_view_at[T](slot, 1, 0)
 }
 
-// Consumes `value` and returns an owned `T`. Moves `T` out in O(1) when this is
+// Consumes this owner and returns an owned `T`. Moves `T` out in O(1) when this is
 // the sole owner on any thread, or clones `T` when shared.
-export fn take[T Clonable](value Shared[T]) T {
-	var s = value
+fn move Shared[T].take() T {
+	var s = self
 
-	if is_unique(s) {
+	if s.is_unique() {
 		cell := s.cell
 		s.cell = null
 
@@ -82,7 +77,7 @@ export fn take[T Clonable](value Shared[T]) T {
 		return inner
 	}
 
-	return borrow(s).clone()
+	return s.get().clone()
 }
 
 // Adds an owner. The value is not copied: both owners see the same value.
@@ -100,21 +95,21 @@ fn move Shared[T].drop() Void {
 
 // Reports whether two shared values are equal by comparing their underlying values.
 fn Shared[T Equal & Clonable].equals(other &Shared[T]) Bool {
-	return borrow(self) == borrow(other)
+	return self.get() == other.get()
 }
 
 // Orders two shared values by comparing their underlying values.
 fn Shared[T Comparable & Clonable].compare(other &Shared[T]) Int {
-	return borrow(self).compare(borrow(other))
+	return self.get().compare(other.get())
 }
 
 // Hashes the underlying value so `Shared[T]` can be used as a `Map` key or `Set`
 // element.
 fn Shared[T Hashable & Clonable].hash() Int {
-	return borrow(self).hash()
+	return self.get().hash()
 }
 
 // Formats the underlying value as text.
 fn Shared[T Stringable & Clonable].to_string() String {
-	return borrow(self).to_string()
+	return self.get().to_string()
 }

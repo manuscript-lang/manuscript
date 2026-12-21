@@ -262,45 +262,22 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsTy receiver = body_expr(body, expr->u.member.left, MS_TY_NONE);
   const MsTyTable *t = &body->program->types;
   uint32_t index = 0;
-  if ((body_shared_inner(t, receiver) == MS_TY_NONE || !body_is_opaque_here(body, receiver)) &&
-      body_field(body, receiver, expr->u.member.name, &ty, &index)) {
+  if (body_field(body, receiver, expr->u.member.name, &ty, &index)) {
     if (ms_ty_kind(t, receiver) == MS_TY_TYPE) (void)body_opaque_deniedf(body, expr->pos, receiver, MS_CHECK_TYPE, "field %N is hidden", expr->u.member.name);
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = receiver});
     return ty;
   }
   if (set_field(body, receiver, expr->u.member.name, &ty)) return ty;
   MsMethodMatchList found = {0}; ms_check_find_method(body->program, receiver, expr->u.member.name, &found);
-  MsTy owner = receiver;
-  if (found.len == 0) {
-    const MsTy inner = body_shared_inner(t, receiver);
-    if (inner != MS_TY_NONE) {
-      if (body_field(body, inner, expr->u.member.name, &ty, &index)) {
-        if (ms_ty_kind(t, inner) == MS_TY_TYPE) (void)body_opaque_deniedf(body, expr->pos, inner, MS_CHECK_TYPE, "field %N is hidden", expr->u.member.name);
-        body_add_shared_borrow(body, expr->u.member.left, receiver, inner);
-        body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = inner});
-        ms_method_match_list_free(&found);
-        return ty;
-      }
-      ms_check_find_method(body->program, inner, expr->u.member.name, &found);
-      if (found.len != 0) { owner = inner; body_add_shared_borrow(body, expr->u.member.left, receiver, inner); }
-    }
-  }
   if (found.len != 0) {
-    ty = body_bound_method_type(body, &found.ptr[0], owner);
-    const MsRef mref = body_method_ref(&found.ptr[0], owner); body_set_ref(body, expr->id, mref);
-    if ((ms_ty_is(t, owner, MS_BUILTIN_Ptr) || ms_ty_is(t, owner, MS_BUILTIN_ConstPtr) || ms_ty_is(t, owner, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, expr->u.member.name));
+    ty = body_bound_method_type(body, &found.ptr[0], receiver);
+    const MsRef mref = body_method_ref(&found.ptr[0], receiver); body_set_ref(body, expr->id, mref);
+    if ((ms_ty_is(t, receiver, MS_BUILTIN_Ptr) || ms_ty_is(t, receiver, MS_BUILTIN_ConstPtr) || ms_ty_is(t, receiver, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, expr->u.member.name));
     const MsExpr *root = expr->u.member.left; const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
-    if (found.ptr[0].entry != NULL && !body->quiet &&
-        ((found.ptr[0].entry->source->mutating && (home == NULL || owner != receiver)) ||
-         (found.ptr[0].entry->source->consuming && owner != receiver))) {
-      report_ownership(body, expr->pos,
-                       owner != receiver
-                           ? (found.ptr[0].entry->source->consuming
-                                  ? "cannot take a consuming method value directly from a Shared value; call `take(...)` first"
-                                  : "cannot take a mutating method value directly from a Shared value; call `edit(...)` first")
-                           : "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
+    if (found.ptr[0].entry != NULL && !body->quiet && found.ptr[0].entry->source->mutating && home == NULL) {
+      report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
     }
-    if (home != NULL && takes_element_mutator(t, ty, owner)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");
+    if (home != NULL && takes_element_mutator(t, ty, receiver)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");
   } else body_report_unknown_member(body, expr, receiver);
   ms_method_match_list_free(&found);
   return ty;
@@ -424,10 +401,8 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   MsExpr *left = NULL, *index = NULL; MsTy fn = MS_TY_NONE;
   if (explicit_function_value(body, expr, &fn) || explicit_method_value(body, expr, &fn)) return fn;
   if (!ms_expr_index(expr, &left, &index)) return MS_TY_NONE;
-  const MsTyTable *t = &body->program->types; MsTy recv = body_expr(body, left, MS_TY_NONE);
+  const MsTyTable *t = &body->program->types; const MsTy recv = body_expr(body, left, MS_TY_NONE);
   if (ms_ty_is_invalid(t, recv) && index->kind == MS_E_NAME) return MS_TY_NONE;
-  const MsTy shared_inner = body_shared_inner(t, recv);
-  if (shared_inner != MS_TY_NONE) { body_add_shared_borrow(body, left, recv, shared_inner); recv = shared_inner; }
   const bool map = ms_ty_is(t, recv, MS_BUILTIN_Map) && ms_ty_arg_count(t, recv) == 2;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, recv, NULL, &c_arr_elem), memory = body_is_c_memory(body, recv);

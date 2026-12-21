@@ -163,8 +163,6 @@ void body_report_uninferred_none(Body *body, MsPos pos);
 void body_report_empty_literal(Body *body, const MsExpr *expr);
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context);
 bool body_is_assignable(Body *body, MsTy actual, MsTy expected);
-MsTy body_shared_inner(const MsTyTable *types, MsTy ty);
-void body_add_shared_borrow(Body *body, const MsExpr *expr, MsTy from, MsTy to);
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context);
 void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
 bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsTy right);
