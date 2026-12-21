@@ -7,7 +7,6 @@ import (
 	is_ascii_alnum from "@std/unicode.ms",
 
 	ms_crypto_digest from "@std/internal/abi/crypto.ms",
-	ms_serve_realtime_seconds from "@std/internal/abi/net.ms",
 	HASH_SHA1 from "@std/internal/abi/types.ms",
 	entropy_bytes from "@std/internal/crypto/random.ms",
 	header_fields_valid from "@std/internal/http/client.ms",
@@ -16,6 +15,7 @@ import (
 	header_eq_ci, header_eq_ci_range, header_token_byte, header_valid_name,
 	header_valid_text, http_url_host, http_url_parse, http_url_part, parse_status_code,
 	skip_blanks, trim_blanks from "@std/internal/http/headers.ms",
+	wall_clock_seconds from "@std/internal/time/clock.ms",
 )
 
 // Scanning of the header values a WebSocket handshake reads: token lists, the
@@ -376,7 +376,7 @@ export fn ws_rejected_response(status Int) Bytes {
 	out.append_bytes("Content-Type: text/plain; charset=utf-8\r\n".view_bytes())
 	out.append_bytes("Sec-Websocket-Version: 13\r\n".view_bytes())
 	out.append_bytes("X-Content-Type-Options: nosniff\r\n".view_bytes())
-	out.append_bytes(h1_format_date(ms_serve_realtime_seconds()))
+	out.append_bytes(h1_format_date(wall_clock_seconds()))
 	out.append_bytes(f"Content-Length: {clen}\r\n".view_bytes())
 	out.append_bytes(f"\r\n{body_text}\n".view_bytes())
 	return out.build()

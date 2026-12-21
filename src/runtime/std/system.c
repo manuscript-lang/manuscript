@@ -133,21 +133,16 @@ int64_t msstd_sys_platform_bits(void) {
   memcpy(&lo, &p, 1);
   return lo == 0 ? (b | 8) : b;
 }
-/* The host's signal and priority constant number `index`, in the order `constants()` names them (internal/process/
- * system.ms); false when the host has none (Windows) or the index is past the table. */
-uint8_t ms_system_constant(uint64_t index, int64_t *value) {
+/* The host's signal and priority constants in the order `CONSTANT_NAMES` names them (os/system.ms); empty on Windows. */
+void ms_system_constants(MsList *out) {
+  *out = (MsList){0};
 #ifndef _WIN32
   static const int64_t tbl[] = {SIGHUP,  SIGINT,  SIGQUIT, SIGABRT, SIGKILL, SIGUSR1, SIGSEGV, SIGUSR2,
                                 SIGPIPE, SIGALRM, SIGTERM, SIGCHLD, SIGCONT, SIGSTOP, 19,      -20};
-  if (index < sizeof tbl / sizeof tbl[0]) {
-    *value = tbl[index];
-    return 1;
-  }
-#else
-  (void)index;
-  (void)value;
+  const size_t n = sizeof tbl / sizeof tbl[0];
+  int64_t *dst = ms_list_extend(out, sizeof *dst, n);
+  memcpy(dst, tbl, sizeof tbl);
 #endif
-  return 0;
 }
 uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_passwd_t p;

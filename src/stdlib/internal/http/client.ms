@@ -410,7 +410,7 @@ export fn http_client_open(options &HttpClientOptions) NativeHttpClient! {
 			it != null, idle_ns, options.decompress, options.cookies,
 			options.tls.roots_pem, options.tls.certificate_pem,
 			options.tls.private_key_pem
-		)?
+		)
 	))
 }
 
@@ -455,7 +455,7 @@ export fn http_one_shot_request(
 	client := NativeHttpClient(
 		raw: msstd_curl_client_open(
 			true, 10, false, 0, 0, false, 0, false, false, "", "", ""
-		)?
+		)
 	)
 	guard := OneShotGuard(client: client)
 	return one_shot_exchange(guard.client, url, request, fields, body)

@@ -8,8 +8,10 @@ import (
 
 	* as net_abi from "@std/internal/abi/net.ms",
 	ms_h2_finish, ms_h2_inbox_len, ms_h2_read, ms_h2_submit_head, ms_h2_want_write,
-	ms_h2_window_available, ms_h2_write_data, ms_serve_realtime_seconds,
+	ms_h2_window_available, ms_h2_write_data,
 	ms_serve_rt_conn_end from "@std/internal/abi/net.ms",
+	MS_WAIT_CANCELLED, MS_WAIT_TIMEOUT, ms_task_cancel, ms_token_park,
+	ms_token_park_at from "@std/internal/abi/runtime.ms",
 	H2Session, MsH2Field from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
 	ms_free from "@std/internal/c/memory.ms",
@@ -17,6 +19,7 @@ import (
 	* as srv from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
+	wall_clock_seconds from "@std/internal/time/clock.ms",
 )
 
 export type H2Head {
@@ -151,7 +154,7 @@ export fn signal_h2_stream(cptr Ptr[srv.H2Conn], stream_id Int, is_reset Bool) V
 	if is_reset { s.reset = 1 } else { s.end_in = 1 }
 
 	srv.serve_token_post(s.token)
-	if is_reset and s.task != 0 { net_abi.ms_task_cancel(s.task) }
+	if is_reset and s.task != 0 { ms_task_cancel(s.task) }
 }
 
 export fn h2_flush_writer(cptr Ptr[srv.H2Conn]) Void {
@@ -184,7 +187,7 @@ export fn h2_writer_loop(cptr Ptr[srv.H2Conn]) Void {
 		if writer_stopped(rc, c) { break }
 
 		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_WRITER_PARKED, 1)
-		void net_abi.ms_serve_rt_token_park_at(c.out_token, -1)
+		void ms_token_park(c.out_token, -1)
 		net_abi.ms_serve_rt_conn_set(rc, srv.CONN_SET_H2_WRITER_PARKED, 0)
 	}
 
@@ -213,9 +216,11 @@ fn h2_out_of(ex &srv.ServeEx) H2Out? {
 }
 
 fn park_h2(token UInt64, deadline Int) Void! {
-	pr := net_abi.ms_serve_rt_token_park_at(token, deadline)
-	if pr == 1 { return error(timed_out()) }
-	if pr == 2 { return error(Error("cancelled", kind: "ECANCELED")) }
+	pr := ms_token_park_at(token, deadline)
+	if (pr & MS_WAIT_CANCELLED) != 0 {
+		return error(Error("cancelled", kind: "ECANCELED"))
+	}
+	if (pr & MS_WAIT_TIMEOUT) != 0 { return error(timed_out()) }
 }
 
 fn pop_h2_chunk(
@@ -357,7 +362,7 @@ export fn send_h2_error(
 	if ng == null { return }
 
 	bb := f"{reason}\n".view_bytes()
-	date := h1_format_date(ms_serve_realtime_seconds()).view(6, 35).decode_utf8() or ""
+	date := h1_format_date(wall_clock_seconds()).view(6, 35).decode_utf8() or ""
 	head := H2Head(
 		status: status, content_type: "text/plain; charset=utf-8", date: date,
 		nosniff: true, has_body: true, content_len: bb.length()

@@ -8,11 +8,11 @@ import (
 	Duration from "@std/time.ms",
 
 	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
-	ms_arg_count, ms_arg_text, ms_host_chdir, ms_host_cpu_count,
-	ms_host_executable_and_pids, ms_host_priority, ms_host_set_env,
-	ms_host_set_priority, ms_host_set_title, ms_host_unset_env, ms_os_credentials,
-	ms_os_env_bytes, ms_os_set_groups, ms_os_set_identity, ms_os_user_groups,
-	ms_process_signal_free, ms_process_subprocess_free, msstd_process_command_run_raw,
+	ms_host_args, ms_host_chdir, ms_host_cpu_count, ms_host_executable_and_pids,
+	ms_host_priority, ms_host_set_env, ms_host_set_priority, ms_host_set_title,
+	ms_host_unset_env, ms_os_credentials, ms_os_env_bytes, ms_os_set_groups,
+	ms_os_set_identity, ms_os_user_groups, ms_process_signal_free,
+	ms_process_subprocess_free, msstd_process_command_run_raw,
 	msstd_process_command_spawn_raw, msstd_process_environment_map,
 	msstd_process_replace_raw,
 	msstd_sys_platform_bits from "@std/internal/abi/process.ms",
@@ -25,15 +25,11 @@ import (
 // `String`.
 // ms: allow_effect ffi
 export fn arguments_from(first UInt) List[String] {
-	var out = List[String]()
-	var i = first
-	count := ms_arg_count()
-
-	while i < count {
-		out.append(bytes_to_text(ms_arg_text(i)))
-		i += 1
+	raw := ms_host_args(first)
+	var out = List[String](reserve: raw.length())
+	for item in raw {
+		out.append(bytes_to_text(item))
 	}
-
 	return out
 }
 

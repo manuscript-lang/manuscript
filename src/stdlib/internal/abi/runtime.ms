@@ -7,6 +7,7 @@ import (
 	Bytes from "@std/bytes.ms",
 	CInt, ConstPtr, Ptr from "@std/c.ms",
 	TerminalSize from "@std/cli/terminal.ms",
+	Decimal from "@std/math/decimal.ms",
 	BigInt from "@std/math/math.ms",
 
 	Bignum, BnCtx from "@std/internal/abi/types.ms",
@@ -81,8 +82,6 @@ export extern fn msrt_list_join_fast[T](values List[T], separator String) String
 // Which of standard input, output and error are terminals: bit 0, 1 and 2.
 export extern fn ms_host_tty_bits() Int
 
-export extern fn msstd_io_write_stdout(text String) Void!
-
 export extern fn msstd_io_write_bytes_stdout(data Bytes) Void!
 
 export extern fn msstd_io_flush_stdout() Void!
@@ -122,11 +121,64 @@ export extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?
 
 export extern fn msrt_free(block Ptr[UInt8]?) Void
 
+export extern fn BN_new() Ptr[Bignum]?
+
+export extern fn BN_free(a Ptr[Bignum]?) Void
+
+export extern fn BN_dup(a ConstPtr[Bignum]?) Ptr[Bignum]?
+
+export extern fn BN_add(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
+
+export extern fn BN_sub(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
+
+export extern fn BN_mul(r Ptr[Bignum], a, b ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
+
+export extern fn BN_div(
+	dv, rem Ptr[Bignum]?, m, d ConstPtr[Bignum], ctx Ptr[BnCtx]
+) CInt
+
+export extern fn BN_nnmod(r Ptr[Bignum], m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
+
+export extern fn BN_cmp(a, b ConstPtr[Bignum]) CInt
+
+export extern fn BN_mod_exp(
+	r Ptr[Bignum], a, p, m ConstPtr[Bignum], ctx Ptr[BnCtx]
+) CInt
+
+export extern fn BN_mod_inverse(
+	ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]
+) Ptr[Bignum]?
+
+export extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
+
+export extern fn BN_rshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
+
+export extern fn BN_is_negative(b ConstPtr[Bignum]) CInt
+
+export extern fn BN_is_zero(a ConstPtr[Bignum]) CInt
+
+export extern fn BN_is_one(a ConstPtr[Bignum]) CInt
+
+export extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
+
+export extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
+
 export extern fn BN_set_negative(b Ptr[Bignum], n CInt) Void
 
 export extern fn BN_bn2lebinpad(a ConstPtr[Bignum], to Ptr[UInt8], tolen CInt) CInt
 
 export extern fn BN_lebin2bn(s ConstPtr[UInt8], len CInt, ret Ptr[Bignum]?) Ptr[Bignum]?
+
+export extern fn msstd_decimal_from_int(value Int) Decimal
+
+export extern fn msstd_decimal_parts(
+	value Decimal, var lo &UInt64, var hi, exp &Int
+) Void
+
+export extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
+
+// Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
+export extern fn msstd_decimal_parse(text String, var value &Decimal) UInt8
 
 export extern fn ms_wide_divide(high, low, divisor UInt64, remainder Ptr[UInt64]) UInt64
 
@@ -287,15 +339,29 @@ export extern fn msrt_cancel_deliver() Void
 
 export extern fn msrt_cancel_point() Void
 
+export MS_WAIT_TIMEOUT UInt32 := 8
+export MS_WAIT_CANCELLED UInt32 := 16
+
 export extern fn ms_token_new(flags UInt32) UInt64
 
 export extern fn ms_token_park(id UInt64, timeout_ns Int) UInt32
+
+export extern fn ms_token_park_at(id UInt64, at_ns Int) UInt32
 
 export extern fn ms_token_post(id UInt64) Void
 
 export extern fn ms_token_post_remote(id UInt64) Void
 
 export extern fn ms_token_free(id UInt64) Void
+
+export extern fn ms_task_cancel(handle UInt64) Void
+
+export extern fn msrt_shield_enter() Void
+
+export extern fn msrt_shield_exit() Void
+
+// The scheduler threads the runtime starts at most.
+export extern fn msrt_runtime_limit() Int
 
 // Raw descriptor wait + step primitives backing DescriptorSource and DescriptorSink in
 // @std/io/io.ms. `msrt_fd_wait` parks the task until `fd` is ready for `events` (1
@@ -321,8 +387,6 @@ export extern fn msrt_task_read_ctl(which, value Int) Int
 // A new promise whose work runs in the first task that waits on it, called with the
 // promise's id.
 export extern fn msrt_promise_defer(work fn(Int) Void) Int
-
-export extern fn msrt_io_write_stderr(text String) Void
 
 export extern fn msrt_io_write_bytes_stderr(data Bytes) Void
 

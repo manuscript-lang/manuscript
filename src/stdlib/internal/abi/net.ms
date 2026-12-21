@@ -22,9 +22,9 @@ export extern fn ms_h2_session_free(session Ptr[H2Session]) Void
 
 export extern fn ms_h2_recv(session Ptr[H2Session], data Bytes) Int
 
-export extern fn ms_h2_events(session Ptr[H2Session]) List[MsH2Event]!
+export extern fn ms_h2_events(session Ptr[H2Session]) List[MsH2Event]
 
-export extern fn ms_h2_take_fields(session Ptr[H2Session], stream Int) List[MsH2Field]!
+export extern fn ms_h2_take_fields(session Ptr[H2Session], stream Int) List[MsH2Field]
 
 export extern fn ms_h2_inbox_len(session Ptr[H2Session], stream Int) UInt
 
@@ -60,7 +60,7 @@ export extern fn msstd_curl_client_open(
 	limit_redirects Bool, max_redirects UInt, limit_idle Bool, max_idle,
 	max_header_bytes UInt, expire_idle Bool, idle_timeout_ns Int, decompress,
 	cookies Bool, roots_pem, cert_pem, key_pem String
-) Ptr[NativeHttpClientRaw]?!
+) Ptr[NativeHttpClientRaw]?
 
 // A property of the client: `which` is CLIENT_CLOSED, CLIENT_DECOMPRESS (both 0 or 1)
 // or CLIENT_MAX_REDIRECTS (-1 for no limit).
@@ -111,7 +111,7 @@ export extern fn msstd_serve_rt_accept(serving Ptr[NativeServingRaw]?) Int!
 
 export extern fn msstd_serve_rt_worker_new(
 	spec Ptr[NativeWorkerSpecRaw]?
-) Ptr[NativeWorkerRaw]?!
+) Ptr[NativeWorkerRaw]?
 
 export extern fn ms_serve_rt_worker_free(worker Ptr[NativeWorkerRaw]?) Void
 
@@ -123,11 +123,11 @@ export extern fn msstd_serve_rt_worker_close(worker Ptr[NativeWorkerRaw]?) Void
 
 export extern fn msstd_serve_rt_release(serving Ptr[NativeServingRaw]?) Void
 
-export extern fn msstd_serve_rt_conn_hijack(conn Int) Ptr[NativeHandleRaw]?
+export extern fn msstd_serve_rt_conn_hijack(conn Ptr[ServeConn]) Ptr[NativeHandleRaw]?
 
-export extern fn msstd_serve_rt_conn_take_hijacked(conn Int) Ptr[NativeHandleRaw]?!
-
-export extern fn ms_serve_realtime_seconds() Int
+export extern fn msstd_serve_rt_conn_take_hijacked(
+	conn Ptr[ServeConn]
+) Ptr[NativeHandleRaw]?
 
 export extern fn ms_serve_ptr_to_int[T](p ConstPtr[T]) Int
 
@@ -182,18 +182,7 @@ export extern fn ms_serve_rt_spawn[T](
 	detached UInt8,
 ) UInt64
 
-export extern fn ms_task_cancel(handle UInt64) Void
-
 export extern fn ms_serve_rt_task_join(handle UInt64) Void
-
-export extern fn ms_serve_rt_token_park_at(token UInt64, deadline_ns Int) Int32
-
-export extern fn msrt_shield_enter() Void
-
-export extern fn msrt_shield_exit() Void
-
-// The scheduler threads the runtime starts at most.
-export extern fn msrt_runtime_limit() Int
 
 export extern fn ms_net_handle_free(handle Ptr[NativeHandleRaw]?) Void
 

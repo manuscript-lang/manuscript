@@ -6,13 +6,12 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	ms_curl_transfer_free, ms_curl_transfer_read, ms_http_client_free,
-	ms_serve_int_to_ptr, ms_serve_realtime_seconds, ms_serve_rt_address_text,
-	ms_serve_rt_conn_consume, ms_serve_rt_conn_end, ms_serve_rt_conn_fill,
-	ms_serve_rt_conn_get, ms_serve_rt_conn_idle, ms_serve_rt_conn_set,
-	ms_serve_rt_conn_slot, ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free,
-	ms_serve_rt_spec_free, ms_serve_rt_spec_retain, ms_serve_rt_worker_free,
-	msstd_curl_client_get, msstd_curl_transfer_end,
-	msstd_net_pending_release from "@std/internal/abi/net.ms",
+	ms_serve_int_to_ptr, ms_serve_rt_address_text, ms_serve_rt_conn_consume,
+	ms_serve_rt_conn_end, ms_serve_rt_conn_fill, ms_serve_rt_conn_get,
+	ms_serve_rt_conn_idle, ms_serve_rt_conn_set, ms_serve_rt_conn_slot,
+	ms_serve_rt_conn_write_ptr, ms_serve_rt_serving_free, ms_serve_rt_spec_free,
+	ms_serve_rt_spec_retain, ms_serve_rt_worker_free, msstd_curl_client_get,
+	msstd_curl_transfer_end, msstd_net_pending_release from "@std/internal/abi/net.ms",
 	ms_token_free, ms_token_post from "@std/internal/abi/runtime.ms",
 	MS_STATUS_CANCELLED, MS_STATUS_CLOSED, MS_STATUS_OK,
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
@@ -24,7 +23,7 @@ import (
 	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
 	buf_view_at from "@std/internal/runtime/buf.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
-	clamp_int, monotonic_ns from "@std/internal/time/clock.ms",
+	clamp_int, monotonic_ns, wall_clock_seconds from "@std/internal/time/clock.ms",
 )
 
 export extern type NativeHttpClientRaw
@@ -280,7 +279,7 @@ export fn serve_token_free(token UInt64) Void {
 
 // Refreshes the cached `Date: ... GMT\r\n` line when the second changes.
 fn refresh_dcache(var dcache &BytesBuilder, var dcache_sec &Int) Void {
-	now := ms_serve_realtime_seconds()
+	now := wall_clock_seconds()
 
 	if dcache_sec != now or dcache.length() != 37 {
 		dcache.clear()

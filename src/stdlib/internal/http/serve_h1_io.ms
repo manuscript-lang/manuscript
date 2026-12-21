@@ -16,8 +16,8 @@ import (
 	h1_write_chunk, h1_write_header_line, h1_write_header_number, h1_write_header_str,
 	h1_write_status_line from "@std/internal/http/h1_parse.ms",
 	CONN_IS_CLOSING, CONN_UNREAD_LEN, DRAIN_LIMIT, ServeConn, ServeEx,
-	append_cached_date, body_allowed, error_plan, serve_addr_to_int,
-	serve_deadline_after, serve_drain_peer, status_to_error,
+	append_cached_date, body_allowed, error_plan, serve_deadline_after,
+	serve_drain_peer, status_to_error,
 	write_out from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
@@ -221,10 +221,7 @@ export fn write_h1_body(var ex &ServeEx, hold data &Bytes) Void! {
 }
 
 fn close_hijacked(conn Ptr[ServeConn]) Void {
-	hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(conn.address()))
-	if not hij.is_ok() { return }
-
-	hc := hij.get()
+	hc := msstd_serve_rt_conn_take_hijacked(conn)
 
 	if hc != null {
 		h := NativeHandle(raw: hc)

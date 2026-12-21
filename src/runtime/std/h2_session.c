@@ -14,7 +14,6 @@
 #include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/list.h"
-#include "runtime/std/fail.h"
 #include "runtime/std/h2_session.h"
 #include "runtime/sys/spin.h"
 
@@ -325,16 +324,15 @@ int64_t ms_h2_recv(H2Session *s, const MsBytes *data) {
 }
 
 /* The events since the last call, in order. */
-uint8_t ms_h2_events(H2Session *s, MsList *out, MsErr *err) {
+void ms_h2_events(H2Session *s, MsList *out) {
   ms_spin_lock(&s->lock);
   *out = s->events;
   s->events = (MsList){0};
   ms_spin_unlock(&s->lock);
-  return ms_std_status(MS_STATUS_OK, err);
 }
 
 /* The request fields of the stream, once: the stream's task takes them when it starts. */
-uint8_t ms_h2_take_fields(H2Session *s, int64_t stream, MsList *out, MsErr *err) {
+void ms_h2_take_fields(H2Session *s, int64_t stream, MsList *out) {
   ms_spin_lock(&s->lock);
   Stream *st = stream_find(s, (int32_t)stream);
   *out = (MsList){0};
@@ -343,7 +341,6 @@ uint8_t ms_h2_take_fields(H2Session *s, int64_t stream, MsList *out, MsErr *err)
     st->fields = (MsList){0};
   }
   ms_spin_unlock(&s->lock);
-  return ms_std_status(MS_STATUS_OK, err);
 }
 
 /* The bytes ready to read from the stream's request body; 0 when none. */

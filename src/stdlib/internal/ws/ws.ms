@@ -90,9 +90,8 @@ fn ws_shared_release_handle(sh Ptr[WsShared], conn &NativeHandle) Void {
 }
 
 fn close_hijacked(sh Ptr[WsShared], exchange_addr Int) Void {
-	if res := serve_exchange_hijacked(exchange_addr) {
-		if res != null { ws_close_session(sh, res) }
-	}
+	res := serve_exchange_hijacked(exchange_addr)
+	if res != null { ws_close_session(sh, res) }
 }
 
 export fn ws_guard_new(exchange_addr Int) WsExchangeGuard {

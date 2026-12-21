@@ -9,10 +9,10 @@ import (
 	ms_h2_submit_goaway, ms_h2_submit_rst, ms_h2_take_fields, ms_serve_rt_call_handler,
 	ms_serve_rt_conn_consume, ms_serve_rt_conn_get, ms_serve_rt_conn_set,
 	ms_serve_rt_conn_set_h2_state, ms_serve_rt_conn_slot, ms_serve_rt_conn_take_h2,
-	ms_serve_rt_spawn, ms_serve_rt_task_join, ms_serve_rt_token_park_at, ms_task_cancel,
-	msrt_shield_enter, msrt_shield_exit,
+	ms_serve_rt_spawn, ms_serve_rt_task_join,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
-	ms_token_new from "@std/internal/abi/runtime.ms",
+	ms_task_cancel, ms_token_new, ms_token_park, msrt_shield_enter,
+	msrt_shield_exit from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H2Session, MsH2Event, MsH2Field from "@std/internal/abi/types.ms",
 	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
@@ -275,7 +275,7 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	var taken List[MsH2Field] = []
 	ng_fields := cptr.read().ng
 	if ng_fields != null {
-		taken = ms_h2_take_fields(ng_fields, sid).get_or([])
+		taken = ms_h2_take_fields(ng_fields, sid)
 	}
 
 	var head = read_h2_fields(taken, c.max_body)
@@ -386,7 +386,7 @@ fn pump_h2_unread(rt_conn Ptr[ServeConn], cptr Ptr[H2Conn], ng Ptr[H2Session]) B
 	ms_serve_rt_conn_consume(rt_conn, ulen)
 	if got < 0 { return false }
 
-	for ev in ms_h2_events(ng).get_or([]) {
+	for ev in ms_h2_events(ng) {
 		handle_h2_event(cptr, ng, ev)
 	}
 	h2_flush_writer(cptr)
@@ -441,7 +441,7 @@ fn stop_h2_streams(cptr Ptr[H2Conn]) Void {
 
 	msrt_shield_enter()
 	while cptr.read().stream_count > 0 {
-		void ms_serve_rt_token_park_at(cptr.read().settle_token, -1)
+		void ms_token_park(cptr.read().settle_token, -1)
 	}
 	msrt_shield_exit()
 }

@@ -12,9 +12,9 @@ import (
 	canonicalize, copy, open, remove, rename, stat from "@std/os/fs.ms",
 	now from "@std/time.ms",
 
-	ms_fs_file_free, ms_fs_file_name_text, ms_fs_path_resolve, ms_fs_read_whole,
-	ms_fs_watch_free, ms_fs_watch_next, ms_io_read, msstd_fs_pool, msstd_io_close,
-	msstd_io_write_bytes from "@std/internal/abi/fs.ms",
+	PATH_READLINK, PATH_REALPATH, ms_fs_file_free, ms_fs_path_resolve, ms_fs_watch_free,
+	ms_fs_watch_next, ms_io_read, msstd_fs_file_write,
+	msstd_io_close from "@std/internal/abi/fs.ms",
 	fs_file_sync from "@std/internal/fs/ops.ms",
 	lossy_utf8 from "@std/internal/fs/path.ms",
 	already_exists, invalid_input from "@std/internal/runtime/errors.ms",
@@ -169,7 +169,7 @@ fn move RawWatcher.drop() Void {
 export fn io_read(file &NativeFile, max_bytes UInt?) Bytes?! {
 	limit := max_bytes or IO_CHUNK
 	return ms_io_read(
-		file.raw, 0, false, true, true, if limit < IO_CHUNK { limit } else { IO_CHUNK }
+		file.raw, 0, false, true, if limit < IO_CHUNK { limit } else { IO_CHUNK }
 	)
 }
 
@@ -179,17 +179,12 @@ export fn file_pread(file &NativeFile, offset, size UInt, positioned Bool) Bytes
 	if size.to_int() == null { return error(invalid_input()) }
 	return ok(
 		ms_io_read(
-			file.raw, offset.to_int() or -1, positioned, false, false, size
+			file.raw, offset.to_int() or -1, positioned, false, size
 		)? or Bytes()
 	)
 }
 
 IO_CHUNK UInt := 65536
-
-// ms: allow_effect ffi
-export fn fs_file_name(file &NativeFile) Bytes {
-	return ms_fs_file_name_text(file.raw)
-}
 
 // The next event, or null once the watcher ends.
 // ms: allow_effect ffi
@@ -208,32 +203,14 @@ export fn msstd_fs_watch_next(watcher &RawWatcher) FileEvent?! {
 	return ok(FileEvent(path, kind))
 }
 
-export PATH_REALPATH Int := 0
-export PATH_READLINK Int := 1
-
 // ms: allow_effect ffi
 export fn fs_canonicalize(path &Bytes) Bytes! {
 	return ms_fs_path_resolve(path, PATH_REALPATH)
 }
 
-// The whole file at `path` (up to `max_bytes`): the runtime reads it into memory it
-// hands over.
-// ms: allow_effect ffi
-export fn fs_read_whole(path &String, max_bytes UInt?) Bytes! {
-	return ms_fs_read_whole(path, max_bytes)
-}
-
 // ms: allow_effect ffi
 export fn fs_read_link(path &Bytes) Bytes! {
 	return ms_fs_path_resolve(path, PATH_READLINK)
-}
-
-export fn fs_pool_admit(bytes Int) Bool {
-	return msstd_fs_pool(true, bytes)
-}
-
-export fn fs_pool_release() Void {
-	void msstd_fs_pool(false, 0)
 }
 
 type FileSource {
@@ -253,7 +230,7 @@ type FileSink {
 }
 
 fn var FileSink.write(value Bytes) Void! {
-	return msstd_io_write_bytes(self.native.raw, value)
+	return msstd_fs_file_write(self.native.raw, 0, value, false)
 }
 
 fn var FileSink.flush() Void! {

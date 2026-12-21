@@ -5,10 +5,9 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	CInt, ConstPtr, Ptr from "@std/c.ms",
-	Decimal from "@std/math/decimal.ms",
+	Ptr from "@std/c.ms",
 
-	Bignum, BnCtx, CryptoHasher as NativeHasher, ZlibDecoder as NativeDecoder,
+	CryptoHasher as NativeHasher, ZlibDecoder as NativeDecoder,
 	ZlibEncoder as NativeEncoder from "@std/internal/abi/types.ms",
 )
 
@@ -29,56 +28,6 @@ export extern fn ms_zlib_decoder_new(format, max_bytes Int) Ptr[NativeDecoder]!
 export extern fn ms_zlib_decode(dec Ptr[NativeDecoder]?, data Bytes, eof Bool) Bytes!
 
 export extern fn ms_zlib_decoder_free(dec Ptr[NativeDecoder]?) Void
-
-export extern fn BN_new() Ptr[Bignum]?
-
-export extern fn BN_free(a Ptr[Bignum]?) Void
-
-export extern fn BN_dup(a ConstPtr[Bignum]?) Ptr[Bignum]?
-
-export extern fn BN_add(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
-
-export extern fn BN_sub(r Ptr[Bignum], a, b ConstPtr[Bignum]) CInt
-
-export extern fn BN_mul(r Ptr[Bignum], a, b ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-export extern fn BN_div(
-	dv, rem Ptr[Bignum]?, m, d ConstPtr[Bignum], ctx Ptr[BnCtx]
-) CInt
-
-export extern fn BN_nnmod(r Ptr[Bignum], m, d ConstPtr[Bignum], ctx Ptr[BnCtx]) CInt
-
-export extern fn BN_cmp(a, b ConstPtr[Bignum]) CInt
-
-export extern fn BN_mod_exp(
-	r Ptr[Bignum], a, p, m ConstPtr[Bignum], ctx Ptr[BnCtx]
-) CInt
-
-export extern fn BN_mod_inverse(
-	ret Ptr[Bignum]?, a, n ConstPtr[Bignum], ctx Ptr[BnCtx]
-) Ptr[Bignum]?
-
-export extern fn BN_lshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
-
-export extern fn BN_rshift(r Ptr[Bignum], a ConstPtr[Bignum], n CInt) CInt
-
-export extern fn BN_is_negative(b ConstPtr[Bignum]) CInt
-
-export extern fn BN_is_zero(a ConstPtr[Bignum]) CInt
-
-export extern fn BN_is_one(a ConstPtr[Bignum]) CInt
-
-export extern fn BN_num_bits(a ConstPtr[Bignum]) CInt
-
-export extern fn BN_clear_bit(a Ptr[Bignum], n CInt) CInt
-
-export extern fn msstd_decimal_from_int(value Int) Decimal
-
-export extern fn msstd_decimal_parts(
-	value Decimal, var lo &UInt64, var hi, exp &Int
-) Void
-
-export extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
 
 export extern fn ms_aes_seal(key, nonce, data, aad Bytes) Bytes!
 
@@ -146,6 +95,3 @@ export extern fn msstd_random_v7_next(millis, seed Int) Int
 export extern fn ms_random_bytes(count Int) Bytes!
 
 export extern fn ms_random_u64() Int!
-
-// Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
-export extern fn msstd_decimal_parse(text String, var value &Decimal) UInt8

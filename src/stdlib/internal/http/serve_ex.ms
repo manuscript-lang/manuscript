@@ -20,8 +20,7 @@ import (
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
 	CONN_UNREAD_LEN, ServeEx, body_allowed, ex_slot_from_addr, ex_view, put_ex,
-	serve_addr_to_int, status_to_error,
-	take_ex from "@std/internal/http/serve_types.ms",
+	status_to_error, take_ex from "@std/internal/http/serve_types.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
 	NativeHandle from "@std/internal/net/net.ms",
 	NO_POS, invalid_input, limit_exceeded,
@@ -158,15 +157,11 @@ export fn serve_exchange_close(addr Int) Void {
 	rc := h.ex.rt_conn
 	if rc == null { return }
 
-	hij := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))
+	hc := msstd_serve_rt_conn_take_hijacked(rc)
 
-	if hij.is_ok() {
-		hc := hij.get()
-
-		if hc != null {
-			nh := NativeHandle(raw: hc)
-			msstd_net_handle_close(nh.raw)
-		}
+	if hc != null {
+		nh := NativeHandle(raw: hc)
+		msstd_net_handle_close(nh.raw)
 	}
 }
 
@@ -236,21 +231,17 @@ export fn serve_exchange_hijack(addr Int, response &Bytes) NativeHandle! {
 	h.ex.headers_sent = true
 	h.ex.response_complete = true
 	h.ex.deadline_ns = -1
-	return ok(
-		NativeHandle(
-			raw: msstd_serve_rt_conn_hijack(serve_addr_to_int(rc.address()))
-		)
-	)
+	return ok(NativeHandle(raw: msstd_serve_rt_conn_hijack(rc)))
 }
 
-export fn serve_exchange_hijacked(addr Int) NativeHandle?! {
+export fn serve_exchange_hijacked(addr Int) NativeHandle? {
 	rc := ex_view(addr).rt_conn
-	if rc == null { return ok(null) }
+	if rc == null { return null }
 
-	hc := msstd_serve_rt_conn_take_hijacked(serve_addr_to_int(rc.address()))?
-	if hc == null { return ok(null) }
+	hc := msstd_serve_rt_conn_take_hijacked(rc)
+	if hc == null { return null }
 
-	return ok(NativeHandle(raw: hc))
+	return NativeHandle(raw: hc)
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {
