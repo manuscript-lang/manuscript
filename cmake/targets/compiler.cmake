@@ -55,6 +55,8 @@ ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 ms_executable(mir_cgu_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_cgu_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_cgu COMMAND mir_cgu_unit)
+ms_executable(mir_parking_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_parking_unit.c LINK ms_opt ms_mir ms_base)
+add_test(NAME mir_parking COMMAND mir_parking_unit)
 ms_executable(hir_unit compiler/hir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_unit.c LINK ms_hir ms_check ms_project ms_syntax ms_base)
 add_test(NAME hir_unit COMMAND hir_unit)
 ms_executable(hir_lower_unit compiler/lower SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/hir_lower_unit.c LINK ms_lower ms_hir ms_mir ms_check ms_project ms_syntax ms_base)
