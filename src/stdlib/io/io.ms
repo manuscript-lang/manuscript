@@ -4,10 +4,11 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Duration from "@std/time.ms",
 
-	ms_fd_read, ms_fd_write, msrt_fd_close, msrt_fd_prep, msrt_fd_wait,
-	msrt_io_write_bytes_stderr, msrt_task_read_ctl, msstd_io_flush_stdout,
-	msstd_io_redirect_null,
+	msrt_fd_close, msrt_fd_prep, msrt_io_write_bytes_stderr, msrt_task_read_ctl,
+	msstd_io_flush_stdout, msstd_io_redirect_null,
 	msstd_io_write_bytes_stdout from "@std/internal/abi/runtime.ms",
+	DEFAULT_CHUNK_BYTES, FdReadStep, HIGH_WATER, fd_read_cap, fd_read_step,
+	fd_remaining, fd_wait, fd_write_step from "@std/internal/io/fd.ms",
 	resource_closed from "@std/internal/runtime/errors.ms",
 	PipeHandle, pipe_add_reader, pipe_add_writer, pipe_flush, pipe_new, pipe_next,
 	pipe_release, pipe_write from "@std/internal/runtime/pipe.ms",
@@ -164,17 +165,6 @@ fn move ClosedSink[T].close() Void! {
 
 // ---- Descriptors and standard input --------------------------------------------------------------------------------
 
-// Waits for the descriptor to be ready for `events` (1 read, 2 write) and returns the
-// ready bits, 0 when the wait ended without any. `ETIMEDOUT` when a deadline ran out,
-// `ECANCELED` when the task was cancelled.
-fn wait_fd(id, events Int) Int! {
-	waited := msrt_fd_wait(id, events)
-	if waited == -1 { return error(Error("timed out", kind: "ETIMEDOUT")) }
-	if waited == -2 { return error(Error("cancelled", kind: "ECANCELED")) }
-
-	return ok(waited)
-}
-
 fn prepare_source(var s &DescriptorSource) Void {
 	if s.prepared or s.id < 0 { return }
 
@@ -186,24 +176,6 @@ fn prepare_source(var s &DescriptorSource) Void {
 	s.nonblock = (mask & 1) != 0
 	s.regular = (mask & 2) != 0
 	s.file_left = left
-}
-
-// What is left of a file of `left` bytes after reading `got`.
-fn remaining(left, got UInt) UInt {
-	if got < left { return left - got }
-	return 0
-}
-
-DEFAULT_CHUNK_BYTES UInt := 65536
-MAX_WHOLE_READ_BYTES UInt := 67108864
-
-// The bytes to ask for in one read: a whole file at once (up to 64 MiB) when the task
-// may read it whole, else 64 KiB.
-fn read_cap(file_left UInt) UInt {
-	if file_left <= DEFAULT_CHUNK_BYTES or msrt_task_read_ctl(3, 0) == 0 {
-		return DEFAULT_CHUNK_BYTES
-	}
-	return file_left.min(MAX_WHOLE_READ_BYTES)
 }
 
 // Reads chunks from the runtime descriptor `id` (a pipe, socket or file)
@@ -227,14 +199,16 @@ export type DescriptorSource {
 }
 
 // One read of the descriptor: a chunk, the end, or nothing ready yet; `EIO` on failure.
-fn DescriptorSource.read_step() ReadStep! {
+// ms: effect ffi
+fn DescriptorSource.read_step() FdReadStep! {
 	check_ready := not self.regular and not self.nonblock
-	return fd_read_step(self.id, read_cap(self.file_left), check_ready)
+	return fd_read_step(self.id, fd_read_cap(self.file_left), check_ready)
 }
 
 // Waits for the next chunk of the descriptor. Returns `null` at its end and `EIO`
 // when the descriptor failed. A wait that ends early, such as at the `timeout` of
 // `ReadStream.next`, returns `ETIMEDOUT`.
+// ms: effect ffi
 fn var DescriptorSource.next() Bytes?! {
 	if self.closed or self.id < 0 { return ok(null) }
 
@@ -243,27 +217,25 @@ fn var DescriptorSource.next() Bytes?! {
 	while true {
 		match self.read_step()? {
 			Chunk(chunk) => {
-				self.file_left = remaining(self.file_left, chunk.length())
+				self.file_left = fd_remaining(self.file_left, chunk.length())
 				return ok(chunk)
 			}
 			End => return ok(null)
 			NotReady => {
-				if wait_fd(self.id, 1)? == 0 { return ok(null) }
+				if fd_wait(self.id, 1)? == 0 { return ok(null) }
 			}
 		}
 	}
 }
 
 // Releases the descriptor without waiting.
+// ms: effect ffi
 fn move DescriptorSource.close() Void! {
 	if self.closed { return ok() }
 
 	self.closed = true
 	if self.owns and self.id >= 0 { msrt_fd_close(self.id) }
 }
-
-// Bytes a descriptor may hold queued before `write` waits for it to drain.
-HIGH_WATER UInt := 1048576
 
 fn prepare_sink(var s &DescriptorSink) Void {
 	if s.prepared or s.id < 0 { return }
@@ -309,7 +281,7 @@ fn flush_sink_pending(var s &DescriptorSink) Void! {
 
 	while s.out_start < s.out.length() {
 		if drain_sink_now(s) { break }
-		if wait_fd(s.id, 2)? == 0 { break }
+		if fd_wait(s.id, 2)? == 0 { break }
 	}
 
 	return check_sink_error(s)
@@ -340,6 +312,7 @@ export type DescriptorSink {
 // that leaves more than `HIGH_WATER` bytes queued waits until the descriptor has taken
 // them, so a slow reader slows the writer. An OS write failure returns `EIO`, and
 // later writes and flushes keep returning it until the descriptor closes.
+// ms: effect ffi
 fn var DescriptorSink.write(value Bytes) Void! {
 	if self.closed or self.id < 0 {
 		return error(Error("stream: closed", kind: "EBADF"))
@@ -367,6 +340,7 @@ fn var DescriptorSink.write(value Bytes) Void! {
 
 // Waits until the queued bytes have been handed to the descriptor; an OS write
 // failure returns `EIO`.
+// ms: effect ffi
 fn var DescriptorSink.flush() Void! {
 	if self.closed { return ok() }
 	return flush_sink_pending(self)
@@ -375,6 +349,7 @@ fn var DescriptorSink.flush() Void! {
 // Waits until the queued bytes have been handed to the descriptor, then releases it.
 // The descriptor is released even when the wait fails or is cancelled, and that
 // failure is returned.
+// ms: effect ffi
 fn move DescriptorSink.close() Void! {
 	if self.closed { return ok() }
 
@@ -680,29 +655,6 @@ export fn redirect_to_null(stream StdStream) Void! {
 			Error => 2
 		}
 	)
-}
-
-enum ReadStep {
-	Chunk(data Bytes)
-	End
-	NotReady
-}
-
-fn io_error(err Error) Error {
-	return Error(err.message.clone(), kind: "EIO")
-}
-
-fn fd_read_step(fd Int, cap UInt, check_ready Bool) ReadStep! {
-	room := if cap > 0 { cap } else { DEFAULT_CHUNK_BYTES }
-	got := ms_fd_read(fd, check_ready, room).map_error(io_error)?
-	if got == null { return ok(ReadStep.End) }
-	if got.is_empty() { return ok(ReadStep.NotReady) }
-
-	return ok(ReadStep.Chunk(got))
-}
-
-fn fd_write_step(fd Int, data &Bytes, start UInt) UInt! {
-	return ms_fd_write(fd, data, start).map_error(io_error)
 }
 
 type TaskReadLimit {

@@ -177,14 +177,13 @@ static void note_target(void *ctx, uint32_t module, uint32_t node) {
   const uint32_t *found = node_index_get(&t->e->by_decl, decl_key(module, node));
   if (found != NULL) edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos});
 }
-static void note_target_user_only(void *ctx, uint32_t module, uint32_t node) { if (ms_check_is_user_module(((Target *)ctx)->e->program, module)) note_target(ctx, module, node); }
 static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
   return ms_names_find(e->program->names, ms_span_of_text(method_name), &name) ? name : MS_NAME_EMPTY;
 }
-static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos, bool user_only) {
+static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
   if (ty != MS_TY_NONE && name != MS_NAME_EMPTY) {
-    ms_check_method_targets(e->program, ty, name, user_only ? note_target_user_only : note_target, &(Target){e, pos});
+    ms_check_method_targets(e->program, ty, name, note_target, &(Target){e, pos});
   }
 }
 
@@ -226,13 +225,13 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       for (uint32_t a = 0; a < call->arg_count; a++) if (call->args[a].source == MS_ARG_DEFAULT) walk_default_arg(e, call->args[a].node, expr->pos);
     }
   } else if (expr->kind == MS_E_BINARY) {
-    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->equals, expr->pos, false);
+    if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->equals, expr->pos);
     else if (expr->op == MS_B_LT || expr->op == MS_B_LE || expr->op == MS_B_GT || expr->op == MS_B_GE) {
-      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->compare, expr->pos, false);
+      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), e->compare, expr->pos);
     }
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
-      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos, false);
+      if (expr->u.text.ptr[i].expr != NULL) note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos);
     }
   }
   const MsRef *ref = ms_facts_ref(facts, expr->id);
@@ -247,9 +246,9 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   Effects *e = ctx;
   const MsFacts *facts = &e->program->modules.ptr[e->module].facts;
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), e->next, stmt->pos, false);
+    note_implicit_method(e, ms_facts_type(facts, stmt->u.each.iter->id), e->next, stmt->pos);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
-    note_implicit_method(e, ms_facts_type(facts, stmt->u.bind.value->id), e->close, stmt->pos, true);
+    note_implicit_method(e, ms_facts_type(facts, stmt->u.bind.value->id), e->close, stmt->pos);
   }
 }
 

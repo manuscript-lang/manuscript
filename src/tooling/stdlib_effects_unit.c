@@ -286,16 +286,34 @@ static void test_stdlib_effects(void) {
   expect_pure(&checked.program, &reach, "@std/cli/screen.ms", "Screen", "reset");
   expect_pure(&checked.program, &reach, "@std/math/math.ms", "BigInt", "is_probable_prime");
   expect_pure(&checked.program, &reach, "@std/math/math.ms", "BigInt", "mod_sqrt");
+  expect_pure(&checked.program, &reach, "@std/os/process.ms", "Subprocess", "stdin");
+  expect_pure(&checked.program, &reach, "@std/os/process.ms", "Subprocess", "stdout");
+  expect_pure(&checked.program, &reach, "@std/os/process.ms", "Subprocess", "stderr");
+  expect_pure(&checked.program, &reach, "@std/os/process.ms", "Subprocess", "wait");
+  expect_pure(&checked.program, &reach, "@std/os/process.ms", "Subprocess", "close");
+  expect_pure(&checked.program, &reach, "@std/os/fs.ms", "TemporaryDirectory", "close");
+  expect_pure(&checked.program, &reach, "@std/os/fs.ms", "Directory", "close");
+  expect_pure(&checked.program, &reach, "@std/net/http.ms", "HttpServer", "close");
 
   /* Capability constructors and value-type methods must declare their exact effects. */
+  const char *ffi_fx[] = {"ffi"};
   const char *clock_read[] = {"std.clock.read"};
   const char *clock_sleep[] = {"std.clock.sleep"};
   const char *random_read[] = {"std.random.read"};
   const char *fs_read[] = {"std.fs.read"};
+  const char *console_read[] = {"std.console.read"};
   const char *console_write[] = {"std.console.write"};
   const char *fs_write_delete[] = {"std.fs.delete", "std.fs.write"};
   const char *uuid_v7_fx[] = {"std.clock.read", "std.random.read"};
 
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", NULL, "stdin", console_read, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "read_step", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "next", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "close", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSink", "write", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSink", "flush", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSink", "close", ffi_fx, 1);
+  expect_effects(&checked.program, &reach, "@std/net/http.ms", NULL, "native_handler", ffi_fx, 1);
   expect_effects(&checked.program, &reach, "@std/log.ms", NULL, "create", clock_read, 1);
   expect_effects(&checked.program, &reach, "@std/log.ms", NULL, "rotating_file_transport", fs_write_delete, 2);
   expect_effects(&checked.program, &reach, "@std/crypto/crypto.ms", NULL, "ec_generate", random_read, 1);
@@ -322,6 +340,43 @@ static void test_stdlib_effects(void) {
   ms_arena_free(&arena);
 }
 
+static void test_descriptor_implicit_close_requires_ffi(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_raw_fd.ms"), &entry_path);
+  const MsOverlayFile entry = {
+      .path = ms_strbuild_span(&entry_path),
+      .text = ms_span_of_text("import DescriptorSource from \"@std/io/io.ms\"\n"
+                              "fn sneak() Void {\n"
+                              "\tsource := DescriptorSource(0)\n"
+                              "\tvoid source.id\n"
+                              "}\n"
+                              "fn main() Int {\n"
+                              "\treturn 0\n"
+                              "}\n"),
+  };
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    bool saw_ffi = false;
+    for (uint32_t i = 0; i < reach.violation_count; i++) {
+      if (ms_span_is_text(reach.violations[i].effect, "ffi")) {
+        saw_ffi = true;
+      }
+    }
+    CHECK(saw_ffi);
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 static void test_guide_surfaces_method_effects(void) {
   MsArena arena = ms_arena_new();
   MsNames names;
@@ -337,6 +392,9 @@ static void test_guide_surfaces_method_effects(void) {
   CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("tree.HostTree.read"), &page, &error));
   CHECK(span_contains_text(page, "effects: std.fs.read"));
 
+  CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("io.DescriptorSource.next"), &page, &error));
+  CHECK(span_contains_text(page, "effects: ffi"));
+
   CHECK(ms_guide_page(&arena, &guide, ms_span_of_text("io.ReadStream.next"), &page, &error));
   CHECK(!span_contains_text(page, "effects:"));
 
@@ -346,6 +404,7 @@ static void test_guide_surfaces_method_effects(void) {
 
 int main(void) {
   test_stdlib_effects();
+  test_descriptor_implicit_close_requires_ffi();
   test_guide_surfaces_method_effects();
   return failures == 0 ? 0 : 1;
 }
