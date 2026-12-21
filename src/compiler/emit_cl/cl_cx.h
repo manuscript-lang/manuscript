@@ -103,7 +103,6 @@ cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c);
 void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf);
 bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled);
-bool clx_closure_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- options and function lowering ---- */

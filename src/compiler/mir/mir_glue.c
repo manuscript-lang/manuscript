@@ -76,7 +76,7 @@ static void gl_begin(MirBuilder *b, MirModule *m, MsName name, const MirParam *p
   mir_b_init(b, m, name, params, nparams, ret); mir_b_params(b, out, nparams);
 }
 static uint32_t gl_ret(MirBuilder *b, MirValue value) { return mir_b_ret(b, value), mirgl_finish(b); }
-static void gl_free(MirBuilder *b, MirValue v) { (void)mir_b_emit1(b, MOP_Free, v, mir_imm_none(), MIR_NONE); }
+static void gl_free(MirBuilder *b, MirValue v) { mir_b_free(b, v); }
 static MirValue gl_alloc(MirBuilder *b, uint32_t alloc_ext, int64_t size) { return mir_b_call_rt1(b, alloc_ext, mir_b_iconst(b, size > 1 ? size : 1)); }
 static MirValue gl_alt_new(MirBuilder *b, uint32_t alt, uint32_t c, const MirValue *fields, uint32_t n, MirTy ty) { return mir_b_emit(b, MOP_AltNew, fields, n, mir_imm_case(alt, c), ty); }
 
@@ -415,11 +415,16 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
                       MirBits *drops, MirBits *clones, MirIdList *keys, GlDemand *demand) {
   const MirTy first = arg_type(func, inst, 0);
   switch ((MirOp)inst->op) {
-  case MOP_Drop: case MOP_Release: case MOP_AltUnbox: case MOP_AltTake: want(drops, first); return;
-  case MOP_DropIf: want(drops, arg_type(func, inst, 1)); return;
+  case MOP_Drop: want(drops, arg_type(func, inst, inst->nargs > 1 ? 1u : 0u)); return;
+  case MOP_Release: want(drops, first); return;
+  case MOP_AltGet: if (mir_alt_is_take(inst)) want(drops, first); return;
   case MOP_Clone: want(clones, first); return;
-  case MOP_StaticAddr: if (inst->imm.tag == MI_TY) { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); } return;
-  case MOP_Shape: if (inst->imm.tag == MI_TY) mir_shape_desc_types(module, layouts, inst->imm.a, keys); return;
+  case MOP_StaticAddr:
+    if (inst->imm.tag == MI_TY) {
+      if (inst->imm.b != 0) mir_shape_desc_types(module, layouts, inst->imm.a, keys);
+      else { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); }
+    }
+    return;
   case MOP_ClosureNew: if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) mir_bits_set(&demand->closures, inst->imm.a); return;
   default: return;
   }

@@ -15,7 +15,7 @@ static MirValue hl_c_entry_low_bits(MirBuilder *b, MirValue w, uint32_t bits, bo
 
 static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {
   if (ty == MIR_FLOAT32) {
-    return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, w, mir_imm_cast(MCA_FBITS, 64), MIR_INT),
+    return mir_b_emit1(b, MOP_Conv, mir_b_emit1(b, MOP_Conv, w, mir_imm_cast(MCA_FBITS, 64), MIR_INT),
                        mir_imm_cast(MCA_BITSF, 32), MIR_FLOAT32);
   }
   if (ty == MIR_BOOL) return mir_b_icmp(b, MCC_NE, hl_c_entry_low_bits(b, w, 8, false), mir_b_iconst(b, 0));
@@ -30,9 +30,9 @@ static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {
 }
 
 static MirValue hl_c_entry_result(MirBuilder *b, MirValue v, MirTy ty) {
-  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_Cast, v, mir_imm_cast(MCA_B2I, 0), MIR_INT);
+  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_Conv, v, mir_imm_cast(MCA_B2I, 0), MIR_INT);
   if (ty == MIR_FLOAT32) {
-    return mir_b_emit1(b, MOP_Cast, mir_b_emit1(b, MOP_Cast, v, mir_imm_cast(MCA_FBITS, 32), MIR_INT),
+    return mir_b_emit1(b, MOP_Conv, mir_b_emit1(b, MOP_Conv, v, mir_imm_cast(MCA_FBITS, 32), MIR_INT),
                        mir_imm_cast(MCA_BITSF, 64), MIR_FLOAT);
   }
   return hl_c_entry_word(ty) == ty ? v : mir_b_emit1(b, MOP_Conv, v, mir_imm_none(), MIR_INT);

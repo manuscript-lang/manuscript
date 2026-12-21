@@ -147,7 +147,6 @@ static void leaf_copy_block(MirModule *m, MirFunc *f, const LeafMap *map, const 
   for (uint32_t i = 0; i < cb->params.len; i++) mir_block_param_list_push(&blk.params, (MirBlockParam){map->value[cb->params.ptr[i].value], cb->params.ptr[i].mode});
   for (uint32_t i = 0; i < cb->insts.len; i++) {
     MirInst in = cb->insts.ptr[i];
-    if (in.op == MOP_DepthEnter) continue;
     MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)in.nargs + 1);
     for (uint32_t a = 0; a < in.nargs; a++) args[a] = map->value[in.args[a]];
     in.args = args; in.res = in.res == MIR_NONE ? MIR_NONE : map->value[in.res]; in.loc = leaf_map_loc(map, in.loc, call->loc);
@@ -266,13 +265,7 @@ bool opt_strip_depth(MirModule *m) {
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     if (checked[fi]) continue;
     MirFunc *f = &m->funcs.ptr[fi];
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      MirBlockData *blk = &f->blocks.ptr[b];
-      uint32_t kept = 0;
-      for (uint32_t i = 0; i < blk->insts.len; i++) if (blk->insts.ptr[i].op != MOP_DepthEnter) blk->insts.ptr[kept++] = blk->insts.ptr[i];
-      changed |= kept != blk->insts.len;
-      blk->insts.len = kept;
-    }
+    if (f->depth_check) { f->depth_check = false; changed = true; }
   }
   ms_arena_free(&arena);
   return changed;
@@ -496,17 +489,17 @@ static bool strfuse_can_fold(const MirModule *m, const MirFunc *f, const MirBloc
       continue;
     }
     if (has_unstable_borrow &&
-        (may_write_field(m, f, mid) || mid->op == MOP_Drop || mid->op == MOP_DropIf || mid->op == MOP_Release)) {
+        (may_write_field(m, f, mid) || mid->op == MOP_Drop || mid->op == MOP_Release)) {
       return false;
     }
     if (mid->nargs > 0) {
       mir_arg_modes(m, f, mid, modes);
-      const bool consumes = mid->op == MOP_DropIf || mid->op == MOP_Release || mid->op == MOP_MoveOut;
+      const bool consumes = mir_drop_cond(mid) || mid->op == MOP_Release || mid->op == MOP_MoveOut;
       for (uint32_t p = 0; p < mid->nargs; p++) {
         if ((consumes || modes[p] != MM_BORROW) && strfuse_arg_in(src, mid->args[p])) return false;
       }
     }
-    if (*has_intervening_drop && (mir_op_info[mid->op].effects & MIR_E_FAULTS) != 0 &&
+    if (*has_intervening_drop && (mir_inst_effects(mid) & MIR_E_FAULTS) != 0 &&
         !(mir_call_ext(mid) && m->externs.ptr[mid->imm.a].leaf)) {
       return false;
     }
@@ -682,7 +675,7 @@ bool opt_bytetake(MirModule *m) {
             const MirInst *use = &list->ptr[pi];
             if (!opt_inst_uses(use, v) || (pb == b && pi == i)) continue;
             const bool later = reached[pb] || (pb == b && pi > i);
-            if ((use->op == MOP_Drop && use->nargs == 1) || (use->op == MOP_DropIf && use->nargs == 2 && use->args[1] == v)) {
+            if (mir_drop_plain(use) || (mir_drop_cond(use) && use->args[1] == v)) {
               if (later) { ok = pb == b ? pi > i : mir_tree_dominates(&tree, b, pb); drops[ndrops++] = (DropAt){pb, pi}; }
             } else ok = !later && (use->res == MIR_NONE || mir_is_scalar(m, f->values.ptr[use->res]));
           }

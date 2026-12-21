@@ -55,8 +55,7 @@ static void alt_retag(EmitCx *cx, const MirInst *inst, bool to_variant) {
 bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
-  case MOP_AltNew:
-  case MOP_AltView: {
+  case MOP_AltNew: {
     const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->res));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     uint32_t case_index = inst->imm.b;
@@ -103,8 +102,7 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_AltGet:
-  case MOP_AltTake: {
+  case MOP_AltGet: {
     const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->args[0]));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     const MirAltField *field = &fields->fields[fields->case_start[inst->imm.b] + inst->imm.c];
@@ -136,7 +134,8 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     } else emit_copy_leaf(cx, inst->res, 0, src, 0);
     return true;
   }
-  case MOP_AltPlain: {
+  case MOP_AltRetag: {
+    if (mir_alt_retag_borrow(inst)) { alt_retag(cx, inst, true); return true; }
     const MirTyData *from = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
     const MirTyData *to = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
     if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) {
@@ -147,7 +146,6 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     for (uint32_t l = 0; l < count; l++) emit_copy_leaf(cx, inst->res, l, inst->args[0], l);
     return true;
   }
-  case MOP_AltBorrow: alt_retag(cx, inst, true); return true;
   default: *handled = false; return true;
   }
 }
@@ -158,15 +156,6 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   char env[40], callee[24], lead[48];
   switch ((MirOp)inst->op) {
-  case MOP_ClosureCap: {
-    const MirCaptureSlot *slot = mir_capture_slot(cx->layouts, cx->func, inst->imm.a);
-    if (slot == NULL) { cx->why = "capture out of range"; return false; }
-    if (slot->leaves.len != 0) {
-      emit_pointer(cx, inst->args[0], env, sizeof env);
-      emit_load_value(cx, inst->res, emit_address(cx, env, slot->offset).text);
-    }
-    return true;
-  }
   case MOP_Call:
     if (!mir_call_ind(inst)) { *handled = false; return true; }
     emit_pointer(cx, inst->args[0], env, sizeof env);
@@ -204,12 +193,12 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   char table[24], object[40], callee[24], lead[48], bytes[24];
   switch ((MirOp)inst->op) {
-  case MOP_IfaceNew:
-  case MOP_IfaceBorrow: {
+  case MOP_IfaceNew: {
     MirTy type = emit_value_type(cx, inst->args[0]);
-    bool framed = inst->op == MOP_IfaceBorrow && cx->borrowed != NULL && cx->borrowed[inst->res];
+    bool borrow = mir_iface_is_borrow(inst);
+    bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     if (!vtable_word(cx, inst->imm.a, table, sizeof table)) return false;
-    uint32_t tag = framed ? MIR_IFACE_TAG_VIEW : (inst->op == MOP_IfaceNew ? MIR_IFACE_TAG_OWNED : MIR_IFACE_TAG_BOX);
+    uint32_t tag = framed ? MIR_IFACE_TAG_VIEW : (!borrow ? MIR_IFACE_TAG_OWNED : MIR_IFACE_TAG_BOX);
     if (framed) {
       emit_text_name(object, sizeof object, "i", cx->cur_block, "_", cx->cur_index);
       ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n", inst->res, object);
@@ -319,8 +308,7 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %%v%u, i1 false)\n", to, from, inst->args[2]);
     return true;
   }
-  case MOP_Lit:
-  case MOP_ConstView: {
+  case MOP_Lit: {
     if (mir_lit_str(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : mir_const_view_count(&cx->module->list_consts.ptr[id]);

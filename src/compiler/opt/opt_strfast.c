@@ -631,7 +631,7 @@ static bool sv_is_nonempty_lit(const MirModule *m, const MirInst *const *defs, M
 
 static bool sv_pure_between(const MirBlockData *blk, uint32_t from, uint32_t to) {
   for (uint32_t i = from; i < to; i++) {
-    if ((mir_op_info[blk->insts.ptr[i].op].effects &
+    if ((mir_inst_effects(&blk->insts.ptr[i]) &
          (MIR_E_WRITES | MIR_E_FAULTS | MIR_E_IO | MIR_E_OWNERSHIP | MIR_E_ALLOC)) != 0)
       return false;
   }
@@ -691,7 +691,7 @@ static bool sv_list_val_read_only(const MirFunc *f, uint32_t list_ty_id, uint32_
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *in = &blk->insts.ptr[i];
       if (!opt_inst_uses(in, lv)) continue;
-      if (in->op == MOP_Drop || in->op == MOP_Forget) continue;
+      if (mir_drop_plain(in) || in->op == MOP_Forget) continue;
       if (in->op != MOP_TypeGet || in->imm.a != list_ty_id || in->imm.b != 0 || in->res == MIR_NONE) return false;
       (*nbufs)++;
       *single_buf = in->res;
@@ -719,7 +719,7 @@ static bool sv_only_dropped(const MirFunc *f, MirValue v) {
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *in = &blk->insts.ptr[i];
       if (!opt_inst_uses(in, v)) continue;
-      if (in->op != MOP_Drop && in->op != MOP_Forget) return false;
+      if (!mir_drop_plain(in) && in->op != MOP_Forget) return false;
     }
   }
   return true;
@@ -744,7 +744,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
         if (slot != MIR_NONE) return false;
         slot = in->args[0];
         direct = false;
-      } else if (in->op != MOP_Drop && in->op != MOP_Forget &&
+      } else if (!mir_drop_plain(in) && in->op != MOP_Forget &&
                  !(in->op == MOP_TypeGet && in->imm.a == list_ty_id && in->imm.b == 0)) {
         return false;
       }
@@ -759,7 +759,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
         const MirInst *in = &blk->insts.ptr[i];
         if (!opt_inst_uses(in, slot)) continue;
         if (in->op == MOP_Put && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
-        if (in->op == MOP_DropIf && in->nargs >= 2 && in->args[1] == slot) continue;
+        if (mir_drop_cond(in) && in->args[1] == slot) continue;
         if (in->op == MOP_Take && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
             sv_only_dropped(f, in->res))
           continue;
@@ -785,7 +785,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
     else if (in->op == MOP_TypeGet && in->args[0] == single_buf && in->imm.b == 1) len_v = in->res;
     else if (in->op == MOP_Conv && len_v != MIR_NONE && in->args[0] == len_v) conv_v = in->res;
     else if (in->op == MOP_AltGet && opt_p != MIR_NONE && in->args[0] == opt_p) ptr_v = in->res;
-    else if (in->op == MOP_BoundsChk && in->nargs == 2 && sv_is_const_int(defs, in->args[0], 0) &&
+    else if (mir_key(in) == MOP_BoundsChk && in->nargs == 2 && sv_is_const_int(defs, in->args[0], 0) &&
              (in->args[1] == conv_v || in->args[1] == len_v)) {
       chk_v = in->res;
       chk_idx = i;

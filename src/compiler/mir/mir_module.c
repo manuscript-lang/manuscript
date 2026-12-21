@@ -20,28 +20,27 @@ MIR_KIND_TABLE(unary_names, MIR_UNARY_LIST)
 MIR_KIND_TABLE(cast_names, MIR_CAST_LIST)
 MIR_KIND_TABLE(leaf_names, MIR_WORD_LIST)
 MIR_KIND_TABLE(bin_names, MIR_BIN_LIST)     MIR_KIND_TABLE(ichk_names, MIR_ICHK_LIST)
-MIR_KIND_TABLE(vshuf_names, MIR_VSHUF_LIST)
-MIR_KIND_TABLE(vred_names, MIR_VRED_LIST)
+MIR_KIND_TABLE(vec_names, MIR_VEC_LIST)
 #undef MIR_KNAME
 #undef MIR_KIND_TABLE
 
 static const struct { const char *const *names; uint32_t count; } kind_table[MOP_COUNT] = {
     [MOP_Unary] = {unary_names, MU_COUNT},
-    [MOP_Cast] = {cast_names, MCA_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
-    [MOP_Bin] = {bin_names, MB_COUNT}, [MOP_IBinChk] = {ichk_names, MIC_COUNT},
-    [MOP_VecReduce] = {vred_names, MVR_COUNT}, [MOP_VecShuffle] = {vshuf_names, MVS_COUNT},
+    [MOP_Conv] = {cast_names, MCA_COUNT}, [MOP_Leaf] = {leaf_names, MWD_COUNT},
+    [MOP_Bin] = {bin_names, MB_COUNT}, [MOP_Chk] = {ichk_names, MIC_COUNT},
+    [MOP_Vec] = {vec_names, MV_COUNT},
 };
 
-uint32_t mir_vec_shuffle_source(MirVShuf kind, int64_t amount, uint32_t lanes, uint32_t i) {
+uint32_t mir_vec_shuffle_source(MirVec kind, int64_t amount, uint32_t lanes, uint32_t i) {
   const uint32_t half = lanes / 2;
   switch (kind) {
-  case MVS_ROT: return (uint32_t)(((int64_t)i + amount) % (int64_t)lanes);
-  case MVS_ZIP_LO: return (i & 1) != 0 ? lanes + i / 2 : i / 2;
-  case MVS_ZIP_HI: return (i & 1) != 0 ? lanes + half + i / 2 : half + i / 2;
-  case MVS_EVEN: return 2 * i;
-  case MVS_ODD: return 2 * i + 1;
-  case MVS_REVERSE: return lanes - 1 - i;
-  case MVS_COUNT: break;
+  case MV_ROT: return (uint32_t)(((int64_t)i + amount) % (int64_t)lanes);
+  case MV_ZIP_LO: return (i & 1) != 0 ? lanes + i / 2 : i / 2;
+  case MV_ZIP_HI: return (i & 1) != 0 ? lanes + half + i / 2 : half + i / 2;
+  case MV_EVEN: return 2 * i;
+  case MV_ODD: return 2 * i + 1;
+  case MV_REVERSE: return lanes - 1 - i;
+  default: break;
   }
   return i;
 }
@@ -383,12 +382,13 @@ MirInst mir_inst(MirOp op, MirImm imm, MirValue res, MirLoc loc, MirValue *args,
 
 static bool parks_directly(const MirModule *module, const MirInst *inst) {
   return mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite ||
-         inst->op == MOP_DepthEnter || inst->op == MOP_IfaceDestroy ||
+         inst->op == MOP_IfaceDestroy ||
          (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf);
 }
 bool mir_inst_parks(const MirModule *module, const bool *parks, const MirInst *inst) { return parks_directly(module, inst) || (mir_call_fn(inst) && parks[inst->imm.a]); }
 
 static bool func_parks(const MirModule *module, const MirFunc *func, const bool *known) {
+  if (known == NULL && func->depth_check) return true;
   for (size_t b = 0; b < func->blocks.len; b++)
     for (size_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &func->blocks.ptr[b].insts.ptr[i];
@@ -582,7 +582,7 @@ MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, ui
   for (uint32_t i = 0; i < nargs; i++)
     if (i < callee->nparams && callee->params[i].mode == MM_BORROW && is_variant_of(builder->module, mir_b_ty(builder, args[i]), callee->params[i].ty)) {
       if (plain == NULL) { plain = nargs <= 16 ? stack_args : ms_alloc_zeroed(nargs * sizeof *plain); __builtin_memcpy(plain, args, nargs * sizeof *plain); }
-      plain[i] = mir_b_emit(builder, MOP_AltPlain, &args[i], 1, (MirImm){0}, callee->params[i].ty);
+      plain[i] = mir_b_emit(builder, MOP_AltRetag, &args[i], 1, (MirImm){0}, callee->params[i].ty);
     }
   const MirValue result = mir_b_emit(builder, MOP_Call, plain != NULL ? plain : args, nargs, (MirImm){.tag = MI_FUNC, .a = func}, callee->ret);
   if (plain != NULL && plain != stack_args) ms_free(plain);
@@ -756,3 +756,9 @@ void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, Mi
   if (owns) mir_b_drop(b, mir_b_take(b, at, elem));
   mir_b_store_or_put(b, at, val, owns);
 }
+
+void mir_b_free(MirBuilder *b, MirValue ptr) {
+  const MirTy p = MIR_PTR;
+  (void)mir_b_call_rt(b, mir_extern_get(b->module, ms_span_of_text("msrt_free"), &p, 1, MIR_VOID, true, MR_NONE), &ptr, 1);
+}
+

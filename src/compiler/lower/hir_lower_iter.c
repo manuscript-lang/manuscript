@@ -439,7 +439,7 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
           pd = mir_ty_data(hl->cx->module, pty);
         }
         if (pd != NULL && pd->is_opt && ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_NARROW) != NULL) {
-          addr = mir_b_emit1(hl->b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, pty), MIR_OPT_SOME, 0),
+          addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, pty), MIR_OPT_SOME, 0),
                              MIR_PTR);
         }
         if (out_ty != NULL) *out_ty = to;

@@ -136,7 +136,7 @@ bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (mir_has_static_ref(inst)) {
     const MirRef ref = mir_static_ref(cx->mod->data, inst);
-    if (ref.kind == MREF_RUNTIME && (inst->op == MOP_Shape || ref.runtime.len == 0)) { cx->why = mir_missing_static_ref(inst); return false; }
+    if (ref.kind == MREF_RUNTIME && (mir_static_is_shape(inst) || ref.runtime.len == 0)) { cx->why = mir_missing_static_ref(inst); return false; }
     clx_set(cx, inst->res, 0, clx_ref_address(cx, ref)); return true;
   }
   if (mir_lit_str(inst)) {
@@ -287,7 +287,7 @@ static void alt_retag(ClCx *cx, const MirInst *inst, bool to_variant) {
 bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
-  case MOP_AltNew: case MOP_AltView: {
+  case MOP_AltNew: {
     const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->res));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a); const uint32_t ci = inst->imm.b;
     const bool unit = fields->case_start[ci + 1] == fields->case_start[ci];
@@ -322,7 +322,7 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
     }
     return true;
   }
-  case MOP_AltGet: case MOP_AltTake: {
+  case MOP_AltGet: {
     const MirShape *shape = mir_shape(cx->layouts, clx_value_type(cx, inst->args[0]));
     const MirAltFields *fields = mir_alt_fields(cx->layouts, inst->imm.a);
     const MirAltField *field = &fields->fields[fields->case_start[inst->imm.b] + inst->imm.c];
@@ -339,13 +339,13 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else { tag = clx_get(cx, src, 0); if (clx_reg_type((MirLeaf)shape->leaves.ptr[0]) == CL_I8) tag = cl_cast(f, CL_UEXTEND, CL_I64, tag); }
     clx_set(cx, inst->res, 0, tag); return true;
   }
-  case MOP_AltPlain: {
+  case MOP_AltRetag: {
+    if (mir_alt_retag_borrow(inst)) { alt_retag(cx, inst, true); return true; }
     const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])), *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
     if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->res).len);
     return true;
   }
-  case MOP_AltBorrow: alt_retag(cx, inst, true); return true;
   default: *handled = false; return true;
   }
 }
@@ -408,7 +408,7 @@ static void set_place(ClCx *cx, MirLoc loc, uint32_t body) {
 static bool lower_instruction(ClCx *cx, const MirInst *inst) {
   typedef bool (*OpFn)(ClCx *, const MirInst *, bool *);
   static const OpFn ops[] = {clx_scalar_op, clx_vector_op, clx_checked_op, clx_record_op, clx_data_op, clx_alt_op,
-                             clx_closure_op, clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
+                             clx_iface_op, clx_string_op, clx_memory_op, clx_call_op};
   bool handled = false, ok = true;
   for (size_t i = 0; i < MS_COUNT_OF(ops) && !handled; i++) ok = ops[i](cx, inst, &handled);
   if (!handled) { cx->why = mir_op_info[inst->op].name; return false; }

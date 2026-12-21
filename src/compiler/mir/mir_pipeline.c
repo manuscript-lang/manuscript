@@ -69,13 +69,13 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
     MirInstList out = {0}; bool changed = false;
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
       const MirInst held = func->blocks.ptr[bi].insts.ptr[ii];
-      if (held.op != MOP_Drop || mir_value_ty(func, held.args[0]) != MIR_STR) { mir_inst_list_push(&out, held); continue; }
+      if (!mir_drop_plain(&held) || mir_value_ty(func, held.args[0]) != MIR_STR) { mir_inst_list_push(&out, held); continue; }
       changed = true; if (slot == MIR_NONE) slot = mir_new_value(func, MIR_PTR);
       MirEmit e = {cx->module, func, &out, held.loc}; const MirValue value = held.args[0];
       (void)me_op2(&e, MOP_Store, slot, value, mir_imm_none(), MIR_NONE);
       const MirValue word = me_op1(&e, MOP_Load, me_ptr_add(&e, slot, 8), mir_imm_ty(MIR_INT), MIR_INT);
       const MirValue owns = me_op2(&e, MOP_Cmp, me_op2(&e, MOP_Bin, word, me_int(&e, 62), mir_imm_kind(MB_LSHR), MIR_INT), me_int(&e, 0), mir_imm_cc(MCC_EQ), MIR_BOOL);
-      (void)me_op2(&e, MOP_DropIf, owns, value, mir_imm_none(), MIR_NONE);
+      (void)me_op2(&e, MOP_Drop, owns, value, mir_imm_none(), MIR_NONE);
     }
     commit_block(&func->blocks.ptr[bi], &out, changed);
   }
@@ -88,7 +88,7 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
 static void split_drop_ifs(MirModule *module, MirFunc *func) {
   for (size_t bi = 0; bi < func->blocks.len; bi++)
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
-      if (func->blocks.ptr[bi].insts.ptr[ii].op != MOP_DropIf) continue;
+      if (!mir_drop_cond(&func->blocks.ptr[bi].insts.ptr[ii])) continue;
       const MirInst held = func->blocks.ptr[bi].insts.ptr[ii]; const MirTerm term = func->blocks.ptr[bi].term; const MirLoc term_loc = func->blocks.ptr[bi].term_loc;
       MirInstList rest = {0};
       for (size_t idx = ii + 1; idx < func->blocks.ptr[bi].insts.len; idx++) mir_inst_list_push(&rest, func->blocks.ptr[bi].insts.ptr[idx]);

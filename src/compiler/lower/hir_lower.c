@@ -83,7 +83,7 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
     }
     if (d->is_opt && cur_case == UINT32_MAX && pr.kind != HP_CASE) {
       if (!ptr_is_opt_elem) {
-        addr = mir_b_emit1(hl->b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, cur), MIR_OPT_SOME, 0), MIR_PTR);
+        addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, cur), MIR_OPT_SOME, 0), MIR_PTR);
       }
       ptr_is_opt_elem = false;
       cur = d->elem;
@@ -95,12 +95,12 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
       if (cur_case != UINT32_MAX) {
         if (d->is_opt) {
           if (!ptr_is_opt_elem) {
-            addr = mir_b_emit1(hl->b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, cur), MIR_OPT_SOME, 0), MIR_PTR);
+            addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, cur), MIR_OPT_SOME, 0), MIR_PTR);
           }
           ptr_is_opt_elem = false;
           cur = d->elem;
         } else {
-          addr = mir_b_emit1(hl->b, MOP_PtrAlt, addr, mir_imm_altfield(d->id, cur_case, pr.idx), MIR_PTR);
+          addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(d->id, cur_case, pr.idx), MIR_PTR);
           cur = hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[pr.idx].ty;
         }
         cur_case = UINT32_MAX;
@@ -571,7 +571,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         if (mir_needs_drop(cx->module, dty)) {
           if (s.local != HIR_NO_LOCAL) {
             const MirValue f = slots[s.local] != MIR_NONE ? mir_b_load(&b, slots[s.local], MIR_BOOL) : mir_b_use_var(&b, vars[s.local]);
-            (void)mir_b_emit2(&b, MOP_DropIf, f, v, mir_imm_none(), MIR_NONE);
+            (void)mir_b_emit2(&b, MOP_Drop, f, v, mir_imm_none(), MIR_NONE);
           } else {
             mir_b_drop(&b, v);
           }
@@ -616,9 +616,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const MirValue val = hl_emit_rvalue(&hl, &rv, dty, s.ast);
         if (val == MIR_NONE) { ok = false; break; }
         const MirInstList *cur_il = &b.func.blocks.ptr[b.cur].insts;
-        const MirOp last_op = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? cur_il->ptr[cur_il->len - 1].op : MOP_Const;
-        const bool is_const_view = rv.kind == HRV_REF && last_op == MOP_ConstView;
-        const bool is_fresh_box = last_op == MOP_Clone || last_op == MOP_IfaceNew || last_op == MOP_IfaceBorrow || last_op == MOP_IfaceOwn;
+        const MirInst *last_inst = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? &cur_il->ptr[cur_il->len - 1] : NULL;
+        const MirOp last_op = last_inst != NULL ? (MirOp)last_inst->op : MOP_Const;
+        const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL && mir_lit_view(last_inst);
+        const bool is_fresh_box = last_op == MOP_Clone || last_op == MOP_IfaceNew || last_op == MOP_IfaceOwn;
         hl_store_place(&hl, s.dst, val);
         if (rv.kind == HRV_ADDR_OF && rv.a.place < hfn->places.len && s.dst < hfn->places.len &&
             hfn->places.ptr[s.dst].proj_len == 0 && hl_place_is_c_view(&hl, rv.a.place)) {
@@ -684,7 +685,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           const MirTyData *ad = aty != MIR_NONE ? mir_ty_data(cx->module, aty) : NULL;
           const HirPlaceResult pr = lower_target_place(cx, &inst->target);
           if (pr == HIR_PLACE_NULLABLE && ad != NULL && ad->is_opt) {
-            const MirValue some_p = mir_b_emit1(&b, MOP_PtrAlt, addr, mir_imm_altfield(mir_b_opt_alt(&b, aty), MIR_OPT_SOME, 0), MIR_PTR);
+            const MirValue some_p = mir_b_emit1(&b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(&b, aty), MIR_OPT_SOME, 0), MIR_PTR);
             addr = mir_b_select(&b, mir_b_opt_is_some(&b, mir_b_load(&b, addr, aty)), some_p, mir_b_ptr_null(&b));
           }
           mir_b_ret(&b, addr);

@@ -352,7 +352,7 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   MirBuilder b;
   const MirValue block = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
   (void)mir_b_call1(&b, silent, block);
-  (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
+  mir_b_free(&b, block);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
 }

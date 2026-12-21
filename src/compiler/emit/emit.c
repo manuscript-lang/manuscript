@@ -243,7 +243,7 @@ static bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
     for (uint32_t i = 0; pure && i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
       pure = mir_call_fn(inst) ? emit_hint_pure(cx, hints, inst->imm.a)
-                               : mir_op_info[inst->op].effects == 0 && !mir_op_is_call((MirOp)inst->op);
+                               : mir_inst_effects(inst) == 0 && !mir_op_is_call((MirOp)inst->op);
     }
   }
   if (pure) pure = acyclic_from(func, MS_ARENA_NEW_ARRAY(&hints->arena, uint8_t, func->blocks.len ? func->blocks.len : 1), 0);
@@ -334,7 +334,6 @@ static const char INTRINSICS[] =
 static const struct { const char *name, *decl; } BUILTINS[EMIT_BUILTIN_COUNT] = {
     [EMIT_ALLOC] = {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
     [EMIT_REALLOC] = {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
-    [EMIT_FREE] = {"msrt_free", "declare void @msrt_free(ptr)\n"},
     [EMIT_STRING_FREE] = {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},
     [EMIT_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", "declare void @msrt_post_int_overflow() cold nounwind\n"},
     [EMIT_POST_INT_RANGE] = {"msrt_post_int_range", "declare void @msrt_post_int_range() cold nounwind\n"},
