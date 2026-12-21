@@ -310,7 +310,7 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	).to_int()
 	ex = take_ex(slot)
 	free_ex_slot(slot)
-	void ms_serve_rt_conn_slot(rt_conn, 0)
+	void ms_serve_rt_conn_slot(rt_conn, false)
 
 	ng := cptr.read().ng
 	if sp.read().reset == 0 and ng != null {
@@ -339,7 +339,7 @@ fn spawn_h2_stream(cptr Ptr[H2Conn], ev &MsH2Event) Void {
 	c.stream_count += 1
 	ms_serve_rt_conn_set(rc, CONN_SET_H2_ACTIVE_STREAMS, c.stream_count)
 
-	tid := ms_serve_rt_spawn(c_fn(h2_stream_entry), sp, 1)
+	tid := ms_serve_rt_spawn(c_fn(h2_stream_entry), sp, true)
 
 	if tid == 0 {
 		close_h2_stream(cptr, sp)
@@ -419,7 +419,7 @@ fn new_h2_conn(rt_conn Ptr[ServeConn], ng Ptr[H2Session]) Ptr[H2Conn] {
 	))
 	ms_serve_rt_conn_set_h2_state(rt_conn, ng, out_tok)
 
-	writer := ms_serve_rt_spawn(c_fn(h2_writer_loop), cptr, 0)
+	writer := ms_serve_rt_spawn(c_fn(h2_writer_loop), cptr, false)
 	var c = cptr.read()
 	c.writer_task = writer
 	return cptr

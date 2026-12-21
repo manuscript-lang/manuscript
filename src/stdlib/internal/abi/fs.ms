@@ -83,7 +83,7 @@ export extern fn msstd_fs_open(
 
 export extern fn msstd_fs_stat_raw(path Bytes, follow Bool) MsFsStatRaw!
 
-export extern fn msstd_fs_exists(path String, follow Bool) Int!
+export extern fn msstd_fs_exists(path String, follow Bool) Bool!
 
 export extern fn msstd_fs_scandir_typed(path Bytes) List[MsFsDirEntry]!
 

@@ -1,8 +1,6 @@
 // ms: allow_effect ffi
 
 import (
-	pointer_to from "@std/c.ms",
-
 	ms_wide_divide, msrt_bits_count_ones, msrt_bits_leading_zeros,
 	msrt_bits_rotate_left, msrt_bits_rotate_right, msrt_bits_trailing_zeros,
 	msrt_bits_wrapping_add, msrt_bits_wrapping_multiply,
@@ -178,7 +176,7 @@ export fn divide_wide(high, low, divisor UInt64) WordDivision! {
 	}
 
 	var rem UInt64 = 0
-	quot := ms_wide_divide(high, low, divisor, pointer_to(rem))
+	quot := ms_wide_divide(high, low, divisor, rem)
 	return ok(WordDivision(quotient: quot, remainder: rem))
 }
 
@@ -189,7 +187,7 @@ export fn remainder_wide(high, low, divisor UInt64) UInt64! {
 	if divisor == 0 { return error(invalid_input()) }
 
 	var rem UInt64 = 0
-	void ms_wide_divide(high % divisor, low, divisor, pointer_to(rem))
+	void ms_wide_divide(high % divisor, low, divisor, rem)
 	return ok(rem)
 }
 

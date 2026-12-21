@@ -175,7 +175,7 @@ export extern fn ms_host_resident_memory() UInt!
 
 export extern fn ms_host_cpu_count() UInt
 
-export extern fn ms_process_heap_stats(used, committed Ptr[UInt]) Void
+export extern fn ms_process_heap_stats(var used, committed &UInt) Void
 
 // The runtime's allocation counts and MIR operation count.
 export extern fn msstd_core_runtime_counts() RuntimeCounts

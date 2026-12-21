@@ -137,13 +137,13 @@ export extern fn ms_serve_rt_conn_get(conn Ptr[ServeConn], which Int) Int
 
 export extern fn ms_serve_rt_conn_set(conn Ptr[ServeConn], which, val Int) Void
 
-// Takes (`on` 1, returns 0 when the server is full) or gives back (`on` 0) the
-// connection's place under the server's connection limit.
-export extern fn ms_serve_rt_conn_slot(conn Ptr[ServeConn], on UInt8) UInt8
+// Takes (`on` true, returns false when the server is full) or gives back (`on` false)
+// the connection's place under the server's connection limit.
+export extern fn ms_serve_rt_conn_slot(conn Ptr[ServeConn], on Bool) Bool
 
-// Lists (`on` 1) or unlists (`on` 0) the connection as idle; unlisting returns 1 when
-// the server already took it.
-export extern fn ms_serve_rt_conn_idle(conn Ptr[ServeConn], on UInt8) UInt8
+// Lists (`on` true) or unlists (`on` false) the connection as idle; unlisting returns
+// true when the server already took it.
+export extern fn ms_serve_rt_conn_idle(conn Ptr[ServeConn], on Bool) Bool
 
 export extern fn ms_serve_rt_conn_handshake(conn Ptr[ServeConn]) UInt8
 
@@ -179,7 +179,7 @@ export extern fn ms_h2_send_pending(
 export extern fn ms_serve_rt_spawn[T](
 	entry CFn[fn(Ptr[T]) Void],
 	arg Ptr[T],
-	detached UInt8,
+	detached Bool,
 ) UInt64
 
 export extern fn ms_serve_rt_task_join(handle UInt64) Void

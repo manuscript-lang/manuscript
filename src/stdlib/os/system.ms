@@ -2,7 +2,6 @@
 // ms: allow_effect std.env.read
 
 import (
-	pointer_to from "@std/c.ms",
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
@@ -218,7 +217,7 @@ export fn memory_usage() MemoryUsage! {
 	resident := ms_host_resident_memory()?
 	var used UInt = 0
 	var committed UInt = 0
-	ms_process_heap_stats(pointer_to(used), pointer_to(committed))
+	ms_process_heap_stats(used, committed)
 
 	total := resident
 	ext := if total > committed { total - committed } else { 0 }

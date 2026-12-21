@@ -48,10 +48,7 @@ fn decimal_split(value Decimal) Scaled {
 	neg := hi < 0
 	mag := if neg { neg128(lo, hi) } else { Pair128(lo, hi) }
 	return Scaled(
-		coeff: msstd_big_from_u128(
-			mag.lo, mag.hi.to_uint64_wrapping(), if neg { 1 } else { 0 }
-		),
-		exp: e,
+		coeff: msstd_big_from_u128(mag.lo, mag.hi.to_uint64_wrapping(), neg), exp: e
 	)
 }
 
@@ -410,8 +407,8 @@ export fn msstd_decimal_to_fixed(
 
 // The decimal that `text` spells exactly; malformed or out-of-range text is `EBADMSG`.
 export fn decimal_parse(text &String) Decimal! {
-	var value = msstd_decimal_from_int(0)
-	if msstd_decimal_parse(text, value) != 0 { return error(invalid_data()) }
+	value := msstd_decimal_parse(text)
+	if value != null { return ok(value) }
 
-	return ok(value)
+	return error(invalid_data())
 }

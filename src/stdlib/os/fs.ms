@@ -732,7 +732,7 @@ export fn stat(path &PathLike, follow_links Bool = true) FileInfo! {
 // `false` unless `follow_links` is False.
 // ms: effect std.fs.read
 export fn exists(path &PathLike, follow_links Bool = true) Bool! {
-	return ok(fs_abi.msstd_fs_exists(path.path_text(), follow_links)? != 0)
+	return fs_abi.msstd_fs_exists(path.path_text(), follow_links)
 }
 
 // Returns the host's temporary directory path, without creating or checking it.

@@ -177,10 +177,10 @@ export extern fn msstd_decimal_parts(
 
 export extern fn msstd_decimal_make(lo UInt64, hi, exp Int) Decimal
 
-// Parses `text` into `value`; a nonzero status means the text is not exactly a Decimal.
-export extern fn msstd_decimal_parse(text String, var value &Decimal) UInt8
+// Parses `text` as a Decimal, or null when the text is not exactly a Decimal.
+export extern fn msstd_decimal_parse(text String) Decimal?
 
-export extern fn ms_wide_divide(high, low, divisor UInt64, remainder Ptr[UInt64]) UInt64
+export extern fn ms_wide_divide(high, low, divisor UInt64, var remainder &UInt64) UInt64
 
 export extern fn msstd_math_ceil(value Float) Float
 
@@ -224,7 +224,7 @@ export extern fn msstd_big_is_odd(hold value BigInt) Bool
 
 export extern fn msstd_big_ctz(hold value BigInt) Int
 
-export extern fn msstd_big_from_u128(lo, hi UInt64, neg UInt8) BigInt
+export extern fn msstd_big_from_u128(lo, hi UInt64, neg Bool) BigInt
 
 export extern fn msstd_big_to_u128(hold value BigInt, var lo &UInt64, var hi &Int) Void
 
@@ -414,8 +414,8 @@ export extern fn msrt_shared_retain(value Ptr[UInt8]?) Void
 // Drops one reference; the last one drops the value and frees the block. Ignores null.
 export extern fn msrt_shared_release(value Ptr[UInt8]?) Void
 
-// 1 when the caller holds the only reference.
-export extern fn msrt_shared_unique(value Ptr[UInt8]?) UInt8
+// True when the caller holds the only reference.
+export extern fn msrt_shared_unique(value Ptr[UInt8]?) Bool
 
 // Frees the block shell after `take()` has moved the value out, without dropping
 // `value`.

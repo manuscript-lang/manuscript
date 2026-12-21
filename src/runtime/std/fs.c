@@ -245,7 +245,7 @@ uint8_t msstd_fs_stat_raw(const MsBytes *path, uint8_t follow, MsFsStatRaw *out,
   if (j.status == MS_STATUS_OK) fill_stat_raw(out, &j.stat);
   return ms_fs_finish(&j, j.path, err);
 }
-uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, int64_t *out, MsErr *err) {
+uint8_t msstd_fs_exists(const MsString *path, uint8_t follow, uint8_t *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   j.op = J_EXISTS;
   j.flag = follow;
