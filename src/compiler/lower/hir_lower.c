@@ -540,7 +540,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         bool self_closer = false;
         if (s.dst < hfn->places.len) {
           const HirLocal root = hfn->places.ptr[s.dst].root;
-          if (hfn->places.ptr[s.dst].proj_len == 0 && (local_tys[root] == MIR_PTR || borrowed_local[root] != 0)) break;
+          if ((hfn->places.ptr[s.dst].proj_len == 0 || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0) &&
+              (local_tys[root] == MIR_PTR || borrowed_local[root] != 0)) break;
           if (hfn->places.ptr[s.dst].proj_len == 0) {
             if (is_drop && root == 0) {
               if (!stub->closer) break;
