@@ -27,10 +27,6 @@ fn move ZlibEncoder.drop() Void {
 	ms_zlib_encoder_free(self.raw)
 }
 
-fn move ZlibEncoder.close() Void! {
-	return ok()
-}
-
 fn var ZlibEncoder.encode(data &Bytes, flush Int, max_bytes UInt?) Bytes! {
 	return ms_zlib_encode(self.raw, data, flush, limit_of(max_bytes))
 }
@@ -63,10 +59,6 @@ export type ZlibDecoder {
 
 fn move ZlibDecoder.drop() Void {
 	ms_zlib_decoder_free(self.raw)
-}
-
-fn move ZlibDecoder.close() Void! {
-	return ok()
 }
 
 fn var ZlibDecoder.step(data &Bytes, eof Bool) Bytes! {

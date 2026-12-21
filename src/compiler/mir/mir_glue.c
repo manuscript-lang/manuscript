@@ -396,7 +396,7 @@ static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLa
 
 /* ---- demand analysis, planning, and driver ---- */
 
-typedef struct GlDemand { MirBits drops, clones, slots, blocks, closures; bool block_clone_deny; } GlDemand;
+typedef struct GlDemand { MirBits drops, clones, slots, block_drops, block_clones, closures; bool block_clone_deny; } GlDemand;
 static void want(MirBits *set, MirTy ty) { if (ty != MIR_NONE) mir_bits_set(set, mir_ty_unscoped(ty)); }
 static MirTy arg_type(const MirFunc *func, const MirInst *inst, uint32_t index) { return index < inst->nargs ? mir_value_ty(func, inst->args[index]) : MIR_NONE; }
 
@@ -433,7 +433,8 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
 static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *layouts, GlDemand *demand) {
   const uint32_t ntypes = (uint32_t)module->types.kinds.len, nfuncs = (uint32_t)module->funcs.len;
   MirBits drops = mir_bits_new(arena, ntypes), clones = mir_bits_new(arena, ntypes), seen = mir_bits_new(arena, ntypes);
-  demand->slots = mir_bits_new(arena, ntypes); demand->blocks = mir_bits_new(arena, ntypes);
+  demand->slots = mir_bits_new(arena, ntypes);
+  demand->block_drops = mir_bits_new(arena, ntypes); demand->block_clones = mir_bits_new(arena, ntypes);
   demand->closures = mir_bits_new(arena, nfuncs); demand->block_clone_deny = false;
   MirIdList keys = {0};
   for (uint32_t fi = 0; fi < nfuncs; fi++)
@@ -450,13 +451,13 @@ static void collect_demand(MsArena *arena, const MirModule *module, MirLayouts *
   mir_idlist_free(&keys);
   for (size_t i = 0; i < module->vtables.len; i++) {
     const MirVtable *vt = &module->vtables.ptr[i];
-    if (vt->close_drop != 0) demand->block_clone_deny = true; else want(&demand->blocks, vt->data_ty);
+    if (vt->close_drop == 0) want(&demand->block_drops, vt->data_ty);
+    if (vt->close_drop != 0 || vt->deny_clone) demand->block_clone_deny = true; else want(&demand->block_clones, vt->data_ty);
   }
-  MirBits addressed = mir_bits_new(arena, ntypes), closed = mir_bits_new(arena, ntypes);
-  merge_bits(&addressed, &demand->slots); merge_bits(&addressed, &demand->blocks); close_into(module, &addressed, &closed);
+  merge_bits(&drops, &demand->slots); merge_bits(&drops, &demand->block_drops);
+  merge_bits(&clones, &demand->slots); merge_bits(&clones, &demand->block_clones);
   demand->drops = mir_bits_new(arena, ntypes); demand->clones = mir_bits_new(arena, ntypes);
   close_into(module, &drops, &demand->drops); close_into(module, &clones, &demand->clones);
-  merge_bits(&demand->drops, &closed); merge_bits(&demand->clones, &closed);
 }
 
 static bool back_end_copies(const MirModule *module, MirTy ty) {
@@ -481,9 +482,12 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
     if (!mir_bits_test(&demand.slots, ty) || !missing(glue, MG_SLOT_COPY, ty, 0)) continue;
     (void)slot_glue(module, glue, MG_SLOT_DROP, ty); (void)slot_glue(module, glue, MG_SLOT_COPY, ty); made = true;
   }
-  for (uint32_t ty = 0; ty < demand.blocks.nbits; ty++) {
-    if (!mir_bits_test(&demand.blocks, ty) || !missing(glue, MG_BLOCK_DROP, ty, 0)) continue;
-    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_addr_glue(module, &layouts, MG_BLOCK_DROP, ty));
+  for (uint32_t ty = 0; ty < demand.block_drops.nbits; ty++) {
+    if (!mir_bits_test(&demand.block_drops, ty) || !missing(glue, MG_BLOCK_DROP, ty, 0)) continue;
+    mirgl_record(glue, MG_BLOCK_DROP, ty, 0, mirgl_make_addr_glue(module, &layouts, MG_BLOCK_DROP, ty)); made = true;
+  }
+  for (uint32_t ty = 0; ty < demand.block_clones.nbits; ty++) {
+    if (!mir_bits_test(&demand.block_clones, ty) || !missing(glue, MG_BLOCK_CLONE, ty, 0)) continue;
     mirgl_record(glue, MG_BLOCK_CLONE, ty, 0, mirgl_make_addr_glue(module, &layouts, MG_BLOCK_CLONE, ty)); made = true;
   }
   if (demand.block_clone_deny && missing(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)) {

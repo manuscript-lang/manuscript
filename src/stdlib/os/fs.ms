@@ -675,14 +675,13 @@ export fn list(path &PathLike, max_entries UInt?) List[DirectoryEntry]! {
 
 // A slot among the few in-flight copies of large write payloads. The blocking pool has
 // a few threads, so a caller that would copy a large payload parks until a slot is free
-// instead of piling copies up; closing it frees the slot.
+// instead of piling copies up; dropping it frees the slot.
 type WritePermit {
 	held Bool
 }
 
-fn move WritePermit.close() Void! {
+fn move WritePermit.drop() Void {
 	if self.held {
-		self.held = false
 		void fs_abi.msstd_fs_pool(false, 0)
 	}
 }

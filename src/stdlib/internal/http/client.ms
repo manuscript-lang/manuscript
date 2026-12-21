@@ -130,10 +130,8 @@ fn var CurlBodyReader.emit_pending_slice() Bytes {
 fn var CurlBodyReader.ensure_decoder() Void! {
 	if not self.body.gzip or self.decoder_init { return ok() }
 
-	old := self.decoder
 	self.decoder = open_gzip_decoder(self.body.transfer, self.body.max_response_bytes)?
 	self.decoder_init = true
-	void old.close()
 }
 
 fn var CurlBodyReader.next_chunk() Bytes?! {
@@ -202,7 +200,6 @@ fn var CurlBodyReader.plain_chunk(chunk Bytes) Bytes?! {
 
 fn move CurlBodyReader.close() Void! {
 	self.closed = true
-	void self.decoder.close()
 	return self.body.close()
 }
 

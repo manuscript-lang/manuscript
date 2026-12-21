@@ -27,14 +27,11 @@ type ShieldGuard {
 	active Bool
 }
 
-fn move ShieldGuard.close() Void! {
-	if self.active {
-		self.active = false
-		msrt_shield_exit()
-	}
+fn move ShieldGuard.drop() Void {
+	if self.active { msrt_shield_exit() }
 }
 
-// Keeps cancellation away from a task until the guard closes.
+// Keeps cancellation away from a task until the guard is dropped.
 export fn ws_shield_enter() ShieldGuard {
 	msrt_shield_enter()
 	return ShieldGuard(active: true)
@@ -51,17 +48,16 @@ fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
 }
 
 export type ReadGuard {
-	active Bool
-	shared Ptr[WsShared]?
+	shared Ptr[WsShared]
 }
 
-fn move ReadGuard.close() Void! {
-	sh := self.shared
-	self.shared = null
-	if not self.active or sh == null { return }
+fn move ReadGuard.drop() Void {
+	lock := buf_slot_ref[WsShared](self.shared).lock
+	msrt_spin_lock(lock)
 
-	self.active = false
-	with_shared(sh, fn(var s &WsShared) Void { s.reading = false })
+	var s = buf_slot_ref[WsShared](self.shared)
+	s.reading = false
+	msrt_spin_unlock(lock)
 }
 
 export type FlushGuard {

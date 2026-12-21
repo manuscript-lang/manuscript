@@ -277,7 +277,7 @@ typedef struct MirDescGlue { MirTy ty; uint32_t eq, hash; } MirDescGlue;
 MS_LIST_DEFINE(MirDescGlueList, mir_desc_glue_list, MirDescGlue)
 
 typedef struct MirVtable {
-  MsName name; uint32_t iface, *methods, nmethods; MirTy data_ty; uint32_t close_drop; uint64_t type_id;
+  MsName name; uint32_t iface, *methods, nmethods; MirTy data_ty; uint32_t close_drop; uint64_t type_id; bool deny_clone;
 } MirVtable;
 MS_LIST_DEFINE(MirVtableList, mir_vtable_list, MirVtable)
 

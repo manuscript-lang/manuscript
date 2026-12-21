@@ -61,10 +61,8 @@ export type TlsCtxGuard {
 	ctx Ptr[TlsCtx]?
 }
 
-fn move TlsCtxGuard.close() Void! {
-	ctx := self.ctx
-	self.ctx = null
-	if ctx != null { ms_net_tls_ctx_release(ctx) }
+fn move TlsCtxGuard.drop() Void {
+	if self.ctx != null { ms_net_tls_ctx_release(self.ctx) }
 }
 
 fn var TlsCtxGuard.take() Ptr[TlsCtx]? {

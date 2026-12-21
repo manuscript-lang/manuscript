@@ -124,6 +124,9 @@ void hl_emit_fault_site(HirLowerCtx *hl, MirValue checked) {
 }
 
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
+  /* A stdlib `drop` hook runs during unwind without pausing `msrt_unwinding`, so checking the flag
+   * after a call inside `drop` would abort cleanup mid-way (e.g. leaking Table.index or a spinlock). */
+  if (hl->is_drop && !hl->stub->closer) return;
   if (hl->cx->unwinding == MIR_NONE) {
     hl->cx->unwinding = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
   }

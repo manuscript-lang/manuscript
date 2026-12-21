@@ -1,6 +1,7 @@
 /* Unit tests for compiler/lower/hir_lower.c: direct HIR -> pure SSA MIR lowering + mir_verify_module. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "overlay_source.h"
 #include "base/arena.h"
 #include "base/intern.h"
@@ -11,6 +12,16 @@
 #include "compiler/mir/mir_pass.h"
 #include "compiler/hir/hir.h"
 #include "compiler/project/project.h"
+
+static bool span_has(MsSpan s, const char *needle) {
+  const size_t n = strlen(needle);
+  if (n == 0) return true;
+  if (s.len < n) return false;
+  for (size_t i = 0; i + n <= s.len; i++) {
+    if (memcmp(s.ptr + i, needle, n) == 0) return true;
+  }
+  return false;
+}
 
 static int failures = 0;
 
@@ -793,6 +804,116 @@ int main(void) {
       }
     }
     CHECK(decode_takes_dying);
+    ms_strbuild_free(&err);
+    mir_module_free(&mod);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* Case 25: non-Clonable drop() type boxed in an interface denies vtable clone without a dummy close(),
+   * and a standard type defining both drop() and close() is rejected at lowering. */
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    const MsSpan file = test_overlay_path(&arena, "hir_lower_vtable_deny_clone.ms");
+    const char *src =
+        "import HashAlgorithm, Hasher from \"@std/crypto/crypto.ms\"\n"
+        "fn main() Int {\n"
+        "  var m = {\"a\": 1}\n"
+        "  var h = HashAlgorithm.Sha256.hasher()\n"
+        "  h.update(\"a\".to_bytes())\n"
+        "  return (h.finish().length().to_int() or 0) + (m.get(\"a\") or 0)\n"
+        "}\n";
+    const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
+    const MsOverlay overlay = {.files = &entry, .count = 1};
+    const MsLoadOptions load_opts = {.overlay = &overlay};
+    MsGraph graph = {0};
+    ms_project_load(&arena, &names, file, &load_opts, &graph);
+    CHECK(graph.diagnostic_count == 0);
+    MsCheckProgram prog = {0};
+    const MsCheckOptions chk_opts = {0};
+    ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+    ms_hir_check(&prog);
+    CHECK(prog.diagnostics.len == 0);
+    MirModule mod = {0};
+    mir_module_init(&mod);
+    MsStrBuild err = ms_strbuild_new();
+    CHECK(ms_lower_program(&prog, 0, &mod, &err));
+    MirVerifyErrors verrs = {0};
+    const bool verified = mir_verify_module(&mod, false, &verrs);
+    if (!verified && verrs.errors.len > 0) {
+      MsStrBuild msg = ms_strbuild_new();
+      mir_verify_error_text(&verrs.errors.ptr[0], &msg);
+      const MsSpan ms = ms_strbuild_span(&msg);
+      (void)fprintf(stderr, "Case 25 mir_verify failed: %.*s\n", (int)ms.len, (const char *)ms.ptr);
+      ms_strbuild_free(&msg);
+    }
+    CHECK(verified);
+    mir_verify_errors_free(&verrs);
+    bool found_hasher_vt = false;
+    for (size_t vi = 0; vi < mod.vtables.len; vi++) {
+      const MirVtable *vt = &mod.vtables.ptr[vi];
+      const MsSpan vname = ms_names_span(&mod.names, vt->name);
+      if (span_has(vname, "DigestHasher") && span_has(vname, "Hasher")) {
+        found_hasher_vt = true;
+        CHECK(vt->close_drop == 0);
+        CHECK(vt->deny_clone);
+      }
+    }
+    CHECK(found_hasher_vt);
+    bool checked_drop_hook = false;
+    for (size_t ti = 0; ti < mod.type_defs.len; ti++) {
+      if (mod.type_defs.ptr[ti].drop_fn1 == 0) continue;
+      checked_drop_hook = true;
+      const MirFunc *df = &mod.funcs.ptr[mod.type_defs.ptr[ti].drop_fn1 - 1];
+      for (size_t bi = 0; bi < df->blocks.len; bi++) {
+        const MirBlockData *bb = &df->blocks.ptr[bi];
+        for (size_t ii = 0; ii < bb->insts.len; ii++) {
+          const MirInst *in = &bb->insts.ptr[ii];
+          if (mir_call_ext(in) && in->imm.a < mod.externs.len) {
+            CHECK(mod.externs.ptr[in->imm.a].role != MR_UNWINDING);
+          }
+        }
+      }
+    }
+    CHECK(checked_drop_hook);
+    ms_strbuild_free(&err);
+    mir_module_free(&mod);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    const MsSpan file = test_overlay_path(&arena, "hir_lower_dual_drop_close.ms");
+    const char *src =
+        "type Dual { raw Int }\n"
+        "fn move Dual.drop() Void { return }\n"
+        "fn move Dual.close() Void! { return ok() }\n"
+        "fn main() Void! {\n"
+        "  _d := Dual(1)\n"
+        "}\n";
+    const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(src)};
+    const MsOverlay overlay = {.files = &entry, .count = 1};
+    const MsLoadOptions load_opts = {.overlay = &overlay};
+    MsGraph graph = {0};
+    ms_project_load(&arena, &names, file, &load_opts, &graph);
+    CHECK(graph.diagnostic_count == 0);
+    MsCheckProgram prog = {0};
+    const MsCheckOptions chk_opts = {0};
+    ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+    ms_hir_check(&prog);
+    CHECK(prog.diagnostics.len == 0);
+    prog.user_modules = 0;
+    MirModule mod = {0};
+    mir_module_init(&mod);
+    MsStrBuild err = ms_strbuild_new();
+    CHECK(!ms_lower_program(&prog, 0, &mod, &err));
+    CHECK(span_has(ms_strbuild_span(&err), "cannot define both `drop` and `close`"));
     ms_strbuild_free(&err);
     mir_module_free(&mod);
     ms_check_program_free(&prog);

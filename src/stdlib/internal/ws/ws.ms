@@ -430,7 +430,7 @@ fn ws_session_receive(
 		return error(Error("websocket: concurrent receive", kind: "EIO"))
 	}
 
-	rguard := ReadGuard(shared: sh, active: true)
+	rguard := ReadGuard(shared: sh)
 	return receive_loop(native, decoder)
 }
 
