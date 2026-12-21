@@ -32,12 +32,14 @@ static void sf_note_def(SfEnv *e, const MirInst *i) {
   if (mir_const_int(i)) { sv->has_const = true; sv->bits = i->imm.i; }
   else if (mir_const_bool(i)) { sv->has_const = true; sv->bits = i->imm.a != 0; }
   else if (i->op == MOP_PtrField) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b) : -1;
-  else if (i->op == MOP_ConstView) sv->bits = i->imm.tag == MI_INT ? (int64_t)mir_const_view_count(&e->m->list_consts.ptr[i->imm.i]) : -1;
+  else if (mir_lit_view(i)) sv->bits = (int64_t)mir_const_view_count(&e->m->list_consts.ptr[i->imm.i]);
+  else if (i->op == MOP_Lit) sv->bits = -1;
+  else if (i->op == MOP_Unary) sv->bits = (int64_t)i->imm.a;
   else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
   else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
-  else if ((i->op == MOP_AltNew || i->op == MOP_AltView) && i->imm.tag == MI_CASE) {
+  else if (i->op == MOP_AltNew && i->imm.tag == MI_CASE) {
     bool plain = true;
-    for (uint32_t k = 0; k < i->nargs && plain && i->op == MOP_AltNew; k++) plain = !mir_needs_drop(e->m, e->f->values.ptr[i->args[k]]);
+    for (uint32_t k = 0; k < i->nargs && plain && !mir_alt_is_view(i); k++) plain = !mir_needs_drop(e->m, e->f->values.ptr[i->args[k]]);
     sv->is_alt = true; sv->alt_plain = plain; sv->alt_case = i->imm.b; sv->alt_nargs = i->nargs; sv->alt_args = i->args;
   }
 }
@@ -84,9 +86,13 @@ static MirValue sf_value_at(SfEnv *e, OptInstVec *out, MirValue addr, MirLoc loc
 static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   SfEnv *e = fold->env; int64_t p = 0, q = 0;
   switch (mir_key(inst)) {
-  case MOP_Not:
-    if (sf_ci(e, inst->args[0], &p)) return sf_set_const(fold, inst, true, p == 0);
-    { const SfVal *d = sf_def(e, inst->args[0]); return d != NULL && d->op == MOP_Not ? sf_alias_to(fold, inst, d->a0) : true; }
+  case MOP_Unary:
+    if (inst->imm.a == MU_NOT) {
+      if (sf_ci(e, inst->args[0], &p)) return sf_set_const(fold, inst, true, p == 0);
+      const SfVal *d = sf_def(e, inst->args[0]);
+      return d != NULL && d->op == MOP_Unary && d->bits == MU_NOT ? sf_alias_to(fold, inst, d->a0) : true;
+    }
+    return true;
   case MOP_And: case MOP_Or: case MOP_Xor: {
     if (mir_ty_data(e->m, mir_value_ty(e->f, inst->res))->kind == MK_VEC) return true;
     const MirValue x = inst->args[0], y = inst->args[1];
@@ -106,7 +112,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     return true;
   }
   case MOP_Conv:
-    return inst->nargs == 1 && inst->res != MIR_NONE && e->f->values.ptr[inst->args[0]] == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, inst->args[0]) : true;
+    return inst->imm.tag == MI_NONE && inst->nargs == 1 && inst->res != MIR_NONE && e->f->values.ptr[inst->args[0]] == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, inst->args[0]) : true;
   case MOP_Cmp:
     /* A mask is not a scalar constant, and NaN need not equal itself. */
     if (inst->imm.tag != MI_CC || mir_value_ty(e->f, inst->res) != MIR_BOOL || mir_operand_is_float(e->m, e->f, inst)) return true;
@@ -183,7 +189,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
   }
   case MOP_AltGet: {
     const SfVal *d = inst->nargs > 0 ? sf_def(e, inst->args[0]) : NULL;
-    return d != NULL && d->is_alt && d->alt_plain && inst->imm.tag == MI_ALTFIELD && inst->imm.b == d->alt_case &&
+    return !mir_alt_is_take(inst) && d != NULL && d->is_alt && d->alt_plain && inst->imm.tag == MI_ALTFIELD && inst->imm.b == d->alt_case &&
            inst->res != MIR_NONE && inst->imm.c < d->alt_nargs ? sf_alias_to(fold, inst, d->alt_args[inst->imm.c]) : true;
   }
   case MOP_Leaf:
@@ -192,7 +198,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
       for (int hop = 0; hop < 8; hop++) {
         const SfVal *d = sf_def(e, v);
         if (d == NULL) break;
-        if (d->op == MOP_ConstView && d->bits >= 0) return sf_set_const(fold, inst, false, d->bits);
+        if (d->op == MOP_Lit && d->bits >= 0) return sf_set_const(fold, inst, false, d->bits);
         if (d->op == MOP_MoveOut || d->op == MOP_Clone) { v = d->a0; continue; }
         if (d->op == MOP_TypeGet && d->bits >= 0) {
           const SfVal *t = sf_def(e, d->a0);
@@ -495,7 +501,7 @@ static bool sm_put_takes(MirFunc *f) {
           break;
         }
         if (opt_inst_uses(take, slot)) break;
-        if (mir_op_info[take->op].effects != 0) {
+        if (mir_inst_effects(take) != 0) {
           if (non_private == NULL) non_private = sm_non_private_slots(&arena, f);
           if (non_private[slot]) break;
         }
@@ -520,7 +526,7 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       if (i->res == MIR_NONE || !mir_result_mode(m, f, i, &mode) || mode != MM_MOVE || i->nargs > SD_MAX_ARGS) continue;
       const MirExtern *e = opt_extern_of(m, i);
       const bool dead_type = i->op == MOP_TypeNew && m->type_defs.ptr[i->imm.a].drop_fn1 == 0;
-      if ((i->op == MOP_AltNew || dead_type || i->op == MOP_Clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
+      if (((i->op == MOP_AltNew && !mir_alt_is_view(i)) || dead_type || i->op == MOP_Clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
         s.cand[i->res] = true; s.rem++;
       }
     }
@@ -542,11 +548,11 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
             MirMode modes[SD_MAX_ARGS]; mir_arg_modes(m, f, i, modes);
             for (uint32_t k = 0; k < i->nargs; k++) {
               const MirValue v = i->args[k];
-              if (!((i->op == MOP_Drop || mir_release_alt(i)) && s.cand[v]) && modes[k] == MM_MOVE && !s.cand[v] && mir_bits_test(&owned, v)) {
+              if (!((mir_drop_plain(i) || mir_release_alt(i)) && s.cand[v]) && modes[k] == MM_MOVE && !s.cand[v] && mir_bits_test(&owned, v)) {
                 sd_clear_cb(&s, i->res); break;
               }
             }
-          } else if (i->op != MOP_Drop && !mir_release_alt(i)) {
+          } else if (!mir_drop_plain(i) && !mir_release_alt(i)) {
             for (uint32_t k = 0; k < i->nargs; k++) sd_clear_cb(&s, i->args[k]);
           }
         }
@@ -560,7 +566,7 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       MirBlockData *b = &f->blocks.ptr[bi]; uint32_t kept = 0;
       for (uint32_t ii = 0; ii < b->insts.len; ii++) {
         const MirInst *i = &b->insts.ptr[ii];
-        if (!((i->op == MOP_Drop || mir_release_alt(i)) && s.cand[i->args[0]]) && !(i->res != MIR_NONE && s.cand[i->res])) b->insts.ptr[kept++] = *i;
+        if (!((mir_drop_plain(i) || mir_release_alt(i)) && s.cand[i->args[0]]) && !(i->res != MIR_NONE && s.cand[i->res])) b->insts.ptr[kept++] = *i;
       }
       b->insts.len = kept;
     }
@@ -580,7 +586,7 @@ static bool sm_dce(MirModule *m, MirFunc *f) {
       const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
       if (inst->res == MIR_NONE) continue;
       MirMode mode = MM_BORROW;
-      if ((mir_op_info[inst->op].effects & (MIR_E_WRITES | MIR_E_FAULTS | MIR_E_IO | MIR_E_OWNERSHIP)) == 0 &&
+      if ((mir_inst_effects(inst) & (MIR_E_WRITES | MIR_E_FAULTS | MIR_E_IO | MIR_E_OWNERSHIP)) == 0 &&
           !(mir_result_mode(m, f, inst, &mode) && mode == MM_MOVE)) {
         removable[inst->res] = (((uint64_t)bi << 32) | ii) + 1;
         if (uses[inst->res] == 0) work[nwork++] = inst->res;

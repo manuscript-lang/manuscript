@@ -260,7 +260,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
     MirValue made = MIR_NONE;
     if (call->callee.kind != MS_REF_CASE && d->kind == MK_VEC) {
-      made = mir_b_emit1(hl->b, MOP_VecSplat, hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false), mir_imm_none(), dst_ty);
+      made = mir_b_emit1(hl->b, MOP_Vec, hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false), mir_imm_kind(MV_SPLAT), dst_ty);
     } else if (call->callee.kind != MS_REF_CASE && hl_array_info(hl->cx, dst_ty, NULL, NULL) && total == 1) {
       made = hl_emit_array_init(hl, dst_ty, t->args, 1, true);
     } else if (call->callee.kind != MS_REF_CASE && hl->cx->module->type_defs.ptr[d->id].c_union) {

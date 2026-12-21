@@ -175,7 +175,7 @@ static void expand_sdiv(Expander *e, const MirInst *inst, MirBlockData *cur) {
     mir_block_list_push(&e->out, chk); push_exit_good(e, inst, sdiv_inst, join_at); *cur = make_exit_join(e, inst, site); return;
   }
   guard(e, cur, nz, fault_block(e, post_z, NULL, 0, loc));
-  const MirValue ovf = emit_div_ovf_cond(e, cur, a, b, ty, min_val, loc), ok_ovf = emit(e, cur, MOP_Not, &ovf, 1, mir_imm_none(), MIR_BOOL, loc);
+  const MirValue ovf = emit_div_ovf_cond(e, cur, a, b, ty, min_val, loc), ok_ovf = emit(e, cur, MOP_Unary, &ovf, 1, mir_imm_kind(MU_NOT), MIR_BOOL, loc);
   MirBlockData ovf_fault = mir_block_empty(); emit_div_ovf_call(e, &ovf_fault, post_o, sized_signed, ty, a, b, loc);
   ovf_fault.term = (MirTerm){.kind = MT_FAULT, .value = MIR_NONE, .fault = MF_POSTED}; ovf_fault.term_loc = loc; cur->term_loc = loc;
   guard(e, cur, ok_ovf, ovf_fault); mir_inst_list_push(&cur->insts, sdiv_inst);
@@ -233,11 +233,12 @@ static void expand_func(Expander *e) {
         bool joined = false; for (size_t k = 0; k < e->joined.len && !joined; k++) joined = e->joined.ptr[k] == inst->res;
         if (joined) continue;
       }
+      const MirOp key = mir_key(inst);
       if (is_join(e->module, inst)) expand_join(e, inst, &cur);
-      else if (inst->op == MOP_BoundsChk) expand_bounds(e, inst, &cur);
-      else if (inst->op == MOP_NarrowChk) expand_narrow(e, inst, &cur);
-      else if (mir_key(inst) == MOP_SDivChk) expand_sdiv(e, inst, &cur);
-      else if (mir_key(inst) == MOP_SRemChk) expand_srem(e, inst, &cur);
+      else if (key == MOP_BoundsChk) expand_bounds(e, inst, &cur);
+      else if (key == MOP_NarrowChk) expand_narrow(e, inst, &cur);
+      else if (key == MOP_SDivChk) expand_sdiv(e, inst, &cur);
+      else if (key == MOP_SRemChk) expand_srem(e, inst, &cur);
       else mir_inst_list_push(&cur.insts, *inst);
     }
     clear_block_sites(e, &old.ptr[i]); cur.term_loc = old.ptr[i].term_loc; cur.cold = old.ptr[i].cold; cur.term = old.ptr[i].term;
@@ -301,7 +302,13 @@ bool mir_expand(MirModule *module, bool checks) {
 
 /* ---- ownership shorthands ---- */
 
-static bool owned_expands(MirOp op) { return op == MOP_AltUnbox || op == MOP_Release; }
+static bool owned_expands(MirOp op) { return op == MOP_Release; }
+
+static void emit_free_call(MirModule *module, MirFunc *func, MirBlockData *out, MirLoc loc, MirValue ptr) {
+  const MirTy p = MIR_PTR;
+  const uint32_t ext = mir_extern_get(module, ms_span_of_text("msrt_free"), &p, 1, MIR_VOID, true, MR_NONE);
+  (void)mir_block_emit(module, func, out, MOP_Call, &ptr, 1, mir_imm_ext(ext), MIR_VOID, loc);
+}
 
 static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *func, MirBlockData *out, MirLoc loc, MirValue value, uint32_t alt, uint32_t case_index, uint32_t skip) {
   const MirCaseDef *def = &module->alts.ptr[alt].cases[case_index];
@@ -310,7 +317,7 @@ static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *
     const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
     (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
   }
-  if (mir_layouts_alt_boxed(layouts, alt) && def->nfields > 0) (void)mir_block_emit(module, func, out, MOP_Free, &value, 1, mir_imm_none(), MIR_NONE, loc);
+  if (mir_layouts_alt_boxed(layouts, alt) && def->nfields > 0) emit_free_call(module, func, out, loc, value);
 }
 
 bool mir_expand_owned(MirModule *module) {
@@ -327,11 +334,7 @@ bool mir_expand_owned(MirModule *module) {
         const MirInst *inst = &block->insts.ptr[ii];
         if (!owned_expands((MirOp)inst->op)) { mir_inst_list_push(&rebuilt.insts, *inst); continue; }
         const MirLoc loc = inst->loc; const MirValue value = inst->args[0];
-        if (inst->op == MOP_AltUnbox) {
-          (void)mir_block_emit(module, func, &rebuilt, MOP_AltGet, &value, 1, inst->imm, MIR_NONE, loc);
-          rebuilt.insts.ptr[rebuilt.insts.len - 1].res = inst->res;
-          release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b, inst->imm.c < 32 ? 1u << inst->imm.c : 0);
-        } else if (mir_release_alt(inst)) release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b, inst->imm.c);
+        if (mir_release_alt(inst)) release_alt_fields(module, &layouts, func, &rebuilt, loc, value, inst->imm.a, inst->imm.b, inst->imm.c);
         else {
           const uint32_t type = inst->imm.a; const MirTypeDef *def = &module->type_defs.ptr[type];
           for (uint32_t f = 0; f < def->nfields; f++) {
@@ -343,7 +346,7 @@ bool mir_expand_owned(MirModule *module) {
             }
             if (drop_f && mir_ty_data(module, ty)->kind == MK_ARRAY) {
               const MirValue held = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
-              (void)mir_block_emit(module, func, &rebuilt, MOP_Free, &held, 1, mir_imm_none(), MIR_NONE, loc);
+              emit_free_call(module, func, &rebuilt, loc, held);
             }
           }
         }
@@ -402,10 +405,8 @@ static void dp_grow_path(MirModule *m, MirFunc *f, const DpRuntime *rt, uint32_t
 }
 
 static bool dp_insert_enter(MirFunc *func) {
-  MirBlockData *entry = &func->blocks.ptr[0];
-  if (entry->insts.len > 0 && entry->insts.ptr[0].op == MOP_DepthEnter) return false;
-  const MirInst enter = mir_inst(MOP_DepthEnter, mir_imm_none(), MIR_NONE, MIR_LOC_NONE, NULL, 0);
-  mir_block_insert(entry, 0, &enter); return true;
+  if (func->depth_check) return false;
+  func->depth_check = true; return true;
 }
 
 #define DP_LARGE_FRAME 8192
@@ -440,10 +441,10 @@ static void dp_attach_check(MirModule *m, MirFunc *f, int64_t bound, MirLoc loc,
 }
 
 static void dp_expand(MirModule *m, uint32_t fi, int64_t bound, const DpRuntime *rt, uint32_t shim_id, const DpCells *cells) {
-  MirFunc *f = &m->funcs.ptr[fi]; MirBlockData entry = f->blocks.ptr[0]; f->blocks.ptr[0] = mir_block_empty();
+  MirFunc *f = &m->funcs.ptr[fi]; f->depth_check = false; MirBlockData entry = f->blocks.ptr[0]; f->blocks.ptr[0] = mir_block_empty();
   const MirBlock grow = mir_new_block(f), cont = mir_new_block(f); MirBlockData *cb = &f->blocks.ptr[cont];
   MirLoc entry_loc = MIR_LOC_NONE;
-  for (uint32_t i = 1; i < entry.insts.len; i++) {
+  for (uint32_t i = 0; i < entry.insts.len; i++) {
     if (mir_loc_none(entry_loc) && !mir_loc_none(entry.insts.ptr[i].loc) && entry.insts.ptr[i].loc.line != 0) entry_loc = entry.insts.ptr[i].loc;
     mir_inst_list_push(&cb->insts, entry.insts.ptr[i]);
   }
@@ -453,14 +454,13 @@ static void dp_expand(MirModule *m, uint32_t fi, int64_t bound, const DpRuntime 
 }
 
 static void dp_split(MirModule *m, uint32_t fi, int64_t bound, const DpRuntime *rt, uint32_t shim_id, const DpCells *cells) {
-  MirFunc body = m->funcs.ptr[fi]; MirInstList *insts = &body.blocks.ptr[0].insts;
-  for (uint32_t i = 1; i < insts->len; i++) insts->ptr[i - 1] = insts->ptr[i];
-  insts->len--;
+  MirFunc body = m->funcs.ptr[fi];
+  body.depth_check = false;
   body.name = mir_name_suffixed(m, body.name, ms_span_of_text(".body")); body.linkage = ML_INTERNAL; body.inline_hint = MINL_NEVER;
   const uint32_t body_id = mir_add_func(m, &body);
   MirFunc *f = &m->funcs.ptr[fi]; MirFunc fresh; mir_func_init(m, &fresh, f->name, f->params, f->nparams, f->ret);
   f->blocks = fresh.blocks; f->values = fresh.values; f->names = fresh.names; f->scopes = fresh.scopes;
-  f->has_slot_result = false;
+  f->has_slot_result = false; f->depth_check = false;
   const MirBlock grow = mir_new_block(f), run = mir_new_block(f); const MirBlockParam *params = f->blocks.ptr[0].params.ptr;
   dp_attach_check(m, f, bound, MIR_LOC_NONE, grow, run, rt, shim_id, cells, params);
   MirEmit e = {m, f, &f->blocks.ptr[run].insts, MIR_LOC_NONE};
@@ -479,7 +479,7 @@ bool mir_depth_lower(MirModule *m) {
     MirFunc *f = &m->funcs.ptr[fi];
     const int64_t bound = f->blocks.len > 0 ? dp_frame_bound(&lay, f) : 0;
     if (f->blocks.len > 0 && bound > DP_LARGE_FRAME) (void)dp_insert_enter(f);
-    if (f->blocks.len > 0 && f->blocks.ptr[0].insts.len > 0 && f->blocks.ptr[0].insts.ptr[0].op == MOP_DepthEnter) { todo[ntodo] = fi; bounds[ntodo++] = bound; }
+    if (f->blocks.len > 0 && f->depth_check) { todo[ntodo] = fi; bounds[ntodo++] = bound; }
   }
   if (ntodo == 0) { ms_arena_free(&scratch); mir_layouts_free(&lay); return false; }
   const MirTy int_param = MIR_INT, ptr_param = MIR_PTR, two_ptrs[2] = {MIR_PTR, MIR_PTR};

@@ -293,6 +293,17 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   case MOP_PtrAdd:
   case MOP_PtrField:
+    if (inst->op == MOP_PtrField && inst->imm.tag == MI_ALTFIELD) {
+      uint32_t offset = 0; bool boxed = false;
+      if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) { cx->why = "a case field with no address"; return false; }
+      char from[40];
+      emit_pointer(cx, inst->args[0], from, sizeof from);
+      if (boxed) { ms_strbuild_printf(cx->out, "  %%pa%u = load ptr, ptr %s\n", inst->res, from); snprintf(from, sizeof from, "%%pa%u", inst->res); }
+      const bool address = emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR;
+      ms_strbuild_printf(cx->out, address ? "  %%v%u = getelementptr i8, ptr %s, i64 %u\n" : "  %%pb%u = getelementptr i8, ptr %s, i64 %u\n", inst->res, from, offset);
+      if (!address) ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%pb%u to i64\n", inst->res, inst->res);
+      return true;
+    }
     if (inst->op == MOP_PtrAdd) emit_leaf_as(cx, MIR_LEAF_I64, inst->args[1], 0, base, sizeof base);
     else {
       uint32_t offset;
@@ -316,18 +327,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     MirInst store = *inst;
     store.op = MOP_Store; store.args = pair; store.nargs = 2; store.res = MIR_NONE; store.imm = mir_imm_none();
     return emit_memory_inst(cx, &store, handled);
-  }
-  case MOP_PtrAlt: {
-    uint32_t offset = 0;
-    bool boxed = false;
-    if (!mir_alt_field_place(cx->layouts, inst->imm.a, inst->imm.b, inst->imm.c, &offset, &boxed)) { cx->why = "a case field with no address"; return false; }
-    char from[40];
-    emit_pointer(cx, inst->args[0], from, sizeof from);
-    if (boxed) { ms_strbuild_printf(cx->out, "  %%pa%u = load ptr, ptr %s\n", inst->res, from); snprintf(from, sizeof from, "%%pa%u", inst->res); }
-    const bool address = emit_value_leaves(cx, inst->res).ptr[0] == MIR_LEAF_PTR;
-    ms_strbuild_printf(cx->out, address ? "  %%v%u = getelementptr i8, ptr %s, i64 %u\n" : "  %%pb%u = getelementptr i8, ptr %s, i64 %u\n", inst->res, from, offset);
-    if (!address) ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %%pb%u to i64\n", inst->res, inst->res);
-    return true;
   }
   default: *handled = false; return true;
   }
@@ -393,12 +392,6 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        "  %%lm%u = add i64 %%l%u, %lld\n  %%v%u = icmp ult i64 %%sp%u, %%lm%u\n",
                        n, n, n, n, n, n, n, -(long long)MS_STACK_REGION, n, n, (long long)(MS_STACK_REGION - MS_STACK_CELL_LIMIT),
                        n, n, n, n, n, n, (long long)inst->imm.i, inst->res, n, n);
-    return true;
-  }
-  case MOP_Free: {
-    char block[40];
-    emit_pointer(cx, inst->args[0], block, sizeof block);
-    ms_strbuild_printf(cx->out, "  call void @%s(ptr %s)\n", emit_builtin(cx, EMIT_FREE), block);
     return true;
   }
   default: *handled = false; return true;
@@ -499,13 +492,12 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        inst->res, emit_value_register_type(cx, args[0]), args[0], type, args[1], type, args[2]);
     return true;
   }
-  case MOP_Not: {
-    const char *type = emit_value_register_type(cx, inst->res);
-    ms_strbuild_printf(cx->out, "  %%v%u = xor %s %%v%u, %s\n", inst->res, type, args[0], type[1] == '1' ? "true" : "1");
-    return true;
-  }
-  case MOP_Cast: return emit_cast(cx, inst, n);
   case MOP_Unary: {
+    if (inst->imm.a == MU_NOT) {
+      const char *type = emit_value_register_type(cx, inst->res);
+      ms_strbuild_printf(cx->out, "  %%v%u = xor %s %%v%u, %s\n", inst->res, type, args[0], type[1] == '1' ? "true" : "1");
+      return true;
+    }
     if (inst->imm.a == MU_NEG) { ms_strbuild_printf(cx->out, "  %%v%u = fneg double %%v%u\n", inst->res, args[0]); return true; }
     static const char *const INTR[MU_COUNT] = {NULL, "sqrt.f64", "fabs.f64", "floor.f64", "ceil.f64", "trunc.f64", "ctlz.i64", "cttz.i64", "ctpop.i64"};
     const char *type = emit_value_register_type(cx, inst->res);
@@ -534,6 +526,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Conv: {
+    if (inst->imm.tag == MI_KIND) return emit_cast(cx, inst, n);
     MsSpan out = emit_value_leaves(cx, inst->res);
     if (out.len == 1 && out.ptr[0] == MIR_LEAF_F32 && emit_value_leaves(cx, args[0]).ptr[0] == MIR_LEAF_F64) {
       char src[24];
@@ -569,12 +562,13 @@ static VecShape vec_shape(EmitCx *cx, MirTy type) {
 
 bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
-  const MirOp op = (MirOp)inst->op;
-  if (op < MOP_VecSplat || op > MOP_VecReduce) { *handled = false; return true; }
-  const VecShape s = vec_shape(cx, emit_value_type(cx, (op == MOP_VecLane || op == MOP_VecReduce) ? inst->args[0] : inst->res));
+  if (inst->op != MOP_Vec) { *handled = false; return true; }
+  const MirVec kind = (MirVec)inst->imm.a;
+  const bool arg_is_vec = kind == MV_LANE || kind == MV_ANY || kind == MV_ALL || kind == MV_MASK;
+  const VecShape s = vec_shape(cx, emit_value_type(cx, arg_is_vec ? inst->args[0] : inst->res));
   char buf[40];
-  switch (op) {
-  case MOP_VecSplat: {
+  switch (kind) {
+  case MV_SPLAT: {
     if (lane_is_whole(s.kind)) emit_register_name(buf, sizeof buf, "v", inst->args[0]);
     else {
       uint32_t m = cx->next++;
@@ -587,7 +581,7 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                        n, s.vec, s.lane, buf, inst->res, s.vec, n, s.vec, s.lanes);
     return true;
   }
-  case MOP_VecLane: {
+  case MV_LANE: {
     const uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out, "  %%e%u = extractelement %s ", n, s.vec);
     emit_name(cx, cx->out, inst->args[0], 0);
@@ -598,26 +592,26 @@ bool emit_vector_op(EmitCx *cx, const MirInst *inst, bool *handled) {
                             s.lane, n, s.kind == MK_FLOAT32 ? "double" : "i64");
     return true;
   }
-  case MOP_VecShuffle:
+  case MV_ROT: case MV_ZIP_LO: case MV_ZIP_HI: case MV_EVEN: case MV_ODD: case MV_REVERSE:
     ms_strbuild_printf(cx->out, "  %%v%u = shufflevector %s ", inst->res, s.vec);
     emit_name(cx, cx->out, inst->args[0], 0);
     ms_strbuild_printf(cx->out, ", %s ", s.vec);
     emit_name(cx, cx->out, inst->args[1], 0);
     ms_strbuild_printf(cx->out, ", <%u x i32> <", s.lanes);
     for (uint32_t i = 0; i < s.lanes; i++)
-      ms_strbuild_printf(cx->out, "%si32 %u", i == 0 ? "" : ", ", mir_vec_shuffle_source((MirVShuf)inst->imm.a, inst->imm.i, s.lanes, i));
+      ms_strbuild_printf(cx->out, "%si32 %u", i == 0 ? "" : ", ", mir_vec_shuffle_source(kind, inst->imm.i, s.lanes, i));
     ms_strbuild_append_text(cx->out, ">\n");
     return true;
-  case MOP_VecReduce: {
+  case MV_ANY: case MV_ALL: case MV_MASK: {
     const uint32_t n = cx->next++;
     ms_strbuild_printf(cx->out, "  %%mask%u = bitcast %s ", n, s.vec);
     emit_name(cx, cx->out, inst->args[0], 0);
     ms_strbuild_printf(cx->out, " to i%u\n", s.lanes);
-    if (inst->imm.a == MVR_MASK) {
+    if (kind == MV_MASK) {
       if (s.lanes == 64) ms_strbuild_printf(cx->out, "  %%v%u = add i64 %%mask%u, 0\n", inst->res, n);
       else ms_strbuild_printf(cx->out, "  %%v%u = zext i%u %%mask%u to i64\n", inst->res, s.lanes, n);
     } else ms_strbuild_printf(cx->out, "  %%v%u = icmp %s i%u %%mask%u, %s\n", inst->res,
-                              inst->imm.a == MVR_ANY ? "ne" : "eq", s.lanes, n, inst->imm.a == MVR_ANY ? "0" : "-1");
+                              kind == MV_ANY ? "ne" : "eq", s.lanes, n, kind == MV_ANY ? "0" : "-1");
     return true;
   }
   default: *handled = false; return true;

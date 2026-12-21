@@ -272,14 +272,14 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
       {"msstd_math_floor", 1, 1, MI_KIND, MOP_Unary, MU_FLOOR, 0},
       {"msstd_math_sqrt", 1, 1, MI_KIND, MOP_Unary, MU_SQRT, 0},
       {"msstd_math_truncate", 1, 1, MI_KIND, MOP_Unary, MU_TRUNC, 0},
-      {"msrt_float32_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 32},
-      {"msrt_float_from_bits", 1, 1, MI_KIND, MOP_Cast, MCA_BITSF, 64},
+      {"msrt_float32_from_bits", 1, 1, MI_KIND, MOP_Conv, MCA_BITSF, 32},
+      {"msrt_float_from_bits", 1, 1, MI_KIND, MOP_Conv, MCA_BITSF, 64},
       {"msrt_bits_count_ones", 1, 0, MI_KIND, MOP_Unary, MU_POPCNT, 0},
       {"msrt_bits_leading_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CLZ, 0},
       {"msrt_bits_trailing_zeros", 1, 0, MI_KIND, MOP_Unary, MU_CTZ, 0},
-      {"msrt_float32_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 32},
-      {"msrt_float_to_bits", 1, 0, MI_KIND, MOP_Cast, MCA_FBITS, 64},
-      {"msrt_float_truncate_to_int", 1, 0, MI_KIND, MOP_Cast, MCA_F2I_OPT, 0},
+      {"msrt_float32_to_bits", 1, 0, MI_KIND, MOP_Conv, MCA_FBITS, 32},
+      {"msrt_float_to_bits", 1, 0, MI_KIND, MOP_Conv, MCA_FBITS, 64},
+      {"msrt_float_truncate_to_int", 1, 0, MI_KIND, MOP_Conv, MCA_F2I_OPT, 0},
       {"msrt_bits_rotate_left", 2, 0, MI_KIND, MOP_Bin, MB_ROTL, 0},
       {"msrt_bits_rotate_right", 2, 0, MI_KIND, MOP_Bin, MB_ROTR, 0},
       {"msrt_bits_wrapping_add", 2, 0, MI_NONE, MOP_IAdd, 0, 0},
@@ -330,8 +330,8 @@ void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys
 
 static MirValue hl_emit_iface_box(HirLowerCtx *hl, MirValue val, MsTy from, MsTy to_ms, MirTy to, bool want_owned) {
   const uint32_t vt = lower_vtable(hl->cx, hl->subst, from, to_ms);
-  const MirOp op = (!want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val))) ? MOP_IfaceBorrow : MOP_IfaceNew;
-  return mir_b_emit1(hl->b, op, val, (MirImm){.tag = MI_VTABLE, .a = vt}, to);
+  const bool borrow = !want_owned && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val));
+  return mir_b_emit1(hl->b, MOP_IfaceNew, val, (MirImm){.tag = MI_VTABLE, .a = vt, .b = borrow ? 1u : 0u}, to);
 }
 
 MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned) {

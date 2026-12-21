@@ -610,7 +610,7 @@ static uint32_t json_hook(Lower *cx, MirTy ty, MirTy tree_ty, uint32_t method) {
   const MirValue tree = mir_b_call1(&b, method, mir_b_load(&b, args[0], ty));
   const MirValue holder = mir_b_slot_with(&b, tree_ty, tree, true);
   const MirValue status = lower_b_rt3(cx, &b, "msstd_json_w_value", args[1],
-                                      mir_b_emit0(&b, MOP_Shape, mir_imm_ty(tree_ty), MIR_PTR), holder, MIR_UINT8);
+                                      mir_b_emit0(&b, MOP_StaticAddr, (MirImm){.tag = MI_TY, .a = tree_ty, .b = 1}, MIR_PTR), holder, MIR_UINT8);
   mir_b_drop(&b, mir_b_take(&b, holder, tree_ty));
   return synth_finish(cx, &b, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
 }
@@ -636,7 +636,7 @@ static uint32_t shared_json_hook(Lower *cx, MirTy inner_ty) {
   /* Shared[T]'s single field `cell` points directly to the inner `T` in the shared block. */
   const MirValue cell = mir_b_load(&b, args[0], MIR_PTR);
   const MirValue status = lower_b_rt3(cx, &b, "msstd_json_w_value", args[1],
-                                      mir_b_emit0(&b, MOP_Shape, mir_imm_ty(inner_ty), MIR_PTR), cell, MIR_UINT8);
+                                      mir_b_emit0(&b, MOP_StaticAddr, (MirImm){.tag = MI_TY, .a = inner_ty, .b = 1}, MIR_PTR), cell, MIR_UINT8);
   return synth_finish(cx, &b, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
 }
 
@@ -719,7 +719,7 @@ static void walk_hooks(Lower *cx, MirTy ty) {
 
 MirValue lower_shape(Lower *cx, MirBuilder *b, MirTy ty) {
   walk_hooks(cx, ty);
-  return mir_b_emit0(b, MOP_Shape, mir_imm_ty(ty), MIR_PTR);
+  return mir_b_emit0(b, MOP_StaticAddr, (MirImm){.tag = MI_TY, .a = ty, .b = 1}, MIR_PTR);
 }
 
 /* ---- interface vtables, thunks, and conversions ---- */

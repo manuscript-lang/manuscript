@@ -17,7 +17,7 @@ static void require_same_iface(MirBuilder *b, const MirValue *args, uint32_t at,
   for (uint32_t j = 1; j < owned->count; j++) if (owned->moved[j]) mir_b_drop(b, args[j]);
   if (owned->recv_block != MIR_NONE) {
     mir_b_drop(b, mir_b_load_or_take(b, owned->recv_block, owned->recv_ty, true));
-    (void)mir_b_emit1(b, MOP_Free, owned->recv_block, mir_imm_none(), MIR_NONE);
+    mir_b_free(b, owned->recv_block);
   }
   if (ret == MIR_BOOL) mir_b_ret(b, mir_b_bconst(b, false)); else mir_b_unreachable(b);
   mir_b_switch_to(b, yes);
@@ -33,7 +33,7 @@ static void release_moved_iface(MirBuilder *b, MirValue iface) {
   const MirValue tag = mir_b_binop(b, MOP_And, mir_b_emit1(b, MOP_Leaf, iface, mir_imm_kind(MWD_TABLE), MIR_INT), mir_b_iconst(b, MIR_IFACE_TAG_MASK));
   mir_b_cond(b, mir_b_icmp(b, MCC_NE, tag, mir_b_iconst(b, MIR_IFACE_TAG_VIEW)), boxed, done);
   mir_b_switch_to(b, boxed);
-  (void)mir_b_emit1(b, MOP_Free, mir_b_emit1(b, MOP_Leaf, iface, mir_imm_kind(MWD_DATA), MIR_PTR), mir_imm_none(), MIR_NONE);
+  mir_b_free(b, mir_b_emit1(b, MOP_Leaf, iface, mir_imm_kind(MWD_DATA), MIR_PTR));
   mir_b_jmp(b, done); mir_b_switch_to(b, done); mir_b_forget(b, iface);
 }
 
@@ -62,7 +62,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
   const MirValue res = mir_b_call(&b, method, args, target.nparams);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
-  if (takes_recv) (void)mir_b_emit1(&b, MOP_Free, block, mir_imm_none(), MIR_NONE);
+  if (takes_recv) mir_b_free(&b, block);
   mir_b_ret(&b, res);
   return lower_b_finish(&b);
 }
@@ -147,7 +147,7 @@ MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bo
   if (!ret_borrowed && mir_needs_drop(cx->module, ret)) {
     const MirTyData *rd = mir_ty_data(cx->module, ret);
     part = rd->kind == MK_IFACE    ? mir_b_emit1(b, MOP_IfaceOwn, part, mir_imm_none(), ret)
-           : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_AltBorrow, part, mir_imm_none(), ret)
+           : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_AltRetag, part, (MirImm){.tag = MI_NONE, .a = 1}, ret)
                                    : mir_b_clone(b, part, ret);
   }
   return part;
@@ -382,7 +382,7 @@ MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, con
     }
   }
   mir_int64list_free(&r.words);
-  return ok ? mir_b_emit0(b, MOP_ConstView, mir_imm_int((int64_t)id), ty) : MIR_NONE;
+  return ok ? mir_b_emit0(b, MOP_Lit, (MirImm){.tag = MI_INT, .a = 1, .i = (int64_t)id}, ty) : MIR_NONE;
 }
 
 /* ---- vtable type IDs and test/bench entry lowering (formerly lower_file.c) ---- */

@@ -127,14 +127,14 @@ static bool hl_try_emit_int_native(HirLowerCtx *hl, const HirTerm *t, MsSpan nm,
   }
   if (t->nargs != 1) return false;
   if ((ms_span_is_text(nm, "to_float") || ms_span_is_text(nm, "to_float32")) && hl_ty_is_float(ret_ty)) {
-    return *out = mir_b_emit1(hl->b, MOP_Cast, recv, mir_imm_cast(rty == MIR_UINT64 ? MCA_U2F : MCA_I2F, 0), ret_ty), true;
+    return *out = mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_cast(rty == MIR_UINT64 ? MCA_U2F : MCA_I2F, 0), ret_ty), true;
   }
   if (hl_ty_is_int_or_bool(hl->cx->module, ret_ty) && ret_ty != MIR_BOOL && ms_span_ends_with_text(nm, "_wrapping")) {
     return *out = hl_mask_int(hl, rty == ret_ty ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ret_ty), ret_ty), true;
   }
   if (ms_span_starts_with_text(nm, "to_int") || ms_span_starts_with_text(nm, "to_uint")) {
     const MirTyData *dd = mir_ty_data(hl->cx->module, ret_ty);
-    *out = (dd != NULL && dd->is_opt) ? mir_b_emit1(hl->b, MOP_Cast, recv, mir_imm_cast(MCA_NARROW_OPT, 0), ret_ty)
+    *out = (dd != NULL && dd->is_opt) ? mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_cast(MCA_NARROW_OPT, 0), ret_ty)
                                       : (rty == ret_ty ? recv : mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_none(), ret_ty));
     return true;
   }
@@ -153,7 +153,7 @@ static bool hl_try_emit_float_native(HirLowerCtx *hl, const HirTerm *t, MsSpan n
       return *out = mir_b_emit2(hl->b, MOP_Cmp, diff, hl_float_const(hl->b, 0.0, rty), mir_imm_cc(MCC_EQ), MIR_BOOL), true;
     }
     if (ms_span_is_text(nm, "abs")) return *out = mir_b_emit1(hl->b, MOP_Unary, recv, mir_imm_kind(MU_ABS), rty), true;
-    if (ms_span_is_text(nm, "truncate_to_int")) return *out = mir_b_emit1(hl->b, MOP_Cast, recv, mir_imm_cast(MCA_F2I_OPT, 0), ret_ty), true;
+    if (ms_span_is_text(nm, "truncate_to_int")) return *out = mir_b_emit1(hl->b, MOP_Conv, recv, mir_imm_cast(MCA_F2I_OPT, 0), ret_ty), true;
     if (ms_span_is_text(nm, "sign")) {
       const MirValue z = hl_float_const(hl->b, 0.0, rty);
       *out = mir_b_select(hl->b, mir_b_emit2(hl->b, MOP_Cmp, recv, z, mir_imm_cc(MCC_GT), MIR_BOOL),

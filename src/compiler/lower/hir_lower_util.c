@@ -543,20 +543,20 @@ static MirTy hl_mask_type(HirLowerCtx *hl, MirTy vec) { return mir_ty_vec(hl->cx
 static MirValue hl_splat_const(HirLowerCtx *hl, MirTy vec, int64_t bits) {
   const MirTy elem = hl_lane_ty(hl, vec);
   const MirValue lane = elem == MIR_BOOL ? mir_b_bconst(hl->b, bits != 0) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bits), elem);
-  return mir_b_emit1(hl->b, MOP_VecSplat, lane, mir_imm_none(), vec);
+  return mir_b_emit1(hl->b, MOP_Vec, lane, mir_imm_kind(MV_SPLAT), vec);
 }
 static MirValue hl_vec_cmp(HirLowerCtx *hl, MirCc cc, MirValue a, MirValue b) {
   return mir_b_emit2(hl->b, MOP_Cmp, a, b, mir_imm_cc(cc), hl_mask_type(hl, mir_b_ty(hl->b, a)));
 }
-static MirValue hl_vec_shuf(HirLowerCtx *hl, MirVShuf k, int64_t amt, MirValue a, MirValue b) {
+static MirValue hl_vec_shuf(HirLowerCtx *hl, MirVec k, int64_t amt, MirValue a, MirValue b) {
   MirImm imm = mir_imm_kind((uint32_t)k);
   imm.i = amt;
-  return mir_b_emit2(hl->b, MOP_VecShuffle, a, b, imm, mir_b_ty(hl->b, a));
+  return mir_b_emit2(hl->b, MOP_Vec, a, b, imm, mir_b_ty(hl->b, a));
 }
-static MirValue hl_vec_truth(HirLowerCtx *hl, MirValue v, MirVRed k) {
+static MirValue hl_vec_truth(HirLowerCtx *hl, MirValue v, MirVec k) {
   const MirTy ty = mir_b_ty(hl->b, v);
   const MirValue mask = hl_lane_kind(hl, ty) == MK_BOOL ? v : hl_vec_cmp(hl, MCC_NE, v, hl_splat_const(hl, ty, 0));
-  return mir_b_emit1(hl->b, MOP_VecReduce, mask, mir_imm_kind((uint32_t)k), k == MVR_MASK ? MIR_INT : MIR_BOOL);
+  return mir_b_emit1(hl->b, MOP_Vec, mask, mir_imm_kind((uint32_t)k), k == MV_MASK ? MIR_INT : MIR_BOOL);
 }
 
 bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint32_t argc, MirValue *out) {
@@ -589,7 +589,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
       const double mz = -0.0;
       MirImm imm = {.tag = MI_FLOAT};
       __builtin_memcpy(&imm.i, &mz, sizeof mz);
-      zero = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_emit0(hl->b, MOP_Const, imm, elem), mir_imm_none(), vec);
+      zero = mir_b_emit1(hl->b, MOP_Vec, mir_b_emit0(hl->b, MOP_Const, imm, elem), mir_imm_kind(MV_SPLAT), vec);
     } else {
       zero = hl_splat_const(hl, vec, 0);
     }
@@ -601,7 +601,7 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
   if (argc == 2 && ms_span_is_text(op, "lane")) {
     const MirValue at = mir_b_emit2(hl->b, MOP_BoundsChk, args[1], mir_b_iconst(hl->b, (int64_t)mir_ty_data(hl->cx->module, vec)->id), mir_imm_none(), MIR_INT);
     hl_emit_fault_site(hl, at);
-    return *out = mir_b_emit2(hl->b, MOP_VecLane, args[0], at, mir_imm_none(), mir_ty_data(hl->cx->module, vec)->elem), true;
+    return *out = mir_b_emit2(hl->b, MOP_Vec, args[0], at, mir_imm_kind(MV_LANE), mir_ty_data(hl->cx->module, vec)->elem), true;
   }
   if (argc == 2 && (ms_span_is_text(op, "shift_left") || ms_span_is_text(op, "shift_right"))) {
     const bool left = ms_span_is_text(op, "shift_left");
@@ -613,9 +613,9 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     MirValue amt = mir_b_select(hl->b, past, mir_b_iconst(hl->b, last), args[1]);
     if (elem != MIR_INT) amt = mir_b_emit1(hl->b, MOP_Conv, amt, mir_imm_none(), elem);
     const MirBin vop = left ? MB_SHL : is_uns ? MB_LSHR : MB_ASHR;
-    const MirValue shifted = mir_b_binary(hl->b, vop, args[0], mir_b_emit1(hl->b, MOP_VecSplat, amt, mir_imm_none(), vec));
+    const MirValue shifted = mir_b_binary(hl->b, vop, args[0], mir_b_emit1(hl->b, MOP_Vec, amt, mir_imm_kind(MV_SPLAT), vec));
     if (vop == MB_ASHR) return *out = shifted, true;
-    const MirValue mask = mir_b_emit1(hl->b, MOP_VecSplat, past, mir_imm_none(), hl_mask_type(hl, vec));
+    const MirValue mask = mir_b_emit1(hl->b, MOP_Vec, past, mir_imm_kind(MV_SPLAT), hl_mask_type(hl, vec));
     return *out = mir_b_select(hl->b, mask, hl_splat_const(hl, vec, 0), shifted), true;
   }
   if (argc == 2 && ms_span_is_text(op, "rotate_lanes")) {
@@ -623,20 +623,20 @@ bool hl_emit_simd_method(HirLowerCtx *hl, MsSpan op, const MirValue *args, uint3
     const MirValue low = mir_b_binop(hl->b, MOP_And, args[1], mir_b_iconst(hl->b, lanes - 1));
     MirValue res = args[0];
     for (int64_t k = 1; k < lanes; k++) {
-      const MirValue here = mir_b_emit1(hl->b, MOP_VecSplat, mir_b_icmp(hl->b, MCC_EQ, low, mir_b_iconst(hl->b, k)), mir_imm_none(), hl_mask_type(hl, vec));
-      res = mir_b_select(hl->b, here, hl_vec_shuf(hl, MVS_ROT, k, args[0], args[0]), res);
+      const MirValue here = mir_b_emit1(hl->b, MOP_Vec, mir_b_icmp(hl->b, MCC_EQ, low, mir_b_iconst(hl->b, k)), mir_imm_kind(MV_SPLAT), hl_mask_type(hl, vec));
+      res = mir_b_select(hl->b, here, hl_vec_shuf(hl, MV_ROT, k, args[0], args[0]), res);
     }
     return *out = res, true;
   }
-  if (argc == 1 && ms_span_is_text(op, "reverse_lanes")) return *out = hl_vec_shuf(hl, MVS_REVERSE, 0, args[0], args[0]), true;
-  static const struct { const char *name; MirVShuf kind; } SHUFS[] = {
-      {"interleave_low", MVS_ZIP_LO}, {"interleave_high", MVS_ZIP_HI}, {"even_lanes", MVS_EVEN}, {"odd_lanes", MVS_ODD}};
+  if (argc == 1 && ms_span_is_text(op, "reverse_lanes")) return *out = hl_vec_shuf(hl, MV_REVERSE, 0, args[0], args[0]), true;
+  static const struct { const char *name; MirVec kind; } SHUFS[] = {
+      {"interleave_low", MV_ZIP_LO}, {"interleave_high", MV_ZIP_HI}, {"even_lanes", MV_EVEN}, {"odd_lanes", MV_ODD}};
   for (size_t i = 0; argc == 2 && i < MS_COUNT_OF(SHUFS); i++) {
     if (ms_span_is_text(op, SHUFS[i].name)) return *out = hl_vec_shuf(hl, SHUFS[i].kind, 0, args[0], args[1]), true;
   }
-  if (argc == 1 && ms_span_is_text(op, "bitmask")) return *out = hl_vec_truth(hl, args[0], MVR_MASK), true;
+  if (argc == 1 && ms_span_is_text(op, "bitmask")) return *out = hl_vec_truth(hl, args[0], MV_MASK), true;
   if (argc == 1 && (ms_span_is_text(op, "any") || ms_span_is_text(op, "all"))) {
-    return *out = hl_vec_truth(hl, args[0], ms_span_is_text(op, "any") ? MVR_ANY : MVR_ALL), true;
+    return *out = hl_vec_truth(hl, args[0], ms_span_is_text(op, "any") ? MV_ANY : MV_ALL), true;
   }
   return false;
 }

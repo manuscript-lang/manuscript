@@ -23,7 +23,7 @@ typedef struct EmitLeafKind { const char *reg, *mem; EmitWiden widen; } EmitLeaf
 typedef struct EmitAddr { char text[40]; } EmitAddr;
 
 typedef enum EmitBuiltin {
-  EMIT_ALLOC, EMIT_REALLOC, EMIT_FREE, EMIT_STRING_FREE,
+  EMIT_ALLOC, EMIT_REALLOC, EMIT_STRING_FREE,
   EMIT_POST_INT_OVERFLOW, EMIT_POST_INT_RANGE, EMIT_POST_DIV_ZERO, EMIT_POST_REM_ZERO,
   EMIT_POST_DIV_OVERFLOW, EMIT_POST_INDEX, EMIT_FAULT_POSTED, EMIT_BUILTIN_COUNT
 } EmitBuiltin;

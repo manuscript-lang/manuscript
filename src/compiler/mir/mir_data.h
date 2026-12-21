@@ -27,9 +27,10 @@ typedef struct MirData {
 void mir_data_free(MirData *data);
 void mir_data_name_symbols(MirModule *module, MirData *data);
 uint32_t mir_data_unit(const MirData *data, uint32_t alt, uint32_t case_index);
-static inline bool mir_has_static_ref(const MirInst *inst) { return inst->op == MOP_StaticAddr || inst->op == MOP_Shape; }
+static inline bool mir_has_static_ref(const MirInst *inst) { return inst->op == MOP_StaticAddr; }
+static inline bool mir_static_is_shape(const MirInst *inst) { return inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY && inst->imm.b != 0; }
 static inline const char *mir_missing_static_ref(const MirInst *inst) {
-  return inst->op == MOP_Shape ? "shape of a type the data table did not see" : "typedesc of a type the data table did not see";
+  return mir_static_is_shape(inst) ? "shape of a type the data table did not see" : "typedesc of a type the data table did not see";
 }
 MirRef mir_static_ref(const MirData *data, const MirInst *inst);
 void mir_str_lit_words(MsSpan text, bool *is_static, uint64_t *lo, uint64_t *hi);

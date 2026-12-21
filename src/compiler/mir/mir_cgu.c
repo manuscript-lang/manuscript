@@ -92,11 +92,13 @@ static void scan_func_refs(const MirData *data, const MirFunc *fn, uint32_t gen,
       const MirInst *inst = &blk->insts.ptr[ii]; sparse_mark(&sc->ref_file, inst->loc.file, gen);
       switch ((MirOp)inst->op) {
       case MOP_Call: if (mir_call_fn(inst)) sparse_mark(&sc->ref_fn, inst->imm.a, gen); else if (mir_call_ext(inst)) sparse_mark(&sc->ref_ext, inst->imm.a, gen); break;
-      case MOP_Lit: if (mir_lit_str(inst)) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen); else mark_id_entry(&sc->ref_dat, &data->blobs, inst->imm.i, gen); break;
-      case MOP_ConstView: mark_id_entry(&sc->ref_dat, &data->list_consts, inst->imm.i, gen); break;
-      case MOP_AltNew: case MOP_AltView: { const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b); if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen); break; }
-      case MOP_IfaceNew: case MOP_IfaceBorrow: case MOP_IfaceIs: mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen); break;
-      case MOP_StaticAddr: case MOP_Shape: {
+      case MOP_Lit:
+        if (mir_lit_str(inst)) mark_id_entry(&sc->ref_dat, &data->strings, inst->imm.a, gen);
+        else mark_id_entry(&sc->ref_dat, mir_lit_view(inst) ? &data->list_consts : &data->blobs, inst->imm.i, gen);
+        break;
+      case MOP_AltNew: { const uint32_t u = mir_data_unit(data, inst->imm.a, inst->imm.b); if (u != MIR_NONE) sparse_mark(&sc->ref_dat, u, gen); break; }
+      case MOP_IfaceNew: case MOP_IfaceIs: mark_id_entry(&sc->ref_dat, &data->vtables, inst->imm.a, gen); break;
+      case MOP_StaticAddr: {
         const MirRef r = mir_static_ref(data, inst);
         if (r.kind != MREF_RUNTIME) sparse_mark(r.kind == MREF_FUNC ? &sc->ref_fn : &sc->ref_dat, r.index, gen);
         break;
@@ -547,7 +549,7 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       if (inst->res != MIR_NONE) sym_hty(ctx, tc, mir_value_ty(fn, inst->res));
       sym_h8(ctx, inst->imm.tag);
       if (mir_lit_bytes(inst)) { const uint32_t id = (uint32_t)inst->imm.i; if (id < module->blobs.len) sym_hspan(ctx, module->blobs.ptr[id]); continue; }
-      if (inst->op == MOP_ConstView) {
+      if (mir_lit_view(inst)) {
         const uint32_t id = (uint32_t)inst->imm.i;
         if (id < module->list_consts.len) mir_hash_const_view(ctx, &module->list_consts.ptr[id]);
         continue;
@@ -565,16 +567,17 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
         }
         break;
       case MI_EXT: if (inst->imm.a < module->externs.len) sym_hspan(ctx, ms_names_span(&module->names, module->externs.ptr[inst->imm.a].name)); break;
-      case MI_TY: sym_hty(ctx, tc, (MirTy)inst->imm.a); break;
+      case MI_TY: sym_hty(ctx, tc, (MirTy)inst->imm.a); sym_h32(ctx, inst->imm.b); break;
       case MI_TYPE: case MI_FIELD: if (inst->imm.a < module->type_defs.len) sym_hspan(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); sym_h32(ctx, inst->imm.c); break;
       case MI_TYPEMASK:
         if (inst->imm.a < module->type_defs.len) sym_hspan(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
         if (inst->imm.c == 0) { sym_h32(ctx, inst->imm.b); sym_h32(ctx, 0); }
         else { sym_h32(ctx, inst->imm.c); for (uint32_t w = 0; w < inst->imm.c && (size_t)inst->imm.b + w < module->field_masks.len; w++) sym_h32(ctx, module->field_masks.ptr[inst->imm.b + w]); }
         break;
-      case MI_CASE: case MI_ALTFIELD: case MI_ALTMASK: if (inst->imm.a < module->alts.len) sym_hspan(ctx, ms_names_span(&module->names, module->alts.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); sym_h32(ctx, inst->imm.c); break;
-      case MI_VTABLE: if (inst->imm.a < module->vtables.len) sym_hspan(ctx, ms_names_span(&module->names, module->vtables.ptr[inst->imm.a].name)); break;
+      case MI_CASE: case MI_ALTFIELD: case MI_ALTMASK: if (inst->imm.a < module->alts.len) sym_hspan(ctx, ms_names_span(&module->names, module->alts.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); sym_h32(ctx, inst->imm.c); sym_h64(ctx, (uint64_t)inst->imm.i); break;
+      case MI_VTABLE: if (inst->imm.a < module->vtables.len) sym_hspan(ctx, ms_names_span(&module->names, module->vtables.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); break;
       case MI_METHOD: if (inst->imm.a < module->ifaces.len) sym_hspan(ctx, ms_names_span(&module->names, module->ifaces.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); break;
+      case MI_NONE: sym_h32(ctx, inst->imm.a); break;
       default: break;
       }
     }

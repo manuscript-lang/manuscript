@@ -295,8 +295,8 @@ void emit_frame_slots(EmitCx *cx) {
         if (res_b > result_area) result_area = res_b;
         break;
       }
-      case MOP_IfaceBorrow:
-        if (cx->borrowed != NULL && cx->borrowed[inst->res])
+      case MOP_IfaceNew:
+        if (mir_iface_is_borrow(inst) && cx->borrowed != NULL && cx->borrowed[inst->res])
           ms_strbuild_printf(cx->out, "  %%i%u_%u = alloca [%u x i8], align 8\n", block, index, mir_slot_bytes(cx->layouts, emit_value_type(cx, inst->args[0])));
         break;
       case MOP_Leaf:

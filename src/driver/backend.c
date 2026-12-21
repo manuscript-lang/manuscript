@@ -476,8 +476,12 @@ bool ms_backend_faults(MsCheckProgram *program, uint32_t entry_module, bool test
     for (size_t b = 0; b < fn->blocks.len; b++) {
       const MirBlockData *blk = &fn->blocks.ptr[b];
       for (size_t i = 0; i < blk->insts.len; i++) {
-        if (mir_op_has_fault_site(blk->insts.ptr[i].op) && !divisor_constant_safe(fn, &blk->insts.ptr[i]))
-          sites += fault_site_line(&module, blk->insts.ptr[i].loc, fname, mir_op_info[blk->insts.ptr[i].op].name, only, out) ? 1u : 0u;
+        const MirInst *inst = &blk->insts.ptr[i];
+        if (mir_op_has_fault_site(inst->op) && !divisor_constant_safe(fn, inst)) {
+          const char *what = inst->op == MOP_Chk ? (inst->imm.a == MIC_BOUNDS ? "bounds.chk" : inst->imm.a == MIC_NARROW ? "narrow.chk" : "ibin.chk")
+                                                 : mir_op_info[inst->op].name;
+          sites += fault_site_line(&module, inst->loc, fname, what, only, out) ? 1u : 0u;
+        }
       }
       if (blk->term.kind == MT_FAULT) sites += fault_site_line(&module, blk->term_loc, fname, "fault reachable", only, out) ? 1u : 0u;
     }
@@ -728,27 +732,27 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
       uint32_t id = inst->imm.a;
       hash_span(h->ctx, ms_names_span(&h->module->strings, id));
       if (id < h->data->strings.len) hash_data_sym_id_canon(h, h->data->strings.ptr[id]);
+    } else if (mir_lit_view(inst)) {
+      uint32_t id = (uint32_t)inst->imm.i;
+      hash_u32(h->ctx, 1);
+      if (id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
+        hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
+      } else if (id < h->module->list_consts.len) mir_hash_const_view(h->ctx, &h->module->list_consts.ptr[id]);
     } else {
       uint32_t id = (uint32_t)inst->imm.i;
+      hash_u32(h->ctx, 0);
       if (id < h->module->blobs.len) hash_span(h->ctx, h->module->blobs.ptr[id]);
       if (id < h->data->blobs.len) hash_data_sym_id_canon(h, h->data->blobs.ptr[id]);
     }
     return;
-  case MOP_ConstView: {
-    uint32_t id = (uint32_t)inst->imm.i;
-    if (id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
-      hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
-    } else if (id < h->module->list_consts.len) mir_hash_const_view(h->ctx, &h->module->list_consts.ptr[id]);
-    return;
-  }
   default: break;
   }
   switch ((MirImmTag)inst->imm.tag) {
-  case MI_NONE: break;
+  case MI_NONE: hash_u32(h->ctx, inst->imm.a); break;
   case MI_STR: hash_span(h->ctx, ms_names_span(&h->module->strings, inst->imm.a)); break;
   case MI_FUNC: hash_func_id_canon(h, inst->imm.a); break;
   case MI_EXT: hash_extern_canon(h, inst->imm.a); break;
-  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); if (mir_has_static_ref(inst)) hash_mir_ref_canon(h, mir_static_ref(h->data, inst)); break;
+  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); hash_u32(h->ctx, inst->imm.b); if (mir_has_static_ref(inst)) hash_mir_ref_canon(h, mir_static_ref(h->data, inst)); break;
   case MI_TYPE: case MI_FIELD: hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); break;
   case MI_TYPEMASK:
     hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.c);
@@ -756,10 +760,10 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
     else for (uint32_t w = 0; w < inst->imm.c && (size_t)inst->imm.b + w < h->module->field_masks.len; w++) hash_u64(h->ctx, h->module->field_masks.ptr[inst->imm.b + w]);
     break;
   case MI_CASE: case MI_ALTFIELD: case MI_ALTMASK:
-    hash_alt_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c);
-    if (inst->op == MOP_AltNew || inst->op == MOP_AltView) hash_data_sym_id_canon(h, mir_data_unit(h->data, inst->imm.a, inst->imm.b));
+    hash_alt_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); hash_u64(h->ctx, (uint64_t)inst->imm.i);
+    if (inst->op == MOP_AltNew) hash_data_sym_id_canon(h, mir_data_unit(h->data, inst->imm.a, inst->imm.b));
     break;
-  case MI_VTABLE: if (inst->imm.a < h->data->vtables.len) hash_data_sym_id_canon(h, h->data->vtables.ptr[inst->imm.a]); break;
+  case MI_VTABLE: if (inst->imm.a < h->data->vtables.len) hash_data_sym_id_canon(h, h->data->vtables.ptr[inst->imm.a]); hash_u32(h->ctx, inst->imm.b); break;
   case MI_METHOD: hash_iface_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); break;
   default: hash_u32(h->ctx, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); hash_u64(h->ctx, (uint64_t)inst->imm.i); break;
   }

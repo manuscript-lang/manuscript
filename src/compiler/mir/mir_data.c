@@ -25,7 +25,7 @@ static MsSpan mird_name(DataCx *cx, const char *kind, uint32_t n) {
 }
 MirRef mir_static_ref(const MirData *d, const MirInst *inst) {
   if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_FUNC) return (MirRef){.kind = MREF_FUNC, .index = inst->imm.a};
-  const MirRef *ref = d == NULL ? NULL : mir_desc_map_get(inst->op == MOP_Shape ? &d->shapes : &d->descs, inst->imm.a);
+  const MirRef *ref = d == NULL ? NULL : mir_desc_map_get(mir_static_is_shape(inst) ? &d->shapes : &d->descs, inst->imm.a);
   return ref != NULL ? *ref : (MirRef){.kind = MREF_RUNTIME};
 }
 uint32_t mir_data_unit(const MirData *d, uint32_t alt, uint32_t ci) {
@@ -106,7 +106,7 @@ static uint32_t mird_unit_sym(DataCx *cx, MirTy ty, uint32_t alt, uint32_t case_
 }
 
 static void visit_unit(DataCx *cx, const MirFunc *func, const MirInst *inst) {
-  if (inst->op == MOP_AltNew || inst->op == MOP_AltView) (void)mird_unit_sym(cx, mir_value_ty(func, inst->res), inst->imm.a, inst->imm.b);
+  if (inst->op == MOP_AltNew) (void)mird_unit_sym(cx, mir_value_ty(func, inst->res), inst->imm.a, inst->imm.b);
 }
 
 /* ---- shape tables ---- */
@@ -398,7 +398,7 @@ static uint32_t defaults_symbol(DataCx *cx, ShapeBuild *b, uint32_t number) {
 static void shape_build_free(ShapeBuild *b) { shape_list_free(&b->shapes); member_list_free(&b->members); byte_list_free(&b->strings); mir_tylist_free(&b->types); ms_arena_free(&b->arena); }
 
 static void visit_shape(DataCx *cx, const MirInst *inst) {
-  if (inst->op != MOP_Shape || inst->imm.tag != MI_TY || mir_desc_map_get(&cx->data->shapes, inst->imm.a) != NULL) return;
+  if (!mir_static_is_shape(inst) || mir_desc_map_get(&cx->data->shapes, inst->imm.a) != NULL) return;
   ShapeBuild build = {.module = cx->module, .layouts = cx->layouts, .arena = ms_arena_new()};
   const uint32_t root = shape_of(&build, inst->imm.a), number = (uint32_t)cx->data->syms.len;
   const MsSpan image = ms_arena_copy(&cx->module->arena, image_bytes(&build, root));
@@ -433,7 +433,7 @@ void mir_data_build(MirModule *module, const MirGlue *glue, MirData *out) {
           const MirInst *inst = &module->funcs.ptr[fi].blocks.ptr[bi].insts.ptr[ii];
           if (pass == 0) visit_constant(&cx, inst);
           else if (pass == 1) visit_unit(&cx, &module->funcs.ptr[fi], inst);
-          else if (pass == 2) { if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY) (void)mird_descriptor(&cx, inst->imm.a); }
+          else if (pass == 2) { if (inst->op == MOP_StaticAddr && inst->imm.tag == MI_TY && inst->imm.b == 0) (void)mird_descriptor(&cx, inst->imm.a); }
           else visit_shape(&cx, inst);
         }
   mir_layouts_free(&layouts);
@@ -595,7 +595,7 @@ static void visit_constant(DataCx *cx, const MirInst *inst) {
     if (id >= module->blobs.len || cx->data->blobs.ptr[id] != MIR_NONE || module->blobs.ptr[id].len == 0) return;
     const MirDataSym sym = {.name = mird_name(cx, "blob", (uint32_t)id), .size = (uint32_t)module->blobs.ptr[id].len, .align = 1, .bytes = module->blobs.ptr[id]};
     cx->data->blobs.ptr[id] = mird_add_sym(cx, &sym);
-  } else if (inst->op == MOP_ConstView) {
+  } else if (mir_lit_view(inst)) {
     const size_t id = (size_t)inst->imm.i;
     if (id >= module->list_consts.len || cx->data->list_consts.ptr[id] != MIR_NONE) return;
     const MirListConst *view = &module->list_consts.ptr[id];
