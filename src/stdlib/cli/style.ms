@@ -1,4 +1,4 @@
-// ms: allow_effect std.console.read
+// ms: allow_effect std.console.info
 
 /*
 Terminal text styling and measuring: colors, attributes, and width-aware helpers for strings that carry escape sequences.
@@ -204,7 +204,7 @@ export fn paint(text &String, style &Style, colors Int) String {
 }
 
 // Like `paint`, using the color count of the current terminal.
-// ms: effect std.console.read
+// ms: effect std.console.info
 export fn styled(text &String, style &Style) String {
 	return paint(text, style, terminal_capabilities().colors)
 }

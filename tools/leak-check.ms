@@ -5,6 +5,8 @@
 // ms: allow_effect std.fs.write
 // ms: allow_effect std.process.run
 // ms: allow_effect std.system.read
+// ms: allow_effect std.process.read
+// ms: allow_effect std.process.write
 
 // Leak sweep (`make leak-check`): runs the programs of the conformance corpus that
 // finish normally against the counting runtime (`cmake --preset stats`), which prints

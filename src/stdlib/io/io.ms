@@ -646,6 +646,7 @@ export enum StdStream {
 // replaces the descriptor itself, so it also affects child processes started
 // afterwards that inherit it. Buffered standard output is written first. The change
 // cannot be undone.
+// ms: effect std.console.read
 // ms: effect std.console.write
 export fn redirect_to_null(stream StdStream) Void! {
 	return msstd_io_redirect_null(

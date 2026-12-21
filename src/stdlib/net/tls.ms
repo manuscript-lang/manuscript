@@ -5,7 +5,7 @@ import (
 	Timestamp from "@std/time.ms",
 
 	cert_describe, pem_certificates, verify_chain from "@std/internal/net/pem.ms",
-	invalid_data from "@std/internal/runtime/errors.ms",
+	invalid_data, invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 // Parsed certificate identity, validity range, and original DER bytes.
@@ -111,5 +111,15 @@ export fn parse_certificates(
 export fn verify_certificates(
 	chain_pem, roots_pem, server_name &String, now &Timestamp
 ) Void! {
+	return verify_chain(chain_pem, roots_pem, server_name, now.seconds)
+}
+
+// Verifies a PEM certificate chain for `server_name` against explicit `roots_pem` as of
+// `now`, without reading the system roots. An empty `roots_pem` or `server_name`
+// returns `EINVAL`, and invalid PEM returns `EBADMSG`.
+export fn verify_certificates_with_roots(
+	chain_pem, roots_pem, server_name &String, now &Timestamp
+) Void! {
+	if roots_pem.trim().is_empty() { return error(invalid_input()) }
 	return verify_chain(chain_pem, roots_pem, server_name, now.seconds)
 }

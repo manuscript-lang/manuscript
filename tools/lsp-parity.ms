@@ -1,6 +1,6 @@
-// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.process.read
 
 // Language-server diagnostics parity (`ctest -R lsp_parity`): the editor must show the
 // mistakes `ms check` prints. Opens a deterministic sample of the conformance fixtures

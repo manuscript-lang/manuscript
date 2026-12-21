@@ -4,13 +4,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	PromiseOptions, cancel_switch, promise from "@std/concurrency/promise.ms",
 	DnsKind from "@std/net/ip.ms",
-	Connection,
-	Datagram,
-	DatagramSocket,
-	DnsOptions,
-	Listener,
-	bind_datagram,
-	listen,
+	Connection, Datagram, DatagramSocket, DnsOptions, Listener, bind_datagram, listen,
 	resolve_dns from "@std/net/net.ms",
 	parse_certificates, verify_certificates from "@std/net/tls.ms",
 	expect_equal, expect_error from "@std/test/test.ms",
@@ -316,7 +310,7 @@ test "TLS certificate parsing and verification edge cases" {
 	expect_equal(bad_der_v.kind, "EAUTH")?
 }
 
-// ms: allow_effect std.net.connect
+// ms: allow_effect std.net.dns
 fn run_dns_queries_inner(server_addr &String) Void! {
 	// A, AAAA, CNAME, NS, MX, TXT, PTR (v4 + v6), SRV
 	a_recs := resolve_dns(
@@ -414,7 +408,7 @@ fn run_dns_queries_inner(server_addr &String) Void! {
 	expect_equal(e_nul.kind, "EINVAL")?
 }
 
-// ms: allow_effect std.net.connect
+// ms: allow_effect std.net.dns
 fn run_dns_queries(server_addr &String) Void! {
 	res := run_dns_queries_inner(server_addr)
 	void resolve_dns(

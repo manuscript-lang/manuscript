@@ -1,7 +1,7 @@
 // ms: allow_effect std.console.write
-// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.process.read
 
 // Copy sweep (`make copy-check`): builds the programs and runs the test fixtures of the
 // corpus with

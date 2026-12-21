@@ -1,6 +1,6 @@
-// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.fs.write
+// ms: allow_effect std.process.read
 
 import (
 	JsonValue from "@std/data/json.ms",

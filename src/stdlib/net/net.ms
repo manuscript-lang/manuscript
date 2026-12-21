@@ -316,6 +316,7 @@ export type DnsOptions {
 
 // Binds a UDP socket to `address` (`host:port`; port 0 picks a free port).
 // ms: effect std.net.listen
+// ms: effect std.net.connect
 export fn bind_datagram(address &String) DatagramSocket! {
 	return ok(datagram_socket(net_rt.net_bind_datagram(address)?))
 }
@@ -399,7 +400,7 @@ Resolves a host name to its IPv4 and IPv6 address strings through the system res
 More than `options.max_records` addresses returns EOVERFLOW, `options.timeout` bounds the lookup, and a failed lookup returns EIO.
 System-resolver lookups run on the runtime's blocking threads (`UV_THREADPOOL_SIZE`, default 4), at most half of them at once, while other tasks keep running.
 */
-// ms: effect std.net.connect
+// ms: effect std.net.dns
 export fn lookup(name &String, options &DnsOptions = DnsOptions()) List[String]! {
 	return net_rt.net_lookup_family(name, 0, options.max_records, options.timeout)
 }
@@ -422,7 +423,7 @@ export fn request(
 
 // Looks up DNS records of one `kind` (default `A`) for `name`; each record carries that
 // kind. `options.max_records`, `options.timeout` and `options.resolver` apply.
-// ms: effect std.net.connect
+// ms: effect std.net.dns
 export fn resolve_dns(
 	name &String, kind DnsKind = DnsKind.A, options &DnsOptions = DnsOptions()
 ) List[DnsRecord]! {

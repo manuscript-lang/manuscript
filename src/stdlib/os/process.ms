@@ -493,14 +493,14 @@ fn signal_code(signal Signal) Int {
 // Returns the startup arguments the host supplied, excluding the executable path.
 // Each call returns a new list, so changing it affects neither later calls nor the
 // native argv.
-// ms: effect std.env.read
+// ms: effect std.process.read
 export fn args() List[String] {
 	return proc_abi.ms_host_args(1)
 }
 
 // Returns the process's current working directory. An OS failure is returned as an
 // `Error`.
-// ms: effect std.env.read
+// ms: effect std.process.read
 export fn working_directory() String! {
 	return proc_abi.ms_host_cwd()
 }
@@ -508,7 +508,7 @@ export fn working_directory() String! {
 // Changes the working directory of the whole process, affecting relative paths
 // everywhere. A missing path returns ENOENT, a path containing NUL returns EINVAL, and
 // a denied path returns EACCES.
-// ms: effect std.env.write
+// ms: effect std.process.write
 export fn change_directory(path &PathLike) Void! {
 	return msstd_process_change_directory(path.path_text())
 }

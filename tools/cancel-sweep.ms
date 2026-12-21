@@ -1,6 +1,7 @@
 // ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
 // ms: allow_effect std.process.run
+// ms: allow_effect std.process.read
 
 // Cancellation sweep (`make cancel-sweep`): cancels each test of the e2e fixtures at
 // every park (await point) in turn and checks that nothing leaks. It builds the

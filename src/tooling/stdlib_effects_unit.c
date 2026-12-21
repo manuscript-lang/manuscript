@@ -43,6 +43,7 @@ static bool is_canonical_effect(MsSpan effect) {
       "ffi",
       "std.clock.read",
       "std.clock.sleep",
+      "std.console.info",
       "std.console.read",
       "std.console.write",
       "std.env.read",
@@ -51,6 +52,7 @@ static bool is_canonical_effect(MsSpan effect) {
       "std.fs.read",
       "std.fs.write",
       "std.net.connect",
+      "std.net.dns",
       "std.net.listen",
       "std.process.read",
       "std.process.run",
@@ -294,6 +296,9 @@ static void test_stdlib_effects(void) {
   expect_pure(&checked.program, &reach, "@std/os/fs.ms", "TemporaryDirectory", "close");
   expect_pure(&checked.program, &reach, "@std/os/fs.ms", "Directory", "close");
   expect_pure(&checked.program, &reach, "@std/net/http.ms", "HttpServer", "close");
+  expect_pure(&checked.program, &reach, "@std/os/system.ms", NULL, "architecture");
+  expect_pure(&checked.program, &reach, "@std/net/tls.ms", NULL, "verify_certificates_with_roots");
+  expect_pure(&checked.program, &reach, "@std/data/jwt.ms", NULL, "verify_token_at");
 
   /* Capability constructors and value-type methods must declare their exact effects. */
   const char *ffi_fx[] = {"ffi"};
@@ -301,12 +306,34 @@ static void test_stdlib_effects(void) {
   const char *clock_sleep[] = {"std.clock.sleep"};
   const char *random_read[] = {"std.random.read"};
   const char *fs_read[] = {"std.fs.read"};
+  const char *fs_write[] = {"std.fs.write"};
+  const char *fs_read_write[] = {"std.fs.read", "std.fs.write"};
+  const char *console_info[] = {"std.console.info"};
   const char *console_read[] = {"std.console.read"};
   const char *console_write[] = {"std.console.write"};
+  const char *console_rw[] = {"std.console.read", "std.console.write"};
+  const char *net_dns[] = {"std.net.dns"};
+  const char *net_datagram[] = {"std.net.connect", "std.net.listen"};
+  const char *proc_read[] = {"std.process.read"};
+  const char *proc_write[] = {"std.process.write"};
   const char *fs_write_delete[] = {"std.fs.delete", "std.fs.write"};
   const char *uuid_v7_fx[] = {"std.clock.read", "std.random.read"};
 
   expect_effects(&checked.program, &reach, "@std/io/io.ms", NULL, "stdin", console_read, 1);
+  expect_effects(&checked.program, &reach, "@std/io/io.ms", NULL, "redirect_to_null", console_rw, 2);
+  expect_effects(&checked.program, &reach, "@std/cli/terminal.ms", NULL, "terminal_capabilities", console_info, 1);
+  expect_effects(&checked.program, &reach, "@std/cli/terminal.ms", NULL, "terminal_size", console_info, 1);
+  expect_effects(&checked.program, &reach, "@std/cli/style.ms", NULL, "styled", console_info, 1);
+  expect_effects(&checked.program, &reach, "@std/cli/screen.ms", NULL, "screen", console_info, 1);
+  expect_effects(&checked.program, &reach, "@std/os/fs.ms", NULL, "open_read", fs_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/fs.ms", NULL, "open_write", fs_write, 1);
+  expect_effects(&checked.program, &reach, "@std/os/fs.ms", NULL, "open", fs_read_write, 2);
+  expect_effects(&checked.program, &reach, "@std/net/net.ms", NULL, "lookup", net_dns, 1);
+  expect_effects(&checked.program, &reach, "@std/net/net.ms", NULL, "resolve_dns", net_dns, 1);
+  expect_effects(&checked.program, &reach, "@std/net/net.ms", NULL, "bind_datagram", net_datagram, 2);
+  expect_effects(&checked.program, &reach, "@std/os/process.ms", NULL, "args", proc_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/process.ms", NULL, "working_directory", proc_read, 1);
+  expect_effects(&checked.program, &reach, "@std/os/process.ms", NULL, "change_directory", proc_write, 1);
   expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "read_step", ffi_fx, 1);
   expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "next", ffi_fx, 1);
   expect_effects(&checked.program, &reach, "@std/io/io.ms", "DescriptorSource", "close", ffi_fx, 1);
@@ -447,10 +474,58 @@ static void test_file_header_allow_fix(void) {
   ms_arena_free(&arena);
 }
 
+static void test_effective_permits_intersection(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_permits.ms"), &entry_path);
+  const char *src = "// ms: allow_effect std.fs.read\n"
+                    "// ms: allow_effect std.net.*\n\n"
+                    "// ms: allow_effect std.fs.*\n"
+                    "fn clamped() Void {\n\treturn\n}\n\n"
+                    "// ms: allow_effect std.net.dns\n"
+                    "fn narrowed() Void {\n\treturn\n}\n\n"
+                    "// ms: allow_effect std.console.write\n"
+                    "fn disjoint() Void {\n\treturn\n}\n\n"
+                    "fn main() Int {\n\treturn 0\n}\n";
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    const MsModuleInfo *mod = &checked.program.modules.ptr[0];
+    for (uint32_t d = 0; d < mod->tree->ndecls; d++) {
+      const MsDecl *decl = mod->tree->decls[d];
+      if (decl->kind != MS_D_FN) continue;
+      const MsSpan name = ms_names_span(checked.program.names, decl->u.fn.name);
+      const uint32_t node = ms_reach_find(&reach, 0, decl->id);
+      CHECK(node != UINT32_MAX);
+      if (node == UINT32_MAX) continue;
+      if (ms_span_is_text(name, "clamped")) {
+        CHECK(reach.permits[node].count == 1);
+        CHECK(effect_names_has(&reach.permits[node], ms_span_of_text("std.fs.read")));
+      } else if (ms_span_is_text(name, "narrowed")) {
+        CHECK(reach.permits[node].count == 1);
+        CHECK(effect_names_has(&reach.permits[node], ms_span_of_text("std.net.dns")));
+      } else if (ms_span_is_text(name, "disjoint")) {
+        CHECK(reach.permits[node].count == 0);
+      }
+    }
+  }
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
   test_file_header_allow_fix();
+  test_effective_permits_intersection();
   test_guide_surfaces_method_effects();
   return failures == 0 ? 0 : 1;
 }

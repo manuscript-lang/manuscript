@@ -3,13 +3,11 @@
 import (
 	Bytes from "@std/bytes.ms",
 	panic from "@std/core.ms",
-	Curve,
-	ec_generate,
-	public_key,
-	public_key_der,
+	Curve, ec_generate, public_key, public_key_der,
 	rsa_generate from "@std/crypto/crypto.ms",
 	JsonValue, parse from "@std/data/json.ms",
-	JwtAlgorithm, JwtCheck, sign_token, verify_token from "@std/data/jwt.ms",
+	JwtAlgorithm, JwtCheck, sign_token, verify_token,
+	verify_token_at from "@std/data/jwt.ms",
 	random_bytes from "@std/random.ms",
 	expect_equal, expect_ok, expect_true, fail from "@std/test/test.ms",
 )
@@ -730,5 +728,20 @@ test "numeric date validation still follows signature verification" {
 		)?
 	)
 }
+
+fn verify_session_pure(token &String, secret &Bytes, at Int) Session! {
+	return verify_token_at[Session](token, secret, at)
+}
+
+test "verify_token_at checks claims purely at an explicit timestamp" {
+	secret := "secret".to_bytes()
+	token := expect_ok(sign_token(session(1900000000), secret))?
+	typed := expect_ok(verify_session_pure(token, secret, 1899999999))?
+	expect_equal(typed.sub, "42")?
+	expect_equal(
+		failure(verify_session_pure(token, secret, 1900000000))?,
+		Error("jwt: token expired", kind: "EBADMSG")
+	)?
+}
 // expect-exit: 0
-// expect-tests: passed=26 failed=0
+// expect-tests: passed=27 failed=0

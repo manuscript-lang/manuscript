@@ -9,7 +9,7 @@ import (
 	ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
 	msstd_core_runtime_counts, msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
-	msstd_system_info, msstd_system_is_big_endian,
+	msstd_system_architecture, msstd_system_info, msstd_system_is_big_endian,
 	msstd_system_os from "@std/internal/process/process.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
@@ -177,6 +177,12 @@ export fn os() Os {
 		2 => Os.Windows
 		_ => Os.Other
 	}
+}
+
+// Returns the processor architecture this program was built for, such as `amd64` or
+// `arm64`.
+export fn architecture() String {
+	return msstd_system_architecture()
 }
 
 // Returns native signal/error/loader/priority constants by name. Names and values vary

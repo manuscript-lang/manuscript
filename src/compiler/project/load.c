@@ -137,9 +137,15 @@ static bool pattern_covers(MsSpan allowed, MsSpan declared) {
   if (ms_span_is_text(allowed, "*") || ms_span_equal(allowed, declared)) return true;
   if (ms_span_ends_with_text(allowed, ".*")) {
     const MsSpan prefix = ms_span_of(allowed.ptr, allowed.len - 2);
-    return ms_span_equal(declared, prefix) || (ms_span_starts_with(declared, prefix) && declared.len > prefix.len && declared.ptr[prefix.len] == '.');
+    return ms_span_starts_with(declared, prefix) && declared.len > prefix.len && declared.ptr[prefix.len] == '.';
   }
-  return ms_span_starts_with_text(allowed, "*.") && !ms_span_has_byte(declared, '*') && ms_span_ends_with(declared, ms_span_of(allowed.ptr + 1, allowed.len - 1));
+  if (ms_span_starts_with_text(allowed, "*.") && !ms_span_has_byte(declared, '*')) {
+    const MsSpan suffix = ms_span_of(allowed.ptr + 2, allowed.len - 2);
+    size_t dot = declared.len;
+    while (dot > 0 && declared.ptr[dot - 1] != '.') dot--;
+    return dot > 0 && ms_span_equal(ms_span_of(declared.ptr + dot, declared.len - dot), suffix);
+  }
+  return false;
 }
 
 static bool effects_uncovered(const MsSpan *allowed, size_t nallowed, const MsSpan *declared, size_t ndeclared, MsSpan *missing) {

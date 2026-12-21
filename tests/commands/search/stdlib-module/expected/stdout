@@ -27,11 +27,13 @@ fn create_directory(path &PathLike, recursive Bool = false) Void! { ... }
 fn create_hard_link(source &PathLike, destination &PathLike) Void! { ... }
 fn create_symlink(path &PathLike, target &String) Void! { ... }
 fn exists(path &PathLike, follow_links 
-[... 180 bytes omitted ...]
- null) List[DirectoryEntry]! { ... }
+[... 165 bytes omitted ...]
+entries UInt? = null) List[DirectoryEntry]! { ... }
 fn move(source &PathLike, destination &PathLike) Void! { ... }
 fn open(path &PathLike, mode OpenMode = OpenMode.Read, options &OpenOptions = OpenOptions()) FileHandle! { ... }
 fn open_directory(path &PathLike) Directory! { ... }
+fn open_read(path &PathLike) FileHandle! { ... }
+fn open_write(path &PathLike, append Bool = false, options &OpenOptions = OpenOptions()) FileHandle! { ... }
 fn read_file(path &PathLike, max_bytes UInt? = null) Promise[Bytes] { ... }
 fn read_symlink(path &PathLike) String! { ... }
 fn remove(path &PathLike, recursive Bool = false) Void! { ... }
@@ -42,7 +44,5 @@ fn stat_filesystem(path &PathLike) FileSystemInfo! { ... }
 fn temporary(prefix &String) TemporaryDirectory! { ... }
 fn temporary_directory(prefix &String) String! { ... }
 fn temporary_root() String { ... }
-fn truncate(path &PathLike, size UInt) Void! { ... }
-fn watch(path &PathLike, recursive Bool = false, options &WatchOptions = WatchOptions()) ReadStream[FileEvent]! { ... }
-... 2 more; narrow with `ms search <words>`
+... 4 more; narrow with `ms search <words>`
 Details: ms search fs.<Name>

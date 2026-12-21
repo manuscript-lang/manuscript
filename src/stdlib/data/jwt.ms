@@ -114,6 +114,22 @@ A failure returns an `Error` that says which check failed. Show callers one gene
 export fn verify_token[T Data = JsonValue](
 	token &String, key &Bytes, check &JwtCheck = JwtCheck()
 ) T! {
+	given := check.at
+	moment := given or now().seconds
+	return verify_token_with_time[T](token, key, moment, check)
+}
+
+// Like `verify_token`, evaluating `exp` and `nbf` against the explicit Unix time `at`
+// in seconds without reading the system clock.
+export fn verify_token_at[T Data = JsonValue](
+	token &String, key &Bytes, at Int, check &JwtCheck = JwtCheck()
+) T! {
+	return verify_token_with_time[T](token, key, at, check)
+}
+
+fn verify_token_with_time[T Data = JsonValue](
+	token &String, key &Bytes, moment Int, check &JwtCheck
+) T! {
 	limit := check.max_bytes
 	if limit != null and token.length() > limit {
 		return error(rejected("malformed token"))
@@ -127,7 +143,7 @@ export fn verify_token[T Data = JsonValue](
 	verify_signature(parts, key, check)?
 
 	claims := decode_json[JsonValue](parts[1], limit)?
-	check_claims(claims, check)?
+	check_claims_at(claims, moment, check)?
 	return decode_json[T](parts[1], limit)
 }
 
@@ -242,14 +258,12 @@ fn verify_bytes(algorithm JwtAlgorithm, key, data, signature &Bytes) Bool! {
 	}
 }
 
-fn check_claims(claims &JsonValue, check &JwtCheck) Void! {
+fn check_claims_at(claims &JsonValue, moment Int, check &JwtCheck) Void! {
 	match claims {
 		ObjectValue(_) => void
 		_ => return error(rejected("claims must be an object"))
 	}
 
-	given := check.at
-	moment := given or now().seconds
 	check_times(claims, moment, check.leeway)?
 	check_issuer(claims, check.issuer)?
 	return check_audience(claims, check.audience)

@@ -4,26 +4,14 @@ import (
 	Bytes from "@std/bytes.ms",
 	promise, wait_all from "@std/concurrency/promise.ms",
 	panic from "@std/core.ms",
-	HttpClientOptions,
-	HttpExchange,
-	HttpMethod,
-	HttpServerOptions,
+	HttpClientOptions, HttpExchange, HttpMethod, HttpServerOptions,
 	RequestOptions from "@std/net/http.ms",
-	Connection,
-	Listener,
-	accept_tls,
-	connect,
-	http_client,
-	listen,
-	listen_tls,
-	serve,
+	Connection, Listener, accept_tls, connect, http_client, listen, listen_tls, serve,
 	start_tls from "@std/net/net.ms",
-	CertificateInfo,
-	TlsOptions,
-	parse_certificates,
-	verify_certificates from "@std/net/tls.ms",
+	CertificateInfo, TlsOptions, parse_certificates, verify_certificates,
+	verify_certificates_with_roots from "@std/net/tls.ms",
 	expect_equal, expect_error, expect_false, expect_ok from "@std/test/test.ms",
-	timestamp from "@std/time.ms",
+	Timestamp, timestamp from "@std/time.ms",
 
 	certificate, private_key from "./support/certificates.ms",
 	read_to_end, recv, send from "./support/conn.ms",
@@ -357,5 +345,27 @@ test "start_tls rejects an untrusted server and an empty server name" {
 	)?
 	void wait_all([served])?
 }
+
+fn verify_pinned_pure(chain, roots, name &String, now &Timestamp) Void! {
+	return verify_certificates_with_roots(chain, roots, name, now)
+}
+
+test "verify_certificates_with_roots verifies pinned roots purely and rejects empty roots" {
+	now := expect_ok(timestamp(seconds: 1893456000, nanoseconds: 0))?
+	void expect_ok(verify_pinned_pure(certificate(), certificate(), "stdlib.test", now))?
+
+	empty_err := expect_error(verify_pinned_pure(certificate(), "", "stdlib.test", now))?
+	expect_equal(empty_err.kind, "EINVAL")?
+
+	blank_err := expect_error(
+		verify_pinned_pure(certificate(), "  \n", "stdlib.test", now)
+	)?
+	expect_equal(blank_err.kind, "EINVAL")?
+
+	wrong_err := expect_error(
+		verify_pinned_pure(certificate(), certificate(), "wrong.test", now)
+	)?
+	expect_equal(wrong_err.kind, "EAUTH")?
+}
 // expect-exit: 0
-// expect-tests: passed=9 failed=0
+// expect-tests: passed=10 failed=0

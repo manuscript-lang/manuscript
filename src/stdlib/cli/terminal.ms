@@ -702,7 +702,7 @@ export opaque type RawHandle {
 }
 
 // Reports terminal availability and color support without changing terminal state.
-// ms: effect std.console.read
+// ms: effect std.console.info
 export fn terminal_capabilities() TerminalCapabilities {
 	bits := ms_host_tty_bits()
 	in_tty := (bits & 1) != 0
@@ -724,7 +724,7 @@ export fn terminal_capabilities() TerminalCapabilities {
 }
 
 // Returns the terminal size, or `ENOTTY` when output is redirected.
-// ms: effect std.console.read
+// ms: effect std.console.info
 export fn terminal_size() TerminalSize! {
 	return msstd_terminal_size()
 }

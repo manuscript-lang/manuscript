@@ -1,5 +1,5 @@
-// ms: allow_effect std.env.read
 // ms: allow_effect std.fs.read
+// ms: allow_effect std.process.read
 
 // Language-server sweep (`ctest -R lsp_sweep`): opens standard-library modules through
 // `ms lsp`, asks for the definition and hover of every identifier in code, and fails when

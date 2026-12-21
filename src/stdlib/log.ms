@@ -7,7 +7,7 @@ import (
 	Data, PathLike, Writable from "@std/core.ms",
 	JsonValue, parse, stringify from "@std/data/json.ms",
 	stdout, stdout_bytes from "@std/io/io.ms",
-	FileHandle, OpenMode, OpenOptions, open, remove, rename, stat from "@std/os/fs.ms",
+	FileHandle, OpenOptions, open_write, remove, rename, stat from "@std/os/fs.ms",
 
 	msstd_os_wall_clock from "@std/internal/abi/process.ms",
 )
@@ -343,7 +343,7 @@ export fn handle_transport(file FileHandle) Transport {
 }
 
 fn open_log_file(path &PathLike) FileHandle! {
-	return open(path, OpenMode.Append, OpenOptions(permissions: 420))
+	return open_write(path, append: true, options: OpenOptions(permissions: 420))
 }
 
 // Appends log records to a file at `path`.

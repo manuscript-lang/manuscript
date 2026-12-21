@@ -80,6 +80,10 @@ fn architecture_of(bits Int) String {
 	return if (bits & 4) != 0 { "arm64" } else { "amd64" }
 }
 
+export fn msstd_system_architecture() String {
+	return architecture_of(msstd_sys_platform_bits())
+}
+
 export fn msstd_system_info() SystemInfo {
 	bits := msstd_sys_platform_bits()
 	return SystemInfo(
