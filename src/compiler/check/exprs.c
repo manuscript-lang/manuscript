@@ -424,8 +424,10 @@ static MsTy index_expr(Body *body, const MsExpr *expr) {
   MsExpr *left = NULL, *index = NULL; MsTy fn = MS_TY_NONE;
   if (explicit_function_value(body, expr, &fn) || explicit_method_value(body, expr, &fn)) return fn;
   if (!ms_expr_index(expr, &left, &index)) return MS_TY_NONE;
-  const MsTyTable *t = &body->program->types; const MsTy recv = body_expr(body, left, MS_TY_NONE);
+  const MsTyTable *t = &body->program->types; MsTy recv = body_expr(body, left, MS_TY_NONE);
   if (ms_ty_is_invalid(t, recv) && index->kind == MS_E_NAME) return MS_TY_NONE;
+  const MsTy shared_inner = body_shared_inner(t, recv);
+  if (shared_inner != MS_TY_NONE) { body_add_shared_borrow(body, left, recv, shared_inner); recv = shared_inner; }
   const bool map = ms_ty_is(t, recv, MS_BUILTIN_Map) && ms_ty_arg_count(t, recv) == 2;
   MsTy c_arr_elem = MS_TY_NONE;
   const bool c_arr = body_c_array_info(body, recv, NULL, &c_arr_elem), memory = body_is_c_memory(body, recv);

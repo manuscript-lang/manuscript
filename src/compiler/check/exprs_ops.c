@@ -738,9 +738,15 @@ static void check_exhaustive(Body *body, const MsExpr *expr, MsTy scrutinee) {
 }
 
 MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
-  const MsTy scrutinee = body_expr(body, expr->u.match.scrutinee, MS_TY_NONE);
+  MsTy scrutinee = body_expr(body, expr->u.match.scrutinee, MS_TY_NONE);
+  const MsTyTable *t = &body->program->types;
+  const MsTy shared_inner = body_shared_inner(t, scrutinee);
+  if (shared_inner != MS_TY_NONE) {
+    body_add_shared_borrow(body, expr->u.match.scrutinee, scrutinee, shared_inner);
+    scrutinee = shared_inner;
+  }
   const bool outer_quiet = body->quiet; body->quiet = check_scrutinee(body, expr, scrutinee) || outer_quiet;
-  const MsTyTable *t = &body->program->types; const bool alt = ms_ty_kind(t, scrutinee) == MS_TY_ALTERNATIVE;
+  const bool alt = ms_ty_kind(t, scrutinee) == MS_TY_ALTERNATIVE;
   if (alt) (void)body_opaque_deniedf(body, expr->pos, scrutinee, MS_CHECK_TYPE, "its cases cannot be matched here");
   const MsDef *def = alt ? body_def(body, scrutinee) : NULL;
   ArmState state = {

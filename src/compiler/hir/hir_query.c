@@ -456,6 +456,8 @@ void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const 
   MsTy raw = ms_facts_type(facts, iter_expr->id);
   const MsConversion *narrow = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_NARROW);
   if (narrow != NULL) raw = narrow->to;
+  const MsConversion *sb = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_SHARED_BORROW);
+  if (sb != NULL) raw = sb->to;
   if (raw == MS_TY_NONE) return;
   const MsTyTable *t = &prog->types;
   const MsTy ty = ms_ty_unref(t, raw);

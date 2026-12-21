@@ -75,7 +75,9 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
   if (iter_expr == NULL) return p;
   MsTy raw = ms_facts_type(facts, iter_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    if (facts->conversions.ptr[ci].node == iter_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
+    if (facts->conversions.ptr[ci].node == iter_expr->id &&
+        (facts->conversions.ptr[ci].kind == MS_CONV_NARROW ||
+         facts->conversions.ptr[ci].kind == MS_CONV_SHARED_BORROW)) {
       raw = facts->conversions.ptr[ci].to;
     }
   }
