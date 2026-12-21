@@ -27,7 +27,8 @@ import (
 	h1_format_date from "@std/internal/http/h1_parse.ms",
 	serve_h1_conn from "@std/internal/http/serve_h1.ms",
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
-	NetSocket, TlsCtxGuard, net_listen, tls_build_ctx from "@std/internal/net/net.ms",
+	TlsCtxGuard, net_listen, net_socket, net_socket_raw,
+	tls_build_ctx from "@std/internal/net/net.ms",
 	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	NO_POS, invalid_input, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
@@ -313,10 +314,10 @@ fn http_serving_new(
 	check_config(config)?
 
 	tls_guard := build_tls(config.tls)?
-	listener := NetSocket(raw: net_listen(address)?)
+	listener := net_socket(net_listen(address)?)
 	return ok(ServingHandle(
 		raw: msstd_serve_rt_new(
-			listener.raw, config.max_requests or NO_POS,
+			net_socket_raw(listener), config.max_requests or NO_POS,
 			config.max_body_bytes or NO_POS, config.max_response_bytes or NO_POS,
 			config.max_header_bytes or DEFAULT_HEADER_BYTES,
 			duration_ns(config.timeout), duration_ns(config.grace), tls_guard.ctx,

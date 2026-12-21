@@ -347,15 +347,33 @@ void hir_add_op_live(const HirFunc *fn, HirOperand op, const uint32_t *slot, uin
   }
 }
 
+static bool is_alias_init(HirRvalue rv) {
+  return rv.kind == HRV_ADDR_OF || (rv.kind == HRV_USE && rv.flag);
+}
+
 void hir_live_assign_step(const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur) {
-  if (s.dst < fn->places.len && fn->places.ptr[s.dst].proj_len == 0) {
-    const HirLocal dr = fn->places.ptr[s.dst].root;
+  if (s.dst < fn->places.len) {
+    const HirPlace dp = fn->places.ptr[s.dst];
+    const HirLocal dr = dp.root;
     const uint32_t k = slot[dr];
-    if (k != UINT32_MAX) {
-      if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS)) {
+    if (dp.proj_len == 0) {
+      if (k != UINT32_MAX) {
+        if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS) && !is_alias_init(s.rvalue)) {
+          cur[k / 64] |= UINT64_C(1) << (k % 64);
+        } else {
+          cur[k / 64] &= ~(UINT64_C(1) << (k % 64));
+        }
+      }
+    } else {
+      if (k != UINT32_MAX && (fn->locals.ptr[dr].flags & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0) {
         cur[k / 64] |= UINT64_C(1) << (k % 64);
-      } else {
-        cur[k / 64] &= ~(UINT64_C(1) << (k % 64));
+      }
+      for (uint32_t pi = 0; pi < dp.proj_len; pi++) {
+        const HirProj p = fn->projs.ptr[dp.proj_at + pi];
+        if (p.kind == HP_INDEX && p.idx < fn->locals.len) {
+          const uint32_t ik = slot[p.idx];
+          if (ik != UINT32_MAX) cur[ik / 64] |= UINT64_C(1) << (ik % 64);
+        }
       }
     }
   }
@@ -385,10 +403,19 @@ void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *ex
       mark_op_upward(fn, s.rvalue.a, bi1, killed, upward);
       mark_op_upward(fn, s.rvalue.b, bi1, killed, upward);
       for (uint32_t k = 0; k < s.rvalue.nargs; k++) mark_op_upward(fn, s.rvalue.args[k], bi1, killed, upward);
-      if (s.dst < np && fn->places.ptr[s.dst].proj_len == 0) {
-        const HirLocal dr = fn->places.ptr[s.dst].root;
-        if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) != (HIR_LF_VAR | HIR_LF_ALIAS)) killed[dr] = bi1;
-        else if (killed[dr] != bi1) upward[dr] = 1;
+      if (s.dst < np) {
+        const HirPlace dp = fn->places.ptr[s.dst];
+        const HirLocal dr = dp.root;
+        if (dp.proj_len == 0) {
+          if ((fn->locals.ptr[dr].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) != (HIR_LF_VAR | HIR_LF_ALIAS) || is_alias_init(s.rvalue)) killed[dr] = bi1;
+          else if (killed[dr] != bi1) upward[dr] = 1;
+        } else {
+          if ((fn->locals.ptr[dr].flags & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 && killed[dr] != bi1) upward[dr] = 1;
+          for (uint32_t pi = 0; pi < dp.proj_len; pi++) {
+            const HirProj p = fn->projs.ptr[dp.proj_at + pi];
+            if (p.kind == HP_INDEX && p.idx < nl && killed[p.idx] != bi1) upward[p.idx] = 1;
+          }
+        }
       }
     }
     const HirTerm t = bb->term;
@@ -494,4 +521,54 @@ void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const 
     }
     ms_method_match_list_free(&iters);
   }
+}
+
+bool hir_closure_mutates_local(const MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn,
+                               HirLocal target, uint32_t depth) {
+  if (fn == NULL || depth > 4 || target >= fn->locals.len) return false;
+  const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
+  const uint32_t np = (uint32_t)fn->places.len;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_ASSIGN && s.dst < np && fn->places.ptr[s.dst].root == target) return true;
+      if (s.kind == HS_ASSIGN && s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+        for (size_t ci = 0; ci < ch->captures.len; ci++) {
+          if (ch->captures.ptr[ci].outer_local == target &&
+              hir_closure_mutates_local(prog, hir, ch, ch->captures.ptr[ci].inner_local, depth + 1)) return true;
+        }
+      }
+    }
+    const HirTerm t = bb->term;
+    if (t.kind == HT_CALL) {
+      const MsCall *call = ms_facts_call(facts, t.ast);
+      for (uint32_t k = 0; call != NULL && k < t.nargs && k < call->arg_count; k++) {
+        if (t.args[k].place < np && fn->places.ptr[t.args[k].place].root == target &&
+            (call->args[k].flags & MS_PARAM_VAR) != 0) return true;
+      }
+      if (t.value.place < np && fn->places.ptr[t.value.place].root == target) return true;
+    }
+  }
+  return false;
+}
+
+bool hir_ref_stores_hold_borrow(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
+  if (expr == NULL) return false;
+  const MsRef *ref = ms_facts_ref(facts, expr->id);
+  if (ref == NULL || (ref->kind != MS_REF_FUNCTION && ref->kind != MS_REF_METHOD)) return false;
+  const MsFunc *f = hir_find_func(prog, ref);
+  if (f == NULL) return false;
+  bool has_var = false, has_hold = false;
+  if (ref->kind == MS_REF_METHOD && ref->decl.module < prog->modules.len) {
+    const MsMethodEntry *me = ms_check_method_at(prog, ref->decl.module, ref->decl.node);
+    if (me != NULL && ms_ty_kind(&prog->types, me->ty) == MS_TY_FUNCTION && ms_ty_param_count(&prog->types, me->ty) > 0 &&
+        (ms_ty_params(&prog->types, me->ty)[0].flags & MS_PARAM_VAR) != 0) has_var = true;
+  }
+  for (uint32_t i = 0; i < f->params.len; i++) {
+    has_var |= f->params.ptr[i]->is_mutable;
+    has_hold |= f->params.ptr[i]->holding;
+  }
+  return has_var && has_hold;
 }

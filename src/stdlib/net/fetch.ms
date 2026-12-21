@@ -18,7 +18,8 @@ import (
 
 	ms_http_client_free, msstd_http_client_share from "@std/internal/abi/net.ms",
 	HttpClientHandle from "@std/internal/abi/types.ms",
-	CurlBody, CurlRequest, http_client_send from "@std/internal/http/client.ms",
+	CurlBody, CurlRequest, http_client_core_raw,
+	http_client_send from "@std/internal/http/client.ms",
 	limit_exceeded, timed_out, within from "@std/internal/runtime/errors.ms",
 	monotonic_ns, nanos_left from "@std/internal/time/clock.ms",
 )
@@ -97,7 +98,9 @@ export opaque type Fetcher {
 fn Fetcher.fetch(
 	url &String, options &FetchOptions = FetchOptions()
 ) Promise[ClientResponse] {
-	shared := SharedHttpClient(raw: msstd_http_client_share(self.client.raw))
+	shared := SharedHttpClient(
+		raw: msstd_http_client_share(http_client_core_raw(self.client.core))
+	)
 	owned_url := url.clone()
 	owned_options := options.clone()
 	return promise(
@@ -241,7 +244,7 @@ fn move SharedHttpClient.drop() Void {
 
 fn fetched(url &String, options &FetchOptions) ClientResponse! {
 	client := fetcher()?
-	return sent(client.client.raw, url, options)
+	return sent(http_client_core_raw(client.client.core), url, options)
 }
 
 // Sends the request on the pooled client behind `raw` and buffers the response body.

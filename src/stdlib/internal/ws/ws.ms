@@ -20,7 +20,7 @@ import (
 	serve_exchange_reject_upgrade, serve_exchange_set_ws_shared,
 	serve_exchange_take_leftover, serve_exchange_upgrade_flags,
 	serve_exchange_ws_shared from "@std/internal/http/serve_ex.ms",
-	NetSocket, net_connect, net_connection_read,
+	NetSocket, net_connect, net_connection_read, net_socket, net_socket_raw,
 	tls_connect from "@std/internal/net/net.ms",
 	invalid_data, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
@@ -82,7 +82,7 @@ type NativeWebSocket {
 fn move NativeWebSocket.close() Void! {
 	sh := self.shared
 	self.shared = null
-	if sh != null { ws_shared_release_handle(sh, self.conn.raw) }
+	if sh != null { ws_shared_release_handle(sh, net_socket_raw(self.conn)) }
 }
 
 fn ws_shared_release_handle(sh Ptr[WsShared], conn Ptr[NetHandle]?) Void {
@@ -94,8 +94,8 @@ fn close_hijacked(sh Ptr[WsShared], exchange_addr Int) Void {
 	res := serve_exchange_hijacked(exchange_addr)
 
 	if res != null {
-		sock := NetSocket(raw: res)
-		ws_close_session(sh, sock.raw)
+		sock := net_socket(res)
+		ws_close_session(sh, net_socket_raw(sock))
 	}
 }
 
@@ -191,7 +191,7 @@ fn ws_session_control(
 	frame := ws_encode_control(opcode, payload, native.client)
 	if frame == null { return error(invalid_input()) }
 
-	ws_session_write(sh, native.conn.raw, frame, timeout_ns, on_timeout)?
+	ws_session_write(sh, net_socket_raw(native.conn), frame, timeout_ns, on_timeout)?
 	if opcode == WS_OP_CLOSE { ws_mark_close_sent(sh) }
 }
 
@@ -214,7 +214,8 @@ fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 	sh := native.shared
 	if sh != null { ws_shared_adjust(sh, 1, 1) }
 	return NativeWebSocket(
-		shared: sh, conn: NetSocket(raw: msstd_net_handle_alias(native.conn.raw)),
+		shared: sh,
+		conn: net_socket(msstd_net_handle_alias(net_socket_raw(native.conn))),
 		client: native.client, compress: native.compress,
 		max_message_bytes: native.max_message_bytes,
 		subprotocol: native.subprotocol.clone(), leftover: Bytes([])
@@ -223,7 +224,7 @@ fn ws_session_share(native &NativeWebSocket) NativeWebSocket {
 
 fn active_shared(native &NativeWebSocket) Ptr[WsShared]! {
 	sh := native.shared
-	if sh == null or ws_session_ended(sh, native.conn.raw) {
+	if sh == null or ws_session_ended(sh, net_socket_raw(native.conn)) {
 		return error(resource_closed())
 	}
 
@@ -244,7 +245,7 @@ fn ws_session_send(native &NativeWebSocket, data &Bytes, text Bool) Void! {
 		return error(Error("no random bytes for the masking key", kind: "EIO"))
 	}
 
-	return ws_session_write(sh, native.conn.raw, wire, -1, "")
+	return ws_session_write(sh, net_socket_raw(native.conn), wire, -1, "")
 }
 
 fn ws_session_ping(native &NativeWebSocket, data &Bytes) Void! {
@@ -260,8 +261,9 @@ fn finish_receive(native &NativeWebSocket, cause Error) Error {
 	sh := native.shared
 	if sh == null { return resource_closed() }
 
-	local := ws_shared_is_closed(sh) or msstd_net_connection_is_closed(native.conn.raw)
-	ws_session_fail(sh, native.conn.raw)
+	raw := net_socket_raw(native.conn)
+	local := ws_shared_is_closed(sh) or msstd_net_connection_is_closed(raw)
+	ws_session_fail(sh, raw)
 	if local { return resource_closed() }
 
 	return cause
@@ -330,7 +332,7 @@ fn truncated() Error {
 // Reads more bytes into the decoder, or fails the session.
 fn read_more(native &NativeWebSocket, var decoder &WsDecoder) Void! {
 	body := decoder.in_message()
-	got := net_connection_read(native.conn.raw, null, null)
+	got := net_connection_read(net_socket_raw(native.conn), null, null)
 
 	if got.is_error() {
 		cause := got.err()
@@ -360,7 +362,7 @@ fn reject_invalid_text(native &NativeWebSocket) Error {
 	sh := native.shared
 	if sh != null { ws_shared_mark_failed(sh) }
 	ws_send_close(native, WS_CLOSE_INVALID_PAYLOAD, Bytes([]), WS_CLOSE_WRITE_NS)
-	msstd_net_handle_close(native.conn.raw)
+	msstd_net_handle_close(net_socket_raw(native.conn))
 	return invalid_data()
 }
 
@@ -378,7 +380,7 @@ fn on_close(native &NativeWebSocket, code Int, data &Bytes, in_body Bool) Receiv
 	sh := native.shared
 
 	if sh != null and clean and not in_body {
-		ws_session_fail(sh, native.conn.raw)
+		ws_session_fail(sh, net_socket_raw(native.conn))
 		return ok(ReceiveStep(done: true))
 	}
 
@@ -428,7 +430,7 @@ fn ws_session_receive(
 	native &NativeWebSocket, var decoder &WsDecoder
 ) WebSocketMessage?! {
 	sh := native.shared
-	if sh == null or ws_session_ended(sh, native.conn.raw) {
+	if sh == null or ws_session_ended(sh, net_socket_raw(native.conn)) {
 		return error(resource_closed())
 	}
 	if not ws_shared_begin_read(sh) {
@@ -510,7 +512,7 @@ fn time_left(start UInt, timeout_ns Int?) Duration? {
 
 fn connect(parsed &ParsedWsUrl, tls &TlsOptions, wait &Duration?) NetSocket! {
 	if not parsed.secure {
-		return ok(NetSocket(raw: net_connect(parsed.dial_address, wait)?))
+		return ok(net_socket(net_connect(parsed.dial_address, wait)?))
 	}
 
 	tls_cfg := TlsOptions(
@@ -519,7 +521,7 @@ fn connect(parsed &ParsedWsUrl, tls &TlsOptions, wait &Duration?) NetSocket! {
 		private_key_pem: tls.private_key_pem.clone(), alpn: ["http/1.1"],
 		require_client_certificate: tls.require_client_certificate
 	)
-	return ok(NetSocket(raw: tls_connect(parsed.dial_address, tls_cfg, wait)?))
+	return ok(net_socket(tls_connect(parsed.dial_address, tls_cfg, wait)?))
 }
 
 fn valid_subprotocols(subprotocols &List[String]) Bool {
@@ -589,17 +591,18 @@ export fn ws_dial(url &String, options &WsDialOptions) NativeWebSocket! {
 
 	start := monotonic_ns()
 	conn := connect(parsed, options.tls, time_left(start, options.timeout_ns))?
-	shaken := client_handshake(conn.raw, parsed, options, start)
+	raw := net_socket_raw(conn)
+	shaken := client_handshake(raw, parsed, options, start)
 
 	if shaken.is_error() {
-		msstd_net_handle_close(conn.raw)
+		msstd_net_handle_close(raw)
 		return error(shaken.into_err())
 	}
 
 	sh := ws_shared_new(true)
 
 	if sh == null {
-		msstd_net_handle_close(conn.raw)
+		msstd_net_handle_close(raw)
 		return error(Error("out of memory", kind: "EIO"))
 	}
 
@@ -649,12 +652,12 @@ export fn ws_server_upgrade(
 fn ws_server_attach(
 	exchange_addr Int, options &WsUpgradeOptions, subprotocol String?, response &Bytes
 ) NativeWebSocket! {
-	conn := NetSocket(raw: serve_exchange_hijack(exchange_addr, response)?)
+	conn := net_socket(serve_exchange_hijack(exchange_addr, response)?)
 	leftover := serve_exchange_take_leftover(exchange_addr)
 	sh := ws_shared_new(false)
 
 	if sh == null {
-		msstd_net_handle_close(conn.raw)
+		msstd_net_handle_close(net_socket_raw(conn))
 		return error(Error("out of memory", kind: "EIO"))
 	}
 

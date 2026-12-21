@@ -658,10 +658,7 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       const MirValue err = mir_b_alt_get(b, res, ralt, 1, 0, hl->err_ty);
       if (mir_needs_drop(cx->module, rty)) mir_b_forget(b, res);
       if (mid_fn) {
-        for (size_t i = hl->hfn->locals.len; i > 0; i--) {
-          const uint32_t k = (uint32_t)(i - 1);
-          if (hl->res_closer[k] != MIR_NONE && hl->res_live[k] != MIR_NONE) hl_emit_guarded_cleanup(hl, k, true, true);
-        }
+        hl_emit_live_cleanup(hl, false);
         mir_b_ret(b, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), b->func.ret));
       } else {
         const MirValue prev = mir_b_load(b, hl->close_err_slot, hl->opt_err_ty);

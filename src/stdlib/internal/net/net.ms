@@ -20,12 +20,20 @@ import (
 READ_CHUNK UInt := 65536
 
 // RAII drop owner for a `NetHandle` stored inside a multi-field struct or closure.
-export type NetSocket {
+export opaque type NetSocket {
 	raw Ptr[NetHandle]?
 }
 
 fn move NetSocket.drop() Void {
 	ms_net_handle_free(self.raw)
+}
+
+export fn net_socket(raw Ptr[NetHandle]?) NetSocket {
+	return NetSocket(raw: raw)
+}
+
+export fn net_socket_raw(sock &NetSocket) Ptr[NetHandle]? {
+	return sock.raw
 }
 
 // The next chunk of at most `max_bytes` (64 KiB when not given), or null at the end of

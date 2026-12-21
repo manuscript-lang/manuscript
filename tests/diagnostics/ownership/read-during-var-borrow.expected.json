@@ -9,6 +9,17 @@
       {
         "code": "MS3000",
         "phase": "type",
+        "message": "cannot borrow `b` while a mutable `var` alias of it is still live; finish using the `var` alias first",
+        "position": {
+          "file": "read-during-var-borrow.ms",
+          "line": 30,
+          "column": 12,
+          "offset": 860
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
         "message": "cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
         "position": {
           "file": "read-during-var-borrow.ms",
@@ -21,7 +32,7 @@
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/read-during-var-borrow.ms:60:5: type: cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 60 |     var xs = b.items\n    |     ^\n1 error; fix them and re-run\n"
+      "stderr": "<DIR>/read-during-var-borrow.ms:30:12: type: cannot borrow `b` while a mutable `var` alias of it is still live; finish using the `var` alias first\n    |\n 30 |     c := b.clone()\n    |            ^\n<DIR>/read-during-var-borrow.ms:60:5: type: cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 60 |     var xs = b.items\n    |     ^\n2 errors; fix them and re-run\n"
     }
   }
 }
