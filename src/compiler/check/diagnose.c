@@ -313,7 +313,7 @@ bool body_report_operand_mismatch(Body *body, const MsExpr *expr, MsTy left, MsT
 
 static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
   MsCheckProgram *p = body->program; const MsDef *def = body_def(body, receiver);
-  if (def != NULL && ms_ty_kind(&p->types, receiver) == MS_TY_TYPE)
+  if (def != NULL && ms_ty_kind(&p->types, receiver) == MS_TY_TYPE && !body_is_opaque_here(body, receiver))
     for (size_t i = 0; i < def->fields.len; i++) ms_span_list_push(out, ms_check_span(p, def->fields.ptr[i].name));
   for (size_t i = 0; def != NULL && i < def->operations.len; i++) ms_span_list_push(out, ms_check_span(p, def->operations.ptr[i].name));
   ms_check_native_names(p, receiver, out);
@@ -325,6 +325,8 @@ static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
         ms_check_bounds_satisfied(p, e->variables.ptr, e->shared, bound))
       ms_span_list_push(out, ms_check_span(p, e->name));
   }
+  const MsTy inner = body_shared_inner(&p->types, receiver);
+  if (inner != MS_TY_NONE && inner != receiver) member_names(body, inner, out);
 }
 
 static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuild *out) {

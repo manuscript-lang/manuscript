@@ -217,16 +217,17 @@ static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape
   MirLayouts *layouts = b->layouts; const MirTypeDef *def = &b->module->type_defs.ptr[data->id];
   const bool is_map = def->map_key1 != 0 && def->map_val1 != 0, is_set = def->map_key1 != 0 && def->map_val1 == 0;
   s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->seq_elem1 != 0 ? MS_SHAPE_LIST
-          : is_map ? MS_SHAPE_MAP : is_set ? MS_SHAPE_SET : MS_SHAPE_RECORD;
-  s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0 && def->map_key1 == 0) ? MS_SHAPE_NAME_ONLY : 0) |
+          : is_map ? MS_SHAPE_MAP : is_set ? MS_SHAPE_SET : def->shared_elem1 != 0 ? MS_SHAPE_SHARED : MS_SHAPE_RECORD;
+  s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0 && def->map_key1 == 0 && def->shared_elem1 == 0) ? MS_SHAPE_NAME_ONLY : 0) |
               (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
   s->name = add_type_name(b, def->name);
   uint32_t *offsets = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1), *kids = MS_ARENA_NEW_ARRAY(&b->arena, uint32_t, (size_t)def->nfields + 1);
   fill_slot(b, s, ty);
   const MsSpan leaves = mir_leaves(layouts, ty);
   uint32_t *counts = inline_counts(b, def);
-  if (def->decimal || def->bytes || def->seq_elem1 != 0 || def->map_key1 != 0) {
+  if (def->decimal || def->bytes || def->seq_elem1 != 0 || def->map_key1 != 0 || def->shared_elem1 != 0) {
     if (def->seq_elem1 != 0) s->elem = shape_of(b, def->seq_elem1 - 1);
+    if (def->shared_elem1 != 0) s->elem = shape_of(b, def->shared_elem1 - 1);
     if (def->map_key1 != 0) {
       s->elem = shape_of(b, def->map_key1 - 1);
       s->value = is_map ? shape_of(b, def->map_val1 - 1) : MS_SHAPE_NONE;
@@ -342,7 +343,7 @@ static bool *descriptor_wants(ShapeBuild *b) {
   bool *wants = MS_ARENA_NEW_ARRAY(&b->arena, bool, b->shapes.len + 1);
   for (size_t i = 0; i < b->shapes.len; i++) {
     const MsShape *s = &b->shapes.ptr[i]; if (tree_function(b, i) != 0) wants[i] = true;
-    if (s->kind == MS_SHAPE_LIST || s->kind == MS_SHAPE_MAP || s->kind == MS_SHAPE_SET) {
+    if (s->kind == MS_SHAPE_LIST || s->kind == MS_SHAPE_MAP || s->kind == MS_SHAPE_SET || s->kind == MS_SHAPE_SHARED) {
       wants[i] = true; want_child(b, wants, s->elem); if (s->kind == MS_SHAPE_MAP) want_child(b, wants, s->value);
     } else if (s->kind == MS_SHAPE_RECORD || s->kind == MS_SHAPE_ALTERNATIVE)
       for (uint32_t at = 0; at < s->count && s->first + at < b->members.len; at++) want_child(b, wants, b->members.ptr[s->first + at].shape);

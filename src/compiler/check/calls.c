@@ -265,12 +265,13 @@ static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Targe
   }
   if (!applied && !from_ns && named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL && sym == NULL && body_report_primitive_member(body, left, callee->pos, callee->u.member.name, true)) return false;
   const MsTy recv = receiver_type(body, callee, expected); MsTy field = MS_TY_NONE; uint32_t index = 0;
-  if (body_field(body, recv, callee->u.member.name, &field, &index)) {
+  const MsTy shared_inner = body_shared_inner(&body->program->types, recv);
+  if ((shared_inner == MS_TY_NONE || !body_is_opaque_here(body, recv)) &&
+      body_field(body, recv, callee->u.member.name, &field, &index)) {
     t->sig = field; t->ref = (MsRef){.kind = MS_REF_FIELD, .index = index, .owner = recv};
     body_set_ref(body, callee->id, t->ref);
     return ms_ty_kind(&body->program->types, field) == MS_TY_FUNCTION;
   }
-  const MsTy shared_inner = body_shared_inner(&body->program->types, recv);
   if (shared_inner != MS_TY_NONE && body_field(body, shared_inner, callee->u.member.name, &field, &index)) {
     if (ms_ty_kind(&body->program->types, shared_inner) == MS_TY_TYPE) (void)body_opaque_deniedf(body, callee->pos, shared_inner, MS_CHECK_TYPE, "field %N is hidden", callee->u.member.name);
     body_add_shared_borrow(body, callee->u.member.left, recv, shared_inner);

@@ -1,7 +1,7 @@
 // conform: tags=ownership,tier-core
 // conform: phase=check
 // Taking a consuming (move) method value directly from Shared[T] is rejected at compile
-// time with a diagnostic pointing to `.take()`.
+// time with a diagnostic pointing to `take(...)`.
 import shared from "@std/shared.ms"
 
 type Config {

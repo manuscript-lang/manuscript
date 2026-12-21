@@ -17,7 +17,7 @@ import (
 	w_separate, w_undo from "@std/internal/json/doc.ms",
 	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
 	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP,
-	SH_OPTIONAL, SH_RECORD, SH_SET, SH_STRING, SH_UINT, STRING_MAX_LENGTH,
+	SH_OPTIONAL, SH_RECORD, SH_SET, SH_SHARED, SH_STRING, SH_UINT, STRING_MAX_LENGTH,
 	sh_active_case, sh_at, sh_cptr, sh_flag, sh_i64, sh_map_live, sh_map_view,
 	sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64, sh_read_u64,
 	sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str, sh_store_u8,
@@ -400,6 +400,12 @@ fn step_composite(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 	if kind == SH_OPTIONAL { return step_optional(e, value) }
 	if kind == SH_RECORD { return open_record(e, value) }
 	if kind == SH_ALTERNATIVE { return open_alternative(e, value) }
+
+	if kind == SH_SHARED {
+		e.cur_shape = e.sh_buf[5].to_uint64()
+		e.cur_slot = sh_cptr(value, 0)
+		return Step.Descend
+	}
 
 	if kind == SH_BIGINT or kind == SH_DECIMAL {
 		w_number_text(e.w, msstd_sh_text_at(e.table, e.cur_shape, value))

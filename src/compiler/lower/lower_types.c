@@ -157,11 +157,13 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
       }
     }
   }
-  MirTy seq_elem = MIR_NONE, map_key = MIR_NONE, map_val = MIR_NONE, map_slot = MIR_NONE;
+  MirTy seq_elem = MIR_NONE, map_key = MIR_NONE, map_val = MIR_NONE, map_slot = MIR_NONE, shared_elem = MIR_NONE;
   const bool is_list = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_List) && ms_ty_arg_count(&cx->program->types, ty) == 1;
   const bool is_map = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Map) && ms_ty_arg_count(&cx->program->types, ty) == 2;
   const bool is_set = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Set) && ms_ty_arg_count(&cx->program->types, ty) == 1;
+  const bool is_shared = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Shared) && ms_ty_arg_count(&cx->program->types, ty) == 1;
   if (is_list) seq_elem = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
+  if (is_shared) shared_elem = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
   if (is_map || is_set) {
     map_key = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[0]);
     if (is_map) map_val = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[1]);
@@ -179,6 +181,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   td->map_key1 = (is_map || is_set) ? 1 + map_key : 0;
   td->map_val1 = is_map ? 1 + map_val : 0;
   td->map_slot1 = (is_map || is_set) && map_slot != MIR_NONE ? 1 + map_slot : 0;
+  td->shared_elem1 = is_shared ? 1 + shared_elem : 0;
   td->c_struct = ms_check_decl_is_c_struct(decl);
   td->c_packed = decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.packed;
   td->fields = fields;
@@ -628,31 +631,11 @@ static uint32_t own_hook_method(Lower *cx, MirTy ty, MsHook hook, MirTy *json_tr
   return method;
 }
 
-static uint32_t shared_json_hook(Lower *cx, MirTy inner_ty) {
-  const uint32_t slot = lower_ptr_reserve(cx, "shape.json", 2, MIR_UINT8);
-  MirValue args[2];
-  MirBuilder b;
-  synth_begin(cx, slot, &b, args, 2);
-  /* Shared[T]'s single field `cell` points directly to the inner `T` in the shared block. */
-  const MirValue cell = mir_b_load(&b, args[0], MIR_PTR);
-  const MirValue status = lower_b_rt3(cx, &b, "msstd_json_w_value", args[1],
-                                      mir_b_emit0(&b, MOP_StaticAddr, (MirImm){.tag = MI_TY, .a = inner_ty, .b = 1}, MIR_PTR), cell, MIR_UINT8);
-  return synth_finish(cx, &b, slot, status, "a shape hook could not be built") ? slot : MIR_NONE;
-}
-
 static bool build_shape_hooks(Lower *cx, MirTy ty, uint32_t *text_slot, uint32_t *json_slot) {
   MirTy tree = MIR_NONE;
   const uint32_t text = own_hook_method(cx, ty, MS_HOOK_TO_STRING, NULL);
   const uint32_t json = own_hook_method(cx, ty, MS_HOOK_TO_JSON, &tree);
-  const MsTy checked = lower_source_type(cx, ty);
-  uint32_t json_fn = json != MIR_NONE ? json_hook(cx, ty, tree, json) : MIR_NONE;
-  if (json_fn == MIR_NONE && checked != MS_TY_NONE && ms_ty_is(&cx->program->types, checked, MS_BUILTIN_Shared) &&
-      ms_ty_arg_count(&cx->program->types, checked) == 1 &&
-      ms_check_property(cx->program, ms_ty_args(&cx->program->types, checked)[0], MS_PROPERTY_DATA)) {
-    const LowerSubst none = {0};
-    const MirTy inner = lower_type(cx, &none, ms_ty_args(&cx->program->types, checked)[0]);
-    json_fn = shared_json_hook(cx, inner);
-  }
+  const uint32_t json_fn = json != MIR_NONE ? json_hook(cx, ty, tree, json) : MIR_NONE;
   if (text == MIR_NONE && json_fn == MIR_NONE) return false;
   const uint32_t text_fn = text != MIR_NONE ? text_hook(cx, ty, text) : MIR_NONE;
   *text_slot = text_fn != MIR_NONE ? text_fn + 1 : 0;
@@ -703,6 +686,7 @@ static void walk_hooks(Lower *cx, MirTy ty) {
     cx->module->type_defs.ptr[id].json_fn1 = json_slot;
     const MirTypeDef *def = &cx->module->type_defs.ptr[id];
     walk_hook_fields(cx, def->fields, def->nfields);
+    if (def->shared_elem1 != 0) walk_hooks(cx, def->shared_elem1 - 1);
     return;
   }
   cx->module->alts.ptr[id].text_fn1 = text_slot;

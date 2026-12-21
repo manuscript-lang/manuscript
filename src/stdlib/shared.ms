@@ -56,8 +56,9 @@ export fn is_unique[T Clonable](value &Shared[T]) Bool {
 export fn edit[T Clonable](var hold value &Shared[T]) &T {
 	if not is_unique(value) {
 		copy := msrt_shared_new(borrow(value).clone())
-		msrt_shared_release(value.cell)
+		old := value.cell
 		value.cell = copy
+		msrt_shared_release(old)
 	}
 
 	slot Ptr[T]? := value.cell

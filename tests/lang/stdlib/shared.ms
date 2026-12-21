@@ -2,7 +2,7 @@
 // conform: phase=test
 import (
 	Placement, Promise, PromiseOptions, promise from "@std/concurrency/promise.ms",
-	stringify from "@std/data/json.ms",
+	parse, stringify from "@std/data/json.ms",
 	Shared, borrow, edit, is_unique, shared, take from "@std/shared.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
 )
@@ -165,8 +165,7 @@ test "non-Closeable interface values can be shared" {
 
 fn start_unique_check(cfg Shared[Config]) Promise[Bool] {
 	return promise(
-		() => ok(is_unique(cfg)),
-		options: PromiseOptions(placement: Placement.Spread)
+		() => ok(is_unique(cfg)), options: PromiseOptions(placement: Placement.Spread)
 	)
 }
 
@@ -184,8 +183,12 @@ type Envelope {
 test "Shared satisfies Data for JSON stringify and Stringable for text" {
 	cfg := shared(Config(port: 8080, hosts: ["a", "b"]))
 	expect_equal(stringify(cfg)?, "{\"port\":8080,\"hosts\":[\"a\",\"b\"]}")?
+
 	env := Envelope(label: "prod", cfg: cfg.clone())
-	expect_equal(stringify(env)?, "{\"label\":\"prod\",\"cfg\":{\"port\":8080,\"hosts\":[\"a\",\"b\"]}}")?
+	expect_equal(
+		stringify(env)?,
+		"{\"label\":\"prod\",\"cfg\":{\"port\":8080,\"hosts\":[\"a\",\"b\"]}}"
+	)?
 
 	greeting := shared("hello")
 	expect_equal(greeting.to_string(), "hello")?
@@ -221,6 +224,7 @@ test "Shared transparently borrows for fields, read-only methods, and &T argumen
 	expect_equal(run_scorer(adder), 12)?
 
 	opt Shared[Config]? := cfg.clone()
+
 	if opt != null {
 		expect_equal(opt.port, 8080)?
 		expect_equal(opt.first_host(), "alpha")?
@@ -242,17 +246,16 @@ type ConfigView {
 test "transparent Shared works with for loops, callable fields, look records, and nested Shared" {
 	cfg := shared(Config(port: 8080, hosts: ["a", "b", "c"]))
 	var joined = ""
-
 	for h in cfg.hosts {
 		joined = f"{joined}{h}"
 	}
-
 	expect_equal(joined, "abc")?
 
 	v := HostView(host: cfg.hosts[1])
 	expect_equal(v.host, "b")?
 
 	opt Shared[Config]? := cfg.clone()
+
 	if opt != null {
 		cv := ConfigView(cfg: opt)
 		expect_equal(cv.cfg.port, 8080)?
@@ -295,5 +298,34 @@ test "free-standing Shared ops never shadow inner methods like Map.get or custom
 	expect_false(c.is_unique())?
 	expect_true(is_unique(c))?
 }
+
+test "Shared parses from JSON and round-trips cleanly" {
+	cfg := parse[Shared[Config]]("{\"port\":8080,\"hosts\":[\"a\",\"b\"]}")?
+	expect_equal(cfg.port, 8080)?
+	expect_equal(cfg.hosts.length(), 2)?
+	expect_equal(stringify(cfg)?, "{\"port\":8080,\"hosts\":[\"a\",\"b\"]}")?
+
+	env := parse[Envelope](
+		"{\"label\":\"prod\",\"cfg\":{\"port\":9000,\"hosts\":[\"x\"]}}"
+	)?
+	expect_equal(env.label, "prod")?
+	expect_equal(env.cfg.port, 9000)?
+	expect_equal(env.cfg.hosts[0], "x")?
+
+	bad := parse[Shared[Config]]("{\"port\":\"nope\",\"hosts\":[]}")
+	expect_true(bad.is_error())?
+
+	nested := parse[Shared[Shared[Config]]]("{\"port\":7,\"hosts\":[\"n\"]}")?
+	expect_equal(borrow(nested).port, 7)?
+}
+
+type Grid {
+	cell Int
+}
+
+test "inner field named cell is not shadowed by Shared's private representation" {
+	g := shared(Grid(cell: 42))
+	expect_equal(g.cell, 42)?
+}
 // expect-exit: 0
-// expect-tests: passed=13 failed=0
+// expect-tests: passed=15 failed=0

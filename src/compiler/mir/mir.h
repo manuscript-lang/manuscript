@@ -234,7 +234,7 @@ typedef struct MirField { MsName name; MirTy ty; uint32_t default_fn1; bool borr
 typedef struct MirTypeDef {
   MsName name; MirField *fields; uint32_t nfields;
   bool opaque, native, decimal, bytes, c_struct, c_packed, c_union;
-  uint32_t seq_elem1, map_key1, map_val1, map_slot1, text_fn1, json_fn1, drop_fn1, clone_fn1;
+  uint32_t seq_elem1, map_key1, map_val1, map_slot1, shared_elem1, text_fn1, json_fn1, drop_fn1, clone_fn1;
 } MirTypeDef;
 MS_LIST_DEFINE(MirTypeDefList, mir_type_def_list, MirTypeDef)
 

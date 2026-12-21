@@ -3,7 +3,7 @@
 // Ownership rejects mutating through a transparent Shared[T] field borrow: direct field
 // assignment, mutating a field's collection, taking a `var` borrow of a field, and
 // calling edit() while a transparent field borrow is still live.
-import shared from "@std/shared.ms"
+import edit, shared from "@std/shared.ms"
 
 type Config {
 	port Int
@@ -53,6 +53,15 @@ fn direct_if_var_probe() Void {
 fn edit_while_transparently_borrowed() UInt {
 	var cfg = shared(Config(port: 8080, hosts: ["a"]))
 	hs := cfg.hosts
-	cfg.edit().port = 9000
+	edit(cfg).port = 9000
 	return hs.length()
+}
+
+type Point {
+	x, y Int
+}
+
+fn direct_plain_record_field_assign() Void {
+	var p = shared(Point(x: 1, y: 2))
+	p.x = 3
 }

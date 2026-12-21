@@ -14,7 +14,7 @@
           "file": "shared-direct-mutation-types.ms",
           "line": 27,
           "column": 9,
-          "offset": 583
+          "offset": 587
         }
       },
       {
@@ -25,7 +25,7 @@
           "file": "shared-direct-mutation-types.ms",
           "line": 32,
           "column": 8,
-          "offset": 694
+          "offset": 698
         }
       },
       {
@@ -36,7 +36,7 @@
           "file": "shared-direct-mutation-types.ms",
           "line": 37,
           "column": 16,
-          "offset": 828
+          "offset": 832
         }
       },
       {
@@ -47,7 +47,7 @@
           "file": "shared-direct-mutation-types.ms",
           "line": 42,
           "column": 24,
-          "offset": 935
+          "offset": 939
         }
       }
     ],
