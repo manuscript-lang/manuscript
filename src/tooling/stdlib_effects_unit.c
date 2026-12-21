@@ -521,11 +521,31 @@ static void test_effective_permits_intersection(void) {
   ms_arena_free(&arena);
 }
 
+static void test_overlay_noncanonical_path(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+  MsStrBuild entry_path = ms_strbuild_new();
+  ms_strbuild_append(&entry_path, ms_string_span(&tmp));
+  ms_strbuild_append_text(&entry_path, "/./stdlib_effects_unit_noncanon.ms");
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&entry_path),
+                               .text = ms_span_of_text("fn main() Int {\n\treturn 0\n}\n")};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts));
+  CHECK(checked.findings.len == 0);
+  ms_strbuild_free(&entry_path);
+  ms_string_release(&tmp);
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
   test_file_header_allow_fix();
   test_effective_permits_intersection();
   test_guide_surfaces_method_effects();
+  test_overlay_noncanonical_path();
   return failures == 0 ? 0 : 1;
 }

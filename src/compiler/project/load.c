@@ -615,6 +615,24 @@ static void load_graph(Loader *l, MsSpan filename, MsSpan target, bool is_manife
   out->entry = index == MS_NO_MODULE ? (MsSpan){0} : out->modules[index].name;
 }
 
+static const MsOverlay *canonical_overlay(MsArena *arena, const MsOverlay *overlay) {
+  if (overlay == NULL || overlay->count == 0) return overlay;
+  MsOverlay *out = MS_ARENA_NEW(arena, MsOverlay);
+  MsOverlayFile *files = MS_ARENA_NEW_ARRAY(arena, MsOverlayFile, overlay->count);
+  for (size_t i = 0; i < overlay->count; i++) {
+    MsSpan path = overlay->files[i].path, abs = {0}, canon = {0}, parent = {0};
+    if (ms_project_absolute_path(arena, path, &abs, NULL)) {
+      if (ms_project_real_path(arena, abs, &canon, NULL)) path = canon;
+      else if (ms_project_real_parent(arena, abs, &parent, NULL))
+        path = ms_project_join(arena, parent, ms_path_file_name(abs));
+      else path = abs;
+    }
+    files[i] = (MsOverlayFile){.path = path, .text = overlay->files[i].text};
+  }
+  *out = (MsOverlay){.files = files, .count = overlay->count};
+  return out;
+}
+
 void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLoadOptions *options, MsGraph *out) {
   *out = (MsGraph){.lint = ms_lint_config_default(), .partial = options == NULL ? NULL : options->partial};
   MsProjectError error = {0}; MsSpan absolute = {0}, root = {0}, man_path = {0}; MsManifest manifest = {0};
@@ -630,7 +648,8 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
     ms_manifest_free(&manifest); return;
   }
   if (options != NULL && options->sources != NULL && names != &options->sources->names) ms_fatal(MS_FATAL_INVARIANT, "a load with kept sources must use their names");
-  Loader loader = {.arena = arena, .names = names, .overlay = options == NULL ? NULL : options->overlay,
+  const MsOverlay *overlay = options == NULL ? NULL : canonical_overlay(arena, options->overlay);
+  Loader loader = {.arena = arena, .names = names, .overlay = overlay,
                    .sources = options == NULL ? NULL : options->sources, .manifest = governed ? &manifest : NULL,
                    .root = governed ? manifest.root : root, .partial = options == NULL ? NULL : options->partial,
                    .recover = options != NULL && options->recover && options->partial != NULL,
