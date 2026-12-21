@@ -146,8 +146,8 @@ MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bo
                            : mir_ty_data(cx->module, ret)->kind == MK_VOID ? mir_b_unit(b) : mir_b_load(b, addr, ret);
   if (!ret_borrowed && mir_needs_drop(cx->module, ret)) {
     const MirTyData *rd = mir_ty_data(cx->module, ret);
-    part = rd->kind == MK_IFACE    ? mir_b_emit1(b, MOP_IfaceOwn, part, mir_imm_none(), ret)
-           : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_AltRetag, part, (MirImm){.tag = MI_NONE, .a = 1}, ret)
+    part = rd->kind == MK_IFACE    ? mir_b_emit1(b, MOP_IfaceNew, part, mir_imm_none(), ret)
+           : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_Conv, part, mir_imm_kind(MCA_ALT_BORROW), ret)
                                    : mir_b_clone(b, part, ret);
   }
   return part;
@@ -382,7 +382,7 @@ MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, con
     }
   }
   mir_int64list_free(&r.words);
-  return ok ? mir_b_emit0(b, MOP_Lit, (MirImm){.tag = MI_INT, .a = 1, .i = (int64_t)id}, ty) : MIR_NONE;
+  return ok ? mir_b_emit0(b, MOP_Const, (MirImm){.tag = MI_INT, .a = 2, .i = (int64_t)id}, ty) : MIR_NONE;
 }
 
 /* ---- vtable type IDs and test/bench entry lowering (formerly lower_file.c) ---- */

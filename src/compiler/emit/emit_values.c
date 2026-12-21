@@ -134,8 +134,9 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     } else emit_copy_leaf(cx, inst->res, 0, src, 0);
     return true;
   }
-  case MOP_AltRetag: {
-    if (mir_alt_retag_borrow(inst)) { alt_retag(cx, inst, true); return true; }
+  case MOP_Conv: {
+    if (!mir_conv_alt_plain(inst) && !mir_conv_alt_borrow(inst)) { *handled = false; return true; }
+    if (mir_conv_alt_borrow(inst)) { alt_retag(cx, inst, true); return true; }
     const MirTyData *from = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
     const MirTyData *to = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
     if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) {
@@ -194,6 +195,20 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   char table[24], object[40], callee[24], lead[48], bytes[24];
   switch ((MirOp)inst->op) {
   case MOP_IfaceNew: {
+    if (mir_iface_is_own(inst)) {
+      const MirTyData *data = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
+      untag(cx, inst->args[0], table, sizeof table);
+      const uint32_t n = cx->next++;
+      ms_strbuild_printf(cx->out,
+                         "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load i64, ptr %%p%u\n"
+                         "  %%z%u = icmp eq i64 %%k%u, 0\n  %%m%u = select i1 %%z%u, i64 1, i64 %%k%u\n"
+                         "  %%d%u = call ptr @%s(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
+                         "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
+                         "  %%v%u.1 = add i64 %s, %u\n",
+                         n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
+                         n, emit_builtin(cx, EMIT_ALLOC), n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
+      return true;
+    }
     MirTy type = emit_value_type(cx, inst->args[0]);
     bool borrow = mir_iface_is_borrow(inst);
     bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
@@ -209,20 +224,6 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     }
     if (emit_leaves(cx, type).len > 0) emit_store_value(cx, inst->args[0], object);
     ms_strbuild_printf(cx->out, "  %%v%u.1 = add i64 %s, %u\n", inst->res, table, tag);
-    return true;
-  }
-  case MOP_IfaceOwn: {
-    const MirTyData *data = mir_ty_data(cx->module, emit_value_type(cx, inst->args[0]));
-    untag(cx, inst->args[0], table, sizeof table);
-    const uint32_t n = cx->next++;
-    ms_strbuild_printf(cx->out,
-                       "  %%t%ua = add i64 %s, %u\n  %%p%u = inttoptr i64 %%t%ua to ptr\n  %%k%u = load i64, ptr %%p%u\n"
-                       "  %%z%u = icmp eq i64 %%k%u, 0\n  %%m%u = select i1 %%z%u, i64 1, i64 %%k%u\n"
-                       "  %%d%u = call ptr @%s(i64 %%m%u)\n  %%v%u = ptrtoint ptr %%d%u to i64\n"
-                       "  %%from%u = inttoptr i64 %%v%u to ptr\n  call void @llvm.memcpy.p0.p0.i64(ptr %%d%u, ptr %%from%u, i64 %%k%u, i1 false)\n"
-                       "  %%v%u.1 = add i64 %s, %u\n",
-                       n, table, 8 * (2 + cx->module->ifaces.ptr[data->id].nmethods), n, n, n, n, n, n, n, n, n,
-                       n, emit_builtin(cx, EMIT_ALLOC), n, inst->res, n, n, inst->args[0], n, n, n, inst->res, table, MIR_IFACE_TAG_BOX);
     return true;
   }
   case MOP_Call:
@@ -308,8 +309,8 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     ms_strbuild_printf(cx->out, "  call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %%v%u, i1 false)\n", to, from, inst->args[2]);
     return true;
   }
-  case MOP_Lit: {
-    if (mir_lit_str(inst)) { *handled = false; return true; }
+  case MOP_Const: {
+    if (!mir_lit_bytes(inst) && !mir_lit_view(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : mir_const_view_count(&cx->module->list_consts.ptr[id]);
     const bool is_map = !is_bytes && mir_ty_is_map_or_set(cx->module, mir_value_ty(cx->func, inst->res));

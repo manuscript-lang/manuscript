@@ -272,7 +272,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     return true;
   case MOP_Load:
-  case MOP_Take:
     emit_pointer(cx, inst->args[0], base, sizeof base);
     cx->tbaa = header_tbaa(cx, inst, inst->res);
     cx->unaligned = inst->imm.b == 1;
@@ -280,11 +279,10 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
     cx->unaligned = false; cx->tbaa = NULL;
     return true;
   case MOP_Store:
-  case MOP_Put:
     emit_pointer(cx, inst->args[0], base, sizeof base);
     cx->tbaa = header_tbaa(cx, inst, inst->args[1]);
     cx->unaligned = inst->imm.b == 1;
-    if (inst->op == MOP_Put && inst->imm.tag == MI_INT) {
+    if (mir_store_is_put(inst) && inst->imm.tag == MI_INT) {
       const MirShape *shape = mir_shape(cx->layouts, emit_value_type(cx, inst->args[1]));
       const uint32_t leaf = (uint32_t)inst->imm.i;
       emit_store_leaf(cx, shape->leaves.ptr[leaf], inst->args[1], leaf, emit_address(cx, base, shape->offsets[leaf]));
@@ -513,6 +511,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Const:
+    if (mir_lit_str(inst) || mir_lit_bytes(inst) || mir_lit_view(inst)) { *handled = false; return true; }
     if (inst->imm.tag == MI_BOOL) { ms_strbuild_printf(cx->out, "  %%v%u = or i1 false, %s\n", inst->res, inst->imm.a != 0 ? "true" : "false"); return true; }
     if (inst->imm.tag == MI_FLOAT) { ms_strbuild_printf(cx->out, "  %%v%u = bitcast i64 %lld to double\n", inst->res, (long long)inst->imm.i); return true; }
     if (inst->imm.tag == MI_NONE) return true;
@@ -526,6 +525,7 @@ bool emit_scalar_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Conv: {
+    if (mir_conv_alt_plain(inst) || mir_conv_alt_borrow(inst)) { *handled = false; return true; }
     if (inst->imm.tag == MI_KIND) return emit_cast(cx, inst, n);
     MsSpan out = emit_value_leaves(cx, inst->res);
     if (out.len == 1 && out.ptr[0] == MIR_LEAF_F32 && emit_value_leaves(cx, args[0]).ptr[0] == MIR_LEAF_F64) {

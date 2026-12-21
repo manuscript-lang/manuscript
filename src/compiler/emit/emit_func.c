@@ -429,7 +429,7 @@ bool emit_function(EmitCx *cx, uint32_t index) {
         ptr_tbaa[inst->res] = 1;
       } else if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.b == 0 && emit_is_buf_def(cx->module, inst->imm.a)) {
         ptr_tbaa[inst->res] = 3;
-      } else if ((inst->op == MOP_Load || inst->op == MOP_Take) && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 1) {
+      } else if (inst->op == MOP_Load && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 1) {
         const MirTyData *rd = mir_ty_data(cx->module, emit_value_type(cx, inst->res));
         if (rd->is_opt && rd->elem == MIR_PTR) ptr_tbaa[inst->res] = 3;
       } else if (inst->op == MOP_AltGet && inst->nargs > 0 && ptr_tbaa[inst->args[0]] == 3) {

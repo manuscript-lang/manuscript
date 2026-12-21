@@ -33,7 +33,7 @@ static void sf_note_def(SfEnv *e, const MirInst *i) {
   else if (mir_const_bool(i)) { sv->has_const = true; sv->bits = i->imm.a != 0; }
   else if (i->op == MOP_PtrField) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)(((uint64_t)i->imm.a << 32) | i->imm.b) : -1;
   else if (mir_lit_view(i)) sv->bits = (int64_t)mir_const_view_count(&e->m->list_consts.ptr[i->imm.i]);
-  else if (i->op == MOP_Lit) sv->bits = -1;
+  else if (i->op == MOP_Const) sv->bits = -1;
   else if (i->op == MOP_Unary) sv->bits = (int64_t)i->imm.a;
   else if (i->op == MOP_TypeNew) { sv->alt_args = i->args; sv->alt_nargs = i->nargs; }
   else if (i->op == MOP_TypeGet) sv->bits = i->imm.tag == MI_FIELD ? (int64_t)i->imm.b : -1;
@@ -128,7 +128,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
     if (sf_ci(e, inst->args[0], &p)) return sf_alias_to(fold, inst, p != 0 ? inst->args[1] : inst->args[2]);
     return inst->args[1] == inst->args[2] ? sf_alias_to(fold, inst, inst->args[1]) : true;
   case MOP_Load:
-    return inst->res != MIR_NONE && sf_type_at(e, inst->args[0]) == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc)) : true;
+    return !mir_load_is_take(inst) && inst->res != MIR_NONE && sf_type_at(e, inst->args[0]) == e->f->values.ptr[inst->res] ? sf_alias_to(fold, inst, sf_value_at(e, out, inst->args[0], inst->loc)) : true;
   case MOP_IAddChk: case MOP_UAddChk:
     if ((sf_ci(e, inst->args[1], &q) && q == 0) || (sf_ci(e, inst->args[0], &p) && p == 0)) {
       inst->op = MOP_Bin; inst->imm = (MirImm){.tag = MI_KIND, .a = MB_ADD}; fold->changed = true;
@@ -198,7 +198,7 @@ static bool sf_rule(SfFold *fold, OptInstVec *out, MirInst *inst) {
       for (int hop = 0; hop < 8; hop++) {
         const SfVal *d = sf_def(e, v);
         if (d == NULL) break;
-        if (d->op == MOP_Lit && d->bits >= 0) return sf_set_const(fold, inst, false, d->bits);
+        if (d->op == MOP_Const && !d->has_const && d->bits >= 0) return sf_set_const(fold, inst, false, d->bits);
         if (d->op == MOP_MoveOut || d->op == MOP_Clone) { v = d->a0; continue; }
         if (d->op == MOP_TypeGet && d->bits >= 0) {
           const SfVal *t = sf_def(e, d->a0);
@@ -476,7 +476,7 @@ static bool *sm_non_private_slots(MsArena *arena, const MirFunc *f) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t k = 0; k < b->insts.len; k++) {
       const MirInst *i = &b->insts.ptr[k];
-      for (uint32_t a = 0; a < i->nargs; a++) if (!((i->op == MOP_Put || i->op == MOP_Take) && a == 0)) np[i->args[a]] = true;
+      for (uint32_t a = 0; a < i->nargs; a++) if (!((mir_store_is_put(i) || mir_load_is_take(i)) && a == 0)) np[i->args[a]] = true;
     }
     opt_mark_term_values(&b->term, np);
   }
@@ -492,11 +492,11 @@ static bool sm_put_takes(MirFunc *f) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t pi = 0; pi < b->insts.len; pi++) {
       const MirInst *put = &b->insts.ptr[pi];
-      if (put->op != MOP_Put) continue;
+      if (!mir_store_is_put(put)) continue;
       const MirValue slot = put->args[0], v = put->args[1];
       for (uint32_t ti = pi + 1; ti < b->insts.len; ti++) {
         const MirInst *take = &b->insts.ptr[ti];
-        if (take->op == MOP_Take && take->args[0] == slot) {
+        if (mir_load_is_take(take) && take->args[0] == slot) {
           if (take->res != MIR_NONE && f->values.ptr[take->res] == f->values.ptr[v]) { opt_subst_set(&subst, take->res, v); dead[bi][pi] = dead[bi][ti] = any = true; }
           break;
         }
@@ -621,7 +621,7 @@ static uint32_t sm_present(const MirModule *m, const MirFunc *f) {
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *i = &f->blocks.ptr[bi].insts.ptr[ii];
-      if (i->op == MOP_Put) mask |= SM_PUT_TAKES;
+      if (mir_store_is_put(i)) mask |= SM_PUT_TAKES;
       else if (i->op == MOP_AltNew || i->op == MOP_TypeNew || i->op == MOP_Clone) mask |= SM_DEAD_OWNED;
       else {
         const MirExtern *e = opt_extern_of(m, i);

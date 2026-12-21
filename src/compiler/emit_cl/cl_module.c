@@ -339,8 +339,9 @@ bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
     else { tag = clx_get(cx, src, 0); if (clx_reg_type((MirLeaf)shape->leaves.ptr[0]) == CL_I8) tag = cl_cast(f, CL_UEXTEND, CL_I64, tag); }
     clx_set(cx, inst->res, 0, tag); return true;
   }
-  case MOP_AltRetag: {
-    if (mir_alt_retag_borrow(inst)) { alt_retag(cx, inst, true); return true; }
+  case MOP_Conv: {
+    if (!mir_conv_alt_plain(inst) && !mir_conv_alt_borrow(inst)) { *handled = false; return true; }
+    if (mir_conv_alt_borrow(inst)) { alt_retag(cx, inst, true); return true; }
     const MirTyData *from = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])), *to = mir_ty_data(cx->module, clx_value_type(cx, inst->res));
     if (from->kind == MK_ALTERNATIVE && to->kind == MK_ALTERNATIVE && cx->module->alts.ptr[from->id].ncases != cx->module->alts.ptr[to->id].ncases) alt_retag(cx, inst, false);
     else clx_copy_run(cx, inst->res, 0, inst->args[0], 0, (uint32_t)clx_value_leaves(cx, inst->res).len);

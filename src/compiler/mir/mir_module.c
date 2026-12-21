@@ -582,7 +582,7 @@ MirValue mir_b_call(MirBuilder *builder, uint32_t func, const MirValue *args, ui
   for (uint32_t i = 0; i < nargs; i++)
     if (i < callee->nparams && callee->params[i].mode == MM_BORROW && is_variant_of(builder->module, mir_b_ty(builder, args[i]), callee->params[i].ty)) {
       if (plain == NULL) { plain = nargs <= 16 ? stack_args : ms_alloc_zeroed(nargs * sizeof *plain); __builtin_memcpy(plain, args, nargs * sizeof *plain); }
-      plain[i] = mir_b_emit(builder, MOP_AltRetag, &args[i], 1, (MirImm){0}, callee->params[i].ty);
+      plain[i] = mir_b_emit(builder, MOP_Conv, &args[i], 1, mir_imm_kind(MCA_ALT_PLAIN), callee->params[i].ty);
     }
   const MirValue result = mir_b_emit(builder, MOP_Call, plain != NULL ? plain : args, nargs, (MirImm){.tag = MI_FUNC, .a = func}, callee->ret);
   if (plain != NULL && plain != stack_args) ms_free(plain);
