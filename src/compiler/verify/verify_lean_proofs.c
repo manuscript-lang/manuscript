@@ -465,6 +465,15 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_strbuild_printf(out, " (hp_%u : ", p);
         ms_verify_emit_range_prop(m, cf->params[p].ty, pn, out);
         ms_strbuild_append_byte(out, ')');
+        const MirTy pty = mir_ty_unscoped(cf->params[p].ty);
+        for (uint32_t li = 0; li < low->nlaws; li++) {
+          const MsVerifyLawMir *plaw = &low->laws[li];
+          if (plaw->invariant_fn != MIR_NONE && lifted_fn[plaw->invariant_fn] &&
+              mir_ty_unscoped(plaw->mir_ty) == pty) {
+            ms_strbuild_printf(out, " (hInv_%u : ms_fn_%u p_%u = .ok true)", p, plaw->invariant_fn, p);
+            break;
+          }
+        }
       }
       ms_strbuild_printf(out, " :\n    match ms_fn_%u", cid);
       for (uint32_t p = 0; p < cf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
@@ -475,7 +484,19 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_strbuild_printf(out, " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n",
                            ok_case, law->invariant_fn);
       }
-      ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n", law->invariant_fn, cid);
+      ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u", law->invariant_fn, cid);
+      for (uint32_t p = 0; p < cf->nparams; p++) {
+        const MirTy pty = mir_ty_unscoped(cf->params[p].ty);
+        for (uint32_t li = 0; li < low->nlaws; li++) {
+          const MsVerifyLawMir *plaw = &low->laws[li];
+          if (plaw->invariant_fn != MIR_NONE && lifted_fn[plaw->invariant_fn] &&
+              plaw->invariant_fn != law->invariant_fn && mir_ty_unscoped(plaw->mir_ty) == pty) {
+            ms_strbuild_printf(out, ", ms_fn_%u", plaw->invariant_fn);
+            break;
+          }
+        }
+      }
+      ms_strbuild_append_text(out, ", bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n");
     }
   }
 }
@@ -529,8 +550,9 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
       if (!matches_filter(m, &m->funcs.ptr[vb->func], meta->only_filter)) continue;
       if (!ms_verify_lift_verify_block(meta, vb, i, lifted_fn, mut_recv_fn, out)) {
         const MsSpan file = m->funcs.ptr[vb->func].loc.file < m->files.len ? m->files.ptr[m->funcs.ptr[vb->func].loc.file] : (MsSpan){0};
-        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u verify \"%.*s\"\n\n",
-                           (int)file.len, file.ptr, vb->pos.line, (int)vb->name.len, vb->name.ptr);
+        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u verify \"", (int)file.len, file.ptr, vb->pos.line);
+        ms_lean_comment_span(out, vb->name);
+        ms_strbuild_append_text(out, "\"\n\n");
       }
     }
   }
@@ -554,10 +576,10 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
         }
       }
     }
-    if (meta->finfo[fid].has_fault_sites && !has_req) continue;
+    if (meta->finfo[fid].trans_has_fault_sites && !has_req) continue;
     const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
     const MsSpan fname = ms_names_span(&m->names, fn->name);
-    if (!meta->finfo[fid].has_fault_sites) {
+    if (!meta->finfo[fid].trans_has_fault_sites && !has_req) {
       ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u fault_free %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(fn), (int)fname.len, fname.ptr);
       ms_strbuild_append_text(out, "theorem faultFree_");
       ms_lean_ident(out, fname);
@@ -618,17 +640,18 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     const MsSpan fname = ms_names_span(&m->names, fn->name);
     const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
     const char *status = "VerifyStatus.unverified", *detail = "requires proof";
-    if (!fi_info->has_fault_sites && fi_info->trust == MS_VT_PROVEN && !fi_info->has_loops && !fi_info->has_indirect) {
+    if (!fi_info->trans_has_fault_sites && fi_info->trust == MS_VT_PROVEN && !fi_info->trans_has_loops && !fi_info->trans_has_indirect) {
       status = "VerifyStatus.proven"; detail = "fault-free (pure MIR)";
-    } else if (!fi_info->has_fault_sites && fi_info->trust == MS_VT_ASSUMED && !fi_info->has_loops) {
+    } else if (!fi_info->trans_has_fault_sites && !fi_info->trans_has_indirect && fi_info->trust == MS_VT_ASSUMED && !fi_info->trans_has_loops) {
       status = "VerifyStatus.assumed"; detail = "fault-free under Manuscript runtime contracts";
-    } else if (fi_info->counted_loop && fi_info->trust != MS_VT_UNVERIFIED) {
+    } else if (!fi_info->trans_has_fault_sites && !fi_info->trans_has_indirect && fi_info->counted_loop &&
+               !fi_info->trans_has_uncounted_loop && fi_info->trust != MS_VT_UNVERIFIED) {
       status = "VerifyStatus.assumed"; detail = "counted loop (use Manuscript.Loop.counted_up_fault_free / counted_down_fault_free)";
     } else if (fi_info->unmodeled_extern_count > 0) {
       detail = "calls unmodeled external/FFI function";
-    } else if (fi_info->has_loops) {
+    } else if (fi_info->trans_has_loops) {
       detail = "general loop requires invariant and ranking function";
-    } else if (fi_info->has_fault_sites) {
+    } else if (fi_info->trans_has_fault_sites) {
       detail = "contains checked fault site requiring precondition proof";
     }
     if (!first) ms_strbuild_append_text(out, ",\n");

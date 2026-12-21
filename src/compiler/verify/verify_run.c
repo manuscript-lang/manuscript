@@ -117,6 +117,14 @@ static bool find_lean_package_dir(MsStrBuild *out) {
   return false;
 }
 
+static bool is_site_kind_prefix(MsSpan s) {
+  static const char *const KINDS[] = {"verify ", "invariant ", "transition ", "constructor ", "fault_free ", "precond_safe "};
+  for (size_t i = 0; i < MS_COUNT_OF(KINDS); i++) {
+    if (ms_span_starts_with(s, ms_span_of_text(KINDS[i]))) return true;
+  }
+  return false;
+}
+
 /* Parses `-- @ms-verify-site <file>:<line> <label>` markers from the generated Lean source. */
 static void collect_verify_sites(MsSpan lean_src, MsArena *arena, VerifySiteList *sites) {
   static const char PREFIX[] = "-- @ms-verify-site ";
@@ -129,8 +137,18 @@ static void collect_verify_sites(MsSpan lean_src, MsArena *arena, VerifySiteList
     const MsSpan line = ms_span_of(lean_src.ptr + at, end - at);
     if (line.len > plen && ms_span_starts_with(line, ms_span_of_text(PREFIX))) {
       const MsSpan rest = ms_span_of(line.ptr + plen, line.len - plen);
-      size_t sp = 0;
-      while (sp < rest.len && rest.ptr[sp] != ' ') sp++;
+      size_t sp = rest.len;
+      for (size_t i = 0; i < rest.len; i++) {
+        if (rest.ptr[i] == ' ' && i + 1 < rest.len &&
+            is_site_kind_prefix(ms_span_of(rest.ptr + i + 1, rest.len - i - 1))) {
+          sp = i;
+          break;
+        }
+      }
+      if (sp == rest.len) {
+        sp = 0;
+        while (sp < rest.len && rest.ptr[sp] != ' ') sp++;
+      }
       const MsSpan loc = ms_span_of(rest.ptr, sp);
       size_t colon = loc.len;
       while (colon > 0 && loc.ptr[colon - 1] != ':') colon--;
@@ -211,9 +229,10 @@ static bool lower_and_emit(MsCheckProgram *program, uint32_t entry_module, MsSpa
         if (fn->loc.file >= module.files.len || !ms_span_find(module.files.ptr[fn->loc.file], only_filter, &at)) continue;
       }
       const MsVerifyFuncInfo *info = &meta_out->finfo[fi];
-      if (!info->has_fault_sites && info->trust == MS_VT_PROVEN && !info->has_loops && !info->has_indirect) proven++;
-      else if ((!info->has_fault_sites && info->trust == MS_VT_ASSUMED && !info->has_loops) ||
-               (info->counted_loop && info->trust != MS_VT_UNVERIFIED)) assumed++;
+      if (!info->trans_has_fault_sites && info->trust == MS_VT_PROVEN && !info->trans_has_loops && !info->trans_has_indirect) proven++;
+      else if (!info->trans_has_fault_sites && !info->trans_has_indirect &&
+               ((info->trust == MS_VT_ASSUMED && !info->trans_has_loops) ||
+                (info->counted_loop && !info->trans_has_uncounted_loop && info->trust != MS_VT_UNVERIFIED))) assumed++;
       else unverified++;
     }
     meta_out->proven_count = proven;
@@ -335,11 +354,25 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
           }
         }
         ms_strbuild_free(&proc_err);
+      } else {
+        lean_ok = false;
+        run_finding_list_push(&findings, (MsVerifyFinding){
+                                             .code = "MSV009",
+                                             .message = ms_span_of_text("failed to write temporary Lean verification file"),
+                                             .is_error = true,
+                                         });
       }
       ms_strbuild_free(&src_path);
       ms_strbuild_free(&log_path);
       ms_path_remove_tree(ms_string_span(&tmp_dir));
       ms_string_release(&tmp_dir);
+    } else {
+      lean_ok = false;
+      run_finding_list_push(&findings, (MsVerifyFinding){
+                                           .code = "MSV009",
+                                           .message = ms_span_of_text("failed to create temporary directory for Lean verification"),
+                                           .is_error = true,
+                                       });
     }
     ms_string_release(&tmp_parent);
   }

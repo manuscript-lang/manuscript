@@ -129,7 +129,7 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
 
   /* Allocate per-law mutator and constructor lists. */
   const uint32_t cap_mut = (uint32_t)program->methods.len + 1;
-  const uint32_t cap_ctor = (uint32_t)program->symbols.len + 1;
+  const uint32_t cap_ctor = (uint32_t)program->symbols.len + (uint32_t)program->methods.len + 1;
   for (uint32_t i = 0; i < out->nlaws; i++) {
     out->laws[i].mut_methods = MS_ARENA_NEW_ARRAY(&module->arena, uint32_t, cap_mut);
     out->laws[i].constructors = MS_ARENA_NEW_ARRAY(&module->arena, uint32_t, cap_ctor);
@@ -153,7 +153,7 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
     }
   }
 
-  /* 3. Lower all non-generic user methods and link `fn var T.*` to their type laws. */
+  /* 3. Lower all non-generic user methods, link `fn var T.*` mutators, and link factory constructors. */
   for (size_t i = 0; ok && i < program->methods.len; i++) {
     const MsMethodEntry *m = &program->methods.ptr[i];
     if (!is_user_non_generic_method(program, m)) continue;
@@ -166,6 +166,15 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
         for (uint32_t k = 0; k < out->nlaws; k++) {
           if (out->laws[k].def == recv->def) {
             push_unique(out->laws[k].mut_methods, &out->laws[k].nmut_methods, fid);
+          }
+        }
+      }
+    } else {
+      const uint32_t rdef = returned_type_def(program, m->ty);
+      if (rdef != 0) {
+        for (uint32_t k = 0; k < out->nlaws; k++) {
+          if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
+            push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
           }
         }
       }

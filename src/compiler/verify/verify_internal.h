@@ -24,11 +24,15 @@ typedef enum MsVerifyTrust {
 } MsVerifyTrust;
 
 typedef struct MsVerifyFuncInfo {
-  uint8_t trust;        /* MsVerifyTrust */
-  bool has_loops;       /* CFG contains a back-edge */
-  bool counted_loop;    /* natural loop matches counted induction pattern */
-  bool has_indirect;    /* calls indirect closure or dynamic interface method */
-  bool has_fault_sites; /* contains MOP_Chk or MT_FAULT */
+  uint8_t trust;              /* MsVerifyTrust */
+  bool has_loops;             /* local CFG contains a back-edge */
+  bool counted_loop;          /* natural loop matches counted induction pattern */
+  bool has_indirect;          /* local CFG calls indirect closure or dynamic interface method */
+  bool has_fault_sites;       /* local CFG contains unguarded MOP_Chk or MT_FAULT */
+  bool trans_has_loops;          /* local or transitive user-callee loop */
+  bool trans_has_uncounted_loop; /* local or transitive user-callee non-counted loop */
+  bool trans_has_indirect;       /* local or transitive user-callee indirect call */
+  bool trans_has_fault_sites;    /* local or transitive user-callee unguarded fault site */
   uint32_t chk_count;
   uint32_t fault_term_count;
   uint32_t extern_count;
@@ -54,6 +58,9 @@ void ms_lean_ident(MsStrBuild *out, MsSpan raw);
 
 /* Emits a Lean string literal `"..."` with exact escaping. */
 void ms_lean_string(MsStrBuild *out, MsSpan text);
+
+/* Emits single-line comment text, replacing any CR/LF with spaces so markers stay one line. */
+void ms_lean_comment_span(MsStrBuild *out, MsSpan text);
 
 /* Emits a `MirTyKind` constructor name (`.int`, `.bool`, ...). */
 const char *ms_lean_ty_kind(const MirModule *m, MirTy ty);

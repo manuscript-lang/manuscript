@@ -129,24 +129,45 @@ static int verify_command(int argc, char **argv) {
   }
   MsArena arena = ms_arena_new();
   MsInvocation invocation = {0};
-  int status = ms_invocation_parse(&arena, "emit", kept, argv, &invocation);
+  int status = ms_invocation_parse(&arena, "check", kept, argv, &invocation);
   if (status == 0) {
     MsCheckedInput checked = {0};
     if (ms_checked_input_load(&arena, &checked, invocation.filename, MS_INPUT_ANALYSIS)) {
       MsVerifyResult res = {0};
       MsStrBuild report = ms_strbuild_new(), why = ms_strbuild_new();
       const bool ok = ms_verify_run_lean(&checked.program, checked.entry, only, &arena, &res, &report, &why);
-      for (uint32_t i = 0; i < res.finding_count; i++) {
-        const MsVerifyFinding *f = &res.findings[i];
-        if (f->file.len > 0) {
-          (void)fprintf(stderr, "%.*s:%u:%u: error[%s]: %.*s\n", (int)f->file.len, (const char *)f->file.ptr,
-                        f->pos.line, f->pos.column, f->code, (int)f->message.len, (const char *)f->message.ptr);
-        } else {
-          (void)fprintf(stderr, "error[%s]: %.*s\n", f->code, (int)f->message.len, (const char *)f->message.ptr);
+      if (invocation.json) {
+        MsStrBuild out = ms_strbuild_new();
+        ms_strbuild_printf(&out, "{\"ok\":%s,\"lean_available\":%s,\"proven\":%u,\"assumed\":%u,\"unverified\":%u,\"findings\":[",
+                           ok ? "true" : "false", res.lean_available ? "true" : "false",
+                           res.proven_count, res.assumed_count, res.unverified_count);
+        for (uint32_t i = 0; i < res.finding_count; i++) {
+          const MsVerifyFinding *f = &res.findings[i];
+          if (i > 0) ms_strbuild_append_byte(&out, ',');
+          ms_strbuild_append_text(&out, "{\"code\":");
+          ms_json_string(&out, ms_span_of_text(f->code != NULL ? f->code : ""));
+          ms_strbuild_append_text(&out, ",\"file\":");
+          ms_json_string(&out, f->file);
+          ms_strbuild_printf(&out, ",\"line\":%u,\"column\":%u,\"message\":", f->pos.line, f->pos.column);
+          ms_json_string(&out, f->message);
+          ms_strbuild_append_byte(&out, '}');
         }
+        ms_strbuild_append_text(&out, "]}\n");
+        (void)fwrite(out.bytes.ptr, 1, out.bytes.len, stdout);
+        ms_strbuild_free(&out);
+      } else {
+        for (uint32_t i = 0; i < res.finding_count; i++) {
+          const MsVerifyFinding *f = &res.findings[i];
+          if (f->file.len > 0) {
+            (void)fprintf(stderr, "%.*s:%u:%u: error[%s]: %.*s\n", (int)f->file.len, (const char *)f->file.ptr,
+                          f->pos.line, f->pos.column, f->code, (int)f->message.len, (const char *)f->message.ptr);
+          } else {
+            (void)fprintf(stderr, "error[%s]: %.*s\n", f->code, (int)f->message.len, (const char *)f->message.ptr);
+          }
+        }
+        if (why.bytes.len > 0) (void)fwrite(why.bytes.ptr, 1, why.bytes.len, stderr);
+        if (report.bytes.len > 0) (void)fwrite(report.bytes.ptr, 1, report.bytes.len, stdout);
       }
-      if (why.bytes.len > 0) (void)fwrite(why.bytes.ptr, 1, why.bytes.len, stderr);
-      if (report.bytes.len > 0) (void)fwrite(report.bytes.ptr, 1, report.bytes.len, stdout);
       status = ok ? EXIT_OK : EXIT_FAILED;
       ms_strbuild_free(&report);
       ms_strbuild_free(&why);
@@ -320,7 +341,7 @@ static int check_route(int argc, char **argv) {
   char *only = NULL;
   const OptionState state = take_value(&argc, argv, "--only", &only);
   if (state == OPTION_NEEDS_VALUE) {
-    (void)fprintf(stderr, "ms check: --only needs types, lint or fmt; run 'ms help check'\n");
+    (void)fprintf(stderr, "ms check: --only needs types, lint, fmt or verify; run 'ms help check'\n");
     return EXIT_USAGE;
   }
   if (state == OPTION_ABSENT) return ms_check_all_command(argc, argv);
