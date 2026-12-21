@@ -149,15 +149,6 @@ static HirPlaceId hb_materialize_idx_addr(HirBuilder *b, HirPlaceId p, const MsE
   return out;
 }
 
-static HirPlaceId hb_unwrap_shared(HirBuilder *b, HirPlaceId base, const MsExpr *expr, MsPos pos) {
-  const MsConversion *sb = expr != NULL ? ms_facts_conversion_of(b->facts, expr->id, MS_CONV_SHARED_BORROW) : NULL;
-  if (base == HIR_NO_PLACE || sb == NULL) return base;
-  HirOperand bop = hb_op(base, expr->id); bop.mode = HIR_BORROW;
-  base = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = sb->to, .a = bop, .flag = true}, sb->to, pos, 0);
-  b->fn->locals.ptr[b->fn->places.ptr[base].root].flags |= HIR_LF_ALIAS;
-  return base;
-}
-
 static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
   if (expr == NULL) return HIR_NO_PLACE;
   const MsTy ty = ms_facts_type(b->facts, expr->id);
@@ -186,16 +177,14 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
     if (ref != NULL && ref->kind == MS_REF_FIELD) {
       HirPlaceId base = hb_place_of_expr(b, expr->u.member.left);
-      if (base != HIR_NO_PLACE && ms_facts_conversion_of(b->facts, expr->u.member.left->id, MS_CONV_SHARED_BORROW) != NULL)
-        base = hb_unwrap_shared(b, base, expr->u.member.left, expr->pos);
-      else if (base != HIR_NO_PLACE && hir_is_c_read_call(b->prog, b->facts, expr->u.member.left) && b->fn->places.ptr[base].proj_len == 0)
+      if (base != HIR_NO_PLACE && hir_is_c_read_call(b->prog, b->facts, expr->u.member.left) && b->fn->places.ptr[base].proj_len == 0)
         b->fn->locals.ptr[b->fn->places.ptr[base].root].flags |= HIR_LF_ALIAS | HIR_LF_BY_REF;
       if (base != HIR_NO_PLACE) return hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = ref->index}, ty);
     }
   }
   MsExpr *idx_left = NULL, *idx_at = NULL;
   if (!hir_is_generic_apply(b->prog, b->facts, expr) && ms_expr_index(expr, &idx_left, &idx_at)) {
-    HirPlaceId base = hb_materialize_idx_addr(b, hb_unwrap_shared(b, hb_place_of_expr(b, idx_left), idx_left, expr->pos), idx_left, false);
+    HirPlaceId base = hb_materialize_idx_addr(b, hb_place_of_expr(b, idx_left), idx_left, false);
     const HirPlaceId at = hb_expr(b, idx_at);
     if (base != HIR_NO_PLACE && at != HIR_NO_PLACE) {
       HirLocal idx_loc = b->fn->places.ptr[at].root;
@@ -322,9 +311,7 @@ static HirPlaceId hb_try_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
 static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   HirPlaceId scrut = hb_place_of_expr(b, expr->u.match.scrutinee);
   const MsConversion *narrow = ms_facts_conversion_of(b->facts, expr->u.match.scrutinee->id, MS_CONV_NARROW);
-  const MsConversion *sb = ms_facts_conversion_of(b->facts, expr->u.match.scrutinee->id, MS_CONV_SHARED_BORROW);
-  if (sb != NULL) scrut = hb_unwrap_shared(b, scrut, expr->u.match.scrutinee, expr->u.match.scrutinee->pos);
-  else if (narrow != NULL && scrut != HIR_NO_PLACE)
+  if (narrow != NULL && scrut != HIR_NO_PLACE)
     scrut = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = narrow->to, .a = hb_op(scrut, expr->u.match.scrutinee->id)},
                            narrow->to, expr->u.match.scrutinee->pos, expr->u.match.scrutinee->id);
   const HirPlaceId res = hb_place_local(b, hb_temp(b, ty, expr->pos, expr->id), ty);
@@ -334,7 +321,7 @@ static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   for (uint32_t i = 0; i < narms; i++) arms[i] = (HirSwitchArm){.arm_index = i, .target = hb_new_block(b)};
   const HirBlock def_bb = narms > 0 ? arms[narms - 1].target : join_bb;
   hb_term(b, (HirTerm){.kind = HT_SWITCH, .ast = expr->id, .pos = expr->pos, .expr = expr,
-                       .target = def_bb, .value = hb_op(scrut, (narrow != NULL || sb != NULL) ? 0 : expr->u.match.scrutinee->id),
+                       .target = def_bb, .value = hb_op(scrut, narrow != NULL ? 0 : expr->u.match.scrutinee->id),
                        .arms = arms, .narms = narms});
   for (uint32_t i = 0; i < narms; i++) {
     const MsArm *arm = expr->u.match.arms.ptr[i];
@@ -596,7 +583,6 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const MsPattern *pat = stmt->u.bind.pattern;
     const bool is_ref = stmt->u.bind.value != NULL &&
                         (ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_REF) != NULL ||
-                         ms_facts_conversion_of(b->facts, stmt->u.bind.value->id, MS_CONV_SHARED_BORROW) != NULL ||
                          (stmt->u.bind.ty != NULL && stmt->u.bind.ty->is_ref));
     if (pat != NULL && pat->kind == MS_P_NAME && val != HIR_NO_PLACE && stmt->u.bind.value != NULL) {
       const MsTy pty = ms_facts_type(b->facts, pat->id);
@@ -842,14 +828,13 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
         idx_p = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = cty, .a = hb_op(start, lo_expr->id)}, cty, stmt->pos, 0);
         end_p = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = cty, .a = hb_op(end_raw, hi_expr->id)}, cty, stmt->pos, 0);
       } else {
-        const bool iter_shared = ms_facts_conversion_of(b->facts, iter_expr->id, MS_CONV_SHARED_BORROW) != NULL;
-        iter_p = hb_unwrap_shared(b, hb_place_of_expr(b, iter_expr), iter_expr, stmt->pos);
+        iter_p = hb_place_of_expr(b, iter_expr);
         for (uint32_t loc = t0; loc < b->fn->locals.len; loc++) {
           if ((b->fn->locals.ptr[loc].flags & HIR_LF_TEMP) != 0 && (b->fn->locals.ptr[loc].flags & (HIR_LF_FLAG | HIR_LF_INT)) == 0) {
             b->fn->locals.ptr[loc].flags &= (uint16_t)~HIR_LF_TEMP; hir_local_id_list_push(&b->scope_locals, loc);
           }
         }
-        end_p = hb_assign_int(b, (HirRvalue){.kind = HRV_LEN, .ty = MS_TY_NONE, .a = hb_op(iter_p, iter_shared ? 0 : iter_expr->id)}, stmt->pos, 0);
+        end_p = hb_assign_int(b, (HirRvalue){.kind = HRV_LEN, .ty = MS_TY_NONE, .a = hb_op(iter_p, iter_expr->id)}, stmt->pos, 0);
         idx_p = hb_assign_int(b, (HirRvalue){.kind = HRV_CONST_INT, .ty = MS_TY_NONE, .ref_id = 0}, stmt->pos, 0);
       }
       const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), step_bb = hb_new_block(b), exit_bb = hb_new_block(b);
@@ -881,15 +866,14 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       hb_scope_pop(b, stmt->pos, stmt->id);
       return;
     }
-    const bool iter_shared = ms_facts_conversion_of(b->facts, iter_expr->id, MS_CONV_SHARED_BORROW) != NULL;
-    const HirPlaceId iter = hb_unwrap_shared(b, hb_place_of_expr(b, iter_expr), iter_expr, stmt->pos);
+    const HirPlaceId iter = hb_place_of_expr(b, iter_expr);
     for (uint32_t loc = t0; loc < b->fn->locals.len; loc++) {
       if ((b->fn->locals.ptr[loc].flags & HIR_LF_TEMP) != 0 && (b->fn->locals.ptr[loc].flags & (HIR_LF_FLAG | HIR_LF_INT)) == 0) {
         b->fn->locals.ptr[loc].flags &= (uint16_t)~HIR_LF_TEMP; hir_local_id_list_push(&b->scope_locals, loc);
       }
     }
-    const bool move_res_iter = !iter_shared && ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
-    HirOperand iop = hb_op(iter, iter_shared ? 0 : iter_expr->id);
+    const bool move_res_iter = ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
+    HirOperand iop = hb_op(iter, iter_expr->id);
     if (move_res_iter) iop.mode = HIR_MOVE;
     MsTy cur_ty = MS_TY_NONE, stream_res = MS_TY_NONE;
     hir_for_iter_types(b->prog, b->facts, iter_expr, &cur_ty, &stream_res);

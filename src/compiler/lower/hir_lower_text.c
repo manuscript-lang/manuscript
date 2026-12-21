@@ -379,26 +379,10 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
     } else if (c->kind == MS_CONV_DEREF) {
       const MsConversion *rc = ms_facts_conversion_of(hl->facts, node, MS_CONV_REF);
       const MirTy rto = rc != NULL ? lower_type(hl->cx, hl->subst, rc->to) : MIR_NONE;
-      if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF &&
-          ms_facts_conversion_of(hl->facts, node, MS_CONV_SHARED_BORROW) == NULL) continue;
+      if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF) continue;
       if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
         val = mir_b_load(hl->b, val, to);
         if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
-      }
-    } else if (c->kind == MS_CONV_SHARED_BORROW) {
-      const MirTyData *sd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val));
-      if (sd != NULL && sd->kind == MK_TYPE) {
-        const MirTy cell_ty = hl->cx->module->type_defs.ptr[sd->id].fields[0].ty;
-        MirValue cell = mir_b_type_get(hl->b, val, sd->id, 0, cell_ty);
-        if (mir_ty_data(hl->cx->module, cell_ty)->is_opt) cell = mir_b_opt_get(hl->b, cell, MIR_PTR);
-        const MsConversion *rc = ms_facts_conversion_of(hl->facts, node, MS_CONV_REF);
-        const MirTy rto = rc != NULL ? lower_type(hl->cx, hl->subst, rc->to) : MIR_NONE;
-        if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF) {
-          val = mir_b_emit1(hl->b, MOP_Conv, cell, mir_imm_none(), rto);
-        } else {
-          val = mir_b_load(hl->b, cell, to);
-          if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
-        }
       }
     } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
       if (mir_b_ty(hl->b, val) != to) val = hl_emit_iface_box(hl, val, c->from, c->to, to, want_owned);

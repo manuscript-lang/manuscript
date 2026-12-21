@@ -194,16 +194,10 @@ void body_report_uninferred_none(Body *body, MsPos pos) {
 
 bool body_is_assignable(Body *body, MsTy actual, MsTy expected) { return assignable(body, actual, expected); }
 
-MsTy body_shared_inner(const MsTyTable *types, MsTy ty) {
+static MsTy shared_inner_of(const MsTyTable *types, MsTy ty) {
   return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Shared) && ms_ty_arg_count(types, ty) == 1
              ? ms_ty_args(types, ty)[0]
              : MS_TY_NONE;
-}
-
-void body_add_shared_borrow(Body *body, const MsExpr *expr, MsTy from, MsTy to) {
-  if (ms_facts_conversion_of(body->facts, expr->id, MS_CONV_SHARED_BORROW) == NULL) {
-    ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_SHARED_BORROW, from, to});
-  }
 }
 
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context) {
@@ -215,9 +209,9 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   if (is_null) ms_check_appendf(body->program, &text, "expected %T, found null", expected);
   else ms_check_appendf(body->program, &text, "expected %T, found %T", expected, actual);
   body_context_append(body, context, &text);
-  const MsTy shared_inner = is_null ? MS_TY_NONE : body_shared_inner(t, actual);
+  const MsTy shared_inner = is_null ? MS_TY_NONE : shared_inner_of(t, actual);
   if (shared_inner != MS_TY_NONE && assignable(body, shared_inner, expected)) {
-    ms_check_appendf(body->program, &text, "; %T is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned %T", actual, expected);
+    ms_check_appendf(body->program, &text, "; %T is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned %T", actual, expected);
   } else if (!is_null && ms_ty_kind(t, expected) == MS_TY_CONTRACT && !ms_ty_is_invalid(t, actual)) {
     if (has_generic_operation(body, expected)) ms_check_appendf(body->program, &text, "; %T has generic operations and cannot type a value", expected);
     else {
@@ -325,8 +319,6 @@ static void member_names(Body *body, MsTy receiver, MsSpanList *out) {
         ms_check_bounds_satisfied(p, e->variables.ptr, e->shared, bound))
       ms_span_list_push(out, ms_check_span(p, e->name));
   }
-  const MsTy inner = body_shared_inner(&p->types, receiver);
-  if (inner != MS_TY_NONE && inner != receiver) member_names(body, inner, out);
 }
 
 static bool unmet_member_bound(Body *body, MsTy receiver, MsName name, MsStrBuild *out) {

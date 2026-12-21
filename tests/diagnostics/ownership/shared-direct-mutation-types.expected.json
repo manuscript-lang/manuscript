@@ -7,65 +7,43 @@
     "format": 1,
     "diagnostics": [
       {
-        "code": "MS3000",
+        "code": "MS3001",
         "phase": "type",
-        "message": "cannot call mutating method bump directly on Shared[Config]; call `edit(...)` first to modify a copy-on-write borrow",
+        "message": "expected Config, found Shared[Config] (in argument 'c' of read_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config",
+        "position": {
+          "file": "shared-direct-mutation-types.ms",
+          "line": 22,
+          "column": 21,
+          "offset": 522
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Config, found Shared[Config] (in argument 'c' of mutate_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config",
         "position": {
           "file": "shared-direct-mutation-types.ms",
           "line": 27,
-          "column": 9,
-          "offset": 587
+          "column": 16,
+          "offset": 624
         }
       },
       {
-        "code": "MS3000",
+        "code": "MS3001",
         "phase": "type",
-        "message": "cannot call mutating method for_each directly on Shared[List[Config]]; call `edit(...)` first to modify a copy-on-write borrow",
+        "message": "expected Config, found Shared[Config] (in argument 'c' of consume_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config",
         "position": {
           "file": "shared-direct-mutation-types.ms",
           "line": 32,
-          "column": 8,
-          "offset": 698
-        }
-      },
-      {
-        "code": "MS3001",
-        "phase": "type",
-        "message": "expected Config, found Shared[Config] (in argument 'c' of mutate_cfg); Shared[Config] is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned Config",
-        "position": {
-          "file": "shared-direct-mutation-types.ms",
-          "line": 37,
-          "column": 16,
-          "offset": 832
-        }
-      },
-      {
-        "code": "MS3001",
-        "phase": "type",
-        "message": "expected Config, found Shared[Config] (in argument 'c' of consume_cfg); Shared[Config] is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned Config",
-        "position": {
-          "file": "shared-direct-mutation-types.ms",
-          "line": 42,
           "column": 24,
-          "offset": 939
-        }
-      },
-      {
-        "code": "MS3000",
-        "phase": "type",
-        "message": "cannot iterate mutating Counter directly through Shared[Counter]; call `edit(...)` first",
-        "position": {
-          "file": "shared-direct-mutation-types.ms",
-          "line": 58,
-          "column": 5,
-          "offset": 1139
+          "offset": 731
         }
       }
     ],
     "text": {
       "exit_code": 1,
       "stdout": "",
-      "stderr": "<DIR>/shared-direct-mutation-types.ms:27:9: type: cannot call mutating method bump directly on Shared[Config]; call `edit(...)` first to modify a copy-on-write borrow\n    |\n 27 |     cfg.bump()\n    |         ^\n<DIR>/shared-direct-mutation-types.ms:32:8: type: cannot call mutating method for_each directly on Shared[List[Config]]; call `edit(...)` first to modify a copy-on-write borrow\n    |\n 32 |     xs.for_each((var c) => { c.port += 1 })\n    |        ^\n<DIR>/shared-direct-mutation-types.ms:37:16: type: expected Config, found Shared[Config] (in argument 'c' of mutate_cfg); Shared[Config] is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned Config\n    |\n 37 |     mutate_cfg(cfg)\n    |                ^\n<DIR>/shared-direct-mutation-types.ms:42:24: type: expected Config, found Shared[Config] (in argument 'c' of consume_cfg); Shared[Config] is shared: call `edit(...)` for a mutable borrow, or `take(...)` / `borrow(...).clone()` for an owned Config\n    |\n 42 |     return consume_cfg(cfg)\n    |                        ^\n<DIR>/shared-direct-mutation-types.ms:58:5: type: cannot iterate mutating Counter directly through Shared[Counter]; call `edit(...)` first\n    |\n 58 |     for x in it {\n    |     ^\n5 errors; fix them and re-run\n"
+      "stderr": "<DIR>/shared-direct-mutation-types.ms:22:21: type: expected Config, found Shared[Config] (in argument 'c' of read_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config\n    |\n 22 |     return read_cfg(cfg)\n    |                     ^\n<DIR>/shared-direct-mutation-types.ms:27:16: type: expected Config, found Shared[Config] (in argument 'c' of mutate_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config\n    |\n 27 |     mutate_cfg(cfg)\n    |                ^\n<DIR>/shared-direct-mutation-types.ms:32:24: type: expected Config, found Shared[Config] (in argument 'c' of consume_cfg); Shared[Config] is shared: call `.get()` to borrow, `.edit()` for a mutable borrow, or `.take()` / `.get().clone()` for an owned Config\n    |\n 32 |     return consume_cfg(cfg)\n    |                        ^\n3 errors; fix them and re-run\n"
     }
   }
 }

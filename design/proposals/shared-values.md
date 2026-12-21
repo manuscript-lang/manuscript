@@ -1,18 +1,19 @@
 # Shared values
 
-* Status: **Accepted and implemented** (2026-12-12, approved by owner).
+* Status: **Accepted and implemented** (2026-12-12, updated 2026-12-21, approved by owner).
 * Authors: Claude & Antigravity, for [chinmaymk](https://github.com/chinmaymk)
 * Implementation: `src/stdlib/shared.ms`, `src/runtime/core/shared.c`, `src/tooling/lint_shared.c`, `tests/lang/stdlib/shared.ms`
-* Direction: Chinmay, 2026-12-09 & 2026-12-12:
+* Direction: Chinmay, 2026-12-09, 2026-12-12, & 2026-12-21:
   - "what it would take to support a Rc/Arc in manuscript".
   - On the first draft (plain-data payload, no edit, always-atomic counts): "unnecessarily restrictive ... data restricting, no function, unnecessary promotion to atomic, how can we do this cleanly".
   - On review of PR #8894 (2026-12-12): approved `Shared[T Clonable]` (forbidding `Closeable` resources so `close()` is never silently skipped), `take()`, `equals()`, `hash()`, and `MSL163` lint against `Shared[Scalar]`.
-* Precondition: the checker fix "no read of an owner during its `var` borrow" (PR #8890), which closes the one way `edit` could build a cycle.
+  - On pre-release API review (2026-12-21): dropped transparent auto-deref and free-standing `borrow`/`edit`/`take`/`is_unique` in favor of an explicit, method-only API (`shared(v)` to construct; `.get()`, `.edit()`, `.take()`, `.is_unique()` as methods on `Shared[T]`).
+* Precondition: the checker fix "no read of an owner during its `var` borrow" (PR #8890), which closes the one way `.edit()` could build a cycle.
 
 ## Summary
 
 - Problem: when several owners keep one big value, each needs its own deep `.clone()`.
-- Change: one stdlib type, `Shared[T Clonable]` (`@std/shared.ms`). Its `.clone()` adds an owner in O(1). Free-standing `edit(s)` copies on write and `take(s)` moves out in O(1) when unique, so `Shared[T]` behaves like `T` (`equals`/`hash`/`to_string`/`Data` included) with transparent read-borrowing, zero method conflicts with `T`, and a 16-byte header using a non-atomic single-threaded fast path that transitions monotonically to atomic counting when a second thread spawns.
+- Change: one stdlib type, `Shared[T Clonable]` (`@std/shared.ms`). Its `.clone()` adds an owner in O(1), `.get()` borrows `&T` read-only, `.edit()` copies on write, and `.take()` moves out in O(1) when unique. `Shared[T]` implements `Equal`, `Comparable`, `Hashable`, `Stringable`, and `Data` (`MS_SHAPE_SHARED` for JSON stringify and parse), with zero transparent auto-deref magic in the type checker and a 16-byte header using a non-atomic single-threaded fast path that transitions monotonically to atomic counting when a second thread spawns.
 
 ## Motivation
 
@@ -22,17 +23,17 @@
 ## Proposed solution
 
 ```manuscript
-import Shared, edit, shared from "@std/shared.ms"
+import Shared, shared from "@std/shared.ms"
 
 fn add_host(var cfg &Shared[Config], host String) Void {
-	var c = edit(cfg) // sole owner: in place; otherwise copy first
+	var c = cfg.edit() // sole owner: in place; otherwise copy first
 	c.hosts.append(host)
 }
 
 cfg := shared(Config(port: 8080, hosts: ["a"]))
 var mine = cfg.clone() // +1 owner, no copy
 add_host(mine, "b") // mine copies; cfg still has one host
-n := cfg.hosts.length() // transparent read borrow
+n := cfg.get().hosts.length() // explicit read borrow
 ```
 
 ## Detailed design
@@ -42,23 +43,26 @@ n := cfg.hosts.length() // transparent read borrow
 ```manuscript
 export opaque type Shared[T Clonable] { cell Ptr[UInt8]? }
 
-// Free-standing container operations (never shadow T's methods like Map.get)
 export fn shared[T Clonable](value T) Shared[T] // moves value into a new block
-export fn borrow[T Clonable](hold value &Shared[T]) &T // explicit read borrow
-export fn is_unique[T Clonable](value &Shared[T]) Bool // exact on every thread
-export fn edit[T Clonable](var hold value &Shared[T]) &T // in place if unique, else copy first
-export fn take[T Clonable](value Shared[T]) T // moves out in O(1) if unique on any thread, else clones
+
+// Container methods on Shared[T]
+fn hold Shared[T].get() &T // read-only borrow
+fn Shared[T].is_unique() Bool // exact on every thread
+fn var hold Shared[T].edit() &T // in place if unique, else copy first
+fn move Shared[T].take() T // moves out in O(1) if unique on any thread, else clones
 
 // Protocol methods on Shared[T]
 fn Shared[T].clone() Shared[T] // +1 owner
 fn move Shared[T].drop() Void // the last owner drops the value immediately
 fn Shared[T Equal & Clonable].equals(other &Shared[T]) Bool // value equality
+fn Shared[T Comparable & Clonable].compare(other &Shared[T]) Int
 fn Shared[T Hashable & Clonable].hash() Int
 fn Shared[T Stringable & Clonable].to_string() String
 ```
 
-- **Transparent read-borrowing (`MS_CONV_SHARED_BORROW`) without method collisions.** Fields (`cfg.port`), read-only/hold methods (`cfg.hosts.length()`, `cfg.first_host()`, `m.get("k")` on `Shared[Map[K, V]]`), callable fields (`hook.run(21)`), and borrowed `&T` / interface parameters (`describe_config(cfg)`, `run_scorer(adder)`) borrow directly through `Shared[T].cell`. Because container operations (`edit`, `take`, `is_unique`, `borrow`) are free-standing functions rather than methods on `Shared[T]`, they never shadow methods on `T` (such as `Map.get` or user-defined `.edit()`/`.take()`). Only protocol methods (`clone`, `drop`, `equals`, `hash`, `to_string`) live on `Shared[T]`. Direct mutation (`cfg.port = 9`, `cfg.hosts.append("x")`, `var h = cfg.hosts`, `cfg.bump()`, passing to `var`/`move` parameters) is rejected with diagnostics pointing to `edit(...)` / `take(...)`.
-- **Value semantics & `Data`.** No owner sees another owner's change. `Shared[T]` satisfies `Data` whenever `T` satisfies `Data`, with a zero-allocation JSON shape hook in `lower_types.c` (`shared_json_hook`) writing directly through `cell`.
+- **Explicit method-only API, no auto-deref.** `Shared[T]` is a normal type like `List[T]`, `Map[K, V]`, and `Promise[T]`: you only import `Shared, shared` and call `.get()`, `.edit()`, `.take()`, `.is_unique()` with dot syntax. There is no method shadowing (`m.get().get("k")` is unambiguous), no special-case deref coercion in the type checker, HIR, or lowering, and every boundary between the shared handle and the inner value is visible at the call site.
+- **Read-only `.get()` enforcement.** Even on a `var` `Shared[T]` binding, `hir_own_check.c` marks the borrow returned by `Shared[T].get()` as read-only (including for plain copy records like `Point`), rejecting `cfg.get().port = 9`, `cfg.get().hosts.append("x")`, `var hs = cfg.get().hosts`, etc., with a diagnostic pointing to `cfg.edit()`. Passing `Shared[T]` where `&T`, `var &T`, or `T` is expected gives a hint pointing to `.get()`, `.edit()`, or `.take()` / `.get().clone()`.
+- **Value semantics & `Data`.** No owner sees another owner's change. `Shared[T]` satisfies `Data` whenever `T` satisfies `Data`, represented by `MS_SHAPE_SHARED` in the runtime type-shape metadata so both `json.stringify` and `json.parse` work without special hooks.
 - **Any `Clonable` payload.** Data, collections, functions/closures (`MS_TY_FUNCTION`) and non-`Closeable` interfaces (`MS_TY_CONTRACT`) are all `Clonable` and allowed. `Closeable` resources (such as `Pipe` or user types with `close()`) and look records (`&T` fields) are rejected at compile time because `Closeable.close()` runs at lexical scope exit, not through `MsTypeDesc->drop`, and resources stay single-owner.
 - **Agent lint (`MSL163`).** Warns when `shared(x)` wraps a plain scalar (`Int`, `Bool`, `Float`, etc.), which already copies in registers without heap allocation.
 
@@ -71,23 +75,24 @@ fn Shared[T Stringable & Clonable].to_string() String
 
 ### Cycles
 
-- To store `s` inside its own value you need in-place access, which needs `s` to be the only owner. Then no other owner exists to store. So `edit` builds only DAGs, given PR #8890 (before it, `var n = edit(s); n.next = s.clone()` passed the checker).
+- To store `s` inside its own value you need in-place access, which needs `s` to be the only owner. Then no other owner exists to store. So `.edit()` builds only DAGs, given PR #8890 (before it, `var n = s.edit(); n.next = s.clone()` passed the checker).
 - Forbidding `Closeable` resources closes direct `Pipe` cycles (`Shared[Pipe[...]]`).
-- **Remaining gap.** A stored closure that owns a `Pipe` writer can still be called through `borrow(s)`: `s.run(s.clone())` puts `s` into a queue its own value reaches. The type `fn(...)` does not say what a closure owns, so no static rule catches it. Accepted as rare; a later Debug live-block report names it.
+- **Remaining gap.** A stored closure that owns a `Pipe` writer can still be called through `.get()`: `s.get().run(s.clone())` puts `s` into a queue its own value reaches. The type `fn(...)` does not say what a closure owns, so no static rule catches it. Accepted as rare; a later Debug live-block report names it.
 
 ## Components touched
 
 | Component | Change | Test |
 | --- | --- | --- |
 | `src/runtime/core/shared.c`, `shared_unit.c`, `src/runtime/sys/thread.c`, `sys.h`, `src/runtime/entry/start.c` | 16-byte count with single-thread non-atomic fast path, monotonic MT transition, unique-drop fast path, `free_shell`, iterative drop | `shared_unit` (single-thread, MT transition, cross-thread unique + immediate drop + take, 8-thread stress, NULL release, valgrind) |
-| `src/stdlib/shared.ms`, `internal/abi/runtime.ms` | `Shared[T Clonable]`, free-standing `shared`/`borrow`/`edit`/`take`/`is_unique`, protocol methods `clone`/`drop`/`equals`/`hash`/`to_string` | `tests/lang/stdlib/shared.ms` (13 tests, stats leak-check Debug + Release) |
-| `src/compiler/check/` (`builtins.def`, `types.c`, `exprs.c`, `calls.c`, `diagnose.c`, `facts.h`), `own/` (`own.c`, `borrows.c`), `lower/` (`lower_types.c`, `lower_vtable.c`, `lower_expr.c`, `lower_field.c`) | `MS_BUILTIN_Shared`, `Data` + JSON shape hook, `MS_CONV_SHARED_BORROW` transparent read-borrowing & mutation rejections | `shared-rejects-resource.ms`, `shared-direct-mutation.ms`, `shared-direct-mutation-types.ms`, `shared-move-method-value.ms`, `tests/lang/stdlib/shared.ms` |
+| `src/stdlib/shared.ms`, `internal/abi/runtime.ms` | `Shared[T Clonable]`, `shared(v)`, container methods `.get()`/`.edit()`/`.take()`/`.is_unique()`, protocol methods `clone`/`drop`/`equals`/`compare`/`hash`/`to_string` | `tests/lang/stdlib/shared.ms` (20 tests, stats leak-check Debug + Release) |
+| `src/abi/shape.h`, `src/runtime/std/shape.c`, `src/compiler/mir/mir_data.c`, `src/compiler/lower/lower_types.c`, `src/stdlib/data/json/*.ms` | `MS_SHAPE_SHARED` for JSON stringify and parse | `tests/lang/stdlib/shared.ms`, `shape_unit` |
+| `src/compiler/check/` (`builtins.def`, `types.c`, `diagnose.c`), `hir/hir_own_check.c` | `MS_BUILTIN_Shared`, `Data`, read-only `.get()` enforcement, `.get()`/`.edit()`/`.take()` mismatch hints | `shared-rejects-resource.ms`, `shared-direct-mutation.ms`, `shared-direct-mutation-types.ms`, `tests/lang/stdlib/shared.ms` |
 | `src/tooling/lint_shared.c`, `lint_rules.c`, `lint.c`, `lint.h` | `MSL163` warning on `Shared[Scalar]` | `tests/commands/check/lint-shared-scalar` |
-| `tests/lsp/aliases`, `tests/commands/search/no-args` | new module listed | recorded |
+| `tests/lsp/aliases`, `tests/commands/search/no-args` | module and exports listed | recorded |
 
 ## Alternatives considered
 
-- **Methods `.get()`/`.edit()`/`.take()`/`.is_unique()` on `Shared[T]` (shipped in PR #8989, replaced here).** Shadowed `T`'s own methods — notably `Map.get(key)` on `Shared[Map[K, V]]` — whenever transparent read-borrowing was enabled. Free-standing functions eliminate all collisions with zero additional compiler code.
+- **Transparent read-borrowing (`MS_CONV_SHARED_BORROW`) + free-standing `edit(s)`/`borrow(s)`/`take(s)`/`is_unique(s)`.** Required compiler auto-deref across fields, methods, indexing, `for`, calls, `match`, and `&T` arguments, forced a mixed API (`.clone()` as a method vs `edit(s)`/`take(s)` as free functions that had to be imported separately), and created subtle boundaries where `Shared[T]` acted like `T` for reads but not writes. Replacing it with explicit `.get()`/`.edit()`/`.take()`/`.is_unique()` methods eliminates all auto-deref complexity and matches the rest of Manuscript's stdlib.
 - **Always-atomic counts without a single-threaded fast path.** Paid atomic RMW overhead even in single-threaded programs (where Manuscript spawns no worker threads). The monotonic `ms_sys_is_multithreaded()` check eliminates all atomic RMWs in single-threaded programs while keeping exact cross-thread uniqueness and immediate drops in multi-threaded programs.
 - **Biased counts with isolate mail (shipped in PR #8894).** Caused spurious deep copies on cross-thread move-then-`edit`/`take`, deferred drops until the creator isolate drained mail, doubled header size (32B vs 16B), and coupled `shared.c` to isolate tokens and mail.
 - **Unbounded `Shared[T]` allowing `Closeable` resources.** Silently skipped `Closeable.close()`, broke single-owner resource guarantees, and allowed direct `Pipe` cycles.

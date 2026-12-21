@@ -173,8 +173,7 @@ HirPlaceResult hir_call_place(const MsCheckProgram *p, const MsFacts *facts, con
 
 uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, MsNode node) {
   if (call == NULL) return HIR_COPY;
-  if (ms_facts_conversion_of(facts, node, MS_CONV_REF) != NULL ||
-      ms_facts_conversion_of(facts, node, MS_CONV_SHARED_BORROW) != NULL) {
+  if (ms_facts_conversion_of(facts, node, MS_CONV_REF) != NULL) {
     return HIR_BORROW;
   }
   const MsTy cty = call->callee_ty;
@@ -456,8 +455,6 @@ void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const 
   MsTy raw = ms_facts_type(facts, iter_expr->id);
   const MsConversion *narrow = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_NARROW);
   if (narrow != NULL) raw = narrow->to;
-  const MsConversion *sb = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_SHARED_BORROW);
-  if (sb != NULL) raw = sb->to;
   if (raw == MS_TY_NONE) return;
   const MsTyTable *t = &prog->types;
   const MsTy ty = ms_ty_unref(t, raw);

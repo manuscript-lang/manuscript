@@ -121,7 +121,7 @@ static void report_imm_borrow(MsCheckProgram *prog, const HirFunc *fn, const Own
   const HirLocal imm = st->orig_imm_loc[loc];
   if (imm != HIR_NO_LOCAL && local_display_name(fn, imm) != MS_NAME_EMPTY) {
     const bool sh = imm < fn->locals.len && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[imm].ty), MS_BUILTIN_Shared);
-    own_reportf(prog, fn->module, pos, sh ? "cannot mutate through shared borrow `%N`; call `edit(%N)` first to modify a copy-on-write borrow" : "cannot mutate or bind `var` to immutable borrow `%N`; declare `%N` as `var` or pass `var`",
+    own_reportf(prog, fn->module, pos, sh ? "cannot mutate through shared borrow `%N`; call `%N.edit()` first to modify a copy-on-write borrow" : "cannot mutate or bind `var` to immutable borrow `%N`; declare `%N` as `var` or pass `var`",
                 local_display_name(fn, imm), local_display_name(fn, imm));
   } else if (fallback_anon) own_reportf(prog, fn->module, pos, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
 }
@@ -383,36 +383,32 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const HirPlace sp = fn->places.ptr[s.rvalue.a.place];
           const HirLocal sr = sp.root;
           if (os_has(&st, sr, OS_CONST_LIT) && (df & HIR_LF_VAR) == 0) changed |= os_set(&st, dr, OS_CONST_LIT);
-          const bool shared_view = ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_SHARED_BORROW) != NULL;
           const bool field_take =
-              !shared_view && sp.proj_len > 0 &&
+              sp.proj_len > 0 &&
               ((!os_has(&st, sr, OS_BORROWED) && s.rvalue.a.mode == HIR_MOVE &&
                 ((df & HIR_LF_TEMP) != 0 || fn->projs.ptr[sp.proj_at].kind != HP_FIELD)) ||
                (!has_ref_result && !fn->is_lambda && (df & HIR_LF_TEMP) != 0 && sr >= fn->nparams &&
                 st.orig_params[sr] == 0 && fn->projs.ptr[sp.proj_at].kind == HP_FIELD &&
                 !ms_check_holds_resource(prog, dty)) ||
                ((fn->locals.ptr[sr].flags & HIR_LF_VAR) != 0 && (df & (HIR_LF_VAR | HIR_LF_ALIAS)) == 0 && !s.rvalue.flag));
-          const bool owned_var = !shared_view && (df & HIR_LF_VAR) != 0 && (df & HIR_LF_ALIAS) == 0 && !is_look_or_ref(prog, dty) && !os_has(&st, sr, OS_BORROWED);
+          const bool owned_var = (df & HIR_LF_VAR) != 0 && (df & HIR_LF_ALIAS) == 0 && !is_look_or_ref(prog, dty) && !os_has(&st, sr, OS_BORROWED);
           const bool iface_view = (fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 &&
                                   ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL;
           const bool field_view = sp.proj_len > 0 && !field_take && ms_check_holds_resource(prog, dty);
           const bool idx_view = sp.proj_len > 0 && fn->projs.ptr[sp.proj_at].kind == HP_INDEX && !owned_var;
-          const bool src_borrowed = shared_view || (os_has(&st, sr, OS_BORROWED) && !field_take) || iface_view || field_view || idx_view;
-          if (shared_view || (src_borrowed && !dcopy && !owned_var)) changed |= os_set(&st, dr, OS_BORROWED);
-          if (shared_view || (!owned_var && !field_take && !dcopy && (src_borrowed || os_has(&st, sr, OS_CARRIES)))) {
+          const bool src_borrowed = (os_has(&st, sr, OS_BORROWED) && !field_take) || iface_view || field_view || idx_view;
+          if (src_borrowed && !dcopy && !owned_var) changed |= os_set(&st, dr, OS_BORROWED);
+          if (!owned_var && !field_take && !dcopy && (src_borrowed || os_has(&st, sr, OS_CARRIES))) {
             changed |= merge_origin(prog, &st, fn, dr, sr, src_borrowed && !os_has(&st, sr, OS_CARRIES), NULL);
-            if (shared_view) changed |= set_imm(&st, dr, sr);
           }
         } else if ((s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          const bool shared_conv = s.rvalue.kind == HRV_CONVERT && ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_SHARED_BORROW) != NULL;
-          const bool ref_conv = shared_conv || (s.rvalue.kind == HRV_CONVERT &&
+          const bool ref_conv = s.rvalue.kind == HRV_CONVERT &&
                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL ||
-                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE)));
-          if (shared_conv || ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy)) changed |= os_set(&st, dr, OS_BORROWED);
-          if (shared_conv || (!dcopy && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv))) {
+                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE));
+          if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
+          if (!dcopy && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
             changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !os_has(&st, sr, OS_CARRIES), NULL);
-            if (shared_conv) changed |= set_imm(&st, dr, sr);
           }
         } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -522,7 +518,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                            ((is_res_opt && t.args[0].mode == HIR_MOVE) || (os_has(&st, r0, OS_CONST_LIT) && is_anon) ||
                             (!has_ref_result && is_anon && (is_res_opt || fluent)));
             }
-            if (ret_place && !owned_take && !is_copy_ty(prog, dty)) {
+            const bool shared_get =
+                ret_place && !owned_take && !call_mutates_recv(call) && t.nargs > 0 && t.args[0].place < np &&
+                ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->places.ptr[t.args[0].place].ty), MS_BUILTIN_Shared);
+            if (ret_place && !owned_take && (!is_copy_ty(prog, dty) || shared_get)) {
               changed |= os_set(&st, dr, OS_BORROWED);
               bool any_arg = false;
               for (uint32_t k = 0; k < t.nargs && k < 63; k++) {
@@ -531,7 +530,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 const HirLocal sr = fn->places.ptr[t.args[k].place].root;
                 const uint8_t pf = st.f[dr]; const uint64_t pp = st.orig_params[dr]; bool lchg = false;
                 (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), &lchg);
-                if (ms_facts_conversion_of(facts, t.args[k].ast, MS_CONV_SHARED_BORROW) != NULL) (void)set_imm(&st, dr, sr);
+                if (shared_get && k == 0) (void)set_imm(&st, dr, sr);
                 if (pk == HIR_PLACE_NULLABLE && !has_ref_result) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_TEMP) | (pf & OS_ORIG_TEMP));
                 if (!ref_res_ty && pk == HIR_PLACE_NONE && list_ref_res && !ms_ty_is(&prog->types, ms_ty_args(&prog->types, dty)[0], MS_BUILTIN_Ref)) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM));
                 if (t.value.place < np && !ms_ty_ref_is_itself(&prog->types, dty)) st.f[dr] |= OS_ORIG_TEMP;
@@ -854,7 +853,6 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         for (uint32_t ci = 0; call != NULL && !is_ok_in_borrow && ci < call->arg_count; ci++) {
           if (call->args[ci].source != MS_ARG_WRITTEN || call->args[ci].node.node != t.args[k].ast) continue;
           const bool is_ref_arg = ms_facts_conversion_of(facts, t.args[k].ast, MS_CONV_REF) != NULL ||
-                                  ms_facts_conversion_of(facts, t.args[k].ast, MS_CONV_SHARED_BORROW) != NULL ||
                                   (cfn && ci < ms_ty_param_count(&prog->types, cty) && is_look_or_ref(prog, ms_ty_params(&prog->types, cty)[ci].ty));
           const MsTy uap = ms_ty_unref(&prog->types, ap.ty);
           const bool skip = is_ref_arg || (ap.proj_len == 0 && ms_ty_kind(&prog->types, uap) == MS_TY_VARIABLE && ms_check_property(prog, uap, MS_PROPERTY_CLONABLE)) ||
