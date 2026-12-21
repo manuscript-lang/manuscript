@@ -24,10 +24,6 @@ export fn buf_slot_at[T](base &Ptr[T]?, bound, index UInt) Ptr[T] { ... }
 // ms: effect ffi
 export fn buf_view_at[T](hold base &Ptr[T]?, bound, index UInt) &T { ... }
 
-// Borrows the live value in `slot` in place (read-only with `:=`, mutable with `var`).
-// ms: effect ffi
-export fn buf_slot_ref[T](slot Ptr[T]) &T { ... }
-
 // Moves a value out of a bounds-checked slot obtained from `buf_slot_at`.
 // ms: effect ffi
 export fn buf_take_slot[T](slot &Ptr[T]) T { ... }
@@ -35,26 +31,6 @@ export fn buf_take_slot[T](slot &Ptr[T]) T { ... }
 // Moves `value` into a bounds-checked slot obtained from `buf_slot_at`.
 // ms: effect ffi
 export fn buf_put_slot[T](slot &Ptr[T], value T) Void { ... }
-
-// Allocates a single heap slot initialized with `value`; pair with `buf_free_slot`.
-// ms: effect ffi
-export fn buf_alloc_slot[T](value T) Ptr[T] {
-	sz := buf_elem_size[T]()
-	raw Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { sz })
-	slot := buf_slot_at[T](raw, 1, 0)
-	buf_put_slot[T](slot, value)
-	return slot
-}
-
-// Drops the live value in `slot` and frees the single heap slot from `buf_alloc_slot`.
-// ms: effect ffi
-export fn buf_free_slot[T](slot Ptr[T]) Void {
-	gone := buf_take_slot[T](slot)
-	void gone
-
-	block Ptr[UInt8]? := slot
-	msrt_free(block)
-}
 
 // Reads the leading `UInt64` hash word of a bounds-checked table slot.
 // ms: effect ffi
@@ -76,6 +52,30 @@ export opaque type Buf[T] {
 // Returns an empty buffer.
 export fn buf_empty[T]() Buf[T] {
 	return Buf[T](ptr: null, len: 0, cap: 0)
+}
+
+// Borrows the live value in `slot` in place (read-only with `:=`, mutable with `var`).
+// ms: effect ffi
+export fn buf_slot_ref[T](slot Ptr[T]) &T { ... }
+
+// Allocates a single heap slot initialized with `value`; pair with `buf_free_slot`.
+// ms: effect ffi
+export fn buf_alloc_slot[T](value T) Ptr[T] {
+	sz := buf_elem_size[T]()
+	raw Ptr[T]? := msrt_realloc(null, if sz == 0 { 1 } else { sz })
+	slot := buf_slot_at[T](raw, 1, 0)
+	buf_put_slot[T](slot, value)
+	return slot
+}
+
+// Drops the live value in `slot` and frees the single heap slot from `buf_alloc_slot`.
+// ms: effect ffi
+export fn buf_free_slot[T](slot Ptr[T]) Void {
+	gone := buf_take_slot[T](slot)
+	void gone
+
+	block Ptr[UInt8]? := slot
+	msrt_free(block)
 }
 
 // Reports whether `T` needs neither drop glue nor resource closing (plain bitwise

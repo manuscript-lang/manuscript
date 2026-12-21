@@ -647,7 +647,8 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           if (pix->needs_drop[s.dst]) {
             const bool can_park = parked != NULL &&
                                   (fn->locals.ptr[droot].flags & (HIR_LF_TEMP | HIR_LF_PARAM)) == 0 &&
-                                  ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, fn->places.ptr[s.dst].ty);
+                                  (ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, fn->places.ptr[s.dst].ty) ||
+                                   ms_ty_has_variable(&prog->types, fn->places.ptr[s.dst].ty));
             if (ms->st[s.dst] == HSTATE_LIVE) {
               if (can_park) {
                 const HirPlace dp = fn->places.ptr[s.dst];
