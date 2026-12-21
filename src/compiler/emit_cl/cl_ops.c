@@ -76,8 +76,8 @@ bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled) {
     if (inst->imm.tag == MI_INT) clx_set(cx, inst->res, 0, cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, (uint32_t)inst->imm.i, 4), 0));
     else { uint32_t b = mir_slot_bytes(cx->layouts, inst->imm.a); cl_val a = cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, b, 3), 0); cl_fill(cx->fb, a, 0, b); clx_set(cx, inst->res, 0, a); }
     return true;
-  case MOP_Load: case MOP_Take: clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true); return true;
-  case MOP_Store: case MOP_Put: clx_leaves_at(cx, inst->args[1], clx_arg(cx, inst, 0), false); return true;
+  case MOP_Load: clx_leaves_at(cx, inst->res, clx_arg(cx, inst, 0), true); return true;
+  case MOP_Store: clx_leaves_at(cx, inst->args[1], clx_arg(cx, inst, 0), false); return true;
   case MOP_PtrField: {
     if (inst->imm.tag == MI_ALTFIELD) {
       uint32_t offset = 0; bool boxed = false;
@@ -192,6 +192,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
       clx_set(cx, inst->res, i, cl_select(f, clx_get(cx, inst->args[0], i), clx_get(cx, inst->args[1], i), clx_get(cx, inst->args[2], i)));
     return true;
   case MOP_Const:
+    if (mir_lit_str(inst) || mir_lit_bytes(inst) || mir_lit_view(inst)) { *handled = false; return true; }
     if (inst->imm.tag == MI_BOOL) clx_set(cx, inst->res, 0, cl_iconst(f, CL_I8, inst->imm.a != 0 ? 1 : 0));
     else if (inst->imm.tag == MI_FLOAT) { double val; const int64_t bits = inst->imm.i; __builtin_memcpy(&val, &bits, sizeof val); clx_set(cx, inst->res, 0, cl_f64const(f, val)); }
     else if (inst->imm.tag == MI_INT) clx_set(cx, inst->res, 0, cl_iconst(f, clx_value_reg_type(cx, inst->res), inst->imm.i));
@@ -206,6 +207,7 @@ bool clx_scalar_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_Conv: {
+    if (mir_conv_alt_plain(inst) || mir_conv_alt_borrow(inst)) { *handled = false; return true; }
     if (inst->imm.tag == MI_KIND) return clx_cast(cx, inst);
     MsSpan out = clx_value_leaves(cx, inst->res);
     if (out.len == 1 && out.ptr[0] == MIR_LEAF_F32 && clx_value_leaves(cx, inst->args[0]).ptr[0] == MIR_LEAF_F64) clx_set(cx, inst->res, 0, round_to_float32(cx, x));
@@ -238,8 +240,8 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled) {
     return true;
   }
   case MOP_MemCopy: cl_copy_dyn(f, clx_arg(cx, inst, 0), clx_arg(cx, inst, 1), clx_arg(cx, inst, 2)); return true;
-  case MOP_Lit: {
-    if (mir_lit_str(inst)) { *handled = false; return true; }
+  case MOP_Const: {
+    if (!mir_lit_bytes(inst) && !mir_lit_view(inst)) { *handled = false; return true; }
     const uint32_t id = (uint32_t)inst->imm.i; const bool is_bytes = mir_lit_bytes(inst);
     const uint32_t count = is_bytes ? (uint32_t)cx->module->blobs.ptr[id].len : mir_const_view_count(&cx->module->list_consts.ptr[id]);
     if (count == 0) { zero_value(cx, inst->res); return true; }
@@ -609,6 +611,14 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_IfaceNew: {
+    if (mir_iface_is_own(inst)) {
+      cl_fn *f = cx->fb; const MirTyData *data = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])); const cl_val table = untag(cx, inst->args[0]);
+      const cl_val size = cl_load(f, CL_I64, CL_NOTRAP, table, (int32_t)(8 * (2 + cx->module->ifaces.ptr[data->id].nmethods)));
+      const cl_val bytes = cl_select(f, cl_icmp(f, CL_EQ, size, clx_const(cx, 0)), clx_const(cx, 1), size);
+      const cl_val block = cl_call1(f, clx_runtime_func(cx->mod, "msrt_alloc", 1, true), &bytes, 1);
+      cl_copy_dyn(f, block, clx_get(cx, inst->args[0], 0), size);
+      clx_set(cx, inst->res, 0, block); clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, MIR_IFACE_TAG_BOX))); return true;
+    }
     const MirTy type = clx_value_type(cx, inst->args[0]); const bool borrow = mir_iface_is_borrow(inst);
     const bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     cl_val table = {0}; if (!vtable_word(cx, inst->imm.a, &table)) return false;
@@ -616,14 +626,6 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
     cl_val object = framed ? cl_stack_addr(cx->fb, cl_stack_slot(cx->fb, mir_slot_bytes(cx->layouts, type), 3), 0) : clx_alloc(cx, mir_type_mem(cx->layouts, type).size);
     clx_set(cx, inst->res, 0, object); if (clx_leaves(cx, type).len > 0) clx_leaves_at(cx, inst->args[0], object, false);
     clx_set(cx, inst->res, 1, cl_iadd(cx->fb, table, clx_const(cx, tag))); return true;
-  }
-  case MOP_IfaceOwn: {
-    cl_fn *f = cx->fb; const MirTyData *data = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])); const cl_val table = untag(cx, inst->args[0]);
-    const cl_val size = cl_load(f, CL_I64, CL_NOTRAP, table, (int32_t)(8 * (2 + cx->module->ifaces.ptr[data->id].nmethods)));
-    const cl_val bytes = cl_select(f, cl_icmp(f, CL_EQ, size, clx_const(cx, 0)), clx_const(cx, 1), size);
-    const cl_val block = cl_call1(f, clx_runtime_func(cx->mod, "msrt_alloc", 1, true), &bytes, 1);
-    cl_copy_dyn(f, block, clx_get(cx, inst->args[0], 0), size);
-    clx_set(cx, inst->res, 0, block); clx_set(cx, inst->res, 1, cl_iadd(f, table, clx_const(cx, MIR_IFACE_TAG_BOX))); return true;
   }
   case MOP_Clone: {
     const MirTyData *data = mir_ty_data(cx->module, clx_value_type(cx, inst->args[0])); if (data->kind != MK_IFACE) break;

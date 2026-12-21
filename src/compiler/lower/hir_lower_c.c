@@ -300,7 +300,7 @@ bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   uint8_t *stored = ms_arena_alloc_array(&hl->cx->module->arena, 1, 1, bytes.len + 1);
   if (bytes.len > 0) __builtin_memcpy(stored, bytes.ptr, bytes.len);
   ms_span_list_push(&hl->cx->module->blobs, ms_span_of(stored, bytes.len));
-  const MirValue blob = mir_b_emit0(hl->b, MOP_Lit, mir_imm_int((int64_t)hl->cx->module->blobs.len - 1), dst_ty);
+  const MirValue blob = mir_b_emit0(hl->b, MOP_Const, (MirImm){.tag = MI_INT, .a = 1, .i = (int64_t)hl->cx->module->blobs.len - 1}, dst_ty);
   ms_strbuild_free(&dec);
   hl_store_place(hl, t->dst, mir_b_clone(hl->b, blob, dst_ty));
   return true;

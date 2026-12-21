@@ -586,7 +586,7 @@ bool opt_strfast(MirModule *m) {
         uint32_t lit_len = 0;
         if ((kind == SF_EQ || kind == SF_STARTS_WITH || kind == SF_ENDS_WITH) && inst->nargs == 2) {
           const MirInst *d1 = defs[inst->args[1]];
-          if (d1 != NULL && d1->op == MOP_Lit && d1->imm.tag == MI_STR) {
+          if (d1 != NULL && mir_lit_str(d1)) {
             const size_t n = ms_names_span(&m->strings, d1->imm.a).len;
             if (n >= 1 && n <= MS_STRING_INLINE_MAX) lit_len = (uint32_t)n;
           }
@@ -625,7 +625,7 @@ static bool sv_is_const_int(const MirInst *const *defs, MirValue v, int64_t k) {
 }
 
 static bool sv_is_nonempty_lit(const MirModule *m, const MirInst *const *defs, MirValue v) {
-  return defs[v] != NULL && defs[v]->op == MOP_Lit && defs[v]->imm.tag == MI_STR &&
+  return defs[v] != NULL && mir_lit_str(defs[v]) &&
          ms_names_span(&m->strings, defs[v]->imm.a).len > 0;
 }
 
@@ -739,7 +739,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *in = &blk->insts.ptr[i];
       if (!opt_inst_uses(in, list_v)) continue;
-      if (in->op == MOP_Put && in->nargs == 2 && in->args[1] == list_v && defs[in->args[0]] != NULL &&
+      if (mir_store_is_put(in) && in->nargs == 2 && in->args[1] == list_v && defs[in->args[0]] != NULL &&
           defs[in->args[0]]->op == MOP_Slot) {
         if (slot != MIR_NONE) return false;
         slot = in->args[0];
@@ -758,12 +758,12 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
       for (uint32_t i = 0; i < blk->insts.len; i++) {
         const MirInst *in = &blk->insts.ptr[i];
         if (!opt_inst_uses(in, slot)) continue;
-        if (in->op == MOP_Put && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
+        if (mir_store_is_put(in) && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
         if (mir_drop_cond(in) && in->args[1] == slot) continue;
-        if (in->op == MOP_Take && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
+        if (mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
             sv_only_dropped(f, in->res))
           continue;
-        if (in->op == MOP_Load && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
+        if (in->op == MOP_Load && !mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
             sv_list_val_read_only(f, list_ty_id, buf_ty_id, in->res, &nbufs, &single_buf))
           continue;
         return false;

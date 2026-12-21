@@ -370,12 +370,13 @@ static bool twin_position(const MirModule *m, const MirFunc *f, const MirInst *i
 }
 
 static bool blocks_disturb(const MirBlockData *blk, uint32_t from, uint32_t to, MirValue s) {
-  for (uint32_t i = from; i < to && i < blk->insts.len; i++) if (blk->insts.ptr[i].op != MOP_Load && opt_inst_uses(&blk->insts.ptr[i], s)) return true;
+  for (uint32_t i = from; i < to && i < blk->insts.len; i++)
+    if (!(blk->insts.ptr[i].op == MOP_Load && !mir_load_is_take(&blk->insts.ptr[i])) && opt_inst_uses(&blk->insts.ptr[i], s)) return true;
   return false;
 }
 
 static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst *inst) {
-  if (inst->op == MOP_Put || inst->op == MOP_Store || inst->op == MOP_Take) return true;
+  if (inst->op == MOP_Store || mir_load_is_take(inst)) return true;
   if (inst->op != MOP_Call) return false;
   if (!mir_call_ext(inst) || !m->externs.ptr[inst->imm.a].leaf) return true;
   for (uint32_t i = 0; i < inst->nargs; i++) if (mir_value_ty(f, inst->args[i]) == MIR_PTR) return true;
@@ -384,7 +385,7 @@ static bool may_write_field(const MirModule *m, const MirFunc *f, const MirInst 
 
 static bool is_flag_noise(const MirFunc *f, const MirInst *const *def_inst, const MirInst *in, MirValue slot) {
   if (in->op == MOP_Const && in->res != MIR_NONE && mir_value_ty(f, in->res) == MIR_BOOL) return true;
-  if (in->op == MOP_Store && in->nargs == 2 && in->args[0] != slot && mir_value_ty(f, in->args[1]) == MIR_BOOL) {
+  if (in->op == MOP_Store && !mir_store_is_put(in) && in->nargs == 2 && in->args[0] != slot && mir_value_ty(f, in->args[1]) == MIR_BOOL) {
     const MirInst *sd = def_inst[in->args[0]];
     return sd != NULL && sd->op == MOP_Slot && sd->imm.tag == MI_TYPE && sd->imm.a == MIR_BOOL;
   }
@@ -400,7 +401,7 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     const MirValue a = blk->insts.ptr[j].args[0];
     if (uses[a] != 1) continue;
     if (def_inst == NULL) opt_defs(arena, f, &def_inst, &def_blk);
-    const MirInst *def = def_inst[a]; const uint32_t lb = def != NULL && def->op == MOP_Load && def->nargs == 1 && mir_value_ty(f, a) == MIR_STR ? def_blk[a] : MIR_NONE;
+    const MirInst *def = def_inst[a]; const uint32_t lb = def != NULL && def->op == MOP_Load && !mir_load_is_take(def) && def->nargs == 1 && mir_value_ty(f, a) == MIR_STR ? def_blk[a] : MIR_NONE;
     if (lb == MIR_NONE) continue;
     const uint32_t li = (uint32_t)(def - f->blocks.ptr[lb].insts.ptr);
     if (lb == b && li >= j) continue;
@@ -408,21 +409,21 @@ static bool lift_slot_take(MirModule *m, MirFunc *f, const MirPreds *preds, MirB
     if (opt_inst_uses(&blk->insts.ptr[j], slot)) continue;
     uint32_t k = j + 1;
     while (k < blk->insts.len && (blk->insts.ptr[k].op == MOP_Drop || is_flag_noise(f, def_inst, &blk->insts.ptr[k], slot))) k++;
-    const bool slot_take = k + 1 < blk->insts.len && blk->insts.ptr[k].op == MOP_Take && blk->insts.ptr[k].nargs == 1 &&
+    const bool slot_take = k + 1 < blk->insts.len && mir_load_is_take(&blk->insts.ptr[k]) && blk->insts.ptr[k].nargs == 1 &&
                            blk->insts.ptr[k].args[0] == slot && blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res;
     uint32_t dp = k + 2;
     while (dp < blk->insts.len && is_flag_noise(f, def_inst, &blk->insts.ptr[dp], slot)) dp++;
-    const bool direct_take = !slot_take && lb == b && dp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+    const bool direct_take = !slot_take && lb == b && dp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && !mir_load_is_take(&blk->insts.ptr[k]) && blk->insts.ptr[k].nargs == 1 &&
                              blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
                              blk->insts.ptr[k + 1].op == MOP_Drop && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
-                             blk->insts.ptr[dp].op == MOP_Put && blk->insts.ptr[dp].nargs == 2 && blk->insts.ptr[dp].args[0] == slot && blk->insts.ptr[dp].args[1] == blk->insts.ptr[j].res;
+                             mir_store_is_put(&blk->insts.ptr[dp]) && blk->insts.ptr[dp].nargs == 2 && blk->insts.ptr[dp].args[0] == slot && blk->insts.ptr[dp].args[1] == blk->insts.ptr[j].res;
     uint32_t fp = k + 3;
     while (fp < blk->insts.len && is_flag_noise(f, def_inst, &blk->insts.ptr[fp], slot)) fp++;
-    const bool field_take = !slot_take && !direct_take && lb == b && fp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && blk->insts.ptr[k].nargs == 1 &&
+    const bool field_take = !slot_take && !direct_take && lb == b && fp < blk->insts.len && blk->insts.ptr[k].op == MOP_Load && !mir_load_is_take(&blk->insts.ptr[k]) && blk->insts.ptr[k].nargs == 1 &&
                             blk->insts.ptr[k].args[0] == slot && mir_value_ty(f, blk->insts.ptr[k].res) == MIR_STR && uses[blk->insts.ptr[k].res] == 1 &&
                             blk->insts.ptr[k + 1].op == MOP_MoveOut && blk->insts.ptr[k + 1].nargs == 1 && blk->insts.ptr[k + 1].args[0] == blk->insts.ptr[k].res &&
                             uses[blk->insts.ptr[k + 1].res] == 1 && blk->insts.ptr[k + 2].op == MOP_Drop && blk->insts.ptr[k + 2].args[0] == blk->insts.ptr[k + 1].res &&
-                            blk->insts.ptr[fp].op == MOP_Put && blk->insts.ptr[fp].nargs == 2 && blk->insts.ptr[fp].args[0] == slot && blk->insts.ptr[fp].args[1] == blk->insts.ptr[j].res;
+                            mir_store_is_put(&blk->insts.ptr[fp]) && blk->insts.ptr[fp].nargs == 2 && blk->insts.ptr[fp].args[0] == slot && blk->insts.ptr[fp].args[1] == blk->insts.ptr[j].res;
     if (!slot_take && !direct_take && !field_take) continue;
     if (lb == b) {
       bool clear = true;

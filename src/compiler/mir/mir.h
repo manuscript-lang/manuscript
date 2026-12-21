@@ -97,7 +97,7 @@ static inline MirCc mir_cc_unsigned(MirCc cc) {
 }
 
 #define MIR_UNARY_LIST(X) X(NEG, "neg") X(SQRT, "sqrt") X(ABS, "abs") X(FLOOR, "floor") X(CEIL, "ceil") X(TRUNC, "trunc") X(CLZ, "clz") X(CTZ, "ctz") X(POPCNT, "popcnt") X(NOT, "not")
-#define MIR_CAST_LIST(X) X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f")
+#define MIR_CAST_LIST(X) X(I2F, "i2f") X(U2F, "u2f") X(F2I_OPT, "f2i.opt") X(NARROW_OPT, "inarrow.opt") X(B2I, "b2i") X(FBITS, "f.bits") X(BITSF, "bits.f") X(ALT_PLAIN, "alt.plain") X(ALT_BORROW, "alt.borrow")
 #define MIR_WORD_LIST(X) X(LEN, "len") X(CAP, "cap") X(DATA, "data") X(TABLE, "table")
 #define MIR_BIN_LIST(X) X(ADD, "add") X(SUB, "sub") X(MUL, "mul") X(AND, "and") X(OR, "or") X(XOR, "xor") X(SDIV, "sdiv") X(SREM, "srem") \
   X(FDIV, "div") X(SMIN, "smin") X(SMAX, "smax") X(UMIN, "umin") X(UMAX, "umax") X(FMIN, "fmin") X(FMAX, "fmax") X(SHL, "shl") X(LSHR, "lshr") X(ASHR, "ashr") X(ROTL, "rotl") X(ROTR, "rotr")
@@ -155,23 +155,29 @@ static inline bool mir_call_fn(const MirInst *i) { return i->op == MOP_Call && i
 static inline bool mir_call_ext(const MirInst *i) { return i->op == MOP_Call && i->imm.tag == MI_EXT; }
 static inline bool mir_call_method(const MirInst *i) { return i->op == MOP_Call && i->imm.tag == MI_METHOD; }
 static inline bool mir_call_ind(const MirInst *i) { return i->op == MOP_Call && i->imm.tag == MI_NONE; }
-static inline bool mir_const_int(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_INT; }
+static inline bool mir_const_int(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_INT && i->imm.a == 0; }
 static inline bool mir_const_bool(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_BOOL; }
 static inline bool mir_release_alt(const MirInst *i) { return i->op == MOP_Release && i->imm.tag == MI_ALTMASK; }
 static inline bool mir_word_is(const MirInst *i, MirWord k) { return i->op == MOP_Leaf && i->imm.tag == MI_KIND && i->imm.a == k; }
-static inline bool mir_lit_str(const MirInst *i) { return i->op == MOP_Lit && i->imm.tag == MI_STR; }
-static inline bool mir_lit_bytes(const MirInst *i) { return i->op == MOP_Lit && i->imm.tag == MI_INT && i->imm.a == 0; }
-static inline bool mir_lit_view(const MirInst *i) { return i->op == MOP_Lit && i->imm.tag == MI_INT && i->imm.a != 0; }
+static inline bool mir_lit_str(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_STR; }
+static inline bool mir_lit_bytes(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_INT && i->imm.a == 1; }
+static inline bool mir_lit_view(const MirInst *i) { return i->op == MOP_Const && i->imm.tag == MI_INT && i->imm.a == 2; }
 static inline bool mir_drop_plain(const MirInst *i) { return i->op == MOP_Drop && i->nargs == 1; }
 static inline bool mir_drop_cond(const MirInst *i) { return i->op == MOP_Drop && i->nargs == 2; }
 static inline bool mir_alt_is_view(const MirInst *i) { return i->op == MOP_AltNew && i->imm.c != 0; }
 static inline bool mir_alt_is_take(const MirInst *i) { return i->op == MOP_AltGet && i->imm.i != 0; }
-static inline bool mir_alt_retag_borrow(const MirInst *i) { return i->op == MOP_AltRetag && i->imm.a != 0; }
-static inline bool mir_iface_is_borrow(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.b != 0; }
+static inline bool mir_conv_alt_plain(const MirInst *i) { return i->op == MOP_Conv && i->imm.tag == MI_KIND && i->imm.a == MCA_ALT_PLAIN; }
+static inline bool mir_conv_alt_borrow(const MirInst *i) { return i->op == MOP_Conv && i->imm.tag == MI_KIND && i->imm.a == MCA_ALT_BORROW; }
+static inline bool mir_iface_is_borrow(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_VTABLE && i->imm.b != 0; }
+static inline bool mir_iface_is_own(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_NONE; }
+static inline bool mir_load_is_take(const MirInst *i) { return i->op == MOP_Load && i->imm.c != 0; }
+static inline bool mir_store_is_put(const MirInst *i) { return i->op == MOP_Store && i->imm.c != 0; }
 static inline uint8_t mir_inst_effects(const MirInst *i) {
   if (i->op == MOP_PtrField && i->imm.tag == MI_ALTFIELD) return MIR_E_READS;
   if (mir_alt_is_view(i)) return 0;
   if (mir_alt_is_take(i)) return MIR_E_WRITES | MIR_E_OWNERSHIP;
+  if (mir_load_is_take(i)) return MIR_E_READS | MIR_E_WRITES;
+  if (mir_iface_is_own(i)) return MIR_E_ALLOC | MIR_E_READS;
   if (i->op == MOP_IfaceNew && i->imm.b == 0) return 0;
   return mir_op_info[i->op].effects;
 }

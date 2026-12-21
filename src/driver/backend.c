@@ -727,32 +727,37 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   hash_u8(h->ctx, inst->imm.tag); hash_u32(h->ctx, inst->nargs);
   for (uint32_t j = 0; j < inst->nargs; j++) hash_u32(h->ctx, inst->args[j]);
   switch ((MirOp)inst->op) {
-  case MOP_Lit:
+  case MOP_Const:
     if (mir_lit_str(inst)) {
       uint32_t id = inst->imm.a;
       hash_span(h->ctx, ms_names_span(&h->module->strings, id));
       if (id < h->data->strings.len) hash_data_sym_id_canon(h, h->data->strings.ptr[id]);
-    } else if (mir_lit_view(inst)) {
+      return;
+    }
+    if (mir_lit_view(inst)) {
       uint32_t id = (uint32_t)inst->imm.i;
-      hash_u32(h->ctx, 1);
+      hash_u32(h->ctx, 2);
       if (id < h->data->list_consts.len && h->data->list_consts.ptr[id] < h->data->syms.len) {
         hash_data_sym_id_canon(h, h->data->list_consts.ptr[id]);
       } else if (id < h->module->list_consts.len) mir_hash_const_view(h->ctx, &h->module->list_consts.ptr[id]);
-    } else {
+      return;
+    }
+    if (mir_lit_bytes(inst)) {
       uint32_t id = (uint32_t)inst->imm.i;
-      hash_u32(h->ctx, 0);
+      hash_u32(h->ctx, 1);
       if (id < h->module->blobs.len) hash_span(h->ctx, h->module->blobs.ptr[id]);
       if (id < h->data->blobs.len) hash_data_sym_id_canon(h, h->data->blobs.ptr[id]);
+      return;
     }
-    return;
+    break;
   default: break;
   }
   switch ((MirImmTag)inst->imm.tag) {
-  case MI_NONE: hash_u32(h->ctx, inst->imm.a); break;
+  case MI_NONE: hash_u32(h->ctx, inst->imm.a); hash_u32(h->ctx, inst->imm.c); break;
   case MI_STR: hash_span(h->ctx, ms_names_span(&h->module->strings, inst->imm.a)); break;
   case MI_FUNC: hash_func_id_canon(h, inst->imm.a); break;
   case MI_EXT: hash_extern_canon(h, inst->imm.a); break;
-  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); hash_u32(h->ctx, inst->imm.b); if (mir_has_static_ref(inst)) hash_mir_ref_canon(h, mir_static_ref(h->data, inst)); break;
+  case MI_TY: hash_ty_canon(h, (MirTy)inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); if (mir_has_static_ref(inst)) hash_mir_ref_canon(h, mir_static_ref(h->data, inst)); break;
   case MI_TYPE: case MI_FIELD: hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); break;
   case MI_TYPEMASK:
     hash_type_def_canon(h, inst->imm.a); hash_u32(h->ctx, inst->imm.c);
