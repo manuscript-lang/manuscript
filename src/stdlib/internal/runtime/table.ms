@@ -244,14 +244,9 @@ fn Table[E].slot_ptr(at UInt) Ptr[E] {
 	return buf_slot_at[E](self.slots, self.used, at)
 }
 
-// Moves entry slot `at` out so the caller can update it in place and store it back.
-fn var Table[E].take_slot(at UInt) E {
-	return buf_take_slot[E](buf_slot_at[E](self.slots, self.used, at))
-}
-
-// Moves `entry` into entry slot `at` (caller took the previous value first).
-fn var Table[E].put_slot(at UInt, entry E) Void {
-	buf_put_slot[E](buf_slot_at[E](self.slots, self.used, at), entry)
+// Returns a mutable borrow of entry slot `at` (bounds-checked against `used`).
+fn var hold Table[E].slot_mut(at UInt) &E {
+	return buf_view_at[E](self.slots, self.used, at)
 }
 
 // Appends `entry` into the next free slot and links it into the index at `bucket`

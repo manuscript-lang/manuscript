@@ -10,9 +10,7 @@ import (
 
 	MsSpin, msrt_shield_enter, msrt_shield_exit, msrt_spin_free, msrt_spin_lock,
 	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
-	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	buf_elem_size, buf_put_slot, buf_take_slot,
-	buf_view_at from "@std/internal/runtime/buf.ms",
+	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 )
 
@@ -42,18 +40,12 @@ export fn ws_shield_enter() ShieldGuard {
 	return ShieldGuard(active: true)
 }
 
-fn view_shared(shared Ptr[WsShared]) &WsShared {
-	opt Ptr[WsShared]? := shared
-	return buf_view_at[WsShared](opt, 1, 0)
-}
-
 fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
-	lock := view_shared(sh).lock
+	lock := buf_slot_ref[WsShared](sh).lock
 	msrt_spin_lock(lock)
 
-	var s = buf_take_slot[WsShared](sh)
+	var s = buf_slot_ref[WsShared](sh)
 	res := body(s)
-	buf_put_slot[WsShared](sh, s)
 	msrt_spin_unlock(lock)
 	return res
 }
@@ -94,15 +86,15 @@ fn move FlushGuard.close() Void! {
 }
 
 export fn ws_shared_is_client(shared Ptr[WsShared]) Bool {
-	return view_shared(shared).client
+	return buf_slot_ref[WsShared](shared).client
 }
 
 export fn ws_shared_is_closed(shared Ptr[WsShared]) Bool {
-	return view_shared(shared).closed
+	return buf_slot_ref[WsShared](shared).closed
 }
 
 export fn ws_shared_is_ended(shared Ptr[WsShared]) Bool {
-	s := view_shared(shared)
+	s := buf_slot_ref[WsShared](shared)
 	return s.closed or s.failed
 }
 
@@ -127,12 +119,9 @@ export fn map_write_error(err &Error, on_timeout &String) Error {
 }
 
 export fn ws_shared_new(client Bool) Ptr[WsShared]? {
-	lock := msrt_spin_new()
-	sh Ptr[WsShared] := ms_alloc_zeroed(buf_elem_size[WsShared]())
-	buf_put_slot[WsShared](
-		sh, WsShared(lock: lock, refs: 1, handles: 1, client: client)
+	return buf_alloc_slot(
+		WsShared(lock: msrt_spin_new(), refs: 1, handles: 1, client: client)
 	)
-	return sh
 }
 
 // Adds `refs` references and `handles` handles.
@@ -147,19 +136,18 @@ export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
 }
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
-	lock := view_shared(sh).lock
+	lock := buf_slot_ref[WsShared](sh).lock
 	msrt_spin_lock(lock)
 
-	var s = buf_take_slot[WsShared](sh)
+	var s = buf_slot_ref[WsShared](sh)
 	s.refs -= 1
 
 	rem := s.refs
-	if rem != 0 { buf_put_slot[WsShared](sh, s) }
 	msrt_spin_unlock(lock)
 	if rem != 0 { return }
 
+	buf_free_slot[WsShared](sh)
 	msrt_spin_free(lock)
-	ms_free(sh)
 }
 
 // Drops one handle; returns whether it was the last.

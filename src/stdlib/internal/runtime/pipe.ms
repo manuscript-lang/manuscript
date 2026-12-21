@@ -9,10 +9,10 @@ import (
 	panic from "@std/core.ms",
 
 	MsSpin, ms_token_free, ms_token_new, ms_token_park, ms_token_post_remote,
-	msrt_cancel_deliver, msrt_cancel_point, msrt_spin_free, msrt_spin_lock,
+	msrt_cancel_deliver, msrt_cancel_point, msrt_free, msrt_spin_free, msrt_spin_lock,
 	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
-	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
-	buf_elem_size, buf_put_slot, buf_take_slot from "@std/internal/runtime/buf.ms",
+	buf_alloc_slot, buf_put_slot, buf_slot_ref,
+	buf_take_slot from "@std/internal/runtime/buf.ms",
 	timed_out from "@std/internal/runtime/errors.ms",
 )
 
@@ -29,8 +29,8 @@ type PipeCell[T] {
 	flushes List[UInt64] = []
 }
 
-// Handle carrying the spinlock pointer alongside the cell pointer so the lock is never
-// loaded from inside `PipeCell[T]` concurrently with `buf_take_slot`/`buf_put_slot`.
+// Handle carrying the spinlock pointer alongside the cell pointer so the lock outlives
+// the cell during final release.
 export type PipeHandle[T] {
 	lock Ptr[MsSpin]
 	cell Ptr[PipeCell[T]]
@@ -66,9 +66,8 @@ fn remove_token(var tokens &List[UInt64], target UInt64) Void {
 
 export fn pipe_new[T](capacity UInt) PipeHandle[T] {
 	lock := msrt_spin_new()
-	cell Ptr[PipeCell[T]] := ms_alloc_zeroed(buf_elem_size[PipeCell[T]]())
-	buf_put_slot[PipeCell[T]](
-		cell, PipeCell[T](refs: 1, writers: 0, reader_open: true, capacity: capacity)
+	cell := buf_alloc_slot(
+		PipeCell[T](refs: 1, writers: 0, reader_open: true, capacity: capacity)
 	)
 	return PipeHandle[T](lock: lock, cell: cell)
 }
@@ -76,19 +75,17 @@ export fn pipe_new[T](capacity UInt) PipeHandle[T] {
 export fn pipe_add_reader[T](h &PipeHandle[T]) Void {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_take_slot[PipeCell[T]](h.cell)
+	var s = buf_slot_ref[PipeCell[T]](h.cell)
 	s.refs += 1
-	buf_put_slot[PipeCell[T]](h.cell, s)
 	msrt_spin_unlock(h.lock)
 }
 
 export fn pipe_add_writer[T](h &PipeHandle[T]) Void {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_take_slot[PipeCell[T]](h.cell)
+	var s = buf_slot_ref[PipeCell[T]](h.cell)
 	s.refs += 1
 	s.writers += 1
-	buf_put_slot[PipeCell[T]](h.cell, s)
 	msrt_spin_unlock(h.lock)
 }
 
@@ -127,32 +124,31 @@ export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Voi
 
 	if rem == 0 {
 		msrt_spin_free(h.lock)
-		ms_free(h.cell)
+
+		block Ptr[UInt8]? := h.cell
+		msrt_free(block)
 	}
 }
 
 export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_take_slot[PipeCell[T]](h.cell)
+	var s = buf_slot_ref[PipeCell[T]](h.cell)
 
 	if not s.reader_open or s.queue.length() <= s.capacity {
-		buf_put_slot[PipeCell[T]](h.cell, s)
 		msrt_spin_unlock(h.lock)
 		return ok()
 	}
 
 	tok := ms_token_new(TOKEN_REMOTE)
 	s.flushes.append(tok)
-	buf_put_slot[PipeCell[T]](h.cell, s)
 	msrt_spin_unlock(h.lock)
 
 	res := ms_token_park(tok, -1)
 	msrt_spin_lock(h.lock)
 
-	var after = buf_take_slot[PipeCell[T]](h.cell)
+	var after = buf_slot_ref[PipeCell[T]](h.cell)
 	remove_token(after.flushes, tok)
-	buf_put_slot[PipeCell[T]](h.cell, after)
 	msrt_spin_unlock(h.lock)
 	ms_token_free(tok)
 	if res == 0 { return ok() }
@@ -163,10 +159,9 @@ export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_take_slot[PipeCell[T]](h.cell)
+	var s = buf_slot_ref[PipeCell[T]](h.cell)
 
 	if not s.reader_open {
-		buf_put_slot[PipeCell[T]](h.cell, s)
 		msrt_spin_unlock(h.lock)
 		return error(Error("the reader is gone", kind: "EBADF"))
 	}
@@ -175,7 +170,6 @@ export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
 
 	rtok := take_reader_token[T](s)
 	full := s.queue.length() > s.capacity
-	buf_put_slot[PipeCell[T]](h.cell, s)
 	msrt_spin_unlock(h.lock)
 	if rtok != 0 { ms_token_post_remote(rtok) }
 	if full { return pipe_flush[T](h) }
@@ -187,9 +181,8 @@ fn pipe_park_reader[T](h &PipeHandle[T], tok UInt64) Void! {
 	res := ms_token_park(tok, -1)
 	msrt_spin_lock(h.lock)
 
-	var after = buf_take_slot[PipeCell[T]](h.cell)
+	var after = buf_slot_ref[PipeCell[T]](h.cell)
 	if after.reader_token == tok { after.reader_token = 0 }
-	buf_put_slot[PipeCell[T]](h.cell, after)
 	msrt_spin_unlock(h.lock)
 	ms_token_free(tok)
 	if res != 0 { return error(wait_error(res, "read cancelled")) }
@@ -201,37 +194,30 @@ export fn pipe_next[T](h &PipeHandle[T]) T?! {
 	while true {
 		msrt_spin_lock(h.lock)
 
-		var s = buf_take_slot[PipeCell[T]](h.cell)
+		var s = buf_slot_ref[PipeCell[T]](h.cell)
 
 		if not s.queue.is_empty() {
 			item := s.queue.pop_front()
 			var wake List[UInt64] = []
-
 			if s.queue.length() <= s.capacity and not s.flushes.is_empty() {
-				wake = s.flushes
-				s.flushes = []
+				wake = s.flushes.drain(0, s.flushes.length())
 			}
-
-			buf_put_slot[PipeCell[T]](h.cell, s)
 			msrt_spin_unlock(h.lock)
 			wake_all(wake)
 			return ok(item)
 		}
 
 		if not s.reader_open or s.writers == 0 {
-			buf_put_slot[PipeCell[T]](h.cell, s)
 			msrt_spin_unlock(h.lock)
 			return ok(null)
 		}
 
 		if s.reader_token != 0 {
-			buf_put_slot[PipeCell[T]](h.cell, s)
 			msrt_spin_unlock(h.lock)
 			panic("a read is already waiting")
 		} else {
 			tok := ms_token_new(TOKEN_REMOTE)
 			s.reader_token = tok
-			buf_put_slot[PipeCell[T]](h.cell, s)
 			msrt_spin_unlock(h.lock)
 			pipe_park_reader[T](h, tok)?
 		}

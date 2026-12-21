@@ -17,11 +17,9 @@ import (
 	MS_STATUS_TIMED_OUT from "@std/internal/abi/status.ms",
 	H2Session from "@std/internal/abi/types.ms",
 	count_of from "@std/internal/c/int.ms",
-	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	H1BodyDecoder, H1_BODY_NONE, h1_body_new from "@std/internal/http/h1_body.ms",
 	h1_format_date from "@std/internal/http/h1_parse.ms",
-	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
-	buf_view_at from "@std/internal/runtime/buf.ms",
+	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	clamp_int, monotonic_ns, wall_clock_seconds from "@std/internal/time/clock.ms",
 )
@@ -186,30 +184,12 @@ export fn new_serve_ex(
 	)
 }
 
-export fn alloc_ex_slot() Ptr[ServeEx] {
-	raw := ms_alloc_zeroed(buf_elem_size[ServeEx]())
-	p Ptr[ServeEx] := raw
-	return p
-}
-
-export fn free_ex_slot(slot Ptr[ServeEx]) Void {
-	ms_free(slot)
-}
-
 export fn ex_slot_from_addr(addr Int) Ptr[ServeEx] {
 	return ms_serve_int_to_ptr(addr)
 }
 
 export fn ex_view(addr Int) &ServeEx {
-	return buf_view_at[ServeEx](ex_slot_from_addr(addr), 1, 0)
-}
-
-export fn take_ex(slot Ptr[ServeEx]) ServeEx {
-	return buf_take_slot[ServeEx](buf_slot_at[ServeEx](slot, 1, 0))
-}
-
-export fn put_ex(slot Ptr[ServeEx], ex ServeEx) Void {
-	buf_put_slot[ServeEx](buf_slot_at[ServeEx](slot, 1, 0), ex)
+	return buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
 }
 
 export fn serve_addr_to_int(a UInt64) Int {

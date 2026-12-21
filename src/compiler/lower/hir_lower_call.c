@@ -592,7 +592,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     if (cf->params[i].ty == MIR_PTR && vd != NULL && vd->kind == MK_REF) {
       val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_PTR);
     } else if (cf->params[i].ty == MIR_PTR && vty != MIR_PTR) {
-      const MirValue va = hl_var_arg_addr(hl, op.place);
+      const MirValue va = val == raw ? hl_var_arg_addr(hl, op.place) : MIR_NONE;
       val = va != MIR_NONE ? va : mir_b_slot_with(hl->b, vty, val, false);
     } else {
       val = hl_coerce_ref(hl, val, cf->params[i].ty, want_owned);

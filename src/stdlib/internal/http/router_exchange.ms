@@ -11,35 +11,10 @@ import (
 	read_body from "@std/net/http.ms",
 	WebSocket from "@std/net/websocket.ms",
 
-	ms_alloc_zeroed, ms_free from "@std/internal/c/memory.ms",
 	body_allowed from "@std/internal/http/serve_types.ms",
-	buf_elem_size, buf_put_slot, buf_slot_at, buf_take_slot,
-	buf_view_at from "@std/internal/runtime/buf.ms",
+	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
 )
-
-// The value of a slot while one holder works on it; it returns to the slot when the
-// scope ends, however it ends.
-type Held[T] {
-	// The slot the item came from and returns to.
-	slot Ptr[T]
-	// One item while held; moving it out through `pop` returns it to the slot.
-	items List[T]
-	// Whether the item is still out of the slot.
-	held Bool
-}
-
-// Returns the item to its slot when it is still held.
-fn move Held[T].close() Void! {
-	if self.held {
-		self.held = false
-
-		value := self.items.pop()
-		if value != null {
-			buf_put_slot[T](self.slot, value)
-		}
-	}
-}
 
 // What an in-process handler has sent so far.
 export type TestState {
@@ -82,8 +57,8 @@ fn var hold TestExchange.body(limit UInt?) &Bytes! {
 }
 
 fn var TestExchange.close() Void {
-	var guard = hold[TestState](self.state)
-	guard.items[0].closed = true
+	var state = buf_slot_ref[TestState](self.state)
+	state.closed = true
 }
 
 fn TestExchange.headers() HttpHeaders {
@@ -117,13 +92,13 @@ fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 	var max = requested
 	if max > 65536 { max = 65536 }
 
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
+	var state = buf_slot_ref[TestState](self.state)
+	if state.closed {
 		return error(resource_closed())
 	}
 
-	chunk := guard.items[0].unread.clone()
-	guard.items[0].unread = null
+	chunk := state.unread.clone()
+	state.unread = null
 
 	bytes := chunk
 
@@ -133,7 +108,7 @@ fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 		var n = bytes.length()
 		if max < n { n = max }
 		if n < bytes.length() {
-			guard.items[0].unread = bytes.slice(n, bytes.length()).get()
+			state.unread = bytes.slice(n, bytes.length()).get()
 		}
 		return ok(bytes.slice(0, n).get())
 	}
@@ -155,27 +130,27 @@ fn var TestExchange.send_headers(status Int, headers &HttpHeaders) Void! {
 		return error(invalid_input())
 	}
 
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
+	var state = buf_slot_ref[TestState](self.state)
+	if state.closed {
 		return error(resource_closed())
 	}
-	if guard.items[0].sent { return error(invalid_input()) }
+	if state.sent { return error(invalid_input()) }
 
-	guard.items[0].status = status
-	guard.items[0].head = headers.clone()
-	guard.items[0].sent = true
+	state.status = status
+	state.head = headers.clone()
+	state.sent = true
 }
 
 fn var TestExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 	self.send_headers(status, headers)?
 
-	var guard = hold[TestState](self.state)
-	guard.items[0].complete = true
+	var state = buf_slot_ref[TestState](self.state)
+	state.complete = true
 	if self.request.method.to_string() == "HEAD" or not body_allowed(status) {
 		return ok()
 	}
 
-	guard.items[0].body.append_bytes(body)
+	state.body.append_bytes(body)
 }
 
 fn var TestExchange.upgrade(
@@ -185,33 +160,34 @@ fn var TestExchange.upgrade(
 }
 
 fn var TestExchange.write(data &Writable) Void! {
-	var guard = hold[TestState](self.state)
-	if guard.items[0].closed {
+	var state = buf_slot_ref[TestState](self.state)
+	if state.closed {
 		return error(resource_closed())
 	}
-	if not guard.items[0].sent or guard.items[0].complete {
+	if not state.sent or state.complete {
 		return error(invalid_input())
 	}
-	if not body_allowed(guard.items[0].status) {
+	if not body_allowed(state.status) {
 		return error(invalid_input())
 	}
 	if self.request.method.to_string() == "HEAD" { return ok() }
 
-	guard.items[0].body.append_bytes(data.view_bytes())
+	state.body.append_bytes(data.view_bytes())
 }
 
 // The response a test exchange collected: 204 with no body when the handler sent
 // nothing.
 export fn finished(state Ptr[TestState]) HttpResponse! {
-	var guard = hold[TestState](state)
-	if not guard.items[0].sent {
+	var s = buf_slot_ref[TestState](state)
+	if not s.sent {
 		return ok(HttpResponse(status: 204, headers: headers(), body: "".to_bytes()))
 	}
 
-	return ok(HttpResponse(
-		status: guard.items[0].status, headers: guard.items[0].head.clone(),
-		body: guard.items[0].body.drain()
-	))
+	return ok(
+		HttpResponse(
+			status: s.status, headers: s.head.clone(), body: s.body.drain()
+		)
+	)
 }
 
 // What a wrapped exchange has sent so far.
@@ -323,16 +299,15 @@ fn counted(status Int, bytes UInt, slot Ptr[TapState]?) Void {
 	state := slot
 
 	if state != null {
-		var guard = hold[TapState](state)
-		if status != 0 { guard.items[0].status = status }
-		guard.items[0].bytes += bytes
+		var s = buf_slot_ref[TapState](state)
+		if status != 0 { s.status = status }
+		s.bytes += bytes
 	}
 }
 
 // A copy of the counts held in the slot `state`.
 export fn snapshot(state Ptr[TapState]) TapState {
-	p Ptr[TapState]? := state
-	seen := buf_view_at[TapState](p, 1, 0)
+	seen := buf_slot_ref[TapState](state)
 	return TapState(status: seen.status, bytes: seen.bytes)
 }
 
@@ -347,24 +322,4 @@ fn with_extra(sent, extra &HttpHeaders) HttpHeaders {
 		}
 	}
 	return all
-}
-
-// A single-holder heap cell shared between a router caller and its wrapped exchange.
-export fn new_slot[T](value T) Ptr[T] {
-	raw Ptr[T]? := ms_alloc_zeroed(buf_elem_size[T]())
-	slot := buf_slot_at[T](raw, 1, 0)
-	buf_put_slot[T](slot, value)
-	return slot
-}
-
-// Drops the value in `slot` and frees its cell; call once when the last holder is done.
-export fn release_slot[T](slot Ptr[T]) Void {
-	gone := buf_take_slot[T](slot)
-	void gone
-	ms_free(slot)
-}
-
-// Takes the value out of `slot`; it goes back when the returned `Held` closes.
-export fn hold[T](slot Ptr[T]) Held[T] {
-	return Held[T](slot: slot, items: [buf_take_slot[T](slot)], held: true)
 }

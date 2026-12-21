@@ -15,11 +15,12 @@ import (
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	finish_h1_request, try_write_h1_error from "@std/internal/http/serve_h1_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_IDLE, CONN_TIMEOUT_NS,
-	CONN_UNREAD_LEN, ServeConn, ServeEx, admission_problem, alloc_ex_slot, free_ex_slot,
-	new_serve_ex, put_ex, serve_addr_to_int, serve_deadline_after, take_ex,
+	CONN_UNREAD_LEN, ServeConn, ServeEx, admission_problem, new_serve_ex,
+	serve_addr_to_int, serve_deadline_after,
 	wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
+	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
 )
 
 enum H1Try {
@@ -178,30 +179,17 @@ fn late_h1_problem(
 	return framed(H1_BODY_NONE, 0, false)
 }
 
-fn reject_in_slot(
-	slot Ptr[ServeEx], ex ServeEx, consume_n UInt, status Int, reason &String
-) H1Try {
-	var e = ex
-	res := reject_h1_unread(e, consume_n, status, reason)
-	put_ex(slot, e)
-	return res
-}
-
 fn run_h1_staged(
-	slot Ptr[ServeEx], ex ServeEx, rt_conn Ptr[ServeConn], deadline Int, watch_peer Bool
+	slot Ptr[ServeEx], rt_conn Ptr[ServeConn], deadline Int, watch_peer Bool
 ) H1Try {
 	watch_flag UInt8 := if watch_peer { 1 } else { 0 }
-	put_ex(slot, ex)
-
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(slot.address()), deadline, watch_flag
 	).to_int()
-	var done = take_ex(slot)
 	void ms_serve_rt_conn_slot(rt_conn, false)
 
-	stay := finish_h1_request(done, failure)
-	put_ex(slot, done)
-	return H1Try.Served(stay)
+	var done = buf_slot_ref[ServeEx](slot)
+	return H1Try.Served(finish_h1_request(done, failure))
 }
 
 fn try_h1_unread(
@@ -213,15 +201,15 @@ fn try_h1_unread(
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
 
-	var ex = take_ex(slot)
+	var ex = buf_slot_ref[ServeEx](slot)
 	if pres.state == HeadParse.Bad {
-		return reject_in_slot(slot, ex, 0, pres.bad_status, pres.bad_reason)
+		return reject_h1_unread(ex, 0, pres.bad_status, pres.bad_reason)
 	}
 
 	req_deadline := serve_deadline_after(lim.timeout_ns)
 	framing := check_h1_head(unread, pres)
 	if framing.status != 0 {
-		return reject_in_slot(slot, ex, pres.used, framing.status, framing.reason)
+		return reject_h1_unread(ex, pres.used, framing.status, framing.reason)
 	}
 
 	if pres.method_code == 0 {
@@ -230,18 +218,18 @@ fn try_h1_unread(
 
 	target := resolve_h1_target(unread, pres, rt_conn, ex)
 	if target.status != 0 {
-		return reject_in_slot(slot, ex, 0, target.status, target.reason)
+		return reject_h1_unread(ex, 0, target.status, target.reason)
 	}
 
 	late := late_h1_problem(rt_conn, pres, framing, lim)
 	if late.status != 0 {
-		return reject_in_slot(slot, ex, 0, late.status, late.reason)
+		return reject_h1_unread(ex, 0, late.status, late.reason)
 	}
 
 	body_done := start_exchange(ex, head, pres, framing, target)
 	ex.deadline_ns = req_deadline
 	return run_h1_staged(
-		slot, ex, rt_conn, req_deadline, body_done and not pres.has_upgrade
+		slot, rt_conn, req_deadline, body_done and not pres.has_upgrade
 	)
 }
 
@@ -251,9 +239,8 @@ fn wait_for_input(slot Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int)
 	if fst == MS_STATUS_OK { return true }
 
 	if fst == MS_STATUS_TIMED_OUT and ulen > 0 {
-		var ex = take_ex(slot)
+		var ex = buf_slot_ref[ServeEx](slot)
 		void try_write_h1_error(ex, 408, "request timeout", false)
-		put_ex(slot, ex)
 	}
 
 	return false
@@ -288,13 +275,10 @@ export fn serve_h1_conn(rt_conn Ptr[ServeConn]) Void {
 		max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY),
 		timeout_ns: ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	)
-	slot := alloc_ex_slot()
-	put_ex(slot, new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1))
-
+	slot := buf_alloc_slot(new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1))
 	var head = BytesBuilder()
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {
 		if not serve_next_h1_request(slot, rt_conn, lim, head) { break }
 	}
-	void take_ex(slot)
-	free_ex_slot(slot)
+	buf_free_slot[ServeEx](slot)
 }

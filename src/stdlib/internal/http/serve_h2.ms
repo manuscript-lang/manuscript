@@ -23,10 +23,11 @@ import (
 	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2Stream, ServeConn, ServeEx,
-	admission_problem, alloc_ex_slot, error_plan, free_ex_slot, new_serve_ex, put_ex,
-	serve_addr_to_int, serve_deadline_after, serve_token_free, serve_token_post,
-	take_ex, wait_conn_input from "@std/internal/http/serve_types.ms",
+	admission_problem, error_plan, new_serve_ex, serve_addr_to_int,
+	serve_deadline_after, serve_token_free, serve_token_post,
+	wait_conn_input from "@std/internal/http/serve_types.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
+	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
 	decimal_value, has_ascii_upper from "@std/internal/text/ascii.ms",
 )
 
@@ -302,20 +303,20 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	ex.query = req.query.clone()
 	ex.req_hdrs = req.hdrs.clone()
 
-	slot := alloc_ex_slot()
-	put_ex(slot, ex)
-
+	slot := buf_alloc_slot(ex)
 	failure := ms_serve_rt_call_handler(
 		rt_conn, serve_addr_to_int(slot.address()), deadline, 0
 	).to_int()
-	ex = take_ex(slot)
-	free_ex_slot(slot)
 	void ms_serve_rt_conn_slot(rt_conn, false)
 
 	ng := cptr.read().ng
+
 	if sp.read().reset == 0 and ng != null {
-		finish_h2_stream(ex, cptr, ng, sid, failure)
+		var done = buf_slot_ref[ServeEx](slot)
+		finish_h2_stream(done, cptr, ng, sid, failure)
 	}
+
+	buf_free_slot[ServeEx](slot)
 	close_h2_stream(cptr, sp)
 }
 
