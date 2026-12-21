@@ -20,7 +20,7 @@ add_custom_command(
   COMMAND std_index_gen ${CMAKE_SOURCE_DIR}/src/stdlib ${std_embedded}.list ${std_bodies}
   DEPENDS std_index_gen ${std_embedded}.list
   COMMENT "Indexing bundled function bodies")
-ms_library(ms_project compiler/project SOURCES load.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
+ms_library(ms_project compiler/project SOURCES effects.c load.c manifest.c project.c ${std_embedded} ${std_bodies} LINK ms_syntax ms_base)
 
 ms_library(ms_llvm compiler/llvm SOURCES llvm_inproc.c LINK ms_base)
 ms_library(ms_emit compiler/emit SOURCES emit.c emit_func.c emit_ops.c emit_values.c emit_call.c LINK ms_mir ms_llvm ms_base)

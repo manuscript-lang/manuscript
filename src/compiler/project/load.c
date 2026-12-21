@@ -10,6 +10,7 @@
 #include "base/map.h"
 #include "base/path.h"
 #include "base/sha256.h"
+#include "compiler/project/effects.h"
 #include "compiler/project/project_internal.h"
 #include "compiler/syntax/parse.h"
 
@@ -133,25 +134,10 @@ bool ms_project_workspace_members(MsArena *arena, MsSpan target, MsSpanList *man
 
 /* ---- package effect checks & graph wiring ---- */
 
-static bool pattern_covers(MsSpan allowed, MsSpan declared) {
-  if (ms_span_is_text(allowed, "*") || ms_span_equal(allowed, declared)) return true;
-  if (ms_span_ends_with_text(allowed, ".*")) {
-    const MsSpan prefix = ms_span_of(allowed.ptr, allowed.len - 2);
-    return ms_span_starts_with(declared, prefix) && declared.len > prefix.len && declared.ptr[prefix.len] == '.';
-  }
-  if (ms_span_starts_with_text(allowed, "*.") && !ms_span_has_byte(declared, '*')) {
-    const MsSpan suffix = ms_span_of(allowed.ptr + 2, allowed.len - 2);
-    size_t dot = declared.len;
-    while (dot > 0 && declared.ptr[dot - 1] != '.') dot--;
-    return dot > 0 && ms_span_equal(ms_span_of(declared.ptr + dot, declared.len - dot), suffix);
-  }
-  return false;
-}
-
 static bool effects_uncovered(const MsSpan *allowed, size_t nallowed, const MsSpan *declared, size_t ndeclared, MsSpan *missing) {
   for (size_t i = 0; i < ndeclared; i++) {
     bool covered = false;
-    for (size_t j = 0; j < nallowed; j++) covered |= pattern_covers(allowed[j], declared[i]);
+    for (size_t j = 0; j < nallowed; j++) covered |= ms_effect_pattern_covers(allowed[j], declared[i]);
     if (!covered) { *missing = declared[i]; return true; }
   }
   return false;

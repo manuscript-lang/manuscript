@@ -6,6 +6,7 @@
 #include "base/path.h"
 #include "base/env.h"
 #include "base/sha256.h"
+#include "compiler/project/effects.h"
 
 /* ---- TOML subset parser ---- */
 
@@ -301,6 +302,12 @@ static bool string_list(Reader *r, const TomlEntry *entry, MsSpan prefix, const 
     else if (el->text.len == 0 || ms_project_has_control(el->text, !kind->spaces))
       why = ms_message_format(r->arena, kind->spaces ? "invalid %s %S; write one directory per string, such as %s" : "invalid %s %S; write one pattern per string, such as %s",
                               kind->noun, ms_project_quote(r->arena, el->text), kind->sample);
+    else if (kind == &EFFECT_LIST && !ms_effect_valid_pattern(el->text))
+      why = ms_message_format(r->arena, "invalid effect pattern %S; use an effect name, `prefix.*`, `*.suffix`, or `*`",
+                              ms_project_quote(r->arena, el->text));
+    else if (kind == &EFFECT_LIST && !ms_effect_std_pattern_known(el->text))
+      why = ms_message_format(r->arena, "unknown standard-library effect %S; check the spelling under `std.`",
+                              ms_project_quote(r->arena, el->text));
     else if (ms_project_span_in(items, i, el->text)) why = ms_message_format(r->arena, "%s %S is listed twice; remove one", kind->noun, el->text);
     if (why.len != 0) return fail_prefixed(r, entry->value_at, prefix, why);
     items[i] = el->text;
