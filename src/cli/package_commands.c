@@ -146,12 +146,15 @@ static bool read_roots(Install *in, MsSpan manifest, RootList *roots, MsSpan *lo
   MsManifest *project = MS_ARENA_NEW(arena, MsManifest);
   MsProjectError problem = {0};
   if (!ms_manifest_read(arena, manifest, project, &problem)) {
+    ms_manifest_free(project);
     *error = ms_project_error_text(arena, &problem);
     return false;
   }
   MsWorkspace workspace = {0};
   bool found = false;
   if (!ms_workspace_find(arena, manifest, &workspace, &found, &problem)) {
+    ms_manifest_free(project);
+    ms_workspace_free(&workspace);
     *error = ms_project_error_text(arena, &problem);
     return false;
   }
@@ -160,15 +163,19 @@ static bool read_roots(Install *in, MsSpan manifest, RootList *roots, MsSpan *lo
     root_list_push(roots, (MsRoot){.name = ms_span_of_text("the project"), .manifest = project});
     return true;
   }
+  ms_manifest_free(project);
   *lock_root = workspace.root;
   for (size_t i = 0; i < workspace.members.len; i++) {
     MsManifest *member = MS_ARENA_NEW(arena, MsManifest);
     if (!ms_manifest_read(arena, ms_workspace_manifest(arena, &workspace.members.ptr[i]), member, &problem)) {
+      ms_manifest_free(member);
+      ms_workspace_free(&workspace);
       *error = ms_project_error_text(arena, &problem);
       return false;
     }
     root_list_push(roots, (MsRoot){.name = workspace.members.ptr[i].name, .manifest = member});
   }
+  ms_workspace_free(&workspace);
   return true;
 }
 
@@ -182,6 +189,8 @@ static bool install_manifest(Install *in, MsSpan manifest, const SpanList *updat
     in->opened = ok;
   }
   if (ok) {
+    for (size_t i = 0; i < in->resolved.ncopies; i++) ms_manifest_free(in->resolved.copies[i].manifest);
+    in->resolved = (MsResolved){0};
     const MsResolveRequest request = {.roots = roots.ptr, .nroots = roots.len, .old = old.ptr, .nold = old.len,
                                       .update = update->ptr, .nupdate = update->len,
                                       .remote = &in->remote.remote};
@@ -190,12 +199,15 @@ static bool install_manifest(Install *in, MsSpan manifest, const SpanList *updat
   if (ok) {
     print_copies(in, &in->resolved);
   }
+  for (size_t i = 0; i < roots.len; i++) ms_manifest_free(roots.ptr[i].manifest);
   root_list_free(&roots);
   ms_lock_list_free(&old);
   return ok;
 }
 
 static void finish_install(Install *in) {
+  for (size_t i = 0; i < in->resolved.ncopies; i++) ms_manifest_free(in->resolved.copies[i].manifest);
+  in->resolved = (MsResolved){0};
   if (in->opened) {
     ms_git_remote_close(&in->remote);
   }
@@ -261,7 +273,9 @@ static bool write_text(MsArena *arena, MsSpan path, MsSpan text, MsSpan *error) 
 static bool not_a_workspace_root(MsArena *arena, MsSpan manifest, const char *command, MsSpan *error) {
   MsManifest project = {0};
   MsProjectError problem = {0};
-  if (ms_manifest_read(arena, manifest, &project, &problem) && project.is_workspace && project.name.len == 0) {
+  const bool is_ws = ms_manifest_read(arena, manifest, &project, &problem) && project.is_workspace && project.name.len == 0;
+  ms_manifest_free(&project);
+  if (is_ws) {
     *error = ms_message_format(arena, "%S is a workspace root; run ms %s inside a member directory", manifest, command);
     return false;
   }

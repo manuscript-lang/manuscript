@@ -16,7 +16,7 @@ MS_NODISCARD bool ms_lock_index_tree(MsArena *arena, MsSpan directory, MsSpan *i
 /* A downloaded package: the lock entry that pins it and its manifest. */
 typedef struct MsFetched {
   MsLockEntry entry;
-  const MsManifest *manifest;
+  MsManifest *manifest;
 } MsFetched;
 
 /* What the resolver needs from the network and the cache. Each call fills `*error` when it fails. */
@@ -33,7 +33,7 @@ typedef struct MsRemote {
 /* A manifest and the name diagnostics call its asker: `the project` or a workspace member. */
 typedef struct MsRoot {
   MsSpan name;
-  const MsManifest *manifest;
+  MsManifest *manifest;
 } MsRoot;
 
 typedef struct MsResolveRequest {
@@ -52,7 +52,7 @@ typedef struct MsCopy {
   MsSpan url;
   MsSpan reference; /* the tag or commit it was fetched at */
   MsLockEntry entry;
-  const MsManifest *manifest;
+  MsManifest *manifest;
 } MsCopy;
 
 typedef struct MsRootName {

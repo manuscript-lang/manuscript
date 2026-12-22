@@ -525,6 +525,7 @@ static bool remote_fetch(void *self, MsArena *arena, MsSpan url, MsSpan referenc
   MsManifest *manifest = MS_ARENA_NEW(arena, MsManifest);
   MsProjectError problem = {0};
   if (!ms_manifest_read(arena, manifest_path, manifest, &problem)) {
+    ms_manifest_free(manifest);
     *error = ms_message_format(arena, "package %S: %S", url, ms_project_error_text(arena, &problem));
     return false;
   }
