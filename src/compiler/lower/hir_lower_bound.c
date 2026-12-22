@@ -376,12 +376,12 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
 }
 
-MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty) {
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool owned) {
   Lower *cx = hl->cx;
   const MirTy from_ty = mir_b_ty(hl->b, value);
   if (from_ty == to_ty) return value;
   const MirTyData *from = mir_ty_data(cx->module, from_ty), *to = mir_ty_data(cx->module, to_ty);
-  const MirValue held = mir_needs_drop(cx->module, from_ty) ? mir_b_clone(hl->b, value, from_ty) : value;
+  const MirValue held = (!owned && mir_needs_drop(cx->module, from_ty)) ? mir_b_clone(hl->b, value, from_ty) : value;
   const LowerCapture cap = {.kind = MS_REF_LOCAL, .ty = from_ty};
   MirBuilder b;
   uint32_t slot = MIR_NONE;
@@ -692,7 +692,7 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
   const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
   mir_b_cond_seal(hl->b, is_ok, ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
-  const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty);
+  const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
   for (uint32_t k = 0; k < dnbox; k++) {
     if (mir_needs_drop(hl->cx->module, dbtys[k])) mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
   }

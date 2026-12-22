@@ -163,7 +163,7 @@ static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_
   const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
   mir_b_cond_seal(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
-  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret);
+  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret, true);
   mir_b_ret(hl->b, hl_emit_return_with_close_err(hl, ret_err, hl->b->func.ret));
   mir_b_switch_to(hl->b, ok_bb);
   const MirValue opt_v = mir_b_alt_get(hl->b, res, ralt, 0, 0, next_mty);
@@ -450,10 +450,47 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   }
   const HirPlace p = hl->hfn->places.ptr[op.place];
   const uint16_t rfl = hl->hfn->locals.ptr[p.root].flags;
+  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0 &&
+                           !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0);
   MirTy ty = MIR_VOID;
   MirValue v = MIR_NONE;
-  if (want_owned && op.mode == HIR_MOVE && p.proj_len == 0 && (rfl & HIR_LF_PARAM) != 0 && (rfl & HIR_LF_VAR) != 0 &&
-      hl->slots[p.root] != MIR_NONE && mir_needs_drop(hl->cx->module, hl->local_tys[p.root])) {
+  bool whole_case = want_owned && !is_borrowed && op.mode == HIR_MOVE && p.proj_len >= 2 && (p.proj_len % 2u) == 0 &&
+                    hl->local_tys[p.root] != MIR_NONE && hl->local_tys[p.root] != MIR_PTR;
+  MirTy step_ty = whole_case ? hl->local_tys[p.root] : MIR_NONE;
+  for (uint32_t k = 0; whole_case && k < p.proj_len; k += 2) {
+    const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k], fp = hl->hfn->projs.ptr[p.proj_at + k + 1];
+    const MirTyData *sd = step_ty != MIR_NONE ? mir_ty_data(hl->cx->module, step_ty) : NULL;
+    if (cp.kind != HP_CASE || fp.kind != HP_FIELD || sd == NULL || sd->kind != MK_ALTERNATIVE) {
+      whole_case = false;
+    } else if (sd->is_opt) {
+      step_ty = sd->elem;
+    } else if (cp.idx < hl->cx->module->alts.ptr[sd->id].ncases &&
+               !mir_owns(hl->cx->module->alts.ptr[sd->id].borrowed, cp.idx) &&
+               hl->cx->module->alts.ptr[sd->id].cases[cp.idx].nfields == 1 && fp.idx == 0) {
+      step_ty = hl->cx->module->alts.ptr[sd->id].cases[cp.idx].fields[0].ty;
+    } else {
+      whole_case = false;
+    }
+  }
+  if (whole_case) {
+    v = hl_read_local(hl, p.root);
+    ty = hl->local_tys[p.root];
+    for (uint32_t k = 0; k < p.proj_len; k += 2) {
+      const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k];
+      const MirTyData *sd = mir_ty_data(hl->cx->module, ty);
+      if (sd->is_opt) {
+        ty = sd->elem;
+        v = mir_b_opt_unbox(hl->b, v, ty);
+      } else {
+        ty = hl->cx->module->alts.ptr[sd->id].cases[cp.idx].fields[0].ty;
+        const MirValue taken = mir_b_alt_take(hl->b, v, sd->id, cp.idx, 0, ty);
+        mir_b_alt_release(hl->b, v, sd->id, cp.idx, 1u);
+        v = taken;
+      }
+    }
+  } else if (want_owned && op.mode == HIR_MOVE && p.proj_len == 0 && (rfl & HIR_LF_PARAM) != 0 &&
+             (rfl & HIR_LF_VAR) != 0 && hl->slots[p.root] != MIR_NONE &&
+             mir_needs_drop(hl->cx->module, hl->local_tys[p.root])) {
     ty = hl->local_tys[p.root];
     v = mir_b_take(hl->b, hl->slots[p.root], ty);
     mir_b_put(hl->b, hl->slots[p.root], mir_b_take(hl->b, mir_b_slot(hl->b, ty), ty));
@@ -461,7 +498,6 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
     v = hl_load_place(hl, op.place, &ty);
   }
   if (out_ty != NULL) *out_ty = ty;
-  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0;
   if (want_owned && !is_borrowed && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE &&
       op.mode == HIR_MOVE) {
     if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {

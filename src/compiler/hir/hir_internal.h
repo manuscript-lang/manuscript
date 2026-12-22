@@ -81,4 +81,11 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 
+static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
+  for (size_t k = 0; k < fn->captures.len; k++) {
+    if (fn->captures.ptr[k].inner_local == loc) return true;
+  }
+  return false;
+}
+
 #endif
