@@ -44,6 +44,8 @@ int main(void) {
   CHECK(msstd_process_subprocess_get(&second, 4) == 0);
   CHECK(msstd_process_subprocess_wait(&first, 0, 0, &code, &err) == MS_STATUS_OK);
   CHECK(code == 7 && msstd_process_subprocess_get(&first, 4) == 8192);
+  CHECK(msstd_process_subprocess_wait(&first, 1, INT64_MAX, &code, &err) == MS_STATUS_OK);
+  CHECK(code == 7);
   CHECK(msstd_process_subprocess_wait(&second, 0, 0, &code, &err) == MS_STATUS_OK);
   CHECK(code == 0 && msstd_process_subprocess_get(&second, 4) == 4096);
   CHECK(msstd_process_subprocess_get(&first, 4) == 8192);

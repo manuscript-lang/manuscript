@@ -196,7 +196,9 @@ fn var JpegBits.predict_dc(data &Bytes, var comp &JpegComponent, dc &JpegHuffman
 		return
 	}
 
-	comp.pred += jpeg_extend(self.take_bits(data, t), t)
+	comp.pred = (
+		comp.pred.max(-1000000).min(1000000) + jpeg_extend(self.take_bits(data, t), t)
+	)
 }
 
 // Sets the coefficient at zigzag position `zi` of the block at `base`; past 63 fails.
@@ -407,7 +409,8 @@ DCT_HALF UInt := 4
 fn jpeg_idct_rows(comp &JpegComponent, base UInt, var tmp, c &List[Int]) Void {
 	for y in 0..DCT_SIZE {
 		for u in 0..DCT_SIZE {
-			c[u] = comp.coef[base + y * 8 + u] * comp.quant[y * 8 + u]
+			coef := comp.coef[base + y * 8 + u].max(-32768).min(32767)
+			c[u] = coef * comp.quant[y * 8 + u]
 		}
 
 		for x in 0..DCT_HALF {
@@ -479,6 +482,8 @@ type JpegSamples {
 	stride UInt
 	// The component's width and height in samples.
 	span List[UInt]
+	// Sampling factor and frame maximum, horizontally and vertically.
+	h, v, hmax, vmax UInt
 	// Grid pixels per sample, horizontally and vertically.
 	hr, vr UInt
 	// Whether the ratios divide the sampling factors evenly.
@@ -500,11 +505,13 @@ fn JpegSamples.replicates() Bool {
 // replicate the nearest sample.
 fn JpegSamples.sample(y, x UInt) Int {
 	if self.replicates() {
-		return (
-			self
-			.plane[(y / self.vr.max(1)) * self.stride + x / self.hr.max(1)]
-			.to_int()
+		px := (if self.exact { x / self.hr.max(1) } else { x * self.h / self.hmax }).min(
+			self.span[0] - 1
 		)
+		py := (if self.exact { y / self.vr.max(1) } else { y * self.v / self.vmax }).min(
+			self.span[1] - 1
+		)
+		return self.plane[py * self.stride + px].to_int()
 	}
 
 	px := (x / self.hr).min(self.span[0] - 1)
@@ -522,7 +529,7 @@ fn JpegSamples.sample(y, x UInt) Int {
 
 // Fills `row` with component samples of row `y`, `width` pixels wide.
 fn JpegSamples.fill_row(y, width UInt, var row &List[Int]) Void {
-	if self.hr == 1 and self.vr == 1 {
+	if self.exact and self.hr == 1 and self.vr == 1 {
 		base := y * self.stride
 		for x in 0..width {
 			row[x] = self.plane[base + x].to_int()
@@ -642,8 +649,8 @@ fn jpeg_samples(
 	return comps.map(
 		c => JpegSamples(
 			jpeg_plane(c), c.blocks_wide * DCT_SIZE,
-			[(width * c.h + hmax - 1) / hmax, (height * c.v + vmax - 1) / vmax],
-			hmax / c.h, vmax / c.v, hmax % c.h == 0 and vmax % c.v == 0
+			[(width * c.h + hmax - 1) / hmax, (height * c.v + vmax - 1) / vmax], c.h,
+			c.v, hmax, vmax, hmax / c.h, vmax / c.v, hmax % c.h == 0 and vmax % c.v == 0
 		)
 	)
 }

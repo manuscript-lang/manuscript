@@ -69,8 +69,14 @@ fn skip_posix_class(pat &Bytes, start UInt) UInt {
 	n := pat.length()
 	q := pat.get(start + 1)
 	var j UInt = start + 2
-	while j + 1 < n and not (pat.get(j) == q and pat.get(j + 1) == b']') { j += 1 }
-	return j + 2
+
+	while j + 1 < n {
+		if pat.get(j) == q and pat.get(j + 1) == b']' { return j + 2 }
+
+		j += 1
+	}
+
+	return start + 1
 }
 
 // Offset past a `[` inside a class: a POSIX class `[:...:]` is skipped whole.

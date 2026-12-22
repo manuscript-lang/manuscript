@@ -58,20 +58,12 @@ export fn each_cell(
 
 	rows_budget := (options.max_rows or NO_POS)
 	cells_budget := (options.max_cells or NO_POS)
-	var reader = csv_reader(text, options.delimiter)
+	var reader = csv_reader(text, options.delimiter, rows_budget, cells_budget)
 	var rows UInt = 0
-	var cells UInt = 0
 
 	while true {
-		found := reader.read_record(rows, f)?
-		if found == null { break }
+		if not reader.read_record(rows, f)? { break }
 
-		count := found
-		if rows >= rows_budget or count > cells_budget - cells {
-			return error(limit_error())
-		}
-
-		cells += count
 		rows += 1
 	}
 }
@@ -357,12 +349,13 @@ fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
 }
 
 // A reader over `text` whose cells are separated by the one-byte `delimiter`.
-fn csv_reader(hold text, delimiter &String) Reader {
+fn csv_reader(hold text, delimiter &String, rows_budget, cells_budget UInt) Reader {
 	bytes := text.to_bytes()
 	total := bytes.length()
 	return Reader(
 		text: text, bytes: bytes, total: total,
-		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping()
+		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping(),
+		rows_budget: rows_budget, cells_budget: cells_budget
 	)
 }
 
@@ -388,7 +381,14 @@ type Reader {
 	bytes Bytes
 	total UInt
 	delimiter UInt8
-	at, quote, delimiter_at, line_at UInt = 0
+	rows_budget, cells_budget UInt
+	at, quote, delimiter_at, line_at, cells UInt = 0
+}
+
+fn var Reader.reserve_cell() Void! {
+	if self.cells >= self.cells_budget { return error(limit_error()) }
+
+	self.cells += 1
 }
 
 fn var Reader.next_quote(from UInt) UInt {
@@ -430,7 +430,7 @@ fn Reader.line_end_after(at UInt) UInt {
 
 // The cells of a line without quotes: the delimiter-separated pieces, with the one call
 // of `f` the whole line shares.
-fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) UInt {
+fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) Void! {
 	var col UInt = 0
 	var last = line
 	if last > self.at and self.bytes[last - 1] == b'\r' { last -= 1 }
@@ -440,6 +440,7 @@ fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) 
 	while true {
 		stop := self.next_delimiter(start)
 		closes := stop >= last
+		self.reserve_cell()?
 		f(row, col, self.text.view(start, if closes { last } else { stop }))
 		col += 1
 		if closes { break }
@@ -449,7 +450,6 @@ fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) 
 
 	self.at = line
 	if line < self.total { self.at = line + 1 }
-	return col
 }
 
 fn var Reader.scan_quoted(start UInt) QuoteScan! {
@@ -499,17 +499,18 @@ fn var Reader.quoted_cell(open UInt) QuotedCell! {
 	return ok(QuotedCell(cell: cell, end: scan.end))
 }
 
-// Reads the quoted cell at the cursor. Returns the cell count when it ends the record,
-// or null when another cell follows.
-fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt?! {
+// Reads the quoted cell at the cursor. Returns true when it ends the record,
+// or false when another cell follows.
+fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, &String) Void) Bool! {
 	quoted := self.quoted_cell(self.at)?
 	at := quoted.end
 	ended := self.line_end_after(at)
 
 	if at >= self.total or ended > at {
+		self.reserve_cell()?
 		f(row, col, quoted.cell)
 		self.at = ended
-		return ok(col + 1)
+		return ok(true)
 	}
 
 	if self.bytes[at] != self.delimiter {
@@ -518,13 +519,14 @@ fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UI
 		))
 	}
 
+	self.reserve_cell()?
 	f(row, col, quoted.cell)
 	self.at = at + 1
-	return ok(null)
+	return ok(false)
 }
 
 // Reads the unquoted cell at the cursor; the result is as for `read_quoted_cell`.
-fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt?! {
+fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) Bool! {
 	at := self.at
 	stop := self.next_delimiter(at)
 	newline := self.next_line(at)
@@ -538,15 +540,17 @@ fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) UInt
 		// The cell closes the record; drop the CR of a CRLF ending.
 		var last = end
 		if last > at and self.bytes[last - 1] == b'\r' { last -= 1 }
+		self.reserve_cell()?
 		f(row, col, self.text.view(at, last))
 		self.at = end
 		if end < self.total { self.at = end + 1 }
-		return ok(col + 1)
+		return ok(true)
 	}
 
+	self.reserve_cell()?
 	f(row, col, self.text.view(at, end))
 	self.at = end + 1
-	return ok(null)
+	return ok(false)
 }
 
 fn var Reader.skip_empty_lines() Void {
@@ -558,31 +562,37 @@ fn var Reader.skip_empty_lines() Void {
 	}
 }
 
-// Reads the next record, skipping empty lines, and hands each cell to `f` as (row,
-// column, cell): a view of the input where the cell is plain, an owned text where
-// quotes were unescaped. Returns the cell count, or null at end of input.
-fn var Reader.read_record(row UInt, f fn(UInt, UInt, &String) Void) UInt?! {
-	self.skip_empty_lines()
-	if self.at >= self.total { return ok(null) }
-
-	// A line without quotes is one record whose cells are the delimiter-separated
-	// pieces.
-	line := self.next_line(self.at)
-	if self.next_quote(self.at) > line {
-		return ok(self.read_plain_record(row, line, f))
-	}
-
+fn var Reader.read_quoted_record(row UInt, f fn(UInt, UInt, &String) Void) Void! {
 	var col UInt = 0
 
 	while true {
 		opens := self.at < self.total and self.bytes[self.at] == b'"'
-		count := if opens {
+		done := if opens {
 			self.read_quoted_cell(row, col, f)?
 		} else {
 			self.read_bare_cell(row, col, f)?
 		}
-		if count != null { return ok(count) }
+		if done { return ok() }
 
 		col += 1
 	}
+}
+
+// Reads the next record, skipping empty lines, and hands each cell to `f` as (row,
+// column, cell): a view of the input where the cell is plain, an owned text where
+// quotes were unescaped. Returns false at end of input.
+fn var Reader.read_record(row UInt, f fn(UInt, UInt, &String) Void) Bool! {
+	self.skip_empty_lines()
+	if self.at >= self.total { return ok(false) }
+	if row >= self.rows_budget { return error(limit_error()) }
+
+	line := self.next_line(self.at)
+
+	if self.next_quote(self.at) > line {
+		self.read_plain_record(row, line, f)?
+	} else {
+		self.read_quoted_record(row, f)?
+	}
+
+	return ok(true)
 }

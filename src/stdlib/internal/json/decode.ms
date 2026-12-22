@@ -161,9 +161,9 @@ fn int_fits(kind Int, size UInt, v Int) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn write_int_text(sp &Shape, text &String, slot Ptr[Void]) Bool {
-	if sp.kind == jshape.SH_UINT and sp.size == 8 {
-		if text.starts_with("-") { return false }
+	if sp.kind == jshape.SH_UINT and text.starts_with("-") { return false }
 
+	if sp.kind == jshape.SH_UINT and sp.size == 8 {
 		ur := parse_u64_span(text)
 		if ur == null { return false }
 

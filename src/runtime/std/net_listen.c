@@ -104,7 +104,7 @@ uint8_t msstd_net_lookup_sys(const MsString *name, int64_t fam, uint8_t has_max,
     MsString item = ms_string_from_span(ms_span_of_text(text_ip));
     ms_list_push(out, sizeof item, &item);
   }
-  if (code == 0 && out->len == 0 && found.len > 0) code = UV_EAI_NONAME;
+  if (code == 0 && out->len == 0 && found.len > 0 && (has_max == 0 || max > 0)) code = UV_EAI_NONAME;
   ms_list_free(&found);
   return ms_net_finish(code, "lookup", err);
 }

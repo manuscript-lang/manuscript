@@ -313,9 +313,11 @@ fn small_decimal(data &Bytes, start, end, sign UInt) Int? {
 
 // A space may separate date and time, but otherwise ends the token.
 fn date_continues(lex &Lexer, text &String) Bool {
+	d1 := byte_at(lex.data, lex.pos + 1)
+	d2 := byte_at(lex.data, lex.pos + 2)
 	return (
-		date_valid(text) and peek(lex) == SPACE
-		and byte_at(lex.data, scalar_offset(lex, 3)) == 58
+		date_valid(text) and peek(lex) == SPACE and d1 >= 48 and d1 <= 57 and d2 >= 48
+		and d2 <= 57 and byte_at(lex.data, lex.pos + 3) == 58
 	)
 }
 

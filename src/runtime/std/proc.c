@@ -445,7 +445,7 @@ uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t time
   if (h == NULL) return ms_std_status(MS_STATUS_CLOSED, err);
   MsChild *c = (MsChild *)h;
   if (has_timeout != 0 && timeout_ns < 0) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  const int64_t dl = has_timeout != 0 ? (int64_t)uv_hrtime() + timeout_ns : -1;
+  const int64_t dl = has_timeout != 0 ? ms_sched_deadline_after(timeout_ns) : MS_NO_DEADLINE;
   for (;;) {
     const uint64_t tok = ms_wake_slot_arm(&c->token);
     uv_mutex_lock(&c->lock);
@@ -453,16 +453,15 @@ uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t time
     const int64_t code = c->code;
     if (exited) c->waited = true;
     uv_mutex_unlock(&c->lock);
-    const int64_t left = dl >= 0 ? dl - (int64_t)uv_hrtime() : -1;
     uint32_t res = 0;
-    if (!exited && (dl < 0 || left > 0)) res = ms_token_park(tok, left);
+    if (!exited && (dl == MS_NO_DEADLINE || ms_sched_now() < dl)) res = ms_token_park_at(tok, dl);
     ms_wake_slot_disarm(&c->token, tok);
     if (exited) {
       *out = code;
       return ms_std_status(MS_STATUS_OK, err);
     }
     if ((res & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
-    if (dl >= 0 && left <= 0) return ms_std_status(MS_STATUS_TIMED_OUT, err);
+    if (dl != MS_NO_DEADLINE && ms_sched_now() >= dl) return ms_std_status(MS_STATUS_TIMED_OUT, err);
   }
 }
 uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsErr *err) {
