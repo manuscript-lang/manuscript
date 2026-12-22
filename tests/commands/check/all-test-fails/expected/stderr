@@ -1,0 +1,2 @@
+  src/main.ms::failing check test: expected 2, got 1
+test failed; run ms test ms.toml for details (or ms check ms.toml --json for every step)

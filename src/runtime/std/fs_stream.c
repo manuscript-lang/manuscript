@@ -98,6 +98,8 @@ static uint8_t run_wait_fd(const MsStream *s, bool wr, MsErr *err) {
 static uint8_t stream_xfer(const MsStream *s, IoJob *j, const char *op, bool text_err, size_t *done, MsErr *err) {
   j->fd = s->fd;
   do {
+    j->res = 0;
+    j->err = 0;
     if (!j->loop_fill) {
       const uint8_t wst = run_wait_fd(s, j->write, err);
       if (wst != MS_STATUS_OK) return wst;

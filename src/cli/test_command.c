@@ -354,7 +354,10 @@ int ms_test_command(int argc, char **argv) {
 int ms_test_run_json(MsArena *arena, MsSpan target, MsSpan *out_json, MsSpan *err_text) {
   MsArena scratch = ms_arena_new();
   const MsSpan resolved = ms_arena_copy(&scratch, target);
-  MsInvocation invocation = {.command = ms_span_of_text("test"), .filename = resolved, .json = true};
+  MsInvocation invocation = {.command = ms_span_of_text("test"),
+                             .filename = resolved,
+                             .json = true,
+                             .test = {.repeat = 1, .timeout_ms = MS_TEST_DEFAULT_TIMEOUT_MS, .fail_over = 3.0}};
   MsSpanList members = {0};
   MsProjectError error = {0};
   bool root = false;
