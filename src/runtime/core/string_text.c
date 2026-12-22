@@ -335,8 +335,11 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
   size_t end = rest.len;
   if (separator.len == 0)
     end = rest.len == 0 ? 0 : ms_utf8_decode(rest.ptr, rest.len).width;
-  else {
-    const MsNeedle needle = separator.len == 1 ? (MsNeedle){.pattern = separator} : ms_needle_for(separator, text.len);
+  else if (separator.len == 1) {
+    const void *p = rest.len == 0 ? NULL : __builtin_memchr(rest.ptr, separator.ptr[0], rest.len);
+    if (p != NULL) end = (size_t)((const uint8_t *)p - rest.ptr);
+  } else {
+    const MsNeedle needle = ms_needle_for(separator, text.len);
     const size_t hit = ms_needle_find(&needle, rest);
     if (hit != SIZE_MAX) end = hit;
   }

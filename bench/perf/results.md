@@ -6,6 +6,15 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, 16-lane SIMD pair probe in `ms_find_short` and direct `memchr` in `msrt_string_split_at` (on `e415f9b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 7 alternating runs (min / median) and Callgrind `Ir`. Added a portable 16-lane two-byte SIMD pair probe (`needle[0]` + `needle[k1]`) to `ms_find_short` in `src/base/search.c` when `m >= 2` and `n - m >= 15` (skipping single-byte false hits such as spaces in log lines), and fast-pathed 1-byte separators in `msrt_string_split_at` (`src/runtime/core/string_text.c`) with `__builtin_memchr` instead of constructing an `MsNeedle` and calling `ms_needle_find`:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| grep | 64.2 | 53.0 (-17.4%) | 170.0 M | 144.7 M (-14.9%) |
+| treegrep | 50.2 / 52.9 | 49.3 / 50.1 (0.97x Rust) | - | - |
+
 ### 2026-12-22, zero-clone `Map` iteration, `ptr_ref` borrow in all functions, and direct compact `JsonValue` writer (on `e415f9b2`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `HIT_MAP_SET` in `hir_lower_iter.c` previously cloned every `Map` key and value on every `for entry in map` iteration even though `hir_own_check.c` already enforces borrowed entries; `hl_collect_iter_locals` also gated `PS_VIEW` tracking on `is_place`, causing `ptr_ref`/`buf_view_at` to deep-clone `*ptr` in normal functions. Fixing both enables `w_json_value` in `src/stdlib/internal/json/doc.ms` (wired from `write.ms:step_tree` for compact top-level `JsonValue` with fallback to the iterative frame stack on nesting >= 64, plus guarding `w_newline` on `w.width > 0`) to stringify `JsonValue` directly with zero clones and zero `EncodeFrame` dispatch:

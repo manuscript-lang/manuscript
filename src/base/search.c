@@ -266,8 +266,36 @@ static MS_ALWAYS_INLINE size_t find_short_at(const uint8_t *hay, size_t n, const
   return SIZE_MAX;
 }
 
-/* find_short for any needle: the entry the inline dispatch in base/search.h calls. */
+/* find_short for any needle: the entry the inline dispatch in base/search.h calls.
+ * When at least 16 candidate start positions exist for a multi-byte needle, filter 16 starts at a time
+ * with a two-byte SIMD pair probe (skipping the rare_offset scan and eliminating single-byte false hits). */
 size_t ms_find_short(const uint8_t *hay, size_t n, const uint8_t *needle, size_t m) {
+  if (m > n) return SIZE_MAX;
+  const size_t last = n - m;
+  if (m >= 2 && last >= 15) {
+    const size_t k1 = (needle[0] == needle[m - 1] && m >= 3) ? (m / 2) : (m - 1);
+    const MsByteVector zero = {0};
+    const MsByteVector v0 = zero + needle[0], v1 = zero + needle[k1];
+    size_t i = 0;
+    for (;;) {
+      const MsByteVector lanes =
+          (*(const MsByteVectorLoad *)(hay + i) == v0) & (*(const MsByteVectorLoad *)(hay + i + k1) == v1);
+      uint64_t halves[2];
+      __builtin_memcpy(halves, &lanes, 16);
+      if ((halves[0] | halves[1]) != 0) {
+        for (size_t half = 0; half < 2; half++) {
+          uint64_t mask = halves[half] & UINT64_C(0x8080808080808080);
+          while (mask != 0) {
+            const size_t cand = i + 8 * half + (size_t)__builtin_ctzll(mask) / 8;
+            mask &= mask - 1;
+            if (m == 2 || bytes_eq(hay + cand, needle, m)) return cand;
+          }
+        }
+      }
+      if (i + 16 > last) return SIZE_MAX;
+      i = i + 31 <= last ? i + 16 : last - 15;
+    }
+  }
   return find_short_at(hay, n, needle, m, rare_offset(needle, m));
 }
 
