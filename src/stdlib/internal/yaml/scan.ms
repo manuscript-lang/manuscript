@@ -487,17 +487,18 @@ fn names_node(text &String, at UInt) Bool {
 	// it.
 	if quoted_or_nested(text) { return false }
 
+	bytes := text.view_bytes()
 	var start UInt = at
 
 	while start > 0 {
-		before := text.scalar_at(start - 1, default: 32)
-		if before == 32 or before == 9 { break }
+		before := bytes.get(start - 1)
+		if before == b' ' or before == b'\t' { break }
 
 		start -= 1
 	}
 
-	first := text.scalar_at(start, default: 0)
-	return first == 38 or first == 42
+	first := bytes.get(start)
+	return first == b'&' or first == b'*'
 }
 
 // Whether the marker at offset `at` counts: a colon followed by a blank or the end, or

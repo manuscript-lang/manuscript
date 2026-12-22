@@ -442,7 +442,10 @@ fn Complex.acos() Complex {
 	// below would round away for a large real part: with a = sqrt(1-z) and
 	// b = sqrt(1+z), the real part is 2 atan2(Re a, Re b) and the imaginary part is
 	// asinh(Im(conj(b) a)).
-	if self.re.is_finite() and self.im.is_finite() {
+	if (
+		self.re.is_finite() and self.im.is_finite()
+		and self.re.abs().max(self.im.abs()) <= 1e150
+	) {
 		low := Complex(re: 1.0 - self.re, im: -self.im).sqrt()
 		high := Complex(re: 1.0 + self.re, im: self.im).sqrt()
 		return Complex(
