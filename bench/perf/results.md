@@ -6,9 +6,9 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
-### 2026-12-22, stream `for ... in map.entries()` / `.keys()` / `.values()` in HIR lowering (on `f27ec2b7`)
+### 2026-12-22, stream `for ... in map.entries()` in HIR lowering (on `f27ec2b7`)
 
-Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `for e in map.entries()`, `for k in map.keys()`, and `for v in map.values()` previously materialized an intermediate `List` (and for `.entries()`, deep-cloned every key and value) before iterating. HIR now streams all three directly over the `Map` table via `HIT_MAP_SET` whenever the map receiver is provably unmodified and unmoved in the loop body (preserving owned-move semantics for `.entries()` and borrowed `&K`/`&V` semantics for `.keys()`/`.values()`, falling back to materializing when the map is mutated in the body):
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `for e in map.entries()` previously materialized an intermediate `List[MapEntry[K, V]]` and deep-cloned every key and value before iterating. HIR now streams `map.entries()` directly over the `Map` table via `HIT_MAP_SET` whenever the map receiver is provably unmodified and unmoved in the loop body (preserving owned-move semantics and falling back to materializing when the map is mutated in the body):
 
 | program | ms before | ms after | Callgrind Ir before | Ir after |
 |---|---:|---:|---:|---:|

@@ -144,14 +144,10 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
     p.mk = mdef->map_key1 - 1;
     p.mv = mdef->map_val1 != 0 ? mdef->map_val1 - 1 : MIR_VOID;
     const MirTy ety = lower_type(cx, subst, elem_ms);
-    const MirTyData *ed = ety != MIR_NONE ? mir_ty_data(cx->module, ety) : NULL;
-    const bool ok_elem =
-        str_op == 4 ? (ety == p.mk || (ed != NULL && ed->kind == MK_REF && ed->elem == p.mk))
-        : str_op == 5 ? (p.mv != MIR_VOID && (ety == p.mv || (ed != NULL && ed->kind == MK_REF && ed->elem == p.mv)))
-        : (p.mv == MIR_VOID ? ety == p.mk
-                            : (ed != NULL && ed->kind == MK_TYPE &&
-                               cx->module->type_defs.ptr[ed->id].nfields == 2));
-    if (p.mk != MIR_VOID && ok_elem) {
+    if (p.mk != MIR_VOID &&
+        (p.mv == MIR_VOID ? ety == p.mk
+                          : (ety != MIR_NONE && mir_ty_data(cx->module, ety)->kind == MK_TYPE &&
+                             cx->module->type_defs.ptr[mir_ty_data(cx->module, ety)->id].nfields == 2))) {
       p.kind = HIT_MAP_SET;
       p.cur_mty = hl_map_iter_ty(cx);
       p.next_mty = mir_ty_opt(cx->module, ety);
@@ -383,20 +379,12 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     mir_b_cond(hl->b, live, hit, scan);
     mir_b_seal_block(hl->b, scan);
     mir_b_enter(hl->b, hit);
+    MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
     MirValue some_v = MIR_NONE;
-    if (rv->op == 4 || rv->op == 5) {
-      const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
-      const MirValue fp = mir_b_ptr_field(hl->b, ep, sid, rv->op == 4 ? 1 : 2);
-      const MirValue ev = mir_ty_data(hl->cx->module, ety)->kind == MK_REF
-                              ? mir_b_emit1(hl->b, MOP_Conv, fp, mir_imm_none(), ety)
-                              : mir_b_load(hl->b, fp, ety);
-      some_v = mir_b_opt_some(hl->b, ev, p.next_mty);
-    } else if (p.mv == MIR_VOID) {
-      MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
+    if (p.mv == MIR_VOID) {
       if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
       some_v = mir_b_opt_some(hl->b, kv, p.next_mty);
     } else {
-      MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
       MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), p.mv);
       const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
       const MirValue ef[2] = {kv, vv};

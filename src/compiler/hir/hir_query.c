@@ -821,15 +821,10 @@ uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, con
     }
     return 0;
   }
-  if (ms_ty_is(&prog->types, urty, MS_BUILTIN_Map) && iter_expr->u.call.args.len == 0) {
-    uint8_t op = 0;
-    if (ms_span_is_text(mname, "entries")) op = 3;
-    else if (ms_span_is_text(mname, "keys")) op = 4;
-    else if (ms_span_is_text(mname, "values")) op = 5;
-    if (op != 0 && str_iter_arg_safe(prog, facts, recv, body)) {
-      *text_out = recv;
-      return op;
-    }
+  if (ms_ty_is(&prog->types, urty, MS_BUILTIN_Map) && iter_expr->u.call.args.len == 0 &&
+      ms_span_is_text(mname, "entries") && str_iter_arg_safe(prog, facts, recv, body)) {
+    *text_out = recv;
+    return 3;
   }
   return 0;
 }

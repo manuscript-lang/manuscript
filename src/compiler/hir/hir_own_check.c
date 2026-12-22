@@ -429,7 +429,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Set) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
           if ((s.rvalue.op == 0 && is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) ||
-              (s.rvalue.op > 0 && s.rvalue.op != 3 && (s.rvalue.op >= 4 || os_has(&st, sr, OS_BORROWED)))) {
+              ((s.rvalue.op == 1 || s.rvalue.op == 2) && os_has(&st, sr, OS_BORROWED))) {
             changed |= os_set(&st, dr, OS_BORROWED);
             changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
           }
