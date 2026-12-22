@@ -75,6 +75,10 @@ void test_print_summary(const char *noun, size_t ran, size_t failed, size_t skip
 /* Writes the document, with what was printed so far as its `stdout`, when a capture is active. */
 void test_document_finish(TestDocument *document);
 
+/* Aggregates multiple `test_document_finish` calls (such as workspace members) into a single JSON document. */
+void test_document_batch_begin(void);
+void test_document_batch_end(void);
+
 /* A run that could not start: the message goes to standard error, and `--json` gets a document naming the phase
  * ("execution" or "build") with the diagnostic at `input:1:1`. Returns the failure status. */
 int test_fail_early(MsArena *arena, MsSpan source_root, MsSpan input, bool bench, const char *phase, MsSpan message);

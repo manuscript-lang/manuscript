@@ -113,8 +113,12 @@ static void terse_emptiness(const TerseScan *scan, const MsExpr *e, bool conditi
       (!equal && !((e->op == MS_B_NE || e->op == MS_B_GT) && condition))) {
     return;
   }
-  report_fix(scan, "MSL118", "Use is_empty() instead of comparing length() with 0", e->pos, ms_expr_start(e).offset,
-             right->end.offset, ms_message_format(scan->arena, "%s%S.is_empty()", equal ? "" : "not ", recv));
+  size_t from = ms_expr_start(e).offset, to = right->end.offset;
+  if (!ms_lint_balance_parens(scan->module->source, &from, &to)) return;
+  const bool wrap = receiver->kind == MS_E_BINARY || receiver->kind == MS_E_UNARY || receiver->kind == MS_E_MATCH ||
+                    receiver->kind == MS_E_LAMBDA;
+  report_fix(scan, "MSL118", "Use is_empty() instead of comparing length() with 0", e->pos, from, to,
+             ms_message_format(scan->arena, wrap ? "%s(%S).is_empty()" : "%s%S.is_empty()", equal ? "" : "not ", recv));
 }
 
 static void slice_fallback(const TerseScan *scan, const MsExpr *e) {
@@ -323,7 +327,8 @@ static void temp_return(const TerseScan *scan, MsStmts body, size_t at) {
       second->u.expr == NULL || !is_name(second->u.expr, name)) {
     return;
   }
-  const size_t from = first->pos.offset, to = second->u.expr->end.offset;
+  size_t from = first->pos.offset, to = second->u.expr->end.offset;
+  if (!ms_lint_balance_parens(scan->module->source, &from, &to)) return;
   MsSpan whole = {0}, value = {0};
   if (!span_of(scan, from, to, &whole) || !expr_text(scan, first->u.bind.value, &value) || contains_text(whole, "//")) {
     return;

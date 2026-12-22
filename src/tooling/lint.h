@@ -47,6 +47,9 @@ bool ms_lint_nested_match_allowed(MsSpan source, size_t line);
 /* The position of byte `offset` in `source`: its line and column, both counted from 1. */
 MsPos ms_lint_pos_at(MsSpan source, size_t offset);
 
+/* Expands `[from, to)` across immediately enclosing parentheses when the span has unbalanced `(` or `)`. */
+bool ms_lint_balance_parens(MsSpan source, size_t *from, size_t *to);
+
 /* Internal to the rule files: appends a finding of `code` with the severity its rule declares. */
 MsLintFinding *ms_lint_add(MsLintFindingList *findings, const char *code, MsSpan file, MsPos pos, MsSpan message);
 

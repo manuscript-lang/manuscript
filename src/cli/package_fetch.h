@@ -16,6 +16,8 @@ typedef struct MsGit {
 typedef struct MsGitRemote {
   MsGit git;
   MsRemote remote;
+  MsManifest **manifests;
+  size_t manifest_len, manifest_cap;
 } MsGitRemote;
 
 /* Prepares a remote backed by git; false with `*error` when git's scratch space cannot be made. */

@@ -498,20 +498,17 @@ static bool parse_num_conv(const Scan *scan, const MsExpr *expr, NumConv *out) {
   return true;
 }
 
-static MsSpan expr_slice(const Scan *scan, const MsExpr *expr) {
-  const size_t from = ms_expr_start(expr).offset, to = expr->end.offset;
-  const MsSpan src = scan->module->source;
-  if (from > to || to > src.len) return (MsSpan){0};
-  return ms_span_of(src.ptr + from, to - from);
-}
-
 static void attach_replace_fix(const Scan *scan, MsLintFinding *found, const MsExpr *whole, const MsExpr *keep) {
-  const MsSpan text = expr_slice(scan, keep);
-  if (text.len == 0) return;
   const MsSpan src = scan->module->source;
-  const size_t from = ms_expr_start(whole).offset, to = whole->end.offset;
-  if (from >= to || to > src.len) return;
-  set_fix(found, ms_lint_pos_at(src, from), ms_lint_pos_at(src, to), ms_message_format(scan->arena, "%S", text));
+  size_t kfrom = ms_expr_start(keep).offset, kto = keep->end.offset;
+  if (!ms_lint_balance_parens(src, &kfrom, &kto)) return;
+  const MsSpan text = ms_span_of(src.ptr + kfrom, kto - kfrom);
+  size_t from = ms_expr_start(whole).offset, to = whole->end.offset;
+  if (!ms_lint_balance_parens(src, &from, &to)) return;
+  const bool wrap = keep->kind == MS_E_BINARY || keep->kind == MS_E_UNARY || keep->kind == MS_E_MATCH ||
+                    keep->kind == MS_E_LAMBDA;
+  set_fix(found, ms_lint_pos_at(src, from), ms_lint_pos_at(src, to),
+          ms_message_format(scan->arena, wrap ? "(%S)" : "%S", text));
 }
 
 static bool parse_int_literal(const Scan *scan, const MsExpr *expr, bool *neg, uint64_t *mag) {

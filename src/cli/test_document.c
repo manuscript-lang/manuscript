@@ -7,7 +7,9 @@
 #include <pcre2.h>
 
 #include "base/alloc.h"
+#include "base/list.h"
 #include "base/message.h"
+#include "base/path.h"
 #include "base/utf8.h"
 #include "tooling/diag_json.h"
 
@@ -318,9 +320,51 @@ static void test_document_write(const TestDocument *document, MsStrBuild *out) {
   }
 }
 
+MS_LIST_DEFINE(DocCaseList, doc_case_list, DocumentCase)
+
+typedef struct TestDocumentBatch {
+  bool active, has_doc, bench, listed, completed, has_shuffle;
+  size_t repeat, available;
+  int64_t shuffle_seed, nanos;
+  int exit_code;
+  MsSpan source_root, reason;
+  DocCaseList cases;
+  MsStrBuild output, diagnostics;
+} TestDocumentBatch;
+
 static MsStrBuild *capture;
 static MsStrBuild *doc_capture;
 static MsStrBuild *err_capture;
+static TestDocumentBatch batch_state;
+
+static MsSpan common_root(MsSpan a, MsSpan b) {
+  if (a.len == 0) return b;
+  if (b.len == 0) return a;
+  while (a.len > 0) {
+    if (ms_span_equal(a, b) ||
+        (ms_span_starts_with(b, a) && b.len > a.len && (b.ptr[a.len] == '/' || b.ptr[a.len] == '\\'))) {
+      return a;
+    }
+    const MsSpan parent = ms_path_parent(a);
+    if (ms_span_equal(parent, a)) break;
+    a = parent;
+  }
+  return a;
+}
+
+static void emit_document(const TestDocument *document) {
+  MsStrBuild *printed = capture;
+  capture = NULL;
+  MsStrBuild out = ms_strbuild_new();
+  test_document_write(document, &out);
+  if (doc_capture != NULL) {
+    ms_strbuild_append(doc_capture, ms_strbuild_span(&out));
+  } else {
+    test_print(stdout, ms_strbuild_span(&out));
+  }
+  ms_strbuild_free(&out);
+  capture = printed;
+}
 
 void test_output_capture(MsStrBuild *into) {
   capture = into;
@@ -375,22 +419,81 @@ void test_print_summary(const char *noun, size_t ran, size_t failed, size_t skip
   ms_strbuild_free(&line);
 }
 
+void test_document_batch_begin(void) {
+  batch_state = (TestDocumentBatch){.active = true, .completed = true, .listed = true,
+                                    .output = ms_strbuild_new(), .diagnostics = ms_strbuild_new()};
+}
+
+void test_document_batch_end(void) {
+  if (!batch_state.active) {
+    return;
+  }
+  if (capture != NULL && ms_strbuild_span(capture).len > 0) {
+    ms_strbuild_append(&batch_state.output, ms_strbuild_span(capture));
+    ms_strbuild_clear(capture);
+  }
+  TestDocumentBatch done = batch_state;
+  batch_state = (TestDocumentBatch){0};
+  if (done.has_doc && capture != NULL) {
+    const MsSpan reason = done.exit_code != 0 ? done.reason
+                          : done.listed       ? ms_span_of_text("listed")
+                          : done.cases.len == 0 ? ms_span_of_text("no_tests")
+                                                : (MsSpan){0};
+    TestDocument merged = {.bench = done.bench, .listed = done.listed, .completed = done.completed,
+                           .has_shuffle = done.has_shuffle, .repeat = done.repeat, .shuffle_seed = done.shuffle_seed,
+                           .source_root = done.source_root, .cases = done.cases.ptr, .count = done.cases.len,
+                           .available = done.available, .exit_code = done.exit_code, .reason = reason,
+                           .nanos = done.nanos, .output = ms_strbuild_span(&done.output),
+                           .diagnostics = ms_strbuild_span(&done.diagnostics)};
+    emit_document(&merged);
+  }
+  doc_case_list_free(&done.cases);
+  ms_strbuild_free(&done.output);
+  ms_strbuild_free(&done.diagnostics);
+}
+
 void test_document_finish(TestDocument *document) {
   if (capture == NULL) {
     return;
   }
-  MsStrBuild *printed = capture;
-  capture = NULL;
-  document->output = ms_strbuild_span(printed);
-  MsStrBuild out = ms_strbuild_new();
-  test_document_write(document, &out);
-  if (doc_capture != NULL) {
-    ms_strbuild_append(doc_capture, ms_strbuild_span(&out));
-  } else {
-    test_print(stdout, ms_strbuild_span(&out));
+  if (batch_state.active) {
+    if (!batch_state.has_doc) {
+      batch_state.has_doc = true;
+      batch_state.bench = document->bench;
+      batch_state.repeat = document->repeat;
+      batch_state.has_shuffle = document->has_shuffle;
+      batch_state.shuffle_seed = document->shuffle_seed;
+      batch_state.source_root = document->source_root;
+    } else {
+      batch_state.source_root = common_root(batch_state.source_root, document->source_root);
+    }
+    batch_state.listed = batch_state.listed && document->listed;
+    batch_state.completed = batch_state.completed && document->completed;
+    batch_state.available += document->available;
+    batch_state.nanos += document->nanos;
+    if (document->exit_code > batch_state.exit_code) {
+      batch_state.exit_code = document->exit_code;
+    }
+    if (document->exit_code != 0 && document->reason.len > 0 && batch_state.reason.len == 0) {
+      batch_state.reason = document->reason;
+    }
+    for (size_t i = 0; i < document->count; i++) {
+      doc_case_list_push(&batch_state.cases, document->cases[i]);
+    }
+    if (document->diagnostics.len > 0) {
+      if (ms_strbuild_span(&batch_state.diagnostics).len > 0) {
+        ms_strbuild_append_text(&batch_state.diagnostics, ",\n");
+      }
+      ms_strbuild_append(&batch_state.diagnostics, document->diagnostics);
+    }
+    if (ms_strbuild_span(capture).len > 0) {
+      ms_strbuild_append(&batch_state.output, ms_strbuild_span(capture));
+      ms_strbuild_clear(capture);
+    }
+    return;
   }
-  ms_strbuild_free(&out);
-  capture = printed;
+  document->output = ms_strbuild_span(capture);
+  emit_document(document);
 }
 
 int test_fail_early(MsArena *arena, MsSpan source_root, MsSpan input, bool bench, const char *phase, MsSpan message) {

@@ -67,8 +67,11 @@ static void escape(Reader *r, MsStrBuild *out) {
       r->failed = true;
       return;
     }
-    if (code >= 0xD800 && code < 0xDC00 && r->at + 1 < r->text.len && r->text.ptr[r->at] == '\\' &&
-        r->text.ptr[r->at + 1] == 'u') {
+    if (code >= 0xD800 && code < 0xDC00) {
+      if (r->at + 1 >= r->text.len || r->text.ptr[r->at] != '\\' || r->text.ptr[r->at + 1] != 'u') {
+        r->failed = true;
+        return;
+      }
       uint32_t low = 0;
       r->at += 2;
       if (!hex4(r, &low) || low < 0xDC00 || low > 0xDFFF) {
@@ -76,6 +79,9 @@ static void escape(Reader *r, MsStrBuild *out) {
         return;
       }
       code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+    } else if (code >= 0xDC00 && code <= 0xDFFF) {
+      r->failed = true;
+      return;
     }
     ms_strbuild_append_utf8(out, code);
     break;
