@@ -283,7 +283,7 @@ static MsSpan fmt_expand_masked_tabs(Fmt *f, MsSpan text) {
     while (end < text.len && text.ptr[end] != '\n') end++;
     if (end < text.len) end++;
     const MsSpan line = fmt_slice(text, at, end), body = fmt_trim_start_set(line, " \t");
-    if (line.ptr[0] != '\t') {
+    if (!ms_span_has_byte(fmt_slice(line, 0, line.len - body.len), '\t')) {
       ms_strbuild_append(&result, line);
     } else {
       for (size_t i = 0; i < line.len - body.len; i++) ms_strbuild_append_text(&result, line.ptr[i] == '\t' ? "    " : " ");
@@ -532,12 +532,12 @@ typedef struct LineTokens {
   uint32_t *first, *count;
 } LineTokens;
 
-static MsSpan fmt_code_line(Fmt *f, MsSpan source, MsSpan line, const MsToken *parts, size_t nparts) {
+static MsSpan fmt_code_line(Fmt *f, MsSpan source, MsSpan line, size_t line_start, const MsToken *parts, size_t nparts) {
   MsStrBuild formatted = {0};
   fmt_spaces(&formatted, parts[0].pos.column - 1);
   fmt_tokens_flat(source, parts, 0, nparts, &formatted);
   const MsToken *last = &parts[nparts - 1];
-  const size_t tail = last->pos.column - 1 + (last->hi - last->lo);
+  const size_t tail = last->hi > line_start ? last->hi - line_start : 0;
   MsSpan rows;
   if (fmt_wrap_import(f, parts, nparts, ms_strbuild_span(&formatted), source, &rows)) {
     ms_strbuild_clear(&formatted);
@@ -610,6 +610,7 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
     idx.code[ncode++] = *t;
   }
   bool blank = true, realigned = false;
+  size_t line_start = 0;
   for (size_t at = 0; at < nlines; at++) {
     const MsSpan line = lines[at];
     if (breaks[at + 1] && !blank) {
@@ -618,7 +619,7 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
     }
     const size_t nparts = idx.count[at + 1];
     if (nparts != 0) {
-      span_list_push(&output, fmt_code_line(f, current, line, &idx.code[idx.first[at + 1]], nparts));
+      span_list_push(&output, fmt_code_line(f, current, line, line_start, &idx.code[idx.first[at + 1]], nparts));
       blank = false;
     } else if (!fmt_is_blank(line)) {
       realigned = realigned || fmt_indent_of(line) % 4 != 0;
@@ -632,6 +633,7 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
       span_list_push(&output, ms_span_of_text(""));
       blank = true;
     }
+    line_start += line.len + 1;
   }
   size_t nout = output.len;
   while (nout > 0 && output.ptr[nout - 1].len == 0) nout--;
