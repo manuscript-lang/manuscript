@@ -1,4 +1,4 @@
-// conform: tags=concurrency,net,tier-core
+// conform: tags=promises,cancellation,stdlib-net,tier-io
 // conform: phase=test
 import (
 	Promise, PromiseOptions, cancel_switch, promise, wait_all from "@std/concurrency/promise.ms",
