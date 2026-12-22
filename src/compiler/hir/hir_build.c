@@ -226,11 +226,19 @@ static void hb_bind_pattern(HirBuilder *b, const MsPattern *pat, HirPlaceId src,
     return;
   }
   if (pat->kind == MS_P_TYPE) {
+    const MsTyRow *row = ty != MS_TY_NONE ? ms_ty_row(&b->prog->types, ty) : NULL;
+    const MsDef *def = row != NULL && row->def != 0 ? ms_defs_get(&b->prog->defs, row->def) : NULL;
     for (uint32_t i = 0; i < pat->u.fields.len; i++) {
       const MsPattern *fp = pat->u.fields.ptr[i].pattern;
       const MsTy fty = ms_facts_type(b->facts, fp->id);
+      uint32_t fidx = i;
+      if (def != NULL) {
+        for (uint32_t f = 0; f < def->fields.len; f++) {
+          if (def->fields.ptr[f].name == pat->u.fields.ptr[i].name) { fidx = f; break; }
+        }
+      }
       const HirPlaceId field_place = src != HIR_NO_PLACE
-                                         ? hb_place_extend(b, src, (HirProj){.kind = HP_FIELD, .idx = i}, fty)
+                                         ? hb_place_extend(b, src, (HirProj){.kind = HP_FIELD, .idx = fidx}, fty)
                                          : HIR_NO_PLACE;
       hb_bind_pattern(b, fp, field_place, is_mut, 0);
     }

@@ -125,9 +125,7 @@ export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Voi
 
 	if rem == 0 {
 		msrt_spin_free(h.lock)
-
-		block Ptr[UInt8]? := h.cell
-		msrt_free(block)
+		msrt_free(h.cell)
 	}
 }
 

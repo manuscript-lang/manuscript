@@ -73,9 +73,7 @@ export fn buf_alloc_slot[T](value T) Ptr[T] {
 export fn buf_free_slot[T](slot Ptr[T]) Void {
 	gone := buf_take_slot[T](slot)
 	void gone
-
-	block Ptr[UInt8]? := slot
-	msrt_free(block)
+	msrt_free(slot)
 }
 
 // Owns a single heap slot from `buf_alloc_slot`; drops the value and frees the slot
@@ -87,9 +85,7 @@ export type SlotOwner[T] {
 fn move SlotOwner[T].drop() Void {
 	gone := buf_take_slot[T](self.slot)
 	void gone
-
-	block Ptr[UInt8]? := self.slot
-	msrt_free(block)
+	msrt_free(self.slot)
 }
 
 // Reports whether `T` needs neither drop glue nor resource closing (plain bitwise
@@ -106,8 +102,7 @@ fn move Buf[T].drop() Void {
 		gone := buf_take_slot[T](buf_slot_at[T](self.ptr, self.cap, self.len))
 	}
 
-	block Ptr[UInt8]? := self.ptr
-	msrt_free(block)
+	msrt_free(self.ptr)
 }
 
 // Returns the number of live elements.
@@ -503,8 +498,7 @@ fn grow_storage[T](ptr Ptr[T]?, len, cap, extra, min_cap UInt) BufStorage[T] {
 	}
 
 	next := grow_cap(if cap < min_cap { min_cap } else { cap }, need)
-	old Ptr[UInt8]? := ptr
-	fresh Ptr[T]? := msrt_realloc(old, if sz == 0 { 1 } else { next * sz })
+	fresh Ptr[T]? := msrt_realloc(ptr, if sz == 0 { 1 } else { next * sz })
 	return BufStorage[T](cap: next, ptr: fresh)
 }
 

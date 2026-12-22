@@ -407,8 +407,7 @@ export fn jr_list_set_len(slot Ptr[Void], n UInt) Void {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn jr_shared_finish(slot, cell Ptr[Void], ok Bool) Bool {
 	if not ok {
-		raw Ptr[UInt8]? := cell
-		msrt_shared_free_shell(raw)
+		msrt_shared_free_shell(cell)
 		return false
 	}
 

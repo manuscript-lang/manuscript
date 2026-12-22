@@ -618,7 +618,7 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
   } else {
     const MsName key = literal_key(body, arm->path);
     if (key != MS_NAME_EMPTY) {
-      (void)body_expr(body, arm->path, state->scrutinee);
+      (void)body_expect(body, arm->path, state->scrutinee, (Context){0});
       if (state_seen(state, key) || state->wildcard) body_reportf(body, arm->pos, MS_CHECK_TYPE, "duplicate or unreachable pattern %N; each value may be matched once and before any '_' arm", key);
       state_add(state, key);
     } else body_reportf(body, arm->pos, MS_CODE(3070, 0), "a match on %T takes literal arms such as 1, \"text\" or true, and a final '_ => ...' arm; to bind or compare computed values use if/else", state->scrutinee);
@@ -626,22 +626,42 @@ static void check_literal_arm(Body *body, ArmState *state, const MsArm *arm) {
   if (arm->bindings.len != 0) body_reportf(body, arm->pos, MS_CODE(3070, 0), "a literal arm has no payload to bind");
 }
 
-static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
-  MsCheckProgram *p = body->program; MsTyTable *t = &p->types;
-  if (is_wildcard_name(body, arm->path)) {
-    if (state->wildcard || state->index != state->match->u.match.arms.len - 1) body_reportf(body, arm->pos, MS_CHECK_TYPE, "wildcard must appear once and be last; keep a single '_' arm at the end");
-    state->wildcard = true; return;
-  }
+static MsTy resolve_contract_arm_target(Body *body, const MsArm *arm, bool report_missing_args) {
+  MsCheckProgram *p = body->program;
   const MsExpr *path = arm->path;
   const bool applied = path != NULL && path->kind == MS_E_APPLY && path->u.apply.left->kind == MS_E_NAME && path->u.apply.types.len != 0;
   const MsExpr *named = applied ? path->u.apply.left : path;
   const MsSymbol *sym = named != NULL && named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
-  MsTy target = sym != NULL && sym->kind == MS_SYMBOL_TYPE ? sym->ty : MS_TY_NONE;
-  const MsTyKind kind = target == MS_TY_NONE ? MS_TY_INVALID : ms_ty_kind(t, target);
-  if (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE) {
-    const MsDef *def = body_def(body, target);
-    if (def != NULL && def->variables.len > 0 && !applied) body_reportf(body, arm->pos, MS_CHECK_TYPE, "concrete type pattern requires explicit type arguments; write e.g. Box[Int]");
-    else if (applied) { MsTyList args = {0}; body_resolve_type_args(body, path->u.apply.types.ptr, path->u.apply.types.len, &args); target = resolver_apply(p, target, args.ptr, args.len); ms_ty_list_free(&args); }
+  if (sym == NULL || sym->kind != MS_SYMBOL_TYPE) return MS_TY_NONE;
+  MsTy target = sym->ty;
+  const MsTyKind kind = ms_ty_kind(&p->types, target);
+  if (kind != MS_TY_TYPE && kind != MS_TY_ALTERNATIVE) return MS_TY_NONE;
+  const MsDef *def = body_def(body, target);
+  if (def != NULL && def->variables.len > 0 && !applied) {
+    if (report_missing_args && !body->quiet) body_reportf(body, arm->pos, MS_CHECK_TYPE, "concrete type pattern requires explicit type arguments; write e.g. Box[Int]");
+    return target;
+  }
+  if (applied) {
+    MsTyList args = {0};
+    const bool quiet = body->quiet;
+    if (!report_missing_args) body->quiet = true;
+    const bool fits = body_resolve_head_args(body, path, sym, &args);
+    body->quiet = quiet;
+    if (fits) target = resolver_apply(p, target, args.ptr, args.len);
+    ms_ty_list_free(&args);
+    if (!fits) return MS_TY_NONE;
+  }
+  return target;
+}
+
+static void check_contract_arm(Body *body, ArmState *state, const MsArm *arm) {
+  MsCheckProgram *p = body->program;
+  if (is_wildcard_name(body, arm->path)) {
+    if (state->wildcard || state->index != state->match->u.match.arms.len - 1) body_reportf(body, arm->pos, MS_CHECK_TYPE, "wildcard must appear once and be last; keep a single '_' arm at the end");
+    state->wildcard = true; return;
+  }
+  const MsTy target = resolve_contract_arm_target(body, arm, true);
+  if (target != MS_TY_NONE) {
     if (!ms_check_implements(p, target, state->scrutinee)) body_reportf(body, arm->pos, MS_CHECK_TYPE, "%T does not implement %T", target, state->scrutinee);
     if (state_seen(state, (MsName)target) || state->wildcard) body_reportf(body, arm->pos, MS_CHECK_TYPE, "duplicate or unreachable concrete type pattern; match each type once and before '_'");
     state_add(state, (MsName)target);
@@ -657,9 +677,8 @@ static void check_arm(Body *body, ArmState *state, const MsArm *arm) {
 }
 
 static MsTy contract_arm_type(Body *body, const MsArm *arm, MsTy scrutinee) {
-  if (arm->path == NULL || arm->path->kind != MS_E_NAME || ms_ty_kind(&body->program->types, scrutinee) != MS_TY_CONTRACT || arm->bindings.len != 1) return MS_TY_NONE;
-  const MsSymbol *sym = body_find_symbol(body, arm->path->u.sym);
-  return sym != NULL && sym->kind == MS_SYMBOL_TYPE ? sym->ty : MS_TY_NONE;
+  if (arm->path == NULL || ms_ty_kind(&body->program->types, scrutinee) != MS_TY_CONTRACT || arm->bindings.len != 1) return MS_TY_NONE;
+  return resolve_contract_arm_target(body, arm, false);
 }
 
 static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, ArmState *state) {
@@ -695,7 +714,7 @@ static MsTy arm_value(Body *body, const MsArm *arm, const ArmScope *kept, MsTy e
 
 static bool check_scrutinee(Body *body, const MsExpr *expr, MsTy ty) {
   const MsTyTable *t = &body->program->types; const MsTyKind kind = (MsTyKind)ms_ty_kind(t, ty);
-  const bool bad = ty != MS_TY_NONE && !ms_ty_has_variable(t, ty) && !ms_ty_is(t, ty, MS_BUILTIN_Never) &&
+  const bool bad = ty != MS_TY_NONE && kind != MS_TY_VARIABLE && !ms_ty_is(t, ty, MS_BUILTIN_Never) &&
                    kind != MS_TY_ALTERNATIVE && kind != MS_TY_CONTRACT && kind != MS_TY_INVALID &&
                    !ms_ty_is(t, ty, MS_BUILTIN_Int) && !ms_ty_is(t, ty, MS_BUILTIN_UInt8) && !ms_ty_is(t, ty, MS_BUILTIN_String) && !ms_ty_is(t, ty, MS_BUILTIN_Bool);
   if (body->quiet || !bad) return false;

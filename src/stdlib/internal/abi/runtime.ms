@@ -110,9 +110,11 @@ export extern fn msstd_terminal_raw_terminal_write(
 	handle Ptr[TerminalHandle]?, text String
 ) Void!
 
-export extern fn msrt_realloc(block Ptr[UInt8]?, bytes UInt) Ptr[UInt8]?
+// ms: allow MSL143 the allocator resizes untyped backing blocks for any element type
+export extern fn msrt_realloc(block Ptr[Void]?, bytes UInt) Ptr[Void]?
 
-export extern fn msrt_free(block Ptr[UInt8]?) Void
+// ms: allow MSL143 a runtime-allocated block of any element type is freed the same way
+export extern fn msrt_free(block Ptr[Void]?) Void
 
 export extern fn BN_new() Ptr[Bignum]?
 
@@ -398,16 +400,21 @@ export extern fn msrt_string_reserve(var text &String, bytes UInt) Void
 // The counted block behind `Shared[T]` (src/runtime/core/shared.c). `msrt_shared_new`
 // moves `value` into a new block with one reference and returns the address of the
 // value inside it.
-export extern fn msrt_shared_new[T](move value T) Ptr[UInt8]
+// ms: allow MSL143 the runtime shared cell header precedes an arbitrary payload type T
+export extern fn msrt_shared_new[T](move value T) Ptr[Void]
 
-export extern fn msrt_shared_retain(value Ptr[UInt8]?) Void
+// ms: allow MSL143 the runtime shared cell header precedes an arbitrary payload type T
+export extern fn msrt_shared_retain(value Ptr[Void]?) Void
 
 // Drops one reference; the last one drops the value and frees the block. Ignores null.
-export extern fn msrt_shared_release(value Ptr[UInt8]?) Void
+// ms: allow MSL143 the runtime shared cell header precedes an arbitrary payload type T
+export extern fn msrt_shared_release(value Ptr[Void]?) Void
 
 // True when the caller holds the only reference.
-export extern fn msrt_shared_unique(value Ptr[UInt8]?) Bool
+// ms: allow MSL143 the runtime shared cell header precedes an arbitrary payload type T
+export extern fn msrt_shared_unique(value Ptr[Void]?) Bool
 
 // Frees the block shell after `take()` has moved the value out, without dropping
 // `value`.
-export extern fn msrt_shared_free_shell(value Ptr[UInt8]?) Void
+// ms: allow MSL143 the runtime shared cell header precedes an arbitrary payload type T
+export extern fn msrt_shared_free_shell(value Ptr[Void]?) Void
