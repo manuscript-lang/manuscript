@@ -222,28 +222,27 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
       const MsCall *call = ms_facts_call(facts, t.ast);
       const HirLocal dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
       const MsTy dst_ty = t.dst < np ? fn->places.ptr[t.dst].ty : MS_TY_NONE;
-      if (cur != NULL && dst_r != HIR_NO_LOCAL && fn->places.ptr[t.dst].proj_len == 0 && lv->slot[dst_r] != UINT32_MAX) {
-        bit_clr(cur, lv->slot[dst_r]);
-      }
-      for (uint32_t k = 0; ncarriers > 0 && k < t.nargs; k++) {
+      if (cur != NULL && dst_r != HIR_NO_LOCAL && fn->places.ptr[t.dst].proj_len == 0 && lv->slot[dst_r] != UINT32_MAX) bit_clr(cur, lv->slot[dst_r]);
+      for (uint32_t k = 0; k < t.nargs; k++) {
         if (t.args[k].place >= np) continue;
         const HirPlace ap = fn->places.ptr[t.args[k].place];
         const HirLocal ar = ap.root;
-        const bool mutates = call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 &&
-                             (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0;
-        const bool consumes = call != NULL && k < call->arg_count &&
-                              ((call->args[k].flags & MS_PARAM_MOVE) != 0 || (call->constructor && !is_look_or_ref(prog, dst_ty)));
+        const bool mutates = call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 && (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0;
+        const bool consumes = call != NULL && k < call->arg_count && ((call->args[k].flags & MS_PARAM_MOVE) != 0 || (call->constructor && !is_look_or_ref(prog, dst_ty)));
         const bool moves = !mutates && consumes && t.args[k].mode == HIR_MOVE && !is_copy_ty(prog, ap.ty);
-        const bool map_val_only = mutates && ap.proj_len > 0 &&
-                                  ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map);
+        const bool map_val_only = mutates && ap.proj_len > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map);
         const uint8_t fmode = (uint8_t)((mutates ? 0 : moves ? FZ_MOVE : FZ_ONLY_VAR_ALIAS) | (map_val_only ? FZ_MAP_VAL_ONLY : 0));
         if (cur != NULL) report_freeze(prog, fn, st, lv, cur, carriers, ncarriers, ar, dst_r, fmode, t.pos, reported);
-        if (mutates && ap.proj_len == 0 && local_display_name(fn, ar) != MS_NAME_EMPTY) {
-          for (uint32_t j = 0; j < t.nargs; j++) {
-            if (j != k && t.args[j].place < np && borrows_from(st, fn->places.ptr[t.args[j].place].root, ar) && !reported[ar]) {
+        if (mutates && local_display_name(fn, ar) != MS_NAME_EMPTY && !reported[ar]) {
+          for (uint32_t j = 0; j < t.nargs && !reported[ar]; j++) {
+            if (j == k || t.args[j].place >= np) continue;
+            const HirPlace jp = fn->places.ptr[t.args[j].place];
+            const bool jm = call != NULL && j < call->arg_count && (call->args[j].flags & MS_PARAM_VAR) != 0 && (fn->locals.ptr[jp.root].flags & HIR_LF_VAR) != 0;
+            const bool ov = ((jm || !is_copy_ty(prog, jp.ty) || ms_ty_is(&prog->types, jp.ty, MS_BUILTIN_Ref)) && hir_place_overlaps(fn, t.args[k].place, t.args[j].place)) ||
+                            (ap.proj_len == 0 && borrows_from(st, jp.root, ar)) || (jp.proj_len == 0 && (fn->locals.ptr[ar].flags & HIR_LF_ALIAS) != 0 && borrows_from(st, ar, jp.root));
+            if (ov) {
               reported[ar] = true;
-              own_reportf(prog, fn->module, t.pos,
-                          "argument overlaps with mutated `%N` in the same call; avoid borrowing and mutating `%N` together",
+              own_reportf(prog, fn->module, t.pos, "argument overlaps with mutated `%N` in the same call; avoid borrowing and mutating `%N` together",
                           local_display_name(fn, ar), local_display_name(fn, ar));
             }
           }
@@ -254,11 +253,9 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
         for (uint32_t k = 0; k < t.nargs; k++) {
           if (t.args[k].place >= np) continue;
           const HirLocal ar = fn->places.ptr[t.args[k].place].root;
-          if (call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 &&
-              borrows_from(st, cal_r, ar) && !reported[ar]) {
+          if (call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_VAR) != 0 && borrows_from(st, cal_r, ar) && !reported[ar]) {
             reported[ar] = true;
-            own_reportf(prog, fn->module, t.pos,
-                        "cannot pass `%N` as `var` to a callable that also borrows `%N`; finish using one borrow first",
+            own_reportf(prog, fn->module, t.pos, "cannot pass `%N` as `var` to a callable that also borrows `%N`; finish using one borrow first",
                         local_display_name(fn, ar), local_display_name(fn, ar));
           }
           if (call != NULL && call->callee_ty != MS_TY_NONE && ms_ty_kind(&prog->types, call->callee_ty) == MS_TY_FUNCTION &&

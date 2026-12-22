@@ -323,9 +323,13 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index, first = true;
   const bool cold = !exported && func_always_faults(cx->module, func);
-  bool has_var = false;
-  for (uint32_t p = 0; p < func->nparams; p++) has_var |= func->params[p].mode == MM_VAR && func->params[p].ty == MIR_PTR;
-  const bool var_noalias = has_var && func_has_loop(func);
+  bool has_var = false, has_raw_ptr = false;
+  for (uint32_t p = 0; p < func->nparams; p++) {
+    if (func->params[p].ty != MIR_PTR) continue;
+    if (func->params[p].mode == MM_VAR) has_var = true;
+    else has_raw_ptr = true;
+  }
+  const bool var_noalias = has_var && !has_raw_ptr && func_has_loop(func);
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
                                   : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));

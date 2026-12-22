@@ -1,12 +1,14 @@
 /* Unit tests for compiler/hir: polymorphic Place-CFG construction, verifier, and CFG ownership/drop elaboration. */
 #include <stdio.h>
 #include "overlay_source.h"
+#include "base/alloc.h"
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/strbuild.h"
 #include "compiler/check/program.h"
 #include "compiler/hir/hir.h"
 #include "compiler/project/project.h"
+#include "compiler/project/project_internal.h"
 
 static int failures = 0;
 
@@ -424,6 +426,22 @@ int main(void) {
       ms_names_free(&names);
       ms_arena_free(&arena);
     }
+  }
+
+  /* Regression: ms_toml_parse must not read past end of buffer on dotted key at EOF ("a."). */
+  {
+    MsArena arena = ms_arena_new();
+    uint8_t *buf = ms_alloc(2);
+    buf[0] = 'a';
+    buf[1] = '.';
+    TomlDocument doc = {0};
+    MsPos err_at = {0};
+    MsSpan err_text = {0};
+    CHECK(!ms_toml_parse(&arena, ms_span_of(buf, 2), 0, &doc, &err_at, &err_text));
+    CHECK(err_text.len > 0);
+    ms_toml_free(&doc);
+    ms_free(buf);
+    ms_arena_free(&arena);
   }
 
   return failures == 0 ? 0 : 1;

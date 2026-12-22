@@ -242,15 +242,12 @@ bool lower_parse_float_lit(MsSpan text, bool is_f32, bool neg, double *out) {
   MsStrBuild clean = ms_strbuild_new();
   for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
   double v = 0;
-  const MsSpan w = ms_strbuild_span(&clean);
   bool ok = true;
-  if (is_f32 && w.len < 128) {
-    char buf[128];
-    __builtin_memcpy(buf, w.ptr, w.len);
-    buf[w.len] = '\0';
-    v = (double)strtof(buf, NULL);
+  if (is_f32) {
+    ms_strbuild_append_byte(&clean, '\0');
+    v = (double)strtof((const char *)clean.bytes.ptr, NULL);
   } else {
-    ok = ms_parse_float(w, &v) == MS_PARSE_FLOAT_OK;
+    ok = ms_parse_float(ms_strbuild_span(&clean), &v) == MS_PARSE_FLOAT_OK;
   }
   ms_strbuild_free(&clean);
   if (neg) v = -v;
