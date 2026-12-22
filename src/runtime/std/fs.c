@@ -455,9 +455,16 @@ static void whole_write_exec(void *data) {
       break;
     }
 #ifndef _WIN32
-    if (waits && (ms_task_wait_fd(fd, MS_WAIT_WRITE, -1) & MS_WAIT_CANCELLED) != 0) {
-      j->status = ms_std_text("cancelled", &j->err);
-      break;
+    if (waits) {
+      const uint32_t got = ms_task_wait_fd(fd, MS_WAIT_WRITE, -1);
+      if ((got & MS_WAIT_CANCELLED) != 0) {
+        j->status = ms_std_text("cancelled", &j->err);
+        break;
+      }
+      if ((got & MS_WAIT_TIMEOUT) != 0) {
+        j->status = ms_std_status(MS_STATUS_TIMED_OUT, &j->err);
+        break;
+      }
     }
 #else
     (void)waits;
