@@ -830,7 +830,9 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
   for (HirLocal root = hfn->nparams; root < nloc; root++) {
     if (pst != NULL && (pst[root] & (PS_DEF | PS_ADDR | PS_BAD)) == (PS_DEF | PS_ADDR) &&
         ((is_place && (lfl[root] & PL_RET_FLOW) != 0) ||
-         ((pst[root] & PS_VIEW) != 0 && (is_place || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0)))) {
+         ((pst[root] & PS_VIEW) != 0 &&
+          (is_place || ((hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0 && local_tys[root] != MIR_NONE &&
+                        mir_needs_drop(cx->module, local_tys[root])))))) {
       local_tys[root] = MIR_PTR;
       borrowed_local[root] = 1;
     }
