@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, MIR loop versioning for affine bounds and checked-arithmetic elimination (`opt_loop.c`, on `0b89e7b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added `opt_loop_checks_func` in `src/compiler/opt/opt_loop.c` to version simple counted inner loops (`iv` in `[lo, hi)` stepping by 1): affine `MOP_UAddChk`/`MOP_USubChk`/`MOP_IAddChk`/`MOP_ISubChk`, loop-invariant `MOP_UMulChk`, and `MOP_BoundsChk` against invariant lengths are checked once at `[lo, hi - 1]` in a preheader guard; the fast clone runs unchecked arithmetic and direct indexing (enabling LLVM auto-vectorization), while any guard failure falls back to the original checked loop with exact fault semantics:
+
+| program | ms before | ms after | rust | go | node | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| sim | 393 | 263 (-33.1%, 1.04x Rust, 0.76x Go) | 254 | 347 | 543 | 1,914.2 M | 958.5 M (-49.9%) |
+
 ### 2026-12-22, direct unwind-safe merge sort on `Buf[T]` (on `0b89e7b2`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `List[T].sort` and `List[T].sorted` previously sorted an indirect `List[UInt]` index permutation (`items[src[right]]` vs `items[src[left]]`), incurring 2 random cache misses per comparison plus a final cycle-swap pass (`sort`) or random-order clone (`sorted`). Moving `Buf[T].sort` onto contiguous storage with a half-size scratch buffer (`(n + 1) / 2`), forward/backward merge, and RAII drop guards (`HoleGuard`, `MergeLeftGuard`, `MergeRightGuard`) preserves stability and panic-unwind safety while restoring sequential cache locality:
