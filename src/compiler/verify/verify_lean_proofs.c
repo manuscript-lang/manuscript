@@ -610,12 +610,30 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
     const MsSpan tname = ms_names_span(&m->names, law->type_name);
     for (uint32_t k = 0; k < law->nmut_methods; k++) {
       const uint32_t mid = law->mut_methods[k];
-      if (!lifted_fn[mid] || !mut_recv_fn[mid]) continue;
       const MirFunc *mf = &m->funcs.ptr[mid];
       if (!matches_filter(m, mf, meta->only_filter)) continue;
       const MsSpan file = mf->loc.file < m->files.len ? m->files.ptr[mf->loc.file] : (MsSpan){0};
       const MsSpan mname = ms_names_span(&m->names, mf->name);
       const uint32_t line = ms_verify_func_line(mf);
+      if (!lifted_fn[mid] || !mut_recv_fn[mid]) {
+        if (law->invariant_fn != MIR_NONE) {
+          ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u invariant %.*s\n\n",
+                             (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
+        }
+        if (law->transition_fn != MIR_NONE) {
+          ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u transition %.*s\n\n",
+                             (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
+        }
+        continue;
+      }
+      if (law->invariant_fn != MIR_NONE && !has_inv) {
+        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u invariant %.*s\n\n",
+                           (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
+      }
+      if (law->transition_fn != MIR_NONE && !has_tr) {
+        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u transition %.*s\n\n",
+                           (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
+      }
       if (has_inv) {
         ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u invariant %.*s\n", (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
         ms_strbuild_append_text(out, "theorem invariant_");
@@ -645,10 +663,9 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         else ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->transition_fn, mid);
       }
     }
-    if (!has_inv) continue;
+    if (law->invariant_fn == MIR_NONE) continue;
     for (uint32_t k = 0; k < law->nconstructors; k++) {
       const uint32_t cid = law->constructors[k];
-      if (!lifted_fn[cid]) continue;
       const MirFunc *cf = &m->funcs.ptr[cid];
       if (!matches_filter(m, cf, meta->only_filter)) continue;
       const MsSpan file = cf->loc.file < m->files.len ? m->files.ptr[cf->loc.file] : (MsSpan){0};
@@ -657,7 +674,11 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
       const bool ret_direct = cf->ret == law->mir_ty;
       const bool ret_alt = rd->kind == MK_ALTERNATIVE &&
                            (m->alts.ptr[rd->id].std == MSTD_OPTION || m->alts.ptr[rd->id].std == MSTD_RESULT);
-      if (!ret_direct && !ret_alt) continue;
+      if (!has_inv || !lifted_fn[cid] || (!ret_direct && !ret_alt)) {
+        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u constructor %.*s\n\n",
+                           (int)file.len, file.ptr, ms_verify_func_line(cf), (int)cname.len, cname.ptr);
+        continue;
+      }
       ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u constructor %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(cf), (int)cname.len, cname.ptr);
       ms_strbuild_append_text(out, "theorem constructor_");
       ms_lean_ident(out, tname);

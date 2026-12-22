@@ -287,6 +287,7 @@ def evalBinScalar (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :
       let ux := MirTyKind.toU64 x
       let uy := MirTyKind.toU64 y
       let shiftAmt := UInt64.ofNat (uy.toNat % 64)
+      let shiftTy : MirTyKind := if resTy == .uint64 then .uint64 else .int
       let res : Int := match kind with
         | .add => resTy.wrap (x + y)
         | .sub => resTy.wrap (x - y)
@@ -300,11 +301,11 @@ def evalBinScalar (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :
         | .smax => if x ≥ y then x else y
         | .umin => if ux ≤ uy then x else y
         | .umax => if ux ≥ uy then x else y
-        | .shl => MirTyKind.ofU64 resTy (ux <<< shiftAmt)
-        | .lshr => MirTyKind.ofU64 resTy (ux >>> shiftAmt)
+        | .shl => MirTyKind.ofU64 shiftTy (ux <<< shiftAmt)
+        | .lshr => MirTyKind.ofU64 shiftTy (ux >>> shiftAmt)
         | .ashr =>
           let s := (uy.toNat % 64)
-          resTy.wrap (x / ((2 : Int) ^ s))
+          shiftTy.wrap (Int.fdiv x ((2 : Int) ^ s))
         | .rotl => MirTyKind.ofU64 resTy (rotl64 ux uy)
         | .rotr => MirTyKind.ofU64 resTy (rotr64 ux uy)
         | _ => 0
@@ -316,7 +317,10 @@ def evalBin (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :=
   match a, b with
   | .vec lt xs, .vec _ ys =>
     let pairs := xs.zip ys
-    let results := pairs.filterMap (fun (x, y) => evalBinScalar kind lt x y)
+    let results := pairs.filterMap (fun (x, y) =>
+      match evalBinScalar kind lt x y with
+      | some (.int t v) => some (.int t (if kind == .shl then lt.wrap v else v))
+      | other => other)
     if results.length == pairs.length then some (.vec lt results) else none
   | _, _ => evalBinScalar kind resTy a b
 

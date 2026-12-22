@@ -139,6 +139,244 @@ void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr) {
   ms_arena_free(&tmp);
 }
 
+static bool is_counted_int_ty(const MirModule *m, MirTy ty) {
+  const MirTyKind pk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind;
+  return pk == MK_INT || pk == MK_UINT64 || pk == MK_INT32 || pk == MK_UINT32 ||
+         pk == MK_INT16 || pk == MK_UINT16 || pk == MK_INT8 || pk == MK_UINT8;
+}
+
+static MirValue strip_loop_clone(const MirInst *const *defs, uint32_t nvals, MirValue v) {
+  for (uint32_t steps = 0; steps < nvals && v < nvals && defs[v] != NULL; steps++) {
+    if (defs[v]->op == MOP_Clone && defs[v]->nargs >= 1 && defs[v]->args[0] != v) {
+      v = defs[v]->args[0];
+      continue;
+    }
+    break;
+  }
+  return v;
+}
+
+static MirValue strip_ptr_fields(const MirInst *const *defs, uint32_t nvals, MirValue base) {
+  for (uint32_t s = 0; s < nvals && base < nvals && defs[base] != NULL && defs[base]->op == MOP_PtrField &&
+                       defs[base]->nargs >= 1 && defs[base]->args[0] != base;
+       s++) {
+    base = defs[base]->args[0];
+  }
+  return base;
+}
+
+static bool loop_const_i64(const MirInst *const *defs, uint32_t nvals, MirValue v, int64_t *out) {
+  v = strip_loop_clone(defs, nvals, v);
+  if (v >= nvals || defs[v] == NULL) return false;
+  const MirInst *d = defs[v];
+  if (d->op == MOP_Const && d->imm.tag == MI_INT && d->imm.a == 0) {
+    *out = d->imm.i;
+    return true;
+  }
+  return false;
+}
+
+static bool value_advances_counter(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
+                                   const uint8_t *in_loop, uint32_t hdr_id, MirValue ctr,
+                                   MirValue next_v, bool asc, uint8_t *vis) {
+  next_v = strip_loop_clone(defs, nvals, next_v);
+  if (next_v >= nvals || vis[next_v] != 0) return false;
+  vis[next_v] = 1;
+  bool ok = false;
+  const MirInst *d = defs[next_v];
+  if (d == NULL) {
+    /* Allow a merge-block parameter inside the loop when every in-loop incoming edge advances `ctr`. */
+    for (uint32_t bi = 0; bi < fn->blocks.len; bi++) {
+      if (bi == hdr_id || in_loop[bi] == 0) continue;
+      const MirBlockData *blk = &fn->blocks.ptr[bi];
+      for (uint32_t pi = 0; pi < blk->params.len; pi++) {
+        if (blk->params.ptr[pi].value != next_v) continue;
+        bool any = false, all_ok = true;
+        for (uint32_t si = 0; all_ok && si < fn->blocks.len; si++) {
+          if (in_loop[si] == 0) continue;
+          const MirTerm *t = &fn->blocks.ptr[si].term;
+          for (uint32_t ti = 0; all_ok && ti < mir_term_ntargets(t); ti++) {
+            const MirTarget *tg = mir_term_target_const(t, ti);
+            if (tg->block != bi) continue;
+            if (pi >= tg->nargs) { all_ok = false; break; }
+            any = true;
+            if (!value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, tg->args[pi], asc, vis)) {
+              all_ok = false;
+            }
+          }
+        }
+        vis[next_v] = 0;
+        return any && all_ok;
+      }
+    }
+    vis[next_v] = 0;
+    return false;
+  }
+  if (d->op == MOP_Select && d->nargs >= 3) {
+    ok = value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, d->args[1], asc, vis) &&
+         value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, d->args[2], asc, vis);
+    vis[next_v] = 0;
+    return ok;
+  }
+  const bool is_add = (d->op == MOP_Bin && d->imm.a == MB_ADD) ||
+                      (d->op == MOP_Chk && (d->imm.a == MIC_IADD || d->imm.a == MIC_UADD));
+  const bool is_sub = (d->op == MOP_Bin && d->imm.a == MB_SUB) ||
+                      (d->op == MOP_Chk && (d->imm.a == MIC_ISUB || d->imm.a == MIC_USUB));
+  if ((is_add || is_sub) && d->nargs >= 2) {
+    const MirValue a0 = strip_loop_clone(defs, nvals, d->args[0]);
+    const MirValue a1 = strip_loop_clone(defs, nvals, d->args[1]);
+    int64_t step = 0;
+    if (is_add) {
+      if (a0 == ctr && loop_const_i64(defs, nvals, a1, &step)) ok = asc ? step > 0 : step < 0;
+      else if (a1 == ctr && loop_const_i64(defs, nvals, a0, &step)) ok = asc ? step > 0 : step < 0;
+    } else if (a0 == ctr && loop_const_i64(defs, nvals, a1, &step)) {
+      ok = asc ? step < 0 : step > 0;
+    }
+  }
+  vis[next_v] = 0;
+  return ok;
+}
+
+bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, const MirDomTree *dom,
+                                      const MirPreds *preds, const MirInst *const *defs, uint32_t hdr_id) {
+  const size_t nb = fn->blocks.len;
+  const uint32_t nvals = (uint32_t)fn->values.len;
+  if (hdr_id >= nb) return false;
+  const MirBlockData *hdr = &fn->blocks.ptr[hdr_id];
+  if (hdr->params.len == 0 || hdr->term.kind != MT_CONDBR) return false;
+
+  /* Find the header comparison (handling an optional leading msrt_unwinding check block). */
+  const MirBlockData *cond_blk = hdr;
+  const MirInst *cond_cmp = NULL;
+  if (hdr->term.value < nvals && defs[hdr->term.value] != NULL && defs[hdr->term.value]->op == MOP_Cmp) {
+    cond_cmp = defs[hdr->term.value];
+  } else if (hdr->term.value < nvals && defs[hdr->term.value] != NULL) {
+    const MirInst *ui = defs[hdr->term.value];
+    const bool is_unw = ui->op == MOP_FaultSite ||
+                        (mir_call_ext(ui) &&
+                         ms_span_is_text(ms_names_span(&m->names, m->externs.ptr[ui->imm.a].name), "msrt_unwinding"));
+    if (is_unw && hdr->term.b.block < nb && hdr->term.b.nargs == 0) {
+      const MirBlockData *nxt = &fn->blocks.ptr[hdr->term.b.block];
+      if (nxt->params.len == 0 && nxt->term.kind == MT_CONDBR && nxt->term.value < nvals &&
+          defs[nxt->term.value] != NULL && defs[nxt->term.value]->op == MOP_Cmp) {
+        cond_blk = nxt;
+        cond_cmp = defs[nxt->term.value];
+      }
+    }
+  }
+  if (cond_cmp == NULL || cond_cmp->nargs < 2) return false;
+
+  /* Collect the natural loop body of `hdr_id` via reverse walk from all back-edge sources. */
+  MsArena tmp = ms_arena_new();
+  uint8_t *in_loop = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nb + 1);
+  uint32_t *q = MS_ARENA_NEW_ARRAY(&tmp, uint32_t, nb + 1);
+  size_t qh = 0, qt = 0;
+  in_loop[hdr_id] = 1;
+  bool any_backedge = false;
+  for (uint32_t bi = 0; bi < nb; bi++) {
+    if (!mir_tree_dominates(dom, hdr_id, bi)) continue;
+    const MirTerm *t = &fn->blocks.ptr[bi].term;
+    for (uint32_t ti = 0; ti < mir_term_ntargets(t); ti++) {
+      if (mir_term_target_const(t, ti)->block == hdr_id) {
+        any_backedge = true;
+        if (in_loop[bi] == 0) { in_loop[bi] = 1; q[qt++] = bi; }
+      }
+    }
+  }
+  if (!any_backedge) { ms_arena_free(&tmp); return false; }
+  while (qh < qt) {
+    const uint32_t b = q[qh++];
+    const uint32_t np = mir_preds_count(preds, b);
+    for (uint32_t pi = 0; pi < np; pi++) {
+      const uint32_t p = mir_pred(preds, b, pi);
+      if (p < nb && in_loop[p] == 0 && mir_tree_dominates(dom, hdr_id, p)) {
+        in_loop[p] = 1;
+        q[qt++] = p;
+      }
+    }
+  }
+
+  const uint32_t t_blk = cond_blk->term.a.block, f_blk = cond_blk->term.b.block;
+  const bool t_in = t_blk < nb && in_loop[t_blk] != 0;
+  const bool f_in = f_blk < nb && in_loop[f_blk] != 0;
+  if (t_in == f_in) { ms_arena_free(&tmp); return false; }
+  const bool neg_cond = !t_in;
+
+  uint32_t ctr_idx = (uint32_t)hdr->params.len;
+  const MirValue cmp_lhs = strip_loop_clone(defs, nvals, cond_cmp->args[0]);
+  for (uint32_t i = 0; i < hdr->params.len; i++) {
+    const MirValue pv = hdr->params.ptr[i].value;
+    if (pv == cmp_lhs && is_counted_int_ty(m, mir_value_ty(fn, pv))) {
+      ctr_idx = i;
+      break;
+    }
+  }
+  if (ctr_idx == hdr->params.len) { ms_arena_free(&tmp); return false; }
+
+  /* Reject bounds that depend on any header parameter or any slot mutated inside the loop. */
+  uint8_t *slot_mut = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nvals + 1);
+  for (uint32_t bi = 0; bi < nb; bi++) {
+    if (in_loop[bi] == 0) continue;
+    const MirBlockData *blk = &fn->blocks.ptr[bi];
+    for (size_t ii = 0; ii < blk->insts.len; ii++) {
+      const MirInst *in = &blk->insts.ptr[ii];
+      if ((in->op == MOP_Store || in->op == MOP_Call) && in->nargs >= 1 && in->args[0] < nvals) {
+        const MirValue base = strip_ptr_fields(defs, nvals, in->args[0]);
+        if (base < nvals) slot_mut[base] = 1;
+      }
+    }
+  }
+  uint8_t *hdr_dep = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nvals + 1);
+  for (uint32_t i = 0; i < hdr->params.len; i++) {
+    if (hdr->params.ptr[i].value < nvals) hdr_dep[hdr->params.ptr[i].value] = 1;
+  }
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    const MirBlockData *blk = pass == 0 ? hdr : cond_blk;
+    if (pass == 1 && cond_blk == hdr) break;
+    for (size_t ii = 0; ii < blk->insts.len; ii++) {
+      const MirInst *in = &blk->insts.ptr[ii];
+      if (in->res == MIR_NONE || in->res >= nvals) continue;
+      if (in->op == MOP_Load && in->nargs >= 1 && in->args[0] < nvals) {
+        const MirValue base = strip_ptr_fields(defs, nvals, in->args[0]);
+        if (base < nvals && slot_mut[base] != 0) hdr_dep[in->res] = 1;
+      }
+      for (uint32_t ai = 0; ai < in->nargs; ai++) {
+        if (in->args[ai] < nvals && hdr_dep[in->args[ai]] != 0) hdr_dep[in->res] = 1;
+      }
+    }
+  }
+  if (cond_cmp->args[1] >= nvals || hdr_dep[cond_cmp->args[1]] != 0) {
+    ms_arena_free(&tmp);
+    return false;
+  }
+
+  const MirCc cc = (MirCc)cond_cmp->imm.a;
+  const bool asc = (!neg_cond && (cc == MCC_LT || cc == MCC_LE || cc == MCC_ULT || cc == MCC_ULE)) ||
+                   (neg_cond && (cc == MCC_GE || cc == MCC_GT || cc == MCC_UGE || cc == MCC_UGT));
+  const bool desc = (!neg_cond && (cc == MCC_GT || cc == MCC_GE || cc == MCC_UGT || cc == MCC_UGE)) ||
+                    (neg_cond && (cc == MCC_LE || cc == MCC_LT || cc == MCC_ULE || cc == MCC_ULT));
+  if (!asc && !desc) { ms_arena_free(&tmp); return false; }
+
+  /* Every back-edge to `hdr_id` must strictly advance the induction variable toward the bound. */
+  const MirValue ctr_val = hdr->params.ptr[ctr_idx].value;
+  uint8_t *vis = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nvals + 1);
+  bool ok = true;
+  for (uint32_t bi = 0; ok && bi < nb; bi++) {
+    if (in_loop[bi] == 0) continue;
+    const MirTerm *t = &fn->blocks.ptr[bi].term;
+    for (uint32_t ti = 0; ok && ti < mir_term_ntargets(t); ti++) {
+      const MirTarget *tg = mir_term_target_const(t, ti);
+      if (tg->block != hdr_id) continue;
+      if (ctr_idx >= tg->nargs ||
+          !value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr_val, tg->args[ctr_idx], asc, vis)) {
+        ok = false;
+      }
+    }
+  }
+  ms_arena_free(&tmp);
+  return ok;
+}
+
 bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret_blk) {
   if (c->loop_depth == 0) return true;
   LoopFrame *top = &c->loop_stack[c->loop_depth - 1];
