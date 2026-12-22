@@ -115,9 +115,10 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
     return p;
   }
   if (iter_expr == NULL) return p;
-  MsTy raw = ms_facts_type(facts, iter_expr->id);
+  const MsExpr *src_expr = str_op >= 3 ? iter_expr->u.call.callee->u.member.left : iter_expr;
+  MsTy raw = ms_facts_type(facts, src_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    if (facts->conversions.ptr[ci].node == iter_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
+    if (facts->conversions.ptr[ci].node == src_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
       raw = facts->conversions.ptr[ci].to;
     }
   }
@@ -126,8 +127,8 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
                           ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count));
   p.t_mty = lower_type(cx, subst, type);
   if (p.t_mty == MIR_NONE) return p;
-  if (ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE && ms_ty_is(&cx->program->types, type, MS_BUILTIN_List) &&
-      elem_ms != MS_TY_NONE) {
+  if (str_op == 0 && ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE &&
+      ms_ty_is(&cx->program->types, type, MS_BUILTIN_List) && elem_ms != MS_TY_NONE) {
     const MsTy c_elem = ms_ty_subst(&cx->program->types, elem_ms, subst->vars, subst->args, subst->count);
     MirTy ety = MIR_NONE;
     if (ms_check_holds_resource(cx->program, c_elem) && mir_ty_is_list(cx->module, p.t_mty, &ety) && ety != MIR_NONE) {
@@ -143,10 +144,14 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
     p.mk = mdef->map_key1 - 1;
     p.mv = mdef->map_val1 != 0 ? mdef->map_val1 - 1 : MIR_VOID;
     const MirTy ety = lower_type(cx, subst, elem_ms);
-    if (p.mk != MIR_VOID &&
-        (p.mv == MIR_VOID ? ety == p.mk
-                          : (ety != MIR_NONE && mir_ty_data(cx->module, ety)->kind == MK_TYPE &&
-                             cx->module->type_defs.ptr[mir_ty_data(cx->module, ety)->id].nfields == 2))) {
+    const MirTyData *ed = ety != MIR_NONE ? mir_ty_data(cx->module, ety) : NULL;
+    const bool ok_elem =
+        str_op == 4 ? (ety == p.mk || (ed != NULL && ed->kind == MK_REF && ed->elem == p.mk))
+        : str_op == 5 ? (p.mv != MIR_VOID && (ety == p.mv || (ed != NULL && ed->kind == MK_REF && ed->elem == p.mv)))
+        : (p.mv == MIR_VOID ? ety == p.mk
+                            : (ed != NULL && ed->kind == MK_TYPE &&
+                               cx->module->type_defs.ptr[ed->id].nfields == 2));
+    if (p.mk != MIR_VOID && ok_elem) {
       p.kind = HIT_MAP_SET;
       p.cur_mty = hl_map_iter_ty(cx);
       p.next_mty = mir_ty_opt(cx->module, ety);
@@ -378,12 +383,20 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     mir_b_cond(hl->b, live, hit, scan);
     mir_b_seal_block(hl->b, scan);
     mir_b_enter(hl->b, hit);
-    MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
     MirValue some_v = MIR_NONE;
-    if (p.mv == MIR_VOID) {
+    if (rv->op == 4 || rv->op == 5) {
+      const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
+      const MirValue fp = mir_b_ptr_field(hl->b, ep, sid, rv->op == 4 ? 1 : 2);
+      const MirValue ev = mir_ty_data(hl->cx->module, ety)->kind == MK_REF
+                              ? mir_b_emit1(hl->b, MOP_Conv, fp, mir_imm_none(), ety)
+                              : mir_b_load(hl->b, fp, ety);
+      some_v = mir_b_opt_some(hl->b, ev, p.next_mty);
+    } else if (p.mv == MIR_VOID) {
+      MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
       if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
       some_v = mir_b_opt_some(hl->b, kv, p.next_mty);
     } else {
+      MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
       MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), p.mv);
       const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
       const MirValue ef[2] = {kv, vv};

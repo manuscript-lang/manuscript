@@ -713,17 +713,31 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
 }
 
 typedef struct StrIterCheck {
+  const MsCheckProgram *prog;
   const MsFacts *facts;
   uint32_t kind, local;
   bool unsafe;
 } StrIterCheck;
+
+static bool str_iter_expr_is_local(const StrIterCheck *c, const MsExpr *e) {
+  while (e != NULL) {
+    if (e->kind == MS_E_MEMBER) e = e->u.member.left;
+    else if (e->kind == MS_E_INDEX) e = e->u.bin.left;
+    else break;
+  }
+  if (e == NULL || e->kind != MS_E_NAME) return false;
+  const MsRef *r = ms_facts_ref(c->facts, e->id);
+  return r != NULL && r->kind == c->kind && r->local == c->local;
+}
 
 static void str_iter_chk_stmt(void *ctx, const MsStmt *s) {
   StrIterCheck *c = ctx;
   if (c->unsafe) return;
   if (s->kind == MS_S_ASSIGN) {
     const MsRef *r = ms_facts_ref(c->facts, s->id);
-    if (r != NULL && r->kind == c->kind && r->local == c->local) c->unsafe = true;
+    if ((r != NULL && r->kind == c->kind && r->local == c->local) || str_iter_expr_is_local(c, s->u.assign.target)) {
+      c->unsafe = true;
+    }
   }
 }
 
@@ -740,6 +754,14 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
   if (e->kind == MS_E_CALL) {
     const MsCall *call = ms_facts_call(c->facts, e->id);
     if (call == NULL) return;
+    if (call->callee.kind == MS_REF_METHOD && e->u.call.callee != NULL && e->u.call.callee->kind == MS_E_MEMBER) {
+      const MsMethodEntry *me = ms_check_method_at(c->prog, call->callee.decl.module, call->callee.decl.node);
+      if (me != NULL && me->source != NULL && me->source->mutating &&
+          str_iter_expr_is_local(c, e->u.call.callee->u.member.left)) {
+        c->unsafe = true;
+        return;
+      }
+    }
     for (uint32_t i = 0; i < call->arg_count; i++) {
       if ((call->args[i].flags & MS_PARAM_VAR) == 0) continue;
       const MsRef *r = ms_facts_ref(c->facts, call->args[i].node.node);
@@ -756,7 +778,7 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
     if (r == NULL) return false;
     if (r->kind == MS_REF_CONSTANT) return true;
     if (r->kind != MS_REF_LOCAL && r->kind != MS_REF_PARAM) return false;
-    StrIterCheck chk = {.facts = facts, .kind = r->kind, .local = r->local, .unsafe = false};
+    StrIterCheck chk = {.prog = prog, .facts = facts, .kind = r->kind, .local = r->local, .unsafe = false};
     const MsVisitor v = {.ctx = &chk, .stmt = str_iter_chk_stmt, .expr = str_iter_chk_expr};
     ms_walk_block(&v, body);
     return !chk.unsafe;
@@ -773,27 +795,41 @@ uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, con
                            MsTy ety, const MsExpr **text_out, const MsExpr **sep_out) {
   *text_out = NULL;
   *sep_out = NULL;
-  if (iter_expr == NULL || iter_expr->kind != MS_E_CALL || !ms_ty_is(&prog->types, ety, MS_BUILTIN_String)) return 0;
+  if (iter_expr == NULL || iter_expr->kind != MS_E_CALL) return 0;
   const MsExpr *callee = iter_expr->u.call.callee;
   if (callee == NULL || callee->kind != MS_E_MEMBER) return 0;
   const MsExpr *recv = callee->u.member.left;
   const MsTy rty = ms_facts_type(facts, recv->id);
-  if (rty == MS_TY_NONE || !ms_ty_is(&prog->types, ms_ty_unref(&prog->types, rty), MS_BUILTIN_String)) return 0;
+  if (rty == MS_TY_NONE) return 0;
+  const MsTy urty = ms_ty_unref(&prog->types, rty);
   const MsSpan mname = ms_names_span(prog->names, callee->u.member.name);
-  if (ms_span_is_text(mname, "split") && iter_expr->u.call.args.len == 1 &&
-      iter_expr->u.call.args.ptr[0].name == MS_NAME_EMPTY) {
-    const MsExpr *sep = iter_expr->u.call.args.ptr[0].value;
-    const MsTy sty = ms_facts_type(facts, sep->id);
-    if (sty == MS_TY_NONE || !ms_ty_is(&prog->types, ms_ty_unref(&prog->types, sty), MS_BUILTIN_String)) return 0;
-    if (!str_iter_arg_safe(prog, facts, recv, body) || !str_iter_arg_safe(prog, facts, sep, body)) return 0;
-    *text_out = recv;
-    *sep_out = sep;
-    return 1;
+  if (ms_ty_is(&prog->types, urty, MS_BUILTIN_String) && ms_ty_is(&prog->types, ety, MS_BUILTIN_String)) {
+    if (ms_span_is_text(mname, "split") && iter_expr->u.call.args.len == 1 &&
+        iter_expr->u.call.args.ptr[0].name == MS_NAME_EMPTY) {
+      const MsExpr *sep = iter_expr->u.call.args.ptr[0].value;
+      const MsTy sty = ms_facts_type(facts, sep->id);
+      if (sty == MS_TY_NONE || !ms_ty_is(&prog->types, ms_ty_unref(&prog->types, sty), MS_BUILTIN_String)) return 0;
+      if (!str_iter_arg_safe(prog, facts, recv, body) || !str_iter_arg_safe(prog, facts, sep, body)) return 0;
+      *text_out = recv;
+      *sep_out = sep;
+      return 1;
+    }
+    if (ms_span_is_text(mname, "chars") && iter_expr->u.call.args.len == 0) {
+      if (!str_iter_arg_safe(prog, facts, recv, body)) return 0;
+      *text_out = recv;
+      return 2;
+    }
+    return 0;
   }
-  if (ms_span_is_text(mname, "chars") && iter_expr->u.call.args.len == 0) {
-    if (!str_iter_arg_safe(prog, facts, recv, body)) return 0;
-    *text_out = recv;
-    return 2;
+  if (ms_ty_is(&prog->types, urty, MS_BUILTIN_Map) && iter_expr->u.call.args.len == 0) {
+    uint8_t op = 0;
+    if (ms_span_is_text(mname, "entries")) op = 3;
+    else if (ms_span_is_text(mname, "keys")) op = 4;
+    else if (ms_span_is_text(mname, "values")) op = 5;
+    if (op != 0 && str_iter_arg_safe(prog, facts, recv, body)) {
+      *text_out = recv;
+      return op;
+    }
   }
   return 0;
 }
