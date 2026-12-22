@@ -678,9 +678,11 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           if (mp.proj_len == 0 || mp.root >= pix->nlocals) continue;
           pix->proj_moved[mp.root] |= 2;
           const uint16_t lf = fn->locals.ptr[mp.root].flags;
-          if ((lf & (HIR_LF_PARAM | HIR_LF_VAR)) == (HIR_LF_PARAM | HIR_LF_VAR)) continue;
-          bool inc_w = true;
-          for (uint32_t k = 0; (lf & HIR_LF_VAR) != 0 && k < mp.proj_len && inc_w; k++) inc_w = fn->projs.ptr[mp.proj_at + k].kind != HP_CASE;
+          bool has_case = false;
+          for (uint32_t k = 0; k < mp.proj_len && !has_case; k++) has_case = fn->projs.ptr[mp.proj_at + k].kind == HP_CASE;
+          if (!has_case && (lf & (HIR_LF_TEMP | HIR_LF_PARAM)) != 0) continue;
+          if (has_case && (lf & (HIR_LF_PARAM | HIR_LF_VAR)) == (HIR_LF_PARAM | HIR_LF_VAR)) continue;
+          const bool inc_w = !((lf & HIR_LF_VAR) != 0 && has_case);
           const HirPlaceId rp = pix->root[mp.root];
           if (rp != HIR_NO_PLACE && ms->st[rp] == HSTATE_MAYBE &&
               !local_used_or_written_from(fn, pix, bi, si + 1, mp.root, live_out_bi, pslot, nplaces, inc_w)) {
@@ -743,14 +745,14 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
       if (pl.proj_len != 0 || ms->st[rp] != HSTATE_MAYBE || pl.root >= pix->nlocals || pix->proj_moved[pl.root] == 0) continue;
       const uint16_t lf = fn->locals.ptr[pl.root].flags;
       if ((lf & (HIR_LF_PARAM | HIR_LF_VAR)) == (HIR_LF_PARAM | HIR_LF_VAR)) continue;
-      bool has_moved = false, inc_w = true;
+      bool has_case = false;
       FOR_LOCAL_PLACES(pix, pl.root, j) {
         if (!hir_place_is_strict_ancestor(fn, rp, j) || ms->st[j] != HSTATE_MOVED) continue;
-        has_moved = true;
         const HirPlace cp = fn->places.ptr[j];
-        for (uint32_t k = 0; (lf & HIR_LF_VAR) != 0 && k < cp.proj_len && inc_w; k++) inc_w = fn->projs.ptr[cp.proj_at + k].kind != HP_CASE;
+        for (uint32_t k = 0; k < cp.proj_len && !has_case; k++) has_case = fn->projs.ptr[cp.proj_at + k].kind == HP_CASE;
       }
-      if (has_moved && !local_used_or_written_from(fn, pix, bi, end_si, pl.root, live_out_bi, pslot, nplaces, inc_w)) {
+      const bool inc_w = (lf & HIR_LF_VAR) == 0;
+      if (has_case && !local_used_or_written_from(fn, pix, bi, end_si, pl.root, live_out_bi, pslot, nplaces, inc_w)) {
         if (emit) hir_emit_partial_drops(prog, fn, rp, ms->st, flags, nplaces, NULL, &out, t->pos, t->ast, stats);
         FOR_LOCAL_PLACES(pix, pl.root, j) { ms_set(ms, j, HSTATE_MOVED); if (emit) emit_flag(&out, flags[j], false, t->pos, t->ast); }
       }

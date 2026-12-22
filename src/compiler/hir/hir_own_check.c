@@ -904,20 +904,21 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         }
       }
       const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
+      const HirLocal dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
       for (uint32_t ci = 0; has_call_mut && lv.live_in != NULL && t.target < fn->blocks.len && ci < ncarriers; ci++) {
         const HirLocal h = carriers[ci];
         const uint32_t slot = lv.slot[h];
-        if (h == callee_r || slot == UINT32_MAX || !hir_live_bit(lv.live_in + (size_t)t.target * lv.nw, slot)) continue;
+        if (h == callee_r || h == dst_r || slot == UINT32_MAX || !hir_live_bit(lv.live_in + (size_t)t.target * lv.nw, slot) ||
+            (((fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY) &&
+             ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[h].ty)) == MS_TY_FUNCTION)) continue;
         bool self_arg = false;
         for (uint32_t k = 0; mut_mask[h] != NULL && k < t.nargs; k++) self_arg |= t.args[k].place < np && fn->places.ptr[t.args[k].place].root == h;
         for (uint32_t w = 0; !self_arg && w < st_nw; w++) {
           for (uint64_t bits = call_mut_buf[w]; bits != 0; bits &= bits - 1) {
             const HirLocal o = w * 64u + (uint32_t)__builtin_ctzll(bits);
             if (o < nl && borrows_from(&st, h, o)) {
-              if (fn->locals.ptr[h].name != MS_NAME_EMPTY)
-                own_reportf(prog, fn->module, t.pos, "cannot invoke mutating callable while `%N` still borrows the mutated value; finish using `%N` first", fn->locals.ptr[h].name, fn->locals.ptr[h].name);
-              else
-                own_reportf(prog, fn->module, t.pos, "cannot invoke mutating callable while a borrow of `%N` is still live; finish using the borrow first", local_display_name(fn, o));
+              const MsName hn = fn->locals.ptr[h].name;
+              own_reportf(prog, fn->module, t.pos, hn != MS_NAME_EMPTY ? "cannot invoke mutating callable while `%N` still borrows the mutated value; finish using `%N` first" : "cannot invoke mutating callable while a borrow of `%N` is still live; finish using the borrow first", hn != MS_NAME_EMPTY ? hn : local_display_name(fn, o), hn);
               ci = ncarriers; w = st_nw; break;
             }
           }
