@@ -903,8 +903,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
         }
       }
-      const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
-      const HirLocal dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
+      const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL, dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
       for (uint32_t ci = 0; has_call_mut && lv.live_in != NULL && t.target < fn->blocks.len && ci < ncarriers; ci++) {
         const HirLocal h = carriers[ci];
         const uint32_t slot = lv.slot[h];
