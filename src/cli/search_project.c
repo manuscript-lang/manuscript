@@ -1,62 +1,59 @@
 /* Owns search_project.h. The project in the working directory is the nearest ancestor `ms.toml` (a workspace root
  * stands for its members) and then every other `.ms` file below its directory, else every `.ms` file below the working
- * directory, each checked on its own. A source with errors still lists its declarations; one that does not parse yields nothing. */
+ * directory. Phase 1 scans declarations syntactically in parallel (no typechecking or stdlib load); Phase 2 checks
+ * only the roots needed to describe the top `limit` matches (type, doc, effects, and uses). */
 #include "cli/search_project.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "base/cstr.h"
 #include "base/dir.h"
 #include "base/file.h"
 #include "base/message.h"
+#include "base/parallel.h"
 #include "base/sort.h"
 #include "base/strbuild.h"
-#include "compiler/project/project.h"
-#include "tooling/checked_input.h"
 #include "compiler/check/program.h"
+#include "compiler/project/project.h"
+#include "compiler/syntax/parse.h"
+#include "tooling/checked_input.h"
 #include "tooling/decl_header.h"
 #include "tooling/doc_comment.h"
 #include "tooling/inspect.h"
-#include "tooling/inspect.h"
 #include "tooling/occurrence.h"
+#include "tooling/partial.h"
 
 typedef struct Analysis {
+  MsArena arena;
+  MsSpan root;
   MsCheckedInput checked;
   MsOccurrences index;
   MsInspection inspection;
+  bool loaded;
 } Analysis;
 
-/* A match found while scanning. The checked program it came from is freed once its file is scanned: `name` and
- * `root` are copies, and the analysis and entry are set again by `rebind` for the few matches described. */
+typedef struct FileItem {
+  MsSpan abs_path;
+  MsSpan root; /* nearest owning ms.toml, or abs_path itself */
+} FileItem;
+
+MS_AVEC(FileItems, file_items, FileItem)
+
 typedef struct Candidate {
-  MsSpan root; /* the file whose analysis found it */
+  MsSpan root;     /* owning manifest or file */
+  MsSpan abs_path; /* the file declaring this symbol */
   MsSpan name;
   Analysis *analysis;
   const MsOccurrence *entry;
-  MsSpan path; /* shown: relative to the working directory when below it */
-  size_t line, column; /* zero-based; the column in UTF-16 units */
+  MsSpan path;         /* shown: relative to cwd when below it */
+  size_t line, column; /* zero-based; column in UTF-16 units */
   int rank;
-  int kind_number; /* the language-server symbol kind: type 5, enum 10, function 12, constant 14 */
+  int kind_number; /* LSP symbol kind: type 5, enum 10, interface 11, function 12, constant 14 */
   const char *kind;
+  bool is_member;
 } Candidate;
 
 MS_AVEC(Candidates, candidates, Candidate)
-
-static uint64_t hash_span_key(const MsSpan *key) { return ms_hash_span(*key); }
-static bool equal_span_key(const MsSpan *a, const MsSpan *b) { return ms_span_equal(*a, *b); }
-MS_SET_DEFINE(PathSet, path_set, MsSpan, hash_span_key, equal_span_key)
-
-/* What the scan of the tree carries from file to file. */
-enum { BATCH_FILES = 64 }; /* files checked as one program: the standard library is checked once for all of them */
-
-typedef struct Scan {
-  MsSpanList pending; /* files the walk found that no analysis covers yet, checked in batches */
-  MsSpan query, cwd;
-  Candidates candidates;
-  PathSet covered; /* the files an analysis loaded as modules */
-  const MsStdCache *std; /* the bundled modules, parsed once for every file */
-} Scan;
 
 static bool path_below(MsSpan path, MsSpan dir) {
   return dir.len > 0 && path.len > dir.len + 1 && ms_span_starts_with(path, dir) && path.ptr[dir.len] == '/';
@@ -66,67 +63,8 @@ static MsSpan shown_path(MsSpan path, MsSpan cwd) {
   return path_below(path, cwd) ? ms_span_of(path.ptr + cwd.len + 1, path.len - cwd.len - 1) : path;
 }
 
-/* ---- the analyses ---- */
+/* ---- Phase 1: file discovery and parallel syntactic declaration scan ---- */
 
-/* Loads `filename` into `analysis` (in `arena`); false when it has errors. */
-static bool load_with(MsArena *arena, const MsStdCache *std, MsSpan filename, const MsSpan *more, size_t more_count,
-                      bool inspect, Analysis *analysis) {
-  *analysis = (Analysis){0};
-  analysis->checked.std_cache = std;
-  const MsLoadOptions options = {.tests = true, .project_sources = true, .recover = true, .extra_files = more,
-                                 .extra_count = more_count};
-  (void)ms_checked_input_load_with(arena, &analysis->checked, filename, MS_INPUT_ANALYSIS, &options);
-  if (!analysis->checked.checked) { /* a source with errors still lists what it declares */
-    ms_checked_input_free(&analysis->checked);
-    return false;
-  }
-  analysis->index = ms_occurrence_index(arena, &analysis->checked.program, NULL);
-  if (inspect) {
-    ms_inspect_collect(arena, &analysis->checked.program, false, &analysis->inspection);
-  }
-  return true;
-}
-
-static bool load(MsArena *arena, const MsStdCache *std, MsSpan filename, Analysis *analysis) {
-  return load_with(arena, std, filename, NULL, 0, true, analysis);
-}
-
-static void collect(MsArena *arena, Scan *scan, MsSpan root, Analysis *a, const MsSpan *roots);
-static MsSpan *batch_roots(MsArena *arena, const Analysis *a, MsSpan first, const MsSpan *more, size_t more_count);
-
-/* Scans the analysis of `filename` (with the standalone files `more` loaded beside it) for matches, then frees it:
- * memory stays bounded by the matches, not the tree. */
-static void analyze_files(MsArena *arena, MsSpan filename, const MsSpan *more, size_t more_count, Scan *scan) {
-  MsArena scratch = ms_arena_new();
-  Analysis analysis;
-  if (load_with(&scratch, scan->std, filename, more, more_count, false, &analysis)) {
-    for (size_t m = 0; m < analysis.checked.graph.count; m++) {
-      path_set_add(&scan->covered, ms_arena_copy(arena, analysis.checked.graph.modules[m].path));
-    }
-    collect(arena, scan, filename, &analysis,
-            more_count > 0 ? batch_roots(&scratch, &analysis, filename, more, more_count) : NULL);
-    ms_checked_input_free(&analysis.checked);
-  }
-  ms_arena_free(&scratch);
-}
-
-static void analyze(MsArena *arena, MsSpan filename, Scan *scan) {
-  analyze_files(arena, filename, NULL, 0, scan);
-}
-
-/* Checks the pending files of the tree walk in batches: each batch is one program, so the standard library is
- * checked once for BATCH_FILES files instead of once per file. */
-static void analyze_pending(MsArena *arena, Scan *scan) {
-  for (size_t at = 0; at < scan->pending.len; at += BATCH_FILES) {
-    const size_t end = at + BATCH_FILES < scan->pending.len ? at + BATCH_FILES : scan->pending.len;
-    analyze_files(arena, scan->pending.ptr[at], scan->pending.ptr + at + 1, end - at - 1, scan);
-  }
-  ms_span_list_free(&scan->pending);
-  scan->pending = (MsSpanList){0};
-}
-
-/* Every `.ms` file below `dir` that no analysis covers yet: dot directories, `node_modules` and `vendor` are skipped.
- * The files are only listed here; `analyze_pending` checks them. */
 static int64_t entry_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   (void)env;
   const MsDirEntry *left = (const MsDirEntry *)(const void *)a;
@@ -134,16 +72,14 @@ static int64_t entry_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   return ms_span_compare(ms_string_span(&left->name), ms_string_span(&right->name));
 }
 
-static void list_tree(MsArena *arena, MsSpan dir, Scan *scan) {
+static void list_tree(MsArena *arena, MsSpan dir, MsSpan active_manifest, FileItems *files) {
   MsDirEntryList entries = {0};
   if (!ms_dir_list(dir, &entries)) {
     return;
   }
-  /* A project's files resolve against its own manifest (aliases, source root), so they are checked apart from the
-   * loose files around them. */
-  const bool project = ms_path_kind(ms_message_format(arena, "%S/ms.toml", dir, (MsSpan){0})) == MS_PATH_FILE;
-  if (project) {
-    analyze_pending(arena, scan);
+  const MsSpan maybe_manifest = ms_message_format(arena, "%S/ms.toml", dir, (MsSpan){0});
+  if (ms_path_kind(maybe_manifest) == MS_PATH_FILE) {
+    active_manifest = maybe_manifest;
   }
   ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(MsDirEntry), entry_order, NULL);
   for (size_t i = 0; i < entries.len; i++) {
@@ -154,22 +90,13 @@ static void list_tree(MsArena *arena, MsSpan dir, Scan *scan) {
     const MsSpan path = ms_message_format(arena, "%S/%S", dir, name);
     if (entries.ptr[i].kind == MS_PATH_DIRECTORY) {
       if (!ms_span_is_text(name, "node_modules") && !ms_span_is_text(name, "vendor")) {
-        list_tree(arena, path, scan);
+        list_tree(arena, path, active_manifest, files);
       }
-    } else if (entries.ptr[i].kind == MS_PATH_FILE && name.len > 3 && ms_span_ends_with_text(name, ".ms") &&
-               !path_set_contains(&scan->covered, path)) {
-      ms_span_list_push(&scan->pending, path);
+    } else if (entries.ptr[i].kind == MS_PATH_FILE && name.len > 3 && ms_span_ends_with_text(name, ".ms")) {
+      file_items_push(arena, files, (FileItem){.abs_path = path, .root = active_manifest.len > 0 ? active_manifest : path});
     }
   }
   ms_dir_entries_free(&entries);
-  if (project) {
-    analyze_pending(arena, scan);
-  }
-}
-
-static void analyze_tree(MsArena *arena, MsSpan dir, Scan *scan) {
-  list_tree(arena, dir, scan);
-  analyze_pending(arena, scan);
 }
 
 /* The directory of the nearest `ms.toml` at or above `dir`, or an empty span. */
@@ -187,131 +114,126 @@ static MsSpan manifest_dir(MsArena *arena, MsSpan dir) {
   return (MsSpan){0};
 }
 
-static void analyze_project(MsArena *arena, MsSpan cwd, Scan *scan) {
-  const MsSpan root = manifest_dir(arena, cwd);
-  if (root.len == 0) {
-    analyze_tree(arena, cwd, scan);
-    return;
-  }
-  const MsSpan manifest = ms_message_format(arena, "%S/ms.toml", root, (MsSpan){0});
-  MsSpanList members = {0};
-  MsProjectError error = {0};
-  bool found = false;
-  if (ms_project_workspace_members(arena, manifest, &members, &found, &error) && found) {
-    for (size_t i = 0; i < members.len; i++) {
-      analyze(arena, members.ptr[i], scan);
-    }
-  } else {
-    analyze(arena, manifest, scan);
-  }
-  analyze_tree(arena, root, scan); /* files the project does not import are searched too */
-}
-
-/* ---- the matches ---- */
-
-static MsSpan module_path(const Analysis *a, uint32_t module, MsSpan cwd) {
-  const MsCheckProgram *program = &a->checked.program;
-  const MsSpan file = ms_names_span(program->names, program->modules.ptr[module].file);
-  for (size_t i = 0; i < a->checked.graph.count; i++) {
-    if (ms_span_equal(a->checked.graph.modules[i].name, file)) {
-      return shown_path(a->checked.graph.modules[i].path, cwd);
-    }
-  }
-  return file;
-}
-
-static void classify(const MsCheckProgram *program, const MsOccurrence *entry, Candidate *out) {
-  out->kind = "fn";
-  out->kind_number = 12;
-  if (entry->symbol == 0 || program->symbols.ptr[entry->symbol].decl == NULL) {
-    return;
-  }
-  switch (program->symbols.ptr[entry->symbol].decl->kind) {
+static void classify_decl(const MsDecl *decl, const char **kind, int *kind_number) {
+  *kind = "fn";
+  *kind_number = 12;
+  switch ((MsDeclKind)decl->kind) {
   case MS_D_TYPE:
   case MS_D_ALIAS:
-    out->kind = "type";
-    out->kind_number = 5;
+    *kind = "type";
+    *kind_number = 5;
     break;
   case MS_D_INTERFACE:
-    out->kind = "type";
-    out->kind_number = 11;
+    *kind = "type";
+    *kind_number = 11;
     break;
   case MS_D_ENUM:
-    out->kind = "enum";
-    out->kind_number = 10;
+    *kind = "enum";
+    *kind_number = 10;
     break;
   case MS_D_CONST:
-    out->kind = "const";
-    out->kind_number = 14;
+    *kind = "const";
+    *kind_number = 14;
     break;
   default:
     break;
   }
 }
 
-/* For each module of a batch, the first file of the batch (in walk order) whose imports reach it: the root a
- * search of a single file would have used, so a match is described with the same uses. */
-static MsSpan *batch_roots(MsArena *arena, const Analysis *a, MsSpan first, const MsSpan *more, size_t more_count) {
-  const MsGraph *graph = &a->checked.graph;
-  MsSpan *roots = MS_ARENA_NEW_ARRAY(arena, MsSpan, graph->count + 1);
-  size_t *stack = MS_ARENA_NEW_ARRAY(arena, size_t, graph->count + 1);
-  for (size_t f = 0; f <= more_count; f++) {
-    const MsSpan file = f == 0 ? first : more[f - 1];
-    for (size_t m = 0; m < graph->count; m++) {
-      if (roots[m].len > 0 || !ms_span_equal(graph->modules[m].path, file)) {
-        continue;
+typedef struct WorkerBucket {
+  MsArena arena;
+  Candidates candidates;
+} WorkerBucket;
+
+typedef struct ScanCtx {
+  const FileItem *files;
+  MsSpan query;
+  MsSpan cwd;
+  WorkerBucket buckets[MS_PARALLEL_MAX_WORKERS];
+} ScanCtx;
+
+static void record_candidate(WorkerBucket *bucket, MsSpan root, MsSpan abs_path, MsSpan cwd, MsSpan source, MsSpan name,
+                             size_t offset, int rank, const char *kind, int kind_number, bool is_member) {
+  Candidate c = {.root = root,
+                 .abs_path = abs_path,
+                 .name = ms_arena_copy(&bucket->arena, name),
+                 .path = ms_arena_copy(&bucket->arena, shown_path(abs_path, cwd)),
+                 .rank = rank,
+                 .kind_number = kind_number,
+                 .kind = kind,
+                 .is_member = is_member};
+  ms_source_position(source, offset, &c.line, &c.column);
+  candidates_push(&bucket->arena, &bucket->candidates, c);
+}
+
+static void scan_method(WorkerBucket *bucket, MsArena *scratch, const MsNames *names, const FileItem *item, MsSpan cwd,
+                        MsSpan source, MsSpan query, MsSpan owner, const MsMethod *method) {
+  const MsSpan name = ms_names_span(names, method->func.name);
+  int rank = ms_symbol_name_rank(scratch, name, query);
+  if (owner.len > 0) {
+    const MsSpan qualified = ms_message_format(scratch, "%S.%S", owner, name);
+    const int qrank = ms_symbol_name_rank(scratch, qualified, query);
+    if (qrank >= 0 && (rank < 0 || qrank < rank)) {
+      rank = qrank;
+    }
+  }
+  if (rank >= 0) {
+    record_candidate(bucket, item->root, item->abs_path, cwd, source, name, method->pos.offset, rank, "fn", 12, true);
+  }
+}
+
+static void scan_file_worker(void *context, size_t worker, size_t index) {
+  ScanCtx *ctx = (ScanCtx *)context;
+  WorkerBucket *bucket = &ctx->buckets[worker];
+  const FileItem *item = &ctx->files[index];
+  MsBytes bytes = {0};
+  if (!ms_file_read(item->abs_path, &bytes)) {
+    return;
+  }
+  const MsSpan source = ms_bytes_span(&bytes);
+  MsArena scratch = ms_arena_new();
+  MsNames names;
+  ms_names_init(&names);
+  MsModule tree = {0};
+  MsDiag diag = {0};
+  if (!ms_parse(&scratch, &names, source, &tree, &diag)) {
+    MsDiag *diags = NULL;
+    size_t ndiags = 0;
+    tree = (MsModule){0};
+    (void)ms_parse_partial(&scratch, &names, source, &tree, &diags, &ndiags);
+  }
+  for (uint32_t d = 0; d < tree.ndecls; d++) {
+    const MsDecl *decl = tree.decls[d];
+    MsName dname = 0;
+    if (ms_decl_name(decl, &dname)) {
+      const MsSpan name = ms_names_span(&names, dname);
+      const int rank = ms_symbol_name_rank(&scratch, name, ctx->query);
+      if (rank >= 0) {
+        const char *kind = "fn";
+        int kind_number = 12;
+        classify_decl(decl, &kind, &kind_number);
+        /* A non-exported top-level declaration can only be referenced within its own file. */
+        const MsSpan root = decl->is_exported ? item->root : item->abs_path;
+        record_candidate(bucket, root, item->abs_path, ctx->cwd, source, name, decl->name_pos.offset, rank, kind,
+                         kind_number, false);
       }
-      size_t top = 0;
-      stack[top++] = m;
-      roots[m] = file;
-      while (top > 0) {
-        const MsGraphModule *module = &graph->modules[stack[--top]];
-        for (size_t i = 0; i < module->syntax.nimports; i++) {
-          const int32_t target = module->targets[i];
-          if (target != MS_NO_MODULE && roots[target].len == 0) {
-            roots[target] = file;
-            stack[top++] = (size_t)target;
-          }
+      if (decl->kind == MS_D_INTERFACE) {
+        for (uint32_t m = 0; m < decl->u.iface.methods.len; m++) {
+          scan_method(bucket, &scratch, &names, item, ctx->cwd, source, ctx->query, name,
+                      decl->u.iface.methods.ptr[m]);
         }
       }
+    } else if (decl->kind == MS_D_IMPL) {
+      const MsSpan owner = decl->u.impl.receiver != NULL ? ms_names_span(&names, decl->u.impl.receiver->name) : (MsSpan){0};
+      for (uint32_t m = 0; m < decl->u.impl.methods.len; m++) {
+        scan_method(bucket, &scratch, &names, item, ctx->cwd, source, ctx->query, owner,
+                    decl->u.impl.methods.ptr[m]);
+      }
     }
   }
-  return roots;
-}
-
-/* The root that describes module `module`: `roots` (from `batch_roots`) names it in a batch. */
-static MsSpan module_file(const Analysis *a, uint32_t module, const MsSpan *roots, MsSpan fallback) {
-  if (roots == NULL) {
-    return fallback;
-  }
-  const MsCheckProgram *program = &a->checked.program;
-  const MsSpan file = ms_names_span(program->names, program->modules.ptr[module].file);
-  for (size_t i = 0; i < a->checked.graph.count; i++) {
-    if (ms_span_equal(a->checked.graph.modules[i].name, file)) {
-      return roots[i].len > 0 ? roots[i] : fallback;
-    }
-  }
-  return fallback;
-}
-
-static void collect(MsArena *arena, Scan *scan, MsSpan root, Analysis *a, const MsSpan *roots) {
-  const MsCheckProgram *program = &a->checked.program;
-  for (size_t i = 0; i < a->index.len; i++) {
-    const MsOccurrence *entry = &a->index.ptr[i];
-    if (!entry->declaration || (entry->symbol == 0 && entry->id.kind != MS_ID_METHOD && entry->id.kind != MS_ID_OPERATION)) {
-      continue;
-    }
-    const int rank = ms_symbol_name_rank(arena, entry->name, scan->query);
-    if (rank < 0) {
-      continue;
-    }
-    Candidate candidate = {.root = ms_arena_copy(arena, module_file(a, entry->module, roots, root)), .name = ms_arena_copy(arena, entry->name), .entry = entry, .rank = rank,
-                           .path = ms_arena_copy(arena, module_path(a, entry->module, scan->cwd))};
-    ms_source_position(program->modules.ptr[entry->module].source, entry->offset, &candidate.line, &candidate.column);
-    classify(program, entry, &candidate);
-    candidate.entry = NULL;
-    candidates_push(arena, &scan->candidates, candidate);
-  }
+  ms_names_free(&names);
+  ms_arena_free(&scratch);
+  ms_bytes_free(&bytes);
 }
 
 static int64_t compare_candidate(uint8_t *env, const uint8_t *left, const uint8_t *right) {
@@ -320,6 +242,9 @@ static int64_t compare_candidate(uint8_t *env, const uint8_t *left, const uint8_
   const Candidate *b = (const Candidate *)(const void *)right;
   if (a->rank != b->rank) {
     return a->rank - b->rank;
+  }
+  if (a->is_member != b->is_member) {
+    return a->is_member ? 1 : -1;
   }
   const int64_t by_name = ms_span_compare(a->name, b->name);
   if (by_name != 0) {
@@ -341,6 +266,19 @@ static int64_t compare_candidate(uint8_t *env, const uint8_t *left, const uint8_
 static bool same_place(const Candidate *a, const Candidate *b) {
   return ms_span_equal(a->path, b->path) && a->line == b->line && a->column == b->column &&
          ms_span_equal(a->name, b->name);
+}
+
+/* ---- Phase 2: on-demand description of the top `limit` matches ---- */
+
+static MsSpan module_path(const Analysis *a, uint32_t module, MsSpan cwd) {
+  const MsCheckProgram *program = &a->checked.program;
+  const MsSpan file = ms_names_span(program->names, program->modules.ptr[module].file);
+  for (size_t i = 0; i < a->checked.graph.count; i++) {
+    if (ms_span_equal(a->checked.graph.modules[i].name, file)) {
+      return shown_path(a->checked.graph.modules[i].path, cwd);
+    }
+  }
+  return file;
 }
 
 static MsSpan place(MsArena *arena, MsSpan path, size_t line, size_t column) {
@@ -429,22 +367,23 @@ static MsSpan effects_of(MsArena *arena, const Candidate *c) {
         ms_strbuild_append(&out, entity->permits.ptr[p]);
       }
     }
-    const MsSpan text = ms_message_take_builder(arena, &out);
-    return text;
+    return ms_message_take_builder(arena, &out);
   }
   return (MsSpan){0};
 }
 
 static MsSymbolMatch describe(MsArena *arena, const Candidate *c, MsSpan cwd) {
   const MsCheckProgram *program = &c->analysis->checked.program;
-  /* The name is copied: the checked program that owns `entry` is freed before the matches are printed. */
-  MsSymbolMatch match = {.name = ms_arena_copy(arena, c->entry->name), .kind = ms_span_of_text(c->kind),
-                         .rank = (size_t)c->rank, .project = true,
+  MsSymbolMatch match = {.name = ms_arena_copy(arena, c->entry->name),
+                         .kind = ms_span_of_text(c->kind),
+                         .rank = (size_t)c->rank,
+                         .project = true,
+                         .is_member = c->is_member,
                          .definition = place(arena, c->path, c->line, c->column)};
   if (c->entry->ty != MS_TY_NONE && !ms_ty_is_invalid(&program->types, c->entry->ty)) {
-    /* A function reads as its declaration header, formatted like the source (modes and `&` results included). */
-    const MsSpan header = !ms_cstr_equal(c->kind, "fn") ? (MsSpan){0}
-                          : ms_declaration_header(arena, program->modules.ptr[c->entry->module].source, c->entry->offset);
+    const MsSpan header = !ms_cstr_equal(c->kind, "fn")
+                              ? (MsSpan){0}
+                              : ms_declaration_header(arena, program->modules.ptr[c->entry->module].source, c->entry->offset);
     if (header.len > 0) {
       match.type = header;
       match.effects = effects_of(arena, c);
@@ -463,7 +402,6 @@ static MsSymbolMatch describe(MsArena *arena, const Candidate *c, MsSpan cwd) {
   return match;
 }
 
-/* Points `c` at its entry in a fresh analysis of its file. */
 static bool rebind(Candidate *c, Analysis *a, MsSpan cwd) {
   for (size_t i = 0; i < a->index.len; i++) {
     const MsOccurrence *entry = &a->index.ptr[i];
@@ -481,8 +419,34 @@ static bool rebind(Candidate *c, Analysis *a, MsSpan cwd) {
   return false;
 }
 
-MsSymbolMatches ms_search_project(MsArena *arena, MsSpan query, size_t limit, size_t *total) {
+static Analysis *load_cached(Analysis *cache, size_t *cache_len, size_t cache_cap, const MsStdCache *std, MsSpan root) {
+  for (size_t i = 0; i < *cache_len; i++) {
+    if (ms_span_equal(cache[i].root, root)) {
+      return cache[i].loaded ? &cache[i] : NULL;
+    }
+  }
+  if (*cache_len >= cache_cap) {
+    return NULL;
+  }
+  Analysis *a = &cache[(*cache_len)++];
+  *a = (Analysis){.arena = ms_arena_new(), .root = root};
+  a->checked.std_cache = std;
+  a->checked.skip_own = true;
+  const MsLoadOptions options = {.tests = true, .project_sources = true, .recover = true};
+  (void)ms_checked_input_load_with(&a->arena, &a->checked, root, MS_INPUT_ANALYSIS, &options);
+  if (!a->checked.checked) {
+    ms_checked_input_free(&a->checked);
+    return NULL;
+  }
+  a->index = ms_occurrence_index(&a->arena, &a->checked.program, NULL);
+  ms_inspect_collect(&a->arena, &a->checked.program, false, &a->inspection);
+  a->loaded = true;
+  return a;
+}
+
+MsSymbolMatches ms_search_project_scan(MsArena *arena, MsSpan query, size_t limit, MsProjectScan *scan, size_t *total) {
   MsSymbolMatches matches = {0};
+  *scan = (MsProjectScan){0};
   *total = 0;
   MsString current = {0};
   if (!ms_dir_current(&current)) {
@@ -490,11 +454,37 @@ MsSymbolMatches ms_search_project(MsArena *arena, MsSpan query, size_t limit, si
   }
   const MsSpan cwd = ms_arena_copy(arena, ms_string_span(&current));
   ms_string_release(&current);
-  MsStdCache *std = ms_std_cache_new();
-  Scan scan = {.query = query, .cwd = cwd, .std = std};
-  analyze_project(arena, cwd, &scan);
-  Candidates candidates = scan.candidates;
-  path_set_free(&scan.covered);
+  scan->cwd = cwd;
+
+  const MsSpan root_dir = manifest_dir(arena, cwd);
+  const MsSpan scan_dir = root_dir.len > 0 ? root_dir : cwd;
+  const MsSpan root_manifest = root_dir.len > 0 ? ms_message_format(arena, "%S/ms.toml", root_dir, (MsSpan){0}) : (MsSpan){0};
+
+  FileItems files = {0};
+  list_tree(arena, scan_dir, root_manifest, &files);
+  if (files.len == 0) {
+    return matches;
+  }
+
+  ScanCtx ctx = {.files = files.ptr, .query = query, .cwd = cwd};
+  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+    ctx.buckets[w].arena = ms_arena_new();
+  }
+  (void)ms_parallel_for(files.len, 4, scan_file_worker, &ctx);
+
+  Candidates candidates = {0};
+  for (size_t w = 0; w < MS_PARALLEL_MAX_WORKERS; w++) {
+    for (size_t i = 0; i < ctx.buckets[w].candidates.len; i++) {
+      Candidate c = ctx.buckets[w].candidates.ptr[i];
+      c.name = ms_arena_copy(arena, c.name);
+      c.path = ms_arena_copy(arena, c.path);
+      candidates_push(arena, &candidates, c);
+    }
+    ms_arena_free(&ctx.buckets[w].arena);
+  }
+  if (candidates.len == 0) {
+    return matches;
+  }
   if (candidates.len > 1) {
     ms_sort((uint8_t *)candidates.ptr, candidates.len, sizeof(Candidate), compare_candidate, NULL);
   }
@@ -506,19 +496,62 @@ MsSymbolMatches ms_search_project(MsArena *arena, MsSpan query, size_t limit, si
     candidates.ptr[kept++] = candidates.ptr[i];
   }
   *total = kept;
-  /* Only the matches shown are described: each one's file is analysed again, one file at a time. */
-  for (size_t i = 0; i < kept && i < limit; i++) {
-    MsArena scratch = ms_arena_new();
-    Analysis analysis;
-    Candidate *c = &candidates.ptr[i];
-    if (load(&scratch, std, c->root, &analysis)) {
-      if (rebind(c, &analysis, cwd)) {
-        ms_symbol_matches_push(arena, &matches, describe(arena, c, cwd));
-      }
-      ms_checked_input_free(&analysis.checked);
+  scan->candidates = candidates.ptr;
+  scan->count = kept;
+
+  const size_t take = kept < limit ? kept : limit;
+  for (size_t i = 0; i < take; i++) {
+    const Candidate *c = &candidates.ptr[i];
+    ms_symbol_matches_push(arena, &matches,
+                           (MsSymbolMatch){.name = c->name,
+                                           .kind = ms_span_of_text(c->kind),
+                                           .definition = place(arena, c->path, c->line, c->column),
+                                           .rank = (size_t)c->rank,
+                                           .candidate_index = i,
+                                           .project = true,
+                                           .is_member = c->is_member});
+  }
+  return matches;
+}
+
+void ms_search_project_describe(MsArena *arena, const MsProjectScan *scan, MsSymbolMatch *matches, size_t count) {
+  if (scan->candidates == NULL || scan->count == 0 || count == 0) {
+    return;
+  }
+  size_t project_count = 0;
+  for (size_t i = 0; i < count; i++) {
+    if (matches[i].project && matches[i].candidate_index < scan->count) {
+      project_count++;
     }
-    ms_arena_free(&scratch);
+  }
+  if (project_count == 0) {
+    return;
+  }
+  Candidate *candidates = (Candidate *)scan->candidates;
+  MsStdCache *std = ms_std_cache_new();
+  const size_t cache_cap = project_count * 2;
+  Analysis *cache = MS_ARENA_NEW_ARRAY(arena, Analysis, cache_cap);
+  size_t cache_len = 0;
+  for (size_t i = 0; i < count; i++) {
+    if (!matches[i].project || matches[i].candidate_index >= scan->count) {
+      continue;
+    }
+    Candidate *c = &candidates[matches[i].candidate_index];
+    Analysis *a = load_cached(cache, &cache_len, cache_cap, std, c->root);
+    bool bound = a != NULL && rebind(c, a, scan->cwd);
+    if (!bound && !ms_span_equal(c->root, c->abs_path)) {
+      a = load_cached(cache, &cache_len, cache_cap, std, c->abs_path);
+      bound = a != NULL && rebind(c, a, scan->cwd);
+    }
+    if (bound) {
+      matches[i] = describe(arena, c, scan->cwd);
+    }
+  }
+  for (size_t i = 0; i < cache_len; i++) {
+    if (cache[i].loaded) {
+      ms_checked_input_free(&cache[i].checked);
+    }
+    ms_arena_free(&cache[i].arena);
   }
   ms_std_cache_free(std);
-  return matches;
 }

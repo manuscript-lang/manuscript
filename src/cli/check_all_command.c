@@ -10,6 +10,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "base/strbuild.h"
 #include "cli/check_command.h"
 #include "cli/fmt_command.h"
@@ -296,11 +297,13 @@ int ms_check_all_command(int argc, char **argv) {
   Step steps[MAX_STEPS];
   MsCheckCaptured types_res = {0};
   MsCheckCaptured lint_res = {0};
+  ms_progress_begin(options.json);
   ms_check_run_types_and_lint(&arena, input, options.deny_warnings, &types_res, &lint_res);
   steps[0] = step_from_capture(&arena, "types", types_res.status, types_res.duration_ns, types_res.out, types_res.err);
   const bool check_passed = ms_span_is_text(ms_span_of_text(steps[0].status), "passed");
   MsSpan fmt_out = {0}, fmt_err = {0};
   const int64_t fmt_start = now_ns();
+  ms_progress_phase("Checking formatting");
   const int fmt_code = ms_fmt_run_check_json(&arena, input, &fmt_out, &fmt_err);
   steps[1] = step_from_capture(&arena, "fmt", fmt_code, now_ns() - fmt_start, fmt_out, fmt_err);
   steps[2] = check_passed
@@ -310,12 +313,14 @@ int ms_check_all_command(int argc, char **argv) {
     if (check_passed) {
       MsSpan test_out = {0}, test_err = {0};
       const int64_t test_start = now_ns();
+      ms_progress_phase("Running tests");
       const int test_code = ms_test_run_json(&arena, input, &test_out, &test_err);
       steps[3] = step_from_capture(&arena, "test", test_code, now_ns() - test_start, test_out, test_err);
     } else {
       steps[3] = skipped("test", "types failed");
     }
   }
+  ms_progress_end();
   const size_t count = options.with_test ? MAX_STEPS : MAX_STEPS - 1;
   bool ok = true;
   for (size_t i = 0; i < count; i++) {

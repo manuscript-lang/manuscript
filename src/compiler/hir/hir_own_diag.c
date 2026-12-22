@@ -2,6 +2,7 @@
 #include "compiler/hir/hir_internal.h"
 #include <stdlib.h>
 #include "base/alloc.h"
+#include "base/progress.h"
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"
@@ -666,6 +667,7 @@ void ms_hir_check(MsCheckProgram *program) {
     hir_mark_escaping_values(program, hir);
     hir_compute_result_borrows(program, hir);
     for (size_t i = 0; i < hir->funcs.len; i++) {
+      ms_progress_items("Checking ownership", "functions", (uint32_t)(i + 1), (uint32_t)hir->funcs.len, 0);
       HirDiagList diags = {0};
       (void)hir_own_func_in(program, hir, &hir->funcs.ptr[i], NULL,
                             checked_clean && hir->funcs.ptr[i].module < program->user_modules ? &diags : NULL);

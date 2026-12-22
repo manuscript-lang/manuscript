@@ -1,4 +1,5 @@
 /* compiler/check/check.c: checker entry point, diagnostic ordering/fixes, facts, std cache, and lazy std bodies. */
+#include "base/progress.h"
 #include "compiler/check/check_internal.h"
 #include "base/alloc.h"
 #include "base/chars.h"
@@ -433,6 +434,7 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
   program->stage = MS_STAGE_WALK;
   if (opts->lazy_std) defer_std_bodies(program);
   for (uint32_t i = 0; i < program->modules.len; i++) {
+    ms_progress_items("Checking", "modules", i + 1, (uint32_t)program->modules.len, 0);
     ms_check_bodies(program, i, i < program->user_modules ? graph->modules[i].source : (MsSpan){0});
   }
   if (opts->lazy_std) restore_reached(program);

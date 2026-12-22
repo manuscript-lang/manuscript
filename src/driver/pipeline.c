@@ -15,6 +15,7 @@
 #include "base/file.h"
 #include "base/path.h"
 #include "base/process.h"
+#include "base/progress.h"
 #include "base/sort.h"
 #include "compiler/link/link.h"
 #include "compiler/llvm/llvm_inproc.h"
@@ -480,6 +481,7 @@ static bool link_objects(const MsLinkCacheRequest *job, const LinkTools *tools, 
   const LinkRequest req = {.object = inputs->ptr[0], .inputs = inputs->ptr + 1, .input_count = inputs->len - 1,
                            .output = job->output, .temporary = job->temporary};
   MsStrBuild why = ms_strbuild_new();
+  ms_progress_phase("Linking");
   bool ok = link_executable(&link, &req, &why) || fail(error, "", ms_strbuild_span(&why));
   ms_strbuild_free(&why); ms_span_list_free(inputs);
   return ok;

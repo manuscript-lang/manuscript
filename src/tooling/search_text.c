@@ -69,3 +69,24 @@ size_t ms_text_edit_distance(MsArena *arena, MsSpan a, MsSpan b, size_t limit) {
   }
   return d[a.len * cols + b.len];
 }
+
+static bool is_inflection_pair(MsSpan longer, MsSpan shorter) {
+  if (shorter.len < 3 || longer.len <= shorter.len || longer.len - shorter.len > 3) {
+    return false;
+  }
+  if (ms_span_starts_with(longer, shorter)) {
+    const MsSpan tail = ms_span_of(longer.ptr + shorter.len, longer.len - shorter.len);
+    return ms_span_is_text(tail, "s") || ms_span_is_text(tail, "es") || ms_span_is_text(tail, "ed") ||
+           ms_span_is_text(tail, "d") || ms_span_is_text(tail, "ing") || ms_span_is_text(tail, "er");
+  }
+  if (shorter.ptr[shorter.len - 1] == 'y' && longer.len == shorter.len + 2 &&
+      ms_span_equal(ms_span_of(longer.ptr, shorter.len - 1), ms_span_of(shorter.ptr, shorter.len - 1)) &&
+      ms_span_ends_with_text(longer, "ies")) {
+    return true;
+  }
+  return false;
+}
+
+bool ms_text_is_inflection(MsSpan a, MsSpan b) {
+  return is_inflection_pair(a, b) || is_inflection_pair(b, a);
+}

@@ -3,11 +3,11 @@
 ms_library(ms_base base
   SOURCES
     alloc.c heap.c heap_large.c heap_os.c sort.c arena.c desc.c dylib.c file.c intern.c list.c map.c
-    cache.c path.c process.c sha256.c sha256_hw.c float_parse.c fmt.c
+    cache.c path.c process.c progress.c sha256.c sha256_hw.c float_parse.c fmt.c
     search.c string.c table.c utf8.c wide.c
   LINK uv)
 
-foreach(unit safe alloc heap value map search cache sha256)
+foreach(unit safe alloc heap value map search cache sha256 progress)
   ms_executable(${unit}_unit base SOURCES ${unit}_unit.c LINK ms_base)
   add_test(NAME base_${unit} COMMAND ${unit}_unit)
 endforeach()
