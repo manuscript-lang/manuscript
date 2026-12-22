@@ -401,6 +401,7 @@ int main(void) {
         "fn apply[T](f fn(T) Int, x T) Int { return f(x) }\nfn takes_var(var s &String) Int {\n\ts = \"x\"\n\treturn 1\n}\nfn main() Int {\n\ts := \"hi\"\n\treturn apply(takes_var, s)\n}\n",
         "fn plain(x Int) Int { return x }\nfn main() Int { return plain[Int](1) }\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\ntype Holder { r Res\ns String }\nfn steal(var h &Holder) Res { part := h.r\nreturn part }\n",
+        "fn apply[T](f fn(T) Int, x T) Int { return f(x) }\nfn main() Int {\n\ts := \"hi\"\n\treturn apply(fn(var a &String) Int {\n\t\ta = \"x\"\n\t\treturn 1\n\t}, s)\n}\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

@@ -489,7 +489,6 @@ static bool local_used_or_written_from(const HirFunc *fn, const HirPlaceIndex *p
   }
   return false;
 }
-
 static void check_borrow_conflict(const HirFunc *fn, const HirPlaceIndex *pix, const ActiveBorrowList *sites,
                                   const uint64_t *cur_borrows, HirBlock bi, uint32_t si, const uint64_t *live_out_bi,
                                   const uint32_t *pslot, uint32_t nplaces, HirPlaceId pid, bool is_var_borrow,
@@ -700,7 +699,8 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         }
         if (s.rvalue.kind == HRV_USE && s.rvalue.a.mode == HIR_MOVE && s.rvalue.a.place < nplaces) {
           const HirPlace mp = fn->places.ptr[s.rvalue.a.place];
-          const bool inc_w = ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[mp.root].ty)) != MS_TY_ALTERNATIVE;
+          if (mp.proj_len > 0 && mp.root < pix->nlocals) pix->proj_moved[mp.root] |= 2;
+          bool inc_w = true; for (uint32_t k = 0; (fn->locals.ptr[mp.root].flags & HIR_LF_VAR) != 0 && k < mp.proj_len && inc_w; k++) inc_w = fn->projs.ptr[mp.proj_at + k].kind != HP_CASE;
           if (mp.proj_len > 0 && (fn->locals.ptr[mp.root].flags & (HIR_LF_TEMP | HIR_LF_PARAM)) == 0 &&
               !local_used_or_written_from(fn, pix, bi, si + 1, mp.root, live_out_bi, pslot, nplaces, inc_w)) {
             const HirPlaceId rp = mp.root < pix->nlocals ? pix->root[mp.root] : HIR_NO_PLACE;
@@ -759,7 +759,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   const uint32_t end_si = (uint32_t)bb->stmts.len;
   if (t->kind == HT_RETURN) {
     consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
-    hir_check_var_param_refill(prog, fn, pix->root, pix->proj_moved, pix->nlocals, ms->st, t->pos, diags);
+    hir_check_var_param_refill(prog, fn, pix->root, pix->proj_moved, pix->nlocals, nplaces, ms->st, t->pos, diags);
   } else if (t->kind == HT_CALL) {
     consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
     for (uint32_t i = 0; i < t->nargs; i++) {

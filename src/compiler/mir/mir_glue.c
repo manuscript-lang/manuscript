@@ -274,7 +274,7 @@ static uint32_t clone_alt(const GlCx *cx) {
     for (uint32_t f = 0; f < nfields; f++) {
       const MirTy fty = def->cases[i].fields[f].ty; const MirValue value = mir_b_alt_get(&b, src, alt, i, f, fty);
       const bool is_tail = any_chain && tails[i].some && tails[i].field == f;
-      const bool borrowed_f = mir_owns(def->borrowed, i) || def->cases[i].fields[f].borrowed;
+      const bool borrowed_f = def->cases[i].fields[f].borrowed;
       tail_value = is_tail ? value : tail_value; fields[f] = (is_tail || borrowed_f) ? value : mir_b_clone(&b, value, fty);
     }
     const MirValue built = gl_alt_new(&b, alt, i, fields, nfields, cx->ty);
