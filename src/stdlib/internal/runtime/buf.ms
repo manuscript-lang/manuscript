@@ -76,19 +76,9 @@ fn hold Buf[T].at(index UInt) &T {
 	return buf_view_at[T](self.ptr, self.len, index)
 }
 
-// Returns the mutable address of element `index`, copying a view to owned storage
-// first.
+// Returns the mutable address of element `index`.
 fn var Buf[T].slot(index UInt) Ptr[T] {
-	len := self.len
-	if self.cap != 0 { return buf_slot_at[T](self.ptr, len, index) }
-
-	if len != 0 {
-		owned := grow_storage[T](self.ptr, len, 0, 0, len)
-		self.ptr = owned.ptr
-		self.cap = owned.cap
-	}
-
-	return buf_slot_at[T](self.ptr, len, index)
+	return buf_slot_at[T](self.ptr, self.len, index)
 }
 
 // Appends `value`, growing the buffer (initial capacity `min_cap`, then doubling).
@@ -123,15 +113,7 @@ fn var Buf[T].reserve(extra UInt, min_cap UInt = 4) Void {
 
 // Overwrites the element at `index` in place, dropping the previous value.
 fn var Buf[T].set_at(index UInt, value T) Void {
-	len := self.len
-
-	if self.cap == 0 and len != 0 {
-		owned := grow_storage[T](self.ptr, len, 0, 0, len)
-		self.ptr = owned.ptr
-		self.cap = owned.cap
-	}
-
-	slot := buf_slot_at[T](self.ptr, len, index)
+	slot := buf_slot_at[T](self.ptr, self.len, index)
 
 	if buf_is_plain[T]() {
 		ptr_init[T](slot, value)
@@ -144,22 +126,7 @@ fn var Buf[T].set_at(index UInt, value T) Void {
 
 // Replaces the element at `index` in place and returns the previous value.
 fn var Buf[T].replace_at(index UInt, value T) T {
-	len := self.len
-
-	if self.cap != 0 {
-		slot := buf_slot_at[T](self.ptr, len, index)
-		old := ptr_take[T](slot)
-		ptr_init[T](slot, value)
-		return old
-	}
-
-	if len != 0 {
-		owned := grow_storage[T](self.ptr, len, 0, 0, len)
-		self.ptr = owned.ptr
-		self.cap = owned.cap
-	}
-
-	slot := buf_slot_at[T](self.ptr, len, index)
+	slot := buf_slot_at[T](self.ptr, self.len, index)
 	old := ptr_take[T](slot)
 	ptr_init[T](slot, value)
 	return old
@@ -170,13 +137,6 @@ fn var Buf[T].swap_at(i, j UInt) Void {
 	if not buf_is_plain[T]() and i == j { return }
 
 	len := self.len
-
-	if self.cap == 0 and len != 0 {
-		owned := grow_storage[T](self.ptr, len, 0, 0, len)
-		self.ptr = owned.ptr
-		self.cap = owned.cap
-	}
-
 	ptr := self.ptr
 	slot_a := buf_slot_at[T](ptr, len, i)
 	slot_b := buf_slot_at[T](ptr, len, j)
