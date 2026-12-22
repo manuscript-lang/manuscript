@@ -931,7 +931,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
           const MsTy bty = os_has(&st, br, OS_BORROWED) ? ms_ty_unref(&prog->types, fn->locals.ptr[br].ty) : MS_TY_NONE;
           const uint32_t op0 = os_has(&st, br, OS_BORROWED) && st.orig_params[br] != 0 ? (uint32_t)__builtin_ctzll(st.orig_params[br]) : UINT32_MAX;
-          const bool err_bor = br < fn->nparams || op0 < fn->nparams ||
+          const bool err_bor = br < fn->nparams ||
+              (op0 < fn->nparams && hir_ty_can_hold_error(prog, fn->locals.ptr[op0].ty, 0)) ||
               (ms_ty_arg_count(&prog->types, bty) > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, ms_ty_args(&prog->types, bty)[0]), MS_BUILTIN_Error));
           if (os_has(&st, br, OS_BORROWED) && !reported_move[br] && err_bor && ms_ty_is(&prog->types, bty, MS_BUILTIN_Result)) {
             reported_move[br] = true;

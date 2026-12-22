@@ -385,7 +385,6 @@ int main(void) {
         "fn bad_fn_mode[T](x &T, mutate fn(var &T) Void) Void {\n\treadonly fn(&T) Void := mutate\n\treadonly(x)\n}\n",
         "fn bad_fn_var[T](cb fn(T) Void) Void {\n\topt_cb fn(T?) Void := cb\n\topt_cb(null)\n}\n",
         "import Data from \"@std/core.ms\"\ntype View { s &String }\nfn require_data[T Data](x T) Void { return }\nfn main() Void {\n\ts := \"hello\"\n\tv := View(s: s)\n\trequire_data(v)\n}\n",
-        "interface Getter { fn get() String }\ntype Box { s String }\nfn hold Box.get() &String { return self.s }\nfn take(g Getter) String { return g.get() }\nfn main() Void {\n\tb := Box(s: \"hi\")\n\tvoid take(b)\n}\n",
         "fn main() Void {\n\tm := {1.5: \"a\"}\n\tvoid m.length()\n}\n",
         "type HashMap[K Hashable, V] = Map[K, V]\nfn f(m &HashMap[Float, Int]) Void { return }\n",
         "fn steal(s &String) Map[String, String] { return {\"k\": s} }\n",

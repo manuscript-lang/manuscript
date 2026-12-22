@@ -12,6 +12,26 @@ static void set_use_move(MsCheckProgram *prog, uint32_t mod, MsNode ast) {
   if (f->uses != NULL && ast < f->node_count) f->uses[ast] = MS_USE_MOVE;
 }
 
+bool hir_ty_can_hold_error(MsCheckProgram *prog, MsTy ty, int depth) {
+  if (ty == MS_TY_NONE || depth > 8) return false;
+  const MsTy u = ms_ty_unref(&prog->types, ty);
+  if (ms_ty_is(&prog->types, u, MS_BUILTIN_Error) || ms_ty_is(&prog->types, u, MS_BUILTIN_Result)) return true;
+  const size_t na = ms_ty_arg_count(&prog->types, u);
+  const MsTy *args = ms_ty_args(&prog->types, u);
+  for (size_t i = 0; i < na; i++) if (hir_ty_can_hold_error(prog, args[i], depth + 1)) return true;
+  const MsDef *def = ms_check_def_of(prog, u);
+  if (def == NULL) return false;
+  for (size_t i = 0; i < def->fields.len; i++) {
+    if (hir_ty_can_hold_error(prog, ms_check_part_type(prog, u, def, def->fields.ptr[i].ty), depth + 1)) return true;
+  }
+  for (size_t i = 0; i < def->cases.len; i++) {
+    for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
+      if (hir_ty_can_hold_error(prog, ms_check_part_type(prog, u, def, def->cases.ptr[i].fields.ptr[f].ty), depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
 /* ---- 1. Escape marking for closures & bound methods (runs before hir_own) ---- */
 
 static bool call_holds_fn_arg(MsCheckProgram *prog, const MsCall *call, MsTy arg_ty, MsTy dst_ty) {

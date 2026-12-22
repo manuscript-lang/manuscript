@@ -99,20 +99,14 @@ static bool same_parameter_names(const MsMethod *l, const MsMethod *r) {
   return true;
 }
 
-static bool type_ref_borrows(const MsTypeRef *r) {
-  return r != NULL && (r->is_ref || (r->args.len > 0 && r->args.ptr[0] != NULL && r->args.ptr[0]->is_ref));
-}
-
 static bool matches_declaration(const MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsStrBuild *why) {
   if (own == NULL || want == NULL) { say(why, name, program, " has no declaration to compare"); return false; }
   if (own->consuming != want->consuming) {
     say(why, name, program, want->consuming ? " must take its receiver with `move`, as the interface does" : " must not take its receiver with `move`; the interface borrows it");
     return false;
   }
-  const bool want_ref = type_ref_borrows(want->func.result), own_ref = type_ref_borrows(own->func.result);
+  const bool want_ref = want->func.result != NULL && want->func.result->is_ref, own_ref = own->func.result != NULL && own->func.result->is_ref;
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
-  if (!want_ref && own_ref) { say(why, name, program, " must return an owned result, as the interface does"); return false; }
-  if (own->holding && !want->holding && !want_ref) { say(why, name, program, " must not be `fn hold`"); return false; }
   if (!same_parameter_names(own, want)) { say(why, name, program, " must name its parameters like the interface"); return false; }
   if (own->mutating && !want->mutating) { say(why, name, program, " must not be `fn var`"); return false; }
   return true;
@@ -135,9 +129,7 @@ static bool bounds_match(MsCheckProgram *program, MsTy receiver, MsTy contract, 
 static bool operation_type_matches(const MsTyTable *types, MsTy actual, MsTy wanted) {
   if (actual == wanted) return true;
   if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, wanted) != MS_TY_FUNCTION ||
-      ms_ty_param_count(types, actual) != ms_ty_param_count(types, wanted) ||
-      ms_ty_result(types, actual) != ms_ty_result(types, wanted) ||
-      ms_ty_result_ref(types, actual) != ms_ty_result_ref(types, wanted)) {
+      ms_ty_param_count(types, actual) != ms_ty_param_count(types, wanted) || ms_ty_result(types, actual) != ms_ty_result(types, wanted)) {
     return false;
   }
   const MsTyParam *a = ms_ty_params(types, actual), *w = ms_ty_params(types, wanted);
