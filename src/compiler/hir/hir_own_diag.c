@@ -832,3 +832,23 @@ bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats
   }
   return ok;
 }
+
+void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots,
+                                const uint8_t *proj_moved, uint32_t nlocals, const uint8_t *st, MsPos pos,
+                                HirDiagList *diags) {
+  if (diags == NULL) return;
+  for (uint32_t p = 0; p < fn->nparams && p < nlocals; p++) {
+    const uint16_t pf = fn->locals.ptr[p].flags;
+    const HirPlaceId pr = roots[p];
+    if ((pf & (HIR_LF_VAR | HIR_LF_MOVE)) != HIR_LF_VAR || proj_moved[p] == 0 || pr == HIR_NO_PLACE ||
+        (st[pr] != HSTATE_MOVED && st[pr] != HSTATE_MAYBE)) continue;
+    for (uint32_t j = 0; j < fn->places.len; j++) {
+      const HirPlace pl = fn->places.ptr[j];
+      if (pl.root == p && pl.proj_len > 0 && (st[j] == HSTATE_MOVED || st[j] == HSTATE_MAYBE) &&
+          ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, pl.ty)) {
+        hir_diag_list_push(diags, (HirDiag){.kind = HDIAG_USE_AFTER_MOVE, .module = fn->module, .place = pr, .pos = pos});
+        break;
+      }
+    }
+  }
+}

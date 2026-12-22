@@ -396,6 +396,11 @@ int main(void) {
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn f(xs &List[Res]) Void {\n\talias := xs\n\tfor r in alias { void r.id }\n}\n",
         "fn bad_ref[T Comparable](hold y &T, x &T) &T { return x }\n",
         "type HashList[T Hashable] = List[T]\nfn f(xs HashList[Float]) Void { return }\n",
+        "import Data from \"@std/core.ms\"\nfn need_data[T Data](x T) Void { void x }\nfn bad(f Array[fn() Int, 2]) Void { need_data(f) }\n",
+        "fn need_clone[T Clonable](x T) Void { void x }\nfn bad[T](a Array[T, 2]) Void { need_clone(a) }\n",
+        "fn apply[T](f fn(T) Int, x T) Int { return f(x) }\nfn takes_var(var s &String) Int {\n\ts = \"x\"\n\treturn 1\n}\nfn main() Int {\n\ts := \"hi\"\n\treturn apply(takes_var, s)\n}\n",
+        "fn plain(x Int) Int { return x }\nfn main() Int { return plain[Int](1) }\n",
+        "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\ntype Holder { r Res\ns String }\nfn steal(var h &Holder) Res { part := h.r\nreturn part }\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

@@ -465,11 +465,11 @@ static bool local_live_from(const HirFunc *fn, const HirPlaceIndex *pix, HirBloc
   }
   return false;
 }
-
 static bool local_used_or_written_from(const HirFunc *fn, const HirPlaceIndex *pix, HirBlock bi, uint32_t from_si,
                                        HirLocal loc, const uint64_t *live_out_bi, const uint32_t *pslot,
-                                       uint32_t nplaces) {
+                                       uint32_t nplaces, bool include_writes) {
   if (local_live_from(fn, pix, bi, from_si, loc, live_out_bi, pslot, nplaces)) return true;
+  if (!include_writes) return false;
   HirBlock cur = bi;
   uint32_t start = from_si;
   for (size_t hops = 0; hops < fn->blocks.len && cur < fn->blocks.len; hops++) {
@@ -594,7 +594,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   HirStmtList out = {0};
   for (uint32_t si = 0; si <= (uint32_t)bb->stmts.len; si++) {
     if (sw_scrut != HIR_NO_PLACE && si == sw_bind_end && ms->st[sw_scrut] == HSTATE_LIVE &&
-        !local_used_or_written_from(fn, pix, bi, sw_bind_end, sw_root, live_out_bi, pslot, nplaces)) {
+        !local_used_or_written_from(fn, pix, bi, sw_bind_end, sw_root, live_out_bi, pslot, nplaces, true)) {
       if (emit) {
         const MsPos dpos = si < bb->stmts.len ? bb->stmts.ptr[si].pos : bb->term.pos;
         const MsNode dast = si < bb->stmts.len ? bb->stmts.ptr[si].ast : bb->term.ast;
@@ -700,8 +700,9 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         }
         if (s.rvalue.kind == HRV_USE && s.rvalue.a.mode == HIR_MOVE && s.rvalue.a.place < nplaces) {
           const HirPlace mp = fn->places.ptr[s.rvalue.a.place];
-          if (mp.proj_len > 0 && (fn->locals.ptr[mp.root].flags & HIR_LF_TEMP) == 0 &&
-              !local_used_or_written_from(fn, pix, bi, si + 1, mp.root, live_out_bi, pslot, nplaces)) {
+          const bool inc_w = ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[mp.root].ty)) != MS_TY_ALTERNATIVE;
+          if (mp.proj_len > 0 && (fn->locals.ptr[mp.root].flags & (HIR_LF_TEMP | HIR_LF_PARAM)) == 0 &&
+              !local_used_or_written_from(fn, pix, bi, si + 1, mp.root, live_out_bi, pslot, nplaces, inc_w)) {
             const HirPlaceId rp = mp.root < pix->nlocals ? pix->root[mp.root] : HIR_NO_PLACE;
             if (rp != HIR_NO_PLACE && ms->st[rp] == HSTATE_MAYBE) {
               if (emit) hir_emit_partial_drops(prog, fn, rp, ms->st, flags, nplaces, NULL, &out, s.pos, s.ast, stats);
@@ -758,6 +759,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   const uint32_t end_si = (uint32_t)bb->stmts.len;
   if (t->kind == HT_RETURN) {
     consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
+    hir_check_var_param_refill(prog, fn, pix->root, pix->proj_moved, pix->nlocals, ms->st, t->pos, diags);
   } else if (t->kind == HT_CALL) {
     consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
     for (uint32_t i = 0; i < t->nargs; i++) {

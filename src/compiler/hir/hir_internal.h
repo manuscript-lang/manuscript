@@ -83,4 +83,6 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 
+void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, const uint8_t *st, MsPos pos, HirDiagList *diags);
+
 #endif

@@ -428,7 +428,7 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   }
   const MsTy *args = ms_ty_args(types, ty); const size_t count = ms_ty_arg_count(types, ty);
   if (ms_ty_is(types, ty, MS_BUILTIN_Ref)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
-  if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
+  if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared) || ms_ty_is(types, ty, MS_BUILTIN_Array)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Bytes)) return false;
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) && count > 0 && ms_ty_is(types, args[0], MS_BUILTIN_String)) return count > 1 && data_walk(program, args[1], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) || ms_ty_is(types, ty, MS_BUILTIN_Set)) return blocked(MS_DATA_COLLECTION, ty, reason, part);
@@ -536,6 +536,7 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) return false;
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return (ms_ty_is(types, ty, MS_BUILTIN_Decimal) || declares_clone(program, ty)) && args_have(program, ty, MS_PROPERTY_CLONABLE);
   if (ms_check_drops(program, ty) || declares_clone(program, ty)) return declares_clone(program, ty) && args_have(program, ty, MS_PROPERTY_CLONABLE);
+  if (ms_ty_is(types, ty, MS_BUILTIN_Array)) return ms_ty_arg_count(types, ty) > 0 && ms_check_property(program, ms_ty_args(types, ty)[0], MS_PROPERTY_CLONABLE);
   return def != NULL ? parts_have(program, ty, MS_PROPERTY_CLONABLE) : true;
 }
 
