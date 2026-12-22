@@ -274,11 +274,253 @@ static void test_safe_optimizations_still_fire(void) {
   mir_module_free(&m);
 }
 
+static uint32_t extern_takes_dying(MirModule *m) {
+  MirParam *ps = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, 1);
+  ps[0] = (MirParam){MIR_STR, MM_BORROW};
+  const MirExtern ext = {.name = mir_name(m, ms_span_of_text("msrt_bytes_decode_utf8")),
+                         .params = ps,
+                         .nparams = 1,
+                         .ret = MIR_STR,
+                         .fresh = true,
+                         .leaf = true,
+                         .role = MR_TAKES_DYING};
+  return mir_extern_intern(m, &ext);
+}
+
+static bool has_extern_name(const MirModule *m, const MirFunc *f, const char *name) {
+  const MsSpan want = ms_span_of_text(name);
+  for (size_t b = 0; b < f->blocks.len; b++) {
+    for (size_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
+      if (mir_call_ext(in) && ms_span_equal(ms_names_span(&m->names, m->externs.ptr[in->imm.a].name), want))
+        return true;
+    }
+  }
+  return false;
+}
+
+/* opt_bytetake must reject loops, conditional drops, and escaping pre-stores, while converting safe straight-line sites. */
+static void test_bytetake_guards(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t dec = extern_takes_dying(&m);
+
+  /* Case A: conditional drop(cond, v). */
+  const MirParam p_cond[2] = {{MIR_STR, MM_MOVE}, {MIR_BOOL, MM_BORROW}};
+  MirBuilder b1;
+  MirValue pv1[2];
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("bt_cond")), p_cond, 2, MIR_STR);
+  mir_b_params(&b1, pv1, 2);
+  const MirValue r1 = mir_b_call_rt(&b1, dec, &pv1[0], 1);
+  (void)mir_b_emit2(&b1, MOP_Drop, pv1[1], pv1[0], mir_imm_none(), MIR_NONE);
+  mir_b_ret(&b1, r1);
+  uint32_t id1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &id1));
+
+  /* Case B: call inside a loop reachable from itself. */
+  const MirParam p_loop[2] = {{MIR_STR, MM_MOVE}, {MIR_BOOL, MM_BORROW}};
+  MirBuilder b2;
+  MirValue pv2[2];
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("bt_loop")), p_loop, 2, MIR_STR);
+  mir_b_params(&b2, pv2, 2);
+  const MirBlock loop = mir_b_new_block(&b2), done = mir_b_new_block(&b2);
+  mir_b_jmp(&b2, loop);
+  mir_b_switch_to(&b2, loop);
+  const MirValue r2 = mir_b_call_rt(&b2, dec, &pv2[0], 1);
+  mir_b_cond(&b2, pv2[1], loop, done);
+  mir_b_switch_to(&b2, done);
+  mir_b_drop(&b2, pv2[0]);
+  mir_b_ret(&b2, r2);
+  uint32_t id2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &id2));
+
+  /* Case C: pre-use stores v into a slot before the call. */
+  const MirParam p_store[1] = {{MIR_STR, MM_MOVE}};
+  MirBuilder b3;
+  MirValue v3;
+  mir_b_init(&b3, &m, mir_name(&m, ms_span_of_text("bt_store")), p_store, 1, MIR_STR);
+  mir_b_params(&b3, &v3, 1);
+  const MirValue slot = mir_b_slot(&b3, MIR_STR);
+  mir_b_store(&b3, slot, v3);
+  const MirValue r3 = mir_b_call_rt(&b3, dec, &v3, 1);
+  mir_b_drop(&b3, v3);
+  mir_b_ret(&b3, r3);
+  uint32_t id3 = MIR_NONE;
+  CHECK(mir_b_finish(&b3, &id3));
+
+  /* Case D: safe straight-line call followed by unconditional drop. */
+  MirBuilder b4;
+  MirValue v4;
+  mir_b_init(&b4, &m, mir_name(&m, ms_span_of_text("bt_safe")), p_store, 1, MIR_STR);
+  mir_b_params(&b4, &v4, 1);
+  const MirValue r4 = mir_b_call_rt(&b4, dec, &v4, 1);
+  mir_b_drop(&b4, v4);
+  mir_b_ret(&b4, r4);
+  uint32_t id4 = MIR_NONE;
+  CHECK(mir_b_finish(&b4, &id4));
+  CHECK(verifies(&m));
+
+  CHECK(opt_bytetake(&m));
+  CHECK(verifies(&m));
+  CHECK(!has_extern_name(&m, &m.funcs.ptr[id1], "msrt_bytes_decode_utf8_take"));
+  CHECK(!has_extern_name(&m, &m.funcs.ptr[id2], "msrt_bytes_decode_utf8_take"));
+  CHECK(!has_extern_name(&m, &m.funcs.ptr[id3], "msrt_bytes_decode_utf8_take"));
+  CHECK(has_extern_name(&m, &m.funcs.ptr[id4], "msrt_bytes_decode_utf8_take"));
+  CHECK(!has_op(&m.funcs.ptr[id4], MOP_Drop));
+  mir_module_free(&m);
+}
+
+/* cpe_alias_stable must keep clone(root) when a view derived from the clone is used after drop(root). */
+static void test_alias_stable_tracks_derived_borrow(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t sl = extern_slice(&m), use = extern_use_str(&m);
+  const MirParam ps[1] = {{MIR_STR, MM_MOVE}};
+  MirBuilder b;
+  MirValue root;
+  mir_b_init(&b, &m, mir_name(&m, ms_span_of_text("a_derived")), ps, 1, MIR_VOID);
+  mir_b_params(&b, &root, 1);
+  const MirValue c = mir_b_clone(&b, root, MIR_STR);
+  const MirValue view = mir_b_call_rt(&b, sl, &c, 1);
+  (void)mir_b_call_rt(&b, use, &root, 1);
+  mir_b_drop(&b, root);
+  (void)mir_b_call_rt(&b, use, &view, 1);
+  mir_b_drop(&b, c);
+  mir_b_ret(&b, MIR_NONE);
+  uint32_t id = MIR_NONE;
+  CHECK(mir_b_finish(&b, &id));
+  CHECK(verifies(&m));
+
+  (void)opt_copyelim_func(&m, &m.funcs.ptr[id]);
+  CHECK(verifies(&m));
+  CHECK(has_op(&m.funcs.ptr[id], MOP_Clone));
+  mir_module_free(&m);
+}
+
+/* cpe_take_type_fields must skip types with custom drop_fn1 and borrowed fields. */
+static void test_take_type_fields_guards(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t drop_ext = extern_use_str(&m);
+
+  /* Type A: custom drop_fn1 != 0. */
+  const uint32_t tid_custom = mir_add_type(&m, mir_name(&m, ms_span_of_text("CustomDrop")));
+  MirField *f1 = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  f1[0] = (MirField){.name = mir_name(&m, ms_span_of_text("s")), .ty = MIR_STR};
+  m.type_defs.ptr[tid_custom].fields = f1;
+  m.type_defs.ptr[tid_custom].nfields = 1;
+  const MirTy ty_custom = mir_ty_type(&m, tid_custom);
+  const MirParam dp[1] = {{ty_custom, MM_MOVE}};
+  MirBuilder db;
+  MirValue dv;
+  mir_b_init(&db, &m, mir_name(&m, ms_span_of_text("CustomDrop.drop")), dp, 1, MIR_VOID);
+  mir_b_params(&db, &dv, 1);
+  const MirValue ds = mir_b_type_get(&db, dv, tid_custom, 0, MIR_STR);
+  (void)mir_b_call_rt(&db, drop_ext, &ds, 1);
+  mir_b_type_release(&db, dv, tid_custom, 0);
+  mir_b_ret(&db, MIR_NONE);
+  uint32_t df = MIR_NONE;
+  CHECK(mir_b_finish(&db, &df));
+  m.type_defs.ptr[tid_custom].drop_fn1 = df + 1;
+
+  MirBuilder b1;
+  MirValue v1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("take_custom")), dp, 1, MIR_STR);
+  mir_b_params(&b1, &v1, 1);
+  const MirValue g1 = mir_b_type_get(&b1, v1, tid_custom, 0, MIR_STR);
+  const MirValue c1 = mir_b_clone(&b1, g1, MIR_STR);
+  mir_b_drop(&b1, v1);
+  mir_b_ret(&b1, c1);
+  uint32_t id1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &id1));
+
+  /* Type B: borrowed field. */
+  const uint32_t tid_bor = mir_add_type(&m, mir_name(&m, ms_span_of_text("BorrowedField")));
+  MirField *f2 = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 2);
+  f2[0] = (MirField){.name = mir_name(&m, ms_span_of_text("b")), .ty = MIR_STR, .borrowed = true};
+  f2[1] = (MirField){.name = mir_name(&m, ms_span_of_text("o")), .ty = MIR_STR, .borrowed = false};
+  m.type_defs.ptr[tid_bor].fields = f2;
+  m.type_defs.ptr[tid_bor].nfields = 2;
+  const MirTy ty_bor = mir_ty_type(&m, tid_bor);
+  const MirParam bp[1] = {{ty_bor, MM_MOVE}};
+  MirBuilder b2;
+  MirValue v2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("take_borrowed")), bp, 1, MIR_STR);
+  mir_b_params(&b2, &v2, 1);
+  const MirValue g2 = mir_b_type_get(&b2, v2, tid_bor, 0, MIR_STR);
+  const MirValue c2 = mir_b_clone(&b2, g2, MIR_STR);
+  mir_b_drop(&b2, v2);
+  mir_b_ret(&b2, c2);
+  uint32_t id2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &id2));
+  CHECK(verifies(&m));
+
+  (void)opt_copyelim_takes(&m);
+  CHECK(verifies(&m));
+  CHECK(!has_op(&m.funcs.ptr[id1], MOP_Release));
+  CHECK(has_op(&m.funcs.ptr[id1], MOP_Drop));
+  CHECK(!has_op(&m.funcs.ptr[id2], MOP_Release));
+  CHECK(has_op(&m.funcs.ptr[id2], MOP_Drop));
+  mir_module_free(&m);
+}
+
+/* sm_put_takes must not eliminate put/take on a non-slot pointer parameter or across a faulting call when another block reads the slot. */
+static void test_sm_put_takes_guards(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t fault_ext =
+      mir_extern_get(&m, ms_span_of_text("rt_may_fault"), NULL, 0, MIR_BOOL, false, MR_NONE);
+
+  /* Case A: put/take on a pointer parameter (not MOP_Slot). */
+  const MirParam p1[2] = {{MIR_PTR, MM_BORROW}, {MIR_INT, MM_BORROW}};
+  MirBuilder b1;
+  MirValue pv1[2];
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("pt_param")), p1, 2, MIR_INT);
+  mir_b_params(&b1, pv1, 2);
+  mir_b_put(&b1, pv1[0], pv1[1]);
+  (void)mir_b_call_rt(&b1, fault_ext, NULL, 0);
+  const MirValue r1 = mir_b_take(&b1, pv1[0], MIR_INT);
+  mir_b_ret(&b1, r1);
+  uint32_t id1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &id1));
+
+  /* Case B: private MOP_Slot read in another block across a faulting call. */
+  const MirParam p2[1] = {{MIR_INT, MM_BORROW}};
+  MirBuilder b2;
+  MirValue v2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("pt_fault_multi")), p2, 1, MIR_INT);
+  mir_b_params(&b2, &v2, 1);
+  const MirValue slot = mir_b_slot(&b2, MIR_INT);
+  mir_b_put(&b2, slot, v2);
+  const MirValue cond = mir_b_call_rt(&b2, fault_ext, NULL, 0);
+  const MirValue taken = mir_b_take(&b2, slot, MIR_INT);
+  const MirBlock ok_blk = mir_b_new_block(&b2), unwind_blk = mir_b_new_block(&b2);
+  mir_b_cond(&b2, cond, ok_blk, unwind_blk);
+  mir_b_switch_to(&b2, ok_blk);
+  mir_b_ret(&b2, taken);
+  mir_b_switch_to(&b2, unwind_blk);
+  mir_b_ret(&b2, mir_b_take(&b2, slot, MIR_INT));
+  uint32_t id2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &id2));
+  CHECK(verifies(&m));
+
+  (void)opt_simplify_func(&m, &m.funcs.ptr[id1]);
+  (void)opt_simplify_func(&m, &m.funcs.ptr[id2]);
+  CHECK(verifies(&m));
+  CHECK(has_op(&m.funcs.ptr[id1], MOP_Store));
+  CHECK(has_op(&m.funcs.ptr[id2], MOP_Store));
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_strfuse_skips_conditional_drop();
   test_strfuse_skips_live_view_alias();
   test_unbox_dead_sources_guards();
   test_alias_stable_tracks_conditional_drop();
   test_safe_optimizations_still_fire();
+  test_bytetake_guards();
+  test_alias_stable_tracks_derived_borrow();
+  test_take_type_fields_guards();
+  test_sm_put_takes_guards();
   return failures == 0 ? 0 : 1;
 }

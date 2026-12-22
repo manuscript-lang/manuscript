@@ -173,9 +173,14 @@ static uint32_t drop_alt(const GlCx *cx) {
   GlTail *tails = MS_ARENA_NEW_ARRAY(&module->arena, GlTail, ncases);
   uint32_t *arms = MS_ARENA_NEW_ARRAY(&module->arena, uint32_t, ncases), narms = 0;
   for (uint32_t i = 0; i < ncases; i++) {
-    bool any = false; for (uint32_t f = 0; f < def->cases[i].nfields && !any; f++) any = mir_needs_drop(module, def->cases[i].fields[f].ty);
+    bool any = false;
+    for (uint32_t f = 0; f < def->cases[i].nfields && !any; f++) {
+      if (def->cases[i].fields[f].borrowed) continue;
+      const MirTy fty = def->cases[i].fields[f].ty;
+      any = mir_ty_data(module, fty)->kind == MK_ARRAY || mir_needs_drop(module, fty);
+    }
     owns[i] = !mir_owns(def->borrowed, i) && any;
-    if (boxed) { tails[i] = find_chain_tail(module, alt, i, cx->ty, NULL, NULL); looped = looped || tails[i].some; }
+    if (boxed && owns[i]) { tails[i] = find_chain_tail(module, alt, i, cx->ty, NULL, NULL); looped = looped || tails[i].some; }
     if (def->cases[i].nfields != 0 && (boxed || owns[i])) arms[narms++] = i;
   }
   MirBuilder b; MirValue value; gl_begin(&b, module, cx->name, &cx->param, 1, MIR_VOID, &value);
@@ -361,11 +366,13 @@ static Capture *captures_of(MirModule *module, MirLayouts *layouts, uint32_t clo
 }
 
 static uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, uint32_t closure, bool framed) {
+  const bool scoped = module->funcs.ptr[closure].scoped;
   uint32_t count = 0, size = 0, shield_in = MIR_NONE, shield_out = MIR_NONE;
   const Capture *captures = captures_of(module, layouts, closure, &count, &size);
   MirBuilder b; MirValue object; gl_begin(&b, module, mirgl_name(module, module->funcs.len, "closure_drop"), &gl_ptr_param, 1, MIR_VOID, &object);
   for (uint32_t i = 0; i < count; i++) {
     const MirValue at = mirgl_ptr_at(&b, object, captures[i].offset);
+    const bool owned_arr = !scoped && !captures[i].has_closer && mir_ty_data(module, captures[i].ty)->kind == MK_ARRAY;
     if (captures[i].has_closer) {
       if (shield_in == MIR_NONE) {
         shield_in = mir_extern_get(module, ms_span_of_text("msrt_shield_enter"), NULL, 0, MIR_VOID, false, MR_SHIELD_ENTER);
@@ -373,19 +380,38 @@ static uint32_t mirgl_make_closure_drop(MirModule *module, MirLayouts *layouts, 
       }
       (void)mir_b_call_rt(&b, shield_in, NULL, 0); (void)mir_b_emit1(&b, MOP_Call, at, mir_imm_func(captures[i].closer), MIR_NONE); (void)mir_b_call_rt(&b, shield_out, NULL, 0);
     }
-    if (captures[i].dropped) mir_b_drop(&b, mir_b_take(&b, at, captures[i].ty));
+    if (captures[i].dropped || owned_arr) {
+      const MirValue taken = mir_b_take(&b, at, captures[i].ty);
+      if (captures[i].dropped) mir_b_drop(&b, taken);
+      if (owned_arr) gl_free(&b, taken);
+    }
   }
   if (!framed) gl_free(&b, object);
   return gl_ret(&b, MIR_NONE);
 }
 
 static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLayouts *layouts, uint32_t closure) {
+  const bool scoped = module->funcs.ptr[closure].scoped;
   uint32_t count = 0, size = 0; const Capture *captures = captures_of(module, layouts, closure, &count, &size);
   const uint32_t drop = mir_glue_find(glue, MG_CLOSURE_DROP, MIR_VOID, closure); const MirTy int_param = MIR_INT;
   const uint32_t alloc = mirgl_extern(module, "msrt_alloc", &int_param, 1, MIR_PTR, true);
   MirBuilder b; MirValue src; gl_begin(&b, module, mirgl_name(module, module->funcs.len, "closure_clone"), &gl_ptr_param, 1, MIR_PTR, &src);
   MirValue *copies = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, count);
-  for (uint32_t i = 0; i < count; i++) copies[i] = mir_b_clone(&b, mir_b_load(&b, mirgl_ptr_at(&b, src, captures[i].offset), captures[i].ty), captures[i].ty);
+  for (uint32_t i = 0; i < count; i++) {
+    const MirTy cty = captures[i].ty;
+    MirValue cloned = mir_b_clone(&b, mir_b_load(&b, mirgl_ptr_at(&b, src, captures[i].offset), cty), cty);
+    const MirTyData *cd = mir_ty_data(module, cty);
+    if (!scoped && cd->kind == MK_ARRAY) {
+      const uint32_t abytes = mir_type_mem(layouts, cd->elem).size * cd->id;
+      const MirValue sz = mir_b_iconst(&b, abytes);
+      const MirValue block = mir_b_emit(&b, MOP_Call, &sz, 1, mir_imm_ext(alloc), cty);
+      const MirValue copy_args[3] = {block, cloned, sz};
+      (void)mir_b_emit(&b, MOP_MemCopy, copy_args, 3, mir_imm_none(), MIR_NONE);
+      (void)mir_b_emit1(&b, MOP_Release, cloned, mir_imm_none(), MIR_NONE);
+      cloned = block;
+    }
+    copies[i] = cloned;
+  }
   const MirValue object = gl_alloc(&b, alloc, size);
   const int64_t words[2] = {0, GL_CLOSURE_CODE_OFFSET};
   for (uint32_t i = 0; i < 2; i++) mir_b_put(&b, mirgl_ptr_at(&b, object, words[i]), mir_b_load(&b, mirgl_ptr_at(&b, src, words[i]), MIR_PTR));

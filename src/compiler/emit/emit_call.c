@@ -30,8 +30,10 @@ const char *emit_c_scalar_param_type(MirLeaf leaf) {
   }
 }
 
-static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx) {
-  const char *sep = ms_strbuild_length(args) > 0 ? ", " : "", *param_ty = emit_c_scalar_param_type(leaf);
+static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx, bool vararg) {
+  const char *sep = ms_strbuild_length(args) > 0 ? ", " : "";
+  if (vararg && leaf == MIR_LEAF_F32) leaf = MIR_LEAF_F64;
+  const char *param_ty = emit_c_scalar_param_type(leaf);
   if (leaf == MIR_LEAF_I64 || leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_PTR) {
     char name[40];
     emit_leaf_as(cx, leaf, value, leaf_idx, name, sizeof name);
@@ -70,38 +72,48 @@ static void result_type(MsStrBuild *out, EmitCx *cx, const MirExtern *def, const
   ms_strbuild_append_text(out, ret->pass == MIR_CPASS_SRET || leaves.len == 0 ? "void" : emit_leaf_kind(leaves.ptr[0])->mem);
 }
 
+static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *sig, MsStrBuild *params) {
+  bool first = true;
+  if (sig->ret.pass == MIR_CPASS_SRET) {
+    ms_strbuild_printf(params, "ptr sret([%u x i8]) align %u", sig->ret.size, sig->ret.align > 8 ? sig->ret.align : 8);
+    first = false;
+  }
+  const uint32_t limit = def->variadic ? def->nfixed : def->nparams;
+  bool any_mem = false;
+  for (uint32_t p = 0; p < limit; p++) any_mem |= sig->params[p].memory;
+  uint32_t *order = ms_alloc(sizeof(uint32_t) * (limit + 1u));
+  const uint32_t operands = mir_c_operand_order(sig, limit, order);
+  for (uint32_t at = 0; at < operands; at++) {
+    const uint32_t p = order[at];
+    if (p == MIR_C_FILLERS) {
+      if (any_mem) { fillers(params, sig, false); first = ms_strbuild_length(params) == 0; }
+    } else if (sig->params[p].pass == MIR_CPASS_PARTS) {
+      for (uint32_t part = 0; part < sig->params[p].nparts; part++, first = false)
+        ms_strbuild_printf(params, "%s%s", first ? "" : ", ", part_type(sig->params[p].parts[part].kind));
+    } else if (sig->params[p].pass != MIR_CPASS_PLAIN) {
+      ms_strbuild_printf(params, "%sptr", first ? "" : ", "); first = false;
+    } else {
+      const MirTy type = def->params[p].ty;
+      const MsSpan leaves = emit_leaves(cx, type);
+      ms_strbuild_printf(params, "%s%s", first ? "" : ", ", type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]));
+      first = false;
+    }
+  }
+  if (def->variadic) ms_strbuild_printf(params, "%s...", first ? "" : ", ");
+  ms_free(order);
+}
+
 bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   MirCSig sig;
   if (!mir_c_sig(cx->layouts, def, &sig)) return false;
   MsStrBuild params = ms_strbuild_new();
-  bool first = true;
-  if (sig.ret.pass == MIR_CPASS_SRET) {
-    ms_strbuild_printf(&params, "ptr sret([%u x i8]) align %u", sig.ret.size, sig.ret.align > 8 ? sig.ret.align : 8);
-    first = false;
-  }
-  uint32_t *order = ms_alloc(sizeof(uint32_t) * (def->nparams + 1u));
-  const uint32_t operands = mir_c_operand_order(&sig, def->nparams, order);
-  for (uint32_t at = 0; at < operands; at++) {
-    const uint32_t p = order[at];
-    if (p == MIR_C_FILLERS) { fillers(&params, &sig, false); first = ms_strbuild_length(&params) == 0; }
-    else if (sig.params[p].pass == MIR_CPASS_PARTS) {
-      for (uint32_t part = 0; part < sig.params[p].nparts; part++, first = false)
-        ms_strbuild_printf(&params, "%s%s", first ? "" : ", ", part_type(sig.params[p].parts[part].kind));
-    } else if (sig.params[p].pass != MIR_CPASS_PLAIN) {
-      ms_strbuild_printf(&params, "%sptr", first ? "" : ", "); first = false;
-    } else {
-      const MirTy type = def->params[p].ty;
-      const MsSpan leaves = emit_leaves(cx, type);
-      ms_strbuild_printf(&params, "%s%s", first ? "" : ", ", type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]));
-      first = false;
-    }
-  }
+  emit_c_param_types(cx, def, &sig, &params);
   ms_strbuild_append_text(cx->out, "declare ");
   result_type(cx->out, cx, def, &sig.ret);
   ms_strbuild_append_byte(cx->out, ' ');
   emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&params), (const char *)ms_strbuild_span(&params).ptr, def->noreturn ? " noreturn" : "");
-  ms_strbuild_free(&params); ms_free(order); mir_c_sig_free(&sig);
+  ms_strbuild_free(&params); mir_c_sig_free(&sig);
   return true;
 }
 
@@ -205,7 +217,7 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
       const MirTy type = def->params[arg].ty;
       const MsSpan leaves = emit_leaves(cx, type);
       if (type == MIR_PTR || leaves.len == 0) rt_argument(cx, &args, type, inst->args[arg], area, !(def->variadic && arg >= def->nfixed));
-      else emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0);
+      else emit_c_scalar_argument(cx, &args, leaves.ptr[0], inst->args[arg], 0, def->variadic && arg >= def->nfixed);
       continue;
     }
     store_c(cx, inst->args[arg], area, mir_c_area_bytes(&sig.params[arg]));
@@ -227,6 +239,12 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   else ms_strbuild_append_text(cx->out, "  call ");
   result_type(cx->out, cx, def, &sig.ret);
   ms_strbuild_append_byte(cx->out, ' ');
+  if (def->variadic) {
+    MsStrBuild fixed = ms_strbuild_new();
+    emit_c_param_types(cx, def, &sig, &fixed);
+    ms_strbuild_printf(cx->out, "(%.*s) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr);
+    ms_strbuild_free(&fixed);
+  }
   emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_printf(cx->out, "(%.*s)\n", (int)ms_strbuild_length(&args), (const char *)ms_strbuild_span(&args).ptr);
   ms_strbuild_free(&args);
@@ -303,6 +321,20 @@ void emit_frame_slots(EmitCx *cx) {
         if (inst->imm.a == MWD_DATA && emit_value_type(cx, inst->args[0]) == MIR_STR)
           ms_strbuild_printf(cx->out, "  %%y%u_%u = alloca [%u x i8], align 8\n", block, index, STR_DATA_BYTES);
         break;
+      case MOP_PtrOf: {
+        const MirValue value = inst->args[0];
+        bool is_indirect_param = false;
+        for (uint32_t p = 0; p < func->nparams; p++) {
+          if (func->blocks.ptr[0].params.ptr[p].value == value && emit_is_indirect(cx, func->params[p].ty)) {
+            is_indirect_param = true;
+            break;
+          }
+        }
+        if (!is_indirect_param)
+          ms_strbuild_printf(cx->out, "  %%po%u = alloca [%u x i8], align 8\n", inst->res,
+                             mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
+        break;
+      }
       default: break;
       }
     }
@@ -397,7 +429,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   for (uint32_t arg = def->indirect ? 1 : 0; arg < inst->nargs; arg++) {
     const MirTy param_ty = def->params[arg].ty;
     if (def->c_abi && param_ty != MIR_PTR && emit_rt_direct(cx, param_ty) && emit_leaves(cx, param_ty).len == 1) {
-      emit_c_scalar_argument(cx, &args, emit_leaves(cx, param_ty).ptr[0], inst->args[arg], 0);
+      emit_c_scalar_argument(cx, &args, emit_leaves(cx, param_ty).ptr[0], inst->args[arg], 0, def->variadic && arg >= def->nfixed);
       continue;
     }
     arg_slot_name(cx, inst, area, 'p', block, index, arg);
@@ -426,8 +458,10 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   bool rt_float = kind != NULL && kind->widen == EMIT_FPEXT && !is_c;
   bool narrow = kind != NULL && ((!ms_span_equal(ms_span_of_text(kind->reg), ms_span_of_text(kind->mem)) && !rt_float) ||
                                  result_casts(cx, inst->res, result.ptr[0]));
-  if (narrow) ms_strbuild_printf(cx->out, "  %%v%ur = call %s ", inst->res, kind->mem);
-  else if (kind != NULL) ms_strbuild_printf(cx->out, "  %%v%u = call %s ", inst->res, kind->reg);
+  if (narrow && inst->res != MIR_NONE) ms_strbuild_printf(cx->out, "  %%v%ur = call %s ", inst->res, kind->mem);
+  else if (kind != NULL && inst->res != MIR_NONE) ms_strbuild_printf(cx->out, "  %%v%u = call %s ", inst->res, kind->reg);
+  else if (narrow) ms_strbuild_printf(cx->out, "  call %s ", kind->mem);
+  else if (kind != NULL) ms_strbuild_printf(cx->out, "  call %s ", kind->reg);
   else ms_strbuild_append_text(cx->out, "  call void ");
   if (def->variadic) {
     MsStrBuild fixed = ms_strbuild_new();
@@ -440,7 +474,7 @@ static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32
   const MirBlockData *home = &cx->func->blocks.ptr[block];
   const bool ends_block = (index + 1 == home->insts.len && home->term.kind == MT_UNREACHABLE) || def->role == MR_POSTS_FAULT;
   ms_strbuild_printf(cx->out, "(%.*s)%s\n", (int)ms_strbuild_length(&args), (const char *)ms_strbuild_span(&args).ptr, ends_block ? " nomerge" : "");
-  if (narrow) widen_rt_result(cx, inst->res, result.ptr[0]);
+  if (narrow && inst->res != MIR_NONE) widen_rt_result(cx, inst->res, result.ptr[0]);
   if (!direct && inst->res != MIR_NONE) emit_leaves_at(cx, inst->res, "%R", EMIT_LOAD);
   ms_strbuild_free(&args);
   return true;

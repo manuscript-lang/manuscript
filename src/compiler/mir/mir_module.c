@@ -419,18 +419,59 @@ static bool drop_fields_park(const MirModule *module, const MirField *fields, ui
   return false;
 }
 
-static bool drop_inst_parks(const MirModule *module, const MirFunc *func, const bool *known, const MirInst *inst) {
+static bool clone_ty_parks(const MirModule *module, MirTy ty, const bool *known, DropSeen *seen) {
+  if (ty == MIR_NONE) return false;
+  ty = mir_ty_unscoped(ty);
+  const MirTyData *data = module->types.kinds.ptr[ty];
+  switch ((MirTyKind)data->kind) {
+  case MK_IFACE:
+  case MK_FN:
+  case MK_OBJ: return true;
+  case MK_ARRAY: return clone_ty_parks(module, data->elem, known, seen);
+  case MK_TYPE:
+  case MK_ALTERNATIVE: {
+    if (seen_contains(seen, ty)) return false;
+    if (seen->len < DROP_SEEN_INLINE) seen->inline_buf[seen->len++] = ty;
+    else { mir_tylist_push(&seen->spill, ty); seen->len++; }
+    bool res = false;
+    if (data->kind == MK_TYPE) {
+      const MirTypeDef *td = &module->type_defs.ptr[data->id];
+      if (td->clone_fn1 != 0) res = known != NULL && known[td->clone_fn1 - 1];
+      else {
+        for (uint32_t i = 0; i < td->nfields && !res; i++)
+          res = clone_ty_parks(module, td->fields[i].ty, known, seen);
+      }
+    } else {
+      const MirAltDef *alt = &module->alts.ptr[data->id];
+      for (uint32_t i = 0; i < alt->ncases && !res; i++)
+        for (uint32_t f = 0; f < alt->cases[i].nfields && !res; f++)
+          res = clone_ty_parks(module, alt->cases[i].fields[f].ty, known, seen);
+    }
+    if (--seen->len >= DROP_SEEN_INLINE) mir_tylist_truncate(&seen->spill, seen->spill.len - 1);
+    return res;
+  }
+  default: return false;
+  }
+}
+
+static bool rc_inst_parks(const MirModule *module, const MirFunc *func, const bool *known, const MirInst *inst) {
   DropSeen seen = {0};
   bool res = false;
   if (inst->op == MOP_Drop) {
     const uint32_t idx = inst->nargs > 1 ? 1u : 0u;
     if (func != NULL && idx < inst->nargs && inst->args[idx] < func->values.len)
       res = drop_ty_parks(module, func->values.ptr[inst->args[idx]], known, &seen);
+  } else if (inst->op == MOP_Clone) {
+    if (func != NULL && inst->nargs > 0 && inst->args[0] < func->values.len)
+      res = clone_ty_parks(module, func->values.ptr[inst->args[0]], known, &seen);
   } else if (mir_release_alt(inst)) {
-    const MirCaseDef *def = &module->alts.ptr[inst->imm.a].cases[inst->imm.b];
-    for (uint32_t f = 0; f < def->nfields && !res; f++)
-      if (!(f < 32 && ((inst->imm.c >> f) & 1) != 0) && !def->fields[f].borrowed)
-        res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
+    const MirAltDef *alt = &module->alts.ptr[inst->imm.a];
+    if (!mir_owns(alt->borrowed, inst->imm.b)) {
+      const MirCaseDef *def = &alt->cases[inst->imm.b];
+      for (uint32_t f = 0; f < def->nfields && !res; f++)
+        if (!(f < 32 && ((inst->imm.c >> f) & 1) != 0) && !def->fields[f].borrowed)
+          res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
+    }
   } else if (inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK) {
     const MirTypeDef *def = &module->type_defs.ptr[inst->imm.a];
     for (uint32_t f = 0; f < def->nfields && !res; f++)
@@ -443,12 +484,12 @@ static bool drop_inst_parks(const MirModule *module, const MirFunc *func, const 
 
 static bool parks_directly(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   return mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite ||
-         mir_release_is_iface_destroy(inst) || drop_inst_parks(module, func, NULL, inst) ||
+         mir_release_is_iface_destroy(inst) || rc_inst_parks(module, func, NULL, inst) ||
          (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf);
 }
 bool mir_inst_parks(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst) {
   return parks_directly(module, func, inst) || (mir_call_fn(inst) && parks[inst->imm.a]) ||
-         drop_inst_parks(module, func, parks, inst);
+         rc_inst_parks(module, func, parks, inst);
 }
 
 static bool func_parks(const MirModule *module, const MirFunc *func, const bool *known) {
@@ -456,7 +497,7 @@ static bool func_parks(const MirModule *module, const MirFunc *func, const bool 
   for (size_t b = 0; b < func->blocks.len; b++)
     for (size_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
       const MirInst *in = &func->blocks.ptr[b].insts.ptr[i];
-      if (known != NULL ? ((mir_call_fn(in) && known[in->imm.a]) || drop_inst_parks(module, func, known, in))
+      if (known != NULL ? ((mir_call_fn(in) && known[in->imm.a]) || rc_inst_parks(module, func, known, in))
                         : parks_directly(module, func, in))
         return true;
     }

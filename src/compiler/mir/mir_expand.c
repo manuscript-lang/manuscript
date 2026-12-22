@@ -311,11 +311,21 @@ static void emit_free_call(MirModule *module, MirFunc *func, MirBlockData *out, 
 }
 
 static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *func, MirBlockData *out, MirLoc loc, MirValue value, uint32_t alt, uint32_t case_index, uint32_t skip) {
-  const MirCaseDef *def = &module->alts.ptr[alt].cases[case_index];
-  for (uint32_t f = 0; f < def->nfields; f++) {
-    const MirTy ty = def->fields[f].ty; if ((f < 32 && ((skip >> f) & 1) != 0) || !mir_needs_drop(module, ty)) continue;
-    const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
-    (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
+  const MirAltDef *alt_def = &module->alts.ptr[alt];
+  const MirCaseDef *def = &alt_def->cases[case_index];
+  if (!mir_owns(alt_def->borrowed, case_index)) {
+    for (uint32_t f = 0; f < def->nfields; f++) {
+      const MirTy ty = def->fields[f].ty;
+      const bool drop_f = !(f < 32 && ((skip >> f) & 1) != 0) && !def->fields[f].borrowed;
+      if (drop_f && mir_needs_drop(module, ty)) {
+        const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
+        (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
+      }
+      if (drop_f && mir_ty_data(module, ty)->kind == MK_ARRAY) {
+        const MirValue held = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
+        emit_free_call(module, func, out, loc, held);
+      }
+    }
   }
   if (mir_layouts_alt_boxed(layouts, alt) && def->nfields > 0) emit_free_call(module, func, out, loc, value);
 }
