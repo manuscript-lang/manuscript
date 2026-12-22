@@ -104,6 +104,12 @@ export fn sh_members_base(table ConstPtr[Void]) ConstPtr[Void] {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_strings_base(table ConstPtr[Void]) ConstPtr[Void] {
+	img := sh_img(table)
+	return sh_at(img, sh_u32(img, 20)).as_const()
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_root(table ConstPtr[Void]) UInt {
 	return sh_u32(sh_img(table), 28)
 }
