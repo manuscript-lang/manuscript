@@ -5,7 +5,12 @@
 #include <stdio.h>
 
 void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close, bool shield) {
+  const bool cold = mir_b_func(hl->b)->blocks.ptr[hl->b->cur].cold;
   const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
+  if (cold) {
+    mir_b_func(hl->b)->blocks.ptr[run].cold = true;
+    mir_b_func(hl->b)->blocks.ptr[skip].cold = true;
+  }
   mir_b_cond_enter(hl->b, mir_b_load(hl->b, hl->res_live[idx], MIR_BOOL), run, skip);
   mir_b_store(hl->b, hl->res_live[idx], mir_b_bconst(hl->b, false));
   if (shield) hl_call_void_rt(hl, "msrt_shield_enter");
@@ -84,7 +89,10 @@ void hl_emit_unwind_pads(HirLowerCtx *hl) {
 void hl_emit_unwind_exit(HirLowerCtx *hl) {
   MirBlock target = MIR_NONE;
   if (hl->has_res_unwind || hl->has_drop_unwind) {
-    if (hl->unwind_bb == MIR_NONE) hl->unwind_bb = mir_b_new_block(hl->b);
+    if (hl->unwind_bb == MIR_NONE) {
+      hl->unwind_bb = mir_b_new_block(hl->b);
+      mir_b_func(hl->b)->blocks.ptr[hl->unwind_bb].cold = true;
+    }
     target = hl->unwind_bb;
   }
   if (hl->cur_call != NULL && hl->cur_call->nunwind_drops > 0) {
