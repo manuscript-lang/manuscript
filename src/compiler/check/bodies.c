@@ -165,12 +165,6 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     ms_check_find_method(body->program, recv, named->u.member.name, &found);
     const MsMethodEntry *e = found.len != 0 ? found.ptr[0].entry : NULL;
     if (e != NULL && e->variables.len > e->shared) body_reportf(body, named->pos, MS_CHECK_TYPE, "a generic method value requires explicit specialization; write it with its type arguments, such as `result.map[Type]`, or call it with arguments");
-    const MsTy res = value != MS_TY_NONE && ms_ty_kind(&body->program->types, value) == MS_TY_FUNCTION ? ms_ty_result(&body->program->types, value) : MS_TY_NONE;
-    if (e != NULL && e->source != NULL && res != MS_TY_NONE &&
-        ((e->source->consuming && ms_check_holds_resource(body->program, recv) && !ms_check_property(body->program, recv, MS_PROPERTY_CLONABLE)) ||
-         (e->source->holding && ms_check_holds_resource(body->program, res) && !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE)))) {
-      body_reportf(body, named->pos, MS_CHECK_TYPE, "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
-    }
     ms_method_match_list_free(&found);
   }
   const MsTy kept = stmt->u.bind.is_mutable ? value : body_lifted_function(body, stmt->u.bind.value, value);

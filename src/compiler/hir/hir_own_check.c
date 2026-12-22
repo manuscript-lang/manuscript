@@ -24,7 +24,7 @@ typedef struct OwnState {
   HirLocal *orig_local, *orig_imm_loc;
   uint32_t *scope_depth, *orig_scope, nw;
 } OwnState;
-
+static bool is_look_pass(const MsCheckProgram *p, MsTy ty) { return ms_check_look_record(p, ty) && !ms_ty_is(&p->types, ty, MS_BUILTIN_List) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Map) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Set) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Array); }
 static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
 static void bit_clr(uint64_t *bits, HirLocal l) { bits[l / 64] &= ~(UINT64_C(1) << (l % 64)); }
 static bool bit_set(uint64_t *bits, HirLocal l) {
@@ -411,7 +411,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const bool copy_ref_part = has_ref_result && sp.proj_len > 0 && !field_take && !owned_var && !alias_write;
           if ((src_borrowed || copy_ref_part) && (!dcopy || copy_ref_part) && !owned_var && !alias_write) changed |= os_set(&st, dr, OS_BORROWED);
           if (!owned_var && !field_take && (!dcopy || copy_ref_part) && !alias_write && (src_borrowed || copy_ref_part || os_has(&st, sr, OS_CARRIES))) {
-            changed |= merge_origin(prog, &st, fn, dr, sr, (src_borrowed || copy_ref_part) && !os_has(&st, sr, OS_CARRIES), NULL);
+            changed |= merge_origin(prog, &st, fn, dr, sr, (src_borrowed || copy_ref_part) && (!os_has(&st, sr, OS_BORROWED) || !os_has(&st, sr, OS_CARRIES)), NULL);
           }
         } else if ((s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -420,7 +420,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                  (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE));
           if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
           if (!dcopy && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
-            changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !os_has(&st, sr, OS_CARRIES), NULL);
+            changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && (!os_has(&st, sr, OS_BORROWED) || !os_has(&st, sr, OS_CARRIES)), NULL);
           }
         } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -430,10 +430,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Set) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
           if (((s.rvalue.op == 0 || s.rvalue.op == 3) && is_coll && (os_has(&st, sr, OS_BORROWED) || is_map)) ||
-              ((s.rvalue.op == 1 || s.rvalue.op == 2) && os_has(&st, sr, OS_BORROWED))) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL); }
+              ((s.rvalue.op == 1 || s.rvalue.op == 2) && os_has(&st, sr, OS_BORROWED))) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_BORROWED) || !os_has(&st, sr, OS_CARRIES), NULL); }
           if (s.rvalue.op == 1 && s.rvalue.b.place < np) {
             const HirLocal br = fn->places.ptr[s.rvalue.b.place].root;
-            if (os_has(&st, br, OS_BORROWED)) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, br, !os_has(&st, br, OS_CARRIES), NULL); }
+            if (os_has(&st, br, OS_BORROWED)) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, br, !os_has(&st, br, OS_BORROWED) || !os_has(&st, br, OS_CARRIES), NULL); }
           }
         } else if (s.rvalue.kind == HRV_ITER_NEXT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
@@ -451,14 +451,14 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           for (size_t ci = 0; ci < child->captures.len; ci++) {
             const HirLocal ol = child->captures.ptr[ci].outer_local;
             if (ol < nl && !child->captures.ptr[ci].moves && (!escapes || is_look_or_ref(prog, fn->locals.ptr[ol].ty))) {
-              changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_CARRIES), NULL);
+              changed |= merge_origin(prog, &st, fn, dr, ol, !os_has(&st, ol, OS_BORROWED) || !os_has(&st, ol, OS_CARRIES), NULL);
             }
           }
         } else if (s.rvalue.kind == HRV_REF) {
           if (s.rvalue.a.place < np) {
             const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
             if ((fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 && s.rvalue.a.mode != HIR_MOVE) {
-              changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
+              changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_BORROWED) || !os_has(&st, sr, OS_CARRIES), NULL);
             }
           } else {
             changed |= os_set(&st, dr, OS_CONST_LIT);
@@ -548,7 +548,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 if ((cm & HIR_RESULT_BORROWED) == 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->places.ptr[t.args[k].place].ty), MS_BUILTIN_Ptr)) { any_arg = true; break; }
                 const HirLocal sr = fn->places.ptr[t.args[k].place].root;
                 const uint8_t pf = st.f[dr]; const uint64_t pp = st.orig_params[dr]; bool lchg = false;
-                (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), &lchg);
+                (void)merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES) || (!os_has(&st, sr, OS_BORROWED) && !is_look_pass(prog, fn->locals.ptr[sr].ty)), &lchg);
                 if (shared_get && k == 0) (void)set_imm(&st, dr, sr);
                 if (map_keys_call && k == 0) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_FULL_BORROW) | (pf & OS_FULL_BORROW));
                 if (!ref_res_ty && pk == HIR_PLACE_NONE && list_ref_res && !ms_ty_is(&prog->types, ms_ty_args(&prog->types, dty)[0], MS_BUILTIN_Ref)) st.f[dr] = (uint8_t)((st.f[dr] & ~OS_ORIG_IMM) | (pf & OS_ORIG_IMM));
@@ -574,7 +574,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                   const HirLocal ol = ch->captures.ptr[ci].outer_local;
                   if (ol >= nl || ch->captures.ptr[ci].moves || is_copy_ty(prog, fn->locals.ptr[ol].ty)) continue;
                   const bool was = os_has(&st, dr, OS_CARRIES), ol_carries = os_has(&st, ol, OS_CARRIES);
-                  changed |= merge_origin(prog, &st, fn, dr, ol, !ol_carries, NULL);
+                  changed |= merge_origin(prog, &st, fn, dr, ol, !ol_carries || (!os_has(&st, ol, OS_BORROWED) && !is_look_pass(prog, fn->locals.ptr[ol].ty)), NULL);
                   if (!was && ch_esc && !ol_carries && !is_look_or_ref(prog, fn->locals.ptr[ol].ty)) changed |= os_set(&st, dr, OS_CLONED_CAP);
                 }
               }
@@ -590,14 +590,14 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   uint32_t ncarriers = 0;
   for (uint32_t i = 0; i < nl; i++) {
     if (os_has(&st, i, OS_CARRIES)) {
-      bit_set(carries_mask, i);
+      if (os_has(&st, i, OS_BORROWED) || is_look_pass(prog, fn->locals.ptr[i].ty)) bit_set(carries_mask, i);
       carriers[ncarriers++] = i;
       track_extra[i] = 1;
     }
   }
   for (uint32_t ci = 0; ci < ncarriers; ci++) {
     const HirLocal i = carriers[ci];
-    for (int hop = 0; hop < 8 && st.orig_local[i] != HIR_NO_LOCAL && os_has(&st, st.orig_local[i], OS_CARRIES); hop++) {
+    for (int hop = 0; hop < 8 && st.orig_local[i] != HIR_NO_LOCAL && os_has(&st, st.orig_local[i], OS_CARRIES) && (os_has(&st, st.orig_local[i], OS_BORROWED) || is_look_pass(prog, fn->locals.ptr[st.orig_local[i]].ty)); hop++) {
       const HirLocal next = st.orig_local[st.orig_local[i]];
       if (next == st.orig_local[i]) { st.orig_local[i] = HIR_NO_LOCAL; break; }
       st.orig_local[i] = next;
@@ -782,6 +782,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             if (me != NULL && ms_ty_kind(&prog->types, me->ty) == MS_TY_FUNCTION && ms_ty_param_count(&prog->types, me->ty) > 0 &&
                 (ms_ty_params(&prog->types, me->ty)[0].flags & MS_PARAM_VAR) != 0) {
               (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), sr);
+              if (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)) report_imm_borrow(prog, fn, &st, sr, s.pos, false);
+              else if (!os_has(&st, sr, OS_BORROWED) && (fn->locals.ptr[sr].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 && local_display_name(fn, sr) != MS_NAME_EMPTY && !is_copy_ty(prog, sty)) own_reportf(prog, fn->module, s.pos, "cannot mutate immutable `%N`; declare `%N` as `var` or pass `var`", local_display_name(fn, sr), local_display_name(fn, sr));
             }
           }
           if (s.rvalue.ref_id != 0 && ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE &&
