@@ -69,6 +69,7 @@ enum {
       1u << 7, /* RECORD and ALTERNATIVE: a copy for a value inside a flattened image whose leaves lie elsewhere
                                   than in its own layout; `value` is a header member whose `count` leaves follow it (see below) */
   MS_SHAPE_HEAP_PAYLOAD = 1u << 5, /* OPTIONAL with NULLABLE: the slot points to a heap block holding the payload */
+  MS_SHAPE_STR_NICHE = 1u << 4, /* OPTIONAL with NULLABLE: none is {0, MS_STRING_TAG_STATIC << MS_STRING_TAG_SHIFT} */
   MS_SHAPE_JSON_TREE = 1u << 4 /* ALTERNATIVE: the untyped JSON value (null, bool, number, string, array, object cases),
                                   written as its own document */
 };
@@ -186,6 +187,11 @@ static inline const uint8_t *ms_shape_resolve(const MsShape *shape, const uint8_
 /* The payload of an OPTIONAL slot, or NULL when it is none. */
 static inline const uint8_t *ms_shape_some(const MsShape *shape, const uint8_t *slot) {
   if ((shape->flags & MS_SHAPE_HEAP_PAYLOAD) != 0) return *(const uint8_t *const *)(const void *)slot;
+  if ((shape->flags & MS_SHAPE_STR_NICHE) != 0) {
+    const uint64_t lo = *(const uint64_t *)(const void *)slot;
+    const uint64_t hi = *(const uint64_t *)(const void *)(slot + 8);
+    return (lo | (hi ^ (UINT64_C(2) << MS_STRING_TAG_SHIFT))) != 0 ? slot : NULL;
+  }
   if ((shape->flags & MS_SHAPE_NULLABLE) != 0) return *(const uint64_t *)(const void *)slot != 0 ? slot : NULL;
   return *slot != 0 ? slot + (int32_t)shape->extra
                     : NULL; /* signed: inside an alternative's image the payload can lie before the flag */

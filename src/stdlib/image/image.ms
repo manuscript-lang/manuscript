@@ -213,8 +213,10 @@ fn Image.channel_at(x, y, c UInt) UInt {
 // from the four nearest source pixels.
 fn Image.resample_bilinear(x, y, width, height UInt, var out &List[UInt8]) Void {
 	// Sample centers, in 1/256ths, clamped to the source.
-	center_x := ((2 * x + 1) * self.width * 128) / width
-	center_y := ((2 * y + 1) * self.height * 128) / height
+	num_x := (2 * x + 1) * self.width
+	num_y := (2 * y + 1) * self.height
+	center_x := (num_x / width) * 128 + ((num_x % width) * 128) / width
+	center_y := (num_y / height) * 128 + ((num_y % height) * 128) / height
 	var fx UInt = 0
 	var fy UInt = 0
 	if center_x > 128 { fx = center_x - 128 }

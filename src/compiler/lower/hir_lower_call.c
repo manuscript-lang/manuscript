@@ -37,8 +37,14 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
   const bool bundled = s->module < hl->cx->program->modules.len && !ms_check_is_user_module(hl->cx->program, s->module);
   uint32_t alt = 0;
   const MirTyData *rd = mir_ty_data(hl->cx->module, ret_ty);
-  const bool is_status_res = bundled && lower_result_def(hl->cx->module, ret_ty, &alt);
-  const bool is_status_opt = bundled && !is_status_res && rd != NULL && rd->is_opt && (rd->elem != MIR_PTR || is_gen_rt);
+  const MsTyTable *types = &hl->cx->program->types;
+  const MsTy decl_ret = ms_ty_result(types, s->ty);
+  const bool decl_is_res = decl_ret != MS_TY_NONE && ms_ty_is(types, decl_ret, MS_BUILTIN_Result);
+  const bool decl_res_opt = decl_is_res && ms_ty_arg_count(types, decl_ret) >= 1 &&
+                            ms_ty_unwrap_nullable(types, ms_ty_args(types, decl_ret)[0]) != MS_TY_NONE;
+  const bool decl_is_opt = decl_ret != MS_TY_NONE && ms_ty_unwrap_nullable(types, decl_ret) != MS_TY_NONE;
+  const bool is_status_res = bundled && decl_is_res && lower_result_def(hl->cx->module, ret_ty, &alt);
+  const bool is_status_opt = bundled && !is_status_res && decl_is_opt && rd != NULL && rd->is_opt && (rd->elem != MIR_PTR || is_gen_rt);
   const MsTyParam *dparams = ms_ty_param_count(&hl->cx->program->types, s->ty) == n ? ms_ty_params(&hl->cx->program->types, s->ty) : NULL;
   const uint32_t cap = 6 * n + 8;
   MirValue svals[32], *vals = cap <= 32 ? svals : ms_alloc(cap * sizeof *vals);
@@ -101,8 +107,9 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const MirCaseDef *okc = &hl->cx->module->alts.ptr[alt].cases[0];
     MirTy payload_ty = okc->nfields > 0 ? okc->fields[0].ty : MIR_VOID;
     const MirTy ok_ty = payload_ty;
-    const bool ends = mir_ty_data(hl->cx->module, ok_ty)->is_opt;
-    if (ends) payload_ty = mir_ty_data(hl->cx->module, ok_ty)->elem;
+    const bool ends = decl_res_opt && mir_ty_data(hl->cx->module, ok_ty)->is_opt;
+    const bool whole_res = ends && (is_gen_rt || is_gen_std) && targ == ok_ty;
+    if (ends && !whole_res) payload_ty = mir_ty_data(hl->cx->module, ok_ty)->elem;
     const bool has_out = payload_ty != MIR_VOID;
     const MirValue out_slot = has_out ? mir_b_slot(hl->b, payload_ty) : MIR_NONE;
     if (has_out || is_gen_std || is_gen_rt) {
@@ -132,7 +139,9 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
       const LowerPick inner = lower_pick_begin(hl->b, mir_b_icmp(hl->b, MCC_EQ, st, zero), ret_ty, MM_MOVE);
       const MirValue pv = has_out ? mir_b_load_or_take(hl->b, out_slot, payload_ty, takes) : mir_b_unit(hl->b);
       hl_emit_unwind_check_dropping(hl, has_out ? pv : MIR_NONE);
-      lower_pick_else(hl->b, &inner, mir_b_emit1(hl->b, MOP_AltNew, mir_b_opt_some(hl->b, pv, ok_ty), mir_imm_case(alt, 0), ret_ty));
+      lower_pick_else(hl->b, &inner,
+                      mir_b_emit1(hl->b, MOP_AltNew, whole_res ? pv : mir_b_opt_some(hl->b, pv, ok_ty),
+                                  mir_imm_case(alt, 0), ret_ty));
       hl_emit_unwind_check(hl);
       succ = lower_pick_end(hl->b, &inner, mir_b_emit1(hl->b, MOP_AltNew, mir_b_opt_none(hl->b, ok_ty), mir_imm_case(alt, 0), ret_ty));
     } else {

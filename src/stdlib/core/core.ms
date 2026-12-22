@@ -380,34 +380,37 @@ fn String.to_string() String {
 	return self.clone()
 }
 
+PAD_SPACES := "                                "
+
 // Pads on the left (`pad_start`) or the right (`pad_end`) until the scalar length
 // reaches `target_length`, repeating `padding` and cutting its last copy.
 fn String.pad_start(target_length UInt, padding &String = " ") String {
-	fill := padding_for(self, target_length, padding)
-	if fill.is_empty() { return self.clone() }
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
-	return fill + self
+	scalars := self.scalar_length()
+	if target_length <= scalars { return self.clone() }
+
+	missing := target_length - scalars
+	if missing <= 32 and padding == " " { return PAD_SPACES.view(0, missing) + self }
+
+	return padding_fill(padding, missing) + self
 }
 
 // Pads on the right until the scalar length reaches `target_length`; see `pad_start`.
 fn String.pad_end(target_length UInt, padding &String = " ") String {
-	fill := padding_for(self, target_length, padding)
-	if fill.is_empty() { return self.clone() }
+	if target_length == 0 or padding.is_empty() { return self.clone() }
 
-	return self + fill
-}
-
-// The text that brings `text` up to `target_length` scalars: empty when it is already
-// that long.
-fn padding_for(text &String, target_length UInt, padding &String) String {
-	if target_length == 0 or padding.is_empty() { return "" }
-
-	scalars := text.scalar_length()
-	if target_length <= scalars { return "" }
+	scalars := self.scalar_length()
+	if target_length <= scalars { return self.clone() }
 
 	missing := target_length - scalars
-	if padding.length() == 1 { return padding.repeat(missing) }
+	if missing <= 32 and padding == " " { return self + PAD_SPACES.view(0, missing) }
 
+	return self + padding_fill(padding, missing)
+}
+
+fn padding_fill(padding &String, missing UInt) String {
+	if padding.length() == 1 { return padding.repeat(missing) }
 	return padding_multi(padding, missing)
 }
 

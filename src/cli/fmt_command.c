@@ -124,10 +124,6 @@ static void drop_label(LabelScan *scan, size_t from, size_t to, size_t name_len)
   for (size_t i = 0; i + 1 < gap.len; i++) {
     commented = commented || (gap.ptr[i] == '/' && (gap.ptr[i + 1] == '/' || gap.ptr[i + 1] == '*'));
   }
-  if (!commented) {
-    cut_list_push(&scan->cuts, (LabelCut){from, to});
-    return;
-  }
   size_t colon = name_len;
   while (colon < gap.len && gap.ptr[colon] != ':') {
     if (gap.ptr[colon] == '/' && colon + 1 < gap.len && gap.ptr[colon + 1] == '/') {
@@ -141,6 +137,15 @@ static void drop_label(LabelScan *scan, size_t from, size_t to, size_t name_len)
     }
   }
   if (colon >= gap.len) return;
+  if (!commented) {
+    size_t cut_to = colon + 1;
+    while (cut_to < gap.len && (gap.ptr[cut_to] == ' ' || gap.ptr[cut_to] == '\t' || gap.ptr[cut_to] == '\n' ||
+                                gap.ptr[cut_to] == '\r')) {
+      cut_to++;
+    }
+    cut_list_push(&scan->cuts, (LabelCut){from, from + cut_to});
+    return;
+  }
   size_t spaces = colon + 1;
   while (spaces < gap.len && (gap.ptr[spaces] == ' ' || gap.ptr[spaces] == '\t')) spaces++;
   cut_list_push(&scan->cuts, (LabelCut){from, from + name_len});

@@ -157,8 +157,8 @@ export fn rate_limiter(count, burst Int) RateLimiter! {
 		))
 	}
 	return ok(RateLimiter(
-		burst: burst, interval: seconds(1).divide(count), tokens: burst,
-		stamp: monotonic()
+		burst: burst, interval: seconds(1).divide(count).max(Duration(nanos: 1)),
+		tokens: burst, stamp: monotonic()
 	))
 }
 

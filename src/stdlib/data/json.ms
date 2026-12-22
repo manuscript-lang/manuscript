@@ -483,15 +483,6 @@ fn var JsonReading[T].scan(byte UInt8) Bool! {
 	return self.depth_byte(byte)
 }
 
-// Consumes one byte and returns the value it completes, if any.
-fn var JsonReading[T].advance(byte UInt8) T?! {
-	done := self.scan(byte)?
-	if not done { return ok(null) }
-
-	value := self.complete()?
-	return ok(value)
-}
-
 fn JsonReading[T].check_open() Void! {
 	if self.finished { return error(invalid_input()) }
 
@@ -503,13 +494,18 @@ fn var JsonReading[T].step(value Bytes, var out &List[T]) Void! {
 	self.check_open()?
 
 	for i in 0..value.length() {
-		stepped := self.advance(value[i])
-		if stepped.is_error() {
-			return self.fail(stepped.err())
+		done := self.scan(value[i])
+		if done.is_error() {
+			return self.fail(done.err())
+		}
+		if not done.get_or(false) { continue }
+
+		completed := self.complete()
+		if completed.is_error() {
+			return self.fail(completed.err())
 		}
 
-		found := stepped.get_or(null)
-		if found != null { out.append(found) }
+		out.append(completed?)
 	}
 }
 

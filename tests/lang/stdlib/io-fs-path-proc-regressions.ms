@@ -67,6 +67,7 @@ test "cancelling concurrent blocking-pool fs.open jobs neither leaks FDs nor cra
 }
 
 test "write_file writes across a FIFO even before a reader opens and past pipe buffer size" {
+	if os() == Os.Windows { return }
 	mkfifo := which("mkfifo")
 	if mkfifo == null { return }
 

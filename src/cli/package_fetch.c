@@ -6,6 +6,7 @@
 
 #include <uv.h>
 
+#include "base/alloc.h"
 #include "base/bytes.h"
 #include "base/dir.h"
 #include "base/file.h"
@@ -529,11 +530,18 @@ static bool remote_fetch(void *self, MsArena *arena, MsSpan url, MsSpan referenc
     *error = ms_message_format(arena, "package %S: %S", url, ms_project_error_text(arena, &problem));
     return false;
   }
+  if (remote->manifest_len == remote->manifest_cap) {
+    const size_t cap = remote->manifest_cap == 0 ? 8 : remote->manifest_cap * 2;
+    remote->manifests = ms_realloc(remote->manifests, cap * sizeof *remote->manifests);
+    remote->manifest_cap = cap;
+  }
+  remote->manifests[remote->manifest_len++] = manifest;
   *out = (MsFetched){.entry = entry, .manifest = manifest};
   return true;
 }
 
 bool ms_git_remote_open(MsGitRemote *remote, MsArena *arena, MsSpan *error) {
+  *remote = (MsGitRemote){0};
   if (!ms_git_open(&remote->git, arena, error)) {
     return false;
   }
@@ -542,5 +550,12 @@ bool ms_git_remote_open(MsGitRemote *remote, MsArena *arena, MsSpan *error) {
 }
 
 void ms_git_remote_close(MsGitRemote *remote) {
+  for (size_t i = 0; i < remote->manifest_len; i++) {
+    ms_manifest_free(remote->manifests[i]);
+  }
+  ms_free(remote->manifests);
+  remote->manifests = NULL;
+  remote->manifest_len = 0;
+  remote->manifest_cap = 0;
   ms_git_close(&remote->git);
 }

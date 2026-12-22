@@ -155,7 +155,8 @@ static void optional_shape(ShapeBuild *build, MirTy ty, MsShape *shape) {
     const MsSpan leaves = mir_leaves(layouts, ty); uint32_t offsets[64] = {0};
     if (leaves.len > 1 && leaves.len <= 64) { (void)mir_type_layout(layouts, ty, offsets); shape->extra = offsets[1]; shape->elem = embed_shape(build, shape->elem, offsets + 1, leaves.len - 1); }
     else shape->extra = 8;
-  } else shape->flags |= MS_SHAPE_NULLABLE | (mir_layouts_opt_boxed(layouts, elem) ? MS_SHAPE_HEAP_PAYLOAD : 0);
+  } else shape->flags |= MS_SHAPE_NULLABLE | (mir_layouts_opt_boxed(layouts, elem) ? MS_SHAPE_HEAP_PAYLOAD : 0) |
+                         (mir_shape(layouts, ty)->niche == MIR_NICHE_STR ? MS_SHAPE_STR_NICHE : 0);
 }
 
 static uint32_t push_copy(ShapeBuild *b, uint32_t original, MsShape copy) {
@@ -339,14 +340,24 @@ static uint32_t shape_of(ShapeBuild *b, MirTy ty) {
 
 static void want_child(const ShapeBuild *b, bool *wants, uint32_t c) { if (c != MS_SHAPE_NONE && c < b->shapes.len && b->shapes.ptr[c].kind > MS_SHAPE_BYTES) wants[c] = true; }
 
-static bool *descriptor_wants(ShapeBuild *b) {
+static bool *descriptor_wants(ShapeBuild *b, uint32_t root) {
   bool *wants = MS_ARENA_NEW_ARRAY(&b->arena, bool, b->shapes.len + 1);
+  want_child(b, wants, root);
   for (size_t i = 0; i < b->shapes.len; i++) {
     const MsShape *s = &b->shapes.ptr[i]; if (tree_function(b, i) != 0) wants[i] = true;
     if (s->kind == MS_SHAPE_LIST || s->kind == MS_SHAPE_MAP || s->kind == MS_SHAPE_SET || s->kind == MS_SHAPE_SHARED) {
       wants[i] = true; want_child(b, wants, s->elem); if (s->kind == MS_SHAPE_MAP) want_child(b, wants, s->value);
-    } else if (s->kind == MS_SHAPE_RECORD || s->kind == MS_SHAPE_ALTERNATIVE)
+    } else if (s->kind == MS_SHAPE_OPTIONAL) {
+      want_child(b, wants, s->elem);
+    } else if (s->kind == MS_SHAPE_RECORD) {
       for (uint32_t at = 0; at < s->count && s->first + at < b->members.len; at++) want_child(b, wants, b->members.ptr[s->first + at].shape);
+    } else if (s->kind == MS_SHAPE_ALTERNATIVE) {
+      for (uint32_t at = 0; at < s->count && s->first + at < b->members.len; at++) {
+        const MsShapeMember *c = &b->members.ptr[s->first + at];
+        for (uint32_t f = 0; f < c->count && c->first + f < b->members.len; f++)
+          want_child(b, wants, b->members.ptr[c->first + f].shape);
+      }
+    }
   }
   return wants;
 }
@@ -372,8 +383,8 @@ static MsSpan image_bytes(ShapeBuild *b, uint32_t root) {
   return ms_span_of(bytes, size);
 }
 
-static uint32_t hook_symbol(DataCx *cx, ShapeBuild *b, uint32_t number) {
-  const bool *wants = descriptor_wants(b); uint32_t wanted = 0;
+static uint32_t hook_symbol(DataCx *cx, ShapeBuild *b, uint32_t root, uint32_t number) {
+  const bool *wants = descriptor_wants(b, root); uint32_t wanted = 0;
   for (size_t i = 0; i < b->shapes.len; i++) { uint32_t t, j; hook_functions(b, i, &t, &j); wanted += (wants[i] ? 1 : 0) + (t != 0 ? 1 : 0) + (j != 0 ? 1 : 0) + (tree_function(b, i) != 0 ? 1 : 0); }
   if (wanted == 0) return MIR_NONE;
   const uint32_t entry = (uint32_t)sizeof(MsShapeHook);
@@ -404,7 +415,7 @@ static void visit_shape(DataCx *cx, const MirInst *inst) {
   const uint32_t root = shape_of(&build, inst->imm.a), number = (uint32_t)cx->data->syms.len;
   const MsSpan image = ms_arena_copy(&cx->module->arena, image_bytes(&build, root));
   const MirDataSym image_sym = {.name = mird_name(cx, "shape.image", number), .size = (uint32_t)image.len, .align = 8, .bytes = image};
-  const uint32_t image_at = mird_add_sym(cx, &image_sym), hooks_at = hook_symbol(cx, &build, number), defaults_at = defaults_symbol(cx, &build, number);
+  const uint32_t image_at = mird_add_sym(cx, &image_sym), hooks_at = hook_symbol(cx, &build, root, number), defaults_at = defaults_symbol(cx, &build, number);
   MirDataSym table = {.name = mird_name(cx, "shape", number), .size = (uint32_t)sizeof(MsShapeTable), .align = 8, .relocs = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirReloc, 3)};
   table.relocs[table.nrelocs++] = (MirReloc){(uint32_t)offsetof(MsShapeTable, image), {.kind = MREF_DATA, .index = image_at}};
   if (hooks_at != MIR_NONE) table.relocs[table.nrelocs++] = (MirReloc){(uint32_t)offsetof(MsShapeTable, hooks), {.kind = MREF_DATA, .index = hooks_at}};
@@ -414,8 +425,9 @@ static void visit_shape(DataCx *cx, const MirInst *inst) {
 }
 
 void mir_shape_desc_types(const MirModule *module, MirLayouts *layouts, MirTy ty, MirIdList *out) {
-  ShapeBuild build = {.module = module, .layouts = layouts, .arena = ms_arena_new()}; (void)shape_of(&build, ty);
-  const bool *wants = descriptor_wants(&build);
+  ShapeBuild build = {.module = module, .layouts = layouts, .arena = ms_arena_new()};
+  const uint32_t root = shape_of(&build, ty);
+  const bool *wants = descriptor_wants(&build, root);
   for (size_t i = 0; i < build.shapes.len; i++) if (wants[i]) mir_idlist_push(out, build.types.ptr[i]);
   shape_build_free(&build);
 }

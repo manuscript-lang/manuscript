@@ -372,6 +372,7 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
         deadline = asked;
         continue;
       }
+      if (asked == NO_TIME) (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
       promise_stop(id, false);
       return MS_PROMISE_TIMEOUT;
     }

@@ -830,6 +830,14 @@ bool fmt_expression_layout(Fmt *f, MsSpan source, MsSpan *out) {
     const size_t gid = (size_t)nodes.ptr[index].group;
     const Group *g = lay_group_at(&l, gid);
     if (lay_import_clauses(text, nodes, index, g)) continue;
+    bool has_block = false;
+    for (size_t b = 0; b < lexed.nblocks; b++) {
+      if (lexed.blocks[b].end > g->open.lo && lexed.blocks[b].start < g->close.hi) {
+        has_block = true;
+        break;
+      }
+    }
+    if (has_block) continue;
     ms_strbuild_append(&output, fmt_slice(text, offset, g->open.lo));
     const MsSpan so_far = fmt_tail(&output, 0);
     const size_t newline = ms_rfind(so_far.ptr, so_far.len, (const uint8_t *)"\n", 1);

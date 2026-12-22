@@ -353,9 +353,11 @@ static MsSpan fmt_shift_lines(Fmt *f, MsSpan text, size_t before, size_t after) 
   return fmt_take(f, &out);
 }
 
+typedef enum SpanKind { SPAN_STRING, SPAN_LINE_BLOCK, SPAN_INLINE_BLOCK } SpanKind;
+
 typedef struct Span {
   size_t lo, hi;
-  bool block;
+  SpanKind kind;
 } Span;
 MS_LIST_DEFINE(LitList, lit_list, Span)
 
@@ -363,7 +365,7 @@ static int64_t span_order(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   (void)env;
   const Span *x = (const Span *)(const void *)a, *y = (const Span *)(const void *)b;
   if (x->lo != y->lo) return x->lo < y->lo ? -1 : 1;
-  return x->hi != y->hi ? (x->hi < y->hi ? -1 : 1) : (int)x->block - (int)y->block;
+  return x->hi != y->hi ? (x->hi < y->hi ? -1 : 1) : (int)x->kind - (int)y->kind;
 }
 
 static MsSpan fmt_marker(Fmt *f, MsSpan text) {
@@ -380,8 +382,11 @@ static MsSpan fmt_marker(Fmt *f, MsSpan text) {
   }
 }
 
-static MsSpan fmt_placeholder(Fmt *f, MsSpan marker, size_t index, bool block) {
-  return ms_message_format(f->arena, block ? "//%S%z%S" : "\"%S%z\"", marker, index, marker);
+static MsSpan fmt_placeholder(Fmt *f, MsSpan marker, size_t index, SpanKind kind) {
+  const char *fmt = kind == SPAN_LINE_BLOCK     ? "//%S%z%S"
+                    : kind == SPAN_INLINE_BLOCK ? "/*%S%z%S*/"
+                                                : "\"%S%z\"";
+  return ms_message_format(f->arena, fmt, marker, index, marker);
 }
 
 static size_t indent_at_last_line(MsSpan s) {
@@ -395,7 +400,7 @@ static bool fmt_unmask_spans(Fmt *f, MsSpan source, MsSpan formatted, MsSpan mar
   size_t copied = 0;
   for (size_t i = 0; i < nspans; i++) {
     const size_t before = indent_at_last_line(fmt_slice(source, 0, spans[i].lo));
-    const MsSpan ph = fmt_placeholder(f, marker, i, spans[i].block);
+    const MsSpan ph = fmt_placeholder(f, marker, i, spans[i].kind);
     const size_t rel = ms_find(formatted.ptr + copied, formatted.len - copied, ph.ptr, ph.len);
     if (rel == FMT_NONE) {
       ms_strbuild_free(&result);
@@ -560,6 +565,20 @@ static MsSpan fmt_code_line(Fmt *f, MsSpan source, MsSpan line, size_t line_star
   return fmt_take(f, &formatted);
 }
 
+static bool fmt_line_has_block(const MsByteRange *blocks, size_t nblocks, size_t lo, size_t hi) {
+  for (size_t i = 0; i < nblocks; i++) {
+    if (blocks[i].start < hi && blocks[i].end > lo) return true;
+  }
+  return false;
+}
+
+static bool fmt_block_is_inline(MsSpan text, size_t end) {
+  for (size_t i = end; i < text.len && text.ptr[i] != '\n'; i++) {
+    if (text.ptr[i] != ' ' && text.ptr[i] != '\t') return true;
+  }
+  return false;
+}
+
 static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
   SpanList line_list = {0}, aligned = {0}, output = {0};
   size_t nlines = fmt_split_lines(source, &line_list);
@@ -626,7 +645,11 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
     }
     const size_t nparts = idx.count[at + 1];
     if (nparts != 0) {
-      span_list_push(&output, fmt_code_line(f, current, line, line_start, &idx.code[idx.first[at + 1]], nparts));
+      if (fmt_line_has_block(lexed.blocks, lexed.nblocks, line_start, line_start + line.len)) {
+        span_list_push(&output, fmt_trim_end_set(line, " \t"));
+      } else {
+        span_list_push(&output, fmt_code_line(f, current, line, line_start, &idx.code[idx.first[at + 1]], nparts));
+      }
       blank = false;
     } else if (!fmt_is_blank(line)) {
       realigned = realigned || fmt_indent_of(line) % 4 != 0;
@@ -692,10 +715,12 @@ static bool fmt_once(Fmt *f, MsSpan source, MsSpan *out) {
   for (size_t i = 0; i < lexed.ntokens; i++) {
     const MsToken *t = &lexed.tokens[i];
     if (t->kind == MS_T_String && ms_span_has_byte(fmt_token_text(normalized, t), '\n'))
-      lit_list_push(&spans, ((Span){t->lo, t->hi, false}));
+      lit_list_push(&spans, ((Span){t->lo, t->hi, SPAN_STRING}));
   }
-  for (size_t i = 0; i < lexed.nblocks; i++)
-    lit_list_push(&spans, ((Span){lexed.blocks[i].start, lexed.blocks[i].end, true}));
+  for (size_t i = 0; i < lexed.nblocks; i++) {
+    const SpanKind kind = fmt_block_is_inline(normalized, lexed.blocks[i].end) ? SPAN_INLINE_BLOCK : SPAN_LINE_BLOCK;
+    lit_list_push(&spans, ((Span){lexed.blocks[i].start, lexed.blocks[i].end, kind}));
+  }
   MsSpan cur = normalized, marker = {0}, lined = {0};
   if (spans.len > 0) {
     ms_sort((uint8_t *)spans.ptr, spans.len, sizeof *spans.ptr, span_order, NULL);
@@ -704,7 +729,7 @@ static bool fmt_once(Fmt *f, MsSpan source, MsSpan *out) {
     size_t copied = 0;
     for (size_t i = 0; i < spans.len; i++) {
       ms_strbuild_append(&masked_buf, fmt_slice(normalized, copied, spans.ptr[i].lo));
-      ms_strbuild_append(&masked_buf, fmt_placeholder(f, marker, i, spans.ptr[i].block));
+      ms_strbuild_append(&masked_buf, fmt_placeholder(f, marker, i, spans.ptr[i].kind));
       copied = spans.ptr[i].hi;
     }
     ms_strbuild_append(&masked_buf, fmt_slice(normalized, copied, normalized.len));

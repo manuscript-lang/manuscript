@@ -428,8 +428,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const bool is_coll = is_map || (isty != MS_TY_NONE && (ms_ty_is(&prog->types, isty, MS_BUILTIN_List) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Set) ||
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
-          if ((is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) ||
-              (s.rvalue.op != 0 && os_has(&st, sr, OS_BORROWED))) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL); }
+          if ((s.rvalue.op == 0 && is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) ||
+              ((s.rvalue.op == 1 || s.rvalue.op == 2) && os_has(&st, sr, OS_BORROWED))) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL); }
           if (s.rvalue.op == 1 && s.rvalue.b.place < np) {
             const HirLocal br = fn->places.ptr[s.rvalue.b.place].root;
             if (os_has(&st, br, OS_BORROWED)) { is_iter[dr] = 1; changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, br, !os_has(&st, br, OS_CARRIES), NULL); }

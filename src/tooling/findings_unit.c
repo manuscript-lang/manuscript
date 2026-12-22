@@ -2,10 +2,15 @@
  * is not prefixed onto it. */
 #include <stdio.h>
 
+#include "base/arena.h"
 #include "base/file.h"
 #include "base/path.h"
 #include "base/strbuild.h"
+#include "tooling/checked_input.h"
 #include "tooling/findings.h"
+#include "tooling/format.h"
+#include "tooling/json_value.h"
+#include "tooling/lint.h"
 
 static int failures = 0;
 
@@ -27,6 +32,11 @@ static bool starts_with(MsSpan text, MsSpan prefix) {
     }
   }
   return true;
+}
+
+static bool has_substr(MsSpan text, const char *needle) {
+  size_t at = 0;
+  return ms_span_find(text, ms_span_of_text(needle), &at);
 }
 
 static Finding one(MsSpan file, const char *phase, const char *message) {
@@ -91,10 +101,201 @@ static void test_package_file_has_no_root(void) {
   ms_strbuild_free(&err);
 }
 
+static void test_json_utf16_surrogates(void) {
+  MsArena arena = ms_arena_new();
+  CHECK(ms_json_parse(&arena, ms_span_of_text("\"\\uD800\"")) == NULL);
+  CHECK(ms_json_parse(&arena, ms_span_of_text("\"\\uD800\\u0041\"")) == NULL);
+  CHECK(ms_json_parse(&arena, ms_span_of_text("\"\\uD800x\"")) == NULL);
+  CHECK(ms_json_parse(&arena, ms_span_of_text("\"\\uDC00\"")) == NULL);
+  CHECK(ms_json_parse(&arena, ms_span_of_text("\"\\uDFFF\"")) == NULL);
+  const MsJson *ok = ms_json_parse(&arena, ms_span_of_text("\"\\uD83D\\uDE00\""));
+  CHECK(ok != NULL && ok->kind == MS_JSON_STRING);
+  if (ok != NULL) {
+    CHECK(ms_span_is_text(ok->text, "\xF0\x9F\x98\x80"));
+  }
+  ms_arena_free(&arena);
+}
+
+static void test_format_inline_block_comments(void) {
+  MsArena arena = ms_arena_new();
+  const char *src = "fn f(x Int) List[Int] {\n"
+                    "\t/* a */ // trailing comment that is long enough to exceed the formatter wrap width limit cleanly here\n"
+                    "\treturn [\n"
+                    "\t\t/* note */\n"
+                    "\t\tx,\n"
+                    "\t\t2,\n"
+                    "\t]\n"
+                    "}\n";
+  MsStrBuild out1 = ms_strbuild_new();
+  MsDiag diag = {0};
+  CHECK(ms_format(&arena, ms_span_of_text(src), &out1, &diag));
+  const MsSpan first = ms_strbuild_span(&out1);
+  CHECK(has_substr(first, "/* a */"));
+  CHECK(has_substr(first, "// trailing comment"));
+  CHECK(has_substr(first, "/* note */"));
+  MsStrBuild out2 = ms_strbuild_new();
+  CHECK(ms_format(&arena, first, &out2, &diag));
+  CHECK(ms_span_equal(first, ms_strbuild_span(&out2)));
+  ms_strbuild_free(&out2);
+  ms_strbuild_free(&out1);
+  ms_arena_free(&arena);
+}
+
+static bool apply_single_fix(MsArena *arena, const char *filename, const char *src, const char *code, MsStrBuild *out) {
+  MsString tmp = ms_temp_dir();
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text(filename), &path);
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  bool matched = false;
+  if (ms_checked_input_load_with(arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts) && checked.checked) {
+    MsLintFindingList lint = {0};
+    ms_lint_modules(arena, &checked.program, &checked.graph.lint, &lint);
+    for (size_t i = 0; i < lint.len; i++) {
+      if (!ms_span_is_text(ms_span_of_text(lint.ptr[i].code), code) || !lint.ptr[i].has_fix) continue;
+      const MsSpan raw = ms_span_of_text(src);
+      const size_t lo = lint.ptr[i].fix_pos.offset;
+      const size_t hi = lint.ptr[i].fix_end.offset;
+      if (lo <= hi && hi <= raw.len) {
+        ms_strbuild_append(out, ms_span_of(raw.ptr, lo));
+        ms_strbuild_append(out, lint.ptr[i].replacement);
+        ms_strbuild_append(out, ms_span_of(raw.ptr + hi, raw.len - hi));
+        matched = true;
+        break;
+      }
+    }
+    ms_lint_finding_list_free(&lint);
+  }
+  ms_checked_input_free(&checked);
+  ms_strbuild_free(&path);
+  ms_string_release(&tmp);
+  return matched;
+}
+
+static bool checks_cleanly(MsArena *arena, const char *filename, MsSpan src) {
+  MsString tmp = ms_temp_dir();
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text(filename), &path);
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&path), .text = src};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  const bool ok = ms_checked_input_load_with(arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts) &&
+                  checked.checked && checked.findings.len == 0;
+  ms_checked_input_free(&checked);
+  ms_strbuild_free(&path);
+  ms_string_release(&tmp);
+  return ok;
+}
+
+static bool has_lint_code(MsArena *arena, const char *filename, const char *src, const char *code) {
+  MsString tmp = ms_temp_dir();
+  MsStrBuild path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text(filename), &path);
+  const MsOverlayFile entry = {.path = ms_strbuild_span(&path), .text = ms_span_of_text(src)};
+  const MsOverlay overlay = {.files = &entry, .count = 1};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  bool found = false;
+  CHECK(ms_checked_input_load_with(arena, &checked, entry.path, MS_INPUT_ANALYSIS, &opts) && checked.checked);
+  if (checked.checked) {
+    MsLintFindingList lint = {0};
+    ms_lint_modules(arena, &checked.program, &checked.graph.lint, &lint);
+    for (size_t i = 0; i < lint.len; i++) {
+      if (ms_span_is_text(ms_span_of_text(lint.ptr[i].code), code)) {
+        found = true;
+        break;
+      }
+    }
+    ms_lint_finding_list_free(&lint);
+  }
+  ms_checked_input_free(&checked);
+  ms_strbuild_free(&path);
+  ms_string_release(&tmp);
+  return found;
+}
+
+static void test_lint_paren_fixes(void) {
+  MsArena arena = ms_arena_new();
+  /* MSL173: parenthesized operand + compound keep expression inside outer multiplication. */
+  const char *src173 = "fn f(a, b Int) Int {\n\treturn (a + b).to_int() * 2\n}\n";
+  MsStrBuild fixed173 = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_173.ms", src173, "MSL173", &fixed173));
+  CHECK(has_substr(ms_strbuild_span(&fixed173), "return (a + b) * 2"));
+  CHECK(checks_cleanly(&arena, "findings_unit_173_fixed.ms", ms_strbuild_span(&fixed173)));
+  ms_strbuild_free(&fixed173);
+
+  /* MSL118: parenthesized receiver in length() == 0. */
+  const char *src118 = "fn f(xs List[Int]) Bool {\n\treturn (xs).length() == 0\n}\n";
+  MsStrBuild fixed118 = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_118.ms", src118, "MSL118", &fixed118));
+  CHECK(has_substr(ms_strbuild_span(&fixed118), "return xs.is_empty()"));
+  CHECK(checks_cleanly(&arena, "findings_unit_118_fixed.ms", ms_strbuild_span(&fixed118)));
+  ms_strbuild_free(&fixed118);
+
+  /* MSL126: parenthesized returned variable balances the closing paren cleanly. */
+  const char *src126a = "fn f(a Int) Int {\n\tx := a + 1\n\treturn (x)\n}\n";
+  MsStrBuild fixed126a = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_126a.ms", src126a, "MSL126", &fixed126a));
+  CHECK(has_substr(ms_strbuild_span(&fixed126a), "return a + 1"));
+  CHECK(checks_cleanly(&arena, "findings_unit_126a_fixed.ms", ms_strbuild_span(&fixed126a)));
+  ms_strbuild_free(&fixed126a);
+
+  const char *src126b = "fn f(a, b Int) Int {\n\tx := (\n\t\ta\n\t\t+ b\n\t)\n\treturn x\n}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_126b.ms", src126b, "MSL126"));
+  ms_arena_free(&arena);
+}
+
+static void test_lint_idiom_soundness(void) {
+  MsArena arena = ms_arena_new();
+  /* MSL164: receiver mutation must not suggest dropping `.clone()`. */
+  const char *src164 = "type Buf {\n"
+                       "\tn Int\n"
+                       "}\n\n"
+                       "fn var Buf.bump() Int {\n"
+                       "\tself.n += 1\n"
+                       "\treturn self.n\n"
+                       "}\n\n"
+                       "fn f(b Buf) Int {\n\treturn b.clone().bump()\n}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164.ms", src164, "MSL164"));
+
+  /* MSL169: destructuring or reassignment before loop must suppress hoisting capacity. */
+  const char *src169a = "fn pair() List[Int] {\n\treturn [10, 20]\n}\n\n"
+                        "fn f() List[Int] {\n"
+                        "\tvar out = List[Int]()\n"
+                        "\t[m, n] := pair()\n"
+                        "\tfor i in 0..(m + n) {\n"
+                        "\t\tout.append(i)\n"
+                        "\t\tout.append(i)\n"
+                        "\t}\n"
+                        "\treturn out\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169a.ms", src169a, "MSL169"));
+
+  const char *src169b = "fn f() List[Int] {\n"
+                        "\tvar n = 1\n"
+                        "\tvar out = List[Int]()\n"
+                        "\tn = 20\n"
+                        "\tfor i in 0..n {\n"
+                        "\t\tout.append(i)\n"
+                        "\t\tout.append(i)\n"
+                        "\t}\n"
+                        "\treturn out\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169b.ms", src169b, "MSL169"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
   test_relative_file_keeps_the_root();
   test_package_file_has_no_root();
+  test_json_utf16_surrogates();
+  test_format_inline_block_comments();
+  test_lint_paren_fixes();
+  test_lint_idiom_soundness();
   return failures == 0 ? 0 : 1;
 }

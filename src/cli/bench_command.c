@@ -41,10 +41,15 @@ static double number_of(const MsJson *object, const char *key) {
   return __builtin_nan("");
 }
 
+static bool is_whole_double(double value) {
+  return value == value && value >= -9223372036854775808.0 && value < 9223372036854775808.0 &&
+         value == (double)(int64_t)value;
+}
+
 /* A whole-number member, or 0. */
 static int64_t whole_of(const MsJson *object, const char *key) {
   const double value = number_of(object, key);
-  return value == value && value == (double)(int64_t)value ? (int64_t)value : 0;
+  return is_whole_double(value) ? (int64_t)value : 0;
 }
 
 /* A duration given in nanoseconds with a fitting unit: `12.3 ns`, `4.56 µs`, `7.89 ms`, `1.23 s`. */
@@ -73,7 +78,7 @@ static void format_ns(MsStrBuild *out, double nanos) {
 /* A per-operation count: whole numbers print as integers, fractions with two decimals. */
 static void count_text(MsStrBuild *out, double value) {
   char text[64];
-  (void)snprintf(text, sizeof text, value == (double)(long long)value ? "%.0f" : "%.2f", value);
+  (void)snprintf(text, sizeof text, is_whole_double(value) ? "%.0f" : "%.2f", value);
   ms_strbuild_append_text(out, text);
 }
 
@@ -223,6 +228,7 @@ static Outcome run_one(MsArena *arena, MsSpan executable, MsSpan working, const 
           break;
         }
       }
+      test_entry_list_free(&records.results);
     }
   } else if (text.len > 0) {
     outcome.message = text;

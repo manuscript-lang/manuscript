@@ -297,9 +297,10 @@ static void test_fetched_package_rejects_extern_entry_and_link(MsSpan root, MsSp
     const MsSpan proj = join_path(&arena, root, "pkg_link");
     const PkgFile pkg_files[] = {
         {"ms.toml", "[project]\nname = \"haslink\"\nsource = \"src\"\n\n[link.macos]\nfiles = [\"libfoo.a\"]\n"},
+        {"libfoo.a", ""},
         {"src/lib.ms", "export fn ping() Int { return 1 }\n"},
     };
-    stage_cached_package(&arena, cache_dir, proj, "haslink", "v1.0.0", pkg_files, 2);
+    stage_cached_package(&arena, cache_dir, proj, "haslink", "v1.0.0", pkg_files, 3);
     write_file(&arena, proj, "ms.toml",
                "[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n\n"
                "[dependencies]\n\"@haslink\" = { url = \"https://github.com/example/haslink\", tag = \"v1.0.0\" }\n");

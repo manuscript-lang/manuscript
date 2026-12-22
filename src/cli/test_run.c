@@ -78,8 +78,10 @@ static void run_together(const TestJob *job, const size_t *indices, size_t count
   MsArena *arena = job->arena;
   test_records_init(&run->records, arena, job->names->len, files);
   MsString directory = ms_string_empty();
-  const MsString temp = ms_temp_dir();
-  if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("ms-test-results-"), &directory)) {
+  MsString temp = ms_temp_dir();
+  const bool made = ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("ms-test-results-"), &directory);
+  ms_string_release(&temp);
+  if (!made) {
     run->ended = ms_span_of_text("cannot create a temporary directory");
     return;
   }
@@ -256,6 +258,7 @@ void test_run_all(const TestJob *job, const size_t *indices, size_t count, TestE
       test_entry_list_push(results, run.records.results.ptr[i]);
     }
     const size_t next = settle(job, &run, remaining, left, files, results);
+    test_entry_list_free(&run.records.results);
     if (next == left) {
       for (size_t i = 0; i < next; i++) {
         test_entry_list_push(results, (TestEntry){.index = remaining[i],

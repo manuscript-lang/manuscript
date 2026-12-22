@@ -6,6 +6,39 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, stream `for ... in map.entries()` in HIR lowering (on `f27ec2b7`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `for e in map.entries()` previously materialized an intermediate `List[MapEntry[K, V]]` and deep-cloned every key and value before iterating. HIR now streams `map.entries()` directly over the `Map` table via `HIT_MAP_SET` whenever the map receiver is provably unmodified and unmoved in the loop body (preserving owned-move semantics and falling back to materializing when the map is mutated in the body):
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| jsonrt | 2113 / 2198 | 1887 / 1959 (-10.7%, 0.59x Go) | 377.3 M | 313.8 M (-16.8%) |
+
+### 2026-12-22, static space-slice fast path in `String.pad_start` and `String.pad_end` (on `8f6a9536`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`report` 50k lines). `String.pad_start` and `String.pad_end` in `src/stdlib/core/core.ms` previously called `padding.repeat(missing)` (via `msrt_string_repeat`) before concatenating even for short space padding. Fast-pathing `missing <= 32 and padding == " "` with `PAD_SPACES.view(0, missing)` eliminates `msrt_string_repeat` and temporary fill allocations:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| report | 325 / 376 | 277 / 303 (-15.0% min, -19.5% med) | 96.4 M | 83.8 M (-13.0%) |
+
+### 2026-12-22, 16-lane SIMD pair probe in `ms_find_short` and direct `memchr` in `msrt_string_split_at` (on `e415f9b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 7 alternating runs (min / median) and Callgrind `Ir`. Added a portable 16-lane two-byte SIMD pair probe (`needle[0]` + `needle[k1]`) to `ms_find_short` in `src/base/search.c` when `m >= 2` and `n - m >= 15` (skipping single-byte false hits such as spaces in log lines), and fast-pathed 1-byte separators in `msrt_string_split_at` (`src/runtime/core/string_text.c`) with `__builtin_memchr` instead of constructing an `MsNeedle` and calling `ms_needle_find`:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| grep | 64.2 | 53.0 (-17.4%) | 170.0 M | 144.7 M (-14.9%) |
+| treegrep | 50.2 / 52.9 | 49.3 / 50.1 (0.97x Rust) | - | - |
+
+### 2026-12-22, zero-clone `Map` iteration, `ptr_ref` borrow in all functions, and direct compact `JsonValue` writer (on `e415f9b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `HIT_MAP_SET` in `hir_lower_iter.c` previously cloned every `Map` key and value on every `for entry in map` iteration even though `hir_own_check.c` already enforces borrowed entries; `hl_collect_iter_locals` also gated `PS_VIEW` tracking on `is_place`, causing `ptr_ref`/`buf_view_at` to deep-clone `*ptr` in normal functions. Fixing both enables `w_json_value` in `src/stdlib/internal/json/doc.ms` (wired from `write.ms:step_tree` for compact top-level `JsonValue` with fallback to the iterative frame stack on nesting >= 64, plus guarding `w_newline` on `w.width > 0`) to stringify `JsonValue` directly with zero clones and zero `EncodeFrame` dispatch:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| jsonrt | 2713 / 2746 | 2068 / 2090 (-23.8%, 0.65x Go) | 533.5 M | 377.3 M (-29.3%) |
+
 ### 2026-12-22, mark `unwind_bb` cold and attach `!prof` branch weights to `emit_fault_if` (on `a5a6d0b8`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min/median of 5 and Callgrind `Ir`. `hl_emit_unwind_exit` created `hl->unwind_bb` (and its guarded cleanup blocks) without `.cold = true`, and `emit_fault_if` emitted checked arithmetic/range/div-zero branches without `!prof !EMIT_PROF_FIRST_COLD`, so LLVM's `BlockFrequencyInfo` treated fault and unwind branches as 50/50 and collapsed hot loops with owned locals to cold (`ColdCallSiteThreshold = 45`), blocking inlining of small helpers such as `List.set[Int]` inside `sha256`. Marking `unwind_bb` and its cleanup blocks `.cold = true`, attaching `!prof !EMIT_PROF_FIRST_COLD` to `emit_fault_if`, and raising cold branch weights from 1:64 to 1:2000 eliminates all out-of-line `List.set[Int]` calls in `hashing`:

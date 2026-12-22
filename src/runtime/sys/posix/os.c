@@ -96,6 +96,22 @@ bool ms_sys_fd_set_nonblocking(int fd, bool on) {
 }
 
 bool ms_sys_fd_ready(int fd, bool writes, bool *ready) {
+#ifdef __APPLE__
+  /* XNU poll() goes through kqueue and misses last-writer EOF on FIFOs; select() uses fifo_select() and sees it. */
+  if (fd >= 0 && fd < FD_SETSIZE) {
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(fd, &set);
+    struct timeval zero = {0, 0};
+    int n = 0;
+    do {
+      n = select(fd + 1, writes ? NULL : &set, writes ? &set : NULL, NULL, &zero);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) return false;
+    *ready = n > 0;
+    return true;
+  }
+#endif
   struct pollfd entry = {.fd = fd, .events = writes ? POLLOUT : POLLIN, .revents = 0};
   if (poll(&entry, 1, 0) < 0 || (entry.revents & POLLNVAL) != 0) return false;
   *ready = entry.revents != 0;
@@ -104,6 +120,43 @@ bool ms_sys_fd_ready(int fd, bool writes, bool *ready) {
 
 bool ms_sys_fd_wait_any(MsSysFdWait *entries, size_t count) {
   for (size_t i = 0; i < count; i++) entries[i].got = 0;
+#ifdef __APPLE__
+  bool can_select = true;
+  int max_fd = -1;
+  for (size_t i = 0; i < count; i++) {
+    if (entries[i].fd < 0 || entries[i].fd >= FD_SETSIZE) {
+      can_select = false;
+      break;
+    }
+    if (entries[i].fd > max_fd) max_fd = entries[i].fd;
+  }
+  if (can_select && max_fd >= 0) {
+    fd_set rfds;
+    fd_set wfds;
+    FD_ZERO(&rfds);
+    FD_ZERO(&wfds);
+    for (size_t i = 0; i < count; i++) {
+      if ((entries[i].wants & MS_SYS_WAIT_READ) != 0) FD_SET(entries[i].fd, &rfds);
+      if ((entries[i].wants & MS_SYS_WAIT_WRITE) != 0) FD_SET(entries[i].fd, &wfds);
+    }
+    const int n = select(max_fd + 1, &rfds, &wfds, NULL, NULL);
+    if (n > 0) {
+      for (size_t i = 0; i < count; i++) {
+        if ((entries[i].wants & MS_SYS_WAIT_READ) != 0 && FD_ISSET(entries[i].fd, &rfds))
+          entries[i].got = (int16_t)(entries[i].got | MS_SYS_WAIT_READ);
+        if ((entries[i].wants & MS_SYS_WAIT_WRITE) != 0 && FD_ISSET(entries[i].fd, &wfds))
+          entries[i].got = (int16_t)(entries[i].got | MS_SYS_WAIT_WRITE);
+      }
+      return true;
+    }
+    if (n < 0 && errno == EBADF) {
+      for (size_t i = 0; i < count; i++)
+        if (fcntl(entries[i].fd, F_GETFD) < 0 && errno == EBADF) entries[i].got = entries[i].wants;
+      return true;
+    }
+    return true;
+  }
+#endif
   (void)poll((struct pollfd *)entries, (nfds_t)count, -1);
   return true;
 }

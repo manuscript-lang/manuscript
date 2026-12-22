@@ -17,7 +17,7 @@ export NO_SHAPE UInt := 18446744073709551615
 export JSON_DEPTH_CEILING UInt := 100000
 export MAX_DECODE_DEPTH := 2048
 export STRING_MAX_LENGTH UInt := 2147483647
-export SH_VOID := 0
+SH_VOID := 0
 export SH_BOOL := 1
 export SH_INT := 2
 export SH_UINT := 3
@@ -40,8 +40,10 @@ SH_FLAG_BYTE_TAG := 2
 export SH_FLAG_TEXT_FORM := 4
 export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
+SH_FLAG_STR_NICHE := 16
 export SH_FLAG_HEAP_PAYLOAD := 32
 export SH_MEMBER_DEFAULT := 1
+SH_STR_NONE_TAG UInt64 := 9223372036854775808
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
@@ -164,6 +166,12 @@ export fn sh_some(table ConstPtr[Void], idx UInt, val ConstPtr[Void]) ConstPtr[V
 	sp := sh_shape_ptr(table, idx)
 	flags := (sh_u32(sp, 0) >>> 8) & 255
 	if (flags & 32) != 0 { return sh_opt_cptr(val, 0) }
+
+	if (flags & 16) != 0 {
+		lo := sh_read_u64(val, 8)
+		hi := sh_read_u64(sh_at(val, 8).as_const(), 8)
+		return if (lo | (hi ^ SH_STR_NONE_TAG)) != 0 { val } else { null }
+	}
 
 	if (flags & 2) != 0 {
 		q ConstPtr[Int] := val
@@ -426,6 +434,30 @@ export fn jr_ptr_field(slot Ptr[Void], elem_size, index UInt) Ptr[Void] {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn jr_list_set_len(slot Ptr[Void], n UInt) Void {
 	jr_write_u64(sh_at(slot.as_const(), 8), n)
+}
+
+// True when a shape is the untyped JsonValue alternative.
+export fn sh_is_json_tree(kind, flags Int) Bool {
+	return kind == SH_ALTERNATIVE and (flags & SH_FLAG_JSON_TREE) != 0
+}
+
+// Writes the none representation for an optional slot when it is not all-zero.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn jr_write_none(flags Int, slot Ptr[Void]) Bool {
+	if (flags & SH_FLAG_STR_NICHE) != 0 {
+		jr_write_u64(slot, 0)
+		jr_write_u64(sh_at(slot.as_const(), 8), SH_STR_NONE_TAG)
+	}
+
+	return true
+}
+
+// Initializes an absent record/variant field if optional or void; returns false if
+// required.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn jr_absent_ok(kind, flags Int, slot Ptr[Void]) Bool {
+	if kind == SH_OPTIONAL { return jr_write_none(flags, slot) }
+	return kind == SH_VOID
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset

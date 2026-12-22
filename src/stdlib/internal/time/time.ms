@@ -474,8 +474,19 @@ export fn time_parse_timestamp(text &String) Timestamp! {
 	return ok(Timestamp(seconds: unix, nanos: fraction.nanos))
 }
 
+fn normalize_timestamp(value &Timestamp) Timestamp {
+	if value.nanos >= 0 and value.nanos < NANOS_PER_SECOND {
+		return Timestamp(seconds: value.seconds, nanos: value.nanos)
+	}
+
+	carry := floor_div(value.nanos, NANOS_PER_SECOND)
+	nanos := floor_mod(value.nanos, NANOS_PER_SECOND)
+	return Timestamp(seconds: saturating_local(value.seconds, carry), nanos: nanos)
+}
+
 export fn time_timestamp_to_string(value &Timestamp) String {
-	c := civil_of(value.seconds, value.nanos)
+	norm := normalize_timestamp(value)
+	c := civil_of(norm.seconds, norm.nanos)
 	var out = BytesBuilder()
 	append_padded(out, c.year, 4)
 	out.append(b'-')
@@ -489,10 +500,10 @@ export fn time_timestamp_to_string(value &Timestamp) String {
 	out.append(b':')
 	append_padded(out, c.second, 2)
 
-	if value.nanos != 0 {
+	if norm.nanos != 0 {
 		out.append(b'.')
 
-		var frac = value.nanos
+		var frac = norm.nanos
 		var width UInt = 9
 
 		while frac % 10 == 0 {
@@ -518,8 +529,9 @@ fn saturating_local(seconds, offset Int) Int {
 }
 
 export fn time_timestamp_calendar(value &Timestamp, offset Int, zone String) Date {
-	local := saturating_local(value.seconds, offset)
-	c := civil_of(local, value.nanos)
+	norm := normalize_timestamp(value)
+	local := saturating_local(norm.seconds, offset)
+	c := civil_of(local, norm.nanos)
 	return Date(
 		year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute,
 		second: c.second, nanosecond: c.nanosecond, weekday: c.weekday,
