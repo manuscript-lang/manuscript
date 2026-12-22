@@ -676,8 +676,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       }
       const MsTy ret_ms = lower_source_type(hl->cx, cf->ret);
       const bool self_rec = ret_ms != MS_TY_NONE && hir_def_is_self_recursive(hl->cx->program, ms_check_def_of(hl->cx->program, ret_ms));
-      if (!self_rec && hold_n == 1 && hold_k < total && mir_b_ty(hl->b, args[hold_k]) == cf->ret) {
-        const HirLocal hroot = hl_root_local(hl, hl_call_arg_op(t, call, hold_k).place);
+      const bool has_subview = cf->ret == MIR_STR || (ret_ms != MS_TY_NONE && ms_ty_is(&hl->cx->program->types, ret_ms, MS_BUILTIN_Bytes));
+      if (!self_rec && !has_subview && hold_n == 1 && hold_k < total && mir_b_ty(hl->b, args[hold_k]) == cf->ret) {
+        const HirPlaceId hpid = hl_call_arg_op(t, call, hold_k).place;
+        const HirLocal hroot = hpid < hl->hfn->places.len && hl->hfn->places.ptr[hpid].proj_len == 0 ? hl_root_local(hl, hpid) : HIR_NO_LOCAL;
         if (hroot != HIR_NO_LOCAL && hl->hfn->locals.ptr[hroot].name == 0 &&
             (hl->hfn->locals.ptr[hroot].flags & (HIR_LF_ALIAS | HIR_LF_PARAM)) == 0 &&
             (hl->borrowed_local == NULL || hl->borrowed_local[hroot] == 0)) {

@@ -41,6 +41,11 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
       hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
+  if (hl->close_err_slot != MIR_NONE && mir_needs_drop(hl->cx->module, hl->opt_err_ty)) {
+    const MirValue ce = mir_b_load(hl->b, hl->close_err_slot, hl->opt_err_ty);
+    mir_b_drop(hl->b, ce);
+    mir_b_store(hl->b, hl->close_err_slot, mir_b_opt_none(hl->b, hl->opt_err_ty));
+  }
 }
 
 void hl_emit_unwind_body(HirLowerCtx *hl) {

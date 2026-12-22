@@ -389,12 +389,20 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
         opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
         held[p] = false;
         if (cpe_term_uses_held(&b->term, held)) ok = false;
+        const bool plain_v = mir_is_plain_memory(m, f->values.ptr[v], false);
         for (uint32_t k = ci + 1; k < b->insts.len && ok; k++) {
           if (k == di) continue;
           bool hoisted = false;
           for (uint32_t h = 0; h < hoist.n; h++) hoisted |= hoist.v[h] == k;
           if (hoisted) continue;
           const MirInst *n = &b->insts.ptr[k];
+          if (k < di) {
+            const uint32_t eff = mir_inst_effects(n);
+            if ((eff & MIR_E_FAULTS) != 0 || (!plain_v && (eff & (MIR_E_WRITES | MIR_E_IO | MIR_E_OWNERSHIP)) != 0)) {
+              ok = false;
+              break;
+            }
+          }
           for (uint32_t a = 0; a < n->nargs; a++) if (held[n->args[a]]) { ok = false; break; }
         }
         if (!ok) continue;
