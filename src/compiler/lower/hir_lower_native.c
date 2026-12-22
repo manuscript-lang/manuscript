@@ -383,6 +383,12 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
   MsNames *names = program->names;
   const MsSymbol *symbol = &program->symbols.ptr[sym];
   const MsSpan function_name = ms_names_span(names, symbol->name);
+  if (ms_span_is_text(function_name, "ptr_byte_add")) {
+    const MirValue base = hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_PTR, false);
+    const MirValue off = hl_as_int(hl, hl_eval_op(hl, hl_call_arg_op(t, call, 1), MIR_NONE, false));
+    hl_store_call_result(hl, t, mir_b_emit2(hl->b, MOP_PtrAdd, base, off, mir_imm_none(), MIR_PTR), dst_ty, true);
+    return;
+  }
   const MirTy element_type = lower_type(hl->cx, hl->subst, call->type_args[0]);
   if (ms_span_is_text(function_name, "mem_replace")) {
     const HirOperand dst_op = hl_call_arg_op(t, call, 0);

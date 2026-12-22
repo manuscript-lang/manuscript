@@ -6,6 +6,15 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, inline `ptr_byte_add`, single-probe JSON object insert, and cached shape/name lookups (on `53b4904c`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added internal `ptr_byte_add` intrinsic in `@std/internal/runtime/mem.ms` (lowered to `MOP_PtrAdd`, replacing `msstd_sh_add` FFI calls across `shape.ms`, `write.ms`, and `decode.ms`), switched `doc.ms:put_value` to a `ParseState.keys` stack + single-probe `Map.add_default` (eliminating per-member `key.clone()` and double hash probes), cached `shapes`/`members` base pointers and decoded field names in `Dec`, and replaced `check_unknown_fields`'s O(N*M) scan with an O(1) matched-field count:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| jsonsum | 980 | 801 (1.77x Rust) | 4,363.0 M | 3,550.1 M (-18.6%) |
+| jsonrt | 3507 | 2775 (0.87x Go) | - | - |
+
 ### 2026-12-22, stream `for ... in text.split(sep)` and `for c in text.chars()` in HIR lowering (on `a5533f7f`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `for c in text.chars()` and `for piece in text.split(sep)` previously materialized the entire `List[String]` before looping when lowered through HIR (`wordfreq` allocated ~480 MB for 30M 1-char strings; `grep` allocated a full line list). HIR now lowers both to streaming cursors (`HIT_STR_CHARS` with an inline ASCII byte fast path + `@leaf msrt_string_char_at` UTF-8 slow path, and `HIT_STR_SPLIT` via `@leaf msrt_string_split_at`) whenever `text`/`sep` are provably unmodified and unmoved in the loop body:

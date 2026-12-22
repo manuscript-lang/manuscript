@@ -71,7 +71,7 @@ MsVerifyTrust ms_verify_extern_trust(MsSpan name) {
       "ms_crypto_hasher_finish",  "ms_regex_compile",         "ms_regex_free",
       "ms_regex_retain",          "ms_regex_slots",           "ms_regex_group_name",
       "ms_regex_scratch_take",    "ms_regex_scratch_put",     "ms_regex_exec",
-      "ms_regex_copy_slots",      "msstd_sh_add",             "msstd_sh_read_str",
+      "ms_regex_copy_slots",      "msstd_sh_read_str",
       "msstd_sh_read_bytes",      "msstd_sh_text_at",         "msstd_sh_set_str",
       "msstd_sh_set_bytes",       "msstd_sh_set_err",         "msstd_sh_json_hook",
       "msstd_json_decode",        "msstd_json_stringify",     "msstd_json_read_register",
