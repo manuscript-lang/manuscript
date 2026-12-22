@@ -29,6 +29,7 @@ enum {
   FRAME_DATA = 0,
   FRAME_HEADERS = 1,
   FRAME_RST_STREAM = 3,
+  FRAME_SETTINGS = 4,
   FRAME_GOAWAY = 7,
   FRAME_WINDOW_UPDATE = 8,
   HEADER_OVERHEAD = 32,
@@ -149,7 +150,7 @@ static void fields_drop_staged(H2Session *s, int32_t id) {
 static int on_begin_headers(nghttp2_session *ng, const nghttp2_frame *frame, void *user) {
   (void)ng;
   H2Session *s = user;
-  if (frame->hd.type != FRAME_HEADERS) return 0;
+  if (frame->hd.type != FRAME_HEADERS || frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
   fields_drop_staged(s, frame->hd.stream_id);
   stream_open(s, frame->hd.stream_id);
   s->head_stream = frame->hd.stream_id;
@@ -215,12 +216,20 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
       if (end_stream) event_push(s, EV_END_STREAM, id, true, false, 0);
       return 0;
     case FRAME_RST_STREAM: event_push(s, EV_RST_STREAM, id, true, false, frame->rst_stream.error_code); return 0;
+    case FRAME_SETTINGS:
+      if ((frame->hd.flags & NGHTTP2_FLAG_ACK) == 0) {
+        for (size_t i = 0; i < frame->settings.niv; i++) {
+          if (frame->settings.iv[i].settings_id == SETTING_INITIAL_WINDOW) {
+            event_push(s, EV_WINDOW, 0, false, false, 0);
+            break;
+          }
+        }
+      }
+      return 0;
     case FRAME_GOAWAY:
       event_push(s, EV_GOAWAY, frame->goaway.last_stream_id, true, false, frame->goaway.error_code);
       return 0;
-    case FRAME_WINDOW_UPDATE:
-      if (id > 0) event_push(s, EV_WINDOW, id, false, false, 0);
-      return 0;
+    case FRAME_WINDOW_UPDATE: event_push(s, EV_WINDOW, id, false, false, 0); return 0;
     default: return 0;
   }
 }

@@ -19,7 +19,7 @@ enum { DEFAULT_MAX_HEADER_BYTES = 1 << 20, STAGE_HIGH = 256 * 1024, REDIRECT_SLU
 typedef struct MsCurlClient {
   atomic_int refs, handles;
   atomic_bool closed;
-  bool limit_redirects, expire_idle, decompress, cookies;
+  bool limit_redirects, expire_idle, decompress, cookies, forbid_reuse;
   int64_t max_redirects, idle_timeout_ns;
   size_t max_header_bytes;
   MsString roots, cert, key;
@@ -375,6 +375,7 @@ void *msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle,
   c->idle_timeout_ns = idle_ns;
   c->decompress = decomp != 0;
   c->cookies = cookies != 0;
+  c->forbid_reuse = lim_idle != 0 && max_idle == 0;
   c->roots = ms_string_clone(roots);
   c->cert = ms_string_clone(cert);
   c->key = ms_string_clone(key);
@@ -511,6 +512,7 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t->error);
   curl_easy_setopt(e, CURLOPT_PRIVATE, t);
   if (cl->expire_idle) curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)((cl->idle_timeout_ns + 999999999) / 1000000000));
+  if (cl->forbid_reuse) curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
   if (cl->cookies) curl_easy_setopt(e, CURLOPT_COOKIEFILE, "");
   if (has_dl) {
     const int64_t left = (int64_t)(dl - (uint64_t)ms_sys_monotonic_ns()) / 1000000;
