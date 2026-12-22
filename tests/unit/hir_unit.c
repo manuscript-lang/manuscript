@@ -409,6 +409,9 @@ int main(void) {
         "interface Picker { fn pick(hold other &String) &String }\ntype Box { s String }\nfn hold Box.pick(hold other &String) &String { return self.s }\nfn use_p[T Picker](tmp T, hold s &String) &String { return tmp.pick(s) }\nfn bad(b Box, hold s &String) &String { return use_p(b, s) }\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\ninterface Getter { fn get() Res }\ntype Holder { r Res }\nfn hold Holder.get() &Res { return self.r }\nfn use_g(g Getter) Res { return g.get() }\nfn bad(h Holder) Res { return use_g(h) }\n",
         "type View { name &String }\ninterface Getter { fn get() View }\ntype Box { s String }\nfn hold Box.get() View { return View(name: self.s) }\nfn use_g[T Getter](tmp T) View { return tmp.get() }\nfn bad(b Box) View { return use_g(b) }\n",
+        "fn bad() &String {\n\tm := {\"a\": \"hello\"}\n\tfor e in m.entries() { return e.key }\n\treturn \"\"\n}\n",
+        "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn bad(m Map[String, Res]) Void {\n\tfor e in m {\n\t\tr := e.value\n\t\tvoid r.close()\n\t}\n}\n",
+        "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn bad(r &Res) fn() Int {\n\tinner := fn() Int => r.id\n\treturn fn() Int => inner()\n}\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

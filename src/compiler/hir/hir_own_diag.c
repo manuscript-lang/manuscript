@@ -159,6 +159,12 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
         if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           if (!esc[sr]) { esc[sr] = 1; changed = true; }
+        } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+          const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+          for (size_t ci = 0; ci < ch->captures.len; ci++) {
+            const HirLocal ol = ch->captures.ptr[ci].outer_local;
+            if (ol < nl && !esc[ol]) { esc[ol] = 1; changed = true; }
+          }
         }
       }
       const HirTerm t = bb->term;

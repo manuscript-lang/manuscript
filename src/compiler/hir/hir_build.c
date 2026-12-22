@@ -894,7 +894,9 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
         b->fn->locals.ptr[loc].flags &= (uint16_t)~HIR_LF_TEMP; hir_local_id_list_push(&b->scope_locals, loc);
       }
     }
-    const bool move_res_iter = str_iter == 0 && ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
+    const MsTy iter_ty = ms_facts_type(b->facts, iter_expr->id);
+    const bool move_res_iter = str_iter == 0 && iter_ty != MS_TY_NONE && ms_ty_is(&b->prog->types, iter_ty, MS_BUILTIN_List) &&
+                               ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
     HirOperand iop = hb_op(iter, str_iter != 0 ? str_text->id : iter_expr->id);
     if (move_res_iter) iop.mode = HIR_MOVE;
     MsTy cur_ty = MS_TY_NONE, stream_res = MS_TY_NONE;
