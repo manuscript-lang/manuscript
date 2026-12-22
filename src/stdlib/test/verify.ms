@@ -6,17 +6,26 @@ Static verification helpers for `verify "name" { ... }` blocks and function prec
 Use `given[T]()` inside a `verify` block to introduce a fresh symbolic value of type `T`,
 `require(condition)` to constrain symbolic inputs or declare a caller-checked precondition at the top
 of a function, and `prove(condition)` to state a property that must hold on every reachable path.
+Pair with `fn T.invariant() Bool` and `fn T.transition(next T) Bool` for state-machine laws, and
+check proofs with `ms check --only verify <file.ms>` (or export Lean 4 with `ms build --emit lean`).
 
 Example:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
-import given, require, prove from "@std/test/verify.ms"
+import given, prove, require from "@std/test/verify.ms"
 
-verify "non-negative square" {
+fn clamp_nonneg(n Int) Int {
+	if n < 0 {
+		return 0
+	}
+	return n
+}
+
+verify "clamp_nonneg is never negative" {
 	n := given[Int]()
 	require(n > -1000000 and n < 1000000)
-	prove(n * n >= 0)
+	prove(clamp_nonneg(n) >= 0)
 }
 
 fn main() Void {
