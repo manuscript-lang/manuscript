@@ -366,8 +366,8 @@ static bool store(MsArena *arena, MsSpan cache, MsSpan hash, MsSpan index, MsSpa
   }
   /* The index goes first and atomically, so a directory that exists is complete beside its index. */
   const MsSpan index_file = ms_lock_index_path(arena, cache, hash);
-  const MsSpan staged = ms_message_format(arena, "%S.staged.%llu.%llu", index_file, (unsigned long long)uv_os_getpid(),
-                                          (unsigned long long)uv_hrtime());
+  const MsSpan staged = ms_message_format(arena, "%S.staged.%z.%z", index_file, (size_t)uv_os_getpid(),
+                                          (size_t)uv_hrtime());
   const MsSpan destination = ms_cli_joined(arena, cache, hash);
   if (!ms_file_write(staged, index) || !ms_file_rename(staged, index_file)) {
     ms_path_remove(staged);
