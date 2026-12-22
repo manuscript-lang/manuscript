@@ -38,6 +38,8 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
                            bool *is_range_out, bool *is_seq_out);
 void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy *cur_ty_out,
                         MsTy *stream_res_out);
+uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsStmts body,
+                           MsTy ety, const MsExpr **text_out, const MsExpr **sep_out);
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);
