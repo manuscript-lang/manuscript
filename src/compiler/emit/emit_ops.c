@@ -338,7 +338,7 @@ void emit_fault_if(EmitCx *cx, const char *condition, EmitBuiltin fault) {
   cx->cur_part++;
   ms_strbuild_printf(out, "  br i1 %s, label %%f%u, label %%", condition, n);
   emit_label(out, cx->cur_block, cx->cur_part);
-  ms_strbuild_printf(out, "\nf%u:\n  call void @%s()", n, emit_builtin(cx, fault));
+  ms_strbuild_printf(out, ", !prof !%d\nf%u:\n  call void @%s()", EMIT_PROF_FIRST_COLD, n, emit_builtin(cx, fault));
   if (leaves) {
     ms_strbuild_append_text(out, " nomerge\n");
     emit_assume_unwinding(cx);

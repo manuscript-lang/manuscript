@@ -459,7 +459,7 @@ static void write_tbaa(MsStrBuild *out) {
   ms_strbuild_printf(out,
                      "!900000 = !{!\"ms.tbaa\"}\n!900001 = !{!\"ms.scalar-elem\", !900008, i64 0}\n!900002 = !{!900001, !900001, i64 0}\n"
                      "!900003 = !{!\"ms.list-header\", !900008, i64 0}\n!900004 = !{!900003, !900003, i64 0}\n!%d = !{}\n"
-                     "!%d = !{!\"branch_weights\", i32 1, i32 64}\n!%d = !{!\"branch_weights\", i32 64, i32 1}\n"
+                     "!%d = !{!\"branch_weights\", i32 1, i32 2000}\n!%d = !{!\"branch_weights\", i32 2000, i32 1}\n"
                      "!900008 = !{!\"ms.memory\", !900000, i64 0}\n!%d = !{!900008, !900008, i64 0}\n"
                      "!900010 = !{!\"ms.unwinding\", !900000, i64 0}\n!%d = !{!900010, !900010, i64 0}\n",
                      EMIT_METADATA_EMPTY, EMIT_PROF_FIRST_COLD, EMIT_PROF_SECOND_COLD, EMIT_TBAA_MEMORY_TAG, EMIT_TBAA_FLAG_TAG);

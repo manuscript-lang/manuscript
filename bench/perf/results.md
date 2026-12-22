@@ -6,6 +6,15 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, mark `unwind_bb` cold and attach `!prof` branch weights to `emit_fault_if` (on `a5a6d0b8`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min/median of 5 and Callgrind `Ir`. `hl_emit_unwind_exit` created `hl->unwind_bb` (and its guarded cleanup blocks) without `.cold = true`, and `emit_fault_if` emitted checked arithmetic/range/div-zero branches without `!prof !EMIT_PROF_FIRST_COLD`, so LLVM's `BlockFrequencyInfo` treated fault and unwind branches as 50/50 and collapsed hot loops with owned locals to cold (`ColdCallSiteThreshold = 45`), blocking inlining of small helpers such as `List.set[Int]` inside `sha256`. Marking `unwind_bb` and its cleanup blocks `.cold = true`, attaching `!prof !EMIT_PROF_FIRST_COLD` to `emit_fault_if`, and raising cold branch weights from 1:64 to 1:2000 eliminates all out-of-line `List.set[Int]` calls in `hashing`:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| hashing | 283 / 287 | 243 / 248 (-14.2%) | 1,335.5 M | 1,168.5 M (-12.5%) |
+| sim | 382 / 384 | 378 / 381 (-1.1%) | 1,944.2 M | 1,914.2 M (-1.5%) |
+
 ### 2026-12-22, direct streaming typed JSON decoder (`stream.ms`) (on `a1026e7c`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added `src/stdlib/internal/json/stream.ms` so `parse[T](text)` decodes directly from UTF-8 bytes into the target shape slot for scalars (`Bool`, `Int*`, `UInt*`, `Float*`, `String`), `Optional[T]`, `List[T]` (with in-place `msstd_jr_list_op` reserve), and `Record`s (zero-alloc C-string key matching with an O(1) in-order field hint and 64-bit seen mask), cleanly dropping partial state and falling back to `parse_request` + `decode_with` on any error, limit hit, mismatch, or unsupported shape:
