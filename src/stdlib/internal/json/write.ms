@@ -9,7 +9,7 @@ import (
 	CInt, ConstPtr, c_fn, pointer_to from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
 
-	msstd_json_write_register, msstd_sh_add, msstd_sh_json_hook, msstd_sh_read_bytes,
+	msstd_json_write_register, msstd_sh_json_hook, msstd_sh_read_bytes,
 	msstd_sh_read_str, msstd_sh_text_at from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
@@ -22,6 +22,7 @@ import (
 	sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64, sh_read_u64,
 	sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str, sh_store_u8,
 	sh_str_at from "@std/internal/json/shape.ms",
+	ptr_byte_add from "@std/internal/runtime/mem.ms",
 )
 
 JSON_INDENT_CEILING UInt := 10
@@ -331,7 +332,7 @@ fn step_tree(var e &Encoder, first_case UInt) Step {
 	sh_member(e.table, e.mem_buf[4].to_uint64(), e.mem_buf)
 
 	payload_shape := e.mem_buf[1].to_uint64()
-	payload := msstd_sh_add(base, member_offset(e.mem_buf[2]))
+	payload := ptr_byte_add(base, member_offset(e.mem_buf[2]))
 	return step_tree_payload(e, case_num, payload_shape, payload)
 }
 
@@ -566,7 +567,7 @@ fn load_member(var e &Encoder, f &EncodeFrame, idx UInt) Bool {
 	sh_member(e.table, f.first + idx, e.mem_buf)
 	e.cur_name = e.mem_buf[0].to_uint64()
 	e.cur_shape = e.mem_buf[1].to_uint64()
-	e.cur_slot = msstd_sh_add(f.ptr, member_offset(e.mem_buf[2]))
+	e.cur_slot = ptr_byte_add(f.ptr, member_offset(e.mem_buf[2]))
 	sh_shape(e.table, e.cur_shape, e.sh_buf)
 
 	w0 := e.sh_buf[0].to_int()

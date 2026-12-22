@@ -7,8 +7,9 @@ import (
 	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
 
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/abi/c.ms",
-	msstd_sh_add, msstd_sh_set_str from "@std/internal/abi/data.ms",
+	msstd_sh_set_str from "@std/internal/abi/data.ms",
 	msrt_shared_free_shell from "@std/internal/abi/runtime.ms",
+	ptr_byte_add from "@std/internal/runtime/mem.ms",
 )
 
 // A shape index that is absent; the native side reads it as -1.
@@ -51,13 +52,18 @@ export fn sh_read_u8(p ConstPtr[Void]) UInt8 {
 // The address `off` bytes past `base`.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_at(base ConstPtr[Void], off UInt) Ptr[Void] {
-	return msstd_sh_add(base, off.to_int() or 0)
+	return ptr_byte_add(base, off.to_int_wrapping())
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn sh_u32(p ConstPtr[Void], off UInt) UInt {
+export fn sh_u32_raw(p ConstPtr[Void], off UInt) UInt32 {
 	q ConstPtr[UInt32] := sh_at(p, off)
-	return q.read().to_uint64()
+	return q.read()
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_u32(p ConstPtr[Void], off UInt) UInt {
+	return sh_u32_raw(p, off).to_uint64()
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -83,6 +89,18 @@ export fn sh_opt_cptr(p ConstPtr[Void], off UInt) ConstPtr[Void]? {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn sh_img(table ConstPtr[Void]) ConstPtr[Void] {
 	return sh_cptr(table, 0)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_shapes_base(table ConstPtr[Void]) ConstPtr[Void] {
+	img := sh_img(table)
+	return sh_at(img, sh_u32(img, 4)).as_const()
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_members_base(table ConstPtr[Void]) ConstPtr[Void] {
+	img := sh_img(table)
+	return sh_at(img, sh_u32(img, 12)).as_const()
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -148,7 +166,7 @@ export fn sh_some(table ConstPtr[Void], idx UInt, val ConstPtr[Void]) ConstPtr[V
 
 	if sh_read_u8(val) == 0 { return null }
 
-	return msstd_sh_add(val, sh_i32(sp, 28))
+	return ptr_byte_add(val, sh_i32(sp, 28))
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -285,7 +303,7 @@ fn sh_set_u8(dst Ptr[UInt8], v UInt8) Void {
 // 8-byte slot, so an offset is `8 * index`.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_i64(p ConstPtr[Void], off Int) Int {
-	return sh_read_i64(msstd_sh_add(p, off), 8)
+	return sh_read_i64(ptr_byte_add(p, off), 8)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -296,21 +314,21 @@ export fn sh_flag(p ConstPtr[Void], off Int) Bool {
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_cptr_field(p ConstPtr[Void], off Int) ConstPtr[Void] {
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	q ConstPtr[ConstPtr[Void]?] := msstd_sh_add(p, off).as_const()
+	q ConstPtr[ConstPtr[Void]?] := ptr_byte_add(p, off).as_const()
 	return q.read() or p
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_ptr_field(p ConstPtr[Void], off Int) Ptr[Void] {
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
-	return q.read() or msstd_sh_add(p, off)
+	q ConstPtr[Ptr[Void]?] := ptr_byte_add(p, off).as_const()
+	return q.read() or ptr_byte_add(p, off)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 export fn sh_opt_ptr_field(p ConstPtr[Void], off Int) Ptr[Void]? {
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	q ConstPtr[Ptr[Void]?] := msstd_sh_add(p, off).as_const()
+	q ConstPtr[Ptr[Void]?] := ptr_byte_add(p, off).as_const()
 	return q.read()
 }
 

@@ -310,7 +310,6 @@ void msstd_json_read_register(JsonTreeCb tcb, JsonDecodeCb dcb) {
   if (atomic_load_explicit(&g_dec_cb, memory_order_acquire) == 0)
     atomic_store_explicit(&g_dec_cb, (uintptr_t)dcb, memory_order_release);
 }
-void *msstd_sh_add(const void *base, int64_t off) { return (uint8_t *)(uintptr_t)base + off; }
 void msstd_sh_read_str(const void *v, MsString *o) { *o = ms_string_view(ms_string_span(v)); }
 void msstd_sh_read_bytes(const void *v, MsBytes *o) { *o = ms_bytes_view(ms_bytes_span(v)); }
 void msstd_sh_set_str(void *d, const MsString *s) {

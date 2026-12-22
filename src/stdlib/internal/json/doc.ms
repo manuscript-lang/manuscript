@@ -28,7 +28,6 @@ export type ParseResult {
 type ParseFrame {
 	arr Bool
 	has_dup Bool = false
-	key String = ""
 	items List[JsonValue] = []
 	members Map[String, JsonValue] = Map[String, JsonValue]()
 }
@@ -36,6 +35,7 @@ type ParseFrame {
 type ParseState {
 	sc Scanner
 	frames List[ParseFrame] = []
+	keys List[String] = []
 	root JsonValue = JsonValue.Null
 }
 
@@ -62,12 +62,11 @@ fn put_value(var ps &ParseState, val JsonValue) Void {
 		return
 	}
 
-	k := ps.frames[top].key.clone()
-
-	if ps.frames[top].members.contains(k) {
+	k := ps.keys.pop() or ""
+	before := ps.frames[top].members.length()
+	ps.frames[top].members.add_default(k, val)
+	if ps.frames[top].members.length() == before {
 		ps.frames[top].has_dup = true
-	} else {
-		ps.frames[top].members.add(k, val)
 	}
 }
 
@@ -86,7 +85,7 @@ fn scan_member_key(text &String, raw &Bytes, var ps &ParseState) Int {
 	}
 
 	ps.sc.pos += 1
-	ps.frames[ps.frames.length() - 1].key = r
+	ps.keys.append(r)
 	return MS_STATUS_OK
 }
 

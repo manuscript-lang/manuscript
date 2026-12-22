@@ -5,7 +5,7 @@
 // raw memory; use `ptr_ref` to borrow a live value in place, `mem_replace` to swap a
 // live value without dropping it in place, and `Box[T]` for RAII heap ownership.
 import (
-	Ptr from "@std/c.ms",
+	ConstPtr, Ptr from "@std/c.ms",
 	panic from "@std/core.ms",
 
 	msrt_free, msrt_realloc from "@std/internal/abi/runtime.ms",
@@ -30,6 +30,11 @@ export fn ptr_ref[T](src Ptr[T]) &T { ... }
 // Replaces the live value at `dst` with `value` and returns the previous value.
 // ms: effect ffi
 export fn mem_replace[T](var dst &T, value T) T { ... }
+
+// Returns the pointer `off` bytes past `base`.
+// ms: effect ffi
+// ms: allow MSL143 low-level byte-offset pointer arithmetic for internal walkers
+export fn ptr_byte_add(base ConstPtr[Void], off Int) Ptr[Void] { ... }
 
 // Allocates a single heap slot initialized with `value`; pair with `ptr_free`.
 // ms: effect ffi
