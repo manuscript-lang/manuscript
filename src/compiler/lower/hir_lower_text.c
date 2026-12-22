@@ -377,6 +377,8 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       if (mir_b_ty(hl->b, val) != to && !(mir_b_ty(hl->b, val) == MIR_PTR && elem != MIR_PTR)) {
         if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_IFACE) {
           val = hl_emit_iface_box(hl, val, c->from, ms_ty_args(&hl->cx->program->types, c->to)[0], elem, want_owned);
+        } else if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_FN) {
+          val = hl_emit_adapt_fn(hl, val, elem);
         }
         val = want_owned ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
       }

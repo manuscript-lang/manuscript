@@ -719,6 +719,12 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
       expire_dead_borrows(sites, cur_borrows, s.local);
       bool partial_dead = false;
       if (emit) {
+        for (size_t pk = parked != NULL ? parked->len : 0; pk > 0; pk--) {
+          const HirParkedClose pc = parked->ptr[pk - 1];
+          if (pc.owner != s.local) continue;
+          emit_drop(&out, pc.place, pc.flag, s.pos, s.ast);
+          emit_flag(&out, pc.flag, false, s.pos, s.ast);
+        }
         const HirPlaceId root_pid = s.local < pix->nlocals ? pix->root[s.local] : HIR_NO_PLACE;
         if (root_pid != HIR_NO_PLACE && (fn->locals.ptr[s.local].flags & HIR_LF_ALIAS) == 0 &&
             (pix->needs_drop[root_pid] ||

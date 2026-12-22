@@ -301,9 +301,8 @@ void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
     const bool fn_adapt = (ms_ty_kind(t, actual) == MS_TY_FUNCTION && ms_ty_kind(t, payload) == MS_TY_FUNCTION &&
                            ms_ty_shape(&body->program->types, actual) == ms_ty_shape(&body->program->types, payload)) ||
                           reads_where_var_expected(t, actual, payload);
-    if (fn_adapt) record_conversion(body, expr, MS_CONV_FUNCTION_VALUE, actual, payload);
     if (payload == actual || fn_adapt || interface_assignable(body, actual, payload) || void_pointer_assignable(body, actual, payload))
-      record_conversion(body, expr, MS_CONV_OPTIONAL_WRAP, fn_adapt ? payload : actual, expected);
+      record_conversion(body, expr, MS_CONV_OPTIONAL_WRAP, actual, expected);
     return;
   }
   if (interface_assignable(body, actual, expected)) record_conversion(body, expr, MS_CONV_INTERFACE_VIEW, actual, expected);

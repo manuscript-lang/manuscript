@@ -498,8 +498,8 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   bool saw_default = false;
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
-    if (p->def != NULL) saw_default = true;
-    else if (saw_default && !body->quiet) body_reportf(body, p->pos, MS_CODE(3000, 18), "required parameter %N follows a parameter with a default; move parameters with defaults to the end", p->name);
+    if (p->def != NULL && !p->implied_default) saw_default = true;
+    else if (saw_default && p->def == NULL && !body->quiet) body_reportf(body, p->pos, MS_CODE(3000, 18), "required parameter %N follows a parameter with a default; move parameters with defaults to the end", p->name);
     for (uint32_t b = 0; !body->quiet && b < i; b++) if (expr->u.lambda.params.ptr[b]->name == p->name) { body_reportf(body, p->pos, MS_CODE(3000, 18), "duplicate parameter or field %N; each name may appear once, so rename one", p->name); break; }
     MsTy ty = p->ty != NULL ? resolver_type(&body->resolver, p->ty) : MS_TY_NONE;
     if (ty == MS_TY_NONE && shaped && i < ms_ty_param_count(t, expected)) ty = ms_ty_params(t, expected)[i].ty;
