@@ -13,7 +13,7 @@ import (
 
 	TapState, TestState, finished, new_tap, snapshot,
 	test_exchange from "@std/internal/http/router_exchange.ms",
-	SlotOwner, buf_alloc_slot from "@std/internal/runtime/buf.ms",
+	box_new from "@std/internal/runtime/mem.ms",
 )
 
 // The values a matched pattern captured, by name.
@@ -234,13 +234,11 @@ fn move Router.handler() fn(var &HttpExchange) Void! {
 // produced. A handler error is returned as is; the server would answer it with a
 // 500. A handler that sends nothing answers 204.
 fn Router.call(request &HttpRequest) HttpResponse! {
-	owner := SlotOwner(
-		slot: buf_alloc_slot(TestState(
-			status: 0, sent: false, complete: false, closed: false, head: headers(),
-			body: BytesBuilder(), unread: request.body.clone()
-		))
-	)
-	state := owner.slot
+	owner := box_new(TestState(
+		status: 0, sent: false, complete: false, closed: false, head: headers(),
+		body: BytesBuilder(), unread: request.body.clone()
+	))
+	state := owner.raw()
 	var exchange = test_exchange(request.clone(), state)
 	dispatch(self.routes, self.middleware, self.groups, exchange)?
 	return finished(state)
@@ -627,8 +625,8 @@ fn with_access_log(
 	path := exchange.path()
 	protocol := exchange.protocol()
 	request := exchange.headers()
-	owner := SlotOwner(slot: buf_alloc_slot(TapState(status: 0, bytes: 0)))
-	state := owner.slot
+	owner := box_new(TapState(status: 0, bytes: 0))
+	state := owner.raw()
 	exchange = new_tap(exchange, headers(), request, state)
 
 	result := next(exchange)

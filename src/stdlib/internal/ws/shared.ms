@@ -11,8 +11,8 @@ import (
 	msrt_shield_enter, msrt_shield_exit, msrt_spin_free, msrt_spin_lock, msrt_spin_new,
 	msrt_spin_unlock from "@std/internal/abi/runtime.ms",
 	MsSpin from "@std/internal/abi/types.ms",
-	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
+	ptr_alloc, ptr_free, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 export type WsShared {
@@ -39,10 +39,10 @@ export fn ws_shield_enter() ShieldGuard {
 }
 
 fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
-	lock := buf_slot_ref[WsShared](sh).lock
+	lock := ptr_ref[WsShared](sh).lock
 	msrt_spin_lock(lock)
 
-	var s = buf_slot_ref[WsShared](sh)
+	var s = ptr_ref[WsShared](sh)
 	res := body(s)
 	msrt_spin_unlock(lock)
 	return res
@@ -53,10 +53,10 @@ export type ReadGuard {
 }
 
 fn move ReadGuard.drop() Void {
-	lock := buf_slot_ref[WsShared](self.shared).lock
+	lock := ptr_ref[WsShared](self.shared).lock
 	msrt_spin_lock(lock)
 
-	var s = buf_slot_ref[WsShared](self.shared)
+	var s = ptr_ref[WsShared](self.shared)
 	s.reading = false
 	msrt_spin_unlock(lock)
 }
@@ -83,15 +83,15 @@ fn move FlushGuard.close() Void! {
 }
 
 export fn ws_shared_is_client(shared Ptr[WsShared]) Bool {
-	return buf_slot_ref[WsShared](shared).client
+	return ptr_ref[WsShared](shared).client
 }
 
 export fn ws_shared_is_closed(shared Ptr[WsShared]) Bool {
-	return buf_slot_ref[WsShared](shared).closed
+	return ptr_ref[WsShared](shared).closed
 }
 
 export fn ws_shared_is_ended(shared Ptr[WsShared]) Bool {
-	s := buf_slot_ref[WsShared](shared)
+	s := ptr_ref[WsShared](shared)
 	return s.closed or s.failed
 }
 
@@ -116,7 +116,7 @@ export fn map_write_error(err &Error, on_timeout &String) Error {
 }
 
 export fn ws_shared_new(client Bool) Ptr[WsShared]? {
-	return buf_alloc_slot(
+	return ptr_alloc(
 		WsShared(lock: msrt_spin_new(), refs: 1, handles: 1, client: client)
 	)
 }
@@ -133,17 +133,17 @@ export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
 }
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
-	lock := buf_slot_ref[WsShared](sh).lock
+	lock := ptr_ref[WsShared](sh).lock
 	msrt_spin_lock(lock)
 
-	var s = buf_slot_ref[WsShared](sh)
+	var s = ptr_ref[WsShared](sh)
 	s.refs -= 1
 
 	rem := s.refs
 	msrt_spin_unlock(lock)
 	if rem != 0 { return }
 
-	buf_free_slot[WsShared](sh)
+	ptr_free[WsShared](sh)
 	msrt_spin_free(lock)
 }
 

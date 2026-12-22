@@ -22,9 +22,9 @@ import (
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
-	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	NO_POS, invalid_input, limit_exceeded,
 	resource_closed from "@std/internal/runtime/errors.ms",
+	ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
@@ -128,7 +128,7 @@ export fn serve_exchange_headers(addr Int) HttpHeaders {
 }
 
 export fn serve_exchange_set_ws_shared(addr, sh Int) Void {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	ex.ws_shared = sh
 }
 
@@ -137,7 +137,7 @@ export fn serve_exchange_ws_shared(addr Int) Int {
 }
 
 export fn serve_exchange_close(addr Int) Void {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	ex.response_closed = true
 
 	rc := ex.rt_conn
@@ -167,7 +167,7 @@ export fn serve_exchange_upgrade_flags(addr Int) Int {
 }
 
 export fn serve_exchange_reject_upgrade(addr Int, response &Bytes) Void {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	if (ex.upgraded or ex.upgrade_rejected or ex.is_h2 or ex.headers_sent) {
 		return
 	}
@@ -188,7 +188,7 @@ export fn serve_exchange_reject_upgrade(addr Int, response &Bytes) Void {
 }
 
 export fn serve_exchange_hijack(addr Int, response &Bytes) Ptr[NetHandle]?! {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	rc := ex.rt_conn
 	if (ex.is_h2 or ex.upgraded or ex.response_closed or ex.headers_sent or rc == null) {
 		return error(invalid_input())
@@ -225,14 +225,14 @@ export fn serve_exchange_hijacked(addr Int) Ptr[NetHandle]? {
 }
 
 export fn serve_exchange_take_leftover(addr Int) Bytes {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	return ex.leftover.drain()
 }
 
 export fn serve_exchange_read(addr Int, max_bytes UInt?) Bytes?! {
 	if max_bytes != null and max_bytes == 0 { return error(invalid_input()) }
 
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	if ex.upgraded or ex.response_closed { return error(resource_closed()) }
 	if ex.is_h2 { return read_h2_body(ex, max_bytes) }
 	if (ex.dec.mode == H1_BODY_NONE and not ex.expect_continue and ex.decoded_pos == 0) {
@@ -255,7 +255,7 @@ fn exchange_writable(ex &ServeEx) Bool {
 export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	if not exchange_writable(ex) { return error(resource_closed()) }
 
 	validate_headers(fields, ex)?
@@ -279,7 +279,7 @@ fn check_body_write(var ex &ServeEx, dlen UInt) Void! {
 }
 
 export fn serve_exchange_write_bytes(addr Int, data &Bytes) Void! {
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	check_body_write(ex, data.length())?
 	if ex.is_head { return ok() }
 	if not ex.is_h2 { return write_h1_body(ex, data) }
@@ -333,7 +333,7 @@ export fn serve_exchange_send(
 ) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
-	var ex = buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
 	if not exchange_writable(ex) { return error(resource_closed()) }
 
 	validate_headers(fields, ex)?
