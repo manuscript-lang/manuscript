@@ -30,12 +30,15 @@ typedef struct Pending {
 
 MS_LIST_DEFINE(PendingList, pending_list, Pending)
 
+typedef struct Reader Reader;
+
 struct LspInput {
   uv_mutex_t lock;
   uv_cond_t readable, writable;
   Entry *queue; /* a ring that grows */
   size_t capacity, head, count, clients; /* clients: queued frames from CLIENT_SOURCE */
   PendingList pending;
+  Reader *readers;
 };
 
 static MsString id_key(bool is_string, MsSpan id) {
@@ -120,13 +123,14 @@ static void enqueue(LspInput *input, Entry entry) {
   uv_mutex_unlock(&input->lock);
 }
 
-typedef struct Reader {
+struct Reader {
   LspInput *input;
   FILE *file;
   int source;
   bool track;
   uv_thread_t thread;
-} Reader;
+  Reader *next;
+};
 
 static void read_loop(void *argument) {
   Reader *reader = argument;
@@ -166,7 +170,28 @@ bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track) {
     ms_free(reader);
     return false;
   }
+  uv_mutex_lock(&input->lock);
+  reader->next = input->readers;
+  input->readers = reader;
+  uv_mutex_unlock(&input->lock);
   return true;
+}
+
+void lsp_input_join(LspInput *input, int source) {
+  Reader *found = NULL;
+  uv_mutex_lock(&input->lock);
+  for (Reader **pp = &input->readers; *pp != NULL; pp = &(*pp)->next) {
+    if ((*pp)->source == source) {
+      found = *pp;
+      *pp = found->next;
+      break;
+    }
+  }
+  uv_mutex_unlock(&input->lock);
+  if (found != NULL) {
+    (void)uv_thread_join(&found->thread);
+    ms_free(found);
+  }
 }
 
 LspInput *lsp_input_start(FILE *file) {

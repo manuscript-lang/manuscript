@@ -137,7 +137,10 @@ static bool reap_worker(Supervisor *s) {
   const bool clean = worker->status == 0 && !worker->signaled;
   ms_free(worker);
   s->worker = NULL;
-  if (s->from_worker != NULL) (void)fclose(s->from_worker);
+  if (s->from_worker != NULL) {
+    lsp_input_join(s->events, s->generation);
+    (void)fclose(s->from_worker);
+  }
   s->from_worker = NULL;
   if (s->to_worker != NULL) (void)fclose(s->to_worker);
   s->to_worker = NULL;

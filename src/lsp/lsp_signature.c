@@ -265,11 +265,11 @@ static bool instantiated_callee(const LspAnalysis *analysis, const LspDoc *doc, 
   return false;
 }
 
-/* The text of `ty` as the compiler prints it, kept in the analysis arena. */
-static MsSpan type_text(const LspAnalysis *analysis, MsTy ty) {
+/* The text of `ty` as the compiler prints it, kept in `scratch`. */
+static MsSpan type_text(MsArena *scratch, const LspAnalysis *analysis, MsTy ty) {
   MsStrBuild text = ms_strbuild_new();
   if (ty != MS_TY_NONE) ms_ty_show(&text, analysis->checked.program.names, &analysis->checked.program.types, ty);
-  const MsSpan kept = ms_arena_copy(analysis->arena, ms_strbuild_span(&text));
+  const MsSpan kept = ms_arena_copy(scratch, ms_strbuild_span(&text));
   ms_strbuild_free(&text);
   return kept;
 }
@@ -325,9 +325,10 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
                            MsTy result) {
   const MsCheckProgram *program = &analysis->checked.program;
   const MsSpan source = program->modules.ptr[module].source;
-  MsSpan *written = count == 0 ? NULL : MS_ARENA_NEW_ARRAY(analysis->arena, MsSpan, count);
-  for (size_t i = 0; i < count; i++) written[i] = type_text(analysis, params[i].ty);
-  const MsSigTypes types = {.params = written, .count = count, .result = type_text(analysis, result)};
+  MsArena scratch = ms_arena_new();
+  MsSpan *written = count == 0 ? NULL : MS_ARENA_NEW_ARRAY(&scratch, MsSpan, count);
+  for (size_t i = 0; i < count; i++) written[i] = type_text(&scratch, analysis, params[i].ty);
+  const MsSigTypes types = {.params = written, .count = count, .result = type_text(&scratch, analysis, result)};
   MsSpan list;
   if (record != NULL) {
     const MsSpan name = ms_names_span(program->names, record->u.type.name);
@@ -352,21 +353,29 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
     }
     ms_strbuild_append_text(&raw, ") ");
     ms_strbuild_append(&raw, name);
-    list = ms_signature_text(analysis->arena, ms_strbuild_span(&raw), name, &types);
+    list = ms_signature_text(&scratch, ms_strbuild_span(&raw), name, &types);
     ms_strbuild_free(&raw);
   } else {
     size_t at;
-    if (!lsp_header(source, offset, callee->name, &at)) return false;
-    list = ms_declaration_signature(analysis->arena, source, at, callee->name, &types);
+    if (!lsp_header(source, offset, callee->name, &at)) {
+      ms_arena_free(&scratch);
+      return false;
+    }
+    list = ms_declaration_signature(&scratch, source, at, callee->name, &types);
   }
-  return finish_label(label, parameters, from_parameters(list), count, false);
+  const bool ok = finish_label(label, parameters, from_parameters(list), count, false);
+  ms_arena_free(&scratch);
+  return ok;
 }
 
 /* A callee with no declaration to read (a function value): the compiler's printing of its type, `(move Box) Int`. */
 static bool type_label(const LspAnalysis *analysis, MsStrBuild *label, MsStrBuild *parameters, MsTy ty, size_t count) {
-  const MsSpan shown = type_text(analysis, ty);
-  if (!ms_span_starts_with_text(shown, "fn(")) return false;
-  return finish_label(label, parameters, ms_span_of(shown.ptr + 2, shown.len - 2), count, true);
+  MsArena scratch = ms_arena_new();
+  const MsSpan shown = type_text(&scratch, analysis, ty);
+  const bool ok = ms_span_starts_with_text(shown, "fn(") &&
+                  finish_label(label, parameters, ms_span_of(shown.ptr + 2, shown.len - 2), count, true);
+  ms_arena_free(&scratch);
+  return ok;
 }
 
 static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan source, const Open *call, const ArgumentList *arguments,

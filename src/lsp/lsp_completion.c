@@ -96,7 +96,7 @@ static void add_callable(Completer *c, MsSpan name, int kind, MsTy ty, int prior
                          const MsParams *ast, MsSpan documentation, MsSpan source, size_t offset) {
   MsString insert = callable_text(c, name, ty, variables, variable_count, ast);
   MsStrBuild declared = ms_strbuild_new();
-  if (source.len > 0) (void)lsp_function_detail(c->analysis->arena, &declared, source, offset, name);
+  if (source.len > 0) (void)lsp_function_detail(c->scratch, &declared, source, offset, name);
   add_detailed(c, name, kind, ty, priority, ms_string_span(&insert), documentation, ms_strbuild_span(&declared));
   ms_strbuild_free(&declared);
   ms_string_release(&insert);
@@ -106,7 +106,7 @@ static void add_callable(Completer *c, MsSpan name, int kind, MsTy ty, int prior
 
 static MsSpan symbol_documentation(Completer *c, const MsSymbol *symbol) {
   if (symbol->decl == NULL) return (MsSpan){0};
-  return ms_declaration_comment(c->analysis->arena, c->program->modules.ptr[symbol->module].source, symbol->decl->pos.offset,
+  return ms_declaration_comment(c->scratch, c->program->modules.ptr[symbol->module].source, symbol->decl->pos.offset,
                                 symbol->decl->pos.line);
 }
 
@@ -172,7 +172,7 @@ static void add_members(Completer *c, MsTy receiver) {
     ms_ty_list_free(&bound);
     if (!applies) continue;
     const MsSpan documentation = entry->source == NULL ? (MsSpan){0}
-        : ms_declaration_comment(c->analysis->arena, program->modules.ptr[entry->module].source, entry->source->pos.offset,
+        : ms_declaration_comment(c->scratch, program->modules.ptr[entry->module].source, entry->source->pos.offset,
                                  entry->source->pos.line);
     add_callable(c, ms_names_span(program->names, entry->name), 2, signature, 0, NULL, 0,
                  entry->source != NULL ? &entry->source->func.params : NULL, documentation,
@@ -589,7 +589,8 @@ void lsp_completion(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     in_string |= inside && token->kind == LSP_TOKEN_STRING;
   }
   lsp_token_list_free(&tokens);
-  Completer c = {.source = source, .snippets = snippets, .offset = offset, .module = UINT32_MAX};
+  MsArena scratch = ms_arena_new();
+  Completer c = {.source = source, .snippets = snippets, .offset = offset, .module = UINT32_MAX, .scratch = &scratch};
   c.start = offset;
   while (c.start > 0 && is_word(source.ptr[c.start - 1])) c.start--;
   c.end = offset;
@@ -604,6 +605,7 @@ void lsp_completion(const LspDocList *docs, const LspDoc *doc, LspPosition posit
   if (in_string && !imports) {
     item_list_free(&c.items);
     ms_strbuild_free(&marked);
+    ms_arena_free(&scratch);
     ms_strbuild_append_text(out, "[]");
     return;
   }
@@ -656,4 +658,5 @@ void lsp_completion(const LspDocList *docs, const LspDoc *doc, LspPosition posit
   lsp_local_list_free(&c.scope);
   if (!imports) lsp_analysis_release(&analysis);
   ms_strbuild_free(&marked);
+  ms_arena_free(&scratch);
 }

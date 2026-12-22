@@ -17,6 +17,9 @@ LspInput *lsp_input_create(void);
  * Reading ends with one end-of-input or failure frame. False when the thread cannot start. */
 bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track);
 
+/* Waits for the reader thread attached to `source` to exit and frees it. Call before closing its `FILE *`. */
+void lsp_input_join(LspInput *input, int source);
+
 /* The queue of the session's own standard input. NULL when the thread cannot start. */
 LspInput *lsp_input_start(FILE *file);
 

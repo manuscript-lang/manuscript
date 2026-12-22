@@ -67,6 +67,7 @@ static size_t read_string(Scanner *s, size_t at, size_t end, MsSpan *value) {
 }
 
 static bool read_key(Scanner *s, size_t *at, size_t end, MsSpan *key) {
+  if (*at >= end) return fail_toml(s, *at, "expected a key");
   const uint8_t first = s->text.ptr[*at];
   if (first == '"' || first == '\'') { *at = read_string(s, *at, end, key); return *at != 0; }
   const size_t start = *at;
