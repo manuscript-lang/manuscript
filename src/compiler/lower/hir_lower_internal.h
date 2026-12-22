@@ -171,6 +171,8 @@ bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty);
 bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
 void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
+void hl_emit_unwind_check_many(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t n);
+void hl_emit_unwind_check_slot(HirLowerCtx *hl, MirValue slot, MirTy ty);
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
                         const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
