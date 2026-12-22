@@ -267,8 +267,8 @@ fn finish_absent_fields(st &StreamState, fl &SFields, seen UInt64) Bool {
 			continue
 		}
 
-		fs_kind := s_shape(st, f_shape).kind
-		if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { continue }
+		fs := s_shape(st, f_shape)
+		if jshape.jr_absent_ok(fs.kind, fs.flags, slot) { continue }
 
 		drop_seen_fields(st, fl, cur)
 		return false
@@ -431,7 +431,7 @@ fn stream_optional(var st &StreamState, sp &SShape, slot Ptr[Void], depth Int) B
 		and starts_with_bytes(st.raw, st.sc.n, st.sc.pos, "null")
 	) {
 		st.sc.pos += 4
-		return true
+		return jshape.jr_write_none(sp.flags, slot)
 	}
 
 	if (sp.flags & jshape.SH_FLAG_HEAP_PAYLOAD) != 0 { return false }
@@ -491,7 +491,7 @@ fn stream_value(var st &StreamState, idx UInt, slot Ptr[Void], depth Int) Bool {
 	if st.sc.pos >= st.sc.n { return false }
 
 	sp := s_shape(st, idx)
-	if (sp.flags & jshape.SH_FLAG_JSON_TREE) != 0 { return false }
+	if jshape.sh_is_json_tree(sp.kind, sp.flags) { return false }
 	if sp.kind <= jshape.SH_STRING { return stream_scalar(st, sp, slot) }
 	if sp.kind == jshape.SH_LIST { return stream_list(st, sp, slot, depth) }
 	if sp.kind == jshape.SH_RECORD { return stream_boxed_record(st, sp, slot, depth) }
