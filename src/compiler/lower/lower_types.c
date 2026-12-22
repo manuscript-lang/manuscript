@@ -128,17 +128,26 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     MirLayouts layouts;
     mir_layouts_init(&layouts, cx->module);
     uint32_t max_size = 1, max_align = 1;
+    bool all_f32 = def->fields.len > 0, all_f64 = def->fields.len > 0;
     for (size_t i = 0; i < def->fields.len; i++) {
       const MirMemLayout fl = mir_c_layout(&layouts, fields[i].ty, NULL);
       if (fl.size > max_size) max_size = fl.size;
       if (fl.align > max_align) max_align = fl.align;
+      const MsSpan lv = mir_leaves(&layouts, fields[i].ty);
+      if (lv.len == 0) { all_f32 = false; all_f64 = false; }
+      for (size_t l = 0; l < lv.len; l++) {
+        all_f32 &= lv.ptr[l] == MIR_LEAF_F32;
+        all_f64 &= lv.ptr[l] == MIR_LEAF_F64;
+      }
     }
     mir_layouts_free(&layouts);
     const uint32_t word_size = max_align >= 8 ? 8 : max_align >= 4 ? 4 : max_align >= 2 ? 2 : 1;
-    const MirTy word_ty = word_size == 8   ? MIR_UINT64
-                          : word_size == 4 ? MIR_UINT32
-                          : word_size == 2 ? MIR_UINT16
-                                           : MIR_UINT8;
+    const MirTy word_ty = (all_f64 && word_size == 8)   ? MIR_FLOAT
+                          : (all_f32 && word_size == 4) ? MIR_FLOAT32
+                          : word_size == 8              ? MIR_UINT64
+                          : word_size == 4              ? MIR_UINT32
+                          : word_size == 2              ? MIR_UINT16
+                                                        : MIR_UINT8;
     const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
     cx->module->type_defs.ptr[id].c_struct = true;
     cx->module->type_defs.ptr[id].c_union = true;

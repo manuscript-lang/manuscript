@@ -250,18 +250,22 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
     mir_term_each_value(&f->blocks.ptr[b].term, cpe_clear_alias_cb, alias.to);
   }
   bool *seen = NULL, *held = NULL; MirBlock *queue = NULL; MirValue *stack = NULL; OptBorrows borrows = {0};
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    const MirValue src = alias.to[v];
-    if (src == MIR_NONE || root[src] == CPE_PERM) continue;
-    if (seen == NULL) {
-      seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
-      queue = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)f->blocks.len + 1);
-      borrows = opt_borrows_of(arena, m, f);
-      held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
-      stack = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
+  for (bool pruned = true; pruned;) {
+    pruned = false;
+    for (uint32_t v = 0; v < f->values.len; v++) {
+      if (alias.to[v] == MIR_NONE) continue;
+      const MirValue src = opt_subst_resolve(&alias, v);
+      if (src == v || root[src] == CPE_PERM) continue;
+      if (seen == NULL) {
+        seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
+        queue = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)f->blocks.len + 1);
+        borrows = opt_borrows_of(arena, m, f);
+        held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+        stack = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
+      }
+      opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
+      if (cpe_drop_reaches_use(f, root[src], v, held, seen, queue)) { alias.to[v] = MIR_NONE; pruned = true; }
     }
-    opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
-    if (cpe_drop_reaches_use(f, root[src], v, held, seen, queue)) alias.to[v] = MIR_NONE;
   }
   bool changed = false;
   for (uint32_t b = 0; b < f->blocks.len; b++) {

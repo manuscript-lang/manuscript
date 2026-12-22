@@ -527,7 +527,11 @@ static void c_signature(ClCx *cx, const MirExtern *def, MirCSig *csig, cl_sig *o
     else if (arg->pass != MIR_CPASS_PLAIN) cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE);
     else {
       const MirTy type = def->params[p].ty; const MsSpan leaves = clx_leaves(cx, type);
-      if (type == MIR_PTR || leaves.len == 0) cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE); else plain_param(cl, *out, plain_kind(def, p, leaves.ptr[0]), leaves.ptr[0]);
+      if (type == MIR_PTR || leaves.len == 0) cl_sig_param(cl, *out, CL_I64, CL_EXT_NONE);
+      else {
+        const MirLeaf leaf = (def->variadic && p >= def->nfixed && leaves.ptr[0] == MIR_LEAF_F32) ? MIR_LEAF_F64 : leaves.ptr[0];
+        plain_param(cl, *out, plain_kind(def, p, leaf), leaf);
+      }
     }
   }
   if (sig.ret.pass == MIR_CPASS_PARTS) for (uint32_t k = 0; k < sig.ret.nparts; k++) cl_sig_ret(cl, *out, part_type(sig.ret.parts[k].kind), CL_EXT_NONE);
@@ -563,7 +567,10 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
       continue;
     }
     const MirTy type = def->params[arg].ty; const MsSpan leaves = clx_leaves(cx, type); cl_val v = clx_get(cx, inst->args[arg], 0);
-    if (type != MIR_PTR && leaves.len == 1) v = plain_arg(cx, plain_kind(def, arg, leaves.ptr[0]), leaves.ptr[0], v);
+    if (type != MIR_PTR && leaves.len == 1) {
+      const MirLeaf leaf = (def->variadic && arg >= def->nfixed && leaves.ptr[0] == MIR_LEAF_F32) ? MIR_LEAF_F64 : leaves.ptr[0];
+      v = plain_arg(cx, plain_kind(def, arg, leaf), leaf, v);
+    }
     args[count++] = v;
   }
   if (def->indirect) { cl_sig cs; c_signature(cx, def, &sig, &cs); cl_call_indirect(f, cs, clx_get(cx, inst->args[0], 0), args, count, ret); }
