@@ -229,7 +229,7 @@ bool ms_group_park_end(void) {
   GrpGroup *const group = grp_find(watch->group);
   if (group == NULL) return false;
   group->interrupt = 0;
-  watch->interrupted = group->failed;
+  if (group->failed) watch->interrupted = true;
   group->failed = false;
   return watch->interrupted;
 }

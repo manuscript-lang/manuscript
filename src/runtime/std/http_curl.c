@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <curl/curl.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <string.h>
 #include "abi/abi.h"
@@ -510,11 +511,17 @@ static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const Ms
   curl_easy_setopt(e, CURLOPT_WRITEDATA, t);
   curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t->error);
   curl_easy_setopt(e, CURLOPT_PRIVATE, t);
-  if (cl->expire_idle) curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)((cl->idle_timeout_ns + 999999999) / 1000000000));
+  if (cl->expire_idle) {
+    const uint64_t ns = cl->idle_timeout_ns > 0 ? (uint64_t)cl->idle_timeout_ns : 0u;
+    const uint64_t secs = ns / 1000000000u + (ns % 1000000000u != 0 ? 1u : 0u);
+    curl_easy_setopt(e, CURLOPT_MAXAGE_CONN, (long)(secs > (uint64_t)LONG_MAX ? (uint64_t)LONG_MAX : secs));
+  }
   if (cl->cookies) curl_easy_setopt(e, CURLOPT_COOKIEFILE, "");
   if (has_dl) {
-    const int64_t left = (int64_t)(dl - (uint64_t)ms_sys_monotonic_ns()) / 1000000;
-    curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, (long)(left < 1 ? 1 : left));
+    const uint64_t now = (uint64_t)ms_sys_monotonic_ns();
+    const uint64_t left = dl > now ? (dl - now) / 1000000u : 0u;
+    const uint64_t clamped = left < 1u ? 1u : (left > (uint64_t)LONG_MAX ? (uint64_t)LONG_MAX : left);
+    curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, (long)clamped);
   }
   const MsSpan roots = ms_string_span(&cl->roots);
   if (roots.len > 0) {
