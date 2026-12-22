@@ -459,11 +459,53 @@ fn is_group_start(chars &List[Int], at, limit UInt) Bool {
 	return kind and chars[at + 1] == 40
 }
 
+type GroupScan {
+	escaped, in_class Bool
+	class_len UInt
+}
+
+// Returns true when scalar `c` is a structural character outside escapes and `[...]`.
+fn var GroupScan.structural(c Int) Bool {
+	if self.escaped {
+		self.escaped = false
+		return false
+	}
+
+	if self.in_class {
+		if c == 93 and self.class_len > 0 {
+			self.in_class = false
+			self.class_len = 0
+		} else if c == 92 {
+			self.escaped = true
+			self.class_len += 1
+		} else {
+			self.class_len += 1
+		}
+
+		return false
+	}
+
+	if c == 92 {
+		self.escaped = true
+		return false
+	}
+
+	if c == 91 {
+		self.in_class = true
+		self.class_len = 0
+		return false
+	}
+
+	return true
+}
+
 fn group_end(chars &List[Int], start, limit UInt) UInt? {
 	var depth = 1
+	var scan = GroupScan(escaped: false, in_class: false, class_len: 0)
 
 	for i in start..limit {
 		c := chars[i]
+		if not scan.structural(c) { continue }
 
 		if c == 40 {
 			depth += 1
@@ -476,18 +518,17 @@ fn group_end(chars &List[Int], start, limit UInt) UInt? {
 	return null
 }
 
-fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
-	if depth >= MAX_NESTING { return error(invalid_input()) }
-
-	end_idx := group_end(chars, start + 2, limit)
-	if end_idx == null { return error(invalid_input()) }
-
+fn parse_group_alts(
+	chars &List[Int], body_start, end_idx UInt, depth Int
+) List[GlobSeq]! {
 	var alternatives = List[GlobSeq]()
 	var nested = 0
-	var alt_start = start + 2
+	var alt_start = body_start
+	var scan = GroupScan(escaped: false, in_class: false, class_len: 0)
 
-	for i in (start + 2)..end_idx {
+	for i in body_start..end_idx {
 		c := chars[i]
+		if not scan.structural(c) { continue }
 
 		if c == 40 {
 			nested += 1
@@ -500,6 +541,16 @@ fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	}
 
 	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
+	return ok(alternatives)
+}
+
+fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
+	if depth >= MAX_NESTING { return error(invalid_input()) }
+
+	end_idx := group_end(chars, start + 2, limit)
+	if end_idx == null { return error(invalid_input()) }
+
+	alternatives := parse_group_alts(chars, start + 2, end_idx, depth)?
 	return ok(ParsedAtom(
 		atom: GlobAtom(
 			kind: AtomKind.Group, group_kind: group_kind_of(chars[start]),

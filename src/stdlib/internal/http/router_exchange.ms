@@ -10,7 +10,7 @@ import (
 
 	body_allowed from "@std/internal/http/serve.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
-	ptr_ref from "@std/internal/runtime/mem.ms",
+	ptr_alloc, ptr_free, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 // The in-process exchanges and shared state behind `Router.call` and the middleware in
@@ -191,11 +191,47 @@ export fn finished(state Ptr[TestState]) HttpResponse! {
 }
 
 // What a wrapped exchange has sent so far.
-export type TapState {
+type TapState {
 	// The status the response went out with; zero before it is sent.
 	status Int
 	// The body bytes sent so far.
 	bytes UInt
+	// Reference count shared between the caller's TapGuard and the Tap exchange.
+	refs Int = 1
+}
+
+// Owns a reference to a shared `TapState` allocation.
+type TapGuard {
+	state Ptr[TapState]
+}
+
+fn move TapGuard.drop() Void {
+	release_tap(self.state)
+}
+
+fn TapGuard.retain() TapGuard {
+	var s = ptr_ref[TapState](self.state)
+	s.refs += 1
+	return TapGuard(state: self.state)
+}
+
+fn release_tap(slot Ptr[TapState]) Void {
+	var s = ptr_ref[TapState](slot)
+	s.refs -= 1
+	if s.refs <= 0 { ptr_free(slot) }
+}
+
+export fn new_tap_state() TapGuard {
+	return TapGuard(state: ptr_alloc(TapState(status: 0, bytes: 0, refs: 1)))
+}
+
+fn status_of(slot &TapGuard?) Int {
+	if slot != null {
+		seen := snapshot(slot.state).status
+		if seen != 0 { return seen }
+	}
+
+	return 200
 }
 
 // An exchange that passes everything to `inner`, adds `extra` to the headers of its
@@ -203,7 +239,7 @@ export type TapState {
 type Tap {
 	inner HttpExchange
 	extra, request HttpHeaders
-	state Ptr[TapState]?
+	state TapGuard?
 }
 
 // The body bytes the exchange transmits: null for HEAD or a status that forbids a
@@ -215,14 +251,7 @@ fn Tap.sent_length(status Int, length UInt) UInt {
 
 // The status the response headers went out with, or 200 before any are sent.
 fn Tap.status_so_far() Int {
-	state := self.state
-
-	if state != null {
-		seen := snapshot(state).status
-		if seen != 0 { return seen }
-	}
-
-	return 200
+	return status_of(self.state)
 }
 
 fn var Tap.close() Void {
@@ -283,9 +312,9 @@ fn var Tap.write(data &Writable) Void! {
 	counted(0, self.sent_length(self.status_so_far(), sent), self.state)
 }
 
-// `state` is a slot counting what is sent, which the caller made and reads afterwards.
+// `state` is a refcounted slot counting what is sent, which the caller shares and reads afterwards.
 export fn new_tap(
-	inner HttpExchange, extra, request HttpHeaders, state Ptr[TapState]?
+	inner HttpExchange, extra, request HttpHeaders, state TapGuard?
 ) HttpExchange {
 	return Tap(inner: inner, extra: extra, request: request, state: state)
 }
@@ -295,11 +324,9 @@ export fn test_exchange(request HttpRequest, state Ptr[TestState]) HttpExchange 
 	return TestExchange(request: request, state: state, held: Bytes(), has_held: false)
 }
 
-fn counted(status Int, bytes UInt, slot Ptr[TapState]?) Void {
-	state := slot
-
-	if state != null {
-		var s = ptr_ref[TapState](state)
+fn counted(status Int, bytes UInt, slot &TapGuard?) Void {
+	if slot != null {
+		var s = ptr_ref[TapState](slot.state)
 		if status != 0 { s.status = status }
 		s.bytes += bytes
 	}

@@ -11,7 +11,7 @@ import (
 	text from "@std/net/http.ms",
 	monotonic from "@std/time.ms",
 
-	TapState, TestState, finished, new_tap, snapshot,
+	TestState, finished, new_tap, new_tap_state, snapshot,
 	test_exchange from "@std/internal/http/router_exchange.ms",
 	box_new from "@std/internal/runtime/mem.ms",
 )
@@ -625,9 +625,9 @@ fn with_access_log(
 	path := exchange.path()
 	protocol := exchange.protocol()
 	request := exchange.headers()
-	owner := box_new(TapState(status: 0, bytes: 0))
-	state := owner.raw()
-	exchange = new_tap(exchange, headers(), request, state)
+	owner := new_tap_state()
+	state := owner.state
+	exchange = new_tap(exchange, headers(), request, owner.retain())
 
 	result := next(exchange)
 	sent := snapshot(state)

@@ -243,6 +243,12 @@ fn scan_group_flags(pat &Bytes, open UInt) FlagScan {
 	var x_set = false
 	var x_val = false
 
+	if byte_at(pat, j) == 94 {
+		x_set = true
+		x_val = false
+		j += 1
+	}
+
 	while j < n {
 		c := pat.get(j)
 		if c == b')' or c == b':' {
