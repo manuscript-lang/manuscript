@@ -20,7 +20,7 @@ typedef struct ReachNode {
   MsName file; MsSpan label; MsPos pos;
   uint32_t module, decl_node, declared_count, edge_count;
   const MsFunc *func; const MsDecl *decl; const MsExpr *default_expr;
-  bool project, entry, indirect_call, shields_ffi;
+  bool project, entry, indirect_call, shields_ffi, is_cleanup;
   const MsSpan *declared;
   EffectScope allow_fn, allow_file, cap;
   const ReachEdge *edges;
@@ -36,7 +36,7 @@ MS_MAP_DEFINE(DefaultMap, default_map, uint64_t, const MsExpr *, ms_hash_u64_key
 
 typedef struct Effects {
   const MsCheckProgram *program; MsArena *arena;
-  NodeList nodes; NodeIndex by_decl; DefaultMap defaults; EdgeList edges; IssueList issues;
+  NodeList nodes; NodeIndex by_decl, cleanup_by_decl; DefaultMap defaults; EdgeList edges; IssueList issues;
   uint32_t module, **line_starts, *line_counts, holder, default_depth, name_count, ffi_bit;
   MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
   const MsSpan *names;
@@ -145,7 +145,8 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   MsSpan label = ms_names_span(e->program->names, func != NULL ? func->name : own_name);
   if (method != NULL) {
     MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append(&text, ms_names_span(e->program->names, decl->u.impl.receiver->name));
+    const MsName owner = decl->kind == MS_D_INTERFACE ? decl->u.iface.name : decl->u.impl.receiver->name;
+    ms_strbuild_append(&text, ms_names_span(e->program->names, owner));
     ms_strbuild_append_byte(&text, '.');
     ms_strbuild_append(&text, label);
     label = ms_arena_copy(e->arena, ms_strbuild_span(&text));
@@ -159,6 +160,12 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
       .shields_ffi = shields_ffi, .declared = declared, .declared_count = declared_count,
       .allow_fn = scope_of(e, &above), .allow_file = scope_of(e, header),
       .cap = {.present = info->has_package_cap, .patterns = info->package_effects, .count = (uint32_t)info->package_effect_count}});
+  if (method == NULL && (decl->kind == MS_D_TYPE || decl->kind == MS_D_ENUM)) {
+    node_index_put(&e->cleanup_by_decl, decl_key(module, node_id), (uint32_t)e->nodes.len);
+    node_list_push(&e->nodes, (ReachNode){
+        .file = info->file, .label = label, .pos = at, .module = module, .decl_node = REACH_NONE,
+        .decl = decl, .project = module < e->program->user_modules, .shields_ffi = shields_ffi, .is_cleanup = true});
+  }
   ms_directives_free(&above);
 }
 
@@ -212,6 +219,10 @@ static void add_nodes(Effects *e) {
           continue;
         }
         if ((d->kind == MS_D_FN && d->u.fn.external) || d->kind == MS_D_TYPE || d->kind == MS_D_ENUM || d->kind == MS_D_CONST) add_node(e, m, d, NULL);
+        for (uint32_t at = 0; d->kind == MS_D_INTERFACE && at < d->u.iface.methods.len; at++) {
+          const MsMethod *im = d->u.iface.methods.ptr[at];
+          if (!im->func.external && im->func.body.len > 0) add_node(e, m, d, im);
+        }
         for (uint32_t at = 0; d->kind == MS_D_IMPL && at < d->u.impl.methods.len; at++) {
           register_param_defaults(e, m, d, d->u.impl.methods.ptr[at], d->u.impl.methods.ptr[at]->func.params);
           if (!d->u.impl.methods.ptr[at]->func.external) add_node(e, m, d, d->u.impl.methods.ptr[at]);
@@ -229,6 +240,15 @@ static void note_target(void *ctx, uint32_t module, uint32_t node) {
     edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
   }
 }
+static void note_cleanup_target(void *ctx, uint32_t module, uint32_t node) {
+  Target *t = ctx;
+  const uint64_t key = decl_key(module, node);
+  const uint32_t *found = node_index_get(&t->e->cleanup_by_decl, key);
+  if (found == NULL) found = node_index_get(&t->e->by_decl, key);
+  if (found != NULL && (!t->implicit || *found != t->e->holder)) {
+    edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
+  }
+}
 static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
   return ms_names_find(e->program->names, ms_span_of_text(method_name), &name) ? name : MS_NAME_EMPTY;
@@ -238,8 +258,43 @@ static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
     ms_check_method_targets(e->program, ty, name, note_target, &(Target){e, pos, false});
   }
 }
+MS_LIST_DEFINE(DefIdList, def_id_list, uint32_t)
+
+static void note_structural_method_walk(Effects *e, MsTy ty, MsName name, MsPos pos, DefIdList *seen_defs) {
+  if (ty == MS_TY_NONE || name == MS_NAME_EMPTY) return;
+  const MsTy raw = ms_ty_unref(&e->program->types, ty);
+  const size_t before = e->edges.len;
+  note_implicit_method(e, raw, name, pos);
+  const bool has_explicit = e->edges.len > before;
+  const MsTyTable *types = &e->program->types;
+  const MsTyRow *row = ms_ty_row(types, raw);
+  if (row->kind == MS_TY_PRIMITIVE || row->kind == MS_TY_INVALID || row->kind == MS_TY_VARIABLE || row->kind == MS_TY_FUNCTION) return;
+  if (row->builtin == (uint8_t)MS_BUILTIN_Ptr || row->builtin == (uint8_t)MS_BUILTIN_ConstPtr || row->builtin == (uint8_t)MS_BUILTIN_CFn) return;
+  for (size_t i = 0; i < row->arg_count; i++) {
+    note_structural_method_walk(e, types->args_pool.ptr[row->args_at + i], name, pos, seen_defs);
+  }
+  if (!has_explicit && (row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0) {
+    for (size_t i = 0; i < seen_defs->len; i++) if (seen_defs->ptr[i] == row->def) return;
+    def_id_list_push(seen_defs, row->def);
+    const MsDef *def = ms_defs_get(&e->program->defs, row->def);
+    if (def == NULL) return;
+    for (size_t i = 0; i < def->fields.len; i++) {
+      note_structural_method_walk(e, def->fields.ptr[i].ty, name, pos, seen_defs);
+    }
+    for (size_t c = 0; c < def->cases.len; c++) {
+      for (size_t f = 0; f < def->cases.ptr[c].fields.len; f++) {
+        note_structural_method_walk(e, def->cases.ptr[c].fields.ptr[f].ty, name, pos, seen_defs);
+      }
+    }
+  }
+}
+static void note_structural_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
+  DefIdList seen_defs = {0};
+  note_structural_method_walk(e, ty, name, pos, &seen_defs);
+  def_id_list_free(&seen_defs);
+}
 static void note_implicit_cleanup(Effects *e, MsTy ty, MsPos pos) {
-  if (ty != MS_TY_NONE) ms_check_cleanup_targets(e->program, ty, note_target, &(Target){e, pos, true});
+  if (ty != MS_TY_NONE) ms_check_cleanup_targets(e->program, ty, note_cleanup_target, &(Target){e, pos, true});
 }
 static bool is_owned_temp(const MsExpr *expr) {
   if (expr == NULL) return false;
@@ -263,8 +318,8 @@ static void note_map_key_hooks(Effects *e, MsTy map_ty, MsPos pos) {
   const MsTy raw = ms_ty_unref(&e->program->types, map_ty);
   if (ms_ty_is(&e->program->types, raw, MS_BUILTIN_Map) && ms_ty_arg_count(&e->program->types, raw) >= 1) {
     const MsTy key_ty = ms_ty_args(&e->program->types, raw)[0];
-    note_implicit_method(e, key_ty, e->hash, pos);
-    note_implicit_method(e, key_ty, e->equals, pos);
+    note_structural_method(e, key_ty, e->hash, pos);
+    note_structural_method(e, key_ty, e->equals, pos);
   }
 }
 
@@ -299,7 +354,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD || cr->kind == MS_REF_TYPE || cr->kind == MS_REF_CONSTANT || cr->kind == MS_REF_NATIVE) {
         note_target(&(Target){e, expr->pos, false}, cr->decl.module, cr->decl.node);
       }
-      ms_check_instantiation_targets(e->program, call, note_target, &(Target){e, expr->pos, false});
+      ms_check_instantiation_targets(e->program, call, note_cleanup_target, &(Target){e, expr->pos, false});
       if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM || cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
         e->nodes.ptr[e->holder].indirect_call = true;
       }
@@ -342,7 +397,9 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     if (expr->op != MS_U_TRY && is_owned_temp(expr->u.bin.left)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
   } else if (expr->kind == MS_E_BINARY) {
     if (expr->u.bin.left->id < facts->node_count) {
-      note_implicit_method(e, ms_facts_type(facts, expr->u.bin.left->id), binary_hook_name(e, (MsBinaryOp)expr->op), expr->pos);
+      const MsTy lty = ms_facts_type(facts, expr->u.bin.left->id);
+      if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_structural_method(e, lty, e->equals, expr->pos);
+      else note_implicit_method(e, lty, binary_hook_name(e, (MsBinaryOp)expr->op), expr->pos);
     }
     if (is_owned_temp(expr->u.bin.left)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
     if (is_owned_temp(expr->u.bin.right)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.right->id), expr->pos);
@@ -366,7 +423,7 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     note_target(&(Target){e, expr->pos, false}, ref->decl.module, ref->decl.node);
   }
   const MsConversion *conv = ms_facts_conversion(facts, expr->id);
-  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_target, &(Target){e, expr->pos, false});
+  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_cleanup_target, &(Target){e, expr->pos, false});
 }
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
@@ -375,7 +432,7 @@ static void visit_stmt(void *ctx, const MsStmt *stmt) {
   if (stmt->kind == MS_S_FOR && stmt->u.each.iter != NULL && stmt->u.each.iter->id < facts->node_count) {
     const MsTy iter_ty = ms_facts_type(facts, stmt->u.each.iter->id);
     note_implicit_method(e, iter_ty, e->next, stmt->pos);
-    ms_check_iter_targets(e->program, iter_ty, note_target, &(Target){e, stmt->pos, false}, note_target, &(Target){e, stmt->pos, true});
+    ms_check_iter_targets(e->program, iter_ty, note_target, &(Target){e, stmt->pos, false}, note_cleanup_target, &(Target){e, stmt->pos, true});
     if (stmt->id < facts->node_count) note_implicit_cleanup(e, ms_facts_type(facts, stmt->id), stmt->pos);
     if (is_owned_temp(stmt->u.each.iter)) note_implicit_cleanup(e, iter_ty, stmt->pos);
   } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL && stmt->u.bind.value->id < facts->node_count) {
@@ -697,7 +754,7 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
       ms_walk_block(&visitor, func->body);
     } else if (decl->kind == MS_D_CONST) {
       ms_walk_expr(&visitor, decl->u.konst.value);
-    } else if (decl->kind == MS_D_TYPE || decl->kind == MS_D_ENUM) {
+    } else if (e.nodes.ptr[node].is_cleanup) {
       link_type_cleanup(&e, e.module, decl);
     }
   }
@@ -735,7 +792,7 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
     reach.directive_issues = copy; reach.directive_issue_count = (uint32_t)e.issues.len;
   }
   for (uint32_t m = 0; m < program->modules.len; m++) if (e.headers_loaded[m]) ms_directives_free(&e.headers[m]);
-  node_list_free(&e.nodes); node_index_free(&e.by_decl); default_map_free(&e.defaults);
+  node_list_free(&e.nodes); node_index_free(&e.by_decl); node_index_free(&e.cleanup_by_decl); default_map_free(&e.defaults);
   edge_list_free(&e.edges); issue_list_free(&e.issues);
   return reach;
 }
