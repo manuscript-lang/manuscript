@@ -195,8 +195,11 @@ static int selection_option(Parser *p, const Selection *s, bool inline_value, Ms
     __builtin_memcpy(fields + s->at, &value, sizeof value);
   } else if (s->kind == K_PERCENT) {
     double percent = 0;
+    if (value.len == 0) return usage(p, "invalid %S; use a non-negative percentage", flag, (MsSpan){0});
     const MsSpan digits = ms_span_of(value.ptr, value.len - (value.ptr[value.len - 1] == '%' ? 1 : 0));
-    if (ms_parse_float(digits, &percent) != MS_PARSE_FLOAT_OK) percent = 0;
+    if (digits.len == 0 || ms_parse_float(digits, &percent) != MS_PARSE_FLOAT_OK || percent < 0 || percent != percent) {
+      return usage(p, "invalid %S; use a non-negative percentage", flag, (MsSpan){0});
+    }
     __builtin_memcpy(fields + s->at, &percent, sizeof percent);
   } else if (s->kind == K_DURATION) {
     if (!ms_duration_parse(value, &number) || number < s->least) {

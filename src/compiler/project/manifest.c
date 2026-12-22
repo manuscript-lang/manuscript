@@ -223,7 +223,10 @@ static bool read_value(Scanner *s, size_t at, size_t end, TomlEntry *entry) {
     uint8_t quote = 0; size_t i = at;
     for (; i < end; i++) {
       const uint8_t c = s->text.ptr[i];
-      if (quote != 0) { i += (quote == '"' && c == '\\') ? 1 : 0; quote = (c == quote) ? 0 : quote; }
+      if (quote != 0) {
+        if (quote == '"' && c == '\\' && i + 1 < end) i += 1;
+        else if (c == quote) quote = 0;
+      }
       else if (c == '"' || c == '\'') quote = c;
       else if (c == '#') break;
     }

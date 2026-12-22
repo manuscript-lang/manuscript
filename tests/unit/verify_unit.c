@@ -922,6 +922,7 @@ static void test_nested_mutating_loops_and_remaining_ops(void) {
 
 static void test_verify_soundness_hardening(void) {
   static const char SRC[] =
+      "import wrapping_add from \"@std/math/bits.ms\"\n"
       "import panic from \"@std/core.ms\"\n"
       "import Bytes from \"@std/bytes.ms\"\n"
       "import given, prove from \"@std/test/verify.ms\"\n"
@@ -929,6 +930,7 @@ static void test_verify_soundness_hardening(void) {
       "fn Vault.invariant() Bool { return self.n >= 0 }\n"
       "fn var Vault.bad_mut() Void { panic(\"boom\") }\n"
       "fn shl_i8(x Int8) Int8 { return x << 1 }\n"
+      "fn wrap_i(x Int) Int { return wrapping_add(x, 1) }\n"
       "fn calls_panic() Void { panic(\"boom\") }\n"
       "fn calls_remove(var xs &List[Int]) Void { xs.remove(0) }\n"
       "fn unsafe_byte(b Bytes, i UInt) UInt8 { return b.get(i) }\n"
@@ -955,6 +957,7 @@ static void test_verify_soundness_hardening(void) {
   const MsSpan out = ms_strbuild_span(&lean);
   CHECK(span_contains(out, "-- @ms-verify-unverified ") && span_contains(out, "verify \"unliftable verify\""));
   CHECK(span_contains(out, "invariant bad_mut"));
+  CHECK(span_contains(out, "MirTyKind.wrap .int ("));
   MsVerifyResult run_res = {0};
   CHECK(!ms_verify_run_lean(&prog, 0, (MsSpan){0}, &arena, &run_res, &rep, &why));
   CHECK(has_code(&run_res, "MSV008") && run_res.finding_count >= 2);
@@ -963,7 +966,7 @@ static void test_verify_soundness_hardening(void) {
   CHECK(!span_contains(out, "theorem faultFree_unsafe_byte_") && !span_contains(out, "theorem faultFree_stuck_loop_"));
   CHECK(!span_contains(out, "theorem faultFree_wrong_dir_loop_") && !span_contains(out, "theorem faultFree_growing_bound_"));
   CHECK(!span_contains(out, "status := VerifyStatus.assumed, detail := \"counted loop"));
-  CHECK(!span_contains(out, "name := \"calls_panic\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 9, status := VerifyStatus.assumed"));
+  CHECK(!span_contains(out, "name := \"calls_panic\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 11, status := VerifyStatus.assumed"));
   CHECK(span_contains(out, "([] : (List Int))") && span_contains(out, "(MsSet.empty : (MsSet Int))") &&
         span_contains(out, "(MsMap.empty : (MsMap Int Int))"));
 

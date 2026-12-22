@@ -102,15 +102,40 @@ static void append_lines(const Lines *lines, MsStrBuild *out, size_t from, size_
   ms_strbuild_append(out, ms_span_of(lines->text.ptr + line_off(lines, from), line_off(lines, to) - line_off(lines, from)));
 }
 
+static bool is_exact_table_header(const Lines *lines, size_t line_idx, const char *name) {
+  if (line_idx >= lines->count) return false;
+  const size_t lo = line_off(lines, line_idx), hi = line_off(lines, line_idx + 1);
+  MsSpan s = ms_span_of(lines->text.ptr + lo, hi - lo);
+  while (s.len > 0 && ms_ascii_is_blank(s.ptr[0])) s = ms_span_of(s.ptr + 1, s.len - 1);
+  const size_t nlen = __builtin_strlen(name);
+  return s.len >= nlen + 2 && s.ptr[0] == '[' && __builtin_memcmp(s.ptr + 1, name, nlen) == 0 && s.ptr[1 + nlen] == ']';
+}
+
 static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *name, MsSpan entry, MsStrBuild *out) {
   Items items;
   const bool exists = table_items(arena, lines, doc, name, (MsSpan){0}, &items, NULL);
-  const size_t at = exists ? items.bound[items.keys + 1] : lines->count;
+  const bool has_header = exists && is_exact_table_header(lines, items.header, name);
+  size_t at = lines->count;
+  if (has_header) {
+    at = items.bound[items.keys + 1];
+    for (size_t k = 0; k < items.keys; k++) {
+      if (doc->entries.ptr[items.entry[k]].kind == TOML_TABLE) {
+        at = items.bound[k + 1];
+        break;
+      }
+    }
+  } else if (exists) {
+    at = items.bound[0];
+  }
   append_lines(lines, out, 0, at);
   const MsSpan before = ms_strbuild_span(out);
   if (before.len > 0 && before.ptr[before.len - 1] != '\n') ms_strbuild_append_byte(out, '\n');
-  if (!exists) { if (before.len > 0) ms_strbuild_append_byte(out, '\n'); ms_strbuild_printf(out, "[%s]\n", name); }
+  if (!has_header) {
+    if (before.len > 0) ms_strbuild_append_byte(out, '\n');
+    ms_strbuild_printf(out, "[%s]\n", name);
+  }
   ms_strbuild_append(out, entry);
+  if (exists && !has_header) ms_strbuild_append_byte(out, '\n');
   if (exists) append_lines(lines, out, at, lines->count);
 }
 
