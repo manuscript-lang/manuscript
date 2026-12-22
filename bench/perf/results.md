@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, direct unwind-safe merge sort on `Buf[T]` (on `0b89e7b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `List[T].sort` and `List[T].sorted` previously sorted an indirect `List[UInt]` index permutation (`items[src[right]]` vs `items[src[left]]`), incurring 2 random cache misses per comparison plus a final cycle-swap pass (`sort`) or random-order clone (`sorted`). Moving `Buf[T].sort` onto contiguous storage with a half-size scratch buffer (`(n + 1) / 2`), forward/backward merge, and RAII drop guards (`HoleGuard`, `MergeLeftGuard`, `MergeRightGuard`) preserves stability and panic-unwind safety while restoring sequential cache locality:
+
+| program | ms before | ms after | rust | c | go | node |
+|---|---:|---:|---:|---:|---:|---:|
+| sortrecords | 590 | 394 (-33.2%, 0.60x Rust, 0.65x C) | 659 | 610 | 969 | 3064 |
+
 ### 2026-12-22, stream `for ... in map.entries()` in HIR lowering (on `f27ec2b7`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `for e in map.entries()` previously materialized an intermediate `List[MapEntry[K, V]]` and deep-cloned every key and value before iterating. HIR now streams `map.entries()` directly over the `Map` table via `HIT_MAP_SET` whenever the map receiver is provably unmodified and unmoved in the loop body (preserving owned-move semantics and falling back to materializing when the map is mutated in the body):
