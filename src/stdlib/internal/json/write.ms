@@ -6,15 +6,16 @@
 
 import (
 	BytesBuilder from "@std/bytes.ms",
-	CInt, ConstPtr, c_fn, pointer_to from "@std/c.ms",
+	CInt, ConstPtr, Ptr, c_fn, pointer_to from "@std/c.ms",
 	base64_encode from "@std/data/encoding.ms",
+	JsonValue from "@std/data/json.ms",
 
 	msstd_json_write_register, msstd_sh_json_hook, msstd_sh_read_bytes,
 	msstd_sh_read_str, msstd_sh_text_at from "@std/internal/abi/data.ms",
 	MS_STATUS_INVALID_DATA, MS_STATUS_INVALID_INPUT,
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
-	JsonWriter, w_close, w_fail, w_key, w_number_text, w_open, w_put, w_quoted,
-	w_separate, w_undo from "@std/internal/json/doc.ms",
+	JsonWriter, w_close, w_fail, w_json_value, w_key, w_number_text, w_open, w_put,
+	w_quoted, w_separate, w_undo from "@std/internal/json/doc.ms",
 	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
 	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP,
 	SH_OPTIONAL, SH_RECORD, SH_SET, SH_SHARED, SH_STRING, SH_UINT, STRING_MAX_LENGTH,
@@ -22,7 +23,7 @@ import (
 	sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64, sh_read_u64,
 	sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str, sh_store_u8,
 	sh_str_at from "@std/internal/json/shape.ms",
-	ptr_byte_add from "@std/internal/runtime/mem.ms",
+	ptr_byte_add, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 JSON_INDENT_CEILING UInt := 10
@@ -319,6 +320,14 @@ fn step_tree_payload(
 }
 
 fn step_tree(var e &Encoder, first_case UInt) Step {
+	if e.w.width == 0 and e.w.out.length() == 0 and e.w.base_depth == 0 {
+		p Ptr[JsonValue] := ptr_byte_add(e.cur_slot, 0)
+		val := ptr_ref[JsonValue](p)
+		if w_json_value(e.w, val, 0) { return Step.Written }
+
+		e.w.out.clear()
+	}
+
 	base := sh_resolve(e.table, e.cur_shape, e.cur_slot)
 	which_idx := sh_active_case(e.table, e.cur_shape, base)
 	case_num := which_idx - first_case

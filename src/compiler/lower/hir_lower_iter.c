@@ -379,13 +379,12 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     mir_b_seal_block(hl->b, scan);
     mir_b_enter(hl->b, hit);
     MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
-    if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
     MirValue some_v = MIR_NONE;
     if (p.mv == MIR_VOID) {
+      if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
       some_v = mir_b_opt_some(hl->b, kv, p.next_mty);
     } else {
       MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), p.mv);
-      if (mir_needs_drop(hl->cx->module, p.mv)) vv = mir_b_clone(hl->b, vv, p.mv);
       const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
       const MirValue ef[2] = {kv, vv};
       some_v = mir_b_opt_some(hl->b, mir_b_emit(hl->b, MOP_TypeNew, ef, 2, mir_imm_type(mir_ty_data(hl->cx->module, ety)->id), ety), p.next_mty);
@@ -694,7 +693,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
   const bool is_place = inst != NULL && inst->target.place;
   const size_t nloc = hfn->locals.len;
   uint8_t *lfl = MS_ARENA_NEW_ARRAY(scratch, uint8_t, nloc + 1);
-  uint8_t *pst = is_place ? MS_ARENA_NEW_ARRAY(scratch, uint8_t, nloc + 1) : NULL;
+  uint8_t *pst = MS_ARENA_NEW_ARRAY(scratch, uint8_t, nloc + 1);
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
@@ -718,7 +717,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
             local_tys[dp.root] = p.next_mty;
             const MirTyData *cd = mir_ty_data(cx->module, p.cur_mty);
             const bool is_iface = cd != NULL && cd->kind == MK_IFACE;
-            const bool br = p.next_mty == MIR_PTR ||
+            const bool br = p.next_mty == MIR_PTR || (p.kind == HIT_MAP_SET && p.mv != MIR_VOID) ||
                             (is_iface && p.next_fn != MIR_NONE && cx->module->ifaces.ptr[cd->id].methods[p.next_fn].ret_borrowed) ||
                             (!is_iface && p.next_fn != MIR_NONE && p.next_fn < cx->module->funcs.len &&
                              (cx->module->funcs.ptr[p.next_fn].ret_borrowed || cx->module->funcs.ptr[p.next_fn].ret_view));
@@ -778,8 +777,10 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
         pst[dp.root] |= PS_BAD;
       } else {
         pst[dp.root] |= PS_DEF;
-        bool is_view = (c->callee.kind == MS_REF_FUNCTION || c->callee.kind == MS_REF_METHOD ||
-                        c->callee.kind == MS_REF_OPERATION) && hir_declared_view_result(cx->program, &c->callee);
+        bool is_view = is_place &&
+                       (c->callee.kind == MS_REF_FUNCTION || c->callee.kind == MS_REF_METHOD ||
+                        c->callee.kind == MS_REF_OPERATION) &&
+                       hir_declared_view_result(cx->program, &c->callee);
         if (!is_view && c->callee.kind == MS_REF_FUNCTION) {
           const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
           const MsSpan fnm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
@@ -828,7 +829,8 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
   }
   for (HirLocal root = hfn->nparams; root < nloc; root++) {
     if (pst != NULL && (pst[root] & (PS_DEF | PS_ADDR | PS_BAD)) == (PS_DEF | PS_ADDR) &&
-        ((pst[root] & PS_VIEW) != 0 || (lfl[root] & PL_RET_FLOW) != 0)) {
+        ((is_place && (lfl[root] & PL_RET_FLOW) != 0) ||
+         ((pst[root] & PS_VIEW) != 0 && (is_place || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0)))) {
       local_tys[root] = MIR_PTR;
       borrowed_local[root] = 1;
     }
