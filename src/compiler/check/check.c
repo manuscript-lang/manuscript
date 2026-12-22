@@ -357,6 +357,10 @@ static void finish_diagnostics(MsCheckProgram *program) {
       again = all[b].module == all[i].module && all[b].pos.offset == all[i].pos.offset && all[b].phase == all[i].phase &&
               ms_span_equal(ms_string_span(&all[b].message), ms_string_span(&all[i].message));
     if (!again) all[kept++] = all[i];
+    else {
+      ms_string_release(&all[i].message);
+      ms_string_release(&all[i].fix_text);
+    }
   }
   program->diagnostics.len = kept;
   for (size_t i = 0; i < program->diagnostics.len; i++) {

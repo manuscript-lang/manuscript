@@ -661,8 +661,8 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       const MirBlock err_bb = mir_b_new_block(b), ok_bb = mir_b_new_block(b), after = mir_b_new_block(b);
       mir_b_cond_seal(b, is_err, err_bb, ok_bb);
       mir_b_switch_to(b, err_bb);
-      const MirValue err = mir_b_alt_get(b, res, ralt, 1, 0, hl->err_ty);
-      if (mir_needs_drop(cx->module, rty)) mir_b_forget(b, res);
+      const MirValue err = mir_b_alt_take(b, res, ralt, 1, 0, hl->err_ty);
+      if (mir_needs_drop(cx->module, rty)) mir_b_alt_release(b, res, ralt, 1, 1u);
       if (mid_fn) {
         hl_emit_live_cleanup(hl, false);
         mir_b_ret(b, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), b->func.ret));
@@ -701,7 +701,7 @@ MirValue hl_emit_return_with_close_err(HirLowerCtx *hl, MirValue rv, MirTy ret_t
   MirBuilder *b = hl->b;
   const MirValue ce = mir_b_load(b, hl->close_err_slot, hl->opt_err_ty);
   const LowerPick outer = lower_pick_begin(b, mir_b_opt_is_some(b, ce), ret_ty, MM_MOVE);
-  const MirValue err = mir_b_opt_get(b, ce, hl->err_ty);
+  const MirValue err = mir_b_opt_unbox(b, ce, hl->err_ty);
   const LowerPick inner = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ret_ty, MM_MOVE);
   if (mir_needs_drop(hl->cx->module, ret_ty)) mir_b_drop(b, rv);
   lower_pick_else(b, &inner, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(hl->ret_alt_id, 1), ret_ty));

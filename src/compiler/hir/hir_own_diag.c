@@ -13,6 +13,71 @@ static void set_use_move(MsCheckProgram *prog, uint32_t mod, MsNode ast) {
   if (f->uses != NULL && ast < f->node_count) f->uses[ast] = MS_USE_MOVE;
 }
 
+bool hir_ty_can_hold_error(MsCheckProgram *prog, MsTy ty, int depth) {
+  if (ty == MS_TY_NONE || depth > 8) return false;
+  const MsTy u = ms_ty_unref(&prog->types, ty);
+  if (ms_ty_is(&prog->types, u, MS_BUILTIN_Error) || ms_ty_is(&prog->types, u, MS_BUILTIN_Result)) return true;
+  const size_t na = ms_ty_arg_count(&prog->types, u);
+  const MsTy *args = ms_ty_args(&prog->types, u);
+  for (size_t i = 0; i < na; i++) if (hir_ty_can_hold_error(prog, args[i], depth + 1)) return true;
+  const MsDef *def = ms_check_def_of(prog, u);
+  if (def == NULL) return false;
+  for (size_t i = 0; i < def->fields.len; i++) {
+    if (hir_ty_can_hold_error(prog, ms_check_part_type(prog, u, def, def->fields.ptr[i].ty), depth + 1)) return true;
+  }
+  for (size_t i = 0; i < def->cases.len; i++) {
+    for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
+      if (hir_ty_can_hold_error(prog, ms_check_part_type(prog, u, def, def->cases.ptr[i].fields.ptr[f].ty), depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+void hir_emit_parked_drops(HirFunc *fn, const HirParkedCloseList *parked) {
+  if (parked == NULL || parked->len == 0) return;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    HirBlockData *bb = &fn->blocks.ptr[bi];
+    bool need = false;
+    for (size_t si = 0; si < bb->stmts.len && !need; si++) {
+      if (bb->stmts.ptr[si].kind != HS_STORAGE_DEAD) continue;
+      for (size_t pk = 0; pk < parked->len; pk++) {
+        if (parked->ptr[pk].owner != bb->stmts.ptr[si].local) continue;
+        bool seen = false;
+        for (size_t j = 0; j < si && !seen; j++) {
+          if (bb->stmts.ptr[j].kind == HS_DROP && bb->stmts.ptr[j].dst == parked->ptr[pk].place &&
+              bb->stmts.ptr[j].local == parked->ptr[pk].flag) {
+            seen = true;
+          }
+        }
+        if (!seen) { need = true; break; }
+      }
+    }
+    if (!need) continue;
+    HirStmtList out = {0};
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_STORAGE_DEAD) {
+        for (size_t pk = parked->len; pk > 0; pk--) {
+          const HirParkedClose pc = parked->ptr[pk - 1];
+          if (pc.owner != s.local) continue;
+          bool seen = false;
+          for (size_t j = 0; j < si && !seen; j++) {
+            if (bb->stmts.ptr[j].kind == HS_DROP && bb->stmts.ptr[j].dst == pc.place && bb->stmts.ptr[j].local == pc.flag) {
+              seen = true;
+            }
+          }
+          if (seen) continue;
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = pc.place, .local = pc.flag});
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = pc.flag, .flag_val = false});
+        }
+      }
+      hir_stmt_list_push(&out, s);
+    }
+    hir_stmt_list_free(&bb->stmts);
+    bb->stmts = out;
+  }
+}
+
 /* ---- 1. Escape marking for closures & bound methods (runs before hir_own) ---- */
 
 static bool call_holds_fn_arg(MsCheckProgram *prog, const MsCall *call, MsTy arg_ty, MsTy dst_ty) {
@@ -52,8 +117,11 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-        for (uint32_t i = 0; i < s.rvalue.nargs; i++) {
-          if (s.rvalue.args[i].place < np) esc[fn->places.ptr[s.rvalue.args[i].place].root] = 1;
+        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+        const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+        const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
+        for (uint32_t i = 0; i < nops; i++) {
+          if (ops[i].place < np) esc[fn->places.ptr[ops[i].place].root] = 1;
         }
       } else if (s.dst < np && fn->places.ptr[s.dst].proj_len > 0 && s.rvalue.a.place < np) {
         esc[fn->places.ptr[s.rvalue.a.place].root] = 1;
@@ -202,9 +270,12 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
                  s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
               m = orig[fn->places.ptr[s.rvalue.a.place].root];
             } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-              for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
-                if (s.rvalue.args[k].place < np && ms_check_look_record(prog, fn->places.ptr[s.rvalue.args[k].place].ty)) {
-                  m |= orig[fn->places.ptr[s.rvalue.args[k].place].root];
+              const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+              const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+              const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
+              for (uint32_t k = 0; k < nops; k++) {
+                if (ops[k].place < np && ms_check_look_record(prog, fn->places.ptr[ops[k].place].ty)) {
+                  m |= orig[fn->places.ptr[ops[k].place].root];
                 }
               }
             }
@@ -762,4 +833,27 @@ bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats
     if (!hir_own_func_in(prog, hir, &hir->funcs.ptr[i], stats, diags)) ok = false;
   }
   return ok;
+}
+
+void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots,
+                                const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st,
+                                MsPos pos, HirDiagList *diags) {
+  if (diags == NULL) return;
+  for (uint32_t p = 0; p < fn->nparams && p < nlocals; p++) {
+    const uint16_t pf = fn->locals.ptr[p].flags;
+    const HirPlaceId pr = roots[p];
+    if ((pf & (HIR_LF_VAR | HIR_LF_MOVE)) != HIR_LF_VAR || (proj_moved[p] & 2) == 0 || pr == HIR_NO_PLACE ||
+        (st[pr] != HSTATE_MOVED && st[pr] != HSTATE_MAYBE)) continue;
+    bool dup = false;
+    for (size_t d = 0; d < diags->len && !dup; d++) dup = diags->ptr[d].place == pr;
+    if (dup) continue;
+    for (uint32_t j = 0; j < nplaces && j < fn->places.len; j++) {
+      const HirPlace pl = fn->places.ptr[j];
+      if (pl.root == p && pl.proj_len > 0 && (st[j] == HSTATE_MOVED || st[j] == HSTATE_MAYBE) &&
+          ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, pl.ty)) {
+        hir_diag_list_push(diags, (HirDiag){.kind = HDIAG_USE_AFTER_MOVE, .module = fn->module, .place = pr, .pos = pos});
+        break;
+      }
+    }
+  }
 }

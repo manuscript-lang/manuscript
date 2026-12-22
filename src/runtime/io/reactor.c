@@ -633,7 +633,8 @@ bool ms_io_wait(int64_t timeout_ns, MsIoReady *out, size_t cap, size_t *count) {
   else if (timeout_ns > 0) {
     (void)uv_run(&r->loop, UV_RUN_NOWAIT);
     if (!reactor_pending(r) && !platform_wait(r, timeout_ns)) {
-      (void)uv_timer_start(&r->timer, on_timer, (uint64_t)((timeout_ns + NS_PER_MS - 1) / NS_PER_MS), 0);
+      const uint64_t ms = (uint64_t)timeout_ns / NS_PER_MS + ((uint64_t)timeout_ns % NS_PER_MS != 0 ? 1u : 0u);
+      (void)uv_timer_start(&r->timer, on_timer, ms, 0);
       (void)uv_run(&r->loop, UV_RUN_ONCE);
       (void)uv_timer_stop(&r->timer);
     }

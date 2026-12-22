@@ -64,6 +64,8 @@ struct ServeWorker {
   uint64_t closer;
   bool closing;
 };
+enum { H2_ACTIVE = 0, H2_PARKED = 1, H2_TAKING = 2, H2_HANDED = 3 };
+
 struct ServeRtConn {
   ServeWorker *worker;
   void *net_conn, *hijacked;
@@ -74,7 +76,7 @@ struct ServeRtConn {
   size_t listed_at;
   H2Session *h2_session;
   uint64_t h2_writer_token;
-  atomic_bool h2_writer_parked, h2_handed;
+  _Atomic uint8_t h2_state;
   atomic_int_fast64_t h2_active_streams;
   bool h2, resumed, idle, idle_swept, listed, taken, eof, cancelled;
 };
@@ -123,13 +125,21 @@ static void take_entry(void *arg) {
   ms_spin_lock(&from->lock);
   for (size_t i = 0; i < from->count && found < cap;) {
     ServeRtConn *c = from->listed[i];
-    if (c->h2 && (!atomic_load(&c->h2_writer_parked) || atomic_load(&c->h2_active_streams) != 0 ||
-                  c->h2_session == NULL || ms_h2_want_write(c->h2_session))) {
-      i++;
-      continue;
+    if (c->h2) {
+      uint8_t exp = H2_PARKED;
+      if (!atomic_compare_exchange_strong(&c->h2_state, &exp, H2_TAKING)) {
+        i++;
+        continue;
+      }
+      if (atomic_load(&c->h2_active_streams) != 0 || c->h2_session == NULL || ms_h2_want_write(c->h2_session)) {
+        atomic_store(&c->h2_state, H2_PARKED);
+        i++;
+        continue;
+      }
     }
     MsBytes first = {0};
     if (!ms_net_core_steal_read(ms_net_handle_core(c->net_conn), &first)) {
+      if (c->h2) atomic_store(&c->h2_state, H2_PARKED);
       i++;
       continue;
     }
@@ -138,8 +148,8 @@ static void take_entry(void *arg) {
     void *sess = c->h2 ? c->h2_session : NULL;
     uint64_t wtok = c->h2 ? c->h2_writer_token : 0;
     if (c->h2) {
-      atomic_store(&c->h2_handed, true);
       c->h2_session = NULL;
+      atomic_store(&c->h2_state, H2_HANDED);
     }
     batch[found++] = (TakeItem){.net_conn = c->net_conn, .first = first, .h2_session = sess};
     if (i < --from->count) {
@@ -479,7 +489,7 @@ int64_t ms_serve_rt_conn_get(const void *p, int64_t which) {
     case 10: return c->eof ? 1 : 0;
     case 11: return c->cancelled ? 1 : 0;
     case 12: return c->taken ? 1 : 0;
-    case 13: return atomic_load(&c->h2_handed) ? 1 : 0;
+    case 13: return atomic_load(&c->h2_state) == H2_HANDED ? 1 : 0;
     case 14: return (int64_t)(c->in.len - c->in_pos);
     default: return 0;
   }
@@ -489,9 +499,22 @@ void ms_serve_rt_conn_set(void *p, int64_t which, int64_t val) {
   if (which == 0) {
     c->idle = val != 0;
     if (c->idle) worker_notify(c->worker);
-  } else if (which == 1)
-    atomic_store(&c->h2_writer_parked, val != 0);
-  else if (which == 2) {
+  } else if (which == 1) {
+    if (val != 0) {
+      uint8_t exp = H2_ACTIVE;
+      (void)atomic_compare_exchange_strong(&c->h2_state, &exp, H2_PARKED);
+    } else {
+      for (;;) {
+        uint8_t st = atomic_load(&c->h2_state);
+        if (st == H2_TAKING) {
+          ms_sys_yield();
+          continue;
+        }
+        if (st == H2_HANDED || st == H2_ACTIVE) break;
+        if (atomic_compare_exchange_weak(&c->h2_state, &st, H2_ACTIVE)) break;
+      }
+    }
+  } else if (which == 2) {
     atomic_store(&c->h2_active_streams, val);
     if (val == 0 && c->net_conn != NULL) ms_net_core_rouse_reader(ms_net_handle_core(c->net_conn));
   }
@@ -693,7 +716,7 @@ void ms_serve_rt_conn_set_h2_state(void *p, H2Session *session, uint64_t wtok) {
   ServeRtConn *c = p;
   c->h2_session = session;
   c->h2_writer_token = wtok;
-  atomic_store(&c->h2_handed, false);
+  atomic_store(&c->h2_state, H2_ACTIVE);
 }
 uint64_t ms_serve_rt_spawn(void (*entry)(void *), void *arg, uint8_t detached) {
   return ms_task_spawn(entry, arg, detached != 0 ? (MS_SPAWN_DETACHED | MS_SPAWN_FRONT) : 0u, 0);

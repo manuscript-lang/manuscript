@@ -335,6 +335,19 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
       return false;
     }
   }
+  if (k == MS_TY_VARIABLE) {
+    const MsTyVariable *tv = ms_ty_variable((MsTyTable *)(uintptr_t)t, ty);
+    for (size_t i = 0; tv != NULL && i < tv->bounds.len; i++) {
+      const MsTy b = tv->bounds.ptr[i];
+      if (!ms_ty_is(t, b, MS_BUILTIN_TypeSet) || ms_ty_arg_count(t, b) == 0) continue;
+      bool all_copy = true;
+      const MsTy *members = ms_ty_args(t, b);
+      for (size_t j = 0; j < ms_ty_arg_count(t, b) && all_copy; j++) {
+        if (ty_needs_drop_depth(prog, members[j], depth + 1)) all_copy = false;
+      }
+      if (all_copy) return false;
+    }
+  }
   return true;
 }
 

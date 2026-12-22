@@ -1,15 +1,10 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	MediaType,
-	encode_multipart,
-	extension_for_media_type,
-	form_part,
-	media_type_for_extension,
-	multipart_boundary,
-	parse_headers,
-	parse_media_type,
-	parse_multipart from "@std/net/mime.ms",
+	from_list from "@std/io/streams.ms",
+	MediaType, encode_multipart, extension_for_media_type, form_part,
+	media_type_for_extension, multipart_boundary, multipart_parts, parse_headers,
+	parse_media_type, parse_multipart from "@std/net/mime.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
 
@@ -190,5 +185,14 @@ test "form_part writes a backslash literally and a quote as %22, and parse_multi
 	expect_equal(back[0].name, "a\\b")?
 	expect_equal(back[0].filename, "C:\\dir\\f %221%22.txt")?
 }
+
+test "multipart_parts rejects an empty boundary like parse_multipart" {
+	body := "--\r\n\r\nhi\r\n----\r\n".to_bytes()
+	parsed := parse_multipart(body, "")
+	expect_equal(parsed.is_error(), true)?
+
+	var stream = multipart_parts(from_list([body]), "", null)
+	expect_equal(stream.next().is_error(), true)?
+}
 // expect-exit: 0
-// expect-tests: passed=13 failed=0
+// expect-tests: passed=14 failed=0

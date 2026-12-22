@@ -163,9 +163,25 @@ static void report_unsatisfied(MsCheckProgram *program, uint32_t module, MsPos p
   }
 }
 
+static void report_alias_bounds(MsCheckProgram *program, uint32_t module, MsPos pos, MsSymbolId sym, const MsTy *args, size_t arg_count) {
+  const MsSymbol *alias = &program->symbols.ptr[sym];
+  const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
+  for (size_t i = 0; i < arg_count && i < alias->var_count; i++) {
+    MsString why = ms_string_empty();
+    MsCode code = MS_CHECK_TYPE;
+    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
+        !ms_check_bounds_hold_with(program, vars[i], args[i], vars, args, arg_count, "use a type that implements it", &why, &code)) {
+      ms_check_report(program, module, pos, code, why);
+    }
+  }
+}
+
 void ms_check_flush_pending_bounds(MsCheckProgram *program) {
-  for (size_t i = 0; i < program->pending_bounds.len; i++)
-    report_unsatisfied(program, program->pending_bounds.ptr[i].module, program->pending_bounds.ptr[i].pos, program->pending_bounds.ptr[i].ty);
+  for (size_t i = 0; i < program->pending_bounds.len; i++) {
+    const MsPendingBound pb = program->pending_bounds.ptr[i];
+    if (pb.alias != 0) report_alias_bounds(program, pb.module, pb.pos, pb.alias, pb.args, pb.arg_count);
+    report_unsatisfied(program, pb.module, pb.pos, pb.ty);
+  }
   program->pending_bounds.len = 0;
   for (size_t i = 0; i < program->pending_defaults.len; i++) {
     const MsPendingDefault pd = program->pending_defaults.ptr[i];
@@ -222,7 +238,7 @@ static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
     applied = ms_ty_intern(&program->types, &(MsTyDesc){.name = row.name, .id = row.id, .kind = (MsTyKind)row.kind, .builtin = (MsBuiltin)row.builtin, .def = row.def});
   }
   if (resolver->report && args.len == arity && arity != 0) {
-    if (program->stage == MS_STAGE_DECLARATIONS) ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, applied});
+    if (program->stage == MS_STAGE_DECLARATIONS) ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, applied, 0, NULL, 0});
     else report_unsatisfied(program, resolver->module, type->pos, applied);
   }
   ms_ty_list_free(&args);
@@ -291,8 +307,20 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
     MsTyList args = {0};
     for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], false));
     MsTy res = MS_TY_NONE;
-    if (args.len == alias->var_count) res = ms_ty_subst(&program->types, alias->ty, program->symbol_vars.ptr + alias->var_at, args.ptr, args.len);
-    else if (resolver->report) {
+    if (args.len == alias->var_count) {
+      const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
+      res = ms_ty_subst(&program->types, alias->ty, vars, args.ptr, args.len);
+      if (resolver->report && args.len != 0) {
+        if (program->stage == MS_STAGE_DECLARATIONS) {
+          MsTy *saved = ms_arena_alloc(&program->arena, args.len * sizeof(MsTy), _Alignof(MsTy));
+          __builtin_memcpy(saved, args.ptr, args.len * sizeof(MsTy));
+          ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, res, sym, saved, args.len});
+        } else {
+          report_alias_bounds(program, resolver->module, type->pos, sym, args.ptr, args.len);
+          report_unsatisfied(program, resolver->module, type->pos, res);
+        }
+      }
+    } else if (resolver->report) {
       MsStrBuild msg = ms_strbuild_new();
       ms_check_appendf(program, &msg, "alias %N takes %u type arguments, found %zu; write ", type->name, alias->var_count, args.len);
       append_sketch(&msg, text, alias->var_count);

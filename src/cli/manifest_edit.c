@@ -102,15 +102,40 @@ static void append_lines(const Lines *lines, MsStrBuild *out, size_t from, size_
   ms_strbuild_append(out, ms_span_of(lines->text.ptr + line_off(lines, from), line_off(lines, to) - line_off(lines, from)));
 }
 
+static bool is_exact_table_header(const Lines *lines, size_t line_idx, const char *name) {
+  if (line_idx >= lines->count) return false;
+  const size_t lo = line_off(lines, line_idx), hi = line_off(lines, line_idx + 1);
+  MsSpan s = ms_span_of(lines->text.ptr + lo, hi - lo);
+  while (s.len > 0 && ms_ascii_is_blank(s.ptr[0])) s = ms_span_of(s.ptr + 1, s.len - 1);
+  const size_t nlen = __builtin_strlen(name);
+  return s.len >= nlen + 2 && s.ptr[0] == '[' && __builtin_memcmp(s.ptr + 1, name, nlen) == 0 && s.ptr[1 + nlen] == ']';
+}
+
 static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *name, MsSpan entry, MsStrBuild *out) {
   Items items;
   const bool exists = table_items(arena, lines, doc, name, (MsSpan){0}, &items, NULL);
-  const size_t at = exists ? items.bound[items.keys + 1] : lines->count;
+  const bool has_header = exists && is_exact_table_header(lines, items.header, name);
+  size_t at = lines->count;
+  if (has_header) {
+    at = items.bound[items.keys + 1];
+    for (size_t k = 0; k < items.keys; k++) {
+      if (doc->entries.ptr[items.entry[k]].kind == TOML_TABLE && items.bound[k + 1] < at) {
+        at = items.bound[k + 1];
+        break;
+      }
+    }
+  } else if (exists) {
+    at = items.bound[0];
+  }
   append_lines(lines, out, 0, at);
   const MsSpan before = ms_strbuild_span(out);
   if (before.len > 0 && before.ptr[before.len - 1] != '\n') ms_strbuild_append_byte(out, '\n');
-  if (!exists) { if (before.len > 0) ms_strbuild_append_byte(out, '\n'); ms_strbuild_printf(out, "[%s]\n", name); }
+  if (!has_header) {
+    if (before.len > 0) ms_strbuild_append_byte(out, '\n');
+    ms_strbuild_printf(out, "[%s]\n", name);
+  }
   ms_strbuild_append(out, entry);
+  if (exists && !has_header) ms_strbuild_append_byte(out, '\n');
   if (exists) append_lines(lines, out, at, lines->count);
 }
 
@@ -155,11 +180,36 @@ bool ms_edit_allow_effects(MsArena *arena, MsSpan text, MsSpan name, const MsSpa
   return true;
 }
 
+static bool is_table_header_line(const Lines *lines, size_t line_idx) {
+  if (line_idx >= lines->count) return false;
+  const size_t lo = line_off(lines, line_idx), hi = line_off(lines, line_idx + 1);
+  MsSpan s = ms_span_of(lines->text.ptr + lo, hi - lo);
+  while (s.len > 0 && ms_ascii_is_blank(s.ptr[0])) s = ms_span_of(s.ptr + 1, s.len - 1);
+  return s.len > 0 && s.ptr[0] == '[';
+}
+
+static size_t subtable_end_line(const Lines *lines, size_t header_line) {
+  size_t next = header_line + 1;
+  while (next < lines->count && !is_table_header_line(lines, next)) next++;
+  if (next < lines->count) return prefix_start(lines, next, header_line + 1);
+  while (next > header_line + 1 && blank_or_comment(lines, next - 1)) next--;
+  return next;
+}
+
 static bool mark_removal(MsArena *arena, const Lines *lines, const TomlDocument *doc, const char *table_name, MsSpan name, bool *drop) {
   Items items;
   size_t key = 0;
   if (!table_items(arena, lines, doc, table_name, name, &items, &key) || key == 0) return false;
-  const size_t from = items.keys == 1 ? items.bound[0] : items.bound[key], to = items.keys == 1 ? items.bound[2] : items.bound[key + 1];
+  const TomlEntry *entry = &doc->entries.ptr[items.entry[key - 1]];
+  size_t from = items.keys == 1 ? items.bound[0] : items.bound[key];
+  size_t to = items.keys == 1 ? items.bound[2] : items.bound[key + 1];
+  if (entry->kind == TOML_TABLE && is_table_header_line(lines, entry->key_at.line - 1)) {
+    const size_t hdr = entry->key_at.line - 1;
+    from = prefix_start(lines, hdr, 0);
+    to = subtable_end_line(lines, hdr);
+  } else if (to > items.bound[items.keys + 1]) {
+    to = items.bound[items.keys + 1];
+  }
   for (size_t line = from; line < to; line++) drop[line] = true;
   return true;
 }

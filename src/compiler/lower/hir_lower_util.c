@@ -41,6 +41,11 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
       hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
+  if (hl->close_err_slot != MIR_NONE && mir_needs_drop(hl->cx->module, hl->opt_err_ty)) {
+    const MirValue ce = mir_b_load(hl->b, hl->close_err_slot, hl->opt_err_ty);
+    mir_b_drop(hl->b, ce);
+    mir_b_store(hl->b, hl->close_err_slot, mir_b_opt_none(hl->b, hl->opt_err_ty));
+  }
 }
 
 void hl_emit_unwind_body(HirLowerCtx *hl) {
@@ -721,7 +726,11 @@ MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops
     return res;
   }
   const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
-  const MirValue slot = mir_b_emit0(hl->b, MOP_Slot, mir_imm_int(stride * (int64_t)len), dst_ty);
+  const int64_t bytes = stride * (int64_t)len;
+  const MirTy int_p = MIR_INT;
+  const uint32_t alloc = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_alloc"), &int_p, 1, MIR_PTR, true, MR_NONE);
+  const MirValue sz = mir_b_iconst(hl->b, bytes > 0 ? bytes : 1);
+  const MirValue slot = mir_b_emit(hl->b, MOP_Call, &sz, 1, mir_imm_ext(alloc), dst_ty);
   for (uint32_t i = 0; i < len; i++) {
     const MirValue ev = fill ? ((drops && i + 1 < len) ? mir_b_clone(hl->b, orig, elem) : orig) : hl_eval_op(hl, ops[i], elem, true);
     mir_b_store_or_put(hl->b, mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_iconst(hl->b, (int64_t)i * stride), mir_imm_none(), MIR_PTR), ev, drops);

@@ -329,5 +329,14 @@ test "a wait_all cancelled by a timeout leaves later wait_all calls working" {
 		)?
 	)
 }
+
+test "wait_all returns an already-failed sibling error instead of cancellation" {
+	slow := promise(() => nap_for(50))
+	boom := promise[Int](() => error(Error("sibling boom", kind: "EBOOM")))
+	sleep(milliseconds(5))
+	reason := expect_error(wait_all([slow, boom]))?
+	expect_equal(reason.kind, "EBOOM")?
+	expect_equal(reason.message, "sibling boom")?
+}
 // expect-exit: 0
-// expect-tests: passed=22 failed=0
+// expect-tests: passed=23 failed=0

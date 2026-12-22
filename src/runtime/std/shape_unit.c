@@ -151,10 +151,31 @@ static void test_alternative(void) {
   free(b.image);
 }
 
+extern void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out);
+
+static void test_string_replace_take_alias(void) {
+  MsString s = ms_string_from_span(ms_span_of_text("0123456789abcdef_0123456789abcdef"));
+  MsString old_view = ms_string_view(ms_span_of(s.owned, 16));
+  MsString rep = ms_string_from_span(ms_span_of_text("X"));
+  MsString out = {0};
+  msrt_string_replace_take(&s, &old_view, &rep, &out);
+  expect("replace_take aliased old", &out, "X_X");
+  ms_string_release(&rep);
+
+  MsString s2 = ms_string_from_span(ms_span_of_text("aaaaaaaaaaaaaaaa_bbbbbbbbbbbbbbbb"));
+  MsString old2 = ms_string_from_span(ms_span_of_text("aaaaaaaaaaaaaaaa"));
+  MsString rep_view = ms_string_view(ms_span_of(s2.owned + 17, 16));
+  MsString out2 = {0};
+  msrt_string_replace_take(&s2, &old2, &rep_view, &out2);
+  expect("replace_take aliased replacement", &out2, "bbbbbbbbbbbbbbbb_bbbbbbbbbbbbbbbb");
+  ms_string_release(&old2);
+}
+
 int main(void) {
   test_record();
   test_list_and_optional();
   test_alternative();
+  test_string_replace_take_alias();
   if (failures == 0) printf("shape unit: ok\n");
   return failures == 0 ? 0 : 1;
 }

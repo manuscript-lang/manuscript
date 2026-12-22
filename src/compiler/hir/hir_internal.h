@@ -22,6 +22,8 @@ bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
 bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
 void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, HirStmtList *out, MsPos pos, MsNode ast);
+void hir_emit_parked_drops(HirFunc *fn, const HirParkedCloseList *parked);
+bool hir_ty_can_hold_error(MsCheckProgram *prog, MsTy ty, int depth);
 void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);
@@ -82,6 +84,8 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
+
+void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {

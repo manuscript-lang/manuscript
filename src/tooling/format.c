@@ -389,20 +389,27 @@ static size_t indent_at_last_line(MsSpan s) {
   return ms_indent_columns(fmt_slice(s, br == FMT_NONE ? 0 : br + 1, s.len));
 }
 
-static MsSpan fmt_unmask_spans(Fmt *f, MsSpan source, MsSpan formatted, MsSpan marker, const Span *spans, size_t nspans) {
+static bool fmt_unmask_spans(Fmt *f, MsSpan source, MsSpan formatted, MsSpan marker, const Span *spans, size_t nspans,
+                             MsSpan *out) {
   MsStrBuild result = {0};
   size_t copied = 0;
   for (size_t i = 0; i < nspans; i++) {
     const size_t before = indent_at_last_line(fmt_slice(source, 0, spans[i].lo));
     const MsSpan ph = fmt_placeholder(f, marker, i, spans[i].block);
-    const size_t at = copied + ms_find(formatted.ptr + copied, formatted.len - copied, ph.ptr, ph.len);
+    const size_t rel = ms_find(formatted.ptr + copied, formatted.len - copied, ph.ptr, ph.len);
+    if (rel == FMT_NONE) {
+      ms_strbuild_free(&result);
+      return false;
+    }
+    const size_t at = copied + rel;
     ms_strbuild_append(&result, fmt_slice(formatted, copied, at));
     const size_t after = indent_at_last_line(ms_strbuild_span(&result));
     ms_strbuild_append(&result, fmt_shift_lines(f, fmt_slice(source, spans[i].lo, spans[i].hi), before, after));
     copied = at + ph.len;
   }
   ms_strbuild_append(&result, fmt_slice(formatted, copied, formatted.len));
-  return fmt_take(f, &result);
+  *out = fmt_take(f, &result);
+  return true;
 }
 
 /* ---- paragraph breaks ---- */
@@ -629,7 +636,9 @@ static LineStep format_lines_step(Fmt *f, MsSpan source, MsSpan *out) {
       ms_strbuild_append(&cm, fmt_trim_end_set(stripped, " \t"));
       span_list_push(&output, fmt_take(f, &cm));
       blank = false;
-    } else if (!blank && at > 0 && ms_span_starts_with_text(fmt_trim(lines[at - 1]), "//")) {
+    } else if (!blank && at > 0 &&
+               (ms_span_starts_with_text(fmt_trim(lines[at - 1]), "//") ||
+                ms_span_starts_with_text(fmt_trim(lines[at - 1]), "/*"))) {
       span_list_push(&output, ms_span_of_text(""));
       blank = true;
     }
@@ -714,7 +723,8 @@ static bool fmt_once(Fmt *f, MsSpan source, MsSpan *out) {
   const size_t nspans = spans.len;
   if (ok) {
     const MsSpan tabified = fmt_tabify(f, lined);
-    *out = nspans > 0 ? fmt_unmask_spans(f, normalized, tabified, marker, spans.ptr, nspans) : tabified;
+    if (nspans > 0) ok = fmt_unmask_spans(f, normalized, tabified, marker, spans.ptr, nspans, out);
+    else *out = tabified;
   }
   lit_list_free(&spans);
   return ok && (nspans == 0 || fmt_parse(f, *out, &module));

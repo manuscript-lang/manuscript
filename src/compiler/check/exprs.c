@@ -370,7 +370,21 @@ static MsTy map_expr(Body *body, const MsExpr *expr, MsTy expected) {
   if ((args[0] == MS_TY_NONE || args[1] == MS_TY_NONE) && expr->u.map.len == 0 && expected == MS_TY_NONE && !body->quiet) body_report_empty_literal(body, expr);
   const MsTyTable *t = &body->program->types;
   if (expr->u.map.len == 0 && expected != MS_TY_NONE && !ms_ty_is(t, expected, MS_BUILTIN_Map) && !ms_ty_is(t, expected, MS_BUILTIN_Nullable) && ms_ty_kind(t, expected) != MS_TY_VARIABLE) args[0] = args[1] = body_primitive(body, MS_BUILTIN_Never);
-  return args[0] == MS_TY_NONE || args[1] == MS_TY_NONE ? expected : body_std_type(body, "Map", args, 2);
+  if (args[0] == MS_TY_NONE || args[1] == MS_TY_NONE) return expected;
+  const MsTy map_ty = body_std_type(body, "Map", args, 2);
+  if (!body->quiet && !body->defer_uninferred && expr->u.map.len != 0 && !ms_ty_is_invalid(t, args[0])) {
+    const MsTyRow *row = ms_ty_row(t, map_ty);
+    const MsDef *def = row->def == 0 ? NULL : ms_defs_get(&body->program->defs, row->def);
+    if (def != NULL && def->variables.len > 0) {
+      MsString why = ms_string_empty();
+      MsCode code = MS_CHECK_TYPE;
+      if (!ms_check_bounds_hold_with(body->program, def->variables.ptr[0], args[0], def->variables.ptr, args, def->variables.len,
+                                     "use a Hashable key type", &why, &code)) {
+        ms_check_report(body->program, body->module, expr->u.map.ptr[0].key->pos, code, why);
+      }
+    }
+  }
+  return map_ty;
 }
 
 static bool explicit_function_value(Body *body, const MsExpr *expr, MsTy *ty) {
@@ -481,8 +495,11 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   }
   MsTyParamList params = {0}; const size_t mark = body_scope_mark(body), narrow = body_narrow_mark(body);
   body->depth++;
+  bool saw_default = false;
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
+    if (p->def != NULL && !p->implied_default) saw_default = true;
+    else if (saw_default && p->def == NULL && !body->quiet) body_reportf(body, p->pos, MS_CODE(3000, 18), "required parameter %N follows a parameter with a default; move parameters with defaults to the end", p->name);
     for (uint32_t b = 0; !body->quiet && b < i; b++) if (expr->u.lambda.params.ptr[b]->name == p->name) { body_reportf(body, p->pos, MS_CODE(3000, 18), "duplicate parameter or field %N; each name may appear once, so rename one", p->name); break; }
     MsTy ty = p->ty != NULL ? resolver_type(&body->resolver, p->ty) : MS_TY_NONE;
     if (ty == MS_TY_NONE && shaped && i < ms_ty_param_count(t, expected)) ty = ms_ty_params(t, expected)[i].ty;

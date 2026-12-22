@@ -393,10 +393,13 @@ static void append_diagnostic(MsStrBuild *out, bool *first, MsSpan source, const
 /* Whether `doc` is the entry file the manifest of its project names. */
 static bool is_project_entry(const LspAnalysis *analysis, const LspDoc *doc) {
   const MsSpan root = lsp_project_root(analysis->arena, ms_path_parent(ms_string_span(&doc->path)));
-  MsManifest manifest;
+  MsManifest manifest = {0};
   MsProjectError error = {0};
   const MsSpan file = ms_message_format(analysis->arena, "%S/ms.toml", root, (MsSpan){0});
-  if (!ms_manifest_read(analysis->arena, file, &manifest, &error)) return false;
+  if (!ms_manifest_read(analysis->arena, file, &manifest, &error)) {
+    ms_manifest_free(&manifest);
+    return false;
+  }
   const bool entry = ms_span_equal(manifest.entry, ms_string_span(&doc->path));
   ms_manifest_free(&manifest);
   return entry;

@@ -321,10 +321,6 @@ static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *
         const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
         (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
       }
-      if (drop_f && mir_ty_data(module, ty)->kind == MK_ARRAY) {
-        const MirValue held = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
-        emit_free_call(module, func, out, loc, held);
-      }
     }
   }
   if (mir_layouts_alt_boxed(layouts, alt) && def->nfields > 0) emit_free_call(module, func, out, loc, value);
@@ -353,10 +349,6 @@ bool mir_expand_owned(MirModule *module) {
             if (drop_f && mir_needs_drop(module, ty)) {
               const MirValue got = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
               (void)mir_block_emit(module, func, &rebuilt, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
-            }
-            if (drop_f && mir_ty_data(module, ty)->kind == MK_ARRAY) {
-              const MirValue held = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
-              emit_free_call(module, func, &rebuilt, loc, held);
             }
           }
         }

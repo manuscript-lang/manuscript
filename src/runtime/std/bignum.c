@@ -10,6 +10,7 @@
 #include "base/desc.h"
 #include "base/hash.h"
 #include "base/wide.h"
+#include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/std/shape_text.h"
 
@@ -62,13 +63,26 @@ static void cell_text(const void *c, MsString *out) { msrt_bigint_to_string(c, o
 static const MsShapeBigIntOps big_ops = {cell_text};
 const void *msstd_big_bn(const MsObj *a) { return bn_of(a); }
 void msstd_bn_must(int32_t ok) { bn_must(ok); }
-void *msstd_bn_ctx(void) {
-  static _Thread_local BN_CTX *ctx;
-  if (ctx == NULL) {
-    ctx = BN_CTX_new();
-    bn_must(ctx != NULL);
+static _Thread_local BN_CTX *bn_ctx;
+static _Atomic bool bn_ctx_hook_registered;
+
+static void bn_ctx_teardown(void) {
+  if (bn_ctx != NULL) {
+    BN_CTX_free(bn_ctx);
+    bn_ctx = NULL;
   }
-  return ctx;
+}
+
+void *msstd_bn_ctx(void) {
+  if (bn_ctx == NULL) {
+    if (!atomic_exchange_explicit(&bn_ctx_hook_registered, true, memory_order_acq_rel)) {
+      ms_quiesce_at_thread_exit(bn_ctx_teardown);
+      ms_release_at_exit(bn_ctx_teardown);
+    }
+    bn_ctx = BN_CTX_new();
+    bn_must(bn_ctx != NULL);
+  }
+  return bn_ctx;
 }
 static _Atomic bool big_ops_registered;
 

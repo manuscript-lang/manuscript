@@ -582,17 +582,48 @@ static void check_alternative_arm(Body *body, ArmState *state, const MsArm *arm)
   if (kase != NULL && kase->fields.len != bindings) body_reportf(body, arm->pos, MS_CHECK_TYPE, "case payload arity mismatch; %S has %zu payload fields, found %zu bindings (use _ to ignore one)", text, (size_t)kase->fields.len, bindings);
 }
 
+static bool parse_int_literal_key(MsSpan text, uint64_t *out) {
+  if (text.len == 0) return false;
+  uint64_t base = 10;
+  size_t i = 0;
+  if (text.len >= 2 && text.ptr[0] == '0') {
+    const uint8_t c = text.ptr[1];
+    if (c == 'x' || c == 'X') { base = 16; i = 2; }
+    else if (c == 'b' || c == 'B') { base = 2; i = 2; }
+    else if (c == 'o' || c == 'O') { base = 8; i = 2; }
+  }
+  uint64_t val = 0;
+  bool any = false;
+  for (; i < text.len; i++) {
+    const uint8_t c = text.ptr[i];
+    if (c == '_') continue;
+    uint64_t d = 99;
+    if (c >= '0' && c <= '9') d = (uint64_t)(c - '0');
+    else if (c >= 'a' && c <= 'f') d = (uint64_t)(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') d = (uint64_t)(c - 'A' + 10);
+    if (d >= base || val > (UINT64_MAX - d) / base) return false;
+    val = val * base + d;
+    any = true;
+  }
+  if (!any) return false;
+  *out = val;
+  return true;
+}
+
 static MsName literal_key(Body *body, const MsExpr *path) {
   MsNames *names = body->program->names;
   if (path == NULL) return MS_NAME_EMPTY;
   if (path->kind == MS_E_NUMBER) {
+    const MsSpan raw = ms_names_span(names, path->u.sym);
     uint8_t b = 0;
-    if (!ms_decode_byte_literal(ms_names_span(names, path->u.sym), &b)) return path->u.sym;
-    char buf[4]; size_t n = 0;
-    if (b >= 100) buf[n++] = (char)('0' + b / 100);
-    if (b >= 10) buf[n++] = (char)('0' + (b / 10) % 10);
-    buf[n++] = (char)('0' + b % 10);
-    return ms_names_intern(names, (MsSpan){(const uint8_t *)buf, n});
+    uint64_t iv = 0;
+    if (ms_decode_byte_literal(raw, &b)) iv = b;
+    else if (!parse_int_literal_key(raw, &iv)) return path->u.sym;
+    MsStrBuild key = ms_strbuild_new();
+    ms_strbuild_append_u64(&key, iv);
+    const MsName name = ms_names_intern(names, ms_strbuild_span(&key));
+    ms_strbuild_free(&key);
+    return name;
   }
   if (path->kind == MS_E_BOOL) return ms_check_intern(body->program, path->u.flag ? "true" : "false");
   if (path->kind == MS_E_TEXT && path->u.text.len == 1 && path->u.text.ptr[0].expr == NULL) {
@@ -600,9 +631,17 @@ static MsName literal_key(Body *body, const MsExpr *path) {
     const MsName name = ms_names_intern(names, ms_strbuild_span(&key)); ms_strbuild_free(&key); return name;
   }
   if (path->kind == MS_E_UNARY && path->op == MS_U_NEG && path->u.bin.left->kind == MS_E_NUMBER) {
-    const MsSpan digits = ms_names_span(names, path->u.bin.left->u.sym); bool zero = true;
-    for (size_t i = 0; i < digits.len; i++) zero = zero && digits.ptr[i] == '0';
-    if (zero) return ms_check_intern(body->program, "0");
+    const MsSpan digits = ms_names_span(names, path->u.bin.left->u.sym);
+    uint64_t iv = 0;
+    if (parse_int_literal_key(digits, &iv)) {
+      if (iv == 0) return ms_check_intern(body->program, "0");
+      MsStrBuild key = ms_strbuild_new();
+      ms_strbuild_append_byte(&key, '-');
+      ms_strbuild_append_u64(&key, iv);
+      const MsName name = ms_names_intern(names, ms_strbuild_span(&key));
+      ms_strbuild_free(&key);
+      return name;
+    }
     MsStrBuild key = ms_strbuild_new(); ms_check_appendf(body->program, &key, "-%S", digits);
     const MsName name = ms_names_intern(names, ms_strbuild_span(&key)); ms_strbuild_free(&key); return name;
   }

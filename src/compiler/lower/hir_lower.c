@@ -226,7 +226,7 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
         return;
       }
       if (mir_needs_drop(hl->cx->module, ld->elem)) mir_b_drop(hl->b, mir_b_load(hl->b, ptr, ld->elem));
-      mir_b_store_or_put(hl->b, ptr, val, ld->elem);
+      mir_b_store_or_put(hl->b, ptr, val, mir_needs_drop(hl->cx->module, ld->elem));
       return;
     }
   }
@@ -250,15 +250,9 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   MirTy ty = MIR_VOID;
   const MirValue addr = hl_place_addr(hl, pid, &ty);
   if (ty == MIR_VOID || addr == MIR_NONE) return;
-  const MirTyData *td = mir_ty_data(hl->cx->module, ty);
-  if (p.proj_len > 0 && td != NULL && td->kind == MK_ARRAY) {
-    const uint32_t bytes = lower_type_mem(hl->cx->module, td->elem).size * td->id;
-    const MirValue mc[3] = {mir_b_load(hl->b, addr, ty), val, mir_b_iconst(hl->b, (int64_t)bytes)};
-    (void)mir_b_emit(hl->b, MOP_MemCopy, mc, 3, mir_imm_none(), MIR_NONE);
-    mir_b_forget(hl->b, val);
-    return;
-  }
-  mir_b_store_or_put(hl->b, addr, val, ty);
+  const bool owns = mir_needs_drop(hl->cx->module, ty) &&
+                    (p.proj_len > 0 || hl->borrowed_local == NULL || hl->borrowed_local[p.root] == 0);
+  mir_b_store_or_put(hl->b, addr, val, owns);
 }
 
 static void hl_seal_succs(MirBuilder *b, size_t nblocks, const HirTerm *t, const MirBlock *mblocks,

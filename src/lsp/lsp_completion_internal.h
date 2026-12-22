@@ -35,6 +35,7 @@ typedef struct Completer {
   ItemList items;
   LspImportSite import_site; /* where an import goes, found on the first import offered */
   bool has_import_site;
+  MsArena *scratch;
 } Completer;
 
 static inline bool is_word(uint8_t byte) {

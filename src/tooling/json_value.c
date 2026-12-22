@@ -71,7 +71,7 @@ static void escape(Reader *r, MsStrBuild *out) {
         r->text.ptr[r->at + 1] == 'u') {
       uint32_t low = 0;
       r->at += 2;
-      if (!hex4(r, &low)) {
+      if (!hex4(r, &low) || low < 0xDC00 || low > 0xDFFF) {
         r->failed = true;
         return;
       }

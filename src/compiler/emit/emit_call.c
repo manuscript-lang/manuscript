@@ -72,13 +72,12 @@ static void result_type(MsStrBuild *out, EmitCx *cx, const MirExtern *def, const
   ms_strbuild_append_text(out, ret->pass == MIR_CPASS_SRET || leaves.len == 0 ? "void" : emit_leaf_kind(leaves.ptr[0])->mem);
 }
 
-static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *sig, MsStrBuild *params) {
+static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *sig, uint32_t limit, MsStrBuild *params) {
   bool first = true;
   if (sig->ret.pass == MIR_CPASS_SRET) {
     ms_strbuild_printf(params, "ptr sret([%u x i8]) align %u", sig->ret.size, sig->ret.align > 8 ? sig->ret.align : 8);
     first = false;
   }
-  const uint32_t limit = def->variadic ? def->nfixed : def->nparams;
   bool any_mem = false;
   for (uint32_t p = def->indirect ? 1u : 0u; p < limit; p++) any_mem |= sig->params[p].memory;
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (limit + 1u));
@@ -95,7 +94,11 @@ static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *
     } else {
       const MirTy type = def->params[p].ty;
       const MsSpan leaves = emit_leaves(cx, type);
-      ms_strbuild_printf(params, "%s%s", first ? "" : ", ", type == MIR_PTR || leaves.len == 0 ? "ptr" : emit_c_scalar_param_type(leaves.ptr[0]));
+      const bool vararg = def->variadic && p >= def->nfixed;
+      const char *sty = type == MIR_PTR || leaves.len == 0
+                            ? "ptr"
+                            : emit_c_scalar_param_type(vararg && leaves.ptr[0] == MIR_LEAF_F32 ? MIR_LEAF_F64 : leaves.ptr[0]);
+      ms_strbuild_printf(params, "%s%s", first ? "" : ", ", sty);
       first = false;
     }
   }
@@ -107,7 +110,7 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   MirCSig sig;
   if (!mir_c_sig(cx->layouts, def, &sig)) return false;
   MsStrBuild params = ms_strbuild_new();
-  emit_c_param_types(cx, def, &sig, &params);
+  emit_c_param_types(cx, def, &sig, def->variadic ? def->nfixed : def->nparams, &params);
   ms_strbuild_append_text(cx->out, "declare ");
   result_type(cx->out, cx, def, &sig.ret);
   ms_strbuild_append_byte(cx->out, ' ');
@@ -122,8 +125,11 @@ static void store_c(EmitCx *cx, MirValue value, const char *area, uint32_t area_
   const MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
   (void)mir_c_layout(cx->layouts, emit_value_type(cx, value), offsets);
+  const bool saved = cx->unaligned;
+  cx->unaligned = true;
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++)
     emit_store_leaf(cx, leaves.ptr[leaf], value, leaf, emit_address(cx, area, offsets[leaf]));
+  cx->unaligned = saved;
   ms_free(offsets);
 }
 
@@ -131,6 +137,8 @@ static void load_c(EmitCx *cx, MirValue value, const char *area) {
   const MsSpan leaves = emit_value_leaves(cx, value);
   uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1));
   (void)mir_c_layout(cx->layouts, emit_value_type(cx, value), offsets);
+  const bool saved = cx->unaligned;
+  cx->unaligned = true;
   for (uint32_t leaf = 0; leaf < leaves.len; leaf++) {
     const EmitAddr src = emit_address(cx, area, offsets[leaf]);
     if (leaves.ptr[leaf] == MIR_LEAF_I8) {
@@ -140,6 +148,7 @@ static void load_c(EmitCx *cx, MirValue value, const char *area) {
       ms_strbuild_printf(cx->out, " = icmp ne i8 %%cl%u, 0\n", n);
     } else emit_load_leaf(cx, leaves.ptr[leaf], value, leaf, src);
   }
+  cx->unaligned = saved;
   ms_free(offsets);
 }
 
@@ -243,7 +252,7 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   ms_strbuild_append_byte(cx->out, ' ');
   if (def->variadic) {
     MsStrBuild fixed = ms_strbuild_new();
-    emit_c_param_types(cx, def, &sig, &fixed);
+    emit_c_param_types(cx, def, &sig, sig.any_memory ? inst->nargs : def->nfixed, &fixed);
     ms_strbuild_printf(cx->out, "(%.*s) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr);
     ms_strbuild_free(&fixed);
   }

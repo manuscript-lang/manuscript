@@ -102,8 +102,8 @@ static MsSpan source_of(const LspAnalysis *analysis, const MsOccurrence *entry) 
   return analysis->checked.program.modules.ptr[entry->module].source;
 }
 
-static MsSpan uri_of(LspAnalysis *analysis, const LspDocList *docs, MsSpan path) {
-  return lsp_path_uri(docs, analysis->arena, path);
+static MsSpan uri_of(MsArena *scratch, const LspDocList *docs, MsSpan path) {
+  return lsp_path_uri(docs, scratch, path);
 }
 
 static void write_place(MsStrBuild *out, const Place *place) {
@@ -114,9 +114,9 @@ static void write_place(MsStrBuild *out, const Place *place) {
   ms_strbuild_append_byte(out, '}');
 }
 
-static Place place_of(LspAnalysis *analysis, const LspDocList *docs, const MsOccurrence *entry) {
+static Place place_of(MsArena *scratch, LspAnalysis *analysis, const LspDocList *docs, const MsOccurrence *entry) {
   const MsSpan source = source_of(analysis, entry);
-  return (Place){uri_of(analysis, docs, analysis->paths[entry->module]),
+  return (Place){uri_of(scratch, docs, analysis->paths[entry->module]),
                  {lsp_position(source, entry->offset), lsp_position(source, entry->end)}};
 }
 
@@ -132,13 +132,13 @@ static int compare_place(const void *left, const void *right) {
 }
 
 /* The places of every occurrence of the identity at `selected`, sorted and without repeats. */
-static void collect_places(LspAnalysis *analysis, const LspDocList *docs, const MsOccurrence *selected, bool include,
-                           bool same_file_only, const LspDoc *doc, PlaceList *places) {
+static void collect_places(MsArena *scratch, LspAnalysis *analysis, const LspDocList *docs, const MsOccurrence *selected,
+                           bool include, bool same_file_only, const LspDoc *doc, PlaceList *places) {
   for (size_t i = 0; i < analysis->index.len; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
     if (!same(analysis, entry, analysis, selected) || (!include && entry->declaration)) continue;
     if (same_file_only && !ms_span_equal(analysis->paths[entry->module], ms_string_span(&doc->path))) continue;
-    place_list_push(places, place_of(analysis, docs, entry));
+    place_list_push(places, place_of(scratch, analysis, docs, entry));
   }
   if (places->len > 1) qsort(places->ptr, places->len, sizeof(Place), compare_place);
 }
@@ -321,15 +321,16 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
   } else {
     /* A function reads as its declaration header, formatted like the source: modes (`hold`, `move`, `var`), parameter
      * names and `&` results come from the declaration, which a type shown without them would lose. */
+    MsArena scratch = ms_arena_new();
     const MsOccurrence *header_at = declaration_of(&analysis, selected);
     StdDeclaration header_std;
     MsSpan header = {0};
     const bool callable = selected->id.kind == MS_ID_SYMBOL || selected->id.kind == MS_ID_METHOD || selected->id.kind == MS_ID_OPERATION;
     if (!callable) {
     } else if (header_at != NULL) {
-      header = ms_declaration_header(analysis.arena, source_of(&analysis, header_at), header_at->offset);
+      header = ms_declaration_header(&scratch, source_of(&analysis, header_at), header_at->offset);
     } else if (std_declaration(&analysis, selected, &header_std)) {
-      header = ms_declaration_header(analysis.arena, header_std.source, header_std.at);
+      header = ms_declaration_header(&scratch, header_std.source, header_std.at);
     }
     if (header.len > 0) {
       ms_strbuild_append(&value, header);
@@ -338,8 +339,10 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
       ms_strbuild_append_text(&value, " ");
       ms_strbuild_append(&value, ms_strbuild_span(&shown));
     }
+    ms_arena_free(&scratch);
   }
   ms_strbuild_append_text(&value, "\n```");
+  MsArena doc_scratch = ms_arena_new();
   const MsOccurrence *declaration = declaration_of(&analysis, selected);
   StdDeclaration bundled;
   if (declaration == NULL && std_declaration(&analysis, selected, &bundled)) {
@@ -351,7 +354,7 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
       write_effects(&value, inspection, ms_strbuild_span(&file), line, selected->name);
       ms_strbuild_free(&file);
     }
-    const MsSpan docs_text = ms_declaration_comment(analysis.arena, bundled.source, bundled.at, (uint32_t)line);
+    const MsSpan docs_text = ms_declaration_comment(&doc_scratch, bundled.source, bundled.at, (uint32_t)line);
     if (docs_text.len > 0) {
       ms_strbuild_append_text(&value, "\n\n");
       ms_strbuild_append(&value, docs_text);
@@ -365,12 +368,13 @@ void lsp_nav_hover(const LspDocList *docs, const LspDoc *doc, LspPosition positi
       write_effects(&value, inspection,
                     ms_names_span(program->names, program->modules.ptr[declaration->module].file), line, selected->name);
     }
-    const MsSpan docs_text = ms_declaration_comment(analysis.arena, source, declaration->offset, (uint32_t)line);
+    const MsSpan docs_text = ms_declaration_comment(&doc_scratch, source, declaration->offset, (uint32_t)line);
     if (docs_text.len > 0) {
       ms_strbuild_append_text(&value, "\n\n");
       ms_strbuild_append(&value, docs_text);
     }
   }
+  ms_arena_free(&doc_scratch);
   const MsSpan text = source_of(&analysis, selected);
   ms_strbuild_append_text(out, "{\"contents\":{\"kind\":\"markdown\",\"value\":");
   lsp_json_string(out, ms_strbuild_span(&value));
@@ -421,11 +425,13 @@ static bool import_path_definition(LspAnalysis *analysis, const LspDocList *docs
         for (size_t d = 0; d < docs->len && !exists; d++) exists = ms_span_equal(target, ms_string_span(&docs->ptr[d].path));
         if (!exists) continue; /* an import of a file that is not there stands for it with an empty module */
         found = true;
+        MsArena scratch = ms_arena_new();
         ms_strbuild_append_text(out, "[{\"uri\":");
-        lsp_json_string(out, uri_of(analysis, docs, target));
+        lsp_json_string(out, uri_of(&scratch, docs, target));
         ms_strbuild_append_text(out, ",\"range\":");
         lsp_json_range(out, (LspRange){{0, 0}, {0, 0}});
         ms_strbuild_append_text(out, "}]");
+        ms_arena_free(&scratch);
       }
       ms_strbuild_free(&joined);
       ms_strbuild_free(&cleaned);
@@ -456,12 +462,14 @@ static bool self_definition(LspAnalysis *analysis, const LspDocList *docs, const
       }
     }
     if (enclosing == NULL) return false;
+    MsArena scratch = ms_arena_new();
     const LspPosition place = lsp_position(text, enclosing->pos.offset);
     ms_strbuild_append_text(out, "[{\"uri\":");
-    lsp_json_string(out, uri_of(analysis, docs, ms_string_span(&doc->path)));
+    lsp_json_string(out, uri_of(&scratch, docs, ms_string_span(&doc->path)));
     ms_strbuild_append_text(out, ",\"range\":");
     lsp_json_range(out, (LspRange){place, place});
     ms_strbuild_append_text(out, "}]");
+    ms_arena_free(&scratch);
     return true;
   }
   return false;
@@ -474,10 +482,12 @@ void lsp_nav_definition(const LspDocList *docs, const LspDoc *doc, LspPosition p
     for (size_t i = 0; i < analysis.index.len; i++) {
       const MsOccurrence *entry = &analysis.index.ptr[i];
       if (!entry->declaration || !same(&analysis, entry, &analysis, selected)) continue;
-      const Place place = place_of(&analysis, docs, entry);
+      MsArena scratch = ms_arena_new();
+      const Place place = place_of(&scratch, &analysis, docs, entry);
       ms_strbuild_append_byte(out, '[');
       write_place(out, &place);
       ms_strbuild_append_byte(out, ']');
+      ms_arena_free(&scratch);
       lsp_analysis_release(&analysis);
       return;
     }
@@ -515,10 +525,10 @@ static bool crosses_files(const LspAnalysis *analysis, const MsOccurrence *selec
 }
 
 /* Adds the places of `selected`'s identity found by checking every other file of the project that mentions its name. */
-static void workspace_places(LspAnalysis *analysis, const LspDocList *docs, const LspDoc *doc, const MsOccurrence *selected, bool include,
-                             PlaceList *places) {
+static void workspace_places(MsArena *scratch, LspAnalysis *analysis, const LspDocList *docs, const LspDoc *doc,
+                             const MsOccurrence *selected, bool include, PlaceList *places) {
   MsSpanList paths = {0};
-  lsp_workspace_files(analysis->arena, ms_string_span(&doc->path), &paths);
+  lsp_workspace_files(scratch, ms_string_span(&doc->path), &paths);
   for (size_t i = 0; i < paths.len; i++) {
     if (ms_span_equal(paths.ptr[i], ms_string_span(&doc->path))) continue;
     MsBytes bytes = {0};
@@ -538,7 +548,7 @@ static void workspace_places(LspAnalysis *analysis, const LspDocList *docs, cons
       const MsOccurrence *candidate = &other.index.ptr[e];
       if (!same(&other, candidate, analysis, selected) || (!include && candidate->declaration)) continue;
       const MsSpan source = source_of(&other, candidate);
-      place_list_push(places, (Place){uri_of(analysis, docs, other.paths[candidate->module]),
+      place_list_push(places, (Place){uri_of(scratch, docs, other.paths[candidate->module]),
                                       {lsp_position(source, candidate->offset), lsp_position(source, candidate->end)}});
     }
     lsp_analysis_release(&other);
@@ -549,7 +559,7 @@ static void workspace_places(LspAnalysis *analysis, const LspDocList *docs, cons
 
 /* The import clauses in the bundled modules that name the std symbol `selected`: the parsed-std cache holds every bundled
  * module, so this reads trees already built and loads nothing. Uses inside those modules are not indexed. */
-static void std_import_places(LspAnalysis *analysis, const MsOccurrence *selected, PlaceList *places) {
+static void std_import_places(MsArena *scratch, LspAnalysis *analysis, const MsOccurrence *selected, PlaceList *places) {
   StdDeclaration bundled;
   const MsStdCache *cache = analysis->checked.std_cache;
   if (cache == NULL || !std_declaration(analysis, selected, &bundled)) return;
@@ -573,7 +583,7 @@ static void std_import_places(LspAnalysis *analysis, const MsOccurrence *selecte
       MsStrBuild uri = ms_strbuild_new();
       ms_strbuild_append_text(&uri, "manuscript-stdlib:///");
       ms_strbuild_append(&uri, sources[i].name);
-      const MsSpan text = ms_arena_copy(analysis->arena, ms_strbuild_span(&uri));
+      const MsSpan text = ms_arena_copy(scratch, ms_strbuild_span(&uri));
       ms_strbuild_free(&uri);
       place_list_push(places, (Place){text,
                                       {lsp_position(sources[i].text, import->name_pos.offset),
@@ -588,14 +598,16 @@ void lsp_nav_references(const LspDocList *docs, const LspDoc *doc, LspPosition p
   LspAnalysis analysis;
   const MsOccurrence *selected;
   PlaceList places = {0};
+  MsArena scratch = ms_arena_new();
   if (select(docs, doc, position, &analysis, &selected)) {
-    collect_places(&analysis, docs, selected, include_declaration, false, doc, &places);
-    if (crosses_files(&analysis, selected)) workspace_places(&analysis, docs, doc, selected, include_declaration, &places);
-    std_import_places(&analysis, selected, &places);
+    collect_places(&scratch, &analysis, docs, selected, include_declaration, false, doc, &places);
+    if (crosses_files(&analysis, selected)) workspace_places(&scratch, &analysis, docs, doc, selected, include_declaration, &places);
+    std_import_places(&scratch, &analysis, selected, &places);
     if (places.len > 1) qsort(places.ptr, places.len, sizeof(Place), compare_place);
   }
   write_places(out, &places, NULL);
   place_list_free(&places);
+  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
 }
 
@@ -603,11 +615,13 @@ void lsp_nav_highlight(const LspDocList *docs, const LspDoc *doc, LspPosition po
   LspAnalysis analysis;
   const MsOccurrence *selected;
   PlaceList places = {0};
+  MsArena scratch = ms_arena_new();
   if (select(docs, doc, position, &analysis, &selected)) {
-    collect_places(&analysis, docs, selected, true, true, doc, &places);
+    collect_places(&scratch, &analysis, docs, selected, true, true, doc, &places);
   }
   write_places(out, &places, "2");
   place_list_free(&places);
+  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
 }
 
@@ -738,6 +752,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     goto done;
   }
   /* The files holding the identity: those of the document's graph, then the other files of the project that name it. */
+  MsArena scratch = ms_arena_new();
   RenameFileList files = {0};
   for (size_t i = 0; i < analysis.index.len; i++) {
     const MsOccurrence *entry = &analysis.index.ptr[i];
@@ -745,14 +760,14 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     RenameFile *file = rename_file(&files, analysis.paths[entry->module]);
     if (file->source.ptr == NULL) {
       file->source = source_of(&analysis, entry);
-      file->uri = uri_of(&analysis, docs, file->path);
+      file->uri = uri_of(&scratch, docs, file->path);
     }
     add_edit(file, entry);
   }
   RenameEntryList entries = {0};
   if (crosses_files(&analysis, selected)) {
     MsSpanList paths = {0};
-    lsp_workspace_files(analysis.arena, ms_string_span(&doc->path), &paths);
+    lsp_workspace_files(&scratch, ms_string_span(&doc->path), &paths);
     for (size_t i = 0; i < paths.len; i++) {
       if (ms_span_equal(paths.ptr[i], ms_string_span(&doc->path))) continue;
       MsBytes bytes = {0};
@@ -773,17 +788,17 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
         const MsOccurrence *candidate = &other.index.ptr[e];
         if (!same(&other, candidate, &analysis, selected)) continue;
         affected = true;
-        const MsSpan path = ms_arena_copy(analysis.arena, other.paths[candidate->module]);
+        const MsSpan path = ms_arena_copy(&scratch, other.paths[candidate->module]);
         RenameFile *file = rename_file(&files, path);
         if (file->source.ptr == NULL) {
-          file->source = ms_arena_copy(analysis.arena, source_of(&other, candidate));
-          file->uri = uri_of(&analysis, docs, path);
+          file->source = ms_arena_copy(&scratch, source_of(&other, candidate));
+          file->uri = uri_of(&scratch, docs, path);
         }
         add_edit(file, candidate);
       }
       if (affected) {
         /* The file this scan checked on its own must check cleanly after the rename too. */
-        rename_entry_list_push(&entries, (RenameEntry){ms_arena_copy(analysis.arena, ms_string_span(&entry_doc.path))});
+        rename_entry_list_push(&entries, (RenameEntry){ms_arena_copy(&scratch, ms_string_span(&entry_doc.path))});
       }
       lsp_analysis_release(&other);
       ms_string_release(&entry_doc.path);
@@ -792,7 +807,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
   }
   if (files.len > 1) qsort(files.ptr, files.len, sizeof(RenameFile), compare_rename_file);
   /* Apply the edits to a copy of every file, so the result can be checked before it is proposed. */
-  MsOverlayFile *changed = MS_ARENA_NEW_ARRAY(analysis.arena, MsOverlayFile, files.len + 1);
+  MsOverlayFile *changed = MS_ARENA_NEW_ARRAY(&scratch, MsOverlayFile, files.len + 1);
   MsStrBuild body = ms_strbuild_new();
   ms_strbuild_append_text(&body, "{\"documentChanges\":[");
   for (size_t f = 0; f < files.len; f++) {
@@ -838,7 +853,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
       text = next;
     }
     ms_strbuild_append_text(&body, "]}");
-    changed[f] = (MsOverlayFile){file->path, ms_arena_copy(analysis.arena, ms_strbuild_span(&text))};
+    changed[f] = (MsOverlayFile){file->path, ms_arena_copy(&scratch, ms_strbuild_span(&text))};
     ms_strbuild_free(&text);
   }
   ms_strbuild_append_text(&body, "]}");
@@ -854,6 +869,7 @@ release:
   for (size_t f = 0; f < files.len; f++) edit_list_free(&files.ptr[f].edits);
   rename_file_list_free(&files);
   rename_entry_list_free(&entries);
+  ms_arena_free(&scratch);
 done:
   lsp_analysis_release(&analysis);
   return ok;
@@ -870,10 +886,12 @@ void lsp_nav_type_definition(const LspDocList *docs, const LspDoc *doc, LspPosit
       for (size_t i = 0; i < analysis.index.len; i++) {
         const MsOccurrence *entry = &analysis.index.ptr[i];
         if (!entry->declaration || entry->symbol != symbol) continue;
-        const Place place = place_of(&analysis, docs, entry);
+        MsArena scratch = ms_arena_new();
+        const Place place = place_of(&scratch, &analysis, docs, entry);
         ms_strbuild_append_byte(out, '[');
         write_place(out, &place);
         ms_strbuild_append_byte(out, ']');
+        ms_arena_free(&scratch);
         lsp_analysis_release(&analysis);
         return;
       }
@@ -923,6 +941,7 @@ void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange ran
   LspAnalysis analysis;
   lsp_analyze(docs, doc, &analysis);
   HintList hints = {0};
+  MsArena scratch = ms_arena_new();
   const MsCheckProgram *program = &analysis.checked.program;
   for (size_t i = 0; analysis.resolved && i < analysis.index.len; i++) {
     const MsOccurrence *entry = &analysis.index.ptr[i];
@@ -939,7 +958,7 @@ void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange ran
     MsStrBuild label = ms_strbuild_new();
     ms_strbuild_append_text(&label, " ");
     ms_ty_show(&label, program->names, &program->types, entry->ty);
-    hint_list_push(&hints, (Hint){at, ms_arena_copy(analysis.arena, ms_strbuild_span(&label))});
+    hint_list_push(&hints, (Hint){at, ms_arena_copy(&scratch, ms_strbuild_span(&label))});
     ms_strbuild_free(&label);
   }
   if (hints.len > 1) qsort(hints.ptr, hints.len, sizeof(Hint), compare_hint);
@@ -953,5 +972,6 @@ void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange ran
   }
   ms_strbuild_append_byte(out, ']');
   hint_list_free(&hints);
+  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
 }

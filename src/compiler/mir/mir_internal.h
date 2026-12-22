@@ -38,7 +38,6 @@ bool mir_expand(MirModule *module, bool checks);
 bool mir_expand_owned(MirModule *module);
 
 /* Rewrites functions that return an array to write it into caller-made storage (mir_array_ret.c). */
-void mir_array_results(MirModule *module);
 
 bool mir_glue(MirModule *module, MirGlue *glue);
 void mir_glue_run_and_expand(MirModule *module, MirGlue *glue);

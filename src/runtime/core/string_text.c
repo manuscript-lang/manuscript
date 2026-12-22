@@ -446,13 +446,17 @@ void msrt_string_replace(const MsString *s, const MsString *old, const MsString 
 
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out) {
   const MsSpan old_text = msrt_text(old), with = msrt_text(replacement);
-  if (!msrt_string_owns(s) || old_text.len == 0 || with.len > old_text.len) {
+  const bool owns = msrt_string_owns(s);
+  uint8_t *const buf = owns ? s->owned : NULL;
+  const size_t length = owns ? ms_string_length(s) : 0;
+  const uintptr_t lo = (uintptr_t)buf, hi = lo + length;
+  const bool aliases_old = owns && (uintptr_t)old_text.ptr >= lo && (uintptr_t)old_text.ptr < hi;
+  const bool aliases_with = owns && with.len != 0 && (uintptr_t)with.ptr >= lo && (uintptr_t)with.ptr < hi;
+  if (!owns || old_text.len == 0 || with.len > old_text.len || aliases_old || aliases_with) {
     msrt_string_replace(s, old, replacement, out);
     msrt_string_free(s);
     return;
   }
-  uint8_t *buf = s->owned;
-  const size_t length = ms_string_length(s);
   const MsNeedle needle = ms_needle_for(old_text, length);
   size_t written = 0, read = 0;
   for (;;) {

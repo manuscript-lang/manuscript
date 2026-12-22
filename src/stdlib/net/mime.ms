@@ -710,11 +710,8 @@ fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out &List[Part]) Voi
 	out.append(make_part(rem.view(0, end))?)
 }
 
-fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {
-	if self.done { return ok() }
-
+fn var MultipartParts.step_loop(cur &Bytes, var out &List[Part]) Void! {
 	delim_len := self.delimiter.length()
-	cur := self.take_input(value)
 	var pos UInt = 0
 	total := cur.length()
 
@@ -742,6 +739,14 @@ fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {
 		pos += at + delim_len
 		self.in_part = true
 	}
+}
+
+fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {
+	if self.done { return ok() }
+	if self.delimiter.length() <= 4 { return error(invalid_body()) }
+
+	cur := self.take_input(value)
+	return self.step_loop(cur, out)
 }
 
 fn var MultipartParts.finish(var out &List[Part]) Void! {

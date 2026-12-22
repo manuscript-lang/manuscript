@@ -591,37 +591,53 @@ fn write_member(var out &BytesBuilder, m &ZipMember) ZipWriteRecord! {
 	))
 }
 
+fn zip64_dir_len(need_sizes, need_offset Bool) UInt {
+	var n UInt = 0
+	if need_sizes { n += 16 }
+	if need_offset { n += 8 }
+	return n
+}
+
+fn write_zip64_dir_extra(
+	var out &BytesBuilder, r &ZipWriteRecord, need_sizes, need_offset Bool, z64_len UInt
+) Void {
+	put16(out, 1)
+	put16(out, z64_len)
+
+	if need_sizes {
+		out.append_uint64_le(r.size)
+		out.append_uint64_le(r.compressed_size)
+	}
+
+	if need_offset { out.append_uint64_le(r.offset) }
+}
+
 fn write_dir_record(var out &BytesBuilder, m &ZipMember, r &ZipWriteRecord) Void {
-	big := r.zip64 or r.offset >= U32_MAX
+	need_sizes := r.zip64
+	need_offset := r.offset >= U32_MAX
+	big := need_sizes or need_offset
 	put32(out, DIR_HEADER_SIG)
 	put16(out, 788)
-	put16(out, if r.zip64 { 45 } else { 20 })
+	put16(out, if big { 45 } else { 20 })
 	put16(out, r.flags)
 	put16(out, r.method)
 	put16(out, 0)
 	put16(out, DOS_DATE)
 	out.append_uint32_le(r.crc)
-	put32(out, if big { U32_MAX } else { r.compressed_size })
-	put32(out, if big { U32_MAX } else { r.size })
+	put32(out, if need_sizes { U32_MAX } else { r.compressed_size })
+	put32(out, if need_sizes { U32_MAX } else { r.size })
 	put16(out, m.name.length())
 
-	var extra_len = EXTRA_LENGTH
-	if big { extra_len += 28 }
+	z64_len := zip64_dir_len(need_sizes, need_offset)
+	extra_len := EXTRA_LENGTH + (if big { 4 + z64_len } else { 0 })
 	put16(out, extra_len)
 	put16(out, 0)
 	put_zeros(out, 4)
 	out.append_uint32_le(r.attrs)
-	put32(out, if r.offset > U32_MAX { U32_MAX } else { r.offset })
+	put32(out, if need_offset { U32_MAX } else { r.offset })
 	out.append_bytes(m.name)
 	put_extra(out)
-
-	if big {
-		put16(out, 1)
-		put16(out, 24)
-		out.append_uint64_le(r.size)
-		out.append_uint64_le(r.compressed_size)
-		out.append_uint64_le(r.offset)
-	}
+	if big { write_zip64_dir_extra(out, r, need_sizes, need_offset, z64_len) }
 }
 
 fn write_end(var out &BytesBuilder, count, start, end_pos UInt) Void {

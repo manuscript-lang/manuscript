@@ -467,7 +467,7 @@ static MsTy with_context_modes(Body *body, MsTy param, MsTy arg) {
   const MsTyTable *t = &body->program->types;
   if (arg == MS_TY_NONE || param == MS_TY_NONE || ms_ty_kind(t, arg) != MS_TY_FUNCTION || ms_ty_kind(t, param) != MS_TY_FUNCTION || ms_ty_param_count(t, arg) != ms_ty_param_count(t, param)) return arg;
   MsTyParamList params = {0}; const uint8_t modes = MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD;
-  for (size_t i = 0; i < ms_ty_param_count(t, arg); i++) { MsTyParam e = ms_ty_params(t, arg)[i]; e.flags = (uint8_t)((e.flags & ~modes) | (ms_ty_params(t, param)[i].flags & modes)); ms_ty_param_list_push(&params, e); }
+  for (size_t i = 0; i < ms_ty_param_count(t, arg); i++) { MsTyParam e = ms_ty_params(t, arg)[i]; if ((e.flags & modes) == 0) e.flags = (uint8_t)(e.flags | (ms_ty_params(t, param)[i].flags & modes)); ms_ty_param_list_push(&params, e); }
   const MsTy adapted = call_fn_ty(body, &params, ms_ty_result(t, arg), ms_ty_result_ref(t, arg));
   ms_ty_param_list_free(&params);
   return adapted;
@@ -533,10 +533,14 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     else arg_tys[index] = body_expect(body, arg->value, wanted, ctx);
     body->c_ptr_arg = p0; body->c_call_arg = c0; body->quiet = q0; body->defer_uninferred = d0; waited[index] = body->uninferred != u0;
     if (by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && ms_ty_param_count(t, arg_tys[index]) == ms_ty_param_count(t, wanted)) body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
-    arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
+    if (arg->value->kind == MS_E_LAMBDA) arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
+    else if (unapplied(body, arg_tys[index])) arg_tys[index] = MS_TY_NONE;
     if (tgt->vars.len != 0 && tgt->vars.len <= 16 && arg_tys[index] != MS_TY_NONE && !(open && arg_tys[index] == wanted) && !body_is_none_name(body, arg->value) &&
         !(ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && unapplied(body, ms_ty_result(t, arg_tys[index]))) && !body_report_callback_arity(body, tgt, arg->value, param, arg_tys[index])) {
-      if (!ms_check_unify(t, param, arg_tys[index], tgt->vars.ptr, tgt->vars.len, bound)) (void)body_report_shape_mismatch(body, tgt, arg->value, param, arg_tys[index]);
+      if (!ms_check_unify(t, param, arg_tys[index], tgt->vars.ptr, tgt->vars.len, bound) &&
+          !(ms_ty_kind(t, param) == MS_TY_FUNCTION && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION &&
+            ms_check_unify_ext(t, param, arg_tys[index], tgt->vars.ptr, tgt->vars.len, bound, true)))
+        (void)body_report_shape_mismatch(body, tgt, arg->value, param, arg_tys[index]);
     }
   }
   for (size_t index = 0; index < matched->count; index++) {
@@ -550,8 +554,14 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     if (arg_tys[index] == final && final_open && value->kind == MS_E_MEMBER) body_report_uninferred_case(body, value, final);
     if (waited[index] && final_open) { arg_tys[index] = body_expr(body, value, MS_TY_NONE); continue; }
     if ((arg_tys[index] == MS_TY_NONE || body_has_foreign_variable(body, arg_tys[index])) && !final_open) { const MsTy again = body_quiet_expr(body, value, final); if (again != MS_TY_NONE) arg_tys[index] = again; }
-    if (arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, final) == MS_TY_FUNCTION && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && ms_ty_param_count(t, final) != ms_ty_param_count(t, arg_tys[index]) && !final_open) body_check_assignable(body, value, arg_tys[index], final, (Context){.target = tgt, .index = index});
-    else if (arg_tys[index] != MS_TY_NONE) body_convert(body, value, arg_tys[index], final);
+    if (arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, final) == MS_TY_FUNCTION && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && !final_open) {
+      bool mode_diff = ms_ty_param_count(t, final) != ms_ty_param_count(t, arg_tys[index]);
+      const uint8_t modes = MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD;
+      for (size_t pi = 0; !mode_diff && pi < ms_ty_param_count(t, final); pi++)
+        mode_diff = (ms_ty_params(t, final)[pi].flags & modes) != (ms_ty_params(t, arg_tys[index])[pi].flags & modes);
+      if (mode_diff) body_check_assignable(body, value, arg_tys[index], final, (Context){.target = tgt, .index = index});
+    }
+    if (arg_tys[index] != MS_TY_NONE) body_convert(body, value, arg_tys[index], final);
   }
 }
 
@@ -614,7 +624,7 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *tgt, const MsTy 
     for (size_t i = 0; bare && i < matched->count; i++) ms_ty_list_push(&typed, matched->slot[i] >= 0 && body_is_none_name(body, call->u.call.args.ptr[matched->slot[i]].value) ? MS_TY_NONE : arg_tys[i]);
     if (bare) arg_tys = typed.ptr;
   }
-  if (tgt->vars.len != 0) {
+  if (tgt->vars.len != 0 || tgt->explicit_args.len != 0) {
     size_t *order = MS_ARENA_NEW_ARRAY(&body->program->arena, size_t, matched->count + 1), ordered = 0;
     for (int32_t s = 0; ordered < matched->count && s < (int32_t)call->u.call.args.len; s++) for (size_t i = 0; i < matched->count; i++) if (matched->slot[i] == s) order[ordered++] = i;
     for (size_t i = 0; i < matched->count; i++) if (matched->slot[i] < 0) order[ordered++] = i;
@@ -633,6 +643,8 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *tgt, const MsTy 
     } else {
       ok = false;
       if (inst.conflict != SIZE_MAX) body_report_conflict(body, call, tgt, &inst, arg_tys, matched, diags_before);
+      else if (tgt->explicit_args.len > tgt->vars.len && !body->quiet)
+        ms_check_report(body->program, body->module, call->pos, inst.code, ms_string_clone(&inst.message));
       else (void)body_report_inference_failure(body, call, tgt, &inst, written, matched, expected, diags_before, &partial);
     }
   }

@@ -287,9 +287,9 @@ fn read_address(msg &Bytes, qtype UInt, kind DnsKind, data, length UInt) RecordR
 	return RecordRead.Keep(plain_record(kind, addr))
 }
 
-fn read_target(msg &Bytes, kind DnsKind, data UInt) RecordRead {
+fn read_target(msg &Bytes, kind DnsKind, data, length UInt) RecordRead {
 	rn := read_name(msg, data)
-	if rn == null { return RecordRead.Bad }
+	if rn == null or rn.next > data + length { return RecordRead.Bad }
 
 	return RecordRead.Keep(plain_record(kind, rn.text))
 }
@@ -299,7 +299,7 @@ fn read_mx(msg &Bytes, kind DnsKind, data, length UInt) RecordRead {
 
 	prio := msg.uint16_be(data).get_or(0)
 	rn := read_name(msg, data + 2)
-	if rn == null { return RecordRead.Bad }
+	if rn == null or rn.next > data + length { return RecordRead.Bad }
 
 	return RecordRead.Keep(
 		DnsRecord(
@@ -315,7 +315,7 @@ fn read_srv(msg &Bytes, kind DnsKind, data, length UInt) RecordRead {
 	weight := msg.uint16_be(data + 2).get_or(0)
 	port := msg.uint16_be(data + 4).get_or(0)
 	rn := read_name(msg, data + 6)
-	if rn == null { return RecordRead.Bad }
+	if rn == null or rn.next > data + length { return RecordRead.Bad }
 
 	return RecordRead.Keep(DnsRecord(
 		kind: kind, value: rn.text, priority: prio, weight: weight, port: port
@@ -343,7 +343,7 @@ fn read_record(msg &Bytes, qtype UInt, kind DnsKind, data, length UInt) RecordRe
 		return read_address(msg, qtype, kind, data, length)
 	}
 	if qtype == DNS_NS or qtype == DNS_CNAME or qtype == DNS_PTR {
-		return read_target(msg, kind, data)
+		return read_target(msg, kind, data, length)
 	}
 	if qtype == DNS_MX { return read_mx(msg, kind, data, length) }
 	if qtype == DNS_SRV { return read_srv(msg, kind, data, length) }
@@ -363,7 +363,7 @@ fn skip_questions(msg &Bytes, count, start UInt) UInt? {
 
 	for _q in 0..count {
 		skipped := read_name(msg, at)
-		if skipped == null { return null }
+		if skipped == null or skipped.next + 4 > msg.length() { return null }
 
 		at = skipped.next + 4
 	}

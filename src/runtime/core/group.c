@@ -229,7 +229,7 @@ bool ms_group_park_end(void) {
   GrpGroup *const group = grp_find(watch->group);
   if (group == NULL) return false;
   group->interrupt = 0;
-  watch->interrupted = group->failed;
+  if (group->failed) watch->interrupted = true;
   group->failed = false;
   return watch->interrupted;
 }
@@ -425,7 +425,7 @@ static void can_remove_listener(CanSwitch *item, MsPromise promise) {
   can_unlink((uint32_t)found + 1);
 }
 
-static void can_notify(int64_t id) {
+static void can_notify(int64_t id, bool in_mail) {
   CanSwitch *const item = can_find(id);
   if (item == NULL || item->notified) return;
   item->notified = true;
@@ -439,7 +439,7 @@ static void can_notify(int64_t id) {
   item->head = 0;
   for (size_t i = 0; i < item->remote.len; i++) can_post_cancel(item->remote.ptr[i]);
   item->remote.len = 0;
-  for (size_t i = 0; i < firing.len; i++) ms_promise_cancel(firing.ptr[i]);
+  for (size_t i = 0; i < firing.len; i++) promise_stop(firing.ptr[i], in_mail);
   ms_promise_list_free(&firing);
 }
 
@@ -490,7 +490,7 @@ void msrt_cancel_fire(int64_t id) {
   } while (
       !atomic_compare_exchange_weak_explicit(state, &value, value | 1u, memory_order_acq_rel, memory_order_acquire));
   if (can_isolate_of(id) == can_own_isolate())
-    can_notify(id);
+    can_notify(id, false);
   else
     can_post_switch(can_isolate_of(id), SWITCH_FIRE, id, 0);
 }
@@ -509,11 +509,11 @@ void ms_cancel_serve(MsMail *mail) {
   const int64_t id = (int64_t)mail->b;
   const MsPromise promise = (MsPromise)mail->c;
   switch ((mail->a >> 8) & 0xffu) {
-    case SWITCH_FIRE: can_notify(id); break;
+    case SWITCH_FIRE: can_notify(id, true); break;
     case SWITCH_REGISTER:
       if (can_is_fired(id)) {
         if (can_owns_promise(promise))
-          ms_promise_cancel(promise);
+          promise_stop(promise, true);
         else
           can_post_cancel(promise);
       } else {

@@ -251,6 +251,20 @@ static int64_t aes_update(EVP_CIPHER_CTX *ctx, uint8_t *buf, MsSpan data, bool d
 }
 
 /* Shared AEAD execution; entry points retain their algorithm-specific validation. */
+static bool aead_aad(EVP_CIPHER_CTX *ctx, MsSpan aad, bool decrypt) {
+  size_t off = 0;
+  int out_len = 0;
+  while (off < aad.len) {
+    const size_t rem = aad.len - off;
+    const int chunk = rem > (1u << 30) ? (int)(1u << 30) : (int)rem;
+    const int rc = decrypt ? EVP_DecryptUpdate(ctx, NULL, &out_len, aad.ptr + off, chunk)
+                           : EVP_EncryptUpdate(ctx, NULL, &out_len, aad.ptr + off, chunk);
+    if (rc == 0) return false;
+    off += (size_t)chunk;
+  }
+  return true;
+}
+
 static uint8_t aead_seal(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsSpan data, MsSpan aad, MsBytes *out,
                          MsErr *err) {
   EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
@@ -259,8 +273,7 @@ static uint8_t aead_seal(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsS
   int64_t n = -1;
   int tail = 0;
   bool ok = ctx != NULL && EVP_EncryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
-  int scratch_len = 0;
-  if (ok && aad.len != 0) ok = EVP_EncryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
+  if (ok && aad.len != 0) ok = aead_aad(ctx, aad, false);
   if (ok) ok = (n = aes_update(ctx, buf, data, false)) >= 0;
   if (ok) ok = EVP_EncryptFinal_ex(ctx, buf + n, &tail) != 0;
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, GCM_TAG, buf + n + tail) != 0;
@@ -283,8 +296,7 @@ static uint8_t aead_open(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsS
   int64_t n = -1;
   int tail = 0;
   bool ok = ctx != NULL && EVP_DecryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
-  int scratch_len = 0;
-  if (ok && aad.len != 0) ok = EVP_DecryptUpdate(ctx, NULL, &scratch_len, aad.ptr, (int)aad.len) != 0;
+  if (ok && aad.len != 0) ok = aead_aad(ctx, aad, true);
   if (ok) ok = (n = aes_update(ctx, buf, ms_span_of(data.ptr, len), true)) >= 0;
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, GCM_TAG, tag) != 0;
   if (ok) ok = EVP_DecryptFinal_ex(ctx, tag, &tail) > 0;

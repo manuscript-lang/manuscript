@@ -251,6 +251,9 @@ static inline void hl_clear_res_live(HirLowerCtx *hl, HirLocal loc) {
   if (loc != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[loc] != MIR_NONE) {
     mir_b_store(hl->b, hl->res_live[loc], mir_b_bconst(hl->b, false));
   }
+  if (loc != HIR_NO_LOCAL && hl->res_field_mask != NULL && hl->res_field_mask[loc] != MIR_NONE) {
+    mir_b_store(hl->b, hl->res_field_mask[loc], mir_b_iconst(hl->b, 0));
+  }
 }
 
 static inline void hl_mark_borrowed(HirLowerCtx *hl, HirPlaceId pid, uint8_t tag) {

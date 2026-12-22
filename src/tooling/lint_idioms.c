@@ -225,14 +225,15 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
     const MsCallArg *rarg = find_call_arg(info, recv);
     if (rarg != NULL && (rarg->flags & keep_or_mut) == 0) {
       const MsExpr *cloned = zero_arg_method(scan, recv, "clone");
-      if (cloned != NULL && !is_scalar_expr(scan, cloned)) {
+      if (cloned != NULL && !is_scalar_expr(scan, cloned) && !call_may_mutate(call, info, cloned)) {
         add_suffix_fix(scan, "MSL164", ms_expr_start(recv),
                        ms_span_of_text("`.clone()` copies a value only to call a read-only method; drop `.clone()`"),
                        cloned, recv, (MsSpan){0});
       }
       const MsExpr *str = zero_arg_method(scan, recv, "to_bytes");
       if (str != NULL &&
-          ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String)) {
+          ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String) &&
+          !call_may_mutate(call, info, str)) {
         add_suffix_fix(scan, "MSL165", ms_expr_start(recv), bytes_msg, str, recv, view_fix);
       }
     }

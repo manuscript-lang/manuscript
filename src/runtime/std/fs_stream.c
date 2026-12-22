@@ -280,7 +280,7 @@ uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBytes *ou
       ms_err_release(&j.err);
       j.status = ms_std_text("cancelled", &j.err);
     }
-    if (j.at >= 0) atomic_store(&s->file->at, j.at);
+    if (j.at >= 0 && s->file != NULL) atomic_store(&s->file->at, j.at);
     if (j.status != MS_STATUS_OK) {
       ms_bytes_free(&j.data);
       *err = j.err;
@@ -296,7 +296,7 @@ uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBytes *ou
     const bool have = ms_fs_fstat(s->fd, &stat) == 0;
     int64_t at = stream_offset(s);
     st = ms_fs_read_limited(s->fd, lim, true, have ? &stat : NULL, at < 0 ? NULL : &at, &data, err);
-    if (at >= 0) atomic_store(&s->file->at, at);
+    if (at >= 0 && s->file != NULL) atomic_store(&s->file->at, at);
     if (st != MS_STATUS_OK) return st;
   }
   if (s->closed) {

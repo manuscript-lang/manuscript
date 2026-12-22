@@ -1,7 +1,6 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_decode, latin1_decode from "@std/data/encoding.ms",
-	parse_int from "@std/math/math.ms",
 	Headers, parse_headers from "@std/net/mime.ms",
 )
 
@@ -326,6 +325,17 @@ fn decode_word(charset, encoding, payload &String) String? {
 	return null
 }
 
+fn hex_nibble(ch &String) UInt? {
+	if ch.length() != 1 { return null }
+
+	b := ch.view_bytes().get(0)
+	if b >= b'0' and b <= b'9' { return (b - b'0').to_uint64() }
+	if b >= b'A' and b <= b'F' { return (b - b'A' + 10).to_uint64() }
+	if b >= b'a' and b <= b'f' { return (b - b'a' + 10).to_uint64() }
+
+	return null
+}
+
 fn q_decode(payload &String) Bytes {
 	var out = BytesBuilder()
 	chars := payload.chars()
@@ -337,10 +347,11 @@ fn q_decode(payload &String) Bytes {
 		if c == "_" {
 			out.append(b' ')
 		} else if c == "=" and i + 2 < chars.length() {
-			value := parse_int(f"{chars[i + 1]}{chars[i + 2]}", 16)
+			hi := hex_nibble(chars[i + 1])
+			lo := hex_nibble(chars[i + 2])
 
-			if value.is_ok() {
-				out.append(value.get_or(0).to_uint8_wrapping())
+			if hi != null and lo != null {
+				out.append((hi * 16 + lo).to_uint8_wrapping())
 				i += 2
 			} else {
 				out.append(b'=')

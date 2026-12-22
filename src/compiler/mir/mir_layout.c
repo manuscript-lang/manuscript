@@ -449,13 +449,22 @@ static void to_memory(const CStruct *s, MirCArg *arg) {
 }
 
 static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
+  for (size_t at = 0; at < s->leaves.len; at++) {
+    const uint32_t sz = mir_leaf_size(s->leaves.ptr[at]);
+    if (sz > 1 && (s->offsets[at] % sz) != 0) {
+      if (result) { arg->pass = MIR_CPASS_SRET; c_take(regs, 1, 0); }
+      else to_memory(s, arg);
+      return;
+    }
+  }
   const uint32_t count = (s->layout.size + 7) / 8; uint32_t ints = 0, floats = 0;
   for (uint32_t eight = 0; eight < count; eight++) {
     bool integer = false; uint32_t end = 0, nfloat = 0;
     for (size_t at = 0; at < s->leaves.len; at++) {
-      if (s->offsets[at] / 8 != eight) continue;
+      const uint32_t lo = s->offsets[at], hi = lo + mir_leaf_size(s->leaves.ptr[at]);
+      if (hi <= eight * 8 || lo >= (eight + 1) * 8) continue;
       integer = integer || !float_leaf(s->leaves.ptr[at]); nfloat += float_leaf(s->leaves.ptr[at]);
-      const uint32_t le = s->offsets[at] + mir_leaf_size(s->leaves.ptr[at]) - eight * 8;
+      const uint32_t le = hi > (eight + 1) * 8 ? 8 : hi - eight * 8;
       if (le > end) end = le;
     }
     MirCPart *part = &arg->parts[arg->nparts++]; part->offset = eight * 8;

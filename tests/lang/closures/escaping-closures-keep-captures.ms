@@ -36,7 +36,7 @@ fn mk(move f fn() UInt) Box {
 
 fn c1(text String) UInt {
 	var out = text.split(",").map(
-		fn(p String) => mk(fn() UInt => return p.length())
+		fn(p &String) => mk(fn() UInt => return p.length())
 	)
 	var t UInt = 0
 	for b in out {
