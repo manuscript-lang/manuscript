@@ -119,7 +119,7 @@ fn hold Bytes.view(start, end UInt) &Bytes {
 	if start > end or end > self.buf.length() {
 		msrt_post_fault(
 			6,
-			f"BytesBuilder.view: bounds {start}..{end} are outside a length of {self.buf.length()}",
+			f"Bytes.view: bounds {start}..{end} are outside a length of {self.buf.length()}",
 		)
 		return Bytes()
 	}

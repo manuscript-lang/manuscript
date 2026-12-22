@@ -1,10 +1,7 @@
 // conform: tags=testing,tier-stdlib
 // conform: phase=test
 import (
-	Address,
-	decode_words,
-	parse_address,
-	parse_address_list,
+	Address, decode_words, parse_address, parse_address_list,
 	parse_message from "@std/net/mail.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
 )
@@ -102,5 +99,11 @@ test "a blank line with a different ending from the line before it still ends th
 	bare := parse_message("\nbody").get()
 	expect_equal(bare.body, "body")?
 }
+
+test "RFC 2047 Q-decoding does not accept signed hex escapes" {
+	expect_equal(decode_words("=?utf-8?Q?=+A?="), "=+A")?
+	expect_equal(decode_words("=?iso-8859-1?Q?=-1?="), "=-1")?
+	expect_equal(decode_words("=?utf-8?Q?=41_B?="), "A B")?
+}
 // expect-exit: 0
-// expect-tests: passed=9 failed=0
+// expect-tests: passed=10 failed=0

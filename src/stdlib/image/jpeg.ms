@@ -404,7 +404,10 @@ fn var JpegDecoder.read_scan(data &Bytes, body, end, length UInt) UInt! {
 	members := head.scan.members
 	single := members.length() == 1
 	coded := self.coded_blocks(members)
-	if coded > (data.length() - end) * 8 + 64 {
+	if (
+		not (self.progressive and head.scan.ss > 0)
+		and coded > (data.length() - end) * 8 + 64
+	) {
 		return error(bad("JPEG scan is longer than its data"))
 	}
 

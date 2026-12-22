@@ -712,6 +712,7 @@ fn var MultipartParts.finish_part(rem &Bytes, end UInt, var out &List[Part]) Voi
 
 fn var MultipartParts.step(value Bytes, var out &List[Part]) Void! {
 	if self.done { return ok() }
+	if self.delimiter.length() <= 4 { return error(invalid_body()) }
 
 	delim_len := self.delimiter.length()
 	cur := self.take_input(value)
