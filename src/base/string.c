@@ -171,8 +171,8 @@ static void append_padded(MsStrBuild *builder, bool neg, const uint8_t *digits, 
 
 static void append_u64_fmt(MsStrBuild *builder, uint64_t value, unsigned base, bool upper, bool neg, size_t width,
                            bool zero) {
-  static const uint8_t LOWER[16] = "0123456789abcdef";
-  static const uint8_t UPPER[16] = "0123456789ABCDEF";
+  static const uint8_t LOWER[] = "0123456789abcdef";
+  static const uint8_t UPPER[] = "0123456789ABCDEF";
   const uint8_t *alphabet = upper ? UPPER : LOWER;
   uint8_t digits[24];
   size_t len = 0;
