@@ -609,6 +609,67 @@ static bool is_closed_world_method(const MirModule *m, uint32_t iid, uint32_t sl
   return count > 0;
 }
 
+static bool slot_mutated_in_func(const MirFunc *fn, MirValue slot_ptr) {
+  uint32_t stores = 0;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const MirBlockData *blk = &fn->blocks.ptr[bi];
+    for (size_t ii = 0; ii < blk->insts.len; ii++) {
+      const MirInst *in = &blk->insts.ptr[ii];
+      if (in->op == MOP_Store && in->nargs >= 1 && in->args[0] == slot_ptr) {
+        if (++stores > 1 || bi != 0) return true;
+      }
+      if (in->op == MOP_Call && in->nargs >= 1 && in->args[0] == slot_ptr) return true;
+    }
+  }
+  return false;
+}
+
+static bool same_coll_source(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals, MirValue a, MirValue b) {
+  a = strip_int_conv(defs, nvals, a);
+  b = strip_int_conv(defs, nvals, b);
+  for (uint32_t s = 0; s < nvals && a < nvals && defs[a] != NULL && defs[a]->op == MOP_Clone && defs[a]->nargs >= 1 && defs[a]->args[0] != a; s++) {
+    a = defs[a]->args[0];
+  }
+  for (uint32_t s = 0; s < nvals && b < nvals && defs[b] != NULL && defs[b]->op == MOP_Clone && defs[b]->nargs >= 1 && defs[b]->args[0] != b; s++) {
+    b = defs[b]->args[0];
+  }
+  if (a == b) return true;
+  if (a < nvals && b < nvals && defs[a] != NULL && defs[b] != NULL &&
+      defs[a]->op == MOP_Load && defs[b]->op == MOP_Load &&
+      defs[a]->nargs >= 1 && defs[b]->nargs >= 1) {
+    return defs[a]->args[0] == defs[b]->args[0] && !slot_mutated_in_func(fn, defs[a]->args[0]);
+  }
+  return false;
+}
+
+static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const MirDomTree *dom,
+                                  const MirPreds *preds, const MirInst *const *defs, uint32_t nvals,
+                                  MirBlock bi, const MirInst *call_in) {
+  if (call_in->nargs < 2) return false;
+  const MirValue coll = call_in->args[0];
+  const MirValue idx = call_in->args[1];
+  const MirValue idx_u = strip_int_conv(defs, nvals, idx);
+  int64_t ic = 0;
+  const bool idx_nonneg = is_unsigned_ty(m, mir_value_ty(fn, idx)) ||
+                          is_unsigned_ty(m, mir_value_ty(fn, idx_u)) ||
+                          (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
+  if (!idx_nonneg) return false;
+  for (uint32_t lv = 0; lv < nvals; lv++) {
+    const MirInst *ld = defs[lv];
+    if (ld == NULL || !mir_call_fn(ld) || ld->imm.a >= m->funcs.len || ld->nargs < 1) continue;
+    const MirFunc *lfn = &m->funcs.ptr[ld->imm.a];
+    const MsSpan dname = lfn->display != MS_NAME_EMPTY ? ms_names_span(&m->names, lfn->display)
+                                                       : ms_names_span(&m->names, lfn->name);
+    if (!ms_span_is_text(dname, "Bytes.length") && !ms_span_is_text(dname, "List.length")) continue;
+    if (!same_coll_source(fn, defs, nvals, ld->args[0], coll)) continue;
+    if (dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, lv, is_unsigned_ty(m, mir_value_ty(fn, idx))) ||
+        dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, lv, is_unsigned_ty(m, mir_value_ty(fn, idx_u)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t fi, uint32_t cfid) {
   bool changed = false;
   const MirFunc *cfn = &m->funcs.ptr[cfid];
@@ -619,9 +680,9 @@ static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t 
   }
   const bool caller_is_std = m->funcs.ptr[fi].loc.file < m->files.len &&
                              ms_span_starts_with(m->files.ptr[m->funcs.ptr[fi].loc.file], ms_span_of_text("@std/"));
-  const bool callee_is_std = cfn->loc.file < m->files.len &&
-                             ms_span_starts_with(m->files.ptr[cfn->loc.file], ms_span_of_text("@std/"));
-  if (!callee_is_std || caller_is_std) {
+  bool modeled_may_fault = false;
+  const bool modeled_std = ms_verify_is_modeled_std_fn(m, cfn, &modeled_may_fault);
+  if (!modeled_std || caller_is_std) {
     if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) {
       info[fi].trans_has_fault_sites = true;
       changed = true;
@@ -680,11 +741,23 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
             info[fi].has_fault_sites = true;
             info[fi].chk_count++;
           }
+        } else if (mir_call_fn(in) && in->imm.a < nf) {
+          bool may_fault = false;
+          if (ms_verify_is_modeled_std_fn(m, &m->funcs.ptr[in->imm.a], &may_fault) && may_fault &&
+              !is_guarded_coll_index(m, fn, &dom, &preds, defs, nvals, bi, in)) {
+            info[fi].has_fault_sites = true;
+            info[fi].chk_count++;
+          }
         } else if (mir_call_ext(in)) {
           info[fi].extern_count++;
-          const MsVerifyTrust et = ms_verify_extern_trust(ms_names_span(&m->names, m->externs.ptr[in->imm.a].name));
+          const MsSpan ename = ms_names_span(&m->names, m->externs.ptr[in->imm.a].name);
+          const MsVerifyTrust et = ms_verify_extern_trust(ename);
           if (et > info[fi].trust) info[fi].trust = (uint8_t)et;
           if (et == MS_VT_UNVERIFIED) info[fi].unmodeled_extern_count++;
+          if (ms_span_is_text(ename, "msrt_panic") || ms_span_starts_with(ename, ms_span_of_text("msrt_post_"))) {
+            info[fi].has_fault_sites = true;
+            info[fi].fault_term_count++;
+          }
         } else if (mir_call_ind(in)) {
           const uint32_t cfid = in->nargs >= 1 ? resolve_local_closure(defs, nvals, in->args[0], nf) : MIR_NONE;
           if (cfid != MIR_NONE) push_call_edge(&edge_arena, extra_edges, fi, cfid);
@@ -724,24 +797,12 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
         }
       }
     }
-    /* Detect standard counted loop headers: every loop header has >= 1 Int param and condBr. */
+    /* Every loop header must have an invariant bound and strictly monotonic counter on all back-edges. */
     if (info[fi].has_loops) {
       bool all_counted = true;
       for (uint32_t hi = 0; all_counted && hi < fn->blocks.len; hi++) {
         if (is_hdr[hi] == 0) continue;
-        const MirBlockData *hdr = &fn->blocks.ptr[hi];
-        bool has_int_param = false;
-        if (hdr->term.kind == MT_CONDBR && hdr->params.len >= 1) {
-          for (size_t pi = 0; pi < hdr->params.len; pi++) {
-            const MirTy pty = mir_value_ty(fn, hdr->params.ptr[pi].value);
-            const MirTyKind pk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(pty))->kind;
-            if (pk == MK_INT || pk == MK_UINT64 || pk == MK_INT32 || pk == MK_UINT32) {
-              has_int_param = true;
-              break;
-            }
-          }
-        }
-        if (!has_int_param) all_counted = false;
+        if (!ms_verify_is_counted_loop_header(m, fn, &dom, &preds, defs, hi)) all_counted = false;
       }
       info[fi].counted_loop = all_counted;
     }

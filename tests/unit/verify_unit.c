@@ -920,6 +920,61 @@ static void test_nested_mutating_loops_and_remaining_ops(void) {
   ms_arena_free(&arena);
 }
 
+static void test_verify_soundness_hardening(void) {
+  static const char SRC[] =
+      "import panic from \"@std/core.ms\"\n"
+      "import Bytes from \"@std/bytes.ms\"\n"
+      "import given, prove from \"@std/test/verify.ms\"\n"
+      "type Vault { n Int }\n"
+      "fn Vault.invariant() Bool { return self.n >= 0 }\n"
+      "fn var Vault.bad_mut() Void { panic(\"boom\") }\n"
+      "fn shl_i8(x Int8) Int8 { return x << 1 }\n"
+      "fn calls_panic() Void { panic(\"boom\") }\n"
+      "fn calls_remove(var xs &List[Int]) Void { xs.remove(0) }\n"
+      "fn unsafe_byte(b Bytes, i UInt) UInt8 { return b.get(i) }\n"
+      "fn stuck_loop(n Int) Int {\n var i = n\n while i >= 0 { i = i }\n return i\n}\n"
+      "fn wrong_dir_loop(n Int) Int {\n var i = 0\n while i < n { i = i - 1 }\n return i\n}\n"
+      "fn growing_bound(var xs &List[Int]) UInt {\n var i UInt = 0\n while i < xs.length() {\n  xs.append(1)\n  i = i + 1\n }\n return i\n}\n"
+      "verify \"typed clear\" {\n"
+      "  var xs = given[List[Int]]()\n  var s = given[Set[Int]]()\n  var m = given[Map[Int, Int]]()\n"
+      "  xs.clear()\n  s.clear()\n  m.clear()\n"
+      "  prove(xs.is_empty() and s.is_empty() and m.is_empty())\n"
+      "}\n"
+      "verify \"unliftable verify\" {\n  panic(\"x\")\n  prove(false)\n}\n"
+      "fn main() Void { return }\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new(), rep = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, "-- @ms-verify-unverified ") && span_contains(out, "verify \"unliftable verify\""));
+  CHECK(span_contains(out, "invariant bad_mut"));
+  MsVerifyResult run_res = {0};
+  CHECK(!ms_verify_run_lean(&prog, 0, (MsSpan){0}, &arena, &run_res, &rep, &why));
+  CHECK(has_code(&run_res, "MSV008") && run_res.finding_count >= 2);
+  CHECK(!span_contains(out, "MirTyKind.ofU64 .int8 (MirTyKind.toU64") && span_contains(out, "MirTyKind.ofU64 .int (MirTyKind.toU64"));
+  CHECK(!span_contains(out, "theorem faultFree_calls_panic_") && !span_contains(out, "theorem faultFree_calls_remove_"));
+  CHECK(!span_contains(out, "theorem faultFree_unsafe_byte_") && !span_contains(out, "theorem faultFree_stuck_loop_"));
+  CHECK(!span_contains(out, "theorem faultFree_wrong_dir_loop_") && !span_contains(out, "theorem faultFree_growing_bound_"));
+  CHECK(!span_contains(out, "status := VerifyStatus.assumed, detail := \"counted loop"));
+  CHECK(!span_contains(out, "name := \"calls_panic\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 9, status := VerifyStatus.assumed"));
+  CHECK(span_contains(out, "([] : (List Int))") && span_contains(out, "(MsSet.empty : (MsSet Int))") &&
+        span_contains(out, "(MsMap.empty : (MsMap Int Int))"));
+
+  ms_strbuild_free(&rep);
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -929,6 +984,7 @@ int main(void) {
   test_soundness_and_edge_case_regressions();
   test_closures_interfaces_and_rich_loops();
   test_nested_mutating_loops_and_remaining_ops();
+  test_verify_soundness_hardening();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

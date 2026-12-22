@@ -125,50 +125,59 @@ static bool is_site_kind_prefix(MsSpan s) {
   return false;
 }
 
-/* Parses `-- @ms-verify-site <file>:<line> <label>` markers from the generated Lean source. */
-static void collect_verify_sites(MsSpan lean_src, MsArena *arena, VerifySiteList *sites) {
-  static const char PREFIX[] = "-- @ms-verify-site ";
-  const size_t plen = sizeof(PREFIX) - 1;
+static void parse_marker_site(MsSpan rest, uint32_t line_no, MsArena *arena, VerifySiteList *out) {
+  size_t sp = rest.len;
+  for (size_t i = 0; i < rest.len; i++) {
+    if (rest.ptr[i] == ' ' && i + 1 < rest.len &&
+        is_site_kind_prefix(ms_span_of(rest.ptr + i + 1, rest.len - i - 1))) {
+      sp = i;
+      break;
+    }
+  }
+  if (sp == rest.len) {
+    sp = 0;
+    while (sp < rest.len && rest.ptr[sp] != ' ') sp++;
+  }
+  const MsSpan loc = ms_span_of(rest.ptr, sp);
+  size_t colon = loc.len;
+  while (colon > 0 && loc.ptr[colon - 1] != ':') colon--;
+  MsSpan file = loc;
+  uint32_t ms_line = 1;
+  if (colon > 0) {
+    file = ms_span_of(loc.ptr, colon - 1);
+    uint32_t v = 0;
+    for (size_t k = colon; k < loc.len && loc.ptr[k] >= '0' && loc.ptr[k] <= '9'; k++) {
+      v = v * 10 + (uint32_t)(loc.ptr[k] - '0');
+    }
+    if (v > 0) ms_line = v;
+  }
+  const MsSpan label = sp + 1 < rest.len ? ms_span_of(rest.ptr + sp + 1, rest.len - sp - 1) : (MsSpan){0};
+  verify_site_list_push(out, (VerifySite){
+                                 .lean_line = line_no,
+                                 .file = ms_arena_copy(arena, file),
+                                 .ms_line = ms_line,
+                                 .label = ms_arena_copy(arena, label),
+                             });
+}
+
+/* Parses `-- @ms-verify-site` and `-- @ms-verify-unverified` markers from generated Lean source. */
+static void collect_verify_sites(MsSpan lean_src, MsArena *arena, VerifySiteList *sites,
+                                 VerifySiteList *unverified) {
+  static const char SITE_PREFIX[] = "-- @ms-verify-site ";
+  static const char UNVERIFIED_PREFIX[] = "-- @ms-verify-unverified ";
+  const size_t slen = sizeof(SITE_PREFIX) - 1;
+  const size_t ulen = sizeof(UNVERIFIED_PREFIX) - 1;
   uint32_t line_no = 1;
   size_t at = 0;
   while (at < lean_src.len) {
     size_t end = at;
     while (end < lean_src.len && lean_src.ptr[end] != '\n') end++;
     const MsSpan line = ms_span_of(lean_src.ptr + at, end - at);
-    if (line.len > plen && ms_span_starts_with(line, ms_span_of_text(PREFIX))) {
-      const MsSpan rest = ms_span_of(line.ptr + plen, line.len - plen);
-      size_t sp = rest.len;
-      for (size_t i = 0; i < rest.len; i++) {
-        if (rest.ptr[i] == ' ' && i + 1 < rest.len &&
-            is_site_kind_prefix(ms_span_of(rest.ptr + i + 1, rest.len - i - 1))) {
-          sp = i;
-          break;
-        }
-      }
-      if (sp == rest.len) {
-        sp = 0;
-        while (sp < rest.len && rest.ptr[sp] != ' ') sp++;
-      }
-      const MsSpan loc = ms_span_of(rest.ptr, sp);
-      size_t colon = loc.len;
-      while (colon > 0 && loc.ptr[colon - 1] != ':') colon--;
-      MsSpan file = loc;
-      uint32_t ms_line = 1;
-      if (colon > 0) {
-        file = ms_span_of(loc.ptr, colon - 1);
-        uint32_t v = 0;
-        for (size_t k = colon; k < loc.len && loc.ptr[k] >= '0' && loc.ptr[k] <= '9'; k++) {
-          v = v * 10 + (uint32_t)(loc.ptr[k] - '0');
-        }
-        if (v > 0) ms_line = v;
-      }
-      const MsSpan label = sp + 1 < rest.len ? ms_span_of(rest.ptr + sp + 1, rest.len - sp - 1) : (MsSpan){0};
-      verify_site_list_push(sites, (VerifySite){
-                                       .lean_line = line_no,
-                                       .file = ms_arena_copy(arena, file),
-                                       .ms_line = ms_line,
-                                       .label = ms_arena_copy(arena, label),
-                                   });
+    if (line.len > slen && ms_span_starts_with(line, ms_span_of_text(SITE_PREFIX))) {
+      parse_marker_site(ms_span_of(line.ptr + slen, line.len - slen), line_no, arena, sites);
+    } else if (unverified != NULL && line.len > ulen &&
+               ms_span_starts_with(line, ms_span_of_text(UNVERIFIED_PREFIX))) {
+      parse_marker_site(ms_span_of(line.ptr + ulen, line.len - ulen), line_no, arena, unverified);
     }
     at = end < lean_src.len ? end + 1 : end;
     line_no++;
@@ -271,14 +280,33 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
   out->unverified_count = meta.unverified_count;
 
   VerifySiteList sites = {0};
-  collect_verify_sites(ms_strbuild_span(&lean_src), arena, &sites);
+  VerifySiteList unverified = {0};
+  collect_verify_sites(ms_strbuild_span(&lean_src), arena, &sites, &unverified);
 
   MsStrBuild lake = ms_strbuild_new(), lean_dir = ms_strbuild_new();
   const bool have_lean = find_lake_executable(&lake) && find_lean_package_dir(&lean_dir);
   out->lean_available = have_lean;
 
   RunFindingList findings = {0};
-  bool lean_ok = true;
+  bool lean_ok = unverified.len == 0;
+  for (size_t ui = 0; ui < unverified.len; ui++) {
+    const VerifySite *u = &unverified.ptr[ui];
+    MsStrBuild msg = ms_strbuild_new();
+    if (u->label.len > 0) {
+      ms_strbuild_printf(&msg, "could not lift verification obligation for %.*s to Lean 4",
+                         (int)u->label.len, u->label.ptr);
+    } else {
+      ms_strbuild_append_text(&msg, "could not lift verification obligation to Lean 4");
+    }
+    run_finding_list_push(&findings, (MsVerifyFinding){
+                                         .code = "MSV008",
+                                         .file = u->file,
+                                         .pos = {.line = u->ms_line, .column = 1},
+                                         .message = ms_arena_copy(arena, ms_strbuild_span(&msg)),
+                                         .is_error = true,
+                                     });
+    ms_strbuild_free(&msg);
+  }
 
   if (have_lean) {
     MsString tmp_parent = ms_temp_dir();
@@ -395,6 +423,7 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
     }
   }
 
+  verify_site_list_free(&unverified);
   verify_site_list_free(&sites);
   run_finding_list_free(&findings);
   ms_strbuild_free(&lake);

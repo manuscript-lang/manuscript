@@ -50,9 +50,71 @@ static void lit_buf_push(LiftCx *c, LitBuf *lb, int64_t off, MsSpan elem) {
   lb->len++;
 }
 
+static MirTy slot_target_ty(const LiftCx *c, MirValue ptr_v) {
+  if (ptr_v >= c->fn->values.len) return MIR_VOID;
+  const SymVal sv = c->vals[ptr_v];
+  if (!sv.valid || !sv.is_slot) return MIR_VOID;
+  MirTy ty = mir_ty_unscoped(c->slot_tys[sv.slot_id]);
+  for (uint32_t i = 0; i < sv.path_len; i++) {
+    const MirTyData *td = mir_ty_data(c->m, ty);
+    if (sv.field_path[i].is_alt) {
+      if (td->kind != MK_ALTERNATIVE || td->id >= c->m->alts.len) return MIR_VOID;
+      const MirAltDef *ad = &c->m->alts.ptr[td->id];
+      if (sv.field_path[i].case_idx >= ad->ncases) return MIR_VOID;
+      const MirCaseDef *ac = &ad->cases[sv.field_path[i].case_idx];
+      if (sv.field_path[i].field_idx >= ac->nfields) return MIR_VOID;
+      ty = mir_ty_unscoped(ac->fields[sv.field_path[i].field_idx].ty);
+    } else {
+      if (td->kind != MK_TYPE || td->id >= c->m->type_defs.len) return MIR_VOID;
+      const MirTypeDef *def = &c->m->type_defs.ptr[td->id];
+      if (sv.field_path[i].field_idx >= def->nfields) return MIR_VOID;
+      ty = mir_ty_unscoped(def->fields[sv.field_path[i].field_idx].ty);
+    }
+  }
+  return ty;
+}
+
+static bool write_empty_slot(LiftCx *c, MirValue ptr_v) {
+  const MirTy ty = slot_target_ty(c, ptr_v);
+  if (ty == MIR_VOID) return false;
+  MsStrBuild empty = ms_strbuild_new();
+  ms_verify_emit_default_val(c->m, ty, &empty);
+  return write_slot_expr(c, ptr_v, ms_verify_lift_copy_sb(c, &empty));
+}
+
 static bool is_std_func(const MirModule *m, const MirFunc *cf) {
   if (cf->loc.file >= m->files.len) return false;
   return ms_span_starts_with(m->files.ptr[cf->loc.file], ms_span_of_text("@std/"));
+}
+
+bool ms_verify_is_modeled_std_fn(const MirModule *m, const MirFunc *cf, bool *may_fault_out) {
+  if (may_fault_out != NULL) *may_fault_out = false;
+  if (!is_std_func(m, cf)) return false;
+  const MsSpan dname = cf->display != MS_NAME_EMPTY ? ms_names_span(&m->names, cf->display)
+                                                    : ms_names_span(&m->names, cf->name);
+  static const char *const TOTAL_MODELED[] = {
+      "table_empty", "buf_empty",
+      "List.length", "List.is_empty", "List.contains", "List.clone", "List.append",
+      "List.clear", "List.reverse", "List.pop",
+      "Bytes.length", "Bytes.is_empty", "Bytes.get_or", "Bytes.concat", "Bytes.equals",
+      "Bytes.starts_with", "Bytes.ends_with", "Bytes.clone", "Bytes.reversed",
+      "Set.contains", "Set.length", "Set.is_empty", "Set.clone", "Set.add", "Set.remove", "Set.clear",
+      "Map.contains", "Map.length", "Map.is_empty", "Map.clone", "Map.get", "Map.add",
+      "Map.add_default", "Map.remove", "Map.clear",
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(TOTAL_MODELED); i++) {
+    if (ms_span_is_text(dname, TOTAL_MODELED[i])) return true;
+  }
+  static const char *const FAULTING_MODELED[] = {
+      "List.get", "Bytes.get", "Bytes.with_value",
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(FAULTING_MODELED); i++) {
+    if (ms_span_is_text(dname, FAULTING_MODELED[i])) {
+      if (may_fault_out != NULL) *may_fault_out = true;
+      return true;
+    }
+  }
+  return false;
 }
 
 static bool is_opt_alt(const MirModule *m, MirTy ty, uint32_t *aid_out) {
@@ -138,10 +200,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     return true;
   }
   if (ms_span_is_text(dname, "List.clear") && in->nargs >= 1) {
-    MsStrBuild cur = ms_strbuild_new();
-    if (!read_slot_expr(c, in->args[0], &cur)) { ms_strbuild_free(&cur); return false; }
-    ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_span_of_text("[]"));
+    if (!write_empty_slot(c, in->args[0])) return false;
     *out_set_res = false;
     return true;
   }
@@ -326,10 +385,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     return true;
   }
   if (ms_span_is_text(dname, "Set.clear") && in->nargs >= 1) {
-    MsStrBuild cur = ms_strbuild_new();
-    if (!read_slot_expr(c, in->args[0], &cur)) { ms_strbuild_free(&cur); return false; }
-    ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_span_of_text("MsSet.empty"));
+    if (!write_empty_slot(c, in->args[0])) return false;
     *out_set_res = false;
     return true;
   }
@@ -396,10 +452,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     return true;
   }
   if (ms_span_is_text(dname, "Map.clear") && in->nargs >= 1) {
-    MsStrBuild cur = ms_strbuild_new();
-    if (!read_slot_expr(c, in->args[0], &cur)) { ms_strbuild_free(&cur); return false; }
-    ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_span_of_text("MsMap.empty"));
+    if (!write_empty_slot(c, in->args[0])) return false;
     *out_set_res = false;
     return true;
   }

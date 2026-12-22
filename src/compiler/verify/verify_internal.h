@@ -182,6 +182,7 @@ void ms_verify_lift_emit_field_read(MsSpan base, const PathStep *path, uint32_t 
 void ms_verify_lift_emit_field_update(const MirModule *m, MsSpan base, const PathStep *path, uint32_t idx, uint32_t n,
                                       MsSpan nv, MsStrBuild *out);
 bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret_blk);
+bool ms_verify_is_modeled_std_fn(const MirModule *m, const MirFunc *cf, bool *may_fault_out);
 bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBuild *expr, bool *out_set_res);
 bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                               MsStrBuild *expr, bool *out_set_res);
@@ -210,6 +211,8 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
 void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *out);
 void ms_verify_lift_cmp(LiftCx *c, const MirInst *in, MsStrBuild *out);
 void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr);
+bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, const MirDomTree *dom,
+                                      const MirPreds *preds, const MirInst *const *defs, uint32_t hdr_id);
 void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent, MsStrBuild *out);
 void ms_verify_lift_loop_backedge(LiftCx *c, const MirTarget *edge, uint32_t indent, MsStrBuild *out);
 

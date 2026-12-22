@@ -99,14 +99,18 @@ void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *exp
     else ms_strbuild_printf(expr, "(MirTyKind.ofU64 %s (MirTyKind.toU64 %.*s ^^^ MirTyKind.toU64 %.*s))",
                             ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
     break;
-  case MB_SHL:
+  case MB_SHL: {
+    const char *sty = mir_ty_unscoped(rty) == MIR_UINT64 ? ".uint64" : ".int";
     ms_strbuild_printf(expr, "(MirTyKind.ofU64 %s (MirTyKind.toU64 %.*s <<< (MirTyKind.toU64 %.*s &&& 63)))",
-                       ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
+                       sty, (int)a.len, a.ptr, (int)b.len, b.ptr);
     break;
-  case MB_LSHR:
+  }
+  case MB_LSHR: {
+    const char *sty = mir_ty_unscoped(rty) == MIR_UINT64 ? ".uint64" : ".int";
     ms_strbuild_printf(expr, "(MirTyKind.ofU64 %s (MirTyKind.toU64 %.*s >>> (MirTyKind.toU64 %.*s &&& 63)))",
-                       ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
+                       sty, (int)a.len, a.ptr, (int)b.len, b.ptr);
     break;
+  }
   case MB_ASHR:
     ms_strbuild_printf(expr, "(Int.fdiv %.*s (2 ^ ((MirTyKind.toU64 %.*s).toNat %% 64)))",
                        (int)a.len, a.ptr, (int)b.len, b.ptr);
