@@ -188,7 +188,7 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
 }
 
 void msrt_map_merge(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const MsMap *other) {
-  if (other->len == 0) return;
+  if (m == other || other->len == 0) return;
   const MsMapLayout layout = ms_map_layout(kd, vd);
   MsrtScratch key, value;
   msrt_scratch_open(&key, layout.key_size);

@@ -38,14 +38,21 @@ export fn ws_shield_enter() ShieldGuard {
 	return ShieldGuard(active: true)
 }
 
+type MutexGuard {
+	lock Ptr[MsMutex]
+}
+
+fn move MutexGuard.drop() Void {
+	msrt_mutex_unlock(self.lock)
+}
+
 fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
 	lock := ptr_ref[WsShared](sh).lock
 	msrt_mutex_lock(lock)
 
+	_guard := MutexGuard(lock: lock)
 	var s = ptr_ref[WsShared](sh)
-	res := body(s)
-	msrt_mutex_unlock(lock)
-	return res
+	return body(s)
 }
 
 export type ReadGuard {
