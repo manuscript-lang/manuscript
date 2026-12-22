@@ -267,6 +267,10 @@ static void lint_effects(MsArena *arena, const MsCheckProgram *program, MsLintFi
     ms_effect_message(&message, v->path_count > 0 ? v->path[0] : ms_span_of_text("this function"), v);
     MsLintFinding *finding = ms_lint_add(findings, "MSL116", ms_names_span(program->names, v->file), v->pos,
                                          ms_message_take_builder(arena, &message));
+    if (v->package_cap) {
+      finding->severity = MS_LINT_ERROR;
+      finding->unsuppressible = true;
+    }
     MsSpan src = {0};
     for (uint32_t m = 0; m < program->user_modules; m++) {
       if (program->modules.ptr[m].file == v->file) {
@@ -337,6 +341,10 @@ static void apply_settings(MsArena *arena, const MsCheckProgram *program, const 
   size_t kept = from;
   for (size_t i = from; i < count; i++) {
     MsLintFinding finding = findings->ptr[i];
+    if (finding.unsuppressible) {
+      findings->ptr[kept++] = finding;
+      continue;
+    }
     MsLintLevel level = MS_LEVEL_OFF;
     const bool listed = ms_lint_config_level(config, ms_span_of_text(finding.code), &level);
     if (listed && level == MS_LEVEL_OFF) continue;

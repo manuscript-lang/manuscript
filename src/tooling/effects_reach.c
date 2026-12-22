@@ -19,7 +19,7 @@ typedef struct ReachEdge { uint32_t callee; MsPos pos; bool implicit; } ReachEdg
 typedef struct ReachNode {
   MsName file; MsSpan label; MsPos pos;
   uint32_t module, decl_node, declared_count, edge_count;
-  const MsFunc *func; const MsDecl *decl;
+  const MsFunc *func; const MsDecl *decl; const MsExpr *default_expr;
   bool project, entry, indirect_call, shields_ffi;
   const MsSpan *declared;
   EffectScope allow_fn, allow_file, cap;
@@ -155,15 +155,43 @@ static void add_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMe
   node_list_push(&e->nodes, (ReachNode){
       .file = info->file, .label = label, .pos = at, .module = module, .decl_node = node_id,
       .func = func, .decl = decl, .project = module < e->program->user_modules,
-      .entry = !info->from_package && method == NULL && user_mod && !external_fn && ms_span_is_text(label, "main"),
+      .entry = !info->from_dependency && method == NULL && user_mod && !external_fn && ms_span_is_text(label, "main"),
       .shields_ffi = shields_ffi, .declared = declared, .declared_count = declared_count,
       .allow_fn = scope_of(e, &above), .allow_file = scope_of(e, header),
-      .cap = {.present = info->from_package, .patterns = info->package_effects, .count = (uint32_t)info->package_effect_count}});
+      .cap = {.present = info->has_package_cap, .patterns = info->package_effects, .count = (uint32_t)info->package_effect_count}});
   ms_directives_free(&above);
 }
 
-static void register_param_defaults(Effects *e, uint32_t module, MsParams params) {
-  for (uint32_t i = 0; i < params.len; i++) if (params.ptr[i]->def != NULL) default_map_put(&e->defaults, decl_key(module, params.ptr[i]->def->id), params.ptr[i]->def);
+static void add_default_node(Effects *e, uint32_t module, const MsDecl *decl, const MsMethod *method, const MsExpr *def) {
+  if (def == NULL || module >= e->program->user_modules) return;
+  const MsModuleInfo *info = &e->program->modules.ptr[module];
+  if (!info->has_package_cap) return;
+  const MsPos at = method != NULL ? method->pos : decl->pos;
+  const MsName own_name = decl->kind == MS_D_FN ? decl->u.fn.name : decl->kind == MS_D_TYPE ? decl->u.type.name
+                        : decl->kind == MS_D_INTERFACE ? decl->u.iface.name : MS_NAME_EMPTY;
+  MsSpan label = ms_names_span(e->program->names, method != NULL ? method->func.name : own_name);
+  if (method != NULL) {
+    const MsName owner = decl->kind == MS_D_IMPL ? decl->u.impl.receiver->name : decl->u.iface.name;
+    MsStrBuild text = ms_strbuild_new();
+    ms_strbuild_append(&text, ms_names_span(e->program->names, owner));
+    ms_strbuild_append_byte(&text, '.');
+    ms_strbuild_append(&text, label);
+    label = ms_arena_copy(e->arena, ms_strbuild_span(&text));
+    ms_strbuild_free(&text);
+  }
+  node_list_push(&e->nodes, (ReachNode){
+      .file = info->file, .label = label, .pos = at, .module = module, .decl_node = REACH_NONE,
+      .decl = decl, .default_expr = def, .project = true,
+      .cap = {.present = true, .patterns = info->package_effects, .count = (uint32_t)info->package_effect_count}});
+}
+
+static void register_param_defaults(Effects *e, uint32_t module, const MsDecl *decl, const MsMethod *method, MsParams params) {
+  for (uint32_t i = 0; i < params.len; i++) {
+    if (params.ptr[i]->def != NULL) {
+      default_map_put(&e->defaults, decl_key(module, params.ptr[i]->def->id), params.ptr[i]->def);
+      add_default_node(e, module, decl, method, params.ptr[i]->def);
+    }
+  }
 }
 
 static void add_nodes(Effects *e) {
@@ -178,14 +206,14 @@ static void add_nodes(Effects *e) {
       for (uint32_t i = 0; i < tree->ndecls; i++) {
         const MsDecl *d = tree->decls[i];
         if (pass == 0) {
-          if (d->kind == MS_D_FN) { register_param_defaults(e, m, d->u.fn.params); if (!d->u.fn.external) add_node(e, m, d, NULL); }
-          else if (d->kind == MS_D_TYPE) register_param_defaults(e, m, d->u.type.fields);
-          else if (d->kind == MS_D_INTERFACE) for (uint32_t at = 0; at < d->u.iface.methods.len; at++) register_param_defaults(e, m, d->u.iface.methods.ptr[at]->func.params);
+          if (d->kind == MS_D_FN) { register_param_defaults(e, m, d, NULL, d->u.fn.params); if (!d->u.fn.external) add_node(e, m, d, NULL); }
+          else if (d->kind == MS_D_TYPE) register_param_defaults(e, m, d, NULL, d->u.type.fields);
+          else if (d->kind == MS_D_INTERFACE) for (uint32_t at = 0; at < d->u.iface.methods.len; at++) register_param_defaults(e, m, d, d->u.iface.methods.ptr[at], d->u.iface.methods.ptr[at]->func.params);
           continue;
         }
         if ((d->kind == MS_D_FN && d->u.fn.external) || d->kind == MS_D_TYPE || d->kind == MS_D_ENUM || d->kind == MS_D_CONST) add_node(e, m, d, NULL);
         for (uint32_t at = 0; d->kind == MS_D_IMPL && at < d->u.impl.methods.len; at++) {
-          register_param_defaults(e, m, d->u.impl.methods.ptr[at]->func.params);
+          register_param_defaults(e, m, d, d->u.impl.methods.ptr[at], d->u.impl.methods.ptr[at]->func.params);
           if (!d->u.impl.methods.ptr[at]->func.external) add_node(e, m, d, d->u.impl.methods.ptr[at]);
         }
       }
@@ -457,6 +485,7 @@ static bool permitted(const EffectScope *s, MsSpan effect) {
 static bool unpermitted(const ReachNode *node, MsSpan effect, bool *by_cap) {
   *by_cap = false;
   if (node->cap.present && !permitted(&node->cap, effect)) { *by_cap = true; return true; }
+  if (node->cap.present) return !(permitted(&node->allow_fn, effect) && permitted(&node->allow_file, effect));
   return (!node->allow_fn.present && !node->allow_file.present) || !(permitted(&node->allow_fn, effect) && permitted(&node->allow_file, effect));
 }
 
@@ -490,19 +519,30 @@ static bool spans_contain(const MsSpan *items, uint32_t count, MsSpan item) {
   return false;
 }
 
-static MsEffectNames effective_permits(MsArena *arena, const EffectScope *fn, const EffectScope *file) {
+static MsEffectNames intersect_permits(MsArena *arena, MsEffectNames base, const EffectScope *narrow) {
+  if (!narrow->present) return base;
+  MsSpan *out = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)base.count + narrow->count + 1);
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < base.count; i++) {
+    if (scope_covers_pattern(narrow, base.names[i]) && !spans_contain(out, count, base.names[i])) out[count++] = base.names[i];
+  }
+  const EffectScope base_scope = {.present = true, .patterns = base.names, .count = base.count};
+  for (uint32_t i = 0; i < narrow->count; i++) {
+    if (scope_covers_pattern(&base_scope, narrow->patterns[i]) && !spans_contain(out, count, narrow->patterns[i])) out[count++] = narrow->patterns[i];
+  }
+  return (MsEffectNames){.names = out, .count = count};
+}
+
+static MsEffectNames effective_permits(MsArena *arena, const EffectScope *cap, const EffectScope *fn, const EffectScope *file) {
+  if (cap->present) {
+    MsEffectNames res = {.names = cap->patterns, .count = cap->count};
+    res = intersect_permits(arena, res, fn);
+    return intersect_permits(arena, res, file);
+  }
   if (!fn->present && !file->present) return (MsEffectNames){0};
   if (!fn->present) return (MsEffectNames){.names = file->patterns, .count = file->count};
   if (!file->present) return (MsEffectNames){.names = fn->patterns, .count = fn->count};
-  MsSpan *out = MS_ARENA_NEW_ARRAY(arena, MsSpan, (size_t)fn->count + file->count + 1);
-  uint32_t count = 0;
-  for (uint32_t i = 0; i < fn->count; i++) {
-    if (scope_covers_pattern(file, fn->patterns[i]) && !spans_contain(out, count, fn->patterns[i])) out[count++] = fn->patterns[i];
-  }
-  for (uint32_t i = 0; i < file->count; i++) {
-    if (scope_covers_pattern(fn, file->patterns[i]) && !spans_contain(out, count, file->patterns[i])) out[count++] = file->patterns[i];
-  }
-  return (MsEffectNames){.names = out, .count = count};
+  return intersect_permits(arena, (MsEffectNames){.names = fn->patterns, .count = fn->count}, file);
 }
 
 static void resolve_effects(Effects *e, MsReach *reach) {
@@ -516,7 +556,7 @@ static void resolve_effects(Effects *e, MsReach *reach) {
   for (uint32_t node = 0; node < n; node++) {
     const ReachNode *r = &e->nodes.ptr[node];
     node_mods[node] = r->module; node_decls[node] = r->decl_node; total += r->declared_count;
-    if (r->project) reach->permits[node] = effective_permits(e->arena, &r->allow_fn, &r->allow_file);
+    if (r->project) reach->permits[node] = effective_permits(e->arena, &r->cap, &r->allow_fn, &r->allow_file);
   }
   MsSpan *all = MS_ARENA_NEW_ARRAY(e->arena, MsSpan, total + 1);
   size_t filled = 0, distinct = 0;
@@ -574,12 +614,18 @@ static void resolve_effects(Effects *e, MsReach *reach) {
       for (uint32_t bit = 0; bit < e->name_count; bit++) if (bits_has(&e->out, node, bit)) nnames[nfill++] = e->names[bit];
       reach->declared[node] = (MsEffectNames){.names = nnames, .count = ntotal};
       const ReachNode *c = &e->nodes.ptr[node];
-      if (!c->project || (c->func == NULL && c->decl->kind != MS_D_CONST)) continue;
+      const bool external_fn = c->func == NULL && c->default_expr == NULL && c->decl != NULL && c->decl->kind == MS_D_FN && c->decl->u.fn.external;
+      if (!c->project || (c->func == NULL && c->default_expr == NULL && c->decl->kind != MS_D_CONST && !(c->cap.present && external_fn))) continue;
       for (uint32_t bit = 0; bit < e->name_count; bit++) {
+        const bool has_inner = bits_has(&e->inner, node, bit);
+        const bool has_declared = bits_has(&e->declared, node, bit);
+        if (!has_inner && !(c->cap.present && c->default_expr == NULL && has_declared)) continue;
         bool by_cap = false;
-        if ((c->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) ||
-            !bits_has(&e->inner, node, bit) || !unpermitted(c, e->names[bit], &by_cap)) continue;
-        if (!by_cap && bits_has(&e->declared, node, bit)) continue;
+        if (!unpermitted(c, e->names[bit], &by_cap)) continue;
+        if (!by_cap) {
+          if (c->default_expr != NULL || !has_inner || has_declared) continue;
+          if (c->entry && (!ms_span_is_text(e->names[bit], "ffi") || !directly_reaches(e, node, bit))) continue;
+        }
         if (vcount == vcap) {
           const uint32_t next_cap = vcap == 0 ? 8 : vcap * 2;
           MsReachViolation *grown = MS_ARENA_NEW_ARRAY(e->arena, MsReachViolation, next_cap);
@@ -632,7 +678,10 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
     e.holder = node; e.module = e.nodes.ptr[node].module;
     const MsFunc *func = e.nodes.ptr[node].func;
     const MsDecl *decl = e.nodes.ptr[node].decl;
-    if (func != NULL) {
+    const MsExpr *default_expr = e.nodes.ptr[node].default_expr;
+    if (default_expr != NULL) {
+      ms_walk_expr(&visitor, default_expr);
+    } else if (func != NULL) {
       const MsFacts *facts = &e.program->modules.ptr[e.module].facts;
       for (uint32_t p = 0; p < func->params.len; p++) {
         const MsParam *param = func->params.ptr[p];

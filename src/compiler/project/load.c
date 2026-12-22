@@ -228,7 +228,9 @@ static bool load_copy(Wiring *w, MsSpan id, const MsLockEntry *entry) {
   ms_sha256_hex(man_text, digest);
   if (!package_verify_file(w->arena, &pkg, ms_span_of_text("ms.toml"), digest, w->error)) return false;
   if ((pkg.manifest = read_package_manifest(w, id, man_path)) == NULL) return false;
+  if (pkg.manifest->entry.len != 0) return ms_project_failf(w->arena, w->error, "package %S declares entry; a package holds source only", id);
   if (pkg.manifest->embeds.len != 0) return ms_project_failf(w->arena, w->error, "package %S declares [embed]; a package holds source only", id);
+  if (pkg.manifest->has_link) return ms_project_failf(w->arena, w->error, "package %S declares [link]; a package holds source only", id);
   if (ms_project_split_byte(entry->spec, '#', &url, &ref) && !ms_package_check_version(w->arena, url, ref, pkg.manifest, &msg))
     return ms_project_error_message(w->error, msg);
   if (pkg.manifest->path_dependencies.len != 0 || pkg.manifest->is_workspace)
@@ -654,6 +656,9 @@ void ms_project_load(MsArena *arena, MsNames *names, MsSpan filename, const MsLo
     }
   }
   if (governed) {
+    out->has_effects = manifest.has_effects;
+    out->effects = manifest.effects;
+    out->effect_count = manifest.neffects;
     out->package_count = manifest.npackages;
     out->packages = MS_ARENA_NEW_ARRAY(arena, MsGraphPackage, manifest.npackages == 0 ? 1 : manifest.npackages);
     for (size_t i = 0; i < manifest.npackages; i++) {

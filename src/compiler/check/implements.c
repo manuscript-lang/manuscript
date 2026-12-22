@@ -662,6 +662,11 @@ void ms_check_declare(MsCheckProgram *program, uint32_t module) {
                        "duplicate or intrinsic name %N; this name is already declared, imported, or built in, so rename one of them", name);
       continue;
     }
+    if (user && program->modules.ptr[module].from_package &&
+        ((decl->kind == MS_D_FN && decl->u.fn.external) || (decl->kind == MS_D_TYPE && decl->u.type.external))) {
+      ms_check_reportf(program, module, decl->pos, MS_CHECK_TYPE,
+                       "extern declaration %N is not allowed in a fetched package; packages hold source only", name);
+    }
     if (user && decl->kind == MS_D_TYPE && decl->u.type.external && decl->u.type.type_params.len != 0)
       ms_check_reportf(program, module, decl->pos, MS_CHECK_TYPE, "extern type %N cannot be generic; declare one extern type per native handle", name);
     MsSymbol sym = {.name = name, .id = ms_check_unique_id(program, "symbol"), .kind = symbol_kind(decl),

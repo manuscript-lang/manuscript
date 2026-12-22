@@ -11,6 +11,7 @@
 #include "base/sort.h"
 #include "compiler/hir/hir.h"
 #include "tooling/diag_json.h"
+#include "tooling/effects_reach.h"
 #include "tooling/partial.h"
 
 static MsNames *input_names(MsCheckedInput *checked) {
@@ -21,6 +22,27 @@ static void add_finding(MsArena *arena, FindingList *findings, MsSpan file, cons
                         MsSpan message) {
   finding_list_push(findings, (Finding){.file = ms_arena_copy(arena, file), .phase = phase,
                                         .diag = {.pos = pos, .message = ms_arena_copy(arena, message)}});
+}
+
+static void check_package_effect_caps(MsArena *arena, const MsCheckProgram *program, FindingList *findings) {
+  bool any_cap = false;
+  for (uint32_t m = 0; m < program->user_modules && !any_cap; m++) {
+    any_cap = program->modules.ptr[m].has_package_cap;
+  }
+  if (!any_cap) {
+    return;
+  }
+  const MsReach reach = ms_check_effects(program, arena);
+  for (uint32_t i = 0; i < reach.violation_count; i++) {
+    const MsReachViolation *v = &reach.violations[i];
+    if (!v->package_cap) {
+      continue;
+    }
+    MsStrBuild message = ms_strbuild_new();
+    ms_effect_message(&message, v->path_count > 0 ? v->path[0] : ms_span_of_text("this function"), v);
+    add_finding(arena, findings, ms_names_span(program->names, v->file), "type", v->pos,
+                ms_message_take_builder(arena, &message));
+  }
 }
 
 /* A library project has no program to build. */
@@ -170,6 +192,9 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;
   finding_add_check(&checked->program, input_names(checked), &checked->findings);
+  if (checked->findings.len == 0) {
+    check_package_effect_caps(arena, &checked->program, &checked->findings);
+  }
   checked->entry = ms_entry_module(&checked->program, graph);
   if (checked->findings.len == 0 && target == MS_INPUT_PROGRAM) {
     ms_require_main(arena, &checked->program, checked->entry, false, &checked->findings);
