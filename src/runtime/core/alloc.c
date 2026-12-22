@@ -125,16 +125,18 @@ void msrt_obj_drop(MsObj *object) {
   if (object == NULL) return;
   MsObjDropState *const state = obj_drop_state();
   if (state->depth >= MAX_OBJ_DROP_DEPTH) {
-    __builtin_memcpy(&object->clone, &state->pending, sizeof(void *));
-    state->pending = object;
+    if (state->count == state->capacity) {
+      state->capacity = state->capacity == 0 ? 16 : state->capacity * 2;
+      state->pending = ms_realloc(state->pending, state->capacity * sizeof(MsObj *));
+    }
+    state->pending[state->count++] = object;
     return;
   }
   state->depth++;
   run_obj_drop(object);
   if (--state->depth != 0) return;
-  while (state->pending != NULL) {
-    MsObj *const next = state->pending;
-    __builtin_memcpy(&state->pending, &next->clone, sizeof(void *));
+  while (state->count > 0) {
+    MsObj *const next = state->pending[--state->count];
     state->depth = 1;
     run_obj_drop(next);
     state->depth = 0;
@@ -182,6 +184,8 @@ void msrt_drop_leave(void) {
 }
 
 void ms_drop_queue_release(void) {
+  ms_free(tls_obj_drops.pending);
+  __builtin_memset(&tls_obj_drops, 0, sizeof tls_obj_drops);
   ms_free(tls_drop_queue.pending);
   __builtin_memset(&tls_drop_queue, 0, sizeof tls_drop_queue);
 }

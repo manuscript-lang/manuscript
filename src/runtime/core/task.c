@@ -115,6 +115,7 @@ void ms_task_destroy(MsSched *sched, MsTask *task) {
     ms_segment_list_free(&task->extra->segments);
     ms_free(task->extra);
   }
+  ms_free(task->obj_drops.pending);
   ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
   ms_free(task);
@@ -127,6 +128,7 @@ void ms_task_recycle(MsSched *sched, MsTask *task) {
   }
   if (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0) tsk_wait_stop_readers();
   if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
+  ms_free(task->obj_drops.pending);
   ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
   *task = (MsTask){0};

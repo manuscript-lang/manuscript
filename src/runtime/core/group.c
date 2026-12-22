@@ -537,7 +537,7 @@ void ms_cancel_teardown(void) {
   for (size_t page = 0; dir != NULL && page < CAN_MAX_PAGES; page++) {
     CanPage *const found = atomic_load_explicit(&dir->pages[page], memory_order_relaxed);
     if (found == NULL) break;
-    memset((void *)found, 0, sizeof *found);
+    for (size_t s = 0; s < CAN_PAGE_SLOTS; s++) atomic_store_explicit(&found->state[s], 0, memory_order_release);
   }
   for (size_t i = 0; i < can_switches.items.len; i++) ms_promise_list_free(&can_switches.items.ptr[i].remote);
   can_switch_list_free(&can_switches.items);
