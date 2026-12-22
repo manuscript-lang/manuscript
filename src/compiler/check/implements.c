@@ -99,7 +99,7 @@ static bool same_parameter_names(const MsMethod *l, const MsMethod *r) {
   return true;
 }
 
-static bool matches_declaration(const MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsStrBuild *why) {
+static bool matches_declaration(MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsTy wanted_res, MsStrBuild *why) {
   if (own == NULL || want == NULL) { say(why, name, program, " has no declaration to compare"); return false; }
   if (own->consuming != want->consuming) {
     say(why, name, program, want->consuming ? " must take its receiver with `move`, as the interface does" : " must not take its receiver with `move`; the interface borrows it");
@@ -107,9 +107,13 @@ static bool matches_declaration(const MsCheckProgram *program, MsName name, cons
   }
   const bool want_ref = want->func.result != NULL && want->func.result->is_ref, own_ref = own->func.result != NULL && own->func.result->is_ref;
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
+  if (own_ref && !want_ref && !ms_check_property(program, wanted_res, MS_PROPERTY_CLONABLE)) {
+    say(why, name, program, " cannot adapt a `&` result to a non-Clonable owned return type");
+    return false;
+  }
   if (!same_parameter_names(own, want)) { say(why, name, program, " must name its parameters like the interface"); return false; }
   if (own->mutating && !want->mutating) { say(why, name, program, " must not be `fn var`"); return false; }
-  if (want_ref && own->holding && !want->holding) { say(why, name, program, " must not be `fn hold`; the interface does not hold `self`"); return false; }
+  if ((want_ref || ms_check_look_record(program, wanted_res)) && own->holding && !want->holding) { say(why, name, program, " must not be `fn hold`; the interface does not hold `self`"); return false; }
   return true;
 }
 
@@ -165,7 +169,7 @@ static bool operation_met(MsCheckProgram *program, MsTy receiver, MsTy contract,
     if (chosen == NULL) say(why, op->name, program, " is missing");
     else if (!operation_type_matches(&program->types, chosen->ty, wanted)) {
       if (why != NULL) { say(why, op->name, program, " must be declared as fn "); ms_strbuild_append(why, ms_names_span(program->names, op->name)); append_signature(program, wanted, why); }
-    } else met = matches_declaration(program, op->name, chosen->entry->source, declared, why);
+    } else met = matches_declaration(program, op->name, chosen->entry->source, declared, ms_ty_result(&program->types, wanted), why);
   }
   ms_method_match_list_free(&own);
   return met;

@@ -757,15 +757,17 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
     if (r == NULL) return false;
     if (r->kind == MS_REF_CONSTANT) return true;
     if (r->kind != MS_REF_LOCAL && r->kind != MS_REF_PARAM) return false;
-    bool is_var = false;
+    bool found = false, is_var = false;
     const uint32_t lo = r->kind == MS_REF_PARAM ? 0u : fn->nparams;
     const uint32_t hi = r->kind == MS_REF_PARAM ? fn->nparams : (uint32_t)fn->locals.len;
     for (uint32_t i = lo; i < hi; i++) {
-      if (fn->locals.ptr[i].check_local == r->local && (fn->locals.ptr[i].flags & HIR_LF_VAR) != 0) {
-        is_var = true;
+      if (fn->locals.ptr[i].check_local == r->local && fn->locals.ptr[i].name == e->u.sym) {
+        found = true;
+        is_var = (fn->locals.ptr[i].flags & HIR_LF_VAR) != 0;
         break;
       }
     }
+    if (!found) is_var = true;
     StrIterCheck chk = {.facts = facts, .kind = r->kind, .local = r->local, .is_var = is_var, .unsafe = false};
     const MsVisitor v = {.ctx = &chk, .stmt = str_iter_chk_stmt, .expr = str_iter_chk_expr};
     ms_walk_block(&v, body);
