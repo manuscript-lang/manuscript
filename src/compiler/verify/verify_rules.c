@@ -100,6 +100,9 @@ static bool is_symbolic_given_ty_rec(MsCheckProgram *p, MsTy ty, uint8_t *vis_de
   if (row->builtin == MS_BUILTIN_Result && row->arg_count >= 1) {
     return is_symbolic_given_ty_rec(p, ms_ty_args(t, ty)[0], vis_def);
   }
+  if (row->kind == MS_TY_CONTRACT) {
+    return true;
+  }
   if ((row->kind == MS_TY_ALTERNATIVE || row->kind == MS_TY_TYPE) && row->def != 0 && row->def <= p->defs.count) {
     if (vis_def[row->def] != 0) return false;
     vis_def[row->def] = 1;

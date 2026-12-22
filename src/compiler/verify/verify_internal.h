@@ -87,7 +87,9 @@ typedef enum MsVerifyCollKind {
 MsVerifyCollKind ms_verify_coll_kind(const MirModule *m, uint32_t tid);
 bool ms_verify_is_liftable_record(const MirModule *m, uint32_t tid);
 bool ms_verify_is_liftable_alt(const MirModule *m, uint32_t aid);
+bool ms_verify_is_liftable_iface(const MirModule *m, uint32_t iid);
 bool ms_verify_is_liftable_ty(const MirModule *m, MirTy ty);
+bool ms_verify_ty_has_fn(const MirModule *m, MirTy ty);
 void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out);
 void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out);
 void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out);
@@ -123,6 +125,9 @@ typedef struct SymVal {
   MirValue mul_lhs;
   LitBuf *lit_buf;
   int64_t lit_off;
+  bool is_cap_env;   /* closure param 0 env pointer */
+  bool is_cap_ptr;   /* pointer to capture slot `cap_idx` */
+  uint32_t cap_idx;
 } SymVal;
 
 typedef struct GivenSym {
@@ -135,6 +140,9 @@ typedef struct LiftCx {
   const MirFunc *fn;
   const bool *lifted_fn;
   const bool *mut_recv_fn;
+  const bool *is_closure_fn;
+  const bool *iface_m_lifted;
+  uint32_t max_iface_methods;
   MsArena scratch;
   SymVal *vals;
   MsSpan *slot_exprs;
@@ -143,8 +151,8 @@ typedef struct LiftCx {
   uint32_t ngivens, cap_givens;
   uint8_t *in_stack;
   uint32_t loop_hdr;
-  bool in_loop_body, slot_mutated_in_loop;
-  bool is_verify_block, is_mut_method, failed;
+  bool in_loop_body, loop_early_ret, slot_mutated_in_loop;
+  bool is_verify_block, is_mut_method, is_closure, failed;
 } LiftCx;
 
 MsSpan ms_verify_lift_copy_sb(LiftCx *c, MsStrBuild *sb);
@@ -164,10 +172,32 @@ bool ms_verify_lift_coll_ptr_add(LiftCx *c, const MirInst *in, bool *out_set_res
 bool ms_verify_lift_coll_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res);
 bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res);
 
+/* Closure & closed-world interface lifting (`verify_lean_closure.c`). */
+uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid);
+void ms_verify_collect_closures(const MirModule *m, bool *is_closure_fn);
+bool ms_verify_emit_iface_dispatchers(const MirModule *m, const bool *lifted_fn, const bool *mut_recv_fn,
+                                      bool *iface_m_lifted, uint32_t max_slots, MsStrBuild *out);
+bool ms_verify_lift_closure_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_iface_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_cap_field(LiftCx *c, const MirInst *in, bool *out_set_res);
+bool ms_verify_lift_cap_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res);
+bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
+                             MsStrBuild *expr, bool *out_set_res);
+
+/* Counted & early-exit loop lifting (`verify_lean_loop.c`). */
+void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out);
+void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *out);
+void ms_verify_lift_cmp(LiftCx *c, const MirInst *in, MsStrBuild *out);
+void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent, MsStrBuild *out);
+void ms_verify_lift_loop_backedge(LiftCx *c, const MirTarget *edge, uint32_t indent, MsStrBuild *out);
+
 bool ms_verify_lift_func(const MsVerifyLeanMeta *meta, uint32_t fid, bool is_mut_method, MirTy mut_self_ty,
-                         const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out);
+                         bool is_closure, const bool *lifted_fn, const bool *mut_recv_fn,
+                         const bool *is_closure_fn, const bool *iface_m_lifted, uint32_t max_iface_methods,
+                         MsStrBuild *out);
 bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
-                                 const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out);
+                                 const bool *lifted_fn, const bool *mut_recv_fn, const bool *is_closure_fn,
+                                 const bool *iface_m_lifted, uint32_t max_iface_methods, MsStrBuild *out);
 
 /* Utility: checks if a callee reference refers to `@std/test/verify.ms` given/require/prove. */
 MsVerifyIntrinsic ms_verify_intrinsic(const MsCheckProgram *program, const MsRef *callee);

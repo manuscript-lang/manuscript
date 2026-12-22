@@ -291,4 +291,108 @@ theorem runtime_libm_and_stdlib_contracts :
     isAssumedOk r1 && isAssumedOk r2 && isAssumedOk r3 && isAssumedOk r4 = true := by
   decide
 
+-- 17. Symbolic closures with captured variables and higher-order dispatch
+private def applyTwiceSym (f : Int → Except String Int) (x : Int) : Except String Int := do
+  let y ← f x
+  f y
+
+private def addKSym (k x : Int) : Except String Int := chkAdd .int x k
+
+theorem closure_apply_twice_exact (k x : Int)
+    (hk0 : -1000000 ≤ k) (hk1 : k ≤ 1000000)
+    (hx0 : -1000000 ≤ x) (hx1 : x ≤ 1000000) :
+    applyTwiceSym (addKSym k) x = .ok (x + 2 * k) := by
+  simp only [applyTwiceSym, addKSym]
+  ms_prove
+
+-- 18. Closed-world interface polymorphism across multiple concrete types
+private inductive PricingIface where
+  | flat (base : Int)
+  | discount (base disc : Int)
+
+private def pricingMethod : PricingIface → Int → Except String Int
+  | .flat b, q =>
+    if b < 0 ∨ b > 1000000 then return 0 else chkMul .int b q
+  | .discount b d, q =>
+    if b < 0 ∨ b > 1000000 ∨ d < 0 ∨ d ≥ b then return 0
+    else do
+      let eff ← chkSub .int b d
+      chkMul .int eff q
+
+theorem closed_world_pricing_nonneg (p : PricingIface) (q : Int)
+    (hq0 : 0 ≤ q) (hq1 : q ≤ 1000) :
+    match pricingMethod p q with
+    | .ok total => 0 ≤ total
+    | .error _ => False := by
+  cases p
+  all_goals simp only [pricingMethod]
+  all_goals ms_prove
+
+-- 19. Step != 1 counted loops and two-accumulator counted loops
+theorem step_up_two_bounds (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
+    (do
+      let (_, c) ← runLoop (fun p : Int × Int => decide (p.1 < n))
+        (fun p : Int × Int => do
+          let c' ← chkAdd .int p.2 1
+          let i' ← chkAdd .int p.1 2
+          return (i', c'))
+        ((n - 0 + 1).toNat + 1) (0, 0)
+      return c) = .ok ((n + 1) / 2) := by
+  ms_prove
+
+theorem step_down_two_bounds (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
+    (do
+      let (_, c) ← runLoop (fun p : Int × Int => decide (p.1 > 0))
+        (fun p : Int × Int => do
+          let c' ← chkAdd .int p.2 1
+          let i' ← chkSub .int p.1 2
+          return (i', c'))
+        ((n - 0 + 1).toNat + 1) (n, 0)
+      return c) = .ok ((n + 1) / 2) := by
+  ms_prove
+
+theorem two_accumulator_exact (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
+    (do
+      let (_, (a, b)) ← runLoop (fun p : Int × (Int × Int) => decide (p.1 < n))
+        (fun p : Int × (Int × Int) => do
+          let a' ← chkAdd .int p.2.1 1
+          let b' ← chkAdd .int p.2.2 3
+          let i' ← chkAdd .int p.1 1
+          return (i', (a', b')))
+        ((n - 0 + 1).toNat + 1) (0, (0, 0))
+      chkAdd .int a b) = .ok (4 * n) := by
+  ms_prove
+
+-- 20. Early-exit loops (`runLoopBreak`): exact `contains` and `findIdx?`
+theorem early_exit_contains_exact (xs : List Int) (target : Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let res ← runLoopBreak (fun p : Int => decide (p < (xs.length : Int)))
+        (fun p : Int => do
+          let idx ← chkBounds p (xs.length : Int)
+          if decide (xs.getD idx.toNat 0 = target) then return (.inl true)
+          else do
+            let i' ← chkAdd .int p 1
+            return (.inr i'))
+        (((xs.length : Int) - 0 + 1).toNat + 1) 0
+      match res with
+      | .inl r => return r
+      | .inr _ => return false) = .ok (xs.contains target) := by
+  ms_prove
+
+theorem early_exit_find_idx_spec (xs : List Int) (target : Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let res ← runLoopBreak (fun p : Int => decide (p < (xs.length : Int)))
+        (fun p : Int => do
+          let idx ← chkBounds (MirTyKind.wrap .int p) (MirTyKind.wrap .int (xs.length : Int))
+          if decide (xs.getD idx.toNat 0 = target) then return (.inl (some p))
+          else do
+            let i' ← chkAdd .uint64 p 1
+            return (.inr i'))
+        (((xs.length : Int) - 0 + 1).toNat + 1) 0
+      match res with
+      | .inl r => return r
+      | .inr _ => return (none : Option Int)) =
+    .ok ((xs.findIdx? (eqTarget target)).map (fun i => (i : Int))) := by
+  ms_prove
+
 end VerificationSuite

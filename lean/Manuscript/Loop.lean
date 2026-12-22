@@ -180,4 +180,57 @@ theorem list_loop_fault_free {α Acc : Type}
       exact ⟨acc', hInv'⟩
   exact go xs.length (Nat.le_refl _)
 
+/-- Fault-aware loop combinator with early return (`Sum.inl ret` exits the loop immediately,
+    `Sum.inr nextState` continues to the next iteration). -/
+def runLoopBreak {State Ret : Type}
+    (cond : State → Bool) (step : State → Except String (Sum Ret State)) :
+    Nat → State → Except String (Sum Ret State)
+  | 0, _ => .error "out of fuel"
+  | fuel + 1, s =>
+    if cond s then
+      match step s with
+      | .ok (.inl r) => .ok (.inl r)
+      | .ok (.inr s') => runLoopBreak cond step fuel s'
+      | .error e => .error e
+    else .ok (.inr s)
+
+/-- General induction principle for early-exit loops (`runLoopBreak`):
+    proves fault-freedom and either an early return satisfying `PostRet`, or normal loop
+    termination satisfying `Inv s' ∧ cond s' = false`. -/
+theorem runLoopBreak_ind {State Ret : Type}
+    (Inv : State → Prop)
+    (PostRet : Ret → Prop)
+    (measure : State → Nat)
+    (cond : State → Bool)
+    (step : State → Except String (Sum Ret State))
+    (hStep : ∀ s, Inv s → cond s = true →
+      (∃ r, step s = .ok (.inl r) ∧ PostRet r) ∨
+      (∃ s', step s = .ok (.inr s') ∧ Inv s' ∧ measure s' < measure s)) :
+    ∀ (k : Nat) (s : State), Inv s → measure s ≤ k →
+      (∃ r, runLoopBreak cond step (k + 1) s = .ok (.inl r) ∧ PostRet r) ∨
+      (∃ s', runLoopBreak cond step (k + 1) s = .ok (.inr s') ∧ Inv s' ∧ cond s' = false) := by
+  intro k
+  induction k with
+  | zero =>
+    intro s hInv hLe
+    cases hCond : cond s with
+    | false =>
+      exact Or.inr ⟨s, by simp [runLoopBreak, hCond], hInv, hCond⟩
+    | true =>
+      rcases hStep s hInv hCond with ⟨r, hEq, hPost⟩ | ⟨s', _, _, hLt⟩
+      · exact Or.inl ⟨r, by simp [runLoopBreak, hCond, hEq], hPost⟩
+      · omega
+  | succ k ih =>
+    intro s hInv hLe
+    cases hCond : cond s with
+    | false =>
+      exact Or.inr ⟨s, by simp [runLoopBreak, hCond], hInv, hCond⟩
+    | true =>
+      rcases hStep s hInv hCond with ⟨r, hEq, hPost⟩ | ⟨s', hEq, hInv', hLt⟩
+      · exact Or.inl ⟨r, by simp [runLoopBreak, hCond, hEq], hPost⟩
+      · have hLe' : measure s' ≤ k := by omega
+        rcases ih s' hInv' hLe' with ⟨r, hRun, hPost⟩ | ⟨sFin, hRun, hInvFin, hCondFin⟩
+        · exact Or.inl ⟨r, by simp only [runLoopBreak, hCond, ↓reduceIte, hEq]; exact hRun, hPost⟩
+        · exact Or.inr ⟨sFin, by simp only [runLoopBreak, hCond, ↓reduceIte, hEq]; exact hRun, hInvFin, hCondFin⟩
+
 end Manuscript
