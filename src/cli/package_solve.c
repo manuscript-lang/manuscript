@@ -351,11 +351,14 @@ static bool solver_choose(Solver *s, ChoiceList *next) {
   }
   for (size_t i = 0; i < next->len; i++) {
     const Choice *c = &next->ptr[i];
-    bool nested = false;
-    for (size_t j = 0; j < s->asks.len && !nested; j++) {
-      nested = s->asks.ptr[j].nested && ms_span_equal(s->asks.ptr[j].repo, c->group.repo);
+    bool nested = false, updating = false;
+    for (size_t j = 0; j < s->asks.len; j++) {
+      if (!ms_span_equal(s->asks.ptr[j].repo, c->group.repo)) continue;
+      nested = nested || s->asks.ptr[j].nested;
+      updating = updating || ms_project_span_in(s->request->update, s->request->nupdate, s->asks.ptr[j].alias);
     }
-    if (ensure_download(s, c->url, c->reference, locked_for(s, c->url, c->reference), nested) == NULL) return false;
+    const MsLockEntry *locked = updating ? NULL : locked_for(s, c->url, c->reference);
+    if (ensure_download(s, c->url, c->reference, locked, nested) == NULL) return false;
   }
   return true;
 }

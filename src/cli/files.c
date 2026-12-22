@@ -51,11 +51,7 @@ MsSpan ms_cli_joined(MsArena *arena, MsSpan left, MsSpan right) {
   return ms_message_take_builder(arena, &path);
 }
 
-uint64_t clock_now_ms(void) {
-  uv_timeval64_t now;
-  (void)uv_gettimeofday(&now);
-  return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_usec / 1000;
-}
+uint64_t clock_now_ms(void) { return uv_hrtime() / 1000000u; }
 
 bool ms_display_physical(MsArena *arena, MsSpan path, MsSpan *out) {
   MsStrBuild joined = ms_strbuild_new();

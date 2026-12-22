@@ -488,7 +488,8 @@ static int expand_workspaces(MsArena *arena, CheckOptions *options) {
     MsProjectError error = {0};
     bool root = false;
     if (!ms_project_workspace_members(arena, options->targets.ptr[i], &members, &root, &error)) {
-      (void)fprintf(stderr, "ms %s: %s\n", options->name, (const char *)ms_project_error_text(arena, &error).ptr);
+      const MsSpan msg = ms_project_error_text(arena, &error);
+      (void)fprintf(stderr, "ms %s: %.*s\n", options->name, (int)msg.len, (const char *)msg.ptr);
       target_list_free(&expanded);
       return STATUS_FAILED;
     }
