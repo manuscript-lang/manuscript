@@ -623,6 +623,92 @@ static bool sm_dce(MirModule *m, MirFunc *f) {
   return changed;
 }
 
+static bool sm_known_case_edge(const MirFunc *f, const MirInst *const *defs, MirBlock pred, MirBlock succ,
+                               MirValue v, uint32_t ncases, uint32_t *out_case) {
+  const MirTerm *t = &f->blocks.ptr[pred].term;
+  if (t->kind == MT_CONDBR && t->value < f->values.len && defs[t->value] != NULL) {
+    const MirInst *cmp = defs[t->value];
+    if (cmp->op != MOP_Cmp || cmp->imm.tag != MI_CC || cmp->nargs != 2) return false;
+    const uint32_t cc = cmp->imm.a;
+    if (cc != MCC_EQ && cc != MCC_NE) return false;
+    const MirInst *lhs = cmp->args[0] < f->values.len ? defs[cmp->args[0]] : NULL;
+    const MirInst *rhs = cmp->args[1] < f->values.len ? defs[cmp->args[1]] : NULL;
+    int64_t k = -1;
+    if (lhs != NULL && mir_alt_is_tag(lhs) && lhs->nargs > 0 && lhs->args[0] == v && rhs != NULL && mir_const_int(rhs)) k = rhs->imm.i;
+    else if (rhs != NULL && mir_alt_is_tag(rhs) && rhs->nargs > 0 && rhs->args[0] == v && lhs != NULL && mir_const_int(lhs)) k = lhs->imm.i;
+    else return false;
+    if (k < 0 || (uint64_t)k >= ncases) return false;
+    const bool is_eq = (cc == MCC_EQ && succ == t->a.block) || (cc == MCC_NE && succ == t->b.block);
+    if (is_eq) { *out_case = (uint32_t)k; return true; }
+    if (ncases == 2) { *out_case = 1u - (uint32_t)k; return true; }
+    return false;
+  }
+  if (t->kind == MT_SWITCH && t->value < f->values.len && defs[t->value] != NULL) {
+    const MirInst *tag = defs[t->value];
+    if (!mir_alt_is_tag(tag) || tag->nargs == 0 || tag->args[0] != v) return false;
+    for (uint32_t j = 0; j < t->ncases; j++) {
+      if (t->cases[j].target.block == succ) {
+        if (t->cases[j].value >= 0 && (uint64_t)t->cases[j].value < ncases) { *out_case = (uint32_t)t->cases[j].value; return true; }
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+bool opt_known_alt_drops_func(MirModule *m, MirFunc *f) {
+  bool has = false;
+  for (uint32_t bi = 0; bi < f->blocks.len && !has; bi++)
+    for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len && !has; ii++) {
+      const MirInst *in = &f->blocks.ptr[bi].insts.ptr[ii];
+      has = mir_drop_plain(in) && mir_ty_data(m, f->values.ptr[in->args[0]])->kind == MK_ALTERNATIVE;
+    }
+  if (!has) return false;
+  MsArena arena = ms_arena_new();
+  const MirInst **defs = NULL;
+  opt_defs(&arena, f, &defs, NULL);
+  uint32_t *edges = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)f->blocks.len + 1);
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    const MirTerm *t = &f->blocks.ptr[bi].term;
+    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) edges[mir_term_target_const(t, s)->block]++;
+  }
+  const MirPreds preds = mir_preds(&arena, f);
+  MirBlock *order = NULL;
+  const uint32_t reachable = mir_rpo(&arena, f, &order);
+  const MirBlock *idom = mir_dominators(&arena, f, order, reachable, &preds);
+  bool changed = false;
+  for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
+    if (idom[bi] == MIR_NONE) continue;
+    MirBlockData *b = &f->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      MirInst *in = &b->insts.ptr[ii];
+      if (!mir_drop_plain(in)) continue;
+      const MirValue v = in->args[0];
+      const MirTyData *td = mir_ty_data(m, f->values.ptr[v]);
+      if (td->kind != MK_ALTERNATIVE) continue;
+      const uint32_t alt_id = td->id, ncases = m->alts.ptr[alt_id].ncases;
+      if (ncases == 0) continue;
+      uint32_t k = MIR_NONE;
+      if (defs[v] != NULL && defs[v]->op == MOP_AltNew && !mir_alt_is_view(defs[v]) && defs[v]->imm.tag == MI_CASE && defs[v]->imm.b < ncases) {
+        k = defs[v]->imm.b;
+      } else {
+        for (MirBlock cur = bi; cur != 0 && cur != MIR_NONE; cur = idom[cur]) {
+          const MirBlock pred = idom[cur];
+          if (pred == cur || pred == MIR_NONE) break;
+          if (edges[cur] == 1 && sm_known_case_edge(f, defs, pred, cur, v, ncases, &k)) break;
+        }
+      }
+      if (k != MIR_NONE) {
+        in->op = MOP_Release;
+        in->imm = mir_imm_altmask(alt_id, k, 0);
+        changed = true;
+      }
+    }
+  }
+  ms_arena_free(&arena);
+  return changed;
+}
+
 /* ---- driver ---- */
 
 enum { SM_SHIELDS = 1, SM_PUT_TAKES = 2, SM_DEAD_OWNED = 4 };

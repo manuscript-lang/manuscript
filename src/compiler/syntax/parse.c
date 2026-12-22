@@ -360,7 +360,8 @@ MS_NODISCARD bool parse_text_parts_of(Parser *p, MsToken token, TextParts *out) 
 
 MS_NODISCARD bool parse_plain_string(Parser *p, MsToken token, const char *what, const char *interp_err, MsSpan *out) {
   const MsSpan full = parse_text(p, token);
-  if (ms_span_starts_with_text(full, "\"\"\"") || ms_span_starts_with_text(full, "r\"\"\""))
+  if (ms_span_starts_with_text(full, "\"\"\"") || ms_span_starts_with_text(full, "r\"\"\"") ||
+      ms_span_starts_with_text(full, "f\"\"\""))
     return parse_fail(p, token, parse_fmt(p, "%s are one-line text; write them with a single pair of quotes", what));
   TextParts parts = {0};
   if (!parse_text_parts_of(p, token, &parts)) return false;
@@ -437,7 +438,7 @@ static bool is_import_keyword_at(MsSpan source, size_t at) {
   if (at + 6 > source.len || (at > 0 && ms_ascii_is_ident(source.ptr[at - 1])) || __builtin_memcmp(source.ptr + at, "import", 6) != 0) return false;
   if (at + 6 == source.len) return true;
   const uint8_t nx = source.ptr[at + 6];
-  return nx == ' ' || nx == '\t' || nx == '(' || nx == '"' || nx == '\r' || nx == '\n';
+  return nx == ' ' || nx == '\t' || nx == '(' || nx == '"' || nx == '*' || nx == '\r' || nx == '\n';
 }
 
 bool ms_parse_imports_only(MsArena *arena, MsNames *names, MsSpan source, MsModule *out) {

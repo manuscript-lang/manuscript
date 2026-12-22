@@ -120,12 +120,16 @@ static bool elf64_build_id(int fd, const uint8_t *hdr, size_t n, uint8_t out[MS_
         const uint32_t descsz = read_u32_le(note + pos + 4);
         const uint32_t type = read_u32_le(note + pos + 8);
         const size_t name_off = pos + 12;
-        const size_t desc_off = name_off + ((namesz + 3u) & ~3u);
-        const size_t next = desc_off + ((descsz + 3u) & ~3u);
-        if (next > got || next <= pos) break;
+        const size_t name_padded = ((size_t)namesz + 3u) & ~(size_t)3u;
+        const size_t desc_padded = ((size_t)descsz + 3u) & ~(size_t)3u;
+        if (name_padded > got - name_off) break;
+        const size_t desc_off = name_off + name_padded;
+        if (desc_padded > got - desc_off) break;
+        const size_t next = desc_off + desc_padded;
+        if (next <= pos) break;
         if (type == 3 && namesz == 4 && note[name_off] == 'G' && note[name_off + 1] == 'N' &&
             note[name_off + 2] == 'U' && note[name_off + 3] == '\0' && descsz > 0) {
-          hash_to_id(ms_span_of(note + desc_off, descsz), out);
+          hash_to_id(ms_span_of(note + desc_off, (size_t)descsz), out);
           found = true;
           break;
         }

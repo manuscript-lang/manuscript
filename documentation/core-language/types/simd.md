@@ -70,3 +70,5 @@ A `Simd` cannot cross the native boundary: an `extern fn` rejects it.
 ## A whole kernel
 
 `bench/perf/simd/main.ms` computes 16 Levenshtein distances in one pass: lane `k` of each row vector is candidate `k`. It is about 16 times faster than the same recurrence one pair at a time. The default target is x86-64 with SSE2, so a 16-lane `Int16` vector is two 128-bit registers.
+
+For a complete byte-scanner and in-place vector scaling recipe, see [SIMD and calling C](../../cookbook/simd-and-c-abi.md).

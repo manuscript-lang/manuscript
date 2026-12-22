@@ -233,12 +233,17 @@ fn select_subprotocol(fields &HttpHeaders, offered &List[String]) String? {
 	lines := fields.get_all_bytes("Sec-WebSocket-Protocol")
 	if lines == null or lines.is_empty() { return null }
 
-	line := trim_blanks(lines[0])
-	if line.length() == 0 { return null }
-
 	for proto in offered {
-		if comma_list_has(line, proto.view_bytes()) { return proto.clone() }
+		want := proto.view_bytes()
+
+		for raw_line in lines {
+			line := trim_blanks(raw_line)
+			if line.length() > 0 and comma_list_has(line, want) {
+				return proto.clone()
+			}
+		}
 	}
+
 	return null
 }
 
@@ -386,6 +391,10 @@ export type ParsedWsUrl {
 	dial_address, authority, tls_host, target String
 }
 
+fn format_url_host(host &String) String {
+	return if host.contains(":") { f"[{host}]" } else { host.clone() }
+}
+
 export fn ws_parse_url(url &String) ParsedWsUrl? {
 	raw := url.view_bytes()
 	wss := starts_with_ci(raw, "wss:".view_bytes())
@@ -395,14 +404,15 @@ export fn ws_parse_url(url &String) ParsedWsUrl? {
 	parsed := http_url_parse(if wss { f"https{rest}" } else { f"http{rest}" })
 	if parsed == null { return null }
 
-	host := http_url_part(parsed, URL_HOST, false)
+	addr_host := format_url_host(http_url_part(parsed, URL_HOST, false))
 	port := http_url_part(parsed, URL_PORT, false)
 	path := http_url_part(parsed, URL_PATH, false)
 	query := http_url_part(parsed, URL_QUERY, false)
 	base_path := if path.is_empty() { "/" } else { path }
 	return ParsedWsUrl(
-		secure: wss, dial_address: f"{host}:{http_url_part(parsed, URL_PORT, true)}",
-		authority: if port.is_empty() { host } else { f"{host}:{port}" },
+		secure: wss,
+		dial_address: f"{addr_host}:{http_url_part(parsed, URL_PORT, true)}",
+		authority: if port.is_empty() { addr_host } else { f"{addr_host}:{port}" },
 		tls_host: http_url_host(parsed),
 		target: if query.is_empty() { base_path } else { f"{base_path}?{query}" }
 	)
@@ -607,16 +617,19 @@ fn first_value(fields &HttpHeaders, name &String) Bytes {
 	return vals[0].clone()
 }
 
-// A deflate offer must be absent or fix both context takeovers.
-fn offer_acceptable(offer &DeflateOffer) Bool {
+// A deflate offer must be absent or fix both context takeovers when requested.
+fn offer_acceptable(offer &DeflateOffer, allow_compress Bool) Bool {
 	return (
 		not offer.found
-		or (offer.server_no_context_takeover and offer.client_no_context_takeover)
+		or (
+			allow_compress and offer.server_no_context_takeover
+			and offer.client_no_context_takeover
+		)
 	)
 }
 
 export fn ws_check_response(
-	head &ResponseHead, key &String, offered &List[String]
+	head &ResponseHead, key &String, offered &List[String], allow_compress Bool
 ) WsAccepted! {
 	fields := head.fields
 	accept := first_value(fields, "Sec-WebSocket-Accept")
@@ -631,7 +644,7 @@ export fn ws_check_response(
 	if not good { return error(refused("websocket: bad handshake")) }
 
 	offer := find_deflate(fields)
-	if not offer_acceptable(offer) {
+	if not offer_acceptable(offer, allow_compress) {
 		return error(refused("websocket: invalid compression negotiation"))
 	}
 

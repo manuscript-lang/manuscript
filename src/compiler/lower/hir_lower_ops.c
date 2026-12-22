@@ -149,7 +149,7 @@ MirValue hl_emit_string_cmp(HirLowerCtx *hl, MirValue lhs, MirValue rhs, bool eq
   static const MirParam sp[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
   const MirValue a[2] = {lhs, rhs};
   return mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, eq_only ? "msrt_string_eq" : "msrt_string_compare",
-                                              sp, 2, eq_only ? MIR_BOOL : MIR_INT, !eq_only),
+                                              sp, 2, eq_only ? MIR_BOOL : MIR_INT, true),
                        a, 2);
 }
 

@@ -26,7 +26,7 @@ import (
 	free_h2_stream, h2_flush_writer, h2_writer_loop, send_h2_error, signal_h2_stream,
 	wake_h2_window from "@std/internal/http/serve_h2_io.ms",
 	http_target_parse, http_valid_authority from "@std/internal/http/wire.ms",
-	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
+	box_new from "@std/internal/runtime/mem.ms",
 	decimal_value, has_ascii_upper from "@std/internal/text/ascii.ms",
 )
 
@@ -302,20 +302,19 @@ fn h2_stream_entry(sp Ptr[H2Stream]) Void {
 	ex.query = req.query.clone()
 	ex.req_hdrs = req.hdrs.clone()
 
-	slot := buf_alloc_slot(ex)
+	var owner = box_new(ex)
 	failure := ms_serve_rt_call_handler(
-		rt_conn, serve_addr_to_int(slot.address()), deadline, 0
+		rt_conn, serve_addr_to_int(owner.raw().address()), deadline, 0
 	).to_int()
 	void ms_serve_rt_conn_slot(rt_conn, false)
 
 	ng := cptr.read().ng
 
 	if sp.read().reset == 0 and ng != null {
-		var done = buf_slot_ref[ServeEx](slot)
+		var done = owner.borrow_mut()
 		finish_h2_stream(done, cptr, ng, sid, failure)
 	}
 
-	buf_free_slot[ServeEx](slot)
 	close_h2_stream(cptr, sp)
 }
 

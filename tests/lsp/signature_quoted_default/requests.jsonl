@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"$ROOT_URI","capabilities":{}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/main.ms","languageId":"manuscript","version":1,"text":"fn quoted(a String = \",,\", b Int = 1) String {\n\treturn a\n}\n\nfn main() Void {\n\t_ := quoted(\"x\", 2)\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":5,"character":13}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":5,"character":18}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/empty.ms","languageId":"manuscript","version":1,"text":""}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"$ROOT_URI/empty.ms"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/group.ms","languageId":"manuscript","version":1,"text":"import (\n\talpha from \"./a.ms\",\n\tbeta from \"./b\"\n)\n"}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"$ROOT_URI/group.ms"},"position":{"line":2,"character":14}}}
+{"jsonrpc":"2.0","id":6,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

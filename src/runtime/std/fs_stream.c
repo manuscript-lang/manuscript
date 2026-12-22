@@ -158,6 +158,7 @@ uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, void
                     .name = ms_string_from_span(name),
                     .file = f};
     *out = s;
+    j.fd = -1;
     ms_strbuild_free(&safe);
   }
   return ms_fs_finish(&j, j.path, err);

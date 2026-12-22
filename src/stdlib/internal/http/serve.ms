@@ -29,9 +29,9 @@ import (
 	serve_h2_conn from "@std/internal/http/serve_h2.ms",
 	TlsCtxGuard, net_listen, net_socket, net_socket_raw,
 	tls_build_ctx from "@std/internal/net/net.ms",
-	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	NO_POS, invalid_input, resource_closed,
 	timed_out from "@std/internal/runtime/errors.ms",
+	ptr_ref from "@std/internal/runtime/mem.ms",
 	clamp_int, monotonic_ns, wall_clock_seconds from "@std/internal/time/clock.ms",
 )
 
@@ -105,7 +105,7 @@ export fn ex_slot_from_addr(addr Int) Ptr[ServeEx] {
 }
 
 export fn ex_view(addr Int) &ServeEx {
-	return buf_slot_ref[ServeEx](ex_slot_from_addr(addr))
+	return ptr_ref[ServeEx](ex_slot_from_addr(addr))
 }
 
 export fn serve_addr_to_int(a UInt64) Int {

@@ -19,15 +19,14 @@
 
 /* ---- blocking pool ---- */
 enum { DEFAULT_THREADS = 4, MAX_THREADS = 1024, ADMIT_BYTES = 64 * 1024 };
-typedef enum { JOB_PENDING, JOB_DONE, JOB_ABANDONED } JobState;
+typedef enum { JOB_PENDING, JOB_RUNNING, JOB_DONE, JOB_ABANDONED } JobState;
 typedef struct {
   uv_work_t request;
   MsPoolJobFn run, release;
   void *data;
   uint64_t token;
   _Atomic JobState state;
-  _Atomic unsigned refs;
-  bool done_cb_ran;
+  _Atomic int refs;
 } PoolJob;
 typedef struct Waiter {
   uint64_t token;
@@ -42,10 +41,6 @@ static struct {
   _Atomic size_t finish_waiters;
 } pool = {.once = UV_ONCE_INIT};
 static _Thread_local bool on_pool;
-
-static void pool_job_unref(PoolJob *j) {
-  if (atomic_fetch_sub(&j->refs, 1) == 1) ms_free(j);
-}
 
 static void pool_init(void) {
   uint64_t wanted = 0;
@@ -63,12 +58,21 @@ static void pool_init(void) {
 static void pool_ready(void) { uv_once(&pool.once, pool_init); }
 bool ms_pool_on_thread(void) { return on_pool; }
 
+static void pool_job_unref(PoolJob *j) {
+  if (atomic_fetch_sub(&j->refs, 1) != 1) return;
+  ms_token_free(j->token);
+  ms_free(j);
+}
+
 static void on_work(uv_work_t *req) {
   PoolJob *j = req->data;
-  on_pool = true;
-  j->run(j->data);
-  on_pool = false;
   JobState exp = JOB_PENDING;
+  if (atomic_compare_exchange_strong(&j->state, &exp, JOB_RUNNING)) {
+    on_pool = true;
+    j->run(j->data);
+    on_pool = false;
+  }
+  exp = JOB_RUNNING;
   if (atomic_compare_exchange_strong(&j->state, &exp, JOB_DONE)) ms_token_post_remote(j->token);
   if (atomic_load(&pool.finish_waiters) > 0) {
     uv_mutex_lock(&pool.lock);
@@ -77,9 +81,9 @@ static void on_work(uv_work_t *req) {
   }
 }
 static void on_work_done(uv_work_t *req, int status) {
+  (void)status;
   PoolJob *j = req->data;
-  j->done_cb_ran = true;
-  if (status == 0 && atomic_load(&j->state) == JOB_ABANDONED) j->release(j->data);
+  if (atomic_load(&j->state) == JOB_ABANDONED && j->release != NULL) j->release(j->data);
   pool_job_unref(j);
 }
 
@@ -96,6 +100,7 @@ static PoolJob *pool_submit_or_inline(MsPoolJobFn run, MsPoolJobFn release, void
   j->release = release;
   j->data = data;
   j->request.data = j;
+  atomic_init(&j->state, JOB_PENDING);
   atomic_init(&j->refs, 2);
   if (uv_queue_work(ms_io_reactor_loop(r), &j->request, on_work, on_work_done) != 0) {
     ms_token_free(j->token);
@@ -110,30 +115,23 @@ MsPoolWait ms_pool_run(MsPoolJobFn run, MsPoolJobFn release, void *data, int64_t
   PoolJob *j = pool_submit_or_inline(run, release, data);
   if (j == NULL) return MS_POOL_DONE;
   const uint32_t got = ms_token_park(j->token, timeout_ns);
+  MsPoolWait outcome = MS_POOL_DONE;
   if ((got & (MS_WAIT_TIMEOUT | MS_WAIT_CANCELLED)) != 0) {
-    bool gave = !j->done_cb_ran && uv_cancel((uv_req_t *)&j->request) == 0;
-    if (gave) {
-      ms_token_free(j->token);
-      release(data);
-    } else {
-      JobState exp = JOB_PENDING;
-      if (atomic_compare_exchange_strong(&j->state, &exp, JOB_ABANDONED)) {
-        ms_token_free(j->token);
-        gave = true;
+    JobState cur = atomic_load(&j->state);
+    while (cur == JOB_PENDING || cur == JOB_RUNNING) {
+      if (atomic_compare_exchange_weak(&j->state, &cur, JOB_ABANDONED)) {
+        outcome = (got & MS_WAIT_CANCELLED) != 0 ? MS_POOL_CANCELLED : MS_POOL_TIMED_OUT;
+        pool_job_unref(j);
+        return outcome;
       }
     }
-    if (gave) {
-      pool_job_unref(j);
-      return (got & MS_WAIT_CANCELLED) != 0 ? MS_POOL_CANCELLED : MS_POOL_TIMED_OUT;
+    if ((got & MS_WAIT_CANCELLED) != 0) {
+      release(data);
+      outcome = MS_POOL_CANCELLED;
     }
   }
-  ms_token_free(j->token);
   pool_job_unref(j);
-  if ((got & MS_WAIT_CANCELLED) != 0) {
-    release(data);
-    return MS_POOL_CANCELLED;
-  }
-  return MS_POOL_DONE;
+  return outcome;
 }
 
 MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data) {
@@ -147,7 +145,6 @@ MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data) {
     atomic_fetch_sub(&pool.finish_waiters, 1);
     uv_mutex_unlock(&pool.lock);
   }
-  ms_token_free(j->token);
   pool_job_unref(j);
   return (got & MS_WAIT_CANCELLED) != 0 ? MS_POOL_CANCELLED : MS_POOL_DONE;
 }
@@ -232,6 +229,7 @@ bool ms_service_on_thread(void) {
 }
 static void svc_op_unref(MsServiceOp *op) {
   if (atomic_fetch_sub(&op->references, 1) != 1) return;
+  if (op->token != 0) ms_token_free(op->token);
   ms_free(op);
 }
 void ms_service_op_done(MsServiceOp *op, int status) {
@@ -324,12 +322,10 @@ void ms_service_post(MsServiceOp *op) {
 }
 int ms_service_run_sync(MsServiceOp *op) {
   if (ms_sched_can_park()) {
-    const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
-    if (tok != 0) {
-      op->token = tok;
+    op->token = ms_token_new(MS_TOKEN_REMOTE);
+    if (op->token != 0) {
       svc_enqueue(op);
-      ms_token_park_shielded(tok);
-      ms_token_free(tok);
+      ms_token_park_shielded(op->token);
       const int status = op->status;
       svc_op_unref(op);
       return status;

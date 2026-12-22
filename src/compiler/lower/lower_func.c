@@ -226,6 +226,13 @@ static void note_body_closes(void *ctx, const MsStmt *stmt) {
   if (!stmt->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
     const HirNativeGet ng = hir_native_get(cl->cx->program, cl->facts, val);
     if (ng == HIR_NATIVE_GET_LIST || ng == HIR_NATIVE_GET_MAP) return;
+    const MsCall *call = ms_facts_call(cl->facts, val->id);
+    if (call != NULL &&
+        (hir_declared_view_result(cl->cx->program, &call->callee) ||
+         (call->callee_ty != MS_TY_NONE && ms_ty_kind(&cl->cx->program->types, call->callee_ty) == MS_TY_FUNCTION &&
+          ms_ty_result_ref(&cl->cx->program->types, call->callee_ty)))) {
+      return;
+    }
   }
   const MsTy bound = ms_facts_type(cl->facts, stmt->u.bind.pattern->id);
   const MsTy concrete = bound == MS_TY_NONE ? bound : ms_ty_subst((MsTyTable *)&cl->cx->program->types, bound, cl->subst->vars, cl->subst->args, cl->subst->count);

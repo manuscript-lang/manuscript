@@ -1,5 +1,6 @@
 /* compiler/lower/hir_lower_iter.c: HIR iterator, cursor, operand load, and place-pointer resolution helpers. */
 #include "base/alloc.h"
+#include "base/string.h"
 #include "compiler/lower/hir_lower_internal.h"
 
 static MirTy hl_map_iter_ty(Lower *cx) {
@@ -12,6 +13,40 @@ static MirTy hl_map_iter_ty(Lower *cx) {
     f[0] = (MirField){.name = mir_name(m, ms_span_of_text("slots")), .ty = MIR_PTR};
     f[1] = (MirField){.name = mir_name(m, ms_span_of_text("used")), .ty = MIR_INT};
     f[2] = (MirField){.name = mir_name(m, ms_span_of_text("idx")), .ty = MIR_INT};
+    m->type_defs.ptr[id].fields = f;
+    m->type_defs.ptr[id].nfields = 3;
+  }
+  return mir_ty_type(m, id);
+}
+
+static MirTy hl_split_iter_ty(Lower *cx) {
+  MirModule *m = cx->module;
+  const MsName nm = mir_name(m, ms_span_of_text("hir.split_iter"));
+  uint32_t id = mir_type_by_name(m, nm);
+  if (id == MIR_NONE) {
+    id = mir_add_type(m, nm);
+    MirField *f = MS_ARENA_NEW_ARRAY(&m->arena, MirField, 5);
+    f[0] = (MirField){.name = mir_name(m, ms_span_of_text("text")), .ty = MIR_STR, .borrowed = true};
+    f[1] = (MirField){.name = mir_name(m, ms_span_of_text("sep")), .ty = MIR_STR, .borrowed = true};
+    f[2] = (MirField){.name = mir_name(m, ms_span_of_text("at")), .ty = MIR_INT};
+    f[3] = (MirField){.name = mir_name(m, ms_span_of_text("end")), .ty = MIR_INT};
+    f[4] = (MirField){.name = mir_name(m, ms_span_of_text("sep_len")), .ty = MIR_INT};
+    m->type_defs.ptr[id].fields = f;
+    m->type_defs.ptr[id].nfields = 5;
+  }
+  return mir_ty_type(m, id);
+}
+
+static MirTy hl_chars_iter_ty(Lower *cx) {
+  MirModule *m = cx->module;
+  const MsName nm = mir_name(m, ms_span_of_text("hir.chars_iter"));
+  uint32_t id = mir_type_by_name(m, nm);
+  if (id == MIR_NONE) {
+    id = mir_add_type(m, nm);
+    MirField *f = MS_ARENA_NEW_ARRAY(&m->arena, MirField, 3);
+    f[0] = (MirField){.name = mir_name(m, ms_span_of_text("text")), .ty = MIR_STR, .borrowed = true};
+    f[1] = (MirField){.name = mir_name(m, ms_span_of_text("len")), .ty = MIR_INT};
+    f[2] = (MirField){.name = mir_name(m, ms_span_of_text("at")), .ty = MIR_INT};
     m->type_defs.ptr[id].fields = f;
     m->type_defs.ptr[id].nfields = 3;
   }
@@ -52,7 +87,7 @@ MirTy hl_list_cursor_ty(Lower *cx, MirTy list_ty, MsTy elem_ms) {
   }
 }
 
-typedef enum HirIterKind { HIT_NONE, HIT_RES_LIST, HIT_MAP_SET, HIT_IFACE, HIT_METHOD } HirIterKind;
+typedef enum HirIterKind { HIT_NONE, HIT_RES_LIST, HIT_MAP_SET, HIT_STR_SPLIT, HIT_STR_CHARS, HIT_IFACE, HIT_METHOD } HirIterKind;
 
 typedef struct HirIterPlan {
   HirIterKind kind;
@@ -69,9 +104,16 @@ static bool hl_iter_unwrap_ret(const MirModule *m, MirTy *ret) {
 }
 
 static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *iter_expr,
-                                MsTy elem_ms) {
+                                MsTy elem_ms, uint8_t str_op) {
   HirIterPlan p = {.t_mty = MIR_NONE, .cur_mty = MIR_NONE, .next_mty = MIR_NONE, .mk = MIR_NONE, .mv = MIR_NONE,
                    .iter_fn = MIR_NONE, .next_fn = MIR_NONE};
+  if (str_op == 1 || str_op == 2) {
+    p.kind = str_op == 1 ? HIT_STR_SPLIT : HIT_STR_CHARS;
+    p.t_mty = MIR_STR;
+    p.cur_mty = str_op == 1 ? hl_split_iter_ty(cx) : hl_chars_iter_ty(cx);
+    p.next_mty = mir_ty_opt(cx->module, MIR_STR);
+    return p;
+  }
   if (iter_expr == NULL) return p;
   MsTy raw = ms_facts_type(facts, iter_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
@@ -163,7 +205,7 @@ static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_
   const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
   mir_b_cond_seal(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
-  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret);
+  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret, true);
   mir_b_ret(hl->b, hl_emit_return_with_close_err(hl, ret_err, hl->b->func.ret));
   mir_b_switch_to(hl->b, ok_bb);
   const MirValue opt_v = mir_b_alt_get(hl->b, res, ralt, 0, 0, next_mty);
@@ -172,7 +214,22 @@ static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_
 }
 
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
-  const HirIterPlan p = hl_iter_plan(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty);
+  const HirIterPlan p = hl_iter_plan(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty, rv->op);
+  if (p.kind == HIT_STR_SPLIT) {
+    const MirValue text = hl_eval_op(hl, rv->a, MIR_STR, false), sep = hl_eval_op(hl, rv->b, MIR_STR, false);
+    const MirValue tlen = mir_b_emit1(hl->b, MOP_Leaf, text, mir_imm_kind(MWD_LEN), MIR_INT);
+    const MirValue slen = mir_b_emit1(hl->b, MOP_Leaf, sep, mir_imm_kind(MWD_LEN), MIR_INT);
+    const MirValue has_sep = mir_b_icmp(hl->b, MCC_GT, slen, mir_b_iconst(hl->b, 0));
+    const MirValue end = mir_b_binop(hl->b, MOP_IAdd, tlen, mir_b_select(hl->b, has_sep, mir_b_iconst(hl->b, 1), mir_b_iconst(hl->b, 0)));
+    const MirValue f[5] = {text, sep, mir_b_iconst(hl->b, 0), end, slen};
+    return mir_b_emit(hl->b, MOP_TypeNew, f, 5, mir_imm_type(mir_ty_data(hl->cx->module, p.cur_mty)->id), p.cur_mty);
+  }
+  if (p.kind == HIT_STR_CHARS) {
+    const MirValue text = hl_eval_op(hl, rv->a, MIR_STR, false);
+    const MirValue len = mir_b_emit1(hl->b, MOP_Leaf, text, mir_imm_kind(MWD_LEN), MIR_INT);
+    const MirValue f[3] = {text, len, mir_b_iconst(hl->b, 0)};
+    return mir_b_emit(hl->b, MOP_TypeNew, f, 3, mir_imm_type(mir_ty_data(hl->cx->module, p.cur_mty)->id), p.cur_mty);
+  }
   if (p.kind == HIT_RES_LIST) {
     const MirValue f[2] = {hl_eval_op(hl, rv->a, p.t_mty, true), mir_b_iconst(hl->b, 0)};
     return mir_b_emit(hl->b, MOP_TypeNew, f, 2, mir_imm_type(mir_ty_data(hl->cx->module, p.cur_mty)->id), p.cur_mty);
@@ -219,8 +276,66 @@ MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv) {
 }
 
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
-  const HirIterPlan p = hl_iter_plan(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty);
+  const HirIterPlan p = hl_iter_plan(hl->cx, hl->facts, hl->subst, rv->expr, rv->ty, rv->op);
   const HirLocal cur_loc = hl->hfn->places.ptr[rv->a.place].root;
+  if (p.kind == HIT_STR_SPLIT) {
+    const uint32_t cid = mir_ty_data(hl->cx->module, p.cur_mty)->id;
+    const MirValue slot = hl->slots[cur_loc];
+    const MirValue at_ptr = mir_b_ptr_field(hl->b, slot, cid, 2);
+    const MirValue at = mir_b_load(hl->b, at_ptr, MIR_INT);
+    const MirValue end = mir_b_load(hl->b, mir_b_ptr_field(hl->b, slot, cid, 3), MIR_INT);
+    const LowerPick pick = lower_pick_begin(hl->b, mir_b_icmp(hl->b, MCC_LT, at, end), p.next_mty, MM_MOVE);
+    const MirValue text = mir_b_load(hl->b, mir_b_ptr_field(hl->b, slot, cid, 0), MIR_STR);
+    const MirValue sep = mir_b_load(hl->b, mir_b_ptr_field(hl->b, slot, cid, 1), MIR_STR);
+    const MirValue slen = mir_b_load(hl->b, mir_b_ptr_field(hl->b, slot, cid, 4), MIR_INT);
+    static const MirParam sp[3] = {{MIR_STR, MM_BORROW}, {MIR_STR, MM_BORROW}, {MIR_INT, MM_BORROW}};
+    const MirValue args[3] = {text, sep, at};
+    const MirValue piece = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_split_at", sp, 3, MIR_STR, true), args, 3);
+    const MirValue plen = mir_b_emit1(hl->b, MOP_Leaf, piece, mir_imm_kind(MWD_LEN), MIR_INT);
+    mir_b_store(hl->b, at_ptr, mir_b_binop(hl->b, MOP_IAdd, mir_b_binop(hl->b, MOP_IAdd, at, plen), slen));
+    lower_pick_else(hl->b, &pick, mir_b_opt_some(hl->b, piece, p.next_mty));
+    return lower_pick_end(hl->b, &pick, mir_b_opt_none(hl->b, p.next_mty));
+  }
+  if (p.kind == HIT_STR_CHARS) {
+    const uint32_t cid = mir_ty_data(hl->cx->module, p.cur_mty)->id;
+    const MirValue slot = hl->slots[cur_loc];
+    const MirValue at_ptr = mir_b_ptr_field(hl->b, slot, cid, 2);
+    const MirValue at = mir_b_load(hl->b, at_ptr, MIR_INT);
+    const MirValue len = mir_b_load(hl->b, mir_b_ptr_field(hl->b, slot, cid, 1), MIR_INT);
+    const MirBlock body = mir_b_new_block(hl->b), ascii = mir_b_new_block(hl->b), utf8 = mir_b_new_block(hl->b);
+    const MirBlock miss = mir_b_new_block(hl->b), done = mir_b_new_block(hl->b);
+    const MirValue res = mir_b_add_block_param(hl->b, done, p.next_mty, MM_MOVE);
+    mir_b_cond_enter(hl->b, mir_b_icmp(hl->b, MCC_LT, at, len), body, miss);
+    const MirValue text_ptr = mir_b_ptr_field(hl->b, slot, cid, 0);
+    const MirValue w1 = mir_b_load(hl->b, mir_b_emit2(hl->b, MOP_PtrAdd, text_ptr, mir_b_iconst(hl->b, 8), mir_imm_none(), MIR_PTR), MIR_INT);
+    const MirValue is_inl = mir_b_icmp(hl->b, MCC_EQ, mir_b_binary(hl->b, MB_LSHR, w1, mir_b_iconst(hl->b, MS_STRING_TAG_SHIFT)), mir_b_iconst(hl->b, 1));
+    const MirValue data = mir_b_select(hl->b, is_inl, text_ptr, mir_b_load(hl->b, text_ptr, MIR_PTR));
+    const MirValue bp = mir_b_emit2(hl->b, MOP_PtrAdd, data, at, mir_imm_none(), MIR_PTR);
+    const MirValue b8 = mir_b_emit1(hl->b, MOP_Load, bp, (MirImm){.tag = MI_TY, .a = MIR_UINT8, .b = 1}, MIR_UINT8);
+    const MirValue bv = mir_b_emit1(hl->b, MOP_Conv, b8, mir_imm_none(), MIR_INT);
+    mir_b_cond_enter(hl->b, mir_b_icmp(hl->b, MCC_LT, bv, mir_b_iconst(hl->b, 128)), ascii, utf8);
+    mir_b_store(hl->b, at_ptr, mir_b_binop(hl->b, MOP_IAdd, at, mir_b_iconst(hl->b, 1)));
+    const MirValue cs = mir_b_slot(hl->b, MIR_STR);
+    mir_b_store(hl->b, cs, bv);
+    const int64_t tag1 = (int64_t)((UINT64_C(1) << MS_STRING_TAG_SHIFT) | (UINT64_C(1) << MS_STRING_INLINE_SHIFT));
+    mir_b_store(hl->b, mir_b_emit2(hl->b, MOP_PtrAdd, cs, mir_b_iconst(hl->b, 8), mir_imm_none(), MIR_PTR), mir_b_iconst(hl->b, tag1));
+    const MirValue a_some = mir_b_opt_some(hl->b, mir_b_take(hl->b, cs, MIR_STR), p.next_mty);
+    mir_b_br(hl->b, done, &a_some, 1);
+    mir_b_enter(hl->b, utf8);
+    const MirValue text = mir_b_load(hl->b, text_ptr, MIR_STR);
+    static const MirParam cp[2] = {{MIR_STR, MM_BORROW}, {MIR_INT, MM_BORROW}};
+    const MirValue cargs[2] = {text, at};
+    const MirValue ch = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, "msrt_string_char_at", cp, 2, MIR_STR, true), cargs, 2);
+    const MirValue cw = mir_b_emit1(hl->b, MOP_Leaf, ch, mir_imm_kind(MWD_LEN), MIR_INT);
+    mir_b_store(hl->b, at_ptr, mir_b_binop(hl->b, MOP_IAdd, at, cw));
+    const MirValue u_some = mir_b_opt_some(hl->b, ch, p.next_mty);
+    mir_b_br(hl->b, done, &u_some, 1);
+    mir_b_enter(hl->b, miss);
+    const MirValue none_v = mir_b_opt_none(hl->b, p.next_mty);
+    mir_b_br(hl->b, done, &none_v, 1);
+    mir_b_enter(hl->b, done);
+    return res;
+  }
   if (p.kind == HIT_RES_LIST) {
     const uint32_t cid = mir_ty_data(hl->cx->module, p.cur_mty)->id;
     const MirValue cur = mir_b_load(hl->b, hl->slots[cur_loc], p.cur_mty);
@@ -450,10 +565,47 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   }
   const HirPlace p = hl->hfn->places.ptr[op.place];
   const uint16_t rfl = hl->hfn->locals.ptr[p.root].flags;
+  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0 &&
+                           !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0);
   MirTy ty = MIR_VOID;
   MirValue v = MIR_NONE;
-  if (want_owned && op.mode == HIR_MOVE && p.proj_len == 0 && (rfl & HIR_LF_PARAM) != 0 && (rfl & HIR_LF_VAR) != 0 &&
-      hl->slots[p.root] != MIR_NONE && mir_needs_drop(hl->cx->module, hl->local_tys[p.root])) {
+  bool whole_case = want_owned && !is_borrowed && op.mode == HIR_MOVE && p.proj_len >= 2 && (p.proj_len % 2u) == 0 &&
+                    hl->local_tys[p.root] != MIR_NONE && hl->local_tys[p.root] != MIR_PTR;
+  MirTy step_ty = whole_case ? hl->local_tys[p.root] : MIR_NONE;
+  for (uint32_t k = 0; whole_case && k < p.proj_len; k += 2) {
+    const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k], fp = hl->hfn->projs.ptr[p.proj_at + k + 1];
+    const MirTyData *sd = step_ty != MIR_NONE ? mir_ty_data(hl->cx->module, step_ty) : NULL;
+    if (cp.kind != HP_CASE || fp.kind != HP_FIELD || sd == NULL || sd->kind != MK_ALTERNATIVE) {
+      whole_case = false;
+    } else if (sd->is_opt) {
+      step_ty = sd->elem;
+    } else if (cp.idx < hl->cx->module->alts.ptr[sd->id].ncases &&
+               !mir_owns(hl->cx->module->alts.ptr[sd->id].borrowed, cp.idx) &&
+               hl->cx->module->alts.ptr[sd->id].cases[cp.idx].nfields == 1 && fp.idx == 0) {
+      step_ty = hl->cx->module->alts.ptr[sd->id].cases[cp.idx].fields[0].ty;
+    } else {
+      whole_case = false;
+    }
+  }
+  if (whole_case) {
+    v = hl_read_local(hl, p.root);
+    ty = hl->local_tys[p.root];
+    for (uint32_t k = 0; k < p.proj_len; k += 2) {
+      const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k];
+      const MirTyData *sd = mir_ty_data(hl->cx->module, ty);
+      if (sd->is_opt) {
+        ty = sd->elem;
+        v = mir_b_opt_unbox(hl->b, v, ty);
+      } else {
+        ty = hl->cx->module->alts.ptr[sd->id].cases[cp.idx].fields[0].ty;
+        const MirValue taken = mir_b_alt_take(hl->b, v, sd->id, cp.idx, 0, ty);
+        mir_b_alt_release(hl->b, v, sd->id, cp.idx, 1u);
+        v = taken;
+      }
+    }
+  } else if (want_owned && op.mode == HIR_MOVE && p.proj_len == 0 && (rfl & HIR_LF_PARAM) != 0 &&
+             (rfl & HIR_LF_VAR) != 0 && hl->slots[p.root] != MIR_NONE &&
+             mir_needs_drop(hl->cx->module, hl->local_tys[p.root])) {
     ty = hl->local_tys[p.root];
     v = mir_b_take(hl->b, hl->slots[p.root], ty);
     mir_b_put(hl->b, hl->slots[p.root], mir_b_take(hl->b, mir_b_slot(hl->b, ty), ty));
@@ -461,7 +613,6 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
     v = hl_load_place(hl, op.place, &ty);
   }
   if (out_ty != NULL) *out_ty = ty;
-  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0;
   if (want_owned && !is_borrowed && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE &&
       op.mode == HIR_MOVE) {
     if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
@@ -554,7 +705,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
       if (s.dst >= hfn->places.len) continue;
       const HirPlace dp = hfn->places.ptr[s.dst];
       if (s.rvalue.kind == HRV_ITER_INIT || s.rvalue.kind == HRV_ITER_NEXT) {
-        const HirIterPlan p = hl_iter_plan(cx, facts, subst, s.rvalue.expr, s.rvalue.ty);
+        const HirIterPlan p = hl_iter_plan(cx, facts, subst, s.rvalue.expr, s.rvalue.ty, s.rvalue.op);
         if (p.kind != HIT_NONE) {
           if (s.rvalue.kind == HRV_ITER_INIT) {
             local_tys[dp.root] = p.cur_mty;
@@ -633,7 +784,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
           const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
           const MsSpan fnm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
           is_view = hl_is_raw_buf_fn(cx, sym) &&
-                    (ms_span_is_text(fnm, "buf_view_at") || ms_span_is_text(fnm, "buf_slot_ref"));
+                    (ms_span_is_text(fnm, "buf_view_at") || ms_span_is_text(fnm, "ptr_ref"));
         }
         pst[dp.root] |= is_view ? (PS_ADDR | PS_VIEW) : PS_BAD;
       }

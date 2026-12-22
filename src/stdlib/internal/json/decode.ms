@@ -15,23 +15,27 @@ import (
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
 	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, jr_zero, sh_cptr_field, sh_i64,
-	sh_opt_ptr_field, sh_ptr_field, sh_root,
-	sh_shape from "@std/internal/json/shape.ms",
+	sh_members_base, sh_opt_ptr_field, sh_ptr_field, sh_root, sh_shapes_base, sh_u32,
+	sh_u32_raw from "@std/internal/json/shape.ms",
 	member_offset from "@std/internal/json/write.ms",
-	buf_put_slot from "@std/internal/runtime/buf.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",
+	ptr_byte_add, ptr_init from "@std/internal/runtime/mem.ms",
 )
 
 // Decodes a parsed `JsonValue` into a typed value laid out by a shape table.
 
-// The decoder's state: the shape table, two reusable word buffers that `sh_shape` and
-// `sh_member` fill, the current JSON path, and the first mismatch message.
+// The decoder's state: the shape table, cached base pointers into its shape and member
+// arrays, decoded member-name cache, the current JSON path, and the first mismatch
+// message.
 export type Dec {
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	table ConstPtr[Void]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	shapes ConstPtr[Void]
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	members ConstPtr[Void]
 	strict Bool
-	sh List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
-	mem List[UInt32] = [0, 0, 0, 0, 0, 0, 0, 0]
+	names Map[UInt, String] = Map[UInt, String]()
 	path List[String] = []
 	err String = "invalid data"
 }
@@ -60,15 +64,13 @@ type MapCtx {
 
 NO_NAME UInt := 4294967295
 
-fn load_shape(var dc &Dec, idx UInt) Shape {
-	jshape.sh_shape(dc.table, idx, dc.sh)
-
-	w0 := dc.sh[0].to_int()
+fn load_shape(dc &Dec, idx UInt) Shape {
+	sp := jshape.sh_at(dc.shapes, idx * 32).as_const()
+	w0 := sh_u32_raw(sp, 0).to_int()
 	return Shape(
-		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: dc.sh[1].to_uint64(),
-		name: dc.sh[2].to_uint64(), first: dc.sh[3].to_uint64(),
-		count: dc.sh[4].to_uint64(), elem: dc.sh[5].to_uint64(),
-		value: dc.sh[6].to_uint64(), extra: dc.sh[7]
+		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: sh_u32(sp, 4),
+		name: sh_u32(sp, 8), first: sh_u32(sp, 12), count: sh_u32(sp, 16),
+		elem: sh_u32(sp, 20), value: sh_u32(sp, 24), extra: sh_u32_raw(sp, 28)
 	)
 }
 
@@ -122,17 +124,10 @@ fn misfit(var dc &Dec, sp &Shape, val &JsonValue) Bool {
 	)
 }
 
-fn find_member(
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	table ConstPtr[Void],
-	first,
-	cnt UInt,
-	name &String,
-	var mem_buf &List[UInt32]
-) UInt? {
+fn find_member(dc &Dec, first, cnt UInt, name &String) UInt? {
 	for i in 0..cnt {
-		jshape.sh_member(table, first + i, mem_buf)
-		if jshape.sh_str_at(table, mem_buf[0].to_uint64()) == name { return i }
+		mp := jshape.sh_at(dc.members, (first + i) * 32).as_const()
+		if jshape.sh_str_at(dc.table, sh_u32(mp, 0)) == name { return i }
 	}
 
 	return null
@@ -314,13 +309,13 @@ fn fill_bool_key(k_sl Ptr[Void], kn &String) Bool {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn fill_alt_key(var dc &Dec, key &Shape, k_sl Ptr[Void], kn &String) Bool {
-	idx := find_member(dc.table, key.first, key.count, kn, dc.mem)
+	idx := find_member(dc, key.first, key.count, kn)
 	if idx == null { return false }
 
-	jshape.sh_member(dc.table, key.first + idx, dc.mem)
-	if dc.mem[5] != 0 { return false }
+	mp := jshape.sh_at(dc.members, (key.first + idx) * 32).as_const()
+	if sh_u32_raw(mp, 20) != 0 { return false }
 
-	jshape.jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), dc.mem[3])
+	jshape.jr_write_alt_tag(k_sl, key.flags, key.extra.to_uint64(), sh_u32_raw(mp, 12))
 	return true
 }
 
@@ -450,93 +445,97 @@ fn decode_optional(
 
 	nullable := (sp.flags & jshape.SH_FLAG_NULLABLE) != 0
 	off := if nullable { 0 } else { member_offset(sp.extra) }
-	target := if off == 0 { slot } else { data_abi.msstd_sh_add(slot.as_const(), off) }
+	target := if off == 0 { slot } else { ptr_byte_add(slot.as_const(), off) }
 	if not decode_with(dc, sp.elem, val, target, depth + 1) { return false }
 
 	if not nullable { jshape.jr_write_u8(slot, 1) }
 	return true
 }
 
-fn check_unknown_fields(var dc &Dec, fl &Fields, members &Map[String, JsonValue]) Bool {
-	for entry in members {
-		if find_member(dc.table, fl.first, fl.cnt, entry.key, dc.mem) == null {
-			return fail_at(dc, "unknown field")
-		}
-	}
-	return true
-}
-
 // Drops the first `upto` fields of `fl` that were already decoded.
 fn drop_fields(var dc &Dec, fl &Fields, upto UInt) Void {
 	for done in 0..upto {
-		jshape.sh_member(dc.table, fl.first + done, dc.mem)
-
-		e_shape := dc.mem[1].to_uint64()
-		e_off := member_offset(dc.mem[2])
+		mp := jshape.sh_at(dc.members, (fl.first + done) * 32).as_const()
+		e_shape := sh_u32(mp, 4)
+		e_off := member_offset(sh_u32_raw(mp, 8))
 		data_abi.msstd_jr_drop_slot(
-			dc.table, e_shape, data_abi.msstd_sh_add(fl.base.as_const(), e_off)
+			dc.table, e_shape, ptr_byte_add(fl.base.as_const(), e_off)
 		)
 	}
 }
 
-fn decode_field(
-	var dc &Dec, fl &Fields, members &Map[String, JsonValue], i UInt, depth Int
-) Bool {
-	jshape.sh_member(dc.table, fl.first + i, dc.mem)
-
-	f_shape := dc.mem[1].to_uint64()
-	f_off := member_offset(dc.mem[2])
-	f_flags := dc.mem[6].to_int()
-	fname := jshape.sh_str_at(dc.table, dc.mem[0].to_uint64())
-	slot := data_abi.msstd_sh_add(fl.base.as_const(), f_off)
-	child := members.get(fname)
-
-	if child != null {
-		if decode_with(dc, f_shape, child, slot, depth + 1) { return true }
-
-		dc.path.append(f".{fname}")
-		return false
-	}
-
-	has_default := (f_flags & jshape.SH_MEMBER_DEFAULT) != 0
+fn decode_absent_field(var dc &Dec, fl &Fields, i, f_shape, name_off UInt) Int {
+	mp := jshape.sh_at(dc.members, (fl.first + i) * 32).as_const()
+	slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
 	if (
-		has_default
+		(sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0
 		and data_abi.msstd_jr_run_default(
 			dc.table, fl.first + i, slot, fl.base.as_const()
 		) != 0
 	) {
-		return true
+		return 1
 	}
 
 	fs_kind := load_shape(dc, f_shape).kind
-	if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { return true }
+	if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { return 1 }
 
-	return fail_at(dc, f"missing field \"{fname}\"")
+	void fail_at(dc, f"missing field \"{dc.names.get(name_off) or ""}\"")
+	return 0
+}
+
+// Decodes field `i` of `fl`: returns 0 on error, 1 when absent/defaulted, 2 when
+// matched.
+fn decode_field(
+	var dc &Dec, fl &Fields, members &Map[String, JsonValue], i UInt, depth Int
+) Int {
+	mp := jshape.sh_at(dc.members, (fl.first + i) * 32).as_const()
+	name_off := sh_u32(mp, 0)
+	f_shape := sh_u32(mp, 4)
+	if not dc.names.contains(name_off) {
+		dc.names.add(name_off, jshape.sh_str_at(dc.table, name_off))
+	}
+
+	child := members.get(dc.names.get(name_off) or "")
+
+	if child != null {
+		slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
+		if decode_with(dc, f_shape, child, slot, depth + 1) { return 2 }
+
+		dc.path.append(f".{dc.names.get(name_off) or ""}")
+		return 0
+	}
+
+	return decode_absent_field(dc, fl, i, f_shape, name_off)
 }
 
 fn decode_fields_checked(
 	var dc &Dec, fl &Fields, members &Map[String, JsonValue], depth Int
 ) Bool {
-	if dc.strict and not check_unknown_fields(dc, fl, members) { return false }
+	if dc.strict and members.length() > fl.cnt { return fail_at(dc, "unknown field") }
+
+	var matched UInt = 0
 
 	for i in 0..fl.cnt {
-		if not decode_field(dc, fl, members, i, depth) {
+		r := decode_field(dc, fl, members, i, depth)
+
+		if r == 0 {
 			drop_fields(dc, fl, i)
 			return false
 		}
+
+		if r == 2 { matched += 1 }
+	}
+
+	if dc.strict and matched != members.length() {
+		drop_fields(dc, fl, fl.cnt)
+		return fail_at(dc, "unknown field")
 	}
 
 	return true
 }
 
-fn decode_record(
-	var dc &Dec,
-	sp &Shape,
-	val &JsonValue,
-	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	base Ptr[Void],
-	depth Int
-) Bool {
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn decode_rec(var dc &Dec, sp &Shape, val &JsonValue, base Ptr[Void], depth Int) Bool {
 	members := val.as_map()
 	if members == null { return expected_kind(dc, "object", val) }
 
@@ -555,14 +554,13 @@ fn decode_alt_payload(
 	if members.length() != 1 { return fail_at(dc, "object is not a known variant") }
 
 	for entry in members {
-		pidx := find_member(dc.table, sp.first, sp.count, entry.key, dc.mem)
+		pidx := find_member(dc, sp.first, sp.count, entry.key)
 		if pidx == null { return fail_at(dc, "object is not a known variant") }
 
-		jshape.sh_member(dc.table, sp.first + pidx, dc.mem)
-
-		wh_tag := dc.mem[3]
-		wh_first := dc.mem[4].to_uint64()
-		wh_count := dc.mem[5].to_uint64()
+		mp := jshape.sh_at(dc.members, (sp.first + pidx) * 32).as_const()
+		wh_tag := sh_u32_raw(mp, 12)
+		wh_first := sh_u32(mp, 16)
+		wh_count := sh_u32(mp, 20)
 		if wh_count == 0 {
 			return fail_at(
 				dc, f"object does not fit {type_name(dc.table, sp.kind, sp.name)}"
@@ -577,9 +575,9 @@ fn decode_alt_payload(
 			return false
 		}
 
-		fl := Fields(first: wh_first, cnt: wh_count, base: base)
-
-		if not decode_fields_checked(dc, fl, pay_map, depth) {
+		if not decode_fields_checked(
+			dc, Fields(first: wh_first, cnt: wh_count, base: base), pay_map, depth
+		) {
 			dc.path.append(f".{entry.key}")
 			return false
 		}
@@ -596,15 +594,17 @@ fn decode_alt(var dc &Dec, sp &Shape, val &JsonValue, base Ptr[Void], depth Int)
 	name := val.as_string()
 
 	if name != null {
-		pidx := find_member(dc.table, sp.first, sp.count, name, dc.mem)
+		pidx := find_member(dc, sp.first, sp.count, name)
 		if pidx == null {
 			return fail_at(dc, f"{kind_word(val)} is not a known variant")
 		}
 
-		jshape.sh_member(dc.table, sp.first + pidx, dc.mem)
-		if dc.mem[5] != 0 { return misfit(dc, sp, val) }
+		mp := jshape.sh_at(dc.members, (sp.first + pidx) * 32).as_const()
+		if sh_u32_raw(mp, 20) != 0 { return misfit(dc, sp, val) }
 
-		jshape.jr_write_alt_tag(base, sp.flags, sp.extra.to_uint64(), dc.mem[3])
+		jshape.jr_write_alt_tag(
+			base, sp.flags, sp.extra.to_uint64(), sh_u32_raw(mp, 12)
+		)
 		return true
 	}
 
@@ -625,7 +625,7 @@ fn decode_aggregate(
 	boxed := (sp.flags & jshape.SH_FLAG_BOXED) != 0
 	base := if boxed { jshape.jr_alloc(sp.value) } else { slot }
 	ok := if sp.kind == jshape.SH_RECORD {
-		decode_record(dc, sp, val, base, depth)
+		decode_rec(dc, sp, val, base, depth)
 	} else {
 		decode_alt(dc, sp, val, base, depth)
 	}
@@ -677,7 +677,7 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 
 	if (sp.flags & jshape.SH_FLAG_JSON_TREE) != 0 {
 		dst Ptr[JsonValue] := slot
-		buf_put_slot[JsonValue](dst, val.clone())
+		ptr_init[JsonValue](dst, val.clone())
 		return true
 	}
 
@@ -758,7 +758,7 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	if res.status != MS_STATUS_OK { return to_u8(res.status) }
 
 	dst Ptr[JsonValue] := sh_ptr_field(req, READ_OUT)
-	buf_put_slot[JsonValue](dst, res.value)
+	ptr_init[JsonValue](dst, res.value)
 	return to_u8(MS_STATUS_OK)
 }
 
@@ -769,12 +769,14 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 	res := parse_request(req, text)
 	if res.status != MS_STATUS_OK { return to_u8(res.status) }
 
-	var dc = Dec(table: table, strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0)
+	var dc = Dec(
+		table: table, shapes: sh_shapes_base(table), members: sh_members_base(table),
+		strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0
+	)
 	root := sh_root(table)
-	sh_shape(table, root, dc.sh)
-
+	root_sp := load_shape(dc, root)
 	out := sh_ptr_field(req, READ_OUT)
-	jr_zero(out, dc.sh[1].to_uint64())
+	jr_zero(out, root_sp.size)
 	if decode_with(dc, root, res.value, out, 0) { return to_u8(MS_STATUS_OK) }
 
 	err := sh_opt_ptr_field(req, READ_ERR)

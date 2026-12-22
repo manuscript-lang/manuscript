@@ -77,9 +77,18 @@ static MsSpan val_expr(LiftCx *c, MirValue v) { return ms_verify_lift_val_expr(c
 void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *expr) {
   const MsSpan a = val_expr(c, in->args[0]), b = val_expr(c, in->args[1]);
   switch ((MirBin)in->imm.a) {
-  case MB_ADD: ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s + %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr); break;
-  case MB_SUB: ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s - %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr); break;
-  case MB_MUL: ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s * %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr); break;
+  case MB_ADD:
+    if (!is_int_ty(c->m, rty)) { c->failed = true; break; }
+    ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s + %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
+    break;
+  case MB_SUB:
+    if (!is_int_ty(c->m, rty)) { c->failed = true; break; }
+    ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s - %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
+    break;
+  case MB_MUL:
+    if (!is_int_ty(c->m, rty)) { c->failed = true; break; }
+    ms_strbuild_printf(expr, "(MirTyKind.wrap %s (%.*s * %.*s))", ms_lean_ty_kind(c->m, rty), (int)a.len, a.ptr, (int)b.len, b.ptr);
+    break;
   case MB_SDIV: ms_strbuild_printf(expr, "(truncDiv %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
   case MB_SREM: ms_strbuild_printf(expr, "(truncRem %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
   case MB_SMIN: case MB_UMIN: ms_strbuild_printf(expr, "(min %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;

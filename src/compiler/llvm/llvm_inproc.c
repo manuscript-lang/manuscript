@@ -147,6 +147,17 @@ static bool message_failure(char *message, const char *what, MsStrBuild *why) {
   return false;
 }
 
+static bool error_failure(Ref error, const char *what, MsStrBuild *why) {
+  char *message = api.LLVMGetErrorMessage(error);
+  ms_strbuild_append_text(why, what);
+  if (message != NULL) {
+    ms_strbuild_append_text(why, ": ");
+    ms_strbuild_append_text(why, message);
+    api.LLVMDisposeErrorMessage(message);
+  }
+  return false;
+}
+
 bool llvm_load(MsSpan path, MsStrBuild *why) { return load(path, why); }
 
 bool llvm_infers_intrinsics(void) {
@@ -372,7 +383,7 @@ bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsSt
     Ref error = api.LLVMRunPasses(module, settings->pipeline, machine, pass_options);
     api.LLVMDisposePassBuilderOptions(pass_options);
     if (error != NULL) {
-      ok = message_failure(api.LLVMGetErrorMessage(error), "optimizer failed", why);
+      ok = error_failure(error, "optimizer failed", why);
     }
   }
   LlvmInlinedScope *inlined_scopes = NULL;

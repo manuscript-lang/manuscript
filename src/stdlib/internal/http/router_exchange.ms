@@ -9,8 +9,8 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 
 	body_allowed from "@std/internal/http/serve.ms",
-	buf_slot_ref from "@std/internal/runtime/buf.ms",
 	invalid_input, resource_closed from "@std/internal/runtime/errors.ms",
+	ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 // The in-process exchanges and shared state behind `Router.call` and the middleware in
@@ -57,7 +57,7 @@ fn var hold TestExchange.body(limit UInt?) &Bytes! {
 }
 
 fn var TestExchange.close() Void {
-	var state = buf_slot_ref[TestState](self.state)
+	var state = ptr_ref[TestState](self.state)
 	state.closed = true
 }
 
@@ -92,7 +92,7 @@ fn var TestExchange.read(max_bytes UInt?) Bytes?! {
 	var max = requested
 	if max > 65536 { max = 65536 }
 
-	var state = buf_slot_ref[TestState](self.state)
+	var state = ptr_ref[TestState](self.state)
 	if state.closed {
 		return error(resource_closed())
 	}
@@ -130,7 +130,7 @@ fn var TestExchange.send_headers(status Int, headers &HttpHeaders) Void! {
 		return error(invalid_input())
 	}
 
-	var state = buf_slot_ref[TestState](self.state)
+	var state = ptr_ref[TestState](self.state)
 	if state.closed {
 		return error(resource_closed())
 	}
@@ -144,7 +144,7 @@ fn var TestExchange.send_headers(status Int, headers &HttpHeaders) Void! {
 fn var TestExchange.send(status Int, headers &HttpHeaders, body &Bytes) Void! {
 	self.send_headers(status, headers)?
 
-	var state = buf_slot_ref[TestState](self.state)
+	var state = ptr_ref[TestState](self.state)
 	state.complete = true
 	if self.request.method.to_string() == "HEAD" or not body_allowed(status) {
 		return ok()
@@ -160,7 +160,7 @@ fn var TestExchange.upgrade(
 }
 
 fn var TestExchange.write(data &Writable) Void! {
-	var state = buf_slot_ref[TestState](self.state)
+	var state = ptr_ref[TestState](self.state)
 	if state.closed {
 		return error(resource_closed())
 	}
@@ -178,7 +178,7 @@ fn var TestExchange.write(data &Writable) Void! {
 // The response a test exchange collected: 204 with no body when the handler sent
 // nothing.
 export fn finished(state Ptr[TestState]) HttpResponse! {
-	var s = buf_slot_ref[TestState](state)
+	var s = ptr_ref[TestState](state)
 	if not s.sent {
 		return ok(HttpResponse(status: 204, headers: headers(), body: "".to_bytes()))
 	}
@@ -299,7 +299,7 @@ fn counted(status Int, bytes UInt, slot Ptr[TapState]?) Void {
 	state := slot
 
 	if state != null {
-		var s = buf_slot_ref[TapState](state)
+		var s = ptr_ref[TapState](state)
 		if status != 0 { s.status = status }
 		s.bytes += bytes
 	}
@@ -307,7 +307,7 @@ fn counted(status Int, bytes UInt, slot Ptr[TapState]?) Void {
 
 // A copy of the counts held in the slot `state`.
 export fn snapshot(state Ptr[TapState]) TapState {
-	seen := buf_slot_ref[TapState](state)
+	seen := ptr_ref[TapState](state)
 	return TapState(status: seen.status, bytes: seen.bytes)
 }
 

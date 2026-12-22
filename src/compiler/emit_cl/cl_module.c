@@ -47,6 +47,23 @@ cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def) {
 
 static ClCx scratch_cx(ClModule *mod) { return (ClCx){.mod = mod, .module = mod->module, .layouts = mod->layouts}; }
 
+static bool extern_sig_equal(const MirExtern *a, const MirExtern *b) {
+  if (a->ret != b->ret || a->nparams != b->nparams || a->c_abi != b->c_abi || a->variadic != b->variadic || a->nfixed != b->nfixed || a->indirect != b->indirect) return false;
+  for (uint32_t p = 0; p < a->nparams; p++) if (a->params[p].ty != b->params[p].ty) return false;
+  return true;
+}
+
+bool clx_extern_aliased(ClModule *mod, uint32_t external) {
+  const MirModule *module = mod->module; const uint32_t limit = mod->multi ? mod->cgu->nref_externs : external;
+  const MirExtern *def = &module->externs.ptr[external];
+  for (uint32_t i = 0; i < limit; i++) {
+    const uint32_t cand = mod->multi ? mod->cgu->ref_externs[i] : i;
+    if (mod->multi && cand == external) break;
+    if (module->externs.ptr[cand].name == def->name) return !extern_sig_equal(&module->externs.ptr[cand], def);
+  }
+  return false;
+}
+
 cl_func clx_extern_func(ClModule *mod, uint32_t external) {
   if (mod->extern_made[external]) return mod->externs[external];
   const MirModule *module = mod->module; const uint32_t limit = mod->multi ? mod->cgu->nref_externs : external;

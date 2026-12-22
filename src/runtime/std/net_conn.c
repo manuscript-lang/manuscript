@@ -166,7 +166,7 @@ static void release_socket(MsNetCore *c) {
   if (atomic_exchange(&c->released, true)) return;
   const Sock s = sock_of(c);
   if (c->kind == MS_NET_CONNECTION && !c->is_pipe)
-    while (sock_recv(s, scratch, sizeof scratch) > 0) {
+    for (int drain = 0; drain < 4 && sock_recv(s, scratch, sizeof scratch) > 0; drain++) {
     }
   ms_io_edge_forget((int)s, c->id);
   sock_close(s);
@@ -675,6 +675,7 @@ static uint8_t accept_run(const void *handle, int64_t timeout_ns, bool raw, void
   if (h_out != NULL) *h_out = NULL;
   ms_err_set(err, ms_string_empty());
   MsNetCore *l = ms_net_handle_core(handle), *acc = NULL;
+  if (raw && l->tls_ctx != NULL) return MS_STATUS_INVALID_INPUT;
   const uint64_t started = uv_hrtime();
   const int code = accept_one(l, ms_sched_deadline_after(timeout_ns), &acc);
   if (code != 0) return ms_net_finish(code, "accept", err);

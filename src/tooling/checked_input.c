@@ -8,6 +8,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "base/sort.h"
 #include "compiler/hir/hir.h"
 #include "tooling/diag_json.h"
@@ -150,6 +151,7 @@ bool ms_checked_input_load_graph(MsArena *arena, MsCheckedInput *checked, MsSpan
   load.tests = load.tests || target == MS_INPUT_TESTS;
   load.partial = ms_parse_partial;
   load.sources = checked->sources;
+  ms_progress_phase("Loading");
   ms_project_load(arena, input_names(checked), filename, &load, &checked->graph);
   ms_build_time_step(report, "  load", &mark);
   const MsGraph *graph = &checked->graph;
@@ -170,6 +172,7 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
   int64_t total_mark = checked->load_start_ns;
   int64_t mark = ms_clock_ns();
   if (checked->graph.deferred_parse) {
+    ms_progress_phase("Parsing");
     ms_project_finish_parse(arena, input_names(checked), &checked->graph);
     ms_build_time_step(report, "  parse", &mark);
     finding_add_graph(&checked->graph, &checked->findings);
@@ -185,10 +188,14 @@ bool ms_checked_input_finish_check(MsArena *arena, MsCheckedInput *checked, MsIn
       .all_std = checked->all_std,
       .cache = cache,
   };
+  ms_progress_phase("Checking");
   ms_check_graph_with(&checked->program, input_names(checked), graph, &check_options);
   ms_build_time_step(report, "  check", &mark);
-  ms_hir_check(&checked->program);
-  ms_build_time_step(report, "  own", &mark);
+  if (!checked->skip_own) {
+    ms_progress_phase("Checking ownership");
+    ms_hir_check(&checked->program);
+    ms_build_time_step(report, "  own", &mark);
+  }
   ms_build_time_step(report, "frontend", &total_mark);
   checked->checked = true;
   finding_add_check(&checked->program, input_names(checked), &checked->findings);

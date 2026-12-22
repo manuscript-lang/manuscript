@@ -15,9 +15,10 @@ import (
 	http_client_core_close, http_client_core_raw,
 	http_client_send from "@std/internal/http/client.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
-	serve_exchange_close, serve_exchange_headers, serve_exchange_method,
-	serve_exchange_path, serve_exchange_protocol, serve_exchange_query,
-	serve_exchange_read, serve_exchange_send, serve_exchange_send_headers,
+	headers_from_head, serve_exchange_close, serve_exchange_headers,
+	serve_exchange_method, serve_exchange_path, serve_exchange_protocol,
+	serve_exchange_query, serve_exchange_raw_head, serve_exchange_read,
+	serve_exchange_send, serve_exchange_send_headers,
 	serve_exchange_write_bytes from "@std/internal/http/serve_ex.ms",
 	invalid_input, limit_exceeded, within from "@std/internal/runtime/errors.ms",
 	WsUpgradeOptions, web_socket_from, ws_guard_close_now, ws_guard_new,
@@ -747,11 +748,12 @@ fn serve_buffered(
 		method: exchange.method(), path: exchange.path(), query: exchange.query(),
 		body: body, protocol: exchange.protocol()
 	)
+	raw_head := if handle != 0 { serve_exchange_raw_head(handle) } else { null }
 
-	if handle == 0 {
-		request.fields = exchange.headers()
+	if raw_head != null {
+		request.load = () => headers_from_head(raw_head)
 	} else {
-		request.load = () => serve_exchange_headers(handle)
+		request.fields = exchange.headers()
 	}
 
 	return reply(exchange, handler(request))

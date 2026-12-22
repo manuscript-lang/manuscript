@@ -141,6 +141,45 @@ static void check_partition(EntryCase scenario) {
   mir_module_free(&m);
 }
 
+static void check_mi_none_imm_b(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t f = mir_add_file(&m, ms_span_of_text("a.ms"));
+  const uint32_t aligned = add(&m, f, "load_aligned");
+  const uint32_t unaligned = add(&m, f, "load_unaligned");
+  m.entry = add(&m, f, "entry");
+  const MirParam p = {.ty = MIR_PTR, .mode = MM_BORROW};
+  MirFunc fa, fu;
+  mir_func_init(&m, &fa, mir_name(&m, ms_span_of_text("default.1")), &p, 1, MIR_INT);
+  mir_func_init(&m, &fu, mir_name(&m, ms_span_of_text("default.2")), &p, 1, MIR_INT);
+  const MirValue res_a = mir_new_value(&fa, MIR_INT);
+  const MirValue res_u = mir_new_value(&fu, MIR_INT);
+  const uint32_t id_a = mir_add_func(&m, &fa);
+  const uint32_t id_u = mir_add_func(&m, &fu);
+  const MirValue ptr = 0;
+  MirInst ia = {.op = MOP_Load, .imm = {.tag = MI_NONE, .b = 0}, .res = res_a, .loc = MIR_LOC_NONE};
+  MirInst iu = {.op = MOP_Load, .imm = {.tag = MI_NONE, .b = 1}, .res = res_u, .loc = MIR_LOC_NONE};
+  ia.args = MS_ARENA_NEW(&m.arena, MirValue);
+  ia.args[0] = ptr;
+  ia.nargs = 1;
+  iu.args = MS_ARENA_NEW(&m.arena, MirValue);
+  iu.args[0] = ptr;
+  iu.nargs = 1;
+  mir_inst_list_push(&m.funcs.ptr[id_a].blocks.ptr[0].insts, ia);
+  mir_inst_list_push(&m.funcs.ptr[id_u].blocks.ptr[0].insts, iu);
+  edge(&m, aligned, id_a, MOP_Call);
+  edge(&m, unaligned, id_u, MOP_Call);
+  edge(&m, m.entry, aligned, MOP_Call);
+  edge(&m, m.entry, unaligned, MOP_Call);
+  mir_name_symbols(&m);
+  const MsSpan na = ms_names_span(&m.names, m.funcs.ptr[id_a].name);
+  const MsSpan nu = ms_names_span(&m.names, m.funcs.ptr[id_u].name);
+  CHECK(!ms_span_equal(na, nu));
+  /* Neither should need a positional tie-breaker suffix once imm.b is hashed. */
+  CHECK(na.len == nu.len);
+  mir_module_free(&m);
+}
+
 int main(void) {
   check_partition(DIRECT);
   check_partition(WRAPPED);
@@ -151,6 +190,7 @@ int main(void) {
   check_partition(ALWAYS_INLINE);
   check_partition(SMALL_REMAINDER);
   check_generated_names();
+  check_mi_none_imm_b();
   MirModule m;
   mir_module_init(&m);
   const uint32_t a = mir_add_file(&m, ms_span_of_text("a.ms"));

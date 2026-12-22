@@ -302,9 +302,28 @@ theorem length_add_le {α β : Type} [BEq α] (m : MsMap α β) (k : α) (v : β
   simp only [List.length_cons]
   exact Int.ofNat_le.mpr (Nat.succ_le_succ h)
 
+theorem length_add_of_not_contains {α β : Type} [BEq α] [LawfulBEq α]
+    (m : MsMap α β) (k : α) (v : β) (h : MsMap.contains m k = false) :
+    MsMap.length (MsMap.add m k v) = MsMap.length m + 1 := by
+  cases m with
+  | mk es =>
+    unfold MsMap.contains at h
+    unfold MsMap.add MsMap.length
+    simp only [List.length_cons]
+    have hFilt : List.filter (fun p : α × β => !(p.1 == k)) es = es := by
+      induction es with
+      | nil => rfl
+      | cons hd tl ih =>
+        simp only [List.any_cons, Bool.or_eq_false_iff] at h
+        have hNe : (hd.1 == k) = false := h.1
+        simp only [List.filter_cons, hNe, Bool.not_false, ↓reduceIte, ih h.2]
+    rw [hFilt]
+    omega
+
 grind_pattern length_nonneg => MsMap.length m
 grind_pattern length_remove_le => MsMap.length (MsMap.remove m k)
 grind_pattern length_add_le => MsMap.length (MsMap.add m k v)
+grind_pattern length_add_of_not_contains => MsMap.length (MsMap.add m k v)
 
 @[simp] theorem length_add_empty {α β : Type} [BEq α] (k : α) (v : β) :
     MsMap.length (MsMap.add MsMap.empty k v) = 1 := rfl

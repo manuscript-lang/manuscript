@@ -124,32 +124,52 @@ static void test_names_over(void) {
   CHECK(ms_span_is_text(ms_names_span(&over, alpha), "alpha") && ms_span_is_text(ms_names_span(&over, beta), "beta"));
   CHECK(ms_names_count(&over) == base_count + 1001);
   CHECK(ms_names_count(&base) == base_count && !ms_names_find(&base, ms_span_of_text("beta"), &found));
+  MsNames top;
+  ms_names_init_over(&top, &over);
+  CHECK(ms_names_intern(&top, ms_span_of_text("alpha")) == alpha);
+  CHECK(ms_names_intern(&top, ms_span_of_text("beta")) == beta);
+  const MsName gamma = ms_names_intern(&top, ms_span_of_text("gamma"));
+  CHECK(gamma == base_count + 1001 && ms_span_is_text(ms_names_span(&top, gamma), "gamma"));
+  ms_names_free(&top);
   ms_names_free(&over);
   ms_names_free(&base);
 }
 
-static void test_printf_and_path_relative(void) {
+static void test_printf(void) {
   MsStrBuild b = ms_strbuild_new();
-  ms_strbuild_printf(&b, "\\u%04x %%%02X %09d-%llu", 0x1bu, 0x20u, 42, 7ull);
-  CHECK(ms_span_is_text(ms_strbuild_span(&b), "\\u001b %20 000000042-7"));
+  ms_strbuild_printf(&b, "/%d-%lld-%09d-%llu", 42, (long long)1000, 7, (unsigned long long)99);
+  CHECK(ms_span_is_text(ms_strbuild_span(&b), "/42-1000-000000007-99"));
   ms_strbuild_clear(&b);
-  CHECK(ms_path_relative(&b, ms_span_of_text("."), ms_span_of_text("foo")) &&
-        ms_span_is_text(ms_strbuild_span(&b), "foo"));
-  ms_strbuild_clear(&b);
-  CHECK(ms_path_relative(&b, ms_span_of_text("foo"), ms_span_of_text(".")) &&
-        ms_span_is_text(ms_strbuild_span(&b), ".."));
-  ms_strbuild_clear(&b);
-  CHECK(ms_path_relative(&b, ms_span_of_text("."), ms_span_of_text(".")) && ms_span_is_text(ms_strbuild_span(&b), "."));
+  ms_strbuild_printf(&b, "%%%02X \\u%04x %016llx %zd %04d", 0x20u, 0x0au, (unsigned long long)0x1abULL,
+                     (ptrdiff_t)-1234567890LL, -5);
+  CHECK(ms_span_is_text(ms_strbuild_span(&b), "%20 \\u000a 00000000000001ab -1234567890 -005"));
   ms_strbuild_free(&b);
+}
+
+static void test_path_relative(void) {
+  MsStrBuild out = ms_strbuild_new();
+  CHECK(ms_path_relative(&out, ms_span_of_text("."), ms_span_of_text("foo.ms")));
+  CHECK(ms_span_is_text(ms_strbuild_span(&out), "foo.ms"));
+  ms_strbuild_clear(&out);
+  CHECK(ms_path_relative(&out, ms_span_of_text("."), ms_span_of_text(".")));
+  CHECK(ms_span_is_text(ms_strbuild_span(&out), "."));
+  ms_strbuild_clear(&out);
+  CHECK(ms_path_relative(&out, ms_span_of_text("a"), ms_span_of_text(".")));
+  CHECK(ms_span_is_text(ms_strbuild_span(&out), ".."));
+  ms_strbuild_clear(&out);
+  CHECK(ms_path_relative(&out, ms_span_of_text("/a/b"), ms_span_of_text("/a/c/d")));
+  CHECK(ms_span_is_text(ms_strbuild_span(&out), "../c/d"));
+  ms_strbuild_free(&out);
 }
 
 int main(void) {
   test_strings();
   test_builder();
+  test_printf();
+  test_path_relative();
   test_list();
   test_arena();
   test_names();
   test_names_over();
-  test_printf_and_path_relative();
   return failures == 0 ? 0 : 1;
 }

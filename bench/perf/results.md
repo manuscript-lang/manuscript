@@ -6,6 +6,35 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, inline `ptr_byte_add`, single-probe JSON object insert, and cached shape/name lookups (on `53b4904c`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added internal `ptr_byte_add` intrinsic in `@std/internal/runtime/mem.ms` (lowered to `MOP_PtrAdd`, replacing `msstd_sh_add` FFI calls across `shape.ms`, `write.ms`, and `decode.ms`), switched `doc.ms:put_value` to a `ParseState.keys` stack + single-probe `Map.add_default` (eliminating per-member `key.clone()` and double hash probes), cached `shapes`/`members` base pointers and decoded field names in `Dec`, and replaced `check_unknown_fields`'s O(N*M) scan with an O(1) matched-field count:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| jsonsum | 980 | 801 (1.77x Rust) | 4,363.0 M | 3,550.1 M (-18.6%) |
+| jsonrt | 3507 | 2775 (0.87x Go) | - | - |
+
+### 2026-12-22, stream `for ... in text.split(sep)` and `for c in text.chars()` in HIR lowering (on `a5533f7f`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `for c in text.chars()` and `for piece in text.split(sep)` previously materialized the entire `List[String]` before looping when lowered through HIR (`wordfreq` allocated ~480 MB for 30M 1-char strings; `grep` allocated a full line list). HIR now lowers both to streaming cursors (`HIT_STR_CHARS` with an inline ASCII byte fast path + `@leaf msrt_string_char_at` UTF-8 slow path, and `HIT_STR_SPLIT` via `@leaf msrt_string_split_at`) whenever `text`/`sep` are provably unmodified and unmoved in the loop body:
+
+| program | ms before | ms after | rust | ms/rust after |
+|---|---:|---:|---:|---:|
+| wordfreq | 1340 | 641 | 367 | 1.75x |
+| grep | 75 | 67 | 42 | 1.60x |
+| report | 353 | 335 | 342 | 0.98x |
+| treegrep | 59 | 59 | 50 | 1.18x |
+| sortrecords | 671 | 671 | 566 | 1.19x |
+
+### 2026-12-22, known-variant alt drop specialization and `Optional[String]` inline drop check (on `a5533f7f`)
+
+Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `sm_known_alt_drops` in `opt_simplify.c` specializes plain `MOP_Drop` of an alternative value whose active variant is statically known (from `MOP_AltNew` or a dominating single-edge `alt.tag` branch/switch) into `MOP_Release(MI_ALTMASK)`, eliminating drop glue on plain variants and skipping the outer tag switch on owning variants. `lower_str_drops` in `mir_pipeline.c` now guards all `mir_is_str_like` values (including `Optional[String]`, e.g. `Error.kind`) with the inline tag check. Callgrind instructions (`tools/perf-counts.ms`): `guard-resultvar` 17,756,445 to 12,237,168 (-31.1%, fixing #9216), `guard-cleanup` -4.5%, `guard-chains` -4.2%, `guard-maps` -2.7%, `guard-mapinsert` -1.9%, `guard-append-lines` -1.9%, `guard-csvcells` -1.8%, `strings` -1.5%; no regressions across all 23 targets.
+
+### 2026-12-22, direct `String`/`UInt64` hashing, `@leaf` `msrt_string_eq`, and 16-byte `ProbeResult` (on `a5533f7f`)
+
+Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `lower_slot_hash` now calls `@leaf msrt_string_hash` directly for `String` (bypassing `msrt_slot_hash` -> `ms_stack_low` -> `ms_slot_hash`) and mixes `UInt64` inline; `hl_emit_string_cmp` marks `msrt_string_eq` as `leaf = true`; `opt_strfast` marks `string_eq_fast` as `MINL_ALWAYS` and `opt_unwind_sites` runs after `opt_strfast`; and `ProbeResult` is packed from 32 bytes (`sret`) to 16 bytes (register return). Callgrind instructions: `wordfreq` 3,456.7 M to 3,191.9 M (-7.7%, `ms_stack_low`/`msrt_slot_hash`/`ms_slot_hash` eliminated), `jsonsum` 4,500.0 M to 4,362.9 M (-3.0%).
+
 ### 2026-11-29, pure string queries are `@leaf` (on `817d2a9a`)
 
 `contains`, `index_of`, `starts_with`, `count`, `length` and the other read-only string queries can neither fault nor park, but were not marked `@leaf`, so every call (and every inline fast path whose slow call they are) kept an `unwinding` test and its cold exit. Eleven header flags. Callgrind, release `ms` with and without: treegrep -1.6%, grep -0.7%, report -0.3%, the other 20 programs within 0.2%; `.text` shrinks in 7 programs (up to 448 bytes).

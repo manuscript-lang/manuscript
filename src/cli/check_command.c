@@ -12,6 +12,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "base/sort.h"
 #include "compiler/check/program.h"
 #include "compiler/project/project.h"
@@ -437,6 +438,7 @@ static int check_each(MsArena *arena, const CheckOptions *options, const MsStdCa
 static int check_targets(MsArena *arena, const CheckOptions *options, const MsStdCache *std_cache) {
   CheckFixRun run = {0};
   Analysis analysis = {.summaries = ms_strbuild_new()};
+  ms_progress_begin(options->json);
   const size_t passes = 64;
   for (size_t pass = 0; pass < passes; pass++) {
     free_analysis(&analysis);
@@ -452,6 +454,7 @@ static int check_targets(MsArena *arena, const CheckOptions *options, const MsSt
       break;
     }
   }
+  ms_progress_end();
   for (size_t i = 0; i < run.problems.len; i++) {
     finding_list_push(&analysis.findings,
                       (Finding){.file = ms_display_of(arena, run.problems.ptr[i].path), .phase = "resolution",

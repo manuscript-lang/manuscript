@@ -13,7 +13,11 @@
 #include "base/heap_os.h"
 #include "runtime/sys/malloc.h"
 
+#ifdef __aarch64__
+#define MS_MAX_ALIGN 16384u
+#else
 #define MS_MAX_ALIGN 4096u
+#endif
 
 static size_t zone_size(malloc_zone_t *zone, const void *block) {
   (void)zone;
@@ -46,7 +50,7 @@ static void *zone_memalign(malloc_zone_t *zone, size_t alignment, size_t size) {
   return pow2 == 0 ? NULL : zone_malloc(zone, pow2);
 }
 
-static void *zone_valloc(malloc_zone_t *zone, size_t size) { return zone_memalign(zone, 4096, size); }
+static void *zone_valloc(malloc_zone_t *zone, size_t size) { return zone_memalign(zone, MS_MAX_ALIGN, size); }
 
 static void zone_free(malloc_zone_t *zone, void *block) {
   (void)zone;

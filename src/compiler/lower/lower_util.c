@@ -225,7 +225,15 @@ MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, 
 
 MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty) {
   if (ty == MIR_INT) return emit_hash_mix(b, mir_b_binop(b, MOP_Xor, value, mir_b_iconst(b, (int64_t)MS_HASH_K0)));
+  if (ty == MIR_UINT64) {
+    const MirValue as_i = mir_b_emit1(b, MOP_Conv, value, mir_imm_none(), MIR_INT);
+    return emit_hash_mix(b, mir_b_binop(b, MOP_Xor, as_i, mir_b_iconst(b, (int64_t)MS_HASH_K0)));
+  }
   if (ty == MIR_BOOL) return emit_hash_mix(b, mir_b_select(b, value, mir_b_iconst(b, 2), mir_b_iconst(b, 1)));
+  if (ty == MIR_STR) {
+    const MirParam p = {MIR_STR, (uint8_t)MM_BORROW};
+    return mir_b_call_rt1(b, lower_rt_extern(cx, "msrt_string_hash", &p, 1, MIR_INT, true), value);
+  }
   return lower_b_rt2(cx, b, "msrt_slot_hash", mir_b_type_desc(b, ty), mir_b_slot_with(b, ty, value, false), MIR_INT);
 }
 

@@ -34,7 +34,7 @@ typedef struct {
 } MsCommandOut;
 typedef struct MsRun {
   uv_pipe_t pipes[3];
-  bool open[3], opened[3], overflow, timed_out, kept_open;
+  bool open[3], overflow, timed_out, kept_open;
   uv_write_t write;
   uv_timer_t deadline, delay;
   uint8_t *input;
@@ -231,6 +231,7 @@ typedef struct {
   MsSysSpawnOpts opts;
   int parent[3];
   bool attach_run;
+  bool *taken;
 } ChildSpawnOp;
 
 static void child_spawn_op(MsServiceOp *base) {
@@ -253,7 +254,7 @@ static void child_spawn_op(MsServiceOp *base) {
         c->open_handles++;
         r->open[s] = true;
         if (uv_pipe_open(&r->pipes[s], o->parent[s]) == 0)
-          r->opened[s] = true;
+          o->taken[s] = true;
         else
           attached = false;
       } else {
@@ -307,6 +308,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
   int stdio_fd[3];
   int theirs[3] = {-1, -1, -1};
+  bool taken[3] = {false, false, false};
   int rc = 0;
   for (int s = 0; s < 3 && rc == 0; s++) {
     stdio_fd[s] = modes[s] == 1 ? s : -1;
@@ -330,12 +332,13 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
         .prog = p, .cwd = d, .argv = av, .envp = ev, .stdio_fd = {stdio_fd[0], stdio_fd[1], stdio_fd[2]}};
     __builtin_memcpy(op->parent, parent, sizeof op->parent);
     op->attach_run = run != NULL;
+    op->taken = taken;
     rc = ms_service_run_sync(&op->op);
     if (rc != 0) *status = start_fail(rc, "fork/exec ", p, err);
   }
   for (int s = 0; s < 3; s++) {
     close_fd(theirs[s]);
-    if (rc != 0 && (run == NULL || !run->opened[s])) {
+    if (rc != 0 && !taken[s]) {
       close_fd(parent[s]);
       parent[s] = -1;
     }

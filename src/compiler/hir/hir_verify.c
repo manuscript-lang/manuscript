@@ -792,8 +792,11 @@ void hir_rvalue_clear_unused(HirRvalue *rv) {
   case HRV_MAKE_MAP:
     if (!rv->flag) { rv->a = none; rv->b = none; }
     break;
+  case HRV_ITER_INIT:
+    if (rv->op != 1) rv->b = none;
+    break;
   case HRV_USE: case HRV_UNARY: case HRV_CONVERT: case HRV_ADDR_OF: case HRV_TAG:
-  case HRV_LEN: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_REF: case HRV_BENCH_SINK:
+  case HRV_LEN: case HRV_ITER_NEXT: case HRV_REF: case HRV_BENCH_SINK:
     rv->b = none;
     break;
   case HRV_BINARY: case HRV_PROBE:

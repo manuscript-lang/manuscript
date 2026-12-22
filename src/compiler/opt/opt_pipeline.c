@@ -405,7 +405,8 @@ static const OptStep early_steps[] = {
 static const OptStep late_steps[] = {
     STEP(opt_strfuse), STEP(opt_splitview), STEP(opt_unwind_sites), STEP_FN("opt_simplify", opt_simplify_func),
     STEP_FN("opt_lastuse", opt_lastuse_func), STEP_FN("opt_copyelim", opt_copyelim_func),
-    STEP(opt_bytetake), STEP(opt_copyelim_takes), STEP(opt_strfast), STEP_FN("opt_simplify", opt_simplify_func),
+    STEP(opt_bytetake), STEP(opt_copyelim_takes), STEP(opt_strfast), STEP(opt_unwind_sites),
+    STEP_FN("opt_simplify", opt_simplify_func), STEP_FN("opt_known_alt_drops", opt_known_alt_drops_func),
 };
 
 static bool verify_each_step;
@@ -465,6 +466,7 @@ bool mir_optimize_local(MirModule *m, bool verify, MsStrBuild *error) {
   if (!m->single_thread) mir_optimize_prepare_env();
   m->drops_cached = true;
   (void)opt_for_each_func(m, function_step);
+  if (!opt_pass_off("opt_known_alt_drops")) (void)opt_for_each_func(m, opt_known_alt_drops_func);
   if (!verify) return true;
   MirVerifyErrors errors = {0};
   const bool ok = mir_verify_module(m, false, &errors);

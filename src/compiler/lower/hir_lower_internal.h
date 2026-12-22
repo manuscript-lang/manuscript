@@ -153,7 +153,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
 HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
-MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty);
+MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned);
 MirValue hl_load_index(HirLowerCtx *hl, HirLocal idx_loc);
 MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, MirTy *elem_out);
 MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_loc, MirTy *val_out);
@@ -215,7 +215,7 @@ uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *s
                             uint32_t fallback);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
-MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty);
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool owned);
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
 MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);

@@ -922,9 +922,9 @@ static void test_nested_mutating_loops_and_remaining_ops(void) {
 
 static void test_verify_soundness_hardening(void) {
   static const char SRC[] =
-      "import wrapping_add from \"@std/math/bits.ms\"\n"
       "import panic from \"@std/core.ms\"\n"
       "import Bytes from \"@std/bytes.ms\"\n"
+      "import wrapping_add, wrapping_subtract, wrapping_multiply from \"@std/math/bits.ms\"\n"
       "import given, prove from \"@std/test/verify.ms\"\n"
       "type Vault { n Int }\n"
       "fn Vault.invariant() Bool { return self.n >= 0 }\n"
@@ -937,9 +937,13 @@ static void test_verify_soundness_hardening(void) {
       "fn stuck_loop(n Int) Int {\n var i = n\n while i >= 0 { i = i }\n return i\n}\n"
       "fn wrong_dir_loop(n Int) Int {\n var i = 0\n while i < n { i = i - 1 }\n return i\n}\n"
       "fn growing_bound(var xs &List[Int]) UInt {\n var i UInt = 0\n while i < xs.length() {\n  xs.append(1)\n  i = i + 1\n }\n return i\n}\n"
+      "fn wrap_ops(a, b Int) Int { return wrapping_multiply(wrapping_subtract(wrapping_add(a, b), 1), 2) }\n"
+      "fn wrap_loop(n Int) Int {\n var i = 0\n while i < n { i = wrapping_add(i, 1) }\n return i\n}\n"
+      "fn clear_second(x Int, var xs &List[Int]) Void { void x\n xs.clear() }\n"
+      "fn mut_var_coll_idx(var xs &List[Int], i UInt) Int {\n n := xs.length()\n clear_second(0, xs)\n if i < n { return xs[i] }\n return 0\n}\n"
+      "fn mut_bound_slot() Int {\n var n = 10\n var i = 0\n while i < n { n = n + 1\n i = i + 1 }\n return i\n}\n"
       "verify \"typed clear\" {\n"
-      "  var xs = given[List[Int]]()\n  var s = given[Set[Int]]()\n  var m = given[Map[Int, Int]]()\n"
-      "  xs.clear()\n  s.clear()\n  m.clear()\n"
+      "  var xs = given[List[Int]]()\n  var s = given[Set[Int]]()\n  var m = given[Map[Int, Int]]()\n  xs.clear()\n  s.clear()\n  m.clear()\n"
       "  prove(xs.is_empty() and s.is_empty() and m.is_empty())\n"
       "}\n"
       "verify \"unliftable verify\" {\n  panic(\"x\")\n  prove(false)\n}\n"
@@ -965,8 +969,10 @@ static void test_verify_soundness_hardening(void) {
   CHECK(!span_contains(out, "theorem faultFree_calls_panic_") && !span_contains(out, "theorem faultFree_calls_remove_"));
   CHECK(!span_contains(out, "theorem faultFree_unsafe_byte_") && !span_contains(out, "theorem faultFree_stuck_loop_"));
   CHECK(!span_contains(out, "theorem faultFree_wrong_dir_loop_") && !span_contains(out, "theorem faultFree_growing_bound_"));
+  CHECK(!span_contains(out, "theorem faultFree_wrap_loop_") && !span_contains(out, "theorem faultFree_mut_var_coll_idx_"));
+  CHECK(!span_contains(out, "theorem faultFree_mut_bound_slot_") && span_contains(out, "MirTyKind.wrap .int ("));
   CHECK(!span_contains(out, "status := VerifyStatus.assumed, detail := \"counted loop"));
-  CHECK(!span_contains(out, "name := \"calls_panic\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 11, status := VerifyStatus.assumed"));
+  CHECK(!span_contains(out, "name := \"calls_panic\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 10, status := VerifyStatus.assumed"));
   CHECK(span_contains(out, "([] : (List Int))") && span_contains(out, "(MsSet.empty : (MsSet Int))") &&
         span_contains(out, "(MsMap.empty : (MsMap Int Int))"));
 

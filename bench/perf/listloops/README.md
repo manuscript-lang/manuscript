@@ -16,6 +16,18 @@ Element-wise loops over `List[T]` (`for i in 0..n: out[i] = ...`) in GFLOPS (one
 
 Run `ms run bench/perf/tools/listloops.ms -- 7` (best of N). Compare only runs from the same machine.
 
+## Removing `cap == 0` view checks from `Buf` hot writes (2026-12-22)
+
+`perf/list-set-inline` on top of `a5533f7f`; linux/amd64, Intel Xeon 2.30 GHz, four vCPUs, one thread; LLVM 23.1.1; best of 3 (`ms run bench/perf/tools/listloops.ms -- 3`). Removing the redundant `if self.cap == 0 and len != 0 { grow_storage(...) }` branches from `Buf.slot`, `Buf.set_at`, `Buf.replace_at`, and `Buf.swap_at` (mutable `Buf` receivers always own their storage when `len > 0`) restores loop vectorization on `fma32` and `scale64` and cuts `sim` instructions by 18.0% (`2,371M` to `1,944M` Ir) and `hashing` by 6.9% (`1,435M` to `1,336M` Ir):
+
+| Kernel | ms before | ms after | c-sse2 | c-avx2 |
+| --- | ---: | ---: | ---: | ---: |
+| fma32 | 1.02 | 8.23 | 6.21 | 7.94 |
+| scale64 | 0.43 | 3.22 | 2.55 | 3.13 |
+| conv | 0.52 | 1.01 | 1.29 | 1.63 |
+| clamp | 0.42 | 0.78 | 2.56 | 5.08 |
+| intadd | 0.82 | 1.02 | 1.68 | 1.90 |
+
 ## Sized-integer loops and `--cpu native` (2026-12-12)
 
 `claude/project-thread-b7pu1r` on top of 10eca863; linux/amd64, Intel Xeon at 2.10 GHz (AVX2, AVX-512), four vCPUs, one thread; LLVM 23.1.1; best of 5. Source: `sized/src/main.ms` (4096 elements, one operation per element; `fma32` counts two). Build each column with `ms build bench/perf/listloops/sized/ms.toml --build-type <type> [--cpu native]`.

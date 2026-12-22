@@ -79,7 +79,7 @@ static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *
     first = false;
   }
   bool any_mem = false;
-  for (uint32_t p = 0; p < limit; p++) any_mem |= sig->params[p].memory;
+  for (uint32_t p = def->indirect ? 1u : 0u; p < limit; p++) any_mem |= sig->params[p].memory;
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (limit + 1u));
   const uint32_t operands = mir_c_operand_order(sig, limit, order);
   for (uint32_t at = 0; at < operands; at++) {
@@ -239,6 +239,8 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
       }
     } else ms_strbuild_printf(&args, "%sptr %s", ms_strbuild_length(&args) > 0 ? ", " : "", area);
   }
+  char callee[40];
+  if (def->indirect) emit_pointer(cx, inst->args[0], callee, sizeof callee);
   const uint32_t number = cx->next++;
   const MsSpan leaves = emit_leaves(cx, def->ret);
   const EmitLeafKind *kind = sig.ret.pass == MIR_CPASS_PLAIN && leaves.len == 1 ? emit_leaf_kind(leaves.ptr[0]) : NULL;
@@ -254,7 +256,8 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
     ms_strbuild_printf(cx->out, "(%.*s) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr);
     ms_strbuild_free(&fixed);
   }
-  emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
+  if (def->indirect) ms_strbuild_append_text(cx->out, callee);
+  else emit_symbol(cx->out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_printf(cx->out, "(%.*s)\n", (int)ms_strbuild_length(&args), (const char *)ms_strbuild_span(&args).ptr);
   ms_strbuild_free(&args);
   if (narrow && inst->res != MIR_NONE) widen_rt_result(cx, inst->res, leaves.ptr[0]);
@@ -308,7 +311,7 @@ void emit_frame_slots(EmitCx *cx) {
           break;
         }
         const MirExtern *def = &cx->module->externs.ptr[inst->imm.a];
-        for (uint32_t arg = 0; arg < inst->nargs; arg++) {
+        for (uint32_t arg = def->indirect ? 1u : 0u; arg < inst->nargs; arg++) {
           const uint32_t c_bytes = mir_c_slot_bytes(cx->layouts, def, arg);
           if (c_bytes == 0 && emit_rt_direct(cx, def->params[arg].ty)) continue;
           const uint32_t slot = mir_slot_bytes(cx->layouts, def->params[arg].ty), b = c_bytes > slot ? c_bytes : slot;

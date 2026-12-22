@@ -77,12 +77,14 @@ MsNetCore *ms_net_handle_core(const void *h) {
 static void *ms_net_handle_upgraded(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->generation, 1);
+  atomic_store(&c->ends, 1);
   return ms_net_handle_new(c);
 }
 /* One native per operation for every socket handle (connection, datagram socket, listener). */
 void msstd_net_handle_close(const void *h) { ms_net_core_close(ms_net_handle_core(h), true); }
 void msstd_net_handle_close_if_last(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
+  if (atomic_load(&c->closed)) return;
   if (atomic_fetch_sub(&c->ends, 1) == 1) ms_net_core_close(c, true);
 }
 void *msstd_net_handle_share(const void *h) {

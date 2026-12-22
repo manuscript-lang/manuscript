@@ -30,15 +30,12 @@ typedef struct Pending {
 
 MS_LIST_DEFINE(PendingList, pending_list, Pending)
 
-typedef struct Reader Reader;
-
 struct LspInput {
   uv_mutex_t lock;
   uv_cond_t readable, writable;
   Entry *queue; /* a ring that grows */
   size_t capacity, head, count, clients; /* clients: queued frames from CLIENT_SOURCE */
   PendingList pending;
-  Reader *readers;
 };
 
 static MsString id_key(bool is_string, MsSpan id) {
@@ -123,17 +120,17 @@ static void enqueue(LspInput *input, Entry entry) {
   uv_mutex_unlock(&input->lock);
 }
 
-struct Reader {
+struct LspReader {
   LspInput *input;
   FILE *file;
   int source;
   bool track;
+  bool joined;
   uv_thread_t thread;
-  Reader *next;
 };
 
 static void read_loop(void *argument) {
-  Reader *reader = argument;
+  LspReader *reader = argument;
   LspInput *input = reader->input;
   MsStrBuild body = ms_strbuild_new();
   for (;;) {
@@ -149,6 +146,7 @@ static void read_loop(void *argument) {
                            .source = reader->source});
   }
   ms_strbuild_free(&body);
+  if (!reader->joined) ms_free(reader);
 }
 
 LspInput *lsp_input_create(void) {
@@ -163,35 +161,28 @@ LspInput *lsp_input_create(void) {
   return input;
 }
 
-bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track) {
-  Reader *reader = ms_alloc(sizeof *reader);
-  *reader = (Reader){.input = input, .file = file, .source = source, .track = track};
+static LspReader *attach_reader(LspInput *input, FILE *file, int source, bool track, bool joined) {
+  LspReader *reader = ms_alloc(sizeof *reader);
+  *reader = (LspReader){.input = input, .file = file, .source = source, .track = track, .joined = joined};
   if (uv_thread_create(&reader->thread, read_loop, reader) != 0) {
     ms_free(reader);
-    return false;
+    return NULL;
   }
-  uv_mutex_lock(&input->lock);
-  reader->next = input->readers;
-  input->readers = reader;
-  uv_mutex_unlock(&input->lock);
-  return true;
+  return reader;
 }
 
-void lsp_input_join(LspInput *input, int source) {
-  Reader *found = NULL;
-  uv_mutex_lock(&input->lock);
-  for (Reader **pp = &input->readers; *pp != NULL; pp = &(*pp)->next) {
-    if ((*pp)->source == source) {
-      found = *pp;
-      *pp = found->next;
-      break;
-    }
-  }
-  uv_mutex_unlock(&input->lock);
-  if (found != NULL) {
-    (void)uv_thread_join(&found->thread);
-    ms_free(found);
-  }
+LspReader *lsp_input_attach_handle(LspInput *input, FILE *file, int source, bool track) {
+  return attach_reader(input, file, source, track, true);
+}
+
+bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track) {
+  return attach_reader(input, file, source, track, false) != NULL;
+}
+
+void lsp_input_join(LspReader *reader) {
+  if (reader == NULL) return;
+  (void)uv_thread_join(&reader->thread);
+  ms_free(reader);
 }
 
 LspInput *lsp_input_start(FILE *file) {

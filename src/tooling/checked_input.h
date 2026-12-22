@@ -20,6 +20,7 @@ typedef struct MsCheckedInput {
                          `names`, so it must be built over the names of `std_cache` and outlive this input */
   bool all_std;   /* eagerly check every bundled standard module (`ms check --std`; ignores `std_cache`) */
   bool eager_std; /* check imported standard bodies eagerly without checking unused bundled modules */
+  bool skip_own;  /* skip HIR ownership checking when only types, symbols, and occurrences are needed */
   MsNames names; /* unused with `sources`: read `program.names` */
   MsGraph graph;
   MsCheckProgram program;

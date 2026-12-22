@@ -164,7 +164,7 @@ fn Path.delimiter() String {
 // unchanged.
 fn Path.to_namespaced_path() Path {
 	if not self.windows or not self.is_absolute() {
-		return Path(self.text.clone(), true)
+		return Path(self.text.clone(), self.windows)
 	}
 	if self.text.starts_with("\\\\?\\") or self.text.starts_with("\\\\.\\") {
 		return Path(self.text.clone(), true)

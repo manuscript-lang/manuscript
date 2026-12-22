@@ -169,4 +169,4 @@ opaque HttpServing
 opaque HttpWorkerSpec
 opaque HttpWorker
 opaque ServeConn
-opaque MsSpin
+opaque MsMutex

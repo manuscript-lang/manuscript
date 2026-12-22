@@ -23,7 +23,7 @@ enum {
   X(BlockClose, "}", MS_TF_END_OPERAND, 0)                                                                   \
   X(Eof, "EOF", MS_TF_LAYOUT, 0)                                                                             \
   X(Name, "NAME", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                         \
-  X(Number, "NUMBER", MS_TF_END_OPERAND, 0)                                                                  \
+  X(Number, "NUMBER", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                     \
   X(Byte, "BYTE", MS_TF_END_OPERAND, 0)                                                                      \
   X(String, "STRING", MS_TF_END_OPERAND, 0)                                                                  \
   X(And, "and", MS_TF_MAP_PREV, 2)                                                                           \

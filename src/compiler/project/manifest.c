@@ -67,7 +67,6 @@ static size_t read_string(Scanner *s, size_t at, size_t end, MsSpan *value) {
 }
 
 static bool read_key(Scanner *s, size_t *at, size_t end, MsSpan *key) {
-  if (*at >= end) return fail_toml(s, *at, "expected a key");
   const uint8_t first = s->text.ptr[*at];
   if (first == '"' || first == '\'') { *at = read_string(s, *at, end, key); return *at != 0; }
   const size_t start = *at;
@@ -163,7 +162,9 @@ static bool add_field(Scanner *s, int64_t index, size_t at, size_t end) {
   TomlEntryList *entries = &s->document->entries; TomlValueList *values = &s->document->values;
   const size_t first = entries->ptr[index].first, count = entries->ptr[index].count;
   if (ms_project_find_key(values->ptr + first, count, sizeof(TomlValue), field.key) != NULL) return fail_toml(s, field.at.offset - s->bom, "duplicate key");
-  if (count > 0 && first + count != values->len) {
+  if (count == 0) {
+    entries->ptr[index].first = values->len;
+  } else if (first + count != values->len) {
     const size_t moved = values->len;
     for (size_t i = 0; i < count; i++) toml_value_list_push(values, values->ptr[first + i]);
     entries->ptr[index].first = moved;
@@ -225,10 +226,9 @@ static bool read_value(Scanner *s, size_t at, size_t end, TomlEntry *entry) {
     for (; i < end; i++) {
       const uint8_t c = s->text.ptr[i];
       if (quote != 0) {
-        if (quote == '"' && c == '\\' && i + 1 < end) i += 1;
+        if (quote == '"' && c == '\\') { if (i + 1 < end) i++; }
         else if (c == quote) quote = 0;
-      }
-      else if (c == '"' || c == '\'') quote = c;
+      } else if (c == '"' || c == '\'') quote = c;
       else if (c == '#') break;
     }
     while (i > at && ms_ascii_is_blank(s->text.ptr[i - 1])) i--;

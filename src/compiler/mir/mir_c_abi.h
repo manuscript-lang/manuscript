@@ -20,7 +20,7 @@ typedef struct MirCPart { uint8_t kind; uint32_t offset; } MirCPart;
 typedef enum MirCPass { MIR_CPASS_PLAIN, MIR_CPASS_PARTS, MIR_CPASS_ADDRESS, MIR_CPASS_SRET } MirCPass;
 enum { MIR_C_MAX_PARTS = 4 };
 typedef struct MirCArg { uint8_t pass, nparts; bool memory; MirCPart parts[MIR_C_MAX_PARTS]; uint32_t size, align; } MirCArg;
-typedef struct MirCSig { MirCArg ret, *params; bool any_memory; uint8_t free_ints, free_floats; } MirCSig;
+typedef struct MirCSig { MirCArg ret, *params; bool any_memory, indirect; uint8_t free_ints, free_floats; } MirCSig;
 
 bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, bool places_varargs, MirCSig *sig);
 bool mir_c_sig(MirLayouts *layouts, const MirExtern *def, MirCSig *sig);

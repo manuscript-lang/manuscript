@@ -461,10 +461,15 @@ static bool is_word_scalar(uint32_t c) {
   return !((c >= 0x2000 && c <= 0x2BFF) || (c >= 0x3000 && c <= 0x303F));
 }
 
-/* Lowercases text and splits on punctuation, underscores and camelCase. */
+/* Lowercases text and splits on punctuation, underscores and camelCase without heap allocations per word. */
 static MsSpans split_words(MsArena *arena, MsSpan s) {
   MsSpans words = {0};
-  MsStrBuild current = ms_strbuild_new();
+  if (s.len == 0) {
+    return words;
+  }
+  uint8_t *buf = (uint8_t *)ms_arena_alloc(arena, s.len, 1);
+  size_t start = 0;
+  size_t len = 0;
   uint8_t previous = 0;
   for (size_t i = 0; i < s.len; i++) {
     const uint8_t c = s.ptr[i];
@@ -472,21 +477,20 @@ static MsSpans split_words(MsArena *arena, MsSpan s) {
     if (word) {
       const bool upper = c >= 'A' && c <= 'Z';
       const bool prev_lower = previous >= 'a' && previous <= 'z';
-      if (upper && i > 0 && prev_lower && current.bytes.len > 0) {
-        ms_spans_push(arena, &words, ms_message_take_builder(arena, &current));
-        current = ms_strbuild_new();
+      if (upper && i > 0 && prev_lower && len > start) {
+        ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
+        start = len;
       }
-      ms_strbuild_append_byte(&current, upper ? (uint8_t)(c + 32) : c);
-    } else if (current.bytes.len > 0) {
-      ms_spans_push(arena, &words, ms_message_take_builder(arena, &current));
-      current = ms_strbuild_new();
+      buf[len++] = upper ? (uint8_t)(c + 32) : c;
+    } else if (len > start) {
+      ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
+      start = len;
     }
     previous = c;
   }
-  if (current.bytes.len > 0) {
-    ms_spans_push(arena, &words, ms_message_take_builder(arena, &current));
+  if (len > start) {
+    ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
   }
-  ms_strbuild_free(&current);
   return words;
 }
 
@@ -569,6 +573,9 @@ static MsSpans significant_words(MsArena *arena, MsSpan query) {
 static int64_t score_word(MsArena *arena, MsSpan token, MsSpan word, int64_t weight) {
   if (ms_span_equal(token, word)) {
     return weight;
+  }
+  if (ms_text_is_inflection(token, word)) {
+    return weight * 85 / 100;
   }
   if (weight < 50) {
     /* Prose matches: exact word for 3-letter tokens, exact or prefix for 4+. */
@@ -655,13 +662,23 @@ static bool wants_c_ffi(const MsSpans *tokens) {
   return false;
 }
 
-/* Rewards names whose own words the query spells out and penalizes names with extra words it never mentioned. */
+/* Rewards names whose distinct words the query spells out and penalizes extra unmentioned or repeated words. */
 static int64_t name_coverage(const MsSpans *tokens, const Entry *e) {
   int64_t covered = 0;
   for (size_t i = 0; i < e->words.len; i++) {
-    covered += ms_spans_contains(tokens, e->words.ptr[i]) ? 1 : 0;
+    bool duplicate = false;
+    for (size_t prev = 0; prev < i && !duplicate; prev++) {
+      duplicate = ms_span_equal(e->words.ptr[prev], e->words.ptr[i]);
+    }
+    if (!duplicate && ms_spans_contains(tokens, e->words.ptr[i])) {
+      covered++;
+    }
   }
   return 15 * covered - 10 * ((int64_t)e->words.len - covered);
+}
+
+static bool is_member_kind(MsSpan kind) {
+  return ms_span_is_text(kind, "operation") || ms_span_is_text(kind, "field") || ms_span_is_text(kind, "case");
 }
 
 static int64_t compare_matches(uint8_t *env, const uint8_t *a, const uint8_t *b) {
@@ -670,6 +687,11 @@ static int64_t compare_matches(uint8_t *env, const uint8_t *a, const uint8_t *b)
   const MsGuideMatch *y = (const MsGuideMatch *)(const void *)b;
   if (x->score != y->score) {
     return y->score < x->score ? -1 : 1;
+  }
+  const bool xm = is_member_kind(x->kind);
+  const bool ym = is_member_kind(y->kind);
+  if (xm != ym) {
+    return xm ? 1 : -1;
   }
   const bool xp = !ms_span_is_text(x->module, "prelude");
   const bool yp = !ms_span_is_text(y->module, "prelude");
@@ -696,7 +718,6 @@ MsGuideMatches ms_guide_search(MsArena *arena, const MsGuide *guide, MsSpan quer
   limit = limit == 0 ? 5 : limit;
   const Entries index = standard_index(arena, guide);
   const bool allow_c = wants_c_ffi(&tokens);
-  size_t best_strong = 0;
   for (size_t k = 0; k < index.len; k++) {
     const Entry *e = &index.ptr[k];
     int64_t total = 0;
@@ -711,15 +732,11 @@ MsGuideMatches ms_guide_search(MsArena *arena, const MsGuide *guide, MsSpan quer
       }
     }
     /* A partial match must hinge on a name or module word, never on prose alone. */
-    if (matched == 0 || strong < best_strong || (matched < tokens.len && strong == 0)) {
+    if (matched == 0 || (matched < tokens.len && strong == 0)) {
       continue;
     }
-    if (strong > best_strong) {
-      best_strong = strong;
-      matches.len = 0;
-    }
     const bool is_c = ms_span_is_text(e->module, "@std/c.ms") || ms_span_starts_with_text(e->module, "@std/c/");
-    total = total * 10 + (int64_t)matched * 200 + name_coverage(&tokens, e) -
+    total = total * 10 + (int64_t)strong * 500 + (int64_t)matched * 200 + name_coverage(&tokens, e) -
             (int64_t)(e->name.len < 9 ? e->name.len : 9) - (!allow_c && is_c ? 300 : 0);
     MsGuideMatch m = {.module = e->module, .name = e->name, .kind = e->kind, .signature = e->signature,
                       .doc = first_line(arena, e->doc, 120), .path = std_path(arena, e->module, e->name), .score = total};

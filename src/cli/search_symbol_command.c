@@ -30,16 +30,84 @@ static MsSpan clip(MsArena *arena, MsSpan text, size_t limit) {
 /* ---- name_rank: how well a name matches a query ---- */
 
 static MsSpan fold(MsArena *arena, MsSpan s) {
-  MsStrBuild out = ms_strbuild_new();
+  if (s.len == 0) {
+    return (MsSpan){0};
+  }
+  uint8_t *buf = (uint8_t *)ms_arena_alloc(arena, s.len, 1);
+  size_t len = 0;
   for (size_t i = 0; i < s.len; i++) {
     const uint8_t c = s.ptr[i];
     if (c == '_' || c == '.' || c == ' ') {
       continue;
     }
-    ms_strbuild_append_byte(&out, c >= 'A' && c <= 'Z' ? (uint8_t)(c + 32) : c);
+    buf[len++] = c >= 'A' && c <= 'Z' ? (uint8_t)(c + 32) : c;
   }
-  const MsSpan text = ms_message_take_builder(arena, &out);
-  return text;
+  return ms_span_of(buf, len);
+}
+
+static MsSpans split_ident_words(MsArena *arena, MsSpan s) {
+  MsSpans words = {0};
+  if (s.len == 0) {
+    return words;
+  }
+  uint8_t *buf = (uint8_t *)ms_arena_alloc(arena, s.len, 1);
+  size_t start = 0;
+  size_t len = 0;
+  uint8_t prev = 0;
+  for (size_t i = 0; i < s.len; i++) {
+    const uint8_t c = s.ptr[i];
+    const bool alnum = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    if (alnum) {
+      const bool upper = c >= 'A' && c <= 'Z';
+      const bool prev_lower = prev >= 'a' && prev <= 'z';
+      if (upper && i > 0 && prev_lower && len > start) {
+        ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
+        start = len;
+      }
+      buf[len++] = upper ? (uint8_t)(c + 32) : c;
+    } else if (len > start) {
+      ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
+      start = len;
+    }
+    prev = c;
+  }
+  if (len > start) {
+    ms_spans_push(arena, &words, ms_span_of(buf + start, len - start));
+  }
+  return words;
+}
+
+static int word_bag_rank(MsArena *arena, MsSpan name, MsSpan query) {
+  size_t sp = 0;
+  if (!ms_span_find(query, ms_span_of_text(" "), &sp)) {
+    return -1;
+  }
+  const MsSpans qwords = split_ident_words(arena, query);
+  if (qwords.len < 2) {
+    return -1;
+  }
+  const MsSpans nwords = split_ident_words(arena, name);
+  if (nwords.len == 0) {
+    return -1;
+  }
+  bool all_exact = true;
+  for (size_t q = 0; q < qwords.len; q++) {
+    int best = 0;
+    for (size_t n = 0; n < nwords.len; n++) {
+      if (ms_span_equal(nwords.ptr[n], qwords.ptr[q]) || ms_text_is_inflection(nwords.ptr[n], qwords.ptr[q])) {
+        best = 2;
+        break;
+      }
+      if (qwords.ptr[q].len >= 2 && ms_span_starts_with(nwords.ptr[n], qwords.ptr[q])) {
+        best = best < 1 ? 1 : best;
+      }
+    }
+    if (best == 0) {
+      return -1;
+    }
+    all_exact = all_exact && best == 2;
+  }
+  return all_exact ? 1 : 2;
 }
 
 static int loose_rank(MsArena *arena, MsSpan name, MsSpan query) {
@@ -66,7 +134,7 @@ static int loose_rank(MsArena *arena, MsSpan name, MsSpan query) {
   return -1;
 }
 
-/* 0 exact, 1 prefix, 2 substring, 3 ordered subsequence, 4 near miss; -1 means no match. */
+/* 0 exact, 1 prefix/all-words, 2 substring, 3 ordered subsequence, 4 near miss; -1 means no match. */
 int ms_symbol_name_rank(MsArena *arena, MsSpan name, MsSpan query) {
   const MsSpan folded = fold(arena, query);
   MsSpan own = name;
@@ -81,14 +149,38 @@ int ms_symbol_name_rank(MsArena *arena, MsSpan name, MsSpan query) {
   if (other >= 0 && (best < 0 || other < best)) {
     best = other;
   }
+  if (best < 0 || best > 1) {
+    const int bag = word_bag_rank(arena, name, query);
+    if (bag >= 0 && (best < 0 || bag < best)) {
+      best = bag;
+    }
+  }
   return best;
 }
 
 /* ---- the standard-library matches ---- */
 
-static int64_t compare_rank(uint8_t *env, const uint8_t *a, const uint8_t *b) {
+static bool is_member_kind(MsSpan kind) {
+  return ms_span_is_text(kind, "operation") || ms_span_is_text(kind, "field") || ms_span_is_text(kind, "case");
+}
+
+static int64_t compare_described(uint8_t *env, const uint8_t *a, const uint8_t *b) {
   (void)env;
-  return (int64_t)((const Described *)(const void *)a)->rank - (int64_t)((const Described *)(const void *)b)->rank;
+  const Described *x = (const Described *)(const void *)a;
+  const Described *y = (const Described *)(const void *)b;
+  if (x->rank != y->rank) {
+    return (int64_t)x->rank - (int64_t)y->rank;
+  }
+  if (x->is_member != y->is_member) {
+    return x->is_member ? 1 : -1;
+  }
+  if (x->project != y->project) {
+    return x->project ? -1 : 1;
+  }
+  if (x->score != y->score) {
+    return y->score < x->score ? -1 : 1;
+  }
+  return ms_span_compare(x->name, y->name);
 }
 
 static MsSpan format_effects(MsArena *arena, const MsGuideMatch *m) {
@@ -120,7 +212,8 @@ static DescribedList library_matches(MsArena *arena, const MsGuide *guide, MsSpa
     described_list_push(arena, &library,
                         (Described){.name = m->path, .kind = m->kind, .definition = ms_message_format(arena, "std:%S", m->module, (MsSpan){0}),
                                     .type = ms_text_one_spaced(arena, m->signature), .doc = m->doc,
-                                    .effects = format_effects(arena, m), .rank = (size_t)rank});
+                                    .effects = format_effects(arena, m), .rank = (size_t)rank, .score = m->score,
+                                    .is_member = is_member_kind(m->kind)});
   }
   if (words > 1 || (library.len == 0 && project == 0)) {
     /* Words rather than a name: top up with the meaning-based ranking. */
@@ -137,11 +230,12 @@ static DescribedList library_matches(MsArena *arena, const MsGuide *guide, MsSpa
       described_list_push(arena, &library,
                           (Described){.name = m->path, .kind = m->kind, .definition = ms_message_format(arena, "std:%S", m->module, (MsSpan){0}),
                                       .type = ms_text_one_spaced(arena, m->signature), .doc = m->doc,
-                                      .effects = format_effects(arena, m), .rank = 5});
+                                      .effects = format_effects(arena, m), .rank = 5, .score = m->score,
+                                      .is_member = is_member_kind(m->kind)});
     }
   }
   if (library.len > 1) {
-    ms_sort((uint8_t *)library.ptr, library.len, sizeof(Described), compare_rank, NULL);
+    ms_sort((uint8_t *)library.ptr, library.len, sizeof(Described), compare_described, NULL);
   }
   if (library.len > limit) {
     library.len = limit;
@@ -315,7 +409,6 @@ int ms_search_symbol_command(int argc, char **argv) {
   ms_guide_build(&arena, &interned, &guide);
   bool blank = true;
   MsStrBuild joined = ms_strbuild_new();
-  MsStrBuild concatenated = ms_strbuild_new();
   size_t words = names.len;
   for (size_t i = 0; i < names.len; i++) {
     MsSpan t = names.ptr[i];
@@ -324,10 +417,7 @@ int ms_search_symbol_command(int argc, char **argv) {
     }
     ms_strbuild_append_text(&joined, i > 0 ? " " : "");
     ms_strbuild_append(&joined, t);
-    ms_strbuild_append(&concatenated, t);
   }
-  const MsSpan project_query = ms_arena_copy(&arena, ms_strbuild_span(&concatenated));
-  ms_strbuild_free(&concatenated);
   const MsSpan query = ms_arena_copy(&arena, ms_strbuild_span(&joined));
   ms_strbuild_free(&joined);
   if (blank) {
@@ -337,7 +427,8 @@ int ms_search_symbol_command(int argc, char **argv) {
     MsSpan page = {0};
     MsSpan error = {0};
     size_t project_total = 0;
-    DescribedList described = ms_search_project(&arena, project_query, limit, &project_total);
+    MsProjectScan scan = {0};
+    DescribedList described = ms_search_project_scan(&arena, query, limit, &scan, &project_total);
     bool exact = false;
     for (size_t i = 0; i < described.len; i++) {
       exact = exact || described.ptr[i].rank == 0;
@@ -345,10 +436,17 @@ int ms_search_symbol_command(int argc, char **argv) {
     if (words == 1 && !json && !exact && ms_guide_page(&arena, &guide, query, &page, &error)) {
       (void)fwrite(page.ptr, 1, page.len, stdout);
     } else {
-      const DescribedList library = library_matches(&arena, &guide, query, words, limit - described.len, described.len);
+      const DescribedList library = library_matches(&arena, &guide, query, words, limit, described.len);
       for (size_t i = 0; i < library.len; i++) {
         described_list_push(&arena, &described, library.ptr[i]);
       }
+      if (described.len > 1) {
+        ms_sort((uint8_t *)described.ptr, described.len, sizeof(Described), compare_described, NULL);
+      }
+      if (described.len > limit) {
+        described.len = limit;
+      }
+      ms_search_project_describe(&arena, &scan, described.ptr, described.len);
       if (json) {
         print_json(&arena, query, &described, project_total);
       } else if (described.len == 0) {

@@ -146,7 +146,7 @@ static bool place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *f
                                     HirPlaceId pid) {
   const HirPlace p = fn->places.ptr[pid];
   const uint16_t flags = fn->locals.ptr[p.root].flags;
-  if ((flags & HIR_LF_ALIAS) != 0) return false;
+  if ((flags & HIR_LF_ALIAS) != 0 || hir_local_is_captured(fn, p.root)) return false;
   if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0 &&
       !((flags & HIR_LF_VAR) != 0 && p.proj_len > 0 &&
         ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty))) {
@@ -895,7 +895,9 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
 
   has_in[0] = 1;
   for (uint32_t i = 0; i < nplaces; i++) {
-    if (fn->places.ptr[i].root < fn->nparams && pix.track_move[i]) sparse_push(&arena, &in_st[0], i, HSTATE_LIVE);
+    const HirLocal root = fn->places.ptr[i].root;
+    if ((root < fn->nparams || hir_local_is_captured(fn, root)) && pix.track_move[i])
+      sparse_push(&arena, &in_st[0], i, HSTATE_LIVE);
   }
 
   bool changed = true;
@@ -982,9 +984,7 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
       hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = param_live, .local = flags[p]});
     }
   }
-  for (size_t pk = 0; pk < parked.len; pk++) {
-    hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .local = parked.ptr[pk].flag});
-  }
+  for (size_t pk = 0; pk < parked.len; pk++) hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .local = parked.ptr[pk].flag});
   hir_parked_close_list_free(&parked);
   if (init_flags.len > 0) {
     HirBlockData *entry = &fn->blocks.ptr[0];
@@ -992,7 +992,6 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
     hir_stmt_list_free(&entry->stmts);
     entry->stmts = init_flags;
   }
-
   if (stats != NULL) stats->funcs++;
   active_borrow_list_free(&borrow_sites);
   ms_arena_free(&arena);

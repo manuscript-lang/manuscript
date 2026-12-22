@@ -10,6 +10,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "base/strbuild.h"
 #include "tooling/diag_json.h"
 #include "tooling/checked_input.h"
@@ -174,8 +175,10 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
   MsCheckedInput checked = {0};
   int status = 0;
   bool linked_from_cache = false;
+  ms_progress_begin(invocation->json);
   const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
   if (!ms_checked_input_load_graph(arena, &checked, invocation->filename, MS_INPUT_PROGRAM, &load)) {
+    ms_progress_end();
     report.source_root = checked.graph.source_root;
     if (invocation->json) {
       print_document(&report, &(BuildOutcome){.findings = &checked.findings});
@@ -196,14 +199,17 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
           .static_libc = invocation->static_libc, .cpu = invocation->cpu};
       if (ms_pipeline_try_link_cached(&cache_req, &cache_error)) {
         linked_from_cache = true;
+        ms_progress_end();
         status = write_build_metadata(&report);
       } else if (cache_error.len > 0) {
         linked_from_cache = true;
+        ms_progress_end();
         status = fail(&report, "build", cache_error);
       }
     }
     if (!linked_from_cache) {
       if (!ms_checked_input_finish_check(arena, &checked, MS_INPUT_PROGRAM, NULL)) {
+        ms_progress_end();
         if (invocation->json) {
           print_document(&report, &(BuildOutcome){.findings = &checked.findings});
         } else {
@@ -211,12 +217,14 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
         }
         status = STATUS_FAILED;
       } else if (ms_path_kind(report.output) == MS_PATH_DIRECTORY) {
+        ms_progress_end();
         ms_span_write(stderr, ms_message_format(arena, "-o %S is a directory; pass a file path (e.g. -o %S/program)\n",
                                                 report.display, report.display));
         status = STATUS_USAGE;
       } else {
         const MsSpan protect = protected_output(&report, checked.graph.project_root);
         if (protect.len > 0) {
+          ms_progress_end();
           ms_span_write(stderr, ms_message_format(arena, "-o %S would overwrite %S; choose a different executable path\n",
                                                   report.display, protect));
           status = STATUS_USAGE;
@@ -226,6 +234,7 @@ static int build(MsArena *arena, const MsInvocation *invocation) {
       }
     }
   }
+  ms_progress_end();
   if (status == 0 && invocation->json) {
     print_document(&report, &(BuildOutcome){.completed = true});
   } else if (status == 0) {

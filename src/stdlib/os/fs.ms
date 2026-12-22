@@ -909,9 +909,10 @@ export fn write_atomic(path &PathLike, data &Writable) Promise[Void] {
 }
 
 // Moves a file or tree from `source` to `destination`, across filesystems too. It
-// renames when it can. When the rename fails with EIO, as a move across devices does,
-// it copies the tree, then removes `source`, and removes the partial copy if copying
-// fails. The copy fallback does not replace an existing destination and returns EEXIST.
+// renames when it can. When the rename fails with EXDEV, as a move across devices
+// does, it copies the tree, then removes `source`, and removes the partial copy if
+// copying fails. The copy fallback does not replace an existing destination and
+// returns EEXIST.
 // ms: effect std.fs.write
 // ms: effect std.fs.delete
 export fn move(source, destination &PathLike) Void! {
@@ -919,7 +920,7 @@ export fn move(source, destination &PathLike) Void! {
 	if renamed.is_ok() { return renamed }
 
 	cause := renamed.err()
-	if cause.kind == "EIO" {
+	if cause.kind == "EXDEV" {
 		return fs_move_by_copy(source.path_text(), destination.path_text(), cause)
 	}
 

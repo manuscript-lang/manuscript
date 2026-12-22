@@ -37,6 +37,7 @@ typedef struct Worker {
 typedef struct Supervisor {
   LspInput *events;
   Worker *worker;
+  LspReader *worker_reader;
   FILE *to_worker, *from_worker;
   int generation;
   InflightList inflight;
@@ -124,7 +125,9 @@ static bool start_worker(Supervisor *s) {
   s->from_worker = fdopen(from_child[0], "rb");
   s->generation++;
   if (s->log) (void)fprintf(stderr, "ms-lsp: worker %d started\n", worker->process.pid);
-  return s->to_worker != NULL && s->from_worker != NULL && lsp_input_attach(s->events, s->from_worker, s->generation, false);
+  if (s->to_worker == NULL || s->from_worker == NULL) return false;
+  s->worker_reader = lsp_input_attach_handle(s->events, s->from_worker, s->generation, false);
+  return s->worker_reader != NULL;
 }
 
 /* Waits for the worker to end and releases it. Returns whether it ended with status 0. */
@@ -137,10 +140,9 @@ static bool reap_worker(Supervisor *s) {
   const bool clean = worker->status == 0 && !worker->signaled;
   ms_free(worker);
   s->worker = NULL;
-  if (s->from_worker != NULL) {
-    lsp_input_join(s->events, s->generation);
-    (void)fclose(s->from_worker);
-  }
+  lsp_input_join(s->worker_reader);
+  s->worker_reader = NULL;
+  if (s->from_worker != NULL) (void)fclose(s->from_worker);
   s->from_worker = NULL;
   if (s->to_worker != NULL) (void)fclose(s->to_worker);
   s->to_worker = NULL;
