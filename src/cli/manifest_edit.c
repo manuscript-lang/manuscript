@@ -119,7 +119,7 @@ static void add_entry(MsArena *arena, const Lines *lines, const TomlDocument *do
   if (has_header) {
     at = items.bound[items.keys + 1];
     for (size_t k = 0; k < items.keys; k++) {
-      if (doc->entries.ptr[items.entry[k]].kind == TOML_TABLE) {
+      if (doc->entries.ptr[items.entry[k]].kind == TOML_TABLE && items.bound[k + 1] < at) {
         at = items.bound[k + 1];
         break;
       }
@@ -207,6 +207,8 @@ static bool mark_removal(MsArena *arena, const Lines *lines, const TomlDocument 
     const size_t hdr = entry->key_at.line - 1;
     from = prefix_start(lines, hdr, 0);
     to = subtable_end_line(lines, hdr);
+  } else if (to > items.bound[items.keys + 1]) {
+    to = items.bound[items.keys + 1];
   }
   for (size_t line = from; line < to; line++) drop[line] = true;
   return true;
