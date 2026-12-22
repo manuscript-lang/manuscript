@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, static space-slice fast path in `String.pad_start` and `String.pad_end` (on `8f6a9536`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`report` 50k lines). `String.pad_start` and `String.pad_end` in `src/stdlib/core/core.ms` previously called `padding.repeat(missing)` (via `msrt_string_repeat`) before concatenating even for short space padding. Fast-pathing `missing <= 32 and padding == " "` with `PAD_SPACES.view(0, missing)` eliminates `msrt_string_repeat` and temporary fill allocations:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| report | 325 / 376 | 277 / 303 (-15.0% min, -19.5% med) | 96.4 M | 83.8 M (-13.0%) |
+
 ### 2026-12-22, 16-lane SIMD pair probe in `ms_find_short` and direct `memchr` in `msrt_string_split_at` (on `e415f9b2`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 7 alternating runs (min / median) and Callgrind `Ir`. Added a portable 16-lane two-byte SIMD pair probe (`needle[0]` + `needle[k1]`) to `ms_find_short` in `src/base/search.c` when `m >= 2` and `n - m >= 15` (skipping single-byte false hits such as spaces in log lines), and fast-pathed 1-byte separators in `msrt_string_split_at` (`src/runtime/core/string_text.c`) with `__builtin_memchr` instead of constructing an `MsNeedle` and calling `ms_needle_find`:
