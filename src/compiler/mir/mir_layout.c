@@ -510,13 +510,15 @@ static bool take_plain(MirLayouts *layouts, MirTy ty, bool floats_in_ints, CRegs
 bool mir_c_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi abi, bool places_varargs, MirCSig *sig) {
   const MirModule *module = layouts->module;
   if (!def->c_abi) return false;
+  const uint32_t first = def->indirect ? 1u : 0u;
   bool any = (places_varargs && def->variadic) || mir_is_c_struct(module, def->ret);
-  for (uint32_t p = 0; p < def->nparams && !any; p++) any = mir_is_c_struct(module, def->params[p].ty);
+  for (uint32_t p = first; p < def->nparams && !any; p++) any = mir_is_c_struct(module, def->params[p].ty);
   if (!any) return false;
   const CRegs all = abi == MIR_CABI_SYSV ? (CRegs){6, 8, 0, 0} : (CRegs){8, 8, 0, 0}; CRegs regs = all;
-  sig->ret = (MirCArg){.pass = MIR_CPASS_PLAIN}; sig->any_memory = false;
+  sig->ret = (MirCArg){.pass = MIR_CPASS_PLAIN}; sig->any_memory = false; sig->indirect = def->indirect;
+  if (def->indirect && def->nparams > 0) sig->params[0] = (MirCArg){.pass = MIR_CPASS_PLAIN};
   if (mir_is_c_struct(module, def->ret)) classify_struct(layouts, def->ret, abi, &sig->ret, &regs, true);
-  for (uint32_t p = 0; p < def->nparams; p++) {
+  for (uint32_t p = first; p < def->nparams; p++) {
     const MirTy ty = def->params[p].ty; MirCArg *arg = &sig->params[p]; *arg = (MirCArg){.pass = MIR_CPASS_PLAIN};
     if (mir_is_c_struct(module, ty)) classify_struct(layouts, ty, abi, arg, &regs, false);
     else if (places_varargs && def->variadic && p >= def->nfixed && mir_c_vararg_stack_only(abi)) arg->memory = true;
@@ -544,11 +546,12 @@ uint32_t mir_c_slot_bytes(MirLayouts *layouts, const MirExtern *def, uint32_t pa
 }
 
 uint32_t mir_c_operand_order(const MirCSig *sig, uint32_t nparams, uint32_t *order) {
+  const uint32_t first = sig->indirect ? 1u : 0u;
   uint32_t count = 0;
-  for (uint32_t p = 0; p < nparams; p++) if (!sig->params[p].memory) order[count++] = p;
+  for (uint32_t p = first; p < nparams; p++) if (!sig->params[p].memory) order[count++] = p;
   if (!sig->any_memory) return count;
   order[count++] = MIR_C_FILLERS;
-  for (uint32_t p = 0; p < nparams; p++) if (sig->params[p].memory) order[count++] = p;
+  for (uint32_t p = first; p < nparams; p++) if (sig->params[p].memory) order[count++] = p;
   return count;
 }
 
@@ -557,7 +560,7 @@ static bool plain_ok(MirLayouts *layouts, MirTy type) {
 }
 bool mir_c_plain_ok(MirLayouts *layouts, const MirExtern *def, const MirCSig *sig) {
   bool ok = sig->ret.pass != MIR_CPASS_PLAIN || plain_ok(layouts, def->ret);
-  for (uint32_t p = 0; ok && p < def->nparams; p++) ok = sig->params[p].pass != MIR_CPASS_PLAIN || plain_ok(layouts, def->params[p].ty);
+  for (uint32_t p = def->indirect ? 1u : 0u; ok && p < def->nparams; p++) ok = sig->params[p].pass != MIR_CPASS_PLAIN || plain_ok(layouts, def->params[p].ty);
   return ok;
 }
 

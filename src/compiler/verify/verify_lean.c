@@ -609,19 +609,38 @@ static bool is_closed_world_method(const MirModule *m, uint32_t iid, uint32_t sl
   return count > 0;
 }
 
-static bool slot_mutated_in_func(const MirFunc *fn, MirValue slot_ptr) {
+static bool slot_mutated_in_func(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals, MirValue slot_ptr) {
+  const bool is_local_slot = slot_ptr < nvals && defs[slot_ptr] != NULL && defs[slot_ptr]->op == MOP_Slot;
+  bool saw_load = false;
   uint32_t stores = 0;
   for (size_t bi = 0; bi < fn->blocks.len; bi++) {
     const MirBlockData *blk = &fn->blocks.ptr[bi];
     for (size_t ii = 0; ii < blk->insts.len; ii++) {
       const MirInst *in = &blk->insts.ptr[ii];
-      if (in->op == MOP_Store && in->nargs >= 1 && in->args[0] == slot_ptr) {
-        if (++stores > 1 || bi != 0) return true;
+      if (in->op == MOP_Load && in->nargs >= 1 && in->args[0] == slot_ptr) { saw_load = true; continue; }
+      if (in->op == MOP_Store && in->nargs >= 2 && in->args[0] == slot_ptr && in->args[1] != slot_ptr) {
+        if (!is_local_slot || bi != 0 || saw_load || ++stores > 1) return true;
+        continue;
       }
-      if (in->op == MOP_Call && in->nargs >= 1 && in->args[0] == slot_ptr) return true;
+      for (uint32_t ai = 0; ai < in->nargs; ai++) if (in->args[ai] == slot_ptr) return true;
+    }
+    const MirTerm *t = &blk->term;
+    if (t->value == slot_ptr) return true;
+    for (uint32_t ti = 0; ti < mir_term_ntargets(t); ti++) {
+      const MirTarget *tg = mir_term_target_const(t, ti);
+      for (uint32_t ai = 0; ai < tg->nargs; ai++) if (tg->args[ai] == slot_ptr) return true;
     }
   }
   return false;
+}
+
+static bool unsigned_fits_ty(const MirModule *m, MirTy src_ty, MirTy dst_ty) {
+  const MirTyKind sk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(src_ty))->kind;
+  const MirTyKind dk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(dst_ty))->kind;
+  if (sk == MK_UINT8) return dk == MK_UINT8 || dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT16 || dk == MK_INT32 || dk == MK_INT;
+  if (sk == MK_UINT16) return dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT32 || dk == MK_INT;
+  if (sk == MK_UINT32) return dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT;
+  return sk == MK_UINT64 && dk == MK_UINT64;
 }
 
 static bool same_coll_source(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals, MirValue a, MirValue b) {
@@ -637,7 +656,7 @@ static bool same_coll_source(const MirFunc *fn, const MirInst *const *defs, uint
   if (a < nvals && b < nvals && defs[a] != NULL && defs[b] != NULL &&
       defs[a]->op == MOP_Load && defs[b]->op == MOP_Load &&
       defs[a]->nargs >= 1 && defs[b]->nargs >= 1) {
-    return defs[a]->args[0] == defs[b]->args[0] && !slot_mutated_in_func(fn, defs[a]->args[0]);
+    return defs[a]->args[0] == defs[b]->args[0] && !slot_mutated_in_func(fn, defs, nvals, defs[a]->args[0]);
   }
   return false;
 }
@@ -649,11 +668,16 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
   const MirValue coll = call_in->args[0];
   const MirValue idx = call_in->args[1];
   const MirValue idx_u = strip_int_conv(defs, nvals, idx);
+  const MirTy idx_ty = mir_value_ty(fn, idx);
+  const MirTy idx_u_ty = mir_value_ty(fn, idx_u);
+  const bool idx_unsigned = is_unsigned_ty(m, idx_ty);
+  const bool idx_u_fits = unsigned_fits_ty(m, idx_u_ty, idx_ty);
+  const bool idx_u_u64_to_int =
+      mir_ty_data(m, mir_ty_unscoped(idx_u_ty))->kind == MK_UINT64 &&
+      mir_ty_data(m, mir_ty_unscoped(idx_ty))->kind == MK_INT;
   int64_t ic = 0;
-  const bool idx_nonneg = is_unsigned_ty(m, mir_value_ty(fn, idx)) ||
-                          is_unsigned_ty(m, mir_value_ty(fn, idx_u)) ||
-                          (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
-  if (!idx_nonneg) return false;
+  const bool idx_nonneg = idx_unsigned || idx_u_fits || (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
+  if (!idx_nonneg && !idx_u_u64_to_int) return false;
   for (uint32_t lv = 0; lv < nvals; lv++) {
     const MirInst *ld = defs[lv];
     if (ld == NULL || !mir_call_fn(ld) || ld->imm.a >= m->funcs.len || ld->nargs < 1) continue;
@@ -662,8 +686,11 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
                                                        : ms_names_span(&m->names, lfn->name);
     if (!ms_span_is_text(dname, "Bytes.length") && !ms_span_is_text(dname, "List.length")) continue;
     if (!same_coll_source(fn, defs, nvals, ld->args[0], coll)) continue;
-    if (dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, lv, is_unsigned_ty(m, mir_value_ty(fn, idx))) ||
-        dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, lv, is_unsigned_ty(m, mir_value_ty(fn, idx_u)))) {
+    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, lv, idx_unsigned)) {
+      return true;
+    }
+    if ((idx_u_fits || (idx_u_u64_to_int && is_unsigned_ty(m, mir_value_ty(fn, lv)))) &&
+        dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, lv, true)) {
       return true;
     }
   }
