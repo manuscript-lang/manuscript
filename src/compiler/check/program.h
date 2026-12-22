@@ -42,7 +42,7 @@ typedef struct MsModuleInfo {
   MsFacts facts, constant_scratch;
   MsSpan source;
   struct MsSourceFile *source_file;
-  bool generated, missing, from_package;
+  bool generated, missing, from_package, from_dependency, has_package_cap;
   const MsSpan *package_effects;
   size_t package_effect_count;
   uint32_t symbols_from, symbols_to;

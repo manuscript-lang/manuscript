@@ -387,18 +387,30 @@ void ms_check_graph_with(MsCheckProgram *program, MsNames *names, const MsGraph 
       MsStrBuild id = ms_strbuild_new(); ms_std_path(&id, m->std_name);
       info->id = ms_names_intern(names, ms_strbuild_span(&id)); ms_strbuild_free(&id);
     }
+    bool matched_pkg = false;
     for (size_t p = 0; p < graph->package_count; p++) {
       const MsGraphPackage *pkg = &graph->packages[p];
       const bool match = pkg->prefix.len > 0 && ms_span_starts_with(m->name, pkg->prefix) &&
                          (m->name.len == pkg->prefix.len || pkg->prefix.ptr[pkg->prefix.len - 1] == '/' || m->name.ptr[pkg->prefix.len] == '/');
-      if (!pkg->member && match) {
-        info->from_package = true; info->package_effect_count = pkg->effect_count;
+      if (match) {
+        matched_pkg = true;
+        info->from_dependency = true; info->from_package = !pkg->member; info->has_package_cap = true;
+        info->package_effect_count = pkg->effect_count;
         if (pkg->effect_count > 0) {
           MsSpan *copy = MS_ARENA_NEW_ARRAY(&program->arena, MsSpan, pkg->effect_count);
           for (size_t e = 0; e < pkg->effect_count; e++) copy[e] = ms_arena_copy(&program->arena, pkg->effects[e]);
           info->package_effects = copy;
         }
         break;
+      }
+    }
+    if (!matched_pkg && graph->has_effects && m->std_name.len == 0 &&
+        !ms_span_ends_with_text(m->name, "_test.ms") && !ms_span_ends_with_text(m->name, "_bench.ms")) {
+      info->has_package_cap = true; info->package_effect_count = graph->effect_count;
+      if (graph->effect_count > 0) {
+        MsSpan *copy = MS_ARENA_NEW_ARRAY(&program->arena, MsSpan, graph->effect_count);
+        for (size_t e = 0; e < graph->effect_count; e++) copy[e] = ms_arena_copy(&program->arena, graph->effects[e]);
+        info->package_effects = copy;
       }
     }
   }

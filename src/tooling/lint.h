@@ -17,6 +17,7 @@ typedef struct MsLintFinding {
   MsSpan file;
   MsPos pos;
   MsSpan message;
+  bool unsuppressible; /* package effect caps cannot be silenced by [lint.rules] or `// ms: allow` */
   bool has_fix; /* an edit `ms check --only lint --fix` applies: replace [fix_pos, fix_end) with `replacement` */
   MsPos fix_pos, fix_end;
   MsSpan replacement;

@@ -62,8 +62,9 @@ typedef struct MsGraph {
   MsSpan entry, source_root, project_root, configuration, manifest_file;
   MsPos manifest_position;
   MsGraphPackage *packages; size_t package_count;
+  const MsSpan *effects; size_t effect_count;
   const MsSpan *link_files; size_t link_count;
-  MsLintConfig lint; bool library, deferred_parse;
+  MsLintConfig lint; bool library, deferred_parse, has_effects;
   MsParsePartialFn partial;
 } MsGraph;
 

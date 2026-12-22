@@ -52,6 +52,7 @@ typedef struct MsManifest {
   LintSettingList lint_settings;
   LintBannedList lint_banned;
   const MsSpan *effects; size_t neffects;
+  bool has_effects, has_link;
 } MsManifest;
 
 MS_NODISCARD bool ms_manifest_read(MsArena *arena, MsSpan filename, MsManifest *out, MsProjectError *error);

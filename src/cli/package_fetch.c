@@ -257,14 +257,28 @@ static bool ms_package_validate(MsArena *arena, MsSpan key, MsSpan directory, Ms
   if (!ms_manifest_read(arena, manifest_path, &manifest, &problem)) {
     *error = ms_message_format(arena, "package %S: %S", key,
                                without_directory(arena, ms_project_error_text(arena, &problem), directory));
+    ms_manifest_free(&manifest);
     return false;
   }
-  if (manifest.entry.len != 0) {
+  const bool has_entry = manifest.entry.len != 0;
+  const bool has_embeds = manifest.embeds.len != 0;
+  const bool has_link = manifest.has_link;
+  const bool has_local = manifest.path_dependencies.len != 0 || manifest.is_workspace;
+  ms_manifest_free(&manifest);
+  if (has_entry) {
     *error = ms_message_format(arena, "package %S has an entry; a package is a library, so remove entry", key);
     return false;
   }
-  if (manifest.embeds.len != 0) {
+  if (has_embeds) {
     *error = ms_message_format(arena, "package %S declares [embed]; a package holds source only", key);
+    return false;
+  }
+  if (has_link) {
+    *error = ms_message_format(arena, "package %S declares [link]; a package holds source only", key);
+    return false;
+  }
+  if (has_local) {
+    *error = ms_message_format(arena, "package %S uses a path dependency or [workspace]; a fetched package depends on urls only", key);
     return false;
   }
   MsDirEntryList entries = {0};

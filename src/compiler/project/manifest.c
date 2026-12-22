@@ -394,7 +394,10 @@ static bool project_entry(Reader *r, const TomlEntry *entry) {
   static const char *const KEYS[] = {"name", "source", "entry", "version", "effects"};
   const size_t k = find_name(entry->key, KEYS, MS_COUNT_OF(KEYS));
   if (k == MS_COUNT_OF(KEYS)) return failf(r, entry->key_at, "unknown project key %S; [project] accepts name, source, entry, version, and effects", entry->key);
-  if (k == 4) return string_list(r, entry, ms_span_of_text("effects"), &EFFECT_LIST, &r->out->effects, &r->out->neffects);
+  if (k == 4) {
+    r->out->has_effects = true;
+    return string_list(r, entry, ms_span_of_text("effects"), &EFFECT_LIST, &r->out->effects, &r->out->neffects);
+  }
   MsSpan value = {0}, why = {0};
   if (!text_value(r, entry, &value)) return false;
   if (k == 3) {
@@ -513,6 +516,7 @@ static bool read_tables(Reader *r) {
       return failf(r, table->at, "unsupported manifest table [%S]; ms.toml supports only [project], [workspace], [aliases], [embed], [dependencies], [effects], [lint] and [link]: %s",
                    table->name, ms_span_is_text(table->name, "package") ? "rename it to [project] with name, source, and entry" : "ms.toml has no other tables");
     r->out->is_workspace |= sec == SEC_WORKSPACE;
+    r->out->has_link |= sec == SEC_LINK || sec == SEC_LINK_OTHER;
     if (sec == SEC_PROJECT) r->out->location = table->at;
     if (sec == SEC_LINT_BANNED) { if (!banned_table(r, (int32_t)t, table->at)) return false; continue; }
     for (size_t i = 0; i < entries->len; i++) if (entries->ptr[i].table == (int32_t)t && !section_entry(r, sec, &entries->ptr[i])) return false;
