@@ -149,7 +149,7 @@ static void fields_drop_staged(H2Session *s, int32_t id) {
 static int on_begin_headers(nghttp2_session *ng, const nghttp2_frame *frame, void *user) {
   (void)ng;
   H2Session *s = user;
-  if (frame->hd.type != FRAME_HEADERS) return 0;
+  if (frame->hd.type != FRAME_HEADERS || frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
   fields_drop_staged(s, frame->hd.stream_id);
   stream_open(s, frame->hd.stream_id);
   s->head_stream = frame->hd.stream_id;

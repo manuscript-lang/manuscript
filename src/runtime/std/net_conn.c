@@ -310,13 +310,19 @@ bool ms_net_core_steal_read(MsNetCore *c, MsBytes *out) {
   bool writes = false;
   const int64_t n = at != NULL && !atomic_load(&c->broken) ? read_once(c, scratch, sizeof scratch, &writes) : -1;
   Waiter reader = {0};
+  bool wake_only = false;
   if (n > 0) {
     at->stolen = true;
     reader = *at;
+  } else if (at != NULL && !atomic_load(&c->broken) && (n == 0 || !pending(n))) {
+    reader = *at;
+    wake_only = true;
   }
   ms_spin_unlock(&c->lock);
   if (n > 0) {
     *out = ms_bytes_from_span(ms_span_of(scratch, (size_t)n));
+    ms_task_wake_fd_remote(reader.isolate, reader.task, (int)c->sock);
+  } else if (wake_only) {
     ms_task_wake_fd_remote(reader.isolate, reader.task, (int)c->sock);
   }
   (void)ms_net_core_leave(c, 0);
