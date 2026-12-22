@@ -1,0 +1,59 @@
+name: Lean Verification
+
+# Build the Lean 4 formal verification library (`lean/Manuscript/`) and check the end-to-end
+# verification suite (`lean/Tests/VerificationSuite.lean`) separately from `ci.yml` so PR CI keeps
+# its 600s budget untouched.
+on:
+  pull_request:
+    paths:
+      - 'lean/**'
+      - 'src/compiler/verify/**'
+      - '.github/workflows/lean.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'lean/**'
+      - 'src/compiler/verify/**'
+      - '.github/workflows/lean.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lean-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache elan and Lean build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.elan
+            lean/.lake/build
+          key: lean-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain', 'lean/lakefile.toml') }}
+          restore-keys: |
+            lean-${{ runner.os }}-
+
+      - name: Install elan and pinned Lean toolchain
+        shell: bash
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          if ! command -v elan >/dev/null 2>&1; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          elan toolchain install "$(cat lean/lean-toolchain)"
+
+      - name: Build Manuscript Lean library and run verification suite
+        shell: bash
+        working-directory: lean
+        run: |
+          lake build
+          lake env lean Tests/VerificationSuite.lean

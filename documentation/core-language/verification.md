@@ -89,31 +89,52 @@ When a type declares `invariant()` or `transition(next)`:
 - External code cannot mutate a law-bearing type's fields directly (`MSV005`) or construct an invariant type outside its own methods, constructor functions, or `verify` blocks (`MSV010`).
 - `invariant()`, `transition(next)`, and `verify` blocks must be pure (no impure `extern` calls; `MSV004`) and use exact signatures (`MSV003`).
 
-## Counted loops and unbounded proofs
+## Loops, collections, closures, and interfaces
 
-Simple counted `for i in 0..n` and `while i < n` loops with checked accumulators lift to Lean 4 `Manuscript.runLoop` and discharge automatically by induction (`runLoop_counted_up_linear`) without unrolling:
+Counted `for i in 0..n`, `for i in a..b`, `while i < n`, `while i <= n`, `while i > 0`, stepped, multi-accumulator, nested, early-exit (`runLoopBreak`), and slot-mutating loops (mutating `List`, `Set`, or `self` fields inside `fn var` methods) lift to Lean 4 `Manuscript.runLoop` / `Manuscript.runLoopBreak` and discharge automatically by closed-form induction without unrolling:
 
 <!-- manuscript-example: {"mode":"check"} -->
 ```manuscript
 import given, require, prove from "@std/test/verify.ms"
 
-fn sum_n(n Int) Int {
-	require(n >= 0 and n <= 1000000)
+fn nested_grid_sum(n, m Int) Int {
+	require(n >= 0 and n <= 1000 and m >= 0 and m <= 1000)
 	var total = 0
 	for i in 0..n {
-		total = total + 1
+		for j in 0..m {
+			total = total + 1
+		}
 	}
 	return total
 }
 
-verify "sum_n equals n" {
+fn copy_list(xs List[Int]) List[Int] {
+	var out List[Int] = []
+	for x in xs {
+		out.append(x)
+	}
+	return out
+}
+
+verify "nested loop and list copy" {
 	n := given[Int]()
-	require(n >= 0 and n <= 1000000)
-	prove(sum_n(n) == n)
+	m := given[Int]()
+	xs := given[List[Int]]()
+	require(n >= 0 and n <= 1000 and m >= 0 and m <= 1000)
+	prove(nested_grid_sum(n, m) == n * m)
+	len := xs.length()
+	out := copy_list(xs)
+	prove(out.length() == len)
 }
 ```
 
-For general loops or custom invariants, emit the Lean file with `ms build --emit lean -o Verify.lean` and write an interactive Lean 4 proof against `Manuscript.Exec` and `Manuscript.Loop.runLoop_ind` / `counted_up_fault_free` / `list_loop_fault_free`.
+The Lean 4 verifier also models:
+
+- **Symbolic collections (`Manuscript.Collections`):** `List[T]`, `Bytes`, `String`, `Set[K]` (`MsSet`), and `Map[K, V]` (`MsMap`) with algebraic `contains`, `get`, `add`, `remove`, `length`, and `foldl` laws.
+- **Closures and closed-world interfaces:** higher-order functions, captured environments, static devirtualization, and closed-world interface dispatch (`MsIface_*`) with automatic case analysis over all module implementations.
+- **Verified runtime core (`Manuscript.RuntimeProofs`):** machine-checked, zero-`sorry` Lean 4 proofs of core C and standard-library runtime algorithms (64-bit wrapping arithmetic and bit rotations, open-addressing hash-table live-bit and linear-probing termination, checked arithmetic soundness, ring-buffer invariants, and UTF-8 lead-byte decoding progress).
+
+For general loops or custom invariants, emit the Lean file with `ms build --emit lean -o Verify.lean` and write an interactive Lean 4 proof against `Manuscript.Exec` and `Manuscript.Loop.runLoop_ind` / `runLoopBreak_ind`.
 
 ## Diagnostics
 

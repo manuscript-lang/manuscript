@@ -814,6 +814,112 @@ static void test_closures_interfaces_and_rich_loops(void) {
   ms_arena_free(&arena);
 }
 
+static void test_nested_mutating_loops_and_remaining_ops(void) {
+  static const char SRC[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "\n"
+      "type Counter {\n"
+      "  count Int\n"
+      "}\n"
+      "\n"
+      "fn Counter.invariant() Bool {\n"
+      "  return self.count >= 0 and self.count <= 1000000\n"
+      "}\n"
+      "\n"
+      "fn Counter.transition(next Counter) Bool {\n"
+      "  return next.count >= self.count\n"
+      "}\n"
+      "\n"
+      "fn new_counter(init Int) Counter? {\n"
+      "  if init < 0 or init > 1000000 { return null }\n"
+      "  return Counter(count: init)\n"
+      "}\n"
+      "\n"
+      "fn var Counter.add_steps(n Int) Void {\n"
+      "  require(n >= 0 and n <= 1000000 - self.count)\n"
+      "  for i in 0..n {\n"
+      "    self.count = self.count + 1\n"
+      "  }\n"
+      "}\n"
+      "\n"
+      "fn nested_grid_sum(n Int, m Int) Int {\n"
+      "  var total = 0\n"
+      "  for i in 0..n {\n"
+      "    for j in 0..m {\n"
+      "      total = total + 1\n"
+      "    }\n"
+      "  }\n"
+      "  return total\n"
+      "}\n"
+      "\n"
+      "fn copy_list(xs List[Int]) List[Int] {\n"
+      "  var out List[Int] = []\n"
+      "  for x in xs {\n"
+      "    out.append(x)\n"
+      "  }\n"
+      "  return out\n"
+      "}\n"
+      "\n"
+      "fn collect_set(xs List[Int]) Set[Int] {\n"
+      "  var s = Set[Int]()\n"
+      "  for x in xs {\n"
+      "    s.add(x)\n"
+      "  }\n"
+      "  return s\n"
+      "}\n"
+      "\n"
+      "fn narrow_to_u8(x Int) UInt8? {\n"
+      "  return x.to_uint8()\n"
+      "}\n"
+      "\n"
+      "verify \"nested, mutating, and narrowing\" {\n"
+      "  n := given[Int]()\n"
+      "  m := given[Int]()\n"
+      "  xs := given[List[Int]]()\n"
+      "  x := given[Int]()\n"
+      "  require(n >= 0 and n <= 100 and m >= 0 and m <= 100 and x >= 0 and x <= 255)\n"
+      "  prove(nested_grid_sum(n, m) == n * m)\n"
+      "  len := xs.length()\n"
+      "  out := copy_list(xs.clone())\n"
+      "  s := collect_set(xs)\n"
+      "  prove(out.length() == len and s.length() <= len)\n"
+      "  prove(narrow_to_u8(x) != null)\n"
+      "}\n"
+      "\n"
+      "fn main() Void { return }\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+
+  MsStrBuild lean = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+
+  /* Field-setter abbrev, lawOk invariant/transition, nested loop lp_1, collection slot promotion, narrowOpt. */
+  CHECK(span_contains(out, "abbrev MsRec_"));
+  CHECK(span_contains(out, "lawOk (ms_fn_"));
+  CHECK(span_contains(out, "theorem invariant_Counter_add_steps_"));
+  CHECK(span_contains(out, "theorem transition_Counter_add_steps_"));
+  CHECK(span_contains(out, "fun lp_1 :"));
+  CHECK(span_contains(out, "MirTyKind.inRangeBool .uint8"));
+  CHECK(span_contains(out, "theorem verify_0_"));
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -822,6 +928,7 @@ int main(void) {
   test_collections_set_map_list_bytes();
   test_soundness_and_edge_case_regressions();
   test_closures_interfaces_and_rich_loops();
+  test_nested_mutating_loops_and_remaining_ops();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

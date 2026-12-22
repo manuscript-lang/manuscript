@@ -18,14 +18,13 @@ static bool write_slot_expr(LiftCx *c, MirValue ptr_v, MsSpan nv) {
   if (ptr_v >= c->fn->values.len) return false;
   const SymVal sv = c->vals[ptr_v];
   if (!sv.valid || !sv.is_slot) return false;
-  if (c->in_loop_body) {
-    c->slot_mutated_in_loop = true;
+  if (!ms_verify_lift_note_slot_mut(c, sv.slot_id, false)) {
     c->failed = true;
     return false;
   }
   if (sv.path_len > 0) {
     MsStrBuild upd = ms_strbuild_new();
-    ms_verify_lift_emit_field_update(c->slot_exprs[sv.slot_id], sv.field_path, 0, sv.path_len, nv, &upd);
+    ms_verify_lift_emit_field_update(c->m, c->slot_exprs[sv.slot_id], sv.field_path, 0, sv.path_len, nv, &upd);
     c->slot_exprs[sv.slot_id] = ms_verify_lift_copy_sb(c, &upd);
   } else {
     c->slot_exprs[sv.slot_id] = nv;
@@ -608,8 +607,7 @@ bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res) 
     return true;
   }
   if (ptr.valid && ptr.list_tag == 3 && ptr.has_src_slot) {
-    if (c->in_loop_body) {
-      c->slot_mutated_in_loop = true;
+    if (!ms_verify_lift_note_slot_mut(c, ptr.src_slot_id, false)) {
       c->failed = true;
       *out_set_res = false;
       return true;
@@ -622,7 +620,7 @@ bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res) 
     const MsSpan next_sp = ms_verify_lift_copy_sb(c, &next);
     if (ptr.src_path_len > 0) {
       MsStrBuild upd = ms_strbuild_new();
-      ms_verify_lift_emit_field_update(c->slot_exprs[ptr.src_slot_id], ptr.src_field_path, 0, ptr.src_path_len,
+      ms_verify_lift_emit_field_update(c->m, c->slot_exprs[ptr.src_slot_id], ptr.src_field_path, 0, ptr.src_path_len,
                                        next_sp, &upd);
       c->slot_exprs[ptr.src_slot_id] = ms_verify_lift_copy_sb(c, &upd);
     } else {

@@ -45,7 +45,7 @@ ms_library(ms_lower compiler/lower
     hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c
   LINK ms_base ms_syntax ms_check ms_hir ms_mir)
 ms_library(ms_verify compiler/verify
-  SOURCES verify_rules.c verify_lean.c verify_lean_lift.c verify_lean_coll.c verify_lean_closure.c verify_lean_loop.c verify_lean_proofs.c verify_run.c
+  SOURCES verify_rules.c verify_lean.c verify_lean_externs.c verify_lean_lift.c verify_lean_coll.c verify_lean_closure.c verify_lean_loop.c verify_lean_proofs.c verify_run.c
   LINK ms_base ms_syntax ms_project ms_check ms_hir ms_lower ms_mir ms_opt)
 
 # Compiler unit tests.
