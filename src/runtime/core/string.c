@@ -74,6 +74,11 @@ MsString msrt_string_view_of(MsSpan text) {
 }
 
 MsString msrt_string_from_block(uint8_t *block, size_t length) {
+  if (length > MSRT_STRING_LIMIT) {
+    ms_free(block);
+    ms_fault_text(MS_FAULT_KIND_FAULT, "limit exceeded");
+    return ms_string_empty();
+  }
   if (length > MS_STRING_INLINE_MAX) return (MsString){.owned = block, .tagged = length};
   const MsString small = msrt_string_make(ms_span_of(block, length));
   ms_free(block);

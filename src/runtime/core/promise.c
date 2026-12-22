@@ -614,12 +614,15 @@ bool promise_run_own(MsPromise id) {
   if (found < 0) return false;
   const size_t row = (size_t)found;
   MsPromiseCell *const cell = promise_at(row);
-  (void)cell_update_flags(cell, promise_id_gen(id), FLAG_RUNNING, FLAG_DEFERRED | FLAG_QUEUED, memory_order_acq_rel);
+  if (!cell_claim_deferred(cell, promise_id_gen(id), FLAG_RUNNING, FLAG_QUEUED)) return false;
   void *const argument =
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   if (task == 0) {
-    cell_clear_flags(cell, FLAG_RUNNING);
+    static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
+    MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
+    __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
+    prm_work_ended(id, MS_GUARD_FAULT, message);
     return false;
   }
   prm_publish_runner(cell, promise_id_gen(id), task);

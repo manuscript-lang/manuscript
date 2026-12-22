@@ -101,10 +101,12 @@ void ms_stats_copies(uint64_t out[4]) {
 
 enum { MAX_OBJ_DROP_DEPTH = 4096, DEEP_DROP_LIMIT = 256, RELEASE_MAX = 16 };
 
-static _Thread_local struct {
-  uint32_t depth;
-  MsObj *pending;
-} obj_drops;
+static _Thread_local MsObjDropState tls_obj_drops;
+
+static inline MsObjDropState *obj_drop_state(void) {
+  MsSched *const sched = ms_thread_sched;
+  return sched != NULL && sched->current != NULL ? &sched->current->obj_drops : &tls_obj_drops;
+}
 
 _Static_assert(sizeof(void *) == sizeof(void (*)(void)), "the clone slot links the pending list");
 
@@ -121,20 +123,21 @@ MsObj *msrt_obj_clone(MsObj *object) {
 
 void msrt_obj_drop(MsObj *object) {
   if (object == NULL) return;
-  if (obj_drops.depth >= MAX_OBJ_DROP_DEPTH) {
-    __builtin_memcpy(&object->clone, &obj_drops.pending, sizeof(void *));
-    obj_drops.pending = object;
+  MsObjDropState *const state = obj_drop_state();
+  if (state->depth >= MAX_OBJ_DROP_DEPTH) {
+    __builtin_memcpy(&object->clone, &state->pending, sizeof(void *));
+    state->pending = object;
     return;
   }
-  obj_drops.depth++;
+  state->depth++;
   run_obj_drop(object);
-  if (--obj_drops.depth != 0) return;
-  while (obj_drops.pending != NULL) {
-    MsObj *const next = obj_drops.pending;
-    __builtin_memcpy(&obj_drops.pending, &next->clone, sizeof(void *));
-    obj_drops.depth = 1;
+  if (--state->depth != 0) return;
+  while (state->pending != NULL) {
+    MsObj *const next = state->pending;
+    __builtin_memcpy(&state->pending, &next->clone, sizeof(void *));
+    state->depth = 1;
     run_obj_drop(next);
-    obj_drops.depth = 0;
+    state->depth = 0;
   }
 }
 
@@ -142,47 +145,45 @@ void ms_obj_install_bounded_drop(void) { ms_obj_install_drop(msrt_obj_drop); }
 
 /* ---- bounded-stack deep data drop & copy ---- */
 
-typedef struct {
-  void (*run)(uint8_t *block);
-  uint8_t *block;
-} ParkedDrop;
+static _Thread_local MsDropQueueState tls_drop_queue;
 
-static _Thread_local struct {
-  uint32_t depth;
-  bool draining;
-  ParkedDrop *pending;
-  size_t count, capacity;
-} drop_queue;
+static inline MsDropQueueState *drop_queue_state(void) {
+  MsSched *const sched = ms_thread_sched;
+  return sched != NULL && sched->current != NULL ? &sched->current->drop_queue : &tls_drop_queue;
+}
 
 int64_t msrt_drop_enter(void) {
-  if (drop_queue.depth >= DEEP_DROP_LIMIT) return 1;
-  drop_queue.depth++;
+  MsDropQueueState *const q = drop_queue_state();
+  if (q->depth >= DEEP_DROP_LIMIT) return 1;
+  q->depth++;
   return 0;
 }
 
 void msrt_drop_defer(void (*run)(uint8_t *block), uint8_t *block) {
-  if (drop_queue.count == drop_queue.capacity) {
-    drop_queue.capacity = drop_queue.capacity == 0 ? 16 : drop_queue.capacity * 2;
-    drop_queue.pending = ms_realloc(drop_queue.pending, drop_queue.capacity * sizeof(ParkedDrop));
+  MsDropQueueState *const q = drop_queue_state();
+  if (q->count == q->capacity) {
+    q->capacity = q->capacity == 0 ? 16 : q->capacity * 2;
+    q->pending = ms_realloc(q->pending, q->capacity * sizeof(MsParkedDrop));
   }
-  drop_queue.pending[drop_queue.count++] = (ParkedDrop){run, block};
+  q->pending[q->count++] = (MsParkedDrop){run, block};
 }
 
 void msrt_drop_leave(void) {
-  drop_queue.depth = drop_queue.depth > 0 ? drop_queue.depth - 1 : 0;
-  if (drop_queue.depth != 0 || drop_queue.draining) return;
-  drop_queue.draining = true;
-  while (drop_queue.count > 0) {
-    const ParkedDrop p = drop_queue.pending[--drop_queue.count];
+  MsDropQueueState *const q = drop_queue_state();
+  q->depth = q->depth > 0 ? q->depth - 1 : 0;
+  if (q->depth != 0 || q->draining) return;
+  q->draining = true;
+  while (q->count > 0) {
+    const MsParkedDrop p = q->pending[--q->count];
     p.run(p.block);
     ms_free(p.block);
   }
-  drop_queue.draining = false;
+  q->draining = false;
 }
 
 void ms_drop_queue_release(void) {
-  ms_free(drop_queue.pending);
-  __builtin_memset(&drop_queue, 0, sizeof drop_queue);
+  ms_free(tls_drop_queue.pending);
+  __builtin_memset(&tls_drop_queue, 0, sizeof tls_drop_queue);
 }
 
 typedef struct {

@@ -394,7 +394,10 @@ static void prk_idle_until_ready(MsSched *sched) {
     const int64_t now = timed ? ms_sched_now() : 0;
     if (timed) ms_park_expire(sched, now);
     if (sched->ready_len != 0) return;
-    if (ms_isolate_has_mail() && ms_park_drain_mail(sched)) return;
+    if (ms_isolate_has_mail()) {
+      if (ms_park_drain_mail(sched)) return;
+      continue;
+    }
     int64_t timeout_ns = timed ? prk_next_timeout(sched, now) : -1;
     int64_t wait_ns = -1;
     if (promise_idle_work(&wait_ns)) return;
@@ -578,7 +581,10 @@ uint32_t ms_token_park_at(uint64_t id, int64_t at_ns) {
   ms_task_switch_away(sched);
   const uint32_t result = task->wait_result;
   token = prk_token_find(sched, id);
-  if (result == 0 && (token == NULL || !prk_take_post(token))) return MS_WAIT_FAILED;
+  if (result == 0 && (token == NULL || !prk_take_post(token))) {
+    if (watched) (void)ms_group_park_end();
+    return MS_WAIT_FAILED;
+  }
   return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 

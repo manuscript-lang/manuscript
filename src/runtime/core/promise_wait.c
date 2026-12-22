@@ -56,11 +56,12 @@ static uint32_t pwait_park_on(MsPromise id, int64_t at_ns, bool for_settled) {
 
 /* ---- stopping, ending, and teardown ---- */
 
-static void pwait_drop_closure_local(MsPromiseCell *cell) {
-  cell_clear_flags(cell, FLAG_DEFERRED);
+static bool pwait_drop_closure_local(MsPromise id, MsPromiseCell *cell) {
+  if (!cell_claim_deferred(cell, promise_id_gen(id), 0, 0)) return false;
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
   if (closure != NULL) msrt_obj_drop(closure);
+  return true;
 }
 
 static void pwait_set_cancelled_local(MsPromise id) {
@@ -106,8 +107,8 @@ void promise_request_cancel(MsPromise id) {
   (void)cell_update_flags(cell, gen, FLAG_STOPPED, 0, memory_order_seq_cst);
   if (!promise_is_foreign(id)) {
     const size_t row = promise_new_row(id);
-    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0 && promise_claim_queued(row)) {
-      pwait_drop_closure_local(cell);
+    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0 && promise_claim_queued(row) &&
+        pwait_drop_closure_local(id, cell)) {
       pwait_set_cancelled_local(id);
       return;
     }
@@ -130,21 +131,28 @@ void promise_stop(MsPromise id, bool in_mail) {
   }
   const size_t row = promise_new_row(id);
   if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
-  const uint16_t fl = meta_flags(cell_meta_relaxed(cell));
+  uint16_t fl = meta_flags(cell_meta(cell));
   if ((fl & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
     pwait_cancel_runner(cell);
     return;
   }
   if ((fl & FLAG_DEFERRED) != 0) {
     if (in_mail) {
-      if (cell_update_flags(cell, gen, FLAG_RUNNING, FLAG_DEFERRED, memory_order_acq_rel)) {
+      if (cell_claim_deferred(cell, gen, FLAG_RUNNING, 0)) {
         MsObj *const closure = cell->closure;
         cell->closure = NULL;
         promise_drop_deferred_async(id, closure);
+        return;
       }
+    } else if (pwait_drop_closure_local(id, cell)) {
+      pwait_set_cancelled_local(id);
       return;
     }
-    pwait_drop_closure_local(cell);
+    fl = meta_flags(cell_meta(cell));
+    if ((fl & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
+      pwait_cancel_runner(cell);
+      return;
+    }
   }
   pwait_set_cancelled_local(id);
 }
@@ -164,7 +172,7 @@ void msrt_promise_limit(MsPromise id, int64_t timeout_ns) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL) return;
-  const int64_t at = ms_sched_now() + (timeout_ns > 0 ? timeout_ns : 0);
+  const int64_t at = promise_deadline_after(timeout_ns);
   atomic_store_explicit(&cell->limit, at, memory_order_release);
   if (!promise_is_foreign(id)) {
     ms_sched_arm((uint64_t)id, at);
@@ -189,7 +197,7 @@ bool ms_promise_end(MsPromise id) {
   if (!promise_is_foreign(id)) {
     const size_t row = promise_new_row(id);
     if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
-    if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_DEFERRED) != 0) pwait_drop_closure_local(cell);
+    if ((meta_flags(cell_meta(cell)) & FLAG_DEFERRED) != 0) (void)pwait_drop_closure_local(id, cell);
     m = cell_meta(cell);
     if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
       if (meta_state(m) == STATE_PENDING) promise_request_cancel(id);
@@ -324,7 +332,7 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
   uint64_t m = 0;
   MsPromiseCell *cell = promise_cell_any(id, &m);
   if (cell == NULL) return MS_PROMISE_CLOSED;
-  const int64_t asked = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : NO_TIME;
+  const int64_t asked = timeout_ns >= 0 ? promise_deadline_after(timeout_ns) : NO_TIME;
   const int64_t lim0 = atomic_load_explicit(&cell->limit, memory_order_acquire);
   int64_t deadline = pwait_earliest(asked, pwait_earliest(lim0, ms_task_defer_deadline()));
   const bool foreign = promise_is_foreign(id);
@@ -463,7 +471,7 @@ static bool pwait_any_foreign(const MsPromise *ids, size_t count) {
 
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns) {
   const bool mixed = pwait_any_foreign(ids, count);
-  int64_t deadline = timeout_ns >= 0 ? ms_sched_now() + timeout_ns : NO_TIME;
+  int64_t deadline = timeout_ns >= 0 ? promise_deadline_after(timeout_ns) : NO_TIME;
   deadline = pwait_earliest(deadline, ms_task_defer_deadline());
   ptrdiff_t done = pwait_first_done(ids, count);
   if (done < 0) {
@@ -508,7 +516,7 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
 MsPromise msrt_promise_sleep(int64_t ns) {
   const MsPromise id = ms_promise_new();
   const size_t row = promise_new_row(id);
-  const int64_t at = ms_sched_now() + (ns > 0 ? ns : 0);
+  const int64_t at = promise_deadline_after(ns);
   promise_at(row)->deadline = at;
   ms_sched_arm((uint64_t)id, at);
   return id;

@@ -428,7 +428,8 @@ static void run_stack_call(void *block) {
 
 bool ms_stack_low(void) {
   const uintptr_t limit = ms_task_running()->unwind.hdr.limit;
-  return limit != 0 && (uintptr_t)__builtin_frame_address(0) - limit <= MS_STACK_NATIVE_ROOM;
+  const uintptr_t frame = (uintptr_t)__builtin_frame_address(0);
+  return limit != 0 && (frame <= limit || frame - limit <= MS_STACK_NATIVE_ROOM);
 }
 
 void ms_stack_call(void (*fn)(void *), void *arg) {
