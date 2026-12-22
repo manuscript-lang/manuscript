@@ -115,9 +115,10 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
     return p;
   }
   if (iter_expr == NULL) return p;
-  MsTy raw = ms_facts_type(facts, iter_expr->id);
+  const MsExpr *src_expr = str_op >= 3 ? iter_expr->u.call.callee->u.member.left : iter_expr;
+  MsTy raw = ms_facts_type(facts, src_expr->id);
   for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    if (facts->conversions.ptr[ci].node == iter_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
+    if (facts->conversions.ptr[ci].node == src_expr->id && facts->conversions.ptr[ci].kind == MS_CONV_NARROW) {
       raw = facts->conversions.ptr[ci].to;
     }
   }
@@ -126,8 +127,8 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
                           ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count));
   p.t_mty = lower_type(cx, subst, type);
   if (p.t_mty == MIR_NONE) return p;
-  if (ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE && ms_ty_is(&cx->program->types, type, MS_BUILTIN_List) &&
-      elem_ms != MS_TY_NONE) {
+  if (str_op == 0 && ms_facts_use(facts, iter_expr->id) == MS_USE_MOVE &&
+      ms_ty_is(&cx->program->types, type, MS_BUILTIN_List) && elem_ms != MS_TY_NONE) {
     const MsTy c_elem = ms_ty_subst(&cx->program->types, elem_ms, subst->vars, subst->args, subst->count);
     MirTy ety = MIR_NONE;
     if (ms_check_holds_resource(cx->program, c_elem) && mir_ty_is_list(cx->module, p.t_mty, &ety) && ety != MIR_NONE) {
