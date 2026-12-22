@@ -491,7 +491,8 @@ static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
     kind = bang_ok ? MS_T_Bang : (b < MS_COUNT_OF(table) && table[b] != 0 ? (MsTok)table[b] : MS_T_Eof);
     if (kind == MS_T_Eof) return fail_unexpected_char(s, b);
     if (b == '(' || b == '[' || b == '{') {
-      const bool is_map = last >= 0 && last < MS_T_COUNT && (ms_tok_meta[last].flags & MS_TF_MAP_PREV) != 0;
+      const bool is_map = (last >= 0 && last < MS_T_COUNT && (ms_tok_meta[last].flags & MS_TF_MAP_PREV) != 0) ||
+                          (last < 0 && s->virtual_paren);
       const uint8_t d = (b == '{' && !is_map && !brace_destructures(s)) ? 'B' : b;
       lex_delim_list_push(&s->delims, ((Delim){d, pos}));
       if (b == '(' && last == MS_T_Var) lex_size_list_push(&s->groups, s->delims.len);

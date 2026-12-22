@@ -615,7 +615,9 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
 bool body_array_fill(Body *body, const MsExpr *call, MsTy *result) {
   const MsExpr *callee = call->u.call.callee;
   if (callee->kind != MS_E_APPLY || callee->u.apply.types.len != 1 || callee->u.apply.types.ptr[0]->kind != MS_TYPE_ARRAY ||
-      callee->u.apply.left->kind != MS_E_NAME) return false;
+      callee->u.apply.left->kind != MS_E_NAME ||
+      !ms_check_name_is(body->program, callee->u.apply.left->u.sym, callee->u.apply.types.ptr[0]->simd ? "Simd" : "Array"))
+    return false;
   MsTyList args = {0}; body_resolve_type_args(body, callee->u.apply.types.ptr, 1, &args);
   const MsTy array = args.len == 1 ? args.ptr[0] : MS_TY_NONE; ms_ty_list_free(&args);
   MsTy elem = MS_TY_NONE; *result = MS_TY_NONE;
