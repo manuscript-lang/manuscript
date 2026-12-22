@@ -521,6 +521,10 @@ bool opt_strfuse(MirModule *m) {
     const MirPreds preds = mir_preds(&arena, f); const uint32_t *uses = mir_use_counts(&arena, f);
     for (uint32_t b = 0; b < f->blocks.len; b++) while (lift_slot_take(m, f, &preds, b, uses, &arena)) { changed = true; uses = mir_use_counts(&arena, f); }
     const MirBits owned = mir_owned_values(&arena, m, f, false);
+    const OptBorrows borrows = opt_borrows_of(&arena, m, f);
+    const size_t nv = (size_t)f->values.len + 1;
+    bool *held = MS_ARENA_NEW_ARRAY(&arena, bool, nv);
+    MirValue *bstack = MS_ARENA_NEW_ARRAY(&arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
     uint32_t *next_b = opt_new_u32_none(&arena, f->values.len + 1), *next_i = MS_ARENA_NEW_ARRAY(&arena, uint32_t, f->values.len + 1), count = 0;
     FuseSite *sites = MS_ARENA_NEW_ARRAY(&arena, FuseSite, opt_total_insts(f) + 1);
     for (uint32_t b = 0; b < f->blocks.len; b++) {
@@ -530,9 +534,20 @@ bool opt_strfuse(MirModule *m) {
         if (twin_position(m, f, in, &join, &bytes)) {
           const MirValue a = in->args[0]; const uint32_t j = next_i[a]; uint32_t cu = 0;
           for (uint32_t k = 0; k < in->nargs; k++) cu += in->args[k] == a;
-          if (cu == 1 && next_b[a] == b && blk->insts.ptr[j].op == MOP_Drop &&
+          if (cu == 1 && next_b[a] == b && mir_drop_plain(&blk->insts.ptr[j]) && blk->insts.ptr[j].args[0] == a &&
               (mir_bits_test(&owned, a) || mir_value_ty(f, a) == MIR_STR)) {
-            sites[count++] = (FuseSite){b, i, j, join, bytes};
+            opt_borrow_hold(&borrows, a, (uint32_t)f->values.len, held, bstack);
+            bool safe = true;
+            for (uint32_t k = 1; k < in->nargs && safe; k++) if (held[in->args[k]]) safe = false;
+            for (uint32_t k = i + 1; k < j && safe; k++) {
+              const MirInst *mid = &blk->insts.ptr[k];
+              if ((mir_inst_effects(mid) & MIR_E_FAULTS) != 0 && !(mir_call_ext(mid) && m->externs.ptr[mid->imm.a].leaf)) {
+                safe = false;
+                break;
+              }
+              for (uint32_t p = 0; p < mid->nargs; p++) if (held[mid->args[p]]) { safe = false; break; }
+            }
+            if (safe) sites[count++] = (FuseSite){b, i, j, join, bytes};
           }
         }
         for (uint32_t k = 0; k < in->nargs; k++) { next_b[in->args[k]] = b; next_i[in->args[k]] = i; }
@@ -566,7 +581,7 @@ bool opt_strfuse(MirModule *m) {
         if (uses2[tmp] != 2) continue;
         uint32_t drop_i = UINT32_MAX;
         for (uint32_t k = i + 1; k < blk->insts.len; k++) {
-          if (blk->insts.ptr[k].op == MOP_Drop && blk->insts.ptr[k].args[0] == tmp) { drop_i = k; break; }
+          if (mir_drop_plain(&blk->insts.ptr[k]) && blk->insts.ptr[k].args[0] == tmp) { drop_i = k; break; }
         }
         if (drop_i == UINT32_MAX) continue;
         uint32_t def_i = UINT32_MAX;
@@ -602,7 +617,7 @@ bool opt_strfuse(MirModule *m) {
           uint32_t rn = 0;
           for (uint32_t m_i = 0; m_i <= i; m_i++) {
             bool sink = false;
-            if (m_i > def_i && m_i < i && blk->insts.ptr[m_i].op == MOP_Drop) {
+            if (m_i > def_i && m_i < i && mir_drop_plain(&blk->insts.ptr[m_i])) {
               for (uint32_t k = 0; k < src->nargs; k++) {
                 if (blk->insts.ptr[m_i].args[0] == src->args[k]) { sink = true; break; }
               }
@@ -610,7 +625,7 @@ bool opt_strfuse(MirModule *m) {
             if (!sink && !dead2[b][m_i]) reord[rn++] = blk->insts.ptr[m_i];
           }
           for (uint32_t m_i = def_i + 1; m_i < i; m_i++) {
-            if (blk->insts.ptr[m_i].op == MOP_Drop) {
+            if (mir_drop_plain(&blk->insts.ptr[m_i])) {
               for (uint32_t k = 0; k < src->nargs; k++) {
                 if (blk->insts.ptr[m_i].args[0] == src->args[k]) { reord[rn++] = blk->insts.ptr[m_i]; break; }
               }

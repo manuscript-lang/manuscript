@@ -51,6 +51,8 @@ ms_library(ms_verify compiler/verify
 # Compiler unit tests.
 ms_executable(opt_leafinline_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_leafinline_unit.c LINK ms_opt ms_mir ms_base)
 add_test(NAME opt_leafinline COMMAND opt_leafinline_unit)
+ms_executable(opt_own_unit compiler/opt SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/opt_own_unit.c LINK ms_opt ms_mir ms_base)
+add_test(NAME opt_own COMMAND opt_own_unit)
 ms_executable(mir_c_abi_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_c_abi_unit.c LINK ms_mir ms_base)
 add_test(NAME mir_c_abi COMMAND mir_c_abi_unit)
 ms_executable(mir_cgu_unit compiler/mir SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/mir_cgu_unit.c LINK ms_mir ms_base)
