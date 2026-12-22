@@ -104,7 +104,13 @@ bool ms_sys_fd_ready(int fd, bool writes, bool *ready) {
 
 bool ms_sys_fd_wait_any(MsSysFdWait *entries, size_t count) {
   for (size_t i = 0; i < count; i++) entries[i].got = 0;
-  (void)poll((struct pollfd *)entries, (nfds_t)count, -1);
+#ifdef __APPLE__
+  /* XNU poll() on a FIFO can miss waking when the last writer closes; re-polling sees POLLHUP immediately. */
+  const int timeout_ms = count > 1 ? 10 : -1;
+#else
+  const int timeout_ms = -1;
+#endif
+  (void)poll((struct pollfd *)entries, (nfds_t)count, timeout_ms);
   return true;
 }
 
