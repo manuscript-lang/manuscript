@@ -137,7 +137,7 @@ void promise_stop(MsPromise id, bool in_mail) {
     return;
   }
   if ((fl & FLAG_DEFERRED) != 0) {
-    if (in_mail) {
+    if (in_mail || !ms_sched_can_park()) {
       if (cell_claim_deferred(cell, gen, FLAG_RUNNING, 0)) {
         MsObj *const closure = cell->closure;
         cell->closure = NULL;
@@ -537,7 +537,7 @@ void promise_timer_fire(uint64_t id, int64_t deadline) {
     MsPromiseCell *const cell = promise_at((size_t)row);
     (void)cell_update_flags(cell, promise_id_gen(promise), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
     atomic_store_explicit(&cell->limit, NO_TIME, memory_order_relaxed);
-    promise_stop(promise, false);
+    promise_stop(promise, true);
     row = promise_row_of(promise);
   }
   if (row >= 0) {
